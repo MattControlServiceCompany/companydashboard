@@ -2508,6 +2508,8 @@ async function siteResetAllMeterTableSettings() {
    site-ui.js delegates to this array and should NOT maintain its own copy.
 */
 var RELEASE_NOTES = [
+  { v: 'v2026.11.30.393', date: '2026-11-30', title: 'Projected savings by month use the same calculation as the totals',
+    items: [ { type: 'improved', text: 'The monthly projected savings on the Dashboard, Energy Graphics, Utility Data and the reports now come from the same calculation as the Energy Savings totals. No figure changes.' } ] },
   { v: 'v2026.11.30.392', date: '2026-11-30', title: 'Cost Estimate shows one savings figure',
     items: [ { type: 'fixed', text: 'Cost Estimate: the savings line under each option shows only the estimate of that option. It no longer adds the Energy Savings matrix total after it, and Compliance no longer shows a matrix figure after "No energy savings claimed".' },
              { type: 'improved', text: 'Energy Savings tab: the Service Proposal Measures card shows one Zone CO2 row for each proposal section that has it, at the price of that section.' } ] },

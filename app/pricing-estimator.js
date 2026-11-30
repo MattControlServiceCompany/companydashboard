@@ -4848,7 +4848,8 @@ function _pricingOptionSavingsEstimate(projId, rows, estimate, totals, ctx) {
 
 // The end-use quantities of the hand-entered ECM measures of the Energy Savings matrix, by building NAME (names = the buildings of the estimate):
 // they act on the same end uses first (psRollUp, external), so a measure in the matrix and the same work in the proposal count once. A project
-// with a contract is left alone: its matrix measures keep their saved rates and quantities (Matt 2026-10-27) and stay a separate figure.
+// with a contract is left alone (decision 2026-11-30, 9202bf53): its matrix measures are installed work, and the end-use base of the estimate
+// (buildingAnnualUse) is the last 12 months of bills, which already hold their savings; netting them again would count them twice.
 function _pricingExternalUse(projId, names) {
   if (typeof projHasContract === 'function' && projHasContract(projId)) return [];
   var sd = typeof getProjSavingsData === 'function' ? getProjSavingsData(projId) : null;

@@ -838,13 +838,8 @@ function getBldgMeasureSavingsByMo(projId, bldgId) {
   if (!p || !p.savingsData) return null;
   const measures = (p.savingsData.measures || []).filter((m) => m.bldgId === bldgId && m.selected !== false);
   if (!measures.length) return null;
-  // Pricing is calcMeasureDollars (app/energy-savings.js), the one owner; this only sums its months.
-  const monthlySavings = Array(12).fill(0);
-  measures.forEach((m) => {
-    const r = measureRatesNow(p.id, m, (p.savingsData.blRates || {})[bldgId]);
-    calcMeasureDollars(m, r).monthly.forEach((d, mo) => (monthlySavings[mo] += d.total));
-  });
-  return monthlySavings;
+  // The months come from the one owner of the hand-entered total (projMatrixSavings, app/energy-savings.js; 2026-11-30): no sum of its own.
+  return projMatrixSavings(p.id, measures).monthly;
 }
 /* ─────────────────────────────────────────────────────────────
    PRESENTED-TO-CLIENT LOCK (WP-04a, 2026-09-29)
