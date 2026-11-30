@@ -2508,6 +2508,9 @@ async function siteResetAllMeterTableSettings() {
    site-ui.js delegates to this array and should NOT maintain its own copy.
 */
 var RELEASE_NOTES = [
+  { v: 'v2026.11.30.392', date: '2026-11-30', title: 'Cost Estimate shows one savings figure',
+    items: [ { type: 'fixed', text: 'Cost Estimate: the savings line under each option shows only the estimate of that option. It no longer adds the Energy Savings matrix total after it, and Compliance no longer shows a matrix figure after "No energy savings claimed".' },
+             { type: 'improved', text: 'Energy Savings tab: the Service Proposal Measures card shows one Zone CO2 row for each proposal section that has it, at the price of that section.' } ] },
   { v: 'v2026.11.27.391', date: '2026-11-27', title: 'Energy Savings tab shows the Service Proposal savings',
     items: [ { type: 'improved', text: 'The Energy Savings tab now lists every Service Proposal measure and the savings of each option. The Energy Savings tab, the Cost Estimate and the Service Proposal now use one calculation, so their numbers always agree.' } ] },
   { v: 'v2026.11.25.390', date: '2026-11-25', title: 'Cost Estimate: savings shown once per item',

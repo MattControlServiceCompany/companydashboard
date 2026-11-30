@@ -90,7 +90,7 @@ store.en_projects = [{ id: 1 }];
 ctx.getProjMatrixSavingsTotal = () => null;
 check('no matrix total -> plain message', /No savings estimate yet/.test(run(ctx, '_pricingSavingsLineHTML(1)')));
 ctx.getProjMatrixSavingsTotal = () => 12345;
-check('matrix total is shown as read', /\$12,345/.test(run(ctx, '_pricingSavingsLineHTML(1)')), run(ctx, '_pricingSavingsLineHTML(1)'));
+check('matrix total is not shown in the footer line (2026-11-30)', !/12,345/.test(run(ctx, '_pricingSavingsLineHTML(1)')) && /No savings estimate yet/.test(run(ctx, '_pricingSavingsLineHTML(1)')), run(ctx, '_pricingSavingsLineHTML(1)'));
 // (Matt 2026-11-19) no matrix measures: the line shows the estimate of the option shown; with matrix measures the matrix stays (the measured method)
 const optionArg = "{ est: { display: { low: 900, likely: 1100, high: 1500, years: 7 } }, tier: 'recommended' }";
 ctx.getProjMatrixSavingsTotal = () => null;
@@ -101,8 +101,9 @@ check(
 );
 check('Compliance estimate = no energy savings claimed', /No energy savings claimed/.test(run(ctx, "_pricingSavingsLineHTML(1, { est: null, tier: 'compliance' })")));
 ctx.getProjMatrixSavingsTotal = () => 12345;
-// 2026-11-27: the matrix total never replaces the estimate; it is a separate, labelled figure after it
-check('matrix total is a labelled extra figure, the estimate stays', /Estimated savings \$1,100 per year/.test(run(ctx, '_pricingSavingsLineHTML(1, ' + optionArg + ')')) && /Energy Savings matrix \(measures entered by hand\): \$12,345/.test(run(ctx, '_pricingSavingsLineHTML(1, ' + optionArg + ')')), run(ctx, '_pricingSavingsLineHTML(1, ' + optionArg + ')'));
+// 2026-11-30: the footer shows the option estimate only; the hand-entered matrix total is never a second figure here (Compliance printed it after "No energy savings claimed")
+check('matrix total is not printed in the footer line, the estimate stays', /Estimated savings \$1,100 per year/.test(run(ctx, '_pricingSavingsLineHTML(1, ' + optionArg + ')')) && !/12,345|Energy Savings matrix/.test(run(ctx, '_pricingSavingsLineHTML(1, ' + optionArg + ')')), run(ctx, '_pricingSavingsLineHTML(1, ' + optionArg + ')'));
+check('Compliance footer line has no matrix figure', !/12,345|Energy Savings matrix/.test(run(ctx, "_pricingSavingsLineHTML(1, { est: null, tier: 'compliance' })")), run(ctx, "_pricingSavingsLineHTML(1, { est: null, tier: 'compliance' })"));
 
 // 2. Saved config: new save stores only changed fields; stored values always win
 delete store.en_pricing_config;

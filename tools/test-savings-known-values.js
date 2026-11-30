@@ -56,7 +56,20 @@ const loadOwners = fs.existsSync(path.join(__dirname, 'savings-sandbox.js')) ? r
   near(c.gross, 1500, 0.000001, 'gross cost');
   near(c.net, 1300, 0.000001, 'net cost');
   near(c.years, 1300 / 496, 0.000001, 'payback = net / annual (simplePayback)');
-  ok('matrix: project total $496, cost $1,500, net $1,300, payback 2.62 years');
+  // 2026-11-30: ONE owner of the hand-entered total (projMatrixSavings): the parts and the quarters foot to the same total.
+  const owner = sb.projMatrixSavings('p', measures.filter((m) => m.selected !== false));
+  near(owner.total, 496, 0.000001, 'owner total');
+  near(owner.kwh, 104 + 120, 0.000001, 'owner kWh dollars (m1 104 + m2 120)');
+  near(owner.kw, 176, 0.000001, 'owner kW dollars');
+  near(owner.gas, 96, 0.000001, 'owner gas dollars');
+  near(owner.propane + 1, 1, 0.000001, 'owner propane dollars 0');
+  near(owner.kwh + owner.kw + owner.gas + owner.propane, owner.total, 0.000001, 'parts add to the total');
+  near(owner.quarters.reduce((a, b) => a + b, 0), owner.total, 0.000001, 'quarters add to the total');
+  near(owner.monthly.reduce((a, b) => a + b, 0), owner.total, 0.000001, 'months add to the total');
+  near(owner.perMeasure[0] + owner.perMeasure[1], owner.total, 0.000001, 'per measure adds to the total');
+  near(sb.msrAnnualSavings('p', measures[0]), owner.perMeasure[0], 0.000001, 'one measure = the owner of one measure');
+  near(sb.projCostSummary('p', measures.filter((m) => m.selected)).annualAll, owner.total, 0.000001, 'cost roll-up reads the owner');
+  ok('matrix: project total $496, cost $1,500, net $1,300, payback 2.62 years; owner parts, months and quarters foot to the total');
 }
 
 // (2) and (3) option estimate, the footer line and the top line

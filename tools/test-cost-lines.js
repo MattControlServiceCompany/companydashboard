@@ -143,7 +143,7 @@ const sb = {
   sset() {},
   projects: [proj],
   getProjSavingsData: () => proj.savingsData,
-  calcMeasureDollars: () => ({ total: 4000 }),
+  calcMeasureDollars: () => ({ total: 4000, kwh: 4000, kw: 0, gas: 0, propane: 0, monthly: Array.from({ length: 12 }, () => ({ total: 4000 / 12 })) }),
   measureRatesNow: () => ({}),
   _pricingGetConfig: () => ({ hourlyRate: 150 }),
   getUDBldg: () => ({ id: "b1", name: HOSTILE }),

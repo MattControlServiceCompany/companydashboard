@@ -640,17 +640,15 @@ function _pricingTierLabelHTML(tier) {
 
 // The savings line under the cost of an option (option = { est, tier }): ALWAYS the estimate of the option shown (the one total,
 // computations/project-savings.js psRollUp, through _pricingOptionSavingsEstimate and _pricingOptionEstimateText; 2026-11-27), or the plain message
-// when it has no data. The hand-entered measures of the Energy Savings matrix (getProjMatrixSavingsTotal, app/energy-savings.js) are a separate,
-// labelled figure after it; they are never shown instead of the estimate.
+// when it has no data. The hand-entered measures of the Energy Savings matrix are NOT a second figure here (2026-11-30): their total is shown on the
+// Energy Savings tab (projMatrixSavings). On a project with no contract the option estimate nets out their share of an end use (psRollUp external).
 function _pricingSavingsLineHTML(projId, option) {
-  var total = typeof getProjMatrixSavingsTotal === 'function' ? getProjMatrixSavingsTotal(projId) : null;
   // Net cost and simple payback of the measure cost lines: one payback function (simplePayback, computations/cost-lines.js).
   var msrs = _pricingSelectedMeasures(projId);
   var cost = msrs.length ? projCostSummary(projId, msrs) : null;
   return (
     '<div style="width:100%;margin-top:6px;font-size:10px;color:var(--text3);font-style:italic">' +
     ((option && _pricingOptionEstimateText(option.est, option.tier)) || 'No savings estimate yet.') +
-    (total !== null ? ' Energy Savings matrix (measures entered by hand): ' + _pricingFmt(total) + '/yr.' : '') +
     (cost && cost.gross > 0
       ? ' Measure cost lines: net cost ' +
         _pricingFmt(cost.net) +
@@ -4549,49 +4547,37 @@ function _pricingZoneCo2SavingsEstimate(projId, optionalRows, estimate, totals) 
     out.year = use.label;
     return out;
   });
-  var est = buildings.filter(function (b) {
-    return !!b.usd;
-  });
-  var sum = function (list, f) {
-    return list.reduce(function (s, b) { return s + f(b); }, 0);
-  };
-  var total = {
-    rooms: sum(buildings, function (b) { return b.rooms; }),
-    price: totals && totals.grand != null ? totals.grand : sum(buildings, function (b) { return b.price; }),
-    kwh: {},
-    therms: {},
-    usd: {},
-    years: {},
-  };
-  var complete = est.length === buildings.length;
-  scen.forEach(function (k) {
-    total.kwh[k] = sum(est, function (b) { return b.kwh[k]; });
-    total.therms[k] = sum(est, function (b) { return b.therms[k]; });
-    total.usd[k] = sum(est, function (b) { return b.usd[k]; });
-    total.years[k] = complete ? simplePayback(total.price, 0, total.usd[k]).years : null;
-  });
   buildings.forEach(function (b) {
     if (b.usd) b.years = simplePayback(b.price, 0, b.usd.likely).years;
   });
-  var r100 = _pricingEstimateRound100;
-  var labels = est
-    .map(function (b) { return b.year; })
-    .filter(function (y, i, a) { return y && a.indexOf(y) === i; });
+  // The total, the years and the display of the section: ONE function (computations/project-savings.js psRollUp), the same one the option
+  // estimates and the Energy Savings tab read. The room CO2 lines of the buildings go in as co2 items; the section price is the workbook total
+  // (totals.grand) or the sum of the building prices.
+  var rolled = psRollUp(
+    buildings.map(function (b) {
+      return { co2: true, building: b.building, hasData: !!b.usd, kwh: b.kwh, therms: b.therms, usd: b.usd, useLabel: b.year || null };
+    }),
+    {
+      totalPrice:
+        totals && totals.grand != null
+          ? totals.grand
+          : buildings.reduce(function (s, b) {
+              return s + b.price;
+            }, 0),
+    },
+  );
+  var total = rolled.total;
+  total.rooms = buildings.reduce(function (s, b) {
+    return s + b.rooms;
+  }, 0);
   var wc = typeof BAS_WEATHER_BINS !== 'undefined' && BAS_WEATHER_BINS.cities[K.weatherCity] ? BAS_WEATHER_BINS.cities[K.weatherCity].name : null;
   return {
-    complete: complete,
-    year: labels.length === 1 ? labels[0] : null,
+    complete: rolled.complete,
+    year: rolled.year,
     weatherCity: wc ? wc.split(',')[0] : null,
     buildings: buildings,
     total: total,
-    display: complete
-      ? {
-          low: r100(total.usd.low),
-          likely: r100(total.usd.likely),
-          high: r100(total.usd.high),
-          years: _pricingEstimateYears(total.years.likely),
-        }
-      : null,
+    display: rolled.display,
   };
 }
 
@@ -12265,19 +12251,25 @@ function _pricingDerivedMeasures(projId) {
       });
     });
   });
-  // The room CO2 line: the optional section (dense rooms). Taken from the first option that holds the programming (phase 2 rows).
-  var co2Done = false;
+  // The room CO2 lines of the optional sections (dense rooms): ONE option key per section that holds the programming (phase 2 rows), 'optional:<tier>',
+  // at the price of that section (the same estimate and price the Cost Estimate tab and the Service Proposal print for it).
+  var optionalSections = [];
   ['recommended', 'full-scope', 'compliance'].forEach(function (t) {
     var sec = sum.optional && sum.optional[t];
-    if (co2Done || !sec || !sec.estimate || !sec.rows.some(function (r) { return r.phase === 2; })) return;
-    co2Done = true;
-    optionPrice.optional = sec.totals && sec.totals.grand != null ? sec.totals.grand : null;
+    if (!sec || !sec.estimate || !sec.rows.some(function (r) { return r.phase === 2; })) return;
+    var key = 'optional:' + t;
+    optionalSections.push({ key: key, tier: t });
+    optionPrice[key] = sec.estimate.total.price; // the section price the estimate itself used (workbook total, else the sum of its rows)
     sec.estimate.buildings.forEach(function (b) {
+      var flags = { optional: true };
+      flags[key] = true;
+      var prices = {};
+      prices[key] = b.price;
       measures.push({
-        id: 'proposal:vav_dcv|' + b.building + '|zone-co2', source: 'proposal:vav_dcv', key: 'vav_dcv', co2: true, building: b.building,
+        id: 'proposal:vav_dcv|' + b.building + '|zone-co2|' + key, source: 'proposal:vav_dcv', key: 'vav_dcv', co2: true, building: b.building,
         label: 'Zone CO2 sensors: occupancy-based ventilation (' + b.rooms + ' room' + (b.rooms === 1 ? '' : 's') + ')', qty: b.rooms, claimed: true,
         exempt: false, hasData: !!b.usd, kwh: b.kwh || { low: 0, likely: 0, high: 0 }, therms: b.therms || { low: 0, likely: 0, high: 0 },
-        usd: b.usd || { low: 0, likely: 0, high: 0 }, bldOk: true, useLabel: b.year || null, options: { optional: true }, prices: { optional: b.price },
+        usd: b.usd || { low: 0, likely: 0, high: 0 }, bldOk: true, useLabel: b.year || null, options: flags, prices: prices, optionalTier: t,
       });
     });
   });
@@ -12285,7 +12277,7 @@ function _pricingDerivedMeasures(projId) {
   measures.forEach(function (m) {
     if (m.building && names.indexOf(m.building) === -1) names.push(m.building);
   });
-  return { measures: measures, optionPrice: optionPrice, external: _pricingExternalUse(projId, names) };
+  return { measures: measures, optionPrice: optionPrice, optionalSections: optionalSections, external: _pricingExternalUse(projId, names) };
 }
 
 /* ── Phase 4: patch _pricingRefreshFooter to apply labor overrides ──────── */

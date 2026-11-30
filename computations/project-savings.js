@@ -3,7 +3,7 @@
    A project has ONE list of measures: the hand-entered measures of the Energy Savings matrix (sd.measures, priced by calcMeasureDollars) and the
    DERIVED measures: the savings items of the Service Proposal estimate (computations/measure-savings.js, msEstimate), computed on read from the
    Cost Estimate rows, never stored. A derived measure is tagged source 'proposal:<key>' and carries its option membership
-   { compliance, recommended, fullScope, optional }.
+   { compliance, recommended, fullScope, 'optional:<tier>' (one per optional Zone CO2 section) }.
 
    Owners in this file (every page, report and export calls these; none computes its own copy):
      psBuildingUse / psRateOf / psProjectGasRate / psBuildingRates / psBlendedMeasureRates   the ONE rate reader of an estimate: the building's
@@ -17,7 +17,7 @@
    (1 - saving / end-use base), not the sum; an override and its own sequence count once (msReleases). Estimates only: low / likely / high.
    Loaded after computations/cost-lines.js and computations/measure-savings.js. */
 
-var PS_OPTIONS = ['compliance', 'recommended', 'fullScope', 'optional']; // option keys of a derived measure
+var PS_OPTIONS = ['compliance', 'recommended', 'fullScope']; // option keys of a derived measure; each optional Zone CO2 section has its own key 'optional:<tier>' (derived.optionalSections)
 // The end use names of the ECM Calculator (computations/end-use.js) as the end uses of msEstimate (byUse).
 var PS_ENDUSE_TO_MS = { cooling: 'cool', heatingGas: 'heatGas', heatingElectric: 'heatEl' };
 

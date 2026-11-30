@@ -539,10 +539,7 @@ function getProjMatrixSavingsTotal(projId) {
   const sd = getProjSavingsData(proj.id);
   const sel = ((sd && sd.measures) || []).filter((m) => m.selected !== false);
   if (!sel.length) return null;
-  let total = 0;
-  sel.forEach((m) => {
-    total += msrAnnualSavings(proj.id, m);
-  });
+  const total = projMatrixSavings(proj.id, sel).total;
   return total > 0 ? total : null;
 }
 
@@ -558,13 +555,13 @@ function getProjMeasures(projId) {
   };
 }
 
-// getProjSavings(projId) - the savings of the project over that one list: { matrix, options: { compliance, recommended, fullScope, optional }, derived }.
+// getProjSavings(projId) - the savings of the project over that one list: { matrix, options: { compliance, recommended, fullScope, 'optional:<tier>' per optional Zone CO2 section }, derived }.
 // matrix = the hand-entered measures in dollars (getProjMatrixSavingsTotal, or null); each option = psSavings (computations/project-savings.js): kWh,
 // therms, dollars low / likely / high and payback, after the overlap rule. The Energy Savings tab reads this.
 function getProjSavings(projId) {
   const list = getProjMeasures(projId);
   const options = {};
-  PS_OPTIONS.forEach((o) => {
+  PS_OPTIONS.concat((list.derived.optionalSections || []).map((sec) => sec.key)).forEach((o) => {
     options[o] = psSavings(list.derived, o);
   });
   return { matrix: getProjMatrixSavingsTotal(projId), options, derived: list.derived };
@@ -573,8 +570,32 @@ function getProjSavings(projId) {
 // ── Cost lines and payback (Phase 7, 2026-10-14). Totals and the payback formula: computations/cost-lines.js. ──
 // Annual savings $ of one measure from the matrix: each month's quantity x that month's seasonal rate (calcMeasureDollars).
 function msrAnnualSavings(projId, m) {
+  return projMatrixSavings(projId, [m]).total;
+}
+
+// projMatrixSavings(projId, measures) - the ONE total of hand-entered Energy Savings measures (2026-11-30). Each measure is priced by
+// calcMeasureDollars at measureRatesNow (saved rates; owner rates for a no-contract owner-sourced measure; the building's blRates as the fallback).
+// Returns { total, kwh, kw, gas, propane (annual dollars by commodity), monthly[12] (dollars per calendar month), quarters[4], perMeasure[] (annual
+// dollars of each measure, same order as `measures`) }. The matrix rows, the matrix footer and the Q1..Q4 panel, getProjMatrixSavingsTotal,
+// msrAnnualSavings and projCostSummary all read this; nobody adds measures up in a loop of their own.
+function projMatrixSavings(projId, measures) {
   const sd = getProjSavingsData(projId);
-  return calcMeasureDollars(m, measureRatesNow(projId, m, ((sd && sd.blRates) || {})[m.bldgId])).total;
+  const buildingBaselineRates = (sd && sd.blRates) || {};
+  const result = { total: 0, kwh: 0, kw: 0, gas: 0, propane: 0, monthly: Array(12).fill(0), quarters: [0, 0, 0, 0], perMeasure: [] };
+  (measures || []).forEach((m) => {
+    const dollars = calcMeasureDollars(m, measureRatesNow(projId, m, buildingBaselineRates[m.bldgId]));
+    result.perMeasure.push(dollars.total);
+    result.total += dollars.total;
+    result.kwh += dollars.kwh;
+    result.kw += dollars.kw;
+    result.gas += dollars.gas;
+    result.propane += dollars.propane;
+    dollars.monthly.forEach((moDollars, mo) => {
+      result.monthly[mo] += moDollars.total;
+      result.quarters[Math.floor(mo / 3)] += moDollars.total;
+    });
+  });
+  return result;
 }
 
 // One-time data move on load (computations/cost-lines.js moveOldCostFieldsToLines): the old implementation-cost and incentive fields of every
@@ -613,8 +634,8 @@ function projCostSummary(projId, measures) {
   const per = measures.map((m) => ({ m, t: measureCostTotals(m, rate) }));
   const t = sumCostTotals(per.map((x) => x.t));
   const costed = per.filter((x) => x.t.gross > 0);
-  const annual = costed.reduce((s, x) => s + msrAnnualSavings(projId, x.m), 0);
-  const annualAll = per.reduce((s, x) => s + msrAnnualSavings(projId, x.m), 0);
+  const annual = projMatrixSavings(projId, costed.map((x) => x.m)).total;
+  const annualAll = projMatrixSavings(projId, per.map((x) => x.m)).total;
   return Object.assign({}, t, simplePayback(t.gross, t.incentive, annual), { annualAll, costedCount: costed.length });
 }
 
@@ -982,7 +1003,7 @@ function _renderSavingsContent(wrap, projId) {
         const annMsrKwh = m.kwh.reduce((a, b) => a + (parseFloat(b) || 0), 0);
 
         // Compute projected savings $ for this measure (estimated — always shown, no SA gate)
-        const projSavings = calcMeasureDollars(m, r).total;
+        const projSavings = msrAnnualSavings(projId, m);
         const _msrDollar = m.totalDollar || 0;
 
         const dollar = projSavings > 0 ? '$' + Math.round(projSavings).toLocaleString() : '—';
@@ -1055,27 +1076,21 @@ function _renderSavingsContent(wrap, projId) {
     totKw = Array(12).fill(0),
     totGas = Array(12).fill(0),
     totPropane = Array(12).fill(0);
-  let grandTotal = 0;
-  let totSqft = 0,
-    totKwhCost = 0,
-    totKwCost = 0,
-    totGasCost = 0,
-    totPropaneCost = 0;
-  const svQtrs = [0, 0, 0, 0];
+  let totSqft = 0;
   selMsrs.forEach((m) => {
     totSqft += parseFloat(m.sqft) || 0;
     m.kwh.forEach((v, i) => (totKwh[i] += parseFloat(v) || 0));
     m.kw.forEach((v, i) => (totKw[i] += parseFloat(v) || 0));
     m.gas.forEach((v, i) => (totGas[i] += parseFloat(v) || 0));
     (m.propane || []).forEach((v, i) => (totPropane[i] += parseFloat(v) || 0));
-    const d = calcMeasureDollars(m, measureRatesNow(projId, m, (sd.blRates || {})[m.bldgId]));
-    d.monthly.forEach((mo, i) => (svQtrs[Math.floor(i / 3)] += mo.total));
-    grandTotal += d.total;
-    totKwhCost += d.kwh;
-    totKwCost += d.kw;
-    totGasCost += d.gas;
-    totPropaneCost += d.propane;
   });
+  const matrixSavings = projMatrixSavings(projId, selMsrs);
+  const grandTotal = matrixSavings.total;
+  const svQtrs = matrixSavings.quarters;
+  const totKwhCost = matrixSavings.kwh,
+    totKwCost = matrixSavings.kw,
+    totGasCost = matrixSavings.gas,
+    totPropaneCost = matrixSavings.propane;
   const fmtN = (v) => (v ? v.toLocaleString(undefined, { maximumFractionDigits: 0 }) : '');
   const fmtD = (v) => (v > 0 ? '$' + Math.round(v).toLocaleString() : '');
 
@@ -1224,16 +1239,19 @@ function _renderSavingsContent(wrap, projId) {
 function _svProposalMeasuresHtml(projId) {
   const S = getProjSavings(projId);
   const shown = S.derived.measures.filter((m) => m.claimed && m.hasData);
-  if (!shown.length && !S.options.optional.members.length) return '';
+  const optionalSections = S.derived.optionalSections || [];
+  if (!shown.length && !optionalSections.length) return '';
   // Dollars use the one display rounding of every estimate (psRound100 / psSavings display), the same as the Cost Estimate tab and the proposal.
   const usd = (v) => '$' + Math.round(v).toLocaleString();
   const num = (v) => Math.round(v).toLocaleString();
-  const names = { compliance: 'Compliance', recommended: 'Recommended', fullScope: 'Full Scope', optional: 'Optional: Zone CO2 Sensors' };
+  const tierNames = { compliance: 'Compliance', recommended: 'Recommended', 'full-scope': 'Full Scope' };
+  const names = { compliance: 'Compliance', recommended: 'Recommended', fullScope: 'Full Scope' };
+  optionalSections.forEach((sec) => (names[sec.key] = 'Optional: Zone CO2 Sensors (' + tierNames[sec.tier] + ')'));
   const th = 'border-right:1px solid var(--border);border-bottom:1px solid var(--border2);background:var(--s1)';
   const td = 'border-right:1px solid var(--border);border-bottom:1px solid var(--border);white-space:nowrap;overflow:hidden;text-overflow:ellipsis';
   const right = 'text-align:right;';
   const wrap = 'white-space:normal;word-break:break-word'; // label columns wrap (ui-standards: text never overflows its cell)
-  const optRows = PS_OPTIONS.filter((o) => o !== 'optional' || S.options.optional.members.length)
+  const optRows = PS_OPTIONS.concat(optionalSections.map((sec) => sec.key))
     .map((o) => {
       const r = S.options[o];
       const t = r.total;
@@ -1248,12 +1266,15 @@ function _svProposalMeasuresHtml(projId) {
   const flag = (m, o) => (m.options[o] ? '✓' : '');
   const measureRows = shown
     .map(
-      (m) => `<tr><td style="${td};${wrap}" title="${_escHtml(m.label || m.key)}">${_escHtml(m.label || m.key)}</td>
+      (m) => {
+        const measureLabel = (m.label || m.key) + (m.optionalTier ? ', ' + tierNames[m.optionalTier] + ' section' : '');
+        return `<tr><td style="${td};${wrap}" title="${_escHtml(measureLabel)}">${_escHtml(measureLabel)}</td>
           <td style="${td};${wrap}">${_escHtml(m.building || '')}</td>
           <td style="${td};text-align:center">${flag(m, 'compliance')}</td><td style="${td};text-align:center">${flag(m, 'recommended')}</td>
           <td style="${td};text-align:center">${flag(m, 'fullScope')}</td><td style="${td};text-align:center">${flag(m, 'optional')}</td>
           <td style="${td};${right}">${num(m.kwh.likely)}</td><td style="${td};${right}">${num(m.therms.likely)}</td>
-          <td style="${td};${right}">${usd(psRound100(m.usd.likely))}</td><td style="${td}" title="${_escHtml(m.source)}">${_escHtml(m.source)}</td></tr>`,
+          <td style="${td};${right}">${usd(psRound100(m.usd.likely))}</td><td style="${td}" title="${_escHtml(m.source)}">${_escHtml(m.source)}</td></tr>`;
+      },
     )
     .join('');
   const full = S.options.fullScope.total;
