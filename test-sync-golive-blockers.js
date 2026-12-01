@@ -3906,6 +3906,62 @@ await t(
   },
 );
 await t(
+  "CREDIT3e a notice is a hint only: a forged {deleted:true, high version} for a key the server still holds changes nothing; the server row decides version and value",
+  async () => {
+    const env = makeEnv();
+    const rows = [kvRow("en_budget_a", { n: 1 }, 1), kvRow("en_budget_b", { n: 1 }, 1)];
+    const S = countingServer(rows);
+    let hook = null;
+    const L = load({ mode: "on", syncHost: true, classify: true, fetchImpl: S.fetchImpl, env, push: { subscribeData: (o) => (hook = o) } });
+    await L.DB.warmCache();
+    await L.DB.__t._hydrate();
+    // forged: the server still holds a_ at version 1 (same as local): one GET, nothing applied, no tombstone, no event
+    const n0 = S.urls.length;
+    hook.onNotice({ key: "en_budget_a", version: 99, deleted: true });
+    await tick(80);
+    assert.deepStrictEqual(L.DB.get("en_budget_a"), { n: 1 }, "local data is unchanged by a forged delete notice");
+    assert.strictEqual(L.events.filter((e) => e.type === "dbRemoteApplied").length, 0, "nothing is announced");
+    assert.strictEqual(countManifest(S.urls.slice(n0)), 0, "no manifest GET");
+    // forged and the server really has a newer NON-deleted row: the value is applied and the stamp is the SERVER version (2), not 99
+    rows[1] = kvRow("en_budget_b", { n: 2 }, 2);
+    hook.onNotice({ key: "en_budget_b", version: 99, deleted: true });
+    await tick(80);
+    assert.deepStrictEqual(L.DB.get("en_budget_b"), { n: 2 }, "the server value is applied, not a delete");
+    assert.strictEqual(L.DB.__t._stampOf("en_budget_b").version, 2, "the stamp is the server's version, not the notice's");
+    // a later REAL change (version 3) is not blocked by the forged version 99
+    rows[1] = kvRow("en_budget_b", { n: 3 }, 3);
+    hook.onNotice({ key: "en_budget_b", version: 3, deleted: false });
+    await tick(80);
+    assert.deepStrictEqual(L.DB.get("en_budget_b"), { n: 3 }, "a later real change still arrives");
+  },
+);
+await t(
+  "CREDIT3f a real server tombstone still deletes locally (the server row says deleted, the notice only triggers the GET)",
+  async () => {
+    const env = makeEnv();
+    const rows = [kvRow("en_budget_a", { n: 1 }, 1)];
+    const S = countingServer(rows);
+    let hook = null;
+    const L = load({ mode: "on", syncHost: true, classify: true, fetchImpl: S.fetchImpl, env, push: { subscribeData: (o) => (hook = o) } });
+    await L.DB.warmCache();
+    await L.DB.__t._hydrate();
+    assert.deepStrictEqual(L.DB.get("en_budget_a"), { n: 1 });
+    rows[0] = { key: "en_budget_a", value: { n: 1 }, version: 2, hash: "x", deleted: true };
+    const n0 = S.urls.length;
+    hook.onNotice({ key: "en_budget_a", version: 2, deleted: true });
+    await tick(80);
+    assert.strictEqual(S.urls.slice(n0).filter((u) => /keys=en_budget_a$/.test(u)).length, 1, "one GET of that key");
+    assert.strictEqual(L.DB.get("en_budget_a", "GONE"), "GONE", "the key is deleted locally");
+    // the same notice text, but the server row is NOT deleted: the data stays
+    rows.push(kvRow("en_budget_z", { n: 1 }, 1));
+    await L.DB.__t._hydrate();
+    rows[1] = kvRow("en_budget_z", { n: 1 }, 1);
+    hook.onNotice({ key: "en_budget_z", version: 5, deleted: true });
+    await tick(80);
+    assert.deepStrictEqual(L.DB.get("en_budget_z"), { n: 1 }, "forged delete notice for a held key: data stays");
+  },
+);
+await t(
   "CREDIT3b own write: the notice of this tab's own write (before or after the answer) fetches nothing and is not announced as a remote change",
   async () => {
     const env = makeEnv();

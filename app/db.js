@@ -2297,6 +2297,17 @@ const DB = (() => {
     }
     return { rows, failedKeys };
   }
+  // Rows a change-notice run already read from the server (prefetch.valueRows, wire key -> server row): a key in that map is not
+  // fetched again, so a notice makes ONE GET per changed key. Any other key is read from the server as usual.
+  async function _getRowsHeldOrFetch(keys, held) {
+    if (!held) return _batchGetChunked(keys);
+    const rows = [];
+    const need = [];
+    keys.forEach((k) => (held.has(k) ? rows.push(held.get(k)) : need.push(k)));
+    if (!need.length) return { rows, failedKeys: [] };
+    const got = await _batchGetChunked(need);
+    return { rows: rows.concat(got.rows), failedKeys: got.failedKeys };
+  }
 
   // Non-reentrant: overlapping callers (warmCache, identity change) share ONE
   // in-flight run. A caller that arrives mid-run sets a flag, so the run
@@ -2309,7 +2320,8 @@ const DB = (() => {
   let _hydrateRerun = false;
   // `prefetch` (only from _pullAndAnnounce): manifest rows the caller already holds, { rows, partial }. The run uses them instead of
   // asking the server for the manifest again. partial = true: the rows are only the notified keys (a change notice), so the run
-  // pulls those keys and does nothing else (no first-connect upload, no full-pull mark). Only the FIRST pass of a run uses it;
+  // pulls those keys and does nothing else (no first-connect upload, no full-pull mark). A notice run builds its rows from the SERVER's
+  // answer (version, deleted flag), never from the notice, and passes the rows it read as prefetch.valueRows. Only the FIRST pass of a run uses it;
   // a pass that another caller asked for while it ran is a full pass.
   function _hydrate(prefetch) {
     if (_hydrateInFlight) {
@@ -2621,7 +2633,7 @@ const DB = (() => {
     // is only reached when the local version map already proves the server
     // is strictly newer, or the key never existed locally at all).
     if (routineFetchKeys.length) {
-      const pulled = await _batchGetChunked(routineFetchKeys); // wire keys — the real backend primary keys
+      const pulled = await _getRowsHeldOrFetch(routineFetchKeys, prefetch && prefetch.valueRows); // wire keys — the real backend primary keys
       const rows = pulled.rows;
       if (pulled.failedKeys.length) {
         pullComplete = false;
@@ -2652,7 +2664,7 @@ const DB = (() => {
       const fetched = await Promise.all(
         chunk.map(async ({ m, localKey }) => {
           try {
-            return await _batchGet([m.key]);
+            return prefetch && prefetch.valueRows && prefetch.valueRows.has(m.key) ? [prefetch.valueRows.get(m.key)] : await _batchGet([m.key]);
           } catch (e) {
             console.warn('[DB] Hydration: drift fetch failed, leaving key untouched:', localKey, e);
             return null;
@@ -2994,16 +3006,35 @@ const DB = (() => {
           }
           const batch = Array.from(_pendingNotices.values());
           _pendingNotices.clear();
+          // The notice only said WHICH keys to look at. One authenticated GET reads them; the version, the deleted flag and the value
+          // all come from the server row. A forged notice (deleted true, a high version) cannot delete or stamp anything.
+          const epoch = _identityEpoch;
+          // The notice's version only decides WHETHER to fetch (a run that just applied this version makes the notice old).
+          const wireKeys = batch
+            .filter((m) => { const r = _resolveManifestKey(m.key); return r && _serverRowNeedsRoutinePull(m, r.localKey); })
+            .map((m) => m.key);
+          if (!wireKeys.length) continue;
+          let got;
+          try {
+            got = await _batchGetChunked(wireKeys);
+          } catch (e) {
+            continue;
+          }
+          if (epoch !== _identityEpoch) continue;
           const changed = [];
           const manifest = [];
-          batch.forEach((m) => {
-            const resolved = _resolveManifestKey(m.key);
-            if (resolved && _serverRowNeedsRoutinePull(m, resolved.localKey)) {
-              changed.push({ localKey: resolved.localKey, version: m.version });
-              manifest.push(m);
-            }
+          const valueRows = new Map();
+          got.rows.forEach((row) => {
+            if (!row || typeof row.key !== 'string' || wireKeys.indexOf(row.key) < 0 || typeof row.version !== 'number') return;
+            const resolved = _resolveManifestKey(row.key);
+            if (!resolved) return;
+            const m = { key: row.key, version: row.version, hash: row.hash || null, deleted: row.deleted === true };
+            if (!_serverRowNeedsRoutinePull(m, resolved.localKey)) return; // the server row is not newer than this tab's copy
+            changed.push({ localKey: resolved.localKey, version: m.version });
+            manifest.push(m);
+            valueRows.set(m.key, row);
           });
-          await _pullAndAnnounce(changed, { rows: manifest, partial: true });
+          await _pullAndAnnounce(changed, { rows: manifest, partial: true, valueRows });
         }
       } catch (e) {
         console.warn('[DB] Change notice: applying failed, the next notice or check tries again:', e);
