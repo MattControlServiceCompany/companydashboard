@@ -371,6 +371,11 @@ function computeKwCddRegression(blRows, allRows, bills, incl, kwBaseline) {
     var basis = kwBasisForYm(r.ym);
     var fit = kb.fits[basis];
     if (!fit) return;
+    // a stored kW baseline holds the expected kW of the months it was frozen with; those never follow live weather
+    if (kb.normByYm && kb.normByYm[r.ym] != null && isFinite(kb.normByYm[r.ym])) {
+      result[r.ym] = kb.normByYm[r.ym];
+      return;
+    }
     // Q3 2026 on: the kW baseline is at baseline weather (the CDD of the same month of the baseline year), the same as
     // the kWh and therms baselines (Matt, 2026-11-03 and 2026-11-09). Earlier months keep the month's own CDD (presented Q1/Q2).
     if (basis === 'actual') {

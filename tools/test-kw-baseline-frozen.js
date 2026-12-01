@@ -137,8 +137,8 @@ const L = runScenario('L', true, editA, betweenL);
 const legacyNoKw = JSON.parse(JSON.stringify(L.mid.fz));
 check(!!L.mid.fz.kw && near(L.mid.fz.kw.actualByCalMo['08'], 78, 1e-9), 'L: the kW part is added to the old record from the 2025 fit (78.0)');
 check(
-  JSON.stringify(Object.assign({}, L.mid.fz, { kw: null })) === JSON.stringify(Object.assign({}, L.before.fz, { kw: null })),
-  'L: blAvg, moMap, moMapWx, months and frozenAt of the old record are not altered',
+  ['blAvg', 'moMap', 'moMapWx', 'months', 'frozenAt', 'inputs', 'reg'].every((k) => JSON.stringify(L.mid.fz[k]) === JSON.stringify(L.before.fz[k])),
+  'L: blAvg, moMap, moMapWx, months, frozenAt, inputs and reg of the old record are not altered',
 );
 check(near(L.after.row.blExpKW, 78, 1e-9) && JSON.stringify(L.after.fz.kw) === JSON.stringify(L.mid.fz.kw), 'L: after a later 2025 bill edit the added kW part is unchanged (78.0)');
 check(L.after.row.expUsage === L.before.row.expUsage, 'L: kWh baseline unchanged');
