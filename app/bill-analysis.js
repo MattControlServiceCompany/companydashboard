@@ -7126,19 +7126,23 @@ function _mbInitReview() {
     }
     // GATE WIRING: any other match type (address/ambiguous/no-match) starts UNCHECKED — the user must act
     // (Create, a destination pick, or the Include box) to put it in Save All.
-    _mbRowState[i] = { checked: isAutoAttach && !isGatedUnconfirmed, skipped: false };
+    // A bill already stored (_mbBillSaveState 'saved' or 'changed') starts unchecked: Save All saves new bills only.
+    _mbRowState[i] = { checked: false, skipped: false };
+    const startState = _mbBillSaveState(i);
+    _mbRowState[i].checked = isAutoAttach && !isGatedUnconfirmed && startState !== 'saved' && startState !== 'changed';
   });
-  // Bill numbers ("Bill 3"): sorted by building, then utility, then period.
+  // Bill numbers ("Bill 3"): the order of the building pills (PDF page order), then utility, then period, then page.
   const _startOf = (b) => {
     const m = String((b && b.BillingPeriodStart) || '').match(/^(\d{1,2})\/(\d{1,2})\/(\d{2,4})$/);
     return m ? (m[3].length === 2 ? 2000 + +m[3] : +m[3]) * 10000 + +m[1] * 100 + +m[2] : 0;
   };
-  const _nameOf = (b) => _pdfBuildingName(bills, (b && b.AccountNumber) || '_unknown');
+  const acctRank = _pdfAcctRank(bills);
+  const _rankOf = (b) => acctRank[(b && b.AccountNumber) || '_unknown'];
   const order = bills
     .map((b, i) => i)
     .sort(
       (x, y) =>
-        _nameOf(bills[x]).localeCompare(_nameOf(bills[y])) ||
+        _rankOf(bills[x]) - _rankOf(bills[y]) ||
         _pdfCommRank(_pdfCommOf(bills[x])) - _pdfCommRank(_pdfCommOf(bills[y])) ||
         _startOf(bills[x]) - _startOf(bills[y]) ||
         x - y,
@@ -7164,6 +7168,71 @@ function _mbBillNo(i) {
   return _mbRowOrder[i] || i + 1;
 }
 
+// The ONE state of bill i against what is stored. Every status of a multi-building file reads it: the bill's
+// head, the building pills, the footer counts, the header chip, Save All. Nothing else decides saved or not saved.
+//   'saved-now' saved from this screen   'saved' stored, same values as this file   'changed' stored, this file differs
+//   'skipped' you skipped it             'held' held for review, not stored          'new' no stored bill
+function _mbDupEntry(i) {
+  return _pdfDupView(window._pdfMultiBills || []).map[i] || null;
+}
+function _mbBillSaveState(i) {
+  const bill = (window._pdfMultiBills || [])[i];
+  if (!bill) return 'new';
+  if (bill._mbSaved) return 'saved-now';
+  const dup = _mbDupEntry(i);
+  if (dup && (dup.action === 'processed' || !(dup.diffFields || []).length)) return 'saved';
+  if ((dup && dup.action === 'skip') || (_mbReviewLive() && _mbRowState[i] && _mbRowState[i].skipped)) return 'skipped';
+  if (bill._gateTripped && !bill._gateOverrideConfirmed) return 'held';
+  return dup ? 'changed' : 'new';
+}
+// How many values of a stored bill differ from this file (0 unless the state is 'changed').
+function _mbBillDiffCount(i) {
+  const dup = _mbDupEntry(i);
+  return dup && _mbBillSaveState(i) === 'changed' ? (dup.diffFields || []).length : 0;
+}
+// Counts of the states of the given bills (all bills of the open file when none are given), by index.
+function _mbSaveCounts(idxs) {
+  const bills = window._pdfMultiBills || [];
+  const out = { total: 0, saved: 0, changed: 0, fresh: 0, skipped: 0, held: 0 };
+  (idxs || bills.map((b, i) => i)).forEach((i) => {
+    const st = _mbBillSaveState(i);
+    out.total++;
+    if (st === 'saved' || st === 'saved-now') out.saved++;
+    else if (st === 'changed') out.changed++;
+    else if (st === 'new') out.fresh++;
+    else if (st === 'skipped') out.skipped++;
+    else out.held++;
+  });
+  return out;
+}
+// The words of the bill's head for a state.
+function _mbSaveStateWords(state, diffCount) {
+  if (state === 'changed') return 'Saved – ' + diffCount + (diffCount === 1 ? ' value differs' : ' values differ');
+  if (state === 'saved' || state === 'saved-now') return 'Saved';
+  if (state === 'skipped') return 'Skipped';
+  if (state === 'held') return 'Held for review';
+  return 'Not saved';
+}
+// After a save, read the stored bills again so every status agrees (the choices you made on a bill stay).
+async function _mbRebuildDupMap() {
+  const bills = window._pdfMultiBills || [];
+  if (!bills.length) return;
+  try {
+    const queue = window._pdfQueue;
+    const all = _pdfDupView(bills).queued ? [].concat(...queue.results.map((r) => r.bills || [])) : bills;
+    const before = window._pdfDupMap || {};
+    await _checkDuplicates(all);
+    const after = window._pdfDupMap || {};
+    Object.keys(after).forEach((k) => {
+      if (!before[k]) return;
+      after[k].action = before[k].action;
+      after[k].fieldSelections = before[k].fieldSelections || {};
+    });
+  } catch (e) {
+    console.warn('[_mbRebuildDupMap] could not read the stored bills again:', e);
+  }
+}
+
 // The destination issue of one bill of a multi-building file, or null: no matching building or meter, a
 // meter matched by address only, more than one possible meter. A bill that is saved, skipped, or has a meter
 // (or a "create" target) has none. Read by _pdfBillIssues: the ONE issue list behind every status on the page.
@@ -7172,7 +7241,7 @@ function _pdfDestIssue(bill) {
   const bills = window._pdfMultiBills;
   const i = bills.indexOf(bill);
   if (i < 0 || bill._mbSaved) return null;
-  const d = (window._pdfDupMap || {})[i];
+  const d = _mbDupEntry(i);
   if (d && d.action === 'skip') return null;
   if (_mbRowState[i] && _mbRowState[i].skipped) return null;
   const t = _mbRowTargets[i];
@@ -7215,7 +7284,7 @@ function _mbBillBoxHtml(i) {
   const items = _pdfBillIssueItems(bill, bw);
   const match = _mbRowTargets[i];
   const st = _mbRowState[i] || { checked: false, skipped: false };
-  const dupInfo = (window._pdfDupMap || {})[i];
+  const saveState = _mbBillSaveState(i);
   const head = (cls, words) =>
     '<div class="pdf-dest-head"><span class="pdf-dest-no">Bill ' +
     _mbBillNo(i) +
@@ -7228,14 +7297,14 @@ function _mbBillBoxHtml(i) {
     '</span>' +
     _mbStepButtons(i, bills.length) +
     '</div>';
-  if (dupInfo && dupInfo.action === 'skip') return { cls: '', html: head('', 'Already saved: skipped') };
-  if (bill._mbSaved) {
+  if (saveState === 'skipped' && _mbDupEntry(i) && _mbDupEntry(i).action === 'skip') return { cls: '', html: head('', 'Already saved: skipped') };
+  if (saveState === 'saved-now') {
     return {
       cls: 'st-ok',
       html: head('ok', 'Saved') + '<div class="pdf-dest-line"><span class="pdf-dest-v">' + _escHtml(bill._mbSavedDest || '') + '</span></div>',
     };
   }
-  if (st.skipped) {
+  if (saveState === 'skipped') {
     return {
       cls: '',
       html:
@@ -7245,7 +7314,10 @@ function _mbBillBoxHtml(i) {
   }
   const n = items.length;
   const lv = n ? (_pdfBillStatus(bill, bw).level === 'err' ? 'err' : 'warn') : 'ok';
-  let h = head(lv, n ? _pdfCountWord(n, 'issue') : 'Ready to save');
+  // The head says what is stored (the one state, _mbBillSaveState), then the issues of the bill.
+  const diffN = _mbBillDiffCount(i);
+  const headLevel = saveState === 'changed' && lv === 'ok' ? 'warn' : lv;
+  let h = head(headLevel, _mbSaveStateWords(saveState, diffN) + (n ? ' · ' + _pdfCountWord(n, 'issue') : ''));
   const dest = items.find((x) => x.kind === 'dest');
   const isCreate = !!(match && match.matchType === 'create');
   let joinActs = false;
@@ -7286,12 +7358,25 @@ function _mbBillBoxHtml(i) {
   }
   const isGatedUnconfirmed = !!(bill._gateTripped && !bill._gateOverrideConfirmed);
   const canSave = !!(match && (match.meter || match.matchType === 'create')) && !isGatedUnconfirmed;
+  if (saveState === 'changed') {
+    // A stored bill that differs from this file is not in Save All: you choose for this bill.
+    h +=
+      (joinActs ? '' : '<div class="pdf-dest-acts">') +
+      '<button class="pdf-top-btn primary" onclick="_mbSaveRowClick(' + i + ",'overwrite')\"" +
+      (canSave ? '' : ' disabled') +
+      ' title="Replace the saved values of this bill with the values read from this file">Update saved bill</button>' +
+      '<button class="pdf-top-btn" onclick="_mbKeepSavedValues(' + i + ')" title="Leave the saved bill as it is">Keep saved values</button>' +
+      '<button class="pdf-top-btn" onclick="_mbSkipRow(' + i + ')">Skip</button></div>' +
+      (joinActs ? '</div>' : '');
+    return { cls: 'st-' + headLevel, html: h };
+  }
   h +=
     (joinActs ? '' : '<div class="pdf-dest-acts">') +
     '<label class="pdf-dest-inc"><input type="checkbox" onchange="_mbToggleRowChecked(' +
     i +
     ',this.checked)"' +
     (st.checked ? ' checked' : '') +
+    (saveState === 'saved' ? ' disabled title="Already saved with the same values: Save All has nothing to do for it"' : '') +
     '> Include in Save All</label><button class="pdf-top-btn" onclick="_mbSaveRowClick(' +
     i +
     ')"' +
@@ -7301,21 +7386,20 @@ function _mbBillBoxHtml(i) {
     i +
     ')">Skip</button></div>' +
     (joinActs ? '</div>' : '');
-  return { cls: 'st-' + lv, html: h };
+  return { cls: 'st-' + headLevel, html: h };
 }
 
 // Counts and the Save All state of a multi-building file. The ONE place the bar reads.
 function _mbReviewSummary() {
   const bills = window._pdfMultiBills || [];
   const warnings = window._pdfBillWarnings || [];
-  const dupMap = window._pdfDupMap || {};
-  const out = { total: bills.length, ready: 0, issues: 0, saved: 0, skipped: 0, links: [] };
+  const counts = _mbSaveCounts();
+  const out = { total: bills.length, issues: 0, saved: counts.saved, changed: counts.changed, skipped: counts.skipped, links: [] };
   bills.forEach((b, i) => {
-    if (b._mbSaved) return out.saved++;
-    const d = dupMap[i];
-    if ((d && d.action === 'skip') || (_mbRowState[i] && _mbRowState[i].skipped)) return out.skipped++;
+    const state = _mbBillSaveState(i);
+    if (state === 'saved-now' || state === 'skipped') return;
     const items = _pdfBillIssueItems(b, (warnings[i] && warnings[i].warnings) || []);
-    if (!items.length) return out.ready++;
+    if (!items.length) return;
     out.issues++;
     items.forEach((it, k) => out.links.push({ i, k, it }));
   });
@@ -7323,13 +7407,18 @@ function _mbReviewSummary() {
   const c = _mbClassifyRows();
   out.toSave = c.toSave.length;
   out.disabled = !(c.toSave.length > 0 && !c.unaccounted.length && !c.gated.length);
+  // The other ways to save (Overwrite all, Merge all, Attach PDFs only) also act on bills already saved.
+  const forced = _mbClassifyRows('overwrite');
+  out.forcedDisabled = !(forced.toSave.length > 0 && !forced.unaccounted.length && !forced.gated.length);
   const faulty = c.gated
     .map((i) => 'Bill ' + _mbBillNo(i) + ': ' + ((bills[i]._gateReasons && bills[i]._gateReasons[0]) || 'held for review'))
     .concat(c.unaccounted.map((i) => 'Bill ' + _mbBillNo(i) + ': no destination'));
   out.title = faulty.length
     ? faulty.join('; ') + '. Uncheck it or fix it.'
     : out.disabled
-      ? 'Select at least one bill to save'
+      ? counts.fresh
+        ? 'Select at least one bill to save'
+        : 'Nothing to save: every bill is already saved or skipped. A saved bill that differs from the file is updated in its own bill box.'
       : 'Save the ' + _pdfCountWord(c.toSave.length, 'selected bill');
   return out;
 }
@@ -7343,9 +7432,10 @@ function _mbReviewBarHtml() {
   const s = _mbReviewSummary();
   const parts = [
     _pdfCountWord(s.total, 'bill'),
-    s.ready + ' ready',
+    s.saved + ' saved',
+    s.changed ? s.changed + ' changed \u2013 review' : '0 changed',
+    s.toSave + ' to save',
     s.issues + ' with issues',
-    s.saved ? s.saved + ' saved' : '',
     s.skipped ? s.skipped + ' skipped' : '',
   ].filter(Boolean);
   const RB_MAX = _mbReviewMax(); // links shown before the "+N more issues" button
@@ -7388,7 +7478,8 @@ function _mbReviewBarHtml() {
     (s.disabled ? ' disabled' : '') +
     ' title="' +
     _escHtml(s.title) +
-    '">Save All' +
+    '">' +
+    (s.toSave || !s.disabled ? 'Save All' : 'Nothing to save') +
     (s.toSave ? ' (' + s.toSave + ')' : '') +
     '</button></div>' +
     (links ? '<div class="pdf-rb-links' + (expanded ? ' expanded' : '') + '">' + links + more + '</div>' : '')
@@ -7711,13 +7802,13 @@ window._mbUnskipRow = _mbUnskipRow;
 // Per-row Save button — saves exactly this one bill via the single _mbSaveOneBill
 // primitive (also used by confirmMultiBuildingSave's bulk "Save All" loop) and
 // re-renders only this row, leaving every other row's pending controls intact.
-async function _mbSaveRowClick(i) {
-  const result = await _mbSaveOneBill(i);
+async function _mbSaveRowClick(i, action) {
+  const result = await _mbSaveOneBill(i, action);
   if (result.status === 'saved') {
     saveUtilityData(result.projId ? [result.projId] : []);
     window._pdfBillsSaved = true;
     _inheritBaselinesForProject(udSelProjId);
-    showToast('Bill saved to ' + (result.destination || 'matched meter') + ' ✓');
+    showToast((action === 'overwrite' ? 'Saved bill updated: ' : 'Bill saved to ') + (result.destination || 'matched meter') + ' ✓');
     if (udSelProjId && udSelBldgId) {
       renderUDDetail();
       renderUDProjList();
@@ -7729,18 +7820,29 @@ async function _mbSaveRowClick(i) {
   } else {
     showToast('Could not save — ' + (result.reason || 'no destination assigned'));
   }
+  if (result.status === 'saved') await _mbRebuildDupMap();
   _mbRefresh();
 }
 window._mbSaveRowClick = _mbSaveRowClick;
+// "Keep saved values": the stored bill stays as it is. The bill counts as saved for this session (dup action 'processed').
+function _mbKeepSavedValues(i) {
+  const dup = _mbDupEntry(i);
+  if (dup) dup.action = 'processed';
+  _mbRefresh();
+}
+window._mbKeepSavedValues = _mbKeepSavedValues;
 
 // ONE decision for "which rows does Save All save, and which block it".
 // Only SELECTED rows (checked, not skipped, not saved, not a dup-skip) can
 // block: an unselected row is left out on purpose and never blocks. A selected
 // row blocks when it is held for review (gate) or has no destination.
 // Used by _mbReviewSummary (the bar's Save All state + reason) and confirmMultiBuildingSave.
-function _mbClassifyRows() {
+// action: 'save' (default, Save All) acts only on new bills (_mbBillSaveState): a stored bill, same or changed, is
+// never in Save All. Any other action (Overwrite all, Merge all, Attach PDFs only) also acts on stored bills.
+function _mbClassifyRows(action) {
   const bills = window._pdfMultiBills || [];
-  const dupMap = window._pdfDupMap || {};
+  const dupMap = _pdfDupView(bills).map;
+  const forced = !!action && action !== 'save';
   const out = { toSave: [], userSkipped: 0, unaccounted: [], gated: [] };
   for (let i = 0; i < bills.length; i++) {
     if (bills[i]._mbSaved) continue;
@@ -7751,7 +7853,10 @@ function _mbClassifyRows() {
       out.userSkipped++;
       continue;
     }
-    if (!st.checked) continue;
+    const saveState = _mbBillSaveState(i);
+    const isStored = saveState === 'saved' || saveState === 'changed';
+    if (isStored && !forced) continue;
+    if (!st.checked && !(forced && isStored)) continue;
     if (bills[i]._gateTripped && !bills[i]._gateOverrideConfirmed) {
       out.gated.push(i);
       continue;
@@ -8254,8 +8359,7 @@ async function _mbSaveOneBill(bi, action) {
   const bills = window._pdfMultiBills;
   if (!bills || !bills[bi]) return { status: 'error', reason: 'no bill' };
   const bill = bills[bi];
-  const dupMap = window._pdfDupMap || {};
-  const billDup = dupMap[bi];
+  const billDup = _mbDupEntry(bi);
   if (billDup && billDup.action === 'skip') {
     return { status: 'skipped', reason: 'duplicate — skipped' };
   }
@@ -8794,15 +8898,16 @@ function _mbCountSavedChanges(toSave, dupView) {
     return d && d.action !== 'skip' && (d.diffFields || []).length > 0;
   }).length;
 }
-function _mbOverwriteWords(n) {
+function _mbOverwriteWords(n, action) {
+  const head = n + ' saved bill' + (n === 1 ? '' : 's') + (n === 1 ? ' has' : ' have') + ' different values from this file. ';
+  if (action === 'overwrite') {
+    return head + 'Overwrite all replaces the saved values with the values of this file. A blank new value keeps the saved value. Continue?';
+  }
   return (
-    n +
-    ' saved bill' +
-    (n === 1 ? '' : 's') +
-    (n === 1 ? ' has' : ' have') +
-    ' different values from this file. Saving will change ' +
+    head +
+    'Merge all only fills empty saved fields. The differing saved values stay as they are. To replace ' +
     (n === 1 ? 'it' : 'them') +
-    '. A blank new value keeps the saved value. Continue?'
+    ', choose Overwrite all. Continue?'
   );
 }
 
@@ -8842,7 +8947,7 @@ async function confirmMultiBuildingSave(action) {
   // already saved, or UNACCOUNTED. Any unaccounted row hard-blocks the whole
   // save — no bill may leave this panel silently dropped. This replaces both
   // the old silent `continue` and the separate downstream unmatched gate.
-  const _cls = _mbClassifyRows();
+  const _cls = _mbClassifyRows(action);
   const toSave = _cls.toSave;
   const userSkipped = _cls.userSkipped;
   const unaccountedIdx = _cls.unaccounted;
@@ -8874,9 +8979,9 @@ async function confirmMultiBuildingSave(action) {
   }
 
   // One confirm when saved bills would get new values (Save All and Overwrite All replace a saved bill that differs).
-  if (action === 'save' || action === 'overwrite') {
+  if (action === 'merge' || action === 'overwrite') {
     const nChange = _mbCountSavedChanges(toSave, _pdfDupView(bills).map);
-    if (nChange > 0 && !confirm(_mbOverwriteWords(nChange))) return;
+    if (nChange > 0 && !confirm(_mbOverwriteWords(nChange, action))) return;
   }
 
   _mbSaveAllInProgress = true;
@@ -8914,9 +9019,11 @@ async function confirmMultiBuildingSave(action) {
     saveUtilityData(Array.from(touchedPids));
     window._pdfBillsSaved = true;
     _inheritBaselinesForProject(udSelProjId);
-    // The bar stays: saved bills show as saved, the rest keep their state.
+    // The bar stays: saved bills show as saved, the rest keep their state. The stored bills are read again so the
+    // building pills, the chip and the bar agree.
     _pdfClosePop();
     _autoAssignTarget = null;
+    await _mbRebuildDupMap();
     _mbRefresh();
     if (action === 'attach-pdf-only') {
       _showAttachOnlySummary(attachResults);
@@ -12268,6 +12375,14 @@ const _DUP_FIELD_LABELS = {
   UnitPrice: '$/gal',
   Subtotal: 'Subtotal',
   Tax: 'Tax',
+  WaterCharge: 'Water Charge',
+  WaterUsage: 'Water Usage',
+  WaterProtectionFee: 'Water Protection Fee',
+  SewerCharge: 'Sewer Charge',
+  SewerUsage: 'Sewer Usage',
+  StormWaterCharge: 'Stormwater Charge',
+  GasCharge: 'Gas Charge',
+  FuelAdjustment: 'Fuel Adjustment',
 };
 
 // Short text for the main-page duplicate strip: names the first 2 differing fields with both values.
@@ -12342,6 +12457,15 @@ function _buildDiffFields(extracted, existing) {
     UnitPrice: 'unitPrice',
     Subtotal: 'subtotal',
     Tax: 'tax',
+    // Water, sewer, stormwater and gas line charges and usage: stored under these billRow keys (billRow builders).
+    WaterCharge: 'waterCharge',
+    WaterUsage: 'waterUsage',
+    WaterProtectionFee: 'waterProtectionFee',
+    SewerCharge: 'sewerCharge',
+    SewerUsage: 'sewerUsage',
+    StormWaterCharge: 'stormWaterCharge',
+    GasCharge: 'gasCharge',
+    FuelAdjustment: 'fuelAdjustment',
   };
   // Propane/fuel-oil bills report usage as GallonsDelivered, not kWhConsumed.
   // Detection mirrors the existing isPropaneBill check at ~line 266.
@@ -12415,6 +12539,14 @@ function _buildDiffFields(extracted, existing) {
     'UnitPrice',
     'Subtotal',
     'Tax',
+    'WaterCharge',
+    'WaterUsage',
+    'WaterProtectionFee',
+    'SewerCharge',
+    'SewerUsage',
+    'StormWaterCharge',
+    'GasCharge',
+    'FuelAdjustment',
   ];
 
   for (const key of COMPARE_KEYS) {
@@ -13077,6 +13209,7 @@ async function _dupBulkAction(action) {
   const summary = parts.join(', ') + ' (' + bills.length + ' total)' + blMsg3;
   console.log('[_dupBulkAction] done —', summary);
   _bulkProgressDone(summary);
+  await _mbRebuildDupMap();
   showToast(summary);
   // Pop the full destination summary so the user has a user-readable record of
   // where every bill in the batch ended up — no digging through meter bill lists
@@ -18067,7 +18200,29 @@ function _pdfBuildingName(bills, acct) {
     afterComma.replace(/\b(LOUISBURG|KANSAS CITY|OLATHE|LENEXA|OVERLAND PARK|SHAWNEE|KS|MO)\b/gi, '').trim() || fallback
   );
 }
-// Groups the bills of one PDF. multi=true: one group per account (the building). multi=false: one group.
+// The page a bill starts on in the PDF (_pageStart, else _pageIndex), or null when the reader did not set one.
+function _pdfBillPage(bill) {
+  const v = bill && (bill._pageStart != null ? bill._pageStart : bill._pageIndex);
+  return v != null && isFinite(+v) ? +v : null;
+}
+// The ONE order of the buildings of a file: by the first PDF page of any of its bills, then by first appearance.
+// Returns { account key -> 0, 1, 2 ... }. The building pills and the bill numbers (Previous / Next) both read it.
+function _pdfAcctRank(bills) {
+  const first = {};
+  (bills || []).forEach((bill, i) => {
+    const acct = (bill && bill.AccountNumber) || '_unknown';
+    const page = _pdfBillPage(bill);
+    const at = page == null ? Infinity : page;
+    if (!first[acct]) first[acct] = { page: at, idx: i };
+    else if (at < first[acct].page) first[acct].page = at;
+  });
+  const rank = {};
+  Object.keys(first)
+    .sort((a, b) => (first[a].page === first[b].page ? 0 : first[a].page < first[b].page ? -1 : 1) || first[a].idx - first[b].idx)
+    .forEach((acct, n) => (rank[acct] = n));
+  return rank;
+}
+// Groups the bills of one PDF. multi=true: one group per account (the building), in PDF page order. multi=false: one group.
 // Each group: { acct, name, total, review, types: [{ comm, total, warn, idxs }] }.
 // total = bills; review = bills that need a look; warn = same count inside one utility type.
 function _pdfGroupBills(bills, warnings, multi) {
@@ -18105,6 +18260,10 @@ function _pdfGroupBills(bills, warnings, multi) {
     }
   });
   groups.forEach((g) => g.types.sort((a, b) => _pdfCommRank(a.comm) - _pdfCommRank(b.comm)));
+  if (multi) {
+    const acctRank = _pdfAcctRank(bills);
+    groups.sort((a, b) => acctRank[a.acct] - acctRank[b.acct]);
+  }
   return groups;
 }
 // Hover text of the "fixed" chip: which values the reader changed.
@@ -18352,12 +18511,12 @@ function _pdfSaveControl(kind) {
   }
   if (kind === 'multiacct') {
     // Save All is in the review bar under the values (_mbReviewBarHtml). The other ways to save share its state.
-    const off = _mbReviewSummary().disabled;
+    const off = _mbReviewSummary().forcedDisabled;
     const heldN = bills.filter((b) => b._gateTripped && !b._gateOverrideConfirmed).length;
     return {
       html: '',
       menuHtml:
-        '<div class="pdf-pop-title">Other ways to save (the bills checked in Save All)</div>' +
+        '<div class="pdf-pop-title">Other ways to save (the bills checked in Save All, and bills already saved)</div>' +
         _pdfMenuRow('Overwrite all', "confirmMultiBuildingSave('overwrite')", 'A bill already saved gets the new values. A blank new value keeps the saved value.', off) +
         _pdfMenuRow('Merge all', "confirmMultiBuildingSave('merge')", 'A bill already saved only gets values for its empty fields.', off) +
         _pdfMenuRow('Attach PDFs only', "confirmMultiBuildingSave('attach-pdf-only')", 'Add this PDF to bills that are already saved. No other value changes. No new bill is made.', off) +
@@ -18473,13 +18632,14 @@ function _pdfCommOf(bill) {
 }
 // The ONE status of a building row: the bar color and the words. Red = a bill to review, amber = a saved bill
 // that differs from this file, green = nothing to check (saved or ready).
-function _pdfBldgStatus(review, saved, differ) {
+function _pdfBldgStatus(review, saved, differ, fresh) {
   const words = [];
   if (review) words.push(review + ' to review');
   if (differ) words.push(differ + (differ === 1 ? ' differs' : ' differ') + ' from saved');
+  if (fresh) words.push(fresh + ' not saved');
   if (saved) words.push(saved + ' saved');
   if (!words.length) words.push('ready');
-  return { cls: review ? 'st-review' : differ ? 'st-differs' : 'st-saved', words };
+  return { cls: review ? 'st-review' : differ ? 'st-differs' : fresh ? 'st-new' : 'st-saved', words };
 }
 // The buildings of a multi-building file as a visible list: name, utilities, bill months, status. A click picks it.
 // Counts come from nav.groups (_pdfGroupBills); months from nav.monthOf (the one month rule); saved from _pdfDupView.
@@ -18487,19 +18647,21 @@ function _pdfBldgStatus(review, saved, differ) {
 function _pdfBuildingListHtml(nav) {
   if (!nav.multiAcct) return '';
   const bills = nav.bills;
-  const dup = _pdfDupView(bills).map;
   const order = {};
   nav.periods.forEach((p, k) => (order[p.i] = k));
+  // Two buildings with one name (for example two "Unmatched Bills") show their account number.
+  const nameCount = {};
+  nav.groups.forEach((g) => (nameCount[g.name] = (nameCount[g.name] || 0) + 1));
   return nav.groups
     .map((g) => {
       const idxs = [].concat(...g.types.map((t) => t.idxs)).sort((a, b) => order[a] - order[b]);
       const months = [...new Set(idxs.map((i) => nav.monthOf[i]).filter(Boolean))];
       const monthTxt = months.length > 2 ? months[0] + ' and ' + (months.length - 1) + ' more' : months.join(', ');
       const comms = g.types.map(_pdfTypeWords).join(', ');
-      const saved = idxs.filter((i) => dup[i]).length;
-      const differ = idxs.filter((i) => dup[i] && (dup[i].diffFields || []).length > 0).length;
-      const st = _pdfBldgStatus(g.review, saved, differ);
-      const full = g.name + '. ' + comms + '. ' + (months.join(', ') || 'no month') + '. ' + st.words.join(', ') + '.';
+      const counts = _mbSaveCounts(idxs);
+      const st = _pdfBldgStatus(g.review, counts.saved, counts.changed, counts.fresh);
+      const showAcct = nameCount[g.name] > 1 && g.acct !== '_unknown';
+      const full = (showAcct ? g.name + ' \u00b7 ' + g.acct : g.name) + '. ' + comms + '. ' + (months.join(', ') || 'no month') + '. ' + st.words.join(', ') + '.';
       const isSel = g.acct === window._pdfBuildingTab;
       return (
         '<button type="button" role="listitem" class="pdf-bldg ' +
@@ -18512,7 +18674,9 @@ function _pdfBuildingListHtml(nav) {
         ' title="' +
         _escHtml(full) +
         '" onclick="_pdfPickBuilding(this.dataset.acct)"><span class="pdf-bldg-name">' +
-        _escHtml(g.name) +
+        (showAcct
+          ? '<span class="pdf-bldg-nm">' + _escHtml(g.name) + '</span><span class="pdf-bldg-acct"> \u00b7 ' + _escHtml(g.acct) + '</span>'
+          : _escHtml(g.name)) +
         '</span><span class="pdf-bldg-line"><span>' +
         _escHtml(comms) +
         '</span><span>' +
@@ -18584,7 +18748,9 @@ function _pdfDupChip(nav) {
   const idxs = Object.keys(map)
     .map(Number)
     .sort((a, b) => rank[a] - rank[b]);
-  if (!idxs.length) return null;
+  // The counts in the chip are the bar's counts (_mbSaveCounts): one reading of the stored bills.
+  const counts = _mbSaveCounts();
+  if (!idxs.length && !counts.saved) return null;
   const differ = idxs.filter((i) => (map[i].diffFields || []).length > 0);
   const same = idxs.filter((i) => (map[i].diffFields || []).length === 0);
   const nameOf = (i) => {
@@ -18646,8 +18812,8 @@ function _pdfDupChip(nav) {
     );
   }
   return {
-    count: idxs.length,
-    differ: differ.length,
+    count: counts.saved,
+    differ: counts.changed,
     html,
   };
 }
@@ -18751,7 +18917,7 @@ function _pdfRenderTopBar(opts) {
       fileChipHtml,
       dup.differ ? 'amber' : 'green',
       'dup',
-      dup.count + ' already saved' + (dup.differ ? ' · ' + dup.differ + ' differ' : ''),
+      dup.count + ' saved' + (dup.differ ? ' · ' + dup.differ + ' changed \u2013 review' : ''),
       'Bills in this file that match a saved bill. Open to compare them.',
     );
     popHtml.dup = dup.html;
@@ -19205,6 +19371,7 @@ async function savePDFAllBills(commodityFilter, onlyIndex) {
   const blMsg = _blInherited2
     ? ' · ' + _blInherited2 + ' baseline' + (_blInherited2 !== 1 ? 's' : '') + ' inherited'
     : '';
+  await _mbRebuildDupMap();
   showToast(parts.join(', ') + ' (' + billIndices.length + filterLabel + ' total)' + blMsg);
   _showSaveSummary(summaryEntries);
   // FIX (86669b5f, blocking regression): see matching comment in _dupBulkAction.
@@ -22418,7 +22585,15 @@ function _saveSinglePDFBill(extracted, projId) {
   job.then(done, done);
   return job;
 }
+// The project of the meter a bill matches by account or meter number (the same match Save All uses), or null.
+// With no project chosen on the page, the single-bill save used to skip every meter match and leave the bill in
+// Saved Bills (backlog f0daf620: a Middle School bill whose account is on a meter of Louisburg USD #416).
+function _projIdOfIdentityMatch(extracted) {
+  const hit = findMeterMatch(extracted);
+  return hit && hit.matchType === 'identity' && hit.meter && hit.bldg && hit.projId ? hit.projId : null;
+}
 async function _saveSinglePDFBillCore(extracted, projId) {
+  projId = projId || _projIdOfIdentityMatch(extracted);
   const proj = projId ? projects.find((p) => p.id === projId) : null;
   // A retry of the same extracted bill must replace, never duplicate, its Saved
   // Bills record (fix/save-all-persist-bills review finding 3; stamp
@@ -22773,7 +22948,7 @@ async function _saveSinglePDFBillCore(extracted, projId) {
             extracted.Commodity,
             '— saving to unassigned',
           );
-          showToast('No meter match found — saved to Saved Bills. Assign from Saved Bills tab.');
+          showToast('Not on a meter yet. The bill is in Saved Bills. Open Saved Bills and choose its meter.');
         }
       }
       if (matched) {
@@ -22820,7 +22995,7 @@ async function _saveSinglePDFBillCore(extracted, projId) {
 //   'unassigned'                          -> Saved Bills list only
 // All truthy, so legacy `if (ok)` callers keep working.
 const _UNMATCHED_PREFIX = 'unmatched:';
-const _UNASSIGNED_DEST = 'Saved Bills only — no meter matched. Open the Saved Bills tab to assign it to a meter.';
+const _UNASSIGNED_DEST = 'The bill is saved in Saved Bills, but it is not on a meter yet: no meter has this account number. Open Saved Bills and choose its meter.';
 // A duplicate found by invoice number + service address only (no account or
 // meter-number agreement) — see _checkDuplicates matchFields.site.
 const _WEAK_DUP_DEST =
@@ -22914,7 +23089,7 @@ function savePDFData() {
       if (document.getElementById('savedBillsModal').classList.contains('open')) renderSavedBills();
     } else if (ok) {
       window._pdfBillsSaved = true;
-      showToast(proj ? 'Saved to ' + proj.name + ' ✓' : 'Saved to general database ✓');
+      showToast(typeof ok === 'string' ? 'Saved to ' + ok + ' ✓' : proj ? 'Saved to ' + proj.name + ' ✓' : 'Saved to general database ✓');
       if (document.getElementById('savedBillsModal').classList.contains('open')) renderSavedBills();
     }
   }).catch((err) => {

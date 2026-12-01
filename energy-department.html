@@ -5280,6 +5280,9 @@
       .pdf-bldg.st-differs {
         border-left-color: var(--amber);
       }
+      .pdf-bldg.st-new {
+        border-left-color: var(--accent);
+      }
       .pdf-bldg.st-review {
         border-left-color: var(--red);
       }
@@ -5293,6 +5296,20 @@
         overflow: hidden;
         text-overflow: ellipsis;
         white-space: nowrap;
+      }
+      /* Two buildings with one name: the name shortens, the account number stays whole. */
+      .pdf-bldg-name:has(.pdf-bldg-acct) {
+        display: flex;
+      }
+      .pdf-bldg-nm {
+        min-width: 0;
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
+      .pdf-bldg-acct {
+        flex: none;
+        font-weight: 400;
+        white-space: pre;
       }
       /* Multi-building file: the bill's destination box at the top of its values. The left bar is its status:
          red = an issue that stops the save (no matching meter, held), amber = values to check, green = ready. */
