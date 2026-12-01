@@ -2509,7 +2509,9 @@ async function siteResetAllMeterTableSettings() {
 */
 var RELEASE_NOTES = [
   { v: 'v2026.12.01.394', date: '2026-12-01', title: 'kW baseline is stored with the contract baseline',
-    items: [ { type: 'fixed', text: 'Utility Data, Energy Graphics and the quarterly reports: the kW baseline of a contracted electric meter is now stored once with the rest of the contract baseline, so a later bill edit cannot move it. The kW fit and the savings compare now use the same kW of each month, the highest bill kW. No figure changes.' } ] },
+    items: [ { type: 'fixed', text: 'Utility Data, Energy Graphics and the quarterly reports: the kW baseline of a contracted electric meter is now stored once with the rest of the contract baseline, so a later bill edit cannot move it. The kW fit and the savings compare now use the same kW of each month, the highest bill kW. No figure changes.' },
+             { type: 'fixed', text: 'PDF / OCR: each bill shows one state, Saved, Saved with values that differ, or Not saved, and the header, the building pills and the footer count the same way. Save All saves only bills that are not saved yet; a bill whose values differ has Update saved bill and Keep saved values. The building pills and bill numbers follow the page order of the PDF.' },
+             { type: 'fixed', text: 'PDF / OCR: a single bill saved with no project picked now goes to the meter with its account number instead of only to Saved Bills.' } ] },
   { v: 'v2026.11.30.393', date: '2026-11-30', title: 'Projected savings by month use the same calculation as the totals',
     items: [ { type: 'improved', text: 'The monthly projected savings on the Dashboard, Energy Graphics, Utility Data and the reports now come from the same calculation as the Energy Savings totals. No figure changes.' } ] },
   { v: 'v2026.11.30.392', date: '2026-11-30', title: 'Cost Estimate shows one savings figure',
