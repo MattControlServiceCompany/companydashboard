@@ -7029,7 +7029,7 @@ function rptPageEUI(n, d) {
       const barColor = cur <= cbecs ? 'var(--rpt-chart-green)' : 'var(--rpt-chart-orange)';
       return (
         '<div style="display:flex;align-items:center;gap:6px;margin-bottom:4px">' +
-        '<div style="width:140px;text-align:right;font-size:10px;color:var(--rpt-page-text);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex-shrink:0">' +
+        '<div style="width:175px;text-align:right;font-size:10px;color:var(--rpt-page-text);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex-shrink:0">' + // fits "Circle Grove Elementary School"
         _escHtml(b.name || '—') +
         '</div>' +
         '<div style="flex:1;height:18px;background:var(--rpt-progress-bg);border-radius:3px;position:relative">' +
@@ -7107,8 +7107,11 @@ function rptPageEUI(n, d) {
     })
     .join('');
 
+  // Fixed layout and set widths: the long header words wrap inside their cells and the table stays inside the page.
+  const trendWidths = [32, 22, 22, 13, 11];
   const trendTable =
-    '<table class="rpt-table" contenteditable="true">' +
+    '<table class="rpt-table rpt-table-wrap" contenteditable="true" style="width:100%;table-layout:fixed" data-dx-widths="' + trendWidths.join(',') + '">' +
+    '<colgroup>' + trendWidths.map(function (w) { return '<col style="width:' + w + '%">'; }).join('') + '</colgroup>' +
     '<thead><tr>' +
     '<th>Building</th>' +
     '<th class="rpt-n">Baseline Site Energy Use Intensity</th>' +
