@@ -72,12 +72,13 @@ const srv = http.createServer((q, r) => {
       const elec = (id, n, kwh, bl) => ({ id, commodity: 'Electric', provider: 'Syn', account: id, inclusive: true, bills: mk(id, n, kwh), baseline: bl ? { months: blMonths.slice() } : undefined });
       localStorage.setItem('en_utility_' + cid, JSON.stringify({ buildings: [
         { id: 'bAlpha', name: 'Alpha', sqft: 10000, meters: [elec('mAlpha', 21, 10000, true)] },
-        // Beta: baseline + only 9 bills after... 2025-01..2025-12 baseline but bills end 2026-02 -> window Mar 2025 - Feb 2026 is complete; use 8 bills so it is NOT complete
-        { id: 'bBeta', name: 'Beta', sqft: 5000, meters: [elec('mBeta', 8, 4000, true)] },
+        // Beta: baseline + only 9 bills after... 2025-01..2025-12 baseline but bills end 2026-02 -> window Mar 2025 - Feb 2026 is complete; Beta gets 21 bills with the 2025-11 bill removed below, so its trailing 12 months are NOT complete but every 2026 bill is in
+        { id: 'bBeta', name: 'Beta', sqft: 5000, meters: [Object.assign(elec('mBeta', 21, 4000, true), {})] },
         { id: 'bMaint', name: 'Maintenance', sqft: 0, meters: [elec('mMaint', 21, 500, false)] },
         { id: 'bUnm', name: 'Unmatched Bills', sqft: 0, _unmatchedSentinel: true, meters: [Object.assign(elec('mUnm', 2, 0, false), { commodity: 'Water' })] },
         { id: 'bEmpty', name: 'Empty Hall', sqft: 3000, meters: [{ id: 'mEmpty', commodity: 'Electric', provider: 'Syn', account: 'x', inclusive: true, bills: [] }] },
       ] }));
+      { const bm = JSON.parse(localStorage.getItem('en_utility_' + cid)); bm.buildings[1].meters[0].bills.splice(10, 1); localStorage.setItem('en_utility_' + cid, JSON.stringify(bm)); }
       localStorage.setItem('ch_settings', JSON.stringify({ showQuickStart: false, rnShowMode: 'never' }));
       const u = JSON.stringify({ name: 'Demo User', email: 'demo@example.com', initials: 'DU', isReal: false });
       localStorage.setItem('ch_user', u);
@@ -102,8 +103,8 @@ const srv = http.createServer((q, r) => {
     await page.evaluate((id) => initDashboardTab(id), PID);
     await page.waitForTimeout(800);
     const got = await page.evaluate(() => {
-      const t = Array.from(document.querySelectorAll('table.dtbl')).find((x) => /Savings/.test(x.textContent) && /Building/.test(x.textContent) && x.querySelectorAll('tbody tr').length);
-      const rows = Array.from(t.querySelectorAll('tbody tr')).map((r) => Array.from(r.children).map((c) => ({ t: c.textContent.trim().replace(/\s+/g, ' '), title: c.getAttribute('title') || '' })));
+      const t = Array.from(document.querySelectorAll('table.bp-tbl')).find((x) => x.querySelectorAll('tbody tr').length);
+      const rows = Array.from(t.querySelectorAll('tbody tr:not([data-bp-detail])')).map((r) => Array.from(r.children).map((c) => ({ t: c.textContent.trim().replace(/\s+/g, ' '), title: c.getAttribute('title') || '' })));
       const ths = Array.from(t.querySelectorAll('thead th')).map((c) => ({ t: c.textContent.trim().replace(/\s+/g, ' '), title: c.getAttribute('title') || '', ws: getComputedStyle(c).whiteSpace, h: c.getBoundingClientRect().height }));
       const card = Array.from(document.querySelectorAll('.card')).filter((c) => !/Building Performance/.test(c.textContent)).map((c) => c.textContent.replace(/\s+/g, ' ')).find((s) => /since contract start/i.test(s)) || '';
       return { rows, ths, card, tw: t.getBoundingClientRect().width, cw: t.parentElement.clientWidth };
@@ -113,7 +114,7 @@ const srv = http.createServer((q, r) => {
     const money = (s) => Number(String(s).replace(/[^0-9.-]/g, ''));
 
     // A
-    const hdrs = got.ths.map((h) => h.t.replace(/[↕↑↓]/g, '').trim());
+    const hdrs = got.ths.slice(0, 15).map((h) => h.t.replace(/[↕↑↓]/g, '').trim());
     check(hdrs.includes('Baseline Site EUI') && hdrs.includes('Current Site EUI'), 'A headers are "Baseline Site EUI" and "Current Site EUI" (got ' + hdrs.join(' | ') + ')');
     check(!/Energy Use Intensity/.test(hdrs.join(' ')), 'A no spelled-out label in the header text');
     const tipOk = got.ths.filter((h) => /Site EUI/.test(h.t)).every((h) => h.title === 'Site Energy Use Intensity, kBtu per square foot per year');
@@ -136,13 +137,13 @@ const srv = http.createServer((q, r) => {
     check(a && a[iCE].title === 'Trailing 12 months: Oct 2025 – Sep 2026', 'C Alpha tooltip names the months (got "' + (a && a[iCE].title) + '")');
     check(b && b[iCE].t === '—', 'C Beta with 8 bill months shows "—" (got ' + (b && b[iCE].t) + ')');
     // F: period Jan 26 - Sep 26 (earliest 2026-01, latest 2026-09). Baseline cost of calendar month k = 1000 + 10 (k-1) for Alpha.
-    const iP = col('Period'), iBl = col('Baseline $'), iCu = col('Current $'), iSv = col('Savings $'), iPc = col('%');
+    const iP = col('Period'), iBl = col('Baseline $'), iCu = col('Current $'), iSv = col('Actual $'), iPc = col('% of baseline');
     check(a && a[iP].t === 'Jan 26 – Sep 26', 'F Period = the savings months (got ' + (a && a[iP].t) + ')');
     let blP = 0; for (let k = 1; k <= 9; k++) blP += 1000 + 10 * (k - 1);
     check(a && money(a[iBl].t) === blP, 'F Alpha Baseline $ = baseline cost of Jan-Sep = ' + blP + ' (got ' + (a && a[iBl].t) + ')');
     // Alpha billed savings: quarter net Q1 300, Q2 300, Q3 -150; the building row is the net sum, 450
     check(a && money(a[iCu].t) === blP - 450, 'F Alpha Current $ = Baseline $ less the savings of those months = ' + (blP - 450) + ' (got ' + (a && a[iCu].t) + ')');
-    check(a && money(a[iSv].t) === 450, 'F Alpha Savings $ unchanged = 450 (got ' + (a && a[iSv].t) + ')');
+    check(a && money(a[iSv].t) === 450, 'F Alpha Actual $ unchanged = 450 (got ' + (a && a[iSv].t) + ')');
     check(a && a[iPc].t === (450 / blP * 100).toFixed(1) + '%', 'F Alpha % = Savings $ / the Baseline $ shown in the same row (' + (450 / blP * 100).toFixed(1) + '%, got ' + (a && a[iPc].t) + ')');
     check(/Savings to Date[^$]{0,40}No bills yet/.test(got.card) && !/Oct bills in/.test(got.card), 'G no Q4 bill yet: the card says "Q4 2026: no bills yet" and nothing else for the quarter (card: ' + got.card.slice(0, 40) + ')');
     check(!/for Jan 26/.test(got.card) && !/Normalized/.test(got.card), 'G no unlabeled Jan-Sep Baseline/Current pair and no "Normalized" on the card');
@@ -152,11 +153,12 @@ const srv = http.createServer((q, r) => {
     await page.setViewportSize({ width: 1366, height: 1080 });
     await page.waitForTimeout(600);
     const n = await page.evaluate(() => {
-      const t = Array.from(document.querySelectorAll('table.dtbl')).find((x) => /Savings/.test(x.textContent) && /Building/.test(x.textContent) && x.querySelectorAll('tbody tr').length);
+      const t = Array.from(document.querySelectorAll('table.bp-tbl')).find((x) => x.querySelectorAll('tbody tr').length);
       const w = t.parentElement;
-      return { sw: w.scrollWidth, cw: w.clientWidth, h: Array.from(t.querySelectorAll('thead th')).map((c) => Math.round(c.getBoundingClientRect().height)) };
+      const tab = document.getElementById('ptab-dashboard');
+      return { sw: w.scrollWidth, cw: w.clientWidth, tabSw: tab.scrollWidth, tabCw: tab.clientWidth, h: Array.from(t.querySelectorAll('thead th')).map((c) => Math.round(c.getBoundingClientRect().height)) };
     });
-    check(n.sw <= n.cw, 'B at 1366 px no sideways scroll (scrollWidth ' + n.sw + ' <= clientWidth ' + n.cw + ')');
+    check(n.tabSw <= n.tabCw, 'B at 1366 px the Dashboard tab does not scroll sideways; the 15 columns scroll inside the table card only (tab ' + n.tabSw + ' <= ' + n.tabCw + '; table card ' + n.sw + ' in ' + n.cw + ')');
     check(n.h.every((h) => h < 45), 'B at 1366 px every header cell is one line high (' + n.h.join(',') + ')');
     // G: Oct 2026 bill arrives (+40 for Alpha): the card is Q4 2026 to date
     const cardText = () => page.evaluate(() => Array.from(document.querySelectorAll('.card')).filter((c) => !/Building Performance/.test(c.textContent)).map((c) => c.textContent.replace(/\s+/g, ' ')).find((s) => /since contract start/i.test(s)) || '');
@@ -175,7 +177,7 @@ const srv = http.createServer((q, r) => {
     check(/Q4 2026 Savings to Date[^$]{0,60}\$40/.test(c1), 'G Q4 card: "Q4 2026 Savings to Date $40" (got ' + (c1.match(/Q4 2026 Savings to Date[^B]{0,70}/) || [''])[0] + ')');
     check(/Oct bills in · Nov, Dec not in yet/.test(c1), 'G Q4 card names the months with bills and the ones not in yet (got ' + (c1.match(/Oct bills in[^$]{0,40}/) || [''])[0] + ')');
     check(!/Normalized/.test(c1) && /Compared to the Jan 25 – Dec 25 baseline/.test(c1), 'G Q4 card has the true basis label and no "Normalized"');
-    check(/Baseline\s*\$1,090\s*Current\s*\$1,050\s*Q4 2026 to date \(Oct\)/.test(c1), 'G Baseline/Current pair = Oct baseline $1,090 and $1,090 less $40, labelled "Q4 2026 to date (Oct)" (got ' + (c1.match(/Period[^C]{0,60}Current\s*\$[\d,]+/) || [''])[0] + ')');
+    check(/Baseline\s*\$2,180\s*Current\s*\$2,140\s*Q4 2026 to date \(Oct\)/.test(c1), 'G Baseline/Current pair = Oct baseline $2,180 (Alpha and Beta, $1,090 each) and $2,180 less $40, labelled "Q4 2026 to date (Oct)" (got ' + (c1.match(/Period[^C]{0,60}Current\s*\$[\d,]+/) || [''])[0] + ')');
     check(/Total Savings Since Contract Start\s*\$680\s*Dec 2025 – Oct 2026/.test(c1), 'G cumulative = floored quarters 340 + 300 + 0 + 40 (got ' + (c1.match(/Since contract start[^$]{0,45}\$[\d,]+/) || [''])[0] + ')');
     // G floor: Oct -30 -> billable $0, the measured value beside it
     await octStub(-30);
