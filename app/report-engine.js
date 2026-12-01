@@ -15111,6 +15111,11 @@ function initUtilityTool() {
       _chPushWait = null;
       _checkForVersionUpdate();
     }, wait); // a release soon after the last check is checked at the end of the 10 s, not dropped
+  }, () => {
+    // The socket (re)joined (page load, or after a drop: a release announced while it was down was missed). Ask site-ui.js once
+    // (Matt 2026-12-01). Not inside the 10 s gap of another check: the load check or a pushed check just ran.
+    if (_chPushWait || Date.now() - _chVerLastCheck < _CH_PUSH_MIN_GAP_MS) return;
+    _checkForVersionUpdate();
   });
   // Issue e9f1157c round 2: the check above only fires once, right after page load,
   // when the loaded bundle and the live server were necessarily in sync (they were
@@ -15203,9 +15208,11 @@ function _checkForVersionUpdate() {
 let _chPushWait = null; // one delayed check after a pushed release message
 const _CH_PUSH_MIN_GAP_MS = 10 * 1000; // a pushed message checks at most once per 10 s (fake-message flood limit)
 let _chPendingTimer = null;
+let _chDropCount = 0; // swaps dropped in this tab session (see _chSwapDropped)
+let _chDropRetryAt = 0; // no automatic retry before this time after a drop
 function _armPendingRetry() {
   if (_chPendingTimer || !_chPendingVer) return;
-  const due = _chLastInputAt + _CH_IDLE_MS - Date.now();
+  const due = Math.max(_chLastInputAt + _CH_IDLE_MS, _chDropRetryAt) - Date.now();
   _chPendingTimer = setTimeout(
     () => {
       _chPendingTimer = null;
@@ -15311,6 +15318,12 @@ function _chSwapDropped() {
     sessionStorage.removeItem('ch_update_reload');
     sessionStorage.removeItem('ch_page_state_ver_update');
   } catch (e) {}
+  // A dropped swap is never given up (Matt 2026-12-01: v393 dropped a swap on user input and waited for a hand reload). The retry
+  // runs by itself at the next safe moment: no input for 30 s, tab hidden, window not focused, or a page change (chViewChanged).
+  // Each drop makes the next wait longer (30 s, 60 s, ... at most 10 min) so a new frame that never starts cannot loop fast.
+  _chDropCount++;
+  _chDropRetryAt = Date.now() + Math.min(_CH_IDLE_MS * Math.pow(2, _chDropCount - 1), 10 * 60 * 1000);
+  _armPendingRetry();
 }
 // This page may be a frame the shell started for an update: tell the shell when the saved page is drawn (app visible,
 // saved scroll restored, two paints). The shell then swaps. A frame that never gets there is removed by the shell after 30 s.

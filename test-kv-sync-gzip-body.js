@@ -17,6 +17,7 @@ const written = [];
 const jr = (status, body) => ({ ok: status < 300, status, json: async () => body, text: async () => JSON.stringify(body) });
 global.fetch = async (url, opts = {}) => {
   const m = (opts.method || 'GET').toUpperCase();
+  if (/\/realtime\/v1\/api\/broadcast$/.test(String(url))) return jr(202, {}); // the change notice is not a row write
   if (m === 'GET') return jr(200, []);
   if (m === 'POST') { const b = JSON.parse(opts.body); written.push(b); return jr(201, b); }
   return jr(200, []);
