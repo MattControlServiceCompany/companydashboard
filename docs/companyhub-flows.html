@@ -313,6 +313,14 @@ var FLOWS = [
     ]
   },
   {
+    id: 'baseline-calculation-view', name: 'Utility Data: Baseline calculation view (read-only)', desc: 'Read-only view that shows every step from the stored baseline record to each baseline number, for one meter, one building and the whole project. Opened by the Show calculation button on the Meter Baseline tab and on the Project Baseline panel (renderBaselineCalcEntry). It reads m.baseline.contractFrozen and calls the owner functions; it computes no baseline of its own and writes nothing. It reuses renderBaselineHistoryPanel (Baseline history table), buildMeterPerfTableHTML (Meter Performance row for the chosen month) and _buildBaselineDataHtml (building Baseline Data table).',
+    path: ['energy','ls'],
+    steps: [
+      { from:'user', to:'energy', label:'User clicks Show calculation on the Baseline tab or the Project Baseline panel', detail:'baselineCalcOpen() sets blCalcState and renders renderBaselineCalcPanel() into the data-bc-host element. No stored value is written.' },
+      { from:'ls', to:'energy', label:'The view reads the stored record and calls the owner functions', detail:'getContractFrozenBaseline, contractBaselineMonthValues, regressionBaseline (with termsOut), getMeterBaselineTotals, getProjectBaselineTotals (over getProjectBaselineMeters), _udBuildingAllBaseline. It shows its sum next to the site number with a Match or MISMATCH mark.' }
+    ]
+  },
+  {
     id: 'bill-auto-repair', name: 'Utility Data: automatic repair of stored bills from their PDF page', desc: 'A background pass re-reads the stored PDF page of each flagged or misread bill, one PDF at a time, once per reader version. A value is written only when the bill itself contradicts the stored one, the page value passes that check and the value is printed on the bill\'s own page (repairMayWrite); everything else is held with its reason. A repair is kept only when it adds no flag, never blanks or zeroes a value, never touches a field the user owns and never uses a page of another meter number. Nothing is added or deleted.',
     path: ['energy','ls'],
     steps: [

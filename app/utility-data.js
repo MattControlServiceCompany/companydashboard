@@ -1035,25 +1035,34 @@ function getBaselineEligibleBldgs(pid) {
 // Energy Graphics "Baseline Site EUI" card both call it. Included buildings only (getBaselineEligibleBldgs),
 // included meters only, whole-bill BILLED totals from getMeterBaselineTotals (no weather argument),
 // annualized over the distinct baseline months by computeBaselineEUI, over the same buildings' sqft.
+// getProjectBaselineMeters(pid) - the meters getProjectBaselineTotals adds up, as [{b, m}]: included meters of the
+// baseline-eligible buildings with a calculated commodity. The Baseline calculation view (app/baseline-calc-view.js) lists the same meters.
+function getProjectBaselineMeters(pid) {
+  const out = [];
+  getBaselineEligibleBldgs(pid).forEach((b) =>
+    (b.meters || []).forEach((m) => {
+      if (isBaselineExcluded(pid, m.id)) return;
+      if (!isCalcCommodity(pid, m.commodity)) return;
+      out.push({ b, m });
+    }),
+  );
+  return out;
+}
 function getProjectBaselineTotals(pid) {
   const bldgs = getBaselineEligibleBldgs(pid);
   const sqft = bldgs.reduce((s, b) => s + parseInt(b.sqft || 0), 0);
   const out = { sqft, cost: 0, kwh: 0, therms: 0, gallons: 0, monthCount: 0, kBtu: 0, eui: 0 };
   const monthSet = new Set();
-  bldgs.forEach((b) =>
-    (b.meters || []).forEach((m) => {
-      if (isBaselineExcluded(pid, m.id)) return;
-      if (!isCalcCommodity(pid, m.commodity)) return;
-      const bl = m.baseline;
-      if (bl && bl.months) bl.months.forEach((ym) => monthSet.add(ym));
-      const bills = (m.bills || []).slice().sort((a, c) => _parseISO(a.start) - _parseISO(c.start));
-      const t = getMeterBaselineTotals(m, bills, m.inclusive !== false);
-      out.cost += t.cost;
-      if (m.commodity === 'Gas') out.therms += t.therms;
-      else if (m.commodity === 'Propane') out.gallons += t.gallons;
-      else out.kwh += t.kwh;
-    }),
-  );
+  getProjectBaselineMeters(pid).forEach(({ m }) => {
+    const bl = m.baseline;
+    if (bl && bl.months) bl.months.forEach((ym) => monthSet.add(ym));
+    const bills = (m.bills || []).slice().sort((a, c) => _parseISO(a.start) - _parseISO(c.start));
+    const t = getMeterBaselineTotals(m, bills, m.inclusive !== false);
+    out.cost += t.cost;
+    if (m.commodity === 'Gas') out.therms += t.therms;
+    else if (m.commodity === 'Propane') out.gallons += t.gallons;
+    else out.kwh += t.kwh;
+  });
   out.monthCount = monthSet.size || 12;
   // The first and last baseline month ('YYYY-MM') so a label can say which period the baseline covers (display only).
   const _blYMs = Array.from(monthSet).sort();
@@ -1929,6 +1938,7 @@ function _udMeterBaselineForAllBldgs(m, projectMonths) {
   }
   return {
     m,
+    effMeter,
     bills,
     incl,
     totals,
@@ -2325,7 +2335,7 @@ function renderUDProjAggPanel(content) {
                 ${eui ? `<div style="background:var(--s1);border:1px solid var(--border);border-radius:7px;padding:8px 11px"><div style="font-size:10px;color:var(--text2);text-transform:uppercase;letter-spacing:.5px;margin-bottom:2px">Site Energy Use Intensity</div><div style="font-size:15px;font-weight:800;color:var(--violet)">${$n(eui, 1)} <span style="font-size:10px;font-weight:400">kBtu/sf/yr</span></div></div>` : ''}
               </div>
             </div>
-            <div style="padding:10px 18px 0">${renderBaselineChangeNotice(_udBlChangedMeters(udSelProjId, null))}</div>
+            <div style="padding:10px 18px 0">${renderBaselineChangeNotice(_udBlChangedMeters(udSelProjId, null))}${renderBaselineCalcEntry(udSelProjId, null, null)}</div>
             <div style="overflow-x:auto"><table style="border-collapse:collapse;width:100%;font-size:12px">
               <thead><tr style="background:var(--s1)"><th style="${thS};text-align:left">Month</th>
                 <th style="${thS}">kWh</th><th style="${thS}">Elec $</th><th style="${thS}">Therms</th><th style="${thS}">Gas $</th><th style="${thS}">Total $</th></tr></thead>
@@ -7183,13 +7193,85 @@ function _udBlWhatChanged(diffs) {
   return uniq.length > 6 ? uniq.slice(0, 6).join(', ') + ' and ' + (uniq.length - 6) + ' more' : uniq.join(', ');
 }
 
+// renderBaselineHistoryPanel(m, fz) - the Baseline history table (every version of the stored record, changes from the Original marked).
+// ONE renderer: the Baseline tab (renderBaselineFreezeBar) and the Baseline calculation view (app/baseline-calc-view.js) both call it.
+function renderBaselineHistoryPanel(m, fz) {
+  const unit = getMeterDisplayUnit(m);
+  const dateOf = (iso) => _escHtml(String(iso || '').slice(0, 10));
+  const vers = fz.history;
+  const cell = (v, mo) => contractBaselineMonthValues(v, mo);
+  const isElec = m.commodity === 'Electric';
+  const MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+  const th =
+    'padding:6px 10px;text-align:right;font-size:10px;font-weight:700;text-transform:uppercase;letter-spacing:.4px;color:var(--text2);background:var(--s1);border-right:1px solid var(--border);border-bottom:1px solid var(--border2)';
+  const td = 'padding:5px 10px;text-align:right;border-right:1px solid var(--border);border-bottom:1px solid var(--border)';
+  const colsPer = isElec ? 3 : 2;
+  let head1 = '<th style="' + th + ';text-align:left" rowspan="2">Month</th>';
+  let head2 = '';
+  vers.forEach((v, i) => {
+    head1 +=
+      '<th style="' +
+      th +
+      ';text-align:center" colspan="' +
+      colsPer +
+      '" title="' +
+      _escHtml(v.reason || '') +
+      '">' +
+      (i === 0 ? 'Original' : 'Version ' + (i + 1)) +
+      '<br><span style="font-weight:400;text-transform:none">' +
+      dateOf(v.frozenAt) +
+      '</span></th>';
+    head2 +=
+      '<th style="' + th + '">' + unit + '</th>' + (isElec ? '<th style="' + th + '">kW</th>' : '') + '<th style="' + th + '">$</th>';
+  });
+  let body = '';
+  for (let mo = 0; mo < 12; mo++) {
+    const cells = vers.map((v) => cell(v, mo));
+    if (cells.every((c) => c.use == null && c.kw == null && c.cost == null)) continue;
+    body += '<tr><td style="' + td + ';text-align:left;color:var(--text2)">' + MON[mo] + '</td>';
+    cells.forEach((c, i) => {
+      const o = cells[0];
+      const chg = (a, b, tol) => i > 0 && ((a == null) !== (b == null) || (a != null && Math.abs(a - b) > tol));
+      const mark = (changed) => (changed ? ';background:var(--warn-dim);color:var(--warn);font-weight:700' : '');
+      body += '<td style="' + td + mark(chg(o.use, c.use, 0.5)) + '">' + _udBlFmt(c.use) + '</td>';
+      if (isElec) body += '<td style="' + td + mark(chg(o.kw, c.kw, 0.05)) + '">' + _udBlFmt(c.kw, 1) + '</td>';
+      body += '<td style="' + td + mark(chg(o.cost, c.cost, 0.5)) + '">$' + _udBlFmt(c.cost) + '</td>';
+    });
+    body += '</tr>';
+  }
+  const reasons = vers
+    .map(
+      (v, i) =>
+        '<div style="margin-top:4px"><strong>' +
+        (i === 0 ? 'Original' : 'Version ' + (i + 1)) +
+        '</strong> ' +
+        _escHtml(String(v.frozenAt || '').slice(0, 10) + ' - ' + (v.reason || '')) +
+        '</div>',
+    )
+    .join('');
+  return (
+    '<div id="blHistoryPanel" style="margin-bottom:12px">' +
+    '<div style="font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:.6px;color:var(--text2);margin-bottom:6px">Baseline history - every version is kept; changes from the Original are marked</div>' +
+    '<div class="ch-tbl-outer" style="overflow-x:auto"><table class="ch-tbl" style="border-collapse:separate;border-spacing:0;width:100%;font-size:12px"><thead><tr>' +
+    head1 +
+    '</tr><tr>' +
+    head2 +
+    '</tr></thead><tbody>' +
+    body +
+    '</tbody></table></div>' +
+    '<div style="font-size:11px;color:var(--text3);margin-top:6px">' +
+    reasons +
+    '</div></div>'
+  );
+
+}
+
 // HTML of the version line, the amber notice and the history table for the Baseline tab ('' for a meter with no frozen record).
 function renderBaselineFreezeBar(m, bills, incl, weatherByYm) {
   const st = _udBlFreezeState(m, bills, incl, weatherByYm);
   if (!st) return '';
   const { fz, diffs } = st;
-  const unit = getMeterDisplayUnit(m);
-  const dateOf = (iso) => String(iso || '').slice(0, 10);
+  const dateOf = (iso) => _escHtml(String(iso || '').slice(0, 10));
   let html =
     '<div id="blFreezeBar" style="display:flex;align-items:center;gap:10px;margin-bottom:10px;padding:6px 10px;background:var(--s3);border:1px solid var(--border);border-radius:5px;font-size:11px;color:var(--text2);flex-wrap:wrap">' +
     '<span>🔒 Baseline frozen <strong>' +
@@ -7201,72 +7283,7 @@ function renderBaselineFreezeBar(m, bills, incl, weatherByYm) {
     (udBlHistoryOpen ? ' sel' : '') +
     '" onclick="udToggleBaselineHistory()">Baseline history</button></div>';
   html += renderBaselineChangeNotice(diffs.length ? [{ b: getUDBldg(udSelProjId, udSelBldgId), m, fz, diffs }] : []);
-  if (udBlHistoryOpen) {
-    const vers = fz.history;
-    const cell = (v, mo) => contractBaselineMonthValues(v, mo);
-    const isElec = m.commodity === 'Electric';
-    const MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
-    const th =
-      'padding:6px 10px;text-align:right;font-size:10px;font-weight:700;text-transform:uppercase;letter-spacing:.4px;color:var(--text2);background:var(--s1);border-right:1px solid var(--border);border-bottom:1px solid var(--border2)';
-    const td = 'padding:5px 10px;text-align:right;border-right:1px solid var(--border);border-bottom:1px solid var(--border)';
-    const colsPer = isElec ? 3 : 2;
-    let head1 = '<th style="' + th + ';text-align:left" rowspan="2">Month</th>';
-    let head2 = '';
-    vers.forEach((v, i) => {
-      head1 +=
-        '<th style="' +
-        th +
-        ';text-align:center" colspan="' +
-        colsPer +
-        '" title="' +
-        _escHtml(v.reason || '') +
-        '">' +
-        (i === 0 ? 'Original' : 'Version ' + (i + 1)) +
-        '<br><span style="font-weight:400;text-transform:none">' +
-        dateOf(v.frozenAt) +
-        '</span></th>';
-      head2 +=
-        '<th style="' + th + '">' + unit + '</th>' + (isElec ? '<th style="' + th + '">kW</th>' : '') + '<th style="' + th + '">$</th>';
-    });
-    let body = '';
-    for (let mo = 0; mo < 12; mo++) {
-      const cells = vers.map((v) => cell(v, mo));
-      if (cells.every((c) => c.use == null && c.kw == null && c.cost == null)) continue;
-      body += '<tr><td style="' + td + ';text-align:left;color:var(--text2)">' + MON[mo] + '</td>';
-      cells.forEach((c, i) => {
-        const o = cells[0];
-        const chg = (a, b, tol) => i > 0 && ((a == null) !== (b == null) || (a != null && Math.abs(a - b) > tol));
-        const mark = (changed) => (changed ? ';background:var(--warn-dim);color:var(--warn);font-weight:700' : '');
-        body += '<td style="' + td + mark(chg(o.use, c.use, 0.5)) + '">' + _udBlFmt(c.use) + '</td>';
-        if (isElec) body += '<td style="' + td + mark(chg(o.kw, c.kw, 0.05)) + '">' + _udBlFmt(c.kw, 1) + '</td>';
-        body += '<td style="' + td + mark(chg(o.cost, c.cost, 0.5)) + '">$' + _udBlFmt(c.cost) + '</td>';
-      });
-      body += '</tr>';
-    }
-    const reasons = vers
-      .map(
-        (v, i) =>
-          '<div style="margin-top:4px"><strong>' +
-          (i === 0 ? 'Original' : 'Version ' + (i + 1)) +
-          '</strong> ' +
-          _escHtml(dateOf(v.frozenAt) + ' - ' + (v.reason || '')) +
-          '</div>',
-      )
-      .join('');
-    html +=
-      '<div id="blHistoryPanel" style="margin-bottom:12px">' +
-      '<div style="font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:.6px;color:var(--text2);margin-bottom:6px">Baseline history - every version is kept; changes from the Original are marked</div>' +
-      '<div class="ch-tbl-outer" style="overflow-x:auto"><table class="ch-tbl" style="border-collapse:separate;border-spacing:0;width:100%;font-size:12px"><thead><tr>' +
-      head1 +
-      '</tr><tr>' +
-      head2 +
-      '</tr></thead><tbody>' +
-      body +
-      '</tbody></table></div>' +
-      '<div style="font-size:11px;color:var(--text3);margin-top:6px">' +
-      reasons +
-      '</div></div>';
-  }
+  if (udBlHistoryOpen) html += renderBaselineHistoryPanel(m, fz);
   return html;
 }
 
@@ -7714,6 +7731,7 @@ function renderBaselinePane(pane, m, bills, incl) {
     blControlBar +
     basisNote +
     renderBaselineFreezeBar(m, bills, incl, weatherByYm) +
+    renderBaselineCalcEntry(udSelProjId, udSelBldgId, m.id) +
     // ── Baseline validation warnings ──
     blWarnings +
     // ── Compact stats strip ──

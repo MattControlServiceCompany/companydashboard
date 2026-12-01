@@ -249,7 +249,10 @@ function computeMeterRegression(rows) {
 //   Baseline = (intercept + slope × (DD/normDays)) × normDays
 //            = intercept×normDays + slope×DD
 // This correctly handles months with 0 DD (base load × days) and months with high DD.
-function regressionBaseline(row, reg, commodity, normBasis) {
+// termsOut (optional object): when given, the function writes the numbers it used into it, so a page can show the formula with
+// its numbers: { kind: 'dual'|'primary'|'fallback', normDays, intercept, slope (single fit), slopeHDD, slopeCDD (dual), hdd, cdd,
+// ddName ('HDD'|'CDD', single fit), dd, unclamped, value }. It adds no calculation: the values are the ones the function computes.
+function regressionBaseline(row, reg, commodity, normBasis, termsOut) {
   if (!reg) return null;
   var normDays = normBasis === 'calendar' ? calDaysInMonth(row.ym) : row.days;
   if (!normDays) return null;
@@ -261,7 +264,21 @@ function regressionBaseline(row, reg, commodity, normBasis) {
   }
   if (reg.dual) {
     if (!hasDD(row.hdd) || !hasDD(row.cdd)) return null;
-    return Math.max(0, reg.dual.intercept * normDays + reg.dual.slopeHDD * row.hdd + reg.dual.slopeCDD * row.cdd);
+    var dualRaw = reg.dual.intercept * normDays + reg.dual.slopeHDD * row.hdd + reg.dual.slopeCDD * row.cdd;
+    if (termsOut) {
+      Object.assign(termsOut, {
+        kind: 'dual',
+        normDays: normDays,
+        intercept: reg.dual.intercept,
+        slopeHDD: reg.dual.slopeHDD,
+        slopeCDD: reg.dual.slopeCDD,
+        hdd: row.hdd,
+        cdd: row.cdd,
+        unclamped: dualRaw,
+        value: Math.max(0, dualRaw),
+      });
+    }
+    return Math.max(0, dualRaw);
   }
 
   var isElec = commodity === 'Electric';
@@ -271,10 +288,34 @@ function regressionBaseline(row, reg, commodity, normBasis) {
   var fallbackDD = isElec ? row.hdd : row.cdd;
 
   var baseline = null;
+  var usedFit = null;
+  var usedDD = null;
+  var usedKind = '';
   if (primary && hasDD(primaryDD)) {
     baseline = primary.intercept * normDays + primary.slope * primaryDD;
+    usedFit = primary;
+    usedDD = primaryDD;
+    usedKind = 'primary';
   } else if (fallback && hasDD(fallbackDD)) {
     baseline = fallback.intercept * normDays + fallback.slope * fallbackDD;
+    usedFit = fallback;
+    usedDD = fallbackDD;
+    usedKind = 'fallback';
+  }
+  if (termsOut && baseline != null) {
+    var ddIsCdd = (usedKind === 'primary') === isElec;
+    Object.assign(termsOut, {
+      kind: usedKind,
+      normDays: normDays,
+      intercept: usedFit.intercept,
+      slope: usedFit.slope,
+      ddName: ddIsCdd ? 'CDD' : 'HDD',
+      dd: usedDD,
+      hdd: row.hdd,
+      cdd: row.cdd,
+      unclamped: baseline,
+      value: Math.max(0, baseline),
+    });
   }
   return baseline != null ? Math.max(0, baseline) : null;
 }
@@ -291,6 +332,11 @@ function regressionBaseline(row, reg, commodity, normBasis) {
 // incl: the inclusion setting for billMonth
 // Returns: {ym: predictedKW} for all months in allRows, or {} if there are fewer than 3 usable points.
 // fitKwCdd(blRows, bills, basis): the OLS fit of the basis kW ('actual' | 'billed') on CDD over the baseline rows; null with fewer than 3 usable points.
+// kwCddFitValue(fit, cdd) - the ONE evaluation of a kW-vs-CDD fit at a CDD: kW = intercept + slope x CDD, never below 0.
+// buildKwBaseline, computeKwCddRegression and the Baseline calculation page (app/baseline-calc-view.js) all call it.
+function kwCddFitValue(fit, cdd) {
+  return Math.max(0, fit.intercept + fit.slope * cdd);
+}
 function fitKwCdd(blRows, bills, basis) {
   var pts = blRows
     .map(function (r) {
@@ -356,7 +402,7 @@ function buildKwBaseline(blRows, bills) {
   var actualByCalMo = {};
   if (fits.actual) {
     Object.keys(cddSum).forEach(function (mm) {
-      actualByCalMo[mm] = Math.max(0, fits.actual.intercept + fits.actual.slope * (cddSum[mm] / cddN[mm]));
+      actualByCalMo[mm] = kwCddFitValue(fits.actual, cddSum[mm] / cddN[mm]);
     });
   }
   return { fits: fits, actualByCalMo: actualByCalMo };
@@ -385,7 +431,7 @@ function computeKwCddRegression(blRows, allRows, bills, incl, kwBaseline) {
       return;
     }
     if (r.cdd == null || !isFinite(r.cdd)) return;
-    result[r.ym] = Math.max(0, fit.intercept + fit.slope * r.cdd);
+    result[r.ym] = kwCddFitValue(fit, r.cdd);
   });
   return result;
 }

@@ -449,6 +449,10 @@ function contractBaselineMonthValues(rec, mo) {
     use: e.kwh != null ? e.kwh : g.therms != null ? g.therms : p.gallons != null ? p.gallons : w.kgal,
     kw: fitKw != null ? fitKw : e.demandKW != null ? e.demandKW : e.billedKW,
     cost: e.totalCost != null ? e.totalCost : g.cost != null ? g.cost : p.cost != null ? p.cost : w.cost,
+    // usePredicted = the baseline-year model value (weather- and date-normalized use) that getMeterSavings compares to the
+    // actual use (baselineUsageByCalMo reads the same fields); costPredicted = the date-prorated bill cost (electric only).
+    usePredicted: e.kwhPredicted != null ? e.kwhPredicted : g.thermsPredicted != null ? g.thermsPredicted : p.gallons != null ? p.gallons : w.kgal,
+    costPredicted: e.totalCostPredicted != null ? e.totalCostPredicted : null,
   };
 }
 
