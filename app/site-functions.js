@@ -2508,6 +2508,12 @@ async function siteResetAllMeterTableSettings() {
    site-ui.js delegates to this array and should NOT maintain its own copy.
 */
 var RELEASE_NOTES = [
+  { v: 'v2026.12.01.395', date: '2026-12-01', title: 'Contract baseline is fully frozen, with its history',
+    items: [ { type: 'fixed', text: 'Utility Data: the contract baseline never changes by itself. A later bill edit or a weather data change shows a notice with what changed and an Update baseline button; it changes only when you confirm. The warning lists every baseline month that would change and the effect on each quarter not yet presented.' },
+             { type: 'new', text: 'Utility Data: Baseline history shows the Original baseline and every update, with who, when and why. Nothing is deleted.' },
+             { type: 'fixed', text: 'Utility Data, Dashboard and Building Comparison show the same stored baseline as the savings use, also when weather data is not loaded. Circle Grove propane and the water and sewer baseline use now show the weather-adjusted value the savings always used; no savings figure changes.' },
+             { type: 'fixed', text: 'Quarterly reports: the Year-to-Date page of a presented report stops at the end of its quarter and shows each quarter at its presented figure, with no adjustment row. The percent footnote, the building counts, the Site Energy Use Intensity Trend table and the chart building names are fixed.' },
+             { type: 'fixed', text: 'Dashboard: Total Savings equals the Savings cards. A building with no baseline shows the cost of all its bills. Generate Preview keeps its reason in the dialog.' } ] },
   { v: 'v2026.12.01.394', date: '2026-12-01', title: 'kW baseline is stored with the contract baseline',
     items: [ { type: 'fixed', text: 'Utility Data, Energy Graphics and the quarterly reports: the kW baseline of a contracted electric meter is now stored once with the rest of the contract baseline, so a later bill edit cannot move it. The kW fit and the savings compare now use the same kW of each month, the highest bill kW. No figure changes.' },
              { type: 'fixed', text: 'PDF / OCR: each bill shows one state, Saved, Saved with values that differ, or Not saved, and the header, the building pills and the footer count the same way. Save All saves only bills that are not saved yet; a bill whose values differ has Update saved bill and Keep saved values. The building pills and bill numbers follow the page order of the PDF.' },
