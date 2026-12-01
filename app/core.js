@@ -2012,12 +2012,12 @@ function _updateCompactHdrBaseline(projId) {
     billedBldgs = 0;
   getBaselineEligibleBldgs(projId).forEach((b) => {
     let _hasBills = false;
+    totalCost += getBuildingAllBillsCost(projId, b); // the one all-bills cost (app/utility-data.js); the Dashboard rows read it too
     (b.meters || []).forEach((m) => {
       if (isBaselineExcluded(projId, m.id)) return;
       if (!isCalcCommodity(projId, m.commodity)) return;
       (m.bills || []).forEach((bill) => {
         _hasBills = true;
-        totalCost += parseFloat(bill.totalCost) || getBillGasCost(bill) || parseFloat(bill.cost) || 0;
         if (m.commodity === 'Gas') {
           totalTherms += resolveGasUsageTherms(bill);
         } else if (m.commodity === 'Propane') {
@@ -2117,7 +2117,7 @@ function initDashboardTab(projId) {
     hdrWrap.innerHTML = `<div style="padding:12px 16px;border-bottom:1px solid var(--border);display:flex;align-items:center;gap:12px;flex-wrap:wrap;flex-shrink:0">
             <span style="font-size:13px;font-weight:700;color:var(--text)">📊 Project Dashboard</span>
             <span style="font-size:11px;color:var(--text3)">
-              <span title="${_bCounts.listed} building${_bCounts.listed !== 1 ? 's' : ''} in this project. ${_eligBldgs.length} count in the baseline; the rest have every meter left out of it.">${_eligBldgs.length} building${_eligBldgs.length !== 1 ? 's' : ''}${_bCounts.listed > _eligBldgs.length ? ' in baseline (' + _bCounts.listed + ' listed)' : ''}</span>${totalSqft ? ' · ' + Number(totalSqft).toLocaleString() + ' sf' : ''} · ${_totalMeterCount} meter${_totalMeterCount !== 1 ? 's' : ''} · ${billCount} bill${billCount !== 1 ? 's' : ''}
+              <span title="${_bCounts.listed} building${_bCounts.listed !== 1 ? 's' : ''} in this project. ${_bCounts.withBaselineMeters} have a meter in the baseline; the rest have no meter or every meter left out of it.">${_bCounts.withBaselineMeters} building${_bCounts.withBaselineMeters !== 1 ? 's' : ''}${_bCounts.listed > _bCounts.withBaselineMeters ? ' in baseline (' + _bCounts.listed + ' listed)' : ''}</span>${totalSqft ? ' · ' + Number(totalSqft).toLocaleString() + ' sf' : ''} · ${_totalMeterCount} meter${_totalMeterCount !== 1 ? 's' : ''} · ${billCount} bill${billCount !== 1 ? 's' : ''}
             </span>
             ${_blInclCount === 0 ? '' : blMeterCount < _blInclCount ? '<span style="font-size:11px;color:var(--amber);font-weight:600">⚠ ' + blMeterCount + '/' + _blInclCount + ' baseline meters have baselines set</span>' : '<span style="font-size:11px;color:var(--green)">✓ All baseline meters have baselines</span>'}
           </div>`;
@@ -2489,6 +2489,7 @@ function initDashboardTab(projId) {
       meterExcl,
       meterTotal,
       meterDetails,
+      allBills: getBuildingAllBillsCost(projId, b), // total cost of every bill, shown when the building has no baseline cost
     };
   });
 
@@ -2718,10 +2719,16 @@ function initDashboardTab(projId) {
                   'No Savings': 'Savings are $0: current cost equals the baseline cost.',
                 };
                 // Totals row (ui-standards: a performance table has one). Baseline $ and Current $ are the project totals computed above
-                // (totalBl, totalCur); Savings $ is the sum of the rows shown, nothing re-computed.
+                // (totalBl, totalCur); Savings $ is the project total from billableSavingsWithPresented (totalSavMeasured: each quarter
+                // at its net figure, a presented quarter at its presented figure), the same owner total the Savings cards use.
                 const _totRows = sortedRows.filter((r) => r.blCost > 0);
-                const _totSav = _totRows.reduce((s, r) => s + r.sav, 0);
+                const _totSav = totalSavMeasured;
                 const _totSqft = sortedRows.reduce((s, r) => s + (r.sqft || 0), 0);
+                // No baseline cost: the Total Cost column shows the all-bills cost (the figure the project header shows), muted.
+                const _allBillsCell = (r) => (r.blCost > 0 ? $c(r.blCost) : r.allBills > 0 ? '<span style="color:var(--text3)" title="No baseline yet: the total cost of every bill on file for this building.">' + $c(r.allBills) + '</span>' : '—');
+                const _totAllBills = sortedRows.reduce((s, r) => s + (r.blCost > 0 ? 0 : r.allBills || 0), 0);
+                // Normalized mode with no savings month yet: Current $ would only repeat the baseline, so it shows a dash.
+                const _curNone = useNormalized && !savPeriodYMs.length;
                 const _totCell = 'text-align:right;font-family:var(--mono);font-weight:700;background:var(--s1);border-top:2px solid var(--border2)';
                 const _perTip = savPeriodLabel
                   ? 'The months of savings. Baseline $ is the baseline cost of these months; Current $ is that less the savings of these months. The Site EUI columns cover 12 months: hover a value for its months.'
@@ -2751,9 +2758,9 @@ function initDashboardTab(projId) {
                   <td style="text-align:right;font-size:11px;color:var(--text2)">${r.sqft ? Number(r.sqft).toLocaleString() : '—'}</td>
                   <td style="text-align:center;cursor:help" title="${blTip}"><span style="color:${blColor};font-size:13px">${blIcon}</span> <span style="font-size:10px;color:var(--text2)">${r.meterIncl}/${r.meterTotal}</span></td>
                   <td style="text-align:right;font-size:11px;color:var(--text2);white-space:nowrap">${r.blPeriod || '—'}</td>
-                  <td style="text-align:right;font-family:var(--mono)">${r.blCost > 0 ? $c(r.blCost) : '—'}</td>
+                  <td style="text-align:right;font-family:var(--mono)">${_allBillsCell(r)}</td>
                   <td style="text-align:right;font-family:var(--mono);font-size:11px;color:var(--text2);cursor:help" title="${_escHtml(r.blEuiTip)}">${r.blEUI > 0 ? r.blEUI.toFixed(1) : '—'}</td>
-                  <td style="text-align:right;font-family:var(--mono)">${r.curCost > 0 ? $c(r.curCost) : '—'}</td>
+                  <td style="text-align:right;font-family:var(--mono)">${r.curCost > 0 && !_curNone ? $c(r.curCost) : '—'}</td>
                   <td style="text-align:right;font-family:var(--mono);font-size:11px;color:var(--text2);cursor:help" title="${_escHtml(r.curEuiTip)}">${r.curEUI > 0 ? r.curEUI.toFixed(1) : '—'}</td>
                   <td style="text-align:right;font-family:var(--mono);color:${savingsSignColor(r.sav, 0, 'var(--green)', 'var(--danger)', 'var(--text)')}">${r.blCost > 0 ? savingsSign(r.sav, 0, true) + $c(r.sav) : '—'}</td>
                   <td style="text-align:right;font-family:var(--mono)">${r.blCost > 0 ? r.savPct.toFixed(1) + '%' : '—'}</td>
@@ -2766,16 +2773,16 @@ function initDashboardTab(projId) {
                   <td style="${_totCell};text-align:left">Total</td>
                   <td style="${_totCell};font-size:11px">${_totSqft ? Number(_totSqft).toLocaleString() : '—'}</td>
                   <td style="${_totCell}"></td><td style="${_totCell}"></td>
-                  <td style="${_totCell}">${totalBl > 0 ? $c(totalBl) : '—'}</td>
+                  <td style="${_totCell}">${totalBl > 0 ? $c(totalBl) : _totAllBills > 0 ? $c(_totAllBills) : '—'}</td>
                   <td style="${_totCell}">—</td>
-                  <td style="${_totCell}">${totalCur > 0 ? $c(totalCur) : '—'}</td>
+                  <td style="${_totCell}">${totalCur > 0 && !_curNone ? $c(totalCur) : '—'}</td>
                   <td style="${_totCell}">—</td>
-                  <td style="${_totCell};color:${savingsSignColor(_totSav, 0, 'var(--green)', 'var(--danger)', 'var(--text)')};cursor:help" title="Sum of the building rows above. The card at the top counts each quarter at $0 or more, so its total can differ.">${_totRows.length ? savingsSign(_totSav, 0, true) + $c(_totSav) : '—'}</td>
+                  <td style="${_totCell};color:${savingsSignColor(_totSav, 0, 'var(--green)', 'var(--danger)', 'var(--text)')};cursor:help" title="The project total: the savings of every quarter (a presented quarter at its presented figure). A building row can differ from it by $1 because each row is rounded alone. The card at the top counts each quarter at $0 or more, so its total can differ.">${_totRows.length ? savingsSign(_totSav, 0, true) + $c(_totSav) : '—'}</td>
                   <td style="${_totCell}">${_totRows.length && totalBl > 0 ? ((_totSav / totalBl) * 100).toFixed(1) + '%' : '—'}</td>
                   <td style="${_totCell}"></td>
                 </tr></tfoot>
               </table>
-              <div style="padding:8px 12px;font-size:11px;color:var(--text3);border-top:1px solid var(--border)">Baseline column: <span style="color:var(--green)">●</span> every meter counts in the baseline · <span style="color:var(--amber)">◐</span> some meters are left out · <span>○</span> none count. "2/6" = meters in the baseline / all meters of the building. Hover a status or an icon for its meaning. Total Savings $ adds the rows (a quarter below $0 lowers it); the card above counts each quarter at $0 or more, so the two can differ.</div>`;
+              <div style="padding:8px 12px;font-size:11px;color:var(--text3);border-top:1px solid var(--border)">Baseline column: <span style="color:var(--green)">●</span> every meter counts in the baseline · <span style="color:var(--amber)">◐</span> some meters are left out · <span>○</span> none count. "2/6" = meters in the baseline / all meters of the building. Hover a status or an icon for its meaning. Total Savings $ is the project total (a quarter below $0 lowers it; a row can differ from it by $1 because each row is rounded alone); the card above counts each quarter at $0 or more, so the two can differ.</div>`;
               })()}
             </div>
           </div>`;

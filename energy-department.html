@@ -4348,7 +4348,7 @@
         border: 1px solid transparent;
         display: flex;
         flex-direction: column;
-        align-items: flex-start;
+        align-items: center; /* the day number sits under its weekday heading (.dow is centered) */
       }
       .cday:hover {
         background: var(--s3);
@@ -10052,7 +10052,7 @@
           <!-- PROJECTS -->
           <div id="view-projects" class="view view-flex" data-ui-id="en-projects" data-fb="energy.projects">
             <!-- List view -->
-            <div id="projListView" style="display: flex; flex-direction: column; flex: 1; min-height: 0">
+            <div id="projListView" style="display: flex; flex-direction: column; flex: 1; min-height: 0; padding: 16px 18px">
               <div
                 style="
                   display: flex;

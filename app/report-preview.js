@@ -66,7 +66,19 @@ function _rptGeneratePreviewNow(opts, wx) {
 
   var config = _rptV2ReadConfig();
   if (!config.buildingIds.length) {
-    showToast('Select at least one building', 'warning');
+    // The reason stays in the dialog (a toast is gone in seconds): no building is ticked, and when no building has a meter in the
+    // baseline the dialog says that is the cause.
+    var _noneMsg =
+      getProjectBuildingCounts(config.projId).withBaselineMeters === 0
+        ? 'Report not generated. No building of this project has a meter in the baseline: every meter is left out on Utility Data, or no meter is set up yet. Turn a meter on in Utility Data, then generate the report.'
+        : 'Report not generated. Select at least one building.';
+    var _noneEl = document.getElementById('rptV2BlockedMsg');
+    if (_noneEl) {
+      _noneEl.style.display = '';
+      _noneEl.textContent = _noneMsg;
+      var _noneWarn = document.getElementById('rptV2CoverageWarning');
+      if (_noneWarn) _noneWarn.style.display = 'none';
+    } else showToast(_noneMsg, 'warning');
     return;
   }
 
@@ -81,6 +93,9 @@ function _rptGeneratePreviewNow(opts, wx) {
       if (_blk) {
         _blk.style.display = '';
         _blk.textContent = 'Report not generated. ' + _miss.lines.join(' ') + _why;
+        // The box carries the reason; the coverage line above it said the same, so it hides until the next change.
+        var _covWarn = document.getElementById('rptV2CoverageWarning');
+        if (_covWarn) _covWarn.style.display = 'none';
       }
       return;
     }

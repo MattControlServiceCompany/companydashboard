@@ -103,6 +103,7 @@ const fns = [
   '_rptPluralize',
   
   '_rptResultOf',
+  '_rptBuildingCounts',
   '_rptResultVar',
   '_rptSavVar',
   '_rptQSavCls',

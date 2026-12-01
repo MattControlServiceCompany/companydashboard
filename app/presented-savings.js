@@ -5,6 +5,38 @@
 // confirm button.
 // Depends on: computations/savings.js, app/report-preview.js (refreshReportPreview), showToast.
 
+// _rptPresentedNoticeText(notice) - the report wording of the presented-figures line: the facts, no judgment word ("slightly").
+// The text itself comes from getPresentedNotice (computations/savings.js); every report line is made here.
+function _rptPresentedNoticeText(notice) {
+  var text = String(notice == null ? '' : notice).replace(
+    /monthly detail is recalculated and may differ slightly\./g,
+    'monthly detail is recalculated from the current bills and can differ from the presented figures.',
+  );
+  // Two or more presented quarters in one period: one sentence that lists each presentation, said once.
+  var one = /Includes figures presented to client on (.+?) for (.+?) through (.+?)\. (Those figures are locked; .+?\.)(?: |$)/g;
+  var found = [];
+  var m;
+  while ((m = one.exec(text))) found.push(m);
+  if (found.length < 2) return text;
+  var rest = found.reduce(function (s, f) {
+    return s.replace(f[0], '');
+  }, text).trim();
+  var sameTail = found.every(function (f) {
+    return f[4] === found[0][4];
+  });
+  if (rest || !sameTail) return text;
+  return (
+    'Includes figures presented to client ' +
+    found
+      .map(function (f) {
+        return 'on ' + f[1] + ' for ' + f[2] + ' through ' + f[3];
+      })
+      .join(' and ') +
+    '. ' +
+    found[0][4]
+  );
+}
+
 function _rptPresentedLineHTML(notice, sidePad) {
   return (
     '<div class="rpt-presented-line" style="' +
@@ -12,7 +44,7 @@ function _rptPresentedLineHTML(notice, sidePad) {
     'margin:6px 0;padding:0 ' +
     (sidePad == null ? '14px' : sidePad) +
     ';font-size:11px;font-weight:600;color:var(--rpt-green-dark)">' +
-    _escHtml(notice) +
+    _escHtml(_rptPresentedNoticeText(notice)) +
     '</div>'
   );
 }

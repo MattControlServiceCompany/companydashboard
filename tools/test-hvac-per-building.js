@@ -157,6 +157,7 @@ function makeEnv() {
     getIncludedBldgs: () => bldgs,
     getUDBldg: (pid, id) => bldgs.find((b) => b.id === id),
     isBaselineExcluded: (pid, id) => id === 'eX',
+    isCalcCommodity: () => true,
     getWeatherForBuilding: () => ({ byYm: {} }),
     getWeatherFingerprint: () => '0__0',
     getNormRows: () => YMS.map((ym) => ({ ym })),
