@@ -22587,7 +22587,7 @@ function _saveSinglePDFBill(extracted, projId) {
 }
 // The project of the meter a bill matches by account or meter number (the same match Save All uses), or null.
 // With no project chosen on the page, the single-bill save used to skip every meter match and leave the bill in
-// Saved Bills (backlog f0daf620: a Middle School bill whose account is on a meter of Louisburg USD #416).
+// Saved Bills (backlog f0daf620: a bill whose account is on a meter of a project).
 function _projIdOfIdentityMatch(extracted) {
   const hit = findMeterMatch(extracted);
   return hit && hit.matchType === 'identity' && hit.meter && hit.bldg && hit.projId ? hit.projId : null;

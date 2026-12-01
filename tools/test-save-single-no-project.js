@@ -1,5 +1,5 @@
 // Backlog f0daf620: a single bill saved with NO project chosen must still land on the meter whose account it matches.
-// Synthetic data (shape of the failed save: Evergy electric, account on a meter of a project, period after the last stored bill).
+// Synthetic data (shape of the failed save: electric, account on a meter of a project, period after the last stored bill).
 // A bill whose account is on no meter stays in Saved Bills, and its message says in plain words what to do.
 const path = require('path');
 const { launchBrowser } = require('./launch-browser.js');
@@ -29,19 +29,19 @@ const ok = (c, l) => (c ? pass++ : failures.push(l));
         buildings: [
           {
             id: 'zb1', name: 'Synth Middle', addr: '505 East Test Street, Testville, KS 66000',
-            meters: [{ id: 'zm1', commodity: 'Electric', account: '1257228027', maddr: '505 E Test',
+            meters: [{ id: 'zm1', commodity: 'Electric', account: '9000000001', maddr: '505 E Test',
               bills: [{ id: 'old1', start: '2026-07-29', end: '2026-08-27', kwh: '1000', totalCost: '100' }] }],
           },
         ],
       };
       await sset('en_pdf_bills', []);
       const bill = (acct) => ({
-        UtilityCompany: 'Evergy', Commodity: 'Electric', AccountNumber: acct, ServiceAddress: '505 E TEST TESTVILLE KS',
+        UtilityCompany: 'Test Utility', Commodity: 'Electric', AccountNumber: acct, ServiceAddress: '505 E TEST TESTVILLE KS',
         BillingPeriodStart: '09/28/2026', BillingPeriodEnd: '10/27/2026', RateSchedule: '2LGSE',
         kWhConsumed: '72026.28', TotalCurrentCharges: '6000.00', CustomerName: 'SYNTH USD',
       });
       const out = {};
-      out.matched = await _saveSinglePDFBill(bill('1257228027'), null);
+      out.matched = await _saveSinglePDFBill(bill('9000000001'), null);
       out.meterBills = utilityData['cust_990011'].buildings[0].meters[0].bills.length;
       out.matchedNeedsMeter = _saveResultNeedsMeter(out.matched);
       out.other = await _saveSinglePDFBill(bill('9990001111'), null);
