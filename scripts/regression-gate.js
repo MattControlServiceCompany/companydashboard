@@ -494,6 +494,26 @@ async function main() {
     ctx = await resolvePlaywright().chromium.launchPersistentContext(profile, { headless: true, viewport: { width: 1600, height: 1100 } });
     await require('../tools/gate-cdn-cache.js').cdnRoute(ctx); // the gate's own browser uses the same disk cache
     const page = await ctx.newPage();
+    // Clock pin (2026-12-01): the protected numbers depend on today's date (for example the propane zero-fill window ends at the
+    // previous month of new Date()). The oracle records the date its values were captured for (_input.asOf, YYYY-MM-DD); the page
+    // runs with that date as 'today' (noon local, then it keeps ticking), so a new calendar month cannot fail the number check.
+    const asOf = oracle._input && oracle._input.asOf;
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(String(asOf || ''))) throw new Error('oracle has no _input.asOf (YYYY-MM-DD); the number check needs a pinned date');
+    await page.addInitScript((day) => {
+      const RealDate = Date;
+      const offset = new RealDate(day + 'T12:00:00').getTime() - RealDate.now();
+      class PinnedDate extends RealDate {
+        constructor(...a) {
+          if (a.length === 0) super(RealDate.now() + offset);
+          else super(...a);
+        }
+        static now() {
+          return RealDate.now() + offset;
+        }
+      }
+      window.Date = PinnedDate;
+    }, asOf);
+    console.log('clock          : page date pinned to ' + asOf + ' (oracle _input.asOf)');
     // Never reach live Supabase/Netlify. (The app is already hard-wired to 'off' on non-netlify hosts.)
     await page.route(/\/\.netlify\/|supabase\.|netlify\.app|weatherdatadepot\./i, (r) => r.abort());
     let pageErrors = [];
