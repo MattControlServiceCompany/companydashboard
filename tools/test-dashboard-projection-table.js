@@ -3,19 +3,21 @@
 // the meters that count in the savings, and shows every $ with its calculation. Synthetic data only. The real app runs in headless
 // Chromium; getMeterSavings is the real owner (not stubbed). Only the projected measure savings are stubbed (getBldgMeasureSavingsByMo).
 // Data: baseline = 2025 (every electric meter 10,000 kWh / 100 kW a month, $0.08 per kWh, $5 per kW). Months with savings: 2026-01..03.
-//   Neg Hall   Q1 savings below $0            projected 100 a month
+//   Neg Hall   Q1 savings below $0            projected 100 a month (the building's own measures)
 //   Pos Hall   Q1 savings above its share     projected 40 a month; one extra electric meter left out of the savings (icon stays green)
 //   Slow Hall  Q1 savings below its share     projected 100 a month; the February and April bills are missing (icon amber, names meter and month)
 //   April is billed by Neg Hall and Pos Hall only, so the period ends in March (the last month with every bill) and April is still flagged for Slow Hall
 //   No Base    a meter with no baseline       (icon red, names the meter)
-// Checks:
-//  A  the column headers and the row under them name the period in plain words
-//  B  projected = the project's projected savings of the same months shared by allocateTargetByBaselineCost; the column adds up to the total
-//  C  actual = the owner's savings (getMeterSavings) of the same months; difference = actual - projected; percent of projected; every column adds up
-//  D  status words: negative "Using more energy than baseline: -$N", behind "$N behind projection", ahead "$N ahead of projection"; no old words, no rule text
-//  E  every $ of Projected, Actual and Difference opens its calculation (real values; Meter Performance table of each meter; links)
-//  F  the Baseline icon: green with excluded meters only, amber for a missing month (meter and month named), red for no baseline; label "N of M savings meters"
-//  G  no legend sentence under the table; source checks (one owner for each value)
+// Checks (rewritten 2026-12-01 for the short-summary Dashboard):
+//  A  the period is stated once, in the card title; no Difference / Period / Baseline EUI column; no header pairs "Baseline" with a year; the Bills header names what it checks
+//  B  projected = the building's OWN measures (getBldgMeasureSavingsByMo of that building) for the period months; the column adds up to the total
+//  C  actual = the owner's savings (getMeterSavings) of the same months; percent of projected; the total is the owner total
+//  D  status words carry the number: negative "Using more energy than baseline: -$N", behind "$N behind projection", ahead "$N ahead of projection"
+//  E  every $ of Projected and Actual opens its calculation (the building's own measures, the meter sums, links to Meter Performance; no embedded table)
+//  F  the Bills cell: "✓", "⚠ Electric Feb, Apr", "✕ no baseline"; icon colours; the meter detail is in the hover
+//  Q  the open quarter to date: "Q1 2026 to date (Jan–Mar): projected $720 · actual $X · $Y behind/ahead of projection"
+//  H  the Total row is the owner total; the rounding reason is the hover of the Total Actual, no note under the table
+//  G  no legend sentence; source checks (one owner for each value)
 // Run: CH_TMP_ROOT=<short scratch dir> node tools/test-dashboard-projection-table.js   Exit 1 on any FAIL.
 'use strict';
 const path = require('path');
@@ -120,63 +122,56 @@ const srv = http.createServer((q, r) => {
     const dom = await page.evaluate(() => {
       const card = document.getElementById('dash-bp-' + document.querySelector('[id^="dash-bp-"]').id.replace('dash-bp-', ''));
       const t = card.querySelector('table');
-      const headRows = Array.from(t.querySelectorAll('thead tr')).map((r) => Array.from(r.children).map((c) => ({ t: c.textContent.replace(/[↕↑↓]/g, '').replace(/\s+/g, ' ').trim(), span: c.colSpan })));
+      const headRows = Array.from(t.querySelectorAll('thead tr')).map((r) => Array.from(r.children).map((c) => ({ t: c.textContent.replace(/[↕↑↓]/g, '').replace(/\s+/g, ' ').trim(), title: c.getAttribute('title') || '' })));
       const rows = {};
       t.querySelectorAll(':scope > tbody > tr:not([data-bp-detail])').forEach((r) => {
         const cells = Array.from(r.children);
         rows[cells[1].textContent.trim()] = cells.map((c) => ({ t: c.textContent.replace(/\s+/g, ' ').trim(), title: c.getAttribute('title') || '' }));
       });
-      const foot = Array.from(t.querySelectorAll('tfoot td')).map((c) => c.textContent.replace(/\s+/g, ' ').trim());
-      return { headRows, rows, foot, cardText: card.textContent.replace(/\s+/g, ' ') };
+      const foot = Array.from(t.querySelectorAll('tfoot td')).map((c) => ({ t: c.textContent.replace(/\s+/g, ' ').trim(), title: c.getAttribute('title') || '' }));
+      return { headRows, rows, foot, title: card.querySelector('.card-title').textContent.trim(), notes: card.querySelectorAll('.bp-total-note').length, cardText: card.textContent.replace(/\s+/g, ' ') };
     });
     const hdr = dom.headRows[0].map((c) => c.t);
     const col = (name) => hdr.indexOf(name);
     const money = (s) => { const n = Number(String(s).replace(/[^0-9.]/g, '')); return /[−-]/.test(String(s).replace(/[0-9$,.\s]/g, '')) ? -n : n; };
     const names = ['Neg Hall', 'Pos Hall', 'Slow Hall'];
 
-    // A
-    const group = dom.headRows[1].map((c) => c.t).join(' | ');
-    check(dom.headRows[1].some((c) => c.span === 4 && c.t === 'Jan 2026 – Mar 2026 (last month with every bill)'), 'A Projected, Actual, Difference and % of projected sit under "Jan 2026 – Mar 2026 (last month with every bill)": April is billed by two meters only (row: ' + group + ')');
-    check(['Projected $', 'Actual $', 'Difference $', '% of projected', '% of baseline', 'Status'].every((h) => hdr.includes(h)), 'A columns Projected $, Actual $, Difference $, % of projected, % of baseline, Status (' + hdr.join(' | ') + ')');
-    check(/bills Jan 26 – Mar 26/.test(group) && /baseline months/.test(group) && /last 12 months/.test(group), 'A every other period column names its months too');
-    const widthOk = dom.headRows[1].reduce((s, c) => s + c.span, 0) === dom.headRows[0].length;
-    check(widthOk, 'A the period row has one cell for each column (' + dom.headRows[1].reduce((s, c) => s + c.span, 0) + ' of ' + dom.headRows[0].length + ')');
+    // A: the period is stated once, in the title; no Difference column, no separate period row, no note under the table
+    check(dom.title === 'Building Performance — Jan–Mar 2026 (last month with every bill)', 'A the period is stated once, in the card title (got "' + dom.title + '")');
+    check(dom.headRows.length === 1 && dom.notes === 0, 'A no separate period row under the headers and no note under the table (header rows ' + dom.headRows.length + ', notes ' + dom.notes + ')');
+    check(['#', 'Building', 'Projected $', 'Actual $', '% of projected', 'Status', 'Bills'].every((h) => hdr.includes(h)), 'A columns # | Building | Projected $ | Actual $ | % of projected | Status | Bills (' + hdr.join(' | ') + ')');
+    check(!hdr.some((h) => /^Difference/.test(h)) && !hdr.includes('Period') && !hdr.includes('Baseline Site EUI') && !hdr.includes('Baseline'), 'A no Difference column, no Period column, no Baseline EUI column, no column headed "Baseline"');
+    check(!hdr.some((h) => /Baseline/i.test(h) && /20\d\d/.test(h)) && hdr.includes('Baseline cost (Jan–Mar)') && !hdr.some((h) => /Current cost/.test(h)), 'A no header pairs "Baseline" with a year; the baseline dollars column is "Baseline cost (Jan–Mar)"; no Current cost column');
+    const billsHead = dom.headRows[0][col('Bills')];
+    check(billsHead.title.indexOf('Bills Jan–Mar 2026 entered for every savings meter; each savings meter has a baseline (Jan–Dec 2025)') === 0, 'A the Bills header hover says what it checks (got "' + billsHead.title + '")');
 
-    // B, C
-    const iPr = col('Projected $'), iAc = col('Actual $'), iDf = col('Difference $'), iPc = col('% of projected'), iSt = col('Status');
-    const alloc = await page.evaluate(() => {
-      // Expected: the same rule, hand-fed with the baseline cost of each building (12 months of 10,000 kWh and 100 kW).
-      const period = 3 * (100 + 40 + 100);
-      const costs = [12 * (800 + 500), 12 * (800 + 500), 12 * (800 + 500)];
-      return { period, shares: allocateTargetByBaselineCost(period, costs) };
-    });
-    const exp = { 'Neg Hall': alloc.shares[0], 'Pos Hall': alloc.shares[1], 'Slow Hall': alloc.shares[2] };
+    // B, C: projected = the building's OWN measures of the period months
+    const iPr = col('Projected $'), iAc = col('Actual $'), iPc = col('% of projected'), iSt = col('Status'), iBl = col('Bills');
+    const exp = { 'Neg Hall': 300, 'Pos Hall': 120, 'Slow Hall': 300 }; // own measures: 100, 40, 100 a month x Jan, Feb, Mar
     names.forEach((n) => {
       const r = dom.rows[n];
-      check(r && money(r[iPr].t) === exp[n], 'B ' + n + ' projected ' + exp[n] + ' (the 3-month projection ' + alloc.period + ' shared by baseline cost; got ' + (r && r[iPr].t) + ')');
+      check(r && money(r[iPr].t) === exp[n], 'B ' + n + ' projected = its OWN measures for Jan-Mar = ' + exp[n] + ' (got ' + (r && r[iPr].t) + ')');
     });
     const sumCol = (i) => names.reduce((s, n) => s + money(dom.rows[n][i].t), 0);
-    check(money(dom.foot[iPr]) === sumCol(iPr) && sumCol(iPr) === alloc.period, 'B projected total ' + alloc.period + ' = sum of the rows (got ' + dom.foot[iPr] + ')');
+    check(money(dom.foot[iPr].t) === sumCol(iPr) && sumCol(iPr) === 720, 'B projected total 720 = sum of the rows (got ' + dom.foot[iPr].t + ')');
     names.forEach((n) => {
       const r = dom.rows[n];
       const act = Math.round(owner.actual[{ 'Neg Hall': 'bNeg', 'Pos Hall': 'bPos', 'Slow Hall': 'bSlow' }[n]]);
       check(money(r[iAc].t) === act, 'C ' + n + ' actual = the owner savings of Jan-Mar 2026 ' + act + ' (got ' + r[iAc].t + ')');
-      check(money(r[iDf].t) === act - exp[n], 'C ' + n + ' difference = actual - projected = ' + (act - exp[n]) + ' (got ' + r[iDf].t + ')');
       const pct = exp[n] > 0 ? (act / exp[n]) * 100 : null;
       check(r[iPc].t === (pct == null ? '—' : pct.toFixed(1) + '%'), 'C ' + n + ' % of projected = ' + (pct == null ? '—' : pct.toFixed(1) + '%') + ' (got ' + r[iPc].t + ')');
     });
     const unshown = Math.round(owner.actual.bNoBase || 0);
-    check(money(dom.foot[iAc]) === sumCol(iAc) + unshown, 'C actual total = the owner project total = the rows + the building without a baseline row (' + dom.foot[iAc] + ' vs ' + (sumCol(iAc) + unshown) + ')');
-    check(money(dom.foot[iDf]) === money(dom.foot[iAc]) - money(dom.foot[iPr]), 'C difference total = sum of the rows = actual - projected (' + dom.foot[iDf] + ')');
+    check(money(dom.foot[iAc].t) === sumCol(iAc) + unshown, 'C actual total = the owner project total = the rows + the building without a baseline row (' + dom.foot[iAc].t + ' vs ' + (sumCol(iAc) + unshown) + ')');
 
-    // D
+    // D: the status carries the number (there is no Difference column)
     const stNeg = dom.rows['Neg Hall'][iSt].t;
     const negAbs = Math.abs(Math.round(owner.actual.bNeg));
     check(stNeg === 'Using more energy than baseline: −$' + negAbs.toLocaleString(), 'D negative savings: "Using more energy than baseline: −$' + negAbs + '" (got ' + stNeg + ')');
     const posAct = Math.round(owner.actual.bPos), slowAct = Math.round(owner.actual.bSlow);
     check(dom.rows['Pos Hall'][iSt].t === '$' + (posAct - exp['Pos Hall']).toLocaleString() + ' ahead of projection', 'D Pos Hall: "$' + (posAct - exp['Pos Hall']) + ' ahead of projection" (got ' + dom.rows['Pos Hall'][iSt].t + ')');
     check(dom.rows['Slow Hall'][iSt].t === '$' + (exp['Slow Hall'] - slowAct).toLocaleString() + ' behind projection', 'D Slow Hall: "$' + (exp['Slow Hall'] - slowAct) + ' behind projection" (got ' + dom.rows['Slow Hall'][iSt].t + ')');
-    check(!/Over Budget|On Track|Below Target|share of the project target|80%/.test(dom.cardText) && dom.rows['Neg Hall'][iSt].title.indexOf('Actual') === 0 && /\d/.test(dom.rows['Neg Hall'][iSt].title), 'D no old status words, no rule text in the hover; the status hover states the figures (' + dom.rows['Neg Hall'][iSt].title + ')');
+    check(!/Over Budget|On Track|Below Target|share of the project target|80%/.test(dom.cardText) && dom.rows['Neg Hall'][iSt].title.indexOf('Actual') === 0 && /\d/.test(dom.rows['Neg Hall'][iSt].title), 'D no old status words, no rule text; the status hover states the figures');
     const st = await page.evaluate(() => [
       dashProjectionStatus(-0.4, 100).text, dashProjectionStatus(100, 100).text, dashProjectionStatus(0, 0).text, dashProjectionStatus(50, 0).text,
       dashProjectionStatus(1500, 1000).text, dashProjectionStatus(500, 1234).text,
@@ -184,37 +179,36 @@ const srv = http.createServer((q, r) => {
     check(st[0] === 'On projection' || /behind/.test(st[0]), 'D a loss that shows as $0 is not called negative (got ' + st[0] + ')');
     check(st[1] === 'On projection' && st[2] === 'No savings yet' && st[3] === '$50 saved, no projection entered' && st[4] === '$500 ahead of projection' && st[5] === '$734 behind projection', 'D status words for the other cases (' + st.join(' / ') + ')');
 
-    // E: open the calculation of Neg Hall (the click on its Actual $)
+    // E: open the calculation of Neg Hall (the click on its Actual $): the building's own measures, the meter sums, a link to Meter Performance; no embedded table
     await page.evaluate(() => { document.querySelector('a[data-bp-formula="bNeg"]').click(); });
     await page.waitForTimeout(400);
     const det = await page.evaluate(() => {
       const row = document.querySelector('tr[data-bp-detail="bNeg"]');
       return {
         hidden: row.hidden, text: row.textContent.replace(/\s+/g, ' '), meters: row.querySelectorAll('.bp-meter').length,
-        tables: row.querySelectorAll('.bp-meter table').length, buttons: row.querySelectorAll('button[data-dash-src]').length, inline: row.querySelectorAll('[onclick]').length,
+        tables: row.querySelectorAll('table').length, buttons: row.querySelectorAll('button[data-dash-src]').length, inline: row.querySelectorAll('[onclick]').length,
       };
     });
-    check(!det.hidden && det.meters === 1 && det.tables === 1, 'E clicking a $ opens the calculation row with the Meter Performance table of each meter (' + det.meters + ' meter, ' + det.tables + ' table)');
-    const sumCents = owner.actual.bNeg;
+    check(!det.hidden && det.meters === 1 && det.tables === 0, 'E clicking a $ opens the calculation row; no meter table is embedded (' + det.meters + ' meter, ' + det.tables + ' tables)');
     const centsText = (v) => (Math.round(v * 100) < 0 ? '−' : '') + '$' + Math.abs(Math.round(v * 100) / 100).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-    check(det.text.indexOf('Neg Hall Electric ' + centsText(sumCents)) >= 0 && det.text.indexOf('= ' + centsText(sumCents)) >= 0, 'E the Actual line prints the owner meter total ' + centsText(sumCents));
-    check(/Projected \$\d+ \(Jan 2026 – Mar 2026 \(last month with every bill\)\)/.test(det.text) && det.text.indexOf('Jan 2026 $240.00 + Feb 2026 $240.00 + Mar 2026 $240.00') >= 0, 'E the Projected line lists the projected savings of each month of the period');
-    check(/× \$\d[\d,]* ÷ \$\d[\d,]* = \$\d+/.test(det.text) && /Difference [−$]/.test(det.text) && /% of projected/.test(det.text), 'E the share, the difference and the percent are shown with their values');
+    check(det.text.indexOf('Neg Hall Electric ' + centsText(owner.actual.bNeg)) >= 0 && det.text.indexOf('= ' + centsText(owner.actual.bNeg)) >= 0, 'E the Actual line prints the owner meter total ' + centsText(owner.actual.bNeg));
+    check(/Projected \$300 \(Jan–Mar 2026 \(last month with every bill\)\)/.test(det.text) && det.text.indexOf('Jan 2026 $100.00 + Feb 2026 $100.00 + Mar 2026 $100.00 = $300.00') >= 0 && !/baseline cost/.test(det.text.split('Actual')[0]), 'E the Projected line lists the building\'s own measure savings of each month (no share by baseline cost)');
+    check(/Actual −?\$[\d,]+ − projected \$300 = /.test(det.text) && !/Difference/.test(det.text), 'E the comparison line shows actual - projected with values');
     check(det.buttons === 2 && det.inline === 0, 'E the meter has its Meter Performance and bills links as data attributes (' + det.buttons + ' buttons, ' + det.inline + ' inline handlers)');
     await page.evaluate(() => { document.querySelector('a[data-bp-formula="bNeg"]').click(); });
     check(await page.evaluate(() => document.querySelector('tr[data-bp-detail="bNeg"]').hidden), 'E a second click closes it');
 
-    // F: the Baseline icon
-    const iBl = col('Baseline');
+    // F: the Bills cell: icon + short text; the meter detail is in the hover
     const bl = (n) => dom.rows[n][iBl];
-    check(/✓ all bills in/.test(bl('Pos Hall').t) && /1 savings meter\b/.test(bl('Pos Hall').t) && !/of/.test(bl('Pos Hall').t) && /1 other meter not in savings: Pos Hall Spare/.test(bl('Pos Hall').title), 'F Pos Hall: the meter left out of the savings never changes the icon: "✓ all bills in", "1 savings meter", hover names the other meter (' + bl('Pos Hall').t + ' | ' + bl('Pos Hall').title.replace(/\n/g, ' / ') + ')');
-    check(/✓ all bills in/.test(bl('Neg Hall').t) && /1 savings meter/.test(bl('Neg Hall').t), 'F Neg Hall: green although April is billed by it alone of its own meters (' + bl('Neg Hall').t + ')');
-    check(/⚠ Slow Hall Electric \(Electric\): Feb 2026 bill not entered \(\+1 more\)/.test(bl('Slow Hall').t) && /Slow Hall Electric \(Electric\): Feb 2026 bill not entered, Apr 2026 bill not entered/.test(bl('Slow Hall').title), 'F Slow Hall: amber, text and hover name the meter and the months, the month after the period included (' + bl('Slow Hall').t + ' | ' + bl('Slow Hall').title.replace(/\n/g, ' / ') + ')');
-    check(/✕ No Base Electric \(Electric\): no baseline/.test(bl('No Base Hall').t), 'F No Base Hall: red, names the meter (' + bl('No Base Hall').t + ')');
+    check(bl('Pos Hall').t === '✓' && /1 other meter not in savings: Pos Hall Spare/.test(bl('Pos Hall').title), 'F Pos Hall: "✓"; the meter left out of the savings never changes the icon, and is named in the hover (got "' + bl('Pos Hall').t + '")');
+    check(bl('Neg Hall').t === '✓', 'F Neg Hall: "✓" (got "' + bl('Neg Hall').t + '")');
+    check(bl('Slow Hall').t === '⚠ Electric Feb, Apr' && /Slow Hall Electric \(Electric\): Feb 2026 bill not entered, Apr 2026 bill not entered/.test(bl('Slow Hall').title), 'F Slow Hall: "⚠ Electric Feb, Apr"; the hover names the meter and months (got "' + bl('Slow Hall').t + '")');
+    check(bl('No Base Hall').t === '✕ no baseline' && /No Base Electric \(Electric\): no baseline/.test(bl('No Base Hall').title), 'F No Base Hall: "✕ no baseline"; the hover names the meter (got "' + bl('No Base Hall').t + '")');
     const colors = await page.evaluate(() => {
       const out = {};
+      const idx = Array.from(document.querySelectorAll('#dash-bp-' + document.querySelector('[id^="dash-bp-"]').id.replace('dash-bp-', '') + ' thead th')).findIndex((h) => h.textContent.indexOf('Bills') === 0);
       document.querySelectorAll('#dash-bp-' + document.querySelector('[id^="dash-bp-"]').id.replace('dash-bp-', '') + ' table.bp-tbl > tbody > tr:not([data-bp-detail])').forEach((r) => {
-        const sp = r.children[3].querySelector('span');
+        const sp = r.children[idx].querySelector('span');
         out[r.children[1].textContent.trim()] = sp ? sp.style.color : '';
       });
       return out;
@@ -229,9 +223,31 @@ const srv = http.createServer((q, r) => {
     }, PID);
     check(cases.excludedOnly === 'none', 'F a building whose only meter is left out of the savings is not orange or red (state ' + cases.excludedOnly + ')');
     check(cases.period.yms.join() === '2026-01,2026-02,2026-03' && cases.period.nextYM === '2026-04', 'F the period ends in the last month with every bill (Mar 2026; got ' + cases.period.yms.join() + ')');
-    check(!Object.values(cases.period.missingByMeter).some((l) => l.indexOf('2026-05') >= 0) && (cases.period.missingByMeter.mSlowE || []).join() === '2026-02,2026-04', 'F a month nobody has billed (May) is not missing; the month after the period is, for the meter that lacks it (Slow: ' + (cases.period.missingByMeter.mSlowE || []).join() + ')');
+    check(!Object.values(cases.period.missingByMeter).some((l) => l.indexOf('2026-05') >= 0) && (cases.period.missingByMeter.mSlowE || []).join() === '2026-02,2026-04', 'F a month nobody has billed (May) is not missing; the month after the period is, for the meter that lacks it (got ' + JSON.stringify(cases.period.missingByMeter) + ')');
 
-    // H: a presented Q1 record whose printed building dollars add up to $1 below its totalDollars (rounding): the Total row is the owner total
+    // Q: the open quarter to date: projected = the project's projected savings of the months that have savings; actual = the quarter's net figure of those months
+    const q = await page.evaluate(async (pid) => {
+      const RD = Date;
+      const off = new RD('2026-02-15T13:00:00').getTime() - RD.now();
+      window.Date = class extends RD { constructor(...x) { if (x.length) super(...x); else super(RD.now() + off); } static now() { return RD.now() + off; } };
+      initDashboardTab(pid);
+      await new Promise((r) => setTimeout(r, 600));
+      const line = document.querySelector('.dash-q-todate');
+      const out = { text: line ? line.innerText.replace(/\s+/g, ' ').trim() : '', card: line ? line.parentElement.innerText.replace(/\s+/g, ' ').trim() : '', headColor: line ? getComputedStyle(line.parentElement.children[1]).color : '' };
+      window.Date = RD;
+      initDashboardTab(pid);
+      return out;
+    }, PID);
+    const qActual = Math.round(owner.actual.bNeg + owner.actual.bPos + owner.actual.bSlow + (owner.actual.bNoBase || 0)); // the owner project total, as the Total row
+    const qGap = qActual - 720;
+    check(q.text === 'Jan–Mar: projected $720 · ' + (qGap < 0 ? '$' + Math.abs(qGap).toLocaleString() + ' behind' : '$' + qGap.toLocaleString() + ' ahead') + ' projection', 'Q the quarter card says "Q1 2026 to date (Jan–Mar): projected $720 · actual ' + qActual + ' · ' + Math.abs(qGap) + ' ' + (qGap < 0 ? 'behind' : 'ahead') + ' projection" (got "' + q.text + '")');
+    const qHead = (qActual < 0 ? '−' : '') + '$' + Math.abs(qActual).toLocaleString();
+    check(new RegExp('SAVINGS TO DATE ' + qHead.replace('$', '\$') + ' ').test(q.card.toUpperCase().replace('Q1 2026 ', '')) || q.card.indexOf(qHead) >= 0, 'Q the headline is the one to-date actual ' + qHead + ' (card: "' + q.card + '")');
+    check(qActual >= 0 || /rgb\(/.test(q.headColor), 'Q headline colour is set (' + q.headColor + ')');
+    check(!/not in yet/.test(q.card) && !/actual/.test(q.text), 'Q no "not in yet" sub-label and the actual is not repeated in the projection line');
+    check((q.card.match(/a quarter below the baseline counts as \$0/gi) || []).length <= 1, 'Q the floor rule is stated at most once in the card');
+
+    // H: a presented Q1 record whose printed building dollars add up to $1 below its totalDollars (rounding): the Total row is the owner total; the reason is the hover of the Total Actual, not a note
     const presented = await page.evaluate(async (pid) => {
       const b = { bNeg: Math.round(-115), bPos: 260, bSlow: 16 };
       const rec = { projectId: pid, periodStart: '2026-01', periodEnd: '2026-03', presentedAt: '2026-04-05T00:00:00Z', totalDollars: Object.values(b).reduce((x, y) => x + y, 0) + 1, buildings: {} };
@@ -241,23 +257,21 @@ const srv = http.createServer((q, r) => {
       await new Promise((r) => setTimeout(r, 800));
       const t = Array.from(document.querySelectorAll('table.bp-tbl')).find((x) => x.querySelectorAll('tbody tr').length);
       const heads = Array.from(t.querySelectorAll('thead tr:first-child th')).map((c) => c.textContent.replace(/[↕↑↓]/g, '').trim());
-      const foot = Array.from(t.querySelectorAll('tfoot td')).map((c) => c.textContent.replace(/\s+/g, ' ').trim());
+      const foot = Array.from(t.querySelectorAll('tfoot td')).map((c) => ({ t: c.textContent.replace(/\s+/g, ' ').trim(), title: c.getAttribute('title') || '' }));
       const rows = Array.from(t.querySelectorAll('tbody tr:not([data-bp-detail])')).map((r) => Array.from(r.children).map((c) => c.textContent.replace(/\s+/g, ' ').trim()));
-      const note = (document.querySelector('.bp-total-note') || {}).textContent || '';
-      return { heads, foot, rows, note, total: rec.totalDollars };
+      return { heads, foot, rows, notes: document.querySelectorAll('.bp-total-note').length, total: rec.totalDollars };
     }, PID);
-    const hA = presented.heads.indexOf('Actual $'), hP = presented.heads.indexOf('Projected $'), hD = presented.heads.indexOf('Difference $');
+    const hA = presented.heads.indexOf('Actual $');
     const rowsAct = presented.rows.reduce((sum, r) => sum + money(r[hA]), 0);
-    check(money(presented.foot[hA]) === presented.total + unshown && presented.total === rowsAct + 1, 'H Total Actual = the owner total ' + (presented.total + unshown) + ' (the presented total + the building without a baseline row), one dollar above the rows + that building (' + rowsAct + '; got ' + presented.foot[hA] + ')');
-    check(money(presented.foot[hD]) === presented.total + unshown - money(presented.foot[hP]), 'H Total Difference uses the owner total (' + presented.foot[hD] + ')');
-    check(presented.note.indexOf('Presented quarters use the rounded figures printed in the client report, so the building rows can differ from the total by rounding.') >= 0 && !/above|\$1 /.test(presented.note.split('rounding.')[0].slice(-120).replace('Presented quarters use the rounded figures printed in the client report, so the building rows can differ from the total by ','')), 'H the note under the table names the rounding, with no dollar amount for it (got "' + presented.note + '")');
+    check(money(presented.foot[hA].t) === presented.total + unshown && presented.total === rowsAct + 1, 'H Total Actual = the owner total ' + (presented.total + unshown) + ' (one dollar above the rows + the building without a baseline row; got ' + presented.foot[hA].t + ')');
+    check(presented.foot[hA].title.indexOf('Presented quarters use the rounded figures printed in the client report, so the building rows can differ from the total by rounding.') >= 0 && presented.notes === 0, 'H the rounding explanation is the hover of the Total row Actual; no note under the table (notes ' + presented.notes + ')');
     await page.evaluate(() => sset('en_presented_savings', []));
 
-    // G
-    check(!/Baseline column:|Hover a status/.test(dom.cardText), 'G no legend sentence under the table');
+    // G: source checks
     const core = fs.readFileSync(path.join(ROOT, 'app', 'core.js'), 'utf8');
-    check(/dashBillPeriod\(projId, earliestSavYM/.test(core) && /allocateTargetByBaselineCost\(periodProjected/.test(core) && /billableSavingsWithPresented/.test(core) && /getReportCoverage\(projId/.test(core) && /_rptMeterEligible\(projId, m\)/.test(core), 'G source: shares from allocateTargetByBaselineCost, missing months from getReportCoverage, savings meters from _rptMeterEligible');
-    check(/buildMeterPerfTableHTML\(meter, bills/.test(core), 'G source: the calculation of each meter is buildMeterPerfTableHTML (no second formula renderer)');
+    check(!/Baseline column:|Hover a status/.test(dom.cardText), 'G no legend sentence under the table');
+    check(/dashBillPeriod\(projId, earliestSavYM/.test(core) && /dashProjectedForMonths\(periodYMs, r\.msrByMo\)/.test(core) && !/allocateTargetByBaselineCost\(/.test(core.slice(core.indexOf('function dashBuildingProjections'), core.indexOf('function dashMeterHasBaseline'))) && /billableSavingsWithPresented/.test(core) && /getReportCoverage\(projId/.test(core) && /_rptMeterEligible\(projId, m\)/.test(core), 'G source: projected = the building\'s own measures (msrByMo), period from getReportCoverage, owner total from billableSavingsWithPresented, no allocation by baseline cost');
+    check(!/buildMeterPerfTableHTML\(meter, bills/.test(core), 'G source: the Dashboard embeds no Meter Performance table (it links to the Meter Performance tab)');
   } finally {
     await ctx.close();
     srv.close();

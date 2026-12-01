@@ -1,19 +1,19 @@
-// tools/test-dashboard-negative-alert.js -- Matt 2026-12-01: the Dashboard lists every building whose savings for the latest month
-// with bills are negative, with the measured reasons. Synthetic data only (no client names, no real ids). The real app runs in
-// headless Chromium and the real getMeterSavings computes the savings; nothing is stubbed.
-// Data: baseline 2025 (every meter 10,000 kWh / 100 kW a month at $0.08 per kWh and $5 per kW; gas 100 therms at $1.00).
+// tools/test-dashboard-negative-alert.js -- Matt 2026-12-01: the Dashboard opens with a short "Latest month" card: one row per building with
+// savings meters for the newest month with bills (Building | Savings $ | Main reason | Bills), worst first, a row opens that building's first meter on
+// Meter Performance. Synthetic data only (no client names, no real ids). The real app runs in headless Chromium and the real getMeterSavings computes
+// the savings; nothing is stubbed.
+// Data: baseline 2025 (every meter 10,000 kWh / 100 kW a month at $0.08 per kWh and $5 per kW; gas 100 therms at $1.00). Latest month = 2026-03.
 //   Neg Hall   2026-03: 12,000 kWh and 120 kW (kWh -$160, kW -$100) and gas 150 therms (-$50). Schedule record: longer hours, set points.
 //   Neg Plain  2026-03: 11,000 kWh and 100 kW (kWh -$80, kW $0). No weather, no schedule, no flagged bill.
-//   Pos Hall   2026-03: 9,000 kWh and 90 kW (positive).
+//   Part Hall  2026-03: electric 9,500 kWh and 95 kW (positive); the gas meter has bills to February only (March not entered).
+//   Pos Hall   2026-03: 9,000 kWh and 90 kW (kWh +$80, kW +$50).
 // Checks:
-//  A  Neg Hall and Neg Plain are listed; Pos Hall is not
-//  B  Neg Hall: month, savings and the term split equal the owner's rows (getMeterSavings) and the hand figures (-$310; kWh -$160, kW -$100, therms -$50, gallons $0)
-//  C  per meter: baseline use, actual use and % over equal the owner's rows
-//  D  the kW driver shows for Neg Hall (120 kW now, 100 kW baseline) and not for Neg Plain (kW equal)
-//  E  Neg Hall shows the occupied-hours and set-point drivers (the report's own owner); Neg Plain shows the "No measured cause" sentence; Neg Hall does not
-//  F  dashWeatherAboveBaseline: a month above the highest baseline CDD/HDD is listed with both numbers; a month at or below it, or with no weather, is not
-//  G  opening the Dashboard writes nothing (no localStorage / sessionStorage write during initDashboardTab)
-//  H  each meter row has the Utility Data link
+//  A  the card, its columns, one row per building with savings meters (positive too), worst first, first card of the Dashboard, no embedded table, no footnotes
+//  B  Savings $ equal the owner's rows (getMeterSavings) and the hand figures
+//  C  Main cause = the terms ranked by dollars (largest loss first, top cause plus one more, one driver); a positive row shows its largest gain; the hover has everything
+//  D  Bills: check mark, "Gas Mar not entered" with "partial: electric only"
+//  E  a row click and the building name open the first meter on Meter Performance
+//  F  dashWeatherAboveBaseline; G weather and set point drivers in the cause; opening the Dashboard writes nothing (check G above)
 // Run: CH_TMP_ROOT=<short scratch dir> node tools/test-dashboard-negative-alert.js   Exit 1 on any FAIL.
 'use strict';
 const path = require('path');
@@ -54,7 +54,7 @@ const srv = http.createServer((q, r) => {
       localStorage.setItem('en_projects', JSON.stringify([{
         id: a.pid, name: 'SYNTHETIC', client: 'S', customerId: cid, addr: '', type: 'Test', status: 'active', phase: '', contacts: [],
         baselineComparison: 'normalized', contractType: 'fixedProject', start: '2025-12-17', end: '2028-12-17',
-        scope: { buildingIds: ['bNeg', 'bPlain', 'bPos'], meterExcludeIds: [] }, savingsData: { measures: [] },
+        scope: { buildingIds: ['bNeg', 'bPlain', 'bPart', 'bPos'], meterExcludeIds: [] }, savingsData: { measures: [] },
       }]));
       localStorage.setItem('en_customers', JSON.stringify([{ id: cid, name: 'Synth Customer' }]));
       const ymLast = (ym) => new Date(Number(ym.slice(0, 4)), Number(ym.slice(5, 7)), 0).getDate();
@@ -84,6 +84,7 @@ const srv = http.createServer((q, r) => {
           gas('mNegG', 'Neg Hall Gas', [['2026-01', 90], ['2026-02', 95], ['2026-03', 150]]),
         ] },
         { id: 'bPlain', name: 'Neg Plain', sqft: 8000, meters: [elec('mPlainE', 'Neg Plain Electric', [['2026-01', 9500, 100], ['2026-02', 9800, 100], ['2026-03', 11000, 100]])] },
+        { id: 'bPart', name: 'Part Hall', sqft: 7000, meters: [elec('mPartE', 'Part Hall Electric', [['2026-01', 9800, 98], ['2026-02', 9900, 99], ['2026-03', 9500, 95]]), gas('mPartG', 'Part Hall Gas', [['2026-01', 95], ['2026-02', 98]])] },
         { id: 'bPos', name: 'Pos Hall', sqft: 6000, meters: [elec('mPosE', 'Pos Hall Electric', [['2026-01', 9500, 95], ['2026-02', 9500, 95], ['2026-03', 9000, 90]])] },
       ] }));
       // BAS schedule record of Neg Hall only: baseline 40 occupied hours a week, 60 from 2026-02-01; set points raised.
@@ -100,7 +101,7 @@ const srv = http.createServer((q, r) => {
       sessionStorage.setItem('ch_user', u);
     }, { pid: PID });
     await page.goto(base + 'energy-department.html', { waitUntil: 'domcontentloaded' });
-    await page.waitForFunction(() => typeof initDashboardTab === 'function' && typeof dashNegativeMonthAlerts === 'function' && window.CH_AUTH, null, { timeout: 60000 });
+    await page.waitForFunction(() => typeof initDashboardTab === 'function' && typeof dashLatestMonthRows === 'function' && window.CH_AUTH, null, { timeout: 60000 });
     await page.waitForTimeout(1500);
     await page.evaluate((id) => openDetail(id), PID);
     await page.waitForTimeout(1200);
@@ -126,72 +127,74 @@ const srv = http.createServer((q, r) => {
         out[b.id] = (b.meters || []).map((m) => {
           const bills = (m.bills || []).slice().sort((x, y) => String(x.start).localeCompare(String(y.start)));
           const res = getMeterSavings(m, bills, m.inclusive !== false, id, b.id);
-          const ym = Object.keys(res.byYM).sort().pop();
-          const row = res.rows.find((r) => r.ym === ym);
-          return { id: m.id, ym, sav: res.byYM[ym], row };
+          const row = res.rows.find((r) => r.ym === '2026-03');
+          return { id: m.id, sav: row ? res.byYM['2026-03'] : null, row };
         });
       });
       return out;
     }, PID);
     const dom = await page.evaluate(() => {
-      const blocks = {};
-      document.querySelectorAll('.dash-neg-bldg').forEach((el) => {
-        blocks[el.dataset.bldg] = {
-          text: el.textContent.replace(/\s+/g, ' ').trim(),
-          perf: Object.fromEntries(Array.from(el.querySelectorAll('.dash-neg-meter')).map((mt) => [mt.dataset.meter, {
-            heads: Array.from(mt.querySelectorAll('thead th')).map((c) => c.textContent.replace(/\s+/g, ' ').trim()),
-            cells: Array.from(mt.querySelectorAll('tbody tr')[0].children).map((c) => c.textContent.replace(/\s+/g, ' ').trim()),
-            nRows: mt.querySelectorAll('tbody tr').length,
-          }])),
-          buttons: el.querySelectorAll('button[data-dash-src]').length,
-          total: (el.querySelector('.dash-building-total') || { textContent: '' }).textContent,
+      const card = document.querySelector('[id^="dash-latest-"]');
+      const rows = {};
+      card.querySelectorAll('tr.dash-latest-row').forEach((r) => {
+        const c = r.children;
+        rows[r.dataset.bldg] = {
+          name: c[0].textContent.trim(), savings: c[1].textContent.trim(), cause: c[2].textContent.replace(/\s+/g, ' ').trim(), causeTitle: c[2].title,
+          bills: c[3].textContent.trim(), billsTitle: c[3].title, meter: r.dataset.meter, tab: r.dataset.tab, proj: r.dataset.proj,
         };
       });
-      const card = document.querySelector('[id^="dash-neg-alert-"]');
-      return { blocks, cardText: card ? card.textContent.replace(/\s+/g, ' ') : '', cardFirst: card ? card === card.parentElement.firstElementChild && card.parentElement.id.indexOf('dash-perf-') === 0 : false };
+      return {
+        title: card.querySelector('.card-title').textContent.trim(),
+        heads: Array.from(card.querySelectorAll('thead th')).map((c) => c.textContent.trim()),
+        order: Array.from(card.querySelectorAll('tr.dash-latest-row')).map((r) => r.dataset.bldg),
+        rows, nTables: card.querySelectorAll('table').length, nPerf: card.querySelectorAll('.dash-neg-meter, [id^="dash-neg-perf"]').length,
+        text: card.textContent.replace(/\s+/g, ' '),
+        first: card === card.parentElement.firstElementChild && card.parentElement.id.indexOf('dash-perf-') === 0,
+        calendarBelow: (() => { const perf = card.parentElement; const g = document.querySelector('.dash-grid'); return !!g && !!(perf.compareDocumentPosition(g) & Node.DOCUMENT_POSITION_FOLLOWING) && g.getBoundingClientRect().top >= perf.getBoundingClientRect().bottom - 1; })(),
+        noSideScroll: card.scrollWidth <= card.clientWidth,
+      };
     });
     const usd = (v) => (v < 0 ? '−' : '') + '$' + Math.round(Math.abs(v)).toLocaleString();
+    const sumOf = (id) => owner[id].reduce((s, m) => s + (m.sav || 0), 0);
 
-    // A
-    check(!!dom.blocks.bNeg && !!dom.blocks.bPlain && !dom.blocks.bPos, 'A listed: ' + Object.keys(dom.blocks).join(', ') + ' (Neg Hall and Neg Plain yes, Pos Hall no)');
-    check(dom.cardFirst, 'A the alert is the first card of the Dashboard');
-    const neg = dom.blocks.bNeg || { text: '', perf: {} };
-    // B: owner values and hand figures
-    const ownerSavNeg = owner.bNeg.reduce((s, m) => s + m.sav, 0);
-    check(Math.abs(ownerSavNeg - -310) < 0.01, 'B owner (getMeterSavings) savings of Neg Hall 2026-03 = -310 (got ' + ownerSavNeg + ')');
-    check(neg.text.indexOf('March 2026 savings ' + usd(ownerSavNeg)) >= 0, 'B Neg Hall header: "March 2026 savings ' + usd(ownerSavNeg) + '" (got ' + neg.text.slice(0, 60) + ')');
+    // A: the card, one row per building with savings meters, worst first
+    check(dom.title === 'March 2026: savings by building', 'A card title "March 2026: savings by building" (got "' + dom.title + '")');
+    check(dom.heads.join('|') === 'Building|Savings $|Main reason|Bills', 'A columns Building | Savings $ | Main reason | Bills (got ' + dom.heads.join('|') + ')');
+    check(Object.keys(dom.rows).sort().join() === 'bNeg,bPart,bPlain,bPos', 'A one row per building with savings meters, positive ones too (got ' + Object.keys(dom.rows).sort().join() + ')');
+    check(dom.order.join() === 'bNeg,bPlain,bPart,bPos', 'A rows are sorted worst first (got ' + dom.order.join() + ')');
+    check(dom.first && dom.calendarBelow, 'A the card is the first card of the Dashboard; the calendar / Notes / Tasks row sits below the cards');
+    check(dom.nTables === 1 && dom.nPerf === 0 && !/Baseline kWh|Actual \$\/kWh|Meter Performance table/.test(dom.text), 'A no embedded Meter Performance table (tables in the card: ' + dom.nTables + ')');
+    check(!/Baseline year data is excluded|the sum of the meter totals above|Negative savings:/.test(dom.text), 'A no repeated footnotes, no building-total sentence');
+    // B: owner values
+    const ownerNeg = sumOf('bNeg');
+    check(Math.abs(ownerNeg - -310) < 0.01, 'B owner (getMeterSavings) savings of Neg Hall 2026-03 = -310 (got ' + ownerNeg + ')');
+    check(dom.rows.bNeg.savings === usd(ownerNeg), 'B Neg Hall Savings $ = ' + usd(ownerNeg) + ' (got ' + dom.rows.bNeg.savings + ')');
+    check(dom.rows.bPlain.savings === usd(sumOf('bPlain')) && dom.rows.bPos.savings === usd(sumOf('bPos')) && dom.rows.bPart.savings === usd(sumOf('bPart')), 'B the other rows equal the owner rows (' + ['bPlain', 'bPos', 'bPart'].map((k) => dom.rows[k].savings + '/' + usd(sumOf(k))).join(', ') + ')');
     const e = owner.bNeg.find((m) => m.id === 'mNegE').row, g = owner.bNeg.find((m) => m.id === 'mNegG').row;
-    const terms = 'kWh ' + usd(e.kwhCostSav) + ' · kW ' + usd(e.kwCostSav) + ' · therms ' + usd(g.unitCostSav) + ' · gallons $0';
-    check(neg.text.indexOf(terms) >= 0, 'B term split equals the owner rows: "' + terms + '"');
     check(Math.round(e.kwhCostSav) === -160 && Math.round(e.kwCostSav) === -100 && Math.round(g.unitCostSav) === -50, 'B hand figures kWh -160, kW -100, therms -50 (owner: ' + [e.kwhCostSav, e.kwCostSav, g.unitCostSav].map((v) => v.toFixed(2)).join(', ') + ')');
-    // C: the Meter Performance table of the month (the owner's table, lib/perf-table.js) is drawn for each meter; its printed arithmetic
-    // (baseline - actual) x rate = $ is checked to the cent, and each printed $ equals the owner row (getMeterSavings).
-    const numOf = (t) => Number(String(t).replace(/[−]/g, '-').replace(/[^0-9.\-]/g, ''));
-    const colOf = (perf, head) => perf.cells[perf.heads.indexOf(head)];
-    const cent = (v) => Math.round(v * 100) / 100;
-    const ePerf = (neg.perf || {}).mNegE, gPerf = (neg.perf || {}).mNegG;
-    check(!!ePerf && !!gPerf && ePerf.nRows === 2, 'C one Meter Performance table per meter, one month row plus the table total (got ' + Object.keys(neg.perf || {}).join(', ') + ')');
-    const kwhSaved = (numOf(colOf(ePerf, 'Baseline kWh')) - numOf(colOf(ePerf, 'Actual kWh'))) * numOf(colOf(ePerf, 'Actual $/kWh'));
-    check(cent(kwhSaved) === numOf(colOf(ePerf, 'kWh Savings ($)')) && cent(kwhSaved) === cent(e.kwhCostSav), 'C kWh: (10,000 - 12,000) x $0.08000 = ' + cent(kwhSaved) + ' equals the printed ' + colOf(ePerf, 'kWh Savings ($)') + ' and the owner ' + cent(e.kwhCostSav));
-    const kwSaved = (numOf(colOf(ePerf, 'Baseline kW')) - numOf(colOf(ePerf, 'Actual kW'))) * numOf(colOf(ePerf, 'Actual $/kW'));
-    check(cent(kwSaved) === numOf(colOf(ePerf, 'kW Savings ($)')) && cent(kwSaved) === cent(e.kwCostSav), 'C kW: (100 - 120) x $5.0000 = ' + cent(kwSaved) + ' equals the printed ' + colOf(ePerf, 'kW Savings ($)') + ' and the owner ' + cent(e.kwCostSav));
-    check(cent(numOf(colOf(ePerf, 'kWh Savings ($)')) + numOf(colOf(ePerf, 'kW Savings ($)'))) === numOf(colOf(ePerf, 'Total Savings ($)')) && numOf(colOf(ePerf, 'Total Savings ($)')) === cent(owner.bNeg.find((m) => m.id === 'mNegE').sav), 'C meter total = kWh $ + kW $ = printed ' + colOf(ePerf, 'Total Savings ($)') + ' = owner');
-    const thermSaved = (numOf(colOf(gPerf, 'Baseline Therms')) - numOf(colOf(gPerf, 'Actual Therms'))) * numOf(colOf(gPerf, 'Actual $/Therm'));
-    check(cent(thermSaved) === numOf(colOf(gPerf, 'Therm Savings ($)')) && cent(thermSaved) === cent(g.unitCostSav), 'C therms: (100 - 150) x $1.0000 = ' + cent(thermSaved) + ' equals the printed ' + colOf(gPerf, 'Therm Savings ($)') + ' and the owner ' + cent(g.unitCostSav));
-    const ownerBldg = cent(owner.bNeg.reduce((sum, m) => sum + m.sav, 0));
-    const printedTotal = /= (−?\$[\d,.]+) \(the sum/.exec(neg.total);
-    check(printedTotal && numOf(printedTotal[1]) === ownerBldg && cent(owner.bNeg.map((m) => cent(m.sav)).reduce((x, y) => x + y, 0)) === ownerBldg, 'C building total line: sum of the meter totals = ' + ownerBldg + ' (got ' + neg.total.slice(0, 90) + ')');
-    // D
-    check(/Actual kW above the baseline kW, Neg Hall Electric: 120 kW now, 100 kW in the baseline/.test(neg.text), 'D kW driver shown for Neg Hall');
-    const plain = dom.blocks.bPlain || { text: '', perf: {} };
-    check(!/Actual kW above the baseline kW/.test(plain.text), 'D no kW driver for Neg Plain (kW 100 = baseline 100)');
-    // E
-    check(/Occupied hours per week above the baseline schedule: 60 hours now, 40 hours in the baseline/.test(neg.text), 'E hours driver (60 vs 40 hours per week; text: ' + (neg.text.match(/Occupied hours[^.]*./) || [''])[0] + ')');
-    check(/Set points changed from the baseline \(heating \/ cooling\): 70 \/ 75 °F in the baseline, 72 \/ 73 °F in March 2026/.test(neg.text), 'E set point driver');
-    check(!/No measured cause found/.test(neg.text), 'E Neg Hall (drivers met) does not say "No measured cause"');
-    check(/No measured cause found in bills, weather or schedules\. Check the BAS trend data for this building\./.test(plain.text), 'E Neg Plain says "No measured cause found in bills, weather or schedules. Check the BAS trend data for this building."');
-    check(plain.text.indexOf('March 2026 savings −$80') >= 0 && plain.text.indexOf('kWh −$80 · kW $0 · therms $0 · gallons $0') >= 0, 'E Neg Plain savings -$80, kWh -$80, kW $0');
-    // F
+    // C: the main cause, terms ranked by dollars (largest loss first), top cause plus one more
+    check(dom.rows.bNeg.cause === 'Electric kWh −$160: 12,000 kWh vs 10,000 kWh baseline; occupied hours 60 vs 40/wk · Electric kW −$100: 120 kW vs 100 kW baseline', 'C Neg Hall cause = kWh first (largest loss) with its hours driver, then kW; therms (third) not shown (got "' + dom.rows.bNeg.cause + '")');
+    check(dom.rows.bPlain.cause === 'Electric kWh −$80: 11,000 kWh vs 10,000 kWh baseline', 'C Neg Plain cause = kWh only (kW is $0); no driver exists (got "' + dom.rows.bPlain.cause + '")');
+    check(dom.rows.bPos.cause === 'Electric kWh +$80: 9,000 kWh vs 10,000 kWh baseline', 'C a positive row shows its largest gain only (got "' + dom.rows.bPos.cause + '")');
+    check(!/set points/.test(dom.rows.bNeg.cause) && /Heating set points 72\/73 vs 70\/75 in the baseline/.test(dom.rows.bNeg.causeTitle) && /Cooling set points/.test(dom.rows.bNeg.causeTitle), 'C a set point line is not in the one-line cause when its term is not the top loss; the hover has it (title: ' + dom.rows.bNeg.causeTitle.replace(/\n/g, ' / ') + ')');
+    check(/Actual kW above the baseline kW, Neg Hall Electric: 120 kW now, 100 kW in the baseline/.test(dom.rows.bNeg.causeTitle) && /Schedule: occupied hours 60 vs 40\/wk/.test(dom.rows.bNeg.causeTitle) && /Gas −\$50: 150 therms vs 100 therms baseline/.test(dom.rows.bNeg.causeTitle), 'C the hover lists every term and driver (kW driver, schedule, therms)');
+    check(!/Actual kW above/.test(dom.rows.bPlain.causeTitle), 'C no kW driver for Neg Plain (kW 100 = baseline 100)');
+    // D: bills
+    check(dom.rows.bNeg.bills === '✓' && dom.rows.bPlain.bills === '✓' && dom.rows.bPos.bills === '✓', 'D every savings meter has its March bill: "✓" (got ' + ['bNeg', 'bPlain', 'bPos'].map((k) => dom.rows[k].bills).join(' ') + ')');
+    check(dom.rows.bPart.bills === '⚠ Gas Mar not entered' && /Part Hall Gas: March 2026 bill not entered/.test(dom.rows.bPart.billsTitle), 'D Part Hall lacks the gas March bill: "⚠ Gas Mar not entered", the hover names the meter (got "' + dom.rows.bPart.bills + '")');
+    check(/^partial: electric only; /.test(dom.rows.bPart.cause), 'D the row then reads "partial: electric only" (got "' + dom.rows.bPart.cause + '")');
+    // E: the row is the link to Meter Performance
+    const nav = await page.evaluate(() => {
+      const calls = [];
+      const orig = window.dashOpenMeterSource;
+      window.dashOpenMeterSource = (...a) => calls.push(a);
+      document.querySelector('tr.dash-latest-row[data-bldg="bNeg"]').click();
+      document.querySelector('tr.dash-latest-row[data-bldg="bNeg"] a').click();
+      window.dashOpenMeterSource = orig;
+      return calls;
+    });
+    check(dom.rows.bNeg.tab === 'perf' && dom.rows.bNeg.meter === 'mNegE' && nav.length === 2 && nav[0][2] === 'mNegE' && nav[0][3] === 'perf', 'E a row click and the building name open the first meter on its Meter Performance tab (calls: ' + JSON.stringify(nav) + ')');
+    // F: dashWeatherAboveBaseline unchanged
     const fr = await page.evaluate(() => {
       const wx = { '2025-06': { cdd: 300, hdd: 0 }, '2025-07': { cdd: 400, hdd: 0 }, '2025-01': { cdd: 0, hdd: 900 }, '2026-07': { cdd: 450, hdd: 0 }, '2026-08': { cdd: 400, hdd: 0 }, '2026-01': { cdd: 0, hdd: 950 }, '2026-02': { cdd: 0, hdd: 800 } };
       const bl = ['2025-06', '2025-07', '2025-01'];
@@ -200,11 +203,20 @@ const srv = http.createServer((q, r) => {
     check(fr.above.length === 1 && fr.above[0].metric === 'CDD' && fr.above[0].value === 450 && fr.above[0].max === 400, 'F CDD 450 above the baseline maximum 400 is listed with both numbers');
     check(fr.equal.length === 0 && fr.below.length === 0 && fr.none.length === 0 && fr.noWx.length === 0, 'F a month at or below the baseline maximum, with no weather, or no weather source is not listed');
     check(fr.hdd.length === 1 && fr.hdd[0].metric === 'HDD' && fr.hdd[0].value === 950 && fr.hdd[0].max === 900, 'F HDD 950 above the baseline maximum 900 is listed');
-    // H
-    check(dom.blocks.bNeg && dom.blocks.bNeg.buttons === 4 && dom.blocks.bPlain.buttons === 2, 'H every meter has its Meter Performance and bills links (data attributes) (Neg Hall ' + (dom.blocks.bNeg && dom.blocks.bNeg.buttons) + ', Neg Plain ' + (dom.blocks.bPlain && dom.blocks.bPlain.buttons) + ')');
-    // Source: the alert reads the owners (no second implementation)
+    // G: a weather driver shows (instead of hours) for a row without a schedule record when the cooling degree days are above the baseline: the pure cause builder
+    const cause = await page.evaluate(() => {
+      const base = { savings: -100, terms: { kwh: -100, kw: 0, therms: 0, gal: 0 }, anyPinned: false, hasMonth: true, missing: [], meters: [{ commodity: 'Electric', actualUse: 11000, baselineUse: 10000, baselineKW: null, actualKW: null }], drivers: { kw: [], weather: [{ metric: 'CDD', value: 450, max: 400 }], schedule: null, bills: [] } };
+      const sp = JSON.parse(JSON.stringify(base)); sp.drivers.weather = []; sp.drivers.schedule = { hours: null, setPoints: { base: { h: 70, c: 75 }, month: { hMin: 70, hMax: 70, cMin: 73, cMax: 75 } } };
+      const spHeat = JSON.parse(JSON.stringify(sp)); spHeat.terms = { kwh: 0, kw: 0, therms: -100, gal: 0 }; spHeat.meters = [{ commodity: 'Gas', actualUse: 150, baselineUse: 100 }];
+      return { weather: dashLatestMonthCause(base).text, cooling: dashLatestMonthCause(sp).text, heatNoRaise: dashLatestMonthCause(spHeat).text };
+    });
+    check(cause.weather === 'Electric kWh −$100: 11,000 kWh vs 10,000 kWh baseline; CDD 450 vs 400 highest in the baseline', 'G weather driver: CDD 450 vs 400 (got "' + cause.weather + '")');
+    check(cause.cooling === 'Electric kWh −$100: 11,000 kWh vs 10,000 kWh baseline; set points 70/73 vs 70/75 in the baseline', 'G a cooling set point line shows when kWh is the loss and the cooling set point is lower (got "' + cause.cooling + '")');
+    check(cause.heatNoRaise === 'Gas −$100: 150 therms vs 100 therms baseline', 'G no set point line when the heating set point did not rise and therms is the loss (got "' + cause.heatNoRaise + '")');
+    // Source: the card reads the owners (no second implementation, no embedded table)
     const core = fs.readFileSync(path.join(ROOT, 'app', 'core.js'), 'utf8');
-    check(/buildMeterPerfTableHTML\(m\.meterObj/.test(core) && !/function dashFormula/.test(core) && !/data-dash-src[^`]*onclick=/.test(core), 'source: the month calculation is the Meter Performance table (buildMeterPerfTableHTML); no second formula renderer; links use data attributes, no inline handler');
+    const latestSrc = core.slice(core.indexOf('function dashBuildingLatestYM'), core.indexOf('// ── Savings Waterfall Chart'));
+    check(!/buildMeterPerfTableHTML\(/.test(latestSrc) && !/function dashFormula/.test(core) && !/data-dash-src[^`]*onclick=/.test(core), 'source: the Latest month card embeds no Meter Performance table; no second formula renderer; links use data attributes');
     check(/_rptQHoursRows\(data\)/.test(core) && /_rptQLongerHours\(data\)/.test(core) && /computeMeterFlagSummary\(meter, bldg\)/.test(core) && /getWeatherForBuilding\(projId, bldg\.id\)/.test(core), 'source: hours, bill flags and weather come from their owner functions');
   } finally {
     await ctx.close();

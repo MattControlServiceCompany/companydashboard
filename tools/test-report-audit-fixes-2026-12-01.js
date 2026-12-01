@@ -189,7 +189,7 @@ check(bc.listed === 3 && bc.inBaseline === 2 && bc.withBaselineMeters === 1, '5:
 
 // ---- 6: static checks ----
 const core = read('app/core.js');
-check(/const _totSav = totalSavMeasured;/.test(core), '6: the Dashboard Building Performance total is the owner total (billableSavingsWithPresented measured)');
+check(/bpOwnerTotal = periodOwner.measured;/.test(core), '6: the Dashboard Building Performance total is the owner total (billableSavingsWithPresented measured)');
 check(/const _curNone = useNormalized && !savPeriodYMs\.length/.test(core), '6: Current $ shows a dash when no savings month exists yet');
 check(/getBuildingAllBillsCost\(projId, b\)/.test(core), '6: the header and the rows read the one all-bills cost');
 const gfx = read('app/graphics-setpoints.js');

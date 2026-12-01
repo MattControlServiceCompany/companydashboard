@@ -143,13 +143,13 @@ const srv = http.createServer((q, r) => {
     check(a && a[iCE].title === 'Trailing 12 months: Oct 2025 – Sep 2026', 'C Alpha tooltip names the months (got "' + (a && a[iCE].title) + '")');
     check(b && b[iCE].t === '—', 'C Beta with 8 bill months shows "—" (got ' + (b && b[iCE].t) + ')');
     // F: period Jan 26 - Sep 26 (earliest 2026-01, latest 2026-09). Baseline cost of calendar month k = 1000 + 10 (k-1) for Alpha.
-    const iBl = col('Baseline cost, same months (Jan–Sep)'), iCu = col('Current cost, same months'), iSv = col('Actual $'), iPc = col('% of baseline cost');
+    const iBl = col('Baseline cost (Jan–Sep)'), iCu = col('Current cost, same months'), iSv = col('Actual $'), iPc = col('Savings % of baseline');
+    check(iCu === -1 && iBl > 0 && iPc > 0, 'F no "Current cost" column (it is Baseline cost less Actual, a duplicate); "Baseline cost (Jan–Sep)" and "Savings % of baseline" are there');
     check(/Building Performance — Jan–Sep 2026 \(last month with every bill\)/.test(got.title), 'F the period is stated once, in the card title (got "' + got.title + '")');
     check(got.periodRows === 0 && !got.hasNote, 'F no separate period row in the table and no note under it (period rows ' + got.periodRows + ', note ' + got.hasNote + ')');
     let blP = 0; for (let k = 1; k <= 9; k++) blP += 1000 + 10 * (k - 1);
     check(a && money(a[iBl].t) === blP, 'F Alpha Baseline $ = baseline cost of Jan-Sep = ' + blP + ' (got ' + (a && a[iBl].t) + ')');
     // Alpha billed savings: quarter net Q1 300, Q2 300, Q3 -150; the building row is the net sum, 450
-    check(a && money(a[iCu].t) === blP - 450, 'F Alpha Current $ = Baseline $ less the savings of those months = ' + (blP - 450) + ' (got ' + (a && a[iCu].t) + ')');
     check(a && money(a[iSv].t) === 450, 'F Alpha Actual $ unchanged = 450 (got ' + (a && a[iSv].t) + ')');
     check(a && a[iPc].t === (450 / blP * 100).toFixed(1) + '%', 'F Alpha % = Savings $ / the Baseline $ shown in the same row (' + (450 / blP * 100).toFixed(1) + '%, got ' + (a && a[iPc].t) + ')');
     check(/Savings to Date[^$]{0,40}No bills yet/.test(got.card) && !/Oct bills in/.test(got.card), 'G no Q4 bill yet: the card says "Q4 2026: no bills yet" and nothing else for the quarter (card: ' + got.card.slice(0, 40) + ')');
@@ -185,17 +185,17 @@ const srv = http.createServer((q, r) => {
     check(/Q4 2026 Savings to Date[^$]{0,60}\$40/.test(c1), 'G Q4 card: "Q4 2026 Savings to Date $40" (got ' + (c1.match(/Q4 2026 Savings to Date[^B]{0,70}/) || [''])[0] + ')');
     check(/Oct bills in · Nov, Dec not in yet/.test(c1) && !/to date \(Oct–/.test(c1), 'G Q4 card names the months with bills and the ones not in yet; with no projection there is no "projected / actual" to-date line (got ' + (c1.match(/Oct bills in[^$]{0,40}/) || [''])[0] + ')');
     check(!/Normalized/.test(c1) && /Compared to the Jan 25 – Dec 25 baseline/.test(c1), 'G Q4 card has the true basis label and no "Normalized"');
-    check(/Baseline cost\s*\$2,180\s*Current cost\s*\$2,140\s*Q4 2026 to date \(Oct\)/.test(c1), 'G Baseline/Current pair = Oct baseline $2,180 (Alpha and Beta, $1,090 each) and $2,180 less $40, labelled "Q4 2026 to date (Oct)" (got ' + (c1.match(/Period[^C]{0,60}Current\s*\$[\d,]+/) || [''])[0] + ')');
+    check(/Baseline cost\s*\$2,180\s*Current cost\s*\$2,140\s*Q4 to date \(Oct\)/.test(c1), 'G Baseline/Current pair = Oct baseline $2,180 (Alpha and Beta, $1,090 each) and $2,180 less $40, labelled "Q4 to date (Oct)" (got ' + (c1.match(/Period[^C]{0,60}Current\s*\$[\d,]+/) || [''])[0] + ')');
     check(/Total Savings Since Contract Start\s*\$680\s*Dec 2025 – Oct 2026/.test(c1), 'G cumulative = floored quarters 340 + 300 + 0 + 40 (got ' + (c1.match(/Since contract start[^$]{0,45}\$[\d,]+/) || [''])[0] + ')');
     // G floor: Oct -30 -> billable $0, the measured value beside it
     await octStub(-30);
     await page.evaluate((id) => initDashboardTab(id), PID);
     await page.waitForTimeout(800);
     const c2 = await cardText();
-    check(/Q4 2026 Savings to Date[^$]{0,60}\$0(?! \()/.test(c2) && !/actual −/.test(c2), 'G a floored Q4 to date shows only "$0" (got ' + (c2.match(/Q4 2026 Savings to Date[^O]{0,28}/) || [''])[0] + ')');
+    check(/Q4 2026 Savings to Date[^$]{0,60}−\$30/.test(c2) && (c2.match(/a quarter below the baseline counts as \$0/gi) || []).length === 1 && !/actual −/.test(c2), 'G a Q4 to date below $0 shows the one net figure "−$30" with the floor rule stated once (Total line) (got ' + (c2.match(/Q4 2026 Savings to Date[^O]{0,28}/) || [''])[0] + ')');
     // G (source): "bills through" and the shared floored-display call
     const core = fs.readFileSync(path.join(ROOT, 'app', 'core.js'), 'utf8');
-    check(/_cardShown = cardBill \? savingsFlooredShown\(/.test(core) && !/function _?quarterFloorText/.test(core), 'G the quarter card reuses savingsFlooredShown (no second formatter)');
+    check(/_cardHead = cardBill \? \{ color: savingsSignColor\(cardBill\.measured/.test(core) && !/function _?quarterFloorText/.test(core), 'G the quarter card headline uses the shared savingsSignColor / savingsSign on the net figure (no second formatter)');
     check(/cardBill = cardDataYMs\.length \? billableSavingsWithPresented\(/.test(core), 'G the quarter card value is billableSavingsWithPresented (no second savings sum)');
     check(/isUnmatchedSentinelBldg/.test(fs.readFileSync(path.join(ROOT, 'app', 'utility-data.js'), 'utf8')) && !/b\._unmatchedSentinel === true\) return false/.test(fs.readFileSync(path.join(ROOT, 'app', 'utility-data.js'), 'utf8')), 'D getIncludedBldgs uses the one sentinel helper');
   } finally {

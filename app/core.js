@@ -2586,7 +2586,9 @@ function initDashboardTab(projId) {
   const _monNames = (yms) => yms.map((y) => _MON[Number(y.slice(5, 7)) - 1]);
   const cardBill = cardDataYMs.length ? billableSavingsWithPresented(projId, cardDataYMs, cardPer) : null;
   const cardWeather = cardBill ? [].concat.apply([], Object.values(cardBill.weatherWaiting)).sort() : [];
-  const _cardShown = cardBill ? savingsFlooredShown(cardBill.measured, cardBill.total, 0, $c, 'var(--green)', 'var(--danger)', 'var(--text)') : null;
+  // One figure for the quarter to date: the net savings of the months with bills (billableSavingsWithPresented .measured), red when below $0.
+  // The floor (a quarter below the baseline counts as $0) applies at quarter end and in the total since contract start, and is said in small text.
+  const _cardHead = cardBill ? { color: savingsSignColor(cardBill.measured, 0, 'var(--green)', 'var(--danger)', 'var(--text)'), text: savingsSign(cardBill.measured, 0, true) + $c(Math.abs(savingsShown(cardBill.measured, 0))) } : null;
   // Bills missing inside the months that do have bills (a month with no bill at all is named in the line above instead).
   const cardMissing = cardBill
     ? [].concat.apply([], Object.values(cardBill.missing)).filter((x) => _monNames(cardDataYMs).indexOf(x.split(' ').pop()) >= 0)
@@ -2623,7 +2625,7 @@ function initDashboardTab(projId) {
     0,
   );
   const cardPairLabel = useNormalized
-    ? cardLabel + ' to date (' + _monNames(cardDataYMs).join(', ') + ')'
+    ? 'Q' + (cardQ + 1) + ' to date (' + (_monNames(cardDataYMs).length > 1 ? _monNames(cardDataYMs)[0] + '–' + _monNames(cardDataYMs)[_monNames(cardDataYMs).length - 1] : _monNames(cardDataYMs)[0]) + ')'
     : 'all bills';
   const cardPairBl = useNormalized ? cardBase : totalBl;
   const cardPairCur = useNormalized ? cardBase - cardNet : totalCur;
@@ -2642,7 +2644,7 @@ function initDashboardTab(projId) {
   perfWrap.innerHTML = dashLatestMonthHtml(projId, latestMonthRows) + `
           <div class="card" style="margin-bottom:16px">
             <div style="padding:20px;display:flex;gap:24px;align-items:stretch;flex-wrap:wrap">
-              <div style="flex:1;min-width:320px;background:rgba(147,51,234,0.15);border:1px solid rgba(147,51,234,0.3);border-radius:8px;padding:16px">
+              <div style="flex:1;min-width:320px;align-self:center;background:rgba(147,51,234,0.15);border:1px solid rgba(147,51,234,0.3);border-radius:8px;padding:16px">
                 <div style="display:flex;align-items:flex-start;gap:16px;flex-wrap:wrap">
                   <div style="flex:1">
                     <div style="font-size:10px;color:var(--violet-label);text-transform:uppercase;letter-spacing:.6px;margin-bottom:8px;font-weight:600">Projected Savings</div>
@@ -2683,10 +2685,10 @@ function initDashboardTab(projId) {
               <div style="flex:1;min-width:200px;display:flex;flex-direction:column;justify-content:center;gap:16px">
                 <div>
                   <div style="font-size:11px;color:var(--text3);text-transform:uppercase;letter-spacing:.6px">${cardLabel} Savings to Date</div>
-                  ${cardBill ? '<div style="font-size:11px;color:var(--text3)">' + (cardToDate ? '' : _monNames(cardDataYMs).join(', ') + ' bills in') + (cardWaitYMs.length ? (cardToDate ? '' : ' · ') + _monNames(cardWaitYMs).join(', ') + ' not in yet' : '') + '</div>' : ''}
-                  <div style="font-size:28px;font-weight:800;font-family:var(--mono);color:${!cardBill || cardWeather.length ? 'var(--text2)' : _cardShown.color};margin:4px 0">${!cardBill ? '<span style="font-size:15px">No bills yet</span>' : cardWeather.length ? '<span style="font-size:15px">Waiting for weather data: ' + _escHtml(weatherWaitingLabel(cardWeather)) + '</span>' : _cardShown.text}</div>
-                  ${cardMissing.length ? '<div title="' + _escHtml(cardMissing.join(', ')) + '" style="display:inline-block;font-size:11px;color:var(--text2);background:var(--s2);border:1px solid var(--border);border-radius:10px;padding:2px 8px;margin-bottom:4px;cursor:help">Waiting for ' + cardMissing.length + ' meter bill' + (cardMissing.length !== 1 ? 's' : '') + '</div>' : ''}
-                  ${cardToDate ? '<div class="dash-q-todate" style="font-size:13px;color:var(--text);margin-bottom:4px">' + cardLabel + ' to date (' + _monNames(cardDataYMs).join('–') + '): projected ' + $c(cardToDate.projected) + ' · actual ' + (cardToDate.actual < 0 ? '−' : '') + $c(cardToDate.actual) + '<br><span style="font-weight:600;color:' + cardToDate.color + '">' + cardToDate.words + '</span></div>' : ''}
+                  ${cardBill && !cardToDate ? '<div style="font-size:11px;color:var(--text3)">' + _monNames(cardDataYMs).join(', ') + ' bills in' + (cardWaitYMs.length ? ' · ' + _monNames(cardWaitYMs).join(', ') + ' not in yet' : '') + '</div>' : ''}
+                  <div style="font-size:28px;font-weight:800;font-family:var(--mono);color:${!cardBill || cardWeather.length ? 'var(--text2)' : _cardHead.color};margin:4px 0">${!cardBill ? '<span style="font-size:15px">No bills yet</span>' : cardWeather.length ? '<span style="font-size:15px">Waiting for weather data: ' + _escHtml(weatherWaitingLabel(cardWeather)) + '</span>' : _cardHead.text}</div>
+                  ${cardMissing.length ? '<div title="' + _escHtml(cardMissing.join(', ')) + '" style="display:inline-block;font-size:11px;color:var(--text2);background:var(--s2);border:1px solid var(--border);border-radius:10px;padding:2px 8px;margin-bottom:4px;cursor:help">Waiting for ' + cardMissing.length + ' ' + _monNames(cardDataYMs).filter((mn) => cardMissing.some((x) => x.split(' ').pop() === mn)).join(', ') + ' bill' + (cardMissing.length !== 1 ? 's' : '') + '</div>' : ''}
+                  ${cardToDate ? '<div class="dash-q-todate" style="font-size:13px;color:var(--text);margin-bottom:4px">' + (_monNames(cardDataYMs).length > 1 ? _monNames(cardDataYMs)[0] + '–' + _monNames(cardDataYMs)[_monNames(cardDataYMs).length - 1] : _monNames(cardDataYMs)[0]) + ': projected ' + $c(cardToDate.projected) + ' · <span style="white-space:nowrap;font-weight:600;color:' + cardToDate.color + '">' + cardToDate.words + '</span></div>' : ''}
                   <div style="font-size:12px;color:var(--text2)">${cardPct !== null ? '<span style="color:var(--green);font-weight:600">' + cardPct + '%</span> of ' + cardLabel + ' projected (' + $c2(cardProjected) + ')' : cardBasis ? '<span style="color:var(--text3)">' + _escHtml(cardBasis.replace(/^vs baseline /, 'Compared to the ') + ' baseline') + '</span>' : ''}</div>
                 </div>
                 <div style="border-top:1px solid var(--border);padding-top:12px">
@@ -2831,28 +2833,22 @@ function initDashboardTab(projId) {
                   },
                   {
                     figures: true,
-                    head: () => _plainTh('Bills', 'left', _billsTip),
+                    head: () => _plainTh('Bills', 'left', _billsTip).replace('<th style="', '<th style="padding-left:14px;'),
                     cell: (r) =>
-                      `<td style="white-space:nowrap;cursor:help;color:var(--text)" title="${_escHtml(_billsTip + '\n' + _bsTip(r.baselineStatus))}"><span style="color:${_bsColor[r.baselineStatus.state]};font-weight:700">${r.baselineStatus.icon}</span>${r.baselineStatus.short ? ' ' + _escHtml(r.baselineStatus.short) : ''}</td>`,
+                      `<td style="padding-left:14px;white-space:nowrap;cursor:help;color:var(--text)" title="${_escHtml(_billsTip + '\n' + _bsTip(r.baselineStatus))}"><span style="color:${_bsColor[r.baselineStatus.state]};font-weight:700">${r.baselineStatus.icon}</span>${r.baselineStatus.short ? ' ' + _escHtml(r.baselineStatus.short) : ''}</td>`,
                     foot: () => '',
                     footAlign: 'left',
                   },
                   {
                     figures: true,
-                    head: () => _thSort('blCost', useNormalized ? 'Baseline cost, same months' + (_periodMonths ? ' (' + _periodMonths + ')' : '') : _blLabel + ' $/yr', 'right', 'The cost of the baseline for the same calendar months as the savings in the title', true),
+                    head: () => _thSort('blCost', useNormalized ? 'Baseline cost' + (_periodMonths ? ' <br>(' + _periodMonths + ')' : '') : _blLabel + ' $/yr', 'right', 'The cost of the baseline for the same calendar months as the savings in the title', true),
                     cell: (r) => `<td style="text-align:right;font-family:var(--mono)">${_allBillsCell(r)}</td>`,
                     foot: () => (totalBl > 0 ? $c(totalBl) : _totAllBills > 0 ? $c(_totAllBills) : _dash),
                   },
+                  { figures: true, head: () => _thSort('curEUI', 'Current <span class="bp-long">Site </span>EUI', 'right', _euiTip), cell: (r) => `<td style="text-align:right;font-family:var(--mono);font-size:11px;color:var(--text2);cursor:help" title="${_escHtml(r.curEuiTip)}">${r.curEUI > 0 ? r.curEUI.toFixed(1) : _dash}</td>`, foot: () => _dash },
                   {
                     figures: true,
-                    head: () => _thSort('curCost', useNormalized ? 'Current cost, same months' : 'Current Cost', 'right', useNormalized ? 'Baseline cost less the savings, for the same months' : 'Cost of the last 12 bills', true),
-                    cell: (r) => `<td style="text-align:right;font-family:var(--mono)">${r.curCost > 0 && !_curNone ? $c(r.curCost) : _dash}</td>`,
-                    foot: () => (totalCur > 0 && !_curNone ? $c(totalCur) : _dash),
-                  },
-                  { head: () => _thSort('curEUI', 'Current <span class="bp-long">Site </span>EUI', 'right', _euiTip), cell: (r) => `<td style="text-align:right;font-family:var(--mono);font-size:11px;color:var(--text2);cursor:help" title="${_escHtml(r.curEuiTip)}">${r.curEUI > 0 ? r.curEUI.toFixed(1) : _dash}</td>`, foot: () => _dash },
-                  {
-                    figures: true,
-                    head: () => _thSort('savPct', '% of baseline cost', 'right', 'Actual $ as a percent of the baseline cost of the same months', true),
+                    head: () => _thSort('savPct', 'Savings % <br>of baseline', 'right', 'Actual $ as a percent of the baseline cost of the same months', true),
                     cell: (r) => `<td style="text-align:right;font-family:var(--mono)">${r.blCost > 0 ? r.savPct.toFixed(1) + '%' : _dash}</td>`,
                     foot: () => (_hasTot && totalBl > 0 ? ((_tot.actual / totalBl) * 100).toFixed(1) + '%' : _dash),
                   },
@@ -3285,17 +3281,17 @@ function dashLatestMonthRows(projId, buildingInputs) {
 // Nothing is computed here except sums of the meter rows' use; the dollars are the term split of dashLatestMonthRows.
 function dashLatestMonthCause(row) {
   const num = (v, digits) => (v == null || !isFinite(v) ? '—' : Number(v).toLocaleString(undefined, { maximumFractionDigits: digits || 0 }));
-  const dollars = (v) => (Math.round(v) < 0 ? '−' : '') + '$' + Math.abs(Math.round(v)).toLocaleString();
+  const dollars = (v) => (Math.round(v) < 0 ? '−' : '+') + '$' + Math.abs(Math.round(v)).toLocaleString();
   const sum = (list, key) => list.reduce((total, m) => total + (m[key] || 0), 0);
   const ofCommodity = (commodity) => row.meters.filter((m) => m.commodity === commodity);
   const electric = ofCommodity('Electric');
   const kwMeters = electric.filter((m) => m.baselineKW != null);
-  const useFacts = (list, unit) => (list.length ? 'Actual ' + num(sum(list, 'actualUse')) + ' ' + unit + ' vs ' + num(sum(list, 'baselineUse')) + ' baseline' : '');
+  const useFacts = (list, unit) => (list.length ? num(sum(list, 'actualUse')) + ' ' + unit + ' vs ' + num(sum(list, 'baselineUse')) + ' ' + unit + ' baseline' : '');
   const TERMS = [
-    { key: 'kwh', label: 'kWh', facts: () => useFacts(electric, 'kWh') },
-    { key: 'kw', label: 'kW', facts: () => (kwMeters.length ? 'Actual ' + num(sum(kwMeters, 'actualKW')) + ' kW vs ' + num(sum(kwMeters, 'baselineKW')) + ' baseline' : '') },
-    { key: 'therms', label: 'therms', facts: () => useFacts(ofCommodity('Gas'), 'therms') },
-    { key: 'gal', label: 'gal', facts: () => useFacts(ofCommodity('Propane'), 'gal') },
+    { key: 'kwh', label: 'Electric kWh', facts: () => useFacts(electric, 'kWh') },
+    { key: 'kw', label: 'Electric kW', facts: () => (kwMeters.length ? num(sum(kwMeters, 'actualKW')) + ' kW vs ' + num(sum(kwMeters, 'baselineKW')) + ' kW baseline' : '') },
+    { key: 'therms', label: 'Gas', facts: () => useFacts(ofCommodity('Gas'), 'therms') },
+    { key: 'gal', label: 'Propane', facts: () => useFacts(ofCommodity('Propane'), 'gal') },
   ];
   const loss = Math.round(row.savings) < 0;
   const ranked = TERMS.filter((t) => (loss ? Math.round(row.terms[t.key]) < 0 : Math.round(row.terms[t.key]) > 0)).sort((a, b) =>
@@ -3363,7 +3359,7 @@ function dashWireAlertLinks(projId) {
 }
 
 // dashLatestMonthHtml(projId, rows) -> the Latest month card (dashLatestMonthRows), '' when no building has savings meters.
-// Columns: Building | Savings $ | Main cause | Bills. Worst first. A row (or the building name) opens that building's first meter on its
+// Columns: Building | Savings $ | Main reason | Bills. Worst first. A row (or the building name) opens that building's first meter on its
 // Meter Performance tab in Utility Data, where the full calculation is (buildMeterPerfTableHTML). No table is embedded here.
 function dashLatestMonthHtml(projId, rows) {
   if (!rows || !rows.length) return '';
@@ -3398,7 +3394,7 @@ function dashLatestMonthHtml(projId, rows) {
   return `<div class="card" id="dash-latest-${_escHtml(String(projId))}" style="margin-bottom:16px">
     <div class="card-hdr"><span class="card-title">${monthName} ${ym.slice(0, 4)}: savings by building</span></div>
     <table class="dtbl" style="width:100%;font-size:13px">
-      <thead><tr><th style="text-align:left">Building</th><th style="text-align:right">Savings $</th><th style="text-align:left">Main cause</th><th style="text-align:left">Bills</th></tr></thead>
+      <thead><tr><th style="text-align:left">Building</th><th style="text-align:right;white-space:nowrap!important">Savings $</th><th style="text-align:left">Main reason</th><th style="text-align:left">Bills</th></tr></thead>
       <tbody>${body}</tbody>
     </table>
   </div>`;
