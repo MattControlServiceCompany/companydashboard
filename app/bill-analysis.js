@@ -7980,15 +7980,6 @@ async function confirmAutoAssign() {
     if (billDup && billDup.action === 'skip') {
       continue; // Skip this duplicate
     }
-    function toISO(d) {
-      if (!d) return '';
-      if (typeof d === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(d)) return d;
-      let p = d.split('/');
-      if (p.length !== 3) p = d.split('-');
-      if (p.length !== 3) return d;
-      const yr = p[2].length === 2 ? '20' + p[2] : p[2];
-      return yr + '-' + p[0].padStart(2, '0') + '-' + p[1].padStart(2, '0');
-    }
     // Save PDF file and create bill record
     const billId = 'pb' + Date.now() + '_' + saved;
     let hasPDF = false;
@@ -8004,148 +7995,11 @@ async function confirmAutoAssign() {
     }
     // Bills go directly to meter.bills — no need to also store in en_pdf_bills
     // (Saved Bills is for unassigned bills only)
-    // F1 (21b4e21f): shared cost/usage mapper — see _extractedToBillRowCosts.
-    const { kwh, kwCost, kwhCost, otherCost, taxCost, totalCost } = _extractedToBillRowCosts(bill);
-    const billRow = {
+    // The ONE row builder (lib/bill-row.js). This path keeps only its own id and PDF link.
+    const billRow = billRowFromExtracted(bill, null, {
       id: 'r' + Date.now() + '_' + saved,
-      start: toISO(bill.BillingPeriodStart || bill.DeliveryDate),
-      end: toISO(bill.BillingPeriodEnd || bill.DeliveryDate),
-      kwh,
-      demandKW: billValueOrBlank(bill.ActualKW),
-      billedKW: billValueOrBlank(bill.BilledKW),
-      facKW: billValueOrBlank(bill.FacilitiesKW),
-      totalCost,
-      pdfBillId: billId,
-      hasPDF,
-      pdfKey: pdfKey || null,
-      pdfPageStart: bill._pageStart || null,
-      pdfPageEnd: bill._pageEnd || null,
-      // Individual charge components — the Edit Billing Period modal reads these
-      // directly, so dropping them here leaves the rider/energy/demand/franchise
-      // inputs blank even though the PDF extractor captured real values. Must stay
-      // in sync with the single-bill path in _saveSinglePDFBill.
-      rateSchedule: bill.RateSchedule || '',
-      onPeakKwh: billValueOrBlank(bill.OnPeakKWh, bill.EnergyOnPeakKWh),
-      offPeakKwh: billValueOrBlank(bill.OffPeakKWh, bill.EnergyOffPeakKWh),
-      onPeakCost: billValueOrBlank(bill.EnergyOnPeakCharge),
-      offPeakCost: billValueOrBlank(bill.EnergyOffPeakCharge),
-      customerCharge: billValueOrBlank(bill.CustomerCharge),
-      demandCharge: billValueOrBlank(bill.BilledKWCharge),
-      facilitiesCharge: billValueOrBlank(bill.FacilitiesCharge),
-      ecaCharge: billValueOrBlank(bill.ECACharge),
-      eerCharge: billValueOrBlank(bill.EERCharge),
-      ptsCharge: billValueOrBlank(bill.PTSCharge),
-      tdcCharge: billValueOrBlank(bill.TDCCharge),
-      rkvaCharge: billValueOrBlank(bill.RkVACharge),
-      miscellaneousCharge: billValueOrBlank(bill.MiscellaneousCharge),
-      renewableCharge: billValueOrBlank(bill.RenewableCharge),
-      franchiseFee: billValueOrBlank(bill.FranchiseFee),
-      // KGS has two separate Franchise Fee lines; store individually so _LAYOUT_KGS
-      // can display FranchiseFee1 and FranchiseFee2 on saved (re-rendered) bills.
-      // (single-bill save path _saveSinglePDFBill already persists these — keep in sync)
-      franchiseFee1: billValueOrBlank(bill.FranchiseFee1),
-      franchiseFee2: billValueOrBlank(bill.FranchiseFee2),
-      solarCredit: billValueOrBlank(bill.SolarCredit),
-      generationKwh: billValueOrBlank(bill.GenerationKwh),
-      Meter1_ReadStart: bill.Meter1_ReadStart || '',
-      Meter1_ReadEnd: bill.Meter1_ReadEnd || '',
-      Meter1_StartRead: bill.Meter1_StartRead || '',
-      Meter1_EndRead: bill.Meter1_EndRead || '',
-      Meter1_ReadDiff: billValueOrBlank(bill.Meter1_ReadDiff),
-      Meter1_Multiplier: billValueOrBlank(bill.Meter1_Multiplier),
-      Meter1_kWh: billValueOrBlank(bill.Meter1_kWh),
-      Meter1_KW: billValueOrBlank(bill.Meter1_KW),
-      Meter1_RKVA: billValueOrBlank(bill.Meter1_RKVA),
-      Meter2_ReadStart: bill.Meter2_ReadStart || '',
-      Meter2_ReadEnd: bill.Meter2_ReadEnd || '',
-      Meter2_StartRead: bill.Meter2_StartRead || '',
-      Meter2_EndRead: bill.Meter2_EndRead || '',
-      Meter2_ReadDiff: billValueOrBlank(bill.Meter2_ReadDiff),
-      Meter2_Multiplier: billValueOrBlank(bill.Meter2_Multiplier),
-      Meter2_kWh: billValueOrBlank(bill.Meter2_kWh),
-      Meter2_KW: billValueOrBlank(bill.Meter2_KW),
-      Meter2_RKVA: billValueOrBlank(bill.Meter2_RKVA),
-      utilityCompany: bill.UtilityCompany || '',
-      customerName: bill.CustomerName || '',
-      serviceAddress: bill.ServiceAddress || '',
-      accountNumber: bill.AccountNumber || '',
-      meterNumber: bill.MeterNumber || '',
-      numberOfDays: billValueOrBlank(bill.NumberOfDays),
-      meterReadStart: bill.MeterReadStart || '',
-      meterReadEnd: bill.MeterReadEnd || '',
-      billDate: bill.BillDate || '',
-      commodity: bill.Commodity || '',
-      startRead: bill.StartRead || '',
-      ...readCorrectionMarkers(bill),
-      endRead: bill.EndRead || '',
-      readDifference: billValueOrBlank(bill.ReadDifference),
-      meterMultiplier: billValueOrBlank(bill.MeterMultiplier),
-      actualRKVA: billValueOrBlank(bill.ActualRKVA),
-      tdcKW: billValueOrBlank(bill.TDCkW),
-      taxExemptDelivery: billValueOrBlank(bill.TaxExemptDelivery),
-      billOffset: billValueOrBlank(bill.BillOffset),
-      naturalGasCCF: billValueOrBlank(bill.NaturalGasCCF),
-      thermFactor: billValueOrBlank(bill.ThermFactor),
-      naturalGasTherms: billValueOrBlank(bill.NaturalGasTherms),
-      naturalGasMMbtu: billValueOrBlank(bill.NaturalGasMMbtu, bill.naturalGasMMbtu),
-      // WRE per-site charge components and printed rates (Fix a84458f0 + printed-rates fix)
-      _wreTriggerCharge: billValueOrBlank(bill._wreTriggerCharge),
-      _wreIndexCharge: billValueOrBlank(bill._wreIndexCharge),
-      _wreSWECharge: billValueOrBlank(bill._wreSWECharge),
-      _wreTriggerMMbtu: billValueOrBlank(bill._wreTriggerMMbtu),
-      _wreIndexMMbtu: billValueOrBlank(bill._wreIndexMMbtu),
-      // Fix (2026-09-23, WRE invoice-fields fix, item 1): _wreSWEMMbtu was missing
-      // from this whitelist, so even though energy-savings.js now emits it, it
-      // was silently dropped at save time and never reached storage/display.
-      _wreSWEMMbtu: billValueOrBlank(bill._wreSWEMMbtu),
-      // Fix (2026-09-24, WRE Fuel-column display): same whitelist gap as
-      // _wreSWEMMbtu above — the Fuel column volumes (energy-savings.js) were
-      // being dropped at save time. See the matching comment in energy-savings.js.
-      _wreTriggerFuelMMbtu: billValueOrBlank(bill._wreTriggerFuelMMbtu),
-      _wreIndexFuelMMbtu: billValueOrBlank(bill._wreIndexFuelMMbtu),
-      _wreTriggerRate: billValueOrBlank(bill._wreTriggerRate),
-      _wreIndexRate: billValueOrBlank(bill._wreIndexRate),
-      // Fix (2026-09-23, WRE invoice-fields fix, item 2): _manualReview/
-      // _manualReviewLabel/_mmbtuRateMismatch/_mmbtuMissingWithCharge were ALSO
-      // missing from this whitelist — a bill flagged for manual review by the
-      // extractor silently lost that flag at save time via this path, so a
-      // suppressed/missing usage figure could reach storage with no review
-      // indicator at all. Carry them through like every other _-prefixed field.
-      _manualReview: bill._manualReview || undefined,
-      _manualReviewLabel: bill._manualReviewLabel || '',
-      _mmbtuRateMismatch: bill._mmbtuRateMismatch || undefined,
-      _mmbtuUnverified: bill._mmbtuUnverified || undefined,
-      _mmbtuMissingWithCharge: bill._mmbtuMissingWithCharge || undefined,
-      // Fix [therms-unit-2026-06-22]: canonicalize therms to Therms at save time.
-      therms: gasBillSaveTherms(bill),
-      gasCharge: billValueOrBlank(bill.GasCharge),
-      fuelAdjustment: billValueOrBlank(bill.FuelAdjustment),
-      waterUsage: billValueOrBlank(bill.WaterUsage),
-      waterCharge: billValueOrBlank(bill.WaterCharge),
-      waterProtectionFee: billValueOrBlank(bill.WaterProtectionFee),
-      sewerUsage: billValueOrBlank(bill.SewerUsage),
-      sewerCharge: billValueOrBlank(bill.SewerCharge),
-      stormWaterCharge: billValueOrBlank(bill.StormWaterCharge),
-      invoiceNumber: bill.InvoiceNumber || '',
-      saleNumber: bill.SaleNumber || '',
-      deliveryDate: bill.DeliveryDate || '',
-      fuelType: bill.FuelType || '',
-      gallonsDelivered: billValueOrBlank(bill.GallonsDelivered),
-      unitPrice: billValueOrBlank(bill.UnitPrice),
-      subtotal: billValueOrBlank(bill.Subtotal),
-      tax: billValueOrBlank(bill.Tax),
-      facilitiesRate: billValueOrBlank(bill.FacilitiesRate),
-      demandRate: billValueOrBlank(bill.DemandRate),
-      tdcRate: billValueOrBlank(bill.TDCRate),
-      onPeakRate: billValueOrBlank(bill.OnPeakRate),
-      offPeakRate: billValueOrBlank(bill.OffPeakRate),
-      ecaRate: billValueOrBlank(bill.ECARate),
-      eerRate: billValueOrBlank(bill.EERRate),
-      ptsRate: billValueOrBlank(bill.PTSRate),
-      rkvaRate: billValueOrBlank(bill.RkVARate),
-    };
-    const cp = billChargePartsOf(bill._rates);
-    if (cp) billRow._chargeParts = cp;
+      pdf: { pdfBillId: billId, hasPDF, pdfKey },
+    });
     let billMatch = findMeterMatch(bill);
     // Fix 1 (review of 1e99a20, closes 62ec935c): a per-bill re-match can come
     // back truthy-but-not-identity — 'ambiguous' (no .meter at all, crashes the
@@ -8388,16 +8242,6 @@ async function _mbSaveOneBill(bi, action) {
     return { status: 'unresolved', reason: 'no destination assigned' };
   }
 
-  function toISO(d) {
-    if (!d) return '';
-    if (typeof d === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(d)) return d;
-    let p = d.split('/');
-    if (p.length !== 3) p = d.split('-');
-    if (p.length !== 3) return d;
-    const yr = p[2].length === 2 ? '20' + p[2] : p[2];
-    return yr + '-' + p[0].padStart(2, '0') + '-' + p[1].padStart(2, '0');
-  }
-
   // Store PDF once under a shared key, shared across EVERY per-bill save in
   // this panel via the module-level _mbSaveState (not a local — see its
   // declaration near _mbRowTargets) so repeated individual Save clicks, not
@@ -8419,139 +8263,11 @@ async function _mbSaveOneBill(bi, action) {
   }
 
   const billId = 'pb' + Date.now() + '_' + bi;
-  // F1 (21b4e21f): shared cost/usage mapper — see _extractedToBillRowCosts.
-  const { kwh, kwCost, kwhCost, otherCost, taxCost, totalCost } = _extractedToBillRowCosts(bill);
-
-  const billRow = {
+  // The ONE row builder (lib/bill-row.js). This path keeps only its own id and PDF link.
+  const billRow = billRowFromExtracted(bill, null, {
     id: 'r' + Date.now() + '_' + bi,
-    start: toISO(bill.BillingPeriodStart || bill.DeliveryDate),
-    end: toISO(bill.BillingPeriodEnd || bill.DeliveryDate),
-    kwh,
-    demandKW: billValueOrBlank(bill.ActualKW),
-    billedKW: billValueOrBlank(bill.BilledKW),
-    facKW: billValueOrBlank(bill.FacilitiesKW),
-    totalCost,
-    pdfBillId: billId,
-    hasPDF,
-    pdfKey: pdfKey || null,
-    pdfPageStart: bill._pageStart || null,
-    pdfPageEnd: bill._pageEnd || null,
-    rateSchedule: bill.RateSchedule || '',
-    onPeakKwh: billValueOrBlank(bill.OnPeakKWh, bill.EnergyOnPeakKWh),
-    offPeakKwh: billValueOrBlank(bill.OffPeakKWh, bill.EnergyOffPeakKWh),
-    onPeakCost: billValueOrBlank(bill.EnergyOnPeakCharge),
-    offPeakCost: billValueOrBlank(bill.EnergyOffPeakCharge),
-    customerCharge: billValueOrBlank(bill.CustomerCharge),
-    demandCharge: billValueOrBlank(bill.BilledKWCharge),
-    facilitiesCharge: billValueOrBlank(bill.FacilitiesCharge),
-    ecaCharge: billValueOrBlank(bill.ECACharge),
-    eerCharge: billValueOrBlank(bill.EERCharge),
-    ptsCharge: billValueOrBlank(bill.PTSCharge),
-    tdcCharge: billValueOrBlank(bill.TDCCharge),
-    rkvaCharge: billValueOrBlank(bill.RkVACharge),
-    miscellaneousCharge: billValueOrBlank(bill.MiscellaneousCharge),
-    renewableCharge: billValueOrBlank(bill.RenewableCharge),
-    franchiseFee: billValueOrBlank(bill.FranchiseFee),
-    franchiseFee1: billValueOrBlank(bill.FranchiseFee1),
-    franchiseFee2: billValueOrBlank(bill.FranchiseFee2),
-    solarCredit: billValueOrBlank(bill.SolarCredit),
-    generationKwh: billValueOrBlank(bill.GenerationKwh),
-    Meter1_ReadStart: bill.Meter1_ReadStart || '',
-    Meter1_ReadEnd: bill.Meter1_ReadEnd || '',
-    Meter1_StartRead: bill.Meter1_StartRead || '',
-    Meter1_EndRead: bill.Meter1_EndRead || '',
-    Meter1_ReadDiff: billValueOrBlank(bill.Meter1_ReadDiff),
-    Meter1_Multiplier: billValueOrBlank(bill.Meter1_Multiplier),
-    Meter1_kWh: billValueOrBlank(bill.Meter1_kWh),
-    Meter1_KW: billValueOrBlank(bill.Meter1_KW),
-    Meter1_RKVA: billValueOrBlank(bill.Meter1_RKVA),
-    Meter2_ReadStart: bill.Meter2_ReadStart || '',
-    Meter2_ReadEnd: bill.Meter2_ReadEnd || '',
-    Meter2_StartRead: bill.Meter2_StartRead || '',
-    Meter2_EndRead: bill.Meter2_EndRead || '',
-    Meter2_ReadDiff: billValueOrBlank(bill.Meter2_ReadDiff),
-    Meter2_Multiplier: billValueOrBlank(bill.Meter2_Multiplier),
-    Meter2_kWh: billValueOrBlank(bill.Meter2_kWh),
-    Meter2_KW: billValueOrBlank(bill.Meter2_KW),
-    Meter2_RKVA: billValueOrBlank(bill.Meter2_RKVA),
-    utilityCompany: bill.UtilityCompany || '',
-    customerName: bill.CustomerName || '',
-    serviceAddress: bill.ServiceAddress || '',
-    accountNumber: bill.AccountNumber || '',
-    meterNumber: bill.MeterNumber || '',
-    numberOfDays: billValueOrBlank(bill.NumberOfDays),
-    meterReadStart: bill.MeterReadStart || '',
-    meterReadEnd: bill.MeterReadEnd || '',
-    billDate: bill.BillDate || '',
-    commodity: bill.Commodity || '',
-    startRead: bill.StartRead || '',
-    ...readCorrectionMarkers(bill),
-    endRead: bill.EndRead || '',
-    readDifference: billValueOrBlank(bill.ReadDifference),
-    meterMultiplier: billValueOrBlank(bill.MeterMultiplier),
-    actualRKVA: billValueOrBlank(bill.ActualRKVA),
-    tdcKW: billValueOrBlank(bill.TDCkW),
-    taxExemptDelivery: billValueOrBlank(bill.TaxExemptDelivery),
-    billOffset: billValueOrBlank(bill.BillOffset),
-    naturalGasCCF: billValueOrBlank(bill.NaturalGasCCF),
-    thermFactor: billValueOrBlank(bill.ThermFactor),
-    naturalGasTherms: billValueOrBlank(bill.NaturalGasTherms),
-    naturalGasMMbtu: billValueOrBlank(bill.NaturalGasMMbtu, bill.naturalGasMMbtu),
-    _wreTriggerCharge: billValueOrBlank(bill._wreTriggerCharge),
-    _wreIndexCharge: billValueOrBlank(bill._wreIndexCharge),
-    _wreSWECharge: billValueOrBlank(bill._wreSWECharge),
-    _wreTriggerMMbtu: billValueOrBlank(bill._wreTriggerMMbtu),
-    _wreIndexMMbtu: billValueOrBlank(bill._wreIndexMMbtu),
-    // Fix (2026-09-23, WRE invoice-fields fix, item 1): was missing from this
-    // whitelist — see the matching comment in confirmAutoAssign() above.
-    _wreSWEMMbtu: billValueOrBlank(bill._wreSWEMMbtu),
-    // Fix (2026-09-24, WRE Fuel-column display): same whitelist gap as
-    // _wreSWEMMbtu above — see the matching comment in confirmAutoAssign() above.
-    _wreTriggerFuelMMbtu: billValueOrBlank(bill._wreTriggerFuelMMbtu),
-    _wreIndexFuelMMbtu: billValueOrBlank(bill._wreIndexFuelMMbtu),
-    _wreTriggerRate: billValueOrBlank(bill._wreTriggerRate),
-    _wreIndexRate: billValueOrBlank(bill._wreIndexRate),
-    // Fix (2026-09-23, WRE invoice-fields fix, item 2): was missing from this
-    // whitelist — see the matching comment in confirmAutoAssign() above. This is
-    // the multi-building bulk-save path (_mbSaveOneBill), the actual path a
-    // multi-site WRE invoice (e.g. Client C's 10-site Jan 2026 invoice) goes
-    // through — without this, a bill flagged for manual review upstream lost
-    // that flag here regardless of what energy-savings.js computed.
-    _manualReview: bill._manualReview || undefined,
-    _manualReviewLabel: bill._manualReviewLabel || '',
-    _mmbtuRateMismatch: bill._mmbtuRateMismatch || undefined,
-    _mmbtuUnverified: bill._mmbtuUnverified || undefined,
-    _mmbtuMissingWithCharge: bill._mmbtuMissingWithCharge || undefined,
-    therms: gasBillSaveTherms(bill),
-    gasCharge: billValueOrBlank(bill.GasCharge),
-    fuelAdjustment: billValueOrBlank(bill.FuelAdjustment),
-    waterUsage: billValueOrBlank(bill.WaterUsage),
-    waterCharge: billValueOrBlank(bill.WaterCharge),
-    waterProtectionFee: billValueOrBlank(bill.WaterProtectionFee),
-    sewerUsage: billValueOrBlank(bill.SewerUsage),
-    sewerCharge: billValueOrBlank(bill.SewerCharge),
-    stormWaterCharge: billValueOrBlank(bill.StormWaterCharge),
-    invoiceNumber: bill.InvoiceNumber || '',
-    saleNumber: bill.SaleNumber || '',
-    deliveryDate: bill.DeliveryDate || '',
-    fuelType: bill.FuelType || '',
-    gallonsDelivered: billValueOrBlank(bill.GallonsDelivered),
-    unitPrice: billValueOrBlank(bill.UnitPrice),
-    subtotal: billValueOrBlank(bill.Subtotal),
-    tax: billValueOrBlank(bill.Tax),
-    facilitiesRate: billValueOrBlank(bill.FacilitiesRate),
-    demandRate: billValueOrBlank(bill.DemandRate),
-    tdcRate: billValueOrBlank(bill.TDCRate),
-    onPeakRate: billValueOrBlank(bill.OnPeakRate),
-    offPeakRate: billValueOrBlank(bill.OffPeakRate),
-    ecaRate: billValueOrBlank(bill.ECARate),
-    eerRate: billValueOrBlank(bill.EERRate),
-    ptsRate: billValueOrBlank(bill.PTSRate),
-    rkvaRate: billValueOrBlank(bill.RkVARate),
-  };
-
-  const cp = billChargePartsOf(bill._rates);
-  if (cp) billRow._chargeParts = cp;
+    pdf: { pdfBillId: billId, hasPDF, pdfKey },
+  });
 
   // b-46a984a0: explicit "create new meter/building" target from the picker.
   // A create is a deliberate user action (authoritative like a manual pick),
@@ -9595,15 +9311,6 @@ function _saveBillToMatchedMeter(extracted, match) {
       match = { ...match, meter: newMeter, meterId: newMeter.id };
     }
   }
-  const toISO = (d) => {
-    if (!d) return '';
-    if (typeof d === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(d)) return d;
-    let p = d.split('/');
-    if (p.length !== 3) p = d.split('-');
-    if (p.length !== 3) return d;
-    const yr = p[2].length === 2 ? '20' + p[2] : p[2];
-    return yr + '-' + p[0].padStart(2, '0') + '-' + p[1].padStart(2, '0');
-  };
   // Fix 2: parse service address from filename when OCR didn't capture it
   // KGS filenames: "604 Sample St Example Hall - Gas Bills.pdf"
   const _srcFile = extracted._sourceFile || '';
@@ -9612,146 +9319,16 @@ function _saveBillToMatchedMeter(extracted, match) {
     .replace(/\.pdf$/i, '')
     .trim();
   if (_filenameAddr && !extracted.ServiceAddress) extracted.ServiceAddress = _filenameAddr;
-  // F1 (21b4e21f): shared cost/usage mapper — see _extractedToBillRowCosts.
-  const { kwh: usageQty, kwCost, kwhCost, otherCost, taxCost, totalCost } = _extractedToBillRowCosts(extracted);
-  const billRow = {
-    id: 'r' + Date.now() + '_' + Math.random().toString(36).slice(2, 7),
-    start: toISO(extracted.BillingPeriodStart || extracted.DeliveryDate),
-    end: toISO(extracted.BillingPeriodEnd || extracted.DeliveryDate),
-    // Metadata (Update 84 — previously dropped on match-save path)
-    utilityCompany: extracted.UtilityCompany || '',
-    customerName: extracted.CustomerName || '',
-    serviceAddress: extracted.ServiceAddress || '',
-    accountNumber: extracted.AccountNumber || '',
-    meterNumber: extracted.MeterNumber || '',
-    numberOfDays: billValueOrBlank(extracted.NumberOfDays),
-    meterReadStart: extracted.MeterReadStart || '',
-    meterReadEnd: extracted.MeterReadEnd || '',
-    startRead: extracted.StartRead || '',
-    ...readCorrectionMarkers(extracted),
-    endRead: extracted.EndRead || '',
-    readDifference: billValueOrBlank(extracted.ReadDifference),
-    meterMultiplier: billValueOrBlank(extracted.MeterMultiplier),
-    billDate: extracted.BillDate || '',
-    commodity: extracted.Commodity || '',
-    kwh: usageQty,
-    demandKW: billValueOrBlank(extracted.ActualKW),
-    actualRKVA: billValueOrBlank(extracted.ActualRKVA),
-    billedKW: billValueOrBlank(extracted.BilledKW),
-    facKW: billValueOrBlank(extracted.FacilitiesKW),
-    tdcKW: billValueOrBlank(extracted.TDCkW),
-    totalCost,
-    // pdfBillId is REQUIRED for the Bills table render to show the 📄 button
-    // (renderBillRow gates on `row.pdfBillId && row.hasPDF`). Without it the
-    // button is suppressed even though the PDF is stored and loadable, so every
-    // non-duplicate match-saved bill silently loses its viewer button.
-    pdfBillId: 'pb' + Date.now() + '_' + Math.random().toString(36).slice(2, 7),
-    hasPDF: !!extracted._pdfSharedKey,
-    pdfPageStart: extracted._pageStart || null,
-    pdfPageEnd: extracted._pageEnd || null,
-    pdfKey: extracted._pdfSharedKey || null,
-    rateSchedule: extracted.RateSchedule || '',
-    onPeakKwh: billValueOrBlank(extracted.OnPeakKWh, extracted.EnergyOnPeakKWh),
-    offPeakKwh: billValueOrBlank(extracted.OffPeakKWh, extracted.EnergyOffPeakKWh),
-    onPeakCost: billValueOrBlank(extracted.EnergyOnPeakCharge),
-    offPeakCost: billValueOrBlank(extracted.EnergyOffPeakCharge),
-    customerCharge: billValueOrBlank(extracted.CustomerCharge),
-    demandCharge: billValueOrBlank(extracted.BilledKWCharge),
-    facilitiesCharge: billValueOrBlank(extracted.FacilitiesCharge),
-    ecaCharge: billValueOrBlank(extracted.ECACharge),
-    eerCharge: billValueOrBlank(extracted.EERCharge),
-    ptsCharge: billValueOrBlank(extracted.PTSCharge),
-    tdcCharge: billValueOrBlank(extracted.TDCCharge),
-    rkvaCharge: billValueOrBlank(extracted.RkVACharge),
-    taxExemptDelivery: billValueOrBlank(extracted.TaxExemptDelivery),
-    billOffset: billValueOrBlank(extracted.BillOffset),
-    miscellaneousCharge: billValueOrBlank(extracted.MiscellaneousCharge),
-    renewableCharge: billValueOrBlank(extracted.RenewableCharge),
-    franchiseFee: billValueOrBlank(extracted.FranchiseFee),
-    franchiseFee1: billValueOrBlank(extracted.FranchiseFee1),
-    franchiseFee2: billValueOrBlank(extracted.FranchiseFee2),
-    solarCredit: billValueOrBlank(extracted.SolarCredit),
-    generationKwh: billValueOrBlank(extracted.GenerationKwh),
-    facilitiesRate: billValueOrBlank(extracted.FacilitiesRate),
-    demandRate: billValueOrBlank(extracted.DemandRate),
-    tdcRate: billValueOrBlank(extracted.TDCRate),
-    onPeakRate: billValueOrBlank(extracted.OnPeakRate),
-    offPeakRate: billValueOrBlank(extracted.OffPeakRate),
-    ecaRate: billValueOrBlank(extracted.ECARate),
-    eerRate: billValueOrBlank(extracted.EERRate),
-    ptsRate: billValueOrBlank(extracted.PTSRate),
-    rkvaRate: billValueOrBlank(extracted.RkVARate),
-    // Non-electric commodity fields — written when the extractor emits them,
-    // empty string otherwise so the Edit modal's per-commodity layout renders cleanly.
-    naturalGasCCF: billValueOrBlank(extracted.NaturalGasCCF),
-    thermFactor: billValueOrBlank(extracted.ThermFactor),
-    naturalGasTherms: billValueOrBlank(extracted.NaturalGasTherms),
-    naturalGasMMbtu: billValueOrBlank(extracted.NaturalGasMMbtu),
-    // WRE per-site charge components and printed rates (Fix a84458f0 + printed-rates fix)
-    _wreTriggerCharge: billValueOrBlank(extracted._wreTriggerCharge),
-    _wreIndexCharge: billValueOrBlank(extracted._wreIndexCharge),
-    _wreSWECharge: billValueOrBlank(extracted._wreSWECharge),
-    _wreTriggerMMbtu: billValueOrBlank(extracted._wreTriggerMMbtu),
-    _wreIndexMMbtu: billValueOrBlank(extracted._wreIndexMMbtu),
-    // Fix (2026-09-23, WRE invoice-fields fix, item 1): was missing from this
-    // whitelist — see the matching comment in confirmAutoAssign() above.
-    _wreSWEMMbtu: billValueOrBlank(extracted._wreSWEMMbtu),
-    // Fix (2026-09-24, WRE Fuel-column display): same whitelist gap as
-    // _wreSWEMMbtu above — see the matching comment in confirmAutoAssign() above.
-    _wreTriggerFuelMMbtu: billValueOrBlank(extracted._wreTriggerFuelMMbtu),
-    _wreIndexFuelMMbtu: billValueOrBlank(extracted._wreIndexFuelMMbtu),
-    _wreTriggerRate: billValueOrBlank(extracted._wreTriggerRate),
-    _wreIndexRate: billValueOrBlank(extracted._wreIndexRate),
-    // Fix (2026-09-23, WRE invoice-fields fix, item 2): was missing from this
-    // whitelist — see the matching comment in confirmAutoAssign() above.
-    _manualReview: extracted._manualReview || undefined,
-    _manualReviewLabel: extracted._manualReviewLabel || '',
-    _mmbtuRateMismatch: extracted._mmbtuRateMismatch || undefined,
-    _mmbtuUnverified: extracted._mmbtuUnverified || undefined,
-    _mmbtuMissingWithCharge: extracted._mmbtuMissingWithCharge || undefined,
-    // Fix [therms-unit-2026-06-22]: canonicalize therms to Therms at save time.
-    // WRE (and any future MMBtu extractor) sets NaturalGasMMbtu; Constellation/KGS
-    // set NaturalGasTherms (already Therms). resolveGasUsageTherms converts: Therms > CCF > MMBtu.
-    therms: gasBillSaveTherms(extracted),
-    gasCharge: billValueOrBlank(extracted.GasCharge),
-    fuelAdjustment: billValueOrBlank(extracted.FuelAdjustment),
-    waterUsage: billValueOrBlank(extracted.WaterUsage),
-    waterCharge: billValueOrBlank(extracted.WaterCharge),
-    waterProtectionFee: billValueOrBlank(extracted.WaterProtectionFee),
-    sewerUsage: billValueOrBlank(extracted.SewerUsage),
-    sewerCharge: billValueOrBlank(extracted.SewerCharge),
-    stormWaterCharge: billValueOrBlank(extracted.StormWaterCharge),
-    invoiceNumber: extracted.InvoiceNumber || '',
-    saleNumber: extracted.SaleNumber || '',
-    deliveryDate: extracted.DeliveryDate || '',
-    fuelType: extracted.FuelType || '',
-    gallonsDelivered: billValueOrBlank(extracted.GallonsDelivered),
-    unitPrice: billValueOrBlank(extracted.UnitPrice),
-    subtotal: billValueOrBlank(extracted.Subtotal),
-    tax: billValueOrBlank(extracted.Tax),
-    Meter1_ReadStart: extracted.Meter1_ReadStart || '',
-    Meter1_ReadEnd: extracted.Meter1_ReadEnd || '',
-    Meter1_StartRead: extracted.Meter1_StartRead || '',
-    Meter1_EndRead: extracted.Meter1_EndRead || '',
-    Meter1_ReadDiff: billValueOrBlank(extracted.Meter1_ReadDiff),
-    Meter1_Multiplier: billValueOrBlank(extracted.Meter1_Multiplier),
-    Meter1_kWh: billValueOrBlank(extracted.Meter1_kWh),
-    Meter1_KW: billValueOrBlank(extracted.Meter1_KW),
-    Meter1_RKVA: billValueOrBlank(extracted.Meter1_RKVA),
-    Meter2_ReadStart: extracted.Meter2_ReadStart || '',
-    Meter2_ReadEnd: extracted.Meter2_ReadEnd || '',
-    Meter2_StartRead: extracted.Meter2_StartRead || '',
-    Meter2_EndRead: extracted.Meter2_EndRead || '',
-    Meter2_ReadDiff: billValueOrBlank(extracted.Meter2_ReadDiff),
-    Meter2_Multiplier: billValueOrBlank(extracted.Meter2_Multiplier),
-    Meter2_kWh: billValueOrBlank(extracted.Meter2_kWh),
-    Meter2_KW: billValueOrBlank(extracted.Meter2_KW),
-    Meter2_RKVA: billValueOrBlank(extracted.Meter2_RKVA),
-    // Fix 3: KGS-specific fields
-    ...kgsGasSavedEntries(extracted, toISO),
-  };
-  const cp = billChargePartsOf(extracted._rates);
-  if (cp) billRow._chargeParts = cp;
+  // The ONE row builder (lib/bill-row.js). This path keeps only its own PDF link. pdfBillId is
+  // REQUIRED for the Bills table render to show the PDF button (renderBillRow gates on
+  // `row.pdfBillId && row.hasPDF`), so every match-saved bill gets one.
+  const billRow = billRowFromExtracted(extracted, match.meter, {
+    pdf: {
+      pdfBillId: 'pb' + Date.now() + '_' + Math.random().toString(36).slice(2, 7),
+      hasPDF: !!extracted._pdfSharedKey,
+      pdfKey: extracted._pdfSharedKey || null,
+    },
+  });
   // Re-fetch the live meter reference from the store — the match object may hold
   // a stale snapshot if projects were mutated between findMeterMatch and now.
   const liveProj = projects.find((p) => p.id === match.projId);
@@ -21828,91 +21405,13 @@ function confirmAssignBill() {
   if (!bldg) return;
   let meter = createNew ? null : (bldg.meters || []).find((m) => m.id === mid);
   if (!createNew && !meter) return;
-  // Build billing row from bill data (same mapping as savePDFData)
-  // F1 (21b4e21f): shared cost/usage mapper — see _extractedToBillRowCosts.
-  const { kwh, kwCost, kwhCost, otherCost, taxCost, totalCost } = _extractedToBillRowCosts(bill);
-  function toISO(d) {
-    if (!d) return '';
-    if (typeof d === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(d)) return d;
-    let p = d.split('/');
-    if (p.length !== 3) p = d.split('-');
-    if (p.length !== 3) return d;
-    const yr = p[2].length === 2 ? '20' + p[2] : p[2];
-    return yr + '-' + p[0].padStart(2, '0') + '-' + p[1].padStart(2, '0');
-  }
-  const billRow = {
+  // Build the billing row with the ONE row builder (lib/bill-row.js). The components below are for the
+  // validation message only.
+  const { kwCost, kwhCost, otherCost, taxCost, totalCost } = _extractedToBillRowCosts(bill);
+  const billRow = billRowFromExtracted(bill, meter, {
     id: 'r' + Date.now(),
-    start: toISO(bill.BillingPeriodStart || bill.DeliveryDate),
-    end: toISO(bill.BillingPeriodEnd || bill.DeliveryDate),
-    kwh,
-    demandKW: billValueOrBlank(bill.ActualKW),
-    billedKW: billValueOrBlank(bill.BilledKW),
-    facKW: billValueOrBlank(bill.FacilitiesKW),
-    totalCost,
-    pdfBillId: bill.id,
-    hasPDF: billHasPdf(bill),
-    rateSchedule: bill.RateSchedule || '',
-    onPeakKwh: billValueOrBlank(bill.OnPeakKWh, bill.EnergyOnPeakKWh),
-    offPeakKwh: billValueOrBlank(bill.OffPeakKWh, bill.EnergyOffPeakKWh),
-    onPeakCost: billValueOrBlank(bill.EnergyOnPeakCharge),
-    offPeakCost: billValueOrBlank(bill.EnergyOffPeakCharge),
-    customerCharge: billValueOrBlank(bill.CustomerCharge),
-    demandCharge: billValueOrBlank(bill.BilledKWCharge),
-    facilitiesCharge: billValueOrBlank(bill.FacilitiesCharge),
-    ecaCharge: billValueOrBlank(bill.ECACharge),
-    eerCharge: billValueOrBlank(bill.EERCharge),
-    ptsCharge: billValueOrBlank(bill.PTSCharge),
-    tdcCharge: billValueOrBlank(bill.TDCCharge),
-    renewableCharge: billValueOrBlank(bill.RenewableCharge),
-    franchiseFee: billValueOrBlank(bill.FranchiseFee),
-    solarCredit: billValueOrBlank(bill.SolarCredit),
-    generationKwh: billValueOrBlank(bill.GenerationKwh),
-    Meter1_ReadStart: bill.Meter1_ReadStart || '',
-    Meter1_ReadEnd: bill.Meter1_ReadEnd || '',
-    Meter1_StartRead: bill.Meter1_StartRead || '',
-    Meter1_EndRead: bill.Meter1_EndRead || '',
-    Meter1_ReadDiff: billValueOrBlank(bill.Meter1_ReadDiff),
-    Meter1_Multiplier: billValueOrBlank(bill.Meter1_Multiplier),
-    Meter1_kWh: billValueOrBlank(bill.Meter1_kWh),
-    Meter1_KW: billValueOrBlank(bill.Meter1_KW),
-    Meter1_RKVA: billValueOrBlank(bill.Meter1_RKVA),
-    Meter2_ReadStart: bill.Meter2_ReadStart || '',
-    Meter2_ReadEnd: bill.Meter2_ReadEnd || '',
-    Meter2_StartRead: bill.Meter2_StartRead || '',
-    Meter2_EndRead: bill.Meter2_EndRead || '',
-    Meter2_ReadDiff: billValueOrBlank(bill.Meter2_ReadDiff),
-    Meter2_Multiplier: billValueOrBlank(bill.Meter2_Multiplier),
-    Meter2_kWh: billValueOrBlank(bill.Meter2_kWh),
-    Meter2_KW: billValueOrBlank(bill.Meter2_KW),
-    Meter2_RKVA: billValueOrBlank(bill.Meter2_RKVA),
-    // Non-electric commodity fields (matches _saveBillToMatchedMeter mapping)
-    commodity: bill.Commodity || '',
-    naturalGasCCF: billValueOrBlank(bill.NaturalGasCCF),
-    thermFactor: billValueOrBlank(bill.ThermFactor),
-    naturalGasTherms: billValueOrBlank(bill.NaturalGasTherms),
-    naturalGasMMbtu: billValueOrBlank(bill.NaturalGasMMbtu, bill.naturalGasMMbtu),
-    // Fix [therms-unit-2026-06-22]: canonicalize therms to Therms at save time.
-    therms: gasBillSaveTherms(bill),
-    gasCharge: billValueOrBlank(bill.GasCharge),
-    fuelAdjustment: billValueOrBlank(bill.FuelAdjustment),
-    waterUsage: billValueOrBlank(bill.WaterUsage),
-    waterCharge: billValueOrBlank(bill.WaterCharge),
-    waterProtectionFee: billValueOrBlank(bill.WaterProtectionFee),
-    sewerUsage: billValueOrBlank(bill.SewerUsage),
-    sewerCharge: billValueOrBlank(bill.SewerCharge),
-    stormWaterCharge: billValueOrBlank(bill.StormWaterCharge),
-    invoiceNumber: bill.InvoiceNumber || '',
-    saleNumber: bill.SaleNumber || '',
-    deliveryDate: bill.DeliveryDate || '',
-    fuelType: bill.FuelType || '',
-    gallonsDelivered: billValueOrBlank(bill.GallonsDelivered),
-    unitPrice: billValueOrBlank(bill.UnitPrice),
-    subtotal: billValueOrBlank(bill.Subtotal),
-    tax: billValueOrBlank(bill.Tax),
-    ...kgsGasSavedEntries(bill),
-  };
-  const cp = billChargePartsOf(bill._rates);
-  if (cp) billRow._chargeParts = cp;
+    pdf: { pdfBillId: bill.id, hasPDF: billHasPdf(bill), pdfKey: bill.pdfKey || null },
+  });
   // Validation
   const componentSum =
     parseBillNumberOrZero(bill.FacilitiesCharge) +
@@ -22145,20 +21644,6 @@ function confirmManualAssign() {
     return;
   }
 
-  function toISO(d) {
-    if (!d) return '';
-    if (typeof d === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(d)) return d;
-    let parts = String(d).split('/');
-    if (parts.length !== 3) parts = String(d).split('-');
-    if (parts.length !== 3) return d;
-    const yr = parts[2].length === 2 ? '20' + parts[2] : parts[2];
-    return yr + '-' + parts[0].padStart(2, '0') + '-' + parts[1].padStart(2, '0');
-  }
-
-  // Build billing row from extracted data (same field mapping as savePDFData)
-  // F1 (21b4e21f): shared cost/usage mapper — see _extractedToBillRowCosts.
-  const { kwh: usageQty, kwCost, kwhCost, otherCost, taxCost, totalCost } = _extractedToBillRowCosts(extracted);
-
   // Determine dates — prefer user-entered dates if "new" mode, else use extracted
   let startDate, endDate;
   if (isNew) {
@@ -22170,79 +21655,12 @@ function confirmManualAssign() {
       return;
     }
   } else {
-    startDate = toISO(extracted.BillingPeriodStart || extracted.DeliveryDate);
-    endDate = toISO(extracted.BillingPeriodEnd || extracted.DeliveryDate);
+    startDate = extractedDateToISO(extracted.BillingPeriodStart || extracted.DeliveryDate);
+    endDate = extractedDateToISO(extracted.BillingPeriodEnd || extracted.DeliveryDate);
   }
 
-  const newBillRow = {
-    id: 'r' + Date.now(),
-    start: startDate,
-    end: endDate,
-    utilityCompany: extracted.UtilityCompany || '',
-    customerName: extracted.CustomerName || '',
-    serviceAddress: extracted.ServiceAddress || '',
-    accountNumber: extracted.AccountNumber || '',
-    meterNumber: extracted.MeterNumber || '',
-    numberOfDays: billValueOrBlank(extracted.NumberOfDays),
-    meterReadStart: extracted.MeterReadStart || '',
-    meterReadEnd: extracted.MeterReadEnd || '',
-    startRead: extracted.StartRead || '',
-    ...readCorrectionMarkers(extracted),
-    endRead: extracted.EndRead || '',
-    readDifference: billValueOrBlank(extracted.ReadDifference),
-    meterMultiplier: billValueOrBlank(extracted.MeterMultiplier),
-    billDate: extracted.BillDate || '',
-    commodity: extracted.Commodity || '',
-    kwh: usageQty,
-    demandKW: billValueOrBlank(extracted.ActualKW),
-    billedKW: billValueOrBlank(extracted.BilledKW),
-    facKW: billValueOrBlank(extracted.FacilitiesKW),
-    tdcKW: billValueOrBlank(extracted.TDCkW),
-    totalCost,
-    rateSchedule: extracted.RateSchedule || '',
-    onPeakKwh: billValueOrBlank(extracted.OnPeakKWh),
-    offPeakKwh: billValueOrBlank(extracted.OffPeakKWh),
-    onPeakCost: billValueOrBlank(extracted.EnergyOnPeakCharge),
-    offPeakCost: billValueOrBlank(extracted.EnergyOffPeakCharge),
-    customerCharge: billValueOrBlank(extracted.CustomerCharge),
-    demandCharge: billValueOrBlank(extracted.BilledKWCharge),
-    ecaCharge: billValueOrBlank(extracted.ECACharge),
-    eerCharge: billValueOrBlank(extracted.EERCharge),
-    ptsCharge: billValueOrBlank(extracted.PTSCharge),
-    tdcCharge: billValueOrBlank(extracted.TDCCharge),
-    franchiseFee: billValueOrBlank(extracted.FranchiseFee),
-    franchiseFee1: billValueOrBlank(extracted.FranchiseFee1),
-    franchiseFee2: billValueOrBlank(extracted.FranchiseFee2),
-    rkvaCharge: billValueOrBlank(extracted.RkVACharge),
-    taxExemptDelivery: billValueOrBlank(extracted.TaxExemptDelivery),
-    billOffset: billValueOrBlank(extracted.BillOffset),
-    miscellaneousCharge: billValueOrBlank(extracted.MiscellaneousCharge),
-    // Gas / water / sewer / propane: the BILL_SCHEMA names, the same ones every other save path
-    // writes (2026-10-05 audit step 8 — this path used private aliases ccf/gasCost/fuelAdj/
-    // waterCost/sewerCost/stormCost/gallons/propaneCost that no reader ever looked at, and put raw
-    // MMBtu in `therms` with no unit conversion).
-    therms: gasBillSaveTherms(extracted),
-    naturalGasTherms: billValueOrBlank(extracted.NaturalGasTherms),
-    naturalGasCCF: billValueOrBlank(extracted.NaturalGasCCF),
-    thermFactor: billValueOrBlank(extracted.ThermFactor),
-    naturalGasMMbtu: billValueOrBlank(extracted.NaturalGasMMbtu),
-    gasCharge: billValueOrBlank(extracted.GasCharge),
-    fuelAdjustment: billValueOrBlank(extracted.FuelAdjustment),
-    waterUsage: billValueOrBlank(extracted.WaterUsage),
-    waterCharge: billValueOrBlank(extracted.WaterCharge),
-    waterProtectionFee: billValueOrBlank(extracted.WaterProtectionFee),
-    sewerUsage: billValueOrBlank(extracted.SewerUsage),
-    sewerCharge: billValueOrBlank(extracted.SewerCharge),
-    stormWaterCharge: billValueOrBlank(extracted.StormWaterCharge),
-    invoiceNumber: extracted.InvoiceNumber || '',
-    saleNumber: extracted.SaleNumber || '',
-    deliveryDate: extracted.DeliveryDate || '',
-    fuelType: extracted.FuelType || '',
-    gallonsDelivered: billValueOrBlank(extracted.GallonsDelivered),
-    unitPrice: billValueOrBlank(extracted.UnitPrice),
-    subtotal: billValueOrBlank(extracted.Subtotal),
-    tax: billValueOrBlank(extracted.Tax),
-  };
+  // The ONE row builder (lib/bill-row.js). No PDF link: a merge into an existing period keeps its own.
+  const newBillRow = billRowFromExtracted(extracted, meter, { start: startDate, end: endDate });
 
   meter.bills = meter.bills || [];
 
@@ -22631,15 +22049,6 @@ async function _saveSinglePDFBillCore(extracted, projId) {
   pdfBills.push(billRecord);
   await sset('en_pdf_bills', pdfBills);
   extracted._savedPdfBillId = billId; // from here on a repeat save replaces this record
-  function toISO(d) {
-    if (!d) return '';
-    if (typeof d === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(d)) return d;
-    let p = d.split('/');
-    if (p.length !== 3) p = d.split('-');
-    if (p.length !== 3) return d;
-    const yr = p[2].length === 2 ? '20' + p[2] : p[2];
-    return yr + '-' + p[0].padStart(2, '0') + '-' + p[1].padStart(2, '0');
-  }
   // Detect bill commodity type for correct field mapping
   const isGas = !!(
     extracted.NaturalGasTherms ||
@@ -22652,8 +22061,7 @@ async function _saveSinglePDFBillCore(extracted, projId) {
   // totalCostRaw feeds billRow.totalCost (string, matches PDF); totalCost below
   // stays numeric — the rest of this function (componentSum/diff validation,
   // .toFixed further down) expects a number, same as before this fix.
-  const { kwh: usageQty, kwCost, kwhCost, otherCost, taxCost, totalCost: totalCostRaw } =
-    _extractedToBillRowCosts(extracted);
+  const { kwCost, kwhCost, otherCost, taxCost, totalCost: totalCostRaw } = _extractedToBillRowCosts(extracted);
   const totalCost = parseBillNumber(totalCostRaw);
   const componentSum =
     parseBillNumber(extracted.FacilitiesCharge) +
@@ -22662,92 +22070,11 @@ async function _saveSinglePDFBillCore(extracted, projId) {
     parseBillNumber(otherCost) +
     parseBillNumber(taxCost);
   const diff = Math.abs(componentSum - totalCost);
-  const billRow = {
+  // The ONE row builder (lib/bill-row.js). This path keeps only its own id and PDF link.
+  const billRow = billRowFromExtracted(extracted, null, {
     id: 'r' + Date.now(),
-    start: toISO(extracted.BillingPeriodStart || extracted.DeliveryDate),
-    end: toISO(extracted.BillingPeriodEnd || extracted.DeliveryDate),
-    // Metadata (Update 84 — previously dropped on single-PDF save path)
-    utilityCompany: extracted.UtilityCompany || '',
-    customerName: extracted.CustomerName || '',
-    serviceAddress: extracted.ServiceAddress || '',
-    accountNumber: extracted.AccountNumber || '',
-    meterNumber: extracted.MeterNumber || '',
-    numberOfDays: billValueOrBlank(extracted.NumberOfDays),
-    meterReadStart: extracted.MeterReadStart || '',
-    meterReadEnd: extracted.MeterReadEnd || '',
-    startRead: extracted.StartRead || '',
-    ...readCorrectionMarkers(extracted),
-    endRead: extracted.EndRead || '',
-    readDifference: billValueOrBlank(extracted.ReadDifference),
-    meterMultiplier: billValueOrBlank(extracted.MeterMultiplier),
-    billDate: extracted.BillDate || '',
-    commodity: extracted.Commodity || '',
-    kwh: usageQty,
-    demandKW: billValueOrBlank(extracted.ActualKW),
-    actualRKVA: billValueOrBlank(extracted.ActualRKVA),
-    billedKW: billValueOrBlank(extracted.BilledKW),
-    facKW: billValueOrBlank(extracted.FacilitiesKW),
-    tdcKW: billValueOrBlank(extracted.TDCkW),
-    totalCost: totalCostRaw,
-    pdfBillId: billRecord.id,
-    hasPDF,
-    pdfKey,
-    pdfPageStart: extracted._pageStart || null,
-    pdfPageEnd: extracted._pageEnd || null,
-    rateSchedule: extracted.RateSchedule || '',
-    onPeakKwh: billValueOrBlank(extracted.OnPeakKWh, extracted.EnergyOnPeakKWh),
-    offPeakKwh: billValueOrBlank(extracted.OffPeakKWh, extracted.EnergyOffPeakKWh),
-    onPeakCost: billValueOrBlank(extracted.EnergyOnPeakCharge),
-    offPeakCost: billValueOrBlank(extracted.EnergyOffPeakCharge),
-    customerCharge: billValueOrBlank(extracted.CustomerCharge),
-    demandCharge: billValueOrBlank(extracted.BilledKWCharge),
-    facilitiesCharge: billValueOrBlank(extracted.FacilitiesCharge),
-    ecaCharge: billValueOrBlank(extracted.ECACharge),
-    eerCharge: billValueOrBlank(extracted.EERCharge),
-    ptsCharge: billValueOrBlank(extracted.PTSCharge),
-    tdcCharge: billValueOrBlank(extracted.TDCCharge),
-    rkvaCharge: billValueOrBlank(extracted.RkVACharge),
-    taxExemptDelivery: billValueOrBlank(extracted.TaxExemptDelivery),
-    billOffset: billValueOrBlank(extracted.BillOffset),
-    miscellaneousCharge: billValueOrBlank(extracted.MiscellaneousCharge),
-    renewableCharge: billValueOrBlank(extracted.RenewableCharge),
-    franchiseFee: billValueOrBlank(extracted.FranchiseFee),
-    franchiseFee1: billValueOrBlank(extracted.FranchiseFee1),
-    franchiseFee2: billValueOrBlank(extracted.FranchiseFee2),
-    solarCredit: billValueOrBlank(extracted.SolarCredit),
-    generationKwh: billValueOrBlank(extracted.GenerationKwh),
-    facilitiesRate: billValueOrBlank(extracted.FacilitiesRate),
-    demandRate: billValueOrBlank(extracted.DemandRate),
-    tdcRate: billValueOrBlank(extracted.TDCRate),
-    onPeakRate: billValueOrBlank(extracted.OnPeakRate),
-    offPeakRate: billValueOrBlank(extracted.OffPeakRate),
-    ecaRate: billValueOrBlank(extracted.ECARate),
-    eerRate: billValueOrBlank(extracted.EERRate),
-    ptsRate: billValueOrBlank(extracted.PTSRate),
-    rkvaRate: billValueOrBlank(extracted.RkVARate),
-    naturalGasCCF: billValueOrBlank(extracted.NaturalGasCCF),
-    thermFactor: billValueOrBlank(extracted.ThermFactor),
-    naturalGasTherms: billValueOrBlank(extracted.NaturalGasTherms),
-    naturalGasMMbtu: billValueOrBlank(extracted.NaturalGasMMbtu),
-    // Fix [therms-unit-2026-06-22]: canonicalize therms to Therms at save time.
-    therms: isGas ? gasBillSaveTherms(extracted) : '',
-    gasCharge: billValueOrBlank(extracted.GasCharge),
-    fuelAdjustment: billValueOrBlank(extracted.FuelAdjustment),
-    waterUsage: billValueOrBlank(extracted.WaterUsage),
-    waterCharge: billValueOrBlank(extracted.WaterCharge),
-    waterProtectionFee: billValueOrBlank(extracted.WaterProtectionFee),
-    sewerUsage: billValueOrBlank(extracted.SewerUsage),
-    sewerCharge: billValueOrBlank(extracted.SewerCharge),
-    stormWaterCharge: billValueOrBlank(extracted.StormWaterCharge),
-    invoiceNumber: extracted.InvoiceNumber || '',
-    saleNumber: extracted.SaleNumber || '',
-    deliveryDate: extracted.DeliveryDate || '',
-    fuelType: extracted.FuelType || '',
-    gallonsDelivered: billValueOrBlank(extracted.GallonsDelivered),
-    unitPrice: billValueOrBlank(extracted.UnitPrice),
-    subtotal: billValueOrBlank(extracted.Subtotal),
-    tax: billValueOrBlank(extracted.Tax),
-  };
+    pdf: { pdfBillId: billRecord.id, hasPDF, pdfKey },
+  });
   // SHOULD-FIX (86669b5f review round 2, item #3): the en_pdf_bills record
   // above (pdfBills.push + sset, just above) is ALREADY durably persisted by
   // this point. Everything below is meter-assignment side-effect logic on

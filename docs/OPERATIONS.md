@@ -433,7 +433,15 @@ The app Restore path (6c) is on main only, not in stable (v87), until the Nov 2 
   usage and reads the old stored rate only when the bill has no cost or no usage. `getExtractedRate(parsed, type)`
   (computations/rates.js:300) is a different value: the preview rate of a freshly extracted PDF, before the bill is saved.
   `billHasPdf` (computations/rates.js) is the one "has a PDF" answer. The Edit Bill modal round-trips no hidden inputs.
-- Bill-save-fields gate (computations/bill-save-fields.gate.js). Fails when a bill-row builder in app/bill-analysis.js
+- The ONE bill-row builder (2026-12-01, item 37a70523): lib/bill-row.js `billRowFromExtracted(extracted, meter, opts)`.
+  Every path that saves a bill on a meter calls it: app/bill-analysis.js `confirmAutoAssign`, `_mbSaveOneBill`,
+  `_saveBillToMatchedMeter`, `confirmAssignBill`, `confirmManualAssign`, `_saveSinglePDFBillCore`; app/core.js
+  `autoAssignAllSavedBills`, `assignSavedBillFromProj`. `billRowFromFields(fields)` (same file) is the owner for a row
+  already keyed by BILL_SCHEMA names: app/csv-import.js `saveBillRow` (adds only the canonical therms). A path keeps its
+  own row id, PDF link (`opts.pdf`), duplicate handling and screen. Cost and usage come from `_extractedToBillRowCosts`
+  (app/bill-analysis.js). No rate or savings rule is in the file. It runs only when a user saves a bill. lib/bill-row.js
+  loads in energy-department.html after lib/csv-parser.js. How to check: node tools/test-bill-row-owner.js (exit 0).
+- Bill-save-fields gate (computations/bill-save-fields.gate.js). Fails when the one bill-row builder (lib/bill-row.js)
   writes a key that is not a BILL_SCHEMA key (app/csv-import.js) or on the short META list, when `openBillModal` renders a
   hidden `bl-` input, or when `billHasPdf` is not the one PDF answer. How to check: node computations/bill-save-fields.gate.js
   (exit 0); node tools/test-rate-single-source.js.
