@@ -39,10 +39,12 @@ d.contract.annualTarget = 0;
 same(vm.runInContext('d.buildings.map(b => _rptBuildingTarget(d, b))', ctx), [0, 0, 0], 'report: no target gives 0');
 
 const core = read('app/core.js');
-check(/allocateTargetByBaselineCost\(\s*projectedAnnual,/.test(core), 'Dashboard allocates the project target with the shared function');
+// Matt 2026-12-01: the Building Performance table compares each building with its share of the period's projected savings
+// (dashBuildingProjections), and the status words (dashProjectionStatus) replaced the old 80%-of-target test.
+check(/allocateTargetByBaselineCost\(\s*periodProjected,/.test(core), 'Dashboard allocates the projected savings with the shared function');
 check(!/sav >= estSavings \* 0\.8/.test(core), 'Dashboard no longer compares a building with the whole-project target');
-check(/r\.sav >= r\.target \* 0\.8/.test(core), 'Dashboard compares a building with 80% of its own target');
-check(/building.{1,2}s share of the project target/.test(core), 'status hover names the basis (this building\'s share)');
+check(!/r\.sav >= r\.target \* 0\.8/.test(core) && /function dashProjectionStatus\(/.test(core), 'Dashboard states the result in words against the building own projection (no 80% test)');
+check(/behind projection/.test(core) && /ahead of projection/.test(core), 'status words name the projection basis');
 
 // ---- D09: header est. Site EUI ----
 const months = [];
@@ -58,7 +60,7 @@ Object.assign(ctx, { udSelProjId: 1, _resolveCustomerId: () => 'c1', _escHtml: (
 const els = {};
 ctx.document = { getElementById: (id) => els[id] || (els[id] = { innerHTML: '', title: '', textContent: '' }) };
 const uSrc = 'app/utility-data.js';
-vm.runInContext(['getUDProj', 'getUDBldgs', 'isUnmatchedSentinelBldg', 'getIncludedBldgs', 'getBaselineEligibleBldgs', 'isBaselineExcluded', 'getProjectBaselineTotals', 'getBuildingAllBillsCost'].map((n) => fnSource(uSrc, n)).join('\n'), ctx);
+vm.runInContext(['getUDProj', 'getUDBldgs', 'isUnmatchedSentinelBldg', 'getIncludedBldgs', 'getBaselineEligibleBldgs', 'isBaselineExcluded', 'getProjectBaselineMeters', 'getProjectBaselineTotals', 'getBuildingAllBillsCost'].map((n) => fnSource(uSrc, n)).join('\n'), ctx);
 vm.runInContext(['isCalcCommodity', '_updateCompactHdrBaseline'].map((n) => fnSource('app/core.js', n)).join('\n'), ctx);
 const kb = (kwh) => kwh * 12 * 3.412; // kBtu of one meter, 12 bills
 const hdr = () => { vm.runInContext('_updateCompactHdrBaseline(1)', ctx); return { eui: (els['phc-eui-1'].innerHTML.match(/phc-val">([^<]+)</) || [])[1], est: /est\./.test(els['phc-eui-1'].innerHTML), title: els['phc-eui-1'].title }; };
