@@ -8,7 +8,7 @@
 // clear or an unrelated data edit to bust it. CH_VERSION (site-ui.js) is not
 // reachable here (scoped inside an IIFE, not exposed on window), so this file
 // carries its own version marker.
-const SAVINGS_CALC_VERSION = '2026.11.03.contract1';
+const SAVINGS_CALC_VERSION = '2026.12.01.kwfreeze1';
 
 /* ─────────────────────────────────────────────────────────────
    Expected (baseline) usage for a meter-month - THE one rule: the CONTRACT method.
@@ -243,7 +243,7 @@ function checkRateIncomplete(opts) {
    quarters: the stored record wins over any later bill edit. Callers: getMeterSavings (contracted project)
    and freezeContractBaselines. Returns true when it wrote. */
 function freezeContractBaseline(m, bills, incl, weatherByYm) {
-  if (getContractFrozenBaseline(m)) return false;
+  if (getContractFrozenBaseline(m)) return freezeContractKwBaseline(m, bills, incl, weatherByYm);
   const months = m.baseline.months;
   const rowsOf = (wx) => getNormRows(m, bills, incl, wx).filter((r) => months.includes(r.ym));
   const plain = rowsOf(null);
@@ -256,6 +256,25 @@ function freezeContractBaseline(m, bills, incl, weatherByYm) {
     moMapWx: JSON.parse(JSON.stringify(buildMoMap(m, wxRows, bills, incl, true))),
     frozenAt: new Date().toISOString(),
   };
+  freezeContractKwBaseline(m, bills, incl, weatherByYm);
+  return true;
+}
+
+/* freezeContractKwBaseline(m, bills, incl, weatherByYm) - store the kW baseline of a contracted electric meter ONCE, inside
+   its frozen record (m.baseline.contractFrozen.kw = { fits, actualByCalMo, frozenAt }): the kW-vs-CDD fit on each kW basis
+   (Billed kW for the months before 2026-07, Actual kW from 2026-07, kwBasisForYm) and the resulting baseline kW of each
+   calendar month (Matt 2026-11-09 "baseline never changes", decision B: fit on 2025 Actual kW; M1, 2026-12-01). A record frozen
+   before this existed gets the kW part added the first time it is read here; the kWh, therm and gallon values of the record
+   are never touched. Nothing is written without weather for every baseline month (the fit would be partial). The stored kW
+   baseline is read by getContractFrozenKw (computations/normalization.js). Returns true when it wrote. */
+function freezeContractKwBaseline(m, bills, incl, weatherByYm) {
+  const fz = getContractFrozenBaseline(m);
+  if (!fz || fz.kw || m.commodity !== 'Electric' || !weatherByYm) return false;
+  const blRowsActual = getNormRows(m, bills, incl, weatherByYm).filter((r) => fz.months.includes(r.ym));
+  if (!blRowsActual.length || blRowsActual.some((r) => r.cdd == null || !isFinite(r.cdd))) return false;
+  const kwBaseline = buildKwBaseline(blRowsActual, bills);
+  if (!kwBaseline.fits.actual && !kwBaseline.fits.billed) return false;
+  fz.kw = Object.assign(JSON.parse(JSON.stringify(kwBaseline)), { frozenAt: new Date().toISOString() });
   return true;
 }
 
@@ -267,10 +286,13 @@ function freezeContractBaselines() {
     if (!projHasContract(p.id)) return;
     getUDBldgs(p.id).forEach((b) =>
       (b.meters || []).forEach((m) => {
-        if (!m.baseline || !m.baseline.months || m.baseline.months.length < 3 || getContractFrozenBaseline(m)) return;
+        if (!m.baseline || !m.baseline.months || m.baseline.months.length < 3) return;
+        const hadBaseline = !!getContractFrozenBaseline(m);
+        const hadKw = !!getContractFrozenKw(m);
+        if (hadBaseline && (m.commodity !== 'Electric' || hadKw)) return;
         const bills = (m.bills || []).slice().sort((x, y) => String(x.start).localeCompare(String(y.start)));
         getMeterSavings(m, bills, m.inclusive !== false, p.id, b.id);
-        if (getContractFrozenBaseline(m)) n++;
+        if ((!hadBaseline && getContractFrozenBaseline(m)) || (!hadKw && getContractFrozenKw(m))) n++;
       }),
     );
   });
@@ -331,7 +353,7 @@ function getMeterSavings(m, bills, incl, projId, bldgId, opts) {
   // SAVINGS_CALC_VERSION and the 'v3|' prefix purge any older cache (see saveUtilityData()
   // strip-on-save + bcbc84e0).
   const _blFp = JSON.stringify({
-    fz: getContractFrozenBaseline(m) ? 1 : 0,
+    fz: (getContractFrozenBaseline(m) ? 1 : 0) + (getContractFrozenKw(m) ? 2 : 0),
     ver: SAVINGS_CALC_VERSION,
     reg: bl.reg || null,
     months: bl.months || null,
@@ -433,16 +455,12 @@ function getMeterSavings(m, bills, incl, projId, bldgId, opts) {
       ? blRows.reduce((s, r) => s + r.usage, 0) / blRows.length
       : 0;
 
-  // kW weather normalization: the one kW CDD regression (computations/regression.js).
-  const _kwNormByYm =
-    isElec && hasRegrP
-      ? computeKwCddRegression(blRowsActual, allRows, bills, incl)
-      : {};
+  // kW weather normalization: the one kW CDD regression (computations/regression.js). The kW baseline is the one stored
+  // with the contract baseline (getContractFrozenKw); it is built from the bills only when none is stored (buildKwBaseline).
+  const _kwBaseline = isElec && hasRegrP ? getContractFrozenKw(m) || buildKwBaseline(blRowsActual, bills) : null;
+  const _kwNormByYm = _kwBaseline ? computeKwCddRegression(blRowsActual, allRows, bills, incl, _kwBaseline) : {};
   // The fits behind those kW values, per kW basis (null: no fit, the kW baseline is the kW of the same calendar month of the baseline year).
-  const _kwFits =
-    isElec && hasRegrP
-      ? { actual: fitKwCdd(blRowsActual, bills, "actual"), billed: fitKwCdd(blRowsActual, bills, "billed") }
-      : null;
+  const _kwFits = _kwBaseline ? _kwBaseline.fits : null;
 
   const rawUsageByYm = {};
   if (isPropane) {

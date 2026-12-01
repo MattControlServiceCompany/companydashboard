@@ -1019,7 +1019,7 @@ function egfxRefresh(projId) {
       // computeKwCddRegression returns {ym: predictedKW} for all months, or {} if insufficient data
       let _mKwNorm = {};
       if (isElec && typeof computeKwCddRegression === 'function') {
-        _mKwNorm = computeKwCddRegression(mBlRows, mAllRows, mBills, mIncl);
+        _mKwNorm = computeKwCddRegression(mBlRows, mAllRows, mBills, mIncl, getContractFrozenKw(m));
       }
       const _hasKwNorm = Object.keys(_mKwNorm).length > 0;
 

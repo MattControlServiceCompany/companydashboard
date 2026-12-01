@@ -297,11 +297,8 @@ function fitKwCdd(blRows, bills, basis) {
       var bfr = bills.filter(function (b) {
         return billMonth(b, bills) === r.ym;
       });
-      var kw = bfr.length
-        ? bfr.reduce(function (s, b) {
-            return s + getBillSavingsKw(b, basis);
-          }, 0) / bfr.length
-        : 0;
+      // the kW of the month = the one month kW the savings compare (getMonthKwOfBasis, rates.js): the highest bill kW
+      var kw = getMonthKwOfBasis(bfr, basis);
       return { x: r.cdd, y: kw };
     })
     .filter(function (p) {
@@ -335,34 +332,55 @@ function fitKwCdd(blRows, bills, basis) {
   };
 }
 
-// fitKwCdd above is the fit alone ({intercept, slope, n, r2, cvrmse} or null); getMeterSavings returns it as blKwFit so the
+// fitKwCdd above is the fit alone ({intercept, slope, n, r2, cvrmse} or null); getMeterSavings returns it as blKwFits so the
 // quarterly report prints the formula the kW dollars use (one fit, no second copy).
-function computeKwCddRegression(blRows, allRows, bills, incl) {
-  var result = {};
+// buildKwBaseline(blRows, bills) - the kW baseline of a meter, built from its baseline rows and bills:
+// { fits: {actual, billed}, actualByCalMo: {'01'..'12': baseline kW of that calendar month on the Actual kW basis} }.
+// A contracted meter stores this ONCE (freezeContractKwBaseline, savings.js, m.baseline.contractFrozen.kw) and every
+// consumer reads the stored copy (getContractFrozenKw, normalization.js); this live build runs only to make that
+// record, or for a meter with none (Matt 2026-11-09 baseline never changes; M1, Claude 2026-12-01).
+function buildKwBaseline(blRows, bills) {
   var fits = {
     actual: fitKwCdd(blRows, bills, 'actual'),
     billed: fitKwCdd(blRows, bills, 'billed'),
   };
   // Baseline-year CDD of a calendar month (mean of the baseline rows of that month).
-  var blCdd = function (ym) {
-    var v = blRows.filter(function (b) {
-      return b.ym.slice(5, 7) === ym.slice(5, 7) && b.cdd != null && isFinite(b.cdd);
+  var cddSum = {};
+  var cddN = {};
+  blRows.forEach(function (b) {
+    if (b.cdd == null || !isFinite(b.cdd)) return;
+    var mm = b.ym.slice(5, 7);
+    cddSum[mm] = (cddSum[mm] || 0) + b.cdd;
+    cddN[mm] = (cddN[mm] || 0) + 1;
+  });
+  var actualByCalMo = {};
+  if (fits.actual) {
+    Object.keys(cddSum).forEach(function (mm) {
+      actualByCalMo[mm] = Math.max(0, fits.actual.intercept + fits.actual.slope * (cddSum[mm] / cddN[mm]));
     });
-    return v.length
-      ? v.reduce(function (s, b) {
-          return s + b.cdd;
-        }, 0) / v.length
-      : null;
-  };
+  }
+  return { fits: fits, actualByCalMo: actualByCalMo };
+}
+
+// computeKwCddRegression(blRows, allRows, bills, incl, kwBaseline): kwBaseline = the stored kW baseline of the meter
+// (getContractFrozenKw(m)) or null to build it from the bills (buildKwBaseline).
+function computeKwCddRegression(blRows, allRows, bills, incl, kwBaseline) {
+  var result = {};
+  var kb = kwBaseline || buildKwBaseline(blRows, bills);
   allRows.forEach(function (r) {
     var basis = kwBasisForYm(r.ym);
-    var fit = fits[basis];
+    var fit = kb.fits[basis];
+    if (!fit) return;
     // Q3 2026 on: the kW baseline is at baseline weather (the CDD of the same month of the baseline year), the same as
     // the kWh and therms baselines (Matt, 2026-11-03 and 2026-11-09). Earlier months keep the month's own CDD (presented Q1/Q2).
-    var cdd = basis === 'actual' ? blCdd(r.ym) : r.cdd;
-    // no weather for the month = no kW baseline for it (never CDD 0)
-    if (!fit || cdd == null || !isFinite(cdd)) return;
-    result[r.ym] = Math.max(0, fit.intercept + fit.slope * cdd);
+    if (basis === 'actual') {
+      // no weather for the month = no kW baseline for it (never CDD 0)
+      var v = kb.actualByCalMo[r.ym.slice(5, 7)];
+      if (v != null && isFinite(v)) result[r.ym] = v;
+      return;
+    }
+    if (r.cdd == null || !isFinite(r.cdd)) return;
+    result[r.ym] = Math.max(0, fit.intercept + fit.slope * r.cdd);
   });
   return result;
 }

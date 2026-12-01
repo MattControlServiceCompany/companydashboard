@@ -7412,7 +7412,7 @@ function renderBaselinePane(pane, m, bills, incl) {
     });
 
     // ── CDD regression for normalized kW baseline line: the ONE kW fit (regression.js) ──
-    Object.assign(_blKwNormByYm, computeKwCddRegression(blRows, blRows, bills, incl));
+    Object.assign(_blKwNormByYm, computeKwCddRegression(blRows, blRows, bills, incl, getContractFrozenKw(m)));
 
     if (Object.keys(kwByYm).length) {
       kwChartSection =
@@ -10799,7 +10799,7 @@ function renderPerfPane(pane, m, bills, incl) {
   // Expected kW the savings engine and the Meter Performance table use. _effectiveRows so the
   // line reflects normal-weather CDD when that mode is active.
   const _kwNormByYm =
-    isElec && hasRegr_p ? computeKwCddRegression(_blRowsActual, _effectiveRows, bills, incl) : {};
+    isElec && hasRegr_p ? computeKwCddRegression(_blRowsActual, _effectiveRows, bills, incl, getContractFrozenKw(m)) : {};
 
   // Year filter
   const maxYears = Math.max(1, Math.ceil(truePostRows.length / 12));

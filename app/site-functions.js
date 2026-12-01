@@ -2508,6 +2508,8 @@ async function siteResetAllMeterTableSettings() {
    site-ui.js delegates to this array and should NOT maintain its own copy.
 */
 var RELEASE_NOTES = [
+  { v: 'v2026.12.01.394', date: '2026-12-01', title: 'kW baseline is stored with the contract baseline',
+    items: [ { type: 'fixed', text: 'Utility Data, Energy Graphics and the quarterly reports: the kW baseline of a contracted electric meter is now stored once with the rest of the contract baseline, so a later bill edit cannot move it. The kW fit and the savings compare now use the same kW of each month, the highest bill kW. No figure changes.' } ] },
   { v: 'v2026.11.30.393', date: '2026-11-30', title: 'Projected savings by month use the same calculation as the totals',
     items: [ { type: 'improved', text: 'The monthly projected savings on the Dashboard, Energy Graphics, Utility Data and the reports now come from the same calculation as the Energy Savings totals. No figure changes.' } ] },
   { v: 'v2026.11.30.392', date: '2026-11-30', title: 'Cost Estimate shows one savings figure',

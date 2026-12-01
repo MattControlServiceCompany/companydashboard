@@ -324,14 +324,18 @@ function getBillSavingsKw(bill, basis) {
   var dem = parseBillNumberOrZero(bill && bill.demandKW);
   return basis === 'actual' ? dem || bil : bil || dem;
 }
-// getMonthSavingsKw(bills, ym) - the kW of a calendar month: the highest of its bills' savings kW.
-function getMonthSavingsKw(bills, ym) {
-  var basis = kwBasisForYm(ym);
+// getMonthKwOfBasis(bills, basis) - the ONE "kW of a month": the highest of the bills' savings kW on the basis. The kW fit
+// (computations/regression.js fitKwCdd) and the savings compare (getMonthSavingsKw) both read it (Claude, 2026-12-01, M2).
+function getMonthKwOfBasis(bills, basis) {
   var max = 0;
   (bills || []).forEach(function (b) {
     max = Math.max(max, getBillSavingsKw(b, basis));
   });
   return max;
+}
+// getMonthSavingsKw(bills, ym) - the kW of a calendar month on the kW basis of that month.
+function getMonthSavingsKw(bills, ym) {
+  return getMonthKwOfBasis(bills, kwBasisForYm(ym));
 }
 // getMonthKwRate(bills, ym) - the ONE $/kW rate of a savings month: the total actual kW rate on the 'actual' basis, demand
 // plus facilities dollars over Billed kW before it.
