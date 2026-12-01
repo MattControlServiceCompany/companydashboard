@@ -2307,6 +2307,7 @@ function renderUDProjAggPanel(content) {
                 ${eui ? `<div style="background:var(--s1);border:1px solid var(--border);border-radius:7px;padding:8px 11px"><div style="font-size:10px;color:var(--text2);text-transform:uppercase;letter-spacing:.5px;margin-bottom:2px">Site Energy Use Intensity</div><div style="font-size:15px;font-weight:800;color:var(--violet)">${$n(eui, 1)} <span style="font-size:10px;font-weight:400">kBtu/sf/yr</span></div></div>` : ''}
               </div>
             </div>
+            <div style="padding:10px 18px 0">${renderBaselineChangeNotice(_udBlChangedMeters(udSelProjId, null))}</div>
             <div style="overflow-x:auto"><table style="border-collapse:collapse;width:100%;font-size:12px">
               <thead><tr style="background:var(--s1)"><th style="${thS};text-align:left">Month</th>
                 <th style="${thS}">kWh</th><th style="${thS}">Elec $</th><th style="${thS}">Therms</th><th style="${thS}">Gas $</th><th style="${thS}">Total $</th></tr></thead>
@@ -7143,6 +7144,231 @@ function _udBaselineRatePills(m) {
   };
 }
 
+// ── Frozen contract baseline: change notice, "Update baseline" and history (owners: computations/savings.js
+// compareContractBaselineInputs, describeContractBaselineUpdate, updateContractBaseline; this is only the page) ──
+let udBlHistoryOpen = false;
+
+function _udBlFmt(v, digits) {
+  return v == null || !isFinite(v) ? '-' : v.toLocaleString(undefined, { maximumFractionDigits: digits == null ? 0 : digits });
+}
+
+// The frozen record + changes of the open meter, or null (not a contracted meter / nothing stored).
+function _udBlFreezeState(m, bills, incl, weatherByYm) {
+  const fz = typeof getContractFrozenBaseline === 'function' ? getContractFrozenBaseline(m) : null;
+  if (!fz || !fz.history || !fz.history.length) return null;
+  return { fz, diffs: compareContractBaselineInputs(m, bills, incl, weatherByYm) };
+}
+
+function _udBlWhatChanged(diffs) {
+  const t = diffs.map((d) => d.text);
+  const uniq = t.filter((x, i) => t.indexOf(x) === i);
+  return uniq.length > 6 ? uniq.slice(0, 6).join(', ') + ' and ' + (uniq.length - 6) + ' more' : uniq.join(', ');
+}
+
+// HTML of the version line, the amber notice and the history table for the Baseline tab ('' for a meter with no frozen record).
+function renderBaselineFreezeBar(m, bills, incl, weatherByYm) {
+  const st = _udBlFreezeState(m, bills, incl, weatherByYm);
+  if (!st) return '';
+  const { fz, diffs } = st;
+  const unit = getMeterDisplayUnit(m);
+  const dateOf = (iso) => String(iso || '').slice(0, 10);
+  let html =
+    '<div id="blFreezeBar" style="display:flex;align-items:center;gap:10px;margin-bottom:10px;padding:6px 10px;background:var(--s3);border:1px solid var(--border);border-radius:5px;font-size:11px;color:var(--text2);flex-wrap:wrap">' +
+    '<span>🔒 Baseline frozen <strong>' +
+    dateOf(fz.frozenAt) +
+    '</strong> (version ' +
+    fz.history.length +
+    ')</span>' +
+    '<button class="ud-incl-btn' +
+    (udBlHistoryOpen ? ' sel' : '') +
+    '" onclick="udToggleBaselineHistory()">Baseline history</button></div>';
+  html += renderBaselineChangeNotice(diffs.length ? [{ b: getUDBldg(udSelProjId, udSelBldgId), m, fz, diffs }] : []);
+  if (udBlHistoryOpen) {
+    const vers = fz.history;
+    const cell = (v, mo) => contractBaselineMonthValues(v, mo);
+    const isElec = m.commodity === 'Electric';
+    const MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+    const th =
+      'padding:6px 10px;text-align:right;font-size:10px;font-weight:700;text-transform:uppercase;letter-spacing:.4px;color:var(--text2);background:var(--s1);border-right:1px solid var(--border);border-bottom:1px solid var(--border2)';
+    const td = 'padding:5px 10px;text-align:right;border-right:1px solid var(--border);border-bottom:1px solid var(--border)';
+    const colsPer = isElec ? 3 : 2;
+    let head1 = '<th style="' + th + ';text-align:left" rowspan="2">Month</th>';
+    let head2 = '';
+    vers.forEach((v, i) => {
+      head1 +=
+        '<th style="' +
+        th +
+        ';text-align:center" colspan="' +
+        colsPer +
+        '" title="' +
+        _escHtml(v.reason || '') +
+        '">' +
+        (i === 0 ? 'Original' : 'Version ' + (i + 1)) +
+        '<br><span style="font-weight:400;text-transform:none">' +
+        dateOf(v.frozenAt) +
+        '</span></th>';
+      head2 +=
+        '<th style="' + th + '">' + unit + '</th>' + (isElec ? '<th style="' + th + '">kW</th>' : '') + '<th style="' + th + '">$</th>';
+    });
+    let body = '';
+    for (let mo = 0; mo < 12; mo++) {
+      const cells = vers.map((v) => cell(v, mo));
+      if (cells.every((c) => c.use == null && c.kw == null && c.cost == null)) continue;
+      body += '<tr><td style="' + td + ';text-align:left;color:var(--text2)">' + MON[mo] + '</td>';
+      cells.forEach((c, i) => {
+        const o = cells[0];
+        const chg = (a, b, tol) => i > 0 && ((a == null) !== (b == null) || (a != null && Math.abs(a - b) > tol));
+        const mark = (changed) => (changed ? ';background:var(--warn-dim);color:var(--warn);font-weight:700' : '');
+        body += '<td style="' + td + mark(chg(o.use, c.use, 0.5)) + '">' + _udBlFmt(c.use) + '</td>';
+        if (isElec) body += '<td style="' + td + mark(chg(o.kw, c.kw, 0.05)) + '">' + _udBlFmt(c.kw, 1) + '</td>';
+        body += '<td style="' + td + mark(chg(o.cost, c.cost, 0.5)) + '">$' + _udBlFmt(c.cost) + '</td>';
+      });
+      body += '</tr>';
+    }
+    const reasons = vers
+      .map(
+        (v, i) =>
+          '<div style="margin-top:4px"><strong>' +
+          (i === 0 ? 'Original' : 'Version ' + (i + 1)) +
+          '</strong> ' +
+          _escHtml(dateOf(v.frozenAt) + ' - ' + (v.reason || '')) +
+          '</div>',
+      )
+      .join('');
+    html +=
+      '<div id="blHistoryPanel" style="margin-bottom:12px">' +
+      '<div style="font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:.6px;color:var(--text2);margin-bottom:6px">Baseline history - every version is kept; changes from the Original are marked</div>' +
+      '<div class="ch-tbl-outer" style="overflow-x:auto"><table class="ch-tbl" style="border-collapse:separate;border-spacing:0;width:100%;font-size:12px"><thead><tr>' +
+      head1 +
+      '</tr><tr>' +
+      head2 +
+      '</tr></thead><tbody>' +
+      body +
+      '</tbody></table></div>' +
+      '<div style="font-size:11px;color:var(--text3);margin-top:6px">' +
+      reasons +
+      '</div></div>';
+  }
+  return html;
+}
+
+function udToggleBaselineHistory() {
+  udBlHistoryOpen = !udBlHistoryOpen;
+  renderMeterWorkspace();
+}
+
+// The meters of a contracted project (one building, or all when bldgId is null) whose baseline-year data changed after the freeze.
+function _udBlChangedMeters(projId, bldgId) {
+  const out = [];
+  if (typeof projHasContract !== 'function' || !projHasContract(projId)) return out;
+  getUDBldgs(projId).forEach((b) => {
+    if (bldgId && b.id !== bldgId) return;
+    const wx = getWeatherForBuilding(projId, b.id).byYm;
+    (b.meters || []).forEach((m) => {
+      const bills = (m.bills || []).slice().sort((x, y) => _parseISO(x.start) - _parseISO(y.start));
+      const st = _udBlFreezeState(m, bills, m.inclusive !== false, wx);
+      if (st && st.diffs.length) out.push({ b, m, bills, incl: m.inclusive !== false, wx, fz: st.fz, diffs: st.diffs });
+    });
+  });
+  return out;
+}
+
+// THE amber notice + "Update baseline" button, used by the meter Baseline tab (one item) and the Project Baseline panel (all items).
+function renderBaselineChangeNotice(items) {
+  if (!items.length) return '';
+  const dateOf = (iso) => String(iso || '').slice(0, 10);
+  const keys = items.map((it) => it.b.id + '|' + it.m.id).join(',');
+  const what =
+    items.length === 1
+      ? _udBlWhatChanged(items[0].diffs)
+      : _udBlWhatChanged([].concat(...items.map((it) => it.diffs))) + ' (' + items.length + ' meters)';
+  const when = items.length === 1 ? ' on <strong>' + dateOf(items[0].fz.frozenAt) + '</strong>' : '';
+  return (
+    '<div id="blFreezeNotice" style="display:flex;align-items:center;gap:12px;margin:0 0 10px;padding:10px 12px;background:var(--warn-dim);border:1px solid var(--warn);border-radius:6px;font-size:12px;color:var(--text);flex-wrap:wrap">' +
+    '<span style="flex:1;min-width:260px">The baseline-year data changed after the baseline was frozen' +
+    when +
+    ': ' +
+    _escHtml(what) +
+    '. The baseline still uses the frozen values.</span>' +
+    '<button class="ud-incl-btn sel" onclick="udUpdateBaselines(\'' +
+    keys +
+    '\')">Update baseline' +
+    (items.length > 1 ? ' (' + items.length + ' meters)' : '') +
+    '</button></div>'
+  );
+}
+
+// "Update baseline": warns, and only on Confirm saves a new version of each meter (updateContractBaseline). Cancel changes nothing.
+async function udUpdateBaselines(keys) {
+  const wanted = String(keys).split(',');
+  const items = _udBlChangedMeters(udSelProjId, null).filter((it) => wanted.includes(it.b.id + '|' + it.m.id));
+  if (!items.length) return;
+  const usd = (v) => (v < 0 ? '-$' : '$') + Math.abs(Math.round(v)).toLocaleString();
+  const diff = (x, y, tol) => (x == null) !== (y == null) || (x != null && Math.abs(x - y) > tol);
+  const sections = items.map((it) => {
+    const what = _udBlWhatChanged(it.diffs);
+    const unit = getMeterDisplayUnit(it.m);
+    const upd = describeContractBaselineUpdate(it.m, it.bills, it.incl, it.wx);
+    const q = describeContractBaselineQuarters(it.m, it.bills, it.incl, it.wx, udSelProjId, it.b.id);
+    it.what = what;
+    it.presented = q.presented;
+    const monthLines = upd.rows.map((r) => {
+      const parts = [];
+      if (diff(r.old.use, r.new.use, 0.5)) parts.push(_udBlFmt(r.old.use) + ' to ' + _udBlFmt(r.new.use) + ' ' + unit);
+      if (it.m.commodity === 'Electric' && diff(r.old.kw, r.new.kw, 0.05))
+        parts.push(_udBlFmt(r.old.kw, 1) + ' to ' + _udBlFmt(r.new.kw, 1) + ' kW');
+      if (diff(r.old.cost, r.new.cost, 0.5)) parts.push('$' + _udBlFmt(r.old.cost) + ' to $' + _udBlFmt(r.new.cost));
+      return '  ' + r.label + ': ' + parts.join(', ');
+    });
+    const qLines = q.changed.map((c) => '  ' + c.label + ': ' + usd(c.old) + ' now, ' + usd(c.new) + ' after the update');
+    return (
+      (it.b.name || 'Building') +
+      ' ' +
+      it.m.commodity +
+      '\nWhat changed in the baseline-year data: ' +
+      what +
+      '.\nBaseline months that change (old to new):\n' +
+      (monthLines.length ? monthLines.join('\n') : '  none') +
+      (upd.regChanged ? '\nThe weather fit (slope and intercept) of this meter also changes.' : '') +
+      '\nEffect on the savings of this meter, by quarter (not presented):\n' +
+      (qLines.length ? qLines.join('\n') : '  none') +
+      (q.presented.length ? '\nKeeps the presented figure (no change): ' + q.presented.join(', ') : '')
+    );
+  });
+  const msg =
+    'Update the baseline of ' +
+    items.length +
+    ' meter' +
+    (items.length === 1 ? '' : 's') +
+    '?\n\nThe baseline is frozen. It changes only if you confirm.\n\n' +
+    sections.join('\n\n') +
+    '\n\nThe frozen baseline stays in Baseline history as the Original. Cancel changes nothing.';
+  const msgEl = document.getElementById('confirmModalMsg');
+  const msgBox = msgEl ? msgEl.closest('.modal') : null;
+  if (msgEl) msgEl.style.whiteSpace = 'pre-line';
+  if (msgBox) msgBox.style.width = '640px';
+  const ok = await confirmAsync(msg);
+  if (msgEl) msgEl.style.whiteSpace = '';
+  if (msgBox) msgBox.style.width = '';
+  if (!ok) return;
+  const who = (typeof currentUser !== 'undefined' && currentUser && (currentUser.name || currentUser.email)) || 'unknown user';
+  let done = 0;
+  items.forEach((it) => {
+    if (updateContractBaseline(it.m, it.bills, it.incl, it.wx, who, it.what)) {
+      delete it.m._savingsCache;
+      delete it.m._savingsCacheKey;
+      done++;
+    }
+  });
+  if (!done) {
+    showToast('Baseline not updated', 'warn');
+    return;
+  }
+  saveUtilityData();
+  showToast('Baseline updated for ' + done + ' meter' + (done === 1 ? '' : 's') + '. The Original stays in Baseline history.');
+  renderUDDetail();
+}
+
 function renderBaselinePane(pane, m, bills, incl) {
   if (bills.length < 3) {
     pane.innerHTML =
@@ -7171,13 +7397,9 @@ function renderBaselinePane(pane, m, bills, incl) {
     const avgMo = blRows.reduce((s, r) => s + r.usage, 0) / blRows.length;
     const total = blRows.reduce((s, r) => s + r.usage, 0);
     const cost = blRows.reduce((s, r) => s + r.cost, 0);
-    const hddBlRows = blRows.filter((r) => (isElec ? r.cdd : r.hdd) != null && (isElec ? r.cdd : r.hdd) > 0);
-    const avgHDD = hddBlRows.length
-      ? hddBlRows.reduce((s, r) => s + (isElec ? r.cdd : r.hdd), 0) / hddBlRows.length
-      : null;
+    // Reg.BL and Avg CDD/HDD: the stored record when the meter has one (baselineStatPills, computations/savings.js)
+    const { avgRegrBl, avgDd: avgHDD } = baselineStatPills(m, blRows, isElec);
     const blEUI = hasEUI_bl ? (computeKBtu(total / blRows.length, 0, 0) * 12) / sqftBl : null;
-    const regrBlRows = blRows.filter((r) => r.regrBaseline != null);
-    const avgRegrBl = regrBlRows.length ? regrBlRows.reduce((s, r) => s + r.regrBaseline, 0) / regrBlRows.length : null;
 
     // Rates: the owner's values for this meter (no rate math in the pill).
     const rp = _udBaselineRatePills(m);
@@ -7473,6 +7695,7 @@ function renderBaselinePane(pane, m, bills, incl) {
     // ── Control bar ──
     blControlBar +
     basisNote +
+    renderBaselineFreezeBar(m, bills, incl, weatherByYm) +
     // ── Baseline validation warnings ──
     blWarnings +
     // ── Compact stats strip ──
@@ -7695,11 +7918,8 @@ function refreshBaselineStats(mid) {
     const avgMo = blRows.reduce((s, r) => s + r.usage, 0) / blRows.length;
     const total = blRows.reduce((s, r) => s + r.usage, 0);
     const cost = blRows.reduce((s, r) => s + r.cost, 0);
-    const hddBlR = blRows.filter((r) => (isElec ? r.cdd : r.hdd) != null && (isElec ? r.cdd : r.hdd) > 0);
-    const avgHDD = hddBlR.length ? hddBlR.reduce((s, r) => s + (isElec ? r.cdd : r.hdd), 0) / hddBlR.length : null;
+    const { avgRegrBl, avgDd: avgHDD } = baselineStatPills(m, blRows, isElec);
     const blEUI = hasEUI_r ? (computeKBtu(total / blRows.length, 0, 0) * 12) / sqftR : null;
-    const regrBlR = blRows.filter((r) => r.regrBaseline != null);
-    const avgRegrBl = regrBlR.length ? regrBlR.reduce((s, r) => s + r.regrBaseline, 0) / regrBlR.length : null;
 
     // Rates: the owner's values for this meter (no rate math in the pill).
     const rp2 = _udBaselineRatePills(m);
@@ -10799,7 +11019,7 @@ function renderPerfPane(pane, m, bills, incl) {
   // Expected kW the savings engine and the Meter Performance table use. _effectiveRows so the
   // line reflects normal-weather CDD when that mode is active.
   const _kwNormByYm =
-    isElec && hasRegr_p ? computeKwCddRegression(_blRowsActual, _effectiveRows, bills, incl, getContractFrozenKw(m)) : {};
+    isElec && hasRegr_p ? computeKwCddRegression(_blRowsActual, _effectiveRows, bills, incl, getContractFrozenKw(m, !!_useNormalWeather)) : {};
 
   // Year filter
   const maxYears = Math.max(1, Math.ceil(truePostRows.length / 12));
@@ -10843,7 +11063,7 @@ function renderPerfPane(pane, m, bills, incl) {
   // per-row Savings ($) column, which lib/perf-table.js zeroes for these rows).
   // Expected usage per month is expectedUsageForMonth (computations/savings.js), the one rule the savings
   // and the reports use (the contract method). An Electric month without the CDD its kW fit needs is left out of these stats.
-  const _expCtx = { blByCalMo, blAvg: blAvgMo, kwWeatherNeeded: isElec && Object.keys(_kwNormByYm).length > 0 };
+  const _expCtx = { blByCalMo, blAvg: blAvgMo, kwWeatherNeeded: isElec && !(!_useNormalWeather && getContractFrozenKw(m) && getContractFrozenKw(m).normByYm) && Object.keys(_kwNormByYm).length > 0 };
   const _expByYm = {};
   filteredPostRows.forEach((r) => {
     _expByYm[r.ym] = expectedUsageForMonth(r, _expCtx);
