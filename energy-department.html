@@ -4939,10 +4939,12 @@
         min-height: 0 !important;
         overflow-y: visible !important;
       }
+      /* Dashboard Overview: the summary cards are full width; calendar, Notes and Tasks sit in one row below them (Matt 2026-12-01). */
       .dash-grid {
         display: grid;
-        grid-template-columns: 1fr 360px;
+        grid-template-columns: repeat(3, minmax(0, 1fr));
         gap: 16px;
+        align-items: start;
       }
       @media (max-width: 900px) {
         .dash-grid {

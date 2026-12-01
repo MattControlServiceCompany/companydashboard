@@ -1538,11 +1538,11 @@ function renderDetail(p) {
               <div id="ptab-sub-overview" class="ptab-sub${_projSubOn(p.id, 'dashboard', 'overview')}">
               <div id="dash-hdr-${p.id}"></div>
               <div style="padding:16px">
+                <div id="dash-perf-${p.id}" style="min-width:0;margin-bottom:16px"><div style="text-align:center;color:var(--text3);padding:40px">Loading...</div></div>
                 <div class="dash-grid">
-                  <div id="dash-perf-${p.id}" style="min-width:0"><div style="text-align:center;color:var(--text3);padding:40px">Loading...</div></div>
-                  <div id="dash-cal-${p.id}" style="display:flex;flex-direction:column;gap:16px">
+                  <div id="dash-cal-${p.id}" style="display:contents">
                     <div id="dash-cal-inner-${p.id}"><div style="text-align:center;color:var(--text3);padding:40px">Loading...</div></div>
-                    <!-- Fix 27cf12ac: Notes and Tasks moved below calendar in right column -->
+                    <!-- Matt 2026-12-01: the summary cards run full width above; calendar, Notes and Tasks sit in one row below them -->
                     <div class="card">
                       <div class="card-hdr"><span class="card-title">📝 Notes</span></div>
                       <div style="padding:12px">
@@ -2472,6 +2472,9 @@ function initDashboardTab(projId) {
       curEUI,
       blEuiTip,
       curEuiTip,
+      blFirstYM: _blSorted[0] || null, // the baseline months of the building (the Bills hover names them)
+      blLastYM: _blSorted[_blSorted.length - 1] || null,
+      msrByMo: msrSav || null, // this building's own measure savings per calendar month (0-11): its Projected $
       savByYM: bldgSavByYM,
       moBase: bldgMoBase,
       blAnnual: useCost, // the 12-month baseline cost: Savings % stays sav / blAnnual
@@ -2488,8 +2491,8 @@ function initDashboardTab(projId) {
     };
   });
 
-  // Buildings whose latest month with bills has negative savings, with the measured reasons (dashNegativeMonthAlerts, below).
-  const negativeMonthAlerts = _hasContract ? dashNegativeMonthAlerts(projId, bldgRows.map((r) => r.alertInput)) : [];
+  // The Latest month card: one row per building with savings meters, for the newest month any of them has (dashLatestMonthRows, below).
+  const latestMonthRows = _hasContract ? dashLatestMonthRows(projId, bldgRows.map((r) => r.alertInput)) : [];
 
   // The baseline period the savings compare against (e.g. 'Jan 25 – Dec 25'), read before the table rows take the savings-months label.
   const cardBlPeriod = (bldgRows.find((r) => r.blPeriod && r.blPeriod !== '—' && r.blPeriod !== 'All Bills') || {}).blPeriod || '';
@@ -2533,11 +2536,14 @@ function initDashboardTab(projId) {
     });
   }
 
-  // The text of the table period and the projected / baseline-status figures of every row (period computed above).
-  const bpPeriodText = bpPeriodYMs.length ? _ymLong(bpPeriodYMs[0]) + ' – ' + _ymLong(bpPeriodYMs[bpPeriodYMs.length - 1]) : '';
+  // The text of the table period (stated once, in the card title) and the projected / baseline-status figures of every row (period computed above).
+  const bpPeriodText = bpPeriodYMs.length
+    ? bpPeriodYMs[0].slice(0, 4) === bpPeriodYMs[bpPeriodYMs.length - 1].slice(0, 4)
+      ? _MON[Number(bpPeriodYMs[0].slice(5, 7)) - 1] + (bpPeriodYMs.length > 1 ? '–' + _MON[Number(bpPeriodYMs[bpPeriodYMs.length - 1].slice(5, 7)) - 1] : '') + ' ' + bpPeriodYMs[0].slice(0, 4)
+      : _ymLong(bpPeriodYMs[0]) + ' – ' + _ymLong(bpPeriodYMs[bpPeriodYMs.length - 1])
+    : '';
   const bpPeriodLabel = bpPeriodYMs.length ? bpPeriodText + ' (last month with every bill)' : 'No month with every bill yet';
   const bpProjection = dashBuildingProjections(bpPeriodYMs, projectedByMo, bldgRows, bpOwnerTotal);
-  const bpBlAnnualTotal = bldgRows.reduce((sum, r) => sum + (r.blAnnual || 0), 0);
   bldgRows.forEach((r, i) => {
     r.figures = bpProjection.rows[i];
     r.baselineStatus = dashBaselineStatus(projId, r.alertInput.bldg, bpBill);
@@ -2588,6 +2594,24 @@ function initDashboardTab(projId) {
   const cardComplete = cardDataYMs.length === 3;
   const cardProjected = projectedByQtr[cardQ];
   const cardPct = cardBill && cardComplete && cardProjected > 0 ? ((cardBill.total / cardProjected) * 100).toFixed(1) : null;
+  // The open quarter to date (Matt 2026-12-01): projected = the projected savings of exactly the months that have savings (dashProjectedForMonths,
+  // the same months as the actual), actual = the quarter's net figure of those months (billableSavingsWithPresented .measured).
+  const cardToDateProjected = dashProjectedForMonths(cardDataYMs, projectedByMo);
+  const cardToDate =
+    cardBill && !cardWeather.length && Math.round(cardToDateProjected) > 0
+      ? (() => {
+          const shownActual = savingsShown(cardBill.measured, 0);
+          const shownProjected = Math.round(cardToDateProjected);
+          const gap = shownActual - shownProjected;
+          return {
+            projected: shownProjected,
+            actual: shownActual,
+            gap,
+            words: gap < 0 ? $c(gap) + ' behind projection' : gap > 0 ? $c(gap) + ' ahead of projection' : 'on projection',
+            color: gap < 0 ? 'var(--amber)' : 'var(--green)',
+          };
+        })()
+      : null;
   // What the savings are measured against, in plain words: the stored baseline months (computations/savings.js getMeterSavings:
   // baseline use of the same calendar month, at the actual rate of the month). Not a weather-normalized baseline.
   const cardBasis = useNormalized ? (cardBlPeriod ? 'vs baseline ' + cardBlPeriod : '') : 'Actual';
@@ -2615,7 +2639,7 @@ function initDashboardTab(projId) {
   const ecmTotal = _hasContract ? _ecmResult.total || 0 : 0;
   const ecmCount = _ecmResult.count || 0;
 
-  perfWrap.innerHTML = dashNegativeAlertHtml(projId, negativeMonthAlerts) + `
+  perfWrap.innerHTML = dashLatestMonthHtml(projId, latestMonthRows) + `
           <div class="card" style="margin-bottom:16px">
             <div style="padding:20px;display:flex;gap:24px;align-items:stretch;flex-wrap:wrap">
               <div style="flex:1;min-width:320px;background:rgba(147,51,234,0.15);border:1px solid rgba(147,51,234,0.3);border-radius:8px;padding:16px">
@@ -2659,9 +2683,10 @@ function initDashboardTab(projId) {
               <div style="flex:1;min-width:200px;display:flex;flex-direction:column;justify-content:center;gap:16px">
                 <div>
                   <div style="font-size:11px;color:var(--text3);text-transform:uppercase;letter-spacing:.6px">${cardLabel} Savings to Date</div>
-                  ${cardBill ? '<div style="font-size:11px;color:var(--text3)">' + _monNames(cardDataYMs).join(', ') + ' bills in' + (cardWaitYMs.length ? ' · ' + _monNames(cardWaitYMs).join(', ') + ' not in yet' : '') + '</div>' : ''}
+                  ${cardBill ? '<div style="font-size:11px;color:var(--text3)">' + (cardToDate ? '' : _monNames(cardDataYMs).join(', ') + ' bills in') + (cardWaitYMs.length ? (cardToDate ? '' : ' · ') + _monNames(cardWaitYMs).join(', ') + ' not in yet' : '') + '</div>' : ''}
                   <div style="font-size:28px;font-weight:800;font-family:var(--mono);color:${!cardBill || cardWeather.length ? 'var(--text2)' : _cardShown.color};margin:4px 0">${!cardBill ? '<span style="font-size:15px">No bills yet</span>' : cardWeather.length ? '<span style="font-size:15px">Waiting for weather data: ' + _escHtml(weatherWaitingLabel(cardWeather)) + '</span>' : _cardShown.text}</div>
                   ${cardMissing.length ? '<div title="' + _escHtml(cardMissing.join(', ')) + '" style="display:inline-block;font-size:11px;color:var(--text2);background:var(--s2);border:1px solid var(--border);border-radius:10px;padding:2px 8px;margin-bottom:4px;cursor:help">Waiting for ' + cardMissing.length + ' meter bill' + (cardMissing.length !== 1 ? 's' : '') + '</div>' : ''}
+                  ${cardToDate ? '<div class="dash-q-todate" style="font-size:13px;color:var(--text);margin-bottom:4px">' + cardLabel + ' to date (' + _monNames(cardDataYMs).join('–') + '): projected ' + $c(cardToDate.projected) + ' · actual ' + (cardToDate.actual < 0 ? '−' : '') + $c(cardToDate.actual) + '<br><span style="font-weight:600;color:' + cardToDate.color + '">' + cardToDate.words + '</span></div>' : ''}
                   <div style="font-size:12px;color:var(--text2)">${cardPct !== null ? '<span style="color:var(--green);font-weight:600">' + cardPct + '%</span> of ' + cardLabel + ' projected (' + $c2(cardProjected) + ')' : cardBasis ? '<span style="color:var(--text3)">' + _escHtml(cardBasis.replace(/^vs baseline /, 'Compared to the ') + ' baseline') + '</span>' : ''}</div>
                 </div>
                 <div style="border-top:1px solid var(--border);padding-top:12px">
@@ -2672,8 +2697,8 @@ function initDashboardTab(projId) {
                 </div>
               </div>
               <div style="display:flex;flex-direction:column;gap:12px;justify-content:center">
-                ${cardPairShown ? `<div style="text-align:center"><div style="font-size:10px;color:var(--text3);text-transform:uppercase" title="Baseline cost of ${cardPairLabel}">Baseline</div><div style="font-size:16px;font-weight:700;font-family:var(--mono)">${$c(cardPairBl)}</div></div>
-                <div style="text-align:center"><div style="font-size:10px;color:var(--text3);text-transform:uppercase" title="Baseline cost less the savings of ${cardPairLabel}">Current</div><div style="font-size:16px;font-weight:700;font-family:var(--mono)">${$c(cardPairCur)}</div></div>
+                ${cardPairShown ? `<div style="text-align:center"><div style="font-size:10px;color:var(--text3);text-transform:uppercase" title="Baseline cost of ${cardPairLabel}">Baseline cost</div><div style="font-size:16px;font-weight:700;font-family:var(--mono)">${$c(cardPairBl)}</div></div>
+                <div style="text-align:center"><div style="font-size:10px;color:var(--text3);text-transform:uppercase" title="Baseline cost less the savings of ${cardPairLabel}">Current cost</div><div style="font-size:16px;font-weight:700;font-family:var(--mono)">${$c(cardPairCur)}</div></div>
                 <div style="text-align:center;font-size:10px;color:var(--text3)">${_escHtml(cardPairLabel)}</div>` : ''}
                 ${estSavings > 0 ? '<div style="text-align:center"><div style="font-size:10px;color:var(--text3);text-transform:uppercase">Target</div><div style="font-size:16px;font-weight:700;font-family:var(--mono)">$' + Number(estSavings).toLocaleString() + '</div></div>' : ''}
                 ${ecmTotal > 0 ? '<div style="text-align:center;border-top:1px solid rgba(167,139,250,0.25);padding-top:8px;margin-top:4px"><div style="font-size:10px;color:var(--violet-label);text-transform:uppercase">ECM Projected</div><div style="font-size:16px;font-weight:700;font-family:var(--mono);color:var(--violet-text)">$' + ecmTotal.toLocaleString() + '/yr</div><div style="font-size:10px;color:var(--text3)">' + ecmCount + ' ECM' + (ecmCount !== 1 ? 's' : '') + ' saved — <button onclick="sv(&quot;calculators&quot;)" style="font-size:10px;color:var(--violet-label);background:none;border:none;cursor:pointer;padding:0;text-decoration:underline">view</button></div></div>' : ''}
@@ -2687,7 +2712,7 @@ function initDashboardTab(projId) {
               : '';
           })()}
           <div class="card" id="dash-bp-${projId}">
-            <div class="card-hdr"><span class="card-title">Building Performance</span></div>
+            <div class="card-hdr"><span class="card-title">Building Performance${bpPeriodYMs.length ? ' — ' + _escHtml(bpPeriodLabel) : ''}</span></div>
             <div style="overflow:auto;max-height:60vh">
               ${(function () {
                 // Sort state: default sqft descending (bug 839bea5c)
@@ -2699,12 +2724,10 @@ function initDashboardTab(projId) {
                   if (col === 'name') return (r.name || '').toLowerCase();
                   if (col === 'sqft') return r.sqft || 0;
                   if (col === 'blCost') return r.blCost || 0;
-                  if (col === 'blEUI') return r.blEUI || 0;
                   if (col === 'curCost') return r.curCost || 0;
                   if (col === 'curEUI') return r.curEUI || 0;
                   if (col === 'proj') return f.hasFigures ? f.projected : 0;
                   if (col === 'sav') return f.hasFigures ? f.actual : 0;
-                  if (col === 'diff') return f.hasFigures ? f.difference : 0;
                   if (col === 'pctProj') return f.hasFigures && f.pctOfProjected != null ? f.pctOfProjected : 0;
                   if (col === 'savPct') return r.savPct || 0;
                   return 0;
@@ -2716,12 +2739,12 @@ function initDashboardTab(projId) {
                   if (va > vb) return _srt.asc ? 1 : -1;
                   return 0;
                 });
-                // #ptab-dashboard thead th is white-space:normal !important (energy-department.html); the inline !important keeps this table's header on one line (Matt 2026-11-11).
-                const _thSort = (col, label, align, tip) => {
+                // #ptab-dashboard thead th is white-space:normal !important (energy-department.html); the inline !important keeps a header on one line unless wrap is set.
+                const _thSort = (col, label, align, tip, wrap) => {
                   const active = _srt.col === col;
                   const arrow = active ? (_srt.asc ? ' ↑' : ' ↓') : ' ↕';
-                  const style = `text-align:${align || 'right'};cursor:pointer;user-select:none;white-space:nowrap!important${active ? ';color:var(--em)' : ''}`;
-                  return `<th style="${style}" onclick="if(!window._bpSort)window._bpSort={};if(!window._bpSort['${projId}'])window._bpSort['${projId}']={col:'sqft',asc:false};var s=window._bpSort['${projId}'];if(s.col==='${col}'){s.asc=!s.asc;}else{s.col='${col}';s.asc=true;}initDashboardTab(${projId})" title="${tip || 'Sort by ' + label}">${label}${arrow}</th>`;
+                  const style = `text-align:${align || 'right'};cursor:pointer;user-select:none;${wrap ? '' : 'white-space:nowrap!important'}${active ? ';color:var(--em)' : ''}`;
+                  return `<th style="${style}" onclick="if(!window._bpSort)window._bpSort={};if(!window._bpSort['${projId}'])window._bpSort['${projId}']={col:'sqft',asc:false};var s=window._bpSort['${projId}'];if(s.col==='${col}'){s.asc=!s.asc;}else{s.col='${col}';s.asc=true;}initDashboardTab(${projId})" title="${_escHtml(tip || 'Sort by ' + label)}">${label}${arrow}</th>`;
                 };
                 const _plainTh = (label, align, tip) => `<th style="text-align:${align};white-space:nowrap!important${tip ? ';cursor:help' : ''}"${tip ? ` title="${_escHtml(tip)}"` : ''}>${label}</th>`;
                 const _blLabel = bldgRows.some((r) => r.blLabel === 'Baseline') ? 'Baseline' : 'Total Cost';
@@ -2748,108 +2771,103 @@ function initDashboardTab(projId) {
                     dashProjectionDetailHtml(projId, r.alertInput.bldg.id, r.alertInput.meterResults, r.figures, {
                       periodYMs: bpPeriodYMs,
                       periodLabel: bpPeriodLabel,
-                      projectedByMo,
-                      periodProjected: bpProjection.periodProjected,
-                      blAnnualTotal: bpBlAnnualTotal,
-                      blAnnual: r.blAnnual || 0,
+                      ownByMo: r.msrByMo,
                       sav: r.sav,
                     });
                 });
                 window._dashBpDetail = window._dashBpDetail || {};
                 window._dashBpDetail[projId] = _detailByBldg;
-                const _blPeriodText = useNormalized && savPeriodYMs.length ? savPeriodLabel : 'baseline months';
-                const _savShort = bpPeriodYMs.length ? _ymShort(bpPeriodYMs[0]) + ' – ' + _ymShort(bpPeriodYMs[bpPeriodYMs.length - 1]) : '';
                 const _bsColor = { green: 'var(--green)', amber: 'var(--amber)', red: 'var(--danger)', none: 'var(--text)' };
                 const _bsTip = (bs) => bs.lines.concat(bs.others.length ? [bs.others.length + ' other meter' + (bs.others.length !== 1 ? 's' : '') + ' not in savings: ' + bs.others.join(', ')] : []).join('\n');
                 const _dash = '—';
                 const _tot = bpProjection.totals;
                 const _noRowSav = savingsShown(bldgRows.reduce((sum, r) => sum + (r.figures && r.figures.hasFigures ? 0 : r.sav || 0), 0), 0); // buildings with savings but no baseline row
                 const _hasTot = _totRows.length > 0;
-                // The columns, in one list: header, the months the column covers (the row under the headers; equal neighbours merge),
-                // body cell and total cell. Header, body and footer cannot drift apart. The savings columns come first, the baseline and EUI columns after them.
+                // The Total row's Actual hover: why this total can differ from the card above and from the sum of the rows (replaces the notes under the table).
+                const _totTip = [
+                  Math.abs(_tot.actual - Math.round(totalSavCum)) >= 1
+                    ? `Total savings to date: ${_signedMoney(_tot.actual)} in this table (every quarter at its net figure); ${_signedMoney(totalSavCum)} in the card above (a quarter below $0 counts as $0).`
+                    : '',
+                  Math.abs(bpOwnerResidual) >= 0.5 ? 'Presented quarters use the rounded figures printed in the client report, so the building rows can differ from the total by rounding.' : '',
+                  _noRowSav !== 0 ? `Buildings without a baseline add ${_signedMoney(_noRowSav)} that has no row.` : '',
+                ]
+                  .filter(Boolean)
+                  .join('\n');
+                const _spanYm = (first, last) =>
+                  first.slice(0, 4) === last.slice(0, 4) ? _MON[Number(first.slice(5, 7)) - 1] + (first === last ? '' : '–' + _MON[Number(last.slice(5, 7)) - 1]) : _ymShort(first) + ' – ' + _ymShort(last);
+                const _periodMonths = bpPeriodYMs.length ? _spanYm(bpPeriodYMs[0], bpPeriodYMs[bpPeriodYMs.length - 1]) : '';
+                const _blRow = bldgRows.find((r) => r.blFirstYM);
+                const _blSpanText = _blRow ? _ymLong(_blRow.blFirstYM).slice(0, 3) + '–' + _ymLong(_blRow.blLastYM).slice(0, 3) + ' ' + _blRow.blLastYM.slice(0, 4) : '';
+                // The Bills column says what it checks: the bills of every savings meter for the table months, and that each has a baseline.
+                const _billsTip = bpPeriodYMs.length
+                  ? 'Bills ' + bpPeriodText + ' entered for every savings meter' + (_blSpanText ? '; each savings meter has a baseline (' + _blSpanText + ')' : '') + '. Hover a row for each meter.'
+                  : 'Bills of every savings meter for the table months. Hover a row for each meter.';
+                // The columns, in one list: header, body cell and total cell. Header, body and footer cannot drift apart.
                 const _cols = [
-                  { head: () => '<th style="width:30px;white-space:nowrap!important">#</th>', period: '', align: 'center', cell: (r, i) => `<td style="font-family:var(--mono);font-size:10px;color:var(--text3);text-align:center">${i + 1}</td>`, foot: () => '' },
-                  { head: () => _thSort('name', 'Building', 'left'), period: '', align: 'left', cell: (r) => `<td style="font-weight:600">${_escHtml(r.name || _dash)}</td>`, foot: () => 'Total', footAlign: 'left' },
-                  { head: () => _thSort('sqft', 'Sq Ft', 'right'), period: '', cell: (r) => `<td style="text-align:right;font-size:11px;color:var(--text2)">${r.sqft ? Number(r.sqft).toLocaleString() : _dash}</td>`, foot: () => (_totSqft ? Number(_totSqft).toLocaleString() : _dash) },
+                  { head: () => '<th style="width:30px;white-space:nowrap!important">#</th>', cell: (r, i) => `<td style="font-family:var(--mono);font-size:10px;color:var(--text3);text-align:center">${i + 1}</td>`, foot: () => '' },
+                  { head: () => _thSort('name', 'Building', 'left'), cell: (r) => `<td style="font-weight:600">${_escHtml(r.name || _dash)}</td>`, foot: () => 'Total', footAlign: 'left' },
+                  { head: () => _thSort('sqft', 'Sq Ft', 'right'), cell: (r) => `<td style="text-align:right;font-size:11px;color:var(--text2)">${r.sqft ? Number(r.sqft).toLocaleString() : _dash}</td>`, foot: () => (_totSqft ? Number(_totSqft).toLocaleString() : _dash) },
+                  { figures: true, head: () => _thSort('proj', 'Projected $', 'right', "The building's own measures, for the months in the title"), cell: (r) => `<td style="text-align:right;font-family:var(--mono)">${r.figures.hasFigures ? _fml(r.alertInput.bldg.id, $c(r.figures.projected)) : _dash}</td>`, foot: () => (_hasTot ? $c(_tot.projected) : _dash) },
                   {
-                    head: () => _plainTh('Baseline', 'center', 'The meters that count in the savings, with their baseline and their bills for every month of the savings period. Hover a row for each meter.'),
-                    period: _savShort ? 'bills ' + _savShort : '',
-                    align: 'center',
-                    cell: (r) => `<td style="text-align:center;cursor:help" title="${_escHtml(_bsTip(r.baselineStatus))}"><span style="color:${_bsColor[r.baselineStatus.state]};font-size:13px;font-weight:700">${r.baselineStatus.icon}</span> <span style="font-size:13px;color:var(--text)">${_escHtml(r.baselineStatus.text)}</span>${r.baselineStatus.label ? '<br><span style="font-size:13px;color:var(--text)">' + _escHtml(r.baselineStatus.label) + '</span>' : ''}</td>`,
-                    foot: () => '',
-                  },
-                  { head: () => _thSort('proj', 'Projected $', 'right'), period: bpPeriodLabel, cell: (r) => `<td style="text-align:right;font-family:var(--mono)">${r.figures.hasFigures ? _fml(r.alertInput.bldg.id, $c(r.figures.projected)) : _dash}</td>`, foot: () => (_hasTot ? $c(_tot.projected) : _dash) },
-                  {
-                    head: () => _thSort('sav', 'Actual $', 'right'),
-                    period: bpPeriodLabel,
+                    figures: true,
+                    head: () => _thSort('sav', 'Actual $', 'right', 'Savings measured for the months in the title'),
                     cell: (r) => `<td style="text-align:right;font-family:var(--mono);color:${r.figures.hasFigures ? _signColor(r.figures.actual) : 'var(--text)'}">${r.figures.hasFigures ? _fml(r.alertInput.bldg.id, _signedMoney(r.figures.actual)) : _dash}</td>`,
                     foot: () => (_hasTot ? _signedMoney(_tot.actual) : _dash),
                     footColor: () => _signColor(_tot.actual),
+                    footTitle: () => _totTip,
                   },
+                  { figures: true, head: () => _thSort('pctProj', '% of projected', 'right'), cell: (r) => `<td style="text-align:right;font-family:var(--mono)">${r.figures.hasFigures && r.figures.pctOfProjected != null ? r.figures.pctOfProjected.toFixed(1) + '%' : _dash}</td>`, foot: () => (_hasTot && _tot.pctOfProjected != null ? _tot.pctOfProjected.toFixed(1) + '%' : _dash) },
                   {
-                    head: () => _thSort('diff', 'Difference $', 'right'),
-                    period: bpPeriodLabel,
-                    cell: (r) => `<td style="text-align:right;font-family:var(--mono);color:${r.figures.hasFigures ? _kindColor[r.figures.status.kind] : 'var(--text)'}">${r.figures.hasFigures ? _fml(r.alertInput.bldg.id, _signedMoney(r.figures.difference)) : _dash}</td>`,
-                    foot: () => (_hasTot ? _signedMoney(_tot.difference) : _dash),
-                    footColor: () => _kindColor[_tot.status.kind],
-                  },
-                  { head: () => _thSort('pctProj', '% of projected', 'right'), period: bpPeriodLabel, cell: (r) => `<td style="text-align:right;font-family:var(--mono)">${r.figures.hasFigures && r.figures.pctOfProjected != null ? r.figures.pctOfProjected.toFixed(1) + '%' : _dash}</td>`, foot: () => (_hasTot && _tot.pctOfProjected != null ? _tot.pctOfProjected.toFixed(1) + '%' : _dash) },
-                  {
-                    head: () => _plainTh('Status', 'left'),
-                    period: _savShort ? 'same months' : '',
-                    align: 'left',
+                    head: () => _plainTh('Status', 'left', 'Actual compared with projected, for the months in the title'),
                     cell: (r) => {
                       const f = r.figures;
                       if (!f.hasFigures) return `<td style="font-weight:600;white-space:nowrap;color:var(--text)">${_escHtml(r.status)}</td>`;
-                      const tip = 'Actual ' + _signedMoney(f.actual) + ', projected ' + $c(f.projected) + ', difference ' + (f.difference < 0 ? '−' : f.difference > 0 ? '+' : '') + $c(f.difference) + ' (' + bpPeriodText + ')';
+                      const tip = 'Actual ' + _signedMoney(f.actual) + ', projected ' + $c(f.projected) + ' (' + bpPeriodText + ')';
                       return `<td style="font-weight:600;white-space:nowrap;color:${_kindColor[f.status.kind]};cursor:help" title="${_escHtml(tip)}">${_escHtml(f.status.text)}</td>`;
                     },
                     foot: () => (_hasTot ? _escHtml(_tot.status.text) : ''),
                     footAlign: 'left',
                     footColor: () => _kindColor[_tot.status.kind],
                   },
-                  { head: () => _thSort('blCost', useNormalized ? _blLabel + ' $' : _blLabel + ' $/yr', 'right'), period: _blPeriodText, cell: (r) => `<td style="text-align:right;font-family:var(--mono)">${_allBillsCell(r)}</td>`, foot: () => (totalBl > 0 ? $c(totalBl) : _totAllBills > 0 ? $c(_totAllBills) : _dash) },
-                  { head: () => _thSort('blEUI', 'Baseline <span class="bp-long">Site </span>EUI', 'right', _euiTip), period: 'baseline months', cell: (r) => `<td style="text-align:right;font-family:var(--mono);font-size:11px;color:var(--text2);cursor:help" title="${_escHtml(r.blEuiTip)}">${r.blEUI > 0 ? r.blEUI.toFixed(1) : _dash}</td>`, foot: () => _dash },
-                  { head: () => _thSort('curCost', useNormalized ? 'Current $' : 'Current Cost', 'right'), period: useNormalized ? (savPeriodYMs.length ? savPeriodLabel : '') : 'last 12 bills', cell: (r) => `<td style="text-align:right;font-family:var(--mono)">${r.curCost > 0 && !_curNone ? $c(r.curCost) : _dash}</td>`, foot: () => (totalCur > 0 && !_curNone ? $c(totalCur) : _dash) },
-                  { head: () => _thSort('curEUI', 'Current <span class="bp-long">Site </span>EUI', 'right', _euiTip), period: 'last 12 months', cell: (r) => `<td style="text-align:right;font-family:var(--mono);font-size:11px;color:var(--text2);cursor:help" title="${_escHtml(r.curEuiTip)}">${r.curEUI > 0 ? r.curEUI.toFixed(1) : _dash}</td>`, foot: () => _dash },
-                  { head: () => _thSort('savPct', '% of baseline', 'right'), period: useNormalized ? _blPeriodText : 'baseline year', cell: (r) => `<td style="text-align:right;font-family:var(--mono)">${r.blCost > 0 ? r.savPct.toFixed(1) + '%' : _dash}</td>`, foot: () => (_hasTot && totalBl > 0 ? ((_tot.actual / totalBl) * 100).toFixed(1) + '%' : _dash) },
-                  { head: () => _plainTh('Period', 'right', 'The baseline months of each building'), period: 'each building', cell: (r) => `<td style="text-align:right;font-size:11px;color:var(--text2);white-space:nowrap">${r.blPeriod || _dash}</td>`, foot: () => '' },
+                  {
+                    figures: true,
+                    head: () => _plainTh('Bills', 'left', _billsTip),
+                    cell: (r) =>
+                      `<td style="white-space:nowrap;cursor:help;color:var(--text)" title="${_escHtml(_billsTip + '\n' + _bsTip(r.baselineStatus))}"><span style="color:${_bsColor[r.baselineStatus.state]};font-weight:700">${r.baselineStatus.icon}</span>${r.baselineStatus.short ? ' ' + _escHtml(r.baselineStatus.short) : ''}</td>`,
+                    foot: () => '',
+                    footAlign: 'left',
+                  },
+                  {
+                    figures: true,
+                    head: () => _thSort('blCost', useNormalized ? 'Baseline cost, same months' + (_periodMonths ? ' (' + _periodMonths + ')' : '') : _blLabel + ' $/yr', 'right', 'The cost of the baseline for the same calendar months as the savings in the title', true),
+                    cell: (r) => `<td style="text-align:right;font-family:var(--mono)">${_allBillsCell(r)}</td>`,
+                    foot: () => (totalBl > 0 ? $c(totalBl) : _totAllBills > 0 ? $c(_totAllBills) : _dash),
+                  },
+                  {
+                    figures: true,
+                    head: () => _thSort('curCost', useNormalized ? 'Current cost, same months' : 'Current Cost', 'right', useNormalized ? 'Baseline cost less the savings, for the same months' : 'Cost of the last 12 bills', true),
+                    cell: (r) => `<td style="text-align:right;font-family:var(--mono)">${r.curCost > 0 && !_curNone ? $c(r.curCost) : _dash}</td>`,
+                    foot: () => (totalCur > 0 && !_curNone ? $c(totalCur) : _dash),
+                  },
+                  { head: () => _thSort('curEUI', 'Current <span class="bp-long">Site </span>EUI', 'right', _euiTip), cell: (r) => `<td style="text-align:right;font-family:var(--mono);font-size:11px;color:var(--text2);cursor:help" title="${_escHtml(r.curEuiTip)}">${r.curEUI > 0 ? r.curEUI.toFixed(1) : _dash}</td>`, foot: () => _dash },
+                  {
+                    figures: true,
+                    head: () => _thSort('savPct', '% of baseline cost', 'right', 'Actual $ as a percent of the baseline cost of the same months', true),
+                    cell: (r) => `<td style="text-align:right;font-family:var(--mono)">${r.blCost > 0 ? r.savPct.toFixed(1) + '%' : _dash}</td>`,
+                    foot: () => (_hasTot && totalBl > 0 ? ((_tot.actual / totalBl) * 100).toFixed(1) + '%' : _dash),
+                  },
                 ];
-                // The row under the headers: the months each column covers (Matt 2026-12-01: no unlabeled period). Equal neighbours merge into one cell.
-                const _periodCells = [];
-                _cols.forEach((c) => {
-                  const last = _periodCells[_periodCells.length - 1];
-                  if (last && last.text && last.text === c.period) last.span++;
-                  else _periodCells.push({ text: c.period, span: 1, align: _periodCells.length && c.period === bpPeriodLabel ? 'center' : c.align || 'right' });
-                });
-                const _periodRow = `<tr>${_periodCells.map((c) => `<th colspan="${c.span}" style="text-align:${c.align};white-space:nowrap!important;font-weight:400;font-size:12px;text-transform:none;letter-spacing:0;color:var(--text);background:var(--s1)">${_escHtml(c.text)}</th>`).join('')}</tr>`;
+                // No building has savings figures yet (no baseline or no bills): the empty money columns are left out, the table stays a list of buildings and their status.
+                const _shownCols = _hasTot ? _cols : _cols.filter((c) => !c.figures);
                 return `<table class="dtbl bp-tbl" style="width:100%;font-size:12px">
-                <thead><tr>${_cols.map((c) => c.head()).join('')}</tr>${_periodRow}</thead>
+                <thead><tr>${_shownCols.map((c) => c.head()).join('')}</tr></thead>
                 <tbody>${sortedRows
                   .map(
-                    (r, _ri) => `<tr>${_cols.map((c) => c.cell(r, _ri)).join('')}</tr><tr data-bp-detail="${_escHtml(String(r.alertInput.bldg.id))}" hidden><td colspan="${_cols.length}" style="padding:0"></td></tr>`,
+                    (r, _ri) => `<tr>${_shownCols.map((c) => c.cell(r, _ri)).join('')}</tr><tr data-bp-detail="${_escHtml(String(r.alertInput.bldg.id))}" hidden><td colspan="${_shownCols.length}" style="padding:0"></td></tr>`,
                   )
                   .join('')}</tbody>
-                <tfoot><tr>${_cols.map((c) => `<td style="${_totStyle};text-align:${c.footAlign || 'right'}${c.footColor ? ';color:' + c.footColor() : ''}">${c.foot()}</td>`).join('')}</tr></tfoot>
-              </table>${
-                (_hasTot && Math.abs(_tot.actual - Math.round(totalSavCum)) >= 1) || (_hasTot && (Math.abs(bpOwnerResidual) >= 0.5 || _noRowSav !== 0))
-                  ? `<div class="bp-total-note" style="padding:8px 12px;font-size:13px;color:var(--text);border-top:1px solid var(--border)">${
-                      Math.abs(_tot.actual - Math.round(totalSavCum)) >= 1
-                        ? `Total savings to date: ${_signedMoney(_tot.actual)} in this table (every quarter at its net figure); ${_signedMoney(totalSavCum)} in the card above (a quarter below $0 counts as $0).`
-                        : ''
-                    }${
-                      Math.abs(bpOwnerResidual) >= 0.5 || _noRowSav !== 0
-                        ? `${Math.abs(_tot.actual - Math.round(totalSavCum)) >= 1 ? '<br>' : ''}${
-                            Math.abs(bpOwnerResidual) >= 0.5 ? 'Presented quarters use the rounded figures printed in the client report, so the building rows can differ from the total by rounding.' : ''
-                          }${
-                            _noRowSav !== 0
-                              ? `${Math.abs(bpOwnerResidual) >= 0.5 ? ' ' : ''}Buildings without a baseline add ${_signedMoney(_noRowSav)} that has no row.`
-                              : ''
-                          }`
-                        : ''
-                    }</div>`
-                  : ''
-              }`;
+                <tfoot><tr>${_shownCols.map((c) => `<td${c.footTitle && c.footTitle() ? ` title="${_escHtml(c.footTitle())}"` : ''} style="${_totStyle};text-align:${c.footAlign || 'right'}${c.footColor ? ';color:' + c.footColor() : ''}${c.footTitle && c.footTitle() ? ';cursor:help' : ''}">${c.foot()}</td>`).join('')}</tr></tfoot>
+              </table>`;
               })()}
             </div>
           </div>`;
@@ -2865,9 +2883,8 @@ function initDashboardTab(projId) {
 
 // ── Building Performance table: projected vs actual, status words, baseline icon (Matt 2026-12-01) ──
 // Nothing here computes a saving. Actual = the building's savings from getMeterSavings (the building loop of initDashboardTab).
-// Projected = the projected savings of the project for exactly the months of the table (the measures' monthly savings,
-// getBldgMeasureSavingsByMo), shared among the buildings with allocateTargetByBaselineCost (lib/formatting.js, the rule of the
-// quarterly report's "Allocated target"). Both sides use the same months.
+// Projected = the building's OWN measures for exactly the months of the table (getBldgMeasureSavingsByMo of that building, row.msrByMo).
+// Both sides use the same months.
 function dashProjectedForMonths(periodYMs, projectedByMo) {
   return (periodYMs || []).reduce((sum, ym) => sum + ((projectedByMo && projectedByMo[Number(ym.slice(5, 7)) - 1]) || 0), 0);
 }
@@ -2891,16 +2908,15 @@ function dashProjectionStatus(actual, projected) {
 }
 
 // dashBuildingProjections(periodYMs, projectedByMo, rows) -> { periodProjected, rows: [...], totals }
-// rows: [{ blAnnual, blCost, sav }] (the bldgRows of initDashboardTab). A row without a baseline has hasFigures false.
+// rows: [{ msrByMo, blCost, sav }] (the bldgRows of initDashboardTab). A row without a baseline has hasFigures false.
 // Each figure is whole dollars; difference = actual - projected of the printed figures. ownerTotal (billableSavingsWithPresented .measured)
 // is the Total row's Actual: the owner's project figure, never a re-sum of the rows. rowsActual is the sum of the printed rows; the two
 // differ when a presented total is above the sum of its printed building figures (rounding).
 function dashBuildingProjections(periodYMs, projectedByMo, rows, ownerTotal) {
   const periodProjected = dashProjectedForMonths(periodYMs, projectedByMo);
-  const shares = allocateTargetByBaselineCost(periodProjected, rows.map((r) => r.blAnnual));
-  const out = rows.map((r, i) => {
+  const out = rows.map((r) => {
     if (!(r.blCost > 0) || !(periodYMs || []).length) return { hasFigures: false };
-    const projected = shares[i];
+    const projected = Math.round(dashProjectedForMonths(periodYMs, r.msrByMo)); // the building's OWN measures (Manager decision 2026-12-01)
     const actual = savingsShown(r.sav, 0);
     const status = dashProjectionStatus(r.sav, projected);
     return {
@@ -2984,6 +3000,7 @@ function dashBillPeriod(projId, firstYM) {
 //   amber  a savings meter lacks a bill the period needs (dashBillPeriod)                                          text "<meter>: Oct 2026 bill not entered"
 //   green  every savings meter has its baseline and its bills                                                      text "all bills in"
 //   none   the building has no savings meter
+// short is the same finding in two or three words for the Bills cell.
 function dashBaselineStatus(projId, bldg, billPeriod) {
   const MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
   const monthLabel = (ym) => MON[Number(ym.slice(5, 7)) - 1] + ' ' + ym.slice(0, 4);
@@ -2993,14 +3010,18 @@ function dashBaselineStatus(projId, bldg, billPeriod) {
   const nameOf = (m) => (m.name || m.commodity || 'Meter') + (m.name && m.commodity && m.name !== m.commodity ? ' (' + m.commodity + ')' : '');
   const noBaseline = [];
   const notEntered = [];
+  const shortNoBaseline = [];
+  const shortNotEntered = [];
   const lines = savingsMeters.map((m) => {
     if (!dashMeterHasBaseline(projId, m)) {
       noBaseline.push(nameOf(m) + ': no baseline');
+      shortNoBaseline.push('no baseline');
       return nameOf(m) + ': no baseline';
     }
     const gaps = ((billPeriod && billPeriod.missingByMeter[m.id]) || []).slice().sort();
     if (gaps.length) {
       gaps.forEach((ym) => notEntered.push(nameOf(m) + ': ' + monthLabel(ym) + ' bill not entered'));
+      shortNotEntered.push((m.commodity || m.name || 'Meter') + ' ' + gaps.map((ym) => MON[Number(ym.slice(5, 7)) - 1]).join(', '));
       return nameOf(m) + ': ' + gaps.map((ym) => monthLabel(ym) + ' bill not entered').join(', ');
     }
     return nameOf(m) + ': baseline set, all bills in';
@@ -3008,12 +3029,15 @@ function dashBaselineStatus(projId, bldg, billPeriod) {
   const n = savingsMeters.length;
   const state = !n ? 'none' : noBaseline.length ? 'red' : notEntered.length ? 'amber' : 'green';
   const issues = noBaseline.length ? noBaseline : notEntered;
+  const shortIssues = noBaseline.length ? shortNoBaseline : shortNotEntered;
+  const short = !n ? '' : state === 'green' ? '' : shortIssues[0] + (shortIssues.length > 1 ? ' +' + (shortIssues.length - 1) : '');
   const text = !n ? 'No savings meters' : state === 'green' ? 'all bills in' : issues[0] + (issues.length > 1 ? ' (+' + (issues.length - 1) + ' more)' : '');
   return {
     state,
     icon: { green: '✓', amber: '⚠', red: '✕', none: '–' }[state],
     label: n ? n + ' savings meter' + (n !== 1 ? 's' : '') : '',
     text,
+    short, // the Bills cell of the Building Performance table: '' (all in), 'Gas Oct', 'no baseline'
     lines,
     others: otherMeters.map(nameOf),
     savingsCount: n,
@@ -3056,20 +3080,20 @@ function dashSourceLinkButton(projId, bldgId, meterId, tab, text, title) {
 }
 
 // dashProjectionDetailHtml(projId, bldgId, meterResults, figures, ctx) -> the calculation of one building row, with the real values.
-// Projected: the project's projected savings of each month of the period, shared by baseline cost (allocateTargetByBaselineCost).
-// Actual: the sum of the meters' savings of the same months (getMeterSavings rows), each meter drawn by the one owner of the Meter
-// Performance table (buildMeterPerfTableHTML). Difference and percent: the two printed figures.
-// ctx = { periodYMs, periodLabel, projectedByMo, periodProjected, blAnnualTotal, blAnnual, sav }
+// Projected: the building's OWN measures, month by month (getBldgMeasureSavingsByMo of that building).
+// Actual: the sum of the meters' savings of the same months (getMeterSavings rows). The meter-by-meter table is not drawn here: each
+// meter has a link to its Meter Performance tab in Utility Data (the one owner of that table, buildMeterPerfTableHTML).
+// ctx = { periodYMs, periodLabel, ownByMo, sav }
 function dashProjectionDetailHtml(projId, bldgId, meterResults, figures, ctx) {
   const MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
   const money = (v) => (Math.round(v) < 0 ? '−' : '') + '$' + Math.abs(Math.round(v)).toLocaleString();
   const cents = (v) => (Math.round(v * 100) < 0 ? '−' : '') + '$' + Math.abs(Math.round(v * 100) / 100).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
   const line = 'margin-top:6px;font-size:13px;color:var(--text)';
-  const monthTerms = ctx.periodYMs.map((ym) => MON[Number(ym.slice(5, 7)) - 1] + ' ' + ym.slice(0, 4) + ' ' + cents(ctx.projectedByMo[Number(ym.slice(5, 7)) - 1] || 0));
+  const monthTerms = ctx.periodYMs.map((ym) => MON[Number(ym.slice(5, 7)) - 1] + ' ' + ym.slice(0, 4) + ' ' + cents((ctx.ownByMo && ctx.ownByMo[Number(ym.slice(5, 7)) - 1]) || 0));
+  const ownTotal = ctx.periodYMs.reduce((sum, ym) => sum + ((ctx.ownByMo && ctx.ownByMo[Number(ym.slice(5, 7)) - 1]) || 0), 0);
   const projectedHtml =
-    '<div class="bp-projected" style="' + line + '"><strong>Projected ' + money(figures.projected) + '</strong> (' + _escHtml(ctx.periodLabel) + '): the project\'s projected savings for each month, ' +
-    _escHtml(monthTerms.join(' + ')) + ' = ' + cents(ctx.periodProjected) + '. This building\'s share is its 12-month baseline cost ' + money(ctx.blAnnual) + ' of the project\'s ' + money(ctx.blAnnualTotal) +
-    ': ' + cents(ctx.periodProjected) + ' × ' + money(ctx.blAnnual) + ' ÷ ' + money(ctx.blAnnualTotal) + ' = ' + money(figures.projected) + ' (whole dollars; the shares of all buildings add up to the project figure).</div>';
+    '<div class="bp-projected" style="' + line + '"><strong>Projected ' + money(figures.projected) + '</strong> (' + _escHtml(ctx.periodLabel) + '): this building\'s own measures for each month, ' +
+    _escHtml(monthTerms.join(' + ')) + ' = ' + cents(ownTotal) + '.</div>';
   const meterSums = meterResults.map(({ meter, result }) => ({
     meter,
     result,
@@ -3083,34 +3107,24 @@ function dashProjectionDetailHtml(projId, bldgId, meterResults, figures, ctx) {
   const actualHtml =
     '<div class="bp-actual" style="' + line + '"><strong>Actual ' + money(figures.actual) + '</strong>: the sum of the meters\' savings for the same months, ' +
     meterSums.map((x) => _escHtml(x.meter.name || x.meter.commodity || 'Meter') + ' ' + cents(x.total)).join(' + ') + ' = ' + cents(sumOfMeters) + '.' + presentedNote + '</div>';
-  const meterTables = meterSums
-    .map(({ meter }) => {
-      const bills = (meter.bills || []).slice().sort((a, b) => String(a.start).localeCompare(String(b.start)));
-      const perf = buildMeterPerfTableHTML(meter, bills, meter.inclusive !== false, {
-        mode: 'tab',
-        projId,
-        bldgId,
-        filterYMs: ctx.periodYMs,
-        wrapperId: 'dash-bp-perf-' + bldgId + '-' + meter.id,
-      });
-      return (
-        '<div class="bp-meter" data-meter="' + _escHtml(String(meter.id)) + '" style="margin-top:10px"><div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap;font-size:13px;color:var(--text)"><span style="font-weight:700">' +
+  const meterLinks = meterSums
+    .map(
+      ({ meter }) =>
+        '<div class="bp-meter" data-meter="' + _escHtml(String(meter.id)) + '" style="margin-top:6px;display:flex;align-items:center;gap:12px;flex-wrap:wrap;font-size:13px;color:var(--text)"><span style="font-weight:700">' +
         _escHtml(meter.name || meter.commodity || 'Meter') + '</span>' +
-        dashSourceLinkButton(projId, bldgId, meter.id, 'perf', 'Open Meter Performance', 'Open this meter on its Meter Performance tab in Utility Data') +
+        dashSourceLinkButton(projId, bldgId, meter.id, 'perf', 'Open Meter Performance', 'Open this meter on its Meter Performance tab in Utility Data: the calculation of every month') +
         dashSourceLinkButton(projId, bldgId, meter.id, 'bills', 'Open bills', 'Open the bills of this meter in Utility Data') +
-        '</div><div style="margin-top:4px">' + perf.html + '</div></div>'
-      );
-    })
+        '</div>',
+    )
     .join('');
   const pct = figures.pctOfProjected == null ? 'no projection to compare' : money(figures.actual) + ' ÷ ' + money(figures.projected) + ' = ' + figures.pctOfProjected.toFixed(1) + '% of projected';
-  const diffHtml =
-    '<div class="bp-difference" style="' + line + '"><strong>Difference ' + money(figures.difference) + '</strong>: actual ' + money(figures.actual) + ' − projected ' + money(figures.projected) + ' = ' + money(figures.difference) + '. ' + _escHtml(pct) + '.</div>';
-  return '<div style="position:sticky;left:0;max-width:1100px;box-sizing:border-box;padding:8px 12px 12px;background:var(--s1)">' + projectedHtml + actualHtml + meterTables + diffHtml + '</div>';
+  const compareHtml =
+    '<div class="bp-compare" style="' + line + '">Actual ' + money(figures.actual) + ' − projected ' + money(figures.projected) + ' = ' + money(figures.difference) + '. ' + _escHtml(pct) + '.</div>';
+  return '<div style="position:sticky;left:0;max-width:1100px;box-sizing:border-box;padding:8px 12px 12px;background:var(--s1)">' + projectedHtml + actualHtml + meterLinks + compareHtml + '</div>';
 }
 
-// ── Negative-month alert (Matt 2026-12-01) ──
-// At the top of a project's Dashboard: every building whose savings for its latest month with bills are below $0, with the
-// measured reasons. Nothing here computes a saving, a baseline or a rate. The dollars, the term split, the baseline and actual use
+// ── Latest month card (Matt 2026-12-01) ──
+// At the top of a project's Dashboard: one row per building with savings meters for the newest month with bills, with the main cause. Nothing here computes a saving, a baseline or a rate. The dollars, the term split, the baseline and actual use
 // and the kW all come from the rows of getMeterSavings (computations/savings.js). The drivers read the owners named at each step
 // and show a driver only when its data exists and its test is met. Reading only: opening the Dashboard writes nothing.
 const DASH_ALERT_UNIT = { Electric: 'kWh', Gas: 'therms', Propane: 'gal' };
@@ -3155,37 +3169,60 @@ function dashHoursDriver(projId, buildingName, ym) {
   };
 }
 
-// dashNegativeMonthAlerts(projId, buildingInputs) -> [alert]
-// buildingInputs: [{ bldg, meterResults: [{ meter, result }] }], result = getMeterSavings(...) of each in-scope meter.
-// A building is listed when its savings for its latest month with bills show below $0 (savingsShown, the site's rounding).
-// Each meter keeps its object and bills so the card can render the Meter Performance table of the month (buildMeterPerfTableHTML).
-function dashNegativeMonthAlerts(projId, buildingInputs) {
-  const alerts = [];
-  (buildingInputs || []).forEach((input) => {
-    if (!input || !input.meterResults || !input.meterResults.length) return;
-    // The latest month with bills: a month that waits for weather is not a month with a figure yet.
-    let ym = null;
-    input.meterResults.forEach(({ result }) => {
-      (result.rows || []).forEach((row) => {
-        if (!row.weatherMissing && row.ym in result.byYM && (ym === null || row.ym > ym)) ym = row.ym;
-      });
+// dashBuildingLatestYM(meterResults) -> 'YYYY-MM' | null
+// The newest month with a savings figure in the rows of a building's meters (getMeterSavings results). A month that waits for weather
+// is not a month with a figure yet. skipDelivery: a propane delivery does not count as a month with bills.
+function dashBuildingLatestYM(meterResults, skipDelivery) {
+  let ym = null;
+  (meterResults || []).forEach(({ meter, result }) => {
+    if (skipDelivery && DELIVERY_COMMODITIES.has(meter.commodity)) return; // a delivery (propane) month does not make a month with bills
+    (result.rows || []).forEach((row) => {
+      if (!row.weatherMissing && row.ym in result.byYM && (ym === null || row.ym > ym)) ym = row.ym;
     });
-    if (ym === null) return;
-    const savings = input.meterResults.reduce((sum, { result }) => sum + (result.byYM[ym] || 0), 0);
-    if (!(savingsShown(savings, 0) < 0)) return;
+  });
+  return ym;
+}
 
+// dashLatestMonthRows(projId, buildingInputs) -> [row]
+// buildingInputs: [{ bldg, meterResults: [{ meter, result }] }], result = getMeterSavings(...) of each in-scope meter.
+// One row per building that has savings meters, all for the same month: the newest month any of them has. The row holds the dollars,
+// the term split (kWh, kW, therms, gallons), the baseline and actual use and the drivers, all read from the getMeterSavings rows and the
+// owners named at each step. A savings meter with no bill for the month is listed in row.missing (a delivery meter such as propane never is).
+function dashLatestMonthRows(projId, buildingInputs) {
+  const inputs = (buildingInputs || []).filter((input) => input && input.meterResults && input.meterResults.length);
+  let ym = null;
+  [true, false].forEach((skipDelivery) => {
+    if (ym !== null) return;
+    inputs.forEach((input) => {
+      const own = dashBuildingLatestYM(input.meterResults, skipDelivery);
+      if (own !== null && (ym === null || own > ym)) ym = own;
+    });
+  });
+  if (ym === null) return [];
+  return inputs.map((input) => {
     const bldg = input.bldg;
     const terms = { kwh: 0, kw: 0, therms: 0, gal: 0 };
     let anyPinned = false;
+    let savings = 0;
+    let hasMonth = false;
     const meters = [];
+    const missing = []; // { name, commodity, weather }: a savings meter without its figure for the month
     const kwDrivers = [];
     const billNotes = [];
     const baselineMonths = new Set();
     input.meterResults.forEach(({ meter, result }) => {
       ((meter.baseline && meter.baseline.months) || []).forEach((baselineYm) => baselineMonths.add(baselineYm));
       const unit = DASH_ALERT_UNIT[meter.commodity];
-      const row = (result.rows || []).find((r) => r.ym === ym && !r.weatherMissing);
-      if (!unit || !row) return;
+      if (!unit) return;
+      const name = meter.name || meter.commodity;
+      const anyRow = (result.rows || []).find((r) => r.ym === ym);
+      const row = anyRow && !anyRow.weatherMissing ? anyRow : null;
+      if (!row) {
+        if (!DELIVERY_COMMODITIES.has(meter.commodity)) missing.push({ name, commodity: meter.commodity, weather: !!anyRow });
+        return;
+      }
+      hasMonth = true;
+      savings += result.byYM[ym] || 0;
       const isElectric = meter.commodity === 'Electric';
       if (isElectric) {
         terms.kwh += row.kwhCostSav;
@@ -3196,26 +3233,17 @@ function dashNegativeMonthAlerts(projId, buildingInputs) {
         terms.gal += row.unitCostSav;
       }
       anyPinned = anyPinned || !!row.pinned;
-      const kwAbove = isElectric && row.blExpKW > 0 && row.bilKW > row.blExpKW;
-      const name = meter.name || meter.commodity;
-      if (kwAbove) kwDrivers.push({ meterName: name, baselineKW: row.blExpKW, actualKW: row.bilKW });
-      const sortedBills = (meter.bills || []).slice().sort((a, b) => String(a.start).localeCompare(String(b.start)));
+      if (isElectric && row.blExpKW > 0 && row.bilKW > row.blExpKW) kwDrivers.push({ meterName: name, baselineKW: row.blExpKW, actualKW: row.bilKW });
       meters.push({
         meterId: meter.id,
         name,
         commodity: meter.commodity,
         unit,
         savings: result.byYM[ym] || 0,
-        pinned: !!row.pinned,
-        formulaSavings: row.formulaSavings,
         baselineUse: row.expUsage,
         actualUse: row.actUsage,
-        pctOver: row.expUsage > 0 && row.actUsage != null ? ((row.actUsage - row.expUsage) / row.expUsage) * 100 : null,
         baselineKW: isElectric && row.blExpKW > 0 ? row.blExpKW : null,
         actualKW: isElectric && row.blExpKW > 0 ? row.bilKW : null,
-        meterObj: meter,
-        bills: sortedBills,
-        incl: meter.inclusive !== false,
       });
       // A bill of the month that the bill-flag engine flags, or an estimated bill (computations/bill-flags.js).
       const bills = meter.bills || [];
@@ -3228,25 +3256,90 @@ function dashNegativeMonthAlerts(projId, buildingInputs) {
         if (flags && flags.length) billNotes.push(billFlagLine(label, flags));
       });
     });
-    meters.sort((a, b) => a.savings - b.savings);
     const weatherByYm = typeof getWeatherForBuilding === 'function' ? getWeatherForBuilding(projId, bldg.id).byYm : null;
-    alerts.push({
+    return {
       bldgId: bldg.id,
       bldgName: bldg.name || 'Building',
+      firstMeterId: input.meterResults[0].meter.id,
       ym,
+      hasMonth,
       savings,
       terms,
       anyPinned,
       meters,
+      missing,
       drivers: {
         kw: kwDrivers,
-        weather: dashWeatherAboveBaseline(weatherByYm, Array.from(baselineMonths), ym),
-        schedule: dashHoursDriver(projId, bldg.name, ym),
+        weather: hasMonth ? dashWeatherAboveBaseline(weatherByYm, Array.from(baselineMonths), ym) : [],
+        schedule: hasMonth ? dashHoursDriver(projId, bldg.name, ym) : null,
         bills: billNotes,
       },
-    });
+    };
   });
-  return alerts;
+}
+
+// dashLatestMonthCause(row) -> { text, title }
+// The main cause of a Latest month row, in words. The measured terms (kWh, kW, therms, gallons) are ranked by dollars: the largest loss first
+// for a negative row, the largest gain for a positive row. text = the top term with its measured facts and ONE driver that belongs to that
+// term (occupied hours, weather, or a set point change), plus the next term of the same direction. title = every term and every driver.
+// Nothing is computed here except sums of the meter rows' use; the dollars are the term split of dashLatestMonthRows.
+function dashLatestMonthCause(row) {
+  const num = (v, digits) => (v == null || !isFinite(v) ? '—' : Number(v).toLocaleString(undefined, { maximumFractionDigits: digits || 0 }));
+  const dollars = (v) => (Math.round(v) < 0 ? '−' : '') + '$' + Math.abs(Math.round(v)).toLocaleString();
+  const sum = (list, key) => list.reduce((total, m) => total + (m[key] || 0), 0);
+  const ofCommodity = (commodity) => row.meters.filter((m) => m.commodity === commodity);
+  const electric = ofCommodity('Electric');
+  const kwMeters = electric.filter((m) => m.baselineKW != null);
+  const useFacts = (list, unit) => (list.length ? 'Actual ' + num(sum(list, 'actualUse')) + ' ' + unit + ' vs ' + num(sum(list, 'baselineUse')) + ' baseline' : '');
+  const TERMS = [
+    { key: 'kwh', label: 'kWh', facts: () => useFacts(electric, 'kWh') },
+    { key: 'kw', label: 'kW', facts: () => (kwMeters.length ? 'Actual ' + num(sum(kwMeters, 'actualKW')) + ' kW vs ' + num(sum(kwMeters, 'baselineKW')) + ' baseline' : '') },
+    { key: 'therms', label: 'therms', facts: () => useFacts(ofCommodity('Gas'), 'therms') },
+    { key: 'gal', label: 'gal', facts: () => useFacts(ofCommodity('Propane'), 'gal') },
+  ];
+  const loss = Math.round(row.savings) < 0;
+  const ranked = TERMS.filter((t) => (loss ? Math.round(row.terms[t.key]) < 0 : Math.round(row.terms[t.key]) > 0)).sort((a, b) =>
+    loss ? row.terms[a.key] - row.terms[b.key] : row.terms[b.key] - row.terms[a.key],
+  );
+  const d = row.drivers;
+  const sp = d.schedule && d.schedule.setPoints;
+  const hoursText = d.schedule && d.schedule.hours ? 'occupied hours ' + num(d.schedule.hours.cur) + ' vs ' + num(d.schedule.hours.base) + '/wk' : '';
+  const weatherText = (metric) => {
+    const w = d.weather.find((x) => x.metric === metric);
+    return w ? metric + ' ' + num(w.value) + ' vs ' + num(w.max) + ' highest in the baseline' : '';
+  };
+  const setPointText = (heating) => {
+    if (!sp) return '';
+    const worse = heating ? sp.month.hMax > sp.base.h : sp.month.cMin < sp.base.c;
+    return worse ? 'set points ' + sp.month.hMax + '/' + sp.month.cMin + ' vs ' + sp.base.h + '/' + sp.base.c + ' in the baseline' : '';
+  };
+  // The one driver of a term: it applies only to the energy terms (kWh cooling side, therms heating side) and only when that term is the loss.
+  const driverOf = (key) => {
+    if (!loss || (key !== 'kwh' && key !== 'therms')) return '';
+    return hoursText || weatherText(key === 'kwh' ? 'CDD' : 'HDD') || setPointText(key === 'therms');
+  };
+  const itemText = (t, withDriver) => {
+    const facts = t.facts();
+    const extra = withDriver ? driverOf(t.key) : '';
+    return t.label + ' ' + dollars(row.terms[t.key]) + (facts ? ': ' + facts : '') + (extra ? '; ' + extra : '');
+  };
+  const items = ranked.slice(0, loss ? 2 : 1).map((t, i) => itemText(t, i === 0));
+  const present = Array.from(new Set(row.meters.map((m) => m.commodity.toLowerCase())));
+  const partial = row.missing.length && row.hasMonth ? 'partial: ' + present.join(' and ') + ' only' : '';
+  const body = items.join(' · ') || (row.hasMonth ? 'No savings or loss' : '');
+  const text = [partial, body].filter(Boolean).join('; ') || '—';
+  // The hover: every term and every driver found, and the bills to check.
+  const lines = TERMS.filter((t) => Math.round(row.terms[t.key]) !== 0).map((t) => itemText(t, false));
+  d.kw.forEach((k) => lines.push('Actual kW above the baseline kW, ' + k.meterName + ': ' + num(k.actualKW, 1) + ' kW now, ' + num(k.baselineKW, 1) + ' kW in the baseline'));
+  if (loss) {
+    ['CDD', 'HDD'].forEach((metric) => weatherText(metric) && lines.push('Weather: ' + weatherText(metric)));
+    if (hoursText) lines.push('Schedule: ' + hoursText);
+    if (setPointText(true)) lines.push('Heating ' + setPointText(true));
+    if (setPointText(false)) lines.push('Cooling ' + setPointText(false));
+    d.bills.forEach((note) => lines.push('Bill to check: ' + note));
+  }
+  if (row.anyPinned) lines.push('This month holds a stored figure; the terms show the contract formula.');
+  return { text, title: lines.join('\n') };
 }
 
 // dashOpenMeterSource(projId, bldgId, meterId, tab): open the meter in Utility Data on its Bills tab or its Meter Performance tab.
@@ -3256,9 +3349,9 @@ function dashOpenMeterSource(projId, bldgId, meterId, tab) {
   if (tab === 'perf') maSetTab('perf', document.getElementById('proj-ud-body-' + projId));
 }
 
-// dashWireAlertLinks(projId): one click listener on the alert card for every link (data-* attributes, no inline handler).
+// dashWireAlertLinks(projId): one click listener on the Latest month card; a row opens its building's first meter on Meter Performance.
 function dashWireAlertLinks(projId) {
-  const card = document.getElementById('dash-neg-alert-' + projId);
+  const card = document.getElementById('dash-latest-' + projId);
   if (!card) return;
   card.addEventListener('click', (evt) => {
     const link = evt.target.closest('[data-dash-src]');
@@ -3269,80 +3362,45 @@ function dashWireAlertLinks(projId) {
   });
 }
 
-// dashNegativeAlertHtml(projId, alerts) -> the card at the top of the Dashboard, '' when no building is negative.
-// The calculation of each dollar is the Meter Performance table of the month, drawn by the one owner (lib/perf-table.js
-// buildMeterPerfTableHTML, the table of the Meter Performance tab and of the reports): baseline use, actual use, rates and the $ of every term.
-// This card adds only the sums (term totals, building total), the drivers and the links.
-function dashNegativeAlertHtml(projId, alerts) {
-  if (!alerts || !alerts.length) return '';
+// dashLatestMonthHtml(projId, rows) -> the Latest month card (dashLatestMonthRows), '' when no building has savings meters.
+// Columns: Building | Savings $ | Main cause | Bills. Worst first. A row (or the building name) opens that building's first meter on its
+// Meter Performance tab in Utility Data, where the full calculation is (buildMeterPerfTableHTML). No table is embedded here.
+function dashLatestMonthHtml(projId, rows) {
+  if (!rows || !rows.length) return '';
   const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
-  const money = (v) => savingsSign(v, 0, true) + '$' + Math.round(Math.abs(v)).toLocaleString();
-  const moneyColored = (v) =>
-    '<span style="color:' + savingsSignColor(v, 0, 'var(--green)', 'var(--danger)', 'var(--text)') + '">' + money(v) + '</span>';
-  // Cents, for the sum lines: the sign shows only when the cents are below zero.
-  const cents = (v) => (Math.round(v * 100) < 0 ? '−' : '') + '$' + Math.abs(Math.round(v * 100) / 100).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-  const num = (v, digits) => (v == null || !isFinite(v) ? '—' : Number(v).toLocaleString(undefined, { maximumFractionDigits: digits || 0 }));
-  const linkButton = (a, m, tab, text, title) => dashSourceLinkButton(projId, a.bldgId, m.meterId, tab, text, title);
-  const blocks = alerts
-    .map((a) => {
-      const monthLabel = MONTHS[Number(a.ym.slice(5, 7)) - 1] + ' ' + a.ym.slice(0, 4);
-      const d = a.drivers;
-      const lines = [];
-      d.kw.forEach((k) =>
-        lines.push('Actual kW above the baseline kW, ' + _escHtml(k.meterName) + ': ' + num(k.actualKW, 1) + ' kW now, ' + num(k.baselineKW, 1) + ' kW in the baseline.'),
+  const ym = rows[0].ym;
+  const monthName = MONTHS[Number(ym.slice(5, 7)) - 1];
+  const monthShort = monthName.slice(0, 3);
+  const sorted = rows.slice().sort((a, b) => (a.hasMonth === b.hasMonth ? a.savings - b.savings : a.hasMonth ? -1 : 1));
+  const cell = 'padding:8px 12px;font-size:13px;color:var(--text)';
+  const body = sorted
+    .map((r) => {
+      const cause = dashLatestMonthCause(r);
+      const money = (v) => savingsSign(v, 0, true) + '$' + Math.round(Math.abs(v)).toLocaleString();
+      const color = savingsSignColor(r.savings, 0, 'var(--green)', 'var(--danger)', 'var(--text)');
+      const names = r.missing.map((m) => (r.missing.filter((o) => o.commodity === m.commodity).length > 1 ? m.name : m.commodity));
+      const billsText = r.missing.length
+        ? '⚠ ' + Array.from(new Set(names)).join(', ') + ' ' + monthShort + (r.missing.every((m) => m.weather) ? ' waiting for weather' : ' not entered')
+        : '✓';
+      const billsTitle = r.missing.length
+        ? r.missing.map((m) => m.name + (m.weather ? ': ' + monthName + ' waits for weather data' : ': ' + monthName + ' ' + ym.slice(0, 4) + ' bill not entered')).join('\n')
+        : 'Every savings meter has its ' + monthName + ' bill';
+      return (
+        '<tr class="dash-latest-row" data-bldg="' + _escHtml(String(r.bldgId)) + '" data-dash-src="1" data-proj="' + _escHtml(String(projId)) +
+        '" data-meter="' + _escHtml(String(r.firstMeterId)) + '" data-tab="perf" style="cursor:pointer" title="Open the Meter Performance of this building">' +
+        '<td style="' + cell + ';font-weight:600"><a href="#" style="color:inherit;text-decoration:underline dotted">' + _escHtml(r.bldgName) + '</a></td>' +
+        '<td style="' + cell + ';font-family:var(--mono);text-align:right;white-space:nowrap;color:' + color + '">' + (r.hasMonth ? money(r.savings) : '—') + '</td>' +
+        '<td class="dash-latest-cause" style="' + cell + '" title="' + _escHtml(cause.title) + '">' + _escHtml(cause.text) + '</td>' +
+        '<td class="dash-latest-bills" style="' + cell + ';white-space:nowrap" title="' + _escHtml(billsTitle) + '">' + _escHtml(billsText) + '</td></tr>'
       );
-      d.weather.forEach((w) =>
-        lines.push('Weather outside the baseline range: ' + w.metric + ' ' + num(w.value) + ' in ' + monthLabel + ', the highest baseline month is ' + num(w.max) + '.'),
-      );
-      if (d.schedule && d.schedule.hours)
-        lines.push('Occupied hours per week above the baseline schedule: ' + num(d.schedule.hours.cur, 1) + ' hours now, ' + num(d.schedule.hours.base, 1) + ' hours in the baseline.');
-      if (d.schedule && d.schedule.setPoints) {
-        const sp = d.schedule.setPoints;
-        const range = (lo, hi) => (lo === hi ? num(lo) : num(lo) + ' to ' + num(hi));
-        lines.push(
-          'Set points changed from the baseline (heating / cooling): ' + sp.base.h + ' / ' + sp.base.c + ' °F in the baseline, ' +
-            range(sp.month.hMin, sp.month.hMax) + ' / ' + range(sp.month.cMin, sp.month.cMax) + ' °F in ' + monthLabel + '.',
-        );
-      }
-      d.bills.forEach((note) => lines.push('Bill to check: ' + _escHtml(note) + '.'));
-      const reasons = lines.length
-        ? '<ul style="margin:6px 0 0 18px;padding:0;font-size:13px;color:var(--text)">' + lines.map((l) => '<li>' + l + '</li>').join('') + '</ul>'
-        : '<div style="margin-top:6px;font-size:13px;color:var(--text)">No measured cause found in bills, weather or schedules. Check the BAS trend data for this building.</div>';
-      // The Meter Performance table of the month, one per meter (the owner's table; the % column is the % over baseline).
-      const meterTables = a.meters
-        .map((m) => {
-          const perf = buildMeterPerfTableHTML(m.meterObj, m.bills, m.incl, {
-            mode: 'tab',
-            projId,
-            bldgId: a.bldgId,
-            filterYMs: [a.ym],
-            wrapperId: 'dash-neg-perf-' + a.bldgId + '-' + m.meterId,
-          });
-          return (
-            '<div class="dash-neg-meter" data-meter="' + _escHtml(String(m.meterId)) + '" style="margin-top:10px">' +
-            '<div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap;font-size:13px;color:var(--text)"><span style="font-weight:700">' + _escHtml(m.name) +
-            (m.name === m.commodity ? '' : ' (' + _escHtml(m.commodity) + ')') + ': ' + moneyColored(m.savings) + '</span>' +
-            linkButton(a, m, 'perf', 'Open Meter Performance', 'Open this meter on its Meter Performance tab in Utility Data') +
-            linkButton(a, m, 'bills', 'Open bills', 'Open the bills of this meter in Utility Data') + '</div>' +
-            '<div style="margin-top:4px">' + perf.html + '</div></div>'
-          );
-        })
-        .join('');
-      const sumLine =
-        '<div class="dash-building-total" style="margin-top:8px;font-size:13px;color:var(--text)">Building total for ' + _escHtml(monthLabel) + ': ' +
-        a.meters.map((m) => cents(m.savings)).join(' + ') + ' = ' + cents(a.meters.reduce((s, m) => s + m.savings, 0)) + ' (the sum of the meter totals above).</div>';
-      return `<div class="dash-neg-bldg" data-bldg="${_escHtml(String(a.bldgId))}" style="padding:12px 16px;border-top:1px solid var(--border)">
-        <div style="font-size:15px;font-weight:700;color:var(--text)">${_escHtml(a.bldgName)}: ${monthLabel} savings ${moneyColored(a.savings)}</div>
-        <div style="margin-top:4px;font-size:13px;color:var(--text)">By term, each the sum of the meter terms in the tables below: kWh ${moneyColored(a.terms.kwh)} · kW ${moneyColored(a.terms.kw)} · therms ${moneyColored(a.terms.therms)} · gallons ${moneyColored(a.terms.gal)}${a.anyPinned ? '. This month holds a stored figure; the terms show the contract formula.' : ''}</div>
-        ${meterTables}
-        ${sumLine}
-        ${reasons}
-      </div>`;
     })
     .join('');
-  return `<div class="card" id="dash-neg-alert-${_escHtml(String(projId))}" style="margin-bottom:16px;border-left:4px solid var(--danger)">
-    <div class="card-hdr"><span class="card-title">Negative savings: ${alerts.length} building${alerts.length !== 1 ? 's' : ''} used more energy than the baseline in the latest month</span></div>
-    ${blocks}
+  return `<div class="card" id="dash-latest-${_escHtml(String(projId))}" style="margin-bottom:16px">
+    <div class="card-hdr"><span class="card-title">${monthName} ${ym.slice(0, 4)}: savings by building</span></div>
+    <table class="dtbl" style="width:100%;font-size:13px">
+      <thead><tr><th style="text-align:left">Building</th><th style="text-align:right">Savings $</th><th style="text-align:left">Main cause</th><th style="text-align:left">Bills</th></tr></thead>
+      <tbody>${body}</tbody>
+    </table>
   </div>`;
 }
 

@@ -2,12 +2,13 @@
 // quarter card. Synthetic data only; the real app (initDashboardTab) runs in headless Chromium. getMeterSavings is replaced by fixed
 // monthly savings so the table logic is checked without weather; Savings $ / % must come out exactly as the stub says (not touched).
 // Checks:
-//  A  headers say "Baseline Site EUI" / "Current Site EUI" with the full-words title; no "Energy Use Intensity" in the header text
-//  B  the header is one line (every th white-space:nowrap, row height of one line) at 1920 px
+//  A  the header says "Current Site EUI" with the full-words title (no Baseline EUI column: the Project Baseline panel shows it); no "Energy Use Intensity"
+//     in the header text; no Difference column, no Period column; no header pairs the word "Baseline" with a 2026 period
+//  B  every header is at most two lines high at 1920 px and 1366 px
 //  C  Current Site EUI = trailing 12 complete bill months ending at the newest bill month (computePeriodEUI); "--" with 9 months; tooltip names the months
 //  D  the Unmatched Bills bucket is not a row
 //  E  a building with every meter excluded reads "Not in scope"; a building with in-scope meters and no data keeps "No Data"
-//  F  Period = the savings months; Baseline $ = baseline cost of those months; Current $ = that less the savings; Savings $ and % unchanged
+//  F  the period is stated once, in the card title; "Baseline cost, same months (Jan–Sep)" = baseline cost of those months; Current $ = that less the savings; Savings $ and % unchanged
 //  G  the quarter card shows the CURRENT calendar quarter to date (clock faked to 2026-11-16 = Q4): "Q4 2026: no bills yet" with no Q4 bill;
 //     with Oct savings, "Q4 2026 Savings to Date", the months named, a true basis label (no "Normalized"), a Baseline/Current pair labelled
 //     with the same months, and a floored quarter shown as only "$0"; the cumulative card is labelled with the contract range
@@ -107,21 +108,26 @@ const srv = http.createServer((q, r) => {
       const rows = Array.from(t.querySelectorAll('tbody tr:not([data-bp-detail])')).map((r) => Array.from(r.children).map((c) => ({ t: c.textContent.trim().replace(/\s+/g, ' '), title: c.getAttribute('title') || '' })));
       const ths = Array.from(t.querySelectorAll('thead th')).map((c) => ({ t: c.textContent.trim().replace(/\s+/g, ' '), title: c.getAttribute('title') || '', ws: getComputedStyle(c).whiteSpace, h: c.getBoundingClientRect().height }));
       const card = Array.from(document.querySelectorAll('.card')).filter((c) => !/Building Performance/.test(c.textContent)).map((c) => c.textContent.replace(/\s+/g, ' ')).find((s) => /since contract start/i.test(s)) || '';
-      return { rows, ths, card, tw: t.getBoundingClientRect().width, cw: t.parentElement.clientWidth };
+      const bp = document.querySelector('[id^="dash-bp-"]');
+      const title = bp.querySelector('.card-title').textContent.trim();
+      const periodRows = t.querySelectorAll('thead tr').length - 1;
+      const hasNote = !!bp.querySelector('.bp-total-note');
+      return { title, periodRows, hasNote, rows, ths, card, tw: t.getBoundingClientRect().width, cw: t.parentElement.clientWidth };
     });
     const row = (name) => got.rows.find((r) => r[1].t === name);
     const col = (hdr) => got.ths.findIndex((h) => h.t.replace(/[↕↑↓]/g, '').trim() === hdr);
     const money = (s) => Number(String(s).replace(/[^0-9.-]/g, ''));
 
     // A
-    const hdrs = got.ths.slice(0, 15).map((h) => h.t.replace(/[↕↑↓]/g, '').trim());
-    check(hdrs.includes('Baseline Site EUI') && hdrs.includes('Current Site EUI'), 'A headers are "Baseline Site EUI" and "Current Site EUI" (got ' + hdrs.join(' | ') + ')');
+    const hdrs = got.ths.map((h) => h.t.replace(/[↕↑↓]/g, '').trim());
+    check(hdrs.includes('Current Site EUI') && !hdrs.includes('Baseline Site EUI'), 'A the EUI column is "Current Site EUI" only (got ' + hdrs.join(' | ') + ')');
+    check(!hdrs.some((h) => /^Difference/.test(h)) && !hdrs.includes('Period') && !hdrs.includes('Baseline $') && !hdrs.includes('Current $'), 'A no Difference column, no Period column');
+    check(!hdrs.some((h) => /Baseline/i.test(h) && /2026|2025/.test(h)), 'A no header pairs the word "Baseline" with a year (\"Baseline cost, same months (Jan–Sep)\" names the months only)');
     check(!/Energy Use Intensity/.test(hdrs.join(' ')), 'A no spelled-out label in the header text');
     const tipOk = got.ths.filter((h) => /Site EUI/.test(h.t)).every((h) => h.title === 'Site Energy Use Intensity, kBtu per square foot per year');
     check(tipOk, 'A both EUI headers carry the full-words title');
     // B
-    check(got.ths.every((h) => h.ws === 'nowrap'), 'B every th is white-space:nowrap (' + got.ths.map((h) => h.ws).join(',') + ')');
-    check(got.ths.every((h) => h.h < 45), 'B every header cell is one line high at 1920 px (heights ' + got.ths.map((h) => Math.round(h.h)).join(',') + ')');
+    check(got.ths.every((h) => h.h < 62), 'B every header cell is at most two lines high at 1920 px (heights ' + got.ths.map((h) => Math.round(h.h)).join(',') + ')');
     // D
     check(!row('Unmatched Bills'), 'D no Unmatched Bills row (rows: ' + got.rows.map((r) => r[1].t).join(', ') + ')');
     // E
@@ -137,8 +143,9 @@ const srv = http.createServer((q, r) => {
     check(a && a[iCE].title === 'Trailing 12 months: Oct 2025 – Sep 2026', 'C Alpha tooltip names the months (got "' + (a && a[iCE].title) + '")');
     check(b && b[iCE].t === '—', 'C Beta with 8 bill months shows "—" (got ' + (b && b[iCE].t) + ')');
     // F: period Jan 26 - Sep 26 (earliest 2026-01, latest 2026-09). Baseline cost of calendar month k = 1000 + 10 (k-1) for Alpha.
-    const iP = col('Period'), iBl = col('Baseline $'), iCu = col('Current $'), iSv = col('Actual $'), iPc = col('% of baseline');
-    check(a && a[iP].t === 'Jan 26 – Sep 26', 'F Period = the savings months (got ' + (a && a[iP].t) + ')');
+    const iBl = col('Baseline cost, same months (Jan–Sep)'), iCu = col('Current cost, same months'), iSv = col('Actual $'), iPc = col('% of baseline cost');
+    check(/Building Performance — Jan–Sep 2026 \(last month with every bill\)/.test(got.title), 'F the period is stated once, in the card title (got "' + got.title + '")');
+    check(got.periodRows === 0 && !got.hasNote, 'F no separate period row in the table and no note under it (period rows ' + got.periodRows + ', note ' + got.hasNote + ')');
     let blP = 0; for (let k = 1; k <= 9; k++) blP += 1000 + 10 * (k - 1);
     check(a && money(a[iBl].t) === blP, 'F Alpha Baseline $ = baseline cost of Jan-Sep = ' + blP + ' (got ' + (a && a[iBl].t) + ')');
     // Alpha billed savings: quarter net Q1 300, Q2 300, Q3 -150; the building row is the net sum, 450
@@ -158,8 +165,9 @@ const srv = http.createServer((q, r) => {
       const tab = document.getElementById('ptab-dashboard');
       return { sw: w.scrollWidth, cw: w.clientWidth, tabSw: tab.scrollWidth, tabCw: tab.clientWidth, h: Array.from(t.querySelectorAll('thead th')).map((c) => Math.round(c.getBoundingClientRect().height)) };
     });
-    check(n.tabSw <= n.tabCw, 'B at 1366 px the Dashboard tab does not scroll sideways; the 15 columns scroll inside the table card only (tab ' + n.tabSw + ' <= ' + n.tabCw + '; table card ' + n.sw + ' in ' + n.cw + ')');
-    check(n.h.every((h) => h < 45), 'B at 1366 px every header cell is one line high (' + n.h.join(',') + ')');
+    check(n.tabSw <= n.tabCw, 'B at 1366 px the Dashboard tab does not scroll sideways; the table does not scroll sideways (tab ' + n.tabSw + ' <= ' + n.tabCw + '; table card ' + n.sw + ' in ' + n.cw + ')');
+    check(n.h.every((h) => h < 62), 'B at 1366 px every header cell is at most two lines high (' + n.h.join(',') + ')');
+    check(n.sw <= n.cw, 'B at 1366 px the Building Performance table does not scroll sideways (' + n.sw + ' <= ' + n.cw + ')');
     // G: Oct 2026 bill arrives (+40 for Alpha): the card is Q4 2026 to date
     const cardText = () => page.evaluate(() => Array.from(document.querySelectorAll('.card')).filter((c) => !/Building Performance/.test(c.textContent)).map((c) => c.textContent.replace(/\s+/g, ' ')).find((s) => /since contract start/i.test(s)) || '');
     const octStub = (v) => page.evaluate((val) => {
@@ -175,9 +183,9 @@ const srv = http.createServer((q, r) => {
     await page.waitForTimeout(800);
     const c1 = await cardText();
     check(/Q4 2026 Savings to Date[^$]{0,60}\$40/.test(c1), 'G Q4 card: "Q4 2026 Savings to Date $40" (got ' + (c1.match(/Q4 2026 Savings to Date[^B]{0,70}/) || [''])[0] + ')');
-    check(/Oct bills in · Nov, Dec not in yet/.test(c1), 'G Q4 card names the months with bills and the ones not in yet (got ' + (c1.match(/Oct bills in[^$]{0,40}/) || [''])[0] + ')');
+    check(/Oct bills in · Nov, Dec not in yet/.test(c1) && !/to date \(Oct–/.test(c1), 'G Q4 card names the months with bills and the ones not in yet; with no projection there is no "projected / actual" to-date line (got ' + (c1.match(/Oct bills in[^$]{0,40}/) || [''])[0] + ')');
     check(!/Normalized/.test(c1) && /Compared to the Jan 25 – Dec 25 baseline/.test(c1), 'G Q4 card has the true basis label and no "Normalized"');
-    check(/Baseline\s*\$2,180\s*Current\s*\$2,140\s*Q4 2026 to date \(Oct\)/.test(c1), 'G Baseline/Current pair = Oct baseline $2,180 (Alpha and Beta, $1,090 each) and $2,180 less $40, labelled "Q4 2026 to date (Oct)" (got ' + (c1.match(/Period[^C]{0,60}Current\s*\$[\d,]+/) || [''])[0] + ')');
+    check(/Baseline cost\s*\$2,180\s*Current cost\s*\$2,140\s*Q4 2026 to date \(Oct\)/.test(c1), 'G Baseline/Current pair = Oct baseline $2,180 (Alpha and Beta, $1,090 each) and $2,180 less $40, labelled "Q4 2026 to date (Oct)" (got ' + (c1.match(/Period[^C]{0,60}Current\s*\$[\d,]+/) || [''])[0] + ')');
     check(/Total Savings Since Contract Start\s*\$680\s*Dec 2025 – Oct 2026/.test(c1), 'G cumulative = floored quarters 340 + 300 + 0 + 40 (got ' + (c1.match(/Since contract start[^$]{0,45}\$[\d,]+/) || [''])[0] + ')');
     // G floor: Oct -30 -> billable $0, the measured value beside it
     await octStub(-30);
