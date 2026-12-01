@@ -1002,11 +1002,29 @@ function getIncludedBldgs(pid) {
 // The ONE building count for a project (defects D08/D12/D13/D15, 2026-11-16). listed = every building the project holds
 // (what the Dashboard table lists, never the Unmatched Bills bucket); inBaseline = getIncludedBldgs, the ones the baseline
 // totals count. The Dashboard header, the Projected Savings panel and the Utility page all read it; none counts on its own.
+// withBaselineMeters = the listed buildings that have at least one meter counted in the baseline (a calculated commodity, not
+// left out). A building with no meter yet is listed and in inBaseline (it counts for area), but it has nothing in the baseline:
+// the Dashboard header says "N in baseline" with this number.
 function getProjectBuildingCounts(pid) {
   return {
     listed: getUDBldgs(pid).filter((b) => !isUnmatchedSentinelBldg(b)).length,
     inBaseline: getIncludedBldgs(pid).length,
+    withBaselineMeters: getUDBldgs(pid).filter(
+      (b) => !isUnmatchedSentinelBldg(b) && (b.meters || []).some((m) => isCalcCommodity(pid, m.commodity) && !isBaselineExcluded(pid, m.id)),
+    ).length,
   };
+}
+// getBuildingAllBillsCost(pid, b) - the total cost of every bill of the building's meters that count in the baseline: the "Total Cost,
+// all bills" figure shown when no baseline is set. The project header and the Dashboard rows both read it.
+function getBuildingAllBillsCost(pid, b) {
+  let total = 0;
+  (b.meters || []).forEach((m) => {
+    if (isBaselineExcluded(pid, m.id) || !isCalcCommodity(pid, m.commodity)) return;
+    (m.bills || []).forEach((bill) => {
+      total += parseFloat(bill.totalCost) || getBillGasCost(bill) || parseFloat(bill.cost) || 0;
+    });
+  });
+  return total;
 }
 // Baseline/EUI-eligible buildings: the included buildings that also have sqft (EUI-chart parity,
 // graphics-setpoints.js:1606). Used by getProjectBaselineTotals and the baseline cost sums, not the count.

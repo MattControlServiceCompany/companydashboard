@@ -1349,7 +1349,9 @@ function egfxRefresh(projId) {
       const _pctShown = savingsFlooredShown(totalBlCost > 0 ? (totalEgfxMeas / totalBlCost) * 100 : 0, pct, 1, (n) => n.toFixed(1) + '%', 'var(--green)', 'var(--danger)', 'var(--text)');
       curSavEl.textContent = _curShown.text;
       curSavEl.style.color = _curShown.color;
-      if (curSavSubEl) curSavSubEl.textContent = _pctShown.text + ' actual savings';
+      // Two bases are on this page and the card says which one it is (the commodity cards below are the other one).
+      const _egfxBasis = (_egfxBill.applied && _egfxBill.applied.length ? 'a presented quarter at its presented figure, ' : '') + 'each quarter at $0 or more';
+      if (curSavSubEl) curSavSubEl.textContent = _pctShown.text + ' actual savings, billed basis: ' + _egfxBasis;
       if (curSavSubEl && egfxWaitYms.length)
         curSavSubEl.textContent += '. Does not include ' + weatherWaitingLabel(egfxWaitYms) + ': waiting for weather data';
     } else {
@@ -1416,7 +1418,10 @@ function egfxRefresh(projId) {
         _$f(egfxCostSavedByCommodity.Propane) +
         '</div></div>';
     }
-    commSavContainer.innerHTML = cards;
+    commSavContainer.innerHTML = cards
+      ? cards +
+        '<div style="grid-column:1/-1;font-size:11px;color:var(--text3)">Commodity cards: the savings of each commodity, month by month, as calculated now. A presented quarter is not replaced by its presented figure and a quarter below $0 is not raised to $0, so they can differ from Current Savings above.</div>'
+      : cards;
   }
 
   // Pollution Credit Calculator — uses per-commodity savings

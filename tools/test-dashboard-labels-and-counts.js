@@ -59,7 +59,7 @@ const html = read('energy-department.html');
 );
 check(/openProjModal\(\);editProj\(\$\{p\.id\}\)" title="/.test(core), 'Edit Project has a tooltip');
 check(/blEl\.title = blTitle/.test(core) && /blPeriod/.test(core), 'header Baseline carries its period and a tooltip');
-check(/_bCounts\.listed > _eligBldgs\.length \? ' in baseline \(' \+ _bCounts\.listed \+ ' listed\)'/.test(core), 'Dashboard header says "N in baseline (M listed)" when they differ');
+check(/_bCounts\.listed > _bCounts\.withBaselineMeters \? ' in baseline \(' \+ _bCounts\.listed \+ ' listed\)'/.test(core), 'Dashboard header says "N in baseline (M listed)" when they differ');
 check(/<tfoot><tr>[\s\S]*?Total<\/td>/.test(core), 'Building Performance table has a totals row');
 check(/Baseline column: /.test(core), 'Building Performance table has a legend for the Baseline icons');
 check(/_stTip\[r\.status\]/.test(core), 'every status cell has a tooltip');

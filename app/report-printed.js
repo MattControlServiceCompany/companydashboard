@@ -37,6 +37,7 @@ function rptApplyPrintedToData(d) {
       b.sqft = printedNum(sec, id, '', '', 'sqft', b.sqft);
       b.blCost = printedNum(sec, id, '', '', 'baseline_cost', b.blCost);
       b.curCost = printedNum(sec, id, '', '', 'actual_cost', b.curCost);
+      b.pctBase = b.blCost; // the percent basis is the baseline cost the table prints
       b.savings = printedNum(sec, id, '', '', 'savings', b.savings);
       b.savingsPct = printedNum(sec, id, '', '', 'pct', b.savingsPct);
       var st = _RPT_PRINTED_STATUS[_rptPV(d, sec, id, '', '', 'status', '')];
@@ -64,6 +65,7 @@ function rptApplyPrintedToData(d) {
   t.savings = printedNum('building table', T, '', '', 'savings', t.savings);
   t.blCost = printedNum('building table', T, '', '', 'baseline_cost', t.blCost);
   t.curCost = printedNum('building table', T, '', '', 'actual_cost', t.curCost);
+  t.pctBase = t.blCost; // the percent basis is the baseline cost the table prints (the footnote "Percent saved = savings / baseline cost")
   t.savingsPct = printedNum('building table', T, '', '', 'pct', t.savingsPct);
   t.kwhBl = printedNum('quarterly table', 'quarter', '', '', 'baseline_kwh', t.kwhBl);
   t.kwhCur = printedNum('quarterly table', 'quarter', '', '', 'actual_kwh', t.kwhCur);

@@ -2507,6 +2507,28 @@ function _rptResultOf(b, d) {
   return _rptResultKind(b.savings, b.savingsPct || 0, _rptBuildingTarget(d, b));
 }
 
+// _rptBuildingCounts(d) - the ONE count of "buildings on track of buildings" (Matt 2026-12-01): every page that prints it (the cover,
+// the observations page) reads it here. A presented report prints the count of its presented cover (cover buildings_exceeding,
+// buildings_total); a report not presented counts the buildings in the report whose result is "met". d.buildings holds only the
+// buildings with a meter in the baseline (a meter left out of the baseline is not in the report).
+function _rptBuildingCounts(d) {
+  var list = (d && d.buildings) || [];
+  return {
+    onTrack: _rptPVn(
+      d,
+      'cover',
+      'Portfolio',
+      '',
+      '',
+      'buildings_exceeding',
+      list.filter(function (b) {
+        return _rptResultOf(b, d).key === 'met';
+      }).length,
+    ),
+    total: _rptPVn(d, 'cover', 'Portfolio', '', '', 'buildings_total', list.length),
+  };
+}
+
 // _rptResultVar(r, dark) - the report colour variable for a _rptResultOf result (rpt-g green, rpt-o orange,
 // rpt-r red, none = page text). Every page that colours a building result uses this.
 function _rptResultVar(r, dark) {
@@ -5613,18 +5635,9 @@ function rptPageCover(n, d) {
       : _fmtUSD(Math.abs(ahead), '$0') + ' behind ' + _periodWord + ' projection';
 
   // Building status counts
-  const onTrack = _rptPVn(
-    d,
-    'cover',
-    'Portfolio',
-    '',
-    '',
-    'buildings_exceeding',
-    d.buildings.filter(function (b) {
-      return _rptResultOf(b, d).key === 'met';
-    }).length,
-  );
-  const _nBldgs = _rptPVn(d, 'cover', 'Portfolio', '', '', 'buildings_total', d.buildings.length);
+  const _bCounts = _rptBuildingCounts(d);
+  const onTrack = _bCounts.onTrack;
+  const _nBldgs = _bCounts.total;
   const exceedLabel =
     pctOfTarget > 105
       ? onTrack + ' of ' + _nBldgs + _rptPluralize(_nBldgs, ' building{s}') + ' exceeding expectations'
@@ -6117,6 +6130,8 @@ function rptPageFinancial(n, d) {
   };
 
   const q = d.period.quarter || 1;
+  // A project with many buildings (more than 10) keeps the status on one line so the three tables of this page fit on it.
+  const _manyBldgs = (d.buildings || []).length > 10;
   // A quarter not yet presented prints the savings measured (can be below $0) in the building table and the quarter
   // table; the Control Service Company table splits the savings billed (never below $0).
   const _uq = _rptUnpresentedQuarter(d);
@@ -6215,7 +6230,7 @@ function rptPageFinancial(n, d) {
         '</td>' +
         '<td class="' +
         statusClass +
-        '" contenteditable="true">' +
+        '" contenteditable="true"' + (_manyBldgs ? ' style="white-space:nowrap"' : '') + '>' +
         (_res.arrow ? _res.arrow + ' ' : '') + _escHtml(_res.word) +
         '</td>' +
         '</tr>'
@@ -6265,7 +6280,7 @@ function rptPageFinancial(n, d) {
   const bldgTable =
     '<table class="rpt-table rpt-table-wrap" contenteditable="false" style="font-size:10px;width:100%;table-layout:fixed">' +
     '<thead><tr style="text-align:center;white-space:normal;word-wrap:normal;word-break:keep-all;overflow-wrap:normal;hyphens:none;line-height:1.2">' +
-    '<th style="width:' + (_uq ? 27 : 22) + '%">Building</th>' +
+    '<th style="width:' + (_manyBldgs ? 22 : _uq ? 27 : 22) + '%">Building</th>' +
     '<th class="rpt-n" style="width:' + (_uq ? 8 : 9) + '%">' + (_uq ? 'Area<br>(ft&sup2;)' : 'Square<br>Feet') + '</th>' +
     '<th class="rpt-n" style="width:10%">' + (_uq ? _rptCostHeads(d).bl : 'Baseline<br>Cost') + '</th>' +
     '<th class="rpt-n" style="width:' + (_uq ? 9 : 11) + '%">' + (_uq ? 'Target<br>cost' : 'Projected<br>Cost') + '</th>' +
@@ -6277,7 +6292,7 @@ function rptPageFinancial(n, d) {
     '<th class="rpt-n" style="width:11%">' +
     (_uq ? 'Savings, %<br>of baseline cost' : 'Savings<br>Percent') +
     '</th>' +
-    '<th style="width:' + (_uq ? 14 : 15) + '%">' +
+    '<th style="width:' + (_manyBldgs ? 19 : _uq ? 14 : 15) + '%">' +
     'Status' +
     '</th>' +
     '</tr></thead>' +
@@ -7545,12 +7560,9 @@ function rptPageObservations(n, d) {
       : d.contract.annualTarget
     : 0;
   const pctOfTarget = target > 0 ? Math.round((totalSav / target) * 100) : 0;
-  const onTrackCount = d.buildings
-    ? d.buildings.filter(function (b) {
-        return _rptResultOf(b, d).key === 'met';
-      }).length
-    : 0;
-  const totalBldgs = d.buildings ? d.buildings.length : 0;
+  const _obsCounts = _rptBuildingCounts(d);
+  const onTrackCount = _obsCounts.onTrack;
+  const totalBldgs = _obsCounts.total;
   const periodLabel = d.period ? _escHtml(d.period.label) : '';
   const clientName = d.project ? _escHtml(d.project.client) : '';
   // Same wording as the quarterly report: the result word, no judgement against a benchmark.
@@ -7869,8 +7881,15 @@ function rptPageObservations(n, d) {
 
   return { html: resultPages.join(''), pageCount: resultPages.length };
 }
+// _rptNoApprovedText(d) - the ONE statement for a quarter with no approved change (the section row qEmpty and this page both print it).
+function _rptNoApprovedText(d) {
+  return 'No approved baseline changes in ' + _rptQuarterLabel(d.period.quarter, d.period.year) + '.';
+}
 function rptPageApprovedChanges(n, d) {
   const changes = (d && d.approvedChanges) || [];
+  // A quarterly report with no approved change prints the statement, not a page of empty tables (the page count stays).
+  if (!changes.length && d && d.period && d.period.type === 'quarterly')
+    return rptPage(n, 'Approved Changes', _rptQNote(_escHtml(_rptNoApprovedText(d))), { data: d, letterhead: false, label: 'Page ' + n + ' - Approved Changes' });
 
   const $n = function (v) {
     return Math.round(v || 0).toLocaleString();
@@ -8495,6 +8514,33 @@ function _rptPresentedFact(notice, d) {
     .join(' ');
 }
 
+// _rptYtdQuarterGroups(yms) - the months 'YYYY-MM' (sorted) grouped by calendar quarter: [{ q: 1..4, yms: [...] }], oldest first.
+function _rptYtdQuarterGroups(yms) {
+  var groups = [];
+  yms.slice().sort().forEach(function (ym) {
+    var q = Math.ceil(parseInt(ym.slice(5, 7), 10) / 3);
+    var key = ym.slice(0, 4) + 'Q' + q;
+    var g = groups.filter(function (x) {
+      return x.key === key;
+    })[0];
+    if (!g) groups.push((g = { key: key, q: q, yms: [] }));
+    g.yms.push(ym);
+  });
+  return groups;
+}
+
+// _rptYtdPrintedCost(projId, ym, column, fallback) - the baseline_cost or actual_cost of month ym as printed in the presented report of
+// its calendar quarter (the "monthly cost" section, the same figures page 5 of that report prints); fallback when that quarter was
+// not presented or the document printed no such month.
+function _rptYtdPrintedCost(projId, ym, column, fallback) {
+  var q = Math.ceil(parseInt(ym.slice(5, 7), 10) / 3);
+  var qYms = [1, 2, 3].map(function (k) {
+    return ym.slice(0, 4) + '-' + String((q - 1) * 3 + k).padStart(2, '0');
+  });
+  var v = getPresentedPrintedValue(getPresentedPrintedMap(projId, qYms), 'monthly cost', 'Portfolio', '', ym, column);
+  return typeof v === 'number' && isFinite(v) ? v : fallback;
+}
+
 /**
  * rptPageYearToDate — Part A of fix/report-quarterly-restructure (2026-09-09). The report body
  * (Financial Summary, Savings Performance, commodity detail pages, per-building summaries) is now
@@ -8519,7 +8565,8 @@ function rptPageYearToDate(n, d) {
     Object.keys(map).forEach(function (ym) {
       if (String(periodYear) !== ym.slice(0, 4)) return;
       // A quarterly report stops at the end of its quarter (months billed after it are not part of this report).
-      if (!d.printed && d.period.type === 'quarterly' && ym > periodYear + '-' + String((d.period.quarter || 4) * 3).padStart(2, '0')) return;
+      // A presented report stops there too: a Q1 report shows January to March only, a Q2 report January to June.
+      if (d.period.type === 'quarterly' && ym > periodYear + '-' + String((d.period.quarter || 4) * 3).padStart(2, '0')) return;
       if (!_moData[ym]) _moData[ym] = { bl: 0, cur: 0, sav: 0, trueSav: 0 };
       _moData[ym].bl += map[ym].bl;
       _moData[ym].cur += map[ym].cur;
@@ -8536,6 +8583,23 @@ function rptPageYearToDate(n, d) {
   });
   var _isQ = !d.printed && d.period.type === 'quarterly';
   var _shownMo = _rptMonthsShown(_trueByYm, _isQ ? d.period.quarter || 4 : 0, _isQ ? _rptMeasuredTotal(d) : null);
+  // A presented report shows each quarter at its presented figure (Matt 2026-09-29: presented figures are shown as printed,
+  // with no adjustment row). The months of a quarter are apportioned to the quarter total of totalSavingsWithPresented.
+  var _qNetOf = {};
+  if (d.printed) {
+    var _ytdByQ = _rptYtdQuarterGroups(_sorted);
+    _ytdByQ.forEach(function (g) {
+      var sub = {};
+      g.yms.forEach(function (ym) {
+        sub[ym] = _trueByYm[ym];
+      });
+      _qNetOf[g.q] = totalSavingsWithPresented(d.project.id, g.yms, _savPerBldg).total;
+      var shownQ = _rptMonthsShown(sub, g.q, Math.round(_qNetOf[g.q]));
+      g.yms.forEach(function (ym) {
+        _shownMo[ym] = shownQ[ym];
+      });
+    });
+  }
   var _rows = '',
     _tBl = 0,
     _tCur = 0,
@@ -8547,6 +8611,11 @@ function rptPageYearToDate(n, d) {
     var bl = _moData[ym].bl,
       cur = _moData[ym].cur,
       sav = _shownMo[ym]; // the month by the contract formula (a pinned override never changes a month row), as printed on page 1
+    if (d.printed) {
+      // The baseline and actual cost of a month of a presented quarter are the figures printed in that report (page 5 of it).
+      bl = _rptYtdPrintedCost(d.project.id, ym, 'baseline_cost', bl);
+      cur = _rptYtdPrintedCost(d.project.id, ym, 'actual_cost', cur);
+    }
     _tBl += Math.round(bl);
     _tCur += Math.round(cur);
     _tSav += sav;
@@ -8577,7 +8646,6 @@ function rptPageYearToDate(n, d) {
       return sum + _shownMo[ym];
     }, 0);
     var _shortDisp = _nb.shortfall >= 0.5 ? Math.round(_nb.shortfall) : 0;
-    var _presDisp = Math.round(_tSav) - _rowsRounded - _shortDisp;
     var _totalRow = function (label, sav) {
       return '<tr class="rpt-tot"><td>' + label + '</td><td class="rpt-n">' + _fmtUSD(_tBl, '$0') + '</td><td class="rpt-n">' + _fmtUSD(_tCur, '$0') + '</td>' + _rptQSavTd(sav) + '</tr>';
     };
@@ -8585,10 +8653,16 @@ function rptPageYearToDate(n, d) {
       return '<tr><td colspan="3">' + label + '</td>' + _rptQSavTd(sav) + '</tr>';
     };
     if (d.printed) {
-      // A presented report keeps its locked rows: the not-billed row closes the Savings column to the last row.
-      if (_shortDisp)
-        _rows += _lineRow(d.period && d.period.type === 'quarterly' ? _rptQuarterLabel(d.period.quarter, d.period.year) + ' savings not billed' : 'Savings not billed', _shortDisp);
-      if (_presDisp) _rows += _lineRow('Presented quarters (figures locked as presented)', _presDisp);
+      // A presented report keeps its presented figures: no adjustment row. A quarter with a loss shows its own "not billed"
+      // row, named for that quarter and sized by savingsNotBilledWithPresented for that quarter alone.
+      _rptYtdQuarterGroups(_sorted).forEach(function (g) {
+        var qShort = savingsNotBilledWithPresented(d.project.id, g.yms, _savPerBldg).shortfall;
+        if (qShort >= 0.5) _rows += _lineRow(_rptQuarterLabel(g.q, periodYear) + ' savings not billed', Math.round(qShort));
+      });
+      // The Baseline Cost and Actual Cost totals are the presented totals when the report is the one presented period.
+      var _onePeriod = _sorted.join() === (d.period.yearMonths || []).slice().sort().join();
+      _tBl = _onePeriod ? _rptPVn(d, 'monthly cost', 'Portfolio', '', 'Total', 'baseline_cost', _tBl) : _tBl;
+      _tCur = _onePeriod ? _rptPVn(d, 'monthly cost', 'Portfolio', '', 'Total', 'actual_cost', _tCur) : _tCur;
       _rows += _totalRow('Total', _tSav);
     } else {
       // Not presented (Matt, 2026-11-08): every total row adds from the rows printed above it. The months of an earlier,
@@ -14295,7 +14369,7 @@ const REPORT_SECTIONS = [
     label: 'Approved Changes',
     group: 'Main',
     qEmpty: function (d) {
-      return (d.approvedChanges || []).length ? null : 'No approved baseline changes in ' + _rptQuarterLabel(d.period.quarter, d.period.year) + '.';
+      return (d.approvedChanges || []).length ? null : _rptNoApprovedText(d);
     },
     qRender: function (c) {
       return _rptQStdPage(rptPageApprovedChanges(c.n, c.d));

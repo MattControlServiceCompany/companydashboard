@@ -44,7 +44,7 @@ Object.assign(ctx, {
   getBillGasCost: () => 0,
 });
 const uSrc = 'app/utility-data.js';
-vm.runInContext(['getUDProj', 'getUDBldgs', 'isUnmatchedSentinelBldg', 'getIncludedBldgs', 'getBaselineEligibleBldgs', 'isBaselineExcluded', 'getProjectBaselineTotals'].map((n) => {
+vm.runInContext(['getUDProj', 'getUDBldgs', 'isUnmatchedSentinelBldg', 'getIncludedBldgs', 'getBaselineEligibleBldgs', 'isBaselineExcluded', 'getProjectBaselineTotals', 'getBuildingAllBillsCost'].map((n) => {
   try { return fnSource(uSrc, n); } catch (e) { fail('app/utility-data.js has no function ' + n); return ''; }
 }).join('\n'), ctx);
 vm.runInContext(['isCalcCommodity', '_updateCompactHdrBaseline'].map((n) => fnSource('app/core.js', n)).join('\n'), ctx);
@@ -56,7 +56,7 @@ const elig = vm.runInContext('getBaselineEligibleBldgs(1).map(b => b.name)', ctx
 check(JSON.stringify(elig) === '["Alpha","Beta"]', 'eligible list = included buildings only (got ' + JSON.stringify(elig) + ')');
 const core = read('app/core.js');
 check(/const _eligBldgs = getIncludedBldgs\(projId\)/.test(core), 'Dashboard builds its building list with getIncludedBldgs');
-check(/\$\{_eligBldgs\.length\} building/.test(core), 'Dashboard header count uses the eligible list');
+check(/\$\{_bCounts\.withBaselineMeters\} building/.test(core), 'Dashboard header count = buildings with a meter in the baseline (getProjectBuildingCounts.withBaselineMeters)');
 check(!/\$\{bldgs\.length\} building\$\{/.test(core), 'Dashboard header count does not use the raw building list');
 check(!/: bldgs\.length \+ ' building'/.test(core) && !/throughDate : bldgs\.length/.test(core), 'Dashboard savings cards do not count the raw building list');
 

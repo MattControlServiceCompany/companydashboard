@@ -5,6 +5,15 @@
 // confirm button.
 // Depends on: computations/savings.js, app/report-preview.js (refreshReportPreview), showToast.
 
+// _rptPresentedNoticeText(notice) - the report wording of the presented-figures line: the facts, no judgment word ("slightly").
+// The text itself comes from getPresentedNotice (computations/savings.js); every report line is made here.
+function _rptPresentedNoticeText(notice) {
+  return String(notice == null ? '' : notice).replace(
+    /monthly detail is recalculated and may differ slightly\./g,
+    'monthly detail is recalculated from the current bills and can differ from the presented figures.',
+  );
+}
+
 function _rptPresentedLineHTML(notice, sidePad) {
   return (
     '<div class="rpt-presented-line" style="' +
@@ -12,7 +21,7 @@ function _rptPresentedLineHTML(notice, sidePad) {
     'margin:6px 0;padding:0 ' +
     (sidePad == null ? '14px' : sidePad) +
     ';font-size:11px;font-weight:600;color:var(--rpt-green-dark)">' +
-    _escHtml(notice) +
+    _escHtml(_rptPresentedNoticeText(notice)) +
     '</div>'
   );
 }
