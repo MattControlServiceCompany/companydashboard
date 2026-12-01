@@ -2508,6 +2508,10 @@ async function siteResetAllMeterTableSettings() {
    site-ui.js delegates to this array and should NOT maintain its own copy.
 */
 var RELEASE_NOTES = [
+  { v: 'v2026.12.01.396', date: '2026-12-01', title: 'Dashboard shows negative savings and projected vs actual savings',
+    items: [ { type: 'new', text: 'Dashboard: a card at the top lists each building whose savings for the latest month are below $0, with the Meter Performance table of that month and the measured causes (kW above the baseline, weather outside the baseline range, schedule and set points, flagged bills).' },
+             { type: 'new', text: 'Dashboard, Building Performance: Projected $, Actual $, Difference $, % of projected and a plain status for the same months. A row under the headers names the months of every column. Click a $ to see how it is calculated.' },
+             { type: 'fixed', text: 'Dashboard, Building Performance: the Baseline column counts only the meters in the savings. It shows all bills in, a bill not entered, or no baseline.' } ] },
   { v: 'v2026.12.01.395', date: '2026-12-01', title: 'Contract baseline is fully frozen, with its history',
     items: [ { type: 'fixed', text: 'Utility Data: the contract baseline never changes by itself. A later bill edit or a weather data change shows a notice with what changed and an Update baseline button; it changes only when you confirm. The warning lists every baseline month that would change and the effect on each quarter not yet presented.' },
              { type: 'new', text: 'Utility Data: Baseline history shows the Original baseline and every update, with who, when and why. Nothing is deleted.' },
