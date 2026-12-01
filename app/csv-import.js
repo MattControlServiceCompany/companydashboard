@@ -2700,7 +2700,7 @@ function saveBillRow() {
   // reads each field from `bl-<key>` input. Nothing else is written: the old
   // hidden round trip of stored copies is gone (2026-10-05 audit step 8).
   const schema = _billSchemaFor(m.commodity);
-  const data = {};
+  const fields = {};
   for (const entry of schema) {
     if (entry.section) continue;
     let v = g('bl-' + entry.key);
@@ -2714,20 +2714,12 @@ function saveBillRow() {
       }
       if (!/^-?\d*\.?\d+$|^-?\d+\.$/.test(v)) v = String(n);
     }
-    if (v !== '') data[entry.key] = v;
-    else if (entry.key === 'start' || entry.key === 'end') data[entry.key] = '';
+    if (v !== '') fields[entry.key] = v;
+    else if (entry.key === 'start' || entry.key === 'end') fields[entry.key] = '';
   }
-  // Bug #133 / Fix [therms-unit-2026-06-22]: sync gas usage to canonical therms (Therms).
-  // The one resolver (resolveGasUsageTherms) does the unit math: Therms, then CCF, then MMBtu.
-  {
-    const _rt = resolveGasUsageTherms({
-      naturalGasTherms: data.naturalGasTherms,
-      naturalGasCCF: data.naturalGasCCF,
-      naturalGasMMbtu: data.naturalGasMMbtu,
-      thermFactor: data.thermFactor,
-    });
-    if (_rt) data.therms = String(_rt);
-  }
+  // The ONE row builder (lib/bill-row.js): adds the canonical therms (Bug #133 / Fix
+  // [therms-unit-2026-06-22]) and nothing the form did not give.
+  const data = billRowFromFields(fields);
   const start = data.start;
   const end = data.end;
   if (!start || !end) {

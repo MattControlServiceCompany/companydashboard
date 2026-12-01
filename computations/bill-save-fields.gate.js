@@ -140,12 +140,13 @@ function builderLiterals(src) {
   }
   return out;
 }
-const builders = builderLiterals(BA);
+// Item 37a70523 (H5): the nine save paths call ONE builder, billRowFromExtracted in lib/bill-row.js.
+const builders = builderLiterals(stripComments(read('lib/bill-row.js')));
 
-check('every bill-row builder in app/bill-analysis.js was found (6 save paths)', () => {
+check('the one bill-row builder (lib/bill-row.js) was found', () => {
   assert.strictEqual(
     builders.length,
-    6,
+    1,
     'found ' + builders.length + ' builders at lines ' + builders.map((b) => b.line).join(', '),
   );
 });

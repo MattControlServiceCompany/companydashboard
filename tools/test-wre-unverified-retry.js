@@ -91,10 +91,12 @@ console.log('saved row keeps _mmbtuUnverified');
 {
   const gate = fs.readFileSync(path.join(root, 'computations', 'bill-save-fields.gate.js'), 'utf8');
   check('listed in save-field gate', /'_mmbtuUnverified',/.test(gate));
-  const n = (re) => (src.match(re) || []).length;
+  // Item 37a70523: the row is built in ONE place, lib/bill-row.js.
+  const rowSrc = fs.readFileSync(path.join(root, 'lib', 'bill-row.js'), 'utf8');
+  const n = (re) => (rowSrc.match(re) || []).length;
   const mism = n(/_mmbtuRateMismatch: \w+\._mmbtuRateMismatch \|\| undefined,/g);
   const unv = n(/_mmbtuUnverified: \w+\._mmbtuUnverified \|\| undefined,/g);
-  check('every row builder that copies _mmbtuRateMismatch copies _mmbtuUnverified (' + unv + '/' + mism + ')', mism >= 3 && unv === mism);
+  check('every row builder that copies _mmbtuRateMismatch copies _mmbtuUnverified (' + unv + '/' + mism + ')', mism >= 1 && unv === mism);
 }
 
 console.log('\n' + pass + ' passed, ' + fail + ' failed');

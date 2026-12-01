@@ -82,7 +82,7 @@ const gate = fs.readFileSync(path.join(ROOT, 'computations/bill-save-fields.gate
 const ba = fs.readFileSync(path.join(ROOT, 'app/bill-analysis.js'), 'utf8');
 check('one saved-field table', ba.includes('const KGS_GAS_SAVED_FIELDS = ['));
 check('table has both keys', /extractedKey: 'WeatherNormalization', savedKey: 'weatherNormalization'/.test(ba) && /extractedKey: 'DelayedPaymentCharge', savedKey: 'delayedPaymentCharge'/.test(ba));
-check('three paths use the table', (ba.match(/kgsGasSavedEntries\(/g) || []).length === 3 && ba.includes('...KGS_GAS_STATEMENT_FIELDS].map'));
+check('three paths use the table', (ba.match(/kgsGasSavedEntries\(/g) || []).length === 1 && (fs.readFileSync(path.join(ROOT, 'lib/bill-row.js'), 'utf8').match(/kgsGasSavedEntries\(/g) || []).length === 1 && ba.includes('...KGS_GAS_STATEMENT_FIELDS].map'));
 check('no literal copy of the keys', !/^\s*weatherNormalization: /m.test(ba) && !/^\s*WeatherNormalization: 'weatherNormalization'/m.test(ba));
 check('gate derives from the table', gate.includes('KGS_GAS_SAVED_FIELDS') && !gate.includes("'weatherNormalization'"));
 if (failures) { console.error(failures + ' failure(s)'); process.exit(1); }

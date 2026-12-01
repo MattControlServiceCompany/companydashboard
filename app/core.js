@@ -4901,31 +4901,11 @@ async function autoAssignAllSavedBills(projId) {
       if (match && match.matchType === 'ambiguous' && match.reason) skipReasons.add(match.reason);
       continue;
     }
-    // Build bill record (same shape as assignSavedBillFromProj)
-    const bill = {
-      id: 'b' + Date.now() + '_' + Math.random().toString(36).slice(2, 6),
-      start: sb.BillingPeriodStart || sb.start || '',
-      end: sb.BillingPeriodEnd || sb.end || '',
-      utilityCompany: sb.UtilityCompany || sb.utilityCompany || '',
-      customerName: sb.CustomerName || sb.customerName || '',
-      accountNumber: sb.AccountNumber || sb.accountNumber || '',
-      kwh: billValueOrBlank(sb.kWhConsumed, sb.kwh),
-      demandKW: billValueOrBlank(sb.ActualKW, sb.demandKW),
-      billedKW: billValueOrBlank(sb.BilledKW, sb.billedKW),
-      totalCost: billValueOrBlank(sb.TotalCurrentCharges, sb.totalCost),
-      kwhCost: billValueOrBlank(sb.kwhCost),
-      kwCost: billValueOrBlank(sb.kwCost),
-      otherCost: billValueOrBlank(sb.otherCost),
-      taxCost: billValueOrBlank(sb.taxCost),
-      naturalGasTherms: billValueOrBlank(sb.NaturalGasTherms, sb.naturalGasTherms),
-      gasCharge: billValueOrBlank(sb.GasCharge, sb.gasCharge),
-      gallonsDelivered: billValueOrBlank(sb.GallonsDelivered, sb.gallonsDelivered),
-      pdfBillId: sb.id,
-      hasPDF: billHasPdf(sb),
-      pdfKey: sb.pdfKey || '',
-      pdfPageStart: billValueOrBlank(sb.pdfPageStart),
-      pdfPageEnd: billValueOrBlank(sb.pdfPageEnd),
-    };
+    // The ONE row builder (lib/bill-row.js): the same row every other save path writes, with the
+    // charge lines and rates the savings readers need.
+    const bill = billRowFromExtracted(sb, null, {
+      pdf: { pdfBillId: sb.id, hasPDF: billHasPdf(sb), pdfKey: sb.pdfKey || null },
+    });
     // BLOCKER C fix: write via the customer, not the project — match.projId is only a
     // representative pointer (findMeterMatch); the building may not be in that specific
     // project's own scope yet, and getUDBldg(pid,...) would return undefined in that case.
@@ -5001,31 +4981,11 @@ async function assignSavedBillFromProj(billId, projId) {
     return;
   }
 
-  // Build bill record from saved bill fields
-  const bill = {
-    id: 'b' + Date.now() + '_' + Math.random().toString(36).slice(2, 6),
-    start: sb.BillingPeriodStart || sb.start || '',
-    end: sb.BillingPeriodEnd || sb.end || '',
-    utilityCompany: sb.UtilityCompany || sb.utilityCompany || '',
-    customerName: sb.CustomerName || sb.customerName || '',
-    accountNumber: sb.AccountNumber || sb.accountNumber || '',
-    kwh: billValueOrBlank(sb.kWhConsumed, sb.kwh),
-    demandKW: billValueOrBlank(sb.ActualKW, sb.demandKW),
-    billedKW: billValueOrBlank(sb.BilledKW, sb.billedKW),
-    totalCost: billValueOrBlank(sb.TotalCurrentCharges, sb.totalCost),
-    kwhCost: billValueOrBlank(sb.kwhCost),
-    kwCost: billValueOrBlank(sb.kwCost),
-    otherCost: billValueOrBlank(sb.otherCost),
-    taxCost: billValueOrBlank(sb.taxCost),
-    naturalGasTherms: billValueOrBlank(sb.NaturalGasTherms, sb.naturalGasTherms),
-    gasCharge: billValueOrBlank(sb.GasCharge, sb.gasCharge),
-    gallonsDelivered: billValueOrBlank(sb.GallonsDelivered, sb.gallonsDelivered),
-    pdfBillId: sb.id,
-    hasPDF: billHasPdf(sb),
-    pdfKey: sb.pdfKey || '',
-    pdfPageStart: billValueOrBlank(sb.pdfPageStart),
-    pdfPageEnd: billValueOrBlank(sb.pdfPageEnd),
-  };
+  // The ONE row builder (lib/bill-row.js): the same row every other save path writes, with the
+  // charge lines and rates the savings readers need.
+  const bill = billRowFromExtracted(sb, null, {
+    pdf: { pdfBillId: sb.id, hasPDF: billHasPdf(sb), pdfKey: sb.pdfKey || null },
+  });
 
   if (!m.bills) m.bills = [];
   m.bills.push(bill);
