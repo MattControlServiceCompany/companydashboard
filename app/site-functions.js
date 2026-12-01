@@ -2508,6 +2508,8 @@ async function siteResetAllMeterTableSettings() {
    site-ui.js delegates to this array and should NOT maintain its own copy.
 */
 var RELEASE_NOTES = [
+  { v: 'v2026.12.01.397', date: '2026-12-01', title: 'Show calculation of the contract baseline',
+    items: [ { type: 'new', text: 'Utility Data: Show calculation opens the contract baseline of a meter step by step: the stored record and its history, the inputs, the weather fit, the split of each bill into calendar months, each month with its formula and the real values, the totals and the savings. Months typed in by hand are labeled Manual override.' } ] },
   { v: 'v2026.12.01.396', date: '2026-12-01', title: 'Dashboard shows negative savings and projected vs actual savings',
     items: [ { type: 'new', text: 'Dashboard: a card at the top lists each building whose savings for the latest month are below $0, with the Meter Performance table of that month and the measured causes (kW above the baseline, weather outside the baseline range, schedule and set points, flagged bills).' },
              { type: 'new', text: 'Dashboard, Building Performance: Projected $, Actual $, Difference $, % of projected and a plain status for the same months. A row under the headers names the months of every column. Click a $ to see how it is calculated.' },
