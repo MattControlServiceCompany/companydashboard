@@ -2508,6 +2508,11 @@ async function siteResetAllMeterTableSettings() {
    site-ui.js delegates to this array and should NOT maintain its own copy.
 */
 var RELEASE_NOTES = [
+  { v: 'v2026.12.01.398', date: '2026-12-01', title: 'Dashboard is a short summary; one way to save a bill',
+    items: [ { type: 'change', text: 'Dashboard: the top card lists every building for the latest month with its savings, the main reason in numbers (for example Electric kW, actual vs baseline) and whether its bills are in. Click a building to open its Meter Performance tab.' },
+             { type: 'change', text: 'Dashboard: the quarter card shows the quarter to date against its projected savings for the same months.' },
+             { type: 'change', text: 'Dashboard, Building Performance: Projected, Actual, % of projected, Status and Bills. The Difference and Current cost columns and the notes under the table are removed (Status and the hover give the same facts). Projected comes from the measures of each building.' },
+             { type: 'fixed', text: 'Bills assigned from Saved Bills now store the same fields as bills saved from the PDF panel, so the kW rate of a bill no longer depends on how it was saved. Stored bills do not change.' } ] },
   { v: 'v2026.12.01.397', date: '2026-12-01', title: 'Show calculation of the contract baseline',
     items: [ { type: 'new', text: 'Utility Data: Show calculation opens the contract baseline of a meter step by step: the stored record and its history, the inputs, the weather fit, the split of each bill into calendar months, each month with its formula and the real values, the totals and the savings. Months typed in by hand are labeled Manual override.' } ] },
   { v: 'v2026.12.01.396', date: '2026-12-01', title: 'Dashboard shows negative savings and projected vs actual savings',
