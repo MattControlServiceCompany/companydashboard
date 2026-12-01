@@ -44,7 +44,7 @@ const ok = (c, l) => (c ? pass++ : failures.push(l));
       out.matched = await _saveSinglePDFBill(bill('9000000001'), null);
       out.meterBills = utilityData['cust_990011'].buildings[0].meters[0].bills.length;
       out.matchedNeedsMeter = _saveResultNeedsMeter(out.matched);
-      out.other = await _saveSinglePDFBill(bill('9990001111'), null);
+      out.other = await _saveSinglePDFBill(bill('8000000002'), null);
       out.otherNeedsMeter = _saveResultNeedsMeter(out.other);
       out.otherText = _saveResultDest(out.other);
       return out;
