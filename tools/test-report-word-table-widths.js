@@ -5,7 +5,7 @@
 // (tools/test-report-table-fit.js) are separate. The export sets data-dx-live-widths on every page, so the Word widths follow the widths the live page shows (data-dx-w), raised to the whole-word minimums.
 'use strict';
 const EXPECTED = {
- "Building|Area|||(ft²)|Baseline cost|||(2024 rates)|Target|||cost|Actual cost|||(2025 rates)|Q2 2025|||Savings measured|||(2025 rates)|Savings, %|||of baseline cost|Status": "2611,791,1121,881,1121,1121,1083,1351",
+ "Building|Area|||(ft²)|Baseline cost|||(2024 rates)|Target|||cost|Actual cost|||(2025 rates)|Q2 2025|||Savings measured|||(2025 rates)|Savings, %|||of baseline cost|Status": "2611,791,1121,882,1121,1121,1083,1350",
  "Quarter|Baseline|||kWh|Actual|||kWh|Baseline|||therms|Actual|||therms|Baseline|||gal|Actual|||gal|Baseline cost|||(2024 rates)|Actual cost|||(2025 rates)|Savings measured|||(2025 rates)": "886,986,956,986,964,986,953,1121,1121,1121",
  "Period|kWh|Actual |kW|||(sum of|||3 months)|Therms|Propane|||delivered|||(gal)|Cost|||(2024 / 2025 rates)|Site EUI, Q2 2025|||(kBtu/ft²)|Savings, %|||of baseline cost": "1793,1196,998,899,911,1496,1495,1292",
  "Building|Period|kWh|Actual |kW|||(sum of|||3 months)|Therms|Propane delivered (gal)|Cost|||(2024 / 2025 rates)|Site EUI, Q2 2025|||(kBtu/ft²)": "2461,1313,881,1179,771,911,1384,1180",

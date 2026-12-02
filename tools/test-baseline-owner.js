@@ -115,30 +115,30 @@ const elecMeter = { id: 'mE', commodity: 'Electric', bills: [APRIL_BILL], baseli
 }
 
 // (3c) credits are in neither side (decisions/2026-12-01-bill-credits-not-in-baseline-cost.md).
-// Gas: gas charge 517, fuel credit -9.04, bill total 507.96: baseline other 0 (no fixed field), baseline cost at the same use 517, actual 517.
+// Gas: gas charge 400, fuel credit -7.00, bill total 393.00: baseline other 0 (no fixed field), baseline cost at the same use 400, actual 400.
 {
-  const gasBill = { id: 'g3', start: '2025-07-01', end: '2025-07-31', therms: '500', gasCharge: '517', fuelAdjustment: '-9.04', totalCost: '507.96' };
+  const gasBill = { id: 'g3', start: '2025-07-01', end: '2025-07-31', therms: '500', gasCharge: '400', fuelAdjustment: '-7.00', totalCost: '393.00' };
   const m = { id: 'mG3', commodity: 'Gas', bills: [gasBill], baseline: { months: ['2025-07'] } };
-  const row = { ym: '2025-07', usage: 500, cost: 507.96, normDays: 31, days: 31, regrBaseline: 500, hdd: 0, cdd: 200 };
+  const row = { ym: '2025-07', usage: 500, cost: 393.00, normDays: 31, days: 31, regrBaseline: 500, hdd: 0, cdd: 200 };
   const v = run('baselineMonthValues')(run('buildMoMap')(m, [row], [gasBill], true, true), 6, null);
-  near(v.otherCost, 0, 1e-9, 'baseline other = the fixed fields (none) = 0; the -9.04 fuel credit is not in it');
-  near(v.cost, 517, 0.005, 'baseline cost at the same use = 517');
-  near(run('getBillChargesCost')(gasBill, 'Gas'), 517, 0.005, 'actual = 517 (the same charges), not the bill total 507.96');
+  near(v.otherCost, 0, 1e-9, 'baseline other = the fixed fields (none) = 0; the -7.00 fuel credit is not in it');
+  near(v.cost, 400, 0.005, 'baseline cost at the same use = 400');
+  near(run('getBillChargesCost')(gasBill, 'Gas'), 400, 0.005, 'actual = 400 (the same charges), not the bill total 393.00');
   const withFixed = Object.assign({}, gasBill, { customerCharge: '20' });
-  near(run('getBillChargesCost')(withFixed, 'Gas'), 537, 0.005, 'actual = 517 + its fixed field 20');
-  near(run('baselineMonthValues')(run('buildMoMap')(Object.assign({}, m, { bills: [withFixed] }), [row], [withFixed], true, true), 6, null).cost, 537, 0.005, 'baseline = 517 + 20 on the same fields');
-  ok('gas credit: both sides 517 (+ fixed fields), the -9.04 credit in neither');
+  near(run('getBillChargesCost')(withFixed, 'Gas'), 420, 0.005, 'actual = 400 + its fixed field 20');
+  near(run('baselineMonthValues')(run('buildMoMap')(Object.assign({}, m, { bills: [withFixed] }), [row], [withFixed], true, true), 6, null).cost, 420, 0.005, 'baseline = 400 + 20 on the same fields');
+  ok('gas credit: both sides 400 (+ fixed fields), the -7.00 credit in neither');
 }
-// Electric, Spring Hill shaped: total 5,736.99 = 15,781.82 + other 803.43 - solar credit 10,848.26: baseline other 803.43, actual 16,585.25.
+// Electric, solar-credit shaped: total 4,600.00 = 12,000.00 + other 600.00 - solar credit 8,000.00: baseline other 600.00, actual 12,600.00.
 {
-  const bill = { id: 'e3', start: '2025-05-01', end: '2025-05-31', kwh: '200000', kwhCost: '15781.82', otherCost: '803.43', solarCredit: '-10848.26', totalCost: '5736.99' };
+  const bill = { id: 'e3', start: '2025-05-01', end: '2025-05-31', kwh: '200000', kwhCost: '12000.00', otherCost: '600.00', solarCredit: '-8000.00', totalCost: '4600.00' };
   const m = { id: 'mE3', commodity: 'Electric', bills: [bill], baseline: { months: ['2025-05'] } };
-  const row = { ym: '2025-05', usage: 200000, cost: 5736.99, normDays: 31, days: 31, regrBaseline: 200000, hdd: 0, cdd: 100 };
+  const row = { ym: '2025-05', usage: 200000, cost: 4600.00, normDays: 31, days: 31, regrBaseline: 200000, hdd: 0, cdd: 100 };
   const v = run('baselineMonthValues')(run('buildMoMap')(m, [row], [bill], true, true), 4, null);
-  near(v.otherCost, 803.43, 0.005, 'baseline other = 803.43 (the solar credit and the bill total are not in it)');
-  near(v.cost, 16585.25, 0.01, 'baseline cost at the same use = 15,781.82 + 803.43');
-  near(run('getBillChargesCost')(bill, 'Electric'), 16585.25, 0.005, 'actual = 15,781.82 + 803.43 = 16,585.25 (not the bill total 5,736.99)');
-  ok('electric with a solar credit: other 803.43, actual 16,585.25 on both sides');
+  near(v.otherCost, 600.00, 0.005, 'baseline other = 600.00 (the solar credit and the bill total are not in it)');
+  near(v.cost, 12600.00, 0.01, 'baseline cost at the same use = 12,000.00 + 600.00');
+  near(run('getBillChargesCost')(bill, 'Electric'), 12600.00, 0.005, 'actual = 12,000.00 + 600.00 = 12,600.00 (not the bill total 4,600.00)');
+  ok('electric with a solar credit: other 600.00, actual 12,600.00 on both sides');
 }
 
 // (3d) the project setting "Bill credits in cost" (item 7d6a49f5): 'fixed' (default) or 'billed', read by ONE function.
@@ -149,29 +149,29 @@ const elecMeter = { id: 'mE', commodity: 'Electric', bills: [APRIL_BILL], baseli
   assert.strictEqual(run('getProjectCostBasis')('pC'), 'fixed', 'an unknown value = fixed');
   assert.strictEqual(run('getProjectCostBasis')('nope'), 'fixed', 'an unknown project = fixed');
   assert.strictEqual(run('getProjectCostBasis')(undefined), 'fixed');
-  // Spring Hill shape (solar credit): total 5,736.99 = 15,781.82 + 803.43 - 10,848.26
-  const sol = { id: 'e3', start: '2025-05-01', end: '2025-05-31', kwh: '200000', kwhCost: '15781.82', otherCost: '803.43', solarCredit: '-10848.26', totalCost: '5736.99' };
+  // solar-credit shape (solar credit): total 4,600.00 = 12,000.00 + 600.00 - 8,000.00
+  const sol = { id: 'e3', start: '2025-05-01', end: '2025-05-31', kwh: '200000', kwhCost: '12000.00', otherCost: '600.00', solarCredit: '-8000.00', totalCost: '4600.00' };
   const mS = { id: 'mE3', commodity: 'Electric', bills: [sol], baseline: { months: ['2025-05'] } };
-  const rowS = { ym: '2025-05', usage: 200000, cost: 5736.99, normDays: 31, days: 31, regrBaseline: 200000, hdd: 0, cdd: 100 };
+  const rowS = { ym: '2025-05', usage: 200000, cost: 4600.00, normDays: 31, days: 31, regrBaseline: 200000, hdd: 0, cdd: 100 };
   const mapS = run('buildMoMap')(mS, [rowS], [sol], true, true);
   const bF = run('baselineMonthValues')(mapS, 4, null, 'fixed'), bB = run('baselineMonthValues')(mapS, 4, null, 'billed'), bD = run('baselineMonthValues')(mapS, 4, null);
-  near(bF.otherCost, 803.43, 0.005, 'fixed: baseline other 803.43');
+  near(bF.otherCost, 600.00, 0.005, 'fixed: baseline other 600.00');
   near(bD.cost, bF.cost, 1e-9, 'no basis argument = fixed');
-  near(bB.otherCost, 5736.99 - 15781.82, 0.005, 'billed: baseline other = total less energy parts = -10,044.83 (credit in, no clamp)');
-  near(bB.cost, 5736.99, 0.01, 'billed: baseline cost at the same use = the bill total 5,736.99');
-  near(run('getBillChargesCost')(sol, 'Electric', 'fixed'), 16585.25, 0.005, 'fixed: actual 16,585.25');
-  near(run('getBillChargesCost')(sol, 'Electric'), 16585.25, 0.005, 'no basis = fixed');
-  near(run('getBillChargesCost')(sol, 'Electric', 'billed'), 5736.99, 0.005, 'billed: actual = the bill total 5,736.99');
-  // Louisburg gas shape (fuel credit): 517 + (-9.04) = 507.96
-  const fuel = { id: 'g3', start: '2025-07-01', end: '2025-07-31', therms: '500', gasCharge: '517', fuelAdjustment: '-9.04', totalCost: '507.96' };
+  near(bB.otherCost, 4600.00 - 12000.00, 0.005, 'billed: baseline other = total less energy parts = -7,400.00 (credit in, no clamp)');
+  near(bB.cost, 4600.00, 0.01, 'billed: baseline cost at the same use = the bill total 4,600.00');
+  near(run('getBillChargesCost')(sol, 'Electric', 'fixed'), 12600.00, 0.005, 'fixed: actual 12,600.00');
+  near(run('getBillChargesCost')(sol, 'Electric'), 12600.00, 0.005, 'no basis = fixed');
+  near(run('getBillChargesCost')(sol, 'Electric', 'billed'), 4600.00, 0.005, 'billed: actual = the bill total 4,600.00');
+  // fuel-credit gas shape (fuel credit): 400 + (-7.00) = 393.00
+  const fuel = { id: 'g3', start: '2025-07-01', end: '2025-07-31', therms: '500', gasCharge: '400', fuelAdjustment: '-7.00', totalCost: '393.00' };
   const mG = { id: 'mG3', commodity: 'Gas', bills: [fuel], baseline: { months: ['2025-07'] } };
-  const rowG = { ym: '2025-07', usage: 500, cost: 507.96, normDays: 31, days: 31, regrBaseline: 500, hdd: 0, cdd: 200 };
+  const rowG = { ym: '2025-07', usage: 500, cost: 393.00, normDays: 31, days: 31, regrBaseline: 500, hdd: 0, cdd: 200 };
   const mapG = run('buildMoMap')(mG, [rowG], [fuel], true, true);
   near(run('baselineMonthValues')(mapG, 6, null, 'fixed').otherCost, 0, 1e-9, 'gas fixed: baseline other 0');
-  near(run('baselineMonthValues')(mapG, 6, null, 'billed').otherCost, -9.04, 0.005, 'gas billed: baseline other -9.04 (no clamp)');
-  near(run('baselineMonthValues')(mapG, 6, null, 'billed').cost, 507.96, 0.005, 'gas billed: baseline cost at the same use = 507.96');
-  near(run('getBillChargesCost')(fuel, 'Gas', 'fixed'), 517, 0.005, 'gas fixed: actual 517');
-  near(run('getBillChargesCost')(fuel, 'Gas', 'billed'), 507.96, 0.005, 'gas billed: actual 507.96');
+  near(run('baselineMonthValues')(mapG, 6, null, 'billed').otherCost, -7.00, 0.005, 'gas billed: baseline other -7.00 (no clamp)');
+  near(run('baselineMonthValues')(mapG, 6, null, 'billed').cost, 393.00, 0.005, 'gas billed: baseline cost at the same use = 393.00');
+  near(run('getBillChargesCost')(fuel, 'Gas', 'fixed'), 400, 0.005, 'gas fixed: actual 400');
+  near(run('getBillChargesCost')(fuel, 'Gas', 'billed'), 393.00, 0.005, 'gas billed: actual 393.00');
   // franchise fee: out in fixed, in with billed
   const fee = { id: 'e4', start: '2025-05-01', end: '2025-05-31', kwh: '1000', kwhCost: '100', customerCharge: '10', franchiseFee: '5', totalCost: '115' };
   near(run('getBillChargesCost')(fee, 'Electric', 'fixed'), 110, 1e-9, 'fixed: franchise fee out');
@@ -184,7 +184,7 @@ const elecMeter = { id: 'mE', commodity: 'Electric', bills: [APRIL_BILL], baseli
   const mz = { id: 'mZ', commodity: 'Electric', bills: [sol], baseline: { months: ['2025-05'], contractFrozen: { months: ['2025-05'], moMap: JSON.parse(JSON.stringify(stored)), moMapWx: JSON.parse(JSON.stringify(stored)), frozenAt: 'x' } } };
   sb.getNormRows = () => [Object.assign({}, rowS, { regrBaseline: null })];
   assert.ok(run('completeContractBaselineRates')(mz, mz.bills, true), 'the missing otherCostAsBilled is added');
-  near(mz.baseline.contractFrozen.moMapWx.elecByMo[4].otherCostAsBilled, 5736.99 - 15781.82, 0.005, 'otherCostAsBilled backfilled');
+  near(mz.baseline.contractFrozen.moMapWx.elecByMo[4].otherCostAsBilled, 4600.00 - 12000.00, 0.005, 'otherCostAsBilled backfilled');
   // the setting reader is the only reader: no other code reads a project's costBasis field
   const scan = [];
   ['app', 'computations', 'lib'].forEach((d) => fs.readdirSync(path.join(ROOT, d)).filter((f) => f.endsWith('.js')).forEach((f) => {
