@@ -177,7 +177,7 @@ function probeInPage() {
         bl.reduce((s, b) => s + (b.meters || []).reduce((t, m) => t + (m.bills || []).length, 0), 0),
       );
       const months = _udProjBaselineMonthsFallback(bl);
-      const rows = bl.map((b) => _udBuildingAllBaseline(b, months));
+      const rows = bl.map((b) => _udBuildingAllBaseline(b, months, p.id));
       const sum = (f) => rows.reduce((s, r) => s + (r[f] || 0), 0);
       put(ps + '.baseline.all.kwh', sum('kwh'));
       put(ps + '.baseline.all.therms', sum('therms'));

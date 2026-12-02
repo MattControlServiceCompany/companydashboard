@@ -35,7 +35,7 @@ function _bcWeatherDriven(m) {
 /* baselineCalcMeterModel(pid, b, m, projectMonths) - everything the view shows for one meter. */
 function baselineCalcMeterModel(pid, b, m, projectMonths) {
   const wx = getWeatherForBuilding(pid, b.id); // the building weather: the same rows every reader of this meter gets
-  const d = _udMeterBaselineForAllBldgs(m, projectMonths, wx.byYm); // owner: totals, effMeter, effMonths, bills, base (getMeterBaselineMonths)
+  const d = _udMeterBaselineForAllBldgs(m, projectMonths, wx.byYm, pid); // owner: totals, effMeter, effMonths, bills, base (getMeterBaselineMonths)
   const eff = d.effMeter;
   const bills = d.bills;
   const incl = d.incl;
@@ -227,7 +227,7 @@ function baselineCalcProjectModel(pid, bid, mid) {
     aOwnerTherms = 0;
   bldgs.forEach((b) => {
     const meters = (b.meters || []).map((m) => baselineCalcMeterModel(pid, b, m, projectMonths));
-    const ownerB = _udBuildingAllBaseline(b, projectMonths); // what the Project Baseline "All Buildings" table shows
+    const ownerB = _udBuildingAllBaseline(b, projectMonths, pid); // what the Project Baseline "All Buildings" table shows
     const bt = { use: { kWh: 0, therms: 0, gal: 0, other: 0 }, cost: 0 };
     meters.forEach((mm) => {
       bt.cost += mm.total.cost;

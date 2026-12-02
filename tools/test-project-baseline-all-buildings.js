@@ -205,7 +205,7 @@ const buildings = [
 console.log('=== Project Baseline: All Buildings gate ===');
 
 const projMonthsFallback = sandbox._udProjBaselineMonthsFallback(buildings);
-const rows = buildings.map((b) => sandbox._udBuildingAllBaseline(b, projMonthsFallback));
+const rows = buildings.map((b) => sandbox._udBuildingAllBaseline(b, projMonthsFallback, null));
 
 // 1. All 3 buildings listed
 assert(rows.length === 3, 'all 3 buildings are listed (got ' + rows.length + ')');

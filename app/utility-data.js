@@ -1917,7 +1917,7 @@ function _udProjBaselineMonthsFallback(bldgs) {
 // getMeterBaselineTotals() — the single source of truth — either against the
 // meter's own baseline.months, or (if it has none) a shallow clone carrying
 // the project's fallback months, never a hand-rolled sum.
-function _udMeterBaselineForAllBldgs(m, projectMonths, weatherByYm) {
+function _udMeterBaselineForAllBldgs(m, projectMonths, weatherByYm, projId) {
   const bills = (m.bills || []).slice().sort((a, c) => _parseISO(a.start) - _parseISO(c.start));
   const incl = m.inclusive !== false;
   const ownMonths = !!(m.baseline && m.baseline.months && m.baseline.months.length >= 3);
@@ -1926,7 +1926,7 @@ function _udMeterBaselineForAllBldgs(m, projectMonths, weatherByYm) {
     ownMonths || !usedProjectMonths
       ? m
       : Object.assign({}, m, { baseline: Object.assign({}, m.baseline, { months: projectMonths }) });
-  const costBasis = getProjectCostBasis(udSelProjId);
+  const costBasis = getProjectCostBasis(projId); // the meter's own project, never the project selected on screen
   const totals = getMeterBaselineTotals(effMeter, bills, incl, costBasis, weatherByYm);
   const effMonths = ownMonths ? m.baseline.months.slice() : usedProjectMonths ? projectMonths.slice() : [];
   let moMap = null;
@@ -1997,8 +1997,9 @@ function _udFmtPeriodLabel(meterDetails) {
 // Aggregates one building's meters (included AND excluded) into row totals.
 // Commodity sums are plain reduces over each meter's already-canonical
 // getMeterBaselineTotals() output — not a new baseline computation.
-function _udBuildingAllBaseline(b, projectMonths) {
-  const meterDetails = (b.meters || []).map((m) => _udMeterBaselineForAllBldgs(m, projectMonths, getWeatherForBuilding(udSelProjId, b.id).byYm));
+function _udBuildingAllBaseline(b, projectMonths, projId) {
+  // projId = the building's project: its weather and cost setting (never the project selected on screen)
+  const meterDetails = (b.meters || []).map((m) => _udMeterBaselineForAllBldgs(m, projectMonths, getWeatherForBuilding(projId, b.id).byYm, projId));
   const isElec = (d) => d.m.commodity === 'Electric';
   const isGas = (d) => d.m.commodity === 'Gas';
   const isProp = (d) => d.m.commodity === 'Propane';
@@ -2301,7 +2302,7 @@ function renderUDProjAggPanel(content) {
     // existing, unchanged, included-only scope) so it can never diverge from the
     // header strip / report / Energy Graphics numbers.
     const _udProjMonthsFallback = _udProjBaselineMonthsFallback(bldgs);
-    const _udAllBldgRows = bldgs.map((b) => _udBuildingAllBaseline(b, _udProjMonthsFallback));
+    const _udAllBldgRows = bldgs.map((b) => _udBuildingAllBaseline(b, _udProjMonthsFallback, udSelProjId));
     const _udAllTotals = {
       kwh: _udAllBldgRows.reduce((s, r) => s + (r.kwh || 0), 0),
       kw: _udAllBldgRows.reduce((s, r) => s + (r.kw || 0), 0),
