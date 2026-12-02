@@ -10818,7 +10818,7 @@ function bspRecalc() {
   // CSC cumulative (for quarterly view line chart)
   const cscRow = rows.find((r) => r.key === 'csc');
   let cumulative = 0;
-  const cumulativeVals = cscRow.vals.slice(0, -1).map((v) => {
+  const cumulativeVals = (cscRow ? cscRow.vals : []).slice(0, -1).map((v) => { // no CSC row (fixed project, no contract): no line
     cumulative += v;
     return cumulative;
   });
