@@ -8,7 +8,7 @@
 // clear or an unrelated data edit to bust it. CH_VERSION (site-ui.js) is not
 // reachable here (scoped inside an IIFE, not exposed on window), so this file
 // carries its own version marker.
-const SAVINGS_CALC_VERSION = '2026.12.01.kwfreeze1';
+const SAVINGS_CALC_VERSION = '2026.12.01.baseowner1';
 
 /* ─────────────────────────────────────────────────────────────
    Expected (baseline) usage for a meter-month - THE one rule: the CONTRACT method.
@@ -23,14 +23,12 @@ const SAVINGS_CALC_VERSION = '2026.12.01.kwfreeze1';
 // baselineUsageByCalMo(m, moMaps) - baseline-year usage by calendar month (0-11) from the buildMoMap
 // result {elecByMo, gasByMo, propaneByMo, waterByMo}. The one reader of those maps for usage.
 function baselineUsageByCalMo(m, moMaps) {
-  const isElec = m.commodity === 'Electric';
-  const isGas = m.commodity === 'Gas';
-  const isPropane = m.commodity === 'Propane';
-  const map = isElec ? moMaps.elecByMo : isGas ? moMaps.gasByMo : isPropane ? moMaps.propaneByMo : moMaps.waterByMo;
+  // The use of a month is baselineMonthValues(...).use (computations/normalization.js), the ONE owner of the baseline use and cost.
   const out = {};
-  Object.entries(map).forEach(([mo, v]) => {
-    out[mo] = isElec ? v.kwhPredicted : isGas ? v.thermsPredicted : isPropane ? v.gallons : v.kgal;
-  });
+  for (let mo = 0; mo < 12; mo++) {
+    const v = baselineMonthValues(moMaps, mo, null);
+    if (v) out[mo] = v.use;
+  }
   return out;
 }
 
@@ -305,6 +303,44 @@ function freezeContractBaseline(m, bills, incl, weatherByYm) {
   }
   if (freezeContractKwBaseline(m, bills, incl, weatherByYm)) wrote = true;
   if (completeContractBaselineRecord(m, bills, incl, weatherByYm)) wrote = true;
+  if (completeContractBaselineRates(m, bills, incl)) wrote = true;
+  return wrote;
+}
+
+/* completeContractBaselineRates(m, bills, incl) - gives a stored record the month fields the baseline cost needs, for a record
+   frozen before they existed (Matt 2026-12-01, cost rule decisions/2026-12-01-baseline-cost-per-charge.md): electric kwRateTotal
+   (the total actual kW rate of the month), gas energyCost (the per-therm dollars), propane rateYear (the baseline-year $/gal),
+   water kgalDate (the date-normalized use, no weather fit). The values come from the baseline-year bills, through the same
+   buildMoMap that wrote the record. It only ADDS a missing field: no stored kWh, therm, gallon, kW or cost value is touched, and a
+   field that is there is never replaced. Same precedent as freezeContractKwBaseline. The record that is current (same frozenAt) in
+   the history gets the same fields. Returns true when it wrote. */
+function completeContractBaselineRates(m, bills, incl) {
+  const fz = getContractFrozenBaseline(m);
+  if (!fz || !bills || !bills.length) return false;
+  const NEED = { elecByMo: ['kwRateTotal', 'otherCost', 'otherCostAsBilled'], gasByMo: ['energyCost', 'otherCost', 'otherCostAsBilled'], propaneByMo: ['rateYear'], waterByMo: ['kgalDate'] };
+  const maps = [fz.moMapWx, fz.moMap].filter(Boolean);
+  const hist = (fz.history || []).filter((v) => v.frozenAt === fz.frozenAt);
+  hist.forEach((v) => [v.moMapWx, v.moMap].filter(Boolean).forEach((x) => maps.push(x)));
+  const lacks = (map) =>
+    Object.keys(NEED).some((k) => Object.keys(map[k] || {}).some((mo) => map[k][mo] && NEED[k].some((f) => map[k][mo][f] == null)));
+  if (!maps.some(lacks)) return false;
+  const plain = getNormRows(m, bills, incl, null).filter((r) => fz.months.includes(r.ym));
+  if (!plain.length) return false;
+  const live = buildMoMap(m, plain, bills, incl, true);
+  let wrote = false;
+  maps.forEach((map) =>
+    Object.keys(NEED).forEach((k) =>
+      Object.keys(map[k] || {}).forEach((mo) => {
+        const src = (live[k] || {})[mo];
+        NEED[k].forEach((f) => {
+          if (map[k][mo] && map[k][mo][f] == null && src && src[f] != null) {
+            map[k][mo][f] = src[f];
+            wrote = true;
+          }
+        });
+      }),
+    ),
+  );
   return wrote;
 }
 
@@ -428,24 +464,29 @@ function buildContractBaselineVersion(m, bills, incl, weatherByYm) {
 }
 
 /* contractBaselineMonthValues(rec, mo) - the ONE reading of what a baseline record (or history version) holds for a calendar month
-   (mo 0-11): { use, kw, cost } = kWh / therms / gallons / kgal, the baseline kW (Actual basis, the fit at the baseline weather for an
-   electric meter with a stored kW part) and the cost. The Update baseline warning and the Baseline history table both read it. */
-function contractBaselineMonthValues(rec, mo) {
+   (mo 0-11): the baseline of that meter-month = baselineMonthValues (computations/normalization.js, the owner): use (kWh / therms /
+   gallons / kgal, weather- and date-normalized), kw (the baseline Actual kW: the stored fit of the month), cost (the cost rule of
+   2026-12-01) and its parts (energyCost, kwCost, otherCost). billedUse and billedCost are the whole bills placed in the month, kept in
+   the record as the inputs of the baseline; they are not the baseline. The Update baseline warning, the Baseline history table and the
+   Baseline calculation view read it. */
+function contractBaselineMonthValues(rec, mo, basis) {
   const map = rec.moMapWx || rec.moMap || {};
-  const e = (map.elecByMo || {})[mo] || {};
-  const g = (map.gasByMo || {})[mo] || {};
-  const w = (map.waterByMo || {})[mo] || {};
-  const p = (map.propaneByMo || {})[mo] || {};
-  const mm = String(mo + 1).padStart(2, '0');
-  const fitKw = rec.kw && rec.kw.actualByCalMo ? rec.kw.actualByCalMo[mm] : null;
+  const fitKw = rec.kw && rec.kw.actualByCalMo ? rec.kw.actualByCalMo[String(mo + 1).padStart(2, '0')] : null;
+  const v = baselineMonthValues(map, mo, fitKw, basis);
+  const e = (map.elecByMo || {})[mo];
+  const g = (map.gasByMo || {})[mo];
+  const p = (map.propaneByMo || {})[mo];
+  const w = (map.waterByMo || {})[mo];
+  if (!v) return { use: null, kw: null, cost: null, billedUse: null, billedCost: null };
   return {
-    use: e.kwh != null ? e.kwh : g.therms != null ? g.therms : p.gallons != null ? p.gallons : w.kgal,
-    kw: fitKw != null ? fitKw : e.demandKW != null ? e.demandKW : e.billedKW,
-    cost: e.totalCost != null ? e.totalCost : g.cost != null ? g.cost : p.cost != null ? p.cost : w.cost,
-    // usePredicted = the baseline-year model value (weather- and date-normalized use) that getMeterSavings compares to the
-    // actual use (baselineUsageByCalMo reads the same fields); costPredicted = the date-prorated bill cost (electric only).
-    usePredicted: e.kwhPredicted != null ? e.kwhPredicted : g.thermsPredicted != null ? g.thermsPredicted : p.gallons != null ? p.gallons : w.kgal,
-    costPredicted: e.totalCostPredicted != null ? e.totalCostPredicted : null,
+    use: v.use,
+    kw: e ? v.kw : null,
+    cost: v.cost,
+    energyCost: v.energyCost,
+    kwCost: v.kwCost,
+    otherCost: v.otherCost,
+    billedUse: e ? e.kwh : g ? g.therms : p ? p.gallons : w ? w.kgal : null,
+    billedCost: e ? e.totalCost : g ? g.cost : p ? p.cost : w ? w.cost : null,
   };
 }
 
@@ -566,8 +607,11 @@ function freezeContractBaselines() {
         const fzBefore = getContractFrozenBaseline(m);
         const hadKw = !!(fzBefore && fzBefore.kw && fzBefore.kw.normByYm);
         const hadHistory = !!(fzBefore && fzBefore.history && fzBefore.history.length);
-        if (fzBefore && hadHistory && (m.commodity !== 'Electric' || hadKw)) return;
         const bills = (m.bills || []).slice().sort((x, y) => String(x.start).localeCompare(String(y.start)));
+        if (fzBefore && hadHistory && (m.commodity !== 'Electric' || hadKw)) {
+          if (completeContractBaselineRates(m, bills, m.inclusive !== false)) n++;
+          return;
+        }
         getMeterSavings(m, bills, m.inclusive !== false, p.id, b.id);
         const fzAfter = getContractFrozenBaseline(m);
         if (

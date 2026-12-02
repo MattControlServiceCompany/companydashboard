@@ -75,6 +75,7 @@ const stubs = [
   'var udSelProjId = null;',
   'function getUDProj(){ return {}; }',
   'function isCalcCommodity(){ return true; }',
+  'function getWeatherForBuilding(){ return { byYm: null, cache: [], zip: "" }; }',
   // meter.baselineInclude no longer exists (Customer/Multi-Project, BLOCKER 1 fix) —
   // _udMeterBaselineForAllBldgs now calls isBaselineExcluded(pid, meterId) instead.
   // Stub reads the same per-meter exclusion set the fixture below used to encode via

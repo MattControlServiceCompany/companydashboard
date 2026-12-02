@@ -35,93 +35,18 @@ function _rptUnit(s) {
   return '<span style="text-transform:none">' + s + '</span>';
 }
 
-// _rptBillAmount(bill, commodity) - the ONE dollar amount of a bill in a report: the ENERGY CHARGES of the bill, the same
-// basis as the baseline cost and as the presented Q1 and Q2 reports (Matt, 2026-11-08). Electric: kWh dollars + billed kW
-// dollars + facilities dollars (getBillKwhCost, getBillKwCost, getBillFacKWCost). Gas: the gas charge (getBillGasCost).
-// Propane: the delivered cost (the bill total; a delivery has no other charge). Customer charge, fees and tax are never
-// in it. Actual cost on every page (Building Performance, Financial Summary, the fuel detail pages, the meter tables,
-// Appendix D) is the sum of this value over the bills of the period.
-function _rptBillAmount(bill, commodity) {
-  if (!bill) return 0;
-  if (commodity === 'Electric') return getBillKwhCost(bill) + getBillKwCost(bill) + getBillFacKWCost(bill);
-  if (commodity === 'Gas') return getBillGasCost(bill);
-  return parseFloat(bill.totalCost) || parseFloat(bill.cost) || 0;
+// _rptBillAmount(bill, commodity) - the ONE dollar amount of a bill in a report, on the same charges as the baseline cost (Matt,
+// 2026-12-01): energy + kW + the charges that do not depend on use, as billed (getBillChargesCost, computations/normalization.js).
+// Actual cost on every page (Building Performance, Financial Summary, the fuel detail pages, the meter tables, Appendix D) is
+// the sum of this value over the bills of the period. A report presented before 2026-12-01 priced the actual cost on the energy
+// charges only; its saved figures are frozen (en_presented_savings) and are not re-priced.
+function _rptBillAmount(bill, commodity, basis) {
+  return getBillChargesCost(bill, commodity, basis); // computations/normalization.js: the same charges as the baseline cost
 }
 
-// _rptBaselineBillCostByCalMo(m, bills, blMonths) - the baseline cost of each calendar month (0-11) of an electric or gas
-// meter: the sum of _rptBillAmount over the baseline-year bills of that month (billMonth, the one month rule), averaged
-// over the baseline years that hold the month. Same charge set as the actual cost, so baseline and actual compare like for
-// like (Matt, 2026-11-08). The stored baseline (contractFrozen) is never read for cost and never written.
-function _rptBaselineBillCostByCalMo(m, bills, blMonths) {
-  var sum = {},
-    cnt = {};
-  (blMonths || []).forEach(function (ym) {
-    var mo = parseInt(ym.split('-')[1], 10) - 1;
-    cnt[mo] = (cnt[mo] || 0) + 1;
-    sum[mo] =
-      (sum[mo] || 0) +
-      (bills || [])
-        .filter(function (b) {
-          return billMonth(b, bills) === ym;
-        })
-        .reduce(function (s, b) {
-          return s + _rptBillAmount(b, m.commodity);
-        }, 0);
-  });
-  var out = {};
-  Object.keys(sum).forEach(function (mo) {
-    out[mo] = sum[mo] / cnt[mo];
-  });
-  return out;
-}
-
-// _rptBaselineCostOfRow(m, bills, blMonths, row, ym) - the baseline cost of one report month of a meter: the baseline use of
-// the month (row = its getMeterSavings row: expUsage, blExpKW) at the baseline-year rate of the same calendar month
-// (getMonthBillRate over the baseline-year bills of that month). Electric adds baseline kW x the baseline-year kW rate on the
-// total actual kW rate (getMonthBillRate 'kwTotal'), so it prices the same kW the savings compare. A month with no rate of its own
-// uses the rate of the whole baseline year. Display only: the savings never read it, and the baseline-year bill amounts are
-// never used (Matt, 2026-11-09: "We should not be looking at the 2025 bills actual cost ever").
-function _rptBaselineCostOfRow(m, bills, blMonths, row, ym) {
-  var mo = ym.split('-')[1];
-  var blYms = (blMonths || []).filter(function (x) {
-    return x.split('-')[1] === mo;
-  });
-  var inMonths = function (yms) {
-    return (bills || []).filter(function (b) {
-      return yms.indexOf(billMonth(b, bills)) >= 0;
-    });
-  };
-  var moBills = inMonths(blYms);
-  var yrBills = inMonths(blMonths || []);
-  var rateOf = function (type) {
-    return getMonthBillRate(moBills, type) || getMonthBillRate(yrBills, type) || 0;
-  };
-  var use = row.expUsage || 0;
-  if (m.commodity === 'Electric') return use * rateOf('kwh') + (row.blExpKW || 0) * rateOf('kwTotal');
-  if (m.commodity === 'Gas') return use * rateOf('gas');
-  if (m.commodity === 'Propane') return use * rateOf('propane');
-  return 0;
-}
-
-// _rptPropaneBlCostMap(pM, bills, blMonths) - the baseline month map of a propane meter with a price on every month that has
-// gallons (display only; the savings never read it). The baseline gallons of a month can come from the delivery spread or the
-// weather fit with no delivery cost in that month, so the cost reads $0. Such a month is priced at the all-in $/gal of the
-// baseline-year deliveries (getMonthBillRate, usage-weighted: whole delivered cost / gallons), cost = gallons x rate. A month
-// that has a cost keeps it. The input map is not changed (a contract baseline is stored once and is never written).
-// With no priced delivery in the baseline year, no rate exists and the map is returned as is.
-function _rptPropaneBlCostMap(pM, bills, blMonths) {
-  var blBills = (bills || []).filter(function (b) {
-    return (blMonths || []).indexOf(billMonth(b, bills)) >= 0;
-  });
-  var rate = getMonthBillRate(blBills, 'propane');
-  if (!(rate > 0)) return pM;
-  var out = {};
-  Object.keys(pM || {}).forEach(function (k) {
-    var v = pM[k];
-    out[k] = v && v.gallons > 0 && !(v.cost > 0) ? Object.assign({}, v, { cost: v.gallons * rate }) : v;
-  });
-  return out;
-}
+// The baseline cost and use of a meter-month are NOT figured here. They are read from getMeterBaselineMonths / getMeterBaselineMap
+// (computations/normalization.js, baselineMonthValues): the stored, weather- and date-normalized baseline use and cost (Matt 2026-12-01).
+// The helpers that priced the baseline here (_rptBaselineBillCostByCalMo, _rptBaselineCostOfRow, _rptPropaneBlCostMap) are removed.
 
 // -----------------------------------------------------------------------
 // collectReportData(projId, buildingIds, reportDateStr, reportType, selectedPeriod, meterIds)
@@ -139,6 +64,7 @@ function _rptPropaneBlCostMap(pM, bills, blMonths) {
 function collectReportData(projId, buildingIds, reportDateStr, reportType, selectedPeriod, meterIds) {
   const p = projects.find((x) => x.id === projId);
   if (!p) return null;
+  const costBasis = getProjectCostBasis(projId); // the project setting "Bill credits in cost": 'fixed' or 'billed' (computations/normalization.js)
   // WP-29: a shared-savings project without a CSC share cannot make a client document.
   const _contract = getProjectContract(p);
   if (_contract.needsPct) {
@@ -337,7 +263,7 @@ function collectReportData(projId, buildingIds, reportDateStr, reportType, selec
   }
 
   // --- Baseline costs from single source of truth ---
-  const baselineMoMap = aggBaseMoMapForBldgs(bldgs);
+  const baselineMoMap = aggBaseMoMapForBldgs(bldgs, costBasis, projId);
 
   // --- Per-building data ---
   const totalSqft = bldgs.reduce((s, b) => s + parseInt(b.sqft || 0), 0);
@@ -385,7 +311,7 @@ function collectReportData(projId, buildingIds, reportDateStr, reportType, selec
         kw: getBillSavingsKw(bill),
         therms: m.commodity === 'Gas' ? resolveGasUsageTherms(bill) : 0,
         gallons: parseFloat(bill.gallonsDelivered) || 0,
-        amount: _rptBillAmount(bill, m.commodity),
+        amount: _rptBillAmount(bill, m.commodity, costBasis),
         billDate: bill.billDate || bill.end || '',
         pdfKey: bill.pdfKey || null,
         // Estimated rows (feat/estimate-missing-period, 2026-09-25): pass through so
@@ -447,8 +373,7 @@ function collectReportData(projId, buildingIds, reportDateStr, reportType, selec
       commoditySet.add(m.commodity);
       const blRows = allRows.filter((r) => bl.months.includes(r.ym));
       const _blMaps = buildMoMap(m, blRows, bills, incl);
-      const { elecByMo: eM, gasByMo: gM, waterByMo: wM } = _blMaps;
-      const pM = m.commodity === 'Propane' ? _rptPropaneBlCostMap(_blMaps.propaneByMo, bills, bl.months) : _blMaps.propaneByMo;
+      const { elecByMo: eM, gasByMo: gM, waterByMo: wM, propaneByMo: pM } = _blMaps;
 
       const isElec = m.commodity === 'Electric';
       const isPropane = m.commodity === 'Propane';
@@ -489,10 +414,14 @@ function collectReportData(projId, buildingIds, reportDateStr, reportType, selec
       meterSav.rows.forEach((row) => {
         meterRowByYM[row.ym] = row;
       });
-      // Baseline cost of a month (display only; the savings never read it): the baseline use of the month (the same row the
-      // savings use) at the baseline-year rates of the same calendar month (_rptBaselineCostOfRow). Never the baseline-year bill
-      // amounts (Matt, 2026-11-09).
-      const blCostOf = (ym) => _rptBaselineCostOfRow(m, bills, bl.months, meterRowByYM[ym] || {}, ym);
+      // Baseline cost of a month (display only; the savings never read it): the stored baseline cost of the calendar month, the one
+      // owner getMeterBaselineMonths (computations/normalization.js): normalized use x the baseline month's energy rate + the baseline
+      // Actual kW x its total kW rate + the charges that do not depend on use, as billed (Matt, 2026-12-01).
+      const _blBase = getMeterBaselineMonths(m, bills, incl, costBasis, getWeatherForBuilding(projId, b.id).byYm);
+      const blCostOf = (ym) => {
+        const v = _blBase && _blBase.byMo[parseInt(ym.slice(5, 7), 10) - 1];
+        return v ? v.cost : 0;
+      };
 
       // Process post-baseline rows within the reporting period
       postRows.forEach((r) => {
@@ -524,7 +453,7 @@ function collectReportData(projId, buildingIds, reportDateStr, reportType, selec
           const actBilKW = bfr.length ? _savRow.bilKW || 0 : 0;
           const blExpKW = _savRow.blExpKW || 0;
           // Actual cost of the month = the energy charges of its bills (_rptBillAmount).
-          const billedAmt = bfr.reduce((s, b2) => s + _rptBillAmount(b2, 'Electric'), 0);
+          const billedAmt = bfr.reduce((s, b2) => s + _rptBillAmount(b2, 'Electric', costBasis), 0);
 
           // Always populate monthly map (full year for charts)
           if (!elecMonthly[r.ym])
@@ -571,7 +500,7 @@ function collectReportData(projId, buildingIds, reportDateStr, reportType, selec
           }
         } else {
           const actTherms = actUsage;
-          const actThermCost = bfr.reduce((s, b2) => s + _rptBillAmount(b2, 'Gas'), 0); // the gas charges
+          const actThermCost = bfr.reduce((s, b2) => s + _rptBillAmount(b2, 'Gas', costBasis), 0); // the gas charges
 
           // Always populate monthly map (full year for charts)
           if (!gasMonthly[r.ym]) gasMonthly[r.ym] = { bl: 0, cur: 0, blCost: 0, curCost: 0, savings: 0, formulaSav: 0 };
@@ -971,10 +900,12 @@ function collectReportData(projId, buildingIds, reportDateStr, reportType, selec
       if (!bl || !bl.months || bl.months.length < 3) return;
       bl.months.forEach((ym) => _blMonthsSet.add(ym));
       const blR = allRows.filter((r) => bl.months.includes(r.ym));
-      const maps = buildMoMap(m, blR, bills, incl);
+      // The Baseline Data table prints the baseline: getMeterBaselineMap puts the baseline use, kW and cost (baselineMonthValues) in the
+      // fields the table reads.
+      const maps = getMeterBaselineMap(m, buildMoMap(m, blR, bills, incl), costBasis);
       if (m.commodity === 'Electric') Object.assign(bd.baselineMaps.elecByMo, maps.elecByMo);
       else if (m.commodity === 'Gas') Object.assign(bd.baselineMaps.gasByMo, maps.gasByMo);
-      else if (m.commodity === 'Propane') Object.assign(bd.baselineMaps.propaneByMo, _rptPropaneBlCostMap(maps.propaneByMo, bills, bl.months));
+      else if (m.commodity === 'Propane') Object.assign(bd.baselineMaps.propaneByMo, maps.propaneByMo);
       else if (m.commodity === 'Water') Object.assign(bd.baselineMaps.waterByMo, maps.waterByMo);
       blR.forEach((r) => {
         const typed = bills.some((bl2) => billMonth(bl2, bills) === r.ym && !billHasPdf(bl2));
@@ -1128,6 +1059,7 @@ function collectReportData(projId, buildingIds, reportDateStr, reportType, selec
 
   // --- Assemble final object ---
   var _reportData = {
+    costBasis: costBasis, // the project setting "Bill credits in cost" ('fixed' or 'billed'); the cost labels state it (getCostBasisLabel)
     project: {
       id: p.id,
       name: p.name,
@@ -3000,8 +2932,8 @@ function _rptQTerms(d) {
     eui: 'Energy use intensity (EUI) is the energy use in kBtu per square foot. A quarterly EUI covers only the quarter and is not annualized. For Site EUI, the baseline uses the weather-model use at the ' + ((d.period && d.period.year ? d.period.year : 0) - 1) + ' weather and the actual uses the billed use.',
     units: 'The unit kWh is electricity use, kW is electricity demand, a therm is 100,000 Btu of natural gas, and gal is a gallon of propane delivered. kBtu/ft&sup2; is a thousand Btu for each square foot of floor area.',
     setPoint: 'A set point is the temperature the control system holds in a space. Acct# is the account number of the utility meter on the bill.',
-    baselineCost: 'Baseline cost is the baseline use and kW at the rates of the same months of ' + ((d.period && d.period.year ? d.period.year : 0) - 1) + '.',
-    actualCost: 'Actual cost is the same sum for ' + (d.period && d.period.year ? d.period.year : 0) + '.',
+    baselineCost: 'Baseline cost is the baseline use and kW at the rates of the same months of ' + ((d.period && d.period.year ? d.period.year : 0) - 1) + '. Cost counts ' + (d.costBasis === 'billed' ? 'every charge on the bill, franchise fee and adjustment lines included (as billed).' : 'energy, kW and fixed charges; the franchise fee and solar or fuel adjustment lines are left out.'),
+    actualCost: 'Actual cost is the same sum for ' + (d.period && d.period.year ? d.period.year : 0) + ', on the same charges (' + getCostBasisLabel(d.costBasis) + ').',
     targetCost: 'Target cost is baseline cost less the allocated target.',
     belowTarget: 'Below Target means the savings measured are below the allocated target.',
     negative: 'A negative value means the actual use cost more than the baseline use, both at the rates of the month reported.',
@@ -4211,7 +4143,7 @@ function _rptQMonthChartSVG(panels, colors) {
 
 // Electric, gas and propane detail pages (quarterly layout): a chart of the months and a table by building.
 // Savings are the building parts the other pages print (f.parts). Actual cost = the utility bill amounts of the
-// building and fuel (the amounts the bills table prints). Baseline cost = baseline use at the baseline-year rates (_rptBaselineCostOfRow).
+// building and fuel (the amounts the bills table prints). Baseline cost = the stored baseline cost of the meter-month (getMeterBaselineMonths).
 // _rptQFuelDetailPages(n, d, f, kind): the Use Detail section of one fuel ('electric', 'gas', 'propane'): the chart and the
 // by-building table, then the table of its meters (each named by _rptMeterLabel). The meter table goes on a second page when
 // it does not fit under the first table (_rptQBodyFits). Returns { html, pageCount }.

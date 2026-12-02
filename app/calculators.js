@@ -639,44 +639,39 @@ function _hvlGasHeatShare(projId, bldgId) {
   return { pct: fallbackPct, source: 'default', totalGas, heatingTherms: totalGas * (fallbackPct / 100) };
 }
 
-// _bdBaselineEnergyCost(projId, b) - the baseline cost of each calendar month (0-11) by fuel, ENERGY CHARGES only: the same
-// charge set as the actual cost of a report (_rptBillAmount in app/report-engine.js: electricity = kWh + billed kW + facilities
-// kW dollars, gas = gas charge, propane = delivery cost, a baseline month with gallons and no cost priced at the baseline-year
-// $/gal). Summed over the meters the baseline includes. The report's Building Baseline Data page reads it (opts.report).
+// _bdBaselineEnergyCost(projId, b) - the baseline cost of each calendar month (0-11) by fuel: the stored baseline cost of the meter-month
+// (getMeterBaselineMonths, computations/normalization.js, the one owner; Matt 2026-12-01): normalized use x the baseline month's energy
+// rate + the baseline Actual kW x its total kW rate + the charges that do not depend on use, as billed. Summed over the meters the
+// baseline includes. The Baseline Data table here and in the report reads it.
 function _bdBaselineEnergyCost(projId, b) {
   const out = { elec: {}, gas: {}, propane: {} };
   const meters = ((b && b.meters) || []).filter(
     (m) => !(projId && typeof isBaselineExcluded === 'function' && isBaselineExcluded(projId, m.id)),
   );
-  const wx = typeof getWeatherForBuilding === 'function' && projId ? getWeatherForBuilding(projId, b.id).byYm : {};
   meters.forEach((m) => {
     const months = (m.baseline && m.baseline.months) || [];
     if (months.length < 3) return;
-    let byMo;
-    if (m.commodity === 'Electric' || m.commodity === 'Gas') {
-      byMo = _rptBaselineBillCostByCalMo(m, m.bills || [], months);
-    } else if (m.commodity === 'Propane') {
-      const pm = _rptPropaneBlCostMap(_hvlMeterMoMap(m, wx).map.propaneByMo || {}, m.bills || [], months);
-      byMo = {};
-      Object.keys(pm).forEach((mo) => (byMo[mo] = pm[mo].cost || 0));
-    } else return;
-    const dst = m.commodity === 'Electric' ? out.elec : m.commodity === 'Gas' ? out.gas : out.propane;
-    Object.keys(byMo).forEach((mo) => (dst[mo] = (dst[mo] || 0) + byMo[mo]));
+    const dst = m.commodity === 'Electric' ? out.elec : m.commodity === 'Gas' ? out.gas : m.commodity === 'Propane' ? out.propane : null;
+    if (!dst) return;
+    const bills = (m.bills || []).slice().sort((a, c) => _parseISO(a.start) - _parseISO(c.start));
+    const base = getMeterBaselineMonths(m, bills, m.inclusive !== false, getProjectCostBasis(projId), getWeatherForBuilding(projId, b.id).byYm);
+    if (!base) return;
+    Object.keys(base.byMo).forEach((mo) => (dst[mo] = (dst[mo] || 0) + base.byMo[mo].cost));
   });
   return out;
 }
 
-// opts.report (the quarterly report): costs are energy charges only (_bdBaselineEnergyCost) and a usage cell shows its value
-// (0 included) when its month has a cost, so no dash stands beside a number.
+// opts.report (the quarterly report): a usage cell shows its value (0 included) when its month has a cost, so no dash stands beside a
+// number. Costs are the baseline cost of the meter-months (_bdBaselineEnergyCost) on the page and in the report.
 function _buildBaselineDataHtml(b, projId, opts) {
   if (!b) return '';
   const sqft = parseInt(b.sqft) || 0;
   const { elecM, gasM, propaneM, eByMo, gByMo, pByMo } = _hvlMonthlyBaseline(projId, b);
   const rpt = !!(opts && opts.report);
-  const ec = rpt ? _bdBaselineEnergyCost(projId, b) : null;
-  const elecCostOf = (i) => (ec ? ec.elec[i] || 0 : (eByMo[i] || {}).totalCost || 0);
-  const gasCostOf = (i) => (ec ? ec.gas[i] || 0 : (gByMo[i] || {}).cost || 0);
-  const propCostOf = (i) => (ec ? ec.propane[i] || 0 : (pByMo[i] || {}).cost || 0);
+  const ec = _bdBaselineEnergyCost(projId, b); // the baseline cost of the meter-months, report or page
+  const elecCostOf = (i) => ec.elec[i] || 0;
+  const gasCostOf = (i) => ec.gas[i] || 0;
+  const propCostOf = (i) => ec.propane[i] || 0;
   const numOrZero = (v, cost, txt) => (v ? txt : rpt && cost > 0 ? '0' : '—');
 
   // Detect whether Billed kW / Facilities kW data exists

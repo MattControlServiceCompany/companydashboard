@@ -492,6 +492,7 @@ for (let mo = 0; mo < 12; mo++) {
     billedKW: kw,
     kwhCost,
     kwCost,
+    customerCharge,
     totalCost: +(kwhCost + kwCost + customerCharge).toFixed(2),
   });
   const therms = thermsByMo[mo];
@@ -503,6 +504,7 @@ for (let mo = 0; mo < 12; mo++) {
     end,
     therms,
     gasCharge,
+    customerCharge: gCustCharge,
     totalCost: +(gasCharge + gCustCharge).toFixed(2),
   });
 }

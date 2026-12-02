@@ -42,7 +42,7 @@ function monthlyBills(kwhOrTherms, isElec) {
       if (isElec) {
         b.kwh = usage;
         b.demandKW = 50;
-        // 2026-11-08: the bill total holds energy lines and other lines; the report cost is the energy lines only
+        // 2026-11-08: the bill total holds energy lines and other lines; the report cost is all the charges as billed (2026-12-01, the same charges as the baseline cost)
         b.onPeakCost = usage * 0.06;
         b.customerCharge = usage * 0.04;
       } else {
@@ -599,7 +599,7 @@ console.log('\n--- 13. model fit, wording, entered months, allocated target ---'
   const reSrc = fs.readFileSync(path.join(REPO, 'app/report-engine.js'), 'utf8');
   // Baseline cost = baseline use at the baseline-year rates, never the baseline-year bill amounts (Matt, 2026-11-09)
   const _crd = reSrc.slice(reSrc.indexOf('function collectReportData'), reSrc.indexOf('function collectReportData') + 40000);
-  assert(/blCostOf = \(ym\) => _rptBaselineCostOfRow\(/.test(_crd) && !/_rptBaselineBillCostByCalMo\(/.test(_crd), 'report baseline cost is _rptBaselineCostOfRow (baseline use x baseline-year rate), never the baseline-year bill amounts');
+  assert(/getMeterBaselineMonths\(m, bills, incl(, costBasis(, getWeatherForBuilding\(projId, b\.id\)\.byYm)?)?\)/.test(_crd) && !/_rptBaselineBillCostByCalMo\(|_rptBaselineCostOfRow\(/.test(_crd), 'report baseline cost is the stored baseline cost of the meter-month (getMeterBaselineMonths), never the baseline-year bill amounts');
   ['weather normalized', 'Savings target', 'Saved, below target', "'Met target'", 'Savings if remaining targets are met'].forEach((w) =>
     assert(reSrc.indexOf(w) < 0, 'report-engine.js no longer contains "' + w + '"'),
   );
@@ -673,9 +673,9 @@ console.log('\n--- 14. rounding, actual cost on every page, meter names, kW sepa
   const sumTotals = q3.buildings.reduce((s, b) => s + b.curCost, 0);
   assert(Math.abs(q3.totals.curCost - sumTotals) < 1e-6, 'the site actual cost = the sum of the buildings (' + q3.totals.curCost.toFixed(2) + ')');
   const bl1 = run(ctx, '_rptBillAmount');
-  assert(Math.abs(bl1({ totalCost: 100, onPeakCost: 60, customerCharge: 30, franchiseFee: 10 }, 'Electric') - 60) < 1e-9, 'electric: energy lines only (60 of a 100 bill)');
-  assert(Math.abs(bl1({ totalCost: 100, demandCharge: 20, onPeakCost: 50, facilitiesCharge: 5, customerCharge: 25 }, 'Electric') - 75) < 1e-9, 'electric: kWh + billed kW + facilities dollars (75)');
-  assert(Math.abs(bl1({ totalCost: 100, gasCharge: 70, therms: 50 }, 'Gas') - 70) < 1e-9, 'gas: the gas charge (70 of a 100 bill)');
+  assert(Math.abs(bl1({ totalCost: 100, onPeakCost: 60, customerCharge: 30, franchiseFee: 10 }, 'Electric') - 90) < 1e-9, 'electric: energy 60 + customer charge 30 = 90; the franchise fee (10) is not in it (Matt 2026-12-01)');
+  assert(Math.abs(bl1({ totalCost: 100, demandCharge: 20, onPeakCost: 50, facilitiesCharge: 5, customerCharge: 25 }, 'Electric') - 100) < 1e-9, 'electric: kWh + billed kW + facilities dollars + the charges that do not depend on use = the bill total (100)');
+  assert(Math.abs(bl1({ totalCost: 90, gasCharge: 70, customerCharge: 30, fuelAdjustment: -10, therms: 50 }, 'Gas') - 100) < 1e-9, 'gas: the gas charge 70 + the customer charge 30 = 100; the fuel credit (-10) is not in it');
   assert(bl1({ totalCost: 200, gallonsDelivered: 100 }, 'Propane') === 200, 'propane: the delivered cost');
   // the meter pages print the same energy-charge amounts: per building and commodity, the meter amounts add to the page 3 value
   const fq2 = run(ctx, '_rptQFacts')(q3);
@@ -702,14 +702,12 @@ console.log('\n--- 14. rounding, actual cost on every page, meter names, kW sepa
   const blHtml = run(ctx, '(function(){ return _buildBaselineDataHtml(getUDBldg(' + PROJ + ", 'bB'), " + PROJ + '); })')();
   assert(/>3,600\.0</.test(blHtml) && !/>3600\.0</.test(blHtml), 'Baseline Data: the kW total prints 3,600.0');
   // 13e. a propane baseline month with gallons and no cost is priced at the all-in $/gal of the baseline-year deliveries
-  const blBills = propaneBills();
-  const map = { 0: { gallons: 100, cost: 50 }, 6: { gallons: 20, cost: 0 }, 7: { gallons: 0, cost: 0 } };
-  const priced = run(ctx, '_rptPropaneBlCostMap')(map, blBills, BL_MONTHS);
-  assert(Math.abs(priced[6].cost - 40) < 1e-9, 'propane baseline: 20 gal x $2.00 = $40 (' + priced[6].cost + ')');
-  assert(priced[0].cost === 50 && priced[7].cost === 0, 'a month with a cost keeps it; a month with no gallons stays $0');
-  assert(map[6].cost === 0, 'the stored baseline map is not changed');
-  const none = run(ctx, '_rptPropaneBlCostMap')(map, [{ id: 'x', start: '2024-03-01', end: '2024-03-01', gallonsDelivered: 50 }], BL_MONTHS);
-  assert(none === map, 'no priced delivery in the baseline year: no rate is made up, the map is unchanged');
+  // the owner (baselineMonthValues): a propane month with gallons and no cost is priced at the baseline-year all-in $/gal (rateYear)
+  const pm = { propaneByMo: { 0: { gallons: 100, cost: 50, rateYear: 2 }, 6: { gallons: 20, cost: 0, rateYear: 2 }, 7: { gallons: 0, cost: 0, rateYear: 2 } } };
+  const pv = run(ctx, 'baselineMonthValues')(pm, 6, null);
+  assert(Math.abs(pv.cost - 40) < 1e-9, 'propane baseline: 20 gal x $2.00 = $40 (' + pv.cost + ')');
+  assert(run(ctx, 'baselineMonthValues')(pm, 0, null).cost === 50, 'a month with a cost keeps it');
+  assert(pm.propaneByMo[6].cost === 0, 'the stored baseline map is not changed');
 }
 
 
@@ -753,7 +751,10 @@ console.log('\n--- 14. v245 review fixes ---');
   // D6: the report Baseline Data cost is the energy charges (a bill total of 1000 holds 600 of energy lines)
   const blSite = run(ctx, '(function(){ return _buildBaselineDataHtml(getUDBldg(' + PROJ + ", 'bA'), " + PROJ + '); })')();
   const blRep = run(ctx, '(function(){ return _buildBaselineDataHtml(getUDBldg(' + PROJ + ", 'bA'), " + PROJ + ', { report: true }); })')();
-    assert(/\$600\.00</.test(blRep) && !/\$1,000\.00</.test(blRep) && /\$1,000\.00</.test(blSite), 'D6: the report Baseline Data month cost is the energy charges ($600 of a $1,000 bill)');
+  const blOwner = run(ctx, '(function(){ return _bdBaselineEnergyCost(' + PROJ + ", getUDBldg(" + PROJ + ", 'bA')); })")();
+  const blOwnerSum = Object.keys(blOwner.elec).reduce((t, k) => t + blOwner.elec[k], 0) + Object.keys(blOwner.gas).reduce((t, k) => t + blOwner.gas[k], 0);
+  const _dl = (h) => (h.match(/\$[\d,]+\.\d\d/g) || []).join('|');
+  assert(_dl(blRep) === _dl(blSite) && blOwnerSum > 0, 'D6 (Matt 2026-12-01): the report and the page show the same baseline cost of the meter-month (getMeterBaselineMonths), not the baseline-year bill energy charges');
   // L1: dials say what changed
   assert(/Electricity Use Change/i.test(flat) && /Site EUI Change/i.test(flat), 'L1: dial labels are Electricity Use Change and Site EUI Change');
   // L2: electricity is two rows in the Building Summary
@@ -770,12 +771,13 @@ console.log('\n--- 15. Baseline Data average price uses billed usage ---');
   // stub the monthly baseline: billed kWh 1000 (normalized 2000), billed kW 50 (actual kW 40), billed therms 100 (normalized 500)
   run(ctx, 'var _hvlRealMonthly = _hvlMonthlyBaseline; _hvlMonthlyBaseline = function () { return { elecM: {}, gasM: {}, propaneM: null, pByMo: {},' +
     ' eByMo: { 0: { kwh: 1000, kwhPredicted: 2000, demandKW: 40, billedKW: 50, facKW: 0, kwCost: 400, energyCost: 100, totalCost: 500 } },' +
-    ' gByMo: { 0: { therms: 100, thermsPredicted: 500, cost: 80 }, 1: { therms: 0, thermsPredicted: 300, cost: 25 } } }; }');
+    ' gByMo: { 0: { therms: 100, thermsPredicted: 500, cost: 80 }, 1: { therms: 0, thermsPredicted: 300, cost: 25 } } }; }' +
+    '; var _bdRealEc = _bdBaselineEnergyCost; _bdBaselineEnergyCost = function () { return { elec: { 0: 500 }, gas: { 0: 80, 1: 25 }, propane: {} }; }');
   let html = '';
   try {
     html = run(ctx, '(function(){ return _buildBaselineDataHtml({ id: "x", name: "T", sqft: 1000, meters: [] }, ' + PROJ + '); })')();
   } finally {
-    run(ctx, '_hvlMonthlyBaseline = _hvlRealMonthly');
+    run(ctx, '_hvlMonthlyBaseline = _hvlRealMonthly; _bdBaselineEnergyCost = _bdRealEc');
   }
   const rows = (html.match(/<tr[\s\S]*?<\/tr>/g) || []).map((r) => (r.match(/<td[^>]*>([\s\S]*?)<\/td>/g) || []).map((c) => c.replace(/<[^>]+>/g, '').trim()));
   const jan = rows.find((r) => r[0] === 'Jan') || [], feb = rows.find((r) => r[0] === 'Feb') || [], tot = rows.find((r) => r[0] === 'TOTAL') || [];

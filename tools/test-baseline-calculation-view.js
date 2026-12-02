@@ -137,12 +137,14 @@ const eq = (a, e, l) => ok(a === e, l + ': expected ' + JSON.stringify(e) + ', g
                 mo: row.mo,
                 sameUse: row.stored.use === direct.use,
                 sameCost: row.stored.cost === direct.cost,
-                samePred: row.stored.usePredicted === direct.usePredicted,
-                mapUse: e ? e.kwh : g ? g.therms : w ? w.kgal : null,
-                mapPred: e ? e.kwhPredicted : g ? g.thermsPredicted : w ? w.kgal : null,
-                mapCost: e ? e.totalCost : g ? g.cost : w ? w.cost : null,
+                samePred: row.stored.use === direct.use,
+                // the baseline use of a month is the normalized use (Matt 2026-12-01): kwhPredicted / thermsPredicted / kgalDate (water, no weather fit)
+                mapUse: e ? e.kwhPredicted : g ? g.thermsPredicted : w ? (w.kgalDate != null ? w.kgalDate : w.kgal) : null,
+                mapPred: e ? e.kwhPredicted : g ? g.thermsPredicted : w ? (w.kgalDate != null ? w.kgalDate : w.kgal) : null,
+                // the baseline cost comes from the owner baselineMonthValues, never from the billed total
+                mapCost: baselineMonthValues(map, row.mo, fz.kw && fz.kw.actualByCalMo ? fz.kw.actualByCalMo[String(row.mo + 1).padStart(2, '0')] : null).cost,
                 use: row.stored.use,
-                pred: row.stored.usePredicted,
+                pred: row.stored.use,
                 cost: row.stored.cost,
                 modelMatch: row.modelMatch,
                 weatherDriven: mm.weatherDriven,
@@ -233,7 +235,7 @@ const eq = (a, e, l) => ok(a === e, l + ': expected ' + JSON.stringify(e) + ', g
       blCalcState = { open: true, pid: PID, bid: 'bMain', mid: 'mWater', ym: null };
       return renderBaselineCalcPanel();
     }, { PID });
-    ok(/No weather fit is used for this meter type/.test(waterHtml), 'water meter has no weather fit and the view flags the stored value that differs from billed use');
+    ok(/No weather adjustment applies to this meter/.test(waterHtml), 'water meter has no weather fit: the stored baseline use is the date-normalized use of the bills');
     ok(!/HDD fit|CDD fit|Dual fit|Degree days come from/.test(waterHtml), 'water meter shows no weather fit step');
     const sewerHtml = await page.evaluate(({ PID }) => {
       blCalcState = { open: true, pid: PID, bid: 'bNoWx', mid: 'mSewer', ym: null };
@@ -247,6 +249,140 @@ const eq = (a, e, l) => ok(a === e, l + ': expected ' + JSON.stringify(e) + ', g
     }, { PID });
     ok(/CDD fit/.test(elecHtml) && /Actual kW/.test(elecHtml), 'electric meter shows the CDD fit and the kW fit');
     ok(/Savings = \(baseline use/.test(elecHtml), 'electric meter shows the savings link for a chosen month');
+
+    // a meter with NO stored record (in memory only, restored): the view shows the degree days the owner (getMeterBaselineMonths) used, and a bill with no total cost shows "-" and "missing on the bill", never $0.00
+    const unfrozen = await page.evaluate(({ PID }) => {
+      const meter = getUDBldgs(PID).find((x) => x.id === 'bMain').meters.find((x) => x.id === 'mElec');
+      const savedRec = meter.baseline.contractFrozen;
+      const savedBills = meter.bills;
+      delete meter.baseline.contractFrozen;
+      meter.bills = savedBills.map((x) => Object.assign({}, x));
+      const stub = meter.bills.find((x) => x.start === '2025-06-01');
+      delete stub.totalCost;
+      delete stub.demandKW;
+      delete stub.billedKW;
+      try {
+        const wx = getWeatherForBuilding(PID, 'bMain').byYm;
+        const sorted = meter.bills.slice().sort((a, c) => (a.start < c.start ? -1 : 1));
+        const base = getMeterBaselineMonths(meter, sorted, true, 'fixed', wx);
+        const ownerJul = base.rows.find((r) => r.ym === '2025-07');
+        blCalcState = { open: true, pid: PID, bid: 'bMain', mid: 'mElec', ym: null };
+        const html = renderBaselineCalcPanel();
+        const pm = baselineCalcProjectModel(PID);
+        const mm = pm.buildings.find((x) => x.b.id === 'bMain').meters.find((x) => x.effMeter.id === 'mElec');
+        const jul = mm.rows.find((r) => r.mo === 6).perYear.find((p) => p.ym === '2025-07');
+        const noCost = html.match(/missing on the bill/g);
+        return { ownerCdd: ownerJul.cdd, viewCdd: jul.cdd, viewHdd: jul.hdd, ownerHdd: ownerJul.hdd, missing: noCost ? noCost.length : 0, zeroUsd: /\$0\.00\s*<\/td>[^]*?2025-06/.test(html), hasStubRow: html.indexOf('2025-06-01') >= 0 };
+      } finally {
+        meter.baseline.contractFrozen = savedRec;
+        meter.bills = savedBills;
+      }
+    }, { PID });
+    ok(unfrozen.ownerCdd > 0 && unfrozen.viewCdd === unfrozen.ownerCdd && unfrozen.viewHdd === unfrozen.ownerHdd, 'the view shows the degree days the owner used (' + unfrozen.viewCdd + ' vs ' + unfrozen.ownerCdd + ')');
+    ok(unfrozen.missing === 1 && unfrozen.hasStubRow, 'a bill with no total cost shows "missing on the bill" once: ' + unfrozen.missing);
+
+    // no stored record and no stored fit: the view uses the fit the owner used (getMeterBaselineMonths .fit); each month's model value equals the owner's predicted use; step 3 names the fit
+    const liveFit = await page.evaluate(({ PID }) => {
+      const meter = getUDBldgs(PID).find((x) => x.id === 'bMain').meters.find((x) => x.id === 'mElec');
+      const savedRec = meter.baseline.contractFrozen;
+      const savedReg = meter.baseline.reg;
+      delete meter.baseline.contractFrozen;
+      meter.baseline.reg = null;
+      try {
+        const wx = getWeatherForBuilding(PID, 'bMain').byYm;
+        const sorted = meter.bills.slice().sort((a, c) => (a.start < c.start ? -1 : 1));
+        const base = getMeterBaselineMonths(meter, sorted, true, 'fixed', wx);
+        blCalcState = { open: true, pid: PID, bid: 'bMain', mid: 'mElec', ym: null };
+        const html = renderBaselineCalcPanel();
+        const mm = baselineCalcProjectModel(PID).buildings.find((x) => x.b.id === 'bMain').meters.find((x) => x.effMeter.id === 'mElec');
+        const diffs = [];
+        let n = 0;
+        mm.rows.forEach((r) => r.perYear.forEach((p) => {
+          const owner = base.map.elecByMo[r.mo].kwhPredicted;
+          n++;
+          if (p.modelValue == null || Math.abs(p.modelValue - owner) > 0.01) diffs.push([p.ym, p.modelValue, owner]);
+        }));
+        return { hasFit: !!(base.fit && base.fit.cdd), n, diffs, named: /CDD fit/.test(html) && /Intercept/.test(html), noMonthText: /No month has the degree days/.test(html) };
+      } finally {
+        meter.baseline.contractFrozen = savedRec;
+        meter.baseline.reg = savedReg;
+      }
+    }, { PID });
+    ok(liveFit.hasFit && liveFit.n === 12 && liveFit.diffs.length === 0, 'no stored record, no stored fit: every month model value equals the owner predicted use: ' + JSON.stringify(liveFit.diffs.slice(0, 2)));
+    ok(liveFit.named && !liveFit.noMonthText, 'step 3 names the live fit');
+    // the baseline is frozen: with no stored fit, bills after the baseline period change no baseline month (the fit uses the baseline-period rows only)
+    const frozenByLater = await page.evaluate(({ PID }) => {
+      const meter = getUDBldgs(PID).find((x) => x.id === 'bMain').meters.find((x) => x.id === 'mElec');
+      const savedRec = meter.baseline.contractFrozen;
+      const savedReg = meter.baseline.reg;
+      const savedBills = meter.bills;
+      delete meter.baseline.contractFrozen;
+      meter.baseline.reg = null;
+      try {
+        const wx = getWeatherForBuilding(PID, 'bMain').byYm;
+        const run = (bills) => getMeterBaselineMonths(meter, bills.slice().sort((a, c) => (a.start < c.start ? -1 : 1)), true, 'fixed', wx);
+        const before = run(savedBills);
+        const later = savedBills.map((x) => (x.start >= '2026-01-01' ? Object.assign({}, x, { kwh: x.kwh * 3, totalCost: x.totalCost * 3 }) : x));
+        const after = run(later);
+        const fewMonths = meter.baseline.months;
+        meter.baseline.months = fewMonths.slice(0, 2);
+        const few = run(savedBills);
+        meter.baseline.months = fewMonths;
+        let diffs = 0;
+        for (let mo = 0; mo < 12; mo++) if (before.byMo[mo].use !== after.byMo[mo].use || before.byMo[mo].cost !== after.byMo[mo].cost) diffs++;
+        return { diffs, hasFit: !!before.fit, fitSame: JSON.stringify(before.fit) === JSON.stringify(after.fit), fewFit: few ? few.fit : 'none' };
+      } finally {
+        meter.baseline.contractFrozen = savedRec;
+        meter.baseline.reg = savedReg;
+        meter.bills = savedBills;
+      }
+    }, { PID });
+    ok(frozenByLater.hasFit && frozenByLater.fitSame && frozenByLater.diffs === 0, 'no stored fit: post-baseline bills change no baseline month use or cost and not the fit: ' + JSON.stringify(frozenByLater));
+    ok(frozenByLater.fewFit === null || frozenByLater.fewFit === 'none', 'fewer baseline rows than the fit needs: no fit (no fall back to all rows): ' + JSON.stringify(frozenByLater.fewFit));
+    // the expected use of a reporting month is the BASELINE model at that month's weather; more reporting bills do not change it
+    const expected = await page.evaluate(({ PID }) => {
+      const meter = getUDBldgs(PID).find((x) => x.id === 'bMain').meters.find((x) => x.id === 'mElec');
+      const savedRec = meter.baseline.contractFrozen;
+      const savedReg = meter.baseline.reg;
+      const savedBills = meter.bills;
+      delete meter.baseline.contractFrozen;
+      meter.baseline.reg = null;
+      try {
+        const wx = getWeatherForBuilding(PID, 'bMain').byYm;
+        const rowsOf = (bills) => getNormRows(meter, bills.slice().sort((a, c) => (a.start < c.start ? -1 : 1)), true, wx);
+        const rows = rowsOf(savedBills);
+        const fit = computeMeterRegression(rows.filter((r) => r.isBaseline));
+        const reporting = rows.filter((r) => !r.isBaseline && r.regrBaseline != null);
+        const diffs = reporting.filter((r) => Math.abs(r.regrBaseline - regressionBaseline(r, fit, 'Electric', getProjectNormBasis(PID))) > 0.001).map((r) => r.ym);
+        const later = savedBills.map((x) => (x.start >= '2026-01-01' ? Object.assign({}, x, { kwh: x.kwh * 3 }) : x)).concat([{ id: 'extra1', start: '2026-10-01', end: '2026-10-31', kwh: 99999, totalCost: 9999 }]);
+        const rows2 = rowsOf(later);
+        const moved = reporting.filter((r) => { const r2 = rows2.find((x) => x.ym === r.ym); return !r2 || r2.regrBaseline !== r.regrBaseline; }).map((r) => r.ym);
+        return { n: reporting.length, diffs, moved };
+      } finally {
+        meter.baseline.contractFrozen = savedRec;
+        meter.baseline.reg = savedReg;
+        meter.bills = savedBills;
+      }
+    }, { PID });
+    ok(expected.n >= 5 && expected.diffs.length === 0, 'reporting month expected use equals the baseline fit at that month weather (' + expected.n + ' months): ' + JSON.stringify(expected.diffs));
+    ok(expected.moved.length === 0, 'more reporting bills do not change the expected use of any reporting month: ' + JSON.stringify(expected.moved));
+    // a weather meter with no fit at all: step 3 says so
+    const noFit = await page.evaluate(({ PID }) => {
+      const b = getUDBldgs(PID).find((x) => x.id === 'bNoWx');
+      const src = getUDBldgs(PID).find((x) => x.id === 'bMain').meters.find((x) => x.id === 'mElec');
+      const m = { id: 'mNoFit', name: 'mNoFit', commodity: 'Electric', inclusive: true, bills: src.bills.map((x) => Object.assign({}, x, { id: 'nf' + x.id })), baseline: { months: src.baseline.months.slice() } };
+      b.meters.push(m);
+      try {
+        const sorted = m.bills.slice().sort((a, c) => (a.start < c.start ? -1 : 1));
+        const base = getMeterBaselineMonths(m, sorted, true, 'fixed', null);
+        blCalcState = { open: true, pid: PID, bid: 'bNoWx', mid: 'mNoFit', ym: null };
+        const html = renderBaselineCalcPanel();
+        return { fit: base ? base.fit : 'nobase', says: /No weather fit:/.test(html), noMonthText: /No month has the degree days/.test(html), named: /CDD fit|HDD fit|Dual fit/.test(html) };
+      } finally {
+        b.meters.pop();
+      }
+    }, { PID });
+    ok(noFit.noMonthText === false && ((noFit.says && !noFit.named) || (noFit.named && !noFit.says)), 'a meter with or without a fit never shows the old "No month has" text; says: ' + JSON.stringify(noFit));
 
     // a month the user typed (m.baseline.overrides): the stored value is that number; the view says MANUAL OVERRIDE, not MISMATCH (in memory only, restored)
     const overrideHtml = await page.evaluate(({ PID }) => {

@@ -317,7 +317,7 @@ function _pvRenderBldgPerf(b, projId) {
 function _pvRenderProjPerf(bldgs, projId) {
   if (!bldgs || !bldgs.length) return '';
   var MN = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
-  var moBase = aggBaseMoMapForBldgs(bldgs);
+  var moBase = aggBaseMoMapForBldgs(bldgs, getProjectCostBasis(projId), projId);
   var annBase = 0;
   for (var i = 0; i < 12; i++) annBase += moBase[i] || 0;
   if (annBase === 0) return '';
@@ -789,24 +789,21 @@ function egfxRefresh(projId) {
   const moNames = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec'];
 
   // Collect baseline and post-baseline data from all electric and gas meters
-  let blKwh = new Array(12).fill(0),
-    blGas = new Array(12).fill(0),
-    blPropane = new Array(12).fill(0);
-  let blCost = new Array(12).fill(0);
+  // The baseline use and cost per calendar month come from getMeterBaselineMonths (the one owner; see _blCostFromMap below), not from the bills.
   let blYmPerMo = Array.from({ length: 12 }, () => new Set());
   let blYmAll = new Set(); // every actual YM ('YYYY-MM') counted as baseline, for the real first->last month range
   // Year-over-year: collect by year
   let yearData = {}; // {year: {kwh:[12], kw:[12], gas:[12], cost:[12]}}
+  // The year-by-year ACTUAL cost of a bill (the year charts, not the baseline). getBillFacKWCost (computations/rates.js) is the ONE accessor for Facilities kW Cost.
+  // getBillChargesCost (computations/normalization.js): the actual cost on the same charges as the baseline cost.
+  const _costBasis = getProjectCostBasis(projId); // the project setting "Bill credits in cost"
+  const _elecCommodityCost = (bill) => getBillChargesCost(bill, 'Electric', _costBasis);
+  const _gasCommodityCost = (bill) => getBillChargesCost(bill, 'Gas', _costBasis);
+  const _propaneCommodityCost = (bill) => getBillChargesCost(bill, 'Propane', _costBasis);
   let blYears = new Set();
   let bldgYearData = {}; // {bldgName: {year: {kwh:[12], kw:[12], gas:[12], cost:[12]}}}
   // The HVAC End-Use Estimate cards read resolveHvacLoadData (app/calculators.js) — the one
   // per-building monthly reader for the 3-lowest-month baseload split (WP-15). No private sums here.
-
-  // getBillFacKWCost (computations/rates.js) — the ONE accessor for Facilities kW Cost
-  // (2026-09-23 single-source fix); never read bill.facKWCost/facilitiesCharge directly.
-  const _elecCommodityCost = (bill) => getBillKwhCost(bill) + getBillKwCost(bill) + getBillFacKWCost(bill);
-  const _gasCommodityCost = (bill) => parseBillNumber(bill.totalCost) || getBillGasCost(bill) || parseBillNumber(bill.cost) || 0;
-  const _propaneCommodityCost = (bill) => parseBillNumber(bill.totalCost) || parseBillNumber(bill.cost) || 0;
 
   bldgs.forEach((b) => {
     const bName = b.name || 'Unknown';
@@ -840,21 +837,7 @@ function egfxRefresh(projId) {
         const isBaseline = blSet ? ym && blSet.has(ym) : true;
 
         if (isBaseline) {
-          // Baseline data
-          if (isElec) {
-            const _kwhVal = parseFloat(bill.kwh) || parseFloat(bill.usage) || 0;
-            blKwh[mi] += _kwhVal;
-            blCost[mi] += _elecCommodityCost(bill);
-          }
-          if (isGas) {
-            const _gasVal = resolveGasUsageTherms(bill);
-            blGas[mi] += _gasVal;
-          }
-          if (isGas) blCost[mi] += _gasCommodityCost(bill);
-          if (isPropane) {
-            blPropane[mi] += parseFloat(bill.gallonsDelivered) || parseFloat(bill.kwh) || parseFloat(bill.usage) || 0;
-            blCost[mi] += _propaneCommodityCost(bill);
-          }
+          // Baseline months and years only (labels and the baseline test of a month); the baseline use and cost are not summed from bills.
           if (yr) blYears.add(yr);
           if (ym) blYmPerMo[mi].add(ym);
           if (ym) blYmAll.add(ym);
@@ -997,6 +980,7 @@ function egfxRefresh(projId) {
   const _blKwhFromMap = new Array(12).fill(0);
   const _blGasFromMap = new Array(12).fill(0);
   const _blPropaneFromMap = new Array(12).fill(0);
+  const _blCostFromMap = new Array(12).fill(0); // baseline cost per calendar month: getMeterBaselineMonths, the one owner
   const _blKwFromMap = new Array(12).fill(0);
   const _kwNormByYm = {}; // project-level: YYYY-MM -> sum of CDD-regression-predicted kW across meters
   bldgs.forEach((b) => {
@@ -1031,9 +1015,13 @@ function egfxRefresh(projId) {
       }
 
       const moMap = isElec ? mMap.elecByMo : isGas ? mMap.gasByMo : isPropane ? mMap.propaneByMo : {};
+      Object.keys(moMap).forEach((mo) => {
+        const bv = meterBaselineMonth(m, mMap, parseInt(mo, 10), getProjectCostBasis(projId)); // the baseline of the meter-month (baselineMonthValues)
+        if (bv) _blCostFromMap[mo] += bv.cost;
+      });
       Object.entries(moMap).forEach(([mo, v]) => {
         if (isElec) {
-          _blKwhFromMap[mo] += v.kwh || 0;
+          _blKwhFromMap[mo] += meterBaselineMonth(m, mMap, parseInt(mo, 10)).use;
           if (_hasKwNorm) {
             // Baseline kW: average regression predictions for this calendar month across baseline YMs
             const blYmsForMo = mBlRows.filter((r) => parseInt(r.ym.split('-')[1]) - 1 === parseInt(mo));
@@ -1057,8 +1045,8 @@ function egfxRefresh(projId) {
             _blKwFromMap[mo] += v.demandKW || 0;
           }
         }
-        if (isGas) _blGasFromMap[mo] += v.therms || 0;
-        if (isPropane) _blPropaneFromMap[mo] += v.gallons || 0;
+        if (isGas) _blGasFromMap[mo] += meterBaselineMonth(m, mMap, parseInt(mo, 10)).use;
+        if (isPropane) _blPropaneFromMap[mo] += meterBaselineMonth(m, mMap, parseInt(mo, 10)).use;
       });
     });
   });
@@ -1218,7 +1206,7 @@ function egfxRefresh(projId) {
   }
 
   // Compute actual savings from meter performance (single source of truth)
-  const blCostAvg = blCost.map((v, mi) => v / (blYmPerMo[mi].size || 1));
+  const blCostAvg = _blCostFromMap;
   const totalBlCost = blCostAvg.reduce((a, b) => a + b, 0);
   const curYear = String(new Date().getFullYear());
   const egfxSavByMo = {};
@@ -2064,7 +2052,7 @@ function egfxRefresh(projId) {
                 ? String(blYearList[0])
                 : blYearList[0] + '–' + blYearList[blYearList.length - 1];
             const hasPropaneBL = totalBlPropane > 0;
-            const blCostAvg2 = blCost.map((v, mi) => v / (blYmPerMo[mi].size || 1));
+            const blCostAvg2 = _blCostFromMap;
             let tbl = '<div class="card" style="padding:14px;margin-top:12px">';
             tbl +=
               '<div style="font-size:12px;font-weight:700;color:var(--text2);margin-bottom:4px">📋 Baseline Monthly Data — Project Level</div>';
@@ -2604,7 +2592,7 @@ function egfxRefresh(projId) {
     if (savChartCv && hasEgfxSav) {
       const savChartId = 'egfx-savChart-' + projId;
       if (_maCharts[savChartId]) _maCharts[savChartId].destroy();
-      const egfxMoBase = aggBaseMoMapForBldgs(bldgs);
+      const egfxMoBase = aggBaseMoMapForBldgs(bldgs, getProjectCostBasis(projId), projId);
       // Bug d3e7c89b fix: use measure-based monthly savings (with % fallback) — same pattern as other 4 locations
       const _egfxProjSavByMo = Array(12).fill(0);
       bldgs.forEach((b) => {
@@ -2617,7 +2605,7 @@ function egfxRefresh(projId) {
           // 2026-09-15 (SA-gate fix): no contract means no projected savings — skip
           // the % fallback accumulation entirely so the chart shows $0 for that building.
           const savPct = getBspCfg(b).savingsPct / 100; // the ONE reader (utility-data.js getBspCfg)
-          const bMoBase = aggBaseMoMapForBldgs([b]);
+          const bMoBase = aggBaseMoMapForBldgs([b], getProjectCostBasis(projId), projId);
           for (let mo = 0; mo < 12; mo++) _egfxProjSavByMo[mo] += (bMoBase[mo] || 0) * savPct;
         }
       });

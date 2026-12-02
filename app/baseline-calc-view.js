@@ -34,7 +34,8 @@ function _bcWeatherDriven(m) {
 
 /* baselineCalcMeterModel(pid, b, m, projectMonths) - everything the view shows for one meter. */
 function baselineCalcMeterModel(pid, b, m, projectMonths) {
-  const d = _udMeterBaselineForAllBldgs(m, projectMonths); // owner: totals, effMeter, effMonths, bills
+  const wx = getWeatherForBuilding(pid, b.id); // the building weather: the same rows every reader of this meter gets
+  const d = _udMeterBaselineForAllBldgs(m, projectMonths, wx.byYm); // owner: totals, effMeter, effMonths, bills, base (getMeterBaselineMonths)
   const eff = d.effMeter;
   const bills = d.bills;
   const incl = d.incl;
@@ -44,7 +45,7 @@ function baselineCalcMeterModel(pid, b, m, projectMonths) {
   const isElec = m.commodity === 'Electric';
   const weatherDriven = _bcWeatherDriven(m);
   const normBasis = getProjectNormBasis(pid);
-  const wx = getWeatherForBuilding(pid, b.id);
+  const costBasis = getProjectCostBasis(pid); // the project setting "Bill credits in cost"
   const unit = getMeterDisplayUnit(m);
   const out = {
     meterId: m.id,
@@ -64,7 +65,7 @@ function baselineCalcMeterModel(pid, b, m, projectMonths) {
     rows: [],
     fit: null,
     kwFit: null,
-    total: { use: 0, usePredicted: 0, cost: 0, costPredicted: 0, kwhKw: null },
+    total: { use: 0, billedUse: 0, cost: 0, billedCost: 0, kwhKw: null },
     owner: d.totals,
     effMeter: eff,
     bills,
@@ -96,14 +97,14 @@ function baselineCalcMeterModel(pid, b, m, projectMonths) {
       const e = fz.inputs.bl[ym];
       wxStored[ym] = { hdd: e.hdd, cdd: e.cdd };
     });
-    // rows built with the STORED degree days, never the live weather
-    rowsAll = getNormRows(eff, bills, incl, fz.inputs && fz.inputs.bl ? wxStored : null);
+    // rows built with the STORED degree days, never the live weather; a record with no stored inputs shows the building weather
+    rowsAll = getNormRows(eff, bills, incl, fz.inputs && fz.inputs.bl ? wxStored : wx.byYm);
   } else {
-    rowsAll = getNormRows(eff, bills, incl, null);
-    const blRows = rowsAll.filter((r) => months.includes(r.ym));
-    rec = { moMap: buildMoMap(eff, blRows, bills, incl) };
+    // no stored record: the rows and the map are the ones the owner (getMeterBaselineMonths) built for this meter; no second buildMoMap here
+    rowsAll = d.base && d.base.rows ? d.base.rows : [];
+    rec = { moMap: d.base ? d.base.map : {} };
   }
-  const reg = fz ? fz.reg : eff.baseline && eff.baseline.reg;
+  const reg = fz ? fz.reg : d.base ? d.base.fit : null; // no stored record: the fit the owner (getMeterBaselineMonths) used
   out.fit = reg || null;
   if (fz && fz.kw && fz.kw.fits) out.kwFit = fz.kw;
   out.regOnWeatherFreeMeter = !weatherDriven && !!(reg && (reg.hdd || reg.cdd || reg.dual));
@@ -118,7 +119,7 @@ function baselineCalcMeterModel(pid, b, m, projectMonths) {
     .sort((x, y) => x - y)
     .forEach((mo) => {
       const yms = byMo[mo];
-      const stored = contractBaselineMonthValues(rec, mo); // the ONE reader of the stored month
+      const stored = contractBaselineMonthValues(rec, mo, costBasis); // the ONE reader of the stored month
       const perYear = yms.map((ym) => {
         const storedIn = fz && fz.inputs && fz.inputs.bl ? fz.inputs.bl[ym] || null : null;
         const row = rowsAll.find((r) => r.ym === ym) || null;
@@ -132,7 +133,7 @@ function baselineCalcMeterModel(pid, b, m, projectMonths) {
               end: x.end,
               days: calcDays(x.start, x.end, incl),
               use: getBillUsageOrNull(x, m.commodity),
-              cost: parseFloat(x.totalCost) || 0,
+              cost: parseBillNumber(x.totalCost), // null when the bill has no total: missing is not zero
               demandKW: x.demandKW != null && x.demandKW !== '' ? parseFloat(x.demandKW) : null,
               billedKW: x.billedKW != null && x.billedKW !== '' ? parseFloat(x.billedKW) : null,
               split: Object.keys(split)
@@ -188,14 +189,14 @@ function baselineCalcMeterModel(pid, b, m, projectMonths) {
         modelMean,
         plainUse,
         adjusted,
-        modelMatch: modelMean == null || stored.usePredicted == null ? null : _bcNear(modelMean, stored.usePredicted, 0.01),
+        modelMatch: modelMean == null || stored.use == null ? null : _bcNear(modelMean, stored.use, 0.01),
         kwTerm,
       });
       if (adjusted) out.weatherAdjustedWeatherFree = true;
       out.total.use += stored.use || 0;
-      out.total.usePredicted += stored.usePredicted || 0;
+      out.total.billedUse += stored.billedUse || 0;
       out.total.cost += stored.cost || 0;
-      out.total.costPredicted += stored.costPredicted || 0;
+      out.total.billedCost += stored.billedCost || 0;
     });
   return out;
 }
@@ -320,6 +321,7 @@ function _bcDate(iso) {
 }
 
 function _bcMeterHtml(model, pid, b, savingsYm) {
+  const costBasis = getProjectCostBasis(pid); // the project setting "Bill credits in cost"
   const u = _escHtml(model.unit);
   const isElec = model.isElec;
   let h = '<div style="border-top:1px solid var(--border);margin-top:14px;padding-top:6px">';
@@ -345,12 +347,12 @@ function _bcMeterHtml(model, pid, b, savingsYm) {
   const zip = model.weatherZip ? 'weather station: ZIP ' + _escHtml(model.weatherZip) : 'no weather station set for this building';
   h += _bcP(
     model.weatherDriven
-      ? 'Degree days come from the ' + zip + '. HDD = heating degree days, CDD = cooling degree days (base 65 °F, per month).'
+      ? 'Degree days come from the ' + zip + '. HDD = heating degree days, CDD = cooling degree days (base ' + WX_DD_BASE_F + ' °F, per month).'
       : 'Water, sewer and stormwater meters: no weather adjustment applies. No degree days are used.',
   );
   const inHead = ['Month', 'Bill start', 'Bill end', 'Days', 'Use (' + u + ')'];
   if (isElec) inHead.push('Actual kW', 'Billed kW');
-  inHead.push('Cost ($)');
+  inHead.push('Cost ($, whole bill)');
   if (model.weatherDriven) inHead.push('HDD (°F-days)', 'CDD (°F-days)');
   const inRows = [];
   model.rows.forEach((row) =>
@@ -359,7 +361,7 @@ function _bcMeterHtml(model, pid, b, savingsYm) {
       bl.forEach((bill, i) => {
         const cells = [i === 0 ? _bcE(py.ym) : '', bill ? _bcDate(bill.start) : '-', bill ? _bcDate(bill.end) : '-', bill ? _bcN(bill.days) : '-', bill ? _bcN(bill.use) : '-'];
         if (isElec) cells.push(bill ? _bcN(bill.demandKW, 1) : '-', bill ? _bcN(bill.billedKW, 1) : '-');
-        cells.push(bill ? _bcUsd(bill.cost) : '-');
+        cells.push(bill ? (bill.cost == null ? '- missing on the bill' : _bcUsd(bill.cost)) : '-');
         if (model.weatherDriven) cells.push(i === 0 ? _bcN(py.hdd, 1) : '', i === 0 ? _bcN(py.cdd, 1) : '');
         inRows.push(_bcRow(cells));
       });
@@ -372,11 +374,11 @@ function _bcMeterHtml(model, pid, b, savingsYm) {
     h += _bcP(
       model.weatherAdjustedWeatherFree
         ? '<strong>No weather fit is used for this meter type, but the stored baseline use is NOT the billed use.</strong> Step 5 shows the month values that differ. The stored value follows a weather fit that was applied when the record was frozen.'
-        : 'No weather adjustment applies to this meter. The baseline use of a calendar month is the billed use, split by days (step 4).',
+        : 'No weather adjustment applies to this meter. The baseline use of a calendar month is the use of the bills, split by days (step 4).',
     );
     if (model.regOnWeatherFreeMeter) h += _bcP('<strong>Note:</strong> a weather fit is stored on this meter, but this view treats it as not applied. Check this meter.');
   } else if (!model.fit) {
-    h += _bcP('No weather fit is stored for this meter.');
+    h += _bcP('<strong>No weather fit:</strong> model use = billed use, date-normalized. The owner found no weather fit for this meter.');
   } else {
     const f = model.fit;
     const fitRow = (name, x, ddName) =>
@@ -402,7 +404,7 @@ function _bcMeterHtml(model, pid, b, savingsYm) {
               ? 'intercept × days + slope HDD × HDD + slope CDD × CDD'
               : 'intercept × days + slope × ' + _bcE(anyTerms.ddName)) +
             '</strong>.'
-        : 'No month has the degree days the fit needs.',
+        : 'The fit has no usable term for the degree days of these months.',
     );
     if (isElec && model.kwFit && model.kwFit.fits) {
       const k = model.kwFit.fits;
@@ -435,10 +437,11 @@ function _bcMeterHtml(model, pid, b, savingsYm) {
   // 5. result per calendar month
   h += _bcH('5. Baseline result per calendar month');
   h += _bcP(
-    '<strong>Normalized use</strong> (weather and date normalized) is the stored model value. The savings use this number. <strong>Billed use</strong> and <strong>billed cost</strong> are the whole bills placed in the month. The site shows billed use and billed cost as the baseline (steps 6). Cost is billed cost: it is not weather normalized and no rate is applied.' +
-      (isElec ? ' The date-prorated cost is the bill cost split by the days of step 4.' : ''),
+    '<strong>Baseline use</strong> (weather and date normalized) is the stored model value. The savings use this number. <strong>Baseline cost</strong> = baseline use × the energy rate of the baseline month' +
+      (isElec ? ' + baseline Actual kW × the total actual kW rate of the baseline month' : '') +
+      ' + ' + (costBasis === 'billed' ? 'every other charge on the bill, credits and franchise fee included' : 'the fixed charges (customer charge, rKVA and similar); credits and the franchise fee are left out') + ', as billed (project setting "Bill credits in cost"). The site shows baseline use and baseline cost (step 6). <strong>Billed use</strong> and <strong>billed cost</strong> are the whole bills placed in the month; they are the inputs, not the baseline.',
   );
-  const resHead = ['Calendar month', 'Normalized use (' + u + ')', 'Check: formula with the numbers', 'Billed use (' + u + ')', 'Billed cost ($)'];
+  const resHead = ['Calendar month', 'Normalized use (' + u + ')', 'Check: formula with the numbers', 'Billed use (' + u + ')', 'Baseline cost ($, ' + getCostBasisLabel(costBasis) + ')', 'Billed cost ($, whole bills)'];
   if (isElec) resHead.splice(4, 0, 'Baseline kW (Actual)');
   const resRows = model.rows.map((row) => {
     let formula = '-';
@@ -456,15 +459,15 @@ function _bcMeterHtml(model, pid, b, savingsYm) {
         });
       formula = parts.length ? parts.join('<br>') + (row.perYear.length > 1 ? '<br>mean = ' + _bcN(row.modelMean, 1) : '') + '<br>' + (row.overrideYms && row.overrideYms.length && row.modelMatch === false ? '<span style="font-weight:700;color:var(--warn)">MANUAL OVERRIDE</span> - the user typed ' + _bcN(row.overrideValues[0], 1) + ' for this month (m.baseline.overrides). The stored value is that number, not this formula result.' : _bcMark(row.modelMatch) + ' with the stored value') : 'no degree days stored';
     }
-    const cells = [_bcE(row.label) + ' (' + _bcE(row.yms.join(', ')) + ')', _bcN(row.stored.usePredicted, 1), formula, _bcN(row.stored.use, 1)];
+    const cells = [_bcE(row.label) + ' (' + _bcE(row.yms.join(', ')) + ')', _bcN(row.stored.use, 1), formula, _bcN(row.stored.billedUse, 1)];
     if (isElec) cells.push(_bcN(row.stored.kw, 1));
-    cells.push(_bcUsd(row.stored.cost));
+    cells.push(_bcUsd(row.stored.cost), _bcUsd(row.stored.billedCost));
     return _bcRow(cells);
   });
   const tot = model.total;
-  const totCells = ['Total', _bcN(tot.usePredicted, 1), '', _bcN(tot.use, 1)];
+  const totCells = ['Total', _bcN(tot.use, 1), '', _bcN(tot.billedUse, 1)];
   if (isElec) totCells.push('');
-  totCells.push(_bcUsd(tot.cost));
+  totCells.push(_bcUsd(tot.cost), _bcUsd(tot.billedCost));
   h += _bcTable(
     resHead.length === totCells.length + 0 ? resHead : resHead,
     resRows,
@@ -491,12 +494,12 @@ function _bcMeterHtml(model, pid, b, savingsYm) {
   h += _bcH('6. Totals of this meter');
   const own = model.owner;
   const ownUse = isElec ? own.kwh : model.commodity === 'Gas' ? own.therms : model.commodity === 'Propane' ? own.gallons : own.kgal;
-  h += _bcP('The total adds the 12 calendar months of step 5 (billed use and billed cost). The site number is getMeterBaselineTotals (computations/normalization.js).');
+  h += _bcP('The total adds the 12 calendar months of step 5 (baseline use and baseline cost). The site number is getMeterBaselineTotals (computations/normalization.js).');
   h += _bcTable(
     ['Value', 'This view (sum of the months)', 'Site shows', 'Check'],
     [
       _bcRow(['Baseline use (' + u + ')', _bcN(tot.use, 2), _bcN(ownUse, 2), _bcMark(_bcNear(tot.use, ownUse, 0.01))]),
-      _bcRow(['Baseline cost ($, billed)', _bcUsd(tot.cost), _bcUsd(own.cost), _bcMark(_bcNear(tot.cost, own.cost, 0.01))]),
+      _bcRow(['Baseline cost ($, ' + getCostBasisLabel(costBasis) + ')', _bcUsd(tot.cost), _bcUsd(own.cost), _bcMark(_bcNear(tot.cost, own.cost, 0.01))]),
     ],
   );
   // 7. savings link
@@ -513,8 +516,8 @@ function _bcMeterHtml(model, pid, b, savingsYm) {
         const mo = parseInt(r.ym.slice(5, 7), 10) - 1;
         const storedMo = model.rows.find((x) => x.mo === mo);
         h += _bcP(
-          'Baseline use of ' + _bcE(r.ym.slice(5, 7)) + ' = stored normalized use ' + (storedMo ? _bcN(storedMo.stored.usePredicted, 1) : '-') + ' ' + u + ' (step 5). The savings function used ' + _bcN(r.expUsage, 1) + ' ' + u + ' ' +
-            _bcMark(storedMo ? _bcNear(storedMo.stored.usePredicted, r.expUsage, 0.01) : null) + '. Savings = (baseline use − actual use) × the rate of the month. The row below is the Meter Performance table (buildMeterPerfTableHTML, lib/perf-table.js) for this month.',
+          'Baseline use of ' + _bcE(r.ym.slice(5, 7)) + ' = stored normalized use ' + (storedMo ? _bcN(storedMo.stored.use, 1) : '-') + ' ' + u + ' (step 5). The savings function used ' + _bcN(r.expUsage, 1) + ' ' + u + ' ' +
+            _bcMark(storedMo ? _bcNear(storedMo.stored.use, r.expUsage, 0.01) : null) + '. Savings = (baseline use − actual use) × the rate of the month. The row below is the Meter Performance table (buildMeterPerfTableHTML, lib/perf-table.js) for this month.',
         );
         // the Meter Performance table itself, for the chosen month (the one renderer; its rows are the getMeterSavings rows)
         const perf = buildMeterPerfTableHTML(model.effMeter, model.bills, model.incl, { mode: 'tab', projId: pid, bldgId: b.id, filterYMs: [r.ym], wrapperId: 'bc-perf-wrap' });
@@ -526,29 +529,30 @@ function _bcMeterHtml(model, pid, b, savingsYm) {
 }
 
 function _bcProjectTotalsHtml(pm) {
+  const costBasis = getProjectCostBasis(pm.pid); // the project setting "Bill credits in cost"
   let h = _bcH('Project totals and the numbers the site shows');
   h += _bcP(
-    'The site shows the baseline in more than one way. Each way has its own definition. This view adds the stored billed values of the meters named in each definition, and compares the sum with the number the site shows.',
+    'The site shows the baseline in more than one way. Each way has its own definition. This view adds the stored baseline values of the meters named in each definition, and compares the sum with the number the site shows.',
   );
   const A = pm.defA;
   const B = pm.defB;
   h += _bcTable(
     ['Definition', 'Which meters', 'This view', 'Site shows', 'Check'],
     [
-      _bcRow(['A. Project Baseline, All Buildings table (billed cost)', 'Every meter of every building (water, sewer, stormwater, and meters not in savings included). Source: _udBuildingAllBaseline', _bcUsd(A.cost), _bcUsd(A.ownerCost), _bcMark(_bcNear(A.cost, A.ownerCost, 0.01))]),
+      _bcRow(['A. Project Baseline, All Buildings table (baseline cost)', 'Every meter of every building (water, sewer, stormwater, and meters not in savings included). Source: _udBuildingAllBaseline', _bcUsd(A.cost), _bcUsd(A.ownerCost), _bcMark(_bcNear(A.cost, A.ownerCost, 0.01))]),
       _bcRow(['A. kWh', 'Electric meters of definition A', _bcN(A.kwh), _bcN(A.ownerKwh), _bcMark(_bcNear(A.kwh, A.ownerKwh, 0.01))]),
       _bcRow(['A. Therms', 'Gas meters of definition A', _bcN(A.therms), _bcN(A.ownerTherms), _bcMark(_bcNear(A.therms, A.ownerTherms, 0.01))]),
-      _bcRow(['B. Project header and Dashboard Baseline (billed cost)', 'Meters in savings, buildings with floor area, calculated commodities. Source: getProjectBaselineTotals', _bcUsd(B.cost), _bcUsd(B.ownerCost), _bcMark(_bcNear(B.cost, B.ownerCost, 0.01))]),
+      _bcRow(['B. Project header and Dashboard Baseline (baseline cost)', 'Meters in savings, buildings with floor area, calculated commodities. Source: getProjectBaselineTotals', _bcUsd(B.cost), _bcUsd(B.ownerCost), _bcMark(_bcNear(B.cost, B.ownerCost, 0.01))]),
       _bcRow(['B. kWh', 'Electric meters of definition B', _bcN(B.kwh), _bcN(B.ownerKwh), _bcMark(_bcNear(B.kwh, B.ownerKwh, 0.01))]),
       _bcRow(['B. Therms', 'Gas meters of definition B', _bcN(B.therms), _bcN(B.ownerTherms), _bcMark(_bcNear(B.therms, B.ownerTherms, 0.01))]),
       _bcRow(['B. Gallons', 'Propane meters of definition B', _bcN(B.gallons), _bcN(B.ownerGallons), _bcMark(_bcNear(B.gallons, B.ownerGallons, 0.01))]),
     ],
   );
   h += _bcP(
-    '<strong>C. Reports</strong> (Baseline cost in the savings reports): not one stored number. For each report month the report uses the normalized baseline use × the baseline-year rate of the same calendar month, plus (electric) baseline kW × the baseline-year kW rate (_rptBaselineCostOfRow, app/report-engine.js). This view does not repeat that sum.',
+    '<strong>C. Reports</strong> (Baseline cost in the savings reports): the same stored baseline cost of the calendar month (getMeterBaselineMonths, computations/normalization.js), read once per report month.',
   );
   h += _bcP(
-    '<strong>Cost is billed cost.</strong> In definitions A and B the baseline cost is the sum of the whole bills placed in each calendar month. It is not weather normalized and no rate is applied. The weather- and date-normalized number is the baseline use (step 5).',
+    '<strong>Baseline cost</strong> (Matt, 2026-12-01) = baseline use × the energy rate of the baseline month + (electric) baseline Actual kW × the total actual kW rate of the baseline month + ' + (costBasis === 'billed' ? 'every other charge on the bill (credits and franchise fee included)' : 'the fixed charges (credits and franchise fee left out)') + ', as billed. The prices are those of the baseline month. It is stored with the baseline and does not change with later bills or weather.',
   );
   return h;
 }
@@ -556,7 +560,7 @@ function _bcProjectTotalsHtml(pm) {
 function _bcBuildingHtml(bm, pid) {
   let h = '<div style="border-top:1px solid var(--border);margin-top:14px;padding-top:6px"><div style="font-size:15px;font-weight:700;color:var(--text)">Building: ' + _escHtml(bm.name) + '</div>';
   h += _bcTable(
-    ['Meter', 'Commodity', 'Baseline use', 'Unit', 'Billed cost ($)', 'Site shows (cost)', 'Check'],
+    ['Meter', 'Commodity', 'Baseline use', 'Unit', 'Baseline cost ($, ' + getCostBasisLabel(getProjectCostBasis(pid)) + ')', 'Site shows (cost)', 'Check'],
     bm.meters
       .filter((m) => m.months.length)
       .map((m) => _bcRow([_escHtml(m.meterName), _escHtml(m.commodity), _bcN(m.total.use, 1), _escHtml(m.unit), _bcUsd(m.total.cost), _bcUsd(m.owner.cost), _bcMark(_bcNear(m.total.cost, m.owner.cost, 0.01))])),
