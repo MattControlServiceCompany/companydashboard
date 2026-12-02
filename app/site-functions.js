@@ -2508,6 +2508,13 @@ async function siteResetAllMeterTableSettings() {
    site-ui.js delegates to this array and should NOT maintain its own copy.
 */
 var RELEASE_NOTES = [
+  { v: 'v2026.12.02.399', date: '2026-12-02', title: 'Actual kW every month; one baseline use and cost',
+    items: [ { type: 'change', text: 'Savings and the baseline use Actual kW in every month. Billed kW is no longer used for any month. Presented savings figures do not change.' },
+             { type: 'change', text: 'Baseline cost: the baseline use of each month times the rates of that month for each charge (energy, kW), plus the fixed charges on the bill. One calculation now gives the baseline use and cost to every page, report and graphic.' },
+             { type: 'new', text: 'Utility Data: new project setting “Bill credits in cost”. Left out (fixed charges only) is the default. Included as billed counts every charge on the bill, credits and the franchise fee included. Savings do not change.' },
+             { type: 'fixed', text: 'A meter without a stored baseline fit now uses the fit of its baseline months only, with the weather of its building.' },
+             { type: 'fixed', text: 'Electric bills that carry only a bill total are now counted in the baseline cost and actual cost of reports.' },
+             { type: 'fixed', text: 'Show calculation: degree days show the real base (60 °F), the weather columns are filled, and a bill without a cost says it is missing instead of $0.00.' } ] },
   { v: 'v2026.12.01.398', date: '2026-12-01', title: 'Dashboard is a short summary; one way to save a bill',
     items: [ { type: 'change', text: 'Dashboard: the top card lists every building for the latest month with its savings, the main reason in numbers (for example Electric kW, actual vs baseline) and whether its bills are in. Click a building to open its Meter Performance tab.' },
              { type: 'change', text: 'Dashboard: the quarter card shows the quarter to date against its projected savings for the same months.' },
