@@ -25,77 +25,6 @@ var _baInlinePage = 0; // current page for the inline drill log panel (chart sub
 var _baSortCol = 'ts';
 var _baSortDir = -1; // 1=asc, -1=desc — default: newest first
 
-// ── RFC 4180 CSV parser ──────────────────────────────────────────────────────
-
-/**
- * RFC 4180-compliant CSV parser.
- * Handles quoted fields with embedded commas, quotes, and newlines.
- * Returns array of rows, each row is an array of string values.
- * Leading/trailing whitespace is NOT trimmed from field values (preserves
- * raw values per "never hide file values" rule).
- */
-function baSplitCSV(text) {
-  var rows = [];
-  var row = [];
-  var field = '';
-  var inQ = false;
-  var i = 0;
-  var len = text.length;
-
-  // Normalize line endings
-  text = text.replace(/\r\n/g, '\n').replace(/\r/g, '\n');
-  len = text.length;
-
-  while (i < len) {
-    var ch = text[i];
-    if (inQ) {
-      if (ch === '"') {
-        // Peek ahead: double-quote = escaped quote inside field
-        if (i + 1 < len && text[i + 1] === '"') {
-          field += '"';
-          i += 2;
-        } else {
-          // Closing quote
-          inQ = false;
-          i++;
-        }
-      } else {
-        field += ch;
-        i++;
-      }
-    } else {
-      if (ch === '"') {
-        inQ = true;
-        i++;
-      } else if (ch === ',') {
-        row.push(field);
-        field = '';
-        i++;
-      } else if (ch === '\n') {
-        row.push(field);
-        field = '';
-        rows.push(row);
-        row = [];
-        i++;
-      } else {
-        field += ch;
-        i++;
-      }
-    }
-  }
-  // Flush final field and row
-  if (field !== '' || row.length > 0) {
-    row.push(field);
-    rows.push(row);
-  }
-  // Drop trailing empty row if file ends with newline
-  if (rows.length > 0) {
-    var last = rows[rows.length - 1];
-    if (last.length === 1 && last[0] === '') rows.pop();
-  }
-  return rows;
-}
-
 // ── Building derivation helper ───────────────────────────────────────────────
 
 function baBuildingFromLocation(loc) {
@@ -144,7 +73,7 @@ function baParseAcknowledged(val) {
  *   Source, Current State, To Do, Duration, Description, Acknowledge Comments
  */
 function baParseCSV(text) {
-  var allRows = baSplitCSV(text);
+  var allRows = csvParseText(text);
   if (!allRows.length) return { rows: [], warnings: ['File appears empty'] };
 
   // Validate header
@@ -1606,20 +1535,20 @@ function baDownloadFilteredCSV() {
   filtered.forEach(function (r) {
     var fields = [
       r.sNo,
-      r.ts ? '"' + r.ts.toLocaleString() + '"' : '',
+      r.ts ? r.ts.toLocaleString() : '',
       r.acknowledged,
-      r.acknowledgedAt ? '"' + r.acknowledgedAt.toLocaleString() + '"' : '',
-      '"' + (r.acknowledgedBy || '').replace(/"/g, '""') + '"',
-      '"' + (r.category || '').replace(/"/g, '""') + '"',
-      '"' + (r.location || '').replace(/"/g, '""') + '"',
-      '"' + (r.building || '').replace(/"/g, '""') + '"',
-      '"' + (r.source || '').replace(/"/g, '""') + '"',
+      r.acknowledgedAt ? r.acknowledgedAt.toLocaleString() : '',
+      r.acknowledgedBy,
+      r.category,
+      r.location,
+      r.building,
+      r.source,
       r.state,
       r.duration,
-      '"' + (r.description || '').replace(/"/g, '""') + '"',
-      '"' + (r.comment || '').replace(/"/g, '""') + '"',
+      r.description,
+      r.comment,
     ];
-    lines.push(fields.join(','));
+    lines.push(fields.map(function (field) { return csvCell(field); }).join(','));
   });
   var blob = new Blob([lines.join('\n')], { type: 'text/csv;charset=utf-8;' });
   var url = URL.createObjectURL(blob);

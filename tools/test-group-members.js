@@ -23,11 +23,10 @@ function t(name, fn) {
   }
 }
 const src = fs.readFileSync(path.join(ROOT, 'app', 'equipment-matrix.js'), 'utf8').split(String.fromCharCode(13, 10)).join(String.fromCharCode(10));
-const from = src.indexOf('\nfunction emParseCSVText(');
 const sb = {};
 vm.createContext(sb);
-vm.runInContext(src.slice(from + 1, src.indexOf('\nfunction ', from + 5)), sb);
-const csv = (text) => BD.readGroupRows(sb.emParseCSVText(text));
+vm.runInContext(fs.readFileSync(path.join(ROOT, 'lib', 'csv-parser.js'), 'utf8'), sb);
+const csv = (text) => BD.readGroupRows(sb.csvParseText(text));
 
 // --- fixtures ----------------------------------------------------------------------------------
 const mk = (name, days, a, b, priority) => ({ name, priority: priority || 'Normal', type: 'weekly', days, dates: [], from: '', to: '', recur: null, periods: [{ mode: 'occ', from: a, to: b }], raw: days.join(',') });

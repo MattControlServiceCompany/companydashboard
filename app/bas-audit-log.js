@@ -3,7 +3,7 @@
 // The ONE place that turns a WebCTRL audit log export into the BAS schedule history record the quarterly report
 // prints (store key en_bas_schedhistory_<projectId>, read by _rptBasHistoryLoad in app/report-engine.js).
 // Pure: no DOM, no storage, no network. Works as a browser script and as a CommonJS module.
-// The CSV is split by baSplitCSV (app/bas-alarms.js); the caller passes the split rows. The building of a row is
+// The CSV is split by csvParseText (lib/csv-parser.js); the caller passes the split rows. The building of a row is
 // BasDiff.buildingOf (app/bas-diff.js). The card in app/bas-schedules.js reads files and writes the result with DB.set.
 //
 // Input rows: header Date, Description, Details, Location, Operator. One audit event per row. A cell may hold
@@ -55,7 +55,7 @@
   }
 
   // --- reading rows ------------------------------------------------------------------------------
-  // rows2d = baSplitCSV(text). Returns { error } or { events:[{iso, ymd, desc, details, loc, building}] } oldest first.
+  // rows2d = csvParseText(text). Returns { error } or { events:[{iso, ymd, desc, details, loc, building}] } oldest first.
   function parseRows(rows2d) {
     if (!rows2d || !rows2d.length) return { error: 'The file is empty.' };
     var head = rows2d[0].map(function (h) {
@@ -78,7 +78,7 @@
     events.reverse(); // the export is newest first
     return { events: events, lastDay: lastDay };
   }
-  // Reads a whole pick. files = [{name, text}], split = baSplitCSV. A file that cannot be read is skipped and named;
+  // Reads a whole pick. files = [{name, text}], split = csvParseText. A file that cannot be read is skipped and named;
   // the others are read as before. noDay = readable files with no dated row (the day cannot be known from the file).
   // Returns { events, lastDay, good, skipped:[{name, reason}], noDay:[name], note } ; note is one message ('' when nothing to tell).
   // One message for the files a pick could not read (also used by the baseline import). skipped = [{name, reason}].

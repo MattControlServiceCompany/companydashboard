@@ -34,6 +34,7 @@ const sandbox = {
   showToast() {},
 };
 vm.createContext(sandbox);
+vm.runInContext(fs.readFileSync(path.join(REPO, 'lib/csv-parser.js'), 'utf8'), sandbox, { filename: 'lib/csv-parser.js' });
 vm.runInContext(fs.readFileSync(path.join(REPO, 'app/equipment-matrix.js'), 'utf8'), sandbox, {
   filename: 'app/equipment-matrix.js',
 });
@@ -49,7 +50,7 @@ function line(loc, cp, name, val, p) {
 // storedRows: rows already in the stored matrix (optional)
 function importCsv(lines, storedRows) {
   const text = [HDR].concat(lines).join(NL);
-  const parsed = sandbox.emParseCSVText(text);
+  const parsed = sandbox.csvParseText(text);
   const colMap = sandbox.emDetectColMap(parsed[0]);
   const groups = sandbox.emExtractEquipmentGroups(parsed.slice(1), colMap, storedRows || []);
   const out = [];

@@ -598,7 +598,7 @@ function btParseWebCTRLMulti(text) {
     }
   }
 
-  var rawHeaders = btSplitCSVLine(lines[headerRowIdx] || '');
+  var rawHeaders = csvParseLine(lines[headerRowIdx] || '', ',', { trim: true });
   var columns = rawHeaders.map(function (h, idx) {
     return {
       index: idx,
@@ -611,7 +611,7 @@ function btParseWebCTRLMulti(text) {
   for (var i3 = headerRowIdx + 1; i3 < lines.length; i3++) {
     var line = lines[i3].trim();
     if (!line) continue;
-    var vals = btSplitCSVLine(line);
+    var vals = csvParseLine(line, ',', { trim: true });
     var tsStr = vals[0] || '';
     var ts = btParseTimestamp(tsStr);
     if (!ts) continue;
@@ -646,7 +646,7 @@ function btParseWebCTRLSingle(text) {
   }
   if (headerRowIdx === -1) headerRowIdx = 5; // fallback
 
-  var rawHeaders = btSplitCSVLine(lines[headerRowIdx] || 'Date/Time,Value');
+  var rawHeaders = csvParseLine(lines[headerRowIdx] || 'Date/Time,Value', ',', { trim: true });
   var pointLabel = meta.pointName || rawHeaders[1] || 'Value';
   var columns = [
     { index: 0, raw: rawHeaders[0], detected: 'timestamp' },
@@ -657,7 +657,7 @@ function btParseWebCTRLSingle(text) {
   for (var i2 = headerRowIdx + 1; i2 < lines.length; i2++) {
     var line = lines[i2].trim();
     if (!line) continue;
-    var vals = btSplitCSVLine(line);
+    var vals = csvParseLine(line, ',', { trim: true });
     // Check for quality column
     if (vals.length >= 3) {
       var q = vals[2];
@@ -678,7 +678,7 @@ function btParseWebCTRLSingle(text) {
  */
 function btParseGeneric(text) {
   var lines = text.replace(/\r\n/g, '\n').replace(/\r/g, '\n').split('\n');
-  var rawHeaders = btSplitCSVLine(lines[0] || '');
+  var rawHeaders = csvParseLine(lines[0] || '', ',', { trim: true });
   var columns = rawHeaders.map(function (h, idx) {
     return {
       index: idx,
@@ -691,7 +691,7 @@ function btParseGeneric(text) {
   for (var i = 1; i < lines.length; i++) {
     var line = lines[i].trim();
     if (!line) continue;
-    var vals = btSplitCSVLine(line);
+    var vals = csvParseLine(line, ',', { trim: true });
     var ts = btParseTimestamp(vals[0]);
     if (!ts) continue;
     var values = {};

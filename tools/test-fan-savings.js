@@ -147,7 +147,7 @@ function makeSandbox(opts) {
   sb.btGetData = (p) => sb.sget('en_bas_' + p, { buildings: {} });
   if (opts.projType) store['en_projects'] = [{ id: 'p', type: opts.projType }];
   vm.createContext(sb);
-  ['lib/formatting.js', 'computations/physics.js', 'computations/fan-savings.js', 'computations/end-use.js'].forEach(
+  ['lib/formatting.js', 'lib/csv-parser.js', 'computations/physics.js', 'computations/fan-savings.js', 'computations/end-use.js'].forEach(
     (f) => vm.runInContext(read(f).replace(/\r\n/g, '\n'), sb, { filename: f }),
   );
   vm.runInContext(read('app/bas-trends.js').replace(/\r\n/g, '\n'), sb, { filename: 'app/bas-trends.js' });

@@ -1,6 +1,6 @@
 'use strict';
 // Tests for the WebCTRL audit log import (app/bas-audit-log.js): the CSV reader (multi-line quoted cells, through the
-// real baSplitCSV of app/bas-alarms.js), the date rule (a change at time T on date D applies from D, end-of-day state),
+// real csvParseText of lib/csv-parser.js), the date rule (a change at time T on date D applies from D, end-of-day state),
 // weekday and weekend hours, the most common set point pair, "not found" text for what the log cannot show,
 // the merge into the stored record (window replace, idempotent, a typed baseline is kept), project name matching,
 // and the Import audit log button in the BAS schedules card (headless bundled Chromium, file://).
@@ -25,13 +25,11 @@ const eq = (a, b, m) => {
   ok(x === y, m + (x === y ? '' : '  got ' + x + '  want ' + y));
 };
 
-// the real CSV splitter, taken out of app/bas-alarms.js (no copy)
-const src = fs.readFileSync(path.join(ROOT, 'app', 'bas-alarms.js'), 'utf8').replace(/\r\n/g, '\n');
-const s0 = src.indexOf('\nfunction baSplitCSV(');
+// the real CSV reader (the one owner, lib/csv-parser.js)
 const sb = {};
 vm.createContext(sb);
-vm.runInContext(src.slice(s0 + 1, src.indexOf('\n}\n', s0) + 3), sb);
-const split = sb.baSplitCSV;
+vm.runInContext(fs.readFileSync(path.join(ROOT, 'lib', 'csv-parser.js'), 'utf8'), sb);
+const split = sb.csvParseText;
 
 // --- synthetic audit log ---------------------------------------------------------------------------
 const q = (s) => '"' + String(s).replace(/"/g, '""') + '"';
@@ -74,7 +72,7 @@ const rows_n = rows.length;
 
 // --- reading ---------------------------------------------------------------------------------------
 const grid = split(text);
-ok(grid[0].length === 5 && grid.length === rows.length + 1, 'baSplitCSV keeps 5 columns and one row per event with multi-line quoted cells (' + grid.length + ' rows)');
+ok(grid[0].length === 5 && grid.length === rows.length + 1, 'csvParseText keeps 5 columns and one row per event with multi-line quoted cells (' + grid.length + ' rows)');
 ok(grid.some((r) => r[2].split('\n').length >= 7), 'a multi-line Details cell stays one cell');
 const parsed = BAL.parseRows(grid);
 ok(!parsed.error && parsed.events.length === rows.length, 'parseRows reads every event');

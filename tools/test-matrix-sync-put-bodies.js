@@ -169,7 +169,7 @@ const expireAction = async (page) => {
     await page.goto('http://localhost:8888/energy-department.html', { waitUntil: 'domcontentloaded' });
     await page.waitForTimeout(1500);
     const matrix = await page.evaluate(({ lines }) => {
-      const parsed = emParseCSVText(lines.join('\n'));
+      const parsed = csvParseText(lines.join('\n'));
       const groups = emExtractEquipmentGroups(parsed.slice(1), emDetectColMap(parsed[0]), []);
       const out = [];
       groups.forEach((g, k) => out.push(emGroupToMatrixRow(k, g)));

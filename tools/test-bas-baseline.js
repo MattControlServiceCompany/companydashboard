@@ -23,16 +23,14 @@ const eq = (a, b, m) => {
   ok(same, m + (same ? '' : '  got ' + JSON.stringify(a) + '  want ' + JSON.stringify(b)));
 };
 
-// the real CSV splitter and the real export header list, taken out of the app files (no copy)
+// the real CSV reader (lib/csv-parser.js) and the real export header list, taken out of the app files (no copy)
 const sb = {};
 vm.createContext(sb);
-const alarms = fs.readFileSync(path.join(ROOT, 'app', 'bas-alarms.js'), 'utf8').replace(/\r\n/g, '\n');
-const i0 = alarms.indexOf('\nfunction baSplitCSV(');
-vm.runInContext(alarms.slice(i0 + 1, alarms.indexOf('\n}\n', i0) + 3), sb);
+vm.runInContext(fs.readFileSync(path.join(ROOT, 'lib', 'csv-parser.js'), 'utf8'), sb);
 const em = fs.readFileSync(path.join(ROOT, 'app', 'equipment-matrix.js'), 'utf8').replace(/\r\n/g, '\n');
 const hs = em.indexOf('var EM_SETPOINT_EXPORT_HEADERS = [');
 vm.runInContext(em.slice(hs, em.indexOf('];', hs) + 2), sb);
-const split = sb.baSplitCSV;
+const split = sb.csvParseText;
 
 ok(Object.values(BBL.COLS).every((n) => sb.EM_SETPOINT_EXPORT_HEADERS.indexOf(n) >= 0), 'every column name read is a column name the Equipment Matrix export writes');
 

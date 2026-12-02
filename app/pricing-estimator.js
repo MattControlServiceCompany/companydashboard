@@ -2290,37 +2290,6 @@ function parsePricingCSV(text) {
   var lines = text.split(/\r?\n/);
   if (!lines.length) return null;
 
-  // Parse one CSV line respecting double-quoted fields
-  function parseCSVLine(line) {
-    var result = [];
-    var cur = '';
-    var inQuote = false;
-    for (var i = 0; i < line.length; i++) {
-      var ch = line[i];
-      if (inQuote) {
-        if (ch === '"') {
-          if (i + 1 < line.length && line[i + 1] === '"') {
-            cur += '"';
-            i++;
-          } else {
-            inQuote = false;
-          }
-        } else {
-          cur += ch;
-        }
-      } else if (ch === '"') {
-        inQuote = true;
-      } else if (ch === ',') {
-        result.push(cur.trim());
-        cur = '';
-      } else {
-        cur += ch;
-      }
-    }
-    result.push(cur.trim());
-    return result;
-  }
-
   // Find header row — first row with a cell that looks like "SKU"
   var headerIdx = -1;
   var colSKU = -1,
@@ -2332,7 +2301,7 @@ function parsePricingCSV(text) {
     colNote = -1;
 
   for (var h = 0; h < Math.min(5, lines.length); h++) {
-    var hcells = parseCSVLine(lines[h]);
+    var hcells = csvParseLine(lines[h], ',', { trim: true });
     for (var ci = 0; ci < hcells.length; ci++) {
       var hv = hcells[ci].replace(/﻿/g, '').toLowerCase().trim();
       if (hv === 'sku' || hv === 'part number' || hv === 'part no') {
@@ -2364,7 +2333,7 @@ function parsePricingCSV(text) {
   for (var r = headerIdx + 1; r < lines.length; r++) {
     var line = lines[r].trim();
     if (!line) continue;
-    var cells = parseCSVLine(line);
+    var cells = csvParseLine(line, ',', { trim: true });
     var sku = colSKU >= 0 ? (cells[colSKU] || '').trim() : '';
     if (!sku) continue;
 

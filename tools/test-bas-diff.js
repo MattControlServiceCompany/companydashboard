@@ -34,7 +34,8 @@ function fnSource(name) {
 }
 const sandbox = {};
 vm.createContext(sandbox);
-['emParseCSVText', '_emFormatClockFromMinutes', 'emParseEffectiveSchedulesCSV', '_emParseClock12h', '_emScheduleBlocks'].forEach((n) =>
+vm.runInContext(fs.readFileSync(path.join(ROOT, 'lib', 'csv-parser.js'), 'utf8'), sandbox);
+['_emFormatClockFromMinutes', 'emParseEffectiveSchedulesCSV', '_emParseClock12h', '_emScheduleBlocks'].forEach((n) =>
   vm.runInContext(fnSource(n), sandbox),
 );
 const parseCsv = (txt) => sandbox.emParseEffectiveSchedulesCSV(txt);
@@ -214,7 +215,7 @@ const REPORT =
   '"Beta School / Fans","Normal","Reg\nOccupied from 8:00 AM to 3:30 PM"\n';
 const MEMBERS_OLD = { 'Alpha School|Gyms': { building: 'Alpha School', group: 'Gyms', schedules: [], members: ['Roof / RTU-1', 'First Floor / Room 1'] } };
 function readG(txt) {
-  return BasDiff.readGroupRows(sandbox.emParseCSVText(txt));
+  return BasDiff.readGroupRows(sandbox.csvParseText(txt));
 }
 function gImport(stored, rep, n, hist) {
   return BasDiff.applyGroupsImport({ hist: hist, groups: stored, scheduleItems: rep.items, locationItems: rep.locations, now: '2026-10-29T16:00:00.000Z', by: 'Test User', id: 'bash_g' + n });

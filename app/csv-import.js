@@ -182,8 +182,8 @@ function parseBillCsv(text, fname) {
 
 // THE CSV line splitter (one rule for the bill reader, the building / meter list reader and the many-file
 // bill planner): drops a leading byte-order mark, splits on line breaks, trims, ignores blank lines.
-// A line break inside a quoted cell is not supported (splitCsvLine flips quote state on every quote
-// mark, so one stray quote mark such as 5" would swallow the rest of the file if lines were joined).
+// A line break inside a quoted cell is not supported (csvParseLine reads one line at a time, so a stray
+// quote mark such as 5" cannot swallow the rest of the file if lines were joined).
 function _csvTextLines(text) {
   return String(text == null ? '' : text)
     .replace(/^\uFEFF/, '')
@@ -336,7 +336,7 @@ function parseBillCsvText(text, m) {
   const warnings = [];
 
   dataLines.forEach((line, idx) => {
-    const cols = splitCsvLine(line);
+    const cols = csvParseLine(line);
     if (cols.length < 2) return;
 
     const rawStart = (cols[iStart] || '').trim().replace(/"/g, '');
@@ -533,23 +533,6 @@ function _mergeCsvRowIntoBill(bill, r) {
     bill[k] = null;
   });
   return keptCorrected;
-}
-
-function splitCsvLine(line) {
-  const result = [];
-  let cur = '';
-  let inQ = false;
-  for (let i = 0; i < line.length; i++) {
-    const c = line[i];
-    if (c === '"') {
-      inQ = !inQ;
-    } else if (c === ',' && !inQ) {
-      result.push(cur);
-      cur = '';
-    } else cur += c;
-  }
-  result.push(cur);
-  return result;
 }
 
 function parseFlexDate(s) {
@@ -4881,7 +4864,7 @@ function handleBldgImportFile(input) {
       let table = [];
       const name = file.name.toLowerCase();
       if (name.endsWith('.csv') || name.endsWith('.txt')) {
-        table = _csvTextLines(e.target.result).map(splitCsvLine);
+        table = _csvTextLines(e.target.result).map((csvLine) => csvParseLine(csvLine));
         if (table.length < 2) {
           showToast('File appears empty', 'warn');
           return;
@@ -5421,7 +5404,7 @@ function planBillFiles(projId, files) {
       });
       return;
     }
-    const hdr = splitCsvLine(lines[0]).map(_bldgImportHeaderKey);
+    const hdr = csvParseLine(lines[0]).map(_bldgImportHeaderKey);
     const iAcct = hasCol(hdr, 'account');
     const iMeter = hasCol(hdr, 'meter');
     const iComm = hasCol(hdr, 'commodity');
@@ -5429,7 +5412,7 @@ function planBillFiles(projId, files) {
       // One file, many meters: group the rows by their Account # + Meter # (+ Commodity) cells.
       const groups = new Map();
       lines.slice(1).forEach((line) => {
-        const c = splitCsvLine(line);
+        const c = csvParseLine(line);
         const acct = iAcct >= 0 ? (c[iAcct] || '').trim() : '';
         const mtr = iMeter >= 0 ? (c[iMeter] || '').trim() : '';
         const comm = iComm >= 0 ? (c[iComm] || '').trim() : '';
