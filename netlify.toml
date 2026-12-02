@@ -29,6 +29,10 @@
 [functions."supabase-keepalive"]
   schedule = "@daily"
 
+# Daily calendar update, 11:00 UTC (05:00 CST / 06:00 CDT). Same code as scripts/calendar-daily-sync.js.
+[functions."calendar-daily-sync"]
+  schedule = "0 11 * * *"
+
 [dev]
   publish = "."
   framework = "#static"
