@@ -1053,11 +1053,11 @@ function getProjectBaselineTotals(pid) {
   const sqft = bldgs.reduce((s, b) => s + parseInt(b.sqft || 0), 0);
   const out = { sqft, cost: 0, kwh: 0, therms: 0, gallons: 0, monthCount: 0, kBtu: 0, eui: 0 };
   const monthSet = new Set();
-  getProjectBaselineMeters(pid).forEach(({ m }) => {
+  getProjectBaselineMeters(pid).forEach(({ b, m }) => {
     const bl = m.baseline;
     if (bl && bl.months) bl.months.forEach((ym) => monthSet.add(ym));
     const bills = (m.bills || []).slice().sort((a, c) => _parseISO(a.start) - _parseISO(c.start));
-    const t = getMeterBaselineTotals(m, bills, m.inclusive !== false);
+    const t = getMeterBaselineTotals(m, bills, m.inclusive !== false, getProjectCostBasis(pid), getWeatherForBuilding(pid, b.id).byYm);
     out.cost += t.cost;
     if (m.commodity === 'Gas') out.therms += t.therms;
     else if (m.commodity === 'Propane') out.gallons += t.gallons;
@@ -1867,10 +1867,11 @@ function toggleUDProjPanel(key) {
   requestAnimationFrame(() => renderUDProjAggPanel(content));
 }
 
-function aggBaseMoMapForBldgs(bldgs) {
+function aggBaseMoMapForBldgs(bldgs, basis, projId) {
   const moBase = {};
   for (let i = 0; i < 12; i++) moBase[i] = 0;
   bldgs.forEach((b) => {
+    const wxByYm = getWeatherForBuilding(projId != null ? projId : udSelProjId, b.id).byYm; // the building weather, the same rows every reader gets
     (b.meters || []).forEach((m) => {
       if (isBaselineExcluded(udSelProjId, m.id)) return;
       const bills = (m.bills || []).slice().sort((a, c) => _parseISO(a.start) - _parseISO(c.start));
@@ -1878,13 +1879,10 @@ function aggBaseMoMapForBldgs(bldgs) {
       const bl = m.baseline;
       if (!bl || !bl.months || bl.months.length < 3) return;
       const savedReg = m._reg;
-      const allRows = bills.length ? getNormRows(m, bills, incl, null) : [];
+      const base = getMeterBaselineMonths(m, bills, incl, basis, wxByYm); // the ONE owner of the baseline cost of a meter-month
       m._reg = savedReg; // restore — aggBaseMoMapForBldgs must not clobber the report's regression
-      const blRows = allRows.filter((r) => bl.months.includes(r.ym));
-      if (!blRows.length) return;
-      const { elecByMo: eM, gasByMo: gM, propaneByMo: pM, waterByMo: wM } = buildMoMap(m, blRows, bills, incl);
-      for (let mo = 0; mo < 12; mo++)
-        moBase[mo] += (eM[mo]?.totalCost || 0) + (gM[mo]?.cost || 0) + (pM[mo]?.cost || 0) + (wM[mo]?.cost || 0);
+      if (!base) return;
+      for (let mo = 0; mo < 12; mo++) moBase[mo] += (base.byMo[mo] || {}).cost || 0;
     });
   });
   return moBase;
@@ -1919,7 +1917,7 @@ function _udProjBaselineMonthsFallback(bldgs) {
 // getMeterBaselineTotals() — the single source of truth — either against the
 // meter's own baseline.months, or (if it has none) a shallow clone carrying
 // the project's fallback months, never a hand-rolled sum.
-function _udMeterBaselineForAllBldgs(m, projectMonths) {
+function _udMeterBaselineForAllBldgs(m, projectMonths, weatherByYm) {
   const bills = (m.bills || []).slice().sort((a, c) => _parseISO(a.start) - _parseISO(c.start));
   const incl = m.inclusive !== false;
   const ownMonths = !!(m.baseline && m.baseline.months && m.baseline.months.length >= 3);
@@ -1928,14 +1926,13 @@ function _udMeterBaselineForAllBldgs(m, projectMonths) {
     ownMonths || !usedProjectMonths
       ? m
       : Object.assign({}, m, { baseline: Object.assign({}, m.baseline, { months: projectMonths }) });
-  const totals = getMeterBaselineTotals(effMeter, bills, incl);
+  const costBasis = getProjectCostBasis(udSelProjId);
+  const totals = getMeterBaselineTotals(effMeter, bills, incl, costBasis, weatherByYm);
   const effMonths = ownMonths ? m.baseline.months.slice() : usedProjectMonths ? projectMonths.slice() : [];
   let moMap = null;
-  if (bills.length && effMonths.length) {
-    const allRows = getNormRows(effMeter, bills, incl, null);
-    const blRows = allRows.filter((r) => effMonths.includes(r.ym));
-    if (blRows.length) moMap = buildMoMap(effMeter, blRows, bills, incl);
-  }
+  // the ONE owner path: getMeterBaselineMonths builds (or reads the stored) map and the norm rows; no second buildMoMap here
+  const base = bills.length && effMonths.length ? getMeterBaselineMonths(effMeter, bills, incl, costBasis, weatherByYm) : null;
+  if (base) moMap = getMeterBaselineMap(effMeter, base.map, costBasis); // the baseline use and cost of each month
   return {
     m,
     effMeter,
@@ -1943,6 +1940,7 @@ function _udMeterBaselineForAllBldgs(m, projectMonths) {
     incl,
     totals,
     moMap,
+    base,
     effMonths,
     ownMonths,
     usedProjectMonths,
@@ -2000,7 +1998,7 @@ function _udFmtPeriodLabel(meterDetails) {
 // Commodity sums are plain reduces over each meter's already-canonical
 // getMeterBaselineTotals() output — not a new baseline computation.
 function _udBuildingAllBaseline(b, projectMonths) {
-  const meterDetails = (b.meters || []).map((m) => _udMeterBaselineForAllBldgs(m, projectMonths));
+  const meterDetails = (b.meters || []).map((m) => _udMeterBaselineForAllBldgs(m, projectMonths, getWeatherForBuilding(udSelProjId, b.id).byYm));
   const isElec = (d) => d.m.commodity === 'Electric';
   const isGas = (d) => d.m.commodity === 'Gas';
   const isProp = (d) => d.m.commodity === 'Propane';
@@ -2209,7 +2207,7 @@ function renderUDProjAggPanel(content) {
 
   // Delegate to top-level helper
   function aggBaseMoMap() {
-    return aggBaseMoMapForBldgs(bldgs);
+    return aggBaseMoMapForBldgs(bldgs, getProjectCostBasis(udSelProjId), udSelProjId);
   }
 
   function avgSavPctAcrossBldgs(moBase) {
@@ -2223,10 +2221,10 @@ function renderUDProjAggPanel(content) {
         const incl2 = m.inclusive !== false;
         const bl = m.baseline;
         if (!bl || !bl.months || bl.months.length < 3) return;
-        const allRows = bills2.length ? getNormRows(m, bills2, incl2, null) : [];
-        const blRows = allRows.filter((r) => bl.months.includes(r.ym));
-        const { elecByMo: eM, gasByMo: gM } = buildMoMap(m, blRows, bills2, incl2);
-        for (let mo = 0; mo < 12; mo++) bldgBase += (eM[mo]?.totalCost || 0) + (gM[mo]?.cost || 0);
+        if (m.commodity !== 'Electric' && m.commodity !== 'Gas') return;
+        const base = getMeterBaselineMonths(m, bills2, incl2, getProjectCostBasis(udSelProjId), getWeatherForBuilding(udSelProjId, b.id).byYm); // the ONE owner of the baseline cost of a meter-month
+        if (!base) return;
+        for (let mo = 0; mo < 12; mo++) bldgBase += (base.byMo[mo] || {}).cost || 0;
       });
       if (msrSav) {
         wtSav += msrSav.reduce((s, v) => s + v, 0);
@@ -2253,25 +2251,25 @@ function renderUDProjAggPanel(content) {
       gasByMo[i] = { therms: 0, cost: 0 };
       propaneByMo[i] = { gallons: 0, cost: 0 };
     }
-    allMeters.forEach(({ m, bills, incl, isElec, isGas }) => {
+    allMeters.forEach(({ m, bills, incl, isElec, isGas, bldg }) => {
       const bl = m.baseline;
       if (!bl || !bl.months || bl.months.length < 3) return;
-      const allRows = bills.length ? getNormRows(m, bills, incl, null) : [];
-      const blRows = allRows.filter((r) => bl.months.includes(r.ym));
-      if (!blRows.length) return;
-      const { elecByMo: eM, gasByMo: gM, propaneByMo: pM } = buildMoMap(m, blRows, bills, incl);
+      const base = getMeterBaselineMonths(m, bills, incl, getProjectCostBasis(udSelProjId), getWeatherForBuilding(udSelProjId, bldg.id).byYm); // the ONE owner of the baseline use and cost of a meter-month
+      if (!base) return;
       for (let mo = 0; mo < 12; mo++) {
-        if (isElec && eM[mo]) {
-          elecByMo[mo].kwh += eM[mo].kwh || 0;
-          elecByMo[mo].totalCost += eM[mo].totalCost || 0;
+        const v = base.byMo[mo];
+        if (!v) continue;
+        if (isElec) {
+          elecByMo[mo].kwh += v.use;
+          elecByMo[mo].totalCost += v.cost;
         }
-        if (isGas && gM[mo]) {
-          gasByMo[mo].therms += gM[mo].therms || 0;
-          gasByMo[mo].cost += gM[mo].cost || 0;
+        if (isGas) {
+          gasByMo[mo].therms += v.use;
+          gasByMo[mo].cost += v.cost;
         }
-        if (m.commodity === 'Propane' && pM[mo]) {
-          propaneByMo[mo].gallons += pM[mo].gallons || 0;
-          propaneByMo[mo].cost += pM[mo].cost || 0;
+        if (m.commodity === 'Propane') {
+          propaneByMo[mo].gallons += v.use;
+          propaneByMo[mo].cost += v.cost;
         }
       }
     });
@@ -2544,7 +2542,7 @@ function renderUDProjAggPanel(content) {
         });
       } else if (_hasContract) {
         const savPct = getBspCfg(b).savingsPct / 100; // one reader
-        const bMoBase = aggBaseMoMapForBldgs([b]);
+        const bMoBase = aggBaseMoMapForBldgs([b], getProjectCostBasis(udSelProjId), udSelProjId);
         for (let mo = 0; mo < 12; mo++) _perfProjSavByMo[mo] += (bMoBase[mo] || 0) * savPct;
       }
     });
@@ -2822,7 +2820,7 @@ function renderBldgComparisonPanel(content, bldgs, projName, projId) {
       const isProp = m.commodity === 'Propane';
 
       // Use getNormRows to get trailing-12-month normalised rows
-      const allRows = bills.length ? getNormRows(m, bills, incl, null) : [];
+      const allRows = bills.length ? getNormRows(m, bills, incl, getWeatherForBuilding(projId, b.id).byYm) : [];
       // trailing 12 months — exclude propane's explicit zero-fill rows
       // (2026-09-10 guard) so they don't displace real months out of the
       // window (a zero-fill row has no bill behind it; letting it occupy a
@@ -2873,11 +2871,8 @@ function renderBldgComparisonPanel(content, bldgs, projName, projId) {
         _radarSavByYM[ym] = (_radarSavByYM[ym] || 0) + v;
       });
       // Baseline cost: average monthly × 12
-      const allRows = bills.length ? getNormRows(m, bills, incl, null) : [];
-      const blRows = allRows.filter((r) => bl.months.includes(r.ym));
-      const { elecByMo: eM, gasByMo: gM, propaneByMo: pM, waterByMo: wM } = buildMoMap(m, blRows, bills, incl);
-      for (let mo = 0; mo < 12; mo++)
-        totalBlCost += (eM[mo]?.totalCost || 0) + (gM[mo]?.cost || 0) + (pM[mo]?.cost || 0) + (wM[mo]?.cost || 0);
+      const base = getMeterBaselineMonths(m, bills, incl, getProjectCostBasis(projId), getWeatherForBuilding(projId, b.id).byYm); // the ONE owner of the baseline cost of a meter-month
+      if (base) for (let mo = 0; mo < 12; mo++) totalBlCost += (base.byMo[mo] || {}).cost || 0;
     });
     // A period presented to the client uses the presented figure (computations/savings.js).
     const totalActSav = billableSavingsWithPresented(projId, Object.keys(_radarSavByYM).sort(), {
@@ -6046,6 +6041,18 @@ function setProjectNormBasis(pid, basis) {
   renderMeterWorkspace();
 }
 
+// setProjectCostBasis(pid, basis) - saves the project setting "Bill credits in cost" ('fixed' | 'billed') on the project record (en_projects),
+// the same path as normBasis. getProjectCostBasis (computations/normalization.js) is the ONE reader.
+function setProjectCostBasis(pid, basis) {
+  const projects_ = sget('en_projects', []) || [];
+  const proj = projects_.find((p) => String(p.id) === String(pid));
+  if (proj) {
+    proj.costBasis = basis === 'billed' ? 'billed' : 'fixed';
+    sset('en_projects', projects_);
+  }
+  renderMeterWorkspace();
+}
+
 function renderNormPane(pane, m, bills, incl) {
   try {
     if (!bills.length) {
@@ -6153,6 +6160,28 @@ function renderNormPane(pane, m, bills, incl) {
       (normBasis === 'calendar'
         ? 'Normalizes to the actual calendar-month day count (e.g. Jan=31, Feb=28). Standard industry method.'
         : 'Uses the prorated billing days actually assigned to each calendar month.') +
+      '</span>' +
+      '</div>';
+
+    // ── Bill credits in cost (project-level) ──
+    const costBasisNow = getProjectCostBasis(udSelProjId);
+    const costBar =
+      '<div style="display:flex;align-items:center;gap:8px;margin-bottom:10px;padding:8px 12px;background:var(--s3);border:1px solid var(--border);border-radius:7px;flex-wrap:wrap">' +
+      '<span style="font-size:11px;font-weight:600;color:var(--text2)">Bill credits in cost:</span>' +
+      '<button class="ud-incl-btn' +
+      (costBasisNow === 'fixed' ? ' sel' : '') +
+      '" onclick="setProjectCostBasis(\'' +
+      udSelProjId +
+      "','fixed')\">Left out (fixed charges only)</button>" +
+      '<button class="ud-incl-btn' +
+      (costBasisNow === 'billed' ? ' sel' : '') +
+      '" onclick="setProjectCostBasis(\'' +
+      udSelProjId +
+      "','billed')\">Included as billed</button>" +
+      '<span style="font-size:11px;color:var(--text3);flex:1">' +
+      (costBasisNow === 'billed'
+        ? 'Baseline cost and actual cost count every charge on the bill: credits and the franchise fee included. Savings do not change.'
+        : 'Baseline cost and actual cost count energy, kW and fixed charges (customer charge, rKVA). Solar and fuel credits and the franchise fee are left out. Savings do not change.') +
       '</span>' +
       '</div>';
 
@@ -6620,7 +6649,7 @@ function renderNormPane(pane, m, bills, incl) {
       '</div>';
 
     pane.innerHTML =
-      statsHTML + basisBar + controlBar + regrToggleRow + wddBtn + wddNotice + regrPanel + chartSection + tableSection;
+      statsHTML + basisBar + costBar + controlBar + regrToggleRow + wddBtn + wddNotice + regrPanel + chartSection + tableSection;
 
     if (udNormChartVis) {
       setTimeout(() => {
@@ -7199,7 +7228,7 @@ function renderBaselineHistoryPanel(m, fz) {
   const unit = getMeterDisplayUnit(m);
   const dateOf = (iso) => _escHtml(String(iso || '').slice(0, 10));
   const vers = fz.history;
-  const cell = (v, mo) => contractBaselineMonthValues(v, mo);
+  const cell = (v, mo) => contractBaselineMonthValues(v, mo, getProjectCostBasis(udSelProjId));
   const isElec = m.commodity === 'Electric';
   const MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
   const th =
@@ -8432,12 +8461,13 @@ function renderBuildingStatsPane(pane, b) {
   }
 
   // ── Build month-keyed data maps (shared helper — same as Meter Data table) ──
-  const { elecByMo } = elecM && eBlRows.length ? buildMoMap(elecM, eBlRows, elec.bills, elec.incl) : { elecByMo: {} };
-  const { gasByMo } = gasM && gBlRows.length ? buildMoMap(gasM, gBlRows, gas.bills, gas.incl) : { gasByMo: {} };
+  // getMeterBaselineMap: the baseline (use, kW, cost; computations/normalization.js) in the fields the table reads
+  const { elecByMo } = elecM && eBlRows.length ? getMeterBaselineMap(elecM, buildMoMap(elecM, eBlRows, elec.bills, elec.incl), getProjectCostBasis(udSelProjId)) : { elecByMo: {} };
+  const { gasByMo } = gasM && gBlRows.length ? getMeterBaselineMap(gasM, buildMoMap(gasM, gBlRows, gas.bills, gas.incl), getProjectCostBasis(udSelProjId)) : { gasByMo: {} };
   const { waterByMo } =
-    waterM && wBlRows.length ? buildMoMap(waterM, wBlRows, water.bills, water.incl) : { waterByMo: {} };
+    waterM && wBlRows.length ? getMeterBaselineMap(waterM, buildMoMap(waterM, wBlRows, water.bills, water.incl), getProjectCostBasis(udSelProjId)) : { waterByMo: {} };
   const { propaneByMo } =
-    propaneM && pBlRows.length ? buildMoMap(propaneM, pBlRows, propane.bills, propane.incl) : { propaneByMo: {} };
+    propaneM && pBlRows.length ? getMeterBaselineMap(propaneM, buildMoMap(propaneM, pBlRows, propane.bills, propane.incl), getProjectCostBasis(udSelProjId)) : { propaneByMo: {} };
 
   // ── All 12 months present in baseline (use sorted unique months across all commodities) ──
   const allMoKeys = Array.from(
@@ -9053,7 +9083,7 @@ function renderMeterDataPane(pane, m, bills, incl) {
   }
 
   // ── Build month-keyed maps (shared helper — same result as Meter Data table) ──
-  const { elecByMo, gasByMo, waterByMo, propaneByMo } = buildMoMap(m, blRows, sortedBills, incl);
+  const { elecByMo, gasByMo, waterByMo, propaneByMo } = getMeterBaselineMap(m, buildMoMap(m, blRows, sortedBills, incl), getProjectCostBasis(udSelProjId)); // the baseline use, kW and cost of each month
 
   const allMoKeys = Array.from(
     new Set([

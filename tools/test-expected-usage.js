@@ -10,10 +10,12 @@ const path = require('path');
 const vm = require('vm');
 const REPO = path.resolve(__dirname, '..');
 // billMonth (computations/normalization.js) is stubbed: one bill = the month it starts in.
-const ctx = vm.createContext({ console, billMonth: (b) => b.start.slice(0, 7) });
-['lib/date-helpers.js', 'lib/formatting.js', 'computations/rates.js', 'computations/regression.js', 'computations/savings.js'].forEach((f) =>
+const ctx = vm.createContext({ console, _parseISO: (d) => new Date(d + 'T12:00:00') });
+['lib/date-helpers.js', 'lib/formatting.js', 'computations/rates.js', 'computations/regression.js', 'computations/normalization.js', 'computations/savings.js'].forEach((f) =>
   new vm.Script(fs.readFileSync(path.join(REPO, f), 'utf8'), { filename: f }).runInContext(ctx),
 );
+// computations/normalization.js owns baselineMonthValues (the baseline of a month); its billMonth is replaced by the stub (above) after it loads.
+new vm.Script('billMonth = (b) => b.start.slice(0, 7);').runInContext(ctx);
 const get = (name) => new vm.Script(name).runInContext(ctx);
 const expectedUsageForMonth = get('expectedUsageForMonth');
 const baselineUsageByCalMo = get('baselineUsageByCalMo');
