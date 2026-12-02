@@ -73,9 +73,10 @@ const blRows = [
   { ym: '2025-09', cdd: null },
 ];
 const allBills = [].concat(bills('2025-06', 110), bills('2025-07', 120), bills('2025-08', 130), bills('2025-09', 500));
-const kw = computeKwCddRegression(blRows, blRows.concat([{ ym: '2026-09', cdd: null }, { ym: '2026-08', cdd: 400 }, { ym: '2026-05', cdd: 400 }]), allBills, true);
-// fit kW = 100 + 0.1 x CDD; Q3 2026 on (Actual kW) is at the baseline-year CDD of the month (2025-08: 300), earlier months at their own CDD
-eq('kW: weather-less baseline month is not a CDD-0 fit point', Math.round(kw['2026-05']), 140);
+const kw = computeKwCddRegression(blRows, blRows.concat([{ ym: '2026-09', cdd: null }, { ym: '2026-08', cdd: 400 }, { ym: '2026-05', cdd: 400 }, { ym: '2026-06', cdd: 700 }]), allBills, true);
+// fit kW = 100 + 0.1 x CDD; every month (Actual kW, Matt 2026-12-01) is at the baseline-year CDD of the same calendar month (2025-08: 300), never the month's own CDD
+eq('kW: weather-less baseline month is not a CDD-0 fit point (2026-06 at the 2025-06 CDD 100)', Math.round(kw['2026-06']), 110);
+eq('kW: a month with no baseline-year month has no prediction', kw['2026-05'], undefined);
 eq('kW from Q3 2026: baseline-year CDD of the same month, not the month reported', Math.round(kw['2026-08']), 130);
 eq('kW: month without weather has no prediction', kw['2026-09'], undefined);
 

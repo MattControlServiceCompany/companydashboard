@@ -309,22 +309,20 @@ function getPeerMonthGasRate(projId, meter, ym) {
   return kept.reduce(function (s, r) { return s + r; }, 0) / kept.length;
 }
 
-// ── The kW basis of the savings (Matt, 2026-11-09) ──
-// From KW_ACTUAL_FROM_YM on (Q3 2026 and later) the kW term compares the baseline kW (fit on 2025 Actual kW) with the
-// Actual kW (bill field demandKW) at the total actual kW rate. Months before it keep the Billed kW basis of the presented
-// Q1 and Q2 2026 reports; their figures never change.
-var KW_ACTUAL_FROM_YM = '2026-07';
-function kwBasisForYm(ym) {
-  return ym >= KW_ACTUAL_FROM_YM ? 'actual' : 'billed';
-}
+// ── The kW of the savings (Matt, standing definition 3, 2026-12-01) ──
+// kW = Actual kW (bill field demandKW) for EVERY month, never Billed kW. The kW term compares the baseline kW (fit on 2025
+// Actual kW) with the Actual kW at the total actual kW rate. Presented Q1 and Q2 2026 stay as their lock records
+// (en_presented_savings, app/presented-savings.js), so they never move. Billed kW is used only where a charge rate is
+// computed (getBillRateParts 'kw'/'kwTotal') and where a bill is shown as printed.
 // getBillSavingsKw(bill, basis) - the kW of one bill that the savings compare: Actual kW (demandKW, Billed kW only when the bill
-// has no demandKW) on the 'actual' basis, Billed kW (demandKW only when it has none) on the 'billed' basis.
+// has no demandKW). basis 'billed' is only for the legacy Billed kW fit that old stored baseline records still hold
+// (buildKwBaseline fits.billed, baselineInputsOf kwBilled); no savings reader passes it.
 function getBillSavingsKw(bill, basis) {
   var bil = parseBillNumberOrZero(bill && bill.billedKW);
   var dem = parseBillNumberOrZero(bill && bill.demandKW);
-  return basis === 'actual' ? dem || bil : bil || dem;
+  return basis === 'billed' ? bil || dem : dem || bil;
 }
-// getMonthKwOfBasis(bills, basis) - the ONE "kW of a month": the highest of the bills' savings kW on the basis. The kW fit
+// getMonthKwOfBasis(bills, basis) - the ONE "kW of a month": the highest of the bills' savings kW. The kW fit
 // (computations/regression.js fitKwCdd) and the savings compare (getMonthSavingsKw) both read it (Claude, 2026-12-01, M2).
 function getMonthKwOfBasis(bills, basis) {
   var max = 0;
@@ -333,14 +331,22 @@ function getMonthKwOfBasis(bills, basis) {
   });
   return max;
 }
-// getMonthSavingsKw(bills, ym) - the kW of a calendar month on the kW basis of that month.
-function getMonthSavingsKw(bills, ym) {
-  return getMonthKwOfBasis(bills, kwBasisForYm(ym));
+// getMonthBilledKwPrinted(bills) - the Billed kW of a month AS PRINTED on the bills (highest billedKW, no fallback). Display only
+// (the "Billed kW (as printed)" column and chart line); no savings reader uses it.
+function getMonthBilledKwPrinted(bills) {
+  var max = 0;
+  (bills || []).forEach(function (b) {
+    max = Math.max(max, parseBillNumberOrZero(b && b.billedKW));
+  });
+  return max;
 }
-// getMonthKwRate(bills, ym) - the ONE $/kW rate of a savings month: the total actual kW rate on the 'actual' basis, demand
-// plus facilities dollars over Billed kW before it.
-function getMonthKwRate(bills, ym) {
-  return getMonthBillRate(bills, kwBasisForYm(ym) === 'actual' ? 'kwTotal' : 'kw');
+// getMonthSavingsKw(bills) - the Actual kW of a calendar month (every month).
+function getMonthSavingsKw(bills) {
+  return getMonthKwOfBasis(bills, 'actual');
+}
+// getMonthKwRate(bills) - the ONE $/kW rate of a savings month: the total actual kW rate (each charge over its own kW).
+function getMonthKwRate(bills) {
+  return getMonthBillRate(bills, 'kwTotal');
 }
 
 function validateImpliedRate(commodity, usage, charge, utilityName) {

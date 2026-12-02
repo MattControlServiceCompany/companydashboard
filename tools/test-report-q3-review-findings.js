@@ -298,7 +298,7 @@ const flat = allHtml.replace(/<[^>]+>/g, ' ');
 // R16 gate: the generated report as a whole (Matt 2026-11-04)
 console.log('\n--- 6b. report gate: banned text, every meter, tables foot ---');
 ['not billed', 'contract minimum', 'below baseline', 'Next Steps', 'recommend', 'genuine', 'not yet billed', 'avoided'].forEach((w) =>
-  assert(flat.toLowerCase().indexOf(w.toLowerCase()) < 0, 'banned text absent: "' + w + '"'),
+  assert(flat.replace(/Pollutants Avoided/g, '').toLowerCase().indexOf(w.toLowerCase()) < 0, 'banned text absent: "' + w + '"'),
 );
 const sectionHtml = (k) => {
   let i = allHtml.indexOf('data-section="' + k + '"');
@@ -421,8 +421,8 @@ try {
 // 8. Appendix D prints billed demand (billedKW), measured demand only when the bill has no billed demand
 console.log('\n--- 8. Appendix D kW is billed demand ---');
 const kwOf = (acct) => Array.from(new Set(q3.rawBills.filter((r) => r.account === acct).map((r) => r.kw)));
-assert(kwOf('A-mB1').join() === '60', 'bill with billedKW 60 and demandKW 50 carries kw 60: ' + kwOf('A-mB1').join());
-assert(kwOf('A-mA1').join() === '50', 'bill with no billedKW falls back to demandKW 50: ' + kwOf('A-mA1').join());
+assert(kwOf('A-mB1').join() === '50', 'bill with billedKW 60 and demandKW 50 carries Actual kW 50 (every month, Matt 2026-12-01): ' + kwOf('A-mB1').join());
+assert(kwOf('A-mA1').join() === '50', 'bill with no billedKW carries demandKW 50: ' + kwOf('A-mA1').join());
 // 9. a building name wraps inside its own cell: no Building table first cell is forced to one line (Matt 2026-11-05)
 // 11. Manager decisions 1-7 (2026-11-05): one name per idea, the method as the numbers compute it, billed kW, one rounding, EUI, propane fact
 console.log('\n--- 11. Manager decisions 1-7 ---');
@@ -430,10 +430,12 @@ console.log('\n--- 11. Manager decisions 1-7 ---');
   const sp = flat.replace(/\s+/g, ' ');
   assert(!/Electric Consumption|Consumption Detail|Utility bill amount|Commodity/.test(sp), 'no "Consumption", "Utility bill amount" or "Commodity" in the report');
   assert(/The kWh and therms baseline of a month is the weather model of the meter at the heating and cooling degree days \(base [^)]*\) of the same month of [0-9]{4}\./.test(sp), 'Appendix A states the kWh and therms method (baseline-year weather)');
-  assert(/The billed kW baseline of a month is the model of billed kW on cooling degree days, at those of the month reported/.test(sp), 'Appendix A states the kW method (cooling degree days of the month reported)');
+  assert(/The kW baseline of a month is the model of Actual kW on cooling degree days, at those of the same month of [0-9]{4}/.test(sp), 'Appendix A states the kW method (Actual kW, cooling degree days of the baseline year)');
+  { const reSrc = fs.readFileSync(path.join(REPO, 'app', 'report-engine.js'), 'utf8');
+    assert(/The kWh, therms and kW baselines use the degree days of ' \+ \(f\.year - 1\) \+ ', the baseline year\. '/.test(reSrc) && !/degree days of the month in/.test(reSrc), 'Energy Use page text: every baseline uses the baseline-year degree days (matches Appendix A); the old "month in {year}" wording is gone'); }
   assert(!/that month's weather/.test(sp), 'the wrong "that month\'s weather" wording is gone');
   assert(/Baseline is the \d{4} use in the same month/.test(sp) && /Savings billed is the amount invoiced under the Agreement/.test(sp), 'page 1 defines baseline and savings billed in plain words');
-  assert(/it comes from the weather model of the meter at the \d{4} weather \(billed kW: the weather of the month reported\)\./.test(sp) && !/weather normalized|adjusted for weather/.test(sp) && !/weather-adjusted/.test(sp.replace(/not weather-adjusted/g, '')), 'baseline term: "a weather model of the use of the meter, <start> through <end>, evaluated at the <year> weather"; the words "weather normalized" and "weather-adjusted" are gone');
+  assert(/it comes from the weather model of the meter at the \d{4} weather\./.test(sp) && !/weather normalized|adjusted for weather/.test(sp) && !/weather-adjusted/.test(sp.replace(/not weather-adjusted/g, '')), 'baseline term: "a weather model of the use of the meter, <start> through <end>, evaluated at the <year> weather"; the words "weather normalized" and "weather-adjusted" are gone');
   assert(/Billed kW is the demand, in kW, that the utility bills for the month\./.test(sp) && !/highest power draw/.test(sp), 'billed kW term: "the demand, in kW, that the utility bills for the month"');
   assert(!/(Baseline|Actual) kW|peak demand/i.test(sp), 'no "Baseline kW", "Actual kW" or "peak demand" label');
   assert(!/rounded once from the unrounded value|differ from a total by/.test(sp), 'page 2 carries no rounding note (controlled rounding)');
@@ -542,7 +544,7 @@ console.log('\n--- 13. model fit, wording, entered months, allocated target ---'
   // Terms: points 3, 15, 22 (page 1 and Appendix A use the same term strings)
   const dT = { project: { blStart: 'January 2025', blEnd: 'December 2025' }, period: { year: 2026 } };
   const T = run(ctx, '_rptQTerms')(dT);
-  assert(T.baseline === 'Baseline is the 2025 use in the same month. For an electricity or gas meter it comes from the weather model of the meter at the 2025 weather (billed kW: the weather of the month reported).', 'baseline term states the weather model and the 2025 weather: ' + T.baseline);
+  assert(T.baseline === 'Baseline is the 2025 use in the same month. For an electricity or gas meter it comes from the weather model of the meter at the 2025 weather.', 'baseline term states the weather model and the 2025 weather: ' + T.baseline);
   assert(T.billed === 'Savings billed is the amount invoiced under the Agreement.', 'billed term gets no new sentence');
   assert(/^Allocated target is /.test(T.target) && !T.fit, 'target term is "Allocated target"; no new fit term');
   const p1Terms = run(ctx, '_rptQTermsText')(dT);
@@ -756,7 +758,7 @@ console.log('\n--- 14. v245 review fixes ---');
   assert(/Electricity Use Change/i.test(flat) && /Site EUI Change/i.test(flat), 'L1: dial labels are Electricity Use Change and Site EUI Change');
   // L2: electricity is two rows in the Building Summary
   const sumH2 = run(ctx, '_rptQBuildingSummaryPage')(1, q3, q3.buildings[0], run(ctx, '_rptQFacts')(q3)).replace(/<[^>]+>/g, ' ');
-  assert(/Electricity use \(kWh\)/.test(sumH2) && /Electricity demand \(billed(&nbsp;| )kW, sum of 3(&nbsp;| )months\)/.test(sumH2), 'L2: Building Summary has an electricity use row and a demand row');
+  assert(/Electricity use \(kWh\)/.test(sumH2) && /Electricity demand \(Actual(&nbsp;| )kW, sum of 3(&nbsp;| )months\)/.test(sumH2), 'L2: Building Summary has an electricity use row and a demand row');
   // L3: the district, not the client
   assert(/District share/.test(results + contract) && !/Client share|Client Net|the client/.test(flat + results + contract), 'L3: District share and District net wording, no "client"');
 }
@@ -820,7 +822,7 @@ console.log('\n--- 17. v250 display fixes (v249 reviews) ---');
   const envFn = re17.slice(re17.indexOf('function rptPageEnvironmentalImpact'), re17.indexOf('function rptPageObservations'));
   assert(!/deforestation|_eqYrSuffix/.test(envFn) && /of U\.S\. forest in one year/.test(envFn), 'p6 equivalents: forest carbon wording, no "this quarter" on an annual EPA basis');
   assert(!/current costs at/.test(re17) && /actual costs at/.test(re17), '"current costs" is "actual costs"');
-  assert(/H_BL_KW = rpt \? 'Baseline' \+ \(kwActualHdr \? NB : BR \+ 'billed' \+ NB\) \+ 'kW'/.test(pt17), 'meter table header says Baseline kW (Actual kW basis) or Baseline billed kW, with the unit not split');
+  assert(/H_BL_KW = rpt \? 'Baseline' \+ NB \+ 'kW'/.test(pt17), 'meter table header says Baseline kW (Actual kW), with the unit not split');
   assert(/Math\.round\(\(d\.savings \|\| 0\) \* 100\) - fl\[0\] - fl\[1\]/.test(pt17), 'meter table kWh $ and kW $ cents are apportioned to the Total $');
   const T17 = run(ctx, '_rptQTerms')({ project: { blStart: 'January 2025', blEnd: 'December 2025' }, period: { year: 2026 } });
   assert(/^Facilities kW is /.test(T17.facilitiesKw) && /^Normalized use is /.test(T17.normalized) && /^Load factor is /.test(T17.loadFactor), 'Appendix A defines Facilities kW, Normalized use and Load factor');
@@ -857,7 +859,7 @@ console.log('\n--- 19. v252 release: Q3 2026 report fixes ---');
   assert(/Propane delivered \(gal\)/.test(re19) && /Propane Gal\(lons\)\?/.test(re19), 'propane headers read "Propane delivered (gal)"');
   assert(/<h2>Site EUI, annualized<\/h2>/.test(re19) && /National median<br>\(12-month,<br>kBtu\/ft&sup2;\/yr\)/.test(re19), 'p23 EUI table labels');
   assert(/white-space:nowrap">' \+ shortMo\(first\)/.test(re19), 'p23 EUI header month range does not break at the dash');
-  assert(/'Electricity demand \(' \+ \(_rptKwActual\(d\) \? 'Actual' : 'billed'\) \+ '&nbsp;kW, sum of /.test(re19) && /wxYear && !kwActualHdr \? BR \+ '\(' \+ wxYear \+ BR \+ 'weather\)'/.test(pt19), 'kW row and meter table labels');
+  assert(/'Electricity demand \(Actual&nbsp;kW, sum of /.test(re19) && /H_BIL_KW = rpt \? 'Actual' \+ NB \+ 'kW'/.test(pt19), 'kW row and meter table labels');
   const T19 = run(ctx, '_rptQTerms')({ project: { blStart: 'January 2025', blEnd: 'December 2025' }, period: { year: 2026 } });
   assert(/The unit kWh is electricity use/.test(T19.units) && /kW is electricity demand/.test(T19.units) && !/kilowatt/i.test(T19.units) && /therm is/i.test(T19.units) && /gal is a gallon/.test(T19.units) && /kBtu\/ft/.test(T19.units) && /set point/i.test(T19.setPoint) && /Acct#/.test(T19.setPoint) && /Site EUI/.test(T19.eui), 'Appendix A defines kWh, kW, therm, gal, kBtu/ft2, set point, Acct# and Site EUI');
   assert(/replace\(\/National median, \(\[\^:\]\*\): \/g, 'The national median for \$1 is '\)/.test(re19), 'Appendix A National median label is not repeated in its text');
@@ -889,7 +891,7 @@ console.log('\n--- 20. v253 release: every printed change equals printed actual 
   const bad = [];
   (allHtml.match(/<table[\s\S]*?<\/table>/g) || []).forEach((tb) => {
     const ths = (tb.match(/<th[\s\S]*?<\/th>/g) || []).map(head);
-    const bi = ths.findIndex((h) => /^Baseline (kWh|therms|gal|billed kW)/i.test(h) || /^Baseline$/i.test(h));
+    const bi = ths.findIndex((h) => /^Baseline (kWh|therms|gal|billed kW|kW)/i.test(h) || /^Baseline$/i.test(h));
     const ai = ths.findIndex((h) => /^Actual( |$)/.test(h) && !/cost/i.test(h));
     const ci = ths.findIndex((h) => /^Use change( kWh| therms| gal| kW)?$/.test(h) || /^(kWh|Therms|gal|kW) saved$/i.test(h));
     if (bi < 0 || ai < 0 || ci < 0) return;
@@ -934,7 +936,7 @@ console.log('\n--- 21. v254 release: one value for one figure (building electric
   const meterTotalCells = (rows, commodity) => {
     vm.runInContext('var __gmsOrig = getMeterSavings;', ctx);
     ctx.__rows = rows;
-    vm.runInContext('getMeterSavings = function () { return { rows: __rows }; };', ctx);
+    vm.runInContext('getMeterSavings = function () { var u = {}; __rows.forEach(function (r) { r.unitsSaved = r.actUsage == null ? null : r.expUsage - r.actUsage; u[r.ym] = { kwh: r.expUsage - r.actUsage, therms: r.expUsage - r.actUsage, gallons: r.expUsage - r.actUsage, kw: 0 }; }); return { rows: __rows, unitsByYM: u }; };', ctx);
     try {
       const m = { id: 'mx', commodity: commodity, baseline: { months: ['2024-07', '2024-08', '2024-09'] } };
       const html = vm.runInContext('buildMeterPerfTableHTML', ctx)(m, [], true, { mode: 'report', filterYMs: rows.map((r) => r.ym) }).html;

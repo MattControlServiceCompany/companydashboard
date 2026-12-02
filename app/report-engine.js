@@ -78,7 +78,7 @@ function _rptBaselineBillCostByCalMo(m, bills, blMonths) {
 // _rptBaselineCostOfRow(m, bills, blMonths, row, ym) - the baseline cost of one report month of a meter: the baseline use of
 // the month (row = its getMeterSavings row: expUsage, blExpKW) at the baseline-year rate of the same calendar month
 // (getMonthBillRate over the baseline-year bills of that month). Electric adds baseline kW x the baseline-year kW rate on the
-// kW basis of the report month (kwBasisForYm), so it prices the same kW the savings compare. A month with no rate of its own
+// total actual kW rate (getMonthBillRate 'kwTotal'), so it prices the same kW the savings compare. A month with no rate of its own
 // uses the rate of the whole baseline year. Display only: the savings never read it, and the baseline-year bill amounts are
 // never used (Matt, 2026-11-09: "We should not be looking at the 2025 bills actual cost ever").
 function _rptBaselineCostOfRow(m, bills, blMonths, row, ym) {
@@ -97,7 +97,7 @@ function _rptBaselineCostOfRow(m, bills, blMonths, row, ym) {
     return getMonthBillRate(moBills, type) || getMonthBillRate(yrBills, type) || 0;
   };
   var use = row.expUsage || 0;
-  if (m.commodity === 'Electric') return use * rateOf('kwh') + (row.blExpKW || 0) * rateOf(kwBasisForYm(ym) === 'actual' ? 'kwTotal' : 'kw');
+  if (m.commodity === 'Electric') return use * rateOf('kwh') + (row.blExpKW || 0) * rateOf('kwTotal');
   if (m.commodity === 'Gas') return use * rateOf('gas');
   if (m.commodity === 'Propane') return use * rateOf('propane');
   return 0;
@@ -381,8 +381,8 @@ function collectReportData(projId, buildingIds, reportDateStr, reportType, selec
         end: bill.end || '',
         kwh: m.commodity === 'Electric' ? parseFloat(bill.kwh) || parseFloat(bill.usage) || 0 : 0,
         // The kW of the bill that the savings, the Actual kW totals and the baseline table use (getBillSavingsKw, rates.js):
-        // Actual kW from 2026-07 on, Billed kW before.
-        kw: getBillSavingsKw(bill, kwBasisForYm(_billYm)),
+        // Actual kW for every month.
+        kw: getBillSavingsKw(bill),
         therms: m.commodity === 'Gas' ? resolveGasUsageTherms(bill) : 0,
         gallons: parseFloat(bill.gallonsDelivered) || 0,
         amount: _rptBillAmount(bill, m.commodity),
@@ -513,10 +513,13 @@ function collectReportData(projId, buildingIds, reportDateStr, reportType, selec
         const actUsage = rawUsageByYm[r.ym] != null ? rawUsageByYm[r.ym] : r.usage;
 
         const totalCostSav = meterSavByYM[r.ym] || 0;
+        // Units saved of the month = the units getMeterSavings books (unitsByYM): zero in a rate-incomplete month, so they agree
+        // with the dollars. Never baseline minus actual figured here.
+        const _savUnits = (meterSav.unitsByYM || {})[r.ym] || {};
 
         if (isElec) {
           const actKwh = actUsage;
-          // kW Baseline and kW Actual are both on the basis of the month (kwBasisForYm, rates.js): the same basis and the same
+          // kW Baseline and kW Actual are both Actual kW for every month (rates.js): the same
           // Actual kW getMeterSavings uses for the kW dollars. Read from its row, never figured again here.
           const actBilKW = bfr.length ? _savRow.bilKW || 0 : 0;
           const blExpKW = _savRow.blExpKW || 0;
@@ -538,7 +541,7 @@ function collectReportData(projId, buildingIds, reportDateStr, reportType, selec
           if (inPeriod) {
             elec.kwhBl += expUsage;
             elec.kwhCur += actKwh;
-            elec.kwhSaved += expUsage - actKwh;
+            elec.kwhSaved += _savUnits.kwh || 0;
             elec.kwBl += blExpKW;
             elec.kwCur += actBilKW;
             elec.costBl += blCostOf(r.ym);
@@ -561,7 +564,7 @@ function collectReportData(projId, buildingIds, reportDateStr, reportType, selec
           if (inPeriod) {
             propane.galBl += expUsage;
             propane.galCur += actUsage;
-            propane.galSaved += expUsage - actUsage;
+            propane.galSaved += _savUnits.gallons || 0;
             propane.costBl += blCostOf(r.ym);
             propane.costCur += propBilledAmt;
             propane.costSaved += totalCostSav;
@@ -582,7 +585,7 @@ function collectReportData(projId, buildingIds, reportDateStr, reportType, selec
           if (inPeriod) {
             gas.thermsBl += expUsage;
             gas.thermsCur += actTherms;
-            gas.thermsSaved += expUsage - actTherms;
+            gas.thermsSaved += _savUnits.therms || 0;
             gas.costBl += blCostOf(r.ym);
             gas.costCur += actThermCost;
             gas.costSaved += totalCostSav;
@@ -2978,24 +2981,14 @@ function _rptQFlatText(b) {
   return out;
 }
 
-// _rptKwActual(d) - true when the kW of the months reported is Actual kW (Q3 2026 and later; kwBasisForYm, computations/rates.js).
-// The kW words of the report follow it: Q3 2026 and later say Actual kW and kW; Q1 and Q2 2026 keep Billed kW.
-function _rptKwActual(d) {
-  var y = ((d && d.period && d.period.yearMonths) || []).slice().sort();
-  return !!y.length && kwBasisForYm(y[y.length - 1]) === 'actual';
-}
-
 // _rptQTerms(d) - the ONE short plain definition of each term the report uses. Page 1 prints the first four where
 // the terms first appear; Appendix A prints all of them; the other pages point to them. Nothing else defines a term.
 function _rptQTerms(d) {
-  var act = _rptKwActual(d);
   return {
     baseline:
       'Baseline is the ' + ((d.period && d.period.year ? d.period.year : 0) - 1) + ' use in the same month. For an electricity or gas meter it comes from the weather model of the meter at the ' + ((d.period && d.period.year ? d.period.year : 0) - 1) +
-      (act ? ' weather.' : ' weather (billed kW: the weather of the month reported).'),
-    measured: act
-      ? 'Savings measured is the baseline use minus the actual use, times the rate of the month, plus the baseline kW minus the Actual kW, times the kW rate, added over the months.'
-      : 'Savings measured is the baseline use minus the actual use, times the rate of the month, plus the baseline billed kW minus the actual billed kW, times the demand rate, added over the months.',
+      ' weather.',
+    measured: 'Savings measured is the baseline use minus the actual use, times the rate of the month, plus the baseline kW minus the Actual kW, times the kW rate, added over the months.',
     billed: 'Savings billed is the amount invoiced under the Agreement.',
     savTarget: 'Savings vs target is the savings measured as a percent of the allocated target.',
     target: 'Allocated target is the projected savings of the selected energy conservation measures for the quarter' + "'" + 's months.',
@@ -3014,9 +3007,7 @@ function _rptQTerms(d) {
     negative: 'A negative value means the actual use cost more than the baseline use, both at the rates of the month reported.',
     sign: 'Use change is actual minus baseline use: a plus is more use. Saved is baseline minus actual use: a plus is less use.',
     actualKw: 'Actual kW is the highest demand the meter measured in the month.',
-    kwCost: act
-      ? '$/kW (meter pages) is the kW rate of the month: demand charge over Billed kW, plus TDC charge over TDC kW, plus facilities charge over Facilities kW.'
-      : '$/billed kW is the kW cost divided by billed kW. $/kW (meter pages) is the rate per billed kW of the month reported.',
+    kwCost: '$/kW (meter pages) is the kW rate of the month: demand charge over Billed kW, plus TDC charge over TDC kW, plus facilities charge over Facilities kW.',
     totalUtility: 'Total utility is electric plus gas or propane cost.',
     occupied: 'Occupied hours are the hours each week that the building is scheduled for use.',
     share: 'Control Service Company (' + _escHtml(d.contract && d.contract.cscPct) + '%) and District share (' + _escHtml(d.contract && d.contract.clientPct) + '%) split it.',
@@ -3038,16 +3029,12 @@ function _rptQWeatherMethod(d, f) {
   var py = f.year - 1;
   return (
     'The kWh and therms baseline of a month is the weather model of the meter at the heating and cooling degree days (base ' + WX_DD_BASE_F + '&deg;F) of the same month of ' + py + '. ' +
-    (_rptKwActual(d)
-      ? 'The kW baseline of a month is the model of Actual kW on cooling degree days, at those of the same month of ' + py + '; a meter with no such model uses the Actual kW of the same month of ' + py + '.'
-      : 'The billed kW baseline of a month is the model of billed kW on cooling degree days, at those of the month reported; a meter with no such model uses the billed kW of the same month of ' + py + '.')
+    'The kW baseline of a month is the model of Actual kW on cooling degree days, at those of the same month of ' + py + '; a meter with no such model uses the Actual kW of the same month of ' + py + '.'
   );
 }
 // _rptQSavingsFormula(d) - the ONE statement of the savings formula (page 2 and Appendix A print it).
 function _rptQSavingsFormula(d) {
-  return _rptKwActual(d)
-    ? 'Savings = (baseline use &minus; actual use) &times; the rate of the month reported, for each month, plus (baseline kW &minus; Actual kW) &times; the kW rate of the month reported.'
-    : 'Savings = (baseline use &minus; actual use) &times; the rate of the month reported, for each month, plus (baseline billed kW &minus; actual billed kW) &times; the demand rate of the month reported.';
+  return 'Savings = (baseline use &minus; actual use) &times; the rate of the month reported, for each month, plus (baseline kW &minus; Actual kW) &times; the kW rate of the month reported.';
 }
 
 // The facts the pages and the findings share, from d only.
@@ -3630,14 +3617,14 @@ function _rptQEnergyPage(n, d, f) {
   var body =
     _rptQPara(
       'Electricity use was ' + _rptQN(Math.abs(f.kwhDiff)) + ' kWh (' + _rptQPct(Math.abs(f.kwhPct)).replace('+', '') + ') ' + (f.kwhDiff > 0 ? 'more than' : 'less than') + ' baseline. ' +
-        'Savings measured on electricity were ' + _fmtUSD(eTotal, '$0') + ': ' + _fmtUSD(eWorth, '$0') + ' from kWh charges and ' + _fmtUSD(kwPart, '$0') + ' from ' + (_rptKwActual(d) ? '' : 'billed ') + 'kW charges. ' +
+        'Savings measured on electricity were ' + _fmtUSD(eTotal, '$0') + ': ' + _fmtUSD(eWorth, '$0') + ' from kWh charges and ' + _fmtUSD(kwPart, '$0') + ' from kW charges. ' +
         t.billedKw,
     ) +
     _rptQPara(
-      gasWord + (gasWord ? ' ' : '') + 'The kWh and therms baselines use the degree days of ' + (f.year - 1) + '. The ' + (_rptKwActual(d) ? '' : 'billed ') + 'kW baseline uses the degree days of the month in ' + f.year + '. ' +
+      gasWord + (gasWord ? ' ' : '') + 'The kWh, therms and kW baselines use the degree days of ' + (f.year - 1) + ', the baseline year. ' +
         _rptQCddSentence(f) + ' ' + t.degreeDays + ' Appendix C gives the degree days by month.',
     ) +
-    _rptQNote('The use, ' + (_rptKwActual(d) ? 'Actual' : 'billed') + ' kW and cost of each building and fuel are on the detail pages.');
+    _rptQNote('The use, Actual kW and cost of each building and fuel are on the detail pages.');
   return rptPage(n, 'Energy Use', body, { data: d, letterhead: false, label: 'Page ' + n + ' - Energy Use' });
 }
 
@@ -4247,7 +4234,7 @@ function _rptQFuelDetailPages(n, d, f, kind) {
     });
   };
   var panels = [{ title: (kind === 'electric' ? 'Electricity' : kind === 'gas' ? 'Natural gas' : 'Propane') + ' use by month, ' + ql + ' (' + K.unit + ')', unit: K.unit, rows: rowsOf('bl', 'cur') }];
-  if (kind === 'electric') panels.push({ title: (_rptKwActual(d) ? 'Actual' : 'Billed') + ' kW by month, ' + ql, unit: 'kW', sum3: true, kwWord: _rptKwActual(d) ? 'Actual kW' : 'billed kW', rows: rowsOf('kwBl', 'kwCur') });
+  if (kind === 'electric') panels.push({ title: 'Actual kW by month, ' + ql, unit: 'kW', sum3: true, kwWord: 'Actual kW', rows: rowsOf('kwBl', 'kwCur') });
   // Propane has one meter and one value: the table gives it, so there is no chart.
   var chart = kind === 'propane' ? '' : '<div style="margin:2px 0 6px">' + _rptQMonthChartSVG(panels, K.colors) + '</div>';
   var totLabel = { electric: 'Electricity total', gas: 'Natural gas total', propane: 'Propane total' }[kind];
@@ -4294,7 +4281,7 @@ function _rptQFuelDetailPages(n, d, f, kind) {
     (kind === 'electric' ? '<td class="rpt-n">' + _rptQN(t.kwBl) + '</td><td class="rpt-n">' + _rptQN(t.kwCur) + '</td>' : '') +
     '<td class="rpt-n">' + _fmtUSD(t.cBl, '$0') + '</td><td class="rpt-n">' + _fmtUSD(t.cCur, '$0') + '</td>' + _rptQSavTd(t.sav) + '</tr>';
   var uh = kind === 'propane' ? 'delivered (gal)' : K.unit;
-  var heads = ['Building', 'Baseline<br>' + uh, 'Actual<br>' + uh, 'Use change<br>(%)'].concat(kind === 'electric' ? (_rptKwActual(d) ? ['Baseline<br>Actual&nbsp;kW', 'Actual&nbsp;kW'] : ['Baseline<br>billed&nbsp;kW', 'Actual<br>billed&nbsp;kW']) : [], [_rptCostHeads(d).bl, _rptCostHeads(d).cur, _rptCostHeads(d).sav]);
+  var heads = ['Building', 'Baseline<br>' + uh, 'Actual<br>' + uh, 'Use change<br>(%)'].concat(kind === 'electric' ? ['Baseline<br>Actual&nbsp;kW', 'Actual&nbsp;kW'] : [], [_rptCostHeads(d).bl, _rptCostHeads(d).cur, _rptCostHeads(d).sav]);
   var widths = kind === 'electric' ? _RPT_Q_W_FUEL_ELEC : _RPT_Q_W_FUEL;
   var names = blds.map(function (b) {
     return b.name;
@@ -4360,7 +4347,7 @@ function _rptQAppendixDPages(n, d, f, letter) {
   };
   var byMonth = _rptBillsByPeriodMonth(d.rawBills || [], f.yms);
   var widths = _RPT_Q_W_BILLS;
-  var heads = ['Building', 'Utility', 'Provider', 'Use', _rptKwActual(d) ? 'Actual kW' : 'Billed kW', 'Cost', 'Billing period'];
+  var heads = ['Building', 'Utility', 'Provider', 'Use', 'Actual kW', 'Cost', 'Billing period'];
   var textCols = [1, 2, 6];
   var pages = [];
   var cur = '';
@@ -5079,10 +5066,10 @@ function _rptQBilledKwBlock(d, b, f, wx, term) {
   var eqs = meters
     .map(function (md) {
       var who = meters.length > 1 ? ', ' + _escHtml(_rptMeterLabel(md.commodity, md.account)) : '';
-      var kf = md.kwFit ? md.kwFit[_rptKwActual(d) ? 'actual' : 'billed'] : null;
+      var kf = md.kwFit ? md.kwFit.actual : null;
       return _rptQNote(
-        'Baseline ' + (_rptKwActual(d) ? '' : 'billed ') + 'kW' + who + ' for a month = ' +
-          (kf ? term(kf.intercept, '', true, 4).replace(/ &times; $/, '') + term(kf.slope, 'cooling degree days', false, 4) + '.' + _rptQFitText(kf) : 'the ' + (_rptKwActual(d) ? 'Actual' : 'billed') + ' kW of the same month of ' + py + '.'),
+        'Baseline kW' + who + ' for a month = ' +
+          (kf ? term(kf.intercept, '', true, 4).replace(/ &times; $/, '') + term(kf.slope, 'cooling degree days', false, 4) + '.' + _rptQFitText(kf) : 'the Actual kW of the same month of ' + py + '.'),
       );
     })
     .join('');
@@ -5096,14 +5083,13 @@ function _rptQBilledKwBlock(d, b, f, wx, term) {
       tb += shBl[i];
       tc += shCur[i];
       var w = wx[m.month] || {};
-      // the CDD the kW baseline uses: the baseline year's from Q3 2026 (Actual kW), the month's own before (computeKwCddRegression)
-      var cdd = _rptKwActual(d) ? w.cddBl : w.cddCur;
+      // the CDD the kW baseline uses: the baseline year's (computeKwCddRegression)
+      var cdd = w.cddBl;
       return '<tr><td>' + _rptQMonthName(m.month) + '</td><td class="rpt-n">' + (cdd == null ? '-' : _rptQN(cdd)) + '</td><td class="rpt-n">' + _rptQN(shBl[i]) + '</td><td class="rpt-n">' + _rptQN(shCur[i]) + '</td>' + _rptQChangeTd(_rptUseChange(shBl[i], shCur[i])) + '</tr>';
     })
     .join('');
   rows += '<tr class="rpt-tot"><td>Total</td><td></td><td class="rpt-n">' + _rptQN(tb) + '</td><td class="rpt-n">' + _rptQN(tc) + '</td>' + _rptQChangeTd(_rptUseChange(tb, tc)) + '</tr>';
-  var kwA = _rptKwActual(d);
-  return '<h3>' + (kwA ? 'Actual kW' : 'Billed kW') + '</h3>' + eqs + _rptQTable([24, 22, 18, 18, 18], ['Month', 'Cooling degree days (' + (kwA ? f.year - 1 : f.year) + ')', kwA ? 'Baseline kW' : 'Baseline billed kW', kwA ? 'Actual kW' : 'Actual billed kW', 'Use change kW'], rows);
+  return '<h3>Actual kW</h3>' + eqs + _rptQTable([24, 22, 18, 18, 18], ['Month', 'Cooling degree days (' + (f.year - 1) + ')', 'Baseline kW', 'Actual kW', 'Use change kW'], rows);
 }
 
 // Appendix B, quarterly layout: for each building and fuel with a weather model, one row per month of the quarter.
@@ -5178,9 +5164,7 @@ function _rptQAppendixBPages(n, d, f, letter) {
   // The tables are packed onto pages while the measured body still fits; a building's tables may continue on the next page
   // under its name and "(continued)", so no page is left part empty by a building that does not fit whole.
   var intro0 = _rptQPara(
-    _rptKwActual(d)
-      ? 'Appendix A gives the method. The kWh, therms and kW baselines use the degree days of ' + (f.year - 1) + '.'
-      : 'Appendix A gives the method. The kWh and therms baselines use the degree days of ' + (f.year - 1) + '; the billed kW baseline uses the degree days of ' + f.year + ', the year of the months reported.',
+    'Appendix A gives the method. The kWh, therms and kW baselines use the degree days of ' + (f.year - 1) + '.',
   );
   var unitHtml = function (u, starts) {
     var head = !u.name ? '' : u.first ? '<h2>' + _escHtml(u.name) + '</h2>' : starts ? '<h2>' + _escHtml(u.name) + ' (continued)</h2>' : '';
@@ -6696,7 +6680,7 @@ function rptPageSavingsPerformance(n, d) {
     _rptUnit('kWh') +
     '</th>' +
     '<th class="rpt-n" style="width:10%">' +
-    (_uq ? (_rptKwActual(d) ? 'Actual' : 'Billed') + ' kW<br>(sum of<br>3 months)' : _rptUnit('kW')) +
+    (_uq ? 'Actual kW<br>(sum of<br>3 months)' : _rptUnit('kW')) +
     '</th>' +
     '<th class="rpt-n" style="width:9%">Therms</th>' +
     '<th class="rpt-n" style="width:9%">' + (_uq ? 'Propane<br>delivered<br>(gal)' : 'Propane<br>Gallons') + '</th>' +
@@ -6804,7 +6788,7 @@ function rptPageSavingsPerformance(n, d) {
     '<th class="rpt-n">' +
     _rptUnit('kWh') +
     '</th>' +
-    '<th class="rpt-n">' + (_uq ? (_rptKwActual(d) ? 'Actual' : 'Billed') + ' kW<br>(sum of<br>3 months)' : 'kW') + '</th>' +
+    '<th class="rpt-n">' + (_uq ? 'Actual kW<br>(sum of<br>3 months)' : 'kW') + '</th>' +
     '<th class="rpt-n">Therms</th>' +
     '<th class="rpt-n">' + (_uq ? 'Propane delivered (gal)' : 'Propane Gallons') + '</th>' +
     '<th class="rpt-n">' + (_uq ? _rptCostHeads(d).both : 'Cost') + '</th>' +
@@ -9742,7 +9726,7 @@ function _rptQBuildingSummaryPage(n, d, b, f) {
   // Electricity is two rows: the use (kWh) and the demand (billed kW), each with its own change and savings.
   var sumRows = fuels.slice();
   if (fuels.length && fuels[0].k === 'electric' && b.electric.kwBl != null)
-    sumRows.splice(1, 0, { k: 'elecKw', name: 'Electricity demand (' + (_rptKwActual(d) ? 'Actual' : 'billed') + '&nbsp;kW, sum of ' + (d.period.yearMonths || []).length + '&nbsp;months)', bl: _rptShownUse(d, b, 'electric', 'kwBl'), cur: _rptShownUse(d, b, 'electric', 'kwCur'), xbl: b.electric.kwBl, xcur: b.electric.kwCur, usd: parts.elecDemand || 0 });
+    sumRows.splice(1, 0, { k: 'elecKw', name: 'Electricity demand (Actual&nbsp;kW, sum of ' + (d.period.yearMonths || []).length + '&nbsp;months)', bl: _rptShownUse(d, b, 'electric', 'kwBl'), cur: _rptShownUse(d, b, 'electric', 'kwCur'), xbl: b.electric.kwBl, xcur: b.electric.kwCur, usd: parts.elecDemand || 0 });
   var rows = sumRows
     .map(function (x) {
       var ch = _rptQChangePctTd(x.xbl >= 10 || ((x.k === 'propane' || x.k === 'elecKw') && x.xbl > 0) ? ((x.xcur - x.xbl) / x.xbl) * 100 : null);
@@ -9863,7 +9847,7 @@ function _rptQBaselineDataBody(b, d) {
       hdd: e.hdd != null ? e.hdd : g.hdd,
       cdd: e.cdd != null ? e.cdd : g.cdd,
       kwh: e.kwh || 0,
-      kw: e.billedKW || 0,
+      kw: getBillSavingsKw(e),
       ec: e.totalCost || 0,
       th: g.therms || 0,
       gc: g.cost || 0,
@@ -10823,7 +10807,7 @@ function rptPageElectric(n, d) {
       var _mi = parseInt(_ym.split('-')[1], 10) - 1;
       var blKwh = (blMap[_mi] && blMap[_mi].kwh) || 0;
       var blKw =
-        (blMap[_mi] && (blMap[_mi].billedKW || blMap[_mi].demandKW || blMap[_mi].kw || blMap[_mi].kwPeak)) || 0;
+        (blMap[_mi] && (getBillSavingsKw(blMap[_mi]) || blMap[_mi].kw || blMap[_mi].kwPeak)) || 0;
       var curMo = curByMo[_mi];
       if (curMo) {
         // Reporting-period month: prefer the stored bl from the monthly entry

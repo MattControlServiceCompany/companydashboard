@@ -7663,8 +7663,9 @@ function renderBaselinePane(pane, m, bills, incl) {
   if (isElecBl && hasBl) {
     blRows.forEach((r) => {
       const bfr = bills.filter((b) => billMonth(b, bills) === r.ym);
-      const demKW = bfr.reduce((s, b) => s + parseFloat(b.demandKW || 0), 0) / Math.max(1, bfr.length);
-      const bilKW = bfr.reduce((s, b) => s + parseFloat(b.billedKW || b.demandKW || 0), 0) / Math.max(1, bfr.length);
+      // Actual kW of the month = the one kW of a month (getMonthSavingsKw, rates.js); the second line is the Billed kW the bill prints
+      const demKW = getMonthSavingsKw(bfr);
+      const bilKW = getMonthBilledKwPrinted(bfr);
       if (demKW > 0 || bilKW > 0) kwByYm[r.ym] = { label: r.label, demKW, bilKW };
     });
 
@@ -7816,7 +7817,7 @@ function renderBaselinePane(pane, m, bills, incl) {
       });
       if (hasBilKW) {
         datasets.push({
-          label: 'Billed kW',
+          label: 'Billed kW (as printed)',
           data: kwEntries.map((e) => +e.bilKW.toFixed(1)),
           backgroundColor: 'rgba(147,210,255,0.55)',
           borderColor: 'rgba(147,210,255,1)',
@@ -11043,7 +11044,7 @@ function renderPerfPane(pane, m, bills, incl) {
   const blDemKWByCalMo = {};
   if (isElec) {
     Object.entries(_eMo).forEach(([mo, v]) => {
-      blDemKWByCalMo[mo] = v.billedKW || v.demandKW || 0;
+      blDemKWByCalMo[mo] = getBillSavingsKw(v);
     });
   }
 
@@ -11279,9 +11280,9 @@ function renderPerfPane(pane, m, bills, incl) {
       const totalBillCost = bfr.reduce((s, b) => s + parseFloat(b.totalCost || 0), 0);
       const energyCostAmt = totalBillCost - kwCostAmt - facKWCostAmt;
       // The kW and the $/kW the savings use for this month (getMonthSavingsKw, getMonthKwRate: computations/rates.js).
-      const bilKW = getMonthSavingsKw(bfr, r.ym);
+      const bilKW = getMonthSavingsKw(bfr);
       const _storedKwhRate = getMonthBillRate(bfr, 'kwh');
-      const _storedKwRate = getMonthKwRate(bfr, r.ym);
+      const _storedKwRate = getMonthKwRate(bfr);
       perfDemByYm[r.ym] = {
         demKW: bfr.length ? Math.max(...bfr.map((b) => parseFloat(b.demandKW || 0))) : 0,
         bilKW,
@@ -11667,8 +11668,9 @@ function renderPerfPane(pane, m, bills, incl) {
   if (isElec) {
     chartRows.forEach((r) => {
       const bfr = bills.filter((b) => billMonth(b, bills) === r.ym);
-      const demKW = bfr.reduce((s, b) => s + parseFloat(b.demandKW || 0), 0) / Math.max(1, bfr.length);
-      const bilKW = bfr.reduce((s, b) => s + parseFloat(b.billedKW || b.demandKW || 0), 0) / Math.max(1, bfr.length);
+      // Actual kW of the month = the one kW of a month (getMonthSavingsKw, rates.js); the second line is the Billed kW the bill prints
+      const demKW = getMonthSavingsKw(bfr);
+      const bilKW = getMonthBilledKwPrinted(bfr);
       if (demKW > 0 || bilKW > 0) perfKwByYm[r.ym] = { demKW, bilKW, era: r.era };
     });
   }
@@ -11915,7 +11917,7 @@ function renderPerfPane(pane, m, bills, incl) {
         ];
         if (hasBilKW2) {
           kwDatasets.push({
-            label: 'Billed kW',
+            label: 'Billed kW (as printed)',
             type: 'line',
             data: chartRows.map((r) => {
               const d = perfKwByYm[r.ym];

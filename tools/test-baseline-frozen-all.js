@@ -1,7 +1,7 @@
 // tools/test-baseline-frozen-all.js - SYNTHETIC data only (fake ids, no client data).
 // Run: node tools/test-baseline-frozen-all.js
 // Matt 2026-12-01 "What part of frozen do you not understand?": the contract baseline record holds EVERY baseline value
-// (use, kW, cost, the fits, the expected kW of the Billed-kW months) and the inputs it was built from, and nothing is computed from
+// (use, kW, cost, the fits, the expected kW of the baseline-year and 2026 months) and the inputs it was built from, and nothing is computed from
 // live weather or bills once it exists. A change in the inputs is only DETECTED (compareContractBaselineInputs); the baseline
 // moves only through updateContractBaseline, which appends a version and keeps the Original.
 'use strict';
@@ -50,7 +50,7 @@ const mkBills = () => {
     const cdd = CDD[m - 1];
     out.push(monthBill(2025, m, { kwh: 8000 + 10 * cdd, billedKW: 50 + 0.1 * cdd + 10, demandKW: 50 + 0.1 * cdd }));
   }
-  // 2026-02 (Billed kW basis), 2026-08 (Actual kW basis)
+  // 2026-02 and 2026-08: both on the Actual kW basis
   out.push(monthBill(2026, 2, { kwh: 8100, onPeakCost: 810, billedKW: 70, demandKW: 60, demandCharge: 600 }));
   out.push(monthBill(2026, 8, { kwh: 8500, onPeakCost: 850, billedKW: 70, demandKW: 60, demandCharge: 600 }));
   return out;
@@ -101,9 +101,9 @@ const fz1 = s1.fz;
 check(!!fz1 && fz1.history && fz1.history.length === 1, 'record frozen with a history of one');
 check(fz1.version === 1 && fz1.reason === 'first freeze' && !!fz1.frozenAt && !!fz1.codeVersion, 'version 1, reason "first freeze", frozenAt and codeVersion stored');
 check(fz1.inputs && Object.keys(fz1.inputs.bl).length === 12 && near(fz1.inputs.bl['2025-07'].cdd, 300) && near(fz1.inputs.bl['2025-07'].kwActual, 80), 'inputs hold the 2025 use, kW, cost and weather per month');
-check(fz1.inputs.billedCdd['2026-02'] === 100, 'inputs hold the CDD of the Billed-kW month 2026-02');
-check(fz1.kw && fz1.kw.normByYm && Object.keys(fz1.kw.normByYm).length >= 13, 'kw.normByYm holds the expected kW of the baseline-year and the Billed-kW months');
-check(near(fz1.kw.normByYm['2026-02'], 70), 'expected kW of 2026-02 = 60 + 0.1 x 100 on the Billed fit = 70 (got ' + fz1.kw.normByYm['2026-02'] + ')');
+check(!fz1.inputs.billedCdd, 'inputs no longer hold a Billed-kW month CDD (kW is Actual kW for every month)');
+check(fz1.kw && fz1.kw.normByYm && Object.keys(fz1.kw.normByYm).length >= 13, 'kw.normByYm holds the expected kW of the baseline-year and the later months');
+check(near(fz1.kw.normByYm['2026-02'], 50), 'expected kW of 2026-02 = 50 + 0.1 x 0 on the Actual fit at the baseline weather of February (CDD 0) = 50 (got ' + fz1.kw.normByYm['2026-02'] + ')');
 check(fz1.history[0].moMap && JSON.stringify(fz1.history[0].moMap) === JSON.stringify(fz1.moMap), 'the Original holds the same values as the record');
 check(run('const m=__bldgs[1].meters[0];return compareContractBaselineInputs(m,m.bills,true,__wx).length;') === 0, 'no change detected right after the freeze');
 
@@ -111,11 +111,11 @@ check(run('const m=__bldgs[1].meters[0];return compareContractBaselineInputs(m,m
 run('__wx["2025-07"].cdd=150;__wx["2026-02"].cdd=300;');
 const s2 = snap();
 check(near(s2.aug.blExpKW, s1.aug.blExpKW, 1e-9), '6a: kW baseline 2026-08 does not follow the 2025 weather change (' + s2.aug.blExpKW + ')');
-check(near(s2.feb.blExpKW, s1.feb.blExpKW, 1e-9), '6a: expected kW of the Billed month 2026-02 does not follow live weather (' + s2.feb.blExpKW + ' vs ' + s1.feb.blExpKW + ')');
+check(near(s2.feb.blExpKW, s1.feb.blExpKW, 1e-9), '6a: expected kW of 2026-02 does not follow live weather (' + s2.feb.blExpKW + ' vs ' + s1.feb.blExpKW + ')');
 check(s2.aug.expUsage === s1.aug.expUsage && s2.aug.kwCostSav === s1.aug.kwCostSav, 'kWh baseline and kW dollars unchanged by the weather change');
 check(JSON.stringify(s2.fz) === JSON.stringify(s1.fz), 'the stored record is not rewritten by a weather change');
 const d2 = run('const m=__bldgs[1].meters[0];return compareContractBaselineInputs(m,m.bills,true,__wx).map(d=>d.text);');
-check(d2.some((t) => t === '2025 weather for Jul') && d2.some((t) => t === '2026 weather for Feb'), 'the change is detected and named: ' + JSON.stringify(d2));
+check(d2.some((t) => t === '2025 weather for Jul') && !d2.some((t) => /^2026 weather/.test(t)), 'the change of the baseline-year weather is detected and named (a 2026 weather change is not a baseline input): ' + JSON.stringify(d2));
 
 // 3. No weather at all: nothing blanks (6b)
 const wxSave = JSON.stringify(sb.__wx);

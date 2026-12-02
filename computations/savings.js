@@ -245,7 +245,7 @@ function checkRateIncomplete(opts) {
      kw                              { fits, actualByCalMo, normByYm }: the two kW fits, the Actual kW baseline per calendar
                                      month, and the expected kW of EVERY month the Billed-kW method evaluates
      inputs                          what the record was built from: per baseline month the bills' use, kW (Actual and
-                                     Billed basis), cost and the HDD/CDD, plus the CDD of the Billed-kW months
+                                     Billed basis), cost and the HDD/CDD
      frozenAt, codeVersion, version, reason, history[]
    history[] keeps EVERY version (version 1 = the Original, never edited or deleted). The top-level fields mirror the newest
    version. A change in the inputs (bills, weather) NEVER changes the record: compareContractBaselineInputs reports it and
@@ -257,8 +257,7 @@ function baselineInputsOf(m, bills, incl, weatherByYm, months) {
   const isElec = m.commodity === 'Electric';
   // only a weather-driven meter has weather as an input (water, sewer and stormwater do not)
   const weatherDriven = isElec || m.commodity === 'Gas' || m.commodity === 'Propane';
-  const last = months.slice().sort().pop();
-  const out = { bl: {}, billedCdd: {} };
+  const out = { bl: {} };
   getNormRows(m, bills, incl, weatherByYm).forEach((r) => {
     const num = (v) => (v == null || !isFinite(v) ? null : v);
     if (months.includes(r.ym)) {
@@ -269,8 +268,6 @@ function baselineInputsOf(m, bills, incl, weatherByYm, months) {
         e.kwBilled = getMonthKwOfBasis(bfr, 'billed');
       }
       out.bl[r.ym] = e;
-    } else if (isElec && r.ym > last && kwBasisForYm(r.ym) === 'billed') {
-      out.billedCdd[r.ym] = num(r.cdd);
     }
   });
   return out;
@@ -328,7 +325,7 @@ function completeContractBaselineRecord(m, bills, incl, weatherByYm) {
 
 /* freezeContractKwBaseline(m, bills, incl, weatherByYm) - store the kW baseline of a contracted electric meter ONCE, inside
    its frozen record (m.baseline.contractFrozen.kw = { fits, actualByCalMo, normByYm, frozenAt }): the kW-vs-CDD fit on each kW
-   basis (Billed kW for the months before 2026-07, Actual kW from 2026-07, kwBasisForYm), the baseline kW of each calendar month
+   basis (Actual kW for every month; the Billed kW fit is a legacy field of records frozen before 2026-12-01), the baseline kW of each calendar month
    (Actual basis) and the expected kW of every month the Billed-kW method evaluates (normByYm; the 2025 baseline-year
    normalization and Jan-Jun 2026), so no kW value follows live weather afterwards (Matt 2026-11-09 "baseline never changes",
    decision B: fit on 2025 Actual kW; M1/6a, 2026-12-01). A record frozen before this existed gets the kW part added the first
@@ -387,10 +384,6 @@ function compareContractBaselineInputs(m, bills, incl, weatherByYm) {
       if ((f === 'hdd' || f === 'cdd') && was[f] == null) return;
       if (differs(was[f], is[f], FIELD[f][2])) diffs.push({ ym, field: f, old: was[f], new: is[f], text: textOf(ym, FIELD[f]) });
     });
-  });
-  Object.keys(fz.inputs.billedCdd || {}).forEach((ym) => {
-    if (fz.inputs.billedCdd[ym] != null && differs(fz.inputs.billedCdd[ym], now.billedCdd[ym], 0.005))
-      diffs.push({ ym, field: 'cdd', old: fz.inputs.billedCdd[ym], new: now.billedCdd[ym], text: textOf(ym, FIELD.cdd) });
   });
   return diffs;
 }
@@ -736,13 +729,11 @@ function getMeterSavings(m, bills, incl, projId, bldgId, opts) {
     propaneByMo: pMo,
     waterByMo: wMo,
   });
-  // Baseline-year kW of each calendar month, per kW basis (kwBasisForYm, computations/rates.js): the fallback baseline
-  // of a meter with no kW fit.
-  const blDemKWByCalMo = { billed: {}, actual: {} };
+  // Baseline-year Actual kW of each calendar month: the fallback baseline of a meter with no kW fit.
+  const blDemKWByCalMo = {};
   if (isElec)
     Object.entries(eMo).forEach(([mo, v]) => {
-      blDemKWByCalMo.billed[mo] = v.billedKW || v.demandKW || 0;
-      blDemKWByCalMo.actual[mo] = v.demandKW || v.billedKW || 0;
+      blDemKWByCalMo[mo] = getBillSavingsKw(v);
     });
   const hasRegrP = allRows.some((r) => r.regrBaseline != null);
   const blAvg = _fzBl
@@ -878,14 +869,14 @@ function getMeterSavings(m, bills, incl, projId, bldgId, opts) {
       blExpKW =
         _kwNormByYm[r.ym] != null
           ? _kwNormByYm[r.ym]
-          : blDemKWByCalMo[kwBasisForYm(r.ym)][calMo] || 0;
-      // The kW the savings compare: Actual kW from 2026-07 on, Billed kW before (getMonthSavingsKw, rates.js). The row
+          : blDemKWByCalMo[calMo] || 0;
+      // The kW the savings compare: Actual kW for every month (getMonthSavingsKw, rates.js). The row
       // field `bilKW` keeps its name because the report column and its printed-value key (bld_kw) use it.
-      actBilKW = getMonthSavingsKw(bfr, r.ym);
+      actBilKW = getMonthSavingsKw(bfr);
       actDemKW = Math.max(...bfr.map((b) => parseBillNumberOrZero(b.demandKW)));
-      // getMonthKwRate() (computations/rates.js) is the ONE $/kW rate of a month: from 2026-07 on the total actual kW
-      // rate (each charge over its own kW), before it demand + facilities dollars over Billed kW (see its header).
-      moKwRate = getMonthKwRate(bfr, r.ym);
+      // getMonthKwRate() (computations/rates.js) is the ONE $/kW rate of a month: the total actual kW
+      // rate (each charge over its own kW).
+      moKwRate = getMonthKwRate(bfr);
       // Missing-rate cascade (steps 2-5, computations/rates.js resolveMeterRate): only when
       // the own-bill rate above is genuinely absent AND there is real billed kW that month
       // (a savings-feeding month) - see _context/plans/2026-09-10-missing-rate-resolution-cascade.md.
@@ -1002,7 +993,11 @@ function getMeterSavings(m, bills, incl, projId, bldgId, opts) {
       unitCostSav: hasContract ? unitCostSav : 0,
       blExpKW: blExpKW,
       demKW: actDemKW,
+      // Physical units saved this month (baseline minus the usage the saving is figured from): every meter and month, no contract or rate needed.
+      // Display only; the booked rollups (unitsByYM) keep their contract and rate gate.
+      unitsSaved: actUsage == null ? null : expUsage - savUsage,
       bilKW: actBilKW,
+      billedKwPrinted: isElec ? getMonthBilledKwPrinted(bfr) : 0,
       kwRate: moKwRate,
       kwCostSav: hasContract ? kwCostSav : 0,
       savings: hasContract ? finalCostSav : 0,
