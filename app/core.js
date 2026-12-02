@@ -2222,6 +2222,21 @@ function initDashboardTab(projId) {
     const meterSavByYMs = []; // one byYM per meter, for the per-meter newest-year quarters
     const bldgMoBase = {}; // baseline cost per calendar month (0-11), summed over the baseline meters
     for (let i = 0; i < 12; i++) bldgMoBase[i] = 0;
+    // The ONE baseline (Matt 2026-12-02): cost per calendar month from getMeterBaselineMonths, use from getMeterBaselineTotals,
+    // both with the project cost basis and the weather of this building (computations/normalization.js), in both comparison modes.
+    // Nothing here reads a bill for the baseline. Returns false when the meter has no baseline month with data.
+    const _blBasis = getProjectCostBasis(projId);
+    const _blWx = getWeatherForBuilding(projId, b.id).byYm;
+    const addBaseline = (m, mBills, incl) => {
+      const base = getMeterBaselineMonths(m, mBills, incl, _blBasis, _blWx);
+      if (!base) return false;
+      for (let mo = 0; mo < 12; mo++) bldgMoBase[mo] += (base.byMo[mo] || {}).cost || 0;
+      const tot = getMeterBaselineTotals(m, mBills, incl, _blBasis, _blWx);
+      if (m.commodity === 'Gas') blTherms += tot.therms;
+      else if (m.commodity === 'Propane') blPropane += tot.gallons;
+      else if (m.commodity === 'Electric') blKwh += tot.kwh;
+      return true;
+    };
     const bldgUseByYM = {}; // { 'YYYY-MM': { kwh, therms, gal } } billed use by bill month, for Current Site EUI
     const addUse = (m, mBills) =>
       mBills.forEach((bill) => {
@@ -2281,14 +2296,8 @@ function initDashboardTab(projId) {
               year: '2-digit',
             });
         }
-        // Normalized baseline cost per calendar month
-        const blBills = _dashGetBaselineBills(m);
-        const allRows = bills.length ? getNormRows(m, bills, incl, null) : [];
-        const blRows = allRows.filter((r) => bl.months.includes(r.ym));
-        const { elecByMo: eM, gasByMo: gM, propaneByMo: pM } = buildMoMap(m, blRows, bills, incl);
-        // Full billed totalCost (2026-09-22), never the energy-only commodityCost.
-        for (let mo = 0; mo < 12; mo++)
-          bldgMoBase[mo] += (eM[mo]?.totalCost || 0) + (gM[mo]?.cost || 0) + (pM[mo]?.cost || 0);
+        // Baseline cost per calendar month and baseline use: the one owner (addBaseline above)
+        addBaseline(m, bills, incl);
         // Normalized actual savings per calendar month
         const savResult = getMeterSavings(m, bills, incl, projId, b.id);
         alertMeterResults.push({ meter: m, result: savResult });
@@ -2298,21 +2307,8 @@ function initDashboardTab(projId) {
           if (v !== 0 && (latestSavYM === null || ym > latestSavYM)) latestSavYM = ym;
           if (v !== 0 && (earliestSavYM === null || ym < earliestSavYM)) earliestSavYM = ym;
         });
-        // Usage for EUI: baseline months here; every billed month by bill month for Current Site EUI (trailing 12 below)
+        // Usage for Current Site EUI: every billed month by bill month (trailing 12 below)
         addUse(m, bills);
-        if (m.commodity === 'Gas') {
-          blBills.forEach((bill) => {
-            blTherms += resolveGasUsageTherms(bill);
-          });
-        } else if (m.commodity === 'Propane') {
-          blBills.forEach((bill) => {
-            blPropane += parseFloat(bill.gallonsDelivered) || parseFloat(bill.kwh) || parseFloat(bill.usage) || 0;
-          });
-        } else {
-          blBills.forEach((bill) => {
-            blKwh += parseFloat(bill.kwh) || parseFloat(bill.usage) || 0;
-          });
-        }
       });
       // Building total and the newest year's quarters: a period presented to the client uses the
       // presented figures (one keeper, computations/savings.js).
@@ -2323,48 +2319,26 @@ function initDashboardTab(projId) {
       blCost = Object.values(bldgMoBase).reduce((s, v) => s + v, 0);
       curCost = blCost - bldgSav;
     } else {
-      // Actual path: existing raw totalCost comparison
+      // Actual path: the baseline is the SAME one baseline as above (addBaseline); only the current cost differs: the actual cost of
+      // the newest 12 bills (getBillChargesCost with the project basis, the owner of the actual cost of a bill).
       meters.forEach((m) => {
         if (isBaselineExcluded(projId, m.id)) return;
         if (!isCalcCommodity(projId, m.commodity)) return;
-        const blBills = _dashGetBaselineBills(m);
-        if (blBills.length) hasBaseline = true;
-        // Single source of truth (2026-09-22): getMeterBaselineTotals wraps getNormRows +
-        // buildMoMap so this table reconciles to the same whole-bill BILLED kWh/Therms/$ as the
-        // header strip, Project Baseline panel, Energy Graphics card, and Baseline report —
-        // never the energy-only commodityCost (kwhCost+kwCost+facKWCost, which drops customer
-        // charge/tax), never a gas fallback-less therms read.
-        const _blBills = (m.bills || []).slice().sort((a, c) => _parseISO(a.start) - _parseISO(c.start));
-        const _blIncl = m.inclusive !== false;
-        const blTot = getMeterBaselineTotals(m, _blBills, _blIncl);
-        blCost += blTot.cost;
-        if (m.commodity === 'Gas') blTherms += blTot.therms;
-        else if (m.commodity === 'Propane') blPropane += blTot.gallons;
-        else blKwh += blTot.kwh;
         const bills = (m.bills || []).slice().sort((a, c) => _parseISO(a.start) - _parseISO(c.start));
+        if (addBaseline(m, bills, m.inclusive !== false)) hasBaseline = true;
         if (bills.length) {
           const lastEnd = bills[bills.length - 1].end;
           if (lastEnd && (!latestBillEnd || lastEnd > latestBillEnd)) latestBillEnd = lastEnd;
         }
         bills.slice(-12).forEach((bill) => {
-          if (m.commodity === 'Electric') {
-            // getBillFacKWCost (computations/rates.js) — the ONE accessor for Facilities kW
-            // Cost (2026-09-23 single-source fix); never read bill.facKWCost/facilitiesCharge directly.
-            curCost += getBillKwhCost(bill) + getBillKwCost(bill) + getBillFacKWCost(bill);
-          } else {
-            curCost += parseFloat(bill.totalCost) || getBillGasCost(bill) || parseFloat(bill.cost) || 0;
-          }
+          curCost += getBillChargesCost(bill, m.commodity, _blBasis);
         });
         // Usage for Current Site EUI: every billed month by bill month (same helper as the normalized path;
         // resolveGasUsageTherms is the one gas-usage fallback chain).
         addUse(m, bills);
         // Tally all bills as fallback when no baseline is set
         (m.bills || []).forEach((bill) => {
-          if (m.commodity === 'Electric') {
-            allCost += getBillKwhCost(bill) + getBillKwCost(bill) + getBillFacKWCost(bill);
-          } else {
-            allCost += parseFloat(bill.totalCost) || getBillGasCost(bill) || parseFloat(bill.cost) || 0;
-          }
+          allCost += getBillChargesCost(bill, m.commodity, _blBasis);
           if (m.commodity === 'Gas') {
             // Same single gas-usage helper as curTherms above.
             allTherms += resolveGasUsageTherms(bill);
@@ -2401,6 +2375,7 @@ function initDashboardTab(projId) {
           if (v !== 0 && (earliestSavYM === null || ym < earliestSavYM)) earliestSavYM = ym;
         });
       });
+      blCost = Object.values(bldgMoBase).reduce((s, v) => s + v, 0); // the baseline cost of the year: the sum of its calendar months
       addBldgQuarters(projId, b.id, meterSavByYMs);
     }
     // Fallback: if no baseline set and actual mode, annualize allCost

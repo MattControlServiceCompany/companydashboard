@@ -88,6 +88,7 @@ function getActualForMonth(projId, commodity, buildingId, yearMonth) {
   const bldgs = getUDBldgs(projId) || [];
   if (!bldgs.length) return null;
   const commodityMatch = commodity === 'all' ? null : commodity.charAt(0).toUpperCase() + commodity.slice(1);
+  const costBasis = getProjectCostBasis(projId);
   let total = 0;
   let hasBill = false;
   for (const b of bldgs) {
@@ -96,13 +97,7 @@ function getActualForMonth(projId, commodity, buildingId, yearMonth) {
       if (commodityMatch && m.commodity !== commodityMatch) continue;
       for (const bill of m.bills || []) {
         if (billMonth(bill, m.bills) === yearMonth) {
-          const cost =
-            parseFloat(bill.totalCost) ||
-            getBillGasCost(bill) ||
-            getBillKwCost(bill) + getBillKwhCost(bill) + getBillOtherCost(bill) + getBillTaxCost(bill) ||
-            parseFloat(bill.cost || 0) ||
-            0;
-          total += cost;
+          total += getBillChargesCost(bill, m.commodity, costBasis); // the actual cost of a bill: the one owner (computations/normalization.js)
           hasBill = true;
         }
       }

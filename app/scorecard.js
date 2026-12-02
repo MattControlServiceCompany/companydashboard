@@ -281,6 +281,7 @@ function renderBuildingScorecardPane(pane, b, projId) {
   // ── Gather savings data ──
   var savByYM = {};
   var scUnitsByYM = {};
+  var scCostBasis = getProjectCostBasis(projId);
   var totalCost = 0,
     totalKwh = 0,
     peakKW = 0,
@@ -312,12 +313,8 @@ function renderBuildingScorecardPane(pane, b, projId) {
 
     // Total cost & usage for cost/sqft and load factor
     bills.forEach(function (bill) {
-      var billCost =
-        getBillKwhCost(bill) + getBillKwCost(bill) + getBillOtherCost(bill) + getBillTaxCost(bill);
-      if (!billCost) {
-        billCost = parseFloat(bill.totalCost || bill.cost) || 0;
-      }
-      totalCost += billCost;
+      // the actual cost of a bill: the one owner (computations/normalization.js), with the project cost basis
+      totalCost += getBillChargesCost(bill, m.commodity, scCostBasis);
       totalKwh += parseFloat(bill.kwh || bill.kWh) || 0;
       if (m.commodity === 'Electric') {
         if ((parseFloat(bill.demandKW) || 0) > peakKW) peakKW = parseFloat(bill.demandKW) || 0;
