@@ -525,48 +525,7 @@ function btDetectPointType(colHeader) {
   return bestKey;
 }
 
-/** Build a minute-key lookup map from an array of {ts, value} rows */
-function btBuildLookup(rows) {
-  var map = {};
-  for (var i = 0; i < rows.length; i++) {
-    var key = Math.floor(rows[i].ts.getTime() / 60000);
-    map[key] = rows[i].value;
-  }
-  return map;
-}
-
-/** Lookup a value at a timestamp, searching ±30 minutes */
-function btLookup(map, ts) {
-  var key = Math.floor(ts.getTime() / 60000);
-  if (map[key] !== undefined) return map[key];
-  for (var d = 1; d <= 30; d++) {
-    if (map[key + d] !== undefined) return map[key + d];
-    if (map[key - d] !== undefined) return map[key - d];
-  }
-  return null;
-}
-
 /* ── CSV PARSER ─────────────────────────────────────────────────────────────── */
-
-/** Split a single CSV line respecting quoted fields */
-function btSplitCSVLine(line) {
-  var result = [];
-  var cur = '';
-  var inQ = false;
-  for (var i = 0; i < line.length; i++) {
-    var ch = line[i];
-    if (ch === '"') {
-      inQ = !inQ;
-    } else if (ch === ',' && !inQ) {
-      result.push(cur.trim());
-      cur = '';
-    } else {
-      cur += ch;
-    }
-  }
-  result.push(cur.trim());
-  return result;
-}
 
 /**
  * Detect which of three CSV formats the file uses:
@@ -3684,13 +3643,6 @@ function btCheckStorageSize() {
     }
   }
   return total;
-}
-
-function btWarnIfStorageLarge() {
-  var bytes = btCheckStorageSize();
-  if (bytes > 3000000) {
-    console.warn('BAS: localStorage at ' + Math.round(bytes / 1024) + ' KB. Consider archiving old BAS data.');
-  }
 }
 
 /* ── PHASE 3: TIMELINE HEAT MAP + OAT SCATTER CHART ─────────────────────────
