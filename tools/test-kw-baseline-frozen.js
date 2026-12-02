@@ -172,10 +172,10 @@ check(near(M2.before.row.blExpKW, 78, 1e-9), 'M2: kW baseline 2026-08 = 78.0 (go
   vm.createContext(sb2);
   vm.runInContext(['lib/formatting.js', 'computations/rates.js'].map(rd).join('\n'), sb2);
   const b2 = twoBills().filter((b) => b.start.startsWith('2025-06'));
-  const mk = (ym) => vm.runInContext('getMonthSavingsKw(' + JSON.stringify(b2) + ', "' + ym + '")', sb2);
+  const mk = (ym) => vm.runInContext('getMonthSavingsKw(' + JSON.stringify(b2) + ')', sb2);
   const mkb = (basis) => vm.runInContext('getMonthKwOfBasis(' + JSON.stringify(b2) + ', "' + basis + '")', sb2);
   check(mk('2026-08') === 70 && mkb('actual') === 70, 'M2: the savings month kW (Actual basis) = highest bill kW = 70 (got ' + mk('2026-08') + ')');
-  check(mk('2026-02') === 80 && mkb('billed') === 80, 'M2: the savings month kW (Billed basis) = highest bill kW = 80 (got ' + mk('2026-02') + ')');
+  check(mk('2026-02') === 70, 'M2: the savings month kW of a month before 2026-07 is also the highest Actual kW = 70, never Billed kW 80 (got ' + mk('2026-02') + ')');
 }
 
 console.log(passed + ' passed, ' + failed + ' failed');

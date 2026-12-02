@@ -322,9 +322,8 @@ function regressionBaseline(row, reg, commodity, normBasis, termsOut) {
 
 // ── The one kW CDD regression ────────────────────────────────────────────────
 // Fits a simple linear regression of kW ~ CDD from the baseline rows, then predicts kW for every row.
-// The kW is the basis of the month predicted (kwBasisForYm, computations/rates.js): Q3 2026 and later fit on
-// Actual kW (demandKW, else billedKW), the same kW the savings compare it to (Matt, 2026-11-09). Months before
-// that keep the Billed kW fit of the presented Q1 and Q2 2026 reports (billedKW, else demandKW; WP-04, math-02 H3).
+// The kW is Actual kW (demandKW, else billedKW) for every month, the same kW the savings compare it to (Matt, 2026-11-09,
+// standing definition 3 2026-12-01). The Billed kW fit (fits.billed) is kept only as a legacy field of old stored records.
 // Savings, the Meter Performance table and Energy Graphics all call this function; there is no other copy.
 // blRows: baseline rows used for the fit (must have .ym and .cdd)
 // allRows: rows to predict for (must have .ym and .cdd)
@@ -414,24 +413,11 @@ function computeKwCddRegression(blRows, allRows, bills, incl, kwBaseline) {
   var result = {};
   var kb = kwBaseline || buildKwBaseline(blRows, bills);
   allRows.forEach(function (r) {
-    var basis = kwBasisForYm(r.ym);
-    var fit = kb.fits[basis];
-    if (!fit) return;
-    // a stored kW baseline holds the expected kW of the months it was frozen with; those never follow live weather
-    if (kb.normByYm && kb.normByYm[r.ym] != null && isFinite(kb.normByYm[r.ym])) {
-      result[r.ym] = kb.normByYm[r.ym];
-      return;
-    }
-    // Q3 2026 on: the kW baseline is at baseline weather (the CDD of the same month of the baseline year), the same as
-    // the kWh and therms baselines (Matt, 2026-11-03 and 2026-11-09). Earlier months keep the month's own CDD (presented Q1/Q2).
-    if (basis === 'actual') {
-      // no weather for the month = no kW baseline for it (never CDD 0)
-      var v = kb.actualByCalMo[r.ym.slice(5, 7)];
-      if (v != null && isFinite(v)) result[r.ym] = v;
-      return;
-    }
-    if (r.cdd == null || !isFinite(r.cdd)) return;
-    result[r.ym] = kwCddFitValue(fit, r.cdd);
+    if (!kb.fits.actual) return;
+    // every month: the kW baseline is the frozen Actual-kW fit (actualByCalMo) at baseline weather (the CDD of the same month of the baseline year; the stored normByYm is the old Billed-kW fit and is never read), the same as
+    // the kWh and therms baselines (Matt, 2026-11-03 and 2026-11-09). No weather for the month = no kW baseline for it (never CDD 0).
+    var v = kb.actualByCalMo[r.ym.slice(5, 7)];
+    if (v != null && isFinite(v)) result[r.ym] = v;
   });
   return result;
 }
