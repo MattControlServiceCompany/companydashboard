@@ -117,9 +117,12 @@ function resolveWindow(recurrenceWindow, now) {
 
 // Expand one RRULE/RDATE master into instances inside the window. EXDATE is honored by the ical.js iterator.
 // Instance key = uid::<instance start ISO>, the same format as an override key (uid::<RECURRENCE-ID ISO>).
-function expandMaster(component, base, timeZone, win, skipKeys, stats, budget) {
+// `overrides` = the RECURRENCE-ID components with the SAME UID as this master, and no others. ICAL.Event with no `exceptions`
+// option relates EVERY override in the whole calendar to the master (strictExceptions is off by default), so an occurrence of
+// one series took the end time of another series' override that fell on the same start time (defect eb2261e8: end before start).
+function expandMaster(component, base, timeZone, win, skipKeys, stats, budget, overrides) {
   const instances = [];
-  const ev = new ICAL.Event(component);
+  const ev = new ICAL.Event(component, { strictExceptions: true, exceptions: overrides });
   const it = ev.iterator();
   let scanned = 0, occ;
   while ((occ = it.next())) {
@@ -162,6 +165,7 @@ export function parseICS(icsText, { timezone = DEFAULT_TIMEZONE, recurrenceWindo
   };
   const masters = [];
   const budget = { used: 0, max: cap.maxTotalInstances, scanned: 0, maxScanned: cap.maxTotalScanned };
+  const overridesByUid = new Map(); // UID -> RECURRENCE-ID components of that series
   const skipKeys = new Set(); // instance keys replaced by an override or removed by a cancelled override
   const vevents = root.getAllSubcomponents("vevent");
   if (vevents.length > cap.maxVevents) throw new CapError(`ICS has ${vevents.length} VEVENT entries; the limit is ${cap.maxVevents}`);
@@ -171,6 +175,8 @@ export function parseICS(icsText, { timezone = DEFAULT_TIMEZONE, recurrenceWindo
     try { event = eventFromComponent(component, timezone); } catch { event = null; }
     if (!event) { stats.skipped++; continue; }
     if (event.recurrenceId) {
+      if (!overridesByUid.has(event.id)) overridesByUid.set(event.id, []);
+      overridesByUid.get(event.id).push(component);
       skipKeys.add(event.sourceKey);
       if (event.status === "cancelled") { stats.cancelledOverrides++; continue; }
       add(event);
@@ -181,7 +187,7 @@ export function parseICS(icsText, { timezone = DEFAULT_TIMEZONE, recurrenceWindo
   for (const { component, event } of masters) {
     stats.recurringMasters++;
     let instances = [];
-    try { instances = expandMaster(component, event, timezone, win, skipKeys, stats, budget); } catch (error) {
+    try { instances = expandMaster(component, event, timezone, win, skipKeys, stats, budget, overridesByUid.get(event.id) || []); } catch (error) {
       if (error instanceof CapError) throw error;
       if (error instanceof SeriesLimitError) { stats.truncated++; stats.truncatedTitles.push(event.title); continue; }
       stats.skipped++; continue;

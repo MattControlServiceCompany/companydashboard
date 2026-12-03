@@ -263,7 +263,8 @@ const CAL_KEYS = ['en_cal_hist_', 'en_cal_snap_', 'en_sched_actions_', 'en_bas_a
   });
 
   await t('one source of truth: the script and kv-sync use the shared hash, the script has no copy of the diff or action rules', () => {
-    const script = fs.readFileSync(path.join(ROOT, 'scripts/calendar-daily-sync.js'), 'utf8');
+    // The sync code now lives in the shared core (used by the PC script and the Netlify scheduled function).
+    const script = fs.readFileSync(path.join(ROOT, 'netlify/functions/lib/calendar/daily-sync-core.js'), 'utf8');
     const kvsync = fs.readFileSync(path.join(ROOT, 'netlify/functions/kv-sync.js'), 'utf8');
     assert.ok(/require\('\.\.\/lib\/kv-hash'\)/.test(kvsync) && !/function sha256Hex/.test(kvsync));
     assert.ok(/netlify\/lib\/kv-hash\.js/.test(script));
