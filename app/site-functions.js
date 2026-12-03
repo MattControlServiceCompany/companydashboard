@@ -2508,6 +2508,16 @@ async function siteResetAllMeterTableSettings() {
    site-ui.js delegates to this array and should NOT maintain its own copy.
 */
 var RELEASE_NOTES = [
+  { v: 'v2026.12.03.400', date: '2026-12-03', title: 'Display fixes; one owner for baseline totals; calendar fix',
+    items: [ { type: 'fixed', text: 'Savings Projection no longer stops when the Control Service Company row is hidden.' },
+             { type: 'fixed', text: 'Utility Data project panel: propane use and cost now show in each month and in the annual total; the month total cost includes propane.' },
+             { type: 'fixed', text: 'Graphics and Setpoints: the baseline EUI of each building comes from the same calculation as Utility Data.' },
+             { type: 'fixed', text: 'Proposal measures table: the total shows a dash until the full scope is complete.' },
+             { type: 'fixed', text: 'Long summary labels wrap instead of being cut off; the Baseline Data table has more side space; escalation percents round to one decimal.' },
+             { type: 'fixed', text: 'Quarterly report: a long Terms list continues on the next page so Appendix A has no large empty space.' },
+             { type: 'fixed', text: 'Calendar: a changed single event no longer changes other events of its series.' },
+             { type: 'change', text: 'The Dashboard baseline and the Utility Data panels read the one baseline calculation. CSV files are read by one reader. Numbers do not change.' },
+             { type: 'change', text: 'The site no longer converts data in the old shape (projects without a customer and scope). All live projects already have both. A restored backup in the old shape shows no buildings.' } ] },
   { v: 'v2026.12.02.399', date: '2026-12-02', title: 'Actual kW every month; one baseline use and cost',
     items: [ { type: 'change', text: 'Savings and the baseline use Actual kW in every month. Billed kW is no longer used for any month. Presented savings figures do not change.' },
              { type: 'change', text: 'Baseline cost: the baseline use of each month times the rates of that month for each charge (energy, kW), plus the fixed charges on the bill. One calculation now gives the baseline use and cost to every page, report and graphic.' },
