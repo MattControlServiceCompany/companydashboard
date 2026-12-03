@@ -2140,56 +2140,6 @@ var EM_POINT_MAP = [
 
 /* ── PHASE 1: PARSER ── */
 
-function emParseCSVText(text) {
-  text = text.replace(/^﻿/, '');
-  text = text.replace(/\r\n/g, '\n').replace(/\r/g, '\n');
-  var rows = [];
-  var i = 0;
-  var len = text.length;
-  while (i <= len) {
-    var row = [];
-    while (i <= len) {
-      if (i === len || text[i] === '\n') {
-        row.push('');
-        i++;
-        break;
-      }
-      if (text[i] === '"') {
-        i++;
-        var cell = '';
-        while (i < len) {
-          if (text[i] === '"' && text[i + 1] === '"') {
-            cell += '"';
-            i += 2;
-          } else if (text[i] === '"') {
-            i++;
-            break;
-          } else {
-            cell += text[i++];
-          }
-        }
-        row.push(cell);
-        if (i < len && text[i] === ',') i++;
-        else if (i <= len && (text[i] === '\n' || i === len)) {
-          i++;
-          break;
-        }
-      } else {
-        var start = i;
-        while (i < len && text[i] !== ',' && text[i] !== '\n') i++;
-        row.push(text.slice(start, i));
-        if (i < len && text[i] === ',') i++;
-        else if (i <= len && (text[i] === '\n' || i === len)) {
-          i++;
-          break;
-        }
-      }
-    }
-    if (row.length > 1 || (row.length === 1 && row[0] !== '')) rows.push(row);
-  }
-  return rows;
-}
-
 function emDetectColMap(headerRow) {
   var h0 = (headerRow[0] || '').trim().toLowerCase();
   var h1 = (headerRow[1] || '').trim().toLowerCase();
@@ -2209,8 +2159,7 @@ function emDetectColMap(headerRow) {
       // live against report1779125231048.csv:64 ("Cooling Set Point Signal","5.7 V","BAO",...).
       pointType: 4, // BACnet object type (e.g. BAI, BAO, BALM, BMSV, ANI) — index verified live
       // WebCTRL "Path" column (point reference, unique per point object). It is the LAST column of the export.
-      // emParseCSVText splits the export cells that have a space after the closing quote into extra fields, so row width varies and the Path is
-      // read from the END of each row. pathLast is false when the export has no Path column at the end.
+      // The Path is read from the END of each row (row width can vary). pathLast is false when the export has no Path column at the end.
       pathLast: (headerRow[headerRow.length - 1] || '').trim().toLowerCase() === 'path',
       headerLen: headerRow.length,
       checkStart: -1,
@@ -11498,16 +11447,14 @@ function emHandleExportCSV() {
   var defs = emGetColDefs();
   var headers = defs
     .map(function (d) {
-      return '"' + d.label.replace(/"/g, '""') + '"';
+      return csvCell(d.label);
     })
     .join(',');
   var lines = [headers];
   for (var i = 0; i < rows.length; i++) {
     var row = rows[i];
     var cells = defs.map(function (def, ci) {
-      var val = emGetCellVal(row, ci, data.edits);
-      if (val === null || val === undefined) val = '';
-      return '"' + String(val).replace(/"/g, '""') + '"';
+      return csvCell(emGetCellVal(row, ci, data.edits));
     });
     lines.push(cells.join(','));
   }
@@ -11738,11 +11685,11 @@ function _emNormEquipNameForJoin(name) {
 
 // Parses one WebCTRL Effective Schedules CSV export (header row: Location,
 // Control Program, Effective Schedule) using the same quoted-multiline-aware
-// parser the BAS Points CSV import uses (emParseCSVText already handles the
+// parser the BAS Points CSV import uses (csvParseText already handles the
 // embedded newlines inside each Effective Schedule cell correctly). Column
 // order is detected by header name so a re-ordered export still parses.
 function emParseEffectiveSchedulesCSV(text) {
-  var rows = emParseCSVText(text || '');
+  var rows = csvParseText(text || '');
   if (!rows.length) return [];
   var header = rows[0].map(function (h) {
     return (h || '').trim().toLowerCase();
@@ -12695,7 +12642,7 @@ function emHandleImport(pid) {
       var reader = new FileReader();
       reader.onload = function (e) {
         var text = e.target.result;
-        var parsed = emParseCSVText(text);
+        var parsed = csvParseText(text);
         if (parsed.length < 2) {
           onFileDone();
           return;

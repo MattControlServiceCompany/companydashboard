@@ -76,6 +76,7 @@ for (const rel of [
   'computations/physics.js', 'computations/rates.js',
   'computations/savings.js',
   'app/utility-data.js',
+  'lib/csv-parser.js',
   'app/csv-import.js',
 ]) {
   try {

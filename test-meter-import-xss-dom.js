@@ -19,8 +19,8 @@ const P1 = '<img src=x onerror=window.__xss=1>';
 const P2 = '"><svg onload=window.__xss=1>';
 const P3 = "'><svg onload=window.__xss=1>";
 const q = (s) => '"' + String(s).replace(/"/g, '""') + '"'; // CSV cell
-// The CSV reader drops double quotes, so a payload with one arrives without it.
-const seen = (s) => s.replace(/"/g, '');
+// The CSV reader (lib/csv-parser.js) keeps a doubled quote as one quote, so a payload with one arrives whole.
+const seen = (s) => s;
 const row = (cells) => cells.map(q).join(',');
 
 (async () => {

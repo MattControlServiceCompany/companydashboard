@@ -102,6 +102,7 @@ const sandbox = {
   showToast,
 };
 vm.createContext(sandbox);
+vm.runInContext(fs.readFileSync(path.join(REPO, 'lib/csv-parser.js'), 'utf8'), sandbox, { filename: 'lib/csv-parser.js' });
 vm.runInContext(src, sandbox, { filename: 'app/equipment-matrix.js' });
 
 // ── Real Client B-shaped CSV text (synthetic building/equipment names) ──────────────────────
@@ -183,7 +184,7 @@ assert(
 // nothing is lost, nothing is duplicated, colliding control-program names get stable keys.
 function importCsv(lines) {
   const text = ['Location,Control Program,Name,Value,Type'].concat(lines).join(String.fromCharCode(10));
-  const parsed = sandbox.emParseCSVText(text);
+  const parsed = sandbox.csvParseText(text);
   const colMap = sandbox.emDetectColMap(parsed[0]);
   const groups = sandbox.emExtractEquipmentGroups(parsed.slice(1), colMap);
   const out = [];

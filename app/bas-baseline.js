@@ -3,7 +3,7 @@
 // The ONE place that turns the Optimization Strategy Sheet "Set Points" sheet (CSV) into the BASELINE entries of the
 // BAS schedule history record (store key en_bas_schedhistory_<projectId>, read by the quarterly report; the dated
 // entries come from app/bas-audit-log.js). Pure: no DOM, no storage, no network. Browser script or CommonJS module.
-// The CSV is split by baSplitCSV (app/bas-alarms.js). The columns are the "Existing ..." columns the Equipment Matrix
+// The CSV is split by csvParseText (lib/csv-parser.js). The columns are the "Existing ..." columns the Equipment Matrix
 // Set Points export writes (EM_SETPOINT_EXPORT_HEADERS, app/equipment-matrix.js), found by header name.
 //
 // Rules, per building, over its rows:
@@ -58,7 +58,7 @@
     return key.replace('|', ' to ');
   }
 
-  // rows2d = baSplitCSV(text). Returns { error } or { buildings:[{ building, rows, baselineWeekday, weekend, setPoints }] }.
+  // rows2d = csvParseText(text). Returns { error } or { buildings:[{ building, rows, baselineWeekday, weekend, setPoints }] }.
   function parseRows(rows2d) {
     if (!rows2d || !rows2d.length) return { error: 'The file is empty.' };
     var head = rows2d[0].map(function (h) { return String(h).replace(/^\uFEFF/, '').trim().toLowerCase(); });

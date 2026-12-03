@@ -503,7 +503,7 @@
   }
   window.basPickAudit = function (pid, input) {
     guarded(pid, input, async function (files) {
-      var read = BasAuditLog.readFiles(files, baSplitCSV); // bad files are skipped and named in read.note
+      var read = BasAuditLog.readFiles(files, csvParseText); // bad files are skipped and named in read.note
       var note = read.note ? ' ' + read.note : '';
       if (!read.good) return say(pid, 'Nothing was imported. ' + read.note);
       // The history is rebuilt from every event read so far (en_bas_auditevents_<pid>), not from these files alone.
@@ -531,7 +531,7 @@
       var parsed = [];
       var skipped = [];
       files.forEach(function (f) {
-        var r = BasBaseline.parseRows(baSplitCSV(f.text || ''));
+        var r = BasBaseline.parseRows(csvParseText(f.text || ''));
         if (r.error) skipped.push({ name: f.name, reason: r.error });
         else parsed = parsed.concat(r.buildings);
       });
@@ -554,7 +554,7 @@
     readFiles(input).then(function (files) {
       if (!files.length) return;
       var infos = files.map(function (f) {
-        var r = BasDiff.readGroupRows(emParseCSVText(f.text));
+        var r = BasDiff.readGroupRows(csvParseText(f.text));
         return { name: f.name, kind: r.kind, items: r.items.length, locations: r.locations.length, list: r.items, locList: r.locations, counts: BasDiff.memberCounts(r.kind === 'members' ? r.items : []) };
       });
       var s = state(pid);

@@ -64,7 +64,7 @@ const CSV_LINES = [
 async function seedMatrix(page) {
   await page.evaluate(
     ({ pid, lines }) => {
-      const parsed = emParseCSVText(lines.join('\n'));
+      const parsed = csvParseText(lines.join('\n'));
       const colMap = emDetectColMap(parsed[0]);
       const groups = emExtractEquipmentGroups(parsed.slice(1), colMap, []);
       const rows = [];

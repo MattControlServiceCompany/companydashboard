@@ -71,6 +71,7 @@ function makeSandbox() {
     'lib/bill-row.js',
     'app/energy-savings.js',
     'app/bill-analysis.js',
+    'lib/csv-parser.js',
     'app/csv-import.js',
     'app/core.js',
   ];

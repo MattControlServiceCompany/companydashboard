@@ -308,7 +308,7 @@ if (typeof repair === 'function') {
 // CSV warnings and formatters (csv-import.js)
 const sc = makeSandbox();
 try {
-  loadInto(sc, ['lib/formatting.js', 'computations/rates.js', 'app/csv-import.js']);
+  loadInto(sc, ['lib/formatting.js', 'lib/csv-parser.js', 'computations/rates.js', 'app/csv-import.js']);
 } catch (err) {
   check('csv-import.js loads in the test sandbox', false, String(err && err.message));
 }

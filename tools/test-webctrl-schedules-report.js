@@ -26,11 +26,9 @@ function t(name, fn) {
     console.log('FAIL ' + name + ' -> ' + (e && e.message));
   }
 }
-const src = fs.readFileSync(path.join(ROOT, 'app', 'equipment-matrix.js'), 'utf8').split(String.fromCharCode(13, 10)).join(String.fromCharCode(10));
-const from = src.indexOf('\nfunction emParseCSVText(');
 const sb = {};
 vm.createContext(sb);
-vm.runInContext(src.slice(from + 1, src.indexOf('\nfunction ', from + 5)), sb);
+vm.runInContext(fs.readFileSync(path.join(ROOT, 'lib', 'csv-parser.js'), 'utf8'), sb);
 
 const REPORT =
   '"Location","Priority","Description"\n' +
@@ -41,7 +39,7 @@ const REPORT =
   '"" ,"" ,"" ,"" ,"" ,"Normal","Closed Gym\nMon,Tue,Wed,Thu,Fri\nUnoccupied from 3:00 PM to 11:00 PM"\n' +
   '"" ,"" ,"" ,"" ,"" ,"Normal","Late Club\nOccupied from 6:00 PM to 10:00 PM"\n' +
   '"Test School / Test Energy","Holiday","Temp Unoccupied\n2/16/2026 - 12/31/2026\nUnoccupied from 12:00 AM to 5:00 AM"\n';
-const rep = BD.readGroupRows(sb.emParseCSVText(REPORT));
+const rep = BD.readGroupRows(sb.csvParseText(REPORT));
 const applied = BD.applyGroupsImport({ hist: [], groups: null, scheduleItems: rep.items, locationItems: rep.locations, now: '2026-11-10T12:00:00Z', by: 't', id: 'x' });
 const gname = 'Test School|Test Gyms';
 const withMembers = JSON.parse(JSON.stringify(applied.groups.groups));
@@ -145,7 +143,7 @@ t('report: the repeated group listing in part 1 is not stored as location schedu
     '"Schedule Groups:"\n' +
     '"Test School / Test Gyms","Normal","Spring Practice\nMon,Tue,Wed,Thu,Fri\nOccupied from 3:00 PM to 7:30 PM"\n' +
     '"" ,"" ,"" ,"" ,"" ,"Normal","Awards Night\n11/12/2026\nOccupied from 3:00 PM to 9:00 PM"\n';
-  const r = BD.readGroupRows(sb.emParseCSVText(dup));
+  const r = BD.readGroupRows(sb.csvParseText(dup));
   assert.strictEqual(r.items.length, 2);
   assert.strictEqual(r.locations.length, 1);
   assert.strictEqual(r.locations[0].schedule.name, 'Regular Day');

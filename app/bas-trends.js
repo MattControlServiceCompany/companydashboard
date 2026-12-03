@@ -525,48 +525,7 @@ function btDetectPointType(colHeader) {
   return bestKey;
 }
 
-/** Build a minute-key lookup map from an array of {ts, value} rows */
-function btBuildLookup(rows) {
-  var map = {};
-  for (var i = 0; i < rows.length; i++) {
-    var key = Math.floor(rows[i].ts.getTime() / 60000);
-    map[key] = rows[i].value;
-  }
-  return map;
-}
-
-/** Lookup a value at a timestamp, searching ±30 minutes */
-function btLookup(map, ts) {
-  var key = Math.floor(ts.getTime() / 60000);
-  if (map[key] !== undefined) return map[key];
-  for (var d = 1; d <= 30; d++) {
-    if (map[key + d] !== undefined) return map[key + d];
-    if (map[key - d] !== undefined) return map[key - d];
-  }
-  return null;
-}
-
 /* ── CSV PARSER ─────────────────────────────────────────────────────────────── */
-
-/** Split a single CSV line respecting quoted fields */
-function btSplitCSVLine(line) {
-  var result = [];
-  var cur = '';
-  var inQ = false;
-  for (var i = 0; i < line.length; i++) {
-    var ch = line[i];
-    if (ch === '"') {
-      inQ = !inQ;
-    } else if (ch === ',' && !inQ) {
-      result.push(cur.trim());
-      cur = '';
-    } else {
-      cur += ch;
-    }
-  }
-  result.push(cur.trim());
-  return result;
-}
 
 /**
  * Detect which of three CSV formats the file uses:
@@ -639,7 +598,7 @@ function btParseWebCTRLMulti(text) {
     }
   }
 
-  var rawHeaders = btSplitCSVLine(lines[headerRowIdx] || '');
+  var rawHeaders = csvParseLine(lines[headerRowIdx] || '', ',', { trim: true });
   var columns = rawHeaders.map(function (h, idx) {
     return {
       index: idx,
@@ -652,7 +611,7 @@ function btParseWebCTRLMulti(text) {
   for (var i3 = headerRowIdx + 1; i3 < lines.length; i3++) {
     var line = lines[i3].trim();
     if (!line) continue;
-    var vals = btSplitCSVLine(line);
+    var vals = csvParseLine(line, ',', { trim: true });
     var tsStr = vals[0] || '';
     var ts = btParseTimestamp(tsStr);
     if (!ts) continue;
@@ -687,7 +646,7 @@ function btParseWebCTRLSingle(text) {
   }
   if (headerRowIdx === -1) headerRowIdx = 5; // fallback
 
-  var rawHeaders = btSplitCSVLine(lines[headerRowIdx] || 'Date/Time,Value');
+  var rawHeaders = csvParseLine(lines[headerRowIdx] || 'Date/Time,Value', ',', { trim: true });
   var pointLabel = meta.pointName || rawHeaders[1] || 'Value';
   var columns = [
     { index: 0, raw: rawHeaders[0], detected: 'timestamp' },
@@ -698,7 +657,7 @@ function btParseWebCTRLSingle(text) {
   for (var i2 = headerRowIdx + 1; i2 < lines.length; i2++) {
     var line = lines[i2].trim();
     if (!line) continue;
-    var vals = btSplitCSVLine(line);
+    var vals = csvParseLine(line, ',', { trim: true });
     // Check for quality column
     if (vals.length >= 3) {
       var q = vals[2];
@@ -719,7 +678,7 @@ function btParseWebCTRLSingle(text) {
  */
 function btParseGeneric(text) {
   var lines = text.replace(/\r\n/g, '\n').replace(/\r/g, '\n').split('\n');
-  var rawHeaders = btSplitCSVLine(lines[0] || '');
+  var rawHeaders = csvParseLine(lines[0] || '', ',', { trim: true });
   var columns = rawHeaders.map(function (h, idx) {
     return {
       index: idx,
@@ -732,7 +691,7 @@ function btParseGeneric(text) {
   for (var i = 1; i < lines.length; i++) {
     var line = lines[i].trim();
     if (!line) continue;
-    var vals = btSplitCSVLine(line);
+    var vals = csvParseLine(line, ',', { trim: true });
     var ts = btParseTimestamp(vals[0]);
     if (!ts) continue;
     var values = {};
@@ -3684,13 +3643,6 @@ function btCheckStorageSize() {
     }
   }
   return total;
-}
-
-function btWarnIfStorageLarge() {
-  var bytes = btCheckStorageSize();
-  if (bytes > 3000000) {
-    console.warn('BAS: localStorage at ' + Math.round(bytes / 1024) + ' KB. Consider archiving old BAS data.');
-  }
 }
 
 /* ── PHASE 3: TIMELINE HEAT MAP + OAT SCATTER CHART ─────────────────────────

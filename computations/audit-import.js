@@ -176,7 +176,7 @@ var AUDIT_CSV_COLUMNS = [
 // Turns CSV text into the same { sheetName: rows } shape the workbook path gives auditImportSheets.
 // Returns { sheets } or { error } (error names the expected columns).
 function auditCsvToSheets(text) {
-  var rows = emParseCSVText(String(text || ''));
+  var rows = csvParseText(String(text || ''));
   if (!rows.length) return { error: AUDIT_CSV_MESSAGE };
   var head = rows[0].map(_auditNormName);
   var pos = [];

@@ -200,7 +200,7 @@ function faImportFile(pid, input) {
 // Picture list CSV -> pictureMap rows. Columns are found by name. A row whose disposition starts "Not used" is skipped.
 // Returns { map } or { error }.
 function faParsePictureList(text) {
-  var rows = emParseCSVText(String(text || '').replace(/^\uFEFF/, ''));
+  var rows = csvParseText(String(text || '').replace(/^\uFEFF/, ''));
   if (!rows.length) return { error: 'The picture list is empty.' };
   var head = rows[0].map(function (h) {
     return String(h || '').trim().toLowerCase();

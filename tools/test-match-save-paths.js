@@ -76,6 +76,7 @@ function makeSandbox() {
     path.join(appDir, 'energy-savings.js'),
     path.join(root, 'lib', 'bill-row.js'),
     path.join(appDir, 'bill-analysis.js'),
+    path.join(root, 'lib', 'csv-parser.js'),
     path.join(appDir, 'csv-import.js'),
     path.join(appDir, 'core.js'),
   ];

@@ -301,7 +301,7 @@ function handleMeterRosterFile(input) {
           .split(/\r?\n/)
           .map((l) => l.trim())
           .filter((l) => l.length > 0);
-        for (let i = 1; i < lines.length; i++) rows2D.push(splitCsvLine(lines[i]));
+        for (let i = 1; i < lines.length; i++) rows2D.push(csvParseLine(lines[i]));
       } else {
         try {
           await chLoadLib('xlsx'); // Matt 2026-11-19 d184cc83: load on first use

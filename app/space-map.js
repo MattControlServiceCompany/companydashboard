@@ -11,7 +11,7 @@
 //
 // Network: none. Opening the tab reads saved data only. The suggestions file is read in the browser.
 // The rules (name suggestions, matching a program to the saved schedules, reading the file) are in
-// computations/bas-coverage.js (BasCoverage); the file is read by emParseCSVText (app/equipment-matrix.js).
+// computations/bas-coverage.js (BasCoverage); the file is read by csvParseText (lib/csv-parser.js).
 // Tables use the calendar's table (window.pcalUi).
 (function () {
   'use strict';
@@ -296,7 +296,7 @@
         s.msg = 'Import the BAS schedules first, then import the suggestions.';
         return render(pid);
       }
-      var res = BasCoverage.entriesFromCsv(emParseCSVText(text), keys, whoName(), new Date().toISOString());
+      var res = BasCoverage.entriesFromCsv(csvParseText(text), keys, whoName(), new Date().toISOString());
       if (res.error) {
         s.msg = res.error;
         return render(pid);
