@@ -63,7 +63,7 @@ Object.assign(ctx, { udSelProjId: 1, _resolveCustomerId: () => 'c1', _escHtml: (
 const els = {};
 ctx.document = { getElementById: (id) => els[id] || (els[id] = { innerHTML: '', title: '', textContent: '' }) };
 const uSrc = 'app/utility-data.js';
-vm.runInContext(['getUDProj', 'getUDBldgs', 'isUnmatchedSentinelBldg', 'getIncludedBldgs', 'getBaselineEligibleBldgs', 'isBaselineExcluded', 'getProjectBaselineMeters', 'getProjectBaselineTotals', 'getBuildingAllBillsCost'].map((n) => fnSource(uSrc, n)).join('\n'), ctx);
+vm.runInContext(['getUDProj', 'getUDBldgs', 'isUnmatchedSentinelBldg', 'getIncludedBldgs', 'getBaselineEligibleBldgs', 'isBaselineExcluded', 'getProjectBaselineMeters', 'getProjectBaselineTotals', 'getBuildingAllBillsCost', 'getUDBldg', '_weatherZipFor', 'getWeatherForBuilding'].map((n) => fnSource(uSrc, n)).join('\n'), ctx);
 vm.runInContext(['isCalcCommodity', '_updateCompactHdrBaseline'].map((n) => fnSource('app/core.js', n)).join('\n'), ctx);
 const kb = (kwh) => kwh * 12 * 3.412; // kBtu of one meter, 12 bills
 const hdr = () => { vm.runInContext('_updateCompactHdrBaseline(1)', ctx); return { eui: (els['phc-eui-1'].innerHTML.match(/phc-val">([^<]+)</) || [])[1], est: /est\./.test(els['phc-eui-1'].innerHTML), title: els['phc-eui-1'].title }; };

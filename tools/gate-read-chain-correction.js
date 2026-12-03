@@ -1035,9 +1035,16 @@ ok(
   /correctExtractedReadChain\s*\(/.test(read('app/bill-analysis.js')),
   'PDF extraction does not call correctExtractedReadChain',
 );
+// H5 (2026-12-01): lib/bill-row.js billRowFromExtracted is the ONE builder of a saved bill row. It must keep the read correction
+// record, and every save path must go through it (six in app/bill-analysis.js, two in app/core.js).
 ok(
-  (read('app/bill-analysis.js').match(/readCorrectionMarkers\(/g) || []).length >= 5,
-  'a saved-bill builder in app/bill-analysis.js does not keep the read correction record',
+  (read('lib/bill-row.js').match(/readCorrectionMarkers\(/g) || []).length === 1,
+  'the one saved-bill builder lib/bill-row.js does not keep the read correction record',
+);
+ok(
+  (read('app/bill-analysis.js').match(/billRowFromExtracted\(/g) || []).length >= 6 &&
+    (read('app/core.js').match(/billRowFromExtracted\(/g) || []).length >= 2,
+  'a saved-bill path does not build its row with billRowFromExtracted',
 );
 const ud = read('app/utility-data.js');
 ok(!/Corrected\. PDF reader value: /.test(ud), 'the Bills table must not mark a corrected cell (the history lives in the Edit Billing Period window)');

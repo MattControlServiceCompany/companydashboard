@@ -6,6 +6,7 @@
 const fs = require('fs');
 const path = require('path');
 const vm = require('vm');
+const { fnSource } = require('./bill-flags-sandbox.js'); // the shared extractor of one real function
 const REPO = path.join(__dirname, '..');
 let fails = 0;
 const ok = (c, m) => {
@@ -19,13 +20,19 @@ function render(unitsByYM, byYM) {
   sb.window = sb;
   vm.createContext(sb);
   vm.runInContext(fs.readFileSync(path.join(REPO, 'computations/pollution.js'), 'utf8'), sb);
+  // The real bill-cost owners (formatting, rates, and the cost-basis and actual-cost functions of normalization.js), never stubs.
+  vm.runInContext(fs.readFileSync(path.join(REPO, 'lib/formatting.js'), 'utf8'), sb);
+  vm.runInContext(fs.readFileSync(path.join(REPO, 'computations/rates.js'), 'utf8'), sb);
+  vm.runInContext(
+    ['getProjectCostBasis', 'getBillChargesCost', 'getBillFixedCost'].map((n) => fnSource('computations/normalization.js', n)).join('\n'),
+    sb,
+  );
   vm.runInContext(
     [
       'function isBaselineExcluded(){return false;}',
       'function getMeterSavings(){return {byYM:' + JSON.stringify(byYM) + ',unitsByYM:' + JSON.stringify(unitsByYM) + '};}',
       'function weatherWaitingQuarters(){return {};}',
       'function quarterKeyOfYM(y){return y.slice(0,4);}',
-      'function getBillKwhCost(){return 0;} function getBillKwCost(){return 0;} function getBillOtherCost(){return 0;} function getBillTaxCost(){return 0;}',
       'function billMonth(b){return b.start.slice(0,7);}',
       'function resolveGasUsageTherms(b){return b.therms||0;}',
       'function computeKBtu(){return 0;} function computeSourceEUI(){return 0;} function estimateEnergyStarScore(){return 0;}',

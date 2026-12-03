@@ -347,8 +347,14 @@ async function main() {
   // 1. Electric: the audit case.
   const er = await compareCommodity('electric', ELECTRIC, 'Electric');
   check(
-    'electric: the kW rates are read from the component lines (billed kW 550 / 100 = 5.5; actual-basis rate set)',
-    er && Math.abs(er.kwBillRate - 5.5) < 1e-9 && er.kwRateBilledBasis === er.kwBillRate && er.kwRateActualBasis > 0,
+    // v399 (Actual kW every month): getMonthKwRate is the one total actual kW rate, each charge over its own kW, and does not
+    // depend on the month: demand 400 / billed kW 100 + TDC 50 / billed kW 100 + facilities 100 / facilities kW 80 = 4 + 0.5 + 1.25 = 5.75.
+    // getMonthBillRate 'kw' stays the billed-kW line rate: (400 + 50 + 100) / 100 = 5.5.
+    'electric: the kW rates are read from the component lines (total actual kW rate 5.75 in every month; billed-kW line rate 5.5)',
+    er &&
+      Math.abs(er.kwBillRate - 5.5) < 1e-9 &&
+      Math.abs(er.kwRateActualBasis - 5.75) < 1e-9 &&
+      er.kwRateBilledBasis === er.kwRateActualBasis,
     JSON.stringify(er),
   );
   check(

@@ -77,7 +77,10 @@ const dayFns = ['_fixISO', '_parseISO', 'calcDays']
     'var udSelProjId = null;',
   ].join('\n');
   vm.runInContext(
-    stubs +
+    // lib/formatting.js owns parseBillNumberOrZero (registry C5); the page loads it before normalization.js.
+    fs.readFileSync(path.join(REPO, 'lib/formatting.js'), 'utf8') +
+      '\n' +
+      stubs +
       '\n' +
       dayFns +
       '\n' +

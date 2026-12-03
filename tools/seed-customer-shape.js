@@ -48,4 +48,22 @@ function chSeedCustomerShape() {
   sset('en_projects', projects);
 }
 `;
-module.exports = { SRC };
+
+// seedBackupFile(srcPath, destPath): for a browser test that restores an OLD-shape backup file through the Restore button.
+// Reads the backup (a flat object of storage key -> value), runs chSeedCustomerShape over it in a vm (sget/sset read and write that
+// object) and writes the result to destPath. The source file is not changed.
+function seedBackupFile(srcPath, destPath) {
+  const fs = require('fs');
+  const vm = require('vm');
+  const data = JSON.parse(fs.readFileSync(srcPath, 'utf8'));
+  const ctx = vm.createContext({
+    sget: (k, d) => (k in data && data[k] !== null && data[k] !== undefined ? data[k] : d),
+    sset: (k, v) => {
+      data[k] = v;
+    },
+  });
+  vm.runInContext(SRC + ' chSeedCustomerShape();', ctx, { filename: 'seed-customer-shape.js' });
+  fs.writeFileSync(destPath, JSON.stringify(data));
+  return destPath;
+}
+module.exports = { SRC, seedBackupFile };

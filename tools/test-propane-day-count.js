@@ -19,6 +19,8 @@ function grab(name) {
   }
 }
 ['_fixISO', '_parseISO', 'calcDays'].forEach((n) => run(grab(n), n));
+// lib/formatting.js owns parseBillNumberOrZero (registry C5); the page loads it before normalization.js.
+run(fs.readFileSync(path.join(REPO, 'lib/formatting.js'), 'utf8'), 'formatting.js');
 run(fs.readFileSync(path.join(REPO, 'computations/normalization.js'), 'utf8'), 'normalization.js');
 
 const dayNum = (iso) => Date.UTC(+iso.slice(0, 4), +iso.slice(5, 7) - 1, +iso.slice(8, 10)) / 864e5;

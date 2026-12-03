@@ -23,6 +23,8 @@ const http = require('http');
 
 const REPO = path.join(__dirname, '..');
 const { launchBrowser } = require('./launch-browser.js');
+const { seedBackupFile } = require('./seed-customer-shape.js');
+const { tmpPath } = require('./tmp-root.js');
 
 const OUT_DIR =
   process.argv[2] ||
@@ -215,11 +217,14 @@ async function scanHeaders(page, containerSel, label, results) {
       page.waitForEvent('filechooser', { timeout: 15000 }),
       restoreBtn.click({ force: true }),
     ]);
-    await chooser.setFiles(FIXTURE);
+    // The product no longer migrates old data (audit N-S1, 2026-12-02): restore a copy in the current customer shape.
+    const seededCopy = seedBackupFile(FIXTURE, tmpPath('header-overflow-seeded-' + process.pid + '.json'));
+    await chooser.setFiles(seededCopy);
     await page.waitForSelector('#rstApply', { timeout: 15000 });
     await page.click('#rstApply');
     await page.waitForSelector('#rstDone', { timeout: 60000 });
     await page.click('#rstDone');
+    fs.rmSync(seededCopy, { force: true }); // the restore has read the copy; leave no file in the scratch root
     await page.waitForTimeout(3000);
     await page.waitForLoadState('networkidle', { timeout: 30000 }).catch(() => {});
     await page.waitForTimeout(1500);

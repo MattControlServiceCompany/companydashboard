@@ -245,8 +245,14 @@ function freeNames(fnSrc) {
     free[n] = freeNames(sources[n]);
     free[n].forEach((v) => all.add(v));
   });
-  // The mutation: the 2026-11-17 bug. `kwCost` removed from the declaration must show up as free.
-  const mutated = sources._saveSinglePDFBillCore.replace('kwh: usageQty, kwCost,', 'kwh: usageQty,');
+  // The mutation: the 2026-11-17 bug. `kwCost` removed from the declaration must show up as free. Since H5 (2026-12-01) the row
+  // literal lives in lib/bill-row.js; the declaration of kwCost that remains here feeds the component-sum check.
+  const declaration = 'const { kwCost, kwhCost,';
+  if (!sources._saveSinglePDFBillCore.includes(declaration)) {
+    console.log('FAIL self-check: the kwCost declaration the mutation removes is not in _saveSinglePDFBillCore (update the mutation)');
+    process.exit(1);
+  }
+  const mutated = sources._saveSinglePDFBillCore.replace(declaration, 'const { kwhCost,');
   const mutFree = freeNames(mutated);
   all.add('kwCost');
 
