@@ -79,26 +79,8 @@ if (!window._billsResizeListenerAdded) {
   });
 }
 
-// Customer/Multi-Project (2026-09-24): deterministic, idempotent, self-healing
-// migration. Runs on EVERY load (no one-time flag — same pattern as the commodity
-// heal below at app/utility-data.js:~/loadUtilityData). For each project missing
-// customerId/scope, derives customerId = 'cust_' + project.id (deterministic so two
-// browsers migrating the same project converge on the identical id/name — no
-// duplicate-customer race), creates the en_customers row if missing, copies the old
-// per-project blob (en_utility_<projId>) into the new per-customer key
-// (en_utility_<customerId>) ONLY if that customer blob doesn't already exist, seeds
-// project.scope.buildingIds to EVERY building id in that pre-migration blob (so the
-// scope filter in getUDBldgs() is a no-op for every project that exists today), seeds
-// project.scope.meterExcludeIds from any meter.baselineInclude===false flags found,
-// relocates energyPlan/normBasis/inclMonths onto the project record (they used to
-// piggyback on the per-project blob; under sharing they'd otherwise silently become
-// customer-wide), and deletes the legacy meter.baselineInclude field from the NEW
-// customer blob (not the old, untouched per-project key) since it is fully replaced
-// by project.scope.meterExcludeIds + isBaselineExcluded(). Old per-project keys are
-// left inert, never deleted (rollback safety net) — see design section 3 "Cleanup".
 // Backend mode on the sync host (signed in, server on). The GitHub site and a signed-out page are
-// never in it: they run the code exactly as before 2026-10-21 (no legacy copy for healed projects, no
-// save guard, no waiting for a pull). The ONE test for "the new sync-safety behavior applies".
+// never in it: they run the code exactly as before 2026-10-21 (no waiting for a pull). The ONE test for "the new sync-safety behavior applies".
 function _backendOn() {
   return typeof window !== 'undefined' && !!window.CH_AUTH && window.CH_AUTH.backendMode() === 'on';
 }
@@ -107,103 +89,6 @@ function _backendOn() {
 // partial and any value built from it must not reach the server. Everywhere else: always.
 function _loadWritesAllowed() {
   return !_backendOn() || (typeof DB !== 'undefined' && typeof DB.hasFullPull === 'function' && DB.hasFullPull());
-}
-// The ONE rule for "which old per-project blob must be copied into this customer's blob" (backend mode
-// only, 2026-10-21 sync safety). "Missing" means the customer key does not exist at all: a blob that
-// exists is never replaced, empty or not (a user who deleted every building keeps it that way).
-// Returns the legacy en_utility_<projectId> blob (with buildings) of a project under `customerId`, or null.
-// Used by the heal of already-healed projects and by saveUtilityData (never save an empty auto-created
-// blob while such a legacy copy exists).
-function _legacyBlobToMigrate(customerId) {
-  if (!_backendOn()) return null;
-  if (sget('en_utility_' + customerId, null) != null) return null;
-  const projects = sget('en_projects', []) || [];
-  for (const P of projects) {
-    if ((P.customerId || 'cust_' + P.id) !== customerId) continue;
-    const old = sget('en_utility_' + P.id, null);
-    if (old && Array.isArray(old.buildings) && old.buildings.length) return old;
-  }
-  return null;
-}
-// Writes a deep copy of a legacy blob to the customer key (the legacy key stays untouched, rollback copy).
-function _copyLegacyBlobToCustomer(customerId, oldBlob) {
-  const healedBlob = JSON.parse(JSON.stringify(oldBlob));
-  (healedBlob.buildings || []).forEach((b) =>
-    (b.meters || []).forEach((m) => {
-      delete m.baselineInclude;
-    }),
-  );
-  sset('en_utility_' + customerId, healedBlob);
-}
-function _selfHealCustomersAndScope() {
-  const projects = sget('en_projects', []) || [];
-  const customers = sget('en_customers', []) || [];
-  const custById = {};
-  customers.forEach((c) => (custById[c.id] = c));
-  let customersChanged = false;
-  let projectsChanged = false;
-
-  projects.forEach(function (P) {
-    if (P.customerId && P.scope && Array.isArray(P.scope.buildingIds)) {
-      // Already healed: the project record is done, but its customer blob may be missing on this
-      // origin (a fresh browser, or a server that never held it). Backend mode only: bring the legacy blob over.
-      const legacy = _legacyBlobToMigrate(P.customerId);
-      if (legacy) _copyLegacyBlobToCustomer(P.customerId, legacy);
-      return;
-    }
-
-    const customerId = P.customerId || 'cust_' + P.id;
-    if (!custById[customerId]) {
-      const name = P.client || P.name || 'Customer';
-      const c = { id: customerId, name: name };
-      customers.push(c);
-      custById[customerId] = c;
-      customersChanged = true;
-    }
-
-    const oldBlob = sget('en_utility_' + P.id, null);
-    const custBlobKey = 'en_utility_' + customerId;
-    const existingCustBlob = sget(custBlobKey, null);
-    const sourceBlob = oldBlob || existingCustBlob;
-
-    let buildingIds = [];
-    const meterExcludeIds = [];
-    if (sourceBlob && Array.isArray(sourceBlob.buildings)) {
-      buildingIds = sourceBlob.buildings.map((b) => b.id);
-      sourceBlob.buildings.forEach((b) =>
-        (b.meters || []).forEach((m) => {
-          if (m.baselineInclude === false) meterExcludeIds.push(m.id);
-        }),
-      );
-    }
-
-    // Only write the customer blob if it doesn't already exist — never clobber real
-    // shared data another project/user may have already added under this customer.
-    if (oldBlob && !existingCustBlob) {
-      // Deep-copy so deleting baselineInclude never mutates the old, untouched en_utility_<projId> key
-      // that stays inert as a rollback snapshot.
-      _copyLegacyBlobToCustomer(customerId, oldBlob);
-    }
-
-    P.customerId = customerId;
-    P.scope = P.scope || {};
-    if (!Array.isArray(P.scope.buildingIds)) P.scope.buildingIds = buildingIds;
-    if (!Array.isArray(P.scope.meterExcludeIds)) P.scope.meterExcludeIds = meterExcludeIds;
-    // Field relocation (Revision 5): energyPlan/normBasis/inclMonths move off the shared
-    // blob onto the project record, 1:1 from the pre-migration blob (each project owned
-    // its own blob until now, so this copy is exact — nothing invented, nothing dropped).
-    if (sourceBlob) {
-      if (P.energyPlan === undefined && sourceBlob.energyPlan !== undefined) P.energyPlan = sourceBlob.energyPlan;
-      if (P.normBasis === undefined && sourceBlob.normBasis !== undefined) P.normBasis = sourceBlob.normBasis;
-      if (P.inclMonths === undefined && sourceBlob.inclMonths !== undefined) P.inclMonths = sourceBlob.inclMonths;
-    }
-    // SHOULD FIX 5: project.client stays, auto-synced from the customer name.
-    if (!P.client) P.client = custById[customerId].name;
-    projectsChanged = true;
-  });
-
-  if (customersChanged) sset('en_customers', customers);
-  if (projectsChanged) sset('en_projects', projects);
 }
 
 // ── duplicate check begin ──────────────────────────────────────────────
@@ -324,12 +209,6 @@ function loadUtilityData(readOnly) {
     } catch (e) {}
     console.log('Migrated en_utilityData to per-project keys');
   }
-  // Customer/Multi-Project (2026-09-24): self-heal en_customers + project.customerId/
-  // project.scope BEFORE loading per-customer blobs below — same "no version flag,
-  // self-deactivating" pattern as the commodity heal just below (once a project has
-  // customerId+scope.buildingIds, _selfHealCustomersAndScope() skips it every future load).
-  _selfHealCustomersAndScope();
-
   // Load each CUSTOMER's blob from its own key (renamed from per-project — buildings/
   // meters/bills are now shared across every project under the same customer).
   sget('en_customers', []).forEach(function (c) {
@@ -530,16 +409,6 @@ function saveUtilityData(pid) {
         });
       });
     });
-    // An empty blob that getUDProj auto-created (never read from disk, no snapshot) must not be
-    // saved while the project's old per-project blob still holds the data: it would hide that data.
-    if (
-      _lastSavedSnapshot[pid] === undefined &&
-      !(utilityData[pid].buildings || []).length &&
-      _legacyBlobToMigrate(pid)
-    ) {
-      console.warn('[utility save] Skipped an empty auto-created blob for ' + pid + ': a legacy copy exists');
-      return;
-    }
     const _serialized = JSON.stringify(utilityData[pid]);
     // No snapshot entry (new project) OR content changed — write it. Otherwise skip.
     if (_lastSavedSnapshot[pid] === _serialized) return;
@@ -1189,7 +1058,7 @@ function buildingAnnualUse(pid, bid) {
 }
 
 // BLOCKER 1 fix: one helper, zero raw meter.baselineInclude reads left in the codebase
-// (the field itself no longer exists post-migration -- see _selfHealCustomersAndScope).
+// (the field itself no longer exists; the old per-project migration was removed 2026-12-02).
 // Successor is per-PROJECT, stored in project.scope.meterExcludeIds -- the same meter can
 // be excluded in one project's baseline and included in another's.
 function isBaselineExcluded(pid, meterId) {
@@ -1392,15 +1261,6 @@ function getMeterDisplayUnit(m) {
     if (proj?.defaultDisplayUnits?.[m.commodity]) return proj.defaultDisplayUnits[m.commodity];
   }
   return getMeterBillUnit(m);
-}
-
-function getMeterDemandDisplayUnit(m) {
-  if (!m.displayUnit && !m.billUnit) return UNIT_REGISTRY[m.commodity]?.defaultDemand || null;
-  const reg = UNIT_REGISTRY[m.commodity];
-  if (!reg || !reg.demand.length) return null;
-  const dispU = getMeterDisplayUnit(m);
-  if (dispU === 'MWh' || dispU === 'MW') return 'MW';
-  return reg.defaultDemand;
 }
 
 function convertBillValue(value, m) {
@@ -1768,11 +1628,6 @@ function renderUDProjList() {
   el.innerHTML = html;
 }
 
-/* Keep old name working — it's called in several places */
-function renderUDBldgList() {
-  renderUDProjList();
-}
-
 let _udProjPanel = null; // 'baseline'|'savproj'|'perf'|null
 
 function udSelectProj(pid) {
@@ -1867,13 +1722,52 @@ function toggleUDProjPanel(key) {
   requestAnimationFrame(() => renderUDProjAggPanel(content));
 }
 
+// Display formatters shared by more than one pane of this file (2026-12-02, audit N-H10): each was a local copy, identical text, in
+// the Baseline Data pane (renderBuildingStatsPane) and the Meter Data pane (renderMeterDataPane), or in both baseline pill builders.
+const _udFmtCurrency = (v, d = 2) =>
+  v != null ? '$' + v.toLocaleString('en-US', { minimumFractionDigits: d, maximumFractionDigits: d }) : '—';
+const _udFmtCurrency5 = (v) =>
+  v != null ? '$' + v.toLocaleString('en-US', { minimumFractionDigits: 5, maximumFractionDigits: 5 }) : '—';
+// 4 decimals, null or NaN shows as a dash
+const _udFmtNumber4 = (v) =>
+  v == null || isNaN(v) ? '—' : v.toLocaleString('en-US', { minimumFractionDigits: 4, maximumFractionDigits: 4 });
+// $#,##0.00 - cost
+const _udFmtCostCell = (v) =>
+  v == null || isNaN(v)
+    ? '—'
+    : '$' + v.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+// $#,##0.00000 - kWh rate (5 decimal)
+const _udFmtRate5 = (v) =>
+  v == null || isNaN(v)
+    ? '—'
+    : '$' + v.toLocaleString('en-US', { minimumFractionDigits: 5, maximumFractionDigits: 5 });
+// $#,##0.000 - kW rate (3 decimal)
+const _udFmtRate3 = (v) =>
+  v == null || isNaN(v)
+    ? '—'
+    : '$' + v.toLocaleString('en-US', { minimumFractionDigits: 3, maximumFractionDigits: 3 });
+// % with 1 decimal
+const _udFmtPct1 = (v) =>
+  v == null || isNaN(v)
+    ? '—'
+    : (v * 100).toLocaleString('en-US', { minimumFractionDigits: 1, maximumFractionDigits: 1 }) + '%';
+const _udTd = (v, cls = '') => `<td${cls ? ' class="' + cls + '"' : ''}>${v}</td>`;
+const _udFmtDollarChart = (v) => '$' + v.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+const _udFmtRatePill = (v) => (v != null ? '$' + v.toFixed(v < 0.1 ? 5 : 4) : null);
+const _udFmtKwRatePill = (v) => (v != null ? '$' + v.toFixed(2) : null);
+function _udBaselineSpan(rows) {
+  return rows.length ? rows[0].label + ' to ' + rows[rows.length - 1].label : 'No baseline';
+}
+
 function aggBaseMoMapForBldgs(bldgs, basis, projId) {
   const moBase = {};
   for (let i = 0; i < 12; i++) moBase[i] = 0;
+  const pid = projId != null ? projId : udSelProjId;
   bldgs.forEach((b) => {
-    const wxByYm = getWeatherForBuilding(projId != null ? projId : udSelProjId, b.id).byYm; // the building weather, the same rows every reader gets
+    const wxByYm = getWeatherForBuilding(pid, b.id).byYm; // the building weather, the same rows every reader gets
     (b.meters || []).forEach((m) => {
-      if (isBaselineExcluded(udSelProjId, m.id)) return;
+      // The meters the savings count (computations/savings.js:1254): in the baseline and in a calculated commodity.
+      if (isBaselineExcluded(pid, m.id) || !isCalcCommodity(pid, m.commodity)) return;
       const bills = (m.bills || []).slice().sort((a, c) => _parseISO(a.start) - _parseISO(c.start));
       const incl = m.inclusive !== false;
       const bl = m.baseline;
@@ -2193,7 +2087,7 @@ function renderUDProjAggPanel(content) {
   bldgs.forEach((b) => {
     totalSqft += parseFloat(b.sqft || 0);
     (b.meters || []).forEach((m) => {
-      if (isBaselineExcluded(udSelProjId, m.id)) return;
+      if (isBaselineExcluded(udSelProjId, m.id) || !isCalcCommodity(udSelProjId, m.commodity)) return; // the meters the savings count
       const bills = (m.bills || []).slice().sort((a, c) => _parseISO(a.start) - _parseISO(c.start));
       allMeters.push({
         m,
@@ -2209,35 +2103,6 @@ function renderUDProjAggPanel(content) {
   // Delegate to top-level helper
   function aggBaseMoMap() {
     return aggBaseMoMapForBldgs(bldgs, getProjectCostBasis(udSelProjId), udSelProjId);
-  }
-
-  function avgSavPctAcrossBldgs(moBase) {
-    let wtSav = 0,
-      wtBase = 0;
-    bldgs.forEach((b) => {
-      const msrSav = getBldgMeasureSavingsByMo(udSelProjId, b.id);
-      let bldgBase = 0;
-      (b.meters || []).forEach((m) => {
-        const bills2 = (m.bills || []).slice().sort((a, c) => _parseISO(a.start) - _parseISO(c.start));
-        const incl2 = m.inclusive !== false;
-        const bl = m.baseline;
-        if (!bl || !bl.months || bl.months.length < 3) return;
-        if (m.commodity !== 'Electric' && m.commodity !== 'Gas') return;
-        const base = getMeterBaselineMonths(m, bills2, incl2, getProjectCostBasis(udSelProjId), getWeatherForBuilding(udSelProjId, b.id).byYm); // the ONE owner of the baseline cost of a meter-month
-        if (!base) return;
-        for (let mo = 0; mo < 12; mo++) bldgBase += (base.byMo[mo] || {}).cost || 0;
-      });
-      if (msrSav) {
-        wtSav += msrSav.reduce((s, v) => s + v, 0);
-      } else if (projHasContract(udSelProjId)) {
-        // 2026-09-15 (SA-gate fix): dead code (unreferenced in this file), but gated
-        // anyway as cheap insurance against the same fallback leak if it's ever wired up.
-        const savPct = getBspCfg(b).savingsPct / 100; // one reader
-        wtSav += savPct * bldgBase;
-      }
-      wtBase += bldgBase;
-    });
-    return wtBase > 0 ? wtSav / wtBase : 0.11;
   }
 
   const thS =
@@ -2867,6 +2732,7 @@ function renderBldgComparisonPanel(content, bldgs, projName, projId) {
       const incl = m.inclusive !== false;
       const bl = m.baseline;
       if (!bl || !bl.months || bl.months.length < 3) return;
+      if (!isCalcCommodity(projId, m.commodity)) return; // the meters the savings count (computations/savings.js:1254)
       const savResult = getMeterSavings(m, bills, incl, projId, b.id);
       Object.entries(savResult.byYM || {}).forEach(([ym, v]) => {
         _radarSavByYM[ym] = (_radarSavByYM[ym] || 0) + v;
@@ -3241,7 +3107,6 @@ function _setActiveMid(wrap, mid) {
   _udActiveMids[wrap.id] = mid;
 }
 let udActiveTab = 'bills';
-let udNormMode = 'date'; // 'date' | 'weather'
 let udNormMetric = 'total'; // 'perday' | 'total' | 'weather'  (chart Y-axis in Norm tab) — default monthly
 let udNormChartVis = true; // chart visible in Norm tab
 let udBlChartVis = true; // chart visible in Baseline tab
@@ -5094,10 +4959,6 @@ function getWeatherForBuilding(projId, bldgId) {
 // olsRegressionDual, olsRegression, computeMeterRegression, regressionBaseline
 // → moved to computations/regression.js
 
-function setNormMode(mode) {
-  udNormMode = mode;
-  renderMeterWorkspace();
-}
 function setNormMetric(metric) {
   udNormMetric = metric;
   saveUDSession();
@@ -6665,18 +6526,6 @@ function renderNormPane(pane, m, bills, incl) {
   }
 }
 
-function maStat(val, unit, lbl) {
-  return (
-    '<div class="ma-stat"><div class="ma-stat-lbl">' +
-    lbl +
-    '</div>' +
-    '<div class="ma-stat-val">' +
-    val +
-    '<span class="ma-stat-unit"> ' +
-    unit +
-    '</span></div></div>'
-  );
-}
 function blPill(val, lbl, color) {
   return (
     '<div style="display:flex;flex-direction:column;background:var(--s3);border:1px solid var(--border);border-radius:6px;padding:4px 10px;min-width:0">' +
@@ -7474,8 +7323,6 @@ function renderBaselinePane(pane, m, bills, incl) {
     const summerKwRate = rp.kwSummer;
     const winterKwRate = rp.kwWinter;
 
-    const fmtRate = (v) => (v != null ? '$' + v.toFixed(v < 0.1 ? 5 : 4) : null);
-    const fmtKw = (v) => (v != null ? '$' + v.toFixed(2) : null);
 
     // Build compact pill strip
     const pills = [
@@ -7495,17 +7342,17 @@ function renderBaselinePane(pane, m, bills, incl) {
         : null,
       blEUI != null ? { v: blEUI.toFixed(1) + ' kBtu/sf/yr', lbl: 'Site Energy Use Intensity' } : null,
       avgRatePerUnit != null
-        ? { v: fmtRate(avgRatePerUnit) + '/' + rp.unit, lbl: 'Blended Rate', color: 'var(--em2)' }
+        ? { v: _udFmtRatePill(avgRatePerUnit) + '/' + rp.unit, lbl: 'Blended Rate', color: 'var(--em2)' }
         : null,
       // #96: Propane has no seasonal pricing — skip summer/winter rate pills
       summerRate != null && m.commodity !== 'Propane'
-        ? { v: fmtRate(summerRate) + '/' + rp.unit, lbl: '☀️ Summer Rate', color: 'var(--warn)' }
+        ? { v: _udFmtRatePill(summerRate) + '/' + rp.unit, lbl: '☀️ Summer Rate', color: 'var(--warn)' }
         : null,
       winterRate != null && m.commodity !== 'Propane'
-        ? { v: fmtRate(winterRate) + '/' + rp.unit, lbl: '❄️ Winter Rate', color: 'var(--em)' }
+        ? { v: _udFmtRatePill(winterRate) + '/' + rp.unit, lbl: '❄️ Winter Rate', color: 'var(--em)' }
         : null,
-      summerKwRate != null ? { v: fmtKw(summerKwRate) + '/kW', lbl: '☀️ Summer $/kW', color: 'var(--warn)' } : null,
-      winterKwRate != null ? { v: fmtKw(winterKwRate) + '/kW', lbl: '❄️ Winter $/kW', color: 'var(--em)' } : null,
+      summerKwRate != null ? { v: _udFmtKwRatePill(summerKwRate) + '/kW', lbl: '☀️ Summer $/kW', color: 'var(--warn)' } : null,
+      winterKwRate != null ? { v: _udFmtKwRatePill(winterKwRate) + '/kW', lbl: '❄️ Winter $/kW', color: 'var(--em)' } : null,
       rp.excluded ? { v: rp.excluded, lbl: 'Left out of the rates above', wrap: true } : null,
       // #101 / P0 35105124(a): Regression model type indicator. Uses the shared
       // getBaselineTrustState() classifier (built on isBaselineFrozen()) so this
@@ -7995,8 +7842,6 @@ function refreshBaselineStats(mid) {
     const avgRatePerUnit = rp2.all;
     const summerKwRate = rp2.kwSummer;
     const winterKwRate = rp2.kwWinter;
-    const fmtRate = (v) => (v != null ? '$' + v.toFixed(v < 0.1 ? 5 : 4) : null);
-    const fmtKw = (v) => (v != null ? '$' + v.toFixed(2) : null);
     const unit2 = getMeterDisplayUnit(m);
 
     const pills = [
@@ -8016,17 +7861,17 @@ function refreshBaselineStats(mid) {
         : null,
       blEUI != null ? { v: blEUI.toFixed(1) + ' kBtu/sf/yr', lbl: 'Site Energy Use Intensity' } : null,
       avgRatePerUnit != null
-        ? { v: fmtRate(avgRatePerUnit) + '/' + rp2.unit, lbl: 'Blended Rate', color: 'var(--em2)' }
+        ? { v: _udFmtRatePill(avgRatePerUnit) + '/' + rp2.unit, lbl: 'Blended Rate', color: 'var(--em2)' }
         : null,
       // #96: Propane has no seasonal pricing — skip summer/winter rate pills
       summerRate != null && m.commodity !== 'Propane'
-        ? { v: fmtRate(summerRate) + '/' + rp2.unit, lbl: '☀️ Summer Rate', color: 'var(--warn)' }
+        ? { v: _udFmtRatePill(summerRate) + '/' + rp2.unit, lbl: '☀️ Summer Rate', color: 'var(--warn)' }
         : null,
       winterRate != null && m.commodity !== 'Propane'
-        ? { v: fmtRate(winterRate) + '/' + rp2.unit, lbl: '❄️ Winter Rate', color: 'var(--em)' }
+        ? { v: _udFmtRatePill(winterRate) + '/' + rp2.unit, lbl: '❄️ Winter Rate', color: 'var(--em)' }
         : null,
-      summerKwRate != null ? { v: fmtKw(summerKwRate) + '/kW', lbl: '☀️ Summer $/kW', color: 'var(--warn)' } : null,
-      winterKwRate != null ? { v: fmtKw(winterKwRate) + '/kW', lbl: '❄️ Winter $/kW', color: 'var(--em)' } : null,
+      summerKwRate != null ? { v: _udFmtKwRatePill(summerKwRate) + '/kW', lbl: '☀️ Summer $/kW', color: 'var(--warn)' } : null,
+      winterKwRate != null ? { v: _udFmtKwRatePill(winterKwRate) + '/kW', lbl: '❄️ Winter $/kW', color: 'var(--em)' } : null,
       rp2.excluded ? { v: rp2.excluded, lbl: 'Left out of the rates above', wrap: true } : null,
     ].filter(Boolean);
 
@@ -8413,16 +8258,6 @@ function renderBuildingStatsPane(pane, b) {
   const MONTHS_SHORT = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 
   // ── Helpers ──
-  const $ = (v, d = 0) =>
-    v != null ? v.toLocaleString('en-US', { minimumFractionDigits: d, maximumFractionDigits: d }) : '—';
-  const $c = (v, d = 2) =>
-    v != null ? '$' + v.toLocaleString('en-US', { minimumFractionDigits: d, maximumFractionDigits: d }) : '—';
-  const $4 = (v) =>
-    v != null ? '$' + v.toLocaleString('en-US', { minimumFractionDigits: 4, maximumFractionDigits: 4 }) : '—';
-  const $5 = (v) =>
-    v != null ? '$' + v.toLocaleString('en-US', { minimumFractionDigits: 5, maximumFractionDigits: 5 }) : '—';
-  const $3kw = (v) =>
-    v != null ? '$' + v.toLocaleString('en-US', { minimumFractionDigits: 3, maximumFractionDigits: 3 }) : '—';
 
   // ── Pull baseline months for a meter ──
   function getBlRows(m) {
@@ -8458,9 +8293,6 @@ function renderBuildingStatsPane(pane, b) {
     : [];
 
   // Baseline span label
-  function blSpan(rows) {
-    return rows.length ? rows[0].label + ' to ' + rows[rows.length - 1].label : 'No baseline';
-  }
 
   // ── Build month-keyed data maps (shared helper — same as Meter Data table) ──
   // getMeterBaselineMap: the baseline (use, kW, cost; computations/normalization.js) in the fields the table reads
@@ -8657,34 +8489,9 @@ function renderBuildingStatsPane(pane, b) {
     const w = waterByMo[mo] || {};
     const moLabel = isTotal ? 'TOTAL' : MONTHS_SHORT[mo];
 
-    // Number formatters
-    // #,##0.0 — one decimal, 0 shows as "0", null/undefined shows as "—"
-    const n1 = (v) =>
-      v == null || isNaN(v) ? '—' : v.toLocaleString('en-US', { minimumFractionDigits: 4, maximumFractionDigits: 4 });
     // #,##0 — whole number
     const n0 = (v) =>
       v == null || isNaN(v) ? '—' : v.toLocaleString('en-US', { minimumFractionDigits: 0, maximumFractionDigits: 0 });
-    // $#,##0.00 — cost
-    const nc = (v) =>
-      v == null || isNaN(v)
-        ? '—'
-        : '$' + v.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-    // $#,##0.00000 — kWh rate (5 decimal)
-    const r4 = (v) =>
-      v == null || isNaN(v)
-        ? '—'
-        : '$' + v.toLocaleString('en-US', { minimumFractionDigits: 5, maximumFractionDigits: 5 });
-    // $#,##0.000 — kW rate (3 decimal)
-    const r2 = (v) =>
-      v == null || isNaN(v)
-        ? '—'
-        : '$' + v.toLocaleString('en-US', { minimumFractionDigits: 3, maximumFractionDigits: 3 });
-    // % with 1 decimal
-    const pct = (v) =>
-      v == null || isNaN(v)
-        ? '—'
-        : (v * 100).toLocaleString('en-US', { minimumFractionDigits: 1, maximumFractionDigits: 1 }) + '%';
-    const td = (v, cls = '') => `<td${cls ? ' class="' + cls + '"' : ''}>${v}</td>`;
 
     const kwh = isTotal ? totE.kwh : e.kwh != null ? e.kwh : null;
     const demKW = isTotal ? totE.demandKW : e.demandKW != null ? e.demandKW : null;
@@ -8744,21 +8551,21 @@ function renderBuildingStatsPane(pane, b) {
     const totalUtil = (eCost || 0) + (gCost || 0) + (wCost || 0) + (pCost || 0);
 
     return `<tr${isTotal ? ' class="total-row"' : ''}>
-            ${td(moLabel, 'mo')}
+            ${_udTd(moLabel, 'mo')}
             ${
               elecM
                 ? `
-              ${td(n1(kwh))} ${td(n1(demKW))} ${td(n1(bilKW))} ${td(n1(facKW))}
-              ${td(nc(kwCost))} ${td(nc(facKWCost))} ${td(nc(totKWCost))} ${td(nc(engCost))} ${td(nc(eCost))}
-              ${td(r4(costKwh))} ${td(r2(costBilKW))} ${td(r2(costFacKW))} ${td(r2(costTotKW))}
-              ${td(pct(loadFactor))} ${td(n1(minHours))}
+              ${_udTd(_udFmtNumber4(kwh))} ${_udTd(_udFmtNumber4(demKW))} ${_udTd(_udFmtNumber4(bilKW))} ${_udTd(_udFmtNumber4(facKW))}
+              ${_udTd(_udFmtCostCell(kwCost))} ${_udTd(_udFmtCostCell(facKWCost))} ${_udTd(_udFmtCostCell(totKWCost))} ${_udTd(_udFmtCostCell(engCost))} ${_udTd(_udFmtCostCell(eCost))}
+              ${_udTd(_udFmtRate5(costKwh))} ${_udTd(_udFmtRate3(costBilKW))} ${_udTd(_udFmtRate3(costFacKW))} ${_udTd(_udFmtRate3(costTotKW))}
+              ${_udTd(_udFmtPct1(loadFactor))} ${_udTd(_udFmtNumber4(minHours))}
             `
                 : ''
             }
-            ${gasM ? `${td(n1(therms))} ${td(nc(gCost))} ${td(r4(cPerTherm))}` : ''}
-            ${waterM ? `${td(n1(kgal))} ${td(nc(wCost))} ${td(r4(cPerKgal))}` : ''}
-            ${propaneM ? `${td(n1(pGal))} ${td(nc(pCost))} ${td(r4(cPerGal))}` : ''}
-            ${td(nc(totalUtil), 'total-util')}</tr>`;
+            ${gasM ? `${_udTd(_udFmtNumber4(therms))} ${_udTd(_udFmtCostCell(gCost))} ${_udTd(_udFmtRate5(cPerTherm))}` : ''}
+            ${waterM ? `${_udTd(_udFmtNumber4(kgal))} ${_udTd(_udFmtCostCell(wCost))} ${_udTd(_udFmtRate5(cPerKgal))}` : ''}
+            ${propaneM ? `${_udTd(_udFmtNumber4(pGal))} ${_udTd(_udFmtCostCell(pCost))} ${_udTd(_udFmtRate5(cPerGal))}` : ''}
+            ${_udTd(_udFmtCostCell(totalUtil), 'total-util')}</tr>`;
   }
   const moRows = moList.map((mo) => moRow(mo, false)).join('');
 
@@ -8786,9 +8593,9 @@ function renderBuildingStatsPane(pane, b) {
                     ${waterM ? '<th>Water</th>' : ''}
                   </tr>
                   <tr>
-                    ${elecM ? `<td class="bl-green">${blSpan(eBlRows)}</td>` : ''}
-                    ${gasM ? `<td class="bl-green">${blSpan(gBlRows)}</td>` : ''}
-                    ${waterM ? `<td class="bl-green">${blSpan(wBlRows)}</td>` : ''}
+                    ${elecM ? `<td class="bl-green">${_udBaselineSpan(eBlRows)}</td>` : ''}
+                    ${gasM ? `<td class="bl-green">${_udBaselineSpan(gBlRows)}</td>` : ''}
+                    ${waterM ? `<td class="bl-green">${_udBaselineSpan(wBlRows)}</td>` : ''}
                   </tr>
                 </table>
               </div>
@@ -8812,14 +8619,14 @@ function renderBuildingStatsPane(pane, b) {
             <div class="bbd-summary">
               ${sqft > 0 ? `<div class="bbd-sum-cell"><div class="bbd-sum-lbl">Square Feet</div><div class="bbd-sum-val">${sqft.toLocaleString()}</div></div>` : ''}
               ${kwhPerSf != null ? `<div class="bbd-sum-cell"><div class="bbd-sum-lbl">kWh / sf</div><div class="bbd-sum-val c-blue">${kwhPerSf.toFixed(2)}</div></div>` : ''}
-              ${utilityCostPerSf != null ? `<div class="bbd-sum-cell"><div class="bbd-sum-lbl">Utility Cost / sf</div><div class="bbd-sum-val c-green">${$c(utilityCostPerSf)}</div></div>` : ''}
+              ${utilityCostPerSf != null ? `<div class="bbd-sum-cell"><div class="bbd-sum-lbl">Utility Cost / sf</div><div class="bbd-sum-val c-green">${_udFmtCurrency(utilityCostPerSf)}</div></div>` : ''}
               ${hoursOperated != null ? `<div class="bbd-sum-cell"><div class="bbd-sum-lbl">Hours Operated</div><div class="bbd-sum-val">${hoursOperated.toLocaleString()}</div></div>` : ''}
               ${avgWattsPerSf != null ? `<div class="bbd-sum-cell"><div class="bbd-sum-lbl">Avg Watts / sf</div><div class="bbd-sum-val c-blue">${avgWattsPerSf.toFixed(2)}</div></div>` : ''}
               <div class="bbd-sum-cell" style="min-width:110px">
                 <div class="bbd-sum-lbl">$ / kWh Rate</div>
                 <div class="bbd-rate-block">
-                  <div class="bbd-rate-row"><span class="bbd-rate-season">☀ Sum</span><span class="bbd-rate-val c-orange" style="font-size:13px;font-weight:800">${sumKwhRate ? $5(sumKwhRate) : '—'}</span></div>
-                  <div class="bbd-rate-row"><span class="bbd-rate-season">❄ Win</span><span class="bbd-rate-val c-blue" style="font-size:13px;font-weight:800">${winKwhRate ? $5(winKwhRate) : '—'}</span></div>
+                  <div class="bbd-rate-row"><span class="bbd-rate-season">☀ Sum</span><span class="bbd-rate-val c-orange" style="font-size:13px;font-weight:800">${sumKwhRate ? _udFmtCurrency5(sumKwhRate) : '—'}</span></div>
+                  <div class="bbd-rate-row"><span class="bbd-rate-season">❄ Win</span><span class="bbd-rate-val c-blue" style="font-size:13px;font-weight:800">${winKwhRate ? _udFmtCurrency5(winKwhRate) : '—'}</span></div>
                 </div>
               </div>
               <div class="bbd-sum-cell" style="min-width:110px">
@@ -8830,9 +8637,9 @@ function renderBuildingStatsPane(pane, b) {
                 </div>
               </div>
               ${thermPerSf != null ? `<div class="bbd-sum-cell"><div class="bbd-sum-lbl">Therm / sf</div><div class="bbd-sum-val c-orange">${thermPerSf.toFixed(3)}</div></div>` : ''}
-              ${gasPerTherm != null ? `<div class="bbd-sum-cell"><div class="bbd-sum-lbl">Gas $ / Therm</div><div class="bbd-sum-val c-orange">${$c(gasPerTherm)}</div></div>` : ''}
+              ${gasPerTherm != null ? `<div class="bbd-sum-cell"><div class="bbd-sum-lbl">Gas $ / Therm</div><div class="bbd-sum-val c-orange">${_udFmtCurrency(gasPerTherm)}</div></div>` : ''}
               ${totalKbtuPerSf != null ? `<div class="bbd-sum-cell"><div class="bbd-sum-lbl">Total kBtu / sf</div><div class="bbd-sum-val c-violet">${totalKbtuPerSf.toFixed(2)}</div></div>` : ''}
-              <div class="bbd-sum-cell"><div class="bbd-sum-lbl">Utility Costs / Year</div><div class="bbd-sum-val c-green">${$c(utilityCostPerYear, 0)}</div></div>
+              <div class="bbd-sum-cell"><div class="bbd-sum-lbl">Utility Costs / Year</div><div class="bbd-sum-val c-green">${_udFmtCurrency(utilityCostPerYear, 0)}</div></div>
             </div>
 
             <!-- Main data table -->
@@ -8968,7 +8775,6 @@ function renderBuildingStatsPane(pane, b) {
       });
     }
 
-    const fmtDollar = (v) => '$' + v.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
     _maCharts['bbdCostChart'] = new Chart(canvas, {
       type: 'bar',
@@ -8985,10 +8791,10 @@ function renderBuildingStatsPane(pane, b) {
           },
           tooltip: {
             callbacks: {
-              label: (ctx) => (ctx.parsed.y > 0 ? ' ' + ctx.dataset.label + ': ' + fmtDollar(ctx.parsed.y) : null),
+              label: (ctx) => (ctx.parsed.y > 0 ? ' ' + ctx.dataset.label + ': ' + _udFmtDollarChart(ctx.parsed.y) : null),
               footer: (items) => {
                 const total = items.reduce((s, i) => s + i.parsed.y, 0);
-                return total > 0 ? 'Total Utility Cost: ' + fmtDollar(total) : '';
+                return total > 0 ? 'Total Utility Cost: ' + _udFmtDollarChart(total) : '';
               },
             },
           },
@@ -9028,35 +8834,6 @@ function renderMeterDataPane(pane, m, bills, incl) {
   const MONTHS_SHORT = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 
   // ── Helpers (same as Baseline Data) ──
-  const $ = (v, d = 0) =>
-    v != null ? v.toLocaleString('en-US', { minimumFractionDigits: d, maximumFractionDigits: d }) : '—';
-  const $c = (v, d = 2) =>
-    v != null ? '$' + v.toLocaleString('en-US', { minimumFractionDigits: d, maximumFractionDigits: d }) : '—';
-  const $4 = (v) =>
-    v != null ? '$' + v.toLocaleString('en-US', { minimumFractionDigits: 4, maximumFractionDigits: 4 }) : '—';
-  const $5 = (v) =>
-    v != null ? '$' + v.toLocaleString('en-US', { minimumFractionDigits: 5, maximumFractionDigits: 5 }) : '—';
-  const $3kw = (v) =>
-    v != null ? '$' + v.toLocaleString('en-US', { minimumFractionDigits: 3, maximumFractionDigits: 3 }) : '—';
-  const n1 = (v) =>
-    v == null || isNaN(v) ? '—' : v.toLocaleString('en-US', { minimumFractionDigits: 4, maximumFractionDigits: 4 });
-  const nc = (v) =>
-    v == null || isNaN(v)
-      ? '—'
-      : '$' + v.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-  const r4 = (v) =>
-    v == null || isNaN(v)
-      ? '—'
-      : '$' + v.toLocaleString('en-US', { minimumFractionDigits: 5, maximumFractionDigits: 5 });
-  const r2 = (v) =>
-    v == null || isNaN(v)
-      ? '—'
-      : '$' + v.toLocaleString('en-US', { minimumFractionDigits: 3, maximumFractionDigits: 3 });
-  const pct = (v) =>
-    v == null || isNaN(v)
-      ? '—'
-      : (v * 100).toLocaleString('en-US', { minimumFractionDigits: 1, maximumFractionDigits: 1 }) + '%';
-  const td = (v, cls = '') => `<td${cls ? ' class="' + cls + '"' : ''}>${v}</td>`;
 
   // ── Get baseline rows (same logic as renderBuildingStatsPane getBlRows) ──
   // NOTE: getNormRows must run BEFORE computeMeterQualityScore so that m._reg is
@@ -9080,9 +8857,6 @@ function renderMeterDataPane(pane, m, bills, incl) {
     return;
   }
 
-  function blSpan(rows) {
-    return rows.length ? rows[0].label + ' to ' + rows[rows.length - 1].label : 'No baseline';
-  }
 
   // ── Build month-keyed maps (shared helper — same result as Meter Data table) ──
   const { elecByMo, gasByMo, waterByMo, propaneByMo } = getMeterBaselineMap(m, buildMoMap(m, blRows, sortedBills, incl), getProjectCostBasis(udSelProjId)); // the baseline use, kW and cost of each month
@@ -9242,20 +9016,20 @@ function renderMeterDataPane(pane, m, bills, incl) {
     const cPerGal = gallons != null && gallons > 0 && pCost != null ? pCost / gallons : null;
 
     return `<tr${isTotal ? ' class="total-row"' : ''}>
-            ${td(moLabel, 'mo')}
+            ${_udTd(moLabel, 'mo')}
             ${
               isElec
                 ? `
-              ${td(n1(kwh))} ${td(n1(demKW))} ${td(n1(bilKW))} ${td(n1(facKW))}
-              ${td(nc(kwCost))} ${td(nc(facKWCost))} ${td(nc(totKWCost))} ${td(nc(engCost))} ${td(nc(eCost))}
-              ${td(r4(costKwh))} ${td(r2(costBilKW))} ${td(r2(costFacKW))} ${td(r2(costTotKW))}
-              ${td(pct(loadFactor))} ${td(n1(minHours))}
+              ${_udTd(_udFmtNumber4(kwh))} ${_udTd(_udFmtNumber4(demKW))} ${_udTd(_udFmtNumber4(bilKW))} ${_udTd(_udFmtNumber4(facKW))}
+              ${_udTd(_udFmtCostCell(kwCost))} ${_udTd(_udFmtCostCell(facKWCost))} ${_udTd(_udFmtCostCell(totKWCost))} ${_udTd(_udFmtCostCell(engCost))} ${_udTd(_udFmtCostCell(eCost))}
+              ${_udTd(_udFmtRate5(costKwh))} ${_udTd(_udFmtRate3(costBilKW))} ${_udTd(_udFmtRate3(costFacKW))} ${_udTd(_udFmtRate3(costTotKW))}
+              ${_udTd(_udFmtPct1(loadFactor))} ${_udTd(_udFmtNumber4(minHours))}
             `
                 : ''
             }
-            ${isGas ? `${td(n1(therms))} ${td(nc(gCost))} ${td(r4(cPerTherm))}` : ''}
-            ${isWater ? `${td(n1(kgal))} ${td(nc(wCost))} ${td(r4(cPerKgal))}` : ''}
-            ${isPropane ? `${td(n1(gallons))} ${td(nc(pCost))} ${td(r4(cPerGal))}` : ''}
+            ${isGas ? `${_udTd(_udFmtNumber4(therms))} ${_udTd(_udFmtCostCell(gCost))} ${_udTd(_udFmtRate5(cPerTherm))}` : ''}
+            ${isWater ? `${_udTd(_udFmtNumber4(kgal))} ${_udTd(_udFmtCostCell(wCost))} ${_udTd(_udFmtRate5(cPerKgal))}` : ''}
+            ${isPropane ? `${_udTd(_udFmtNumber4(gallons))} ${_udTd(_udFmtCostCell(pCost))} ${_udTd(_udFmtRate5(cPerGal))}` : ''}
           </tr>`;
   }
   const moRows = moList.map((mo) => moRow(mo, false)).join('');
@@ -9427,7 +9201,7 @@ function renderMeterDataPane(pane, m, bills, incl) {
                 <div style="font-size:10px;font-weight:700;color:var(--text2);text-transform:uppercase;letter-spacing:.6px;margin-bottom:6px">Data Baseline Years</div>
                 <table class="bbd-bl-tbl">
                   <tr><th>${isElec ? 'Electricity' : isGas ? 'Heating Fuel' : isPropane ? 'Propane' : 'Water'}</th></tr>
-                  <tr><td class="bl-green">${blSpan(blRows)}</td></tr>
+                  <tr><td class="bl-green">${_udBaselineSpan(blRows)}</td></tr>
                 </table>
               </div>
               <div>
@@ -9444,18 +9218,18 @@ function renderMeterDataPane(pane, m, bills, incl) {
             <div class="bbd-summary">
               ${sqft > 0 ? `<div class="bbd-sum-cell"><div class="bbd-sum-lbl">Square Feet</div><div class="bbd-sum-val">${sqft.toLocaleString()}</div></div>` : ''}
               ${kwhPerSf != null ? `<div class="bbd-sum-cell"><div class="bbd-sum-lbl">kWh / sf</div><div class="bbd-sum-val c-blue">${kwhPerSf.toFixed(2)}</div></div>` : ''}
-              ${costPerSf != null ? `<div class="bbd-sum-cell"><div class="bbd-sum-lbl">${isElec ? 'Electric Energy' : isGas ? 'Gas' : isPropane ? 'Propane' : 'Utility'} Cost / sf</div><div class="bbd-sum-val c-green">${$c(costPerSf)}</div></div>` : ''}
+              ${costPerSf != null ? `<div class="bbd-sum-cell"><div class="bbd-sum-lbl">${isElec ? 'Electric Energy' : isGas ? 'Gas' : isPropane ? 'Propane' : 'Utility'} Cost / sf</div><div class="bbd-sum-val c-green">${_udFmtCurrency(costPerSf)}</div></div>` : ''}
               ${hoursOperated != null ? `<div class="bbd-sum-cell"><div class="bbd-sum-lbl">Hours Operated</div><div class="bbd-sum-val">${hoursOperated.toLocaleString()}</div></div>` : ''}
               ${avgWattsPerSf != null ? `<div class="bbd-sum-cell"><div class="bbd-sum-lbl">Avg Watts / sf</div><div class="bbd-sum-val c-blue">${avgWattsPerSf.toFixed(2)}</div></div>` : ''}
-              ${elecDolPerSf != null ? `<div class="bbd-sum-cell"><div class="bbd-sum-lbl">Electric $ / sf</div><div class="bbd-sum-val c-orange">${$c(elecDolPerSf)}</div></div>` : ''}
+              ${elecDolPerSf != null ? `<div class="bbd-sum-cell"><div class="bbd-sum-lbl">Electric $ / sf</div><div class="bbd-sum-val c-orange">${_udFmtCurrency(elecDolPerSf)}</div></div>` : ''}
               ${
                 isElec
                   ? `
               <div class="bbd-sum-cell" style="min-width:110px">
                 <div class="bbd-sum-lbl">$ / kWh Rate</div>
                 <div class="bbd-rate-block">
-                  <div class="bbd-rate-row"><span class="bbd-rate-season">☀ Sum</span><span class="bbd-rate-val c-orange" style="font-size:13px;font-weight:800">${sumKwhRate ? $5(sumKwhRate) : '—'}</span></div>
-                  <div class="bbd-rate-row"><span class="bbd-rate-season">❄ Win</span><span class="bbd-rate-val c-blue" style="font-size:13px;font-weight:800">${winKwhRate ? $5(winKwhRate) : '—'}</span></div>
+                  <div class="bbd-rate-row"><span class="bbd-rate-season">☀ Sum</span><span class="bbd-rate-val c-orange" style="font-size:13px;font-weight:800">${sumKwhRate ? _udFmtCurrency5(sumKwhRate) : '—'}</span></div>
+                  <div class="bbd-rate-row"><span class="bbd-rate-season">❄ Win</span><span class="bbd-rate-val c-blue" style="font-size:13px;font-weight:800">${winKwhRate ? _udFmtCurrency5(winKwhRate) : '—'}</span></div>
                 </div>
               </div>
               <div class="bbd-sum-cell" style="min-width:110px">
@@ -9468,10 +9242,10 @@ function renderMeterDataPane(pane, m, bills, incl) {
                   : ''
               }
               ${thermPerSf != null ? `<div class="bbd-sum-cell"><div class="bbd-sum-lbl">Therm / sf</div><div class="bbd-sum-val c-orange">${thermPerSf.toFixed(3)}</div></div>` : ''}
-              ${gasPerTherm != null ? `<div class="bbd-sum-cell"><div class="bbd-sum-lbl">Gas $ / Therm</div><div class="bbd-sum-val c-orange">${$c(gasPerTherm)}</div></div>` : ''}
-              ${isPropane && totP_costPerGal != null ? `<div class="bbd-sum-cell"><div class="bbd-sum-lbl">Propane $ / Gal</div><div class="bbd-sum-val c-orange">${$c(totP_costPerGal)}</div></div>` : ''}
+              ${gasPerTherm != null ? `<div class="bbd-sum-cell"><div class="bbd-sum-lbl">Gas $ / Therm</div><div class="bbd-sum-val c-orange">${_udFmtCurrency(gasPerTherm)}</div></div>` : ''}
+              ${isPropane && totP_costPerGal != null ? `<div class="bbd-sum-cell"><div class="bbd-sum-lbl">Propane $ / Gal</div><div class="bbd-sum-val c-orange">${_udFmtCurrency(totP_costPerGal)}</div></div>` : ''}
               ${kbtuPerSf != null && (isElec || isGas) ? `<div class="bbd-sum-cell"><div class="bbd-sum-lbl">kBtu / sf</div><div class="bbd-sum-val c-violet">${kbtuPerSf.toFixed(2)}</div></div>` : ''}
-              <div class="bbd-sum-cell"><div class="bbd-sum-lbl">${isElec ? 'Electric' : isGas ? 'Gas' : isPropane ? 'Propane' : 'Utility'} Costs / Year</div><div class="bbd-sum-val c-green">${$c(totCost, 0)}</div></div>
+              <div class="bbd-sum-cell"><div class="bbd-sum-lbl">${isElec ? 'Electric' : isGas ? 'Gas' : isPropane ? 'Propane' : 'Utility'} Costs / Year</div><div class="bbd-sum-val c-green">${_udFmtCurrency(totCost, 0)}</div></div>
             </div>
 
             <!-- Main data table -->
@@ -9568,7 +9342,6 @@ function renderMeterDataPane(pane, m, bills, incl) {
     const MONTHS_S = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
     const labels = moList.map((mo) => MONTHS_S[mo]);
     const datasets = [];
-    const fmtDollar = (v) => '$' + v.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
     if (isElec) {
       datasets.push({
@@ -9634,10 +9407,10 @@ function renderMeterDataPane(pane, m, bills, incl) {
           },
           tooltip: {
             callbacks: {
-              label: (ctx) => (ctx.parsed.y > 0 ? ' ' + ctx.dataset.label + ': ' + fmtDollar(ctx.parsed.y) : null),
+              label: (ctx) => (ctx.parsed.y > 0 ? ' ' + ctx.dataset.label + ': ' + _udFmtDollarChart(ctx.parsed.y) : null),
               footer: (items) => {
                 const t = items.reduce((s, i) => s + i.parsed.y, 0);
-                return t > 0 ? 'Total: ' + fmtDollar(t) : '';
+                return t > 0 ? 'Total: ' + _udFmtDollarChart(t) : '';
               },
             },
           },
@@ -10227,11 +10000,9 @@ function bpRecalc() {
   function getCscVal(col) {
     const act = getActSav(col);
     if (act == null) return null;
-    if (act <= 0) return 0;
-    if (cscMode === 'pct') return act * cscPct;
     // fixed mode: fixed per month × number of months in col
     const nMos = col.isTotal ? (view === 'monthly' ? 12 : 12 * years) : col.mos ? col.mos.length : 1;
-    return cscFixed * nMos;
+    return computeCscSplit(act, cscPct * 100, cscMode, cscFixed, nMos).csc; // the ONE CSC split (computations/csc.js): no share of a negative quarter
   }
   function getCliVal(col) {
     const act = getActSav(col);

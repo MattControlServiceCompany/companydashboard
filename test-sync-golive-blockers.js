@@ -4163,7 +4163,7 @@ await t(
     assert.strictEqual(L.DB.getQueueDepth(), 1);
   });
 
-  // ---- SYNC SAFETY 2026-10-21 fix 2: legacy utility blob. The real functions of app/utility-data.js, run as they are.
+  // ---- SYNC SAFETY 2026-10-21: utility load. The real functions of app/utility-data.js, run as they are.
   // Functions that only exist after the fix are optional here, so the same tests run on older code and fail by behavior.
   function utilityHarness(initial, o) {
     o = o || {};
@@ -4180,10 +4180,6 @@ await t(
     const names = [
       '_backendOn',
       '_loadWritesAllowed',
-      '_legacyBlobToMigrate',
-      '_copyLegacyBlobToCustomer',
-      '_migrateLegacyBlobToCustomer', // the name this rule had on the first version of the fix
-      '_selfHealCustomersAndScope',
       '_resolveCustomerId',
       'getCustomerBuildings',
       'saveUtilityData',
@@ -4196,7 +4192,7 @@ await t(
       topLevel +
       '\n' +
       names.map((n) => fnFrom('utility-data.js', n)).join('\n') +
-      '\nreturn { heal: _selfHealCustomersAndScope, getCustomerBuildings, save: saveUtilityData, load: typeof loadUtilityData === "function" ? loadUtilityData : null, utilityData };';
+      '\nreturn { getCustomerBuildings, save: saveUtilityData, load: typeof loadUtilityData === "function" ? loadUtilityData : null, utilityData };';
     const utilityData = {};
     const api = new Function(
       'sget',
@@ -4245,71 +4241,12 @@ await t(
       fire: (n) => (listeners[n] || []).forEach((f) => f({ type: n })),
     };
   }
-  const legacyBlob = () => ({
-    buildings: [1, 2, 3].map((n) => ({ id: 'bld_fake' + n, name: 'Fake ' + n, meters: [{ id: 'm_fake' + n, bills: [] }] })),
-  });
-  const healedProject = () => ({ id: 111, customerId: 'cust_111', client: 'Fake', scope: { buildingIds: ['bld_fake1'] } });
-  await t('SYNC-SAFETY 2: backend mode, healed project, customer blob missing: the legacy blob is copied in', () => {
+  // The old per-project blob copy (_selfHealCustomersAndScope and its helpers) was removed 2026-12-02 (audit N-S1):
+  // every live project already has customerId + scope and a customer blob, and the one project-create path writes them.
+  // ---- SYNC SAFETY 2026-10-21 fix 3: no load write is generated before the full pull
+  await t('SYNC-SAFETY 3: backend mode, no full pull yet: the load writes nothing; the pull then lets the load run', () => {
     const H = utilityHarness(
-      { en_projects: [healedProject()], en_customers: [{ id: 'cust_111', name: 'Fake' }], en_utility_111: legacyBlob() },
-      { mode: 'on' },
-    );
-    H.api.heal();
-    assert.ok(H.kv.en_utility_cust_111, 'a customer blob was written');
-    assert.strictEqual(H.kv.en_utility_cust_111.buildings.length, 3, 'customer blob holds the 3 legacy buildings');
-    assert.strictEqual(H.kv.en_utility_111.buildings.length, 3, 'legacy blob stays untouched');
-  });
-  await t('SYNC-SAFETY 2: backend mode, a customer blob that exists is never replaced (with buildings, or EMPTY after the user deleted them all)', () => {
-    [{ buildings: [{ id: 'bld_keep', meters: [] }] }, { buildings: [] }].forEach((existing) => {
-      const H = utilityHarness(
-        {
-          en_projects: [{ id: 111, customerId: 'cust_111', client: 'Fake', scope: { buildingIds: [] } }],
-          en_customers: [{ id: 'cust_111', name: 'Fake' }],
-          en_utility_111: legacyBlob(),
-          en_utility_cust_111: existing,
-        },
-        { mode: 'on' },
-      );
-      H.api.heal();
-      assert.deepStrictEqual(H.kv.en_utility_cust_111, existing, 'the existing customer blob is unchanged');
-      assert.ok(!H.writes.includes('en_utility_cust_111'), 'no write to the customer blob');
-    });
-  });
-  await t('SYNC-SAFETY 2: backend mode, an empty auto-created blob is not saved while a legacy blob holds the data; an existing empty blob is saved', () => {
-    const H = utilityHarness(
-      { en_projects: [healedProject()], en_customers: [{ id: 'cust_111', name: 'Fake' }], en_utility_111: legacyBlob() },
-      { mode: 'on' },
-    );
-    H.api.getCustomerBuildings('cust_111'); // auto-creates the empty blob in memory
-    H.api.save('cust_111');
-    assert.ok(!H.writes.includes('en_utility_cust_111'), 'the empty blob must not be written');
-  });
-  await t('SYNC-SAFETY 2: GitHub site (backend off) runs exactly as before: no legacy copy for a healed project, an empty blob is saved', () => {
-    const H = utilityHarness(
-      { en_projects: [healedProject()], en_customers: [{ id: 'cust_111', name: 'Fake' }], en_utility_111: legacyBlob() },
-      { mode: 'off' },
-    );
-    H.api.heal();
-    assert.ok(!H.writes.includes('en_utility_cust_111'), 'heal of a healed project writes no customer blob');
-    H.api.getCustomerBuildings('cust_111');
-    H.api.save('cust_111');
-    assert.ok(H.writes.includes('en_utility_cust_111'), 'the auto-created blob is saved as before');
-  });
-  await t('SYNC-SAFETY 2: an UNHEALED project still gets its blob copied (both modes, as before)', () => {
-    ['on', 'off'].forEach((mode) => {
-      const H = utilityHarness(
-        { en_projects: [{ id: 111, client: 'Fake' }], en_customers: [], en_utility_111: legacyBlob() },
-        { mode },
-      );
-      H.api.heal();
-      assert.strictEqual(H.kv.en_utility_cust_111.buildings.length, 3, mode + ': copied');
-    });
-  });
-
-  // ---- SYNC SAFETY 2026-10-21 fix 3: no migration, heal or backfill write is generated before the full pull
-  await t('SYNC-SAFETY 3: backend mode, no full pull yet: the load writes nothing; after the pull the load heals', () => {
-    const H = utilityHarness(
-      { en_projects: [healedProject()], en_customers: [{ id: 'cust_111', name: 'Fake' }], en_utility_111: legacyBlob() },
+      { en_projects: [{ id: 111, customerId: 'cust_111', client: 'Fake', scope: { buildingIds: ['bld_fake1'], meterExcludeIds: [] } }], en_customers: [{ id: 'cust_111', name: 'Fake' }], en_utility_cust_111: { buildings: [{ id: 'bld_fake1', name: 'Fake 1', meters: [] }] } },
       { mode: 'on', fullPull: false },
     );
     assert.ok(H.api.load, 'loadUtilityData exists');
@@ -4317,18 +4254,8 @@ await t(
     assert.deepStrictEqual(H.writes, [], 'no write at all before the full pull');
     H.st.fullPull = true;
     H.fire('dbFullPull');
-    assert.ok(H.writes.includes('en_utility_cust_111'), 'the heal ran after the pull');
-    assert.strictEqual(H.kv.en_utility_cust_111.buildings.length, 3);
+    assert.strictEqual(H.kv.en_utility_cust_111.buildings.length, 1, 'the customer blob is kept');
   });
-  await t('SYNC-SAFETY 3: GitHub site: the load heals at once (no waiting)', () => {
-    const H = utilityHarness(
-      { en_projects: [{ id: 111, client: 'Fake' }], en_customers: [], en_utility_111: legacyBlob() },
-      { mode: 'off', fullPull: false },
-    );
-    H.api.load();
-    assert.ok(H.writes.includes('en_utility_cust_111'), 'unhealed project healed during the load');
-  });
-
   // ---- SYNC SAFETY 2026-10-21: DB pull rules (fixes 2, 3, 5, 6 of the client branch)
   function casServer(rows, o) {
     o = o || {};

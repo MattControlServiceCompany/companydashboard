@@ -84,10 +84,11 @@ const mkProj = (id, contract) =>
       savingsData: { measures: measures().concat(extraMeasures()), blRates: {} },
     },
     contract ? { contractType: 'fixedProject', sa: { signed: true } } : {},
+    // current data shape (the old per-project migration was removed 2026-12-02): customer id and scope on the project record
+    { customerId: 'cust_' + id, scope: { buildingIds: udData.buildings.map((b) => b.id), meterExcludeIds: [] } },
   );
-const fixture = { en_projects: [mkProj(CPID, true), mkProj(NPID, false)] };
+const fixture = { en_projects: [mkProj(CPID, true), mkProj(NPID, false)], en_customers: [CPID, NPID].map((id) => ({ id: 'cust_' + id, name: 'Fixture ' + id })) };
 [CPID, NPID].forEach((id) => {
-  fixture['en_utility_' + id] = udData;
   fixture['en_utility_cust_' + id] = udData;
 });
 

@@ -94,8 +94,11 @@ const udData = {
     },
   ],
 };
-const fixture = { en_projects: [{ id: PID, name: 'Fixture District', type: 'school' }] };
-fixture['en_utility_' + PID] = udData;
+// current data shape (the old per-project migration was removed 2026-12-02): customer id and scope on the project record
+const fixture = {
+  en_projects: [{ id: PID, name: 'Fixture District', type: 'school', customerId: 'cust_' + PID, scope: { buildingIds: udData.buildings.map((b) => b.id), meterExcludeIds: [] } }],
+  en_customers: [{ id: 'cust_' + PID, name: 'Fixture District' }],
+};
 fixture['en_utility_cust_' + PID] = udData;
 
 async function main() {
