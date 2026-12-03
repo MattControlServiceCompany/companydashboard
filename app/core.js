@@ -4426,6 +4426,10 @@ function renderProjUDBody(projId, bldgId) {
     return;
   }
 
+  // The buttons pass the project id as text ('${p.id}'); the panes compare it with === against the stored id (a number
+  // for most projects). The stored id is what every pane gets (2026-12-02, sweep D-01: Savings Projection lost its CSC rows).
+  const storedProjId = (projects.find((proj) => String(proj.id) === String(projId)) || { id: projId }).id;
+
   // If a panel is toggled open, show it INSTEAD of the meters (hide utility data below)
   const panel = projUDSelPanel[projId];
   if (panel) {
@@ -4437,12 +4441,12 @@ function renderProjUDBody(projId, bldgId) {
       pane.style.padding = '16px';
       const prevProj = udSelProjId,
         prevBldg = udSelBldgId;
-      udSelProjId = projId;
+      udSelProjId = storedProjId;
       udSelBldgId = bldgId;
       if (panel === 'baseline') renderBuildingStatsPane(pane, b);
       if (panel === 'savproj') renderBldgSavProjPane(pane, b);
       if (panel === 'perf') renderBldgPerfPane(pane, b);
-      if (panel === 'scorecard') renderBuildingScorecardPane(pane, b, projId);
+      if (panel === 'scorecard') renderBuildingScorecardPane(pane, b, storedProjId);
       // Append to DOM first so recalc can find elements via getElementById
       pEl.appendChild(pane);
       // Re-trigger calculation now that elements are in the document
@@ -4465,7 +4469,7 @@ function renderProjUDBody(projId, bldgId) {
     // Reuse renderUDDetail logic: temporarily set global selection
     const prevProj = udSelProjId,
       prevBldg = udSelBldgId;
-    udSelProjId = projId;
+    udSelProjId = storedProjId;
     udSelBldgId = bldgId;
     const tempDiv = document.createElement('div');
     renderUDDetail(tempDiv);
