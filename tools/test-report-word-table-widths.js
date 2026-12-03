@@ -24,7 +24,7 @@ const BL = []; for (let m = 1; m <= 12; m++) BL.push('2024-' + String(m).padStar
 const meter = (id, c, base, x) => Object.assign({ id, commodity: c, account: 'A-' + id, meter: 'M-' + id, bills: bills(base, c === 'Electric'), baseline: { months: BL.slice() }, inclusive: false }, x || {});
 const names = ['Sample Valley Elementary School', 'Test Ridge High School', 'Demo Meadow Grove Elementary', 'Example Field House'];
 const blds = names.map((n, i) => ({ id: 'b' + i, name: n, sqft: 40000 + i * 5000, meters: [meter('e' + i, 'Electric', 10000 + i * 900), meter('g' + i, 'Gas', 1000 + i * 70), meter('p' + i, 'Propane', 100, { bills: prop() })] }));
-const fixture = { en_projects: [{ id: PROJ, name: 'Synthetic District', client: 'Synthetic District', type: 'K-12', start: '2025-01-01' }], ['en_utility_' + PROJ]: { buildings: blds }, ['en_eqmatrix_' + PROJ]: { rows: [], importedAt: null, buildings: names } };
+const fixture = { en_projects: [{ id: PROJ, name: 'Synthetic District', client: 'Synthetic District', type: 'K-12', start: '2025-01-01', customerId: 'cust_' + PROJ, scope: { buildingIds: blds.map((b) => b.id), meterExcludeIds: [] } }], en_customers: [{ id: 'cust_' + PROJ, name: 'Synthetic District' }], ['en_utility_cust_' + PROJ]: { buildings: blds }, ['en_eqmatrix_' + PROJ]: { rows: [], importedAt: null, buildings: names } };
 (async () => {
   const ctx = await launchBrowser('word-table-widths');
   try {
@@ -38,7 +38,6 @@ const fixture = { en_projects: [{ id: PROJ, name: 'Synthetic District', client: 
       for (let i = 0; i < 50 && !data; i++) {
         for (const k in fx) localStorage.setItem(k, JSON.stringify(fx[k]));
         projects = JSON.parse(localStorage.getItem('en_projects')) || [];
-        try { _selfHealCustomersAndScope(); } catch (e) {}
         projects = JSON.parse(localStorage.getItem('en_projects')) || [];
         (JSON.parse(localStorage.getItem('en_customers')) || []).forEach((c) => { const ud = JSON.parse(localStorage.getItem('en_utility_' + c.id) || 'null'); if (ud) utilityData[c.id] = ud; });
         try { data = collectReportData(PROJ, null, null, 'quarterly', { quarter: 2, year: 2025 }, null); } catch (e) {}

@@ -1074,7 +1074,7 @@ const DB = (() => {
       getLabel: (it) => it && it.name,
     }),
     // Customer/Multi-Project (2026-09-24): deterministic customer ids ('cust_' +
-    // projectId, see _selfHealCustomersAndScope in app/utility-data.js) make two
+    // projectId; the old per-project migration that wrote them was removed 2026-12-02) make two
     // independent browsers migrating the same project converge on byte-identical
     // shared-id rows, so this merges cleanly with no conflict.
     en_customers: Object.assign({}, _bareList, {

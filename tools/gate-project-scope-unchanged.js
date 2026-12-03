@@ -1,12 +1,13 @@
 #!/usr/bin/env node
-// tools/gate-project-scope-unchanged.js — gate test for the Customer/Multi-Project
-// self-healing migration (app/utility-data.js: _selfHealCustomersAndScope).
+// tools/gate-project-scope-unchanged.js — gate test for the Customer/Multi-Project scope filter
+// (app/utility-data.js getUDBldgs). The old self-healing migration was removed 2026-12-02 (audit N-S1); the old-shape
+// fixtures below are turned into the current shape by tools/seed-customer-shape.js (test helper, not product code).
 //
 // Loads the REAL on-disk app/utility-data.js into a Node vm sandbox (no
 // reimplementation — same pattern as computations/rates.cascade.gate.js) with a
 // synthetic, in-memory localStorage-shaped store standing in for 4 existing projects
 // (never real customer data — synthetic fixtures only, per repo convention), runs the
-// self-heal migration, and asserts:
+// fixture seeding, and asserts:
 //   1. For each of the 4 synthetic pre-existing projects, getUDBldgs(pid) after
 //      migration returns the EXACT SAME set of building ids (same count, same
 //      members, order-independent) as the project's own pre-migration blob had —
@@ -15,8 +16,6 @@
 //   2. A synthetic NEW project with scope.buildingIds already scoped to one of two
 //      buildings a customer has returns only that one building from getUDBldgs — the
 //      "new project shows only its picked buildings" half of the design's item 3.
-//   3. Running the self-heal a SECOND time (idempotency) does not change any
-//      project's scope.buildingIds or duplicate any en_customers row.
 //
 // Spec: AI/_context/plans/2026-09-23-customer-multi-project-design.md, section 3,
 // "BLOCKER A fix" point 7 ("Gate tests").
@@ -53,9 +52,9 @@ function buildSandbox(store) {
   `;
   sandbox.__store = store;
   vm.runInContext(glue, sandbox, { filename: 'glue.js' });
-  // Load ONLY the real accessor/self-heal source — app/utility-data.js is a large
+  // Load ONLY the real accessor source — app/utility-data.js is a large
   // browser script with many optional (typeof-guarded) dependencies; the functions
-  // this gate exercises (_selfHealCustomersAndScope, getUDBldgs/getUDProj/
+  // this gate exercises (getUDBldgs/getUDProj/
   // getCustomerBuildings/isBaselineExcluded/setBaselineExcluded) depend only on
   // sget/sset, defined above.
   vm.runInContext(fs.readFileSync(path.join(REPO, 'computations/physics.js'), 'utf8'), sandbox, { filename: 'computations/physics.js' });
@@ -132,9 +131,9 @@ for (const p of projects) {
 
 const sandbox = buildSandbox(store);
 sandbox.__store.en_projects = JSON.parse(JSON.stringify(projects));
-vm.runInContext('_selfHealCustomersAndScope();', sandbox, { filename: 'run-self-heal.js' });
+vm.runInContext(require('./seed-customer-shape.js').SRC + ' chSeedCustomerShape();', sandbox, { filename: 'seed-customer-shape.js' });
 // Mirror loadUtilityData()'s "load each customer's blob from its own key" loop — the
-// self-heal migration only writes storage; the in-memory utilityData object is
+// seeding helper only writes storage; the in-memory utilityData object is
 // populated by loadUtilityData() on a real page load, which this harness doesn't run.
 const LOAD_CUSTOMER_BLOBS =
   "utilityData = {}; (sget('en_customers', []) || []).forEach(function(c) { var d = sget('en_utility_' + c.id, null); if (d) utilityData[c.id] = d; });";
@@ -160,17 +159,6 @@ check('every existing project got customerId + scope.buildingIds seeded (never l
   for (const p of healedProjects) {
     assert.ok(p.customerId, 'project ' + p.id + ' missing customerId');
     assert.ok(p.scope && Array.isArray(p.scope.buildingIds), 'project ' + p.id + ' missing scope.buildingIds');
-  }
-});
-
-check('customerId is deterministic (cust_<projectId>) — two independent runs converge', () => {
-  const { store: store2 } = buildFixtureStore();
-  const sandbox2 = buildSandbox(store2);
-  sandbox2.__store.en_projects = JSON.parse(JSON.stringify(projects));
-  vm.runInContext('_selfHealCustomersAndScope();', sandbox2, { filename: 'run-self-heal-2.js' });
-  for (const p of sandbox.__store.en_projects) {
-    const p2 = sandbox2.__store.en_projects.find((x) => x.id === p.id);
-    assert.strictEqual(p.customerId, p2.customerId, 'customerId diverged across independent runs for project ' + p.id);
   }
 });
 
@@ -202,19 +190,6 @@ check('a new project scoped to one of two customer buildings returns only that o
     'getCustomerBuildings(' + JSON.stringify(custId) + ').map(function(b){return b.id;}).sort()',
   );
   assert.deepStrictEqual(allIds, ['bldg-X', 'bldg-Y'], 'getCustomerBuildings must still see BOTH (unfiltered)');
-});
-
-/* ═══════════════════════════════════════════════════════════════
-   Check 3 — idempotency: running self-heal a second time is a no-op.
-   ═══════════════════════════════════════════════════════════════ */
-check('running the self-heal a second time does not change scope or duplicate customers', () => {
-  const before = JSON.stringify(sandbox.__store.en_projects.filter((p) => p.id < 2000));
-  const beforeCustCount = (sandbox.__store.en_customers || []).length;
-  vm.runInContext('_selfHealCustomersAndScope();', sandbox, { filename: 'run-self-heal-again.js' });
-  const after = JSON.stringify(sandbox.__store.en_projects.filter((p) => p.id < 2000));
-  assert.strictEqual(before, after, 'a second self-heal pass must be a no-op for already-healed projects');
-  const afterCustCount = (sandbox.__store.en_customers || []).length;
-  assert.strictEqual(beforeCustCount, afterCustCount, 'a second self-heal pass must not create duplicate customers');
 });
 
 if (failures > 0) {

@@ -211,7 +211,7 @@ function buildCtx() {
   run(
     ctx,
     `projects = JSON.parse(localStorage.getItem('en_projects')) || [];
-     _selfHealCustomersAndScope();
+     ${require('./seed-customer-shape.js').SRC} chSeedCustomerShape();
      projects = JSON.parse(localStorage.getItem('en_projects')) || [];
      (JSON.parse(localStorage.getItem('en_customers')) || []).forEach(function(c){ var ud = JSON.parse(localStorage.getItem('en_utility_' + c.id) || 'null'); if (ud) utilityData[c.id] = ud; });`,
   );

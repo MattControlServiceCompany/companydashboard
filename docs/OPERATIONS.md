@@ -238,14 +238,11 @@ about 0.4 credits a day, and 0 for a hidden or closed tab. The text below about 
   kv-sync.js also keeps the replaced row in kv_history. A history entry for a replaced SERVER value is owned by the
   person who wrote it (`_ownerOfServerValue`, from `updatedBy`), not by the signed-in user. Check: node
   test-sync-golive-blockers.js, tests 8q, 8r, 8s, 8t.
-- Legacy utility blob (2026-10-21, app/utility-data.js), backend mode 'on' only (`_backendOn`); the GitHub site runs
-  as before. `_legacyBlobToMigrate(customerId)` is the ONE rule for "copy the old `en_utility_<projectId>` blob into
-  `en_utility_<customerId>`": the customer key does not exist at all (an existing blob, empty or not, is never
-  replaced) and a project of that customer has a legacy blob with buildings. `_selfHealCustomersAndScope` applies it to
-  already-healed projects; `saveUtilityData` never writes an empty auto-created blob (no load snapshot) while that rule
-  finds a legacy copy. `loadUtilityData` writes nothing (no heal, no migration, no backfill) before the full pull
-  (`_loadWritesAllowed`); it runs again, complete, on `dbFullPull` (`_loadWritesDeferred`). Check: SYNC-SAFETY 2 and 3
-  utility tests.
+- Utility load waits for the pull (2026-10-21, app/utility-data.js). `loadUtilityData` writes nothing (no heal, no
+  backfill) before the full pull (`_loadWritesAllowed`); it runs again, complete, on `dbFullPull` (`_loadWritesDeferred`).
+  The old per-project blob copy (`_selfHealCustomersAndScope`, `_legacyBlobToMigrate`) was removed 2026-12-02: every
+  project has `customerId` + `scope` (written by the project Save in app/energy-savings.js) and its `en_utility_<customerId>`
+  blob; the old `en_utility_<projectId>` keys stay on the server, unread. Check: SYNC-SAFETY 3 utility test.
 - Signed-in name (2026-10-21, app/core.js, app/ch-auth.js). On the Netlify site, a page with a live session and no saved
   `ch_user` shows the session email (`CH_AUTH.sessionUser`); the GitHub site is unchanged. Check: SYNC-SAFETY 3 tests.
 - A `DB.set` sends a PUT only when the canonical hash of the value differs from the hash stamped at the last sync
