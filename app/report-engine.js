@@ -4549,6 +4549,18 @@ function _rptQUnits(body) {
   });
 }
 
+// _rptQSplitList(html): a unit that is only headings and ONE list (ul or ol, no table) as { head, open, items } (the
+// text before the list, the opening tag of the list, the list items), else null. Used to split a long list between items.
+function _rptQSplitList(html) {
+  if (/<table[\s>]/i.test(html)) return null;
+  var m = /^([\s\S]*?)(<(?:ul|ol)(?:\s[^>]*)?>)([\s\S]*)<\/(?:ul|ol)>\s*$/.exec(html);
+  if (!m || /<(?:ul|ol)[\s>]/i.test(m[1] + m[3])) return null;
+  if (/<[^>]+>/.test(m[1].replace(/<h[1-6][^>]*>[\s\S]*?<\/h[1-6]>/g, ''))) return null;
+  var items = _rptQTopLevel(m[3]);
+  if (!items.length || items.some(function (it) { return !/^<li[\s>]/.test(it); })) return null;
+  return { head: m[1], open: m[2], close: /^<ol/i.test(m[2]) ? '</ol>' : '</ul>', items: items };
+}
+
 function _rptQUnescape(t) {
   return String(t).replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&amp;/g, '&');
 }
@@ -4566,8 +4578,30 @@ function _rptQPackRun(run, d, st, out) {
     var m = /<h2[^>]*>([\s\S]*?)<\/h2>/.exec(u.html);
     return m ? m[1].replace(/\s*\(continued\)$/, '') : '';
   };
-  run.units.forEach(function (u) {
+  // A unit that is a heading and one list (no table) may split between its items (_rptQSplitList), so the first items
+  // fill the page and the rest go on the next page. A split is never inside an item.
+  var queue = run.units.slice();
+  while (queue.length) {
+    var u = queue.shift();
     var own = h2Of(u);
+    if (!_rptQBodyFits((cur ? cur.html : '') + wrap(u.key, u.lead + u.html))) {
+      var sp = _rptQSplitList(u.html);
+      if (sp && sp.items.length > 1) {
+        var fit = 0;
+        for (var k = 1; k < sp.items.length; k++) {
+          var part = sp.head + sp.open + sp.items.slice(0, k).join('') + sp.close;
+          if ((cur ? _rptQBodyFits(cur.html + wrap(u.key, u.lead + part)) : _rptQBodyFits(wrap(u.key, u.lead + part)))) fit = k;
+          else break;
+        }
+        if (fit > 0) {
+          var firstPart = { html: sp.head + sp.open + sp.items.slice(0, fit).join('') + sp.close, lead: u.lead, head: u.head, key: u.key, title: u.title, first: u.first, label: u.label, leadAlways: u.leadAlways };
+          var restHead = own ? '<h2>' + own + ' (continued)</h2>' : '';
+          var rest = { html: restHead + sp.open + sp.items.slice(fit).join('') + sp.close, lead: '', head: restHead ? 'h2' : '', key: u.key, title: u.title, first: u.first, label: u.label, leadAlways: false };
+          queue.unshift(rest);
+          u = firstPart;
+        }
+      }
+    }
     // lead: the heading of a unit that has none of its own (the page title of its source page). On the page it opens,
     // the page title says the same, so the heading is added only where the unit follows other units.
     if (cur && _rptQBodyFits(cur.html + wrap(u.key, u.lead + u.html))) {
@@ -4582,7 +4616,7 @@ function _rptQPackRun(run, d, st, out) {
       pages.push(cur);
     }
     if (own) lastH2 = own;
-  });
+  }
   pages.forEach(function (pg) {
     var u = pg.u;
     st.total++;
