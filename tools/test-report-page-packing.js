@@ -171,6 +171,35 @@ const ok = (c, m) => {
       out.kwLines = r.kwLines;
       out.ytd = r.ytd;
       out.coreFirst = r.pages.slice(0, 7).map((p) => p.title);
+      // Appendix B opens its own page: a short Appendix A page leaves room, and Appendix B content must still start under an "Appendix B" title.
+      {
+        const origA = window._rptQMethodPage;
+        const origB = window._rptQAppendixBPages;
+        window._rptQMethodPage = (n, dd, f, letter) => rptPage(n, 'Appendix ' + letter + ': How Savings Are Measured', '<h2>Method</h2><ul><li>short method line</li></ul>', { data: dd, letterhead: false, label: 'Page ' + n + ' - Method' });
+        window._rptQAppendixBPages = (n, dd, f, letter) => ({
+          html: rptPage(n, 'Appendix ' + letter + ': Baseline Calculation', '<h2>Marker Building</h2><table class="rpt-table"><thead><tr><th>Month</th><th>kWh</th></tr></thead><tbody><tr><td>Jan</td><td>1</td></tr></tbody></table>', { data: dd, letterhead: false, label: 'Page ' + n + ' - Appendix ' + letter }),
+          pageCount: 1,
+        });
+        const ra = analyse(on);
+        window._rptQMethodPage = origA;
+        window._rptQAppendixBPages = origB;
+        out.appB = ra.pages.filter((p) => p.bodyHtml.indexOf('Marker Building') >= 0).map((p) => p.title);
+        out.appATitles = ra.pages.filter((p) => /^Appendix A/.test(p.title)).map((p) => p.title + ' | ' + (p.bodyHtml.indexOf('short method line') >= 0 ? 'method' : '') + (p.bodyHtml.indexOf('Marker Building') >= 0 ? ' MARKER' : ''));
+      }
+      // Appendix A prints no blank placeholder: a sentence whose value is missing is left out; a project with the data prints it.
+      {
+        const methodText = (dd) => {
+          const host = document.createElement('div');
+          host.innerHTML = _rptQMethodPage(30, dd, _rptQFacts(dd), 'A');
+          return host.textContent.replace(/\s+/g, ' ');
+        };
+        out.fullText = methodText(d);
+        const blank = JSON.parse(JSON.stringify(d));
+        blank.project.blStart = '—';
+        blank.project.blEnd = '—';
+        blank.contract = { quarterlyTargets: [0, 0, 0, 0], quarterlyActuals: [], currentYear: 1, years: 3, cscPct: null, clientPct: null, escalation: 0 };
+        out.blankText = methodText(blank);
+      }
       return out;
     });
     console.log(JSON.stringify({ count: res.count, packed: res.packedCount, titles: res.titles }));
@@ -193,6 +222,13 @@ const ok = (c, m) => {
     ok(res.kwLines.length > 0 && res.kwLines.every((l) => l !== 'kW'), 'no billed kW header leaves the unit alone on a line: ' + JSON.stringify(res.kwLines));
     ok(res.ytd && res.ytd.sum === res.ytd.last && res.ytd.labels.some((l) => /^Difference \(measured minus billed\)/.test(l)), 'the Year-to-Date Savings column adds to its Total row: ' + JSON.stringify(res.ytd));
     ok(res.pageNums.every((n, i) => n === i + 1) && res.pageNums.length === res.total, 'the page numbers run 1 to ' + res.total);
+    ok(res.appB.length === 1 && /^Appendix B/.test(res.appB[0]), 'Appendix B content starts under an "Appendix B" page title: ' + JSON.stringify(res.appB));
+    ok(res.appATitles.length === 1 && res.appATitles[0].indexOf('MARKER') < 0, 'no Appendix A page carries Appendix B content: ' + JSON.stringify(res.appATitles));
+    ok(/Baseline model\. A weather model is fitted to the use of each electricity and gas meter from 2025-01 through 2025-12\./.test(res.fullText) && /contract target, \$4,444, is the sum of the four quarterly allocated targets; later years escalate it 3% a year/.test(res.fullText) && /Control Service Company \(60%\) and District share \(40%\) split it\./.test(res.fullText), 'Appendix A with the data prints its bullets: baseline model, contract totals, share');
+    ok(!/from\s+(—|-)?\s*through/.test(res.blankText) && res.blankText.indexOf('Baseline model') < 0, 'no "from — through —" baseline bullet when the baseline period is missing');
+    ok(res.blankText.indexOf('Contract totals') < 0 && !/\$0/.test(res.blankText) && !/escalate it/.test(res.blankText), 'no contract-target bullet ($0, escalate) when the contract has no targets');
+    ok(!/\(%\)|Control Service Company \(/.test(res.blankText) && res.blankText.indexOf('split it') < 0, 'no "(%) ... split it" sentence when there is no CSC or client share');
+    ok(!/Contract period:\s*\.|Contract time elapsed:\s*\./.test(res.blankText) && res.blankText.indexOf('Contract period') < 0, 'no empty "Contract period: ." bullet');
     ok(errs.length === 0, 'no page errors' + (errs.length ? ': ' + errs[0] : ''));
   } finally {
     await ctx.close();

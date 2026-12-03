@@ -2516,6 +2516,8 @@ var RELEASE_NOTES = [
              { type: 'fixed', text: 'Long summary labels wrap instead of being cut off; the Baseline Data table has more side space; escalation percents round to one decimal.' },
              { type: 'fixed', text: 'Quarterly report: a long Terms list continues on the next page so Appendix A has no large empty space.' },
              { type: 'fixed', text: 'Calendar: a changed single event no longer changes other events of its series.' },
+             { type: 'fixed', text: 'Quarterly report: Appendix B always starts on its own page; Appendix A leaves out a sentence whose project value is missing (no blanks).' },
+             { type: 'fixed', text: 'Savings Projection: the Total column and the Total Projected Savings card add all years shown, not Year 1 only.' },
              { type: 'change', text: 'The Dashboard baseline and the Utility Data panels read the one baseline calculation. CSV files are read by one reader. Numbers do not change.' },
              { type: 'change', text: 'The site no longer converts data in the old shape (projects without a customer and scope). All live projects already have both. A restored backup in the old shape shows no buildings.' } ] },
   { v: 'v2026.12.02.399', date: '2026-12-02', title: 'Actual kW every month; one baseline use and cost',

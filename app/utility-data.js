@@ -10546,14 +10546,16 @@ function bspRecalc() {
   // getMeterSavings/getBldgMeasureSavingsByMo — no contract means no projected savings.
   const _hasContract = projHasContract(_projId);
   function bspGetProjSav(col) {
+    // The TOTAL is the sum of every period the table shows (all chosen years in the quarterly view), so the table cell and the
+    // "Total Projected Savings" card (both read this row) never differ from the sum of the cells.
+    if (col.isTotal) return cols.filter((c) => !c.isTotal).reduce((s, c) => s + bspGetProjSav(c), 0);
     if (_useM) {
-      if (col.isTotal) return _msrSav.reduce((s, v) => s + v, 0);
       if (col.mo !== undefined) return _msrSav[col.mo] || 0;
       if (col.mos) return col.mos.reduce((s, mo) => s + (_msrSav[mo] || 0), 0);
       return 0;
     }
     if (!_hasContract) return 0;
-    const base = view === 'monthly' ? (col.isTotal ? annBase : moBase[col.mo]) : colBaseQ(col);
+    const base = view === 'monthly' ? moBase[col.mo] : colBaseQ(col);
     return base * savPct;
   }
 

@@ -2942,9 +2942,14 @@ function _rptQTerms(d) {
     kwCost: '$/kW (meter pages) is the kW rate of the month: demand charge over Billed kW, plus TDC charge over TDC kW, plus facilities charge over Facilities kW.',
     totalUtility: 'Total utility is electric plus gas or propane cost.',
     occupied: 'Occupied hours are the hours each week that the building is scheduled for use.',
-    share: 'Control Service Company (' + _escHtml(d.contract && d.contract.cscPct) + '%) and District share (' + _escHtml(d.contract && d.contract.clientPct) + '%) split it.',
+    share: _rptHasValue(d.contract && d.contract.cscPct) && _rptHasValue(d.contract && d.contract.clientPct) ? 'Control Service Company (' + _escHtml(d.contract.cscPct) + '%) and District share (' + _escHtml(d.contract.clientPct) + '%) split it.' : '',
     baseCols: 'Billed kWh and billed therms are the amounts on the ' + ((d.period && d.period.year ? d.period.year : 0) - 1) + ' bills. kW cost, facilities kW cost, kWh cost, electric cost and gas cost are the charges on them. Average $/therm is gas cost over therms. Savings, % of baseline cost is savings measured over baseline cost.',
   };
+}
+// _rptHasValue(v): true when a project value is present (not null, undefined, blank or the dash that stands for no value).
+// The ONE check of Appendix A: a sentence or bullet whose value is missing is left out (no blanks printed).
+function _rptHasValue(v) {
+  return !(v === null || v === undefined || v === '' || v === '—' || (typeof v === 'number' && isNaN(v)));
 }
 // _rptYear1Target(d): the Year 1 contract target = the sum of the four quarterly allocated targets (one value for the
 // Contract to Date table and Appendix A).
@@ -4435,18 +4440,20 @@ function _rptQMethodPage(n, d, f, letter) {
   var body =
     '<h2>Method</h2>' +
     '<ul style="margin:2px 0 4px 20px;padding:0;font-size:13px;line-height:1.3">' +
-    li('<strong>Baseline model.</strong> A weather model is fitted to the use of each electricity and gas meter from ' + _escHtml(d.project.blStart) + ' through ' + _escHtml(d.project.blEnd) + '. Operating hours and set points are not adjusted.') +
+    (_rptHasValue(d.project.blStart) && _rptHasValue(d.project.blEnd) ? li('<strong>Baseline model.</strong> A weather model is fitted to the use of each electricity and gas meter from ' + _escHtml(d.project.blStart) + ' through ' + _escHtml(d.project.blEnd) + '. Operating hours and set points are not adjusted.') : '') +
     li('<strong>Weather.</strong> ' + _rptQWeatherMethod(d, f)) +
     li('<strong>Savings.</strong> ' + _rptQSavingsFormula(d)) +
     li('<strong>Building target.</strong> A building' + apos + 's target is its share of the allocated target, in proportion to its baseline cost.') +
-    li('<strong>Contract totals.</strong> Year ' + d.contract.currentYear + ' is savings billed to date plus the remaining targets. The Year ' + d.contract.currentYear + ' contract target, ' + _fmtUSD(_rptYear1Target(d), '$0') + ', is the sum of the four quarterly allocated targets; later years escalate it ' + _escHtml(d.contract.escalation || 0) + '% a year, as the Agreement states.') +
+    (_rptYear1Target(d) > 0 ? li('<strong>Contract totals.</strong> Year ' + d.contract.currentYear + ' is savings billed to date plus the remaining targets. The Year ' + d.contract.currentYear + ' contract target, ' + _fmtUSD(_rptYear1Target(d), '$0') + ', is the sum of the four quarterly allocated targets' + (_rptHasValue(d.contract.escalation) ? '; later years escalate it ' + _escHtml(d.contract.escalation) + '% a year, as the Agreement states' : '') + '.') : '') +
     li('<strong>Site EUI, annualized.</strong> Annualized use is the use of the months reported to date &times; 12 &divide; the number of those months. The baseline covers the same calendar months of ' + (d.period.year - 1) + '.') +
     (_rptQMedianText(d) ? li('<strong>National median.</strong> ' + _rptQMedianText(d).replace(/National median, ([^:]*): /g, 'The national median for $1 is ')) : '') +
     '</ul>' +
     '<h2>Terms</h2>' +
     '<ul style="margin:2px 0 4px 20px;padding:0;font-size:13px;line-height:1.3">' +
-    [t.baseline, [t.measured, t.negative, t.sign].join(' '), [t.target, t.baselineCost, t.actualCost, t.targetCost, t.belowTarget].join(' '), [t.billed, t.share, t.savTarget].join(' '), t.degreeDays, [t.billedKw, t.actualKw, t.facilitiesKw].join(' '), [t.kwCost, t.totalUtility, t.normalized, t.loadFactor].join(' '), t.eui, [t.units, t.baseCols, t.setPoint, t.occupied].join(' ')].map(li).join('') +
-    li('Contract period: ' + _rptContractPeriodText(d) + '. Contract time elapsed: ' + _rptContractProgressText(d) + '.') +
+    [t.baseline, [t.measured, t.negative, t.sign].join(' '), [t.target, t.baselineCost, t.actualCost, t.targetCost, t.belowTarget].join(' '), [t.billed, t.share, t.savTarget].filter(Boolean).join(' '), t.degreeDays, [t.billedKw, t.actualKw, t.facilitiesKw].join(' '), [t.kwCost, t.totalUtility, t.normalized, t.loadFactor].join(' '), t.eui, [t.units, t.baseCols, t.setPoint, t.occupied].join(' ')].map(li).join('') +
+    (_rptContractPeriodText(d) || _rptContractProgressText(d)
+      ? li([_rptContractPeriodText(d) ? 'Contract period: ' + _rptContractPeriodText(d) + '.' : '', _rptContractProgressText(d) ? 'Contract time elapsed: ' + _rptContractProgressText(d) + '.' : ''].filter(Boolean).join(' '))
+      : '') +
     '</ul>';
   var title = (letter ? 'Appendix ' + letter + ': ' : '') + 'How Savings Are Measured';
   return rptPage(n, title, body, { data: d, letterhead: false, label: 'Page ' + n + ' - Method' });
@@ -4583,6 +4590,11 @@ function _rptQPackRun(run, d, st, out) {
   var queue = run.units.slice();
   while (queue.length) {
     var u = queue.shift();
+    // A unit that opens its section (newPage) starts a new page: its content never sits under the page title of the section before.
+    if (u.newPage) {
+      cur = null;
+      lastH2 = '';
+    }
     var own = h2Of(u);
     if (!_rptQBodyFits((cur ? cur.html : '') + wrap(u.key, u.lead + u.html))) {
       var sp = _rptQSplitList(u.html);
@@ -4594,7 +4606,7 @@ function _rptQPackRun(run, d, st, out) {
           else break;
         }
         if (fit > 0) {
-          var firstPart = { html: sp.head + sp.open + sp.items.slice(0, fit).join('') + sp.close, lead: u.lead, head: u.head, key: u.key, title: u.title, first: u.first, label: u.label, leadAlways: u.leadAlways };
+          var firstPart = { html: sp.head + sp.open + sp.items.slice(0, fit).join('') + sp.close, lead: u.lead, head: u.head, key: u.key, title: u.title, first: u.first, label: u.label, leadAlways: u.leadAlways, newPage: u.newPage };
           var restHead = own ? '<h2>' + own + ' (continued)</h2>' : '';
           var rest = { html: restHead + sp.open + sp.items.slice(fit).join('') + sp.close, lead: '', head: restHead ? 'h2' : '', key: u.key, title: u.title, first: u.first, label: u.label, leadAlways: false };
           queue.unshift(rest);
@@ -4676,13 +4688,13 @@ function _rptQuarterReportHTML(d, s) {
       if (parts.every(Boolean)) {
         if (run && run.group !== sec.group) flush();
         run = run || { group: sec.group, units: [] };
-        parts.forEach(function (pt) {
+        parts.forEach(function (pt, pi) {
           var base = pt.packTitle || sec.packTitle || pt.title.replace(/ \(continued\)$/, '');
           _rptQUnits(pt.body).forEach(function (u, ui) {
             // leadTitle: the page title of the source page names the unit (a building summary has no other name).
             // leadFirst: the first block of the section carries the section heading, so a heading always precedes the first table.
             var lead = ui === 0 && (sec.leadTitle || (sec.leadFirst && pt.packFirst && !/ \(continued\)$/.test(pt.title)) || (!u.head && !u.keep)) ? '<h2' + (sec.leadTitle ? ' style="margin:4px 0 2px"' : '') + '>' + pt.title.replace(/ \(continued\)$/, '') + '</h2>' : '';
-            run.units.push({ html: u.html, lead: lead, leadAlways: !!sec.leadTitle, head: lead ? 'h2' : u.head, key: sec.key, title: base, first: pt.packFirst, label: pt.label });
+            run.units.push({ html: u.html, lead: lead, leadAlways: !!sec.leadTitle, head: lead ? 'h2' : u.head, key: sec.key, title: base, first: pt.packFirst, label: pt.label, newPage: !!sec.ownPage && pi === 0 && ui === 0 });
           });
         });
         return;
@@ -14450,6 +14462,7 @@ const REPORT_SECTIONS = [
   {
     key: 'appendixB',
     flow: true,
+    ownPage: true, // its first unit starts a new page: Appendix B content never sits under the "Appendix A" page title
     label: 'Appendix B: Regression Model Methodology',
     group: 'Appendices',
     qRender: function (c) {
