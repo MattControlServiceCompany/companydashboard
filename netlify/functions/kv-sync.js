@@ -202,6 +202,7 @@ async function handlePut(event, updatedBy) {
       ]),
     });
     if (insertRes.status === 201) {
+      await broadcastChange(key, 1, false);
       return respond(200, { version: 1, hash, deleted: false });
     }
     if (insertRes.status === 409) {
@@ -273,6 +274,7 @@ async function handlePut(event, updatedBy) {
   if (Array.isArray(patched) && patched.length === 1) {
     // Trim only when this request inserted a history row (each call costs compute).
     if (snapshotInserted) await enforceHistoryRetention(beforeRow.key, beforeRow);
+    await broadcastChange(key, baseVersion + 1, !!isTombstone);
     return respond(200, { version: baseVersion + 1, hash: newHash, deleted: !!isTombstone });
   }
   // 0 rows matched -> version mismatch (or key missing/already-tombstoned
@@ -281,6 +283,38 @@ async function handlePut(event, updatedBy) {
   // conflict-modal wording on the client (integration #1).
   const current = await fetchRow(key);
   return respond(409, { conflict: true, current: rowToConflict(current) });
+}
+
+// --- Change notice (Realtime Broadcast, 2026-12-01) -----------------------------------------------------------------
+// After a write has landed (insert, update, tombstone) ONE notice {key, version, deleted} goes to the PRIVATE channel
+// 'ch-data'. It carries no value and no content. Other open tabs fetch that one key when the version is newer than theirs,
+// so no tab polls this Function. Who may receive it is set in the database (realtime.messages policy, see
+// _context/temp/2026-12-01-rt-scratch/2026-12-01-realtime-private-channel.sql): only a signed-in user whose email is on the
+// authorized list. The write is already stored: a failed or slow broadcast is logged and never fails the PUT. The call is
+// awaited (a Function may stop when it returns) but capped at BROADCAST_TIMEOUT_MS.
+const BROADCAST_TOPIC = 'ch-data';
+const BROADCAST_TIMEOUT_MS = 2500;
+async function broadcastChange(key, version, deleted) {
+  try {
+    const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+    const timer = controller ? setTimeout(() => controller.abort(), BROADCAST_TIMEOUT_MS) : null;
+    let res;
+    try {
+      res = await fetch(`${SUPABASE_URL}/realtime/v1/api/broadcast`, {
+        method: 'POST',
+        headers: pgHeaders(),
+        body: JSON.stringify({
+          messages: [{ topic: BROADCAST_TOPIC, event: 'kv', payload: { key, version, deleted: !!deleted }, private: true }],
+        }),
+        signal: controller ? controller.signal : undefined,
+      });
+    } finally {
+      if (timer) clearTimeout(timer);
+    }
+    if (!res.ok) console.error('[kv-sync] change notice refused:', res.status);
+  } catch (err) {
+    console.error('[kv-sync] change notice failed:', err && err.message);
+  }
 }
 
 // --- kv_history snapshot on every changing write (Matt 2026-10-21) --------------

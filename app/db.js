@@ -26,13 +26,12 @@ const DB = (() => {
   const BATCH_GET_TIMEOUT_MS = 60000; // one batched GET (a value can be several MB gzipped)
   const TOMBSTONE_RETRY_BASE_MS = 5000; // deletion-record fetch failed: retry 5s, 10s, 20s ... up to 5 min
   const TOMBSTONE_RETRY_MAX_MS = 5 * 60 * 1000;
-  // Netlify credit cost: the server is asked whether data changed on page load (_hydrate), when the tab becomes
-  // visible, when the window gains focus, and by ONE poll timer (REMOTE_POLL_MS) that runs ONLY while the tab is
-  // visible (it is cleared when the tab hides, so a hidden or idle tab makes 0 calls). The first checks never come
-  // closer than REMOTE_CHECK_MIN_MS since the last manifest GET of any kind. The retry queue drains on load,
-  // 'online', after a write, and on a back-off timer only while sendable items are queued.
-  const REMOTE_POLL_MS = 60 * 1000;
-  const REMOTE_CHECK_MIN_MS = 50 * 1000; // below REMOTE_POLL_MS so a poll tick is never skipped by its own throttle
+  // Netlify credit cost (Matt 2026-12-01): NO timer asks the server whether data changed. Other users' changes arrive as a
+  // Realtime notice (app/version-push.js, private channel 'ch-data'; kv-sync.js sends it after each stored write). The server is
+  // asked for the manifest only on page load (_hydrate), when that channel (re)joins, and when the browser comes back online,
+  // and never closer than REMOTE_CHECK_MIN_MS after the last manifest GET. The retry queue drains on load, 'online', after a
+  // write, and on a back-off timer only while sendable items are queued.
+  const REMOTE_CHECK_MIN_MS = 5 * 1000; // a flapping socket or repeated 'online' events cannot flood the server
   const DRAIN_BACKOFF_MIN_MS = 15000;
   const DRAIN_BACKOFF_MAX_MS = 5 * 60 * 1000;
 
@@ -144,7 +143,7 @@ const DB = (() => {
 
   // --- Backend mode -------------------------------------------------------
   // Derived only by CH_AUTH.backendMode(): 'on' = signed in on the production
-  // Netlify host (hydration at load + remote-change check on load, tab visible and focus + write-through);
+  // Netlify host (hydration at load + change notices over Realtime + one check on channel join and on online + write-through);
   // 'off' = everywhere else (no network). There is no stored switch.
   function _backendMode() {
     return typeof window !== 'undefined' && window.CH_AUTH ? window.CH_AUTH.backendMode() : 'off';
@@ -1947,6 +1946,7 @@ const DB = (() => {
     } finally {
       delete _writeBusy[key];
       delete _writeNext[key];
+      _releaseDeferredNotices(); // a notice held while this write was sent is looked at now
     }
   }
   // The ONE "did this value change since the last sync" rule: the canonical
@@ -2154,6 +2154,7 @@ const DB = (() => {
     // Progress resets the back-off; no progress doubles it. An empty queue schedules nothing.
     _drainDelay = _syncQueue.length < before ? DRAIN_BACKOFF_MIN_MS : Math.min(_drainDelay * 2, DRAIN_BACKOFF_MAX_MS);
     _scheduleDrain();
+    _releaseDeferredNotices(); // a notice held while this key had a queued write is looked at now
   }
   // The ONLY timer of the retry queue. It exists only while this user has a queued item that a retry can
   // still send (not another user's entry, not a permanent failure such as HTTP 400/413/422).
@@ -2296,6 +2297,17 @@ const DB = (() => {
     }
     return { rows, failedKeys };
   }
+  // Rows a change-notice run already read from the server (prefetch.valueRows, wire key -> server row): a key in that map is not
+  // fetched again, so a notice makes ONE GET per changed key. Any other key is read from the server as usual.
+  async function _getRowsHeldOrFetch(keys, held) {
+    if (!held) return _batchGetChunked(keys);
+    const rows = [];
+    const need = [];
+    keys.forEach((k) => (held.has(k) ? rows.push(held.get(k)) : need.push(k)));
+    if (!need.length) return { rows, failedKeys: [] };
+    const got = await _batchGetChunked(need);
+    return { rows: rows.concat(got.rows), failedKeys: got.failedKeys };
+  }
 
   // Non-reentrant: overlapping callers (warmCache, identity change) share ONE
   // in-flight run. A caller that arrives mid-run sets a flag, so the run
@@ -2306,7 +2318,12 @@ const DB = (() => {
   let _identityEpoch = 0;
   let _hydrateInFlight = null;
   let _hydrateRerun = false;
-  function _hydrate() {
+  // `prefetch` (only from _pullAndAnnounce): manifest rows the caller already holds, { rows, partial }. The run uses them instead of
+  // asking the server for the manifest again. partial = true: the rows are only the notified keys (a change notice), so the run
+  // pulls those keys and does nothing else (no first-connect upload, no full-pull mark). A notice run builds its rows from the SERVER's
+  // answer (version, deleted flag), never from the notice, and passes the rows it read as prefetch.valueRows. Only the FIRST pass of a run uses it;
+  // a pass that another caller asked for while it ran is a full pass.
+  function _hydrate(prefetch) {
     if (_hydrateInFlight) {
       _hydrateRerun = true;
       return _hydrateInFlight;
@@ -2314,9 +2331,11 @@ const DB = (() => {
     _archivedLocalThisRun = 0;
     _hydrateInFlight = (async () => {
       try {
+        let first = prefetch || null;
         do {
           _hydrateRerun = false;
-          await _hydrateInner();
+          await _hydrateInner(first);
+          first = null;
         } while (_hydrateRerun);
       } finally {
         _hydrateInFlight = null;
@@ -2498,7 +2517,7 @@ const DB = (() => {
     if (local && typeof local.version === 'number') return m.version > local.version;
     return !m.deleted && _cache[localKey] === undefined;
   }
-  async function _hydrateInner() {
+  async function _hydrateInner(prefetch) {
     const mode = _backendMode();
     if (mode !== 'on') return; // off: no hydration
     const epoch = _identityEpoch;
@@ -2512,7 +2531,8 @@ const DB = (() => {
 
     let manifest;
     try {
-      manifest = await _fetchManifestWithTimeout(MANIFEST_TIMEOUT_MS);
+      // The caller already holds the manifest rows (a remote check, or a change notice that names the key): no second GET.
+      manifest = prefetch ? prefetch.rows : await _fetchManifestWithTimeout(MANIFEST_TIMEOUT_MS);
     } catch (e) {
       console.warn('[DB] Hydration: manifest fetch failed/timed out, proceeding on local mirror:', e);
       _pullRefused = _isAuthRefusal(e && e.httpStatus);
@@ -2613,7 +2633,7 @@ const DB = (() => {
     // is only reached when the local version map already proves the server
     // is strictly newer, or the key never existed locally at all).
     if (routineFetchKeys.length) {
-      const pulled = await _batchGetChunked(routineFetchKeys); // wire keys — the real backend primary keys
+      const pulled = await _getRowsHeldOrFetch(routineFetchKeys, prefetch && prefetch.valueRows); // wire keys — the real backend primary keys
       const rows = pulled.rows;
       if (pulled.failedKeys.length) {
         pullComplete = false;
@@ -2644,7 +2664,7 @@ const DB = (() => {
       const fetched = await Promise.all(
         chunk.map(async ({ m, localKey }) => {
           try {
-            return await _batchGet([m.key]);
+            return prefetch && prefetch.valueRows && prefetch.valueRows.has(m.key) ? [prefetch.valueRows.get(m.key)] : await _batchGet([m.key]);
           } catch (e) {
             console.warn('[DB] Hydration: drift fetch failed, leaving key untouched:', localKey, e);
             return null;
@@ -2681,6 +2701,9 @@ const DB = (() => {
     // manifest, so it is never resurrected. Runs once per key: after the PUT
     // the key has a version entry.
     if (stale()) return;
+    // A notice run holds only the notified rows: it is not a full pull, and nothing is uploaded (a key missing from
+    // those rows is not "unknown to the server").
+    if (prefetch && prefetch.partial) return;
     // The full pull for this identity is done only when every read above worked.
     if (pullComplete && pullUid && _myUserId() === pullUid) {
       const first = _pulledUid !== pullUid;
@@ -2869,35 +2892,20 @@ const DB = (() => {
     }
   }
 
-  // --- 2a.6 + M1: check for changes made by the other user (visible-tab poll, see REMOTE_POLL_MS) -----------
-  // A newer server version of a key this browser has NO pending edit for is
-  // applied by the ONE hydration function (_hydrate: merge, never overwrite an
-  // edit, archive what loses) and announced with `dbRemoteApplied`, so
-  // app/sync-ui.js re-renders. A key that could not be applied (a pending local
-  // edit waits in the queue, or the fetch failed) is not announced: the next check tries again.
-  // _remoteCheckIfDue is the gate every trigger uses (poll tick, tab visible again, window focus): never while the
-  // tab is hidden, at most once per REMOTE_CHECK_MIN_MS since the last manifest GET of any kind.
-  // The poll (2026-11-02): the 60 s poll was removed 2026-10-07 and nothing replaced it, so a visible tab that never
-  // got a focus event never saw the other user's change (go-live test: 270 s). It is back, visible tab only.
-  let _remotePollTimer = null;
-  function _tabHidden() {
-    return typeof document !== 'undefined' && !!document.hidden;
-  }
-  function _armRemotePoll() {
-    if (_remotePollTimer || _tabHidden() || typeof window === 'undefined') return;
-    _remotePollTimer = setTimeout(() => {
-      _remotePollTimer = null;
-      if (_tabHidden()) return; // hidden: stop; the visibilitychange listener arms it again
-      _remoteCheckIfDue().catch((e) => console.warn('[DB] Remote poll failed:', e));
-      _armRemotePoll();
-    }, REMOTE_POLL_MS);
-  }
-  function _disarmRemotePoll() {
-    if (_remotePollTimer) clearTimeout(_remotePollTimer);
-    _remotePollTimer = null;
-  }
+  // --- 2a.6 + M1 + Realtime notices (2026-12-01): learn of changes made by the other user ---------------------
+  // NO TIMER asks the server. A newer server version of a key this browser has NO pending edit for is applied by the ONE
+  // hydration function (_hydrate: merge, never overwrite an edit, archive what loses) and announced with `dbRemoteApplied`,
+  // so app/sync-ui.js re-renders. A key that could not be applied (a pending local edit waits in the queue, or the fetch
+  // failed) is not announced: the next notice or check tries again.
+  // How this tab learns that something changed (Matt 2026-12-01: no credits for idle tabs):
+  //   1. A change NOTICE over the private Realtime channel 'ch-data' (app/version-push.js; sent by kv-sync.js after each stored
+  //      write; {key, version, deleted}, no value). _onRemoteNotice fetches THAT key only (one GET ?keys=) when the notice
+  //      is newer than this tab's version. An older or equal notice (this tab's own write) is ignored.
+  //   2. ONE manifest check (_remoteCheckIfDue) when the channel (re)joins (a notice may have been missed while the socket
+  //      was down) and when the browser comes back online (never closer than REMOTE_CHECK_MIN_MS after the last manifest GET).
+  //   3. The page-load pull (_hydrate).
+  // The old 60 s poll, and the checks on tab visible and window focus, are gone.
   function _remoteCheckIfDue() {
-    if (typeof document !== 'undefined' && document.hidden) return Promise.resolve();
     if (Date.now() - _lastManifestAt < REMOTE_CHECK_MIN_MS) return Promise.resolve();
     return _checkForRemoteChanges();
   }
@@ -2908,14 +2916,14 @@ const DB = (() => {
       manifest = await _withAuthRetry(() => _fetchManifestWithTimeout(MANIFEST_TIMEOUT_MS));
     } catch (e) {
       if (e && _isAuthRefusal(e.httpStatus)) _reportFinalRefusal(e.httpStatus, 'remote-check-failed'); // not transient: say so
-      return; // transient — the next visible-tab check retries
+      return; // transient — the next check retries
     }
     const changed = []; // { localKey, version } — local (unprefixed) key, as sync-ui.js displays it
     for (const m of manifest) {
       const resolved = _resolveManifestKey(m.key); // skips foreign per-user rows entirely
       if (!resolved) continue;
       const localKey = resolved.localKey;
-      if (_isEventKey(localKey)) continue; // the event log is not pulled by the poll (a write merges it; a load pulls it)
+      if (_isEventKey(localKey)) continue; // the event log is not pulled by the check (a write merges it; a load pulls it)
       if (_serverRowNeedsRoutinePull(m, localKey)) {
         changed.push({ localKey, version: m.version });
       }
@@ -2925,10 +2933,16 @@ const DB = (() => {
       // stale "offline" banner even if nothing actually changed.
       window.dispatchEvent(new CustomEvent('dbHydrated', { detail: { applied: 0, conflicts: 0, checkOnly: true } }));
     }
+    await _pullAndAnnounce(changed, { rows: manifest, partial: false });
+  }
+  // The ONE "pull these keys, then tell the page" step, for the manifest check AND the change notice.
+  // `prefetch` = { rows, partial } is passed to _hydrate (see there): the manifest just fetched (partial false), or the rows named
+  // by notices (partial true: only those keys are pulled).
+  async function _pullAndAnnounce(changed, prefetch) {
     if (!changed.length) return;
     const epoch = _identityEpoch;
     try {
-      await _hydrate();
+      await _hydrate(prefetch);
     } catch (e) {
       console.warn('[DB] Remote check: applying server changes failed, the next check tries again:', e);
     }
@@ -2939,6 +2953,112 @@ const DB = (() => {
       if (v && typeof v.version === 'number' && v.version >= c.version) applied.push(c.localKey);
     });
     if (applied.length) window.dispatchEvent(new CustomEvent('dbRemoteApplied', { detail: { keys: applied } }));
+  }
+
+  // --- Change notices (Realtime Broadcast 'ch-data', see app/version-push.js and netlify/functions/kv-sync.js) --------
+  // The notice is a hint, never data. It is checked like any server answer: a real key name, an integer version, and the
+  // ONE rule _serverRowNeedsRoutinePull (the same rule the manifest check uses). The value always comes from the normal
+  // authenticated GET, so a forged or odd notice can at most cause one extra fetch of a key this user may read anyway.
+  const _pendingNotices = new Map(); // wire key -> { key, version, hash, deleted } waiting for the current run
+  const _deferredNotices = new Map(); // wire key -> notice held because this tab is still sending its own write of that key
+  let _noticeRun = null;
+  const NOTICE_KEY_MAX_LEN = 300;
+  function _onRemoteNotice(n) {
+    if (_backendMode() !== 'on' || !n || typeof n.key !== 'string' || !n.key || n.key.length > NOTICE_KEY_MAX_LEN) return;
+    if (typeof n.version !== 'number' || !isFinite(n.version) || n.version < 1 || Math.floor(n.version) !== n.version) return;
+    const resolved = _resolveManifestKey(n.key); // null = another user's per-user row or an unknown name: skipped
+    if (!resolved) return;
+    const localKey = resolved.localKey;
+    if (_isEventKey(localKey)) return; // the event log is never pulled by a notice
+    const m = { key: n.key, version: n.version, hash: null, deleted: n.deleted === true };
+    if (!_serverRowNeedsRoutinePull(m, localKey)) return; // not newer than this tab's copy: this tab's own write, or an old notice
+    if (_hasPendingWrite(localKey)) {
+      // This tab is sending its own edit of that key: its answer carries the new version. Decide when the write has settled.
+      const held = _deferredNotices.get(n.key);
+      if (!held || held.version < m.version) _deferredNotices.set(n.key, m);
+      return;
+    }
+    const prior = _pendingNotices.get(n.key);
+    if (!prior || prior.version < m.version) _pendingNotices.set(n.key, m);
+    _runNotices();
+  }
+  // Notices held for a write are looked at again when that write has settled (version now known, or still newer).
+  function _releaseDeferredNotices() {
+    if (!_deferredNotices.size) return;
+    Array.from(_deferredNotices.values()).forEach((m) => {
+      const resolved = _resolveManifestKey(m.key);
+      if (!resolved || _hasPendingWrite(resolved.localKey)) return;
+      _deferredNotices.delete(m.key);
+      _onRemoteNotice(m);
+    });
+  }
+  // One run at a time. Notices that arrive during a run are taken by the next loop of the same run. A full _hydrate in
+  // progress is awaited first (it may have read the manifest before the write this notice reports).
+  function _runNotices() {
+    if (_noticeRun) return _noticeRun;
+    _noticeRun = (async () => {
+      try {
+        while (_pendingNotices.size) {
+          while (_hydrateInFlight) await _hydrateInFlight.catch(() => {});
+          if (_backendMode() !== 'on') {
+            _pendingNotices.clear();
+            return;
+          }
+          const batch = Array.from(_pendingNotices.values());
+          _pendingNotices.clear();
+          // The notice only said WHICH keys to look at. One authenticated GET reads them; the version, the deleted flag and the value
+          // all come from the server row. A forged notice (deleted true, a high version) cannot delete or stamp anything.
+          const epoch = _identityEpoch;
+          // The notice's version only decides WHETHER to fetch (a run that just applied this version makes the notice old).
+          const wireKeys = batch
+            .filter((m) => { const r = _resolveManifestKey(m.key); return r && _serverRowNeedsRoutinePull(m, r.localKey); })
+            .map((m) => m.key);
+          if (!wireKeys.length) continue;
+          let got;
+          try {
+            got = await _batchGetChunked(wireKeys);
+          } catch (e) {
+            continue;
+          }
+          if (epoch !== _identityEpoch) continue;
+          const changed = [];
+          const manifest = [];
+          const valueRows = new Map();
+          got.rows.forEach((row) => {
+            if (!row || typeof row.key !== 'string' || wireKeys.indexOf(row.key) < 0 || typeof row.version !== 'number') return;
+            const resolved = _resolveManifestKey(row.key);
+            if (!resolved) return;
+            const m = { key: row.key, version: row.version, hash: row.hash || null, deleted: row.deleted === true };
+            if (!_serverRowNeedsRoutinePull(m, resolved.localKey)) return; // the server row is not newer than this tab's copy
+            changed.push({ localKey: resolved.localKey, version: m.version });
+            manifest.push(m);
+            valueRows.set(m.key, row);
+          });
+          await _pullAndAnnounce(changed, { rows: manifest, partial: true, valueRows });
+        }
+      } catch (e) {
+        console.warn('[DB] Change notice: applying failed, the next notice or check tries again:', e);
+      } finally {
+        _noticeRun = null;
+      }
+    })();
+    return _noticeRun;
+  }
+  // The private channel (re)joined: a notice may have been missed while the socket was down. ONE manifest check, never closer
+  // than REMOTE_CHECK_MIN_MS after another join check (a socket that flaps cannot flood the server).
+  let _lastJoinCheckAt = 0;
+  function _onRealtimeJoined() {
+    if (_backendMode() !== 'on') return;
+    if (Date.now() - _lastJoinCheckAt < REMOTE_CHECK_MIN_MS) return;
+    _lastJoinCheckAt = Date.now();
+    _checkForRemoteChanges().catch((e) => console.warn('[DB] Check after the live channel joined failed:', e));
+  }
+  let _realtimeAttached = false;
+  function _attachRealtime() {
+    if (_realtimeAttached || typeof window === 'undefined') return;
+    if (!window.chVersionPush || typeof window.chVersionPush.subscribeData !== 'function') return;
+    _realtimeAttached = true;
+    window.chVersionPush.subscribeData({ onNotice: _onRemoteNotice, onJoined: _onRealtimeJoined });
   }
 
   // --- Per-user-settings-sync (2026-07-20 fix) — shared-browser identity
@@ -3156,19 +3276,12 @@ const DB = (() => {
     window.addEventListener('online', () => {
       // Back online with no full pull yet: pull first (its success sends the queue).
       if (_backendMode() === 'on' && !_hasFullPull()) _hydrate().catch((e) => console.warn('[DB] Pull on reconnect failed:', e));
+      else if (_backendMode() === 'on') _remoteCheckIfDue().catch((e) => console.warn('[DB] Check on reconnect failed:', e)); // changes made while offline
       _drainQueueOnce();
     });
-    if (typeof document !== 'undefined' && document.addEventListener) {
-      document.addEventListener('visibilitychange', () => {
-        if (document.hidden) _disarmRemotePoll();
-        else {
-          _armRemotePoll();
-          _remoteCheckIfDue();
-        }
-      });
-    }
-    window.addEventListener('focus', _remoteCheckIfDue);
-    _armRemotePoll();
+    // Other users' changes arrive as notices on the private Realtime channel (no timer, no check on focus or visible).
+    // (app/version-push.js also calls DB.attachRealtime when it loads, so either script order works.)
+    _attachRealtime();
     // Attempt an immediate drain in case the queue has leftover entries from
     // a prior offline session and we're already online.
     _drainQueueOnce();
@@ -3739,6 +3852,7 @@ const DB = (() => {
     isFallback,
     isLoadFailed,
     hasPendingWrites,
+    attachRealtime: _attachRealtime, // app/version-push.js: register for change notices (private channel 'ch-data')
     resetPendingWrites,
     getSyncStatus,
     getUploadProgress,

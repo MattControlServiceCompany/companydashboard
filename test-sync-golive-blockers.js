@@ -20,7 +20,7 @@ function load({ mode, syncHost, fetchImpl, classify }) {
     .join('')
     .replace(
       '  return {\n    warmCache,',
-      '  return {\n    __t: { _hydrate, _batchGetChunked, _drainQueueOnce, _clearPerUserLocalState, _handleAuthIdentityChange, _checkForRemoteChanges, _remoteCheckIfDue, _startBackgroundSync, _stampOf: (k) => _replicaVersions[k], _baseOf: (k) => _syncBase[k], _queue: () => _syncQueue },\n    warmCache,',
+      '  return {\n    __t: { _hydrate, _batchGetChunked, _drainQueueOnce, _clearPerUserLocalState, _handleAuthIdentityChange, _checkForRemoteChanges, _remoteCheckIfDue, _onRemoteNotice, _onRealtimeJoined, _startBackgroundSync, _stampOf: (k) => _replicaVersions[k], _baseOf: (k) => _syncBase[k], _queue: () => _syncQueue },\n    warmCache,',
     );
   const store = arguments[0].store || {};
   const events = [];
@@ -32,6 +32,7 @@ function load({ mode, syncHost, fetchImpl, classify }) {
       events.push(e);
     },
     location: { hostname: 'x' },
+    chVersionPush: arguments[0].push, // optional stub: { subscribeData(opts) } (change notices, Matt 2026-12-01)
     CH_AUTH: {
       backendMode: () => state.mode,
       isSyncHost: () => state.syncHost,
@@ -3813,7 +3814,7 @@ await t(
   },
 );
 await t(
-  "CREDIT2 tab visible again: exactly 1 manifest GET, none inside 50 s (focus + visible repeated), one poll a minute after",
+  "CREDIT2 no poll and no check on visible or focus: 0 manifest GETs for hours of visible/hidden/focus; one check on 'online', none inside 5 s",
   async () => {
     const env = makeEnv();
     const S = countingServer([kvRow("en_budget_a", { n: 1 }, 1)]);
@@ -3826,69 +3827,235 @@ await t(
     });
     await L.DB.warmCache();
     await L.DB.__t._hydrate();
+    L.DB.__t._startBackgroundSync();
+    await tick(30);
+    const base = S.urls.length;
     env.setHidden(true);
     await env.advance(30 * 60 * 1000);
-    const base = countManifest(S.urls);
     env.setHidden(false);
-    await tick(30);
-    assert.strictEqual(
-      countManifest(S.urls) - base,
-      1,
-      "one manifest GET on becoming visible",
-    );
     env.fire("window", "focus");
     env.setHidden(true);
     env.setHidden(false);
-    await tick(30);
-    await env.advance(30 * 1000);
+    await env.advance(6 * 60 * 60 * 1000);
     env.fire("window", "focus");
-    env.setHidden(false);
     await tick(30);
-    assert.strictEqual(
-      countManifest(S.urls) - base,
-      1,
-      "none inside 50 s (focus + visible repeated)",
-    );
-    await env.advance(2 * 60 * 1000);
+    assert.strictEqual(S.urls.length - base, 0, "calls on visible/focus/6 h: " + S.urls.slice(base).join(","));
+    assert.strictEqual(env.intervals, 0, "no setInterval");
+    assert.strictEqual(env.pending(), 0, "no long timer pending (no poll)");
+    // The browser comes back online: ONE manifest check (changes made while offline), none again inside 5 s.
+    env.fire("window", "online");
     await tick(30);
-    assert.ok(
-      countManifest(S.urls) - base >= 2,
-      "the visible-tab poll asks again after a minute",
-    );
-    assert.strictEqual(env.intervals, 0, "a setTimeout chain, never setInterval");
+    assert.strictEqual(countManifest(S.urls.slice(base)), 1, "one manifest GET on online");
+    env.fire("window", "online");
+    await tick(30);
+    assert.strictEqual(countManifest(S.urls.slice(base)), 1, "none inside 5 s");
+    await env.advance(6 * 1000);
+    env.fire("window", "online");
+    await tick(30);
+    assert.strictEqual(countManifest(S.urls.slice(base)), 2, "again after 5 s");
   },
 );
 await t(
-  "CREDIT3 a change by the other user shows up when the tab becomes visible (no timer)",
+  "CREDIT3 change notice: a newer version fetches THAT key only (no manifest), applies it and redraws; own write, older and foreign notices fetch nothing",
+  async () => {
+    const env = makeEnv();
+    const rows = [kvRow("en_budget_a", { n: 1 }, 1), kvRow("en_budget_b", { n: 1 }, 1)];
+    const S = countingServer(rows);
+    let hook = null;
+    const L = load({ mode: "on", syncHost: true, classify: true, fetchImpl: S.fetchImpl, env, push: { subscribeData: (o) => (hook = o) } });
+    await L.DB.warmCache(); // starts background sync, which registers for notices
+    await L.DB.__t._hydrate();
+    assert.ok(hook && typeof hook.onNotice === "function" && typeof hook.onJoined === "function", "db.js registered for notices");
+    const base = S.urls.length;
+    // newer version: fetch that key only
+    rows[0] = kvRow("en_budget_a", { n: 2 }, 2);
+    hook.onNotice({ key: "en_budget_a", version: 2, deleted: false });
+    await tick(60);
+    const got = S.urls.slice(base);
+    assert.strictEqual(got.length, 1, "one request: " + got.join(","));
+    assert.ok(/keys=en_budget_a$/.test(got[0]) && !/manifest/.test(got[0]), "that key only: " + got[0]);
+    assert.deepStrictEqual(L.DB.get("en_budget_a"), { n: 2 });
+    assert.deepStrictEqual(L.DB.get("en_budget_b"), { n: 1 }, "the other key is untouched");
+    const ev = L.events.filter((e) => e.type === "dbRemoteApplied");
+    assert.strictEqual(ev.length, 1);
+    assert.deepStrictEqual(Array.from(ev[0].detail.keys), ["en_budget_a"], "the page is told which key");
+    // same version again, an older one, a forged shape, another user's per-user row: nothing is requested
+    const n0 = S.urls.length;
+    hook.onNotice({ key: "en_budget_a", version: 2, deleted: false });
+    hook.onNotice({ key: "en_budget_a", version: 1, deleted: false });
+    hook.onNotice({ key: "en_budget_a", version: "9", deleted: false });
+    hook.onNotice({ key: "", version: 9 });
+    hook.onNotice(null);
+    hook.onNotice({ key: "ch_user::someone-else::ch_theme", version: 9, deleted: false });
+    await tick(60);
+    assert.strictEqual(S.urls.length - n0, 0, "ignored notices fetch nothing: " + S.urls.slice(n0).join(","));
+    // a brand-new key (no local copy): fetched
+    rows.push(kvRow("en_budget_c", { n: 7 }, 1));
+    hook.onNotice({ key: "en_budget_c", version: 1, deleted: false });
+    await tick(60);
+    assert.deepStrictEqual(L.DB.get("en_budget_c"), { n: 7 });
+    assert.strictEqual(countManifest(S.urls.slice(base)), 0, "no manifest GET for any notice");
+    // the same notice twice at once: one fetch
+    rows[1] = kvRow("en_budget_b", { n: 5 }, 2);
+    const n1 = S.urls.length;
+    hook.onNotice({ key: "en_budget_b", version: 2, deleted: false });
+    hook.onNotice({ key: "en_budget_b", version: 2, deleted: false });
+    await tick(80);
+    assert.strictEqual(S.urls.length - n1, 1, "two identical notices make one fetch");
+    assert.deepStrictEqual(L.DB.get("en_budget_b"), { n: 5 });
+  },
+);
+await t(
+  "CREDIT3e a notice is a hint only: a forged {deleted:true, high version} for a key the server still holds changes nothing; the server row decides version and value",
+  async () => {
+    const env = makeEnv();
+    const rows = [kvRow("en_budget_a", { n: 1 }, 1), kvRow("en_budget_b", { n: 1 }, 1)];
+    const S = countingServer(rows);
+    let hook = null;
+    const L = load({ mode: "on", syncHost: true, classify: true, fetchImpl: S.fetchImpl, env, push: { subscribeData: (o) => (hook = o) } });
+    await L.DB.warmCache();
+    await L.DB.__t._hydrate();
+    // forged: the server still holds a_ at version 1 (same as local): one GET, nothing applied, no tombstone, no event
+    const n0 = S.urls.length;
+    hook.onNotice({ key: "en_budget_a", version: 99, deleted: true });
+    await tick(80);
+    assert.deepStrictEqual(L.DB.get("en_budget_a"), { n: 1 }, "local data is unchanged by a forged delete notice");
+    assert.strictEqual(L.events.filter((e) => e.type === "dbRemoteApplied").length, 0, "nothing is announced");
+    assert.strictEqual(countManifest(S.urls.slice(n0)), 0, "no manifest GET");
+    // forged and the server really has a newer NON-deleted row: the value is applied and the stamp is the SERVER version (2), not 99
+    rows[1] = kvRow("en_budget_b", { n: 2 }, 2);
+    hook.onNotice({ key: "en_budget_b", version: 99, deleted: true });
+    await tick(80);
+    assert.deepStrictEqual(L.DB.get("en_budget_b"), { n: 2 }, "the server value is applied, not a delete");
+    assert.strictEqual(L.DB.__t._stampOf("en_budget_b").version, 2, "the stamp is the server's version, not the notice's");
+    // a later REAL change (version 3) is not blocked by the forged version 99
+    rows[1] = kvRow("en_budget_b", { n: 3 }, 3);
+    hook.onNotice({ key: "en_budget_b", version: 3, deleted: false });
+    await tick(80);
+    assert.deepStrictEqual(L.DB.get("en_budget_b"), { n: 3 }, "a later real change still arrives");
+  },
+);
+await t(
+  "CREDIT3f a real server tombstone still deletes locally (the server row says deleted, the notice only triggers the GET)",
   async () => {
     const env = makeEnv();
     const rows = [kvRow("en_budget_a", { n: 1 }, 1)];
     const S = countingServer(rows);
-    const L = load({
-      mode: "on",
-      syncHost: true,
-      classify: true,
-      fetchImpl: S.fetchImpl,
-      env,
-    });
+    let hook = null;
+    const L = load({ mode: "on", syncHost: true, classify: true, fetchImpl: S.fetchImpl, env, push: { subscribeData: (o) => (hook = o) } });
     await L.DB.warmCache();
     await L.DB.__t._hydrate();
-    env.setHidden(true);
-    rows[0] = kvRow("en_budget_a", { n: 2 }, 2);
-    await env.advance(10 * 60 * 1000);
-    assert.deepStrictEqual(
-      L.DB.get("en_budget_a"),
-      { n: 1 },
-      "not applied while hidden",
-    );
-    env.setHidden(false);
+    assert.deepStrictEqual(L.DB.get("en_budget_a"), { n: 1 });
+    rows[0] = { key: "en_budget_a", value: { n: 1 }, version: 2, hash: "x", deleted: true };
+    const n0 = S.urls.length;
+    hook.onNotice({ key: "en_budget_a", version: 2, deleted: true });
+    await tick(80);
+    assert.strictEqual(S.urls.slice(n0).filter((u) => /keys=en_budget_a$/.test(u)).length, 1, "one GET of that key");
+    assert.strictEqual(L.DB.get("en_budget_a", "GONE"), "GONE", "the key is deleted locally");
+    // the same notice text, but the server row is NOT deleted: the data stays
+    rows.push(kvRow("en_budget_z", { n: 1 }, 1));
+    await L.DB.__t._hydrate();
+    rows[1] = kvRow("en_budget_z", { n: 1 }, 1);
+    hook.onNotice({ key: "en_budget_z", version: 5, deleted: true });
+    await tick(80);
+    assert.deepStrictEqual(L.DB.get("en_budget_z"), { n: 1 }, "forged delete notice for a held key: data stays");
+  },
+);
+await t(
+  "CREDIT3b own write: the notice of this tab's own write (before or after the answer) fetches nothing and is not announced as a remote change",
+  async () => {
+    const env = makeEnv();
+    const rows = [kvRow("en_budget_a", { n: 1 }, 1)];
+    const S = countingServer(rows);
+    let release = null;
+    const slow = async (u, o) => {
+      if (o && o.method === "PUT") await new Promise((r) => (release = r)); // the answer is held
+      return S.fetchImpl(u, o);
+    };
+    let hook = null;
+    const L = load({ mode: "on", syncHost: true, classify: true, fetchImpl: slow, env, push: { subscribeData: (o) => (hook = o) } });
+    await L.DB.warmCache();
+    await L.DB.__t._hydrate();
+    const base = S.urls.length;
+    L.DB.set("en_budget_a", { n: 9 });
     await tick(60);
-    assert.deepStrictEqual(
-      L.DB.get("en_budget_a"),
-      { n: 2 },
-      "applied after the tab is visible",
-    );
-    assert.ok(L.events.some((e) => e.type === "dbRemoteApplied"));
+    assert.ok(release, "the PUT is in flight");
+    // the notice of our own write arrives BEFORE the answer: held, nothing fetched
+    hook.onNotice({ key: "en_budget_a", version: 2, deleted: false });
+    await tick(60);
+    assert.strictEqual(S.urls.slice(base).filter((u) => !/ PUT$/.test(u)).length, 0, "no fetch while the own write is in flight");
+    release();
+    await tick(120);
+    assert.strictEqual(S.urls.slice(base).filter((u) => !/ PUT$/.test(u)).length, 0, "after the answer the held notice is not newer: still no fetch");
+    assert.deepStrictEqual(L.DB.get("en_budget_a"), { n: 9 });
+    assert.strictEqual(L.events.filter((e) => e.type === "dbRemoteApplied").length, 0, "own write is not announced as a remote change");
+    // the notice AFTER the answer
+    hook.onNotice({ key: "en_budget_a", version: 2, deleted: false });
+    await tick(60);
+    assert.strictEqual(S.urls.slice(base).filter((u) => !/ PUT$/.test(u)).length, 0);
+  },
+);
+await t(
+  "CREDIT3c the channel (re)joins: ONE manifest check pulls what was missed; a flapping socket cannot repeat it inside 5 s",
+  async () => {
+    const env = makeEnv();
+    const rows = [kvRow("en_budget_a", { n: 1 }, 1)];
+    const S = countingServer(rows);
+    let hook = null;
+    const L = load({ mode: "on", syncHost: true, classify: true, fetchImpl: S.fetchImpl, env, push: { subscribeData: (o) => (hook = o) } });
+    await L.DB.warmCache();
+    await L.DB.__t._hydrate();
+    const base = S.urls.length;
+    rows[0] = kvRow("en_budget_a", { n: 2 }, 2); // missed while the socket was down
+    hook.onJoined();
+    await tick(80);
+    assert.strictEqual(countManifest(S.urls.slice(base)), 1, "one manifest GET on join");
+    assert.deepStrictEqual(L.DB.get("en_budget_a"), { n: 2 }, "the missed change is applied");
+    hook.onJoined();
+    hook.onJoined();
+    await tick(40);
+    assert.strictEqual(countManifest(S.urls.slice(base)), 1, "a flapping socket: no second check inside 5 s");
+    await env.advance(6000);
+    hook.onJoined();
+    await tick(40);
+    assert.strictEqual(countManifest(S.urls.slice(base)), 2, "a later join checks again");
+  },
+);
+await t(
+  "CREDIT3d no timer polls the sync Function: db.js has no poll constant, no check on visible/focus, and no timer calls a manifest or key GET",
+  async () => {
+    const src = fs.readFileSync(path.join(__dirname, "app", "db.js"), "utf8").split(String.fromCharCode(13)).join("");
+    assert.ok(!/REMOTE_POLL_MS|_armRemotePoll|_disarmRemotePoll|_remotePollTimer/.test(src), "the poll is gone");
+    assert.ok(!/addEventListener\('visibilitychange'|addEventListener\('focus'/.test(src), "no check on visible or focus");
+    assert.ok(!/setInterval\(/.test(src), "db.js starts no interval");
+    const fetchers = /_checkForRemoteChanges|_remoteCheckIfDue|_fetchManifestWithTimeout|_batchGet|_hydrate\(|KV_SYNC_URL|fetch\(/;
+    const re = /setTimeout\(/g;
+    let m;
+    let count = 0;
+    while ((m = re.exec(src))) {
+      // the body of this timer call: up to the matching close of its argument list
+      let depth = 0;
+      let i = m.index + "setTimeout".length;
+      const start = i;
+      for (; i < src.length; i++) {
+        if (src[i] === "(") depth++;
+        else if (src[i] === ")" && --depth === 0) break;
+      }
+      const body = src.slice(start, i + 1);
+      count++;
+      // The one allowed exception: the deletion-record retry. It is a back-off retry of a FAILED fetch (5 s doubling to 5 min), set
+      // only after a failure, never a repeating poll (existing behavior, unchanged).
+      // The other: the retry of a load whose first full pull FAILED (30 s; it stops as soon as one pull worked).
+      if (/_tombstoneRetryTimer = null|_pullRetryTimer = null/.test(body)) continue;
+      assert.ok(!fetchers.test(body), "a timer reaches the server: " + body.slice(0, 160).replace(/\s+/g, " "));
+    }
+    assert.ok(count > 0, "found the timers (the scan works)");
+    // the drain timer exists only for queued writes (CREDIT4-6)
+    const drain = src.slice(src.indexOf("function _scheduleDrain"), src.indexOf("// --- 2a.2: hydration"));
+    assert.ok(/_queueHasSendable\(\)/.test(drain) && !/_fetchManifestWithTimeout/.test(drain));
+    const vp = fs.readFileSync(path.join(__dirname, "app", "version-push.js"), "utf8");
+    assert.ok(!/fetch\(|XMLHttpRequest|\.netlify/.test(vp), "the socket module calls no Netlify Function");
+    assert.ok(/private: true/.test(vp) && /'realtime:ch-data'/.test(vp), "the data channel is private");
   },
 );
 await t(
@@ -4572,31 +4739,31 @@ await t(
     assert.strictEqual(c.entered.name, 'Saved Name', 'a saved name still wins');
   });
   // ---- 2026-11-02 sync defects (live go-live test v194): poll, stale view after conflict, load-time writes
-  await t('SYNCDEF1 POLL: a visible tab with no focus event sees the other user change within 60 s; a hidden tab makes 0 calls', async () => {
+  await t('SYNCDEF1 NOTICE: a visible tab sees the other user change at once from the notice (no focus event, no timer); a hidden idle tab makes 0 calls', async () => {
     const env = makeEnv();
     const rows = [kvRow('en_budget_a', { n: 1 }, 1)];
     const S = countingServer(rows);
-    const L = load({ mode: 'on', syncHost: true, classify: true, fetchImpl: S.fetchImpl, env });
+    let hook = null;
+    const L = load({ mode: 'on', syncHost: true, classify: true, fetchImpl: S.fetchImpl, env, push: { subscribeData: (o) => (hook = o) } });
     await L.DB.warmCache();
     await L.DB.__t._hydrate();
     L.DB.__t._startBackgroundSync();
+    const m0 = countManifest(S.urls);
     rows[0] = kvRow('en_budget_a', { n: 2 }, 2);
-    await env.advance(65 * 1000);
+    hook.onNotice({ key: 'en_budget_a', version: 2, deleted: false });
     await tick(60);
     assert.deepStrictEqual(L.DB.get('en_budget_a'), { n: 2 }, 'applied without any focus event');
     assert.ok(L.events.some((e) => e.type === 'dbRemoteApplied'), 'the page is told');
-    const m0 = countManifest(S.urls);
     await env.advance(10 * 60 * 1000);
     await tick(30);
-    const per = countManifest(S.urls) - m0;
-    assert.ok(per >= 9 && per <= 10, 'about 1 a minute while visible, got ' + per);
+    assert.strictEqual(countManifest(S.urls) - m0, 0, 'no poll while visible');
     env.setHidden(true);
     await tick(30);
     const h0 = S.urls.length;
     await env.advance(6 * 60 * 60 * 1000);
     await tick(30);
     assert.strictEqual(S.urls.length - h0, 0, 'hidden tab: 0 calls');
-    assert.strictEqual(env.pending(), 0, 'hidden tab: no poll timer pending');
+    assert.strictEqual(env.pending(), 0, 'hidden tab: no timer pending');
   });
   await t('SYNCDEF2 after a same-field conflict is resolved the page is told to redraw (dbRemoteApplied for the key)', async () => {
     const { L, KEY } = await sameFieldConflict();

@@ -17,6 +17,7 @@ const db = { kv: [], kv_history: [], nextId: 1 };
 const jr = (status, body) => ({ ok: status < 300, status, json: async () => body, text: async () => JSON.stringify(body) });
 global.fetch = async (url, opts = {}) => {
   const u = new URL(url);
+  if (u.pathname === '/realtime/v1/api/broadcast') return jr(202, {}); // the change notice (test-realtime-sync.js checks it)
   const table = u.pathname.split('/').pop();
   const m = (opts.method || 'GET').toUpperCase();
   const q = (n) => u.searchParams.get(n);
