@@ -2154,24 +2154,8 @@ function egfxRefresh(projId) {
           const beui = bR12.eui;
           const bType = b.type || p.type || 'K-12 School';
           const cbVal = CBECS_EUI[bType] || CBECS_EUI['Other'] || 52.4;
-          // Compute baseline EUI for this building
-          let bBlEui = 0;
-          let totalBlKbtu = 0,
-            totalBlMoCount = 0;
-          for (const blY of blYears) {
-            const bd = bldgYearData[b.name]?.[blY];
-            if (!bd) continue;
-            const bkwh = bd.kwh.reduce((a, v) => a + v, 0);
-            const bgas = bd.gas.reduce((a, v) => a + v, 0);
-            const bprop = bd.propane ? bd.propane.reduce((a, v) => a + v, 0) : 0;
-            if (bkwh > 0 || bgas > 0 || bprop > 0) {
-              totalBlKbtu += computeKBtu(bkwh, bgas, bprop);
-              for (let mi = 0; mi < 12; mi++) {
-                if (bd.kwh[mi] > 0 || bd.gas[mi] > 0 || (bd.propane && bd.propane[mi] > 0)) totalBlMoCount++;
-              }
-            }
-          }
-          if (totalBlMoCount > 0) bBlEui = ((totalBlKbtu / totalBlMoCount) * 12) / bSqft;
+          // Baseline Site EUI of this building: the one owner, same as the table below and the project header
+          const bBlEui = getProjectBaselineTotals(projId, b.id).eui || 0;
           return { name: b.name, eui: beui, blEui: bBlEui, cbecs: cbVal, type: bType };
         })
         .filter(Boolean);
@@ -2301,24 +2285,8 @@ function egfxRefresh(projId) {
           if (!bR12 || bR12.eui <= 0) return null;
           const latestEui = bR12.eui;
           const latestCostSqft = bR12.costSqft;
-          // Compute baseline EUI for this building (average across all baseline years)
-          let bBlEui = 0;
-          let totalBlKbtu = 0,
-            totalBlMoCount = 0;
-          for (const blY of blYears) {
-            const bd = bldgYearData[b.name]?.[blY];
-            if (!bd) continue;
-            const bkwh = bd.kwh.reduce((a, v) => a + v, 0);
-            const bgas = bd.gas.reduce((a, v) => a + v, 0);
-            const bprop = bd.propane ? bd.propane.reduce((a, v) => a + v, 0) : 0;
-            if (bkwh > 0 || bgas > 0 || bprop > 0) {
-              totalBlKbtu += computeKBtu(bkwh, bgas, bprop);
-              for (let mi = 0; mi < 12; mi++) {
-                if (bd.kwh[mi] > 0 || bd.gas[mi] > 0 || (bd.propane && bd.propane[mi] > 0)) totalBlMoCount++;
-              }
-            }
-          }
-          if (totalBlMoCount > 0) bBlEui = ((totalBlKbtu / totalBlMoCount) * 12) / bSqft;
+          // Baseline Site EUI of this building: the one owner (the same call as the project header, narrowed to this building)
+          const bBlEui = getProjectBaselineTotals(projId, b.id).eui || 0;
           // Percentile estimate: where does the building fall?
           let pctileLabel = '';
           if (pctiles) {

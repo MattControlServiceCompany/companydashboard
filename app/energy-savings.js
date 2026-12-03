@@ -1278,6 +1278,7 @@ function _svProposalMeasuresHtml(projId) {
     )
     .join('');
   const full = S.options.fullScope.total;
+  const fullDone = S.options.fullScope.complete; // the same completeness check the option table uses: an incomplete scope prints a dash, never 0
   const hdr = (t, a) => `<th style="${th};${a || ''}">${t}</th>`;
   const ft = `${td};background:var(--s1);font-weight:700;border-top:2px solid var(--border2)`;
   return `<div class="card" style="flex-shrink:0" id="sv-proposal-measures-${projId}">
@@ -1292,8 +1293,8 @@ function _svProposalMeasuresHtml(projId) {
               <table class="dtbl" id="sv-proposal-list-${projId}"><thead><tr>${hdr('Measure')}${hdr('Building')}${hdr('Compl.', 'text-align:center')}${hdr('Rec.', 'text-align:center')}${hdr('Full', 'text-align:center')}${hdr('Opt.', 'text-align:center')}${hdr('kWh / yr', right)}${hdr('Therms / yr', right)}${hdr('$ likely / yr', right)}${hdr('Source')}</tr></thead>
               <tbody>${measureRows}</tbody>
               <tfoot><tr><td colspan="6" style="${ft}">Total, Full Scope (each end use once)</td>
-                <td style="${ft};${right}">${num(full.kwh.likely)}</td><td style="${ft};${right}">${num(full.therms.likely)}</td>
-                <td style="${ft};${right}">${usd(psRound100(full.usd.likely))}</td><td style="${ft}"></td></tr></tfoot></table>
+                <td style="${ft};${right}">${fullDone ? num(full.kwh.likely) : '—'}</td><td style="${ft};${right}">${fullDone ? num(full.therms.likely) : '—'}</td>
+                <td style="${ft};${right}">${fullDone ? usd(psRound100(full.usd.likely)) : '—'}</td><td style="${ft}"></td></tr></tfoot></table>
             </div>
           </div>
         </div>`;

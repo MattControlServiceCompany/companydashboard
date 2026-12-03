@@ -906,10 +906,10 @@ function getBaselineEligibleBldgs(pid) {
 // annualized over the distinct baseline months by computeBaselineEUI, over the same buildings' sqft.
 // getProjectBaselineMeters(pid) - the meters getProjectBaselineTotals adds up, as [{b, m}]: included meters of the
 // baseline-eligible buildings with a calculated commodity. The Baseline calculation view (app/baseline-calc-view.js) lists the same meters.
-function getProjectBaselineMeters(pid) {
+function getProjectBaselineMeters(pid, bid) {
   const out = [];
   getBaselineEligibleBldgs(pid).forEach((b) =>
-    (b.meters || []).forEach((m) => {
+    (bid != null && b.id !== bid ? [] : b.meters || []).forEach((m) => {
       if (isBaselineExcluded(pid, m.id)) return;
       if (!isCalcCommodity(pid, m.commodity)) return;
       out.push({ b, m });
@@ -917,12 +917,13 @@ function getProjectBaselineMeters(pid) {
   );
   return out;
 }
-function getProjectBaselineTotals(pid) {
-  const bldgs = getBaselineEligibleBldgs(pid);
+// getProjectBaselineTotals(pid, bid) - with a building id it returns the same totals for that one building (Energy Graphics Benchmarking row).
+function getProjectBaselineTotals(pid, bid) {
+  const bldgs = getBaselineEligibleBldgs(pid).filter((b) => bid == null || b.id === bid);
   const sqft = bldgs.reduce((s, b) => s + parseInt(b.sqft || 0), 0);
   const out = { sqft, cost: 0, kwh: 0, therms: 0, gallons: 0, monthCount: 0, kBtu: 0, eui: 0 };
   const monthSet = new Set();
-  getProjectBaselineMeters(pid).forEach(({ b, m }) => {
+  getProjectBaselineMeters(pid, bid).forEach(({ b, m }) => {
     const bl = m.baseline;
     if (bl && bl.months) bl.months.forEach((ym) => monthSet.add(ym));
     const bills = (m.bills || []).slice().sort((a, c) => _parseISO(a.start) - _parseISO(c.start));
@@ -2152,13 +2153,17 @@ function renderUDProjAggPanel(content) {
     const eui = totalSqft > 0 ? annKbtu / totalSqft : 0;
     const tdS = (color = 'var(--text)') =>
       `padding:6px 10px;text-align:right;font-family:var(--mono);font-size:12px;color:${color};border:1px solid var(--border);white-space:nowrap`;
+    // Month rows use the same commodities as the Annual row: a project with a propane meter gets Propane gal/$ columns (D-04).
+    const _hasPropane = allMeters.some((x) => x.m.commodity === 'Propane');
     const rows = MN.map((mn, mo) => {
       const e = elecByMo[mo],
-        g = gasByMo[mo];
+        g = gasByMo[mo],
+        pr = propaneByMo[mo];
       return `<tr><td style="padding:6px 10px;font-size:12px;font-weight:600;border:1px solid var(--border);background:var(--s2)">${mn}</td>
               <td style="${tdS('var(--em2)')}">${$n(e.kwh, 0)}</td><td style="${tdS()}">${$f(e.totalCost, 2)}</td>
               <td style="${tdS('var(--warn)')}">${$n(g.therms, 0)}</td><td style="${tdS()}">${$f(g.cost, 2)}</td>
-              <td style="${tdS('var(--em)')}">${$f(e.totalCost + g.cost, 2)}</td></tr>`;
+              ${_hasPropane ? `<td style="${tdS('var(--violet)')}">${$n(pr.gallons, 0)}</td><td style="${tdS()}">${$f(pr.cost, 2)}</td>` : ''}
+              <td style="${tdS('var(--em)')}">${$f(e.totalCost + g.cost + pr.cost, 2)}</td></tr>`;
     }).join('');
 
     // All Buildings — every building in the project, including buildings with no
@@ -2202,12 +2207,13 @@ function renderUDProjAggPanel(content) {
             <div style="padding:10px 18px 0">${renderBaselineChangeNotice(_udBlChangedMeters(udSelProjId, null))}${renderBaselineCalcEntry(udSelProjId, null, null)}</div>
             <div style="overflow-x:auto"><table style="border-collapse:collapse;width:100%;font-size:12px">
               <thead><tr style="background:var(--s1)"><th style="${thS};text-align:left">Month</th>
-                <th style="${thS}">kWh</th><th style="${thS}">Elec $</th><th style="${thS}">Therms</th><th style="${thS}">Gas $</th><th style="${thS}">Total $</th></tr></thead>
+                <th style="${thS}">kWh</th><th style="${thS}">Elec $</th><th style="${thS}">Therms</th><th style="${thS}">Gas $</th>${_hasPropane ? `<th style="${thS}">Propane gal</th><th style="${thS}">Propane $</th>` : ''}<th style="${thS}">Total $</th></tr></thead>
               <tbody>${rows}</tbody>
               <tfoot><tr style="background:var(--s1)">
                 <td style="padding:6px 10px;font-size:12px;font-weight:700;border:1px solid var(--border)">Annual</td>
                 <td style="${tdS('var(--em2)')};font-weight:700">${$n(annKwh)}</td><td style="${tdS()};font-weight:700">${$f(annElecCost, 2)}</td>
                 <td style="${tdS('var(--warn)')};font-weight:700">${$n(annTherms)}</td><td style="${tdS()};font-weight:700">${$f(annGasCost, 2)}</td>
+                ${_hasPropane ? `<td style="${tdS('var(--violet)')};font-weight:700">${$n(annPropGal)}</td><td style="${tdS()};font-weight:700">${$f(annPropCost, 2)}</td>` : ''}
                 <td style="${tdS('var(--em)')};font-weight:700">${$f(annTotal, 2)}</td>
               </tr></tfoot>
             </table></div>
@@ -8420,7 +8426,7 @@ function renderBuildingStatsPane(pane, b) {
           .bbd-summary{background:#0d1525;border:1px solid rgba(255,255,255,0.12);border-radius:9px;padding:12px 16px;margin-bottom:14px;display:flex;flex-wrap:wrap;gap:0;row-gap:10px}
           .bbd-sum-cell{display:flex;flex-direction:column;gap:3px;padding:8px 14px;border-right:1px solid rgba(255,255,255,0.07);flex:1;min-width:90px}
           .bbd-sum-cell:last-child{border-right:none}
-          .bbd-sum-lbl{font-size:9.5px;color:#ffffff;text-transform:uppercase;letter-spacing:.5px;font-weight:700;white-space:nowrap}
+          .bbd-sum-lbl{font-size:9.5px;color:#ffffff;text-transform:uppercase;letter-spacing:.5px;font-weight:700;white-space:normal;overflow-wrap:break-word}
           .bbd-sum-val{font-size:15px;font-weight:800;color:#ffffff;font-family:var(--mono);line-height:1.1}
           .bbd-sum-val.c-blue{color:#60b8ff}
           .bbd-sum-val.c-orange{color:#ffb040}
@@ -9046,7 +9052,7 @@ function renderMeterDataPane(pane, m, bills, incl) {
             .bbd-summary{background:#0d1525;border:1px solid rgba(255,255,255,0.12);border-radius:9px;padding:12px 16px;margin-bottom:14px;display:flex;flex-wrap:wrap;gap:0;row-gap:10px}
             .bbd-sum-cell{display:flex;flex-direction:column;gap:3px;padding:8px 14px;border-right:1px solid rgba(255,255,255,0.07);flex:1;min-width:90px}
             .bbd-sum-cell:last-child{border-right:none}
-            .bbd-sum-lbl{font-size:9.5px;color:var(--mdd-lbl-color,#8ab0d0);text-transform:uppercase;letter-spacing:.5px;font-weight:700;white-space:nowrap}
+            .bbd-sum-lbl{font-size:9.5px;color:var(--mdd-lbl-color,#8ab0d0);text-transform:uppercase;letter-spacing:.5px;font-weight:700;white-space:normal;overflow-wrap:break-word}
             .bbd-sum-val{font-size:15px;font-weight:800;color:#ffffff;font-family:var(--mono);line-height:1.1}
             .bbd-sum-val.c-blue{color:#60b8ff} .bbd-sum-val.c-orange{color:#ffb040}
             .bbd-sum-val.c-green{color:#40e8a0} .bbd-sum-val.c-violet{color:#b090ff}
@@ -10417,6 +10423,11 @@ function renderBldgSavProjPane(pane, b) {
 // The ONE reader of a building's Savings Projection settings: the stored values
 // with the pane's defaults filled in. The pane, bpRecalc (projected spend) and
 // the savings-% fallbacks all read through it; nothing is saved just to read.
+// _udRoundEsc(v) - an escalation %/year at the precision the input allows (step 0.1): 3.5000000000000004 reads and saves as 3.5.
+function _udRoundEsc(v) {
+  const n = parseFloat(v);
+  return isFinite(n) ? Math.round(n * 10) / 10 : n;
+}
 function getBspCfg(b, proj) {
   const cfg = DB.get('bldgsavproj_cfg_' + (b.id || b.name), {});
   const projMeta = proj || projects.find((p) => p.id === udSelProjId);
@@ -10424,7 +10435,7 @@ function getBspCfg(b, proj) {
     savingsPct: cfg.savingsPct ?? 11,
     clientPct: cfg.clientPct ?? 5,
     years: cfg.years ?? 3,
-    escPct: cfg._customEsc ? cfg.escPct : (projMeta?.escalation ?? cfg.escPct ?? 3),
+    escPct: _udRoundEsc(cfg._customEsc ? cfg.escPct : (projMeta?.escalation ?? cfg.escPct ?? 3)),
     view: cfg.view ?? 'monthly',
   };
 }
@@ -10452,7 +10463,7 @@ function bspSave() {
   const b = _bspPane && _bspPane.b;
   if (!b) return;
   const storeKey = 'bldgsavproj_cfg_' + (b.id || b.name);
-  const escPctIn = parseFloat(document.getElementById('bsp-escpct').value ?? 0);
+  const escPctIn = _udRoundEsc(document.getElementById('bsp-escpct').value ?? 0); // the rounded value is what is stored
   const _projEsc = projects.find((p) => p.id === _bspPane.projId)?.escalation ?? 3;
   const cfg = Object.assign({}, DB.get(storeKey, {}), {
     savingsPct: parseFloat(document.getElementById('bsp-savpct').value ?? 0),

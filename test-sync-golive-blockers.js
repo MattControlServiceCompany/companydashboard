@@ -2012,7 +2012,7 @@ const ok = (body) => ({ ok: true, status: 200, json: async () => body });
         'DB',
         'projects',
         'udSelProjId',
-        fnFrom('utility-data.js', 'getBspCfg') + '; return getBspCfg;',
+        fnFrom('utility-data.js', '_udRoundEsc') + fnFrom('utility-data.js', 'getBspCfg') + '; return getBspCfg;',
       )({ get: () => stored }, [], null);
     assert.strictEqual(make({ savingsPct: 0 })({ id: 'b' }).savingsPct, 0, 'real 0 stays 0');
     assert.strictEqual(make({})({ id: 'b' }).savingsPct, 11, 'never set: the pane default');

@@ -793,7 +793,8 @@ function _buildBaselineDataHtml(b, projId, opts) {
             <span style="font-size:11px;color:var(--text3);margin-left:auto">${sqft ? Number(sqft).toLocaleString() + ' sq ft' : 'No sq ft set'}</span>
           </div>
           <div style="overflow-x:auto">
-            <table class="dtbl" style="min-width:900px;font-size:12px">
+            ${rpt ? '' : '<style>.bd-site-tbl th,.bd-site-tbl td{padding-left:9px;padding-right:9px}</style>'}
+            <table class="dtbl${rpt ? '' : ' bd-site-tbl'}" style="min-width:900px;font-size:12px">
               <thead>
                 <tr>
                   <th style="width:80px">Month</th>
