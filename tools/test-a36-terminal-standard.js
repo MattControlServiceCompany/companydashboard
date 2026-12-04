@@ -120,7 +120,7 @@ const ok = (c, m) => {
       'Impact holds one expert sentence per feature, in table order'
     );
     ok(
-      r.t && !/The audit read/.test(r.t.impact) && /reset[^.]*\. The audit recommends upgrading the terminal unit programs of the library to the Control Service Company standard terminal unit sequence\.$/.test(r.t.impact),
+      r.t && !/The audit read/.test(r.t.impact) && /reset[^.]*\. (?:The audit did not read the other \d+ programs?\. )?The audit recommends upgrading the terminal unit programs of the library to the Control Service Company standard terminal unit sequence\.$/.test(r.t.impact),
       'Impact ends with the extent of the reading and the recommendation: ' + (r.t && r.t.impact.slice(-260))
     );
     ok(r.t && r.t.key === 'terminalStandard' && r.t.effect === 'Terminal unit control' && r.t.category === 'vav' && r.t.groupLabel === 'Zone terminal units', 'key, effect, equipment type and group of the opportunity'); // (Matt 2026-11-22 3f54bb50) Effect is a short phrase
