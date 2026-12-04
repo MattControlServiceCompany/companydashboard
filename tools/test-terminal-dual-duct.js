@@ -17,5 +17,10 @@ const two = emTerminalConfig(pts(COPIES.concat(['Air Flow', 'Hot Deck Flow Contr
 ok(!one.dualDuct, 'one flow control + air source deck copies only: not dual duct');
 ok(two.dualDuct && two.deckSensors === 2, 'hot and cold deck flow controls: dual duct, 2 deck sensors');
 ok(emTerminalConfig(pts(['HD Damper', 'CD Damper', 'Zone Temp'])).dualDuct, 'own HD and CD points: dual duct');
+// One flow control that also reads the cold deck airflow (2026-12-04): the report must not say "a single flow sensor for both decks".
+const readsCold = emTerminalConfig(pts(['Air Flow', 'Cold Deck Air Flow', 'Flow Control / Flow Input', 'HD Air Source Mode', 'CD Air Source Mode']));
+ok(readsCold.deckSensors === 1 && readsCold.deckFlowReads.join() === 'cold', 'one flow control + Cold Deck Air Flow: deckFlowReads = cold');
+ok(one.deckFlowReads.length === 0, 'one flow control, no deck reading: deckFlowReads empty');
+ok(emTerminalConfig(pts(['Cold Deck Air Flow Setpoint', 'Flow Control / Flow Input'])).deckFlowReads.length === 0, 'a deck airflow SETPOINT is not a reading');
 console.log(fail ? 'FAILED ' + fail : 'ALL PASS');
 process.exit(fail ? 1 : 0);

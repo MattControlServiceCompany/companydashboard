@@ -29726,7 +29726,13 @@ function _a36DetControlSentences(g, f, params, proof) {
       add((total === 1 ? 'The terminal unit' : 'Each terminal unit') + ' is a dual-duct unit: it receives a warm air stream from the hot deck and a cool air stream from the cold deck of the air handler, and it blends the two to maintain the temperature of its room.', 'config');
       _a36DetFactSentences(
         tcfg.map(function (c) {
-          return c.deckSensors === 2 ? 'has a flow sensor on each deck, which measures the hot deck airflow and the cold deck airflow separately' : c.deckSensors === 1 ? 'has a single flow sensor for both decks' : '';
+          // Only what the points show (2026-12-04): one flow control loop may still read the airflow of one deck on its own.
+          if (c.deckSensors === 2) return 'has a flow sensor on each deck, which measures the hot deck airflow and the cold deck airflow separately';
+          if (c.deckSensors !== 1) return '';
+          var reads = c.deckFlowReads || [];
+          return reads.length
+            ? 'has one airflow control loop, and measures its total airflow and its ' + reads.join(' deck and ') + ' deck airflow'
+            : 'has one airflow control loop for both decks';
         }),
         { one: 'The terminal unit', each: 'Each terminal unit' },
         'terminal unit',

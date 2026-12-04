@@ -22486,6 +22486,29 @@ function emValidateUnitOpportunities(equipRow, compliance) {
 // concluded from the absence of a plant). A plant is a row of category chwp / hwp, or a row that emPlantCategoryByName calls one. The
 // result is kept per row-lookup map (_emRowByIdCache), which emLoadMatrix rebuilds with the data.
 var _emPlantCache = typeof WeakMap === 'function' ? new WeakMap() : null;
+// emCo2LinkedRow(equipRow) - the CO2 reading of this unit that the BAS keeps on a row of its own in the same building: a row whose name starts
+// with this unit's tag (the last "|" part of its name, such as "VRF-02") and names CO2, with a measured CO2 point (not a limit, setpoint or alarm).
+// Returns { pointName, rowName } or null. The one owner of this link (compliance coverage reads it; 2026-12-04).
+function emCo2LinkedRow(equipRow) {
+  var name = String((equipRow && equipRow.equipName) || '');
+  var tag = name.split('|').pop().trim();
+  if (!/^[a-z]{1,5}-?\d+[a-z]?$/i.test(tag)) return null;
+  var map = _emRowMapOf(equipRow);
+  if (!map) return null;
+  var startsWithTag = new RegExp('^' + tag.replace(/[-]/g, '\\-') + '\\s', 'i');
+  for (var rid in map) {
+    var other = map[rid];
+    if (!other || other.id === equipRow.id || (other.building || '') !== (equipRow.building || '')) continue;
+    var otherName = String(other.equipName || '').trim();
+    if (!startsWithTag.test(otherName) || !/\bco2\b|carbon dioxide/i.test(otherName)) continue;
+    var otherRaw = other.pointsRaw || other.points || {};
+    for (var nm in otherRaw) {
+      if (/\b(max|min|high|low|limit|set ?point|alarm)\b/i.test(nm) || emIsLimitName(nm)) continue;
+      if (emClassifyPoint(nm, otherRaw[nm]).measure === 'co2') return { pointName: nm, rowName: otherName };
+    }
+  }
+  return null;
+}
 // The row-lookup map (row id -> row) of the project that holds the row, or null when the row is not in a loaded matrix.
 function _emRowMapOf(equipRow) {
   if (!equipRow || equipRow.id == null) return null;
@@ -22966,7 +22989,7 @@ function emAirConfig(points) {
   return out;
 }
 // Zone terminal configuration (System Description, 2026-11-17) from the stored points { name: value }: { dualDuct (_emCfgDualDuct),
-// deckSensors: 2 (a flow control on the hot deck and one on the cold deck) | 1 (one flow control for both decks) | 0, requests: { air, heat, cool }
+// deckSensors: 2 (a flow control on the hot deck and one on the cold deck) | 1 (one flow control for both decks) | 0, deckFlowReads: ['hot'|'cold'] (the decks with their own airflow reading), requests: { air, heat, cool }
 // (the terminal's own request points to its air source), heating: emTerminalHeating(names), electricReheat: emElectricReheat(names),
 // perimeterHeat: a baseboard, perimeter, radiation or fin-tube heat point of its own (enable, valve, command or status) }.
 // The one detector of perimeter heat (report sentences and the representative-unit pick read this field, never the point names).
@@ -22988,6 +23011,17 @@ function emTerminalConfig(points) {
       return !/^air\s*source\b/i.test(e.name);
     })),
     deckSensors: both ? 2 : has(/^flow\s*control\b/i) ? 1 : 0,
+    // The decks with an airflow reading of their own ("Cold Deck Air Flow", "CD Air Flow"): one flow control can still read one deck (2026-12-04).
+    deckFlowReads: [
+      ['hot', /^(?:hot\s*deck|hd)\s*air\s*flow$/i],
+      ['cold', /^(?:cold\s*deck|cd)\s*air\s*flow$/i],
+    ]
+      .filter(function (deck) {
+        return has(deck[1]);
+      })
+      .map(function (deck) {
+        return deck[0];
+      }),
     requests: { air: has(/i\s*need\s*air\s*request/i), heat: has(/heat\s*request/i), cool: has(/cool\s*request/i) },
     heating: emTerminalHeating(names),
     electricReheat: emElectricReheat(names),
@@ -23465,6 +23499,25 @@ function emComputeCompliance(equipRow, configFlags, customMappings) {
   }
 
   emFillCategoriesByParts(catDefs, rawNames, equipRow.pointsRaw, coveredKeys, category);
+
+  // A CO2 sensor of the unit that the BAS keeps on its own row ("VRF-02 CO2 Monitoring" for "Reading 101 | VRF-02") covers the unit (2026-12-04).
+  if (!coveredKeys.co2) {
+    var co2Def = (catDefs || []).filter(function (def) {
+      return def.key === 'co2';
+    })[0];
+    var linkedCo2 = co2Def ? emCo2LinkedRow(equipRow) : null;
+    if (linkedCo2) {
+      coveredKeys.co2 = {
+        categoryKey: 'co2',
+        categoryLabel: co2Def.label,
+        matchTier: 3,
+        confidence: 'high',
+        auditRelevant: true,
+        rawName: linkedCo2.pointName + ' (' + linkedCo2.rowName + ')',
+        required: co2Def.required,
+      };
+    }
+  }
 
   // Build covered list
   for (var ck in coveredKeys) {
