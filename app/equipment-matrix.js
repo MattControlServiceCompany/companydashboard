@@ -1357,7 +1357,7 @@ var EM_POINT_MAP = [
     patterns: [/air source supply\b/i, /primary air.*supply temp/i, /air source duct/i],
     negativePatterns: [/setpoint|set\s?point|request|min|max/i, /\b(heat|cool|hot|chilled|static)\b/i],
     types: ['AI'],
-    cats: ['zone', 'vav', 'fpb', 'ahu', 'ddvav'],
+    cats: ['zone', 'vav', 'fpb', 'ahu', 'ddvav', 'fcu'], // 2026-12-04: fcu added (the AHU supply temperature copied to a fan coil)
   },
   // Phase 2 (2026-11-13): the AHU duct static pressure that the air source copies to every zone box. A zone copy, never the zone's
   // own point: it has no audit key (compliance: airSourceDuctStatic, non-audit) and it must never map to the AHU column ductStaticPressure.
@@ -3485,6 +3485,8 @@ function emMapPointToColumn(pointName, pointType, equipCategory) {
     if (equipCategory && mapping.cats && !mapping.global && mapping.cats.indexOf(equipCategory) === -1) continue;
     for (var p = 0; p < mapping.patterns.length; p++) {
       if (mapping.patterns[p].test(matchName)) {
+        // 2026-12-04: an alarm flag, a setpoint or a command is not the reading this column reports (see _emRoleVeto).
+        if (_emRoleVeto(matchName, mapping)) break;
         // If this column has negative guards, reject names that match any of them.
         // Prevents alarm/status point names from mapping to live-reading columns
         // (e.g. "High Zone Temperature" must not map to zoneAirTemp).
@@ -16184,9 +16186,9 @@ var EM_POINT_CATEGORIES = {
       nonAshrae: true,
       required: false,
       auditRelevant: false,
-      aliases: ['zone humidity', 'high zone humidity', 'low zone humidity', 'zone humidity ani'],
+      // 2026-12-04: "High Zone Humidity" and "Low Zone Humidity" are alarm flags, not the zone humidity reading: removed from this monitor.
+      aliases: ['zone humidity', 'zone humidity ani'],
       patterns: [
-        /^(High|Low)\s+Zone\s+Humidity\b/i, // High/Low Zone Humidity
         /^Zone\s+Humidity(\s+ANI)?\s*$/i, // Zone Humidity, Zone Humidity ANI
       ],
     },
@@ -16203,7 +16205,7 @@ var EM_POINT_CATEGORIES = {
       patterns: [
         /^Air\s+Flow\s+\d+\b/i, // Air Flow 1-8 (50+50+50+50+15+15+15+15 rows)
         /\bAir\s+(Total\s+)?CFM\b/i, // Outside/Return/Supply Air CFM variants (many)
-        /^Low\s+Outdoor\s+Airflow\b/i, // Low Outdoor Airflow (16 rows)
+        // 2026-12-04: "Low Outdoor Airflow" is an alarm flag, not an airflow reading: removed from this monitor.
         /^(Exhaust)\s+Air\s+(CFM|FPM)\b/i, // Exhaust Air CFM/FPM (fan 1/2, total)
         /^Ra\s+Cfm\b/i, // Ra Cfm (informal return air CFM label, 4 rows)
         /^Outside\s+Air\s+cfm\b/, // Outside Air cfm (lowercase variant, 3 rows)
@@ -17676,7 +17678,8 @@ var EM_POINT_CATEGORIES = {
       required: false,
       auditRelevant: false,
       ownTypeOnly: true,
-      patterns: [/^Supply\s+Temperature\s*$/i],
+      // 2026-12-04: also "Supply Air Temperature" and "Supply Air Temperature ANI" (the box's own supply temperature).
+      patterns: [/^Supply\s+(?:Air\s+)?Temp(?:erature)?(?:\s+ANI)?\s*$/i],
       aliases: [],
     },
     {
@@ -18063,6 +18066,8 @@ var EM_POINT_CATEGORIES = {
     },
     {
       key: 'boilerEnable',
+      // 2026-12-04: "Boiler 1 Isolation Valve Enable" is the isolation valve command (hwIsoValveCmd), not the boiler enable.
+      negativeGuards: [/\bis(?:o|olation)\s+valve\b/i],
       label: 'Boiler Enable Command',
       required: true,
       ashrae36Name: 'Boiler Enable Command',
@@ -18695,6 +18700,8 @@ var EM_POINT_CATEGORIES = {
     },
     {
       key: 'chwSetpoint',
+      // 2026-12-04: a loop differential pressure setpoint ("Chilled Water Loop DP Set Point") is not the supply temperature setpoint.
+      negativeGuards: [/\b(?:dp|diff\w*|pressure)\b/i],
       label: 'Chilled Water Supply Temperature Setpoint',
       required: true,
       ashrae36Name: 'Chiller CHW Supply Temperature Setpoint',
@@ -19470,6 +19477,18 @@ var EM_POINT_CATEGORIES = {
         /^Return\s+Air\s+Temperature\s+ANI\b/i, // Return Air Temperature ANI (fcu, 54 rows)
         /^Return\s+Temperature\s*$/i, // Return Temperature (fcu, 35 rows)
       ],
+    },
+    {
+      // 2026-12-04: the fan coil's own supply air temperature ("Supply Temperature", "Supply Air Temperature", "... ANI"): a monitor, not scored
+      // (the fan coil has no supply air temperature audit key, like fcuReturnTemp). "Air Source Supply Temp" is the AHU copy and stays the column airSourceSupplyTemp.
+      key: 'fcuSupplyTemp',
+      negativeGuards: [/\b(deck|air\s+source|source)\b/i],
+      label: 'Fan Coil Unit Supply Air Temperature (Monitor)',
+      nonAshrae: true,
+      required: false,
+      auditRelevant: false,
+      aliases: [],
+      patterns: [/^Supply\s+(?:Air\s+)?Temp(?:erature)?(?:\s+ANI)?\s*$/i],
     },
     {
       // Supply Fan Amps on FCU rows. GUARD: sfAmps (Bucket-A) in ahu context.
@@ -20785,6 +20804,13 @@ var EM_ZONE_NONAUDIT_CATEGORIES = [
     label: 'Valve Flow Adjust',
     patterns: [/^Heating\s+Valve\s+Flow\s+Adjust\b/i],
   },
+  // 2026-12-04: "Heating SCR" is the electric reheat output (a silicon controlled rectifier). It is not the hot water reheat valve command (reheatValve):
+  // mapping it there would also change the sentence "The reheat valve modulates" for a box with electric heat.
+  {
+    key: 'electricReheatOutput',
+    label: 'Electric Reheat Output (SCR)',
+    patterns: [/^Heating\s+SCR\s*$/i],
+  },
 ];
 ['vav', 'fpb', 'ddvav', 'fcu', 'heater', 'zone'].forEach(function (_zt) {
   EM_ZONE_NONAUDIT_CATEGORIES.forEach(function (_zc) {
@@ -20934,6 +20960,21 @@ EM_POINT_CATEGORIES.mau = [
     aliases: ['alarm relay active', 'alarm reset bno', 'any alarm active output', 'serious alarm active output'],
   },
 ];
+
+// 2026-12-04: the "Schedule" point of a unit (the BAS schedule object that starts it) is the same non-audit category on the air handlers, rooftop units
+// (rtu shares the ahu list), dedicated outside air units, makeup air units and the hot water and chilled water plants as on the zone terminals above.
+['ahu', 'doas', 'mau', 'hwp', 'chwp'].forEach(function (_scheduleType) {
+  EM_POINT_CATEGORIES[_scheduleType].push({
+    key: 'scheduleObject',
+    label: 'Schedule Object',
+    nonAshrae: true,
+    required: false,
+    auditRelevant: false,
+    ownTypeOnly: true,
+    aliases: [],
+    patterns: [/^Schedule\s*$/i],
+  });
+});
 
 /* ── Step 2: New EM_POINT_CATEGORIES blocks for non-HVAC equipment types ────
    2026-06-29: Added to give points from lighting/fire/elevator/etc. programs
@@ -21983,26 +22024,69 @@ var _EM_COMMAND_CAT_KEY = /(Cmd|Command)$/;
 /* 2026-11-13: an alarm-limit name ("Low Supply Air Temperature", "High Zone Temperature") is never a sensor.
    Tier 2b (alias subset) skips a category when the name carries high, low, alarm or limit and the
    category itself has no such word in its label, ASHRAE name, aliases or patterns. Categories about limits keep matching. */
-var _EM_ALARM_LIMIT_WORDS = ['high', 'low', 'alarm', 'alarms', 'limit', 'limits'];
+var _EM_ALARM_LIMIT_WORDS = ['high', 'low', 'alarm', 'alarms', 'limit', 'limits', 'invalid', 'safety'];
+var _EM_ALARM_LIMIT_WORD_RES = _EM_ALARM_LIMIT_WORDS.map(function (word) {
+  return new RegExp('\\b' + word + '\\b', 'i');
+});
+var _EM_ALARM_LIMIT_QUICK = new RegExp('\\b(?:' + _EM_ALARM_LIMIT_WORDS.join('|') + ')\\b', 'i');
+// The words a category (or an EM_POINT_MAP column) uses for itself: label, ASHRAE name, aliases, pattern sources. Cached per entry.
+var _emEntryVocabCache = new Map();
+function _emEntryVocab(entry) {
+  var vocab = _emEntryVocabCache.get(entry);
+  if (vocab === undefined) {
+    var words = [entry.label, entry.ashrae36Name].concat(entry.aliases || []);
+    (entry.patterns || []).forEach(function (p) {
+      words.push(p.source);
+    });
+    vocab = words.join(' | ');
+    _emEntryVocabCache.set(entry, vocab);
+  }
+  return vocab;
+}
 function _emAlarmLimitVeto(rawName, cat) {
-  var vocab = null;
+  if (!_EM_ALARM_LIMIT_QUICK.test(rawName)) return false;
   rawName = rawName.replace(/\b(high|low)\s+(speed|enable|stage)\b/gi, ' ');
-  for (var wi = 0; wi < _EM_ALARM_LIMIT_WORDS.length; wi++) {
-    var wre = new RegExp('\\b' + _EM_ALARM_LIMIT_WORDS[wi] + '\\b', 'i');
+  for (var wi = 0; wi < _EM_ALARM_LIMIT_WORD_RES.length; wi++) {
+    var wre = _EM_ALARM_LIMIT_WORD_RES[wi];
     if (!wre.test(rawName)) continue;
-    if (vocab === null) {
-      vocab = [cat.label, cat.ashrae36Name].concat(cat.aliases || []);
-      (cat.patterns || []).forEach(function (p) {
-        vocab.push(p.source);
-      });
-      vocab = vocab.join(' | ');
-    }
-    if (!wre.test(vocab)) return true;
+    if (!wre.test(_emEntryVocab(cat))) return true;
   }
   return false;
 }
 
-var _EM_FEEDBACK_NAME = /\b(fault(ed|s)?|alarm(s|ed)?|fail(ed|ure|ures|s)?|status|diagnostics?|trip(ped)?|amps?|amperage|volts?|voltage|current|bypass\s+(initiated|active|mode))\b/i;
+/* 2026-12-04: an alarm flag, a setpoint and a command are never a measured reading, and a command is never a status.
+   _emRoleVeto(rawName, entry, tier2b) is the one check for a category (emNormalizePointInner, tiers 2b and 3) and for an EM_POINT_MAP column (emMapPointToColumn):
+   - an alarm or limit name (high, low, alarm, limit, invalid, safety) is vetoed for an entry that is a reading ("Low Primary Air Flow", "... Sensor Invalid",
+     "Supply Fan Positive Duct Static Safety"). A category about status, filters or freeze protection keeps its alarm names ("High Filter Pressure Drop").
+     Tier 2b (alias subset) keeps its older rule: every category without the word in its own vocabulary is vetoed.
+   - a setpoint name ("Building Static PID / Setpoint", "Economizer OA Temperature Setpoint") is vetoed for an entry that is a reading.
+   - a command or enable name ("Net Outside Air Temp Cmd", "Fan Speed Command ANO", "Boiler Isolation Valve Enable") is vetoed for an entry that is a reading or a status,
+     unless the name also says status, feedback or proof.
+   A reading entry has a label that names a measured quantity and no setpoint, command, limit, request or similar word. A status entry has "status" in its label. */
+var _EM_SETPOINT_NAME = /\bset\s?-?point\b|\bsetpt\b/i;
+var _EM_COMMAND_NAME = /\b(?:cmd|command|enable)\b/i;
+var _EM_STATUS_NAME = /\b(?:status|feedback|fdbk|proof|state)\b/i;
+var _EM_READING_LABEL = /\b(?:temperature|temp|humidity|pressure|static|airflow|flow|dewpoint|enthalpy|co2)\b/i;
+var _EM_STATUS_LABEL = /\bstatus\b/i;
+var _EM_NOT_READING_LABEL = /\b(?:set\s?point|setpt|sp|reset|adjust|limit|alarms?|request|enable|command|cmd|signal|output|config\w*)\b/i;
+function _emEntryKind(entry) {
+  var label = String(entry.label || '') + ' ' + String(entry.ashrae36Name || '');
+  if (_EM_NOT_READING_LABEL.test(label)) return '';
+  if (_EM_READING_LABEL.test(label)) return 'reading';
+  return _EM_STATUS_LABEL.test(label) ? 'status' : '';
+}
+function _emRoleVeto(rawName, entry, tier2b) {
+  if (tier2b && _emAlarmLimitVeto(rawName, entry)) return true;
+  var alarmName = !tier2b && _EM_ALARM_LIMIT_QUICK.test(rawName);
+  var setpointName = _EM_SETPOINT_NAME.test(rawName);
+  var commandName = !setpointName && _EM_COMMAND_NAME.test(rawName) && !_EM_STATUS_NAME.test(rawName);
+  if (!alarmName && !setpointName && !commandName) return false;
+  var kind = _emEntryKind(entry);
+  if (kind === 'reading') return setpointName || commandName || _emAlarmLimitVeto(rawName, entry);
+  return kind === 'status' && commandName;
+}
+
+var _EM_FEEDBACK_NAME = /\b(fault(ed|s)?|alarm(s|ed)?|fail(ed|ure|ures|s)?|status|feedback|fdbk|diagnostics?|trip(ped)?|amps?|amperage|volts?|voltage|current|bypass\s+(initiated|active|mode))\b/i;
 
 function emNormalizePointInner(rawName, equipCategory) {
   // ── Phase D compliance firewall ───────────────────────────────────────
@@ -22143,7 +22227,7 @@ function emNormalizePointInner(rawName, equipCategory) {
           return nameTokens.indexOf(tok) !== -1;
         });
         if (!allPresent) continue;
-        if (_emAlarmLimitVeto(rawName, cat)) continue;
+        if (_emRoleVeto(rawName, cat, true)) continue;
         // Step 3: contradicting-word veto
         var vetoed = false;
         for (var vp = 0; vp < _EM_CONTRADICTING_PAIRS.length; vp++) {
@@ -22178,6 +22262,8 @@ function emNormalizePointInner(rawName, equipCategory) {
     }
 
     // ── Tier 3: Regex pattern match ──────────────────────────────────
+    // 2026-12-04: an alarm flag, a setpoint or a command is not the reading or status this category reports (see _emRoleVeto).
+    if (_emRoleVeto(rawName, cat)) continue;
     var patterns = cat.patterns || [];
     for (var pi = 0; pi < patterns.length; pi++) {
       if (patterns[pi].test(rawName)) {
@@ -23429,8 +23515,9 @@ var EM_KEY_PARTS = {
   sfSpeedCmd: { m: ['speed', 'command'], s: ['supplyFan'], role: ['command', 'unspecified'] },
   sfEnable: { m: ['enable'], s: ['supplyFan'] },
   fanStatus: { m: ['status', 'amps'], s: ['exhaustFan', 'supplyFan'] },
-  raDampCmd: { m: ['position', 'command'], s: ['raDamper'] },
-  oaDampCmd: { m: ['position', 'command'], s: ['oaDamper'] },
+  // role: a damper feedback point ("Economizer Damper Feedback") is the measured position, not the command (2026-12-04).
+  raDampCmd: { m: ['position', 'command'], s: ['raDamper'], role: ['command', 'unspecified'] },
+  oaDampCmd: { m: ['position', 'command'], s: ['oaDamper'], role: ['command', 'unspecified'] },
   htgValve: { m: ['position', 'command'], s: ['heatingCoil'], need: /valve|coil|signal|output|position/i, not: /stage|compressor|\bdx\b/i },
   clgValve: { m: ['position', 'command'], s: ['coolingCoil'], need: /valve|coil|signal|output|position/i, not: /stage|compressor|\bdx\b/i },
   hwst: { m: ['temperature'], s: ['hwSupply'] },
@@ -23486,9 +23573,9 @@ function emSubjectForCategory(parts, category, name) {
   }
   return subject;
 }
-// A name that starts with Low or High, or that has the word limit, is an alarm limit and never a measured value (Manager 2026-12-03).
+// A name that starts with Low or High, or that has the word limit, invalid or safety, is an alarm flag and never a measured value (Manager 2026-12-03; invalid and safety 2026-12-04).
 function emIsLimitName(name) {
-  return /^\s*(?:low|high)\b|\blimit\b/i.test(String(name || ''));
+  return /^\s*(?:low|high)\b|\blimit\b|\binvalid\b|\bsafety\b/i.test(String(name || ''));
 }
 function emPointMatchesKeyParts(parts, spec, name, category) {
   if (emIsLimitName(name)) return false;
