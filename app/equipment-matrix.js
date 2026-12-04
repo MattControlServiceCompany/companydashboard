@@ -22441,7 +22441,7 @@ function emValidateUnitOpportunities(equipRow, compliance) {
     var candidates = names.filter(function (nm) {
       var p = emClassifyPoint(nm, raw[nm]);
       var subject = emSubjectForCategory(p, equipRow.category, nm);
-      return subject && spec.s.indexOf(subject) !== -1 && (!spec.role || spec.role.indexOf(p.role) !== -1) && p.measure !== 'alarm' && p.measure !== 'counter' && p.measure !== 'setpoint' && p.measure !== 'setpointAdjust' && p.measure !== 'request' && (spec.m.indexOf(p.measure) !== -1 || p.measure === 'value');
+      return !emIsLimitName(nm) && subject && spec.s.indexOf(subject) !== -1 && (!spec.role || spec.role.indexOf(p.role) !== -1) && p.measure !== 'alarm' && p.measure !== 'counter' && p.measure !== 'setpoint' && p.measure !== 'setpointAdjust' && p.measure !== 'request' && (spec.m.indexOf(p.measure) !== -1 || p.measure === 'value');
     });
     if (candidates.length) contradicted.push({ key: miss.categoryKey, label: miss.categoryLabel, candidates: candidates.slice(0, 5) });
   });
@@ -22999,6 +22999,13 @@ function emNaEvidence(equipRow, category, catKey, rawNames, coilEv) {
       why = 'no heating device on this terminal';
       source = 'noHeat';
     }
+  } else if ((category === 'ahu' || category === 'rtu') && catKey === 'htgValve') {
+    // A hot water coil valve cannot be missing where the building has no hot water plant (Manager 2026-12-03).
+    var bpH = emBuildingPlants(equipRow);
+    if (bpH && !bpH.hw) {
+      why = 'no hot water plant in this building';
+      source = 'noPlant';
+    }
   } else if ((category === 'ahu' || category === 'rtu') && catKey === 'clgValve') {
     var bpC = emBuildingPlants(equipRow);
     if (bpC && !bpC.chw) {
@@ -23231,7 +23238,12 @@ function emSubjectForCategory(parts, category, name) {
   }
   return subject;
 }
+// A name that starts with Low or High, or that has the word limit, is an alarm limit and never a measured value (Manager 2026-12-03).
+function emIsLimitName(name) {
+  return /^\s*(?:low|high)\b|\blimit\b/i.test(String(name || ''));
+}
 function emPointMatchesKeyParts(parts, spec, name, category) {
+  if (emIsLimitName(name)) return false;
   if (spec.m.indexOf(parts.measure) === -1) return false;
   var subject = emSubjectForCategory(parts, category, name);
   if (!subject || spec.s.indexOf(subject) === -1) return false;
@@ -23361,6 +23373,12 @@ function emComputeCompliance(equipRow, configFlags, customMappings) {
       };
     } else {
       match = emNormalizePointWithCustom(pName, category, customMappings || []);
+    }
+    // An alarm limit ("Low ...", "High ...", "... Limit") is never a measured value: the name matcher (tier 2 and above) does not count it for a key
+    // that reads a temperature, pressure, flow, humidity or CO2. A freeze stat limit ("CP Low Limit Run") is its own key; a humidity or setpoint limit is not a freeze stat.
+    if (match && match.matchTier >= 2 && emIsLimitName(pName)) {
+      var _limMeasure = emClassifyPoint(pName, null).measure;
+      if (match.categoryKey === 'freezeStat' ? /humidity|\brh\b|setpoint/i.test(pName) : /^(?:temperature|pressure|flow|humidity|co2|setpoint)$/.test(_limMeasure)) match = null;
     }
     if (match && match.auditRelevant && match.categoryKey) {
       // Keep the highest-confidence match per category key

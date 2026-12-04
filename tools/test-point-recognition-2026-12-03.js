@@ -190,5 +190,38 @@ check(cls('ZN-T', '72.1 F').measure === 'temperature' && cls('XYZ 1', '4.5 A').m
   check(cv.total === 2 && cv.classified === 1 && cv.unclassified[0] === 'Zzq Qxw' && cv.pct === 50, 'class coverage lists the unclassified names (' + JSON.stringify(cv) + ')');
 }
 
+// ── Manager 2026-12-03: an alarm limit is not a measured value; a hot water coil valve is not missing where the building has no hot water plant ──
+notRecognised('"Low Supply Water Temperature" (an alarm limit)', 'dhw', ['Low Supply Water Temperature'], 'dhwTemp');
+notRecognised('"High Supply Water Temperature" (an alarm limit)', 'dhw', ['High Supply Water Temperature'], 'dhwTemp');
+notRecognised('"Low Supply Water Temperature" on a hot water plant', 'hwp', ['Low Supply Water Temperature'], 'hwst');
+notRecognised('"High Supply Water Temperature" on a chilled water plant', 'chwp', ['High Supply Water Temperature'], 'chwst');
+notRecognised('"Supply Water Temperature Limit" on a hot water plant', 'hwp', ['Supply Water Temperature Limit'], 'hwst');
+recognised('"Supply Water Temperature" next to the limit', 'hwp', ['Low Supply Water Temperature', 'Supply Water Temperature'], 'hwst');
+check(!covered(comp('Synthetic Unit', 'rtu', ['Low Return Air Humidity']), 'rhReturn'), '"Low Return Air Humidity" (an alarm limit) does NOT cover rtu.rhReturn');
+recognised('"CP Low Limit Run" stays the freeze stat', 'ahu', ['CP Low Limit Run'], 'freezeStat');
+notRecognised('"Indoor RH Setpoint Low Limit" is not a freeze stat', 'ahu', ['Indoor RH Setpoint Low Limit'], 'freezeStat');
+{
+  // two buildings of one project: A has no plant at all, B has a hot water plant. The row-lookup cache is the one the app builds in emLoadMatrix.
+  const rowA = mkRow('AHU-1', 'ahu', ['Supply Air Temperature', 'Supply Fan Status']);
+  const rowB = mkRow('AHU-1', 'ahu', ['Supply Air Temperature', 'Supply Fan Status']);
+  rowA.building = 'Hall A';
+  rowB.building = 'Hall B';
+  const plantB = mkRow('Boiler Plant', 'hwp', ['Hot Water Supply Temperature', 'Boiler 1 Status']);
+  plantB.building = 'Hall B';
+  const store = { rows: [rowA, rowB, plantB], importedAt: null, buildings: ['Hall A', 'Hall B'] };
+  const em2 = Object.assign({}, { console, window: {}, document: undefined, sset: () => Promise.resolve(), DB: { get: (k, fb) => fb, set() {}, isReady: () => true }, getUDBldgs: () => [], getProjSavingsData: () => ({ measures: [], blRates: {}, basSetpoint: {} }), showToast() {}, _escHtml: (s) => String(s) });
+  em2.sget = (k, fb) => (k === 'en_eqmatrix_np' ? JSON.parse(JSON.stringify(store)) : fb);
+  vm.createContext(em2);
+  vm.runInContext(fs.readFileSync(path.join(REPO, 'app/equipment-matrix.js'), 'utf8'), em2, { filename: 'app/equipment-matrix.js' });
+  em2.window._emActivePid = 'np';
+  const loaded = em2.emLoadMatrix('np');
+  const a = loaded.rows.find((r) => r.id === rowA.id);
+  const b = loaded.rows.find((r) => r.id === rowB.id);
+  const ca = em2.emComputeCompliance(a, {}, []);
+  const cb = em2.emComputeCompliance(b, {}, []);
+  check(!ca.missingPoints.some((m) => m.categoryKey === 'htgValve') && ca.naPoints.some((m) => m.categoryKey === 'htgValve' && m.source === 'noPlant'), 'an air handler in a building with no hot water plant: the heating coil valve is N/A, not missing');
+  check(cb.missingPoints.some((m) => m.categoryKey === 'htgValve'), 'an air handler in a building WITH a hot water plant and no heating output point still lacks the heating coil valve');
+}
+
 console.log(failed ? '\n' + failed + ' FAILED' : '\nAll passed');
 process.exit(failed ? 1 : 0);

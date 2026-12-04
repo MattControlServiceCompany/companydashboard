@@ -17514,7 +17514,8 @@ function a36LightingFacts(rows) {
   var some = function (k, total, noun) {
     return k === total ? (total === 1 ? 'The ' + noun : 'All ' + n(total) + ' ' + noun + 's') : n(k) + ' of the ' + n(total) + ' ' + noun + 's';
   };
-  if (f.exterior.length && !f.exterior.some(function (u) { return u.has.photo; })) {
+  // A photocell is a building-wide input: one on ANY lighting unit of the building answers for the exterior lighting (Manager 2026-12-03).
+  if (f.exterior.length && !units.some(function (u) { return u.has.photo; })) {
     var ne = f.exterior.length;
     var neNames = f.exterior.map(function (u) { return u.name; });
     var allSched = f.exterior.every(function (u) { return u.has.sched; });
@@ -30081,7 +30082,9 @@ function _a36DetLightingParas(lf, ctx) {
     var ph = lf.exterior.filter(function (u) { return u.has.photo; }).length;
     second +=
       ' ' +
-      (ph === 0
+      (ph === 0 && lf.units.some(function (u) { return u.has.photo; })
+        ? 'The building has a photocell point on ' + _a36DetJoin(lf.units.filter(function (u) { return u.has.photo; }).map(function (u) { return u.name; })) + '.'
+        : ph === 0
         ? ext === 1 ? 'The exterior unit has no photocell point.' : (ext === 2 ? 'Neither exterior unit has' : 'None of the ' + cw(ext) + ' exterior units has') + ' a photocell point.'
         : ph === ext
           ? ext === 1 ? 'The exterior unit has a photocell point.' : (ext === 2 ? 'Both' : 'All ' + cw(ext)) + ' exterior units have a photocell point.'

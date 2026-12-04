@@ -69,6 +69,17 @@ for (const [label, re] of [
     ok(out.proposalRowCount > 0, 'proposal: the Proposal scope rows are built (' + out.proposalRowCount + ' rows)');
     ok(!out.proposalNamesAhu1, 'proposal: no Proposal row says AHU-1 lacks the supply fan enable');
     console.log('INFO Proposal rows for the supply fan enable: ' + (JSON.stringify(out.sfEnableItems) || 'none'));
+    // Manager 2026-12-03: a photocell is looked for across ALL lighting units of the building, not only the exterior unit's own row.
+    const photo = await page.evaluate(() => {
+      const mk = (id, name, pts) => ({ id, building: 'Delta Hall', location: '', equipName: name, equipType: name, category: 'lighting', subtype: '', points: Object.assign({}, pts), pointsRaw: Object.assign({}, pts) });
+      const ext = mk('x1', 'Exterior Lighting', { Schedule: 'On', 'Load 1 CMD': '1' });
+      const zone = mk('x2', '[LZ.28] Reading Room 114', { Schedule: 'On', 'Occupied Control Mode': 'Auto', 'Exterior Photocell': '1', 'Load 1 CMD': '1' });
+      const withZone = a36LightingFacts([ext, zone]);
+      const alone = a36LightingFacts([ext]);
+      return { withZone: withZone.opps.map((o) => o.key), alone: alone.opps.map((o) => o.key) };
+    });
+    ok(photo.withZone.indexOf('lightingPhotocell') === -1, 'photocell: a photocell point on another lighting unit of the building means no "no photocell" claim (' + photo.withZone.join(',') + ')');
+    ok(photo.alone.indexOf('lightingPhotocell') > -1, 'photocell: with no photocell point in the building the claim stays (' + photo.alone.join(',') + ')');
   } finally {
     await ctx.close();
   }
