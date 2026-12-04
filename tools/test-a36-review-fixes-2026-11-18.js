@@ -114,7 +114,7 @@ check(!/rptPageASHRAE36Scores|_a36ReadinessSummary/.test(code) && !/ASHRAE 36 Re
   const names = ['U1', 'U2', 'U3', 'U4', 'U5', 'U6', 'U7'];
   // U1, U2 lack the point (the opportunity). U3 and U4 have it. U5 has it but the sequence does not apply to it. U6 and U7 do not have it.
   sb._a36DetGroupFindings = () => ({ covered: { by: { co2: { names: ['U3', 'U4', 'U5'] } } } });
-  vm.runInContext(fnSrc('_a36DetJoin') + '\n' + fnSrc('_a36DetDcvNote'), sb); // (Matt 2026-11-25 6e4b6e04) the note joins its groups
+  vm.runInContext(fnSrc('_a36DetJoin') + '\n' + fnSrc('_a36DetUnitCo2Exempt') + '\n' + fnSrc('_a36DetDcvNote'), sb); // (Matt 2026-11-25 6e4b6e04) the note joins its groups
   const g = { units: names.map((n) => ({ name: n })) };
   const note = sb._a36DetDcvNote(g, 2, ['U1', 'U2']);
   // (Matt 2026-11-25 6e4b6e04) every unit of the group is in a named group: U6 and U7 are not checked for it

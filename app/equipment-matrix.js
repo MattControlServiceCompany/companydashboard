@@ -2399,6 +2399,120 @@ function emNamedUnitCount(equipName) {
   return Object.keys(tags).length;
 }
 
+/* The heater units that the POINTS of equipment rows name (the ONE owner of this count; the Audit Report and the Service Proposal read it).
+   A zone controller, a monitoring program or a baseboard program often holds the points of heaters ("CUH-18 Enable", "CUH-15 & 16 Status", "Radiant Heater 2
+   Enable", "Baseboard Heater 0-1.2 Amperage") although its own type is not heater; those heaters are real units that the audit counts.
+   Rules: a tag with a number is one heater ("CUH-15 & 16" names two) ONLY when the tag has an Enable, Status or Amperage point; a tag that has only a
+   hand-off-auto point ("UH2 H-O-A": a switch input, most likely of a heater that has its own enable and status) or only an alarm adds no heater. The enable, status
+   and amperage points of one heater are one unit. A numbered heater point ("Unit Heater 1 Status", "Baseboard Heater 0-1.1 Amperage") counts by its number inside
+   its row, so the status and the amperage of the same heater are one unit. A heater tag that a heater row already names (heaterRowNames) is not counted again.
+   A point with no number ("Baseboard Heater", "CUH-A Disabled, Status Is On") names no heater. A row heater enable ("Baseboard Heaters Enable") enables every
+   numbered heater of its row. Rows of category heater are counted by their own names (emNamedUnitCount), so they are skipped here.
+   rows = the rows of ONE building (any category); heaterRowNames = the names of its heater rows.
+   Returns [{ name, rowName, enable, status }] sorted by name (enable / status: the heater has its own enable / status point, or a shared enable of its row). */
+var EM_HEATER_TAG_PREFIX = '(?:[CEGT]?UH|IGH|TTH|RTH)';
+function emHeaterTagMatches(text, atStartOnly) {
+  var re = new RegExp('(^|[^A-Za-z])(' + EM_HEATER_TAG_PREFIX + ')\\s*-?\\s*(\\d+[A-Za-z]?)((?:\\s*(?:&|\\band\\b)\\s*(?:' + EM_HEATER_TAG_PREFIX + '\\s*)?-?\\s*\\d+[A-Za-z]?)*)', 'ig');
+  var str = String(text == null ? '' : text);
+  var found = [];
+  var hit;
+  while ((hit = re.exec(str))) {
+    if (atStartOnly && hit.index + hit[1].length !== str.search(/\S/)) continue;
+    var prefix = hit[2].toUpperCase();
+    var tags = [prefix + '-' + hit[3].toUpperCase()];
+    var more = /(\d+[A-Za-z]?)/g;
+    var num;
+    while ((num = more.exec(hit[4] || ''))) tags.push(prefix + '-' + num[1].toUpperCase());
+    found.push({ tags: tags, rest: str.slice(hit.index + hit[0].length) });
+  }
+  return found;
+}
+function emHeaterTagsInText(text, atStartOnly) {
+  var tags = [];
+  emHeaterTagMatches(text, atStartOnly).forEach(function (m) {
+    tags = tags.concat(m.tags);
+  });
+  return tags;
+}
+// The kind of a heater point from the words after the tag: 'enable', 'status', 'amperage', or '' (hand-off-auto, alarm, permissive, runtime ...).
+function emHeaterPointKind(rest) {
+  var r = String(rest || '').trim();
+  if (/^enable\s*$/i.test(r)) return 'enable';
+  if (/^status\s*$/i.test(r)) return 'status';
+  if (/^(?:amperage|amps?|current)\s*$/i.test(r)) return 'amperage';
+  return '';
+}
+function emPointHeaterUnits(rows, heaterRowNames) {
+  var named = {};
+  (heaterRowNames || []).forEach(function (nm) {
+    emHeaterTagsInText(String(nm).split('|').pop(), false).forEach(function (t) {
+      named[t] = true;
+    });
+  });
+  var byKey = {};
+  var units = [];
+  var unitOf = function (key, name, rowName) {
+    if (!byKey[key]) {
+      byKey[key] = { name: name, rowName: rowName, enable: false, status: false };
+      units.push(byKey[key]);
+    }
+    return byKey[key];
+  };
+  (rows || []).forEach(function (row) {
+    if (!row || row.category === 'heater') return;
+    var pts = row.pointsRaw && typeof row.pointsRaw === 'object' && Object.keys(row.pointsRaw).length ? row.pointsRaw : row.points || {};
+    var rowName = row.equipName || row.name || '';
+    var numbered = {}; // heater number inside this row -> { label, enable, status }
+    var sharedEnable = false;
+    Object.keys(pts).forEach(function (key) {
+      var tagged = emHeaterTagMatches(key, true);
+      if (tagged.length) {
+        tagged.forEach(function (m) {
+          var kind = emHeaterPointKind(m.rest);
+          if (!kind) return; // hand-off-auto only, alarm only: not proof of a heater
+          m.tags.forEach(function (t) {
+            if (named[t]) return;
+            var u = unitOf(t, t, rowName);
+            if (kind === 'enable') u.enable = true;
+            if (kind === 'status') u.status = true;
+          });
+        });
+        return;
+      }
+      if (/^\s*(?:Unit|Baseboard|Radiant|Tube|Infrared)\s+Heaters\s+Enable\s*$/i.test(key)) {
+        sharedEnable = true;
+        return;
+      }
+      var gen = /^\s*(Unit|Baseboard|Radiant|Tube|Infrared)\s+Heaters?\s+(\d+(?:[-.]\d+)*)\b(.*)$/i.exec(key);
+      if (!gen) return;
+      var kind2 = emHeaterPointKind(gen[3]);
+      if (!kind2) return;
+      var idx = gen[2].slice(gen[2].lastIndexOf('.') + 1);
+      var label = gen[1].charAt(0).toUpperCase() + gen[1].slice(1).toLowerCase() + ' Heater ' + gen[2];
+      var cur = numbered[idx] || (numbered[idx] = { label: label, enable: false, status: false });
+      if (gen[2].indexOf('.') > -1 && cur.label.indexOf('.') === -1) cur.label = label;
+      if (kind2 === 'enable') cur.enable = true;
+      if (kind2 === 'status') cur.status = true;
+    });
+    Object.keys(numbered).forEach(function (idx) {
+      var cur = numbered[idx];
+      var u = unitOf(rowName.toUpperCase() + '#' + idx, cur.label, rowName);
+      if (cur.enable || sharedEnable) u.enable = true;
+      if (cur.status) u.status = true;
+    });
+  });
+  var used = {};
+  units.forEach(function (u) {
+    used[u.name] = (used[u.name] || 0) + 1;
+  });
+  units.forEach(function (u) {
+    if (used[u.name] > 1) u.name += ' (' + u.rowName + ')'; // the same heater number in two rows: the row tells them apart
+  });
+  return units.sort(function (a, c) {
+    return a.name.localeCompare(c.name, undefined, { numeric: true });
+  });
+}
+
 /* ── emParseEquipBaseName ────────────────────────────────────────────────────
    Parses an equipment NAME (not type-string) and returns a base category key
    if a clear HVAC type token is present.  Returns null if no clear token is

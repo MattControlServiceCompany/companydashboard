@@ -18063,6 +18063,13 @@ function collectASHRAE36Data(projId, reportDate, buildingNames) {
       unitCounts[eq.category] = (unitCounts[eq.category] || 0) + eq.unitCount;
       unitCount += eq.unitCount;
     });
+    // The heaters that the points of the other rows name (a zone row with CUH-18 Enable / Status): units of the building, counted by emPointHeaterUnits (the
+    // one owner), never twice with a heater row. They add to the unit counts and to the heater group of the report; they are no row of the score.
+    var pointHeaterUnits = emPointHeaterUnits(rows, auditableRows.filter(function (r) { return r.category === 'heater'; }).map(function (r) { return r.equipName || r.name || ''; }));
+    if (pointHeaterUnits.length) {
+      unitCounts.heater = (unitCounts.heater || 0) + pointHeaterUnits.length;
+      unitCount += pointHeaterUnits.length;
+    }
 
     buildingsData.push({
       // name  = RAW Equipment Matrix key. Every per-building row match in this file compares
@@ -18074,6 +18081,7 @@ function collectASHRAE36Data(projId, reportDate, buildingNames) {
       equipCounts: equipCounts,
       unitCount: unitCount,
       unitCounts: unitCounts,
+      pointHeaterUnits: pointHeaterUnits, // [{ name, rowName }]: heater units named by the points of rows of another type
       equipResults: equipResults,
       pointPct: pointPct,
       seqPct: seqPct,
@@ -23288,6 +23296,15 @@ function _rptA36RecommendedScope(d) {
       } else if (ovOf(opp.key)) {
         e.overrides.push(opp.key);
         progAdd('override', opp.units || 1, opp.lib);
+      } else if (ln.devices.length) {
+        // A device line that also holds control sequence rows (a supply fan speed command that comes with supply air temperature reset) lists
+        // each sequence of those rows: the same rows _a36CountRows counts as control sequences, so the scope list, the program totals and the
+        // library lines agree with the cover and the cost lines.
+        ln.rows.forEach(function (r) {
+          if (r.phase !== 2 || !r.seqKey) return;
+          if (e.program.indexOf(r.seqKey) < 0) e.program.push(r.seqKey);
+          progAdd(r.seqKey, r.qty || 0, opp.lib);
+        });
       } else if (!ln.devices.length) {
         e.program.push(opp.key);
         progAdd(opp.key, ln.progQty || 1, opp.lib);
@@ -26023,20 +26040,29 @@ function _a36DetDcvNote(g, units, affected) {
   var others = rest - withIt;
   if (!withIt && !others) return '';
   if (!others) return withIt === rest ? 'The other ' + verb(rest, 'has', 'have') + ' a CO2 sensor point.' : 'Of the other ' + rptCount(rest) + ', ' + verb(withIt, 'has', 'have') + ' a CO2 sensor point.';
-  var mon = g.units.filter(function (u) {
+  // The units that serve a room type the audit exempts from a CO2 sensor (_a36DetUnitCo2Exempt: restroom, corridor, storage ...) are named first.
+  var restUnits = g.units.filter(function (u) {
     var nm = u.name || 'Unknown';
-    return (affected || []).indexOf(nm) === -1 && have.indexOf(nm) === -1 && typeof _pricingIsMonitoringOnlyZoneUnit === 'function' && _pricingIsMonitoringOnlyZoneUnit(u);
+    return (affected || []).indexOf(nm) === -1 && have.indexOf(nm) === -1;
+  });
+  var ex = Math.min(restUnits.filter(_a36DetUnitCo2Exempt).length, others);
+  var mon = restUnits.filter(function (u) {
+    return !_a36DetUnitCo2Exempt(u) && typeof _pricingIsMonitoringOnlyZoneUnit === 'function' && _pricingIsMonitoringOnlyZoneUnit(u);
   }).length;
-  mon = Math.min(mon, others);
-  var na = others - mon;
+  mon = Math.min(mon, others - ex);
+  var na = others - mon - ex;
   var why = [];
+  if (ex) why.push(ex === 1 ? '1 serves a room whose type needs no CO2 sensor' : rptCount(ex) + ' serve rooms whose type needs no CO2 sensor');
   if (na) why.push(verb(na, 'is', 'are') + ' not checked for it because occupancy-based ventilation does not apply to ' + (na === 1 ? 'it' : 'them'));
   if (mon) why.push(verb(mon, 'has', 'have') + ' no zone heating or cooling setpoint in the building automation system');
   if (!withIt && why.length === 1) return rest === 1 ? 'The other unit ' + why[0].replace(/^\S+ /, '') + '.' : 'The other ' + rptCount(rest) + ' ' + why[0].replace(/^\S+ /, '') + '.';
+  if (!withIt) return 'Of the other ' + rptCount(rest) + ', ' + _a36DetJoin(why) + '.';
   return 'Of the other ' + rptCount(rest) + ', ' + verb(withIt, 'has', 'have') + ' a CO2 sensor point and ' + _a36DetJoin(why) + '.';
 }
 function _a36DetDcvBase(g) {
-  var n = g.units.filter(function (u) { return _a36DcvUnitKind(u) !== ''; }).length;
+  // A unit that serves an exempt space type (_a36DetUnitCo2Exempt) is not a unit that lacks the sensor, so it is not in the base; the sentence counts
+  // against the whole group and the note after it says what the other units are (dcvNarrow).
+  var n = g.units.filter(function (u) { return _a36DcvUnitKind(u) !== '' && !_a36DetUnitCo2Exempt(u); }).length;
   return n || g.units.length;
 }
 
@@ -26102,6 +26128,15 @@ function _a36DetGroups(b, rowsById) {
     }
     // A row that names several units of its type ("UH-1 & UH-2") is one entry for each unit it names, so every count of the group counts the units.
     for (var named = 0; named < eq.unitCount; named++) byLabel[label].units.push(eq);
+  });
+  // The heaters that the points of other rows name (b.pointHeaterUnits, emPointHeaterUnits) are units of the heater group: the group counts the same
+  // heaters as the unit counts of the building. They carry no audit result of their own (the row that holds their points is scored by its own type); the one point they carry is the enable point (own, or the shared enable of the row) that the heater sentence reads.
+  (b.pointHeaterUnits || []).forEach(function (hu) {
+    if (!byLabel.Heater) {
+      byLabel.Heater = { label: 'Heater', category: 'heater', units: [], names: [], shown: [], singleZone: false };
+      groups.push(byLabel.Heater);
+    }
+    byLabel.Heater.units.push({ id: '', name: hu.name, unitCount: 1, category: 'heater', categoryLabel: 'Heater', location: '', compliance: { missingPoints: [], coveredPoints: hu.enable ? [{ categoryKey: 'enable', categoryLabel: 'Enable', ashrae36PointName: 'Enable' }] : [], naPoints: [] }, seqReadiness: {}, pointDerived: true });
   });
   groups.forEach(function (g) {
     g.units.sort(function (a, c) {
@@ -30847,7 +30882,15 @@ function _a36AuditBuildingTokens(d, b, ctx, showBuildingInfra) {
   var buildTable = function () {
   var TD = tightRows ? A36_AUDIT_TD.replace('padding:5px 8px', 'padding:2px 8px') : A36_AUDIT_TD;
   var rows = cats.map(function (cat, k) {
-    return row([_escHtml(_a36CatCountLabel(cat, 2)), rptCount(counts[cat]), findingsCell(byCat[cat] || [], cat, counts[cat])], k);
+    // The heaters that only the points of other rows name (b.pointHeaterUnits) are counted but not scored: the no-opportunity line speaks for the scored heaters only
+    // and says what the others are.
+    var pointN = cat === 'heater' ? (b.pointHeaterUnits || []).length : 0;
+    var cellHtml = findingsCell(byCat[cat] || [], cat, pointN ? counts[cat] - pointN : counts[cat]);
+    if (pointN && !(byCat[cat] || []).length && _a36NoFindingNamed(cat, namedUnits) === 0) {
+      var pointNote = rptCount(pointN) + ' ' + (pointN === 1 ? 'heater has its' : 'heaters have their') + ' BAS points on another unit and ' + (pointN === 1 ? 'is' : 'are') + ' not scored.';
+      cellHtml = counts[cat] - pointN > 0 ? cellHtml + ' (' + _escHtml(pointNote.replace(/\.$/, '')) + ')' : _escHtml(pointNote);
+    }
+    return row([_escHtml(_a36CatCountLabel(cat, 2)), rptCount(counts[cat]), cellHtml], k);
   });
   if (b.lighting) rows.push(row([_escHtml(_a36CatCountLabel('lighting', 2)), rptCount(b.lighting.count), findingsCell(lightF, 'lighting', b.lighting.count)], rows.length));
   if (wide.length) rows.push(row(['Building-wide', '—', findingsCell(wide)], rows.length));

@@ -80,7 +80,7 @@ check(/o\.foldedKeys/.test(PE), '6. a priced row of a folded sequence maps to th
   vm.createContext(sb);
   sb._a36DetGroupFindings = () => ({ covered: { by: { co2: { names: ['U3', 'U4'] } } } });
   sb._pricingIsMonitoringOnlyZoneUnit = (u) => u.name === 'U6';
-  vm.runInContext(fnSrc('_a36DetJoin') + '\n' + fnSrc('_a36DetDcvNote'), sb);
+  vm.runInContext(fnSrc('_a36DetJoin') + '\n' + fnSrc('_a36DetUnitCo2Exempt') + '\n' + fnSrc('_a36DetDcvNote'), sb);
   const names = ['U1', 'U2', 'U3', 'U4', 'U5', 'U6'];
   const note = sb._a36DetDcvNote({ units: names.map((n) => ({ name: n })) }, 2, ['U1', 'U2']);
   check(note === 'Of the other 4, 2 have a CO2 sensor point and 1 is not checked for it because occupancy-based ventilation does not apply to it and 1 has no zone heating or cooling setpoint in the building automation system.', '5. the 4 other units are 2 + 1 + 1: ' + note);
