@@ -29946,7 +29946,9 @@ function _a36DetControlSentences(g, f, params, proof) {
     seqAdd('requests');
   } else if (cat === 'heater') {
     var heaterWho = total === 1 ? 'The heater' : 'Each heater';
-    if (has('enable')) addLow(some(['enable'], 'heater') ? lead(['enable'], 'heater', sched ? 'The heater starts and stops' + onSchedule + '.' : BAS + 'enables the heater.') : sched ? heaterWho + ' starts and stops' + onSchedule + '.' : BAS + 'enables ' + (total === 1 ? 'the heater' : 'each heater') + '.', 'start');
+    // An enable point shows that the system enables the heater; it does not show what starts it (an enable can read Off while the schedule reads On),
+    // so the sentence names no schedule (2026-12-04 claim check).
+    if (has('enable')) addLow(some(['enable'], 'heater') ? lead(['enable'], 'heater', BAS + 'enables the heater.') : BAS + 'enables ' + (total === 1 ? 'the heater' : 'each heater') + '.', 'start');
     else if (sched) addLow(heaterWho + ' follows the occupied schedule.', 'start');
     seqAdd('start');
     seqAdd('zone');

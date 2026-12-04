@@ -1,0 +1,18 @@
+// tools/test-heater-enable-sentence-2026-12-04.js - a heater enable point shows that the system enables the heater, not that the heater starts and
+// stops on the occupied schedule (2026-12-04 claim check: an enable read Off while its schedule read On). Source check of _a36DetControlSentences.
+'use strict';
+const fs = require('fs');
+const path = require('path');
+const src = fs.readFileSync(path.join(__dirname, '..', 'app', 'report-engine.js'), 'utf8');
+const fn = src.match(/function _a36DetControlSentences\([\s\S]*?\n}\r?\n/)[0];
+const heater = fn.slice(fn.indexOf("} else if (cat === 'heater') {"), fn.indexOf("} else if (cat === 'heater') {") + 900);
+let fails = 0;
+const ok = (c, m) => {
+  console.log((c ? 'PASS ' : 'FAIL ') + m);
+  if (!c) fails++;
+};
+ok(heater.length > 100, 'the heater branch is found');
+ok(!/starts and stops/.test(heater), 'the heater sentence does not say "starts and stops" on the schedule');
+ok(/BAS \+ 'enables the heater\.'/.test(heater), 'the heater sentence says the system enables the heater');
+console.log(fails ? fails + ' FAILED' : 'ALL PASSED');
+process.exit(fails ? 1 : 0);
