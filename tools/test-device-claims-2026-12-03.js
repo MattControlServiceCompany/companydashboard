@@ -99,6 +99,11 @@ const ok = (c, m) => {
         ampsDamperPriced: damper('Foxtrot Library', 'AHU-AMPS'),
         bareDamperPriced: damper('Foxtrot Library', 'AHU-BARE'),
         exhaustOnlyDamperPriced: damper('Foxtrot Library', 'AHU-EXH'),
+        fanDiagnosticOnly: emFanDriveEvidence(['Supply Fan Enable', 'Supply Fan Status', 'Diagnostic: DCV Min Position at Minimum Fan Speed Fail']),
+        fanVfdNamedInAlarm: emFanDriveEvidence(['Supply Fan VFD Disabled, Status Is On']),
+        fanSpeedPoint: emFanDriveEvidence(['Supply Fan Speed']),
+        damperEconomizerSelectionOnly: emAirDamperEvidence(['Air Source Economizer Ready', 'Air Source Return Air Enthalpy Control Selection - Economizer']),
+        damperEconomizerDamper: emAirDamperEvidence(['Economizer Damper']),
         ampsFanPriced: fanDrive('Foxtrot Library', 'AHU-AMPS'),
         bareFanPriced: fanDrive('Foxtrot Library', 'AHU-BARE'),
         golfPumpDrivePriced: _pricingDriveIsPriced(d.buildings.find((x) => x.name === 'Golf Library').equipResults[0], 'hwPumpSpeed'),
@@ -150,6 +155,11 @@ const ok = (c, m) => {
     ok(out.ampsDamperPriced === false, 'rule 3: no damper actuator priced on a unit with an Economizer Damper point');
     ok(out.bareDamperPriced === true, 'rule 3: a damper actuator is priced on a unit with no damper or economizer point');
     ok(out.exhaustOnlyDamperPriced === true, 'rule 3: an exhaust damper point is not evidence of the outside/return damper actuator');
+    ok(out.fanDiagnosticOnly === false, 'rule 2: a diagnostic text that mentions a fan speed is not drive evidence');
+    ok(out.fanVfdNamedInAlarm === true, 'rule 2: a point that names the supply fan VFD is drive evidence');
+    ok(out.fanSpeedPoint === true, 'rule 2: a supply fan speed point is drive evidence');
+    ok(out.damperEconomizerSelectionOnly === false, 'rule 3: an economizer control selection is not a damper point');
+    ok(out.damperEconomizerDamper === true, 'rule 3: an Economizer Damper point is damper evidence');
     // 4. power meters
     ok(out.counts && out.counts.have === 1 && out.counts.total === 9, 'rule 4: the meter counts come from one reader (have ' + (out.counts && out.counts.have) + ' of ' + (out.counts && out.counts.total) + ')');
     ok(/1 of the 9 buildings already have a power meter/.test(out.ruleText) && /large enough/.test(out.ruleText), 'rule 4: the proposal states the meter rule (' + out.ruleText.trim() + ')');

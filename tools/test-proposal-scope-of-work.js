@@ -149,7 +149,7 @@ const ok = (c, m) => {
         });
       });
       const allText = host.textContent.replace(/\s+/g, ' ');
-      const optLineCount = (allText.match(/Optional: CO2 sensors? (with occupancy-based ventilation )?in \d+ meeting (and program rooms|or program room)( \(sensors only\))?: \+\$[\d,]+/g) || []).length;
+      const optLineCount = (allText.match(/Optional: \d+ CO2 sensors? (with occupancy-based ventilation )?in (meeting and program rooms|a meeting or program room)( \(sensors only\))?: \+\$[\d,]+/g) || []).length;
       const tablesInScope = scopePages.filter((pg) => pg.querySelector('table')).length;
       const res = {
         nRows: rowsRec.length,
@@ -170,8 +170,8 @@ const ok = (c, m) => {
         orderTable: /Recommended: Order of Work/.test(allText),
         notIncluded: /Not included in Recommended:/.test(scopeText),
         optRows, optSum, baseSame, baseGrand, fullOpt, optLineCount,
-        optText: /Optional: CO2 sensors with occupancy-based ventilation in \d+ meeting and program rooms/.test(scopeText),
-        notRecText: /Not recommended: CO2 sensors in the other \d+ rooms?/.test(scopeText),
+        optText: /Optional: \d+ CO2 sensors with occupancy-based ventilation in meeting and program rooms/.test(scopeText),
+        notRecText: /Not recommended: the other \d+ room CO2 sensors?/.test(scopeText),
         oldCo2Wording: /Recommended and Compliance do not\.|Compliance does not include the/.test(allText),
       };
       window._a36OpportunityList = real;
@@ -206,7 +206,7 @@ const ok = (c, m) => {
     // The synthetic Compliance sensors have no price: an unpriced optional scope is left out, never printed with a null price.
     ok(out.optRows.compliance.qty > 0 && (out.optRows.compliance.price === null ? out.optSum.compliance === null : out.optSum.compliance && out.optSum.compliance.qty === out.optRows.compliance.qty && out.optSum.compliance.price === out.optRows.compliance.price), '6. the same for Compliance (' + out.optRows.compliance.qty + ' sensors, price ' + out.optRows.compliance.price + '; an unpriced scope is left out)');
     ok(out.fullOpt === null, '6. Full Scope has no optional scope');
-    ok(out.optSum.recommended && /^Optional: CO2 sensors with occupancy-based ventilation in \d+ meeting and program rooms: \+\$[\d,]+$/.test(out.optSum.recommended.line), '6. the line reads "Optional: CO2 sensors with occupancy-based ventilation in N meeting and program rooms: +$X" (Matt 2026-11-19): ' + (out.optSum.recommended && out.optSum.recommended.line));
+    ok(out.optSum.recommended && /^Optional: \d+ CO2 sensors with occupancy-based ventilation in meeting and program rooms: \+\$[\d,]+$/.test(out.optSum.recommended.line), '6. the line reads "Optional: CO2 sensors with occupancy-based ventilation in N meeting and program rooms: +$X" (Matt 2026-11-19): ' + (out.optSum.recommended && out.optSum.recommended.line));
     const expLines = (out.optRows.recommended.price !== null ? 3 : 0) + (out.optRows.compliance.price !== null ? 3 : 0);
     ok(out.optLineCount === expLines && expLines >= 2, '6. the line is on the Cost Summary, the Cost Estimate and the scope (Compliance: its Work sentence) for each priced option that has it (' + out.optLineCount + ' of ' + expLines + ')');
     ok(out.baseSame, '6. the base totals do not change: the tier totals are the totals of the base rows only ' + JSON.stringify(out.baseGrand));

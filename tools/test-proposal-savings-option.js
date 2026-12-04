@@ -126,7 +126,7 @@ const ok = (c, m) => {
     ok(out.notNowOn.indexOf('Not recommended now (estimated payback over 10 years): ') === 0, 'ON: the not-now reason');
     ok(!/savings|payback|per year|range/i.test(out.off), 'OFF: no savings, payback, per year or range text in the proposal: ' + (out.off.match(/.{0,60}(savings|payback|per year|range).{0,60}/i) || [''])[0]);
     ok(!/savings|payback|per year/i.test(out.co2Off.savings + out.co2Off.basis + out.co2Off.other + out.notNowOff), 'OFF: no savings or payback words in the helper sentences');
-    ok(out.co2Off.other.indexOf('Not recommended: CO2 sensors in the other 9 rooms') === 0, 'OFF: the other-rooms line stays without the reason: ' + out.co2Off.other.slice(-50));
+    ok(out.co2Off.other.indexOf('Not recommended: the other 9 room CO2 sensors') === 0, 'OFF: the other-rooms line stays without the reason: ' + out.co2Off.other.slice(-50));
     ok(out.co2CompOff.savings === 'The sensors prepare these rooms for occupancy-based ventilation.', 'OFF: the Compliance room sentence (no savings claim) stays');
     ok(out.notNowOff === 'Included in Full Scope only: ' + out.notNowOn.replace(/^Not recommended now \(estimated payback over 10 years\): /, '').replace(/\. Full Scope includes this work\.$/, '') + '.', 'OFF: not-now list = the ON list without the reason: ' + out.notNowOff);
     const money = (t) => (t.match(/\$[\d,]+/g) || []).slice().sort();
