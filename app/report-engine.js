@@ -18246,7 +18246,7 @@ function collectASHRAE36Data(projId, reportDate, buildingNames) {
   if (typeof emGetNormalizedPoints === 'function') {
     Object.keys(_unitRowsByBuilding).forEach(function (unitBuilding) {
       _unitRowsByBuilding[unitBuilding].forEach(function (unitRow) {
-        _invTotalOnUnits += Object.keys(emGetNormalizedPoints(unitRow)).length;
+        _invTotalOnUnits += _a36BasPointCount(unitRow);
       });
     });
   }
@@ -18300,7 +18300,7 @@ function collectASHRAE36Data(projId, reportDate, buildingNames) {
       totalASHRAE: _invTotalASHRAE,
       totalOther: _invTotalOther,
       totalAll: _invTotalASHRAE + _invTotalOther,
-      totalOnUnits: _invTotalOnUnits, // the points on the counted units: the number the cover and the Executive Summary print beside the unit count
+      totalOnUnits: _invTotalOnUnits, // the BAS points on the counted units (_a36BasPointCount): the number the cover and the Executive Summary print beside the unit count
       byBuilding: _invBuildingRows,
     },
   };
@@ -19097,6 +19097,24 @@ function _a36ExecTerminalStandardParagraph(d) {
 }
 
 /**
+ * The BAS points of one unit row: the raw point names the BAS holds for the unit. A twin (the same name plus the suffix ANI, BNI, ANO or BNO, the
+ * network copy of one point) counts once with its point. The one owner of the "BAS points" count of the cover and the Executive Summary (2026-12-04:
+ * the old count added the normalized point types, which is not a count of points).
+ */
+function _a36BasPointCount(unitRow) {
+  var raw = (unitRow && (unitRow.pointsRaw || unitRow.points)) || {};
+  var seen = {};
+  var count = 0;
+  Object.keys(raw).forEach(function (pointName) {
+    var base = String(pointName).replace(/\s+(?:ANI|BNI|ANO|BNO)\s*$/i, '').trim().toLowerCase();
+    if (seen[base]) return;
+    seen[base] = true;
+    count++;
+  });
+  return count;
+}
+
+/**
  * Cover page of the Audit Report. The audit covers the whole building automation system, so the cover names the buildings, the equipment
  * audited by type and the number of findings of the audit. Hero page: no interior header, uses CSC letterhead. No date line: the report date prints in the footer.
  */
@@ -19128,7 +19146,7 @@ function rptPageASHRAE36Cover(n, d, perBuildingIncluded, detailed) {
   var finding =
     'Across <strong>' + rptCount(p.totalBuildings) + ' ' + (p.totalBuildings === 1 ? 'building' : 'buildings') + '</strong> and <strong>' + rptCount(p.totalEquip) + ' pieces of heating and cooling equipment</strong>' +
     (p.totalLighting ? ' and <strong>' + rptCount(p.totalLighting) + ' lighting control ' + (p.totalLighting === 1 ? 'unit' : 'units') + '</strong>' : '') +
-    (pts ? ' with <strong>' + rptCount(pts) + ' control points</strong>' : '') + ', the audit of <strong>' + _escHtml(d.project.name) + '</strong> recorded <strong>' +
+    (pts ? ' with <strong>' + rptCount(pts) + ' BAS points</strong>' : '') + ', the audit of <strong>' + _escHtml(d.project.name) + '</strong> recorded <strong>' +
     (info ? _a36FindingsCount(info.total) : 'no opportunities') + '</strong>' +
     (info && info.total ? ' on <strong>' + rptCount(info.units) + ' equipment unit' + (info.units === 1 ? '' : 's') + '</strong>: the sensors, control points and control sequences that the systems do not have, the zone setpoints that differ from the recommended setpoints, the schedules that run units around the clock or hold no occupied period and the sequences of the control programs that are disabled. The sections that follow describe each ' + nouns.one + ', how its system controls the equipment today and each opportunity.' + _a36RecommendedCoverText(d) : '.');
   var statCard = function (value, label) {
@@ -19148,7 +19166,7 @@ function rptPageASHRAE36Cover(n, d, perBuildingIncluded, detailed) {
     '<table style="width:100%;border-collapse:collapse;table-layout:fixed"><tr>' +
     statCard(rptCount(p.totalBuildings), 'Buildings Assessed') +
     statCard(rptCount(_a36AuditUnitsTotal(p)), 'Equipment Units Audited') +
-    (pts ? statCard(rptCount(pts), 'Control Points Reviewed') : '') +
+    (pts ? statCard(rptCount(pts), 'BAS Points Reviewed') : '') +
     statCard(info ? rptCount(info.total) : '0', 'Opportunities Found') +
     '</tr></table>' +
     '</div>';
@@ -19408,7 +19426,7 @@ function rptPageASHRAE36Executive(n, d, detailedTitles, view) {
         ' control' + (p.totalBuildings > 1 ? '' : 's') + ' the heating, ventilation and air conditioning equipment' + (p.totalLighting ? ' and the lighting' : '') + '. ' +
         // Matt 2026-11-18: one clear sentence for what was reviewed, one for what the equipment is.
         'Control Service Company reviewed ' + _plural(_a36AuditUnitsTotal(p), 'piece of equipment', 'pieces of equipment') +
-        (_inv > 0 ? ' and the ' + _plural(_inv, 'control point', 'control points') + ' connected to ' + (_a36AuditUnitsTotal(p) === 1 ? 'it' : 'them') : '') + '. ' +
+        (_inv > 0 ? ' and the ' + _plural(_inv, 'BAS point', 'BAS points') + ' connected to ' + (_a36AuditUnitsTotal(p) === 1 ? 'it' : 'them') : '') + '. ' +
         (_range.length || _zones
           ? 'The equipment includes ' + _a36DetJoin(_range.concat(p.totalLighting ? [rptCount(p.totalLighting) + ' lighting control ' + (p.totalLighting === 1 ? 'unit' : 'units')] : []).concat(_zones ? [_tierPhrase(_zones, 'zone ') + (_zones.of === 1 ? ', which controls' : ', which control') + ' the airflow to individual rooms'] : [])) + '. '
           : '') +
@@ -27597,6 +27615,20 @@ function _a36DetUnitCo2Exempt(eq) {
   });
 }
 
+// Whether the audit has a CO2 basis for a unit: a CO2 measurement point it covers (CO2 or return air CO2), or a CO2 sensor it lists as missing.
+// A unit with neither (only CO2 limit or alarm points, or a held-back claim) has no measurement the audit can state: the sentence "the minimum
+// outdoor air resets on CO2 level" is not printed for it (2026-12-04 claim check: a CO2 setpoint or limit is not a CO2 measurement).
+function _a36DetUnitCo2Basis(eq) {
+  var comp = (eq && eq.compliance) || {};
+  var covered = (comp.coveredPoints || []).some(function (cp) {
+    return cp.categoryKey === 'co2' || cp.categoryKey === 'co2Return';
+  });
+  var missing = (comp.missingPoints || []).some(function (mp) {
+    return mp.categoryKey === 'co2';
+  });
+  return covered || missing;
+}
+
 // "Install sensor" is for a sensor; a valve, damper actuator, command, enable or speed point is "Install point" (Matt, 2026-11-11).
 function _a36DetIsSensorLabel(label) {
   return !/valve|damper|actuator|command|set ?point|enable|speed|control/i.test(label);
@@ -29379,7 +29411,7 @@ function _a36DetControlSentences(g, f, params, proof) {
   var resetSets = proof.reset || {};
   var vfd = proof.vfd || { done: false };
   function cnt(k) {
-    return f.covered.by[k] ? f.covered.by[k].names.length : 0;
+    return (f.covered.by[k] ? f.covered.by[k].names.length : 0) + ((proof.extraPresent && proof.extraPresent[k]) || 0);
   }
   function has(k) {
     return cnt(k) > 0;
@@ -29707,11 +29739,9 @@ function _a36DetControlSentences(g, f, params, proof) {
     var constantDone = false;
     var pl = hw ? plural('boilers') : plural('chillers');
     if (scope === 'enable') {
-      var gate = hw && heatReq ? 'enables the plant only when ' + (lib.ahTotal === 1 ? 'the air handler calls' : 'an air handler calls') + ' for heat' : '';
-      var startPart = startsText ? 'starts and stops ' + startsText + ' individually' : '';
-      if (gate || startPart) add(BAS + (gate && startPart ? gate + ', and it ' + startPart : gate || startPart) + '.', 'plant');
-      var noCtl = hw ? (pl ? 'Each boiler has its own controller, which sets the firing rate' : 'The boiler has its own controller, which sets the firing rate') : 'The chiller has its own controller, which sets the capacity';
-      add(noCtl + '.', 'plant');
+      // Enable and status points only: the points show that the system enables the equipment and reads its status. They show nothing of what sets the
+      // firing rate or the capacity, and nothing of what makes the system enable the plant (2026-12-04 claim check).
+      if (startsText) add(BAS + 'enables ' + startsText + '.', 'plant');
     } else if (scope === 'bas') {
       add(BAS + 'runs a control loop for the boilers and commands their firing rate.', 'plant');
       if (startsText) add(BAS + 'also starts and stops ' + startsText + '.', 'plant');
@@ -29731,7 +29761,7 @@ function _a36DetControlSentences(g, f, params, proof) {
     } else if (startsText) {
       add(BAS + 'starts and stops ' + startsText + '.', 'plant');
     }
-    if (hw && heatReq && scope !== 'enable') add('The plant receives heat requests from the air handlers.', 'plant');
+    if (hw && heatReq) add('The plant receives heat requests from the air handlers.', 'plant');
     if (hw && plantAll(function (c) { return c.condensing; })) add('The boilers are condensing boilers.', 'plant');
     // what it monitors
     var mon = [];
@@ -29804,7 +29834,7 @@ function _a36DetControlSentences(g, f, params, proof) {
     if (tcfg.length) {
       _a36DetFactSentences(
         tcfg.map(function (c) {
-          return c.electricReheat ? 'has electric reheat' : c.heating === 'airOnly' ? 'has no reheat coil and gets its heat from the hot deck air' : '';
+          return c.electricReheat ? 'has electric reheat' : c.heating === 'airOnly' ? 'has no reheat valve point' : '';
         }),
         { one: 'The terminal unit', each: 'Each terminal unit' },
         'terminal unit',
@@ -30123,7 +30153,9 @@ function _a36DetDescriptionParas(g, ctx) {
     var unitReset = {};
     var unitRows = _a36DetSequenceIds(eq && eq.name, ctx.libName, ctx.projId);
     if (unitRows.length) readUnits++;
+    var co2Basis = _a36DetUnitCo2Basis(eq);
     unitRows.forEach(function (r) {
+      if (r.id === 'co2_ventilation_reset' && !co2Basis) return;
       var fam = r.status === 'enabled' ? _a36DetResetFamily(r.id) : '';
       if (fam) {
         var u = (unitReset[fam] = unitReset[fam] || {});
@@ -30143,6 +30175,16 @@ function _a36DetDescriptionParas(g, ctx) {
       (resets[fam] = resets[fam] || []).push(unitReset[fam]);
     });
   });
+  // Outdoor air enthalpy points of the units that the point map finds but the audit does not cover (a unit type that does not require the point):
+  // the sensor sentence names the sensor when the point exists (2026-12-04: a dedicated outdoor air unit had one that the sentence left out).
+  var extraPresent = { oaEnthalpy: 0 };
+  g.units.forEach(function (eq) {
+    var row = ctx.rowsById[eq.id];
+    var covered = ((eq.compliance && eq.compliance.coveredPoints) || []).some(function (cp) {
+      return cp.categoryKey === 'oaEnthalpy';
+    });
+    if (!covered && row && typeof emGetNormalizedPoints === 'function' && emGetNormalizedPoints(row).oaEnthalpy) extraPresent.oaEnthalpy++;
+  });
   var vfd = ctx.vfd || (ctx.vfd = { done: false }); // the chapter explains a variable frequency drive once
   var body = _a36DetControlSentences(g, f, params, {
     flowReset: _a36DetAirflowResetProof(g, ctx.rowsById),
@@ -30152,6 +30194,7 @@ function _a36DetDescriptionParas(g, ctx) {
     cfg: _a36DetConfig(g, ctx.rowsById),
     lib: _a36DetLibraryFacts(ctx),
     seq: seq,
+    extraPresent: extraPresent,
     readUnits: readUnits,
     reset: resets,
     vfd: vfd,

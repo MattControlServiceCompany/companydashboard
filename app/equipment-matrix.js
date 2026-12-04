@@ -23229,10 +23229,10 @@ function emNaEvidence(equipRow, category, catKey, rawNames, coilEv) {
       why = 'electric (SCR) reheat, no hot water valve';
       source = 'reheatType';
     } else if (_htg === 'none') {
-      why = 'no heating device on this terminal';
+      why = 'no heating device point on this terminal';
       source = 'noHeat';
     } else if (_htg === 'airOnly') {
-      why = 'heated by hot deck air';
+      why = 'hot deck air points and no heating device point';
       source = 'hotDeck';
     } else {
       var bpR = emBuildingPlants(equipRow);
@@ -23244,7 +23244,7 @@ function emNaEvidence(equipRow, category, catKey, rawNames, coilEv) {
   } else if ((category === 'vav' || category === 'fpb') && catKey === 'dat') {
     // Round 7 R1: the discharge air temperature sits at the reheat coil; a terminal with no heating-side point has no coil.
     if (emTerminalHeating(rawNames) === 'none') {
-      why = 'no heating device on this terminal';
+      why = 'no heating device point on this terminal';
       source = 'noHeat';
     }
   } else if ((category === 'ahu' || category === 'rtu') && catKey === 'htgValve') {
@@ -25030,7 +25030,7 @@ function emComputeSequenceReadiness(equipRow, complianceData) {
         presentCats: [],
         missingCats: [],
         keyCatsMissing: false,
-        naReason: _seqEndSrc === 'hotDeck' ? 'Not needed: hot deck air heats this terminal' : 'Not needed: this terminal has no heating device to control',
+        naReason: _seqEndSrc === 'hotDeck' ? 'Not needed: this terminal shows hot deck air points and no heating device point' : 'Not needed: this terminal shows no heating device point to control',
       };
       continue;
     }

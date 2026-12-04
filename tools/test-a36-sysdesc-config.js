@@ -135,7 +135,7 @@ const ok = (c, m) => {
       out.tSeqSome = mk('ahu', 'Variable Air Volume Air Handling Unit', [AHSEQ(), AHSEQ(), AHSEQ()], ['sfEnable', 'sat']);
       out.tSeqAll = mk('ahu', 'Variable Air Volume Air Handling Unit', [AHSEQ(), AHSEQ()], ['sfEnable', 'sat']);
       seqTab = { 'Unit 1': [on('econ_disabled'), on('co2_ventilation_reset')] };
-      out.tSeqOne = mk('ahu', 'Variable Air Volume Air Handling Unit', [AHSEQ()], ['sfEnable', 'sat']);
+      out.tSeqOne = mk('ahu', 'Variable Air Volume Air Handling Unit', [AHSEQ()], ['sfEnable', 'sat', 'co2']);
       out.seqOneParas = lastParas.slice();
       const ECON = (ids) => { seqTab = { 'Unit 1': ids.map(on) }; return mk('ahu', 'Variable Air Volume Air Handling Unit', [AHSEQ()], ['sfEnable', 'sat']); };
       out.econAll3 = ECON(['econ_dry_bulb', 'econ_enthalpy', 'econ_diff_enthalpy']);
@@ -241,7 +241,7 @@ const ok = (c, m) => {
     ok(!/rotate/.test(r.tHwStatusRot), 'run hours and enable points do not make a rotation sentence: ' + r.tHwStatusRot);
     ok(/one air-cooled chiller with two refrigerant circuits and two compressors/.test(r.tChwAir) && !/setpoint|10 psi|primary|secondary/.test(r.tChwAir), 'chilled water, condenser fans: air-cooled; no setpoint claim, no value, no primary or secondary: ' + r.tChwAir);
     ok(!/air-cooled|water-cooled/.test(r.tChwNoType) && !/setpoint|48\.9/.test(r.tChwNoType), 'chilled water with no condenser fan or tower point: no type; an enable-only plant makes no setpoint claim and prints no value: ' + r.tChwNoType);
-    ok(/has its own controller, which sets the firing rate/.test(r.tHwEnableOnly) && !/setpoint|holds|hold/.test(r.tHwEnableOnly), 'an enable and status only plant says the boiler controller sets the firing rate and makes no setpoint claim: ' + r.tHwEnableOnly);
+    ok(/enables each boiler/.test(r.tHwEnableOnly) && !/own controller|firing rate|setpoint|holds|hold/.test(r.tHwEnableOnly), 'an enable and status only plant says the system enables the boilers and makes no controller, firing rate or setpoint claim (2026-12-04): ' + r.tHwEnableOnly);
     ok(/integration/.test(r.tHwIntegration) && /own controllers?/.test(r.tHwIntegration) && !/does not control/.test(r.tHwIntegration), 'a plant with boiler internal points and a firing rate says integration: ' + r.tHwIntegration);
     ok(/varies the pump speed to hold the differential pressure of the piping/.test(r.tHwSecondary), 'variable speed secondary pumps: the drive and the pressure control are described');
     ok(/The unit has a supply air temperature sensor and a duct static pressure sensor but no outdoor airflow measurement\./.test(r.tAirSensors), 'sensors present and sensors absent are both stated: ' + r.tAirSensors);

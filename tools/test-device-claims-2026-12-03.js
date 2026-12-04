@@ -137,7 +137,7 @@ const ok = (c, m) => {
     ok(/'Opportunities in '/.test(engineSrc) && /'Included in '/.test(engineSrc), 'item 8: each itemized list title names its option ("Opportunities in <option>", "Included in <option>")');
     ok(r2.two && r2.two.qty === 2 && r2.one && r2.one.qty === 1, 'item 2: the override release quantity is the number of held places (2 places: qty ' + (r2.two && r2.two.qty) + ', 1 place: qty ' + (r2.one && r2.one.qty) + ')');
     ok(r2.two && r2.two.hrs === 1 && /2 manual overrides/.test(r2.two.equipment || ''), 'item 2: the line says "2 manual overrides" at one hour each (' + JSON.stringify(r2.two) + ')');
-    ok(typeof r2.onUnits === 'number' && r2.onUnits > 0 && r2.onUnits <= r2.all, 'item 3: control points on the counted units (' + r2.onUnits + ') are at most the points on all rows (' + r2.all + ') and are what the report reads');
+    ok(typeof r2.onUnits === 'number' && r2.onUnits > 0, 'item 3: BAS points on the counted units (' + r2.onUnits + ', raw names with a twin counted once, 2026-12-04) are what the report reads; the normalized total (' + r2.all + ') is a different count');
     ok(/pointInventory\.totalOnUnits|inventory\.totalOnUnits|totalOnUnits/.test(engineSrc) && !/the ' \+ rptCount\([^)]*totalAll/.test(engineSrc), 'item 3: the cover and the Executive Summary read totalOnUnits, not totalAll');
     // 1. CO2
     ok(!out.deltaCo2Missing, 'rule 1: the AHU with CO2 setpoints and a CO2 alarm, in a building with a zone CO2 sensor, is not listed as lacking the CO2 sensor');
