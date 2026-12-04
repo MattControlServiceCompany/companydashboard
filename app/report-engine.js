@@ -17468,7 +17468,8 @@ var A36_LIGHT_PT = {
   occSensor: /occ(?:upancy)?[ _]?sensor|occupancy status|\bvacant\b/i,
   override: /override|force occupancy/i,
   photo: /photocell/i,
-  dim: /\bload\s*\d+(?:-\d+)?\s*level\b|\bdemand level\b|dimm|light(?:ing)? level/i,
+  // "Demand Level" is a demand-limiting level (zone terminals carry it too), not a dimming level (2026-12-04).
+  dim: /\bload\s*\d+(?:-\d+)?\s*level\b|dimm|light(?:ing)? level/i,
   control: /relay|circuit|\bload\s*\d+(?:-\d+)?\s*(?:cmd|level)|\blights? (?:on|off)\b|\blighting (?:on|off)\b|lighting group/i,
 };
 var A36_LIGHT_EXT_RE = /exterior|\[ext|\bext[.\-]\d|parking|walkway|flag ?pole|patio|soffit|landscape|\bsign\b|bench light/i;
@@ -30150,9 +30151,10 @@ function _a36DetLightingParas(lf, ctx) {
     ['control', 'relay or load command points'],
     ['sched', 'a schedule point'],
     ['mode', 'occupied and unoccupied control modes'],
-    ['occSensor', 'occupancy sensor points'],
+    // An occupancy status or "vacant" point reports the occupancy state; it does not show a sensor point (2026-12-04).
+    ['occSensor', 'occupancy status points'],
     ['override', 'an override point'],
-    ['dim', 'a light level point'],
+    ['dim', 'a dimming level point'],
     ['photo', 'a photocell point'],
   ].filter(function (x) {
     return lf.cnt[x[0]];
