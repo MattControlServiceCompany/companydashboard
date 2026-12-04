@@ -235,5 +235,12 @@ check(sandbox.emNaEvidence(unit('hwp', onlySecondary, 'g-na-hwp'), 'hwp', 'pchwp
 });
 check(key('Secondary CHW Pump 1 Speed', 'chwp') === 'schwpSpeed' && key('Secondary Chilled Water Pump Speed', 'chwp') === 'schwpSpeed', '9: the real secondary pump speeds still map to schwpSpeed');
 
+// ---- 10. the heating coil loop of an air handler is its heating coil valve command ----
+check(key('AHU Heating Coil PID', 'ahu') === 'htgValve', '10: ahu "AHU Heating Coil PID" -> htgValve');
+check(state('ahu', ['AHU Heating Coil PID', 'AHU Heating Enable'], 'htgValve') !== 'missing', '10: an air handler with "AHU Heating Coil PID" has no heating valve gap');
+['Heating Set Point BACnet PID / PID out', 'Heating Pump BACnet PID / PID out', 'AHU Heating Coil PID / Setpoint', 'AHU Heating Coil PID / Input'].forEach((n) => {
+  check(key(n, 'ahu') !== 'htgValve', '10: ahu "' + n + '" is not htgValve');
+});
+
 console.log('\n' + passed + ' passed, ' + failed + ' failed');
 process.exit(failed ? 1 : 0);

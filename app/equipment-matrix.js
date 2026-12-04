@@ -15596,6 +15596,8 @@ var EM_POINT_CATEGORIES = {
         /htg.?valve/i,
         /preheat valve/i,
         /heat valve/i,
+        // 2026-12-04: "AHU Heating Coil PID" is the heating coil loop; its value is the coil valve command (dual-duct hot deck, hot water from the boiler).
+        /\bheating\s+coil\s+pid\s*$/i,
       ],
       aliases: [
         'hw valve',
