@@ -22454,9 +22454,11 @@ function emSingleZoneSequenceApplies(seqKey, coveredKeys) {
 var EM_COIL_EVIDENCE_PATTERNS = {
   dx: [/compressor/i, /\bdx\b/i, /liquid\s*line/i, /\b(cool(ing)?|clg)\s*stage\s*\d/i, /\bstage\s*\d+\s*(cool(ing)?|clg)\b/i],
   stageHeat: [/\bgas\s*(valve|heat)/i, /\bburner\b/i, /\bfurnace\b/i, /\belectric\s*heat/i, /\bscr\b/i, /\b(heat(ing)?|htg)\s*stage\s*\d/i, /\bstage\s*\d+\s*(heat(ing)?|htg)\b/i],
+  // dxHeat: refrigerant (heat pump) heating, a "DX Heat" or "DX Heating" point. Read only for dedicated outdoor air units (emNaEvidence).
+  dxHeat: [/\bdx\s*(heat(ing)?|htg)\b/i, /\b(heat(ing)?|htg)\s*dx\b/i],
 };
 function emCoilEvidence(pointNames) {
-  var out = { dx: false, stageHeat: false };
+  var out = { dx: false, stageHeat: false, dxHeat: false };
   for (var kind in EM_COIL_EVIDENCE_PATTERNS) {
     var pats = EM_COIL_EVIDENCE_PATTERNS[kind];
     for (var i = 0; i < pointNames.length && !out[kind]; i++) {
@@ -23168,10 +23170,18 @@ function emTerminalConfig(points) {
 }
 // Exhaust fan configuration (System Description, 2026-11-17) from the stored points: { enable, status, current, interlock (an "Associated
 // Equipment Running" point), failureAlarm (enabled and status off, disabled and status on), runtimeAlarm, schedulePoint }.
-function emExhaustFanConfig(points) {
-  var names = _emCfgEntries(points).map(function (e) {
-    return e.name;
-  });
+// A point named for another fan ("Exhaust Fan 1 Status" on the program of EF-2) is not a point of this fan: it is left out when the name of the unit
+// (equipName: "EF-2") carries its own fan number. A unit with no number in its name keeps every point.
+function emExhaustFanConfig(points, equipName) {
+  var ownMatch = /\b(?:EF|exhaust\s*fan)[\s-]*(\d+)\b/i.exec(String(equipName || ''));
+  var names = _emCfgEntries(points)
+    .map(function (e) {
+      return e.name;
+    })
+    .filter(function (n) {
+      var other = /\bexhaust\s*fan\s*(\d+)\b/i.exec(n);
+      return !(ownMatch && other && Number(other[1]) !== Number(ownMatch[1]));
+    });
   var has = function (re) {
     return names.some(function (n) {
       return re.test(n);
@@ -23211,6 +23221,17 @@ function emTerminalHeating(pointNames) {
   return air ? 'airOnly' : 'none';
 }
 
+// True when the point category of the plant is a secondary pump point (the category carries the config flag hasSecPump).
+function emIsSecondaryPumpKey(category, catKey) {
+  var defs = (typeof EM_POINT_CATEGORIES !== 'undefined' && EM_POINT_CATEGORIES[category]) || [];
+  for (var i = 0; i < defs.length; i++) if (defs[i].key === catKey) return defs[i].configFlag === 'hasSecPump';
+  return false;
+}
+// True when any point name of a plant names a secondary (or distribution) pump.
+function emShowsSecondaryPump(pointNames) {
+  for (var i = 0; i < pointNames.length; i++) if (/\b(?:secondary|schwp|shwp|distribution|sec)\b/i.test(pointNames[i])) return true;
+  return false;
+}
 // The one place that says a point category is not applicable to a unit on positive evidence (round 1b items 2, 5, 7; 2026-11-14):
 //   dampCmd / coldDampCmd / hotDampCmd: a zone damper position point or an airflow control loop (the damper actuator exists, positioned by
 //     the loop); reheatValve: electric (SCR) reheat, or a building with no hot water plant; clgValve: a building with no chilled water
@@ -23247,18 +23268,25 @@ function emNaEvidence(equipRow, category, catKey, rawNames, coilEv) {
       why = 'no heating device point on this terminal';
       source = 'noHeat';
     }
-  } else if ((category === 'ahu' || category === 'rtu') && catKey === 'htgValve') {
+  } else if ((category === 'ahu' || category === 'rtu' || category === 'doas') && catKey === 'htgValve') {
     // A hot water coil valve cannot be missing where the building has no hot water plant (Manager 2026-12-03).
     var bpH = emBuildingPlants(equipRow);
     if (bpH && !bpH.hw) {
       why = 'no hot water plant in this building';
       source = 'noPlant';
+    } else if (category === 'doas' && coilEv && (coilEv.dxHeat || coilEv.stageHeat)) {
+      // A dedicated outdoor air unit that heats by refrigerant (DX), gas or electric stages has no hot water coil to report.
+      why = 'refrigerant (DX), gas or electric heating, no hot water coil';
+      source = 'coilType';
     }
-  } else if ((category === 'ahu' || category === 'rtu') && catKey === 'clgValve') {
+  } else if ((category === 'ahu' || category === 'rtu' || category === 'doas') && catKey === 'clgValve') {
     var bpC = emBuildingPlants(equipRow);
     if (bpC && !bpC.chw) {
       why = 'no chilled water plant in this building';
       source = 'noPlant';
+    } else if (category === 'doas' && coilEv && coilEv.dx) {
+      why = 'refrigerant (DX) cooling, no chilled water coil';
+      source = 'coilType';
     }
   } else if ((category === 'ahu' || category === 'rtu') && catKey === 'freezeStat' && coilEv) {
     var bpF = emBuildingPlants(equipRow);
@@ -23268,6 +23296,11 @@ function emNaEvidence(equipRow, category, catKey, rawNames, coilEv) {
       why = 'no water coil (refrigerant or electric/gas coils, or no water plant)';
       source = 'coilType';
     }
+  } else if ((category === 'hwp' || category === 'chwp') && emIsSecondaryPumpKey(category, catKey) && !emShowsSecondaryPump(rawNames)) {
+    // A secondary pump point is not a gap on a plant whose points show no secondary pump (the default flag hasSecPump is only a guess). The
+    // reason says what the points show, never that the plant has no such pump. No sequence uses this source (not in EM_NA_SATISFIES_SEQUENCE).
+    why = 'no secondary pump point shown on this plant';
+    source = 'noSecPump';
   }
   return why ? { reason: why, source: source } : null;
 }
@@ -23683,7 +23716,7 @@ function emComputeCompliance(equipRow, configFlags, customMappings) {
 
   var _szUnit = emIsSingleZoneAirUnit(equipRow);
   var _szStages = _szUnit ? emSingleZoneStagePoints(rawNames) : null;
-  var _coilEv = (category === 'ahu' || category === 'rtu') ? emCoilEvidence(rawNames) : null;
+  var _coilEv = (category === 'ahu' || category === 'rtu' || category === 'doas') ? emCoilEvidence(rawNames) : null;
   // N/A on positive evidence, for every point category of the type (also the optional ones a sequence needs): { categoryKey: { reason, source } }
   var naEv = {};
   for (var _nei = 0; _nei < catDefs.length; _nei++) {

@@ -27565,6 +27565,9 @@ function _a36DetFraction(qty, total, noun, tail) {
 // The "no control meaning in the body" points (outdoor dewpoint, demand level, air source mode, outdoor humidity and the like) are
 // not named in a description sentence.
 var A36_DET_TERMINALS = { vav: true, fpb: true, ddvav: true, zone: true };
+// The equipment types that are heating and cooling units (air handlers, rooftop and outdoor air units, terminals, fan coils, heaters, plants and the like).
+// The one set the schedule opportunity counts; an exhaust fan, domestic hot water, lighting, monitoring, sensor or other row is not a heating and cooling unit.
+var A36_DET_HEAT_COOL_CATEGORIES = { ahu: true, rtu: true, doas: true, mau: true, erv: true, vav: true, fpb: true, ddvav: true, zone: true, fcu: true, vrf: true, ac: true, heater: true, furnace: true, hwp: true, chwp: true, ct: true };
 // The air unit labels that serve several zones (a unit that is not a single-zone unit): the group label names the type.
 var A36_DET_MULTI_ZONE_RE = /multi-zone|variable air volume|dual-duct/i;
 // "Supply air" from "supply air": the first letter in upper case.
@@ -27879,6 +27882,8 @@ function _a36DetModel(d, rowsById, picMap, loaded) {
         f.section = String((row && row.g36Section) || '').replace(/^[§\s]*(Section\s*)?/i, '');
         if (szGroup && emSingleZoneSection(key)) f.section = emSingleZoneSection(key);
         f.impact = _a36DetFactImpact(ASHRAE36_GAP_DESCRIPTIONS[key] && ASHRAE36_GAP_DESCRIPTIONS[key].impact);
+        // A dual-duct terminal is not a variable air volume box: the Impact line of the airflow measurement names a dual-duct terminal unit.
+        if (key === 'discFlow' && g && (g.category === 'ddvav' || /dual-duct/i.test(g.label || ''))) f.impact = 'Required for dual-duct terminal unit minimum ventilation.';
         // A single-zone fan with no speed point has a constant-speed fan: the Impact line says what the missing drive means.
         if (fanDrive && _a36DetIsFanSpeedKey(key)) f.impact = 'Lets the system change the fan speed.';
         if (pumpDrive && key === 'hwPumpSpeed') f.impact = 'Lets the system change the pump speed.';
@@ -28221,10 +28226,15 @@ function _a36DetModel(d, rowsById, picMap, loaded) {
     var schedNone = 0;
     var schedTotal = 0;
     var schedUnits = [];
+    var otherAllDay = []; // units that are not heating and cooling units (an exhaust fan, for example) and run around the clock: named in their own sentence, never counted in the fraction
     (b.equipResults || []).forEach(function (eq) {
       var row = rowsById[eq.id];
       if (!row || !row.existingSchedule || typeof emZoneScheduleDisplay !== 'function') return;
-      if (eq.category === 'dhw') return; // domestic hot water is not a heating and cooling unit of this sentence
+      if (!A36_DET_HEAT_COOL_CATEGORIES[eq.category]) {
+        // an exhaust fan or other row is not a heating and cooling unit of the count; its 24-hour schedule is still a true fact of the opportunity (domestic hot water stays out, as before: a base rule)
+        if (eq.category !== 'lighting' && eq.category !== 'dhw' && emZoneScheduleDisplay(row).indexOf('Occ ') === 0 && _a36DetRunsAllDay(row)) otherAllDay.push({ name: eq.name || 'Unknown', category: eq.category, count: eq.unitCount });
+        return;
+      }
       schedTotal += eq.unitCount; // units, not rows ("UH-1 & UH-2" is two)
       var t = emZoneScheduleDisplay(row);
       if (t.indexOf('Occ ') === 0) {
@@ -28237,9 +28247,13 @@ function _a36DetModel(d, rowsById, picMap, loaded) {
         schedUnits.push({ name: eq.name || 'Unknown', category: eq.category });
       }
     });
-    if (schedAll + schedNone > 0) {
+    if (schedAll + schedNone > 0 || otherAllDay.length) {
       // Matt 2026-11-25 6e4b6e04: the units are the heating and cooling units with an imported schedule (the lighting units are not counted here).
       var schedFrac = _a36DetFraction(schedAll + schedNone, schedTotal, 'scheduled heating and cooling unit', '');
+      var otherNames = otherAllDay.map(function (u) { return _a36DetEquipName(u.name, _a36DisplayName(b)); });
+      var otherCount = otherAllDay.reduce(function (sum, u) { return sum + (u.count || 1); }, 0);
+      var otherText = otherAllDay.length ? ' ' + _a36DetUpperFirst(_a36DetJoin(otherNames)) + (otherCount === 1 ? ' also runs' : ' also run') + ' around the clock.' : '';
+      schedUnits = schedUnits.concat(otherAllDay);
       var runs = rptCount(schedAll) + (schedAll === 1 ? ' runs' : ' run') + ' around the clock';
       var holds = rptCount(schedNone) + (schedNone === 1 ? ' has' : ' have') + ' no occupied period';
       addPlain(
@@ -28249,13 +28263,13 @@ function _a36DetModel(d, rowsById, picMap, loaded) {
         schedAll + schedNone,
         schedTotal,
         'scheduled heating and cooling unit',
-        _a36DetUpperFirst(schedFrac) +
+        (schedAll + schedNone === 0 ? otherText.replace(/^ /, '') : _a36DetUpperFirst(schedFrac) +
           (schedAll && schedNone
             ? ' ' + (schedAll + schedNone >= schedTotal && schedTotal === 1 ? 'is' : 'are') + ' on an around-the-clock schedule or ' + (schedAll + schedNone === 1 ? 'has' : 'have') + ' no occupied period: ' + runs + ' and ' + holds + '.'
             : schedAll
               ? ' ' + (schedAll === 1 ? 'runs' : 'run') + ' around the clock.'
-              : ' ' + (schedNone === 1 ? 'has' : 'have') + ' no occupied period.'),
-        'The occupied schedule runs around the clock or holds no occupied period on ' + schedFrac + '.',
+              : ' ' + (schedNone === 1 ? 'has' : 'have') + ' no occupied period.') + otherText),
+        schedAll + schedNone === 0 ? 'The occupied schedule of ' + _a36DetJoin(otherNames) + ' runs around the clock.' : 'The occupied schedule runs around the clock or holds no occupied period on ' + schedFrac + '.' + (otherAllDay.length ? ' The schedule of ' + _a36DetJoin(otherNames) + ' also runs around the clock.' : ''),
         schedUnits,
         'Less run time when the building is empty',
       );
@@ -28552,7 +28566,7 @@ function _a36DetConfig(g, rowsById) {
     var row = eq && rowsById ? rowsById[eq.id] : null;
     var pts = row ? row.pointsRaw || row.points : null;
     if (!pts) return null;
-    var c = kind === 'plant' ? emPlantConfig(pts) : kind === 'air' ? emAirConfig(pts) : kind === 'terminal' ? emTerminalConfig(pts) : emExhaustFanConfig(pts);
+    var c = kind === 'plant' ? emPlantConfig(pts) : kind === 'air' ? emAirConfig(pts) : kind === 'terminal' ? emTerminalConfig(pts) : emExhaustFanConfig(pts, eq && eq.name);
     if (kind === 'plant' && g.category === 'hwp' && typeof _pricingDriveIsPriced === 'function') c.noPumpDrive = c.pumpTotal > 0 && _pricingDriveIsPriced(eq, 'hwPumpSpeed');
     units.push(c);
   }
@@ -28563,7 +28577,9 @@ function _a36DetConfig(g, rowsById) {
 // preds = one predicate per unit ('' when the unit does not show the fact; a predicate starts with has, is or runs). A fact prints for the group
 // only as true: when not every unit shows it, the sentence says how many units do.
 // subject = { one: 'The hot water plant', each: 'Each hot water plant' }; noun = 'plant' (the plural of the partial form).
-function _a36DetFactSentences(preds, subject, noun) {
+// names = optional, one display name per unit (parallel to preds): a fact that not every unit shows names the units that show it ("EF-1 reports ...",
+// "EF-1 and EF-3 report their ...") instead of counting them.
+function _a36DetFactSentences(preds, subject, noun, names) {
   var total = preds.length;
   var order = [];
   var count = {};
@@ -28579,6 +28595,15 @@ function _a36DetFactSentences(preds, subject, noun) {
     var n = count[p];
     if (total === 1) return subject.one + ' ' + p + '.';
     if (n === total) return subject.each + ' ' + p + '.';
+    if (names && names.length === total) {
+      var who = _a36DetJoin(names.filter(function (nm, i) { return preds[i] === p; }));
+      var named = n > 1
+        ? p.replace(/^(\w+)/, function (w) {
+            return w === 'has' ? 'have' : w === 'is' ? 'are' : /^(runs|starts|reports|generates|sends|measures|monitors|follows)$/.test(w) ? w.slice(0, -1) : w;
+          }).replace(/\bits\b/g, 'their').replace(/\bwhen it is\b/, 'when they are')
+        : p;
+      return who + ' ' + named + '.';
+    }
     // the verb of a predicate in the plural: has -> have, is -> are, else the verb without its s (runs, starts, reports, generates, sends)
     var plural = n > 1 ? p.replace(/^(\w+)/, function (w) {
       return w === 'has' ? 'have' : w === 'is' ? 'are' : /^(runs|starts|reports|generates|sends|measures|monitors|follows)$/.test(w) ? w.slice(0, -1) : w;
@@ -28938,12 +28963,21 @@ function _a36TerminalStandardText(ts) {
   ts.items.forEach(function (it) { it.lacks.forEach(function (k) { n[k] = (n[k] || 0) + 1; }); });
   var feats = A36_TERM_STD.filter(function (f) { return n[f.key]; });
   var a = ts.items.length;
-  var who = a >= ts.read ? 'The terminal unit programs have' : 'The programs of ' + _a36DetJoin(ts.items.map(function (it) { return it.name; })) + ' have';
-  var headline =
-    who + ' ' + _a36DetJoin(feats.map(function (f) { return 'no ' + f.noun; })) + '. The Control Service Company standard terminal unit sequence includes ' + (feats.length === 1 ? 'it' : 'each of these') + '.';
   var rest = ts.total - ts.read;
+  // Every program the audit read lacks the feature: the sentence says how many programs were read, never "the terminal unit programs" of the whole
+  // library when others were not read (rest > 0); the sentence after the standard says the others were not read.
+  var readNoun = ts.read === 1 ? 'terminal unit program' : 'terminal unit programs';
+  var who =
+    a >= ts.read
+      ? rest > 0
+        ? 'The ' + (ts.read === 1 ? '' : ts.read + ' ') + readNoun + ' read ' + (ts.read === 1 ? 'has' : 'have')
+        : 'The ' + readNoun + ' ' + (ts.read === 1 ? 'has' : 'have')
+      : 'The programs of ' + _a36DetJoin(ts.items.map(function (it) { return it.name; })) + ' have';
+  var headline =
+    who + ' ' + _a36DetJoin(feats.map(function (f) { return 'no ' + f.noun; })) + '. The Control Service Company standard terminal unit sequence includes ' + (feats.length === 1 ? 'it' : feats.length === 2 ? 'both' : 'each of these') + '.';
   var impact =
     feats.map(function (f) { return f.why; }).join(' ') + ' ' +
+    (rest > 0 ? 'The audit did not read the other ' + rest + ' program' + (rest === 1 ? '' : 's') + '. ' : '') +
     'The audit recommends upgrading the terminal unit programs of the library to the Control Service Company standard terminal unit sequence.';
   return { headline: headline, impact: impact, feats: feats, counts: n };
 }
@@ -30040,7 +30074,7 @@ function _a36DetControlSentences(g, f, params, proof) {
     };
     if (ecfg.length) {
       ['sched', 'interlock', 'report', 'fail', 'runtime'].forEach(function (k) {
-        _a36DetFactSentences(preds[k], { one: 'The exhaust fan', each: 'Each exhaust fan' }, 'exhaust fan').forEach(function (t) {
+        _a36DetFactSentences(preds[k], { one: 'The exhaust fan', each: 'Each exhaust fan' }, 'exhaust fan', g.units.map(function (eq) { return _a36DetEquipName(eq && eq.name, proof.libName); })).forEach(function (t) {
           if (k === 'sched') addLow(t, 'ef');
           else add(t, 'ef');
         });
@@ -30191,6 +30225,7 @@ function _a36DetDescriptionParas(g, ctx) {
     plantLockout: _a36DetPlantLockout(g, ctx.rowsById),
     sched: _a36DetSchedules(g, ctx.rowsById),
     appendixRef: ctx.setpointAppendix ? ' (Appendix A)' : '',
+    libName: ctx.libName,
     cfg: _a36DetConfig(g, ctx.rowsById),
     lib: _a36DetLibraryFacts(ctx),
     seq: seq,
