@@ -1,8 +1,5 @@
-// tools/test-a36-effect-text.js: the Effect column of the Opportunities Summary of the Audit Report says HOW the fix helps, energy first
-// (Matt 2026-11-22 3f54bb50; replaces the two labels "Energy use" and "Equipment control"). SYNTHETIC rows only, no client names.
-// Rules tested: a missing point, a savings sequence, a non-savings sequence, the power meter, a lighting item and an override each print their short
-// phrase in the Effect cell; no row prints "Equipment control" or "Energy use"; every phrase is 3 to 7 words with no digit, no ASHRAE section and no
-// word "finding"; every sequence of EM_SEQUENCE_DEFS has a phrase in SEQUENCE_SAVINGS_IMPACT.
+// tools/test-a36-effect-text.js: the Effect column of the Opportunities Summary of the Audit Report names the fact only (Matt 2026-12-03):
+// a missing point names the point, a sequence names the sequence, no printed effect or impact states an inferred result. SYNTHETIC rows only.
 // Run: CH_TMP_ROOT=<scratch> node tools/test-a36-effect-text.js   (exit 0 = all pass)
 'use strict';
 const path = require('path');
@@ -48,41 +45,31 @@ const { launchBrowser } = require(path.join(ROOT, 'tools', 'launch-browser.js'))
         tr.innerHTML = '<tbody>' + t.html + '</tbody>';
         return Array.from(tr.querySelectorAll('td')).map((td) => td.textContent.trim());
       });
-      const gapOk = Object.keys(ASHRAE36_GAP_DESCRIPTIONS).filter((k) => !/^(ahu_|vav_|hwp_|chwp_|sp[A-Z])/.test(k)).filter((k) => !ASHRAE36_GAP_DESCRIPTIONS[k].effect);
-      const words = (x) => String(x).trim().split(/\s+/).length;
-      const allPhrases = Object.keys(ASHRAE36_GAP_DESCRIPTIONS).map((k) => ASHRAE36_GAP_DESCRIPTIONS[k].effect).filter(Boolean)
-        .concat(Object.keys(SEQUENCE_SAVINGS_IMPACT).map((k) => SEQUENCE_SAVINGS_IMPACT[k].effect))
-        .concat(A36_DET_OVERRIDE.map((o) => o.effect), [A36_TERM_STD_EFFECT]);
+      const inferred = /\b(save|saves|saving|reduc|less|cut|cuts|lower|lowers|freeb|slow|slows|waste|wasted|efficien|avoid|prevent|only when|run only|matched to)/i;
+      const allPhrases = []
+        .concat(A36_DET_OVERRIDE.map((o) => o.effect), [A36_TERM_STD_EFFECT])
+        .concat(list.map((f) => f.effect));
       return {
-        gapMissing: gapOk,
-        seqDefsMissing: EM_SEQUENCE_DEFS.map((s) => s.key).filter((k) => !(SEQUENCE_SAVINGS_IMPACT[k] && SEQUENCE_SAVINGS_IMPACT[k].effect)),
-        badPhrases: allPhrases.filter((x) => !x || words(x) < 3 || words(x) > 7 || /\d|finding|ASHRAE|Section/i.test(x)),
-        // Matt 2026-11-23 00b22d26: an effect is a reduction ("Less energy wasted on outdoor air"), never an absolute claim ("No ...", "Prevents", "Avoids").
-        absolutePhrases: allPhrases.concat(list.map((f) => f.effect)).filter((x) => /^(No|Prevents|Avoids)|not wasted/.test(String(x))),
+        gapEffectFields: Object.keys(ASHRAE36_GAP_DESCRIPTIONS).filter((k) => ASHRAE36_GAP_DESCRIPTIONS[k].effect),
+        inferred: allPhrases.filter((x) => !x || inferred.test(String(x))),
         overrideMissing: A36_DET_OVERRIDE.filter((o) => !o.effect).map((o) => o.key),
-        keys: list.map((f) => [f.kind, f.key, f.effect]),
+        seqPlainInferred: Object.keys(ASHRAE36_SEQUENCE_PLAIN).filter((k) => /\b(reduce|reduces|save|saves|less energy|wasting|waste)\b/i.test(ASHRAE36_SEQUENCE_PLAIN[k])),
+        keys: list.map((f) => [f.kind, f.key, f.effect, f.label, f.impact || '']),
         cells: cells,
-        savingsDsp: SEQUENCE_SAVINGS_IMPACT.ahu_dsp_reset.effect + '|' + SEQUENCE_SAVINGS_IMPACT.ahu_dsp_reset.type,
-        enabler: SEQUENCE_SAVINGS_IMPACT.hwp_staging.effect + '|' + SEQUENCE_SAVINGS_IMPACT.hwp_staging.type,
-        dspGap: ASHRAE36_GAP_DESCRIPTIONS.dsp.effect,
       };
     });
-    ok(r.gapMissing.length === 0, 'every missing-point entry of ASHRAE36_GAP_DESCRIPTIONS has an effect phrase; without: ' + (r.gapMissing.join(',') || 'none'));
-    ok(r.seqDefsMissing.length === 0, 'every sequence of EM_SEQUENCE_DEFS has an effect phrase in SEQUENCE_SAVINGS_IMPACT; without: ' + (r.seqDefsMissing.join(',') || 'none'));
+    ok(r.gapEffectFields.length === 0, 'ASHRAE36_GAP_DESCRIPTIONS holds no effect text (facts only, Matt 2026-12-03): ' + r.gapEffectFields.join(','));
     ok(r.overrideMissing.length === 0, 'every override of A36_DET_OVERRIDE has an effect phrase');
-    ok(r.badPhrases.length === 0, 'every phrase is 3 to 7 words, no digit, no ASHRAE section, no "finding": ' + JSON.stringify(r.badPhrases));
-    ok(r.absolutePhrases.length === 0, 'no effect phrase claims an absolute result (No/Prevents/Avoids) (Matt 2026-11-23 00b22d26): ' + JSON.stringify(r.absolutePhrases));
-    ok(r.savingsDsp === 'Cuts fan energy at part load|savings', 'a savings sequence: ' + r.savingsDsp);
-    ok(r.enabler === 'Only the boilers needed run|enabler', 'a non-savings sequence: ' + r.enabler);
-    ok(r.dspGap === 'Cuts fan energy at part load', 'a missing point (duct static pressure sensor): ' + r.dspGap);
+    ok(r.inferred.length === 0, 'no printed effect phrase states an inferred result: ' + JSON.stringify(r.inferred));
+    ok(r.seqPlainInferred.length === 0, 'the sequence descriptions state no effect on energy: ' + r.seqPlainInferred.join(','));
+    ok(r.keys.length > 0 && r.keys.every((k) => k[2]), 'every opportunity of the model has an effect phrase');
+    ok(r.keys.filter((k) => k[0] === 'seq').every((k) => k[2] === 'Control sequence'), 'a sequence names its kind: ' + JSON.stringify(r.keys.filter((k) => k[0] === 'seq').map((k) => k[2])));
+    ok(r.keys.filter((k) => k[0] === 'sensor').every((k) => k[2] === 'Missing point'), 'a missing point states the fact: ' + JSON.stringify(r.keys.filter((k) => k[0] === 'sensor').map((k) => k[2])));
+    ok(r.keys.filter((k) => k[4] && k[0] === 'sensor').every((k) => /^Required for /.test(k[4])), 'an Impact line states only what the point is required for: ' + JSON.stringify(r.keys.filter((k) => k[4] && k[0] === 'sensor' && !/^Required for /.test(k[4])).map((k) => k[4])));
     const eff = (kind, key) => r.keys.filter((k) => k[0] === kind && (key === null || k[1] === key)).map((k) => k[2]);
-    ok(r.keys.length > 0 && r.keys.every((k) => k[2] && k[2] !== 'Equipment control' && k[2] !== 'Energy use'), 'no opportunity of the model has the old labels: ' + JSON.stringify(r.keys.filter((k) => !k[2] || /^(Equipment control|Energy use)$/.test(k[2]))));
-    ok(eff('building', 'powerMeter').join() === 'Shows where energy is used', 'the power meter: ' + eff('building', 'powerMeter').join());
-    ok(eff('building', 'lightingPhotocell').join() === 'Lights off in daylight', 'a lighting item (photocell): ' + eff('building', 'lightingPhotocell').join());
-    ok(eff('building', 'lightingOccupancy').join() === 'Lights off when rooms are empty', 'a lighting item (occupancy): ' + eff('building', 'lightingOccupancy').join());
-    ok(eff('seq', null).length > 0 && eff('seq', null).every((x) => x.split(' ').length >= 3), 'sequence opportunities carry their phrase: ' + JSON.stringify(eff('seq', null)));
+    ok(eff('building', 'powerMeter').join() === 'Missing meter', 'the power meter: ' + eff('building', 'powerMeter').join());
     ok(eff('sensor', null).length > 0, 'a missing point opportunity exists in the synthetic project: ' + JSON.stringify(eff('sensor', null)));
-    ok(r.cells.length === r.keys.length && r.cells.every((c) => c.length === 5 && c[4] && !/^(Equipment control|Energy use)$/.test(c[4])), 'every Opportunities Summary row prints its phrase in the Effect cell, never "Equipment control" or "Energy use": ' + JSON.stringify(r.cells.map((c) => c[4])));
+    ok(r.cells.length === r.keys.length && r.cells.every((c) => c.length === 5 && c[4]), 'every Opportunities Summary row prints its phrase in the Effect cell');
     ok(errs.length === 0, 'no page errors: ' + errs.join(' | '));
   } finally {
     await ctx.close();

@@ -5325,6 +5325,8 @@ function _updateOverlayPageNumbers() {
  * closeReportOverlay — hides the report preview overlay and cleans up.
  */
 function closeReportOverlay() {
+  var pointCheckPanel = document.getElementById('a36PointCheckPanel');
+  if (pointCheckPanel) pointCheckPanel.remove();
   document.getElementById('reportOverlay').style.display = 'none';
   document.getElementById('reportPages').innerHTML = '';
   // Release the picture data of a Detailed ASHRAE 36 report (data: URLs of every picture and front photo). The pages are built; the PDF
@@ -15904,341 +15906,289 @@ var ASHRAE36_GAP_DESCRIPTIONS = {
   sat: {
     short: 'Supply air temperature sensor',
     impact: 'Reduces heating and cooling energy waste',
-    effect: 'Cuts wasted heating and cooling',
     plain: 'Required for supply air temperature reset, reducing heating and cooling energy based on actual demand.',
   },
   rat: {
     short: 'Return air temperature sensor',
     impact: 'Confirms system conditioning effectiveness',
-    effect: 'Shows wasted heating and cooling energy',
     plain: 'Measures return air temperature, providing feedback on how effectively the system conditions the building.',
   },
   mat: {
     short: 'Mixed air temperature sensor',
     impact: 'Enables free cooling from outdoor air',
-    effect: 'Free cooling from outdoor air',
     plain: 'Required for economizer control — enables the system to use outdoor air instead of mechanical cooling.',
   },
   oat: {
     short: 'Outdoor air temperature sensor',
     impact: 'Required for weather-adaptive control',
-    effect: 'Lets energy saving follow the weather',
     plain: 'Required for nearly every energy-saving sequence; without it, the system cannot adapt to changing weather.',
   },
   dsp: {
     short: 'Duct static pressure sensor',
-    impact: 'Cuts fan energy versus fixed speed',
-    effect: 'Cuts fan energy at part load',
+    impact: 'Required for duct static pressure sensor',
     plain:
       'Enables fan speed control based on actual demand instead of running the fan at fixed full speed at all times.',
   },
   sfVfd: {
     short: 'Supply fan variable frequency drive',
-    impact: 'Cuts fan energy versus fixed speed',
-    effect: 'Fan slows to save energy',
+    impact: 'Required for supply fan variable frequency drive',
     plain:
       'Allows fan speed to match load; energy consumption drops sharply as speed is reduced, following fan-affinity physics.',
   },
   satReset: {
     short: 'Supply air temperature reset sequence',
     impact: 'Reduces conditioning energy in mild weather',
-    effect: 'Less heating and cooling in mild weather',
     plain: 'Adjusts supply air temperature to match zone demand, reducing conditioning energy during mild weather.',
   },
   dspReset: {
     short: 'Duct static pressure reset sequence',
-    impact: 'Cuts fan energy when demand is low',
-    effect: 'Cuts fan energy at part load',
+    impact: 'Required for duct static pressure reset sequence',
     plain:
       'Lowers duct pressure when zones have adequate airflow, so the fan stops working harder than the building needs.',
   },
   economizer: {
     short: 'Economizer control sequence',
     impact: 'Reduces mechanical cooling run time',
-    effect: 'Free cooling from outdoor air',
     plain: 'Uses outdoor air for free cooling whenever conditions allow, reducing mechanical cooling run time.',
   },
   demandCtrl: {
     short: 'Occupancy-based ventilation control (carbon dioxide sensor)',
     impact: 'Avoids conditioning air for empty rooms',
-    effect: 'Ventilation matched to occupancy',
     plain:
       'Reduces outdoor air to match actual occupancy, avoiding the energy cost of conditioning ventilation air for empty rooms.',
   },
   optStart: {
     short: 'Optimal start/stop sequence',
     impact: 'Eliminates unnecessary early-morning warm-up',
-    effect: 'Less early warm-up of empty rooms',
     plain:
       'Minimizes pre-occupancy warm-up time, eliminating early starts that condition an empty building each morning.',
   },
   hwReset: {
     short: 'Hot water supply temperature reset',
-    impact: 'Cuts boiler heat loss, improves efficiency',
-    effect: 'Less boiler heat loss',
+    impact: 'Required for hot water supply temperature reset',
     plain: 'Reduces boiler water temperature as outdoor air warms, cutting heat loss and improving boiler efficiency.',
   },
   chwReset: {
     short: 'Chilled water supply temperature reset',
     impact: 'Improves chiller efficiency in light loads',
-    effect: 'Chiller runs more efficiently',
     plain: 'Raises chilled water temperature during light loads, allowing the chiller to run more efficiently.',
   },
   leadLag: {
     short: 'Lead/lag equipment rotation',
     impact: 'Extends equipment life through even wear',
-    effect: 'Even wear keeps equipment efficient',
     plain: 'Alternates the primary pump or boiler to distribute wear evenly and maximize equipment reliability.',
   },
   zoneCoolSp: {
     short: 'Zone cooling setpoint',
     impact: 'Baseline requirement',
-    effect: 'Less simultaneous heating and cooling',
     plain:
       'Defines the zone cooling target; required for code compliance and to prevent simultaneous heating and cooling.',
   },
   zoneHtgSp: {
     short: 'Zone heating setpoint',
     impact: 'Baseline requirement',
-    effect: 'Less heating of empty rooms',
     plain: 'Defines the zone heating minimum and enables temperature setbacks to avoid heating empty rooms.',
   },
   discFlow: {
     short: 'Discharge airflow measurement',
     impact: 'Required for variable air volume minimum ventilation',
-    effect: 'Airflow matched to room demand',
     plain:
       'Confirms minimum ventilation to each space and enables duct pressure reset sequences; both require measured airflow.',
   },
   hwSupTemp: {
     short: 'Hot water supply temperature sensor',
     impact: 'Required for HW reset',
-    effect: 'Lets boiler water run cooler',
     plain: 'Verifies boiler output and is required for the outdoor temperature reset strategy.',
   },
   hwRetTemp: {
     short: 'Hot water return temperature sensor',
     impact: 'Required for delta-T monitoring',
-    effect: 'Shows wasted heating energy',
     plain: 'Measures temperature drop across the heating system, flagging pump, balancing, or coil problems.',
   },
   hwDiffPres: {
     short: 'Hot water differential pressure sensor',
     impact: 'Lets pump slow when heating demand drops',
-    effect: 'Pump slows when heating demand drops',
     plain: 'Enables the pump to slow when fewer zones call for heat rather than running at full speed.',
   },
   chwSupTemp: {
     short: 'Chilled water supply temperature sensor',
     impact: 'Required for CHW reset',
-    effect: 'Lets chiller run more efficiently',
     plain:
       'Verifies chiller output and enables the temperature reset strategy that improves chiller efficiency during mild weather.',
   },
   chwRetTemp: {
     short: 'Chilled water return temperature sensor',
     impact: 'Required for delta-T monitoring',
-    effect: 'Shows wasted cooling energy',
     plain:
       'Measures chilled water utilization; poor utilization causes the chiller to work harder and cycle more often.',
   },
   chwDiffPres: {
     short: 'Chilled water differential pressure sensor',
     impact: 'Lets pump slow during light cooling loads',
-    effect: 'Pump slows at light cooling load',
     plain: 'Allows chilled water pumps to slow during light loads; pump energy drops sharply with speed.',
   },
   cwst: {
     short: 'Condenser water supply temperature sensor',
     impact: 'Improves chiller efficiency',
-    effect: 'Improves chiller efficiency',
     plain:
       'Required for cooling tower control and the condenser water reset strategy that improves chiller efficiency.',
   },
   ctFanSpeed: {
     short: 'Cooling tower fan speed control',
-    impact: 'Cuts tower fan energy versus fixed speed',
-    effect: 'Cuts tower fan energy at part load',
+    impact: 'Required for cooling tower fan speed control',
     plain:
-      'Cuts tower fan energy by varying fan speed to maintain the condenser water setpoint instead of running fixed-speed.',
+      'Varies the tower fan speed to maintain the condenser water setpoint.',
   },
   // ── AHU point keys ──────────────────────────────────────────────────────
   sfStatus: {
     short: 'Supply fan status feedback',
     impact: 'Required for proof-of-operation',
-    effect: 'Confirms the fan runs only when needed',
     plain: 'Confirms the fan is running, not just commanded on, preventing sequences from operating without airflow.',
   },
   sfSpeed: {
     short: 'Supply fan speed feedback',
     impact: 'Required for VFD verification',
-    effect: 'Confirms fan speed follows demand',
     plain:
       'Confirms the drive is responding to commands; without it, a fault causing full-speed operation cannot be detected.',
   },
   sfEnable: {
     short: 'Supply fan enable command',
     impact: 'Required for scheduled operation',
-    effect: 'Fan runs only when needed',
     plain: 'Allows the control system to start and stop the air handler on occupancy schedules.',
   },
   sfSpeedCmd: {
     short: 'Supply fan speed command',
-    impact: 'Cuts fan energy versus fixed speed',
-    effect: 'Fan slows to save energy',
+    impact: 'Required for supply fan speed command',
     plain:
       'Commands drive speed; without it, the drive defaults to fixed speed and all variable-speed savings are lost.',
   },
   oaDampCmd: {
     short: 'OA damper position command',
     impact: 'Required for economizer control',
-    effect: 'Free cooling from outdoor air',
     plain:
       'Controls outdoor air volume for ventilation and free cooling; without it, economizer operation is not possible.',
   },
   raDampCmd: {
     short: 'Return air damper position command',
     impact: 'Required for economizer control',
-    effect: 'Free cooling from outdoor air',
     plain:
       'Works with the outdoor air damper to maintain airflow balance and prevent over-pressurization during free cooling.',
   },
   clgValve: {
     short: 'Cooling coil valve command',
     impact: 'Required for mechanical cooling control',
-    effect: 'Cooling matched to demand',
     plain:
       'Controls chilled water flow through the cooling coil; required for temperature reset and economizer coordination.',
   },
   htgValve: {
     short: 'Heating coil valve command',
     impact: 'Required for preheat and morning warm-up',
-    effect: 'Heating matched to demand',
     plain:
       'Controls the heat output of the heating coil; required for morning warm-up, freeze protection and supply air control.',
   },
   freezeStat: {
     short: 'Freeze protection status',
     impact: 'Required for freeze protection safety',
-    effect: 'Protects coils from freeze damage',
     plain:
       'Triggers air handler shutdown when coil temperatures approach freezing, preventing costly water coil damage.',
   },
   oaFlow: {
     short: 'Outdoor airflow measurement',
     impact: 'Required for ventilation compliance',
-    effect: 'Ventilation matched to need',
     plain:
       'Measures actual outdoor air volume; without it, code-required minimum ventilation rates cannot be confirmed.',
   },
   oaEnthalpy: {
     short: 'Outdoor air enthalpy sensor',
     impact: 'Required for differential enthalpy economizer',
-    effect: 'Free cooling only when it saves energy',
     plain:
       'Measures outdoor air temperature and humidity together, enabling the most accurate economizer control method.',
   },
   rfEnable: {
     short: 'Return fan enable command',
     impact: 'Required for building pressure control',
-    effect: 'Return fan runs only when needed',
     plain:
       'Coordinates return fan operation with the supply fan to maintain stable building pressure during economizer mode.',
   },
   rfSpeedCmd: {
     short: 'Return fan speed command',
     impact: 'Required for building pressure control',
-    effect: 'Cuts return fan energy at part load',
     plain:
       'Matches return fan speed to supply fan airflow, preventing pressure swings as the supply fan varies with load.',
   },
   bldgPressure: {
     short: 'Building static pressure sensor',
     impact: 'Required for relief fan/exhaust control',
-    effect: 'Less wasted exhaust and relief air',
     plain: 'Enables exhaust fan modulation to prevent over-pressurization during economizer operation.',
   },
   co2: {
     short: 'Carbon dioxide sensor (return or zone)',
     impact: 'Avoids conditioning air for empty rooms',
-    effect: 'Ventilation matched to occupancy',
     plain: 'Measures occupancy through air quality, allowing the system to reduce outdoor air when rooms are empty.',
   },
   // ── VAV / Terminal point keys ────────────────────────────────────────────
   zoneTemp: {
     short: 'Zone air temperature sensor',
     impact: 'Required for zone control',
-    effect: 'Heating and cooling matched to the room',
     plain: 'The required feedback signal for zone control; without it, airflow cannot be modulated to meet setpoints.',
   },
   coolSP: {
     short: 'Zone cooling setpoint',
     impact: 'Baseline requirement',
-    effect: 'Less simultaneous heating and cooling',
     plain: 'Defines the zone cooling target; required to prevent simultaneous heating and cooling.',
   },
   htgSP: {
     short: 'Zone heating setpoint',
     impact: 'Baseline requirement',
-    effect: 'Less heating of empty rooms',
     plain: 'Defines the zone heating target and enables unoccupied setbacks to avoid heating empty spaces.',
   },
   dat: {
     short: 'Discharge air temperature sensor',
     impact: 'Required for reheat control',
-    effect: 'Less reheat energy',
     plain:
       'Monitors delivered air temperature, enabling precise reheat control and preventing overcooling at minimum airflow.',
   },
   fanStatus: {
     short: 'Air handling unit supply fan status (at terminal)',
     impact: 'Required for terminal unit sequencing',
-    effect: 'Confirms terminals run only when needed',
     plain: 'Prevents the terminal damper from opening when the air handler is off, avoiding energy waste.',
   },
   dampCmd: {
     short: 'Damper position command',
     impact: 'Required for zone airflow control',
-    effect: 'Airflow matched to room demand',
     plain:
       'Modulates conditioned air delivery to meet zone temperature setpoints and maintain minimum ventilation requirements.',
   },
   reheatValve: {
     short: 'Reheat valve command',
     impact: 'Required for zone heating',
-    effect: 'Reheat matched to room demand',
     plain:
       'Controls the terminal reheat coil; without it, zone heating must come from the primary air system at higher cost.',
   },
   primaryFlow: {
     short: 'Primary (cold deck) airflow',
     impact: 'Required for fan-powered box control',
-    effect: 'Airflow matched to room demand',
     plain: 'Measures cold primary air delivered to the terminal, driving damper modulation and local fan operation.',
   },
   termFanStatus: {
     short: 'Terminal fan status',
     impact: 'Required for fan-powered box proof',
-    effect: 'Confirms terminal fans run only when needed',
     plain: 'Confirms the terminal fan is running and enables alarms when the fan fails to start as commanded.',
   },
   termFanEnable: {
     short: 'Terminal fan enable command',
     impact: 'Required for fan-powered box control',
-    effect: 'Terminal fans run only when needed',
     plain: 'Starts and stops the local fan on demand; without it, the fan runs continuously or not at all.',
   },
   coldDampCmd: {
     short: 'Cold deck damper command (dual-duct)',
     impact: 'Required for dual-duct cooling control',
-    effect: 'Cooling airflow matched to room demand',
     plain:
       'Controls cool air delivery in a dual-duct system; without it, simultaneous heating and cooling cannot be prevented.',
   },
   hotDampCmd: {
     short: 'Hot deck damper command (dual-duct)',
     impact: 'Required for dual-duct heating control',
-    effect: 'Heating airflow matched to room demand',
     plain:
       'Controls warm air in a dual-duct system; both deck dampers must coordinate to prevent simultaneous heating and cooling.',
   },
@@ -16246,110 +16196,94 @@ var ASHRAE36_GAP_DESCRIPTIONS = {
   hwst: {
     short: 'Hot water supply temperature sensor',
     impact: 'Required for HW reset sequences',
-    effect: 'Lets boiler water run cooler',
     plain:
       'Required for boiler control and the outdoor reset strategy that lowers water temperature as outdoor air warms.',
   },
   hwrt: {
     short: 'Hot water return temperature sensor',
     impact: 'Required for delta-T monitoring',
-    effect: 'Shows wasted heating energy',
     plain:
       'Measures temperature drop across the heating system; a low reading signals pump, balancing, or coil problems.',
   },
   hwdp: {
     short: 'Hot water differential pressure sensor',
     impact: 'Lets pump slow when heating demand drops',
-    effect: 'Pump slows when heating demand drops',
     plain: 'Allows the pump to slow when fewer zones call for heat rather than running at full design speed.',
   },
   boilerStatus: {
     short: 'Boiler status feedback',
     impact: 'Required for boiler staging',
-    effect: 'Boilers run only when needed',
     plain:
       'Confirms each boiler is firing and fault-free, enabling staged operation and automatic alarms when a boiler trips offline.',
   },
   boilerEnable: {
     short: 'Boiler enable command',
     impact: 'Required for boiler sequencing',
-    effect: 'Boilers run only when needed',
     plain:
       'Allows individual boilers to be started and stopped for staged operation; without it, all boilers run continuously.',
   },
   hwSetpoint: {
     short: 'HW supply temperature setpoint',
     impact: 'Required for outdoor air reset',
-    effect: 'Lets boiler water run cooler',
     plain:
       'Sets the boiler target temperature; outdoor air reset of this value is a high-impact boiler energy strategy.',
   },
   hwPumpStatus: {
     short: 'Hot water pump status feedback',
     impact: 'Required for pump sequencing',
-    effect: 'Confirms pumps run only when needed',
     plain: 'Confirms heating water is circulating; enables lead/lag rotation and alarms if a pump fails.',
   },
   hwPumpEnable: {
     short: 'Hot water pump enable command',
     impact: 'Required for pump staging',
-    effect: 'Pumps run only when needed',
     plain:
       'Starts individual pumps for lead/lag sequences; without it, the plant cannot rotate or shed pumps at low demand.',
   },
   hwPumpSpeed: {
     short: 'Hot water pump speed command',
     impact: 'Matches pump speed to heating demand',
-    effect: 'Pump slows to save energy',
     plain: 'Allows the pump to match speed to actual heating demand rather than running at full design speed.',
   },
   // ── CHW Plant point keys ─────────────────────────────────────────────────
   chwst: {
     short: 'Chilled water supply temperature sensor',
     impact: 'Required for CHW reset sequences',
-    effect: 'Lets chiller run more efficiently',
     plain:
       'Verifies chiller output and enables the setpoint reset strategy that improves chiller efficiency during mild weather.',
   },
   chwrt: {
     short: 'Chilled water return temperature sensor',
     impact: 'Required for delta-T monitoring',
-    effect: 'Shows wasted cooling energy',
     plain:
       'Measures chilled water utilization; poor utilization causes the chiller to over-cycle and consume excess energy.',
   },
   chwdp: {
     short: 'Chilled water differential pressure sensor',
     impact: 'Lets pump slow during light cooling loads',
-    effect: 'Pump slows at light cooling load',
     plain: 'Allows chilled water pumps to slow during light loads; pump energy drops sharply with speed.',
   },
   // ── HWP additional point keys ───────────────────────────────────────────
   hwFlow: {
     short: 'Hot water flow meter',
     impact: 'Required for BTU metering and delta-T monitoring',
-    effect: 'Shows heating energy delivered',
     plain:
       'Measures actual heat delivered and detects low temperature-drop conditions that signal pumping or coil problems.',
   },
   hwIsoValve: {
     short: 'Boiler isolation valve status',
     impact: 'Required for safe boiler staging',
-    effect: 'Only the boilers needed run',
     plain:
       'Confirms boiler isolation valves are open before staging; a closed system risks pressure damage and failed starts.',
   },
   secHWPumpStatus: {
     short: 'Secondary hot water pump status feedback',
     impact: 'Required for secondary loop verification',
-    effect: 'Confirms pumps run only when needed',
     plain:
       'Confirms distribution pumps are running and heat is reaching terminal units; enables lead/lag and failure alarms.',
   },
   hwIsoValveCmd: {
     short: 'Boiler isolation valve command',
     impact: 'Required for boiler sequencing',
-    effect: 'Only the boilers needed run',
     plain:
       'Isolates individual boilers during staging; without it, boilers require manual valve operation to be added or removed.',
   },
@@ -16357,78 +16291,66 @@ var ASHRAE36_GAP_DESCRIPTIONS = {
   chillerEvapDP: {
     short: 'Chiller evaporator differential pressure sensor',
     impact: 'Required for minimum flow protection',
-    effect: 'Protects chiller efficiency at low flow',
     plain:
       'Confirms adequate flow through the chiller barrel; without it, low-flow conditions that freeze the evaporator go undetected.',
   },
   chwFlow: {
     short: 'Chilled water flow meter',
     impact: 'Required for ton metering and delta-T monitoring',
-    effect: 'Shows cooling energy delivered',
     plain:
       'Measures cooling delivered in tons and detects poor chilled water utilization that causes chiller over-cycling.',
   },
   chillerStatus: {
     short: 'Chiller run status feedback',
     impact: 'Required for chiller staging and alarming',
-    effect: 'Chillers run only when needed',
     plain: 'Confirms each chiller is running and fault-free; enables staged operation and fault alarms.',
   },
   pchwpStatus: {
     short: 'Primary chilled water pump status feedback',
     impact: 'Required for pump sequencing and alarming',
-    effect: 'Confirms pumps run only when needed',
     plain: 'Confirms pump flow before chiller start; prevents evaporator damage and enables lead/lag rotation.',
   },
   schwpStatus: {
     short: 'Secondary chilled water pump status feedback',
     impact: 'Required for distribution loop verification',
-    effect: 'Confirms pumps run only when needed',
     plain: 'Confirms cooling is being distributed; pump failures and lead/lag rotation cannot be managed without it.',
   },
   schwpSpeed: {
     short: 'Secondary chilled water pump speed feedback',
     impact: 'Required for pump VFD verification',
-    effect: 'Confirms pump speed follows demand',
     plain: 'Confirms the drive is following speed commands; a stuck-at-full-speed fault cannot be detected without it.',
   },
   chwIsoValveStatus: {
     short: 'Chiller CHW isolation valve status feedback',
     impact: 'Required for safe chiller staging',
-    effect: 'Only the chillers needed run',
     plain:
       'Confirms the evaporator valve is open before the chiller starts; unconfirmed flow risks freeze damage and failed starts.',
   },
   chillerEnable: {
     short: 'Chiller enable command',
     impact: 'Required for chiller staging sequences',
-    effect: 'Chillers run only when needed',
     plain: 'Starts and stops individual chillers for staging; without it, all chillers run continuously.',
   },
   chwSetpoint: {
     short: 'Chiller leaving water temperature setpoint command',
     impact: 'Required for CHW supply temperature reset',
-    effect: 'Lets chiller run more efficiently',
     plain:
       'Sets the chiller target temperature; raising it during mild weather is a high-impact chiller energy strategy.',
   },
   pchwpEnable: {
     short: 'Primary chilled water pump enable command',
     impact: 'Required for pump staging sequences',
-    effect: 'Pumps run only when needed',
     plain: 'Enables primary pump staging and lead/lag rotation; without it, pumps cannot be safely sequenced.',
   },
   schwpEnable: {
     short: 'Secondary chilled water pump enable command',
     impact: 'Required for distribution pump staging',
-    effect: 'Pumps run only when needed',
     plain:
       'Starts and stops distribution pumps in response to cooling demand; without it, secondary pumps run continuously.',
   },
   chwIsoValveCmd: {
     short: 'CHW isolation valve command',
     impact: 'Required for chiller isolation during staging',
-    effect: 'Only the chillers needed run',
     plain:
       'Opens and closes chiller evaporator ports during staging; without it, chillers require manual valve operation.',
   },
@@ -16436,75 +16358,64 @@ var ASHRAE36_GAP_DESCRIPTIONS = {
   cwrt: {
     short: 'Condenser water return temperature sensor',
     impact: 'Required for condenser delta-T monitoring',
-    effect: 'Shows condenser water efficiency',
     plain:
       'Measures heat rejected through the cooling tower; a low temperature drop signals tower, chiller, or pumping problems.',
   },
   oaWetBulb: {
     short: 'Outdoor air wet-bulb temperature sensor',
     impact: 'Required for cooling tower approach control',
-    effect: 'Cuts tower fan energy at part load',
     plain:
       'Sets the cooling tower performance target and enables the condenser water reset that improves chiller efficiency.',
   },
   oaRH: {
     short: 'Outdoor air relative humidity sensor',
     impact: 'Supports wet-bulb calculation',
-    effect: 'Cuts tower fan energy at part load',
     plain:
       'Combined with outdoor temperature, enables wet-bulb calculation without a dedicated sensor for condenser water reset.',
   },
   ctFanStatus: {
     short: 'Cooling tower fan run status feedback',
     impact: 'Required for fan proof-of-operation',
-    effect: 'Confirms tower fans run only when needed',
     plain:
       'Confirms the tower fan is running; without it, failures allowing condenser water temperatures to rise cannot be detected.',
   },
   cwPumpStatus: {
     short: 'Condenser water pump run status feedback',
     impact: 'Required for pump proof-of-operation',
-    effect: 'Confirms pumps run only when needed',
     plain:
       'Confirms condenser water is circulating before the chiller starts and enables lead/lag rotation and failure alarms.',
   },
   sumpLevel: {
     short: 'Cooling tower sump/basin water level',
     impact: 'Required for freeze and overflow protection',
-    effect: 'Protects tower from waste and damage',
     plain: 'Monitors basin level to prevent pump cavitation and detect overflow from a stuck-open makeup valve.',
   },
   cwIsoValveStatus: {
     short: 'Condenser water isolation valve status feedback',
     impact: 'Required for safe chiller staging',
-    effect: 'Only the chillers needed run',
     plain:
       'Confirms the condenser valve is open before the chiller starts; unconfirmed flow risks refrigerant damage and failed starts.',
   },
   ctFanEnable: {
     short: 'Cooling tower fan enable command',
     impact: 'Required for tower fan sequencing',
-    effect: 'Tower fans run only when needed',
     plain:
       'Starts and stops tower fans based on condenser water temperature; without it, fans run continuously and cycling savings are lost.',
   },
   cwPumpEnable: {
     short: 'Condenser water pump enable command',
     impact: 'Required for condenser pump staging',
-    effect: 'Pumps run only when needed',
     plain:
       'Starts condenser pumps for chiller staging and lead/lag rotation; without it, safe chiller staging is not possible.',
   },
   cwIsoValveCmd: {
     short: 'Condenser water isolation valve command',
     impact: 'Required for chiller staging sequences',
-    effect: 'Only the chillers needed run',
     plain: 'Opens and closes condenser ports during staging; without it, chillers require manual valve operation.',
   },
   makeupValveCmd: {
     short: 'Cooling tower makeup water valve command',
     impact: 'Required for basin level control',
-    effect: 'Limits wasted tower makeup water',
     plain:
       'Automatically refills the basin when level drops, preventing pump cavitation and overflow from a fixed valve position.',
   },
@@ -16517,7 +16428,7 @@ var ASHRAE36_GAP_DESCRIPTIONS = {
   },
   ahu_dsp_reset: {
     short: 'Duct static pressure reset sequence (air handling units)',
-    impact: 'Cuts fan energy when demand is low',
+    impact: 'Required for duct static pressure reset sequence (air handling units)',
     plain:
       'Lowers duct pressure when zones have adequate airflow, so the fan stops working harder than the building needs.',
   },
@@ -16563,7 +16474,7 @@ var ASHRAE36_GAP_DESCRIPTIONS = {
   },
   hwp_supply_reset: {
     short: 'Hot water supply temperature reset sequence',
-    impact: 'Cuts boiler heat loss, improves efficiency',
+    impact: 'Required for hot water supply temperature reset sequence',
     plain: 'Reduces boiler water temperature as outdoor air warms, cutting heat loss and improving boiler efficiency.',
   },
   hwp_pump_dp_reset: {
@@ -16605,7 +16516,6 @@ var ASHRAE36_GAP_DESCRIPTIONS = {
   enable: {
     short: 'Heater enable / status',
     impact: 'Required for heater scheduling',
-    effect: 'Heaters run only when scheduled',
     plain:
       'Starts and stops unit heaters on occupancy schedules; without it, heaters run continuously during unoccupied hours.',
   },
@@ -16613,14 +16523,12 @@ var ASHRAE36_GAP_DESCRIPTIONS = {
   zoneDamper: {
     short: 'Zone damper position command',
     impact: 'Required for zone airflow control',
-    effect: 'Airflow matched to room demand',
     plain: 'Controls conditioned air volume to each zone; without it, airflow cannot be modulated to meet setpoints.',
   },
   // ── oaRh lowercase alias (equipment-matrix uses lowercase h) ────────────────
   oaRh: {
     short: 'Outdoor air relative humidity sensor',
     impact: 'Supports wet-bulb calculation',
-    effect: 'Cuts tower fan energy at part load',
     plain:
       'Combined with outdoor temperature, enables wet-bulb calculation without a dedicated sensor for condenser water reset.',
   },
@@ -16668,37 +16576,37 @@ var ASHRAE36_GAP_DESCRIPTIONS = {
  */
 var ASHRAE36_SEQUENCE_PLAIN = {
   ahu_sat_reset:
-    'Adjusts the supply air temperature to what the building needs, instead of holding one fixed setting at all times. This reduces energy use in mild weather.',
+    'Adjusts the supply air temperature to what the building needs, instead of holding one fixed setting at all times.',
   ahu_dsp_reset:
-    'Allows the supply fan to slow down when the building does not need full airflow, instead of pushing air at full force at all times. This reduces fan energy use.',
+    'Allows the supply fan to slow down when the building does not need full airflow.',
   ahu_economizer:
-    'Uses outdoor air to cool the building whenever outdoor conditions allow, so the cooling equipment runs less and uses less energy.',
+    'Uses outdoor air to cool the building whenever outdoor conditions allow.',
   ahu_freeze_prot:
-    'Shuts the air handler down automatically if coil temperatures fall low enough to risk a frozen, burst water coil.',
+    'Shuts the air handler down automatically if coil temperatures fall low enough to risk a frozen water coil.',
   ahu_min_oa:
     'Maintains a minimum amount of fresh outdoor air entering the building at all times to meet ventilation requirements, even as fan speed changes.',
   ahu_rf_control:
-    'Matches the speed of the return fan to the supply fan so the building does not develop pressure problems such as doors that are hard to open, or drafts.',
+    'Matches the speed of the return fan to the supply fan.',
   vav_zone_temp:
     'Holds each room or zone at its target temperature by adjusting how much heated or cooled air is delivered to that space.',
   vav_damper_writeback:
-    'Positions the air damper serving each zone as the control system directs, and confirms the damper reached that position, so a stuck or failed damper is identified promptly rather than quietly wasting energy or causing comfort complaints.',
+    'Positions the air damper serving each zone as the control system directs, and confirms the damper reached that position.',
   vav_reheat:
-    'Adds a small amount of heat to already-cooled supply air at the zone level so a room does not overcool when it needs less airflow.',
+    'Adds a small amount of heat to already-cooled supply air at the zone level.',
   hwp_supply_reset:
-    'Lowers the temperature of the hot water sent out to the building as the weather warms, so the boiler does not heat water hotter than the building requires.',
+    'Lowers the temperature of the hot water sent out to the building as the weather warms.',
   hwp_pump_dp_reset:
-    'Allows the hot water pump to slow down when fewer rooms are calling for heat, instead of pumping at full speed at all times.',
+    'Allows the hot water pump to slow down when fewer rooms are calling for heat.',
   hwp_staging:
-    'Brings a second boiler online automatically only when the building needs the additional heat, and shuts it back off when demand drops, instead of running every boiler at all times.',
+    'Brings a second boiler online automatically only when the building needs the additional heat, and shuts it back off when demand drops.',
   chwp_supply_reset:
-    'Raises the temperature of the chilled water sent out to the building when cooling loads are light, so the chiller does not work as hard as it does on a full-load day.',
+    'Raises the temperature of the chilled water sent out to the building when cooling loads are light.',
   chwp_pump_dp_reset:
-    'Allows the chilled water pump to slow down when cooling demand is low, instead of pumping at full speed at all times.',
+    'Allows the chilled water pump to slow down when cooling demand is low.',
   chwp_staging:
     'Brings a second chiller online automatically only when the building needs the additional cooling, and shuts it back off when demand drops.',
   demandCtrl:
-    'Uses a carbon dioxide sensor to bring in only as much outdoor air as the number of people in the building calls for, instead of a fixed amount around the clock.',
+    'Uses a carbon dioxide sensor to bring in outdoor air in proportion to the number of people in the building.',
   vav_dcv:
     'Uses a carbon dioxide sensor at the zone level to adjust ventilation air to the number of people actually in that room.',
 };
@@ -17240,22 +17148,15 @@ function _a36DisplayName(b) {
 // buildingNames (optional): the ASHRAE 36 modal's building selection. Equipment rows carry a
 // building NAME (row.building), not an id, so the filter keys on the exact string the grouping
 // below uses. null/empty = every building (all non-modal callers: agreement, pricing estimator).
-// The ONE rule of the carbon dioxide (CO2) counts: which units need a CO2 sensor. Returns 'ahu' (an air handling unit or rooftop unit: the
-// equipment types of the occupancy-based ventilation sequence), 'zone' (a variable air volume, fan-powered or dual-duct terminal) or '' (the
-// unit is not counted). A unit whose occupancy-based ventilation sequence does not apply (status na: a single-zone unit with no outdoor air
-// damper or CO2 point) is not counted, and a monitoring-only zone unit is not counted (the rule of the Cost Estimate,
-// _pricingIsMonitoringOnlyZoneUnit, one owner). The Executive Summary and the per-library findings both read this, so the per-library
-// numbers add up to the Executive Summary numbers (Matt, 2026-11-16).
+// The ONE rule of the carbon dioxide (CO2) counts: which units the CO2 count is taken over. Returns 'ahu' (an air handling unit or rooftop unit),
+// 'zone' (a variable air volume, fan-powered or dual-duct terminal) or '' (the unit is not counted). Every unit of those types is counted: no unit
+// is left out of the count for any hidden reason, so the count is the rows of the table (rule 3, Matt 2026-12-03). The Executive Summary and the
+// per-library findings both read this, so the per-library numbers add up to the Executive Summary numbers (Matt, 2026-11-16).
 var A36_DCV_ZONE_CATS = ['vav', 'fpb', 'ddvav'];
 function _a36DcvUnitKind(eq) {
   if (!eq) return '';
-  var isAir = eq.category === 'ahu' || eq.category === 'rtu';
-  var seq = (eq.seqReadiness || {})[isAir ? 'demandCtrl' : 'vav_dcv'];
-  if (seq && seq.status === 'na') return '';
-  if (isAir) return 'ahu';
-  if (A36_DCV_ZONE_CATS.indexOf(eq.category) === -1) return '';
-  if (typeof _pricingIsMonitoringOnlyZoneUnit === 'function' && _pricingIsMonitoringOnlyZoneUnit(eq)) return '';
-  return 'zone';
+  if (eq.category === 'ahu' || eq.category === 'rtu') return 'ahu';
+  return A36_DCV_ZONE_CATS.indexOf(eq.category) > -1 ? 'zone' : '';
 }
 
 /* ── The Audit Report score: ONE owner (backlog 45e09ff0, 2026-11-16) ─────────────────────────────
@@ -17274,6 +17175,7 @@ var A36_AUDITABLE_CATS = [
     'ddvav',
     'hwp',
     'chwp',
+    'dhw',
     'ct',
     'doas',
     'fcu',
@@ -17408,9 +17310,9 @@ function a36AuditableRows(rows) {
     if (r.category === 'hwp' && _UH_ABBREV_RE.test((r.equipName || '').trim())) {
       return Object.assign({}, r, { category: 'heater' });
     }
-    // A heating or chilled water plant stored as plumbing / other / controls is a plant (emPlantCategoryByName, the one rule),
+    // A heating or chilled water plant stored as plumbing / other / controls is a plant (emPlantCategory: its points decide, the one rule),
     // for every report, the Equipment Matrix and the cost estimate.
-    var _plantCat = emPlantCategoryByName(r.equipName, r.category);
+    var _plantCat = emPlantCategory(r);
     if (_plantCat !== r.category) return Object.assign({}, r, { category: _plantCat });
     return r;
   }
@@ -17625,14 +17527,15 @@ function a36LightingFacts(rows) {
   var some = function (k, total, noun) {
     return k === total ? (total === 1 ? 'The ' + noun : 'All ' + n(total) + ' ' + noun + 's') : n(k) + ' of the ' + n(total) + ' ' + noun + 's';
   };
-  if (f.exterior.length && !f.exterior.some(function (u) { return u.has.photo; })) {
+  // A photocell is a building-wide input: one on ANY lighting unit of the building answers for the exterior lighting (Manager 2026-12-03).
+  if (f.exterior.length && !units.some(function (u) { return u.has.photo; })) {
     var ne = f.exterior.length;
     var neNames = f.exterior.map(function (u) { return u.name; });
     var allSched = f.exterior.every(function (u) { return u.has.sched; });
     f.opps.push({
       key: 'lightingPhotocell',
       label: 'Exterior lighting photocell',
-      effect: 'Lights off in daylight',
+      effect: 'Exterior lighting photocell',
       issueShort: 'No photocell on exterior lighting',
       observed:
         (ne === 1 ? 'The exterior lighting unit has no photocell point' : 'None of the ' + n(ne) + ' exterior lighting units has a photocell point') +
@@ -17650,7 +17553,7 @@ function a36LightingFacts(rows) {
     f.opps.push({
       key: 'lightingSchedule',
       label: 'Lighting schedule',
-      effect: 'Lights switch off on a schedule',
+      effect: 'Lighting schedule',
       issueShort: 'No schedule on lighting units',
       observed: some(noSched.length, units.length, 'lighting unit') + (noSched.length === 1 ? ' has' : ' have') + ' no schedule point on the building automation system.',
       impact: 'Without a schedule point the system cannot switch these lighting units on and off at set times.',
@@ -17664,7 +17567,7 @@ function a36LightingFacts(rows) {
     f.opps.push({
       key: 'lightingOccupancy',
       label: 'Lighting occupancy control',
-      effect: 'Lights off when rooms are empty',
+      effect: 'Lighting occupancy control',
       issueShort: 'No occupancy control on interior lighting',
       observed: some(noOcc.length, f.interior.length, 'interior lighting unit') + (noOcc.length === 1 ? ' has' : ' have') + ' a schedule point but no occupancy mode, occupancy sensor or override point on the building automation system.',
       impact: 'These units follow the time schedule alone: the system has no point to turn the lights off when the space is vacant or to hold them on after hours.',
@@ -17689,11 +17592,37 @@ function a36ScoreBuilding(projId, auditableRows, maps, onRow) {
     if (typeof emComputeCompliance !== 'function') return;
     var flags = typeof emLoadEquipConfigFlags === 'function' ? emLoadEquipConfigFlags(projId, row.id) : {};
     var result = emComputeCompliance(row, flags, maps);
+    // A "lacks" claim that a raw point on the unit contradicts is held back (never printed). It must not
+    // lower the score either, so the score and the printed list agree: the held-back point leaves the
+    // required count. One owner: this function. 2026-12-03.
+    var heldBackCount = 0;
+    var unitCheck = null;
+    if (typeof emValidateUnitOpportunities === 'function') {
+      unitCheck = emValidateUnitOpportunities(row, result);
+      if (unitCheck.contradicted.length) {
+        var heldKeys = {};
+        unitCheck.contradicted.forEach(function (c) {
+          heldKeys[c.key] = true;
+        });
+        var heldBack = result.missingPoints.filter(function (mp) {
+          return heldKeys[mp.categoryKey];
+        });
+        heldBackCount = heldBack.length;
+        result = Object.assign({}, result, {
+          missingPoints: result.missingPoints.filter(function (mp) {
+            return !heldKeys[mp.categoryKey];
+          }),
+          heldBackPoints: heldBack,
+          totalRequired: result.totalRequired - heldBackCount,
+        });
+      }
+    }
     // Exclude N/A points (space-type classifier, v724) from the denominator -- an intentionally-absent
     // point is not a coverage gap. Matches emComputeCompliance's own coveragePct denominator. 2026-07-30.
     var terms = {
       flags: flags,
       result: result,
+      check: unitCheck,
       seqReadiness: {},
       ptsRequired: result.totalRequired - result.totalNA,
       ptsMatched: result.totalMatched,
@@ -17840,6 +17769,7 @@ function collectASHRAE36Data(projId, reportDate, buildingNames) {
     ddvav: 'Dual-Duct Terminal Unit',
     hwp: 'Hot Water Plant',
     chwp: 'Chilled Water Plant',
+    dhw: 'Domestic Hot Water System',
     ct: 'Cooling Tower',
     doas: 'Dedicated Outdoor Air System',
     fcu: 'Fan Coil Unit',
@@ -17851,7 +17781,11 @@ function collectASHRAE36Data(projId, reportDate, buildingNames) {
 
   // Compute per-building compliance
   var buildingsData = [];
+  var _unitRowsByBuilding = {}; // building name -> the rows of the units the audit counts (equipment + lighting units): the points on them are the points the report says it reviewed
   var portfolioGapCounts = {}; // key -> count across all buildings
+  // The point check (2026-12-03): every "lacks" claim is re-checked against all the raw points of the unit (emValidateUnitOpportunities). A contradicted
+  // claim is held back from the printed lists and listed in the warning panel (_a36ShowPointCheckPanel).
+  var pointChecks = { contradicted: [], conflicts: [], untyped: [] };
   var totalMissingHardwarePoints = 0; // sum of missing required sensor/actuator points across all equipment
   var totalNotReadySequences = 0; // sum of blocked/partial sequences across all equipment
 
@@ -17908,7 +17842,23 @@ function collectASHRAE36Data(projId, reportDate, buildingNames) {
 
     var auditableRows = a36AuditableRows(rows);
     if (!auditableRows.length) return;
+    // Name vs points (read from the stored rows: a36AuditableRows already moved a row to the category its points show).
+    if (typeof emCategoryConflict === 'function') {
+      rows.forEach(function (storedRow) {
+        var conflict = emCategoryConflict(storedRow);
+        if (conflict) pointChecks.conflicts.push({ unit: (storedRow.building || '') + ' | ' + (storedRow.equipName || ''), nameCategory: conflict.nameCategory, pointsCategory: conflict.pointsCategory, evidence: conflict.evidence });
+      });
+    }
     var lightingFacts = a36LightingFacts(rows); // lighting controls: audited, never scored (a36LightingFacts)
+    var _lightingIds = {};
+    ((lightingFacts && lightingFacts.units) || []).forEach(function (lu) {
+      _lightingIds[lu.id] = true;
+    });
+    _unitRowsByBuilding[bName] = auditableRows.concat(
+      rows.filter(function (r) {
+        return _lightingIds[r.id] && auditableRows.indexOf(r) < 0;
+      }),
+    );
 
     // Per-equipment compliance via emComputeCompliance
     var equipResults = [];
@@ -17927,6 +17877,14 @@ function collectASHRAE36Data(projId, reportDate, buildingNames) {
       var flags = terms.flags;
       var result = terms.result;
       var _equipSeqReadiness = terms.seqReadiness;
+      var _check = terms.check;
+      if (_check) {
+        var _unit = (row.building || '') + ' | ' + (row.equipName || row.name || '');
+        _check.contradicted.forEach(function (c) {
+          pointChecks.contradicted.push({ unit: _unit, key: c.key, label: c.label, candidates: c.candidates });
+        });
+        if (_check.unclassified.length) pointChecks.untyped.push({ unit: _unit, names: _check.unclassified.slice(0, 12), count: _check.unclassified.length });
+      }
       for (var seqKey in _equipSeqReadiness) {
         if (!_equipSeqReadiness.hasOwnProperty(seqKey)) continue;
         var seqEntry = _equipSeqReadiness[seqKey];
@@ -17993,6 +17951,7 @@ function collectASHRAE36Data(projId, reportDate, buildingNames) {
         // Existing schedule — imported Effective Schedules CSV block for this exact row
         // (see equipment-matrix.js emAttachEffectiveSchedules); null when never imported.
         existingSchedule: row.existingSchedule || null,
+        existingScheduleImportedAt: row.existingScheduleImportedAt || '',
         // Recommended (company standard / Report Inputs) setpoints for this zone.
         recommended: {
           occHeat: _recOccHeat,
@@ -18235,6 +18194,7 @@ function collectASHRAE36Data(projId, reportDate, buildingNames) {
   // (emNormalizePointInner early return + emComputeCompliance loop skip).
   var _invTotalASHRAE = 0;
   var _invTotalOther = 0;
+  var _invTotalOnUnits = 0; // the points on the units the audit counts (equipment + lighting units), not on every row
   var _invByBuilding = {}; // buildingName → { ashrae: N, other: N }
   // 736eea4c: Point Inventory must reflect the SAME qualifying-building set the compliance
   // sections use — not an independent, unfiltered pass over matData.rows (which leaked weather
@@ -18263,6 +18223,13 @@ function collectASHRAE36Data(projId, reportDate, buildingNames) {
       }
     });
   }
+  if (typeof emGetNormalizedPoints === 'function') {
+    Object.keys(_unitRowsByBuilding).forEach(function (unitBuilding) {
+      _unitRowsByBuilding[unitBuilding].forEach(function (unitRow) {
+        _invTotalOnUnits += Object.keys(emGetNormalizedPoints(unitRow)).length;
+      });
+    });
+  }
   // R5 (2026-08-03): sort by the client-visible name, same rule as the readiness table above,
   // and carry displayName so the Point Inventory table can never print a raw source name.
   var _invBuildingRows = Object.keys(_invByBuilding)
@@ -18278,6 +18245,7 @@ function collectASHRAE36Data(projId, reportDate, buildingNames) {
 
   return {
     project: { name: projName, id: projId },
+    pointChecks: pointChecks,
     date: dateStr,
     rawDate: rawDate,
     buildings: buildingsData,
@@ -18312,6 +18280,7 @@ function collectASHRAE36Data(projId, reportDate, buildingNames) {
       totalASHRAE: _invTotalASHRAE,
       totalOther: _invTotalOther,
       totalAll: _invTotalASHRAE + _invTotalOther,
+      totalOnUnits: _invTotalOnUnits, // the points on the counted units: the number the cover and the Executive Summary print beside the unit count
       byBuilding: _invBuildingRows,
     },
   };
@@ -18703,7 +18672,7 @@ function _a36ExecLightingSentence(d, oppsOnly) {
   if (sc.length) txt += 'At ' + _a36DetJoin(sc) + ', some lighting units have no schedule on the building automation system, so the system cannot switch them off after hours. ';
   oc.forEach(function (f) {
     txt += 'At ' + f.lib + ', ' + (f.units === f.total ? (f.total === 1 ? 'the interior lighting unit follows' : 'all ' + rptCount(f.total) + ' interior lighting units follow') : rptCount(f.units) + ' of the ' + rptCount(f.total) + ' interior lighting units follow') +
-      ' the time schedule alone: with no occupancy sensor or override, the lights stay on in empty rooms during the schedule and cannot be held on for an after-hours event. ';
+      ' the time schedule alone, with no occupancy sensor or override point. ';
   });
   return txt.replace(/\s+$/, '');
 }
@@ -18917,20 +18886,31 @@ function _a36PowerMeterWorthIt(groups) {
   return _a36DetJoin(parts);
 }
 
-// The power meter opportunities of the audit, in one sentence: where a meter is worth it and where it is not ('' when every building has one).
-function _a36ExecPowerMeterSentence(d) {
+// The power meter counts of the audit: { libs: names of the libraries where a meter is an opportunity (_a36PowerMeterWorthIt), restNames: names of the
+// libraries with no meter and equipment too small for one, have: libraries that have a meter, total: libraries }. null when the findings model fails.
+// The ONE reader of the power meter rule: the audit sentence and the Service Proposal (the priced meters) both read it (2026-12-03).
+function _a36PowerMeterCounts(d) {
   var ctx;
   try {
     ctx = d._a36AuditCtx || (d._a36AuditCtx = _a36DetContext(d));
   } catch (e) {
-    console.error('_a36ExecPowerMeterSentence: findings model failed', e);
-    return '';
+    console.error('_a36PowerMeterCounts: findings model failed', e);
+    return null;
   }
   var libs = ctx.model.findings.filter(function (f) { return f.key === 'powerMeter'; }).map(function (f) { return f.lib; });
   var restNames = d.buildings
     .filter(function (b) { return !b.hasPowerMonitoring; })
     .map(_a36DisplayName)
     .filter(function (nm) { return libs.indexOf(nm) < 0; });
+  return { libs: libs, restNames: restNames, have: d.buildings.filter(function (b) { return b.hasPowerMonitoring; }).length, total: d.buildings.length };
+}
+
+// The power meter opportunities of the audit, in one sentence: where a meter is worth it and where it is not ('' when every building has one).
+function _a36ExecPowerMeterSentence(d) {
+  var counts = _a36PowerMeterCounts(d);
+  if (!counts) return '';
+  var libs = counts.libs;
+  var restNames = counts.restNames;
   if (!libs.length && !restNames.length) return '';
   return (
     (libs.length
@@ -19044,9 +19024,9 @@ function _a36ExecDisabledSequencesParagraph(d) {
     });
   });
   return (
-    'The control programs of ' + rptCount(list.length) + ' of the ' + rptCount(d.portfolio.totalBuildings) + ' ' + (d.portfolio.totalBuildings === 1 ? nn.one : nn.many) + ' have sequences that save energy or protect equipment, but they are disabled: ' +
+    'The control programs of ' + rptCount(list.length) + ' of the ' + rptCount(d.portfolio.totalBuildings) + ' ' + (d.portfolio.totalBuildings === 1 ? nn.one : nn.many) + ' have sequences in the control program that are disabled: ' +
     _a36DetJoin(order.map(function (p) { return p + ' at ' + _a36DetJoin(by[p]); })) + '. ' +
-    'Each library with a disabled sequence has one opportunity, which names the units. Where a sequence is disabled, the equipment does not get that protection or saving.'
+    'Each library with a disabled sequence has one opportunity, which names the units.'
   );
 }
 
@@ -19097,7 +19077,7 @@ function rptPageASHRAE36Cover(n, d, perBuildingIncluded, detailed) {
   var p = d.portfolio;
   var info = _a36AuditFindingInfo(d);
   var nouns = _a36BuildingNouns(d);
-  var pts = d.pointInventory && d.pointInventory.totalAll ? d.pointInventory.totalAll : 0;
+  var pts = d.pointInventory && d.pointInventory.totalOnUnits ? d.pointInventory.totalOnUnits : 0;
   // Every count goes through rptCount, the one thousands-separator formatter (D-22: "1,594", never "1594").
   var intro =
     'This report evaluates the building automation system' + (p.totalBuildings === 1 ? ' of the ' + nouns.one : 's of the ' + rptCount(p.totalBuildings) + ' ' + nouns.many) +
@@ -19360,7 +19340,7 @@ function rptPageASHRAE36Executive(n, d, detailedTitles, view) {
     var _nounOne = _a36BuildingNouns(d).one;
     var _nounMany = _a36BuildingNouns(d).many;
     var _noun = p.totalBuildings === 1 ? _nounOne : _nounMany;
-    var _inv = d.pointInventory && d.pointInventory.totalAll ? d.pointInventory.totalAll : 0;
+    var _inv = d.pointInventory && d.pointInventory.totalOnUnits ? d.pointInventory.totalOnUnits : 0;
     var _plural = function (n, one, many) { return rptCount(n) + ' ' + (n === 1 ? one : many); };
     var _pStyle = 'font-size:' + A36_DET_EXEC_BODY_PX + 'px;color:var(--rpt-page-text);line-height:1.6;margin:0 0 ' + A36_DET_EXEC_ITEM_GAP_PX + 'px 0';
     var _subHtml = function (t) {
@@ -19496,8 +19476,7 @@ function rptPageASHRAE36Executive(n, d, detailedTitles, view) {
       _princ.push(
         _ordinal[_nth++] + ' concerns ventilation. ' + _a36DetUpperFirst(_co2Parts.join(' and ')) + (_missingCO2 === 1 ? ' has' : ' have') + ' no carbon dioxide (CO2) sensor. ' +
         // Matt 2026-11-18: less basic explaining; say what demand-controlled ventilation is. The base report names no standard.
-        'Without that sensor, the system cannot run occupancy-based ventilation, also called demand-controlled ventilation, which uses the CO2 level of each zone to match the outdoor air to the number of people present. ' +
-        'Where it is missing, each unit brings in a fixed minimum amount of outdoor air in every occupied hour, and the heating and cooling equipment conditions that air also when few people are present.' +
+        'Occupancy-based ventilation, also called demand-controlled ventilation, uses the CO2 level of each zone to match the outdoor air to the number of people present.' +
         (_obvQty > _missingCO2
           ? ' In all, ' + rptCount(_obvQty) + ' units do not have occupancy-based ventilation programmed; this includes units that have a CO2 sensor but lack another point the sequence uses.'
           : '')
@@ -19516,13 +19495,13 @@ function rptPageASHRAE36Executive(n, d, detailedTitles, view) {
           return nAir ? _seqPointsSentence(_ahuSeq, 'Of the ' + rptCount(nAir) + ' air handling units,') : _seqPointsSentence(_ahuSeq, 'Of the air handling units,');
         })() + ' ' +
         _ahuSeq.map(function (s) { return _seqProblem[s.key]; }).filter(Boolean).join(' ') +
-        ' Where a unit lacks the points, the standard sequence cannot run as written, and the setpoint does not follow the load as that sequence would move it.'
+        ''
       );
     var _pzSeq = _seqList(/^(hwp|chwp|vav)_/);
     if (_pzSeq.length)
       _princ.push(
         (_ordinal[_nth++] || 'A further opportunity') + ' concerns the plants and the zone terminals. ' + _seqSentence(_pzSeq, 'Of these,') + ' ' +
-        (_whyOf(_pzSeq) ? _whyOf(_pzSeq) + ' ' : '') + 'Where a sequence is not programmed, the equipment cannot make that adjustment.'
+        (_whyOf(_pzSeq) ? _whyOf(_pzSeq) + ' ' : '')
       );
     var _dev = _a36ExecDeviceGroups(d);
     if (_dev.length) {
@@ -19533,7 +19512,7 @@ function rptPageASHRAE36Executive(n, d, detailedTitles, view) {
           return 'no ' + _a36ExecLabelWords(g.label) + ' on ' + _a36DetJoin(g.types.map(function (t) { return rptCount(t.n) + ' ' + _a36ExecLabelWords(t.n === 1 ? t.one : t.many); })) +
             (g.libs === 1 ? ' at ' + g.libNames[0] : ' at ' + rptCount(g.libs) + ' ' + _nounMany);
         }).join('; ') + '. ' +
-        'Until such a device is installed, the system cannot measure or command that point, and a sequence that uses it cannot run as written.'
+        'Until such a device is installed, the system cannot measure or command that point.'
       );
     }
     _sec('Principal Opportunities', _princ);
@@ -21035,6 +21014,7 @@ function _a36SetpointBuildingRows(d) {
         // Existing schedule + recommendation — same Equipment Matrix derivation the
         // Setpoint & Schedule export and BAS Calc auto-fill use (item 5aj).
         existingSchedule: eq.existingSchedule || null,
+        existingScheduleImportedAt: eq.existingScheduleImportedAt || '',
         recommended: eq.recommended || null,
         unitName: eq.name || 'Unknown',
         category: eq.category,
@@ -21081,6 +21061,7 @@ function _a36SetpointBuildingRows(d) {
         deadband: _heatOnly ? null : entry('deadband'),
         co2: null,
         existingSchedule: eq.existingSchedule || null,
+        existingScheduleImportedAt: eq.existingScheduleImportedAt || '',
         recommended: null,
         unitName: eq.name || 'Unknown',
       };
@@ -21141,6 +21122,7 @@ function _a36SetpointBuildingRows(d) {
     var eschAllDayStarts = [],
       eschAllDayStops = [];
     var eschAnyImported = false;
+    var eschImportedAt = '';
 
     // Recommended (company standard / Report Inputs) — occupied setpoints and the
     // schedule are constant for the whole building; only unoccupied setpoints vary
@@ -21181,6 +21163,7 @@ function _a36SetpointBuildingRows(d) {
       }
       if (z.existingSchedule) {
         eschAnyImported = true;
+        if (z.existingScheduleImportedAt && z.existingScheduleImportedAt > eschImportedAt) eschImportedAt = z.existingScheduleImportedAt;
         if (z.existingSchedule.startMin !== undefined && z.existingSchedule.stopMin !== undefined) {
           var _allDay = z.existingSchedule.startMin === z.existingSchedule.stopMin;
           (_allDay ? eschAllDayStarts : eschStartMins).push(z.existingSchedule.startMin);
@@ -21260,6 +21243,7 @@ function _a36SetpointBuildingRows(d) {
       // Existing schedule (Monday-Friday averaged; Saturday & Sunday is never
       // itemized in the source Effective Schedules export — see comment above).
       eschImported: eschAnyImported,
+      eschImportedAt: eschImportedAt,
       eschHasTimes: eschStartMins.length > 0,
       avgEschStart: avgEschStart,
       avgEschStop: avgEschStop,
@@ -21484,7 +21468,7 @@ function rptPageASHRAE36SetpointReview(n, d, detailedTitle) {
     if (!row.eschImported) return 'Not part of this review';
     if (row.eschHasTimes)
       return (
-        'Mon–Fri ' +
+        // The imported schedule file holds the occupied times of ONE day and no weekdays (emZoneScheduleDisplay), so the cell names no days. 2026-12-03.
         (_detailedReview && Math.round(row.avgEschStart) === 0 && Math.round(row.avgEschStop) === 0
           ? '24 hours'
           : _fmtClockMins(row.avgEschStart) + '–' + _fmtClockMins(row.avgEschStop)) +
@@ -21500,13 +21484,16 @@ function rptPageASHRAE36SetpointReview(n, d, detailedTitle) {
       _pairText(row.unoccHeatDefault, row.unoccCoolDefault, _fmtDefaultVal)
     );
   }
+  // The schedule data is one day from the WebCTRL export, with the import date as stored (Matt 2026-12-03): no weekday names.
+  var _eschImportDates = buildingRows.map(function (r) { return r.eschImportedAt; }).filter(Boolean).sort();
+  var _eschSourceNote = 'one day, WebCTRL export' + (_eschImportDates.length ? ' imported ' + _eschImportDates[_eschImportDates.length - 1] : '');
   var _spColDefs = [
     { w: 13, th: 'Building', td: tdBase, cell: function (r) { return '<span style="font-weight:600;color:var(--rpt-page-text)">' + _escHtml(_a36DisplayName(r)) + '</span>' + (r.unitNote ? '<div style="margin-top:3px;color:var(--rpt-page-text)">' + _escHtml(r.unitNote) + '</div>' : ''); } },
     { w: _detailedReview ? 15 : 17, th: 'Occupied' + thSub + 'Existing average</span>', td: tdCenter, cell: function (r) { return _pairText(r.avgHeat, r.avgCool, _fmtAvg, r.heatOnly); } },
     { w: _detailedReview ? 15 : 17, th: 'Unoccupied' + thSub + 'Existing average</span>', td: tdCenter, cell: function (r) { return _pairText(r.avgUnoccHeat, r.avgUnoccCool, _fmtAvg, r.heatOnly); } },
     { w: 17, th: 'ASHRAE 36<br>Default', td: tdCenter, zoneOnly: true, cell: function (r) { return r.singleZone ? '—' : _refCellFor(r); }, uniformNote: function (h) { var p = h.split('<br>'); return '<strong>ASHRAE 36 default:</strong> ' + p[0].replace(/^Occupied/, 'occupied') + '; ' + p[1].replace(/^Unoccupied/, 'unoccupied'); } },
     { w: _detailedReview ? 12 : 10, th: 'Deadband' + thSub + 'Existing average</span>', td: tdCenter, cell: function (r) { return r.heatOnly ? (_detailedReview ? 'No cooling' : '—') : _fmtDeadband(r); } },
-    { w: _detailedReview ? 17 : 14, th: 'Existing<br>Schedule' + thSub + (_detailedReview ? 'Mon–Fri' : 'Mon–Fri, Sat &amp; Sun') + '</span>', td: tdCenter, cell: _eschCellFor, uniformNote: function (h) { return h === 'Not part of this review' ? '' : '<strong>Existing schedule for every building:</strong> ' + h.replace(/<br>/g, '; '); }, dropIf: function (h) { return h === 'Not part of this review'; } },
+    { w: _detailedReview ? 17 : 14, th: 'Existing<br>Schedule' + thSub + (_detailedReview ? _eschSourceNote : 'as imported, Sat &amp; Sun') + '</span>', td: tdCenter, cell: _eschCellFor, uniformNote: function (h) { return h === 'Not part of this review' ? '' : '<strong>Existing schedule for every building:</strong> ' + h.replace(/<br>/g, '; '); }, dropIf: function (h) { return h === 'Not part of this review'; } },
     { w: _detailedReview ? 26 : 25, th: 'Status', td: tdBase, keep: true, cell: function (r) { return _statusLine(r) + _recDifferenceFor(r); } },
   ];
   // The recommendation shared by most buildings: printed once in the box above the table.
@@ -21645,7 +21632,7 @@ function rptPageASHRAE36SetpointReview(n, d, detailedTitle) {
     '<div style="font-size:11px;color:var(--rpt-page-text);line-height:1.6;margin-bottom:10px">' +
     // Matt 2026-11-25 6e4b6e04: the table shows the building averages, no zone-type split; the difference of the two standards is explained once.
     'The table compares the average zone setpoints programmed in each building with the Control Service Company standard setpoints and schedule. ' +
-    'The Control Service Company standard is set for comfort, which most clients prefer to the small extra savings of the ASHRAE 36 default setpoints. The owner keeps control of the setpoints. ' +
+    'The Control Service Company standard is set for comfort. The owner keeps control of the setpoints. ' +
     (_detailedReview
       ? 'The Status column gives the number of zones whose setpoints differ from the standard.'
       : 'Occupied setpoints are the temperatures held while the building is in use. Unoccupied setpoints are the temperatures held while it is empty. The deadband is the gap between the heating and cooling setpoints. ' +
@@ -22012,6 +21999,12 @@ function _rptA36ProposalSummaryData(d) {
         .filter(function (L) {
           return L.sensors > 0;
         });
+      // The price of each library: its rooms' share of the option price (the same workbook shares as the total, _pricingZoneCo2SavingsEstimate), so the
+      // library prices add up to the price the line prints. null when the estimate holds no price for the library.
+      libs.forEach(function (L) {
+        var est = ((o.estimate && o.estimate.buildings) || []).filter(function (eb) { return eb.building === L.name; })[0];
+        L.price = est && est.price != null ? est.price : null;
+      });
       // otherQty = the room CO2 sensors of the other (not dense) rooms, which the proposal does not recommend; estimate = the one estimate of the
       // savings of these rooms (_pricingZoneCo2SavingsEstimate, read through the section summary, never computed here).
       sd.optionalCo2[tier] = { qty: sensors, seqQty: seqs, price: foot.totalR, libs: libs, otherQty: o.otherSensorQty || 0, estimate: o.estimate || null };
@@ -22162,14 +22155,15 @@ function _rptA36RoomCo2Qty(d) {
   return c ? c.qty : 0;
 }
 
-// "N existing control points need programming only (no device to install)" (plural from the count).
+// "N control points not in the BAS point list need programming only (no device is priced)" (plural from the count). A point missing from the list
+// does not prove a missing device or an existing point (2026-12-03), so the line says only what the point list shows.
 function _rptA36ExistingPointsLine(qty) {
   var n = qty || 0;
   return (
     n +
-    ' existing control ' +
-    (n === 1 ? 'point needs' : 'points need') +
-    ' programming only (no device to install).'
+    ' control ' +
+    (n === 1 ? 'point is not in the BAS point list and needs' : 'points are not in the BAS point list and need') +
+    ' programming only (no device is priced).'
   );
 }
 
@@ -22522,7 +22516,9 @@ function rptPageASHRAE36ProposalCover(n, d) {
       if (_optR.recommended) _optBits.push('<strong>' + _fmtUSD(_optR.recommended.price) + '</strong> for Recommended');
       if (_optR.compliance) _optBits.push('<strong>' + _fmtUSD(_optR.compliance.price) + '</strong> for Compliance');
       var _optQty = (_optR.recommended || _optR.compliance).qty;
-      findingsPara += ' Recommended and Compliance can add the sensors for ' + rptCount(_optQty) + (_optQty === 1 ? ' meeting or program room' : ' meeting and program rooms') + ' as an optional scope, priced in the table below.';
+      // The options that offer the optional scope are the options the Cost Summary prices it under (the same _optR).
+      var _optNames = [_optR.recommended ? 'Recommended' : '', _optR.compliance ? 'Compliance' : ''].filter(Boolean);
+      findingsPara += ' ' + _optNames.join(' and ') + ' can add the sensors for ' + rptCount(_optQty) + (_optQty === 1 ? ' meeting or program room' : ' meeting and program rooms') + ' as an optional scope, priced in the table below.';
     } else {
       findingsPara += ' Recommended and Compliance do not.';
     }
@@ -23368,7 +23364,7 @@ function _rptA36RecommendedScope(d) {
         if (L.also) {
           var bits = [];
           if (L.also.install.order && L.also.install.order.length) bits.push('install ' + devText(L.also.install));
-          if (L.also.ioQty) bits.push('program ' + L.also.ioQty + ' existing control point' + (L.also.ioQty === 1 ? '' : 's'));
+          if (L.also.ioQty) bits.push('program ' + L.also.ioQty + ' control point' + (L.also.ioQty === 1 ? '' : 's') + ' not in the BAS point list');
           L.also.bits.forEach(function (x) {
             bits.push('program ' + x);
           });
@@ -23474,7 +23470,7 @@ function _rptA36ScopeTokens(d) {
   if (opt && opt.libs.length) {
     var optHead =
       '<div style="' + HEAD + '">' + _escHtml(_rptA36OptionalCo2Line(opt)) + '</div>' +
-      '<div style="' + _RPT_A36_SCOPE_BODY + '">This work is not in the Recommended price. By library:</div>';
+      '<div style="' + _RPT_A36_SCOPE_BODY + '">This work is not in the Recommended price. The optional price is the sum of the library prices below. For each room it covers the CO2 sensor, its installation' + (opt.seqQty > 0 ? ' and the programming of the occupancy-based ventilation' : '') + '. By library:</div>';
     var optLi = opt.libs.map(function (L) {
       // The rooms by their room label (a label that repeats prints once with its count).
       var counts = {};
@@ -23490,7 +23486,7 @@ function _rptA36ScopeTokens(d) {
         .join(', ');
       return (
         '<li style="margin-bottom:2px"><strong>' + _escHtml(L.name) + ':</strong> ' + rptCount(L.sensors) + (L.sensors === 1 ? ' room' : ' rooms') +
-        (roomList ? ' (' + _escHtml(roomList) + ')' : '') + '.</li>'
+        (roomList ? ' (' + _escHtml(roomList) + ')' : '') + (L.price != null ? ': ' + _fmtUSD(L.price) : '') + '.</li>'
       );
     });
     // The heading stands with its first two bullets; the rest follow one by one (a bullet list may run over a page).
@@ -24455,7 +24451,7 @@ function _rptA36HardwareCategoryAgg(rows, toggles) {
  * programmed when the line has no device), lineTotal = the sum of its rows. A row of no opportunity (the optional status points, the fault
  * report add-on, the sensor checks) is an "Included" line and is not counted. In workbook mode the lines are shares of the workbook subtotal.
  * subtotalR = the Devices and Programming parts the cost table prints; rounding = what the printed whole-dollar lines miss of it (null: none).
- * Returns { lines, included, subtotalR, rounding, noCatalog }.
+ * Returns { lines, included, subtotalR, rounding }.
  */
 // The name of one cost line: a short title-case name of the work (the Audit Report wording of an opportunity is a sentence).
 function _rptA36OppLineName(opp) {
@@ -24524,12 +24520,14 @@ function _rptA36OppDetail(summaryData, estimateState, key, tt) {
           '.',
       );
     }
-    // A programming row named like the line itself (the override release, the terminal unit upgrade) is not repeated under it.
+    // A programming row named like the line itself (the override release, the terminal unit upgrade) is not repeated under a line that holds no device.
+    // A line with devices names it ("Devices: 3 Duct Temperature Sensors. Programming: Economizer."): the line price holds that programming, so an
+    // option that prices the devices alone (Compliance) is not the same text at another price (2026-12-03).
     var same = [title.toLowerCase(), _rptA36PlainName(g.opp.label).toLowerCase()];
     var progText = progOrder.filter(function (l) {
-      return same.indexOf(l.toLowerCase()) < 0;
+      return devOrder.length > 0 || same.indexOf(l.toLowerCase()) < 0;
     });
-    if (ioQty) progText.push(ioQty + ' existing control point' + (ioQty === 1 ? '' : 's'));
+    if (ioQty) progText.push(ioQty + ' control point' + (ioQty === 1 ? '' : 's') + ' not in the BAS point list');
     if (progText.length) desc.push('Programming: ' + progText.join(', ') + '.');
     return {
       item: g.opp.lib + ': ' + title,
@@ -24559,7 +24557,7 @@ function _rptA36OppDetail(summaryData, estimateState, key, tt) {
     var label =
       r.phase === 1
         ? r.ioOnly
-          ? 'Existing control points (programming only)'
+          ? 'Control points not in the BAS point list (programming only)'
           : _rptA36HardwareLabel(r)
         : _rptA36PlainRowLabel(r) || '(unnamed)';
     if (!inc[label]) {
@@ -24590,7 +24588,6 @@ function _rptA36OppDetail(summaryData, estimateState, key, tt) {
     included: included,
     subtotalR: subtotalR,
     rounding: printed.length && subtotalR !== null ? _rptRoundingDelta(subtotalR, printed) : null,
-    noCatalog: !!(tt && tt[key] && tt[key].noCatalog),
   };
 }
 
@@ -24644,11 +24641,7 @@ function _rptA36TierDetailPanelHTML(key, tt, summaryData, estimateState, wantIte
   }
   function sectionHTML(title, items, extra) {
     var sum = wantItemized ? _rptA36OppPrintedSum(items) : 0;
-    var subtotalHTML = det.noCatalog
-      ? ' <span style="font-weight:400;color:var(--rpt-page-text)">(CSV needed for pricing)</span>'
-      : wantItemized && sum > 0
-        ? ': <span style="font-weight:700">' + (fmtUSD(sum) || '') + '</span>'
-        : '';
+    var subtotalHTML = wantItemized && sum > 0 ? ': <span style="font-weight:700">' + (fmtUSD(sum) || '') + '</span>' : '';
     return (
       '<div style="margin-bottom:6px">' +
       '<div style="font-size:9px;font-weight:700;color:var(--rpt-page-text)">' +
@@ -24668,6 +24661,19 @@ function _rptA36TierDetailPanelHTML(key, tt, summaryData, estimateState, wantIte
     sectionHTML('Opportunities (' + det.lines.length + ')', det.lines, det.included.length ? '' : roundingLi) +
     (det.included.length ? sectionHTML('Included', det.included, roundingLi) : '') +
     '</div>'
+  );
+}
+
+// The rule behind the number of power meters of the Service Proposal, in words (2026-12-03): meters are priced where the heating and cooling equipment
+// is large enough for a meter to show what the controls save (_a36PowerMeterWorthIt); the counts come from _a36PowerMeterCounts, the same as the audit.
+function _rptA36PowerMeterRuleText(d) {
+  var counts = _a36PowerMeterCounts(d);
+  if (!counts || !counts.libs.length) return '';
+  var without = counts.libs.length + counts.restNames.length;
+  return (
+    ' ' + rptCount(counts.have) + ' of the ' + rptCount(counts.total) + ' buildings already have a power meter. ' + _a36DetUpperFirst(rptCount(without)) + ' have none. The proposal installs a meter at the ' +
+    rptCount(counts.libs.length) + ' where the heating and cooling equipment is large enough for the meter to show what the controls save' +
+    (counts.restNames.length ? '; the other ' + rptCount(counts.restNames.length) + ' have equipment too small for a meter to be worth it.' : '.')
   );
 }
 
@@ -24739,7 +24745,7 @@ function _rptA36RecommendedTimelineHTML(d) {
     if (st.kind === 'check') {
       text = _rptA36Step1Text() + (names.length ? ' It also covers: ' + _a36DetJoin(names) + '.' : '');
     } else if (st.kind === 'meter') {
-      text = 'Building power meters: installed before the control changes, so they measure the energy use before and after.';
+      text = 'Building power meters: installed before the control changes, so they measure the energy use before and after.' + _rptA36PowerMeterRuleText(d);
     } else if (st.kind === 'override') {
       var sp = st.groups.map(function (g) {
         return A36_SCOPE_OVERRIDE_PLAIN[g.key].replace(/ setpoint$/, '');
@@ -25009,9 +25015,16 @@ function rptPageASHRAE36ProposalPricing(n, d, opts) {
           );
         })
         .join('') +
-      '</tr>'
+      '</tr>' +
+      (priceShareNote ? '<tr><td colspan="3" style="' + detailNoteStyle + '">' + _escHtml(priceShareNote) + '</td></tr>' : '')
     );
   }
+  // One plain sentence for the price of a line (2026-12-03): in the workbook method the price of a line is its share of the price of the whole option
+  // (totals.rowShares), so one item can show a slightly different price in each option. '' for the hourly method (a line price is its own cost).
+  var priceShareNote =
+    wantItemized && summaryData && summaryData.tierTotals && tierCols.some(function (c) { return summaryData.tierTotals[c.key] && summaryData.tierTotals[c.key].method === 'workbook'; })
+      ? 'The price of a line is its share of the price of the whole option. Each option is priced as one job, so the same item can show a slightly different price in each option.'
+      : '';
   function _detailRowNote() {
     // Reworded 2026-07-27 (coordinator review): the bare "detail for each scope" line let a
     // reader assume all three tiers' continuation pages are the same kind of thing (priced
@@ -25022,7 +25035,7 @@ function rptPageASHRAE36ProposalPricing(n, d, opts) {
       '<tr><td colspan="3" style="' +
       detailNoteStyle +
       '">The devices to install and the programming for each option, with quantities, are listed on the ' +
-      'following pages.</td></tr>'
+      'following pages.' + (priceShareNote ? ' ' + _escHtml(priceShareNote) : '') + '</td></tr>'
     );
   }
   function _buildTable(detailRowHtml) {
@@ -25424,14 +25437,10 @@ function rptPageASHRAE36ProposalPricing(n, d, opts) {
       );
     }
 
-    function sectionTitleHTML(title, subtotalStr, noCatFlag) {
+    function sectionTitleHTML(title, subtotalStr) {
       // Grey (#666) removed here too (report-standard rule: grey text is banned) — matches the
       // same fix already applied to _rptA36TierDetailPanelHTML's _sectionHTML above.
-      var subtotalHTML = noCatFlag
-        ? ' <span style="font-weight:400;color:var(--rpt-page-text)">(CSV needed for pricing)</span>'
-        : subtotalStr
-          ? ': <span style="font-weight:700">' + subtotalStr + '</span>'
-          : '';
+      var subtotalHTML = subtotalStr ? ': <span style="font-weight:700">' + subtotalStr + '</span>' : '';
       return (
         '<div style="font-size:10px;font-weight:700;color:var(--rpt-page-text);margin:10px 0 3px">' +
         _escHtml(title) +
@@ -25446,12 +25455,12 @@ function rptPageASHRAE36ProposalPricing(n, d, opts) {
       var tokens = [];
       // Each list line is one token; the list prints whole dollars, and a visible Rounding line closes the gap to the Devices and Programming
       // parts of the option (the same parts the cost table prints). A token is about 30px (the estimate of the Word page fit, 2026-08-02).
-      tokens.push({ type: 'row', title: true, estH: 30, html: sectionTitleHTML('Opportunities (' + det.lines.length + ')', wantItemized ? _fmtUSD(_rptA36OppPrintedSum(det.lines)) : null, det.noCatalog) });
+      tokens.push({ type: 'row', title: true, estH: 30, html: sectionTitleHTML('Opportunities in ' + c.label + ' (' + det.lines.length + ')', wantItemized ? _fmtUSD(_rptA36OppPrintedSum(det.lines)) : null) });
       det.lines.forEach(function (it) {
         tokens.push({ type: 'row', estH: it.desc ? 44 : 30, html: lineBulletHTML(it) });
       });
       if (det.included.length) {
-        tokens.push({ type: 'row', title: true, estH: 30, html: sectionTitleHTML('Included', wantItemized ? _fmtUSD(_rptA36OppPrintedSum(det.included)) : null, false) });
+        tokens.push({ type: 'row', title: true, estH: 30, html: sectionTitleHTML('Included in ' + c.label, wantItemized ? _fmtUSD(_rptA36OppPrintedSum(det.included)) : null) });
         det.included.forEach(function (it) {
           tokens.push({ type: 'row', estH: 30, html: lineBulletHTML(it) });
         });
@@ -25785,6 +25794,7 @@ var A36_CAT_COUNT_LABELS = {
   ddvav: ['Dual-Duct Terminal Unit', 'Dual-Duct Terminal Units'],
   hwp: ['Hot Water Plant', 'Hot Water Plants'],
   chwp: ['Chilled Water Plant', 'Chilled Water Plants'],
+  dhw: ['Domestic Hot Water System', 'Domestic Hot Water Systems'],
   ct: ['Cooling Tower', 'Cooling Towers'],
   doas: ['Dedicated Outdoor Air System Unit', 'Dedicated Outdoor Air System Units'],
   fcu: ['Fan Coil Unit', 'Fan Coil Units'],
@@ -25837,7 +25847,7 @@ function _a36SeqEntryLabel(seqKey, seqEntry) {
   return seqKey;
 }
 
-var A36_DET_CAT_ORDER = ['chwp', 'hwp', 'ct', 'ahu', 'rtu', 'doas', 'furnace', 'vav', 'fpb', 'ddvav', 'zone', 'fcu', 'heater', 'ef']; // plant, then air systems, then zone terminals (same tiers as Per-Building Detail)
+var A36_DET_CAT_ORDER = ['chwp', 'hwp', 'dhw', 'ct', 'ahu', 'rtu', 'doas', 'furnace', 'vav', 'fpb', 'ddvav', 'zone', 'fcu', 'heater', 'ef']; // plant, then air systems, then zone terminals (same tiers as Per-Building Detail)
 var A36_DET_PAGE_SAFETY_H = 12; // px kept free at the bottom of every page
 // A top-level section of the Detailed report starts on a new page with a numbered title: 16 pt (21.34 px), above the 12 pt sub-headings (Matt, 2026-11-11: the titles were too big).
 var A36_DET_TITLE_H = 44; // px, the title block (one line, 21.34 px type) with the space under it
@@ -26135,6 +26145,17 @@ function _a36DetReadingValue(label, raw) {
   if (unit === '%') return num + '%';
   if (/^%\s*rh$/i.test(unit)) return num + '%'; // humidity prints like the other humidity readings ("60.9%")
   return num + ' ' + unit;
+}
+
+// True only when the STORED schedule of the row proves the unit is occupied the whole day: one occupied block from 12:00 AM to 12:00 AM (the BAS stores
+// start 0 and stop 0 for the whole day) or to 11:59 PM. Read from the stored text through _emScheduleBlocks, the one block reader. A row without a
+// stored schedule is never "around the clock". The one owner of every "runs around the clock" count. 2026-12-03.
+function _a36DetRunsAllDay(row) {
+  var raw = row && row.existingSchedule && row.existingSchedule.rawText;
+  if (!raw || typeof _emScheduleBlocks !== 'function') return false;
+  return _emScheduleBlocks(raw).some(function (blk) {
+    return blk[2] === 'occ' && blk[0] === 0 && (blk[1] === 0 || blk[1] === 1439);
+  });
 }
 
 // One occupied block as printed. A block that starts and stops at 12:00 AM (the BAS stores start 0 and stop 0) is the whole
@@ -27451,6 +27472,11 @@ function _a36DetSeqSection(seqKey) {
 
 // Impact text of a finding: the existing approved text, or '' when none exists or the text mentions a cost, price or hours (the
 // Detailed chapters carry no price text; the Service Proposal does).
+// The Impact line of a missing-point finding states only what the point is required for (facts only, Matt 2026-12-03): an effect text ("Reduces ...", "Lets pump slow ...") is an inference and prints nowhere.
+function _a36DetFactImpact(t) {
+  t = _a36DetImpactText(t);
+  return /^Required for /.test(t) ? t + '.' : '';
+}
 function _a36DetImpactText(t) {
   t = String(t || '');
   return /\$|\bhours?\b|\bprice|\bcosts?\b/i.test(t) ? '' : t;
@@ -27499,11 +27525,29 @@ function _a36DetUnitMissing(eq, key) {
   ((eq.compliance && eq.compliance.missingPoints) || []).forEach(function (mp) {
     have[mp.categoryKey] = true;
   });
+  // A CO2 point the unit does not have is a CO2 point it lacks, whether or not the space type marks it not applicable (no hidden exclusion, rule 3).
+  if (_a36DetMissingCats(key).indexOf('co2') > -1) {
+    ((eq.compliance && eq.compliance.naPoints) || []).forEach(function (np) {
+      if (np.categoryKey === 'co2') have.co2 = true;
+    });
+  }
   if (key === 'co2_zone_standalone' && have.zoneTemp) return [];
   if (key === 'co2_zone' && !have.zoneTemp) return [];
   if (key === 'zoneTemp' && have.co2) return [];
   return _a36DetMissingCats(key).filter(function (c) {
     return have[c];
+  });
+}
+
+// True when the unit has no CO2 reading because of its space type (restroom, corridor, storage, electrical ... : the point is not applicable) and no
+// other reason: the CO2 point is in its not-applicable points and not in its missing points.
+function _a36DetUnitCo2Exempt(eq) {
+  var comp = eq.compliance || {};
+  var missing = (comp.missingPoints || []).some(function (mp) {
+    return mp.categoryKey === 'co2';
+  });
+  return !missing && (comp.naPoints || []).some(function (np) {
+    return np.categoryKey === 'co2' && np.source === 'spaceType';
   });
 }
 
@@ -27565,7 +27609,7 @@ function _a36DetFoldRepeatedCauses(list) {
     r.impact =
       (r.impact ? r.impact + ' ' : '') +
       'The missing ' + r.cause.noun + (r.cause.plural ? ' are' : ' is') + ' also needed by the ' + _a36DetJoin(tails) + (many ? ' sequences' : ' sequence') +
-      ', so ' + (many ? 'they cannot run as the standard writes them.' : 'it cannot run as the standard writes it.');
+      '.';
   });
   return folded;
 }
@@ -27594,11 +27638,11 @@ function _a36DetHeadline(f, g, units, kind, o) {
   var keys = kind === 'seq' ? f.missingKeys || [] : [f.key];
   f.cause = null;
   if (o.fanDrive && keys.some(_a36DetIsFanSpeedKey)) {
-    f.cause = { key: 'drive:fan', noun: 'variable frequency drive', plural: false, tail: kind === 'seq' && labelText ? labelText : '' };
-    sentence = subject + ' ' + have + ' no variable frequency drive on ' + (plural ? 'their' : 'its') + ' supply fan' + (plural ? 's' : '') + (kind === 'seq' && labelText ? ', so ' + labelText + ' cannot run' : '') + '.';
+    f.cause = { key: 'drive:fan', noun: 'fan speed point', plural: false, tail: kind === 'seq' && labelText ? labelText : '' };
+    sentence = subject + ' ' + have + ' no fan speed point' + (kind === 'seq' && labelText ? ' for ' + labelText : '') + '.';
   } else if (o.pumpDrive && keys.indexOf('hwPumpSpeed') > -1) {
-    f.cause = { key: 'drive:pump', noun: 'variable frequency drive', plural: false, tail: kind === 'seq' && labelText ? labelText : '' };
-    sentence = subject + ' ' + have + ' no variable frequency drive on ' + (plural ? 'their' : 'its') + ' pumps' + (kind === 'seq' && labelText ? ', so ' + labelText + ' cannot run' : '') + '.';
+    f.cause = { key: 'drive:pump', noun: 'pump speed point', plural: false, tail: kind === 'seq' && labelText ? labelText : '' };
+    sentence = subject + ' ' + have + ' no pump speed point' + (kind === 'seq' && labelText ? ' for ' + labelText : '') + '.';
   } else if (kind === 'seq') {
     if (points.length) {
       sentence = subject + ' ' + lack + ' the ' + _a36DetJoin(points) + ' point' + (points.length > 1 ? 's' : '') + ' for ' + labelText + '.';
@@ -27742,7 +27786,7 @@ function _a36DetModel(d, rowsById, picMap, loaded) {
         f.section = (szGroup && emSingleZoneSection(key)) || _a36DetSeqSection(key) || '';
         // What a sequence does is printed once, in Control Sequences (the Impact line of a sequence finding is gone).
         f.impact = '';
-        f.effect = (savings[key] && savings[key].effect) || (savings[key] && savings[key].type === 'savings' ? 'Energy use' : 'Equipment control');
+        f.effect = 'Control sequence';
         var plural = f.missing.length > 1 ? 's' : '';
         // The finding names no ASHRAE 36 section: the audit is not framed on the standard (the section number stays in f.section for the ASHRAE 36 Sequences section).
         var secPart = '';
@@ -27756,15 +27800,12 @@ function _a36DetModel(d, rowsById, picMap, loaded) {
         var sensor = _a36DetIsSensorLabel(label);
         f.section = String((row && row.g36Section) || '').replace(/^[§\s]*(Section\s*)?/i, '');
         if (szGroup && emSingleZoneSection(key)) f.section = emSingleZoneSection(key);
-        f.impact = _a36DetImpactText(ASHRAE36_GAP_DESCRIPTIONS[key] && ASHRAE36_GAP_DESCRIPTIONS[key].plain);
+        f.impact = _a36DetFactImpact(ASHRAE36_GAP_DESCRIPTIONS[key] && ASHRAE36_GAP_DESCRIPTIONS[key].impact);
         // A single-zone fan with no speed point has a constant-speed fan: the Impact line says what the missing drive means.
-        if (fanDrive && _a36DetIsFanSpeedKey(key)) f.impact = 'Lets the system change the fan speed. Without a variable frequency drive the fan runs at full speed all the time.';
-        if (pumpDrive && key === 'hwPumpSpeed') f.impact = 'Lets the system change the pump speed. Without a variable frequency drive the pump runs at full speed all the time.';
-        // The Effect phrase of the missing point (ASHRAE36_GAP_DESCRIPTIONS.effect; a merged catalog key reads the entry of its first point category); a missing drive says what the drive does.
-        var gapDesc = ASHRAE36_GAP_DESCRIPTIONS[key] || ASHRAE36_GAP_DESCRIPTIONS[_a36DetMissingCats(key)[0]];
-        f.effect = (gapDesc && gapDesc.effect) || 'Equipment control';
-        if (fanDrive && _a36DetIsFanSpeedKey(key)) f.effect = 'Fan slows to save energy';
-        if (pumpDrive && key === 'hwPumpSpeed') f.effect = 'Pump slows to save energy';
+        if (fanDrive && _a36DetIsFanSpeedKey(key)) f.impact = 'Lets the system change the fan speed.';
+        if (pumpDrive && key === 'hwPumpSpeed') f.impact = 'Lets the system change the pump speed.';
+        // The Effect column names the fact only (Matt 2026-12-03): the missing point.
+        f.effect = 'Missing point';
         var names = '';
         if (g && f.affected.length === units && units > 1 && units < f.total && units <= 6) names = ' (' + f.affected.map(_a36DetEquipNameIn(_a36DisplayName(b))).join(', ') + ')';
         else if (g && f.affected.length === 1 && units === 1 && f.total > 1) names = ' (' + _a36DetEquipName(f.affected[0], _a36DisplayName(b)) + ')';
@@ -27901,9 +27942,16 @@ function _a36DetModel(d, rowsById, picMap, loaded) {
         var remain = [];
         var remainCats = {};
         var missingUnits = 0;
+        var exemptSkipped = 0;
         g.units.forEach(function (eq) {
           var cats = _a36DetUnitMissing(eq, p.key);
           if (!cats.length) return;
+          // A unit that serves a space type the audit exempts from a CO2 sensor (restroom, corridor, storage ...) is no CO2 sensor opportunity:
+          // the line "N of M have no CO2 sensor" never counts it (2026-12-03, one owner: _a36DetUnitCo2Exempt).
+          if (_a36DetMissingCats(p.key).indexOf('co2') > -1 && _a36DetUnitCo2Exempt(eq)) {
+            exemptSkipped++;
+            return;
+          }
           missingUnits++;
           var open = cats.filter(function (c) {
             return !seqList.some(function (s) {
@@ -27919,7 +27967,9 @@ function _a36DetModel(d, rowsById, picMap, loaded) {
           }
         });
         if (missingUnits > 0 && !remain.length) return; // every missing point of this finding is part of a sequence finding of the group
+        if (exemptSkipped > 0 && !missingUnits) return; // every unit that lacks the CO2 point serves an exempt space type: no opportunity
         var units = Math.min(p.qty, g.units.length);
+        if (exemptSkipped > 0) units = Math.min(units, missingUnits);
         var label = p.label;
         if (p.key === 'damperPositionControl' && missingUnits > 0) {
           units = remain.length;
@@ -27981,7 +28031,7 @@ function _a36DetModel(d, rowsById, picMap, loaded) {
         picCands: [],
         section: '',
         // No Impact text (Matt 2026-11-18: a missing power meter needs no explanation).
-        effect: 'Shows where energy is used',
+        effect: 'Missing meter',
         observed: 'The building has no power meter on the building automation system.',
         issueShort: 'No building power meter',
       };
@@ -28096,10 +28146,11 @@ function _a36DetModel(d, rowsById, picMap, loaded) {
     (b.equipResults || []).forEach(function (eq) {
       var row = rowsById[eq.id];
       if (!row || !row.existingSchedule || typeof emZoneScheduleDisplay !== 'function') return;
+      if (eq.category === 'dhw') return; // domestic hot water is not a heating and cooling unit of this sentence
       schedTotal++;
       var t = emZoneScheduleDisplay(row);
       if (t.indexOf('Occ ') === 0) {
-        if (t.slice(4).split('; ').map(_a36DetScheduleBlock).indexOf('24 hours') > -1) {
+        if (_a36DetRunsAllDay(row)) {
           schedAll++;
           schedUnits.push({ name: eq.name || 'Unknown', category: eq.category });
         }
@@ -28132,7 +28183,7 @@ function _a36DetModel(d, rowsById, picMap, loaded) {
       );
     }
     // A setpoint held by a manual override that is active on the WebCTRL screen (row.value of the override sequence, A36_DET_OVERRIDE): the reset of that
-    // setpoint does not run. One opportunity of the library for each kind of override (the same pattern as powerMeter); it names the units that hold it,
+    // setpoint is held at a fixed value. One opportunity of the library for each kind of override (the same pattern as powerMeter); it names the units that hold it,
     // so the unit counts (_a36AuditAffectedUnits) stay the distinct units.
     A36_DET_OVERRIDE.forEach(function (ov) {
       var hit = [];
@@ -28732,7 +28783,7 @@ function _a36DetSequenceIds(equipName, libName, projId) {
 // writes no row for a discharge air temperature control on a terminal program page: the pages read show none (the Set Points, Heat Source,
 // Environmental Index and Alarms sections list no discharge air setpoint, floor or cascade); a program that shows one gets the id and leaves the list.
 // The Effect phrase of the one terminal standard opportunity of a library (Matt 2026-11-22 3f54bb50).
-var A36_TERM_STD_EFFECT = 'Cuts terminal reheat and airflow energy';
+var A36_TERM_STD_EFFECT = 'Terminal unit control';
 var A36_TERM_STD = [
   {
     key: 'dat',
@@ -28973,9 +29024,9 @@ function _a36DetUnitValue(v, unit) {
 
 // The manual overrides that hold a setpoint a reset would otherwise move (backlog bc1d9d95). An override is active when its row of
 // en_auditseq_<projectId> is enabled and holds row.value (the value on the WebCTRL screen, written by 2026-11-18-set-auditseq-reset.py). Each entry is
-// ONE opportunity of a library: id = the sequence id of the override row; cats = the equipment categories it applies to; noun / consequence = the
-// setpoint and what does not run; named = the sentence names the units (air units; a plant is the one of the building); dualNoun / dualConsequence =
-// the wording when every unit is dual duct (the cold deck setpoint); unit = the unit of row.value; impact = what the reset does. The same table gives the
+// ONE opportunity of a library: id = the sequence id of the override row; cats = the equipment categories it applies to; noun = the
+// setpoint; named = the sentence names the units (air units; a plant is the one of the building); dualNoun =
+// the wording when every unit is dual duct (the cold deck setpoint); unit = the unit of row.value; impact = the fact that the override holds the setpoint. The same table gives the
 // unit of the value in the System Description sentence (_a36DetOverrideUnit).
 var A36_DET_OVERRIDE = [
   {
@@ -28983,69 +29034,58 @@ var A36_DET_OVERRIDE = [
     id: 'water_fixed_override',
     cats: ['hwp'],
     label: 'Hot water reset overridden',
-    effect: 'Less boiler heat loss in mild weather',
+    effect: 'Setpoint held at a fixed value',
     noun: 'hot water supply setpoint',
-    consequence: 'the outdoor air reset does not run',
     unit: 'F',
     fracNoun: 'plant',
-    impact:
-      'The hot water plant resets its supply setpoint on outdoor air temperature and on heating requests, so the plant supplies cooler water as the building needs less heat. A manual override that is active holds the setpoint at a fixed value and the reset does not run.',
+    impact: 'A manual override that is active holds the setpoint at a fixed value.',
   },
   {
     key: 'hwDpOverride',
     id: 'pump_dp_fixed',
     cats: ['hwp'],
     label: 'Hot water pump pressure reset overridden',
-    effect: 'Cuts hot water pump energy',
+    effect: 'Setpoint held at a fixed value',
     noun: 'hot water differential pressure setpoint',
-    consequence: 'the pump speed reset on requests does not run',
     unit: 'psi',
     fracNoun: 'plant',
-    impact:
-      'The hot water pumps slow down when the differential pressure setpoint resets lower on requests from the building, because fewer valves are open. A manual override that is active holds the setpoint at a fixed value and the reset does not run.',
+    impact: 'A manual override that is active holds the setpoint at a fixed value.',
   },
   {
     key: 'chwDpOverride',
     id: 'pump_dp_fixed',
     cats: ['chwp'],
     label: 'Chilled water pump pressure reset overridden',
-    effect: 'Cuts chilled water pump energy',
+    effect: 'Setpoint held at a fixed value',
     noun: 'chilled water differential pressure setpoint',
-    consequence: 'the pump speed reset on requests does not run',
     unit: 'psi',
     fracNoun: 'plant',
-    impact:
-      'The chilled water pumps slow down when the differential pressure setpoint resets lower on requests from the building, because fewer valves are open. A manual override that is active holds the setpoint at a fixed value and the reset does not run.',
+    impact: 'A manual override that is active holds the setpoint at a fixed value.',
   },
   {
     key: 'satOverride',
     id: 'sat_fixed_override',
     cats: ['ahu', 'rtu', 'doas'],
     label: 'Supply air temperature reset overridden',
-    effect: 'Less simultaneous heating and cooling',
+    effect: 'Setpoint held at a fixed value',
     noun: 'supply air temperature setpoint',
-    consequence: 'the supply air temperature reset does not run',
     dualNoun: 'cold deck setpoint',
-    dualConsequence: 'the cold deck reset does not run',
     named: true,
     unit: 'F',
     fracNoun: 'unit',
-    impact:
-      'The air handling unit resets its supply air temperature setpoint on cooling requests, so the unit supplies warmer air and the cooling plant does less work when the spaces need less cooling. A manual override that is active holds the setpoint at a fixed value and the reset does not run.',
+    impact: 'A manual override that is active holds the setpoint at a fixed value.',
   },
   {
     key: 'spOverride',
     id: 'sp_fixed',
     cats: ['ahu', 'rtu', 'doas'],
     label: 'Duct static pressure reset overridden',
-    effect: 'Cuts fan energy at part load',
+    effect: 'Setpoint held at a fixed value',
     noun: 'duct static pressure setpoint',
-    consequence: 'the duct static pressure reset does not run',
     named: true,
     unit: 'in. w.c.',
     fracNoun: 'unit',
-    impact:
-      'The air handling unit lowers its duct static pressure setpoint on terminal airflow requests, so the supply fan slows down when fewer zones call for air. A manual override that is active holds the setpoint at a fixed value and the reset does not run.',
+    impact: 'A manual override that is active holds the setpoint at a fixed value.',
   },
 ];
 var A36_DET_OVERRIDE_KEYS = A36_DET_OVERRIDE.map(function (o) { return o.key; });
@@ -29057,7 +29097,7 @@ function _a36DetOverrideUnit(id) {
 }
 
 // The sentence of one override opportunity of a library. ov = an entry of A36_DET_OVERRIDE; hit = [{ name, dual, values: [numbers] }] (the units that hold
-// a value). "The chilled water differential pressure setpoint is held at 15 psi by a manual override, so the pump speed reset on requests does not run."
+// a value). "The chilled water differential pressure setpoint is held at 15 psi by a manual override."
 function _a36DetOverrideText(ov, hit, libName) {
   var fmt = function (v) { return _a36DetUnitValue(v, ov.unit); };
   var dual = !!ov.dualNoun && hit.every(function (h) { return h.dual; });
@@ -29068,7 +29108,7 @@ function _a36DetOverrideText(ov, hit, libName) {
   });
   var names = ov.named ? hit.map(function (h) { return _a36DetEquipName(h.name, libName); }) : [];
   var subject = 'The ' + (dual ? ov.dualNoun : ov.noun) + (many ? 's' : '') + (names.length ? ' of ' + _a36DetJoin(names) : '');
-  var tail = ', so ' + (dual ? ov.dualConsequence : ov.consequence) + '.';
+  var tail = '.';
   if (ov.named && many && all.length > 1) {
     return subject + ' are held by a manual override (' + _a36DetJoin(hit.map(function (h, i) { return names[i] + ' at ' + _a36DetJoin(h.values.map(fmt)); })) + ')' + tail;
   }
@@ -29083,23 +29123,23 @@ function _a36DetOverrideText(ov, hit, libName) {
 // wear (rotation) or energy (a lockout, the economizer). by = the group class (_a36DetSeqClasses) the wording applies to, none = any.
 var A36_DET_DISABLED = [
   { id: 'pump_freeze_run', phrase: 'a cold weather freeze protection sequence for the pumps', kind: 'protect',
-    why: 'The freeze protection sequence runs the pumps continuously when the outdoor air temperature is low, so the water keeps moving through the coils and piping. While the sequence is disabled, the pumps do not run for freeze protection.' },
+    why: 'The freeze protection sequence runs the pumps continuously when the outdoor air temperature is low, so the water keeps moving through the coils and piping.' },
   { id: 'pump_freeze_run_trip', phrase: 'a sequence that runs the pumps when an air handler low temperature safety trips', kind: 'protect',
-    why: 'The sequence runs the pumps when the low temperature safety of an air handler trips, so water flows through the coil of the air handler. While the sequence is disabled, the pumps do not start on a trip.' },
+    why: 'The sequence runs the pumps when the low temperature safety of an air handler trips, so water flows through the coil of the air handler.' },
   { id: 'plant_oa_lockout', by: 'hwp', phrase: 'a plant lockout on high outdoor air temperature', kind: 'energy',
-    why: 'The plant lockout keeps the plant from being enabled when the outdoor air temperature is above the lockout setpoint, so the boilers do not run when the building needs no heat. While the lockout is disabled, the plant can run in warm weather.' },
+    why: 'The plant lockout keeps the plant from being enabled when the outdoor air temperature is above the lockout setpoint, so the boilers do not run when the building needs no heat.' },
   { id: 'plant_oa_lockout', by: 'chwp', phrase: 'a plant lockout on low outdoor air temperature', kind: 'energy',
-    why: 'The plant lockout keeps the plant from being enabled when the outdoor air temperature is below the lockout setpoint, so the chillers do not run in cold weather. While the lockout is disabled, the plant can run in cold weather.' },
+    why: 'The plant lockout keeps the plant from being enabled when the outdoor air temperature is below the lockout setpoint, so the chillers do not run in cold weather.' },
   { id: 'cool_oa_lockout', phrase: 'a mechanical cooling lockout on low outdoor air temperature', kind: 'energy',
-    why: 'The cooling lockout keeps mechanical cooling off when the outdoor air temperature is below the lockout setpoint. While the lockout is disabled, mechanical cooling can run in cool weather.' },
+    why: 'The cooling lockout keeps mechanical cooling off when the outdoor air temperature is below the lockout setpoint.' },
   { id: 'heat_oa_lockout', phrase: 'a heating lockout on high outdoor air temperature', kind: 'energy',
-    why: 'The heating lockout keeps heating off when the outdoor air temperature is above the lockout setpoint. While the lockout is disabled, heating can run in warm weather.' },
+    why: 'The heating lockout keeps heating off when the outdoor air temperature is above the lockout setpoint.' },
   { id: 'boiler_rotation', phrase: 'a lead boiler rotation sequence', kind: 'wear',
-    why: 'Lead boiler rotation shares the run time between the boilers. While the rotation is disabled, the same boiler can stay in the lead position and carry most of the wear.' },
+    why: 'Lead boiler rotation shares the run time between the boilers.' },
   { id: 'pump_rotation', phrase: 'a lead pump rotation sequence', kind: 'wear',
-    why: 'Lead pump rotation shares the run time between the pumps. While the rotation is disabled, the same pump can stay in the lead position and carry most of the wear.' },
+    why: 'Lead pump rotation shares the run time between the pumps.' },
   { id: 'econ_disabled', row: true, phrase: 'an economizer', kind: 'energy',
-    why: 'An economizer cools the building with outdoor air when the outdoor air is cool enough, so mechanical cooling runs less. While the economizer is disabled, the unit uses mechanical cooling when outdoor air could do the cooling.' },
+    why: 'An economizer cools the building with outdoor air when the outdoor air is cool enough, so mechanical cooling runs less.' },
 ];
 
 // _a36DetDisabledSequences(b, groups, projId) - the opportunity "Enable the disabled sequences" of one library, or null when the control program holds no
@@ -29147,14 +29187,6 @@ function _a36DetDisabledSequences(b, groups, projId) {
   by.forEach(function (e) {
     if (whys.indexOf(e.def.why) < 0) whys.push(e.def.why);
   });
-  var kinds = {};
-  by.forEach(function (e) {
-    kinds[e.def.kind] = true;
-  });
-  var eff = [];
-  if (kinds.protect) eff.push('restores freeze protection');
-  if (kinds.wear) eff.push('spreads equipment wear');
-  if (kinds.energy) eff.push('cuts energy use');
   var affected = [];
   var affectedCategories = [];
   hits.forEach(function (h) {
@@ -29180,7 +29212,7 @@ function _a36DetDisabledSequences(b, groups, projId) {
     picCands: [],
     section: '',
     impact: whys.join(' ') + ' The audit recommends enabling the disabled sequence' + (hits.length === 1 ? '' : 's') + ' after the program setpoints are checked.',
-    effect: _a36DetUpperFirst(_a36DetJoin(eff)),
+    effect: 'Disabled sequences in the program',
     observed: observed,
     issueShort: 'Disabled sequences',
     fracNoun: 'unit',
@@ -29345,6 +29377,19 @@ function _a36DetControlSentences(g, f, params, proof) {
   function seqCount(id, state) {
     return seqIds[id] ? seqIds[id][state] || 0 : 0;
   }
+  // The share a sequence sentence states. The sequence rows come from the control program pages that were read (a screenshot of each unit): when every unit of the
+  // group was read, the share is "n of the total"; when only some were read (a sample), the share is of the units that were read, said so ("On 3 of the 8
+  // checked terminal units, ..."), and it is never set beside the full count of the group. '' when every unit of the group has the sequence.
+  var readUnits = proof.readUnits != null ? proof.readUnits : total;
+  function seqShareLead(n) {
+    if (readUnits >= total) return n < total ? 'On ' + n + ' of the ' + total + ' ' + seqNoun + 's, ' : '';
+    if (n >= readUnits) return readUnits === 1 ? 'On the checked ' + seqNoun + ', ' : readUnits === 2 ? 'On both checked ' + seqNoun + 's, ' : 'On all ' + readUnits + ' checked ' + seqNoun + 's, ';
+    return 'On ' + n + ' of the ' + readUnits + ' checked ' + seqNoun + 's, ';
+  }
+  function seqShareText(n, text) {
+    var shareLead = seqShareLead(n);
+    return shareLead ? shareLead + text.charAt(0).toLowerCase() + text.slice(1) : text;
+  }
   // One or two sentences for the control method of the economizer: the comparison of the outdoor air with the return air (enthalpy), or a
   // limit on the outdoor air temperature or enthalpy, and the high limits. Never one sentence per id.
   function seqEconSentences(fn, skip) {
@@ -29362,7 +29407,7 @@ function _a36DetControlSentences(g, f, params, proof) {
       else if (e) text = 'The economizer uses outdoor air for cooling only below an outdoor air enthalpy limit';
       else text = 'The economizer uses outdoor air for cooling only below an outdoor air temperature limit';
       text += '.';
-      if (n < total) text = 'On ' + n + ' of the ' + total + ' ' + seqNoun + 's, ' + text.charAt(0).toLowerCase() + text.slice(1);
+      text = seqShareText(n, text);
       add(text, fn);
       if (d && (e || t)) add('It also stops using outdoor air above a high limit on outdoor air ' + (e && t ? 'temperature or enthalpy' : e ? 'enthalpy' : 'temperature') + '.', fn);
     }
@@ -29412,7 +29457,7 @@ function _a36DetControlSentences(g, f, params, proof) {
       var text = _a36DetResetText(sets, noun);
       if (!text) return;
       resetDone[k] = true;
-      if (sets.length < total) text = 'On ' + sets.length + ' of the ' + total + ' ' + seqNoun + 's, ' + text.charAt(0).toLowerCase() + text.slice(1);
+      text = seqShareText(sets.length, text);
       add(text, fn);
     });
   }
@@ -29438,7 +29483,7 @@ function _a36DetControlSentences(g, f, params, proof) {
       if (mergedSkip[id]) return;
       if (mergedFirst[id]) {
         var mt = withSetpointValue(mergedFirst[id].m.own && ownAll ? mergedFirst[id].m.own : mergedFirst[id].m.text, mergedFirst[id].m.ids);
-        if (mergedFirst[id].n < total) mt = 'On ' + mergedFirst[id].n + ' of the ' + total + ' ' + seqNoun + 's, ' + mt.charAt(0).toLowerCase() + mt.slice(1);
+        mt = seqShareText(mergedFirst[id].n, mt);
         add(mt, fn);
         resetAdd(mergedFirst[id].m.ids, fn);
         return;
@@ -29455,7 +29500,7 @@ function _a36DetControlSentences(g, f, params, proof) {
           if (state === 'on' && v.dual && /dual-duct/i.test(g.label)) text = v.dual;
           if (state === 'on' && v.own && ownAll) text = v.own;
           if (state === 'on') text = withHeldValue(withSetpointValue(text, [id]), id);
-          if (n < total) text = 'On ' + n + ' of the ' + total + ' ' + seqNoun + 's, ' + text.charAt(0).toLowerCase() + text.slice(1);
+          text = seqShareText(n, text);
           add(text, fn);
           if (state === 'on') resetAdd([id], fn);
         });
@@ -29679,11 +29724,7 @@ function _a36DetControlSentences(g, f, params, proof) {
     if (variable && (plantAll(function (c) { return c.pumpDpControl; }) || (has(hw ? 'hwdp' : 'chwdp') && has(hw ? 'hwPumpSpeed' : 'schwpSpeed')))) add(BAS + 'varies the pump speed to hold the differential pressure of the piping.', 'pumping');
     seqAdd('pumping');
     // sensors
-    // A missing differential pressure sensor means the variable speed pumps cannot be controlled to hold the differential pressure of the piping.
-    var dpKey = hw ? 'hwdp' : 'chwdp';
-    var dpMeaning = {};
-    if (variable) dpMeaning[dpKey] = (total === 1 ? 'Without a differential pressure sensor, the pump speed' : 'Without a differential pressure sensor, the pump speed of these plants') + ' cannot be controlled to hold the differential pressure of the piping.';
-    sensorSentences(hw ? ['hwst', 'hwrt', 'hwdp', 'hwFlow'] : ['chwst', 'chwrt', 'chwdp', 'chwFlow'], total === 1 ? 'The plant' : 'Each plant', 'plant', water + ' ', dpMeaning);
+    sensorSentences(hw ? ['hwst', 'hwrt', 'hwdp', 'hwFlow'] : ['chwst', 'chwrt', 'chwdp', 'chwFlow'], total === 1 ? 'The plant' : 'Each plant', 'plant', water + ' ');
   }
   var cat = g.category;
   if (A36_DET_TERMINALS[cat]) {
@@ -29768,7 +29809,7 @@ function _a36DetControlSentences(g, f, params, proof) {
       if (airCfg && airCfg.units.every(function (c) { return c.gasHeat; })) ownRuns.push('the gas heat');
       ownRuns.push('the fans');
       var plural = total > 1;
-      var ownLead = ownAll ? (plural ? 'Each unit has' : 'The unit has') : 'On ' + ownN + ' of the ' + total + ' units, the unit has';
+      var ownLead = ownAll ? (plural ? 'Each unit has' : 'The unit has') : seqShareLead(ownN) + 'the unit has';
       add(ownLead + ' its own factory controller, which runs ' + _a36DetJoin(ownRuns) + '.', 'config');
       add('The building automation system communicates with ' + (plural && ownAll ? 'the controller of each unit' : 'that controller') + ' over a network connection (an integration): it schedules ' + (plural && ownAll ? 'each unit' : 'the unit') + ', sends it setpoints and monitors its operation.', 'config');
     }
@@ -30004,7 +30045,7 @@ function _a36DetMergeShareSentences(body) {
     var parts = sh.parts;
     var joined = parts.length === 1 ? parts[0] : parts.slice(0, -1).join('; ') + '; and ' + parts[parts.length - 1];
     // Only when a verb follows the noun ("the heater runs"); "the heater fan runs" keeps its subject (was: "One of the 2 heaters fan runs").
-    var own = new RegExp('^the ' + sh.noun + ' (?=[a-z]+s\\b)');
+    var own = new RegExp('^the ' + sh.noun.replace(/^checked /, '') + ' (?=[a-z]+s\\b)');
     if ((sh.n === '1' || sh.n === 'one') && own.test(joined)) return { fn: s.fn, text: 'One of the ' + sh.total + ' ' + sh.noun + 's ' + joined.replace(own, '') + '.' };
     return { fn: s.fn, text: 'On ' + sh.n + ' of the ' + sh.total + ' ' + sh.noun + 's, ' + joined + '.' };
   });
@@ -30014,10 +30055,13 @@ function _a36DetDescriptionParas(g, ctx) {
   var params = _a36DetGroupParams(g, ctx.rowsById);
   // The sequence ids of the units of the group (_a36DetSequenceIds, the one input of the sequence sentences).
   var seq = {};
+  var readUnits = 0; // units of the group whose control program page was read (at least one sequence row): the sequence shares are of these
   var resets = {}; // family of A36_DET_RESET -> the reset limits of each unit that has an enabled row of the family (the rows of a unit merged)
   g.units.forEach(function (eq) {
     var unitReset = {};
-    _a36DetSequenceIds(eq && eq.name, ctx.libName, ctx.projId).forEach(function (r) {
+    var unitRows = _a36DetSequenceIds(eq && eq.name, ctx.libName, ctx.projId);
+    if (unitRows.length) readUnits++;
+    unitRows.forEach(function (r) {
       var fam = r.status === 'enabled' ? _a36DetResetFamily(r.id) : '';
       if (fam) {
         var u = (unitReset[fam] = unitReset[fam] || {});
@@ -30046,6 +30090,7 @@ function _a36DetDescriptionParas(g, ctx) {
     cfg: _a36DetConfig(g, ctx.rowsById),
     lib: _a36DetLibraryFacts(ctx),
     seq: seq,
+    readUnits: readUnits,
     reset: resets,
     vfd: vfd,
   });
@@ -30140,7 +30185,9 @@ function _a36DetLightingParas(lf, ctx) {
     var ph = lf.exterior.filter(function (u) { return u.has.photo; }).length;
     second +=
       ' ' +
-      (ph === 0
+      (ph === 0 && lf.units.some(function (u) { return u.has.photo; })
+        ? 'The building has a photocell point on ' + _a36DetJoin(lf.units.filter(function (u) { return u.has.photo; }).map(function (u) { return u.name; })) + '.'
+        : ph === 0
         ? ext === 1 ? 'The exterior unit has no photocell point.' : (ext === 2 ? 'Neither exterior unit has' : 'None of the ' + cw(ext) + ' exterior units has') + ' a photocell point.'
         : ph === ext
           ? ext === 1 ? 'The exterior unit has a photocell point.' : (ext === 2 ? 'Both' : 'All ' + cw(ext)) + ' exterior units have a photocell point.'
@@ -31802,6 +31849,34 @@ window._a36ApplyAbbreviations = _a36ApplyAbbreviations;
 /**
  * generateASHRAE36Preview — called by the modal Generate button.
  */
+// The point check panel (2026-12-03, Matt): shown above the report preview (never printed or exported: it is outside #reportPages) when the check found a
+// "lacks" claim a raw point contradicts (held back from the report), a name-vs-points conflict, or points no type fits. checks = data.pointChecks.
+function _a36ShowPointCheckPanel(checks) {
+  var old = document.getElementById('a36PointCheckPanel');
+  if (old) old.remove();
+  var pages = document.getElementById('reportPages');
+  if (!checks || !pages || !pages.parentNode) return;
+  if (!checks.contradicted.length && !checks.conflicts.length && !checks.untyped.length) return;
+  var esc = typeof _escHtml === 'function' ? _escHtml : String;
+  var typeName = function (key) {
+    return (typeof EM_CATEGORY_LABELS !== 'undefined' && EM_CATEGORY_LABELS[key]) || key;
+  };
+  var list = function (items, line, max) {
+    return items.slice(0, max).map(function (item) { return '<li>' + line(item) + '</li>'; }).join('') + (items.length > max ? '<li>and ' + (items.length - max) + ' more</li>' : '');
+  };
+  var html =
+    '<div id="a36PointCheckPanel" class="no-print" style="flex:0 0 auto;margin:8px auto;max-width:960px;padding:10px 14px;background:var(--s2);color:var(--text);border:1px solid var(--warn);border-radius:6px;font-size:12px;overflow:auto;max-height:30vh">' +
+    '<div style="display:flex;justify-content:space-between;align-items:center"><b>Point check before this report</b>' +
+    '<button type="button" onclick="document.getElementById(\'a36PointCheckPanel\').remove()" style="cursor:pointer">Close</button></div>' +
+    '<div style="margin:4px 0">' + checks.contradicted.length + ' "lacks" claim' + (checks.contradicted.length === 1 ? '' : 's') + ' held back (a raw point of the unit may match; none is printed as missing), ' +
+    checks.conflicts.length + ' name-vs-points conflict' + (checks.conflicts.length === 1 ? '' : 's') + ' (the report uses the points), ' + checks.untyped.length + ' unit' + (checks.untyped.length === 1 ? '' : 's') + ' with points no type fits.</div>' +
+    (checks.contradicted.length ? '<div><b>Held back</b></div><ul style="margin:0 0 4px 18px;padding:0">' + list(checks.contradicted, function (c) { return esc(c.unit) + ': ' + esc(c.label) + ' (possible match: ' + esc(c.candidates.join('; ')) + ')'; }, 25) + '</ul>' : '') +
+    (checks.conflicts.length ? '<div><b>Name vs points</b></div><ul style="margin:0 0 4px 18px;padding:0">' + list(checks.conflicts, function (c) { return esc(c.unit) + ': ' + esc(typeName(c.nameCategory)) + ' by name, ' + esc(typeName(c.pointsCategory)) + ' by points (' + esc(c.evidence.join('; ')) + ')'; }, 25) + '</ul>' : '') +
+    (checks.untyped.length ? '<details><summary><b>Points no type fits</b> (' + checks.untyped.length + ' units)</summary><ul style="margin:0 0 4px 18px;padding:0">' + list(checks.untyped, function (c) { return esc(c.unit) + ': ' + esc(c.names.join('; ')) + (c.count > c.names.length ? ' and ' + (c.count - c.names.length) + ' more' : ''); }, 40) + '</ul></details>' : '') +
+    '</div>';
+  pages.insertAdjacentHTML('beforebegin', html);
+}
+
 function generateASHRAE36Preview() {
   var modal = document.getElementById('ashrae36ReportModal');
   if (!modal) return;
@@ -31865,6 +31940,7 @@ function generateASHRAE36Preview() {
     showReportOverlay(html, reportTitle);
     if (type !== 'proposal') _a36ApplyAbbreviations(document.getElementById('reportPages'));
     _updateOverlayPageNumbers();
+    _a36ShowPointCheckPanel(data.pointChecks);
   }
 
   if (detailed) {

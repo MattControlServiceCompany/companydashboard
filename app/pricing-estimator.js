@@ -59,7 +59,7 @@ const TERMINAL_STANDARD_HOURS_PER_BOX = 1.0;
 // Manager covering estimate 2026-11-18, editable: the price of the opportunities that had no priced line (1 opportunity = 1 line in the
 // cost estimate). Labor at the project hourly rate; material is the price of the device per unit. A catalog item of the same kind does not
 // replace these (the catalog holds no photocell; its power meter and occupancy sensor SKUs are other devices than the ones these lines cover).
-const OVERRIDE_RELEASE_HOURS = 1.0; // release one manual override (one opportunity of a library)
+const OVERRIDE_RELEASE_HOURS = 1.0; // release one manual override (one place that holds it)
 // Manager covering estimate 2026-11-25 (6e4b6e04), editable: enable one disabled sequence of the control program (switch it on, check the setpoint
 // it holds, test it). One line per library ("Enable the disabled sequences"), the hours counted for each disabled sequence of the library.
 const DISABLED_SEQUENCE_HOURS_EACH = 0.5;
@@ -2807,6 +2807,21 @@ function buildCatalogRows(projId, buildingNames) {
         // change — every physical actuator gap is still counted once) so the report shows "N
         // damper actuators" instead of an "OA Damper Actuator" row and a same-priced "RA Damper
         // Actuator" row side by side.
+        if ((effectiveKey === 'oaDampCmd' || effectiveKey === 'raDampCmd') && !_pricingDriveIsPriced(eq, effectiveKey)) {
+          // A unit with a damper or economizer point has the actuator: only a controller point, $0 (the one rule _pricingDriveIsPriced).
+          var dampIoKey = effectiveKey + '__io__' + cat;
+          if (!hardwareGaps[dampIoKey]) {
+            hardwareGaps[dampIoKey] = {
+              pointKey: effectiveKey,
+              equipType: cat,
+              catLabel: catLabel,
+              count: 0,
+              mapEntry: PRICE_POINT_MAP_DRIVE_IO,
+            };
+          }
+          hardwareGaps[dampIoKey].count++;
+          return;
+        }
         if (effectiveKey === 'oaDampCmd' || effectiveKey === 'raDampCmd') {
           var dampKey = 'damperPositionControl__' + cat;
           if (!hardwareGaps[dampKey]) {
@@ -3140,7 +3155,7 @@ function buildCatalogRows(projId, buildingNames) {
           }
           // The fan drive blocks only where it is a priced device (single-zone unit, no fan speed reading); elsewhere
           // the missing speed command is a $0 controller point and the sequence is programming only (round 5 C5).
-          if ((sk === 'sfSpeedCmd' || sk === 'hwPumpSpeed') && !_pricingDriveIsPriced(eq, sk)) return false;
+          if ((sk === 'sfSpeedCmd' || sk === 'hwPumpSpeed' || sk === 'oaDampCmd' || sk === 'raDampCmd') && !_pricingDriveIsPriced(eq, sk)) return false;
           return !!eqMissing[sk];
         });
         var group = needsHw ? 'gap' : 'ready';
@@ -3386,7 +3401,9 @@ function buildOpportunityLaborRows(projId, buildingNames) {
   }
   _a36OpportunityList(ashData).forEach(function (f) {
     if (typeof A36_DET_OVERRIDE_KEYS !== 'undefined' && A36_DET_OVERRIDE_KEYS.indexOf(f.key) > -1) {
-      labor(f, 1, OVERRIDE_RELEASE_HOURS, '1 manual override', 'Release the manual override so the reset runs.');
+      // One release for each place that holds the override (f.units = the units of the finding that hold it: RTU-1 and RTU-2 = 2 releases).
+      var nHeld = Math.max(f.units || 0, 1);
+      labor(f, nHeld, OVERRIDE_RELEASE_HOURS * nHeld, plural(nHeld, 'manual override'), 'Release the manual override so the reset runs.');
     } else if (f.key === 'disabledSequences') {
       var nDis = Math.max(f.disabledCount || 1, 1);
       labor(f, nDis, DISABLED_SEQUENCE_HOURS_EACH * nDis, plural(nDis, 'disabled sequence'), 'Enable the disabled sequences of the control program.');
@@ -6002,7 +6019,10 @@ function _pricingUnitCoversPoint(eq, categoryKey) {
 // where the price is a drive.
 function _pricingDriveIsPriced(eq, pointKey) {
   var comp = eq && eq.compliance;
-  if (pointKey === 'sfSpeed' || pointKey === 'sfSpeedCmd') return !!(comp && comp.singleZone) && !_pricingUnitCoversPoint(eq, 'sfSpeed');
+  // 2026-12-03: a missing point does not prove a missing drive. A VFD or speed point (compliance.fanDrive) is drive evidence; a fan current (amps) point is not (pumps only).
+  if (pointKey === 'sfSpeed' || pointKey === 'sfSpeedCmd') return !!(comp && comp.singleZone) && !_pricingUnitCoversPoint(eq, 'sfSpeed') && !(comp && comp.fanDrive);
+  // 2026-12-03: a damper or economizer point on the unit shows the damper actuator exists; the missing damper command is then a controller point, $0.
+  if (pointKey === 'oaDampCmd' || pointKey === 'raDampCmd') return !(comp && comp.airDamper);
   if (pointKey === 'hwPumpSpeed') return !(comp && comp.pumpDrive);
   return false;
 }

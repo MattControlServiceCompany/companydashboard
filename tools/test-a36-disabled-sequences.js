@@ -56,7 +56,7 @@ function slice(a, b) {
   check(f && f.disabledCount === 4 && f.affected.join('|') === 'Hot Water System|AHU-1|AHU-2', '2. the freeze protection, the lockout of the hot water plant and the two economizers are disabled (4); an enabled lockout and a fixed override are not (units: ' + (f && f.affected.join('|')) + ')');
   check(f && /The program of Hot Water System has a cold weather freeze protection sequence for the pumps, but it is disabled; the program of Hot Water System has a plant lockout/.test(f.observed) && /; the programs of AHU-1 and AHU-2 each have an economizer, but it is disabled\.$/.test(f.observed) && f.observed.split('. ').length === 1, '2. one sentence names the units (the library page prints the first sentence only): ' + (f && f.observed));
   check(f && /plant lockout on high outdoor air temperature/.test(f.observed) && !/low outdoor air temperature/.test(f.observed), '2. the hot water plant has the lockout on high outdoor air temperature');
-  check(f && f.category === null && /^Restores freeze protection and cuts energy use$/.test(f.effect), '2. the Effect is short and states the fix: ' + (f && f.effect));
+  check(f && f.category === null && /^Disabled sequences in the program$/.test(f.effect), '2. the Effect names the fact, with no claim about its result: ' + (f && f.effect));
   check(sb._a36DetDisabledSequences({ name: 'Beta Library' }, [{ category: 'ahu', units: [{ name: 'AHU-3' }] }], 1) === null, '2. a library with no disabled sequence has no opportunity');
 }
 
@@ -95,7 +95,7 @@ check(/No sensor or point opportunities; see the building-wide items below\./.te
 check(/Schedules, setpoints and lighting controls are not part of the score\./.test(RE), '12. the score note says schedules are not in the score');
 check(/the library pages also count its lighting control units/.test(RE), '8. the note says what Equipment counts');
 check(/'scheduled heating and cooling unit'/.test(RE), '9. the scheduled units are heating and cooling units');
-check(/The Control Service Company standard is set for comfort, which most clients prefer to the small extra savings of the ASHRAE 36 default setpoints\. The owner keeps control of the setpoints\./.test(RE), '10. the comfort sentence is in the Appendix A text');
+check(/The Control Service Company standard is set for comfort\. The owner keeps control of the setpoints\./.test(RE), '10. the comfort sentence is in the Appendix A text');
 check(!/for three zone types/.test(RE) && /compares the average zone setpoints/.test(RE), '11. the Appendix A text has no zone-type split and says averages');
 check(/The zone setpoint data of the building automation system holds no carbon dioxide setpoint/.test(RE) && !/No carbon dioxide setpoints are programmed for occupancy-based ventilation/.test(RE), '3. the CO2 note says what the data holds, not what the program lacks');
 

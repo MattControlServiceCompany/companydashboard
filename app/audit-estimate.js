@@ -63,6 +63,7 @@ var AUDIT_EST_CATEGORIES = [
   'vrf',
   'ac',
   'plumbing',
+  'dhw',
   'controls',
   'power',
   'fire',
@@ -91,6 +92,7 @@ var AUDIT_EST_CAT_LABELS = {
   vrf: 'Variable Refrigerant Flow Unit',
   ac: 'Air Conditioning Unit',
   plumbing: 'Plumbing Equipment',
+  dhw: 'Domestic Hot Water',
   controls: 'Controls / Drive Equipment',
   power: 'Power / Generator',
   fire: 'Fire / Smoke Equipment',
@@ -128,6 +130,7 @@ var AUDIT_EST_HOURS_PER_EQUIP_DEFAULT = {
   vrf: 2.0, // = fcu (Equipment Matrix labels fcu "Fan Coil / Variable Refrigerant Flow")
   ac: 5.37, // = rtu (standalone DX cooling unit)
   plumbing: 4.0, // = hwp (hot water systems and pumps)
+  dhw: 4.0, // = plumbing (domestic hot water is audited as its own type, 2026-12-03)
   controls: 4.0, // = chwp (chiller / plant integration controls)
   power: 2.0, // = ct (central plant equipment)
   fire: 1.0, // = zone (small single-purpose equipment)

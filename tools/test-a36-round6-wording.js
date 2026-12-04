@@ -98,8 +98,8 @@ const RE = fs.readFileSync(path.join(ROOT, 'app', 'report-engine.js'), 'utf8');
     // ---- F2 and F3: findings ----
     const sz = scen.sz.findings;
     const cmd = sz.find((f) => f.kind === 'sensor' && f.key === 'sfSpeedCmd');
-    ok(cmd && /no variable frequency drive on (its|their) supply fans?/.test(cmd.head), 'F2. single-zone point finding: the heading says the supply fan has no drive: ' + (cmd && cmd.head));
-    ok(cmd && cmd.impact === 'Lets the system change the fan speed. Without a variable frequency drive the fan runs at full speed all the time. The missing variable frequency drive is also needed by the supply air temperature reset sequence, so it cannot run as the standard writes it.', 'F2. single-zone point finding: plain Impact line, then the folded repeated cause (Matt 2026-11-25 6e4b6e04): ' + (cmd && cmd.impact));
+    ok(cmd && /no fan speed point/.test(cmd.head) && !/cannot run|variable frequency/.test(cmd.head), 'F2. single-zone point finding: the heading says the supply fan has no fan speed point (no effect claim): ' + (cmd && cmd.head));
+    ok(cmd && cmd.impact === 'Lets the system change the fan speed. The missing fan speed point is also needed by the supply air temperature reset sequence.', 'F2. single-zone point finding: plain Impact line, then the folded repeated cause (Matt 2026-11-25 6e4b6e04): ' + (cmd && cmd.impact));
     ok(cmd && cmd.section === '5.18.4' && !/ASHRAE 36, Section/.test(cmd.observed), 'F3. the single-zone supply fan speed command finding keeps section 5.18.4 in the data and cites none in the text: ' + (cmd && cmd.section + ' | ' + cmd.observed));
     const sat = sz.find((f) => f.kind === 'seq' && f.key === 'ahu_sat_reset');
     // (Matt 2026-11-25 6e4b6e04) the sequence that repeats the cause of the drive is folded into its root: it has no row of its own and the root names it

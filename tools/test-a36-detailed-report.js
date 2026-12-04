@@ -104,7 +104,7 @@ const ok = (c, m) => {
     if (process.env.A36_SIMPLE_DUMP) fs.writeFileSync(process.env.A36_SIMPLE_DUMP, simple.html);
     if (process.env.A36_SIMPLE_BASE) ok(simple.html === fs.readFileSync(process.env.A36_SIMPLE_BASE, 'utf8'), 'Simple style: the report HTML is byte-identical to the base dump (' + simple.html.length + ' characters)');
     ok(simple.html.length > 1000 && !/data-section="detailedLibrary"/.test(simple.html) && !/Figure \d/.test(simple.html), 'Simple style: no Detailed page, no figure');
-    ok(/Mon–Fri 12:00 AM–12:00 AM/.test(simple.html.replace(/<[^>]+>/g, '')) && !/24 hours/.test(simple.html), 'Simple style: the Setpoint Programming Review keeps its clock times (the 24 hours wording is Detailed only)');
+    ok(/12:00 AM–12:00 AM/.test(simple.html.replace(/<[^>]+>/g, '')) && !/24 hours/.test(simple.html), 'Simple style: the Setpoint Programming Review keeps its clock times (the 24 hours wording is Detailed only)');
 
     // ---- 2. modal ----
     const modal = await page.evaluate((PID) => {
@@ -337,7 +337,7 @@ const ok = (c, m) => {
     ok(!/Rather than|instead of the automatic adjustment|is not fixed:|rather than keeping|share the operating hours|which is how|use less energy|so that the pumps|locked out, which means|which is the boiler|relative humidity, which|freeze stat, which|which is the air pressure|which is the pressure difference|which is called/.test(dtext), 'no description uses a banned phrase (contrast framing, a reason for a standard practice, a definition of a common term)');
     ok(!/occupied schedule \((?!Figure)/.test(dtext) && !/occupied schedule is/i.test(dtext), 'no description prints an occupied schedule time or bracket (a unit follows the schedule; the times are settings of one day)');
     ok(!/24 hours|12:00 AM-12:00 AM/.test(dtext), 'D8: an all-day schedule prints no time and no "24 hours" in a description');
-    ok(/Beta Library[\s\S]{0,40}Mon–Fri 24 hours/.test(det.text.slice(det.text.indexOf('Appendix A: Setpoint Programming Review'))), 'D8: Appendix A prints the all-day schedule of Beta Library as "Mon–Fri 24 hours"');
+    ok(/Beta Library[\s\S]{0,40}24 hours/.test(det.text.slice(det.text.indexOf('Appendix A: Setpoint Programming Review'))), 'D8: Appendix A prints the all-day schedule of Beta Library as "24 hours" (no weekday label over a one-day file)');
     ok(!/Demand Level|Air Source Mode|Outdoor Air Dewpoint/.test(t), 'a: points with no control meaning (Demand Level, Air Source Mode, Dewpoint) are not named in the body');
     const rv = await page.evaluate(() => ['Supply Air Temperature|55.2', 'Airflow Setpoint|580.0', 'Air Source Mode|2.0', 'Duct Static Pressure|1.1 in H2O', 'Fan Status|On', 'Zone Status|?'].map((x) => String(_a36DetReadingValue(x.split('|')[0], x.split('|')[1]))));
     ok(rv.join(' / ') === '55.2°F / null / null / 1.1 in. w.c. / On / null', 'reading rule: temperature gets °F; bare airflow set point and mode codes dropped; units and words kept (' + rv.join(' / ') + ')');
@@ -967,18 +967,23 @@ const ok = (c, m) => {
       await sset('en_audit_' + PID, { findings: [], edits: {}, evidence: {} });
       return PID;
     });
-    const rule = await page.evaluate(() => [
-      ['Hot Water System -  EAST', 'plumbing'], ['Hot Water - West CCL', 'other'], ['Chilled Water System - Central', 'controls'], ['Heating Water System - Central', 'plumbing'],
-      ['Domestic Hot Water System - ADC', 'plumbing'], ['Domestic Hot Water', 'plumbing'], ['Hot Water Loop Bypass Valve', 'plumbing'], ['Hot Water System Differential Pressure', 'plumbing'],
-      ['Hot Water System BTU Meter', 'plumbing'], ['Hot Water Makeup Water Meter', 'meter'], ['Chiller Integration', 'controls'], ['Hot Water System - HS', 'ahu'],
-    ].map((x) => emPlantCategoryByName(x[0], x[1])));
-    ok(rule.join(',') === 'hwp,hwp,chwp,hwp,plumbing,plumbing,plumbing,plumbing,plumbing,meter,controls,ahu', 'D4: the plant rule: "Hot Water System - X", "Hot Water - X", "Chilled Water System - X" are plants; domestic, bypass valve, pressure, BTU meter, makeup meter and integration stub are not (' + rule.join(',') + ')');
+    const rule = await page.evaluate(() => {
+      const hwPts = { 'Boiler 1 Status': 'On', 'Hot Water Pump 1 Enable': 'On', 'Hot Water Supply Temperature': '150 F' };
+      const chwPts = { 'Chiller 1 Enable': 'On', 'Chilled Water Pump 1 Enable': 'On', 'Chilled Water Supply Temperature': '44 F' };
+      return [
+        ['Hot Water System -  EAST', 'plumbing', hwPts], ['Hot Water - West CCL', 'other', hwPts], ['Chilled Water System - Central', 'controls', chwPts], ['Heating Water System - Central', 'plumbing', hwPts],
+        ['Domestic Hot Water System - ADC', 'plumbing', { 'Domestic Hot Water Temperature': '120 F' }], ['Domestic Hot Water', 'plumbing', { 'Recirculation Pump Status': 'On' }], ['Hot Water Loop Bypass Valve', 'plumbing', { 'Bypass Valve Position': '20 %' }], ['Hot Water System Differential Pressure', 'plumbing', { 'Differential Pressure': '5 psi' }],
+        ['Hot Water System BTU Meter', 'plumbing', { 'Energy': '5' }], ['Hot Water Makeup Water Meter', 'meter', hwPts], ['Chiller Integration', 'controls', {}], ['Hot Water System - HS', 'ahu', hwPts],
+        ['Hot Water System - Name Only', 'plumbing', { 'Status': 'On' }],
+      ].map((x) => emPlantCategory({ equipName: x[0], category: x[1], points: x[2] }));
+    });
+    ok(rule.join(',') === 'hwp,hwp,chwp,hwp,dhw,dhw,plumbing,plumbing,plumbing,meter,controls,ahu,plumbing', 'D4: the plant rule (the POINTS decide): boilers + pumps + hot water temperature = hot water plant; chillers + pumps + chilled water temperature = chilled plant; domestic points = Domestic Hot Water (dhw); bypass valve, pressure, BTU meter, makeup meter, integration stub and a plant NAME with no plant points are not (' + rule.join(',') + ')');
     const simplePlants = await page.evaluate((PID) => {
       const d = collectASHRAE36Data(PID, '2026-11-10', null);
       const html = generateASHRAE36AuditHTML(d, { cover: true, executive: true, costEstimate: true, building: true, setpointReview: true, pointInventory: true });
       return { cats: d.buildings[0].equipResults.map((e) => e.category).sort().join(','), flag: d.plantsByName, plantText: /Hot Water Plant|Chilled Water Plant/.test(html) };
     }, PID2);
-    ok(simplePlants.cats === 'ahu,chwp,hwp' && simplePlants.flag === undefined, 'D4: one classification for every caller (was: Simple kept the stored categories, only the air handler): the Simple data also audits the two plants (' + simplePlants.cats + ')');
+    ok(simplePlants.cats === 'ahu,chwp,dhw,hwp' && simplePlants.flag === undefined, 'D4: one classification for every caller (was: Simple kept the stored categories, only the air handler): the Simple data also audits the two plants (' + simplePlants.cats + ')');
     // One plant classification: the priced catalog (Cost Estimate, tiers) treats a plant stored as plumbing / controls as a plant, same as the reports.
     const priced = await page.evaluate((PID) => {
       const rows = buildCatalogRows(PID) || [];
@@ -997,10 +1002,10 @@ const ok = (c, m) => {
       return { text, cats: window._currentReportData.buildings[0].equipResults.map((e) => e.category).sort().join(',') };
     }, PID2);
     const pt = plants.text;
-    ok(plants.cats === 'ahu,chwp,hwp', 'D4: Detailed audits the air handler and the two plants: ' + plants.cats);
+    ok(plants.cats === 'ahu,chwp,dhw,hwp', 'D4: Detailed audits the air handler and the two plants: ' + plants.cats);
     ok(/one chilled water plant/.test(pt) && /one hot water plant/.test(pt) && /one AHU \(AHU\u20111\)/.test(pt) && !/Water System - Gamma|Water System/.test(pt.slice(0, pt.indexOf('System Descriptions'))), 'D4: System Overview counts one hot water plant and one chilled water plant, without the BAS name of the plant');
     ok(!/ - Gamma/.test(pt) && /Hot Water Plant/.test(pt) && /Chilled Water Plant/.test(pt), 'D4: the plants print with their type name, never with the library tag of the BAS name ("- Gamma")');
-    ok(!/Domestic Hot Water/.test(pt) && !/Loop Bypass/.test(pt) && !/Plumbing/.test(pt), 'D4: domestic hot water and the bypass valve do not print');
+    ok(!/Loop Bypass/.test(pt) && !/Plumbing/.test(pt), 'D4: the bypass valve does not print (domestic hot water is now audited and prints, 2026-12-03)');
     const fStart = pt.indexOf('Opportunities');
     const fEnd = pt.length;
     const findAll = pt.slice(fStart, fEnd);
@@ -1120,8 +1125,8 @@ const ok = (c, m) => {
     }, PID3);
     ok(co2.cats === 'ahu,rtu,rtu,vav,vav,vav', 'item 7 setup: the project has 1 air handling unit, 2 rooftop units, 3 variable air volume zones (' + co2.cats + ')');
     ok(co2.dcv.totalAHU === 3 && co2.dcv.ahuMissingCO2 === 2, 'item 7: air handlers count air handling units and rooftop units: ' + JSON.stringify(co2.dcv));
-    ok(co2.dcv.totalZones === 2 && co2.dcv.zonesMissingCO2 === 1, 'item 7: zones leave out the monitoring-only unit (no cooling and no heating set point): ' + JSON.stringify(co2.dcv));
-    ok(/2 of 3 air handlers and 1 of 2 zones have no carbon dioxide sensor/.test(co2.text), 'item 7: the Executive Summary sentence uses those counts');
+    ok(co2.dcv.totalZones === 3 && co2.dcv.zonesMissingCO2 === 2, 'item 7: zones count every terminal, with no hidden exclusion (rule 3, 2026-12-03): ' + JSON.stringify(co2.dcv));
+    ok(/2 of 3 air handlers and 2 of 3 zones have no carbon dioxide sensor/.test(co2.text), 'item 7: the Executive Summary sentence uses those counts');
     ok(/Building power meter\s*(Not installed|Installed)/.test(co2.text) && /Outdoor air sensors\s*(Not installed|Installed)/.test(co2.text) && !/Installation recommended/.test(co2.text) && !/None in the reviewed points/.test(co2.text), 'item 6: the building page cards state Installed or Not installed for the meter and the outdoor air sensors (no recommendation)');
 
     // ---- report length (2026-11-11): Min OA + CO2 merged into one finding per unit; Appendix B lists the single-zone-only libraries ----

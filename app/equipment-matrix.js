@@ -154,6 +154,7 @@ var EM_CATEGORY_LABELS = {
   ddvav: 'Dual Duct Variable Air Volume',
   hwp: 'Hot Water Plant',
   chwp: 'Chilled Water Plant',
+  dhw: 'Domestic Hot Water',
   ct: 'Cooling Tower',
   // M3: New specific types — replace generic 'other' for HVAC
   fcu: 'Fan Coil / Variable Refrigerant Flow',
@@ -220,6 +221,7 @@ var EM_TYPE_FILTER_ORDER = [
   'ac',
   'hwp',
   'chwp',
+  'dhw',
   'ct',
   'lighting',
   'meter',
@@ -900,7 +902,8 @@ var EM_POINT_MAP = [
     // EM_POINT_MAP (first-match-wins). "Effective Heating Setpoint" now falls through to
     // effectiveHtgSetpoint so it stays distinct from the Occupied setpoint mapped here.
     negativePatterns: [
-      /adjust|unoccupied|effective/i,
+      // 2026-12-03: "limit" added, as in the cooling entry above. "Heating Set Point Limit ANO" is a configured limit, not the occupied setpoint.
+      /adjust|unoccupied|effective|limit/i,
       /\b(bacnet\s*pid|mismatch|alarm|remote|command|mcs|diagnostic)\b/i,
       /supply\s+air/i,
     ],
@@ -5930,6 +5933,78 @@ function emAuditScorePills(filters) {
   );
 }
 
+/* ── Point check (2026-12-03, Matt): the classifier and the category-from-points rule show their work in the Equipment Matrix ─────────────────
+   emPointCheckBadges(row): small tags after the equipment name. "name vs points" = the name filed the row under one type and its points show another (the
+   points win in the audit; emCategoryConflict). "N untyped" = raw points the classifier could not type (emPointClassCoverage). The hover text has the evidence.
+   emPointCheckSummaryHtml(rows): the project (or view) summary under the pills: % of raw points typed, the unclassified names, and every conflict row.     */
+function emPointCheckBadges(row) {
+  var out = '';
+  var conflict = emCategoryConflict(row);
+  if (conflict) {
+    var label = function (key) {
+      return EM_CATEGORY_LABELS[key] || key;
+    };
+    out +=
+      ' <span class="em-point-conflict" title="' +
+      _escHtml('The name filed this row as ' + label(conflict.nameCategory) + '. Its points show ' + label(conflict.pointsCategory) + ' (the audit uses the points). Evidence: ' + conflict.evidence.join('; ')) +
+      '" style="display:inline-block;font-size:10px;font-weight:600;padding:0 5px;border:1px solid var(--warn);border-radius:3px;color:var(--warn);white-space:nowrap">name vs points: ' +
+      _escHtml(label(conflict.pointsCategory)) +
+      '</span>';
+  }
+  var cover = emPointClassCoverage(row);
+  if (cover.unclassified.length) {
+    out +=
+      ' <span class="em-point-untyped" title="' +
+      _escHtml('Points the classifier could not type: ' + cover.unclassified.slice(0, 30).join('; ')) +
+      '" style="display:inline-block;font-size:10px;padding:0 5px;border:1px solid var(--border);border-radius:3px;color:var(--text3);white-space:nowrap">' +
+      cover.unclassified.length +
+      ' untyped</span>';
+  }
+  return out;
+}
+function emPointCheckSummaryHtml(rows) {
+  var cover = emPointClassCoverage(rows);
+  var conflicts = [];
+  rows.forEach(function (row) {
+    var c = emCategoryConflict(row);
+    if (c) conflicts.push({ row: row, conflict: c });
+  });
+  var frequency = {};
+  cover.unclassified.forEach(function (name) {
+    var key = name.replace(/\d+/g, '#');
+    frequency[key] = (frequency[key] || 0) + 1;
+  });
+  var unclassifiedList = Object.keys(frequency)
+    .sort(function (a, b) {
+      return frequency[b] - frequency[a];
+    })
+    .slice(0, 60)
+    .map(function (key) {
+      return _escHtml(key) + (frequency[key] > 1 ? ' (x' + frequency[key] + ')' : '');
+    })
+    .join('; ');
+  var label = function (key) {
+    return EM_CATEGORY_LABELS[key] || key;
+  };
+  var conflictList = conflicts
+    .map(function (item) {
+      return (
+        '<li>' + _escHtml((item.row.building || '') + ' | ' + (item.row.equipName || '')) + ': ' + _escHtml(label(item.conflict.nameCategory)) + ' by name, ' +
+        _escHtml(label(item.conflict.pointsCategory)) + ' by points (' + _escHtml(item.conflict.evidence.join('; ')) + ')</li>'
+      );
+    })
+    .join('');
+  return (
+    '<details id="em-point-check" style="flex-basis:100%;font-size:11px;color:var(--text2);margin-top:6px"><summary style="cursor:pointer;font-weight:600">Point check: ' +
+    cover.pct + '% of ' + cover.total.toLocaleString() + ' raw points typed (' + cover.fullPct + '% with a subject and a measure), ' + cover.unclassified.length + ' untyped, ' +
+    conflicts.length + ' name-vs-points conflict' + (conflicts.length === 1 ? '' : 's') + '</summary>' +
+    '<div style="padding:4px 0">With a subject and a measure: ' + cover.full.toLocaleString() + '. Measure only: ' + cover.measureOnly.toLocaleString() + '. Typed by value only: ' + cover.valueOnly.toLocaleString() + '. Not typed: ' + cover.unclassified.length.toLocaleString() + '.</div>' +
+    (unclassifiedList ? '<div style="padding:4px 0"><b>Untyped points</b> (by frequency): ' + unclassifiedList + '</div>' : '') +
+    (conflictList ? '<div style="padding:4px 0"><b>Name vs points</b> (the audit uses the points):</div><ul style="margin:0 0 0 18px;padding:0">' + conflictList + '</ul>' : '') +
+    '</details>'
+  );
+}
+
 /* ── emUpdateStatsPillsForAudit ─────────────────────────────────────────────
    Replace the stats bar with audit-mode pills when in audit view.       */
 function emUpdateStatsPillsForAudit(rows, pointRows, filters) {
@@ -5942,7 +6017,8 @@ function emUpdateStatsPillsForAudit(rows, pointRows, filters) {
     emStatPill('Buildings', base.buildings) +
     emStatPill('Programs Imported', base.total, 'Equipment programs in this view, as imported. The scores below cover the Units Scored count.') +
     emAuditScorePills(filters) +
-    emStatPill('Building Automation System Points', _pt.total.toLocaleString(), _pt.title);
+    emStatPill('Building Automation System Points', _pt.total.toLocaleString(), _pt.title) +
+    emPointCheckSummaryHtml(pointRows || rows);
 }
 
 /* ── emUpdateStatsPillsForRaw ───────────────────────────────────────────────
@@ -9926,7 +10002,7 @@ function emRenderAuditCell(row, def, compliance, coveredMap, naMap, missingMap, 
     return '<td style="' + baseStyle + 'text-align:left">' + _escHtml(row.floor || '') + '</td>';
   }
   if (def.key === 'equipName') {
-    return '<td style="' + baseStyle + 'text-align:left">' + _escHtml(row.equipName || row.name || '') + '</td>';
+    return '<td style="' + baseStyle + 'text-align:left">' + _escHtml(row.equipName || row.name || '') + emPointCheckBadges(row) + '</td>';
   }
 
   // ── Equipment Type ──
@@ -20802,6 +20878,17 @@ EM_POINT_CATEGORIES.security = [
   },
 ];
 
+// 2026-12-03 (Matt): domestic hot water is BAS equipment and is audited as its own type. Its points are recognised by emFillCategoriesByParts
+// (emClassifyPoint parts), not by a name list, so a category here is only the key, label and whether the audit requires it.
+// Required: the domestic hot water temperature. The pump, heater and mixing valve points are recognised but not scored until Matt sets the scope.
+EM_POINT_CATEGORIES.dhw = [
+  { key: 'dhwTemp', label: 'Domestic Hot Water Temperature', required: true, ashrae36Name: 'Domestic Hot Water Temperature', ashrae36Section: '', patterns: [], aliases: [] },
+  { key: 'dhwPumpStatus', label: 'Domestic Hot Water Pump Status', required: false, ashrae36Name: 'Domestic Hot Water Pump Status', ashrae36Section: '', patterns: [], aliases: [] },
+  { key: 'dhwPumpEnable', label: 'Domestic Hot Water Pump Enable', required: false, ashrae36Name: 'Domestic Hot Water Pump Enable', ashrae36Section: '', patterns: [], aliases: [] },
+  { key: 'dhwHeaterStatus', label: 'Water Heater Status', required: false, ashrae36Name: 'Water Heater Status', ashrae36Section: '', patterns: [], aliases: [] },
+  { key: 'dhwMixingValve', label: 'Domestic Hot Water Mixing Valve', required: false, ashrae36Name: 'Domestic Hot Water Mixing Valve', ashrae36Section: '', patterns: [], aliases: [] },
+];
+
 EM_POINT_CATEGORIES.plumbing = [
   {
     key: 'plumbing',
@@ -22228,7 +22315,7 @@ function emSingleZoneSequenceApplies(seqKey, coveredKeys) {
 // water-valve point has no chilled/hot water coil to report, so the valve point is N/A.
 var EM_COIL_EVIDENCE_PATTERNS = {
   dx: [/compressor/i, /\bdx\b/i, /liquid\s*line/i, /\b(cool(ing)?|clg)\s*stage\s*\d/i, /\bstage\s*\d+\s*(cool(ing)?|clg)\b/i],
-  stageHeat: [/\bgas\s*(valve|heat)/i, /\bburner\b/i, /\bfurnace\b/i, /\belectric\s*heat/i, /\b(heat(ing)?|htg)\s*stage\s*\d/i, /\bstage\s*\d+\s*(heat(ing)?|htg)\b/i],
+  stageHeat: [/\bgas\s*(valve|heat)/i, /\bburner\b/i, /\bfurnace\b/i, /\belectric\s*heat/i, /\bscr\b/i, /\b(heat(ing)?|htg)\s*stage\s*\d/i, /\bstage\s*\d+\s*(heat(ing)?|htg)\b/i],
 };
 function emCoilEvidence(pointNames) {
   var out = { dx: false, stageHeat: false };
@@ -22241,31 +22328,174 @@ function emCoilEvidence(pointNames) {
   return out;
 }
 
+// What the points of a row show about a heating hot water or chilled water PLANT (2026-12-03: the points decide, never the name alone).
+// A heating plant shows boilers (status, enable or command points) together with hot water pumps, hot water supply or return temperatures, or
+// heat requests. A chilled water plant shows chillers together with chilled water pumps or chilled water temperatures. Points of domestic hot
+// water ("Domestic ...", "DHW ...", water heater, recirculation) are left out: domestic hot water is not a heating plant. Every point is typed by
+// emClassifyPoint, the one classifier. Returns 'hwp', 'chwp', 'dhw' (domestic hot water points and no plant points), or null (no evidence, or both plants).
+function emPlantByPoints(pointNames) {
+  var n = { boiler: 0, hwPump: 0, hwTemp: 0, heatRequest: 0, chiller: 0, chwPump: 0, chwTemp: 0, dhw: 0 };
+  for (var i = 0; i < pointNames.length; i++) {
+    var name = pointNames[i];
+    var p = emClassifyPoint(name);
+    var m = p.measure;
+    if (p.subject === 'dhwWater' || p.subject === 'dhwPump' || p.subject === 'dhwHeater' || p.subject === 'dhwMixingValve') {
+      if (m === 'temperature' || m === 'status' || m === 'enable' || m === 'amps' || m === 'command' || m === 'position') n.dhw++;
+      continue;
+    }
+    if (p.subject === 'boiler' && (m === 'status' || m === 'enable' || m === 'command')) n.boiler++;
+    else if (p.subject === 'hwPump' && (m === 'status' || m === 'enable' || m === 'speed' || m === 'amps')) n.hwPump++;
+    else if ((p.subject === 'hwSupply' || p.subject === 'hwReturn') && m === 'temperature') n.hwTemp++;
+    else if (p.subject === 'chiller' && (m === 'status' || m === 'enable' || m === 'command')) n.chiller++;
+    else if (p.subject === 'chwPump' && (m === 'status' || m === 'enable' || m === 'speed' || m === 'amps')) n.chwPump++;
+    else if ((p.subject === 'chwSupply' || p.subject === 'chwReturn') && m === 'temperature') n.chwTemp++;
+    if (/^heat request\b/i.test(name)) n.heatRequest++;
+  }
+  var hw = n.boiler > 0 && (n.hwPump > 0 || n.hwTemp > 0 || n.heatRequest > 0);
+  var chw = n.chiller > 0 && (n.chwPump > 0 || n.chwTemp > 0);
+  if (hw && !chw) return 'hwp';
+  if (chw && !hw) return 'chwp';
+  if (!hw && !chw && n.dhw > 0 && n.boiler === 0 && n.chiller === 0) return 'dhw';
+  return null;
+}
 // The one rule that says a row is a heating hot water or chilled water PLANT although the Equipment Matrix files it under plumbing / other /
-// controls (the one rule for every report, the cost estimate and the Equipment Matrix; it replaces report-engine.js _a36PlantCategoryByName). A plant name has the shape "Hot Water System - X",
-// "Hot Water - X", "Heating Water System - X" or "Chilled Water System - X". Domestic hot water is never a plant. Returns 'hwp', 'chwp', or
-// the stored category unchanged.
-function emPlantCategoryByName(nameStr, storedCat) {
-  if (storedCat !== 'plumbing' && storedCat !== 'other' && storedCat !== 'controls') return storedCat;
-  var n = String(nameStr || '').trim();
-  if (/\b(?:domestic|dhw)\b/i.test(n)) return storedCat;
-  if (!/^(?:hot|heating|chilled)\s+water(?:\s+(?:system|plant))?\s+-\s*\S/i.test(n)) return storedCat;
-  return /^chilled/i.test(n) ? 'chwp' : 'hwp';
+// controls (the one rule for every report and the Equipment Matrix; it replaces report-engine.js _a36PlantCategoryByName). The POINTS of the
+// row decide (emPlantByPoints); the row name does not. Returns 'hwp', 'chwp', or the stored category unchanged.
+function emPlantCategory(equipRow) {
+  var stored = equipRow && equipRow.category;
+  if (stored !== 'plumbing' && stored !== 'other' && stored !== 'controls' && stored !== 'hwp') return stored;
+  var names = Object.keys(Object.assign({}, equipRow.points || {}, equipRow.pointsRaw || {}));
+  var byPoints = emPlantByPoints(names);
+  if (stored === 'hwp') {
+    // A stored hot water plant is changed only when its points show domestic hot water instead. A water meter row is never DHW (no equipment points).
+    return byPoints === 'dhw' ? 'dhw' : stored;
+  }
+  // A DHW row whose points are bare ("Status", "Enable") is placed by its name only when no point shows a plant or a meter.
+  if (!byPoints && /\b(?:domestic hot water|dhw|domestic water heater|water heater)\b/i.test(String(equipRow.equipName || '')) && !/\b(?:meter|coil|room)\b/i.test(String(equipRow.equipName || '')) && names.length > 0 && !emPlantByPoints(names)) {
+    for (var i = 0; i < names.length; i++) {
+      var cls = emClassifyPoint(names[i]);
+      if (cls.measure === 'status' || cls.measure === 'enable' || cls.measure === 'temperature') return 'dhw';
+    }
+  }
+  return byPoints || stored;
+}
+
+// 2026-12-03 (Matt): never decide from one signal. The name filed the row under one category; the POINTS may show another. The points win
+// (emPlantCategory) and the difference is a recorded conflict, so a person can confirm it. Returns null when the name and the points agree, or
+// { nameCategory, pointsCategory, evidence: [up to 6 point names] }. Pure: nothing is stored.
+function emCategoryConflict(equipRow) {
+  var byPoints = emPlantCategory(equipRow);
+  if (!equipRow || byPoints === equipRow.category) return null;
+  var names = Object.keys(Object.assign({}, equipRow.points || {}, equipRow.pointsRaw || {}));
+  var evidence = names.filter(function (nm) {
+    var p = emClassifyPoint(nm);
+    return /^(?:boiler|hwPump|hwSupply|hwReturn|chiller|chwPump|chwSupply|chwReturn|dhwWater|dhwPump|dhwHeater|dhwMixingValve)$/.test(p.subject || '');
+  }).slice(0, 6);
+  return { nameCategory: equipRow.category, pointsCategory: byPoints, evidence: evidence };
+}
+
+// 2026-12-03 (Matt): how much of a unit's raw points the classifier typed, and which it could not. rows = one row or an array of rows.
+// Returns { total, full, measureOnly, valueOnly, classified, fullPct, pct, unclassified: [names] }.
+//   full = a subject AND a measure (the point is fully typed); measureOnly = a measure but no subject; valueOnly = only a number or text value types it.
+//   classified = full + measureOnly + valueOnly (anything typed); unclassified = nothing types it. pct = classified; fullPct = full.
+function emPointClassCoverage(rows) {
+  var list = Array.isArray(rows) ? rows : [rows];
+  var total = 0;
+  var full = 0;
+  var measureOnly = 0;
+  var valueOnly = 0;
+  var unclassified = [];
+  list.forEach(function (row) {
+    var raw = row.pointsRaw || row.points || {};
+    Object.keys(raw).forEach(function (name) {
+      if (name.indexOf('auto_') === 0) return;
+      total++;
+      var parts = emClassifyPoint(name, raw[name]);
+      if (parts.measure === 'unclassified') unclassified.push(name);
+      else if (parts.measure === 'value') valueOnly++;
+      else if (parts.subject) full++;
+      else measureOnly++;
+    });
+  });
+  var classified = full + measureOnly + valueOnly;
+  var pct = function (n) {
+    return total ? Math.round((n / total) * 1000) / 10 : 100;
+  };
+  return { total: total, full: full, measureOnly: measureOnly, valueOnly: valueOnly, classified: classified, fullPct: pct(full), pct: pct(classified), unclassified: unclassified };
+}
+
+// 2026-12-03 (Manager): a unit with CO2 points of its own (a CO2 setpoint, a high CO2 alarm: the unit works with CO2) in a building that has a zone CO2
+// sensor is not shown to lack a CO2 sensor: the points may be on another row or not read. Returns null when the evidence is not there, else
+// { candidates: [the CO2 point names of the unit and "<zone sensor point> (<unit of the sensor>)"] }. One owner: the "lacks the CO2 sensor"
+// hold-back of emValidateUnitOpportunities (the Audit Report and the Service Proposal both read the held-back result of a36ScoreBuilding).
+function emCo2Evidence(equipRow) {
+  var ownNames = Object.keys(equipRow.pointsRaw || equipRow.points || {}).filter(function (nm) {
+    return /\bco2\b|carbon dioxide/i.test(nm);
+  });
+  if (!ownNames.length) return null;
+  var map = _emRowMapOf(equipRow);
+  if (!map) return null;
+  var zoneSensor = '';
+  for (var rid in map) {
+    var other = map[rid];
+    if (!other || other.id === equipRow.id || (other.building || '') !== (equipRow.building || '')) continue;
+    var otherRaw = other.pointsRaw || other.points || {};
+    for (var nm in otherRaw) {
+      if (/\b(max|min|high|low|limit|set ?point|alarm)\b/i.test(nm) || emIsLimitName(nm)) continue;
+      if (emClassifyPoint(nm, otherRaw[nm]).measure === 'co2') {
+        zoneSensor = nm + ' (' + (other.equipName || other.id) + ')';
+        break;
+      }
+    }
+    if (zoneSensor) break;
+  }
+  if (!zoneSensor) return null;
+  return { candidates: ownNames.slice(0, 4).concat([zoneSensor]) };
+}
+
+// 2026-12-03 (Matt): the check that runs before a report prints "lacks": every missing-point opportunity of the unit is re-checked against ALL of the
+// unit's raw points through the classifier, with a looser rule than the matcher (the subject fits, whatever the measure, except an alarm or a
+// counter). Returns { contradicted: [{ key, label, candidates }], conflict: emCategoryConflict, unclassified: [names] }.
+// A contradicted opportunity must not be printed as "lacks" until a person has looked at the candidates.
+function emValidateUnitOpportunities(equipRow, compliance) {
+  var comp = compliance || emComputeCompliance(equipRow);
+  var raw = equipRow.pointsRaw || equipRow.points || {};
+  var names = Object.keys(raw).filter(function (n) {
+    return n.indexOf('auto_') !== 0;
+  });
+  var contradicted = [];
+  (comp.missingPoints || []).forEach(function (miss) {
+    if (miss.categoryKey === 'co2') {
+      var co2Evidence = emCo2Evidence(equipRow);
+      if (co2Evidence) contradicted.push({ key: 'co2', label: miss.categoryLabel, candidates: co2Evidence.candidates });
+      return;
+    }
+    var spec = EM_KEY_PARTS[miss.categoryKey];
+    if (!spec) return;
+    var candidates = names.filter(function (nm) {
+      var p = emClassifyPoint(nm, raw[nm]);
+      var subject = emSubjectForCategory(p, equipRow.category, nm);
+      return !emIsLimitName(nm) && subject && spec.s.indexOf(subject) !== -1 && (!spec.role || spec.role.indexOf(p.role) !== -1) && p.measure !== 'alarm' && p.measure !== 'counter' && p.measure !== 'setpoint' && p.measure !== 'setpointAdjust' && p.measure !== 'request' && (spec.m.indexOf(p.measure) !== -1 || p.measure === 'value');
+    });
+    if (candidates.length) contradicted.push({ key: miss.categoryKey, label: miss.categoryLabel, candidates: candidates.slice(0, 5) });
+  });
+  return { contradicted: contradicted, conflict: emCategoryConflict(equipRow), unclassified: emPointClassCoverage(equipRow).unclassified };
 }
 
 // Which plants the building of a row has: { chw: bool, hw: bool }, or null when the building of the row is not known (then nothing is
 // concluded from the absence of a plant). A plant is a row of category chwp / hwp, or a row that emPlantCategoryByName calls one. The
 // result is kept per row-lookup map (_emRowByIdCache), which emLoadMatrix rebuilds with the data.
 var _emPlantCache = typeof WeakMap === 'function' ? new WeakMap() : null;
-function emBuildingPlants(equipRow) {
+// The row-lookup map (row id -> row) of the project that holds the row, or null when the row is not in a loaded matrix.
+function _emRowMapOf(equipRow) {
   if (!equipRow || equipRow.id == null) return null;
-  var map = null;
   for (var pid in _emRowByIdCache) {
-    if (_emRowByIdCache[pid] && _emRowByIdCache[pid][equipRow.id]) {
-      map = _emRowByIdCache[pid];
-      break;
-    }
+    if (_emRowByIdCache[pid] && _emRowByIdCache[pid][equipRow.id]) return _emRowByIdCache[pid];
   }
+  return null;
+}
+function emBuildingPlants(equipRow) {
+  var map = _emRowMapOf(equipRow);
   if (!map) return null;
   var byBuilding = _emPlantCache && _emPlantCache.get(map);
   if (!byBuilding) {
@@ -22273,7 +22503,7 @@ function emBuildingPlants(equipRow) {
     for (var rid in map) {
       var r = map[rid];
       if (!r) continue;
-      var cat = emPlantCategoryByName(r.equipName, r.category);
+      var cat = emPlantCategory(r);
       var b = byBuilding[r.building || ''] || (byBuilding[r.building || ''] = { chw: false, hw: false });
       if (cat === 'chwp') b.chw = true;
       else if (cat === 'hwp') b.hw = true;
@@ -22314,12 +22544,47 @@ function emElectricReheat(pointNames) {
 // Round 7 R4 (2026-11-14): a pump drive (variable frequency drive) shows in the point names: a speed, VFD, drive, frequency or inverter point
 // (status, fault and run points of a drive included). A pump with only enable, hand-off-auto, amperage and runtime points shows no drive.
 function emPumpDriveEvidence(pointNames) {
+  return emPumpDriveNamedEvidence(pointNames) || emPumpAmpsEvidence(pointNames);
+}
+// A speed, VFD, drive, frequency or inverter point of a pump: the points NAME a drive. The only evidence a report may call a "variable frequency
+// drive" (2026-12-03: a pump current point alone does not name a drive).
+function emPumpDriveNamedEvidence(pointNames) {
   for (var i = 0; i < pointNames.length; i++) {
     // A fan point (a boiler burner "Fan Speed") is not a pump drive.
     if (/fan/i.test(pointNames[i])) continue; // also the camelCase keys (boiler1FanSpeed)
     if (/\b(vfd|vfds|vsd|drive|inverter|hz)\b|speed|frequency/i.test(pointNames[i])) return true;
-    // A pump current (amps) point: fixed-speed pumps typically have no amps reading; the amps come from the drive (Matt 2026-11-17).
+  }
+  return false;
+}
+// A pump current (amps) point: fixed-speed pumps typically have no amps reading; the amps come from the drive (Matt 2026-11-17). This is a reason
+// not to price a drive, never a statement that the pump has one.
+function emPumpAmpsEvidence(pointNames) {
+  for (var i = 0; i < pointNames.length; i++) {
+    if (/fan/i.test(pointNames[i])) continue;
     if (/pump|hwp|chwp|\bp-?\d/i.test(pointNames[i]) && /\bamps?\b|amperage|current/i.test(pointNames[i])) return true;
+  }
+  return false;
+}
+// Evidence that an air unit supply fan has a drive: a VFD, drive, inverter, speed or frequency point of the supply fan. A supply fan with an enable or
+// status and NO speed, VFD or speed command point is a single speed fan: the BAS cannot vary its speed, so the fan drive is priced (Matt 2026-11-14,
+// A36-7). A fan current (amps) point is NOT drive evidence for a fan (the amps-as-drive rule is for pumps only, Matt 2026-11-17: emPumpAmpsEvidence).
+// The fans of other parts (exhaust, relief, return, condenser, bypass) do not count for the supply fan.
+function emFanDriveEvidence(pointNames) {
+  for (var i = 0; i < pointNames.length; i++) {
+    var pointName = String(pointNames[i]);
+    if (!/fan|blower/i.test(pointName) || /exhaust|relief|return|condenser|bypass/i.test(pointName)) continue;
+    if (/\b(vfd|vfds|vsd|drive|inverter|hz)\b|speed|frequency/i.test(pointName)) return true;
+  }
+  return false;
+}
+// An economizer, outside air, mixed air or return damper point on an air unit shows the unit has the outside/return damper actuator (one actuator
+// drives the linked blades): the missing "damper command" point is then a controller point, not a missing device. An exhaust, relief, isolation,
+// bypass, smoke or fire damper is another damper and is not evidence (Manager 2026-12-03: Leawood RTUs have only "Exhaust Damper Position").
+function emAirDamperEvidence(pointNames) {
+  for (var i = 0; i < pointNames.length; i++) {
+    var pointName = String(pointNames[i]);
+    if (/exhaust|relief|isolation|bypass|smoke|fire|\bef\b/i.test(pointName)) continue;
+    if (/economizer|(outside|outdoor|mixed|return)\s*(air\s*)?damper|\b(oa|ra|ma)\s*damper/i.test(pointName)) return true;
   }
   return false;
 }
@@ -22366,7 +22631,7 @@ function _emCfgDistinct(entries, re, pick) {
 }
 // Plant (hot water or chilled water) configuration from the stored points { name: value }:
 // { boilers, chillers, pumps: { primary, secondary, plain } (distinct numbers by role: the name says "primary" or "secondary", else plain), pumpTotal,
-//   pumpSpeed: { primary|secondary|plain: 'variable' | 'drive' | 'none' } for the roles that have pumps ('drive' = a drive point and no speed point),
+//   pumpSpeed: { primary|secondary|plain: 'variable' | 'drive' | 'amps' | 'none' } for the roles that have pumps ('drive' = a drive point and no speed point; 'amps' = a pump current point only, no drive named),
 //   noPumpDrive: true when NO point of the plant shows a pump drive (the one rule of _pricingDriveIsPriced: emPumpDriveEvidence),
 //   rotation: { frequency: 'weekly', day: 'Tuesdays', role: 'secondary' | 'primary' | '' } | null (only from a rotation SETTING point of the pumps),
 //   bypassValve, boilerIsolation (every boiler shows an isolation valve point), circuits, compressors, condenserFans, coolingTower,
@@ -22424,7 +22689,7 @@ function emPlantConfig(points) {
     var speed = names.some(function (n) {
       return /speed|frequency|\bhz\b/i.test(n) && !/fault|alarm|warning|trip/i.test(n);
     });
-    out.pumpSpeed[r] = speed ? 'variable' : emPumpDriveEvidence(names) ? 'drive' : 'none';
+    out.pumpSpeed[r] = speed ? 'variable' : emPumpDriveNamedEvidence(names) ? 'drive' : emPumpAmpsEvidence(names) ? 'amps' : 'none'; // 'amps': pump current only, no drive named (the text claims no drive)
   });
   // Rotation: a setting point of the pumps ("Rotation Frequency: Secondary Pumps" = "Auto - Weekly"). A status or a run-hours point is never a rotation.
   var freq = '';
@@ -22804,6 +23069,13 @@ function emNaEvidence(equipRow, category, catKey, rawNames, coilEv) {
       why = 'no heating device on this terminal';
       source = 'noHeat';
     }
+  } else if ((category === 'ahu' || category === 'rtu') && catKey === 'htgValve') {
+    // A hot water coil valve cannot be missing where the building has no hot water plant (Manager 2026-12-03).
+    var bpH = emBuildingPlants(equipRow);
+    if (bpH && !bpH.hw) {
+      why = 'no hot water plant in this building';
+      source = 'noPlant';
+    }
   } else if ((category === 'ahu' || category === 'rtu') && catKey === 'clgValve') {
     var bpC = emBuildingPlants(equipRow);
     if (bpC && !bpC.chw) {
@@ -22842,6 +23114,248 @@ function emSingleZoneStagePoints(pointNames) {
     }
   }
   return out;
+}
+
+/* ── emClassifyPoint ────────────────────────────────────────────────────────
+   2026-12-03 (backlog 62230710): one classifier that reads EVERY imported point name (and its value) and gives it a type built from parts,
+   not from a set list of labels:
+     measure : what the point measures or does (setpoint, setpointAdjust, alarm, counter, request, amps, enable, status, speed, command,
+               position, temperature, pressure, flow, co2, humidity, enthalpy, level, mode); 'value' = a number or text with no word that
+               names it; 'unclassified' = nothing in the name or value says what it is.
+     role    : 'feedback' | 'command' | 'unspecified' (a "Supply Fan Speed" with no feedback or command word is both).
+     subject : what it belongs to (supplyAir, returnAir, mixedAir, outdoorAir, zone, virtualZone, hwSupply, hwReturn, hwLoop, chwSupply,
+               chwReturn, chwLoop, hwPump, chwPump, cwPump, pump, boiler, chiller, supplyFan, returnFan, exhaustFan, reliefFan, condenserFan,
+               oaDamper, raDamper, exhDamper, damper, heatingCoil, coolingCoil, ductStatic, unit), or null.
+     mode    : 'unoccupied' | 'occupied' | 'effective' | null.
+   The audit keys (EM_KEY_PARTS) match on these parts. emFillCategoriesByParts uses them for every audit category the name matcher left empty.
+   Pure: no stored data is read or written.                                                                                                  */
+var EM_MEASURE_RULES = [
+  ['setpointAdjust', /\bset ?points?\b.*\badjust\b|\badjust\b|\bsetpt adj/i],
+  ['setpoint', /\bset ?points?\b|\bsetpoint\b|\bsetpt\b|\b(?:min(?:imum)?|max(?:imum)?)\b|\bgain\b|\breset\b|\bselection\b|\bpid\b|\blimit\b/i],
+  ['alarm', /\b(?:alarm|fault|failure|failed|lock-?outs?|trouble|tripped|latched|overload|exceeded|diagnostic|emergency|safety)\b|\b(?:enabled|disabled),|\bstatus is (?:on|off|open|closed)\b|not at commanded|\bover temperature\b|\bunder temperature\b|\bhold code\b|\bemer(?:gency)?\b|\bmanual(?:ly)?\b|\bin hand\b|automatic control disabled/i],
+  ['counter', /\b(?:run ?time|runtime|hours|cycle count|starts?|count|run ?for)\b/i],
+  ['request', /\brequests?\b/i],
+  ['amps', /\b(?:amps?|amperage|current)\b/i],
+  ['enable', /\benabled?\b|\bdisable\b|\bstart\/stop\b|\bauto command\b|\boff command\b/i],
+  ['status', /\b(?:status|proof|running|run|state)\b/i],
+  ['speed', /\b(?:speed|hz|frequency|rpm|vfd)\b/i],
+  ['command', /\b(?:command|cmd|signal|output|stage|reference)\b/i],
+  ['position', /\b(?:position|damper|valve|louver|actuator|open|closed)\b/i],
+  ['temperature', /\btemp(?:erature)?\b|dry ?bulb|wet ?bulb|dew ?point/i],
+  ['pressure', /\bpressure\b|\bstatic\b|\bdp\b|differential/i],
+  ['flow', /\b(?:flow|cfm|airflow|air flow|gpm)\b/i],
+  ['co2', /co2/i],
+  ['humidity', /humidity|\brh\b/i],
+  ['enthalpy', /enthalpy/i],
+  ['level', /\blevel\b/i],
+  ['mode', /\b(?:mode|occupancy|occupied|unoccupied|schedule|override|h-o-a|hoa|demand|index|message|control|method|warning|select|ready)\b/i],
+  ['electrical', /\bkwh\b|\bkw\b|\bpower\b|voltage|\busage\b|\benergy\b|\bmeter\b|\bdrive\b|\bsynch|\bread\b|\bconstant\b|\bweight\b/i],
+  ['filter', /filter/i],
+  ['sensor', /motion|photocell|\bfpm\b|velocity|\bvp\b|\biso cell\b|\bwarning\b/i],
+  ['position', /fire rate|firing|stroke|\bflame\b|\bmodulation\b/i],
+];
+var EM_SUBJECT_RULES = [
+  ['virtualZone', /^virtual\b/i],
+  ['dhwPump', /(?:domestic|dhw)\b.*\bpump|\brecirc\w*\s+pump|\bhwcp\b/i],
+  ['dhwHeater', /water heater|\bwh-?\d|(?:domestic|dhw)\b.*(?:heater|boiler|tank|burner)/i],
+  ['dhwMixingValve', /mixing valve/i],
+  ['dhwWater', /\bdomestic\b|\bdhw\b/i],
+  ['raDamper', /\b(?:return|ra|ret)(?: air)?\s+(?:air\s+)?damper/i],
+  ['exhDamper', /\b(?:exhaust|relief|rel)(?: air)?\s+(?:air\s+)?damper/i],
+  ['oaDamper', /\b(?:outside|outdoor|oa|out)(?: air)?\s+(?:air\s+)?damper|^economizer\b(?!.*(?:enthalpy|temp))|\becon(?:omizer)?\s+(?:damper|position)|\binlet damper/i],
+  ['damper', /\bdamper/i],
+  ['reliefFan', /\brelief fan|\brf\b/i],
+  ['returnFan', /\breturn fan/i],
+  ['exhaustFan', /\bexhaust fan|^ef\b|^exhaust\s+\d+\s+fan/i],
+  ['condenserFan', /\bcondenser fan/i],
+  ['hwPump', /(?:hot|heating) water pump|\bhwp\b|\bhhwp\b|\bboiler \d* ?pump/i],
+  ['chwPump', /chilled water pump|\bchwp\b|\bchw pump/i],
+  ['cwPump', /condenser water pump|\btower pump|\bcwp\b/i],
+  ['pump', /\bpump\b/i],
+  ['boiler', /\bboiler\b|\bburner\b|\bb-\d/i],
+  ['chiller', /\bchiller\b|\bch-?\d/i],
+  ['hwLoop', /(?:hot|heating) water.*(?:diff|press)|\bhwdp\b|\bhw dp\b/i],
+  ['hwSupply', /(?:hot|heating) water supply|\bhws\b|heat source supply|^system supply/i],
+  ['hwReturn', /(?:hot|heating) water return|\bhwr\b/i],
+  ['chwLoop', /chilled water.*(?:diff|press)|\bchwdp\b|\bchw dp\b/i],
+  ['chwSupply', /chilled water supply|\bchws\b|\bchw supply|leaving chilled/i],
+  ['chwReturn', /chilled water return|\bchwr\b|\bchw return|entering chilled/i],
+  ['ductStatic', /duct static|supply static|\bsa static|\bdsp\b|supply duct/i],
+  ['supplyAir', /supply air|discharge air|\bsat\b|\bdat\b|leaving air|^supply temp/i],
+  ['returnAir', /return air|\brat\b|^return temp/i],
+  ['mixedAir', /\bmixed\b|\bmat\b/i],
+  ['outdoorAir', /\boutside\b|\boutdoor\b|\boat\b|(?:^|\s)oa\b/i],
+  ['supplyFan', /\bsupply fan|\bsf\b|^fan\b|\bblower\b/i],
+  ['heatingCoil', /\bheat(?:ing)?\b|\bhtg\b|\bscr\b|\breheat\b|\bpreheat\b/i],
+  ['coolingCoil', /\bcool(?:ing)?\b|\bclg\b|\bchilled\b|\bcompressor\b|\bdx\b/i],
+  ['zone', /\bzone\b|\bspace\b|\broom\b/i],
+  ['unit', /^unit\b|\bradiant\b|\bheater\b/i],
+  ['supplyAir', /\bsupply\b/i], // a bare "supply" (the category of the unit says if it is air or water, emSubjectForCategory)
+  ['returnAir', /\breturn\b/i],
+];
+var _emPointClassCache = {};
+function emClassifyPoint(rawName, value) {
+  var name = String(rawName == null ? '' : rawName);
+  var cacheKey = name + '\u0001' + (value == null ? '' : String(value).slice(0, 24));
+  if (_emPointClassCache[cacheKey]) return _emPointClassCache[cacheKey];
+  // The type of the BACnet object that ends a name ("... ANI", "... BV") says the kind of value, not what the point is.
+  var n = emStripObjectType(name);
+  var measure = 'unclassified';
+  for (var i = 0; i < EM_MEASURE_RULES.length; i++) {
+    if (EM_MEASURE_RULES[i][1].test(n)) {
+      measure = EM_MEASURE_RULES[i][0];
+      break;
+    }
+  }
+  if (measure === 'unclassified') {
+    // The value and its unit: "61.2 F", "34 %", "1.7 A", "0.8 in. WC", "Normal".
+    var v = value == null ? '' : String(value);
+    if (/\d\s*(?:\u00b0|deg)?\s*F\b|\d\s*\u00b0\s*[FC]\b/.test(v)) measure = 'temperature';
+    else if (/\d\s*A\b/.test(v)) measure = 'amps';
+    else if (/\d\s*(?:psi|in\.?\s*wc|inwc|pa|kpa)\b/i.test(v)) measure = 'pressure';
+    else if (/\d\s*(?:cfm|gpm)\b/i.test(v)) measure = 'flow';
+    else if (/\d\s*(?:hz|rpm)\b/i.test(v)) measure = 'speed';
+    else if (/\d\s*ppm\b/i.test(v)) measure = 'co2';
+    else if (/\d\s*%/.test(v)) measure = 'position';
+    else if (/^\s*(?:on|off|normal|active|inactive|auto|hand|open|closed|true|false)\s*$/i.test(v)) measure = 'status';
+    else if (/^\s*-?\d+(?:\.\d+)?\s*$/.test(v)) measure = 'value';
+  }
+  var subject = null;
+  for (var j = 0; j < EM_SUBJECT_RULES.length; j++) {
+    if (EM_SUBJECT_RULES[j][1].test(n)) {
+      subject = EM_SUBJECT_RULES[j][0];
+      break;
+    }
+  }
+  var role = 'unspecified';
+  if (/\b(?:feedback|fdbk|fb|actual|status|hz)\b/i.test(n)) role = 'feedback';
+  else if (/\b(?:command|cmd|output|signal)\b/i.test(n) || measure === 'enable' || measure === 'command' || (measure === 'speed' && /\bvfd\b/i.test(n))) role = 'command';
+  var mode = /\b(?:unoccupied|unocc)\b/i.test(n) ? 'unoccupied' : /\boccupied\b/i.test(n) ? 'occupied' : /\b(?:effective|operating|active)\b/i.test(n) ? 'effective' : null;
+  var out = { measure: measure, role: role, subject: subject, mode: mode };
+  _emPointClassCache[cacheKey] = out;
+  return out;
+}
+
+// What an audit key needs, in parts: m = the measures, s = the subjects, role = the allowed roles, need = a word the name must also carry,
+// not = a word the name must not carry (a refrigerant compressor or a stage is not a water valve; a dew point is not the air temperature).
+// A status point also counts as shown by its current (amps): a motor that draws current runs. One entry per audit key; the key must exist in the
+// category of the unit (emFillCategoriesByParts reads the category's own definitions).
+var EM_KEY_PARTS = {
+  sat: { m: ['temperature'], s: ['supplyAir'] },
+  rat: { m: ['temperature'], s: ['returnAir'] },
+  mat: { m: ['temperature'], s: ['mixedAir'] },
+  oat: { m: ['temperature'], s: ['outdoorAir'], not: /dew ?point|wet ?bulb|enthalpy|humidity/i },
+  dsp: { m: ['pressure'], s: ['ductStatic'] },
+  sfStatus: { m: ['status', 'amps'], s: ['supplyFan'] },
+  sfSpeed: { m: ['speed'], s: ['supplyFan'], role: ['feedback', 'unspecified'] },
+  sfSpeedCmd: { m: ['speed', 'command'], s: ['supplyFan'], role: ['command', 'unspecified'] },
+  sfEnable: { m: ['enable'], s: ['supplyFan'] },
+  fanStatus: { m: ['status', 'amps'], s: ['exhaustFan', 'supplyFan'] },
+  raDampCmd: { m: ['position', 'command'], s: ['raDamper'] },
+  oaDampCmd: { m: ['position', 'command'], s: ['oaDamper'] },
+  htgValve: { m: ['position', 'command'], s: ['heatingCoil'], need: /valve|coil|signal|output|position/i, not: /stage|compressor|\bdx\b/i },
+  clgValve: { m: ['position', 'command'], s: ['coolingCoil'], need: /valve|coil|signal|output|position/i, not: /stage|compressor|\bdx\b/i },
+  hwst: { m: ['temperature'], s: ['hwSupply'] },
+  hwrt: { m: ['temperature'], s: ['hwReturn'] },
+  hwdp: { m: ['pressure'], s: ['hwLoop'] },
+  boilerStatus: { m: ['status'], s: ['boiler'] },
+  boilerEnable: { m: ['enable', 'command'], s: ['boiler'] },
+  hwPumpStatus: { m: ['status', 'amps'], s: ['hwPump', 'pump'] },
+  hwPumpEnable: { m: ['enable'], s: ['hwPump', 'pump'] },
+  hwPumpSpeed: { m: ['speed'], s: ['hwPump', 'pump'] },
+  chwst: { m: ['temperature'], s: ['chwSupply'] },
+  chwrt: { m: ['temperature'], s: ['chwReturn'] },
+  chwdp: { m: ['pressure'], s: ['chwLoop'] },
+  chillerStatus: { m: ['status'], s: ['chiller'], not: /\b(?:room|vent\w*|fan|pump|heater|alarm)\b/i },
+  chillerEnable: { m: ['enable', 'command'], s: ['chiller'], not: /\b(?:room|vent\w*|fan|pump|heater|alarm)\b/i },
+  pchwpStatus: { m: ['status', 'amps'], s: ['chwPump', 'pump'] },
+  pchwpEnable: { m: ['enable'], s: ['chwPump', 'pump'] },
+  enable: { m: ['enable'], s: ['unit'] },
+  // prefer: when several raw points match, the first one whose name fits this pattern is taken (supply before return).
+  dhwTemp: { m: ['temperature'], s: ['dhwWater', 'dhwHeater', 'dhwMixingValve', 'dhwPump'], prefer: /supply|\bsup\b|\bsupp\b|discharge/i, not: /dew ?point|wet ?bulb|enthalpy|humidity|\boa|outdoor|outside/i },
+  dhwPumpStatus: { m: ['status', 'amps'], s: ['dhwPump'] },
+  dhwPumpEnable: { m: ['enable'], s: ['dhwPump'] },
+  dhwHeaterStatus: { m: ['status', 'enable'], s: ['dhwHeater'] },
+  dhwMixingValve: { m: ['position', 'command', 'temperature'], s: ['dhwMixingValve'] },
+};
+// The subject of a point depends on the unit: in a water plant "supply" and "return" are water, a bare "Differential Pressure" is the loop, and in an
+// air unit a bare "Unit Running" is the unit's own fan. category = the category of the unit.
+// A name that carries a word of ANOTHER subject (air, zone, room, gas, an electrical phase ...) is not a bare water point: the category of the unit
+// gives the subject only to a name with no other subject word (Manager 2026-12-03). "Supply Temperature" is bare; "Zone Supply Air Temperature" is not.
+var EM_OTHER_SUBJECT_WORDS = /\b(?:air|zone|room|space|gas|duct|phase|ph|outdoor|outside|mixed|fan|damper|valve|coil|steam|oil|electric\w*|vent\w*|area|module)\b/i;
+// The name without the BACnet object type that ends it ("... ANI", "... BV").
+function emStripObjectType(name) {
+  return String(name == null ? '' : name).replace(/\s*[-–]?\s*(?:ani|ano|av|ao|bv|bo|bi|bni|bno|msv|msi|mso)$/i, '').trim();
+}
+// A pressure point is the loop differential pressure of a water plant only with a water or loop word, or as a bare "Differential Pressure".
+var EM_LOOP_PRESSURE_WORD = /\b(?:loop|water|hw|chw|hws|chws|header|system)\b/i;
+var EM_BARE_DIFF_PRESSURE = /^(?:differential pressure|diff\.? pressure|delta p)$/i;
+function emSubjectForCategory(parts, category, name) {
+  var subject = parts.subject;
+  var bare = !EM_OTHER_SUBJECT_WORDS.test(String(name || ''));
+  if (category === 'hwp' || category === 'chwp') {
+    var water = category === 'hwp' ? 'hw' : 'chw';
+    if (subject === 'supplyAir' && bare) return water + 'Supply';
+    if (subject === 'returnAir' && bare) return water + 'Return';
+    if (parts.measure === 'pressure' && (!subject || subject === 'ductStatic')) {
+      var stripped = emStripObjectType(name);
+      if (bare && (EM_LOOP_PRESSURE_WORD.test(stripped) || EM_BARE_DIFF_PRESSURE.test(stripped))) return water + 'Loop';
+      return null;
+    }
+  } else if (category === 'dhw') {
+    // On a domestic hot water unit a bare water temperature (supply, return, tank, leaving) is the domestic hot water temperature.
+    if (parts.measure === 'temperature' && (!subject || subject === 'supplyAir' || subject === 'returnAir' || subject === 'hwSupply' || subject === 'hwReturn') && bare) return 'dhwWater';
+  }
+  return subject;
+}
+// A name that starts with Low or High, or that has the word limit, is an alarm limit and never a measured value (Manager 2026-12-03).
+function emIsLimitName(name) {
+  return /^\s*(?:low|high)\b|\blimit\b/i.test(String(name || ''));
+}
+function emPointMatchesKeyParts(parts, spec, name, category) {
+  if (emIsLimitName(name)) return false;
+  if (spec.m.indexOf(parts.measure) === -1) return false;
+  var subject = emSubjectForCategory(parts, category, name);
+  if (!subject || spec.s.indexOf(subject) === -1) return false;
+  if (spec.role && spec.role.indexOf(parts.role) === -1) return false;
+  if (spec.need && !spec.need.test(name)) return false;
+  if (spec.not && spec.not.test(name)) return false;
+  return true;
+}
+// Fills coveredKeys for every category of the unit that the name matcher left empty and that a point of the unit fits by its parts.
+// A point the name matcher already placed is never moved: this only fills what is empty. values = row.pointsRaw (name -> value).
+function emFillCategoriesByParts(catDefs, rawNames, values, coveredKeys, category) {
+  for (var d = 0; d < catDefs.length; d++) {
+    var def = catDefs[d];
+    var spec = EM_KEY_PARTS[def.key];
+    if (!spec || coveredKeys[def.key]) continue;
+    var chosenName = null;
+    for (var i = 0; i < rawNames.length; i++) {
+      var name = rawNames[i];
+      if (name.indexOf('auto_') === 0) continue;
+      if (!emPointMatchesKeyParts(emClassifyPoint(name, values && values[name]), spec, name, category)) continue;
+      if (!chosenName) chosenName = name;
+      if (!spec.prefer || spec.prefer.test(name)) {
+        chosenName = name;
+        break;
+      }
+    }
+    if (chosenName) {
+      name = chosenName;
+      coveredKeys[def.key] = {
+        categoryKey: def.key,
+        categoryLabel: def.label,
+        matchTier: 4,
+        confidence: 'low',
+        auditRelevant: !def.nonAshrae,
+        ashrae36PointName: def.ashrae36Name,
+        ashrae36Section: def.ashrae36Section,
+        rawName: name,
+        required: def.required,
+        configFlag: def.configFlag || null,
+      };
+    }
+  }
 }
 
 function emComputeCompliance(equipRow, configFlags, customMappings) {
@@ -22930,6 +23444,12 @@ function emComputeCompliance(equipRow, configFlags, customMappings) {
     } else {
       match = emNormalizePointWithCustom(pName, category, customMappings || []);
     }
+    // An alarm limit ("Low ...", "High ...", "... Limit") is never a measured value: the name matcher (tier 2 and above) does not count it for a key
+    // that reads a temperature, pressure, flow, humidity or CO2. A freeze stat limit ("CP Low Limit Run") is its own key; a humidity or setpoint limit is not a freeze stat.
+    if (match && match.matchTier >= 2 && emIsLimitName(pName)) {
+      var _limMeasure = emClassifyPoint(pName, null).measure;
+      if (match.categoryKey === 'freezeStat' ? /humidity|\brh\b|setpoint/i.test(pName) : /^(?:temperature|pressure|flow|humidity|co2|setpoint)$/.test(_limMeasure)) match = null;
+    }
     if (match && match.auditRelevant && match.categoryKey) {
       // Keep the highest-confidence match per category key
       if (!coveredKeys[match.categoryKey] || match.matchTier < coveredKeys[match.categoryKey].matchTier) {
@@ -22937,6 +23457,8 @@ function emComputeCompliance(equipRow, configFlags, customMappings) {
       }
     }
   }
+
+  emFillCategoriesByParts(catDefs, rawNames, equipRow.pointsRaw, coveredKeys, category);
 
   // Build covered list
   for (var ck in coveredKeys) {
@@ -23099,6 +23621,8 @@ function emComputeCompliance(equipRow, configFlags, customMappings) {
     naEvidence: naEv,
     singleZone: _szUnit, // single-zone air handler or rooftop unit (emIsSingleZoneAirUnit); pricing reads it for the fan drive
     pumpDrive: category === 'hwp' && (!!coveredKeys.hwPumpSpeed || emPumpDriveEvidence(rawNames)), // the plant shows a pump drive point (round 7 R4); pricing reads it for the pump drive
+    fanDrive: (category === 'ahu' || category === 'rtu') && (!!coveredKeys.sfSpeed || emFanDriveEvidence(rawNames)), // the unit shows a supply fan drive or speed point (a fan current point is not drive evidence); pricing reads it for the fan drive
+    airDamper: (category === 'ahu' || category === 'rtu') && emAirDamperEvidence(rawNames), // the unit has a damper or economizer point (2026-12-03); pricing reads it for the damper actuator
     pumpCount: category === 'hwp' ? emPumpCount(rawNames) : 0, // pumps on the plant row; one pump drive each
     spaceTypeExemptCovered: spaceTypeExemptCovered,
     coveragePct: coveragePct,
@@ -24139,6 +24663,12 @@ function emComputeSequenceReadiness(equipRow, complianceData) {
   var covered = (complianceData && complianceData.coveredPoints) || [];
   for (var ci = 0; ci < covered.length; ci++) {
     coveredSet[covered[ci].categoryKey] = true;
+  }
+  // A point whose "lacks" claim is held back (a36ScoreBuilding: a raw point of the unit contradicts it) is not shown to be missing, so a sequence is
+  // not reported as lacking it either (2026-12-03: the same hold-back for the printed sequence findings and the score).
+  var heldBack = (complianceData && complianceData.heldBackPoints) || [];
+  for (var hi = 0; hi < heldBack.length; hi++) {
+    coveredSet[heldBack[hi].categoryKey] = true;
   }
 
   for (var si = 0; si < EM_SEQUENCE_DEFS.length; si++) {

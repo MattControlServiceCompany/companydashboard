@@ -144,18 +144,18 @@ check(!/rptPageASHRAE36Scores|_a36ReadinessSummary/.test(code) && !/ASHRAE 36 Re
   const f2 = mkF('Minimum Outdoor Air', ['sfSpeedCmd'], ['Supply Fan Speed Command']);
   f1.headline = sb._a36DetHeadline(f1, g, 2, 'seq', opts({ fanDrive: true }));
   f2.headline = sb._a36DetHeadline(f2, g, 2, 'seq', opts({ fanDrive: true }));
-  check(/^Both single-zone|^Both single zone/i.test(f1.headline) && /no variable frequency drive on their supply fans, so supply air temperature reset cannot run\.$/.test(f1.headline), '6. the first opportunity states the cause in full: ' + f1.headline);
+  check(/^Both single-zone|^Both single zone/i.test(f1.headline) && /no fan speed point for supply air temperature reset\.$/.test(f1.headline), '6. the first opportunity states the cause in full: ' + f1.headline);
   // (Matt 2026-11-25 6e4b6e04) a repeated cause is folded into the root cause: each missing device counts once, the repeats leave the list
   const fold1 = sb._a36DetFoldRepeatedCauses([f1, f2]);
-  check(f1.headline.indexOf('no variable frequency drive') > -1 && fold1.length === 1 && fold1[0] === f2, '6. the first opportunity keeps the full sentence and the second one is folded into it');
-  check(/The missing variable frequency drive is also needed by the minimum outdoor air sequence, so it cannot run as the standard writes it\.$/.test(f1.impact) && f1.foldedKeys.length === 1, '6. the root says what the drive is also needed by: ' + f1.impact);
+  check(f1.headline.indexOf('no fan speed point') > -1 && fold1.length === 1 && fold1[0] === f2, '6. the first opportunity keeps the full sentence and the second one is folded into it');
+  check(/The missing fan speed point is also needed by the minimum outdoor air sequence\.$/.test(f1.impact) && f1.foldedKeys.length === 1, '6. the root says what the drive is also needed by: ' + f1.impact);
   // points
   const p1 = mkF('Economizer', ['mat'], ['Mixed Air Temperature'], 3);
   const p2 = mkF('Freeze Protection', ['mat'], ['Mixed Air Temperature'], 3);
   p1.headline = sb._a36DetHeadline(p1, g, 3, 'seq', opts());
   p2.headline = sb._a36DetHeadline(p2, g, 3, 'seq', opts());
   const fold2 = sb._a36DetFoldRepeatedCauses([p1, p2]);
-  check(/lack the mixed air temperature point for economizer\.$/.test(p1.headline) && fold2.length === 1 && /The missing mixed air temperature point is also needed by the freeze protection sequence, so it cannot run as the standard writes it\.$/.test(p1.impact), '6. the same missing point: ' + p1.headline + ' / ' + p1.impact);
+  check(/lack the mixed air temperature point for economizer\.$/.test(p1.headline) && fold2.length === 1 && /The missing mixed air temperature point is also needed by the freeze protection sequence\.$/.test(p1.impact), '6. the same missing point: ' + p1.headline + ' / ' + p1.impact);
   // a different count of units or a different point is a different cause: both stay in full
   const q1 = mkF('Economizer', ['mat'], ['Mixed Air Temperature'], 3);
   const q2 = mkF('Freeze Protection', ['mat', 'sat'], ['Mixed Air Temperature', 'Supply Air Temperature'], 3);

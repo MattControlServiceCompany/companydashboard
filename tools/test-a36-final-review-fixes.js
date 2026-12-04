@@ -67,7 +67,7 @@ ok(lits.every((s) => /variable-speed savings/.test(s)), '3. no report string say
   // 3: the setpoint wording
   ok(/setpoints that differ from these\.'/.test(RE) && !/Each differing setpoint is also an opportunity/.test(RE) && / Appendix A shows the average setpoints of each library and the recommended setpoints\./.test(RE) && /Control Service Company recommends zone setpoints of /.test(RE) && !/ASHRAE 36 recommended values/.test(RE), '3. (Matt 2026-11-25 6e4b6e04: Appendix A wording) Executive Summary: setpoints "differ from the Control Service Company standard setpoints in Appendix A" (they are the company setpoints, not ASHRAE 36 values)');
   // 4: every Key Findings phrase says only that the full sequence is missing
-  ok(/ahu_economizer: 'economizer',/.test(RE) && /Where a unit lacks the points, the standard sequence cannot run as written/.test(RE) && !/do not use outdoor air for free cooling|hold fixed settings/.test(RE), '4. (Matt 2026-11-25 6e4b6e04: counts of units that lack the points) the summary names the missing sequences and makes no claim about what a unit does');
+  ok(/ahu_economizer: 'economizer',/.test(RE) && !/the standard sequence cannot run as written/.test(RE) && !/do not use outdoor air for free cooling|hold fixed settings/.test(RE), '4. (Matt 2026-11-25 6e4b6e04: counts of units that lack the points) the summary names the missing sequences and makes no claim about what a unit does');
   ok(!/do not use outdoor air for free cooling|hold one supply air temperature at all times|do not control their minimum outdoor air/.test(RE), '4. the three overclaiming phrases are gone');
   // 7: the PDF text layer writes the non-breaking hyphen of a tag as a plain hyphen, so search and copy find "UH-1"
   ok(/'‑': '-'/.test(fs.readFileSync(path.join(ROOT, 'app', 'report-pdf.js'), 'utf8')), '7. PDF text layer: non-breaking hyphen reads as a plain hyphen');
@@ -152,8 +152,8 @@ ok(lits.every((s) => /variable-speed savings/.test(s)), '3. no report string say
     ok(r.one === 'has a supply fan and a return fan, each with a variable frequency drive', '11. one fan each: ' + r.one);
     ok(/^has two supply fans with one variable frequency drive and a return fan with a variable frequency drive$/.test(r.mixed), '11. shared drive plus own drive: ' + r.mixed);
     ok(r.off[0] === true && r.off[1] === false && r.off[2] === false, '13. only the offline deficiency is recognised: ' + r.off.join(','));
-    ok(r.kinds.join(',') === ',zone,zone,zone,ahu,,ahu,,', '15. the unit kinds (na, monitoring rule, ahu, zone, none): ' + r.kinds.join(','));
-    ok(r.base === 3 && r.baseNone === 2, '15. the base of a group is the units that need a CO2 sensor (3 of 5; a group with none keeps its count): ' + r.base + ', ' + r.baseNone);
+    ok(r.kinds.join(',') === 'zone,zone,zone,zone,ahu,ahu,ahu,,', '15. the unit kinds (every terminal and air unit counts, no hidden exclusion; none): ' + r.kinds.join(','));
+    ok(r.base === 5 && r.baseNone === 2, '15. the base of a group is all its units (5 of 5; a group with none keeps its count): ' + r.base + ', ' + r.baseNone);
     ok(![].concat(r.spSome, r.spAll, r.spNoCounts, r.dspSome).some((x) => /\d/.test(x)), '10. (2026-11-17) no setpoint value is printed in any description sentence: ' + JSON.stringify([r.spSome, r.spAll, r.dspSome]));
 
 
