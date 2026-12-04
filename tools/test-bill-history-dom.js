@@ -25,7 +25,7 @@ const seed = {
             id: 'mElec1',
             commodity: 'Electric',
             provider: 'SynElectric',
-            account: '1000200030',
+            account: '100200300',
             bills: [
               { id: 'rChanged', start: '2026-08-06', end: '2026-09-05', kwh: 1500, totalCost: 150 },
               { id: 'rNone', start: '2026-09-06', end: '2026-10-05', kwh: 1000, totalCost: 100 },
@@ -61,7 +61,7 @@ const ROWS = {
     row({ field: 'kwh', old_value: '1200', new_value: '1500', changed_by: 'b@example.invalid', source: 'Sync conflict: merged both versions', changed_at: '2026-11-22T10:00:00Z' }),
   ],
   rNone: [],
-  rAdded: [row({ op: 'added', field: null, old_value: null, new_value: { id: 'rAdded', start: '2026-10-06', end: '2026-11-05', kwh: '2000', totalCost: '200', account: '1000200030' }, source: 'PDF import' })],
+  rAdded: [row({ op: 'added', field: null, old_value: null, new_value: { id: 'rAdded', start: '2026-10-06', end: '2026-11-05', kwh: '2000', totalCost: '200', account: '100200300' }, source: 'PDF import' })],
 };
 let pass = 0;
 const failures = [];
