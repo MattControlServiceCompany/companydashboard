@@ -29758,7 +29758,11 @@ function _a36DetControlSentences(g, f, params, proof) {
       if (perim === tcfg.length) add(who + ' also controls perimeter baseboard heat.', 'config');
       else if (perim > 0) add('On ' + _a36DetCountWord(perim) + ' of the ' + _a36DetCountWord(tcfg.length) + ' terminal units, the building automation system also controls perimeter baseboard heat.', 'config');
     }
-    if (flowKey && dampKey) {
+    // An airflow control loop ("Flow Control") positions the damper even with no damper position point (emNaEvidence reads the same; 2026-12-04).
+    var loopAll = tcfg.length === total && total > 0 && tcfg.every(function (c) { return !c.dualDuct && c.deckSensors > 0; });
+    if (flowKey && loopAll && cnt(flowKey) === total) {
+      add(who + ' has an airflow control loop that modulates its damper to hold ' + (flowKey === 'primaryFlow' ? 'its primary airflow setpoint' : 'its airflow setpoint') + '.', 'airflow');
+    } else if (flowKey && dampKey) {
       var holdText = flowKey === 'primaryFlow' ? 'its primary airflow setpoint' : 'its airflow setpoint';
       add(some([flowKey, dampKey], 'terminal unit') ? lead([flowKey, dampKey], 'terminal unit', 'The damper modulates to hold ' + holdText + '.') : damperWho + ' modulates to hold ' + holdText + '.', 'airflow');
     } else if (dampKey) add(some([dampKey], 'terminal unit') ? lead([dampKey], 'terminal unit', 'The damper modulates.') : damperWho + ' modulates.', 'airflow');
