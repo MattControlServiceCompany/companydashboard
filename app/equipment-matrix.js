@@ -22575,7 +22575,7 @@ function emFanDriveEvidence(pointNames) {
     if (!/fan|blower/i.test(pointName) || /exhaust|relief|return|condenser|bypass/i.test(pointName)) continue;
     if (/\b(vfd|vfds|vsd|drive|inverter|hz)\b/i.test(pointName)) return true;
     // A diagnostic or failure message that mentions a fan speed ("DCV Min Position at Minimum Fan Speed Fail") is a generic controller text, not a
-    // speed point of this fan (Manager 2026-12-03, JOCO Household Hazardous Waste RTUs). A point that names the VFD itself still counts above.
+    // speed point of this fan (Manager 2026-12-03, a client RTU). A point that names the VFD itself still counts above.
     if (/diagnostic|\bfail/i.test(pointName)) continue;
     if (/speed|frequency/i.test(pointName)) return true;
   }
@@ -22589,7 +22589,7 @@ function emAirDamperEvidence(pointNames) {
     var pointName = String(pointNames[i]);
     if (/exhaust|relief|isolation|bypass|smoke|fire|\bef\b/i.test(pointName)) continue;
     // "Economizer" alone (a control selection such as "Return Air Enthalpy Control Selection - Economizer") names the program, not a damper point
-    // (Manager 2026-12-03, JOCO MedEx): an economizer point counts only when it names the damper, its position, output or command.
+    // (Manager 2026-12-03, a client AHU): an economizer point counts only when it names the damper, its position, output or command.
     if (/economizer\s*(damper|position|output|command|cmd|signal)|(outside|outdoor|mixed|return)\s*(air\s*)?damper|\b(oa|ra|ma)\s*damper/i.test(pointName)) return true;
   }
   return false;
