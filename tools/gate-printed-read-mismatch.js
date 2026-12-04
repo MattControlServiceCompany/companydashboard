@@ -227,7 +227,8 @@ Object.assign(rctx, {
   fetch: () => Promise.reject(new Error('no network in gate')),
   forEachCustomerBuilding: () => {},
 });
-for (const f of ['app/energy-savings.js', 'app/bill-analysis.js'])
+// toIsoDate (lib/date-helpers.js) calls the owner extractedDateToISO (computations/bill-repair.js); bill-analysis.js reads both.
+for (const f of ['computations/bill-repair.js', 'lib/date-helpers.js', 'app/energy-savings.js', 'app/bill-analysis.js'])
   vm.runInContext(fs.readFileSync(path.join(REPO, f), 'utf8'), rctx, {
     filename: f,
   });

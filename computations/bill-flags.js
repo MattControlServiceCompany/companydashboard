@@ -235,12 +235,11 @@ function _bfSameMonthOtherYear(a, b) {
 // month rule (billMonth) over the chain of all of them. Used by detectStatisticalOutliers (app/bill-analysis.js).
 function billsInSameMonthOtherYears(target, others) {
   // An extracted bill carries M/D/YYYY text; a stored bill carries ISO. billMonth reads ISO. The ONE converter for
-  // extracted dates is extractedDateToISO (computations/bill-repair.js).
-  const iso = extractedDateToISO;
+  // bill date text is toIsoDate (lib/date-helpers.js).
   const span = (x) => ({
     bill: x,
-    start: iso(x.start || x.BillingPeriodStart || ''),
-    end: iso(x.end || x.BillingPeriodEnd || ''),
+    start: toIsoDate(x.start || x.BillingPeriodStart || ''),
+    end: toIsoDate(x.end || x.BillingPeriodEnd || ''),
   });
   const t = span(target);
   const rows = others.map(span);

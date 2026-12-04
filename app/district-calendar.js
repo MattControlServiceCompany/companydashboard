@@ -5,52 +5,6 @@ let dcEvents = [],
   dcViewYear = new Date().getFullYear(),
   dcViewMonth = new Date().getMonth();
 
-// ── Tab switching ──
-function dcTab(mode, el) {
-  document.querySelectorAll('.dc-itab').forEach((t) => t.classList.remove('active'));
-  document.querySelectorAll('.dc-input-panel').forEach((p) => p.classList.remove('active'));
-  el.classList.add('active');
-  document.getElementById('dc-panel-' + mode).classList.add('active');
-}
-
-// ── URL load ──
-async function dcLoadURL() {
-  const url = document.getElementById('dc-url').value.trim();
-  if (!url) {
-    showToast('Paste a URL first');
-    return;
-  }
-  if (!/^https?:\/\//i.test(url)) {
-    showToast('URL must start with https://');
-    return;
-  }
-  dcShowProg('Fetching PDF...');
-  try {
-    const resp = await fetch(url);
-    if (!resp.ok) throw new Error('HTTP ' + resp.status);
-    const buf = await resp.arrayBuffer();
-    dcShowProg('Extracting text from PDF...');
-    const text = await dcExtractPDFText(buf);
-    dcParseAndRender(text, url.split('/').pop());
-  } catch (e) {
-    dcHideProg();
-    showToast('Fetch failed — try uploading the PDF directly');
-    document.getElementById('dcEmpty').style.display = 'block';
-  }
-}
-
-// ── File upload / drop ──
-function dcDrop(e) {
-  e.preventDefault();
-  document.getElementById('dcDropZone').classList.remove('drag');
-  const f = e.dataTransfer.files[0];
-  if (f && f.type === 'application/pdf') dcReadFile(f);
-  else showToast('Drop a PDF file');
-}
-function dcFileChosen(e) {
-  const f = e.target.files[0];
-  if (f) dcReadFile(f);
-}
 async function dcReadFile(file) {
   document.getElementById('dcDropLabel').textContent = 'Loading: ' + file.name;
   dcShowProg('Reading PDF...');
@@ -556,19 +510,6 @@ function dcRenderAll() {
   dcRenderEventList();
 }
 
-// ── Calendar grid ──
-function dcNav(dir) {
-  dcViewMonth += dir;
-  if (dcViewMonth > 11) {
-    dcViewMonth = 0;
-    dcViewYear++;
-  }
-  if (dcViewMonth < 0) {
-    dcViewMonth = 11;
-    dcViewYear--;
-  }
-  dcRenderCalendar();
-}
 function dcRenderCalendar() {
   const byDate = {};
   dcEvents.forEach((ev) => {
@@ -652,10 +593,6 @@ function dcRenderEventList(filter = '') {
         .join('')
     : '<div style="font-size:12px;color:var(--text2);padding:6px">No events match.</div>';
 }
-function dcFilterEvents() {
-  dcRenderEventList(document.getElementById('dcSearch').value);
-}
-
 // ── Helpers ──
 function dcShowProg(msg) {
   document.getElementById('dcProgressMsg').textContent = msg;
@@ -664,35 +601,6 @@ function dcShowProg(msg) {
 function dcHideProg() {
   document.getElementById('dcProgress').classList.remove('show');
 }
-function dcClear() {
-  dcEvents = [];
-  DB.remove('en_dc_events');
-  document.getElementById('dist-cal').value = '';
-  document.getElementById('dc-url').value = '';
-  document.getElementById('dcCalMonths').innerHTML = '';
-  document.getElementById('dcCalWrap').style.display = 'none';
-  document.getElementById('dcStatsRow').style.display = 'none';
-  document.getElementById('dcEventCard').style.display = 'none';
-  document.getElementById('dcBasCard').style.display = 'none';
-  document.getElementById('dcEmpty').style.display = 'block';
-  document.getElementById('dcDropLabel').textContent = 'Drop PDF calendar here or click to browse';
-  showToast('Calendar cleared');
-}
-function dcExport() {
-  if (!dcEvents.length) {
-    showToast('No calendar data to export');
-    return;
-  }
-  const txt = document.getElementById('distBox').textContent;
-  const blob = new Blob([txt], { type: 'text/plain' });
-  const a = document.createElement('a');
-  a.href = URL.createObjectURL(blob);
-  const dist = (document.getElementById('dist-name').value || 'Calendar').replace(/\s+/g, '_');
-  a.download = dist + '_Calendar_Schedule.txt';
-  a.click();
-  showToast('Exported ✓');
-}
-
 // ── District Calendar CRUD + Parse (new flow) ──
 const DIST_CAL_TYPES = ['Holiday', 'Break', 'Early Release', 'Teacher Day', 'First Day', 'Last Day', 'Other'];
 
@@ -978,10 +886,6 @@ function distCalProcessText(projId, text) {
   // #74: Show preview instead of saving immediately
   if (status) status.style.display = 'none';
   distCalShowPreview(projId, events);
-}
-
-function distCalParse(projId) {
-  document.getElementById('distcal-parse-' + projId).style.display = '';
 }
 
 function distCalRunParse(projId) {
@@ -1722,10 +1626,6 @@ function _parseMonthEvents(text, month, year, events, detectType, dateValidator,
   }
 }
 
-// ── Legacy shims for per-project district tab ──
-async function parseDistCal() {
-  dcParseText();
-}
 async function parseProjDistCal(projId) {
   const cal = document.getElementById('dist-cal-' + projId)?.value || '';
   if (!cal) {
@@ -1810,28 +1710,6 @@ const CONTRACT_VARS = [
   'WARRANTY_PERIOD',
   'COMPANY_NAME',
 ];
-function loadDefaultTemplate() {
-  contractTemplate = DEFAULT_CONTRACT;
-  document.getElementById('tmplStatus').innerHTML =
-    '<div style="font-size:13px;color:var(--em)">✓ Generic template loaded</div>';
-  document.getElementById('contractVarsCard').style.display = 'block';
-  renderContractVars(CONTRACT_VARS);
-}
-async function loadTemplate(e) {
-  const file = e.target.files[0];
-  if (!file) return;
-  const reader = new FileReader();
-  reader.onload = async (ev) => {
-    contractTemplate = typeof ev.target.result === 'string' ? ev.target.result : DEFAULT_CONTRACT;
-    const m = contractTemplate.match(/\[([A-Z_]+)\]/g) || [];
-    const vars = m.length ? [...new Set(m.map((v) => v.replace(/[\[\]]/g, '')))] : CONTRACT_VARS;
-    document.getElementById('tmplStatus').innerHTML =
-      `<div style="font-size:13px;color:var(--em)">✓ Loaded: ${_escHtml(file.name)}</div>`;
-    document.getElementById('contractVarsCard').style.display = 'block';
-    renderContractVars(vars);
-  };
-  reader.readAsText(file);
-}
 function renderContractVars(vars) {
   document.getElementById('contractVars').innerHTML = vars
     .map(
@@ -1840,26 +1718,6 @@ function renderContractVars(vars) {
     )
     .join('');
 }
-async function generateContract() {
-  const out = document.getElementById('contractOut');
-  out.innerHTML =
-    '<div class="ai-thinking"><div class="tdots"><span></span><span></span><span></span></div> Generating contract...</div>';
-  const vars = {};
-  document.querySelectorAll('.cv-inp').forEach((inp) => {
-    vars[inp.id.replace('cv-', '')] = inp.value || `[${inp.id.replace('cv-', '')}]`;
-  });
-  const result = await claude(
-    `Generate a complete professional client contract using this template and variables.\n\nTEMPLATE:\n${contractTemplate || DEFAULT_CONTRACT}\n\nVARIABLES:\n${Object.entries(
-      vars,
-    )
-      .map(([k, v]) => `${k}: ${v}`)
-      .join('\n')}\n\nReplace all placeholders. Make it professional and ready to present.`,
-    'You are an expert contracts specialist for building automation and energy services companies.',
-  );
-  out.textContent = result;
-  showToast('Contract generated ✓');
-}
-
 /* ── WEBCTRL ── */
 function setWCMode(mode, el) {
   document.querySelectorAll('.wcm').forEach((m) => m.classList.remove('active'));

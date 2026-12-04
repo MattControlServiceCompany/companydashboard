@@ -43,6 +43,9 @@ const ctx = vm.createContext({
 });
 vm.runInContext(read('lib/formatting.js'), ctx);
 vm.runInContext(read('computations/savings.js'), ctx);
+// toIsoDate (lib/date-helpers.js) calls the owner extractedDateToISO (computations/bill-repair.js).
+vm.runInContext(read('computations/bill-repair.js'), ctx);
+vm.runInContext(read('lib/date-helpers.js'), ctx);
 // The one KGS saved-field table (the merge map in _applyDupUpdate reads it).
 vm.runInContext(src.slice(src.indexOf('const KGS_GAS_SAVED_FIELDS = ['), src.indexOf('function kgsGasSavedEntries')), ctx);
 [

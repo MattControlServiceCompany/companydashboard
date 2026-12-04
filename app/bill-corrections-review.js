@@ -86,15 +86,6 @@ let _bcrUnchecked = new Set(); // row._rowId the user explicitly unchecked (surv
 
 /* ── small local helpers (kept private to this file) ── */
 
-function _bcrToISO(d) {
-  if (!d) return '';
-  if (typeof d === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(d)) return d;
-  let p = String(d).split('/');
-  if (p.length !== 3) p = String(d).split('-');
-  if (p.length !== 3) return String(d);
-  const yr = p[2].length === 2 ? '20' + p[2] : p[2];
-  return yr + '-' + p[0].padStart(2, '0') + '-' + p[1].padStart(2, '0');
-}
 // Plain-words bill period label. A bill saved with no dates at all shows
 // "No bill dates" instead of a bare "to" (2026-09-25 fix).
 function _bcrPeriodLabel(startStr, endStr) {
@@ -684,8 +675,8 @@ async function _bcrScanKGSMeterBills(pid, proj, bldgs, ctl) {
         if (!x || x.UtilityCompany !== 'Kansas Gas Service') return false;
         const xAcct = (x.AccountNumber || '').replace(/\s+/g, '');
         const sameAcct = acct && xAcct && xAcct === acct;
-        const sameStart = _bcrToISO(x.BillingPeriodStart) === bill.start;
-        const sameEnd = _bcrToISO(x.BillingPeriodEnd) === bill.end;
+        const sameStart = toIsoDate(x.BillingPeriodStart) === bill.start;
+        const sameEnd = toIsoDate(x.BillingPeriodEnd) === bill.end;
         return sameAcct && sameStart && sameEnd;
       });
       if (matches.length !== 1) {
@@ -958,8 +949,8 @@ async function _bcrScanLouisburgDate(pid, proj, bldgs, ctl) {
         if (!x) return false;
         const xAcct = (x.AccountNumber || '').replace(/\s+/g, '');
         const sameAcct = acct && xAcct && xAcct === acct;
-        const sameStart = _bcrToISO(x.BillingPeriodStart) === bill.start;
-        const sameEnd = _bcrToISO(x.BillingPeriodEnd) === bill.end;
+        const sameStart = toIsoDate(x.BillingPeriodStart) === bill.start;
+        const sameEnd = toIsoDate(x.BillingPeriodEnd) === bill.end;
         const sameCommodity =
           !bill.commodity || !x.Commodity || String(x.Commodity).toLowerCase() === String(bill.commodity).toLowerCase();
         return sameAcct && sameStart && sameEnd && sameCommodity;
@@ -1289,8 +1280,8 @@ async function _bcrScanEvergyRkva(pid, proj, bldgs, ctl) {
       if (!x) return false;
       const xAcct = (x.AccountNumber || '').replace(/\s+/g, '');
       const sameAcct = acct && xAcct && xAcct === acct;
-      const sameStart = _bcrToISO(x.BillingPeriodStart) === bill.start;
-      const sameEnd = _bcrToISO(x.BillingPeriodEnd) === bill.end;
+      const sameStart = toIsoDate(x.BillingPeriodStart) === bill.start;
+      const sameEnd = toIsoDate(x.BillingPeriodEnd) === bill.end;
       return sameAcct && sameStart && sameEnd;
     });
     if (matches.length !== 1) {
@@ -1490,8 +1481,8 @@ async function _bcrScanEvergyPreviouslyBilled(pid, proj, bldgs, ctl) {
         x &&
         acct &&
         (x.AccountNumber || '').replace(/\s+/g, '') === acct &&
-        _bcrToISO(x.BillingPeriodStart) === bill.start &&
-        _bcrToISO(x.BillingPeriodEnd) === bill.end,
+        toIsoDate(x.BillingPeriodStart) === bill.start &&
+        toIsoDate(x.BillingPeriodEnd) === bill.end,
     );
     if (matches.length !== 1) {
       skip('could not find this exact bill again in its stored PDF (account or period did not match)', 'could-not-check');

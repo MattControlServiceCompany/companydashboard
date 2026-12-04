@@ -98,6 +98,7 @@ function setup() {
     'computations/normalization.js',
     'computations/savings.js',
     'computations/bill-flags.js',
+    'computations/bill-repair.js', // owner of toIsoDate (lib/date-helpers.js); the page loads it too
     'app/energy-savings.js',
     'app/bill-analysis.js',
     'extraction/bill-validation.js',
