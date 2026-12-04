@@ -846,7 +846,7 @@ const ok = (c, m) => {
         a1: { id: 'a1', subtype: 'mtz', pointsRaw: { 'HD Supply Air Temp': '90', 'CD Supply Air Temp': '55', 'Supply Fan Status': 'On' } },
         a2: { id: 'a2', pointsRaw: { 'Supply Air Temp': '55', 'Supply Fan Status': 'On' } },
       };
-      const eq = (id, category, label) => ({ id, name: id, category, categoryLabel: label, compliance: { coveredPoints: [], missingPoints: [] } });
+      const eq = (id, category, label) => ({ id, name: id, unitCount: 1, category, categoryLabel: label, compliance: { coveredPoints: [], missingPoints: [] } });
       const b = { name: 'Test Library', equipResults: [eq('t1', 'vav', 'Variable Air Volume Terminal Unit'), eq('t2', 'vav', 'Variable Air Volume Terminal Unit'), eq('t3', 'vav', 'Variable Air Volume Terminal Unit'), eq('a1', 'ahu', 'Air Handling Unit'), eq('a2', 'ahu', 'Air Handling Unit')] };
       const groups = _a36DetGroups(b, rows);
       const texts = groups.map((g) => _a36DetDescriptionParas(g, { rowsById: rows, setpointAppendix: false, libGroups: groups }, 0).join(' ')).join(' ');

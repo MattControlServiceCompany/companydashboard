@@ -17579,9 +17579,9 @@ function a36LightingFacts(rows) {
   return f;
 }
 // Units audited in one building or in the whole report: the equipment units of the audit plus the lighting units (the one count of the cover, the
-// executive summaries and the building pages). equipCount stays the ASHRAE 36 weight: the scores never read this.
+// executive summaries and the building pages). unitCount = the units the equipment rows name (emNamedUnitCount); equipCount (rows) stays the ASHRAE 36 weight: the scores never read this.
 function _a36AuditUnitsOf(b) {
-  return (b.equipCount || 0) + (b.lighting ? b.lighting.count : 0);
+  return (b.unitCount || 0) + (b.lighting ? b.lighting.count : 0);
 }
 
 // One building's score. onRow(row, terms) is optional: the Audit Report uses it for its gap detail.
@@ -17942,6 +17942,7 @@ function collectASHRAE36Data(projId, reportDate, buildingNames) {
       equipResults.push({
         id: row.id,
         name: row.equipName || row.name || 'Unknown',
+        unitCount: emNamedUnitCount(row.equipName || row.name || 'Unknown'), // units of its own type the row names ("UH-1 & UH-2" = 2); the rows stay the score weight
         category: row.category,
         categoryLabel: CAT_LABELS[row.category] || row.category,
         location: row.location || '',
@@ -18051,9 +18052,15 @@ function collectASHRAE36Data(projId, reportDate, buildingNames) {
     });
 
     // Equipment type inventory
-    var equipCounts = {};
+    var equipCounts = {}; // ROWS by type: the ASHRAE 36 score weight and the priced quantities
+    var unitCounts = {}; // UNITS by type (a row that names two heaters counts two): every unit count the audit and the proposal print
+    var unitCount = 0;
     auditableRows.forEach(function (r) {
       equipCounts[r.category] = (equipCounts[r.category] || 0) + 1;
+    });
+    equipResults.forEach(function (eq) {
+      unitCounts[eq.category] = (unitCounts[eq.category] || 0) + eq.unitCount;
+      unitCount += eq.unitCount;
     });
 
     buildingsData.push({
@@ -18064,6 +18071,8 @@ function collectASHRAE36Data(projId, reportDate, buildingNames) {
       displayName: rptBuildingDisplayName(bName),
       equipCount: auditableRows.length,
       equipCounts: equipCounts,
+      unitCount: unitCount,
+      unitCounts: unitCounts,
       equipResults: equipResults,
       pointPct: pointPct,
       seqPct: seqPct,
@@ -18262,7 +18271,7 @@ function collectASHRAE36Data(projId, reportDate, buildingNames) {
       topGaps: portfolioTopGaps,
       totalBuildings: buildingsData.length,
       totalEquip: buildingsData.reduce(function (s, b) {
-        return s + b.equipCount;
+        return s + b.unitCount;
       }, 0),
       // Lighting control units audited (not ASHRAE 36 equipment; a36LightingFacts). All units audited = totalEquip + totalLighting (_a36AuditUnitsTotal).
       totalLighting: buildingsData.reduce(function (s, b) {
@@ -18617,8 +18626,8 @@ function _a36BuildingNouns(d) {
 function _a36AuditEquipTypes(d) {
   var tot = {};
   d.buildings.forEach(function (b) {
-    Object.keys(b.equipCounts || {}).forEach(function (cat) {
-      tot[cat] = (tot[cat] || 0) + b.equipCounts[cat];
+    Object.keys(b.unitCounts || {}).forEach(function (cat) {
+      tot[cat] = (tot[cat] || 0) + b.unitCounts[cat];
     });
   });
   var cats = Object.keys(tot).sort(function (a, c) {
@@ -18689,7 +18698,7 @@ function _a36AuditFindingInfo(d) {
     ctx.model.findings.forEach(function (f) {
       byLib[f.lib] = (byLib[f.lib] || 0) + 1;
     });
-    return { total: ctx.model.findings.length, units: Object.keys(_a36AuditAffectedUnits(ctx.model.findings)).length, libs: Object.keys(byLib).length, byLib: byLib };
+    return { total: ctx.model.findings.length, units: _a36AuditAffectedUnitTotal(_a36AuditAffectedUnits(ctx.model.findings)), libs: Object.keys(byLib).length, byLib: byLib };
   } catch (e) {
     console.error('_a36AuditFindingInfo: findings model failed', e);
     return null;
@@ -18717,8 +18726,8 @@ function _a36RecommendedCoverText(d) {
 }
 
 // The equipment units that at least one opportunity names (a unit with two opportunities counts once; an opportunity of the whole building names no
-// unit): { 'library|unit name': equipment category ('' when the opportunity has none) }. The one rule behind every "on N units" count of the audit and
-// behind the unit counts of the audit rings (_a36AuditRingStats). libName (optional) limits it to one library.
+// unit): { 'library|unit name': { cat: equipment category ('' when the opportunity has none), units: the units the row names (emNamedUnitCount) } }. The one rule
+// behind every "on N units" count of the audit and behind the unit counts of the audit rings (_a36AuditRingStats). libName (optional) limits it to one library.
 function _a36AuditAffectedUnits(findings, libName) {
   var hit = {};
   (findings || []).forEach(function (f) {
@@ -18727,10 +18736,17 @@ function _a36AuditAffectedUnits(findings, libName) {
       if (!u) return;
       var k = f.lib + '|' + _a36DetNorm(u);
       var cat = f.category || (f.affectedCategories && f.affectedCategories[i]) || '';
-      if (!hit[k] || cat) hit[k] = cat || hit[k];
+      if (!hit[k]) hit[k] = { cat: '', units: emNamedUnitCount(u) };
+      if (cat) hit[k].cat = cat;
     });
   });
   return hit;
+}
+// The units that the affected rows of _a36AuditAffectedUnits name, all or of one equipment category (cat).
+function _a36AuditAffectedUnitTotal(hit, cat) {
+  return Object.keys(hit).reduce(function (sum, k) {
+    return cat === undefined || hit[k].cat === cat ? sum + hit[k].units : sum;
+  }, 0);
 }
 
 // "54 opportunities on 279 equipment units": the opportunities and the units they affect, from the info of _a36AuditFindingInfo.
@@ -18763,7 +18779,7 @@ function _a36AuditRingStats(d, libName) {
   d.buildings.forEach(function (b) {
     if (libName && _a36DisplayName(b) !== libName) return;
     units += _a36AuditUnitsOf(b);
-    var c = b.equipCounts || {};
+    var c = b.unitCounts || {};
     Object.keys(c).forEach(function (k) {
       catUnits[k] = (catUnits[k] || 0) + (c[k] || 0);
     });
@@ -18772,7 +18788,7 @@ function _a36AuditRingStats(d, libName) {
   var hit = _a36AuditAffectedUnits(ctx.model.findings, libName); // lib|unit -> category
   var hitBy = {};
   Object.keys(hit).forEach(function (k) {
-    hitBy[hit[k]] = (hitBy[hit[k]] || 0) + 1;
+    hitBy[hit[k].cat] = (hitBy[hit[k].cat] || 0) + hit[k].units;
   });
   var sum = function (cats, o) {
     return cats.reduce(function (a, c) {
@@ -20003,7 +20019,7 @@ function rptPageASHRAE36Executive(n, d, detailedTitles, view) {
       '<div style="' +
       _rowBoxStyle +
       ';justify-content:flex-end">' +
-      rptCount(b.equipCount) +
+      rptCount(b.unitCount) +
       '</div></td>' +
       '<td style="padding:5px 8px;font-size:11px;color:var(--rpt-page-text);border:1px solid var(--rpt-border);text-align:right">' +
       '<div style="' +
@@ -25816,9 +25832,7 @@ var A36_CAT_COUNT_LABELS = {
 // required points, EM_POINT_CATEGORIES, and its control sequences, EM_SEQUENCE_DEFS) and that the units have it all.
 // The number of units of an equipment type that an opportunity of the library names (hit = _a36AuditAffectedUnits of the library).
 function _a36NoFindingNamed(cat, hit) {
-  return Object.keys(hit || {}).filter(function (k) {
-    return hit[k] === cat;
-  }).length;
+  return _a36AuditAffectedUnitTotal(hit || {}, cat);
 }
 // named (optional): the units of this type that a building-wide opportunity names (Matt 2026-11-25 6e4b6e04): the row then says what is true: no
 // sensor or point opportunity, and that the building-wide items below name units of this type.
@@ -26075,7 +26089,8 @@ function _a36DetGroups(b, rowsById) {
       byLabel[label] = { label: label, category: cat, units: [], names: [], shown: [], singleZone: _a36DetIsSingleZoneUnit(eq, row) };
       groups.push(byLabel[label]);
     }
-    byLabel[label].units.push(eq);
+    // A row that names several units of its type ("UH-1 & UH-2") is one entry for each unit it names, so every count of the group counts the units.
+    for (var named = 0; named < eq.unitCount; named++) byLabel[label].units.push(eq);
   });
   groups.forEach(function (g) {
     g.units.sort(function (a, c) {
@@ -28132,15 +28147,15 @@ function _a36DetModel(d, rowsById, picMap, loaded) {
       var row = rowsById[eq.id];
       if (!row || !row.existingSchedule || typeof emZoneScheduleDisplay !== 'function') return;
       if (eq.category === 'dhw') return; // domestic hot water is not a heating and cooling unit of this sentence
-      schedTotal++;
+      schedTotal += eq.unitCount; // units, not rows ("UH-1 & UH-2" is two)
       var t = emZoneScheduleDisplay(row);
       if (t.indexOf('Occ ') === 0) {
         if (_a36DetRunsAllDay(row)) {
-          schedAll++;
+          schedAll += eq.unitCount;
           schedUnits.push({ name: eq.name || 'Unknown', category: eq.category });
         }
       } else {
-        schedNone++;
+        schedNone += eq.unitCount;
         schedUnits.push({ name: eq.name || 'Unknown', category: eq.category });
       }
     });
@@ -29986,9 +30001,13 @@ function _a36DetOverviewText(libraryName, groups, lighting) {
     if (n > 3 || g.category === 'hwp' || g.category === 'chwp') return text;
     // "AHU-3 (Dock 08)" is named "AHU-3": the room is not needed here. A name that still holds a bracket or a comma would nest inside the
     // list brackets, so such a group is counted only.
-    var names = g.shown.map(function (name) {
-      return name.replace(/^([A-Za-z]{1,6}-?\d[^\s(]*)\s+\(.*\)$/, '$1');
-    });
+    var names = g.shown
+      .map(function (name) {
+        return name.replace(/^([A-Za-z]{1,6}-?\d[^\s(]*)\s+\(.*\)$/, '$1');
+      })
+      .filter(function (name, at, all) {
+        return all.indexOf(name) === at; // a row that names two units is in the group twice: its name prints once
+      });
     var plain = names.every(function (name) {
       return !/[(),]/.test(name);
     });
@@ -30675,7 +30694,7 @@ function _a36AuditBuildingTokens(d, b, ctx, showBuildingInfra) {
     return l.b === b;
   })[0];
   var findings = lib ? lib.findings : [];
-  var counts = b.equipCounts || {};
+  var counts = b.unitCounts || {};
   var cats = Object.keys(counts).sort(function (a, c) {
     var ai = A36_DET_CAT_ORDER.indexOf(a);
     var ci = A36_DET_CAT_ORDER.indexOf(c);
