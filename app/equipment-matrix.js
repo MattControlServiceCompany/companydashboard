@@ -1357,7 +1357,7 @@ var EM_POINT_MAP = [
     patterns: [/air source supply\b/i, /primary air.*supply temp/i, /air source duct/i],
     negativePatterns: [/setpoint|set\s?point|request|min|max/i, /\b(heat|cool|hot|chilled|static)\b/i],
     types: ['AI'],
-    cats: ['zone', 'vav', 'fpb', 'ahu', 'ddvav', 'fcu'], // 2026-12-04: fcu added (the AHU supply temperature copied to a fan coil)
+    cats: ['zone', 'vav', 'fpb', 'ahu', 'rtu', 'doas', 'furnace', 'ddvav', 'fcu'], // 2026-12-04: fcu, rtu, doas and furnace added (the air source supply temperature copied to the unit)
   },
   // Phase 2 (2026-11-13): the AHU duct static pressure that the air source copies to every zone box. A zone copy, never the zone's
   // own point: it has no audit key (compliance: airSourceDuctStatic, non-audit) and it must never map to the AHU column ductStaticPressure.
@@ -13331,6 +13331,7 @@ var EM_NAMED_EXCLUSIONS = [
       /\bfault\b/i, // VFD Fault, System Fault, Ground Fault
       /\bfailure\b/i, // Boiler 1 Failure, Latched Failure, AHU Failure
       /\btrip(ped)?\b/i, // Tripped relay points
+      /^(?:high|low)\s+meter\s+demand\s+level\b/i, // 2026-12-04: High Meter Demand Level is an alarm flag ("Normal"), not the demand level
     ],
   },
   // ── Fire / Life Safety ──────────────────────────────────────────────────
@@ -18344,6 +18345,7 @@ var EM_POINT_CATEGORIES = {
         /\blwt\b/i,
         /chiller.?plant.?supply/i,
         /\bchws\b.?temp/i,
+        /^system\s+supply(?:\s+temp(?:erature)?)?\s*$/i, // 2026-12-04: the system supply of a chilled water plant
       ],
       aliases: [
         'chwst',
@@ -18577,6 +18579,7 @@ var EM_POINT_CATEGORIES = {
         /chilled.?water.?pump.?\d+.?status/i,
         /chilled.?water.?pump.?\d+.?vfd.?status/i,
       ],
+      negativeGuards: [/\bsecondary\b|\bschwp\b/i], // 2026-12-04: "Secondary CHW Pump 1 VFD Status" is schwpStatus
       aliases: [
         'pchwp status',
         'primary chw pump status',
@@ -18606,7 +18609,7 @@ var EM_POINT_CATEGORIES = {
       ashrae36Name: 'Secondary Chilled Water Pump Status',
       ashrae36Section: '5.20',
       configFlag: 'hasSecPump',
-      patterns: [/schwp.?status/i, /secondary.?chw.?pump.?status/i, /chwp.?\w+b.?status/i, /chwp.?\d+b.?status/i],
+      patterns: [/schwp.?status/i, /secondary.?chw.?pump.?status/i, /chwp.?\w+b.?status/i, /chwp.?\d+b.?status/i, /\bsecondary\s+(?:chw|chilled[\s-]?water)\s+pump\s*\d*\s*(?:vfd\s*)?status\s*$/i],
       aliases: [
         'schwp status',
         'secondary chw pump status',
@@ -18635,16 +18638,14 @@ var EM_POINT_CATEGORIES = {
         'vfd feedback',
         'pump hz',
         'pump speed feedback',
+        // The chilled water pump differential pressure reset needs the speed of the pump that the loop controls (the sequence at requiredCats chwdp + schwpSpeed), so a plain
+        // "Chilled Water Pump N Speed" counts here. Removing these on 2026-12-04 raised a false opportunity at a plant that has the pump speed points, so they stay.
         'chilled water pump 2 speed',
         'chilled-water pump 2 speed',
         'chwp-2 speed',
-        // 5eb5be06 Phase 1: per-unit CHW pump speed aliases
         'chilled water pump 1 speed',
         'chilled water pump 3 speed',
         'chilled-water pump 1 speed',
-        // Gap-analysis Phase 2 P2.6: additional pump speed aliases not yet present
-        'chilled water pump 2 speed',
-        'chilled-water pump 2 speed',
         // Condenser water pump speed (CT plant) — no dedicated CW pump speed column exists;
         // routing to schwpSpeed here so point names are mapped rather than unmatched.
         'condenser water pump 1 speed',
@@ -18750,6 +18751,7 @@ var EM_POINT_CATEGORIES = {
         /chw.?pump.?\d+.?enable/i,
         /chilled.?water.?pump.?\d+.?enable/i,
       ],
+      negativeGuards: [/\bsecondary\b|\bschwp\b/i], // 2026-12-04: "Secondary CHW Pump 1 VFD Enable" is schwpEnable
       aliases: [
         'primary pump start/stop',
         'pchwp enable',
@@ -18776,7 +18778,7 @@ var EM_POINT_CATEGORIES = {
       ashrae36Name: 'Secondary Chilled Water Pump Enable Command',
       ashrae36Section: '5.20',
       configFlag: 'hasSecPump',
-      patterns: [/schwp.?enable/i, /secondary.?chw.?pump.?enable/i, /chwp.?\w*b.?enable/i],
+      patterns: [/schwp.?enable/i, /secondary.?chw.?pump.?enable/i, /chwp.?\w*b.?enable/i, /\bsecondary\s+(?:chw|chilled[\s-]?water)\s+pump\s*\d*\s*(?:vfd\s*)?enable\s*$/i],
       aliases: [
         'secondary pump start/stop',
         'schwp enable',
@@ -20808,7 +20810,7 @@ var EM_ZONE_NONAUDIT_CATEGORIES = [
   // mapping it there would also change the sentence "The reheat valve modulates" for a box with electric heat.
   {
     key: 'electricReheatOutput',
-    label: 'Electric Reheat Output (SCR)',
+    label: 'Electric Reheat Output',
     patterns: [/^Heating\s+SCR\s*$/i],
   },
 ];
@@ -20973,6 +20975,47 @@ EM_POINT_CATEGORIES.mau = [
     ownTypeOnly: true,
     aliases: [],
     patterns: [/^Schedule\s*$/i],
+  });
+});
+
+// 2026-12-04: the zone scheduling flag "Local Override Initiated" is the same non-audit category on a fan-powered box as on a variable air volume box.
+EM_POINT_CATEGORIES.fpb.push({
+  key: 'vavScheduling',
+  label: 'Variable Air Volume Zone Scheduling / Occupancy Flags',
+  nonAshrae: true,
+  required: false,
+  auditRelevant: false,
+  ownTypeOnly: true,
+  aliases: [],
+  patterns: [/^Local\s+Override\s+Initiated\s*$/i],
+});
+
+// 2026-12-04: names found unmapped or on the wrong key in the JOCO and JOCO Libraries points. One loop, so an existing key of any type gets the same rule.
+//   Occupied Cool SP / Occupied Heat SP = the occupied zone setpoints; Cool SpAdj / Heat SpAdj = the setpoint adjust; Return Humidity = the return air humidity;
+//   Exhaust Air Damper = the relief damper position. A differential pressure setpoint is never a zone setpoint. An isolation valve status is never a boiler status.
+var _EM_DIFF_PRESSURE_NAME = /\b(?:dp|diff\w*|pressure)\b/i;
+var _EM_NAME_RULES_SEEN = [];
+Object.keys(EM_POINT_CATEGORIES).forEach(function (_ruleType) {
+  var _ruleList = EM_POINT_CATEGORIES[_ruleType];
+  if (!Array.isArray(_ruleList) || _EM_NAME_RULES_SEEN.indexOf(_ruleList) !== -1) return;
+  _EM_NAME_RULES_SEEN.push(_ruleList);
+  _ruleList.forEach(function (_ruleDef) {
+    var _extraPattern = null;
+    var _extraGuard = null;
+    if (_ruleDef.key === 'coolSP') {
+      _extraPattern = /^occupied\s+cool(?:ing)?\s+(?:sp|set\s?point)\s*$/i;
+      _extraGuard = _EM_DIFF_PRESSURE_NAME;
+    } else if (_ruleDef.key === 'htgSP') {
+      _extraPattern = /^occupied\s+heat(?:ing)?\s+(?:sp|set\s?point)\s*$/i;
+      _extraGuard = _EM_DIFF_PRESSURE_NAME;
+    } else if (_ruleDef.key === 'coolAdj') _extraPattern = /^cool\s+sp\s?adj\s*$/i;
+    else if (_ruleDef.key === 'htgAdj') _extraPattern = /^heat\s+sp\s?adj\s*$/i;
+    else if (_ruleDef.key === 'rhReturn') _extraPattern = /^return\s+humidity\s*$/i;
+    else if (_ruleDef.key === 'reliefDamp') _extraPattern = /^exhaust\s+air\s+damper\s*$/i;
+    else if (_ruleDef.key === 'boilerStatus') _extraGuard = /\bis(?:o|olation)\s+valve\b/i;
+    else if (_ruleDef.key === 'freezeStat') _extraGuard = /\bgpm\b|\bvalve\b.*\blow.?limit\b/i; // "Preheat Valve Low Limit GPM" is the lowest flow of the valve, not a freeze protection status
+    if (_extraPattern) _ruleDef.patterns = (_ruleDef.patterns || []).concat([_extraPattern]);
+    if (_extraGuard) _ruleDef.negativeGuards = (_ruleDef.negativeGuards || []).concat([_extraGuard]);
   });
 });
 
@@ -22068,12 +22111,14 @@ var _EM_COMMAND_NAME = /\b(?:cmd|command|enable)\b/i;
 var _EM_STATUS_NAME = /\b(?:status|feedback|fdbk|proof|state)\b/i;
 var _EM_READING_LABEL = /\b(?:temperature|temp|humidity|pressure|static|airflow|flow|dewpoint|enthalpy|co2)\b/i;
 var _EM_STATUS_LABEL = /\bstatus\b/i;
+var _EM_POSITION_LABEL = /\b(?:valve|damper)\b/i;
 var _EM_NOT_READING_LABEL = /\b(?:set\s?point|setpt|sp|reset|adjust|limit|alarms?|request|enable|command|cmd|signal|output|config\w*)\b/i;
 function _emEntryKind(entry) {
   var label = String(entry.label || '') + ' ' + String(entry.ashrae36Name || '');
-  if (_EM_NOT_READING_LABEL.test(label)) return '';
+  if (_EM_NOT_READING_LABEL.test(label)) return _EM_POSITION_LABEL.test(entry.label || '') && !_EM_NOT_READING_LABEL.test(entry.label || '') ? 'position' : '';
   if (_EM_READING_LABEL.test(label)) return 'reading';
-  return _EM_STATUS_LABEL.test(label) ? 'status' : '';
+  if (_EM_STATUS_LABEL.test(label)) return 'status';
+  return _EM_POSITION_LABEL.test(label) ? 'position' : '';
 }
 function _emRoleVeto(rawName, entry, tier2b) {
   if (tier2b && _emAlarmLimitVeto(rawName, entry)) return true;
@@ -22083,6 +22128,8 @@ function _emRoleVeto(rawName, entry, tier2b) {
   if (!alarmName && !setpointName && !commandName) return false;
   var kind = _emEntryKind(entry);
   if (kind === 'reading') return setpointName || commandName || _emAlarmLimitVeto(rawName, entry);
+  // A valve or damper position entry ("Heating Coil Valve") is not a limit: "Preheat Valve Low Limit GPM" is the lowest flow the valve may pass.
+  if (kind === 'position') return alarmName && _emAlarmLimitVeto(rawName, entry);
   return kind === 'status' && commandName;
 }
 
@@ -22699,6 +22746,8 @@ function emValidateUnitOpportunities(equipRow, compliance) {
     var candidates = names.filter(function (nm) {
       var p = emClassifyPoint(nm, raw[nm]);
       var subject = emSubjectForCategory(p, equipRow.category, nm);
+      // 2026-12-04: the name rules of the key (not / need) hold here too: a secondary pump point is not a candidate for the primary pump key.
+      if ((spec.not && spec.not.test(nm)) || (spec.need && !spec.need.test(nm))) return false;
       return !emIsLimitName(nm) && subject && spec.s.indexOf(subject) !== -1 && (!spec.role || spec.role.indexOf(p.role) !== -1) && p.measure !== 'alarm' && p.measure !== 'counter' && p.measure !== 'setpoint' && p.measure !== 'setpointAdjust' && p.measure !== 'request' && (spec.m.indexOf(p.measure) !== -1 || p.measure === 'value');
     });
     if (candidates.length) contradicted.push({ key: miss.categoryKey, label: miss.categoryLabel, candidates: candidates.slice(0, 5) });
@@ -23533,8 +23582,12 @@ var EM_KEY_PARTS = {
   chwdp: { m: ['pressure'], s: ['chwLoop'] },
   chillerStatus: { m: ['status'], s: ['chiller'], not: /\b(?:room|vent\w*|fan|pump|heater|alarm)\b/i },
   chillerEnable: { m: ['enable', 'command'], s: ['chiller'], not: /\b(?:room|vent\w*|fan|pump|heater|alarm)\b/i },
-  pchwpStatus: { m: ['status', 'amps'], s: ['chwPump', 'pump'] },
-  pchwpEnable: { m: ['enable'], s: ['chwPump', 'pump'] },
+  // 2026-12-04: a secondary pump point is the secondary key's, never the primary key's (a name that says secondary or schwp), and a secondary key needs that word.
+  pchwpStatus: { m: ['status', 'amps'], s: ['chwPump', 'pump'], not: /\bsecondary\b|\bschwp\b/i },
+  pchwpEnable: { m: ['enable'], s: ['chwPump', 'pump'], not: /\bsecondary\b|\bschwp\b/i },
+  schwpStatus: { m: ['status', 'amps'], s: ['chwPump', 'pump'], need: /\bsecondary\b/i },
+  schwpEnable: { m: ['enable'], s: ['chwPump', 'pump'], need: /\bsecondary\b/i },
+  schwpSpeed: { m: ['speed'], s: ['chwPump', 'pump'], need: /\bsecondary\b/i },
   enable: { m: ['enable'], s: ['unit'] },
   // prefer: when several raw points match, the first one whose name fits this pattern is taken (supply before return).
   dhwTemp: { m: ['temperature'], s: ['dhwWater', 'dhwHeater', 'dhwMixingValve', 'dhwPump'], prefer: /supply|\bsup\b|\bsupp\b|discharge/i, not: /dew ?point|wet ?bulb|enthalpy|humidity|\boa|outdoor|outside/i },
@@ -23555,12 +23608,15 @@ function emStripObjectType(name) {
 // A pressure point is the loop differential pressure of a water plant only with a water or loop word, or as a bare "Differential Pressure".
 var EM_LOOP_PRESSURE_WORD = /\b(?:loop|water|hw|chw|hws|chws|header|system)\b/i;
 var EM_BARE_DIFF_PRESSURE = /^(?:differential pressure|diff\.? pressure|delta p)$/i;
+var _EM_SYSTEM_SUPPLY_NAME = /^\s*system\s+supply(?:\s+temp(?:erature)?)?\s*(?:ANI|AV)?\s*$/i;
 function emSubjectForCategory(parts, category, name) {
   var subject = parts.subject;
   var bare = !EM_OTHER_SUBJECT_WORDS.test(String(name || ''));
   if (category === 'hwp' || category === 'chwp') {
     var water = category === 'hwp' ? 'hw' : 'chw';
     if (subject === 'supplyAir' && bare) return water + 'Supply';
+    // 2026-12-04: the system supply point of a chilled water plant is the chilled water supply temperature, not the hot water supply (the ^system supply rule is for hot water).
+    if (category === 'chwp' && subject === 'hwSupply' && _EM_SYSTEM_SUPPLY_NAME.test(String(name || ''))) return 'chwSupply';
     if (subject === 'returnAir' && bare) return water + 'Return';
     if (parts.measure === 'pressure' && (!subject || subject === 'ductStatic')) {
       var stripped = emStripObjectType(name);

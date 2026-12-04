@@ -157,5 +157,64 @@ check(key('Chilled Water Set Point', 'chwp') === 'chwSetpoint', '4: "Chilled Wat
 check(col('Zone Cooling Setpoint', 'vav') === 'zoneCoolSetpoint', '4: a zone cooling setpoint still maps to its setpoint column');
 check(key('Supply Air Temperature', 'rtu') === 'sat' && key('Duct Static Pressure', 'ahu') === 'dsp', '4: the readings still map to sat and dsp');
 
+// ---- 6. second round (2026-12-04): names that were unmapped or on the wrong key ----
+check(key('System Supply', 'chwp') === 'chwst', '6.1: "System Supply" on a chilled water plant is chwst');
+check(state('chwp', ['System Supply'], 'chwst') === 'covered', '6.1: a chilled water plant with "System Supply" covers chwst');
+check(key('System Supply', 'hwp') === 'hwst', '6.1: "System Supply" on a hot water plant is still hwst');
+check(key('System Supply Sensor Error', 'chwp') !== 'chwst', '6.1: "System Supply Sensor Error" on a chilled water plant is not chwst');
+check(sandbox.emSubjectForCategory({ measure: 'temperature', subject: 'hwSupply' }, 'chwp', 'System Supply') === 'chwSupply', '6.1: emSubjectForCategory gives chwSupply for System Supply on chwp');
+check(sandbox.emSubjectForCategory({ measure: 'temperature', subject: 'hwSupply' }, 'chwp', 'Hot Water Supply Temperature') === 'hwSupply', '6.1: another hot water name on chwp keeps hwSupply');
+check(key('Boiler 1 Isolation Valve Status', 'hwp') === 'hwIsoValve', '6.2: a boiler isolation valve status on hwp is hwIsoValve');
+check(key('Boiler 1 Status', 'hwp') === 'boilerStatus', '6.2: "Boiler 1 Status" is still boilerStatus');
+check(key('Heating Water Differential Pressure Set Point AV', 'other') !== 'htgSP', '6.3: a heating water differential pressure setpoint is not the zone heating setpoint');
+check(key('Heating Water Differential Pressure Set Point AV', 'vav') !== 'htgSP' && key('Chilled Water Differential Pressure Set Point AV', 'ahu') !== 'coolSP', '6.3: same for vav and the cooling side');
+check(key('Heating Setpoint', 'vav') === 'htgSP', '6.3: "Heating Setpoint" is still htgSP');
+['ahu', 'rtu'].forEach((e) => {
+  check(key('Preheat Valve Low Limit GPM', e) !== 'htgValve' && !scored('Preheat Valve Low Limit GPM', e), '6.4: ' + e + ' "Preheat Valve Low Limit GPM" is not the heating coil valve and not scored');
+  check(key('Cooling Valve Low Limit GPM', e) !== 'clgValve', '6.4: ' + e + ' "Cooling Valve Low Limit GPM" is not the cooling coil valve');
+  check(key('Preheat Valve', e) === 'htgValve', '6.4: ' + e + ' "Preheat Valve" is still the heating coil valve');
+});
+['ct', 'hwp', 'meter', 'power', 'plumbing'].forEach((e) => {
+  check(key('High Meter Demand Level', e) === 'alarm' && !scored('High Meter Demand Level', e), '6.5: ' + e + ' "High Meter Demand Level" is an alarm flag, not Demand Level');
+});
+check(key('Demand Level 1', 'ct') === 'demandLevel', '6.5: "Demand Level 1" is still demandLevel');
+check(key('Cool SpAdj', 'rtu') === 'coolAdj' && key('Heat SpAdj', 'rtu') === 'htgAdj', '6.6: Cool SpAdj and Heat SpAdj on rtu are the setpoint adjust keys');
+check(key('Cool SpAdj', 'ahu') === 'coolAdj' && key('Heat SpAdj', 'ahu') === 'htgAdj', '6.6: same on ahu');
+check(key('Return Humidity', 'ahu') === 'rhReturn' && key('Return Humidity', 'doas') === 'rhReturn', '6.6: "Return Humidity" on ahu and doas is rhReturn');
+check(key('Return Humidity Set Point', 'ahu') !== 'rhReturn', '6.6: a return humidity setpoint is not rhReturn');
+check(key('Occupied Cool SP', 'vav') === 'coolSP' && key('Occupied Heat SP', 'vav') === 'htgSP', '6.6: Occupied Cool SP and Occupied Heat SP on vav are the zone setpoints');
+check(key('Unoccupied Cool SP', 'vav') !== 'coolSP', '6.6: "Unoccupied Cool SP" is not the occupied zone setpoint');
+check(key('Exhaust Air Damper', 'ahu') === 'reliefDamp', '6.6: "Exhaust Air Damper" on ahu is reliefDamp');
+check(key('Exhaust Air Damper Not At Commanded Position', 'ahu') !== 'reliefDamp', '6.6: the not-at-commanded alarm is not reliefDamp');
+['furnace', 'doas', 'rtu', 'ahu'].forEach((e) => {
+  check(col('Air Source Supply', e) === 'airSourceSupplyTemp', '6.6: ' + e + ' "Air Source Supply" is the air source supply temperature column');
+  check(!scored('Air Source Supply', e) || key('Air Source Supply', e) === 'ahuSourceMode', '6.6: ' + e + ' "Air Source Supply" does not count as the unit own supply air temperature');
+});
+check(key('Air Source Supply', 'furnace') !== 'sat' && key('Air Source Supply', 'doas') !== 'sat', '6.6: "Air Source Supply" is never the unit own supply air temperature sat');
+check(key('Local Override Initiated', 'fpb') === 'vavScheduling' && key('Local Override Initiated', 'vav') === 'vavScheduling', '6.7: Local Override Initiated is vavScheduling on fpb and vav');
+check(!scored('Local Override Initiated', 'fpb'), '6.7: Local Override Initiated on fpb is not scored');
+check(key('Outside Air Damper Feedback', 'ahu') !== 'oaDampCmd', '6.8: a damper feedback is not the outside air damper command');
+check(key('Economizer Damper', 'ahu') === 'oaDampCmd', '6.8: "Economizer Damper" is still the outside air damper command');
+
+// ---- 7. secondary chilled water pump points are not primary pump points (2026-12-04) ----
+check(key('Secondary CHW Pump 1 VFD Enable', 'chwp') === 'schwpEnable', '7: "Secondary CHW Pump 1 VFD Enable" is schwpEnable');
+check(key('Secondary CHW Pump 1 VFD Status', 'chwp') === 'schwpStatus', '7: "Secondary CHW Pump 1 VFD Status" is schwpStatus');
+check(key('Secondary CHW Pump 1 Speed', 'chwp') === 'schwpSpeed', '7: "Secondary CHW Pump 1 Speed" is schwpSpeed');
+check(key('Secondary Chilled Water Pump 5 Status', 'chwp') === 'schwpStatus', '7: "Secondary Chilled Water Pump 5 Status" is schwpStatus');
+check(key('Primary Chilled Water Pump 1 Status', 'chwp') === 'pchwpStatus' && key('Chilled Water Pump 1 Enable', 'chwp') === 'pchwpEnable', '7: primary pump names stay pchwpStatus and pchwpEnable');
+check(key('Chilled Water Pump 1 Speed', 'chwp') === 'schwpSpeed', '7: a plain "Chilled Water Pump 1 Speed" stays the pump speed of the differential pressure reset (schwpSpeed): removing it raised a false opportunity');
+const secondaryNames = ['Secondary CHW Pump 1 VFD Enable', 'Secondary CHW Pump 1 VFD Status', 'Secondary CHW Pump 1 Speed'];
+['schwpEnable', 'schwpStatus', 'schwpSpeed'].forEach((k) => check(state('chwp', secondaryNames, k) === 'covered', '7: a plant with secondary pump points covers ' + k));
+check(state('chwp', secondaryNames, 'pchwpStatus') !== 'covered' && state('chwp', secondaryNames, 'pchwpEnable') !== 'covered', '7: secondary pump points do not cover the primary status and enable');
+check(state('chwp', ['Chilled Water Pump 1 Status', 'Chilled Water Pump 1 Enable'], 'schwpStatus') !== 'covered', '7: plain pump names do not cover the secondary status');
+const partsStatus = sandbox.emClassifyPoint('Secondary CHW Pump 1 VFD Status', '1');
+check(sandbox.emPointMatchesKeyParts(partsStatus, sandbox.EM_KEY_PARTS.pchwpStatus, 'Secondary CHW Pump 1 VFD Status', 'chwp') === false, '7: EM_KEY_PARTS pchwpStatus refuses a secondary name');
+check(sandbox.emPointMatchesKeyParts(partsStatus, sandbox.EM_KEY_PARTS.schwpStatus, 'Secondary CHW Pump 1 VFD Status', 'chwp') === true, '7: EM_KEY_PARTS schwpStatus takes a secondary name');
+check(sandbox.emPointMatchesKeyParts(sandbox.emClassifyPoint('Chilled Water Pump 1 Status', '1'), sandbox.EM_KEY_PARTS.schwpStatus, 'Chilled Water Pump 1 Status', 'chwp') === false, '7: EM_KEY_PARTS schwpStatus refuses a plain pump name');
+
+const validatorUnit = unit('chwp', secondaryNames, 'g-validator-secondary');
+const validated = sandbox.emValidateUnitOpportunities(validatorUnit, sandbox.emComputeCompliance(validatorUnit, {}, null));
+check(!validated.contradicted.some((c) => c.key === 'pchwpEnable' || c.key === 'pchwpStatus'), '7: the point check does not offer a secondary pump point as a candidate for the primary pump keys');
+
 console.log('\n' + passed + ' passed, ' + failed + ' failed');
 process.exit(failed ? 1 : 0);
