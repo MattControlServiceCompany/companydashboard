@@ -17503,7 +17503,7 @@ function a36LightingUnits(rows) {
     if (!(has.sched || has.control || has.photo || has.dim || has.override || has.mode)) return;
     // Exterior: an exterior name or location, or a photocell point with no occupancy mode, sensor or override point (a unit that follows daylight only).
     var exterior = A36_LIGHT_EXT_RE.test((r.equipName || '') + ' ' + (r.bacnetLocation || '')) || (has.photo && !(has.mode || has.occSensor || has.override));
-    out.push({ id: r.id, name: r.equipName || 'Unknown', exterior: exterior, has: has });
+    out.push({ id: r.id, name: _a36DetEquipName(r.equipName) || 'Unknown', exterior: exterior, has: has });
   });
   return out;
 }
@@ -18983,13 +18983,23 @@ function _a36ExecSetpointScheduleSentences(d) {
       ? 'the ' + nn.one
       : list.length === nTotal ? 'every ' + nn.one : list.length === 1 ? list[0].lib : rptCount(list.length) + ' of the ' + rptCount(nTotal) + ' ' + nn.many;
   };
+  // The zone terminal units counted in the opportunity tiers include the offline ones, which have no setpoint reading and so are not zones here:
+  // the sentence says so, from the same left-out list as Appendix A (the one offline rule, emIsUnitOffline).
+  var offlineCount = 0;
+  if (sp.length) {
+    var leftOutByLib = _a36SetpointBuildingRows(d).leftOut;
+    Object.keys(leftOutByLib).forEach(function (bn) {
+      offlineCount += leftOutByLib[bn].filter(function (z) { return z.offline; }).length;
+    });
+  }
+  var offlineNote = offlineCount ? ' (' + _a36DetCountWord(offlineCount) + ' terminal unit' + (offlineCount === 1 ? ' is' : 's are') + ' offline and not counted)' : '';
   if (sp.length)
     out.setpoints =
       // Matt 2026-11-18 ("What standard???"; context before the new information): the recommended setpoints first, then where and how many differ.
       (_a36SetpointStandardPhrase(d)
         ? 'Control Service Company recommends zone setpoints of ' + _a36SetpointStandardPhrase(d) + '. '
         : 'The audit compared the setpoints of each zone with the setpoints Control Service Company recommends. ') +
-      'At ' + where(sp) + ', ' + rptCount(sum(sp)) + ' zone' + (sum(sp) === 1 ? ' has' : 's have') + ' setpoints that differ from these.';
+      'At ' + where(sp) + ', ' + rptCount(sum(sp)) + ' zone' + (sum(sp) === 1 ? '' : 's') + offlineNote + (sum(sp) === 1 ? ' has' : ' have') + ' setpoints that differ from these.';
   if (sc.length)
     out.schedules =
       // Matt 2026-11-18: the libraries first, then the units ("At Merriam Plaza Library, 17 of 18 scheduled units run around the clock.").
@@ -23242,7 +23252,7 @@ function _rptA36RecommendedScope(d) {
       var key = names.slice().sort().join('|');
       var ln = L.equip[key];
       if (!ln) {
-        ln = L.equip[key] = { names: names, type: type, install: {}, program: [], fix: [], overrides: [], rowIds: [] };
+        ln = L.equip[key] = { names: names, type: type, install: {}, program: [], fix: [], overrides: [], overrideQty: 0, rowIds: [] };
         L.order.push(key);
       }
       return ln;
@@ -23313,6 +23323,7 @@ function _rptA36RecommendedScope(d) {
         });
       } else if (ovOf(opp.key)) {
         e.overrides.push(opp.key);
+        e.overrideQty += opp.units || 1; // the overrides to remove: the noun follows this quantity
         progAdd('override', opp.units || 1, opp.lib);
       } else if (ln.devices.length) {
         // A device line that also holds control sequence rows (a supply fan speed command that comes with supply air temperature reset) lists
@@ -23396,7 +23407,7 @@ function _rptA36RecommendedScope(d) {
             var nouns = e.overrides.map(function (ok) {
               return A36_SCOPE_OVERRIDE_PLAIN[ok] || _rptA36LowerWords((ovOf(ok) || {}).noun || ok);
             });
-            fixes.unshift('remove the manual override' + (nouns.length > 1 ? 's' : '') + ' on the ' + _a36DetJoin(nouns));
+            fixes.unshift('remove the manual override' + (nouns.length > 1 || e.overrideQty > 1 ? 's' : '') + ' on the ' + _a36DetJoin(nouns));
           }
           if (fixes.length) parts.push({ label: 'Fix', text: _a36DetJoin(fixes) });
           lines.push({ lead: lead, parts: parts, rowIds: e.rowIds });
@@ -25978,6 +25989,10 @@ function _a36DetEquipNameIn(libName) {
 
 function _a36DetEquipName(name, libName) {
   var n = String(name == null ? '' : name).trim();
+  // "[LZ.28] Kid Collection 114": the bracketed id at the start is the BAS point id of the unit, not its name; the text after it prints. A name that
+  // is only bracketed ids stays as stored.
+  var unbracketed = n.replace(/^(?:\[[^\]]*\]\s*)+/, '');
+  if (unbracketed) n = unbracketed;
   // "Hot Water System - NPL" in the chapter of "North Park Library" is "Hot Water System": a last part after a dash that only repeats the
   // library (its name, a word of it or its initials) is the library tag of the BAS name, not part of the unit name.
   if (typeof libName === 'string' && libName) {
@@ -27150,7 +27165,10 @@ function _a36DetPaginate(tokens, budget) {
     return _a36DetShrinkFig(ft, budget - used - (need - figCost));
   }
   function pullBack() {
-    if (chunks.length - chapterFirst >= 2) _a36DetPullBackTail(chunks, budget);
+    if (chunks.length - chapterFirst < 2) return;
+    var before = chunks.length;
+    _a36DetPullBackTail(chunks, budget);
+    if (chunks.length === before) _a36DetBalanceTail(chunks, budget);
   }
   tokens.forEach(function (t, i) {
     if (t.chapterStart && cur.length) {
@@ -27222,6 +27240,42 @@ function _a36DetPullBackTail(chunks, budget) {
   tail.forEach(function (t) {
     prev.push(t);
   });
+}
+
+// A last page that is still mostly empty after the pull-back (the tail does not fit the page before it) takes whole runs from the end of the page
+// before it until the two pages are as even as whole runs allow, so no page holds only a few lines (Matt 2026-12-04: no near-empty pages). Nothing
+// is dropped, shortened or reordered: the runs keep their order, a run (a heading with the text it keeps with) moves whole, and a run with a
+// table row or a figure, or the first run of the chapter, stays where it is.
+var A36_DET_TAIL_FILL = 0.5; // a last page filled less than this share of the budget takes runs from the page before it
+function _a36DetBalanceTail(chunks, budget) {
+  if (chunks.length < 2) return;
+  var tail = chunks[chunks.length - 1];
+  var prev = chunks[chunks.length - 2];
+  if (tail.some(function (t) {
+    return t.tbl;
+  })) return;
+  function sum(list, before) {
+    return list.reduce(function (a, t, i) {
+      return a + _a36DetCost(t, i ? list[i - 1] : before);
+    }, 0);
+  }
+  if (sum(tail, null) >= budget * A36_DET_TAIL_FILL) return;
+  while (prev.length > 1) {
+    var k = prev.length - 1;
+    while (k > 0 && prev[k - 1].keepNext) k--;
+    if (k === 0 || prev[k].chapterStart) return; // the first run of the page stays (a chapter title, photo and overview move as one run)
+    var run = prev.slice(k);
+    if (run.some(function (t) {
+      return t.tbl || t.fig;
+    })) return;
+    var runCost = sum(run, prev[k - 1]);
+    var tailCost = sum(tail, null);
+    var newTail = sum(run.concat(tail), null);
+    // move the run only when it makes the two pages more even and the tail still fits its page
+    if (newTail > budget || tailCost + runCost > sum(prev.slice(0, k), null)) return;
+    chunks[chunks.length - 2] = prev = prev.slice(0, k);
+    tail = chunks[chunks.length - 1] = run.concat(tail);
+  }
 }
 
 // A table part that ends a table and holds fewer than A36_DET_MIN_LAST_ROWS rows takes the missing rows from the end of the part before it,
