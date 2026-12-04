@@ -30,19 +30,31 @@
 // Read-family rules: they are not counted in the badges, but a bill with one of them has a read that may be wrong.
 const REPAIR_READ_RULES = ['read_continuity', 'read_rollback', 'read_usage_mismatch'];
 
-// "MM/DD/YYYY" or "MM-DD-YY" (the extractor's text) -> "YYYY-MM-DD". An ISO date passes through; anything else is returned
-// unchanged. The ONE converter for extracted dates (the duplicate check and the repair both call it).
+// The ONE converter of a bill date text to "YYYY-MM-DD". Callers use it through toIsoDate (lib/date-helpers.js).
+// Contract (tools/test-date-owner-2026-12-03.js):
+//   empty, null, undefined          -> ''
+//   "YYYY-MM-DD" (a real date)      -> unchanged
+//   "M/D/YY", "MM-DD-YYYY" etc.     -> "YYYY-MM-DD" (a 2-digit year is 20YY; "/" or "-" between the parts)
+//   "YYYY/M/D", "YYYY-M-D"          -> "YYYY-MM-DD" (zero padded)
+//   anything else                   -> returned unchanged (the caller keeps its own fallback)
+// The parts are not range checked: "13/45/2026" gives "2026-13-45".
 function _brIsIso(s) {
   return typeof s === 'string' && s.length === 10 && s[4] === '-' && s[7] === '-' && !isNaN(Date.parse(s));
 }
 function extractedDateToISO(d) {
   if (!d) return '';
   if (_brIsIso(d)) return d;
-  let p = String(d).split('/');
-  if (p.length !== 3) p = String(d).split('-');
-  if (p.length !== 3) return d;
-  const yr = p[2].length === 2 ? '20' + p[2] : p[2];
-  return yr + '-' + p[0].padStart(2, '0') + '-' + p[1].padStart(2, '0');
+  const parts = String(d).replace(/-/g, '/').split('/');
+  if (parts.length !== 3 || !parts.every((part) => /^[0-9]+$/.test(part))) return d;
+  const [first, second, third] = parts;
+  if (first.length === 4 && second.length <= 2 && third.length <= 2) {
+    return first + '-' + second.padStart(2, '0') + '-' + third.padStart(2, '0');
+  }
+  if (first.length <= 2 && second.length <= 2 && (third.length === 2 || third.length === 4)) {
+    const yr = third.length === 2 ? '20' + third : third;
+    return yr + '-' + first.padStart(2, '0') + '-' + second.padStart(2, '0');
+  }
+  return d;
 }
 
 // Two periods are the same cycle when BOTH ends are within `tol` days (5 by default).

@@ -4730,18 +4730,8 @@ async function _postExtractionVerify(bills, utilityName, rawText) {
         for (let i = 1; i < sorted.length; i++) {
           const prevEnd = sorted[i - 1].BillingPeriodEnd;
           const curStart = sorted[i].BillingPeriodStart;
-          const toDate = (d) => {
-            if (!d) return null; // guard: undefined date would crash on .split()
-            const p = d.split(/[\/\-]/); // accept both "/" and "-" separators (KGS uses MM-DD-YY)
-            return new Date(
-              (p[2].length === 2 ? '20' + p[2] : p[2]) +
-                '-' +
-                p[0].padStart(2, '0') +
-                '-' +
-                p[1].padStart(2, '0') +
-                'T12:00:00',
-            );
-          };
+          // Noon local of the bill date. The one converter is toIsoDate (lib/date-helpers.js); KGS uses MM-DD-YY.
+          const toDate = (d) => (d ? new Date(toIsoDate(d) + 'T12:00:00') : null);
           const gapDays = Math.round((toDate(curStart) - toDate(prevEnd)) / 86400000);
           if (gapDays > 5) {
             sorted[i]._billing_gap = {
@@ -11235,22 +11225,6 @@ function resolveAllQueueDups(action) {
   );
 }
 
-function updateQueueBatchProj(val) {
-  if (window._pdfQueue) {
-    window._pdfQueue.batchProjId = parseInt(val) || null;
-    renderQueueResults();
-  }
-}
-
-// (#35) Per-bill project override — set bill._projOverride from the row dropdown.
-// Does not re-render the full UI (avoids dropdown flicker); just mutates the bill object.
-function setQueueRowProject(rowIdx, val) {
-  const rows = window._pdfQueueRows;
-  if (!rows || !rows[rowIdx] || !rows[rowIdx].bill) return;
-  const projId = parseInt(val) || null;
-  rows[rowIdx].bill._projOverride = projId;
-}
-
 // ── Destination (Project→Building→Meter) setters — fix b-46a984a0 ──
 // Sets bill._meterOverride, checked BEFORE findMeterMatch in saveQueuedBills so a
 // manual pick always wins over the auto-match (per-bill + per-group variants below;
@@ -11357,46 +11331,6 @@ function openQueueDupModal(rowIdx, flatIdx) {
   window._pdfBillWarnings = allBills.map((b) => ({ warnings: b._warnings || [] }));
 
   openDupModal(flatIdx);
-}
-
-function queueDrillIn(rowIdx) {
-  const row = window._pdfQueueRows && window._pdfQueueRows[rowIdx];
-  if (!row || !row.bill) return;
-  const grid = document.getElementById('extractedFieldsGrid');
-
-  window._pdfQueueDrillIdx = rowIdx;
-
-  // Show the values for the drill-in detail view
-  _pdfSetQueueBusy(false);
-
-  const prevMultiBills = window._pdfMultiBills;
-  const prevMultiIdx = window._pdfMultiIdx;
-  const prevWarnings = window._pdfBillWarnings;
-  window._pdfMultiBills = [row.bill];
-  window._pdfMultiIdx = 0;
-  window._pdfBillWarnings = [{ warnings: row.bill._warnings || [] }];
-
-  // Back button in the left column
-  grid.innerHTML =
-    '<div style="padding:8px 0"><button class="btn btn-ghost btn-sm" ' +
-    'onclick="exitQueueDrillIn()">← Back to results</button>' +
-    ' <span style="font-size:12px;color:var(--text2)">' +
-    _escHtml(row.result.fileName) +
-    (row.bill.BillingPeriodStart ? ' · ' + row.bill.BillingPeriodStart : '') +
-    '</span></div>';
-
-  renderPDFFields(row.bill, row.bill._warnings || []);
-
-  window._pdfMultiBills = prevMultiBills;
-  window._pdfMultiIdx = prevMultiIdx;
-  window._pdfBillWarnings = prevWarnings;
-}
-
-function exitQueueDrillIn() {
-  window._pdfQueueDrillIdx = null;
-  document.getElementById('extractedFieldsHdr').innerHTML = '';
-  document.getElementById('extractedFieldsGrid').innerHTML = '';
-  renderQueueResults();
 }
 
 async function retryQueueFile(resultIdx) {
@@ -12051,15 +11985,6 @@ function _buildDiffFields(extracted, existing) {
   const isGasBill = !isPropaneBill && /gas/i.test(extracted.Commodity || '');
   // For saved (unassigned) bills, fields map 1:1 (same raw keys)
   const isSaved = !existing.start && existing.BillingPeriodStart !== undefined;
-  const toISO = (d) => {
-    if (!d) return '';
-    if (typeof d === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(d)) return d;
-    let p = d.split('/');
-    if (p.length !== 3) p = d.split('-');
-    if (p.length !== 3) return d;
-    const yr = p[2].length === 2 ? '20' + p[2] : p[2];
-    return yr + '-' + p[0].padStart(2, '0') + '-' + p[1].padStart(2, '0');
-  };
   const normVal = (v) => {
     if (v === null || v === undefined || v === '') return '';
     return String(v)
@@ -12161,7 +12086,7 @@ function _buildDiffFields(extracted, existing) {
       // Convert dates: extracted is MM/DD/YYYY, billRow is YYYY-MM-DD
       if (key === 'BillingPeriodStart' || key === 'BillingPeriodEnd') {
         existVal = existVal; // already ISO
-        const newISO = toISO(String(newVal));
+        const newISO = toIsoDate(String(newVal));
         if (normVal(newISO) === normVal(existVal)) continue;
         diffs.push({ key, newVal, existVal, newNorm: newISO, existNorm: existVal });
         continue;
@@ -12240,7 +12165,6 @@ async function _checkDuplicates(bills, statusCb) {
   // The period test, the date converter and the identity test are shared with the stored-bill repair
   // (computations/bill-repair.js): billPeriodClose, extractedDateToISO, matchExtractedToBill.
   const periodClose = billPeriodClose;
-  const toISO = extractedDateToISO;
 
   for (let i = 0; i < bills.length; i++) {
     if (i > 0 && i % 5 === 0) {
@@ -12249,8 +12173,8 @@ async function _checkDuplicates(bills, statusCb) {
     }
     const ext = bills[i];
     const extAcct = norm(ext.AccountNumber);
-    const extStart = toISO(ext.BillingPeriodStart || ext.DeliveryDate);
-    const extEnd = toISO(ext.BillingPeriodEnd || ext.DeliveryDate);
+    const extStart = toIsoDate(ext.BillingPeriodStart || ext.DeliveryDate);
+    const extEnd = toIsoDate(ext.BillingPeriodEnd || ext.DeliveryDate);
     const extMeter = norm(ext.MeterNumber);
     const extComm = (ext.Commodity || '').toLowerCase();
     if (!extAcct && !extStart) continue; // Can't match without identity
@@ -12347,8 +12271,8 @@ async function _checkDuplicates(bills, statusCb) {
     // Search unassigned saved bills
     for (const sb of pdfBills) {
       const sbAcct = norm(sb.AccountNumber);
-      const sbStart = toISO(sb.BillingPeriodStart);
-      const sbEnd = toISO(sb.BillingPeriodEnd);
+      const sbStart = toIsoDate(sb.BillingPeriodStart);
+      const sbEnd = toIsoDate(sb.BillingPeriodEnd);
       const sbMeter = norm(sb.MeterNumber);
       const acctMatch = _acctFuzzyMatch(extAcct, sbAcct);
       const meterMatch = extMeter && sbMeter && extMeter === sbMeter;
@@ -13098,23 +13022,6 @@ async function _viewDupPDF(billIdx) {
   const url = URL.createObjectURL(blob);
   window.open(url, '_blank');
 }
-
-function dumpCurrentBill() {
-  const bill = window._pdfMultiBills && window._pdfMultiBills[window._pdfMultiIdx || 0];
-  if (!bill) {
-    showToast('No bill selected');
-    return;
-  }
-  const json = JSON.stringify(bill, null, 2);
-  localStorage.setItem('_claude_bill_dump', json);
-  localStorage.setItem('_claude_bill_dump_ts', new Date().toISOString());
-  showToast('Bill data dumped for Claude');
-}
-// Auto-dump: keep current bill in localStorage so Claude can read it
-setInterval(() => {
-  const bill = window._pdfMultiBills && window._pdfMultiBills[window._pdfMultiIdx || 0];
-  if (bill) localStorage.setItem('_claude_bill_dump', JSON.stringify(bill));
-}, 2000);
 
 // FIX (ocr-debug-no-autodownload-prod, 2026-09-15; narrowed to Netlify-only
 // 2026-09-15): the AUTOMATIC callers below (queue extraction and single-file
@@ -18971,15 +18878,6 @@ function _syncDupGasTherms(row, extracted) {
 }
 
 async function _applyDupUpdate(billIdx, extracted, dup) {
-  const toISO = (d) => {
-    if (!d) return '';
-    if (typeof d === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(d)) return d;
-    let p = d.split('/');
-    if (p.length !== 3) p = d.split('-');
-    if (p.length !== 3) return d;
-    const yr = p[2].length === 2 ? '20' + p[2] : p[2];
-    return yr + '-' + p[0].padStart(2, '0') + '-' + p[1].padStart(2, '0');
-  };
 
   if (dup.locationType === 'assigned') {
     // Update existing bill on meter
@@ -19121,7 +19019,7 @@ async function _applyDupUpdate(billIdx, extracted, dup) {
       }
       _syncDupGasTherms(existing, extracted);
       // Apply ISO conversion to date fields written via FIELD_MAP
-      if (existing.statementDate) existing.statementDate = toISO(existing.statementDate) || existing.statementDate;
+      if (existing.statementDate) existing.statementDate = toIsoDate(existing.statementDate) || existing.statementDate;
       _copyPageRange();
     } else if (dup.action === 'merge') {
       // Fill only empty fields
@@ -19132,7 +19030,7 @@ async function _applyDupUpdate(billIdx, extracted, dup) {
       }
       if (!_dupHasValue(existing.therms)) _syncDupGasTherms(existing, extracted);
       // Apply ISO conversion to date fields written via FIELD_MAP
-      if (existing.statementDate) existing.statementDate = toISO(existing.statementDate) || existing.statementDate;
+      if (existing.statementDate) existing.statementDate = toIsoDate(existing.statementDate) || existing.statementDate;
       // Page range: only fill if missing, never overwrite a valid existing range
       if (!existing.pdfPageStart && extracted._pageStart) existing.pdfPageStart = extracted._pageStart;
       if (!existing.pdfPageEnd && extracted._pageEnd) existing.pdfPageEnd = extracted._pageEnd;
@@ -21209,16 +21107,7 @@ async function viewSavedPDF(id, pageStart, pageEnd, pdfKey) {
       // meter row's stored values were written when _pageStart wasn't tracked.
       if ((!pageStart || !pageEnd) && Array.isArray(window._pdfMultiBills)) {
         const extMatch = window._pdfMultiBills.find((eb) => {
-          const toISO = (d) => {
-            if (!d) return '';
-            if (typeof d === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(d)) return d;
-            let p = d.split('/');
-            if (p.length !== 3) p = d.split('-');
-            if (p.length !== 3) return d;
-            const yr = p[2].length === 2 ? '20' + p[2] : p[2];
-            return yr + '-' + p[0].padStart(2, '0') + '-' + p[1].padStart(2, '0');
-          };
-          return toISO(eb.BillingPeriodStart) === meterRow.start && toISO(eb.BillingPeriodEnd) === meterRow.end;
+          return toIsoDate(eb.BillingPeriodStart) === meterRow.start && toIsoDate(eb.BillingPeriodEnd) === meterRow.end;
         });
         if (extMatch) {
           console.log('[viewSavedPDF] recovered pages from current extraction', {
