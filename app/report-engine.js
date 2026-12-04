@@ -23869,6 +23869,16 @@ function _rptA36ComplianceScopeInnerHTML(d) {
   var co2Line = co2
     ? optCompliance
       ? ' ' + _rptA36OptionalCo2Line(optCompliance) + '.' +
+        // The library prices that add up to the optional price, as the Recommended scope prints them (2026-12-04: the reader can rebuild the sum).
+        (optCompliance.libs && optCompliance.libs.length
+          ? ' The optional price is the sum of the library prices: ' +
+            _rptA36JoinList(
+              optCompliance.libs.map(function (L) {
+                return _escHtml(L.name) + ' (' + rptCount(L.sensors) + (L.sensors === 1 ? ' sensor' : ' sensors') + (L.price != null ? ', ' + _fmtUSD(L.price) : '') + ')';
+              }),
+            ) +
+            '.'
+          : '') +
         (_rptA36OptionalCo2Sentences(optCompliance, _rptProposalShowSavings(d)).savings ? ' ' + _rptA36OptionalCo2Sentences(optCompliance, _rptProposalShowSavings(d)).savings : '') +
         ' Full Scope includes ' + (co2.qty === 1 ? 'the room CO2 sensor' : 'all ' + rptCount(co2.qty) + ' room CO2 sensors') + '.'
       : ' Compliance does not include the ' + rptCount(co2.qty) + ' carbon dioxide (CO2) ' + (co2.qty === 1 ? 'sensor' : 'sensors') + ' in rooms. Full Scope includes ' + (co2.qty === 1 ? 'it' : 'them') + '.'
