@@ -2508,6 +2508,11 @@ async function siteResetAllMeterTableSettings() {
    site-ui.js delegates to this array and should NOT maintain its own copy.
 */
 var RELEASE_NOTES = [
+  { v: 'v2026.12.04.402', date: '2026-12-04', title: 'Audit Report and Service Proposal: more claims checked against the points',
+    items: [ { type: 'fixed', text: 'Service Proposal: a unit whose room CO2 reading is on its own BAS row ("VRF-02 CO2 Monitoring") is no longer priced for a CO2 sensor. The programming-only line names its point count.' },
+             { type: 'fixed', text: 'Audit Report: a row that names two units ("UH-1 & UH-2") counts as two units in every count and table.' },
+             { type: 'fixed', text: 'Audit Report: terminal units with an airflow control loop are described as modulating their damper; dual-duct units that read one deck airflow say so.' },
+             { type: 'fixed', text: 'Audit Report lighting: "occupancy status points" replaces "occupancy sensor points"; a Demand Level point is no longer called a light level point.' } ] },
   { v: 'v2026.12.03.401', date: '2026-12-03', title: 'Audit Report and Service Proposal claims; live updates; one date reader',
     items: [ { type: 'fixed', text: 'Audit Report and Service Proposal: a unit is never said to lack a device that one of its own points shows (CO2, fan drive, damper, pumps). The CO2 counts of the summary equal the library pages.' },
              { type: 'fixed', text: 'Service Proposal: no internal text in the PDF; each list title names its option; held overrides are priced per unit; the optional room CO2 scope counts sensors and shows the price of each library.' },
