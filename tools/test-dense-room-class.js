@@ -68,4 +68,15 @@ ok('not exempt: Pallets, Ship/Rec, Courier, Central Supply, Mothers Room, Spine,
 assert.strictEqual(spaceType('Penthouse | AHU-1', 'ahu'), null);
 assert.strictEqual(spaceType('Telecom | RTU-1', 'rtu'), null);
 ok('air handlers and rooftop units never classify');
+// 7. a tag-only unit whose floor is the penthouse (the mechanical floor) is a penthouse (2026-12-04); any other floor stays unclassified
+assert.strictEqual(sb.emClassifySpaceType({ category: 'fcu', equipName: 'FCU-1', floor: 'Penthouse' }).spaceType, 'penthouse');
+assert.strictEqual(sb.emClassifySpaceType({ category: 'fcu', equipName: 'FCU-1', floor: 'Level 2' }), null);
+assert.strictEqual(sb.emClassifySpaceType({ category: 'fcu', equipName: 'Meeting Room 2 | FCU-2', floor: 'Penthouse' }), null);
+assert.strictEqual(sb.emClassifySpaceType({ category: 'ahu', equipName: 'AHU-1', floor: 'Penthouse' }), null);
+assert.strictEqual(spaceType('IT 005| FCU-1', 'fcu'), 'networking');
+assert.strictEqual(spaceType('IT Room 12 | VAV-3'), 'networking');
+assert.strictEqual(spaceType('Item Display 4 | VAV-3'), null);
+assert.strictEqual(spaceType('Kit 4 | VAV-3'), null);
+ok('an IT room ("IT 005") is a networking room; "Item", "Kit" are not');
+ok('a tag-only zone unit on the penthouse floor is a penthouse; a room label still decides; air handlers never classify');
 console.log('\n' + n + ' checks passed');

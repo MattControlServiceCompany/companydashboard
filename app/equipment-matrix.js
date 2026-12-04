@@ -14837,7 +14837,8 @@ var EM_SPACE_TYPE_PATTERNS = [
   { spaceType: 'stairwell', re: /\bstair/i },
   { spaceType: 'elevator_lobby', re: /elevator\s*(lobby|vestibule|machine)?/i },
   { spaceType: 'corridor', re: /\bvestibule\b/i }, // after elevator_lobby: "Elevator Vestibule" stays an elevator lobby
-  { spaceType: 'networking', re: /server|\bidf\b|\bmdf\b|data (room|center)|\btelecom\b/i },
+  // "IT 005", "IT Room 12": an IT room is a networking room (2026-12-04; live pull: the only zone labels that start with IT are two IT rooms)
+  { spaceType: 'networking', re: /server|\bidf\b|\bmdf\b|data (room|center)|\btelecom\b|^it(?:\s+room)?\s+\d+[a-z]?\b/i },
   { spaceType: 'secure_cell', re: /\bcell\b|inmate|\bpod\b(?!ium)|housing/i },
 ];
 
@@ -14900,7 +14901,7 @@ function _emSpaceTypeExtractLabel(equipName) {
    caller already has (emComputeCompliance's `flags` param, or emLoadEquipConfigFlags'
    raw stored edits) — passing it lets rule 1 (explicit zoneType tag) win over rule 2
    (name inference) without this function reading storage itself.
-   Returns { spaceType, source: 'flag'|'name', matchedLabel } or null (unclassified). */
+   Returns { spaceType, source: 'flag'|'name'|'floor', matchedLabel } or null (unclassified). */
 function emClassifySpaceType(equipRow, flags) {
   if (!equipRow) return null;
   var f = flags || {};
@@ -14912,6 +14913,8 @@ function emClassifySpaceType(equipRow, flags) {
   if (EM_SPACE_TYPE_NEVER_CLASSIFY_CATS[category]) return null; // ahu/rtu never classify
   if (!EM_SPACE_TYPE_ZONE_TERMINAL_CATS[category]) return null; // zone-terminal only
   var label = _emSpaceTypeExtractLabel(equipRow.equipName);
+  // A unit with no room label whose floor is the penthouse (the mechanical floor) serves the penthouse (2026-12-04: "FCU-1", floor "Penthouse").
+  if (label === null && /^\s*penthouse\s*$/i.test(String(equipRow.floor || ''))) return { spaceType: 'penthouse', source: 'floor', matchedLabel: String(equipRow.floor).trim() };
   if (label === null) return null; // no separator -> unclassified
   // A utility-room pair such as "Electric/Water" names ONE room, so it passes the guard below.
   if (EM_SPACE_TYPE_UTILITY_PAIR_RE.test(label)) {
