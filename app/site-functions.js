@@ -2508,6 +2508,12 @@ async function siteResetAllMeterTableSettings() {
    site-ui.js delegates to this array and should NOT maintain its own copy.
 */
 var RELEASE_NOTES = [
+  { v: 'v2026.12.03.401', date: '2026-12-03', title: 'Audit Report and Service Proposal claims; live updates; one date reader',
+    items: [ { type: 'fixed', text: 'Audit Report and Service Proposal: a unit is never said to lack a device that one of its own points shows (CO2, fan drive, damper, pumps). The CO2 counts of the summary equal the library pages.' },
+             { type: 'fixed', text: 'Service Proposal: no internal text in the PDF; each list title names its option; held overrides are priced per unit; the optional room CO2 scope counts sensors and shows the price of each library.' },
+             { type: 'fixed', text: 'Audit Report: each library chapter starts on a new page.' },
+             { type: 'change', text: 'Changes made by another user now arrive right away (live change notices). The 60-second background check no longer runs.' },
+             { type: 'change', text: 'Bill dates are read by one date reader. Dates such as 2026/1/9 are now read correctly. Numbers do not change.' } ] },
   { v: 'v2026.12.03.400', date: '2026-12-03', title: 'Display fixes; one owner for baseline totals; calendar fix',
     items: [ { type: 'fixed', text: 'Savings Projection no longer stops when the Control Service Company row is hidden.' },
              { type: 'fixed', text: 'Utility Data project panel: propane use and cost now show in each month and in the annual total; the month total cost includes propane.' },
