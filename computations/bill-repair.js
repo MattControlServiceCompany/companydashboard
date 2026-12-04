@@ -22,8 +22,9 @@
      - Nothing is added and nothing is deleted. A PDF page with no row on the meter is reported (repairMissingBillCandidates)
        for the audit log; a duplicate row is reported and marked dup.
      - Every changed field is written to the existing automatic-correction record row._auto_corrected_<field>
-       ({ original, corrected, reason, source: PDF_REREAD_SOURCE, at, page, ruleVersion }); Edit Billing Period shows it
-       through _billChangeHistory (app/utility-data.js), and every edit path drops it (clearReadCorrectionRecords).
+       ({ original, corrected, reason, source: PDF_REREAD_SOURCE, at, page, ruleVersion }); the record marks the value as repaired
+       and every edit path drops it (clearReadCorrectionRecords). The change itself is in the permanent History view of
+       Edit Billing Period (kv_changes, app/change-history.js); the old _billChangeHistory display was removed 2026-12-03.
    The extractor's own mapping is reused: _extractedToBillRowCosts and gasBillSaveTherms (no second field map).
    ══════════════════════════════════════════════════════════════════════════════════════════════ */
 

@@ -500,6 +500,19 @@ const SyncClassification = (() => {
     return canonicalJSON(entry);
   }
 
+  // Utility data (bills, meters, baselines, buildings): the ONE key rule, the ONE record-id rule and the ONE list of derived
+  // meter caches (2026-12-03). Before this, app/db.js, app/restore-merge.js and the change history each held a copy.
+  // The caches are recomputed on load; they never leave the app and never count as a change (app/change-history.js).
+  const DERIVED_METER_FIELDS = ['_savingsCache', '_savingsCacheKey', '_reg', '_savingsByYM', '_unitSavByCalMo'];
+  // en_utility_cust_<id> (live) and en_utility_<digits> (legacy). en_utility_audit_log and the other en_utility_ keys are NOT bill data.
+  function isUtilityDataKey(key) {
+    return typeof key === 'string' && /^en_utility_(cust_.+|\d+)$/.test(key);
+  }
+  // The identity of a record inside a list (building, meter, bill, project, customer): its `id` field.
+  function recordId(item) {
+    return item && item.id;
+  }
+
   /**
    * The ONE list of auth/session keys that never go into a backup file and are never written by a
    * restore: the PER_USER_CH_ENGINE_EXCLUSIONS entries marked neverBackup. Called by siteBackup
@@ -549,6 +562,9 @@ const SyncClassification = (() => {
     isPerUser,
     classify,
     auditEntryId,
+    DERIVED_METER_FIELDS,
+    isUtilityDataKey,
+    recordId,
   };
 })();
 

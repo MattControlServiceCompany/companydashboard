@@ -204,6 +204,13 @@
           "keyFiles": ["app/auto-repair.js", "computations/bill-repair.js", "app/bill-analysis.js (extractBillsFromText)", "tools/gate-auto-repair.js"]
         },
         {
+          "id": "bill-change-history",
+          "name": "Permanent change history of a bill (Edit Billing Period, History)",
+          "description": "After a bill-data write has landed, netlify/functions/kv-sync.js handlePut compares the row it already read with the new value (app/change-history.js buildRows: records matched by id at any depth, derived and _ fields ignored) and inserts one row per change into the append-only table kv_changes with one batch POST (who = verified email, why = the save cause, when = server time). The Edit Billing Period window asks kv-sync GET ?history=<key>&record=<path> through DB.getChangeHistory and draws the rows with the one History view (ChangeHistory.renderHtml): Value when history began (or the added snapshot), then each change in time order. It replaces the old Change history section built from _auto_corrected_/_userCorrected_ fields. A failed insert never fails the save. The table is never trimmed.",
+          "functions": ["handlePut()", "recordChanges()", "handleHistoryGet()", "ChangeHistory.buildRows()", "ChangeHistory.diffChanges()", "ChangeHistory.renderHtml()", "DB.getChangeHistory()", "_billHistoryLoad()", "_billHistoryHtml()"],
+          "keyFiles": ["app/change-history.js", "app/sync-classification.js (isUtilityDataKey, DERIVED_METER_FIELDS, recordId)", "netlify/functions/kv-sync.js", "netlify/db/2026-12-03-kv-changes.sql", "tools/gate-single-change-rule.js", "tools/gate-bill-change-history.js", "tools/test-bill-history-dom.js", "test-kv-sync-history.js"]
+        },
+        {
           "id": "version-update-swap",
           "name": "Update to a new version by frame swap (no reload)",
           "description": "energy-department.html opened as the top window over http(s) is a shell: one full-window frame that runs the app (inline script at the first line of the file). A new version is swapped in by starting a second frame behind the first and removing the first when the second has drawn the saved page. The top window never navigates. file:// pages, frames and browser automation (unless ?shell=1) start the app directly.",

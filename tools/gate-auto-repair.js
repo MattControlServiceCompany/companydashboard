@@ -69,9 +69,6 @@ function makeRepairContext(repairSrc) {
   vm.runInContext(
     [
       "function _billSchemaFor(){ return [{key:'kwh',label:'kWh Consumed',type:'number',pdfKey:'kWhConsumed'},{key:'totalCost',label:'Total Cost',type:'currency',pdfKey:'TotalCurrentCharges'}]; }",
-      grab(ud, /const _READ_CORRECTION_LABELS[^\n]*\n/),
-      grab(ud, /function _readCorrectionRecords[\s\S]*?\n\}\n/),
-      grab(ud, /function _billChangeHistory\([\s\S]*?\n\}\n/),
     ].join('\n'),
     ctx,
   );
@@ -467,13 +464,8 @@ function misreadMeter() {
   });
   if (!changedFields) fail('7', 'the fixture changed nothing: the check is not exercised');
   const row = m.bills[2];
-  const shown = call('_billChangeHistory', row, 'Electric');
-  if (!shown.some((h) => /Re-read from the PDF/.test(h.note) && String(h.corrected) === String(row.readDifference) && h.label === 'Read Difference'))
-    fail('7', 'Edit Billing Period history does not show the re-read: ' + JSON.stringify(shown));
-  const edited = clone(row);
-  edited.readDifference = '55.0000';
-  if (call('_billChangeHistory', edited, 'Electric').some((h) => /Re-read from the PDF/.test(h.note) && h.label === 'Read Difference'))
-    fail('7', 'an edited value still shows the old repair');
+  // The old Edit Billing Period display of these records (_billChangeHistory) was removed 2026-12-03: the permanent History view
+  // (kv_changes) shows the change itself. The record stays on the bill as the "this value was repaired" marker.
   call('clearReadCorrectionRecords', row, ['readDifference']);
   if (row._auto_corrected_readDifference) fail('7', 'editing the field did not clear its record');
   if (!row._auto_corrected_kwh) fail('7', 'editing one field cleared the record of another');

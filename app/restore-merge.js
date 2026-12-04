@@ -179,7 +179,7 @@ const RestoreMerge = (() => {
     return { changed, added, lost };
   }
 
-  const ID = (r) => r.id;
+  const ID = (r) => SC.recordId(r); // the one id rule (sync-classification.js); SC is set a few lines below, before any call
   // Calendar event: a string date (the {events:[...]} wrapper has none).
   const dcId = (r) =>
     typeof r.date !== 'string' || !r.date
@@ -232,7 +232,7 @@ const RestoreMerge = (() => {
       };
     if (key === 'en_dc_events')
       return { kind: 'records', path: ['events'], idOf: dcId, name: (r) => str(r.name) + ' ' + str(r.date) };
-    if (/^en_utility_(cust_.+|\d+)$/.test(key)) {
+    if (SC.isUtilityDataKey(key)) {
       return {
         kind: 'records',
         path: ['buildings', 'meters', 'bills'],

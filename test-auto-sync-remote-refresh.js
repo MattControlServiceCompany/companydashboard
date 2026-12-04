@@ -262,6 +262,13 @@ const proj = (name) => ({
     ok(race.same, 'race: the old record is the current list record');
     // 2e. a refresh writes nothing to the store, even when old data would run a migration
     const writes = await page.evaluate(() => {
+      // History rows come from a PUT only (kv-sync inserts them); a refresh from a notice must send none (item 3ce20579).
+      window.__fetchLog = [];
+      const realFetch = window.fetch;
+      window.fetch = function (u, o) {
+        window.__fetchLog.push({ url: String(u), method: (o && o.method) || 'GET' });
+        return realFetch.apply(this, arguments);
+      };
       let n = 0;
       const dbSet = DB.set;
       const dbRemove = DB.remove;
@@ -286,6 +293,8 @@ const proj = (name) => ({
     ok(writes.n === 0 && !writes.migrated && writes.combinedKept, 'refresh wrote nothing and ran no migration: ' + JSON.stringify(writes));
     await remote('Race Remote Name');
     await page.waitForTimeout(500);
+    const refreshRequests = await page.evaluate(() => window.__fetchLog.filter((x) => x.method !== 'GET' || /kv_changes|history=/.test(x.url)));
+    ok(refreshRequests.length === 0, 'a refresh from a remote change sent no PUT and no history request: ' + JSON.stringify(refreshRequests));
     const pol = await page.evaluate(() => {
       const fresh = JSON.parse('{"__proto__":{"polluted":true},"constructor":{"prototype":{"polluted2":true}},"a":1,"list":[{"id":1,"__proto__":{"polluted3":true}}]}');
       const out = chReconcile({ a: 0, b: 2 }, fresh);

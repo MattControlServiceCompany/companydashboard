@@ -330,6 +330,15 @@ var FLOWS = [
     ]
   },
   {
+    id: 'bill-change-history', name: 'Edit Billing Period: permanent change history of a bill', desc: 'Every saved change of a bill is recorded by the server (who, when, field, old value, new value) in an append-only table that is never trimmed. The Edit Billing Period window shows it: Value when history began (or the added snapshot) first, then each change in time order.',
+    path: ['user','energy','ls'],
+    steps: [
+      { from:'energy', to:'energy', label:'A save PUTs the key; kv-sync compares the stored row with the new value after the write lands', detail:'netlify/functions/kv-sync.js handlePut, recordChanges; app/change-history.js buildRows (records by id, derived and _ fields ignored). One batch insert into kv_changes, none when nothing changed. A failed insert is logged and never fails the save.' },
+      { from:'energy', to:'energy', label:'Opening Edit Billing Period for a saved bill asks for its rows', detail:'openBillModal -> _billHistoryLoad -> DB.getChangeHistory -> GET kv-sync ?history=<key>&record=buildings/<id>/meters/<id>/bills/<id>. One request per open.' },
+      { from:'energy', to:'ls', label:'The one History view draws the rows', detail:'ChangeHistory.renderHtml: Value when history began (or the added snapshot), then each change with user and time. All text escaped. Writes nothing.' }
+    ]
+  },
+  {
     id: 'project-calendar-feed', name: 'Project page, Calendar tab: calendar feed and what changed', desc: 'The Calendar feed panel shows the saved copy of the district calendar feed and what changed since the last sync. Opening the page or tab makes no call. Only the Sync button calls the calendar-fetch function. A change is a different title, start, end, all-day flag or location; only events inside the overlap of the old and new sync windows count as added or removed.',
     path: ['user','energy','ls'],
     steps: [

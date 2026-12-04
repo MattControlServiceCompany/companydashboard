@@ -920,9 +920,10 @@ const DB = (() => {
   // Derived per-meter caches: getMeterSavings()/getNormRows() recompute them on load and write
   // them back onto the live meter objects, which are the same objects held in _cache. They must
   // never leave the app (backup export, server push). ONE list, ONE function (9914423a).
-  const DERIVED_METER_FIELDS = ['_savingsCache', '_savingsCacheKey', '_reg', '_savingsByYM', '_unitSavByCalMo'];
+  // The list and the key rule live in app/sync-classification.js (2026-12-03: the change history needs them on the server too).
+  const DERIVED_METER_FIELDS = window.SyncClassification.DERIVED_METER_FIELDS;
   function _isUtilityKey(key) {
-    return /^en_utility_(cust_.+|\d+)$/.test(key);
+    return window.SyncClassification.isUtilityDataKey(key);
   }
   // Returns `value` unchanged unless it is utility data holding derived caches; then returns a
   // copy with them removed (never mutates the live objects). Strings holding JSON are left alone.
@@ -990,9 +991,8 @@ const DB = (() => {
     const bodyObj = isTombstone
       ? { key: wireKey, deleted: true, baseVersion, cause }
       : { key: wireKey, value: stripDerivedCaches(key, payload.value), baseVersion, cause };
-    // The later-save-wins path (_saveOverServer) sets this so kv-sync.js snapshots the row being replaced into
-    // kv_history BEFORE the overwrite lands (kv-sync.js handlePut, explicit
-    // deliberate overwrite only — never set on an ordinary write).
+    // The later-save-wins path (_saveOverServer) sets this flag. kv-sync.js does NOT read it (corrected 2026-12-03): the server
+    // snapshots the replaced row into kv_history on EVERY changing write, flagged or not.
     if (payload.explicitOverwrite === true) bodyObj.explicitOverwrite = true;
     const bodyStr = JSON.stringify(bodyObj);
     // Token and wire key belong to the same identity: both are read before the
@@ -1066,7 +1066,7 @@ const DB = (() => {
   const _bareList = {
     getItems: (v) => (Array.isArray(v) ? v : null),
     setItems: (_v, items) => items,
-    getId: (item) => item && item.id,
+    getId: (item) => window.SyncClassification.recordId(item),
   };
   const UNION_KEY_CONFIG = {
     en_projects: Object.assign({}, _bareList, {
@@ -1106,7 +1106,7 @@ const DB = (() => {
   //   en_bas_acthist_<id>   schedule action history, id 'bash_...' (sched-actions.js); own list so actions never push out imports; same config
   //   en_bas_hist_<id>      BAS schedule import history, id 'bash_...' (bas-schedules.js); same config as en_cal_hist_
   //   en_utility_<id>       { buildings:[{id, meters:[{id, bills:[{id}]}]}] }
-  const _byIdProp = (it) => it && it.id;
+  const _byIdProp = (it) => window.SyncClassification.recordId(it); // the one id rule (sync-classification.js)
   const AUDIT_ENTRY_ID = (it) => window.SyncClassification.auditEntryId(it);
   const MERGE_ONLY_CONFIG = {
     audit: {
@@ -2273,6 +2273,16 @@ const DB = (() => {
     }
     if (!res.ok) throw _httpError('batch GET failed: ' + res.status, res.status);
     return res.json();
+  }
+
+  // The permanent change history of one record (kv_changes, 2026-12-03): the rows kv-sync returns for ?history=<key>&record=<path>,
+  // oldest first. One request per History open. Throws on any failure (the History view shows a plain sentence).
+  async function getChangeHistory(key, recordPath) {
+    const url = KV_SYNC_URL + '?history=' + encodeURIComponent(key) + '&record=' + encodeURIComponent(recordPath);
+    const res = await fetch(url, { method: 'GET', headers: _authHeaders() });
+    if (!res.ok) throw _httpError('change history GET failed: ' + res.status, res.status);
+    const body = await res.json();
+    return Array.isArray(body.rows) ? body.rows : [];
   }
 
   // B4 (2026-10-06): the hydration pull never sends one huge GET. Keys go in
@@ -3848,6 +3858,7 @@ const DB = (() => {
     getAllForExport,
     stripDerivedCaches,
     DERIVED_METER_FIELDS,
+    getChangeHistory,
     isReady,
     isFallback,
     isLoadFailed,
