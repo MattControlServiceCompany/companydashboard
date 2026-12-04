@@ -216,5 +216,24 @@ const validatorUnit = unit('chwp', secondaryNames, 'g-validator-secondary');
 const validated = sandbox.emValidateUnitOpportunities(validatorUnit, sandbox.emComputeCompliance(validatorUnit, {}, null));
 check(!validated.contradicted.some((c) => c.key === 'pchwpEnable' || c.key === 'pchwpStatus'), '7: the point check does not offer a secondary pump point as a candidate for the primary pump keys');
 
+// ---- 8. primary pump keys are not applicable where the points show only a secondary pump (2026-12-04) ----
+function naFor(names, catKey) { return sandbox.emNaEvidence(unit('chwp', names, 'g-na-' + names.join('|') + catKey), 'chwp', catKey, names, null); }
+const onlySecondary = ['Secondary CHW Pump 1 VFD Enable', 'Secondary CHW Pump 1 VFD Status', 'Secondary CHW Pump 1 Speed', 'Pump 1 Position AV', 'CHW Pumps Running Due To AHU Low Limt Trip'];
+['pchwpEnable', 'pchwpStatus'].forEach((k) => {
+  const na = naFor(onlySecondary, k);
+  check(na && na.source === 'noPrimaryPump' && /points? shown/.test(na.reason) && !/has no|no such pump/i.test(na.reason), '8: ' + k + ' is N/A on a plant whose points show only secondary pumps; the reason says what the points show');
+  check(naFor(onlySecondary.concat(['Chilled Water Pump 1 H-O-A']), k) === null, '8: ' + k + ' stays a gap when a plain "Chilled Water Pump 1 H-O-A" is present (a plain pump name is the primary pump)');
+  check(naFor(['Chilled Water Pump 1 Enable', 'Chilled Water Pump 1 Status'], k) === null, '8: ' + k + ' is not N/A on a plant with unnamed pumps only');
+  check(naFor(['Chilled Water Supply Temperature', 'Chiller 1 Status'], k) === null, '8: ' + k + ' is not N/A on a plant with no pump point at all (no positive evidence)');
+  check(naFor(['Primary CHW Pump Status', 'Secondary CHW Pump 1 VFD Status'], k) === null, '8: ' + k + ' stays a gap when a primary pump is named');
+});
+check(state('chwp', onlySecondary, 'pchwpEnable') === 'other', '8: compliance does not list pchwpEnable as missing for the secondary-only plant');
+check(sandbox.emNaEvidence(unit('hwp', onlySecondary, 'g-na-hwp'), 'hwp', 'pchwpEnable', onlySecondary, null) === null, '8: the rule is for chilled water plants only');
+// ---- 9. a PID object, its setpoint or its limit is not the secondary pump speed ----
+['Secondary Pump Speed PID / Input', 'Secondary Pump Speed PID / PID out', 'Secondary Pump Speed PID / Setpoint', 'Secondary Pump Speed Limit PID', 'Secondary Pump Speed Setpoint'].forEach((n) => {
+  ['chwp', 'other'].forEach((e) => check(key(n, e) !== 'schwpSpeed', '9: ' + e + ' "' + n + '" is not schwpSpeed'));
+});
+check(key('Secondary CHW Pump 1 Speed', 'chwp') === 'schwpSpeed' && key('Secondary Chilled Water Pump Speed', 'chwp') === 'schwpSpeed', '9: the real secondary pump speeds still map to schwpSpeed');
+
 console.log('\n' + passed + ' passed, ' + failed + ' failed');
 process.exit(failed ? 1 : 0);

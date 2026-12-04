@@ -21013,6 +21013,7 @@ Object.keys(EM_POINT_CATEGORIES).forEach(function (_ruleType) {
     else if (_ruleDef.key === 'rhReturn') _extraPattern = /^return\s+humidity\s*$/i;
     else if (_ruleDef.key === 'reliefDamp') _extraPattern = /^exhaust\s+air\s+damper\s*$/i;
     else if (_ruleDef.key === 'boilerStatus') _extraGuard = /\bis(?:o|olation)\s+valve\b/i;
+    else if (_ruleDef.key === 'schwpSpeed') _extraGuard = /\bpid\b|\bset\s?point\b|\blimit\b/i; // a PID object, its setpoint or its limit is not the pump speed
     else if (_ruleDef.key === 'freezeStat') _extraGuard = /\bgpm\b|\bvalve\b.*\blow.?limit\b/i; // "Preheat Valve Low Limit GPM" is the lowest flow of the valve, not a freeze protection status
     if (_extraPattern) _ruleDef.patterns = (_ruleDef.patterns || []).concat([_extraPattern]);
     if (_extraGuard) _ruleDef.negativeGuards = (_ruleDef.negativeGuards || []).concat([_extraGuard]);
@@ -23362,6 +23363,22 @@ function emIsSecondaryPumpKey(category, catKey) {
   for (var i = 0; i < defs.length; i++) if (defs[i].key === catKey) return defs[i].configFlag === 'hasSecPump';
   return false;
 }
+// True when the point category of the plant is a primary pump point (the category carries the config flag hasPrimary).
+function emIsPrimaryPumpKey(category, catKey) {
+  var defs = (typeof EM_POINT_CATEGORIES !== 'undefined' && EM_POINT_CATEGORIES[category]) || [];
+  for (var i = 0; i < defs.length; i++) if (defs[i].key === catKey) return defs[i].configFlag === 'hasPrimary';
+  return false;
+}
+// True when any point name of a plant names a chilled water pump without a secondary word: "Chilled Water Pump 1 Enable", "CHWP-1 Status", "Primary CHW Pump".
+// A plain pump name is the primary pump. A name that only says "Pump 1" or "CHW Pumps Running ..." names no chilled water pump by number, so it shows nothing.
+function emShowsPrimaryPump(pointNames) {
+  for (var i = 0; i < pointNames.length; i++) {
+    var pointName = pointNames[i];
+    if (/\b(?:secondary|schwp|shwp|distribution|sec)\b/i.test(pointName)) continue;
+    if (/\b(?:chilled[\s-]?water|chw|chwp|pchwp)[\s-]*pump[\s-]*\d|\bpchwp\b|\bchwp[\s-]*\d|\bprimary\b.*\bpump\b/i.test(pointName)) return true;
+  }
+  return false;
+}
 // True when any point name of a plant names a secondary (or distribution) pump.
 function emShowsSecondaryPump(pointNames) {
   for (var i = 0; i < pointNames.length; i++) if (/\b(?:secondary|schwp|shwp|distribution|sec)\b/i.test(pointNames[i])) return true;
@@ -23436,6 +23453,11 @@ function emNaEvidence(equipRow, category, catKey, rawNames, coilEv) {
     // reason says what the points show, never that the plant has no such pump. No sequence uses this source (not in EM_NA_SATISFIES_SEQUENCE).
     why = 'no secondary pump point shown on this plant';
     source = 'noSecPump';
+  } else if (category === 'chwp' && emIsPrimaryPumpKey(category, catKey) && emShowsSecondaryPump(rawNames) && !emShowsPrimaryPump(rawNames)) {
+    // The mirror rule (2026-12-04): a plant whose points show a secondary pump and no primary pump point (a plain "Chilled Water Pump 1 Enable" is the
+    // primary pump) has no primary pump gap to report. The reason says what the points show. No sequence uses this source.
+    why = 'no primary pump point shown on this plant';
+    source = 'noPrimaryPump';
   }
   return why ? { reason: why, source: source } : null;
 }
