@@ -169,7 +169,7 @@ const RE = fs.readFileSync(path.join(ROOT, 'app', 'report-engine.js'), 'utf8');
     const blk = await page.evaluate(() => SEQUENCE_BLOCKING_SENSORS.hwp_pump_dp_reset);
     ok(blk.indexOf('hwPumpSpeed') > -1, 'R4. the pump speed point blocks the sequence: ' + blk);
     const pf = (lib) => out.r4.findings.filter((f) => f.lib === lib && (f.key === 'hwp_pump_dp_reset' || f.key === 'hwPumpSpeed'));
-    const drvText = (f) => /no variable frequency drive on (its|their) pumps/.test(f.head);
+    const drvText = (f) => /no pump speed point/.test(f.head);
     ok(pf('Delta Hall').length > 0 && pf('Delta Hall').every(drvText), 'R4. a plant row with two pumps: the heading says the pumps have no drive: ' + pf('Delta Hall').map((f) => f.head));
     ok(pf('Alpha Hall').length > 0 && pf('Alpha Hall').every(drvText), 'R4. the no-drive plant: the heading says the pumps have no drive: ' + pf('Alpha Hall').map((f) => f.head));
     ok(pf('Beta Hall').length > 0 && pf('Beta Hall').every((f) => !drvText(f)), 'R4. the plant with a drive status point: no drive in the heading: ' + pf('Beta Hall').map((f) => f.head));
