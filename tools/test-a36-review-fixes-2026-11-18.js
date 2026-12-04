@@ -43,21 +43,15 @@ check(!/rptPageASHRAE36Scores|_a36ReadinessSummary/.test(code) && !/ASHRAE 36 Re
   vm.createContext(sb);
   vm.runInContext(fnSrc('_a36DetBody'), sb);
   const tk = (html, o) => Object.assign({ html: html, type: 'block' }, o || {});
-  // chapter A has a starred opportunity, chapter B (starts on the same page) has none
-  let h = sb._a36DetBody([tk('<a1>', { star: true }), tk('<a2>'), tk('<B-title>', { chapterStart: true }), tk('<b1>')], 0);
-  check(h === '<a1><a2>[NOTE]<B-title><b1>', '2. the note follows the last token of the chapter that has the asterisk, before the next chapter title: ' + h);
-  // both chapters have a starred opportunity: one note under each
-  h = sb._a36DetBody([tk('<a1>', { star: true }), tk('<B-title>', { chapterStart: true }), tk('<b1>', { star: true })], 0);
-  check(h === '<a1>[NOTE]<B-title><b1>[NOTE]', '2. a starred chapter after a starred chapter: a note under each: ' + h);
   // one chapter only: the note is at the end of the page
-  h = sb._a36DetBody([tk('<a1>', { star: true }), tk('<a2>')], 0);
+  let h = sb._a36DetBody([tk('<a1>', { star: true }), tk('<a2>')], 0);
   check(h === '<a1><a2>[NOTE]', '2. one chapter: the note is at the end of its list: ' + h);
   // no asterisk on the page: no note
-  h = sb._a36DetBody([tk('<a1>'), tk('<B-title>', { chapterStart: true }), tk('<b1>', { star: true })], 0);
-  check(h === '<a1><B-title><b1>[NOTE]', '2. only the chapter with the asterisk gets the note: ' + h);
+  h = sb._a36DetBody([tk('<a1>'), tk('<a2>')], 0);
+  check(h === '<a1><a2>', '2. no asterisk on the page: no note: ' + h);
   check(!/starNote/.test(fnSrc('_a36DetPages')), '2. _a36DetPages adds no page-end note (one rule: _a36DetBody)');
 }
-// 2b. the paginator reserves the note of the chapter above when the next chapter starts on its page
+// 2b. a chapter always starts on a new page (Matt 2026-11-11), so a note never sits between two chapters of one page
 {
   const sb = {
     A36_STAR_NOTE_H: 24,
@@ -71,8 +65,8 @@ check(!/rptPageASHRAE36Scores|_a36ReadinessSummary/.test(code) && !/ASHRAE 36 Re
   const flow = (star) => [mk('a1', star ? { star: true } : {}), mk('a2'), mk('a3'), mk('b1', { chapterStart: true }), mk('b2'), mk('b3'), mk('b4')];
   const withStar = sb._a36DetPaginate(flow(true), 700);
   const noStar = sb._a36DetPaginate(flow(false), 700);
-  check(noStar[0].length === 7, '2b. without an asterisk the two chapters share one page (' + noStar.map((c) => c.length).join('+') + ')');
-  check(withStar[0].length === 6 && withStar[1].length === 1, '2b. with an asterisk in the chapter above, the note height is reserved on the shared page (' + withStar.map((c) => c.length).join('+') + ')');
+  check(noStar.length === 2 && noStar[0].length === 3 && noStar[1][0].html === 'b1', '2b. without an asterisk chapter B starts on a new page (' + noStar.map((c) => c.length).join('+') + ')');
+  check(withStar.length === 2 && withStar[0].length === 3 && withStar[1][0].html === 'b1', '2b. with an asterisk in the chapter above, chapter B still starts on a new page (' + withStar.map((c) => c.length).join('+') + ')');
 }
 
 // 3. the equipment types add up to the units

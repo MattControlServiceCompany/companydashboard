@@ -27015,9 +27015,7 @@ var A36_DET_TABLE_GAP_H = 10; // px, the bottom margin of every printed table pa
 var A36_DET_MIN_LAST_ROWS = 3; // the last page of a table that runs over several pages holds at least this many rows (no row alone on a page)
 function _a36DetCost(t, prev) {
   var titleH = t.tbl && t.tbl.title ? t.tbl.title.h : 0;
-  // the title of a chapter that follows the starred opportunities of the chapter above on the same page: the footnote of that chapter prints
-  // before it (_a36DetBody), so its height is part of the cost (the reserve of the whole flow is for the footnote of the last chapter)
-  return (t.estH || 20) + (t.noteAbove && prev ? A36_STAR_NOTE_H : 0) + (t.tbl && !(prev && prev.tbl === t.tbl) ? t.tbl.theadH + A36_DET_TABLE_GAP_H + titleH + (t.tbl.noteH || 0) : 0);
+  return (t.estH || 20) + (t.tbl && !(prev && prev.tbl === t.tbl) ? t.tbl.theadH + A36_DET_TABLE_GAP_H + titleH + (t.tbl.noteH || 0) : 0);
 }
 
 // Space of a keepNext run that starts at token i: the tokens i..j (j = the last token of the run; a run of System Descriptions text and
@@ -27038,19 +27036,12 @@ function _a36DetChainEnd(tokens, i, limited) {
 //    (scaled down to fit), or moves to the next page when it cannot fit there at its minimum scale. The figure never comes before its text.
 // A finding figure (no fig.block) keeps its old rule: scaled to fit when that keeps 85 %, else the run moves.
 // 5. A token with chapterStart (the title of a library chapter after the first) ends the chapter before it: its short last page is pulled back
-//    (_a36DetPullBackTail), and when that last page is still filled less than A36_DET_FLOW_FILL (Matt 2026-11-06: no half-empty pages)
-//    the new chapter starts on it, under the findings. Otherwise it starts on a new page. The title, photo and overview move as one run.
+//    (_a36DetPullBackTail), and the new chapter always starts on a new page (Matt 2026-11-11: "new sections should start on a new page";
+//    2026-12-03: this replaces the 2026-11-06 rule that let a chapter start under the findings of the one before). The title, photo and
+//    overview move as one run.
 var A36_DET_FLOW_FILL = 0.7; // rule 3a: a page filled less than this does not send a group to the next page
 function _a36DetPaginate(tokens, budget) {
   var cost = _a36DetCost;
-  var starAbove = false;
-  tokens.forEach(function (t) {
-    if (t.chapterStart) {
-      t.noteAbove = starAbove;
-      starAbove = false;
-    }
-    if (t.star) starAbove = true;
-  });
   var chunks = [];
   var cur = [];
   var used = 0;
@@ -27081,12 +27072,6 @@ function _a36DetPaginate(tokens, budget) {
     if (t.chapterStart && cur.length) {
       flush();
       pullBack();
-      var last = chunks[chunks.length - 1];
-      var lastUsed = _a36DetListCost(last);
-      if (lastUsed < budget * A36_DET_FLOW_FILL) {
-        cur = chunks.pop();
-        used = lastUsed;
-      }
       chapterFirst = chunks.length;
     }
     var j = _a36DetChainEnd(tokens, i, i < splitUntil);
@@ -27182,18 +27167,10 @@ function _a36DetMoveRowsToLastPart(chunks, budget) {
 function _a36DetBody(chunk, chunkIndex) {
   var h = '';
   var i = 0;
-  // The footnote of a chapter opportunity ("* Not an ASHRAE 36 item.") prints directly after the last token of the chapter that has an asterisk on
-  // this page, before the title of the chapter that follows (a chapter ends where the next chapterStart token begins). noteAt = token indexes.
+  // The footnote of a chapter opportunity ("* Not an ASHRAE 36 item.") prints once at the end of the page that shows one. A chapter always
+  // starts on its own page (_a36DetPaginate rule 5), so a page never holds the end of one chapter and the title of the next.
   var noteAt = {};
-  var segStar = false;
-  chunk.forEach(function (tk, k) {
-    if (k && tk.chapterStart) {
-      if (segStar) noteAt[k - 1] = true;
-      segStar = false;
-    }
-    if (tk.star) segStar = true;
-  });
-  if (segStar) noteAt[chunk.length - 1] = true;
+  if (chunk.some(function (tk) { return tk.star; })) noteAt[chunk.length - 1] = true;
   while (i < chunk.length) {
     var from = i;
     var t = chunk[i];
