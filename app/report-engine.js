@@ -22053,8 +22053,9 @@ function _rptA36OptionalCo2Line(o) {
   // sequence, so its optional rows are the sensors and their installation only: the two prices differ for that reason (Matt 2026-11-19).
   // The optional scope holds only the meeting and program rooms (dense rooms, emIsDenseOccupancyRoom): the other rooms are not recommended.
   return (
-    'Optional: CO2 ' + (o.qty === 1 ? 'sensor' : 'sensors') + (o.seqQty > 0 ? ' with occupancy-based ventilation' : '') +
-    ' in ' + rptCount(o.qty) + (o.qty === 1 ? ' meeting or program room' : ' meeting and program rooms') +
+    // The count is of sensors (one per zone): a room served by two zones has two (Manager 2026-12-03, Monticello "Conference").
+    'Optional: ' + rptCount(o.qty) + ' CO2 ' + (o.qty === 1 ? 'sensor' : 'sensors') + (o.seqQty > 0 ? ' with occupancy-based ventilation' : '') +
+    (o.qty === 1 ? ' in a meeting or program room' : ' in meeting and program rooms') +
     (o.seqQty > 0 ? '' : ' (sensors only)') + ': +' + _fmtUSD(o.price)
   );
 }
@@ -22083,7 +22084,7 @@ function _rptA36OptionalCo2Sentences(o, showSavings) {
   }
   if (o.otherQty > 0) {
     out.other =
-      'Not recommended: CO2 sensors in the other ' + rptCount(o.otherQty) + (o.otherQty === 1 ? ' room' : ' rooms') +
+      'Not recommended: the other ' + rptCount(o.otherQty) + ' room CO2 ' + (o.otherQty === 1 ? 'sensor' : 'sensors') +
       ' (public floor areas, offices, study rooms, back-of-house rooms).' + (showSavings ? ' Their estimated energy savings do not repay the cost.' : '');
   }
   return out;
@@ -22507,7 +22508,7 @@ function rptPageASHRAE36ProposalCover(n, d) {
       var _optQty = (_optR.recommended || _optR.compliance).qty;
       // The options that offer the optional scope are the options the Cost Summary prices it under (the same _optR).
       var _optNames = [_optR.recommended ? 'Recommended' : '', _optR.compliance ? 'Compliance' : ''].filter(Boolean);
-      findingsPara += ' ' + _optNames.join(' and ') + ' can add the sensors for ' + rptCount(_optQty) + (_optQty === 1 ? ' meeting or program room' : ' meeting and program rooms') + ' as an optional scope, priced in the table below.';
+      findingsPara += ' ' + _optNames.join(' and ') + ' can add ' + rptCount(_optQty) + ' CO2 ' + (_optQty === 1 ? 'sensor in a meeting or program room' : 'sensors in meeting and program rooms') + ' as an optional scope, priced in the table below.';
     } else {
       findingsPara += ' Recommended and Compliance do not.';
     }
@@ -23474,7 +23475,7 @@ function _rptA36ScopeTokens(d) {
         })
         .join(', ');
       return (
-        '<li style="margin-bottom:2px"><strong>' + _escHtml(L.name) + ':</strong> ' + rptCount(L.sensors) + (L.sensors === 1 ? ' room' : ' rooms') +
+        '<li style="margin-bottom:2px"><strong>' + _escHtml(L.name) + ':</strong> ' + rptCount(L.sensors) + (L.sensors === 1 ? ' sensor' : ' sensors') +
         (roomList ? ' (' + _escHtml(roomList) + ')' : '') + (L.price != null ? ': ' + _fmtUSD(L.price) : '') + '.</li>'
       );
     });
