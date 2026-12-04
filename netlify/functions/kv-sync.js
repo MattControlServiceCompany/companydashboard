@@ -4,6 +4,7 @@
 // GET  ?manifest=1                         -> [{key, version, hash, deleted}] for every row (tiny)
 // GET  ?keys=a,b,c                         -> [{key, value, version, deleted}] for the given keys
 // GET  ?key=<key>                          -> current row or 404
+// GET  ?history=<key>&record=<path>         -> {rows} the permanent change history of one record (kv_changes)
 // PUT  {key, value, baseVersion}           -> atomic conditional write
 // PUT  {key, deleted:true, baseVersion}    -> atomic conditional tombstone (no `value`)
 //
@@ -40,6 +41,12 @@
 // snapshot fails the PUT is refused. Retention (per key, size-aware, and max
 // age) keeps the free-tier DB bounded - see the constants below (finding F10).
 //
+// kv_changes (2026-12-03, backlog item 3ce20579): the permanent, append-only change history. After a write has landed, handlePut
+// compares the row it already read (beforeRow) with the new value and inserts one row per changed field (who, when, field, old,
+// new) with ONE batch POST; none when nothing counts changed. Never trimmed: enforceHistoryRetention touches kv_history only. A
+// failed insert is logged and never fails the write. GET ?history=<key>&record=<path> returns the rows. V1 tracks the utility
+// data keys (app/change-history.js owns the rules).
+//
 // gzip: large PUT bodies arrive as {"gz": base64(gzip(JSON))} (see getRawBody).
 // The largest real kv value (an equipment-matrix key) is ~9MB raw, over
 // Netlify's ~6MB synchronous-Function body cap; gzip brings that value to
@@ -73,6 +80,7 @@
 const zlib = require('zlib');
 const { verifyAuth, AuthError, getHeader } = require('../lib/auth');
 const { canonicalJSON, sha256Hex } = require('../lib/kv-hash'); // the one hash (also used by scripts/calendar-daily-sync.js)
+const ChangeHistory = require('../../app/change-history.js'); // the one "what changed" rule (also the browser view)
 
 const SUPABASE_URL = process.env.SUPABASE_URL;
 const SUPABASE_SECRET_KEY = process.env.SUPABASE_SECRET_KEY;
@@ -124,6 +132,7 @@ exports.handler = async (event) => {
       const qs = event.queryStringParameters || {};
       if (qs.manifest !== undefined) return await handleManifest();
       if (qs.keys !== undefined) return await handleBatchGet(qs.keys);
+      if (qs.history !== undefined) return await handleHistoryGet(qs.history, qs.record);
       const key = qs.key;
       if (!key) return respond(400, { error: 'Missing ?key=, ?keys=, or ?manifest=1' });
       const row = await fetchRow(key);
@@ -158,9 +167,11 @@ exports.handler = async (event) => {
 // column. kv_history.updated_by gets the same text from snapshotHistory. Readers that need the account alone
 // (GET and the 409 body) use splitWriter, so the page still sees a plain account in `updatedBy`.
 const WRITER_SEP = ' · ';
+function causeText(cause) {
+  return (typeof cause === 'string' ? cause.replace(/\s+/g, ' ').trim().slice(0, 160) : '') || 'unknown (old page)';
+}
 function joinWriter(account, cause) {
-  const c = (typeof cause === 'string' ? cause.replace(/\s+/g, ' ').trim().slice(0, 160) : '') || 'unknown (old page)';
-  return account + WRITER_SEP + c;
+  return account + WRITER_SEP + causeText(cause);
 }
 function splitWriter(stored) {
   const text = typeof stored === 'string' ? stored : '';
@@ -202,6 +213,7 @@ async function handlePut(event, updatedBy) {
       ]),
     });
     if (insertRes.status === 201) {
+      await recordChanges({ key, version: 1, kind: 'created', changedBy: updatedBy, source: causeText(body.cause) });
       await broadcastChange(key, 1, false);
       return respond(200, { version: 1, hash, deleted: false });
     }
@@ -274,6 +286,20 @@ async function handlePut(event, updatedBy) {
   if (Array.isArray(patched) && patched.length === 1) {
     // Trim only when this request inserted a history row (each call costs compute).
     if (snapshotInserted) await enforceHistoryRetention(beforeRow.key, beforeRow);
+    // Change history: only when the pre-image is the version this write replaced (the CAS above guarantees it) and the value
+    // really changed. Before the change notice, so a tab that reacts to the notice finds the rows.
+    if (beforeRow && Number(beforeRow.version) === Number(baseVersion)) {
+      await recordChanges({
+        key,
+        version: baseVersion + 1,
+        kind: isTombstone ? 'deleted' : 'write',
+        oldValue: beforeRow.value,
+        newValue: value,
+        skip: isTombstone ? !!beforeRow.deleted : (beforeRow.hash || sha256Hex(canonicalJSON(beforeRow.value))) === newHash,
+        changedBy: updatedBy,
+        source: causeText(body.cause),
+      });
+    }
     await broadcastChange(key, baseVersion + 1, !!isTombstone);
     return respond(200, { version: baseVersion + 1, hash: newHash, deleted: !!isTombstone });
   }
@@ -283,6 +309,43 @@ async function handlePut(event, updatedBy) {
   // conflict-modal wording on the client (integration #1).
   const current = await fetchRow(key);
   return respond(409, { conflict: true, current: rowToConflict(current) });
+}
+
+// --- kv_changes: the permanent change history (2026-12-03) ----------------------------------------------------------------
+// ONE batch POST per write that has changes, none otherwise. Never DELETE or PATCH here: the table is append-only and the
+// kv_history trim below never touches it. If the insert fails the write has already landed, so it stays: the error is logged with
+// key and version, and the missing version (kv.version rises by 1 on every write) shows the gap.
+async function recordChanges({ key, version, kind, oldValue, newValue, skip, changedBy, source }) {
+  try {
+    if (skip || !ChangeHistory.isTrackedKey(key)) return;
+    const rows = ChangeHistory.buildRows({ key, version, kind, oldValue, newValue, changedBy, source });
+    if (!rows.length) return;
+    const res = await fetch(`${SUPABASE_URL}/rest/v1/kv_changes`, {
+      method: 'POST',
+      headers: pgHeaders({ Prefer: 'return=minimal' }),
+      body: JSON.stringify(rows),
+    });
+    if (!res.ok) console.error('[kv-sync] change history insert failed:', res.status, 'key', key, 'version', version);
+  } catch (err) {
+    console.error('[kv-sync] change history error:', err && err.message, 'key', key, 'version', version);
+  }
+}
+
+// GET ?history=<key>&record=<path>: the rows of one record, oldest first. Same auth gate as every other request.
+const HISTORY_READ_LIMIT = 1000;
+async function handleHistoryGet(key, record) {
+  if (!key || !ChangeHistory.isTrackedKey(key)) return respond(400, { error: 'History is not kept for this key' });
+  if (typeof record !== 'string') return respond(400, { error: 'Missing ?record=' });
+  const res = await fetch(
+    `${SUPABASE_URL}/rest/v1/kv_changes?key=eq.${encodeURIComponent(key)}&record_path=eq.${encodeURIComponent(record)}` +
+      `&select=version,record_path,record_label,op,field,old_value,new_value,changed_by,source,changed_at&order=changed_at.asc,id.asc&limit=${HISTORY_READ_LIMIT}`,
+    { headers: pgHeaders() },
+  );
+  if (!res.ok) {
+    console.error('[kv-sync] history fetch failed:', res.status);
+    return respond(502, { error: 'History fetch failed' });
+  }
+  return respond(200, { rows: await res.json() });
 }
 
 // --- Change notice (Realtime Broadcast, 2026-12-01) -----------------------------------------------------------------

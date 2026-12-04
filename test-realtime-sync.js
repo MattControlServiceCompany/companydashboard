@@ -38,7 +38,8 @@ Module._load = function (req, ...a) {
   return origLoad.call(this, req, ...a);
 };
 const { handler } = require('./netlify/functions/kv-sync.js');
-const db = { kv: [], kv_history: [], nextId: 1 };
+const db = { kv: [], kv_history: [], kv_changes: [], nextId: 1 };
+const order = []; // 'changes' / 'notice' in the order the Function made them (A6)
 const jr = (status, body) => ({ ok: status < 300, status, json: async () => body, text: async () => JSON.stringify(body) });
 const broadcasts = []; // every request to the Realtime REST endpoint
 let broadcastMode = 'ok'; // 'ok' | 'refused' | 'throws' | 'hangs'
@@ -47,6 +48,7 @@ global.fetch = async (url, opts = {}) => {
   const u = new URL(url);
   if (u.pathname === '/realtime/v1/api/broadcast') {
     broadcasts.push({ url: String(url), headers: opts.headers, body: JSON.parse(opts.body) });
+    order.push('notice');
     if (broadcastMode === 'throws') throw new Error('network down');
     if (broadcastMode === 'refused') return jr(500, { error: 'x' });
     if (broadcastMode === 'hangs') {
@@ -70,6 +72,7 @@ global.fetch = async (url, opts = {}) => {
   }
   if (m === 'POST') {
     if (table === 'kv_history' && historyFails) return jr(500, {});
+    if (table === 'kv_changes') order.push('changes');
     const body = JSON.parse(opts.body);
     for (const r of body) {
       if (table === 'kv_history') r.id = db.nextId++;
@@ -325,6 +328,43 @@ const getKey = (k) => handler({ httpMethod: 'GET', headers: { authorization: 'Be
     vm.createContext(sandbox);
     vm.runInContext(fs.readFileSync(path.join(__dirname, 'app', 'version-push.js'), 'utf8'), sandbox);
     assert.strictEqual(attached, 1);
+  });
+
+  // Change history (item 3ce20579, 2026-12-03): the notice and the history rows of one write.
+  await t('A6 kv-sync: a bill write inserts its history rows BEFORE the one notice; the notice still has no value; a read sends neither', async () => {
+    const bill = (kwh) => ({ buildings: [{ id: 'b1', name: 'B', meters: [{ id: 'm1', bills: [{ id: 'r1', kwh }] }] }] });
+    await put({ key: 'en_utility_cust_rt', value: bill('1'), baseVersion: null, cause: 'c' });
+    order.length = 0;
+    broadcasts.length = 0;
+    const r = await put({ key: 'en_utility_cust_rt', value: bill('2'), baseVersion: 1, cause: 'Utility Data: edit bill' });
+    assert.strictEqual(r.statusCode, 200);
+    assert.deepStrictEqual(order, ['changes', 'notice'], 'rows first, then exactly one notice');
+    assert.deepStrictEqual(Object.keys(broadcasts[0].body.messages[0].payload).sort(), ['deleted', 'key', 'version'], 'no value in the notice');
+    order.length = 0;
+    await getKey('en_utility_cust_rt');
+    assert.deepStrictEqual(order, [], 'a read inserts no row and sends no notice');
+    assert.strictEqual(db.kv_changes.filter((x) => x.key === 'en_utility_cust_rt' && x.version === 2).length, 1);
+  });
+  await t('B6 socket: a notice for a bill key reaches its owner and causes no request at all (no PUT, no history row)', async () => {
+    const L = loadPush();
+    const before = db.kv_changes.length;
+    const spy = [];
+    const realFetch = global.fetch;
+    global.fetch = async (...a) => (spy.push(a), realFetch(...a));
+    try {
+      const notices = [];
+      L.push.start(() => {}, () => {});
+      L.push.subscribeData({ onNotice: (n) => notices.push(n), onJoined() {} });
+      L.sockets[0].open();
+      replyOk(L.sockets[0], dataJoins(L.sockets[0])[0]);
+      L.sockets[0].deliver({ topic: 'realtime:ch-data', event: 'broadcast', payload: { event: 'kv', payload: { key: 'en_utility_cust_rt', version: 3, deleted: false } } });
+      assert.strictEqual(notices.length, 1, 'the owner got the notice');
+    } finally {
+      global.fetch = realFetch;
+    }
+    assert.strictEqual(L.fetchCalls.length, 0, 'the socket module made no request');
+    assert.strictEqual(spy.length, 0, 'nothing reached the Function: no PUT');
+    assert.strictEqual(db.kv_changes.length, before, 'no history row');
   });
 
   // ---------------------------------------------------------------- C. the version swap (report-engine.js)

@@ -412,7 +412,7 @@ function saveUtilityData(pid) {
     const _serialized = JSON.stringify(utilityData[pid]);
     // No snapshot entry (new project) OR content changed — write it. Otherwise skip.
     if (_lastSavedSnapshot[pid] === _serialized) return;
-    sset('en_utility_' + pid, utilityData[pid]);
+    sset(_utilityStorageKey(pid), utilityData[pid]);
     _lastSavedSnapshot[pid] = _serialized;
   });
   if (_dupLines.length) console.info('[duplicate check] ' + _dupLines.join('; ') + ' (nothing merged or deleted)');
@@ -748,6 +748,12 @@ async function clearAuditLog() {
 // allowed to touch utilityData[...] directly outside a one-time migration -- enforced by
 // tools/gate-utility-data-single-accessor.js. `pid` below always means a PROJECT id;
 // `customerId` always means an en_customers id.
+
+// The storage key of one customer's utility data (buildings, meters, bills): en_utility_<customerId>. The page that shows a bill's
+// change history needs the same key (kv_changes is keyed by it).
+function _utilityStorageKey(customerId) {
+  return 'en_utility_' + customerId;
+}
 
 // Resolves a project id to its customer id. Also tolerant of already being handed a
 // customer id (no matching project found) -- several call sites (saveUtilityData,
@@ -3944,56 +3950,6 @@ function resetBillsColumnWidths(mid) {
   if (typeof renderMeterWorkspace === 'function') renderMeterWorkspace();
 }
 
-// Automatic corrections still in effect on a bill: every record _auto_corrected_<field> (written by the read-chain rule,
-// computations/bill-flags.js, and by the PDF re-read, computations/bill-repair.js) whose corrected value is the value now
-// in the cell. The ONE list of automatic changes for the change history in the Edit Billing Period window.
-const _READ_CORRECTION_LABELS = { startRead: 'Start Read', endRead: 'End Read', readDifference: 'Read Difference' };
-function _readCorrectionRecords(row) {
-  return Object.keys(row || {})
-    .filter((k) => k.indexOf('_auto_corrected_') === 0)
-    .map((k) => ({ key: k.slice('_auto_corrected_'.length), rec: row[k] }))
-    .filter((x) => x.rec && typeof x.rec === 'object' && x.rec.original !== undefined && x.rec.corrected !== undefined)
-    .filter((x) => String(x.rec.corrected) === String(row[x.key]))
-    .map((x) => Object.assign(x, { label: _READ_CORRECTION_LABELS[x.key] || '' }));
-}
-// Change history of one bill for the Edit Billing Period window: each automatic correction (_readCorrectionRecords: the
-// read chain and the PDF re-read) and each value a user changed (_userCorrected_<field> or _userCorrected[field]).
-// Returns [{type, label, original, corrected, note}].
-function _billChangeHistory(row, commodity) {
-  const schema = typeof _billSchemaFor === 'function' ? _billSchemaFor(commodity) : [];
-  const entryOf = (f) => schema.find((x) => x.key === f || x.pdfKey === f);
-  const labelOf = (f) => {
-    const e = entryOf(f);
-    return e ? e.label : String(f).replace(/^_+/, '').replace(/([a-z])([A-Z])/g, '$1 $2');
-  };
-  const typeOf = (f) => (entryOf(f) || {}).type || '';
-  const dateOf = (v) => {
-    const d = v ? new Date(v) : null;
-    return d && !isNaN(d) ? d.toISOString().slice(0, 10) : '';
-  };
-  const out = [];
-  _readCorrectionRecords(row).forEach((rc) => {
-    const t = _READ_CORRECTION_LABELS[rc.key] ? 'number' : typeOf(rc.key);
-    out.push({ type: t === 'currency' || t === 'number' ? t : '', label: rc.label || labelOf(rc.key), original: rc.rec.original, corrected: rc.rec.corrected, note: rc.rec.reason || '' });
-  });
-  const seen = {};
-  Object.keys(row).forEach((k) => {
-    const m = /^_userCorrected_(.+)$/.exec(k);
-    const rec = m && row[k];
-    if (!rec || typeof rec !== 'object' || rec.original === undefined || rec.corrected === undefined) return;
-    seen[m[1]] = 1;
-    out.push({ type: typeOf(m[1]), label: labelOf(m[1]), original: rec.original, corrected: rec.corrected, note: dateOf(rec.ts ? Number(rec.ts) : rec.at) });
-  });
-  const uc = row._userCorrected;
-  if (uc && typeof uc === 'object') {
-    Object.keys(uc).forEach((f) => {
-      const rec = uc[f];
-      if (seen[f] || !rec || typeof rec !== 'object' || rec.original === undefined) return;
-      out.push({ type: typeOf(f), label: labelOf(f), original: rec.original, corrected: row[f], note: dateOf(rec.at || rec.ts) });
-    });
-  }
-  return out;
-}
 function renderBillsPane(pane, m, bills, incl) {
   // Show the dock and period strip again in case a batch run hid them
   if (!window._pdfQueue) _pdfSetQueueBusy(false);

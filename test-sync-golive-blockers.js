@@ -47,7 +47,13 @@ function load({ mode, syncHost, fetchImpl, classify }) {
   // Without classify only the audit id rule is provided (db.js always calls it).
   win.SyncClassification = classify
     ? SCreal
-    : { auditEntryId: SCreal.auditEntryId, canonicalJSON: SCreal.canonicalJSON };
+    : {
+        auditEntryId: SCreal.auditEntryId,
+        canonicalJSON: SCreal.canonicalJSON,
+        isUtilityDataKey: SCreal.isUtilityDataKey,
+        recordId: SCreal.recordId,
+        DERIVED_METER_FIELDS: SCreal.DERIVED_METER_FIELDS,
+      };
   const sandbox = {
     window: win,
     document: env ? env.document : { addEventListener() {}, visibilityState: 'visible' },

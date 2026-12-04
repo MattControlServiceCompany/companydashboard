@@ -48,13 +48,13 @@ alter table public.kv enable row level security;
 -- (Deliberately no `create policy` statements — see comment above.)
 
 -- ============================================================
--- kv_history — server-side snapshot-on-explicit-overwrite audit trail
+-- kv_history — whole-value copy of the row a write replaces
 -- (supabase-migration-plan-FINAL-2026-07-19.md §5, finding F10).
--- Written ONLY when a PUT is flagged `explicitOverwrite: true` (the user
--- chose "Overwrite with mine" in the 409 conflict modal) — never on every
--- write. Retention is enforced by kv-sync.js after each insert: at most
--- HISTORY_MAX_PER_KEY (20) rows per key, and nothing older than
--- HISTORY_MAX_AGE_DAYS (30) days, so the free-tier DB stays bounded.
+-- Written by kv-sync.js on EVERY write that changes a row (normal PUT, tombstone, overwrite), BEFORE the update lands
+-- (corrected 2026-12-03: this comment said "only explicit overwrite"; the code never read that flag). Retention is enforced
+-- by kv-sync.js after each insert: at most HISTORY_MAX_PER_KEY (20) rows per key (5 for a value over 1 MB), and nothing older
+-- than HISTORY_MAX_AGE_DAYS (30) days, so the free-tier DB stays bounded. The permanent field-level history is a separate
+-- table, kv_changes (netlify/db/2026-12-03-kv-changes.sql), which this trim never touches.
 -- ============================================================
 create table if not exists public.kv_history (
   id           bigint generated always as identity primary key,
@@ -66,9 +66,8 @@ create table if not exists public.kv_history (
 );
 
 comment on table public.kv_history is
-  'Snapshot of a kv row taken immediately before an explicit conflict-'
-  'resolution overwrite. Not a full write-audit log — scoped and retention-'
-  'capped, see kv-sync.js snapshotHistory()/enforceHistoryRetention().';
+  'Copy of a kv row taken immediately before every write that changes it. A restore safety net, not a '
+  'permanent audit log: retention-capped, see kv-sync.js snapshotHistory()/enforceHistoryRetention().';
 
 create index if not exists kv_history_key_replaced_at_idx
   on public.kv_history (key, replaced_at desc);

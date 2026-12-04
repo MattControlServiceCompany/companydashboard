@@ -2071,22 +2071,46 @@ function _billFmtNumber(v) {
   if (n === null) return v == null ? '' : String(v).trim();
   return n.toLocaleString('en-US', { maximumFractionDigits: 4 });
 }
-// Change history section of the Edit Billing Period window; '' when the bill has no records. Numbers are formatted like the form fields.
-function _billChangeHistoryHtml(row, commodity) {
-  const hist = row ? _billChangeHistory(row, commodity) : [];
-  if (!hist.length) return '';
-  const fmt = (h, v) => (v == null || v === '' ? 'blank' : _escHtml(h.type === 'currency' ? _billFmtCurrency(v) : _billFmtNumber(v)));
-  return (
-    '<div class="ef-section">Change history</div><div style="font-size:12px;color:var(--text)">' +
-    hist
-      .map(
-        (h) =>
-          '<div style="margin-bottom:6px"><b>' + _escHtml(h.label) + '</b>: original value ' + fmt(h, h.original) +
-          ', changed to ' + fmt(h, h.corrected) + (h.note ? '. ' + _escHtml(h.note) : '') + '</div>',
-      )
-      .join('') +
-    '</div>'
-  );
+// Change history section of the Edit Billing Period window (2026-12-03): the permanent field-level history of ONE bill, read from
+// kv_changes through kv-sync (DB.getChangeHistory) and drawn by the one History view (ChangeHistory.renderHtml, app/change-history.js).
+// It replaces the old section built from _auto_corrected_/_userCorrected_ records on the bill row. Numbers are formatted like the form fields.
+function _billHistoryLabel(commodity, field) {
+  const schema = typeof _billSchemaFor === 'function' ? _billSchemaFor(commodity) : [];
+  const entry = schema.find((x) => x.key === field || x.pdfKey === field);
+  return entry ? entry.label : ChangeHistory.READ_CORRECTION_LABELS[field] || String(field).replace(/^_+/, '').replace(/([a-z])([A-Z])/g, '$1 $2');
+}
+function _billHistoryFormat(commodity, field, value) {
+  const schema = typeof _billSchemaFor === 'function' ? _billSchemaFor(commodity) : [];
+  const entry = schema.find((x) => x.key === field || x.pdfKey === field);
+  const type = entry ? entry.type : ChangeHistory.READ_CORRECTION_LABELS[field] ? 'number' : '';
+  if (type === 'currency') return _billFmtCurrency(value);
+  if (type === 'number') return _billFmtNumber(value);
+  return typeof value === 'object' ? JSON.stringify(value) : String(value);
+}
+function _billHistoryHtml(rows, commodity, billRow, loadFailed) {
+  return ChangeHistory.renderHtml(rows, {
+    escape: _escHtml,
+    loadFailed: !!loadFailed,
+    noun: 'bill',
+    corrections: ChangeHistory.correctionRecords(billRow),
+    labelOf: (field) => _billHistoryLabel(commodity, field),
+    formatValue: (field, value) => _billHistoryFormat(commodity, field, value),
+  });
+}
+// Fills <div id="billHistoryBody"> for the bill at recordPath. Never throws: a failed read shows a plain sentence.
+async function _billHistoryLoad(storageKey, recordPath, commodity, billRow) {
+  const el = document.getElementById('billHistoryBody');
+  if (!el) return;
+  el.dataset.record = recordPath;
+  el.innerHTML = '<div class="ef-section">Change history</div><div style="font-size:12px;color:var(--text2)">Loading change history...</div>';
+  let html;
+  try {
+    html = _billHistoryHtml(await DB.getChangeHistory(storageKey, recordPath), commodity, billRow);
+  } catch (e) {
+    html = _billHistoryHtml([], commodity, billRow, true); // the corrections stored on the bill still show
+  }
+  const now = document.getElementById('billHistoryBody');
+  if (now && now.dataset.record === recordPath) now.innerHTML = html; // the window may have closed or opened another bill
 }
 function _billModalFocus(el) {
   el.value = _billStripCurrency(el.value);
@@ -2473,9 +2497,10 @@ function openBillModal(mid, editRowId) {
   // No hidden inputs (2026-10-05 duplicate-bill-fields audit step 8): the modal shows exactly the
   // BILL_SCHEMA fields and saves exactly those. An edit merges into the existing row
   // (Object.assign in saveBillRow), so a field this modal does not show is never lost.
-  // Change history (bottom of the window): automatic read corrections and values a user changed. Hidden when there are none.
-  body += _billChangeHistoryHtml(row, m.commodity);
+  // Change history (bottom of the window): every recorded change of this bill, with user and time. Only for a bill that exists.
+  if (row) body += '<div id="billHistoryBody"></div>';
   document.getElementById('billModalBody').innerHTML = body;
+  if (row) _billHistoryLoad(_utilityStorageKey(_resolveCustomerId(udSelProjId)), 'buildings/' + b.id + '/meters/' + m.id + '/bills/' + row.id, m.commodity, row);
   // Auto-populate End Date when Start Date changes (only if End Date is empty)
   const _blStartInp = document.getElementById('bl-start');
   const _blEndInp = document.getElementById('bl-end');

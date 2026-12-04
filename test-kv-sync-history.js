@@ -5,35 +5,47 @@ const assert = require('assert');
 const Module = require('module');
 process.env.SUPABASE_URL = 'https://example.invalid';
 process.env.SUPABASE_SECRET_KEY = 'test-key';
-process.env.AUTHORIZED_USERS = 'tester@example.invalid';
+process.env.AUTHORIZED_USERS = 'tester@example.invalid,userb@example.invalid';
+let currentEmail = 'tester@example.invalid'; // the verified email of the next request (the history tests use two users)
 const origLoad = Module._load;
 Module._load = function (req, ...a) {
-  if (req === 'jose') return { jwtVerify: async () => ({ payload: { email: 'tester@example.invalid' } }), createRemoteJWKSet: () => ({}) };
+  if (req === 'jose') return { jwtVerify: async () => ({ payload: { email: currentEmail } }), createRemoteJWKSet: () => ({}) };
   return origLoad.call(this, req, ...a);
 };
 const { handler } = require('./netlify/functions/kv-sync.js');
 
-const db = { kv: [], kv_history: [], nextId: 1 };
+const db = { kv: [], kv_history: [], kv_changes: [], nextId: 1 };
+const calls = []; // every Supabase REST request: { table, method }
+let changesInsertFails = false;
 const jr = (status, body) => ({ ok: status < 300, status, json: async () => body, text: async () => JSON.stringify(body) });
 global.fetch = async (url, opts = {}) => {
   const u = new URL(url);
   if (u.pathname === '/realtime/v1/api/broadcast') return jr(202, {}); // the change notice (test-realtime-sync.js checks it)
   const table = u.pathname.split('/').pop();
   const m = (opts.method || 'GET').toUpperCase();
+  calls.push({ table, method: m });
+  // kv_changes is append-only: any request that is not a read or an insert is a defect (criterion 7).
+  if (table === 'kv_changes' && m !== 'GET' && m !== 'POST') throw new Error('kv_changes is append-only: ' + m);
   const q = (n) => u.searchParams.get(n);
   const eq = (n) => (q(n) || '').replace(/^eq\./, '');
   let rows = db[table];
-  const match = (r) => ['key', 'version'].every((c) => q(c) === null || !/^eq\./.test(q(c)) || String(r[c]) === eq(c));
+  const match = (r) => ['key', 'version', 'record_path'].every((c) => q(c) === null || !/^eq\./.test(q(c)) || String(r[c]) === eq(c));
   if (m === 'GET') {
     let out = rows.filter(match);
+    if (q('order') === 'changed_at.asc,id.asc') out = out.slice().sort((a, b) => a.id - b.id);
     if (q('order') === 'replaced_at.desc') out = out.slice().sort((a, b) => b.replaced_at.localeCompare(a.replaced_at));
     if (q('offset')) out = out.slice(Number(q('offset')));
     if (q('limit')) out = out.slice(0, Number(q('limit')));
     return jr(200, JSON.parse(JSON.stringify(out)));
   }
   if (m === 'POST') {
+    if (table === 'kv_changes' && changesInsertFails) return jr(500, {});
     const body = JSON.parse(opts.body);
-    for (const r of body) { if (table === 'kv_history') r.id = db.nextId++; rows.push(r); }
+    for (const r of body) {
+      if (table === 'kv_history') r.id = db.nextId++;
+      if (table === 'kv_changes') { r.id = db.nextId++; r.changed_at = new Date().toISOString(); }
+      rows.push(r);
+    }
     return jr(201, body);
   }
   if (m === 'PATCH') {
@@ -155,5 +167,233 @@ const hist = (k) => db.kv_history.filter((r) => r.key === k);
     await put({ key: M, value: Object.assign({ n: i }, wide), baseVersion: v });
   }
   assert.strictEqual(hist(M).length, 5, 'multibyte value counted in bytes, keeps 5: ' + hist(M).length);
+
+  // ===================================================================================================================
+  // Permanent change history (kv_changes, 2026-12-03, item 3ce20579). Synthetic bills only.
+  // ===================================================================================================================
+  const ChangeHistory = require('./app/change-history.js');
+  const SyncClassification = require('./app/sync-classification.js');
+  const UK = 'en_utility_cust_1'; // a bill key
+  const bill = (id, extra) => Object.assign({ id, start: '2026-01-01', end: '2026-01-31', kwh: '1000', totalCost: '150.00' }, extra);
+  const util = (bills, meterExtra) => ({ buildings: [{ id: 'b1', name: 'Main', meters: [Object.assign({ id: 'm1', label: 'Meter A', baseline: { start: '2025-01', end: '2025-12' }, bills }, meterExtra)] }] });
+  const BILL1 = 'buildings/b1/meters/m1/bills/r1';
+  const changes = (key) => db.kv_changes.filter((r) => r.key === (key || UK));
+  const verOf = (key) => db.kv.find((x) => x.key === key).version;
+  const save = (key, value, cause, email) => { currentEmail = email || 'tester@example.invalid'; return put({ key, value, baseVersion: verOf(key), cause }); };
+  const check = (name, fn) => { fn(); console.log('PASS ' + name); };
+  const errors = [];
+  const realError = console.error;
+  console.error = (...a) => { errors.push(a.join(' ')); };
+
+  await put({ key: UK, value: util([bill('r1'), bill('r2', { kwh: '2000' })]), baseVersion: null, cause: 'Utility Data: first upload' });
+  check('H0 a new bill key writes one key-created row, no per-record rows', () => {
+    assert.strictEqual(changes().length, 1);
+    assert.strictEqual(changes()[0].op, 'key-created');
+    assert.strictEqual(changes()[0].version, 1);
+  });
+
+  // 1. one field edit = one 'changed' row with every column
+  r = await save(UK, util([bill('r1', { kwh: '1500' }), bill('r2', { kwh: '2000' })]), 'Utility Data: edit bill', 'userb@example.invalid');
+  assert.strictEqual(r.statusCode, 200);
+  check('H1 a bill field edit by user B writes ONE changed row with key, version, path, field, old, new, verified email and cause', () => {
+    const rows = changes().filter((x) => x.op === 'changed');
+    assert.strictEqual(rows.length, 1);
+    assert.deepStrictEqual(
+      { key: rows[0].key, version: rows[0].version, record_path: rows[0].record_path, field: rows[0].field, old_value: rows[0].old_value, new_value: rows[0].new_value, changed_by: rows[0].changed_by, source: rows[0].source },
+      { key: UK, version: 2, record_path: BILL1, field: 'kwh', old_value: '1000', new_value: '1500', changed_by: 'userb@example.invalid', source: 'Utility Data: edit bill' },
+    );
+    assert.strictEqual(rows[0].record_label, '2026-01-01 to 2026-01-31');
+  });
+
+  // 2. same value, derived, "_" fields, stamps, numeric spelling: 0 rows, no POST
+  const baseline = changes().length;
+  const postsBefore = calls.filter((c) => c.table === 'kv_changes' && c.method === 'POST').length;
+  const noisy = util([bill('r1', { kwh: '1500', _flags: ['x'], _chargeParts: [1], updatedAt: 'now', totalCost: '150.0' }), bill('r2', { kwh: 2000 })], { _savingsCache: { a: 1 }, _reg: 5 });
+  await save(UK, util([bill('r1', { kwh: '1500' }), bill('r2', { kwh: '2000' })]), 'x');
+  r = await save(UK, noisy, 'Utility Data: recalc');
+  check('H2 a save that changes only derived, "_" or stamp fields or a number spelling writes 0 rows and makes no insert', () => {
+    assert.strictEqual(r.statusCode, 200);
+    assert.strictEqual(changes().length, baseline);
+    assert.strictEqual(calls.filter((c) => c.table === 'kv_changes' && c.method === 'POST').length, postsBefore);
+  });
+  r = await save(UK, noisy, 'same again');
+  check('H2b saving the identical value again writes 0 rows', () => assert.strictEqual(changes().length, baseline));
+
+  // 3. add and delete a bill
+  r = await save(UK, util([bill('r1', { kwh: '1500' }), bill('r2', { kwh: '2000' }), bill('r3', { kwh: '3000', _flags: ['z'] })]), 'Utility Data: add bill');
+  const addedRows = changes().filter((x) => x.op === 'added');
+  check('H3a adding a bill writes ONE added row with a snapshot (no "_" fields)', () => {
+    assert.strictEqual(addedRows.length, 1);
+    assert.strictEqual(addedRows[0].record_path, 'buildings/b1/meters/m1/bills/r3');
+    assert.strictEqual(addedRows[0].new_value.kwh, '3000');
+    assert.ok(!('_flags' in addedRows[0].new_value));
+    assert.strictEqual(addedRows[0].old_value, null);
+  });
+  r = await save(UK, util([bill('r1', { kwh: '1500' }), bill('r2', { kwh: '2000' })]), 'Utility Data: delete bill');
+  check('H3b deleting a bill writes ONE removed row with the old snapshot', () => {
+    const rows = changes().filter((x) => x.op === 'removed');
+    assert.strictEqual(rows.length, 1);
+    assert.strictEqual(rows[0].old_value.kwh, '3000');
+    assert.strictEqual(rows[0].new_value, null);
+  });
+
+  // 4. 409 then the merged re-send: only the sender's net change
+  const staleVersion = verOf(UK);
+  await save(UK, util([bill('r1', { kwh: '1500' }), bill('r2', { kwh: '2222' })]), 'Utility Data: edit bill', 'userb@example.invalid'); // B moves the key on
+  const rowsBeforeConflict = changes().length;
+  currentEmail = 'tester@example.invalid';
+  r = await put({ key: UK, value: util([bill('r1', { kwh: '1600' }), bill('r2', { kwh: '2000' })]), baseVersion: staleVersion, cause: 'Utility Data: edit bill' });
+  check('H4a a 409 writes no rows', () => {
+    assert.strictEqual(r.statusCode, 409);
+    assert.strictEqual(changes().length, rowsBeforeConflict);
+  });
+  r = await put({ key: UK, value: util([bill('r1', { kwh: '1600' }), bill('r2', { kwh: '2222' })]), baseVersion: verOf(UK), cause: 'Sync conflict: merged both versions' });
+  check('H4b the merged re-send writes only the sender\'s net change (r1 kwh), not B\'s r2 change again', () => {
+    const rows = changes().slice(rowsBeforeConflict);
+    assert.strictEqual(r.statusCode, 200);
+    assert.strictEqual(rows.length, 1);
+    assert.deepStrictEqual([rows[0].record_path, rows[0].field, rows[0].old_value, rows[0].new_value, rows[0].changed_by, rows[0].source], [BILL1, 'kwh', '1500', '1600', 'tester@example.invalid', 'Sync conflict: merged both versions']);
+  });
+
+  // 5. call counts: the same save of an untracked key and of a bill key make the same requests, except one kv_changes POST
+  const countFor = async (key, v1, v2) => {
+    await put({ key, value: v1, baseVersion: null, cause: 'c' });
+    calls.length = 0;
+    await put({ key, value: v2, baseVersion: 1, cause: 'c' });
+    return calls.filter((c) => c.table !== 'kv_changes').map((c) => c.method + ' ' + c.table).join(',') + '|' + calls.filter((c) => c.table === 'kv_changes').length;
+  };
+  const untracked = await countFor('en_fake_count_plain', { a: 1 }, { a: 2 });
+  const tracked = await countFor('en_utility_cust_count', util([bill('r1')]), util([bill('r1', { kwh: '9' })]));
+  const trackedNoChange = await countFor('en_utility_cust_count2', util([bill('r1')]), util([bill('r1', { _flags: [1] })]));
+  check('H5 requests per save are unchanged; kv_changes POST is +1 for a write with changes and 0 without', () => {
+    assert.strictEqual(untracked.split('|')[0], tracked.split('|')[0], untracked + ' vs ' + tracked);
+    assert.strictEqual(untracked.split('|')[1], '0');
+    assert.strictEqual(tracked.split('|')[1], '1');
+    assert.strictEqual(trackedNoChange.split('|')[1], '0');
+  });
+
+  // 6. insert failure after the PATCH
+  const h6 = await (async () => {
+    const k = 'en_utility_cust_fail';
+    await put({ key: k, value: util([bill('r1')]), baseVersion: null, cause: 'c' });
+    const ok = await put({ key: k, value: util([bill('r1', { kwh: '1' })]), baseVersion: 1, cause: 'c' });
+    changesInsertFails = true;
+    errors.length = 0;
+    const failed = await put({ key: k, value: util([bill('r1', { kwh: '2' })]), baseVersion: 2, cause: 'c' });
+    changesInsertFails = false;
+    return { ok, failed, stored: db.kv.find((x) => x.key === k) };
+  })();
+  check('H6 an insert failure after the PATCH: same 200 response as without history, value stored, error logged with key and version', () => {
+    assert.strictEqual(h6.failed.statusCode, 200);
+    assert.strictEqual(h6.failed.body, JSON.stringify({ version: 3, hash: h6.stored.hash, deleted: false }));
+    assert.deepStrictEqual(Object.keys(JSON.parse(h6.failed.body)), Object.keys(JSON.parse(h6.ok.body)));
+    assert.strictEqual(h6.stored.version, 3);
+    assert.strictEqual(h6.stored.value.buildings[0].meters[0].bills[0].kwh, '2');
+    assert.ok(errors.some((e) => /change history insert failed/.test(e) && /en_utility_cust_fail/.test(e) && /version 3/.test(e)), errors.join(' | '));
+  });
+
+  console.error = realError;
+
+  // 7. the kv_history trim never touches kv_changes (the fake throws on any DELETE or PATCH of kv_changes)
+  const T7 = 'en_utility_cust_trim';
+  await put({ key: T7, value: util([bill('r1')]), baseVersion: null, cause: 'c' });
+  db.kv_changes.push({ id: db.nextId++, key: T7, version: 0, record_path: 'old', op: 'changed', field: 'f', old_value: 1, new_value: 2, changed_by: 'x', source: 's', changed_at: new Date(Date.now() - 400 * day).toISOString() });
+  for (let i = 0; i < 25; i++) await put({ key: T7, value: util([bill('r1', { kwh: String(i) })]), baseVersion: i + 1, cause: 'c' });
+  check('H7 25 saves trim kv_history to 20 rows and delete no kv_changes row (one 400-day-old row stays)', () => {
+    assert.ok(hist(T7).length <= 20);
+    assert.strictEqual(changes(T7).filter((x) => x.op === 'changed' && x.record_path !== 'old').length, 25, 'one row per save: ' + changes(T7).length);
+    assert.ok(changes(T7).some((x) => x.record_path === 'old'));
+    assert.ok(!calls.some((c) => c.table === 'kv_changes' && (c.method === 'DELETE' || c.method === 'PATCH')));
+  });
+
+  // 8. cap: over MAX records in one write = one summary row
+  const CAP = ChangeHistory.MAX_CHANGED_RECORDS_PER_WRITE;
+  const K8 = 'en_utility_cust_bulk';
+  const many = (n, kwh) => util(Array.from({ length: n }, (_, i) => bill('r' + i, { kwh })));
+  await put({ key: K8, value: many(CAP + 50, '1'), baseVersion: null, cause: 'c' });
+  await put({ key: K8, value: many(CAP + 50, '2'), baseVersion: 1, cause: 'Restore from backup' });
+  check('H8a more than ' + CAP + ' changed records in one write writes ONE key-bulk summary row', () => {
+    const rows = changes(K8).filter((x) => x.version === 2);
+    assert.strictEqual(rows.length, 1);
+    assert.strictEqual(rows[0].op, 'key-bulk');
+    assert.strictEqual(rows[0].new_value.changedRecords, CAP + 50);
+    assert.strictEqual(rows[0].source, 'Restore from backup');
+  });
+  const K8b = 'en_utility_cust_bulk_edge';
+  await put({ key: K8b, value: many(CAP, '1'), baseVersion: null, cause: 'c' });
+  await put({ key: K8b, value: many(CAP, '2'), baseVersion: 1, cause: 'c' });
+  check('H8b exactly ' + CAP + ' changed records are listed one by one (the cap is "more than")', () => {
+    const rows = changes(K8b).filter((x) => x.version === 2);
+    assert.strictEqual(rows.length, CAP);
+    assert.ok(rows.every((x) => x.op === 'changed'));
+  });
+
+  // 10. keys outside V1: 0 rows (and the value is never read by the diff)
+  const outside = ['en_utility_audit_log', 'en_projects', 'en_cal_cfg_1', 'en_pdf_bills', 'en_agreement_config_1', 'en_utility_rates_backfilled_v2', 'en_fake_x'];
+  for (const k of outside) {
+    await put({ key: k, value: [{ id: 1, a: 1 }], baseVersion: null, cause: 'c' });
+    await put({ key: k, value: [{ id: 1, a: 2 }], baseVersion: 1, cause: 'c' });
+    await put({ key: k, deleted: true, baseVersion: 2, cause: 'c' });
+  }
+  check('H10a keys outside the bill keys write 0 rows (created, changed and deleted)', () => {
+    outside.forEach((k) => assert.strictEqual(changes(k).length, 0, k));
+  });
+  check('H10b the diff reads no value of an untracked key (a value that throws on any access is never touched)', () => {
+    const trap = new Proxy({}, { get() { throw new Error('value was read'); }, ownKeys() { throw new Error('value was read'); } });
+    assert.deepStrictEqual(ChangeHistory.diffChanges('en_cal_cfg_1', trap, trap), []);
+    assert.deepStrictEqual(ChangeHistory.buildRows({ key: 'en_projects', version: 2, kind: 'write', oldValue: trap, newValue: trap, changedBy: 'x', source: 's' }), []);
+  });
+  check('H10c the tracked keys are exactly en_utility_cust_<id> and en_utility_<digits>', () => {
+    ['en_utility_cust_1', 'en_utility_cust_new_17', 'en_utility_123'].forEach((k) => assert.ok(ChangeHistory.isTrackedKey(k), k));
+    ['en_utility_audit_log', 'en_utility_', 'en_utilityData', 'u1::en_utility_cust_1', 'en_utility_cust_', 'en_utility_12a'].forEach((k) => assert.ok(!ChangeHistory.isTrackedKey(k), k));
+  });
+
+  // 11. id rules
+  check('H11 lists without ids are one value; duplicate ids fall back to one value (no wrong rows); ids match as text', () => {
+    const diff = (a, b) => ChangeHistory.diffChanges(UK, a, b);
+    const noIds = diff({ buildings: [{ id: 'b1', meters: [{ id: 'm1', setpoints: [{ n: 1 }, { n: 2 }] }] }] }, { buildings: [{ id: 'b1', meters: [{ id: 'm1', setpoints: [{ n: 1 }, { n: 3 }] }] }] });
+    assert.strictEqual(noIds.length, 1);
+    assert.strictEqual(noIds[0].field, 'setpoints');
+    assert.strictEqual(noIds[0].recordPath, 'buildings/b1/meters/m1');
+    const dup = diff(util([bill('r1'), bill('r1', { kwh: '5' })]), util([bill('r1'), bill('r1', { kwh: '6' })]));
+    assert.strictEqual(dup.length, 1, JSON.stringify(dup));
+    assert.strictEqual(dup[0].field, 'bills');
+    assert.ok(!dup.some((x) => x.op === 'added' || x.op === 'removed'));
+    const asText = diff(util([bill(7, { kwh: '1' })]), util([bill('7', { kwh: '2' })]));
+    assert.deepStrictEqual(asText.map((x) => x.field), ['kwh']);
+    const flat = diff(util([]), util([], { baseline: { start: '2025-02', end: '2025-12' } }));
+    assert.deepStrictEqual(flat.map((x) => x.field), ['baseline.start']);
+    assert.strictEqual(diff(util([bill('r1', { kwh: '75912.3040' })]), util([bill('r1', { kwh: 75912.304 })])).length, 0);
+    assert.strictEqual(diff(util([bill('r1', { note: '' })]), util([bill('r1')])).length, 0);
+    const big = diff(util([bill('r1', { x: 'a' })]), util([bill('r1', { x: 'b'.repeat(ChangeHistory.MAX_VALUE_CHARS + 10) })]));
+    assert.strictEqual(big.length, 1);
+    const built = ChangeHistory.buildRows({ key: UK, version: 2, kind: 'write', oldValue: util([bill('r1', { x: 'a' })]), newValue: util([bill('r1', { x: 'b'.repeat(ChangeHistory.MAX_VALUE_CHARS + 10) })]), changedBy: 'u', source: 's' });
+    assert.strictEqual(built[0].new_value.truncated, true, 'a value over the cap is replaced by a placeholder');
+  });
+
+  // tombstone
+  await put({ key: UK, deleted: true, baseVersion: verOf(UK), cause: 'Utility Data: delete' });
+  check('H12 a tombstone of a bill key writes one key-deleted row', () => {
+    const rows = changes().filter((x) => x.op === 'key-deleted');
+    assert.strictEqual(rows.length, 1);
+    assert.strictEqual(rows[0].changed_by, 'tester@example.invalid');
+  });
+
+  // GET ?history=
+  const hget = (key, record) => handler({ httpMethod: 'GET', headers: { authorization: 'Bearer fake' }, queryStringParameters: { history: key, record } });
+  const rowsFor = JSON.parse((await hget(UK, BILL1)).body).rows;
+  check('H13 GET ?history=<key>&record=<path> returns the rows of that record, oldest first', () => {
+    assert.deepStrictEqual(rowsFor.map((x) => [x.field, x.old_value, x.new_value]), [['kwh', '1000', '1500'], ['kwh', '1500', '1600']]);
+    assert.ok(rowsFor.every((x) => x.record_path === BILL1));
+    assert.deepStrictEqual(rowsFor.map((x) => x.version), rowsFor.map((x) => x.version).slice().sort((a, b) => a - b));
+  });
+  const bad1 = await hget('en_projects', 'x');
+  const bad2 = await handler({ httpMethod: 'GET', headers: { authorization: 'Bearer fake' }, queryStringParameters: { history: UK } });
+  assert.strictEqual(bad1.statusCode, 400);
+  assert.strictEqual(bad2.statusCode, 400);
+  const noAuth = await handler({ httpMethod: 'GET', headers: {}, queryStringParameters: { history: UK, record: BILL1 } });
+  assert.strictEqual(noAuth.statusCode, 401, 'no token: refused before any read');
+  console.log('PASS H13b the history route refuses an untracked key (400), a missing record (400) and a request with no token (401)');
+
   console.log('kv-sync history: all tests passed');
 })().catch((e) => { console.error(e); process.exit(1); });
