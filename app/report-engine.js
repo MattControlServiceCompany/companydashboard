@@ -23074,8 +23074,7 @@ function _rptA36RecommendedStepPlan(d) {
 
 /**
  * _rptA36MeasureContentH(html) — real off-screen pixel height of `html` rendered at the proposal
- * page's exact content width (816px page − 2×96px: the .rpt-body padding of 48px plus the wrapPage
- * content div padding of 48px on each side = 624px, the width a table on the page really gets) inside a .rpt-page-classed probe (same font/CSS-var context as
+ * page's exact content width (816px page − 2×48px: the .rpt-body padding on each side = 720px, the width a table on the page really gets; 2026-12-03: one page margin) inside a .rpt-page-classed probe (same font/CSS-var context as
  * the real page). Returns 0 when no document is available — callers keep their model/constant
  * fallbacks. Extracted 2026-08-04 (pages 2+3 re-merge) from the old step table's inline
  * table probe so the page renderer's chrome/notes budgets use the SAME "measure, don't model"
@@ -23091,7 +23090,7 @@ function _rptA36MeasureContentH(html) {
     probe.style.cssText =
       'position:absolute;left:-10000px;top:0;width:816px;height:auto;min-height:0;margin:0;box-shadow:none;overflow:visible';
     var inner = document.createElement('div');
-    inner.style.cssText = 'padding:0 96px'; // .rpt-body padding (48px) + the page wrapper padding (48px) on each side: 624px of content
+    inner.style.cssText = 'padding:0 48px'; // 2026-12-03: the .rpt-body padding (48px) on each side is the only side margin: 720px of content
     inner.innerHTML = html;
     probe.appendChild(inner);
     document.body.appendChild(probe);
@@ -23524,7 +23523,7 @@ function rptPageASHRAE36ProposalPhaseTable(startN, d, opts) {
   var headHTML = _rptA36RecommendedServicesInnerHTML(d);
 
   function wrapPage(pageN, bodyInner, labelSuffix) {
-    var bodyHTML = '<div style="padding:8px 48px 4px">' + bodyInner + '</div>';
+    var bodyHTML = '<div style="padding:8px 0 4px">' + bodyInner + '</div>'; // 2026-12-03: .rpt-body already pads the sides (one page margin)
     return rptPage(pageN, 'ASHRAE 36 Proposal', bodyHTML, {
       hero: false,
       hideIntHdr: true,
@@ -23757,7 +23756,7 @@ function _rptA36VisionBlocks(d, opts) {
  */
 function rptPageASHRAE36ProposalVision(n, d, opts) {
   var fakeData = { project: { client: d.project.name }, period: { label: '', reportDate: d.rawDate } };
-  var bodyHTML = '<div style="padding:8px 48px 4px">' + _rptA36VisionInnerHTML(d, opts) + '</div>';
+  var bodyHTML = '<div style="padding:8px 0 4px">' + _rptA36VisionInnerHTML(d, opts) + '</div>'; // 2026-12-03: .rpt-body already pads the sides
 
   return rptPage(n, 'ASHRAE 36 Proposal', bodyHTML, {
     hero: false,
@@ -23900,7 +23899,7 @@ function _rptA36ComplianceScopeInnerHTML(d) {
 
 function rptPageASHRAE36ProposalComplianceScope(n, d) {
   var fakeData = { project: { client: d.project.name }, period: { label: '', reportDate: d.rawDate } };
-  var bodyHTML = '<div style="padding:8px 48px 4px">' + _rptA36ComplianceScopeInnerHTML(d) + '</div>';
+  var bodyHTML = '<div style="padding:8px 0 4px">' + _rptA36ComplianceScopeInnerHTML(d) + '</div>'; // 2026-12-03: .rpt-body already pads the sides
   return rptPage(n, 'ASHRAE 36 Proposal', bodyHTML, {
     hero: false,
     hideIntHdr: true,
@@ -23957,7 +23956,7 @@ function _rptA36FullScopeInnerHTML(d) {
 
 function rptPageASHRAE36ProposalFullScope(n, d) {
   var fakeData = { project: { client: d.project.name }, period: { label: '', reportDate: d.rawDate } };
-  var bodyHTML = '<div style="padding:8px 48px 4px">' + _rptA36FullScopeInnerHTML(d) + '</div>';
+  var bodyHTML = '<div style="padding:8px 0 4px">' + _rptA36FullScopeInnerHTML(d) + '</div>'; // 2026-12-03: .rpt-body already pads the sides
   return rptPage(n, 'ASHRAE 36 Proposal', bodyHTML, {
     hero: false,
     hideIntHdr: true,
@@ -31308,7 +31307,7 @@ function generateASHRAE36ProposalHTML(data, selectedSections) {
           return t.html;
         })
         .join('<div style="height:14px"></div>');
-      var pageHTML = rptPage(pageNum, 'ASHRAE 36 Proposal', '<div style="padding:8px 48px 4px">' + inner + '</div>', {
+      var pageHTML = rptPage(pageNum, 'ASHRAE 36 Proposal', '<div style="padding:8px 0 4px">' + inner + '</div>', {
         hero: false,
         hideIntHdr: true,
         data: _trailFakeData,
@@ -31325,11 +31324,11 @@ function generateASHRAE36ProposalHTML(data, selectedSections) {
   // — see ASHRAE36_SECTIONS.proposal and _rptA36ComplianceScopeInnerHTML/_rptA36FullScopeInnerHTML.
   // estH values are safe-side estimates for the section-block flow above (headless-verified
   // against real Client D data at the 10pt floor).
-  // Heights are MEASURED (2026-11-18, no half-empty pages): the page content is 624px wide inside the 48px padding, plus the
+  // Heights are MEASURED (2026-11-18, no half-empty pages): the page content is 720px wide (the .rpt-body padding is the only side margin), plus the
   // 14px gap between blocks. The old fixed guesses (500, 420) kept two short sections on two pages. estH is only the fallback
   // for a run without a document.
   function _trailTok(key, labelText, html, fallbackH) {
-    var h = _rptMeasureHtmlH('<div style="padding:0 48px">' + html + '</div>');
+    var h = _rptMeasureHtmlH('<div>' + html + '</div>'); // 2026-12-03: measured at the 720px page text width (no extra wrapper padding)
     return { type: 'block', key: key, labelText: labelText, estH: h !== null && h > 0 ? h + 14 : fallbackH, html: html };
   }
   _scopeBlocks.slice(_scopePlaced).forEach(function (b) {
