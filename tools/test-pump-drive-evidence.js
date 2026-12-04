@@ -2,7 +2,8 @@
 const fs = require('fs');
 const path = require('path');
 const src = fs.readFileSync(path.join(__dirname, '..', 'app', 'equipment-matrix.js'), 'utf8');
-const fn = src.match(/function emPumpDriveEvidence[\s\S]*?\n}\r?\n/)[0];
+// the three functions of the one rule: the evidence is a named drive point or a pump current point (2026-12-03 split)
+const fn = ['emPumpDriveEvidence', 'emPumpDriveNamedEvidence', 'emPumpAmpsEvidence'].map((n) => src.match(new RegExp('function ' + n + '[\\s\\S]*?\\n}\\r?\\n'))[0]).join('\n');
 const emPumpDriveEvidence = new Function(fn + '; return emPumpDriveEvidence;')();
 let fail = 0;
 function ok(c, m) { console.log((c ? 'PASS ' : 'FAIL ') + m); if (!c) fail++; }

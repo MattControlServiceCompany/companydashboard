@@ -67,7 +67,7 @@ const ok = (c, m) => {
           p.pointPct = opts.pointPct != null ? opts.pointPct : 88;
           p.seqPct = opts.seqPct != null ? opts.seqPct : 72;
           p.dcv = opts.dcv || { totalAHU: 20, ahuMissingCO2: 5, totalZones: 232, zonesMissingCO2: 203 };
-          data.pointInventory = { totalAll: opts.inv != null ? opts.inv : 16195, totalASHRAE: 0, totalOther: 0, byBuilding: [] };
+          data.pointInventory = { totalAll: opts.inv != null ? opts.inv : 16195, totalOnUnits: opts.inv != null ? opts.inv : 16195, totalASHRAE: 0, totalOther: 0, byBuilding: [] };
           // the priced scope: the one source of the sequence counts and of the two work counts
           data._a36CatalogRowsCache = opts.rows || [
             { phase: 1, qty: 258 },

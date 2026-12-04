@@ -17768,6 +17768,7 @@ function collectASHRAE36Data(projId, reportDate, buildingNames) {
 
   // Compute per-building compliance
   var buildingsData = [];
+  var _unitRowsByBuilding = {}; // building name -> the rows of the units the audit counts (equipment + lighting units): the points on them are the points the report says it reviewed
   var portfolioGapCounts = {}; // key -> count across all buildings
   // The point check (2026-12-03): every "lacks" claim is re-checked against all the raw points of the unit (emValidateUnitOpportunities). A contradicted
   // claim is held back from the printed lists and listed in the warning panel (_a36ShowPointCheckPanel).
@@ -17836,6 +17837,15 @@ function collectASHRAE36Data(projId, reportDate, buildingNames) {
       });
     }
     var lightingFacts = a36LightingFacts(rows); // lighting controls: audited, never scored (a36LightingFacts)
+    var _lightingIds = {};
+    ((lightingFacts && lightingFacts.units) || []).forEach(function (lu) {
+      _lightingIds[lu.id] = true;
+    });
+    _unitRowsByBuilding[bName] = auditableRows.concat(
+      rows.filter(function (r) {
+        return _lightingIds[r.id] && auditableRows.indexOf(r) < 0;
+      }),
+    );
 
     // Per-equipment compliance via emComputeCompliance
     var equipResults = [];
@@ -18171,6 +18181,7 @@ function collectASHRAE36Data(projId, reportDate, buildingNames) {
   // (emNormalizePointInner early return + emComputeCompliance loop skip).
   var _invTotalASHRAE = 0;
   var _invTotalOther = 0;
+  var _invTotalOnUnits = 0; // the points on the units the audit counts (equipment + lighting units), not on every row
   var _invByBuilding = {}; // buildingName → { ashrae: N, other: N }
   // 736eea4c: Point Inventory must reflect the SAME qualifying-building set the compliance
   // sections use — not an independent, unfiltered pass over matData.rows (which leaked weather
@@ -18197,6 +18208,13 @@ function collectASHRAE36Data(projId, reportDate, buildingNames) {
           _invByBuilding[bName].ashrae++;
         }
       }
+    });
+  }
+  if (typeof emGetNormalizedPoints === 'function') {
+    Object.keys(_unitRowsByBuilding).forEach(function (unitBuilding) {
+      _unitRowsByBuilding[unitBuilding].forEach(function (unitRow) {
+        _invTotalOnUnits += Object.keys(emGetNormalizedPoints(unitRow)).length;
+      });
     });
   }
   // R5 (2026-08-03): sort by the client-visible name, same rule as the readiness table above,
@@ -18249,6 +18267,7 @@ function collectASHRAE36Data(projId, reportDate, buildingNames) {
       totalASHRAE: _invTotalASHRAE,
       totalOther: _invTotalOther,
       totalAll: _invTotalASHRAE + _invTotalOther,
+      totalOnUnits: _invTotalOnUnits, // the points on the counted units: the number the cover and the Executive Summary print beside the unit count
       byBuilding: _invBuildingRows,
     },
   };
@@ -18854,20 +18873,31 @@ function _a36PowerMeterWorthIt(groups) {
   return _a36DetJoin(parts);
 }
 
-// The power meter opportunities of the audit, in one sentence: where a meter is worth it and where it is not ('' when every building has one).
-function _a36ExecPowerMeterSentence(d) {
+// The power meter counts of the audit: { libs: names of the libraries where a meter is an opportunity (_a36PowerMeterWorthIt), restNames: names of the
+// libraries with no meter and equipment too small for one, have: libraries that have a meter, total: libraries }. null when the findings model fails.
+// The ONE reader of the power meter rule: the audit sentence and the Service Proposal (the priced meters) both read it (2026-12-03).
+function _a36PowerMeterCounts(d) {
   var ctx;
   try {
     ctx = d._a36AuditCtx || (d._a36AuditCtx = _a36DetContext(d));
   } catch (e) {
-    console.error('_a36ExecPowerMeterSentence: findings model failed', e);
-    return '';
+    console.error('_a36PowerMeterCounts: findings model failed', e);
+    return null;
   }
   var libs = ctx.model.findings.filter(function (f) { return f.key === 'powerMeter'; }).map(function (f) { return f.lib; });
   var restNames = d.buildings
     .filter(function (b) { return !b.hasPowerMonitoring; })
     .map(_a36DisplayName)
     .filter(function (nm) { return libs.indexOf(nm) < 0; });
+  return { libs: libs, restNames: restNames, have: d.buildings.filter(function (b) { return b.hasPowerMonitoring; }).length, total: d.buildings.length };
+}
+
+// The power meter opportunities of the audit, in one sentence: where a meter is worth it and where it is not ('' when every building has one).
+function _a36ExecPowerMeterSentence(d) {
+  var counts = _a36PowerMeterCounts(d);
+  if (!counts) return '';
+  var libs = counts.libs;
+  var restNames = counts.restNames;
   if (!libs.length && !restNames.length) return '';
   return (
     (libs.length
@@ -19034,7 +19064,7 @@ function rptPageASHRAE36Cover(n, d, perBuildingIncluded, detailed) {
   var p = d.portfolio;
   var info = _a36AuditFindingInfo(d);
   var nouns = _a36BuildingNouns(d);
-  var pts = d.pointInventory && d.pointInventory.totalAll ? d.pointInventory.totalAll : 0;
+  var pts = d.pointInventory && d.pointInventory.totalOnUnits ? d.pointInventory.totalOnUnits : 0;
   // Every count goes through rptCount, the one thousands-separator formatter (D-22: "1,594", never "1594").
   var intro =
     'This report evaluates the building automation system' + (p.totalBuildings === 1 ? ' of the ' + nouns.one : 's of the ' + rptCount(p.totalBuildings) + ' ' + nouns.many) +
@@ -19297,7 +19327,7 @@ function rptPageASHRAE36Executive(n, d, detailedTitles, view) {
     var _nounOne = _a36BuildingNouns(d).one;
     var _nounMany = _a36BuildingNouns(d).many;
     var _noun = p.totalBuildings === 1 ? _nounOne : _nounMany;
-    var _inv = d.pointInventory && d.pointInventory.totalAll ? d.pointInventory.totalAll : 0;
+    var _inv = d.pointInventory && d.pointInventory.totalOnUnits ? d.pointInventory.totalOnUnits : 0;
     var _plural = function (n, one, many) { return rptCount(n) + ' ' + (n === 1 ? one : many); };
     var _pStyle = 'font-size:' + A36_DET_EXEC_BODY_PX + 'px;color:var(--rpt-page-text);line-height:1.6;margin:0 0 ' + A36_DET_EXEC_ITEM_GAP_PX + 'px 0';
     var _subHtml = function (t) {
@@ -21956,6 +21986,12 @@ function _rptA36ProposalSummaryData(d) {
         .filter(function (L) {
           return L.sensors > 0;
         });
+      // The price of each library: its rooms' share of the option price (the same workbook shares as the total, _pricingZoneCo2SavingsEstimate), so the
+      // library prices add up to the price the line prints. null when the estimate holds no price for the library.
+      libs.forEach(function (L) {
+        var est = ((o.estimate && o.estimate.buildings) || []).filter(function (eb) { return eb.building === L.name; })[0];
+        L.price = est && est.price != null ? est.price : null;
+      });
       // otherQty = the room CO2 sensors of the other (not dense) rooms, which the proposal does not recommend; estimate = the one estimate of the
       // savings of these rooms (_pricingZoneCo2SavingsEstimate, read through the section summary, never computed here).
       sd.optionalCo2[tier] = { qty: sensors, seqQty: seqs, price: foot.totalR, libs: libs, otherQty: o.otherSensorQty || 0, estimate: o.estimate || null };
@@ -22106,14 +22142,15 @@ function _rptA36RoomCo2Qty(d) {
   return c ? c.qty : 0;
 }
 
-// "N existing control points need programming only (no device to install)" (plural from the count).
+// "N control points not in the BAS point list need programming only (no device is priced)" (plural from the count). A point missing from the list
+// does not prove a missing device or an existing point (2026-12-03), so the line says only what the point list shows.
 function _rptA36ExistingPointsLine(qty) {
   var n = qty || 0;
   return (
     n +
-    ' existing control ' +
-    (n === 1 ? 'point needs' : 'points need') +
-    ' programming only (no device to install).'
+    ' control ' +
+    (n === 1 ? 'point is not in the BAS point list and needs' : 'points are not in the BAS point list and need') +
+    ' programming only (no device is priced).'
   );
 }
 
@@ -22466,7 +22503,9 @@ function rptPageASHRAE36ProposalCover(n, d) {
       if (_optR.recommended) _optBits.push('<strong>' + _fmtUSD(_optR.recommended.price) + '</strong> for Recommended');
       if (_optR.compliance) _optBits.push('<strong>' + _fmtUSD(_optR.compliance.price) + '</strong> for Compliance');
       var _optQty = (_optR.recommended || _optR.compliance).qty;
-      findingsPara += ' Recommended and Compliance can add the sensors for ' + rptCount(_optQty) + (_optQty === 1 ? ' meeting or program room' : ' meeting and program rooms') + ' as an optional scope, priced in the table below.';
+      // The options that offer the optional scope are the options the Cost Summary prices it under (the same _optR).
+      var _optNames = [_optR.recommended ? 'Recommended' : '', _optR.compliance ? 'Compliance' : ''].filter(Boolean);
+      findingsPara += ' ' + _optNames.join(' and ') + ' can add the sensors for ' + rptCount(_optQty) + (_optQty === 1 ? ' meeting or program room' : ' meeting and program rooms') + ' as an optional scope, priced in the table below.';
     } else {
       findingsPara += ' Recommended and Compliance do not.';
     }
@@ -23312,7 +23351,7 @@ function _rptA36RecommendedScope(d) {
         if (L.also) {
           var bits = [];
           if (L.also.install.order && L.also.install.order.length) bits.push('install ' + devText(L.also.install));
-          if (L.also.ioQty) bits.push('program ' + L.also.ioQty + ' existing control point' + (L.also.ioQty === 1 ? '' : 's'));
+          if (L.also.ioQty) bits.push('program ' + L.also.ioQty + ' control point' + (L.also.ioQty === 1 ? '' : 's') + ' not in the BAS point list');
           L.also.bits.forEach(function (x) {
             bits.push('program ' + x);
           });
@@ -23418,7 +23457,7 @@ function _rptA36ScopeTokens(d) {
   if (opt && opt.libs.length) {
     var optHead =
       '<div style="' + HEAD + '">' + _escHtml(_rptA36OptionalCo2Line(opt)) + '</div>' +
-      '<div style="' + _RPT_A36_SCOPE_BODY + '">This work is not in the Recommended price. By library:</div>';
+      '<div style="' + _RPT_A36_SCOPE_BODY + '">This work is not in the Recommended price. The optional price is the sum of the library prices below. For each room it covers the CO2 sensor, its installation' + (opt.seqQty > 0 ? ' and the programming of the occupancy-based ventilation' : '') + '. By library:</div>';
     var optLi = opt.libs.map(function (L) {
       // The rooms by their room label (a label that repeats prints once with its count).
       var counts = {};
@@ -23434,7 +23473,7 @@ function _rptA36ScopeTokens(d) {
         .join(', ');
       return (
         '<li style="margin-bottom:2px"><strong>' + _escHtml(L.name) + ':</strong> ' + rptCount(L.sensors) + (L.sensors === 1 ? ' room' : ' rooms') +
-        (roomList ? ' (' + _escHtml(roomList) + ')' : '') + '.</li>'
+        (roomList ? ' (' + _escHtml(roomList) + ')' : '') + (L.price != null ? ': ' + _fmtUSD(L.price) : '') + '.</li>'
       );
     });
     // The heading stands with its first two bullets; the rest follow one by one (a bullet list may run over a page).
@@ -24399,7 +24438,7 @@ function _rptA36HardwareCategoryAgg(rows, toggles) {
  * programmed when the line has no device), lineTotal = the sum of its rows. A row of no opportunity (the optional status points, the fault
  * report add-on, the sensor checks) is an "Included" line and is not counted. In workbook mode the lines are shares of the workbook subtotal.
  * subtotalR = the Devices and Programming parts the cost table prints; rounding = what the printed whole-dollar lines miss of it (null: none).
- * Returns { lines, included, subtotalR, rounding, noCatalog }.
+ * Returns { lines, included, subtotalR, rounding }.
  */
 // The name of one cost line: a short title-case name of the work (the Audit Report wording of an opportunity is a sentence).
 function _rptA36OppLineName(opp) {
@@ -24468,12 +24507,14 @@ function _rptA36OppDetail(summaryData, estimateState, key, tt) {
           '.',
       );
     }
-    // A programming row named like the line itself (the override release, the terminal unit upgrade) is not repeated under it.
+    // A programming row named like the line itself (the override release, the terminal unit upgrade) is not repeated under a line that holds no device.
+    // A line with devices names it ("Devices: 3 Duct Temperature Sensors. Programming: Economizer."): the line price holds that programming, so an
+    // option that prices the devices alone (Compliance) is not the same text at another price (2026-12-03).
     var same = [title.toLowerCase(), _rptA36PlainName(g.opp.label).toLowerCase()];
     var progText = progOrder.filter(function (l) {
-      return same.indexOf(l.toLowerCase()) < 0;
+      return devOrder.length > 0 || same.indexOf(l.toLowerCase()) < 0;
     });
-    if (ioQty) progText.push(ioQty + ' existing control point' + (ioQty === 1 ? '' : 's'));
+    if (ioQty) progText.push(ioQty + ' control point' + (ioQty === 1 ? '' : 's') + ' not in the BAS point list');
     if (progText.length) desc.push('Programming: ' + progText.join(', ') + '.');
     return {
       item: g.opp.lib + ': ' + title,
@@ -24503,7 +24544,7 @@ function _rptA36OppDetail(summaryData, estimateState, key, tt) {
     var label =
       r.phase === 1
         ? r.ioOnly
-          ? 'Existing control points (programming only)'
+          ? 'Control points not in the BAS point list (programming only)'
           : _rptA36HardwareLabel(r)
         : _rptA36PlainRowLabel(r) || '(unnamed)';
     if (!inc[label]) {
@@ -24534,7 +24575,6 @@ function _rptA36OppDetail(summaryData, estimateState, key, tt) {
     included: included,
     subtotalR: subtotalR,
     rounding: printed.length && subtotalR !== null ? _rptRoundingDelta(subtotalR, printed) : null,
-    noCatalog: !!(tt && tt[key] && tt[key].noCatalog),
   };
 }
 
@@ -24588,11 +24628,7 @@ function _rptA36TierDetailPanelHTML(key, tt, summaryData, estimateState, wantIte
   }
   function sectionHTML(title, items, extra) {
     var sum = wantItemized ? _rptA36OppPrintedSum(items) : 0;
-    var subtotalHTML = det.noCatalog
-      ? ' <span style="font-weight:400;color:var(--rpt-page-text)">(CSV needed for pricing)</span>'
-      : wantItemized && sum > 0
-        ? ': <span style="font-weight:700">' + (fmtUSD(sum) || '') + '</span>'
-        : '';
+    var subtotalHTML = wantItemized && sum > 0 ? ': <span style="font-weight:700">' + (fmtUSD(sum) || '') + '</span>' : '';
     return (
       '<div style="margin-bottom:6px">' +
       '<div style="font-size:9px;font-weight:700;color:var(--rpt-page-text)">' +
@@ -24612,6 +24648,19 @@ function _rptA36TierDetailPanelHTML(key, tt, summaryData, estimateState, wantIte
     sectionHTML('Opportunities (' + det.lines.length + ')', det.lines, det.included.length ? '' : roundingLi) +
     (det.included.length ? sectionHTML('Included', det.included, roundingLi) : '') +
     '</div>'
+  );
+}
+
+// The rule behind the number of power meters of the Service Proposal, in words (2026-12-03): meters are priced where the heating and cooling equipment
+// is large enough for a meter to show what the controls save (_a36PowerMeterWorthIt); the counts come from _a36PowerMeterCounts, the same as the audit.
+function _rptA36PowerMeterRuleText(d) {
+  var counts = _a36PowerMeterCounts(d);
+  if (!counts || !counts.libs.length) return '';
+  var without = counts.libs.length + counts.restNames.length;
+  return (
+    ' ' + rptCount(counts.have) + ' of the ' + rptCount(counts.total) + ' buildings already have a power meter. ' + _a36DetUpperFirst(rptCount(without)) + ' have none. The proposal installs a meter at the ' +
+    rptCount(counts.libs.length) + ' where the heating and cooling equipment is large enough for the meter to show what the controls save' +
+    (counts.restNames.length ? '; the other ' + rptCount(counts.restNames.length) + ' have equipment too small for a meter to be worth it.' : '.')
   );
 }
 
@@ -24683,7 +24732,7 @@ function _rptA36RecommendedTimelineHTML(d) {
     if (st.kind === 'check') {
       text = _rptA36Step1Text() + (names.length ? ' It also covers: ' + _a36DetJoin(names) + '.' : '');
     } else if (st.kind === 'meter') {
-      text = 'Building power meters: installed before the control changes, so they measure the energy use before and after.';
+      text = 'Building power meters: installed before the control changes, so they measure the energy use before and after.' + _rptA36PowerMeterRuleText(d);
     } else if (st.kind === 'override') {
       var sp = st.groups.map(function (g) {
         return A36_SCOPE_OVERRIDE_PLAIN[g.key].replace(/ setpoint$/, '');
@@ -24953,9 +25002,16 @@ function rptPageASHRAE36ProposalPricing(n, d, opts) {
           );
         })
         .join('') +
-      '</tr>'
+      '</tr>' +
+      (priceShareNote ? '<tr><td colspan="3" style="' + detailNoteStyle + '">' + _escHtml(priceShareNote) + '</td></tr>' : '')
     );
   }
+  // One plain sentence for the price of a line (2026-12-03): in the workbook method the price of a line is its share of the price of the whole option
+  // (totals.rowShares), so one item can show a slightly different price in each option. '' for the hourly method (a line price is its own cost).
+  var priceShareNote =
+    wantItemized && summaryData && summaryData.tierTotals && tierCols.some(function (c) { return summaryData.tierTotals[c.key] && summaryData.tierTotals[c.key].method === 'workbook'; })
+      ? 'The price of a line is its share of the price of the whole option. Each option is priced as one job, so the same item can show a slightly different price in each option.'
+      : '';
   function _detailRowNote() {
     // Reworded 2026-07-27 (coordinator review): the bare "detail for each scope" line let a
     // reader assume all three tiers' continuation pages are the same kind of thing (priced
@@ -24966,7 +25022,7 @@ function rptPageASHRAE36ProposalPricing(n, d, opts) {
       '<tr><td colspan="3" style="' +
       detailNoteStyle +
       '">The devices to install and the programming for each option, with quantities, are listed on the ' +
-      'following pages.</td></tr>'
+      'following pages.' + (priceShareNote ? ' ' + _escHtml(priceShareNote) : '') + '</td></tr>'
     );
   }
   function _buildTable(detailRowHtml) {
@@ -25368,14 +25424,10 @@ function rptPageASHRAE36ProposalPricing(n, d, opts) {
       );
     }
 
-    function sectionTitleHTML(title, subtotalStr, noCatFlag) {
+    function sectionTitleHTML(title, subtotalStr) {
       // Grey (#666) removed here too (report-standard rule: grey text is banned) — matches the
       // same fix already applied to _rptA36TierDetailPanelHTML's _sectionHTML above.
-      var subtotalHTML = noCatFlag
-        ? ' <span style="font-weight:400;color:var(--rpt-page-text)">(CSV needed for pricing)</span>'
-        : subtotalStr
-          ? ': <span style="font-weight:700">' + subtotalStr + '</span>'
-          : '';
+      var subtotalHTML = subtotalStr ? ': <span style="font-weight:700">' + subtotalStr + '</span>' : '';
       return (
         '<div style="font-size:10px;font-weight:700;color:var(--rpt-page-text);margin:10px 0 3px">' +
         _escHtml(title) +
@@ -25390,12 +25442,12 @@ function rptPageASHRAE36ProposalPricing(n, d, opts) {
       var tokens = [];
       // Each list line is one token; the list prints whole dollars, and a visible Rounding line closes the gap to the Devices and Programming
       // parts of the option (the same parts the cost table prints). A token is about 30px (the estimate of the Word page fit, 2026-08-02).
-      tokens.push({ type: 'row', title: true, estH: 30, html: sectionTitleHTML('Opportunities (' + det.lines.length + ')', wantItemized ? _fmtUSD(_rptA36OppPrintedSum(det.lines)) : null, det.noCatalog) });
+      tokens.push({ type: 'row', title: true, estH: 30, html: sectionTitleHTML('Opportunities in ' + c.label + ' (' + det.lines.length + ')', wantItemized ? _fmtUSD(_rptA36OppPrintedSum(det.lines)) : null) });
       det.lines.forEach(function (it) {
         tokens.push({ type: 'row', estH: it.desc ? 44 : 30, html: lineBulletHTML(it) });
       });
       if (det.included.length) {
-        tokens.push({ type: 'row', title: true, estH: 30, html: sectionTitleHTML('Included', wantItemized ? _fmtUSD(_rptA36OppPrintedSum(det.included)) : null, false) });
+        tokens.push({ type: 'row', title: true, estH: 30, html: sectionTitleHTML('Included in ' + c.label, wantItemized ? _fmtUSD(_rptA36OppPrintedSum(det.included)) : null) });
         det.included.forEach(function (it) {
           tokens.push({ type: 'row', estH: 30, html: lineBulletHTML(it) });
         });
@@ -27474,6 +27526,18 @@ function _a36DetUnitMissing(eq, key) {
   });
 }
 
+// True when the unit has no CO2 reading because of its space type (restroom, corridor, storage, electrical ... : the point is not applicable) and no
+// other reason: the CO2 point is in its not-applicable points and not in its missing points.
+function _a36DetUnitCo2Exempt(eq) {
+  var comp = eq.compliance || {};
+  var missing = (comp.missingPoints || []).some(function (mp) {
+    return mp.categoryKey === 'co2';
+  });
+  return !missing && (comp.naPoints || []).some(function (np) {
+    return np.categoryKey === 'co2' && np.source === 'spaceType';
+  });
+}
+
 // "Install sensor" is for a sensor; a valve, damper actuator, command, enable or speed point is "Install point" (Matt, 2026-11-11).
 function _a36DetIsSensorLabel(label) {
   return !/valve|damper|actuator|command|set ?point|enable|speed|control/i.test(label);
@@ -27865,9 +27929,16 @@ function _a36DetModel(d, rowsById, picMap, loaded) {
         var remain = [];
         var remainCats = {};
         var missingUnits = 0;
+        var exemptSkipped = 0;
         g.units.forEach(function (eq) {
           var cats = _a36DetUnitMissing(eq, p.key);
           if (!cats.length) return;
+          // A unit that serves a space type the audit exempts from a CO2 sensor (restroom, corridor, storage ...) is no CO2 sensor opportunity:
+          // the line "N of M have no CO2 sensor" never counts it (2026-12-03, one owner: _a36DetUnitCo2Exempt).
+          if (_a36DetMissingCats(p.key).indexOf('co2') > -1 && _a36DetUnitCo2Exempt(eq)) {
+            exemptSkipped++;
+            return;
+          }
           missingUnits++;
           var open = cats.filter(function (c) {
             return !seqList.some(function (s) {
@@ -27883,7 +27954,9 @@ function _a36DetModel(d, rowsById, picMap, loaded) {
           }
         });
         if (missingUnits > 0 && !remain.length) return; // every missing point of this finding is part of a sequence finding of the group
+        if (exemptSkipped > 0 && !missingUnits) return; // every unit that lacks the CO2 point serves an exempt space type: no opportunity
         var units = Math.min(p.qty, g.units.length);
+        if (exemptSkipped > 0) units = Math.min(units, missingUnits);
         var label = p.label;
         if (p.key === 'damperPositionControl' && missingUnits > 0) {
           units = remain.length;
@@ -29291,6 +29364,19 @@ function _a36DetControlSentences(g, f, params, proof) {
   function seqCount(id, state) {
     return seqIds[id] ? seqIds[id][state] || 0 : 0;
   }
+  // The share a sequence sentence states. The sequence rows come from the control program pages that were read (a screenshot of each unit): when every unit of the
+  // group was read, the share is "n of the total"; when only some were read (a sample), the share is of the units that were read, said so ("On 3 of the 8
+  // checked terminal units, ..."), and it is never set beside the full count of the group. '' when every unit of the group has the sequence.
+  var readUnits = proof.readUnits != null ? proof.readUnits : total;
+  function seqShareLead(n) {
+    if (readUnits >= total) return n < total ? 'On ' + n + ' of the ' + total + ' ' + seqNoun + 's, ' : '';
+    if (n >= readUnits) return readUnits === 1 ? 'On the checked ' + seqNoun + ', ' : readUnits === 2 ? 'On both checked ' + seqNoun + 's, ' : 'On all ' + readUnits + ' checked ' + seqNoun + 's, ';
+    return 'On ' + n + ' of the ' + readUnits + ' checked ' + seqNoun + 's, ';
+  }
+  function seqShareText(n, text) {
+    var shareLead = seqShareLead(n);
+    return shareLead ? shareLead + text.charAt(0).toLowerCase() + text.slice(1) : text;
+  }
   // One or two sentences for the control method of the economizer: the comparison of the outdoor air with the return air (enthalpy), or a
   // limit on the outdoor air temperature or enthalpy, and the high limits. Never one sentence per id.
   function seqEconSentences(fn, skip) {
@@ -29308,7 +29394,7 @@ function _a36DetControlSentences(g, f, params, proof) {
       else if (e) text = 'The economizer uses outdoor air for cooling only below an outdoor air enthalpy limit';
       else text = 'The economizer uses outdoor air for cooling only below an outdoor air temperature limit';
       text += '.';
-      if (n < total) text = 'On ' + n + ' of the ' + total + ' ' + seqNoun + 's, ' + text.charAt(0).toLowerCase() + text.slice(1);
+      text = seqShareText(n, text);
       add(text, fn);
       if (d && (e || t)) add('It also stops using outdoor air above a high limit on outdoor air ' + (e && t ? 'temperature or enthalpy' : e ? 'enthalpy' : 'temperature') + '.', fn);
     }
@@ -29358,7 +29444,7 @@ function _a36DetControlSentences(g, f, params, proof) {
       var text = _a36DetResetText(sets, noun);
       if (!text) return;
       resetDone[k] = true;
-      if (sets.length < total) text = 'On ' + sets.length + ' of the ' + total + ' ' + seqNoun + 's, ' + text.charAt(0).toLowerCase() + text.slice(1);
+      text = seqShareText(sets.length, text);
       add(text, fn);
     });
   }
@@ -29384,7 +29470,7 @@ function _a36DetControlSentences(g, f, params, proof) {
       if (mergedSkip[id]) return;
       if (mergedFirst[id]) {
         var mt = withSetpointValue(mergedFirst[id].m.own && ownAll ? mergedFirst[id].m.own : mergedFirst[id].m.text, mergedFirst[id].m.ids);
-        if (mergedFirst[id].n < total) mt = 'On ' + mergedFirst[id].n + ' of the ' + total + ' ' + seqNoun + 's, ' + mt.charAt(0).toLowerCase() + mt.slice(1);
+        mt = seqShareText(mergedFirst[id].n, mt);
         add(mt, fn);
         resetAdd(mergedFirst[id].m.ids, fn);
         return;
@@ -29401,7 +29487,7 @@ function _a36DetControlSentences(g, f, params, proof) {
           if (state === 'on' && v.dual && /dual-duct/i.test(g.label)) text = v.dual;
           if (state === 'on' && v.own && ownAll) text = v.own;
           if (state === 'on') text = withHeldValue(withSetpointValue(text, [id]), id);
-          if (n < total) text = 'On ' + n + ' of the ' + total + ' ' + seqNoun + 's, ' + text.charAt(0).toLowerCase() + text.slice(1);
+          text = seqShareText(n, text);
           add(text, fn);
           if (state === 'on') resetAdd([id], fn);
         });
@@ -29710,7 +29796,7 @@ function _a36DetControlSentences(g, f, params, proof) {
       if (airCfg && airCfg.units.every(function (c) { return c.gasHeat; })) ownRuns.push('the gas heat');
       ownRuns.push('the fans');
       var plural = total > 1;
-      var ownLead = ownAll ? (plural ? 'Each unit has' : 'The unit has') : 'On ' + ownN + ' of the ' + total + ' units, the unit has';
+      var ownLead = ownAll ? (plural ? 'Each unit has' : 'The unit has') : seqShareLead(ownN) + 'the unit has';
       add(ownLead + ' its own factory controller, which runs ' + _a36DetJoin(ownRuns) + '.', 'config');
       add('The building automation system communicates with ' + (plural && ownAll ? 'the controller of each unit' : 'that controller') + ' over a network connection (an integration): it schedules ' + (plural && ownAll ? 'each unit' : 'the unit') + ', sends it setpoints and monitors its operation.', 'config');
     }
@@ -29946,7 +30032,7 @@ function _a36DetMergeShareSentences(body) {
     var parts = sh.parts;
     var joined = parts.length === 1 ? parts[0] : parts.slice(0, -1).join('; ') + '; and ' + parts[parts.length - 1];
     // Only when a verb follows the noun ("the heater runs"); "the heater fan runs" keeps its subject (was: "One of the 2 heaters fan runs").
-    var own = new RegExp('^the ' + sh.noun + ' (?=[a-z]+s\\b)');
+    var own = new RegExp('^the ' + sh.noun.replace(/^checked /, '') + ' (?=[a-z]+s\\b)');
     if ((sh.n === '1' || sh.n === 'one') && own.test(joined)) return { fn: s.fn, text: 'One of the ' + sh.total + ' ' + sh.noun + 's ' + joined.replace(own, '') + '.' };
     return { fn: s.fn, text: 'On ' + sh.n + ' of the ' + sh.total + ' ' + sh.noun + 's, ' + joined + '.' };
   });
@@ -29956,10 +30042,13 @@ function _a36DetDescriptionParas(g, ctx) {
   var params = _a36DetGroupParams(g, ctx.rowsById);
   // The sequence ids of the units of the group (_a36DetSequenceIds, the one input of the sequence sentences).
   var seq = {};
+  var readUnits = 0; // units of the group whose control program page was read (at least one sequence row): the sequence shares are of these
   var resets = {}; // family of A36_DET_RESET -> the reset limits of each unit that has an enabled row of the family (the rows of a unit merged)
   g.units.forEach(function (eq) {
     var unitReset = {};
-    _a36DetSequenceIds(eq && eq.name, ctx.libName, ctx.projId).forEach(function (r) {
+    var unitRows = _a36DetSequenceIds(eq && eq.name, ctx.libName, ctx.projId);
+    if (unitRows.length) readUnits++;
+    unitRows.forEach(function (r) {
       var fam = r.status === 'enabled' ? _a36DetResetFamily(r.id) : '';
       if (fam) {
         var u = (unitReset[fam] = unitReset[fam] || {});
@@ -29988,6 +30077,7 @@ function _a36DetDescriptionParas(g, ctx) {
     cfg: _a36DetConfig(g, ctx.rowsById),
     lib: _a36DetLibraryFacts(ctx),
     seq: seq,
+    readUnits: readUnits,
     reset: resets,
     vfd: vfd,
   });

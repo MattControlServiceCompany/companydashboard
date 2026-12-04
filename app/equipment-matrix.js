@@ -22424,6 +22424,35 @@ function emPointClassCoverage(rows) {
   return { total: total, full: full, measureOnly: measureOnly, valueOnly: valueOnly, classified: classified, fullPct: pct(full), pct: pct(classified), unclassified: unclassified };
 }
 
+// 2026-12-03 (Manager): a unit with CO2 points of its own (a CO2 setpoint, a high CO2 alarm: the unit works with CO2) in a building that has a zone CO2
+// sensor is not shown to lack a CO2 sensor: the points may be on another row or not read. Returns null when the evidence is not there, else
+// { candidates: [the CO2 point names of the unit and "<zone sensor point> (<unit of the sensor>)"] }. One owner: the "lacks the CO2 sensor"
+// hold-back of emValidateUnitOpportunities (the Audit Report and the Service Proposal both read the held-back result of a36ScoreBuilding).
+function emCo2Evidence(equipRow) {
+  var ownNames = Object.keys(equipRow.pointsRaw || equipRow.points || {}).filter(function (nm) {
+    return /\bco2\b|carbon dioxide/i.test(nm);
+  });
+  if (!ownNames.length) return null;
+  var map = _emRowMapOf(equipRow);
+  if (!map) return null;
+  var zoneSensor = '';
+  for (var rid in map) {
+    var other = map[rid];
+    if (!other || other.id === equipRow.id || (other.building || '') !== (equipRow.building || '')) continue;
+    var otherRaw = other.pointsRaw || other.points || {};
+    for (var nm in otherRaw) {
+      if (/\b(max|min|high|low|limit|set ?point|alarm)\b/i.test(nm) || emIsLimitName(nm)) continue;
+      if (emClassifyPoint(nm, otherRaw[nm]).measure === 'co2') {
+        zoneSensor = nm + ' (' + (other.equipName || other.id) + ')';
+        break;
+      }
+    }
+    if (zoneSensor) break;
+  }
+  if (!zoneSensor) return null;
+  return { candidates: ownNames.slice(0, 4).concat([zoneSensor]) };
+}
+
 // 2026-12-03 (Matt): the check that runs before a report prints "lacks": every missing-point opportunity of the unit is re-checked against ALL of the
 // unit's raw points through the classifier, with a looser rule than the matcher (the subject fits, whatever the measure, except an alarm or a
 // counter). Returns { contradicted: [{ key, label, candidates }], conflict: emCategoryConflict, unclassified: [names] }.
@@ -22436,6 +22465,11 @@ function emValidateUnitOpportunities(equipRow, compliance) {
   });
   var contradicted = [];
   (comp.missingPoints || []).forEach(function (miss) {
+    if (miss.categoryKey === 'co2') {
+      var co2Evidence = emCo2Evidence(equipRow);
+      if (co2Evidence) contradicted.push({ key: 'co2', label: miss.categoryLabel, candidates: co2Evidence.candidates });
+      return;
+    }
     var spec = EM_KEY_PARTS[miss.categoryKey];
     if (!spec) return;
     var candidates = names.filter(function (nm) {
@@ -22452,15 +22486,16 @@ function emValidateUnitOpportunities(equipRow, compliance) {
 // concluded from the absence of a plant). A plant is a row of category chwp / hwp, or a row that emPlantCategoryByName calls one. The
 // result is kept per row-lookup map (_emRowByIdCache), which emLoadMatrix rebuilds with the data.
 var _emPlantCache = typeof WeakMap === 'function' ? new WeakMap() : null;
-function emBuildingPlants(equipRow) {
+// The row-lookup map (row id -> row) of the project that holds the row, or null when the row is not in a loaded matrix.
+function _emRowMapOf(equipRow) {
   if (!equipRow || equipRow.id == null) return null;
-  var map = null;
   for (var pid in _emRowByIdCache) {
-    if (_emRowByIdCache[pid] && _emRowByIdCache[pid][equipRow.id]) {
-      map = _emRowByIdCache[pid];
-      break;
-    }
+    if (_emRowByIdCache[pid] && _emRowByIdCache[pid][equipRow.id]) return _emRowByIdCache[pid];
   }
+  return null;
+}
+function emBuildingPlants(equipRow) {
+  var map = _emRowMapOf(equipRow);
   if (!map) return null;
   var byBuilding = _emPlantCache && _emPlantCache.get(map);
   if (!byBuilding) {
@@ -22509,12 +22544,47 @@ function emElectricReheat(pointNames) {
 // Round 7 R4 (2026-11-14): a pump drive (variable frequency drive) shows in the point names: a speed, VFD, drive, frequency or inverter point
 // (status, fault and run points of a drive included). A pump with only enable, hand-off-auto, amperage and runtime points shows no drive.
 function emPumpDriveEvidence(pointNames) {
+  return emPumpDriveNamedEvidence(pointNames) || emPumpAmpsEvidence(pointNames);
+}
+// A speed, VFD, drive, frequency or inverter point of a pump: the points NAME a drive. The only evidence a report may call a "variable frequency
+// drive" (2026-12-03: a pump current point alone does not name a drive).
+function emPumpDriveNamedEvidence(pointNames) {
   for (var i = 0; i < pointNames.length; i++) {
     // A fan point (a boiler burner "Fan Speed") is not a pump drive.
     if (/fan/i.test(pointNames[i])) continue; // also the camelCase keys (boiler1FanSpeed)
     if (/\b(vfd|vfds|vsd|drive|inverter|hz)\b|speed|frequency/i.test(pointNames[i])) return true;
-    // A pump current (amps) point: fixed-speed pumps typically have no amps reading; the amps come from the drive (Matt 2026-11-17).
+  }
+  return false;
+}
+// A pump current (amps) point: fixed-speed pumps typically have no amps reading; the amps come from the drive (Matt 2026-11-17). This is a reason
+// not to price a drive, never a statement that the pump has one.
+function emPumpAmpsEvidence(pointNames) {
+  for (var i = 0; i < pointNames.length; i++) {
+    if (/fan/i.test(pointNames[i])) continue;
     if (/pump|hwp|chwp|\bp-?\d/i.test(pointNames[i]) && /\bamps?\b|amperage|current/i.test(pointNames[i])) return true;
+  }
+  return false;
+}
+// Evidence that an air unit supply fan has a drive: a VFD, drive, inverter, speed or frequency point of the supply fan. A supply fan with an enable or
+// status and NO speed, VFD or speed command point is a single speed fan: the BAS cannot vary its speed, so the fan drive is priced (Matt 2026-11-14,
+// A36-7). A fan current (amps) point is NOT drive evidence for a fan (the amps-as-drive rule is for pumps only, Matt 2026-11-17: emPumpAmpsEvidence).
+// The fans of other parts (exhaust, relief, return, condenser, bypass) do not count for the supply fan.
+function emFanDriveEvidence(pointNames) {
+  for (var i = 0; i < pointNames.length; i++) {
+    var pointName = String(pointNames[i]);
+    if (!/fan|blower/i.test(pointName) || /exhaust|relief|return|condenser|bypass/i.test(pointName)) continue;
+    if (/\b(vfd|vfds|vsd|drive|inverter|hz)\b|speed|frequency/i.test(pointName)) return true;
+  }
+  return false;
+}
+// An economizer, outside air, mixed air or return damper point on an air unit shows the unit has the outside/return damper actuator (one actuator
+// drives the linked blades): the missing "damper command" point is then a controller point, not a missing device. An exhaust, relief, isolation,
+// bypass, smoke or fire damper is another damper and is not evidence (Manager 2026-12-03: Leawood RTUs have only "Exhaust Damper Position").
+function emAirDamperEvidence(pointNames) {
+  for (var i = 0; i < pointNames.length; i++) {
+    var pointName = String(pointNames[i]);
+    if (/exhaust|relief|isolation|bypass|smoke|fire|\bef\b/i.test(pointName)) continue;
+    if (/economizer|(outside|outdoor|mixed|return)\s*(air\s*)?damper|\b(oa|ra|ma)\s*damper/i.test(pointName)) return true;
   }
   return false;
 }
@@ -22561,7 +22631,7 @@ function _emCfgDistinct(entries, re, pick) {
 }
 // Plant (hot water or chilled water) configuration from the stored points { name: value }:
 // { boilers, chillers, pumps: { primary, secondary, plain } (distinct numbers by role: the name says "primary" or "secondary", else plain), pumpTotal,
-//   pumpSpeed: { primary|secondary|plain: 'variable' | 'drive' | 'none' } for the roles that have pumps ('drive' = a drive point and no speed point),
+//   pumpSpeed: { primary|secondary|plain: 'variable' | 'drive' | 'amps' | 'none' } for the roles that have pumps ('drive' = a drive point and no speed point; 'amps' = a pump current point only, no drive named),
 //   noPumpDrive: true when NO point of the plant shows a pump drive (the one rule of _pricingDriveIsPriced: emPumpDriveEvidence),
 //   rotation: { frequency: 'weekly', day: 'Tuesdays', role: 'secondary' | 'primary' | '' } | null (only from a rotation SETTING point of the pumps),
 //   bypassValve, boilerIsolation (every boiler shows an isolation valve point), circuits, compressors, condenserFans, coolingTower,
@@ -22619,7 +22689,7 @@ function emPlantConfig(points) {
     var speed = names.some(function (n) {
       return /speed|frequency|\bhz\b/i.test(n) && !/fault|alarm|warning|trip/i.test(n);
     });
-    out.pumpSpeed[r] = speed ? 'variable' : emPumpDriveEvidence(names) ? 'drive' : 'none';
+    out.pumpSpeed[r] = speed ? 'variable' : emPumpDriveNamedEvidence(names) ? 'drive' : emPumpAmpsEvidence(names) ? 'amps' : 'none'; // 'amps': pump current only, no drive named (the text claims no drive)
   });
   // Rotation: a setting point of the pumps ("Rotation Frequency: Secondary Pumps" = "Auto - Weekly"). A status or a run-hours point is never a rotation.
   var freq = '';
@@ -23551,6 +23621,8 @@ function emComputeCompliance(equipRow, configFlags, customMappings) {
     naEvidence: naEv,
     singleZone: _szUnit, // single-zone air handler or rooftop unit (emIsSingleZoneAirUnit); pricing reads it for the fan drive
     pumpDrive: category === 'hwp' && (!!coveredKeys.hwPumpSpeed || emPumpDriveEvidence(rawNames)), // the plant shows a pump drive point (round 7 R4); pricing reads it for the pump drive
+    fanDrive: (category === 'ahu' || category === 'rtu') && (!!coveredKeys.sfSpeed || emFanDriveEvidence(rawNames)), // the unit shows a supply fan drive or speed point (a fan current point is not drive evidence); pricing reads it for the fan drive
+    airDamper: (category === 'ahu' || category === 'rtu') && emAirDamperEvidence(rawNames), // the unit has a damper or economizer point (2026-12-03); pricing reads it for the damper actuator
     pumpCount: category === 'hwp' ? emPumpCount(rawNames) : 0, // pumps on the plant row; one pump drive each
     spaceTypeExemptCovered: spaceTypeExemptCovered,
     coveragePct: coveragePct,
@@ -24591,6 +24663,12 @@ function emComputeSequenceReadiness(equipRow, complianceData) {
   var covered = (complianceData && complianceData.coveredPoints) || [];
   for (var ci = 0; ci < covered.length; ci++) {
     coveredSet[covered[ci].categoryKey] = true;
+  }
+  // A point whose "lacks" claim is held back (a36ScoreBuilding: a raw point of the unit contradicts it) is not shown to be missing, so a sequence is
+  // not reported as lacking it either (2026-12-03: the same hold-back for the printed sequence findings and the score).
+  var heldBack = (complianceData && complianceData.heldBackPoints) || [];
+  for (var hi = 0; hi < heldBack.length; hi++) {
+    coveredSet[heldBack[hi].categoryKey] = true;
   }
 
   for (var si = 0; si < EM_SEQUENCE_DEFS.length; si++) {

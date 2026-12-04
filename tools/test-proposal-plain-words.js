@@ -103,9 +103,9 @@ proposalFns.forEach((f) => {
 const sb2 = {};
 vm.createContext(sb2);
 vm.runInContext(fnSrc(RE, '_rptA36ExistingPointsLine'), sb2);
-assert(/^1 existing control point needs programming only/.test(sb2._rptA36ExistingPointsLine(1)), '1 point (singular)');
-assert(/^181 existing control points need programming only/.test(sb2._rptA36ExistingPointsLine(181)), '181 points (plural)');
-assert(/\(no device to install\)\.$/.test(sb2._rptA36ExistingPointsLine(3)), 'says there is no device to install');
+assert(/^1 control point is not in the BAS point list and needs programming only/.test(sb2._rptA36ExistingPointsLine(1)), '1 point (singular)');
+assert(/^181 control points are not in the BAS point list and need programming only/.test(sb2._rptA36ExistingPointsLine(181)), '181 points (plural)');
+assert(/\(no device is priced\)\.$/.test(sb2._rptA36ExistingPointsLine(3)), 'says no device is priced');
 
 
 // ---- 5. round 3: plain names, one count, one step plan, estimated cost said twice ----------------------
