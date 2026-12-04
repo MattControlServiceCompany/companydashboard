@@ -2378,6 +2378,27 @@ function emDamperCategory(nameStr) {
   return /\b(?:smoke|fire|relief)\b/i.test(n) ? 'fire' : 'damper';
 }
 
+/* How many units of its own type an equipment row names (the ONE owner of this count; the Audit Report and the Service Proposal read it).
+   "UH-1 & UH-2" names two heaters; "Entry 1 | CUH-20 & -21" names two (the shorthand "-21" takes the prefix of the first tag).
+   Counted only: tags joined by "&" or "and" that all carry the SAME prefix. A different type ("AHU-1 & ERV-1": the ERV is part of the air handler),
+   a list of rooms ("Room 1/2/3"), a slash list and anything unclear is ONE unit. */
+function emNamedUnitCount(equipName) {
+  var tail = String(equipName == null ? '' : equipName).split('|').pop();
+  var parts = tail.split(/\s*&\s*|\s+and\s+/i);
+  if (parts.length < 2) return 1;
+  var first = /^([A-Za-z]+)-\d+[A-Za-z]?$/.exec(parts[0].trim());
+  if (!first) return 1;
+  var prefix = first[1].toUpperCase();
+  var tags = {};
+  tags[parts[0].trim().toUpperCase()] = true;
+  for (var i = 1; i < parts.length; i++) {
+    var tag = /^([A-Za-z]*)-(\d+[A-Za-z]?)$/.exec(parts[i].trim());
+    if (!tag || (tag[1] && tag[1].toUpperCase() !== prefix)) return 1;
+    tags[prefix + '-' + tag[2].toUpperCase()] = true;
+  }
+  return Object.keys(tags).length;
+}
+
 /* ── emParseEquipBaseName ────────────────────────────────────────────────────
    Parses an equipment NAME (not type-string) and returns a base category key
    if a clear HVAC type token is present.  Returns null if no clear token is

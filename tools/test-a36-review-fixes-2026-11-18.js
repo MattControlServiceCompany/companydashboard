@@ -73,7 +73,8 @@ check(!/rptPageASHRAE36Scores|_a36ReadinessSummary/.test(code) && !/ASHRAE 36 Re
 {
   const sb = {
     _a36DisplayName: (b) => b.name,
-    _a36AuditUnitsOf: (b) => (b.equipCount || 0) + (b.lighting ? b.lighting.count : 0),
+    _a36AuditUnitsOf: (b) => (b.unitCount || 0) + (b.lighting ? b.lighting.count : 0),
+    emNamedUnitCount: () => 1, // the names of this fixture each name one unit
     _a36DetNorm: (s) => String(s).toLowerCase(),
     _a36DetContext: () => ({}),
   };
@@ -81,8 +82,8 @@ check(!/rptPageASHRAE36Scores|_a36ReadinessSummary/.test(code) && !/ASHRAE 36 Re
   vm.runInContext(slice('function _a36AuditAffectedUnits', '// "54 opportunities on 279 equipment units"') + '\n' + slice('var A36_AUDIT_RING_TIERS', '// The score rings of the audit'), sb);
   const d = {
     buildings: [
-      { name: 'L1', equipCount: 14, equipCounts: { ahu: 2, vav: 5, heater: 3, ef: 2, chwp: 1, hwp: 1 }, lighting: { count: 4 } },
-      { name: 'L2', equipCount: 6, equipCounts: { rtu: 1, fcu: 3, boiler2: 2 }, lighting: { count: 2 } },
+      { name: 'L1', unitCount: 14, unitCounts: { ahu: 2, vav: 5, heater: 3, ef: 2, chwp: 1, hwp: 1 }, lighting: { count: 4 } },
+      { name: 'L2', unitCount: 6, unitCounts: { rtu: 1, fcu: 3, boiler2: 2 }, lighting: { count: 2 } },
     ],
     _a36AuditCtx: {
       model: {
