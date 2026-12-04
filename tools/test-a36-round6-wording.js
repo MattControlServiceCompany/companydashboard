@@ -125,7 +125,7 @@ const RE = fs.readFileSync(path.join(ROOT, 'app', 'report-engine.js'), 'utf8');
     ok(/Terminal Damper Actuator/.test(obv) && !/Actuator, Damper Actuator/.test(obv), 'F6. Occupancy-Based Ventilation lists the zone damper as "Terminal Damper Actuator": ' + obv.slice(0, 150));
 
     // ---- F5: probe width ----
-    ok(/inner\.style\.cssText = 'padding:0 96px'/.test(RE), 'F5. the page-fit probe uses the real content width (96px each side, 624px)');
+    ok(/inner\.style\.cssText = 'padding:0 48px'/.test(RE), 'F5. the page-fit probe uses the real content width (one 48px page margin each side, 720px; 2026-12-03)');
 
     // ---- F7, F8: wording ----
     ok(!/zone setpoint control path/.test(RE), 'F7. no "zone setpoint control path" wording (the readiness sentence left with the Readiness page, Matt 2026-11-18)');
