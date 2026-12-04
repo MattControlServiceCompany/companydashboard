@@ -24570,8 +24570,14 @@ function _rptA36OppDetail(summaryData, estimateState, key, tt) {
     inc[label].qty += r.qty || 0;
     inc[label].lineTotal += r.lineTotal || 0;
   });
+  // The programming-only line names its point count, so the summary count ("41 control points ...") adds up from the printed lines (2026-12-04).
   var included = incOrder.map(function (k) {
-    return inc[k];
+    var it = inc[k];
+    if (k === 'Control points not in the BAS point list (programming only)' && it.qty > 0) {
+      it.item = it.qty + ' control point' + (it.qty === 1 ? '' : 's') + ' not in the BAS point list (programming only)';
+      it.countInName = true;
+    }
+    return it;
   });
   var wbTier = !!(tt && tt[key] && tt[key].method === 'workbook');
   var foot = tt && tt[key] ? _rptFootTier(tt[key].grand, tt[key].phase1, tt[key].phase2, wbTier) : null;
@@ -24596,7 +24602,7 @@ function _rptA36OppDetail(summaryData, estimateState, key, tt) {
 // The text after the name of one cost line: its whole-dollar price, "no additional cost" for a line that costs nothing, or the quantity
 // when the report prints no prices. A line is never printed as "$0".
 function _rptA36OppPriceText(it, wantItemized, fmtUSD) {
-  if (!wantItemized) return ' (qty ' + it.qty + ')';
+  if (!wantItemized) return it.countInName ? '' : ' (qty ' + it.qty + ')';
   if (!(it.lineTotal > 0)) return ': no additional cost';
   return ': ' + (fmtUSD(Math.round(it.lineTotal)) || '');
 }
