@@ -18148,8 +18148,10 @@ function collectASHRAE36Data(projId, reportDate, buildingNames) {
     dcvZonesWithCO2 = 0;
   buildingsData.forEach(function (b) {
     b.equipResults.forEach(function (eq) {
-      var hasCO2Point = eq.compliance.coveredPoints.some(function (cp) {
-        return cp.categoryKey === 'co2';
+      // A unit lacks the CO2 sensor only when CO2 is in its missing points (2026-12-03, Manager): an exempt space type (CO2 in naPoints) and a
+      // held-back claim (a CO2 point of its own, emCo2Evidence) are not counted, so these totals equal the sum of the library pages.
+      var hasCO2Point = !(eq.compliance.missingPoints || []).some(function (mp) {
+        return mp.categoryKey === 'co2';
       });
       // The units that count (air handlers, zones) are the ones of _a36DcvUnitKind, the one rule of the carbon dioxide counts: the same units
       // are the base of the per-library carbon dioxide findings of the Detailed report.
