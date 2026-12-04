@@ -1,5 +1,5 @@
 // tools/test-device-claims-2026-12-03.js - the Audit Report and the Service Proposal make no device claim the raw BAS points do not prove.
-// Known-value rules (Matt 2026-12-03, JOCO Libraries recheck). SYNTHETIC project (point names copied from the recheck, nothing else), headless bundled Chromium.
+// Known-value rules (Matt 2026-12-03, library audit recheck). SYNTHETIC project (point names copied from the recheck, nothing else), headless bundled Chromium.
 // Run: CH_TMP_ROOT=<scratch> node tools/test-device-claims-2026-12-03.js   (exit 0 = all pass)
 //   1. A unit with CO2 setpoints or a CO2 alarm in a building with a zone CO2 sensor is not called "lacks the CO2 sensor" (held back: not printed,
 //      not scored, not priced). With no zone CO2 sensor in the building the claim stays.
