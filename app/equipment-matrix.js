@@ -20990,7 +20990,7 @@ EM_POINT_CATEGORIES.fpb.push({
   patterns: [/^Local\s+Override\s+Initiated\s*$/i],
 });
 
-// 2026-12-04: names found unmapped or on the wrong key in the JOCO and JOCO Libraries points. One loop, so an existing key of any type gets the same rule.
+// 2026-12-04: names found unmapped or on the wrong key in the live points. One loop, so an existing key of any type gets the same rule.
 //   Occupied Cool SP / Occupied Heat SP = the occupied zone setpoints; Cool SpAdj / Heat SpAdj = the setpoint adjust; Return Humidity = the return air humidity;
 //   Exhaust Air Damper = the relief damper position. A differential pressure setpoint is never a zone setpoint. An isolation valve status is never a boiler status.
 var _EM_DIFF_PRESSURE_NAME = /\b(?:dp|diff\w*|pressure)\b/i;
