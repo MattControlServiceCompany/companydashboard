@@ -2508,6 +2508,9 @@ async function siteResetAllMeterTableSettings() {
    site-ui.js delegates to this array and should NOT maintain its own copy.
 */
 var RELEASE_NOTES = [
+  { v: 'v2026.12.05.411', date: '2026-12-05', title: 'Solar rate presets and presented quarterly report pages',
+    items: [ { type: 'fixed', text: 'Solar calculator: the 2LGSF customer charge is now $102.86 a month, as on the tariff and the bills. The 2MGAEW and 2SGSE energy rates now come from their own rate sheets.' },
+             { type: 'fixed', text: 'Savings reports: a presented quarterly report shows the figures of the presented document on its baseline data, fuel and year-to-date pages, and the energy use intensity totals and changes as printed.' } ] },
   { v: 'v2026.12.05.410', date: '2026-12-05', title: 'Equipment types, one BAS point count and the solar 2LGSF rates',
     items: [ { type: 'fixed', text: 'Equipment Matrix: unit ventilators, zone heat pumps, fan coils and split indoor units are now typed as fan coils, and unit heaters as heaters, from their points. Only rows typed other or monitoring change. Fan coils now price a room CO2 sensor, except in stairs, restrooms and corridors.' },
              { type: 'fixed', text: 'Audit Report: the BAS point count on the cover, the Executive Summary and the Point Inventory now uses one rule, the Equipment Matrix count. Distinct points of network copies and merged units are no longer counted as one.' },
