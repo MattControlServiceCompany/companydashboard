@@ -140,7 +140,7 @@ function _pdNodeDetail(nodeId, m, bills, incl) {
   function _getRows() {
     try {
       const { byYm } = getWeatherForBuilding ? getWeatherForBuilding() : { byYm: null };
-      return getNormRows(m, bills, incl, byYm);
+      return getNormRows(m, bills, incl, byYm, udSelProjId);
     } catch (e) {
       return [];
     }
@@ -817,7 +817,7 @@ function renderPipelinePane(pane, m, bills, incl) {
         case 'norm': {
           if (!bills.length) return 'empty';
           const { byYm } = getWeatherForBuilding ? getWeatherForBuilding() : {};
-          const rows = getNormRows(m, bills, incl, byYm || null);
+          const rows = getNormRows(m, bills, incl, byYm || null, udSelProjId);
           return rows.length > 0 ? 'ok' : 'empty';
         }
         case 'regression': {
@@ -835,14 +835,14 @@ function renderPipelinePane(pane, m, bills, incl) {
           const bl = m.baseline;
           if (!bl || !bl.months || bl.months.length < 3) return 'empty';
           const { byYm } = getWeatherForBuilding ? getWeatherForBuilding() : {};
-          const rows = getNormRows(m, bills, incl, byYm || null);
+          const rows = getNormRows(m, bills, incl, byYm || null, udSelProjId);
           const nonBl = rows.filter((r) => !bl.months.includes(r.ym) && r.regrBaseline != null);
           return nonBl.length > 0 ? 'ok' : 'empty';
         }
         case 'anomaly': {
           if (!m._reg) return 'empty';
           const { byYm } = getWeatherForBuilding ? getWeatherForBuilding() : {};
-          const rows = getNormRows(m, bills, incl, byYm || null);
+          const rows = getNormRows(m, bills, incl, byYm || null, udSelProjId);
           const hasAnomaly = (() => {
             const pts = rows.filter((r) => r.regrBaseline != null);
             if (pts.length < 4) return false;

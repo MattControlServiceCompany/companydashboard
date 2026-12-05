@@ -98,7 +98,7 @@ function baselineCalcMeterModel(pid, b, m, projectMonths) {
       wxStored[ym] = { hdd: e.hdd, cdd: e.cdd };
     });
     // rows built with the STORED degree days, never the live weather; a record with no stored inputs shows the building weather
-    rowsAll = getNormRows(eff, bills, incl, fz.inputs && fz.inputs.bl ? wxStored : wx.byYm);
+    rowsAll = getNormRows(eff, bills, incl, fz.inputs && fz.inputs.bl ? wxStored : wx.byYm, pid);
   } else {
     // no stored record: the rows and the map are the ones the owner (getMeterBaselineMonths) built for this meter; no second buildMoMap here
     rowsAll = d.base && d.base.rows ? d.base.rows : [];

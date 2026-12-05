@@ -363,10 +363,10 @@ function runSurfaces(label, em, gm, sqft, blMonths) {
   };
 
   // 2. Project Baseline panel — getNormRows + buildMoMap loop (utility-data.js renderUDProjAggPanel)
-  const eRows = sandbox.getNormRows(em, eBills, eIncl, null);
+  const eRows = sandbox.getNormRows(em, eBills, eIncl, null, 'test-project');
   const eBlRows = eRows.filter((r) => blMonths.includes(r.ym));
   const eMap = sandbox.buildMoMap(em, eBlRows, eBills, eIncl).elecByMo;
-  const gRows = sandbox.getNormRows(gm, gBills, gIncl, null);
+  const gRows = sandbox.getNormRows(gm, gBills, gIncl, null, 'test-project');
   const gBlRows = gRows.filter((r) => blMonths.includes(r.ym));
   const gMap = sandbox.buildMoMap(gm, gBlRows, gBills, gIncl).gasByMo;
   let panelKwh = 0,

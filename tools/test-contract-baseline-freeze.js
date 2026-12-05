@@ -88,7 +88,7 @@ vm.runInContext([pre].concat(files.map(rd)).join('\n\n'), sb);
 const ev = (e) => vm.runInContext(e, sb);
 
 const moMapOf = (pid) =>
-  ev(`(function(){const m=__bldgs[${pid}].meters[0];const rows=getNormRows(m,m.bills,true,null);
+  ev(`(function(){const m=__bldgs[${pid}].meters[0];const rows=getNormRows(m,m.bills,true,null,${pid});
     const bl=rows.filter(r=>m.baseline.months.includes(r.ym));return JSON.stringify(buildMoMap(m,bl,m.bills,true).gasByMo);})()`);
 const savOf = (pid) =>
   ev(`(function(){const m=__bldgs[${pid}].meters[0];delete m._savingsCache;delete m._savingsCacheKey;

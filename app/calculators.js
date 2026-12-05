@@ -327,12 +327,12 @@ function _hvlSelectBldg(projId, bldgId) {
 //             real 0 (computeHvacEnduse rule);
 //  kwRecords = every bill of an Electric meter (any year) with its billed kW and its month (billMonth, the
 //             month buildMoMap uses for every field), so computeHvacDemand can name the bill that set Facilities kW.
-function _hvlMeterMoMap(meter, wxByYm) {
+function _hvlMeterMoMap(meter, wxByYm, projId) {
   const out = { map: {}, billMo: Array(12).fill(false), kwRecords: [] };
   if (!meter) return out;
   const bills = (meter.bills || []).slice().sort((a, c) => _parseISO(a.start) - _parseISO(c.start));
   const incl = meter.inclusive !== false;
-  const allRows = typeof getNormRows === 'function' && bills.length ? getNormRows(meter, bills, incl, wxByYm) : [];
+  const allRows = typeof getNormRows === 'function' && bills.length ? getNormRows(meter, bills, incl, wxByYm, projId) : [];
   const bl = meter.baseline || {};
   const blMonths = bl.months || [];
   const blRows = blMonths.length >= 3 ? allRows.filter((r) => blMonths.includes(r.ym)) : allRows.slice(-12);
@@ -399,7 +399,7 @@ function _hvlMonthlyBaseline(projId, b) {
   );
   const wx = typeof getWeatherForBuilding === 'function' && projId ? getWeatherForBuilding(projId, b.id).byYm : {};
   const of = (commodity) => meters.filter((m) => m.commodity === commodity);
-  const perOf = (commodity) => of(commodity).map((m) => _hvlMeterMoMap(m, wx));
+  const perOf = (commodity) => of(commodity).map((m) => _hvlMeterMoMap(m, wx, projId));
   const elecPer = perOf('Electric');
   const gasPer = perOf('Gas');
   const propPer = perOf('Propane');

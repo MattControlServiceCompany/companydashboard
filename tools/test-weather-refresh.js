@@ -30,7 +30,7 @@ const udSrc = fs.readFileSync(path.join(REPO, 'app/utility-data.js'), 'utf8').sp
 const cdStart = udSrc.indexOf('function _fixISO(');
 const cdEnd = udSrc.indexOf('\n}\n', udSrc.indexOf('function calcDays(')) + 3;
 vm.runInContext(udSrc.slice(cdStart, cdEnd), sb);
-vm.runInContext("var udSelProjId = 'p1'; function getProjectNormBasis() { return 'calendar'; }", sb); // stubs for the app globals getNormRows reads
+vm.runInContext("function getProjectNormBasis() { return 'calendar'; }", sb); // stub for the project setting getNormRows reads
 const W = vm.runInContext(
   '({wxEnsureMonths, wxLastCompleteYm, wxNeedsRefresh, wxCumulativeToMonthly, wxRowsFromBlocks, wxMergeAppend, wxRefreshZip, wxProjectZips, getNormRows, computeMeterRegression, getProjectContract})',
   sb,
@@ -199,10 +199,10 @@ const fakeFetch = (series) => async (url) => {
     // Signed baseline: months 2025-01..2025-12 and the regression saved with them (what saveBaseline stores).
     const blMonths = ymRange('2025-01', '2025-12');
     const meter = { commodity: 'Electric' };
-    const blRows0 = W.getNormRows(meter, bills, true, wBefore).filter((r) => blMonths.includes(r.ym));
+    const blRows0 = W.getNormRows(meter, bills, true, wBefore, 'p1').filter((r) => blMonths.includes(r.ym));
     meter.baseline = { months: blMonths, reg: W.computeMeterRegression(blRows0) };
-    const rowsB = W.getNormRows(meter, bills, true, wBefore);
-    const rowsA = W.getNormRows(meter, bills, true, wAfter);
+    const rowsB = W.getNormRows(meter, bills, true, wBefore, 'p1');
+    const rowsA = W.getNormRows(meter, bills, true, wAfter, 'p1');
     const baseB = rowsB.filter((r) => r.ym <= '2025-12');
     const baseA = rowsA.filter((r) => r.ym <= '2025-12');
     assert.strictEqual(baseB.length, 12);
@@ -228,7 +228,7 @@ const fakeFetch = (series) => async (url) => {
     const meter = { commodity: 'Electric' };
     meter.baseline = {
       months: blMonths,
-      reg: W.computeMeterRegression(W.getNormRows(meter, bills, true, wFrozen).filter((r) => blMonths.includes(r.ym))),
+      reg: W.computeMeterRegression(W.getNormRows(meter, bills, true, wFrozen, 'p1').filter((r) => blMonths.includes(r.ym))),
     };
     assert.ok(meter.baseline.reg && meter.baseline.reg.cdd, 'frozen regression must be valid');
     const baselineBefore = JSON.stringify(meter.baseline);
@@ -252,8 +252,8 @@ const fakeFetch = (series) => async (url) => {
   {
     const r = await contractedBaselineCase('stale ZIP', '55501', asRows(ymRange('2025-01', '2026-08')));
     const blB = r.meter.baseline.months;
-    const before = W.getNormRows(r.meter, r.bills, true, r.wFrozen).filter((x) => blB.includes(x.ym));
-    const after = W.getNormRows(r.meter, r.bills, true, r.wAfter).filter((x) => blB.includes(x.ym));
+    const before = W.getNormRows(r.meter, r.bills, true, r.wFrozen, 'p1').filter((x) => blB.includes(x.ym));
+    const after = W.getNormRows(r.meter, r.bills, true, r.wAfter, 'p1').filter((x) => blB.includes(x.ym));
     assert.strictEqual(before.length, 12);
     assert.strictEqual(JSON.stringify(after), JSON.stringify(before));
     n++;

@@ -8,7 +8,7 @@
  * utility data. Baseline-free — no regression, no baseline months required.
  *
  * Reused verbatim from existing shipped logic (do not re-derive):
- *   - getNormRows(m, bills, incl, null) (computations/normalization.js) — prorates
+ *   - getNormRows(m, bills, incl, null, projId) (computations/normalization.js) — prorates
  *     each bill's usage/cost across the calendar months it spans.
  *   - computeKBtu(kwh, therms, propaneGal) (computations/eui.js) — canonical
  *     kBtu conversion factors (electric, gas, propane: computations/physics.js).
@@ -68,7 +68,7 @@ function collectUtilityAuditData(projId, buildingIds) {
       const bills = (m.bills || []).slice().sort((a, c) => _parseISO(a.start) - _parseISO(c.start));
       if (!bills.length) return;
       const incl = m.inclusive !== false;
-      const allRows = getNormRows(m, bills, incl, null);
+      const allRows = getNormRows(m, bills, incl, null, projId);
       // Trailing 12 months — mirrors the shipped loop at app/utility-data.js:1815-1848.
       // Exclude propane's explicit zero-fill rows (2026-09-10 guard) so they
       // don't displace real months out of the window — same fix as the

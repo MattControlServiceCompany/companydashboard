@@ -147,7 +147,7 @@ function _pvRenderBldgPerf(b, projId) {
     var incl = m.inclusive !== false;
     var weatherByYm =
       typeof getWeatherForBuilding === 'function' ? getWeatherForBuilding(projId, b.id).byYm || null : null;
-    var allRows = bills.length ? getNormRows(m, bills, incl, weatherByYm) : [];
+    var allRows = bills.length ? getNormRows(m, bills, incl, weatherByYm, projId) : [];
     allRows
       .filter(function (r) {
         return bl.months.includes(r.ym);
@@ -992,7 +992,7 @@ function egfxRefresh(projId) {
       const mBills = (m.bills || []).slice().sort((a, c) => (a.start || '').localeCompare(c.start || ''));
       const mIncl = m.inclusive !== false;
       const wx = getWeatherForBuilding(projId, b.id);
-      const mAllRows = getNormRows(m, mBills, mIncl, wx.byYm);
+      const mAllRows = getNormRows(m, mBills, mIncl, wx.byYm, projId);
       const mBlRows = mAllRows.filter((r) => bl.months.includes(r.ym));
       const mMap = buildMoMap(m, mBlRows, mBills, mIncl);
       const isElec = m.commodity === 'Electric';
@@ -1800,7 +1800,7 @@ function egfxRefresh(projId) {
         const bWeatherByYm =
           typeof getWeatherForBuilding === 'function' ? getWeatherForBuilding(projId, b.id).byYm || null : null;
         // Normalize ALL bills (full history) so summer months get their HDD-weighted share
-        const allRows = mBills.length ? getNormRows(m, mBills, m.inclusive !== false, bWeatherByYm) : [];
+        const allRows = mBills.length ? getNormRows(m, mBills, m.inclusive !== false, bWeatherByYm, projId) : [];
         // Determine how many baseline years contributed to each calendar month
         // so we can average across years (same logic as buildMoMap)
         const moAccum = {}; // {mo: [usage, ...]}

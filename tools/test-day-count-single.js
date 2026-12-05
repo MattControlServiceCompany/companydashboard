@@ -97,6 +97,7 @@ const dayFns = ['_fixISO', '_parseISO', 'calcDays']
     [B('2024-12-16', '2025-01-15', 1000), B('2025-01-15', '2025-02-14', 2000)],
     true,
     null,
+    'test-project',
   );
   let r = byYm(rows);
   if (SHARED_DATE_FIX) {
@@ -121,6 +122,7 @@ const dayFns = ['_fixISO', '_parseISO', 'calcDays']
     ],
     true,
     null,
+    'test-project',
   );
   if (SHARED_DATE_FIX)
     assert(
@@ -132,6 +134,7 @@ const dayFns = ['_fixISO', '_parseISO', 'calcDays']
     [B('2025-01-01', '2025-01-31', 100), B('2025-02-01', '2025-02-28', 100)],
     true,
     null,
+    'test-project',
   );
   r = byYm(rows);
   assert(

@@ -105,7 +105,7 @@ check(!fz1.inputs.billedCdd, 'inputs no longer hold a Billed-kW month CDD (kW is
 check(fz1.kw && fz1.kw.normByYm && Object.keys(fz1.kw.normByYm).length >= 13, 'kw.normByYm holds the expected kW of the baseline-year and the later months');
 check(near(fz1.kw.normByYm['2026-02'], 50), 'expected kW of 2026-02 = 50 + 0.1 x 0 on the Actual fit at the baseline weather of February (CDD 0) = 50 (got ' + fz1.kw.normByYm['2026-02'] + ')');
 check(fz1.history[0].moMap && JSON.stringify(fz1.history[0].moMap) === JSON.stringify(fz1.moMap), 'the Original holds the same values as the record');
-check(run('const m=__bldgs[1].meters[0];return compareContractBaselineInputs(m,m.bills,true,__wx).length;') === 0, 'no change detected right after the freeze');
+check(run('const m=__bldgs[1].meters[0];return compareContractBaselineInputs(m,m.bills,true,__wx,1).length;') === 0, 'no change detected right after the freeze');
 
 // 2. Weather changes (2025 July, 2026 February): no baseline value moves, the change is detected
 run('__wx["2025-07"].cdd=150;__wx["2026-02"].cdd=300;');
@@ -114,7 +114,7 @@ check(near(s2.aug.blExpKW, s1.aug.blExpKW, 1e-9), '6a: kW baseline 2026-08 does 
 check(near(s2.feb.blExpKW, s1.feb.blExpKW, 1e-9), '6a: expected kW of 2026-02 does not follow live weather (' + s2.feb.blExpKW + ' vs ' + s1.feb.blExpKW + ')');
 check(s2.aug.expUsage === s1.aug.expUsage && s2.aug.kwCostSav === s1.aug.kwCostSav, 'kWh baseline and kW dollars unchanged by the weather change');
 check(JSON.stringify(s2.fz) === JSON.stringify(s1.fz), 'the stored record is not rewritten by a weather change');
-const d2 = run('const m=__bldgs[1].meters[0];return compareContractBaselineInputs(m,m.bills,true,__wx).map(d=>d.text);');
+const d2 = run('const m=__bldgs[1].meters[0];return compareContractBaselineInputs(m,m.bills,true,__wx,1).map(d=>d.text);');
 check(d2.some((t) => t === '2025 weather for Jul') && !d2.some((t) => /^2026 weather/.test(t)), 'the change of the baseline-year weather is detected and named (a 2026 weather change is not a baseline input): ' + JSON.stringify(d2));
 
 // 3. No weather at all: nothing blanks (6b)
@@ -123,23 +123,23 @@ run('__wx=null;');
 const s3 = snap();
 check(!s3.aug.weatherMissing && !s3.feb.weatherMissing && !Object.keys(s3.inc || {}).some((k) => s3.inc[k].weather), '6b: with no weather loaded no month waits for weather');
 check(near(s3.feb.blExpKW, s1.feb.blExpKW, 1e-9) && near(s3.aug.blExpKW, s1.aug.blExpKW, 1e-9), '6b: kW baselines unchanged with no weather');
-check(run('const m=__bldgs[1].meters[0];return compareContractBaselineInputs(m,m.bills,true,null).length;') === 0, 'no weather = no comparison, no false notice');
+check(run('const m=__bldgs[1].meters[0];return compareContractBaselineInputs(m,m.bills,true,null,1).length;') === 0, 'no weather = no comparison, no false notice');
 run('__wx=' + wxSave + ';');
 
 // 4. A bill edit is detected, the baseline does not move
 run('__bldgs[1].meters[0].bills.find(b=>b.start==="2025-08-01").demandKW=95;');
 const s4 = snap();
 check(near(s4.aug.blExpKW, s1.aug.blExpKW, 1e-9), 'a 2025 bill edit does not move the kW baseline');
-const d4 = run('const m=__bldgs[1].meters[0];return compareContractBaselineInputs(m,m.bills,true,__wx).map(d=>d.text);');
+const d4 = run('const m=__bldgs[1].meters[0];return compareContractBaselineInputs(m,m.bills,true,__wx,1).map(d=>d.text);');
 check(d4.indexOf('2025 bill Aug kW') >= 0, 'the bill edit is named: ' + JSON.stringify(d4));
 
 // 4b. Frozen means frozen for EVERY caller: rows built with no weather read the stored weather map (6b)
-const mapSame = run('const m=__bldgs[1].meters[0];const fz=m.baseline.contractFrozen;const rows=getNormRows(m,m.bills,true,null).filter(r=>fz.months.includes(r.ym));return JSON.stringify(buildMoMap(m,rows,m.bills,true))===JSON.stringify(fz.moMapWx);');
+const mapSame = run('const m=__bldgs[1].meters[0];const fz=m.baseline.contractFrozen;const rows=getNormRows(m,m.bills,true,null,1).filter(r=>fz.months.includes(r.ym));return JSON.stringify(buildMoMap(m,rows,m.bills,true))===JSON.stringify(fz.moMapWx);');
 check(mapSame, 'buildMoMap with rows built without weather returns the stored weather map (moMapWx)');
 // the Baseline-tab pills read the stored record, not live weather
-const pillA = run('const m=__bldgs[1].meters[0];const rows=getNormRows(m,m.bills,true,__wx).filter(r=>m.baseline.months.includes(r.ym));return baselineStatPills(m,rows,true);');
+const pillA = run('const m=__bldgs[1].meters[0];const rows=getNormRows(m,m.bills,true,__wx,1).filter(r=>m.baseline.months.includes(r.ym));return baselineStatPills(m,rows,true);');
 run('__wx["2025-07"].cdd=10;');
-const pillB = run('const m=__bldgs[1].meters[0];const rows=getNormRows(m,m.bills,true,__wx).filter(r=>m.baseline.months.includes(r.ym));return baselineStatPills(m,rows,true);');
+const pillB = run('const m=__bldgs[1].meters[0];const rows=getNormRows(m,m.bills,true,__wx,1).filter(r=>m.baseline.months.includes(r.ym));return baselineStatPills(m,rows,true);');
 check(pillA.avgDd === pillB.avgDd && pillA.avgRegrBl === pillB.avgRegrBl && pillA.avgDd > 0, 'Reg.BL and Avg CDD come from the stored record (' + pillA.avgDd + ', ' + pillA.avgRegrBl + ')');
 run('__wx["2025-07"].cdd=150;');
 // the warning: a presented quarter (from the presented-lock owner) gets no before/after line
@@ -151,18 +151,18 @@ check(qPres.p.includes('Q3 2026') && !qPres.c.includes('Q3 2026'), 'presented Q3
 run('__store["en_presented_savings"]=[];');
 
 // 5. describe + update: new version, history 2, Original unchanged, top-level mirrors the new version
-const desc = run('const m=__bldgs[1].meters[0];return describeContractBaselineUpdate(m,m.bills,true,__wx).rows.map(r=>r.label);');
+const desc = run('const m=__bldgs[1].meters[0];return describeContractBaselineUpdate(m,m.bills,true,__wx,1).rows.map(r=>r.label);');
 check(desc.length > 0, 'describeContractBaselineUpdate lists the months that change: ' + JSON.stringify(desc));
 check(JSON.stringify(snap().fz) === JSON.stringify(s1.fz), 'describeContractBaselineUpdate writes nothing');
 const origJson = JSON.stringify(s1.fz.history[0]);
-const ver = run('const m=__bldgs[1].meters[0];return updateContractBaseline(m,m.bills,true,__wx,"Test User","2025 weather for Jul");');
+const ver = run('const m=__bldgs[1].meters[0];return updateContractBaseline(m,m.bills,true,__wx,"Test User","2025 weather for Jul",1);');
 const s5 = snap();
 check(ver === 2 && s5.fz.history.length === 2, 'Update baseline gives version 2 and a history of 2');
 check(JSON.stringify(s5.fz.history[0]) === origJson, 'the Original (history[0]) is unchanged');
 check(/^Update baseline by Test User on \d{4}-\d{2}-\d{2}: 2025 weather for Jul$/.test(s5.fz.history[1].reason), 'reason names user, date and what changed: ' + s5.fz.history[1].reason);
 check(JSON.stringify(s5.fz.moMap) === JSON.stringify(s5.fz.history[1].moMap) && s5.fz.version === 2, 'top-level record mirrors the newest version');
 check(!near(s5.aug.blExpKW, s1.aug.blExpKW, 1e-6), 'the update moved the kW baseline (' + s1.aug.blExpKW + ' to ' + s5.aug.blExpKW + ')');
-check(run('const m=__bldgs[1].meters[0];return compareContractBaselineInputs(m,m.bills,true,__wx).length;') === 0, 'no change detected after the update');
+check(run('const m=__bldgs[1].meters[0];return compareContractBaselineInputs(m,m.bills,true,__wx,1).length;') === 0, 'no change detected after the update');
 
 // 6. An old record (no history, no inputs, no stored per-month kW) gets a history of one, values unchanged
 run(

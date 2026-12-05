@@ -501,7 +501,7 @@ const sumOf = (o) => Object.values(o).reduce((a, b) => a + b, 0);
   const eff = ev(
     sb,
     `(function () {
-      var rows = getNormRows(M, M.bills, true, null).map(function (r) {
+      var rows = getNormRows(M, M.bills, true, null, 1).map(function (r) {
         var p = Object.assign({}, r, { cdd: (r.cdd || 0) * 2 });
         p.regrBaseline = regressionBaseline(p, M._reg, 'Electric', 'calendar');
         return p;

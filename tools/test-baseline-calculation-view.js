@@ -106,7 +106,7 @@ const eq = (a, e, l) => ok(a === e, l + ': expected ' + JSON.stringify(e) + ', g
         getUDBldgs(PID).forEach((b) =>
           b.meters.forEach((m) => {
             const bills = m.bills.slice().sort((a, c) => (a.start < c.start ? -1 : 1));
-            const rows = getNormRows(m, bills, true, m.commodity === 'Water' ? null : wxBy).filter((r) => months.includes(r.ym));
+            const rows = getNormRows(m, bills, true, m.commodity === 'Water' ? null : wxBy, PID).filter((r) => months.includes(r.ym));
             m.baseline.reg = m.commodity === 'Water' ? null : computeMeterRegression(rows);
             getMeterSavings(m, bills, true, PID, b.id); // freezes the record
           }),
@@ -349,7 +349,7 @@ const eq = (a, e, l) => ok(a === e, l + ': expected ' + JSON.stringify(e) + ', g
       meter.baseline.reg = null;
       try {
         const wx = getWeatherForBuilding(PID, 'bMain').byYm;
-        const rowsOf = (bills) => getNormRows(meter, bills.slice().sort((a, c) => (a.start < c.start ? -1 : 1)), true, wx);
+        const rowsOf = (bills) => getNormRows(meter, bills.slice().sort((a, c) => (a.start < c.start ? -1 : 1)), true, wx, PID);
         const rows = rowsOf(savedBills);
         const fit = computeMeterRegression(rows.filter((r) => r.isBaseline));
         const reporting = rows.filter((r) => !r.isBaseline && r.regrBaseline != null);

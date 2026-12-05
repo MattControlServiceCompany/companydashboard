@@ -2698,7 +2698,7 @@ function renderBldgComparisonPanel(content, bldgs, projName, projId) {
       const isProp = m.commodity === 'Propane';
 
       // Use getNormRows to get trailing-12-month normalised rows
-      const allRows = bills.length ? getNormRows(m, bills, incl, getWeatherForBuilding(projId, b.id).byYm) : [];
+      const allRows = bills.length ? getNormRows(m, bills, incl, getWeatherForBuilding(projId, b.id).byYm, projId) : [];
       // trailing 12 months — exclude propane's explicit zero-fill rows
       // (2026-09-10 guard) so they don't displace real months out of the
       // window (a zero-fill row has no bill behind it; letting it occupy a
@@ -4980,7 +4980,7 @@ function exportRegrCSV(mid) {
   const bills = (m.bills || []).slice().sort((a, c) => _parseISO(a.start) - _parseISO(c.start));
   const incl = m.inclusive !== false;
   const { byYm: weatherByYm } = getWeatherForBuilding();
-  const rows = getNormRows(m, bills, incl, weatherByYm);
+  const rows = getNormRows(m, bills, incl, weatherByYm, udSelProjId);
   const isElec = m.commodity === 'Electric';
   const unit = getMeterDisplayUnit(m);
   const ddLabel = isElec ? 'CDD' : 'HDD';
@@ -5888,7 +5888,7 @@ function renderNormPane(pane, m, bills, incl) {
     const isElec = m.commodity === 'Electric',
       isGas = m.commodity === 'Gas';
     const { byYm: weatherByYm } = getWeatherForBuilding();
-    const rows = getNormRows(m, bills, incl, weatherByYm); // also sets m._reg
+    const rows = getNormRows(m, bills, incl, weatherByYm, udSelProjId); // also sets m._reg
     const hasWeather = rows.some((r) => r.hdd != null || r.cdd != null);
     const hasRegr = rows.some((r) => r.regrBaseline != null);
     const weatherDDLabel = isElec ? 'CDD' : 'HDD';
@@ -7022,10 +7022,10 @@ function _udBlFmt(v, digits) {
 }
 
 // The frozen record + changes of the open meter, or null (not a contracted meter / nothing stored).
-function _udBlFreezeState(m, bills, incl, weatherByYm) {
+function _udBlFreezeState(m, bills, incl, weatherByYm, projId) {
   const fz = typeof getContractFrozenBaseline === 'function' ? getContractFrozenBaseline(m) : null;
   if (!fz || !fz.history || !fz.history.length) return null;
-  return { fz, diffs: compareContractBaselineInputs(m, bills, incl, weatherByYm) };
+  return { fz, diffs: compareContractBaselineInputs(m, bills, incl, weatherByYm, projId) };
 }
 
 function _udBlWhatChanged(diffs) {
@@ -7109,7 +7109,7 @@ function renderBaselineHistoryPanel(m, fz) {
 
 // HTML of the version line, the amber notice and the history table for the Baseline tab ('' for a meter with no frozen record).
 function renderBaselineFreezeBar(m, bills, incl, weatherByYm) {
-  const st = _udBlFreezeState(m, bills, incl, weatherByYm);
+  const st = _udBlFreezeState(m, bills, incl, weatherByYm, udSelProjId);
   if (!st) return '';
   const { fz, diffs } = st;
   const dateOf = (iso) => _escHtml(String(iso || '').slice(0, 10));
@@ -7142,7 +7142,7 @@ function _udBlChangedMeters(projId, bldgId) {
     const wx = getWeatherForBuilding(projId, b.id).byYm;
     (b.meters || []).forEach((m) => {
       const bills = (m.bills || []).slice().sort((x, y) => _parseISO(x.start) - _parseISO(y.start));
-      const st = _udBlFreezeState(m, bills, m.inclusive !== false, wx);
+      const st = _udBlFreezeState(m, bills, m.inclusive !== false, wx, projId);
       if (st && st.diffs.length) out.push({ b, m, bills, incl: m.inclusive !== false, wx, fz: st.fz, diffs: st.diffs });
     });
   });
@@ -7184,7 +7184,7 @@ async function udUpdateBaselines(keys) {
   const sections = items.map((it) => {
     const what = _udBlWhatChanged(it.diffs);
     const unit = getMeterDisplayUnit(it.m);
-    const upd = describeContractBaselineUpdate(it.m, it.bills, it.incl, it.wx);
+    const upd = describeContractBaselineUpdate(it.m, it.bills, it.incl, it.wx, udSelProjId);
     const q = describeContractBaselineQuarters(it.m, it.bills, it.incl, it.wx, udSelProjId, it.b.id);
     it.what = what;
     it.presented = q.presented;
@@ -7230,7 +7230,7 @@ async function udUpdateBaselines(keys) {
   const who = (typeof currentUser !== 'undefined' && currentUser && (currentUser.name || currentUser.email)) || 'unknown user';
   let done = 0;
   items.forEach((it) => {
-    if (updateContractBaseline(it.m, it.bills, it.incl, it.wx, who, it.what)) {
+    if (updateContractBaseline(it.m, it.bills, it.incl, it.wx, who, it.what, udSelProjId)) {
       delete it.m._savingsCache;
       delete it.m._savingsCacheKey;
       done++;
@@ -7254,7 +7254,7 @@ function renderBaselinePane(pane, m, bills, incl) {
   const isElec = m.commodity === 'Electric';
   const unit = getMeterDisplayUnit(m);
   const { byYm: weatherByYm } = getWeatherForBuilding();
-  const rows = getNormRows(m, bills, incl, weatherByYm);
+  const rows = getNormRows(m, bills, incl, weatherByYm, udSelProjId);
   const bl = m.baseline || null;
 
   const blMonths = bl && bl.months ? bl.months : [];
@@ -7760,7 +7760,7 @@ function refreshBaselineStats(mid) {
   const isElec = m.commodity === 'Electric';
   const unit = getMeterDisplayUnit(m);
   const { byYm: weatherByYm } = getWeatherForBuilding();
-  const rows = getNormRows(m, bills, incl, weatherByYm);
+  const rows = getNormRows(m, bills, incl, weatherByYm, udSelProjId);
   const bl = m.baseline;
   const blRows = bl && bl.months ? rows.filter((r) => bl.months.includes(r.ym)) : [];
   const hasBl = blRows.length >= 3;
@@ -7907,6 +7907,7 @@ function saveBaseline(mid) {
     (m.bills || []).slice().sort((a, c) => _parseISO(a.start) - _parseISO(c.start)),
     m.inclusive !== false,
     weatherByYm,
+    udSelProjId,
   );
   const blOnlyRows = allRows.filter((r) => checked.includes(r.ym));
   const frozenReg = computeMeterRegression(blOnlyRows);
@@ -7960,7 +7961,7 @@ function saveBaselineToAllMeters(sourceMid) {
   let count = 0;
   otherMeters.forEach((m) => {
     const bills = (m.bills || []).slice().sort((a, c) => _parseISO(a.start) - _parseISO(c.start));
-    const allRows = getNormRows(m, bills, m.inclusive !== false, weatherByYm);
+    const allRows = getNormRows(m, bills, m.inclusive !== false, weatherByYm, udSelProjId);
     const validMonths = blMonths.filter((ym) => allRows.some((r) => r.ym === ym));
     if (validMonths.length < 3) return;
     const blOnlyRows = allRows.filter((r) => validMonths.includes(r.ym));
@@ -8014,7 +8015,7 @@ function saveBaselineToAllProjectMeters(sourceMid) {
         count++;
         return;
       }
-      const allRows = getNormRows(m, bills, m.inclusive !== false, weatherByYm);
+      const allRows = getNormRows(m, bills, m.inclusive !== false, weatherByYm, udSelProjId);
       const validMonths = blMonths.filter((ym) => allRows.some((r) => r.ym === ym));
       if (validMonths.length < 3) {
         // Not enough matching bill data — still set the baseline months
@@ -8225,7 +8226,7 @@ function renderBuildingStatsPane(pane, b) {
   function getBlRows(m) {
     const bills = (m.bills || []).slice().sort((a, c) => _parseISO(a.start) - _parseISO(c.start));
     const incl = m.inclusive !== false;
-    const allRows = bills.length ? getNormRows(m, bills, incl, weatherByYm) : [];
+    const allRows = bills.length ? getNormRows(m, bills, incl, weatherByYm, udSelProjId) : [];
     const bl = m.baseline || null;
     const blMonths = bl && bl.months ? bl.months : [];
     return { allRows, blRows: allRows.filter((r) => blMonths.includes(r.ym)), blMonths, bills, incl };
@@ -8801,7 +8802,7 @@ function renderMeterDataPane(pane, m, bills, incl) {
   // NOTE: getNormRows must run BEFORE computeMeterQualityScore so that m._reg is
   // populated when the scorer checks it for the R² component (fix for backlog 67cb827d).
   const sortedBills = (bills || []).slice().sort((a, c) => _parseISO(a.start) - _parseISO(c.start));
-  const allRows = sortedBills.length ? getNormRows(m, sortedBills, incl, weatherByYm) : [];
+  const allRows = sortedBills.length ? getNormRows(m, sortedBills, incl, weatherByYm, udSelProjId) : [];
 
   // ── Data quality score ── (after getNormRows so m._reg is available)
   const _dqScore = typeof computeMeterQualityScore === 'function' ? computeMeterQualityScore(m, bldg) : null;
@@ -9582,7 +9583,7 @@ function renderBldgPerfPane(pane, b) {
     if (!bl || !(bl.months || []).length) return;
     const bills = (m.bills || []).slice().sort((a, c) => _parseISO(a.start) - _parseISO(c.start));
     const incl = m.inclusive !== false;
-    const allRows = bills.length ? getNormRows(m, bills, incl, null) : [];
+    const allRows = bills.length ? getNormRows(m, bills, incl, null, _bpPane.projId) : [];
     allRows
       .filter((r) => bl.months.includes(r.ym))
       .forEach((r) => {
@@ -10275,7 +10276,7 @@ function renderBldgSavProjPane(pane, b) {
     if (!bl || !(bl.months || []).length) return;
     const bills = (m.bills || []).slice().sort((a, c) => _parseISO(a.start) - _parseISO(c.start));
     const incl = m.inclusive !== false;
-    const allRows = bills.length ? getNormRows(m, bills, incl, null) : [];
+    const allRows = bills.length ? getNormRows(m, bills, incl, null, _bspPane.projId) : [];
     const blRows = allRows.filter((r) => bl.months.includes(r.ym));
     blRows.forEach((r) => {
       const mo = parseInt(r.ym.split('-')[1]) - 1;
@@ -10732,7 +10733,7 @@ function renderPerfPane(pane, m, bills, incl) {
   const unit = getMeterDisplayUnit(m);
   const isElec = m.commodity === 'Electric';
   const { byYm: weatherByYm, cache: _wddCache } = getWeatherForBuilding();
-  const allRows = getNormRows(m, bills, incl, weatherByYm); // sets m._reg, fills regrBaseline
+  const allRows = getNormRows(m, bills, incl, weatherByYm, udSelProjId); // sets m._reg, fills regrBaseline
   const blStart = bl.months.slice().sort()[0];
   const blEnd = bl.months.slice().sort()[bl.months.length - 1];
 

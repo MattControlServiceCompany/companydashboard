@@ -134,7 +134,7 @@ function collectReportData(projId, buildingIds, reportDateStr, reportType, selec
       if (!bl || !bl.months || bl.months.length < 3) return;
       const bills = (m.bills || []).slice().sort((a, c) => _parseISO(a.start) - _parseISO(c.start));
       const incl = m.inclusive !== false;
-      const allRows = bills.length ? getNormRows(m, bills, incl, bWeatherByYm) : [];
+      const allRows = bills.length ? getNormRows(m, bills, incl, bWeatherByYm, projId) : [];
       const blEnd = bl.months.slice().sort().pop();
       const postRows = allRows.filter((r) => r.ym > blEnd);
       postRows.forEach((r) => {

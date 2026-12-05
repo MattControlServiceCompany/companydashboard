@@ -250,13 +250,13 @@ function checkRateIncomplete(opts) {
    the user decides in Utility Data ("Update baseline" -> updateContractBaseline, which appends a version). */
 const BASELINE_FREEZE_CODE_VERSION = '2026.12.01.freeze2';
 
-// baselineInputsOf(m, bills, incl, weatherByYm, months) - the inputs a baseline record is built from (see above).
-function baselineInputsOf(m, bills, incl, weatherByYm, months) {
+// baselineInputsOf(m, bills, incl, weatherByYm, months, projId) - the inputs a baseline record is built from (see above).
+function baselineInputsOf(m, bills, incl, weatherByYm, months, projId) {
   const isElec = m.commodity === 'Electric';
   // only a weather-driven meter has weather as an input (water, sewer and stormwater do not)
   const weatherDriven = isElec || m.commodity === 'Gas' || m.commodity === 'Propane';
   const out = { bl: {} };
-  getNormRows(m, bills, incl, weatherByYm).forEach((r) => {
+  getNormRows(m, bills, incl, weatherByYm, projId).forEach((r) => {
     const num = (v) => (v == null || !isFinite(v) ? null : v);
     if (months.includes(r.ym)) {
       const bfr = bills.filter((b) => billMonth(b, bills) === r.ym);
@@ -280,15 +280,15 @@ function _baselineVersionOf(fz) {
   return v;
 }
 
-/* freezeContractBaseline(m, bills, incl, weatherByYm) - the ONE writer of the first version. Writes the record when none is
+/* freezeContractBaseline(m, bills, incl, weatherByYm, projId) - the ONE writer of the first version. Writes the record when none is
    stored for the current baseline months, from the values of that moment; a stored record is only COMPLETED (the kW part,
    the inputs and the history, for a record frozen before they existed), its kWh, therm, gallon and kW values are never
    touched. Callers: getMeterSavings (contracted project) and freezeContractBaselines. Returns true when it wrote. */
-function freezeContractBaseline(m, bills, incl, weatherByYm) {
+function freezeContractBaseline(m, bills, incl, weatherByYm, projId) {
   let wrote = false;
   if (!getContractFrozenBaseline(m)) {
     const months = m.baseline.months;
-    const rowsOf = (wx) => getNormRows(m, bills, incl, wx).filter((r) => months.includes(r.ym));
+    const rowsOf = (wx) => getNormRows(m, bills, incl, wx, projId).filter((r) => months.includes(r.ym));
     const plain = rowsOf(null);
     if (!plain.length) return false;
     const wxRows = weatherByYm ? rowsOf(weatherByYm) : plain;
@@ -301,20 +301,20 @@ function freezeContractBaseline(m, bills, incl, weatherByYm) {
     };
     wrote = true;
   }
-  if (freezeContractKwBaseline(m, bills, incl, weatherByYm)) wrote = true;
-  if (completeContractBaselineRecord(m, bills, incl, weatherByYm)) wrote = true;
-  if (completeContractBaselineRates(m, bills, incl)) wrote = true;
+  if (freezeContractKwBaseline(m, bills, incl, weatherByYm, projId)) wrote = true;
+  if (completeContractBaselineRecord(m, bills, incl, weatherByYm, projId)) wrote = true;
+  if (completeContractBaselineRates(m, bills, incl, projId)) wrote = true;
   return wrote;
 }
 
-/* completeContractBaselineRates(m, bills, incl) - gives a stored record the month fields the baseline cost needs, for a record
+/* completeContractBaselineRates(m, bills, incl, projId) - gives a stored record the month fields the baseline cost needs, for a record
    frozen before they existed (Matt 2026-12-01, cost rule decisions/2026-12-01-baseline-cost-per-charge.md): electric kwRateTotal
    (the total actual kW rate of the month), gas energyCost (the per-therm dollars), propane rateYear (the baseline-year $/gal),
    water kgalDate (the date-normalized use, no weather fit). The values come from the baseline-year bills, through the same
    buildMoMap that wrote the record. It only ADDS a missing field: no stored kWh, therm, gallon, kW or cost value is touched, and a
    field that is there is never replaced. Same precedent as freezeContractKwBaseline. The record that is current (same frozenAt) in
    the history gets the same fields. Returns true when it wrote. */
-function completeContractBaselineRates(m, bills, incl) {
+function completeContractBaselineRates(m, bills, incl, projId) {
   const fz = getContractFrozenBaseline(m);
   if (!fz || !bills || !bills.length) return false;
   const NEED = { elecByMo: ['kwRateTotal', 'otherCost', 'otherCostAsBilled'], gasByMo: ['energyCost', 'otherCost', 'otherCostAsBilled'], propaneByMo: ['rateYear'], waterByMo: ['kgalDate'] };
@@ -324,7 +324,7 @@ function completeContractBaselineRates(m, bills, incl) {
   const lacks = (map) =>
     Object.keys(NEED).some((k) => Object.keys(map[k] || {}).some((mo) => map[k][mo] && NEED[k].some((f) => map[k][mo][f] == null)));
   if (!maps.some(lacks)) return false;
-  const plain = getNormRows(m, bills, incl, null).filter((r) => fz.months.includes(r.ym));
+  const plain = getNormRows(m, bills, incl, null, projId).filter((r) => fz.months.includes(r.ym));
   if (!plain.length) return false;
   const live = buildMoMap(m, plain, bills, incl, true);
   let wrote = false;
@@ -347,10 +347,10 @@ function completeContractBaselineRates(m, bills, incl) {
 /* completeContractBaselineRecord - gives a record with no history its inputs, a copy of the regression, the code version and
    a history of one (version 1 = the Original, values unchanged). Needs the weather of the baseline months. A record
    migrated here records the inputs of THIS moment: a change made before this cannot be detected. Returns true when it wrote. */
-function completeContractBaselineRecord(m, bills, incl, weatherByYm) {
+function completeContractBaselineRecord(m, bills, incl, weatherByYm, projId) {
   const fz = getContractFrozenBaseline(m);
   if (!fz || (fz.history && fz.history.length) || !weatherByYm) return false;
-  fz.inputs = baselineInputsOf(m, bills, incl, weatherByYm, fz.months);
+  fz.inputs = baselineInputsOf(m, bills, incl, weatherByYm, fz.months, projId);
   fz.reg = m.baseline.reg ? JSON.parse(JSON.stringify(m.baseline.reg)) : null;
   fz.codeVersion = BASELINE_FREEZE_CODE_VERSION;
   fz.version = 1;
@@ -359,7 +359,7 @@ function completeContractBaselineRecord(m, bills, incl, weatherByYm) {
   return true;
 }
 
-/* freezeContractKwBaseline(m, bills, incl, weatherByYm) - store the kW baseline of a contracted electric meter ONCE, inside
+/* freezeContractKwBaseline(m, bills, incl, weatherByYm, projId) - store the kW baseline of a contracted electric meter ONCE, inside
    its frozen record (m.baseline.contractFrozen.kw = { fits, actualByCalMo, normByYm, frozenAt }): the kW-vs-CDD fit on each kW
    basis (Actual kW for every month; the Billed kW fit is a legacy field of records frozen before 2026-12-01), the baseline kW of each calendar month
    (Actual basis) and the expected kW of every month the Billed-kW method evaluates (normByYm; the 2025 baseline-year
@@ -368,10 +368,10 @@ function completeContractBaselineRecord(m, bills, incl, weatherByYm) {
    time it is read here; the kWh, therm and gallon values of the record are never touched. Nothing is written without weather
    for every baseline month (the fit would be partial). Read by getContractFrozenKw (computations/normalization.js).
    Returns true when it wrote. */
-function freezeContractKwBaseline(m, bills, incl, weatherByYm) {
+function freezeContractKwBaseline(m, bills, incl, weatherByYm, projId) {
   const fz = getContractFrozenBaseline(m);
   if (!fz || (fz.kw && fz.kw.normByYm) || m.commodity !== 'Electric' || !weatherByYm) return false;
-  const allRows = getNormRows(m, bills, incl, weatherByYm);
+  const allRows = getNormRows(m, bills, incl, weatherByYm, projId);
   const blRowsActual = allRows.filter((r) => fz.months.includes(r.ym));
   if (!blRowsActual.length || blRowsActual.some((r) => r.cdd == null || !isFinite(r.cdd))) return false;
   const base = fz.kw ? { fits: fz.kw.fits, actualByCalMo: fz.kw.actualByCalMo } : buildKwBaseline(blRowsActual, bills);
@@ -387,14 +387,14 @@ function freezeContractKwBaseline(m, bills, incl, weatherByYm) {
   return true;
 }
 
-/* compareContractBaselineInputs(m, bills, incl, weatherByYm) - the ONE change detection. Compares the inputs the frozen record was
+/* compareContractBaselineInputs(m, bills, incl, weatherByYm, projId) - the ONE change detection. Compares the inputs the frozen record was
    built from with the inputs now (bills, weather). Never changes anything. Returns [] when nothing differs (or when the record
    has no stored inputs / no weather is loaded), else [{ym, field, old, new, text}] with text like "2025 weather for Jul" or
    "2025 bill Aug kW". */
-function compareContractBaselineInputs(m, bills, incl, weatherByYm) {
+function compareContractBaselineInputs(m, bills, incl, weatherByYm, projId) {
   const fz = getContractFrozenBaseline(m);
   if (!fz || !fz.inputs || !weatherByYm) return [];
-  const now = baselineInputsOf(m, bills, incl, weatherByYm, fz.months);
+  const now = baselineInputsOf(m, bills, incl, weatherByYm, fz.months, projId);
   const MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
   // "2025 weather for Jul" / "2025 bill Aug kW"
   const textOf = (ym, f) => {
@@ -424,12 +424,12 @@ function compareContractBaselineInputs(m, bills, incl, weatherByYm) {
   return diffs;
 }
 
-/* buildContractBaselineVersion(m, bills, incl, weatherByYm) - the record the baseline WOULD be from the inputs now (nothing is
+/* buildContractBaselineVersion(m, bills, incl, weatherByYm, projId) - the record the baseline WOULD be from the inputs now (nothing is
    written). Same builders as the first freeze: buildMoMap, buildKwBaseline, computeKwCddRegression, computeMeterRegression. */
-function buildContractBaselineVersion(m, bills, incl, weatherByYm) {
+function buildContractBaselineVersion(m, bills, incl, weatherByYm, projId) {
   const fz = getContractFrozenBaseline(m);
   const months = fz.months;
-  const rowsOf = (wx) => getNormRows(m, bills, incl, wx).filter((r) => months.includes(r.ym));
+  const rowsOf = (wx) => getNormRows(m, bills, incl, wx, projId).filter((r) => months.includes(r.ym));
   // the new version is built with its OWN fit (the fit of the weather and bills now), as saveBaseline does; the stored fit is restored after
   const oldReg = m.baseline.reg;
   const newReg = computeMeterRegression(rowsOf(weatherByYm));
@@ -444,11 +444,11 @@ function buildContractBaselineVersion(m, bills, incl, weatherByYm) {
       moMapWx: JSON.parse(JSON.stringify(buildMoMap(m, wxRows, bills, incl, true))),
       frozenAt: new Date().toISOString(),
       reg: JSON.parse(JSON.stringify(newReg)),
-      inputs: baselineInputsOf(m, bills, incl, weatherByYm, months),
+      inputs: baselineInputsOf(m, bills, incl, weatherByYm, months, projId),
       codeVersion: BASELINE_FREEZE_CODE_VERSION,
     };
     if (m.commodity === 'Electric') {
-      const allRows = getNormRows(m, bills, incl, weatherByYm);
+      const allRows = getNormRows(m, bills, incl, weatherByYm, projId);
       const base = buildKwBaseline(wxRows, bills);
       if (base.fits.actual || base.fits.billed) {
         next.kw = Object.assign(JSON.parse(JSON.stringify(base)), {
@@ -519,7 +519,7 @@ function describeContractBaselineQuarters(m, bills, incl, weatherByYm, projId, b
   const trial = JSON.parse(JSON.stringify(m));
   delete trial._savingsCache;
   delete trial._savingsCacheKey;
-  updateContractBaseline(trial, bills, incl, weatherByYm, 'preview', '');
+  updateContractBaseline(trial, bills, incl, weatherByYm, 'preview', '', projId);
   const sumQ = (meter) => {
     const out = {};
     const byYm = getMeterSavings(meter, bills, incl, projId, bldgId).byYM || {};
@@ -545,12 +545,12 @@ function describeContractBaselineQuarters(m, bills, incl, weatherByYm, projId, b
   return { changed, presented };
 }
 
-/* describeContractBaselineUpdate(m, bills, incl, weatherByYm) - for the "Update baseline" confirmation: per calendar month the old
+/* describeContractBaselineUpdate(m, bills, incl, weatherByYm, projId) - for the "Update baseline" confirmation: per calendar month the old
    and the new baseline (use, kW, cost) that would result. Returns {rows:[{mo, label, old:{use,kw,cost}, new:{...}}]} with
    only the months that differ. Nothing is written. */
-function describeContractBaselineUpdate(m, bills, incl, weatherByYm) {
+function describeContractBaselineUpdate(m, bills, incl, weatherByYm, projId) {
   const fz = getContractFrozenBaseline(m);
-  const next = buildContractBaselineVersion(m, bills, incl, weatherByYm);
+  const next = buildContractBaselineVersion(m, bills, incl, weatherByYm, projId);
   const MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
   const o = (mo) => contractBaselineMonthValues(fz, mo);
   const n = (mo) => contractBaselineMonthValues(next, mo);
@@ -573,13 +573,13 @@ function describeContractBaselineUpdate(m, bills, incl, weatherByYm) {
   return { rows, regChanged: fitKey(fz.reg) !== fitKey(next.reg) };
 }
 
-/* updateContractBaseline(m, bills, incl, weatherByYm, who, whatChanged) - the ONE place a frozen baseline changes, run only when the
+/* updateContractBaseline(m, bills, incl, weatherByYm, who, whatChanged, projId) - the ONE place a frozen baseline changes, run only when the
    user confirms "Update baseline". Appends a version to history (nothing is deleted or edited), then the top-level record
    mirrors it. Returns the new version number. */
-function updateContractBaseline(m, bills, incl, weatherByYm, who, whatChanged) {
+function updateContractBaseline(m, bills, incl, weatherByYm, who, whatChanged, projId) {
   const fz = getContractFrozenBaseline(m);
   if (!fz || !fz.history || !fz.history.length || !weatherByYm) return 0;
-  const next = buildContractBaselineVersion(m, bills, incl, weatherByYm);
+  const next = buildContractBaselineVersion(m, bills, incl, weatherByYm, projId);
   const version = fz.history.length + 1;
   next.version = version;
   next.reason =
@@ -609,7 +609,7 @@ function freezeContractBaselines() {
         const hadHistory = !!(fzBefore && fzBefore.history && fzBefore.history.length);
         const bills = (m.bills || []).slice().sort((x, y) => String(x.start).localeCompare(String(y.start)));
         if (fzBefore && hadHistory && (m.commodity !== 'Electric' || hadKw)) {
-          if (completeContractBaselineRates(m, bills, m.inclusive !== false)) n++;
+          if (completeContractBaselineRates(m, bills, m.inclusive !== false, p.id)) n++;
           return;
         }
         getMeterSavings(m, bills, m.inclusive !== false, p.id, b.id);
@@ -734,7 +734,7 @@ function getMeterSavings(m, bills, incl, projId, bldgId, opts) {
   const isGas = m.commodity === "Gas";
   const isPropane = m.commodity === "Propane";
   const _actualRows = bills.length
-    ? getNormRows(m, bills, incl, weatherByYm)
+    ? getNormRows(m, bills, incl, weatherByYm, projId)
     : [];
   const allRows = opts.effectiveRows || _actualRows;
   const blRows = allRows.filter((r) => bl.months.includes(r.ym));
@@ -743,7 +743,7 @@ function getMeterSavings(m, bills, incl, projId, bldgId, opts) {
     ? _actualRows.filter((r) => bl.months.includes(r.ym))
     : blRows;
   // Contracted project: store the baseline once (freezeContractBaseline), then buildMoMap and blAvg read it.
-  if (hasContract && bills.length) freezeContractBaseline(m, bills, incl, weatherByYm);
+  if (hasContract && bills.length) freezeContractBaseline(m, bills, incl, weatherByYm, projId);
   const _fzBl = opts.effectiveRows ? null : getContractFrozenBaseline(m);
   const blEnd = bl.months.slice().sort().pop();
   // 2026-09-15 (phantom-savings fix): exclude incompleteCycle rows - a genuinely short/stub
