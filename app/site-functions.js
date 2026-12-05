@@ -2508,6 +2508,9 @@ async function siteResetAllMeterTableSettings() {
    site-ui.js delegates to this array and should NOT maintain its own copy.
 */
 var RELEASE_NOTES = [
+  { v: 'v2026.12.04.403', date: '2026-12-04', title: 'BAS Savings Calc peak and rebate match the workbook; Service Proposal reheat fuel from the points',
+    items: [ { type: 'fixed', text: 'BAS Savings Calc: peak kWh saved counts cooling only, in June to August, at outdoor temperatures above 92.5 F, in the peak hours, as in the BAS Savings Calc workbook. Non-peak kWh saved is the rest of the cooling saved; heating is in neither line. The rebate uses these two lines, so it equals the workbook.' },
+             { type: 'fixed', text: 'Service Proposal: supply air temperature reset and terminal minimum airflow reheat savings use the reheat fuel that the terminal unit points show (a "Heating SCR" point = electric reheat, a hot water valve = gas). The bill rule is used only when the terminal units have no reheat points.' } ] },
   { v: 'v2026.12.04.402', date: '2026-12-04', title: 'Audit Report and Service Proposal: more claims checked against the points',
     items: [ { type: 'fixed', text: 'Service Proposal: a unit whose room CO2 reading is on its own BAS row ("VRF-02 CO2 Monitoring") is no longer priced for a CO2 sensor. The programming-only line names its point count.' },
              { type: 'fixed', text: 'Audit Report: a row that names two units ("UH-1 & UH-2") counts as two units in every count and table.' },
