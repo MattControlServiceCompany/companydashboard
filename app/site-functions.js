@@ -2508,6 +2508,10 @@ async function siteResetAllMeterTableSettings() {
    site-ui.js delegates to this array and should NOT maintain its own copy.
 */
 var RELEASE_NOTES = [
+  { v: 'v2026.12.04.404', date: '2026-12-04', title: 'ECM calcs match the workbooks; Service Proposal reheat savings held to a published share',
+    items: [ { type: 'fixed', text: 'ECM calc RTU Replacement: cooling kWh saved and cooling kW saved use the part-load kW/ton and run hours of the RTU workbook, so they equal it. New input: existing cooling kW (sum of the 12 monthly peaks). The SEER inputs are gone; the workbook takes SEER from EER.' },
+             { type: 'fixed', text: 'ECM calc VFD: the load factor method of the VFD workbook is the default. The affinity law stays a choice.' },
+             { type: 'fixed', text: 'Service Proposal: supply air temperature reset saves at most 28% of the building heating, and terminal minimum airflow at most 34% (PNNL building re-tuning study). Before, a small building could show a saving of all its heating. Each estimate shows this step.' } ] },
   { v: 'v2026.12.04.403', date: '2026-12-04', title: 'BAS Savings Calc peak and rebate match the workbook; Service Proposal reheat fuel from the points',
     items: [ { type: 'fixed', text: 'BAS Savings Calc: peak kWh saved counts cooling only, in June to August, at outdoor temperatures above 92.5 F, in the peak hours, as in the BAS Savings Calc workbook. Non-peak kWh saved is the rest of the cooling saved; heating is in neither line. The rebate uses these two lines, so it equals the workbook.' },
              { type: 'fixed', text: 'Service Proposal: supply air temperature reset and terminal minimum airflow reheat savings use the reheat fuel that the terminal unit points show (a "Heating SCR" point = electric reheat, a hot water valve = gas). The bill rule is used only when the terminal units have no reheat points.' } ] },
