@@ -2508,6 +2508,11 @@ async function siteResetAllMeterTableSettings() {
    site-ui.js delegates to this array and should NOT maintain its own copy.
 */
 var RELEASE_NOTES = [
+  { v: 'v2026.12.05.413', date: '2026-12-05', title: 'Presented quarterly reports and Report History',
+    items: [ { type: 'fixed', text: 'Savings reports: the Q1 and Q2 presented reports now print as the presented documents did: the cover wording, status colours and arrows, the observations sentences, the rankings Trend column, the labels and whole dollars. The figures do not change.' },
+             { type: 'fixed', text: 'Savings reports: the Q3 presented report prints the 27 pages of the final document, with its cost terms in Appendix A.' },
+             { type: 'fixed', text: 'Report History: a saved report now opens and downloads with its letterhead and page-foot graphic, at the same text sizes as the preview, and with the same file name as the normal download.' },
+             { type: 'fixed', text: 'Board Executive Summary: Save and Download now use this report (they used the report opened last), and the file is named Board Executive Summary.' } ] },
   { v: 'v2026.12.05.412', date: '2026-12-05', title: 'Equipment Matrix: more equipment typed from its points',
     items: [ { type: 'fixed', text: 'Equipment Matrix: rows typed other or as a monitor are now typed from their points when the points show what they are: multizone air handlers, VAV boxes that report airflow, cooling tower systems, weather feeds, window shades, security outputs, emergency air shutoff, perimeter heat valve programs and cooling zone dampers. DWH is read as domestic hot water.' },
              { type: 'fixed', text: 'Audit Report: an energy dashboard program is no longer counted with the chilled water plant.' } ] },
