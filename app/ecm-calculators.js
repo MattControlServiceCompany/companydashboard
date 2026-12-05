@@ -349,6 +349,53 @@ function oaWorkbookWheelInputs(prefix, title, eaDefault, supplyWinterDefault, su
   ];
 }
 
+/* Weatherization workbook model. Copied from the workbook "ECM #51-69 Weatherization Savings Calc 2025.05.09" (calcs folder), so
+   the weatherization template and the workbook give the same numbers. The workbook caps the savings proposed by an audit at a
+   share of the modelled building energy (sheet "Weatherization Calibration", columns I to N, Q, R, T to W; months K36:AH54).
+   p = { audit_heat_therms (D), audit_cool_kwh (E), model_elec_heat_kwh (F), model_gas_heat_therms (G), model_cool_kwh (H),
+         cool_cap (M5, fraction), heat_cap (M6, fraction), summer_first_month (1-9; 4 summer months, the other 8 are winter) }.
+   Returns un-rounded { heat_therms_capped (I), elec_heat_kwh (J), cool_kwh (K), gas_heat_therms (L), summer_kwh (M), winter_kwh (N),
+   elec_share (Q), model_heat_therms (R), audit_heat_share (T), audit_cool_share (U), adj_heat_share (V), adj_cool_share (W),
+   monthly_kwh[12], monthly_therms[12] }. Quantities only: no dollars. */
+const WEATHERIZATION_WORKBOOK_KWH_PER_THERM = 29.3; // Calibration R, Q and J use 29.3 (the shared exact value is 29.31)
+const WEATHERIZATION_WORKBOOK_SUMMER_MONTHS = 4; // Calibration Q32 (Jun to Sep)
+const WEATHERIZATION_WORKBOOK_WINTER_MONTHS = 8; // Calibration Q33
+const WEATHERIZATION_WORKBOOK_SUMMER_COOLING_SHARE = 4 / 6; // Calibration M11 = K11 x (4/6); N11 = J11 + K11 x (2/6)
+const WEATHERIZATION_WORKBOOK_WINTER_COOLING_SHARE = 2 / 6;
+function weatherizationWorkbookCalibrate(p) {
+  const ratio = (a, b) => (b === 0 ? 0 : a / b); // Excel IFERROR(a/b, 0) on a divide by zero
+  const D = p.audit_heat_therms;
+  const E = p.audit_cool_kwh;
+  const F = p.model_elec_heat_kwh;
+  const G = p.model_gas_heat_therms;
+  const H = p.model_cool_kwh;
+  const kwhPerTherm = WEATHERIZATION_WORKBOOK_KWH_PER_THERM;
+  const R = F / kwhPerTherm + G;
+  const Q = R < 0.1 ? 0 : F / kwhPerTherm / R;
+  const T = ratio(D, R);
+  const U = ratio(E, H);
+  const I = T > p.heat_cap ? R * p.heat_cap : D;
+  let J = 0;
+  if (Q > 0) J = T > 0 ? (T > p.heat_cap ? p.heat_cap : T) * Q * R * kwhPerTherm : p.heat_cap * Q * R * kwhPerTherm;
+  const K = U > p.cool_cap ? H * p.cool_cap : E;
+  const L = (1 - Q) * I;
+  const M = K * WEATHERIZATION_WORKBOOK_SUMMER_COOLING_SHARE;
+  const N = J + K * WEATHERIZATION_WORKBOOK_WINTER_COOLING_SHARE;
+  const monthly_kwh = [];
+  const monthly_therms = [];
+  for (let month = 0; month < 12; month++) {
+    const summer = month >= p.summer_first_month - 1 && month < p.summer_first_month - 1 + WEATHERIZATION_WORKBOOK_SUMMER_MONTHS;
+    monthly_kwh.push(summer ? M / WEATHERIZATION_WORKBOOK_SUMMER_MONTHS : N / WEATHERIZATION_WORKBOOK_WINTER_MONTHS);
+    monthly_therms.push(summer ? 0 : L / WEATHERIZATION_WORKBOOK_WINTER_MONTHS);
+  }
+  return {
+    heat_therms_capped: I, elec_heat_kwh: J, cool_kwh: K, gas_heat_therms: L, summer_kwh: M, winter_kwh: N,
+    elec_share: Q, model_heat_therms: R, audit_heat_share: T, audit_cool_share: U,
+    adj_heat_share: ratio(I, R), adj_cool_share: ratio(K, H),
+    monthly_kwh: monthly_kwh, monthly_therms: monthly_therms,
+  };
+}
+
 const ECM_TEMPLATES = {
   /* ── 1. OA DAMPERS ──────────────────────────────────── */
   // Equals the workbook "OA Calc" (calcs folder): the outdoor air heating and cooling load of an existing and a new outdoor air flow, hour by hour.
@@ -1718,7 +1765,7 @@ const ECM_TEMPLATES = {
     name: 'Weatherization / Envelope',
     category: 'Envelope',
     description:
-      'Estimates heating and cooling savings from insulation, window, or air sealing upgrades. Formula: area × (1/R_old − 1/R_new) × HDD × 24 / (eff × fuel_conversion). Based on ECM #51-69 Weatherization Savings Calc methodology. Cooling: same ΔU applied to CDD.',
+      'Estimates heating and cooling savings from insulation, window, or air sealing upgrades. The proposed savings are either computed from the envelope (area × (1/R_old − 1/R_new) × HDD × 24 / (eff × fuel_conversion); cooling: same ΔU applied to CDD) or typed from an audit. Then, as in the ECM #51-69 Weatherization Savings Calc workbook, the proposed savings are capped at a share of the modelled building heating and cooling energy (heating 6.66%, cooling 4.5%).',
     icon: '🏠',
     inputs: [
       { id: 'area', label: 'Affected Assembly Area', unit: 'sf', type: 'number', default: 5000, min: 10, max: 1000000 },
@@ -1739,6 +1786,49 @@ const ECM_TEMPLATES = {
         default: 'gas',
       },
       { id: 'cooling_cop', label: 'Cooling System Coefficient of Performance', unit: 'COP', type: 'number', default: 3.5, min: 1, max: 8 },
+      {
+        id: 'proposal_source',
+        label: 'Proposed Savings Come From',
+        unit: '',
+        type: 'select',
+        options: [
+          { value: 'envelope', label: 'The envelope inputs above (area, R-values, degree days)' },
+          { value: 'audit', label: 'The audit values typed below' },
+        ],
+        default: 'envelope',
+      },
+      { id: 'audit_heat_therms', label: 'Audit Proposed Heating Savings (used when the source is the audit)', unit: 'therms/yr', type: 'number', default: 0, min: 0, max: 10000000 },
+      { id: 'audit_cool_kwh', label: 'Audit Proposed Cooling Savings (used when the source is the audit)', unit: 'kWh/yr', type: 'number', default: 0, min: 0, max: 100000000 },
+      {
+        id: 'model_elec_heat_kwh',
+        label: 'Modelled Electric Heating',
+        unit: 'kWh/yr',
+        type: 'number',
+        default: 0,
+        min: 0,
+        max: 100000000,
+      },
+      {
+        id: 'model_gas_heat_therms',
+        label: 'Modelled Gas Heating',
+        unit: 'therms/yr',
+        type: 'number',
+        default: 0,
+        min: 0,
+        max: 10000000,
+      },
+      {
+        id: 'model_cool_kwh',
+        label: 'Modelled Cooling',
+        unit: 'kWh/yr',
+        type: 'number',
+        default: 0,
+        min: 0,
+        max: 100000000,
+      },
+      { id: 'cool_cap_pct', label: 'Cooling Savings Cap (share of modelled cooling)', unit: '%', type: 'number', default: 4.5, min: 0, max: 100 },
+      { id: 'heat_cap_pct', label: 'Heating Savings Cap (share of modelled heating)', unit: '%', type: 'number', default: 6.66, min: 0, max: 100 },
+      { id: 'summer_first_month', label: 'First of the 4 Summer Months (6 = June to September)', unit: 'month', type: 'number', default: 6, min: 1, max: 9 },
     ],
     outputs: [
       {
@@ -1751,30 +1841,55 @@ const ECM_TEMPLATES = {
         id: 'heat_qty',
         label: 'Heating Energy Saved',
         unit: 'therms or kWh/yr',
-        formula: 'area × ΔU × HDD × 24 → ÷ ' + THERM_LABEL + ' for therms (gas), ÷ ' + KWH_LABEL + ' for kWh (electric), both ÷ efficiency',
+        formula:
+          'Proposed heating (therms) is capped at the heating cap × modelled heating therms (workbook Calibration I). Gas: (1 − electric share) × capped therms (L). Electric: capped share × electric share × modelled therms × 29.3 (J). The envelope proposal is area × ΔU × HDD × 24 ÷ ' + THERM_LABEL + ' ÷ efficiency.',
       },
 
       {
         id: 'cool_kwh_saved',
         label: 'Cooling kWh Saved',
         unit: 'kWh/yr',
-        formula: 'area × ΔU × CDD × 24 / (COP × ' + KWH_LABEL + ')',
+        formula: 'Proposed cooling kWh (envelope: area × ΔU × CDD × 24 / (COP × ' + KWH_LABEL + ')) capped at the cooling cap × modelled cooling kWh (workbook Calibration K)',
       },
+      { id: 'elec_heat_kwh_saved', label: 'Electric Heating kWh Saved', unit: 'kWh/yr', formula: 'Workbook Calibration J' },
+      { id: 'gas_heat_therms_saved', label: 'Gas Heating Therms Saved', unit: 'therms/yr', formula: 'Workbook Calibration L = (1 − electric share) × capped heating therms' },
+      { id: 'summer_kwh_saved', label: 'Summer kWh Saved', unit: 'kWh/yr', formula: 'Workbook Calibration M = cooling kWh saved × 4/6' },
+      { id: 'winter_kwh_saved', label: 'Winter kWh Saved', unit: 'kWh/yr', formula: 'Workbook Calibration N = electric heating kWh saved + cooling kWh saved × 2/6' },
     ],
     calculate(inp) {
       const he = inp.heat_eff / 100;
       const isElecHeat = inp.heat_fuel === 'electric';
       const delta_u = 1 / inp.r_old - 1 / inp.r_new;
       const heat_btu_yr = delta_u * inp.area * inp.hdd * 24;
-      const heat_qty = isElecHeat
-        ? Math.round(heat_btu_yr / (he * BTU_PER_KWH))
-        : Math.round(heat_btu_yr / (BTU_PER_THERM * he));
       const cool_btu_yr = delta_u * inp.area * inp.cdd * 24;
-      const cool_kwh_saved = Math.round(cool_btu_yr / (inp.cooling_cop * BTU_PER_KWH));
+      const fromAudit = inp.proposal_source === 'audit';
+      // The proposed savings (workbook Calibration D and E), then the workbook cap against the modelled energy (weatherizationWorkbookCalibrate).
+      const cal = weatherizationWorkbookCalibrate({
+        audit_heat_therms: fromAudit ? inp.audit_heat_therms : heat_btu_yr / (BTU_PER_THERM * he),
+        audit_cool_kwh: fromAudit ? inp.audit_cool_kwh : cool_btu_yr / (inp.cooling_cop * BTU_PER_KWH),
+        model_elec_heat_kwh: inp.model_elec_heat_kwh,
+        model_gas_heat_therms: inp.model_gas_heat_therms,
+        model_cool_kwh: inp.model_cool_kwh,
+        cool_cap: inp.cool_cap_pct / 100,
+        heat_cap: inp.heat_cap_pct / 100,
+        summer_first_month: inp.summer_first_month,
+      });
+      // No modelled heating entered (workbook R = 0): nothing to cap or split by fuel, so the proposal is the saving in the
+      // chosen fuel (electric: proposed therms in kWh, the same as before the workbook model).
+      const noHeatModel = cal.model_heat_therms === 0;
+      const elecHeatKwh = noHeatModel
+        ? (isElecHeat ? cal.heat_therms_capped * BTU_PER_THERM / BTU_PER_KWH : 0)
+        : cal.elec_heat_kwh;
+      const gasHeatTherms = noHeatModel && isElecHeat ? 0 : cal.gas_heat_therms;
       return {
         delta_u: Math.round(delta_u * 10000) / 10000,
-        heat_qty: heat_qty,
-        cool_kwh_saved: cool_kwh_saved,
+        heat_qty: Math.round(isElecHeat ? elecHeatKwh : gasHeatTherms),
+        cool_kwh_saved: Math.round(cal.cool_kwh),
+        elec_heat_kwh_saved: Math.round(elecHeatKwh),
+        gas_heat_therms_saved: Math.round(gasHeatTherms),
+        summer_kwh_saved: Math.round(cal.summer_kwh),
+        winter_kwh_saved: Math.round(elecHeatKwh + cal.cool_kwh * WEATHERIZATION_WORKBOOK_WINTER_COOLING_SHARE),
+        workbook: cal,
       };
     },
   },
