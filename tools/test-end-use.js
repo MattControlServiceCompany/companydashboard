@@ -253,7 +253,7 @@ console.log('--- 2. weights and spreads ---');
 // ---------------- 3. templates <-> end uses ----------------
 console.log('--- 3. template inputs and measure map ---');
 {
-  const ecmSrc = (fs.readFileSync(path.join(root, 'app/data/oa-workbook-weather.js'), 'utf8') + '\n' + fs.readFileSync(path.join(root, 'app/ecm-calculators.js'), 'utf8'))
+  const ecmSrc = (fs.readFileSync(path.join(root, 'app/data/oa-workbook-weather.js'), 'utf8') + '\n' + fs.readFileSync(path.join(root, 'app/data/water-heater-workbook-bins.js'), 'utf8') + '\n' + fs.readFileSync(path.join(root, 'app/ecm-calculators.js'), 'utf8'))
     .replace(/\bconst\s+(ECM_TEMPLATES|ECM_MEASURE_FIELD_MAP)\b/g, 'var $1');
   const sb = {
     console,

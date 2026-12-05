@@ -608,6 +608,59 @@ function lightingWorkbookRow(existingWatts, proposedWatts, quantity, proposedQua
   };
 }
 
+/* Gas domestic water heater workbook model. Copied from the calcs-folder workbook "Gas Domestic Water Heater Replacements"
+   so the water_heater_replacement template gives the same numbers as the workbook for the same inputs.
+   Sheet "Savings Calculator" holds the inputs (C9:N9 monthly gas use, D13:D16 existing and F13:F16 new efficiency at the four
+   hot water supply temperatures) and the outputs (rows 24-25, 38). Sheet "Back-end" does the work (rows 44-47 hours, 56-60 existing, 69-73 new).
+   The outdoor temperature bins: WATER_HEATER_WORKBOOK_BINS (app/data/water-heater-workbook-bins.js, made by
+   tools/generate-water-heater-bins.py from sheet "Location Data" and "Back-end" A5:B41). Bin 1 = 65 F ... bin 37 = -7 F, 2 F steps.
+   The hot water supply temperature follows the outdoor bin: the cold bins use 180 F, the warm bins 110 F. Back-end!G44:G47 and
+   H44:H47 label the hour rows with the temperatures in the opposite order, but H56:H59 and H69:H72 take the efficiency of the
+   opposite temperature, so each outdoor bin meets the efficiency of its own supply temperature (180 F cold ... 110 F warm). */
+// The location list of Back-end!A5:B41 (location number = position + 1). The hours table itself is loaded lazily from WATER_HEATER_WORKBOOK_BINS.
+const WATER_HEATER_LOCATIONS = ["Dodge City, KS", "Goodland, KS", "Topeka, KS", "Wichita, KS", "Baltimore, MD", "Columbia, MO", "Kansas City, MO", "Springfield, MO", "St. Louis, MO", "Newark, NJ", "Buffalo, NY", "Massena, NY", "New York City, NY", "Rochester, NY", "Syracuse, NY", "Bradford, PA", "Harrisburg, PA", "Philadelphia, PA", "Pittsburg, PA", "Wilkes-Barre, PA", "Williamsport, PA", "Lynchburg, VA", "Norfolk, VA", "Richmond, VA", "Roanoke, VA", "Sterling, VA", "Scottsbluff, NE", "Colorado Springs, CO", "Phoenix, AZ", "Brownsville, TX", "Amarillo, TX", "Fort Worth, TX", "San Antonio, TX", "Belmar, NJ", "Chicago, IL", "Minneapolis, MN", "St. Joseph, MO"];
+const WATER_HEATER_LAST_BIN = 37; // Back-end!G44 (the coldest bin of the table)
+
+// Hours of the location in each of the four supply temperature groups, per month (order 180, 155, 130, 110 F). The 180 F group
+// is the coldest bins (firstBin180 to the last bin), the 110 F group the warmest (bin 1 up to the bin before firstBin130).
+// Back-end!I44:T47 = SUMIF(bin number <= last bin of the group) - SUMIF(bin number < first bin of the group).
+function waterHeaterWorkbookHours(locationIndex, firstBin180, firstBin155, firstBin130) {
+  const table = WATER_HEATER_WORKBOOK_BINS.hours[locationIndex - 1];
+  const ranges = [
+    [firstBin180, WATER_HEATER_LAST_BIN], // 180 F  (Back-end row 44: F44:G44)
+    [firstBin155, firstBin180 - 1], // 155 F  (row 45)
+    [firstBin130, firstBin155 - 1], // 130 F  (row 46)
+    [1, firstBin130 - 1], // 110 F  (row 47)
+  ];
+  return ranges.map((range) => {
+    const months = new Array(12).fill(0);
+    for (let bin = range[0]; bin <= range[1]; bin++) {
+      for (let month = 0; month < 12; month++) months[month] += table[bin - 1][month];
+    }
+    return months;
+  });
+}
+
+// p.monthlyTherms (12), p.locationIndex (1..37), p.firstBin180/155/130, p.effExisting and p.effNew = fractions at [180, 155, 130, 110] F.
+// Back-end rows 56-60 (existing) and 69-73 (new): bin share of the month's hours x the month's gas, existing and new.
+function waterHeaterWorkbookModel(p) {
+  const hours = waterHeaterWorkbookHours(p.locationIndex, p.firstBin180, p.firstBin155, p.firstBin130);
+  const existing = new Array(12).fill(0);
+  const modeled = new Array(12).fill(0);
+  for (let month = 0; month < 12; month++) {
+    const gas = p.monthlyTherms[month];
+    const totalHours = hours.reduce((sum, group) => sum + group[month], 0);
+    if (gas === 0 || totalHours === 0) continue; // I69: IF(gas = 0, 0, ...). No hours: the workbook shows #DIV/0!; the site gives 0.
+    hours.forEach((group, t) => {
+      const share = (group[month] / totalHours) * gas;
+      existing[month] += share; // Back-end row 59: share x gas x existing efficiency / existing efficiency
+      modeled[month] += (share * p.effExisting[t]) / p.effNew[t]; // Back-end row 72
+    });
+  }
+  const sum = (months) => months.reduce((a, b) => a + b, 0);
+  return { hours: hours, existingTherms: existing, newTherms: modeled, savedTherms: existing.map((v, i) => v - modeled[i]), annualExisting: sum(existing), annualNew: sum(modeled) };
+}
+
 const ECM_TEMPLATES = {
   /* ── 1. OA DAMPERS ──────────────────────────────────── */
   // Equals the workbook "OA Calc" (calcs folder): the outdoor air heating and cooling load of an existing and a new outdoor air flow, hour by hour.
@@ -2059,6 +2112,70 @@ const ECM_TEMPLATES = {
     },
   },
 
+  /* ── 13b. GAS DOMESTIC WATER HEATER REPLACEMENT ─────── */
+  // Equals the calcs-folder workbook "Gas Domestic Water Heater Replacements" (waterHeaterWorkbookModel above).
+  water_heater_replacement: {
+    id: 'water_heater_replacement',
+    name: 'Gas Domestic Water Heater Replacement',
+    category: 'HVAC Equipment',
+    description:
+      'Calculates gas savings from replacing gas domestic water heaters with higher efficiency units. Each month of existing gas use is split over four hot water supply temperatures by the hours of the location in the outdoor temperature bins (180 F in the coldest bins, 110 F in the warmest). New gas use = existing gas use x existing efficiency / new efficiency at each temperature. Same method as the ECM #72 Gas Domestic Water Heater Replacements workbook.',
+    icon: '🚿',
+    inputs: [
+      ...[
+        ['jan', 'January'], ['feb', 'February'], ['mar', 'March'], ['apr', 'April'], ['may', 'May'], ['jun', 'June'],
+        ['jul', 'July'], ['aug', 'August'], ['sep', 'September'], ['oct', 'October'], ['nov', 'November'], ['dec', 'December'],
+      ].map((month) => ({ id: 'therms_' + month[0], label: 'Existing Gas Use in ' + month[1], unit: 'therms', type: 'number', default: 0, min: 0, max: 10000000 })),
+      {
+        id: 'location',
+        label: 'Weather Location (outdoor temperature hours)',
+        unit: '',
+        type: 'select',
+        options: WATER_HEATER_LOCATIONS.map((name, i) => ({ value: String(i + 1), label: name })),
+        default: '7',
+      },
+      { id: 'first_bin_180', label: 'First Outdoor Temperature Bin at 180°F Supply (bin 1 = 65°F, each bin 2°F colder, bin 37 = -7°F)', unit: 'bin', type: 'number', default: 37, min: 1, max: 37 },
+      { id: 'first_bin_155', label: 'First Outdoor Temperature Bin at 155°F Supply', unit: 'bin', type: 'number', default: 35, min: 1, max: 37 },
+      { id: 'first_bin_130', label: 'First Outdoor Temperature Bin at 130°F Supply (warmer bins run at 110°F)', unit: 'bin', type: 'number', default: 33, min: 1, max: 37 },
+      { id: 'eff_old_180', label: 'Existing Efficiency at 180°F Supply', unit: '%', type: 'number', default: 90, min: 30, max: 120 },
+      { id: 'eff_old_155', label: 'Existing Efficiency at 155°F Supply', unit: '%', type: 'number', default: 90, min: 30, max: 120 },
+      { id: 'eff_old_130', label: 'Existing Efficiency at 130°F Supply', unit: '%', type: 'number', default: 90, min: 30, max: 120 },
+      { id: 'eff_old_110', label: 'Existing Efficiency at 110°F Supply', unit: '%', type: 'number', default: 90, min: 30, max: 120 },
+      { id: 'eff_new_180', label: 'New Efficiency at 180°F Supply', unit: '%', type: 'number', default: 98, min: 30, max: 120 },
+      { id: 'eff_new_155', label: 'New Efficiency at 155°F Supply', unit: '%', type: 'number', default: 98, min: 30, max: 120 },
+      { id: 'eff_new_130', label: 'New Efficiency at 130°F Supply', unit: '%', type: 'number', default: 98, min: 30, max: 120 },
+      { id: 'eff_new_110', label: 'New Efficiency at 110°F Supply', unit: '%', type: 'number', default: 98, min: 30, max: 120 },
+    ],
+    outputs: [
+      { id: 'existing_therms', label: 'Existing Gas Use', unit: 'therms/yr', formula: 'sum of the 12 months of existing gas use (Savings Calculator!O9)' },
+      { id: 'new_therms', label: 'New Gas Use', unit: 'therms/yr', formula: 'month gas × (hours at each supply temperature ÷ month hours) × existing efficiency ÷ new efficiency, summed over temperatures and months' },
+      { id: 'therms_saved', label: 'Gas Saved', unit: 'therms/yr', formula: 'existing gas use − new gas use (Savings Calculator!O38 in therms)' },
+      { id: 'existing_kbtu', label: 'Existing Gas Use (thousand Btu)', unit: 'kBtu/yr', formula: 'existing therms × ' + THERM_LABEL + ' ÷ 1,000 (Savings Calculator!O24)' },
+      { id: 'new_kbtu', label: 'New Gas Use (thousand Btu)', unit: 'kBtu/yr', formula: 'new therms × ' + THERM_LABEL + ' ÷ 1,000 (Savings Calculator!O25)' },
+      { id: 'pct_savings', label: 'Gas Savings', unit: '%', formula: '(existing − new) ÷ existing (Savings Calculator!P25)' },
+    ],
+    calculate(inp) {
+      const model = waterHeaterWorkbookModel({
+        monthlyTherms: ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec'].map((month) => inp['therms_' + month]),
+        locationIndex: parseInt(inp.location, 10),
+        firstBin180: inp.first_bin_180,
+        firstBin155: inp.first_bin_155,
+        firstBin130: inp.first_bin_130,
+        effExisting: [inp.eff_old_180 / 100, inp.eff_old_155 / 100, inp.eff_old_130 / 100, inp.eff_old_110 / 100],
+        effNew: [inp.eff_new_180 / 100, inp.eff_new_155 / 100, inp.eff_new_130 / 100, inp.eff_new_110 / 100],
+      });
+      const savedTherms = model.annualExisting - model.annualNew;
+      return {
+        existing_therms: Math.round(model.annualExisting),
+        new_therms: Math.round(model.annualNew),
+        therms_saved: Math.round(savedTherms),
+        existing_kbtu: Math.round(model.annualExisting * KBTU_PER_THERM),
+        new_kbtu: Math.round(model.annualNew * KBTU_PER_THERM),
+        pct_savings: model.annualExisting === 0 ? 0 : Math.round((savedTherms / model.annualExisting) * 1000) / 10,
+      };
+    },
+  },
+
   /* ── 14. WEATHERIZATION / BUILDING ENVELOPE ─────────── */
   weatherization: {
     id: 'weatherization',
@@ -2747,6 +2864,8 @@ const ECM_MEASURE_FIELD_MAP = {
   boiler_replacement: [
     { field: "therms_saved", kind: "gas", endUse: ["heatingGas"] },
   ],
+  // Domestic hot water is not an end use of the HVAC Load Estimate (END_USES has no water heating), so there is no monthly shape.
+  water_heater_replacement: null,
   weatherization: [
     { field: "cool_kwh_saved", kind: "kwh", endUse: ["cooling"] },
     {
