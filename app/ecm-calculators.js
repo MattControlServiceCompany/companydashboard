@@ -105,8 +105,18 @@ function rtuWorkbookKwPerTon(eer, derate) {
 // and existing_cooling_kw / sum(monthly peak), so the model reproduces those two inputs exactly.
 // Tons (C20) multiply every cell and cancel in the factor, so they are not carried.
 function rtuWorkbookCoolingModel(existingEer, newEer, existingCoolingKwh, existingCoolingKw, fractionReplaced) {
-  const kwTonExisting = rtuWorkbookKwPerTon(existingEer, RTU_WORKBOOK_EXISTING_EER_DERATE);
-  const kwTonNew = rtuWorkbookKwPerTon(newEer, RTU_WORKBOOK_NEW_EER_DERATE);
+  return rtuWorkbookCoolingFromKwPerTon(
+    rtuWorkbookKwPerTon(existingEer, RTU_WORKBOOK_EXISTING_EER_DERATE),
+    rtuWorkbookKwPerTon(newEer, RTU_WORKBOOK_NEW_EER_DERATE),
+    existingCoolingKwh,
+    existingCoolingKw,
+    fractionReplaced,
+  );
+}
+
+// Same model with the kW/ton values at the four load bins given (RTUkW_ton!H5:H8 existing, H22:H25 new).
+// The workbooks type H8 and H25 by goal seek; rtuWorkbookKwPerTon solves the same condition exactly.
+function rtuWorkbookCoolingFromKwPerTon(kwTonExisting, kwTonNew, existingCoolingKwh, existingCoolingKw, fractionReplaced) {
   const modelKwh = (kwTon) => {
     let total = 0;
     RTU_WORKBOOK_LOAD_FRACTIONS.forEach((load, bin) => {
@@ -138,6 +148,90 @@ function rtuWorkbookCoolingModel(existingEer, newEer, existingCoolingKwh, existi
     newCoolingKw: modelPeakKw(kwTonNew) * kwFactor, // Q46 (all units replaced, before the % replaced)
     coolingKwhSaved: (modelKwh(kwTonExisting) - modelKwh(kwTonNew)) * kwhFactor * fractionReplaced, // Q47 = T9
     coolingKwSaved: (modelPeakKw(kwTonExisting) - modelPeakKw(kwTonNew)) * kwFactor * fractionReplaced, // Q48 = T10
+  };
+}
+
+/* Heating part of the same workbook layout (Savings Calculator rows 96-146). */
+// Savings Calculator E70:P82: heating run hours per outdoor temperature bin (rows) and month (Jan..Dec), Kansas City weather bins.
+// Rows 70 to 82 are the bins 40/44 down to -20/-16 F. All workbooks of the layout hold the same values.
+const RTU_WORKBOOK_HEATING_BIN_HOURS = [
+  [68, 76, 107, 68, 11, 0, 0, 0, 4, 62, 113, 78],
+  [92, 97, 96, 38, 1, 0, 0, 0, 1, 36, 122, 125],
+  [127, 107, 96, 18, 0, 0, 0, 0, 0, 9, 90, 161],
+  [105, 88, 54, 5, 0, 0, 0, 0, 0, 2, 53, 109],
+  [83, 64, 29, 2, 0, 0, 0, 0, 0, 0, 25, 70],
+  [65, 45, 12, 0, 0, 0, 0, 0, 0, 0, 9, 41],
+  [51, 33, 3, 0, 0, 0, 0, 0, 0, 0, 4, 22],
+  [42, 15, 3, 0, 0, 0, 0, 0, 0, 0, 2, 13],
+  [23, 9, 0, 0, 0, 0, 0, 0, 0, 0, 0, 9],
+  [10, 3, 0, 0, 0, 0, 0, 0, 0, 0, 0, 2],
+  [6, 3, 0, 0, 0, 0, 0, 0, 0, 0, 0, 3],
+  [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+  [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+];
+// Savings Calculator E119:E122 (gas, SUM(E81:E82), SUM(E78:E80), SUM(E75:E77), SUM(E70:E74)) and the electric rows
+// (SUM(E79:E82), SUM(E76:E78), SUM(E73:E75), SUM(E70:E72)): the first and last bin row of each load bin, as indexes of the table above (row - 70).
+const RTU_WORKBOOK_HEATING_BIN_ROWS = {
+  gas: [[11, 12], [8, 10], [5, 7], [0, 4]],
+  electric: [[9, 12], [6, 8], [3, 5], [0, 2]],
+};
+
+// Heating hours per load bin (100, 75, 50, 25 %) and month for one fuel.
+function rtuWorkbookHeatingHours(fuel) {
+  return RTU_WORKBOOK_HEATING_BIN_ROWS[fuel].map((range) => {
+    const months = [];
+    for (let month = 0; month < 12; month++) {
+      let hours = 0;
+      for (let row = range[0]; row <= range[1]; row++) hours += RTU_WORKBOOK_HEATING_BIN_HOURS[row][month];
+      months.push(hours);
+    }
+    return months;
+  });
+}
+
+// Savings Calculator D107:D110 and D127:D130: efficiency at the four load bins. A gas unit has one efficiency for all bins (D108 = D107).
+// An electric unit gives its full-load value (D107) and its 25 % value (D110); D108 and D109 lie 2/4 and 3/4 of the way from D107 to D110.
+function rtuWorkbookHeatingEfficiencies(fuel, efficiencyFull, efficiencyLow) {
+  if (fuel !== 'electric') return [efficiencyFull, efficiencyFull, efficiencyFull, efficiencyFull];
+  const step = efficiencyLow - efficiencyFull;
+  return [efficiencyFull, (step / 4) * 2 + efficiencyFull, (step / 4) * 3 + efficiencyFull, efficiencyLow];
+}
+
+// Savings Calculator rows 107-146 for the gas to gas (type 2) and electric to electric (type 1) heating types.
+// The workbook factors P115, P116 (use) and Q115 (kW) are typed values ("Adj Factor to match kWh & kW / therms"). Here they are
+// existing use / sum(hours x load / efficiency) and existing kW / sum(monthly peak load / efficiency), so the model reproduces
+// the existing use and kW inputs exactly. The unit size (C97) multiplies every cell and cancels in the factor.
+// Row 113 / 133: monthly peak = (load / efficiency) at the highest load bin with run hours in the month; summed over 12 months.
+function rtuWorkbookHeatingModel(fuel, existingEfficiencies, newEfficiencies, existingUse, existingKw, fractionReplaced) {
+  const hours = rtuWorkbookHeatingHours(fuel);
+  const modelUse = (efficiencies) => {
+    let total = 0;
+    RTU_WORKBOOK_LOAD_FRACTIONS.forEach((load, bin) => {
+      hours[bin].forEach((binHours) => {
+        total += (binHours * load) / efficiencies[bin];
+      });
+    });
+    return total;
+  };
+  const modelPeakKw = (efficiencies) => {
+    let total = 0;
+    for (let month = 0; month < 12; month++) {
+      for (let bin = 0; bin < RTU_WORKBOOK_LOAD_FRACTIONS.length; bin++) {
+        if (hours[bin][month] > 0) {
+          total += RTU_WORKBOOK_LOAD_FRACTIONS[bin] / efficiencies[bin];
+          break;
+        }
+      }
+    }
+    return total;
+  };
+  const useFactor = existingUse / modelUse(existingEfficiencies); // P115 or P116
+  const kwFactor = existingKw / modelPeakKw(existingEfficiencies); // Q115
+  return {
+    newUse: modelUse(newEfficiencies) * useFactor, // Q131 (all units replaced, before the % replaced)
+    newKw: fuel === 'electric' ? modelPeakKw(newEfficiencies) * kwFactor : 0, // Q133
+    useSaved: (existingUse - modelUse(newEfficiencies) * useFactor) * fractionReplaced, // Q145 (electric kWh) or Q146 (gas therms)
+    kwSaved: fuel === 'electric' ? (existingKw - modelPeakKw(newEfficiencies) * kwFactor) * fractionReplaced : 0, // Q144
   };
 }
 
@@ -501,7 +595,7 @@ const ECM_TEMPLATES = {
         type: 'select',
         options: [
           { value: 'gas', label: 'Gas' },
-          { value: 'electric', label: 'Electric' },
+          { value: 'electric', label: 'Electric (electric to electric)' },
           { value: 'none', label: 'No heating / not replacing' },
         ],
         default: 'gas',
@@ -525,6 +619,24 @@ const ECM_TEMPLATES = {
         max: 100,
       },
       {
+        id: 'existing_heat_eff_low',
+        label: 'Existing Electric Heating Efficiency at 25% Load (COP x 100; same as the full-load value when constant)',
+        unit: '%',
+        type: 'number',
+        default: 80,
+        min: 50,
+        max: 800,
+      },
+      {
+        id: 'new_heat_eff_low',
+        label: 'New Electric Heating Efficiency at 25% Load (COP x 100; same as the full-load value when constant)',
+        unit: '%',
+        type: 'number',
+        default: 92,
+        min: 50,
+        max: 800,
+      },
+      {
         id: 'existing_heating_therms',
         label: 'Existing Annual Heating Gas (from the HVAC Load Estimate)',
         endUse: 'heatingGas',
@@ -533,6 +645,24 @@ const ECM_TEMPLATES = {
         default: 2000,
         min: 0,
         max: 500000,
+      },
+      {
+        id: 'existing_heating_kwh',
+        label: 'Existing Annual Electric Heating kWh',
+        unit: 'kWh/yr',
+        type: 'number',
+        default: 0,
+        min: 0,
+        max: 5000000,
+      },
+      {
+        id: 'existing_heating_kw',
+        label: 'Existing Electric Heating kW (sum of the 12 monthly peaks)',
+        unit: 'kW',
+        type: 'number',
+        default: 0,
+        min: 0,
+        max: 100000,
       },
       {
         id: 'pct_replaced',
@@ -575,6 +705,30 @@ const ECM_TEMPLATES = {
         unit: 'therms/yr',
         formula: 'existing_therms × pct_replaced × (1 − existing_eff / new_eff)',
       },
+      {
+        id: 'heating_kwh_saved',
+        label: 'Annual Electric Heating kWh Saved',
+        unit: 'kWh/yr',
+        formula: 'existing electric heating kWh − the same model with the new efficiency (run hours x load / efficiency), x % replaced.',
+      },
+      {
+        id: 'heating_kw_saved',
+        label: 'Electric Heating kW Saved (sum of the 12 monthly peaks)',
+        unit: 'kW',
+        formula: 'sum over 12 months of (existing load / efficiency − new load / efficiency) at the highest load bin with run hours, x the calibration factor, x % replaced.',
+      },
+      {
+        id: 'total_kwh_saved',
+        label: 'Total Annual kWh Saved (cooling + electric heating)',
+        unit: 'kWh/yr',
+        formula: 'cooling kWh saved + electric heating kWh saved (workbook Savings Calculator T9).',
+      },
+      {
+        id: 'total_kw_saved',
+        label: 'Total kW Saved (cooling + electric heating)',
+        unit: 'kW',
+        formula: 'cooling kW saved + electric heating kW saved (workbook Savings Calculator T10).',
+      },
     ],
     calculate(inp) {
       const cooling = rtuWorkbookCoolingModel(
@@ -585,23 +739,45 @@ const ECM_TEMPLATES = {
         inp.pct_replaced / 100,
       );
 
-      // Heating savings (gas)
+      // Heating: gas to gas (Savings Calculator E100 = 2) and electric to electric (E100 = 1).
+      // The workbook has no clamp: a worse new unit gives a negative saving.
+      const fraction = inp.pct_replaced / 100;
       let heating_therms_saved = 0;
+      let heating_kwh_saved = 0;
+      let heating_kw_saved = 0;
       if (inp.heating_type === 'gas') {
-        const eff_existing = inp.existing_heat_eff / 100;
-        const eff_new = inp.new_heat_eff / 100;
-        heating_therms_saved = Math.max(
+        const efficiency = (value) => rtuWorkbookHeatingEfficiencies('gas', value / 100);
+        heating_therms_saved = rtuWorkbookHeatingModel(
+          'gas',
+          efficiency(inp.existing_heat_eff),
+          efficiency(inp.new_heat_eff),
+          inp.existing_heating_therms,
           0,
-          inp.existing_heating_therms * (inp.pct_replaced / 100) * (1 - eff_existing / eff_new),
+          fraction,
+        ).useSaved;
+      } else if (inp.heating_type === 'electric') {
+        const heating = rtuWorkbookHeatingModel(
+          'electric',
+          rtuWorkbookHeatingEfficiencies('electric', inp.existing_heat_eff / 100, inp.existing_heat_eff_low / 100),
+          rtuWorkbookHeatingEfficiencies('electric', inp.new_heat_eff / 100, inp.new_heat_eff_low / 100),
+          inp.existing_heating_kwh,
+          inp.existing_heating_kw,
+          fraction,
         );
+        heating_kwh_saved = heating.useSaved;
+        heating_kw_saved = heating.kwSaved;
       }
 
       return {
         new_cooling_kwh: Math.round(cooling.newCoolingKwh),
         new_cooling_kw: Math.round(cooling.newCoolingKw * 10) / 10,
-        cooling_kwh_saved: Math.round(Math.max(0, cooling.coolingKwhSaved)),
-        cooling_kw_saved: Math.round(Math.max(0, cooling.coolingKwSaved) * 10) / 10,
+        cooling_kwh_saved: Math.round(cooling.coolingKwhSaved),
+        cooling_kw_saved: Math.round(cooling.coolingKwSaved * 10) / 10,
         heating_therms_saved: Math.round(heating_therms_saved),
+        heating_kwh_saved: Math.round(heating_kwh_saved),
+        heating_kw_saved: Math.round(heating_kw_saved * 10) / 10,
+        total_kwh_saved: Math.round(cooling.coolingKwhSaved + heating_kwh_saved), // T9 = Q47 + Q145
+        total_kw_saved: Math.round((cooling.coolingKwSaved + heating_kw_saved) * 10) / 10, // T10 = Q48 + Q144
       };
     },
   },
@@ -2387,6 +2563,7 @@ const ECM_MEASURE_FIELD_MAP = {
   rtu_replacement: [
     { field: "cooling_kwh_saved", kind: "kwh", endUse: ["cooling"] },
     { field: "heating_therms_saved", kind: "gas", endUse: ["heatingGas"] },
+    { field: "heating_kwh_saved", kind: "kwh", endUse: ["heatingElectric"] },
   ],
   vfd_savings: [
     { field: "savings_kwh", kind: "kwh", endUse: ["hvacElectric"] },
