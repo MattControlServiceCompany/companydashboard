@@ -2508,6 +2508,11 @@ async function siteResetAllMeterTableSettings() {
    site-ui.js delegates to this array and should NOT maintain its own copy.
 */
 var RELEASE_NOTES = [
+  { v: 'v2026.12.05.410', date: '2026-12-05', title: 'Equipment types, one BAS point count and the solar 2LGSF rates',
+    items: [ { type: 'fixed', text: 'Equipment Matrix: unit ventilators, zone heat pumps, fan coils and split indoor units are now typed as fan coils, and unit heaters as heaters, from their points. Only rows typed other or monitoring change. Fan coils now price a room CO2 sensor, except in stairs, restrooms and corridors.' },
+             { type: 'fixed', text: 'Audit Report: the BAS point count on the cover, the Executive Summary and the Point Inventory now uses one rule, the Equipment Matrix count. Distinct points of network copies and merged units are no longer counted as one.' },
+             { type: 'fixed', text: 'Solar calculator: the 2LGSF rate preset now reads its energy, demand and facilities rates from the published tariff table. Before, it held the rates of another rate code.' },
+             { type: 'fixed', text: 'Savings reports: a presented quarterly report keeps the layout it was printed in. Q1 and Q2 do not change.' } ] },
   { v: 'v2026.12.05.409', date: '2026-12-05', title: 'Fan size estimate keeps zone heat pumps apart from central air handlers',
     items: [ { type: 'fixed', text: 'Fan size estimate (Cost Estimate payback): a unit with no size data takes the size of units of the same kind only. A zone heat pump (a unit with a reversing valve) never sets the size of a central air handler. No value changes on current projects.' } ] },
   { v: 'v2026.12.05.408', date: '2026-12-05', title: 'Equipment Matrix: damper signal terminals and two stored types corrected',
