@@ -1921,21 +1921,104 @@ const HVAC_BENCHMARKS = {
   'Data Center': { default: { kwhPct: 38, kwPct: 40, gasPct: 15 }, '4A': { kwhPct: 38, kwPct: 40, gasPct: 15 } },
 };
 
-// CBECS National Median EUI by building type (kBtu/ft²/yr)
+// CBECS National Median EUI by building type (kBtu/ft²/yr). Source: the calcs-folder workbook "EUI Benchmarking Data.xlsx",
+// sheet "CBECS Data" (D column), and sheet "CSC Facility Data" for the school rows; tools/test-eui-matches-workbook.js
+// checks every value against its sheet!cell. The first group keeps the site's own type names (saved buildings and projects
+// use them); the second group is every other building type of the workbook (names as in the workbook, typos corrected).
 const CBECS_EUI = {
-  'K-12 School': 48.5,
-  'College / University': 84.3,
-  'Hospital / Healthcare': 148.1,
-  'Office Building': 52.9,
-  'Warehouse / Industrial': 26.5,
-  Retail: 44.3,
-  'Municipal / Government': 56.1,
-  'Data Center': 350,
-  Other: 52.4,
-  'Elementary School': 42,
-  'Middle School': 52.6,
-  'High School': 44,
+  'K-12 School': 48.5, // CBECS Data!D8
+  'College / University': 84.3, // CBECS Data!D7
+  'Hospital / Healthcare': 148.1, // no workbook value; source not in the calcs folder
+  'Office Building': 52.9, // CBECS Data!D44
+  'Warehouse / Industrial': 26.5, // no workbook value; source not in the calcs folder
+  Retail: 51.4, // CBECS Data!D55 (Retail Store)
+  'Municipal / Government': 56.1, // CBECS Data!D47 (City/Town Hall)
+  'Data Center': 350, // no workbook value (CBECS Data!D64 is blank); source not in the calcs folder
+  Other: 52.4, // CBECS Data!D11 (Other - Education); the workbook has no plain Other row
+  'Elementary School': 42.19, // CSC Facility Data!I6 (Rockville Elementary; I7 35.77 is a second building, not used)
+  'Middle School': 52.6, // CSC Facility Data!I5
+  'High School': 44.04, // CSC Facility Data!I4
+  // Workbook building types the site did not have (sheet "CBECS Data")
+  'Bank Branch': 88.3, // D4
+  'Financial Office': 52.9, // D5
+  'Adult Education': 52.4, // D6
+  'Pre-School/Daycare': 64.8, // D9
+  'Vocational School': 52.4, // D10
+  'Other - Education': 52.4, // D11
+  'Convention Center': 56.1, // D15
+  'Movie Theater': 56.2, // D16
+  Museum: 56.2, // D17
+  'Performing Arts': 56.2, // D18
+  'Bowling Alley': 50.8, // D19
+  'Fitness Center/Gym': 50.8, // D20
+  'Ice Rink': 50.8, // D21
+  'Roller Rink': 50.8, // D22
+  'Swimming Pool': 50.8, // D23
+  'Social/Meeting Hall': 56.1, // D27
+  Stadium: 56.2, // D28
+  Aquarium: 56.2, // D29
+  Casino: 56.2, // D30
+  Zoo: 56.2, // D31
+  'Bar/Pub/Nightclub': 130.7, // D32
+  'Ambulatory Surgical Center': 62, // D33
+  'Hospital (General Medical & Surgical)': 234.3, // D34 (workbook spells it "Hospitial")
+  'Hospital (Other/Specialty)': 206.7, // D35
+  'Medical Office': 97.7, // D36
+  'Outpatient Rehab/Physical Therapy': 62, // D37 (workbook spells it "Outpaitent Rehab/Pysical Therapy")
+  'Residential Care Facility': 99, // D38
+  'Senior Living Community': 99, // D39
+  'Urgent Care/Clinic/Outpatient': 64.5, // D40
+  Hotel: 63, // D41
+  'Multifamily Housing': 59.6, // D42
+  'Prison/Incarceration': 69.9, // D43
+  'Veterinary Office': 64.5, // D45
+  Courthouse: 101.2, // D46
+  'City/Town Hall': 56.1, // D47
+  'Fire Station': 63.5, // D48
+  'Police Station': 63.5, // D49
+  Library: 71.6, // D50
+  'Worship Facility': 30.5, // D51 (workbook spells it "Workship Facility")
+  'Convenience Store': 350.9, // D52
+  'Enclosed Mall': 65.7, // D53
+  'Strip Mall': 103.5, // D54
+  'Retail Store': 51.4, // D55
+  'Supermarket/Grocery Store': 196, // D56
+  'Vehicle Dealership': 71.9, // D57
+  'Wholesale Club/Supermarket': 51.4, // D58
+  Laboratory: 115.3, // D59
+  'Other - Technology/Science': 40.1, // D60
+  'Personal Services': 47.9, // D61
+  'Repair Services': 47.9, // D62
+  'Other - Services': 47.9, // D63
+  'Energy/Power Station': 40.1, // D65
+  'Other - Utility': 40.1, // D68
+  'Self-Storage Facility': 20.2, // D69
+  'Warehouse Distribution Center': 22.7, // D70
+  'Non-Refrigerated Warehouse': 22.7, // D71
+  'Refrigeration Warehouse': 84.1, // D72
 };
+// The ONE map from a building's free-text type to a key of CBECS_EUI / CBECS_PERCENTILES / ESTAR_EUI.
+// Order: exact key, then case-insensitive key, then the alias list (the Building Type suggestions of the building form,
+// energy-department.html #bm-type-options, that are not table keys), else "Other".
+const CBECS_TYPE_ALIASES = {
+  elementary: 'Elementary School', // suggestion "Elementary"
+  office: 'Office Building', // suggestion "Office" (the workbook row "Office", CBECS Data!D44, is the same row as "Office Building")
+  administration: 'Office Building', // suggestion "Administration"
+  apartment: 'Multifamily Housing', // suggestion "Apartment"
+  gymnasium: 'Other', // suggestion "Gymnasium": no clear workbook row
+  'field house': 'Other', // suggestion "Field House": no clear workbook row
+  maintenance: 'Other', // suggestion "Maintenance": no clear workbook row
+};
+function cbecsTypeKey(typeText) {
+  const text = String(typeText == null ? '' : typeText).trim();
+  if (!text) return 'Other';
+  if (Object.prototype.hasOwnProperty.call(CBECS_EUI, text)) return text;
+  const lower = text.toLowerCase();
+  const exactKey = Object.keys(CBECS_EUI).find((key) => key.toLowerCase() === lower);
+  if (exactKey) return exactKey;
+  if (Object.prototype.hasOwnProperty.call(CBECS_TYPE_ALIASES, lower)) return CBECS_TYPE_ALIASES[lower];
+  return 'Other';
+}
 // CBECS percentile ranges: [p25, median, p75] kBtu/ft²/yr
 const CBECS_PERCENTILES = {
   'K-12 School': [28, 48.5, 72],
@@ -1988,7 +2071,7 @@ function hvacLoadBenchFill(projId) {
             <div class="card" style="background:var(--s1);padding:14px">
               <div style="font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:.6px;color:var(--text3);margin-bottom:10px" title="Site Energy Use Intensity, kBtu per square foot per year">Site EUI Reference</div>
               <div style="font-size:13px;color:var(--text2);line-height:1.7">
-                CBECS National Median: <strong style="color:var(--em)">${CBECS_EUI[type] || 'N/A'} kBtu/ft²</strong><br>
+                CBECS National Median: <strong style="color:var(--em)">${CBECS_EUI[cbecsTypeKey(type)] || 'N/A'} kBtu/ft²</strong><br>
                 Climate zone ${clim} adjustments applied to HVAC split percentages.
               </div>
             </div>

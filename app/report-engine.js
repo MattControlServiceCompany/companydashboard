@@ -599,16 +599,16 @@ function collectReportData(projId, buildingIds, reportDateStr, reportType, selec
     // months, and the report prints it (euiPeriodLabel).
     const blEUI = computeBaselineEUI(annBlKBtu, 12, sqft);
     const curEUI = computeRolling12EUI(annCurKBtu, 12, sqft);
-    const cbecsEUI = CBECS_EUI[bType] || CBECS_EUI['Other'] || 52.4;
-    const pctiles = CBECS_PERCENTILES[bType] || CBECS_PERCENTILES['Other'] || [28, 52.4, 80];
+    const cbecsEUI = CBECS_EUI[cbecsTypeKey(bType)];
+    const pctiles = CBECS_PERCENTILES[cbecsTypeKey(bType)] || null; // no row = no percentile label, never the Other row
     let pctileLabel = '';
-    if (curEUI > 0) {
+    if (curEUI > 0 && pctiles) {
       if (curEUI <= pctiles[0]) pctileLabel = 'Top 25%';
       else if (curEUI <= pctiles[1]) pctileLabel = '25-50th';
       else if (curEUI <= pctiles[2]) pctileLabel = '50-75th';
       else pctileLabel = 'Bottom 25%';
     }
-    const energyStarEligible = curEUI > 0 && curEUI < pctiles[0];
+    const energyStarEligible = curEUI > 0 && !!pctiles && curEUI < pctiles[0];
     // Quarter EUI (kBtu/ft2 of the report period itself, not annualized): the baseline and the actual kBtu of the
     // report months over the square feet. One function (computations/eui.js) for the kBtu and one for the EUI.
     const euiQBl = computeQuarterlyEUI(computeKBtu(elec.kwhBl, gas.thermsBl, propane.galBl), sqft);

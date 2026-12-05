@@ -1063,7 +1063,7 @@ function egfxRefresh(projId) {
   const totalBlGas = blGasAvg.reduce((a, b) => a + b, 0);
   const totalBlPropane = blPropaneAvg.reduce((a, b) => a + b, 0);
   const blEui = getProjectBaselineTotals(projId).eui; // same call as the project header Site EUI
-  const cbecsEui = CBECS_EUI[p.type] || 48.5;
+  const cbecsEui = CBECS_EUI[cbecsTypeKey(p.type)] || 48.5;
 
   const sortedYears = Object.keys(yearData).map(Number).sort();
   const latestYear = sortedYears.length > 0 ? sortedYears[sortedYears.length - 1] : null;
@@ -2153,7 +2153,7 @@ function egfxRefresh(projId) {
           if (!bR12 || bR12.eui <= 0) return null;
           const beui = bR12.eui;
           const bType = b.type || p.type || 'K-12 School';
-          const cbVal = CBECS_EUI[bType] || CBECS_EUI['Other'] || 52.4;
+          const cbVal = CBECS_EUI[cbecsTypeKey(bType)];
           // Baseline Site EUI of this building: the one owner, same as the table below and the project header
           const bBlEui = getProjectBaselineTotals(projId, b.id).eui || 0;
           return { name: b.name, eui: beui, blEui: bBlEui, cbecs: cbVal, type: bType };
@@ -2278,9 +2278,10 @@ function egfxRefresh(projId) {
           const bSqft = parseInt(b.sqft || 0);
           if (bSqft <= 0) return null;
           const bType = b.type || p.type || 'K-12 School';
-          const cbecs = CBECS_EUI[bType] || CBECS_EUI['Other'] || 52.4;
-          const estar = ESTAR_EUI[bType] || null;
-          const pctiles = CBECS_PERCENTILES[bType] || CBECS_PERCENTILES['Other'];
+          const typeKey = cbecsTypeKey(bType);
+          const cbecs = CBECS_EUI[typeKey];
+          const estar = ESTAR_EUI[typeKey] || null;
+          const pctiles = CBECS_PERCENTILES[typeKey] || null; // no row = no percentile label, never the Other row
           const bR12 = _bldgR12[b.name];
           if (!bR12 || bR12.eui <= 0) return null;
           const latestEui = bR12.eui;
@@ -2380,7 +2381,7 @@ function egfxRefresh(projId) {
                         <td style="text-align:right;font-family:var(--mono);font-weight:700">${r.eui.toFixed(1)}</td>
                         <td style="text-align:right;font-family:var(--mono);color:var(--amber)">${r.cbecs.toFixed(1)}</td>
                         <td style="text-align:right;font-family:var(--mono);color:${vsColor};font-weight:600">${vsCbecs > 0 ? '+' : ''}${vsCbecs.toFixed(0)}%</td>
-                        <td style="text-align:center;font-size:10px;font-weight:600;background:${pctBg};border-radius:4px">${r.pctileLabel}</td>
+                        <td style="text-align:center;font-size:10px;font-weight:600;background:${pctBg};border-radius:4px">${r.pctileLabel || '—'}</td>
                         <td style="text-align:center;font-size:10px;color:${r.estarColor};font-weight:600">${r.estarStatus}</td>
                         <td style="text-align:right;font-family:var(--mono)">$${r.costSqft.toFixed(2)}</td>
                         <td style="text-align:center;font-size:11px">${r.trend || '—'}</td>
