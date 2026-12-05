@@ -2508,6 +2508,9 @@ async function siteResetAllMeterTableSettings() {
    site-ui.js delegates to this array and should NOT maintain its own copy.
 */
 var RELEASE_NOTES = [
+  { v: 'v2026.12.05.412', date: '2026-12-05', title: 'Equipment Matrix: more equipment typed from its points',
+    items: [ { type: 'fixed', text: 'Equipment Matrix: rows typed other or as a monitor are now typed from their points when the points show what they are: multizone air handlers, VAV boxes that report airflow, cooling tower systems, weather feeds, window shades, security outputs, emergency air shutoff, and radiant or baseboard heaters. DWH is read as domestic hot water.' },
+             { type: 'fixed', text: 'Audit Report: an energy dashboard program is no longer counted with the chilled water plant.' } ] },
   { v: 'v2026.12.05.411', date: '2026-12-05', title: 'Solar rate presets and presented quarterly report pages',
     items: [ { type: 'fixed', text: 'Solar calculator: the 2LGSF customer charge is now $102.86 a month, as on the tariff and the bills. The 2MGAEW and 2SGSE energy rates now come from their own rate sheets.' },
              { type: 'fixed', text: 'Savings reports: a presented quarterly report shows the figures of the presented document on its baseline data, fuel and year-to-date pages, and the energy use intensity totals and changes as printed.' } ] },
