@@ -75,8 +75,13 @@ function rptApplyPrintedToData(d) {
   t.propaneCur = printedNum('quarterly table', 'quarter', '', '', 'actual_gal', t.propaneCur);
   t.peakKwBl = printedNum('usage summary', 'baseline', '', '', 'peak_kw', t.peakKwBl);
   t.peakKwCur = printedNum('usage summary', 'current', '', '', 'peak_kw', t.peakKwCur);
-  t.euiBaseline = printedNum('usage summary', 'baseline', '', '', 'site_eui', t.euiBaseline);
-  t.euiCurrent = printedNum('usage summary', 'current', '', '', 'site_eui', t.euiCurrent);
+  // totals.euiBaseline / euiCurrent are the annualized year-to-date EUI (the quarterly benchmark page "All buildings" row). The printed
+  // 'usage summary' site_eui cell of the quarterly layout is the QUARTER EUI (totals.euiBaselineQ / euiCurrentQ), so it must not
+  // replace them there. The earlier presented look (Q1, Q2) keeps the overlay.
+  if (_rptPresentedLook(d)) {
+    t.euiBaseline = printedNum('usage summary', 'baseline', '', '', 'site_eui', t.euiBaseline);
+    t.euiCurrent = printedNum('usage summary', 'current', '', '', 'site_eui', t.euiCurrent);
+  }
   t.kwhSaved = printedNum('key findings', 'Portfolio', '', '', 'kwh_avoided', t.kwhSaved);
   t.thermsSaved = printedNum('key findings', 'Portfolio', '', '', 'therms_reduced', t.thermsSaved);
   var c = d.contract;
