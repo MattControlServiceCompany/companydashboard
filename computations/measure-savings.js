@@ -40,6 +40,12 @@ var MS_OA_CFM_PER_SQFT = 0.1; // the BAS Savings Calc rule (outside air cfm = sq
 var MS_HEAT_BTUH_PER_SQFT = 30; // the BAS Savings Calc rule (max heating = sqft x 30 Btu/h)
 var MS_WATER_BTUH_PER_GPM_F = 500; // Btu/h per gpm per F of water
 var MS_DEFAULT_WINDOW = { start: 8, stop: 18 }; // occupied hours of a building with no BAS schedule: 70 hours a week (fanDefaultRunHours 3,640 h a year) = 10 hours a day, every day
+// Reheat a measure can save, as a share of the building heating base of the reheat fuel (2026-12-04). The bin model of reheat can exceed the
+// whole Rules-of-Thumb heating base of a building (a saving of all its heat). PNNL-21569 (Fernandez et al. 2012, Energy Savings Modeling of Standard
+// Commercial Building Re-tuning Measures: Large Office Buildings), Baltimore post-1980 office, Table 9 and Figure 9: SAT reset on outdoor air (A03a)
+// saves 6.90 of 24.6 kBtu/ft2 of heating = 28%; VAV minimum airflow 40% -> 30% (A05) saves 8.36 = 34%. Cap only; the base itself does not change.
+var MS_SAT_RESET_MAX_HEAT_SHARE = 0.28;
+var MS_MIN_FLOW_MAX_HEAT_SHARE = 0.34;
 var MS_DAYLIGHT_HOURS = 4380; // hours of daylight in a year (12 h a day average at mid latitudes)
 
 // The input defaults of the three cases. v = [low, likely, high] SAVINGS case. Every entry has a unit and a source. Built per call so
@@ -138,6 +144,12 @@ function _msHeatUnit(B) {
 // is the main heat of the building; a gas-heated building can have electric reheat (gas RTUs, electric SCR boxes).
 function _msReheatUse(B) {
   return B.reheatFuel === 'gas' ? 'heatGas' : 'heatEl';
+}
+// The reheat energy saved, held at most at `maxShare` of the building heating base of that fuel (MS_SAT_RESET_MAX_HEAT_SHARE,
+// MS_MIN_FLOW_MAX_HEAT_SHARE). A building with no base of that fuel keeps the modeled value (_msCase still caps it at the base).
+function _msReheatCapped(heat, B, heatUse, maxShare) {
+  var base = B.base[heatUse];
+  return base > 0 ? Math.min(heat, maxShare * base) : heat;
 }
 function _msReheatFuelInput(B) {
   return _msIn('Reheat fuel', B.reheatFuel === 'gas' ? 'gas boiler, AFUE ' + B.afue : 'electric resistance, COP 1', '', B.reheatFuelSource.level, B.reheatFuelSource.text);
@@ -341,15 +353,17 @@ function msSatReset(B, qty) {
       _msReheatFuelInput(B),
       _msIn('Cooling COP', B.cop, '', 'default', 'the proposal cooling plant efficiency'),
     ];
+    var heatCapped = _msReheatCapped(heat, B, hu, MS_SAT_RESET_MAX_HEAT_SHARE);
     var steps = [
       _msStep('Reheat saved', '1.08 x reheat cfm x dSAT x hours, summed over the bins', reheatBtu),
       _msStep('Reheat energy saved', hu === 'heatGas' ? 'Btu / (Btu per therm x AFUE)' : 'Btu / Btu per kWh', heat),
+      _msStep('Reheat energy saved, at most ' + Math.round(MS_SAT_RESET_MAX_HEAT_SHARE * 100) + '% of the heating base', 'min(reheat energy saved, ' + MS_SAT_RESET_MAX_HEAT_SHARE + ' x heating base) (PNNL-21569: SAT reset saves ' + Math.round(MS_SAT_RESET_MAX_HEAT_SHARE * 100) + '% of heating)', heatCapped),
       _msStep('Cooling coil load saved', '1.08 x cfm x (max(0, t - SATold) - max(0, t - SATnew)) x hours', coilBtu),
       _msStep('Cooling energy saved', 'Btu / (COP x Btu per kWh)', cool),
       _msStep('Fan energy', '0: zones are at minimum airflow below 70 F outdoor, so no airflow penalty and no fan saving', 0),
     ];
     var by = { cool: cool };
-    by[hu] = heat;
+    by[hu] = heatCapped;
     var base = { cool: B.base.cool };
     base[hu] = B.base[hu];
     return _msCase(by, base, 0, inputs, steps);
@@ -490,15 +504,17 @@ function msTerminalMinFlow(B, qty) {
       _msIn('Fan kW of the units that serve the boxes', fanKw, 'kW', B.fanUnits.length ? _msWorstLevel(B.fanUnits, 'kwLevel') : 'default', 'fan model, share of the covered boxes'),
       _msReheatFuelInput(B),
     ];
+    var heatCapped = _msReheatCapped(heat, B, hu, MS_MIN_FLOW_MAX_HEAT_SHARE);
     var steps = [
       _msStep('Reheat airflow no longer delivered', 'boxes x box cfm x (old minimum - new minimum) x share in reheat', dCfm),
       _msStep('Reheat saved', '1.08 x delta cfm x rise x hours', heatBtu),
       _msStep('Reheat energy saved', hu === 'heatGas' ? 'Btu / (Btu per therm x AFUE)' : 'Btu / Btu per kWh', heat),
+      _msStep('Reheat energy saved, at most ' + Math.round(MS_MIN_FLOW_MAX_HEAT_SHARE * 100) + '% of the heating base', 'min(reheat energy saved, ' + MS_MIN_FLOW_MAX_HEAT_SHARE + ' x heating base) (PNNL-21569: minimum airflow 40% to 30% saves ' + Math.round(MS_MIN_FLOW_MAX_HEAT_SHARE * 100) + '% of heating)', heatCapped),
       _msStep('Fan energy saved', 'fan kW x (fan power fraction at old minimum - at new minimum) x hours', fan),
       _msStep('Cooling energy', '0: the air is cooled only in free-cooling hours, no mechanical cooling credited', 0),
     ];
     var by = { fan: fan };
-    by[hu] = heat;
+    by[hu] = heatCapped;
     var base = { fan: _msFanBase(B, _msPick(D.fanHours, i)).kwh };
     base[hu] = B.base[hu];
     return _msCase(by, base, 0, inputs, steps);

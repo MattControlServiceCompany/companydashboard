@@ -12,7 +12,8 @@
 //      fan kWh = (5 + 3) x 3,640 = 29,120; saved = 29,120 x 0.256012 x pass 0.7 = 5,218.6 kWh. Low (cut 0.15, 2,600 h, pass 0.5):
 //      20,800 x 0.194705 x 0.5 = 2,024.9 kWh.
 //   2. Supply air reset: reheat cfm = 40,000 x 0.40 (zones in reheat) x 0.35 (their minimum airflow) = 5,600. dSAT = 10 F in the 32.5, 47.5 and 57.5 bins, 7.5 F at 62.5, 2.5 F at 67.5, 0 at 77.5.
-//      Reheat Btu = 1.08 x 5,600 x (10 x 3,000 + 7.5 x 500 + 2.5 x 500) = 1.08 x 5,600 x 35,000 = 211.68e6 -> / (100,000 x 0.82) = 2,581.5 therms.
+//      Reheat Btu = 1.08 x 5,600 x (10 x 3,000 + 7.5 x 500 + 2.5 x 500) = 1.08 x 5,600 x 35,000 = 211.68e6 -> / (100,000 x 0.82) = 2,581.5 therms,
+//      held at 0.28 x 6,000 therms base = 1,680 therms (MS_SAT_RESET_MAX_HEAT_SHARE, PNNL-21569). Coverage 1 of 2: 1,290.7 therms (below the cap).
 //      Coil load: 57.5 bin 2.5 F x 1,000; 62.5 bin 7.5 F x 500; 67.5 bin (12.5 - 10) = 2.5 F x 500 -> 1.08 x 24,000 x 7,500 = 194.4e6 Btu
 //      -> / (3.5 x 3,412.14) = 16,278.3 kWh. Fan: 0.
 //   3. Economizer: outdoor air share = 3,000 / 40,000 = 0.075; mixed air = 69.375 + 0.075 t. Bins 57.5, 62.5, 67.5 (55 F up to the 70 F limit):
@@ -129,22 +130,26 @@ const est = (key, qty, B) => {
 // 2. supply air temperature reset
 {
   const e = est('ahu_sat_reset', 2);
-  near(e.likely.therms, 2581.46, 'reheat therms', 0.0002);
+  near(e.likely.therms, 1680, 'reheat therms: 2,581.5 modeled, held at 28% of the 6,000 therm heating base', 0.0002);
+  assert.ok(e.likely.steps.some((st) => /at most 28% of the heating base/.test(st.label || st.name || JSON.stringify(st))), 'the cap is a shown step');
   near(e.likely.byUse.cool, 16278.3, 'cooling kWh', 0.0002);
   assert.strictEqual(e.likely.byUse.fan, undefined, 'no fan saving from a supply air temperature reset');
-  near(est('satOverride', null).likely.therms, 2581.46, 'the override frees the same saving', 0.0002);
+  near(est('satOverride', null).likely.therms, 1680, 'the override frees the same saving', 0.0002);
   near(est('ahu_sat_reset', 1).likely.therms, 2581.46 / 2, 'coverage 1 of 2 air handlers', 0.0002);
   const el = mkB();
   el.heatFuel = 'electric';
   el.reheatFuel = 'electric';
-  el.base.heatEl = 200000;
+  el.base.heatEl = 300000; // 28% = 84,000 kWh, above the modeled 62,037 kWh
   const ee = est('ahu_sat_reset', 2, el);
   near(ee.likely.byUse.heatEl, 211.68e6 / 3412.14, 'electric reheat: Btu / 3,412.14 kWh', 0.0002);
+  el.base.heatEl = 100000; // 28% = 28,000 kWh, below the modeled 62,037 kWh
+  near(est('ahu_sat_reset', 2, el).likely.byUse.heatEl, 28000, 'electric reheat held at 28% of the electric heating base', 0.0002);
+  near(est('ahu_sat_reset', 2, el).likely.baseByUse.heatEl, 100000, 'the base itself does not change');
   assert.strictEqual(ee.likely.therms, 0);
   const nb = mkB();
   nb.bins = null;
   assert.strictEqual(est('ahu_sat_reset', 2, nb), null, 'no weather: no estimate');
-  ok('supply air temperature reset: bin method (hand values 2,581.5 therms, 16,278.3 kWh); no fan saving; electric reheat in kWh');
+  ok('supply air temperature reset: bin method (hand values 2,581.5 therms held at 1,680, 16,278.3 kWh); no fan saving; electric reheat in kWh; reheat at most 28% of the heating base');
 }
 // 3. economizer
 {
@@ -173,7 +178,10 @@ const est = (key, qty, B) => {
   near(e.likely.byUse.fan, 126.4, 'fan kWh', 0.0003);
   near(est('terminalStandard', 20).likely.therms, 842.93 * 2, 'all 20 boxes', 0.0003);
   assert.ok(e.likely.steps.some((s) => /Cooling energy/.test(s.name) && s.value === 0), 'cooling is stated as 0 with the reason');
-  ok('terminal minimum airflow: reheat and fan by the affinity law (hand values 842.9 therms, 126.4 kWh)');
+  const small = mkB();
+  small.base.heatGas = 2000; // 34% = 680 therms, below the modeled 842.9
+  near(est('terminalStandard', 10, small).likely.therms, 680, 'reheat held at 34% of the heating base (MS_MIN_FLOW_MAX_HEAT_SHARE)', 0.0003);
+  ok('terminal minimum airflow: reheat and fan by the affinity law (hand values 842.9 therms, 126.4 kWh); reheat at most 34% of the heating base');
 }
 // 6. pumps
 {

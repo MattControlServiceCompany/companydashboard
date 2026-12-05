@@ -9,7 +9,7 @@
 //   m3  not selected (kWh 1,000 a month): not in any total
 //   project total = 200 + 296 = $496.00. Cost lines: m1 third party $1,000 less incentive $200, m2 parts $500 -> cost $1,500, net $1,300;
 //   payback = 1,300 / 496 = 2.621 years.
-// (2) and (3) use the fixture of tools/test-option-savings-estimate.js ("Test Hall", rows below): option total $3,543.14 a year, price $8,000.
+// (2) and (3) use the fixture of tools/test-option-savings-estimate.js ("Test Hall", rows below): option total $2,993.23 a year, price $8,000.
 const vm = require('vm'),
   fs = require('fs'),
   path = require('path'),
@@ -113,22 +113,22 @@ const loadOwners = fs.existsSync(path.join(__dirname, 'savings-sandbox.js')) ? r
   const est = { rowToggles: {} };
   const e = sb._pricingOptionSavingsEstimate('p', rows, est, { grand: 8000 });
   near(e.total.kwh.likely, 12446.25, 0.0001, 'option likely kWh');
-  near(e.total.therms.likely, 2873.15, 0.0001, 'option likely therms');
-  near(e.total.usd.likely, 3543.14, 0.0001, 'option likely dollars');
-  near(e.total.years.likely, 8000 / 3543.14, 0.0001, 'option payback');
-  assert.strictEqual(e.display.likely, 3500);
-  assert.strictEqual(e.display.years, 2);
-  ok('option total: 12,446 kWh + 2,873 therms = $3,543.14 a year, payback 2.26 years');
+  near(e.total.therms.likely, 2185.756, 0.0001, 'option likely therms');
+  near(e.total.usd.likely, 2993.225, 0.0001, 'option likely dollars');
+  near(e.total.years.likely, 8000 / 2993.225, 0.0001, 'option payback');
+  assert.strictEqual(e.display.likely, 3000);
+  assert.strictEqual(e.display.years, 3);
+  ok('option total: 12,446 kWh + 2,186 therms = $2,993.23 a year, payback 2.67 years');
   const lo = '$' + e.display.low.toLocaleString('en-US');
   const hi = '$' + e.display.high.toLocaleString('en-US');
   const foot = sb._pricingSavingsLineHTML('p', { est: e, tier: 'recommended' });
-  assert.ok(foot.indexOf('Estimated savings $3,500 per year (range ' + lo + ' to ' + hi + '); estimated payback about 2 years.') > -1, 'footer line: ' + foot);
+  assert.ok(foot.indexOf('Estimated savings $3,000 per year (range ' + lo + ' to ' + hi + '); estimated payback about 3 years.') > -1, 'footer line: ' + foot);
   assert.ok(sb._pricingSavingsLineHTML('p', { est: null, tier: 'compliance' }).indexOf('No energy savings claimed') > -1, 'Compliance footer line');
   ok('Cost Estimate footer line: the option sentence with range and payback');
-  assert.strictEqual(sb._pricingOptionTopLineText(e, 'recommended'), 'Estimated savings $3,500 per year (range ' + lo + '-' + hi + ') · payback about 2 years');
+  assert.strictEqual(sb._pricingOptionTopLineText(e, 'recommended'), 'Estimated savings $3,000 per year (range ' + lo + '-' + hi + ') · payback about 3 years');
   ok('Cost Estimate top line text');
   const cells = JSON.parse(JSON.stringify(sb._pricingOptionTotalCells(e)));
-  assert.deepStrictEqual(cells, { savings: '$3,500', years: '2' });
+  assert.deepStrictEqual(cells, { savings: '$3,000', years: '3' });
   ok('Service Proposal total cells $3,500 / 2 years');
 }
 console.log('\n' + n + ' passed');

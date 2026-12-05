@@ -12,16 +12,16 @@
 // 50,000 / 300 x 400 = 66,666.7 cfm; average airflow 40,000 cfm (x 0.6). Items (likely case), each alone:
 //   duct static pressure reset, 1 of 2 air handlers: fans 29,120 kWh x 0.256012 x pass 0.7 = 5,218.56 kWh for both, 2,609.28 kWh for one = $260.93
 //   duct static pressure override: 5,218.56 kWh = $521.86 (releases the duct static pressure reset: counted once with it in the set)
-//   supply air temperature reset, 2 of 2: reheat cfm 66,666.7 x 0.4 x 0.35 = 9,333.3; 1.08 x 9,333.3 x 10 F x 2,000 h / 82,000 = 2,458.54 therms;
-//     coil load 2.5 F x 1,000 h x 1.08 x 40,000 cfm / (3.5 x 3,412.14) = 9,043.34 kWh = $904.33 + $1,966.83 = $2,871.16
+//   supply air temperature reset, 2 of 2: reheat cfm 66,666.7 x 0.4 x 0.35 = 9,333.3; 1.08 x 9,333.3 x 10 F x 2,000 h / 82,000 = 2,458.54 therms, held at 0.28 x 6,000 = 1,680 therms (PNNL-21569 cap);
+//     coil load 2.5 F x 1,000 h x 1.08 x 40,000 cfm / (3.5 x 3,412.14) = 9,043.34 kWh = $904.33 + $1,344.00 = $2,248.33
 //   hot water pump pressure override: gpm 150, 2.5877 kW, 1,000 h below 55 F, x (1 - 0.715542) = 736.09 kWh = $73.61 (own sequence not in the set: counted)
 //   terminal unit upgrade, 5 of 10 units: delta cfm 5 x 6,666.7 x 0.2 x 0.4 = 2,666.7; 1.08 x 2,666.7 x 20 F x 1,000 h / 82,000 = 702.44 therms;
 //     fan 8 kW x 0.5 x 0.4 x (0.35^3 - 0.15^3) x 1,000 h = 63.2 kWh; = $6.32 + $561.95 = $568.27
 //   economizer, 2 of 2: free cooling 58,555.6 kWh, capped at the cooling base 30,000 kWh = $3,000 (price $40,000: 13.3 years, over the limit)
 // Overlap in the building (override of a reset in the set is left out; the rest multiply per end use):
 //   fans    29,120 x (1 - (1 - 2,609.28 / 29,120)(1 - 63.2 / 29,120)) = 2,666.82 kWh
-//   cooling 9,043.34 kWh;  pumps 736.09 kWh;  gas  6,000 x (1 - (1 - 2,458.54 / 6,000)(1 - 702.44 / 6,000)) = 2,873.15 therms
-//   total 12,446.25 kWh + 2,873.15 therms = $1,244.62 + $2,298.52 = $3,543.14 a year (a plain sum would give a different number)
+//   cooling 9,043.34 kWh;  pumps 736.09 kWh;  gas  6,000 x (1 - (1 - 1,680 / 6,000)(1 - 702.44 / 6,000)) = 2,185.76 therms
+//   total 12,446.25 kWh + 2,185.76 therms = $1,244.62 + $1,748.60 = $2,993.23 a year (a plain sum would give a different number)
 const vm = require('vm'),
   fs = require('fs'),
   path = require('path'),
@@ -92,19 +92,19 @@ const sum = (rs) => rs.reduce((s, r) => s + r.lineTotal, 0);
   const e = sb._pricingOptionSavingsEstimate('p', rows, est, { grand: sum(rows) });
   assert.ok(e.claims && e.complete, 'claims and complete');
   near(e.total.kwh.likely, 12446.25, 0.0001, 'likely kWh (product overlap)'); // (Matt 2026-11-23 8c5bfd4a) engineering formulas
-  near(e.total.therms.likely, 2873.15, 0.0001, 'likely therms');
-  near(e.total.usd.likely, 3543.14, 0.0001, 'likely dollars (energy x own rate per fuel)');
+  near(e.total.therms.likely, 2185.756, 0.0001, 'likely therms');
+  near(e.total.usd.likely, 2993.225, 0.0001, 'likely dollars (energy x own rate per fuel)');
   assert.ok(e.total.usd.low < e.total.usd.likely && e.total.usd.likely < e.total.usd.high, 'low < likely < high');
   near(e.total.price, 8000, 0.0001, 'price = the totals given');
-  near(e.total.years.likely, 8000 / 3543.14, 0.0001, 'simple payback = price / annual savings');
-  assert.strictEqual(e.display.likely, 3500);
-  assert.strictEqual(e.display.years, 2);
+  near(e.total.years.likely, 8000 / 2993.225, 0.0001, 'simple payback = price / annual savings');
+  assert.strictEqual(e.display.likely, 3000);
+  assert.strictEqual(e.display.years, 3);
   assert.strictEqual(e.year, '2025');
   const by = {};
   e.items.forEach((i) => (by[i.key] = i));
   near(by.ahu_dsp_reset.usd.likely, 260.93, 0.0001, 'duct static pressure reset alone (1 of 2 units)');
   near(by.spOverride.usd.likely, 521.86, 0.0001, 'duct static pressure override alone (every unit)');
-  near(by.ahu_sat_reset.usd.likely, 2871.16, 0.0001, 'supply air temperature reset alone');
+  near(by.ahu_sat_reset.usd.likely, 2248.33, 0.0001, 'supply air temperature reset alone');
   near(by.terminalStandard.usd.likely, 568.27, 0.0001, 'terminal minimum airflow alone');
   near(by.hwDpOverride.usd.likely, 73.61, 0.0001, 'pump pressure override alone');
   assert.ok(by.ahu_dsp_reset.inputs.likely.length > 3 && by.ahu_dsp_reset.steps.likely.length > 2, 'each item carries its inputs and steps');
@@ -141,7 +141,7 @@ const sum = (rs) => rs.reduce((s, r) => s + r.lineTotal, 0);
 {
   const sb = make({ 'Test Hall': use }, counts, true);
   const e = sb._pricingOptionSavingsEstimate('p', [seq('s_sat', 'ahu_sat_reset', 2, 2000)], est, { grand: 2000 });
-  near(e.total.usd.likely, 2871.16, 0.0001, 'the default window 8 to 18 h gives the same bins as the 8 to 18 h fixture');
+  near(e.total.usd.likely, 2248.33, 0.0001, 'the default window 8 to 18 h gives the same bins as the 8 to 18 h fixture');
   const inp = e.items[0].inputs.likely.filter((i) => i.name === 'Occupied hours of the day')[0];
   assert.ok(inp && inp.level === 'default' && /70 hours a week/.test(inp.source), 'the input states the default window and its source');
   ok('no BAS schedule: the default window of 70 hours a week is used and stated');
@@ -151,8 +151,8 @@ const sum = (rs) => rs.reduce((s, r) => s + r.lineTotal, 0);
   const sb = make({ 'Test Hall': { label: '2025', sqft: 50000, kwh: 100000, electricCost: 10000, therms: 0, gasCost: 0, hasGas: false } }, counts);
   const e = sb._pricingOptionSavingsEstimate('p', [seq('s_sat', 'ahu_sat_reset', 2, 2000)], est, { grand: 2000 });
   // (Matt 2026-11-23 8c5bfd4a) electric reheat 201.6e6 Btu / 3,412.14 = 59,085 kWh, capped at the electric heating base 20,000 kWh; cooling 9,043.34 kWh
-  near(e.total.kwh.likely, 29043.34, 0.0001, 'electric heating counts as kWh, capped at its base');
-  near(e.total.usd.likely, 2904.33, 0.0001, 'dollars at the electric rate');
+  near(e.total.kwh.likely, 9043.34 + 0.28 * 20000, 0.0001, 'electric heating counts as kWh: SAT reset reheat held at 28% of the 20,000 kWh electric heating base');
+  near(e.total.usd.likely, 14643.34 * 0.1, 0.0001, 'dollars at the electric rate');
   assert.strictEqual(e.total.therms.likely, 0);
   ok('low-gas building: heating is electric, saved at the electric rate');
 }
@@ -175,7 +175,7 @@ const sum = (rs) => rs.reduce((s, r) => s + r.lineTotal, 0);
   const sb = make({ 'Test Hall': use }, counts);
   const m = sb._pricingApplyEstimateMembership('p', rows, est);
   const sc = (id) => sb._pricingEquipRowScore(m.rows.filter((r) => r.id === id)[0]);
-  near(sc('s_sat'), 100 / (2000 / 2871.16), 0.0001, 'score = 100 / likely years');
+  near(sc('s_sat'), 100 / (2000 / 2248.33), 0.0001, 'score = 100 / likely years');
   assert.ok(sc('s_sat') > sc('s_dsp'), 'a payback of 0.7 years ranks before 3.8 years');
   assert.strictEqual(sc('s_minoa'), 1000, 'no energy claimed: first');
   assert.ok(sc('s_minoa') > sc('s_sat'));
@@ -187,7 +187,7 @@ const sum = (rs) => rs.reduce((s, r) => s + r.lineTotal, 0);
 {
   const sb = make({ 'Test Hall': use }, counts);
   const e = sb._pricingOptionSavingsEstimate('p', rows, est, { grand: sum(rows) });
-  assert.strictEqual(sb._pricingOptionEstimateText(e, 'recommended'), 'Estimated savings $3,500 per year (range $' + e.display.low.toLocaleString('en-US') + ' to $' + e.display.high.toLocaleString('en-US') + '); estimated payback about 2 years.');
+  assert.strictEqual(sb._pricingOptionEstimateText(e, 'recommended'), 'Estimated savings $3,000 per year (range $' + e.display.low.toLocaleString('en-US') + ' to $' + e.display.high.toLocaleString('en-US') + '); estimated payback about 3 years.');
   assert.strictEqual(sb._pricingOptionEstimateText(e, 'compliance'), 'No energy savings claimed: this option installs devices and safety programming.');
   // (Matt 2026-11-23 8c5bfd4a) the basis sentence names the engineering formulas
   assert.strictEqual(sb._pricingEstimateBasisText('2025', 'Kansas City'), "Savings are estimated with engineering formulas for each measure (fan and pump laws, airflow and heat transfer with typical Kansas City weather) from each building's 2025 utility use and its equipment.");
@@ -205,7 +205,7 @@ const sum = (rs) => rs.reduce((s, r) => s + r.lineTotal, 0);
   assert.strictEqual(new Set(first).size, e.items.length, 'one first row for every item');
   first.forEach((id) => assert.ok(rows.some((r) => r.id === id), id + ' is a row of the option'));
   const dsp = cells('ahu_sat_reset');
-  assert.strictEqual(dsp.savings, '$2,900', 'likely 2,871.16 to the nearest $100, the same rounding as the option line');
+  assert.strictEqual(dsp.savings, '$2,200', 'likely 2,248.33 to the nearest $100, the same rounding as the option line');
   assert.strictEqual(dsp.years, '&lt;1', 'payback 2,000 / 2,871 = 0.7 years shows as <1 (an item under one year; Manager 2026-11-23 5df0a14e)');
   assert.strictEqual(dsp.title, 'Estimated savings range $' + sb._pricingEstimateRound100(by.ahu_sat_reset.usd.low).toLocaleString('en-US') + ' to $' + sb._pricingEstimateRound100(by.ahu_sat_reset.usd.high).toLocaleString('en-US') + ' per year');
   assert.strictEqual(cells('ahu_dsp_reset').savings, '$300', '260.93 rounds to $300');
@@ -217,7 +217,7 @@ const sum = (rs) => rs.reduce((s, r) => s + r.lineTotal, 0);
   // the top line reads the same display values as the client sentence
   assert.strictEqual(
     sb._pricingOptionTopLineText(e, 'recommended'),
-    'Estimated savings $3,500 per year (range $' + e.display.low.toLocaleString('en-US') + '-$' + e.display.high.toLocaleString('en-US') + ') · payback about 2 years',
+    'Estimated savings $3,000 per year (range $' + e.display.low.toLocaleString('en-US') + '-$' + e.display.high.toLocaleString('en-US') + ') · payback about 3 years',
   );
   assert.strictEqual(sb._pricingOptionTopLineText(e, 'compliance'), 'No energy savings claimed: this option installs devices and safety programming.');
   assert.strictEqual(sb._pricingOptionTopLineText(null, 'recommended'), '');
