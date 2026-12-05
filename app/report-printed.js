@@ -132,6 +132,34 @@ function rptPrintedMeterCells(d, bldgId, commodity) {
   };
 }
 
+// The cost columns of the Building Baseline Data table of a presented report that the document printed (header text ->
+// [cell column, decimals, money]). rptApplyPrintedBaselineCells(d, bldgId, heads, rows) replaces the text of those cells of the
+// parsed table rows (12 months, then the total row) with the printed figure: a number prints with the column's decimals, a text
+// cell (a dash) prints as it is. A cell the document did not print keeps the table's own text. No figure is derived here.
+var _RPT_PRINTED_BL_COLS = {
+  'electric cost': ['electric_cost', 2, true],
+  'average $/therm': ['avg_per_therm', 3, true],
+  'gas cost': ['gas_cost', 2, true],
+  'total utility': ['total_utility', 2, true],
+  'billed therms': ['billed_therms', 0, false],
+};
+var _RPT_PRINTED_BL_MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+function rptApplyPrintedBaselineCells(d, bldgId, heads, rows) {
+  if (!d || !d.printed) return;
+  heads.forEach(function (h, c) {
+    var def = _RPT_PRINTED_BL_COLS[String(h).toLowerCase()];
+    if (!def) return;
+    rows.forEach(function (r, ri) {
+      var v = _rptPV(d, 'baseline data', bldgId, '', ri === rows.length - 1 ? 'Total' : _RPT_PRINTED_BL_MONTHS[ri], def[0], undefined);
+      if (v === undefined) return;
+      r[c] =
+        typeof v === 'number'
+          ? (def[2] ? '$' : '') + v.toLocaleString('en-US', { minimumFractionDigits: def[1], maximumFractionDigits: def[1] })
+          : String(v);
+    });
+  });
+}
+
 // _rptPresentedLook(d): true when the report keeps the earlier presented look (wording, headings, page list): it has a
 // presented record and that record names no quarterly layout (_rptUnpresentedQuarter, app/report-engine.js, is the one
 // layout reader). The printed cells (d.printed) still overlay values in both looks.

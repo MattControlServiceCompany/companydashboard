@@ -2733,7 +2733,18 @@ function _rptShownCompute(d) {
       var fx = _RPT_SHOWN_FUELS.map(function (F) {
         return c === 'bl' ? (b[F.k] && b[F.k].costBl) || 0 : actualOf(b, F.com);
       });
-      var fs = unp ? _rptApportion(fx, bs[i]) : fx.map(Math.round);
+      // A building with printed fuel costs (cells 'fuel detail') prints each fuel as the document did, and the fuels the document
+      // did not print keep their own rounded figure: no fuel cost is forced into the printed building total.
+      var printedFuel = _RPT_SHOWN_FUELS.map(function (F) {
+        return _rptPVn(d, 'fuel detail', b.id, F.k, '', c === 'bl' ? 'baseline_cost' : 'actual_cost', null);
+      });
+      var hasPrintedFuel = printedFuel.some(function (v) {
+        return v != null;
+      });
+      var fs = unp && !hasPrintedFuel ? _rptApportion(fx, bs[i]) : fx.map(Math.round);
+      printedFuel.forEach(function (v, fi) {
+        if (v != null) fs[fi] = v;
+      });
       R.cost[c][b.id] = { total: bs[i], electric: fs[0], gas: fs[1], propane: fs[2] };
     });
   });
@@ -4033,13 +4044,15 @@ function _rptQBillGroups(d, f) {
       return b.name === g0.building;
     })[0];
     var target = bld && FUEL[g0.commodity] ? _rptShownCost(d, bld, 'cur', FUEL[g0.commodity]) : null;
+    // A building and fuel whose printed actual cost the document printed (cell 'fuel detail') shows that cost on its meter rows.
+    var printedTarget = bld && FUEL[g0.commodity] && _rptPVn(d, 'fuel detail', bld.id, FUEL[g0.commodity], '', 'actual_cost', null) != null;
     var amounts = ks.map(function (k) {
       return groups[k].amount;
     });
     var exact = amounts.reduce(function (s0, v) {
       return s0 + v;
     }, 0);
-    var ap = target != null && Math.abs(exact - target) < ks.length ? _rptApportion(amounts, target) : amounts.map(Math.round);
+    var ap = target != null && (printedTarget || Math.abs(exact - target) < ks.length) ? _rptApportion(amounts, target) : amounts.map(Math.round);
     ks.forEach(function (k, i) {
       groups[k].shown = ap[i];
     });
@@ -4203,7 +4216,8 @@ function _rptQFuelDetailPages(n, d, f, kind) {
       t.kwCur += shKwCur;
       t.cBl += shCBl;
       t.cCur += shCCur;
-      var ch = _rptQChangePctTd(bl >= 10 || (kind === 'propane' && bl > 0) ? ((cur - bl) / bl) * 100 : null);
+      // A presented report prints the use change of a building row as the document did (cell 'fuel detail', column use_change_pct).
+      var ch = _rptQChangePctTd(_rptPVn(d, 'fuel detail', b.id, kind, '', 'use_change_pct', bl >= 10 || (kind === 'propane' && bl > 0) ? ((cur - bl) / bl) * 100 : null));
       return (
         '<tr><td>' + _escHtml(b.name) + '</td><td class="rpt-n">' + _rptQN(shBl) + '</td><td class="rpt-n">' + _rptQN(shCur) + '</td>' + ch +
         (kind === 'electric' ? '<td class="rpt-n">' + _rptQN(shKwBl) + '</td><td class="rpt-n">' + _rptQN(shKwCur) + '</td>' : '') +
@@ -4842,6 +4856,9 @@ function rptBuildSiteBaselineData(b, d) {
     .join('    ');
   // The year of the baseline months is on every Baseline Data page (Matt, 2026-11-08); the per-area values are for those 12 months.
   var blYr = (String(d.project.blEnd || '').match(/\d{4}/) || [''])[0];
+  // The cost per area of a presented report is the figure the document printed (cell 'baseline data|<building>|||cost_per_sqft').
+  var printedCostSqft = _rptPVn(d, 'baseline data', b.id, '', '', 'cost_per_sqft', null);
+  if (printedCostSqft != null) tailTxt = tailTxt.replace(/(\$\/ft²:\s*)\S+/, '$1' + printedCostSqft.toFixed(2));
   var tail = tailTxt ? '<p style="font-size:9.5px;margin:6px 0 0">' + _escHtml('Baseline ' + blYr + ', 12 months:    ' + tailTxt) + '</p>' : '';
   var heads = Array.prototype.map.call(doc.querySelectorAll('thead th'), function (th) {
     return th.textContent.trim();
@@ -4852,6 +4869,8 @@ function rptBuildSiteBaselineData(b, d) {
     });
   });
   if (!heads.length || !rows.length) return '';
+  // A presented report prints the cost cells of its Baseline Data pages as the document did (app/report-printed.js).
+  rptApplyPrintedBaselineCells(d, b.id, heads, rows);
   var firstOther = heads.findIndex(function (h) {
     return h === 'Normalized therms' || h === 'Propane Gal' || h === 'Total Utility';
   });
@@ -8555,6 +8574,16 @@ function rptPageYearToDate(n, d) {
   });
   var _isQ = !_rptPresentedLook(d) && d.period.type === 'quarterly';
   var _shownMo = _rptMonthsShown(_trueByYm, _isQ ? d.period.quarter || 4 : 0, _isQ ? _rptMeasuredTotal(d) : null);
+  // A quarterly report of a presented record prints each month as the document did (cells 'ytd trend'; the cost of the months of
+  // its own quarter is the 'monthly cost' cell). A month the document did not print keeps the report's own figure.
+  var _ytdPrinted = function (ym, col, fb) {
+    return _rptPVn(d, 'ytd trend', 'Portfolio', '', ym, col, _rptPVn(d, 'monthly cost', 'Portfolio', '', ym, col, fb));
+  };
+  if (!_rptPresentedLook(d)) {
+    _sorted.forEach(function (ym) {
+      _shownMo[ym] = _rptPVn(d, 'ytd trend', 'Portfolio', '', ym, 'savings', _shownMo[ym]);
+    });
+  }
   // A presented report shows each quarter at its presented figure (Matt 2026-09-29: presented figures are shown as printed,
   // with no adjustment row). The months of a quarter are apportioned to the quarter total of totalSavingsWithPresented.
   var _qNetOf = {};
@@ -8587,6 +8616,9 @@ function rptPageYearToDate(n, d) {
       // The baseline and actual cost of a month of a presented quarter are the figures printed in that report (page 5 of it).
       bl = _rptYtdPrintedCost(d.project.id, ym, 'baseline_cost', bl);
       cur = _rptYtdPrintedCost(d.project.id, ym, 'actual_cost', cur);
+    } else {
+      bl = _ytdPrinted(ym, 'baseline_cost', bl);
+      cur = _ytdPrinted(ym, 'actual_cost', cur);
     }
     _tBl += Math.round(bl);
     _tCur += Math.round(cur);
