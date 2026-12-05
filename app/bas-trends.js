@@ -2550,7 +2550,7 @@ function btPopulateEquipDatalist(projId) {
   });
   dl.innerHTML = Object.keys(tags)
     .map(function (t) {
-      return '<option value="' + t + '">';
+      return '<option value="' + _escHtml(t) + '">';
     })
     .join('');
 }
@@ -3055,14 +3055,14 @@ function btRenderView(projId) {
         '"' +
         (bk === _btSelBldg ? ' selected' : '') +
         '>' +
-        (buildings[bk].name || bk) +
+        _escHtml(buildings[bk].name || bk) +
         '</option>'
       );
     })
     .join('');
   var equipOptHtml = equipIds
     .map(function (eq) {
-      return '<option value="' + eq + '"' + (eq === _btSelEquip ? ' selected' : '') + '>' + eq + '</option>';
+      return '<option value="' + _escHtml(eq) + '"' + (eq === _btSelEquip ? ' selected' : '') + '>' + _escHtml(eq) + '</option>';
     })
     .join('');
 
@@ -3082,7 +3082,7 @@ function btRenderView(projId) {
       ? '<select id="bt-sel-bldg" onchange="btChangeBldg(this.value)" style="background:var(--s3);border:1px solid var(--border);border-radius:6px;color:var(--text);padding:4px 8px;font-size:12px;">' +
         bldgOptHtml +
         '</select>'
-      : '<span style="font-size:12px;color:var(--text3);">' + (bldg.name || _btSelBldg) + '</span>',
+      : '<span style="font-size:12px;color:var(--text3);">' + _escHtml(bldg.name || _btSelBldg) + '</span>',
     '</div>',
     '</div>',
     // Inline styles for subtab buttons
@@ -3803,7 +3803,7 @@ function btBuildFaultTableHTML(rows, projId) {
       return [
         '<tr style="border-bottom:1px solid var(--border);">',
         '<td style="padding:7px 10px;font-size:12px;color:var(--text2);white-space:nowrap;">' + r.date + '</td>',
-        '<td style="padding:7px 10px;font-size:12px;color:var(--text);">' + r.equip + '</td>',
+        '<td style="padding:7px 10px;font-size:12px;color:var(--text);">' + _escHtml(r.equip) + '</td>',
         '<td style="padding:7px 10px;font-size:12px;color:var(--text);">' + r.type + '</td>',
         '<td style="padding:7px 10px;font-size:12px;color:var(--text2);">' + btRound(r.hours, 1) + '</td>',
         '<td style="padding:7px 10px;font-size:12px;color:var(--text2);">' + kwhStr + '</td>',
