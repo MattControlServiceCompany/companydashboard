@@ -5626,8 +5626,11 @@ function rptPageCover(n, d) {
   const _bCounts = _rptBuildingCounts(d);
   const onTrack = _bCounts.onTrack;
   const _nBldgs = _bCounts.total;
+  // A presented cover prints "exceeding expectations" after the printed count (cover buildings_exceeding), as the document did.
   const exceedLabel =
-    pctOfTarget > 105
+    _rptPresentedLook(d)
+      ? onTrack + ' of ' + _nBldgs + _rptPluralize(_nBldgs, ' building{s}') + ' exceeding expectations'
+      : pctOfTarget > 105
       ? onTrack + ' of ' + _nBldgs + _rptPluralize(_nBldgs, ' building{s}') + ' exceeding expectations'
       : pctOfTarget >= 90
         ? onTrack + ' of ' + _nBldgs + _rptPluralize(_nBldgs, ' building{s}') + ' on track'
@@ -5665,8 +5668,8 @@ function rptPageCover(n, d) {
         _fmtUSD(d.totals.savings, '$0') +
         '</strong> in verified cost avoidance ' +
         '(' +
-        $p(d.totals.savingsPct) +
-        ' of baseline cost). ') +
+        $p(_rptPVn(d, 'cover', 'Portfolio', '', '', 'pct_of_baseline_spend', d.totals.savingsPct)) +
+        (_rptPresentedLook(d) ? ' of baseline spend). ' : ' of baseline cost). ')) +
     (_rptPresentedLook(d) || _rptEnergyResultPositive(d)
       ? 'Energy reductions have been driven by operational improvements, setpoint optimization, and scheduling adjustments.'
       : '');
@@ -5750,7 +5753,8 @@ function rptPageCover(n, d) {
             return _escHtml(b.name);
           })
           .join(', ') +
-        '</strong>.',
+        '</strong>.' +
+        (_belowPrinted !== null ? ' Review recommended.' : ''),
     });
   }
   // ENERGY STAR eligibility
@@ -5764,7 +5768,7 @@ function rptPageCover(n, d) {
         esStar.length +
         ' building' +
         (esStar.length > 1 ? 's are' : ' is') +
-        ' in the top Energy Use Intensity quartile for their building type — <strong>ENERGY STAR eligible</strong>: ' +
+        ' in the top ' + (_rptPresentedLook(d) && typeof _rptPV(d, 'key findings', 'Portfolio', '', '', 'quartile_term', undefined) === 'string' ? _escHtml(_rptPV(d, 'key findings', 'Portfolio', '', '', 'quartile_term', '')) : 'Energy Use Intensity') + ' quartile for their building type — <strong>ENERGY STAR eligible</strong>: ' +
         esStar
           .map(function (b) {
             return b.name;
@@ -5907,9 +5911,11 @@ function rptPageCover(n, d) {
       // Wording and colour come from _rptResultOf, the same as the quarterly report.
       const _res = _rptResultOf(b, d);
       const cardClass = _res.cls === 'rpt-g' ? 'rpt-ok' : _res.cls === 'rpt-o' ? 'rpt-warn' : '';
-      const statusIcon = (_res.arrow ? _res.arrow + ' ' : '') + _escHtml(_res.word);
+      // A presented card prints the arrow of the document before the status word (up for On Track, right for the others).
+      const statusIcon = (_res.arrow ? _res.arrow + ' ' : _rptPresentedLook(d) && _res.cls ? (_res.cls === 'rpt-g' ? '&#9650; ' : '&#9658; ') : '') + _escHtml(_res.word);
       const cardStyle = _res.cls === 'rpt-r' ? 'border-color:var(--rpt-red-light);' : '';
-      const valColor = b.status === 'no_data' || b.status === 'no_contract' ? _rptResultVar(_res, true) : _rptSavVar(b.savings, true);
+      // A presented card prints the percent in the colour of its printed status (green On Track, orange Near Target, red Below Target).
+      const valColor = b.status === 'no_data' || b.status === 'no_contract' || _rptPresentedLook(d) ? _rptResultVar(_res, true) : _rptSavVar(b.savings, true);
       const labelColor = _rptResultVar(_res, false);
       return (
         '<div class="rpt-status-card ' +
@@ -5955,8 +5961,10 @@ function rptPageCover(n, d) {
     '<div class="rpt-hero">' +
     '<div class="rpt-hero-top">' +
     '<div class="rpt-hero-type">' +
-    (d.period.type === 'annual' ? 'Annual' : 'Quarterly') +
-    ' Energy Management Services Report</div>' +
+    (_rptPresentedLook(d) && typeof _rptPV(d, 'cover', 'Portfolio', '', '', 'report_title', undefined) === 'string'
+      ? _escHtml(_rptPV(d, 'cover', 'Portfolio', '', '', 'report_title', ''))
+      : (d.period.type === 'annual' ? 'Annual' : 'Quarterly') + ' Energy Management Services Report') +
+    '</div>' +
     '</div>' +
     '<div class="rpt-hero-main">' +
     '<div class="rpt-hero-client" contenteditable="true">' +
@@ -5998,7 +6006,8 @@ function rptPageCover(n, d) {
     narrative +
     '</div>' +
     // Presented-to-client line (WP-04a): filled by _rptRefreshPresentedUI() when the period is marked.
-    _rptPresentedLineHTML(_rptPresentedNoticeOf(d, d.period.yearMonths || [])) +
+    // A presented cover printed no such line.
+    (_rptPresentedLook(d) ? '' : _rptPresentedLineHTML(_rptPresentedNoticeOf(d, d.period.yearMonths || []))) +
     // Target vs Actual + progress bar
     '<div class="rpt-vs-box">' +
     '<div class="rpt-vs-side">' +
@@ -6045,7 +6054,15 @@ function rptPageCover(n, d) {
       ? gaugeSVG(Math.abs(_energyChg), _energyChg > 0 ? 'var(--rpt-red)' : 'var(--rpt-green)', 'Electricity Use Change', _signedPct(_energyChg)) +
         gaugeSVG(Math.abs(_euiChg), _euiChg > 0 ? 'var(--rpt-red)' : 'var(--rpt-green)', 'Q' + _qf.q + ' Site EUI Change', _signedPct(_euiChg))
       : gaugeSVG(energyRedPct, 'var(--rpt-blue-btn)', 'Energy Reduced', energyRedPct + '%') +
-        gaugeSVG(Math.max(0, euiImpPct), 'var(--rpt-green-dark)', 'Site Energy Use Intensity Improved' + (d.totals.euiPeriodLabel ? '<br><span style="font-size:9px">' + d.totals.euiPeriodLabel + '</span>' : ''), euiImpPct + '%')) +
+        gaugeSVG(
+          Math.max(0, euiImpPct),
+          'var(--rpt-green-dark)',
+          // The presented cover prints its own gauge label (cover gauge_eui_label) and no period line under it.
+          _rptPresentedLook(d) && typeof _rptPV(d, 'cover', 'Portfolio', '', '', 'gauge_eui_label', undefined) === 'string'
+            ? _escHtml(_rptPV(d, 'cover', 'Portfolio', '', '', 'gauge_eui_label', ''))
+            : 'Site Energy Use Intensity Improved' + (d.totals.euiPeriodLabel ? '<br><span style="font-size:9px">' + d.totals.euiPeriodLabel + '</span>' : ''),
+          euiImpPct + '%',
+        )) +
     gaugeSVG(contractDonePct, 'var(--rpt-eui-purple)', _uq ? 'Contract Time Elapsed' : 'Contract Progress', contractDonePct + '%') +
     '</div>' +
     '</div>' +
@@ -6101,7 +6118,7 @@ function rptPageCover(n, d) {
     '</div>';
 
   const page1 = rptPage(n, 'Cover', heroHTML + bodyHTML, { hero: true, data: d, label: 'Page ' + n + ' — Cover' });
-  const page2 = rptPage(n + 1, 'Building Status and Key Findings', buildingStatusBody + keyFindingsBody, {
+  const page2 = rptPage(n + 1, _rptPresentedLook(d) ? 'Building Status & Key Findings' : 'Building Status and Key Findings', buildingStatusBody + keyFindingsBody, {
     data: d,
     letterhead: false,
     label: 'Page ' + (n + 1) + ' — Building Status and Key Findings',
@@ -6228,7 +6245,7 @@ function rptPageFinancial(n, d) {
         '<td class="' +
         statusClass +
         '" contenteditable="true"' + (_manyBldgs ? ' style="white-space:nowrap"' : '') + '>' +
-        (_res.arrow ? _res.arrow + ' ' : '') + _escHtml(_res.word) +
+        (_res.arrow ? _res.arrow + ' ' : _rptPresentedLook(d) && _res.cls ? (_res.cls === 'rpt-g' ? '&#9650; ' : _res.cls === 'rpt-o' ? '&#9658; ' : '&#9660; ') : '') + _escHtml(_res.word) +
         '</td>' +
         '</tr>'
       );
@@ -6248,7 +6265,7 @@ function rptPageFinancial(n, d) {
           '<td class="rpt-n" contenteditable="true">' + _fmtUSD(x.curCost, '$0') + '</td>' +
           '<td class="rpt-n ' + _xSaveClass + '" contenteditable="true">' + _fmtUSD(x.savings, '$0') + '</td>' +
           '<td class="rpt-n ' + _xSaveClass + '" contenteditable="true">' + $p(x.savingsPct) + '</td>' +
-          '<td class="' + _xRes.cls + '" contenteditable="true"' + (_manyBldgs ? ' style="white-space:nowrap"' : '') + '>' + (_xRes.arrow ? _xRes.arrow + ' ' : '') + _escHtml(_xRes.word) + '</td>' +
+          '<td class="' + _xRes.cls + '" contenteditable="true"' + (_manyBldgs ? ' style="white-space:nowrap"' : '') + '>' + (_xRes.arrow ? _xRes.arrow + ' ' : _xRes.cls ? (_xRes.cls === 'rpt-g' ? '&#9650; ' : _xRes.cls === 'rpt-o' ? '&#9658; ' : '&#9660; ') : '') + _escHtml(_xRes.word) + '</td>' +
           '</tr>'
         );
       })
@@ -6297,7 +6314,7 @@ function rptPageFinancial(n, d) {
     '<table class="rpt-table rpt-table-wrap" contenteditable="false" style="font-size:10px;width:100%;table-layout:fixed">' +
     '<thead><tr style="text-align:center;white-space:normal;word-wrap:normal;word-break:keep-all;overflow-wrap:normal;hyphens:none;line-height:1.2">' +
     '<th style="width:' + (_manyBldgs ? 22 : _uq ? 27 : 22) + '%">Building</th>' +
-    '<th class="rpt-n" style="width:' + (_uq ? 8 : 9) + '%">' + (_uq ? 'Area<br>(ft&sup2;)' : 'Square<br>Feet') + '</th>' +
+    '<th class="rpt-n" style="width:' + (_uq ? 8 : 9) + '%">' + (_uq ? 'Area<br>(ft&sup2;)' : _rptPresentedLook(d) ? 'Sq Ft' : 'Square<br>Feet') + '</th>' +
     '<th class="rpt-n" style="width:10%">' + (_uq ? _rptCostHeads(d).bl : 'Baseline<br>Cost') + '</th>' +
     '<th class="rpt-n" style="width:' + (_uq ? 9 : 11) + '%">' + (_uq ? 'Target<br>cost' : 'Projected<br>Cost') + '</th>' +
     '<th class="rpt-n" style="width:10%">' + (_uq ? _rptCostHeads(d).cur : 'Actual<br>Cost') + '</th>' +
@@ -6306,7 +6323,7 @@ function rptPageFinancial(n, d) {
     (_uq ? '<br>' + _rptCostHeads(d).sav : '<br>Actual Savings') +
     '</th>' +
     '<th class="rpt-n" style="width:11%">' +
-    (_uq ? 'Savings, %<br>of baseline cost' : 'Savings<br>Percent') +
+    (_uq ? 'Savings, %<br>of baseline cost' : _rptPresentedLook(d) ? '%' : 'Savings<br>Percent') +
     '</th>' +
     '<th style="width:' + (_manyBldgs ? 19 : _uq ? 14 : 15) + '%">' +
     'Status' +
@@ -6347,7 +6364,7 @@ function rptPageFinancial(n, d) {
     '</td>' +
     '</tr>' +
     '<tr>' +
-    '<td contenteditable="true">Control Service Company (' +
+    '<td contenteditable="true">' + (_rptPresentedLook(d) ? 'CSC' : 'Control Service Company') + ' (' +
     _escHtml(d.contract.cscPct) +
     '%)</td>' +
     '<td class="rpt-n" contenteditable="true">' +
@@ -6435,8 +6452,8 @@ function rptPageFinancial(n, d) {
     '</th>' +
     '<th class="rpt-n" style="white-space:normal;word-wrap:normal;word-break:keep-all;overflow-wrap:normal;hyphens:none">Baseline<br>Therms</th>' +
     '<th class="rpt-n" style="white-space:normal;word-wrap:normal;word-break:keep-all;overflow-wrap:normal;hyphens:none">Actual<br>Therms</th>' +
-    '<th class="rpt-n" style="white-space:normal;word-wrap:normal;word-break:keep-all;overflow-wrap:normal;hyphens:none">Baseline<br>' + (_uq ? 'gal' : 'Gallons') + '</th>' +
-    '<th class="rpt-n" style="white-space:normal;word-wrap:normal;word-break:keep-all;overflow-wrap:normal;hyphens:none">Actual<br>' + (_uq ? 'gal' : 'Gallons') + '</th>' +
+    '<th class="rpt-n" style="white-space:normal;word-wrap:normal;word-break:keep-all;overflow-wrap:normal;hyphens:none">Baseline<br>' + (_uq ? 'gal' : _rptPresentedLook(d) ? 'Gal' : 'Gallons') + '</th>' +
+    '<th class="rpt-n" style="white-space:normal;word-wrap:normal;word-break:keep-all;overflow-wrap:normal;hyphens:none">Actual<br>' + (_uq ? 'gal' : _rptPresentedLook(d) ? 'Gal' : 'Gallons') + '</th>' +
     '<th class="rpt-n" style="white-space:normal;word-wrap:normal;word-break:keep-all;overflow-wrap:normal;hyphens:none">' + (_uq ? _rptCostHeads(d).bl : 'Baseline<br>Cost') + '</th>' +
     '<th class="rpt-n" style="white-space:normal;word-wrap:normal;word-break:keep-all;overflow-wrap:normal;hyphens:none">' + (_uq ? _rptCostHeads(d).cur : 'Actual<br>Cost') + '</th>' +
     '<th class="rpt-n" style="white-space:normal;word-wrap:normal;word-break:keep-all;overflow-wrap:normal;hyphens:none">' +
@@ -6468,7 +6485,7 @@ function rptPageFinancial(n, d) {
     pw.adj +
     (_uq ? ' Use and Cost vs Baseline</h2>' : ' Savings vs Baseline</h2>') +
     qtrTable +
-    (d.contract.hasCsc ? '<h2>Control Service Company Compensation</h2>' : '') +
+    (d.contract.hasCsc ? '<h2>' + (_rptPresentedLook(d) ? 'CSC Compensation' : 'Control Service Company Compensation') + '</h2>' : '') +
     cscTable +
     (_uq && !pw.isAnnual ? '<h2>Savings to Date vs Projected</h2>' + _rptQSavingsToDateTable(d, _rptQFacts(d)) : '') +
     '';
@@ -6892,6 +6909,12 @@ function rptPageEUI(n, d) {
     return (a.eui.current || 0) - (b.eui.current || 0);
   });
 
+  // Only a record that holds the printed rankings table (rank cells) prints the document's Trend column.
+  const _rankTrend = _rptPresentedLook(d) && sorted.some(function (b) { return _rptPV(d, 'eui rankings', b.id, '', '', 'rank', undefined) !== undefined; });
+  const _rankHead = function (cellName, fallback) {
+    const printed = _rankTrend ? _rptPV(d, 'eui rankings', 'Portfolio', '', '', cellName, undefined) : undefined;
+    return typeof printed === 'string' ? _escHtml(printed) : fallback;
+  };
   const rankRows = sorted
     .map(function (b, i) {
       const cbecs = b.eui.cbecs || 0;
@@ -6946,6 +6969,8 @@ function rptPageEUI(n, d) {
         '<td contenteditable="true">' +
         eStarCell +
         '</td>' +
+        // The presented document's rankings table ended with a TREND column: a green down arrow where the Site EUI fell, a dash where there is none.
+        (_rankTrend ? '<td style="text-align:center" contenteditable="true">' + trendCell + '</td>' : '') +
         '</tr>'
       );
     })
@@ -6961,17 +6986,14 @@ function rptPageEUI(n, d) {
     // above its measured "MedAct 1159 Sunflower Firestation-13"-class slack per the comment
     // below) and gave it to Current Site EUI so both EUI columns match.
     '<colgroup>' +
-    '<col style="width:4%">' +
-    '<col style="width:15%">' +
-    '<col style="width:9%">' +
-    '<col style="width:8%">' +
-    '<col style="width:10%">' +
-    '<col style="width:10%">' +
-    '<col style="width:7%">' +
-    '<col style="width:7%">' +
-    '<col style="width:12%">' +
-    '<col style="width:8%">' +
-    '<col style="width:10%">' +
+    (_rankTrend
+      ? [4, 12, 8, 8, 10, 9, 7, 8, 12, 7, 8, 7]
+      : [4, 15, 9, 8, 10, 10, 7, 7, 12, 8, 10]
+    )
+      .map(function (w) {
+        return '<col style="width:' + w + '%">';
+      })
+      .join('') +
     '</colgroup>' +
     // report-pass2 fix (2026-09-10): a single long header word like "PERCENTILE" overflowed its
     // narrow column and visually bled into the next column ("$/FT²"); reviewer also flagged
@@ -7019,13 +7041,15 @@ function rptPageEUI(n, d) {
     '<th style="font-size:12px">Building</th>' +
     '<th style="font-size:12px">Type</th>' +
     '<th class="rpt-n" style="font-size:12px">Square Feet</th>' +
-    '<th class="rpt-n" style="font-size:12px">Baseline Site Energy Use Intensity</th>' +
-    '<th class="rpt-n" style="font-size:12px">Current Site Energy Use Intensity</th>' +
+    // The presented document's headers (Baseline, Current, Versus CBECS %, Energy Star): the two Site EUI headers are cells of the record.
+    '<th class="rpt-n" style="font-size:12px">' + _rankHead('baseline_eui_header', 'Baseline Site Energy Use Intensity') + '</th>' +
+    '<th class="rpt-n" style="font-size:12px">' + _rankHead('current_eui_header', 'Current Site Energy Use Intensity') + '</th>' +
     '<th class="rpt-n" style="font-size:12px">CBECS</th>' +
-    '<th class="rpt-n" style="font-size:12px">vs CBECS %</th>' +
+    '<th class="rpt-n" style="font-size:12px">' + (_rankTrend ? 'Versus CBECS %' : 'vs CBECS %') + '</th>' +
     '<th style="font-size:12px">Percentile</th>' +
     '<th class="rpt-n" style="font-size:12px">$/ft²</th>' +
-    '<th style="font-size:12px">ENERGY STAR Eligible</th>' +
+    '<th style="font-size:12px">' + (_rankTrend ? 'ENERGY STAR' : 'ENERGY STAR Eligible') + '</th>' +
+    (_rankTrend ? '<th style="font-size:12px">Trend</th>' : '') +
     '</tr></thead>' +
     '<tbody>' +
     rankRows +
@@ -7575,6 +7599,9 @@ function rptPageObservations(n, d) {
   const _uq = _rptUnpresentedQuarter(d);
   const _qf = _uq ? _rptQFacts(d) : null;
   const _obsTitle = _uq ? 'Observations' : 'Observations & Recommendations';
+  // A presented report whose record holds the printed observations page (buildings_total cell) prints that page's words
+  // (the cells summary, lead and recommendation hold the printed sentences) and no percent-basis line (the document had none).
+  const _obsPrinted = _rptPresentedLook(d) && _rptPV(d, 'observations', 'Portfolio', '', '', 'buildings_total', undefined) !== undefined;
 
   // -- Overall summary --
   const totalSav = d.totals ? d.totals.savings : 0;
@@ -7590,7 +7617,10 @@ function rptPageObservations(n, d) {
   const periodLabel = d.period ? _escHtml(d.period.label) : '';
   const clientName = d.project ? _escHtml(d.project.client) : '';
   // Same wording as the quarterly report: the result word, no judgement against a benchmark.
-  const summaryPara = _uq
+  const _pSummary = _obsPrinted ? _rptPV(d, 'observations', 'Portfolio', '', '', 'summary', '') : '';
+  const summaryPara = _pSummary
+    ? '<p contenteditable="true">' + _escHtml(_pSummary) + '</p>'
+    : _uq
     ? '<p contenteditable="true">During ' + periodLabel + ', ' + clientName + ' measured savings of ' + _fmtUSD(_qf.rowsMeasured, '$0') + ' against the period target of ' + _fmtUSD(_qf.target, '$0') + '. ' + _rptCountWord(_qf.saved.length) + ' of ' + totalBldgs + ' building' + (totalBldgs !== 1 ? 's' : '') + ' saved against baseline.</p>'
     :
     '<p contenteditable="true">' +
@@ -7656,6 +7686,8 @@ function rptPageObservations(n, d) {
     var rawSav = _rptPVn(d, 'observations', b.id, '', '', 'saved', b.savings);
     var rawSavPct = _rptPVn(d, 'observations', b.id, '', '', 'pct', b.savingsPct);
     var _pStrong = _rptPV(d, 'observations', b.id, '', '', 'strongest', null);
+    var _pRec = _obsPrinted ? _rptPV(d, 'observations', b.id, '', '', 'recommendation', '') : '';
+    var _pLead = _obsPrinted ? _rptPV(d, 'observations', b.id, '', '', 'lead', '') : '';
     var _pWeak = _rptPV(d, 'observations', b.id, '', '', 'weakest', null);
     if (_pStrong) {
       strongWeak = _pWeak
@@ -7710,7 +7742,9 @@ function rptPageObservations(n, d) {
         _fmtUSD(_rptBldgCostShown(d, b, 'curCost'), '$0') +
         '. ' +
         strongWeak;
-      rec = !_uq && _res.key === 'met' ? 'Continue current operating strategy. Monitor for seasonal load shifts entering the next quarter.' : '';
+      // The printed sentence of the document (cell lead) replaces the generated one; the strongest and weakest fuel sentence follows it.
+      if (_pLead) narrative = _escHtml(_pLead) + ' ' + strongWeak;
+      rec = !_uq && _res.key === 'met' ? 'Continue current operating strategy. Monitor for seasonal load shifts entering the next quarter.' : _pRec ? _escHtml(_pRec) : '';
     }
 
     return (
@@ -7822,7 +7856,7 @@ function rptPageObservations(n, d) {
   var _obsFirstH = _rptMeasureHtmlH(
     '<h2 contenteditable="true">Building Performance</h2>' +
       '<div style="font-size:14px;line-height:1.6;margin-bottom:8px" contenteditable="true">' + summaryPara + '</div>' +
-      (_uq ? '' : _rptQNote(_rptPctBasisText(d, 'period'))),
+      (_uq || _obsPrinted ? '' : _rptQNote(_rptPctBasisText(d, 'period'))),
   );
   var _obsMeasured = _obsTailH != null && _obsFirstH != null;
   _obsTokens.forEach(function (t) {
@@ -7874,7 +7908,7 @@ function rptPageObservations(n, d) {
         '<div style="font-size:14px;line-height:1.6;margin-bottom:8px" contenteditable="true">' +
         summaryPara +
         '</div>' +
-        (_uq ? '' : _rptQNote(_rptPctBasisText(d, 'period'))) +
+        (_uq || _obsPrinted ? '' : _rptQNote(_rptPctBasisText(d, 'period'))) +
         chunkHTML;
     } else {
       pageBody = chunkHTML;
@@ -8097,7 +8131,7 @@ function rptPageContractProjection(n, d) {
     '</td>' +
     '</tr>' +
     '<tr>' +
-    '<td>Control Service Company (' +
+    '<td>' + (_rptPresentedLook(d) ? 'CSC' : 'Control Service Company') + ' (' +
     _escHtml(cscPct) +
     '%)</td>' +
     qTargets
@@ -8300,7 +8334,7 @@ function rptPageContractProjection(n, d) {
     '<thead><tr>' +
     '<th>Year</th><th>Period</th><th class="rpt-n">Projected</th>' +
     (hasCsc
-      ? '<th class="rpt-n">Control Service Company (' + _escHtml(cscPct) + '%)</th>' + '<th class="rpt-n">Client (' + _escHtml(clientPct) + '%)</th>'
+      ? '<th class="rpt-n">' + (_rptPresentedLook(d) ? 'CSC' : 'Control Service Company') + ' (' + _escHtml(cscPct) + '%)</th>' + '<th class="rpt-n">Client (' + _escHtml(clientPct) + '%)</th>'
       : '') +
     (_projActCols ? '<th class="rpt-n">Actual</th><th class="rpt-n">Vs Proj</th>' : '') +
     '</tr></thead>' +
@@ -8508,7 +8542,11 @@ function rptPageContractProjection(n, d) {
     '<h2 contenteditable="true">Quarterly Targets</h2>' +
     qtTable +
     '<h2 contenteditable="true">' +
-    (d.period.type === 'annual' ? 'Annual vs Target' : 'Q' + q + ' vs Target') +
+    (d.period.type === 'annual'
+      ? 'Annual vs Target'
+      : _rptPresentedLook(d) && _rptPV(d, 'target vs actual', 'Portfolio', '', 'Q' + q, 'target', undefined) !== undefined
+        ? 'Target vs Actual — Q' + q // the presented document's heading
+        : 'Q' + q + ' vs Target') +
     '</h2>' +
     vsBox +
     '<h2 contenteditable="true">' +
@@ -8684,7 +8722,8 @@ function rptPageYearToDate(n, d) {
     _tSav = 0;
   // The Baseline Cost and Actual Cost totals add the rounded rows shown (Matt, 2026-11-08: a total is the sum of what is printed).
   // Rows run newest month first. _sorted stays oldest first for the total and presented-quarter helpers.
-  _sorted.slice().reverse().forEach(function (ym) {
+  // The document's Monthly Cost Breakdown (a presented table with no savings column) runs January to March, as it printed.
+  (_dropSav ? _sorted.slice() : _sorted.slice().reverse()).forEach(function (ym) {
     var mi = parseInt(ym.split('-')[1]) - 1;
     var bl = _moData[ym].bl,
       cur = _moData[ym].cur,
