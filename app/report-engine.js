@@ -13253,6 +13253,54 @@ function rptPageAppendixBills(n, d, appLetter) {
   return { html: resultPages.join(''), pageCount: resultPages.length };
 }
 
+// Report History keeps a saved report as the real preview path shows it. The two page graphics every page
+// repeats (letterhead CSC_HEADER_B64, page-foot wave CSC_FOOTER_B64) are saved as short tokens and put back
+// from the same constants when the entry opens or exports; a saved Q3 report holds 33 copies of the wave
+// (about 41 KB each). Any other embedded image (bill pictures, photos) is left out, as before (entry size).
+// The old saver stripped every image (localStorage quota, 9bf4be58, 2026-05-09). Reports saved that way hold
+// <img src=""> for the two graphics; the restore fills those too. The other stripped images stay lost.
+const REPORT_HISTORY_FOOTER_TOKEN = '{{CSC_FOOTER_B64}}';
+const REPORT_HISTORY_HEADER_TOKEN = '{{CSC_HEADER_B64}}';
+function _rptHistoryPackImages(html) {
+  return html.split(CSC_FOOTER_B64).join(REPORT_HISTORY_FOOTER_TOKEN).split(CSC_HEADER_B64).join(REPORT_HISTORY_HEADER_TOKEN);
+}
+function _rptHistoryRestoreImages(html) {
+  return html
+    .split(REPORT_HISTORY_FOOTER_TOKEN)
+    .join(CSC_FOOTER_B64)
+    .split(REPORT_HISTORY_HEADER_TOKEN)
+    .join(CSC_HEADER_B64)
+    .replace(/<img src="" alt="CSC Footer"/g, '<img src="' + CSC_FOOTER_B64 + '" alt="CSC Footer"')
+    .replace(/<img src="" alt="CSC Letterhead"/g, '<img src="' + CSC_HEADER_B64 + '" alt="CSC Letterhead"');
+}
+
+// The few report-data fields rptReportFileName() (lib/report-file-name.js) and the export code read. Saved with the
+// entry so a re-export from History gets the file name the real path gives (for example "Quarterly Q3-2026 Savings Report").
+function _rptHistoryNameData(data) {
+  const keep = {};
+  const per = data.period;
+  if (per) keep.period = { type: per.type, quarter: per.quarter, year: per.year, yearMonths: per.yearMonths };
+  ['_agreement', '_ashrae', '_auditProposal'].forEach((k) => {
+    if (data[k]) keep[k] = { type: data[k].type, title: data[k].title };
+  });
+  if (data._utilityAudit) keep._utilityAudit = true;
+  if (data._woodland) {
+    keep._woodland = true;
+    if (data.building && data.building.name) keep.building = { name: data.building.name };
+  }
+  return keep;
+}
+
+// Report data for a saved entry (file name, export branches). An entry saved before nameData existed keeps the old
+// description: project plus period type and label.
+function _rptHistoryReportData(entry) {
+  const data = {
+    project: { id: entry.projectId, client: entry.projectName },
+    period: { type: entry.type, label: entry.period },
+  };
+  return Object.assign(data, entry.nameData || {});
+}
+
 function saveReportToHistory() {
   const pagesHTML = document.getElementById('reportPages').innerHTML;
   const data = window._currentReportData;
@@ -13275,7 +13323,8 @@ function saveReportToHistory() {
   }
 
   const history = DB.get('en_report_history', []);
-  const cleanHTML = pagesHTML.replace(/data:image\/[^;]+;base64,[A-Za-z0-9+/=]+/g, '');
+  // Other embedded images (bill pictures, photos) are still left out: they would make a synced entry megabytes larger.
+  const packedHTML = _rptHistoryPackImages(pagesHTML).replace(/data:image\/[^;]+;base64,[A-Za-z0-9+/=]+/g, '');
   // ASHRAE reports have no .period; use the report type label instead
   const periodLabel = data._ashrae ? data._ashrae.title : (data.period && data.period.label) || '';
   const periodType = data._ashrae ? data._ashrae.type : (data.period && data.period.type) || '';
@@ -13286,7 +13335,8 @@ function saveReportToHistory() {
     period: periodLabel,
     type: periodType,
     savedAt: new Date().toISOString(),
-    html: cleanHTML,
+    html: packedHTML,
+    nameData: _rptHistoryNameData(data),
   };
   history.unshift(entry);
   // Cap to 3 reports (IndexedDB has no size constraint like localStorage, but keep history manageable)
@@ -13344,7 +13394,8 @@ function reopenReport(entryId) {
   }
 
   document.getElementById('reportHistoryModal').style.display = 'none';
-  showReportOverlay(entry.html, `${entry.projectName} — ${entry.period} (saved)`);
+  window._currentReportData = _rptHistoryReportData(entry);
+  showReportOverlay(_rptHistoryRestoreImages(entry.html), `${entry.projectName} — ${entry.period} (saved)`);
 }
 
 async function reexportReport(entryId, kind) {
@@ -13356,13 +13407,10 @@ async function reexportReport(entryId, kind) {
   }
 
   document.getElementById('reportHistoryModal').style.display = 'none';
-  // A saved entry keeps only its page HTML. The export needs a report-data object for the file
-  // name, so describe this entry (do not reuse the data of the report opened last).
-  window._currentReportData = {
-    project: { id: entry.projectId, client: entry.projectName },
-    period: { type: entry.type, label: entry.period },
-  };
-  showReportOverlay(entry.html, 'Exporting...');
+  // A saved entry keeps its page HTML and the few fields the file name needs. The export needs a report-data
+  // object, so describe this entry (do not reuse the data of the report opened last).
+  window._currentReportData = _rptHistoryReportData(entry);
+  showReportOverlay(_rptHistoryRestoreImages(entry.html), 'Exporting...');
 
   await new Promise((r) => setTimeout(r, 500));
   // The overlay shows the saved report; export it as a file (no print dialog).
