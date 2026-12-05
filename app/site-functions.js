@@ -2508,6 +2508,9 @@ async function siteResetAllMeterTableSettings() {
    site-ui.js delegates to this array and should NOT maintain its own copy.
 */
 var RELEASE_NOTES = [
+  { v: 'v2026.12.04.405', date: '2026-12-04', title: 'ECM calcs: outdoor air, demand control ventilation and energy recovery match the workbooks',
+    items: [ { type: 'fixed', text: 'ECM calcs Outdoor Air Dampers, Demand Control Ventilation and Energy Recovery Wheel use the hour-by-hour model of the outdoor air workbooks (8,760 hours of weather, the weekly schedule, kW per ton by outdoor temperature). The results equal the workbooks. Each calc takes the existing and the new outdoor air, so a saving can be negative when the new side brings in more air.' },
+             { type: 'new', text: 'ECM calc Energy Recovery Wheel: the wheel effectiveness is calculated from the air flows and the air temperatures, as in the effectiveness workbook.' } ] },
   { v: 'v2026.12.04.404', date: '2026-12-04', title: 'ECM calcs match the workbooks; Service Proposal reheat savings held to a published share',
     items: [ { type: 'fixed', text: 'ECM calc RTU Replacement: cooling kWh saved and cooling kW saved use the part-load kW/ton and run hours of the RTU workbook, so they equal it. New input: existing cooling kW (sum of the 12 monthly peaks). The SEER inputs are gone; the workbook takes SEER from EER.' },
              { type: 'fixed', text: 'ECM calc VFD: the load factor method of the VFD workbook is the default. The affinity law stays a choice.' },
