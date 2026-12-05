@@ -661,6 +661,60 @@ function waterHeaterWorkbookModel(p) {
   return { hours: hours, existingTherms: existing, newTherms: modeled, savedTherms: existing.map((v, i) => v - modeled[i]), annualExisting: sum(existing), annualNew: sum(modeled) };
 }
 
+/* Electric unit heater workbook model. Copied from the calcs-folder workbook "ECM #80 Install New Electric Unit Heaters" (one sheet, "Sheet1"),
+   so the unit_heater_replacement template gives the same numbers as the workbook for the same inputs. Cell names are in the comments.
+   Two replaced units (rows 8-9 existing kW, rows 24-25 existing kWh) and two added heaters (rows 15-16 new kW). Every value is a month (Jan..Dec).
+   Existing run hours of a replaced unit (rows 4-5) = existing kWh / existing kW, 0 when the kW is 0 (IFERROR).
+   New kW of a replaced unit (rows 13-14) = existing kW x a typed fraction of the month (the workbook types 0.1, 0.5 or 1 in each formula).
+   New kWh of a replaced unit (rows 29-30) = new kW x new run hours; the workbook types 100 or 80 hours in some months and uses the existing
+   hours (rows 4-5) in the others. The added heaters (rows 31-32) = typed kW of the month x the existing hours of unit 1 (row 4) and unit 2 (row 5).
+   p = { oldKw: [unit1[12], unit2[12]], oldKwh: [unit1[12], unit2[12]], newKwFraction[12], newHours[12] (0 = the existing hours), addedKw: [heater1[12], heater2[12]] }. */
+function unitHeaterWorkbookModel(p) {
+  const months = Array.from({ length: 12 }, (_, month) => month);
+  const existingHours = p.oldKw.map((kw, unit) => months.map((month) => (kw[month] > 0 ? p.oldKwh[unit][month] / kw[month] : 0))); // rows 4-5
+  const newKw = p.oldKw.map((kw) => months.map((month) => kw[month] * p.newKwFraction[month])); // rows 13-14
+  const newKwh = newKw.map((kw, unit) => months.map((month) => kw[month] * (p.newHours[month] > 0 ? p.newHours[month] : existingHours[unit][month]))); // rows 29-30
+  const addedKwh = p.addedKw.map((kw, unit) => months.map((month) => kw[month] * existingHours[unit][month])); // rows 31-32
+  const sumUnits = (rows) => months.map((month) => rows.reduce((total, row) => total + row[month], 0));
+  const existingKw = sumUnits(p.oldKw); // row 10
+  const newKwTotal = sumUnits(newKw.concat(p.addedKw)); // row 17
+  const existingKwh = sumUnits(p.oldKwh); // row 26
+  const newKwhTotal = sumUnits(newKwh.concat(addedKwh)); // row 33
+  const savedKw = months.map((month) => existingKw[month] - newKwTotal[month]); // row 20
+  const savedKwh = months.map((month) => existingKwh[month] - newKwhTotal[month]); // row 36
+  const total = (values) => values.reduce((a, b) => a + b, 0);
+  return {
+    existingHours: existingHours, newKwTotal: newKwTotal, existingKw: existingKw, existingKwh: existingKwh, newKwhTotal: newKwhTotal,
+    savedKw: savedKw, savedKwh: savedKwh,
+    // The workbook "Total kW" columns (T10, T17, T20) add the 12 monthly kW values; they are kept for the cell-for-cell match.
+    annualExistingKwh: total(existingKwh), annualNewKwh: total(newKwhTotal), annualSavedKwh: total(savedKwh),
+    monthlyKwSum: { existing: total(existingKw), new: total(newKwTotal), saved: total(savedKw) },
+  };
+}
+
+/* Motorized damper workbook model. Copied from the calcs-folder workbook "ECM #81 Motorized Damper Replacement" (one sheet, "Sheet1").
+   Row 7 = existing gas use per month (typed therms), row 8 = New = existing x 0.99 (C8:N8), row 9 = Savings = existing - new (C9:O9).
+   The 0.99 is a typed constant inside each formula of the workbook: a fixed 1% saving. Here the 1% is the input pct_saved (default 1, as in
+   the workbook), so new = existing x (1 - pct_saved / 100). p = { monthlyTherms[12], pctSaved }. */
+function damperWorkbookModel(p) {
+  const newTherms = p.monthlyTherms.map((existing) => existing * (1 - p.pctSaved / 100)); // row 8
+  const savedTherms = p.monthlyTherms.map((existing, month) => existing - newTherms[month]); // row 9
+  const total = (values) => values.reduce((a, b) => a + b, 0);
+  return { newTherms: newTherms, savedTherms: savedTherms, annualExisting: total(p.monthlyTherms), annualNew: total(newTherms), annualSaved: total(savedTherms) }; // O7, O8, O9
+}
+
+// The 12 month ids and names shared by the two templates above (one input per month, as the workbooks have one cell per month).
+const ECM_MONTH_FIELDS = [
+  ['jan', 'January'], ['feb', 'February'], ['mar', 'March'], ['apr', 'April'], ['may', 'May'], ['jun', 'June'],
+  ['jul', 'July'], ['aug', 'August'], ['sep', 'September'], ['oct', 'October'], ['nov', 'November'], ['dec', 'December'],
+];
+function ecmMonthlyInputs(idPrefix, labelPrefix, unit, def, min, max) {
+  return ECM_MONTH_FIELDS.map((month) => ({ id: idPrefix + '_' + month[0], label: labelPrefix + ' in ' + month[1], unit: unit, type: 'number', default: def, min: min, max: max }));
+}
+function ecmMonthlyValues(inp, idPrefix) {
+  return ECM_MONTH_FIELDS.map((month) => inp[idPrefix + '_' + month[0]]);
+}
+
 const ECM_TEMPLATES = {
   /* ── 1. OA DAMPERS ──────────────────────────────────── */
   // Equals the workbook "OA Calc" (calcs folder): the outdoor air heating and cooling load of an existing and a new outdoor air flow, hour by hour.
@@ -2176,6 +2230,76 @@ const ECM_TEMPLATES = {
     },
   },
 
+  /* ── 13c. ELECTRIC UNIT HEATER REPLACEMENT ──────────── */
+  // Equals the calcs-folder workbook "ECM #80 Install New Electric Unit Heaters" (unitHeaterWorkbookModel above).
+  unit_heater_replacement: {
+    id: 'unit_heater_replacement',
+    name: 'Electric Unit Heater Replacement',
+    category: 'HVAC Equipment',
+    description:
+      'Calculates electric savings from replacing electric heating units with new units and from added electric heaters. For each month: new kW of a replaced unit = existing kW x a typed fraction; new kWh = new kW x new run hours (typed, or the existing run hours = existing kWh / existing kW when 0 is typed); an added heater = its kW x the existing run hours of the unit with the same number. Savings = existing - new. Same method as the ECM #80 Install New Electric Unit Heaters workbook.',
+    icon: '♨️',
+    inputs: [
+      ...ecmMonthlyInputs('old1_kw', 'Existing Unit 1 Demand', 'kW', 0, 0, 100000),
+      ...ecmMonthlyInputs('old1_kwh', 'Existing Unit 1 Energy', 'kWh', 0, 0, 100000000),
+      ...ecmMonthlyInputs('old2_kw', 'Existing Unit 2 Demand', 'kW', 0, 0, 100000),
+      ...ecmMonthlyInputs('old2_kwh', 'Existing Unit 2 Energy', 'kWh', 0, 0, 100000000),
+      ...ecmMonthlyInputs('new_kw_pct', 'New Demand of the Replaced Units as a Share of Existing Demand', '%', 100, 0, 1000),
+      ...ecmMonthlyInputs('new_hours', 'New Run Hours of the Replaced Units (0 = same as the existing run hours)', 'hours', 0, 0, 744),
+      ...ecmMonthlyInputs('add1_kw', 'Added Heater 1 Demand (runs the hours of existing unit 1)', 'kW', 0, 0, 100000),
+      ...ecmMonthlyInputs('add2_kw', 'Added Heater 2 Demand (runs the hours of existing unit 2)', 'kW', 0, 0, 100000),
+    ],
+    outputs: [
+      { id: 'existing_kwh', label: 'Existing Electric Use', unit: 'kWh/yr', formula: 'sum of the 12 months of existing kWh (Sheet1!T26)' },
+      { id: 'new_kwh', label: 'New Electric Use', unit: 'kWh/yr', formula: 'sum of the 12 months of (new kW × new run hours) of the replaced units + (added heater kW × existing run hours) (Sheet1!T33)' },
+      { id: 'kwh_saved', label: 'Electric Energy Saved', unit: 'kWh/yr', formula: 'existing kWh − new kWh (Sheet1!T36)' },
+      { id: 'kw_saved_months_sum', label: 'Demand Saved, Sum of the 12 Months', unit: 'kW', formula: 'sum of the 12 months of (existing kW − new kW) (Sheet1!T20). A sum of monthly values, not one peak.' },
+    ],
+    calculate(inp) {
+      const model = unitHeaterWorkbookModel({
+        oldKw: [ecmMonthlyValues(inp, 'old1_kw'), ecmMonthlyValues(inp, 'old2_kw')],
+        oldKwh: [ecmMonthlyValues(inp, 'old1_kwh'), ecmMonthlyValues(inp, 'old2_kwh')],
+        newKwFraction: ecmMonthlyValues(inp, 'new_kw_pct').map((pct) => pct / 100),
+        newHours: ecmMonthlyValues(inp, 'new_hours'),
+        addedKw: [ecmMonthlyValues(inp, 'add1_kw'), ecmMonthlyValues(inp, 'add2_kw')],
+      });
+      return {
+        existing_kwh: Math.round(model.annualExistingKwh),
+        new_kwh: Math.round(model.annualNewKwh),
+        kwh_saved: Math.round(model.annualSavedKwh),
+        kw_saved_months_sum: Math.round(model.monthlyKwSum.saved * 100) / 100,
+      };
+    },
+  },
+
+  /* ── 13d. MOTORIZED DAMPER REPLACEMENT ──────────────── */
+  // Equals the calcs-folder workbook "ECM #81 Motorized Damper Replacement" (damperWorkbookModel above).
+  damper_replacement: {
+    id: 'damper_replacement',
+    name: 'Motorized Damper Replacement',
+    category: 'HVAC Equipment',
+    description:
+      'Calculates gas savings from replacing leaking dampers with motorized dampers. A fixed share of the existing heating gas use is saved (the workbook uses 1%): new gas use = existing gas use x (1 - share saved). Same method as the ECM #81 Motorized Damper Replacement workbook.',
+    icon: '🌬️',
+    inputs: [
+      ...ecmMonthlyInputs('therms', 'Existing Gas Use', 'therms', 0, 0, 10000000),
+      { id: 'pct_saved', label: 'Share of Existing Gas Use Saved by the New Dampers', unit: '%', type: 'number', default: 1, min: 0, max: 100 },
+    ],
+    outputs: [
+      { id: 'existing_therms', label: 'Existing Gas Use', unit: 'therms/yr', formula: 'sum of the 12 months of existing gas use (Sheet1!O7)' },
+      { id: 'new_therms', label: 'New Gas Use', unit: 'therms/yr', formula: 'existing gas use × (1 − share saved ÷ 100), each month (Sheet1!O8)' },
+      { id: 'therms_saved', label: 'Gas Saved', unit: 'therms/yr', formula: 'existing gas use − new gas use (Sheet1!O9)' },
+    ],
+    calculate(inp) {
+      const model = damperWorkbookModel({ monthlyTherms: ecmMonthlyValues(inp, 'therms'), pctSaved: inp.pct_saved });
+      return {
+        existing_therms: Math.round(model.annualExisting),
+        new_therms: Math.round(model.annualNew),
+        therms_saved: Math.round(model.annualSaved),
+      };
+    },
+  },
+
   /* ── 14. WEATHERIZATION / BUILDING ENVELOPE ─────────── */
   weatherization: {
     id: 'weatherization',
@@ -2866,6 +2990,13 @@ const ECM_MEASURE_FIELD_MAP = {
   ],
   // Domestic hot water is not an end use of the HVAC Load Estimate (END_USES has no water heating), so there is no monthly shape.
   water_heater_replacement: null,
+  // The kW output is a sum of 12 monthly values (Sheet1!T20), not a peak, so it has no demand field here.
+  unit_heater_replacement: [
+    { field: "kwh_saved", kind: "kwh", endUse: ["heatingElectric"] },
+  ],
+  damper_replacement: [
+    { field: "therms_saved", kind: "gas", endUse: ["heatingGas"] },
+  ],
   weatherization: [
     { field: "cool_kwh_saved", kind: "kwh", endUse: ["cooling"] },
     {
