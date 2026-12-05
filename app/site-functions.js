@@ -2508,6 +2508,10 @@ async function siteResetAllMeterTableSettings() {
    site-ui.js delegates to this array and should NOT maintain its own copy.
 */
 var RELEASE_NOTES = [
+  { v: 'v2026.12.05.406', date: '2026-12-05', title: 'ECM calcs: weatherization, lighting and three more equipment workbooks match',
+    items: [ { type: 'fixed', text: 'ECM calc Weatherization: the proposed heating and cooling savings (from the envelope inputs or typed from an audit) are capped at 6.66% of the modelled heating and 4.5% of the modelled cooling, as in the weatherization workbook. With no modelled energy entered, the result is the same as before.' },
+             { type: 'fixed', text: 'ECM calc Lighting Replacement: equals the LSI lighting and roadway lighting workbooks. New input: number of proposed fixtures (0 = same as existing). A new fixture that uses more power now shows a negative saving, as in the workbook.' },
+             { type: 'fixed', text: 'ECM calc RTU Replacement: equals the split-system air handler, ground source heat pump and outdoor air unit workbooks. Electric heating is calculated by load bin, with new results for heating kWh, heating kW and the total kWh and kW saved. A new unit that is less efficient now shows a negative saving.' } ] },
   { v: 'v2026.12.04.405', date: '2026-12-04', title: 'ECM calcs: outdoor air, demand control ventilation and energy recovery match the workbooks',
     items: [ { type: 'fixed', text: 'ECM calcs Outdoor Air Dampers, Demand Control Ventilation and Energy Recovery Wheel use the hour-by-hour model of the outdoor air workbooks (8,760 hours of weather, the weekly schedule, kW per ton by outdoor temperature). The results equal the workbooks. Each calc takes the existing and the new outdoor air, so a saving can be negative when the new side brings in more air.' },
              { type: 'new', text: 'ECM calc Energy Recovery Wheel: the wheel effectiveness is calculated from the air flows and the air temperatures, as in the effectiveness workbook.' } ] },
