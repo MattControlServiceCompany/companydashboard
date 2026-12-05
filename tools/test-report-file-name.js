@@ -51,6 +51,7 @@ eq(
   'characters Windows rejects become a dash',
 );
 eq(rptReportFileName({ project: proj, _utilityAudit: true }, '.docx', NOW), 'Test District - Utility Audit 2026.11.03.docx', 'utility audit');
+eq(rptReportFileName({ project: proj, _boardSummary: true, period: { type: 'annual', year: 2026 } }, '.pdf', NOW), 'Test District - Board Executive Summary 2026.11.03.pdf', 'board summary');
 eq(rptReportFileName({ project: proj, _scorecard: true }, '.pdf', NOW), 'Test District - Building Scorecard 2026.11.03.pdf', 'scorecard');
 const fnm = require('../lib/report-file-name.js');
 eq(

@@ -5416,6 +5416,9 @@ function printBoardSummary(projId) {
       appendixC: false,
       appendixD: false,
     });
+    // The exporters (Word, PDF, file name) and Report History Save read the open report from here.
+    data._boardSummary = true;
+    window._currentReportData = data;
     showReportOverlay(html, (p.client || p.name || 'Project') + ' — Board Executive Summary');
   } catch (e) {
     showToast('Error generating board summary: ' + e.message, 'error');
@@ -13284,6 +13287,7 @@ function _rptHistoryNameData(data) {
     if (data[k]) keep[k] = { type: data[k].type, title: data[k].title };
   });
   if (data._utilityAudit) keep._utilityAudit = true;
+  if (data._boardSummary) keep._boardSummary = true;
   if (data._woodland) {
     keep._woodland = true;
     if (data.building && data.building.name) keep.building = { name: data.building.name };
