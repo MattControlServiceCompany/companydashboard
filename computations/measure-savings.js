@@ -23,7 +23,7 @@
 // without the standards at hand.
 //
 // The building B that every owner reads is made by the caller (app/pricing-estimator.js, _pricingMeasureBuilding):
-//   { sqft, heatFuel:'gas'|'electric', afue, cop, heatBalanceF,
+//   { sqft, heatFuel:'gas'|'electric', reheatFuel:'gas'|'electric', reheatFuelSource:{ level, text }, afue, cop, heatBalanceF,
 //     counts:{ ahu, box }, fanUnits:[fanUnitModel result, ok only], fanCapKwh:number|null,
 //     base:{ cool:kWh, heatEl:kWh, heatGas:therms }, window:{start,stop,level,source}, bins:[{t,hours}]|null (occupied window), degreeHours:{heat,cool}|null }
 // Every owner returns null (no floor area or no weather: no estimate), { none:true, reason } (no formula: nothing claimed) or
@@ -133,6 +133,14 @@ function _msHeatQty(B, btu) {
 }
 function _msHeatUnit(B) {
   return B.heatFuel === 'gas' ? 'therms' : 'kWh';
+}
+// The fuel of the ZONE REHEAT (B.reheatFuel: the reheat points of the terminal units; the bill rule only when no terminal shows one). B.heatFuel
+// is the main heat of the building; a gas-heated building can have electric reheat (gas RTUs, electric SCR boxes).
+function _msReheatUse(B) {
+  return B.reheatFuel === 'gas' ? 'heatGas' : 'heatEl';
+}
+function _msReheatFuelInput(B) {
+  return _msIn('Reheat fuel', B.reheatFuel === 'gas' ? 'gas boiler, AFUE ' + B.afue : 'electric resistance, COP 1', '', B.reheatFuelSource.level, B.reheatFuelSource.text);
 }
 function _msHeatFuelInput(B) {
   return _msIn('Heating fuel', B.heatFuel === 'gas' ? 'gas boiler, AFUE ' + B.afue : 'electric resistance, COP 1', '', 'bill', 'a building with a gas meter of 1,500 therms or more heats with gas; otherwise electric (proposal rule)');
@@ -302,7 +310,7 @@ function msSatReset(B, qty) {
   var D = _msDefaults();
   var n = Math.max(1, B.counts.ahu);
   var share = qty > 0 ? Math.min(1, qty / n) : 1;
-  var hu = _msHeatUse(B);
+  var hu = _msReheatUse(B);
   return _msEach(function (i) {
     var satOld = _msPick(D.satOld, i);
     var satMax = _msPick(D.satMax, i);
@@ -314,7 +322,7 @@ function msSatReset(B, qty) {
     var heat = 0;
     B.bins.forEach(function (b) {
       var dSat = (satMax - satOld) * _msClamp((hi - b.t) / (hi - lo), 0, 1);
-      var r = reheatEnergySaved({ cfm: cfmReheat, dT: dSat, hours: b.hours, electric: B.heatFuel !== 'gas', afue: B.afue }); // app/ecm-calculators.js: the one reheat energy
+      var r = reheatEnergySaved({ cfm: cfmReheat, dT: dSat, hours: b.hours, electric: B.reheatFuel !== 'gas', afue: B.afue }); // app/ecm-calculators.js: the one reheat energy
       reheatBtu += r.btu;
       heat += r.qty;
     });
@@ -330,12 +338,12 @@ function msSatReset(B, qty) {
       _msInDef('Supply air now', D.satOld, i),
       _msInDef('Supply air at the top of the reset', D.satMax, i),
       _msIn('Typical year hours in the occupied window', _msSumBins(B.bins, function (t, h) { return h; }), 'h', 'default', 'BAS weather bins of the proposal city; occupied window of the BAS schedules'),
-      _msHeatFuelInput(B),
+      _msReheatFuelInput(B),
       _msIn('Cooling COP', B.cop, '', 'default', 'the proposal cooling plant efficiency'),
     ];
     var steps = [
       _msStep('Reheat saved', '1.08 x reheat cfm x dSAT x hours, summed over the bins', reheatBtu),
-      _msStep('Reheat energy saved', _msHeatUse(B) === 'heatGas' ? 'Btu / (Btu per therm x AFUE)' : 'Btu / Btu per kWh', heat),
+      _msStep('Reheat energy saved', hu === 'heatGas' ? 'Btu / (Btu per therm x AFUE)' : 'Btu / Btu per kWh', heat),
       _msStep('Cooling coil load saved', '1.08 x cfm x (max(0, t - SATold) - max(0, t - SATnew)) x hours', coilBtu),
       _msStep('Cooling energy saved', 'Btu / (COP x Btu per kWh)', cool),
       _msStep('Fan energy', '0: zones are at minimum airflow below 70 F outdoor, so no airflow penalty and no fan saving', 0),
@@ -453,7 +461,7 @@ function msTerminalMinFlow(B, qty) {
   var matrixBoxes = B.counts.box > 0;
   var boxes = matrixBoxes ? B.counts.box : Math.max(1, design / MS_DEFAULT_BOX_CFM);
   var covered = qty > 0 ? Math.min(qty, boxes) : boxes;
-  var hu = _msHeatUse(B);
+  var hu = _msReheatUse(B);
   return _msEach(function (i) {
     var hours = _msSumBins(B.bins, function (t, h) {
       return t < B.heatBalanceF ? h : 0;
@@ -464,7 +472,7 @@ function msTerminalMinFlow(B, qty) {
     var inReheat = _msPick(D.reheatShare, i); // share of the boxes at their minimum airflow in these hours
     var dCfm = covered * boxCfm * (mOld - mNew) * inReheat;
     var rise = _msPick(D.reheatRise, i);
-    var rh = reheatEnergySaved({ cfm: dCfm, dT: rise, hours: hours, electric: B.heatFuel !== 'gas', afue: B.afue }); // app/ecm-calculators.js: the one reheat energy
+    var rh = reheatEnergySaved({ cfm: dCfm, dT: rise, hours: hours, electric: B.reheatFuel !== 'gas', afue: B.afue }); // app/ecm-calculators.js: the one reheat energy
     var heatBtu = rh.btu;
     var heat = rh.qty;
     var fanKw = B.fanUnits.reduce(function (s, u) { return s + u.kw * u.baselineFraction; }, 0) * (covered * boxCfm / design) * inReheat;
@@ -480,7 +488,7 @@ function msTerminalMinFlow(B, qty) {
       _msIn('Terminal units covered by the item', covered, 'units', 'matrix', 'the item quantity'),
       _msIn('Hours at minimum airflow', hours, 'h', 'default', 'typical year hours below the balance point of ' + B.heatBalanceF + ' F in the occupied window'),
       _msIn('Fan kW of the units that serve the boxes', fanKw, 'kW', B.fanUnits.length ? _msWorstLevel(B.fanUnits, 'kwLevel') : 'default', 'fan model, share of the covered boxes'),
-      _msHeatFuelInput(B),
+      _msReheatFuelInput(B),
     ];
     var steps = [
       _msStep('Reheat airflow no longer delivered', 'boxes x box cfm x (old minimum - new minimum) x share in reheat', dCfm),

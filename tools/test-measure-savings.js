@@ -58,7 +58,7 @@ sb.sget = () => [];
 const run = (code) => vm.runInContext(code, sb);
 const fan = (id, kw) => ({ id, kw, hours: 3640, hoursLevel: 'default', kwLevel: 'default', kwh: kw * 3640, baselineFraction: 1, driveStatus: 'has', reset: { pass: 0.7, level: 'default' } });
 const mkB = () => ({
-  sqft: 30000, heatFuel: 'gas', afue: 0.82, cop: 3.5, heatBalanceF: 55,
+  sqft: 30000, heatFuel: 'gas', reheatFuel: 'gas', reheatFuelSource: { level: 'bill', text: 'synthetic' }, afue: 0.82, cop: 3.5, heatBalanceF: 55,
   counts: { ahu: 2, box: 20, hasVav: true },
   fanUnits: [fan('a', 5), fan('b', 3)],
   fanCapKwh: null,
@@ -136,6 +136,7 @@ const est = (key, qty, B) => {
   near(est('ahu_sat_reset', 1).likely.therms, 2581.46 / 2, 'coverage 1 of 2 air handlers', 0.0002);
   const el = mkB();
   el.heatFuel = 'electric';
+  el.reheatFuel = 'electric';
   el.base.heatEl = 200000;
   const ee = est('ahu_sat_reset', 2, el);
   near(ee.likely.byUse.heatEl, 211.68e6 / 3412.14, 'electric reheat: Btu / 3,412.14 kWh', 0.0002);

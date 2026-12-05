@@ -17950,6 +17950,7 @@ function collectASHRAE36Data(projId, reportDate, buildingNames) {
         compliance: result,
         seqReadiness: _equipSeqReadiness,
         spCompliance: _spResult, // Phase 5 — setpoint value compliance result (null if N/A)
+        heatingType: _spHeatType, // { key, known } from _emDeriveHeatingType (the one heating-type owner); the Service Proposal reads the reheat fuel from it
         // Existing schedule — imported Effective Schedules CSV block for this exact row
         // (see equipment-matrix.js emAttachEffectiveSchedules); null when never imported.
         existingSchedule: row.existingSchedule || null,

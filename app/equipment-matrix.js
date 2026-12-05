@@ -11824,6 +11824,9 @@ function _emDeriveHeatingType(row, pts, hasGas) {
     var ak = autoKeys[aki];
     if (ak.indexOf('auto_') !== 0) continue;
     if (/electric.*heat|resistance.*heat/i.test(ak)) return { key: 'electricReheat', known: true };
+    // 2026-12-04: "Heating SCR" (auto_heatingScr): the silicon controlled rectifier of an electric reheat coil. Case-sensitive on the camelCase key, so a word
+    // that only starts with "scr" does not match.
+    if (/[Hh]eat(ing)?Scr(?![a-z])/.test(ak)) return { key: 'electricReheat', known: true };
     if (/gas.*heat|burner/i.test(ak)) return { key: 'hydronic', known: true };
   }
   // 2026-09-23: a standalone 'heater' row (unit/tube/infrared/radiant heater — never a VAV/AHU

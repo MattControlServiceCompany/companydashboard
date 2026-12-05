@@ -4634,6 +4634,27 @@ function _pricingUtilityBuildingId(projId, name) {
   var ud = typeof _a36UtilityBuilding === 'function' ? _a36UtilityBuilding({ project: { id: projId } }, { name: name }) : null;
   return ud ? ud.id : null;
 }
+/* The fuel of the zone reheat of one building: ONE reader, the heating type of the zone terminals (equipResults[].heatingType, made by
+   _emDeriveHeatingType, the Equipment Matrix owner; electric reheat and heat pump terminals = electric, hydronic = gas). A terminal with no known type does
+   not vote. The larger group of known terminals decides; no known terminal (or a tie) takes the fuel of the bill rule (heatFuel).
+   Returns { fuel: 'electric' | 'gas', source: { level, text } }. */
+function _pricingReheatFuel(zones, billHeatFuel) {
+  var electricCount = 0;
+  var gasCount = 0;
+  zones.forEach(function (zone) {
+    var type = zone.heatingType;
+    if (!type || !type.known) return;
+    if (type.key === 'hydronic') gasCount++;
+    else electricCount++;
+  });
+  var known = electricCount + gasCount;
+  if (electricCount === gasCount) {
+    return { fuel: billHeatFuel, source: { level: 'bill', text: 'the bills: a building with a gas meter of 1,500 therms or more heats with gas, otherwise electric; ' + (known ? 'the reheat points of the terminal units are split evenly' : 'no terminal unit shows a reheat point') } };
+  }
+  var fuel = electricCount > gasCount ? 'electric' : 'gas';
+  var count = fuel === 'electric' ? electricCount : gasCount;
+  return { fuel: fuel, source: { level: 'matrix', text: count + ' of ' + zones.length + ' terminal units have ' + (fuel === 'electric' ? 'electric' : 'hot water') + ' reheat points (Equipment Matrix heating type)' } };
+}
 /* The building facts every measure formula reads (computations/measure-savings.js): ONE reader for them. Returns the B of measure-savings.js.
    use = buildingAnnualUse (the stated bill year), ab = the audit building (collectASHRAE36Data: equipment counts and zone schedules).
    fan model     fanBuildingUnitModels (fan-savings.js; the same units and defaults the Fan Savings template and getEndUse use), total electricity = the
@@ -4651,6 +4672,10 @@ function _pricingMeasureBuilding(projId, name, use, ab) {
   var zones = (ab.equipResults || []).filter(function (eq) {
     return typeof EM_SPACE_TYPE_ZONE_TERMINAL_CATS !== 'undefined' && EM_SPACE_TYPE_ZONE_TERMINAL_CATS[eq.category];
   });
+  var reheat = _pricingReheatFuel(zones, heatFuel);
+  // A reheat fuel other than the building heat fuel (a gas-heated building with electric reheat) needs the end-use base of its own fuel: the same Rules of
+  // Thumb with that fuel (base.heatEl or base.heatGas below), so the reheat saving is capped by a base of its own fuel.
+  var euReheat = reheat.fuel === heatFuel ? eu : hvacRuleOfThumbEnduse(projId, bid, use.kwh, use.therms || 0, reheat.fuel === 'electric') || { coolKwh: 0, heatKwh: 0, heatGasTherms: 0 };
   // the schedules of the zone terminals; a building with air handler schedules only takes those
   var win = _pricingBuildingOccupiedWindow(zones) || _pricingBuildingOccupiedWindow(ab.equipResults);
   // No BAS schedule: the default window (70 hours a week, MS_DEFAULT_WINDOW); the estimate is never left empty for a missing schedule
@@ -4661,6 +4686,8 @@ function _pricingMeasureBuilding(projId, name, use, ab) {
   return {
     sqft: use.sqft || 0,
     heatFuel: heatFuel,
+    reheatFuel: reheat.fuel,
+    reheatFuelSource: reheat.source,
     afue: K.afue,
     cop: K.cop,
     heatBalanceF: K.heatBalanceF,
@@ -4670,7 +4697,7 @@ function _pricingMeasureBuilding(projId, name, use, ab) {
     },
     fanUnits: units,
     fanCapKwh: cap > 0 ? cap : null,
-    base: { cool: eu.coolKwh, heatEl: eu.heatKwh, heatGas: eu.heatGasTherms },
+    base: { cool: eu.coolKwh, heatEl: reheat.fuel === 'electric' ? euReheat.heatKwh : eu.heatKwh, heatGas: reheat.fuel === 'gas' ? euReheat.heatGasTherms : eu.heatGasTherms },
     window: windowInfo,
     bins: msOccupiedBins(BAS_WEATHER_BINS, K.weatherCity, win.start, win.stop),
     degreeHours: _pricingTypicalYearDegreeHours(K.weatherCity, win.start, win.stop),
