@@ -2508,6 +2508,10 @@ async function siteResetAllMeterTableSettings() {
    site-ui.js delegates to this array and should NOT maintain its own copy.
 */
 var RELEASE_NOTES = [
+  { v: 'v2026.12.05.408', date: '2026-12-05', title: 'Equipment Matrix: damper signal terminals and two stored types corrected',
+    items: [ { type: 'fixed', text: 'Equipment Matrix: a terminal with a damper signal point is now typed as a VAV box, so it is audited and priced as one.' },
+             { type: 'fixed', text: 'Equipment Matrix: rows stored as a cooling tower or as a monitor by an older import are read again from their name. A room name with CT before a VAV tag is a VAV box, not a cooling tower.' },
+             { type: 'fixed', text: 'The room CO2 estimate and the BAS Savings Calc read one default weather city. No value changes.' } ] },
   { v: 'v2026.12.05.407', date: '2026-12-05', title: 'Solar, EUI benchmarks, demand control ventilation and three new ECM calcs match the workbooks; sequence and trend file imports',
     items: [ { type: 'fixed', text: 'Solar calculator: production of each array is scaled from the kW it was simulated at to the kW installed, demand rates follow the existing and net metered rate tables, the interconnection choice (net metering or behind the meter) sets the size that is credited, and payback is shown with and without the tax credit, as in the solar workbook.' },
              { type: 'fixed', text: 'Benchmarking (energy use intensity): the national median values and the building type list come from the EUI Benchmarking Data workbook. Retail is 51.4, high school 44.04 and elementary school 42.19 kBtu per square foot. A building type with no percentile table shows no percentile rank.' },
