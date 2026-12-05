@@ -2508,6 +2508,8 @@ async function siteResetAllMeterTableSettings() {
    site-ui.js delegates to this array and should NOT maintain its own copy.
 */
 var RELEASE_NOTES = [
+  { v: 'v2026.12.05.409', date: '2026-12-05', title: 'Fan size estimate keeps zone heat pumps apart from central air handlers',
+    items: [ { type: 'fixed', text: 'Fan size estimate (Cost Estimate payback): a unit with no size data takes the size of units of the same kind only. A zone heat pump (a unit with a reversing valve) never sets the size of a central air handler. No value changes on current projects.' } ] },
   { v: 'v2026.12.05.408', date: '2026-12-05', title: 'Equipment Matrix: damper signal terminals and two stored types corrected',
     items: [ { type: 'fixed', text: 'Equipment Matrix: a terminal with a damper signal point is now typed as a VAV box, so it is audited and priced as one.' },
              { type: 'fixed', text: 'Equipment Matrix: rows stored as a cooling tower or as a monitor by an older import are read again from their name. A room name with CT before a VAV tag is a VAV box, not a cooling tower.' },
