@@ -90,6 +90,8 @@ var BT_POINT_PATTERNS = {
     'discharge setpoint',
     'supply air temp setpoint',
     'discharge air temp setpoint',
+    'supply air temperature setpoint',
+    'discharge air temperature setpoint',
   ],
   rat: ['return air temp', 'rat', 'ra temp', 'return temp', 'mixed air return'],
   mat: ['mixed air temp', 'mat', 'ma temp', 'mixing air temp'],
@@ -255,6 +257,11 @@ var BT_POINT_PATTERNS = {
   chwstemp: ['chw supply temp', 'chilled water supply temp', 'chws temp', 'chw supply', 'chilled water supply'],
   chwrtemp: ['chw return temp', 'chilled water return temp', 'chwr temp', 'chw return', 'chilled water return'],
   bldgpressure: ['building pressure', 'building static pressure', 'space pressure', 'bldg pressure'],
+
+  // 2026-12-05: the WebCTRL trend-group points that had no name (trend import from the file alone)
+  zonecoolreq: ['zone cooling requests', 'zone cool requests', 'cooling requests', 'cool requests'],
+  zoneheatreq: ['zone heating requests', 'zone heat requests', 'heating requests', 'heat requests'],
+  zonesareq: ['zone supply air requests', 'zone static pressure requests', 'supply air requests'],
 };
 
 /* ── POINT TYPE HUMAN LABELS ───────────────────────────────────────────────── */
@@ -301,6 +308,9 @@ var BT_POINT_LABELS = {
   chwstemp: 'CHW Supply Temperature',
   chwrtemp: 'CHW Return Temperature',
   bldgpressure: 'Building Pressure',
+  zonecoolreq: 'Zone Cooling Requests',
+  zoneheatreq: 'Zone Heating Requests',
+  zonesareq: 'Zone Supply Air Requests',
 };
 
 /** Return a human-readable label for a detection key */
@@ -316,6 +326,7 @@ function btNormalize(name) {
     .toLowerCase()
     .replace(/[_\-\/\.\#\\]/g, ' ')
     .replace(/\s+/g, ' ')
+    .replace(/\bset point\b/g, 'setpoint') // "Set Point" and "Setpoint" are one word to the matcher
     .trim();
 }
 
@@ -403,6 +414,23 @@ function btParseTimestamp(dateStr, timeStr) {
       dateOnly[1] + '-' + dateOnly[2].padStart(2, '0') + '-' + dateOnly[3].padStart(2, '0') + 'T' + timePart,
     );
     if (!isNaN(ts2)) return ts2;
+  }
+
+  // M/D/YYYY H:MM[:SS] [AM|PM] [zone], one cell (WebCTRL trend export: "12/13/2025 07:15:00 CST").
+  // The zone letters are dropped: the file already holds the building's local clock time.
+  var mdyt = s.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})[ T]+(\d{1,2}):(\d{2})(?::(\d{2}))?\s*(AM|PM)?(?:\s+[A-Za-z]{2,5})?$/i);
+  if (mdyt) {
+    var hr = parseInt(mdyt[4], 10);
+    if (mdyt[7]) hr = (hr % 12) + (mdyt[7].toUpperCase() === 'PM' ? 12 : 0);
+    var ts4 = new Date(
+      parseInt(mdyt[3], 10),
+      parseInt(mdyt[1], 10) - 1,
+      parseInt(mdyt[2], 10),
+      hr,
+      parseInt(mdyt[5], 10),
+      parseInt(mdyt[6] || '0', 10),
+    );
+    if (!isNaN(ts4)) return ts4;
   }
 
   // M/D/YYYY
@@ -538,6 +566,14 @@ function btDetectFormat(lines) {
   var first = (lines[0] || '').trim().toLowerCase();
   if (first.startsWith('site:')) return 'webctrl_multi';
   if (first.startsWith('point name:')) return 'webctrl_single';
+  // WebCTRL trend export: line 1 is ONE cell holding the point path, line 2 is the header row (Date, Excel Time, Value).
+  var firstCells = csvParseLine(lines[0] || '', ',', { trim: true }).filter(function (c) {
+    return c !== '';
+  });
+  if (firstCells.length === 1 && lines.length > 1) {
+    var secondFirst = (csvParseLine(lines[1] || '', ',', { trim: true })[0] || '').toLowerCase();
+    if (btIsTimestampHeader(btNormalize(secondFirst))) return 'webctrl_path';
+  }
   return 'generic';
 }
 
@@ -676,9 +712,10 @@ function btParseWebCTRLSingle(text) {
 /**
  * Parse a generic wide CSV (first row = headers, first col = timestamp).
  */
-function btParseGeneric(text) {
+function btParseGeneric(text, headerLine) {
   var lines = text.replace(/\r\n/g, '\n').replace(/\r/g, '\n').split('\n');
-  var rawHeaders = csvParseLine(lines[0] || '', ',', { trim: true });
+  var hdr = headerLine || 0; // the header row index when lines sit above it (WebCTRL trend export)
+  var rawHeaders = csvParseLine(lines[hdr] || '', ',', { trim: true });
   var columns = rawHeaders.map(function (h, idx) {
     return {
       index: idx,
@@ -688,7 +725,7 @@ function btParseGeneric(text) {
   });
 
   var rows = [];
-  for (var i = 1; i < lines.length; i++) {
+  for (var i = hdr + 1; i < lines.length; i++) {
     var line = lines[i].trim();
     if (!line) continue;
     var vals = csvParseLine(line, ',', { trim: true });
@@ -705,6 +742,49 @@ function btParseGeneric(text) {
   return { meta: {}, columns: columns, rows: rows };
 }
 
+/** Split a point or equipment path ("Site / Building / Floor / Unit / Point") into its parts. */
+function btSplitTrendPath(pathText) {
+  var t = (pathText || '').trim();
+  var parts = /\s\/\s/.test(t) ? t.split(/\s+\/\s+/) : t.split('/');
+  return parts
+    .map(function (x) {
+      return x.trim();
+    })
+    .filter(Boolean);
+}
+
+/**
+ * Parse a WebCTRL trend export whose line 1 is the path (Date, Excel Time, Value on line 2).
+ * Two shapes, both with the path in meta.path:
+ *   one point  : the header has a "Value" column. The point name is the last part of the path (meta.pointName).
+ *   many points: the header names each point (the merged file btMergeTrendFiles writes). Line 1 is then the unit path.
+ * A data column with no number in any row (the empty "Notes" column) is flagged col.empty and left out of the preview.
+ */
+function btParseWebCTRLPath(text) {
+  var lines = text.replace(/\r\n/g, '\n').replace(/\r/g, '\n').split('\n');
+  var pathText = csvParseLine(lines[0] || '', ',', { trim: true })[0] || '';
+  var res = btParseGeneric(text, 1);
+  res.meta = { path: pathText };
+  var valueCols = res.columns.filter(function (c) {
+    return /^value$/i.test(c.raw);
+  });
+  if (valueCols.length === 1) {
+    var segs = btSplitTrendPath(pathText);
+    var pointName = segs[segs.length - 1] || 'Value';
+    res.meta.pointName = pointName;
+    res.meta.valueIndex = valueCols[0].index;
+    valueCols[0].raw = pointName;
+    valueCols[0].detected = btDetectPointType(pointName);
+  }
+  res.columns.forEach(function (c) {
+    if (c.index === 0 || c.detected === 'timestamp') return;
+    var has = false;
+    for (var r = 0; r < res.rows.length && !has; r++) if (res.rows[r].values[c.index] !== undefined) has = true;
+    if (!has) c.empty = true;
+  });
+  return res;
+}
+
 /**
  * Auto-detect format and parse CSV text.
  * Returns { meta, columns[], rows[], format }
@@ -717,11 +797,301 @@ function btParseCSV(text) {
     result = btParseWebCTRLMulti(text);
   } else if (fmt === 'webctrl_single') {
     result = btParseWebCTRLSingle(text);
+  } else if (fmt === 'webctrl_path') {
+    result = btParseWebCTRLPath(text);
   } else {
     result = btParseGeneric(text);
   }
   result.format = fmt;
   return result;
+}
+
+/* ── TREND FILE IDENTITY, ZIP AND MERGE (backlog 7687ce58: the import works from the file alone) ───────────────── */
+
+/**
+ * Merge the one-point files of ONE WebCTRL trend group into one wide CSV text (the shape btParseWebCTRLPath reads
+ * as "many points"): line 1 = the unit path, line 2 = Date + one column per point, then one row per time stamp.
+ * texts: array of one-point CSV texts. A text that is not a one-point trend file is skipped (counted in skipped).
+ * When the files hold more than one unit path, the unit with the most points is merged and the others are named in
+ * otherUnits. Returns null when no text is a one-point trend file.
+ */
+function btMergeTrendFiles(texts) {
+  var groups = {};
+  var order = [];
+  var skipped = 0;
+  texts.forEach(function (t) {
+    var p;
+    try {
+      p = btParseCSV(t);
+    } catch (e) {
+      skipped++;
+      return;
+    }
+    if (p.format !== 'webctrl_path' || !p.meta.pointName) {
+      skipped++;
+      return;
+    }
+    var unit = btSplitTrendPath(p.meta.path).slice(0, -1).join(' / ');
+    if (!groups[unit]) {
+      groups[unit] = [];
+      order.push(unit);
+    }
+    groups[unit].push(p);
+  });
+  if (!order.length) return null;
+  order.sort(function (a, b) {
+    return groups[b].length - groups[a].length;
+  });
+  var unitPath = order[0];
+  var files = groups[unitPath];
+  var byTime = {};
+  files.forEach(function (p, fi) {
+    p.rows.forEach(function (r) {
+      var k = r.ts.getTime();
+      if (!byTime[k]) byTime[k] = {};
+      byTime[k][fi] = r.values[p.meta.valueIndex];
+    });
+  });
+  var lines = [csvCell(unitPath, ',')];
+  lines.push(
+    ['Date']
+      .concat(
+        files.map(function (p) {
+          return p.meta.pointName;
+        }),
+      )
+      .map(function (c) {
+        return csvCell(c, ',');
+      })
+      .join(','),
+  );
+  Object.keys(byTime)
+    .map(Number)
+    .sort(function (a, b) {
+      return a - b;
+    })
+    .forEach(function (k) {
+      var d = new Date(k);
+      var hms = [d.getHours(), d.getMinutes(), d.getSeconds()]
+        .map(function (n) {
+          return String(n).padStart(2, '0');
+        })
+        .join(':');
+      var cells = [btDateKey(d) + ' ' + hms];
+      files.forEach(function (p, fi) {
+        var v = byTime[k][fi];
+        cells.push(v === undefined ? '' : String(v));
+      });
+      lines.push(cells.join(','));
+    });
+  return {
+    text: lines.join('\n'),
+    unitPath: unitPath,
+    pointCount: files.length,
+    otherUnits: order.slice(1),
+    skipped: skipped,
+  };
+}
+
+/**
+ * Read a WebCTRL trend zip (one CSV per point, plus a combined/ folder) into ONE CSV text.
+ * The one-point files are merged (btMergeTrendFiles) because only they carry the full path; the combined file is
+ * used only when no one-point file is there. Returns a Promise of { text, unitPath, pointCount, otherUnits }.
+ * The zip reader is JSZip, loaded on demand by chLoadLib (lib/lazy-libs.js), the same as the report download code.
+ */
+function btReadTrendZip(arrayBuffer) {
+  var loader = typeof chLoadLib === 'function' ? chLoadLib('jszip') : Promise.resolve(window.JSZip);
+  return loader
+    .then(function (JSZipLib) {
+      return JSZipLib.loadAsync(arrayBuffer);
+    })
+    .then(function (zip) {
+      var entries = zip.file(/\.csv$/i).filter(function (e) {
+        return !/(^|\/)__MACOSX\//.test(e.name);
+      });
+      var singles = entries.filter(function (e) {
+        return !/(^|\/)combined\//i.test(e.name);
+      });
+      var combined = entries.filter(function (e) {
+        return /(^|\/)combined\//i.test(e.name);
+      });
+      return Promise.all(
+        singles.map(function (e) {
+          return e.async('string');
+        }),
+      ).then(function (texts) {
+        var merged = btMergeTrendFiles(texts);
+        if (merged) return merged;
+        var rest = combined.length ? combined : singles;
+        if (!rest.length) throw new Error('The zip file holds no CSV file.');
+        return rest[0].async('string').then(function (t) {
+          return { text: t, unitPath: '', pointCount: 0, otherUnits: [], skipped: 0 };
+        });
+      });
+    });
+}
+
+/** File name without extension, "(1)" copies, and the words WebCTRL adds (combined, Summary, CSV, dates, times). */
+function btCleanFileStem(fileName) {
+  var s = (fileName || '')
+    .replace(/\.[A-Za-z0-9]{2,4}$/, '')
+    .replace(/\(\d+\)/g, ' ')
+    .replace(/summary\s*csv|combined|csv/gi, ' ')
+    .replace(/\d{1,4}[_\-.:]\d{1,2}[_\-.:]\d{1,4}/g, ' ')
+    .replace(/\b(?:am|pm|cst|cdt|est|edt|mst|mdt|pst|pdt|utc|gmt)\b/gi, ' ')
+    .replace(/[_]+/g, ' ')
+    .replace(/\s+/g, ' ')
+    .replace(/^[\s\-–]+|[\s\-–]+$/g, '');
+  return /[A-Za-z]{3}/.test(s) ? s : '';
+}
+
+/** Equipment name as one comparable string: words, with the long WebCTRL names reduced to the tag words. */
+function btEquipWords(name) {
+  return ' ' + btNormalize(name).replace(/air handling unit/g, 'ahu').replace(/rooftop unit/g, 'rtu') + ' ';
+}
+
+/** The matching building id for a name, from a list of { id, name }. Exact first, then one name inside the other. */
+function btMatchBuildingName(name, buildings) {
+  var target = btNormalize(name);
+  if (!target) return null;
+  var list = (buildings || []).filter(function (b) {
+    return b && b.id && b.id !== '_manual';
+  });
+  for (var i = 0; i < list.length; i++) {
+    if (btNormalize(list[i].name || '') === target) return list[i].id;
+  }
+  for (var j = 0; j < list.length; j++) {
+    var label = btNormalize(list[j].name || '');
+    if (label && (label.indexOf(target) !== -1 || target.indexOf(label) !== -1)) return list[j].id;
+  }
+  return null;
+}
+
+/** The deepest path part that names a piece of equipment (the Equipment Matrix classifier), else the part above the point. */
+function btPathEquipPart(equipParts) {
+  for (var i = equipParts.length - 1; i >= 0; i--) {
+    var cat =
+      (typeof emParseEquipBaseName === 'function' && emParseEquipBaseName(equipParts[i])) ||
+      (typeof emClassifyEquipType === 'function' && emClassifyEquipType(equipParts[i]));
+    if (cat && cat !== 'other') return equipParts[i];
+  }
+  return equipParts.length ? equipParts[equipParts.length - 1] : '';
+}
+
+/**
+ * The ONE place that decides building and equipment from a trend file (no typing needed).
+ *   parsed   : btParseCSV result
+ *   fileName : the file (or zip) name, the last fallback
+ *   ctx      : { buildings: [{id,name}] project buildings, matrixRows: Equipment Matrix rows ({building, equipName}) }
+ * Order for equipment: (1) an Equipment Matrix row whose name is a part of the file's path, (2) the part of the path
+ * the Equipment Matrix classifier calls equipment, (3) the common column-name prefix, (4) the file name, (5) 'TREND'.
+ * Order for building: the matrix row's building, then a path part that matches a project building, then the path part
+ * after the site name, then the "Site:" header, then the project's only building.
+ * Returns { buildingId, buildingName, equipName, equipSource, buildingSource, otherPrefixes }.
+ * buildingId is null when the name matches no project building (the caller adds the name as a new building).
+ */
+function btDeriveTrendIdentity(parsed, fileName, ctx) {
+  var buildings = (ctx && ctx.buildings) || [];
+  var matrixRows = (ctx && ctx.matrixRows) || [];
+  var meta = (parsed && parsed.meta) || {};
+  var out = {
+    buildingId: null,
+    buildingName: '',
+    equipName: '',
+    equipSource: '',
+    buildingSource: '',
+    otherPrefixes: [],
+  };
+  var parts = btSplitTrendPath(meta.path);
+  var equipParts = meta.pointName ? parts.slice(0, -1) : parts;
+
+  // 1. Equipment Matrix row named in the path
+  if (equipParts.length) {
+    var best = null;
+    var bestScore = 0;
+    matrixRows.forEach(function (row) {
+      if (!row || !row.equipName) return;
+      var rw = btEquipWords(row.equipName);
+      for (var i = 0; i < equipParts.length; i++) {
+        var pw = btEquipWords(equipParts[i]);
+        var score = 0;
+        if (rw === pw) score = 3;
+        else if (pw.indexOf(rw) !== -1 || rw.indexOf(pw) !== -1) score = 1;
+        if (!score) continue;
+        var rb = btNormalize(row.building || '');
+        if (rb) {
+          for (var b = 0; b < parts.length; b++) {
+            var pb = btNormalize(parts[b]);
+            if (pb && (pb === rb || pb.indexOf(rb) !== -1 || rb.indexOf(pb) !== -1)) {
+              score += 2;
+              break;
+            }
+          }
+        }
+        if (score >= 3 && (score > bestScore || (score === bestScore && i > best.partIdx))) {
+          best = { row: row, partIdx: i };
+          bestScore = score;
+        }
+      }
+    });
+    if (best) {
+      out.equipName = best.row.equipName;
+      out.equipSource = 'matrix';
+      if (best.row.building) {
+        out.buildingName = best.row.building;
+        out.buildingId = btMatchBuildingName(best.row.building, buildings);
+        out.buildingSource = 'matrix';
+      }
+    }
+  }
+
+  // 2. Building and equipment from the path itself
+  if (!out.buildingSource && parts.length) {
+    for (var p = 0; p < equipParts.length && !out.buildingId; p++) {
+      var hit = btMatchBuildingName(equipParts[p], buildings);
+      if (hit) {
+        out.buildingId = hit;
+        out.buildingName = equipParts[p];
+        out.buildingSource = 'path';
+      }
+    }
+    if (!out.buildingSource && equipParts.length >= 3) {
+      out.buildingName = equipParts[1]; // site / building / ... (the Equipment Matrix reads the building the same way)
+      out.buildingSource = 'path';
+    }
+  }
+  if (!out.equipSource && equipParts.length) {
+    out.equipName = btPathEquipPart(equipParts);
+    out.equipSource = 'path';
+  }
+
+  // 3. No path: the "Site:" header, the column-name prefix
+  if (!out.buildingSource && meta.siteName) {
+    out.buildingName = meta.siteName;
+    out.buildingId = btMatchBuildingName(meta.siteName, buildings);
+    out.buildingSource = 'site';
+  }
+  if (!out.equipSource) {
+    var derived = btDeriveEquipTag((parsed && parsed.columns) || []);
+    if (derived.tag) {
+      out.equipName = derived.tag;
+      out.equipSource = 'columns';
+      out.otherPrefixes = derived.otherPrefixes;
+    }
+  }
+  // 4. File name, then a fixed name
+  if (!out.equipSource) {
+    var stem = btCleanFileStem(fileName);
+    out.equipName = stem || 'TREND';
+    out.equipSource = stem ? 'file' : 'default';
+  }
+  // The project's only building is the building
+  if (!out.buildingId && buildings.length === 1 && buildings[0].id && buildings[0].id !== '_manual') {
+    out.buildingId = buildings[0].id;
+    out.buildingName = buildings[0].name || buildings[0].id;
+    out.buildingSource = out.buildingSource || 'project';
+  }
+  return out;
 }
 
 /* ── COLUMN MAPPING OVERRIDE ────────────────────────────────────────────────── */
@@ -1988,10 +2358,11 @@ function btOpenImportModal() {
     .join('');
 
   // Step numbering: when project is locked, no visible project step → steps shift down by 1
-  var s2 = activeProjId ? 'Step 1' : 'Step 2';
-  var s3 = activeProjId ? 'Step 2' : 'Step 3';
-  var s4 = activeProjId ? 'Step 3' : 'Step 4';
-  var s5 = activeProjId ? 'Step 4' : 'Step 5';
+  // The file comes first: building and equipment are filled from it (btApplyTrendIdentity), then checked by the user.
+  var sFile = activeProjId ? 'Step 1' : 'Step 2';
+  var sBldg = activeProjId ? 'Step 2' : 'Step 3';
+  var sEquip = activeProjId ? 'Step 3' : 'Step 4';
+  var sMap = activeProjId ? 'Step 4' : 'Step 5';
 
   // When _activeProjId is known: render NO visible project element at all —
   // only the hidden pre-selected <select> so btUpdateBuildingList()/btCheckImportReady()/btRunImport() work unchanged.
@@ -2026,9 +2397,27 @@ function btOpenImportModal() {
 
     step1Html,
 
+    // CSV drop zone
+    '<div class="bt-form-row" style="margin-bottom:14px;">',
+    '<label style="display:block;font-size:12px;color:var(--text3);margin-bottom:6px;">' + sFile + ' — Trend File (CSV or zip)</label>',
+    '<div id="bt-drop-zone" ',
+    'style="border:2px dashed var(--border);border-radius:8px;padding:32px 20px;text-align:center;cursor:pointer;transition:border-color 0.2s;" ',
+    'onclick="document.getElementById(\'bt-file-input\').click()" ',
+    'ondragover="event.preventDefault();this.style.borderColor=\'var(--accent)\'" ',
+    'ondragleave="this.style.borderColor=\'var(--border)\'" ',
+    'ondrop="btHandleDrop(event)">',
+    '<div style="font-size:28px;margin-bottom:8px;">&#128196;</div>',
+    '<div style="font-size:13px;color:var(--text2);">Drop the WebCTRL trend CSV or zip here, or click to browse</div>',
+    '<div style="font-size:11px;color:var(--text3);margin-top:4px;">Building, equipment and every column are read from the file. A zip of one-point files is merged into one unit.</div>',
+    '<input id="bt-file-input" type="file" accept=".csv,.txt,.zip" style="display:none;" onchange="btHandleFileSelect(this)" />',
+    '</div>',
+    '<div id="bt-file-name" style="font-size:12px;color:var(--text3);margin-top:6px;"></div>',
+    '<div id="bt-identity-note" style="font-size:12px;color:var(--text2);margin-top:4px;display:none;"></div>',
+    '</div>',
+
     // Building (Step 2 or Step 1 when locked)
     '<div class="bt-form-row" style="margin-bottom:14px;">',
-    '<label style="display:block;font-size:12px;color:var(--text3);margin-bottom:6px;">' + s2 + ' — Building</label>',
+    '<label style="display:block;font-size:12px;color:var(--text3);margin-bottom:6px;">' + sBldg + ' — Building <span style="color:var(--text3);font-size:11px;">(filled from the file; change it if it is wrong)</span></label>',
     '<select id="bt-bldg-sel" style="width:100%;background:var(--s3);border:1px solid var(--border);border-radius:6px;color:var(--text);padding:8px 10px;font-size:13px;" disabled onchange="btPopulateEquipDatalist();btCheckImportReady();">',
     '<option value="">' + (activeProjId ? 'Loading...' : 'Select project first...') + '</option>',
     '</select>',
@@ -2037,35 +2426,18 @@ function btOpenImportModal() {
     // Equipment tag
     '<div class="bt-form-row" style="margin-bottom:14px;">',
     '<label style="display:block;font-size:12px;color:var(--text3);margin-bottom:6px;" title="Short identifier for this piece of equipment. Examples: AHU-1, RTU-3, Building">',
-    s3 + ' — Equipment / System Tag <span style="color:var(--text3);font-size:11px;">(e.g. AHU-1, RTU-3)</span>',
+    sEquip + ' — Equipment / System Tag <span style="color:var(--text3);font-size:11px;">(filled from the file; change it if it is wrong)</span>',
     '</label>',
-    '<input id="bt-equip-tag" type="text" placeholder="AHU-1" list="bt-equip-datalist" style="width:100%;background:var(--s3);border:1px solid var(--border);border-radius:6px;color:var(--text);padding:8px 10px;font-size:13px;" />',
+    '<input id="bt-equip-tag" type="text" placeholder="AHU-1" list="bt-equip-datalist" oninput="btCheckImportReady()" style="width:100%;background:var(--s3);border:1px solid var(--border);border-radius:6px;color:var(--text);padding:8px 10px;font-size:13px;" />',
     '<datalist id="bt-equip-datalist"></datalist>',
     '<div id="bt-equip-tag-warn" style="font-size:11px;color:var(--amber);margin-top:4px;display:none;"></div>',
     '<div id="bt-equip-tag-note" style="font-size:11px;color:var(--text3);margin-top:4px;display:none;"></div>',
     '</div>',
 
-    // CSV drop zone
-    '<div class="bt-form-row" style="margin-bottom:14px;">',
-    '<label style="display:block;font-size:12px;color:var(--text3);margin-bottom:6px;">' + s4 + ' — CSV File</label>',
-    '<div id="bt-drop-zone" ',
-    'style="border:2px dashed var(--border);border-radius:8px;padding:32px 20px;text-align:center;cursor:pointer;transition:border-color 0.2s;" ',
-    'onclick="document.getElementById(\'bt-file-input\').click()" ',
-    'ondragover="event.preventDefault();this.style.borderColor=\'var(--accent)\'" ',
-    'ondragleave="this.style.borderColor=\'var(--border)\'" ',
-    'ondrop="btHandleDrop(event)">',
-    '<div style="font-size:28px;margin-bottom:8px;">&#128196;</div>',
-    '<div style="font-size:13px;color:var(--text2);">Drop WebCTRL CSV here or click to browse</div>',
-    '<div style="font-size:11px;color:var(--text3);margin-top:4px;">Supports WebCTRL multi-point, single-point, and generic CSV formats</div>',
-    '<input id="bt-file-input" type="file" accept=".csv,.txt" style="display:none;" onchange="btHandleFileSelect(this)" />',
-    '</div>',
-    '<div id="bt-file-name" style="font-size:12px;color:var(--text3);margin-top:6px;"></div>',
-    '</div>',
-
     // Column mapping preview (hidden until file parsed)
     '<div id="bt-col-preview" style="display:none;margin-bottom:14px;">',
     '<label style="display:block;font-size:12px;color:var(--text3);margin-bottom:8px;">' +
-      s5 +
+      sMap +
       ' — Column Mapping Preview</label>',
     '<div id="bt-col-table-wrap" style="max-height:200px;overflow-y:auto;border:1px solid var(--border);border-radius:6px;">',
     '<table style="width:100%;border-collapse:collapse;font-size:12px;">',
@@ -2117,6 +2489,7 @@ function btCloseImportModal(event) {
   if (el) el.parentNode.removeChild(el);
   _btModalOpen = false;
   _btParsedPreview = null;
+  _btAutoFill = { building: '', equip: '' };
 }
 
 function btUpdateBuildingList() {
@@ -2138,8 +2511,7 @@ function btUpdateBuildingList() {
 
   var buildings = getUDBldgs(projId) || proj.buildings || [];
   if (buildings.length === 0) {
-    // Fallback: allow free-text building
-    sel.innerHTML = '<option value="_manual">Enter manually below...</option>';
+    // No buildings in the project: the building comes from the trend file (btApplyTrendIdentity adds it)
     sel.disabled = false;
     return;
   }
@@ -2201,46 +2573,35 @@ function btReadFile(file) {
   if (nameEl) nameEl.textContent = 'Reading: ' + file.name;
 
   var reader = new FileReader();
-  reader.onload = function (e) {
-    var text = e.target.result;
-    if (nameEl) nameEl.textContent = file.name + ' (' + (text.length / 1024).toFixed(1) + ' KB)';
-    btPreviewColumns(text);
-  };
   reader.onerror = function () {
     if (nameEl) nameEl.textContent = 'Error reading file.';
   };
+  if (/\.zip$/i.test(file.name)) {
+    reader.onload = function (e) {
+      btReadTrendZip(e.target.result).then(
+        function (zipResult) {
+          if (nameEl)
+            nameEl.textContent =
+              file.name +
+              ' (zip: ' +
+              (zipResult.pointCount ? zipResult.pointCount + ' points merged' : 'combined file') +
+              ')';
+          btPreviewColumns(zipResult.text, file.name, zipResult);
+        },
+        function (err) {
+          if (nameEl) nameEl.textContent = 'Could not read the zip: ' + err.message;
+        },
+      );
+    };
+    reader.readAsArrayBuffer(file);
+    return;
+  }
+  reader.onload = function (e) {
+    var text = e.target.result;
+    if (nameEl) nameEl.textContent = file.name + ' (' + (text.length / 1024).toFixed(1) + ' KB)';
+    btPreviewColumns(text, file.name);
+  };
   reader.readAsText(file);
-}
-
-/**
- * Fix A (backlog 7687ce58): fuzzy-match the CSV's "Site: <name>" header
- * (parsed into parsed.meta.siteName by btParseHeaderBlock for the
- * webctrl_multi/webctrl_single formats) against the already-populated
- * Building <select> options. Returns the matching option's value, or null
- * if there's no siteName, no options, or no reasonable match — in which
- * case the caller leaves the dropdown on "Select building..." exactly as
- * before this fix (no guessing).
- */
-function btDeriveBuildingMatch(siteName, bldgSelectEl) {
-  if (!siteName || !bldgSelectEl) return null;
-  var target = btNormalize(siteName);
-  if (!target) return null;
-  var opts = bldgSelectEl.options;
-  // Pass 1: exact normalized match
-  for (var i = 0; i < opts.length; i++) {
-    var val = opts[i].value;
-    if (!val || val === '_manual') continue;
-    if (btNormalize(opts[i].textContent || '') === target) return val;
-  }
-  // Pass 2: partial containment either direction (e.g. "Client A High School"
-  // vs "Client A High")
-  for (var j = 0; j < opts.length; j++) {
-    var val2 = opts[j].value;
-    if (!val2 || val2 === '_manual') continue;
-    var label2 = btNormalize(opts[j].textContent || '');
-    if (label2 && (label2.indexOf(target) !== -1 || target.indexOf(label2) !== -1)) return val2;
-  }
-  return null;
 }
 
 /**
@@ -2297,7 +2658,102 @@ function btDeriveEquipTag(columns) {
   return { tag: top, otherPrefixes: order.slice(1) };
 }
 
-function btPreviewColumns(csvText) {
+var _btAutoFill = { building: '', equip: '' }; // the values this code filled, so a new file may replace them but never a user's choice
+
+/** Fill Building and Equipment from the file (btDeriveTrendIdentity). The user can change both; a user's choice is kept. */
+function btApplyTrendIdentity(parsed, fileName, zipResult) {
+  var bldgSel = document.getElementById('bt-bldg-sel');
+  var equipInput = document.getElementById('bt-equip-tag');
+  if (!bldgSel || !equipInput) return;
+  var projId = (document.getElementById('bt-proj-sel') || {}).value;
+  var matrix = projId && typeof emLoadMatrix === 'function' ? emLoadMatrix(projId) : null;
+
+  // Drop the building this code added for the last file, then list the project's own buildings
+  Array.prototype.slice.call(bldgSel.options).forEach(function (o) {
+    if (o.getAttribute('data-from-file')) {
+      if (bldgSel.value === o.value) bldgSel.value = '';
+      bldgSel.removeChild(o);
+    }
+  });
+  var buildings = Array.prototype.slice
+    .call(bldgSel.options)
+    .filter(function (o) {
+      return o.value;
+    })
+    .map(function (o) {
+      return { id: o.value, name: o.textContent };
+    });
+  var id = btDeriveTrendIdentity(parsed, fileName, { buildings: buildings, matrixRows: (matrix && matrix.rows) || [] });
+
+  var notes = [];
+  var bldgFree = !bldgSel.value || bldgSel.value === _btAutoFill.building;
+  if (bldgFree) {
+    var bldgValue = id.buildingId;
+    if (!bldgValue && id.buildingName) {
+      bldgValue = id.buildingName.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'building';
+      var added = document.createElement('option');
+      added.value = bldgValue;
+      added.textContent = id.buildingName;
+      added.setAttribute('data-from-file', '1');
+      bldgSel.appendChild(added);
+    }
+    bldgSel.disabled = false;
+    bldgSel.value = bldgValue || '';
+    _btAutoFill.building = bldgSel.value;
+    var bldgWhere = {
+      matrix: 'matches the Equipment Matrix',
+      path: 'is named in the path in the file',
+      site: 'is named in the file header',
+      project: 'is the only building in this project',
+    }[id.buildingSource];
+    notes.push(
+      bldgWhere
+        ? 'Building "' + id.buildingName + '" ' + bldgWhere + (id.buildingId ? '.' : ' and is not in the project yet; it is added.')
+        : 'The file names no building. Choose one.',
+    );
+  }
+  var equipFree = !equipInput.value.trim() || equipInput.value === _btAutoFill.equip;
+  if (equipFree) {
+    equipInput.value = id.equipName;
+    _btAutoFill.equip = id.equipName;
+    var equipWhere = {
+      matrix: 'matches the Equipment Matrix',
+      path: 'is named in the path in the file',
+      columns: 'is the prefix of the column names',
+      file: 'comes from the file name',
+      default: 'is a default name because the file names no equipment',
+    }[id.equipSource];
+    notes.push('Equipment "' + id.equipName + '" ' + equipWhere + '.');
+  }
+  if (zipResult && zipResult.otherUnits && zipResult.otherUnits.length) {
+    notes.push(
+      'The zip also holds ' +
+        zipResult.otherUnits.length +
+        ' other unit(s) that are not imported: ' +
+        zipResult.otherUnits.join('; ') +
+        '.',
+    );
+  }
+  var idNote = document.getElementById('bt-identity-note');
+  if (idNote) {
+    idNote.textContent = notes.join(' ');
+    idNote.style.display = notes.length ? '' : 'none';
+  }
+  var noteEl = document.getElementById('bt-equip-tag-note');
+  if (noteEl) {
+    if (equipFree && id.otherPrefixes.length) {
+      noteEl.textContent =
+        'Also found: ' + id.otherPrefixes.join(', ') + ' — imported under ' + id.equipName + '; import separately if needed.';
+      noteEl.style.display = '';
+    } else {
+      noteEl.style.display = 'none';
+      noteEl.textContent = '';
+    }
+  }
+  btPopulateEquipDatalist();
+}
+
+function btPreviewColumns(csvText, fileName, zipResult) {
   var parsed;
   try {
     parsed = btParseCSV(csvText);
@@ -2311,92 +2767,14 @@ function btPreviewColumns(csvText) {
   var tbody = document.getElementById('bt-col-tbody');
   if (!tbody) return;
 
-  var pointTypeOptions = [
-    '(not used)',
-    'timestamp',
-    'oat',
-    'oawetbulb',
-    'sat',
-    'satsp',
-    'rat',
-    'mat',
-    'oadamper',
-    'coolvalve',
-    'heatvalve',
-    'fanstatus',
-    'fanspeed',
-    'staticp',
-    'staticpsp',
-    'zonetemp',
-    'zonesp_cool',
-    'zonesp_heat',
-    'occupied',
-    'hwstemp',
-    'hwrtemp',
-    'kwh',
-    'co2',
-    'humidity',
-    'override',
-    // 2026-07-09 (backlog 7687ce58) — vocabulary-gap categories
-    'econtemp',
-    'econsp',
-    'preheattemp',
-    'reliefexhauststatus',
-    'clgstage',
-    'htgstage',
-    'reheatvalve',
-    'zoneairflow',
-    'zonedamper',
-    'compstatus',
-    'chwstemp',
-    'chwrtemp',
-    'bldgpressure',
-    'fanhienable',
-    'fanloenable',
-    'fanamps',
-  ];
+  // Every point type the matcher can name (BT_POINT_LABELS is the one list), plus the two choices around them.
+  var pointTypeOptions = ['(not used)', 'timestamp'].concat(Object.keys(BT_POINT_LABELS));
 
-  // Fix A (backlog 7687ce58): auto-fill Building from the CSV "Site:" header
-  // (webctrl_multi/webctrl_single formats only) and Equipment tag from the
-  // common column-header prefix — both remain fully editable/overridable.
-  // Only auto-fill fields the user hasn't already set, so a manual choice
-  // made before/while the file loads is never silently clobbered.
-  var bldgSel = document.getElementById('bt-bldg-sel');
-  if (bldgSel && !bldgSel.disabled && !bldgSel.value && parsed.meta && parsed.meta.siteName) {
-    var matchVal = btDeriveBuildingMatch(parsed.meta.siteName, bldgSel);
-    if (matchVal) {
-      bldgSel.value = matchVal;
-      btPopulateEquipDatalist();
-    }
-  }
-
-  var equipInput = document.getElementById('bt-equip-tag');
-  var noteEl = document.getElementById('bt-equip-tag-note');
-  if (equipInput && !equipInput.value.trim()) {
-    var derived = btDeriveEquipTag(parsed.columns);
-    if (derived.tag) equipInput.value = derived.tag;
-    if (noteEl) {
-      if (derived.tag && derived.otherPrefixes.length) {
-        noteEl.textContent =
-          'Also found: ' +
-          derived.otherPrefixes.join(', ') +
-          ' — imported under ' +
-          derived.tag +
-          '; import separately if needed.';
-        noteEl.style.display = '';
-      } else {
-        noteEl.style.display = 'none';
-        noteEl.textContent = '';
-      }
-    }
-  } else if (noteEl) {
-    noteEl.style.display = 'none';
-    noteEl.textContent = '';
-  }
+  btApplyTrendIdentity(parsed, fileName, zipResult);
 
   var rows = [];
   parsed.columns.forEach(function (col) {
-    if (col.detected === 'timestamp') return; // skip timestamp column
+    if (col.detected === 'timestamp' || col.empty) return; // skip the timestamp column and columns with no numbers
     var optHtml = pointTypeOptions
       .map(function (o) {
         var sel2 = o === col.detected || (o === '(not used)' && !col.detected) ? 'selected' : '';
