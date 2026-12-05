@@ -824,7 +824,7 @@ console.log('\n--- 17. v250 display fixes (v249 reviews) ---');
   const envFn = re17.slice(re17.indexOf('function rptPageEnvironmentalImpact'), re17.indexOf('function rptPageObservations'));
   assert(!/deforestation|_eqYrSuffix/.test(envFn) && /of U\.S\. forest in one year/.test(envFn), 'p6 equivalents: forest carbon wording, no "this quarter" on an annual EPA basis');
   assert(!/current costs at/.test(re17) && /actual costs at/.test(re17), '"current costs" is "actual costs"');
-  assert(/H_BL_KW = rpt \? 'Baseline' \+ NB \+ 'kW'/.test(pt17), 'meter table header says Baseline kW (Actual kW), with the unit not split');
+  assert(/H_BL_KW = presentedCols \? 'BL' \+ NB \+ 'KW' : rpt \? 'Baseline' \+ NB \+ 'kW'/.test(pt17), 'meter table header says Baseline kW (Actual kW), with the unit not split');
   assert(/Math\.round\(\(d\.savings \|\| 0\) \* 100\) - fl\[0\] - fl\[1\]/.test(pt17), 'meter table kWh $ and kW $ cents are apportioned to the Total $');
   const T17 = run(ctx, '_rptQTerms')({ project: { blStart: 'January 2025', blEnd: 'December 2025' }, period: { year: 2026 } });
   assert(/^Facilities kW is /.test(T17.facilitiesKw) && /^Normalized use is /.test(T17.normalized) && /^Load factor is /.test(T17.loadFactor), 'Appendix A defines Facilities kW, Normalized use and Load factor');
@@ -861,7 +861,7 @@ console.log('\n--- 19. v252 release: Q3 2026 report fixes ---');
   assert(/Propane delivered \(gal\)/.test(re19) && /Propane Gal\(lons\)\?/.test(re19), 'propane headers read "Propane delivered (gal)"');
   assert(/<h2>Site EUI, annualized<\/h2>/.test(re19) && /National median<br>\(12-month,<br>kBtu\/ft&sup2;\/yr\)/.test(re19), 'p23 EUI table labels');
   assert(/white-space:nowrap">' \+ shortMo\(first\)/.test(re19), 'p23 EUI header month range does not break at the dash');
-  assert(/'Electricity demand \(Actual&nbsp;kW, sum of /.test(re19) && /H_BIL_KW = rpt \? 'Actual' \+ NB \+ 'kW'/.test(pt19), 'kW row and meter table labels');
+  assert(/'Electricity demand \(Actual&nbsp;kW, sum of /.test(re19) && /H_BIL_KW = presentedCols \? 'BLD' \+ NB \+ 'KW' : rpt \? 'Actual' \+ NB \+ 'kW'/.test(pt19), 'kW row and meter table labels');
   const T19 = run(ctx, '_rptQTerms')({ project: { blStart: 'January 2025', blEnd: 'December 2025' }, period: { year: 2026 } });
   assert(/The unit kWh is electricity use/.test(T19.units) && /kW is electricity demand/.test(T19.units) && !/kilowatt/i.test(T19.units) && /therm is/i.test(T19.units) && /gal is a gallon/.test(T19.units) && /kBtu\/ft/.test(T19.units) && /set point/i.test(T19.setPoint) && /Acct#/.test(T19.setPoint) && /Site EUI/.test(T19.eui), 'Appendix A defines kWh, kW, therm, gal, kBtu/ft2, set point, Acct# and Site EUI');
   assert(/replace\(\/National median, \(\[\^:\]\*\): \/g, 'The national median for \$1 is '\)/.test(re19), 'Appendix A National median label is not repeated in its text');
@@ -912,7 +912,7 @@ console.log('\n--- 20. v253 release: every printed change equals printed actual 
   const sp20 = flat.replace(/\s+/g, ' ');
   assert(!/Q1\+Q2 billed \(presented to the district\)/.test(sp20), 'p23: the billed figure is not printed twice (one row, on the last line)');
   assert(/Contract time elapsed: \d+% of the contract period/.test(sp20), 'p25 Terms: "Contract time elapsed"');
-  assert(/white-space:nowrap;color:var\(--rpt-page-text\)/.test(re20) && /table-layout:fixed' : ''\) \+ '"' \+ \(_uq \? ' data-dx-widths="25,12,9,12,7,9,14,12"'/.test(re20), 'p5: the Period cells never wrap and the Period column has width');
+  assert(/white-space:nowrap;color:var\(--rpt-page-text\)/.test(re20) && /_bldgWidths = _uq \? \[25, 12, 9, 12, 7, 9, 14, 12\]/.test(re20), 'p5: the Period cells never wrap and the Period column has width');
   assert(/\(x == null \? '&mdash;' : _rptQN\(x\)\)/.test(re20), 'p31 Degree Days: an empty cell is an em dash');
 }
 
