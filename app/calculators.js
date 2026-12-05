@@ -4610,6 +4610,33 @@ const BAS_VRF_COP = [
 // reached above 82.5F and silently dropped hot-climate hours (Phoenix, Brownsville, Dallas).
 const BAS_TEMP_BINS = BAS_WEATHER_BINS.bins;
 const BAS_MO = ['JAN', 'FEB', 'MAR', 'APR', 'MAY', 'JUN', 'JUL', 'AUG', 'SEP', 'OCT', 'NOV', 'DEC'];
+
+// Peak / non-peak / rebate rule of the BAS Savings Calc workbook (BAS Savings Calc Template.xlsm
+// and the Multi Room Template, identical in both). One place for every constant:
+//  - Peak cooling counts only Jun, Jul, Aug: Existing!BH10:BH12 and New!BH10:BH12 hold
+//    =SUM(AF...) for those three months; BH5:BH9 and BH13:BH16 are hard-coded 0. (0-based months 5-7)
+const BAS_PEAK_MONTHS = [5, 6, 7];
+//  - Only temperature bins ABOVE 92.5F: Existing!AF118 =IF($A118>92.5, ...) and the matching AK cells.
+const BAS_PEAK_MIN_BIN_F = 92.5;
+//  - Rebate = peak kWh saved x 0.10 plus non-peak kWh saved x 0.04: Savings Calculator!V88
+//    =$N$94*0.1, V89 =$N$95*0.04, V90 =SUM(V88:V89). No floor or cap anywhere in that chain.
+const BAS_REBATE_PER_PEAK_KWH = 0.1;
+const BAS_REBATE_PER_NONPEAK_KWH = 0.04;
+
+// Weekly weight of weekday hour column `label` (1..24) in the workbook peak sum, Existing!AF / AK:
+//   AF = 5/7 * ( SUMIFS(hours >= on  AND hours >= peakStart)            [I20 and BP23]
+//              - SUMIFS(hours > min(off,peakEnd)-1 AND the BP24 test) ) [BQ24 and BP24]
+// i.e. hour columns from max(on, peakStart) up, less hour columns from the second bound up.
+// Existing!BP24 = IF(E21<BJ24, ">"&E21-1, ">"&BJ24-1): second bound = min(off, peakEnd).
+// New!BP24 adds IF(E21<BJ23, ">="&BJ23, ...): second bound = max(peakStart, min(off, peakEnd)).
+// Copied literally: a weekday schedule that ends before peak starts gives a NEGATIVE weight for
+// the hours between, exactly as the workbook sums do.
+function _bcPeakWeight(label, mfOn, mfOff, peakStart, peakEnd, isNewSheet) {
+  const offOrPeakEnd = Math.min(mfOff, peakEnd);
+  const firstFrom = Math.max(mfOn, peakStart);
+  const secondFrom = isNewSheet ? Math.max(peakStart, offOrPeakEnd) : offOrPeakEnd;
+  return (5 / 7) * ((label >= firstFrom ? 1 : 0) - (label >= secondFrom ? 1 : 0));
+}
 // Days per month of the typical weather year the bin hours describe (no leap day: 8,760 hours).
 const BAS_MO_DAYS = [31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
 
@@ -5235,6 +5262,7 @@ const isCoolMo = (m) => m >= 4 && m <= 9;
 const mkList = () => ({
   cells: [],
   add: new Array(12).fill(0),
+  pkCells: [],
   addPk: new Array(12).fill(0),
   load: 0,
 });
@@ -5256,9 +5284,16 @@ const coolOAMbtu = (binTemp, sp, hum) =>
   1000;
 const heatOAMbtu = (binTemp, sp) =>
   binTemp < sp ? (SENSIBLE_HEAT_FACTOR * oaCfm * (sp - binTemp)) / 1000 : 0;
-const pushCell = (list, m, b, o, w, pk) => {
+// pw = peak weight of the cell (_bcPeakWeight, occupied cooling cells only; 0 otherwise). Peak
+// cells are kept apart from the all-hours cells because the workbook peak sum (Existing!AF)
+// weights hours by its own rule, not by the occupied share w.
+const pushCell = (list, m, b, o, w, pw) => {
+  if (pw) {
+    list.pkCells.push({ m, b, o, w: pw });
+    list.addPk[m] += pw * o;
+  }
   if (w <= 0) return;
-  list.cells.push({ m, b, o, w, pk });
+  list.cells.push({ m, b, o, w });
   list.load += b * w;
 };
 
@@ -5338,7 +5373,9 @@ for (let m = 0; m < 12; m++) {
     for (let h = 0; h < 24; h++) {
       const hrs = hb[m][bi][h];
       if (!hrs) continue;
-      const isPeak = h >= peakStart && h < peakEnd;
+      const inPeakSet = BAS_PEAK_MONTHS.includes(m) && binTemp > BAS_PEAK_MIN_BIN_F;
+      const exPeakW = inPeakSet ? _bcPeakWeight(h + 1, exMfOn, exMfOff, peakStart, peakEnd, false) : 0;
+      const newPeakW = inPeakSet ? _bcPeakWeight(h + 1, newMfOn, newMfOff, peakStart, peakEnd, true) : 0;
 
       // Weekly weights of this hour: occupied block and unoccupied block, existing and new.
       const exOccW =
@@ -5363,7 +5400,7 @@ for (let m = 0; m < 12; m++) {
           hrs * exOccCoolTons * coolEff,
           exOAo * k,
           exOccW,
-          isPeak,
+          exPeakW,
         );
         pushCell(
           exCool,
@@ -5371,12 +5408,11 @@ for (let m = 0; m < 12; m++) {
           hrs * exUnoccCoolTons * coolEff,
           exOAu * k,
           exUnoccW,
-          isPeak,
+          0,
         );
         const exAdd =
           (exOccW * exOAo + (exOAShutoff ? 0 : exUnoccW * exOAu)) * k;
         exCool.add[m] += exAdd;
-        if (isPeak) exCool.addPk[m] += exAdd;
         const newOAo = coolOAMbtu(binTemp, newCoolOcc, hum) * hrs;
         const newOAu = coolOAMbtu(binTemp, newCoolUnocc, hum) * hrs;
         pushCell(
@@ -5385,7 +5421,7 @@ for (let m = 0; m < 12; m++) {
           hrs * newOccCoolTons * coolEff,
           newOAo * k,
           newOccW,
-          isPeak,
+          newPeakW,
         );
         pushCell(
           newCool,
@@ -5393,22 +5429,21 @@ for (let m = 0; m < 12; m++) {
           hrs * newUnoccCoolTons * coolEff,
           newOAu * k,
           newUnoccW,
-          isPeak,
+          0,
         );
         const newAdd =
           (newOccW * newOAo + (newOAShutoff ? 0 : newUnoccW * newOAu)) * k;
         newCool.add[m] += newAdd;
-        if (isPeak) newCool.addPk[m] += newAdd;
       } else {
         const exOAo = heatOAMbtu(binTemp, exHeatOcc) * hrs;
         const exOAu = heatOAMbtu(binTemp, exHeatUnocc) * hrs;
-        pushCell(exHeat, m, hrs * exOccHeatMbtu, exOAo, exOccW, false);
-        pushCell(exHeat, m, hrs * exUnoccHeatMbtu, exOAu, exUnoccW, false);
+        pushCell(exHeat, m, hrs * exOccHeatMbtu, exOAo, exOccW, 0);
+        pushCell(exHeat, m, hrs * exUnoccHeatMbtu, exOAu, exUnoccW, 0);
         exHeat.add[m] += exOccW * exOAo + (exOAShutoff ? 0 : exUnoccW * exOAu);
         const newOAo = heatOAMbtu(binTemp, newHeatOcc) * hrs;
         const newOAu = heatOAMbtu(binTemp, newHeatUnocc) * hrs;
-        pushCell(newHeat, m, hrs * newOccHeatMbtu, newOAo, newOccW, false);
-        pushCell(newHeat, m, hrs * newUnoccHeatMbtu, newOAu, newUnoccW, false);
+        pushCell(newHeat, m, hrs * newOccHeatMbtu, newOAo, newOccW, 0);
+        pushCell(newHeat, m, hrs * newUnoccHeatMbtu, newOAu, newUnoccW, 0);
         newHeat.add[m] +=
           newOccW * newOAo + (newOAShutoff ? 0 : newUnoccW * newOAu);
       }
@@ -5417,11 +5452,11 @@ for (let m = 0; m < 12; m++) {
 }
 
 // Monthly totals of one list at calibration factor `adj`, times unit factor `k`
-// (kWh: 0.293 per MBtu; MCF: 0.001; therms: 0.01). peakOnly keeps only peak-window hours.
+// (kWh: 0.293 per MBtu; MCF: 0.001; therms: 0.01). peakOnly sums the workbook peak cells
+// (Existing!BH:BV) instead: net MAX(load - OA, 0) times the peak weight, plus the OA add-back.
 const monthly = (list, adj, k, peakOnly) => {
   const r = new Array(12).fill(0);
-  for (const c of list.cells)
-    if (!peakOnly || c.pk) r[c.m] += c.w * Math.max(adj * c.b - c.o, 0);
+  for (const c of peakOnly ? list.pkCells : list.cells) r[c.m] += c.w * Math.max(adj * c.b - c.o, 0);
   const add = peakOnly ? list.addPk : list.add;
   return r.map((v, m) => k * (v + add[m]));
 };
@@ -5506,22 +5541,23 @@ const newPeakCoolM = monthly(newCool, coolAdj, 1, true);
     totalKwhSavM[m] = cs + hs;
     const pkSav = exPeakCoolM[m] - newPeakCoolM[m];
     peakKwhSavM[m] = pkSav;
-    nonPeakKwhSavM[m] = cs - pkSav + hs;
+    nonPeakKwhSavM[m] = cs - pkSav; // Savings Calculator!B95 =B87-B92: cooling only, heating is in neither line
     annCoolSav += cs;
     annHeatKwhSav += hs;
     annHeatGasSav += gs;
     annTotalKwh += cs + hs;
     annPeak += pkSav;
-    annNonPeak += cs - pkSav + hs;
+    annNonPeak += cs - pkSav;
   }
 
-  // Utility E rebate — matches Excel Savings Calculator!V88/V89 (no MAX/IF floor anywhere in that
-  // chain; a negative peak or non-peak savings figure produces a negative rebate line that flows
-  // straight into the total, same as the workbook). The site previously floored each term at 0,
-  // which overstated the total whenever a component was negative (2026-09-22 parity audit finding
-  // #2). Informational only — see _bcToggleRebateVisibility, never folds into m.totalDollar.
-  const rebatePeak = annPeak * 0.1;
-  const rebateNonPeak = annNonPeak * 0.04;
+  // Utility E rebate — Excel Savings Calculator!V88 =N94*0.1, V89 =N95*0.04, V90 =SUM(V88:V89)
+  // (BAS_REBATE_PER_PEAK_KWH / BAS_REBATE_PER_NONPEAK_KWH). No MAX/IF floor anywhere in that
+  // chain: a negative peak or non-peak figure gives a negative line that flows into the total, as
+  // in the workbook. N94 = peak cooling kWh saved (Jun-Aug, bins above 92.5F, peak hours),
+  // N95 = all other cooling kWh saved (total cooling less peak); heating is in neither line.
+  // Informational only — see _bcToggleRebateVisibility, never folds into m.totalDollar.
+  const rebatePeak = annPeak * BAS_REBATE_PER_PEAK_KWH;
+  const rebateNonPeak = annNonPeak * BAS_REBATE_PER_NONPEAK_KWH;
   const totalRebate = rebatePeak + rebateNonPeak;
 
   // Update KPIs

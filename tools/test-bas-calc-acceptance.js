@@ -21,18 +21,11 @@
 //      was `(exCoolM - newCoolM) * coolAdj` on top of exCoolM/newCoolM already having coolAdj
 //      baked in from their own definitions).
 //
-// NOT asserted here, and NOT claimed as passing (found during this task, logged separately for
-// follow-up — out of scope for item 5ah, which is the weather-DATA port, not the calibration
-// model): full numeric parity between the site's calc output and the Excel workbook's own
-// Existing/New sheet totals for this scenario. Root cause found: the workbook applies its
-// calibration factor (K50/K46) UPSTREAM, scaling the Max Cooling/Heating Load itself
-// (Existing!E15 = 'Savings Calculator'!B6*$K$50, same for New!E15; Existing!E5/New!E5 use
-// $K$46) before the per-bin/hour engine runs, and does this for BOTH the kWh-equivalent bucket
-// AND the fuel-specific bucket (gas MCF included) — not the "gas heat has no calibration input"
-// design the site already had before this session (see the comment above the calibration block,
-// ~line 3777). That pre-existing design predates this task; reproducing it exactly would mean
-// restructuring the calibration model, not the weather-bin data this task ported. Diagnostic
-// numbers are logged below (not asserted) so the size of the gap is visible.
+//   3. Numeric parity with the workbook (the oracle), for BOTH templates' stored inputs (BAS Savings
+//      Calc Template.xlsm and BAS Savings Calc - Multi Room Template.xlsm): cooling and heating
+//      kWh savings (Savings Calculator!N54, N55), the peak and non-peak kWh savings (N94, N95,
+//      monthly B94:M95) and the Utility E rebate (V88:V90). See sections 2, 2b and 2c below.
+//      (Earlier versions of this header said parity was not asserted; that is out of date.)
 'use strict';
 
 const fs = require('fs');
@@ -121,6 +114,11 @@ const src = [
   loadConst(CALC, 'BAS_VRF_COP'),
   loadConst(CALC, 'BAS_TEMP_BINS'),
   loadConst(CALC, 'BAS_MO'),
+  loadConst(CALC, 'BAS_PEAK_MONTHS'),
+  loadConst(CALC, 'BAS_PEAK_MIN_BIN_F'),
+  loadConst(CALC, 'BAS_REBATE_PER_PEAK_KWH'),
+  loadConst(CALC, 'BAS_REBATE_PER_NONPEAK_KWH'),
+  loadFn(CALC, '_bcPeakWeight'),
   loadFn(CALC, '_bcInterp'),
   loadFn(CALC, '_bcUnoccHeatType'),
   loadFn(CALC, '_bcDefaultUnoccHeat'),
@@ -318,6 +316,64 @@ console.log('=== 2b. Heating parity: workbook default scenario, electric heat (S
   near(nw6[11], 22897.208719776947, 0.5, 'New December heating kWh at factor 0.6');
   // restore Section 2's scenario for the sections below
   dom.set('bc-heatSrc', new FakeEl('1', 'SELECT'));
+  dom.set('bc-calHeatKwh', new FakeEl('63166'));
+}
+
+console.log('=== 2c. Peak / non-peak / rebate parity with the workbook, both templates ===');
+// Workbook rule (cells in app/calculators.js above BAS_PEAK_MONTHS): peak = cooling in Jun-Aug, bins
+// above 92.5F, weekday hour columns max(on, peakStart) .. min(off, peakEnd)-1; non-peak = total
+// cooling less peak (heating in neither); rebate = peak x 0.10 + non-peak x 0.04.
+// Expected values are the cached cells of the two workbooks (read with openpyxl data_only=True
+// 2026-12-04). Both templates have the same cooling inputs, so rows 94/95 and V88:V90 are equal;
+// they differ in Heating Occupied Setpoint (B15 70 vs 60), which moves N55.
+// Rounding: the workbook shows 4 decimals; tolerance is half of that.
+{
+  const WB_PEAK_MONTHLY = [0, 0, 0, 0, 0, 0, -73.2510265996176, 0, 0, 0, 0, 0]; // Savings Calculator!B94:M94
+  const WB_NONPEAK_MONTHLY = [
+    0, 0, 0, 0, -337.6487799821225, 1423.7795046612737, 7494.175880721254, 3152.148716027248, -57.33907009318318,
+    76.01723773245976, 0, 0,
+  ]; // B95:M95
+  const WB_COOL_MONTHLY = [
+    0, 0, 0, 0, -337.6487799821225, 1423.7795046612737, 7420.924854121637, 3152.148716027248, -57.33907009318318,
+    76.01723773245976, 0, 0,
+  ]; // B54:M54
+  const templates = [
+    { name: 'BAS Savings Calc Template', heatOcc: '70', n55: 46803.07180692001 },
+    { name: 'BAS Savings Calc - Multi Room Template', heatOcc: '60', n55: 21721.39329698486 },
+  ];
+  const sb3 = { console, document: fakeDocument, window: {} };
+  vm.createContext(sb3);
+  vm.runInContext(src, sb3);
+  for (const t of templates) {
+    dom.set('bc-heatSrc', new FakeEl('2', 'SELECT')); // I10 = 2 electric
+    dom.set('bc-exHeatOcc', new FakeEl(t.heatOcc)); // B15
+    dom.set('bc-calHeatKwh', new FakeEl('63166')); // K42
+    dom.set('bc-calHeatGas', new FakeEl(''));
+    dom.set('bc-calCoolKwh', new FakeEl('142872')); // K48
+    const p3 = { id: 'p3', basCalc: {} };
+    sb3.projects = [p3];
+    sb3._bcDoCalc('p3');
+    const q = p3._bcResults;
+    assert(!!q, t.name + ': _bcResults populated');
+    if (!q) continue;
+    const sum = (a) => a.reduce((x, y) => x + y, 0);
+    near(sum(q.coolKwhSavings), 11677.882462467313, 0.01, t.name + ' N54 cooling kWh savings unchanged');
+    near(sum(q.heatKwhSavings), t.n55, 0.01, t.name + ' N55 heating kWh savings unchanged');
+    const tol = 0.00005;
+    near(sum(q.peakKwhSavings), -73.2510265996176, tol, t.name + ' N94 peak kWh savings');
+    near(sum(q.nonPeakKwhSavings), 11751.133489066939, tol, t.name + ' N95 non-peak kWh savings');
+    for (let m = 0; m < 12; m++) {
+      near(q.coolKwhSavings[m], WB_COOL_MONTHLY[m], 0.001, `${t.name} cooling month ${m + 1} (B54:M54)`);
+      near(q.peakKwhSavings[m], WB_PEAK_MONTHLY[m], tol, `${t.name} peak month ${m + 1} (B94:M94)`);
+      near(q.nonPeakKwhSavings[m], WB_NONPEAK_MONTHLY[m], tol, `${t.name} non-peak month ${m + 1} (B95:M95)`);
+    }
+    near(sum(q.peakKwhSavings) * 0.1, -7.325102659961761, tol, t.name + ' V88 peak rebate line');
+    near(sum(q.nonPeakKwhSavings) * 0.04, 470.04533956267755, tol, t.name + ' V89 non-peak rebate line');
+    near(q.totalRebate, 462.7202369027158, tol, t.name + ' V90 rebate total');
+  }
+  // Restore Section 2's scenario for the sections below.
+  dom.set('bc-heatSrc', new FakeEl('1', 'SELECT'));
+  dom.set('bc-exHeatOcc', new FakeEl('70'));
   dom.set('bc-calHeatKwh', new FakeEl('63166'));
 }
 
