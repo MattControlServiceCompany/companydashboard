@@ -59,6 +59,88 @@ function reheatEnergySaved(p) {
   return { btu: btu, qty: p.electric ? btu / BTU_PER_KWH : btu / (BTU_PER_THERM * p.afue) };
 }
 
+/* RTU replacement model: copied from the ECM #74 RTU workbook (sheets "Savings Calculator" and "RTUkW_ton").
+   Each constant names its source cell. The old fixed-weight ARI curve is gone. */
+// Savings Calculator C28:C31 (and D51:D54): load fractions of the four part-load bins.
+const RTU_WORKBOOK_LOAD_FRACTIONS = [1, 0.75, 0.5, 0.25];
+// Savings Calculator E51:P54: cooling run hours per load bin (rows) and month (Jan..Dec).
+// 100% = rows 57-58 summed, 75% = rows 59-60, 50% = rows 61-63, 25% = rows 64-66 (Kansas City weather bins).
+// E54, F54 and P54 are typed 0 in the workbook (25% bin in Jan, Feb, Dec is not counted); copied as 0.
+const RTU_WORKBOOK_COOLING_RUN_HOURS = [
+  [0, 0, 0, 0, 0, 0, 10, 5, 0, 0, 0, 0],
+  [0, 0, 0, 0, 1, 26, 87, 65, 14, 1, 0, 0],
+  [0, 0, 9, 44, 128, 318, 414, 362, 189, 47, 2, 0],
+  [0, 0, 95, 230, 401, 340, 228, 299, 357, 254, 71, 0],
+];
+// RTUkW_ton!J10 and J27: weights of kW/ton at 100%, 75%, 50%, 25% load. They fix the 25% point (H8, H25).
+const RTU_WORKBOOK_SEER_WEIGHTS = [0.02, 0.617, 0.238, 0.125];
+// RTUkW_ton!D3: SEER = EER / 0.875.
+const RTU_WORKBOOK_EER_PER_SEER = 0.875;
+// RTUkW_ton!D4 (=D2*0.9) and D5 (=D3*0.9): the existing unit runs at 90% of its rated EER and SEER.
+const RTU_WORKBOOK_EXISTING_EER_DERATE = 0.9;
+// RTUkW_ton!D21 (=Z6) and D22 (=E22): the new unit runs at its rated EER and SEER (no derate).
+const RTU_WORKBOOK_NEW_EER_DERATE = 1;
+
+// RTUkW_ton!H5:H8 (existing) and H22:H25 (new): kW/ton at 100, 75, 50 and 25% load for one EER.
+// H5 = 12/(EER*0.9) existing, H22 = 12/EER new (the derate argument); H6 = H5-(H5-H8)/3; H7 = H6-(H5-H8)/3. H8 and H25 are typed values in the workbook
+// (goal-seek so that J10 / J27 equals D5 / D22). Here the same condition is solved by bisection.
+function rtuWorkbookKwPerTon(eer, derate) {
+  const kwTon100 = 12 / (eer * derate);
+  const targetSeer = (eer / RTU_WORKBOOK_EER_PER_SEER) * derate;
+  const weightedSeer = (step) =>
+    RTU_WORKBOOK_SEER_WEIGHTS.reduce((sum, weight, i) => sum + (weight * 12) / (kwTon100 - step * i), 0);
+  let low = 0;
+  let high = kwTon100 / 3 - 1e-12;
+  for (let iteration = 0; iteration < 200; iteration++) {
+    const mid = (low + high) / 2;
+    if (weightedSeer(mid) < targetSeer) low = mid;
+    else high = mid;
+  }
+  const step = (low + high) / 2;
+  return RTU_WORKBOOK_SEER_WEIGHTS.map((_, i) => kwTon100 - step * i);
+}
+
+// Savings Calculator rows 28-48. Calibration factors P34 and P37 are typed values in the workbook
+// ("Adj Factor to match exist kWh / kW"). Here they are existing_cooling_kwh / sum(hours x load x kW/ton)
+// and existing_cooling_kw / sum(monthly peak), so the model reproduces those two inputs exactly.
+// Tons (C20) multiply every cell and cancel in the factor, so they are not carried.
+function rtuWorkbookCoolingModel(existingEer, newEer, existingCoolingKwh, existingCoolingKw, fractionReplaced) {
+  const kwTonExisting = rtuWorkbookKwPerTon(existingEer, RTU_WORKBOOK_EXISTING_EER_DERATE);
+  const kwTonNew = rtuWorkbookKwPerTon(newEer, RTU_WORKBOOK_NEW_EER_DERATE);
+  const modelKwh = (kwTon) => {
+    let total = 0;
+    RTU_WORKBOOK_LOAD_FRACTIONS.forEach((load, bin) => {
+      RTU_WORKBOOK_COOLING_RUN_HOURS[bin].forEach((hours) => {
+        total += hours * load * kwTon[bin];
+      });
+    });
+    return total;
+  };
+  // Row 35 / 46: monthly peak = kW at the highest load bin that has run hours in the month; summed over 12 months.
+  const modelPeakKw = (kwTon) => {
+    let total = 0;
+    for (let month = 0; month < 12; month++) {
+      for (let bin = 0; bin < RTU_WORKBOOK_LOAD_FRACTIONS.length; bin++) {
+        if (RTU_WORKBOOK_COOLING_RUN_HOURS[bin][month] > 0) {
+          total += RTU_WORKBOOK_LOAD_FRACTIONS[bin] * kwTon[bin];
+          break;
+        }
+      }
+    }
+    return total;
+  };
+  const kwhFactor = existingCoolingKwh / modelKwh(kwTonExisting); // P34
+  const kwFactor = existingCoolingKw / modelPeakKw(kwTonExisting); // P37
+  return {
+    kwTonExisting: kwTonExisting,
+    kwTonNew: kwTonNew,
+    newCoolingKwh: modelKwh(kwTonNew) * kwhFactor, // Q44 (all units replaced, before the % replaced)
+    newCoolingKw: modelPeakKw(kwTonNew) * kwFactor, // Q46 (all units replaced, before the % replaced)
+    coolingKwhSaved: (modelKwh(kwTonExisting) - modelKwh(kwTonNew)) * kwhFactor * fractionReplaced, // Q47 = T9
+    coolingKwSaved: (modelPeakKw(kwTonExisting) - modelPeakKw(kwTonNew)) * kwFactor * fractionReplaced, // Q48 = T10
+  };
+}
+
 const ECM_TEMPLATES = {
   /* ── 1. OA DAMPERS ──────────────────────────────────── */
   oa_dampers: {
@@ -233,7 +315,7 @@ const ECM_TEMPLATES = {
     name: 'RTU Replacement',
     category: 'HVAC Equipment',
     description:
-      'Replace older rooftop units with higher-efficiency models. Uses ARI part-load curves to estimate annual cooling savings, plus heating efficiency gain.',
+      'Replace older rooftop units with higher-efficiency models. Uses part-load kW/ton and cooling run hours by load bin (the ECM #74 RTU workbook method) to estimate annual cooling kWh and kW savings, plus heating efficiency gain.',
     icon: '🔄',
     inputs: [
       {
@@ -247,8 +329,6 @@ const ECM_TEMPLATES = {
       },
       { id: 'existing_eer', label: 'Existing EER', unit: 'BTU/Wh', type: 'number', default: 9.0, min: 4, max: 20 },
       { id: 'new_eer', label: 'New EER', unit: 'BTU/Wh', type: 'number', default: 14.0, min: 8, max: 30 },
-      { id: 'existing_seer', label: 'Existing SEER', unit: '', type: 'number', default: 10.0, min: 6, max: 25 },
-      { id: 'new_seer', label: 'New SEER', unit: '', type: 'number', default: 16.0, min: 13, max: 30 },
       {
         id: 'existing_cooling_kwh',
         label: 'Existing Annual Cooling kWh (from the HVAC Load Estimate)',
@@ -258,6 +338,15 @@ const ECM_TEMPLATES = {
         default: 40000,
         min: 0,
         max: 5000000,
+      },
+      {
+        id: 'existing_cooling_kw',
+        label: 'Existing Cooling kW (sum of the 12 monthly peaks)',
+        unit: 'kW',
+        type: 'number',
+        default: 100,
+        min: 0,
+        max: 100000,
       },
       {
         id: 'heating_type',
@@ -311,22 +400,28 @@ const ECM_TEMPLATES = {
     ],
     outputs: [
       {
-        id: 'existing_kw_ton',
-        label: 'Existing ARI Weighted kW/Ton',
-        unit: 'kW/ton',
-        formula: 'buildPartLoadCurve(EER, SEER) → ARI weighted avg (2%@25% + 61.7%@50% + 23.8%@75% + 12.5%@100%)',
+        id: 'new_cooling_kwh',
+        label: 'New Annual Cooling kWh (all units replaced)',
+        unit: 'kWh/yr',
+        formula: 'sum over 4 load bins and 12 months of run hours x load x new kW/ton x the same calibration factor.',
       },
       {
-        id: 'new_kw_ton',
-        label: 'New ARI Weighted kW/Ton',
-        unit: 'kW/ton',
-        formula: 'Same ARI formula with new EER/SEER',
+        id: 'new_cooling_kw',
+        label: 'New Cooling kW (all units replaced, sum of the 12 monthly peaks)',
+        unit: 'kW',
+        formula: 'sum over 12 months of the new peak kW x the same calibration factor.',
       },
       {
         id: 'cooling_kwh_saved',
         label: 'Annual Cooling kWh Saved',
         unit: 'kWh/yr',
-        formula: 'existing_cooling_kWh × (1 − new_kW_ton / existing_kW_ton)',
+        formula: 'sum over 4 load bins and 12 months of run hours x load x (existing kW/ton - new kW/ton) x calibration factor, x % replaced. Calibration factor = existing cooling kWh / sum of run hours x load x existing kW/ton.',
+      },
+      {
+        id: 'cooling_kw_saved',
+        label: 'Cooling kW Saved (sum of the 12 monthly peaks)',
+        unit: 'kW',
+        formula: 'sum over 12 months of (existing peak kW - new peak kW), the peak being the highest load bin with run hours in the month, x calibration factor, x % replaced.',
       },
       {
         id: 'heating_therms_saved',
@@ -336,24 +431,13 @@ const ECM_TEMPLATES = {
       },
     ],
     calculate(inp) {
-      // Build ARI part-load kW/ton curve
-      // From RTUkW_ton sheet: kW_100 = 12/EER_full; kW_25 = 12/(SEER×0.9/0.875)
-      function buildPartLoadCurve(eer, seer) {
-        const kW_100 = 12 / eer;
-        const kW_25 = 12 / ((seer * 0.9) / 0.875);
-        // Linear interpolation for 75% and 50% load
-        const kW_75 = kW_100 + (kW_25 - kW_100) * (1 / 3);
-        const kW_50 = kW_100 + (kW_25 - kW_100) * (2 / 3);
-        // ARI 210/240 weighted average
-        const ari = 0.02 * kW_25 + 0.617 * kW_50 + 0.238 * kW_75 + 0.125 * kW_100;
-        return { kW_100, kW_75, kW_50, kW_25, ari };
-      }
-
-      const existingCurve = buildPartLoadCurve(inp.existing_eer, inp.existing_seer);
-      const newCurve = buildPartLoadCurve(inp.new_eer, inp.new_seer);
-
-      // Cooling savings: efficiency ratio applied to existing calibrated kWh
-      const cooling_kwh_saved = inp.existing_cooling_kwh * (1 - newCurve.ari / existingCurve.ari);
+      const cooling = rtuWorkbookCoolingModel(
+        inp.existing_eer,
+        inp.new_eer,
+        inp.existing_cooling_kwh,
+        inp.existing_cooling_kw,
+        inp.pct_replaced / 100,
+      );
 
       // Heating savings (gas)
       let heating_therms_saved = 0;
@@ -367,9 +451,10 @@ const ECM_TEMPLATES = {
       }
 
       return {
-        existing_kw_ton: Math.round(existingCurve.ari * 1000) / 1000,
-        new_kw_ton: Math.round(newCurve.ari * 1000) / 1000,
-        cooling_kwh_saved: Math.round(Math.max(0, cooling_kwh_saved)),
+        new_cooling_kwh: Math.round(cooling.newCoolingKwh),
+        new_cooling_kw: Math.round(cooling.newCoolingKw * 10) / 10,
+        cooling_kwh_saved: Math.round(Math.max(0, cooling.coolingKwhSaved)),
+        cooling_kw_saved: Math.round(Math.max(0, cooling.coolingKwSaved) * 10) / 10,
         heating_therms_saved: Math.round(heating_therms_saved),
       };
     },
