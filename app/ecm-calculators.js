@@ -647,7 +647,7 @@ const ECM_TEMPLATES = {
       },
       {
         id: 'existing_heat_eff_low',
-        label: 'Existing Electric Heating Efficiency at 25% Load (COP x 100; same as the full-load value when constant)',
+        label: 'Existing Electric Heating Efficiency at 25% Load (coefficient of performance x 100; same as the full-load value when constant)',
         unit: '%',
         type: 'number',
         default: 80,
@@ -656,7 +656,7 @@ const ECM_TEMPLATES = {
       },
       {
         id: 'new_heat_eff_low',
-        label: 'New Electric Heating Efficiency at 25% Load (COP x 100; same as the full-load value when constant)',
+        label: 'New Electric Heating Efficiency at 25% Load (coefficient of performance x 100; same as the full-load value when constant)',
         unit: '%',
         type: 'number',
         default: 92,
