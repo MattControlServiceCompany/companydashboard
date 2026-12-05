@@ -2353,7 +2353,7 @@ function btOpenImportModal() {
   var projOptions = projects
     .map(function (p) {
       var sel = activeProjId && p.id === activeProjId ? ' selected' : '';
-      return '<option value="' + p.id + '"' + sel + '>' + (p.name || p.id) + '</option>';
+      return '<option value="' + p.id + '"' + sel + '>' + _escHtml(p.name || p.id) + '</option>';
     })
     .join('');
 
@@ -2789,7 +2789,7 @@ function btPreviewColumns(csvText, fileName, zipResult) {
     rows.push(
       [
         '<tr style="border-bottom:1px solid var(--border);">',
-        '<td style="padding:7px 10px;color:var(--text);">' + (col.raw || '') + '</td>',
+        '<td style="padding:7px 10px;color:var(--text);">' + _escHtml(col.raw || '') + '</td>',
         '<td style="padding:7px 10px;color:' + detColor + ';">' + detected + '</td>',
         '<td style="padding:7px 10px;">',
         '<select data-col-idx="' + col.index + '" class="bt-col-override" ',
@@ -3930,7 +3930,7 @@ function btBuildFaultLogHTML(bldg, projId) {
   for (var eqId in equipment) {
     if (equipment.hasOwnProperty(eqId)) {
       equipOpts +=
-        '<option value="' + eqId + '"' + (_btFaultFilter.equip === eqId ? ' selected' : '') + '>' + eqId + '</option>';
+        '<option value="' + _escHtml(eqId) + '"' + (_btFaultFilter.equip === eqId ? ' selected' : '') + '>' + _escHtml(eqId) + '</option>';
     }
   }
 
