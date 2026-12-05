@@ -1474,7 +1474,7 @@ function egfxRefresh(projId) {
           '</strong> ' + _rptPluralize(_eq.treeSeedlings, 'tree seedling{s} allowed to grow for 10 years each year') + '</div>' +
           '<div style="margin-bottom:4px"><strong>' +
           _fmt(_eq.acresForest) +
-          '</strong> ' + _rptPluralize(_eq.acresForest, 'acre{s} of forest preserved from deforestation') + '</div>' +
+          '</strong> ' + _rptPluralize(_eq.acresForest, 'acre{s} of U.S. forest absorbing CO₂ for one year') + '</div>' +
           '<div style="margin-bottom:4px">Conserving <strong>' +
           _fmt(_eq.railcarsCoal) +
           '</strong> ' + _rptPluralize(_eq.railcarsCoal, 'railcar{s} of coal each year') + '</div>' +
