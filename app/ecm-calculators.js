@@ -490,6 +490,33 @@ function weatherizationWorkbookCalibrate(p) {
   };
 }
 
+// Lighting replacement, sheet "LxL" of the LSI lighting workbooks (one row = one fixture group). Unrounded, no clamp: a row whose new fixture
+// uses more power than the old one gives a negative saving, as in the workbook.
+//   Pre kW  = qty x existing W / 1000 x coincidence factor     (2024 workbook Q = H*I/1000*coincidence factor; 2023 workbook R has no factor)
+//   Post kW = new qty x new W / 1000 x coincidence factor      (R = L*M/1000*coincidence factor)
+//   kW saved = Pre - Post                                      (S = Q-R)
+//   Pre kWh = qty x existing W x hours / 1000                  (T = H*I*J/1000)
+//   Post kWh = new qty x new W x hours / 1000                  (U = L*M*J/1000; the new hours equal the existing hours, N = J)
+//   kWh saved = Pre - Post (V = T-U); controls saving = pct x Post kWh when the row has an occupancy sensor (X = IF(O="-",0,W*U))
+// proposedQuantity 0 means the same number of fixtures as before. The roadway workbooks use the same rows with annual hours = the sum of the monthly hours.
+function lightingWorkbookRow(existingWatts, proposedWatts, quantity, proposedQuantity, annualHours, coincidenceFraction, sensorFraction) {
+  const newQuantity = proposedQuantity > 0 ? proposedQuantity : quantity;
+  const existingKwh = (existingWatts * quantity * annualHours) / 1000;
+  const proposedKwh = (proposedWatts * newQuantity * annualHours) / 1000;
+  const baseSavingsKwh = existingKwh - proposedKwh;
+  const sensorSavingsKwh = proposedKwh * sensorFraction;
+  const existingKw = ((existingWatts * quantity) / 1000) * coincidenceFraction;
+  const proposedKw = ((proposedWatts * newQuantity) / 1000) * coincidenceFraction;
+  return {
+    existingKwh: existingKwh,
+    proposedKwh: proposedKwh,
+    baseSavingsKwh: baseSavingsKwh,
+    sensorSavingsKwh: sensorSavingsKwh,
+    totalSavingsKwh: baseSavingsKwh + sensorSavingsKwh,
+    demandSavingsKw: existingKw - proposedKw,
+  };
+}
+
 const ECM_TEMPLATES = {
   /* ── 1. OA DAMPERS ──────────────────────────────────── */
   // Equals the workbook "OA Calc" (calcs folder): the outdoor air heating and cooling load of an existing and a new outdoor air flow, hour by hour.
@@ -1201,6 +1228,15 @@ const ECM_TEMPLATES = {
         max: 100000,
       },
       {
+        id: 'proposed_quantity',
+        label: 'Number of Proposed Fixtures (0 = same as existing)',
+        unit: 'fixtures',
+        type: 'number',
+        default: 0,
+        min: 0,
+        max: 100000,
+      },
+      {
         id: 'annual_hours',
         label: 'Annual Operating Hours',
         unit: 'hr/yr',
@@ -1226,7 +1262,7 @@ const ECM_TEMPLATES = {
         type: 'number',
         default: 0,
         min: 0,
-        max: 60,
+        max: 100,
       },
     ],
     outputs: [
@@ -1240,7 +1276,7 @@ const ECM_TEMPLATES = {
         id: 'proposed_kwh',
         label: 'Proposed Annual Energy',
         unit: 'kWh/yr',
-        formula: 'proposed_W × qty × hours / 1,000  [LxL: U4 = L4×M4×J4/1000]',
+        formula: 'proposed_W × proposed qty × hours / 1,000  [LxL: U4 = L4×M4×J4/1000]',
       },
       {
         id: 'base_savings_kwh',
@@ -1252,7 +1288,7 @@ const ECM_TEMPLATES = {
         id: 'sensor_savings_kwh',
         label: 'Occupancy Sensor Savings',
         unit: 'kWh/yr',
-        formula: 'proposed_kWh × occ_sensor_pct  [LxL: X4 = W4×U4]',
+        formula: 'proposed_kWh × occ_sensor_pct, 0 when there is no sensor  [LxL: X4 = IF(O4="-",0,W4×U4)]',
       },
       {
         id: 'total_savings_kwh',
@@ -1264,30 +1300,27 @@ const ECM_TEMPLATES = {
         id: 'demand_savings_kw',
         label: 'Peak Demand Reduction',
         unit: 'kW',
-        formula: '(existing_W − proposed_W) × qty / 1,000 × coincidence_factor  [LxL: S4 = Q4−R4]',
+        formula: '(existing_W × qty − proposed_W × proposed qty) / 1,000 × coincidence_factor  [LxL: S4 = Q4−R4]',
       },
     ],
     calculate(inp) {
-      // Base energy savings [LxL: T4, U4, V4]
-      const existing_kwh = (inp.existing_watts * inp.quantity * inp.annual_hours) / 1000;
-      const proposed_kwh = (inp.proposed_watts * inp.quantity * inp.annual_hours) / 1000;
-      const base_savings_kwh = Math.max(0, existing_kwh - proposed_kwh);
-
-      // Occupancy sensor savings applied to proposed kWh [LxL: X4 = W4×U4]
-      const sensor_savings_kwh = proposed_kwh * (inp.occ_sensor_savings_pct / 100);
-      const total_savings_kwh = base_savings_kwh + sensor_savings_kwh;
-
-      // Peak demand savings [LxL: S4 = Q4−R4; Q4 = H4×I4/1000 × CF]
-      const demand_savings_kw =
-        ((Math.max(0, inp.existing_watts - inp.proposed_watts) * inp.quantity) / 1000) * (inp.coincidence_factor / 100);
-
+      // One owner of the row math: lightingWorkbookRow (LxL T:X and Q:S). No clamp, as in the workbook.
+      const row = lightingWorkbookRow(
+        inp.existing_watts,
+        inp.proposed_watts,
+        inp.quantity,
+        inp.proposed_quantity,
+        inp.annual_hours,
+        inp.coincidence_factor / 100,
+        inp.occ_sensor_savings_pct / 100
+      );
       return {
-        existing_kwh: Math.round(existing_kwh),
-        proposed_kwh: Math.round(proposed_kwh),
-        base_savings_kwh: Math.round(base_savings_kwh),
-        sensor_savings_kwh: Math.round(sensor_savings_kwh),
-        total_savings_kwh: Math.round(total_savings_kwh),
-        demand_savings_kw: Math.round(demand_savings_kw * 10) / 10,
+        existing_kwh: Math.round(row.existingKwh),
+        proposed_kwh: Math.round(row.proposedKwh),
+        base_savings_kwh: Math.round(row.baseSavingsKwh),
+        sensor_savings_kwh: Math.round(row.sensorSavingsKwh),
+        total_savings_kwh: Math.round(row.totalSavingsKwh),
+        demand_savings_kw: Math.round(row.demandSavingsKw * 10) / 10,
       };
     },
   },
