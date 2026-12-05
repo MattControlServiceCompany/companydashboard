@@ -821,13 +821,20 @@ async function main() {
         clearTimeout(timer);
         jobTimes.push({ job: j.f, group: j.group, secs: Math.round((Date.now() - jt0) / 100) / 10 });
         const lines = out.trim().split(/\r?\n/);
-        const bad = lines.filter((l) => /FAIL|VIOLATION|FATAL|ERROR/i.test(l)).slice(0, 6);
+        // A test prints 'FAILURES:' then one '  - <check>' line per failed check; keep those detail lines too.
+        const bad = lines.filter((l) => /FAIL|VIOLATION|FATAL|ERROR/i.test(l) || /^\s+- /.test(l)).slice(0, 8);
         const tail = (bad.length ? bad : lines.slice(-3)).join(' | ').slice(0, 300);
         add(j.group, j.f, code === 0 ? 'PASS' : 'FAIL', code === 0 ? '' : 'exit ' + code + ' :: ' + tail);
         resolve();
       });
     });
-  await Promise.all(Array.from({ length: poolSize }, async () => { while (jobs.length) await runJob(jobs.shift()); }));
+  // Wall-clock timing tests run alone after the pool: under pool CPU load they miss their ms budget
+  // (2026-12-04: render-performance failed in 2 of 3 gates, passed alone every time).
+  const RUN_ALONE = ['test-equipment-matrix-render-performance.js'];
+  const aloneJobs = jobs.filter((j) => RUN_ALONE.includes(j.f));
+  const pooledJobs = jobs.filter((j) => !RUN_ALONE.includes(j.f));
+  await Promise.all(Array.from({ length: poolSize }, async () => { while (pooledJobs.length) await runJob(pooledJobs.shift()); }));
+  for (const j of aloneJobs) await runJob(j);
   POOL_GROUPS.forEach((g) => live[g] && liveLine(g));
 
   // ---- temp-leak guard: the run (gate + every test) must leave nothing in its own run folder under CH_TMP_ROOT ----
