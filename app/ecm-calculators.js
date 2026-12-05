@@ -466,7 +466,7 @@ const ECM_TEMPLATES = {
     name: 'VFD Savings',
     category: 'Motors & Drives',
     description:
-      'Adding a Variable Frequency Drive to a fan or pump motor. Savings come from the affinity law: power scales with speed cubed.',
+      'Adding a Variable Frequency Drive to a fan or pump motor. Savings come from the load factor with the VFD (the VFD workbook method), or from the affinity law (power scales with speed cubed) when chosen.',
     icon: '⚡',
     inputs: [
       { id: 'hp', label: 'Motor Horsepower', unit: 'HP', type: 'number', default: 15, min: 0.5, max: 1000 },
@@ -504,10 +504,10 @@ const ECM_TEMPLATES = {
         unit: '',
         type: 'select',
         options: [
-          { value: 'affinity', label: 'Yes — Affinity Law (power ∝ speed³) — more accurate for fans/pumps' },
-          { value: 'linear', label: 'No — Linear load factor (matches Excel template)' },
+          { value: 'linear', label: 'No — Linear load factor (the VFD workbook method)' },
+          { value: 'affinity', label: 'Yes — Affinity Law (power ∝ speed³, no minimum static pressure)' },
         ],
-        default: 'affinity',
+        default: 'linear', // 2026-12-04: the VFD workbook method (Matt: site calcs 1:1 with the calcs-folder workbooks)
       },
     ],
     outputs: [
