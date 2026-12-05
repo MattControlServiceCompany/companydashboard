@@ -3297,6 +3297,63 @@ function emVerifyTypeByPoints(group) {
   if (hasSupplyFan && hasPoint(/cooling stage 1/) && hasZoneTemp && !hasPoint(/vvt mode/))
     return { category: provisional === 'rtu' ? 'rtu' : 'ahu', subtype: 'sz', rule: '12', confidence: 'strong' };
 
+  // 12b-12e and 11b: zone units found by their points. Only rows the name pass left as other, or filed as a room monitor
+  // (monitoring), change: a type the name pass or the user chose is never replaced (an AHU or RTU heat pump with an economizer and
+  // duct static pressure stays what it is typed). All four types below serve ONE space, so they are 'fcu' or 'heater', never 'ahu':
+  // a zone unit typed 'ahu' would be audited against central air handler sequences and sized as a central fan.
+  var _unplaced = provisional === 'other' || provisional === 'monitoring';
+  if (_unplaced && hasSupplyFan && hasZoneTemp) {
+    var zuHeatValve = hasPoint(/heating valve|heat valve|reheat valve|hw valve/);
+    var zuCoolValve = hasPoint(/cooling valve|chw valve|chilled water valve/);
+    var zuOaDamperOrMat = hasPoint(/economizer damper|outside air damper|oa damper|mixed\s*air temp/);
+    var zuDuctStatic = hasPointNonDiag(/duct.?static|supply.?duct.*sp\b|\bdsp\b/);
+    var zuDeckOrSource = hasPoint(/hot.?deck|cold.?deck|air source mode/);
+    // A speed COMMAND or reading is a variable-speed fan. The generic "Supply Fan VFD Disabled, Status Is On" alarm text and "Supply Fan High Speed"
+    // are not: a unit ventilator and a two-speed fan coil carry them, so hasVfdSignal is not used here.
+    var zuFanSpeedPoint = hasPointNonDiag(/fan.?speed|speed.?(command|cmd|feedback|signal|ref)|output frequency|motor current/);
+    var zuNoCentralSignal = !hasAirFlow && !zuDuctStatic && !zuDeckOrSource && !zuFanSpeedPoint;
+
+    // 12c. Unit ventilator: fan + outdoor air / economizer damper (or mixed air temperature) + heating valve + cooling valve + zone temp,
+    // no speed point, no refrigerant circuit, no hot/cold deck. The name rule files unit ventilators under 'fcu' (EM_EQUIP_TYPES).
+    if (zuOaDamperOrMat && zuHeatValve && zuCoolValve && !hasDxSignal && zuNoCentralSignal)
+      return { category: 'fcu', subtype: '', rule: '12c', confidence: 'strong' };
+
+    // 12b. Zone heat pump: fan + compressor + reversing valve + zone temp, no coil valve, no mixed air temperature, no economizer, no duct static.
+    // 'fcu' (a zone unit), NOT 'ahu': typed ahu it got fan speed command pricing and sized a central air handler fan.
+    if (
+      hasPoint(/\bcompressor\b/) &&
+      hasPoint(/reversing valve/) &&
+      !zuHeatValve &&
+      !zuCoolValve &&
+      !zuOaDamperOrMat &&
+      !zuDuctStatic &&
+      !zuDeckOrSource
+    )
+      return { category: 'fcu', subtype: '', rule: '12b', confidence: 'strong' };
+
+    // 12d. Fan coil unit: fan + heating valve + cooling valve + zone temp (four-pipe), or fan + heating valve + supply air temperature
+    // (heating-only fan coil, no cooling valve); no outdoor air damper, no refrigerant circuit, no speed point.
+    if (!zuOaDamperOrMat && !hasDxSignal && zuNoCentralSignal && zuHeatValve && (zuCoolValve || hasPoint(/supply air temp/)))
+      return { category: 'fcu', subtype: '', rule: '12d', confidence: 'strong' };
+
+    // 11b. Unit / cabinet / vestibule heater: fan + zone temp, a heating valve or heat enable or no valve at all, and no cooling valve,
+    // no outdoor air damper, no refrigerant circuit, no central-unit signal. (A heating valve with a supply air temperature is the heating-only fan coil above.)
+    if (!zuCoolValve && !zuOaDamperOrMat && !hasDxSignal && zuNoCentralSignal && !hasPoint(/cooling stage/))
+      return { category: 'heater', subtype: '', rule: '11b', confidence: 'strong' };
+  }
+  // 12e. Ductless split indoor unit: a unit enable + unit status + supply air temperature + zone temp (no fan point, no valve), or a BACnet
+  // start/stop + operating mode + fan speed command gateway (this gateway may also show an Air Source Mode point). The outdoor unit is the 'vrf' type (not scored); the indoor unit is 'fcu'.
+  if (
+    _unplaced &&
+    hasZoneTemp &&
+    !hasAirFlow &&
+    !hasPoint(/hot.?deck|cold.?deck|economizer damper|duct.?static/) &&
+    !hasPoint(/heating valve|cooling valve/) &&
+    ((hasPoint(/^unit enable/) && hasPoint(/^unit status/) && hasPoint(/supply air temp/) && !hasSupplyFan && !hasPoint(/air source mode/)) ||
+      (hasPoint(/start.?\/?.?stop/) && hasPoint(/operating mode/) && hasPoint(/fan speed/)))
+  )
+    return { category: 'fcu', subtype: '', rule: '12e', confidence: 'strong' };
+
   // ── Subtype rules (Rules 13-15 + Signal 1): only fire when category is 'ahu' or 'rtu' ──
   if (provisional === 'ahu' || provisional === 'rtu') {
     // 9018b1c6 Fix B: Case-insensitive lookup for "EI Active Zone" in pointValues.
@@ -15038,9 +15095,21 @@ function emClassifySpaceType(equipRow, flags) {
   if (EM_SPACE_TYPE_NEVER_CLASSIFY_CATS[category]) return null; // ahu/rtu never classify
   if (!EM_SPACE_TYPE_ZONE_TERMINAL_CATS[category]) return null; // zone-terminal only
   var label = _emSpaceTypeExtractLabel(equipRow.equipName);
+  if (label !== null) return _emClassifySpaceLabel(label);
+  // No separator. A fan coil unit is named by the room it serves ("Stair G115", "Restrooms G109"), so its whole name is the room label.
+  // VAV, fan-powered, dual-duct and zone terminals keep the separator rule: their bare name is an equipment tag.
+  if (category === 'fcu') {
+    var wholeName = String(equipRow.equipName || '').trim();
+    var byWholeName = wholeName ? _emClassifySpaceLabel(wholeName) : null;
+    if (byWholeName) return byWholeName;
+  }
   // A unit with no room label whose floor is the penthouse (the mechanical floor) serves the penthouse (2026-12-04: "FCU-1", floor "Penthouse").
-  if (label === null && /^\s*penthouse\s*$/i.test(String(equipRow.floor || ''))) return { spaceType: 'penthouse', source: 'floor', matchedLabel: String(equipRow.floor).trim() };
-  if (label === null) return null; // no separator -> unclassified
+  if (/^\s*penthouse\s*$/i.test(String(equipRow.floor || ''))) return { spaceType: 'penthouse', source: 'floor', matchedLabel: String(equipRow.floor).trim() };
+  return null; // no separator -> unclassified
+}
+
+/* The space type a room label names, or null. The one name rule, shared by the separator form and the fan coil whole-name form. */
+function _emClassifySpaceLabel(label) {
   // A utility-room pair such as "Electric/Water" names ONE room, so it passes the guard below.
   if (EM_SPACE_TYPE_UTILITY_PAIR_RE.test(label)) {
     return { spaceType: 'mech_elec', source: 'name', matchedLabel: label };
@@ -19619,9 +19688,11 @@ var EM_POINT_CATEGORIES = {
         /tube heater.?enable/i,
         /heater.?on.?off/i,
         /supply fan.?enable/i, // unit heater with a fan: "Supply Fan Enable" (with "Fan Status") is the unit enable
+        /\bheat\s+enable\b/i, // a heater enabled by a "Heat Enable" point (no "heater" word in the name)
       ],
       aliases: [
         'supply fan enable',
+        'heat enable',
         'heater enable',
         'heater status',
         'unit heater enable',

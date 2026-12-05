@@ -2613,6 +2613,9 @@ function _pricingSelectZoneSensorSku(needCO2, features) {
 // The room CO2 option of Recommended and Compliance holds only these rooms (Matt 2026-11-19). The zone gap groups and sequence counts of
 // buildCatalogRows carry how many of their zones are dense, so a priced row can be cut down to its dense share (_pricingDenseOptionalRows).
 var PRICING_DENSE_ROOM_CATS = { vav: true, fpb: true, ddvav: true, zone: true };
+// The equipment types that serve ONE space. A missing CO2 point on one of these is a wall CO2 sensor in the room (co2_zone); on any other type it is a duct sensor (co2_ahu).
+// The one list every CO2 key remap reads (buildCatalogRows, the optional-gap pass, the DCV hardware-readiness count). A fan coil unit serves one space: wall sensor.
+var PRICING_ZONE_CO2_CATS = ['vav', 'fpb', 'ddvav', 'zone', 'fcu'];
 function _pricingIsDenseZone(eq) {
   return !!(eq && PRICING_DENSE_ROOM_CATS[eq.category] && typeof emIsDenseOccupancyRoom === 'function' && emIsDenseOccupancyRoom(eq.name));
 }
@@ -2753,8 +2756,7 @@ function buildCatalogRows(projId, buildingNames) {
         // VAV/AHU units are missing co2, 0 CO2 hardware rows existed in any tier before this fix.
         var effectiveKey = pointKey;
         if (pointKey === 'co2') {
-          var zoneTypes = ['vav', 'fpb', 'ddvav', 'zone'];
-          effectiveKey = zoneTypes.indexOf(cat) !== -1 ? 'co2_zone' : 'co2_ahu';
+          effectiveKey = PRICING_ZONE_CO2_CATS.indexOf(cat) !== -1 ? 'co2_zone' : 'co2_ahu';
         }
         var mapEntry = PRICE_POINT_MAP[effectiveKey];
         if (!mapEntry) return; // no mapping → skip
@@ -3148,8 +3150,7 @@ function buildCatalogRows(projId, buildingNames) {
         var blocking = SEQUENCE_BLOCKING_SENSORS[seqKey] || [];
         var needsHw = blocking.some(function (sk) {
           if (sk === 'co2_ahu' || sk === 'co2_zone') {
-            var zoneTypes = ['vav', 'fpb', 'ddvav', 'zone'];
-            var isZoneCat = zoneTypes.indexOf(eq.category) !== -1;
+            var isZoneCat = PRICING_ZONE_CO2_CATS.indexOf(eq.category) !== -1;
             if ((sk === 'co2_zone') !== isZoneCat) return false; // wrong category for this blocking key
             return !!eqMissing.co2;
           }
@@ -6122,8 +6123,7 @@ function buildOptionalPointRows(projId) {
         // return` guard was previously reached first, silently excluding every optional-co2 gap.
         var effectiveKey = pointKey;
         if (pointKey === 'co2') {
-          var zoneTypes = ['vav', 'fpb', 'ddvav', 'zone'];
-          effectiveKey = zoneTypes.indexOf(cat) !== -1 ? 'co2_zone' : 'co2_ahu';
+          effectiveKey = PRICING_ZONE_CO2_CATS.indexOf(cat) !== -1 ? 'co2_zone' : 'co2_ahu';
         }
         var mapEntry = PRICE_POINT_MAP[effectiveKey];
         if (!mapEntry) return; // unmapped — EXCLUDED, no catalogued hardware (spec §5)
