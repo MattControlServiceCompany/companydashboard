@@ -17316,6 +17316,7 @@ function a36AuditableRows(rows) {
   //   - "Electric Meter*" (power monitoring programs)
   //   - Exterior lighting programs (soffit uplights etc.)
   //   - "Sewage Ejector Pump" (plumbing, not HVAC)
+  //   - "Energy Dashboard" (a calculation row of chilled water kW and cost points; its points read as a chilled water plant, emPlantCategory)
   //
   // NOTE: Return Duct / Supply Duct sub-patterns were removed from this regex.
   //   In Client D data, duct rows share equipName with their parent AHU and differ only
@@ -17326,7 +17327,7 @@ function a36AuditableRows(rows) {
   //   this filter runs (see _emReclassifyRow below) rather than excluded, so that they
   //   appear under the Heater category in compliance output.
   var _NON_EQUIP_NAME_RE =
-    /^Weather\s*$|Environmental Index|Generator Monitoring|^Fire Pump\b|Domestic Water Booster|\bElectric Meter\b|Exterior.*(?:Light|Uplight)|Soffit.*(?:Light|Uplight)|Sewage Ejector/i;
+    /^Weather\s*$|Environmental Index|Generator Monitoring|^Fire Pump\b|Domestic Water Booster|\bElectric Meter\b|Exterior.*(?:Light|Uplight)|Soffit.*(?:Light|Uplight)|Sewage Ejector|\bEnergy Dashboard\b/i;
   function _emIsNonEquipment(r) {
     var name = (r.equipName || '').trim();
     if (_NON_EQUIP_NAME_RE.test(name)) return true;

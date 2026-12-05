@@ -2858,6 +2858,11 @@ function emClassifyEquipType(equipTypeStr) {
   if (/gas monitor/i.test(key)) return 'monitoring';
   if (/outside air carbon dioxide/i.test(key)) return 'monitoring';
   if (/refrigerant monitor/i.test(key)) return 'monitoring';
+  // R9 (2026-12-05): siblings of the monitors above that the name pass left as other: a refrigerator monitor, a building static pressure
+  // sensor program, and the radio receivers of freeze-stat (low limit) switches. Sensors and alarms only, no equipment.
+  if (/refrigerator monitor/i.test(key)) return 'monitoring';
+  if (/building static pressure/i.test(key)) return 'monitoring';
+  if (/low limit receiver/i.test(key)) return 'monitoring';
   // Freezer / cooler / food-service monitoring
   if (/freezer monitor/i.test(key)) return 'monitoring';
   if (/cooler monitor/i.test(key)) return 'monitoring';
@@ -2912,6 +2917,8 @@ function emClassifyEquipType(equipTypeStr) {
   // ASU (Air Supply Unit) — context from Client D is hot water differential pressure monitors
   if (/^asu[-\s]?\d/i.test(key)) return 'monitoring'; // ASU-1, ASU-2, ASU-3 (standalone = monitors)
   if (/asu\s+\d+\s+hot water/i.test(key)) return 'plumbing'; // "ASU 12 Hot Water Differential Pressure"
+  // R3 (2026-12-05): DWH is a common typo of DHW (domestic hot water). Its points (a supply water temperature and alarms) are too few to type it.
+  if (/\bdwh\b/i.test(key)) return 'dhw';
   // HRU (Heat Recovery Unit) — energy recovery type
   if (/\bhru[-\s]?\d/i.test(key)) return 'ahu';
   // EXU (Exhaust Unit) — exhaust fan type
@@ -3285,9 +3292,17 @@ function emVerifyTypeByPoints(group) {
   )
     return { category: 'fcu', subtype: '', rule: '10', confidence: 'weak' };
 
+  // Rows the name pass left as other, or filed as a room monitor, are the only rows the point rules R1-R8, R10, 11b and 12b-12e re-type: a type the
+  // name pass or the user chose is never replaced.
+  var _unplaced = provisional === 'other' || provisional === 'monitoring';
+
   // 11. Tube/radiant heater: tube heater or unit heater points
   if (hasPoint(/tube heater (enable|status|amperage)/))
     return { category: 'heater', subtype: '', rule: '11', confidence: 'strong' };
+  // R10 (2026-12-05): radiant or baseboard heater enable / status / amperage points (a book drop radiant heater, a baseboard heater zone). The same point
+  // family as the tube heater above. Placed before rule 16, which filed these rows as room monitors (zone temp, no valve). Only unplaced rows change.
+  if (_unplaced && hasPoint(/(radiant|baseboard) heaters? [\d.-]* ?(enable|status|amperage)/))
+    return { category: 'heater', subtype: '', rule: 'R10', confidence: 'strong' };
   if (hasPoint(/unit heater (enable|status)/) && !hasTermFan)
     return { category: 'heater', subtype: '', rule: '11', confidence: 'strong' };
 
@@ -3301,7 +3316,6 @@ function emVerifyTypeByPoints(group) {
   // (monitoring), change: a type the name pass or the user chose is never replaced (an AHU or RTU heat pump with an economizer and
   // duct static pressure stays what it is typed). All four types below serve ONE space, so they are 'fcu' or 'heater', never 'ahu':
   // a zone unit typed 'ahu' would be audited against central air handler sequences and sized as a central fan.
-  var _unplaced = provisional === 'other' || provisional === 'monitoring';
   if (_unplaced && hasSupplyFan && hasZoneTemp) {
     var zuHeatValve = hasPoint(/heating valve|heat valve|reheat valve|hw valve/);
     var zuCoolValve = hasPoint(/cooling valve|chw valve|chilled water valve/);
@@ -3353,6 +3367,52 @@ function emVerifyTypeByPoints(group) {
       (hasPoint(/start.?\/?.?stop/) && hasPoint(/operating mode/) && hasPoint(/fan speed/)))
   )
     return { category: 'fcu', subtype: '', rule: '12e', confidence: 'strong' };
+
+  // Rules R1, R2, R4-R8 (2026-12-05): equipment and systems found by their points. Only rows the name pass left as other, or filed as a room monitor
+  // (monitoring), change (_unplaced). Each condition is a point signature taken from rows that were checked on real data; the near misses are in
+  // tools/test-em-class-rules-2026-12-05.js.
+  if (_unplaced) {
+    // R1. Dual-deck (multizone) air handler: hot deck temperature + cold deck temperature + supply fan, and no zone damper (a zone damper makes it rule 6).
+    // Typed 'ahu' with subtype 'mtz', the same result rule 13 gives an air handler typed 'ahu' by name with hot / cold deck points.
+    if (hasPoint(/hot.?deck temp/) && hasPoint(/cold.?deck temp/) && hasSupplyFan && !hasPoint(/zone damper/))
+      return { category: 'ahu', subtype: 'mtz', rule: 'R1', confidence: 'strong' };
+
+    // R2. VAV terminal that reports airflow and has no damper position point: air flow + air flow set point + air source mode + air source minimum + zone
+    // temp, no supply fan, no terminal fan, no refrigerant circuit, no drive. The air flow SET POINT keeps a lab air valve controller (hood flow feedback,
+    // an air source mode, but no airflow set point) out.
+    if (
+      hasAirFlow &&
+      hasPointNonDiag(/air.?flow set ?point/) &&
+      hasPoint(/air source mode/) &&
+      hasPoint(/air source minimum/) &&
+      hasZoneTemp &&
+      !hasSupplyFan &&
+      !hasTermFan &&
+      !hasDxSignal &&
+      !hasVfdSignal
+    )
+      return { category: 'vav', subtype: '', rule: 'R2', confidence: 'strong' };
+
+    // R4. Cooling tower system: a cooling tower fan point and a condenser water pump point.
+    if (hasPoint(/cooling tower \d* ?fan/) && hasPoint(/condenser water pump/))
+      return { category: 'ct', subtype: '', rule: 'R4', confidence: 'strong' };
+
+    // R5. Weather feed: a current temperature or wind speed and a forecast day. Not equipment.
+    if (hasPoint(/current (temperature|wind speed)/) && hasPoint(/forecast day \d/))
+      return { category: 'sensor', subtype: '', rule: 'R5', confidence: 'strong' };
+
+    // R6. Window shades or a daylight dimming calibration: a shades up / down point or a minimum dim level, no zone temp, no supply fan.
+    if (hasPoint(/shades? (up|down)|minimum dim level/) && !hasZoneTemp && !hasSupplyFan)
+      return { category: 'lighting', subtype: '', rule: 'R6', confidence: 'strong' };
+
+    // R7. Security system output point.
+    if (hasPoint(/security system output/)) return { category: 'security', subtype: '', rule: 'R7', confidence: 'strong' };
+
+    // R8. Emergency air distribution shutoff or shutdown: an emergency shutdown / shutoff point, no zone temp, no supply fan, ten points or fewer.
+    // Rule 0 does not take it because "Activated" is not one of its command words.
+    if (hasPoint(/emergency (air distribution )?(shutdown|shutoff)/) && !hasZoneTemp && !hasSupplyFan && ptKeys.length <= 10)
+      return { category: 'lifesafety', subtype: '', rule: 'R8', confidence: 'strong' };
+  }
 
   // ── Subtype rules (Rules 13-15 + Signal 1): only fire when category is 'ahu' or 'rtu' ──
   if (provisional === 'ahu' || provisional === 'rtu') {
