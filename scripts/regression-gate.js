@@ -158,6 +158,7 @@ function probeInPage() {
   const Q = {
     '2026Q1': ['2026-01', '2026-02', '2026-03'],
     '2026Q2': ['2026-04', '2026-05', '2026-06'],
+    '2026Q3': ['2026-07', '2026-08', '2026-09'],
   };
   const BAKER_BILLS = { 'bennett-art-building': 1, 'howard-hall': 1 };
   projects.forEach((p) => {
@@ -227,12 +228,78 @@ function probeInPage() {
           });
         }
       });
+      // Savings of each month of the Q map (recalculated, the sum of the building rollups). Contract projects only.
+      if (projHasContract(p.id)) {
+        Object.keys(Q).forEach((q) =>
+          Q[q].forEach((ym) => {
+            const has = bl.filter((b) => perB[b.id] && perB[b.id][ym] !== undefined);
+            if (has.length) put(ps + '.savings-month.' + ym, has.reduce((s, b) => s + perB[b.id][ym], 0));
+          }),
+        );
+      }
       (getPresentedRecords(p.id) || []).forEach((rec) => {
         put(ps + '.presented.' + rec.periodStart + '_' + rec.periodEnd + '.totalDollars', rec.totalDollars);
       });
       put(ps + '.presented.count', (getPresentedRecords(p.id) || []).length);
     } catch (e) {
       errs.push('savings: ' + e.message);
+    }
+    // Presented records, printed cells (2026-12-05, backlog 65171143): the figures of the presented document are frozen client figures.
+    // Per record: how many cells, the sum of the numeric cells, and the cell values of the CSC table and the quarterly targets by name.
+    // Then the printed baselines of the meter table and the building table against the live baseline (the rows of getMeterSavings and the
+    // baseline months of getMeterBaselineMonths, the same owners the report reads). A diff of 0 = the live baseline equals the printed one.
+    try {
+      const incl = p.inclMonths || {};
+      const costBasis = getProjectCostBasis(p.id);
+      const blList = getUDBldgs(p.id) || [];
+      (getPresentedRecords(p.id) || []).forEach((rec) => {
+        const rk = ps + '.presented.' + rec.periodStart + '_' + rec.periodEnd;
+        const cells = rec.printed || {};
+        const cellKeys = Object.keys(cells);
+        put(rk + '.printed.cells', cellKeys.length);
+        put(
+          rk + '.printed.numericSum',
+          cellKeys.reduce((s, k) => (typeof cells[k] === 'number' && isFinite(cells[k]) ? s + cells[k] : s), 0),
+        );
+        cellKeys
+          .filter((k) => /^(csc table|quarterly targets)\|/.test(k) && typeof cells[k] === 'number')
+          .forEach((k) => put(rk + '.printed.' + k.split('|').filter(Boolean).map(slug).join('.'), cells[k]));
+        const yms = presentedMonthRange(rec.periodStart, rec.periodEnd);
+        let liveTotCost = 0;
+        let hasTotCost = false;
+        blList.forEach((b) => {
+          const meters = (b.meters || []).filter((m) => !isBaselineExcluded(p.id, m.id));
+          const perComm = {};
+          meters.forEach((m) => (perComm[m.commodity] = (perComm[m.commodity] || 0) + 1));
+          let cost = 0;
+          meters.forEach((m) => {
+            const bills = (m.bills || []).slice().sort((x, y) => (x.start || '').localeCompare(y.start || ''));
+            const rows = getMeterSavings(m, bills, incl, p.id, b.id).rows.filter((r) => yms.indexOf(r.ym) >= 0 && !r.weatherMissing);
+            const bm = getMeterBaselineMonths(m, bills, incl, costBasis, getWeatherForBuilding(p.id, b.id).byYm);
+            if (m.commodity === 'Electric' || m.commodity === 'Gas' || m.commodity === 'Propane') {
+              rows.forEach((r) => {
+                const v = bm && bm.byMo[parseInt(r.ym.slice(5, 7), 10) - 1];
+                cost += v ? v.cost : 0;
+              });
+            }
+            const pre = 'meter table|' + b.id + '|' + m.commodity + '|Total|';
+            if (perComm[m.commodity] !== 1 || typeof cells[pre + 'baseline'] !== 'number') return;
+            const vk = rk + '.baseline-vs-printed.' + slug(b.name) + '.' + slug(m.commodity);
+            put(vk + '.units', rows.reduce((s, r) => s + (r.expUsage || 0), 0) - cells[pre + 'baseline']);
+            if (typeof cells[pre + 'bl_kw'] === 'number') put(vk + '.kw', rows.reduce((s, r) => s + (r.blExpKW || 0), 0) - cells[pre + 'bl_kw']);
+          });
+          const pc = cells['building table|' + b.id + '|||baseline_cost'];
+          if (typeof pc === 'number') {
+            put(rk + '.baseline-vs-printed.' + slug(b.name) + '.cost', cost - pc);
+            liveTotCost += cost;
+            hasTotCost = true;
+          }
+        });
+        const ptc = cells['building table|Total Portfolio|||baseline_cost'];
+        if (hasTotCost && typeof ptc === 'number') put(rk + '.baseline-vs-printed.total.cost', liveTotCost - ptc);
+      });
+    } catch (e) {
+      errs.push('presented printed: ' + e.message);
     }
     // Equipment Matrix (rows after the app's own load + classification self-heal)
     try {
@@ -793,7 +860,8 @@ async function main() {
   const SLOW_FIRST = ['tools/gate-read-chain-correction.js', 'tools/test-physics-single-source.js', 'tools/test-matrix-sync-put-bodies.js', 'tools/test-no-grey-text.js', 'tools/test-fan-savings.js', 'tools/test-report-download-buttons.js', 'tools/test-pdf-view-after-reload.js', 'tools/test-bill-corrections-review.js', 'scripts/verify-report-reconciliation.js', 'tools/test-ocr-review-bar.js', 'test-estimate-workbook-export.js', 'test-auto-sync-remote-refresh.js', 'tools/test-report-header-overflow.js', 'test-equipment-matrix-render-performance.js', 'test-sync-golive-blockers.js', 'tools/gate-single-bill-flag-count.js', 'tools/gate-bill-flag-behavior.js']; // measured 2026-11-12, slowest first
   const jobs = staticGates
     .map((f) => ({ group: 'static-gates', f, ms: 600000 }))
-    .concat(reconcile ? [{ group: 'reconciliation', f: 'scripts/verify-report-reconciliation.js', ms: 600000 }] : [])
+    // The reconciliation job reads the gate seed (dataSrc), never the data file named in its own config (2026-12-05: that was a Downloads file).
+    .concat(reconcile ? [{ group: 'reconciliation', f: 'scripts/verify-report-reconciliation.js', ms: 600000, args: ['--data', dataSrc] }] : [])
     .concat(toRun.map((f) => ({ group: 'feature-tests', f, ms: 240000 })));
   const rank = (j) => (SLOW_FIRST.includes(j.f) ? SLOW_FIRST.indexOf(j.f) : SLOW_FIRST.length);
   jobs.sort((a, b) => rank(a) - rank(b));
@@ -807,9 +875,10 @@ async function main() {
   console.log('job pool: ' + poolSize + ' child processes at a time');
   const runJob = (j) =>
     new Promise((resolve) => {
-      const cp = require('child_process').spawn(process.execPath, ['--require', path.join(REPO_ROOT, 'tools', 'gate-cdn-cache.js'), j.f], {
+      const cp = require('child_process').spawn(process.execPath, ['--require', path.join(REPO_ROOT, 'tools', 'gate-cdn-cache.js'), j.f].concat(j.args || []), {
         cwd: REPO_ROOT,
-        env: Object.assign({}, process.env, { NODE_PATH: PW_MODULES, CH_CDN_CACHE: CDN_CACHE_DIR }),
+        // CH_GATE_DATA = the gate seed: every test that needs a real data file reads it from here, never from Downloads.
+        env: Object.assign({}, process.env, { NODE_PATH: PW_MODULES, CH_CDN_CACHE: CDN_CACHE_DIR, CH_GATE_DATA: dataSrc }),
         stdio: ['ignore', 'pipe', 'pipe'],
       });
       let out = '';

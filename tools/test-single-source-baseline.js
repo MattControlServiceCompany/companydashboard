@@ -24,7 +24,6 @@
 const fs = require('fs');
 const path = require('path');
 const vm = require('vm');
-const os = require('os');
 
 const REPO = path.join(__dirname, '..');
 let passed = 0,
@@ -570,16 +569,12 @@ for (let i = 1; i < surfaceNames.length; i++) {
 }
 
 // ─── 2. Real backup (informational, NOT part of the committed pass/fail gate) ───────────────────
-function findLatestBackup() {
-  const dir = path.join(os.homedir(), 'Downloads');
-  if (!fs.existsSync(dir)) return null;
-  const files = fs.readdirSync(dir).filter((f) => /^CompanyHub-localdatafile-\d{8}\.json$/.test(f));
-  if (!files.length) return null;
-  files.sort();
-  return path.join(dir, files[files.length - 1]);
-}
-const backupPath = process.argv[2] || findLatestBackup();
-if (backupPath && fs.existsSync(backupPath)) {
+// The data file comes from the command line or from CH_GATE_DATA (the regression gate sets it to its seed). Never from a folder scan
+// (2026-12-05). A missing file is a FAIL, not a skip.
+const backupPath = process.argv[2] || process.env.CH_GATE_DATA;
+if (!backupPath || !fs.existsSync(backupPath)) {
+  assert(false, 'no data file: pass the path as the first argument or set CH_GATE_DATA (got ' + backupPath + ')');
+} else {
   console.log('\nUsing real backup (informational only): ' + backupPath);
   const data = JSON.parse(fs.readFileSync(backupPath, 'utf8'));
   const projId = 1781636180197; // Client C Schools
@@ -607,8 +602,6 @@ if (backupPath && fs.existsSync(backupPath)) {
   } else {
     console.log('\n(Woodland Spring Middle not found in this backup — skipping real-data section)');
   }
-} else {
-  console.log('\n(no local backup found — real-data section skipped, synthetic gate above is authoritative)');
 }
 
 console.log('\n=== Results: ' + passed + ' passed, ' + failed + ' failed ===');

@@ -21,7 +21,6 @@
 const fs = require('fs');
 const path = require('path');
 const vm = require('vm');
-const os = require('os');
 
 const REPO = path.join(__dirname, '..');
 let passed = 0,
@@ -550,18 +549,12 @@ console.log('--- 10. Heating Source (heatSrc) — Equipment Matrix heating-type 
 }
 
 // ─── Informational: real backup cross-check (Client C Schools / Client B Spring Middle) ───
-function findLatestBackup() {
-  const dl = path.join(os.homedir(), 'Downloads');
-  if (!fs.existsSync(dl)) return null;
-  const files = fs
-    .readdirSync(dl)
-    .filter((f) => /^CompanyHub-localdatafile-\d{8}\.json$/.test(f))
-    .sort();
-  return files.length ? path.join(dl, files[files.length - 1]) : null;
-}
-
-const backupPath = process.argv[2] || findLatestBackup();
-if (backupPath && fs.existsSync(backupPath)) {
+// The data file comes from the command line or from CH_GATE_DATA (the regression gate sets it to its seed). Never from a folder scan
+// (2026-12-05). A missing file is a FAIL, not a skip.
+const backupPath = process.argv[2] || process.env.CH_GATE_DATA;
+if (!backupPath || !fs.existsSync(backupPath)) {
+  assert(false, 'no data file: pass the path as the first argument or set CH_GATE_DATA (got ' + backupPath + ')');
+} else {
   console.log('\n--- 5. Real backup cross-check: Spring Hill Schools / Woodland Spring Middle ---');
   console.log('Using backup: ' + backupPath);
   const raw = JSON.parse(fs.readFileSync(backupPath, 'utf8'));
@@ -629,8 +622,6 @@ if (backupPath && fs.existsSync(backupPath)) {
   } else {
     console.log('  (Spring Hill Schools project not found in this backup — skipping)');
   }
-} else {
-  console.log('\n--- 5. Real backup cross-check: SKIPPED (no local backup found) ---');
 }
 
 console.log('\n=== Results: ' + passed + ' passed, ' + failed + ' failed ===');

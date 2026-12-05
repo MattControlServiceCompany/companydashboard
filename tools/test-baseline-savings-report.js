@@ -31,7 +31,6 @@
 const fs = require('fs');
 const path = require('path');
 const vm = require('vm');
-const os = require('os');
 
 const REPO = path.join(__dirname, '..');
 let passed = 0,
@@ -48,18 +47,12 @@ function assert(cond, msg) {
 const near = (a, b, tol) => Math.abs(a - b) <= tol;
 
 // ─── Backup ────────────────────────────────────────────────────────────────────
-function findLatestBackup() {
-  const dir = path.join(os.homedir(), 'Downloads');
-  if (!fs.existsSync(dir)) return null;
-  const files = fs.readdirSync(dir).filter((f) => /^CompanyHub-localdatafile-\d{8}\.json$/.test(f));
-  if (!files.length) return null;
-  files.sort();
-  return path.join(dir, files[files.length - 1]);
-}
-const backupPath = process.argv[2] || findLatestBackup();
+// The data file comes from the command line or from CH_GATE_DATA (the regression gate sets it to its seed). Never from a folder scan
+// (2026-12-05: a Downloads scan made the result depend on the newest file of the day). A missing file is a FAIL, not a skip.
+const backupPath = process.argv[2] || process.env.CH_GATE_DATA;
 if (!backupPath || !fs.existsSync(backupPath)) {
-  console.log('=== Baseline & Savings report gate: SKIPPED (no local backup found) ===');
-  process.exit(0);
+  console.log('FAIL: no data file. Pass the path as the first argument or set CH_GATE_DATA. Got: ' + backupPath);
+  process.exit(1);
 }
 console.log('Using backup: ' + backupPath);
 const backup = JSON.parse(fs.readFileSync(backupPath, 'utf8'));

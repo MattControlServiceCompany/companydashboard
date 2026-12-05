@@ -1698,3 +1698,8 @@ No timer, no env var, no host change. No scoring formula, weight, savings method
 - The import takes a WebCTRL trend CSV (one-point file with the path on line 1, or the combined file) or the trend zip. Building and equipment come from the file (`btDeriveTrendIdentity`, app/bas-trends.js): Equipment Matrix match first, then the path. The user can change both before Import.
 - A zip is read with JSZip, loaded on demand from the CDN through `chLoadLib('jszip')` (integrity hash). With no network the zip import fails; a CSV import still works.
 - A zip with several units imports the unit with the most points; the note names the others.
+
+## Regression gate data source (2026-12-05)
+- Every gate job runs with env `CH_GATE_DATA` = the gate seed (oracle._input.backupFile). Tests that need a real data file read argv[2] or `CH_GATE_DATA`; a missing file fails. No test reads Downloads.
+- The reconciliation job gets `--data <seed>`.
+- New probe keys: `savings.2026Q3.*`, `savings-month.<ym>`, `presented.<start>_<end>.printed.*` and `presented.<start>_<end>.baseline-vs-printed.*` (live baseline minus printed; 0 = equal).
