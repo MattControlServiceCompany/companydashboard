@@ -33,7 +33,7 @@
 
 var MS_CASES = ['low', 'likely', 'high'];
 var MS_ELECTRIC_USES = ['fan', 'cool', 'heatEl', 'pumpHw', 'pumpChw', 'lightInt', 'lightExt'];
-var MS_WEATHER_CITY = 4; // city id of app/data/bas-weather-bins.js (the default city of the BAS Savings Calc): the typical year of every estimate
+var MS_WEATHER_CITY = 4; // THE ONE owner of the default city id of app/data/bas-weather-bins.js: the typical year of every estimate (measure savings, proposal estimates) and the default city of the BAS Savings Calc (app/calculators.js)
 var MS_CFM_PER_TON = 400; // supply cfm per ton of cooling: the standard design rule of thumb (ASHRAE / ACCA)
 var MS_SQFT_PER_TON = 300; // the BAS Savings Calc rule (app/calculators.js, max cooling tons = sqft / 300)
 var MS_OA_CFM_PER_SQFT = 0.1; // the BAS Savings Calc rule (outside air cfm = sqft x 0.1)

@@ -79,6 +79,7 @@ const CALC = REPO + '/app/calculators.js',
 const src = [
   fs.readFileSync(REPO + '/computations/physics.js', 'utf8'),
   fs.readFileSync(WEATHER, 'utf8'),
+  fs.readFileSync(REPO + '/computations/measure-savings.js', 'utf8').split('\n').filter((l) => /^var MS_WEATHER_CITY\b/.test(l)).join('\n'), // the default city owner
   loadConst(EM, 'EM_SP_DEFAULTS'),
   loadConst(UD, 'UNIT_TO_BASE'),
   loadConst(UD, 'UNIT_TO_BASE_BY_COMMODITY'),

@@ -49,6 +49,10 @@ function constSrc(file, name) {
   }
   throw new Error('unbalanced: ' + name);
 }
+// MS_WEATHER_CITY (the default city) is owned by computations/measure-savings.js; bcApplyToMeasure reads it
+function constSrcOwnerCity() {
+  return fs.readFileSync(REPO + '/computations/measure-savings.js', 'utf8').split('\n').filter((l) => /^var MS_WEATHER_CITY\b/.test(l)).join('\n');
+}
 const RATES = REPO + '/computations/rates.js',
   ES = REPO + '/app/energy-savings.js',
   CALC = REPO + '/app/calculators.js';
@@ -114,6 +118,7 @@ const code = [
     'svUpdateMsrRate',
     'svResetMsrRates',
   ].map((n) => fnSrc(ES, n)),
+  constSrcOwnerCity(),
   fnSrc(CALC, 'bcApplyToMeasure'),
   fnSrc(CALC, '_bcMeasureArrays'),
   constSrc(CALC, 'BAS_MO_DAYS'),

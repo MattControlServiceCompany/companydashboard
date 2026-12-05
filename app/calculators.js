@@ -4904,7 +4904,7 @@ function openBASCalc(projId) {
 
   const rSqft = _bcResolve('sqft', 0, auto?.sqft);
   const rHeatSrc = _bcResolve('heatSrc', 2, auto?.heatSrc);
-  const rCity = _bcResolve('city', 4, autoCity);
+  const rCity = _bcResolve('city', MS_WEATHER_CITY, autoCity);
   // Company-standard shipped defaults (occupied 70 heat / 74 cool, unoccupied cool 85, unoccupied
   // heat by heating source — see docs/dashboardlogic.md project_default_setpoint_standards): these
   // are placeholders shown only when no building/Set Points/Equipment Matrix data exists (flagged
@@ -5285,7 +5285,7 @@ function _bcDoCalc(projId) {
   const coolEff = _bcGv('bc-coolEff') || 0.86;
   const afue = _bcGv('bc-afue') || 0.8;
   const elecCOP = _bcGv('bc-elecCOP') || 1.0;
-  const cityIdx = parseInt(_bcGv('bc-city')) || 4;
+  const cityIdx = parseInt(_bcGv('bc-city')) || MS_WEATHER_CITY;
 
   const exCoolOcc = _bcGv('bc-exCoolOcc');
   const exCoolUnocc = _bcGv('bc-exCoolUnocc');
@@ -5807,7 +5807,7 @@ function bcSaveInputs(projId) {
     coolEff: _bcGv('bc-coolEff'),
     afue: _bcGv('bc-afue'),
     elecCOP: _bcGv('bc-elecCOP'),
-    city: parseInt(_bcGv('bc-city')) || 4,
+    city: parseInt(_bcGv('bc-city')) || MS_WEATHER_CITY,
     exCoolOcc: _bcGv('bc-exCoolOcc'),
     exCoolUnocc: _bcGv('bc-exCoolUnocc'),
     exHeatOcc: _bcGv('bc-exHeatOcc'),
@@ -5874,7 +5874,7 @@ function bcAddAsMeasure(projId) {
   const r = p._bcResults;
   const sd = getProjSavingsData(projId);
   const bldgs = typeof getUDBldgs === 'function' ? getUDBldgs(projId) : p.buildings || [];
-  const cityName = BAS_CITIES.find((c) => c.id === (p.basCalc?.city || 4))?.name || 'Unknown';
+  const cityName = BAS_CITIES.find((c) => c.id === (p.basCalc?.city || MS_WEATHER_CITY))?.name || 'Unknown';
   const arrays = _bcMeasureArrays(r);
   const m = {
     id: 'm' + Date.now(),
@@ -5910,7 +5910,7 @@ function bcApplyToMeasure(projId) {
   if (!ensureMeasureRates(m, projId, 'BAS apply')) return;
   Object.assign(m, _bcMeasureArrays(r));
   m.source = 'bas';
-  const cityName = BAS_CITIES.find((c) => c.id === (p.basCalc?.city || 4))?.name || 'Unknown';
+  const cityName = BAS_CITIES.find((c) => c.id === (p.basCalc?.city || MS_WEATHER_CITY))?.name || 'Unknown';
   if (!m.desc || m.desc.trim() === '') m.desc = 'BAS HVAC Optimization — ' + cityName;
   // The measure's own rates, the same rates the matrix prices it with (see solarApplyToMeasure).
   writeMeasureTotal(projId, m, calcMeasureDollars(m, measureRatesNow(projId, m)).total);

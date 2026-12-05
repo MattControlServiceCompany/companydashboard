@@ -4416,7 +4416,6 @@ function _pricingOptionalZoneCo2Summary(projId, estimate, rows, remainderRows) {
    Null when the section has no rooms.                                                                                                       */
 var PRICING_ZONE_CO2_ESTIMATE = {
   // ESTIMATING ASSUMPTIONS, not measured values (see the header). Change a value here and every output follows.
-  weatherCity: 4, // city id of app/data/bas-weather-bins.js (the default city of the BAS Savings Calc)
   areaWeight: { dense: 0.7, public: 1.0, staff: 0.5, study: 0.25, exempt: 0.15 }, // share of the floor area per zone unit, by emRoomUseClass
   denseRoom: { ra: 0.06, rp: 5, peoplePer1000ft2: 50 }, // cfm per ft2, cfm per person, people per 1,000 ft2 (62.1 style default of a meeting room)
   heatBalanceF: 55, // heating counts below this outdoor temperature
@@ -4496,7 +4495,7 @@ function _pricingZoneCo2SavingsEstimate(projId, optionalRows, estimate, totals) 
     var wsum = zones.reduce(function (s, eq) {
       return s + (K.areaWeight[emRoomUseClass(eq.name)] || 0);
     }, 0);
-    if (!use || !(use.sqft > 0) || !win || !oaCityBinWeather(weatherBins, K.weatherCity) || !elecRate || !gasRate || !(wsum > 0)) return out; // no data, no estimate
+    if (!use || !(use.sqft > 0) || !win || !oaCityBinWeather(weatherBins, MS_WEATHER_CITY) || !elecRate || !gasRate || !(wsum > 0)) return out; // no data, no estimate
     var d = K.denseRoom;
     var oaPerCfmDesign = d.ra + (d.rp * d.peoplePer1000ft2) / 1000; // cfm per ft2 at design occupancy
     var area = (use.sqft * K.areaWeight.dense) / wsum; // ft2 of one dense room
@@ -4516,7 +4515,7 @@ function _pricingZoneCo2SavingsEstimate(projId, optionalRows, estimate, totals) 
         afue: K.afue,
         cop: K.cop,
         weather: weatherBins,
-        city_id: K.weatherCity,
+        city_id: MS_WEATHER_CITY,
       });
       out.therms[k] = r.therms_saved * c.incremental * out.rooms;
       out.kwh[k] = r.cool_kwh_saved * c.incremental * out.rooms;
@@ -4548,7 +4547,7 @@ function _pricingZoneCo2SavingsEstimate(projId, optionalRows, estimate, totals) 
   total.rooms = buildings.reduce(function (s, b) {
     return s + b.rooms;
   }, 0);
-  var wc = typeof BAS_WEATHER_BINS !== 'undefined' && BAS_WEATHER_BINS.cities[K.weatherCity] ? BAS_WEATHER_BINS.cities[K.weatherCity].name : null;
+  var wc = typeof BAS_WEATHER_BINS !== 'undefined' && BAS_WEATHER_BINS.cities[MS_WEATHER_CITY] ? BAS_WEATHER_BINS.cities[MS_WEATHER_CITY].name : null;
   return {
     complete: rolled.complete,
     year: rolled.year,
@@ -4652,7 +4651,7 @@ function _pricingReheatFuel(zones, billHeatFuel) {
    fan model     fanBuildingUnitModels (fan-savings.js; the same units and defaults the Fan Savings template and getEndUse use), total electricity = the
                  bill year kWh; the fan base is capped by the building kWh less cooling and electric heating (the rule of _fanEndUse)
    cooling, heat hvacRuleOfThumbEnduse (app/calculators.js): the Rules of Thumb of the HVAC Load Estimate on the bill year totals
-   weather       the occupied window of the BAS zone schedules x the typical year of PRICING_ZONE_CO2_ESTIMATE.weatherCity (msOccupiedBins; the air handler CO2
+   weather       the occupied window of the BAS zone schedules x the typical year of MS_WEATHER_CITY (computations/measure-savings.js) (msOccupiedBins; the air handler CO2
                  measure runs the hourly model on the same city: weatherCity, heatTargetF, coolTargetF) */
 function _pricingMeasureBuilding(projId, name, use, ab) {
   var K = PRICING_ZONE_CO2_ESTIMATE;
@@ -4692,10 +4691,10 @@ function _pricingMeasureBuilding(projId, name, use, ab) {
     fanCapKwh: cap > 0 ? cap : null,
     base: { cool: eu.coolKwh, heatEl: reheat.fuel === 'electric' ? euReheat.heatKwh : eu.heatKwh, heatGas: reheat.fuel === 'gas' ? euReheat.heatGasTherms : eu.heatGasTherms },
     window: windowInfo,
-    bins: msOccupiedBins(BAS_WEATHER_BINS, K.weatherCity, win.start, win.stop),
+    bins: msOccupiedBins(BAS_WEATHER_BINS, MS_WEATHER_CITY, win.start, win.stop),
     heatTargetF: K.heatTargetF,
     coolTargetF: K.coolTargetF,
-    weatherCity: K.weatherCity,
+    weatherCity: MS_WEATHER_CITY,
   };
 }
 function _pricingOptionSavingsEstimate(projId, rows, estimate, totals, ctx) {

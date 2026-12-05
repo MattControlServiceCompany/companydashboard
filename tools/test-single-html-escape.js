@@ -189,7 +189,7 @@ for (const page of ['index.html', 'energy-department.html', 'ems-leads.html']) {
     EM_SP_DEFAULTS: { unocc: { hydronic: { heat: 55, cool: 85 }, electricReheat: { heat: 60, cool: 85 } } },
   };
   vm.createContext(bsb);
-  ['lib/formatting.js', 'computations/physics.js', 'app/calc-autofill.js', 'computations/end-use.js', 'app/calculators.js'].forEach((f) => {
+  ['lib/formatting.js', 'computations/physics.js', 'app/calc-autofill.js', 'computations/end-use.js', 'computations/measure-savings.js', 'app/calculators.js'].forEach((f) => {
     try {
       vm.runInContext(noCr(fs.readFileSync(path.join(REPO, f), 'utf8')).replace(/const\s+/g, 'var ').replace(/let\s+/g, 'var '), bsb, { filename: f });
     } catch (e) {
