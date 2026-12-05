@@ -69,13 +69,11 @@
 //   node scripts/verify-report-reconciliation.js --app-url <file:///...energy-department.html> \
 //     [--data <path to backup json>] [--proj <projId>] [--oracle <path to oracle json>] \
 //     [--label <string tag printed in the report header>]
-// Defaults (all overridable): data file + proj id + known-good oracle values are read from
-// AI/_context/reference/known-good-values/ at runtime -- NEVER hardcoded as literals in this
-// file (that folder is outside the git repo and is never committed/pushed; see
-// reference_known_good_values_no_git.md). This script itself is TRACKED by git and, by
-// construction, contains zero client dollar figures -- every expected value is loaded from that
-// external file at runtime, and the printed report only ever shows the app's OWN computed/
-// rendered numbers, not anything pasted in from a spreadsheet.
+// 2026-12-05: --data is required (the gate passes its seed). No oracle file is read any more: every
+// check compares two numbers the app produces NOW from the same data (a rendered figure against the
+// owner function that computes it), so a check can fail on the seed. The audit project and the energy
+// report project are chosen from the data by a rule (see pickProjects); a check with no eligible
+// project FAILS.
 //
 // Exit code: 0 = clean pass, 1 = ANY (a)/(b)/(c) violation or harness error (gates a deploy).
 
@@ -126,30 +124,15 @@ function parseArgs(argv) {
 }
 const args = parseArgs(process.argv.slice(2));
 
-const DEFAULT_ORACLE = path.join(
-  process.env.CH_CONTEXT_DIR || path.join(require('os').homedir(), 'AI', '_context'),
-  'reference',
-  'known-good-values',
-  'joco-harness-config.json',
-);
-const ORACLE_PATH = args.oracle || DEFAULT_ORACLE;
-if (!fs.existsSync(ORACLE_PATH)) {
-  console.error('FATAL: oracle config not found at', ORACLE_PATH);
-  console.error('This file lives outside the git repo (known-good-values/) and is never committed.');
-  process.exit(1);
-}
-const ORACLE = JSON.parse(fs.readFileSync(ORACLE_PATH, 'utf8'));
-
 const APP_URL = args['app-url'] || 'file:///' + REPO_ROOT.replace(/\\/g, '/') + '/energy-department.html';
-const DATA_FILE = args.data || ORACLE.dataFile;
-const PROJ_HINT = args.proj || ORACLE.projId;
+const DATA_FILE = args.data;
 const LABEL = args.label || APP_URL;
 
 console.log('REPO_ROOT resolved to: ' + REPO_ROOT);
 console.log('APP_URL: ' + APP_URL);
 
 if (!DATA_FILE || !fs.existsSync(DATA_FILE)) {
-  console.error('FATAL: data file not found:', DATA_FILE);
+  console.error('FATAL: --data <backup json> is required and must exist:', DATA_FILE);
   process.exit(1);
 }
 
@@ -167,7 +150,12 @@ const REGISTRY = [
       const c = b.coverStats;
       const pass = c['Buildings Assessed'] === b.totalBuildings && c['Equipment Units Audited'] === b.totalEquip + b.totalLighting &&
         !('Devices to Install' in c) && !('Sequences to Program' in c);
-      return { pass, expected: { buildings: b.totalBuildings, units: b.totalEquip + b.totalLighting, pricedCards: 'none' }, actual: c };
+      return {
+        pass,
+        expected: { buildings: b.totalBuildings, units: b.totalEquip + b.totalLighting, pricedCards: 'none' },
+        actual: c,
+        compared: 'cover Buildings Assessed ' + c['Buildings Assessed'] + ' vs data ' + b.totalBuildings + '; cover Equipment Units Audited ' + c['Equipment Units Audited'] + ' vs data ' + (b.totalEquip + b.totalLighting),
+      };
     },
   },
   {
@@ -196,6 +184,7 @@ const REGISTRY = [
       const missing = b.recommendedSeqKeys.filter((k) => !b.namedSeqKeysInRender.includes(k));
       return {
         pass: missing.length === 0,
+        compared: 'Recommended-tier categories ' + b.recommendedSeqKeys.length + ' vs those named in term or Future Work ' + (b.recommendedSeqKeys.length - missing.length),
         expected:
           'all ' +
           b.recommendedSeqKeys.length +
@@ -225,6 +214,7 @@ const REGISTRY = [
       const pass = !b.proposalHasFutureWorkHeading && !b.proposalHasFutureWorkCategoryLine;
       return {
         pass,
+        compared: 'Future Work headings/category lines found ' + ((b.proposalHasFutureWorkHeading ? 1 : 0) + (b.proposalHasFutureWorkCategoryLine ? 1 : 0)) + ' vs allowed 0',
         expected: 'no "Future Work" heading and no category line anywhere in the schedule/vision sections',
         actual: {
           headingPresent: b.proposalHasFutureWorkHeading,
@@ -234,43 +224,86 @@ const REGISTRY = [
     },
   },
   {
-    // 2026-09-10 (Q2 report fix, punch-list item 2, Matt live review): the CSC letterhead (hero
-    // logo + wave footer) locked to the energy-department quarterly/annual report's FIRST 2
-    // PHYSICAL PAGES ONLY (Board Executive Summary + Cover) -- see report-engine.js rptPage()'s
-    // `letterhead` option comment. Deploy-blocking so this can't silently drift or re-spread to
-    // every page again (encode-standards-as-gates).
-    id: 'letterhead-scoped-to-pages-1-2',
+    // 2026-09-10 the rule was: logo + wave on pages 1-2 only. Since v2026.11.06.242 (rptPage `_waveAll`,
+    // report-engine.js) the energy report shows the wave on EVERY page and the logo only on hero (cover)
+    // pages. This check was skipped on the old test data, so the old rule was never compared with the
+    // app. 2026-12-05: it now runs on a project with Utility Data buildings and tests the current rule.
+    id: 'letterhead-logo-on-cover-wave-on-every-page',
     doc: 'Energy department quarterly/annual report (generateReportHTML, all sections ON)',
     checkType: 'letterhead',
-    site: 'report-engine.js rptPage() letterhead option (2026-09-10)',
-    predicate:
-      '.rpt-page index 0 and index 1 each carry BOTH .csc-header-img AND .rpt-footer img[alt="CSC Footer"]; every .rpt-page at index >= 2 carries NEITHER',
+    site: 'report-engine.js rptPage() letterhead option / _waveAll',
+    predicate: 'every .rpt-page carries the CSC footer wave; .csc-header-img appears on a page exactly when it is a .rpt-cover (hero) page; at least one cover page',
     run(b) {
       const lh = b.letterhead;
-      if (lh && lh.skip) {
-        return { pass: true, expected: 'letterhead scoping (SKIPPED)', actual: lh.skipReason };
+      // No eligible energy report project is a FAIL (2026-12-05): "not applicable" is not a pass.
+      if (!lh || lh.noProject) {
+        return { pass: false, compared: 'no project with Utility Data buildings and a report in this data', expected: 'one eligible energy report project', actual: lh };
       }
-      if (!lh || !lh.perPage || !lh.perPage.length) {
-        return { pass: false, expected: 'letterhead page data present', actual: lh && lh.errors ? lh.errors : lh };
+      if (!lh.perPage || lh.perPage.length < 3) {
+        return { pass: false, compared: 'report pages generated ' + (lh.perPage ? lh.perPage.length : 0) + ' vs at least 3', expected: 'at least 3 pages', actual: lh.errors || lh };
       }
       const bad = [];
       lh.perPage.forEach((p) => {
-        const shouldHaveLetterhead = p.index === 0 || p.index === 1;
-        if (shouldHaveLetterhead && (!p.hasLogo || !p.hasWave)) {
-          bad.push(Object.assign({ reason: 'page 1-2 missing required logo/wave' }, p));
-        } else if (!shouldHaveLetterhead && (p.hasLogo || p.hasWave)) {
-          bad.push(Object.assign({ reason: 'page 3+ has unexpected logo/wave' }, p));
-        }
+        if (!p.hasWave) bad.push(Object.assign({ reason: 'page has no footer wave' }, p));
+        if (p.hasLogo !== p.isCover) bad.push(Object.assign({ reason: 'logo present only on cover pages expected' }, p));
       });
+      const covers = lh.perPage.filter((p) => p.isCover).length;
+      const withLogo = lh.perPage.filter((p) => p.hasLogo).length;
+      const withWave = lh.perPage.filter((p) => p.hasWave).length;
+      if (covers < 1) bad.push({ reason: 'no cover page found' });
       return {
         pass: bad.length === 0,
-        expected:
-          'pages 0-1 have logo+wave, pages 2..' +
-          (lh.pageCount - 1) +
-          ' have neither (' +
-          lh.pageCount +
-          ' total pages)',
-        actual: bad.length === 0 ? 'all ' + lh.pageCount + ' pages correctly scoped' : bad,
+        compared: 'pages with wave ' + withWave + ' vs pages ' + lh.pageCount + '; pages with logo ' + withLogo + ' vs cover pages ' + covers,
+        expected: 'wave on all pages, logo only on cover pages',
+        actual: bad,
+      };
+    },
+  },
+  {
+    // 2026-12-05: replaces the informational oracle sanity numbers. The audit's composite / sensor
+    // coverage / sequence readiness come from collectASHRAE36Data; the same scores come from the
+    // public owner a36ComputeScores. Both must agree for the portfolio and for every building.
+    id: 'audit-scores-match-score-owner',
+    doc: 'Audit report scores (collectASHRAE36Data vs a36ComputeScores)',
+    checkType: 'a',
+    site: 'report-engine.js collectASHRAE36Data portfolio / a36ComputeScores',
+    predicate: 'portfolio composite, pointPct, seqPct and the per-building composite equal a36ComputeScores',
+    run(b) {
+      const o = b.scoresOwner;
+      if (!o) return { pass: false, compared: 'a36ComputeScores returned null', expected: 'scores', actual: null };
+      const diffs = [];
+      ['composite', 'pointPct', 'seqPct'].forEach((k) => {
+        if (b.portfolioScores[k] !== o.portfolio[k]) diffs.push(k + ' ' + b.portfolioScores[k] + ' vs ' + o.portfolio[k]);
+      });
+      b.buildingScores.forEach((x) => {
+        const ownerComposite = o.perBuildingComposite[x.name];
+        if (ownerComposite !== x.composite) diffs.push('building ' + x.name + ' ' + x.composite + ' vs ' + ownerComposite);
+      });
+      if (b.buildingScores.length !== o.buildingCount) diffs.push('building count ' + b.buildingScores.length + ' vs ' + o.buildingCount);
+      return {
+        pass: diffs.length === 0,
+        compared:
+          'portfolio composite/sensor/sequence ' + b.portfolioScores.composite + '/' + b.portfolioScores.pointPct + '/' + b.portfolioScores.seqPct +
+          ' vs owner ' + o.portfolio.composite + '/' + o.portfolio.pointPct + '/' + o.portfolio.seqPct +
+          '; buildings ' + b.buildingScores.length + ' vs owner ' + o.buildingCount,
+        expected: 'no differences',
+        actual: diffs,
+      };
+    },
+  },
+  {
+    id: 'timeline-phases-equal-term-plus-future',
+    doc: 'Service Proposal timeline (_pricingProposalTermAndFuture)',
+    checkType: 'a',
+    site: 'pricing-estimator.js _pricingProposalTermAndFuture',
+    predicate: 'timeline phases = term phases + future phases, and there is at least one phase',
+    run(b) {
+      const sum = b.termPhaseCount + b.futurePhaseCount;
+      return {
+        pass: b.tlPhaseCount !== null && b.tlPhaseCount > 0 && b.tlPhaseCount === sum,
+        compared: 'timeline phases ' + b.tlPhaseCount + ' vs term ' + b.termPhaseCount + ' + future ' + b.futurePhaseCount + ' = ' + sum,
+        expected: 'equal and > 0',
+        actual: { tl: b.tlPhaseCount, term: b.termPhaseCount, future: b.futurePhaseCount },
       };
     },
   },
@@ -321,28 +354,18 @@ async function gatherPageData(page, projId) {
       out.pointPct = data.portfolio.pointPct;
       out.seqPct = data.portfolio.seqPct;
 
-      // bucket-A (independent point-normalization tally, matches b1-oracle-measure.js method)
-      let bucketA = 0;
-      if (typeof emLoadMatrix === 'function' && typeof emNormalizePointInner === 'function') {
-        const matData = emLoadMatrix(projId);
-        (matData.rows || []).forEach((row) => {
-          const pr = row.pointsRaw || {};
-          Object.keys(pr).forEach((rn) => {
-            let m = null;
-            try {
-              m = emNormalizePointInner(rn, row.category);
-            } catch (e) {}
-            if (
-              m &&
-              m.auditRelevant === true &&
-              m.categoryKey &&
-              (m.matchTier === 1 || m.matchTier === 2 || m.matchTier === 3)
-            )
-              bucketA++;
-          });
-        });
-      }
-      out.bucketA = bucketA;
+      // Scores from the public owner (a36ComputeScores), compared with the ones collectASHRAE36Data returned.
+      const ownerScores = typeof a36ComputeScores === 'function' ? a36ComputeScores(projId) : null;
+      out.scoresOwner = ownerScores && {
+        portfolio: { composite: ownerScores.portfolio.composite, pointPct: ownerScores.portfolio.pointPct, seqPct: ownerScores.portfolio.seqPct },
+        buildingCount: Object.keys(ownerScores.perBuilding).length,
+        perBuildingComposite: Object.keys(ownerScores.perBuilding).reduce((acc, name) => {
+          acc[name] = ownerScores.perBuilding[name].composite;
+          return acc;
+        }, {}),
+      };
+      out.portfolioScores = { composite: data.portfolio.composite, pointPct: data.portfolio.pointPct, seqPct: data.portfolio.seqPct };
+      out.buildingScores = (data.buildings || []).map((bd) => ({ name: bd.name, composite: bd.composite }));
 
       // Timeline term/future split -- the SAME single derivation A-1 introduced
       const termFuture =
@@ -447,20 +470,10 @@ async function gatherLetterheadData(page, projId) {
       (typeof REPORT_SECTIONS !== 'undefined' ? REPORT_SECTIONS : []).forEach((s) => {
         sections[s.key] = true;
       });
-      // collectReportData() needs Utility Data buildings (getUDBldgs) -- a genuinely different
-      // data shape than the Equipment Matrix data the ASHRAE checks above use. The default Client D
-      // oracle fixture (joco-harness-config.json) was built for the ASHRAE registry entries and
-      // has zero Utility Data buildings, so generateReportHTML legitimately cannot run against
-      // it. That is not a letterhead defect -- SKIP (not fail) rather than false-failing the gate
-      // every time it runs against that fixture. Run with --data/--proj pointed at a project that
-      // HAS Utility Data buildings (e.g. Client A) to actually exercise this check.
+      // collectReportData() needs Utility Data buildings (getUDBldgs). The caller (pickProjects) picks a
+      // project that has them; a null result here is a failure, never a skip.
       const data = collectReportData(projId, null, null, 'quarterly');
-      if (!data) {
-        out.skip = true;
-        out.skipReason =
-          'collectReportData returned null for this project (no Utility Data buildings) -- not an energy-department report project';
-        return out;
-      }
+      if (!data) throw new Error('collectReportData returned null for the picked energy report project');
       const html = generateReportHTML(data, sections);
       const container = document.createElement('div');
       container.style.cssText = 'position:absolute;left:-99999px;top:0';
@@ -470,6 +483,7 @@ async function gatherLetterheadData(page, projId) {
       out.pageCount = rptPages.length;
       out.perPage = rptPages.map((pg, i) => ({
         index: i,
+        isCover: pg.classList.contains('rpt-cover'),
         hasLogo: !!pg.querySelector('.csc-header-img'),
         hasWave: !!pg.querySelector('.rpt-footer img[alt="CSC Footer"]'),
       }));
@@ -498,25 +512,7 @@ function printReport(label, results, bundle) {
   console.log('\n' + '='.repeat(100));
   console.log('RECONCILIATION GATE -- ' + label);
   console.log('='.repeat(100));
-  console.log(
-    'U (buildCatalogRows) sensors=' +
-      bundle.uSensorTotal +
-      ' sequences=' +
-      bundle.uSeqTotal +
-      ' | buildings=' +
-      bundle.totalBuildings +
-      ' equip=' +
-      bundle.totalEquip +
-      ' bucketA=' +
-      bundle.bucketA +
-      ' | timeline phases=' +
-      bundle.tlPhaseCount +
-      ' (term=' +
-      bundle.termPhaseCount +
-      ' future=' +
-      bundle.futurePhaseCount +
-      ')',
-  );
+  console.log('Audit project ' + bundle.auditProjId + ' (rule: most equipment); energy report project ' + bundle.energyProjId + ' (rule: most Utility Data buildings)');
   console.log('-'.repeat(100));
   let anyFail = false;
   results.forEach((r) => {
@@ -524,35 +520,51 @@ function printReport(label, results, bundle) {
     if (!r.pass) anyFail = true;
     console.log('[' + status + '] (' + r.checkType + ') ' + r.id + '  --  ' + r.doc);
     console.log('        site: ' + r.site);
-    console.log('        expected: ' + JSON.stringify(r.expected));
-    if (!r.pass || r.checkType === 'letterhead') console.log('        actual:   ' + JSON.stringify(r.actual));
+    console.log('        compared: ' + (r.compared || '(nothing recorded)'));
+    if (!r.pass) {
+      console.log('        expected: ' + JSON.stringify(r.expected));
+      console.log('        actual:   ' + JSON.stringify(r.actual));
+    }
   });
   console.log('-'.repeat(100));
 
-  // Oracle sanity comparison (informational for gauges -- not gated as (a)/(b)/(c), see header)
-  const oracleRows = [
-    ['sensors', bundle.uSensorTotal, ORACLE.oracles.sensors],
-    ['sequences', bundle.uSeqTotal, ORACLE.oracles.sequences],
-    ['buildings', bundle.totalBuildings, ORACLE.oracles.buildings],
-    ['equipment', bundle.totalEquip, ORACLE.oracles.equipment],
-    ['bucketA', bundle.bucketA, ORACLE.oracles.bucketA],
-    ['timelinePhases', bundle.tlPhaseCount, ORACLE.oracles.timelinePhases],
-    ['composite%', bundle.composite, ORACLE.oracles.compositePct],
-    ['sensorCoverage%', bundle.pointPct, ORACLE.oracles.sensorCoveragePct],
-    ['sequenceReadiness%', bundle.seqPct, ORACLE.oracles.sequenceReadinessPct],
-  ];
-  console.log('Oracle sanity check (known-good values, informational):');
-  oracleRows.forEach(([name, measured, expected]) => {
-    const match =
-      expected === undefined
-        ? 'no oracle'
-        : measured === expected
-          ? 'MATCH'
-          : 'DIFFERS (measured=' + measured + ' oracle=' + expected + ')';
-    console.log('  ' + name + ': ' + match);
-  });
   console.log('='.repeat(100) + '\n');
   return !anyFail;
+}
+
+// ── Project choice (2026-12-05): by rule from the data, never by client name ─────────────────
+// Audit checks use the project with the most audited equipment (collectASHRAE36Data not null).
+// Energy report checks use the project with the most Utility Data buildings whose collectReportData
+// is not null. Ties go to the lowest id. No eligible project returns null and the check FAILS.
+async function pickProjects(page) {
+  return page.evaluate(() => {
+    const projects = DB.get('en_projects', []);
+    const best = (scoreOf) => {
+      let pick = null;
+      projects.forEach((proj) => {
+        let score = 0;
+        try {
+          score = scoreOf(proj.id);
+        } catch (e) {
+          score = 0;
+        }
+        if (score > 0 && (!pick || score > pick.score || (score === pick.score && String(proj.id) < String(pick.id)))) {
+          pick = { id: proj.id, score };
+        }
+      });
+      return pick && pick.id;
+    };
+    return {
+      audit: best((id) => {
+        const data = collectASHRAE36Data(id);
+        return data ? data.portfolio.totalEquip + (data.portfolio.totalLighting || 0) : 0;
+      }),
+      energy: best((id) => {
+        const buildingCount = getUDBldgs(id).length;
+        return buildingCount && collectReportData(id, null, null, 'quarterly') ? buildingCount : 0;
+      }),
+    };
+  });
 }
 
 // ── Main ─────────────────────────────────────────────────────────────────────────────────────
@@ -604,19 +616,11 @@ function printReport(label, results, bundle) {
     }
     if (!ready) throw new Error('DB did not settle after restore within timeout');
 
-    const projId = await page.evaluate((hint) => {
-      const projects = typeof DB !== 'undefined' ? DB.get('en_projects', []) : [];
-      if (hint) {
-        const byId = projects.find((p) => String(p.id) === String(hint));
-        if (byId) return byId.id;
-      }
-      const joco = projects.find((p) => /joco|johnson\s*county/i.test(p.name || p.client || ''));
-      return joco ? joco.id : projects.length ? projects[0].id : null;
-    }, PROJ_HINT);
-    if (!projId) throw new Error('No project resolved after seeding');
-
-    const bundle = await gatherPageData(page, projId);
-    const letterhead = await gatherLetterheadData(page, projId);
+    const picked = await pickProjects(page);
+    const bundle = picked.audit ? await gatherPageData(page, picked.audit) : { errors: [], noAuditProject: true };
+    bundle.auditProjId = picked.audit;
+    bundle.energyProjId = picked.energy;
+    const letterhead = picked.energy ? await gatherLetterheadData(page, picked.energy) : { noProject: true, errors: [] };
     bundle.letterhead = letterhead;
     const harnessErrors = (bundle.errors || []).concat(letterhead.errors || []);
     if (harnessErrors.length) {
