@@ -11,12 +11,15 @@
 // Picture list for the Detailed Audit Report: en_audit_<pid>.pictureMap = [{ file, building, equipName, page, cited }], imported
 // from a CSV (columns file, library, equipment_or_program, page_shown, cited_in_audit, disposition). The picture files stay on disk;
 // the report picks them from a folder the user chooses when the report is made.
+// Control sequences for the Detailed Audit Report System Descriptions: en_auditseq_<pid> (own key), imported from a CSV on this tab.
+// The mapping and the merge live in app/audit-sequences.js (AuditSequences); this file only picks the file, shows the preview and writes the record.
 // Cost and savings link through measureId to the existing measures; no energy math here.
 
 var FA_STATUSES = ['Open', 'Planned', 'Done', 'Dismissed'];
 var FA_ISSUE_TYPES = ['Energy Services', 'Optimization', 'Deficiency'];
 var FA_EDIT_FIELDS = ['status', 'notes', 'cost', 'hours', 'picture', 'pictureLink', 'how', 'change', 'measureId'];
 var _faView = 'coverage';
+var _faSeqPending = null; // { pid, fileName, csvRows } of the control sequence file chosen and not imported yet
 
 function faLoad(pid) {
   var d = sget('en_audit_' + pid, null);
@@ -249,6 +252,107 @@ function faImportPictureList(pid, input, after) {
   reader.readAsText(file);
 }
 
+// Control sequence CSV: choose the file -> preview per library -> Import writes en_auditseq_<pid> (the one owner of the mapping is AuditSequences).
+function faSeqChooseFile(pid, input) {
+  var file = input && input.files && input.files[0];
+  if (!file) return;
+  input.value = '';
+  var reader = new FileReader();
+  reader.onload = function () {
+    var parsed = AuditSequences.readSequenceRows(reader.result);
+    if (parsed.error) {
+      _faSeqPending = null;
+      faRender(pid);
+      return showToast(parsed.error, 'error');
+    }
+    _faSeqPending = { pid: pid, fileName: file.name || 'control sequences', csvRows: parsed.csvRows };
+    faRender(pid);
+  };
+  reader.readAsText(file);
+}
+
+function faSeqCancel(pid) {
+  _faSeqPending = null;
+  faRender(pid);
+}
+
+function faSeqImport(pid) {
+  if (!_faSeqPending || _faSeqPending.pid !== pid) return;
+  var existing = sget(AuditSequences.KEY_PREFIX + pid, null); // read now, so a change made by the other user since the preview is kept
+  var built;
+  try {
+    built = AuditSequences.buildRecord(_faSeqPending.csvRows, existing, new Date().toISOString());
+  } catch (e) {
+    return showToast('Control sequences not imported: ' + e.message, 'error');
+  }
+  Promise.resolve(sset(AuditSequences.KEY_PREFIX + pid, built.record)).then(
+    function () {
+      _faSeqPending = null;
+      faRender(pid);
+      showToast('Control sequences imported: ' + built.rowsWritten + ' rows stored', 'success');
+    },
+    function () {
+      showToast('Control sequences not imported: the record could not be saved', 'error');
+    }
+  );
+}
+
+// The line beside the button: what is stored now.
+function _faSeqStored(pid) {
+  var record = sget(AuditSequences.KEY_PREFIX + pid, null);
+  var rows = record && Array.isArray(record.rows) ? record.rows : [];
+  if (!rows.length) return 'No control sequences stored';
+  var libraries = {};
+  rows.forEach(function (row) {
+    libraries[row.library] = true;
+  });
+  return rows.length + ' control sequence rows stored for ' + Object.keys(libraries).length + ' libraries';
+}
+
+function _faSeqPreview(pid) {
+  var pending = _faSeqPending;
+  if (!pending || pending.pid !== pid) return '';
+  var preview = AuditSequences.preview(pending.csvRows, sget(AuditSequences.KEY_PREFIX + pid, null));
+  var totals = { csvRows: 0, rowsKept: 0, rowsDropped: 0, replacedRows: 0, lostSettings: 0 };
+  var bodyRows = preview.libraries
+    .map(function (item) {
+      Object.keys(totals).forEach(function (key) {
+        totals[key] += item[key];
+      });
+      var problems = item.unmappedIds.concat(
+        item.badStatuses.map(function (status) {
+          return 'status "' + status + '"';
+        })
+      );
+      return (
+        '<tr><td>' + _escHtml(item.library || '(no library name)') + '</td><td class="fa-num">' + item.csvRows + '</td><td class="fa-num">' + item.rowsKept +
+        '</td><td class="fa-num">' + item.rowsDropped + '</td><td>' + (problems.length ? _escHtml(problems.join(', ')) : 'None') +
+        '</td><td class="fa-num">' + item.replacedRows + '</td></tr>'
+      );
+    })
+    .join('');
+  var totalRow =
+    '<tr class="fa-total"><td>All libraries</td><td class="fa-num">' + totals.csvRows + '</td><td class="fa-num">' + totals.rowsKept + '</td><td class="fa-num">' +
+    totals.rowsDropped + '</td><td></td><td class="fa-num">' + totals.replacedRows + '</td></tr>';
+  var notes = '';
+  if (preview.blockers.length) {
+    notes += '<div class="fa-line">The import is blocked until these are fixed in the file: ' + _escHtml(preview.blockers.join(' ')) + '</div>';
+  }
+  if (totals.lostSettings) {
+    notes += '<div class="fa-line">Stored rows with a setpoint value or reset limits that have no matching row in the new file: ' + totals.lostSettings + '. Those values are lost. Matching rows keep theirs.</div>';
+  }
+  var pidAttr = _escHtml(pid);
+  return (
+    '<div class="fa-review fa-seq-preview"><div class="fa-line"><b>Control sequences: ' + _escHtml(pending.fileName) + '</b></div>' +
+    '<div class="fa-sub">Rows kept are stored. Rows dropped are options that are off or equipment the report does not describe. ' +
+    'The import replaces the stored rows of each library in the preview and leaves other libraries as they are.</div>' +
+    _faCovTable([['Library'], ['Rows in the file', 1], ['Rows kept', 1], ['Rows dropped', 1], ['Unmapped sequence ids'], ['Stored rows replaced', 1]], bodyRows, totalRow) +
+    notes +
+    '<div class="fa-bar"><button class="fa-btn" data-action="seq-import" data-pid="' + pidAttr + '"' + (preview.canImport ? '' : ' disabled') + '>Import</button>' +
+    '<button class="fa-btn" data-action="seq-cancel" data-pid="' + pidAttr + '">Cancel</button></div></div>'
+  );
+}
+
 function _faStatusChip(pid, f) {
   return (
     '<select class="fa-chip" aria-label="Status" data-pid="' +
@@ -291,6 +395,7 @@ function _faBindChange(body) {
     if (!t || !t.dataset) return;
     if (t.dataset.action === 'import') faImportFile(t.dataset.pid, t);
     else if (t.dataset.action === 'picture-list') faImportPictureList(t.dataset.pid, t);
+    else if (t.dataset.action === 'seq-file') faSeqChooseFile(t.dataset.pid, t);
     else if (t.dataset.field && t.dataset.id) faEdit(t.dataset.pid, t.dataset.id, t.dataset.field, t.value);
   });
   body.addEventListener('click', function (ev) {
@@ -298,6 +403,8 @@ function _faBindChange(body) {
     if (!t || !t.dataset) return;
     if (t.dataset.action === 'view') faSetView(t.dataset.pid, t.dataset.view);
     else if (t.dataset.action === 'add') faAdd(t.dataset.pid);
+    else if (t.dataset.action === 'seq-import') faSeqImport(t.dataset.pid);
+    else if (t.dataset.action === 'seq-cancel') faSeqCancel(t.dataset.pid);
     else if (t.dataset.action === 'shot-undo') faEvidenceUndo(t.dataset.pid, t.dataset.key);
     else if (t.dataset.action === 'shot-save') {
       var box = t.closest('.fa-shot');
@@ -424,6 +531,7 @@ var _faCss =
   '.fa-cols{display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:12px;margin-bottom:12px}' +
   '.fa-big{font-size:20px;font-weight:600}' +
   '.fa-empty{padding:24px;text-align:center}' +
+  '.fa-btn[disabled]{opacity:.5;cursor:not-allowed}' +
   '.fa-review{border:1px solid var(--border);border-radius:6px;padding:8px;margin-bottom:12px;font-size:12px}' +
   '.fa-tbl summary{cursor:pointer}' +
   '@media (max-width:700px){.fa-need{table-layout:fixed}.fa-need td{min-width:0}.fa-need th:nth-child(1){width:18%}.fa-need th:nth-child(2){width:11%}.fa-need th:nth-child(3){width:19%}.fa-need th:nth-child(4){width:20%}.fa-need th:nth-child(5){width:32%}.fa-need th{white-space:normal}}';
@@ -540,7 +648,11 @@ function faRender(pid, importResult) {
     _escHtml(pid) +
     '"></label><span class="fa-sub">' +
     faLoad(pid).pictureMap.length +
-    ' pictures in the list</span>' +
+    ' pictures in the list</span><label class="fa-btn">Import control sequences (CSV)<input type="file" accept=".csv" style="display:none" data-action="seq-file" data-pid="' +
+    _escHtml(pid) +
+    '"></label><span class="fa-sub">' +
+    _escHtml(_faSeqStored(pid)) +
+    '</span>' +
     (_faView === 'coverage'
       ? ''
       : '<span class="fa-sub">' + all.length + ' findings, ' + open.length + ' not done, ' + defs.length + ' deficiencies</span>') +
@@ -550,6 +662,7 @@ function faRender(pid, importResult) {
     '">Add finding</button><label class="fa-btn">Import audit workbook or CSV<input type="file" accept=".xlsx,.csv" style="display:none" data-action="import" data-pid="' +
     _escHtml(pid) +
     '"></label></div>') +
+    _faSeqPreview(pid) +
     _faImportReview(importResult) +
     (_faView === 'coverage' ? _faCoverageView(pid) : _faFindingsTable(pid, shown)) +
     '</div>';

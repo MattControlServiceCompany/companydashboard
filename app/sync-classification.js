@@ -109,7 +109,7 @@ const SyncClassification = (() => {
     {
       pattern: 'en_auditseq_',
       prefix: true,
-      note: 'report-engine.js _a36DetSequenceIds: en_auditseq_<pid> = { rows: [{ library, equipName, id, status, source }], updated }, the control sequences read from the WebCTRL control program pages (canonical ids, no setpoint values). Written by tools 2026-11-17-import-audit-sequences.py through kv-sync; the Detailed Audit Report System Descriptions read it. Shared by both users.',
+      note: 'report-engine.js _a36DetSequenceIds: en_auditseq_<pid> = { rows: [{ library, equipName, id, status, source }], updated }, the control sequences read from the WebCTRL control program pages (canonical ids, no setpoint values). Written by the Facility Audit tab (Import control sequences (CSV), app/audit-sequences.js) through the normal kv-sync write; the Detailed Audit Report System Descriptions read it. Shared by both users.',
     },
     {
       pattern: 'en_auditpics_',
