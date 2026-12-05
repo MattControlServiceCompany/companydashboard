@@ -1935,7 +1935,7 @@ const CBECS_EUI = {
   'Municipal / Government': 56.1, // CBECS Data!D47 (City/Town Hall)
   'Data Center': 350, // no workbook value (CBECS Data!D64 is blank); source not in the calcs folder
   Other: 52.4, // CBECS Data!D11 (Other - Education); the workbook has no plain Other row
-  'Elementary School': 42.19, // CSC Facility Data!I6 (Rockville Elementary; I7 35.77 is a second building, not used)
+  'Elementary School': 42.19, // CSC Facility Data!I6 (the first elementary row; I7 35.77 is a second building, not used)
   'Middle School': 52.6, // CSC Facility Data!I5
   'High School': 44.04, // CSC Facility Data!I4
   // Workbook building types the site did not have (sheet "CBECS Data")
