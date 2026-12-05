@@ -85,6 +85,7 @@ const reFns = [
   '_rptA36TierDetailPanelHTML',
   '_rptContractProjection',
   '_rptBilledToDate',
+  '_rptUnpresentedQuarter',
   'rptPageContractProjection',
 ];
 vm.runInContext(

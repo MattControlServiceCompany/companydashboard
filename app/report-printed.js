@@ -126,3 +126,16 @@ function rptPrintedMeterCells(d, bldgId, commodity) {
     return getPresentedPrintedValue(d.printed, 'meter table', bldgId, commodity, month, col);
   };
 }
+
+// _rptPresentedLook(d): true when the report keeps the earlier presented look (wording, headings, page list): it has a
+// presented record and that record names no quarterly layout (_rptUnpresentedQuarter, app/report-engine.js, is the one
+// layout reader). The printed cells (d.printed) still overlay values in both looks.
+function _rptPresentedLook(d) {
+  return !!(d && d.printed) && !_rptUnpresentedQuarter(d);
+}
+
+// _rptPresentedNoticeOf(d, yms): the "presented to client" notice of a report page, or '' when the report is in the
+// quarterly layout of its own presented record (that layout was printed with no such line).
+function _rptPresentedNoticeOf(d, yms) {
+  return d && d.printed && _rptUnpresentedQuarter(d) ? '' : getPresentedNotice(d.project.id, yms);
+}

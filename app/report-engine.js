@@ -1139,6 +1139,8 @@ function collectReportData(projId, buildingIds, reportDateStr, reportType, selec
     // Every figure printed in the document already presented to the client for exactly this period
     // (null when none): the updated report shows these instead of the current math.
     printed: getPresentedPrintedMap(projId, _reportYMsSorted),
+    // The layout the presented document was printed in (record.layout), null when the record names none.
+    printedLayout: (getPresentedRecordFor(projId, _reportYMsSorted) || {}).layout || null,
   };
   return rptApplyPrintedToData(_reportData);
 }
@@ -2215,8 +2217,11 @@ function generateReportHTML(data, selectedSections) {
 //   building target                    _rptBuildingTarget (the same share the Financial table uses)
 //   building result words and colours  _rptResultOf
 // =======================================================================
+// The ONE layout switch. A quarterly report is built by _rptQuarterReportHTML when it has no presented record, or when
+// its presented record names that layout (record.layout === 'quarterly-2026-11', copied to d.printedLayout by
+// collectReportData). A record with no layout field (Q1, Q2 2026) keeps the earlier presented layout.
 function _rptUnpresentedQuarter(d) {
-  return !!(d && d.period && d.period.type === 'quarterly' && !d.printed);
+  return !!(d && d.period && d.period.type === 'quarterly' && (!d.printed || d.printedLayout === 'quarterly-2026-11'));
 }
 
 // _rptMeasuredTotal(d): the savings measured in the period, whole dollars: the sum of the rounded building savings.
@@ -2432,7 +2437,7 @@ function _rptResultKind(sav, pct, target) {
 function _rptResultOf(b, d) {
   if (b.status === 'no_data') return { key: 'no_data', word: 'No bills for this period', cls: '' };
   if (b.status === 'no_contract') return { key: 'no_contract', word: 'No Service Agreement on file', cls: '' };
-  if (d.printed) {
+  if (_rptPresentedLook(d)) {
     var legacy = {
       on_track: { key: 'met', word: 'On Track', cls: 'rpt-g' },
       near_target: { key: 'short', word: 'Near Target', cls: 'rpt-o' },
@@ -5643,7 +5648,7 @@ function rptPageCover(n, d) {
         '(' +
         $p(d.totals.savingsPct) +
         ' of baseline cost). ') +
-    (d.printed || _rptEnergyResultPositive(d)
+    (_rptPresentedLook(d) || _rptEnergyResultPositive(d)
       ? 'Energy reductions have been driven by operational improvements, setpoint optimization, and scheduling adjustments.'
       : '');
 
@@ -5965,7 +5970,7 @@ function rptPageCover(n, d) {
     narrative +
     '</div>' +
     // Presented-to-client line (WP-04a): filled by _rptRefreshPresentedUI() when the period is marked.
-    _rptPresentedLineHTML(getPresentedNotice(d.project.id, d.period.yearMonths || [])) +
+    _rptPresentedLineHTML(_rptPresentedNoticeOf(d, d.period.yearMonths || [])) +
     // Target vs Actual + progress bar
     '<div class="rpt-vs-box">' +
     '<div class="rpt-vs-side">' +
@@ -6127,7 +6132,7 @@ function rptPageFinancial(n, d) {
   // 3-Year Total (Matt 2026-10-28, never show a value above the expected value): the SAME projection
   // the Contract Projection page prints. A presented report (d.printed) that printed no 3-Year Total keeps the
   // original all-target projection: its printed numbers are frozen.
-  var _multiYr = d.printed
+  var _multiYr = _rptPresentedLook(d)
     ? _proj.targetOnly
     : { totalSavings: _proj.totalSavings, totalCsc: _proj.totalCsc, totalClient: _proj.totalClient };
   const yrTotalSavings = _rptPVn(d, 'csc table', 'actual', '', '', 'three_year', _multiYr.totalSavings);
@@ -6164,7 +6169,7 @@ function rptPageFinancial(n, d) {
       const _res = _rptResultOf(b, d);
       const statusClass = _res.cls;
       const bldgProjSav = bldgTargets[bIdx];
-      const bldgProjCost = _rptPVn(d, 'building table', b.id, '', '', 'projected_cost', b.blCost - bldgProjSav);
+      const bldgProjCost = _rptPVn(d, 'building table', b.id, '', '', 'projected_cost', projShown ? projShown[bIdx] : b.blCost - bldgProjSav);
       return (
         '<tr>' +
         '<td contenteditable="true">' +
@@ -6177,7 +6182,7 @@ function rptPageFinancial(n, d) {
         _fmtUSD(_rptBldgCostShown(d, b, 'blCost'), '$0') +
         '</td>' +
         '<td class="rpt-n" contenteditable="true">' +
-        _fmtUSD(projShown ? projShown[bIdx] : bldgProjCost, '$0') +
+        _fmtUSD(bldgProjCost, '$0') +
         '</td>' +
         '<td class="rpt-n" contenteditable="true">' +
         _fmtUSD(_rptBldgCostShown(d, b, 'curCost'), '$0') +
@@ -8197,9 +8202,9 @@ function rptPageContractProjection(n, d) {
         : '') +
       '</tr>';
   }
-  var totalProj = _rptPVn(d, 'three year projection', 'Total', '', '', 'projected', d.printed ? _multiYrProj.totalSavings : sumProj);
-  var totalCsc = _rptPVn(d, 'three year projection', 'Total', '', '', 'csc', d.printed ? _multiYrProj.totalCsc : sumCsc);
-  var totalClient = _rptPVn(d, 'three year projection', 'Total', '', '', 'client', d.printed ? _multiYrProj.totalClient : sumClient);
+  var totalProj = _rptPVn(d, 'three year projection', 'Total', '', '', 'projected', _rptPresentedLook(d) ? _multiYrProj.totalSavings : sumProj);
+  var totalCsc = _rptPVn(d, 'three year projection', 'Total', '', '', 'csc', _rptPresentedLook(d) ? _multiYrProj.totalCsc : sumCsc);
+  var totalClient = _rptPVn(d, 'three year projection', 'Total', '', '', 'client', _rptPresentedLook(d) ? _multiYrProj.totalClient : sumClient);
   fiveYrRows +=
     '<tr class="rpt-tot">' +
     '<td colspan="2">Total</td>' +
@@ -8471,7 +8476,7 @@ function _rptQYearToDatePage(n, d, f) {
 // been presented. "Includes figures presented to client on X for A through B. Those figures are locked; ..."
 // becomes "The figures for A through B are the figures presented to the client on X."
 function _rptPresentedFact(notice, d) {
-  if (!notice || d.printed) return notice;
+  if (!notice || _rptPresentedLook(d)) return notice;
   return notice
     .split(/(?<=slightly\.) /)
     .map(function (t) {
@@ -8548,12 +8553,12 @@ function rptPageYearToDate(n, d) {
   _sorted.forEach(function (ym) {
     _trueByYm[ym] = _moData[ym].trueSav;
   });
-  var _isQ = !d.printed && d.period.type === 'quarterly';
+  var _isQ = !_rptPresentedLook(d) && d.period.type === 'quarterly';
   var _shownMo = _rptMonthsShown(_trueByYm, _isQ ? d.period.quarter || 4 : 0, _isQ ? _rptMeasuredTotal(d) : null);
   // A presented report shows each quarter at its presented figure (Matt 2026-09-29: presented figures are shown as printed,
   // with no adjustment row). The months of a quarter are apportioned to the quarter total of totalSavingsWithPresented.
   var _qNetOf = {};
-  if (d.printed) {
+  if (_rptPresentedLook(d)) {
     var _ytdByQ = _rptYtdQuarterGroups(_sorted);
     _ytdByQ.forEach(function (g) {
       var sub = {};
@@ -8578,7 +8583,7 @@ function rptPageYearToDate(n, d) {
     var bl = _moData[ym].bl,
       cur = _moData[ym].cur,
       sav = _shownMo[ym]; // the month by the contract formula (a pinned override never changes a month row), as printed on page 1
-    if (d.printed) {
+    if (_rptPresentedLook(d)) {
       // The baseline and actual cost of a month of a presented quarter are the figures printed in that report (page 5 of it).
       bl = _rptYtdPrintedCost(d.project.id, ym, 'baseline_cost', bl);
       cur = _rptYtdPrintedCost(d.project.id, ym, 'actual_cost', cur);
@@ -8619,7 +8624,7 @@ function rptPageYearToDate(n, d) {
     var _lineRow = function (label, sav) {
       return '<tr><td colspan="3">' + label + '</td>' + _rptQSavTd(sav) + '</tr>';
     };
-    if (d.printed) {
+    if (_rptPresentedLook(d)) {
       // A presented report keeps its presented figures: no adjustment row. A quarter with a loss shows its own "not billed"
       // row, named for that quarter and sized by savingsNotBilledWithPresented for that quarter alone.
       _rptYtdQuarterGroups(_sorted).forEach(function (g) {
@@ -8663,10 +8668,10 @@ function rptPageYearToDate(n, d) {
       _rows += '<tr class="rpt-tot"><td colspan="3">Savings billed to date' + (_diff ? ' (' + _qsText + ', presented to the District)' : '') + '</td>' + _rptQSavTd(_tSav) + '</tr>';
     }
     trendTable =
-      '<table class="rpt-table" style="font-size:10px"><thead><tr><th>Month</th><th class="rpt-n">' + (d.printed ? 'Baseline Cost' : _rptCostHeads(d).bl) + '</th><th class="rpt-n">' + (d.printed ? 'Actual Cost' : _rptCostHeads(d).cur) + '</th><th class="rpt-n">' + (d.printed ? 'Savings $' : _rptCostHeads(d).sav) + '</th></tr></thead><tbody>' +
+      '<table class="rpt-table" style="font-size:10px"><thead><tr><th>Month</th><th class="rpt-n">' + (_rptPresentedLook(d) ? 'Baseline Cost' : _rptCostHeads(d).bl) + '</th><th class="rpt-n">' + (_rptPresentedLook(d) ? 'Actual Cost' : _rptCostHeads(d).cur) + '</th><th class="rpt-n">' + (_rptPresentedLook(d) ? 'Savings $' : _rptCostHeads(d).sav) + '</th></tr></thead><tbody>' +
       _rows +
       '</tbody></table>' +
-      (d.printed ? _rptPresentedLineHTML(_rptPresentedFact(getPresentedNotice(d.project.id, _sorted), d), '0') : '');
+      (_rptPresentedLook(d) ? _rptPresentedLineHTML(_rptPresentedFact(getPresentedNotice(d.project.id, _sorted), d), '0') : '');
   } else {
     trendTable =
       '<p style="font-size:11px;color:var(--rpt-page-text);font-style:italic">No billed months yet for ' +
@@ -10604,7 +10609,7 @@ function rptPageBuildingSummary(n, d, b, opts) {
       (opts && opts.noMeterHeading
         ? ''
         : '<div style="font-size:12px;font-weight:600;color:var(--rpt-blue);margin-bottom:3px">Meter Performance — ' + ((d && d.period && d.period.label) || '') + '</div>') +
-      _rptPresentedLineHTML(getPresentedNotice(d.project.id, _rptFilterYMs || []), '0') +
+      _rptPresentedLineHTML(_rptPresentedNoticeOf(d, _rptFilterYMs || []), '0') +
       meterPerfHTML +
       '</div>';
   }
@@ -10613,7 +10618,7 @@ function rptPageBuildingSummary(n, d, b, opts) {
   leftHTML +=
     '<div style="margin-top:10px;font-size:10px;color:var(--rpt-page-text);line-height:1.5">' +
     '<div style="font-weight:600;color:var(--rpt-page-text);text-transform:uppercase;font-size:9px;letter-spacing:.03em;margin-bottom:3px">Utility &amp; Building Notes</div>' +
-    (d && d.printed
+    (d && _rptPresentedLook(d)
       ? '<div>1. Achieved (%) for each energy type represents the percent of energy units saved for the months included in this report.</div>' +
         '<div>2. Achieved ($) represents the utility cost savings for this time period calculated by subtracting the baseline energy usage from the current energy usage multiplied by the higher of current or baseline utility rates.</div>' +
         '<div>3. The Baseline Site Energy Use Intensity values are normalized for weather and square footage when applicable. Site Energy Use Intensity measures energy at the utility meter (kBtu/ft²/yr).</div>'
@@ -10989,7 +10994,7 @@ function rptPageElectric(n, d) {
 
   var periodLabel = (d.period && d.period.label) || '';
   var bodyHTML =
-    '<p contenteditable="true" style="font-size:14px;color:var(--rpt-page-text);line-height:1.6;margin:0 0 8px">' + (d.printed ? 'This page details electricity consumption across all buildings for the reporting period. The charts compare weather-normalized baseline usage against actual consumption by month. The table below breaks down kWh usage, peak demand (kW), and costs by building to identify where the greatest savings and opportunities exist.' : 'The charts compare the baseline, a weather model of the baseline period, with actual electricity use by month. The table gives kWh, peak demand (kW) and cost by building.') + '</p>' +
+    '<p contenteditable="true" style="font-size:14px;color:var(--rpt-page-text);line-height:1.6;margin:0 0 8px">' + (_rptPresentedLook(d) ? 'This page details electricity consumption across all buildings for the reporting period. The charts compare weather-normalized baseline usage against actual consumption by month. The table below breaks down kWh usage, peak demand (kW), and costs by building to identify where the greatest savings and opportunities exist.' : 'The charts compare the baseline, a weather model of the baseline period, with actual electricity use by month. The table gives kWh, peak demand (kW) and cost by building.') + '</p>' +
     '<div style="margin-bottom:6px;font-size:11px;color:var(--rpt-page-text)">Period: ' +
     periodLabel +
     '</div>' +
@@ -11250,7 +11255,7 @@ function rptPageGas(n, d) {
 
   var periodLabel = (d.period && d.period.label) || '';
   var bodyHTML =
-    '<p contenteditable="true" style="font-size:14px;color:var(--rpt-page-text);line-height:1.6;margin:0 0 8px">' + (d.printed ? 'This page details natural gas consumption across all buildings for the reporting period. Gas usage is measured in therms and is primarily driven by heating loads. The chart compares baseline consumption against actual usage by month, while the per-building table identifies where gas savings or overages are occurring.' : 'The chart compares the baseline with actual gas use, in therms, by month. The table gives the use and cost by building.') + '</p>' +
+    '<p contenteditable="true" style="font-size:14px;color:var(--rpt-page-text);line-height:1.6;margin:0 0 8px">' + (_rptPresentedLook(d) ? 'This page details natural gas consumption across all buildings for the reporting period. Gas usage is measured in therms and is primarily driven by heating loads. The chart compares baseline consumption against actual usage by month, while the per-building table identifies where gas savings or overages are occurring.' : 'The chart compares the baseline with actual gas use, in therms, by month. The table gives the use and cost by building.') + '</p>' +
     '<div style="margin-bottom:6px;font-size:11px;color:var(--rpt-page-text)">Period: ' +
     periodLabel +
     '</div>' +
