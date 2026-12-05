@@ -6918,7 +6918,7 @@ function rptPageEUI(n, d) {
         _escHtml(b.name || '—') +
         '</td>' +
         '<td contenteditable="true" style="overflow-wrap:normal;word-break:keep-all">' +
-        (b.type || '—') +
+        _escHtml(b.type || '—') +
         '</td>' +
         '<td class="rpt-n" contenteditable="true">' +
         $n(b.sqft) +
@@ -6938,7 +6938,7 @@ function rptPageEUI(n, d) {
         $p(vsCbecs) +
         '</td>' +
         '<td contenteditable="true">' +
-        (b.eui.percentile || '—') +
+        _escHtml(b.eui.percentile || '—') +
         '</td>' +
         '<td class="rpt-n" contenteditable="true">' +
         (cpSqft > 0 ? '$' + cpSqft.toFixed(2) : '—') +
