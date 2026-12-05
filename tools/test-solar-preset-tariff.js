@@ -73,12 +73,36 @@ const PID = 999778;
           sel.value = '2LGSF'; sel.dispatchEvent(new Event('change'));
         }
         const out = { schedule: sel.value };
-        ['onPeakSum', 'onPeakWin', 'offPeakSum', 'offPeakWin', 'demandSum', 'demandWin', 'facRate'].forEach((f) => (out[f] = parseFloat(document.getElementById('sc-' + f).value)));
+        ['onPeakSum', 'onPeakWin', 'offPeakSum', 'offPeakWin', 'demandSum', 'demandWin', 'facRate', 'custCharge'].forEach((f) => (out[f] = parseFloat(document.getElementById('sc-' + f).value)));
         return out;
       }, [PID, switchAway]);
     const first = await read(false);
     const switched = await read(true);
+    // Corrected presets: each value equals its own verified source (source cell in the key comment)
+    const readSched = (code) =>
+      page.evaluate(([pid, c]) => {
+        const sel = document.getElementById('sc-rateSchedule'); // the calculator is still open from the reads above
+        sel.value = c; sel.dispatchEvent(new Event('change'));
+        const out = {};
+        ['custCharge', 'onPeakSum', 'onPeakWin', 'offPeakSum', 'offPeakWin', 'tier1Sum', 'tier1Win', 'franchisePct'].forEach((f) => (out[f] = parseFloat(document.getElementById('sc-' + f).value)));
+        return out;
+      }, [PID, code]);
+    const SRC = {
+      // LGS customer charge, docket 23-EKCE-775-RTS eff. 2023-12-21 (published-rates findings line 21)
+      '2LGSF': { custCharge: 102.86 },
+      // Solar Calc template 2026.03.27, tab 'LPW - 2MGAEW': T12, V12, T13, V13
+      '2MGAEW': { onPeakSum: 0.10304, onPeakWin: 0.03723, offPeakSum: 0.05734, offPeakWin: 0.03266 },
+      // tab 'LPW Array 2 - 2SGSE': T12, V12, T13, V13
+      '2SGSE': { onPeakSum: 0.2879, onPeakWin: 0.08566, offPeakSum: 0.12139, offPeakWin: 0.05666 },
+    };
+    for (const code of Object.keys(SRC)) {
+      const got = await readSched(code);
+      Object.entries(SRC[code]).forEach(([f, v]) => ok(got[f] === v, code + ' ' + f + ' ' + got[f] + ' equals source ' + v));
+    }
+    const sg = await readSched('2SGSE');
+    ok(sg.tier1Sum === 0.13675 && sg.tier1Win === 0.10884, '2SGSE solar tier 1 unchanged (tab T16, V16)');
     ok(first.schedule === '2LGSF', 'default schedule stays 2LGSF');
+    ok(first.custCharge === 102.86, 'first open custCharge ' + first.custCharge + ' equals 102.86');
     Object.entries(MAP).forEach(([f, t]) => {
       ok(first[f] === T[t], 'first open ' + f + ' ' + first[f] + ' equals table ' + t + ' ' + T[t]);
       ok(switched[f] === T[t], 'after schedule change ' + f + ' ' + switched[f] + ' equals table ' + t + ' ' + T[t]);

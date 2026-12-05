@@ -3518,7 +3518,7 @@ function _scBuildRateCard(sv) {
     'class="fi sc-rate sc-inp" style="width:82px;font-family:var(--mono);font-size:12px;padding:2px 6px;text-align:right;background:var(--s3);border:1px solid var(--border);border-radius:4px" type="number" step="any"';
   body.innerHTML = `<table style="border-collapse:collapse;font-family:var(--mono);font-size:12px;line-height:1;width:100%;max-width:680px">
       <tr><td colspan="4" style="padding:6px 0;font-weight:700;color:var(--text2);font-size:11px;letter-spacing:1px">CUSTOMER CHARGE:</td></tr>
-      <tr><td colspan="2" style="padding:2px 0"><span style="color:var(--text3);margin-right:10px">$</span><input ${ri} id="sc-custCharge" value="${pf('sc-custCharge', 48.9)}"></td><td colspan="2" style="color:var(--text3);font-size:11px;padding:2px 8px">$/mo</td></tr>
+      <tr><td colspan="2" style="padding:2px 0"><span style="color:var(--text3);margin-right:10px">$</span><input ${ri} id="sc-custCharge" value="${pf('sc-custCharge', 102.86)}"></td><td colspan="2" style="color:var(--text3);font-size:11px;padding:2px 8px">$/mo</td></tr>
       <tr><td colspan="4" style="padding:10px 0 2px 0"><span style="color:var(--text2);font-size:11px;margin-right:12px">Franchise Fee</span><input ${ri} id="sc-franchiseFeeDecimal" value="${pf('sc-franchiseFeeDecimal', 0)}" style="width:72px;font-family:var(--mono);font-size:11px;padding:2px 4px;text-align:right;background:var(--s3);border:1px solid var(--border);border-radius:4px"><span style="margin:0 8px;color:var(--text3)"></span><input ${ri} id="sc-franchisePct" value="${pf('sc-franchisePct', 5.263)}" style="width:72px;font-family:var(--mono);font-size:11px;padding:2px 4px;text-align:right;background:var(--s3);border:1px solid var(--border);border-radius:4px"><span style="color:var(--text3);font-size:10px;margin-left:8px">(0 = tax exempt)</span></td></tr>
       <tr><td colspan="4" style="padding:10px 0 0 0;font-weight:700;color:var(--text2);font-size:11px;letter-spacing:1px">FACILITIES CHARGE:</td></tr>
       <tr><td colspan="2" style="padding:2px 0"><span style="color:var(--text3);margin-right:10px">$</span><input ${ri} id="sc-facRate" value="${pf('sc-facRate', defaultPreset.facRate)}"></td><td colspan="2" style="color:var(--text3);font-size:11px;padding:2px 8px">$/kW</td></tr>
@@ -3578,7 +3578,8 @@ function _scApplyPreset() {
       // that table and are unverified against a tariff sheet: customer charge, net-metering demand, solar tiers,
       // over-production credit, renewable charges, ECA, EER, PTS, TDC, franchise fee.
       ..._scPublishedPresetFields('2LGSF'),
-      custCharge: 48.9,
+      // LGS customer charge $102.86/mo (<1000 kW), docket 23-EKCE-775-RTS, effective 2023-12-21; every 2LGSF bill since 2024-01 shows it.
+      custCharge: 102.86,
       nmDemandSum: 9.831,
       nmDemandWin: 1.327,
       tier1Sum: 0.08551,
@@ -3605,10 +3606,11 @@ function _scApplyPreset() {
       demandWin: 2.776,
       nmDemandSum: 9.831,
       nmDemandWin: 1.327,
-      onPeakSum: 0.06596,
-      onPeakWin: 0.06612,
-      offPeakSum: 0.04714,
-      offPeakWin: 0.04017,
+      // Solar Calc template 2026.03.27, tab 'LPW - 2MGAEW': T12, V12 (on-peak), T13, V13 (off-peak)
+      onPeakSum: 0.10304,
+      onPeakWin: 0.03723,
+      offPeakSum: 0.05734,
+      offPeakWin: 0.03266,
       tier1Sum: 0.08339,
       tier1Win: 0.03723,
       tier2Sum: 0.05362,
@@ -3661,10 +3663,11 @@ function _scApplyPreset() {
       demandWin: 0,
       nmDemandSum: 0,
       nmDemandWin: 0,
-      onPeakSum: 0.13675,
-      onPeakWin: 0.10884,
-      offPeakSum: 0.06005,
-      offPeakWin: 0.05131,
+      // Solar Calc template 2026.03.27, tab 'LPW Array 2 - 2SGSE': T12, V12 (on-peak), T13, V13 (off-peak)
+      onPeakSum: 0.2879,
+      onPeakWin: 0.08566,
+      offPeakSum: 0.12139,
+      offPeakWin: 0.05666,
       tier1Sum: 0.13675,
       tier1Win: 0.10884,
       tier2Sum: 0.06005,
