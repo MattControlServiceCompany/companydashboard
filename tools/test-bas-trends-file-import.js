@@ -274,7 +274,7 @@ let JSZip = null;
 try {
   JSZip = require('jszip');
 } catch (e) {
-  const vendor = 'C:/Users/Matt Miller/AI/_context/backlog/vendor/jszip.min.js';
+  const vendor = require('path').join(process.env.CH_CONTEXT_DIR || require('path').join(require('os').homedir(), 'AI', '_context'), 'backlog', 'vendor', 'jszip.min.js'); // the context dir, as the gate finds it
   if (fs.existsSync(vendor)) {
     const m = { exports: {} };
     vm.runInNewContext(fs.readFileSync(vendor, 'utf8'), { module: m, exports: m.exports, setTimeout, Promise, Uint8Array, ArrayBuffer, console });
