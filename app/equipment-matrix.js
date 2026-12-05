@@ -3255,7 +3255,7 @@ function emVerifyTypeByPoints(group) {
   // ("ERV Outside Air CFM", "EF Isolation Damper Position", "Air Source Mode") was typed 'vav'.
   if (
     hasAirFlow &&
-    hasPoint(/damper position|zone damper/) &&
+    hasPoint(/damper position|zone damper|damper signal/) &&
     hasPoint(/air source mode/) &&
     !hasTermFan &&
     !hasDxSignal &&
@@ -4050,7 +4050,12 @@ function emLoadMatrix(projId) {
           _bcrow.category === 'erv' ||
           _bcrow.category === 'ef' ||
           _bcrow.category === 'ac' ||
-          _bcrow.category === 'elevator');
+          _bcrow.category === 'elevator' ||
+          // 2026-12-05: rows stored as 'ct' or 'monitoring' by an older name pass ("Imaging CT 118 - VAVE-120" typed
+          // cooling tower by the room token CT; "Medical Room - DD-2b" typed monitoring) are re-read by name too.
+          // A real "CT-1" / "Cooling Tower 2" still gives 'ct', and 'other' results never replace a stored type.
+          _bcrow.category === 'ct' ||
+          _bcrow.category === 'monitoring');
       // 848ba9b2: when an explicit name tag already agrees with the stored category, Pass A must not
       // override it: "Family Bathroom EF-3 | VAV 1-10" is an exhaust fan (the VAV part is the zone it
       // serves), but emClassifyEquipType tests the substring "vav" before the EF-n tag.
