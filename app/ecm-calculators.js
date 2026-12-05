@@ -2176,10 +2176,7 @@ const ECM_TEMPLATES = {
       'Calculates gas savings from replacing gas domestic water heaters with higher efficiency units. Each month of existing gas use is split over four hot water supply temperatures by the hours of the location in the outdoor temperature bins (180 F in the coldest bins, 110 F in the warmest). New gas use = existing gas use x existing efficiency / new efficiency at each temperature. Same method as the ECM #72 Gas Domestic Water Heater Replacements workbook.',
     icon: '🚿',
     inputs: [
-      ...[
-        ['jan', 'January'], ['feb', 'February'], ['mar', 'March'], ['apr', 'April'], ['may', 'May'], ['jun', 'June'],
-        ['jul', 'July'], ['aug', 'August'], ['sep', 'September'], ['oct', 'October'], ['nov', 'November'], ['dec', 'December'],
-      ].map((month) => ({ id: 'therms_' + month[0], label: 'Existing Gas Use in ' + month[1], unit: 'therms', type: 'number', default: 0, min: 0, max: 10000000 })),
+      ...ecmMonthlyInputs('therms', 'Existing Gas Use', 'therms', 0, 0, 10000000),
       {
         id: 'location',
         label: 'Weather Location (outdoor temperature hours)',
@@ -2210,7 +2207,7 @@ const ECM_TEMPLATES = {
     ],
     calculate(inp) {
       const model = waterHeaterWorkbookModel({
-        monthlyTherms: ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec'].map((month) => inp['therms_' + month]),
+        monthlyTherms: ecmMonthlyValues(inp, 'therms'),
         locationIndex: parseInt(inp.location, 10),
         firstBin180: inp.first_bin_180,
         firstBin155: inp.first_bin_155,
