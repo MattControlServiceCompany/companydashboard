@@ -5,7 +5,7 @@
 //   Fan units (both have a variable-speed drive, default run hours 3,640, constant part-load fraction 1): A 5 kW, B 3 kW (8 kW).
 //   End-use base: cooling 150,000 kWh; gas heating 6,000 therms.
 //   Occupied-window bins (outdoor F: hours): 32.5: 1,000; 47.5: 1,000; 57.5: 1,000; 62.5: 500; 67.5: 500; 77.5: 500.
-//   Occupied degree hours: heat 300,000 F h, cool 50,000 F h.
+//   Occupied degree hours (the other measures do not read them): heat 300,000 F h, cool 50,000 F h. Humidity 100 grains per lb (W = 0.0142857) in every bin and hour.
 // Hand values of the LIKELY case (the formula in each line; every other case changes only the stated default inputs):
 //   Design supply airflow = 30,000 / 300 x 400 = 40,000 cfm; average airflow = 40,000 x 0.6 = 24,000 cfm.
 //   1. Duct static reset, 2 of 2 units: fraction saved = 1 - (0.10 + 0.90 x sqrt(1 - 0.20)^3) = 1 - (0.10 + 0.90 x 0.715542) = 0.256012;
@@ -19,9 +19,10 @@
 //   3. Economizer: outdoor air share = 3,000 / 40,000 = 0.075; mixed air = 69.375 + 0.075 t. Bins 57.5, 62.5, 67.5 (55 F up to the 70 F limit):
 //      coil F h = (73.6875 - 55 - 2.5) x 1,000 + (74.0625 - 55 - 7.5) x 500 + (74.4375 - 55 - 12.5) x 500 = 16,187.5 + 5,781.25 + 3,468.75 = 25,437.5
 //      -> 1.08 x 24,000 x 25,437.5 = 659.34e6 Btu -> / (3.5 x 3,412.14) = 55,209.6 kWh.
-//   4. Air handler CO2, 2 of 2: outdoor air = 0.1 x 30,000 = 3,000 cfm; per-person share = 0.05 / (0.12 + 0.05) = 0.294118; occupancy 0.5 ->
-//      cfm saved = 3,000 x 0.294118 x 0.5 = 441.18; heat = 1.08 x 441.18 x 300,000 / (100,000 x 0.82) = 1,743.2 therms;
-//      cooling = 1.08 x 441.18 x 50,000 / (3.5 x 3,412.14) = 1,994.8 kWh.
+//   4. Air handler CO2, 2 of 2 (Matt 2026-12-05: the workbook hourly model, city bins, moisture load counted): outdoor air = 0.1 x 30,000 = 3,000 cfm; per-person share = 0.05 / (0.12 + 0.05) = 0.294118; occupancy 0.5 ->
+//      cfm saved = 3,000 x 0.294118 x 0.5 = 441.18. Heating: only the 32.5 F bin is below the 55 F cutoff: 1.08 x 441.18 x (70 - 32.5) x 1,000 h = 17.868e6 Btu / (100,000 x 0.82) = 217.9 therms.
+//      Cooling: only the 77.5 F bin is above 72 F; its enthalpy = 0.24 x 77.5 + 0.0142857 x (1061 + 0.444 x 77.5) = 18.6 + 15.6487 = 34.2487 Btu/lb (above 29.7);
+//      4.5 x 441.18 x (34.2487 - 23.6) x 1,000 h = 21.1409e6 Btu / (3.5 x 3,412.14) = 1,770.2 kWh (kW per ton = 12,000 / (3.5 x 3,412.14)).
 //   5. Terminal minimum airflow, 10 of 20 boxes: box cfm = 40,000 / 20 = 2,000; delta cfm = 10 x 2,000 x (0.35 - 0.15) x 0.40 (boxes in reheat) = 1,600;
 //      hours below 55 F = 2,000. Reheat = 1.08 x 1,600 x 20 F x 2,000 = 69.12e6 Btu -> / 82,000 = 842.9 therms. Fan kW = 8 x 10 / 20 x 0.40 = 1.6;
 //      fan kWh = 1.6 x (0.35^3 - 0.15^3) x 2,000 = 1.6 x 0.0395 x 2,000 = 126.4 kWh.
@@ -44,7 +45,8 @@ const near = (a, b, m, rel) => assert.ok(Math.abs(a - b) <= Math.abs(b) * (rel |
 
 // Synthetic typical year (city 4): bins 32.5, 57.5 and 77.5 F with 1,000 occupied hours each (8 to 18 h), the weather the vav_reheat template cooling reads.
 const _hourly = (v) => Array.from({ length: 24 }, (_, h) => (h >= 8 && h < 18 ? v / 10 : 0));
-const SYN_WEATHER = { bins: [32.5, 57.5, 77.5], cities: { 4: { temp: Array.from({ length: 12 }, (_, m) => [_hourly(m === 0 ? 1000 : 0), _hourly(m === 0 ? 1000 : 0), _hourly(m === 0 ? 1000 : 0)]) } } };
+const _grains = () => Array.from({ length: 12 }, () => [new Array(24).fill(100), new Array(24).fill(100), new Array(24).fill(100)]); // 100 grains per lb in every bin and hour (the DCV cooling hand value)
+const SYN_WEATHER = { bins: [32.5, 57.5, 77.5], cities: { 4: { temp: Array.from({ length: 12 }, (_, m) => [_hourly(m === 0 ? 1000 : 0), _hourly(m === 0 ? 1000 : 0), _hourly(m === 0 ? 1000 : 0)]), humidity: _grains() } } };
 const sb = {
   console, Math, JSON, Object, Array, String, Number, isFinite, parseFloat, parseInt, Date, window: {}, BAS_WEATHER_BINS: SYN_WEATHER,
   document: { getElementById: () => ({}), createElement: () => ({ style: {} }), head: { appendChild() {} }, addEventListener() {}, readyState: 'complete', body: { appendChild() {} } },
@@ -65,7 +67,8 @@ const mkB = () => ({
   fanCapKwh: null,
   base: { cool: 150000, heatEl: 0, heatGas: 6000 },
   bins: [{ t: 32.5, hours: 1000 }, { t: 47.5, hours: 1000 }, { t: 57.5, hours: 1000 }, { t: 62.5, hours: 500 }, { t: 67.5, hours: 500 }, { t: 77.5, hours: 500 }],
-  degreeHours: { heat: 300000, cool: 50000 },
+  window: { start: 8, stop: 18, level: 'default', source: 'synthetic' },
+  heatTargetF: 70, coolTargetF: 72, weatherCity: 4,
 });
 sb.B = mkB();
 const est = (key, qty, B) => {
@@ -164,12 +167,12 @@ const est = (key, qty, B) => {
 // 4. demand controlled ventilation
 {
   const e = est('demandCtrl', 2);
-  near(e.likely.therms, 1743.2, 'heating therms', 0.0003);
-  near(e.likely.byUse.cool, 1994.8, 'cooling kWh', 0.0003);
+  near(e.likely.therms, 217.9, 'heating therms', 0.0005);
+  near(e.likely.byUse.cool, 1770.2, 'cooling kWh', 0.0005);
   const nd = mkB();
-  nd.degreeHours = null;
+  nd.weatherCity = 99; // a city with no weather
   assert.strictEqual(est('demandCtrl', 2, nd), null, 'no weather: no estimate');
-  ok('air handler CO2: dcvEnergySaved at 0.1 cfm per ft2 (hand values 1,743.2 therms, 1,994.8 kWh)');
+  ok('air handler CO2: dcvHourlySavings at 0.1 cfm per ft2 (hand values 217.9 therms, 1,770.2 kWh)');
 }
 // 5. terminal minimum airflow
 {

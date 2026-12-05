@@ -8,7 +8,7 @@
 // Reused formulas (no second copy of any):
 //   fanResetSavingsFraction, fanSavingsForUnits inputs (computations/fan-savings.js)  duct static pressure reset on the fan model of the building
 //   fanPowerFraction (computations/physics.js)                                         affinity law
-//   dcvEnergySaved (app/ecm-calculators.js)                                            demand controlled ventilation
+//   dcvHourlySavings (app/ecm-calculators.js)                                          demand controlled ventilation
 //   pumpVfdEnergySaved, vavMinFlowFanSaved (app/ecm-calculators.js)                    pump and fan affinity law (the pump_vfd and vav_reheat templates call them too)
 //   ECM_TEMPLATES.occupancy_sensors (app/ecm-calculators.js)                           lighting occupancy sensors
 //   BAS_WEATHER_BINS (app/data/bas-weather-bins.js)                                    typical-year hours by outdoor temperature bin
@@ -25,7 +25,7 @@
 // The building B that every owner reads is made by the caller (app/pricing-estimator.js, _pricingMeasureBuilding):
 //   { sqft, heatFuel:'gas'|'electric', reheatFuel:'gas'|'electric', reheatFuelSource:{ level, text }, afue, cop, heatBalanceF,
 //     counts:{ ahu, box }, fanUnits:[fanUnitModel result, ok only], fanCapKwh:number|null,
-//     base:{ cool:kWh, heatEl:kWh, heatGas:therms }, window:{start,stop,level,source}, bins:[{t,hours}]|null (occupied window), degreeHours:{heat,cool}|null }
+//     base:{ cool:kWh, heatEl:kWh, heatGas:therms }, window:{start,stop,level,source}, bins:[{t,hours}]|null (occupied window), heatTargetF, coolTargetF, weatherCity (city id of BAS_WEATHER_BINS) }
 // Every owner returns null (no floor area or no weather: no estimate), { none:true, reason } (no formula: nothing claimed) or
 // { low, likely, high } where each case = { kwh, therms, kw, byUse:{use:qty}, baseByUse:{use:qty}, inputs:[...], steps:[...] }.
 // A use is an end use: fan, cool, heatEl (kWh), heatGas (therms), pumpHw, pumpChw, lightInt, lightExt (kWh). A measure never saves more
@@ -413,25 +413,30 @@ function msEconomizer(B, qty) {
   });
 }
 
-/* msDemandCtrl(B, qty): air handler CO2 demand controlled ventilation (demandCtrl) = dcvEnergySaved (app/ecm-calculators.js).
-   Outside air at design = floor area x 0.1 cfm per ft2 (the BAS Savings Calc rule) x the share of the air handlers the item covers.
-   The occupied window degree hours come from the typical year (heat below the balance point, cool above the cooling target). */
+/* msDemandCtrl(B, qty): air handler CO2 demand controlled ventilation (demandCtrl) = dcvHourlySavings (app/ecm-calculators.js): the workbook hourly
+   outdoor air model on the typical year in bins of the proposal weather city (B.weatherCity), heating and cooling load of the outdoor air, the moisture
+   load counted. Outside air at design = floor area x 0.1 cfm per ft2 (the BAS Savings Calc rule) x the share of the air handlers the item covers.
+   The occupied window is the building window (B.window); heat counts below the balance point to the heating target, cooling above the cooling target. */
 function msDemandCtrl(B, qty) {
-  if (!B.degreeHours || !(B.sqft > 0)) return null;
+  if (typeof BAS_WEATHER_BINS === 'undefined' || !oaCityBinWeather(BAS_WEATHER_BINS, B.weatherCity) || !(B.sqft > 0)) return null;
   var D = _msDefaults();
   var n = Math.max(1, B.counts.ahu);
   var share = qty > 0 ? Math.min(1, qty / n) : 1;
   var hu = _msHeatUse(B);
   return _msEach(function (i) {
     var oa = MS_OA_CFM_PER_SQFT * B.sqft * share;
-    var r = dcvEnergySaved({
+    var r = dcvHourlySavings({
       oa_cfm_design: oa,
       per_person_frac: _msPick(D.dcvPerPerson, i),
       avg_occ_frac: _msPick(D.dcvOcc, i),
-      heat_degree_hours: B.degreeHours.heat,
-      cool_degree_hours: B.degreeHours.cool,
+      window: B.window,
+      heat_cutoff_f: B.heatBalanceF,
+      heat_setpoint_f: B.heatTargetF,
+      cool_cutoff_f: B.coolTargetF,
       afue: B.afue,
       cop: B.cop,
+      weather: BAS_WEATHER_BINS,
+      city_id: B.weatherCity,
     });
     var heatBtu = r.therms_saved * BTU_PER_THERM * B.afue;
     var heat = _msHeatQty(B, heatBtu);
@@ -439,15 +444,15 @@ function msDemandCtrl(B, qty) {
       _msIn('Outdoor air at design', oa, 'cfm', 'default', 'floor area x 0.1 cfm per ft2 (BAS Savings Calc rule) x air handlers covered / air handlers'),
       _msInDef('Per-person share of the outdoor air', D.dcvPerPerson, i),
       _msInDef('Average occupancy', D.dcvOcc, i),
-      _msIn('Heating degree hours of the occupied window', B.degreeHours.heat, 'F h', 'default', 'typical year, heat below the balance point to the heating target'),
-      _msIn('Cooling degree hours of the occupied window', B.degreeHours.cool, 'F h', 'default', 'typical year, cool above the cooling target'),
+      _msIn('Heating setpoint and cutoff', B.heatTargetF, 'F', 'default', 'heat below ' + B.heatBalanceF + ' F outdoor, to the heating target, in the occupied window of the typical year'),
+      _msIn('Cooling cutoff', B.coolTargetF, 'F', 'default', 'cool above this outdoor temperature when the outdoor enthalpy is above the workbook target enthalpy, to the base enthalpy (moisture load counted)'),
       _msHeatFuelInput(B),
       _msIn('Cooling COP', B.cop, '', 'default', 'the proposal cooling plant efficiency'),
     ];
     var steps = [
       _msStep('Outdoor air saved', 'design outdoor air x per-person share x (1 - occupancy)', r.cfm_saved),
-      _msStep('Heating energy saved', '1.08 x cfm saved x heat degree hours / (Btu per therm x AFUE)', heat),
-      _msStep('Cooling energy saved', '1.08 x cfm saved x cool degree hours / (COP x Btu per kWh)', r.cool_kwh_saved),
+      _msStep('Heating energy saved', 'hourly model, existing minus new: 1.08 x cfm x (heating target - outdoor temperature) x ventilation fraction x hours, / (Btu per therm x AFUE)', heat),
+      _msStep('Cooling energy saved', 'hourly model, existing minus new: 4.5 x cfm x |base enthalpy - outdoor enthalpy| x ventilation fraction x hours / 12,000 x kW per ton', r.cool_kwh_saved),
     ];
     var by = { cool: r.cool_kwh_saved };
     by[hu] = heat;

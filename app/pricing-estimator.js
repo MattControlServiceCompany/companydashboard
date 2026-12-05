@@ -4403,7 +4403,8 @@ function _pricingOptionalZoneCo2Summary(projId, estimate, rows, remainderRows) {
      occupied window the mean BAS schedule of the building zones (existingSchedule), whole hours
      weather         typical year of the weather city (app/data/bas-weather-bins.js): heating below the balance point to the heating target,
                      cooling above the cooling target, in the occupied window only
-     physics         dcvEnergySaved (app/ecm-calculators.js): the same physics as the demand controlled ventilation template
+     physics         dcvHourlySavings (app/ecm-calculators.js): the workbook hourly outdoor air model of the demand controlled ventilation template, on the
+                     typical year in bins of the weather city, with the heating and the cooling load of the outdoor air (the moisture load is counted)
      rates           the building's own blended rate of its newest 12 complete bill months: fuel cost / fuel use (buildingAnnualUse). A building with
                      no gas meter takes the mean gas rate of the buildings of the project that have one. No utility data = no estimate.
      savings         energy x rate per fuel (never a dollar delta); annual values only
@@ -4431,19 +4432,6 @@ var PRICING_ZONE_CO2_ESTIMATE = {
     high: { occupancy: 0.08, incremental: 0.8 },
   },
 };
-// Hours x degrees of the typical year inside the occupied window [startHour, stopHour): { heat, cool } in F hours.
-function _pricingTypicalYearDegreeHours(cityId, startHour, stopHour) {
-  var bins = msOccupiedBins(typeof BAS_WEATHER_BINS !== 'undefined' ? BAS_WEATHER_BINS : null, cityId, startHour, stopHour); // the ONE weather reader
-  if (!bins) return null;
-  var K = PRICING_ZONE_CO2_ESTIMATE;
-  var heat = 0;
-  var cool = 0;
-  bins.forEach(function (x) {
-    if (x.t < K.heatBalanceF) heat += x.hours * (K.heatTargetF - x.t);
-    else if (x.t > K.coolTargetF) cool += x.hours * (x.t - K.coolTargetF);
-  });
-  return { heat: heat, cool: cool };
-}
 // The occupied window of a building: the mean start and stop of the BAS schedules of its zones (all-day schedules left out), whole hours.
 function _pricingBuildingOccupiedWindow(equipResults) {
   var starts = [];
@@ -4502,13 +4490,13 @@ function _pricingZoneCo2SavingsEstimate(projId, optionalRows, estimate, totals) 
         })
       : [];
     var win = ab ? _pricingBuildingOccupiedWindow(zones) : null;
-    var dh = win ? _pricingTypicalYearDegreeHours(K.weatherCity, win.start, win.stop) : null;
+    var weatherBins = typeof BAS_WEATHER_BINS !== 'undefined' ? BAS_WEATHER_BINS : null;
     var elecRate = rt ? rt.elec : null;
     var gasRate = rt ? rt.gas : null;
     var wsum = zones.reduce(function (s, eq) {
       return s + (K.areaWeight[emRoomUseClass(eq.name)] || 0);
     }, 0);
-    if (!use || !(use.sqft > 0) || !dh || !elecRate || !gasRate || !(wsum > 0)) return out; // no data, no estimate
+    if (!use || !(use.sqft > 0) || !win || !oaCityBinWeather(weatherBins, K.weatherCity) || !elecRate || !gasRate || !(wsum > 0)) return out; // no data, no estimate
     var d = K.denseRoom;
     var oaPerCfmDesign = d.ra + (d.rp * d.peoplePer1000ft2) / 1000; // cfm per ft2 at design occupancy
     var area = (use.sqft * K.areaWeight.dense) / wsum; // ft2 of one dense room
@@ -4517,14 +4505,18 @@ function _pricingZoneCo2SavingsEstimate(projId, optionalRows, estimate, totals) 
     out.usd = {};
     scen.forEach(function (k) {
       var c = K.cases[k];
-      var r = dcvEnergySaved({
+      var r = dcvHourlySavings({
         oa_cfm_design: area * oaPerCfmDesign,
         per_person_frac: ((d.rp * d.peoplePer1000ft2) / 1000) / oaPerCfmDesign,
         avg_occ_frac: c.occupancy,
-        heat_degree_hours: dh.heat,
-        cool_degree_hours: dh.cool,
+        window: win,
+        heat_cutoff_f: K.heatBalanceF,
+        heat_setpoint_f: K.heatTargetF,
+        cool_cutoff_f: K.coolTargetF,
         afue: K.afue,
         cop: K.cop,
+        weather: weatherBins,
+        city_id: K.weatherCity,
       });
       out.therms[k] = r.therms_saved * c.incremental * out.rooms;
       out.kwh[k] = r.cool_kwh_saved * c.incremental * out.rooms;
@@ -4660,7 +4652,8 @@ function _pricingReheatFuel(zones, billHeatFuel) {
    fan model     fanBuildingUnitModels (fan-savings.js; the same units and defaults the Fan Savings template and getEndUse use), total electricity = the
                  bill year kWh; the fan base is capped by the building kWh less cooling and electric heating (the rule of _fanEndUse)
    cooling, heat hvacRuleOfThumbEnduse (app/calculators.js): the Rules of Thumb of the HVAC Load Estimate on the bill year totals
-   weather       the occupied window of the BAS zone schedules x the typical year of PRICING_ZONE_CO2_ESTIMATE.weatherCity (msOccupiedBins) */
+   weather       the occupied window of the BAS zone schedules x the typical year of PRICING_ZONE_CO2_ESTIMATE.weatherCity (msOccupiedBins; the air handler CO2
+                 measure runs the hourly model on the same city: weatherCity, heatTargetF, coolTargetF) */
 function _pricingMeasureBuilding(projId, name, use, ab) {
   var K = PRICING_ZONE_CO2_ESTIMATE;
   var c = ab.equipCounts || {};
@@ -4700,7 +4693,9 @@ function _pricingMeasureBuilding(projId, name, use, ab) {
     base: { cool: eu.coolKwh, heatEl: reheat.fuel === 'electric' ? euReheat.heatKwh : eu.heatKwh, heatGas: reheat.fuel === 'gas' ? euReheat.heatGasTherms : eu.heatGasTherms },
     window: windowInfo,
     bins: msOccupiedBins(BAS_WEATHER_BINS, K.weatherCity, win.start, win.stop),
-    degreeHours: _pricingTypicalYearDegreeHours(K.weatherCity, win.start, win.stop),
+    heatTargetF: K.heatTargetF,
+    coolTargetF: K.coolTargetF,
+    weatherCity: K.weatherCity,
   };
 }
 function _pricingOptionSavingsEstimate(projId, rows, estimate, totals, ctx) {

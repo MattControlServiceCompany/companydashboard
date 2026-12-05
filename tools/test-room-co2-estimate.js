@@ -1,14 +1,16 @@
 // Test: the estimated savings and the simple payback of the optional room CO2 sensors (Matt 2026-11-19). SYNTHETIC data, hand-computed values.
 // Run: node tools/test-room-co2-estimate.js   (exit 0 = all pass)
-// Owner under test: _pricingZoneCo2SavingsEstimate and _pricingZoneCo2EstimateText (app/pricing-estimator.js), which call dcvEnergySaved
+// Owner under test: _pricingZoneCo2SavingsEstimate and _pricingZoneCo2EstimateText (app/pricing-estimator.js), which call dcvHourlySavings
 // (app/ecm-calculators.js) and simplePayback (computations/cost-lines.js). The building use and the weather are stubbed with round numbers.
 //
 // Fixture (one building, "Test Hall"):
 //   floor area 10,000 ft2; two zone units: "Meeting Room 1 | VAV-1" (dense, weight 0.7) and "Stacks | VAV-2" (public, weight 1.0)
 //   -> weights sum 1.7; the dense room area = 10,000 x 0.7 / 1.7 = 4,117.647 ft2.
 //   BAS schedule 8:00 to 17:00 -> occupied hours 8..16.
-//   Weather (one month): 1,000 h at 40 F in each of hours 8..16 (9,000 h) -> heating degree-hours = 9,000 x (70 - 40) = 270,000;
-//                        500 h at 80 F in hour 10 -> cooling degree-hours = 500 x (80 - 72) = 4,000.
+//   Weather (one month, bins 40 / 60 / 80 F): 1,000 h at 40 F in each of hours 8..16 (9,000 h) -> heating degree-hours = 9,000 x (70 - 40) = 270,000;
+//                        500 h at 80 F in hour 10, humidity 100 grains per lb (W = 100 / 7,000 = 0.0142857).
+//   Cooling (Matt 2026-12-05: the workbook hourly model counts the moisture load): enthalpy at 80 F = 0.24 x 80 + W x (1061 + 0.444 x 80) = 19.2 + 15.6646 = 34.8646 Btu/lb,
+//                        above the 29.7 target, so cooling = 4.5 x cfm x (34.8646 - 23.6) x 500 h / (3.5 x 3,412.14) kWh (kW per ton = 12,000 / (3.5 x 3,412.14)).
 //   Rates: electric 1,000 kWh for $100 = $0.10 per kWh; gas 500 therms for $400 = $0.80 per therm.
 //   Design outdoor air of the room = area x (0.06 + 5 x 50 / 1,000) = area x 0.31; the per-person part = area x 0.25.
 //   cfm saved = area x 0.25 x (1 - occupancy):  low 0.25 -> 772.06;  likely 0.15 -> 875.00;  high 0.08 -> 947.06.
@@ -34,6 +36,7 @@ function make(useByName, eqList) {
   const month = (hrs) => hrs; // temp[month][bin][hour]
   const zeros = () => Array.from({ length: 3 }, () => new Array(24).fill(0));
   const temp = Array.from({ length: 12 }, zeros);
+  const humidity = Array.from({ length: 12 }, () => Array.from({ length: 3 }, () => new Array(24).fill(100))); // grains per lb
   for (let h = 8; h <= 16; h++) temp[0][0][h] = 1000; // bin 0 = 40 F
   temp[0][2][10] = 500; // bin 2 = 80 F
   const sb = {
@@ -41,7 +44,7 @@ function make(useByName, eqList) {
     document: { getElementById: () => null, createElement: el, head: el(), body: el(), addEventListener() {}, querySelector: () => null, querySelectorAll: () => [], documentElement: el() },
     sget: (k, d) => d, sset() {}, showToast() {}, setTimeout, clearTimeout, localStorage: { getItem: () => null, setItem() {} }, navigator: {},
     collectASHRAE36Data: () => ({ buildings: [{ name: 'Test Hall', equipResults: eqList }] }),
-    BAS_WEATHER_BINS: { bins: [40, 60, 80], cities: { 4: { name: 'Test City, TS', temp: temp } } },
+    BAS_WEATHER_BINS: { bins: [40, 60, 80], cities: { 4: { name: 'Test City, TS', temp: temp, humidity: humidity } } },
     getUDBldgs: () => Object.keys(useByName).map((k) => ({ id: k, name: k })),
     _a36UtilityBuilding: (d, b) => (useByName[b.name] ? { id: b.name, name: b.name } : null),
     buildingAnnualUse: (pid, id) => useByName[id],
@@ -54,7 +57,7 @@ function make(useByName, eqList) {
   vm.runInContext(read('computations/physics.js'), sb);
   vm.runInContext(read('computations/cost-lines.js'), sb);
   const ecm = read('app/ecm-calculators.js');
-  vm.runInContext(ecm.slice(ecm.indexOf('function dcvEnergySaved'), ecm.indexOf('const ECM_TEMPLATES')), sb);
+  vm.runInContext(ecm.slice(ecm.indexOf('function pumpVfdEnergySaved'), ecm.indexOf('const ECM_TEMPLATES')), sb);
   const em = read('app/equipment-matrix.js');
   vm.runInContext(em.slice(em.indexOf('var EM_SPACE_TYPE_ZONE_TERMINAL_CATS'), em.indexOf('/* _emSpaceTypeConfigFlagOverrides')), sb);
   vm.runInContext(read('computations/measure-savings.js'), sb); // the Service Proposal measure formulas _pricingOptionSavingsEstimate calls (Matt 2026-11-23 8c5bfd4a)
@@ -79,10 +82,8 @@ const est = { rowToggles: {} };
 {
   const sb = make({ 'Test Hall': gasUse }, eqs);
   assert.deepStrictEqual(JSON.parse(JSON.stringify(sb._pricingBuildingOccupiedWindow(eqs))), { start: 8, stop: 17 });
-  assert.deepStrictEqual(JSON.parse(JSON.stringify(sb._pricingTypicalYearDegreeHours(4, 8, 17))), { heat: 270000, cool: 4000 });
-  assert.deepStrictEqual(JSON.parse(JSON.stringify(sb._pricingTypicalYearDegreeHours(4, 8, 10))), { heat: 60000, cool: 0 }); // hours 8 and 9 only
   assert.strictEqual(sb._pricingBuildingOccupiedWindow([{ existingSchedule: { startMin: 0, stopMin: 0 } }]), null, 'an all-day schedule gives no window');
-  ok('occupied window (8 to 17) and typical-year degree-hours (270,000 heating, 4,000 cooling)');
+  ok('occupied window (8 to 17)');
 }
 // 2. the estimate, hand computed
 {
@@ -96,7 +97,7 @@ const est = { rowToggles: {} };
   const exp = {};
   ['low', 'likely', 'high'].forEach((k) => {
     const th = ((1.08 * cfm[k] * 270000) / (100000 * 0.82)) * inc[k];
-    const kwh = ((1.08 * cfm[k] * 4000) / (3.5 * 3412.14)) * inc[k];
+    const kwh = ((4.5 * cfm[k] * (0.24 * 80 + (100 / 7000) * (1061 + 0.444 * 80) - 23.6) * 500) / (3.5 * 3412.14)) * inc[k]; // moisture load counted
     exp[k] = { th, kwh, usd: th * 0.8 + kwh * 0.1 };
     const b = e.buildings[0];
     near(b.therms[k], th, 0.001, k + ' therms');
@@ -104,7 +105,7 @@ const est = { rowToggles: {} };
     near(b.usd[k], exp[k].usd, 0.001, k + ' dollars (energy x rate per fuel)');
     near(e.total.usd[k], exp[k].usd, 0.001, k + ' total dollars');
   });
-  // the hand numbers (rounded): likely 1,711.4 therms, 1,741 kWh... see the formulas above
+  // the hand numbers (rounded): likely 1,711.4 therms (sensible heating); the cooling kWh follows the moisture-load formula above
   near(exp.likely.th, 1711.4, 0.002, 'likely therms by hand');
   near(e.total.years.likely, 1200 / exp.likely.usd, 0.001, 'simple payback = price / annual savings, no incentive');
   assert.strictEqual(e.buildings[0].rooms, 1);

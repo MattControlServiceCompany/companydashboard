@@ -23,6 +23,17 @@ var THERMS_PER_BTU = 1 / BTU_PER_THERM; // therms per Btu
 // ONE figure (2026-11-27). Every airflow heat calculation reads it: the ECM templates, the Service Proposal measures, the BAS Savings Calc, BAS Trends.
 var SENSIBLE_HEAT_FACTOR = 1.08; // Btu/h per cfm per F
 
+// Moist air (ASHRAE Fundamentals, psychrometrics, IP units): enthalpy of 1 lb of dry air with its water vapor, Btu per lb of dry air.
+// h = 0.240 x t + W x (1061 + 0.444 x t), t = dry bulb in F, W = humidity ratio in lb of water per lb of dry air. ONE function (2026-12-05);
+// the weather humidity tables (app/data/bas-weather-bins.js) hold grains of moisture per lb of dry air, 7,000 grains = 1 lb.
+var GRAINS_PER_LB = 7000; // grains per lb
+var DRY_AIR_SPECIFIC_HEAT = 0.24; // Btu per lb per F
+var WATER_VAPOR_LATENT_HEAT_AT_0F = 1061; // Btu per lb of water vapor at 0 F
+var WATER_VAPOR_SPECIFIC_HEAT = 0.444; // Btu per lb per F
+function moistAirEnthalpy(dryBulbF, humidityRatio) {
+  return DRY_AIR_SPECIFIC_HEAT * dryBulbF + humidityRatio * (WATER_VAPOR_LATENT_HEAT_AT_0F + WATER_VAPOR_SPECIFIC_HEAT * dryBulbF);
+}
+
 // Propane: EIA, 1 gallon of propane = 91,452 Btu
 // https://www.eia.gov/energyexplained/units-and-calculators/british-thermal-units.php
 // ONE figure. The bill conversion (gallons -> therms) and the energy-use-intensity factor (kBtu per gallon)

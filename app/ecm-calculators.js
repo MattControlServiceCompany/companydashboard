@@ -12,24 +12,6 @@
 const THERM_LABEL = BTU_PER_THERM.toLocaleString('en-US');
 const KWH_LABEL = BTU_PER_KWH.toLocaleString('en-US', { maximumFractionDigits: 2 });
 
-/* dcvEnergySaved(p) - the ONE demand controlled ventilation physics (Matt 2026-11-19). The dcv template below and the room CO2
-   estimate of the Service Proposal (_pricingZoneCo2SavingsEstimate, app/pricing-estimator.js) both call it.
-   Only the per-person share of the outdoor air varies with occupancy: cfm_saved = oa_cfm_design x per_person_frac x (1 - avg_occ_frac).
-   heat_degree_hours / cool_degree_hours = the sum of (hours x temperature difference, F) of the year. Returns un-rounded
-   { avgOaReduction, cfm_saved, therms_saved, cool_kwh_saved }. Quantities only: no dollars (see the header). */
-function dcvEnergySaved(p) {
-  const avgOaReduction = p.per_person_frac * (1 - p.avg_occ_frac);
-  const cfm_saved = p.oa_cfm_design * avgOaReduction;
-  const heat_btu = SENSIBLE_HEAT_FACTOR * cfm_saved * p.heat_degree_hours;
-  const cool_btu = SENSIBLE_HEAT_FACTOR * cfm_saved * p.cool_degree_hours;
-  return {
-    avgOaReduction: avgOaReduction,
-    cfm_saved: cfm_saved,
-    therms_saved: heat_btu / (BTU_PER_THERM * p.afue),
-    cool_kwh_saved: cool_btu / (p.cop * BTU_PER_KWH),
-  };
-}
-
 /* pumpVfdEnergySaved(p) - the ONE pump affinity-law physics (Matt 2026-11-23, 8c5bfd4a). The pump_vfd template below and the
    Service Proposal pump pressure reset (computations/measure-savings.js) both call it.
    p = { gpm, head_ft, pump_eff, motor_eff (fractions 0-1), avg_speed_ratio (0-1), op_hours }.
@@ -253,6 +235,9 @@ const OA_WORKBOOK_BTUH_PER_TON = 12000;
 // Existing!P15 (heating kWh = MBtu / COP x 0.293) and Existing!Q15 (therms = MBtu / AFUE x 0.01). The workbook rounds 1,000 Btu to 0.293 kWh.
 const OA_WORKBOOK_KWH_PER_MBTU = 0.293;
 const OA_WORKBOOK_THERMS_PER_MBTU = 0.01;
+// Savings Calculator B20 / B21 (typed defaults): cooling counts above this outdoor enthalpy, and the air is cooled to the base enthalpy, Btu/lb.
+const OA_WORKBOOK_TARGET_ENTHALPY = 29.7;
+const OA_WORKBOOK_BASE_ENTHALPY = 23.6;
 
 let _oaWorkbookHoursCache = null;
 // The 8,760 hours of the weather year, each with month, day number (0 = Jan 1), hour of day (1..24), dry bulb and enthalpy.
@@ -287,39 +272,102 @@ function ervWorkbookEffectiveness(oaCfm, eaCfm, oaState, supplyState, returnStat
   return (oaCfm * (oaState - supplyState)) / (lowCfm * (oaState - returnState));
 }
 
+/* Weather records of the hourly model. The model reads a list of weighted records, so one physics serves two weather sources:
+     { dryBulb (F), enthalpy (Btu/lb), hours (how many hours the record stands for), hourOfDay (1..24), monthIndex (0..11),
+       dayOfWeek (1 = Monday ... 7 = Sunday) or null }.
+   1. The workbook year: 8,760 records of 1 hour, each with its day of week (oaWorkbookWeatherRecords).
+   2. A city typical year in bins (oaCityBinWeather): one record per month, temperature bin and hour of day, with its hours of the year and dayOfWeek null. */
+function oaWorkbookWeatherRecords(firstWeekday) {
+  return oaWorkbookWeatherHours().map((hour) => ({
+    dryBulb: hour.dryBulb,
+    enthalpy: hour.enthalpy,
+    hours: 1,
+    hourOfDay: hour.hourOfDay,
+    monthIndex: hour.monthIndex,
+    dayOfWeek: ((firstWeekday - 1 + hour.dayNumber) % 7) + 1, // column M / Q "Day of Week": 1..5 Monday to Friday, 6 Saturday, 7 Sunday
+  }));
+}
+
+/* City typical year in bins (BAS_WEATHER_BINS, app/data/bas-weather-bins.js): temp[month][bin][hour] = hours of the year, humidity[month][bin][hour] =
+   grains of moisture per lb of dry air. One record per month x bin x hour with hours > 0. dryBulb = the bin midpoint; enthalpy = moistAirEnthalpy
+   (computations/physics.js) of the midpoint and the bin humidity. hourOfDay = clock hour + 1, so the model's "after the on hour, up to and including the
+   off hour" rule counts clock hours on to off - 1. dayOfWeek is null: the bins do not say which weekday an hour fell on, so the model counts the weekly
+   schedule as (number of occupied days / 7) x hours for a record inside the daily window (an approximation: it spreads the hours evenly over the days).
+   Returns null when the city or its humidity table is missing (no humidity = no moisture load, never a silent 0). */
+const _oaCityBinWeatherCache = new WeakMap();
+function oaCityBinWeather(weather, cityId) {
+  const city = weather && weather.cities ? weather.cities[cityId] : null;
+  if (!city || !city.temp || !city.humidity) return null;
+  let byCity = _oaCityBinWeatherCache.get(weather);
+  if (!byCity) {
+    byCity = {};
+    _oaCityBinWeatherCache.set(weather, byCity);
+  }
+  if (byCity[cityId]) return byCity[cityId];
+  const records = [];
+  for (let monthIndex = 0; monthIndex < city.temp.length; monthIndex++) {
+    for (let bin = 0; bin < weather.bins.length; bin++) {
+      for (let clockHour = 0; clockHour < 24; clockHour++) {
+        const hours = city.temp[monthIndex][bin][clockHour] || 0;
+        if (!(hours > 0)) continue;
+        const dryBulb = weather.bins[bin];
+        records.push({
+          dryBulb: dryBulb,
+          enthalpy: moistAirEnthalpy(dryBulb, (city.humidity[monthIndex][bin][clockHour] || 0) / GRAINS_PER_LB),
+          hours: hours,
+          hourOfDay: clockHour + 1,
+          monthIndex: monthIndex,
+          dayOfWeek: null,
+        });
+      }
+    }
+  }
+  byCity[cityId] = records;
+  return records;
+}
+
 /* One side (existing or new) of the hourly model, for the 12 months. Sheets "Existing" / "New", columns I to AB (OA Calc, DCV) and H to AF (Energy Recovery).
    side = { oaCfm, dcvFraction, kwPerTon: [kW/ton at 95F and above, 85-95F, 75-85F, below 75F],
             wheel: { winterEffectiveness, summerEffectiveness, lowCfm, returnTemp, returnEnthalpy } or null }
    building = { heatingSetpoint, heatingCutoff, coolingCutoff, targetEnthalpy, baseEnthalpy,
                 schedule: { weekday, saturday, sunday } each { on, off }, firstWeekday (1 = Monday ... 7 = Sunday) }
+   weather = the weather records (see above). Omitted = the workbook year of the building firstWeekday.
    Returns { coolingKwh[12], heatingMbtu[12], fanHours[12] }. */
-function oaWorkbookHourlyModel(side, building) {
+function oaWorkbookHourlyModel(side, building, weather) {
   const coolingKwh = new Array(12).fill(0);
   const heatingMbtu = new Array(12).fill(0);
   const fanHours = new Array(12).fill(0);
   if (!(side.oaCfm > 0)) return { coolingKwh: coolingKwh, heatingMbtu: heatingMbtu, fanHours: fanHours };
   const wheel = side.wheel || { winterEffectiveness: 0, summerEffectiveness: 0, lowCfm: 0, returnTemp: 0, returnEnthalpy: 0 };
-  oaWorkbookWeatherHours().forEach((hour) => {
-    // Column M / Q "Day of Week": 1..5 Monday to Friday, 6 Saturday, 7 Sunday; the first hour of the year is typed in M33.
-    const dayOfWeek = ((building.firstWeekday - 1 + hour.dayNumber) % 7) + 1;
-    const window = dayOfWeek < 6 ? building.schedule.weekday : dayOfWeek === 6 ? building.schedule.saturday : building.schedule.sunday;
+  const inWindow = (window, hourOfDay) => hourOfDay > window.on && hourOfDay <= window.off;
+  (weather || oaWorkbookWeatherRecords(building.firstWeekday)).forEach((hour) => {
     // Columns N, O, P "Included": the hour counts when it is after the turn-on hour and up to and including the turn-off hour.
-    if (!(hour.hourOfDay > window.on && hour.hourOfDay <= window.off)) return;
-    fanHours[hour.monthIndex] += 1; // column AB / AF "Hours On"
+    // weight = the hours the record stands for that count. A record with a day of week uses the window of that day. A record without one
+    // (city bins) counts every day whose window holds the hour: weekday window x 5 days, Saturday, Sunday, all divided by the 7 days of the week.
+    let weight;
+    if (hour.dayOfWeek === null) {
+      const days = (inWindow(building.schedule.weekday, hour.hourOfDay) ? 5 : 0) + (inWindow(building.schedule.saturday, hour.hourOfDay) ? 1 : 0) + (inWindow(building.schedule.sunday, hour.hourOfDay) ? 1 : 0);
+      weight = (hour.hours * days) / 7;
+    } else {
+      const window = hour.dayOfWeek < 6 ? building.schedule.weekday : hour.dayOfWeek === 6 ? building.schedule.saturday : building.schedule.sunday;
+      weight = inWindow(window, hour.hourOfDay) ? hour.hours : 0;
+    }
+    if (!(weight > 0)) return;
+    fanHours[hour.monthIndex] += weight; // column AB / AF "Hours On"
     // Columns I, J "Heating / Cooling (Yes=1)".
     const heating = hour.dryBulb < building.heatingCutoff;
     const cooling = hour.dryBulb > building.coolingCutoff && hour.enthalpy > building.targetEnthalpy;
     // Energy recovery sheets, columns L and M: the air leaving the wheel replaces the outdoor air state (no wheel = outdoor air).
     if (heating) {
       const supplyTemp = hour.dryBulb - (side.wheel ? (wheel.winterEffectiveness * wheel.lowCfm * (hour.dryBulb - wheel.returnTemp)) / side.oaCfm : 0);
-      heatingMbtu[hour.monthIndex] += OA_WORKBOOK_SENSIBLE_FACTOR * side.oaCfm * (building.heatingSetpoint - supplyTemp) * side.dcvFraction; // K, W
+      heatingMbtu[hour.monthIndex] += OA_WORKBOOK_SENSIBLE_FACTOR * side.oaCfm * (building.heatingSetpoint - supplyTemp) * side.dcvFraction * weight; // K, W
     }
     if (cooling) {
       const supplyEnthalpy = hour.enthalpy - (side.wheel ? (wheel.summerEffectiveness * wheel.lowCfm * (hour.enthalpy - wheel.returnEnthalpy)) / side.oaCfm : 0);
       const coolingBtuh = OA_WORKBOOK_TOTAL_HEAT_FACTOR * side.oaCfm * Math.abs(building.baseEnthalpy - supplyEnthalpy) * side.dcvFraction; // L, X
       // Column Z "Cooling Eff": kW/ton by outdoor dry bulb (below 75F, 75-85F, 85-95F, 95F and above).
       const tonKw = hour.dryBulb < 75 ? side.kwPerTon[3] : hour.dryBulb < 85 ? side.kwPerTon[2] : hour.dryBulb < 95 ? side.kwPerTon[1] : side.kwPerTon[0];
-      coolingKwh[hour.monthIndex] += (coolingBtuh / OA_WORKBOOK_BTUH_PER_TON) * tonKw; // Y, AA
+      coolingKwh[hour.monthIndex] += (coolingBtuh / OA_WORKBOOK_BTUH_PER_TON) * tonKw * weight; // Y, AA
     }
   });
   // Heating is summed in Btu/h and shown as MBtu (sheet "Existing" M15: SUMIF(...) / 1000).
@@ -329,15 +377,16 @@ function oaWorkbookHourlyModel(side, building) {
 /* "Savings Calculator" rows 33 to 63: existing minus new, month by month and for the year.
    building also carries { heatingSource: 'gas' | 'electric', gasAfue (fraction), electricCop, fanKw }.
    Heating: electric = MBtu / COP x 0.293 kWh (Existing!P15), gas = MBtu / AFUE x 0.01 therms (Existing!Q15). Fans: hours on x fan kW (T15). */
-function oaWorkbookSavings(existingSide, newSide, building) {
+function oaWorkbookSavings(existingSide, newSide, building, weather) {
   const toQuantities = (hourly) => ({
     coolingKwh: hourly.coolingKwh,
     heatingKwh: hourly.heatingMbtu.map((mbtu) => (building.heatingSource === 'electric' ? (mbtu / building.electricCop) * OA_WORKBOOK_KWH_PER_MBTU : 0)),
     heatingTherms: hourly.heatingMbtu.map((mbtu) => (building.heatingSource === 'electric' ? 0 : (mbtu / building.gasAfue) * OA_WORKBOOK_THERMS_PER_MBTU)),
     fanKwh: hourly.fanHours.map((hoursOn) => hoursOn * building.fanKw),
   });
-  const existing = toQuantities(oaWorkbookHourlyModel(existingSide, building));
-  const replacement = toQuantities(oaWorkbookHourlyModel(newSide, building));
+  const records = weather || oaWorkbookWeatherRecords(building.firstWeekday); // one weather list for both sides
+  const existing = toQuantities(oaWorkbookHourlyModel(existingSide, building, records));
+  const replacement = toQuantities(oaWorkbookHourlyModel(newSide, building, records));
   const total = (months) => months.reduce((sum, value) => sum + value, 0);
   const saved = {};
   Object.keys(existing).forEach((key) => {
@@ -354,8 +403,8 @@ function oaWorkbookBuildingInputs() {
     number('heating_setpoint', 'Heating Occupied Setpoint', '°F', 70, 55, 85),
     number('heating_cutoff', 'Heating Cutoff (heating counts below this outdoor temperature)', '°F', 60, 0, 80),
     number('cooling_cutoff', 'Cooling Cutoff (cooling counts above this outdoor temperature)', '°F', 65, 40, 90),
-    number('target_enthalpy', 'Target Enthalpy (cooling counts above this outdoor enthalpy)', 'BTU/lb', 29.7, 15, 45),
-    number('base_enthalpy', 'Base Enthalpy (the enthalpy the air is cooled to)', 'BTU/lb', 23.6, 10, 40),
+    number('target_enthalpy', 'Target Enthalpy (cooling counts above this outdoor enthalpy)', 'BTU/lb', OA_WORKBOOK_TARGET_ENTHALPY, 15, 45),
+    number('base_enthalpy', 'Base Enthalpy (the enthalpy the air is cooled to)', 'BTU/lb', OA_WORKBOOK_BASE_ENTHALPY, 10, 40),
     number('weekday_on', 'Monday to Friday: Hour the System Turns On (hour counts from the start of the hour after this one)', 'hour', 6, 0, 24),
     number('weekday_off', 'Monday to Friday: Hour the System Turns Off (included to the end of this hour)', 'hour', 16, 0, 24),
     number('saturday_on', 'Saturday: Hour the System Turns On', 'hour', 6, 0, 24),
@@ -416,6 +465,48 @@ function oaWorkbookBuildingFromInputs(inp) {
 
 function oaWorkbookKwPerTonFromInputs(inp, prefix) {
   return [inp[prefix + '_kw_ton_95f'], inp[prefix + '_kw_ton_85f'], inp[prefix + '_kw_ton_75f'], inp[prefix + '_kw_ton_65f']];
+}
+
+/* dcvHourlySavings(p) - the ONE estimate of the energy saved by demand controlled ventilation of a building (Matt 2026-12-05; replaces dcvEnergySaved).
+   The Service Proposal room CO2 estimate (_pricingZoneCo2SavingsEstimate, app/pricing-estimator.js) and the air handler CO2 measure (msDemandCtrl,
+   computations/measure-savings.js) call it. It runs the workbook hourly model above (oaWorkbookSavings, sheet "Savings Calculator" method, the dcv template),
+   with the heating AND the cooling load of the outdoor air (the moisture load is counted: cooling = 4.5 x cfm x enthalpy difference), on the typical year in bins
+   of a city (oaCityBinWeather).
+   Only the per-person share of the outdoor air follows occupancy: existing = design outdoor air at full flow (fraction 1); new = the same air at the fraction
+   1 - per_person_frac x (1 - avg_occ_frac).
+   p = { oa_cfm_design, per_person_frac, avg_occ_frac (0-1), window: { start, stop } occupied clock hours (whole hours, every day of the week),
+         heat_cutoff_f, heat_setpoint_f, cool_cutoff_f (F), afue, cop, weather (BAS_WEATHER_BINS), city_id }.
+   Inputs the callers do not hold, taken from the workbook: target and base enthalpy (OA_WORKBOOK_TARGET_ENTHALPY / OA_WORKBOOK_BASE_ENTHALPY), first weekday 1 (no
+   effect on bins), fan kW 0 (both sides run the same fan hours, so fan savings are 0). kW per ton = 12,000 / (COP x Btu per kWh) at all four outdoor steps
+   (the callers know one COP).
+   Returns un-rounded { avgOaReduction, cfm_saved, therms_saved (gas heating, through AFUE), cool_kwh_saved }, or null when the city has no weather. Quantities only. */
+function dcvHourlySavings(p) {
+  const weather = oaCityBinWeather(p.weather, p.city_id);
+  if (!weather) return null;
+  const avgOaReduction = p.per_person_frac * (1 - p.avg_occ_frac);
+  const kwPerTon = OA_WORKBOOK_BTUH_PER_TON / (p.cop * BTU_PER_KWH);
+  const hours = { on: p.window.start, off: p.window.stop };
+  const building = {
+    heatingSetpoint: p.heat_setpoint_f,
+    heatingCutoff: p.heat_cutoff_f,
+    coolingCutoff: p.cool_cutoff_f,
+    targetEnthalpy: OA_WORKBOOK_TARGET_ENTHALPY,
+    baseEnthalpy: OA_WORKBOOK_BASE_ENTHALPY,
+    schedule: { weekday: hours, saturday: hours, sunday: hours },
+    firstWeekday: 1,
+    heatingSource: 'gas',
+    gasAfue: p.afue,
+    electricCop: 1,
+    fanKw: 0,
+  };
+  const side = (fraction) => ({ oaCfm: p.oa_cfm_design, dcvFraction: fraction, kwPerTon: [kwPerTon, kwPerTon, kwPerTon, kwPerTon], wheel: null });
+  const saved = oaWorkbookSavings(side(1), side(1 - avgOaReduction), building, weather).saved;
+  return {
+    avgOaReduction: avgOaReduction,
+    cfm_saved: p.oa_cfm_design * avgOaReduction,
+    therms_saved: saved.heatingTherms,
+    cool_kwh_saved: saved.coolingKwh,
+  };
 }
 
 // Rounded result fields that every outdoor air template reports (existing minus new).
@@ -1605,8 +1696,8 @@ const ECM_TEMPLATES = {
   },
 
   /* ── 11. DEMAND CONTROLLED VENTILATION (DCV) ─────────── */
-  // Equals the workbook "Outdoor Air Calc - New Units with DCV" (calcs folder). dcvEnergySaved (above) stays the shorter method of the
-  // Service Proposal room CO2 estimate and the air handler CO2 measure; it is not the method of this template.
+  // Equals the workbook "Outdoor Air Calc - New Units with DCV" (calcs folder). The Service Proposal room CO2 estimate and the air handler CO2 measure
+  // run the same hourly model through dcvHourlySavings (above), on a city typical year in bins.
   dcv: {
     id: 'dcv',
     name: 'Demand Controlled Ventilation',
