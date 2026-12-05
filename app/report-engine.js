@@ -5724,17 +5724,26 @@ function rptPageCover(n, d) {
   }
   // Underperformers
   // Wording comes from _rptResultOf (the quarterly report's wording); a saving is never called a shortfall.
-  const below = d.buildings.filter(function (b) {
-    var k = _rptResultOf(b, d).key;
-    return k === 'over' || k === 'short';
-  });
-  if (below.length) {
+  // A presented report prints the sentence of its presented cover: the count is the printed cell (key findings below_target_count)
+  // and the buildings are those whose printed status is Below Target (building status cells), as the document printed them.
+  const _belowPrinted = _rptPresentedLook(d) ? _rptPVn(d, 'key findings', 'Portfolio', '', '', 'below_target_count', null) : null;
+  const below =
+    _belowPrinted !== null
+      ? d.buildings.filter(function (b) {
+          return _rptPV(d, 'building status', b.id, '', '', 'status', '') === 'Below Target';
+        })
+      : d.buildings.filter(function (b) {
+          var k = _rptResultOf(b, d).key;
+          return k === 'over' || k === 'short';
+        });
+  const _belowN = _belowPrinted !== null ? _belowPrinted : below.length;
+  if (_belowN) {
     findings.push({
       icon: 'rpt-fi-warn',
       text:
-        _rptCountWord(below.length) +
+        (_belowPrinted !== null ? String(_belowN) : _rptCountWord(_belowN)) +
         ' building' +
-        (below.length > 1 ? 's are' : ' is') +
+        (_belowN > 1 ? 's are' : ' is') +
         ' currently below target: <strong>' +
         below
           .map(function (b) {
@@ -6224,7 +6233,26 @@ function rptPageFinancial(n, d) {
         '</tr>'
       );
     })
-    .join('');
+    .join('') +
+    // A building the presented document printed a row for and the report has no data for: its row as printed (every cell is a printed cell).
+    _rptPresentedExtraBuildings(d)
+      .map(function (x) {
+        const _xSaveClass = savingsSignColor(x.savings, 0, 'rpt-g', 'rpt-r', '');
+        const _xRes = _rptResultOf(x, d);
+        return (
+          '<tr>' +
+          '<td contenteditable="true">' + _escHtml(x.name) + '</td>' +
+          '<td class="rpt-n" contenteditable="true">' + $n(x.sqft) + '</td>' +
+          '<td class="rpt-n" contenteditable="true">' + _fmtUSD(x.blCost, '$0') + '</td>' +
+          '<td class="rpt-n" contenteditable="true">' + _fmtUSD(x.projCost, '$0') + '</td>' +
+          '<td class="rpt-n" contenteditable="true">' + _fmtUSD(x.curCost, '$0') + '</td>' +
+          '<td class="rpt-n ' + _xSaveClass + '" contenteditable="true">' + _fmtUSD(x.savings, '$0') + '</td>' +
+          '<td class="rpt-n ' + _xSaveClass + '" contenteditable="true">' + $p(x.savingsPct) + '</td>' +
+          '<td class="' + _xRes.cls + '" contenteditable="true"' + (_manyBldgs ? ' style="white-space:nowrap"' : '') + '>' + (_xRes.arrow ? _xRes.arrow + ' ' : '') + _escHtml(_xRes.word) + '</td>' +
+          '</tr>'
+        );
+      })
+      .join('');
 
   const totSaveClass = savingsSignColor(_meas, 0, 'rpt-g', 'rpt-r', '');
   const totProjCost = _rptPVn(d, 'building table', 'Total Portfolio', '', '', 'projected_cost', d.totals.blCost - qTarget);
@@ -6783,9 +6811,12 @@ function rptPageSavingsPerformance(n, d) {
     })
     .join('');
 
+  // The earlier presented look sets the column widths so the Site EUI column (the last) stays inside the page (a table with automatic
+  // widths ran past the right edge of the page in the site preview and in the Download PDF).
+  const _bldgWidths = _uq ? [25, 12, 9, 12, 7, 9, 14, 12] : _rptPresentedLook(d) ? [18, 14, 10, 7, 9, 11, 12, 19] : null;
   const bldgTable =
-    '<table class="rpt-table' + (_uq ? ' rpt-table-wrap' : '') + '" contenteditable="true" style="font-size:10px' + (_uq ? ';width:100%;table-layout:fixed' : '') + '"' + (_uq ? ' data-dx-widths="25,12,9,12,7,9,14,12"' : '') + '>' +
-    (_uq ? '<colgroup>' + [25, 12, 9, 12, 7, 9, 14, 12].map(function (w) { return '<col style="width:' + w + '%">'; }).join('') + '</colgroup>' : '') +
+    '<table class="rpt-table' + (_bldgWidths ? ' rpt-table-wrap' : '') + '" contenteditable="true" style="font-size:10px' + (_bldgWidths ? ';width:100%;table-layout:fixed' : '') + '"' + (_bldgWidths ? ' data-dx-widths="' + _bldgWidths.join(',') + '"' : '') + '>' +
+    (_bldgWidths ? '<colgroup>' + _bldgWidths.map(function (w) { return '<col style="width:' + w + '%">'; }).join('') + '</colgroup>' : '') +
     '<thead><tr>' +
     '<th>Building</th>' +
     '<th>' + (_uq ? 'Period' : 'Year') + '</th>' +
@@ -6854,8 +6885,10 @@ function rptPageEUI(n, d) {
   const hasEnergyStar = d.buildings.some(function (b) {
     return b.eui && b.eui.energyStar;
   });
+  // A building the presented document printed a row for and the report has no data for keeps its printed row (after the report's buildings).
+  const _euiBldgs = d.buildings.concat(_rptPresentedExtraBuildings(d));
   // Sort buildings by current EUI ascending (best first)
-  const sorted = d.buildings.slice().sort(function (a, b) {
+  const sorted = _euiBldgs.slice().sort(function (a, b) {
     return (a.eui.current || 0) - (b.eui.current || 0);
   });
 
@@ -7001,7 +7034,7 @@ function rptPageEUI(n, d) {
 
   // -- EUI vs CBECS horizontal bar chart --
   // Find max EUI across buildings and CBECS values for scaling
-  const allEuis = d.buildings.map(function (b) {
+  const allEuis = _euiBldgs.map(function (b) {
     return Math.max(b.eui.current || 0, b.eui.cbecs || 0, b.eui.baseline || 0);
   });
   const maxEUI = Math.max(1, Math.max.apply(null, allEuis) * 1.1);
@@ -7057,7 +7090,7 @@ function rptPageEUI(n, d) {
 
   // -- EUI Trend table --
   const curYrLabel = d.period.year ? String(d.period.year) : 'Current';
-  const trendRows = d.buildings
+  const trendRows = _euiBldgs
     .map(function (b) {
       const bl = b.eui.baseline || 0;
       const cur = b.eui.current || 0;
@@ -8143,6 +8176,24 @@ function rptPageContractProjection(n, d) {
   // one that printed no Total keeps the original all-target total: its printed numbers are frozen.
   var _projC = _rptContractProjection(d);
   var _multiYrProj = _projC.targetOnly;
+  // The earlier presented look prints the Actual and Vs Proj columns its document printed (printed cells 'three year projection': actual, vs_proj).
+  var _projActCols =
+    _rptPresentedLook(d) &&
+    (_rptPV(d, 'three year projection', 'Year 1', '', '', 'actual', undefined) !== undefined ||
+      _rptPV(d, 'three year projection', 'Year 1', '', '', 'vs_proj', undefined) !== undefined);
+  var _projActTd = function (yk, withNote) {
+    var a = _rptPVn(d, 'three year projection', yk, '', '', 'actual', null);
+    var v = _rptPV(d, 'three year projection', yk, '', '', 'vs_proj', undefined);
+    return (
+      '<td class="rpt-n">' +
+      (a === null
+        ? '&mdash;'
+        : _fmtUSD(a, '$0') + (withNote ? '<div style="font-size:8px;color:var(--rpt-page-text)">thru Q' + (d.contract.actualsThroughQuarter || q) + '</div>' : '')) +
+      '</td><td class="rpt-n">' +
+      (v === undefined ? '&mdash;' : _escHtml(String(v))) +
+      '</td>'
+    );
+  };
   var sumProj = 0;
   var sumCsc = 0;
   var sumClient = 0;
@@ -8219,6 +8270,7 @@ function rptPageContractProjection(n, d) {
           _fmtUSD(rowIsBlend ? displayClient : yearClient, '$0') +
           '</td>'
         : '') +
+      (_projActCols ? _projActTd(_yk, isCurrentYr) : '') +
       '</tr>';
   }
   var totalProj = _rptPVn(d, 'three year projection', 'Total', '', '', 'projected', _rptPresentedLook(d) ? _multiYrProj.totalSavings : sumProj);
@@ -8233,14 +8285,24 @@ function rptPageContractProjection(n, d) {
     (hasCsc
       ? '<td class="rpt-n">' + _fmtUSD(totalCsc, '$0') + '</td>' + '<td class="rpt-n">' + _fmtUSD(totalClient, '$0') + '</td>'
       : '') +
+    (_projActCols
+      ? '<td class="rpt-n">' +
+        (_rptPVn(d, 'three year projection', 'Total', '', '', 'actual', null) === null ? '' : _fmtUSD(_rptPVn(d, 'three year projection', 'Total', '', '', 'actual', 0), '$0')) +
+        '</td><td class="rpt-n"></td>'
+      : '') +
     '</tr>';
   const fiveYrTable =
-    '<table class="rpt-table">' +
+    (_projActCols
+      ? '<table class="rpt-table rpt-table-wrap" style="width:100%;table-layout:fixed"><colgroup>' +
+        (hasCsc ? [7, 20, 14, 17, 14, 14, 14] : [8, 26, 22, 22, 22]).map(function (w) { return '<col style="width:' + w + '%">'; }).join('') +
+        '</colgroup>'
+      : '<table class="rpt-table">') +
     '<thead><tr>' +
     '<th>Year</th><th>Period</th><th class="rpt-n">Projected</th>' +
     (hasCsc
       ? '<th class="rpt-n">Control Service Company (' + _escHtml(cscPct) + '%)</th>' + '<th class="rpt-n">Client (' + _escHtml(clientPct) + '%)</th>'
       : '') +
+    (_projActCols ? '<th class="rpt-n">Actual</th><th class="rpt-n">Vs Proj</th>' : '') +
     '</tr></thead>' +
     '<tbody>' +
     fiveYrRows +
@@ -8601,6 +8663,21 @@ function rptPageYearToDate(n, d) {
       });
     });
   }
+  // The earlier presented look: when every month of the table is a month of this report's presented period and the document printed a
+  // monthly cost row for each (cells 'monthly cost'), the table is the document's Monthly Cost Breakdown: month, baseline cost, actual
+  // cost, no savings column (the document printed no month savings). A quarter with a "not billed" line keeps the column.
+  var _dropSav =
+    _rptPresentedLook(d) &&
+    _sorted.length > 0 &&
+    _sorted.every(function (ym) {
+      return (d.period.yearMonths || []).indexOf(ym) >= 0 && _rptPV(d, 'monthly cost', 'Portfolio', '', ym, 'baseline_cost', undefined) !== undefined;
+    }) &&
+    _rptYtdQuarterGroups(_sorted).every(function (g) {
+      return savingsNotBilledWithPresented(d.project.id, g.yms, _savPerBldg).shortfall < 0.5;
+    });
+  var _savTd = function (v) {
+    return _dropSav ? '' : _rptQSavTd(v);
+  };
   var _rows = '',
     _tBl = 0,
     _tCur = 0,
@@ -8633,7 +8710,7 @@ function rptPageYearToDate(n, d) {
       '</td><td class="rpt-n">' +
       _fmtUSD(cur, '$0') +
       '</td>' +
-      _rptQSavTd(sav) +
+      _savTd(sav) +
       '</tr>';
   });
   var trendTable;
@@ -8651,7 +8728,7 @@ function rptPageYearToDate(n, d) {
     }, 0);
     var _shortDisp = _nb.shortfall >= 0.5 ? Math.round(_nb.shortfall) : 0;
     var _totalRow = function (label, sav) {
-      return '<tr class="rpt-tot"><td>' + label + '</td><td class="rpt-n">' + _fmtUSD(_tBl, '$0') + '</td><td class="rpt-n">' + _fmtUSD(_tCur, '$0') + '</td>' + _rptQSavTd(sav) + '</tr>';
+      return '<tr class="rpt-tot"><td>' + label + '</td><td class="rpt-n">' + _fmtUSD(_tBl, '$0') + '</td><td class="rpt-n">' + _fmtUSD(_tCur, '$0') + '</td>' + _savTd(sav) + '</tr>';
     };
     var _lineRow = function (label, sav) {
       return '<tr><td colspan="3">' + label + '</td>' + _rptQSavTd(sav) + '</tr>';
@@ -8700,7 +8777,7 @@ function rptPageYearToDate(n, d) {
       _rows += '<tr class="rpt-tot"><td colspan="3">Savings billed to date' + (_diff ? ' (' + _qsText + ', presented to the District)' : '') + '</td>' + _rptQSavTd(_tSav) + '</tr>';
     }
     trendTable =
-      '<table class="rpt-table" style="font-size:10px"><thead><tr><th>Month</th><th class="rpt-n">' + (_rptPresentedLook(d) ? 'Baseline Cost' : _rptCostHeads(d).bl) + '</th><th class="rpt-n">' + (_rptPresentedLook(d) ? 'Actual Cost' : _rptCostHeads(d).cur) + '</th><th class="rpt-n">' + (_rptPresentedLook(d) ? 'Savings $' : _rptCostHeads(d).sav) + '</th></tr></thead><tbody>' +
+      '<table class="rpt-table" style="font-size:10px"><thead><tr><th>Month</th><th class="rpt-n">' + (_rptPresentedLook(d) ? 'Baseline Cost' : _rptCostHeads(d).bl) + '</th><th class="rpt-n">' + (_rptPresentedLook(d) ? 'Actual Cost' : _rptCostHeads(d).cur) + '</th>' + (_dropSav ? '' : '<th class="rpt-n">' + (_rptPresentedLook(d) ? 'Savings $' : _rptCostHeads(d).sav) + '</th>') + '</tr></thead><tbody>' +
       _rows +
       '</tbody></table>' +
       (_rptPresentedLook(d) ? _rptPresentedLineHTML(_rptPresentedFact(getPresentedNotice(d.project.id, _sorted), d), '0') : '');
@@ -10604,6 +10681,8 @@ function rptPageBuildingSummary(n, d, b, opts) {
         bldgId: b.id,
         // A presented period shows the meter table as printed (only when the building has one meter of this commodity).
         printed: _rptCommCounts[meter.commodity] === 1 ? rptPrintedMeterCells(d, b.id, meter.commodity) : undefined,
+        // The earlier presented look prints the columns of the presented table (lib/perf-table.js presentedLook).
+        presentedLook: _rptPresentedLook(d),
         // The printed months of the building (one meter of this fuel = the building figure), so a month reads the same on every page.
         shownUse: _rptCommCounts[meter.commodity] === 1 ? _rptShownMeterUse(d, b, meter.commodity) : undefined,
       });

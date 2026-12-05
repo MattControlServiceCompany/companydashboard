@@ -126,9 +126,8 @@ check(!/Apr 2026|May 2026|Jun 2026|Jul 2026|Nov 2026/.test(q1), '1: a Q1 report 
 check(/Jan 2026/.test(q1) && /Feb 2026/.test(q1) && /Mar 2026/.test(q1), '1: a Q1 report shows January, February and March');
 check(!/Presented quarters|figures locked|not billed/.test(q1), '1: no adjustment row and no "not billed" row for a presented quarter');
 const q1total = q1rows.filter((r) => /Total/.test(r))[0] || '';
-check(/\$9,056/.test(q1total), '1: the Q1 total is the presented $9,056: ' + q1total);
-const q1months = q1rows.filter((r) => /^\|(Jan|Feb|Mar) 2026/.test(r)).map((r) => Number(((r.split('|')[4] || '').replace(/[^0-9-]/g, '')) || 0));
-check(q1months.length === 3 && q1months.reduce((a, b) => a + b, 0) === 9056, '1: the three month rows add to $9,056: ' + JSON.stringify(q1months));
+check(/\$136,488/.test(q1total) && /\$123,708/.test(q1total), '1: the Q1 total row prints the presented baseline and actual cost: ' + q1total);
+check(!/Savings \$/.test(q1), '1: the Q1 page has no Savings column (the presented document printed none: Month, Baseline Cost, Actual Cost)');
 check(/\$50,617/.test(q1) && /\$52,323/.test(q1), '1: the Jan cost cells are the printed $50,617 and $52,323');
 check(/\$136,488/.test(q1total) && /\$123,708/.test(q1total), '1: the cost totals are the printed $136,488 and $123,708: ' + q1total);
 

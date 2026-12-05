@@ -109,6 +109,14 @@ function rptApplyPrintedToData(d) {
   POL.forEach(function (k) {
     pol.pollutants[k] = printedNum('environmental', 'Portfolio', '', '', k, pol.pollutants[k]);
   });
+  // The earlier presented look also printed the ounce pollutants it had (PM10, VOC, CO); the current calculation has no such figure,
+  // so a line prints only where the presented record holds the cell.
+  if (_rptPresentedLook(d)) {
+    ['pm10_oz', 'voc_oz', 'co_oz'].forEach(function (k) {
+      var v = printedNum('environmental', 'Portfolio', '', '', k, undefined);
+      if (v !== undefined) pol.pollutants[k] = v;
+    });
+  }
   EQ.forEach(function (k) {
     pol.equivalents[k] = printedNum('environmental', 'Portfolio', '', '', k, pol.equivalents[k]);
   });
@@ -171,4 +179,43 @@ function _rptPresentedLook(d) {
 // quarterly layout of its own presented record (that layout was printed with no such line).
 function _rptPresentedNoticeOf(d, yms) {
   return d && d.printed && _rptUnpresentedQuarter(d) ? '' : getPresentedNotice(d.project.id, yms);
+}
+
+// _rptPresentedExtraBuildings(d): the buildings the presented document printed a row for (a printed 'building table' name cell)
+// that the report holds no data for (a building with no meter in the baseline). The earlier presented look prints such a row as
+// the document did: every figure is the printed cell, nothing is derived. Each item has the building fields the Financial
+// Summary and Site EUI pages read. [] when the report has no presented look or the document printed no such row.
+function _rptPresentedExtraBuildings(d) {
+  if (!_rptPresentedLook(d)) return [];
+  var have = {};
+  (d.buildings || []).forEach(function (b) {
+    have[b.id] = true;
+  });
+  var ids = [];
+  Object.keys(d.printed).forEach(function (k) {
+    var m = /^building table\|([^|]+)\|\|\|name$/.exec(k);
+    if (m && m[1] !== 'Total Portfolio' && !have[m[1]] && ids.indexOf(m[1]) < 0) ids.push(m[1]);
+  });
+  return ids.map(function (id) {
+    var pct = _rptPV(d, 'eui rankings', id, '', '', 'percentile', '');
+    return {
+      id: id,
+      name: String(_rptPV(d, 'building table', id, '', '', 'name', '')),
+      type: _rptPV(d, 'eui rankings', id, '', '', 'type', ''),
+      sqft: _rptPVn(d, 'building table', id, '', '', 'sqft', 0),
+      blCost: _rptPVn(d, 'building table', id, '', '', 'baseline_cost', 0),
+      projCost: _rptPVn(d, 'building table', id, '', '', 'projected_cost', 0),
+      curCost: _rptPVn(d, 'building table', id, '', '', 'actual_cost', 0),
+      savings: _rptPVn(d, 'building table', id, '', '', 'savings', 0),
+      savingsPct: _rptPVn(d, 'building table', id, '', '', 'pct', 0),
+      status: _RPT_PRINTED_STATUS[_rptPV(d, 'building table', id, '', '', 'status', '')] || 'on_track',
+      eui: {
+        baseline: _rptPVn(d, 'eui rankings', id, '', '', 'baseline_eui', 0),
+        current: _rptPVn(d, 'eui rankings', id, '', '', 'current_eui', 0),
+        cbecs: _rptPVn(d, 'eui rankings', id, '', '', 'cbecs', 0),
+        percentile: typeof pct === 'string' ? pct : '',
+        energyStar: false,
+      },
+    };
+  });
 }
