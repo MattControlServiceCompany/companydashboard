@@ -3407,6 +3407,8 @@ function openSolarCalc(projId) {
                       <input class="fi sc-arr-name" data-ai="${ai}" value="${arr.name || 'Array ' + (ai + 1)}" style="flex:1;font-weight:700;font-size:13px">
                       <input class="fi sc-inp sc-arr-kw" data-ai="${ai}" type="number" value="${arr.kw || 0}" style="width:80px" placeholder="kW DC">
                       <span style="font-size:11px;color:var(--text2)">kW DC</span>
+                      <input class="fi sc-inp sc-arr-simkw" data-ai="${ai}" type="number" value="${arr.simKw || ''}" style="width:80px" placeholder="kW run" title="The array size (kW) the production row below was simulated for. Production is scaled by array kW / this size.">
+                      <span style="font-size:11px;color:var(--text2)">kW simulated</span>
                       <select class="fs sc-arr-src" data-ai="${ai}" style="width:110px;font-size:11px">
                         <option value="helioscope" ${arr.source === 'helioscope' ? 'selected' : ''}>Helioscope</option>
                         <option value="pvwatts" ${arr.source === 'pvwatts' ? 'selected' : ''}>PVWatts</option>
@@ -3445,10 +3447,12 @@ function openSolarCalc(projId) {
                 <div class="f2"><div class="fg"><label class="fl">Total Array Size (kW DC)</label><input class="fi sc-inp" id="sc-arrayKw" type="number" value="${sv.arrayKw || arrays.reduce((a, ar) => a + (ar.kw || 0), 0) || 115}"></div>
                   <div class="fg"><label class="fl">Array Cost ($/Watt)</label><input class="fi sc-inp" id="sc-costPerWatt" type="number" value="${sv.costPerWatt || 2.5}"></div></div>
                 <div class="f3"><div class="fg"><label class="fl">Tax Credit %</label><input class="fi sc-inp" id="sc-taxCredit" type="number" value="${sv.taxCredit || 30}"></div>
+                  <div class="fg"><label class="fl">Interconnection (savings and cost used)</label><select class="fi sc-inp" id="sc-interconnect"><option value="nm" ${sv.interconnect !== 'btm' ? 'selected' : ''}>Net metering</option><option value="btm" ${sv.interconnect === 'btm' ? 'selected' : ''}>Behind the meter</option></select></div>
                   <div class="fg"><label class="fl">Net Metering Max kW</label><input class="fi sc-inp" id="sc-netMeterMax" type="number" value="${sv.netMeterMax || 150}"></div>
                   <div class="fg"><label class="fl">Savings % (pre-solar)</label><input class="fi sc-inp" id="sc-savingsPct" type="number" value="${sv.savingsPct || 0}" placeholder="0"><div class="fhint">BAS/other savings applied before solar (Section E)</div></div></div>
                 <div class="f2"><div class="fg"><label class="fl">Billing kW Override</label><input class="fi sc-inp" id="sc-billingKw" type="number" value="${sv.billingKw || ''}" placeholder="Auto from baseline"></div>
                   <div class="fg"><label class="fl">Summer / Winter Change</label><div style="display:flex;gap:6px;align-items:center"><input class="fi sc-inp" id="sc-summerChange" type="text" value="${sv.summerChange || '5/31'}" style="width:65px;text-align:center"><span style="color:var(--text3)">/</span><input class="fi sc-inp" id="sc-winterChange" type="text" value="${sv.winterChange || '9/30'}" style="width:65px;text-align:center"></div></div></div>
+                <div class="fg" style="max-width:200px"><label class="fl">Minimum billing demand (kW)</label><input class="fi sc-inp" id="sc-minDemandKw" type="number" value="${sv.minDemandKw ?? 25}"><div class="fhint">The lowest demand the utility bills each month (default 25 kW)</div></div>
                 <div class="fg" style="max-width:200px"><label class="fl">ECA Min kWh Threshold</label><input class="fi sc-inp" id="sc-ecaThreshold" type="number" value="${sv.ecaThreshold || 18813.204}"></div>
               </div>
             </div>
@@ -3519,8 +3523,8 @@ function _scBuildRateCard(sv) {
       <tr><td colspan="2" style="padding:2px 0"><span style="color:var(--text3);margin-right:10px">$</span><input ${ri} id="sc-facRate" value="${pf('sc-facRate', 2.854)}"></td><td colspan="2" style="color:var(--text3);font-size:11px;padding:2px 8px">$/kW</td></tr>
       <tr><td colspan="4" style="padding:14px 0 4px 0;border-top:1px solid var(--border)"></td></tr>
       <tr style="color:var(--text2);font-size:10px;font-weight:700;letter-spacing:1px"><td style="width:200px">DEMAND CHARGE:</td><td style="text-align:center;width:140px;color:var(--amber)">SUMMER</td><td style="text-align:center;width:140px;color:var(--accent)">WINTER</td><td></td></tr>
-      <tr><td style="padding:6px 0">NET METERING:</td><td style="text-align:center;padding:4px"><span style="color:var(--text3)">$</span><input ${ri} id="sc-nmDemandSum" value="${pf('sc-nmDemandSum', 9.831)}"> <span style="color:var(--text3);font-size:10px">$/kW</span></td><td style="text-align:center;padding:4px"><span style="color:var(--text3)">$</span><input ${ri} id="sc-nmDemandWin" value="${pf('sc-nmDemandWin', 1.327)}"> <span style="color:var(--text3);font-size:10px">$/kW</span></td><td></td></tr>
-      <tr><td style="padding:6px 0">(standard):</td><td style="text-align:center;padding:4px"><span style="color:var(--text3)">$</span><input ${ri} id="sc-demandSum" value="${pf('sc-demandSum', 3.995)}"> <span style="color:var(--text3);font-size:10px">$/kW</span></td><td style="text-align:center;padding:4px"><span style="color:var(--text3)">$</span><input ${ri} id="sc-demandWin" value="${pf('sc-demandWin', 2.776)}"> <span style="color:var(--text3);font-size:10px">$/kW</span></td><td></td></tr>
+      <tr><td style="padding:6px 0">EXISTING / BEHIND THE METER:</td><td style="text-align:center;padding:4px"><span style="color:var(--text3)">$</span><input ${ri} id="sc-nmDemandSum" value="${pf('sc-nmDemandSum', 9.831)}"> <span style="color:var(--text3);font-size:10px">$/kW</span></td><td style="text-align:center;padding:4px"><span style="color:var(--text3)">$</span><input ${ri} id="sc-nmDemandWin" value="${pf('sc-nmDemandWin', 1.327)}"> <span style="color:var(--text3);font-size:10px">$/kW</span></td><td></td></tr>
+      <tr><td style="padding:6px 0">NET METERED (after solar):</td><td style="text-align:center;padding:4px"><span style="color:var(--text3)">$</span><input ${ri} id="sc-demandSum" value="${pf('sc-demandSum', 3.995)}"> <span style="color:var(--text3);font-size:10px">$/kW</span></td><td style="text-align:center;padding:4px"><span style="color:var(--text3)">$</span><input ${ri} id="sc-demandWin" value="${pf('sc-demandWin', 2.776)}"> <span style="color:var(--text3);font-size:10px">$/kW</span></td><td></td></tr>
       <tr><td colspan="4" style="padding:14px 0 4px 0;border-top:1px solid var(--border)"></td></tr>
       <tr style="color:var(--text2);font-size:10px;font-weight:700;letter-spacing:1px"><td>ENERGY CHARGE:</td><td style="text-align:center;color:var(--amber)">SUMMER</td><td style="text-align:center;color:var(--accent)">WINTER</td><td></td></tr>
       <tr><td style="padding:6px 0">On-Peak kWh</td><td style="text-align:center;padding:4px"><span style="color:var(--text3)">$</span><input ${ri} id="sc-onPeakSum" value="${pf('sc-onPeakSum', 0.10304)}"> <span style="color:var(--text3);font-size:10px">$/kWh</span></td><td style="text-align:center;padding:4px"><span style="color:var(--text3)">$</span><input ${ri} id="sc-onPeakWin" value="${pf('sc-onPeakWin', 0.03723)}"> <span style="color:var(--text3);font-size:10px">$/kWh</span></td><td style="font-size:10px;color:var(--text3);padding-left:10px">Summer Change: <span id="sc-sumChangeDisp">${document.getElementById('sc-summerChange')?.value || '5/31'}</span></td></tr>
@@ -3707,14 +3711,19 @@ function _scUpdateArrayDerived() {
     const ai = kwI.dataset.ai,
       kw = parseFloat(kwI.value) || 0;
     let sT = 0;
+    const onScreen = {
+      kw,
+      simKw: document.querySelector(`.sc-arr-simkw[data-ai="${ai}"]`)?.value,
+      production: Array.from({ length: 12 }, (_, mi) => document.querySelector(`.sc-arr-prod[data-ai="${ai}"][data-mi="${mi}"]`)?.value),
+    };
+    const scaledProd = solarArrayScaledProduction(onScreen);
     for (let mi = 0; mi < 12; mi++) {
       const cf = parseFloat(document.querySelector(`.sc-arr-capfactor[data-ai="${ai}"][data-mi="${mi}"]`)?.value) || 0;
       const akC = document.querySelector(`.sc-arr-arraykw[data-ai="${ai}"][data-mi="${mi}"]`);
       if (akC) akC.textContent = (kw * cf).toFixed(1);
       const skC = document.querySelector(`.sc-arr-scaledkw[data-ai="${ai}"][data-mi="${mi}"]`);
       if (skC) skC.textContent = (kw * cf).toFixed(1);
-      const prod = parseFloat(document.querySelector(`.sc-arr-prod[data-ai="${ai}"][data-mi="${mi}"]`)?.value) || 0;
-      const scaled = Math.round(prod * (kw / 115));
+      const scaled = Math.round(scaledProd[mi]);
       const skwhC = document.querySelector(`.sc-arr-scaledkwh[data-ai="${ai}"][data-mi="${mi}"]`);
       if (skwhC) skwhC.textContent = scaled.toLocaleString();
       sT += scaled;
@@ -3740,6 +3749,7 @@ function solarAddArray(projId) {
     id: 'sa' + Date.now(),
     name: 'Array ' + (p.solarArrays.length + 1),
     kw: 115,
+    simKw: 115,
     production: [...D],
     capFactor: [...CF],
     source: 'helioscope',
@@ -3763,6 +3773,8 @@ function _solarReadArraysFromDOM(p) {
     if (nE) arr.name = nE.value;
     const kE = document.querySelector(`.sc-arr-kw[data-ai="${ai}"]`);
     if (kE) arr.kw = parseFloat(kE.value) || 0;
+    const simE = document.querySelector(`.sc-arr-simkw[data-ai="${ai}"]`);
+    if (simE) arr.simKw = parseFloat(simE.value) || 0;
     const sE = document.querySelector(`.sc-arr-src[data-ai="${ai}"]`);
     if (sE) arr.source = sE.value;
     arr.production = arr.production || Array(12).fill(0);
@@ -3910,6 +3922,8 @@ function solarSaveInputs(projId) {
     costPerWatt: gv('sc-costPerWatt'),
     taxCredit: gv('sc-taxCredit'),
     netMeterMax: gv('sc-netMeterMax'),
+    interconnect: document.getElementById('sc-interconnect')?.value === 'btm' ? 'btm' : 'nm',
+    minDemandKw: gv('sc-minDemandKw'),
     billingKw: gv('sc-billingKw'),
     savingsPct: gv('sc-savingsPct'),
     summerChange: document.getElementById('sc-summerChange')?.value || '5/31',
@@ -3977,6 +3991,9 @@ function _scDoCalc(projId) {
   const ffDec = gv('sc-franchiseFeeDecimal') || gv('sc-franchisePct') / 100;
   const savPct = gv('sc-savingsPct') / 100;
   const ecaThresh = gv('sc-ecaThreshold') || 18813.204;
+  const minKw = gv('sc-minDemandKw'); // minimum billing demand, kW (same floor in all three tables)
+  const interconnect = document.getElementById('sc-interconnect')?.value === 'btm' ? 'btm' : 'nm';
+  const nmCap = gv('sc-netMeterMax');
   const sumChg = document.getElementById('sc-summerChange')?.value || '5/31';
   const winChg = document.getElementById('sc-winterChange')?.value || '9/30';
   const parseDS = (s, yr) => {
@@ -4109,9 +4126,9 @@ function _scDoCalc(projId) {
       wR = pr.wR;
     const eOnPk = +(onpk * sR * R.opS).toFixed(2) + +(onpk * wR * R.opW).toFixed(2);
     const eOffPk = +(offpk * sR * R.ofS).toFixed(2) + +(offpk * wR * R.ofW).toFixed(2);
-    const sBKw = pr.sumD > 0 ? (akw > R.dS ? bilKw * sR : R.dS * sR) : 0;
-    const wBKw = pr.winD > 0 ? (akw > R.dW ? bilKw * wR : R.dW * wR) : 0;
-    const eDem = +(sBKw * R.dS).toFixed(2) + +(wBKw * R.dW).toFixed(2);
+    const sBKw = pr.sumD > 0 ? (akw > minKw ? bilKw * sR : minKw * sR) : 0;
+    const wBKw = pr.winD > 0 ? (akw > minKw ? bilKw * wR : minKw * wR) : 0;
+    const eDem = +(sBKw * R.nmS).toFixed(2) + +(wBKw * R.nmW).toFixed(2);
     const eFac = +(fkw * R.fac).toFixed(2);
     const ecS = bEcaS[i] || R.eca,
       ecE = bEcaE[i] || R.eca;
@@ -4165,8 +4182,8 @@ function _scDoCalc(projId) {
       sR = pr.sR,
       wR = pr.wR;
     const pCust = R.cust;
-    const sBKw = pr.sumD > 0 ? (nBkw > R.dS ? nBkw * sR : R.dS * sR) : 0;
-    const wBKw = pr.winD > 0 ? (nBkw > R.dW ? nBkw * wR : R.dW * wR) : 0;
+    const sBKw = pr.sumD > 0 ? (nBkw > minKw ? nBkw * sR : minKw * sR) : 0;
+    const wBKw = pr.winD > 0 ? (nBkw > minKw ? nBkw * wR : minKw * wR) : 0;
     const pDem = +(sBKw * R.dS).toFixed(2) + +(wBKw * R.dW).toFixed(2);
     const pFac = +(nFkw * R.fac).toFixed(2);
     const sKwhS = nKwh * sR,
@@ -4264,8 +4281,8 @@ function _scDoCalc(projId) {
       nOn = nKwh - nOff;
     const pOnPk = +(nOn * sR * R.opS).toFixed(2) + +(nOn * wR * R.opW).toFixed(2);
     const pOffPk = +(nOff * sR * R.ofS).toFixed(2) + +(nOff * wR * R.ofW).toFixed(2);
-    const sBKw = pr.sumD > 0 ? nBkw * sR : 0,
-      wBKw = pr.winD > 0 ? nBkw * wR : 0;
+    const sBKw = pr.sumD > 0 ? (nBkw > minKw ? nBkw * sR : minKw * sR) : 0,
+      wBKw = pr.winD > 0 ? (nBkw > minKw ? nBkw * wR : minKw * wR) : 0;
     const pDem = +(sBKw * R.nmS).toFixed(2) + +(wBKw * R.nmW).toFixed(2);
     const pFac = +(nFkw * R.fac).toFixed(2);
     const ecaEl = Math.max(nKwh - ecaThresh, 0);
@@ -4324,6 +4341,8 @@ function _scDoCalc(projId) {
     eA = 0,
     fA = 0,
     gA = 0;
+  // Net metering takes only the first netMeterMax kW of the array (workbook LPW!AP62 = bill kWh - MIN(AG, AI), AQ62 = kW - MIN(AF, AH)).
+  const nmScale = nmCap > 0 && arrayKw > nmCap ? nmCap / arrayKw : 1;
   for (let i = 0; i < 12; i++) {
     const bilKw = bKw[i] || manKw || 0;
     const d = calcStd(i, bKwh[i], bKw[i], bOff[i], bilKw);
@@ -4338,7 +4357,7 @@ function _scDoCalc(projId) {
     eA += e.tot;
     const sk = prod[i],
       skw = solKw[i];
-    const f = calcNM(i, e, sk, skw);
+    const f = calcNM(i, e, sk * nmScale, skw * nmScale);
     fP.push(f);
     fA += f.tot;
     const g = calcBTM(i, e, sk, skw);
@@ -4362,11 +4381,14 @@ function _scDoCalc(projId) {
   const nmTot = eA - fA,
     btmTot = eA - gA;
   // Cost, incentive, net cost and payback come from the shared cost-lines functions (computations/cost-lines.js); no payback formula here.
-  const cost = measureCostTotals({ costLines: solarCostLines(arrayKw, costPerWatt, taxCredit) }, 0);
+  // The Interconnection choice picks the savings and the size the cost is for (workbook Summary!O5, P5): net metering is capped at netMeterMax kW.
+  const usedSavings = interconnect === 'nm' ? nmTot : btmTot;
+  const cost = measureCostTotals({ costLines: solarCostLines(solarCostSizeKw(arrayKw, interconnect, nmCap), costPerWatt, taxCredit) }, 0);
   const totCost = cost.gross,
     taxCreditDollars = cost.incentive,
     costAT = totCost - taxCreditDollars,
-    solarYears = simplePayback(cost.gross, cost.incentive, Math.max(nmTot, btmTot)).years;
+    solarYears = simplePayback(cost.gross, cost.incentive, usedSavings).years, // Summary!S5
+    solarYearsGross = simplePayback(cost.gross, 0, usedSavings).years; // Summary!R5
 
   // Formatters
   const fn = (n) => Math.round(n).toLocaleString();
@@ -4382,7 +4404,7 @@ function _scDoCalc(projId) {
     const noData = bKwh.every((k) => k === 0) && !manKw;
     const kpi = (lbl, val, col) =>
       `<div class="card" style="background:var(--s1);padding:10px 12px;text-align:center"><div style="font-size:9px;color:var(--text3);text-transform:uppercase;letter-spacing:.5px">${lbl}</div><div style="font-size:17px;font-weight:800;font-family:var(--mono);color:var(--${col})">${val}</div></div>`;
-    sumEl.innerHTML = `${noData ? '<div style="background:var(--warn-dim);border:1px solid var(--warn);border-radius:8px;padding:8px 12px;font-size:12px;color:var(--warn);margin-bottom:12px">⚠️ No baseline data — populate Section A for accurate results.</div>' : ''}<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(115px,1fr));gap:8px">${kpi('Array', arrayKw + ' kW', 'accent')}${kpi('Production', fn(totProd) + ' kWh', 'em')}${kpi('Baseline $/yr', fd(dA), 'text')}${kpi('NM $/yr', fd(fA), 'teal')}${kpi('BTM $/yr', fd(gA), 'violet')}${kpi('NM Savings', fd(nmTot), 'green')}${kpi('BTM Savings', fd(btmTot), 'green')}${kpi('System Cost', fd(totCost), 'text')}${kpi('Tax Credit', fd(taxCreditDollars), 'teal')}${kpi('After Credit', fd(costAT), 'teal')}${kpi('Payback', solarYears == null ? '—' : solarYears.toFixed(1) + ' yrs', 'amber')}</div>`;
+    sumEl.innerHTML = `${noData ? '<div style="background:var(--warn-dim);border:1px solid var(--warn);border-radius:8px;padding:8px 12px;font-size:12px;color:var(--warn);margin-bottom:12px">⚠️ No baseline data — populate Section A for accurate results.</div>' : ''}<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(115px,1fr));gap:8px">${kpi('Array', arrayKw + ' kW', 'accent')}${kpi('Production', fn(totProd) + ' kWh', 'em')}${kpi('Baseline $/yr', fd(dA), 'text')}${kpi('NM $/yr', fd(fA), 'teal')}${kpi('BTM $/yr', fd(gA), 'violet')}${kpi('NM Savings', fd(nmTot), 'green')}${kpi('BTM Savings', fd(btmTot), 'green')}${kpi('System Cost', fd(totCost), 'text')}${kpi('Tax Credit', fd(taxCreditDollars), 'teal')}${kpi('After Credit', fd(costAT), 'teal')}${kpi('Payback (no credit)', solarYearsGross == null ? '—' : solarYearsGross.toFixed(1) + ' yrs', 'amber')}${kpi('Payback (after credit)', solarYears == null ? '—' : solarYears.toFixed(1) + ' yrs', 'amber')}</div>`;
   }
 
   // Table builders — exact Excel match
@@ -4536,7 +4558,7 @@ function solarMonthlyProduction(p, manual) {
   if (arrays.length > 0) {
     const prod = Array(12).fill(0);
     arrays.forEach((a) => {
-      (a.production || []).forEach((v, i) => {
+      solarArrayScaledProduction(a).forEach((v, i) => {
         prod[i] += v;
       });
     });
@@ -4544,6 +4566,17 @@ function solarMonthlyProduction(p, manual) {
   }
   const m = manual || (p && p.solarCalc && p.solarCalc.production) || [];
   return Array.from({ length: 12 }, (_, i) => parseFloat(m[i]) || 0);
+}
+
+// solarArrayScaledProduction - one array's monthly production (kWh, Jan..Dec) scaled to its size: the pasted production row
+// (Helioscope, PVWatts) was simulated for `simKw` kW and the array is `kw` kW, so production x kw / simKw (workbook
+// "Solar Calc - template 2026.03.27" LPW!AG4:AG15 = Array Data x array kW / 115). An array with no simKw is not scaled.
+// solarMonthlyProduction and the Scaled kWh row on the Solar page both call it.
+function solarArrayScaledProduction(arr) {
+  const kw = parseFloat(arr && arr.kw) || 0;
+  const simKw = parseFloat(arr && arr.simKw) || 0;
+  const factor = kw > 0 && simKw > 0 ? kw / simKw : 1;
+  return Array.from({ length: 12 }, (_, i) => (parseFloat(arr && arr.production && arr.production[i]) || 0) * factor);
 }
 
 // Month weights of the Solar calculator's production, in the shape ecmBuildMeasure takes from getEndUseWeights.
@@ -4591,6 +4624,22 @@ function solarCostLines(arrayKw, costPerWatt, taxCreditPct) {
   return lines;
 }
 
+// solarCostSizeKw - the array size (kW) the system cost is for: the whole array behind the meter, at most the net metering limit
+// (netMeterMax, default 150 on the page) under net metering (workbook Summary!P5 = IF(net metering, MIN(F5,150), F5) x $/W x 1000).
+function solarCostSizeKw(arrayKw, interconnect, netMeterMax) {
+  const kw = parseFloat(arrayKw) || 0;
+  const cap = parseFloat(netMeterMax) || 0;
+  return interconnect === 'btm' || !(cap > 0) ? kw : Math.min(kw, cap);
+}
+
+// solarMeasureKwh - the monthly kWh Add as Measure and Apply to Measure put on the measure: the production, scaled by the same
+// size as the cost (solarCostSizeKw): the first netMeterMax kW under net metering, the whole array behind the meter.
+function solarMeasureKwh(p, sc) {
+  const arrayKw = parseFloat(sc.arrayKw) || 0;
+  const scale = arrayKw > 0 ? solarCostSizeKw(arrayKw, sc.interconnect, sc.netMeterMax) / arrayKw : 1;
+  return solarMonthlyProduction(p).map((k) => Math.round(k * scale));
+}
+
 function solarAddAsMeasure(projId) {
   const p = projects.find((x) => x.id === projId);
   if (!p || !p.solarCalc) return;
@@ -4603,12 +4652,12 @@ function solarAddAsMeasure(projId) {
     msrNum: sd.measures.length + 1 + '',
     bldgId: bldgs[0]?.id || '',
     desc: `Solar PV — ${sc.arrayKw} kW Array`,
-    kwh: solarMonthlyProduction(p).map((k) => Math.round(k)),
+    kwh: solarMeasureKwh(p, sc),
     kw: Array(12).fill(0),
     gas: Array(12).fill(0),
     totalDollar: 0,
     source: 'solar',
-    costLines: solarCostLines(sc.arrayKw, sc.costPerWatt, sc.taxCredit),
+    costLines: solarCostLines(solarCostSizeKw(sc.arrayKw, sc.interconnect, sc.netMeterMax), sc.costPerWatt, sc.taxCredit),
   };
   initMeasureRates(m, projId, m.bldgId, 'solar add measure');
   sd.measures.push(m);
@@ -4630,7 +4679,7 @@ function solarApplyToMeasure(projId) {
   // Rates that fail the rate guard block the apply (ensureMeasureRates logs it); nothing is written.
   if (!ensureMeasureRates(m, projId, 'solar apply')) return;
   // Apply solar production as kWh savings
-  m.kwh = solarMonthlyProduction(p).map((k) => Math.round(k));
+  m.kwh = solarMeasureKwh(p, sc);
   m.source = 'solar';
   if (!m.desc || m.desc.trim() === '') m.desc = `Solar PV — ${sc.arrayKw} kW Array`;
   // Dollar savings use the measure's own rates, the same rates the matrix prices it with.
