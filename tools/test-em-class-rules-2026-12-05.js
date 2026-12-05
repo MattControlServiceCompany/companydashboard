@@ -1,4 +1,4 @@
-// tools/test-em-class-rules-2026-12-05.js: rules R1-R10 type rows the name pass left as other or monitoring (app/equipment-matrix.js).
+// tools/test-em-class-rules-2026-12-05.js: rules R1-R12 type rows the name pass left as other or monitoring (app/equipment-matrix.js).
 // Run: node tools/test-em-class-rules-2026-12-05.js
 // Loads the real app/equipment-matrix.js into a vm sandbox. SYNTHETIC fixtures only (no client data, no client names).
 //   R1  hot deck temp + cold deck temp + supply fan, no zone damper -> ahu, subtype mtz
@@ -8,7 +8,9 @@
 //   R6  shades up/down or minimum dim level, no zone temp, no supply fan -> lighting
 //   R7  security system output -> security       R8  emergency air distribution shutoff / shutdown, <= 10 points -> lifesafety
 //   R9  names: refrigerator monitor, building static pressure, low limit receiver -> monitoring
-//   R10 radiant / baseboard heater enable / status / amperage -> heater (before rule 16, which filed them as room monitors)
+//   R11 perimeter heat valve command, no zone temp -> heater (strong: the row is retyped)
+//   R12 zone cooling damper command + cool source mode + zone temp, no airflow -> zone (the rule 3 result)
+//   R10 removed: radiant / baseboard heater points do not type a row heater (emPointHeaterUnits counts each heater they name)
 // Each rule changes only rows typed other or monitoring; a typed row (ahu, chwp, fcu, vav ...) is never re-typed.
 'use strict';
 
@@ -151,16 +153,48 @@ check(classify('Boiler Plant Static Pressure') !== 'monitoring', 'R9 near miss: 
 // ---- R10: radiant / baseboard heaters ----
 const HEAT = ['Radiant Heater 1 Enable', 'Radiant Heater 1 Status', 'Radiant Heater 1 Amperage', 'Radiant Heater 2 Enable', 'Radiant Heater 2 Status'];
 r = run('other', 'Book Drop', HEAT);
-check(r.category === 'heater' && r.rule === 'R10', 'R10: radiant heater enable / status / amperage is heater (got ' + r.category + ', ' + r.rule + ')');
+check(r.category !== 'heater', 'no R10: a radiant heater program left as other is not typed heater; its point heaters are counted by emPointHeaterUnits (got ' + r.category + ', ' + r.rule + ')');
 const BB = ['Baseboard Heater 1.1 Enable', 'Baseboard Heater 1.1 Status', 'Baseboard Heater 1.1 Amperage', 'Zone Temperature', 'Zone Cooling Setpoint', 'High Zone Temperature Alarm'];
 r = run('monitoring', 'Baseboard Zone 1-1', BB);
-check(r.category === 'heater' && r.rule === 'R10', 'R10: a baseboard heater row with a zone temperature, filed as monitoring, is heater and not rule 16 (got ' + r.category + ', ' + r.rule + ')');
+check(r.category === 'monitoring', 'no R10: a baseboard heater zone with a zone temperature stays a room monitor (got ' + r.category + ', ' + r.rule + ')');
 r = run('other', 'Room 5', ['Zone Temperature', 'Zone Cooling Setpoint', 'High Zone Temperature Alarm']);
 check(r.category === 'monitoring' && r.rule === '16', 'R10 near miss: a zone temperature with no heater points stays a room monitor by rule 16 (got ' + r.category + ', ' + r.rule + ')');
 r = run('fcu', 'FU-1', BB.concat(['Supply Fan Status']));
 check(r.category === 'fcu', 'R10 near miss: a row typed fcu stays fcu (got ' + r.category + ')');
 r = run('heater', 'Baseboard Heater West', BB);
 check(r.category === 'heater', 'R10: a row typed heater stays heater');
+
+// ---- R11: perimeter heat valve program ----
+const PH = ['Perimeter Heat 1 Valve Command', 'Perimeter Heat 2 Valve Command', 'Perimeter Heat 1 Heating Enable', 'Heat Source Mode'];
+r = run('other', 'Floor Perimeter Heat', PH);
+check(r.category === 'heater' && r.rule === 'R11', 'R11: perimeter heat valve command, no zone temp, is heater (got ' + r.category + ', ' + r.rule + ')');
+r = run('monitoring', 'Floor Perimeter Heat', PH);
+check(r.category === 'heater' && r.rule === 'R11', 'R11: a row filed as monitoring is also heater');
+r = run('other', 'Floor Perimeter Heat', PH.concat(['Zone Temperature']));
+check(r.rule !== 'R11' && r.category !== 'heater', 'R11 near miss: a perimeter heat row with a zone temp stays out of R11 (got ' + r.category + ', ' + r.rule + ')');
+r = run('other', 'Floor Perimeter Heat', ['Perimeter Heat Status', 'Heating Enable']);
+check(r.rule !== 'R11', 'R11 near miss: no perimeter heat valve point is not R11');
+r = run('fcu', 'FCU-1', PH);
+check(r.category === 'fcu', 'R11 near miss: a row typed fcu stays fcu (got ' + r.category + ')');
+r = run('heater', 'Perimeter Heat', PH);
+check(r.category === 'heater', 'R11: a row typed heater stays heater');
+
+// ---- R12: cooling zone damper terminal ----
+const CZ = ['Zone Temperature', 'Zone Cooling Damper Command', 'Cool Source Mode', 'Cool Source Status', 'Cool Source Supply Temperature', 'Zone Cooling Setpoint'];
+r = run('other', 'Zone 7', CZ);
+check(r.category === 'zone' && r.subtype === '' && r.rule === 'R12', 'R12: cooling damper command + cool source mode + zone temp, no airflow, is zone with rule 3 subtype (got ' + r.category + ', ' + r.subtype + ', ' + r.rule + ')');
+r = run('monitoring', 'Zone 7', CZ);
+check(r.category === 'zone' && r.rule === 'R12', 'R12: a row filed as monitoring is also zone');
+r = run('other', 'Zone 7', CZ.concat(['Air Flow']));
+check(r.rule !== 'R12', 'R12 near miss: an airflow point stops R12 (got ' + r.category + ', ' + r.rule + ')');
+r = run('other', 'Zone 7', CZ.filter((p) => !/Zone Temperature/.test(p)));
+check(r.rule !== 'R12', 'R12 near miss: no zone temp is not R12');
+r = run('other', 'Zone 7', CZ.filter((p) => !/Cool Source Mode/.test(p)));
+check(r.rule !== 'R12', 'R12 near miss: no cool source mode is not R12');
+r = run('vav', 'VAV-3', CZ);
+check(r.category === 'vav', 'R12 near miss: a row typed vav stays vav (got ' + r.category + ')');
+r = run('zone', 'Zone 7', CZ);
+check(r.category === 'zone', 'R12: a row typed zone stays zone');
 
 // ---- side finding: an Energy Dashboard calculation row is not audited as a chilled water plant ----
 // The row loads as other, but its chilled water kW / cost points make emPlantCategory return chwp, and the audit takes that type. The audit's

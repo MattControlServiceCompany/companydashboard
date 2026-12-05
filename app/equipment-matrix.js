@@ -3292,17 +3292,15 @@ function emVerifyTypeByPoints(group) {
   )
     return { category: 'fcu', subtype: '', rule: '10', confidence: 'weak' };
 
-  // Rows the name pass left as other, or filed as a room monitor, are the only rows the point rules R1-R8, R10, 11b and 12b-12e re-type: a type the
+  // Rows the name pass left as other, or filed as a room monitor, are the only rows the point rules R1-R8, R11, R12, 11b and 12b-12e re-type: a type the
   // name pass or the user chose is never replaced.
   var _unplaced = provisional === 'other' || provisional === 'monitoring';
 
   // 11. Tube/radiant heater: tube heater or unit heater points
   if (hasPoint(/tube heater (enable|status|amperage)/))
     return { category: 'heater', subtype: '', rule: '11', confidence: 'strong' };
-  // R10 (2026-12-05): radiant or baseboard heater enable / status / amperage points (a book drop radiant heater, a baseboard heater zone). The same point
-  // family as the tube heater above. Placed before rule 16, which filed these rows as room monitors (zone temp, no valve). Only unplaced rows change.
-  if (_unplaced && hasPoint(/(radiant|baseboard) heaters? [\d.-]* ?(enable|status|amperage)/))
-    return { category: 'heater', subtype: '', rule: 'R10', confidence: 'strong' };
+  // Radiant and baseboard heater points in a row the name pass left as other or a monitor are NOT a reason to type the row heater: emPointHeaterUnits
+  // counts each heater those points name (two radiant heaters = two units); a heater row would count as one unit (2026-12-05, R10 removed).
   if (hasPoint(/unit heater (enable|status)/) && !hasTermFan)
     return { category: 'heater', subtype: '', rule: '11', confidence: 'strong' };
 
@@ -3368,7 +3366,7 @@ function emVerifyTypeByPoints(group) {
   )
     return { category: 'fcu', subtype: '', rule: '12e', confidence: 'strong' };
 
-  // Rules R1, R2, R4-R8 (2026-12-05): equipment and systems found by their points. Only rows the name pass left as other, or filed as a room monitor
+  // Rules R1, R2, R4-R8, R11, R12 (2026-12-05): equipment and systems found by their points. Only rows the name pass left as other, or filed as a room monitor
   // (monitoring), change (_unplaced). Each condition is a point signature taken from rows that were checked on real data; the near misses are in
   // tools/test-em-class-rules-2026-12-05.js.
   if (_unplaced) {
@@ -3412,6 +3410,16 @@ function emVerifyTypeByPoints(group) {
     // Rule 0 does not take it because "Activated" is not one of its command words.
     if (hasPoint(/emergency (air distribution )?(shutdown|shutoff)/) && !hasZoneTemp && !hasSupplyFan && ptKeys.length <= 10)
       return { category: 'lifesafety', subtype: '', rule: 'R8', confidence: 'strong' };
+
+    // R11. Perimeter heat valve program: a perimeter heat valve command point and no zone temp. A hydronic perimeter heat valve program (floor and
+    // wall heat), the same kind as a heater. A zone temp point makes it a room with sensors, not this rule.
+    if (hasPoint(/perimeter heat \d+ valve/) && !hasZoneTemp)
+      return { category: 'heater', subtype: '', rule: 'R11', confidence: 'strong' };
+
+    // R12. Cooling zone damper terminal: a zone cooling damper command + a cool source mode + zone temp, no airflow point. The same terminal as rule 3 (a zone
+    // damper terminal with zone temp and no airflow, there named "air source vvt"), so the same result: zone, empty subtype.
+    if (hasPoint(/zone cooling damper command/) && hasPoint(/cool source mode/) && hasZoneTemp && !hasAirFlow)
+      return { category: 'zone', subtype: '', rule: 'R12', confidence: 'strong' };
   }
 
   // ── Subtype rules (Rules 13-15 + Signal 1): only fire when category is 'ahu' or 'rtu' ──
