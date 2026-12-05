@@ -76,7 +76,7 @@ const { launchBrowser } = require(path.join(ROOT, 'tools', 'launch-browser.js'))
         return i < 0 ? null : cells[i].textContent.trim();
       })();
       store.rows = keep;
-      out.stats = emComputeAuditStats(store.rows);
+      out.statsFnGone = typeof emComputeAuditStats === 'undefined';
       // Column footer (Total row) and row cells
       const defs = emGetAuditColDefs(store.rows);
       const foot = (rows, building) => {
@@ -125,7 +125,7 @@ const { launchBrowser } = require(path.join(ROOT, 'tools', 'launch-browser.js'))
     ok(pc(r.footHall.cov) === h.pointPct && pc(r.footHall.seq) === h.seqPct, 'Matrix footer with a building filter equals the owner: ' + JSON.stringify(r.footHall));
     ok(r.lightCells.every((t) => t === '—' || t === 'N/A') && r.lightCells.indexOf('0%') === -1, 'a row with 0 required points shows a dash, not 0%: ' + JSON.stringify(r.lightCells));
     ok(r.ahuCells.every((t) => /%$/.test(t)), 'a scored row still shows percentages: ' + JSON.stringify(r.ahuCells));
-    ok(!('avgCoverage' in r.stats) && !('seqReadinessPct' in r.stats) && typeof r.stats.totalBASPoints === 'number', 'emComputeAuditStats keeps only the point count (no second percent formula)');
+    ok(r.statsFnGone === true, 'emComputeAuditStats is gone: the point total has one owner (emPointTotal), the percents one owner (a36ComputeScores)');
   } finally {
     await ctx.close();
   }

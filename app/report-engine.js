@@ -17369,7 +17369,8 @@ function a36AuditableRows(rows) {
       });
       Object.assign(mergedPoints, main.points || {});
       Object.assign(mergedPointsRaw, main.pointsRaw || {});
-      consolidated.push(Object.assign({}, main, { points: mergedPoints, pointsRaw: mergedPointsRaw }));
+      // srcRows: the stored rows merged into this unit. The unit's BAS point count is the sum over them (emUnitPointCount); a merge never removes a point.
+      consolidated.push(Object.assign({}, main, { points: mergedPoints, pointsRaw: mergedPointsRaw, srcRows: grp }));
     });
     auditableRows = consolidated;
   })();
@@ -17449,7 +17450,14 @@ function a36AuditableRows(rows) {
       });
       Object.assign(mergedPoints, canonical.points || {});
       Object.assign(mergedPointsRaw, canonical.pointsRaw || {});
-      result.push(Object.assign({}, canonical, { points: mergedPoints, pointsRaw: mergedPointsRaw }));
+      // srcRows: every stored row folded into the plant, including the rows an earlier same-name merge already carried (emUnitPointCount sums them).
+      var foldedSrcRows = [];
+      catRows.forEach(function (r) {
+        (r.srcRows || [r]).forEach(function (sourceRow) {
+          foldedSrcRows.push(sourceRow);
+        });
+      });
+      result.push(Object.assign({}, canonical, { points: mergedPoints, pointsRaw: mergedPointsRaw, srcRows: foldedSrcRows }));
     });
     auditableRows = result;
   })();
@@ -18216,7 +18224,7 @@ function collectASHRAE36Data(projId, reportDate, buildingNames) {
   var _invTotalASHRAE = 0;
   var _invTotalOther = 0;
   var _invTotalOnUnits = 0; // the points on the units the audit counts (equipment + lighting units), not on every row
-  var _invByBuilding = {}; // buildingName → { ashrae: N, other: N }
+  var _invByBuilding = {}; // buildingName → { ashrae: N, other: N } (counts of normalized point TYPES), rows: the rows of the building, total: its BAS points (emPointTotal)
   // 736eea4c: Point Inventory must reflect the SAME qualifying-building set the compliance
   // sections use — not an independent, unfiltered pass over matData.rows (which leaked weather
   // stubs like 'Client D' / 'New Century Complex' in as phantom buildings). buildingsData
@@ -18230,7 +18238,8 @@ function collectASHRAE36Data(projId, reportDate, buildingNames) {
     _a36Rows.forEach(function (row) {
       var bName = row.building || 'Unknown Building';
       if (!_a36QualifyingBuildings[bName]) return; // same building set as compliance sections — no independent filter
-      if (!_invByBuilding[bName]) _invByBuilding[bName] = { ashrae: 0, other: 0 };
+      if (!_invByBuilding[bName]) _invByBuilding[bName] = { ashrae: 0, other: 0, rows: [] };
+      _invByBuilding[bName].rows.push(row);
       var normPts = emGetNormalizedPoints(row);
       var normKeys = Object.keys(normPts);
       for (var _ik = 0; _ik < normKeys.length; _ik++) {
@@ -18247,10 +18256,18 @@ function collectASHRAE36Data(projId, reportDate, buildingNames) {
   if (typeof emGetNormalizedPoints === 'function') {
     Object.keys(_unitRowsByBuilding).forEach(function (unitBuilding) {
       _unitRowsByBuilding[unitBuilding].forEach(function (unitRow) {
-        _invTotalOnUnits += _a36BasPointCount(unitRow);
+        _invTotalOnUnits += emUnitPointCount(unitRow);
       });
     });
   }
+  // The BAS point total is the Equipment Matrix rule (emPointTotal: distinct WebCTRL paths per row), the same number the Matrix prints for these rows.
+  // ASHRAE and Other count normalized point TYPES by key, so they do not add up to the total and the page labels them as types.
+  var _invAllRows = [];
+  Object.keys(_invByBuilding).forEach(function (bName) {
+    _invByBuilding[bName].total = emPointTotal(_invByBuilding[bName].rows).total;
+    _invAllRows = _invAllRows.concat(_invByBuilding[bName].rows);
+  });
+  var _invTotalAllPoints = emPointTotal(_invAllRows).total;
   // R5 (2026-08-03): sort by the client-visible name, same rule as the readiness table above,
   // and carry displayName so the Point Inventory table can never print a raw source name.
   var _invBuildingRows = Object.keys(_invByBuilding)
@@ -18261,6 +18278,7 @@ function collectASHRAE36Data(projId, reportDate, buildingNames) {
         displayName: rptBuildingDisplayName(bName),
         ashrae: _invByBuilding[bName].ashrae,
         other: _invByBuilding[bName].other,
+        total: _invByBuilding[bName].total,
       };
     });
 
@@ -18300,8 +18318,8 @@ function collectASHRAE36Data(projId, reportDate, buildingNames) {
     pointInventory: {
       totalASHRAE: _invTotalASHRAE,
       totalOther: _invTotalOther,
-      totalAll: _invTotalASHRAE + _invTotalOther,
-      totalOnUnits: _invTotalOnUnits, // the BAS points on the counted units (_a36BasPointCount): the number the cover and the Executive Summary print beside the unit count
+      totalAll: _invTotalAllPoints, // BAS points, the Equipment Matrix rule (emPointTotal); totalASHRAE and totalOther count point types and do not add up to it
+      totalOnUnits: _invTotalOnUnits, // the BAS points on the counted units (the sum of emUnitPointCount, the Equipment Matrix rule): the number the cover and the Executive Summary print beside the unit count
       byBuilding: _invBuildingRows,
     },
   };
@@ -19105,24 +19123,6 @@ function _a36ExecTerminalStandardParagraph(d) {
     'These features ' + _a36DetJoin(feats.map(function (f) { return f.gain; })) + '. ' +
     'The audit recommends upgrading the terminal unit programs at ' + (one ? (nTotal === 1 ? 'the ' + nn.one : list[0].lib) : 'these ' + nn.many) + ' to the standard.'
   );
-}
-
-/**
- * The BAS points of one unit row: the raw point names the BAS holds for the unit. A twin (the same name plus the suffix ANI, BNI, ANO or BNO, the
- * network copy of one point) counts once with its point. The one owner of the "BAS points" count of the cover and the Executive Summary (2026-12-04:
- * the old count added the normalized point types, which is not a count of points).
- */
-function _a36BasPointCount(unitRow) {
-  var raw = (unitRow && (unitRow.pointsRaw || unitRow.points)) || {};
-  var seen = {};
-  var count = 0;
-  Object.keys(raw).forEach(function (pointName) {
-    var base = String(pointName).replace(/\s+(?:ANI|BNI|ANO|BNO)\s*$/i, '').trim().toLowerCase();
-    if (seen[base]) return;
-    seen[base] = true;
-    count++;
-  });
-  return count;
 }
 
 /**
@@ -25591,7 +25591,8 @@ function rptPageASHRAE36PointInventory(n, d) {
   var inv = d.pointInventory || { totalASHRAE: 0, totalOther: 0, totalAll: 0, byBuilding: [] };
 
   // ── Summary header block ──────────────────────────────────────────────────
-  var totalPct = inv.totalAll > 0 ? Math.round((inv.totalASHRAE / inv.totalAll) * 100) : 0;
+  var _invTypeTotal = inv.totalASHRAE + inv.totalOther; // point types, not points: the share is of types
+  var totalPct = _invTypeTotal > 0 ? Math.round((inv.totalASHRAE / _invTypeTotal) * 100) : 0;
 
   // Design-language pass (report-export-fixes, 2026-07-22): these were filled
   // background:var(--rpt-rule)/border-radius:6px stat "cards" — the same box/tile styling
@@ -25614,14 +25615,14 @@ function rptPageASHRAE36PointInventory(n, d) {
     '<div style="font-size:20px;font-weight:700;color:var(--rpt-blue)">' +
     inv.totalASHRAE.toLocaleString() +
     '</div>' +
-    '<div style="font-size:9px;font-weight:700;color:var(--rpt-page-text);margin-top:3px">Mapped Points</div>' +
+    '<div style="font-size:9px;font-weight:700;color:var(--rpt-page-text);margin-top:3px">Mapped Point Types</div>' +
     '</div>' +
     // Card 3: Other BAS points
     '<div class="rpt-a36-stat-card" style="flex:1;min-width:120px;padding:8px 10px;text-align:center">' +
     '<div style="font-size:20px;font-weight:700;color:var(--rpt-page-text)">' +
     inv.totalOther.toLocaleString() +
     '</div>' +
-    '<div style="font-size:9px;font-weight:700;color:var(--rpt-page-text);margin-top:3px">Other Building Automation System Points Inventoried</div>' +
+    '<div style="font-size:9px;font-weight:700;color:var(--rpt-page-text);margin-top:3px">Other Point Types</div>' +
     '</div>' +
     // Card 4: ASHRAE coverage of total inventory
     '<div class="rpt-a36-stat-card" style="flex:1;min-width:120px;padding:8px 10px;text-align:center">' +
@@ -25629,7 +25630,7 @@ function rptPageASHRAE36PointInventory(n, d) {
     totalPct +
     '%' +
     '</div>' +
-    '<div style="font-size:9px;font-weight:700;color:var(--rpt-page-text);margin-top:3px">Share of Points Mapped</div>' +
+    '<div style="font-size:9px;font-weight:700;color:var(--rpt-page-text);margin-top:3px">Share of Point Types Mapped</div>' +
     '</div>' +
     '</div>';
 
@@ -25638,14 +25639,14 @@ function rptPageASHRAE36PointInventory(n, d) {
     '<div style="font-size:10px;color:var(--rpt-page-text);line-height:1.6;margin-bottom:12px">' +
     'Of the ' +
     inv.totalAll.toLocaleString() +
-    ' total points captured, ' +
+    ' points inventoried, counted by building automation system point path. A point type is the kind of point, such as a supply air temperature. ' +
+    'Of the point types found, ' +
     inv.totalASHRAE.toLocaleString() +
-    ' map to standard sensor and actuator categories. ' +
-    'The remaining ' +
+    ' map to standard sensor and actuator categories and ' +
     inv.totalOther.toLocaleString() +
     ' do not map to a standard category. ' +
-    'A point with duplicate or alarm objects is counted once. ' +
-    'Share Mapped is not a readiness score.' +
+    'The point type counts are not point counts and do not add up to the total. ' +
+    'Share of Types Mapped is not a readiness score.' +
     '</div>';
 
   // ── Per-building table ────────────────────────────────────────────────────
@@ -25669,26 +25670,26 @@ function rptPageASHRAE36PointInventory(n, d) {
     '">Total Points</th>' +
     '<th style="' +
     thRight +
-    '">Mapped Points</th>' +
+    '">Mapped Point Types</th>' +
     '<th style="' +
     thRight +
-    '">Other Building Automation System Points</th>' +
+    '">Other Point Types</th>' +
     '<th style="' +
     thRight +
-    '">Share Mapped</th>' +
+    '">Share of Types Mapped</th>' +
     '</tr></thead>';
 
   var invRowPadV = '5px';
   function _buildInvRowHTML(b) {
-    var bTotal = b.ashrae + b.other;
-    var bPct = bTotal > 0 ? Math.round((b.ashrae / bTotal) * 100) : 0;
+    var bTypes = b.ashrae + b.other;
+    var bPct = bTypes > 0 ? Math.round((b.ashrae / bTypes) * 100) : 0;
     return (
       '<tr>' +
       '<td style="padding:' + invRowPadV + ' 8px;font-size:10px;color:var(--rpt-page-text);border:1px solid var(--rpt-border)">' +
       _a36DisplayName(b) +
       '</td>' +
       '<td style="padding:' + invRowPadV + ' 8px;font-size:10px;color:var(--rpt-page-text);border:1px solid var(--rpt-border);text-align:right">' +
-      rptCount(bTotal) +
+      rptCount(b.total) +
       '</td>' +
       '<td style="padding:' + invRowPadV + ' 8px;font-size:10px;color:var(--rpt-blue);font-weight:600;border:1px solid var(--rpt-border);text-align:right">' +
       rptCount(b.ashrae) +
@@ -25736,7 +25737,7 @@ function rptPageASHRAE36PointInventory(n, d) {
   // added an outline on plain prose text (also banned — plain text gets no border). Both removed.
   var footnote =
     '<div style="font-size:9px;color:var(--rpt-page-text);line-height:1.5;padding-top:8px">' +
-    'Note: "Other Building Automation System Points" counts are informational. They represent building automation system objects that have been captured and logged but ' +
+    'Note: "Other Point Types" counts are informational. They represent kinds of building automation system points that have been captured and logged but ' +
     'do not correspond to any standard sensor or actuator category.' +
     '</div>';
 

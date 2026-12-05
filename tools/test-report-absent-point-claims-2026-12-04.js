@@ -43,7 +43,8 @@ const ok = (c, m) => {
         return _a36DetDescriptionParas({ category: cat, label, units: [eq], names: [eq.name], shown: [] }, shared, 0).join(' ');
       };
       // 1. the BAS point count
-      out.basCount = typeof _a36BasPointCount === 'function' ? _a36BasPointCount({ pointsRaw: { 'Zone Temp': 1, 'Zone Temp ANI': 1, 'Zone Temp ANO': 1, 'Damper Position': 1, 'Fan Status BNI': 1, 'Fan Status': 1, 'Alarm': 1 } }) : -1;
+      out.basCount = typeof emUnitPointCount === 'function' ? emUnitPointCount({ pointsRaw: { 'Zone Temp': 1, 'Zone Temp ANI': 1, 'Zone Temp ANO': 1, 'Damper Position': 1, 'Fan Status BNI': 1, 'Fan Status': 1, 'Alarm': 1 } }) : -1;
+      out.oldCountGone = typeof _a36BasPointCount === 'undefined';
       // 2. enable and status only plants
       out.hw = mk('hwp', 'Hot Water Plant', names(['Boiler 1 Enable', 'Boiler 1 Status', 'Boiler 2 Enable', 'Boiler 2 Status', 'Heat Request 1', 'Hot Water Pump 1 Enable']), ['boilerEnable', 'boilerStatus', 'hwPumpEnable']);
       out.chw = mk('chwp', 'Chilled Water Plant', names(['Chiller 1 Enable', 'Chiller 1 Status', 'Chilled Water Pump 1 Enable']), ['chillerEnable', 'chillerStatus', 'pchwpEnable']);
@@ -67,11 +68,11 @@ const ok = (c, m) => {
     });
 
     // 1
-    ok(r.basCount === 4, 'BAS point count: a name and its ANI/BNI/ANO twins count once (4 of 7 names): ' + r.basCount);
+    ok(r.basCount === 7 && r.oldCountGone === true, 'BAS point count: every point counts, a name and its ANI/BNI/ANO twin are two points (7 of 7 names), and the old twin-collapse count is gone: ' + r.basCount);
     const src = fs.readFileSync(path.join(ROOT, 'app', 'report-engine.js'), 'utf8');
     ok(/statCard\(rptCount\(pts\), 'BAS Points Reviewed'\)/.test(src) && !/Control Points Reviewed/.test(src), 'the cover card says BAS points');
     ok(/_plural\(_inv, 'BAS point', 'BAS points'\)/.test(src) && /rptCount\(pts\) \+ ' BAS points<\/strong>'/.test(src), 'the Executive Summary says BAS points');
-    ok(/_invTotalOnUnits \+= _a36BasPointCount\(unitRow\)/.test(src), 'the inventory total sums the one BAS point count');
+    ok(/_invTotalOnUnits \+= emUnitPointCount\(unitRow\)/.test(src), 'the inventory total sums the one BAS point count (emUnitPointCount)');
     // 2
     ok(/The building automation system enables each boiler and the pump\./.test(r.hw) && /monitors the run status of each boiler/.test(r.hw), 'hot water, enable and status points: the system enables and monitors: ' + r.hw);
     ok(!/own controller|only when|sets the firing rate|individually|starts and stops/.test(r.hw), 'hot water: no controller, no gate, no firing rate, no start/stop claim: ' + r.hw);

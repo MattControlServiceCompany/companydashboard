@@ -5943,6 +5943,19 @@ function emRowPointCount(row) {
   return paths > names ? paths : names;
 }
 
+/* ── emUnitPointCount ───────────────────────────────────────────────────────
+   The BAS point count of one audited unit. A unit is a stored row, or a unit the audit built by merging stored
+   rows (same-name merge, plant fold: a36AuditableRows); the merged unit carries those rows in srcRows. The count
+   is the sum of emRowPointCount over the source rows, so a merge never removes a point. Never read from a merged
+   pointsRaw: it is keyed by name and collapses distinct points. */
+function emUnitPointCount(unit) {
+  if (!unit) return 0;
+  var sourceRows = unit.srcRows && unit.srcRows.length ? unit.srcRows : [unit];
+  var total = 0;
+  for (var i = 0; i < sourceRows.length; i++) total += emRowPointCount(sourceRows[i]);
+  return total;
+}
+
 // True when emRowPointCount(row) is the exact distinct-path count for this row.
 function emRowPointCountExact(row) {
   if (!row || !row.pointPaths || row.pointPaths.length === 0) return false;
@@ -6008,17 +6021,6 @@ function emAuditSeqReadiness(r, comp) {
   var m = _emCompMemo && _emCompMemo[r.id];
   if (!m || m.c !== comp) return emComputeSequenceReadiness(r, comp);
   return m.s || (m.s = emComputeSequenceReadiness(r, comp));
-}
-
-/* ── emComputeAuditStats ────────────────────────────────────────────────────
-   Total BAS point count across all rows. Returns: { totalBASPoints: number }
-   The Sensor Coverage %, Sequence Readiness % and overall score are NOT computed here: they come
-   from a36ComputeScores (report-engine.js), the one owner shared with the Audit Report
-   (backlog 45e09ff0). See emAuditScorePills.                                         */
-function emComputeAuditStats(rows) {
-  var totalPts = 0;
-  for (var i = 0; i < rows.length; i++) totalPts += emRowPointCount(rows[i]);
-  return { totalBASPoints: totalPts };
 }
 
 /* ── emAuditScorePills ──────────────────────────────────────────────────────
@@ -6253,7 +6255,7 @@ function emUpdateStatsPillsForSummary(rows, pointRows, filters) {
 /* ── emBuildAllPointsTableHtml (561fe067) ────────────────────────────────────
    Combined ASHRAE + Other point list for a single equipment row: every raw
    BAS point + its current value + (if mapped) its ASHRAE 36 column, in one
-   table. Display-only — never touches emComputeCompliance/emComputeAuditStats,
+   table. Display-only — never touches emComputeCompliance,
    so it cannot change the ASHRAE 36 score, sensor-coverage %, or sequence-
    readiness %.
 
@@ -7360,7 +7362,6 @@ function emComputeFooterAvgUncached(rows, defs) {
    Returns: { _baspoints, _coverage, [_cat_*]: { present, applicable },
                                      [_seq_*]: { present, applicable } }      */
 function emComputeAuditFooterTotals(rows, defs, filters) {
-  var ptSum = 0;
   var _footerMaps = emLoadCustomMappings(window._emActivePid || '');
   var _footerPid = window._emActivePid || '';
 
@@ -7386,7 +7387,6 @@ function emComputeAuditFooterTotals(rows, defs, filters) {
 
   for (var ri = 0; ri < rows.length; ri++) {
     var r = rows[ri];
-    ptSum += emRowPointCount(r);
     var comp = null;
     // space-type-classifier-2026-07-29 fix: load once per row (not per emComputeCompliance
     // call below) so the footer aggregates agree with the priced coverage without adding
@@ -7442,7 +7442,7 @@ function emComputeAuditFooterTotals(rows, defs, filters) {
   }
 
   var result = {
-    _baspoints: { sum: ptSum, count: rows.length },
+    _baspoints: { sum: emPointTotal(rows).total, count: rows.length },
     _coverage: null,
     _seqPct: null,
     _filters: filters || null,
