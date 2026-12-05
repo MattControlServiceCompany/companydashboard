@@ -235,6 +235,17 @@ function _fanRowHasHiLo(row) {
   return hi && lo;
 }
 
+// The size class of a fan row, for the sibling rules of fanModelUnits. A zone water-source heat pump listed as an air handler (a point
+// named reversing valve) has a fractional-HP fan, a different size class from a central air handler; its fan kW must not stand in for
+// one. An RTU is its own equipment type and stays 'standard'. Pure.
+function _fanRowSizeClass(row, pointNames) {
+  if (FAN_HP_CATEGORIES.indexOf(row.category) < 0) return 'standard';
+  var hasReversingValve = pointNames.some(function (pointName) {
+    return /reversing\s*valve/i.test(pointName);
+  });
+  return hasReversingValve ? 'heatpump' : 'standard';
+}
+
 // A real fan row has a fan point: a supply fan status, speed, amps or airflow point, a High/Low enable pair, or any point named "fan".
 // A duct, damper, water detection or zone sensor row of an AHU has none of them and is not a fan.
 function _fanRowHasFanPoint(row, pts) {
@@ -362,6 +373,7 @@ function fanReadUnits(projId, bldgId) {
         id: String(row.id),
         name: row.equipName || '',
         category: row.category,
+        sizeClass: _fanRowSizeClass(row, pointNames),
         cfm: _fanNum(pts.supplyFanCFM),
         ampsPoint: _fanNum(pts.supplyFanAmps),
         ampsAsset: _fanNum(asset('amps')),
@@ -405,7 +417,7 @@ function fanReadUnits(projId, bldgId) {
  */
 function fanUnitModel(raw, est) {
   var t = raw.trend;
-  var m = { id: raw.id, name: raw.name, category: raw.category, hasVfd: raw.hasVfd || null, ok: false, missing: '' };
+  var m = { id: raw.id, name: raw.name, category: raw.category, sizeClass: raw.sizeClass || 'standard', hasVfd: raw.hasVfd || null, ok: false, missing: '' };
 
   // ---- fan kW ----
   var ampsRun = t && t.runAmps ? { v: t.runAmps, level: 'trend', how: 'trend running amps' } : null;
@@ -591,8 +603,10 @@ function _fanRound1(v) {
  * Every unit of one building, modelled. A unit with amps, airflow or horsepower is sized by fanUnitModel alone. A unit
  * with none of them is NOT left at 0: it gets a stated Default estimate, the first rule that applies (v10 criteria matrix,
  * sibling rule), and the estimate refines itself when the real data arrives:
- *   (a) the median fan kW of the sized units of the same equipment type in this building
- *   (b) the median fan kW of the sized units of the same equipment type in the other buildings of the project
+ *   (a) the median fan kW of the sized units of the same equipment type and size class in this building
+ *   (b) the median fan kW of the sized units of the same equipment type and size class in the other buildings of the project
+ *       (size class: _fanRowSizeClass; a zone heat pump listed as an air handler never sizes a central air handler, and the reverse;
+ *       a unit with no sized sibling of its class falls through to rule (d))
  *   (c) the airflow implied by the served VAV boxes: NOT available, the Equipment Matrix has no link from a box to its AHU
  *   (d) the national average ventilation share of total building electricity (fanVentilationShare, physics.js: EIA CBECS 2018
  *       Table E5; Education for a school, else All buildings) x the building's total baseline electricity, less the fans
@@ -618,10 +632,10 @@ function fanModelUnits(projId, bldgId, read, totalAnnual) {
     if (m.kw == null) pending.push(i);
   });
   if (!pending.length) return models;
-  var kwOf = function (list, category) {
+  var kwOf = function (list, category, sizeClass) {
     return list
       .filter(function (m) {
-        return m.ok && m.category === category;
+        return m.ok && m.category === category && m.sizeClass === sizeClass;
       })
       .map(function (m) {
         return m.kw;
@@ -641,28 +655,31 @@ function fanModelUnits(projId, bldgId, read, totalAnnual) {
     return other;
   };
   var unresolved = [];
-  var here = {}; // sibling kW lists by category: own-data units only, so one estimate never feeds another
+  var here = {}; // sibling kW lists by category and size class: own-data units only, so one estimate never feeds another
   pending.forEach(function (i) {
     var cat = models[i].category;
+    var sizeClass = models[i].sizeClass;
+    var hereKey = cat + '|' + sizeClass;
     var est = null;
-    if (!here[cat]) here[cat] = kwOf(models, cat);
-    if (here[cat].length) {
+    if (!here[hereKey]) here[hereKey] = kwOf(models, cat, sizeClass);
+    var siblings = here[hereKey];
+    if (siblings.length) {
       est = {
         rule: 'sibling',
-        kw: _fanMedian(here[cat]),
+        kw: _fanMedian(siblings),
         how:
           'median of ' +
-          here[cat].length +
+          siblings.length +
           ' sized ' +
           cat.toUpperCase() +
           ' unit' +
-          (here[cat].length === 1 ? '' : 's') +
+          (siblings.length === 1 ? '' : 's') +
           ' in this building: ' +
-          _fanRound1(_fanMedian(here[cat])) +
+          _fanRound1(_fanMedian(siblings)) +
           ' kW (Default)',
       };
     } else {
-      var far = kwOf(otherModels(), cat);
+      var far = kwOf(otherModels(), cat, sizeClass);
       if (far.length)
         est = {
           rule: 'project',

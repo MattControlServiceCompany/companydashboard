@@ -740,6 +740,28 @@ async function main() {
       'project estimate: median of the same type in the other buildings',
       xB.kwHow,
     );
+    // (b2) size class: zone heat pumps listed as air handlers (a reversing valve point, small fans) never size a central air handler
+    const heatPump = (id, name, bldg, cfm) => ({
+      id: id,
+      building: bldg,
+      equipName: name,
+      category: 'ahu',
+      pts: cfm ? { supplyFanCFM: String(cfm) } : {},
+      pointsRaw: { 'Supply Fan Alarm': '0', 'Reversing Valve': '0' },
+    });
+    const zoneRows = [heatPump('h1', 'HP-1', 'Other Hall', 600), heatPump('h2', 'HP-2', 'Other Hall', 700), heatPump('h3', 'HP-3', 'Other Hall', 800)];
+    const sbC = makeSandbox({ rows: [ahu('c1', 'AHU-X', 0, BLDG)].concat(zoneRows), hvacKwh: 100000, capKwh: 900000 });
+    const xC = unitX(sbC.getEndUse('p', 'b1', 'fans'));
+    ok(xC.estimate === 'area', 'central AHU with only heat pump siblings elsewhere: not sized by them, falls through to the area rule', xC.kwHow);
+    ok(!/median of/.test(xC.kwHow), 'the area basis, not a median of the heat pumps', xC.kwHow);
+    const sbC2 = makeSandbox({ rows: [ahu('c1', 'AHU-X', 0, BLDG), ahu('c2', 'AHU-F', 12000, 'Other Hall')].concat(zoneRows), hvacKwh: 100000, capKwh: 900000 });
+    const xC2 = unitX(sbC2.getEndUse('p', 'b1', 'fans'));
+    ok(xC2.estimate === 'project' && near(xC2.kw, sbC2.fanKwFromCfm(12000)), 'central AHU takes the median of the central AHUs only (heat pumps left out)', xC2.kw);
+    const sbC3 = makeSandbox({ rows: [heatPump('c1', 'AHU-X', BLDG, 0)].concat(zoneRows), hvacKwh: 100000, capKwh: 900000 });
+    const xC3 = unitX(sbC3.getEndUse('p', 'b1', 'fans'));
+    ok(xC3.estimate === 'project' && near(xC3.kw, sbC3.fanKwFromCfm(700)), 'an unsized heat pump still takes the median of the sized heat pumps', xC3.kw);
+    const sbC4 = makeSandbox({ rows: [ahu('c1', 'AHU-X', 0, BLDG), heatPump('c2', 'HP-A', BLDG, 600), heatPump('c3', 'HP-B', BLDG, 800)], hvacKwh: 100000, capKwh: 900000 });
+    ok(unitX(sbC4.getEndUse('p', 'b1', 'fans')).estimate === 'area', 'same building: heat pumps do not size a central AHU either');
     // (d) national ventilation share: nothing of the type anywhere; the CBECS share of the building total electricity, split over the unsized units
     const sbD = makeSandbox({ rows: [ahu('e1', 'AHU-X', 0), ahu('e2', 'AHU-Y', 0)], hvacKwh: 100000, capKwh: 900000 });
     const euD = sbD.getEndUse('p', 'b1', 'fans');
