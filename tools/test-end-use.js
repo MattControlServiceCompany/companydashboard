@@ -253,8 +253,7 @@ console.log('--- 2. weights and spreads ---');
 // ---------------- 3. templates <-> end uses ----------------
 console.log('--- 3. template inputs and measure map ---');
 {
-  const ecmSrc = fs
-    .readFileSync(path.join(root, 'app/ecm-calculators.js'), 'utf8')
+  const ecmSrc = (fs.readFileSync(path.join(root, 'app/data/oa-workbook-weather.js'), 'utf8') + '\n' + fs.readFileSync(path.join(root, 'app/ecm-calculators.js'), 'utf8'))
     .replace(/\bconst\s+(ECM_TEMPLATES|ECM_MEASURE_FIELD_MAP)\b/g, 'var $1');
   const sb = {
     console,
@@ -328,8 +327,8 @@ console.log('--- 4. the gate ---');
   };
   const inTemplate = (code) => (t) =>
     t.replace(
-      'calculate(inp) {\n      const afue = inp.boiler_afue / 100;',
-      'calculate(inp) {\n      ' + code + '\n      const afue = inp.boiler_afue / 100;',
+      'calculate(inp) {\n      const building = oaWorkbookBuildingFromInputs(inp);',
+      'calculate(inp) {\n      ' + code + '\n      const building = oaWorkbookBuildingFromInputs(inp);',
     );
   ok(
     mut('app/ecm-calculators.js', inTemplate('const kwh_dollar = 5;')).some((b) => /dollar/.test(b)),

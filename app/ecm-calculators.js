@@ -141,170 +141,269 @@ function rtuWorkbookCoolingModel(existingEer, newEer, existingCoolingKwh, existi
   };
 }
 
+/* Outdoor air workbook model. Copied from the three outdoor air workbooks of the calcs folder, so the oa_dampers, dcv and oa_erw
+   templates give the same numbers as the workbooks for the same inputs. Sheet and cell names are in the comments.
+   "OA Calc" = oa_dampers. "Outdoor Air Calc - New Units with DCV" = dcv. "Outdoor Air Calc with Energy Recovery" = oa_erw.
+   "Energy Recovery Wheel - Effectiveness Calcs" = ervWorkbookEffectiveness. All three calculators share one hourly model:
+   sheets "Existing" and "New" (one row per hour of the year) and "Savings Calculator" (monthly sums, existing minus new). */
+
+// Weather: OA_WORKBOOK_WEATHER (app/data/oa-workbook-weather.js, made by tools/generate-oa-weather-data.py from sheet "Bin Data", table TData B31:H8791):
+// 8,760 hourly rows, identical in the three workbooks. dryBulb = column "DB (°F)", enthalpy = column "h (BTU/lb)". Hour 0 = Jan 1 hour 1.
+const OA_WORKBOOK_DAYS_IN_MONTH = [31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
+// Existing!K33 / New!K33: sensible heat of outdoor air, Btu/h = 1.08 x CFM x temperature difference (F).
+const OA_WORKBOOK_SENSIBLE_FACTOR = 1.08;
+// Existing!L33 / New!L33: total heat of outdoor air, Btu/h = 4.5 x CFM x enthalpy difference (Btu/lb).
+const OA_WORKBOOK_TOTAL_HEAT_FACTOR = 4.5;
+// Existing!Y33: 1 ton of cooling = 12,000 Btu/h.
+const OA_WORKBOOK_BTUH_PER_TON = 12000;
+// Existing!P15 (heating kWh = MBtu / COP x 0.293) and Existing!Q15 (therms = MBtu / AFUE x 0.01). The workbook rounds 1,000 Btu to 0.293 kWh.
+const OA_WORKBOOK_KWH_PER_MBTU = 0.293;
+const OA_WORKBOOK_THERMS_PER_MBTU = 0.01;
+
+let _oaWorkbookHoursCache = null;
+// The 8,760 hours of the weather year, each with month, day number (0 = Jan 1), hour of day (1..24), dry bulb and enthalpy.
+function oaWorkbookWeatherHours() {
+  if (_oaWorkbookHoursCache) return _oaWorkbookHoursCache;
+  const hours = [];
+  let dayNumber = 0;
+  OA_WORKBOOK_DAYS_IN_MONTH.forEach((daysInMonth, monthIndex) => {
+    for (let dayInMonth = 0; dayInMonth < daysInMonth; dayInMonth++, dayNumber++) {
+      for (let hourOfDay = 1; hourOfDay <= 24; hourOfDay++) {
+        hours.push({
+          monthIndex: monthIndex,
+          dayNumber: dayNumber,
+          hourOfDay: hourOfDay,
+          dryBulb: OA_WORKBOOK_WEATHER.dryBulb[hours.length],
+          enthalpy: OA_WORKBOOK_WEATHER.enthalpy[hours.length],
+        });
+      }
+    }
+  });
+  _oaWorkbookHoursCache = hours;
+  return hours;
+}
+
+/* ERW effectiveness: "Wheel Info" C14 / H14 (winter, from temperatures) and C24 / H24 (summer, from enthalpies);
+   the file "Energy Recovery Wheel - Effectiveness Calcs", sheet "Existing Wheel Info", C12 (winter) and C22 (summer).
+   effectiveness = OA CFM x (OA - SA) / (lower of OA and EA CFM x (OA - RA)). OA = outdoor air state, SA = state leaving the wheel on the
+   supply side, RA = return air state. Winter uses dry bulb (F). Summer uses enthalpy (Btu/lb). 0 when there is no air flow (the workbook's IF(OA CFM > 0, ..., 0)). */
+function ervWorkbookEffectiveness(oaCfm, eaCfm, oaState, supplyState, returnState) {
+  const lowCfm = Math.min(oaCfm, eaCfm);
+  if (!(oaCfm > 0) || !(lowCfm > 0) || oaState === returnState) return 0;
+  return (oaCfm * (oaState - supplyState)) / (lowCfm * (oaState - returnState));
+}
+
+/* One side (existing or new) of the hourly model, for the 12 months. Sheets "Existing" / "New", columns I to AB (OA Calc, DCV) and H to AF (Energy Recovery).
+   side = { oaCfm, dcvFraction, kwPerTon: [kW/ton at 95F and above, 85-95F, 75-85F, below 75F],
+            wheel: { winterEffectiveness, summerEffectiveness, lowCfm, returnTemp, returnEnthalpy } or null }
+   building = { heatingSetpoint, heatingCutoff, coolingCutoff, targetEnthalpy, baseEnthalpy,
+                schedule: { weekday, saturday, sunday } each { on, off }, firstWeekday (1 = Monday ... 7 = Sunday) }
+   Returns { coolingKwh[12], heatingMbtu[12], fanHours[12] }. */
+function oaWorkbookHourlyModel(side, building) {
+  const coolingKwh = new Array(12).fill(0);
+  const heatingMbtu = new Array(12).fill(0);
+  const fanHours = new Array(12).fill(0);
+  if (!(side.oaCfm > 0)) return { coolingKwh: coolingKwh, heatingMbtu: heatingMbtu, fanHours: fanHours };
+  const wheel = side.wheel || { winterEffectiveness: 0, summerEffectiveness: 0, lowCfm: 0, returnTemp: 0, returnEnthalpy: 0 };
+  oaWorkbookWeatherHours().forEach((hour) => {
+    // Column M / Q "Day of Week": 1..5 Monday to Friday, 6 Saturday, 7 Sunday; the first hour of the year is typed in M33.
+    const dayOfWeek = ((building.firstWeekday - 1 + hour.dayNumber) % 7) + 1;
+    const window = dayOfWeek < 6 ? building.schedule.weekday : dayOfWeek === 6 ? building.schedule.saturday : building.schedule.sunday;
+    // Columns N, O, P "Included": the hour counts when it is after the turn-on hour and up to and including the turn-off hour.
+    if (!(hour.hourOfDay > window.on && hour.hourOfDay <= window.off)) return;
+    fanHours[hour.monthIndex] += 1; // column AB / AF "Hours On"
+    // Columns I, J "Heating / Cooling (Yes=1)".
+    const heating = hour.dryBulb < building.heatingCutoff;
+    const cooling = hour.dryBulb > building.coolingCutoff && hour.enthalpy > building.targetEnthalpy;
+    // Energy recovery sheets, columns L and M: the air leaving the wheel replaces the outdoor air state (no wheel = outdoor air).
+    if (heating) {
+      const supplyTemp = hour.dryBulb - (side.wheel ? (wheel.winterEffectiveness * wheel.lowCfm * (hour.dryBulb - wheel.returnTemp)) / side.oaCfm : 0);
+      heatingMbtu[hour.monthIndex] += OA_WORKBOOK_SENSIBLE_FACTOR * side.oaCfm * (building.heatingSetpoint - supplyTemp) * side.dcvFraction; // K, W
+    }
+    if (cooling) {
+      const supplyEnthalpy = hour.enthalpy - (side.wheel ? (wheel.summerEffectiveness * wheel.lowCfm * (hour.enthalpy - wheel.returnEnthalpy)) / side.oaCfm : 0);
+      const coolingBtuh = OA_WORKBOOK_TOTAL_HEAT_FACTOR * side.oaCfm * Math.abs(building.baseEnthalpy - supplyEnthalpy) * side.dcvFraction; // L, X
+      // Column Z "Cooling Eff": kW/ton by outdoor dry bulb (below 75F, 75-85F, 85-95F, 95F and above).
+      const tonKw = hour.dryBulb < 75 ? side.kwPerTon[3] : hour.dryBulb < 85 ? side.kwPerTon[2] : hour.dryBulb < 95 ? side.kwPerTon[1] : side.kwPerTon[0];
+      coolingKwh[hour.monthIndex] += (coolingBtuh / OA_WORKBOOK_BTUH_PER_TON) * tonKw; // Y, AA
+    }
+  });
+  // Heating is summed in Btu/h and shown as MBtu (sheet "Existing" M15: SUMIF(...) / 1000).
+  return { coolingKwh: coolingKwh, heatingMbtu: heatingMbtu.map((btuh) => btuh / 1000), fanHours: fanHours };
+}
+
+/* "Savings Calculator" rows 33 to 63: existing minus new, month by month and for the year.
+   building also carries { heatingSource: 'gas' | 'electric', gasAfue (fraction), electricCop, fanKw }.
+   Heating: electric = MBtu / COP x 0.293 kWh (Existing!P15), gas = MBtu / AFUE x 0.01 therms (Existing!Q15). Fans: hours on x fan kW (T15). */
+function oaWorkbookSavings(existingSide, newSide, building) {
+  const toQuantities = (hourly) => ({
+    coolingKwh: hourly.coolingKwh,
+    heatingKwh: hourly.heatingMbtu.map((mbtu) => (building.heatingSource === 'electric' ? (mbtu / building.electricCop) * OA_WORKBOOK_KWH_PER_MBTU : 0)),
+    heatingTherms: hourly.heatingMbtu.map((mbtu) => (building.heatingSource === 'electric' ? 0 : (mbtu / building.gasAfue) * OA_WORKBOOK_THERMS_PER_MBTU)),
+    fanKwh: hourly.fanHours.map((hoursOn) => hoursOn * building.fanKw),
+  });
+  const existing = toQuantities(oaWorkbookHourlyModel(existingSide, building));
+  const replacement = toQuantities(oaWorkbookHourlyModel(newSide, building));
+  const total = (months) => months.reduce((sum, value) => sum + value, 0);
+  const saved = {};
+  Object.keys(existing).forEach((key) => {
+    saved[key] = total(existing[key]) - total(replacement[key]);
+  });
+  return { existing: existing, new: replacement, saved: saved };
+}
+
+/* Input lists shared by the three outdoor air templates (one definition of each workbook input).
+   Building inputs: sheet "Savings Calculator" B9 to B30 and G9 to G30 (the same values apply to both sides here). Side inputs: B6 to B9 (existing), G6 to G9 (new). */
+function oaWorkbookBuildingInputs() {
+  const number = (id, label, unit, def, min, max, help) => ({ id: id, label: label, unit: unit, type: 'number', default: def, min: min, max: max, help: help });
+  return [
+    number('heating_setpoint', 'Heating Occupied Setpoint', '°F', 70, 55, 85),
+    number('heating_cutoff', 'Heating Cutoff (heating counts below this outdoor temperature)', '°F', 60, 0, 80),
+    number('cooling_cutoff', 'Cooling Cutoff (cooling counts above this outdoor temperature)', '°F', 65, 40, 90),
+    number('target_enthalpy', 'Target Enthalpy (cooling counts above this outdoor enthalpy)', 'BTU/lb', 29.7, 15, 45),
+    number('base_enthalpy', 'Base Enthalpy (the enthalpy the air is cooled to)', 'BTU/lb', 23.6, 10, 40),
+    number('weekday_on', 'Monday to Friday: Hour the System Turns On (hour counts from the start of the hour after this one)', 'hour', 6, 0, 24),
+    number('weekday_off', 'Monday to Friday: Hour the System Turns Off (included to the end of this hour)', 'hour', 16, 0, 24),
+    number('saturday_on', 'Saturday: Hour the System Turns On', 'hour', 6, 0, 24),
+    number('saturday_off', 'Saturday: Hour the System Turns Off', 'hour', 12, 0, 24),
+    number('sunday_on', 'Sunday: Hour the System Turns On', 'hour', 0, 0, 24),
+    number('sunday_off', 'Sunday: Hour the System Turns Off', 'hour', 0, 0, 24),
+    number('first_weekday', 'Weekday of January 1 in the Weather Year (1 = Monday ... 7 = Sunday)', '', 1, 1, 7),
+    {
+      id: 'heating_source',
+      label: 'Heating Source',
+      unit: '',
+      type: 'select',
+      options: [
+        { value: 'gas', label: 'Gas (therms)' },
+        { value: 'electric', label: 'Electric (kWh)' },
+      ],
+      default: 'gas',
+    },
+    number('boiler_afue', 'Gas Heating Equipment Efficiency (Annual Fuel Utilization Efficiency)', '%', 80, 50, 99),
+    number('electric_cop', 'Electric Heating Coefficient of Performance', '', 1, 0.5, 6),
+  ];
+}
+
+// The inputs of one side. prefix = 'existing' or 'new'. dcvDefault = the Demand Control Ventilation fraction (B9 / G9: 1 = ventilation runs at full flow).
+function oaWorkbookSideInputs(prefix, title, oaDefault, dcvDefault) {
+  return [
+    { id: prefix + '_oa_cfm', label: title + ': Outdoor Air (Cubic Feet per Minute)', unit: 'CFM', type: 'number', default: oaDefault, min: 0, max: 500000 },
+    { id: prefix + '_dcv_fraction', label: title + ': Demand Control Ventilation Fraction (1 = full outdoor air)', unit: '0-1', type: 'number', default: dcvDefault, min: 0, max: 1 },
+  ];
+}
+
+// Cooling kW/ton at the four outdoor temperature steps: sheet "kW_ton" F5:F8 (existing) and F15:F18 (new).
+function oaWorkbookKwPerTonInputs(prefix, title) {
+  const steps = [['95f', '95°F and above'], ['85f', '85 to 95°F'], ['75f', '75 to 85°F'], ['65f', 'below 75°F']];
+  const defaults = [1.1, 1.0, 0.95, 0.88];
+  return steps.map((step, i) => ({ id: prefix + '_kw_ton_' + step[0], label: title + ': Cooling kW per Ton, Outdoor ' + step[1], unit: 'kW/ton', type: 'number', default: defaults[i], min: 0.2, max: 3 }));
+}
+
+function oaWorkbookBuildingFromInputs(inp) {
+  return {
+    heatingSetpoint: inp.heating_setpoint,
+    heatingCutoff: inp.heating_cutoff,
+    coolingCutoff: inp.cooling_cutoff,
+    targetEnthalpy: inp.target_enthalpy,
+    baseEnthalpy: inp.base_enthalpy,
+    schedule: {
+      weekday: { on: inp.weekday_on, off: inp.weekday_off },
+      saturday: { on: inp.saturday_on, off: inp.saturday_off },
+      sunday: { on: inp.sunday_on, off: inp.sunday_off },
+    },
+    firstWeekday: Math.min(7, Math.max(1, Math.round(inp.first_weekday) || 1)),
+    heatingSource: inp.heating_source === 'electric' ? 'electric' : 'gas',
+    gasAfue: inp.boiler_afue / 100,
+    electricCop: inp.electric_cop,
+    fanKw: inp.fan_kw || 0,
+  };
+}
+
+function oaWorkbookKwPerTonFromInputs(inp, prefix) {
+  return [inp[prefix + '_kw_ton_95f'], inp[prefix + '_kw_ton_85f'], inp[prefix + '_kw_ton_75f'], inp[prefix + '_kw_ton_65f']];
+}
+
+// Rounded result fields that every outdoor air template reports (existing minus new).
+function oaWorkbookSavedFields(saved) {
+  return {
+    cooling_kwh: Math.round(saved.coolingKwh),
+    heating_kwh: Math.round(saved.heatingKwh),
+    heating_therms: Math.round(saved.heatingTherms),
+    fan_kwh: Math.round(saved.fanKwh),
+  };
+}
+
+// The wheel inputs of one side: sheet "Wheel Info" C5:E11 (existing) and H5:J11 (new) and the air flows C18:C19, H18:H19.
+// Winter states are dry bulb (F), summer states are enthalpy (Btu/lb). The supply state of the existing side defaults to the outdoor air state (no wheel).
+function oaWorkbookWheelInputs(prefix, title, eaDefault, supplyWinterDefault, supplySummerDefault) {
+  const state = (id, label, unit, def, min, max) => ({ id: prefix + '_' + id, label: title + ': ' + label, unit: unit, type: 'number', default: def, min: min, max: max });
+  return [
+    state('ea_cfm', 'Exhaust Air (Cubic Feet per Minute)', 'CFM', eaDefault, 0, 500000),
+    state('oa_winter_temp', 'Outdoor Air Winter Temperature', '°F', 0, -30, 60),
+    state('sa_winter_temp', 'Supply Air Winter Temperature Leaving the Wheel', '°F', supplyWinterDefault, -30, 100),
+    state('ra_winter_temp', 'Return Air Winter Temperature', '°F', 72, 50, 90),
+    state('oa_summer_enthalpy', 'Outdoor Air Summer Enthalpy', 'BTU/lb', 39, 10, 60),
+    state('sa_summer_enthalpy', 'Supply Air Summer Enthalpy Leaving the Wheel', 'BTU/lb', supplySummerDefault, 10, 60),
+    state('ra_summer_enthalpy', 'Return Air Summer Enthalpy', 'BTU/lb', 20, 10, 40),
+  ];
+}
+
 const ECM_TEMPLATES = {
   /* ── 1. OA DAMPERS ──────────────────────────────────── */
+  // Equals the workbook "OA Calc" (calcs folder): the outdoor air heating and cooling load of an existing and a new outdoor air flow, hour by hour.
   oa_dampers: {
     id: 'oa_dampers',
     name: 'OA Dampers',
     category: 'HVAC Controls',
     description:
-      'Stuck or leaking outside air dampers force the building to heat/cool excess outdoor air 24/7. Fixing or replacing them eliminates that waste.',
+      'Stuck or leaking outside air dampers bring in more outdoor air than the building needs. This calculator takes the existing and the new outdoor air flow and the schedule, and finds the heating and cooling load of the outdoor air for each of the 8,760 hours of a weather year (the OA Calc workbook method). Savings are the existing energy minus the new energy.',
     icon: '🌬️',
-    inputs: [
-      {
-        id: 'unit_cfm',
-        label: 'Unit Supply Air (Cubic Feet per Minute)',
-        help: 'CFM — Cubic Feet per Minute. The total volume of air the unit delivers.',
-        unit: 'CFM',
-        type: 'number',
-        default: 10000,
-        min: 100,
-        max: 200000,
-      },
-      {
-        id: 'design_oa_cfm',
-        label: 'Design Minimum Outside Air (Cubic Feet per Minute)',
-        help: 'OA — Outside Air. CFM — Cubic Feet per Minute. The minimum fresh outdoor air the unit should bring in per code.',
-        unit: 'CFM',
-        type: 'number',
-        default: 2000,
-        min: 0,
-        max: 100000,
-      },
-      {
-        id: 'failure_mode',
-        label: 'Damper Failure Mode',
-        unit: '',
-        type: 'select',
-        options: [
-          { value: 'stuck_open', label: 'Stuck Fully Open (100% Outside Air)' },
-          { value: 'partial', label: 'Stuck Partially Open — enter actual fraction below' },
-          { value: 'leakage', label: 'Low-Leakage Upgrade (10% → 1% leakage)' },
-        ],
-        default: 'stuck_open',
-      },
-      {
-        id: 'actual_oa_fraction',
-        label: 'Actual Outside Air Fraction (partial only)',
-        unit: '%',
-        type: 'number',
-        default: 50,
-        min: 1,
-        max: 100,
-      },
-      {
-        id: 'unocc_heating_hrs',
-        label: 'Unoccupied Hours — Heating Season',
-        unit: 'hr/yr',
-        type: 'number',
-        default: 2200,
-        min: 0,
-        max: 5000,
-      },
-      {
-        id: 'unocc_cooling_hrs',
-        label: 'Unoccupied Hours — Cooling Season',
-        unit: 'hr/yr',
-        type: 'number',
-        default: 600,
-        min: 0,
-        max: 3000,
-      },
-      {
-        id: 'avg_delta_t_heating',
-        label: 'Average ΔT Heating Season (Indoor–Outdoor)',
-        help: 'ΔT — Delta-T, the temperature difference between indoors and outdoors. Higher ΔT means more energy is wasted heating excess outdoor air.',
-        unit: '°F',
-        type: 'number',
-        default: 35,
-        min: 5,
-        max: 80,
-      },
-      {
-        id: 'avg_delta_t_cooling',
-        label: 'Average ΔT Cooling Season (Outdoor–Indoor)',
-        help: 'ΔT — Delta-T, the temperature difference between outdoors and indoors. Higher ΔT means more energy is wasted cooling excess outdoor air.',
-        unit: '°F',
-        type: 'number',
-        default: 10,
-        min: 0,
-        max: 40,
-      },
-      {
-        id: 'boiler_afue',
-        label: 'Boiler Efficiency (Annual Fuel Utilization Efficiency)',
-        help: 'AFUE — Annual Fuel Utilization Efficiency. How much of the fuel burned becomes useful heat. Older boilers: 70–80%. Modern high-efficiency: 85–95%.',
-        unit: '%',
-        type: 'number',
-        default: 80,
-        min: 60,
-        max: 99,
-      },
-      {
-        id: 'chiller_cop',
-        label: 'Chiller / DX Coefficient of Performance',
-        help: 'COP — Coefficient of Performance. How efficiently the chiller converts electricity into cooling. Higher = more efficient. DX — Direct Expansion (refrigerant-based cooling). Typical range: 3–5.',
-        unit: '',
-        type: 'number',
-        default: 3.5,
-        min: 1,
-        max: 8,
-      },
-    ],
+    inputs: [].concat(
+      oaWorkbookSideInputs('existing', 'Existing', 8000, 1),
+      oaWorkbookKwPerTonInputs('existing', 'Existing'),
+      oaWorkbookSideInputs('new', 'New', 5000, 1),
+      oaWorkbookKwPerTonInputs('new', 'New'),
+      oaWorkbookBuildingInputs(),
+    ),
     outputs: [
       {
         id: 'excess_cfm',
-        label: 'Excess Outside Air (Cubic Feet per Minute) Eliminated',
+        label: 'Outside Air Removed (existing minus new, after the ventilation fraction)',
         unit: 'CFM',
-        formula: 'excess_cfm = Design OA CFM (during unoccupied hours, when damper should be closed)',
+        formula: 'existing outdoor air CFM x existing ventilation fraction - new outdoor air CFM x new ventilation fraction',
         assumption:
-          'Assumption not yet checked by an engineer: for a damper that is partly open, the extra outside air is the actual outside air minus the design outside air.',
-      },
-      {
-        id: 'therms_saved',
-        label: 'Annual Gas Savings',
-        unit: 'therms/yr',
-        formula: 'therms = 1.08 × excess_cfm × avg_dT_heating × unocc_heating_hrs / (' + THERM_LABEL + ' × AFUE)',
+          'Assumption not yet checked by an engineer: the weather is one typical year of 8,760 hours. The result does not change with the building location.',
       },
       {
         id: 'kwh_saved',
         label: 'Annual Cooling Savings',
         unit: 'kWh/yr',
-        formula: 'kWh = 1.08 × excess_cfm × avg_dT_cooling × unocc_cooling_hrs / (COP × ' + KWH_LABEL + ')',
+        formula: 'sum over the hours on of 4.5 x CFM x |base enthalpy - enthalpy| x ventilation fraction divided by 12,000, x kW per ton, existing minus new. An hour counts when the outdoor temperature is above the cooling cutoff and the enthalpy is above the target enthalpy.',
+      },
+      {
+        id: 'therms_saved',
+        label: 'Annual Gas Savings',
+        unit: 'therms/yr',
+        formula: 'sum over the hours on of 1.08 x CFM x (heating setpoint - outdoor temperature) x ventilation fraction, in MBtu, / AFUE x 0.01, existing minus new. An hour counts when the outdoor temperature is below the heating cutoff. 0 when the heating source is electric.',
+      },
+      {
+        id: 'heating_kwh_saved',
+        label: 'Annual Electric Heating Savings',
+        unit: 'kWh/yr',
+        formula: 'the same heating load in MBtu / COP x 0.293, existing minus new. 0 when the heating source is gas.',
       },
     ],
     calculate(inp) {
-      const afue = inp.boiler_afue / 100;
-      const cop = inp.chiller_cop;
-
-      // Determine excess CFM by failure mode
-      let excess_cfm = 0;
-      if (inp.failure_mode === 'stuck_open') {
-        // All OA is excess during unoccupied (damper should be at 0)
-        excess_cfm = inp.design_oa_cfm;
-      } else if (inp.failure_mode === 'partial') {
-        // Partial: excess = actual OA - intended OA
-        // Intended is 0 during unoccupied, so all actual OA is excess
-        const actual_oa = inp.unit_cfm * (inp.actual_oa_fraction / 100);
-        excess_cfm = Math.max(0, actual_oa - inp.design_oa_cfm);
-      } else if (inp.failure_mode === 'leakage') {
-        // Low-leakage upgrade: eliminate 9% leakage (10% standard → 1% low-leakage)
-        excess_cfm = inp.unit_cfm * 0.09;
-      }
-
-      // Heating energy saved (sensible OA load)
-      // Formula: Q [Btu/hr] = 1.08 × CFM × ΔT
-      const heat_btu_total = SENSIBLE_HEAT_FACTOR * excess_cfm * inp.avg_delta_t_heating * inp.unocc_heating_hrs;
-      const therms_saved = heat_btu_total / (BTU_PER_THERM * afue);
-
-      // Cooling energy saved
-      const cool_btu_total = SENSIBLE_HEAT_FACTOR * excess_cfm * inp.avg_delta_t_cooling * inp.unocc_cooling_hrs;
-      const kwh_saved = cool_btu_total / (cop * BTU_PER_KWH);
-
+      const building = oaWorkbookBuildingFromInputs(inp);
+      const existingSide = { oaCfm: inp.existing_oa_cfm, dcvFraction: inp.existing_dcv_fraction, kwPerTon: oaWorkbookKwPerTonFromInputs(inp, 'existing'), wheel: null };
+      const newSide = { oaCfm: inp.new_oa_cfm, dcvFraction: inp.new_dcv_fraction, kwPerTon: oaWorkbookKwPerTonFromInputs(inp, 'new'), wheel: null };
+      const saved = oaWorkbookSavedFields(oaWorkbookSavings(existingSide, newSide, building).saved);
       return {
-        excess_cfm: Math.round(excess_cfm),
-        therms_saved: Math.round(therms_saved),
-        kwh_saved: Math.round(kwh_saved),
+        excess_cfm: Math.round(inp.existing_oa_cfm * inp.existing_dcv_fraction - inp.new_oa_cfm * inp.new_dcv_fraction),
+        kwh_saved: saved.cooling_kwh,
+        therms_saved: saved.heating_therms,
+        heating_kwh_saved: saved.heating_kwh,
       };
     },
   },
@@ -648,201 +747,109 @@ const ECM_TEMPLATES = {
   },
 
   /* ── 5. OUTDOOR AIR / ENERGY RECOVERY ───────────────── */
+  // Equals the workbook "Outdoor Air Calc with Energy Recovery" (calcs folder), with the wheel effectiveness of the file
+  // "Energy Recovery Wheel - Effectiveness Calcs" (ervWorkbookEffectiveness).
   oa_erw: {
     id: 'oa_erw',
     name: 'Outdoor Air / Energy Recovery',
     category: 'HVAC Controls',
     description:
-      'Estimate savings from reducing outdoor air load or adding an energy recovery wheel. Uses the standard psychrometric formulas: 1.08×CFM×ΔT for sensible heating and 4.5×CFM×Δenthalpy for cooling.',
+      'Estimates the heating, cooling and fan energy of the outdoor air of an existing and a new system, for each of the 8,760 hours of a weather year (the Outdoor Air Calc with Energy Recovery workbook method). An energy recovery wheel changes the air state: its effectiveness comes from the air flows and the outdoor, supply and return air states. For no wheel, set the supply air state equal to the outdoor air state. Savings are the existing energy minus the new energy.',
     icon: '💨',
-    inputs: [
-      {
-        id: 'oa_cfm',
-        label: 'Outdoor Air (Cubic Feet per Minute)',
-        help: 'OA — Outside Air. CFM — Cubic Feet per Minute. The volume of fresh outdoor air brought into the building.',
-        unit: 'CFM',
-        type: 'number',
-        default: 2000,
-        min: 100,
-        max: 100000,
-      },
-      {
-        id: 'heating_setpoint',
-        label: 'Heating Setpoint (Occupied)',
-        unit: '°F',
-        type: 'number',
-        default: 68,
-        min: 55,
-        max: 80,
-      },
-      {
-        id: 'design_winter_temp',
-        label: 'Design Winter Outdoor Temperature',
-        unit: '°F',
-        type: 'number',
-        default: 10,
-        min: -20,
-        max: 50,
-      },
-      {
-        id: 'summer_oa_enthalpy',
-        label: 'Summer Outside Air Enthalpy',
-        unit: 'BTU/lb',
-        type: 'number',
-        default: 38.5,
-        min: 20,
-        max: 60,
-      },
-      {
-        id: 'target_enthalpy',
-        label: 'Target Supply Enthalpy',
-        unit: 'BTU/lb',
-        type: 'number',
-        default: 28.0,
-        min: 15,
-        max: 40,
-      },
-      {
-        id: 'heating_hours',
-        label: 'Annual Heating Hours (Occupied)',
-        unit: 'hr/yr',
-        type: 'number',
-        default: 1200,
-        min: 0,
-        max: 5000,
-      },
-      {
-        id: 'cooling_hours',
-        label: 'Annual Cooling Hours (Occupied)',
-        unit: 'hr/yr',
-        type: 'number',
-        default: 1500,
-        min: 0,
-        max: 5000,
-      },
-      {
-        id: 'erw_winter_eff',
-        label: 'ERW Winter Sensible Effectiveness',
-        unit: '%',
-        type: 'number',
-        default: 0,
-        min: 0,
-        max: 90,
-      },
-      {
-        id: 'erw_summer_eff',
-        label: 'ERW Summer Enthalpy Effectiveness',
-        unit: '%',
-        type: 'number',
-        default: 0,
-        min: 0,
-        max: 90,
-      },
-      {
-        id: 'erw_derate',
-        label: 'ERW Performance Derate',
-        unit: '%',
-        type: 'number',
-        default: 0,
-        min: 0,
-        max: 30,
-      },
-      {
-        id: 'afue',
-        label: 'Heating Efficiency (Annual Fuel Utilization Efficiency or Coefficient of Performance)',
-        help: 'AFUE — Annual Fuel Utilization Efficiency (for gas systems, e.g. 0.80 = 80%). COP — Coefficient of Performance (for heat pumps, e.g. 3.0). Enter the appropriate value for your heating system.',
-        unit: '',
-        type: 'number',
-        default: 0.8,
-        min: 0.5,
-        max: 5.0,
-      },
-      {
-        id: 'eer',
-        label: 'Cooling Efficiency (EER)',
-        help: 'EER — Energy Efficiency Ratio. Cooling output (BTU/hr) divided by electrical input (watts). Higher = more efficient. Typical packaged units: 10–14 EER.',
-        unit: 'EER',
-        type: 'number',
-        default: 12.0,
-        min: 5.0,
-        max: 30.0,
-      },
-      {
-        id: 'heating_fuel',
-        label: 'Heating Fuel (gas=0, electric=1)',
-        unit: '',
-        type: 'number',
-        default: 0,
-        min: 0,
-        max: 1,
-      },
-    ],
+    inputs: [].concat(
+      oaWorkbookSideInputs('existing', 'Existing', 5000, 1),
+      oaWorkbookWheelInputs('existing', 'Existing', 4800, 0, 39),
+      oaWorkbookKwPerTonInputs('existing', 'Existing'),
+      oaWorkbookSideInputs('new', 'New', 5000, 1),
+      oaWorkbookWheelInputs('new', 'New', 4800, 59, 30.4),
+      oaWorkbookKwPerTonInputs('new', 'New'),
+      [{ id: 'erw_derate', label: 'New Wheel: Reduction in Wheel Performance', unit: '%', type: 'number', default: 0, min: 0, max: 100 }],
+      oaWorkbookBuildingInputs(),
+      [{ id: 'fan_kw', label: 'Ventilation and Wheel Fan Power (same for existing and new)', unit: 'kW', type: 'number', default: 2, min: 0, max: 5000 }],
+    ),
     outputs: [
       {
-        id: 'erw_winter_eff_derated',
-        label: 'ERW Winter Effectiveness (derated)',
+        id: 'existing_erw_winter_eff',
+        label: 'Existing Wheel Winter Effectiveness',
         unit: '%',
-        formula: 'rated_eff × (1 − derate)',
+        formula: 'OA CFM x (OA temp - SA temp) / (lower of OA and EA CFM x (OA temp - RA temp)). Zero when there is no outdoor air.',
+      },
+      {
+        id: 'existing_erw_summer_eff',
+        label: 'Existing Wheel Summer Effectiveness',
+        unit: '%',
+        formula: 'OA CFM x (OA enthalpy - SA enthalpy) / (lower of OA and EA CFM x (OA enthalpy - RA enthalpy)).',
+      },
+      {
+        id: 'erw_winter_eff_derated',
+        label: 'New Wheel Winter Effectiveness (after the reduction in performance)',
+        unit: '%',
+        formula: 'winter effectiveness x (1 - reduction in wheel performance)',
       },
       {
         id: 'erw_summer_eff_derated',
-        label: 'ERW Summer Effectiveness (derated)',
+        label: 'New Wheel Summer Effectiveness (after the reduction in performance)',
         unit: '%',
-        formula: 'rated_eff × (1 − derate)',
+        formula: 'summer effectiveness x (1 - reduction in wheel performance)',
       },
       {
         id: 'heating_savings_therms',
         label: 'Annual Heating Gas Savings',
         unit: 'therms/yr',
-        formula: '1.08 × CFM × ΔT_recovered × heating_hours / (' + THERM_LABEL + ' × AFUE); ΔT_recovered = ΔT × ERW_eff; gas only (Heating Fuel = 0)',
+        formula: 'sum over the hours on of 1.08 x OA CFM x (heating setpoint - air temp leaving the wheel) x ventilation fraction, in MBtu, / AFUE x 0.01, existing minus new. Air temp leaving the wheel = outdoor temp - effectiveness x lower CFM x (outdoor temp - return temp) / OA CFM. 0 when the heating source is electric.',
       },
       {
         id: 'heating_savings_kwh',
         label: 'Annual Heating Electric Savings',
         unit: 'kWh/yr',
-        formula: '1.08 × CFM × ΔT_recovered × heating_hours / (AFUE × ' + KWH_LABEL + ') when Heating Fuel = 1 (electric)',
+        formula: 'the same heating load in MBtu / COP x 0.293, existing minus new. 0 when the heating source is gas.',
       },
       {
         id: 'cooling_savings_kwh',
         label: 'Annual Cooling Electric Savings',
         unit: 'kWh/yr',
-        formula: '4.5 × CFM × Δenthalpy_recovered × cooling_hours / (EER × 1000); Δh_recovered = Δh × ERW_eff',
+        formula: 'sum over the hours on of 4.5 x OA CFM x |base enthalpy - enthalpy leaving the wheel| x ventilation fraction divided by 12,000, x kW per ton, existing minus new.',
+      },
+      {
+        id: 'fan_kwh_saved',
+        label: 'Annual Fan Savings',
+        unit: 'kWh/yr',
+        formula: 'hours on x fan kW, existing minus new. A side with no outdoor air has no fan hours.',
       },
     ],
     calculate(inp) {
-      // Apply ERW derate: effective_eff = rated × (1 − derate%)
-      const erw_winter = (inp.erw_winter_eff / 100) * (1 - inp.erw_derate / 100);
-      const erw_summer = (inp.erw_summer_eff / 100) * (1 - inp.erw_derate / 100);
-
-      // ── Heating savings ──
-      // Sensible heat formula: Q [BTU/hr] = 1.08 × CFM × ΔT
-      // The wheel RECOVERS erw_winter of the raw OA load. Savings = the recovered part
-      // (efficiency 0 saves nothing; a better wheel saves more).
-      const delta_t_raw = Math.max(0, inp.heating_setpoint - inp.design_winter_temp);
-      const delta_t_recovered = delta_t_raw * erw_winter;
-      const heat_btu_yr = SENSIBLE_HEAT_FACTOR * inp.oa_cfm * delta_t_recovered * inp.heating_hours;
-
-      // Convert to therms: BTU / (BTU_PER_THERM × AFUE)
-      const useGas = inp.heating_fuel < 0.5;
-      const heating_savings_therms = useGas ? heat_btu_yr / (BTU_PER_THERM * inp.afue) : 0;
-      const heating_savings_kwh = useGas ? 0 : heat_btu_yr / (inp.afue * BTU_PER_KWH);
-
-      // ── Cooling savings ──
-      // Total heat formula: Q [BTU/hr] = 4.5 × CFM × Δenthalpy
-      // The wheel recovers erw_summer of the raw enthalpy gap: recovered Δh = raw Δh × ERW_eff
-      const delta_h_raw = Math.max(0, inp.summer_oa_enthalpy - inp.target_enthalpy);
-      const delta_h_recovered = delta_h_raw * erw_summer;
-      const cool_btu_yr = 4.5 * inp.oa_cfm * delta_h_recovered * inp.cooling_hours;
-
-      // EER is Btu/h per watt, so kW = Btu/h / (EER × 1000) and kWh = Btu_yr / (EER × 1000)
-      const cooling_savings_kwh = cool_btu_yr / (inp.eer * 1000);
-
+      const building = oaWorkbookBuildingFromInputs(inp);
+      const buildSide = (prefix, derateFraction) => {
+        const oaCfm = inp[prefix + '_oa_cfm'];
+        const eaCfm = inp[prefix + '_ea_cfm'];
+        const winterRated = ervWorkbookEffectiveness(oaCfm, eaCfm, inp[prefix + '_oa_winter_temp'], inp[prefix + '_sa_winter_temp'], inp[prefix + '_ra_winter_temp']);
+        const summerRated = ervWorkbookEffectiveness(oaCfm, eaCfm, inp[prefix + '_oa_summer_enthalpy'], inp[prefix + '_sa_summer_enthalpy'], inp[prefix + '_ra_summer_enthalpy']);
+        return {
+          oaCfm: oaCfm,
+          dcvFraction: inp[prefix + '_dcv_fraction'],
+          kwPerTon: oaWorkbookKwPerTonFromInputs(inp, prefix),
+          wheel: {
+            winterEffectiveness: winterRated * (1 - derateFraction),
+            summerEffectiveness: summerRated * (1 - derateFraction),
+            lowCfm: Math.min(oaCfm, eaCfm),
+            returnTemp: inp[prefix + '_ra_winter_temp'],
+            returnEnthalpy: inp[prefix + '_ra_summer_enthalpy'],
+          },
+        };
+      };
+      // "Wheel Info" I14 = H14 x (1 - J13), I24 = H24 x (1 - J13): the reduction applies to the new side only.
+      const existingSide = buildSide('existing', 0);
+      const newSide = buildSide('new', inp.erw_derate / 100);
+      const saved = oaWorkbookSavedFields(oaWorkbookSavings(existingSide, newSide, building).saved);
       return {
-        erw_winter_eff_derated: Math.round(erw_winter * 1000) / 10,
-        erw_summer_eff_derated: Math.round(erw_summer * 1000) / 10,
-        heating_savings_therms: Math.round(heating_savings_therms),
-        heating_savings_kwh: Math.round(heating_savings_kwh),
-        cooling_savings_kwh: Math.round(cooling_savings_kwh),
+        existing_erw_winter_eff: Math.round(existingSide.wheel.winterEffectiveness * 1000) / 10,
+        existing_erw_summer_eff: Math.round(existingSide.wheel.summerEffectiveness * 1000) / 10,
+        erw_winter_eff_derated: Math.round(newSide.wheel.winterEffectiveness * 1000) / 10,
+        erw_summer_eff_derated: Math.round(newSide.wheel.summerEffectiveness * 1000) / 10,
+        heating_savings_therms: saved.heating_therms,
+        heating_savings_kwh: saved.heating_kwh,
+        cooling_savings_kwh: saved.cooling_kwh,
+        fan_kwh_saved: saved.fan_kwh,
       };
     },
   },
@@ -1342,138 +1349,75 @@ const ECM_TEMPLATES = {
   },
 
   /* ── 11. DEMAND CONTROLLED VENTILATION (DCV) ─────────── */
+  // Equals the workbook "Outdoor Air Calc - New Units with DCV" (calcs folder). dcvEnergySaved (above) stays the shorter method of the
+  // Service Proposal room CO2 estimate and the air handler CO2 measure; it is not the method of this template.
   dcv: {
     id: 'dcv',
     name: 'Demand Controlled Ventilation',
     category: 'HVAC Controls',
     description:
-      'Estimates heating and cooling savings from CO2-based DCV. OA is reduced proportionally when occupancy falls below design. Based on ASHRAE 62.1: Vbz = (Rp × people) + (Ra × area). Only the per-person OA component varies with CO2/occupancy — the area component is always required.',
+      'Estimates heating, cooling and fan savings from demand controlled ventilation. The outdoor air flow is multiplied by the ventilation fraction (1 = full flow, less than 1 = reduced by CO2 or occupancy control). The calculator finds the load of the outdoor air for each of the 8,760 hours of a weather year and the fan hours (the Outdoor Air Calc with DCV workbook method). Savings are the existing energy minus the new energy.',
     icon: '🌬️',
-    inputs: [
-      {
-        id: 'oa_cfm_design',
-        label: 'Design Outside Air (Cubic Feet per Minute, full occupancy)',
-        unit: 'CFM',
-        type: 'number',
-        default: 2290,
-        min: 50,
-        max: 100000,
-      },
-      {
-        id: 'per_person_frac',
-        label: 'Per-Person Outside Air Fraction of Total Outside Air',
-        unit: '0–1',
-        type: 'number',
-        default: 0.76,
-        min: 0.1,
-        max: 1.0,
-      },
-      {
-        id: 'avg_occ_frac',
-        label: 'Average Occupancy During Occupied Hours',
-        unit: '0–1',
-        type: 'number',
-        default: 0.65,
-        min: 0.05,
-        max: 1.0,
-      },
-      {
-        id: 'heat_hours',
-        label: 'Occupied Heating Season Hours',
-        unit: 'hr/yr',
-        type: 'number',
-        default: 1000,
-        min: 0,
-        max: 4000,
-      },
-      {
-        id: 'avg_dt_heat',
-        label: 'Average Heating ΔT (indoor − outdoor)',
-        help: 'ΔT — Delta-T, the temperature difference between indoors and outdoors during heating season.',
-        unit: '°F',
-        type: 'number',
-        default: 35,
-        min: 5,
-        max: 80,
-      },
-      {
-        id: 'boiler_afue',
-        label: 'Boiler Efficiency (Annual Fuel Utilization Efficiency)',
-        help: 'AFUE — Annual Fuel Utilization Efficiency. How much of the fuel burned becomes useful heat. Older boilers: 70–80%. Modern high-efficiency: 85–95%.',
-        unit: '%',
-        type: 'number',
-        default: 82,
-        min: 60,
-        max: 99,
-      },
-
-      {
-        id: 'cool_hours',
-        label: 'Occupied Cooling Season Hours',
-        unit: 'hr/yr',
-        type: 'number',
-        default: 600,
-        min: 0,
-        max: 3000,
-      },
-      {
-        id: 'avg_dt_cool',
-        label: 'Average Cooling ΔT (outdoor − indoor)',
-        help: 'ΔT — Delta-T, the temperature difference between outdoors and indoors during cooling season.',
-        unit: '°F',
-        type: 'number',
-        default: 10,
-        min: 0,
-        max: 40,
-      },
-      {
-        id: 'chiller_cop',
-        label: 'Cooling System Coefficient of Performance',
-        help: 'COP — Coefficient of Performance. How efficiently the cooling system converts electricity into cooling. Higher = more efficient. Typical range: 3–5.',
-        unit: 'COP',
-        type: 'number',
-        default: 3.5,
-        min: 1,
-        max: 8,
-      },
-    ],
+    inputs: [].concat(
+      oaWorkbookSideInputs('existing', 'Existing', 10000, 1),
+      oaWorkbookKwPerTonInputs('existing', 'Existing'),
+      oaWorkbookSideInputs('new', 'New', 10000, 0.7),
+      oaWorkbookKwPerTonInputs('new', 'New'),
+      oaWorkbookBuildingInputs(),
+      [{ id: 'fan_kw', label: 'Ventilation Fan Power (same for existing and new)', unit: 'kW', type: 'number', default: 2, min: 0, max: 5000 }],
+    ),
     outputs: [
       {
         id: 'oa_reduction_pct',
-        label: 'Average Outside Air Reduction',
+        label: 'Outside Air Reduction',
         unit: '%',
-        formula: 'per_person_frac × (1 − avg_occ_frac)  — only per-person component varies with CO2',
+        formula: '(1 - new outdoor air CFM x new ventilation fraction / (existing outdoor air CFM x existing ventilation fraction)) x 100',
       },
-      { id: 'cfm_saved', label: 'Average Cubic Feet per Minute Reduced', unit: 'CFM', formula: 'oa_cfm_design × oa_reduction_frac' },
+      {
+        id: 'cfm_saved',
+        label: 'Outside Air Flow Reduced (cubic feet per minute)',
+        unit: 'CFM',
+        formula: 'existing outdoor air CFM x existing ventilation fraction - new outdoor air CFM x new ventilation fraction',
+      },
       {
         id: 'therms_saved',
         label: 'Heating Therms Saved',
         unit: 'therms/yr',
-        formula: '1.08 × cfm_saved × avg_dt_heat × heat_hours / (' + THERM_LABEL + ' × AFUE)',
+        formula: 'sum over the hours on of 1.08 x CFM x (heating setpoint - outdoor temperature) x ventilation fraction, in MBtu, / AFUE x 0.01, existing minus new. 0 when the heating source is electric.',
       },
-
+      {
+        id: 'heating_kwh_saved',
+        label: 'Electric Heating kWh Saved',
+        unit: 'kWh/yr',
+        formula: 'the same heating load in MBtu / COP x 0.293, existing minus new. 0 when the heating source is gas.',
+      },
       {
         id: 'cool_kwh_saved',
         label: 'Cooling kWh Saved',
         unit: 'kWh/yr',
-        formula: '1.08 × cfm_saved × avg_dt_cool × cool_hours / (COP × ' + KWH_LABEL + ')',
+        formula: 'sum over the hours on of 4.5 x CFM x |base enthalpy - enthalpy| x ventilation fraction divided by 12,000, x kW per ton, existing minus new.',
+      },
+      {
+        id: 'fan_kwh_saved',
+        label: 'Fan kWh Saved',
+        unit: 'kWh/yr',
+        formula: 'hours on x fan kW, existing minus new. A side with no outdoor air has no fan hours.',
       },
     ],
     calculate(inp) {
-      const r = dcvEnergySaved({
-        oa_cfm_design: inp.oa_cfm_design,
-        per_person_frac: inp.per_person_frac,
-        avg_occ_frac: inp.avg_occ_frac,
-        heat_degree_hours: inp.avg_dt_heat * inp.heat_hours,
-        cool_degree_hours: inp.avg_dt_cool * inp.cool_hours,
-        afue: inp.boiler_afue / 100,
-        cop: inp.chiller_cop,
-      });
+      const building = oaWorkbookBuildingFromInputs(inp);
+      const existingSide = { oaCfm: inp.existing_oa_cfm, dcvFraction: inp.existing_dcv_fraction, kwPerTon: oaWorkbookKwPerTonFromInputs(inp, 'existing'), wheel: null };
+      const newSide = { oaCfm: inp.new_oa_cfm, dcvFraction: inp.new_dcv_fraction, kwPerTon: oaWorkbookKwPerTonFromInputs(inp, 'new'), wheel: null };
+      const saved = oaWorkbookSavedFields(oaWorkbookSavings(existingSide, newSide, building).saved);
+      const existingFlow = inp.existing_oa_cfm * inp.existing_dcv_fraction;
+      const newFlow = inp.new_oa_cfm * inp.new_dcv_fraction;
       return {
-        oa_reduction_pct: Math.round(r.avgOaReduction * 1000) / 10,
-        cfm_saved: Math.round(r.cfm_saved),
-        therms_saved: Math.round(r.therms_saved),
-        cool_kwh_saved: Math.round(r.cool_kwh_saved),
+        oa_reduction_pct: existingFlow > 0 ? Math.round((1 - newFlow / existingFlow) * 1000) / 10 : 0,
+        cfm_saved: Math.round(existingFlow - newFlow),
+        therms_saved: saved.heating_therms,
+        heating_kwh_saved: saved.heating_kwh,
+        cool_kwh_saved: saved.cooling_kwh,
+        fan_kwh_saved: saved.fan_kwh,
       };
     },
   },
@@ -2319,6 +2263,11 @@ const ECM_MEASURE_FIELD_MAP = {
   oa_dampers: [
     { field: "kwh_saved", kind: "kwh", endUse: ["cooling"] },
     { field: "therms_saved", kind: "gas", endUse: ["heatingGas"] },
+    {
+      field: "heating_kwh_saved",
+      kind: "kwh",
+      endUse: ["heatingElectric", "heatingGas"],
+    },
   ],
   rtu_replacement: [
     { field: "cooling_kwh_saved", kind: "kwh", endUse: ["cooling"] },
@@ -2339,6 +2288,7 @@ const ECM_MEASURE_FIELD_MAP = {
       kind: "kwh",
       endUse: ["heatingElectric", "heatingGas"],
     },
+    { field: "fan_kwh_saved", kind: "kwh", endUse: ["fans", "hvacElectric"] },
   ],
   // Production has no building end use: its months come from the Solar calculator (solarMonthlyWeights, one owner).
   solar_production: [
@@ -2359,6 +2309,12 @@ const ECM_MEASURE_FIELD_MAP = {
   dcv: [
     { field: "cool_kwh_saved", kind: "kwh", endUse: ["cooling"] },
     { field: "therms_saved", kind: "gas", endUse: ["heatingGas"] },
+    {
+      field: "heating_kwh_saved",
+      kind: "kwh",
+      endUse: ["heatingElectric", "heatingGas"],
+    },
+    { field: "fan_kwh_saved", kind: "kwh", endUse: ["fans", "hvacElectric"] },
   ],
   vav_reheat: [
     { field: "cool_kwh_saved", kind: "kwh", endUse: ["cooling"] },

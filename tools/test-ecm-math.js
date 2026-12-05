@@ -1,7 +1,7 @@
 // WP-17 acceptance test: ECM calculator math (synthetic data only).
 const fs = require('fs'), vm = require('vm'), path = require('path');
 const root = path.join(__dirname, '..');
-const src = fs.readFileSync(path.join(root, 'app/ecm-calculators.js'), 'utf8')
+const src = fs.readFileSync(path.join(root, 'app/data/oa-workbook-weather.js'), 'utf8') + '\n' + fs.readFileSync(path.join(root, 'app/ecm-calculators.js'), 'utf8')
   .replace(/\bconst\s+ECM_TEMPLATES\b/, 'var ECM_TEMPLATES')
   .replace(/\bconst\s+ECM_MEASURE_FIELD_MAP\b/, 'var ECM_MEASURE_FIELD_MAP');
 const measures = [];
@@ -66,20 +66,19 @@ const defs = (id) => { const o = {}; T[id].inputs.forEach((i) => (o[i.id] = i.de
 let fail = 0;
 const ok = (name, cond, info) => { console.log((cond ? 'PASS ' : 'FAIL ') + name + (info !== undefined ? '  [' + info + ']' : '')); if (!cond) fail++; };
 
-// 1. ERW: efficiency 0 -> zero savings
-{ const d = defs('oa_erw'); d.erw_winter_eff = 0; d.erw_summer_eff = 0; const r = T.oa_erw.calculate(d);
+// 1. ERW: a new wheel with no effect (supply air state = outdoor air state) and the same air flows as the existing side -> zero savings
+{ const d = defs('oa_erw'); d.new_sa_winter_temp = d.new_oa_winter_temp; d.new_sa_summer_enthalpy = d.new_oa_summer_enthalpy; const r = T.oa_erw.calculate(d);
   ok('ERW eff 0 -> heating savings 0', r.heating_savings_therms === 0, r.heating_savings_therms);
   ok('ERW eff 0 -> cooling savings 0', r.cooling_savings_kwh === 0, r.cooling_savings_kwh); }
-// 2. ERW: cooling kWh = Btu/(EER*1000) with recovered fraction; better wheel saves more
-{ const d = defs('oa_erw'); d.erw_derate = 0; d.erw_summer_eff = 70; d.erw_winter_eff = 70;
-  const dh = Math.max(0, d.summer_oa_enthalpy - d.target_enthalpy);
-  const exp = Math.round((4.5 * d.oa_cfm * dh * 0.7 * d.cooling_hours) / (d.eer * 1000));
+// 2. ERW: a wheel that recovers more (lower supply air temperature loss) saves more; the effectiveness comes from the air flows and states
+{ const d = defs('oa_erw'); d.erw_derate = 0;
   const r = T.oa_erw.calculate(d);
-  ok('ERW cooling kWh = recovered Btu/(EER*1000)', r.cooling_savings_kwh === exp, r.cooling_savings_kwh + ' vs ' + exp);
-  const dt = Math.max(0, d.heating_setpoint - d.design_winter_temp);
-  const expT = Math.round((1.08 * d.oa_cfm * dt * 0.7 * d.heating_hours) / (100000 * d.afue));
-  ok('ERW heating therms = recovered fraction', r.heating_savings_therms === expT, r.heating_savings_therms + ' vs ' + expT);
-  d.erw_winter_eff = 80; ok('better wheel saves more', T.oa_erw.calculate(d).heating_savings_therms > r.heating_savings_therms); }
+  ok('ERW saves heating and cooling with a wheel', r.heating_savings_therms > 0 && r.cooling_savings_kwh > 0, r.heating_savings_therms + ' / ' + r.cooling_savings_kwh);
+  d.new_sa_winter_temp = 65; d.new_sa_summer_enthalpy = 25;
+  const better = T.oa_erw.calculate(d);
+  ok('better wheel saves more', better.heating_savings_therms > r.heating_savings_therms && better.cooling_savings_kwh > r.cooling_savings_kwh);
+  d.erw_derate = 50; const derated = T.oa_erw.calculate(d);
+  ok('a derated wheel saves less', derated.heating_savings_therms < better.heating_savings_therms); }
 // 3. Add as measure: MONTHLY quantities shaped by the end use's profile from the load estimate (not annual / 12)
 { const d = defs('lighting_replacement'); const r = sb.calculateEcm('lighting_replacement', d);
   ok('no building -> measure is not added', sb.ecmAddAsMeasure('p1', '', 'lighting_replacement', d, r) === false && measures.length === 0);
