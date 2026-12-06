@@ -2508,9 +2508,11 @@ async function siteResetAllMeterTableSettings() {
    site-ui.js delegates to this array and should NOT maintain its own copy.
 */
 var RELEASE_NOTES = [
+  { v: 'v2026.12.05.414', date: '2026-12-05', title: 'Report History names the Board Executive Summary',
+    items: [ { type: 'fixed', text: 'Report History: a saved Board Executive Summary is listed by that name, not as an annual report.' } ] },
   { v: 'v2026.12.05.413', date: '2026-12-05', title: 'Presented quarterly reports and Report History',
     items: [ { type: 'fixed', text: 'Savings reports: the Q1 and Q2 presented reports now print as the presented documents did: the cover wording, status colours and arrows, the observations sentences, the rankings Trend column, the labels and whole dollars. The figures do not change.' },
-             { type: 'fixed', text: 'Savings reports: the Q3 presented report prints the 27 pages of the final document, with its cost terms in Appendix A.' },
+             { type: 'fixed', text: 'Savings reports: the Q3 presented report prints the pages of the final document when the same sections are selected (27 pages), with its cost terms in Appendix A.' },
              { type: 'fixed', text: 'Report History: a saved report now opens and downloads with its letterhead and page-foot graphic, at the same text sizes as the preview, and with the same file name as the normal download.' },
              { type: 'fixed', text: 'Board Executive Summary: Save and Download now use this report (they used the report opened last), and the file is named Board Executive Summary.' } ] },
   { v: 'v2026.12.05.412', date: '2026-12-05', title: 'Equipment Matrix: more equipment typed from its points',

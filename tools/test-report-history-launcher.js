@@ -41,7 +41,7 @@ const ok = (c, m) => {
       document.body.appendChild(body);
       _renderDocsMeetings(body, 7);
       const btn = [...body.querySelectorAll('button')].find((b) => /Report History/.test(b.textContent));
-      const out = { hasBtn: !!btn, labels: [reportHistoryLabel({ type: 'quarterly', period: 'P' }), reportHistoryLabel({ type: 'annual', period: 'P' }), reportHistoryLabel({ type: 'audit', period: 'P' }), reportHistoryLabel({ type: 'proposal', period: 'P' })] };
+      const out = { hasBtn: !!btn, labels: [reportHistoryLabel({ type: 'quarterly', period: 'P' }), reportHistoryLabel({ type: 'annual', period: 'P' }), reportHistoryLabel({ type: 'audit', period: 'P' }), reportHistoryLabel({ type: 'proposal', period: 'P' }), reportHistoryLabel({ type: 'annual', period: 'P', nameData: { _boardSummary: true } })] };
       out.mtg = [...document.querySelectorAll('.mtg-title')].map((x) => x.textContent.replace(/\s+/g, ' ').trim().replace(/ . [0-9:]+ [AP]M$/, ''));
       if (btn) btn.click();
       out.open = getComputedStyle(document.getElementById('reportHistoryModal')).display;
@@ -50,7 +50,7 @@ const ok = (c, m) => {
     });
     ok(r.hasBtn, 'Meetings/docs header has a Report History button');
     ok(r.open === 'flex', 'button opens the history modal (display=' + r.open + ')');
-    ok(JSON.stringify(r.labels) === JSON.stringify(['P Quarterly', 'P Annual', 'P', 'P']), 'label map: ' + JSON.stringify(r.labels));
+    ok(JSON.stringify(r.labels) === JSON.stringify(['P Quarterly', 'P Annual', 'P', 'P', 'P Board Executive Summary']), 'label map: ' + JSON.stringify(r.labels));
     ok(JSON.stringify(r.rows) === JSON.stringify(['Q1 2026 Quarterly', '2025 Annual', 'Test ASHRAE 36 Audit Report', 'Test Service Proposal']), 'rows: ' + JSON.stringify(r.rows));
     ok(r.mtg.length === 4 && r.mtg.every((t) => !/Annual/.test(t) || /^2025 Annual$/.test(t)), 'meetings list uses the same labels: ' + JSON.stringify(r.mtg));
   } finally {

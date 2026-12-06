@@ -13470,6 +13470,8 @@ function saveReportToHistory() {
 // Single label for a saved-report entry. Audit/proposal titles already name the document, so no suffix.
 const REPORT_HISTORY_TYPE_SUFFIX = { quarterly: 'Quarterly', annual: 'Annual', audit: '', proposal: '' };
 function reportHistoryLabel(entry) {
+  // A Board Executive Summary is built from annual data; its row names the document.
+  if (entry.nameData && entry.nameData._boardSummary) return entry.period + ' Board Executive Summary';
   const suffix = REPORT_HISTORY_TYPE_SUFFIX[entry.type];
   return suffix ? entry.period + ' ' + suffix : String(entry.period);
 }
