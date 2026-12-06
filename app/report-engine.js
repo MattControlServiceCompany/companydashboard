@@ -13404,12 +13404,12 @@ function _rptHistoryNameData(data) {
   ['_agreement', '_ashrae', '_auditProposal'].forEach((k) => {
     if (data[k]) keep[k] = { type: data[k].type, title: data[k].title };
   });
-  if (data._utilityAudit) keep._utilityAudit = true;
-  if (data._boardSummary) keep._boardSummary = true;
-  if (data._woodland) {
-    keep._woodland = true;
-    if (data.building && data.building.name) keep.building = { name: data.building.name };
-  }
+  // Report-type flags (a key that starts with _ and is true, e.g. _utilityAudit, _boardSummary) take the same export
+  // branches as the real path. A single-building report names its file after the building.
+  Object.keys(data).forEach((k) => {
+    if (k.charAt(0) === '_' && data[k] === true) keep[k] = true;
+  });
+  if (data.building && data.building.name) keep.building = { name: data.building.name };
   return keep;
 }
 
