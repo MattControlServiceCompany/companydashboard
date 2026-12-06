@@ -3330,7 +3330,10 @@ function openSolarCalc(projId) {
                       const is = 'width:64px;text-align:right;padding:3px 4px;font-size:10px';
                       const isd = 'width:90px;padding:3px 4px;font-size:10px';
                       const bg = i % 2 ? 'background:rgba(255,255,255,0.015)' : '';
-                      const v = (key, fb) => bl[key]?.[i] || fb?.[i] || '';
+                      // A saved number override, including 0, shows as saved; only a missing one falls back to the bill value.
+                      // A date has no "0", so an empty saved date still shows the bill date.
+                      const v = (key, fb) =>
+                        key.includes('Date') ? bl[key]?.[i] || fb?.[i] || '' : (bl[key]?.[i] ?? (fb?.[i] || ''));
                       return `<tr style="${bg}">
                         <td style="font-weight:600;padding:3px 6px;font-size:11px">${m}</td>
                         <td><input class="fi sc-bl sc-bl-startDate" data-mi="${i}" type="date" style="${isd}" value="${v('startDate', blBills.startDate)}"></td>
@@ -3500,15 +3503,22 @@ function openSolarCalc(projId) {
     _scBuildRateCard();
     _scLiveCalc(projId);
   });
+  // What every field shows now, so Save can tell what the user changed (see _calcFieldChanged).
+  _scInitial = _calcFormSnapshot('#sc-main-wrap input, #sc-main-wrap select');
 }
 
 /* ── Rate Card: exact Excel layout in monospaced pre-formatted text with inline inputs ── */
 function _scBuildRateCard(sv) {
   const body = document.getElementById('sc-ratecard-body');
   if (!body) return;
+  // A field on the page keeps its value. On first open the saved rate shows when one is saved (a saved 0 too);
+  // the preset value shows only when nothing is saved.
   const pf = (id, def) => {
     const el = document.getElementById(id);
-    return el ? parseFloat(el.value) || def : def;
+    if (el) return parseFloat(el.value) || def;
+    const saved = sv ? sv[id.replace(/^sc-/, '')] : undefined;
+    const savedNum = saved === undefined || saved === null || saved === '' ? NaN : parseFloat(saved);
+    return Number.isFinite(savedNum) ? savedNum : def; // a number only: the value goes into an HTML attribute
   };
   const sched = document.getElementById('sc-rateSchedule')?.value || '2LGSF';
   const isW = sched.endsWith('W');
@@ -3781,8 +3791,9 @@ function solarRemoveArray(projId, ai) {
   openSolarCalc(projId);
   showToast('Array removed');
 }
-function _solarReadArraysFromDOM(p) {
-  const arrays = p?.solarArrays || [];
+// The arrays as the page shows them (a copy: nothing stored changes). The live calculation reads this.
+function _solarArraysFromDOM(p) {
+  const arrays = JSON.parse(JSON.stringify(p?.solarArrays || []));
   arrays.forEach((arr, ai) => {
     const nE = document.querySelector(`.sc-arr-name[data-ai="${ai}"]`);
     if (nE) arr.name = nE.value;
@@ -3802,6 +3813,32 @@ function _solarReadArraysFromDOM(p) {
     }
   });
   return arrays;
+}
+// Save: write into the stored arrays only the array fields the user changed (a cleared number is stored as 0).
+function _solarWriteChangedArrays(p) {
+  (p?.solarArrays || []).forEach((arr, ai) => {
+    const changed = (el) => _calcFieldChanged(_scInitial, el);
+    const nE = document.querySelector(`.sc-arr-name[data-ai="${ai}"]`);
+    if (changed(nE)) arr.name = nE.value;
+    const kE = document.querySelector(`.sc-arr-kw[data-ai="${ai}"]`);
+    if (changed(kE)) arr.kw = parseFloat(kE.value) || 0;
+    const simE = document.querySelector(`.sc-arr-simkw[data-ai="${ai}"]`);
+    if (changed(simE)) arr.simKw = parseFloat(simE.value) || 0;
+    const sE = document.querySelector(`.sc-arr-src[data-ai="${ai}"]`);
+    if (changed(sE)) arr.source = sE.value;
+    for (let mi = 0; mi < 12; mi++) {
+      const pI = document.querySelector(`.sc-arr-prod[data-ai="${ai}"][data-mi="${mi}"]`);
+      if (changed(pI)) {
+        arr.production = arr.production || Array(12).fill(0);
+        arr.production[mi] = parseFloat(pI.value) || 0;
+      }
+      const cI = document.querySelector(`.sc-arr-capfactor[data-ai="${ai}"][data-mi="${mi}"]`);
+      if (changed(cI)) {
+        arr.capFactor = arr.capFactor || Array(12).fill(0);
+        arr.capFactor[mi] = parseFloat(cI.value) || 0;
+      }
+    }
+  });
 }
 function _solarGetBaselineBills(p, meterFilter) {
   const R = {
@@ -3897,83 +3934,128 @@ function _scMeterChanged(projId) {
   showToast('Baseline loaded from selected meter ✓');
 }
 
+/* ── Save only what the user changed (Matt 2026-12-06) ──
+   When a calculator page opens, _calcFormSnapshot records what every field shows (saved value, bill value or
+   default). A Save writes a field only when the user changed it from that. A field the user did not change keeps
+   its stored value and type, including a stored 0. */
+function _calcFieldKey(el) {
+  return el.id || el.className + '|' + (el.dataset.ai ?? '') + '|' + (el.dataset.mi ?? '');
+}
+function _calcFieldValue(el) {
+  return el.type === 'checkbox' ? String(el.checked) : el.value;
+}
+function _calcFormSnapshot(selector) {
+  const snap = {};
+  document.querySelectorAll(selector).forEach((el) => {
+    snap[_calcFieldKey(el)] = _calcFieldValue(el);
+  });
+  return snap;
+}
+function _calcFieldChanged(snap, el) {
+  return !!el && _calcFieldValue(el) !== (snap || {})[_calcFieldKey(el)];
+}
+
+let _scInitial = null; // snapshot of the open Solar calculator page
+const _SC_BL_KEYS = [
+  'kwh',
+  'kw',
+  'fackw',
+  'offpk',
+  'billAmt',
+  'startDate',
+  'endDate',
+  'ecaStart',
+  'ecaEnd',
+  'eerStart',
+  'eerEnd',
+  'ptsStart',
+  'ptsEnd',
+  'tdcStart',
+  'tdcEnd',
+];
+// Number inputs saved under the id 'sc-<name>'.
+const _SC_NUMBER_FIELDS = [
+  'arrayKw',
+  'costPerWatt',
+  'taxCredit',
+  'netMeterMax',
+  'minDemandKw',
+  'billingKw',
+  'savingsPct',
+  'ecaThreshold',
+  'franchisePct',
+  'franchiseFeeDecimal',
+  'custCharge',
+  'facRate',
+  'demandSum',
+  'demandWin',
+  'nmDemandSum',
+  'nmDemandWin',
+  'onPeakSum',
+  'onPeakWin',
+  'offPeakSum',
+  'offPeakWin',
+  'tier1Sum',
+  'tier1Win',
+  'tier2Sum',
+  'tier2Win',
+  'tier3Sum',
+  'tier3Win',
+  'overProdSum',
+  'overProdWin',
+  'renewPart',
+  'newRenewPart',
+  'ecaRate',
+  'eerRate',
+  'ptsRate',
+  'tdcRate',
+];
+
 function solarSaveInputs(projId) {
   const p = projects.find((x) => x.id === projId);
   if (!p) return;
-  _solarReadArraysFromDOM(p);
-  const prod = [];
-  for (let i = 0; i < 12; i++) prod.push(parseFloat(document.getElementById(`sc-prod-${i}`)?.value) || 0);
+  _solarWriteChangedArrays(p);
+  const stored = p.solarCalc || {};
+  const next = { ...stored };
+  // A field is written when the user changed it. A field with no stored value yet (first Save of this calculator)
+  // also takes what the page shows: Add as Measure reads these stored values.
+  const put = (key, el, parse) => {
+    if (el && (_calcFieldChanged(_scInitial, el) || stored[key] == null)) next[key] = parse(el);
+  };
+  const num = (el) => parseFloat(el.value) || 0; // a cleared number field is stored as 0 (the calculation reads it as 0)
+  _SC_NUMBER_FIELDS.forEach((key) => put(key, document.getElementById('sc-' + key), num));
+  put('interconnect', document.getElementById('sc-interconnect'), (el) => (el.value === 'btm' ? 'btm' : 'nm'));
+  put('summerChange', document.getElementById('sc-summerChange'), (el) => el.value || '5/31');
+  put('winterChange', document.getElementById('sc-winterChange'), (el) => el.value || '9/30');
+  put('rateScheduleName', document.getElementById('sc-rateSchedule'), (el) => el.value || '2LGSF');
+  // Manual production row (only on the page when the project has no arrays).
+  const prodEls = [];
+  for (let i = 0; i < 12; i++) prodEls.push(document.getElementById(`sc-prod-${i}`));
+  if (prodEls.some(Boolean)) {
+    const prod = Array.isArray(stored.production) ? [...stored.production] : [];
+    prodEls.forEach((el, i) => {
+      if (el && (_calcFieldChanged(_scInitial, el) || prod[i] == null)) prod[i] = num(el);
+    });
+    next.production = prod;
+  }
+  // Baseline table: an override is stored only for a cell the user changed. Bill values the table only showed are not stored.
   const bl = {};
-  [
-    'kwh',
-    'kw',
-    'fackw',
-    'offpk',
-    'billAmt',
-    'startDate',
-    'endDate',
-    'ecaStart',
-    'ecaEnd',
-    'eerStart',
-    'eerEnd',
-    'ptsStart',
-    'ptsEnd',
-    'tdcStart',
-    'tdcEnd',
-  ].forEach((key) => {
-    bl[key] = [];
+  Object.keys(stored.blOverrides || {}).forEach((key) => {
+    const col = stored.blOverrides[key];
+    bl[key] = Array.isArray(col) ? [...col] : col;
+  });
+  let blChanged = false;
+  _SC_BL_KEYS.forEach((key) => {
     document.querySelectorAll(`.sc-bl-${key}`).forEach((inp) => {
+      if (!_calcFieldChanged(_scInitial, inp)) return;
       const mi = parseInt(inp.dataset.mi);
+      bl[key] = Array.isArray(bl[key]) ? bl[key] : [];
       bl[key][mi] = key.includes('Date') ? inp.value : parseFloat(inp.value) || 0;
+      blChanged = true;
     });
   });
-  const gv = (id) => {
-    const el = document.getElementById(id);
-    return el ? parseFloat(el.value) || 0 : 0;
-  };
-  p.solarCalc = {
-    ...(p.solarCalc || {}),
-    arrayKw: gv('sc-arrayKw'),
-    costPerWatt: gv('sc-costPerWatt'),
-    taxCredit: gv('sc-taxCredit'),
-    netMeterMax: gv('sc-netMeterMax'),
-    interconnect: document.getElementById('sc-interconnect')?.value === 'btm' ? 'btm' : 'nm',
-    minDemandKw: gv('sc-minDemandKw'),
-    billingKw: gv('sc-billingKw'),
-    savingsPct: gv('sc-savingsPct'),
-    summerChange: document.getElementById('sc-summerChange')?.value || '5/31',
-    winterChange: document.getElementById('sc-winterChange')?.value || '9/30',
-    ecaThreshold: gv('sc-ecaThreshold') || 18813.204,
-    rateScheduleName: document.getElementById('sc-rateSchedule')?.value || '2LGSF',
-    production: prod,
-    blOverrides: bl,
-    franchisePct: gv('sc-franchisePct'),
-    franchiseFeeDecimal: gv('sc-franchiseFeeDecimal'),
-    custCharge: gv('sc-custCharge'),
-    facRate: gv('sc-facRate'),
-    demandSum: gv('sc-demandSum'),
-    demandWin: gv('sc-demandWin'),
-    nmDemandSum: gv('sc-nmDemandSum'),
-    nmDemandWin: gv('sc-nmDemandWin'),
-    onPeakSum: gv('sc-onPeakSum'),
-    onPeakWin: gv('sc-onPeakWin'),
-    offPeakSum: gv('sc-offPeakSum'),
-    offPeakWin: gv('sc-offPeakWin'),
-    tier1Sum: gv('sc-tier1Sum'),
-    tier1Win: gv('sc-tier1Win'),
-    tier2Sum: gv('sc-tier2Sum'),
-    tier2Win: gv('sc-tier2Win'),
-    tier3Sum: gv('sc-tier3Sum'),
-    tier3Win: gv('sc-tier3Win'),
-    overProdSum: gv('sc-overProdSum'),
-    overProdWin: gv('sc-overProdWin'),
-    renewPart: gv('sc-renewPart'),
-    newRenewPart: gv('sc-newRenewPart'),
-    ecaRate: gv('sc-ecaRate'),
-    eerRate: gv('sc-eerRate'),
-    ptsRate: gv('sc-ptsRate'),
-    tdcRate: gv('sc-tdcRate'),
-  };
+  if (blChanged || stored.blOverrides) next.blOverrides = bl;
+  p.solarCalc = next;
   sset('en_projects', projects);
   showToast('Solar calc saved ✓');
 }
@@ -4044,11 +4126,11 @@ function _scDoCalc(projId) {
     tdc: gv('sc-tdcRate'),
   };
   // Production
-  const arrays = _solarReadArraysFromDOM(p);
+  const arrays = _solarArraysFromDOM(p);
   let solKw = Array(12).fill(0);
   const manualProd = [];
   for (let i = 0; i < 12; i++) manualProd.push(parseFloat(document.getElementById(`sc-prod-${i}`)?.value) || 0);
-  const prod = solarMonthlyProduction(p, manualProd);
+  const prod = solarMonthlyProduction({ ...p, solarArrays: arrays }, manualProd); // the arrays as shown, not stored
   arrays.forEach((a) => {
     const kw = a.kw || 0;
     (a.capFactor || []).forEach((cf, i) => {
@@ -4659,7 +4741,7 @@ function solarAddAsMeasure(projId) {
   const p = projects.find((x) => x.id === projId);
   if (!p || !p.solarCalc) return;
   const sc = p.solarCalc;
-  const sd = getProjSavingsData(projId);
+  const sd = ensureProjSavingsData(projId);
   const bldgs = typeof getUDBldgs === 'function' ? getUDBldgs(projId) : p.buildings || [];
   const m = {
     id: 'm' + Date.now(),
@@ -5236,6 +5318,8 @@ function openBASCalc(projId) {
     openBASCalc(projId);
   });
   _bcToggleRebateVisibility();
+  // What every field shows now, so Save can tell what the user changed.
+  _bcInitial = _calcFormSnapshot('[id^="bc-"]');
   _bcLiveCalc(projId);
 }
 
@@ -5811,50 +5895,69 @@ function _bcRenderEmpty() {
 }
 
 /* ── E. Save ── */
+let _bcInitial = null; // snapshot of the open BAS calculator page (see _calcFormSnapshot)
+// Saved BAS fields: [stored key, element id, kind]. 'int' reads a whole number, 'num' a number,
+// 'text' a select value, 'bool' a checkbox.
+const _BC_SAVE_FIELDS = [
+  ['sqft', 'bc-sqft', 'num'],
+  ['heatSrc', 'bc-heatSrc', 'int'],
+  ['vrfPct', 'bc-vrfPct', 'num'],
+  ['coolEff', 'bc-coolEff', 'num'],
+  ['afue', 'bc-afue', 'num'],
+  ['elecCOP', 'bc-elecCOP', 'num'],
+  ['city', 'bc-city', 'int'],
+  ['exCoolOcc', 'bc-exCoolOcc', 'num'],
+  ['exCoolUnocc', 'bc-exCoolUnocc', 'num'],
+  ['exHeatOcc', 'bc-exHeatOcc', 'num'],
+  ['exHeatUnocc', 'bc-exHeatUnocc', 'num'],
+  ['exOAShutoff', 'bc-exOAShutoff', 'text'],
+  ['exMfOn', 'bc-exMfOn', 'num'],
+  ['exMfOff', 'bc-exMfOff', 'num'],
+  ['exSatOn', 'bc-exSatOn', 'num'],
+  ['exSatOff', 'bc-exSatOff', 'num'],
+  ['exSunOn', 'bc-exSunOn', 'num'],
+  ['exSunOff', 'bc-exSunOff', 'num'],
+  ['newCoolOcc', 'bc-newCoolOcc', 'num'],
+  ['newCoolUnocc', 'bc-newCoolUnocc', 'num'],
+  ['newHeatOcc', 'bc-newHeatOcc', 'num'],
+  ['newHeatUnocc', 'bc-newHeatUnocc', 'num'],
+  ['newOAShutoff', 'bc-newOAShutoff', 'text'],
+  ['newMfOn', 'bc-newMfOn', 'num'],
+  ['newMfOff', 'bc-newMfOff', 'num'],
+  ['newSatOn', 'bc-newSatOn', 'num'],
+  ['newSatOff', 'bc-newSatOff', 'num'],
+  ['newSunOn', 'bc-newSunOn', 'num'],
+  ['newSunOff', 'bc-newSunOff', 'num'],
+  ['calCoolKwh', 'bc-calCoolKwh', 'num'],
+  ['calHeatKwh', 'bc-calHeatKwh', 'num'],
+  ['calHeatGas', 'bc-calHeatGas', 'num'],
+  ['peakStart', 'bc-peakStart', 'num'],
+  ['peakEnd', 'bc-peakEnd', 'num'],
+  ['humRatioSP', 'bc-humRatioSP', 'num'],
+  ['showRebate', 'bc-showRebate', 'bool'],
+];
+
+/* Save only what the user changed (Matt 2026-12-06). A field the user did not change is not written: its stored
+   value and type stay, including a stored 0. Exception, the same rule as the Solar Save: a field with nothing
+   stored yet takes what the page shows on the first Save (Add as Measure reads sqft and city). A changed number field that was cleared is stored as 0
+   (the calculation reads an empty field as 0). weatherOverride and humidityOverride are never touched here.
+   The Heating Source change (which saves and re-renders) goes through this too, so it writes heatSrc and any
+   other field the user already edited on the page, nothing else. */
 function bcSaveInputs(projId) {
   const p = projects.find((x) => x.id === projId);
   if (!p) return;
-  p.basCalc = {
-    ...(p.basCalc || {}),
-    sqft: _bcGv('bc-sqft'),
-    heatSrc: parseInt(_bcGv('bc-heatSrc')) || 2,
-    vrfPct: _bcGv('bc-vrfPct'),
-    coolEff: _bcGv('bc-coolEff'),
-    afue: _bcGv('bc-afue'),
-    elecCOP: _bcGv('bc-elecCOP'),
-    city: parseInt(_bcGv('bc-city')) || MS_WEATHER_CITY,
-    exCoolOcc: _bcGv('bc-exCoolOcc'),
-    exCoolUnocc: _bcGv('bc-exCoolUnocc'),
-    exHeatOcc: _bcGv('bc-exHeatOcc'),
-    exHeatUnocc: _bcGv('bc-exHeatUnocc'),
-    exOAShutoff: document.getElementById('bc-exOAShutoff')?.value || 'yes',
-    exMfOn: _bcGv('bc-exMfOn'),
-    exMfOff: _bcGv('bc-exMfOff'),
-    exSatOn: _bcGv('bc-exSatOn'),
-    exSatOff: _bcGv('bc-exSatOff'),
-    exSunOn: _bcGv('bc-exSunOn'),
-    exSunOff: _bcGv('bc-exSunOff'),
-    newCoolOcc: _bcGv('bc-newCoolOcc'),
-    newCoolUnocc: _bcGv('bc-newCoolUnocc'),
-    newHeatOcc: _bcGv('bc-newHeatOcc'),
-    newHeatUnocc: _bcGv('bc-newHeatUnocc'),
-    newOAShutoff: document.getElementById('bc-newOAShutoff')?.value || 'yes',
-    newMfOn: _bcGv('bc-newMfOn'),
-    newMfOff: _bcGv('bc-newMfOff'),
-    newSatOn: _bcGv('bc-newSatOn'),
-    newSatOff: _bcGv('bc-newSatOff'),
-    newSunOn: _bcGv('bc-newSunOn'),
-    newSunOff: _bcGv('bc-newSunOff'),
-    calCoolKwh: _bcGv('bc-calCoolKwh'),
-    calHeatKwh: _bcGv('bc-calHeatKwh'),
-    calHeatGas: _bcGv('bc-calHeatGas'),
-    peakStart: _bcGv('bc-peakStart'),
-    peakEnd: _bcGv('bc-peakEnd'),
-    humRatioSP: _bcGv('bc-humRatioSP') || 0.0082,
-    showRebate: !!document.getElementById('bc-showRebate')?.checked,
-    weatherOverride: p.basCalc?.weatherOverride || null,
-    humidityOverride: p.basCalc?.humidityOverride || null,
-  };
+  const next = { ...(p.basCalc || {}) };
+  _BC_SAVE_FIELDS.forEach(([key, id, kind]) => {
+    const el = document.getElementById(id);
+    if (!el) return;
+    // Written when the user changed it, or when nothing is stored for it yet (the first Save stores what the page shows).
+    if (!_calcFieldChanged(_bcInitial, el) && next[key] != null) return;
+    if (kind === 'bool') next[key] = !!el.checked;
+    else if (kind === 'text') next[key] = el.value;
+    else if (kind === 'int') next[key] = parseInt(el.value) || 0;
+    else next[key] = parseFloat(el.value) || 0;
+  });
+  p.basCalc = next;
   sset('en_projects', projects);
   showToast('BAS calc saved ✓');
 }
@@ -5887,7 +5990,7 @@ function bcAddAsMeasure(projId) {
     return;
   }
   const r = p._bcResults;
-  const sd = getProjSavingsData(projId);
+  const sd = ensureProjSavingsData(projId);
   const bldgs = typeof getUDBldgs === 'function' ? getUDBldgs(projId) : p.buildings || [];
   const cityName = BAS_CITIES.find((c) => c.id === (p.basCalc?.city || MS_WEATHER_CITY))?.name || 'Unknown';
   const arrays = _bcMeasureArrays(r);

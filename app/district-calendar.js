@@ -612,12 +612,12 @@ function distCalToggleView(projId) {
 function renderDistCalTable(projId) {
   const p = projects.find((x) => x.id === projId);
   if (!p) return;
-  p.districtCalendar = p.districtCalendar || [];
+  const events = p.districtCalendar || []; // a read: a project with no manual events is not given an empty list (191c5db9); distCalAddRow attaches it
   const wrap = document.getElementById('distcal-table-' + projId);
   if (!wrap) return;
   const delBtn = document.getElementById('distcal-delall-' + projId);
-  if (delBtn) delBtn.style.display = p.districtCalendar.length ? '' : 'none';
-  if (!p.districtCalendar.length) {
+  if (delBtn) delBtn.style.display = events.length ? '' : 'none';
+  if (!events.length) {
     const hasFeed = typeof pcalHasFeed === 'function' && pcalHasFeed(projId);
     wrap.innerHTML =
       '<div style="text-align:center;color:var(--text3);padding:30px;font-size:13px">No manual events.' +
@@ -625,7 +625,7 @@ function renderDistCalTable(projId) {
       '</div>';
     return;
   }
-  const rows = p.districtCalendar.sort((a, b) => new Date(a.date) - new Date(b.date));
+  const rows = events.sort((a, b) => new Date(a.date) - new Date(b.date));
   const cfg = DB.get('en_cal_cfg_' + projId, null);
   const manual = distCalManualRows(projId);
   const basCtx = typeof pcalBasCtx === 'function' ? pcalBasCtx(projId, (cfg && cfg.timezone) || 'America/Chicago') : null;

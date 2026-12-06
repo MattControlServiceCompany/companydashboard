@@ -134,18 +134,27 @@ function baParseCSV(text) {
 
 // ── Storage helpers (mirrors btGetData/btSaveData exactly) ───────────────────
 
+// Opening the page never changes stored data (191c5db9): the rows returned here are copies. The stored rows keep their text dates and
+// their stored building label; the copies carry real Date objects and the display label 'System Wide'. Kept per stored object so
+// the same rows come back on every call until the stored data changes.
+var _baViewCache = {}; // projId -> { src: stored data object, view: copy for display }
 function baGetData(projId) {
   var data = sget('en_alarms_' + projId, null);
-  if (data && Array.isArray(data.rows)) {
+  if (!data || !Array.isArray(data.rows)) return data;
+  var hit = _baViewCache[projId];
+  if (hit && hit.src === data) return hit.view;
+  var view = Object.assign({}, data);
+  view.rows = data.rows.map(function (stored) {
+    var r = Object.assign({}, stored);
     // JSON round-trip converts Date objects to ISO strings; rehydrate on load
-    data.rows.forEach(function (r) {
-      if (r.ts && typeof r.ts === 'string') r.ts = new Date(r.ts);
-      if (r.acknowledgedAt && typeof r.acknowledgedAt === 'string') r.acknowledgedAt = new Date(r.acknowledgedAt);
-      // Migrate legacy '(System)' label to 'System Wide' without re-import
-      if (r.building === '(System)') r.building = 'System Wide';
-    });
-  }
-  return data;
+    if (r.ts && typeof r.ts === 'string') r.ts = new Date(r.ts);
+    if (r.acknowledgedAt && typeof r.acknowledgedAt === 'string') r.acknowledgedAt = new Date(r.acknowledgedAt);
+    // Show the legacy '(System)' label as 'System Wide' (display only; the stored row keeps its label)
+    if (r.building === '(System)') r.building = 'System Wide';
+    return r;
+  });
+  _baViewCache[projId] = { src: data, view: view };
+  return view;
 }
 
 function baSaveData(projId, data) {

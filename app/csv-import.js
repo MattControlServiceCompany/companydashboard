@@ -1135,6 +1135,12 @@ function submitValueCorrection(mid, rowId, field, correctedValue, note) {
     return;
   }
   var originalValue = row[field];
+  if (parseBillNumber(originalValue) === correctedValue) {
+    // Same number as stored: nothing changed, so no correction, audit entry or log row is written.
+    var samePop = document.getElementById('vcm-popover');
+    if (samePop) samePop.remove();
+    return;
+  }
   row[field] = correctedValue;
   clearReadCorrectionRecords(row, [field]); // the user's value replaces an auto-correction
   if (!row._userCorrected) row._userCorrected = {};
@@ -1630,6 +1636,7 @@ const BILL_SCHEMA = {
       label: 'Gas Usage (Therms)',
       type: 'number',
       pdfKey: 'NaturalGasTherms',
+      fallbackKey: 'therms', // a bill with the canonical therms and no naturalGasTherms still shows its therms
       isUsage: true,
       gasUnit: 'Therms',
     },
@@ -2290,7 +2297,12 @@ function _loadPdfIntoFrame(frame, pdfId, pageStart, pageEnd, pdfKey) {
     });
 }
 
+// What every Edit Billing Period input shows right after the modal opens, by field key. saveBillRow
+// writes only the fields whose typed value differs from this (a field the user did not change is
+// never rewritten, never marked user-corrected). Empty for a new bill and until a modal opens.
+let _billModalInitial = {};
 function openBillModal(mid, editRowId) {
+  _billModalInitial = {};
   _syncEmbedUDContext(); // embed render restores udSelProjId/udSelBldgId to null
   udSelMeterId = mid;
   udBillEditId = editRowId || null;
@@ -2372,11 +2384,15 @@ function openBillModal(mid, editRowId) {
     if (!val && _acctDefaults[entry.key]) return _acctDefaults[entry.key];
     return val;
   };
+  // One input per stored field: the first input built for a field owns the id 'bl-<key>' (saveBillRow reads it);
+  // the same value shown again (for example kWh on the ECA, EER and PTS rate rows) is a read-only mirror without an id.
+  const _blInputIds = new Set();
   // Build a single labeled input cell (used by wide + pair rows)
   const inputCell = (pdfKey) => {
     const e = schemaEntry(pdfKey);
     const rawVal = readVal(pdfKey);
     const id = 'bl-' + e.key;
+    _blInputIds.add(id);
     const required = '';
     let inputType = 'text';
     let step = '';
@@ -2399,6 +2415,9 @@ function openBillModal(mid, editRowId) {
     }
     return `<div class="ef-item"><div class="ef-key">${e.label}${required}</div><input class="ef-input" id="${id}" type="${inputType}"${step} placeholder="${ph}" value="${displayVal}"${extraAttr} autocomplete="off"></div>`;
   };
+  // Label for a charge-line quantity: label plus unit, unless the label already is the unit (RkVA).
+  const chargeLineUnitLabel = (label, unit) =>
+    unit && String(label).toLowerCase() !== String(unit).toLowerCase() ? label + ' ' + unit : label;
   // Build a 3-column charge-line row: qty | rate | charge | running
   const buildChargeLine = (r) => {
     const chargeEntry = schemaEntry(r.chargeField);
@@ -2414,13 +2433,18 @@ function openBillModal(mid, editRowId) {
       const qtyId = 'bl-' + qtyEntry.key;
       const qtyRaw = readVal(r.qtyField);
       const qtyVal = _escHtml(qtyRaw != null && qtyRaw !== '' ? _billFmtNumber(qtyRaw) : '');
-      const qtyLabel = r.label + (unit ? ' ' + unit : '');
-      qtyHtml = `<div class="ef-item"><div class="ef-key">${qtyLabel}</div><input class="ef-input bl-qty-input" id="${qtyId}" type="text" inputmode="decimal" placeholder="0" value="${qtyVal}" ${recalc} onfocus="_billModalFocus(this)" onblur="_billModalBlur(this,false)" autocomplete="off"></div>`;
+      const qtyLabel = chargeLineUnitLabel(r.label, unit);
+      if (_blInputIds.has(qtyId)) {
+        qtyHtml = `<div class="ef-item"><div class="ef-key">${qtyLabel}</div><input class="ef-input bl-qty-input" data-mirror="${qtyId}" readonly tabindex="-1" style="color:var(--text2)" type="text" placeholder="0" value="${qtyVal}" autocomplete="off"></div>`;
+      } else {
+        _blInputIds.add(qtyId);
+        qtyHtml = `<div class="ef-item"><div class="ef-key">${qtyLabel}</div><input class="ef-input bl-qty-input" id="${qtyId}" type="text" inputmode="decimal" placeholder="0" value="${qtyVal}" ${recalc} onfocus="_billModalFocus(this)" onblur="_billModalBlur(this,false)" autocomplete="off"></div>`;
+      }
     } else {
       qtyHtml =
         '<div class="ef-item" style="font-style:italic"><div class="ef-key">—</div><input class="ef-input" disabled placeholder="—" autocomplete="off"></div>';
     }
-    const rateLabel = r.label + (unit ? ' ' + unit : '') + ' Rate';
+    const rateLabel = chargeLineUnitLabel(r.label, unit) + ' Rate';
     const rateHtml = `<div class="ef-item"><div class="ef-key">${rateLabel}</div><input class="ef-input bl-rate-input" readonly tabindex="-1" style="color:var(--text2);font-size:11px" value="" autocomplete="off"></div>`;
     const chargeLabel = r.label + ' Charge';
     const chargeHtml = `<div class="ef-item center"><div class="ef-key">${chargeLabel}</div><input class="ef-input bl-charge-input" id="${chargeId}" type="text" inputmode="decimal" placeholder="$0.00" value="${chargeVal}" ${recalc} onfocus="_billModalFocus(this)" onblur="_billModalBlur(this,true)" autocomplete="off"></div>`;
@@ -2500,6 +2524,20 @@ function openBillModal(mid, editRowId) {
   // Change history (bottom of the window): every recorded change of this bill, with user and time. Only for a bill that exists.
   if (row) body += '<div id="billHistoryBody"></div>';
   document.getElementById('billModalBody').innerHTML = body;
+  // A read-only mirror (data-mirror) follows the input that owns its id, and its rate row is recalculated.
+  const _blSyncMirrors = (e) => {
+    const src = e.target;
+    if (!src || !src.id || src.id.indexOf('bl-') !== 0) return;
+    document.querySelectorAll('#billModalBody [data-mirror="' + src.id + '"]').forEach((mir) => {
+      mir.value = src.value;
+      const rowEl = mir.closest('.ef-charge-row[data-charge-key]');
+      if (rowEl) _billRecalcRow(rowEl.getAttribute('data-charge-key'));
+    });
+  };
+  const _blBody = document.getElementById('billModalBody');
+  _blBody.oninput = _blSyncMirrors;
+  _blBody.onchange = _blSyncMirrors;
+  _blBody.onfocusout = _blSyncMirrors;
   if (row) _billHistoryLoad(_utilityStorageKey(_resolveCustomerId(udSelProjId)), 'buildings/' + b.id + '/meters/' + m.id + '/bills/' + row.id, m.commodity, row);
   // Auto-populate End Date when Start Date changes (only if End Date is empty)
   const _blStartInp = document.getElementById('bl-start');
@@ -2656,6 +2694,11 @@ function openBillModal(mid, editRowId) {
       }
     })();
   }
+  for (const entry of _billSchemaFor(m.commodity)) {
+    if (entry.section) continue;
+    const el = document.getElementById('bl-' + entry.key);
+    if (el && el.value != null) _billModalInitial[entry.key] = String(el.value);
+  }
   document.getElementById('billModal').classList.add('open');
 }
 function closeBillModal() {
@@ -2695,33 +2738,55 @@ function saveBillRow() {
   if (!m) return;
   m.bills = m.bills || [];
   const row = udBillEditId ? m.bills.find((r) => r.id === udBillEditId) : null;
-  const g = (id) => _billStripCurrency(document.getElementById(id)?.value || '');
-  // Update 82: schema-driven writer. Iterates BILL_SCHEMA[commodity] and
-  // reads each field from `bl-<key>` input. Nothing else is written: the old
-  // hidden round trip of stored copies is gone (2026-10-05 audit step 8).
+  // Update 82: schema-driven writer. Iterates BILL_SCHEMA[commodity] and reads each field from its
+  // `bl-<key>` input. A field is written only when the typed value differs from what the modal showed
+  // when it opened (_billModalInitial): a number is compared as a number (parseBillNumber), so "275.94"
+  // equals a stored "275.9400"; a text value is compared after trimming its ends. Typed text keeps every
+  // inner space and character. Nothing else is written (no hidden round trip of stored copies).
   const schema = _billSchemaFor(m.commodity);
+  const initial = row ? _billModalInitial : {};
   const fields = {};
   for (const entry of schema) {
     if (entry.section) continue;
-    let v = g('bl-' + entry.key);
-    if (v !== '' && (entry.type === 'number' || entry.type === 'currency')) {
+    const typed = String(document.getElementById('bl-' + entry.key)?.value ?? '');
+    const was = initial[entry.key] === undefined ? '' : initial[entry.key];
+    const isNumber = entry.type === 'number' || entry.type === 'currency';
+    const isRate = entry.type === 'rate5' || entry.type === 'rate3';
+    if (typed.trim() === '') {
+      if (entry.key === 'start' || entry.key === 'end') fields[entry.key] = '';
+      continue;
+    }
+    if (isNumber || isRate) {
       // Read the typed text with the one bill-number parser. "12,5" or "abc" is not a number:
       // refuse to save (never store a different number than the one typed).
-      const n = parseBillNumber(document.getElementById('bl-' + entry.key)?.value);
-      if (n === null) {
+      const n = parseBillNumber(typed);
+      if (n === null && isNumber) {
         showToast(entry.label + ' is not a number. Correct it and save again.');
         return;
       }
-      if (!/^-?\d*\.?\d+$|^-?\d+\.$/.test(v)) v = String(n);
+      if (n !== null) {
+        if (n === parseBillNumber(was)) continue;
+        const stripped = _billStripCurrency(typed);
+        fields[entry.key] = /^-?\d*\.?\d+$|^-?\d+\.$/.test(stripped) ? stripped : String(n);
+        continue;
+      }
     }
-    if (v !== '') fields[entry.key] = v;
-    else if (entry.key === 'start' || entry.key === 'end') fields[entry.key] = '';
+    const text = typed.trim();
+    if (text !== was.trim()) fields[entry.key] = text;
   }
   // The ONE row builder (lib/bill-row.js): adds the canonical therms (Bug #133 / Fix
-  // [therms-unit-2026-06-22]) and nothing the form did not give.
-  const data = billRowFromFields(fields);
-  const start = data.start;
-  const end = data.end;
+  // [therms-unit-2026-06-22]). For an existing bill it is given the stored row plus the changed fields,
+  // and only the changed fields (and therms, when a gas usage field changed) are kept from its result.
+  const built = billRowFromFields(row ? { ...row, ...fields } : fields);
+  let data = built;
+  if (row) {
+    data = {};
+    for (const k of Object.keys(fields)) data[k] = built[k];
+    const gasUsageKeys = ['naturalGasTherms', 'naturalGasCCF', 'naturalGasMMbtu', 'thermFactor'];
+    if (gasUsageKeys.some((k) => k in fields) && built.therms !== undefined) data.therms = built.therms;
+  }
+  const start = 'start' in data ? data.start : row?.start;
+  const end = 'end' in data ? data.end : row?.end;
   if (!start || !end) {
     showToast('Start and end date required');
     return;
@@ -2755,7 +2820,7 @@ function saveBillRow() {
   const _actx = _auditCtxFromIds(udSelProjId, udSelBldgId, udSelMeterId);
   if (row) {
     const _before = { ...row };
-    const _editDiffs = _auditDiffBillFields(_before, data);
+    const _editDiffs = _auditDiffBillFields(_before, { ..._before, ...data });
     Object.assign(row, data);
     // A start/end read or read difference the user changed is the user's value: its auto-correction record goes.
     clearReadCorrectionRecords(row, (_editDiffs || []).map((d) => d.field));
@@ -2829,6 +2894,22 @@ function bmRemoveAlias(index) {
   existing.splice(index, 1);
   _bmRenderAliasTags(existing);
 }
+// What every Edit Building field shows right after the dialog opens (strings). saveBuilding writes only the fields whose
+// input differs from this, and parses only a changed field, so a stored 12345.5 or "12,000" survives Save with no edit.
+let _buildingModalInitial = {};
+function _buildingModalFieldValues() {
+  const val = (id) => String(document.getElementById(id)?.value ?? '');
+  return {
+    name: val('bm-name'),
+    addr: val('bm-addr'),
+    city: val('bm-city'),
+    state: val('bm-state'),
+    type: val('bm-type'),
+    sqft: val('bm-sqft'),
+    zip: val('bm-zip'),
+    addrAliases: JSON.stringify(_bmReadAliasesFromDOM()),
+  };
+}
 function openBldgModal(editId) {
   const modal = document.getElementById('bldgModal');
   document.getElementById('bm-edit-id').value = editId || '';
@@ -2860,6 +2941,7 @@ function openBldgModal(editId) {
     if (aliasSection) aliasSection.style.display = 'none';
     if (aliasInput) aliasInput.value = '';
   }
+  _buildingModalInitial = editId ? _buildingModalFieldValues() : {};
   modal.classList.add('open');
 }
 function closeBldgModal() {
@@ -2880,17 +2962,27 @@ function saveBuilding() {
   }
   const editId = document.getElementById('bm-edit-id').value;
   const aliases = _bmReadAliasesFromDOM();
+  let _zipChanged = !editId;
   if (editId) {
     const b = getUDBldg(udSelProjId, editId);
     if (b) {
-      b.name = name;
-      b.addr = document.getElementById('bm-addr').value;
-      b.city = (document.getElementById('bm-city').value || '').trim();
-      b.state = (document.getElementById('bm-state').value || '').trim();
-      b.type = (document.getElementById('bm-type').value || '').trim();
-      b.sqft = parseInt(document.getElementById('bm-sqft').value) || 0;
-      b.zip = (document.getElementById('bm-zip').value || '').trim();
-      b.addrAliases = aliases;
+      // Only a field the user changed is written; a field the building does not have stays absent (the dialog shows it empty).
+      const typed = {
+        name,
+        addr: document.getElementById('bm-addr').value,
+        city: (document.getElementById('bm-city').value || '').trim(),
+        state: (document.getElementById('bm-state').value || '').trim(),
+        type: (document.getElementById('bm-type').value || '').trim(),
+        sqft: parseInt(document.getElementById('bm-sqft').value) || 0,
+        zip: (document.getElementById('bm-zip').value || '').trim(),
+      };
+      const nowInputs = _buildingModalFieldValues();
+      const changed = (k) => !(k in _buildingModalInitial) || nowInputs[k] !== _buildingModalInitial[k];
+      _zipChanged = changed('zip');
+      Object.keys(typed).forEach((k) => {
+        if (changed(k)) b[k] = typed[k];
+      });
+      if (changed('addrAliases')) b.addrAliases = aliases;
     }
     showToast('Building updated ✓');
   } else {
@@ -2922,7 +3014,7 @@ function saveBuilding() {
   }
   saveUtilityData();
   // A ZIP typed or changed here has no weather yet: fetch it now (computations/weather-refresh.js), not at the next page load.
-  if (typeof wddRefreshProjectWeather === 'function') wddRefreshProjectWeather(udSelProjId);
+  if (_zipChanged && typeof wddRefreshProjectWeather === 'function') wddRefreshProjectWeather(udSelProjId);
   closeBldgModal();
   renderUDProjList();
   renderUDDetail();
@@ -3011,7 +3103,24 @@ function _updateUnitPreview() {
   preview.style.display = '';
 }
 
+// What every Edit Meter field shows right after the dialog opens (strings). saveMeter writes only the fields whose value
+// differs from this, so Save with no edit changes nothing.
+let _meterModalInitial = {};
+function _meterModalFieldValues() {
+  const val = (id) => String(document.getElementById(id)?.value ?? '');
+  return {
+    commodity: val('mm-commodity'),
+    provider: val('mm-provider'),
+    account: val('mm-account'),
+    meter: val('mm-meter'),
+    maddr: val('mm-maddr'),
+    inclusive: val('mm-inclusive'),
+    billUnit: val('mm-billUnit'),
+    displayUnit: val('mm-displayUnit'),
+  };
+}
 function openMeterModal(editId, projId, bldgId) {
+  _meterModalInitial = {};
   const _pid = projId || udSelProjId;
   const _bid = bldgId || udSelBldgId;
   document.getElementById('mm-edit-id').value = editId || '';
@@ -3033,8 +3142,18 @@ function openMeterModal(editId, projId, bldgId) {
       _meterInclusive = m.inclusive !== false;
       document.getElementById('mm-blInclude').checked = !isBaselineExcluded(_pid, m.id);
       _updateMeterUnitDropdowns();
-      if (m.billUnit) document.getElementById('mm-billUnit').value = m.billUnit;
-      if (m.displayUnit) document.getElementById('mm-displayUnit').value = m.displayUnit;
+      // The dialog shows the meter's OWN stored units, also a unit the list does not offer (it is added as an option).
+      [['mm-billUnit', m.billUnit], ['mm-displayUnit', m.displayUnit]].forEach(([selId, stored]) => {
+        const sel = document.getElementById(selId);
+        if (!stored || !sel) return;
+        if (!Array.from(sel.options).some((o) => o.value === stored)) {
+          const opt = document.createElement('option');
+          opt.value = stored;
+          opt.textContent = stored;
+          sel.appendChild(opt);
+        }
+        sel.value = stored;
+      });
       _updateUnitPreview();
     }
     if (moveWrap) {
@@ -3063,6 +3182,7 @@ function openMeterModal(editId, projId, bldgId) {
   document.getElementById('mm-incl-btn').classList.toggle('sel', _meterInclusive);
   document.getElementById('mm-excl-btn').classList.toggle('sel', !_meterInclusive);
   document.getElementById('mm-inclusive').value = String(_meterInclusive);
+  _meterModalInitial = editId ? _meterModalFieldValues() : {};
   document.getElementById('meterModal').classList.add('open');
 }
 function closeMeterModal() {
@@ -3107,6 +3227,10 @@ function saveMeter() {
       // doesn't match any <option> (e.g. legacy 'Unknown') reads back as ''
       // and must not overwrite what's already stored.
       if (!data.commodity && m.commodity) data.commodity = m.commodity;
+      // Only a field the user changed in the dialog is written.
+      Object.keys(data).forEach((k) => {
+        if (k in _meterModalInitial && String(data[k]) === _meterModalInitial[k]) delete data[k];
+      });
       Object.assign(m, data);
       setBaselineExcluded(_targetProjId, m.id, !_blChecked);
       const moveToBldgId = document.getElementById('mm-move-bldg')?.value || '';
@@ -3869,6 +3993,7 @@ function openMeetingEditor(projId, meetingId) {
     ? `Edit Meeting ${_editingMeeting.type === 'agenda' ? 'Agenda' : 'Minutes'}`
     : 'New Meeting Agenda';
   document.getElementById('mtgConvertBtn').style.display = _editingMeeting.type === 'agenda' && meetingId ? '' : 'none';
+  _mtgInitial = null; // the next draw records what the form shows at open
   renderMeetingEditorBody();
   document.getElementById('meetingModal').classList.add('open');
   // Trigger PDF preview after modal opens
@@ -3982,8 +4107,114 @@ function renderMeetingEditorBody() {
     h += `</div></div>`;
   });
   h += `<button class="btn btn-ghost btn-sm" onclick="mtgAddTopic()">+ Add Topic</button>`;
+  // Keep what the user typed: read the header and schedule boxes before the redraw, put them back after it.
+  // The "initial" form values are taken only on the first draw after open (openMeetingEditor sets _mtgInitial null).
+  const typed = _mtgInitial ? _mtgReadForm() : null;
   body.innerHTML = h;
+  if (!_mtgInitial) _mtgRecordInitial();
+  else if (typed) _mtgWriteForm(typed);
   mtgSchedulePreview();
+}
+
+// What the editor form shows right after it is drawn. saveMeeting writes only the fields whose form value
+// differs from this (backlog 191c5db9): an untouched field keeps its stored value and type.
+let _mtgInitial = null;
+const _MTG_FORM_IDS = ['mtg-nickname', 'mtg-date', 'mtg-heading', 'mtg-recur-nth', 'mtg-recur-day', 'mtg-recur-time', 'mtg-recur-days'];
+function _mtgReadForm() {
+  const form = { values: {}, recurChecked: null };
+  _MTG_FORM_IDS.forEach((id) => {
+    const el = document.getElementById(id);
+    if (el) form.values[id] = el.value;
+  });
+  const tog = document.getElementById('mtg-recur-toggle');
+  if (tog) form.recurChecked = tog.checked;
+  return form;
+}
+function _mtgWriteForm(form) {
+  Object.keys(form.values).forEach((id) => {
+    const el = document.getElementById(id);
+    if (el) el.value = form.values[id];
+  });
+  const tog = document.getElementById('mtg-recur-toggle');
+  if (tog && form.recurChecked !== null) {
+    tog.checked = form.recurChecked;
+    mtgToggleRecurring(tog.checked);
+  }
+}
+function _mtgRecordInitial() {
+  const val = (id) => {
+    const el = document.getElementById(id);
+    return el ? el.value : null;
+  };
+  const tog = document.getElementById('mtg-recur-toggle');
+  _mtgInitial = {
+    nickname: val('mtg-nickname'),
+    date: val('mtg-date'),
+    heading: val('mtg-heading'),
+    recurChecked: !!(tog && tog.checked),
+    nth: val('mtg-recur-nth'),
+    day: val('mtg-recur-day'),
+    time: val('mtg-recur-time'),
+    days: val('mtg-recur-days'),
+  };
+}
+
+// The recurring schedule record the form edits: the active one the form showed, else the first, else a new one.
+function _mtgSaveRecurring(p) {
+  const init = _mtgInitial || {};
+  const tog = document.getElementById('mtg-recur-toggle');
+  if (!tog) return false;
+  if (!tog.checked) {
+    // Nothing to switch off when the form opened with the box clear
+    if (!init.recurChecked || !Array.isArray(p.recurringMeetings)) return false;
+    p.recurringMeetings.forEach((r) => (r.active = false));
+    return true;
+  }
+  p.recurringMeetings = p.recurringMeetings || [];
+  const activeIdx = p.recurringMeetings.findIndex((r) => r.active);
+  const target = p.recurringMeetings[activeIdx >= 0 ? activeIdx : 0] || null;
+  const formVals = {
+    nthWeek: parseInt(document.getElementById('mtg-recur-nth')?.value),
+    weekday: parseInt(document.getElementById('mtg-recur-day')?.value),
+    time: document.getElementById('mtg-recur-time')?.value,
+    autoGenerateDaysBefore: parseInt(document.getElementById('mtg-recur-days')?.value),
+  };
+  const initVals = {
+    nthWeek: init.nth,
+    weekday: init.day,
+    time: init.time,
+    autoGenerateDaysBefore: init.days,
+  };
+  const rawNow = {
+    nthWeek: document.getElementById('mtg-recur-nth')?.value,
+    weekday: document.getElementById('mtg-recur-day')?.value,
+    time: document.getElementById('mtg-recur-time')?.value,
+    autoGenerateDaysBefore: document.getElementById('mtg-recur-days')?.value,
+  };
+  const rec = target || {
+    id: Date.now(),
+    pattern: 'nthWeekday',
+    timezone: 'America/Chicago',
+    carryForward: false,
+  };
+  // Turning the schedule on writes the four values the form showed; later Saves write only what changed.
+  const turnedOn = !init.recurChecked;
+  let changed = false;
+  Object.keys(formVals).forEach((k) => {
+    if (!turnedOn && rawNow[k] === initVals[k]) return;
+    const v = formVals[k];
+    if (k === 'time' ? !v : !Number.isFinite(v)) return; // a blank or invalid box keeps the stored value
+    if (rec[k] !== v) {
+      rec[k] = v;
+      changed = true;
+    }
+  });
+  if (rec.active !== true) {
+    rec.active = true;
+    changed = true;
+  }
+  if (!target) p.recurringMeetings.push(rec);
+  return changed || !target;
 }
 
 // Contact table helpers
@@ -4113,17 +4344,19 @@ function closeMeetingModal() {
   document.getElementById('meetingModal').classList.remove('open');
   _editingMeeting = null;
   _editingMeetingProjId = null;
+  _mtgInitial = null;
 }
 
 function saveMeeting() {
   if (!_editingMeeting || !_editingMeetingProjId) return;
-  // Sync fields from inputs
+  // Sync fields from inputs. Only a field the user changed is written (backlog 191c5db9): a stored date the box could not show stays.
+  const init = _mtgInitial || {};
   const nick = document.getElementById('mtg-nickname');
-  if (nick) _editingMeeting.projectNickname = nick.value;
+  if (nick && nick.value !== init.nickname) _editingMeeting.projectNickname = nick.value;
   const dt = document.getElementById('mtg-date');
-  if (dt) _editingMeeting.date = dt.value;
+  if (dt && dt.value !== init.date) _editingMeeting.date = dt.value;
   const hd = document.getElementById('mtg-heading');
-  if (hd) _editingMeeting.sectionHeading = hd.value;
+  if (hd && hd.value !== init.heading) _editingMeeting.sectionHeading = hd.value;
   _editingMeeting.updatedAt = new Date().toISOString();
   // History snapshot
   _editingMeeting.history = _editingMeeting.history || [];
@@ -4149,29 +4382,8 @@ function saveMeeting() {
     p.meetings.push(_editingMeeting);
   }
   sset('en_projects', projects);
-  // Save recurring schedule if configured in editor
-  const _recurToggle = document.getElementById('mtg-recur-toggle');
-  if (_recurToggle) {
-    p.recurringMeetings = p.recurringMeetings || [];
-    if (_recurToggle.checked) {
-      const _r = {
-        id: p.recurringMeetings[0]?.id || Date.now(),
-        pattern: 'nthWeekday',
-        nthWeek: parseInt(document.getElementById('mtg-recur-nth')?.value) || 2,
-        weekday: parseInt(document.getElementById('mtg-recur-day')?.value) || 1,
-        time: document.getElementById('mtg-recur-time')?.value || '09:00',
-        timezone: 'America/Chicago',
-        autoGenerateDaysBefore: parseInt(document.getElementById('mtg-recur-days')?.value) || 7,
-        active: true,
-        carryForward: p.recurringMeetings[0]?.carryForward || false,
-      };
-      if (p.recurringMeetings.length) p.recurringMeetings[0] = _r;
-      else p.recurringMeetings.push(_r);
-    } else {
-      p.recurringMeetings.forEach((r) => (r.active = false));
-    }
-    sset('en_projects', projects);
-  }
+  // Save recurring schedule if configured in editor (only the fields the user changed)
+  if (_mtgSaveRecurring(p)) sset('en_projects', projects);
   // Create task for this meeting
   if (isNew) createMeetingTask(p, _editingMeeting);
   renderMeetingsList(_editingMeetingProjId);

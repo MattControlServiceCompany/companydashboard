@@ -139,7 +139,47 @@ const EmsLeadsStore = (() => {
     };
   }
 
-  return { KEYS, create };
+  // Save writes only what the user changed (backlog 191c5db9). initial = what the form showed on open,
+  // current = what the form holds now (both { key: string }). Returns { key: current } for each key
+  // whose value differs. A key with no recorded initial counts as changed.
+  function changedFields(initial, current) {
+    const out = {};
+    Object.keys(current || {}).forEach((k) => {
+      if (!initial || !Object.prototype.hasOwnProperty.call(initial, k) || initial[k] !== current[k]) out[k] = current[k];
+    });
+    return out;
+  }
+
+  // The drawer SHOWS what is stored (backlog 191c5db9). Sets the input to the stored text. A select gets
+  // one extra option for a stored value its list does not offer. A date input that cannot show the stored
+  // text gets a note under it: "Stored: <text>". All text is set with textContent (no HTML).
+  // shown = what the input should hold; raw = the stored text (defaults to shown).
+  function showStoredValue(el, shown, raw) {
+    if (!el) return;
+    const text = shown == null ? '' : String(shown);
+    const stored = raw == null ? text : String(raw);
+    Array.from(el.querySelectorAll ? el.querySelectorAll('option[data-stored-extra]') : []).forEach((o) => o.remove());
+    el.value = text;
+    if (el.tagName === 'SELECT' && text !== '' && el.value !== text) {
+      const opt = document.createElement('option');
+      opt.value = text;
+      opt.textContent = text;
+      opt.setAttribute('data-stored-extra', '1');
+      el.appendChild(opt);
+      el.value = text;
+    }
+    const next = el.nextElementSibling;
+    if (next && next.hasAttribute('data-stored-note')) next.remove();
+    if (el.type === 'date' && el.value === '' && stored !== '') {
+      const note = document.createElement('div');
+      note.setAttribute('data-stored-note', '1');
+      note.style.cssText = 'font-size:11px;color:var(--text2);margin-top:3px';
+      note.textContent = 'Stored: ' + stored;
+      el.insertAdjacentElement('afterend', note);
+    }
+  }
+
+  return { KEYS, create, changedFields, showStoredValue };
 })();
 
 if (typeof window !== 'undefined') window.EmsLeadsStore = EmsLeadsStore;

@@ -1742,7 +1742,7 @@
             </div>
             <div class="detail-field">
               <div class="df-label">Estimated Annual Value ($)</div>
-              <input class="df-input" id="d-annualValue" type="number" placeholder="0" />
+              <input class="df-input" id="d-annualValue" type="text" inputmode="decimal" placeholder="0" />
             </div>
           </div>
 
@@ -1805,7 +1805,7 @@
             </div>
             <div class="detail-field">
               <div class="df-label">Building Sq Ft</div>
-              <input class="df-input" id="d-buildingSqft" type="number" placeholder="0" />
+              <input class="df-input" id="d-buildingSqft" type="text" inputmode="decimal" placeholder="0" />
             </div>
           </div>
 
@@ -2608,9 +2608,15 @@
         ];
         fields.forEach((f) => {
           const el = document.getElementById('d-' + f);
-          if (el) el.value = lead[f] || '';
+          if (el) EmsLeadsStore.showStoredValue(el, lead[f] || '');
         });
         document.getElementById('d-tags').value = (lead.tags || []).join(', ');
+        // What the drawer showed on open: Save writes only the fields whose input differs from this.
+        drawerInitial = {};
+        fields.concat(['tags']).forEach((f) => {
+          const el = document.getElementById('d-' + f);
+          if (el) drawerInitial[f] = el.value;
+        });
 
         renderActivityLog(lead);
 
@@ -2626,6 +2632,7 @@
         activeLeadId = null;
       }
 
+      let drawerInitial = null;
       function saveDrawerChanges() {
         const lead = leads.find((l) => l.id === activeLeadId);
         if (!lead) return;
@@ -2652,18 +2659,28 @@
           'nextAction',
           'notes',
         ];
-        fields.forEach((f) => {
+        // Save writes only the fields the user changed (backlog 191c5db9): a value the input cannot
+        // show (for example a number input holding "$12,000") is never blanked.
+        const current = {};
+        fields.concat(['tags']).forEach((f) => {
           const el = document.getElementById('d-' + f);
-          if (el) lead[f] = el.value;
+          if (el) current[f] = el.value;
         });
-        lead.tags = document
-          .getElementById('d-tags')
-          .value.split(',')
-          .map((t) => t.trim())
-          .filter(Boolean);
-        lead.updatedAt = new Date().toISOString();
+        const changes = EmsLeadsStore.changedFields(drawerInitial, current);
+        Object.keys(changes).forEach((f) => {
+          if (f === 'tags')
+            lead.tags = changes.tags
+              .split(',')
+              .map((t) => t.trim())
+              .filter(Boolean);
+          else lead[f] = changes[f];
+        });
         document.getElementById('drawerTitle').textContent = lead.company || 'Lead Detail';
-        save();
+        drawerInitial = Object.assign({}, drawerInitial, current);
+        if (Object.keys(changes).length) {
+          lead.updatedAt = new Date().toISOString();
+          save();
+        }
         renderAll();
         showToast('Lead saved ✓');
       }
@@ -3087,7 +3104,7 @@
       if (window.chVersionPush) window.chVersionPush.start();
     </script>
     <script src="app/sync-ui.js?v=72b65f5e"></script>
-    <script src="app/ems-leads-store.js?v=4c52e6d5"></script>
+    <script src="app/ems-leads-store.js?v=afd63b27"></script>
     <script src="feedback-widget.js?v=aa13b575"></script>
   </body>
 </html>

@@ -4121,7 +4121,23 @@ function emLoadMatrix(projId) {
   // so null never reaches the empty-state branch there. Other callers
   // (emToggleEditMode, emToggleViewMode, etc.) have explicit null guards below.
   if (window.DB && !window.DB.isReady()) return null;
-  var _emData = sget('en_eqmatrix_' + projId, { rows: [], importedAt: null, buildings: [] });
+  var _emStored = sget('en_eqmatrix_' + projId, { rows: [], importedAt: null, buildings: [] });
+  // 2026-12-06 (191c5db9): opening a page never changes stored data. The category / subtype / point-evidence fixes below run on a VIEW:
+  // a copy of the matrix whose rows are copies, so the stored rows are never touched. The page and every reader of emLoadMatrix still
+  // see the fixed values. emSaveMatrix writes the user's changes and puts the stored value back on every field the user did not change.
+  var _emData = _emStored;
+  if (_emStored && _emStored.rows) {
+    var _emViewHit = _emViewCache[projId];
+    if (_emSelfHealDone[projId] && _emViewHit && _emViewHit.src === _emStored) {
+      _emData = _emViewHit.view;
+    } else {
+      delete _emSelfHealDone[projId];
+      _emData = Object.assign({}, _emStored);
+      _emData.rows = _emStored.rows.map(function (_vr) {
+        return _vr && typeof _vr === 'object' ? Object.assign({}, _vr) : _vr;
+      });
+    }
+  }
   // Back-compat shim (M2): the identity column key was renamed from 'equipType' to 'category'.
   // Pre-M2 stored rows that have equipType but no category will show '--' in the Equipment Type
   // column without this shim.  Patch at load time so no migration is needed.
@@ -4323,6 +4339,7 @@ function emLoadMatrix(projId) {
       var _tcr = _emData.rows[_tci];
       if (_tcr && (_tcr.category === 'ahu' || _tcr.category === 'rtu') && _tcr.subtype === 'sz' && _termByBuilding[_tcr.building || ''] && emServesTerminals(_tcr)) _tcr.subtype = 'mtz';
     }
+    emFinishDerivedView(projId, _emStored, _emData);
     _emSelfHealDone[projId] = true;
   }
   // space-type-classifier-2026-07-29: rebuild the row-lookup cache for this project from
@@ -4359,7 +4376,64 @@ function emSaveMatrix(projId, data) {
   delete _emSelfHealDone[projId];
   // sset() returns a Promise that resolves on IDB tx.oncomplete (real commit).
   // Callers that need write durability (e.g. emHandleImport) should await this.
-  return sset('en_eqmatrix_' + projId, data);
+  // Write the user's changes only: a field the derivation changed and the user did not change goes back to its stored value.
+  return sset('en_eqmatrix_' + projId, emStoredDataForSave(data));
+}
+
+// The fields emLoadMatrix derives in memory (Pass 0 / A / B / C / D, hwp shim, step 4C). Stored rows keep their own values.
+var _EM_DERIVED_FIELDS = ['category', 'subtype', 'pointEvidenceFlag'];
+var _emViewCache = {}; // projId -> { src: the stored matrix object, view: the derived copy emLoadMatrix returns }
+var _emDerivedRowInfo = new WeakMap(); // view row (a copy) -> { fields: { name: { had, value, derived } } }: what the stored row held
+
+// After the derivation ran on the copies: a row the derivation did not change goes back to the stored row object (same reference);
+// a changed row stays a copy and remembers the stored value of each field it changed.
+function emFinishDerivedView(projId, stored, view) {
+  var _own = Object.prototype.hasOwnProperty;
+  for (var i = 0; i < view.rows.length; i++) {
+    var copy = view.rows[i];
+    var orig = stored.rows[i];
+    if (!copy || typeof copy !== 'object') continue;
+    var fields = null;
+    for (var f = 0; f < _EM_DERIVED_FIELDS.length; f++) {
+      var name = _EM_DERIVED_FIELDS[f];
+      var had = _own.call(orig, name);
+      if (had !== _own.call(copy, name) || (had && orig[name] !== copy[name])) {
+        fields = fields || {};
+        fields[name] = { had: had, value: orig[name], derived: copy[name] };
+      }
+    }
+    if (fields) _emDerivedRowInfo.set(copy, { fields: fields });
+    else view.rows[i] = orig;
+  }
+  _emViewCache[projId] = { src: stored, view: view };
+}
+
+// The row as it is stored: a derived field the user did not change is put back to its stored value.
+function emStoredRowForSave(row) {
+  var info = row && typeof row === 'object' ? _emDerivedRowInfo.get(row) : null;
+  if (!info) return row;
+  var out = Object.assign({}, row);
+  for (var name in info.fields) {
+    var d = info.fields[name];
+    if (row[name] !== d.derived) continue; // the user (or an import) changed it: keep the new value
+    if (d.had) out[name] = d.value;
+    else delete out[name];
+  }
+  return out;
+}
+
+function emStoredDataForSave(data) {
+  if (!data || !Array.isArray(data.rows)) return data;
+  var changed = false;
+  var rows = data.rows.map(function (r) {
+    var o = emStoredRowForSave(r);
+    if (o !== r) changed = true;
+    return o;
+  });
+  if (!changed) return data;
+  var out = Object.assign({}, data);
+  out.rows = rows;
+  return out;
 }
 
 // Fields a CSV import owns. When an incoming row matches a stored row by id, ONLY these are
@@ -4808,7 +4882,6 @@ function emRenderMatrix(container, data, pid) {
     container.innerHTML = '<div style="padding:24px;text-align:center;color:var(--text)">⏳ Loading equipment data…</div>';
     return;
   }
-  if (!data.edits) data.edits = {};
 
   // ── Guard: if DB not ready, show loading state instead of empty state ──────
   // This closes the gap for all call sites that bypass initEquipMatrix
@@ -7736,16 +7809,27 @@ var _emNavListenersAttached = false;
    Pagination removed (2026-09-23) — the Prev/Next/rows-per-page handlers
    that used to live here (emPrevPage/emNextPage/emSetPageSize) are gone;
    only the drill-down/exit-drill delegation remains.                     */
+var _emCellTextAtFocus = new WeakMap(); // td -> its text when the user entered it
 function _emAttachNavDelegatedListeners() {
   if (_emNavListenersAttached) return;
   if (typeof document === 'undefined' || !document.addEventListener) return;
   _emNavListenersAttached = true;
 
   // Edit Mode cell edits: one delegated listener instead of an onblur attribute on every cell (smaller HTML, faster toggle).
+  // A cell is saved only when the user changed its text (Matt 2026-12-06). The text at focusin is the shown text
+  // (emFormatCell: '--', 'Yes', 'No', 'offline', subtype labels); leaving a cell unchanged writes nothing.
+  document.addEventListener('focusin', function (e) {
+    var td = e.target && e.target.closest ? e.target.closest('td[data-em-ek]') : null;
+    if (td) _emCellTextAtFocus.set(td, td.textContent);
+  });
+
   document.addEventListener('focusout', function (e) {
     var td = e.target && e.target.closest ? e.target.closest('td[data-em-ek]') : null;
     var tr = td ? td.parentNode : null;
-    if (tr && tr.hasAttribute('data-em-rid')) {
+    if (tr && tr.hasAttribute('data-em-rid') && _emCellTextAtFocus.has(td)) {
+      var before = _emCellTextAtFocus.get(td);
+      _emCellTextAtFocus.delete(td);
+      if (td.textContent.trim() === String(before).trim()) return;
       emHandleCellEdit(tr.getAttribute('data-em-rid'), td.getAttribute('data-em-ek'), td.textContent);
     }
   });
@@ -13038,7 +13122,7 @@ function emCopyFromProject(targetProjId) {
     alert('No equipment data found in "' + (sourceProj.name || sourceProj.id) + '".');
     return;
   }
-  var clonedRows = JSON.parse(JSON.stringify(sourceData.rows));
+  var clonedRows = JSON.parse(JSON.stringify(sourceData.rows.map(emStoredRowForSave)));
   var now = Date.now();
   for (var i = 0; i < clonedRows.length; i++) {
     clonedRows[i].id = 'copy_' + now + i;

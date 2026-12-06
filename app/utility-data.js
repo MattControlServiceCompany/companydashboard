@@ -1077,6 +1077,9 @@ function setBaselineExcluded(pid, meterId, excluded) {
   const projects = sget('en_projects', []) || [];
   const proj = projects.find((p) => String(p.id) === String(pid));
   if (!proj) return;
+  // Already in the asked state: nothing to write (en_projects is not rewritten, no scope is created).
+  const _listNow = proj.scope && Array.isArray(proj.scope.meterExcludeIds) ? proj.scope.meterExcludeIds : [];
+  if (!excluded === (_listNow.indexOf(meterId) === -1)) return;
   proj.scope = proj.scope || { buildingIds: [], meterExcludeIds: [] };
   if (!Array.isArray(proj.scope.meterExcludeIds)) proj.scope.meterExcludeIds = [];
   const idx = proj.scope.meterExcludeIds.indexOf(meterId);
@@ -4613,7 +4616,7 @@ function renderBillsPane(pane, m, bills, incl) {
   // so it survives re-renders and doesn't leak multiple listeners
   var vcmBodyTbl = pane.querySelector('#billsBodyTbl');
   if (vcmBodyTbl) {
-    if (vcmBodyTbl._vcmHandler) vcmBodyTbl.removeEventListener('click', vcmBodyTbl._vcmHandler);
+    if (vcmBodyTbl._vcmHandler) vcmBodyTbl.removeEventListener('click', vcmBodyTbl._vcmHandler, true);
     vcmBodyTbl._vcmHandler = function (e) {
       if (!_vcmActive) return;
       var td = e.target.closest('td[data-vcm-field]');
@@ -4621,7 +4624,8 @@ function renderBillsPane(pane, m, bills, incl) {
       e.stopPropagation(); // prevent row click (showBillSplitPanel)
       showVCMPopover(td);
     };
-    vcmBodyTbl.addEventListener('click', vcmBodyTbl._vcmHandler);
+    // Capture phase: the row's own onclick (showBillSplitPanel) is on a <tr> BELOW this table, so a bubble-phase stop is too late.
+    vcmBodyTbl.addEventListener('click', vcmBodyTbl._vcmHandler, true);
     // Re-apply vcm-active class if mode was already on when table re-rendered
     if (_vcmActive) vcmBodyTbl.classList.add('vcm-active');
   }

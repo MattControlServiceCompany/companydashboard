@@ -16,8 +16,8 @@
    The read-chain rule (correctMeterReadChain) is NOT run here: it writes reads derived from the neighbor bills, and
    this pass writes only a value printed on the bill's own page (repairMayWrite).
    Markers (row._pdfRepair): { v, at, status: 'repaired' | 'nochange' | 'declined', reason } ends the bill for this
-   version. Two markers carry no version and are tried again on a later load: { status: 'waiting', reason } when the PDF
-   is not in this browser yet, and { status: 'error', reason, tries } when the read threw; after AUTO_REPAIR_MAX_TRIES
+   version. A bill whose PDF is not in this browser yet gets NO marker (stats.waiting only) and is tried again on a later
+   load. One marker carries no version: { status: 'error', reason, tries } when the read threw; after AUTO_REPAIR_MAX_TRIES
    the bill is declined for this version. A PDF page with no row on the meter is written to the audit log
    (pdf_bill_missing); nothing is added (a deleted bill exists only in the audit log, so an add could bring it back).
    A fresh value the decision held back (the stored value passes the bill's checks, or the value is not printed on the
@@ -121,9 +121,9 @@ async function _autoRepairOnePdf(pdfKey, refs, version, stats) {
       const reason = 'the PDF is not on this browser';
       stats.waiting++;
       stats.reasons[reason] = (stats.reasons[reason] || 0) + 1;
-      return markAll((row) => {
-        row._pdfRepair = Object.assign({}, row._pdfRepair && row._pdfRepair.dup ? { dup: true } : {}, { status: 'waiting', reason });
-      });
+      // Nothing is stored: a waiting bill has no version and is listed again on every load, so a marker would only be
+      // a load-time change that the next unrelated save writes. stats.waiting carries the count.
+      return touched();
     }
     ex = await extractBillsFromText(text, { gates: false, analyze: false });
   } catch (e) {

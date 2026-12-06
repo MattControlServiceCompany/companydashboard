@@ -96,70 +96,27 @@ function _setUDLayoutHeight(viewId) {
   layout.style.height = appWrap.clientHeight + 'px';
 }
 
+// READ: the project's savings data. A project that has none gets an empty value that is NOT attached to the project, so opening a page
+// never changes stored data (191c5db9). A function that adds or removes a measure calls ensureProjSavingsData instead.
 function getProjSavingsData(projId) {
   // The id comes as a number or as text (a data attribute, the Cost Estimate tab): match either.
+  const p = projects.find((x) => String(x.id) === String(projId));
+  if (!p || !p.savingsData) return { measures: [], blRates: {} };
+  return p.savingsData;
+}
+
+// WRITE path: the same data, attached to the project when it had none, so a measure added to it is stored by the next save of en_projects.
+function ensureProjSavingsData(projId) {
   const p = projects.find((x) => String(x.id) === String(projId));
   if (!p) return { measures: [], blRates: {} };
   if (!p.savingsData) p.savingsData = { measures: [], blRates: {} };
   return p.savingsData;
 }
 
-function renderProjBaselineRates(projId) {
-  const bldgs = getUDBldgs(projId);
-  const sd = getProjSavingsData(projId);
-  const tbody = document.getElementById('bl-rates-body-' + projId);
-  if (!tbody) return;
-  if (!bldgs.length) {
-    tbody.innerHTML = `<tr><td colspan="6" style="text-align:center;color:var(--text2);padding:18px;font-size:12px">
-            No buildings found in Utility Data for this project.<br>
-            <span style="font-size:11px;color:var(--text3)">Add buildings and meters in the <strong style="color:var(--accent)">Utility Data</strong> tab, then return here.</span>
-          </td></tr>`;
-    return;
-  }
-  tbody.innerHTML = bldgs
-    .map((b) => {
-      const r = sd.blRates[b.id] || {};
-      return `<tr>
-            <td style="font-weight:600;font-size:13px;white-space:nowrap">${_escHtml(b.name)}</td>
-            <td style="border-left:2px solid var(--border2)"><input class="bl-rate-inp" type="number" step="0.0001" placeholder="0.0681" value="${r.kwhSummer || ''}" id="blr-kwhs-${projId}-${b.id}"></td>
-            <td><input class="bl-rate-inp" type="number" step="0.0001" placeholder="0.0582" value="${r.kwhWinter || ''}" id="blr-kwhw-${projId}-${b.id}"></td>
-            <td style="border-left:2px solid var(--border2)"><input class="bl-rate-inp" type="number" step="0.01" placeholder="16.997" value="${r.kwSummer || ''}" id="blr-kws-${projId}-${b.id}"></td>
-            <td><input class="bl-rate-inp" type="number" step="0.01" placeholder="11.797" value="${r.kwWinter || ''}" id="blr-kww-${projId}-${b.id}"></td>
-            <td style="border-left:2px solid var(--border2)"><input class="bl-rate-inp" type="number" step="0.001" placeholder="0.798" value="${r.thermRate || ''}" id="blr-therm-${projId}-${b.id}"></td>
-          </tr>`;
-    })
-    .join('');
-}
-
-async function saveProjBaselineRates(projId) {
-  const bldgs = getUDBldgs(projId);
-  const sd = getProjSavingsData(projId);
-  const rows = bldgs.map((b) => ({
-    b,
-    rates: {
-      kwhSummer: parseFloat(document.getElementById('blr-kwhs-' + projId + '-' + b.id)?.value) || 0,
-      kwhWinter: parseFloat(document.getElementById('blr-kwhw-' + projId + '-' + b.id)?.value) || 0,
-      kwSummer: parseFloat(document.getElementById('blr-kws-' + projId + '-' + b.id)?.value) || 0,
-      kwWinter: parseFloat(document.getElementById('blr-kww-' + projId + '-' + b.id)?.value) || 0,
-      thermRate: parseFloat(document.getElementById('blr-therm-' + projId + '-' + b.id)?.value) || 0,
-    },
-  }));
-  for (const row of rows) {
-    if (!(await rateGuardAcceptAll(row.rates, projId, row.b.id))) {
-      showToast('Baseline rates not saved');
-      return;
-    }
-  }
-  rows.forEach((row) => writeRateSet(sd.blRates, row.b.id, row.rates, projId, row.b.id, 'baseline rates table', true));
-  sset('en_projects', projects);
-  showToast('Baseline rates saved ✓');
-  calcProjSavingsMatrix(projId);
-}
-
 // getBldgMeasureSavingsByMo → computations/savings.js
 
 function addSavingsMeasure(projId) {
-  const sd = getProjSavingsData(projId);
+  const sd = ensureProjSavingsData(projId);
   const bldgs = getUDBldgs(projId);
   const firstBldg = bldgs[0];
   const m = {
@@ -183,7 +140,7 @@ function addSavingsMeasure(projId) {
 }
 
 function removeSavingsMeasure(projId, msrId) {
-  const sd = getProjSavingsData(projId);
+  const sd = ensureProjSavingsData(projId);
   sd.measures = sd.measures.filter((m) => m.id !== msrId);
   // Track user-deleted measure IDs so idempotent restore blocks don't re-add them
   if (!Array.isArray(sd._userDeletedIds)) sd._userDeletedIds = [];
@@ -1301,40 +1258,6 @@ function _svProposalMeasuresHtml(projId) {
 }
 
 // ── Savings page action handlers ──
-function svSaveProjBaselineRates() {
-  if (!svSelProjId) return;
-  _svSaveRatesFrom(svSelProjId);
-}
-
-async function _svSaveRatesFrom(pid) {
-  const bldgs = getUDBldgs(pid);
-  const sd = getProjSavingsData(pid);
-  const rows = bldgs.map((b) => {
-    const bid = b.id;
-    return {
-      b,
-      rates: {
-        kwhSummer: parseFloat(document.getElementById('sv-blr-kwhs-' + pid + '-' + bid)?.value) || 0,
-        kwhWinter: parseFloat(document.getElementById('sv-blr-kwhw-' + pid + '-' + bid)?.value) || 0,
-        kwSummer: parseFloat(document.getElementById('sv-blr-kws-' + pid + '-' + bid)?.value) || 0,
-        kwWinter: parseFloat(document.getElementById('sv-blr-kww-' + pid + '-' + bid)?.value) || 0,
-        thermRate: parseFloat(document.getElementById('sv-blr-therm-' + pid + '-' + bid)?.value) || 0,
-        gallonRate: parseFloat(document.getElementById('sv-blr-gallon-' + pid + '-' + bid)?.value) || 0,
-      },
-    };
-  });
-  for (const row of rows) {
-    if (!(await rateGuardAcceptAll(row.rates, pid, row.b.id))) {
-      showToast('Baseline rates not saved');
-      return;
-    }
-  }
-  rows.forEach((row) => writeRateSet(sd.blRates, row.b.id, row.rates, pid, row.b.id, 'baseline rates table', true));
-  sset('en_projects', projects);
-  showToast('Baseline rates saved ✓');
-  _svRecalcFrom(pid);
-}
-
 function _svAddMeasureFrom(pid) {
   addSavingsMeasure(pid);
   // Re-render whichever view is active
@@ -1949,7 +1872,73 @@ function _mpApplyAutofill() {
   showToast(filled + ' field' + (filled === 1 ? '' : 's') + ' filled -- review and click Save Project');
 }
 
+// Edit Project: what the form showed on open. Save writes only the fields the user changed (backlog 191c5db9,
+// same rule as the v415 Edit Billing Period save). null for a new project: it saves every field as before.
+let _mpInitial = null;
+const _MP_FIELD_KEYS = [
+  'name', 'addr', 'zip', 'type', 'sqft', 'coolType', 'coolEff', 'coolEffUnit', 'heatType', 'heatEff', 'heatEffUnit',
+  'status', 'phase', 'pm', 'tech', 'sa', 'contract', 'savings', 'baselineComparison', 'escalation', 'contractType',
+  'cscCompensation', 'start', 'end', 'progress', 'priority', 'tags',
+];
+const _MP_NUMERIC_KEYS = ['sqft', 'coolEff', 'heatEff', 'contract', 'savings', 'escalation', 'cscCompensation', 'progress'];
+function _mpNotesNow() {
+  return typeof getQuillHTML === 'function' && window._mpNotesQuill
+    ? getQuillHTML(window._mpNotesQuill)
+    : document.getElementById('mp-notes-editor')
+      ? document.getElementById('mp-notes-editor').textContent
+      : '';
+}
+function _mpRecordInitial(editId) {
+  const ids = {};
+  _MP_FIELD_KEYS.forEach((k) => {
+    const e = document.getElementById('mp-' + k);
+    if (e) ids[k] = e.value;
+  });
+  _mpInitial = {
+    editId,
+    ids,
+    customerId: _mpSelectedCustomerId,
+    scope: JSON.stringify(_mpBuildingsChecklistState),
+    contacts: JSON.stringify(_modalContacts),
+    notes: _mpNotesNow(),
+  };
+}
+// True when the user changed this input since the modal opened. A number is compared as a number;
+// text is compared trimmed at the ends only.
+function _mpInputChanged(key) {
+  const e = document.getElementById('mp-' + key);
+  if (!e || !_mpInitial) return false;
+  const a = String(_mpInitial.ids[key] == null ? '' : _mpInitial.ids[key]).trim();
+  const b = String(e.value == null ? '' : e.value).trim();
+  if (_MP_NUMERIC_KEYS.indexOf(key) >= 0) {
+    const na = parseFloat(a);
+    const nb = parseFloat(b);
+    if (isNaN(na) && isNaN(nb)) return false;
+    return isNaN(na) || isNaN(nb) || na !== nb;
+  }
+  return a !== b;
+}
+// The subset of the rebuilt project fields the user changed. Only fields in this subset are written.
+function _mpChangedFields(fields, custId) {
+  const customerChanged = custId !== _mpInitial.customerId;
+  const scopeChanged = JSON.stringify(_mpBuildingsChecklistState) !== _mpInitial.scope;
+  const contactsChanged = JSON.stringify(_modalContacts) !== _mpInitial.contacts;
+  const notesChanged = _mpNotesNow() !== _mpInitial.notes;
+  const out = {};
+  Object.keys(fields).forEach((k) => {
+    let changed;
+    if (k === 'customerId' || k === 'client') changed = customerChanged;
+    else if (k === 'scope') changed = scopeChanged;
+    else if (k === 'contacts' || k === 'contact' || k === 'phone' || k === 'email') changed = contactsChanged;
+    else if (k === 'notes') changed = notesChanged;
+    else changed = _mpInputChanged(k);
+    if (changed) out[k] = fields[k];
+  });
+  return out;
+}
+
 function openProjModal() {
+  _mpInitial = null;
   document.getElementById('projModalTitle').textContent = '+ New Energy Project';
   document.getElementById('mp-edit-id').value = '';
   _mpAutofillPopulateSourceDropdown(null);
@@ -2024,7 +2013,7 @@ function editProj(id) {
   Object.entries(fv).forEach(([k, v]) => {
     if (k === 'notes') return; // handled separately via Quill
     const e = document.getElementById('mp-' + k);
-    if (e) e.value = v || '';
+    if (e) e.value = k === 'escalation' && v === 0 ? '0' : v || '';
   });
   mpContractTypeChanged();
   // Customer/Multi-Project: existing project always has a customerId (self-heal seeds it
@@ -2080,6 +2069,7 @@ function editProj(id) {
     _modalContacts = [];
   }
   renderModalContacts();
+  _mpRecordInitial(id);
   document.getElementById('projModal').classList.add('open');
 }
 const baselineDescs = {
@@ -2186,17 +2176,15 @@ function saveProject() {
     end: document.getElementById('mp-end').value,
     progress: Math.max(0, Math.min(100, parseInt(document.getElementById('mp-progress').value) || 0)),
     priority: document.getElementById('mp-priority').value,
-    notes:
-      typeof getQuillHTML === 'function' && window._mpNotesQuill
-        ? getQuillHTML(window._mpNotesQuill)
-        : document.getElementById('mp-notes-editor')
-          ? document.getElementById('mp-notes-editor').textContent
-          : '',
+    notes: _mpNotesNow(),
     tags: document.getElementById('mp-tags').value,
   };
+  // Editing an existing project writes only the fields the user changed (the rest keep their stored value and type).
+  const _mpEditTracked = !!(editId && _mpInitial && String(_mpInitial.editId) === String(editId));
+  const changedFields = _mpEditTracked ? _mpChangedFields(fields, _custId) : fields;
   if (editId) {
     const idx = projects.findIndex((p) => p.id == editId);
-    if (idx > -1) projects[idx] = { ...projects[idx], ...fields };
+    if (idx > -1) projects[idx] = { ...projects[idx], ...changedFields };
     showToast(name + ' updated ✓');
     const p = projects.find((p) => p.id == editId);
     if (p && document.getElementById('projDetailView').style.display !== 'none') renderDetail(p);
@@ -2206,8 +2194,8 @@ function saveProject() {
   }
   sset('en_projects', projects);
 
-  // Propagate project-level escalation to buildings without a custom override
-  if (fields.escalation != null) {
+  // Propagate project-level escalation to buildings without a custom override (only when the user changed it)
+  if (fields.escalation != null && 'escalation' in changedFields) {
     const projId = editId ? parseInt(editId) : projects[projects.length - 1].id;
     const bldgs = getUDBldgs(projId) || [];
     bldgs.forEach((b) => {

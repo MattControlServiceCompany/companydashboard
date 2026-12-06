@@ -64,7 +64,7 @@ const mk = (title, hour) => ({ fetchedAt: new Date().toISOString(), count: 1, wi
     const wrap = { innerHTML: '' }, btn = { style: { display: '' } };
     const c = { projects: [{ id: 1, districtCalendar: new Array(n).fill(0).map((_, i) => ({ date: '2099-01-0' + (i + 1) })) }], document: { getElementById: (id) => (id.startsWith('distcal-delall') ? btn : wrap) }, pcalHasFeed: () => hasFeed, console, window: {}, Date };
     vm.createContext(c);
-    vm.runInContext(dc.slice(dc.indexOf('function renderDistCalTable'), dc.indexOf('const rows = p.districtCalendar.sort')) + '}', c);
+    vm.runInContext(dc.slice(dc.indexOf('function renderDistCalTable'), dc.indexOf('const rows = events.sort')) + '}', c);
     c.renderDistCalTable(1);
     return { text: wrap.innerHTML, hidden: btn.style.display === 'none' };
   }

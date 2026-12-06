@@ -2508,6 +2508,18 @@ async function siteResetAllMeterTableSettings() {
    site-ui.js delegates to this array and should NOT maintain its own copy.
 */
 var RELEASE_NOTES = [
+  { v: 'v2026.12.06.416', date: '2026-12-06', title: 'Saves change only what you edit',
+    items: [ { type: 'fixed', text: 'Utility Data: Edit Billing Period, Edit Building and Edit Meter save only the fields you change. Opening and saving with no change leaves the record as it was; names and addresses keep their spaces; a meter keeps its own units.' },
+             { type: 'fixed', text: 'Utility Data: on electric bills, a kWh value typed in the bill dialog is saved. The other places that show the same kWh follow it and are read-only.' },
+             { type: 'fixed', text: 'Utility Data: Value Correction Mode saves nothing when the value is not changed, and clicking a cell no longer opens the bill panel behind it. Gas bills show their therms in the editor.' },
+             { type: 'fixed', text: 'Projects: Save Project changes only the fields you edit (progress, escalation 0, floor area, contract type and the client stay as stored).' },
+             { type: 'fixed', text: 'EMS Leads: the lead drawer saves only the fields you change, and opening the EMS page no longer changes stored leads. A CSV import stores dates as YYYY-MM-DD.' },
+             { type: 'fixed', text: 'Equipment Matrix: in Edit Mode, clicking in and out of a cell no longer saves it as an edit.' },
+             { type: 'fixed', text: 'Solar and BAS calculators: Save keeps stored values you did not change (including 0); a saved 0 override shows 0; saved Solar rates show when you open the calculator again.' },
+             { type: 'fixed', text: 'Meetings: a recurring meeting on Sunday stays on Sunday, and typed values stay when you add a contact or topic or change the type. Budget: a blank month is not saved as 0.' },
+             { type: 'fixed', text: 'EMS Leads: the lead drawer shows every stored value, including a stage or priority not in the list, an annual value written as text, and a date it cannot read (shown as Stored: ...).' },
+             { type: 'fixed', text: 'Utility Data: the RkVA line on an electric bill reads RkVA and RkVA Rate (the unit was shown twice).' },
+             { type: 'fixed', text: 'Opening a page no longer changes stored data: Equipment Matrix types, BAS alarm labels and empty lists are worked out for the screen only, so an unrelated save does not store them.' } ] },
   { v: 'v2026.12.05.414', date: '2026-12-05', title: 'Report History names the Board Executive Summary',
     items: [ { type: 'fixed', text: 'Report History: a saved Board Executive Summary is listed by that name, not as an annual report.' } ] },
   { v: 'v2026.12.05.413', date: '2026-12-05', title: 'Presented quarterly reports and Report History',

@@ -130,6 +130,7 @@ dom.set('bc-coolAdjWarn', new FE('', 'DIV'));
 const sb = { console, document: { getElementById: (id) => dom.get(id) || null }, window: {} };
 const measures = [];
 sb.getProjSavingsData = () => ({ measures });
+sb.ensureProjSavingsData = sb.getProjSavingsData;
 sb.getUDBldgs = () => [{ id: 'b1' }];
 sb._calcTemplateContext = { bldgId: 'b1', targetMeasureId: 'mT' };
 // The rate writers live in app/energy-savings.js (tools/test-rate-guard.js tests them); here they hand the measure fixed rates.

@@ -4033,21 +4033,6 @@
         color: var(--green);
         font-size: 13px;
       }
-      .bl-rate-inp {
-        font-family: var(--mono);
-        font-size: 12px;
-        color: var(--text);
-        background: transparent;
-        border: none;
-        outline: none;
-        width: 80px;
-        padding: 4px 6px;
-        border-radius: 3px;
-        text-align: right;
-      }
-      .bl-rate-inp:focus {
-        background: var(--s4);
-      }
       .sv-msr-sel {
         font-family: var(--font);
         font-size: 11px;
@@ -12292,7 +12277,7 @@
                     </div>
                     <div class="detail-field">
                       <div class="df-label">Estimated Annual Value ($)</div>
-                      <input class="df-input" id="ed-annualValue" type="number" placeholder="0" />
+                      <input class="df-input" id="ed-annualValue" type="text" inputmode="decimal" placeholder="0" />
                     </div>
                   </div>
                   <div class="section-lbl">Customer Contact</div>
@@ -13192,27 +13177,9 @@
                 return changes;
               }
 
-              function emsMigrateLeads() {
-                // Safe silent migration: only date normalization and state cleanup (no key deletion)
-                let dirty = false;
-                emsLeads.forEach((lead) => {
-                  ['renewalDate', 'nextActionDate', 'lastContact'].forEach((f) => {
-                    if (lead[f]) {
-                      const iso = emsToISODate(lead[f]);
-                      if (iso && iso !== lead[f]) {
-                        lead[f] = iso;
-                        dirty = true;
-                      }
-                    }
-                  });
-                  (lead.buildings || []).forEach((b) => {
-                    if ((b.state || '').toLowerCase().includes('not connect')) {
-                      b.state = '';
-                      dirty = true;
-                    }
-                  });
-                });
-                if (dirty) emsSave();
+              function emsOfferKeyMigration() {
+                // Page load writes nothing. Old date formats and old building state text stay as stored
+                // and are read through emsToISODate / emsBldgStateShown. Key remapping asks the user first.
                 // Check if key-remapping is needed — show preview modal if so
                 const changes = emsScanMigration().filter((c) => c.action === 'migrate' || c.action === 'delete_dup');
                 if (changes.length) emsShowMigrationModal(changes);
@@ -13347,6 +13314,7 @@
                   return '';
                 }
               }
+              const EMS_DATE_FIELDS = ['renewalDate', 'nextActionDate', 'lastContact'];
               function emsToISODate(d) {
                 if (!d) return '';
                 const dt = emsParseRawDate(d);
@@ -13461,7 +13429,9 @@
                 const wonVal = won.reduce((s, l) => s + (+l.annualValue || 0), 0);
                 const overdue = emsLeads.filter(
                   (l) =>
-                    l.nextActionDate && new Date(l.nextActionDate) < new Date() && !['Won', 'Lost'].includes(l.stage),
+                    l.nextActionDate &&
+                    new Date(emsToISODate(l.nextActionDate)) < new Date() &&
+                    !['Won', 'Lost'].includes(l.stage),
                 );
                 document.getElementById('emsStatsRow').innerHTML = `
                 <div class="stat"><div class="stat-lbl">Total Leads</div><div class="stat-val c-em">${emsLeads.length}</div><div class="stat-meta">${active.length} active</div></div>
@@ -13472,7 +13442,7 @@
               }
 
               function emsCardHTML(l) {
-                const nad = l.nextActionDate ? new Date(l.nextActionDate) : null;
+                const nad = l.nextActionDate ? new Date(emsToISODate(l.nextActionDate)) : null;
                 const ov = nad && nad < new Date();
                 const pc =
                   l.priority === 'High' ? 'var(--danger)' : l.priority === 'Low' ? 'var(--text3)' : 'var(--warn)';
@@ -13488,7 +13458,7 @@
                   const bldgs = l.buildings || [];
                   if (bldgs.length) {
                     const first = bldgs[0];
-                    const loc = first.address || [first.city, first.state].filter(Boolean).join(', ');
+                    const loc = first.address || [first.city, emsBldgStateShown(first)].filter(Boolean).join(', ');
                     return _escHtml(
                       (bldgs.length > 1 ? bldgs.length + ' buildings' : first.buildingType || '1 building') +
                         (loc ? ' · ' + loc : ''),
@@ -13567,6 +13537,10 @@
                   data.sort((a, b) => {
                     let av = a[emsSortCol] || '',
                       bv = b[emsSortCol] || '';
+                    if (EMS_DATE_FIELDS.includes(emsSortCol)) {
+                      av = emsToISODate(av) || av;
+                      bv = emsToISODate(bv) || bv;
+                    }
                     if (!isNaN(av) && !isNaN(bv)) return emsSortAsc ? +av - +bv : +bv - +av;
                     return emsSortAsc
                       ? av.toString().localeCompare(bv.toString())
@@ -13650,10 +13624,13 @@
                 const week = new Date(today);
                 week.setDate(week.getDate() + 7);
                 const overdue = emsLeads.filter(
-                  (l) => l.nextActionDate && new Date(l.nextActionDate) < today && !['Won', 'Lost'].includes(l.stage),
+                  (l) =>
+                    l.nextActionDate &&
+                    new Date(emsToISODate(l.nextActionDate)) < today &&
+                    !['Won', 'Lost'].includes(l.stage),
                 );
                 const thisWeek = emsLeads.filter((l) => {
-                  const d = new Date(l.nextActionDate);
+                  const d = new Date(emsToISODate(l.nextActionDate));
                   return l.nextActionDate && d >= today && d <= week && !['Won', 'Lost'].includes(l.stage);
                 });
                 const noDate = emsLeads.filter((l) => !l.nextActionDate && !['Won', 'Lost'].includes(l.stage));
@@ -13820,29 +13797,31 @@
                 const lead = emsLeads.find((l) => l.id === id);
                 if (!lead) return;
 
-                // -- Read legacy CSV keys for display (migration modal handles cleanup) --
+                // -- Values the drawer SHOWS. Opening the drawer changes nothing stored (backlog 191c5db9):
+                // legacy CSV keys and non-ISO dates are only displayed here; the lead object is not edited.
+                // Legacy keys are cleaned up by the migration modal.
+                const shownOverride = {};
                 if (!lead.saNum) {
                   const k = Object.keys(lead).find((k) => k !== 'saNum' && SA_PATTERNS(k));
-                  if (k) lead.saNum = lead[k];
+                  if (k) shownOverride.saNum = lead[k];
                 }
                 if (!lead.webctrlVersion) {
                   const k = Object.keys(lead).find((k) => k !== 'webctrlVersion' && WC_PATTERNS(k));
-                  if (k) lead.webctrlVersion = lead[k];
+                  if (k) shownOverride.webctrlVersion = lead[k];
                 }
                 if (!lead.renewalDate) {
                   const k = Object.keys(lead).find((k) => k !== 'renewalDate' && RD_PATTERNS(k));
-                  if (k) lead.renewalDate = lead[k];
+                  if (k) shownOverride.renewalDate = lead[k];
                 }
+                const rawDates = {};
                 ['renewalDate', 'nextActionDate', 'lastContact'].forEach((f) => {
-                  if (lead[f]) {
-                    const iso = emsToISODate(lead[f]);
-                    if (iso) lead[f] = iso;
+                  const raw = shownOverride[f] !== undefined ? shownOverride[f] : lead[f];
+                  rawDates[f] = raw;
+                  if (raw) {
+                    const iso = emsToISODate(raw);
+                    if (iso) shownOverride[f] = iso;
                   }
                 });
-                if (lead.buildings)
-                  lead.buildings.forEach((b) => {
-                    if ((b.state || '').toLowerCase().includes('not connect')) b.state = '';
-                  });
 
                 emsActiveId = id;
                 document.getElementById('emsDrawerTitle').textContent = lead.company || 'Lead Detail';
@@ -13867,7 +13846,12 @@
                   'nextAction',
                 ].forEach((f) => {
                   const el = document.getElementById('ed-' + f);
-                  if (el) el.value = lead[f] || '';
+                  if (el)
+                    EmsLeadsStore.showStoredValue(
+                      el,
+                      (shownOverride[f] !== undefined ? shownOverride[f] : lead[f]) || '',
+                      rawDates[f] || '',
+                    );
                 });
                 // Initialize or update Quill editor for notes
                 if (typeof initQuillEditor === 'function') {
@@ -13886,6 +13870,14 @@
                 emsRenderExtraFields(lead);
                 emsRenderBuildings(lead);
                 emsRenderActivity(lead);
+                // What the drawer showed on open: Save writes only the fields whose input differs from this.
+                emsDrawerInitial = {};
+                EMS_DRAWER_FIELDS.concat(['tags']).forEach((f) => {
+                  const el = document.getElementById('ed-' + f);
+                  if (el) emsDrawerInitial[f] = el.value;
+                });
+                if (typeof getQuillHTML === 'function' && window._emsNotesQuill)
+                  emsDrawerInitial.notes = getQuillHTML(window._emsNotesQuill);
                 document.getElementById('emsDrawerOverlay').classList.add('open');
                 document.getElementById('emsLeadDrawer').classList.add('open');
                 emsDTab('dOv', document.querySelector('#view-ems .dtab'));
@@ -13896,51 +13888,63 @@
                 document.getElementById('emsLeadDrawer').classList.remove('open');
                 emsActiveId = null;
               };
+              const EMS_DRAWER_FIELDS = [
+                'company',
+                'stage',
+                'priority',
+                'clientType',
+                'cscContact',
+                'cscEngineer',
+                'saNum',
+                'webctrlVersion',
+                'renewalDate',
+                'type',
+                'annualValue',
+                'contactName',
+                'contactTitle',
+                'contactPhone',
+                'contactEmail',
+                'nextActionDate',
+                'lastContact',
+                'nextAction',
+              ];
+              let emsDrawerInitial = null;
               window.emsSaveDrawer = function () {
                 const lead = emsLeads.find((l) => l.id === emsActiveId);
                 if (!lead) return;
-                [
-                  'company',
-                  'stage',
-                  'priority',
-                  'clientType',
-                  'cscContact',
-                  'cscEngineer',
-                  'saNum',
-                  'webctrlVersion',
-                  'renewalDate',
-                  'type',
-                  'annualValue',
-                  'contactName',
-                  'contactTitle',
-                  'contactPhone',
-                  'contactEmail',
-                  'nextActionDate',
-                  'lastContact',
-                  'nextAction',
-                  'notes',
-                ].forEach((f) => {
-                  if (f === 'notes' && typeof getQuillHTML === 'function' && window._emsNotesQuill) {
-                    lead[f] = getQuillHTML(window._emsNotesQuill);
-                    return;
-                  }
+                // Save writes only the fields the user changed (backlog 191c5db9): a value the input cannot
+                // show (a number input holding "$12,000", a select with no matching option, an unparseable
+                // date) is never blanked.
+                const current = {};
+                EMS_DRAWER_FIELDS.concat(['tags']).forEach((f) => {
                   const el = document.getElementById('ed-' + f);
-                  if (el) lead[f] = el.value;
+                  if (el) current[f] = el.value;
                 });
-                lead.tags = document
-                  .getElementById('ed-tags')
-                  .value.split(',')
-                  .map((t) => t.trim())
-                  .filter(Boolean);
-                // Save extra fields from dynamically rendered inputs
+                if (typeof getQuillHTML === 'function' && window._emsNotesQuill)
+                  current.notes = getQuillHTML(window._emsNotesQuill);
+                const changes = EmsLeadsStore.changedFields(emsDrawerInitial, current);
+                let changedCount = Object.keys(changes).length;
+                Object.keys(changes).forEach((f) => {
+                  if (f === 'tags')
+                    lead.tags = changes.tags
+                      .split(',')
+                      .map((t) => t.trim())
+                      .filter(Boolean);
+                  else lead[f] = changes[f];
+                });
+                // Save extra fields from dynamically rendered inputs (only the ones the user changed)
                 document.querySelectorAll('#emsExtraFields [data-extra-key]').forEach((inp) => {
+                  if (inp.dataset.initial !== undefined && inp.dataset.initial === inp.value) return;
                   lead[inp.dataset.extraKey] = inp.value;
+                  inp.dataset.initial = inp.value;
+                  changedCount++;
                 });
-                // Save buildings from DOM
-                emsSaveBuildingsFromDOM(lead);
-                lead.updatedAt = new Date().toISOString();
+                // Save buildings from DOM (only the inputs the user changed)
+                if (emsSaveBuildingsFromDOM(lead)) changedCount++;
+                if (changedCount) lead.updatedAt = new Date().toISOString();
+                emsDrawerInitial = Object.assign({}, emsDrawerInitial, current);
                 document.getElementById('emsDrawerTitle').textContent = lead.company || 'Lead Detail';
-                emsSave();
+                if (changedCount) emsSave();
                 emsRenderAll();
                 showToast('Lead saved ?');
               };
@@ -13980,6 +13984,17 @@
                     )
                     .join('') +
                   '</div>';
+                emsStampInitial(container);
+              }
+              // Record what each rendered input shows, so Save writes only inputs the user changed.
+              function emsStampInitial(container) {
+                container.querySelectorAll('input, select').forEach((inp) => {
+                  inp.dataset.initial = inp.value;
+                });
+              }
+              // A legacy "not connected" state is shown as blank; the stored value is not edited.
+              function emsBldgStateShown(b) {
+                return (b.state || '').toLowerCase().includes('not connect') ? '' : b.state || '';
               }
 
               /* -- Building / Site Management -- */
@@ -14138,7 +14153,7 @@
                   <div class="bldg-card-hdr" data-bid="${_escHtml(b.id)}" onclick="emsToggleBuilding(this.dataset.bid)">
                     <span class="bldg-card-ico">🏢</span>
                     <span class="bldg-card-name">${_escHtml(b.name || 'Building ' + (i + 1))}</span>
-                    <span class="bldg-card-meta">${_escHtml([b.city, b.state].filter(Boolean).join(', '))}</span>
+                    <span class="bldg-card-meta">${_escHtml([b.city, emsBldgStateShown(b)].filter(Boolean).join(', '))}</span>
                     <span class="bldg-card-chevron">▼</span>
                   </div>
                   <div class="bldg-card-body">
@@ -14157,7 +14172,7 @@
                       </div>
                       <div class="bldg-field">
                         <div class="bldg-lbl">State</div>
-                        <input class="bldg-input" data-bid="${_escHtml(b.id)}" data-field="state" value="${_escHtml(b.state || '')}" placeholder="State">
+                        <input class="bldg-input" data-bid="${_escHtml(b.id)}" data-field="state" value="${_escHtml(emsBldgStateShown(b))}" placeholder="State">
                       </div>
                       <div class="bldg-field">
                         <div class="bldg-lbl">Zip</div>
@@ -14186,6 +14201,7 @@
                 </div>`,
                   )
                   .join('');
+                emsStampInitial(container);
               }
 
               // US state name ? abbreviation map
@@ -14364,18 +14380,24 @@
                 emsRenderBuildings(lead);
               };
 
-              async function emsSaveBuildingsFromDOM(lead) {
+              // Writes only the building inputs the user changed (backlog 191c5db9). Returns true when any changed.
+              function emsSaveBuildingsFromDOM(lead) {
                 const cards = document.querySelectorAll('#emsBuildingList .bldg-card');
-                if (!cards.length) return;
+                if (!cards.length) return false;
                 if (!lead.buildings) lead.buildings = [];
+                let changed = false;
                 cards.forEach((card) => {
                   const bid = card.id.replace('ebldg-', '');
                   const bldg = lead.buildings.find((b) => b.id === bid);
                   if (!bldg) return;
                   card.querySelectorAll('[data-bid][data-field]').forEach((inp) => {
+                    if (inp.dataset.initial !== undefined && inp.dataset.initial === inp.value) return;
                     bldg[inp.dataset.field] = inp.value;
+                    inp.dataset.initial = inp.value;
+                    changed = true;
                   });
                 });
+                return changed;
               }
               window.emsDeleteLead = async function () {
                 if (!emsActiveId) return;
@@ -14648,6 +14670,10 @@
                     if (field && row[i] !== undefined) obj[field] = row[+i].trim();
                   });
                   if (!obj.company) return;
+                  // Import is a user action: store dates as ISO (unparseable text stays as typed)
+                  EMS_DATE_FIELDS.forEach((f) => {
+                    if (obj[f]) obj[f] = emsToISODate(obj[f]) || obj[f];
+                  });
                   // Normalize CSC-style status strings to EMS pipeline stages
                   const rawStage = (obj.stage || '').toLowerCase().trim();
                   const cscStageMap = [
@@ -14733,7 +14759,7 @@
                         const dup =
                           addrKey &&
                           existing.buildings.some(
-                            (b) => (b.address + b.city + b.state).toLowerCase().trim() === addrKey,
+                            (b) => (b.address + b.city + emsBldgStateShown(b)).toLowerCase().trim() === addrKey,
                           );
                         if (!dup) {
                           existing.buildings.push(bldg);
@@ -14875,8 +14901,8 @@
                     l.type,
                     l.notes,
                     l.nextAction,
-                    l.nextActionDate,
-                    l.lastContact,
+                    emsToISODate(l.nextActionDate) || l.nextActionDate,
+                    emsToISODate(l.lastContact) || l.lastContact,
                     l.createdAt?.split('T')[0],
                   ].map((v) => `"${(v || '').toString().replace(/"/g, '""')}"`),
                 );
@@ -14941,7 +14967,7 @@
                 EMS_LEAD_FIELDS = emsLoadFields();
                 emsClientTypes = emsLoadClientTypes();
                 emsLoad();
-                emsMigrateLeads(); // normalize legacy CSV data (dates, key names, bad state values)
+                emsOfferKeyMigration(); // offer old CSV key remap (modal; nothing written until Apply)
                 emsRenderAll(); // populate counts immediately on page load
               }
               if (window.DB && window.DB.isReady()) emsBoot();
@@ -16925,12 +16951,12 @@
     <script src="app/change-history.js?v=e2c294ee"></script>
     <script src="app/db.js?v=d65b1f67"></script>
     <script src="app/sync-ui.js?v=72b65f5e"></script>
-    <script src="app/ems-leads-store.js?v=4c52e6d5"></script>
+    <script src="app/ems-leads-store.js?v=afd63b27"></script>
     <script src="app/core.js?v=25815c17"></script>
-    <script src="app/energy-savings.js?v=b8fd03e9"></script>
+    <script src="app/energy-savings.js?v=56401d06"></script>
     <script src="app/bill-analysis.js?v=8eff0941"></script>
     <script src="extraction/bill-validation.js?v=ce36eb70"></script>
-    <script src="app/district-calendar.js?v=2e26caa0"></script>
+    <script src="app/district-calendar.js?v=38275312"></script>
     <script src="app/calendar-diff.js?v=542bfbce"></script>
     <script src="app/project-calendar.js?v=f2e85b9f"></script>
     <script src="app/bas-diff.js?v=9aba15db"></script>
@@ -16945,15 +16971,15 @@
     <script src="computations/calendar-sync.js?v=2d1602c3"></script>
     <script src="app/sched-actions.js?v=247e3726"></script>
     <script src="app/scope-tree.js?v=5c5f3725"></script>
-    <script src="app/utility-data.js?v=b8d7dabd"></script>
+    <script src="app/utility-data.js?v=88d9a70e"></script>
     <script src="app/baseline-calc-view.js?v=4e6723f4"></script>
     <script src="app/savings-methods.js?v=33f54c84"></script>
     <script src="app/pipeline-diagram.js?v=a111a6f7"></script>
-    <script src="app/csv-import.js?v=5630e76a"></script>
+    <script src="app/csv-import.js?v=9563d52e"></script>
     <script src="app/bill-pdf-attach.js?v=0f1f86bd"></script>
     <script src="app/meter-autocreate.js?v=b907fd30"></script>
     <script src="app/bill-corrections-review.js?v=cf9c545d"></script>
-    <script src="app/auto-repair.js?v=2a27397c"></script>
+    <script src="app/auto-repair.js?v=1a1b3d98"></script>
     <!-- Word Export Rebuild plan Steps 1/3 (app/docx-skeleton.js, app/docx-writer.js) were never
          wired into this page's script list -- exportReportToDocx() (report-engine.js) calls
          _docxTranslatePages()/_docxAssemble() (docx-writer.js) and CSC_DOCX_SKELETON_B64
@@ -16971,17 +16997,17 @@
     <script src="app/site-events.js?v=56b9d96b"></script>
     <script src="app/report-engine.js?v=14e7ca3e"></script>
     <script src="app/report-printed.js?v=204a93f5"></script>
-    <script src="app/report-engine-woodland.js?v=184ed341"></script>
+    <script src="app/report-engine-woodland.js?v=0d8a3de1"></script>
     <script src="app/report-preview.js?v=cf62b234"></script>
     <script src="app/report-pdf.js?v=60a4127a"></script>
     <script src="app/presented-savings.js?v=1f10bce1"></script>
     <script src="app/data/bas-weather-bins.js?v=44a36437"></script>
     <script src="app/calc-autofill.js?v=7e902f22"></script>
-    <script src="app/calculators.js?v=005c4da4"></script>
+    <script src="app/calculators.js?v=2fbe4c9a"></script>
     <script src="app/data/oa-workbook-weather.js?v=873bdaf8"></script>
     <script src="app/data/water-heater-workbook-bins.js?v=5bdcefe3"></script>
-    <script src="app/ecm-calculators.js?v=21ec1e5d"></script>
-    <script src="app/equipment-matrix.js?v=b9ee0671"></script>
+    <script src="app/ecm-calculators.js?v=566838e2"></script>
+    <script src="app/equipment-matrix.js?v=bce57a11"></script>
     <!-- soo-generator.js (SOO Phase 1, item 3f1415af): reads points/config flags via the
          EXISTING emGetNormalizedPoints/emComputeCompliance/emLoadEquipConfigFlags (equipment-
          matrix.js, loaded above). Format-correction pass (2026-09-13): renders the MASTER
@@ -16991,11 +17017,11 @@
     <script src="app/soo-docx-skeleton.js?v=8bdaaf04"></script>
     <script src="app/soo-generator.js?v=c165b4d3"></script>
     <script src="app/graphics-setpoints.js?v=5dfcc42e"></script>
-    <script src="app/budget.js?v=cd9f29f3"></script>
+    <script src="app/budget.js?v=6be9312a"></script>
     <script src="app/hours.js?v=52829aab"></script>
     <script src="app/scorecard.js?v=7d654873"></script>
     <script src="app/bas-trends.js?v=dcb6a35e"></script>
-    <script src="app/bas-alarms.js?v=b3777bb6"></script>
+    <script src="app/bas-alarms.js?v=90f95b08"></script>
     <script src="app/audit-sequences.js?v=9f0fdc95"></script>
     <script src="app/facility-audit.js?v=c7bed3d8"></script>
     <script src="app/pricing-estimator.js?v=9d47a950"></script>
@@ -17005,7 +17031,7 @@
     <script src="app/agreement-engine.js?v=5589d907"></script>
 
     <script src="app/restore-merge.js?v=8194edd5"></script>
-    <script src="app/site-functions.js?v=ee57f43b"></script>
+    <script src="app/site-functions.js?v=f8147c72"></script>
     <script>
       /* -- DRAG-TO-RESIZE PANELS -- */
       (function () {

@@ -2852,9 +2852,11 @@ function getProjectEcmTotal(projId) {
  * @param {Object} inputs — key/value map (may include source metadata)
  * @param {Object} outputs — result from calculateEcm()
  * @param {string} [notes]
+ * @param {Object} [inputSources] — per input id { source, sourceLabel }: where a value the person did not type came from
+ *   ('building' = filled from building data, 'default' = the template default). An id not listed is a typed value.
  * @returns {boolean} success
  */
-function saveEcmToProject(projId, buildingId, buildingName, templateId, inputs, outputs, notes) {
+function saveEcmToProject(projId, buildingId, buildingName, templateId, inputs, outputs, notes, inputSources) {
   if (typeof sget !== 'function' || typeof sset !== 'function') return false;
   const projects = sget('en_projects', []);
   const p = projects.find((x) => String(x.id) === String(projId));
@@ -2869,7 +2871,10 @@ function saveEcmToProject(projId, buildingId, buildingName, templateId, inputs, 
     if (typeof v === 'object' && v !== null && 'value' in v) {
       cleanInputs[k] = v; // already has { value, source, sourceLabel, manual }
     } else {
-      cleanInputs[k] = { value: v, source: 'manual', manual: true };
+      const src = inputSources && inputSources[k];
+      cleanInputs[k] = src
+        ? Object.assign({ value: v }, src, { manual: false })
+        : { value: v, source: 'manual', manual: true };
     }
   }
 
@@ -3128,8 +3133,8 @@ function ecmAddAsMeasure(projId, bldgId, templateId, inputs, results) {
     return false;
   }
   const sd =
-    typeof getProjSavingsData === "function"
-      ? getProjSavingsData(projId)
+    typeof ensureProjSavingsData === "function"
+      ? ensureProjSavingsData(projId)
       : null;
   if (!sd) return false;
   const measure = built.measure;
@@ -3446,12 +3451,28 @@ function renderEcmCalculator(
         ? { projId: ctx.projId, buildingId: ctx.buildingId }
         : null,
     );
+    // Where each shown value came from: a value the person did not type is saved as building data or a default
+    // (backlog 191c5db9), not as a typed value.
+    const inputSources = {};
+    tmpl.inputs.forEach((inp) => {
+      const el = container.querySelector("#ecm-inp-" + inp.id);
+      if (!el || touched.has(inp.id)) return;
+      const hintEl = container.querySelector("#ecm-inp-" + inp.id + "-hint");
+      const hintText = hintEl ? hintEl.textContent.trim() : "";
+      if (hintText.indexOf("✓ from ") === 0)
+        inputSources[inp.id] = { source: "building", sourceLabel: hintText.slice(7) };
+      else if (hintText.indexOf("Default value") === 0)
+        inputSources[inp.id] = { source: "default" };
+      else if (!hintText && inp.default != null && sv[inp.id] == null && el.value === String(inp.default))
+        inputSources[inp.id] = { source: "default" };
+    });
     renderEcmResults(
       templateId,
       results,
       container.querySelector("#ecm-results-wrap"),
       ctx,
       inputs,
+      inputSources,
     );
 
     if (typeof onCalculate === "function")
@@ -3496,7 +3517,7 @@ function renderEcmCalculator(
   document.head.appendChild(s);
 })();
 
-function renderEcmResults(templateId, results, container, projectContext, inputs) {
+function renderEcmResults(templateId, results, container, projectContext, inputs, inputSources) {
   const tmpl = ECM_TEMPLATES[templateId];
   if (!tmpl || !container) return;
 
@@ -3639,6 +3660,7 @@ function renderEcmResults(templateId, results, container, projectContext, inputs
           inputs || {},
           results,
           notes,
+          inputSources,
         );
         const status = container.querySelector('#ecm-save-status');
         if (ok) {

@@ -798,6 +798,31 @@ function _budgetShowModal(projId, line) {
     </div>`;
   document.body.insertAdjacentHTML('beforeend', modalHtml);
   _budgetUpdateMonthlyTotal();
+  _budgetRecordInitial();
+}
+
+// What the budget form shows right after it opens. _budgetSaveLine writes only what differs from this
+// (backlog 191c5db9): an untouched field, a blank month or a stored 0 keeps its stored value and type.
+let _budgetInitial = null;
+function _budgetRecordInitial() {
+  const val = (id) => {
+    const el = document.getElementById(id);
+    return el ? el.value : null;
+  };
+  const modeEl = document.querySelector('input[name="bm-mode"]:checked');
+  const months = {};
+  document.querySelectorAll('[data-budget-mo]').forEach((inp) => {
+    months[inp.dataset.budgetMo] = inp.value;
+  });
+  _budgetInitial = {
+    year: val('bm-year'),
+    commodity: val('bm-commodity'),
+    scope: val('bm-scope'),
+    mode: modeEl ? modeEl.value : null,
+    annual: val('bm-annual'),
+    notes: val('bm-notes'),
+    months,
+  };
 }
 
 function _budgetCloseModal() {
@@ -869,52 +894,81 @@ function _budgetSaveLine(projId) {
     showToast('Form error — please try again');
     return;
   }
-  const year = parseInt(yearEl.value);
-  const commodity = commEl.value;
   const scopeVal = scopeEl.value;
   const mode = modeEl.value;
-  const notes = notesEl ? notesEl.value.trim() : '';
-  const scope = scopeVal === 'project' ? 'project' : 'building';
-  const buildingId = scope === 'building' ? scopeVal : null;
 
-  let annualAmount = null,
-    monthlyOverrides = null;
+  const bd = _getOrInitBudgetData(projId);
+  const now = new Date().toISOString();
+  const stored = _budgetEditingId ? (bd.budgets || []).find((b) => b.id === _budgetEditingId) : null;
+  // An edit writes only what the user changed since the form opened; a new line takes the form values.
+  const init = stored && _budgetInitial ? _budgetInitial : null;
+  const changed = (formVal, initVal) => !init || formVal !== initVal;
+  const yearChanged = changed(yearEl.value, init && init.year);
+  const modeChanged = changed(mode, init && init.mode);
+
+  let annualAmount = stored ? stored.annualAmount : null,
+    monthlyOverrides = stored ? stored.monthlyOverrides : null;
   if (mode === 'annual') {
-    annualAmount = parseFloat(annualEl ? annualEl.value : '') || 0;
-    if (!annualAmount) {
+    if (modeChanged || changed(annualEl ? annualEl.value : '', init && init.annual)) {
+      annualAmount = parseFloat(annualEl ? annualEl.value : '');
+      if (!Number.isFinite(annualAmount)) annualAmount = 0;
+    }
+    if (modeChanged) monthlyOverrides = null;
+    if (!parseFloat(annualAmount)) {
       showToast('Please enter an annual budget amount');
       return;
     }
   } else {
-    monthlyOverrides = {};
+    // A month that is not typed in is not stored; a month the user blanked that had a value becomes 0.
+    const storedMonths = stored && stored.entryMode === 'monthly' && stored.monthlyOverrides ? stored.monthlyOverrides : {};
+    const sameYear = !!stored && !yearChanged && !modeChanged;
+    const next = sameYear ? Object.assign({}, storedMonths) : {};
     document.querySelectorAll('[data-budget-mo]').forEach((inp) => {
-      monthlyOverrides[inp.dataset.budgetMo] = parseFloat(inp.value) || 0;
+      const mo = inp.dataset.budgetMo;
+      const initVal = init && init.months[mo] !== undefined ? init.months[mo] : '';
+      if (sameYear && inp.value === initVal) return;
+      const num = parseFloat(inp.value);
+      if (Number.isFinite(num)) next[mo] = num;
+      else if (Object.prototype.hasOwnProperty.call(storedMonths, mo)) next[mo] = 0;
+      else delete next[mo];
     });
-    const total = Object.values(monthlyOverrides).reduce((s, v) => s + v, 0);
+    monthlyOverrides = next;
+    if (modeChanged) annualAmount = null;
+    const total = Object.values(monthlyOverrides).reduce((s, v) => s + (Number(v) || 0), 0);
     if (!total) {
       showToast('Please enter at least one monthly amount');
       return;
     }
   }
 
-  const bd = _getOrInitBudgetData(projId);
-  const now = new Date().toISOString();
-  if (_budgetEditingId) {
-    const idx = bd.budgets.findIndex((b) => b.id === _budgetEditingId);
-    if (idx >= 0) {
-      bd.budgets[idx] = Object.assign(bd.budgets[idx], {
-        year,
-        label: _fyLabel(year, bd.fiscalYearStart),
-        scope,
-        commodity,
-        buildingId,
-        entryMode: mode,
-        annualAmount,
-        monthlyOverrides,
-        notes,
-        updatedAt: now,
-      });
-    }
+  const notesRaw = notesEl ? notesEl.value : '';
+  const notes = changed(notesRaw, init && init.notes) ? notesRaw.trim() : stored ? stored.notes : '';
+  const scope = changed(scopeEl.value, init && init.scope) ? (scopeVal === 'project' ? 'project' : 'building') : stored.scope;
+  const buildingId = changed(scopeEl.value, init && init.scope) ? (scope === 'building' ? scopeVal : null) : stored.buildingId;
+  const year = yearChanged ? parseInt(yearEl.value) : stored.year;
+  const commodity = changed(commEl.value, init && init.commodity) ? commEl.value : stored.commodity;
+  const entryMode = modeChanged ? mode : stored.entryMode;
+
+  if (stored) {
+    const next = {
+      year,
+      scope,
+      commodity,
+      buildingId,
+      entryMode,
+      annualAmount,
+      monthlyOverrides,
+      notes,
+    };
+    if (yearChanged) next.label = _fyLabel(year, bd.fiscalYearStart);
+    let any = false;
+    Object.keys(next).forEach((k) => {
+      if (JSON.stringify(stored[k]) === JSON.stringify(next[k])) return;
+      if ((stored[k] === undefined || stored[k] === null) && (next[k] === undefined || next[k] === null)) return;
+      stored[k] = next[k];
+      any = true;
+    });
+    if (any) stored.updatedAt = now;
   } else {
     bd.budgets.push({
       id: 'b' + Date.now(),
@@ -923,7 +977,7 @@ function _budgetSaveLine(projId) {
       scope,
       commodity,
       buildingId,
-      entryMode: mode,
+      entryMode,
       annualAmount,
       monthlyOverrides,
       notes,

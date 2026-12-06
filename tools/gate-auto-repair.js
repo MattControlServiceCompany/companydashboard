@@ -745,12 +745,12 @@ async function check14() {
     const c = makeOrchestrator({ data: dataOf([m]), exts: {}, text: { k1: null } });
     await callIn(c, 'runAutoRepair');
     const b = m.bills[2];
-    if (!b._pdfRepair || b._pdfRepair.status !== 'waiting' || b._pdfRepair.v !== undefined) fail('14b', 'a missing PDF was marked with a version: ' + JSON.stringify(b._pdfRepair));
+    if (b._pdfRepair !== undefined) fail('14b', 'a missing PDF stored a marker (a load-time change): ' + JSON.stringify(b._pdfRepair));
     if (c.loads.length !== 1) fail('14b', 'the missing PDF was tried ' + c.loads.length + ' times in one run');
     if (!callIn(c, 'repairEligibleBills', m, c.utilityData.c1.buildings[0], META.version).length) fail('14b', 'the bill is no longer eligible after a missing PDF');
     if (!(c.window._autoRepairStats && c.window._autoRepairStats.waiting === 1)) fail('14b', 'stats.waiting wrong: ' + JSON.stringify(c.window._autoRepairStats));
-    await callIn(c, 'runAutoRepair'); // a later load, the PDF still missing: tried once more, marker unchanged
-    if (c.loads.length !== 2 || b._pdfRepair.v !== undefined) fail('14b', 'the second load did not retry once: ' + c.loads.length);
+    await callIn(c, 'runAutoRepair'); // a later load, the PDF still missing: tried once more, still no marker
+    if (c.loads.length !== 2 || b._pdfRepair !== undefined) fail('14b', 'the second load did not retry once: ' + c.loads.length);
   }
   // c. a PDF that throws: tries counted on the bill, declined for this version after AUTO_REPAIR_MAX_TRIES
   {

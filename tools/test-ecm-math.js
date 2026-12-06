@@ -31,7 +31,7 @@ const SYN_WEATHER = { bins: [32.5, 57.5, 77.5], cities: { 4: { temp: Array.from(
 const sb = {
   console, window: {}, BAS_WEATHER_BINS: SYN_WEATHER,
   document: { getElementById: () => ({}), createElement: () => ({ style: {} }), head: { appendChild() {} }, addEventListener() {}, readyState: 'complete', body: { appendChild() {} } },
-  projects: [{ id: 'p1' }], getProjSavingsData: () => ({ measures }), getUDBldg: (p, b) => (b === 'b1' ? { id: 'b1', name: 'Synthetic Building', sqft: 1000 } : null), sset() {}, showToast() {}, _svRecalcFrom() {},
+  projects: [{ id: 'p1' }], getProjSavingsData: () => ({ measures }), ensureProjSavingsData: () => ({ measures }), getUDBldg: (p, b) => (b === 'b1' ? { id: 'b1', name: 'Synthetic Building', sqft: 1000 } : null), sset() {}, showToast() {}, _svRecalcFrom() {},
   // Synthetic stored HVAC Load Estimate of building b1 (the owner of the end-use split), saved by a person.
   hvacEstimateForBuilding: (p, b) => (b === 'b1' ? { est: SYN_EST, resolved: { source: 'bills', label: 'From 12 months of baseline bills' }, estimate: 'saved', savedAt: 1790000000000, method: 'thumb' } : null),
   resolveHvacLoadData: () => ({ source: 'none', label: 'No utility data yet' }),

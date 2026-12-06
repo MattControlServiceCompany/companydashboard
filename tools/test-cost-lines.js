@@ -143,6 +143,7 @@ const sb = {
   sset() {},
   projects: [proj],
   getProjSavingsData: () => proj.savingsData,
+  ensureProjSavingsData: () => proj.savingsData,
   calcMeasureDollars: () => ({ total: 4000, kwh: 4000, kw: 0, gas: 0, propane: 0, monthly: Array.from({ length: 12 }, () => ({ total: 4000 / 12 })) }),
   measureRatesNow: () => ({}),
   _pricingGetConfig: () => ({ hourlyRate: 150 }),
@@ -285,6 +286,7 @@ vm.runInContext(
   Object.assign(sc, {
     projects: [p],
     getProjSavingsData: () => ({ measures: added }),
+    ensureProjSavingsData: () => ({ measures: added }),
     getUDBldgs: () => [{ id: "b1" }],
     solarMonthlyProduction: () => Array(12).fill(1000),
     initMeasureRates() {},

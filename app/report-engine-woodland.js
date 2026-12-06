@@ -302,8 +302,9 @@ function _wdCfgStore(p) {
   return p.savingsData.basSetpoint;
 }
 function _wdGetCfg(p, bldgId) {
-  var store = _wdCfgStore(p);
-  return store[bldgId] || null;
+  // READ: never attaches an empty savingsData / basSetpoint to the project (191c5db9). _wdSaveCfg is the write path (_wdCfgStore).
+  var store = p.savingsData && p.savingsData.basSetpoint;
+  return (store && store[bldgId]) || null;
 }
 // Form prefill for a building with no saved inputs yet — planning defaults for the basis
 // fields, the building's own billed rates for the rate fields, and detection of a repeated
@@ -809,7 +810,7 @@ function wdApplySetpointOptions(projId, bldgId, cfg) {
   });
   var b = getUDBldg(projId, bldgId);
   if (!p || !b) return null;
-  var sd = getProjSavingsData(projId);
+  var sd = ensureProjSavingsData(projId);
   var res = wdComputeSetpointOptions(cfg, projId, b);
   var keep = {};
   res.options.forEach(function (o) {
