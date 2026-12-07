@@ -395,7 +395,7 @@ const ok = (c, m) => {
     ok(!/What each sequence does is described|Control Sequences\./.test(sumText), 'the Opportunities Summary has no note above the table about where the sequences are described');
     ok(fm.attrs.length > 0 && !/Energy use|Equipment control/.test(fm.attrs), 'item 2: Effect is the short phrase of how the fix helps, never "Energy use" or "Equipment control" (Matt 2026-11-22 3f54bb50) (' + fm.attrs + ')');
     const sum = await page.evaluate(() => Array.from(document.querySelectorAll('#reportPages .rpt-page[data-section="detailedSummary"] table')).map((tb) => Array.from(tb.querySelectorAll('th')).map((x) => x.textContent.trim()).join('|') + '#' + tb.querySelectorAll('tbody tr, tr').length));
-    ok(sum.length >= 1 && /^No\.\|Library\|System\|Issue\|Effect#/.test(sum[0]), 'item 2: Opportunities Summary table: No. | Library | System | Issue | Effect (' + sum[0] + ')');
+    ok(sum.length >= 1 && /^No\.\|Library\|System\|Opportunity\|Type#/.test(sum[0]), 'item 2: Opportunities Summary table: No. | Library | System | Opportunity | Type (' + sum[0] + ')');
     ok(!/Next Steps/i.test(det.text), 'chapters carry no Next Steps text');
     const pr = await page.evaluate(() => {
       const w = 1728, h = 874;

@@ -71,7 +71,7 @@ check(/o\.foldedKeys/.test(PE), '6. a priced row of a folded sequence maps to th
   vm.runInContext(fnSrc('_a36RecommendedCoverText'), sb);
   const t = sb._a36RecommendedCoverText({});
   check(/The Service Proposal that follows this audit recommends work on 41 of them\./.test(t) && !/Recommended option/.test(t), '1. the cover refers to the Service Proposal, not to "the Recommended option": ' + t);
-  check(/'Recommended: the equipment is large enough for a meter to be worth it'/.test(RE), '1. the library page says in words why the power meter is recommended');
+  check(/'Recommended: the equipment is large enough to justify a meter'/.test(RE), '1. the library page says in words why the power meter is recommended');
 }
 
 // 5. the CO2 note: every unit in a named group
@@ -97,6 +97,6 @@ check(/the library pages also count its lighting control units/.test(RE), '8. th
 check(/'scheduled heating and cooling unit'/.test(RE), '9. the scheduled units are heating and cooling units');
 check(/The Control Service Company standard is set for comfort\. The owner keeps control of the setpoints\./.test(RE), '10. the comfort sentence is in the Appendix A text');
 check(!/for three zone types/.test(RE) && /compares the average zone setpoints/.test(RE), '11. the Appendix A text has no zone-type split and says averages');
-check(/The zone setpoint data of the building automation system holds no carbon dioxide setpoint/.test(RE) && !/No carbon dioxide setpoints are programmed for occupancy-based ventilation/.test(RE), '3. the CO2 note says what the data holds, not what the program lacks');
+check(/Carbon dioxide setpoints are not part of this review/.test(RE) && !/holds no carbon dioxide setpoint/.test(RE) && !/No carbon dioxide setpoints are programmed for occupancy-based ventilation/.test(RE), '3. the CO2 note says what the review covers, not what the data file holds');
 
 process.exit(failed ? 1 : 0);

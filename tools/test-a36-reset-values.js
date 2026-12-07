@@ -78,19 +78,19 @@ const ok = (c, m) => {
       out.psi = _a36DetResetText([{ min: 2, max: 8, unit: 'psi' }], 'differential pressure setpoint');
       return out;
     });
-    const HW = 'The hot water supply setpoint resets from 180°F at 0°F outdoor air to 100°F at 80°F outdoor air (adjustable), with trim and respond requests holding it between 120°F and 180°F (adjustable).';
+    const HW = 'The hot water supply setpoint resets from 180°F at 0°F outdoor air to 100°F at 80°F outdoor air (adjustable), with requests from the zones raising and lowering it between 120°F and 180°F (adjustable).';
     ok(r.hw.indexOf(HW) > -1, 'hot water plant: reset range and request limits print, each marked (adjustable): ' + r.hw);
     ok(/with an outdoor air high limit\./.test(r.hw) && r.hw.indexOf('with an outdoor air high limit.') < r.hw.indexOf(HW), 'hot water plant: the value sentence follows the reset sentence');
-    ok(/The chilled water supply setpoint resets from 48°F at 75°F outdoor air to 57°F at 65°F outdoor air \(adjustable\), with trim and respond requests holding it between 44°F and 55°F \(adjustable\)\./.test(r.chw), 'chilled water plant: own noun and values: ' + r.chw);
+    ok(/The chilled water supply setpoint resets from 48°F at 75°F outdoor air to 57°F at 65°F outdoor air \(adjustable\), with requests from the zones raising and lowering it between 44°F and 55°F \(adjustable\)\./.test(r.chw), 'chilled water plant: own noun and values: ' + r.chw);
     ok(!/\d°F/.test(r.none) && /resets the hot water supply temperature/.test(r.none), 'no recorded limits: no value, the base sentence stays: ' + r.none);
     ok(!/resets from/.test(r.differ) && /with an outdoor air high limit/.test(r.differ), 'two plants with different limits: no value printed: ' + r.differ);
     ok(r.same.indexOf(HW) > -1, 'two plants with the same limits: the value prints: ' + r.same);
-    ok(/Trim and respond requests hold the supply air setpoint between 55°F and 70°F \(adjustable\)\./.test(r.air), 'request limits only: the short sentence: ' + r.air);
-    ok(/Trim and respond requests hold the duct static pressure setpoint between 0\.8\u00a0in\.\u00a0w\.c\. and 1\.5\u00a0in\.\u00a0w\.c\. \(adjustable\)\./.test(r.air), 'static pressure limits print with the unit in. w.c.: ' + r.air);
-    ok(/The supply air setpoint resets from 70°F at 10°F outdoor air to 55°F at 50°F outdoor air \(adjustable\), with trim and respond requests holding it between 55°F and 70°F \(adjustable\)\./.test(r.airOa), 'air unit with the outdoor air limit: range and limits: ' + r.airOa);
+    ok(/Requests from the zones raise and lower the supply air setpoint between 55°F and 70°F \(adjustable\)\./.test(r.air), 'request limits only: the short sentence: ' + r.air);
+    ok(/Requests from the zones raise and lower the duct static pressure setpoint between 0\.8\u00a0in\.\u00a0w\.c\. and 1\.5\u00a0in\.\u00a0w\.c\. \(adjustable\)\./.test(r.air), 'static pressure limits print with the unit in. w.c.: ' + r.air);
+    ok(/The supply air setpoint resets from 70°F at 10°F outdoor air to 55°F at 50°F outdoor air \(adjustable\), with requests from the zones raising and lowering it between 55°F and 70°F \(adjustable\)\./.test(r.airOa), 'air unit with the outdoor air limit: range and limits: ' + r.airOa);
     ok(!/\d°F/.test(r.off), 'a sequence that is not enabled prints no value: ' + r.off);
     ok(r.partial === '' && r.noUnit === '', 'a partial range or a value with no unit prints nothing');
-    ok(r.psi === 'Trim and respond requests hold the differential pressure setpoint between 2 psi and 8 psi (adjustable).', 'psi unit: ' + r.psi);
+    ok(r.psi === 'Requests from the zones raise and lower the differential pressure setpoint between 2 psi and 8 psi (adjustable).', 'psi unit: ' + r.psi);
     ok(!/ASHRAE/.test(r.hw + r.chw + r.air + r.airOa), 'no ASHRAE word in the sentences');
 
     // ---- the override opportunity (one building-wide item, same pattern as the power meter) ----
@@ -118,8 +118,8 @@ const ok = (c, m) => {
       out.none = await run([]);
       return out;
     });
-    ok(m.held.length === 1 && m.held[0].label === 'Hot water reset overridden' && m.held[0].observed === 'The hot water supply setpoint is held at 120°F by a manual override.', 'override with a value: one opportunity with the observed fact: ' + JSON.stringify(m.held));
-    ok(m.held[0] && m.held[0].kind === 'building' && m.held[0].effect === 'Setpoint held at a fixed value' && m.held[0].category === 'hwp' && m.held[0].headline === m.held[0].observed, 'the opportunity is an energy item on the hot water plant row of the building page'); // (Matt 2026-11-22 3f54bb50) Effect is a short phrase
+    ok(m.held.length === 1 && m.held[0].label === 'Hot water reset overridden' && m.held[0].observed === 'A manual override of the hot water supply setpoint is marked Active and set to 120°F.', 'override with a value: one opportunity with the observed fact: ' + JSON.stringify(m.held));
+    ok(m.held[0] && m.held[0].kind === 'building' && m.held[0].effect === 'Active override' && m.held[0].category === 'hwp' && m.held[0].headline === m.held[0].observed, 'the opportunity is an energy item on the hot water plant row of the building page'); // (Matt 2026-11-22 3f54bb50) Effect is a short phrase
     ok(m.noValue.length === 0 && m.notEnabled.length === 0 && m.none.length === 0, 'no override value, a sequence that is not enabled, or no record: no opportunity');
     ok(errs.length === 0, 'no page errors: ' + errs.join(' | '));
   } finally {

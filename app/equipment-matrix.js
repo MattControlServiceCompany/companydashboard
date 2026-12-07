@@ -22821,11 +22821,15 @@ function emSingleZoneSequenceApplies(seqKey, coveredKeys) {
 var EM_COIL_EVIDENCE_PATTERNS = {
   dx: [/compressor/i, /\bdx\b/i, /liquid\s*line/i, /\b(cool(ing)?|clg)\s*stage\s*\d/i, /\bstage\s*\d+\s*(cool(ing)?|clg)\b/i],
   stageHeat: [/\bgas\s*(valve|heat)/i, /\bburner\b/i, /\bfurnace\b/i, /\belectric\s*heat/i, /\bscr\b/i, /\b(heat(ing)?|htg)\s*stage\s*\d/i, /\bstage\s*\d+\s*(heat(ing)?|htg)\b/i],
+  // waterCoil: a heating, cooling, hot water, chilled water or preheat valve point: it belongs to a water coil. coilTemp: a coil temperature point; it proves a water coil only in a
+  // building that has a water plant (a refrigerant coil has a coil temperature too). A unit that shows a water coil keeps its freeze protection sequence.
+  waterCoil: [/\b(hot\s*water|chilled\s*water|hw|chw|heating|cooling|htg|clg|preheat|reheat)\s*(coil\s*)?valve/i],
+  coilTemp: [/\bcoil\s*(temp|temperature)/i, /\b(heating|cooling|preheat|hot\s*water|chilled\s*water)\s*coil/i],
   // dxHeat: refrigerant (heat pump) heating, a "DX Heat" or "DX Heating" point. Read only for dedicated outdoor air units (emNaEvidence).
   dxHeat: [/\bdx\s*(heat(ing)?|htg)\b/i, /\b(heat(ing)?|htg)\s*dx\b/i],
 };
 function emCoilEvidence(pointNames) {
-  var out = { dx: false, stageHeat: false, dxHeat: false };
+  var out = { dx: false, stageHeat: false, dxHeat: false, waterCoil: false, coilTemp: false };
   for (var kind in EM_COIL_EVIDENCE_PATTERNS) {
     var pats = EM_COIL_EVIDENCE_PATTERNS[kind];
     for (var i = 0; i < pointNames.length && !out[kind]; i++) {
@@ -23677,9 +23681,9 @@ function emNaEvidence(equipRow, category, catKey, rawNames, coilEv) {
     var bpF = emBuildingPlants(equipRow);
     var noWaterCool = coilEv.dx || (bpF && !bpF.chw);
     var noWaterHeat = coilEv.stageHeat || (bpF && !bpF.hw);
-    if (noWaterCool && noWaterHeat) {
+    if (noWaterCool && noWaterHeat && !coilEv.waterCoil && !(coilEv.coilTemp && bpF && (bpF.hw || bpF.chw))) {
       why = 'no water coil (refrigerant or electric/gas coils, or no water plant)';
-      source = 'coilType';
+      source = 'noWaterCoil';
     }
   } else if ((category === 'hwp' || category === 'chwp') && emIsSecondaryPumpKey(category, catKey) && !emShowsSecondaryPump(rawNames)) {
     // A secondary pump point is not a gap on a plant whose points show no secondary pump (the default flag hasSecPump is only a guess). The
@@ -23695,10 +23699,11 @@ function emNaEvidence(equipRow, category, catKey, rawNames, coilEv) {
   return why ? { reason: why, source: source } : null;
 }
 // Point categories that a source of N/A below counts as satisfied for a sequence that needs them (emComputeSequenceReadiness).
-var EM_NA_SATISFIES_SEQUENCE = { coilType: true, noPlant: true, reheatType: true, damperEvidence: true };
+var EM_NA_SATISFIES_SEQUENCE = { coilType: true, noWaterCoil: true, noPlant: true, reheatType: true, damperEvidence: true };
 // A source of N/A below makes the sequence that needs the category N/A for the unit: a terminal with no heating device (or fed hot deck air)
-// has no reheat to control (round 7 R1). The other sources above only count the category as satisfied.
-var EM_NA_ENDS_SEQUENCE = { noHeat: true, hotDeck: true };
+// has no reheat to control (round 7 R1). A unit whose points show no water coil has no coil for freeze protection to protect (2026-12-07, H-10: the
+// Freeze Protection sequence is not counted for it). The other sources above only count the category as satisfied.
+var EM_NA_ENDS_SEQUENCE = { noHeat: true, hotDeck: true, noWaterCoil: true };
 
 function emSingleZoneStagePoints(pointNames) {
   var out = { cool: false, heat: false };
@@ -25461,7 +25466,7 @@ function emComputeSequenceReadiness(equipRow, complianceData) {
         presentCats: [],
         missingCats: [],
         keyCatsMissing: false,
-        naReason: _seqEndSrc === 'hotDeck' ? 'Not needed: this terminal shows hot deck air points and no heating device point' : 'Not needed: this terminal shows no heating device point to control',
+        naReason: _seqEndSrc === 'noWaterCoil' ? 'Not needed: the points of this unit show no water coil to protect' : _seqEndSrc === 'hotDeck' ? 'Not needed: this terminal shows hot deck air points and no heating device point' : 'Not needed: this terminal shows no heating device point to control',
       };
       continue;
     }

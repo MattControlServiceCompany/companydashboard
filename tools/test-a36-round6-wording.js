@@ -87,7 +87,7 @@ const RE = fs.readFileSync(path.join(ROOT, 'app', 'report-engine.js'), 'utf8');
         tmp.innerHTML = html;
         const rows = [...tmp.querySelectorAll('tr')].map((tr) => tr.textContent.replace(/\s+/g, ' ')).filter((t) => /Requires:/.test(t));
         out[k] = {
-          findings: c.model.findings.map((f) => ({ g: f.groupLabel, kind: f.kind, key: f.key, section: f.section, head: f.headline, impact: f.impact, observed: f.observed, foldedKeys: f.foldedKeys || [] })),
+          findings: c.model.findings.map((f) => ({ g: f.groupLabel, kind: f.kind, key: f.key, section: f.section, head: f.headline, issueShort: f.issueShort, impact: f.impact, observed: f.observed, foldedKeys: f.foldedKeys || [] })),
           rows: rows,
           text: tmp.textContent.replace(/\s+/g, ' '),
         };
@@ -99,7 +99,7 @@ const RE = fs.readFileSync(path.join(ROOT, 'app', 'report-engine.js'), 'utf8');
     const sz = scen.sz.findings;
     const cmd = sz.find((f) => f.kind === 'sensor' && f.key === 'sfSpeedCmd');
     ok(cmd && /no fan speed point/.test(cmd.head) && !/cannot run|variable frequency/.test(cmd.head), 'F2. single-zone point finding: the heading says the supply fan has no fan speed point (no effect claim): ' + (cmd && cmd.head));
-    ok(cmd && cmd.impact === 'Lets the system change the fan speed. The missing fan speed point is also needed by the supply air temperature reset sequence.', 'F2. single-zone point finding: plain Impact line, then the folded repeated cause (Matt 2026-11-25 6e4b6e04): ' + (cmd && cmd.impact));
+    ok(cmd && cmd.impact === '' && /Supply Air Temperature Reset/.test(cmd.issueShort || ''), 'F2. single-zone point finding folded under its sequence (Matt 2026-12-07 M-11): it takes the name of the sequence, no separate Impact line: ' + (cmd && cmd.impact + ' | ' + cmd.issueShort));
     ok(cmd && cmd.section === '5.18.4' && !/ASHRAE 36, Section/.test(cmd.observed), 'F3. the single-zone supply fan speed command finding keeps section 5.18.4 in the data and cites none in the text: ' + (cmd && cmd.section + ' | ' + cmd.observed));
     const sat = sz.find((f) => f.kind === 'seq' && f.key === 'ahu_sat_reset');
     // (Matt 2026-11-25 6e4b6e04) the sequence that repeats the cause of the drive is folded into its root: it has no row of its own and the root names it

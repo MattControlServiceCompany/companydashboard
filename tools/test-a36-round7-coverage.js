@@ -3,7 +3,7 @@
 //      the reheat sequence is N/A, no finding, no price row. A terminal fed hot deck air: reheat valve N/A, reheat sequence N/A.
 //      A terminal with a heating valve or a heat source keeps today's behavior. "Setpoint / Heating ..." points are not heating evidence.
 //   R2 an offline unit gets no sensor investigation rows and one offline-check line; an online unit with a bad reading keeps its row.
-//   R3 the Building Readiness note says the portfolio scores weight each building by its amount of equipment.
+//   R3 the Building Readiness note says each portfolio score is worked out from the totals of the counts in the table (M-23, 2026-12-07).
 //   R4 a hot water plant with no pump drive point gets a priced pump drive ($3,000 covering price + 5.0 h install labor) per plant unit, in every
 //      tier that programs the differential pressure reset; a plant with a drive status or speed point stays $0; the audit text says
 //      "Install a variable frequency drive on the hot water pump" exactly where the price is a drive.
@@ -141,12 +141,12 @@ const RE = fs.readFileSync(path.join(ROOT, 'app', 'report-engine.js'), 'utf8');
     });
 
     // ---- R3 ----
-    ok(/The portfolio scores weight each building by its amount of equipment, so they can differ a little from the totals of the counts in this table\./.test(RE), 'R3. the Building Readiness note is in the table footnote');
+    ok(/Each portfolio score is worked out from the totals of the counts in this table\./.test(RE), 'R3. the Building Readiness note is in the table footnote');
     const html = await page.evaluate(() => {
       const d = collectASHRAE36Data(900701, '2026-11-10', null);
       return generateASHRAE36AuditHTML(d, { cover: true, executive: true, costEstimate: true, building: true }).replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ');
     });
-    ok(/portfolio scores weight each building by its amount of equipment/.test(html), 'R3. the rendered audit prints the note');
+    ok(/Each portfolio score is worked out from the totals of the counts in this table/.test(html), 'R3. the rendered audit prints the note');
 
     // ---- R4 ----
     const pa = ['p1', 'p2'].map((n, i) => U('r4', 'Hot Water System A' + (i + 1)));

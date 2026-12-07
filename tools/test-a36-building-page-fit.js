@@ -103,7 +103,7 @@ vm.createContext(sb3);
 vm.runInContext(slice('function _a36GaugeSVG', '// A finding label in a sentence') .replace(/\/\/ A finding label[\s\S]*$/, ''), sb3);
 const rings3 = vm.runInContext('_a36ScoreRingsHtml', sb3);
 const html3 = rings3({ composite: 100, pointPct: 100, seqPct: null }, 72, () => 'green', false);
-ok((html3.match(/<svg /g) || []).length === 3 && /N\/A/.test(html3) && /Sequence Readiness/.test(html3), 'a missing score is an N/A ring with its label (3 rings)');
+ok((html3.match(/<svg /g) || []).length === 3 && /None apply/.test(html3) && /Sequence Readiness/.test(html3), 'a missing score is a None apply ring with its label (3 rings)');
 ok(rings3({ composite: null, pointPct: null, seqPct: null }, 72, () => 'green', false) === '', 'no score at all: no ring row');
 
 // (Matt 2026-11-19) One bullet for the missing points of the same units; repeated-cause lines are left out; other opportunities stay.

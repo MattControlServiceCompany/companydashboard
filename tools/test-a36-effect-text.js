@@ -65,7 +65,7 @@ const { launchBrowser } = require(path.join(ROOT, 'tools', 'launch-browser.js'))
     ok(r.keys.length > 0 && r.keys.every((k) => k[2]), 'every opportunity of the model has an effect phrase');
     ok(r.keys.filter((k) => k[0] === 'seq').every((k) => k[2] === 'Control sequence'), 'a sequence names its kind: ' + JSON.stringify(r.keys.filter((k) => k[0] === 'seq').map((k) => k[2])));
     ok(r.keys.filter((k) => k[0] === 'sensor').every((k) => k[2] === 'Missing point'), 'a missing point states the fact: ' + JSON.stringify(r.keys.filter((k) => k[0] === 'sensor').map((k) => k[2])));
-    ok(r.keys.filter((k) => k[4] && k[0] === 'sensor').every((k) => /^Required for /.test(k[4])), 'an Impact line states only what the point is required for: ' + JSON.stringify(r.keys.filter((k) => k[4] && k[0] === 'sensor' && !/^Required for /.test(k[4])).map((k) => k[4])));
+    ok(r.keys.filter((k) => k[4] && k[0] === 'sensor').every((k) => /^This point is required for /.test(k[4])), 'an Impact line states only what the point is required for: ' + JSON.stringify(r.keys.filter((k) => k[4] && k[0] === 'sensor' && !/^This point is required for /.test(k[4])).map((k) => k[4])));
     const eff = (kind, key) => r.keys.filter((k) => k[0] === kind && (key === null || k[1] === key)).map((k) => k[2]);
     ok(eff('building', 'powerMeter').join() === 'Missing meter', 'the power meter: ' + eff('building', 'powerMeter').join());
     ok(eff('sensor', null).length > 0, 'a missing point opportunity exists in the synthetic project: ' + JSON.stringify(eff('sensor', null)));
