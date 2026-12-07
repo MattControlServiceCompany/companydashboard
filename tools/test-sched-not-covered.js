@@ -28,17 +28,17 @@ const view = (extra) => SA.todoView(Object.assign({}, inp, { from: '2026-11-15',
 const v = view();
 // the named schedule sits in a group that does not run the rooms: it does not cover the event, so the event is a to-do (one decision)
 assert.strictEqual(v.todo.length, 2, 'two to-dos in the week: the game and the event named like a schedule of another group');
-assert(v.todo.every((r) => r.head && r.doThis && r.why), 'each row has when/what, Do this and Why');
-const cheer = v.todo.filter((r) => /Cheer Practice Team/.test(r.head))[0];
+assert(v.todo.every((r) => r.items.length && r.items.every((x) => x.name && x.when) && r.doThis && r.why), 'each row has the event name and time, Do this and Why');
+const cheer = v.todo.filter((r) => /Cheer Practice Team/.test(r.items[0].name))[0];
 assert(/which does not run this room|which does not run this space/.test(cheer.why), 'why names the schedule of that name in the other group: ' + cheer.why);
 assert(/in group Other/.test(cheer.why), cheer.why);
 assert.strictEqual(cheer.doThis, 'Do this: in WebCTRL, group Gyms, add a one-day schedule Sat Nov 21, 4:00–7:00 PM.');
 // only the period: the 2027 concert is not a row; it is one count
 assert.strictEqual(v.later.count, 1, 'one later event');
 assert.strictEqual(v.later.from, '2027-03-05');
-assert(!v.todo.some((r) => /Concert/.test(r.head)), 'a far-future event is not a row');
+assert(!v.todo.some((r) => /Concert/.test(r.items[0].name)), 'a far-future event is not a row');
 // a past event is not a row
-assert(!v.todo.some((r) => /Old game/.test(r.head)));
+assert(!v.todo.some((r) => /Old game/.test(r.items[0].name)));
 // Done: a Done line leaves the to-do rows and is listed as done
 const first = v.todo[0];
 const done = view({ stored: { actions: { [first.id]: { id: first.id, date: '2026-11-20', text: 'x', status: 'done', doneAt: '2026-11-15T13:00:00Z', doneBy: 't' } } } });

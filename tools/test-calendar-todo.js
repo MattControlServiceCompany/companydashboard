@@ -55,27 +55,29 @@ const BANNED = /BAS cop(y|ies)|Least covered|Probably covered|check the group|an
 t('week of Nov 16: the awards row with day, time, group and reason; later events are one count', () => {
   const { v } = periodOf('week', '2026-11-16', '2026-11-16');
   assert.strictEqual(v.todo.length, 2, 'the awards event and the weekly Club');
-  const r = v.todo.filter((x) => /Awards/.test(x.head))[0];
-  assert.strictEqual(r.head, 'Mon Nov 16, 6:30–8:00 PM: Awards Night in TS Commons');
+  const r = v.todo.filter((x) => /Awards/.test(x.items[0].name))[0];
+  assert.deepStrictEqual(r.items, [{ name: 'Awards Night- TS Commons', when: 'Monday, November 16⋅6:30 – 8:00pm', place: 'TS Commons' }], 'the name is the feed text, the time is Google Calendar form');
+  assert.strictEqual(r.more, '');
   assert.strictEqual(r.doThis, 'Do this: in WebCTRL, group Area F, add a one-day schedule Mon Nov 16, 6:30–8:00 PM.');
   assert(/TS Commons is run by rooms F101A–F102C \(6 rooms, group Area F\)\. The schedule ends 4:00 PM; the event ends 8:00 PM \(90 min uncovered\)\./.test(r.why), r.why);
   assert(/A schedule with this event's name is in group Gyms, which does not run these rooms\./.test(r.why), r.why);
   assert.deepStrictEqual(v.later, { count: 2, from: '2026-11-23' }, 'the banquet and the spring show; the other Club dates are in the weekly row');
-  assert(!v.todo.some((x) => /Banquet|Spring Show/.test(x.head)), 'no later event in the rows');
+  assert(!v.todo.some((x) => /Banquet|Spring Show/.test(x.items[0].name)), 'no later event in the rows');
 });
 
 t('week of Nov 23: the banquet and the weekly Club, not the Nov 16 item', () => {
   const { v } = periodOf('week', '2026-11-23');
-  assert(v.todo.some((x) => /Banquet/.test(x.head)));
-  assert(!v.todo.some((x) => /Awards Night/.test(x.head)));
+  assert(v.todo.some((x) => /Banquet/.test(x.items[0].name)));
+  assert(!v.todo.some((x) => /Awards Night/.test(x.items[0].name)));
 });
 
 t('a weekly repeat is one row with its date count', () => {
   const { v } = periodOf('week', '2026-11-16', '2026-11-16');
-  const club = v.todo.filter((x) => /Club/.test(x.head));
+  const club = v.todo.filter((x) => /Club/.test(x.items[0].name));
   assert.strictEqual(club.length, 1);
   assert.strictEqual(club[0].count, 4);
-  assert(/^Every Thu, 6:00–8:00 PM: Club in TS Commons$/.test(club[0].head), club[0].head);
+  assert.deepStrictEqual(club[0].items.map((x) => x.name + ' | ' + x.when), ['Club- TS Commons | Thursday, November 19⋅6:00 – 8:00pm', 'Club- TS Commons | Thursday, November 26⋅6:00 – 8:00pm', 'Club- TS Commons | Thursday, December 3⋅6:00 – 8:00pm']);
+  assert.strictEqual(club[0].more, 'and 1 more event');
   assert(/a weekly schedule on Thu, 6:00–8:00 PM \(4 dates, Nov 19 – Dec 10\)/.test(club[0].doThis), club[0].doThis);
 });
 
@@ -100,7 +102,7 @@ t('badge and list agree for every event of the week', () => {
     const badgeSaysNot = /^Not covered/.test(c.label) && !c.covered;
     assert.strictEqual(!!inRows[id], badgeSaysNot, id + ': badge "' + c.label + '" and the to-do list disagree');
     assert.strictEqual(c.state === 'todo', badgeSaysNot);
-    if (c.state === 'covered') assert(v.covered.some((x) => x.title === row[0].replace(/-\s*TS Commons$/, '').trim()), 'a covered event is in the covered list');
+    if (c.state === 'covered') assert(v.covered.some((x) => x.title === row[0]), 'a covered event is in the covered list');
   });
   assert.strictEqual(rows.length, 3);
 });

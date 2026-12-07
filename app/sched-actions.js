@@ -101,6 +101,13 @@
     return 'Later: ' + plural(tv.later.count, 'event', 'events') + ' from ' + CalendarDiff.dayLabel(tv.later.from).replace(',', '') + '; ' + (tv.later.count === 1 ? 'it shows' : 'they show') + ' when you open ' + (tv.later.count === 1 ? 'its week.' : 'their week.');
   }
 
+  // The events of a to-do line as Google Calendar shows them: the name exactly as in the feed (bold), then its date and time, then its place.
+  function eventCell(n) {
+    return n.items.map(function (x) {
+      return '<div class="sact-ev"><b>' + esc(x.name) + '</b><div class="pcal-chg">' + esc(x.when) + (x.place ? '<br>' + esc(x.place) : '') + '</div></div>';
+    }).join('') + (n.more ? '<div class="pcal-chg">' + esc(n.more) + '</div>' : '');
+  }
+
   function render(pid) {
     var host = document.getElementById('sact-panel-' + pid);
     if (!host) return;
@@ -138,7 +145,7 @@
           [['Event', '28%'], ['What to do in WebCTRL', '28%'], ['Why', '34%'], ['', '10%']],
           tv.todo.map(function (n, i) {
             return [
-              '<b>' + esc(n.head) + '</b>' + note(n),
+              eventCell(n) + note(n),
               esc(n.doThis),
               esc(n.why),
               '<button class="btn btn-em btn-sm" onclick="sactSet(' + pid + ',' + i + ",'done')\">Done</button>",
@@ -152,7 +159,7 @@
           [['Event', '40%'], ['What was marked done', '36%'], ['', '24%']],
           tv.done.map(function (n, i) {
             return [
-              '<b>' + esc(n.head) + '</b>' + note(n),
+              eventCell(n) + note(n),
               esc('Done by ' + (n.doneBy || 'someone') + ', ' + CalendarDiff.calendarDay(n.doneAt, inp.tz) + '. It opens again if the next import still shows it not covered.'),
               '<button class="btn btn-ghost btn-sm" onclick="sactSet(' + pid + ',' + i + ",'open','done')\">Open again</button>",
             ];
@@ -252,7 +259,7 @@
       ? '<ul style="margin:8px 0 0;padding-left:18px;font-size:13px;line-height:1.5">' +
         shown
           .map(function (n) {
-            return '<li class="sact-dash-line"><b>' + esc(n.head) + '</b> <span>' + esc(n.doThis) + '</span></li>';
+            return '<li class="sact-dash-line">' + eventCell(n) + ' <span>' + esc(n.doThis) + '</span></li>';
           })
           .join('') +
         '</ul>' +

@@ -169,7 +169,6 @@
   // --- what to show on the District Calendar tab ------------------------------
   // The ONE place that decides which events a view shows and which badge each carries.
   // Badges come only from the last history record (made by diffSnapshots + historyRecord).
-  var SPAN = '\u2013';
   var ARROW = '\u2192';
   function addDays(ymd, n) {
     var a = ymd.split('-');
@@ -178,14 +177,88 @@
   function isAllDay(row) {
     return !!row[3] || DATE_ONLY.test(row[1] || '');
   }
-  function clock(iso, tz) {
-    return new Date(iso).toLocaleTimeString('en-US', { timeZone: tz, hour: 'numeric', minute: '2-digit' });
+  // --- Google Calendar text -----------------------------------------------------------------------
+  // The ONE formatter of an event's date and time, in the form Google Calendar copies it (Matt 2026-12-07):
+  //   timed, one day      'Monday, December 7\u22C57:00 \u2013 9:00pm'  (dot U+22C5; the start drops am/pm when both ends share it;
+  //                       '10:30am \u2013 12:15pm' when they differ; always h:mm; a start with no end shows '7:00pm')
+  //   all day, one day    'Monday, December 7'
+  //   all day, many days  'December 7 \u2013 9, 2026' ; 'December 30 \u2013 January 2, 2026' ; 'December 30, 2026 \u2013 January 2, 2027'
+  //   timed across days   'Monday, December 7\u22C57:00pm \u2013 Tuesday, December 8\u22C59:00am'
+  // An end at exactly midnight of the next day counts as the same day ('7:00pm \u2013 12:00am'). All times are in the calendar time zone tz.
+  // The year is added only when it is not the year of 'today' (YYYY-MM-DD, default: now in tz).
+  // Display only: nothing here is stored. Every view that shows an event's time calls googleWhen (or googleClock / googleInstant).
+  var DOT = '\u22C5';
+  var _gz = {};
+  function zoneParts(iso, tz) {
+    var f = (_gz[tz] = _gz[tz] || new Intl.DateTimeFormat('en-US', { timeZone: tz, hourCycle: 'h23', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' }));
+    var o = {};
+    f.formatToParts(new Date(iso)).forEach(function (x) { o[x.type] = x.value; });
+    return { ymd: o.year + '-' + o.month + '-' + o.day, h: Number(o.hour) % 24, m: Number(o.minute) };
   }
-  // '3:15 PM - 4:00 PM', '3:15 PM' (no end) or 'All day'.
-  function timeText(row, tz) {
-    if (!row[1]) return '';
+  function ampm(p) {
+    return { n: (p.h % 12 || 12) + ':' + String(p.m).padStart(2, '0'), ap: p.h < 12 ? 'am' : 'pm' };
+  }
+  function utcDate(ymd) {
+    var a = ymd.split('-');
+    return new Date(Date.UTC(Number(a[0]), Number(a[1]) - 1, Number(a[2])));
+  }
+  // 'Monday, December 7' (with ', 2027' when the year is not the year of today)
+  function googleDay(ymd, today) {
+    var o = { timeZone: 'UTC', weekday: 'long', month: 'long', day: 'numeric' };
+    if (ymd.slice(0, 4) !== today.slice(0, 4)) o.year = 'numeric';
+    return utcDate(ymd).toLocaleDateString('en-US', o);
+  }
+  function monthDay(ymd, withYear) {
+    var o = { timeZone: 'UTC', month: 'long', day: 'numeric' };
+    if (withYear) o.year = 'numeric';
+    return utcDate(ymd).toLocaleDateString('en-US', o);
+  }
+  function todayIn(tz, today) {
+    return today || calendarDay(new Date().toISOString(), tz);
+  }
+  function googleWhen(row, tz, today) {
+    if (!row || !row[1]) return '';
+    var t = todayIn(tz, today);
+    if (isAllDay(row)) {
+      var first = calendarDay(row[1], tz);
+      var last = allDayLastDay(row[1], row[2], tz);
+      if (last <= first) return googleDay(first, t);
+      if (first.slice(0, 4) !== last.slice(0, 4)) return monthDay(first, true) + ' \u2013 ' + monthDay(last, true);
+      if (first.slice(0, 7) === last.slice(0, 7)) return monthDay(first, false) + ' \u2013 ' + Number(last.slice(8, 10)) + ', ' + first.slice(0, 4);
+      return monthDay(first, false) + ' \u2013 ' + monthDay(last, false) + ', ' + first.slice(0, 4);
+    }
+    var s = zoneParts(row[1], tz);
+    var sc = ampm(s);
+    if (!row[2] || row[2] <= row[1]) return googleDay(s.ymd, t) + DOT + sc.n + sc.ap;
+    var e = zoneParts(row[2], tz);
+    var ec = ampm(e);
+    var midnightEnd = e.h === 0 && e.m === 0 && e.ymd === addDays(s.ymd, 1);
+    if (e.ymd === s.ymd || midnightEnd) {
+      return googleDay(s.ymd, t) + DOT + (sc.ap === ec.ap ? sc.n : sc.n + sc.ap) + ' \u2013 ' + ec.n + ec.ap;
+    }
+    return googleDay(s.ymd, t) + DOT + sc.n + sc.ap + ' \u2013 ' + googleDay(e.ymd, t) + DOT + ec.n + ec.ap;
+  }
+  // The time part only ('7:00 \u2013 9:00pm'), for a line that already names the day. 'All day' for an all-day event.
+  // A timed event across days has no short form: it gives the whole googleWhen text.
+  function googleClock(row, tz, today) {
+    if (!row || !row[1]) return '';
     if (isAllDay(row)) return 'All day';
-    return clock(row[1], tz) + (row[2] ? ' ' + SPAN + ' ' + clock(row[2], tz) : '');
+    var w = googleWhen(row, tz, today);
+    var parts = w.split(DOT);
+    return parts.length === 2 ? parts[1] : w;
+  }
+  // One stored time as Google writes it: 'Monday, December 7\u22C57:00pm' ; a date-only value: 'Monday, December 7'.
+  function googleInstant(iso, tz, today) {
+    if (!iso) return '';
+    var t = todayIn(tz, today);
+    if (DATE_ONLY.test(iso)) return googleDay(iso, t);
+    var p = zoneParts(iso, tz);
+    var c = ampm(p);
+    return googleDay(p.ymd, t) + DOT + c.n + c.ap;
+  }
+  // 'All day', or the time part of the Google text, or '' when there is no start. Used by the 'Time a -> b' lines of a changed event.
+  function timeText(row, tz) {
+    return googleClock(row, tz);
   }
   function dayLabel(ymd) {
     var a = ymd.split('-');
@@ -200,7 +273,7 @@
       if (fields[f]) oldRow[i] = fields[f][0];
     });
     if (fields.start && oldRow[1] && newRow[1] && calendarDay(oldRow[1], tz) !== calendarDay(newRow[1], tz)) {
-      out.push('Date ' + dayLabel(calendarDay(oldRow[1], tz)) + ' ' + ARROW + ' ' + dayLabel(calendarDay(newRow[1], tz)));
+      out.push('Date ' + googleDay(calendarDay(oldRow[1], tz), todayIn(tz)) + ' ' + ARROW + ' ' + googleDay(calendarDay(newRow[1], tz), todayIn(tz)));
     }
     if (fields.start || fields.end || fields.allDay) {
       var o = timeText(oldRow, tz);
@@ -402,6 +475,10 @@
     shiftAnchor: shiftAnchor,
     markLabel: markLabel,
     timeText: timeText,
+    googleWhen: googleWhen,
+    googleClock: googleClock,
+    googleInstant: googleInstant,
+    googleDay: googleDay,
     dayLabel: dayLabel,
     changeLines: changeLines,
     addDays: addDays,

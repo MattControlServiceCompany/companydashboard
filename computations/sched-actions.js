@@ -495,20 +495,17 @@
   }
 
   // --- the To do card: what to do in WebCTRL in the shown period ------------------------------
-  // The event name without the place the title ends with ('LHS Cross Country Awards- LHS Commons' -> 'LHS Cross Country Awards').
-  function eventName(row) {
-    var p = CD.eventPlace({ title: row[0], location: row[4] });
-    if (!p.fromTitle) return row[0];
-    var i = String(row[0]).lastIndexOf(p.text);
-    var t = i > 0 ? String(row[0]).slice(0, i).replace(/[\s@-]+$/, '').trim() : '';
-    return t || row[0];
-  }
+  // The event name is the feed's SUMMARY exactly (row[0]); its date and time are CD.googleWhen. Nothing is trimmed or joined to them.
+  // How many events one to-do line lists before 'and N more'.
+  var ITEMS_SHOWN = 3;
   function monthDay(ymd) {
     return dayText(ymd).split(' ').slice(1).join(' ');
   }
   // One to-do line (a periodNeeds line n) as plain words for the shown period [o.from, o.to].
-  //   { id, head, doThis, why, count, dates, eventIds }
-  //   head  'Mon Nov 16, 6:30-8:00 PM: LHS Cross Country Awards in LHS Commons'
+  //   { id, items, more, doThis, why, count, dates, eventIds }
+  //   items  the events of the line, earliest first, at most 3: { name, when, place }. name = the feed SUMMARY exactly
+  //          ('LHS Cross Country Awards- LHS Commons'); when = CD.googleWhen ('Monday, November 16\u22C56:30 \u2013 8:00pm'); place = the BAS space.
+  //   more   '' or 'and N more events' (events of the line not in items)
   //   doThis  'Do this: in WebCTRL, group HS NewArea F, add a one-day schedule Mon Nov 16, 6:30-8:00 PM.'
   //   why     the words of BC.describe for the events (rooms, group, where the schedule ends, a schedule of that name in another group).
   // A weekday that repeats 3 or more times is ONE row with its date count.
@@ -527,33 +524,38 @@
       var c = BC.describe(BC.coverageOf(row, ctx), ctx);
       events.push({ id: id, row: row, c: c, date: d });
     });
-    var names = uniq(events.map(function (e) { return eventName(e.row); }));
-    var spaces = uniq(events.map(function (e) { return e.c.space; }).filter(Boolean));
+    events.sort(function (x, y) { return x.row[1] < y.row[1] ? -1 : x.row[1] > y.row[1] ? 1 : 0; });
+    var seenItem = {};
+    var itemList = [];
+    events.forEach(function (e) {
+      var item = { name: e.row[0], when: CD.googleWhen(e.row, o.tz, o.today), place: e.c.space || '' };
+      var k = item.name + '|' + item.when;
+      if (seenItem[k]) return;
+      seenItem[k] = 1;
+      itemList.push(item);
+    });
     var times = BC.spansRange(a.spans);
-    var when;
     var doWhen;
     if (repIn) {
       var wd = rep.weekdays.join('/');
       var span = monthDay(rep.dates[0]) + ' – ' + monthDay(rep.dates[rep.dates.length - 1]);
-      when = 'Every ' + wd + ', ' + times;
       doWhen = 'a weekly schedule on ' + wd + ', ' + times + ' (' + rep.dates.length + ' dates, ' + span + ')';
       var more = rep.rest.filter(inPeriod);
       if (more.length) doWhen += ', and one-day schedules on ' + and(more.map(dayText)) + ', ' + times;
     } else if (shownDates.length === 1) {
-      when = dayText(shownDates[0]) + ', ' + times;
       doWhen = 'a one-day schedule ' + dayText(shownDates[0]) + ', ' + times;
     } else {
-      when = shownDates.map(dayText).join(', ') + ', ' + times;
       doWhen = 'one-day schedules on ' + and(shownDates.map(dayText)) + ', ' + times;
     }
-    var head = when + ': ' + (names.length > 3 ? names.slice(0, 3).join(', ') + ' and ' + (names.length - 3) + ' more' : and(names)) + (spaces.length ? ' in ' + (spaces.length > 3 ? spaces.slice(0, 3).join(', ') + ' and ' + (spaces.length - 3) + ' more' : and(spaces)) : '');
+    var more = itemList.length > ITEMS_SHOWN ? 'and ' + (itemList.length - ITEMS_SHOWN) + ' more ' + (itemList.length - ITEMS_SHOWN === 1 ? 'event' : 'events') : '';
     var base = a.group ? 'in WebCTRL, group ' + a.group : 'in WebCTRL, for ' + a.unit;
     var act = n.activate ? ' Or turn on the saved schedule ' + n.activate.name + ' in group ' + n.activate.group + ' (select ' + n.activate.days + ').' : '';
     var whys = uniq(events.map(function (e) { return e.c.why; }).filter(Boolean));
     var why = whys.slice(0, 2).join(' ') + (whys.length > 2 ? ' ' + (whys.length - 2) + ' more places are checked the same way.' : '');
     return {
       id: n.id,
-      head: head,
+      items: itemList.slice(0, ITEMS_SHOWN),
+      more: more,
       doThis: 'Do this: ' + base + ', add ' + doWhen + '.' + act,
       why: why ? 'Why: ' + why : '',
       count: shownDates.length,
@@ -588,7 +590,7 @@
       if (!row || !row[1]) return;
       var c = BC.describe(BC.coverageOf(row, ctx), ctx);
       if (c.state !== 'covered' && c.state !== 'edited') return;
-      out.covered.push({ date: c.date, from: c.fromMin, when: dayText(c.date) + ', ' + BC.timeRange(c.fromMin, c.toMin), title: eventName(row), reason: c.hover });
+      out.covered.push({ date: c.date, from: c.fromMin, when: CD.googleWhen(row, o.tz, o.today), title: row[0], reason: c.hover });
     });
     out.covered.sort(function (a, b) { return a.date < b.date ? -1 : a.date > b.date ? 1 : a.from - b.from || (a.title < b.title ? -1 : a.title > b.title ? 1 : 0); });
     pv.opportunities.forEach(function (op) {

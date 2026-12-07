@@ -35,7 +35,7 @@ let v = D.listView(base);
 eq(v.items.map((i) => i.key), ['f', 'g', 'b', 'd', 'c'], 'range of 14 days from today: today forward, canceled in its slot, no past, no far dates');
 eq(v.counts, { new: 1, changed: 2, canceled: 1 }, 'counts in the next 14 days (h is outside)');
 eq(v.items.map((i) => i.status), ['changed', 'new', 'changed', 'canceled', ''], 'badges per event');
-eq(v.items[2].lines, ['Time 3:15 PM \u2013 4:30 PM \u2192 4:00 PM \u2013 5:00 PM', 'Location BES Gym \u2192 LHS Main Gym'], 'changed event lines (time, location)');
+eq(v.items[2].lines, ['Time 3:15 \u2013 4:30pm \u2192 4:00 \u2013 5:00pm', 'Location BES Gym \u2192 LHS Main Gym'], 'changed event lines (time, location)');
 eq(v.items[0].lines, ['Location Office \u2192 Annex'], 'location only change');
 eq(D.timeText(cur.events.c, TZ), 'All day', 'all-day text');
 eq(D.dayLabel(T), 'Thu, Oct 29', 'day header');

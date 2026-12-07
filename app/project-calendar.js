@@ -62,11 +62,6 @@
   }
 
   // --- date text ---------------------------------------------------------------
-  var _fmtCache = {};
-  function fmt(tz, key, opts) {
-    var id = tz + '|' + key;
-    return (_fmtCache[id] = _fmtCache[id] || new Intl.DateTimeFormat('en-US', Object.assign({ timeZone: tz }, opts)));
-  }
   function dayKey(iso, tz) {
     return CalendarDiff.calendarDay(iso, tz);
   }
@@ -74,22 +69,6 @@
   function dayText(ymd) {
     var a = ymd.split('-');
     return new Date(Number(a[0]), Number(a[1]) - 1, Number(a[2])).toLocaleDateString('en-US', { year: 'numeric', month: 'short', day: 'numeric' });
-  }
-  function when(iso, allDay, tz, endIso) {
-    if (!iso) return '';
-    if (allDay) {
-      var first = dayKey(iso, tz);
-      var last = CalendarDiff.allDayLastDay(iso, endIso, tz);
-      return dayText(first) + (last > first ? ' to ' + dayText(last) : '') + ' (all day)';
-    }
-    var d = new Date(iso);
-    return fmt(tz, 'dt', {
-      year: 'numeric',
-      month: 'short',
-      day: 'numeric',
-      hour: 'numeric',
-      minute: '2-digit',
-    }).format(d);
   }
   // Sync time without the current year. Single formatter for the sync lines.
   function stampShort(iso) {
@@ -105,7 +84,7 @@
     });
   }
   function fieldValue(name, v, tz) {
-    if (name === 'start' || name === 'end') return v ? when(v, false, tz) : 'none';
+    if (name === 'start' || name === 'end') return v ? CalendarDiff.googleInstant(v, tz) : 'none';
     if (name === 'allDay') return v ? 'yes' : 'no';
     return v === '' || v == null ? 'none' : String(v);
   }
@@ -185,7 +164,7 @@
 
   function listRows(items, tz) {
     return items.map(function (x) {
-      return [_escHtml(when(x.start, false, tz)), _escHtml(x.title)];
+      return [_escHtml(CalendarDiff.googleWhen(x.row || [x.title, x.start, '', 0, ''], tz)), _escHtml(x.title)];
     });
   }
   function changeTables(rec, tz) {
@@ -412,22 +391,17 @@
         }
         var pl = CalendarDiff.eventPlace({ title: e.row[0], location: e.row[4] });
         var place = pl.fromTitle ? '<span title="Taken from the event title">' + _escHtml(pl.text) + '</span>' : _escHtml(pl.text);
-        var multi = '';
-        if (e.row[3] || /^\d{4}-\d{2}-\d{2}$/.test(e.row[1])) {
-          var lastD = CalendarDiff.allDayLastDay(e.row[1], e.row[2], tz);
-          if (lastD > dayKey(e.row[1], tz)) multi = ' (through ' + dayText(lastD) + ')';
-        }
         var what =
           '<span class="pcal-ev">' + _escHtml(e.row[0]) + '</span> ' + badge(e.status, e.lines) +
           (e.lines.length ? '<div class="pcal-chg">' + e.lines.map(_escHtml).join('<br>') + '</div>' : '');
         var tip = e.lines.length ? ' title="' + _escHtml(e.lines.join('; ')) + '"' : '';
         body +=
           '<tr class="pcal-r' + (e.status === 'canceled' ? ' pcal-gone' : '') + '"' + tip + '><td>' +
-          _escHtml(CalendarDiff.timeText(e.row, tz) + multi) +
+          _escHtml(CalendarDiff.googleWhen(e.row, tz, today)) +
           '</td><td>' + what + '</td><td>' + place + '</td><td>' + basCell(e.row, e.status, basCtx) + '</td></tr>';
       });
       tbl = shown.length
-        ? '<div class="pcal-outer"><table class="pcal-tbl pcal-ev-tbl"><colgroup><col style="width:19%"><col style="width:35%"><col style="width:22%"><col style="width:24%"></colgroup>' +
+        ? '<div class="pcal-outer"><table class="pcal-tbl pcal-ev-tbl"><colgroup><col style="width:24%"><col style="width:34%"><col style="width:20%"><col style="width:22%"></colgroup>' +
           '<thead><tr><th>Time</th><th>Event</th><th>Location</th><th title="Whether the BAS schedule is on for the whole event">BAS</th></tr></thead><tbody>' + body + '</tbody></table></div>'
         : '<div style="font-size:12px;margin-top:8px">' +
           (s.changesOnly ? 'No new, moved or canceled events in this ' + per.view + '.' : q ? 'No events found.' : 'No events in this ' + per.view + '.') + '</div>';
