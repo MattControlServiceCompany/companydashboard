@@ -2508,6 +2508,13 @@ async function siteResetAllMeterTableSettings() {
    site-ui.js delegates to this array and should NOT maintain its own copy.
 */
 var RELEASE_NOTES = [
+  { v: 'v2026.12.07.418', date: '2026-12-07', title: 'More section tests; saves change only what you edit',
+    items: [ { type: 'fixed', text: 'Utility Data: Clear Bills on a meter in a contracted project keeps its frozen contract baseline. Before, it erased the baseline record.' },
+             { type: 'fixed', text: 'Utility Data: a Therms edit in the bill detail panel now changes the usage the site uses. Before, the edit was stored but not used.' },
+             { type: 'fixed', text: 'Utility Data: Edit Billing Period shows the stored therms of a gas bill that has no CCF value (the usage box was blank).' },
+             { type: 'fixed', text: 'Utility Data: a Save with no change in Edit Billing Period, the bill detail panel or a value correction writes nothing and adds no audit row. The audit log shows Corrected for corrections.' },
+             { type: 'fixed', text: 'Project Settings: the Actual Bill Days period button saves again, and the escalation set on the Settings tab reaches Building Performance.' },
+             { type: 'fixed', text: 'The Clear History confirm opens on top of the history dialog.' } ] },
   { v: 'v2026.12.06.417', date: '2026-12-06', title: 'Section tests; frozen contract baselines keep their months',
     items: [ { type: 'fixed', text: 'Utility Data: the baseline months of a meter in a contracted project with a frozen baseline cannot change any more (month list, Save, Apply to All Meters). Before, a month change replaced the frozen first version and its history without a question. To change a frozen baseline, use Update baseline.' },
              { type: 'fixed', text: 'Utility Data: the Building Performance button shows its results table (it opened empty).' },
