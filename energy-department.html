@@ -15158,18 +15158,74 @@
               type="hidden"
               id="mp-email"
             />
-            <!-- Client Contacts moved to building level; hidden inputs for data compat -->
-            <div id="mp-contacts-list" class="cc-list" style="display: none"></div>
-            <div class="cc-add-row" id="mp-cc-add-row" style="display: none">
-              <select class="fs" id="cc-title">
-                <option></option>
-              </select>
-              <input class="fi" id="cc-first" /><input class="fi" id="cc-last" />
-              <input class="fi" id="cc-phone" /><input class="fi" id="cc-email" type="email" />
+            <div class="modal-sect">Client Contacts</div>
+            <div id="mp-contacts-list" class="cc-list"></div>
+            <div class="cc-add-row" id="mp-cc-add-row">
+              <div class="fg cc-add-full" style="margin: 0">
+                <div
+                  style="
+                    font-size: 11px;
+                    font-weight: 700;
+                    color: var(--text2);
+                    text-transform: uppercase;
+                    letter-spacing: 0.5px;
+                    margin-bottom: 8px;
+                  "
+                  id="cc-add-label"
+                >
+                  Add Contact
+                </div>
+              </div>
+              <div class="fg" style="margin: 0">
+                <label class="fl" style="margin-bottom: 4px">Title</label>
+                <select class="fs" id="cc-title">
+                  <option value="">— Select Title —</option>
+                  <option>Owner</option>
+                  <option>Facilities Director</option>
+                  <option>Facilities Manager</option>
+                  <option>Energy Manager</option>
+                  <option>Project Manager</option>
+                  <option>Engineer</option>
+                  <option>Maintenance Supervisor</option>
+                  <option>Operations Manager</option>
+                  <option>Procurement Officer</option>
+                  <option>Financial Officer</option>
+                  <option>IT Director</option>
+                  <option>Executive Director</option>
+                  <option>Superintendent</option>
+                  <option>Other</option>
+                </select>
+              </div>
+              <div style="display: flex; gap: 6px">
+                <div class="fg" style="margin: 0; flex: 1">
+                  <label class="fl" style="margin-bottom: 4px">First Name</label
+                  ><input class="fi" id="cc-first" placeholder="First" />
+                </div>
+                <div class="fg" style="margin: 0; flex: 1">
+                  <label class="fl" style="margin-bottom: 4px">Last Name</label
+                  ><input class="fi" id="cc-last" placeholder="Last" />
+                </div>
+              </div>
+              <div class="fg" style="margin: 0">
+                <label class="fl" style="margin-bottom: 4px">Phone</label
+                ><input class="fi" id="cc-phone" placeholder="Phone" />
+              </div>
+              <div class="fg" style="margin: 0">
+                <label class="fl" style="margin-bottom: 4px">Email</label
+                ><input class="fi" id="cc-email" type="email" placeholder="Email" />
+              </div>
+              <div class="cc-add-actions">
+                <button
+                  class="btn btn-ghost btn-sm"
+                  id="cc-cancel-edit-btn"
+                  style="display: none"
+                  onclick="cancelEditContact()"
+                >
+                  Cancel
+                </button>
+                <button class="btn btn-em btn-sm" id="cc-save-btn" onclick="saveContactRow()">+ Add Contact</button>
+              </div>
               <input type="hidden" id="cc-edit-idx" value="" />
-              <div id="cc-add-label"></div>
-              <button id="cc-cancel-edit-btn" style="display: none"></button>
-              <button id="cc-save-btn" style="display: none"></button>
             </div>
             <div class="modal-sect">Financials &amp; Schedule</div>
             <div class="f2">

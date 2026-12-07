@@ -15819,18 +15819,15 @@ function renderModalContacts() {
       return `<div class="cc-row${isEditing ? ' cc-row-editing' : ''}" id="ccrow-${ct.id}">
             <div class="cc-order-btns">
               <button class="cc-order-btn" onclick="moveContact(${i},-1)" ${i === 0 ? 'disabled' : ''} title="Move up">▲</button>
-              <button class="cc-order-btn" onclick="moveContact(${i},-1)" ${i === 0 ? 'disabled' : ''} title="Move up">▲</button>
               <button class="cc-order-btn" onclick="moveContact(${i},1)"  ${i === _modalContacts.length - 1 ? 'disabled' : ''} title="Move down">▼</button>
             </div>
             <div class="cc-field">
-              <div style="font-weight:600;font-size:12px;margin-bottom:2px">${ct.first || ''} ${ct.last || ''}</div>
-              ${ct.title ? `<span class="cc-title-badge">${ct.title}</span>` : ''}
+              <div style="font-weight:600;font-size:12px;margin-bottom:2px">${_escHtml(ct.first || '')} ${_escHtml(ct.last || '')}</div>
+              ${ct.title ? `<span class="cc-title-badge">${_escHtml(ct.title)}</span>` : ''}
             </div>
-            <div class="cc-field" style="font-size:11px">${ct.phone || '<span style="color:var(--text3)">—</span>'}</div>
-            <div class="cc-field" style="font-size:11px;word-break:break-all">${ct.email || '<span style="color:var(--text3)">—</span>'}</div>
+            <div class="cc-field" style="font-size:11px">${_escHtml(ct.phone) || '<span style="color:var(--text3)">—</span>'}</div>
+            <div class="cc-field" style="font-size:11px;word-break:break-all">${_escHtml(ct.email) || '<span style="color:var(--text3)">—</span>'}</div>
             <button class="btn btn-ghost btn-sm" onclick="startEditContact(${i})" title="Edit contact" style="padding:2px 8px;font-size:10px">✏️</button>
-            <div class="cc-field" style="font-size:11px">${ct.phone || '<span style="color:var(--text3)">—</span>'}</div>
-            <div class="cc-field" style="font-size:11px;word-break:break-all">${ct.email || '<span style="color:var(--text3)">—</span>'}</div>
             <button class="btn-del" onclick="removeContact(${i})" title="Remove">✕</button>
           </div>`;
     })
@@ -15882,12 +15879,12 @@ function buildContactsDetailHTML(contacts, projId) {
           <div class="cc-card">
             <div class="cc-card-av">${icons[ct.title] || '👤'}</div>
             <div class="cc-card-info" style="flex:1">
-              <div class="cc-card-name">${(ct.first || '') + ' ' + (ct.last || '')}</div>
-              ${ct.title ? `<div class="cc-card-title">${ct.title}</div>` : ''}
+              <div class="cc-card-name">${_escHtml((ct.first || '') + ' ' + (ct.last || ''))}</div>
+              ${ct.title ? `<div class="cc-card-title">${_escHtml(ct.title)}</div>` : ''}
               <div class="cc-card-meta">
-                ${ct.phone ? `<span>📞 ${ct.phone}</span>` : ''}
+                ${ct.phone ? `<span>📞 ${_escHtml(ct.phone)}</span>` : ''}
 
-                ${ct.email ? `<span>📧 <a href="mailto:${ct.email}">${ct.email}</a></span>` : ''}
+                ${ct.email ? `<span>📧 <a href="mailto:${_escHtml(ct.email)}">${_escHtml(ct.email)}</a></span>` : ''}
               </div>
             </div>
           </div>`,

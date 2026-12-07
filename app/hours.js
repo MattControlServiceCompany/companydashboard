@@ -41,14 +41,14 @@ function _getWeekStart(dateStr) {
   const day = d.getDay(); // 0=Sun, 1=Mon, …, 6=Sat
   const diff = day === 0 ? -6 : 1 - day; // shift back to Monday
   d.setDate(d.getDate() + diff);
-  return d.toISOString().substring(0, 10);
+  return localISODate(d);
 }
 
 /* ── Week-end helper (Sunday of the week) ── */
 function _getWeekEnd(weekStartStr) {
   const d = new Date(weekStartStr + 'T12:00:00');
   d.setDate(d.getDate() + 6);
-  return d.toISOString().substring(0, 10);
+  return localISODate(d);
 }
 
 /* ── Format a week range for display: "May 27 – Jun 2 2026" ── */
@@ -187,7 +187,7 @@ function _renderHoursTab(projId, data) {
     : '<span style="color:var(--text3);font-size:12px">No hours logged yet</span>';
 
   // Today's default for the date field
-  const todayStr = new Date().toISOString().substring(0, 10);
+  const todayStr = localISODate();
 
   // Category options
   const catOptions = HOURS_CATEGORIES.map((c) => `<option value="${c}">${c}</option>`).join('');
@@ -573,9 +573,12 @@ function _hoursEditEntry(projId, entryId) {
 }
 
 function _hoursOpenEditModal(projId, entry) {
-  const catOptions = HOURS_CATEGORIES.map(
-    (c) => `<option value="${c}"${c === entry.category ? ' selected' : ''}>${c}</option>`,
-  ).join('');
+  // A category saved by an older version that is not in the list shows as its own option and stays selected.
+  const _cats = entry.category && !HOURS_CATEGORIES.includes(entry.category) ? [entry.category].concat(HOURS_CATEGORIES) : HOURS_CATEGORIES;
+  const catOptions = _cats
+    .map((c) => `<option value="${_escHtml(c)}"${c === entry.category ? ' selected' : ''}>${_escHtml(c)}</option>`)
+    .join('');
+  const maxHours = entry.weekEntry ? 168 : 24; // the same limits as Log By Week and Log By Day
 
   const modalHtml = `
     <div id="hours-modal-overlay" class="modal-bg open" style="z-index:9000" onclick="if(event.target===this)_hoursCloseModal()">
@@ -588,7 +591,7 @@ function _hoursOpenEditModal(projId, entry) {
           </div>
           <div>
             <label style="font-size:11px;color:var(--text2);display:block;margin-bottom:4px">Hours <span style="color:var(--danger)">*</span></label>
-            <input class="fi" type="number" id="hm-hours" value="${entry.hours || ''}" step="0.25" min="0.25" max="24" style="width:100%">
+            <input class="fi" type="number" id="hm-hours" value="${entry.hours || ''}" step="0.25" min="0.25" max="${maxHours}" style="width:100%">
           </div>
           <div>
             <label style="font-size:11px;color:var(--text2);display:block;margin-bottom:4px">Category <span style="color:var(--danger)">*</span></label>
@@ -628,29 +631,34 @@ function _hoursUpdateEntry(projId, entryId) {
     showToast('Date is required');
     return;
   }
-  if (!hours || hours < 0.25 || hours > 24) {
-    showToast('Hours must be between 0.25 and 24');
-    return;
-  }
-  if (!HOURS_CATEGORIES.includes(category)) {
-    showToast('Please select a valid category');
-    return;
-  }
-
   const data = _getOrInitHoursData(projId);
   const idx = (data.entries || []).findIndex((e) => e.id === entryId);
   if (idx < 0) {
     showToast('Entry not found');
     return;
   }
-  data.entries[idx] = Object.assign(data.entries[idx], {
-    date,
-    hours,
-    category,
-    note,
-    updatedAt: new Date().toISOString(),
-  });
-  saveHoursData(projId, data);
+  const stored = data.entries[idx];
+  const maxHours = stored.weekEntry ? 168 : 24;
+  if (!hours || hours < 0.25 || hours > maxHours) {
+    showToast('Hours must be between 0.25 and ' + maxHours);
+    return;
+  }
+  if (!HOURS_CATEGORIES.includes(category) && category !== stored.category) {
+    showToast('Please select a valid category');
+    return;
+  }
+  // Only a value the user changed is written; Save with no edit writes nothing.
+  const changes = {};
+  const newDate = stored.weekEntry ? _getWeekStart(date) : date; // a weekly entry always starts on its Monday (as Log By Week)
+  if (newDate !== stored.date) changes.date = newDate;
+  if (stored.weekEntry && (changes.date || !stored.weekEnd)) changes.weekEnd = _getWeekEnd(newDate);
+  if (hours !== parseFloat(stored.hours)) changes.hours = hours;
+  if (category !== stored.category) changes.category = category;
+  if (note !== (stored.note || '').trim()) changes.note = note;
+  if (Object.keys(changes).length) {
+    data.entries[idx] = Object.assign(stored, changes, { updatedAt: new Date().toISOString() });
+    saveHoursData(projId, data);
+  }
   _hoursCloseModal();
   initHoursTab(projId);
   showToast('Entry updated');
