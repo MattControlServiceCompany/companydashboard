@@ -899,7 +899,7 @@ async function main() {
     });
   // Wall-clock timing tests run alone after the pool: under pool CPU load they miss their ms budget
   // (2026-12-04: render-performance failed in 2 of 3 gates, passed alone every time).
-  const RUN_ALONE = ['test-equipment-matrix-render-performance.js'];
+  const RUN_ALONE = ['test-equipment-matrix-render-performance.js', 'tools/test-section-open-no-write-real.js']; // S0 real-data part: 104 s alone, 147 s in the 6-job pool (2026-12-07)
   const aloneJobs = jobs.filter((j) => RUN_ALONE.includes(j.f));
   const pooledJobs = jobs.filter((j) => !RUN_ALONE.includes(j.f));
   await Promise.all(Array.from({ length: poolSize }, async () => { while (pooledJobs.length) await runJob(pooledJobs.shift()); }));
