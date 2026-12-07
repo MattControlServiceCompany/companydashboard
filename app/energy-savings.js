@@ -1460,8 +1460,16 @@ function autoSaveNotes(id, valOverride) {
     const ta2 = document.getElementById('proj-notes-ta-dash-' + id);
     if (ta1) ta1.value = p.notes;
     if (ta2) ta2.value = p.notes;
-    sset('en_projects', projects);
+    // One write after the typing pauses (and one when the box loses focus), not one per key.
+    clearTimeout(window._notesSaveTimer);
+    window._notesSaveTimer = setTimeout(flushNotesSave, 800);
   }
+}
+function flushNotesSave() {
+  if (!window._notesSaveTimer) return;
+  clearTimeout(window._notesSaveTimer);
+  window._notesSaveTimer = null;
+  sset('en_projects', projects);
 }
 async function deleteProj(id) {
   if (!(await confirmAsync('Delete this project?'))) return;

@@ -3566,7 +3566,8 @@ function _acSave(projId, acId, el) {
   sset('en_projects', projects);
 }
 
-function _acDelete(projId, acId) {
+async function _acDelete(projId, acId) {
+  if (!(await confirmAsync('Delete this approved change?'))) return;
   const p = projects.find((x) => x.id === projId);
   if (!p) return;
   p.approvedChanges = (p.approvedChanges || []).filter((c) => c.id !== acId);
@@ -3685,8 +3686,15 @@ function _acProcessImport(projId, rows, filename) {
 
     let completedDate = get('completedDate');
     if (completedDate) {
-      const d = new Date(completedDate);
-      if (!isNaN(d)) completedDate = d.toISOString().slice(0, 10);
+      // A spreadsheet date cell arrives as a day number (days since 1899-12-30): the xlsx library's own date-code reader turns it into y/m/d.
+      const _serial = Number(completedDate);
+      if (completedDate !== '' && isFinite(_serial) && typeof XLSX !== 'undefined' && XLSX.SSF && XLSX.SSF.parse_date_code) {
+        const dc = XLSX.SSF.parse_date_code(Math.round(_serial)); // a CSV day arrives as day number minus a time-zone fraction: whole days by rounding
+        if (dc && dc.y > 1900) completedDate = dc.y + '-' + String(dc.m).padStart(2, '0') + '-' + String(dc.d).padStart(2, '0');
+      } else {
+        const d = new Date(completedDate);
+        if (!isNaN(d)) completedDate = localISODate(d);
+      }
     }
 
     parsed.push({
@@ -3720,12 +3728,12 @@ function _acShowImportPreview(projId, parsed, approvedBy, filename) {
             : 'color:var(--amber)';
       return `<tr>
             <td style="padding:4px 6px"><input type="checkbox" class="ac-imp-cb" data-idx="${i}" checked></td>
-            <td style="padding:4px 6px;font-size:11px">${r.building}</td>
-            <td style="padding:4px 6px;font-size:11px">${r.equipment}</td>
-            <td style="padding:4px 6px;font-size:11px">${r.proposedChange}</td>
-            <td style="padding:4px 6px;font-size:11px">${r.existingState}</td>
-            <td style="padding:4px 6px;font-size:11px;font-weight:600;${statusColor}">${r.approvalStatus}</td>
-            <td style="padding:4px 6px;font-size:11px">${r.completedDate}</td>
+            <td style="padding:4px 6px;font-size:11px">${_escHtml(r.building)}</td>
+            <td style="padding:4px 6px;font-size:11px">${_escHtml(r.equipment)}</td>
+            <td style="padding:4px 6px;font-size:11px">${_escHtml(r.proposedChange)}</td>
+            <td style="padding:4px 6px;font-size:11px">${_escHtml(r.existingState)}</td>
+            <td style="padding:4px 6px;font-size:11px;font-weight:600;${statusColor}">${_escHtml(r.approvalStatus)}</td>
+            <td style="padding:4px 6px;font-size:11px">${_escHtml(r.completedDate)}</td>
           </tr>`;
     })
     .join('');
@@ -3742,9 +3750,9 @@ function _acShowImportPreview(projId, parsed, approvedBy, filename) {
             <div style="padding:14px;overflow-y:auto;flex:1">
               <div style="display:flex;gap:12px;align-items:center;margin-bottom:12px">
                 <label style="font-size:12px;font-weight:600;color:var(--text2)">Approved By:</label>
-                <input id="acImpApprovedBy" value="${approvedBy}" style="flex:1;padding:4px 8px;border:1px solid var(--s3);border-radius:4px;background:var(--s1);color:var(--text);font-size:13px">
+                <input id="acImpApprovedBy" value="${_escHtml(approvedBy)}" style="flex:1;padding:4px 8px;border:1px solid var(--s3);border-radius:4px;background:var(--s1);color:var(--text);font-size:13px">
               </div>
-              <div style="font-size:11px;color:var(--text3);margin-bottom:8px">Source: ${filename} · ${parsed.length} rows found</div>
+              <div style="font-size:11px;color:var(--text3);margin-bottom:8px">Source: ${_escHtml(filename)} · ${parsed.length} rows found</div>
               <div style="overflow-x:auto">
                 <table style="width:100%;border-collapse:collapse">
                   <thead><tr style="background:var(--s2);font-size:10px;text-transform:uppercase;color:var(--text3)">
@@ -3828,7 +3836,7 @@ function _acImportFromSaved(projId) {
   const listHTML = spreadsheets
     .map((b) => {
       const name = b.fileName || b.name || 'Unknown';
-      return `<div style="padding:8px 12px;cursor:pointer;border-bottom:1px solid var(--s2);font-size:13px" onmouseover="this.style.background='var(--s2)'" onmouseout="this.style.background=''" onclick="_acLoadSavedDoc(${projId},${b.id})">${name}</div>`;
+      return `<div style="padding:8px 12px;cursor:pointer;border-bottom:1px solid var(--s2);font-size:13px" onmouseover="this.style.background='var(--s2)'" onmouseout="this.style.background=''" data-bill-id="${_escHtml(String(b.id))}" onclick="_acLoadSavedDoc(${projId},this.dataset.billId)">${_escHtml(name)}</div>`;
     })
     .join('');
   modal.innerHTML = `
@@ -3848,7 +3856,7 @@ function _acImportFromSaved(projId) {
 async function _acLoadSavedDoc(projId, billId) {
   document.getElementById('acSavedDocsModal')?.remove();
   const allBills = sget('en_pdf_bills', []) || [];
-  const bill = allBills.find((b) => b.id === billId);
+  const bill = allBills.find((b) => String(b.id) === String(billId));
   if (!bill || !bill.pdfData) {
     showToast('Could not load document data');
     return;
@@ -3903,7 +3911,7 @@ function renderMeetingsList(projId) {
         const ts = d.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' });
         return `<div class="mtg-row" onclick="reopenReport('${r.id}')">
             <span class="mtg-date">${ds}</span>
-            <span class="mtg-badge" style="background:rgba(59,130,246,0.15);color:#3b82f6">Report</span>
+            <span class="mtg-badge" style="background:var(--accent-dim);color:var(--accent)">Report</span>
             <span class="mtg-title">${reportHistoryLabel({ type: r.type, period: r.period || '' })} · ${ts}</span>
             <div class="mtg-actions" onclick="event.stopPropagation()">
               <button class="btn btn-ghost btn-sm" onclick="reopenReport('${r.id}')" title="Open this saved report">Open</button>
@@ -3931,7 +3939,7 @@ function renderMeetingsList(projId) {
         return `<div class="mtg-row" onclick="openMeetingEditor(${projId},${m.id})">
             <span class="mtg-date">${ds}</span>
             <span class="mtg-badge ${badge}">${label}</span>
-            <span class="mtg-title">${m.projectNickname || ''} — ${m.sectionHeading || ''}</span>
+            <span class="mtg-title">${_escHtml(m.projectNickname || '')} — ${_escHtml(m.sectionHeading || '')}</span>
             <div class="mtg-actions" onclick="event.stopPropagation()">
               <button class="btn btn-ghost btn-sm" onclick="meetingFileById(${projId},${m.id},'word')" title="Download Word">Word</button>
               <button class="btn btn-ghost btn-sm" onclick="meetingFileById(${projId},${m.id},'pdf')" title="Download PDF">PDF</button>
@@ -3968,7 +3976,7 @@ function openMeetingEditor(projId, meetingId) {
           _recur.weekday,
         );
         if (meetDate && meetDate >= new Date()) {
-          const dateStr = meetDate.toISOString().slice(0, 10);
+          const dateStr = localISODate(meetDate);
           const exists = (p.meetings || []).some(
             (m) => m.type === 'agenda' && m.date && m.date.slice(0, 10) === dateStr,
           );
@@ -3984,7 +3992,7 @@ function openMeetingEditor(projId, meetingId) {
       id: Date.now(),
       type: 'agenda',
       linkedAgendaId: null,
-      date: now.toISOString().slice(0, 16),
+      date: localISODateTime(now),
       projectNickname: p.client || p.name || '',
       contactTables: [
         { label: 'Control Service Company Key Contacts', contacts: JSON.parse(JSON.stringify(tmpl.cscContacts)) },
@@ -4442,6 +4450,19 @@ async function deleteMeeting(projId, meetingId) {
   if (!p) return;
   p.meetings = (p.meetings || []).filter((m) => m.id !== meetingId);
   sset('en_projects', projects);
+  // The task made for this meeting (createMeetingTask) has the id stableNumericId('task', project id, meeting id): remove that one task.
+  const _taskId = stableNumericId('task', p.id, meetingId);
+  tasks = sget('en_tasks', []);
+  if (tasks.some((t) => t.id === _taskId)) {
+    tasks = tasks.filter((t) => t.id !== _taskId);
+    sset('en_tasks', tasks);
+    if (typeof renderUpcomingTasks === 'function') {
+      renderUpcomingTasks();
+      buildHomeCal();
+      buildWeekStrip();
+      updateHomeStats();
+    }
+  }
   renderMeetingsList(projId);
   showToast('Meeting deleted');
 }
@@ -4455,16 +4476,14 @@ function convertToMinutes() {
   if (dt) _editingMeeting.date = dt.value;
   const hd = document.getElementById('mtg-heading');
   if (hd) _editingMeeting.sectionHeading = hd.value;
-  // Save original agenda first
+  // Save original agenda first (saveMeeting closes the editor, so keep the project and agenda ids)
+  const _projId = _editingMeetingProjId;
+  const _agendaId = _editingMeeting.id;
   saveMeeting();
-  // Create minutes copy
-  const p = projects.find((x) => x.id === _editingMeetingProjId);
+  // Create minutes copy of the agenda that was open
+  const p = projects.find((x) => x.id === _projId);
   if (!p) return;
-  const agenda = p.meetings.find((m) => m.id === _editingMeeting?.id || m.type === 'agenda');
-  const lastAgenda = p.meetings
-    .filter((m) => m.type === 'agenda')
-    .sort((a, b) => new Date(b.updatedAt) - new Date(a.updatedAt))[0];
-  const src = agenda || lastAgenda;
+  const src = p.meetings.find((m) => m.id === _agendaId);
   if (!src) return;
   const minutes = JSON.parse(JSON.stringify(src));
   minutes.id = Date.now();
@@ -4477,7 +4496,8 @@ function convertToMinutes() {
   sset('en_projects', projects);
   createMeetingTask(p, minutes);
   showToast('Minutes created from agenda ✓');
-  openMeetingEditor(_editingMeetingProjId, minutes.id);
+  renderMeetingsList(_projId);
+  openMeetingEditor(_projId, minutes.id);
 }
 
 function convertToMinutesById(projId, meetingId) {
@@ -4597,7 +4617,7 @@ function checkRecurringMeetings() {
         const generateBy = new Date(meetDate);
         generateBy.setDate(generateBy.getDate() - (rm.autoGenerateDaysBefore || 7));
         if (now >= generateBy && now <= meetDate) {
-          const dateStr = meetDate.toISOString().split('T')[0];
+          const dateStr = localISODate(meetDate);
           p.meetings = p.meetings || [];
           const exists = p.meetings.some((mx) => mx.date && mx.date.startsWith(dateStr) && mx.type === 'agenda');
           if (!exists) {
@@ -4617,7 +4637,7 @@ function checkRecurringMeetings() {
               id: stableNumericId('agenda', p.id, dateStr),
               type: 'agenda',
               linkedAgendaId: null,
-              date: meetDate.toISOString().slice(0, 16),
+              date: localISODateTime(meetDate),
               projectNickname: p.client || p.name || '',
               contactTables: [
                 {

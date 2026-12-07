@@ -168,7 +168,7 @@ async function syntheticRun(srv) {
       await openEdit(ID.A);
       await setField('name', 'SYNTH typed then cancelled');
       const a = await snap();
-      await P.click('#projModal button:has-text("Cancel")');
+      await P.click('#projModal .modal-ftr button:has-text("Cancel")');
       await P.waitForTimeout(200);
       const b = await snap();
       check((await diff(a, b)).length === 0 && !(await modalOpen()), 'CANCEL after typing: nothing stored, modal closed');
@@ -271,7 +271,7 @@ async function syntheticRun(srv) {
     {
       await openEdit(ID.A);
       const dis = await P.$eval('#mp-cscCompensation', (e) => e.disabled);
-      await P.click('#projModal button:has-text("Cancel")');
+      await P.click('#projModal .modal-ftr button:has-text("Cancel")');
       check(dis === true, 'the CSC percent input is disabled when the contract type is not shared savings');
     }
     await checkSplit('after contract type fixedProject', null);
@@ -394,7 +394,7 @@ async function syntheticRun(srv) {
       const shownNew = await P.$eval('#mp-customer-new', (e) => e.style.display !== 'none');
       await P.fill('#mp-customer-new', 'Synth Brand New Customer');
       const a = await snap();
-      await P.click('#projModal button:has-text("Cancel")');
+      await P.click('#projModal .modal-ftr button:has-text("Cancel")');
       const d = await diff(a, await snap());
       check(shownNew && d.length === 0, 'NEW + Cancel with a typed new customer: the name box shows, nothing is stored (' + d.length + ' keys changed)');
     }
@@ -415,7 +415,7 @@ async function syntheticRun(srv) {
       await P.click('#projModal button[onclick="saveProject()"]');
       await P.waitForTimeout(250);
       check((await diff(a, await snap())).length === 0 && (await modalOpen()), 'NEW with a name that exists: refused, nothing stored');
-      await P.click('#projModal button:has-text("Cancel")');
+      await P.click('#projModal .modal-ftr button:has-text("Cancel")');
     }
     {
       // a valid new project with a new customer typed in the modal

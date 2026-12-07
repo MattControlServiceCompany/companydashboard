@@ -859,15 +859,13 @@ function updateHomeStats() {
   document.getElementById('h-proj').textContent = projects.filter((p) => p.status === 'active').length;
   // Equipment records = the Equipment Matrix rows of every project (the stored matrix, one count per project).
   document.getElementById('h-equip').textContent = projects.reduce((s, p) => s + ((sget('en_eqmatrix_' + p.id, null) || {}).rows || []).length, 0).toLocaleString();
-  const ws = new Date(NOW);
-  ws.setDate(NOW.getDate() - NOW.getDay());
-  const we = new Date(ws);
-  we.setDate(ws.getDate() + 6);
-  document.getElementById('h-tasks').textContent = tasks.filter((t) => {
-    if (t.done) return false;
-    const d = new Date(t.due + 'T12:00:00');
-    return d >= ws && d <= we;
-  }).length;
+  // Tasks This Week = open tasks due Monday to Friday of this week (the label and formula say so). Dates compare as local YYYY-MM-DD text.
+  const _today = new Date();
+  const _mon = new Date(_today.getFullYear(), _today.getMonth(), _today.getDate() - _today.getDay() + 1);
+  const _fri = new Date(_mon.getFullYear(), _mon.getMonth(), _mon.getDate() + 4);
+  const _monStr = localISODate(_mon),
+    _friStr = localISODate(_fri);
+  document.getElementById('h-tasks').textContent = tasks.filter((t) => !t.done && t.due >= _monStr && t.due <= _friStr).length;
   // Count projects with at least one meter that has a baseline period set
   // Bug fix: old code checked m.baselineStart/m.baselineEnd which don't exist;
   // the data model stores m.baseline.months array
@@ -1106,7 +1104,7 @@ function buildWeekStrip() {
     const d = new Date(sow);
     d.setDate(sow.getDate() + i);
     const isT = d.toDateString() === NOW.toDateString();
-    const ds = d.toISOString().split('T')[0];
+    const ds = localISODate(d);
     const dt = tasks.filter((t) => t.due === ds && !t.done);
     const dots = dt
       .slice(0, 4)
@@ -1145,7 +1143,8 @@ function renderUpcomingTasks(highlightDate) {
   function taskRow(t, isDone) {
     const proj = projects.find((p) => p.id === t.projId);
     const due = new Date(t.due + 'T12:00:00');
-    const diff = Math.ceil((due - NOW) / (1000 * 60 * 60 * 24));
+    const _now = new Date();
+    const diff = Math.round((due - new Date(_now.getFullYear(), _now.getMonth(), _now.getDate(), 12)) / (1000 * 60 * 60 * 24)); // whole days from today
     const dc = isDone ? 'var(--text3)' : diff <= 0 ? 'var(--danger)' : diff <= 2 ? 'var(--warn)' : 'var(--text2)';
     const dl = isDone
       ? 'Done'
@@ -1159,8 +1158,8 @@ function renderUpcomingTasks(highlightDate) {
             <div style="display:flex;align-items:flex-start;gap:9px;padding:9px 11px;cursor:pointer" onclick="toggleTaskExpand(${t.id})">
               <div class="tcb${isDone ? ' done' : ''}" onclick="event.stopPropagation();toggleTask(${t.id})" style="margin-top:2px;flex-shrink:0">${isDone ? '<span style="color: #000000;font-size:9px">✓</span>' : ''}</div>
               <div class="t-body">
-                <div class="t-text${isDone ? ' struck' : ''}">${t.text}${t.pri === 'high' && !isDone ? ' <span style="color:var(--danger);font-size:10px">● HIGH</span>' : ''}</div>
-                ${proj ? `<div class="t-proj">${proj.name}</div>` : `<div class="t-proj" style="color:var(--text3)">General</div>`}
+                <div class="t-text${isDone ? ' struck' : ''}">${_escHtml(t.text)}${t.pri === 'high' && !isDone ? ' <span style="color:var(--danger);font-size:10px">● HIGH</span>' : ''}</div>
+                ${proj ? `<div class="t-proj">${_escHtml(proj.name)}</div>` : `<div class="t-proj" style="color:var(--text3)">General</div>`}
               </div>
               <div style="display:flex;align-items:center;gap:5px;flex-shrink:0">
                 <div class="t-due" style="color:${dc}">${dl}</div>
@@ -1230,17 +1229,21 @@ function toggleTask(id) {
     renderUpcomingTasks();
     buildHomeCal();
     buildWeekStrip();
+    updateHomeStats();
   }
 }
-function removeTask(id) {
+async function removeTask(id) {
+  if (!(await confirmAsync('Delete this task?'))) return;
   tasks = tasks.filter((t) => t.id !== id);
   sset('en_tasks', tasks);
   renderUpcomingTasks();
   buildHomeCal();
   buildWeekStrip();
+  updateHomeStats();
 }
-function openTaskModal() {
+function openTaskModal(projId) {
   refreshProjDropdowns();
+  document.getElementById('mt-proj').value = projId ? String(projId) : ''; // the project the button belongs to, else none
   document.getElementById('mt-edit-id').value = '';
   document.getElementById('mt-text').value = '';
   document.getElementById('mt-due').value = '';
@@ -1275,16 +1278,17 @@ function saveTask() {
     return;
   }
   const editId = parseInt(document.getElementById('mt-edit-id').value) || null;
-  const due = document.getElementById('mt-due').value || NOW.toISOString().split('T')[0];
+  const due = document.getElementById('mt-due').value || localISODate();
   const projId = parseInt(document.getElementById('mt-proj').value) || null;
   const pri = document.getElementById('mt-pri').value;
   if (editId) {
     const t = tasks.find((t) => t.id === editId);
     if (t) {
-      t.text = text;
-      t.due = due;
-      t.projId = projId;
-      t.pri = pri;
+      // A value the user did not change stays as stored (an older record may have spaces, no priority or no project).
+      if (text !== String(t.text || '').trim()) t.text = text;
+      if (due !== t.due) t.due = due;
+      if (projId !== (t.projId || null)) t.projId = projId;
+      if (pri !== (t.pri || 'normal')) t.pri = pri;
     }
     showToast('Task updated ✓');
   } else {
@@ -1472,10 +1476,10 @@ function renderDetail(p) {
         .map(
           (t) => `<div class="task-item">
             <div class="tcb${t.done ? ' done' : ''}" onclick="toggleTask(${t.id});renderDetail(projects.find(x=>x.id===${p.id}))">${t.done ? '<span style="color: #000000;font-size:9px">✓</span>' : ''}</div>
-            <div class="t-body"><div class="t-text${t.done ? ' struck' : ''}">${t.text}${t.pri === 'high' ? ' <span style="color:var(--danger);font-size:10px">● HIGH</span>' : ''}</div></div>
+            <div class="t-body"><div class="t-text${t.done ? ' struck' : ''}">${_escHtml(t.text)}${t.pri === 'high' ? ' <span style="color:var(--danger);font-size:10px">● HIGH</span>' : ''}</div></div>
             <div class="t-due">${t.due}</div>
             <button class="btn btn-ghost btn-sm" style="padding:2px 7px;font-size:10px;flex-shrink:0" onclick="openTaskEdit(${t.id},${p.id})" title="Edit task">✏️</button>
-            <button class="btn-del" onclick="removeTask(${t.id});renderDetail(projects.find(x=>x.id===${p.id}))">✕</button>
+            <button class="btn-del" onclick="removeTask(${t.id}).then(()=>renderDetail(projects.find(x=>x.id===${p.id})))">✕</button>
           </div>`,
         )
         .join('')
@@ -1547,13 +1551,13 @@ function renderDetail(p) {
                     <div class="card">
                       <div class="card-hdr"><span class="card-title">📝 Notes</span></div>
                       <div style="padding:12px">
-                        <textarea class="fta" style="min-height:120px;width:100%" id="proj-notes-ta-dash-${p.id}" oninput="autoSaveNotes(${p.id},this.value)">${p.notes || ''}</textarea>
+                        <textarea class="fta" style="min-height:120px;width:100%" id="proj-notes-ta-dash-${p.id}" oninput="autoSaveNotes(${p.id},this.value)" onblur="flushNotesSave()">${_escHtml(p.notes || '')}</textarea>
                       </div>
                     </div>
                     <div class="card">
                       <div class="card-hdr" style="justify-content:space-between">
                         <span class="card-title">✅ Tasks</span>
-                        <button class="btn btn-em btn-sm" onclick="document.getElementById('mt-proj').value=${p.id};openTaskModal()">+ Add Task</button>
+                        <button class="btn btn-em btn-sm" onclick="openTaskModal(${p.id})">+ Add Task</button>
                       </div>
                       <div id="dash-tasks-list-${p.id}" style="padding:12px">${tasksHTML}</div>
                     </div>
@@ -1588,11 +1592,11 @@ function renderDetail(p) {
             </div>
             <div id="ptab-notes" class="ptab" style="padding:16px">
               <div style="font-size:12px;font-weight:600;color:var(--text2);margin-bottom:8px">Notes / Description</div>
-              <textarea class="fta" style="min-height:150px;width:100%" id="proj-notes-ta" oninput="autoSaveNotes(${p.id})">${p.notes || ''}</textarea>
+              <textarea class="fta" style="min-height:150px;width:100%" id="proj-notes-ta" oninput="autoSaveNotes(${p.id})" onblur="flushNotesSave()">${_escHtml(p.notes || '')}</textarea>
             </div>
             <div id="ptab-tasks" class="ptab" style="padding:16px">
               <div style="display:flex;justify-content:flex-end;margin-bottom:10px">
-                <button class="btn btn-em btn-sm" onclick="document.getElementById('mt-proj').value=${p.id};openTaskModal()">+ Add Task</button>
+                <button class="btn btn-em btn-sm" onclick="openTaskModal(${p.id})">+ Add Task</button>
               </div>
               <div id="ptab-tasks-list">${tasksHTML}</div>
             </div>
