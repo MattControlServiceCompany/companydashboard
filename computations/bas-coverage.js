@@ -283,13 +283,29 @@
     var pick = before.length ? before[before.length - 1] : all[0];
     return { date: pick, rows: snaps[pick].rows, exact: false, kind: kind };
   }
+  // The weekend base (Matt 2026-12-07: every building is unoccupied on the weekend; group and location schedules then add time): when
+  // there is no stored copy of a Saturday or Sunday, a copy is COMPUTED here at read time: every program of the newest weekday copy,
+  // each with no occupied block. { date:null, kind:'weekend', exact:false, rows }. Nothing is stored. A stored Saturday or Sunday copy
+  // still wins (the first two returns). Group and location schedules for the date are added by groupEffectOn, the one reader.
+  function weekendBase(snaps) {
+    var weekdays = Object.keys(snaps || {}).filter(function (d) {
+      return BD.isDate(d) && snaps[d] && snaps[d].rows && dow(d) >= 1 && dow(d) <= 5;
+    }).sort();
+    if (!weekdays.length) return null;
+    var src = snaps[weekdays[weekdays.length - 1]].rows;
+    var rows = {};
+    Object.keys(src).forEach(function (k) { rows[k] = []; });
+    return { date: null, rows: rows, exact: false, kind: 'weekend' };
+  }
   function snapshotForDate(snaps, date) {
     var all = Object.keys(snaps || {}).filter(BD.isDate);
     if (all.indexOf(date) !== -1 && snaps[date] && snaps[date].rows) return { date: date, rows: snaps[date].rows, exact: true, kind: 'date' };
-    return pickCopy(snaps, date, [dow(date)], 'weekday') || (dow(date) >= 1 && dow(date) <= 4 ? pickCopy(snaps, date, [1, 2, 3, 4], 'monthu') : null);
+    var w = dow(date);
+    return pickCopy(snaps, date, [w], 'weekday') || (w >= 1 && w <= 4 ? pickCopy(snaps, date, [1, 2, 3, 4], 'monthu') : null) || (w === 0 || w === 6 ? weekendBase(snaps) : null);
   }
   // Plain words for the copy a check used, for hover text: 'Thu Oct 29 BAS copy', 'same-weekday Thu Oct 29 BAS copy', 'Mon-Thu schedule (Thu Oct 29 BAS copy)'.
   function sourceText(snap) {
+    if (snap.kind === 'weekend') return 'Weekend rule (every program unoccupied) plus the group and location schedules';
     var d = BD.dateText(snap.date);
     return snap.kind === 'monthu' ? 'Mon-Thu schedule (' + d + ' BAS copy)' : (snap.exact ? '' : 'same-weekday ') + d + ' BAS copy';
   }
@@ -650,7 +666,7 @@
 //   fromMin/toMin = the event as minutes of that day.
   function eventCoverage(row, ctx) {
     var place = CD.eventPlace({ title: row[0], location: row[4] }).text;
-    var res = { status: '', label: '', space: place, title: row[0], short: 0, program: '', from: '', exact: true, source: '', fromMin: 0, toMin: 0, gaps: [], keys: [], blocks: [], blocksByKey: {} };
+    var res = { status: '', label: '', space: place, mapKey: '', pendingOffsite: false, title: row[0], short: 0, program: '', from: '', exact: true, source: '', fromMin: 0, toMin: 0, gaps: [], keys: [], blocks: [], blocksByKey: {} };
     var done = function (status, label) {
       res.status = status;
       res.label = label;
@@ -691,7 +707,16 @@
     if (!matched.length) {
       // nothing is mapped: the main schedule of the building decides; no building word keeps "Not mapped"
       var withBuilding = unmatched.filter(function (p) { return buildingOfPlace(p.text, bk.reps); });
-      if (!withBuilding.length) return done('notmapped', 'Not mapped');
+      if (!withBuilding.length) {
+        // the place as ONE map key (OZone and Ozone are one place); an entry marked off-site but not confirmed is named as that
+        var whole = findSpace(spaces, place);
+        res.mapKey = whole ? whole.key : spaceKey(place);
+        res.pendingOffsite = unmatched.length > 0 && unmatched.every(function (p) {
+          var h = p.hit || findSpace(spaces, p.text);
+          return h && h.entry.offsite && !h.entry.confirmed;
+        });
+        return done('notmapped', res.pendingOffsite ? 'Marked off-site, not confirmed' : 'Not mapped');
+      }
       res.fromMin = from;
       res.toMin = to;
       var sg = checkUnmatched();
@@ -703,7 +728,7 @@
     if (!snap) {
       // no BAS copy for the matched parts: the unmatched parts of the place can still be read against the building main schedule
       var sg3 = unmatched.length ? checkUnmatched() : null;
-      return sg3 ? done('suggest', sg3) : done('nocopy', 'No saved BAS schedule for this weekday');
+      return sg3 ? done('suggest', sg3) : done('nocopy', 'No saved copy of the BAS schedule for this weekday');
     }
     res.from = snap.date;
     res.exact = snap.exact;
@@ -753,8 +778,9 @@
     var copyDates = Object.keys(ctx.snaps || {}).filter(function (d) {
       return BD.isDate(d) && ctx.snaps[d] && ctx.snaps[d].rows;
     });
-    var out = { total: 0, covered: 0, short: 0, unknown: 0, suggest: 0, notmapped: 0, offsite: 0, nocopy: 0, nobas: 0, allday: 0, checked: 0, skipped: 0, uncheckable: 0, noCopyDay: 0, noCopyDays: [], noPlace: 0, unmappedPlaces: [], copies: copyDates.length, copyWeekdays: [], reasons: [] };
+    var out = { total: 0, covered: 0, short: 0, unknown: 0, suggest: 0, notmapped: 0, offsite: 0, nocopy: 0, nobas: 0, allday: 0, checked: 0, skipped: 0, uncheckable: 0, noCopyDay: 0, noCopyDays: [], noPlace: 0, unmappedPlaces: [], pendingPlaces: [], notmappedPlaced: 0, pendingPlaced: 0, copies: copyDates.length, copyWeekdays: [], reasons: [] };
     var seen = {};
+    var pend = {};
     copyDates.forEach(function (d) {
       var w = WD[dow(d)];
       if (out.copyWeekdays.indexOf(w) === -1) out.copyWeekdays.push(w);
@@ -769,32 +795,41 @@
       if (c.status === 'notmapped') {
         out.notmapped++;
         if (c.space) {
-          var u = (seen[c.space] = seen[c.space] || { name: c.space, count: 0 });
+          // places are counted by map key (OZone and Ozone are one place); events with no place are counted apart (noPlace)
+          var bucket = c.pendingOffsite ? pend : seen;
+          var pk = c.mapKey || spaceKey(c.space);
+          var u = (bucket[pk] = bucket[pk] || { name: c.space, count: 0 });
           u.count++;
+          if (c.pendingOffsite) out.pendingPlaced++;
+          else out.notmappedPlaced++;
         } else out.noPlace++;
       } else out[c.status] = (out[c.status] || 0) + 1;
-      if (c.status !== 'allday' && c.status !== 'offsite') {
+      if (c.status === 'nocopy') {
+        // only the events whose status is nocopy (no copy for their day, and no weekend base to read)
         var cd = CD.calendarDay(row[1], ctx.tz);
-        if (!snapshotForDate(ctx.snaps, cd)) {
-          out.noCopyDay++;
-          var wn = WD[dow(cd)];
-          if (out.noCopyDays.indexOf(wn) === -1) out.noCopyDays.push(wn);
-        }
+        out.noCopyDay++;
+        var wn = WD[dow(cd)];
+        if (out.noCopyDays.indexOf(wn) === -1) out.noCopyDays.push(wn);
       }
     });
-    out.unmappedPlaces = Object.keys(seen).map(function (k) { return seen[k]; }).sort(function (a, b) { return b.count - a.count || (a.name < b.name ? -1 : 1); });
+    var byCount = function (a, b) { return b.count - a.count || (a.name < b.name ? -1 : 1); };
+    out.unmappedPlaces = Object.keys(seen).map(function (k) { return seen[k]; }).sort(byCount);
+    out.pendingPlaces = Object.keys(pend).map(function (k) { return pend[k]; }).sort(byCount);
     out.noCopyDays.sort(function (a, b) { return order.indexOf(a) - order.indexOf(b); });
     out.checked = out.covered + out.short;
     out.skipped = out.allday + out.offsite;
     out.uncheckable = out.total - out.checked - out.skipped;
     if (out.uncheckable > 0 || out.noCopyDay > 0) {
-      if (!out.copies) out.reasons.push('No BAS schedule is saved. Import one in the BAS schedules card.');
+      if (!out.copies) out.reasons.push('No saved copy of the BAS schedule. Import one in the BAS schedules card.');
       if (out.unmappedPlaces.length) {
-        out.reasons.push(out.unmappedPlaces.length + (out.unmappedPlaces.length === 1 ? ' place is' : ' places are') + ' not matched to a BAS space (' + out.notmapped + (out.notmapped === 1 ? ' event' : ' events') + '). Match them in the Space map card.');
+        out.reasons.push(out.unmappedPlaces.length + (out.unmappedPlaces.length === 1 ? ' place is' : ' places are') + ' not matched to a BAS space (' + out.notmappedPlaced + (out.notmappedPlaced === 1 ? ' event' : ' events') + '). Match them in the Space map card.');
+      }
+      if (out.pendingPlaces.length) {
+        out.reasons.push(out.pendingPlaces.length + (out.pendingPlaces.length === 1 ? ' place is' : ' places are') + ' marked off-site, not confirmed (' + out.pendingPlaced + (out.pendingPlaced === 1 ? ' event' : ' events') + '). Confirm ' + (out.pendingPlaces.length === 1 ? 'it' : 'them') + ' in the Space map card.');
       }
       if (out.noPlace) out.reasons.push(out.noPlace + (out.noPlace === 1 ? ' event has' : ' events have') + ' no place, so it cannot be matched.');
       if (out.copies && out.noCopyDay) {
-        out.reasons.push('Days with no saved BAS schedule (' + out.noCopyDays.join(', ') + '): ' + out.noCopyDay + (out.noCopyDay === 1 ? ' event cannot' : ' events cannot') + ' be checked. BAS schedules are saved for ' + out.copyWeekdays.join(', ') + (out.copyWeekdays.some(function (w) { return ['Mon', 'Tue', 'Wed', 'Thu'].indexOf(w) !== -1; }) ? ' (one saved schedule covers Mon-Thu)' : '') + '.');
+        out.reasons.push('No saved copy of the BAS schedule for ' + out.noCopyDays.join(', ') + ': ' + out.noCopyDay + (out.noCopyDay === 1 ? ' event cannot' : ' events cannot') + ' be checked. BAS schedules are saved for ' + out.copyWeekdays.join(', ') + (out.copyWeekdays.some(function (w) { return ['Mon', 'Tue', 'Wed', 'Thu'].indexOf(w) !== -1; }) ? ' (one saved schedule covers Mon-Thu)' : '') + '.');
       }
       if (out.suggest) out.reasons.push(out.suggest + (out.suggest === 1 ? ' event has' : ' events have') + ' a place (or a part of it) that is not matched to a BAS space, in a building whose main schedule does not cover the event. Match it in the Space map card, or schedule the whole building.');
       if (out.unknown) out.reasons.push(out.unknown + (out.unknown === 1 ? ' event is' : ' events are') + ' possibly covered by a scheduling group whose rooms are not saved. Import the group members to confirm.');
@@ -987,8 +1022,9 @@
     } else if (c.state === 'unknown') {
       c.hover = 'Not confirmed. Group ' + c.probable.group + ' has a schedule (' + c.probable.text + ') that would cover it, but the rooms of that group are not saved. Import the group members to confirm.';
     } else if (c.state === 'suggest') c.hover = c.label;
+    else if (c.status === 'notmapped' && c.pendingOffsite) c.hover = space + ' is marked off-site in the Space map, but not confirmed. Confirm it in the Space map card.';
     else if (c.status === 'notmapped') c.hover = space + ' is not matched to a BAS space, so it cannot be checked. Match it in the Space map card.';
-    else if (c.status === 'nocopy') c.hover = 'No BAS schedule is saved for this weekday, so it cannot be checked.';
+    else if (c.status === 'nocopy') c.hover = 'No saved copy of the BAS schedule for this weekday, so it cannot be checked.';
     else if (c.status === 'nobas') c.hover = space + ' has no BAS schedule.';
     else if (c.status === 'offsite') c.hover = 'This place is off-site. It is not checked.';
     else c.hover = '';

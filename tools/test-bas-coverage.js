@@ -81,7 +81,7 @@ eq(st(['Day off - TAH Gym', '2026-10-29', '2026-10-30', 1, '']).status, 'allday'
 // a date with no copy uses the newest earlier copy of the same weekday; else nocopy
 const wk = st(ev('Game - TAH Gym', '2026-11-05', 19, 0, 21, 0)); // Thu, Nov 5
 eq([wk.status, wk.from, wk.exact, wk.short], ['short', '2026-10-29', false, 60], 'next Thursday uses the Oct 29 copy');
-eq(st(ev('Game - TAH Gym', '2026-10-31', 10, 0, 12, 0)).status, 'nocopy', 'Saturday: no Saturday copy');
+eq(st(ev('Game - TAH Gym', '2026-10-31', 10, 0, 12, 0)).status, 'short', 'Saturday: no Saturday copy, the weekend base is unoccupied');
 // event across midnight is checked to midnight; no end time is checked for one hour
 eq(st(['Late - TAH Gym', z('2026-10-29', 19, 30), z('2026-10-30', 1, 0), 0, '']).short, 240, 'to midnight: 270 min, 30 covered');
 eq(st(['Start - TAH Gym', z('2026-10-29', 19, 30), '', 0, '']).short, 30, 'no end: one hour checked');
@@ -149,7 +149,7 @@ eq(C.checkStatus([ev('Club', '2026-10-31', 9, 0, 10, 0, 'TAH Conf Rm'), ev('Club
 eq(C.checkStatus([ev('Club', '2026-10-31', 9, 0, 10, 0, 'TAH Conf Rm')], ctx2).reasons.length >= 1, true, 'checkStatus gives a reason for suggest events');
 
 eq(st2(ev('Debate', '2026-10-31', 9, 0, 10, 0, 'TAH Gym, Conf Rm')).status, 'suggest', 'Saturday, matched part has no BAS copy: the unmatched part is read against the main schedule');
-eq(st2(ev('Debate', '2026-10-31', 9, 0, 10, 0, 'TAH Gym')).status, 'nocopy', 'Saturday, all parts matched: no BAS copy as before');
+eq(st2(ev('Debate', '2026-10-31', 9, 0, 10, 0, 'TAH Gym')).status, 'covered', 'Saturday, all parts matched: no Saturday copy, the weekend base plus the Saturday schedule of the ctx');
 
 // one coverage function: the events list and the space map card do not repeat the rules
 const read = (f) => fs.readFileSync(path.join(__dirname, '..', f), 'utf8');

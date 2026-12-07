@@ -71,24 +71,36 @@ const rows = (o) => Object.keys(o).map((k) => o[k]);
 const real = { a: ev('Game - Gym A', '', '2026-11-02', 18, 20), b: ev('Game - Gym B', '', '2026-11-03', 18, 20), c: ev('Game - Gym B', '', '2026-11-05', 18, 20), d: ['Holiday', '2026-11-06', '2026-11-07', 1, ''] };
 let st = BC.checkStatus(rows(real), { tz: TZ, map: null, snaps: {} });
 eq([st.total, st.checked, st.uncheckable, st.copies], [4, 0, 3, 0], 'no map and no copy: nothing checked');
-eq(st.reasons.some((r) => /^No BAS schedule is saved/.test(r)), true, 'reason: no BAS schedule saved');
+eq(st.reasons.some((r) => /^No saved copy of the BAS schedule\./.test(r)), true, 'reason: no saved copy of the BAS schedule');
 eq(st.reasons.some((r) => /^2 places are not matched to a BAS space \(3 events\)/.test(r)), true, 'reason: 2 places not mapped: ' + st.reasons.join(' | '));
 eq(st.unmappedPlaces.map((u) => u.name + ':' + u.count), ['Gym B:2', 'Gym A:1'], 'unmapped places, most events first');
 // copies for Thu and Fri only, a mapped place
 const ctx = { tz: TZ, map, snaps };
 const week2 = { m: ev('Mon - TAH Gym', '', '2026-11-02', 17, 19), t: ev('Thu - TAH Gym', '', '2026-11-05', 17, 19), f: ev('Fri - TAH Gym', '', '2026-11-06', 17, 19), s: ev('Sat - TAH Gym', '', '2026-11-07', 9, 11) };
 st = BC.checkStatus(rows(week2), ctx);
-eq([st.total, st.checked, st.noCopyDay, st.copyWeekdays], [4, 3, 1, ['Thu', 'Fri']], 'copies for Thu and Fri: Mon uses the Mon-Thu copy, Sat cannot be checked');
-eq(st.reasons, ['Days with no saved BAS schedule (Sat): 1 event cannot be checked. BAS schedules are saved for Thu, Fri (one saved schedule covers Mon-Thu).'], 'reason: days with no saved BAS schedule');
+eq([st.total, st.checked, st.noCopyDay, st.copyWeekdays], [4, 4, 0, ['Thu', 'Fri']], 'copies for Thu and Fri: Mon uses the Mon-Thu copy, Sat uses the weekend base (unoccupied), all four are checked');
+eq([st.covered, st.short], [0, 4], 'the weekday events (17:00 to 19:00, after the 06:00 to 17:00 copy) and the Saturday event are all short');
+const satCov = BC.coverageOf(week2.s, ctx);
+eq([satCov.status, satCov.short, satCov.source], ['short', 120, 'Weekend rule (every program unoccupied) plus the group and location schedules'], 'Saturday event: unoccupied by rule, 120 min short, source named');
+eq(st.reasons, [], 'no reason: every event could be compared');
+const noFri = BC.checkStatus([week2.f], { tz: TZ, map, snaps: { '2026-10-29': snaps['2026-10-29'] } });
+eq([noFri.noCopyDay, noFri.noCopyDays], [1, ['Fri']], 'a Friday with only a Thursday copy: no copy, counted once');
+eq(noFri.reasons, ['No saved copy of the BAS schedule for Fri: 1 event cannot be checked. BAS schedules are saved for Thu (one saved schedule covers Mon-Thu).'], 'reason: no saved copy for the day');
 const sn = BC.snapshotForDate(snaps, '2026-11-03'); // a Tuesday, only Thu and Fri copies
 eq([sn.date, sn.kind, BC.sourceText(sn)], ['2026-10-29', 'monthu', 'Mon-Thu schedule (Thu Oct 29, 2026 BAS copy)'], 'a Tuesday borrows the Thu copy and names it');
 eq(BC.snapshotForDate({ '2026-10-29': snaps['2026-10-29'] }, '2026-11-06'), null, 'a Friday never borrows a Thursday copy');
-eq(BC.snapshotForDate(snaps, '2026-11-07'), null, 'a Saturday never borrows a weekday copy');
+const wk = BC.snapshotForDate(snaps, '2026-11-07'); // a Saturday: computed weekend base, nothing stored
+eq([wk.date, wk.kind, wk.exact, Object.keys(wk.rows), wk.rows[prog]], [null, 'weekend', false, [prog], []], 'a Saturday gets the weekend base: every program of the newest weekday copy, no occupied block');
+eq(BC.sourceText(wk), 'Weekend rule (every program unoccupied) plus the group and location schedules', 'the weekend base names its source');
+eq(Object.keys(snaps).sort(), ['2026-10-29', '2026-10-30'], 'nothing was stored for the weekend');
+eq(BC.snapshotForDate({}, '2026-11-07'), null, 'a Saturday with no copy at all: still no base');
+const own = BC.snapshotForDate(Object.assign({}, snaps, { '2026-11-07': { rows: { [prog]: occ(480, 720) } } }), '2026-11-07');
+eq([own.kind, own.exact, own.date], ['date', true, '2026-11-07'], 'a stored Saturday copy wins over the weekend base');
 st = BC.checkStatus([week2.t, week2.f], ctx);
 eq([st.checked, st.uncheckable, st.reasons.length], [2, 0, 0], 'all events checkable: no reason');
 // the whole view: the sentence must not say nothing needs to change
 const pv = SA.periodView(Object.assign({}, inp, { events: week2, from: '2026-11-02', to: '2026-11-08', rows: rows(week2) }));
-eq(pv.status.uncheckable > 0 || pv.status.noCopyDay > 0, true, 'periodView carries the cannot-compare counts');
+eq([pv.status.total, pv.status.checked, pv.status.noCopyDay], [4, 4, 0], 'periodView carries the counts (the Saturday event is checked against the weekend base)');
 
 // the cards never claim "Nothing needs to change" without a check: the UI text rule lives in app/sched-actions.js headline()
 const fs = require('fs');

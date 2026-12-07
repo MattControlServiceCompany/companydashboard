@@ -20,6 +20,10 @@ const cases = [
   ['hyphen then space', { title: 'Open Gym- Main Gym' }, { text: 'Main Gym', fromTitle: true }],
   ['word hyphen then place', { title: 'Pre-K Night- Room 4' }, { text: 'Room 4', fromTitle: true }],
   ['at sign', { title: 'Concert @ Auditorium' }, { text: 'Auditorium', fromTitle: true }],
+  ['capital glued capital place', { title: 'Spring PTO Breakfast RES-RES Gym/Commons' }, { text: 'RES Gym/Commons', fromTitle: true }],
+  ['capital glued place 2', { title: 'Spring PTO Breakfast BES-BES Commons' }, { text: 'BES Commons', fromTitle: true }],
+  ['hyphen then space, caps before', { title: 'Theater Arts Show- LHS Auditorium' }, { text: 'LHS Auditorium', fromTitle: true }],
+  ['K-12 with capital word after', { title: 'K-Kids Night' }, { text: '', fromTitle: false }],
 ];
 let fail = 0;
 for (const [n, ev, want] of cases) {

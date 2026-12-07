@@ -135,6 +135,91 @@
     if (cur !== null) iv.push([cur, 1440]);
     return { name: nm[1], days: days, iv: iv };
   }
+  // A "Date" or "Date List" occupancy schedule of an audit event -> the SAME schedule object the groups import makes (BasDiff, app/bas-diff.js):
+  // { name, priority, type:'date', days:[], dates:['YYYY-MM-DD',..], from:'', to:'', recur:null, periods:[{mode:'occ'|'unocc', from, to}] (minutes), raw }.
+  // At "h:m" set "Occupied" starts an occupied period, set "Unoccupied" an unoccupied one, set "null" ends the period before it (no value).
+  // A period lasts until the next At line (or midnight). null for any other type, or a text with no name, no date or no period.
+  // BasDiff.effectiveBlocksOn reads the result (the one reader of what a schedule does on a date).
+  var MON3 = { Jan: 1, Feb: 2, Mar: 3, Apr: 4, May: 5, Jun: 6, Jul: 7, Aug: 8, Sep: 9, Oct: 10, Nov: 11, Dec: 12 };
+  function parseDateSchedule(txt) {
+    var t = String(txt);
+    var nm = t.match(/schedule "([^"]*)"/);
+    var ty = t.match(/^Type "(Date|Date List)"(.*)$/m);
+    if (!nm || !ty) return null;
+    var dates = [];
+    var re = /"[A-Za-z]{3} (\d{1,2}) ([A-Za-z]{3}) (\d{4})"/g;
+    var m;
+    while ((m = re.exec(ty[2]))) {
+      if (!MON3[m[2]]) continue;
+      var ymd = m[3] + '-' + pad(MON3[m[2]]) + '-' + pad(+m[1]);
+      if (dates.indexOf(ymd) < 0) dates.push(ymd);
+    }
+    var pr = t.match(/at priority "(\w+)"/);
+    var marks = [];
+    var are = /At "(\d+):(\d+)" set "(\w+)"/g;
+    while ((m = are.exec(t))) marks.push([+m[1] * 60 + +m[2], m[3]]);
+    var periods = [];
+    marks.forEach(function (mk, i) {
+      var to = i + 1 < marks.length ? marks[i + 1][0] : 1440;
+      if (mk[1] !== 'Occupied' && mk[1] !== 'Unoccupied') return;
+      if (to > mk[0]) periods.push({ mode: mk[1] === 'Occupied' ? 'occ' : 'unocc', from: mk[0], to: to });
+    });
+    if (!dates.length || !periods.length) return null;
+    return { name: nm[1], priority: pr ? pr[1] : 'Normal', type: 'date', days: [], dates: dates.sort(), from: '', to: '', recur: null, periods: periods, raw: '' };
+  }
+  // The Date and Date List schedules the audit log shows on locations, as location entries { location, building, area, schedule } of the
+  // same shape as en_bas_groups.locations, so BasCoverage.groupEffectOn / BasDiff.effectiveBlocksOn read them with the others (no second reader).
+  // The log is the only record of date schedules that WebCTRL has deleted since (church use, one-off events). Each schedule keeps only the
+  // dates it was in force for: from the day it was added up to the day before it was deleted or replaced (an Update closes the old text
+  // and opens the new one on its day). A schedule seen first by its Delete or Update (added before the log starts) is in force until then.
+  function dateScheduleEntries(store) {
+    var locs = (store && store.locs) || [];
+    var open = {};
+    var recs = [];
+    var close = function (key, ymd) {
+      if (open[key]) {
+        open[key].end = ymd;
+        delete open[key];
+        return true;
+      }
+      return false;
+    };
+    var begin = function (loc, sched, ymd) {
+      var r = { loc: loc, sched: sched, start: ymd, end: '' };
+      recs.push(r);
+      open[loc + '|' + sched.name] = r;
+    };
+    var seenOld = function (loc, sched, ymd) {
+      var r = { loc: loc, sched: sched, start: '', end: ymd };
+      recs.push(r);
+    };
+    ((store && store.events) || []).forEach(function (t) {
+      if (t[1] !== 'A' && t[1] !== 'U' && t[1] !== 'D') return;
+      var loc = locs[t[2]];
+      var ymd = t[0].slice(0, 10);
+      var text = String(t[3]);
+      if (t[1] === 'U') {
+        var j = text.indexOf('New values:');
+        if (j < 0) return;
+        var o = parseDateSchedule(text.slice(0, j));
+        var n = parseDateSchedule(text.slice(j));
+        if (o && !close(loc + '|' + o.name, ymd)) seenOld(loc, o, ymd);
+        if (n) begin(loc, n, ymd);
+      } else {
+        var b = parseDateSchedule(text);
+        if (!b) return;
+        if (t[1] === 'A') begin(loc, b, ymd);
+        else if (!close(loc + '|' + b.name, ymd)) seenOld(loc, b, ymd);
+      }
+    });
+    var out = [];
+    recs.forEach(function (r) {
+      var dates = r.sched.dates.filter(function (d) { return (!r.start || d >= r.start) && (!r.end || d < r.end); });
+      if (!dates.length) return;
+      out.push({ location: r.loc, building: BD.buildingOf(r.loc), area: BD.areaOf(r.loc), schedule: Object.assign({}, r.sched, { dates: dates }), fromAudit: true });
+    });
+    return out;
+  }
   function isRoot(loc) {
     return String(loc).split('/').filter(function (x) { return x.trim(); }).length === 2;
   }
@@ -429,11 +514,12 @@
   }
   // The schedule and set point events of a stored audit log, newest first, for the Calendar tab.
   // opts.today (YYYY-MM-DD) with opts.days gives the range: events on or after today minus days. No days = every stored event.
-  // Returns { has, lastDay, total, rows:[{ iso, ymd, type, building, area, what, operator, block }] }. block = newBlockOf (schedule added or changed, else null). has is false when nothing was imported.
+  // dateSchedules = dateScheduleEntries(store): the Date and Date List schedules of the log as location entries (see there).
+  // Returns { has, lastDay, total, dateSchedules, rows:[{ iso, ymd, type, building, area, what, operator, block }] }. block = newBlockOf (schedule added or changed, else null). has is false when nothing was imported.
   // operator is '' when the stored log came from an import made before names were kept (import the file again).
   function changeList(store, opts) {
     var o = opts || {};
-    if (!store || !store.events || !store.events.length) return { has: false, lastDay: '', total: 0, rows: [] };
+    if (!store || !store.events || !store.events.length) return { has: false, lastDay: '', total: 0, rows: [], dateSchedules: [] };
     var locs = store.locs || [];
     var ops = store.ops || {};
     var from = o.days && o.today ? addDays(o.today, -o.days) : '';
@@ -453,7 +539,7 @@
       });
     });
     rows.reverse(); // the store is oldest first
-    return { has: true, lastDay: store.lastDay || '', total: store.events.length, rows: rows };
+    return { has: true, lastDay: store.lastDay || '', total: store.events.length, rows: rows, dateSchedules: dateScheduleEntries(store) };
   }
   // Size of the stored blob in bytes, and the card warning text when it passes STORE_WARN_BYTES ('' otherwise).
   function storeSize(store) {
@@ -643,6 +729,8 @@
     storeWarning: storeWarning,
     storeEvents: storeEvents,
     changeList: changeList,
+    parseDateSchedule: parseDateSchedule,
+    dateScheduleEntries: dateScheduleEntries,
     AUDIT_SRC: AUDIT_SRC,
     POINTS_SRC: POINTS_SRC,
   };

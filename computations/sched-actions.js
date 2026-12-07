@@ -817,6 +817,12 @@
   function scheduleEditsOf(log) {
     return ((log && log.rows) || []).filter(function (r) { return /^Schedule/.test(r.type); });
   }
+  // The location schedules the coverage checks read: the stored en_bas_groups locations plus the Date / Date List schedules of the imported
+  // audit log (BasAuditLog.changeList(...).dateSchedules; they give past church and one-off date schedules that WebCTRL deleted since).
+  // The ONE place the two lists are joined; basCtxFor (app/project-calendar.js) calls it too.
+  function locationsOf(groupsStore, log) {
+    return ((groupsStore && groupsStore.locations) || []).concat((log && log.dateSchedules) || []);
+  }
   function buildInput(io, pid) {
     var cfg = io.get('en_cal_cfg_' + pid, null);
     var snap = io.get('en_cal_snap_' + pid, null);
@@ -832,7 +838,7 @@
       map: io.get('en_space_map_' + pid, null),
       snaps: snaps,
       groups: (g && g.groups) || {},
-      locations: (g && g.locations) || [],
+      locations: locationsOf(g, log),
       matrixRooms: (io.matrixRows(pid) || [])
         .filter(function (r) { return r.bacnetLocation && r.equipName; })
         .map(function (r) { return { location: r.bacnetLocation, name: r.equipName }; }),
@@ -861,6 +867,7 @@
   var api = {
     buildInput: buildInput,
     scheduleEditsOf: scheduleEditsOf,
+    locationsOf: locationsOf,
     appendHistory: appendHistory,
     persistPlan: persistPlan,
     computeActions: computeActions,

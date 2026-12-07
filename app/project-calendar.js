@@ -250,7 +250,7 @@
   function basCtxFor(pid, tz) {
     var bg = DB.get('en_bas_groups_' + pid, null) || {};
     var log = window.BasAuditLog ? window.BasAuditLog.changeList(DB.get('en_bas_auditevents_' + pid, null), {}) : null;
-    return { tz: tz, map: DB.get('en_space_map_' + pid, null), snaps: DB.get('en_bas_snap_' + pid, {}), groups: bg.groups || {}, locations: bg.locations || [], scheduleEdits: window.SchedActions ? SchedActions.scheduleEditsOf(log) : [] };
+    return { tz: tz, map: DB.get('en_space_map_' + pid, null), snaps: DB.get('en_bas_snap_' + pid, {}), groups: bg.groups || {}, locations: window.SchedActions ? SchedActions.locationsOf(bg, log) : bg.locations || [], scheduleEdits: window.SchedActions ? SchedActions.scheduleEditsOf(log) : [] };
   }
   function basCell(row, status, ctx) {
     if (status === 'canceled' || !window.BasCoverage) return '';
