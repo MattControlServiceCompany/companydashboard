@@ -17904,6 +17904,7 @@ function a36PortfolioScores(buildings) {
   });
   var applicable = sum.ptsRequired + sum.seqRequired;
   return {
+    sums: sum, // the counts behind the three percentages: the totals row of the Building Readiness table prints them
     composite: applicable > 0 ? Math.round(((sum.ptsMatched + sum.seqMatched) / applicable) * 100) : 0,
     pointPct: sum.ptsRequired > 0 ? Math.round((sum.ptsMatched / sum.ptsRequired) * 100) : 0,
     seqPct: sum.seqRequired > 0 ? Math.round((sum.seqMatched / sum.seqRequired) * 100) : null,
@@ -18503,6 +18504,7 @@ function collectASHRAE36Data(projId, reportDate, buildingNames) {
       composite: portfolioComposite,
       pointPct: portfolioPointPct,
       seqPct: portfolioSeqPct,
+      sums: _portfolioScore.sums, // { ptsRequired, ptsMatched, seqRequired, seqMatched } from a36PortfolioScores (the readiness table totals row)
       status: portfolioStatus,
       greenCount: greenCount,
       amberCount: amberCount,
@@ -18684,7 +18686,7 @@ function _a36StatusChip(status, inPlace, required, seqNA, seqMatched, seqRequire
   // unchanged (e.g. "Partial Readiness · 178/261 sensors", "Low Readiness · 7/16 sensors").
   var isComplete = inPlace !== undefined && required !== undefined && required > 0 && inPlace === required;
   var sensorDetail =
-    inPlace !== undefined && required !== undefined && !isComplete ? inPlace + '/' + required + ' sensors' : null;
+    inPlace !== undefined && required !== undefined && !isComplete ? rptCount(inPlace) + '/' + rptCount(required) + ' sensors' : null;
   // Same tautology rule applied to sequences (2026-08-02): at seqMatched===seqRequired>0 the
   // fraction adds nothing, so drop it and let the word alone carry that case. When seqNA is
   // true this building has zero applicable ASHRAE 36 sequences (word is already
@@ -18694,7 +18696,7 @@ function _a36StatusChip(status, inPlace, required, seqNA, seqMatched, seqRequire
     !seqNA && seqMatched !== undefined && seqRequired !== undefined && seqRequired > 0 && seqMatched === seqRequired;
   var seqDetail =
     !seqNA && seqMatched !== undefined && seqRequired !== undefined && seqRequired > 0 && !isSeqComplete
-      ? seqMatched + '/' + seqRequired + ' sequences'
+      ? rptCount(seqMatched) + '/' + rptCount(seqRequired) + ' sequences'
       : null;
   // Each present detail renders on its own line (rather than joined on one line with the
   // word) so neither the Status column width nor the "1 row = 1 line per fact" wrapping
@@ -20131,7 +20133,7 @@ function rptPageASHRAE36Executive(n, d, detailedTitles, view) {
   var tableFootnote =
     '<div style="font-size:10px;color:var(--rpt-page-text);margin-top:-10px;margin-bottom:12px;line-height:1.5">' +
     '<strong>Score</strong> is Control Service Company’s own readiness measure. It counts the sensors and sequences ' +
-    'that ASHRAE 36 calls for and weights them by how many apply to each equipment type. Schedules, setpoints and lighting controls are not part of the score. ' +
+    'that ASHRAE 36 calls for. Sensor coverage is the sensors in place divided by the sensors required. Sequence readiness is the sequences ready divided by the sequences required. The overall score is the sensors and sequences in place divided by the sensors and sequences required. Schedules, setpoints and lighting controls are not part of the score. ' +
     '<strong>Equipment</strong> counts the heating and cooling equipment of each library; the library pages also count its lighting control units. ' +
     // Matt 2026-12-07 (M-23): the portfolio scores are the totals of the counts in this table (a36PortfolioScores).
     (detailed ? '' : 'ASHRAE 36 itself defines no composite score or compliance threshold. Each portfolio score is worked out from the totals of the counts in this table. ') +
@@ -20281,7 +20283,7 @@ function rptPageASHRAE36Executive(n, d, detailedTitles, view) {
       '<div style="' +
       _rowBoxStyle +
       ';justify-content:flex-end">' +
-      (b.seqPct !== null ? b.seqPct + '% (' + b.totalSeqMatched + ' of ' + b.totalSeqRequired + ')' : 'None apply') +
+      (b.seqPct !== null ? b.seqPct + '% (' + rptCount(b.totalSeqMatched) + ' of ' + rptCount(b.totalSeqRequired) + ')' : 'None apply') +
       '</div></td>' +
       '<td style="padding:5px 8px;border:1px solid var(--rpt-border)">' +
       '<div style="' +
@@ -20327,6 +20329,25 @@ function rptPageASHRAE36Executive(n, d, detailedTitles, view) {
   var tokens = allBuildings.map(function (b) {
     return { type: 'row', estH: EXEC_ROW_EST_H_DENSE, html: _buildRowHTML(b) };
   });
+  // Totals row (Matt 2026-12-07): the same sums a36PortfolioScores divides (d.portfolio.sums), so each cover percentage can be checked from the table.
+  if (tokens.length > 0 && d.portfolio && d.portfolio.sums) {
+    var _tp = d.portfolio;
+    var _tpCell = 'padding:5px 8px;font-size:11px;font-weight:700;color:var(--rpt-page-text);border:1px solid var(--rpt-border);border-top:2px solid var(--rpt-border)';
+    var _tpSeq = _tp.seqPct !== null ? _tp.seqPct + '% (' + rptCount(_tp.sums.seqMatched) + ' of ' + rptCount(_tp.sums.seqRequired) + ')' : 'None apply';
+    tokens.push({
+      type: 'row',
+      estH: EXEC_ROW_EST_H_DENSE,
+      html:
+        '<tr class="a36-readiness-total">' +
+        '<td style="' + _tpCell + '"><div style="' + _rowBoxStyle + '">Total (all libraries)</div></td>' +
+        '<td style="' + _tpCell + ';text-align:right"><div style="' + _rowBoxStyle + ';justify-content:flex-end">' + rptCount(_tp.totalEquip) + '</div></td>' +
+        '<td style="' + _tpCell + ';text-align:right"><div style="' + _rowBoxStyle + ';justify-content:flex-end">' + _tp.pointPct + '% (' + rptCount(_tp.sums.ptsMatched) + ' of ' + rptCount(_tp.sums.ptsRequired) + ')</div></td>' +
+        '<td style="' + _tpCell + ';text-align:right"><div style="' + _rowBoxStyle + ';justify-content:flex-end">' + _tpSeq + '</div></td>' +
+        '<td style="' + _tpCell + ';text-align:right"><div style="' + _rowBoxStyle + ';justify-content:flex-end">' + _tp.composite + '% (' + rptCount(_tp.sums.ptsMatched + _tp.sums.seqMatched) + ' of ' + rptCount(_tp.sums.ptsRequired + _tp.sums.seqRequired) + ')</div></td>' +
+        '<td style="' + _tpCell + '"></td>' +
+        '</tr>',
+    });
+  }
   // Edge case: no buildings
   if (tokens.length === 0) {
     tokens.push({

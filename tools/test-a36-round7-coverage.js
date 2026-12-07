@@ -147,6 +147,17 @@ const RE = fs.readFileSync(path.join(ROOT, 'app', 'report-engine.js'), 'utf8');
       return generateASHRAE36AuditHTML(d, { cover: true, executive: true, costEstimate: true, building: true }).replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ');
     });
     ok(/Each portfolio score is worked out from the totals of the counts in this table/.test(html), 'R3. the rendered audit prints the note');
+    // Totals row of the Building Readiness table (Matt 2026-12-07): printed from d.portfolio.sums, the sums a36PortfolioScores divides.
+    const tot = await page.evaluate(() => {
+      const d = collectASHRAE36Data(900701, '2026-11-10', null);
+      const t = generateASHRAE36AuditHTML(d, { cover: true, executive: true, costEstimate: true, building: true }).replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ');
+      const sum = (key) => d.buildings.reduce((n, b) => n + b[key], 0);
+      return { s: d.portfolio.sums, p: d.portfolio, t, own: [sum('totalSensorsInPlace'), sum('totalSensorsRequired'), sum('totalSeqMatched'), sum('totalSeqRequired')] };
+    });
+    ok(tot.own.join() === [tot.s.ptsMatched, tot.s.ptsRequired, tot.s.seqMatched, tot.s.seqRequired].join(), 'Totals row: the sums are the sum of the building counts: ' + tot.own);
+    ok(tot.t.indexOf('Total (all libraries)') > -1, 'Totals row: the table prints a Total (all libraries) row');
+    const rowTxt = (tot.t.split('Total (all libraries)')[1] || '').slice(0, 160);
+    ok(rowTxt.indexOf(tot.p.pointPct + '% (' + tot.s.ptsMatched + ' of ' + tot.s.ptsRequired + ')') > -1 && rowTxt.indexOf(tot.p.composite + '% (' + (tot.s.ptsMatched + tot.s.seqMatched) + ' of ' + (tot.s.ptsRequired + tot.s.seqRequired) + ')') > -1, 'Totals row: sensors, sequences and overall each print percent and the counts behind it: ' + rowTxt.slice(0, 120));
 
     // ---- R4 ----
     const pa = ['p1', 'p2'].map((n, i) => U('r4', 'Hot Water System A' + (i + 1)));

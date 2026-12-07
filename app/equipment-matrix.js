@@ -6229,11 +6229,11 @@ function emAuditSeqReadiness(r, comp) {
    Returns '' when there is no scored equipment. */
 var EM_SCORE_TITLES = {
   pointPct:
-    'Sensor Coverage %: share of the expected BAS points that the equipment has, weighted by equipment count. Same number as the Audit Report',
+    'Sensor Coverage %: share of the expected BAS points that the equipment has. Same number as the Audit Report',
   seqPct:
-    'Sequence Readiness %: share of the ASHRAE 36 sequences that apply to the equipment and have all the points they need, weighted by equipment count. Same number as the Audit Report',
+    'Sequence Readiness %: share of the ASHRAE 36 sequences that apply to the equipment and have all the points they need. Same number as the Audit Report',
   composite:
-    'Overall Score %: points and sequences met over points and sequences required, weighted by equipment count. Same number as the Audit Report',
+    'Overall Score %: points and sequences met over points and sequences required. Same number as the Audit Report',
 };
 var EM_SCORE_FILTER_NOTE =
   'Scores of the whole buildings in view, as in the Audit Report; the Type and Search filters do not change them.';
