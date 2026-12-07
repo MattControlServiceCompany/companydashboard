@@ -12,8 +12,9 @@
 //
 //   computeActions(o)  o = { events, map, snaps, groups, tz, today, scheduleEdits }          -> [action] newest event first
 //   reconcile(o)       o = computeActions input + { stored, now, latestImport } -> { stored, changes:[{id,text,what}] }
-//   latestImport(snaps, calFetchedAt) -> newest BAS import or calendar sync time
+//   latestImport(snaps) -> newest BAS import time ('' when none); a calendar sync is NOT an import and never reopens a Done action
 //   setStatus(stored, id, status, who, now) -> { stored, changes }
+//   doneMarks(o) -> { eventId: { doneBy, doneAt, actionId } } events of the Done actions; eventStatus(row, id, ctx) -> the one status of an event for every view
 //   periodUnknown(o) -> events a group with no saved rooms may cover (not a to-do)
 //   todoView(o)        o = periodView input + { stored, now } -> { todo, done, covered, optional, later, status }
 //   wasteFindings(o)   o = { events, map, snaps, groups, tz, today }          -> [finding]
@@ -616,9 +617,10 @@
     return out;
   }
 
-  // The newest time the data changed: the newest BAS import or the calendar sync (ISO text), '' when unknown.
-  function latestImport(snaps, calFetchedAt) {
-    var t = calFetchedAt || '';
+  // The newest BAS import (ISO text), '' when none. Only a BAS import can show whether a change made in WebCTRL is there, so only a
+  // BAS import reopens a Done action. A calendar sync does not (it reopens one only when it changed the event itself: see eventSig).
+  function latestImport(snaps) {
+    var t = '';
     Object.keys(snaps || {}).forEach(function (d) {
       var at = BD.isDate(d) && snaps[d] && snaps[d].importedAt;
       if (at && at > t) t = at;
@@ -661,10 +663,18 @@
   function dayOf(iso, tz) {
     return BD.dateText(CD.calendarDay(iso, tz));
   }
+  // What a Done mark was made for: the start, end and place of the action's events (the feed fields that decide the change to make).
+  // reconcile stores it on every look while an action is not Done, so the value of the Done click is the one kept.
+  function eventSig(events, ids) {
+    return (ids || []).slice().sort().map(function (id) {
+      var r = (events || {})[id];
+      return id + '=' + (r ? [r[1], r[2], r[4]].join('|') : '');
+    }).join(';');
+  }
   // The stored actions after one more look at the calendar and the BAS copies.
   //   A new Not covered event opens an action. An open action whose event is now Covered closes ("Fixed in BAS on <date>").
-  //   A Done action whose event is still Not covered after a newer BAS import or calendar sync (o.latestImport, ISO)
-  //   reopens with a note. A closed action whose event is Not covered again reopens.
+  //   A Done action whose event is still Not covered after a newer BAS import (o.latestImport, ISO; a calendar sync does not count)
+  //   reopens with a note. A Done action whose events changed in the calendar (start, end or place) reopens with a note that says so. A closed action whose event is Not covered again reopens.
   // changes = what changed, one { id, text, what } each, for the history.
   function reconcile(o) {
     var now = o.now;
@@ -680,18 +690,32 @@
       var a = cur[id];
       var s = store.actions[id];
       if (!s) {
-        store.actions[id] = { id: id, date: a.date, text: a.text, program: a.program, eventIds: a.eventIds, status: 'open', openedAt: now, note: '' };
-        changes.push({ id: id, text: a.text, what: 'New action' });
+        // A Done action for these events whose line changed because the calendar changed the event (new id): the new line says so.
+        var prev = Object.keys(store.actions).map(function (k) { return store.actions[k]; }).filter(function (x) {
+          return x.status === 'done' && !cur[x.id] && (x.eventIds || []).some(function (e) { return a.eventIds.indexOf(e) !== -1; });
+        })[0];
+        var pnote = prev ? 'Marked done by ' + (prev.doneBy || 'someone') + ' on ' + dayOf(prev.doneAt, o.tz) + ', then the event changed in the calendar' + (o.calendarSyncAt ? ' (sync of ' + dayOf(o.calendarSyncAt, o.tz) + ')' : '') + '. Check the change again' : '';
+        store.actions[id] = { id: id, evSig: eventSig(o.events, a.eventIds), date: a.date, text: a.text, program: a.program, eventIds: a.eventIds, status: 'open', openedAt: now, note: pnote };
+        changes.push({ id: id, text: a.text, what: 'New action' + (pnote ? ': ' + pnote : '') });
         return;
       }
       s.date = a.date;
       s.text = a.text;
       s.program = a.program;
       s.eventIds = a.eventIds;
-      if (s.status === 'done' && latest && latest > s.doneAt) {
+      var sig = eventSig(o.events, a.eventIds);
+      if (s.status === 'done' && s.evSig && s.evSig !== sig) {
+        // The calendar changed the event (time or place) after Done: the Done no longer matches the event.
+        var cnote = 'Marked done by ' + (s.doneBy || 'someone') + ' on ' + dayOf(s.doneAt, o.tz) + ', then the event changed in the calendar' + (o.calendarSyncAt ? ' (sync of ' + dayOf(o.calendarSyncAt, o.tz) + ')' : '') + '. Check the change again';
+        s.status = 'open';
+        s.note = cnote;
+        s.evSig = sig;
+        changes.push({ id: id, text: a.text, what: 'Reopened: ' + cnote });
+      } else if (s.status === 'done' && latest && latest > s.doneAt) {
         var note = 'Marked done by ' + (s.doneBy || 'someone') + ' on ' + dayOf(s.doneAt, o.tz) + ', still not covered after the update of ' + dayOf(latest, o.tz);
         s.status = 'open';
         s.note = note;
+        s.evSig = sig;
         changes.push({ id: id, text: a.text, what: 'Reopened: ' + note });
       } else if (s.status === 'closed') {
         s.status = 'open';
@@ -699,6 +723,7 @@
         s.closedAt = '';
         changes.push({ id: id, text: a.text, what: 'Reopened: not covered again' });
       }
+      if (s.status !== 'done' || !s.evSig) s.evSig = sig;
     });
     Object.keys(store.actions).forEach(function (id) {
       var s = store.actions[id];
@@ -708,6 +733,7 @@
         return;
       }
       var note;
+      var changedEv = s.status === 'done' && s.evSig && s.evSig !== eventSig(o.events, s.eventIds);
       var rows = (s.eventIds || [id])
         .map(function (e) {
           return (o.events || {})[e];
@@ -715,6 +741,7 @@
         .filter(Boolean);
       if (!rows.length) note = 'Event removed from the calendar';
       else if (s.date < o.today) note = 'Event date passed';
+      else if (changedEv) note = 'Event changed in the calendar after it was marked done';
       else {
         var cs = rows.map(function (r) {
           return BC.eventCoverage(r, ctx);
@@ -750,6 +777,39 @@
     }
     changes.push({ id: id, text: s.text, what: status === 'done' ? 'Marked done' : 'Marked open again' });
     return { stored: store, changes: changes };
+  }
+  // --- the Done mark on the events -------------------------------------------------------------
+  // A person marked an action Done: the change is made in WebCTRL, but the BAS copy or the audit log has not shown it yet. The events of
+  // such an action stay Not covered by the BAS check; the page says "Done, not yet verified in the BAS" for them instead of "Not covered".
+  // doneMarks(o) -> { "<event id>": { doneBy, doneAt, actionId } } for the events of every action that is Done after reconcile (a Done action that
+  // a newer BAS import or calendar sync found still not covered is open again, so it has no mark). o = reconcile input (buildInput result).
+  function doneMarks(o) {
+    var actions = reconcile(o).stored.actions;
+    var out = {};
+    Object.keys(actions).forEach(function (k) {
+      var s = actions[k];
+      if (s.status !== 'done') return;
+      (s.eventIds || []).forEach(function (id) {
+        out[id] = { doneBy: s.doneBy || '', doneAt: s.doneAt || '', actionId: k };
+      });
+    });
+    return out;
+  }
+  var DONE_LABEL = 'Done, not yet verified in the BAS';
+  // The ONE status of one event for every view (the Calendar tab BAS column, its hover, the To do card, the Dashboard card):
+  // BasCoverage.describe(coverageOf(row)) with the Done mark on top. ctx = the coverage ctx + doneMarks (from doneMarks(o)); id = the event id.
+  // An event that BasCoverage calls a to-do (state 'todo') and has a Done mark gets state 'done', label DONE_LABEL and c.done = the mark.
+  // Every other state (covered, edited, unknown, unchecked) is returned unchanged: a covered event is covered whatever the mark says.
+  function eventStatus(row, id, ctx) {
+    var c = BC.describe(BC.coverageOf(row, ctx), ctx);
+    var mark = ctx.doneMarks && ctx.doneMarks[id];
+    if (mark && c.state === 'todo') {
+      c.state = 'done';
+      c.label = DONE_LABEL;
+      c.done = mark;
+      c.hover = 'Marked done' + (mark.doneBy ? ' by ' + mark.doneBy : '') + (mark.doneAt ? ' on ' + BD.dateText(CD.calendarDay(mark.doneAt, ctx.tz)) : '') + '. The saved BAS schedule does not show the change yet, so it is not verified. It shows as covered after a BAS import or an audit log import that includes it. ' + c.hover;
+    }
+    return c;
   }
   // One record for en_bas_hist_<pid> (shown with the BAS schedule history).
   function historyRecord(changes, at, by, id) {
@@ -846,7 +906,8 @@
       today: CD.calendarDay(io.now, tz),
       stored: io.get('en_sched_actions_' + pid, null),
       now: io.now,
-      latestImport: latestImport(snaps, snap && snap.fetchedAt),
+      latestImport: latestImport(snaps),
+      calendarSyncAt: (snap && snap.fetchedAt) || '',
       snapFetchedAt: (snap && snap.fetchedAt) || '',
     };
   }
@@ -882,6 +943,9 @@
     reconcile: reconcile,
     setStatus: setStatus,
     wasteFindings: wasteFindings,
+    doneMarks: doneMarks,
+    eventStatus: eventStatus,
+    DONE_LABEL: DONE_LABEL,
     historyRecord: historyRecord,
     groupFor: groupFor,
     latestImport: latestImport,

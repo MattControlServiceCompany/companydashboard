@@ -704,7 +704,7 @@ function renderDistCalTable(projId) {
               const opts = DIST_CAL_TYPES.map((t) => `<option${t === selType ? ' selected' : ''}>${t}</option>`).join(
                 '',
               );
-              const bas = typeof pcalBasCell === 'function' ? pcalBasCell(manual['m' + ev.id] || [''], '', basCtx) : '';
+              const bas = typeof pcalBasCell === 'function' ? pcalBasCell(manual['m' + ev.id] || [''], '', basCtx, 'm' + ev.id) : '';
               return `<tr>
             <td><input class="fi" type="date" value="${_escHtml(ev.date || '')}" onchange="distCalUpdate(${projId},${i},'date',this.value)" style="font-family:var(--mono)"></td>
             <td><input class="fi" type="time" value="${_escHtml(ev.start || '')}" onchange="distCalUpdate(${projId},${i},'start',this.value)" style="font-family:var(--mono)"></td>
@@ -747,7 +747,7 @@ function distCalRefreshBas(projId) {
   const manual = distCalManualRows(projId);
   (p.districtCalendar || []).forEach((ev) => {
     const td = document.getElementById('distcal-bas-' + projId + '-' + ev.id);
-    if (td) td.innerHTML = pcalBasCell(manual['m' + ev.id] || [''], '', ctx);
+    if (td) td.innerHTML = pcalBasCell(manual['m' + ev.id] || [''], '', ctx, 'm' + ev.id);
   });
 }
 
