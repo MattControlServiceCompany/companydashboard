@@ -2508,6 +2508,11 @@ async function siteResetAllMeterTableSettings() {
    site-ui.js delegates to this array and should NOT maintain its own copy.
 */
 var RELEASE_NOTES = [
+  { v: 'v2026.12.06.417', date: '2026-12-06', title: 'Section tests; frozen contract baselines keep their months',
+    items: [ { type: 'fixed', text: 'Utility Data: the baseline months of a meter in a contracted project with a frozen baseline cannot change any more (month list, Save, Apply to All Meters). Before, a month change replaced the frozen first version and its history without a question. To change a frozen baseline, use Update baseline.' },
+             { type: 'fixed', text: 'Utility Data: the Building Performance button shows its results table (it opened empty).' },
+             { type: 'fixed', text: 'Energy Savings: on the project Energy Savings tab, edits of the description, measure number, floor area, notes, building, the select box and the monthly values are saved again.' },
+             { type: 'fixed', text: 'Cost Estimate: the Hide Empty button in Table Settings hides the empty columns again (it did nothing).' } ] },
   { v: 'v2026.12.06.416', date: '2026-12-06', title: 'Saves change only what you edit',
     items: [ { type: 'fixed', text: 'Utility Data: Edit Billing Period, Edit Building and Edit Meter save only the fields you change. Opening and saving with no change leaves the record as it was; names and addresses keep their spaces; a meter keeps its own units.' },
              { type: 'fixed', text: 'Utility Data: on electric bills, a kWh value typed in the bill dialog is saved. The other places that show the same kWh follow it and are read-only.' },
