@@ -4990,8 +4990,7 @@ function exportRegrCSV(mid) {
   const ddLabel = isElec ? 'CDD' : 'HDD';
   const reg = m._reg;
   const rawReg = isElec ? reg?.cdd : reg?.hdd;
-  const proj = getUDProj(udSelProjId);
-  const normBasis = proj?.normBasis || 'calendar';
+  const normBasis = getProjectNormBasis(udSelProjId); // the one reader (project record)
 
   const pts = rows.filter((r) => !r.partial && (isElec ? r.cdd != null : r.hdd != null) && r.normDays > 0);
   const lines = [
@@ -5861,7 +5860,7 @@ function setProjectNormBasis(pid, basis) {
   // Field relocation (2026-09-24): normBasis lives on the project record, not the
   // shared customer blob — it's a per-project setting, not a customer/building fact.
   const projects_ = sget('en_projects', []) || [];
-  const proj = projects_.find((p) => p.id === pid);
+  const proj = projects_.find((p) => String(p.id) === String(pid));
   if (proj) {
     proj.normBasis = basis;
     sset('en_projects', projects_);
@@ -5898,8 +5897,7 @@ function renderNormPane(pane, m, bills, incl) {
     const weatherDDLabel = isElec ? 'CDD' : 'HDD';
 
     // Project-level normalization basis
-    const proj = getUDProj(udSelProjId);
-    const normBasis = proj?.normBasis || 'calendar';
+    const normBasis = getProjectNormBasis(udSelProjId); // the one reader (project record)
 
     // Resolve effective metric
     const metric = udNormMetric === 'weather' && !hasWeather ? 'total' : udNormMetric;
@@ -7269,8 +7267,7 @@ function renderBaselinePane(pane, m, bills, incl) {
   const b3 = getUDBldg(udSelProjId, udSelBldgId);
   const sqftBl = parseInt(b3?.sqft) || 0;
   const hasEUI_bl = m.commodity === 'Electric' && sqftBl > 0;
-  const proj_bl = getUDProj(udSelProjId);
-  const normBasis_bl = proj_bl?.normBasis || 'calendar';
+  const normBasis_bl = getProjectNormBasis(udSelProjId);
   let blStatsInner = '';
   if (hasBl) {
     const avg = blRows.reduce((s, r) => s + r.usagePerDay, 0) / blRows.length;
@@ -10747,8 +10744,7 @@ function renderPerfPane(pane, m, bills, incl) {
   const hasEUI_p = isElec && sqft5 > 0;
 
   // Normalization basis
-  const proj_p = getUDProj(udSelProjId);
-  const normBasis_p = proj_p?.normBasis || 'calendar';
+  const normBasis_p = getProjectNormBasis(udSelProjId);
 
   // ── Long-term Normal Weather (Update a1f2b3c4) ──────────────────────────────
   // Compute multi-year average HDD/CDD per calendar month from the full weather cache.
