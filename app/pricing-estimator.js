@@ -7459,6 +7459,8 @@ function _pricingToggleCol(projId, colIdx) {
 
 /* ── Hide empty columns (all visible rows have no value in that col) ─────── */
 function _pricingHideEmptyCols(projId, rows) {
+  // The rows come from the cache. The Hide Empty button used to inline them as JSON in a double-quoted attribute; that broke the click (S6).
+  if (!rows) rows = _pricingRowCache[projId] || [];
   // Find cols where every data row has empty/zero value
   var hidden = _pricingGetHiddenCols(projId);
   for (var ci = 2; ci < PRICING_TBL_COLS.length; ci++) {
@@ -7803,9 +7805,7 @@ function _pricingBuildColVisibilityHTML(projId) {
   html +=
     '<button onclick="_pricingHideEmptyCols(\'' +
     projId +
-    "'," +
-    JSON.stringify(rows) +
-    ')" style="font-size:10px;padding:2px 8px;background:var(--s3);color:var(--text2);border:1px solid var(--border);border-radius:3px;cursor:pointer">Hide Empty</button>';
+    '\')" style="font-size:10px;padding:2px 8px;background:var(--s3);color:var(--text2);border:1px solid var(--border);border-radius:3px;cursor:pointer">Hide Empty</button>';
   html +=
     '<button onclick="_pricingSetHiddenCols(\'' +
     projId +

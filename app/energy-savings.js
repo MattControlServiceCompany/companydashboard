@@ -1293,21 +1293,26 @@ function svRemoveMeasure(projId, msrId) {
   }
 }
 
+// The measure table edit handlers act on the project open in the project Energy Savings tab (window._activeProjId), the same
+// way svRemoveMeasure and svResetMsrRates do. svSelProjId is set only by the old sidebar list, which no page shows any more.
 function svUpdateMsrVal(msrId, type, moIdx, val) {
-  if (svSelProjId) updateMsrVal(svSelProjId, msrId, type, moIdx, val);
+  const pid = svSelProjId || window._activeProjId;
+  if (pid) updateMsrVal(pid, msrId, type, moIdx, val);
 }
 function svUpdateMsrField(msrId, field, val) {
-  if (!svSelProjId) return;
-  updateMsrField(svSelProjId, msrId, field, val);
+  const pid = svSelProjId || window._activeProjId;
+  if (!pid) return;
+  updateMsrField(pid, msrId, field, val);
   renderSvProjNav();
 }
 function svUpdateMsrSel(msrId, checked) {
-  if (!svSelProjId) return;
-  updateMsrSel(svSelProjId, msrId, checked);
+  const pid = svSelProjId || window._activeProjId;
+  if (!pid) return;
+  updateMsrSel(pid, msrId, checked);
   renderSvDetail();
 }
 function svAutoSave() {
-  if (svSelProjId) sset('en_projects', projects);
+  if (svSelProjId || window._activeProjId) sset('en_projects', projects);
 }
 
 function svToggleDetail(msrId) {
