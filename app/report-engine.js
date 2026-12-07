@@ -20366,7 +20366,7 @@ function rptPageASHRAE36Executive(n, d, detailedTitles, view) {
   }
   // 2026-09-30 (fix/report-table-fit-one-page): budget with the rows' TRUE rendered heights
   // (falls back to the constants above when there is no DOM).
-  _rptMeasureTableTokens(tableOpenHead, tokens);
+  var _measuredTheadH = _rptMeasureTableTokens(tableOpenHead, tokens);
 
   // Legend renders ONCE, after the LAST chunk only (Matt's fix #2, 2026-08-03): repeating the
   // "Score and Readiness Bands" methodology block (tableFootnote) after every one of the (now up
@@ -20448,6 +20448,19 @@ function rptPageASHRAE36Executive(n, d, detailedTitles, view) {
     if (_balancedChunks.length > 0 && _balancedChunks.length <= chunks.length) {
       chunks = _balancedChunks;
     }
+  }
+
+  // Detailed (Matt 2026-12-07): the table splits only when it does not fit one page. The fit test measures the real page block: the caption, the table
+  // head, every row (two-line names and status cells included), the table margin and the legend, to the bottom of the legend text. It compares that
+  // height with the room above the reserved footer zone (page height less the footer zone, the top margin and the top padding). The row budgets above
+  // reserve a fixed 100 px legend and a 40 px margin, and they split a table that fits by 20 px. Without a DOM (no measured head) they stay in force.
+  if (detailed && _pushTableToNextPage && chunks.length > 1 && _measuredTheadH) {
+    var _geo = _rptGeometry();
+    var _onePageHtml = _readinessCaption(0, 1) + tableOpenHead + '<tbody>' + tokens.map(function (tok) { return tok.html; }).join('') + '</tbody></table>' + tableFootnote;
+    var _onePageH = _rptMeasureWithDom(_onePageHtml, function (wrap) {
+      return Math.ceil(wrap.lastElementChild.getBoundingClientRect().bottom - wrap.getBoundingClientRect().top);
+    });
+    if (_onePageH && _onePageH <= _geo.pageH - _geo.ftrH - _geo.flushTop - _geo.bodyPadTop) chunks = [tokens.slice()];
   }
 
   var numChunks = chunks.length;
