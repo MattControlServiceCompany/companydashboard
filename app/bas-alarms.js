@@ -18,6 +18,7 @@ var _baShowSystem = true; // DP-3: (System) alarms shown in building chart by de
 var _baTimelineMode = 'hour'; // 'hour' | 'date'
 var _baTimelineRange = 'all'; // 'all' | '24h' | '5d' | '7d' | '30d' | '60d' | '90d' | '120d' | '365d'
 var _baCharts = {}; // { bytype: ChartInstance, bybuilding: ChartInstance, timeline: ChartInstance }
+var _baColResizeOff = null; // removes the column-drag listeners of the last log render
 var _baDrillFilter = { dim: '', value: '' }; // dim: 'category'|'building'|'hour'|'date', value: string
 var _baInlinePage = 0; // current page for the inline drill log panel (chart subtabs only)
 
@@ -763,10 +764,12 @@ function baRenderLog(body, rows) {
 
       applyWidths(widths);
 
-      // Wire resize drag — delegated on body element
+      // Wire resize drag. Each render of the log makes a new table, so the listeners of the last render are removed first:
+      // one drag writes the widths once.
+      if (_baColResizeOff) _baColResizeOff();
       var _resizing = null;
       var _bodyEl = body; // captured from outer scope
-      _bodyEl.addEventListener('mousedown', function (e) {
+      var onDown = function (e) {
         var handle = e.target.closest ? e.target.closest('.col-resize-handle') : null;
         if (!handle || !handle.dataset.col) return;
         e.preventDefault();
@@ -777,8 +780,8 @@ function baRenderLog(body, rows) {
         handle.classList.add('dragging');
         document.body.style.cursor = 'col-resize';
         _resizing = { colIdx: colIdx, startX: e.clientX, startW: th.getBoundingClientRect().width, handle: handle };
-      });
-      document.addEventListener('mousemove', function (e) {
+      };
+      var onMove = function (e) {
         if (!_resizing) return;
         var newW = Math.max(40, _resizing.startW + (e.clientX - _resizing.startX));
         var col = tbl.querySelector('colgroup col:nth-child(' + (_resizing.colIdx + 1) + ')');
@@ -788,8 +791,8 @@ function baRenderLog(body, rows) {
           allCols.reduce(function (s, c) {
             return s + parseInt(c.style.width || 0, 10);
           }, 0) + 'px';
-      });
-      document.addEventListener('mouseup', function () {
+      };
+      var onUp = function () {
         if (!_resizing) return;
         _resizing.handle.classList.remove('dragging');
         document.body.style.cursor = '';
@@ -800,7 +803,15 @@ function baRenderLog(body, rows) {
           DB.set(BA_COL_KEY, currentWidths);
         } catch (e) {}
         _resizing = null;
-      });
+      };
+      _bodyEl.addEventListener('mousedown', onDown);
+      document.addEventListener('mousemove', onMove);
+      document.addEventListener('mouseup', onUp);
+      _baColResizeOff = function () {
+        _bodyEl.removeEventListener('mousedown', onDown);
+        document.removeEventListener('mousemove', onMove);
+        document.removeEventListener('mouseup', onUp);
+      };
     });
   })();
 }
@@ -824,6 +835,49 @@ function baClearFilters() {
   baSwitchSubtab('log');
 }
 
+// The chart-bar (drill-down) filter alone: the ONE rule of which rows belong to the clicked bar. An hour or date bar counts only rows with a time.
+function baDrillMatch(r) {
+  if (_baDrillFilter.dim === 'category' && r.category !== _baDrillFilter.value) return false;
+  if (_baDrillFilter.dim === 'building' && r.building !== _baDrillFilter.value) return false;
+  if (_baDrillFilter.dim === 'hour') {
+    if (!r.ts || r.ts.getHours() !== parseInt(_baDrillFilter.value, 10)) return false;
+  }
+  if (_baDrillFilter.dim === 'date') {
+    if (!r.ts) return false;
+    var dk =
+      r.ts.getFullYear() +
+      '-' +
+      String(r.ts.getMonth() + 1).padStart(2, '0') +
+      '-' +
+      String(r.ts.getDate()).padStart(2, '0');
+    if (dk !== _baDrillFilter.value) return false;
+  }
+  return true;
+}
+
+// The rows a chart draws: the ONE owner for the three charts and for the log under a clicked bar, so a bar's count equals the rows listed
+// under it. Timeline: only the chosen range. All charts: Return-to-Normal rows only when the toggle is on. By Building: System Wide only when
+// on. The Alarm Log dropdowns are not applied to charts.
+function baChartRows(rows, tab) {
+  var out = rows;
+  if (tab === 'timeline' && _baTimelineRange !== 'all') {
+    var windowMs = _baTimelineRange === '24h' ? 86400000 : parseInt(_baTimelineRange, 10) * 86400000; // '5d' -> 5, '365d' -> 365
+    var cutoff = Date.now() - windowMs;
+    out = out.filter(function (r) {
+      return r.ts && r.ts.getTime() >= cutoff;
+    });
+  }
+  if (!_baShowRTN)
+    out = out.filter(function (r) {
+      return r.state !== 'Normal';
+    });
+  if (tab === 'bybuilding' && !_baShowSystem)
+    out = out.filter(function (r) {
+      return r.building !== 'System Wide';
+    });
+  return out;
+}
+
 function baFilterRows(rows) {
   return rows.filter(function (r) {
     // Manual dropdown filters
@@ -833,21 +887,7 @@ function baFilterRows(rows) {
     if (_baFilters.ackd === 'Acknowledged' && !r.acknowledged) return false;
     if (_baFilters.ackd === 'Unacknowledged' && r.acknowledged) return false;
     // Chart drill-down filter
-    if (_baDrillFilter.dim === 'category' && r.category !== _baDrillFilter.value) return false;
-    if (_baDrillFilter.dim === 'building' && r.building !== _baDrillFilter.value) return false;
-    if (_baDrillFilter.dim === 'hour' && r.ts) {
-      if (r.ts.getHours() !== parseInt(_baDrillFilter.value, 10)) return false;
-    }
-    if (_baDrillFilter.dim === 'date' && r.ts) {
-      var dk =
-        r.ts.getFullYear() +
-        '-' +
-        String(r.ts.getMonth() + 1).padStart(2, '0') +
-        '-' +
-        String(r.ts.getDate()).padStart(2, '0');
-      if (dk !== _baDrillFilter.value) return false;
-    }
-    return true;
+    return baDrillMatch(r);
   });
 }
 
@@ -976,8 +1016,8 @@ function _baInlineDrillRender(container, rows) {
     '<button onclick="baClearDrillFilter()" style="margin-left:auto;background:none;border:1px solid var(--border);color:var(--text2);border-radius:4px;padding:2px 8px;font-size:11px;cursor:pointer;" title="Clear chart filter">&times; Clear</button>' +
     '</div>';
 
-  // Apply drill filter (respects _baDrillFilter; does not apply _baFilters dropdowns)
-  var filtered = baFilterRows(rows);
+  // The rows the clicked bar counts (baChartRows), cut to that bar (baDrillMatch). The Alarm Log dropdowns are not applied.
+  var filtered = baChartRows(rows, _baSubtab).filter(baDrillMatch);
   // Sort newest-first (fixed for inline panel — no sort controls)
   filtered = baSortRows(filtered, 'ts', -1);
 
@@ -1092,11 +1132,7 @@ function _baInlineDrillRender(container, rows) {
 
 function baRenderByType(body, rows) {
   // DP-2: Exclude RTN (Normal state) from charts by default — toggle available
-  var chartRows = _baShowRTN
-    ? rows
-    : rows.filter(function (r) {
-        return r.state !== 'Normal';
-      });
+  var chartRows = baChartRows(rows, 'bytype');
 
   var counts = {};
   chartRows.forEach(function (r) {
@@ -1185,16 +1221,7 @@ function baRenderByType(body, rows) {
 
 function baRenderByBuilding(body, rows) {
   // DP-2: Exclude RTN by default
-  var chartRows = _baShowRTN
-    ? rows
-    : rows.filter(function (r) {
-        return r.state !== 'Normal';
-      });
-  // DP-3: (System) toggle
-  if (!_baShowSystem)
-    chartRows = chartRows.filter(function (r) {
-      return r.building !== 'System Wide';
-    });
+  var chartRows = baChartRows(rows, 'bybuilding');
 
   var counts = {};
   chartRows.forEach(function (r) {
@@ -1285,31 +1312,8 @@ function baRenderTimeline(body, rows) {
   // Keep the full import set on window so other re-renders can access it
   window._baAllRows = rows;
 
-  // ── Range filter (applied before RTN filter) ─────────────────────────────
-  var rangeRows = rows;
-  if (_baTimelineRange !== 'all') {
-    var now = Date.now();
-    var msPerDay = 86400000;
-    var windowMs;
-    if (_baTimelineRange === '24h') {
-      windowMs = msPerDay;
-    } else {
-      var days = parseInt(_baTimelineRange, 10); // '5d' → 5, '365d' → 365
-      windowMs = days * msPerDay;
-    }
-    var cutoff = now - windowMs;
-    rangeRows = rows.filter(function (r) {
-      if (!r.ts) return false;
-      return r.ts.getTime() >= cutoff;
-    });
-  }
-
-  // ── RTN filter (applied after range filter) ───────────────────────────────
-  var chartRows = _baShowRTN
-    ? rangeRows
-    : rangeRows.filter(function (r) {
-        return r.state !== 'Normal';
-      });
+  // Range and Return-to-Normal filters: baChartRows (also used by the log under a clicked bar)
+  var chartRows = baChartRows(rows, 'timeline');
 
   // ── Compute data span from full import set (rows with valid ts) ───────────
   var tsNums = rows.reduce(function (acc, r) {
