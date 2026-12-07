@@ -2508,6 +2508,18 @@ async function siteResetAllMeterTableSettings() {
    site-ui.js delegates to this array and should NOT maintain its own copy.
 */
 var RELEASE_NOTES = [
+  { v: 'v2026.12.07.419', date: '2026-12-07', title: 'Audit Report fixes, Calendar Done status, more section tests',
+    items: [ { type: 'fixed', text: 'Calendar: a change you mark Done now shows "Done, not yet verified in the BAS" in every view (the Calendar column, the To do card, the headline and the Dashboard card). Only a new BAS import or a change to the event in the calendar opens it again.' },
+             { type: 'improved', text: 'Calendar: events show the same name and date and time text that Google Calendar shows. The BAS check now also covers Saturday and Sunday events.' },
+             { type: 'new', text: 'Dashboard: a card shows what needs to change in the BAS for the week on the Calendar tab.' },
+             { type: 'fixed', text: 'Audit Report: the Building Readiness table has a total row, and the score note states the real rule. The table prints on one page when it fits. Counts show thousands separators.' },
+             { type: 'fixed', text: 'Audit Report and Service Proposal: review fixes. The heater enable point is found when it is named "Heating Enable". The count of units whose setpoints differ uses the setpoints the report prints. The CO2 wording says units need a sensor and do not have one. The exterior photocell opportunity uses the exterior units only. Override and freeze protection sentences state only what the points show. The Service Proposal can be named in the Executive Summary.' },
+             { type: 'fixed', text: 'Equipment Matrix import: units that have the same name on different devices in different files of one import are all kept. Before, only the first file kept the unit. A building name that ends with an abbreviation in brackets joins the same building without it.' },
+             { type: 'fixed', text: 'BAS Trends: the Health Score, Faults and Bill Correlation use the kWh rate of the month. The Timeline, OAT Chart and Savings tabs open. Unit names are shown as plain text. BAS Alarms: the alarm log under a bar lists the same rows as the bar counts.' },
+             { type: 'fixed', text: 'Home and Dashboard: Tasks This Week lists the tasks due Monday to Friday with local dates. Hours and meeting dates use local dates. Deleting a meeting removes its task. Contact and notes text show as plain text. Notes save once after you stop typing.' },
+             { type: 'fixed', text: 'Calculators: a stored 0 for Tax Credit, Array Cost or Net Metering Max shows as 0.' },
+             { type: 'fixed', text: 'PDF Bills: a Saved Bills save now follows the duplicate choice you make for each field. Assign does not add a period the meter already has. Delete removes the bill PDF file of that bill. Opening the Saved Bills window no longer drops assigned records.' },
+             { type: 'improved', text: 'More section tests run before each release: BAS Alarms, Trends and Schedules, PDF Bills, Calculators, and Dashboard and Documents.' } ] },
   { v: 'v2026.12.07.418', date: '2026-12-07', title: 'More section tests; saves change only what you edit',
     items: [ { type: 'fixed', text: 'Utility Data: Clear Bills on a meter in a contracted project keeps its frozen contract baseline. Before, it erased the baseline record.' },
              { type: 'fixed', text: 'Utility Data: a Therms edit in the bill detail panel now changes the usage the site uses. Before, the edit was stored but not used.' },
