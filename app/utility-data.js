@@ -3459,6 +3459,7 @@ function toggleBldgPerfPanel() {
       '</div>' +
       '<div id="bldgPerfPaneInner" style="padding:0 16px 16px;overflow-y:auto;flex:1;min-height:0"></div>';
     renderBldgPerfPane(document.getElementById('bldgPerfPaneInner'), b);
+    bpRecalc(); // the results table is filled by bpRecalc once the pane is in the page (same as the project-tab path, core.js toggleProjUDPanel)
   } else {
     renderUDDetail();
   }
@@ -7748,6 +7749,11 @@ function updateBaselineRange(mid) {
   if (!b) return;
   const m = b.meters.find((m) => m.id === mid);
   if (!m) return;
+  if (_contractMonthsLocked(m, udSelProjId, checked)) {
+    showToast(CONTRACT_MONTHS_LOCKED_MSG, 'warn');
+    renderMeterWorkspace(); // the check boxes show the stored months again
+    return;
+  }
   m.baseline = { ...(m.baseline || {}), start: checked[0], end: checked[checked.length - 1], months: checked };
   saveUtilityData();
   // Update stats + chart in-place without re-rendering the checkbox list (preserves scroll)
@@ -7887,8 +7893,23 @@ function blSelectAll(mid, sel) {
 // Spreading the existing object first keeps every key that isn't one of the
 // four explicitly being recomputed here.
 function _freezeBaselineFields(m, start, end, months, reg) {
+  if (_contractMonthsLocked(m, udSelProjId, months)) return false;
   m.baseline = { ...(m.baseline || {}), start, end, months, reg };
+  return true;
 }
+
+// _contractMonthsLocked(m, projId, months) - true when the meter belongs to a contracted project, has a stored contract baseline
+// (m.baseline.contractFrozen) and `months` differs from its stored months. Such a change would make getContractFrozenBaseline
+// (computations/normalization.js) return null, and the next savings read (freezeContractBaseline) would write a new first version
+// and drop the stored record and its history without a confirm. The contract baseline never changes without the owner's approval,
+// so the month list of a frozen contract meter cannot change here.
+function _contractMonthsLocked(m, projId, months) {
+  const fz = m && m.baseline && m.baseline.contractFrozen;
+  if (!fz || !Array.isArray(fz.months) || !Array.isArray(months)) return false;
+  if (typeof projHasContract !== 'function' || !projHasContract(projId)) return false;
+  return fz.months.slice().sort().join() !== months.slice().sort().join();
+}
+const CONTRACT_MONTHS_LOCKED_MSG = 'This contract baseline is frozen. Its months cannot change.';
 
 function saveBaseline(mid) {
   const checked = [...document.querySelectorAll('#blPeriodList input[type=checkbox]:checked')]
@@ -7916,7 +7937,10 @@ function saveBaseline(mid) {
   const blOnlyRows = allRows.filter((r) => checked.includes(r.ym));
   const frozenReg = computeMeterRegression(blOnlyRows);
 
-  _freezeBaselineFields(m, checked[0], checked[checked.length - 1], checked, frozenReg);
+  if (!_freezeBaselineFields(m, checked[0], checked[checked.length - 1], checked, frozenReg)) {
+    showToast(CONTRACT_MONTHS_LOCKED_MSG, 'warn');
+    return;
+  }
   saveUtilityData();
   const _blInherited = _inheritBaselinesForProject(udSelProjId);
   // P0 35105124(b): computeMeterRegression() can legitimately return a real
@@ -7970,11 +7994,10 @@ function saveBaselineToAllMeters(sourceMid) {
     if (validMonths.length < 3) return;
     const blOnlyRows = allRows.filter((r) => validMonths.includes(r.ym));
     const frozenReg = computeMeterRegression(blOnlyRows);
-    _freezeBaselineFields(m, validMonths[0], validMonths[validMonths.length - 1], validMonths, frozenReg);
-    count++;
+    if (_freezeBaselineFields(m, validMonths[0], validMonths[validMonths.length - 1], validMonths, frozenReg)) count++;
   });
   if (count === 0) {
-    showToast('No other meters had enough matching months (need 3+)');
+    showToast('No other meters had enough matching months (need 3+) or their contract baseline is frozen');
     return;
   }
   saveUtilityData();
@@ -8015,23 +8038,22 @@ function saveBaselineToAllProjectMeters(sourceMid) {
       const bills = (m.bills || []).slice().sort((a, c) => _parseISO(a.start) - _parseISO(c.start));
       if (!bills.length) {
         // No bills — still set baseline months so it's ready when data arrives
-        _freezeBaselineFields(m, blMonths[0], blMonths[blMonths.length - 1], blMonths.slice(), null);
-        count++;
+        if (_freezeBaselineFields(m, blMonths[0], blMonths[blMonths.length - 1], blMonths.slice(), null)) count++;
         return;
       }
       const allRows = getNormRows(m, bills, m.inclusive !== false, weatherByYm, udSelProjId);
       const validMonths = blMonths.filter((ym) => allRows.some((r) => r.ym === ym));
       if (validMonths.length < 3) {
         // Not enough matching bill data — still set the baseline months
-        _freezeBaselineFields(m, blMonths[0], blMonths[blMonths.length - 1], blMonths.slice(), null);
-        count++;
-        skipped++;
+        if (_freezeBaselineFields(m, blMonths[0], blMonths[blMonths.length - 1], blMonths.slice(), null)) {
+          count++;
+          skipped++;
+        }
         return;
       }
       const blOnlyRows = allRows.filter((r) => validMonths.includes(r.ym));
       const frozenReg = computeMeterRegression(blOnlyRows);
-      _freezeBaselineFields(m, validMonths[0], validMonths[validMonths.length - 1], validMonths, frozenReg);
-      count++;
+      if (_freezeBaselineFields(m, validMonths[0], validMonths[validMonths.length - 1], validMonths, frozenReg)) count++;
     });
   });
   if (count === 0) {
