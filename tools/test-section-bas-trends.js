@@ -482,6 +482,38 @@ async function main(srv) {
     check(S.pageErrors.length === 0 && S.errors.length === 0 && r.changed.length === 1, 'the Acknowledge button of a unit with an apostrophe works (page errors: ' + [...S.pageErrors, ...S.errors].slice(0, 1).join('') + '; changed: ' + short(r) + ')');
     S.pageErrors.length = 0; S.errors.length = 0;
 
+    // ================= ROW 16: a unit tag that is HTML is shown as text everywhere =================
+    console.log('[row 16] unit tag with HTML');
+    const EVIL_IN = '<img/src=x/onerror=window.__X=1>'; // the import turns tags to upper case, so the probe sets window.__X; slashes replace spaces
+    let EVIL = EVIL_IN;
+    res = await importFile(S, { name: 'synth-evil.csv', text: trendCsv(daysFrom('2026-02-02', 14), { overrideDay: '2026-02-04' }).text }, { bldg: BLDG, tag: EVIL_IN });
+    EVIL = await P(S).evaluate(() => Object.keys(DB.get('en_bas_900201').buildings.bSynA.equipment).find((k) => /ONERROR/i.test(k)) || '');
+    check(/14 days imported/.test(res) && /<IMG.*ONERROR/.test(EVIL), 'the file imports with the unit tag ' + EVIL + ' (tags are not restricted)');
+    const xssState = () => P(S).evaluate((tag) => ({ x: typeof window.__X + typeof window.__x, imgs: document.querySelectorAll('#ptab-bas-trends img[src="x"]').length, hasText: document.getElementById('bt-subtab-body').innerText.includes(tag) }), EVIL);
+    await P(S).selectOption('#bt-sel-equip', ''); await sleep(300);
+    await subtab(S, 'health');
+    let xs = await xssState();
+    const unitText = await P(S).evaluate(() => (document.getElementById('bt-unit-scores') || { innerText: '' }).innerText);
+    check(xs.x === 'undefinedundefined' && xs.imgs === 0 && unitText.includes(EVIL), 'Health Score: the unit scores list shows the tag as text, no image element, window.__X and window.__x undefined (' + xs.x + ', ' + xs.imgs + ')');
+    check(xs.hasText || unitText.includes(EVIL), 'Health Score page text carries the tag');
+    await subtab(S, 'faults');
+    await P(S).selectOption('#bt-fl-equip', EVIL); await sleep(300);
+    xs = await xssState();
+    const faultTxt = await P(S).evaluate(() => document.getElementById('bt-fault-table-wrap').innerText);
+    check(xs.x === 'undefinedundefined' && xs.imgs === 0 && faultTxt.includes(EVIL), 'Faults: the unit column and the filter show the tag as text (' + xs.x + ', ' + xs.imgs + ')');
+    await P(S).selectOption('#bt-sel-equip', ''); await sleep(200);
+    await subtab(S, 'timeline');
+    xs = await xssState();
+    const noteTxt = await P(S).evaluate(() => (document.getElementById('bt-analysis-unit') || { innerText: '' }).innerText);
+    check(xs.x === 'undefinedundefined' && xs.imgs === 0, 'Timeline: no image element and window.__X and window.__x undefined (' + xs.x + ', ' + xs.imgs + '; note: ' + noteTxt.slice(0, 40) + ')');
+    await P(S).selectOption('#bt-sel-equip', EVIL); await sleep(300);
+    await subtab(S, 'health'); await subtab(S, 'timeline'); await subtab(S, 'oat'); await subtab(S, 'savings');
+    xs = await xssState();
+    check(xs.x === 'undefinedundefined' && xs.imgs === 0, 'with that unit chosen, Health, Timeline, OAT and Savings tabs add no image element and window.__x stays undefined');
+    const detailTxt = await P(S).evaluate(() => { const o = btBuildingHealthScore('2026-02', DB.get('en_bas_900201').buildings.bSynA.equipment); return Object.keys(o.components).map((k) => o.components[k].detail).join(' | '); });
+    console.log('  info: joined detail text sample: ' + detailTxt.slice(0, 120));
+    check(S.loadErrors.length === 0 && S.pageErrors.length === 0, 'no console or page error with the HTML tag');
+
     console.log('[trends] requests to other hosts aborted: ' + S.blockedRequests.length);
   } finally { await S.close(); }
 }

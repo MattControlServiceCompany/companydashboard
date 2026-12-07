@@ -3381,7 +3381,7 @@ function btBuildHealthScoreHTML(bldg, projId) {
           cscore +
           '%;transition:width 0.4s;"></div>',
         '</div>',
-        '<div style="font-size:11px;color:var(--text3);margin-top:5px;">' + (comp.detail || '') + '</div>',
+        '<div style="font-size:11px;color:var(--text3);margin-top:5px;">' + _escHtml(comp.detail || '') + '</div>',
         '</div>',
       ].join('');
     })
@@ -3404,7 +3404,7 @@ function btBuildHealthScoreHTML(bldg, projId) {
         '<div style="font-size:12px;font-weight:600;color:var(--red);margin-bottom:4px;">Top Issue: ' +
           topCfg.label +
           '</div>',
-        '<div style="font-size:12px;color:var(--text2);">' + (topComp.detail || '') + '</div>',
+        '<div style="font-size:12px;color:var(--text2);">' + _escHtml(topComp.detail || '') + '</div>',
         '<div style="font-size:11px;color:var(--text3);margin-top:4px;">' + topCfg.tip + '</div>',
         '</div>',
       ].join('');
@@ -4377,7 +4377,7 @@ function btRenderTimeline() {
   if (!equip || !equip.days || Object.keys(equip.days).length === 0) {
     body.innerHTML =
       '<div style="padding:32px;text-align:center;color:var(--text3);">No trend data available for ' +
-      equipTag +
+      _escHtml(equipTag) +
       '.</div>';
     return;
   }
@@ -4525,7 +4525,7 @@ function btRenderTimeline() {
   if (!rowsHtml.trim()) {
     body.innerHTML =
       '<div style="padding:32px;text-align:center;color:var(--text3);">No recognized point data (fan, valves, temps) in stored summaries for ' +
-      equipTag +
+      _escHtml(equipTag) +
       '.</div>';
     return;
   }
@@ -4741,7 +4741,7 @@ function btRenderOATChart() {
   if (!equip || !equip.days || Object.keys(equip.days).length === 0) {
     body.innerHTML =
       '<div style="padding:32px;text-align:center;color:var(--text3);">No trend data available for ' +
-      equipTag +
+      _escHtml(equipTag) +
       '.</div>';
     return;
   }
