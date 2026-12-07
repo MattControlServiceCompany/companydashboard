@@ -127,6 +127,39 @@ eq(r.stored.actions[G1].status, 'open', 'reconcile does not change the stored ob
 const h = SA.historyRecord(d.changes, t1, 'TST User', 'bash_x');
 eq([h.kind, h.by, h.counts.total, h.changes[0].what], ['action', 'TST User', 1, 'Marked done'], 'history record');
 
+// Done and the daily calendar sync (backlog 4143a16f): a calendar sync is not a BAS import
+{
+  const mk = (evs, fetchedAt, snaps, stored, now) => SA.buildInput({
+    get: (k, fb) => ({ en_cal_snap_9: { fetchedAt, events: evs }, en_bas_snap_9: snaps, en_space_map_9: map, en_bas_groups_9: { groups, locations: [] }, en_sched_actions_9: stored }[k] || fb),
+    matrixRows: () => [], manualRows: () => ({}), auditList: () => ({ lastDay: '', rows: [] }), now,
+  }, 9);
+  const snaps1 = mkSnaps(1080, '2026-10-29T20:00:00Z');
+  const first = mk(events, '2026-10-30T08:00:00Z', snaps1, null, '2026-10-30T15:00:00Z');
+  const rec = SA.reconcile(first);
+  const done = SA.setStatus(rec.stored, G1, 'done', 'TST User', '2026-10-30T16:00:00Z').stored;
+  eq(SA.latestImport(snaps1), '2026-10-29T20:00:00Z', 'latestImport is the newest BAS import; a calendar fetch time is not in it');
+  // daily sync later the same day: same events, no BAS import since Done
+  const sync = mk(events, '2026-10-30T19:00:00Z', snaps1, done, '2026-10-30T19:01:00Z');
+  eq(SA.reconcile(sync).changes, [], 'a daily sync with no BAS import changes nothing');
+  eq(SA.persistPlan(sync, [], 'x'), null, 'the sync saves nothing: the Done mark stays');
+  eq(Object.keys(SA.doneMarks(sync)), ['g1'], 'the Done mark is still on the event after the sync');
+  // the sync moves the event time: Done no longer matches, reopens with a note that says the event changed
+  const moved = Object.assign({}, events, { g1: ['Game - TAH Gym', z('2026-10-30', 18, 30), z('2026-10-30', 21, 0), 0, ''] });
+  const mv = SA.reconcile(mk(moved, '2026-10-30T19:00:00Z', snaps1, done, '2026-10-30T19:01:00Z'));
+  const act = Object.keys(mv.stored.actions).map((k) => mv.stored.actions[k]).filter((x) => x.status === 'open' && x.eventIds.indexOf('g1') !== -1);
+  eq(act.length, 1, 'the moved event has one open action');
+  eq(/Marked done by TST User on Fri Oct 30, 2026, then the event changed in the calendar \(sync of Fri Oct 30, 2026\)\. Check the change again/.test(act[0].note), true, 'the open line says the event changed: ' + act[0].note);
+  eq(SA.doneMarks(mk(moved, '2026-10-30T19:00:00Z', snaps1, done, '2026-10-30T19:01:00Z')), {}, 'no Done mark on the changed event');
+  // the place changed (same time): also reopens, same Done id when the unit is unchanged
+  const placed = Object.assign({}, events, { g1: ['Game - TAH Gym', events.g1[1], events.g1[2], 0, 'TAH Gym'] });
+  const pl = SA.reconcile(mk(placed, '2026-10-30T19:00:00Z', snaps1, done, '2026-10-30T19:01:00Z'));
+  eq(Object.keys(pl.stored.actions).map((k) => pl.stored.actions[k]).some((x) => x.status === 'open' && /then the event changed in the calendar/.test(x.note)), true, 'a place change reopens with the event-changed note');
+  // a newer BAS import that still shows it short reopens (unchanged rule)
+  const snaps2 = mkSnaps(1080, '2026-10-30T20:00:00Z');
+  const re2 = SA.reconcile(mk(events, '2026-10-30T19:00:00Z', snaps2, done, '2026-10-30T21:00:00Z'));
+  eq(re2.stored.actions[G1].status, 'open', 'a newer BAS import still short reopens the Done action');
+}
+
 // waste: occupied all day, no event of that building that day; serving units never
 let w = SA.wasteFindings(o(1080));
 eq(w.map((f) => f.building + ':' + f.program + ':' + f.dates.join('+')).sort(), ['Test Beta School:Hall Lights:2026-10-30+2026-10-31'], 'a building with an event that day is left out; serving units, DHW and exterior lights are left out');

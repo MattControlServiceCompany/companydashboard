@@ -7,6 +7,8 @@
 //      has no Done / Open again button; the link opens the Calendar tab.
 //   3  NO CALENDAR: a project with no calendar (plain seed, and the seeded projects B and C) has no card.
 //   4  NOTHING TO CHANGE: a calendar with only covered events shows the one-line "Nothing to change" card with the same headline text.
+//   6  DONE BUTTON (backlog 4143a16f): a Done event shows "Done, not yet verified in the BAS" in the Calendar rows, the To do card, the Dashboard card and the
+//      headline counts; it survives a reload; Open again returns Not covered.
 //   5  LAYOUT: no sideways scroll at 1920 and 1366 wide; screenshots when CH_DASH_SHOTS=<folder>.
 // SYNTHETIC data only (tools/section-seed.js, buildBackup({ calendar })). Run (under 150 s):
 //   CH_TMP_ROOT=<scratch dir> NODE_PATH=<playwright node_modules> node tools/test-dash-sched-actions.js
@@ -135,6 +137,77 @@ async function run() {
         console.log('  screenshot ' + f);
       }
     }
+    await S.close();
+
+    // ---- 6: Done button: the status shows Done, not yet verified, in every view; it survives a reload; Open again undoes it ----
+    S = await lib.openApp('dash-sact-done', REPO, srv.base);
+    await S.restore(seed.buildBackup({ calendar: { today, todo: 4 } }));
+    console.log('[6] Done button (backlog 4143a16f)');
+    await S.open('open A calendar tab', (x) => { openDetail(x); sPTab('district'); }, PID);
+    const readDone = (pid) => {
+      const txt = (el) => (el ? el.textContent.replace(/\s+/g, ' ').trim() : '');
+      const calHost = document.getElementById('sact-panel-' + pid);
+      const evHost = document.getElementById('pcal-panel-' + pid);
+      const dash = document.querySelector('#dash-sact-' + pid + ' .card');
+      const badges = evHost ? [...evHost.querySelectorAll('.pcal-ev-tbl td:last-child .pcal-badge')].map((b) => ({ text: txt(b), done: b.classList.contains('pcal-done'), title: b.getAttribute('title') || '' })) : [];
+      return {
+        calHead: txt(calHost && calHost.querySelector('.pcal-sum, .sact-ok')),
+        todoRows: calHost ? [...calHost.querySelectorAll('table')][0] && !/Event/.test('') ? (calHost.querySelectorAll('table')[0] ? calHost.querySelectorAll('table')[0].querySelectorAll('tbody tr').length : 0) : 0 : 0,
+        doneSummary: txt(calHost && [...calHost.querySelectorAll('summary')].find((e) => /Done, not yet verified/.test(e.textContent))),
+        doneOpen: !!(calHost && [...calHost.querySelectorAll('details')].find((d) => /Done, not yet verified/.test(d.textContent) && d.open)),
+        notCovered: badges.filter((b) => /^Not covered/.test(b.text)).length,
+        doneBadges: badges.filter((b) => b.done && b.text === 'Done, not yet verified in the BAS').length,
+        doneTitle: (badges.find((b) => b.done) || {}).title || '',
+        dashHead: txt(dash && dash.querySelector('.pcal-sum, .sact-ok')),
+        dashDoneLines: dash ? dash.querySelectorAll('li.sact-dash-done').length : 0,
+        dashTodoLines: dash ? dash.querySelectorAll('li.sact-dash-line').length : 0,
+        marksCount: Object.keys(window.sactDoneMarks(pid)).length,
+        store: Object.values((DB.get('en_sched_actions_' + pid, null) || { actions: {} }).actions).filter((a) => a.status === 'done').length,
+      };
+    };
+    const r0 = await S.page.evaluate(readDone, PID);
+    check(r0.notCovered === 4 && r0.doneBadges === 0 && /^4 changes to make in WebCTRL/.test(r0.calHead), 'before Done: 4 events Not covered, no Done badge (' + r0.notCovered + ', "' + r0.calHead + '")');
+    await S.page.evaluate(() => { const l = document.getElementById('loginScreen'); if (l) l.style.display = 'none'; ['qsOverlay', 'rnOverlay'].forEach((id) => { const o = document.getElementById(id); if (o) o.style.display = 'none'; }); const a = document.getElementById('app'); if (a) a.classList.add('visible'); }); // the test has no sign-in; hide the sign-in cover so the buttons can be clicked
+    await S.page.click('#sact-panel-' + PID + ' button.btn-em'); // the first Done button
+    await S.page.waitForTimeout(600);
+    const r1 = await S.page.evaluate(readDone, PID);
+    check(r1.doneBadges === 1 && r1.notCovered === 3, 'Calendar rows: the Done event shows "Done, not yet verified in the BAS" (' + r1.doneBadges + '), the other 3 stay Not covered (' + r1.notCovered + ')');
+    check(/Marked done/.test(r1.doneTitle) && /Not covered\./.test(r1.doneTitle), 'the Done badge hover says who and when, and keeps the Not covered detail');
+    check(/^3 changes to make in WebCTRL\. .* 3 to do\. 1 change is marked done, not yet verified in the BAS\./.test(r1.calHead), 'headline: 3 to do and 1 done counted apart: "' + r1.calHead + '"');
+    check(r1.doneSummary === 'Done, not yet verified in the BAS (1)' && r1.doneOpen, 'the Done list is open on the card: "' + r1.doneSummary + '"');
+    check(r1.dashHead === r1.calHead, 'the Dashboard card headline equals the Calendar card headline');
+    check(r1.dashDoneLines === 1 && r1.dashTodoLines === 3, 'the Dashboard card lists 3 to-do lines and 1 Done line (' + r1.dashTodoLines + ', ' + r1.dashDoneLines + ')');
+    check(r1.marksCount === 1 && r1.store === 1, 'one SchedActions.doneMarks entry and one stored Done action');
+    await S.reload();
+    await S.open('open A calendar tab again', (x) => { openDetail(x); sPTab('district'); }, PID);
+    const r2 = await S.page.evaluate(readDone, PID);
+    check(r2.doneBadges === 1 && r2.notCovered === 3 && r2.store === 1, 'after a reload the Done status is still shown (' + r2.doneBadges + ' Done, ' + r2.notCovered + ' Not covered)');
+    check(r2.dashHead === r1.dashHead, 'after the reload the Dashboard headline is the same');
+    if (SHOTS) {
+      for (const [w, h] of [[1920, 1300], [1366, 1300]]) {
+        await S.page.setViewportSize({ width: w, height: h });
+        await S.page.waitForTimeout(400);
+        await S.page.evaluate(() => { const l = document.getElementById('loginScreen'); if (l) l.style.display = 'none'; ['qsOverlay', 'rnOverlay'].forEach((id) => { const o = document.getElementById(id); if (o) o.style.display = 'none'; }); const a = document.getElementById('app'); if (a) a.classList.add('visible'); });
+        const f = path.join(SHOTS, '2026-12-07-sched-done-calendar-' + w + '.png');
+        await S.page.screenshot({ path: f, fullPage: true });
+        console.log('  screenshot ' + f);
+      }
+      await S.page.evaluate(() => sPTab('dashboard'));
+      await S.page.waitForTimeout(400);
+      for (const [w, h] of [[1920, 1300], [1366, 1300]]) {
+        await S.page.setViewportSize({ width: w, height: h });
+        await S.page.waitForTimeout(400);
+        const f = path.join(SHOTS, '2026-12-07-sched-done-dashboard-' + w + '.png');
+        await S.page.screenshot({ path: f, fullPage: true });
+        console.log('  screenshot ' + f);
+      }
+      await S.page.evaluate(() => sPTab('district'));
+    }
+    await S.page.evaluate(() => { const l = document.getElementById('loginScreen'); if (l) l.style.display = 'none'; const a = document.getElementById('app'); if (a) a.classList.add('visible'); }); // the test has no sign-in; show the app after the reload so the button can be clicked
+    await S.page.click('#sact-panel-' + PID + ' button.btn-ghost'); // Open again (the only ghost button of the card)
+    await S.page.waitForTimeout(600);
+    const r3 = await S.page.evaluate(readDone, PID);
+    check(r3.doneBadges === 0 && r3.notCovered === 4 && r3.store === 0 && /^4 changes to make/.test(r3.calHead), 'Open again returns the old status: 4 Not covered, no Done (' + r3.notCovered + ', "' + r3.calHead + '")');
     await S.close();
     S = null;
   } finally {

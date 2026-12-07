@@ -64,12 +64,18 @@
     return n + ' ' + (n === 1 ? one : many);
   }
   // The line under the card title. st = SchedActions.todoView(...).status, nTodo = the number of to-do rows, per = the shown period.
-  // The count of the first sentence is the number of rows of the table, nothing else.
-  function headline(st, nTodo, per) {
+  // The count of the first sentence is the number of rows of the table, nothing else. nDone = the rows marked Done (not verified in the BAS yet):
+  // they are not "to do" any more and are not "covered" either, so they are counted on their own.
+  function headline(st, nTodo, per, nDone) {
     var where = 'in this ' + per.view;
+    nDone = nDone || 0;
+    var doneText = nDone ? ' ' + plural(nDone, 'change is', 'changes are') + ' marked done, not yet verified in the BAS.' : '';
     if (!st.total) return { text: 'No events ' + where + '.', ok: false };
     if (nTodo) {
-      return { text: plural(nTodo, 'change', 'changes') + ' to make in WebCTRL. ' + plural(st.checked, 'event was', 'events were') + ' checked: ' + st.covered + ' covered, ' + nTodo + ' to do.', ok: false };
+      return { text: plural(nTodo, 'change', 'changes') + ' to make in WebCTRL. ' + plural(st.checked, 'event was', 'events were') + ' checked: ' + st.covered + ' covered, ' + nTodo + ' to do.' + doneText, ok: false };
+    }
+    if (nDone) {
+      return { text: 'Nothing left to change in WebCTRL for ' + per.label + '.' + doneText + ' They show as covered after a BAS import that includes them.', ok: false };
     }
     if (!st.checked) return { text: 'Cannot tell yet: no event ' + where + ' could be compared with the BAS schedules.', ok: false };
     return { text: 'Nothing to change in WebCTRL for ' + per.label + '. All ' + st.checked + ' ' + (st.checked === 1 ? 'event is' : 'events are') + ' covered.', ok: true };
@@ -90,7 +96,7 @@
       inp: inp,
       per: per,
       tv: tv,
-      hl: headline(tv.status, tv.todo.length, per),
+      hl: headline(tv.status, tv.todo.length, per, tv.done.length),
       // A calendar exists when a feed address is set, a feed copy is saved, or manual events exist.
       hasCalendar: !!((cfg && cfg.icsUrl) || inp.snapFetchedAt || Object.keys(inp.events || {}).length),
     };
@@ -99,6 +105,11 @@
   function laterText(tv) {
     if (!tv.later) return '';
     return 'Later: ' + plural(tv.later.count, 'event', 'events') + ' from ' + CalendarDiff.dayLabel(tv.later.from).replace(',', '') + '; ' + (tv.later.count === 1 ? 'it shows' : 'they show') + ' when you open ' + (tv.later.count === 1 ? 'its week.' : 'their week.');
+  }
+
+  // The Status cell of a Done line: who, when, and that the BAS has not confirmed it.
+  function doneText(n, tz) {
+    return 'Done by ' + (n.doneBy || 'someone') + ', ' + CalendarDiff.calendarDay(n.doneAt, tz) + '. Not yet verified: the saved BAS schedule does not show it. It shows as covered after a BAS import that includes it, and opens again if that import still shows it not covered.';
   }
 
   // The events of a to-do line as Google Calendar shows them: the name exactly as in the feed (bold), then its date and time, then its place.
@@ -154,13 +165,14 @@
         )
       : '';
     var doneHtml = tv.done.length
-      ? '<details><summary>Marked done, waiting for the next BAS import (' + tv.done.length + ')</summary>' +
+      ? '<details open><summary>' + esc(SchedActions.DONE_LABEL) + ' (' + tv.done.length + ')</summary>' +
         T(
-          [['Event', '40%'], ['What was marked done', '36%'], ['', '24%']],
+          [['Event', '30%'], ['What was marked done', '30%'], ['Status', '26%'], ['', '14%']],
           tv.done.map(function (n, i) {
             return [
               eventCell(n) + note(n),
-              esc('Done by ' + (n.doneBy || 'someone') + ', ' + CalendarDiff.calendarDay(n.doneAt, inp.tz) + '. It opens again if the next import still shows it not covered.'),
+              esc(n.doThis),
+              esc(doneText(n, inp.tz)),
               '<button class="btn btn-ghost btn-sm" onclick="sactSet(' + pid + ',' + i + ",'open','done')\">Open again</button>",
             ];
           }),
@@ -235,7 +247,7 @@
         '<div style="font-size:12px;margin-top:8px">Check that the building needs these on when it is closed. Air handlers that serve boxes and hot and chilled water plants are not listed.</div>'
       : '';
     host.innerHTML =
-      '<div class="card pcal" style="margin-bottom:16px"><div class="card-hdr"><span class="card-title" title="The changes to make in WebCTRL so the schedules run for the events of the shown period. Events that are covered need nothing. After the next BAS import or calendar sync, a fixed line closes by itself and a Done line that is still not covered opens again.">To do in WebCTRL: ' + esc(per.label) + '</span></div>' +
+      '<div class="card pcal" style="margin-bottom:16px"><div class="card-hdr"><span class="card-title" title="The changes to make in WebCTRL so the schedules run for the events of the shown period. Events that are covered need nothing. After the next BAS import, a fixed line closes by itself and a Done line that is still not covered opens again. A calendar sync does not reopen a Done line unless it changed the event.">To do in WebCTRL: ' + esc(per.label) + '</span></div>' +
       '<div style="padding:16px"><div class="' + (hl.ok ? 'sact-ok' : 'pcal-sum') + '" style="margin-top:0">' + esc(hl.text) + '</div>' +
       todoHtml + doneHtml + coveredHtml + optionalHtml + uncheckedHtml + laterHtml + closedHtml + wasteHtml +
       '<div class="pcal-chg" style="margin-top:12px">' + esc(SchedActions.copyNote({ snapFetchedAt: inp.snapFetchedAt, snaps: inp.snaps, tz: inp.tz, today: inp.today, auditLastDay: inp.auditLastDay, scheduleEdits: inp.scheduleEdits })) + '</div></div></div>';
@@ -266,10 +278,22 @@
         (todo.length > shown.length ? '<div class="pcal-chg" style="margin-top:6px">And ' + (todo.length - shown.length) + ' more in the Calendar tab.</div>' : '')
       : '';
     var later = laterText(w.tv);
+    var done = w.tv.done;
+    var doneLines = done.length
+      ? '<div class="pcal-chg" style="margin-top:8px"><b>' + esc(SchedActions.DONE_LABEL) + ' (' + done.length + ')</b></div><ul style="margin:4px 0 0;padding-left:18px;font-size:13px;line-height:1.5">' +
+        done
+          .slice(0, DASH_LINES)
+          .map(function (n) {
+            return '<li class="sact-dash-done">' + eventCell(n) + '</li>';
+          })
+          .join('') +
+        '</ul>' +
+        (done.length > DASH_LINES ? '<div class="pcal-chg" style="margin-top:6px">And ' + (done.length - DASH_LINES) + ' more in the Calendar tab.</div>' : '')
+      : '';
     host.innerHTML =
       '<div class="card pcal" style="margin-bottom:16px"><div class="card-hdr" style="justify-content:space-between"><span class="card-title" title="Changes to make in WebCTRL for the events of the period shown in the Calendar tab. Done and Open again are in the Calendar tab.">Calendar: what needs to change (' + esc(w.per.label) + ')</span>' +
       '<button class="btn btn-ghost btn-sm" onclick="sPTab(\'district\')">' + (todo.length ? 'View all in Calendar' : 'Open Calendar') + '</button></div>' +
-      '<div style="padding:12px 16px"><div class="' + (w.hl.ok ? 'sact-ok' : 'pcal-sum') + '" style="margin-top:0">' + esc(w.hl.text) + '</div>' + lines +
+      '<div style="padding:12px 16px"><div class="' + (w.hl.ok ? 'sact-ok' : 'pcal-sum') + '" style="margin-top:0">' + esc(w.hl.text) + '</div>' + lines + doneLines +
       (later ? '<div class="pcal-chg" style="margin-top:6px">' + esc(later) + '</div>' : '') + '</div></div>';
     if (window.pcalUi) window.pcalUi.ensureStyle();
   }
@@ -285,6 +309,10 @@
   window.sactRender = render;
   window.sactRenderDash = renderDash;
   window.sactView = view;
+  // The Done marks of the project's events (SchedActions.doneMarks): for the Calendar tab BAS column (project-calendar.js basCtxFor). Reads only.
+  window.sactDoneMarks = function (pid) {
+    return SchedActions.doneMarks(input(pid));
+  };
   window.sactPersist = persist;
   window.sactSet = async function (pid, i, status, which) {
     var id = ((which === 'done' ? _doneIds : _ids)[pid] || [])[i];
@@ -296,6 +324,8 @@
     await DB.set('en_sched_actions_' + pid, r.stored);
     await writeHistory(pid, v.changes, 'automatic check');
     await writeHistory(pid, r.changes, whoName());
+    if (typeof window.pcalRenderList === 'function') window.pcalRenderList(pid); // the BAS column of the event rows follows the Done mark
+    if (typeof window.distCalRefreshBas === 'function') window.distCalRefreshBas(pid); // and the manual events table
     render(pid);
   };
 })();

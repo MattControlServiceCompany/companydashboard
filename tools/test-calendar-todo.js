@@ -156,4 +156,80 @@ t('the page files hold one decision: no allNamed, no second coverage path, one D
   assert(/feed last checked/.test(pc) && /The last automatic read ran/.test(pc), 'the sync line and the not-saved text');
 });
 
+// --- the Done mark (backlog 4143a16f): a Done event shows "Done, not yet verified in the BAS" in every view, not "Not covered" ---
+const doneInp = () => {
+  const first = SA.reconcile(Object.assign({}, inp, { latestImport: '' }));
+  const awardsId = Object.keys(first.stored.actions).filter((k) => first.stored.actions[k].eventIds.indexOf('awards') !== -1)[0];
+  const set = SA.setStatus(first.stored, awardsId, 'done', 'Test Person', '2026-11-16T20:00:00Z');
+  return { awardsId, stored: set.stored, inp2: Object.assign({}, inp, { stored: set.stored, now: '2026-11-16T20:05:00Z', latestImport: '2026-11-13T20:00:00Z' }) };
+};
+
+t('Done mark: the event shows Done not yet verified; other events and covered events keep their status', () => {
+  const d = doneInp();
+  const marks = SA.doneMarks(d.inp2);
+  assert.deepStrictEqual(Object.keys(marks), ['awards'], 'only the events of the Done action');
+  assert.strictEqual(marks.awards.doneBy, 'Test Person');
+  const dctx = Object.assign({}, ctx, { doneMarks: marks });
+  const a = SA.eventStatus(events.awards, 'awards', dctx);
+  assert.strictEqual(a.state, 'done');
+  assert.strictEqual(a.label, 'Done, not yet verified in the BAS');
+  assert.strictEqual(a.covered, false);
+  assert(/^Marked done by Test Person on .*Not covered\. TS Commons is run by/.test(a.hover.replace(/\s+/g, ' ')), a.hover);
+  assert.strictEqual(SA.eventStatus(events.banquet, 'banquet', dctx).state, 'todo', 'another to-do is still Not covered');
+  const cov = SA.eventStatus(events.day, 'day', dctx);
+  assert.strictEqual(cov.state, 'covered');
+  assert.strictEqual(SA.eventStatus(events.awards, 'awards', ctx).state, 'todo', 'no marks: the BasCoverage answer, unchanged');
+  assert.strictEqual(SA.eventStatus(events.awards, 'awards', Object.assign({}, ctx, { doneMarks: { awards: marks.awards } })).label, SA.DONE_LABEL);
+});
+
+t('Done mark: the To do card moves the line from to-do to done; the count leaves the open list', () => {
+  const d = doneInp();
+  const per = CD.periodRange('week', '2026-11-16', '2026-11-16');
+  const rows = CD.listView({ events, last: null, tz: TZ, from: per.from, to: per.to, q: '', changesOnly: false }).items.map((x) => x.row);
+  const v = SA.todoView(Object.assign({}, d.inp2, { from: per.from, to: per.to, rows }));
+  assert.strictEqual(v.todo.length, 1, 'only the weekly Club is left to do');
+  assert.strictEqual(v.done.length, 1);
+  assert.strictEqual(v.done[0].doneBy, 'Test Person');
+  assert(/Awards/.test(v.done[0].items[0].name));
+  assert.strictEqual(v.status.covered, 1, 'the Done event is not counted as covered');
+});
+
+t('Done mark: undo (Open again) returns the Not covered status', () => {
+  const d = doneInp();
+  const open = SA.setStatus(d.stored, d.awardsId, 'open', 'Test Person', '2026-11-16T20:10:00Z').stored;
+  const marks = SA.doneMarks(Object.assign({}, d.inp2, { stored: open }));
+  assert.deepStrictEqual(marks, {});
+  assert.strictEqual(SA.eventStatus(events.awards, 'awards', Object.assign({}, ctx, { doneMarks: marks })).state, 'todo');
+});
+
+t('Done mark: a newer import that still shows it not covered opens it again with a plain note, no Done mark', () => {
+  const d = doneInp();
+  const later = Object.assign({}, d.inp2, { latestImport: '2026-11-17T08:00:00Z', now: '2026-11-17T08:05:00Z' });
+  assert.deepStrictEqual(SA.doneMarks(later), {}, 'a Done action found still short after a newer import has no mark');
+  const r = SA.reconcile(later);
+  assert.strictEqual(r.stored.actions[d.awardsId].status, 'open');
+  assert(/Marked done by Test Person on .*still not covered after the update of/.test(r.stored.actions[d.awardsId].note), r.stored.actions[d.awardsId].note);
+  assert.strictEqual(SA.eventStatus(events.awards, 'awards', Object.assign({}, ctx, { doneMarks: SA.doneMarks(later) })).state, 'todo');
+});
+
+t('Done mark: when the BAS copy covers the event it shows covered and the Done action closes', () => {
+  const d = doneInp();
+  const g2 = JSON.parse(JSON.stringify(groups));
+  g2['Test School|Area F'].schedules = [sched('Awards Night', ALL, 360, 1260)];
+  const covInp = Object.assign({}, d.inp2, { groups: g2, latestImport: '2026-11-16T20:02:00Z' });
+  assert.deepStrictEqual(SA.doneMarks(covInp), {}, 'nothing is Done and short any more');
+  assert.strictEqual(SA.reconcile(covInp).stored.actions[d.awardsId].status, 'closed');
+  const c = SA.eventStatus(events.awards, 'awards', Object.assign({}, ctx, { groups: g2, doneMarks: { awards: { doneBy: 'x', doneAt: '' } } }));
+  assert.strictEqual(c.state, 'covered', 'a stale mark never hides a covered event');
+});
+
+t('Done mark: the page files read the one status (eventStatus / doneMarks), no second copy', () => {
+  const read = (f) => fs.readFileSync(path.join(__dirname, '..', f), 'utf8');
+  const pc = read('app/project-calendar.js');
+  const ui = read('app/sched-actions.js');
+  assert(/SchedActions\.eventStatus\(row, id, ctx\)/.test(pc) && /doneMarks: typeof window\.sactDoneMarks/.test(pc));
+  assert(/SchedActions\.doneMarks\(input\(pid\)\)/.test(ui));
+  assert(!/state = 'done'|state === 'done' &&.*status/.test(ui + pc.replace(/c\.state === 'done' \? ' pcal-done'/, '')), 'the pages never set the done state');
+});
+
 console.log(pass + ' passed');

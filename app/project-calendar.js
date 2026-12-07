@@ -117,6 +117,7 @@
       '.pcal-badge{display:inline-block;font-size:11px;font-weight:700;padding:1px 6px;border:1px solid var(--text);border-radius:3px;color:var(--text);vertical-align:1px}',
       '.pcal-new{background:color-mix(in srgb,var(--green) 40%,var(--s1));border-color:var(--green)}',
       '.pcal-changed{background:color-mix(in srgb,var(--amber) 40%,var(--s1));border-color:var(--amber)}',
+      '.pcal-done{background:color-mix(in srgb,var(--em2) 25%,var(--s1));border-color:var(--em2)}',
       '.pcal-canceled{background:color-mix(in srgb,var(--red) 40%,var(--s1));border-color:var(--red)}',
       '.pcal-gone .pcal-ev{text-decoration:line-through}',
       '.pcal-chg{margin-top:2px;font-size:12px;color:var(--text)}',
@@ -250,13 +251,14 @@
   function basCtxFor(pid, tz) {
     var bg = DB.get('en_bas_groups_' + pid, null) || {};
     var log = window.BasAuditLog ? window.BasAuditLog.changeList(DB.get('en_bas_auditevents_' + pid, null), {}) : null;
-    return { tz: tz, map: DB.get('en_space_map_' + pid, null), snaps: DB.get('en_bas_snap_' + pid, {}), groups: bg.groups || {}, locations: window.SchedActions ? SchedActions.locationsOf(bg, log) : bg.locations || [], scheduleEdits: window.SchedActions ? SchedActions.scheduleEditsOf(log) : [] };
+    return { tz: tz, map: DB.get('en_space_map_' + pid, null), snaps: DB.get('en_bas_snap_' + pid, {}), groups: bg.groups || {}, locations: window.SchedActions ? SchedActions.locationsOf(bg, log) : bg.locations || [], scheduleEdits: window.SchedActions ? SchedActions.scheduleEditsOf(log) : [], doneMarks: typeof window.sactDoneMarks === 'function' ? window.sactDoneMarks(pid) : {} };
   }
-  function basCell(row, status, ctx) {
+  // id = the event id (the key of the events map; manual events 'm<id>'); with ctx.doneMarks it shows an event marked Done as Done, not yet verified.
+  function basCell(row, status, ctx, id) {
     if (status === 'canceled' || !window.BasCoverage) return '';
-    var c = BasCoverage.describe(BasCoverage.coverageOf(row, ctx), ctx); // the one coverage answer; the To do card reads the same
+    var c = window.SchedActions ? SchedActions.eventStatus(row, id, ctx) : BasCoverage.describe(BasCoverage.coverageOf(row, ctx), ctx); // the one status; the To do card and the Dashboard card read the same
     if (c.status === 'allday') return '';
-    var cls = c.covered ? ' pcal-new' : c.state === 'todo' ? ' pcal-changed' : ''; // amber = a to-do row in the To do card; suggest and the others cannot be checked, so no color
+    var cls = c.covered ? ' pcal-new' : c.state === 'todo' ? ' pcal-changed' : c.state === 'done' ? ' pcal-done' : ''; // amber = a to-do row in the To do card; suggest and the others cannot be checked, so no color
     var label = c.state === 'edited' ? 'Covered, added in WebCTRL' : c.label;
     return '<span class="pcal-badge' + cls + '"' + (c.hover ? ' title="' + _escHtml(c.hover) + '"' : '') + '>' + _escHtml(label) + '</span>';
   }
@@ -398,7 +400,7 @@
         body +=
           '<tr class="pcal-r' + (e.status === 'canceled' ? ' pcal-gone' : '') + '"' + tip + '><td>' +
           _escHtml(CalendarDiff.googleWhen(e.row, tz, today)) +
-          '</td><td>' + what + '</td><td>' + place + '</td><td>' + basCell(e.row, e.status, basCtx) + '</td></tr>';
+          '</td><td>' + what + '</td><td>' + place + '</td><td>' + basCell(e.row, e.status, basCtx, e.key) + '</td></tr>';
       });
       tbl = shown.length
         ? '<div class="pcal-outer"><table class="pcal-tbl pcal-ev-tbl"><colgroup><col style="width:24%"><col style="width:34%"><col style="width:20%"><col style="width:22%"></colgroup>' +
@@ -711,6 +713,7 @@
   window.pcalBasCell = basCell; // the one BAS badge, also used by the manual events table (district-calendar.js)
   window.pcalUi = { table: table, num: num, stamp: stamp, ensureStyle: ensureStyle };
   window.pcalRender = render;
+  window.pcalRenderList = renderList; // redrawn by sched-actions.js after Done / Open again (the BAS column shows the Done mark)
   window.pcalSync = sync;
   window.pcalHasFeed = function (pid) {
     return !!cfgOf(pid);
