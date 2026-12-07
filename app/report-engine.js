@@ -17757,8 +17757,9 @@ function a36LightingFacts(rows) {
   var some = function (k, total, noun) {
     return k === total ? (total === 1 ? 'The ' + noun : 'All ' + n(total) + ' ' + noun + 's') : n(k) + ' of the ' + n(total) + ' ' + noun + 's';
   };
-  // A photocell is a building-wide input: one on ANY lighting unit of the building answers for the exterior lighting (Manager 2026-12-03).
-  if (f.exterior.length && !units.some(function (u) { return u.has.photo; })) {
+  // The exterior lighting is judged by its own points (Manager 2026-12-07, number audit 4b3b5df5): a photocell point on an interior lighting unit does not
+  // control the exterior lights, so it does not answer for them (it replaces the rule of 2026-12-03 that let a photocell on ANY unit answer).
+  if (f.exterior.length && !f.exterior.some(function (u) { return u.has.photo; })) {
     var ne = f.exterior.length;
     var neNames = f.exterior.map(function (u) { return u.name; });
     var allSched = f.exterior.every(function (u) { return u.has.sched; });
@@ -18152,6 +18153,11 @@ function collectASHRAE36Data(projId, reportDate, buildingNames) {
           ? _emDeriveHeatingType(row, _spPts, _spHasGas)
           : { key: 'hydronic', known: false };
       var _recUnocc = (typeof EM_SP_DEFAULTS !== 'undefined' && EM_SP_DEFAULTS.unocc[_spHeatType.key]) || null;
+      // Whether the setpoints of the zone differ from the recommended setpoints of the building (the occupied pair and the unoccupied pair printed as the
+      // recommended setpoints). The one rule is emSetpointsDifferFromStandard: every count of "setpoints differ" counts against the standard it names.
+      var _spDiff = typeof emSetpointsDifferFromStandard === 'function'
+        ? emSetpointsDifferFromStandard(_spResult, { occHeat: _recOccHeat, occCool: _recOccCool, unoccHeat: _recUnocc ? _recUnocc.heat : null, unoccCool: _recUnocc ? _recUnocc.cool : null })
+        : { judged: false, occ: false, unocc: false, any: false };
 
       equipResults.push({
         id: row.id,
@@ -18163,6 +18169,7 @@ function collectASHRAE36Data(projId, reportDate, buildingNames) {
         compliance: result,
         seqReadiness: _equipSeqReadiness,
         spCompliance: _spResult, // Phase 5 — setpoint value compliance result (null if N/A)
+        spDiff: _spDiff, // { judged, occ, unocc, any }: the setpoints against the recommended setpoints (emSetpointsDifferFromStandard)
         heatingType: _spHeatType, // { key, known } from _emDeriveHeatingType (the one heating-type owner); the Service Proposal reads the reheat fuel from it
         // Existing schedule — imported Effective Schedules CSV block for this exact row
         // (see equipment-matrix.js emAttachEffectiveSchedules); null when never imported.
@@ -19582,7 +19589,8 @@ function rptPageASHRAE36Executive(n, d, detailedTitles, view) {
     if (_dcvZonesMissing > 0) {
       dcvParts.push(_dcvZonesMissing + ' of ' + dcv.totalZones + ' zone' + (dcv.totalZones > 1 ? 's' : ''));
     }
-    var dcvSentence = dcvParts.join(' and ') + ' have no carbon dioxide sensor.';
+    // The counts are the units that need a sensor and have none (a unit that serves an exempt room type, or a single-zone air handler, is not counted).
+    var dcvSentence = dcvParts.join(' and ') + (_dcvAhuMissing + _dcvZonesMissing === 1 ? ' needs a carbon dioxide sensor and does not have one.' : ' need a carbon dioxide sensor and do not have one.');
     // Same flowing-paragraph shape as the 4 paragraphs below (Matt, 2026-08-03, docx items 5+6):
     // bold inline lead-in at body size, never a standalone 13pt heading.
     dcvCallout = detailed
@@ -19744,7 +19752,7 @@ function rptPageASHRAE36Executive(n, d, detailedTitles, view) {
       if (_dcvAhuMissing > 0) _co2Parts.push(rptCount(_dcvAhuMissing) + ' air handling unit' + (_dcvAhuMissing > 1 ? 's' : ''));
       var _obvQty = _seqQty('demandCtrl') + _seqQty('vav_dcv');
       _princ.push(
-        _ordinal[_nth++] + ' concerns ventilation. ' + _a36DetUpperFirst(_co2Parts.join(' and ')) + (_missingCO2 === 1 ? ' has' : ' have') + ' no carbon dioxide (CO2) sensor. ' +
+        _ordinal[_nth++] + ' concerns ventilation. ' + _a36DetUpperFirst(_co2Parts.join(' and ')) + (_missingCO2 === 1 ? ' needs' : ' need') + ' a carbon dioxide (CO2) sensor and ' + (_missingCO2 === 1 ? 'does' : 'do') + ' not have one. ' +
         // Matt 2026-11-18: less basic explaining; say what demand-controlled ventilation is. The base report names no standard.
         'Occupancy-based ventilation, also called demand-controlled ventilation, uses the CO2 level of each zone to match the outdoor air to the number of people present.' +
         (_obvQty > _missingCO2
@@ -21252,6 +21260,13 @@ function _a36SetpointKindsText(row) {
   var zonesOf = function (n) { return rptCount(n) + (n === 1 ? ' zone' : ' zones'); };
   return 'Occupied setpoints differ on ' + zonesOf(row.deviatorOccCount) + '; unoccupied setpoints differ on ' + zonesOf(row.deviatorUnoccCount) + '.';
 }
+// The rooms a library's setpoint count does not judge: a mechanical, electrical or network room has limits of its own, so the recommended comfort setpoints
+// do not apply to it (emSetpointsDifferFromStandard). "N of M zones" counts only the zones judged; the sentence says so. '' when none.
+function _a36SetpointRoomsOutText(row) {
+  var n = row && row.roomsNotJudged;
+  if (!n) return '';
+  return ' The count leaves out ' + (n === 1 ? 'one mechanical, electrical or network room, which has limits of its own.' : rptCount(n) + ' mechanical, electrical or network rooms, which have limits of their own.');
+}
 // The zone units a library's setpoint count leaves out (no setpoint reading in the export; offline when emIsUnitOffline says so), named once where the
 // count is printed, so "24 zones" next to "25 zone terminal units" is explained (Matt 2026-12-07, M-03). '' when none.
 function _a36SetpointLeftOutText(left) {
@@ -21314,14 +21329,13 @@ function _a36SetpointBuildingRows(d) {
         return;
       }
 
-      var hasUnackDeviation = sp.results.some(function (r) {
-        return r.status === 'DEVIATION' && !r.intentionalFlag;
-      });
-      var displayStatus = hasUnackDeviation ? 'NEEDS_REVIEW' : 'MATCHES';
-      // Which setpoints of the zone differ (Matt 2026-12-07, M-02): the occupied pair, the unoccupied pair, or another check (deadband, CO2).
-      var _devKeys = sp.results.filter(function (r) { return r.status === 'DEVIATION' && !r.intentionalFlag; }).map(function (r) { return r.checkKey; });
-      var devOcc = _devKeys.indexOf('occHeat') > -1 || _devKeys.indexOf('occCool') > -1;
-      var devUnocc = _devKeys.indexOf('unoccHeat') > -1 || _devKeys.indexOf('unoccCool') > -1;
+      // Which setpoints of the zone differ (Matt 2026-12-07, M-02): the occupied pair or the unoccupied pair, each against the recommended setpoints the report
+      // prints (eq.spDiff, emSetpointsDifferFromStandard). A mechanical, electrical or networking room is not judged (its own limits). Deadband and CO2
+      // checks of the ASHRAE 36 review do not make a zone differ here: the report prints no deadband or CO2 standard.
+      var _spd = eq.spDiff || { judged: false, occ: false, unocc: false, any: false };
+      var devOcc = _spd.occ;
+      var devUnocc = _spd.unocc;
+      var displayStatus = _spd.any ? 'NEEDS_REVIEW' : 'MATCHES';
 
       var occHeatEntry = sp.results.find(function (r) {
         return r.checkKey === 'occHeat';
@@ -21350,6 +21364,7 @@ function _a36SetpointBuildingRows(d) {
       }
       bldgMap[b.name].zones.push({
         displayStatus: displayStatus,
+        judged: _spd.judged,
         devOcc: devOcc,
         devUnocc: devUnocc,
         heatType: eq.heatingType || null,
@@ -21585,14 +21600,15 @@ function _a36SetpointBuildingRows(d) {
       deviatorCount: deviatorCount,
       // how many of the zones differ in the occupied setpoints and how many in the unoccupied setpoints (a zone can be in both)
       // the heating sources behind the unoccupied heating standard of the building (_a36UnoccBasisText): [{ key, known, heat, n }]
-      unoccBasis: bldg.singleZone ? [] : _a36UnoccBasisOf(zones),
+      unoccBasis: bldg.singleZone ? [] : _a36UnoccBasisOf(zones.filter(function (z) { return z.judged !== false; })),
       deviatorOccCount: bldg.singleZone ? 0 : zones.filter(function (z) { return z.displayStatus === 'NEEDS_REVIEW' && z.devOcc; }).length,
       deviatorUnoccCount: bldg.singleZone ? 0 : zones.filter(function (z) { return z.displayStatus === 'NEEDS_REVIEW' && z.devUnocc; }).length,
       // the zones that deviate, by name and equipment category (the findings model names the units of the setpoint opportunity)
       deviatorUnits: bldg.singleZone
         ? []
         : zones.filter(function (z) { return z.displayStatus === 'NEEDS_REVIEW'; }).map(function (z) { return { name: z.unitName, category: z.category }; }),
-      totalZones: zones.length,
+      totalZones: bldg.singleZone ? zones.length : zones.filter(function (z) { return z.judged !== false; }).length, // the zones judged against the recommended setpoints
+      roomsNotJudged: bldg.singleZone ? 0 : zones.filter(function (z) { return z.judged === false; }).length, // mechanical, electrical and networking rooms (limits of their own)
       // Existing schedule (Monday-Friday averaged; Saturday & Sunday is never
       // itemized in the source Effective Schedules export — see comment above).
       eschImported: eschAnyImported,
@@ -21759,7 +21775,7 @@ function rptPageASHRAE36SetpointReview(n, d, detailedTitle) {
     var zones = row.totalZones + (row.totalZones !== 1 ? ' zones' : ' zone');
     if (row.bStatus === 'NEEDS_REVIEW') {
       return '<span style="font-weight:700;color:var(--rpt-orange)">' + row.deviatorCount + ' of ' + zones + ' differ from the standard setpoints</span>' +
-        '<div style="margin-top:3px;font-weight:400;color:var(--rpt-page-text)">' + _a36SetpointKindsText(row) + '</div>';
+        '<div style="margin-top:3px;font-weight:400;color:var(--rpt-page-text)">' + _a36SetpointKindsText(row) + _a36SetpointRoomsOutText(row) + '</div>';
     }
     return '<span style="font-weight:700;color:var(--rpt-green)">All ' + zones + ' match the standard defaults</span>';
   }
@@ -28429,8 +28445,8 @@ function _a36DetModel(d, rowsById, picMap, loaded) {
         });
         if (missingUnits > 0 && !remain.length) return; // every missing point of this finding is part of a sequence finding of the group
         if (exemptSkipped > 0 && !missingUnits) return; // every unit that lacks the CO2 point serves an exempt space type: no opportunity
-        var units = Math.min(p.qty, g.units.length);
-        if (exemptSkipped > 0) units = Math.min(units, missingUnits);
+        // The count is of units that lack the point ("UH-1 & UH-2" is 2 heaters, 2026-12-07), never of the priced rows (p.qty) when the units are known.
+        var units = missingUnits > 0 ? missingUnits : Math.min(p.qty, g.units.length);
         var label = p.label;
         if (p.key === 'damperPositionControl' && missingUnits > 0) {
           units = remain.length;
@@ -28594,7 +28610,7 @@ function _a36DetModel(d, rowsById, picMap, loaded) {
         spRow.deviatorCount,
         spRow.totalZones,
         'zone',
-        _a36DetUpperFirst(spFrac) + (spRow.deviatorCount >= spRow.totalZones ? (spRow.totalZones === 1 ? ' has' : ' have') : spRow.deviatorCount === 1 ? ' has' : ' have') + ' setpoints that differ from the recommended setpoints' + _a36SetpointLeftOutText(spLeftOut[b.name]) + '. ' + _a36SetpointKindsText(spRow),
+        _a36DetUpperFirst(spFrac) + (spRow.deviatorCount >= spRow.totalZones ? (spRow.totalZones === 1 ? ' has' : ' have') : spRow.deviatorCount === 1 ? ' has' : ' have') + ' setpoints that differ from the recommended setpoints' + _a36SetpointLeftOutText(spLeftOut[b.name]) + '. ' + _a36SetpointKindsText(spRow) + _a36SetpointRoomsOutText(spRow),
         'Zone setpoints differ from the recommended setpoints on ' + spFrac + '.',
         spRow.deviatorUnits,
         'Setpoints',
@@ -30711,10 +30727,11 @@ function _a36DetLightingParas(lf, ctx) {
     var ph = lf.exterior.filter(function (u) { return u.has.photo; }).length;
     second +=
       ' ' +
-      (ph === 0 && lf.units.some(function (u) { return u.has.photo; })
-        ? 'The building has a photocell point on ' + _a36DetJoin(lf.units.filter(function (u) { return u.has.photo; }).map(function (u) { return u.name; })) + '.'
-        : ph === 0
-        ? ext === 1 ? 'The exterior unit has no photocell point.' : (ext === 2 ? 'Neither exterior unit has' : 'None of the ' + cw(ext) + ' exterior units has') + ' a photocell point.'
+      (ph === 0
+        ? (ext === 1 ? 'The exterior unit has no photocell point.' : (ext === 2 ? 'Neither exterior unit has' : 'None of the ' + cw(ext) + ' exterior units has') + ' a photocell point.') +
+          (lf.units.some(function (u) { return u.has.photo; })
+            ? (function (pu) { return pu.length === 1 ? ' A photocell point is on ' + pu[0] + ', an interior lighting unit.' : ' Photocell points are on ' + _a36DetJoin(pu) + ', interior lighting units.'; })(lf.units.filter(function (u) { return u.has.photo; }).map(function (u) { return u.name; }))
+            : '')
         : ph === ext
           ? ext === 1 ? 'The exterior unit has a photocell point.' : (ext === 2 ? 'Both' : 'All ' + cw(ext)) + ' exterior units have a photocell point.'
           : _a36DetUpperFirst(cw(ph)) + ' of the ' + cw(ext) + ' exterior units ' + (ph === 1 ? 'has' : 'have') + ' a photocell point.');

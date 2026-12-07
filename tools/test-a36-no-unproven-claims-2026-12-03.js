@@ -69,16 +69,19 @@ for (const [label, re] of [
     ok(out.proposalRowCount > 0, 'proposal: the Proposal scope rows are built (' + out.proposalRowCount + ' rows)');
     ok(!out.proposalNamesAhu1, 'proposal: no Proposal row says AHU-1 lacks the supply fan enable');
     console.log('INFO Proposal rows for the supply fan enable: ' + (JSON.stringify(out.sfEnableItems) || 'none'));
-    // Manager 2026-12-03: a photocell is looked for across ALL lighting units of the building, not only the exterior unit's own row.
+    // Manager 2026-12-07 (number audit 4b3b5df5): the exterior unit is judged by its own points; a photocell point on an interior unit does not answer for it (replaces the 2026-12-03 rule).
     const photo = await page.evaluate(() => {
       const mk = (id, name, pts) => ({ id, building: 'Delta Hall', location: '', equipName: name, equipType: name, category: 'lighting', subtype: '', points: Object.assign({}, pts), pointsRaw: Object.assign({}, pts) });
       const ext = mk('x1', 'Exterior Lighting', { Schedule: 'On', 'Load 1 CMD': '1' });
       const zone = mk('x2', '[LZ.28] Reading Room 114', { Schedule: 'On', 'Occupied Control Mode': 'Auto', 'Exterior Photocell': '1', 'Load 1 CMD': '1' });
+      const extOwn = mk('x3', 'Exterior Lighting', { Schedule: 'On', 'Load 1 CMD': '1', 'Exterior Photocell': '1' });
       const withZone = a36LightingFacts([ext, zone]);
       const alone = a36LightingFacts([ext]);
-      return { withZone: withZone.opps.map((o) => o.key), alone: alone.opps.map((o) => o.key) };
+      const own = a36LightingFacts([extOwn, zone]);
+      return { withZone: withZone.opps.map((o) => o.key), alone: alone.opps.map((o) => o.key), own: own.opps.map((o) => o.key), withZoneNames: withZone.opps.filter((o) => o.key === 'lightingPhotocell').map((o) => o.names.join(',')) };
     });
-    ok(photo.withZone.indexOf('lightingPhotocell') === -1, 'photocell: a photocell point on another lighting unit of the building means no "no photocell" claim (' + photo.withZone.join(',') + ')');
+    ok(photo.withZone.indexOf('lightingPhotocell') > -1 && photo.withZoneNames[0] === 'Exterior Lighting', 'photocell: a photocell point on an interior unit does not answer for the exterior unit, the claim stays and names the exterior unit (' + photo.withZone.join(',') + ' / ' + photo.withZoneNames.join(',') + ')');
+    ok(photo.own.indexOf('lightingPhotocell') === -1, 'photocell: an exterior unit with its own photocell point has no claim (' + photo.own.join(',') + ')');
     ok(photo.alone.indexOf('lightingPhotocell') > -1, 'photocell: with no photocell point in the building the claim stays (' + photo.alone.join(',') + ')');
   } finally {
     await ctx.close();

@@ -1126,7 +1126,7 @@ const ok = (c, m) => {
     ok(co2.cats === 'ahu,rtu,rtu,vav,vav,vav', 'item 7 setup: the project has 1 air handling unit, 2 rooftop units, 3 variable air volume zones (' + co2.cats + ')');
     ok(co2.dcv.totalAHU === 3 && co2.dcv.ahuMissingCO2 === 2, 'item 7: air handlers count air handling units and rooftop units: ' + JSON.stringify(co2.dcv));
     ok(co2.dcv.totalZones === 3 && co2.dcv.zonesMissingCO2 === 2, 'item 7: zones count every terminal, with no hidden exclusion (rule 3, 2026-12-03): ' + JSON.stringify(co2.dcv));
-    ok(/2 of 3 air handlers and 2 of 3 zones have no carbon dioxide sensor/.test(co2.text), 'item 7: the Executive Summary sentence uses those counts');
+    ok(/2 of 3 air handlers and 2 of 3 zones need a carbon dioxide sensor and do not have one/.test(co2.text), 'item 7: the Executive Summary sentence uses those counts (the units that need a sensor and have none)');
     ok(/Building power meter\s*(Not installed|Installed)/.test(co2.text) && /Outdoor air sensors\s*(Not installed|Installed)/.test(co2.text) && !/Installation recommended/.test(co2.text) && !/None in the reviewed points/.test(co2.text), 'item 6: the building page cards state Installed or Not installed for the meter and the outdoor air sensors (no recommendation)');
 
     // ---- report length (2026-11-11): Min OA + CO2 merged into one finding per unit; Appendix B lists the single-zone-only libraries ----

@@ -19840,11 +19840,12 @@ var EM_POINT_CATEGORIES = {
         /tube heater.?enable/i,
         /heater.?on.?off/i,
         /supply fan.?enable/i, // unit heater with a fan: "Supply Fan Enable" (with "Fan Status") is the unit enable
-        /\bheat\s+enable\b/i, // a heater enabled by a "Heat Enable" point (no "heater" word in the name)
+        /\bheat(?:ing)?\s+enable\b/i, // a heater enabled by a "Heat Enable" or "Heating Enable" point (no "heater" word in the name)
       ],
       aliases: [
         'supply fan enable',
         'heat enable',
+        'heating enable',
         'heater enable',
         'heater status',
         'unit heater enable',
@@ -24599,7 +24600,39 @@ function emComputeSetpointCompliance(equipRow, configFlags, overrides, opts) {
     hasAnyData: hasAnyData,
     hasAnyDeviation: hasAnyDeviation,
     hasAnyNotScheduled: hasAnyNotScheduled,
+    zoneType: zoneType, // 'vav' (a general zone), 'mech_elec' or 'networking': the zone type of the GL36 limits above (emSetpointsDifferFromStandard reads it)
   };
+}
+
+/* ── emSetpointsDifferFromStandard ──────────────────────────────────────────
+   The ONE rule of "setpoints differ" in the Audit Report (2026-12-07). The sentence says the setpoints differ from the recommended
+   setpoints, so the count is taken against the setpoints the report prints as recommended (Control Service Company standard:
+   EM_SP_DEFAULTS occupied pair or the Report Inputs pair of the building, and the unoccupied pair of EM_SP_DEFAULTS.unocc by heating
+   source), not against the ASHRAE 36 default of emComputeSetpointCompliance (GL36 70/75 and 60/90, +-1F).
+   A setpoint differs when it is not the standard value (EM_SP_STANDARD_TOLERANCE_F only absorbs the one decimal of the BAS value).
+   A setpoint marked intentional is not counted; a setpoint with no reading is not counted. A mechanical, electrical or networking
+   room has limits of its own (zoneType of emComputeSetpointCompliance) and the comfort standard does not apply: it is not judged.
+     spResult — result of emComputeSetpointCompliance for the row
+     standard — { occHeat, occCool, unoccHeat, unoccCool } (numbers; null = no standard for that setpoint)
+   Returns { judged, occ, unocc, any }: judged = the zone is checked against the standard; occ / unocc = the occupied / unoccupied
+   pair differs; any = occ or unocc.                                                   */
+var EM_SP_STANDARD_TOLERANCE_F = 0.05;
+function emSetpointsDifferFromStandard(spResult, standard) {
+  var out = { judged: false, occ: false, unocc: false, any: false };
+  if (!spResult || !spResult.hasAnyData) return out;
+  if (spResult.zoneType && spResult.zoneType !== 'vav') return out;
+  out.judged = true;
+  (spResult.results || []).forEach(function (r) {
+    var want = standard ? standard[r.checkKey] : null;
+    if (want === null || want === undefined || isNaN(want)) return;
+    if (r.checkKey !== 'occHeat' && r.checkKey !== 'occCool' && r.checkKey !== 'unoccHeat' && r.checkKey !== 'unoccCool') return;
+    if (r.actualValue === null || r.actualValue === undefined || r.intentionalFlag) return;
+    if (Math.abs(r.actualValue - want) <= EM_SP_STANDARD_TOLERANCE_F) return;
+    if (r.checkKey === 'occHeat' || r.checkKey === 'occCool') out.occ = true;
+    else out.unocc = true;
+  });
+  out.any = out.occ || out.unocc;
+  return out;
 }
 
 /* ── emLoadSpOverrides / emSaveSpOverride ───────────────────────────────────
