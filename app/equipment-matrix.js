@@ -3654,7 +3654,64 @@ function emMapPointToColumn(pointName, pointType, equipCategory) {
   return _mapResult;
 }
 
-function emExtractEquipmentGroups(rows, colMap, storedRows) {
+// One rule for the unit id of a WebCTRL import (the path split). groupMaps = one Map per file, as returned by
+// emExtractEquipmentGroups with deferFinalize. A name seen under one path keeps the plain id. A name seen under
+// several paths (in one file or across the files of one import): one path keeps the plain id, the others get
+// building||name||@path. The path that keeps the plain id is the one a stored row with that plain id already points
+// at (so notes, edits and schedules stay with that unit); with no such stored row it is the lowest path (stable, never
+// CSV order). Returns one finalized Map (id -> group) per input Map, in the same order.
+function emFinalizeGroupKeys(groupMaps, storedRows) {
+  var allGroups = [];
+  groupMaps.forEach(function (gm) {
+    gm.forEach(function (grp) {
+      allGroups.push(grp);
+    });
+  });
+  var _pathsByBase = {};
+  allGroups.forEach(function (grp) {
+    (_pathsByBase[grp.baseKey] = _pathsByBase[grp.baseKey] || []).push(grp.bacnetLocation);
+  });
+  // Re-import: an incoming (base, path) goes to the stored row that already holds that path (plain or ||@path id).
+  // Only a path no stored row holds gets a new id. The claim rule (stored plain-row path, else lowest path)
+  // applies to the unmatched paths only when the name is not yet split (no stored ||@ sibling).
+  var _storedByBase = {};
+  (storedRows || []).forEach(function (sr) {
+    var sid = String(sr.id || '');
+    var at = sid.indexOf('||@');
+    var base = at === -1 ? sid : sid.slice(0, at);
+    var loc = sr.bacnetLocation || (at === -1 ? '' : sid.slice(at + 3));
+    var e = (_storedByBase[base] = _storedByBase[base] || { pathToId: {}, plainId: false, plainLoc: '', split: false });
+    if (at === -1) {
+      e.plainId = true;
+      e.plainLoc = loc;
+    } else e.split = true;
+    if (loc) e.pathToId[loc] = sid;
+  });
+  var _plainPath = {};
+  Object.keys(_pathsByBase).forEach(function (base) {
+    var st = _storedByBase[base];
+    var paths = _pathsByBase[base].slice().sort();
+    var unmatched = paths.filter(function (p) {
+      return !(st && st.pathToId[p] !== undefined);
+    });
+    // plain id is open to unmatched paths when no stored plain row exists, or the name is not split yet
+    var open = !st || !st.plainId || (!st.split && !(st.plainLoc && st.pathToId[st.plainLoc] && paths.indexOf(st.plainLoc) !== -1));
+    _plainPath[base] = open && unmatched.length ? unmatched[0] : null;
+  });
+  return groupMaps.map(function (gm) {
+    var finalGroups = new Map();
+    gm.forEach(function (grp) {
+      var st = _storedByBase[grp.baseKey];
+      var key;
+      if (st && st.pathToId[grp.bacnetLocation] !== undefined) key = st.pathToId[grp.bacnetLocation];
+      else key = _plainPath[grp.baseKey] === grp.bacnetLocation ? grp.baseKey : grp.baseKey + '||@' + grp.bacnetLocation;
+      finalGroups.set(key, grp);
+    });
+    return finalGroups;
+  });
+}
+
+function emExtractEquipmentGroups(rows, colMap, storedRows, deferFinalize) {
   var groups = new Map();
 
   // ── WebCTRL 14-column point-list format ──
@@ -3891,50 +3948,12 @@ function emExtractEquipmentGroups(rows, colMap, storedRows) {
         }
       }
     });
-    // Finalize keys. A name seen under one path keeps the plain id. A name seen under several paths:
-    // one path keeps the plain id, the others get building||name||@path. The path that keeps the plain
-    // id is the one a stored row with that plain id already points at (so notes, edits and schedules
-    // stay with that unit); with no such stored row it is the lowest path (stable, never CSV order).
-    var _pathsByBase = {};
-    groups.forEach(function (grp) {
-      (_pathsByBase[grp.baseKey] = _pathsByBase[grp.baseKey] || []).push(grp.bacnetLocation);
-    });
-    // Re-import: an incoming (base, path) goes to the stored row that already holds that path (plain or ||@path id).
-    // Only a path no stored row holds gets a new id. The claim rule (stored plain-row path, else lowest path)
-    // applies to the unmatched paths only when the name is not yet split (no stored ||@ sibling).
-    var _storedByBase = {};
-    (storedRows || []).forEach(function (sr) {
-      var sid = String(sr.id || '');
-      var at = sid.indexOf('||@');
-      var base = at === -1 ? sid : sid.slice(0, at);
-      var loc = sr.bacnetLocation || (at === -1 ? '' : sid.slice(at + 3));
-      var e = (_storedByBase[base] = _storedByBase[base] || { pathToId: {}, plainId: false, plainLoc: '', split: false });
-      if (at === -1) {
-        e.plainId = true;
-        e.plainLoc = loc;
-      } else e.split = true;
-      if (loc) e.pathToId[loc] = sid;
-    });
-    var _plainPath = {};
-    Object.keys(_pathsByBase).forEach(function (base) {
-      var st = _storedByBase[base];
-      var paths = _pathsByBase[base].slice().sort();
-      var unmatched = paths.filter(function (p) {
-        return !(st && st.pathToId[p] !== undefined);
-      });
-      // plain id is open to unmatched paths when no stored plain row exists, or the name is not split yet
-      var open = !st || !st.plainId || (!st.split && !(st.plainLoc && st.pathToId[st.plainLoc] && paths.indexOf(st.plainLoc) !== -1));
-      _plainPath[base] = open && unmatched.length ? unmatched[0] : null;
-    });
-    var finalGroups = new Map();
-    groups.forEach(function (grp) {
-      var st = _storedByBase[grp.baseKey];
-      var key;
-      if (st && st.pathToId[grp.bacnetLocation] !== undefined) key = st.pathToId[grp.bacnetLocation];
-      else key = _plainPath[grp.baseKey] === grp.bacnetLocation ? grp.baseKey : grp.baseKey + '||@' + grp.bacnetLocation;
-      finalGroups.set(key, grp);
-    });
-    return finalGroups;
+    // Finalize keys (see emFinalizeGroupKeys). With deferFinalize the caller finalizes all files of one import together.
+    if (deferFinalize) {
+      groups._needsFinalize = true;
+      return groups;
+    }
+    return emFinalizeGroupKeys([groups], storedRows)[0];
   }
 
   // ── Enriched 45-column matrix format (original) ──
@@ -12071,7 +12090,7 @@ function _emHasPt(v) {
 }
 
 // Normalizes a building name for the Equipment Matrix <-> Utility Data join:
-// case, whitespace, and a trailing "School" ("Client B Spring Middle School"
+// case, whitespace, a trailing parenthetical abbreviation "(ABC)", and a trailing "School" ("Client B Spring Middle School"
 // -> "client b spring middle", matching Utility Data's "Client B Spring
 // Middle"). Equipment Matrix rows carry no building id, so this join is
 // always by name.
@@ -12080,6 +12099,7 @@ function _emNormBldgNameForJoin(name) {
     .toLowerCase()
     .replace(/\s+/g, ' ')
     .trim()
+    .replace(/\s*\([^()]*\)\s*$/, '') // trailing parenthetical abbreviation, e.g. "(ABC)"
     .replace(/\s+school$/i, '');
 }
 
@@ -12875,6 +12895,7 @@ function emHandleImport(pid) {
   if (statusEl) statusEl.textContent = 'Parsing file 1 of ' + _emPendingFiles.length + '...';
   _emPendingFiles = emSortFilesByName(_emPendingFiles); // stable file order, so the winning duplicate row never depends on session
   var rowsByFile = []; // each file's rows by its index; flattened in index order, never in read-completion order
+  var groupsByFile = []; // each file's unit groups by its index; ids are set once for all files together (emFinalizeGroupKeys)
   var allRows = [];
   var detectedFormats = [];
   var _emStoredRowsForImport = ((pid && emLoadMatrix(pid)) || { rows: [] }).rows || []; // lets the split-by-path rule keep a stored row's plain id
@@ -12886,6 +12907,26 @@ function emHandleImport(pid) {
       if (statusEl) statusEl.textContent = 'Processing file ' + (done + 1) + ' of ' + pending + '...';
       return;
     }
+    // One id rule for the whole import: a unit name on several devices (in one file or in different files) splits by path.
+    var _pendingIdx = [];
+    var _pendingMaps = [];
+    groupsByFile.forEach(function (gm, fi) {
+      if (gm && gm._needsFinalize) {
+        _pendingIdx.push(fi);
+        _pendingMaps.push(gm);
+      }
+    });
+    var _finalMaps = emFinalizeGroupKeys(_pendingMaps, _emStoredRowsForImport);
+    _pendingIdx.forEach(function (fi, k) {
+      groupsByFile[fi] = _finalMaps[k];
+    });
+    groupsByFile.forEach(function (gm, fi) {
+      var fileRows = [];
+      gm.forEach(function (group, key) {
+        fileRows.push(emGroupToMatrixRow(key, group));
+      });
+      rowsByFile[fi] = fileRows;
+    });
     allRows = emFlattenFileRows(rowsByFile);
 
     // ── Zero-row warning ──
@@ -13079,12 +13120,7 @@ function emHandleImport(pid) {
         }
         var colMap = emDetectColMap(parsed[0]);
         detectedFormats.push(colMap.format || 'enriched');
-        var groups = emExtractEquipmentGroups(parsed.slice(1), colMap, _emStoredRowsForImport);
-        var fileRows = [];
-        groups.forEach(function (group, key) {
-          fileRows.push(emGroupToMatrixRow(key, group));
-        });
-        rowsByFile[fileIdx] = fileRows;
+        groupsByFile[fileIdx] = emExtractEquipmentGroups(parsed.slice(1), colMap, _emStoredRowsForImport, true);
         onFileDone();
       };
       reader.onerror = function () {
