@@ -4883,6 +4883,7 @@ async function deleteSavedBillFromProj(billId, projId) {
 
   bills = bills.filter((b) => b.id !== billId);
   sset('en_pdf_bills', bills);
+  removeSavedBillOwnFile(billId); // same file removal as the Saved Bills window delete (bill-analysis.js)
   showToast('Bill deleted ✓');
   renderProjSavedBills(projId);
 }
@@ -4914,6 +4915,12 @@ function cleanupOrphanedBills(projId) {
     showToast('No orphaned bills found');
   }
   renderProjSavedBills(projId);
+}
+
+// The ONE rule for "this billing period is already on the meter" (same start and end). Used by
+// autoAssignAllSavedBills and assignSavedBillFromProj.
+function _meterHasPeriod(meter, billRow) {
+  return (meter.bills || []).some((r) => r.start === billRow.start && r.end === billRow.end);
 }
 
 // #141: Auto-assign all unassigned saved bills using findMeterMatch
@@ -4956,7 +4963,7 @@ async function autoAssignAllSavedBills(projId) {
     }
     if (!meter.bills) meter.bills = [];
     // A billing period already on this meter is never added a second time.
-    if (meter.bills.some((r) => r.start === bill.start && r.end === bill.end)) {
+    if (_meterHasPeriod(meter, bill)) {
       alreadyThere++;
       continue;
     }
@@ -5026,6 +5033,11 @@ async function assignSavedBillFromProj(billId, projId) {
     pdf: { pdfBillId: sb.id, hasPDF: billHasPdf(sb), pdfKey: sb.pdfKey || null },
   });
 
+  // Same rule as autoAssignAllSavedBills: a period already on the meter is not added a second time.
+  if (_meterHasPeriod(m, bill)) {
+    showToast('That billing period is already on this meter. The saved bill was not assigned.', 'warn');
+    return;
+  }
   if (!m.bills) m.bills = [];
   m.bills.push(bill);
   saveUtilityData(projId);

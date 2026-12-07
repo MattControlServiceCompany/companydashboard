@@ -11445,7 +11445,9 @@ async function saveQueuedBills() {
         continue;
       }
 
-      if (dup && (dup.action === 'overwrite' || dup.action === 'merge')) {
+      // field-select is the per-field choice made in the comparison window: _applyDupUpdate applies it
+      // (the same call the review-bar save makes), so the saved row keeps the values the user kept.
+      if (dup && (dup.action === 'overwrite' || dup.action === 'merge' || dup.action === 'field-select')) {
         await _applyDupUpdate(flatIdx, row.bill, dup);
         updated++;
         row._saved = true;
@@ -20824,10 +20826,10 @@ function renderSavedBills() {
   // fallback (see _sweepPdfLsFallback) — fire-and-forget, doesn't block render.
   _sweepPdfLsFallback();
   let bills = sget('en_pdf_bills', []) || [];
-  // Remove bills that have already been assigned to a meter
-  const origLen = bills.length;
+  // Show only bills that are not assigned to a meter. Display only: opening the window writes nothing
+  // (assigned records stay in the store; the project Saved Bills panel lists them and deleteSavedBillFromProj
+  // needs them to find the meter row it made; a record of a deleted project is unassigned by cleanupOrphanedBills).
   bills = bills.filter((b) => !b.projId);
-  if (bills.length !== origLen) sset('en_pdf_bills', bills);
   const count = bills.length;
   updateBillCountBadge();
   const el = document.getElementById('savedBillsList');
@@ -20947,6 +20949,16 @@ function viewSavedBill(id) {
   showToast('Bill loaded ✓');
 }
 
+// The ONE remover of the PDF file a Saved Bills record stored under its own id (en_pdf_file_<id>). A shared file
+// (en_pdf_shared_<hash>, one file for many bills) is never removed here: other records may still use it.
+// Used by deleteSavedBill, deleteAllSavedBills and deleteSavedBillFromProj (core.js).
+function removeSavedBillOwnFile(id) {
+  pdfDelete('en_pdf_file_' + id);
+  try {
+    localStorage.removeItem('en_pdf_file_' + id);
+  } catch (e) {}
+}
+
 async function deleteSavedBill(id) {
   if (!(await confirmAsync('Delete this saved bill record? This cannot be undone.'))) return;
   // Update storage immediately
@@ -20954,10 +20966,7 @@ async function deleteSavedBill(id) {
   bills = bills.filter((b) => b.id !== id);
   await sset('en_pdf_bills', bills);
   // Also remove stored PDF file from IndexedDB (and legacy localStorage) to free storage
-  pdfDelete('en_pdf_file_' + id);
-  try {
-    localStorage.removeItem('en_pdf_file_' + id);
-  } catch (e) {}
+  removeSavedBillOwnFile(id);
   // Animate the card out so user sees the deletion
   const card = document.querySelector('[data-bill-id="' + id + '"]');
   if (card) {
@@ -21005,10 +21014,7 @@ async function deleteAllSavedBills(projId) {
     return;
   // Delete all associated PDF files from IndexedDB + localStorage
   for (const b of unassigned) {
-    pdfDelete('en_pdf_file_' + b.id);
-    try {
-      localStorage.removeItem('en_pdf_file_' + b.id);
-    } catch (e) {}
+    removeSavedBillOwnFile(b.id);
   }
   // Keep only assigned bills (those with a projId)
   const remaining = bills.filter((b) => !!b.projId);
@@ -21343,7 +21349,8 @@ function confirmAssignBill() {
     meter.bills = meter.bills || [];
     dup = meter.bills.find((r) => r.start === billRow.start && r.end === billRow.end);
     if (dup) {
-      // Merge: keep existing data, fill in any new non-empty fields
+      // Same period already on the meter: the saved row takes the new bill's values (a fresh extraction replaces
+      // what differs); a row keeps its own id, and fields the new bill leaves empty stay as they are.
       for (const [key, val] of Object.entries(billRow)) {
         if (key === 'id') continue; // keep existing ID
         const existing = dup[key];
