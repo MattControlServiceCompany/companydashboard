@@ -688,6 +688,7 @@ function openAuditLogModal() {
       delete_all: '🗑️ Cleared All',
       extract: '📄 Extracted',
       move: '↗️ Moved',
+      correction: '✏️ Corrected',
     };
     const rows = log
       .map((e) => {

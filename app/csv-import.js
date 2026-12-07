@@ -1121,6 +1121,9 @@ function updateBillField(mid, rowId, field, val) {
    audit display, logs to the utility audit log, appends to the
    en_value_corrections localStorage key, then saves + re-renders. */
 function submitValueCorrection(mid, rowId, field, correctedValue, note) {
+  // The value the popover showed (the resolved cell value, e.g. a Gas therms fallback) is read before the popover closes.
+  var shownInput = document.getElementById('vcm-input');
+  var shownValue = shownInput ? parseFloat(shownInput.defaultValue) : NaN;
   // Remove any lingering VCM keydown handler — Save button doesn't go through _vcmCancelPopover
   if (typeof window._vcmCancelPopover === 'function') window._vcmCancelPopover();
   if (!udSelProjId || !udSelBldgId) return;
@@ -1135,8 +1138,8 @@ function submitValueCorrection(mid, rowId, field, correctedValue, note) {
     return;
   }
   var originalValue = row[field];
-  if (parseBillNumber(originalValue) === correctedValue) {
-    // Same number as stored: nothing changed, so no correction, audit entry or log row is written.
+  if (parseBillNumber(originalValue) === correctedValue || shownValue === correctedValue) {
+    // Same number as stored or as shown in the popover: nothing changed, so no correction, audit entry or log row is written.
     var samePop = document.getElementById('vcm-popover');
     if (samePop) samePop.remove();
     return;
@@ -2259,6 +2262,19 @@ function showBillSplitPanel(mid, billId, evt) {
   }
 }
 
+// The ONE rule for what a bill edit writes (Edit Billing Period and the bill detail panel). New bill (row null):
+// the whole built row. Stored bill: only the changed fields, plus the canonical therms when a gas usage field
+// changed (billRowFromFields -> resolveGasUsageTherms), so the therms that every reader uses follows the edit.
+function _billDataToWrite(row, fields) {
+  const built = billRowFromFields(row ? { ...row, ...fields } : fields);
+  if (!row) return built;
+  const data = {};
+  for (const k of Object.keys(fields)) data[k] = built[k];
+  const gasUsageKeys = ['naturalGasTherms', 'naturalGasCCF', 'naturalGasMMbtu', 'thermFactor'];
+  if (gasUsageKeys.some((k) => k in fields) && built.therms !== undefined) data.therms = built.therms;
+  return data;
+}
+
 function saveBillSplitPanel(mid, billId) {
   const b = getUDBldg(udSelProjId, udSelBldgId);
   if (!b) return;
@@ -2267,12 +2283,16 @@ function saveBillSplitPanel(mid, billId) {
   const row = m.bills?.find((r) => r.id === billId);
   if (!row) return;
   const schema = _billSchemaFor(m.commodity).filter((e) => !e.section);
+  const changed = {};
   for (const e of schema) {
     const el = document.getElementById('bsp-' + e.key);
     if (!el) continue;
     const val = el.value.trim();
-    row[e.key] = val;
+    // A field the user did not change is not rewritten (same rule as saveBillRow); defaultValue is what the panel showed on open.
+    if (val === String(el.defaultValue || '').trim()) continue;
+    changed[e.key] = val;
   }
+  Object.assign(row, _billDataToWrite(row, changed));
   saveUtilityData();
   showToast('Bill saved ✓');
   renderMeterWorkspace();
@@ -2359,8 +2379,14 @@ function openBillModal(mid, editRowId) {
       layout = layout.map((r) => (r.qtyField === 'NaturalGasCCF' ? { ...r, qtyField: 'McfBilled', unit: 'Mcf' } : r));
     } else {
       const meterUnit = getMeterBillUnit(m);
+      // A bill that stores therms (for example a CSV-imported Mcf bill: naturalGasMCF plus therms) and no CCF value
+      // shows that stored therms in the Therms input, so its usage is never blank. Stored fields only, no conversion.
+      const storesCcf = !!(parseBillNumber(row && row.naturalGasCCF) || parseBillNumber(row && row.NaturalGasCCF));
+      const storesThermsOnly = !!(row && !storesCcf && parseBillNumber(row.therms) > 0);
       const useTherms =
-        meterUnit === 'Therms' || (meterUnit !== 'CCF' && row && (row.naturalGasTherms || row.NaturalGasTherms));
+        meterUnit === 'Therms' ||
+        (meterUnit !== 'CCF' && row && (row.naturalGasTherms || row.NaturalGasTherms)) ||
+        storesThermsOnly;
       layout = layout.map((r) =>
         r.qtyField === 'NaturalGasCCF' && useTherms ? { ...r, qtyField: 'NaturalGasTherms', unit: 'Therms' } : r,
       );
@@ -2777,14 +2803,7 @@ function saveBillRow() {
   // The ONE row builder (lib/bill-row.js): adds the canonical therms (Bug #133 / Fix
   // [therms-unit-2026-06-22]). For an existing bill it is given the stored row plus the changed fields,
   // and only the changed fields (and therms, when a gas usage field changed) are kept from its result.
-  const built = billRowFromFields(row ? { ...row, ...fields } : fields);
-  let data = built;
-  if (row) {
-    data = {};
-    for (const k of Object.keys(fields)) data[k] = built[k];
-    const gasUsageKeys = ['naturalGasTherms', 'naturalGasCCF', 'naturalGasMMbtu', 'thermFactor'];
-    if (gasUsageKeys.some((k) => k in fields) && built.therms !== undefined) data.therms = built.therms;
-  }
+  const data = _billDataToWrite(row, fields);
   const start = 'start' in data ? data.start : row?.start;
   const end = 'end' in data ? data.end : row?.end;
   if (!start || !end) {
@@ -2835,13 +2854,16 @@ function saveBillRow() {
         row._userCorrected[d.field] = { original: d.from, at: _editAt };
       }
     }
-    logUtilityAudit({
-      action: 'edit',
-      ..._actx,
-      period: _auditPeriodLabel(row),
-      changes: _editDiffs,
-      source: 'manual',
-    });
+    // An open + Save with no change is not an edit: no audit entry (section test S3).
+    if (_editDiffs && _editDiffs.length) {
+      logUtilityAudit({
+        action: 'edit',
+        ..._actx,
+        period: _auditPeriodLabel(row),
+        changes: _editDiffs,
+        source: 'manual',
+      });
+    }
     showToast('Record updated ✓');
   } else {
     const _newRow = { id: 'r' + Date.now(), ...data };

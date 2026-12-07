@@ -3831,6 +3831,10 @@
       .modal-bg.open {
         display: flex;
       }
+      /* A confirm dialog opens on top of any other open dialog (the Clear History confirm was hidden behind the history dialog). */
+      #confirmModal {
+        z-index: 1100;
+      }
       .modal {
         background: var(--s2);
         border: 1px solid var(--border2);
