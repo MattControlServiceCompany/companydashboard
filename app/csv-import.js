@@ -1121,6 +1121,9 @@ function updateBillField(mid, rowId, field, val) {
    audit display, logs to the utility audit log, appends to the
    en_value_corrections localStorage key, then saves + re-renders. */
 function submitValueCorrection(mid, rowId, field, correctedValue, note) {
+  // The value the popover showed (the resolved cell value, e.g. a Gas therms fallback) is read before the popover closes.
+  var shownInput = document.getElementById('vcm-input');
+  var shownValue = shownInput ? parseFloat(shownInput.defaultValue) : NaN;
   // Remove any lingering VCM keydown handler — Save button doesn't go through _vcmCancelPopover
   if (typeof window._vcmCancelPopover === 'function') window._vcmCancelPopover();
   if (!udSelProjId || !udSelBldgId) return;
@@ -1135,8 +1138,8 @@ function submitValueCorrection(mid, rowId, field, correctedValue, note) {
     return;
   }
   var originalValue = row[field];
-  if (parseBillNumber(originalValue) === correctedValue) {
-    // Same number as stored: nothing changed, so no correction, audit entry or log row is written.
+  if (parseBillNumber(originalValue) === correctedValue || shownValue === correctedValue) {
+    // Same number as stored or as shown in the popover: nothing changed, so no correction, audit entry or log row is written.
     var samePop = document.getElementById('vcm-popover');
     if (samePop) samePop.remove();
     return;
@@ -2271,6 +2274,8 @@ function saveBillSplitPanel(mid, billId) {
     const el = document.getElementById('bsp-' + e.key);
     if (!el) continue;
     const val = el.value.trim();
+    // A field the user did not change is not rewritten (same rule as saveBillRow); defaultValue is what the panel showed on open.
+    if (val === String(el.defaultValue || '').trim()) continue;
     row[e.key] = val;
   }
   saveUtilityData();
@@ -2835,13 +2840,16 @@ function saveBillRow() {
         row._userCorrected[d.field] = { original: d.from, at: _editAt };
       }
     }
-    logUtilityAudit({
-      action: 'edit',
-      ..._actx,
-      period: _auditPeriodLabel(row),
-      changes: _editDiffs,
-      source: 'manual',
-    });
+    // An open + Save with no change is not an edit: no audit entry (section test S3).
+    if (_editDiffs && _editDiffs.length) {
+      logUtilityAudit({
+        action: 'edit',
+        ..._actx,
+        period: _auditPeriodLabel(row),
+        changes: _editDiffs,
+        source: 'manual',
+      });
+    }
     showToast('Record updated ✓');
   } else {
     const _newRow = { id: 'r' + Date.now(), ...data };
