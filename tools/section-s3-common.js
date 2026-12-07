@@ -176,21 +176,6 @@ const CASES = [
   { name: 'water', bldg: seed.BLDG.A1, mid: M.water, kind: 'Water' },
 ].map((c) => Object.assign(c, { id: rid(c.mid, '2025-03') }));
 
-// KNOWN DEFECTS of S3 (method questions: Matt decides, so the tests do not fix them). A known-defect check asserts the EXACT current wrong
-// behavior and passes; any other behavior FAILS with CHANGED so the check is then removed and the correct behavior asserted.
-const KNOWN_DEFECTS = {
-  'S3-D1': 'a gas bill that stores only naturalGasMCF (Mcf) shows no usage in Edit Billing Period (the dialog has no Mcf input and no therms fallback)',
-  'S3-D2': 'detail panel: typing Therms stores naturalGasTherms but the canonical therms stays unchanged, and resolveGasUsageTherms reads therms first',
-};
-function knownDefect(check, id, stillWrong, detail) {
-  if (stillWrong) {
-    console.log('KNOWN DEFECT ' + id + ': ' + KNOWN_DEFECTS[id]);
-    check(true, 'KNOWN DEFECT ' + id + ' still present as recorded (' + detail + ')');
-  } else {
-    check(false, 'CHANGED: ' + id + ' ' + KNOWN_DEFECTS[id] + ' is no longer true (' + detail + '); remove the known-defect check and assert the correct behavior');
-  }
-}
-
 // A test file's pass/fail counter and printer
 function makeChecker() {
   const st = { passed: 0, failed: 0 };
@@ -202,4 +187,4 @@ function makeChecker() {
   return { st, check };
 }
 
-module.exports = { lib, seed, sleep, clone, A, UTIL, AUDIT, CORR, M, bare, rid, buildBackup, keyed, pick, act, billPath, esc, fmtList, enter, gotoMeter, tableFactsInPage, factMismatches, facts, rowBtn, openEdit, saveEdit, modalOpen, fillBill, inputVal, closeModal, confirmYes, CASES, makeChecker, KNOWN_DEFECTS, knownDefect };
+module.exports = { lib, seed, sleep, clone, A, UTIL, AUDIT, CORR, M, bare, rid, buildBackup, keyed, pick, act, billPath, esc, fmtList, enter, gotoMeter, tableFactsInPage, factMismatches, facts, rowBtn, openEdit, saveEdit, modalOpen, fillBill, inputVal, closeModal, confirmYes, CASES, makeChecker };

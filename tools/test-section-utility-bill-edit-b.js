@@ -50,6 +50,7 @@ async function syntheticRun(srv) {
       const r = await act(S, derivedRe, panelSave);
       check(r.util.length === 0, c.name + ' detail panel: open + Save Changes with no edit changes no bill data (saveBillSplitPanel writes every field as trimmed text). Changed ' + r.util.length + ': ' + fmtList(r.util));
     }
+    let panelEdited = null;
     // one edit in the panel: gas Therms usage; the canonical therms must follow (savings read therms first, resolveGasUsageTherms)
     {
       const c = E('gas Therms');
@@ -63,7 +64,8 @@ async function syntheticRun(srv) {
       const bill = r.ka[c.bldg].meters[c.mid].bills[id];
       const owner = await S.page.evaluate((b) => resolveGasUsageTherms(b), bill);
       const thermsBefore = r.kb[c.bldg].meters[c.mid].bills[id].therms;
-      C.knownDefect(check, 'S3-D2', String(bill.naturalGasTherms) === '1234' && bill.therms === thermsBefore && owner === Number(thermsBefore) && owner !== 1234, 'typed 1234: stored naturalGasTherms ' + JSON.stringify(bill.naturalGasTherms) + ', therms ' + JSON.stringify(bill.therms) + ' (before ' + JSON.stringify(thermsBefore) + '), resolveGasUsageTherms ' + owner);
+      check(r.util.includes(bp + '.therms') && String(bill.naturalGasTherms) === '1234' && String(bill.therms) === '1234' && owner === 1234, 'S3-D2 fixed: typed 1234 in the panel: stored naturalGasTherms ' + JSON.stringify(bill.naturalGasTherms) + ' and therms ' + JSON.stringify(bill.therms) + ' (before ' + JSON.stringify(thermsBefore) + ') are equal, resolveGasUsageTherms ' + owner);
+      panelEdited = { c, id };
     }
 
     // ======================== Value Correction Mode, every commodity
@@ -187,6 +189,12 @@ async function syntheticRun(srv) {
       await gotoMeter(S, PID, e.c.bldg, e.c.mid);
       const cell = await S.page.locator('#billsBodyTbl td[data-vcm-field="' + e.key + '"][data-vcm-rowid="' + e.id + '"] >> visible=true').first().innerText();
       check(Number(cell.replace(/[$,\u2605\u25cf\s]/g, '')) === Number(e.shown), e.c.name + ' reload: the table shows the corrected ' + e.key + ' ' + e.shown + ' (' + JSON.stringify(cell) + ')');
+    }
+    {
+      const { c, id } = panelEdited;
+      await gotoMeter(S, PID, c.bldg, c.mid);
+      const rb = await S.page.evaluate((a) => { const b = getUDBldg(udSelProjId, udSelBldgId).meters.find((x) => x.id === a.mid).bills.find((x) => x.id === a.id); return { t: b.therms, n: b.naturalGasTherms, owner: resolveGasUsageTherms(b) }; }, { mid: c.mid, id });
+      check(rb.owner === 1234 && String(rb.t) === '1234' && String(rb.n) === '1234', 'S3-D2 reload: the panel edit is still stored: therms ' + JSON.stringify(rb.t) + ', naturalGasTherms ' + JSON.stringify(rb.n) + ', resolveGasUsageTherms ' + rb.owner);
     }
     for (const c of cases) {
       await gotoMeter(S, PID, c.bldg, c.mid);

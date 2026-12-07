@@ -78,7 +78,9 @@ async function oneEdit(S, derivedRe, c, key, typed, field, stored, label, extra)
       const shown = { therms: (await S.page.locator('#bl-naturalGasTherms').count()) ? await inputVal(S, 'naturalGasTherms') : null, ccf: (await S.page.locator('#bl-naturalGasCCF').count()) ? await inputVal(S, 'naturalGasCCF') : null };
       const f = await facts(S, c.mid, c.id);
       console.log('  info: Mcf bill stores naturalGasMCF=' + stored.naturalGasMCF + ' therms=' + stored.therms + '; dialog usage inputs ' + JSON.stringify(shown) + '; table usage cell ' + JSON.stringify(f.total ? 'present' : 'none'));
-      C.knownDefect(check, 'S3-D1', (shown.therms || shown.ccf || '') === '' && stored.naturalGasMCF !== undefined && Number(stored.therms) > 0, 'bill stores naturalGasMCF ' + stored.naturalGasMCF + ' and therms ' + stored.therms + '; dialog shows ' + JSON.stringify(shown));
+      check(shown.therms === '1,640' && shown.ccf === null, 'S3-D1 fixed: the gas Mcf bill (stores naturalGasMCF ' + stored.naturalGasMCF + ' and therms ' + stored.therms + ') shows its stored therms ' + JSON.stringify(shown.therms) + ' in the Therms input and no empty CCF input (' + JSON.stringify(shown) + ')');
+      const rn = await act(S, derivedRe, () => saveEdit(S));
+      check(rn.util.length === 0 && rn.others.length === 0 && rn.auditAdded === 0, 'S3-D1: the gas Mcf bill, open + Save with no edit changes nothing. Changed: ' + fmtList(rn.util) + ' other keys: ' + rn.others.map((d) => d.key).join(',') + ' audit +' + rn.auditAdded);
       await closeModal(S);
     }
 
@@ -171,6 +173,11 @@ async function oneEdit(S, derivedRe, c, key, typed, field, stored, label, extra)
       await C.gotoMeter(S, PID, c.bldg, c.mid);
       await oneEdit(S, derivedRe, c, 'gasCharge', '$800.00', 'gasCharge', '800.00', 'gas Mcf charge');
       edited.push({ c, key: 'gasCharge', shown: '$800.00' });
+      const rm = await oneEdit(S, derivedRe, c, 'naturalGasTherms', '1,700', 'naturalGasTherms', '1700', 'gas Mcf usage (Therms input)', ['therms']);
+      const billM = rm.ka[c.bldg].meters[c.mid].bills[c.id];
+      const ownerM = await S.page.evaluate((b) => resolveGasUsageTherms(b), billM);
+      check(ownerM === 1700 && String(billM.therms) === '1700' && billM.naturalGasMCF === rm.kb[c.bldg].meters[c.mid].bills[c.id].naturalGasMCF, 'gas Mcf: stored therms ' + billM.therms + ', resolveGasUsageTherms ' + ownerM + ' (expected 1700), naturalGasMCF unchanged ' + billM.naturalGasMCF);
+      edited.push({ c, key: 'naturalGasTherms', shown: '1,700' });
     }
     {
       const c = E('propane');
