@@ -75,18 +75,42 @@
     return { text: 'Nothing to change in WebCTRL for ' + per.label + '. All ' + st.checked + ' ' + (st.checked === 1 ? 'event is' : 'events are') + ' covered.', ok: true };
   }
 
-  function render(pid) {
-    var host = document.getElementById('sact-panel-' + pid);
-    if (!host) return;
-    var T = window.pcalUi.table;
-    window.pcalUi.ensureStyle();
+  // The ONE reader of the list for the shown period (Calendar tab card and Dashboard tab card both call it): the input, the shown
+  // period (window.pcalPeriod), SchedActions.todoView, the headline, and whether the project has a calendar at all.
+  // Reads saved data only; writes nothing.
+  function view(pid) {
     var inp = input(pid);
-    var v = SchedActions.reconcile(inp);
     var per = window.pcalPeriod(pid);
     var rows = CalendarDiff.listView({ events: inp.events, last: null, tz: inp.tz, from: per.from, to: per.to, q: '', changesOnly: false }).items.map(function (x) {
       return x.row;
     });
     var tv = SchedActions.todoView(Object.assign({}, inp, { from: per.from, to: per.to, rows: rows }));
+    var cfg = DB.get('en_cal_cfg_' + pid, null);
+    return {
+      inp: inp,
+      per: per,
+      tv: tv,
+      hl: headline(tv.status, tv.todo.length, per),
+      // A calendar exists when a feed address is set, a feed copy is saved, or manual events exist.
+      hasCalendar: !!((cfg && cfg.icsUrl) || inp.snapFetchedAt || Object.keys(inp.events || {}).length),
+    };
+  }
+  // The "Later" line under the list (events after the shown period); '' when none.
+  function laterText(tv) {
+    if (!tv.later) return '';
+    return 'Later: ' + plural(tv.later.count, 'event', 'events') + ' from ' + CalendarDiff.dayLabel(tv.later.from).replace(',', '') + '; ' + (tv.later.count === 1 ? 'it shows' : 'they show') + ' when you open ' + (tv.later.count === 1 ? 'its week.' : 'their week.');
+  }
+
+  function render(pid) {
+    var host = document.getElementById('sact-panel-' + pid);
+    if (!host) return;
+    var T = window.pcalUi.table;
+    window.pcalUi.ensureStyle();
+    var w = view(pid);
+    var inp = w.inp;
+    var per = w.per;
+    var tv = w.tv;
+    var v = SchedActions.reconcile(inp);
     var st = tv.status;
     _ids[pid] = tv.todo.map(function (n) {
       return n.id;
@@ -104,7 +128,7 @@
       .sort(function (a, b) {
         return a.date < b.date ? 1 : a.date > b.date ? -1 : a.id < b.id ? 1 : -1;
       });
-    var hl = headline(st, tv.todo.length, per);
+    var hl = w.hl;
     var note = function (n) {
       return n.note ? '<div class="pcal-chg">' + esc(n.note) + '</div>' : '';
     };
@@ -180,7 +204,7 @@
         '</details>'
       : '';
     var laterHtml = tv.later
-      ? '<div class="pcal-chg" style="margin-top:12px">Later: ' + plural(tv.later.count, 'event', 'events') + ' from ' + esc(CalendarDiff.dayLabel(tv.later.from).replace(',', '')) + '; ' + (tv.later.count === 1 ? 'it shows' : 'they show') + ' when you open ' + (tv.later.count === 1 ? 'its week.' : 'their week.') + '</div>'
+      ? '<div class="pcal-chg" style="margin-top:12px">' + esc(laterText(tv)) + '</div>'
       : '';
     var closedHtml = closed.length
       ? '<details><summary>Closed (' + closed.length + ')</summary>' +
@@ -208,6 +232,39 @@
       '<div style="padding:16px"><div class="' + (hl.ok ? 'sact-ok' : 'pcal-sum') + '" style="margin-top:0">' + esc(hl.text) + '</div>' +
       todoHtml + doneHtml + coveredHtml + optionalHtml + uncheckedHtml + laterHtml + closedHtml + wasteHtml +
       '<div class="pcal-chg" style="margin-top:12px">' + esc(SchedActions.copyNote({ snapFetchedAt: inp.snapFetchedAt, snaps: inp.snaps, tz: inp.tz, today: inp.today, auditLastDay: inp.auditLastDay, scheduleEdits: inp.scheduleEdits })) + '</div></div></div>';
+    renderDash(pid); // the Dashboard card follows the same list
+  }
+
+  // Dashboard tab card "Calendar: what needs to change": a summary of the same list (view(pid)). Reads only; the buttons that change a
+  // line (Done, Open again) stay on the Calendar tab. No calendar for the project: no card at all (the host stays empty).
+  var DASH_LINES = 3; // lines shown on the Dashboard; the count is complete
+  function renderDash(pid) {
+    var host = document.getElementById('dash-sact-' + pid);
+    if (!host || typeof window.pcalPeriod !== 'function') return;
+    var w = view(pid);
+    if (!w.hasCalendar) {
+      host.innerHTML = '';
+      return;
+    }
+    var todo = w.tv.todo;
+    var shown = todo.slice(0, DASH_LINES);
+    var lines = shown.length
+      ? '<ul style="margin:8px 0 0;padding-left:18px;font-size:13px;line-height:1.5">' +
+        shown
+          .map(function (n) {
+            return '<li class="sact-dash-line"><b>' + esc(n.head) + '</b> <span>' + esc(n.doThis) + '</span></li>';
+          })
+          .join('') +
+        '</ul>' +
+        (todo.length > shown.length ? '<div class="pcal-chg" style="margin-top:6px">And ' + (todo.length - shown.length) + ' more in the Calendar tab.</div>' : '')
+      : '';
+    var later = laterText(w.tv);
+    host.innerHTML =
+      '<div class="card pcal" style="margin-bottom:16px"><div class="card-hdr" style="justify-content:space-between"><span class="card-title" title="Changes to make in WebCTRL for the events of the period shown in the Calendar tab. Done and Open again are in the Calendar tab.">Calendar: what needs to change (' + esc(w.per.label) + ')</span>' +
+      '<button class="btn btn-ghost btn-sm" onclick="sPTab(\'district\')">' + (todo.length ? 'View all in Calendar' : 'Open Calendar') + '</button></div>' +
+      '<div style="padding:12px 16px"><div class="' + (w.hl.ok ? 'sact-ok' : 'pcal-sum') + '" style="margin-top:0">' + esc(w.hl.text) + '</div>' + lines +
+      (later ? '<div class="pcal-chg" style="margin-top:6px">' + esc(later) + '</div>' : '') + '</div></div>';
+    if (window.pcalUi) window.pcalUi.ensureStyle();
   }
 
   // Saves what the check found now: new actions, closed actions, reopened actions. Called after a calendar sync and a BAS import.
@@ -219,6 +276,8 @@
     await DB.set('en_bas_acthist_' + pid, plan.hist);
   }
   window.sactRender = render;
+  window.sactRenderDash = renderDash;
+  window.sactView = view;
   window.sactPersist = persist;
   window.sactSet = async function (pid, i, status, which) {
     var id = ((which === 'done' ? _doneIds : _ids)[pid] || [])[i];

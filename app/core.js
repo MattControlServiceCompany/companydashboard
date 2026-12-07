@@ -1539,6 +1539,7 @@ function renderDetail(p) {
               <div id="dash-hdr-${p.id}"></div>
               <div style="padding:16px">
                 <div id="dash-perf-${p.id}" style="min-width:0;margin-bottom:16px"><div style="text-align:center;color:var(--text3);padding:40px">Loading...</div></div>
+                <div id="dash-sact-${p.id}"></div>
                 <div class="dash-grid">
                   <div id="dash-cal-${p.id}" style="display:contents">
                     <div id="dash-cal-inner-${p.id}"><div style="text-align:center;color:var(--text3);padding:40px">Loading...</div></div>
@@ -3606,6 +3607,7 @@ let _dashCalMonth = null;
 function renderDashCalendar(projId) {
   const wrap = document.getElementById('dash-cal-inner-' + projId);
   if (!wrap) return;
+  if (typeof window.sactRenderDash === 'function') window.sactRenderDash(projId); // the "Calendar: what needs to change" card (app/sched-actions.js)
   const p = projects.find((x) => x.id === projId);
   if (!p) {
     wrap.innerHTML = '';

@@ -62,6 +62,44 @@ function meter(id, commodity, unit, bills, withBaseline, frozenOverlay) {
   return m;
 }
 
+// Calendar data for one project (added for tools/test-dash-sched-actions.js; used only when buildBackup({ calendar: { today } })).
+// today = the Chicago calendar day of the run (YYYY-MM-DD). The project gets: a saved calendar copy with `todo` events on that day
+// (each in its own building, each needing a WebCTRL change because the BAS schedule ends before the event) and one covered event, a space
+// map that ties each event to a BAS program, and a saved BAS import for that day. All names are made up.
+function calendarSeed(pid, cal) {
+  const day = cal.today;
+  const todo = cal.todo == null ? 4 : cal.todo;
+  const iso = (h) => { // the local Chicago time h:00 on `day`, as an ISO string
+    for (const off of ['-05:00', '-06:00']) {
+      const t = new Date(day + 'T' + String(h).padStart(2, '0') + ':00:00' + off);
+      const back = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Chicago', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', hourCycle: 'h23' }).formatToParts(t);
+      const g = (k) => back.find((x) => x.type === k).value;
+      if (g('year') + '-' + g('month') + '-' + g('day') === day && +g('hour') === h) return t.toISOString();
+    }
+    throw new Error('no Chicago time for ' + day + ' ' + h);
+  };
+  const occ = (a, b) => [[0, a, 'unocc'], [a, b, 'occ'], [b, 0, 'unocc']];
+  const names = ['Alpha', 'Beta', 'Gamma', 'Delta', 'Epsilon', 'Zeta'];
+  const events = {};
+  const spaces = {};
+  const rows = {};
+  names.slice(0, todo).forEach((n, i) => {
+    const loc = '/Test District/Test ' + n + ' Hall/Area 1';
+    const prog = 'AHU-' + (i + 1) + ' - Room';
+    events['syn-todo-' + i] = ['Game - ' + n + ' Room', iso(18), iso(21), 0, ''];
+    spaces[(n + ' Room').toLowerCase()] = { space: n + ' Room', programs: [loc + '|' + prog], confirmed: true };
+    rows[loc + '|' + prog] = occ(300, 1080); // occupied to 6:00 PM only: the 6 PM to 9 PM event is not covered
+  });
+  events['syn-covered'] = ['Meet - Omega Room', iso(9), iso(10), 0, ''];
+  spaces['omega room'] = { space: 'Omega Room', programs: ['/Test District/Test Omega Hall/Area 1|AHU-9 - Room'], confirmed: true };
+  rows['/Test District/Test Omega Hall/Area 1|AHU-9 - Room'] = occ(300, 960);
+  return {
+    ['en_cal_snap_' + pid]: { fetchedAt: day + 'T12:00:00.000Z', count: Object.keys(events).length, window: { from: day, to: day }, events },
+    ['en_space_map_' + pid]: { spaces },
+    ['en_bas_snap_' + pid]: { [day]: { importedAt: day + 'T11:00:00.000Z', rows } },
+  };
+}
+
 function buildBackup(opts) {
   opts = opts || {};
   const fo = opts.frozenOverlay || null;
@@ -133,7 +171,9 @@ function buildBackup(opts) {
     wx.push({ ym, hdd: Math.round([800, 650, 450, 200, 50, 0, 0, 0, 40, 220, 480, 720][m - 1]), cdd: Math.round([0, 0, 5, 30, 120, 280, 380, 340, 150, 25, 0, 0][m - 1]), avgTemp: 50 });
   }
   out.en_wdd_66000 = wx;
+  if (opts.calendar) Object.assign(out, calendarSeed(IDS.A, opts.calendar)); // opt-in: the plain seed is unchanged
   return out;
 }
+
 
 module.exports = { buildBackup, IDS, CUST, BLDG, METER, MONTHS, BASELINE_MONTHS };
