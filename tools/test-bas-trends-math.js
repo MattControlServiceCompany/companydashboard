@@ -104,6 +104,7 @@ const code = [
   loadFn('btFaultKwh'),
   loadFn('btAssumeText'),
   loadFn('btBldgRate'),
+  loadFn('btMonthKwhRate'),
   loadFn('btGetBASForBillPeriod'),
   loadFn('btEstimateSavings'),
   loadFn('btMonthsCovered'),
@@ -122,6 +123,15 @@ const ctx = {
       return u > 0 ? c / u : 0;
     };
     return { kwhRate: rate('Electric', (b) => b.kwh || b.kWh), thermRate: rate('Gas', (b) => b.therms) };
+  },
+  getUDBldg: () => activeBldgs[0],
+  // Stand-ins for the owners in computations/ (billMonth: normalization.js; getMonthBillRate: rates.js, usage-weighted charge over usage)
+  billMonth: (b) => String(b.start).slice(0, 7),
+  getMonthBillRate: (bills) => {
+    let c = 0,
+      u = 0;
+    bills.forEach((b) => ((c += b.totalCost || 0), (u += b.kwh || b.kWh || 0)));
+    return u > 0 ? c / u : 0;
   },
   btGetData: () => basData,
   btRunBehavioralChecks: () => ({ satReset: null, dspReset: null, economizer: null }),
@@ -155,7 +165,7 @@ assert(g && g.blendedRate === 0.12, 'gas bill: fault kWh priced at electric rate
 const el =
   has('btGetBASForBillPeriod') &&
   ctx.btGetBASForBillPeriod('P', 'B1', '2026-01-01', '2026-01-31', 1000, 10000, 'Electric');
-assert(el && el.blendedRate === 0.1, 'electric bill: bill-specific rate 0.1, got ' + (el && el.blendedRate));
+assert(el && el.blendedRate === 0.12, 'electric bill: fault kWh priced at the building energy rate 0.12, not the bill average 0.1, got ' + (el && el.blendedRate));
 
 // E-BT-2: per-day occupied hours, no 8 h fallback
 assert(

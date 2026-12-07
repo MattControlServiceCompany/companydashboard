@@ -1819,6 +1819,14 @@ function btRunBehavioralChecks(summaries) {
  * summaries: all daily summaries for this equipment (may span multiple months)
  * Returns MonthlyHealthSummary object.
  */
+// Grade word of a 0-100 score: the ONE owner (the unit score and the building score both use it).
+function btGradeName(score) {
+  if (score >= 90) return 'Excellent';
+  if (score >= 70) return 'Good';
+  if (score >= 50) return 'Fair';
+  return 'Poor';
+}
+
 function btComputeHealthScore(month, allSummaries) {
   // Filter to this month
   var monthSummaries = {};
@@ -1911,12 +1919,7 @@ function btComputeHealthScore(month, allSummaries) {
       overrideScore * 0.05,
   );
 
-  // Grade label
-  var grade;
-  if (score >= 90) grade = 'Excellent';
-  else if (score >= 70) grade = 'Good';
-  else if (score >= 50) grade = 'Fair';
-  else grade = 'Poor';
+  var grade = btGradeName(score);
 
   // Top fault
   var topFault = 'none';
@@ -1966,6 +1969,100 @@ function btComputeHealthScore(month, allSummaries) {
     totalRuntimeHours: btRound(totalRuntime, 1),
     avgOAT: oatCount > 0 ? btRound(oatSum / oatCount, 1) : null,
     daysWithData: nDays,
+    occupiedHours: occTotal,
+  };
+}
+
+// The Health Score of a building for one month. Each unit is scored on its own (btComputeHealthScore, unchanged); the building score is the
+// average of the unit scores weighted by each unit's occupied hours (equal weights when no unit has occupied hours). The same rule is applied to each
+// component. One unit gives that unit's own score, so a second identical unit does not change the building score. `units` lists each unit's own score.
+function btBuildingHealthScore(month, equipment) {
+  var units = [];
+  Object.keys(equipment || {}).forEach(function (equipId) {
+    var hs = btComputeHealthScore(month, equipment[equipId].days || {});
+    if (hs) units.push({ equip: equipId, hs: hs });
+  });
+  if (!units.length) return null;
+  var unitList = units.map(function (u) {
+    return { equip: u.equip, score: u.hs.score, grade: u.hs.grade, occupiedHours: btRound(u.hs.occupiedHours, 1) };
+  });
+  if (units.length === 1) {
+    var one = JSON.parse(JSON.stringify(units[0].hs));
+    one.units = unitList;
+    return one;
+  }
+  var wsum = 0;
+  units.forEach(function (u) {
+    wsum += u.hs.occupiedHours;
+  });
+  var weightOf = function (u) {
+    return wsum > 0 ? u.hs.occupiedHours / wsum : 1 / units.length;
+  };
+  var avg = function (pick) {
+    var t = 0;
+    units.forEach(function (u) {
+      t += weightOf(u) * pick(u.hs);
+    });
+    return Math.round(t);
+  };
+  var first = units[0].hs;
+  var components = {};
+  var topFault = 'none';
+  var topScore = 101;
+  Object.keys(first.components).forEach(function (ck) {
+    var details = units.map(function (u) {
+      return u.hs.components[ck].detail;
+    });
+    var same = details.every(function (d) {
+      return d === details[0];
+    });
+    components[ck] = {
+      score: avg(function (h) {
+        return h.components[ck].score;
+      }),
+      weight: first.components[ck].weight,
+      detail: same
+        ? details[0]
+        : units
+            .map(function (u, i) {
+              return u.equip + ': ' + details[i];
+            })
+            .join('; '),
+    };
+    if (components[ck].score < topScore) {
+      topScore = components[ck].score;
+      topFault = ck;
+    }
+  });
+  var score = avg(function (h) {
+    return h.score;
+  });
+  var days = {};
+  var oatSum = 0;
+  var oatN = 0;
+  var runtime = 0;
+  units.forEach(function (u) {
+    runtime += u.hs.totalRuntimeHours || 0;
+    if (u.hs.avgOAT !== null && u.hs.avgOAT !== undefined) {
+      oatSum += u.hs.avgOAT;
+      oatN++;
+    }
+    var d = equipment[u.equip].days || {};
+    Object.keys(d).forEach(function (dk) {
+      if (dk.startsWith(month)) days[dk] = true;
+    });
+  });
+  return {
+    month: month,
+    score: score,
+    grade: btGradeName(score),
+    components: components,
+    topFault: topFault,
+    totalRuntimeHours: btRound(runtime, 1),
+    avgOAT: oatN > 0 ? btRound(oatSum / oatN, 1) : null,
+    daysWithData: Object.keys(days).length,
+    occupiedHours: btRound(wsum, 1),
+    units: unitList,
   };
 }
 
@@ -2050,33 +2147,7 @@ function btRecomputeHealthScores(basData, bldgId, startDate, endDate) {
   // Aggregate daily summaries across all equipment for each month
   for (var ym in months) {
     if (!months.hasOwnProperty(ym)) continue;
-    // Combine daily summaries from all equipment
-    var combined = {};
-    for (var equipId in bldg.equipment) {
-      if (!bldg.equipment.hasOwnProperty(equipId)) continue;
-      var equip = bldg.equipment[equipId];
-      for (var dk in equip.days) {
-        if (!equip.days.hasOwnProperty(dk)) continue;
-        if (!dk.startsWith(ym)) continue;
-        if (!combined[dk]) {
-          combined[dk] = JSON.parse(JSON.stringify(equip.days[dk]));
-        } else {
-          // Merge faults by summing
-          var cf = combined[dk].faults || {};
-          var ef = equip.days[dk].faults || {};
-          for (var fk in ef) {
-            if (ef.hasOwnProperty(fk)) cf[fk] = (cf[fk] || 0) + (ef[fk] || 0);
-          }
-          combined[dk].faults = cf;
-          // Merge runtime
-          if (combined[dk].fanstatus && equip.days[dk].fanstatus) {
-            combined[dk].fanstatus.runtimeHours =
-              (combined[dk].fanstatus.runtimeHours || 0) + (equip.days[dk].fanstatus.runtimeHours || 0);
-          }
-        }
-      }
-    }
-    var hs = btComputeHealthScore(ym, combined);
+    var hs = btBuildingHealthScore(ym, bldg.equipment);
     if (hs) bldg.healthHistory[ym] = hs;
   }
 }
@@ -2931,6 +3002,9 @@ function btRunImport() {
       if (btn) {
         btn.textContent = 'Done';
         btn.disabled = false;
+        btn.onclick = function () {
+          btCloseImportModal();
+        };
       }
       showToast(result.imported + ' days of BAS data imported for ' + equipTag, 'success');
       // Refresh BAS view if open
@@ -2955,7 +3029,8 @@ var _btSubtab = 'health';
 
 // Active building/equipment selection for analytics views
 var _btSelBldg = null;
-var _btSelEquip = null;
+var _btSelEquip = null; // null = all units of the building
+var _btHealthMonth = ''; // the month chosen in the Health Score tab ('' = the newest)
 
 // Fault log sort/filter state
 var _btFaultSort = { col: 'date', asc: false };
@@ -3020,14 +3095,15 @@ function btRenderView(projId) {
   }
   var bldg = buildings[_btSelBldg];
   var equipIds = Object.keys(bldg.equipment || {});
-  if (!_btSelEquip || !bldg.equipment[_btSelEquip]) {
-    _btSelEquip = equipIds[0] || null;
-  }
+  if (_btSelEquip && !bldg.equipment[_btSelEquip]) _btSelEquip = null; // null = all units of the building
 
   // Build subtab bar
   var tabs = [
     { id: 'health', label: 'Health Score' },
     { id: 'faults', label: 'Faults' },
+    { id: 'timeline', label: 'Timeline' },
+    { id: 'oat', label: 'OAT Chart' },
+    { id: 'savings', label: 'Savings' },
   ];
   var tabHtml = tabs
     .map(function (t) {
@@ -3060,7 +3136,9 @@ function btRenderView(projId) {
       );
     })
     .join('');
-  var equipOptHtml = equipIds
+  var equipOptHtml =
+    '<option value="">All units</option>' +
+    equipIds
     .map(function (eq) {
       return '<option value="' + _escHtml(eq) + '"' + (eq === _btSelEquip ? ' selected' : '') + '>' + _escHtml(eq) + '</option>';
     })
@@ -3070,14 +3148,15 @@ function btRenderView(projId) {
   body.innerHTML = [
     // Subtab bar
     '<div style="display:flex;align-items:center;justify-content:space-between;padding:0 20px;border-bottom:1px solid var(--border);flex-shrink:0;">',
-    '<div style="display:flex;gap:2px;padding:10px 0 0;">' + tabHtml + '</div>',
+    '<div id="bt-subtab-bar" style="display:flex;gap:2px;padding:10px 0 0;">' + tabHtml + '</div>',
     // Building/equipment selector in same row as tabs
     '<div style="display:flex;gap:8px;align-items:center;padding-bottom:6px;">',
+    '<button onclick="btOpenImportModal()" style="background:var(--s3);border:1px solid var(--border);color:var(--text);padding:4px 10px;border-radius:6px;cursor:pointer;font-size:12px;">Import Trend Data</button>',
     equipIds.length > 1
       ? '<select id="bt-sel-equip" onchange="btChangeEquip(this.value)" style="background:var(--s3);border:1px solid var(--border);border-radius:6px;color:var(--text);padding:4px 8px;font-size:12px;">' +
         equipOptHtml +
         '</select>'
-      : '<span style="font-size:12px;color:var(--text2);">' + (_btSelEquip || '') + '</span>',
+      : '<span style="font-size:12px;color:var(--text2);">' + _escHtml(equipIds[0] || '') + '</span>',
     bldgKeys.length > 1
       ? '<select id="bt-sel-bldg" onchange="btChangeBldg(this.value)" style="background:var(--s3);border:1px solid var(--border);border-radius:6px;color:var(--text);padding:4px 8px;font-size:12px;">' +
         bldgOptHtml +
@@ -3098,16 +3177,35 @@ function btRenderView(projId) {
   btRenderSubtabContent(_btSubtab, basData, projId);
 }
 
+// The unit ids the Health Score and Faults tabs show: the unit chosen in the header, else every unit of the building.
+function btUnitsInScope(bldg) {
+  var equipment = (bldg && bldg.equipment) || {};
+  if (_btSelEquip && equipment[_btSelEquip]) return [_btSelEquip];
+  return Object.keys(equipment);
+}
+
+// The monthly Health Scores of the tab: the stored building scores for all units; the unit's own score (btComputeHealthScore) for one unit.
+function btHealthHistoryFor(bldg) {
+  var all = bldg.healthHistory || {};
+  if (!_btSelEquip || !bldg.equipment || !bldg.equipment[_btSelEquip] || Object.keys(bldg.equipment).length < 2) return all;
+  var out = {};
+  Object.keys(all).forEach(function (m) {
+    var hs = btComputeHealthScore(m, bldg.equipment[_btSelEquip].days || {});
+    if (hs) out[m] = hs;
+  });
+  return out;
+}
+
 /** Change selected building */
 function btChangeBldg(bldgId) {
   _btSelBldg = bldgId;
-  _btSelEquip = null; // reset equipment — btRenderView will pick first
+  _btSelEquip = null; // reset to all units of the new building
   btRenderView(window._activeProjId);
 }
 
 /** Change selected equipment */
 function btChangeEquip(equipId) {
-  _btSelEquip = equipId;
+  _btSelEquip = equipId || null;
   var projId = window._activeProjId || null;
   if (!projId) return;
   btRenderSubtabContent(_btSubtab, btGetData(projId), projId);
@@ -3155,7 +3253,7 @@ function btGradeLabel(score) {
  * Uses bldg.healthHistory[month] from btComputeHealthScore (Phase 1).
  */
 function btBuildHealthScoreHTML(bldg, projId) {
-  var healthHistory = bldg.healthHistory || {};
+  var healthHistory = btHealthHistoryFor(bldg);
   var months = Object.keys(healthHistory).sort();
 
   if (months.length === 0) {
@@ -3167,7 +3265,7 @@ function btBuildHealthScoreHTML(bldg, projId) {
   }
 
   // Most recent month
-  var latestMonth = months[months.length - 1];
+  var latestMonth = _btHealthMonth && healthHistory[_btHealthMonth] ? _btHealthMonth : months[months.length - 1];
   var latest = healthHistory[latestMonth];
   var score = latest.score;
   var grade = btGradeLabel(score);
@@ -3213,6 +3311,20 @@ function btBuildHealthScoreHTML(bldg, projId) {
     },
   ];
 
+  // Each unit's own score under the building score (several units, all units chosen)
+  var unitScoresHtml = '';
+  if (latest.units && latest.units.length > 1 && !(_btSelEquip && bldg.equipment && bldg.equipment[_btSelEquip])) {
+    unitScoresHtml =
+      '<div id="bt-unit-scores" style="margin-top:10px;font-size:11px;color:var(--text2);">' +
+      '<div style="color:var(--text3);margin-bottom:3px;">Unit scores (weighted by occupied hours)</div>' +
+      latest.units
+        .map(function (u) {
+          return '<div>' + _escHtml(u.equip) + ': <strong>' + u.score + '</strong> ' + _escHtml(u.grade) + ', ' + u.occupiedHours + ' occupied hrs</div>';
+        })
+        .join('') +
+      '</div>';
+  }
+
   // Score dial (large number + grade badge)
   var dialHtml = [
     '<div style="text-align:center;padding:24px 16px 16px;">',
@@ -3233,6 +3345,7 @@ function btBuildHealthScoreHTML(bldg, projId) {
       ' &bull; ' +
       latest.daysWithData +
       ' days of data</div>',
+    unitScoresHtml,
     '</div>',
   ].join('');
 
@@ -3268,7 +3381,7 @@ function btBuildHealthScoreHTML(bldg, projId) {
           cscore +
           '%;transition:width 0.4s;"></div>',
         '</div>',
-        '<div style="font-size:11px;color:var(--text3);margin-top:5px;">' + (comp.detail || '') + '</div>',
+        '<div style="font-size:11px;color:var(--text3);margin-top:5px;">' + _escHtml(comp.detail || '') + '</div>',
         '</div>',
       ].join('');
     })
@@ -3291,7 +3404,7 @@ function btBuildHealthScoreHTML(bldg, projId) {
         '<div style="font-size:12px;font-weight:600;color:var(--red);margin-bottom:4px;">Top Issue: ' +
           topCfg.label +
           '</div>',
-        '<div style="font-size:12px;color:var(--text2);">' + (topComp.detail || '') + '</div>',
+        '<div style="font-size:12px;color:var(--text2);">' + _escHtml(topComp.detail || '') + '</div>',
         '<div style="font-size:11px;color:var(--text3);margin-top:4px;">' + topCfg.tip + '</div>',
         '</div>',
       ].join('');
@@ -3478,28 +3591,12 @@ function btBuildTrendSVG(months, healthHistory) {
 
 /** Re-render the health score panel for a selected month */
 function btSelectHealthMonth(month) {
+  _btHealthMonth = month;
   var projId = window._activeProjId || null;
   if (!projId) return;
-  var basData = btGetData(projId);
-  var bldg = basData.buildings && basData.buildings[_btSelBldg];
-  if (!bldg) return;
-  var healthHistory = bldg.healthHistory || {};
-  if (!healthHistory[month]) return;
-
-  // Reorder healthHistory so selected month is last (btBuildHealthScoreHTML uses last as "latest")
-  var reordered = {};
-  var months = Object.keys(healthHistory).sort();
-  for (var i = 0; i < months.length; i++) {
-    if (months[i] !== month) reordered[months[i]] = healthHistory[months[i]];
-  }
-  reordered[month] = healthHistory[month];
-
-  // Temporarily override for rendering only
-  var origHistory = bldg.healthHistory;
-  bldg.healthHistory = reordered;
+  var bldg = (btGetData(projId).buildings || {})[_btSelBldg];
   var el = document.getElementById('bt-subtab-body');
-  if (el) el.innerHTML = btBuildHealthScoreHTML(bldg, projId);
-  bldg.healthHistory = origHistory;
+  if (bldg && el) el.innerHTML = btBuildHealthScoreHTML(bldg, projId);
 }
 
 /* ── FAULT LOG SUBTAB ────────────────────────────────────────────────────────── */
@@ -3509,14 +3606,20 @@ function btSelectHealthMonth(month) {
  * Returns array of fault row objects suitable for the fault log table.
  */
 function btGatherFaultRows(bldg, projId) {
-  // Get blended rate from utility bills if available
-  var blendedRate = btBldgRate(projId, _btSelBldg, 'Electric');
+  // Each fault is priced at the kWh rate of its own month (btMonthKwhRate)
+  var rateMemo = {};
+  var rateFor = function (dateKey) {
+    var ym = dateKey.slice(0, 7);
+    if (!(ym in rateMemo)) rateMemo[ym] = btMonthKwhRate(projId, _btSelBldg, ym);
+    return rateMemo[ym];
+  };
 
   var rows = [];
   var equipment = bldg.equipment || {};
+  var unitIds = btUnitsInScope(bldg);
 
-  for (var equipId in equipment) {
-    if (!equipment.hasOwnProperty(equipId)) continue;
+  for (var ui = 0; ui < unitIds.length; ui++) {
+    var equipId = unitIds[ui];
     var equip = equipment[equipId];
     var days = equip.days || {};
 
@@ -3524,11 +3627,12 @@ function btGatherFaultRows(bldg, projId) {
       if (!days.hasOwnProperty(dateKey)) continue;
       var day = days[dateKey];
       var faults = day.faults || {};
+      var rateInfo = rateFor(dateKey);
 
       // After-Hours fault
       if (faults.afterHours && faults.afterHours > 0.1) {
         var ahKwh = btRound(btFaultKwh('afterHours', faults.afterHours), 1);
-        var ahCost = blendedRate ? btRound(ahKwh * blendedRate, 2) : null;
+        var ahCost = rateInfo ? btRound(ahKwh * rateInfo.rate, 2) : null;
         rows.push({
           date: dateKey,
           equip: equipId,
@@ -3537,14 +3641,15 @@ function btGatherFaultRows(bldg, projId) {
           hours: faults.afterHours,
           estKwh: ahKwh,
           estCost: ahCost,
-          status: btGetFaultStatus(projId, dateKey, equipId, 'afterHours'),
+          rateInfo: rateInfo,
+          status: btGetFaultStatus(projId, _btSelBldg, dateKey, equipId, 'afterHours'),
         });
       }
 
       // Simultaneous Heating/Cooling fault
       if (faults.shc && faults.shc > 0.1) {
         var shcKwh = btRound(btFaultKwh('shc', faults.shc), 1);
-        var shcCost = blendedRate ? btRound(shcKwh * blendedRate, 2) : null;
+        var shcCost = rateInfo ? btRound(shcKwh * rateInfo.rate, 2) : null;
         rows.push({
           date: dateKey,
           equip: equipId,
@@ -3553,14 +3658,15 @@ function btGatherFaultRows(bldg, projId) {
           hours: faults.shc,
           estKwh: shcKwh,
           estCost: shcCost,
-          status: btGetFaultStatus(projId, dateKey, equipId, 'shc'),
+          rateInfo: rateInfo,
+          status: btGetFaultStatus(projId, _btSelBldg, dateKey, equipId, 'shc'),
         });
       }
 
       // Economizer fault
       if (faults.economizer && faults.economizer > 0.1) {
         var econKwh = btRound(btFaultKwh('economizer', faults.economizer), 1);
-        var econCost = blendedRate ? btRound(econKwh * blendedRate, 2) : null;
+        var econCost = rateInfo ? btRound(econKwh * rateInfo.rate, 2) : null;
         rows.push({
           date: dateKey,
           equip: equipId,
@@ -3569,7 +3675,8 @@ function btGatherFaultRows(bldg, projId) {
           hours: faults.economizer,
           estKwh: econKwh,
           estCost: econCost,
-          status: btGetFaultStatus(projId, dateKey, equipId, 'economizer'),
+          rateInfo: rateInfo,
+          status: btGetFaultStatus(projId, _btSelBldg, dateKey, equipId, 'economizer'),
         });
       }
 
@@ -3583,7 +3690,7 @@ function btGatherFaultRows(bldg, projId) {
           hours: faults.setpointDeviation,
           estKwh: null,
           estCost: null,
-          status: btGetFaultStatus(projId, dateKey, equipId, 'setpointDeviation'),
+          status: btGetFaultStatus(projId, _btSelBldg, dateKey, equipId, 'setpointDeviation'),
         });
       }
 
@@ -3597,7 +3704,7 @@ function btGatherFaultRows(bldg, projId) {
           hours: faults.override,
           estKwh: null,
           estCost: null,
-          status: btGetFaultStatus(projId, dateKey, equipId, 'override'),
+          status: btGetFaultStatus(projId, _btSelBldg, dateKey, equipId, 'override'),
         });
       }
     }
@@ -3621,71 +3728,85 @@ function btBldgRate(projId, bldgId, commodity) {
   }
 }
 
+var BT_MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+function btMonYear(ym) {
+  return BT_MON[parseInt(ym.slice(5, 7), 10) - 1] + ' ' + ym.slice(0, 4);
+}
+
+// The electric kWh rate that prices fault kWh of one month: getMonthBillRate (computations/rates.js, registry R3: kWh charges over kWh of the
+// month's bills, usage-weighted) of the building's Electric bills of that month (billMonth decides which month a bill is in). A month with no
+// bill yet uses the newest month that has one (fallback: true). null when no month has a kWh rate. Never the whole-bill average.
+function btMonthKwhRate(projId, bldgId, ym) {
+  var bldg = getUDBldg(projId, bldgId);
+  if (!bldg) return null;
+  var byMonth = {};
+  (bldg.meters || []).forEach(function (m) {
+    if (m.commodity !== 'Electric') return;
+    var bills = m.bills || [];
+    bills.forEach(function (b) {
+      var mo = billMonth(b, bills);
+      if (mo) (byMonth[mo] = byMonth[mo] || []).push(b);
+    });
+  });
+  var rateOf = function (mo) {
+    return byMonth[mo] ? getMonthBillRate(byMonth[mo], 'kwh') : 0;
+  };
+  if (rateOf(ym) > 0) return { rate: rateOf(ym), ym: ym, fallback: false };
+  var months = Object.keys(byMonth).sort().reverse();
+  for (var i = 0; i < months.length; i++) {
+    if (rateOf(months[i]) > 0) return { rate: rateOf(months[i]), ym: months[i], fallback: true };
+  }
+  return null;
+}
+// Words for a month rate: 'at the Feb 2026 kWh rate of $0.0521/kWh' or 'at the rate of the Feb 2026 bill, newest on file: $0.0521/kWh'.
+function btMonthRateLabel(info) {
+  if (!info) return '';
+  var r = '$' + btRound(info.rate, 5) + '/kWh';
+  return info.fallback ? 'at the rate of the ' + btMonYear(info.ym) + ' bill, newest on file: ' + r : 'at the ' + btMonYear(info.ym) + ' kWh rate of ' + r;
+}
+
 /**
  * Get the user-set status for a specific fault (stored in localStorage).
  * Returns 'open' | 'acknowledged' | 'resolved'
  */
-function btGetFaultStatus(projId, dateKey, equipId, faultType) {
+// The ONE key of a fault's status: building, date, unit and type (the same unit name in two buildings is two units).
+function btFaultKey(bldgId, dateKey, equipId, faultType) {
+  return [bldgId, dateKey, equipId, faultType].join('|');
+}
+function btGetFaultStatus(projId, bldgId, dateKey, equipId, faultType) {
   var statuses = sget('en_bas_faultstatus_' + projId, {});
-  var k = dateKey + '_' + equipId + '_' + faultType;
-  return statuses[k] || 'open';
+  return statuses[btFaultKey(bldgId, dateKey, equipId, faultType)] || 'open';
 }
 
-/** Save a fault status and update the cell in place */
-function btSetFaultStatus(projId, dateKey, equipId, faultType, status) {
-  var statuses = sget('en_bas_faultstatus_' + projId, {});
-  var k = dateKey + '_' + equipId + '_' + faultType;
-  statuses[k] = status;
-  sset('en_bas_faultstatus_' + projId, statuses);
-  // Update the status cell in place
-  var cell = document.getElementById('bt-fstatus-' + k);
-  if (cell) cell.innerHTML = btFaultStatusBadge(status, projId, dateKey, equipId, faultType);
+/** Save a fault status and update the cell in place. Called by a status button; the fault is read from the button's data attributes. */
+function btSetFaultStatus(btn) {
+  var d = btn.dataset;
+  var statuses = sget('en_bas_faultstatus_' + d.proj, {});
+  statuses[btFaultKey(d.bldg, d.date, d.equip, d.type)] = d.to;
+  sset('en_bas_faultstatus_' + d.proj, statuses);
+  var cell = btn.closest('[data-fstatus]');
+  if (cell) cell.innerHTML = btFaultStatusBadge(d.to, d.proj, d.bldg, d.date, d.equip, d.type);
 }
 
-/** Status badge HTML */
-function btFaultStatusBadge(status, projId, dateKey, equipId, faultType) {
-  var k = dateKey + '_' + equipId + '_' + faultType;
+/** Status badge HTML (values go into data attributes, escaped) */
+function btFaultStatusBadge(status, projId, bldgId, dateKey, equipId, faultType) {
   if (status === 'resolved') {
     return '<span style="font-size:11px;color:var(--green);font-weight:500;">Resolved</span>';
   }
+  var attrs =
+    ' data-proj="' + _escHtml(projId) + '" data-bldg="' + _escHtml(bldgId) + '" data-date="' + _escHtml(dateKey) +
+    '" data-equip="' + _escHtml(equipId) + '" data-type="' + _escHtml(faultType) + '"';
+  var resolveBtn =
+    '<button' + attrs + ' data-to="resolved" onclick="btSetFaultStatus(this)" ' +
+    'style="font-size:10px;padding:2px 6px;border-radius:4px;border:1px solid var(--border);background:var(--s3);color:var(--text2);cursor:pointer;">Resolve</button>';
   if (status === 'acknowledged') {
-    return [
-      '<span style="font-size:11px;color:var(--amber);font-weight:500;margin-right:6px;">Acknowledged</span>',
-      '<button onclick="btSetFaultStatus(\'' +
-        projId +
-        "','" +
-        dateKey +
-        "','" +
-        equipId +
-        "','" +
-        faultType +
-        "','resolved')\" ",
-      'style="font-size:10px;padding:2px 6px;border-radius:4px;border:1px solid var(--border);background:var(--s3);color:var(--text2);cursor:pointer;">Resolve</button>',
-    ].join('');
+    return '<span style="font-size:11px;color:var(--amber);font-weight:500;margin-right:6px;">Acknowledged</span>' + resolveBtn;
   }
-  // open
-  return [
-    '<button onclick="btSetFaultStatus(\'' +
-      projId +
-      "','" +
-      dateKey +
-      "','" +
-      equipId +
-      "','" +
-      faultType +
-      "','acknowledged')\" ",
-    'style="font-size:10px;padding:2px 6px;border-radius:4px;border:1px solid var(--border);background:var(--s3);color:var(--text2);cursor:pointer;margin-right:4px;">Acknowledge</button>',
-    '<button onclick="btSetFaultStatus(\'' +
-      projId +
-      "','" +
-      dateKey +
-      "','" +
-      equipId +
-      "','" +
-      faultType +
-      "','resolved')\" ",
-    'style="font-size:10px;padding:2px 6px;border-radius:4px;border:1px solid var(--border);background:var(--s3);color:var(--text2);cursor:pointer;">Resolve</button>',
-  ].join('');
+  return (
+    '<button' + attrs + ' data-to="acknowledged" onclick="btSetFaultStatus(this)" ' +
+    'style="font-size:10px;padding:2px 6px;border-radius:4px;border:1px solid var(--border);background:var(--s3);color:var(--text2);cursor:pointer;margin-right:4px;">Acknowledge</button>' +
+    resolveBtn
+  );
 }
 
 /** Sort fault rows by column */
@@ -3786,7 +3907,7 @@ function btBuildFaultTableHTML(rows, projId) {
 
   var trHtml = rows
     .map(function (r) {
-      var k = r.date + '_' + r.equip + '_' + r.typeKey;
+      var k = btFaultKey(_btSelBldg, r.date, r.equip, r.typeKey);
       var costStr =
         r.estCost !== null
           ? '$' +
@@ -3795,10 +3916,10 @@ function btBuildFaultTableHTML(rows, projId) {
           : '—';
       var kwhStr = r.estKwh !== null ? r.estKwh.toFixed(1) : '—';
       var statusHtml =
-        '<span id="bt-fstatus-' +
-        k +
+        '<span data-fstatus="1" id="bt-fstatus-' +
+        _escHtml(k) +
         '">' +
-        btFaultStatusBadge(r.status, projId, r.date, r.equip, r.typeKey) +
+        btFaultStatusBadge(r.status, projId, _btSelBldg, r.date, r.equip, r.typeKey) +
         '</span>';
       return [
         '<tr style="border-bottom:1px solid var(--border);">',
@@ -3807,7 +3928,7 @@ function btBuildFaultTableHTML(rows, projId) {
         '<td style="padding:7px 10px;font-size:12px;color:var(--text);">' + r.type + '</td>',
         '<td style="padding:7px 10px;font-size:12px;color:var(--text2);">' + btRound(r.hours, 1) + '</td>',
         '<td style="padding:7px 10px;font-size:12px;color:var(--text2);">' + kwhStr + '</td>',
-        '<td style="padding:7px 10px;font-size:12px;color:var(--text2);">' + costStr + '</td>',
+        '<td style="padding:7px 10px;font-size:12px;color:var(--text2);" title="' + _escHtml(r.estCost !== null ? 'Estimated kWh ' + btMonthRateLabel(r.rateInfo) : '') + '">' + costStr + '</td>',
         '<td style="padding:7px 10px;font-size:12px;">' + statusHtml + '</td>',
         '</tr>',
       ].join('');
@@ -3847,9 +3968,9 @@ function btBuildFaultLogHTML(bldg, projId) {
   // Compute per-month averages from unique days across all equipment
   var allDays = {};
   var equipment = bldg.equipment || {};
-  for (var equipId in equipment) {
-    if (!equipment.hasOwnProperty(equipId)) continue;
-    var edDays = equipment[equipId].days || {};
+  var scopeIds = btUnitsInScope(bldg);
+  for (var si = 0; si < scopeIds.length; si++) {
+    var edDays = equipment[scopeIds[si]].days || {};
     for (var dk in edDays) {
       if (edDays.hasOwnProperty(dk)) allDays[dk] = true;
     }
@@ -3927,8 +4048,10 @@ function btBuildFaultLogHTML(bldg, projId) {
 
   // Equipment filter options
   var equipOpts = '<option value="">All Equipment</option>';
-  for (var eqId in equipment) {
-    if (equipment.hasOwnProperty(eqId)) {
+  var optIds = btUnitsInScope(bldg);
+  for (var oi = 0; oi < optIds.length; oi++) {
+    var eqId = optIds[oi];
+    {
       equipOpts +=
         '<option value="' + _escHtml(eqId) + '"' + (_btFaultFilter.equip === eqId ? ' selected' : '') + '>' + _escHtml(eqId) + '</option>';
     }
@@ -3968,6 +4091,7 @@ function btBuildFaultLogHTML(bldg, projId) {
     '<div style="display:grid;grid-template-columns:repeat(4,1fr);gap:12px;margin-bottom:20px;">',
     metricCards,
     '</div>',
+    '<div id="bt-fault-rate-note" style="font-size:11px;color:var(--text3);margin-bottom:8px;">Estimated $ = estimated kWh x the kWh rate of the fault\'s month (that month\'s electric bills). A month with no bill yet uses the newest bill on file.</div>',
     // Filter bar
     '<div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:12px;padding:10px 12px;background:var(--s2);border:1px solid var(--border);border-radius:var(--r,8px);">',
     '<span style="font-size:12px;color:var(--text3);font-weight:500;">Filter:</span>',
@@ -4029,8 +4153,8 @@ function btCheckStorageSize() {
      4. OAT Chart — SVG scatter plot of daily metrics vs outdoor air temperature
 
    Integration: Phase 2 establishes the subtab bar (#bt-subtab-bar) and the
-   analysis body (#bt-analysis-body). Phase 3 registers two additional tab
-   buttons via btPhase3RegisterTabs(), called after Phase 2 builds the bar.
+   analysis body (#bt-analysis-body). The Timeline and OAT Chart tabs are in
+   Phase 2's tab bar (btRenderView).
    The active equipment context is read from window._btActiveEquip.
    ─────────────────────────────────────────────────────────────────────────── */
 
@@ -4253,7 +4377,7 @@ function btRenderTimeline() {
   if (!equip || !equip.days || Object.keys(equip.days).length === 0) {
     body.innerHTML =
       '<div style="padding:32px;text-align:center;color:var(--text3);">No trend data available for ' +
-      equipTag +
+      _escHtml(equipTag) +
       '.</div>';
     return;
   }
@@ -4401,7 +4525,7 @@ function btRenderTimeline() {
   if (!rowsHtml.trim()) {
     body.innerHTML =
       '<div style="padding:32px;text-align:center;color:var(--text3);">No recognized point data (fan, valves, temps) in stored summaries for ' +
-      equipTag +
+      _escHtml(equipTag) +
       '.</div>';
     return;
   }
@@ -4617,7 +4741,7 @@ function btRenderOATChart() {
   if (!equip || !equip.days || Object.keys(equip.days).length === 0) {
     body.innerHTML =
       '<div style="padding:32px;text-align:center;color:var(--text3);">No trend data available for ' +
-      equipTag +
+      _escHtml(equipTag) +
       '.</div>';
     return;
   }
@@ -4994,50 +5118,6 @@ function btNiceTicks(min, max, target) {
 }
 
 /* ── SUBTAB REGISTRATION (Phase 3 hook) ─────────────────────────────────────── */
-
-/**
- * Register Phase 3 subtabs (Timeline + OAT Chart) into the subtab bar.
- * Phase 2 builds #bt-subtab-bar and calls btPhase3RegisterTabs() once the bar
- * exists. If Phase 2 uses a different registration mechanism, this function
- * can also be called manually.
- *
- * Appends two <button> elements styled to match Phase 2's tab buttons.
- * Each button calls btSwitchSubtab(id) which Phase 2 provides.
- */
-function btPhase3RegisterTabs() {
-  var bar = document.getElementById('bt-subtab-bar');
-  if (!bar) return; // Phase 2 bar not present yet
-
-  // Avoid double-registration
-  if (document.getElementById('bt-subtab-timeline')) return;
-
-  var tabStyle = [
-    'background:none;border:none;padding:8px 16px;font-size:13px;color:var(--text2);',
-    'cursor:pointer;border-bottom:2px solid transparent;transition:color 0.15s,border-color 0.15s;',
-    'white-space:nowrap;',
-  ].join('');
-
-  var timelineBtn = document.createElement('button');
-  timelineBtn.id = 'bt-subtab-timeline';
-  timelineBtn.setAttribute('data-subtab', 'timeline');
-  timelineBtn.style.cssText = tabStyle;
-  timelineBtn.textContent = 'Timeline';
-  timelineBtn.onclick = function () {
-    if (typeof btSwitchSubtab === 'function') btSwitchSubtab('timeline');
-  };
-
-  var oatBtn = document.createElement('button');
-  oatBtn.id = 'bt-subtab-oat';
-  oatBtn.setAttribute('data-subtab', 'oat');
-  oatBtn.style.cssText = tabStyle;
-  oatBtn.textContent = 'OAT Chart';
-  oatBtn.onclick = function () {
-    if (typeof btSwitchSubtab === 'function') btSwitchSubtab('oat');
-  };
-
-  bar.appendChild(timelineBtn);
-  bar.appendChild(oatBtn);
-}
 
 /**
  * Dispatch table for Phase 3 subtabs — called by Phase 2's btSwitchSubtab()
@@ -5488,11 +5568,11 @@ function btRenderSavingsPanel(projId, bldgId) {
     '<strong>Total estimated savings:</strong> ' +
     (rateKnown ? '$' + totalDollars.toLocaleString() + '/yr' : 'rate unavailable') +
     ' &nbsp;|&nbsp; ' +
-    'Based on measured fault data from BAS trends. Rates: ' +
+    'Annual estimate from measured fault hours, at the baseline rate of ' +
     (btBldgRate(projId, bldgId, 'Electric') !== null
       ? '$' + btBldgRate(projId, bldgId, 'Electric').toFixed(3) + '/kWh'
       : 'electric rate unavailable (no priced electric bills)') +
-    ', ' +
+    ' and ' +
     (btBldgRate(projId, bldgId, 'Gas') !== null
       ? '$' + btBldgRate(projId, bldgId, 'Gas').toFixed(3) + '/therm'
       : 'gas rate unavailable (no priced gas bills)') +
@@ -5650,7 +5730,7 @@ function btGetBillsForBldg(projId, bldgId) {
  *   equipment      {Object}  per-equipment runtime + fault + estWaste
  *   faultTotals    {Object}  { shc, afterHours, economizer, setpointDeviation, sensorFlat, override, hunting }
  *   runtimeTotals  {Object}  { fanHours, coolingHours, heatingHours, occupiedHours }
- *   blendedRate    {number|null}  $/kWh from bill or portfolio average
+ *   blendedRate    {number|null}  kWh rate of the main month of the period (btMonthKwhRate); rateInfo = { rate, ym, fallback }; rateByMonth = the rate of each month used
  *   estWasteDollars {number} total estimated $ waste from energy faults (±25%)
  *
  * @param {string}      projId
@@ -5667,14 +5747,15 @@ function btGetBASForBillPeriod(projId, bldgId, billStart, billEnd, billCost, bil
   var bldgBAS = basData.buildings && basData.buildings[bldgId];
   if (!bldgBAS) return null;
 
-  // Fault waste is electric kWh, so it is priced at an electric $/kWh. Only an Electric
-  // bill's own cost/usage is a $/kWh; a gas or water bill uses the building's electric rate.
+  // Fault waste is electric kWh, priced per day at the kWh rate of the day's month (btMonthKwhRate), the same rate as the Faults tab. The
+  // bill's own cost over usage (all charges) is never used to price fault kWh.
+  var rateByMonth = {};
+  var rateOfDay = function (dk) {
+    var ym = dk.slice(0, 7);
+    if (!(ym in rateByMonth)) rateByMonth[ym] = btMonthKwhRate(projId, bldgId, ym);
+    return rateByMonth[ym];
+  };
   var blendedRate = null;
-  if (commodity === 'Electric' && billCost && billUsage && billUsage > 0) {
-    blendedRate = btRound(billCost / billUsage, 5);
-  } else {
-    blendedRate = btBldgRate(projId, bldgId, 'Electric');
-  }
 
   var result = {
     days: [],
@@ -5753,10 +5834,11 @@ function btGetBASForBillPeriod(projId, bldgId, billStart, billEnd, billCost, bil
       }
 
       // Per-day waste estimate (energy faults only)
-      if (blendedRate) {
+      var dayRate = rateOfDay(dk);
+      if (dayRate) {
         var dayKwh =
           btFaultKwh('afterHours', f.afterHours) + btFaultKwh('shc', f.shc) + btFaultKwh('economizer', f.economizer);
-        var dayWaste = btRound(dayKwh * blendedRate, 3);
+        var dayWaste = btRound(dayKwh * dayRate.rate, 3);
         result.equipment[equipId].estWaste += dayWaste;
         result.estWasteDollars += dayWaste;
       }
@@ -5766,6 +5848,17 @@ function btGetBASForBillPeriod(projId, bldgId, billStart, billEnd, billCost, bil
   result.days.sort();
   result.dayCount = result.days.length;
   result.estWasteDollars = btRound(result.estWasteDollars, 2);
+  // The rate shown for the period: the month holding most of the days with data (the rates of every month used are in rateByMonth)
+  var monthDays = {};
+  result.days.forEach(function (dk) {
+    monthDays[dk.slice(0, 7)] = (monthDays[dk.slice(0, 7)] || 0) + 1;
+  });
+  var mainMonth = Object.keys(monthDays).sort(function (a, b) {
+    return monthDays[b] - monthDays[a] || (a < b ? -1 : 1);
+  })[0];
+  result.rateInfo = mainMonth ? rateOfDay(mainMonth + '-01') : btMonthKwhRate(projId, bldgId, billStart.slice(0, 7));
+  result.blendedRate = result.rateInfo ? result.rateInfo.rate : null;
+  result.rateByMonth = rateByMonth;
 
   return result;
 }
@@ -6099,8 +6192,11 @@ function btBuildBillAnalysisHTML(projId, bldgId, bills) {
       : '—';
   var usageStr = usage > 0 ? usage.toLocaleString('en-US', { maximumFractionDigits: 0 }) + ' ' + usageUnit : '';
   var rateStr = blendedRate
-    ? ' ·  Electric rate used for fault cost: $' + blendedRate.toFixed(5) + '/kWh'
-    : ' ·  Electric rate unavailable (no priced electric bills)';
+    ? ' ·  Fault dollars ' + btMonthRateLabel(period.rateInfo)
+    : ' ·  kWh rate unavailable (no electric bill with a kWh charge)';
+  if (commodity === 'Electric' && totalCost > 0 && usage > 0) {
+    rateStr += ' ·  Bill average cost per kWh, all charges: $' + btRound(totalCost / usage, 5).toFixed(5);
+  }
 
   html.push(
     '<div style="margin-bottom:16px;">',
@@ -6597,9 +6693,26 @@ function _btDaysBetween(start, end) {
       btRenderBillCorrelation();
       return;
     }
-    // Phase 3: Timeline and OAT Chart
+    // Phase 3: Timeline and OAT Chart. They draw into #bt-analysis-body for one unit: the unit chosen in the header, else the first unit.
     if (tab === 'timeline' || tab === 'oat') {
+      var bodyEl = document.getElementById('bt-subtab-body');
+      var bldgNow = ((basData && basData.buildings) || {})[_btSelBldg];
+      var unitIds = bldgNow ? Object.keys(bldgNow.equipment || {}) : [];
+      var unit = _btSelEquip && unitIds.indexOf(_btSelEquip) >= 0 ? _btSelEquip : unitIds[0] || '';
+      window._btActiveEquip = { projId: projId, bldgId: _btSelBldg, equipTag: unit };
+      if (bodyEl) {
+        bodyEl.innerHTML =
+          (unitIds.length > 1 && !_btSelEquip
+            ? '<div id="bt-analysis-unit" style="padding:10px 20px 0;font-size:12px;color:var(--text3);">Showing ' + _escHtml(unit) + '. Choose a unit in the header to show another.</div>'
+            : '') + '<div id="bt-analysis-body"></div>';
+      }
       if (typeof btPhase3RenderTab === 'function' && btPhase3RenderTab(tab)) return;
+    }
+    // Savings estimates of the building
+    if (tab === 'savings') {
+      var savEl = document.getElementById('bt-subtab-body');
+      if (savEl) savEl.innerHTML = btRenderSavingsPanel(projId, _btSelBldg);
+      return;
     }
     // Fall through to Phase 2 handler
     _origRenderSubtabContent(tab, basData, projId);
@@ -6609,7 +6722,6 @@ function _btDaysBetween(start, end) {
   var _origRenderView = btRenderView;
   btRenderView = function (projId) {
     _origRenderView(projId);
-    if (typeof btPhase3RegisterTabs === 'function') btPhase3RegisterTabs();
     if (typeof btPhase4RegisterTab === 'function') btPhase4RegisterTab();
   };
 })();
