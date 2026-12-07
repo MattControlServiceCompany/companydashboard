@@ -1239,7 +1239,9 @@ async function deleteAllBills(mid, pid, bid) {
   const _actx = _auditCtxFromIds(udSelProjId, udSelBldgId, mid);
   logUtilityAudit({ action: 'delete_all', ..._actx, note: count + ' bills deleted', source: 'manual' });
   m.bills = [];
-  if (m.baseline) m.baseline = {};
+  // A contracted meter's frozen contract baseline is the contract record (foundation rule 2): clearing bills keeps it.
+  const keepFrozen = !!(m.baseline && m.baseline.contractFrozen && typeof projHasContract === 'function' && projHasContract(udSelProjId));
+  if (m.baseline && !keepFrozen) m.baseline = {};
   saveUtilityData();
   renderUDProjList();
   const isEmbed = window._udActiveWrap && window._udActiveWrap !== document.getElementById('udDetailWrap');
