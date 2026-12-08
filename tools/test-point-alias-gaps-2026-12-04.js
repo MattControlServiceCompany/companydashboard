@@ -62,7 +62,8 @@ check(key('Schedule', 'ef') === 'schedule' && scored('Schedule', 'ef'), '1d: ef 
 check(key('Schedule Override Time', 'ahu') !== 'scheduleObject', '1d: only the bare "Schedule" name is the schedule object');
 check(key('Heat Source Mode', 'vav') === 'hwPlantStatus', '1e: vav "Heat Source Mode" keeps hwPlantStatus');
 ['fpb', 'fcu', 'heater', 'ddvav'].forEach((e) => {
-  check(key('Heat Source Mode', e) === 'hvacSubObject', '1e: ' + e + ' "Heat Source Mode" stays unmapped (no key for it on this type)');
+  // 2026-12-08: no audit key on these types, but no point stays unmapped. The mode of the heat source is a heating status: the words rule gives it a named type that is not scored.
+  check(key('Heat Source Mode', e) === 'rule_status_heater' && !norm('Heat Source Mode', e).auditRelevant, '1e: ' + e + ' "Heat Source Mode" is the named type Heating Status / State, not scored (no audit key on this type)');
 });
 
 // ---- 2. alarm flags are not readings ----

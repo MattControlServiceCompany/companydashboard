@@ -22404,6 +22404,143 @@ function _emRoleVeto(rawName, entry, tier2b) {
   return kind === 'status' && commandName;
 }
 
+/* ── Last-resort point type rules (2026-12-08, item de0d49e5) ───────────────────────────────────────
+   A name that no column (emMapPointToColumn), no named category and no equipment rule matched is read by its WORDS, never by a list of names:
+   TYPE = [what it belongs to] + [object: damper, valve, pump, fan, filter, VFD] + [quantity measured] + [role].
+   Role: alarm limit (High/Low + a quantity), alarm / fault flag, command / request, setpoint / limit, status / state, or a plain reading.
+   A name that has none of these words keeps the context of its equipment row only for lighting, power and meter rows (a lighting row holds only lighting points).
+   Runs only AFTER every other rule, so a point that already has a type never changes. */
+var _EM_FB_MEDIA = [
+  ['coolingTower', 'Cooling Tower', /\b(?:cooling\s+tower|coolign\s+tower|tower|ct)\b/i],
+  ['heatExchanger', 'Heat Exchanger', /\bheat\s+exchang\w*|\bheat\s+exchagner|\bhx\b/i],
+  ['chiller', 'Chiller', /\bchiller|\bch\s?\d\b|\bevap(?:orator)?\b|\bcond(?:enser)?\s+(?:refrig|sat)|\bcircuit\s+[a-z\d]\b|\bcompressor|\blchw\b|\bsuct\b|\boil\s+(?:press\w*\s+diff\w*|feed|return|separator)|\bsss\b|\bfla\b|\brefrigerant|\brefrig\s+press|\bliquid\s+line/i],
+  ['boiler', 'Boiler', /\bboiler|\bburner|\bflue\b|\bstack\b|\bfir(?:e|ing)\s+rate|\bcombustion|\bannunciator|\bdhw|\bdwh|\bgwh|\bwater\s+heater|\bflame/i],
+  ['condenserWater', 'Condenser Water', /\bcondenser\s+water|\bcond\s+water|\bcondenser\b|\bcw\s+pump/i],
+  ['chilledWater', 'Chilled Water', /\bchilled|\bchw|\bchwp?\b|\bechw|\bsecondary\s+loop|\bprimary\s+loop/i],
+  ['hotWater', 'Hot Water', /\bhot\s+water|\bhw\b|\bheating\s+water|\bglycol|\bslab\b|\bsnow\b|\bmelt/i],
+  ['supplyFan', 'Supply Fan', /\bsupply\s+fan|\bsf\b/i],
+  ['exhaustFan', 'Exhaust Fan', /\bexhaust\s+fan|\bexhaust\s+\d+\s+fan|\bef\b|\bef\s?\d|\bkef|\brelief\s+fan/i],
+  ['returnFan', 'Return Fan', /\breturn\s+fan/i],
+  ['supplyAir', 'Supply Air', /\bsupply\s+air|\bdischarge|\bsa\b|\bsupply\s+(?:duct|static|humidity|temp)|\bair\s+source\s+supply|^sa\d{3,4}\b|\bbsdp|\bssdp|\btop\s+supply|\bbottom\s+supply|\bsupply\b.*\bstatic/i],
+  ['returnAir', 'Return Air', /\breturn\s+air|\breturn\s+(?:humidity|temp)|\bra\b|^ra\d{3,4}\b|\brsdp/i],
+  ['mixedAir', 'Mixed Air', /\bmixed\s+air|\bmixed\s+temp|\bma\b/i],
+  ['outsideAir', 'Outside Air', /\boutside|\boutdoor|\boa\b|\boavp|\bexterior|\bweather|\bprecip|\bambient/i],
+  ['exhaustAir', 'Exhaust Air', /\bexhaust/i],
+  ['plenum', 'Plenum / Deck', /\bplenum|\bdeck\b|\bceiling/i],
+  ['zone', 'Zone', /\bzone|\bspace|\broom|\bperimeter|\bfreezer|\brefrigerator|\bmotion\b|\bzs\s+(?:plus|standard)\b|^adjustment$|\barea$/i],
+  ['building', 'Building', /\bbuilding|\bbldg/i],
+  ['erv', 'Energy Recovery Ventilator', /\berv\b|\beru/i],
+  ['splitSystem', 'Split System', /\bsplit\s+system\b/i],
+  ['leak', 'Leak Detection', /\bfloor\s+drain\b|\bwater\s+detect/i],
+  ['vvt', 'VVT', /\bvvt\b/i],
+  ['loopSupply', 'System Supply', /^system\s+supply$/i],
+  ['loopReturn', 'System Return', /^system\s+return$/i],
+  ['associated', 'Associated Equipment', /\bassociated\s+equipment\b/i],
+  ['module', 'Module', /\bmodule|\bodu\b|\bidu\b|\beev\b|\bvrf/i],
+  ['heater', 'Heating', /\bheater|\bheating\s+stage|\bauxiliary\s+heat|\breheat|\bhot\s+gas|\bbaseboard|\belectric\s+heat|\bheating\b|\bheat\b/i],
+  ['cooling', 'Cooling', /\bcooling\b|\bcool\b|\bdx\b/i],
+  ['humidifier', 'Humidifier', /\bhumidifier|\bhum\s?cal|\bhum\s?lch|\bcall\s+for\s+humidity/i],
+  ['power', 'Electrical / Power Equipment', /\bups\b|\bgenerator|\bengine|\bbattery|\bbooster\b|\bcharger|\binverter|\bbreaker|\bepo\b|\binput\s+power|\bsystem\s+(?:input|output)|\bphase\b|\bmaintenance\s+bypass|\bmbs\d|\bintake\s+dmpr/i],
+  ['meter', 'Meter', /\bmeter\b|\bmetric\b|\bdemand\b|\benergy\b|\bgrid\b|\bfrequency\b|\bkv\w*|\bkw\w*|\bpower\s+factor|\bpf\s+sign|\bp\s+(?:today|yesterday)/i],
+  ['lighting', 'Lighting', /\blight|\blts\b|\bphotocell|\boccupancy\s+sensor|\bocc\s+sensor|\bdim\b|\bcans\b|\bpendants?\b|\blinears?\b|\bsconces\b/i],
+  ['occupancy', 'Occupancy', /\boccupan|\boccupied|\bvacant|\bocc\b/i],
+  ['schedule', 'Schedule', /\bschedule|\bcalendar|\bholiday/i],
+  ['controller', 'Controller', /\bcontroller|\bcpu\b|\bmemory\b|\bnetwork|\bcomm(?:unication)?\b|\bbacnet|\bsecurity\s+system|\bheartbeat|\bram\b/i],
+];
+var _EM_FB_OBJECTS = [
+  ['damper', 'Damper', /^(?:sa|ra|cd)\s?\d|\bdamper|\bdmprs?\b|\blouvre|\blouver/i],
+  ['valve', 'Valve', /\bvalve|valve(?=max|min)|\bvlv\b|\bscr\b|\bsolenoid/i],
+  ['pump', 'Pump', /\bpump|\bcwp\b|\bchemical\s+treatment/i],
+  ['fan', 'Fan', /\bfans?\b|\bblower/i],
+  ['filter', 'Filter', /\bfilter/i],
+  ['vfd', 'VFD', /\bvfd\b|\bdrive\b/i],
+];
+var _EM_FB_QUANTITIES = [
+  ['setpointAdjust', 'Setpoint Adjust', /^adjustment$|\bsp\s?adj/i],
+  ['co2', 'CO2', /\bco2\b|\bno2\b|\bcarbon\s+dioxide/i],
+  ['humidity', 'Humidity', /\bhumid\w*|\bhumd\b|\bhumity\b|\brh\b/i],
+  ['temperature', 'Temperature', /^system\s+(?:supply|return)$|\b(?:inlet|outlet)\s+sensor\b|\btemp(?:erature|erture|s)?\b|\bcw[rs]t\b|\btmp\b|\btempreature|\btemperture|\blchw\b|\bech?w\b|\blcw\b|\bsaturation\b/i],
+  ['diffPressure', 'Differential Pressure', /\bdiff\w*\s+pres\w*|\bdifferential|\bdp\d?\b|\bdelta\s+p\b|\bpress\w*\s+diff\w*|\bpsi\b.*\bdp\b/i],
+  ['staticPressure', 'Static Pressure', /\bstatic|\b[a-z]?sdp\b|\bvelocity\s+pressure|\boavp\b|\bvp\b/i],
+  ['pressure', 'Pressure', /\bpressure|\bpress\b|\bpsig?\b/i],
+  ['flow', 'Flow', /\bflow|\bcfm|\bgpm|\bfpm|\bvelocity|\bairflow|\bpulse\b.*\bmeter|\bgallons?|\bgal\b|\bvolume/i],
+  ['current', 'Current (Amps)', /\bamps?\b|\bamperage|\bcurrent\b(?!\s+(?:limit|fan))|\bfla\b/i],
+  ['voltage', 'Voltage', /\bvolt(?:s|age)?\b/i],
+  ['power', 'Power / Energy', /\bpower|\bkw\w*|\bkva\w*|\bkvar\w*|\benergy|\bdemand|\bmwh|\bbtu|\bwatt|\bpf\b/i],
+  ['frequency', 'Frequency / Speed', /\bfreq\w*|\brpm\b|\bhz\b|\bspeed|\brotation|\bvfd\s*%|\bvfd\s+percent/i],
+  ['position', 'Position', /\bposition|\bstroke|\bpulse\b/i],
+  ['capacity', 'Capacity / Load', /\bcapacity|\btonnage|\befficiency|\btons?\b|\bload\b|\bpercent\w*|\bpct\b|%/i],
+  ['time', 'Time / Count', /\bhours?\b|\btime\b|\btimer\b|\bdays?\b|\bstarts\b|\bnumber\s+of|\bcount|\bcode\b|\bcycles?\b|\bduration\b/i],
+  ['level', 'Level', /\blevel\b/i],
+];
+var _EM_FB_FAULT = /\b(?:warn\w*|alert|alarms?|errors?|faults?|faulted|fail\w*|safety|invalid|lost|loss|offline|problem|trip\w*|lock-?outs?|not\s+at\s+commanded|proof\s+failed|overflow|open\s+circuit|unavailable|shutdown|sdn|emergency|emg|eminent|freeze\s+condition|vibration|leak\w*|caution|freeze\s?stat|freeze\s+protection)\b|\bcommanded\b.*\bproof\b/i;
+var _EM_FB_COMMAND = /\b(?:calibrate|cmd|command|enable|enbale|enabled|control|request|requests|allow|start|force|write|output|call\s+for|signal|reset)\b/i;
+var _EM_FB_SETPOINT = /\b(?:ht|htg|cl|clg|cool|heat)sp\b|(?:valve|damper|speed|flow|temp)(?:max|min)\b|\badjustment\b|\b(?:sp|setpoint|set\s+point|target|limit|lmt|minimum|maximum|min|max|desired|estimated|adjust|adj|constant|curve|reference|ref|trim)\b/i;
+var _EM_FB_STATUS_STRONG = /^(?:sa|ra|cd)\s?\d|^data$|\b(?:message|lead|lag|in\s+use|status|state|run|running|online|off|on|open|closed|close|shut|mode|active|activated|contacts?|hoa|hand|auto|ready|available|proof|switch|relay|latch|input|stage|holds?|reverse|selection)\b/i;
+var _EM_FB_STATUS_WEAK = /\b(?:override|overide|stop|button|pushbutton|vacant|occupied|occupancy|test|operation|operating|call|bypass|economizing|go)\b/i;
+var _EM_FB_SPARE = /\b(?:spare|future|reserved|unused)\b|^point\s+name$/i;
+function emFallbackPointType(rawName, equipCategory) {
+  var s = String(rawName || '')
+    .replace(/([a-z])([A-Z])/g, '$1 $2')
+    .replace(/([A-Z]+)([A-Z][a-z])/g, '$1 $2')
+    .replace(/[_\/\-:,]+/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+  if (!s) return null;
+  // A BACnet object suffix (ANI, BNO, AV ...) only names the object type; "run time" is a time, not a run status.
+  var work = s
+    .replace(/\s+(?:ANI|ANO|BNI|BNO|AV|BV|AI|AO|BI|BO|MSV|MV)(?:\s+\d+)?$/i, '')
+    .replace(/\brun\s*-?\s*time\b|\brun\s+(?:hours?|cycles?)\b|\bruntime\b/gi, 'hours')
+    .trim();
+  var pick = function (list) {
+    for (var i = 0; i < list.length; i++) if (list[i][2].test(work)) return list[i];
+    return null;
+  };
+  var medium = pick(_EM_FB_MEDIA);
+  // A fixture group code (HBC, H4B) on a lighting panel is a lighting point.
+  if (!medium && /^H[A-Z0-9]{2,3}$/.test(String(rawName))) medium = _EM_FB_MEDIA.filter(function (m) { return m[0] === 'lighting'; })[0];
+  var object = pick(_EM_FB_OBJECTS);
+  var quantity = pick(_EM_FB_QUANTITIES);
+  var measured = quantity && /^(?:co2|humidity|temperature|diffPressure|staticPressure|pressure|flow|current|voltage|power|frequency|time|level)$/.test(quantity[0]);
+  var role = '';
+  var roleLabel = '';
+  var limitQuantity = /\b(?:temp\w*|humid\w*|pressure|static|flow|co2|dp|psi|filter\s+drop|level|temperture)\b/i;
+  if (_EM_FB_SPARE.test(work) && !measured) { role = 'spare'; roleLabel = 'Spare / Unassigned'; }
+  else if (/^(?:high|low)\b/i.test(work) && !/^(?:high|low)\s+(?:fan\s+)?(?:speed|stage|level\s+trim)\b/i.test(work) && limitQuantity.test(work) && !/\b(?:warn\w*|safety)\b/i.test(work)) { role = 'limit'; roleLabel = 'Alarm Limit'; }
+  else if (/\b(?:cmd|command)\b/i.test(work) || /^(?:reset|allow|start|force)\b/i.test(work)) { role = 'command'; roleLabel = 'Command / Request'; }
+  else if (_EM_FB_FAULT.test(work)) { role = 'fault'; roleLabel = 'Alarm / Fault Flag'; }
+  else if (_EM_FB_COMMAND.test(work) && !measured) { role = 'command'; roleLabel = 'Command / Request'; }
+  else if (_EM_FB_COMMAND.test(work) && /\b(?:signal|reference|request|control|output)\b/i.test(work)) { role = 'command'; roleLabel = 'Command / Request'; }
+  else if (_EM_FB_SETPOINT.test(work)) { role = 'setpoint'; roleLabel = 'Setpoint / Limit'; }
+  else if (_EM_FB_STATUS_STRONG.test(work) && !(measured && !/\b(?:status|state|switch|run|on|off|online|open|closed)\b/i.test(work))) { role = 'status'; roleLabel = 'Status / State'; }
+  else if (_EM_FB_STATUS_WEAK.test(work) && !measured) { role = 'status'; roleLabel = 'Status / State'; }
+  else if (quantity) { role = 'reading'; roleLabel = ''; }
+  else if (object) { role = 'point'; roleLabel = 'Point'; }
+  else if (medium) { role = 'point'; roleLabel = 'Point'; }
+  // Equipment row context, for a point with no word of its own: every point of a lighting, power or meter controller belongs to it.
+  var context = '';
+  if (!role) {
+    if (equipCategory === 'lighting') { role = 'point'; context = 'lighting'; roleLabel = 'Lighting Control Point'; }
+    else if (equipCategory === 'power') { role = 'point'; context = 'power'; roleLabel = 'Electrical / Power Equipment Point'; }
+    else if (equipCategory === 'meter') { role = 'point'; context = 'meter'; roleLabel = 'Meter Point'; }
+    else return null;
+  }
+  if (quantity && quantity[0] === 'setpointAdjust') roleLabel = ''; // the quantity already says it
+  var parts = [];
+  if (medium && !(object && medium[0] === object[0])) parts.push(medium[1]);
+  if (object && !(medium && medium[1].slice(-object[1].length) === object[1])) parts.push(object[1]);
+  if (quantity) parts.push(quantity[1]);
+  if (roleLabel) parts.push(roleLabel);
+  var seen = {};
+  parts = parts.filter(function (p) {
+    if (seen[p]) return false;
+    seen[p] = true;
+    return true;
+  });
+  var key = 'rule_' + role + '_' + [medium ? medium[0] : '', object ? object[0] : '', quantity ? quantity[0] : '', context].filter(Boolean).join('_');
+  return { key: key.replace(/_$/, ''), label: parts.join(' '), role: role };
+}
+
 var _EM_FEEDBACK_NAME = /\b(fault(ed|s)?|alarm(s|ed)?|fail(ed|ure|ures|s)?|status|feedback|fdbk|diagnostics?|trip(ped)?|amps?|amperage|volts?|voltage|current|bypass\s+(initiated|active|mode))\b/i;
 
 function emNormalizePointInner(rawName, equipCategory) {
@@ -22623,6 +22760,23 @@ function emNormalizePointInner(rawName, equipCategory) {
         };
       }
     }
+  }
+
+  // Last resort by the WORDS of the name (2026-12-08, item de0d49e5): emFallbackPointType reads role, object, quantity and what it belongs to.
+  // It runs after every other rule, so a point that already had a type keeps it.
+  var _fbType = emFallbackPointType(rawName, equipCategory);
+  if (_fbType) {
+    return {
+      categoryKey: _fbType.key,
+      categoryLabel: _fbType.label,
+      matchTier: 5,
+      confidence: 'word-rule',
+      auditRelevant: false,
+      ashrae36PointName: null,
+      ashrae36Section: null,
+      rawName: rawName,
+      required: false,
+    };
   }
 
   // No match found — last-resort named category (Step 6, 2026-06-29)
