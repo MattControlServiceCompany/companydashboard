@@ -633,7 +633,7 @@ var EM_POINT_MAP = [
     // 21eb08f8 Wave 6: added /energy\s+recovery\s+exhaust\s+air\s+temp/i for
     // "Energy Recovery Exhaust Air Temperature" — ERV exhaust air temp ≈ return air equivalent.
     // erv cats already added in Wave 5. Client D bucket-C matches: 1 name.
-    patterns: [/return air temp/i, /rat\b/i, /energy\s+recovery\s+exhaust\s+air\s+temp/i],
+    patterns: [/return air temp/i, /rat\b/i],
     // Phase 2A: guard against "Return Air Temperature Alarm", "Return Air Temp Setpoint".
     // M1A: added control-object exclusions — control selection MSVs and diagnostic fault flags.
     negativePatterns: [
@@ -1003,11 +1003,14 @@ var EM_POINT_MAP = [
     patterns: [/discharge airflow/i, /disc airflow/i, /zone airflow/i, /\bair\s*flow\b/i],
     negativePatterns: [
       /set\s*point|setpoint|request|minimum|maximum/i,
+      /\b(return|exhaust|pressure|temp(?:erature)?)\b/i,
       /\bsupply\s+air(?:\s*flow)?\b/i,
       /\b(outdoor|outside|supply\s+fan|filter|switch|proof|loss|status|alarm|percentage|percent|chilled\s+water|condenser\s+water|hot\s+water)\b/i,
     ],
     types: ['AI'],
     cats: ['vav', 'fpb', 'ddvav', 'fcu', 'zone', 'ahu'], // Phase 2 (2026-11-13): widened to the types where the same point means the same thing.
+    // 2026-12-08: an air handler row does not say the air is discharge air or zone air: the name must (Air Flow 1 stays out).
+    catNeeds: { ahu: /\b(discharge|disc|zone)\b/i },
   },
   {
     col: 'flowControlInput',
@@ -1304,6 +1307,8 @@ var EM_POINT_MAP = [
     types: ['AI'],
     // 425c0cb3: added 'furnace' — furnace.zoneHumidity catDef aliases cover 'Zone Relative Humidity %' label
     cats: ['ahu', 'vav', 'fpb', 'ddvav', 'fcu', 'zone', 'furnace'],
+    // 2026-12-08: on an air handler row a bare "Humidity" does not say which air: the name must say zone, space or room.
+    catNeeds: { ahu: /\b(zone|space|room)\b/i },
   },
   // Phase 2C: expanded cats from ['ct'] to ['ct', 'ahu', 'dhu'] — "Outside Air Wet Bulb" and
   // "Broadcast Wet Bulb" appear on AHU and DHU (pool dehumidifier) equipment in Client D data,
@@ -2039,7 +2044,7 @@ var EM_POINT_MAP = [
     negativePatterns: [
       /alarm|fault|speed/i,
       /\bvfd\s+speed\b|\bvfd\s+fault\b/i,
-      /\b(exhaust|ef-?\d+|relief|return\s+fan|smoke|evac|destratif|latched|failure|disabled|enabled|enable|command|bypass)\b/i,
+      /\b(exhaust|ef-?\d+|relief|return\s+fan|tower|condenser|boiler|smoke|evac|destratif|latched|failure|disabled|enabled|enable|command|bypass)\b/i,
       /RTU\s+(Disabled|Enabled)|Unit\s+(Disabled|Enabled)/i,
     ],
     types: ['BI', 'BO', 'BAI', 'BAO', 'BAV', 'BV'],
@@ -3564,8 +3569,12 @@ function emVerifyTypeByPoints(group) {
   return { category: provisional, subtype: '', rule: 'none', confidence: 'strong' };
 }
 
-function emMapPointToColumn(pointName, pointType, equipCategory) {
+function emMapPointToColumnByName(pointName, pointType, equipCategory) {
   if (!pointName) return null;
+  // Forced point types: the correct type wins over an audit column (see EM_FORCED_POINT_TYPES).
+  if (emForcedPointType(pointName, equipCategory)) return null;
+  var _ruleForColumn = emNameRuleType(pointName, equipCategory);
+  if (_ruleForColumn && _ruleForColumn.force) return null;
   // FIX 4c: Normalize whitespace before pattern matching so 'Mixed  Air Temperature' (double-space)
   // and similar CSV artifacts match the same patterns as single-spaced names.
   pointName = pointName.replace(/\s+/g, ' ').trim();
@@ -3608,6 +3617,7 @@ function emMapPointToColumn(pointName, pointType, equipCategory) {
   for (var i = 0; i < EM_POINT_MAP.length; i++) {
     var mapping = EM_POINT_MAP[i];
     if (equipCategory && mapping.cats && !mapping.global && mapping.cats.indexOf(equipCategory) === -1) continue;
+    if (equipCategory && mapping.catNeeds && mapping.catNeeds[equipCategory] && !mapping.catNeeds[equipCategory].test(matchName)) continue;
     for (var p = 0; p < mapping.patterns.length; p++) {
       if (mapping.patterns[p].test(matchName)) {
         // 2026-12-04: an alarm flag, a setpoint or a command is not the reading this column reports (see _emRoleVeto).
@@ -6510,9 +6520,9 @@ function emColLabel(colKey) {
    3. No column, the compliance mapper puts it in the
       catch-all hvacSubObject                                 -> kind 'other',    label 'Other'.
    Never builds a second mapper: it only reads emMapPointToColumn and emNormalizePoint.                                 */
-function emPointPanelInfo(rawName, equipCategory) {
+function emPointPanelInfoBase(rawName, equipCategory, sampleValue) {
   var col = emMapPointToColumn(rawName, null, equipCategory);
-  var n = emNormalizePoint(rawName, equipCategory);
+  var n = emNormalizePoint(rawName, equipCategory, sampleValue);
   if (col) {
     // Scored = the compliance mapper gives an audit key, or emComputeCompliance Source 3 maps this column to a category of this type.
     // A column with neither (for example Air Source Duct Static, Outside Air Dewpoint on a zone box) is shown grey with "not scored".
@@ -6537,6 +6547,238 @@ function emPointPanelInfo(rawName, equipCategory) {
     notScored: !n.auditRelevant,
     isOther: false,
   };
+}
+
+/* ── Agreed point types (item de0d49e5, round 6, 2026-12-08) ─────────────────────────────────────────────
+   app/data/point-types-agreed.js (EM_AGREED_POINT_TYPES) holds ONE agreed label for every (row type, point name, value class) pair of the live
+   pull, judged by people. emPointPanelInfo reads it FIRST. A name that is not in it is typed by the word rules (emFallbackPointType and the
+   others) and gets notReviewed = true, so a screen can show "not reviewed" and a person can add the pair. The page loads the data file before this
+   file; a script that loads only this file has no table and every pair is notReviewed. */
+function emValueClass(sampleValue) {
+  var text = sampleValue === undefined || sampleValue === null ? '' : String(sampleValue).trim();
+  return text === '' ? 'empty' : /^[-+]?[0-9.]/.test(text) ? 'numeric' : 'state';
+}
+// The pair key: row type | name (lower case, single spaces) | value class. A fourth argument "*" gives the "any value class" key of the same name.
+function emPairKey(equipCategory, rawName, sampleValue, anyClass) {
+  return String(equipCategory) + '|' + String(rawName).toLowerCase().replace(/\s+/g, ' ').trim() + '|' + (anyClass || emValueClass(sampleValue));
+}
+// The table holds only this hash of a pair key, never the point name (client point names carry building names). 53-bit hash (cyrb53), base 36.
+function emPairHash(pairKey) {
+  var h1 = 0xdeadbeef;
+  var h2 = 0x41c6ce57;
+  for (var i = 0; i < pairKey.length; i++) {
+    var ch = pairKey.charCodeAt(i);
+    h1 = Math.imul(h1 ^ ch, 2654435761);
+    h2 = Math.imul(h2 ^ ch, 1597334677);
+  }
+  h1 = Math.imul(h1 ^ (h1 >>> 16), 2246822507) ^ Math.imul(h2 ^ (h2 >>> 13), 3266489909);
+  h2 = Math.imul(h2 ^ (h2 >>> 16), 2246822507) ^ Math.imul(h1 ^ (h1 >>> 13), 3266489909);
+  return (4294967296 * (2097151 & h2) + (h1 >>> 0)).toString(36);
+}
+// Lookup order: the exact value-class key, then the "any value class" key (a name seen in several classes that all agree). A point with no value
+// (class empty) may also take the label of the one other class the name was reviewed in.
+function emAgreedPointLabel(rawName, equipCategory, sampleValue) {
+  if (typeof EM_AGREED_POINT_TYPES === 'undefined' || !EM_AGREED_POINT_TYPES) return null;
+  var rows = EM_AGREED_POINT_TYPES.rows;
+  var index = rows[emPairHash(emPairKey(equipCategory, rawName, sampleValue))];
+  if (index === undefined) index = rows[emPairHash(emPairKey(equipCategory, rawName, sampleValue, '*'))];
+  if (index === undefined && emValueClass(sampleValue) === 'empty') {
+    var numericIndex = rows[emPairHash(emPairKey(equipCategory, rawName, '', 'numeric'))];
+    var stateIndex = rows[emPairHash(emPairKey(equipCategory, rawName, '', 'state'))];
+    if (numericIndex !== undefined && (stateIndex === undefined || stateIndex === numericIndex)) index = numericIndex;
+    else if (numericIndex === undefined && stateIndex !== undefined) index = stateIndex;
+  }
+  return index === undefined ? null : EM_AGREED_POINT_TYPES.labels[index];
+}
+// The audit column of a point. The name rules (emMapPointToColumnByName) find a column by the words of the name. When the point is in the agreed table and
+// its agreed label says another thing than the column (a command is not a position, a relief fan is not the supply fan), the correct type wins and the
+// point goes to no audit column. A name not in the table keeps the column of the name rules.
+function emMapPointToColumn(pointName, pointType, equipCategory) {
+  var column = emMapPointToColumnByName(pointName, pointType, equipCategory);
+  if (!column || typeof EM_AGREED_POINT_TYPES === 'undefined' || !EM_AGREED_POINT_TYPES) return column;
+  var columnKey = emLabelWordKey(emColLabel(column));
+  var seenAny = false;
+  var classes = ['numeric', 'state', 'empty', '*'];
+  for (var ci = 0; ci < classes.length; ci++) {
+    var index = EM_AGREED_POINT_TYPES.rows[emPairHash(emPairKey(equipCategory, pointName, '', classes[ci]))];
+    if (index === undefined) continue;
+    seenAny = true;
+    if (emLabelWordKey(EM_AGREED_POINT_TYPES.labels[index]) === columnKey) return column;
+  }
+  return seenAny ? null : column;
+}
+// A point the typing rules cannot place still gets a specific type from its own words (never "Other", never a user step). Only the BAS object
+// suffix, instance numbers and punctuation are removed; the pair then shows as notReviewed (an internal count) until it enters the table.
+function emNameOwnLabel(rawName) {
+  var words = String(rawName)
+    .replace(/\b(ani|ano|bni|bno|av|ai|ao|bv|bi|bo|msv|msi|mso)\b/gi, ' ')
+    .replace(/[^A-Za-z0-9%]+/g, ' ')
+    .replace(/\b[0-9]+\b/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+  if (!words) return String(rawName).trim() || 'Unnamed Point';
+  return words
+    .split(' ')
+    .map(function (word) {
+      return word === word.toUpperCase() && word.length <= 4 ? word : word.charAt(0).toUpperCase() + word.slice(1).toLowerCase();
+    })
+    .join(' ');
+}
+function emPointPanelInfo(rawName, equipCategory, sampleValue) {
+  var info = emPointPanelInfoBase(rawName, equipCategory, sampleValue);
+  var agreed = emAgreedPointLabel(rawName, equipCategory, sampleValue);
+  info.notReviewed = agreed === null;
+  if (agreed !== null) {
+    if (info.isOther) {
+      info.kind = 'category';
+      info.isOther = false;
+      info.notScored = true;
+    }
+    info.label = agreed;
+  } else if (info.isOther) {
+    // The rules did not place this point: it stays "other" for scoring, but the type shown is its own words (the user never assigns a type).
+    info.label = emNameOwnLabel(rawName);
+    info.typedByName = true;
+  }
+  return info;
+}
+
+/* ── emCheckPointLabel (item de0d49e5, round 6, 2026-12-08) ──────────────────────────────────────────────
+   The ONE check that a point is mapped and labeled correctly. It reads the labels from emPointPanelInfo (the owner of the label) and the
+   value class from emValueClass; it types nothing itself. It returns a list of issues { code, text } for one point:
+     unmapped      no label ("Other")
+     notReviewed   the (row type, name, value class) pair is not in the agreed table
+     roleValue     the role of the label does not fit the value: a reading label with an on/off value; a status, alarm or command label with an
+                   analog value; a percent value outside 0-100; a temperature outside -40 to 250 F (-40 to 120 C)
+     mediumRow     the label names a medium or object the row type does not have (chilled water on a zone box, refrigerant on a VAV box)
+     columnLabel   the audit column of the name says a different thing than the label (emMapPointToColumn against the label)
+   emCheckRowsPointLabels(rows) runs it on every point of the rows and adds the consistency check (the same name and value class with
+   different labels where the medium is the same): code "inconsistent". Called when matrix rows are imported (console line), when the
+   Points panel builds (data-label-issues on the row) and by the audit data (pointInventory.labelChecks). */
+var EM_LABEL_ANALOG_WORDS = /\b(Temperature|Setpoint|Pressure|Airflow|Humidity|Position|Power|Energy|Current|Voltage|Frequency|CO2|Dewpoint|Enthalpy)\b/i;
+var EM_LABEL_USER_REVIEW_CODES = ['roleValue', 'valueFault', 'negativeReview'];
+var EM_LABEL_STATE_WORDS = /\b(Alarm|Fault|Flag|Status|Command|Proof|Trip|Failure)\b/i;
+// Words that mean the label picks a choice or holds a time or code: no role-by-value test.
+var EM_LABEL_CHOICE_WORDS = /\b(Select|Selection|Mode|Curve|Time|Offset|Delta|Difference|Object|Level|Count|Hours|Configuration|Power On|Lockout|Enable|Available|Warning|Relay|Speed)\b/i;
+var EM_LABEL_BINARY_VALUE = /^(on|off|normal|alarm|active|inactive|open|closed|true|false|enabled|disabled|run|running|stop|stopped|ok|fault|auto|manual|yes|no)\b/i;
+// A label that names a medium or object may not sit on these row types.
+var EM_LABEL_MEDIUM_NOT_ON_ROW = [
+  { word: /\bChilled Water\b/i, rows: ['vav', 'fpb', 'ddvav', 'ef', 'heater', 'furnace', 'lighting', 'hwp', 'elevator', 'fire', 'security'] },
+  { word: /\bHot Water\b/i, rows: ['chwp', 'ct', 'ef', 'lighting', 'elevator', 'fire', 'security'] },
+  { word: /\bRefrigerant\b/i, rows: ['vav', 'fpb', 'ddvav', 'hwp', 'ct', 'lighting', 'elevator'] },
+  { word: /\bCondenser Water\b/i, rows: ['vav', 'fpb', 'ddvav', 'hwp', 'ef', 'lighting', 'heater', 'furnace'] },
+  { word: /\bBoiler\b/i, rows: ['vav', 'fpb', 'ddvav', 'chwp', 'ct', 'ef', 'lighting'] },
+  { word: /\bChiller\b/i, rows: ['vav', 'fpb', 'ddvav', 'hwp', 'lighting', 'heater'] },
+  { word: /\bCooling Tower\b/i, rows: ['vav', 'fpb', 'ddvav', 'ef', 'lighting'] },
+];
+function emLabelMediaKey(label) {
+  var found = [];
+  for (var mi = 0; mi < EM_LABEL_MEDIUM_NOT_ON_ROW.length; mi++) if (EM_LABEL_MEDIUM_NOT_ON_ROW[mi].word.test(label)) found.push(mi);
+  return found.join(',');
+}
+function emCheckPointLabel(rawName, equipCategory, sampleValue) {
+  var issues = [];
+  var info = emPointPanelInfo(rawName, equipCategory, sampleValue);
+  var label = info.label || '';
+  if (info.isOther || !label || label === 'Other') issues.push({ code: 'unmapped', text: 'no label for this point' });
+  if (info.notReviewed) issues.push({ code: 'notReviewed', text: 'this pair is not in the agreed table of point types' });
+  var valueText = sampleValue === undefined || sampleValue === null ? '' : String(sampleValue).trim();
+  var choice = EM_LABEL_CHOICE_WORDS.test(label);
+  var roleLabel = label.replace(/Direct Current|Alternating Current|Energy Recovery/gi, ' ');
+  var analog = EM_LABEL_ANALOG_WORDS.test(roleLabel) && !choice;
+  var stateLike = EM_LABEL_STATE_WORDS.test(label) && !choice;
+  var parsed = /^([-+]?[0-9]*\.?[0-9]+(?:e[-+]?[0-9]+)?)\s*([A-Za-z%\u00b0\/]*)/i.exec(valueText);
+  var number = parsed ? parseFloat(parsed[1]) : NaN;
+  var unit = parsed ? parsed[2].replace(/\u00b0/g, '').toLowerCase() : '';
+  if (valueText !== '' && !parsed && EM_LABEL_BINARY_VALUE.test(valueText) && analog && !stateLike && !(/\bPosition\b/.test(label) && /^(open|closed)/i.test(valueText))) {
+    issues.push({ code: 'roleValue', text: 'a reading label ("' + label + '") with an on/off value ("' + valueText + '")' });
+  }
+  if (parsed && stateLike && !analog && unit === '' && /\.[0-9]*[1-9]/.test(parsed[1])) {
+    issues.push({ code: 'roleValue', text: 'a status, alarm or command label ("' + label + '") with an analog value ("' + valueText + '")' });
+  }
+  // An impossible reading on a correct label is a data fault (sensor or scaling), not a label error. A percent may run a little under 0 or
+  // over 100; torque may be negative (regeneration).
+  var percentLow = /\bTorque\b/i.test(label) ? -100 : -5;
+  if (parsed && (unit === '%' || /\bPercent\b/i.test(label)) && (number < percentLow || number > 105) && !/\b(Energy|Power|Hours|Demand)\b/i.test(label)) {
+    issues.push({ code: 'valueFault', text: 'a percent value outside ' + percentLow + ' to 105 ("' + valueText + '")' });
+  }
+  if (parsed && /\bTemperature\b/i.test(label) && !stateLike && !/\b(Delta|Difference)\b/i.test(label) && (unit === '' || unit === 'f' || unit === 'c')) {
+    var lowest = /\bFreezer\b/i.test(label) ? -150 : -40;
+    var highest = unit === 'c' ? 120 : 250;
+    if (number < lowest || number > highest) issues.push({ code: 'valueFault', text: 'review: reading outside physical range; possible sensor or setup fault. A temperature outside ' + lowest + ' to ' + highest + ' ("' + valueText + '")' });
+  }
+  // A negative where the quantity cannot be negative is a review flag (possible deficiency, for example a reversed CT). The label and the point stay.
+  if (parsed && number < -1 && /\b(Current|Amps|Power|Demand|kW|kWh|Energy|Flow|Airflow|Speed|Frequency|Voltage)\b/i.test(label) && !/\b(Reactive|kVAr|Factor|Delta|Difference|Torque|Net)\b/i.test(label)) {
+    issues.push({ code: 'negativeReview', text: 'review: a negative reading ("' + valueText + '") where the quantity cannot be negative; possible deficiency (for example a reversed CT)' });
+  }
+  for (var mi = 0; mi < EM_LABEL_MEDIUM_NOT_ON_ROW.length; mi++) {
+    var rule = EM_LABEL_MEDIUM_NOT_ON_ROW[mi];
+    if (rule.word.test(label) && rule.rows.indexOf(equipCategory) !== -1) {
+      issues.push({ code: 'mediumRow', text: 'the label "' + label + '" does not fit a ' + equipCategory + ' row' });
+    }
+  }
+  var column = emMapPointToColumn(rawName, null, equipCategory);
+  if (column && label && !info.notReviewed && emLabelWordKey(emColLabel(column)) !== emLabelWordKey(label)) {
+    issues.push({ code: 'columnLabel', text: 'the audit column "' + emColLabel(column) + '" and the label "' + label + '" say different things' });
+  }
+  return issues;
+}
+// The same meaning in different words ("Zone Temperature" and "Zone Air Temperature", "Status" and "Status / State") is one label.
+function emLabelWordKey(label) {
+  return String(label)
+    .toLowerCase()
+    .replace(/\([^)]*\)/g, ' ')
+    .replace(/[\/&,\-:]/g, ' ')
+    .replace(/\bset\s*point\b/g, 'setpoint')
+    .replace(/\bair\s*flow\b/g, 'airflow')
+    .replace(/\btemp\b/g, 'temperature')
+    .replace(/\bcmd\b/g, 'command')
+    .replace(/\bzone air (temperature|humidity)\b/g, 'zone $1')
+    .replace(/\b(status|mode|feedback)\s+state\b/g, '$1')
+    .replace(/\b(state|object|flag)\b/g, '')
+    .replace(/\bfault\b/g, 'alarm')
+    // Same meaning in the audit column wording and the agreed label (one list, used by the column check):
+    .replace(/\b(preheat|pre heat|radiant) (heating )?valve\b/g, 'heating valve')
+    .replace(/\bvalve (signal|command)\b/g, 'valve position')
+    .replace(/\bdehumidification setpoint\b/g, 'humidity setpoint')
+    .replace(/\b(zone|operating|mode) (cooling|heating) setpoint\b/g, '$2 setpoint')
+    .replace(/\bsupply air temperature (cooling )?setpoint\b/g, 'supply air temperature setpoint')
+    .replace(/\b(unit heater|supply) fan status\b|^fan status$/g, 'supply fan status')
+    .replace(/\breturn air damper( position)?( feedback)?\b/g, 'return air damper')
+    .replace(/\bchilled water flow status\b/g, 'chilled water flow')
+    .replace(/\boccupancy( mode)? feedback( status)?\b/g, 'scheduled occupied')
+    .replace(/\bdamper position close\b/g, 'damper position')
+    .replace(/^carbon dioxide$/, 'zone co2')
+    .replace(/^flow control flow input$/, 'airflow')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+function emCheckRowsPointLabels(rows) {
+  var byCode = { unmapped: 0, notReviewed: 0, roleValue: 0, valueFault: 0, negativeReview: 0, mediumRow: 0, columnLabel: 0, inconsistent: 0 };
+  var flagged = [];
+  var points = 0;
+  var seen = {};
+  (rows || []).forEach(function (row) {
+    var names = typeof emRowPointNames === 'function' ? emRowPointNames(row) : [];
+    var values = row && row.pointsRaw && typeof row.pointsRaw === 'object' ? row.pointsRaw : {};
+    names.forEach(function (name) {
+      points++;
+      var value = values[name];
+      var issues = emCheckPointLabel(name, row.category, value);
+      var label = emPointPanelInfo(name, row.category, value).label;
+      var key = row.category + '|' + String(name).toLowerCase().replace(/\s+/g, ' ').trim() + '|' + emValueClass(value);
+      var media = emLabelMediaKey(label);
+      var group = seen[key] || (seen[key] = {});
+      group[media] = group[media] || {};
+      group[media][emLabelWordKey(label)] = true;
+      if (Object.keys(group[media]).length > 1) issues.push({ code: 'inconsistent', text: 'the same row type, name and value class has more than one label in this project' });
+      issues.forEach(function (issue) {
+        byCode[issue.code]++;
+      });
+      if (issues.length) flagged.push({ row: row.equipName || row.id, category: row.category, name: name, value: value === undefined ? '' : String(value), label: label, issues: issues });
+    });
+  });
+  return { points: points, flagged: flagged.length, byCode: byCode, issues: flagged };
 }
 
 function emBuildAllPointsTableHtml(row) {
@@ -6589,7 +6831,7 @@ function emBuildAllPointsTableHtml(row) {
     for (var _ari = 0; _ari < _apKeys.length; _ari++) {
       var _arKey = _apKeys[_ari];
       var _arVal = row.pointsRaw[_arKey];
-      var _arInfo = emPointPanelInfo(_arKey, row.category);
+      var _arInfo = emPointPanelInfo(_arKey, row.category, _arVal);
       var _arMapped = _arInfo.col;
       var _arRealCt = _arMapped ? _apColRealCount[_arMapped] || 0 : 0;
       var _arVirtCt = _arMapped ? _apColVirtualCount[_arMapped] || 0 : 0;
@@ -6634,8 +6876,20 @@ function emBuildAllPointsTableHtml(row) {
             : '') +
           '</div>';
       var _arValDisplay = _arVal === '' ? '<span style="color:var(--text3)">empty</span>' : _escHtml(String(_arVal));
+      // The one label check (emCheckPointLabel) runs here for every point. Only the value review flags go on the row (a person looks at the reading);
+      // notReviewed, mediumRow, columnLabel and inconsistent are internal quality counts for the gate and never a user task. Nothing is hidden or removed.
+      var _arIssueCodes = emCheckPointLabel(_arKey, row.category, _arVal)
+        .map(function (issue) {
+          return issue.code;
+        })
+        .filter(function (code) {
+          return EM_LABEL_USER_REVIEW_CODES.indexOf(code) !== -1;
+        })
+        .join(' ');
       html +=
-        '<tr>' +
+        '<tr' +
+        (_arIssueCodes ? ' data-label-issues="' + _escHtml(_arIssueCodes) + '"' : '') +
+        '>' +
         '<td style="padding:2px 10px 2px 0;border-bottom:1px solid var(--border);white-space:normal;word-break:break-word;overflow:hidden;color:var(--text)" title="' +
         _escHtml(_arKey) +
         '">' +
@@ -7085,7 +7339,7 @@ function emGetNormalizedPoints(row) {
         var rawVal = rawEntries[ri][1];
         if (rawVal == null || rawVal === '') continue;
         // 0ca796a9: custom alias check — user-approved mapping takes priority over regex patterns
-        var rColKey = _customAliases[emNormalizePointName(rawName)] || emMapPointToColumn(rawName);
+        var rColKey = _customAliases[emNormalizePointName(rawName)] || emMapPointToColumn(rawName, null, row.category);
         // Phase D-1: if no ASHRAE col found, auto-key (unless excluded artifact)
         if (!rColKey) {
           if (!_emIsExcluded(rawName)) rColKey = emAutoColKey(rawName);
@@ -7111,7 +7365,7 @@ function emGetNormalizedPoints(row) {
         var rawVal2 = rawEntries[rawName2];
         if (rawVal2 == null || rawVal2 === '') continue;
         // 0ca796a9: custom alias check — user-approved mapping takes priority over regex patterns
-        var rColKey2 = _customAliases[emNormalizePointName(rawName2)] || emMapPointToColumn(rawName2);
+        var rColKey2 = _customAliases[emNormalizePointName(rawName2)] || emMapPointToColumn(rawName2, null, row.category);
         // Phase D-1: if no ASHRAE col found, auto-key (unless excluded artifact)
         if (!rColKey2) {
           if (!_emIsExcluded(rawName2)) rColKey2 = emAutoColKey(rawName2);
@@ -7169,7 +7423,7 @@ function emGetNormalizedPoints(row) {
       var rawV = pts[rawKey];
       if (rawV == null) continue;
       // 0ca796a9: custom alias check — user-approved mapping takes priority over regex patterns
-      var colKey = _customAliases[emNormalizePointName(rawKey)] || emMapPointToColumn(rawKey);
+      var colKey = _customAliases[emNormalizePointName(rawKey)] || emMapPointToColumn(rawKey, null, row.category);
       // Phase D-1: if no ASHRAE col found, auto-key (unless excluded artifact)
       if (!colKey) {
         if (!_emIsExcluded(rawKey)) colKey = emAutoColKey(rawKey);
@@ -12928,6 +13182,9 @@ function emHandleImport(pid) {
       rowsByFile[fi] = fileRows;
     });
     allRows = emFlattenFileRows(rowsByFile);
+    // The one label check runs on every imported point; the count by code goes to the console (no new screen).
+    var _importLabelChecks = emCheckRowsPointLabels(allRows);
+    console.info('[EquipMatrix] Point label checks: ' + _importLabelChecks.points + ' points, ' + _importLabelChecks.flagged + ' flagged', _importLabelChecks.byCode);
 
     // ── Zero-row warning ──
     if (allRows.length === 0) {
@@ -13583,6 +13840,8 @@ var EM_NAMED_EXCLUSIONS = [
       // hvacSubObject-refine P1: fault/failure/trip rescue (~257 names)
       /\bfault\b/i, // VFD Fault, System Fault, Ground Fault
       /\bfailure\b/i, // Boiler 1 Failure, Latched Failure, AHU Failure
+      /\bexceeded\b/i, // 2026-12-08: Runtime Hours Exceeded is an alarm flag (value Normal), not energy tracking
+      /\b(?:enabled|disabled|opened?|closed?),\s*status\s+is\s+(?:on|off|open|opened|closed|shut)\b/i, // 2026-12-08: a status mismatch (Disabled, Status Is On) is an alarm flag, not a status
       /\btrip(ped)?\b/i, // Tripped relay points
       /^(?:high|low)\s+meter\s+demand\s+level\b/i, // 2026-12-04: High Meter Demand Level is an alarm flag ("Normal"), not the demand level
     ],
@@ -13721,7 +13980,7 @@ var EM_NAMED_EXCLUSIONS = [
   {
     key: 'crestronOccDi',
     label: 'Crestron Zone Occupancy Digital Input',
-    patterns: [/^z_DI_Occ\b|^z_DI_Override\b|^z_DI_ZUM\b/i], // Crestron zone occupancy DI points
+    patterns: [/^z_DI_Occ\b|^z_DI_Override\b|^z_DI_ZUM\b(?!\s+Comm)/i], // Crestron zone occupancy DI points (a ZUM communications point is not an occupancy input)
     nonAshrae: true,
     required: false,
   },
@@ -13890,7 +14149,7 @@ var EM_NAMED_EXCLUSIONS = [
       /energy.*year/i,
       /monthly.*energy/i,
       /yearly.*energy/i,
-      /\btrend\b/i, // Wave 1 trend logs
+      /^(?!.*\b(?:set\s*point|setpoint|limit)\b).*\btrend\b/i, // Wave 1 trend logs (not a setpoint that is only duplicated for a trend)
       /\bhistory\b/i, // Wave 1 history logs
       /\bUsage\b/i, // bare Usage keyword — Usage Last Month, Usage This Year, Today's Usage
     ],
@@ -14156,7 +14415,7 @@ var EM_NAMED_EXCLUSIONS = [
     patterns: [
       /^_MCS\s/i, // Wave 1 _MCS
       /^_BAS\s/i, // Wave 1 _BAS
-      /^x[A-Z]\d/i, // Wave 1 x-prefix chiller MCS
+      /^x[A-Z]\d/, // Wave 1 x-prefix chiller MCS (case matters: a lowercase x, then a capital)
       /^xSystem/i,
       /^xCHW/i,
       /^xCW/i,
@@ -14166,7 +14425,7 @@ var EM_NAMED_EXCLUSIONS = [
       /\b(available|online)\s+av\b/i,
       /\b(chillers?|towers?|pumps?)\s+(available|online)\b(?!\s+av)/i, // P1.4
       /^MCS\s/i, // MCS C1_ActSpeed, MCS CHWaterDeltaP (no leading _)
-      /^x[A-Za-z]{2,}/i, // xAmbientTemp, xRefrigLeakDetect — broader than ^x[A-Z]\d
+      /^x[A-Z][A-Za-z_]+/, // a name such as "Xylophone Level" is not an x-prefix variable; xAmbientTemp, xRefrigLeakDetect — broader than ^x[A-Z]\d
     ],
   },
   // ── Refrigerant / Compressor Circuit ────────────────────────────────────
@@ -14258,6 +14517,7 @@ var EM_NAMED_EXCLUSIONS = [
     label: 'Heat Source Supply/Return/Comm Lost',
     patterns: [/^Heat\s+Source\s+(Supply|Return|Communications\s+Lost)\b/i],
     nonAshrae: true,
+    skipOnNumericValue: true,
     required: false,
   },
   {
@@ -14638,7 +14898,6 @@ var EM_NAMED_EXCLUSIONS = [
     key: 'bacnetComm',
     label: 'BACnet / Network Communication',
     patterns: [
-      /BNI$/, // Wave 1 BACnet Network Interface suffix
       /\bcomm(unications)?\s+failure\b/i, // Wave 6 comm failure
       /\bcresnet\b/i, // Wave 5 Cresnet A/V
       /crestron\s+(comm|program)/i,
@@ -14880,14 +15139,11 @@ var EM_NAMED_EXCLUSIONS = [
 /* ── emMatchNamedExclusion ──────────────────────────────────────────────────
    Finds the first EM_NAMED_EXCLUSIONS group whose patterns[] match rawName.
    Returns the group object { key, label } or null if no match.            */
-// Round 3 plant mapping, 2026-11-14: on a chilled water plant row "Chiller 1 Status BNI" is the chiller status (the BNI suffix only names the
-// BACnet object type). The global BNI rule of the group bacnetComm stays; this one name shape is read as the chiller status on a chwp row only.
-var EM_CHWP_CHILLER_STATUS_BNI = /^chiller\s*\d*\s+status\s+BNI$/i;
-
-function emMatchNamedExclusion(rawName, equipCategory) {
-  if (equipCategory === 'chwp' && EM_CHWP_CHILLER_STATUS_BNI.test(rawName)) return null;
+function emMatchNamedExclusion(rawName, equipCategory, sampleValue) {
   for (var _ni = 0; _ni < EM_NAMED_EXCLUSIONS.length; _ni++) {
     var _ng = EM_NAMED_EXCLUSIONS[_ni];
+    // A number is a reading, not the flag this exclusion names (a Heat Source Supply of 95 is a temperature).
+    if (_ng.skipOnNumericValue && /^[-+]?\d/.test(String(sampleValue === undefined || sampleValue === null ? '' : sampleValue).trim())) continue;
     if (_ng.exceptCats && equipCategory && _ng.exceptCats.indexOf(equipCategory) !== -1) continue;
     for (var _np = 0; _np < _ng.patterns.length; _np++) {
       if (_ng.patterns[_np].test(rawName)) return _ng;
@@ -16471,7 +16727,7 @@ var EM_POINT_CATEGORIES = {
       auditRelevant: false,
       aliases: [],
       patterns: [
-        /^Air\s+Flow\s+\d+\b/i, // Air Flow 1-8 (50+50+50+50+15+15+15+15 rows)
+        /\bAir\s+Flow\s+\d+\b/i, // Air Flow 1-8, also with an air source prefix (AHU-1 CD Air Flow 1) (50+50+50+50+15+15+15+15 rows)
         /\bAir\s+(Total\s+)?CFM\b/i, // Outside/Return/Supply Air CFM variants (many)
         // 2026-12-04: "Low Outdoor Airflow" is an alarm flag, not an airflow reading: removed from this monitor.
         /^(Exhaust)\s+Air\s+(CFM|FPM)\b/i, // Exhaust Air CFM/FPM (fan 1/2, total)
@@ -16525,7 +16781,6 @@ var EM_POINT_CATEGORIES = {
         /^Relief\s+Fan\s+Amps?\s*$/i, // Relief Fan Amps (3)
         /^Exhaust\s+Fan\s+VFD\s+(Signal|Go)\s*$/i, // Exhaust Fan VFD Signal (4), Exhaust Fan VFD Go (2)
         /^Exhaust\s+Fan\s+\d+\s+VFD\s+Speed\s*$/i, // Exhaust Fan 1 VFD Speed (3)
-        /^Supply\s+Fan\s+RPM(\s+ANI)?\s*$/i, // Supply Fan RPM (6), Supply Fan RPM ANI (6)
         /^Dual\s+Operating\s+Mode\b/i, // Dual Operating Mode - Fan Wall Speed (2)
       ],
     },
@@ -16640,6 +16895,7 @@ var EM_POINT_CATEGORIES = {
     },
     {
       key: 'ahuAirTempAlarm',
+      skipOnNumericValue: true, // a number is the air temperature reading, not an alarm flag
       label: 'Air Handling Unit Air Temperature Alarms',
       nonAshrae: true,
       required: false,
@@ -16737,7 +16993,7 @@ var EM_POINT_CATEGORIES = {
         /room temperature/i,
         /\bzat\b/i,
         /occ space temp/i,
-        /t.?zone/i,
+        /(?:^|[^a-z])t[._-]?zone\b/i,
       ],
       aliases: [
         'zone temp',
@@ -16799,7 +17055,7 @@ var EM_POINT_CATEGORIES = {
         /heat.?setpoint/i,
         /zone.?heating.?sp/i,
         /heating.?sp\b/i,
-        /t.?heat/i,
+        /(?:^|[^a-z])t[._ -]?heat/i,
         /setpoint.*heating occupied/i,
         /effective heating setpoint/i,
         /heating occupied setpoint/i,
@@ -17337,7 +17593,7 @@ var EM_POINT_CATEGORIES = {
       required: true,
       ashrae36Name: 'Zone Heating Setpoint',
       ashrae36Section: '5.7 to 5.10',
-      patterns: [/heating.?setpoint/i, /heat.?setpoint/i, /t.?heat/i, /heating occupied setpoint/i],
+      patterns: [/heating.?setpoint/i, /heat.?setpoint/i, /(?:^|[^a-z])t[._ -]?heat/i, /heating occupied setpoint/i],
       aliases: [
         'heating setpoint',
         'heat setpoint',
@@ -17716,7 +17972,7 @@ var EM_POINT_CATEGORIES = {
       required: true,
       ashrae36Name: 'Zone Heating Setpoint',
       ashrae36Section: '5.11 to 5.14',
-      patterns: [/heating.?setpoint/i, /heat.?setpoint/i, /t.?heat/i],
+      patterns: [/heating.?setpoint/i, /heat.?setpoint/i, /(?:^|[^a-z])t[._ -]?heat/i],
       aliases: ['heating setpoint', 'heat setpoint', 'zone heating sp', 't-heat', 'heating sp'],
     },
     {
@@ -18134,17 +18390,17 @@ var EM_POINT_CATEGORIES = {
       ashrae36Section: '5.21',
       patterns: [
         /\bhwdp\b/i,
-        /hw.?dp\b/i,
+        /\bhw.?dp\b/i,
         /hot.?water.?dp/i,
-        /hw.?differential/i,
+        /\bhw.?differential/i,
         /heating.?water.?dp/i,
-        /hw.?system.?dp/i,
+        /\bhw.?system.?dp/i,
         /heating.?loop.?dp/i,
-        /hw.?diff.?press/i,
+        /\bhw.?diff.?press/i,
         /hot water loop dp/i,
-        /differential pressure \d/i,
-        /system differential pressure/i,
       ],
+      rowOnlyPatterns: [/differential pressure \d/i, /system differential pressure/i],
+      negativeGuards: [/\b(domestic|chw|chilled)\b/i],
       aliases: [
         'hw dp',
         'hwdp',
@@ -18690,8 +18946,9 @@ var EM_POINT_CATEGORIES = {
         /chilled.?water.?loop.?dp/i,
         /chw.?system.?differential/i,
         /chilled.?water.?loop.?differential/i,
-        /system.?diff.?pressure/i,
       ],
+      rowOnlyPatterns: [/system.?diff.?pressure/i],
+      negativeGuards: [/\b(domestic|hw|hot)\b/i],
       aliases: [
         'chw dp',
         'chwdp',
@@ -18725,7 +18982,7 @@ var EM_POINT_CATEGORIES = {
         /chiller.?dp\b/i,
         /chiller.?flow.?dp/i,
         /chiller.?min.?flow.?dp/i,
-        /chiller.?\d+.?evap.?diff/i,
+        /chiller.?\d+.?evap.?diff(?!.?(?:temp|t\b))/i,
       ],
       aliases: [
         'chiller dp',
@@ -18754,7 +19011,7 @@ var EM_POINT_CATEGORIES = {
       ashrae36Name: 'Chilled Water Flow',
       ashrae36Section: '5.20',
       configFlag: 'hasFlowMeter',
-      patterns: [/chw.?flow/i, /chilled.?water.?flow/i, /chiller.?flow\b/i, /onicon.?tons/i],
+      patterns: [/chw.?flow/i, /chilled.?water.?flow/i, /chiller.?flow\b/i],
       aliases: [
         'chw flow',
         'chwf',
@@ -18770,7 +19027,6 @@ var EM_POINT_CATEGORIES = {
         'chilled water flow input',
         'secondary chilled water flow',
         'schwf',
-        'onicon tons',
       ],
     },
     {
@@ -20704,8 +20960,8 @@ var EM_POINT_CATEGORIES = {
       // §5.18.6: OA damper optional — not all single-zone units have one.
       // required:false → never counted against coverage regardless of whether the point exists.
       // maps to oaDamperPosition col (label 'OA Damper Position')
-      patterns: [/oa.?damper/i, /outdoor air damper/i, /bypass damper/i, /supply air bypass/i],
-      aliases: ['oa damper', 'outdoor air damper', 'oa damper position', 'bypass damper', 'supply air bypass damper'],
+      patterns: [/oa.?damper/i, /outdoor air damper/i],
+      aliases: ['oa damper', 'outdoor air damper', 'oa damper position'],
     },
     {
       key: 'sfAmps',
@@ -21053,7 +21309,8 @@ var EM_POINT_CATEGORIES = {
 var EM_ZONE_NONAUDIT_CATEGORIES = [
   {
     key: 'zoneTempAlarm',
-    label: 'Zone Temperature Alarms',
+    label: 'Zone Temperature Alarm / Fault Flag',
+    skipOnNumericValue: true, // a number is an alarm limit: the word rules give "Zone Temperature Alarm Limit" on every row
     patterns: [/^(High|Low)\s+Zone\s+Temp(erature)?\b/i, /^(High|Low)\s+(Supply|Discharge)\s+Air\s+Temp(erature)?\b/i],
   },
   {
@@ -21095,6 +21352,7 @@ var EM_ZONE_NONAUDIT_CATEGORIES = [
       ownTypeOnly: true,
       aliases: [],
       patterns: _zc.patterns,
+      skipOnNumericValue: !!_zc.skipOnNumericValue,
     });
   });
 });
@@ -21624,6 +21882,7 @@ EM_POINT_CATEGORIES._broadcast = [
   {
     key: 'enableDisable',
     label: 'Enable / Disable Control',
+    needsSubject: true, // 2026-12-08: "Zork Enable" is not typed: the name must say what is enabled (a medium, object or quantity word)
     nonAshrae: true,
     required: false,
     patterns: [
@@ -21856,7 +22115,7 @@ EM_POINT_CATEGORIES._broadcast = [
       /\bcdd\b/i,
       /\bhdd\b/i,
       /burner\s+cycle\s+(count|start)/i,
-      /\bannual\s+test\b/i,
+      /\bannual\s+test\b(?!\s+(?:warning|alarm|fault|failure))/i,
       /\bdemand\s+(period|begin|end|month|year)\b/i,
       /fuel\s+(use|consumption|total)\b/i,
       /\bgallons?\s+(used|consumed|total)\b/i,
@@ -22084,7 +22343,6 @@ EM_POINT_CATEGORIES._broadcast = [
       /^Emer(gency)?\s+Generator\s+Running\b/i,
       /^Engine\s+(Operating\s+)?Hours\b/i,
       /^Engine\s+Starts\b/i,
-      /^Emergency\s+Strobes\b/i,
       /^Fuel\s+Level\b/i, // generator fuel level
       /^Ullage\b/i, // tank ullage (fuel remaining)
     ],
@@ -22300,14 +22558,16 @@ function emNormalizePointNameStrip(name) {
    matchTier: 1=exact name, 2=standard alias exact, 3=pattern/alias fuzzy
    Returns null if the point does not match any category.
    auditRelevant=false if matched an exclusion pattern.                  */
-function emNormalizePoint(rawName, equipCategory) {
+function emNormalizePoint(rawName, equipCategory, sampleValue) {
   if (!rawName) return null;
 
   // ── Memoization ───────────────────────────────────────────────────────
-  var _normCacheKey = rawName + '\0' + (equipCategory || '');
+  // The sample value only separates an alarm flag (state text) from an alarm limit (number) in the words rules, so the key holds its class.
+  var _valueClass = sampleValue === undefined || sampleValue === null || sampleValue === '' ? '' : /^[-+]?\d/.test(String(sampleValue).trim()) ? 'n' : String(sampleValue).trim().toLowerCase().slice(0, 16);
+  var _normCacheKey = rawName + '\0' + (equipCategory || '') + '\0' + _valueClass;
   if (_emNormCache.has(_normCacheKey)) return _emNormCache.get(_normCacheKey);
 
-  var _normResult = emNormalizePointInner(rawName, equipCategory);
+  var _normResult = emNormalizePointInner(rawName, equipCategory, sampleValue);
   _emNormCache.set(_normCacheKey, _normResult);
   return _normResult;
 }
@@ -22333,6 +22593,7 @@ var _EM_CONTRADICTING_PAIRS = [
 // emNormalizePointInner skips every command category (key ends in Cmd or Command) for such a name,
 // so "Supply Fan VFD Faulted" cannot cover sfSpeedCmd through the alias "supply fan vfd".
 var _EM_COMMAND_CAT_KEY = /(Cmd|Command)$/;
+var _EM_NOT_SUPPLY_FAN = /\b(exhaust|relief|return\s+fan|tower|condenser|boiler)\b/i;
 // Round 3: a drive measurement (amps, voltage, current) or a bypass state is also feedback ("Supply Fan VFD Amps"
 // covered sfSpeedCmd through the alias "supply fan vfd").
 /* 2026-11-13: an alarm-limit name ("Low Supply Air Temperature", "High Zone Temperature") is never a sensor.
@@ -22404,9 +22665,1275 @@ function _emRoleVeto(rawName, entry, tier2b) {
   return kind === 'status' && commandName;
 }
 
+/* ── Last-resort point type rules (2026-12-08, item de0d49e5; reworked after review) ──────────────────────────
+   A name that no column, no named category and no equipment rule matched is read by its WORDS, never guessed:
+   TYPE = [what it belongs to] + [object] + [direction] + [quantity measured] + [role].
+   EVIDENCE RULE: a type needs a domain anchor. Either a strong quantity word (temperature, humidity, pressure, flow, kW ...),
+   or a medium / object word (boiler, chiller, damper, pump ...) together with a quantity or a role word.
+   Plain words (on, off, enable, test, count, hours, limit, level ...) never type a name alone. Short tokens (ct, ma, scr, stack, drive, sss)
+   are not rules. A name with no evidence stays unmapped, unless a person reviewed it (EM_REVIEWED_POINT_TYPES below).
+   The row (equipment type) gives the MEDIUM only: on plumbing, hot water, chilled water and cooling tower rows "supply", "return" and
+   "discharge" are WATER; on a chiller row "discharge" is the compressor discharge.
+   The sample value (optional) separates an alarm flag (Normal, Off, Active ...) from an alarm limit (a number).
+   Runs only AFTER every other rule, so a point that already has a type keeps it. */
+var _EM_FB_WATER_ROWS = { plumbing: 'Water', hwp: 'Hot Water', chwp: 'Chilled Water', ct: 'Condenser Water', hw: 'Hot Water', chw: 'Chilled Water', cw: 'Condenser Water' };
+var _EM_FB_ZONE_BOX_ROWS = { vav: 1, fpb: 1, ddvav: 1, fcu: 1, zone: 1, vrf: 1 };
+var _EM_FB_TYPO_WORDS = ['status', 'temperature', 'exhaust', 'humidity', 'cooling', 'exchanger', 'pressure', 'enabled', 'setpoint', 'command', 'airflow', 'position', 'current', 'heating', 'condenser', 'compressor', 'supply', 'failure', 'running', 'boiler', 'damper', 'request', 'tower', 'filter', 'outside', 'sensor'];
+// media: first match wins. [key, label, words separated by |]. Words are whole words, never parts of a word.
+var _EM_FB_MEDIA = [
+  ['lighting', 'Lighting', 'lighting|lights|photocell|dimmer'],
+  ['zone', 'Zone', 'chiller room|zone|space|room|perimeter|freezer|refrigerator|motion|zs plus|zs standard'],
+  ['coolingTower', 'Cooling Tower', 'cooling tower|cooling towers|clg tower|tower water|makeup tower'],
+  ['heatExchanger', 'Heat Exchanger', 'heat exchanger|heat exchangers|hx'],
+  ['boiler', 'Boiler', 'boiler|boilers|blr|b1|b2|b3|b4|burner|flue|dhw|dwh|water heater|flame|firing rate|fire rate|combustion'],
+  ['refrigerantCircuit', 'Refrigerant', 'condensing|saturated|suction|liquid line'],
+  ['chiller', 'Chiller', 'chiller|chillers|compressor|compressors|evaporator|evap|ch 1|ch 2|ch 3|ch 4'],
+  ['refrigerant', 'Refrigerant', 'refrigerant'],
+  ['condenserFan', 'Condenser', 'condenser fan'],
+  ['condenserWater', 'Condenser Water', 'condenser water|cond water|condenser'],
+  ['chilledWater', 'Chilled Water', 'chilled water|chilled|chw|chws|chwr|echw'],
+  ['hotWater', 'Hot Water', 'hot water|hw|hws|hwr|heating water|glycol'],
+  ['supplyFan', 'Supply Fan', 'supply fan|sf'],
+  ['exhaustFan', 'Exhaust Fan', 'exhaust fan|ef|relief fan'],
+  ['returnFan', 'Return Fan', 'return fan'],
+  ['supplyAir', 'Supply Air', 'supply air|sa|discharge air|supply duct|air source supply'],
+  ['returnAir', 'Return Air', 'return air|ra'],
+  ['mixedAir', 'Mixed Air', 'mixed air'],
+  ['outdoorUnit', 'Outdoor Unit', 'outdoor unit|odu'],
+  ['outsideAir', 'Outside Air', 'outside air|outdoor air|oa|outdoor|outside|ambient|weather service'],
+  ['exhaustAir', 'Exhaust Air', 'exhaust air|exhaust'],
+  ['plenum', 'Plenum / Deck', 'plenum|hot deck|cold deck'],
+  ['building', 'Building', 'building|bldg'],
+  ['erv', 'Energy Recovery Ventilator', 'erv|eru|energyrecovery'],
+  ['splitSystem', 'Split System', 'split system'],
+  ['vvt', 'VVT', 'vvt'],
+  ['module', 'Module', 'module|odu|idu|vrf'],
+  ['heater', 'Heating', 'heater|heating|reheat|baseboard|electric heat|auxiliary heat|hot gas|heat stage|heat source|htsp|htgsp|heat sp adj'],
+  ['cooling', 'Cooling', 'cooling|dx|cool source|clsp|clgsp|cool sp adj'],
+  ['airSource', 'Air Source', 'air source'],
+  ['humidifier', 'Humidifier', 'humidifier|humidification|call for humidity|hum cal|hum lch'],
+  ['power', 'Power Equipment', 'ups|generator|engine|battery|charger|inverter|phase|maintenance bypass|system output|system input'],
+  ['meter', 'Meter', 'meter'],
+  ['security', 'Security System', 'security system'],
+  ['controller', 'Controller', 'controller|cpu|memory|network|bacnet'],
+  ['snow', 'Snow Melt', 'snow|slab'],
+];
+var _EM_FB_OBJECTS = [
+  ['comm', 'Communication', 'communication|communications|comm'],
+  ['damper', 'Damper', 'damper|dampers|dmpr|louvre|louver'],
+  ['valve', 'Valve', 'valve|valves|vlv|solenoid'],
+  ['pump', 'Pump', 'pump|pumps|cwp'],
+  ['fan', 'Fan', 'fan|fans|blower'],
+  ['filter', 'Filter', 'filter|filters'],
+  ['vfd', 'VFD', 'vfd'],
+  ['breaker', 'Breaker', 'breaker'],
+  ['contacts', 'Contacts', 'contacts|contact'],
+  ['switch', 'Switch', 'switch|relay|contactor'],
+  ['button', 'Button', 'button|pushbutton'],
+  ['meterObj', 'Meter', 'meter'],
+  ['sensor', 'Sensor', 'sensor|sensors'],
+];
+// quantities: [key, label, words, strong]. Strong = a physical quantity that is evidence alone. First match wins.
+var _EM_FB_QUANTITIES = [
+  ['cost', 'Cost', 'cost', false],
+  ['signal', 'Signal', 'signal', false],
+  ['setpointAdjust', 'Setpoint Adjust', 'adjustment|sp adj|spadj|setpoint adjust|set point adjust', false],
+  ['rotation', 'Rotation Schedule / Setting', 'rotation', false],
+  ['reactiveEnergy', 'Reactive Energy (kVARh)', 'kvarh', true],
+  ['energy', 'Energy', 'kwh|mwh|kvah|btu|kbtu|therm|energy', false],
+  ['reactivePower', 'Reactive Power (kVAR)', 'kvar', true],
+  ['apparentPower', 'Apparent Power (kVA)', 'kva', true],
+  ['realPower', 'Power (kW)', 'kw|watt|watts', true],
+  ['co2', 'CO2', 'co2', true],
+  ['no2', 'NO2', 'no2', true],
+  ['humidity', 'Humidity', 'humidity|humid|humd|rh', true],
+  ['temperature', 'Temperature', 'temperature|temp|temps|tmp|cwrt|cwst|chwrt|chwst|lchw', true],
+  ['diffPressure', 'Differential Pressure', 'differential pressure|diff pressure|differential', true],
+  ['diffPressureAbbr', 'Differential Pressure', 'dp', false],
+  ['velPressure', 'Velocity Pressure', 'velocity pressure', true],
+  ['velPressureAbbr', 'Velocity Pressure', 'oavp|vp', false],
+  ['staticPressure', 'Static Pressure', 'static pressure|static|sdp', true],
+  ['pressure', 'Pressure', 'pressure|press|psig|psi', true],
+  ['airflow', 'Airflow', 'airflow|cfm|fpm', true],
+  ['flow', 'Flow', 'flow|gpm', true],
+  ['current', 'Current (Amps)', 'amps|amp|amperage|fla', true],
+  ['voltage', 'Voltage', 'voltage|volts|volt', true],
+  ['power', 'Power / Energy', 'power|demand', false],
+  ['speed', 'Frequency / Speed', 'frequency|freq|rpm|hz|speed', false],
+  ['unitsFiring', 'Units Firing', 'units firing', true],
+  ['firingRate', 'Firing Rate', 'firing rate|fire rate|firing', true],
+  ['flameStrength', 'Flame Strength', 'flame strength', true],
+  ['oxygen', 'Oxygen (combustion)', 'oxygen', true],
+  ['level', 'Level', 'level', false],
+  ['position', 'Position', 'position|stroke', false],
+  ['outputGauge', 'Output Gauge', 'output gauge|gauge', false],
+  ['output', 'Output', 'output|outputs', false],
+  ['capacity', 'Capacity / Load', 'capacity|load|tonnage|tons|efficiency|percent|pct', false],
+  ['time', 'Time / Count', 'hours|hour|runtime|time|timer|days|starts|cycles|count|number', false],
+  ['code', 'Code', 'code', false],
+];
+var _EM_FB_FLAG_WORDS = 'alarm|alarms|fault|faults|faulted|failure|failures|fail|failed|error|errors|trip|tripped|warning|warnings|alert|lockout|overload|exceeded|offline|loss|lost|invalid|problem|emergency|open circuit|not communicating|not under manager control|cannot|overflow|cutoff|cutofff|over|under';
+var _EM_FB_LIMIT_WORDS = 'high|low';
+var _EM_FB_COMMAND_WORDS = 'command|cmd|commands|request|requests|enable|enabled|force|allow|call for|calibrate|latch|reference';
+var _EM_FB_SETPOINT_WORDS = 'htsp|clsp|htgsp|clgsp|sp|setpoint|set point|target|limit|lmt|min|max|minimum|maximum|offset|adjust|trim|reset|restart';
+var _EM_FB_STATUS_WORDS = 'status|state|feedback|proof|running|run|on|off|open|closed|opened|active|activated|available|availability|occupied|vacant|override|button|lead|lag|contacts|switch|relay|hoa|stage|step|limited|mode|message|ready|bypass|cleaning|defrost|exercise|locked out|isolation|stop|online|unavailable';
+var _EM_FB_SELECT_WORDS = 'selection|select';
+var _EM_FB_SPARE_WORDS = 'spare|spares|unused|reserved|future';
+function _emFbNear(a, b) {
+  if (a === b) return true;
+  var la = a.length,
+    lb = b.length;
+  if (Math.abs(la - lb) > 1) return false;
+  var i;
+  if (la === lb) {
+    var diff = [];
+    for (i = 0; i < la; i++) if (a.charAt(i) !== b.charAt(i)) diff.push(i);
+    if (diff.length === 1) return true;
+    return diff.length === 2 && diff[1] === diff[0] + 1 && a.charAt(diff[0]) === b.charAt(diff[1]) && a.charAt(diff[1]) === b.charAt(diff[0]);
+  }
+  var shortS = la < lb ? a : b,
+    longS = la < lb ? b : a;
+  for (i = 0; i < longS.length; i++) if (longS.slice(0, i) + longS.slice(i + 1) === shortS) return true;
+  return false;
+}
+// The words of a name: lower case, camel case split, units kept whole (kVARh), BACnet object suffix and trailing numbers removed, typos of key words repaired.
+function emFbWords(rawName) {
+  var s = String(rawName || '')
+    .replace(/\b(k|M)(VARh|VAh|VAR|VA|Wh|W)\b/g, function (m) {
+      return m.toLowerCase();
+    })
+    .replace(/([a-z])([A-Z])/g, '$1 $2')
+    .replace(/([A-Z]{2,})([A-Z][a-z])/g, '$1 $2')
+    .toLowerCase()
+    .replace(/[^a-z0-9%]+/g, ' ')
+    .trim();
+  if (!s) return '';
+  var tokens = s.split(' ');
+  while (tokens.length > 1 && /^(?:\d+|ani|ano|bni|bno|av|bv|ai|ao|bi|bo|msv|mv)$/.test(tokens[tokens.length - 1])) tokens.pop();
+  tokens = tokens.map(function (tok) {
+    if (tok.length < 6 || /\d/.test(tok)) return tok;
+    for (var i = 0; i < _EM_FB_TYPO_WORDS.length; i++) if (_emFbNear(tok, _EM_FB_TYPO_WORDS[i])) return _EM_FB_TYPO_WORDS[i];
+    return tok;
+  });
+  return ' ' + tokens.join(' ') + ' ';
+}
+function _emFbHas(words, alt) {
+  return new RegExp(' (?:' + alt + ') ').test(words);
+}
+// True when the name names a subject (a medium, an object or a quantity): the older rules use it so a name with no subject is not typed.
+function emFbHasSubject(rawName) {
+  var words = emFbWords(rawName);
+  // An equipment tag (letters then digits, joined: CUH-18, EF1, SP01, HWP-1) is a subject too.
+  if (/(?:^|[^A-Za-z])[A-Za-z]{1,5}-?[0-9]{1,3}[A-Za-z]?(?:[^A-Za-z0-9]|$)/.test(String(rawName))) return true;
+  return !!(words && (_emFbPick(words, _EM_FB_MEDIA) || _emFbPick(words, _EM_FB_OBJECTS) || _emFbPick(words, _EM_FB_QUANTITIES)));
+}
+function _emFbPick(words, list) {
+  for (var i = 0; i < list.length; i++) if (_emFbHas(words, list[i][2])) return list[i];
+  return null;
+}
+var _EM_FB_QUALIFIERS = [
+  ['primary', 'Primary'],
+  ['secondary', 'Secondary'],
+  ['supply', 'Supply'],
+  ['return', 'Return'],
+  ['discharge', 'Discharge'],
+  ['exhaust', 'Exhaust'],
+  ['inlet', 'Inlet'],
+  ['outlet', 'Outlet'],
+  ['entering', 'Entering'],
+  ['leaving', 'Leaving'],
+  ['saturated', 'Saturated'],
+  ['condensing', 'Condensing'],
+  ['forecast', 'Forecast'],
+  ['unoccupied', 'Unoccupied'],
+  ['occupied', 'Occupied'],
+];
+function emFallbackPointType(rawName, equipCategory, sampleValue) {
+  var words = emFbWords(rawName);
+  if (!words) return null;
+  var reviewed = emReviewedPointType(words, equipCategory);
+  if (reviewed) return reviewed;
+  var has = function (alt) {
+    return _emFbHas(words, alt);
+  };
+  if (has(_EM_FB_SPARE_WORDS)) return { key: 'rule_spare', label: 'Spare / Unassigned', role: 'spare' };
+  var valueText = sampleValue === undefined || sampleValue === null ? '' : String(sampleValue).trim();
+  var valueKind = valueText === '' ? '' : /^[-+]?\d/.test(valueText) ? 'num' : 'state';
+  var waterRow = _EM_FB_WATER_ROWS[equipCategory] || '';
+  // Zone boxes: a bare "Adjustment" is the zone setpoint adjust (decided by the row, not by a name list).
+  if (_EM_FB_ZONE_BOX_ROWS[equipCategory] && words === ' adjustment ') return { key: 'rule_setpoint_zone_adjust', label: 'Zone Setpoint Adjust', role: 'setpoint' };
+  words = words.replace(/ energy recovery /, ' energyrecovery ');
+  var medium = _emFbPick(words, _EM_FB_MEDIA);
+  // A compressor of a unit that is not a chiller (a VRF outdoor unit) is the compressor, not a chiller.
+  if (medium && medium[0] === 'chiller' && has('compressor|compressors') && !has('chiller|chillers|evaporator|evap|ch 1|ch 2|ch 3|ch 4')) medium = ['compressor', 'Compressor', ''];
+  // A compressor circuit (B1, B2) is not a boiler.
+  if (medium && medium[0] === 'boiler' && has('compressor|compressors|circuit') && !has('boiler|boilers|blr|burner|flue')) medium = ['compressor', 'Compressor', ''];
+  // A ZS sensor (zone sensor model) reports the zone temperature.
+  var zoneSensor = has('zs plus|zs standard');
+  var object = _emFbPick(words, _EM_FB_OBJECTS);
+  var quantity = _emFbPick(words, _EM_FB_QUANTITIES);
+  var tagged = /^ (sa|ra)[0-9]{3,4} /.exec(words);
+  if (tagged && !medium) {
+    medium = tagged[1] === 'sa' ? ['supplyAir', 'Supply Air', ''] : ['returnAir', 'Return Air', ''];
+    object = ['damper', 'Damper', '', false];
+  }
+  // "current" is a quantity of amps only as the last word of the name ("Phase A Current"), never "Current Fan Frequency".
+  if (!quantity && / current (?:limit |lmt )?$/.test(words)) quantity = ['current', 'Current (Amps)', '', true];
+  // "Call for Humidity" is a call (command) to the humidifier, not a humidity reading.
+  if (has('call for humidity')) quantity = null;
+  if (has('phase rotation')) quantity = null;
+  if (!quantity && zoneSensor) quantity = ['temperature', 'Temperature', '', true];
+  // On a meter row the electrical phase is the meter's phase.
+  if (equipCategory === 'meter' && medium && medium[0] === 'power') medium = ['meter', 'Meter', ''];
+  var qualifiers = [];
+  for (var qi = 0; qi < _EM_FB_QUALIFIERS.length; qi++) if (has(_EM_FB_QUALIFIERS[qi][0]) && !(medium && medium[1].indexOf(_EM_FB_QUALIFIERS[qi][1]) !== -1)) qualifiers.push(_EM_FB_QUALIFIERS[qi][1]);
+  var flowDirection = has('supply') || has('return') || has('discharge');
+  var airMedium = medium && /^(?:supplyAir|returnAir|mixedAir|outsideAir|exhaustAir|zone|plenum)$/.test(medium[0]);
+  var waterQuantity = quantity && /^(?:temperature|flow|pressure|diffPressure)$/.test(quantity[0]);
+  var water = false;
+  // The row decides the MEDIUM: on a water row a bare supply / return / discharge is water, not air.
+  if (waterQuantity && waterRow && !airMedium) {
+    if (medium && medium[0] === 'meter') {
+      object = ['meterObj', 'Meter', '', false];
+      medium = null;
+    }
+    if (equipCategory === 'chwp' && has('discharge') && !medium) {
+      medium = ['chiller', 'Compressor', ''];
+    } else if ((flowDirection || !medium) && !(medium && medium[0] === 'refrigerant') && !has('refrigerant|saturated|suction|superheat|subcool')) {
+      water = true;
+      if (!medium && waterRow !== 'Water') medium = [waterRow === 'Hot Water' ? 'hotWater' : waterRow === 'Chilled Water' ? 'chilledWater' : 'condenserWater', waterRow, ''];
+    }
+  }
+  // Condenser or evaporator pressure on a packaged unit (not a chiller or tower row) is the refrigerant circuit, not condenser water.
+  if (!waterRow && quantity && /^(?:pressure|temperature)$/.test(quantity[0]) && (has('condenser') || has('evaporator')) && !has('condenser water') && !has('chiller|chillers')) medium = ['refrigerant', 'Refrigerant', ''];
+  if (equipCategory === 'chwp' || waterRow) { /* chiller rows keep their own medium words */ }
+  var rowAnchor = false;
+  // A meter or power row gives the medium of an electrical quantity only.
+  if (!medium && quantity && (/^(?:reactiveEnergy|energy|reactivePower|apparentPower|realPower|power|current|voltage)$/.test(quantity[0]) || (quantity[0] === 'speed' && has('frequency|freq|hz'))) && (equipCategory === 'meter' || equipCategory === 'power')) {
+    medium = equipCategory === 'meter' ? ['meter', 'Meter', ''] : ['power', 'Power Equipment', ''];
+    rowAnchor = true;
+  }
+  if (quantity && quantity[0] === 'time' && object && /^(?:contacts|switch)$/.test(object[0])) quantity = null;
+  var strong = !!(quantity && quantity[3]);
+  // An equipment tag (HWP-1, EF2) names the thing the weak quantity belongs to.
+  var tagSubject = !!quantity && /(?:^|[^A-Za-z])[A-Za-z]{2,5}-?[0-9]{1,3}[A-Za-z]?(?:[^A-Za-z0-9]|$)/.test(String(rawName));
+  if (!strong && !medium && !object && !tagSubject) return null; // no evidence
+  var flagWord = has(_EM_FB_FLAG_WORDS);
+  // "Emergency Power Status" names an emergency power system, not an alarm.
+  if (flagWord && has('emergency') && !has(_EM_FB_FLAG_WORDS.replace('|emergency|', '|')) && has('status|state')) flagWord = false;
+  var limitWord = has(_EM_FB_LIMIT_WORDS);
+  var commandWord = has(_EM_FB_COMMAND_WORDS);
+  var setpointWord = has(_EM_FB_SETPOINT_WORDS) && !(quantity && /^(?:power|energy|realPower)$/.test(quantity[0]) && has('max|min|maximum|minimum'));
+  var strongStatus = has('status|state|feedback|proof|running|limited');
+  var statusWord = has(_EM_FB_STATUS_WORDS) || / run time /.test(words);
+  var mismatch = / (?:enabled|disabled|opened|open|closed|close) status is /.test(words) || / not (?:at )?commanded /.test(words);
+  var anyThing = !!(medium || object || quantity);
+  var role = '';
+  // A forecast value is a reading, never an alarm limit.
+  var forecastReading = has('forecast') && quantity && valueKind === 'num';
+  var roleLabel = '';
+  if (forecastReading) {
+    role = 'reading';
+  } else if (mismatch || (flagWord && !has('code'))) {
+    role = 'flag';
+    roleLabel = 'Alarm / Fault Flag';
+  } else if (limitWord && quantity && quantity[0] === 'speed') {
+    // High Speed / Low Speed of a fan is a speed setting, not an alarm limit.
+    if (valueKind === 'state' && /^(?:normal|off|on|active|inactive|alarm)/i.test(valueText)) {
+      role = 'flag';
+      roleLabel = 'Alarm / Fault Flag';
+    } else if (valueKind === 'state' || (valueKind === '' && !(object && object[0] === 'fan'))) {
+      role = valueKind === 'state' ? 'status' : 'flag';
+      roleLabel = valueKind === 'state' ? 'Status / State' : 'Alarm / Fault Flag';
+    } else {
+      role = 'setpoint';
+      roleLabel = 'Setpoint / Limit';
+    }
+  } else if (limitWord && anyThing && !has('enable|enabled|command|cmd')) {
+    if (valueKind === 'num') {
+      if (words === ' high pressure ' || words === ' low pressure ') role = 'reading';
+      else if (/^ (?:high|low) /.test(words)) {
+        role = 'limit';
+        roleLabel = 'Alarm Limit';
+      } else {
+        role = 'setpoint';
+        roleLabel = 'Setpoint / Limit';
+      }
+    } else {
+      role = 'flag';
+      roleLabel = 'Alarm / Fault Flag';
+    }
+  } else if (has('code') && anyThing) {
+    role = 'code';
+    roleLabel = flagWord ? 'Alarm / Fault Code' : 'Status Code';
+  } else if (has(_EM_FB_SELECT_WORDS) && anyThing) {
+    role = 'select';
+    roleLabel = 'Selection';
+  } else if (has('command|cmd|commands|request|requests') && anyThing) {
+    role = 'command';
+    roleLabel = 'Command / Request';
+  } else if (commandWord && !statusWord && anyThing) {
+    role = 'command';
+    roleLabel = 'Command / Request';
+  } else if (setpointWord && anyThing && !has('limited')) {
+    role = valueKind === 'state' ? 'status' : 'setpoint';
+    roleLabel = valueKind === 'state' ? 'Status / State' : 'Setpoint / Limit';
+  } else if (statusWord && anyThing && (strongStatus || !(quantity && quantity[3])) && !(valueKind === 'num' && quantity && !strongStatus)) {
+    role = 'status';
+    roleLabel = 'Status / State';
+  } else if (quantity) {
+    role = 'reading';
+    if (valueKind === 'state' && !/^(?:rotation|setpointAdjust)$/.test(quantity[0])) {
+      role = 'status';
+      roleLabel = 'Status / State';
+    }
+  }
+  if (role === 'command' && has('enable|enabled') && !has('command|cmd|commands|request|requests')) roleLabel = 'Enable Command';
+  if (!role && tagged) {
+    role = 'status';
+    roleLabel = 'Status / State';
+  }
+  if (!role) return null;
+  // A medium or object alone, with no quantity and no role word, is no evidence of a type.
+  if (role === 'reading' && !quantity) return null;
+  if (quantity && /^(?:rotation|setpointAdjust)$/.test(quantity[0])) roleLabel = '';
+  if (role === 'code' && quantity && quantity[0] === 'code') quantity = null;
+  var parts = [];
+  if (medium) parts.push(medium[1]);
+  qualifiers.forEach(function (q) {
+    parts.push(q);
+  });
+  if (water && !(medium && /Water$/.test(medium[1]))) parts.push('Water');
+  var sensorLast = object && object[0] === 'sensor' && quantity;
+  if (object && !sensorLast && !(medium && medium[1].slice(-object[1].length) === object[1])) parts.push(object[1]);
+  // A status of a power system is not a power reading: "Emergency Power Status" is "Power Equipment Status / State".
+  if (quantity && !(role === 'status' && quantity[0] === 'power' && medium)) parts.push(quantity[1]);
+  if (sensorLast) parts.push(object[1]);
+  if (roleLabel) parts.push(roleLabel);
+  var seen = {};
+  parts = parts.filter(function (p) {
+    if (seen[p]) return false;
+    seen[p] = true;
+    return true;
+  });
+  var key = 'rule_' + role + '_' + [medium ? medium[0] : '', object ? object[0] : '', water ? 'water' : '', quantity ? quantity[0] : ''].filter(Boolean).join('_');
+  return { key: key.replace(/_$/, ''), label: parts.join(' '), role: role };
+}
+
+/* Reviewed point types (2026-12-08, item de0d49e5): names the word rules cannot type from the name alone. A person read each name with its row type and sample value and chose its type.
+   Key = the words of the name without digits + '|' + the row type ('*' = every row type). The word rules never read this list for a name they can type themselves; this list is read FIRST so a reviewed type is never overridden. */
+var EM_REVIEWED_POINT_TYPES = {
+  'abb vfd in hand|*': 'In Hand Status / State',
+  'accumulated reset|*': 'Accumulated Reset Status / State',
+  'active cycling code|*': 'Safety Code Status Code',
+  'active safety code|*': 'Safety Code Status Code',
+  'adjacent zone heating percentage|*': 'Adjacent Zone Heating Percentage',
+  'adjustment|*': 'Zone Setpoint Adjust',
+  'adult collection|*': 'Lighting Zone Status / State',
+  'ahu cd air request|*': 'Air Request',
+  'ahu hd air request|*': 'Air Request',
+  'ahu low limit run|*': 'Low Limit Run Status / State',
+  'ahu relief damper|*': 'Relief Damper Position',
+  'ahu ventilation request|*': 'Air Request',
+  'air source status|*': 'Air Source Status',
+  'ani ov time|*': 'Override Timer Status / State',
+  'ani sp adj|*': 'Zone Setpoint Adjust',
+  'annual test warning|*': 'Power Equipment Alarm / Fault Flag',
+  'annunciator hold|*': 'Boiler Annunciator Hold Status / State',
+  'anti recycle time|*': 'Chiller Anti-Recycle Time',
+  'area a dp psi x|*': 'Differential Pressure',
+  'area c dp psi x|*': 'Differential Pressure',
+  'area e dp psi x|*': 'Differential Pressure',
+  'as minimum|*': 'Air Source Minimum Setpoint / Limit',
+  'associated equipment request|*': 'Associated Equipment Status / State',
+  'associated equipment|*': 'Associated Equipment Status / State',
+  'asu c dp|*': 'Differential Pressure',
+  'asu h dp|*': 'Differential Pressure',
+  'automatic start stop state|*': 'Power Equipment Status / State',
+  'available capacity|*': 'Chiller Capacity / Load',
+  'back|*': 'Lighting Zone Status / State',
+  'baseboard heater|*': 'Heating Status / State',
+  'bay door contact|*': 'Bay Door Contact Status / State',
+  'becoming jc|*': 'Lighting Zone Status / State',
+  'bldg relief damper control input|*': 'Relief Damper Position',
+  'bldg relief damper control|*': 'Relief Damper Position',
+  'blinds output|*': 'Blinds Output',
+  'boiler air pressure switch|*': 'Boiler Air Pressure Switch Status / State',
+  'boiler inlet sensor|*': 'Boiler Inlet Water Temperature',
+  'boiler outlet sensor|*': 'Boiler Outlet Water Temperature',
+  'boiler system master address|*': 'Boiler System Master Address',
+  'boiler valid test point|*': 'Boiler Valid Test Point',
+  'boiler valve control|*': 'Boiler Valve Command / Request',
+  'booster on off state|*': 'Booster On/Off Status / State',
+  'bowling west|*': 'Lighting Zone Status / State',
+  'bsdp x|*': 'Building Static Pressure',
+  'bsdp|*': 'Building Static Pressure',
+  'btu calculation|*': 'Boiler BTU Calculation',
+  'building relief damper|*': 'Relief Damper Position',
+  'building static pid|*': 'Building Static Pressure PID Output',
+  'bypass ready to run|*': 'Bypass Ready To Run Status / State',
+  'bypass run enabled|*': 'Enable / Disable Control',
+  'calibrate|*': 'Calibrate Command / Request',
+  'cans|*': 'Lighting Zone Status / State',
+  'capacity limited|*': 'Chiller Capacity Limited Status / State',
+  'capacity limit|*': 'Chiller Capacity Limited Status / State',
+  'capacity|*': 'Chiller Capacity / Load',
+  'cascade current power|*': 'Boiler Cascade Power / Energy',
+  'cascade total power|*': 'Boiler Cascade Power / Energy',
+  'cd air source minimum|*': 'Air Source Minimum Setpoint / Limit',
+  'cd core purge|*': 'Core Purge Damper Status / State',
+  'ch evaporator valve|*': 'Evaporator Valve Status / State',
+  'chemical treatment pump|*': 'Chemical Treatment Pump Status / State',
+  'chilled liq pump|*': 'Chilled Water Pump Status / State',
+  'chilled water iso valve|*': 'Chilled Water Isolation Valve Status / State',
+  'chiller ref shutdown|*': 'Refrigerant Shutdown Status / State',
+  'chiller room ventilation|*': 'Chiller Room Ventilation Status / State',
+  'chlr emerg stop|*': 'Chiller Emergency Stop Status / State',
+  'chwp b power|*': 'Chilled Water Pump Power',
+  'chwp b vfd %|*': 'Pump VFD Speed (percent)',
+  'chwp b vfd%|*': 'Pump VFD Speed (percent)',
+  'chwp vfd %|*': 'Pump VFD Speed (percent)',
+  'circuit a liquid line solenoid|*': 'Refrigerant Solenoid Status / State',
+  'circuit a run hours|*': 'Compressor Circuit Run Hours',
+  'circuit a solenoid valve|*': 'Refrigerant Solenoid Status / State',
+  'circuit a starts|*': 'Compressor Circuit Starts',
+  'circuit b liquid line solenoid|*': 'Refrigerant Solenoid Status / State',
+  'circuit b run hours|*': 'Compressor Circuit Run Hours',
+  'circuit b solenoid valve|*': 'Refrigerant Solenoid Status / State',
+  'circuit b starts|*': 'Compressor Circuit Starts',
+  'cleaning schedule|*': 'Cleaning Schedule Status / State',
+  'common warning|*': 'Power Equipment Alarm / Fault Flag',
+  'communication failed|*': 'Communication Alarm / Fault Flag',
+  'communication lost|*': 'Communication Alarm / Fault Flag',
+  'comm|*': 'Communication Status / State',
+  'computers|*': 'Lighting Zone Status / State',
+  'condensate pan overflow|*': 'Condensate Pan Overflow Alarm / Fault Flag',
+  'condenser makeup water valve|*': 'Condenser Water Valve Status / State',
+  'condenser water bd valve|*': 'Condenser Water Valve Status / State',
+  'condenser water iso valve|*': 'Condenser Water Isolation Valve Status / State',
+  'condensing unit control method|*': 'Condensing Unit Control Method',
+  'condensing unit percent total capacity|*': 'Condensing Unit Capacity',
+  'condensing unit total capacity|*': 'Condensing Unit Capacity',
+  'control loop output|*': 'Local Control Output',
+  'control method|*': 'Control Method',
+  'control mode|*': 'Control Mode',
+  'control|*': 'Control Status / State',
+  'cooldown duration remaining|*': 'Power Equipment Cooldown Time',
+  'cooling air source supply|*': 'Air Source Supply Temperature',
+  'cooling damper|*': 'Cooling Damper Position',
+  'cooling source mode|*': 'Air Handling Unit Source Mode / Variable Volume Terminal Signal',
+  'cooling tower fan reverse|*': 'Cooling Tower Fan Reverse Status / State',
+  'cooling tower fan safety circuit|*': 'Cooling Tower Fan Safety Circuit Alarm / Fault Flag',
+  'cooling valve capacity gpm|*': 'Cooling Valve Capacity (GPM)',
+  'cooling valve close|*': 'Cooling Valve Closed Status / State',
+  'cooling valve|*': 'Cooling Valve Position',
+  'cooling|*': 'Cooling Status / State',
+  'cp damper|*': 'Damper Position',
+  'cp low limit run|*': 'Low Limit Run Status / State',
+  'cpu utilization|*': 'Controller CPU Utilization',
+  'cross tie damper md|*': 'Cross-Tie Damper Status / State',
+  'cross tie damper|*': 'Cross-Tie Damper Status / State',
+  'csld rate increase warning|*': 'Power Equipment Alarm / Fault Flag',
+  'ct power|*': 'Cooling Tower Power',
+  'ct vfd%|*': 'Pump VFD Speed (percent)',
+  'cu stage|*': 'Condensing Unit Stage Status / State',
+  'current average|*': 'Phase Current (Amps)',
+  'current a|*': 'Phase Current (Amps)',
+  'current b|*': 'Phase Current (Amps)',
+  'current c|*': 'Phase Current (Amps)',
+  'current limit sp|*': 'Chiller Current Limit Setpoint',
+  'cw dp|*': 'Condenser Water Differential Pressure',
+  'cwco enabled|*': 'Enable / Disable Control',
+  'cwp vfd %|*': 'Pump VFD Speed (percent)',
+  'cycle code|*': 'Safety Code Status Code',
+  'cycling shutdown code|*': 'Safety Code Status Code',
+  'damper control|*': 'Damper Position',
+  'danfoss vfd in hand|*': 'In Hand Status / State',
+  'data|*': 'Data Status / State',
+  'day of week|*': 'Day Of Week Setting',
+  'de ice mode enabled|*': 'Enable / Disable Control',
+  'dedicated occupancy sensor|*': 'Occupancy Sensor Status / State',
+  'default vvt|*': 'Zone VVT Status / State',
+  'delivery required warning|*': 'Power Equipment Alarm / Fault Flag',
+  'demand period begin month|*': 'Meter Demand Period Begin Month',
+  'demand|*': 'Meter Demand',
+  'demand|meter': 'Meter Demand',
+  'dhw sensor|*': 'Domestic Hot Water Temperature',
+  'doas control on|*': 'Control Status / State',
+  'doas exhaust air damper|*': 'Exhaust Air Damper Status / State',
+  'doas heat wheel enabled|*': 'Enable / Disable Control',
+  'doas system enabled|*': 'Enable / Disable Control',
+  'domestic dp control loop|*': 'Differential Pressure',
+  'dp ahu a|*': 'Differential Pressure',
+  'dp ahu b|*': 'Differential Pressure',
+  'dp ahu c|*': 'Differential Pressure',
+  'dp|*': 'Differential Pressure',
+  'drain selection|*': 'Drain Selection',
+  'dry contact|*': 'Dry Contact Status / State',
+  'e f enabled|*': 'Enable / Disable Control',
+  'e stop|*': 'Emergency Stop Status / State',
+  'eco mode operation state|*': 'Power Equipment Status / State',
+  'ecomomizer damper|*': 'Economizer Damper Status / State',
+  'economizer damper|*': 'Economizer Damper Position',
+  'economizer enabled|*': 'Enable / Disable Control',
+  'economizer minimum position|*': 'Economizer Minimum Position',
+  'economizer signal|*': 'Economizer Position',
+  'ef damper|*': 'Exhaust Fan Damper Position',
+  'ef in hand|*': 'In Hand Status / State',
+  'ela|*': 'Lighting Zone Status / State',
+  'elbc|*': 'Lighting Zone Status / State',
+  'electric heat|*': 'Heating Status / State',
+  'emer stop|*': 'Emergency Stop Status / State',
+  'emergency air distribution shutoff activated|*': 'Emergency Stop Alarm / Fault Flag',
+  'emergency gas cutofff activated|*': 'Emergency Stop Alarm / Fault Flag',
+  'emergency hvac stop|*': 'Emergency Stop Alarm / Fault Flag',
+  'emergency stop activated|*': 'Emergency Stop Status / State',
+  'emergency strobes|*': 'Emergency Strobes Status / State',
+  'emg stop|*': 'Emergency Stop Status / State',
+  'em|*': 'Lighting Zone Status / State',
+  'enabled|*': 'Enable / Disable Control',
+  'energy constant|*': 'Meter Power / Energy',
+  'energy rate kw|*': 'Meter Energy Rate (kW)',
+  'energy rate tons|*': 'Meter Cooling Rate (Tons)',
+  'energy total mode btu|*': 'Meter Energy Total',
+  'energy total mode k whr|*': 'Meter Energy Total',
+  'energy total mode ton hr|*': 'Meter Energy Total',
+  'eru network control|*': 'Energy Recovery Ventilator Network Control Status / State',
+  'eruvalvemax|*': 'Valve Max Setpoint / Limit',
+  'erv scr heat|*': 'ERV Heating Output (SCR)',
+  'exhaust air damper|*': 'Exhaust Damper Position',
+  'exhaust damper|*': 'Exhaust Damper Position',
+  'exterior photocell|*': 'Photocell Reading',
+  'floor drain|*': 'Leak Detection',
+  'freeze protection|*': 'Freeze Protection Status / State',
+  'freeze stat|*': 'Freeze Protection Status / State',
+  'gas meter|*': 'Gas Meter Reading',
+  'generic test event|*': 'Generic Test Point',
+  'genset state|*': 'Generator Status / State',
+  'hand auto control|*': 'Hand-Off-Auto Switch',
+  'hand|*': 'In Hand Status / State',
+  'ha|*': 'Lighting Zone Status / State',
+  'hba|*': 'Lighting Zone Status / State',
+  'hbb|*': 'Lighting Zone Status / State',
+  'hbc|*': 'Lighting Zone Status / State',
+  'hb|*': 'Lighting Zone Status / State',
+  'hd air source minimum|*': 'Air Source Minimum Setpoint / Limit',
+  'heat content|*': 'Meter Heat Content',
+  'heat exchanger clearing|*': 'Heat Exchanger Clearing Status / State',
+  'heat override|*': 'Heating Status / State',
+  'heat source mode|*': 'Air Handling Unit Source Mode / Variable Volume Terminal Signal',
+  'heat source shutting down|*': 'Heating Status / State',
+  'heat trace enabled|*': 'Enable / Disable Control',
+  'heating air source supply|*': 'Air Source Supply Temperature',
+  'heating scr|monitoring': 'ERV Heating Output (SCR)',
+  'heating valve close|*': 'Heating Valve Closed Status / State',
+  'heating valve|*': 'Heating Valve Position',
+  'heating|*': 'Heating Status / State',
+  'height|*': 'Height',
+  'high hydrogen gas level|*': 'High Hydrogen Gas Level Alarm / Fault Flag',
+  'high water warning|*': 'Power Equipment Alarm / Fault Flag',
+  'horn enabled|*': 'Enable / Disable Control',
+  'horn|*': 'Horn Command / Request',
+  'hot gas reheat|*': 'Heating Status / State',
+  'hp low limit run|*': 'Low Limit Run Status / State',
+  'hp mode|*': 'Heat Source Mode',
+  'hp safety|*': 'High Pressure Safety Status / State',
+  'hrm reconciliation warning|*': 'Power Equipment Alarm / Fault Flag',
+  'hru enabled|*': 'Enable / Disable Control',
+  'hum cal|*': 'Humidifier Calibration Status / State',
+  'hum lch|*': 'Humidifier Status / State',
+  'hx evaporator valve|*': 'Evaporator Valve Status / State',
+  'idle enabled|*': 'Enable / Disable Control',
+  'instant energy demand|*': 'Meter Instant Demand',
+  'intake damper|*': 'Intake Damper Position',
+  'intake dmpr eg|*': 'Intake Damper Status / State',
+  'intake dmprs eg|*': 'Intake Damper Status / State',
+  'iu communications error|*': 'Communication Alarm / Fault Flag',
+  'iu error code|*': 'Indoor Unit Error Code',
+  'laundry area|*': 'Zone Temperature',
+  'lead system|*': 'Chiller Lead System Status / State',
+  'leak test active|*': 'Power Equipment Alarm / Fault Flag',
+  'lennox error code|*': 'Lennox Error Code',
+  'lennox mode control|*': 'Lennox Mode Control',
+  'lennox occupancy control|*': 'Occupancy Status / State',
+  'light enabled|*': 'Enable / Disable Control',
+  'lights|*': 'Lighting Zone Status / State',
+  'linears|*': 'Lighting Zone Status / State',
+  'linear|*': 'Lighting Zone Status / State',
+  'living room area|*': 'Zone Temperature',
+  'load limit stage|*': 'Chiller Load Limit Stage',
+  'local override initiated|*': 'Local Override Status / State',
+  'local override|*': 'Local Override Status / State',
+  'loop dp|*': 'Differential Pressure',
+  'low limit safety auto reset|*': 'Low Limit Safety Alarm / Fault Flag',
+  'low limit safety man reset|*': 'Low Limit Safety Alarm / Fault Flag',
+  'lp safety|*': 'Low Pressure Safety Status / State',
+  'main eev pulse|*': 'Expansion Valve Pulse',
+  'main|*': 'Lighting Zone Status / State',
+  'makeup meter pulse|*': 'Makeup Water Meter Pulse',
+  'makeup unit enabled|*': 'Enable / Disable Control',
+  'manual melt time|*': 'Manual Melt Time Setting',
+  'mau enabled|*': 'Enable / Disable Control',
+  'mau kt filter|*': 'Filter Status / State',
+  'max melt days error|*': 'Snow Melt Maximum Days Alarm / Fault Flag',
+  'mech rm ahu request|*': 'Air Request',
+  'message|*': 'Message Status / State',
+  'meter input|*': 'Meter Input Reading',
+  'meter|*': 'Meter Power / Energy',
+  'metric|*': 'Metric Units Setting',
+  'minimum change|*': 'Lighting Minimum Change Setpoint / Limit',
+  'minimum dim level|*': 'Lighting Minimum Dim Level Setpoint / Limit',
+  'misc outputs|*': 'Lighting Misc Outputs',
+  'mission|*': 'Lighting Zone Status / State',
+  'mixing valve scale|*': 'Mixing Valve Status / State',
+  'mixing valve|*': 'Mixing Valve Position',
+  'mode|*': 'Mode Status / State',
+  'monitor caution|*': 'Monitor Caution Alarm / Fault Flag',
+  'monitor warning|*': 'Monitor Warning Alarm / Fault Flag',
+  'motion office|*': 'Occupancy Sensor Status / State',
+  'motion reception|*': 'Occupancy Sensor Status / State',
+  'mv critical active event|*': 'Controller Memory (MV Critical Event)',
+  'nbi enabled|*': 'Enable / Disable Control',
+  'net occupancy command|*': 'Occupancy Status / State',
+  'no csld idle time warning|*': 'Power Equipment Alarm / Fault Flag',
+  'oa intake damper|*': 'Outdoor Air Intake Damper Position',
+  'oad conditioned|*': 'Outdoor Air Damper Conditioned Signal',
+  'oavp x|*': 'Outside Air Velocity Pressure',
+  'occ sensor outputs|*': 'Occupancy Sensor Output Value',
+  'occupancy command|*': 'Occupancy Status / State',
+  'occupancy mode|*': 'Occupancy Mode Status / State',
+  'occupancy|*': 'Occupancy Status / State',
+  'occupied control mode|*': 'Occupied Control Mode',
+  'occupied|*': 'Occupancy Status / State',
+  'offices dorms split system|*': 'Occupancy Status / State',
+  'offline|*': 'Power Equipment Status / State',
+  'oil return solenoid|*': 'Oil Return Solenoid Status / State',
+  'onicon tons|*': 'Chilled Water Capacity / Load',
+  'online|*': 'Power Equipment Status / State',
+  'operating hours|*': 'Operating Hours Time / Count',
+  'operation code|*': 'Safety Code Status Code',
+  'operational code|*': 'Safety Code Status Code',
+  'operational occupancy|*': 'Occupancy Status / State',
+  'operation|*': 'Operation Status / State',
+  'output of uf|*': 'Output Frequency Alarm / Fault Flag',
+  'output speed rpm|*': 'Drive Output Speed (RPM)',
+  'output speed|*': 'Drive Output Speed',
+  'outside air intake louvre|*': 'Intake Damper Status / State',
+  'overide|fpb': 'Override Status / State',
+  'overide|vav': 'Override Status / State',
+  'override timer|*': 'Override Timer Status / State',
+  'override|*': 'Override Status / State',
+  'p today|*': 'Meter Power / Energy',
+  'p yesterday|*': 'Meter Power / Energy',
+  'part load ratio|*': 'Part Load Ratio',
+  'pathway|*': 'Lighting Zone Status / State',
+  'pendants|*': 'Lighting Zone Status / State',
+  'pendant|*': 'Lighting Zone Status / State',
+  'periodic test warning|*': 'Power Equipment Alarm / Fault Flag',
+  'pf sign a|*': 'Phase A Power Factor',
+  'pf sign b|*': 'Phase B Power Factor',
+  'pf sign c|*': 'Phase C Power Factor',
+  'pf sign total|*': 'Total Power Factor',
+  'pf sign|*': 'PF Sign',
+  'photocells|*': 'Photocell Reading',
+  'plant kwh yesterday gauge max|*': 'Plant Energy Yesterday Gauge Maximum (kWh)',
+  'plant running|*': 'Plant Running Status / State',
+  'point name|*': 'Spare / Unassigned',
+  'power|*': 'Electrical Power',
+  'power|controls': 'Drive Power (kW)',
+  'pressure request|*': 'Variable Volume Terminal Zone Coordination',
+  'primary air source cool request|*': 'Primary Air Source Cool Request',
+  'primary air source heat request|*': 'Primary Air Source Heat Request',
+  'radiant heat override button|*': 'Override / Enable Command',
+  'radiant heating enabled|*': 'Override / Enable Command',
+  'radiant panel enabled|*': 'Enable / Disable Control',
+  'ra|*': 'Return Air Damper Status / State',
+  'ready|*': 'Ready Status / State',
+  'ref monitor sdn|*': 'Refrigerant Shutdown Status / State',
+  'refrig leak detect|*': 'Refrigerant Leak Detection Status / State',
+  'reg lts|*': 'Lighting Zone Status / State',
+  'regular|*': 'Lighting Zone Status / State',
+  'relief enabled|*': 'Enable / Disable Control',
+  'remote control input|*': 'Remote Control Input',
+  'remote enabled disable|*': 'Enable / Disable Control',
+  'remote start stop input|*': 'Remote Control Input',
+  'remote start stop|*': 'Power Equipment Status / State',
+  'remote start|*': 'Remote Start Status / State',
+  'reponse time|*': 'Lighting Response Time Setpoint / Limit',
+  'reserve gas in use|*': 'Reserve Gas In Use Status / State',
+  'reset all alarms|*': 'Reset Command / Request',
+  'reset lockouts command|*': 'Reset Command / Request',
+  'reset lockouts|*': 'Reset Command / Request',
+  'response time|*': 'Lighting Response Time Setpoint / Limit',
+  'return over temperature|*': 'Return Air Over Temperature Alarm / Fault Flag',
+  'returning liquid temp|*': 'Return Liquid Temperature',
+  'round robin group active|*': 'Meter Round Robin Group Status / State',
+  'rsdp|*': 'Return Duct Static Pressure',
+  'run enabled|*': 'Enable / Disable Control',
+  'running mode|*': 'Mode Status / State',
+  'running|*': 'Running Status / State',
+  'run|*': 'Run Status / State',
+  's ev position|*': 'Expansion Valve Position',
+  's oper code|*': 'Safety Code Status Code',
+  'sa velocity pressure|*': 'Supply Air Velocity Pressure',
+  'safety code|*': 'Safety Code Status Code',
+  'sa|*': 'Supply Air Damper Status / State',
+  'schedule force|*': 'Schedule Object',
+  'schedule|*': 'Schedule Object',
+  'sconces|*': 'Lighting Zone Status / State',
+  'security system comm|*': 'Communication Status / State',
+  'security system output|*': 'Security System Status / State',
+  'setpoint cooling occupied setpoint|*': 'Zone Cooling Setpoint',
+  'setpoint cooling unoccupied setpoint|*': 'Unoccupied Cooling Setpoint',
+  'setpoint effective cooling setpoint|*': 'Effective Cooling Setpoint',
+  'setpoint effective heating setpoint|*': 'Effective Heating Setpoint',
+  'setpoint heating occupied setpoint|*': 'Zone Heating Setpoint',
+  'setpoint heating unoccupied setpoint|*': 'Unoccupied Heating Setpoint',
+  'setup data warning|*': 'Power Equipment Alarm / Fault Flag',
+  'sf ep damper|*': 'Damper Position',
+  'sf ep|*': 'Status / State',
+  'shutdown event active|*': 'Power Equipment Alarm / Fault Flag',
+  'siphon break active|*': 'Power Equipment Alarm / Fault Flag',
+  'slab water|*': 'Slab Water Status / State',
+  'slave zone cooling control loop|*': 'Slave Zone Cooling Control Loop',
+  'sleeping area|*': 'Zone Temperature',
+  'speed reference %|*': 'Drive Speed Reference (percent)',
+  'speed reference|*': 'Drive Speed Reference',
+  'ssdp|*': 'Supply Duct Static Pressure',
+  'state name|*': 'Message Status / State',
+  'state|*': 'Mode Status / State',
+  'storm enabled|*': 'Enable / Disable Control',
+  'strobe enabled|*': 'Enable / Disable Control',
+  'supply fan control signal|*': 'Supply Fan Speed Command',
+  'supply fan control|*': 'Supply Fan Enable Command',
+  'supply fan percentage|*': 'Supply Fan Percentage',
+  'sys operational code|*': 'Status Code',
+  'sys start status|*': 'Chiller Start Status',
+  'system demand|*': 'System Demand',
+  'system efficiency|*': 'System Efficiency',
+  'system enabled|*': 'Enable / Disable Control',
+  'system event count|*': 'System Event Count',
+  'system inlet sensor|*': 'System Water Temperature',
+  'system outlet sensor|*': 'System Water Temperature',
+  'system power|*': 'System Power (kW)',
+  'system pump|*': 'System Pump Status / State',
+  'system return|chwp': 'Chilled Water Return Temperature',
+  'system return|hwp': 'Hot Water Return Temperature',
+  'system return|other': 'Hot Water Return Temperature',
+  'system return|plumbing': 'Hot Water Return Temperature',
+  'system run|*': 'System Run Status / State',
+  'system shutdown epo|*': 'Power Equipment Alarm / Fault Flag',
+  'system shutdown output short|*': 'Power Equipment Alarm / Fault Flag',
+  'system starts|*': 'Compressor Circuit Starts',
+  'system status|*': 'Chiller Start Status',
+  'system supply|controls': 'System Supply Temperature',
+  'system supply|hwp': 'Hot Water Supply Temperature',
+  'system supply|other': 'Hot Water Supply Temperature',
+  'system supply|plumbing': 'Hot Water Supply Temperature',
+  'system warning table|*': 'Warning Table',
+  'sz damper|*': 'Supply Zone Damper Status / State',
+  'tc volume|*': 'Volume',
+  'teen collection|*': 'Lighting Zone Status / State',
+  'test analog read|*': 'Generic Test Point',
+  'test analog write|*': 'Generic Test Point',
+  'test operation chiller|*': 'Chiller Test Operation Setting',
+  'test|*': 'Generic Test Point',
+  'time guard|*': 'Time Guard Status / State',
+  'tonnage|*': 'Chiller Capacity / Load',
+  'total capacity|*': 'Chiller Capacity / Load',
+  'tower header drain valve|*': 'Condenser Water Valve Status / State',
+  'tower vfd %|*': 'Pump VFD Speed (percent)',
+  'transfer air damper|*': 'Transfer Air Damper Position',
+  'tube heaters enabled|*': 'Enable / Disable Control',
+  'unit bas enabled|*': 'Enable / Disable Control',
+  'unit control|*': 'Mode Status / State',
+  'unit enabled|*': 'Enable / Disable Control',
+  'unit lockout from cross tie|*': 'Enable / Disable Control',
+  'unit lockout selection|*': 'Unit Lockout Selection',
+  'unit not economizing when should|*': 'Unit Not Economizing Alarm / Fault Flag',
+  'unit occupancy|*': 'Occupancy Status / State',
+  'unit occupied|*': 'Occupancy Status / State',
+  'unit run time|*': 'Operating Hours Time / Count',
+  'unit service request|*': 'Unit Service Request Status / State',
+  'unit state|*': 'Mode Status / State',
+  'uv light enabled|*': 'Enable / Disable Control',
+  'valid test point|*': 'Generic Test / Valid Point',
+  'vav box drive open command|*': 'VAV Box Command',
+  'vav box open cmd from rtu|*': 'VAV Box Command',
+  'ventilation damper|*': 'Ventilation Damper Position',
+  'ventilation enabled|*': 'Enable / Disable Control',
+  'ventilation override|*': 'Ventilation Status / State',
+  'ventilation start|*': 'Ventilation Status / State',
+  'virtual zone override time|*': 'Virtual Zone Override Time',
+  'volume total mode gal|*': 'Meter Volume Total',
+  'volume|*': 'Volume',
+  'warm weather shutdown|*': 'Warm Weather Shutdown Temperature Setpoint',
+  'warning code|*': 'Safety Code Status Code',
+  'warning event active|*': 'Power Equipment Alarm / Fault Flag',
+  'water volume|*': 'Volume',
+  'water|*': 'Volume',
+  'weather service dry bulb sensor|*': 'Weather Service Dry Bulb',
+  'window input a|*': 'Window Input Status / State',
+  'window input b|*': 'Window Input Status / State',
+  'window input c|*': 'Window Input Status / State',
+  'wtr htr enabled|*': 'Enable / Disable Control',
+  'wwsd enabled|*': 'Enable / Disable Control',
+  'z di zum communications|*': 'Crestron Zone Communication Status / State',
+  'zone damper|*': 'Zone Damper Position',
+  'zone heating control loop|*': 'Slave Zone Heating Control Loop',
+};
+function emReviewedPointType(words, equipCategory) {
+  var key = String(words).replace(/[0-9]+/g, '').replace(/ +/g, ' ').trim();
+  var label = EM_REVIEWED_POINT_TYPES[key + '|' + equipCategory] || EM_REVIEWED_POINT_TYPES[key + '|*'];
+  if (!label) return null;
+  return { key: 'reviewed_' + label.toLowerCase().replace(/[^a-z0-9]+/g, '_'), label: label, role: 'reviewed' };
+}
+
 var _EM_FEEDBACK_NAME = /\b(fault(ed|s)?|alarm(s|ed)?|fail(ed|ure|ures|s)?|status|feedback|fdbk|diagnostics?|trip(ped)?|amps?|amperage|volts?|voltage|current|bypass\s+(initiated|active|mode))\b/i;
 
-function emNormalizePointInner(rawName, equipCategory) {
+// Generic bucket categories (2026-12-08, item de0d49e5): a name that only says alarm, status or setpoint. When the words of the name give a
+// specific type (for example "Supply Fan Status"), that type replaces the bucket.
+var _EM_GENERIC_BUCKET_KEYS = {
+  alarm: 1,
+  statusFeedback: 1,
+  setpointConfig: 1,
+  environmentalMonitoring: 1,
+  bmsConfig: 1,
+  scheduleOccupancy: 1,
+  energyTracking: 1,
+  electricalMonitoring: 1,
+  vfdSubObject: 1,
+  activeApplicationMode: 1,
+  chillerPlant: 1,
+  heatingCoolingCapacity: 1,
+  hwpSubObject: 1,
+  plumbing: 1,
+  bacnetComm: 1,
+  ahuDamperCtrl: 1,
+  ahuDXRefrig: 1,
+  fcuEquipment: 1,
+  dehumidification: 1,
+  fanSubObject: 1,
+  pumpSubObject: 1,
+  vrfSubObject: 1,
+  commandOutput: 1,
+  refrigerant: 1,
+  staticSafety: 1,
+  enableDisable: 1,
+  diagnosticPrefix: 1,
+  ervHeatRecovery: 1,
+  ahuMgrControl: 1,
+  ahuAirTempAlarm: 1,
+  coolingTowerClearingBypass: 1,
+  phaseDpAni: 1,
+  efElectrical: 1,
+  efControl: 1,
+  efSfSpeedCommand: 1,
+  inletOutletSensor: 1,
+  isolationCell: 1,
+  snowMelt: 1,
+  boosterPump: 1,
+  avgRmsFreqCurrent: 1,
+  ahuHumidifyMonitor: 1,
+};
+// Names a category must never take (the name says a different thing than the category reports). The next category or the words decide.
+var _EM_CAT_NAME_GUARDS = {
+  chillerStatus: /\bisolation\s+valve\b/i,
+  hwdp: /\bdp\s+status\b/i,
+  dsp: /\b(space|room|zone|building)\b/i,
+  freezeStat: /\b(rh|humidity)\b|\btrend\b/i,
+  fanStatus: /\bspeed\s+select(ion)?\b/i,
+  coolSP: /\bintegration\b/i,
+  zoneTempAlarm: /\bsupply\b/i,
+  crestronOccDi: /^(?!.*occ)/i,
+  heaterDoors: /^(?!.*\b(door|doors|occ|occupancy|interlock)\b)/i,
+  testValidationMode: /\b(airflow|percent|percentage)\b/i,
+  chillerLimited: /^(?!.*\blimited\b)/i,
+};
+// Rules written for one equipment type must not claim a point of an UNKNOWN equipment type when the name says another medium
+// (the unknown type tries every category). Key = category key; value = names that belong to another medium or object.
+var _EM_UNKNOWN_ROW_GUARDS = {
+  zoneDamper: /\b(economizer|exhaust|intake|ventilation|outside|outdoor|oa|relief|return|isolation|transfer|supply|bypass|fire|smoke|louvre|louver|cooling|heating)\b/i,
+  fanStatus: /air\s+source/i,
+  termFanEnable: /\b(cooling\s+tower|tower|relief|exhaust|return|condenser|supply)\b/i,
+  sat: /\b(condenser|chilled|chw|hot\s+water|hw|boiler|cw|water|glycol)\b/i,
+  discFlow: /flow\s+control/i,
+  vavScheduling: /^Local\s+Override/i,
+  hwPlantStatus: /heat\s*source/i,
+};
+// ── Name rules (2026-12-08, item de0d49e5, round 5) ──────────────────────────────────────────────────────────────────────────────
+// General word rules from the full review of every live (row, name) pair. Each rule reads the WORDS of the name (and the value kind), never one
+// whole name. A rule gives the type the words state; it replaces a category or an audit column that says another thing.
+// force: true = the rule also replaces an audit column (emMapPointToColumn returns null for the name, so the panel and the audit agree).
+function emRuleSubject(text) {
+  // The words of the name without digits, tag letters, control-object suffixes and write/read suffixes.
+  var cleaned = String(text || '')
+    .replace(/[_\-\/\\,;:()]+/g, ' ')
+    .replace(/\b(ani|ano|bni|bno|bv|av|msv|mv|write|read|raw value|value)\b/gi, ' ')
+    .replace(/[0-9]+/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+  return cleaned;
+}
+function emRuleTitle(text) {
+  return String(text || '')
+    .split(' ')
+    .map(function (w) {
+      if (!w) return w;
+      if (/^(vfd|co2|voc|uv|oa|ra|sa|ahu|rtu|dx|hvac|ups|bacnet|pid|mau|erv|cfm|gpm|kwh|kw|ei|abb|hoa|sf|rf|ef|ch|cw|hw|chw|hwp|dp|eev|eevs|ac|mcs|idu|odu|vrf)$/i.test(w)) return w.toUpperCase();
+      return w.charAt(0).toUpperCase() + w.slice(1).toLowerCase();
+    })
+    .join(' ');
+}
+function emRuleSpecific(subject, suffix, equipCategory, sampleValue) {
+  // Reuse the word engine for the object / medium wording ("Supply Fan" + "Alarm" gives "Supply Fan Alarm / Fault Flag").
+  var found = emFallbackPointType(subject + ' ' + suffix, equipCategory, sampleValue);
+  return found ? found.label : null;
+}
+var _EM_RULE_EXPAND = [
+  [/\boa\b/gi, 'Outside Air'],
+  [/\bra\b/gi, 'Return Air'],
+  [/\bsa\b/gi, 'Supply Air'],
+  [/\bdrv\b/gi, 'Drive'],
+  [/\bset point\b/gi, 'Setpoint'],
+];
+function emRuleExpand(text) {
+  var out = String(text || '');
+  _EM_RULE_EXPAND.forEach(function (pair) {
+    out = out.replace(pair[0], pair[1]);
+  });
+  return out;
+}
+var _EM_RULE_GAS = { 'carbon dioxide': 'CO2', co2: 'CO2', voc: 'VOC', 'carbon monoxide': 'Carbon Monoxide', co: 'CO' };
+function emNameRuleType(rawName, equipCategory, sampleValue) {
+  if (!rawName) return null;
+  var name = String(rawName).replace(/\s+/g, ' ').trim();
+  var low = name.toLowerCase();
+  var valueText = sampleValue === undefined || sampleValue === null ? '' : String(sampleValue).trim();
+  var numeric = /^[-+]?[0-9]/.test(valueText);
+  var isState = valueText !== '' && !numeric;
+  var hasValue = valueText !== '';
+  var result = null;
+  function give(label, force, valueDependent, soft) {
+    if (valueDependent && !hasValue) return null;
+    result = { key: 'rule5_' + String(label).toLowerCase().replace(/[^a-z0-9]+/g, '_'), label: label, force: !!force, valueDependent: !!valueDependent, soft: !!soft };
+    return result;
+  }
+  var m;
+  // A zone override timer is minutes remaining, not a temperature.
+  if (/override\s+time\s+remaining/.test(low)) return give('Zone Override Time Remaining', true);
+  // A keypad press / on is a keypad button, not a hand-off-auto switch or a pressure.
+  if (/\bkey\s*pad\b/.test(low)) return give('Keypad Button Status', true);
+  // Degree days are weather accumulations, not energy tracking.
+  m = /\b([ch])dd\b\s*(today|month|year)?/.exec(low);
+  if (m) return give((m[1] === 'c' ? 'Cooling' : 'Heating') + ' Degree Days' + (m[2] ? ' (' + m[2].charAt(0).toUpperCase() + m[2].slice(1) + ')' : ''), true);
+  // A bare "System Status" names no equipment: it is the system status (a chilled or hot water plant on its own row).
+  if (/^system\s+status$/.test(low)) {
+    if (equipCategory === 'hwp') return give('Hot Water System Status', true);
+    if (equipCategory === 'chwp') return null;
+    return give('System Status', true);
+  }
+  // Run time / run hours are hours, not energy.
+  m = /^(.*?)\b(run\s*time|runtime|run\s*hours?)\b(.*)$/.exec(low);
+  if (m && !/\b(exceeded|alarm|fault|reset|setpoint|limit|enable|command)\b/.test(low) && !/\b(hours?)\s+exceeded\b/.test(low)) {
+    var runSubject = emRuleTitle(emRuleExpand(emRuleSubject(m[1])));
+    if (/\bbypass\b/.test(low) && equipCategory === 'controls') runSubject = /^VFD/.test(runSubject) ? runSubject : 'VFD ' + runSubject;
+    return give((runSubject ? runSubject + ' ' : 'Equipment ') + 'Run Hours', true);
+  }
+  // A drive bypass (a VFD bypass contactor) is not a UPS bypass.
+  if (equipCategory === 'controls' && /\bbypass\b/.test(low)) {
+    if (/\bunderload\b/.test(low)) return give('VFD Bypass Underload Alarm / Fault Flag', true);
+    if (/\bnot communicating\b/.test(low)) return give('VFD Bypass Communication Alarm / Fault Flag', true);
+    if (/^(vfd )?bypass (mode|system start|valid test point)/.test(low) || /^bypass mode( text)?$/.test(low)) return give('VFD Bypass Mode / Status', true);
+    var bypassLabel = /\bvfd\b/.test(low) ? null : emRuleSpecific('VFD', name, equipCategory, sampleValue);
+    if (bypassLabel) return give(bypassLabel.replace(/^VFD /, 'VFD Bypass '), true);
+  }
+  // A filter reset is a command, not the filter status.
+  if (/\bfilter\b/.test(low) && /\breset\b/.test(low)) return give('Filter Reset Command', true);
+  // A "high / low carbon dioxide / co2 / voc / carbon monoxide level" flag is a gas alarm flag.
+  m = /^(high|low)\s+(carbon dioxide|co2|voc|carbon monoxide)(\s+level|\s+warning|\s+alarm)?$/.exec(low);
+  if (m && isState) return give(_EM_RULE_GAS[m[2]] + ' Alarm / Fault Flag', true, true);
+  m = /^high\s+(voc|co2)\s+level\s+warning$/.exec(low);
+  if (m && isState) return give(_EM_RULE_GAS[m[1]] + ' Alarm / Fault Flag', true, true);
+  if (/^high\s+zone\s+co2$/.test(low) && isState) return give('Zone CO2 Alarm / Fault Flag', true, true);
+  // Air source static is a static pressure.
+  m = /^air\s+source\s+(supply\s+)?static$/.exec(low);
+  if (m) return give('Air Source ' + (m[1] ? 'Supply ' : '') + 'Static Pressure', true);
+  // A PID loop: the name says input or output, never a setpoint.
+  m = /^(.*?)\s*(?:bacnet\s+)?pid(?:\s*\/\s*(input|pid\s*out(?:put)?|feedback))?$/.exec(low);
+  if (m && m[1] && numeric && !/\bsetpoint\b/.test(low)) {
+    var pidSubject = emRuleTitle(emRuleExpand(emRuleSubject(m[1])));
+    if (/static$/i.test(pidSubject)) pidSubject += ' Pressure';
+    var pidRole = m[2] ? (/input/.test(m[2]) ? 'Input' : /feedback/.test(m[2]) ? 'Feedback' : 'Output') : 'Output';
+    return give(pidSubject + ' PID ' + pidRole, true, true);
+  }
+  // A drive PID feedback is a feedback value, not a drive status.
+  if (/\bvfd\s+pid\s+feedback\b/.test(low)) return give('VFD PID Feedback', true);
+  // Fire and smoke alarms belong to fire / life safety.
+  if (/^(fire|smoke)\s+alarm(\s+activated)?$/.test(low) || /^smoke\s+alarm\s+shutdown\s+activated$/.test(low)) return give('Fire / Life Safety', true);
+  // Water flow of a valve in gallons per minute is a flow, not a valve position.
+  m = /^(.*?)\bvalve(?:\s+capacity)?\s+gpm$/.exec(low);
+  if (m) return give((emRuleTitle(emRuleExpand(emRuleSubject(m[1]))) || 'Equipment') + ' Valve Flow', true);
+  // A CFM source is a source selection.
+  m = /^(.*?)\bcfm\s+source$/.exec(low);
+  if (m) return give(emRuleTitle(emRuleExpand(emRuleSubject(m[1]))) + ' CFM Source Selection', true);
+  // Occupied zone setpoints on a fan or other row use the zone setpoint wording of every other row.
+  m = /^(?:setpoint\s*\/?\s*)?(cooling|heating)\s+occupied\s+setpoint$/.exec(low);
+  if (m && /^(ef|other|zone|monitoring)$/.test(equipCategory)) return give('Zone ' + (m[1] === 'cooling' ? 'Cooling' : 'Heating') + ' Setpoint', true);
+  // Lockout code: a number is a code; a flag is an alarm flag.
+  if (/\blockout\s+code\b/.test(low)) {
+    var codeSubject = emRuleTitle(emRuleExpand(emRuleSubject(low.replace(/\bactive\b/, '').replace(/\blockout\s+code\b.*/, ''))));
+    if (!codeSubject) codeSubject = equipCategory === 'hwp' ? 'Boiler' : 'Equipment';
+    if (numeric) return give(codeSubject + ' Lockout Code', true, true);
+    return give(codeSubject + ' Lockout Alarm / Fault Flag', true, true);
+  }
+  // A disabled / enabled mismatch flag ("RTU Disabled, Supply Fan Status Is On"): an alarm flag of the named equipment.
+  m = /^(?:rtu\s+|ahu\s+)?(?:enabled|disabled),\s*(.*?)\s+status\s+is\s+(?:on|off|open|closed)$/.exec(low) || /^(.*?)\s+(?:enabled|disabled),\s*(?:(.*?)\s+)?status\s+(?:is|are)\s+(?:on|off|open|closed)$/.exec(low);
+  if (m) {
+    var flagSubject = emRuleExpand(emRuleSubject(m[2] || m[1]).replace(/\buv lights\b/i, 'UV Light'));
+    var specific = emRuleSpecific(flagSubject, 'Alarm', equipCategory, 'Normal');
+    if (specific) return give(specific, true);
+    if (/\buv\s+light/.test(flagSubject.toLowerCase())) return give('UV Light Alarm / Fault Flag', true);
+  }
+  m = /^(.*?)\s+not\s+at\s+commanded\s+(speed|position)$/.exec(low);
+  if (m) {
+    var notSubject = emRuleExpand(emRuleSubject(m[1]));
+    var notLabel = emRuleSpecific(notSubject, 'Alarm', equipCategory, 'Normal');
+    if (notLabel) return give(notLabel.replace(/ Alarm \/ Fault Flag$/, '').replace(/ (Position|Frequency \/ Speed)$/, '') + (m[2] === 'speed' ? ' Speed ' : ' Position ') + 'Alarm / Fault Flag', true);
+  }
+  // A low limit run or a low limit safety is the freeze protection status of the unit (the audit type of the air handler rows).
+  if (/\blow\s+limit\s+(run|safety)\b/.test(low)) return give('Freeze Protection Status', false);
+  // A condenser system on an air handler is a refrigerant condensing unit, not condenser water.
+  if (/\bcondenser\s+system\b/.test(low) && /\b(error|alarm|fault)\b/.test(low) && /^(ahu|rtu|doas|fcu)$/.test(equipCategory)) return give('Condensing Unit System Alarm / Fault Flag', true, true);
+  // A DX heat status is a heating status.
+  if (/\bdx\s+heat/.test(low)) return give('DX Heating Status / State', true);
+  // A heat trace is its own object.
+  if (/\bheat\s+trace\b/.test(low) && equipCategory === 'plumbing') {
+    var traceTail = low.replace(/^.*?\bheat\s+trace\b\s*/, '');
+    var traceWords = emRuleTitle(emRuleSubject(traceTail)).replace(/ Ani$/, '');
+    if (/\balarm\b/.test(low) && isState) return give(('Heat Trace ' + traceWords.replace(/\s*Alarm$/i, '')).replace(/ +$/, '') + ' Alarm / Fault Flag', true, true);
+    if (/\bsetpoint\b/.test(low)) return give('Heat Trace Temperature Setpoint', true);
+    if (/\btemperature\b/.test(low)) return give('Heat Trace Temperature', true);
+  }
+  // A stair pressure is a stair pressurization static pressure.
+  if (/\bstair\b/.test(low) && /\bpressure\b/.test(low) && numeric) return give('Stair Pressurization Static Pressure', true, true);
+  // A conversion constant is a conversion constant.
+  if (/^conversion\s+constant$/.test(low)) return give('Conversion Constant', true);
+  // Local / remote is a mode.
+  m = /^(.*?)\blocal\s*\/\s*remote$/.exec(low);
+  if (m) return give((emRuleTitle(emRuleExpand(emRuleSubject(m[1]))) + ' Local/Remote Mode Status').trim(), true);
+  // Prohibit / permit is a prohibit status.
+  m = /^prohibit\s+(.*?)\s+change\s+feedback/.exec(low);
+  if (m) return give(emRuleTitle(m[1]) + ' Change Prohibit Status', true);
+  // A flow instantaneous demand with a volume per time unit is a flow.
+  if (/^instant\s+demand$/.test(low) && /(?:gal|l|cu\s*m|m3|ft3)[a-z]*\s*\/\s*(?:min|h|hr|s)\b/i.test(valueText)) return give('Instantaneous Flow', true, true);
+  // Photocell foot candles are a light level.
+  if (/\bphotocell\b/.test(low) && /\bfc\b/.test(low)) return give('Photocell Light Level', true);
+  // An enable of a named fan on a row that is not an air handler is that fan's enable command, not the row's own enable.
+  m = /^(supply|exhaust|return|relief)\s+fan\s+enable$/.exec(low);
+  if (m) return give(m[1].charAt(0).toUpperCase() + m[1].slice(1) + ' Fan Enable Command', false);
+  m = /^economizer\s+disabled\b/.exec(low);
+  if (m) return give('Economizer Disabled Status', true);
+  // A setpoint in volts is a setpoint signal.
+  m = /^(.*?)\bset\s*point$/.exec(low);
+  if (m && /\bv$/i.test(valueText) && /^[-+]?[0-9.]+\s*v$/i.test(valueText)) return give((emRuleTitle(emRuleExpand(emRuleSubject(m[1]))) + ' Setpoint Signal').trim(), true, true);
+  if (/^associated\s+zone\s+cfm$/.test(low)) return give('Associated Zone Airflow', true);
+  if (/\bco2\s+ratio\s+request\b/.test(low)) return give('CO2 Ratio Request', true);
+  if (/\bheat(ing)?\s+stage\b/.test(low) && !/\b(dx|compressor)\b/.test(low)) return give('Heating Stage Status / State', false);
+  if (/\bsynchroni[sz]ation\b/.test(low) && /\bflow\b/.test(low)) return give(emRuleTitle(emRuleExpand(emRuleSubject(low))), true);
+  m = /^(.*\bfilter)$/.exec(low);
+  if (m && numeric && /\./.test(valueText) && !/^[-+]?[0-9]+(\.0+)?$/.test(valueText.split(' ')[0])) return give(emRuleTitle(emRuleSubject(m[1])) + ' Differential Pressure', true, true);
+  if (/\brun\s+permissive\b/.test(low)) return give(emRuleTitle(emRuleExpand(emRuleSubject(low))), true);
+  m = /^(.*?)\s+in\s+hand\b/.exec(low);
+  if (m && !/\bhoa\b/.test(low)) return give(emRuleTitle(emRuleExpand(emRuleSubject(m[1]))) + ' Hand Mode Flag', true);
+  m = /^(.+\bvfd)\s+power$/.exec(low);
+  if (m) return give(emRuleTitle(emRuleExpand(emRuleSubject(m[1]))) + ' Power', true);
+  if (/^operation\s+mode(\s+(ani|bni|ano|bno|msv))?$/.test(low)) return give('Operation Mode Status', false);
+  m = /^remote\s+(cooling|heating)\s+set\s*point$/.exec(low);
+  if (m) return give('Remote ' + m[1].charAt(0).toUpperCase() + m[1].slice(1) + ' Setpoint', true);
+  if (/\bamps?\b|\bamperage\b/.test(low) && isState) {
+    var ampLabel = emFallbackPointType(name, equipCategory, sampleValue);
+    if (ampLabel && /Current/.test(ampLabel.label)) return give(ampLabel.label, true, true);
+  }
+  if (/\bstatic\s+control$/.test(low) && isState) return give('Duct Static Control Mode', true, true);
+  if (equipCategory === 'chwp' && /\bcondenser\s+flow\b/.test(low) && !/\b(heat exchanger|latched|request|failure)\b/.test(low)) return give(numeric ? 'Condenser Water Flow' : 'Condenser Water Flow Status', true, true);
+  if (/^chiller\s+run\b/.test(low) && !/\b(enable|command|output)\b/.test(low)) return give('Chiller Run Status / State', true);
+  m = /^nvo\s+(.*)$/.exec(low);
+  if (m) {
+    var nvoRest = emRuleExpand(emRuleSubject(m[1]));
+    var nvoLabel = emFallbackPointType(nvoRest, equipCategory, sampleValue);
+    return give(nvoLabel ? nvoLabel.label : emRuleTitle(nvoRest), true);
+  }
+  m = /^(heating|cooling)\s+(oat|outdoor air temperature|outside air temperature)\s+lockout/.exec(low);
+  if (m && numeric) return give(m[1].charAt(0).toUpperCase() + m[1].slice(1) + ' Outdoor Air Temperature Lockout Setpoint', true, true);
+  m = /^(.*?)\blockout$/.exec(low);
+  if (m && m[1] && isState && !/\b(oa|outdoor|outside|global|cooling|heating|temperature)\b/.test(low)) return give((emRuleTitle(emRuleExpand(emRuleSubject(m[1]))) + ' Lockout Alarm / Fault Flag').replace('  ', ' '), false, true);
+  if (/\bcfm$/.test(valueText.toLowerCase()) && /^air\s+flow/.test(low)) return give(/set\s*point/.test(low) ? 'Airflow Setpoint' : 'Airflow', true, true);
+  m = /^(cooling|heating|mechanical cooling|compressor)\s+lockout$/.exec(low);
+  if (m && isState) return give(emRuleTitle(m[1]) + ' Lockout Status', true, true);
+  if (/^(drive|vfd)\s+temperature$/.test(low)) return give('Drive Temperature', true);
+  // Lighting rows: a load, a group and a sensor of a lighting controller.
+  if (equipCategory === 'lighting') {
+    if (/^load\s*[0-9]+(-[0-9]+)?\s*(status|fb)$/.test(low)) return give('Lighting Load Status', true);
+    if (/^load\s*[0-9]+(-[0-9]+)?\s*cmd$/.test(low)) return give('Lighting Load Command', true);
+    if (/^(hlt load|high level trim)/.test(low)) return give('Lighting Load Level', true);
+    if (/^occ(upancy)?\s+sensor(\s*[0-9]+)?\s+status$/.test(low)) return give('Occupancy Sensor Status', true);
+    if (/^lighting\s+group\s+vacant$/.test(low)) return give('Lighting Group Vacant Status', true);
+    if (/\bcontrol\s+mode\b/.test(low) || /^unoccupied\s+control\s+mode$/.test(low)) return give('Lighting Control Mode', true);
+    if (/^light\s+enable$/.test(low)) return give('Lighting Enable Command', true);
+    if (/^flash-?warn$/.test(low)) return give('Lighting Flash-Warn Status', true);
+    if (/^(overall|site)\s+lighting\s+status$/.test(low)) return give('Lighting Load Level', true);
+  }
+  // A drive row (controls): every point of the row is a point of the drive.
+  if (equipCategory === 'controls' && !/\b(bypass|circuit|compressor|superheat|subcool|refrigerant|chiller)\b/.test(low) && !/^(vfd|drive|abb|danfoss)\b/.test(low)) {
+    var driveLabel = emRuleSpecific('VFD', name, equipCategory, sampleValue);
+    if (driveLabel) return give(driveLabel, false, false, true);
+  }
+  if (equipCategory === 'controls' && /^drive\s/.test(low) && !/\b(runtime|run time|run hours?)\b/.test(low)) {
+    var driveRest = name.replace(/^drive\s+/i, '');
+    var driveLabel2 = emRuleSpecific('VFD', driveRest, equipCategory, sampleValue);
+    if (driveLabel2) return give(driveLabel2, false, false, true);
+  }
+  // Heat / cool request and run-for counters of an air source.
+  m = /^(heat|cool)(?:ing)?\s+(request|run\s*for)(\s*[0-9]+)?$/.exec(low);
+  if (m) return give((m[1] === 'heat' ? 'Heating' : 'Cooling') + (m[2] === 'request' ? ' Request' : ' Run For'), false);
+  if (/^air\s+request(\s*[0-9]+)?$/.test(low)) return give('Air Request', false);
+  if (/^low\s+limit\s+trip$/.test(low)) return give('Low Limit Trip Alarm / Fault Flag', false);
+  m = /^(high|low)\s+(.*\bfilter.*)\s+pressure\s+drop$/.exec(low);
+  if (m && isState) return give('Filter Pressure Alarm / Fault Flag', false, true);
+  m = /^(emergency|normal)\s+power\s+on$/.exec(low);
+  if (m) return give(m[1].charAt(0).toUpperCase() + m[1].slice(1) + ' Power Status', false);
+  if (/^flow\s+control\s*\/\s*flow\s+input$/.test(low)) return give('Airflow Control Input', true);
+  if (/\b(gas|liquid)\s+pipe\s+temperature\b/.test(low)) return give('Refrigerant Pipe Temperature', false);
+  if (/\bexpansion\s+valve\s+position\b/.test(low)) return give('Refrigerant Expansion Valve Position', false);
+  if (/\bdaikin\b.*\b(alarm|malfunction)\b/.test(low)) return give('VRF Unit Alarm / Fault Flag', false, true);
+  m = /^(.*\bdamper)\s+enable$/.exec(low);
+  if (m) return give(emRuleTitle(emRuleExpand(emRuleSubject(m[1]))) + ' Enable Command', true);
+  m = /^z_(di|do|mo)_(.*)$/.exec(low);
+  if (equipCategory === 'lighting' && m) return give('Lighting Zone ' + emRuleTitle(emRuleSubject(m[2])) + (m[1] === 'di' ? ' Input' : m[1] === 'do' ? ' Output' : ' Mode'), true);
+  m = /^(exhaust|relief|return)\s+fan\b/.exec(low);
+  if (m && !/\bsupply\b/.test(low)) {
+    var fanLabel = emFallbackPointType(name, equipCategory, sampleValue);
+    if (fanLabel && !/Supply/.test(fanLabel.label)) return give(fanLabel.label, true, true);
+  }
+  m = /\b(subcool|subcooling|superheat)\b/.exec(low);
+  if (m && !/\b(alarm|fault|failure|trip|warning)\b/.test(low)) return give(m[1] === 'superheat' ? 'Refrigerant Superheat' + (/\btemp(erature)?\b/.test(low) ? ' Temperature' : '') : 'Refrigerant Subcooling' + (/\btemp(erature)?\b/.test(low) ? ' Temperature' : ''), false);
+  return null;
+}
+// ── end name rules ──
+
+// Forced point types (2026-12-08, item de0d49e5, second review): the name says one thing and an audit column or category says another.
+// The correct type wins over the audit column. Key = name words with digits removed + '|' + row type (or '*'). The name-to-column mapper
+// (emMapPointToColumn) returns null for these points, so the panel, the audit and the exports all give the one type.
+var EM_FORCED_POINT_TYPES = {
+  'air source zone airflow|ahu': 'Zone Airflow',
+  'air source zone airflow|rtu': 'Zone Airflow',
+  'cooling valve capacity gpm|*': 'Cooling Valve Flow',
+  'fan status|fpb': 'Terminal Fan Status',
+  'overide|heater': 'Override Status / State',
+  'energy constant|*': 'Energy Conversion Constant',
+  'global oa lockout|*': 'Outside Air Lockout Status / State',
+  'building static pid pid out|rtu': 'Building Static Pressure PID Output',
+  'oa cooling set point ba cnet pid setpoint|rtu': 'Outside Air Cooling Setpoint',
+  'oa heating set point ba cnet pid setpoint|rtu': 'Outside Air Heating Setpoint',
+  'occupancy mode|rtu': 'Occupancy Mode Status / State',
+  'heat source mode|*': 'Heat Source Status',
+  'heat source status|*': 'Heat Source Status',
+  'nvo brg state|*': 'BRG State Status / State',
+  'pressure request|*': 'Pressure Request Status / State',
+  'heating valve open|*': 'Heating Valve Command',
+  'heating valve close|*': 'Heating Valve Command',
+  'heating unoccupied setpoint|ef': 'Unoccupied Heating Setpoint',
+  'heating unoccupied setpoint|other': 'Unoccupied Heating Setpoint',
+  'cooling unoccupied setpoint|ef': 'Unoccupied Cooling Setpoint',
+  'cooling unoccupied setpoint|other': 'Unoccupied Cooling Setpoint',
+  'setpoint heating unoccupied setpoint|ef': 'Unoccupied Heating Setpoint',
+  'setpoint heating unoccupied setpoint|other': 'Unoccupied Heating Setpoint',
+  'setpoint cooling unoccupied setpoint|ef': 'Unoccupied Cooling Setpoint',
+  'setpoint cooling unoccupied setpoint|other': 'Unoccupied Cooling Setpoint',
+};
+// Forced only when the sample value is a number (a reading, not a flag). The name-to-column mapper does not see a value, so it ignores this table.
+var EM_FORCED_NUMERIC_POINT_TYPES = {
+  'heat source supply|*': 'Heat Source Supply Temperature',
+  'heat source return|*': 'Heat Source Return Temperature',
+};
+function emForcedPointType(rawName, equipCategory, sampleValue) {
+  if (!rawName) return null;
+  var key = String(emFbWords(rawName)).replace(/[0-9]+/g, '').replace(/ +/g, ' ').trim();
+  var label = EM_FORCED_POINT_TYPES[key + '|' + equipCategory] || EM_FORCED_POINT_TYPES[key + '|*'];
+  if (!label && sampleValue !== undefined && sampleValue !== null && /^[-+]?[0-9]/.test(String(sampleValue).trim())) {
+    label = EM_FORCED_NUMERIC_POINT_TYPES[key + '|' + equipCategory] || EM_FORCED_NUMERIC_POINT_TYPES[key + '|*'];
+  }
+  if (!label) return null;
+  return { key: 'forced_' + label.toLowerCase().replace(/[^a-z0-9]+/g, '_'), label: label };
+}
+function emNormalizePointInner(rawName, equipCategory, sampleValue) {
+  var _forced = emForcedPointType(rawName, equipCategory, sampleValue);
+  if (_forced) {
+    return {
+      categoryKey: _forced.key,
+      categoryLabel: _forced.label,
+      matchTier: 5,
+      confidence: 'word-rule',
+      auditRelevant: false,
+      ashrae36PointName: null,
+      ashrae36Section: null,
+      rawName: rawName,
+      required: false,
+    };
+  }
+  var _res = emNormalizePointInnerRaw(rawName, equipCategory, sampleValue);
+  var _rule = emNameRuleType(rawName, equipCategory, sampleValue);
+  var _ruleSoftOk = !_rule || !_rule.soft || !_res || _EM_GENERIC_BUCKET_KEYS[_res.categoryKey] || /^(Voltage|Temperature|Current \(Amps\)|Pressure|Flow|Alarm \/ Safety|Status \/ Feedback|Electrical \/ Power Monitoring|Output\/Input Frequency|Setpoint \/ Configuration)$/.test(_res.categoryLabel || '');
+  if (_rule && _ruleSoftOk && (_rule.force || (_res && !_res.auditRelevant))) {
+    return {
+      categoryKey: _rule.key,
+      categoryLabel: _rule.label,
+      matchTier: 5,
+      confidence: 'word-rule',
+      auditRelevant: false,
+      ashrae36PointName: null,
+      ashrae36Section: null,
+      rawName: rawName,
+      required: false,
+    };
+  }
+  // A reviewed type (a person read the name with its row type and value) replaces a type that is not an audit key.
+  if (_res && !_res.auditRelevant && _res.confidence !== 'word-rule') {
+    var _rv = emReviewedPointType(emFbWords(rawName), equipCategory);
+    if (_rv && _rv.label !== _res.categoryLabel) {
+      return {
+        categoryKey: _rv.key,
+        categoryLabel: _rv.label,
+        matchTier: 5,
+        confidence: 'word-rule',
+        auditRelevant: false,
+        ashrae36PointName: null,
+        ashrae36Section: null,
+        rawName: rawName,
+        required: false,
+      };
+    }
+  }
+  if (_res && _EM_GENERIC_BUCKET_KEYS[_res.categoryKey] && !_res.auditRelevant) {
+    var _spec = emFallbackPointType(rawName, equipCategory, sampleValue);
+    if (_spec) {
+      return {
+        categoryKey: _spec.key,
+        categoryLabel: _spec.label,
+        matchTier: 5,
+        confidence: 'word-rule',
+        auditRelevant: false,
+        ashrae36PointName: null,
+        ashrae36Section: null,
+        rawName: rawName,
+        required: false,
+      };
+    }
+  }
+  return _res;
+}
+function emNormalizePointInnerRaw(rawName, equipCategory, sampleValue) {
   // ── Phase D compliance firewall ───────────────────────────────────────
   // auto_-prefixed keys are generated by emAutoColKey for unmatched BAS points.
   // They are NEVER real ASHRAE point names and must NEVER match any compliance
@@ -22426,7 +23953,7 @@ function emNormalizePointInner(rawName, equipCategory) {
   // ── Named exclusion check (Step 1 overhaul — 2026-06-29) ────────────
   // Returns a NAMED category for all formerly-excluded points so they are
   // visible in the Manage Mappings modal. Fires BEFORE ASHRAE 36 matching.
-  var _namedExcl = emMatchNamedExclusion(rawName, equipCategory);
+  var _namedExcl = emMatchNamedExclusion(rawName, equipCategory, sampleValue);
   if (_namedExcl) {
     return {
       categoryKey: _namedExcl.key,
@@ -22486,6 +24013,29 @@ function emNormalizePointInner(rawName, equipCategory) {
     // Phase 2 (2026-11-13): ownTypeOnly categories apply to a known equipment type only. The all-types fallback (unknown or
     // 'other' type) skips them, so its mapping (for example the ef / other audit key `schedule`) does not change.
     if (cat.ownTypeOnly && _skipTier2) continue;
+    if (cat.needsSubject && !emFbHasSubject(rawName)) continue;
+    if (_EM_CAT_NAME_GUARDS[cat.key] && _EM_CAT_NAME_GUARDS[cat.key].test(rawName)) continue;
+    if (_skipTier2 && _EM_UNKNOWN_ROW_GUARDS[cat.key] && _EM_UNKNOWN_ROW_GUARDS[cat.key].test(rawName)) {
+      // The name says another medium than this category. With an unknown equipment type the words decide, not the next category.
+      var _guardType = emFallbackPointType(rawName, equipCategory, sampleValue);
+      if (_guardType) {
+        return {
+          categoryKey: _guardType.key,
+          categoryLabel: _guardType.label,
+          matchTier: 5,
+          confidence: 'word-rule',
+          auditRelevant: false,
+          ashrae36PointName: null,
+          ashrae36Section: null,
+          rawName: rawName,
+          required: false,
+        };
+      }
+      continue;
+    }
+    if (cat.skipOnNumericValue && /^[-+]?\d/.test(String(sampleValue === undefined || sampleValue === null ? '' : sampleValue).trim())) continue;
+    // a supply fan status category never takes the status of an exhaust, relief, return, tower or condenser fan
+    if (/Supply Fan Status$/.test(cat.label || '') && _EM_NOT_SUPPLY_FAN.test(rawName)) continue;
 
     // ── Tier 1: Exact canonical name match (case-insensitive) ────────
     var canonNorm = emNormalizePointName(cat.ashrae36Name || cat.label);
@@ -22583,6 +24133,8 @@ function emNormalizePointInner(rawName, equipCategory) {
     // 2026-12-04: an alarm flag, a setpoint or a command is not the reading or status this category reports (see _emRoleVeto).
     if (_emRoleVeto(rawName, cat)) continue;
     var patterns = cat.patterns || [];
+    // rowOnlyPatterns: bare names that need the equipment type to say the medium (not read when the type is unknown)
+    if (cat.rowOnlyPatterns && !_skipTier2) patterns = patterns.concat(cat.rowOnlyPatterns);
     for (var pi = 0; pi < patterns.length; pi++) {
       if (patterns[pi].test(rawName)) {
         return {
@@ -22623,6 +24175,23 @@ function emNormalizePointInner(rawName, equipCategory) {
         };
       }
     }
+  }
+
+  // Last resort by the WORDS of the name (2026-12-08, item de0d49e5): emFallbackPointType reads role, object, quantity and what it belongs to.
+  // It runs after every other rule, so a point that already had a type keeps it.
+  var _fbType = emFallbackPointType(rawName, equipCategory, sampleValue);
+  if (_fbType) {
+    return {
+      categoryKey: _fbType.key,
+      categoryLabel: _fbType.label,
+      matchTier: 5,
+      confidence: 'word-rule',
+      auditRelevant: false,
+      ashrae36PointName: null,
+      ashrae36Section: null,
+      rawName: rawName,
+      required: false,
+    };
   }
 
   // No match found — last-resort named category (Step 6, 2026-06-29)
@@ -22828,6 +24397,13 @@ function emSingleZoneSection(key) {
 // Why a required point category is not applicable on this single-zone unit, or '' when it applies.
 // coveredKeys: map of point category key -> truthy for the unit's matched points.
 // stages: { cool: bool, heat: bool } from the unit's point names.
+// The keys a single-zone unit has: the covered keys plus the parts that points name (an outside air damper or an economizer).
+function emSingleZonePartEvidence(rawNames, coveredKeys) {
+  var keys = {};
+  for (var key in coveredKeys) if (coveredKeys[key]) keys[key] = true;
+  if (emAirDamperEvidence(rawNames)) keys.oaDampCmd = true; // emAirDamperEvidence is the one owner of "a point names an air damper"
+  return keys;
+}
 function emSingleZonePointNaReason(catKey, coveredKeys, stages) {
   var R = EM_SZ_AIR_UNIT_RULES;
   if (R.naPoints[catKey]) return 'single-zone unit';
@@ -24156,6 +25732,8 @@ function emComputeCompliance(equipRow, configFlags, customMappings) {
 
   var _szUnit = emIsSingleZoneAirUnit(equipRow);
   var _szStages = _szUnit ? emSingleZoneStagePoints(rawNames) : null;
+  // A single-zone unit HAS a part when a point names it, even when no point is read as its position (an "Outside Air Damper Enable" names an outside air damper): a part that is named but not read is MISSING, never N/A (2026-12-08, round 6).
+  var _szPartKeys = _szUnit ? emSingleZonePartEvidence(rawNames, coveredKeys) : null;
   var _coilEv = (category === 'ahu' || category === 'rtu' || category === 'doas') ? emCoilEvidence(rawNames) : null;
   // N/A on positive evidence, for every point category of the type (also the optional ones a sequence needs): { categoryKey: { reason, source } }
   var naEv = {};
@@ -24196,7 +25774,7 @@ function emComputeCompliance(equipRow, configFlags, customMappings) {
     // A36-3: single-zone ahu/rtu — points for parts the unit does not show are not applicable.
     // An explicit per-unit config flag still wins (handled by the configFlag branch below).
     if (_szUnit && !coveredKeys[def.key] && !(def.configFlag && def.configFlag in flags)) {
-      var _szReason = emSingleZonePointNaReason(def.key, coveredKeys, _szStages);
+      var _szReason = emSingleZonePointNaReason(def.key, _szPartKeys, _szStages);
       if (_szReason) {
         naPoints.push({ categoryKey: def.key, categoryLabel: def.label, reason: _szReason, source: 'singleZone' });
         totalNA++;
@@ -24292,6 +25870,7 @@ function emComputeCompliance(equipRow, configFlags, customMappings) {
     singleZone: _szUnit, // single-zone air handler or rooftop unit (emIsSingleZoneAirUnit); pricing reads it for the fan drive
     pumpDrive: category === 'hwp' && (!!coveredKeys.hwPumpSpeed || emPumpDriveEvidence(rawNames)), // the plant shows a pump drive point (round 7 R4); pricing reads it for the pump drive
     fanDrive: (category === 'ahu' || category === 'rtu') && (!!coveredKeys.sfSpeed || emFanDriveEvidence(rawNames)), // the unit shows a supply fan drive or speed point (a fan current point is not drive evidence); pricing reads it for the fan drive
+    singleZonePartKeys: _szPartKeys ? Object.keys(_szPartKeys) : [],
     airDamper: (category === 'ahu' || category === 'rtu') && emAirDamperEvidence(rawNames), // the unit has a damper or economizer point (2026-12-03); pricing reads it for the damper actuator
     pumpCount: category === 'hwp' ? emPumpCount(rawNames) : 0, // pumps on the plant row; one pump drive each
     spaceTypeExemptCovered: spaceTypeExemptCovered,
@@ -25366,6 +26945,8 @@ function emComputeSequenceReadiness(equipRow, complianceData) {
   for (var ci = 0; ci < covered.length; ci++) {
     coveredSet[covered[ci].categoryKey] = true;
   }
+  var szKeys = (complianceData && complianceData.singleZonePartKeys) || [];
+  for (var zi = 0; zi < szKeys.length; zi++) coveredSet[szKeys[zi]] = true;
   // A point whose "lacks" claim is held back (a36ScoreBuilding: a raw point of the unit contradicts it) is not shown to be missing, so a sequence is
   // not reported as lacking it either (2026-12-03: the same hold-back for the printed sequence findings and the score).
   var heldBack = (complianceData && complianceData.heldBackPoints) || [];
