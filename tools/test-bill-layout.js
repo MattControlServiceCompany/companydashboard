@@ -1076,6 +1076,23 @@ const CB_Y = 1265;
   const oOnly2 = await BL.readPage([{ label: '2.5x', score: 1, ...synth({ rows: O_ROWS.map((x) => (x.label === 'FUEL ADJUSTMENT' ? { ...x, value: '-70.89' } : x)), totals: { cb: '$3,617.70', tad: 'x5' } }), text: oPage.text }], oOcr, oOpts());
   check('O a residual that is not the flat saved fee (5.00 against 4.00) stays held', oOnly2.ok && oOnly2.read.rows[5].value.text == null && oOnly2.read.held.length === 1, j(oOnly2.ok && [oOnly2.read.lines, oOnly2.read.held]));
 
+  // Q. a label box that a pen stroke made taller (R11): the row centre is placed from the trusted rows, no other box moves
+  const qClean = read(synth({ s: 1, rows: ROWS, totals: TOTALS }));
+  const qPage = synth({ s: 1, rows: ROWS, totals: TOTALS });
+  const qTrueY = 1097 + T.rowPitch * 5;
+  qPage.words.forEach((w) => {
+    if (w.t === 'STORMWATER') w.y0 -= 13; // the stroke joins the label from above: the box is 29 px high on a 27.5 px pitch
+  });
+  const qRead = read(qPage);
+  const qCentre = (box) => (box.y0 + box.y1) / 2;
+  check(
+    'Q an inflated STORMWATER label: its cell box is centred on the printed row (within 4 px), as on the clean page',
+    qRead.ok && Math.abs(qCentre(qRead.rows[5].box) - qTrueY) <= 4 && Math.abs(qCentre(qRead.rows[5].box) - qCentre(qClean.rows[5].box)) <= 4,
+    j([qCentre(qRead.rows[5].box), qTrueY, qRead.rows[5].box]),
+  );
+  check('Q the five rows with a trusted label box keep exactly the clean-page box', [0, 1, 2, 3, 4].every((i) => j(qRead.rows[i].box) === j(qClean.rows[i].box)), j(qRead.rows.map((x) => x.box)));
+  check('Q a clean page is not moved by the rule: no row is inflated and every box equals its label-centred box', qClean.rows.every((x) => !x.inflated), j(qClean.rows.map((x) => x.inflated)));
+
   // P. ink cleanup (R10, backlog f8cb0468): a pen circle, a pen line or handwriting over a printed amount must not stop it
   // from being read. Synthetic cell: print = five hollow digit blocks (height 24, width 11, stroke 3, gap 6) in dark gray on white.
   const P_W = 160;

@@ -767,8 +767,9 @@
     var bands = [];
     groupLines(labelWords).forEach(function (l) {
       var h = l.box.y1 - l.box.y0;
+      // inflated: the label box is taller than a printed line (a pen stroke joined the label), so its centre is not the row's centre
       if (!pitch || h < 1.5 * pitch) {
-        bands.push({ labelWords: l.words, box: l.box, amountWords: [] });
+        bands.push({ labelWords: l.words, box: l.box, amountWords: [], inflated: !!pitch && h > 0.9 * pitch });
         return;
       }
       var groups = {};
@@ -778,7 +779,7 @@
       });
       Object.keys(groups).forEach(function (k) {
         var y0 = l.box.y0 + k * pitch;
-        bands.push({ labelWords: groups[k], box: { x0: l.box.x0, y0: y0, x1: l.box.x1, y1: y0 + pitch }, amountWords: [], split: true });
+        bands.push({ labelWords: groups[k], box: { x0: l.box.x0, y0: y0, x1: l.box.x1, y1: y0 + pitch }, amountWords: [], split: true, inflated: true });
       });
     });
     bands.forEach(function (b) {
@@ -894,8 +895,39 @@
         y: Math.round(cy(b.box)),
         box: cellBox(cy(b.box)),
         byOrder: false,
+        inflated: !!b.inflated,
       });
     });
+    // Row centre of an inflated band (R11, backlog f8cb0468): the centre of a label box that a pen stroke made taller
+    // than a printed line is off the print (measured: STORMWATER 12 px high on a 38 px pitch, so the cell box cut the
+    // digits). Printed rows are one pitch apart, so such a row is placed from its nearest row with a trusted box:
+    // that row's centre + the row distance x the median gap of the trusted neighbours. A row with a trusted box is
+    // never moved. With no two trusted neighbours (no gap to measure), or a shift under 0.2 pitch, the box stays as it was.
+    var trusted = [];
+    rows.forEach(function (r, i) {
+      if (!r.inflated) trusted.push(i);
+    });
+    var gaps = [];
+    for (var ti = 1; ti < trusted.length; ti++)
+      if (trusted[ti] - trusted[ti - 1] === 1) gaps.push(rows[trusted[ti]].y - rows[trusted[ti - 1]].y);
+    if (gaps.length) {
+      gaps.sort(function (a, b) {
+        return a - b;
+      });
+      var gap = gaps[Math.floor(gaps.length / 2)];
+      rows.forEach(function (r, i) {
+        if (!r.inflated || !trusted.length) return;
+        var near = trusted[0];
+        trusted.forEach(function (t) {
+          if (Math.abs(t - i) < Math.abs(near - i)) near = t;
+        });
+        var placed = Math.round(rows[near].y + (i - near) * gap);
+        // a shift under 0.2 pitch is within the measuring noise of the gap: the box stays
+        if (Math.abs(placed - r.y) <= 0.2 * pitch) return;
+        r.y = placed;
+        r.box = cellBox(r.y);
+      });
+    }
     // Order rule: a row with no slot takes the one slot that lies between its assigned neighbours. When
     // more than one slot lies between them, the row's distance from its neighbour in row pitches picks
     // the slot (a GAS row whose label a pen line erased sits one pitch under WATER, not two).
