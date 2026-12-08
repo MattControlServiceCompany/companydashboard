@@ -7443,6 +7443,44 @@ function _lbg_pageHistoryReject(label, v, pageText) {
   const chk = _lbg_historyCheck(_lbg_pageAccount(pageText), label);
   return chk ? chk(v) : null;
 }
+// The second source of a residual cell (computations/bill-layout.js readPage, opts.confirmResidual). A cell the scan gave no
+// reading for is the value the page identity leaves; that is one source. It is confirmed when the account's saved bills show a
+// flat fee for the line (the same amount to the cent on every saved bill, at least _LBG_HISTORY_MIN_VALUES of them, as the
+// Stormwater line) and the residual is that amount. A line whose saved amounts vary is never confirmed.
+function _lbg_pageResidualConfirm(label, v, pageText) {
+  if (typeof v !== 'number' || !isFinite(v)) return false;
+  const spec = _LBG_HISTORY_FIELDS[label];
+  if (!spec || spec.when !== _lbg_isCity) return false; // City lines only: the electric utility is not a flat-fee page
+  const hist = _lbg_accountHistory(_lbg_pageAccount(pageText), label);
+  if (hist.total || hist.values.length < _LBG_HISTORY_MIN_VALUES) return false;
+  const cents = (n) => Math.round(Math.abs(n) * 100);
+  return hist.values.every((h) => cents(h) === cents(v));
+}
+// What the position engine (computations/bill-layout.js readPage, opts.alternates) asks for a cell it could not read: other
+// printed readings of the same cell. Only Current Bill has one: Total Amount Due - the carried balance (the ONE identity of
+// _lbg_currentBillFromBalance). A pen circle often covers the Current Bill box and leaves Total Amount Due legible. The value is
+// only a candidate: the engine takes it when the page lines add up to it to the cent, so two sources agree. The balance lines
+// count only when they add up to the printed Account Balance (the same proof as _lbg_totalDueCheck).
+function _lbg_pageAlternates(label, read) {
+  if (label !== 'Current Bill' || !read) return [];
+  // Total Amount Due: its own box when that read, else the printed figure in the page text (the page header prints it too).
+  // A pen circle often covers both boxes of the totals.
+  const tadCell = (read.totals || []).filter((t) => t.label === 'Total Amount Due')[0];
+  const tadBox = tadCell && tadCell.value && tadCell.value.ok ? parseBillNumber(tadCell.value.text) : null;
+  const texts = (read.pageTexts && read.pageTexts.length ? read.pageTexts : [read.pageText]).filter(Boolean);
+  const out = [];
+  for (const text of texts) {
+    const tadText = tadBox == null ? _lbg_labeledAmount(text, /Total\s*Amount\s*Due/i) : null;
+    const tad = tadBox != null ? tadBox : tadText != null ? parseBillNumber(tadText) : null;
+    if (tad == null || isNaN(tad)) continue;
+    const carry = _lbg_balanceCarry(text);
+    const acct = _lbg_balanceLine(text, /Account\s*Balance\b:?/i);
+    if (carry == null || acct == null || Math.abs(acct - carry) > _LBG_PAGE_TOTAL_TOLERANCE + 1e-9) continue;
+    const v = _lbg_currentBillFromBalance(text, tad);
+    if (v != null && v >= 0 && out.indexOf(v) < 0) out.push(v);
+  }
+  return out;
+}
 // The usage cell of the Gas row as the page's TEXT LAYER prints it, read as a decimal ("1.214.164" = 1,214.164:
 // the separators are points or commas, the last group is the decimals, 2 or 3 digits). A second reading of the
 // same cell, independent of the position read. Returns { value, text } or null. The position block is not text layer.

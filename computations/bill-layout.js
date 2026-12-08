@@ -1588,6 +1588,13 @@
       // (the label cut short and a minus glyph, then the amount). Its amount is a second reading of the
       // cell, still proved by the page sum.
       if (!p.ok) textLineCandidates(read, tpl, p.label).forEach(add);
+      // R8: a reading from ANOTHER printed part of the page (the caller's opts.alternates, for example Current Bill =
+      // Total Amount Due - the carried balance when a pen circle covers the Current Bill box). Still only a
+      // candidate: the page sum must hold with it, so two sources agree before it is taken.
+      if (!p.ok && opts.alternates)
+        (opts.alternates(p.label, read) || []).forEach(function (v) {
+          if (typeof v === 'number' && isFinite(v)) add(v);
+        });
       // ABSENT: a City row the order rule placed from a noise label with no value, or a list row with no
       // kind (a stray mark in the column is no printed line; a real line whose label and amount both
       // OCR lost cannot be proved either way and is dropped only when the page adds up without it).
@@ -1698,6 +1705,20 @@
           sets = sets.concat(holding(failing.concat(sub)));
         });
       }
+      // R9: the residual box has no reading of its own, so it is the one value the page identity leaves. The account's saved
+      // bills still rule it out when it is far outside their range (R7, the same opts.reject; it only removes a set).
+      if (res >= 0 && opts.reject)
+        sets = sets.filter(function (set) {
+          return !opts.reject(plan[res].label, set[res], read.pageText);
+        });
+      // R9: several sets hold, and exactly one has a residual that the caller's second source confirms (opts.confirmResidual):
+      // the page identity and that source agree on it, so it is the reading.
+      if (res >= 0 && sets.length > 1 && opts.confirmResidual) {
+        var confirmedSets = sets.filter(function (set) {
+          return opts.confirmResidual(plan[res].label, set[res], read.pageText);
+        });
+        if (confirmedSets.length === 1) sets = confirmedSets;
+      }
       if (!sets.length)
         return {
           ok: false,
@@ -1769,6 +1790,14 @@
       if (p.kind === 'row' && r.values[r.residual] === 0 && !labelPrinted(p.label)) {
         read.rows[p.index].absent = true;
         read.rereads.push({ label: p.label, was: p.was, readings: [], chosen: 'no line printed (row dropped)' });
+        return;
+      }
+      // R9: a residual that the caller's second source confirms is no longer one source (opts.confirmResidual, for example a flat
+      // fee every saved bill of the account shows to the cent): it is filled, never held.
+      var v = r.values[r.residual];
+      if (p.kind === 'row' && v !== ABSENT && opts.confirmResidual && opts.confirmResidual(p.label, v, read.pageText)) {
+        read.rows[p.index].value = { raw: read.rows[p.index].value.raw, text: moneyText(v), ok: true, reread: true };
+        read.rereads.push({ label: p.label, was: p.was, readings: [], chosen: moneyText(v) + ' (page identity and saved bills agree)' });
         return;
       }
       holdResidual(plan, r);
@@ -1896,6 +1925,7 @@
   // ocrBox(box, cfg) -> Promise<string> for the winning pass (box in that pass's pixels). Without ocrBox
   // the failing cells stay empty (the reader's page check holds the page). Returns a Promise of the
   // readBestPass shape.
+  // opts.alternates(label, read) -> [number]: other printed readings of a cell (R8); each is only a candidate that the page sum must prove.
   // opts.reject(label, value, pageText) -> reason | null: the history check of the caller (R7). It only
   // removes a candidate; it never adds one.
   function readPage(passes, ocrBox, opts) {

@@ -988,6 +988,94 @@ const CB_Y = 1265;
     m2 ? j([m2.CustomerCharge, m2._manualReview, m2._positionHeld]) : 'no bill',
   );
 
+  // N. R8 alternate readings (backlog f8cb0468, 2026-12-08): a pen circle over the Current Bill box. The box and its re-reads
+  // give no money; Total Amount Due is legible. Current Bill = Total Amount Due - the carried balance is a candidate, and the
+  // page sum (the lines) must still hold with it. The balance lines count only when they add up to the Account Balance.
+  const alternates = vm.runInContext('_lbg_pageAlternates', sandbox);
+  const balText = (prev, pay, acct) =>
+    ['Previous Balance: $' + prev, 'Payments: ($' + pay + ')', 'Adjustments: $0.00', 'Penalty: $0.00', 'Account Balance $' + acct].join('\n');
+  const circled = (totals, text, alt) =>
+    BL.readPage([{ label: '2.5x', score: 1, ...synth({ rows: ROWS, totals }), text }], fakeOcr({ CB: { y: CB_Y, text: '7' } }), { alternates: alt });
+  let nres = await circled({ cb: '36', tad: '$976.39' }, balText('50.00', '50.00', '0.00'), alternates);
+  check(
+    'N circled Current Bill: Total Amount Due - carried balance (0.00) = 976.39 is proved by the page lines, no hold',
+    nres.ok && nres.read.totals[0].value.text === '976.39' && nres.read.held.length === 0,
+    j(nres.ok && [nres.read.totals[0].value, nres.read.held]),
+  );
+  nres = await circled({ cb: '36', tad: '$1,026.39' }, balText('100.00', '50.00', '50.00'), alternates);
+  check(
+    'N circled Current Bill with a balance carried forward: 1,026.39 - 50.00 = 976.39',
+    nres.ok && nres.read.totals[0].value.text === '976.39' && nres.read.held.length === 0,
+    j(nres.ok && [nres.read.totals[0].value, nres.read.held]),
+  );
+  nres = await circled({ cb: '36', tad: '$976.39' }, balText('50.00', '50.00', '0.00'), null);
+  check('N without the alternate reading the circled Current Bill stays held (the old behavior is the control)', nres.ok && nres.read.held.length === 1 && nres.read.held[0].label === 'Current Bill', j(nres.ok && nres.read.held));
+  nres = await circled({ cb: '36', tad: '$976.39' }, balText('50.00', '40.00', '0.00'), alternates);
+  check('N balance lines that do not add up to the Account Balance give no alternate: held', nres.ok && nres.read.held.length === 1, j(nres.ok && nres.read.held));
+  nres = await circled({ cb: '36', tad: '$975.39' }, balText('50.00', '50.00', '0.00'), alternates);
+  check('N an alternate the page lines do not prove is never taken: held', nres.ok && nres.read.held.length === 1 && nres.read.totals[0].value.text == null, j(nres.ok && nres.read.held));
+
+  // both totals boxes under the pen: Total Amount Due comes from the figure the page text prints (the header box prints it too)
+  nres = await circled({ cb: '36', tad: 'x5' }, 'Total Amount Due $976.39' + String.fromCharCode(10) + balText('50.00', '50.00', '0.00'), alternates);
+  check('N both totals boxes unreadable: Total Amount Due from the page text, proved by the page lines', nres.ok && nres.read.totals[0].value.text === '976.39' && nres.read.held.length === 0, j(nres.ok && [nres.read.totals[0].value, nres.read.held]));
+  nres = await circled({ cb: '36', tad: 'x5' }, 'Total Amount Due $976.38' + String.fromCharCode(10) + balText('50.00', '50.00', '0.00'), alternates);
+  check('N a Total Amount Due text figure the lines do not prove is never taken', nres.ok && nres.read.held.length === 1, j(nres.ok && nres.read.held));
+  // O. pen marks over Fuel Adjustment and Stormwater (backlog f8cb0468, 2026-12-08, a gas/water account page). The two cells
+  // read blank, the Current Bill is legible. Re-reads of the Fuel Adjustment cell show the digits "7189" among stray marks.
+  const O_ROWS = [
+    { label: 'WATER', value: '1,064.06', prev: '5,640,719', curr: '5,757,970', usage: '117,251' },
+    { label: 'GAS', value: '1,457.33', prev: '50,110', curr: '51,820', usage: '1,797.21' },
+    { label: 'FUEL ADJUSTMENT', value: '' },
+    { label: 'WATER PROTECTION', value: '3.75' },
+    { label: 'SEWER', value: '1,160.45' },
+    { label: 'STORMWATER', value: '' },
+  ];
+  const seq = (texts) => { let n = 0; return () => Promise.resolve(texts[Math.min(n++, texts.length - 1)]); };
+  const oOcr = (box) => {
+    const mid = box.y0 + (box.y1 - box.y0) / 2;
+    if (Math.abs(mid - rowY(2)) < 6) return oOcr.fa();
+    if (Math.abs(mid - rowY(5)) < 6) return oOcr.st();
+    return Promise.resolve('');
+  };
+  oOcr.fa = seq(['20.7189', '20 TF. 7189', '10']);
+  oOcr.st = seq(['1 ,', 'Ls I WAY, -', '']);
+  const NL = String.fromCharCode(10);
+  // saved bills of the (synthetic) account: Stormwater is a flat 4.00 on every one
+  const histBill = (m, storm) => ({ accountNumber: '00-123456-00', utilityCompany: rule.name, commodity: 'Stormwater', start: '2026-' + m + '-15', end: '2026-' + m + '-15', stormWaterCharge: storm });
+  sandbox.billMonth = (sb) => sb.start.slice(0, 7); // the month owner lives in another file; the history reader only needs the month
+  const setHistory = (storms) =>
+    (sandbox.utilityData = { c1: { buildings: [{ meters: [{ bills: storms.map((v, i) => histBill(String(i + 1).padStart(2, '0'), v)) }] }] } });
+  const oPage = { ...synth({ rows: O_ROWS, totals: { cb: '$3,617.70', tad: 'x5' } }), text: 'Account Number 00-123456-00' + NL + 'ARDH STORMWATER ET' };
+  const oOpts = () => ({
+    reject: vm.runInContext('_lbg_pageHistoryReject', sandbox),
+    confirmResidual: vm.runInContext('_lbg_pageResidualConfirm', sandbox),
+  });
+  const oRun = (opts) => {
+    oOcr.fa = seq(['20.7189', '20 TF. 7189', '10']);
+    oOcr.st = seq(['1 ,', 'Ls I WAY, -', '']);
+    return BL.readPage([{ label: '2.5x', score: 1, ...oPage }], oOcr, opts);
+  };
+  setHistory([4, 4, 4, 4, 4]);
+  let oRes = await oRun(oOpts());
+  check(
+    'O pen over Fuel Adjustment and Stormwater: the page sum and the flat Stormwater fee of the saved bills agree on 4.00; the digits "7189" give -71.89; no hold',
+    oRes.ok && oRes.read.rows[2].value.text === '-71.89' && oRes.read.rows[5].value.text === '4.00' && oRes.read.held.length === 0,
+    j(oRes.ok && [oRes.read.lines, oRes.read.held]),
+  );
+  oRes = await oRun({});
+  check('O without the saved-bill source the same page stays held (the old behavior is the control)', oRes.ok && oRes.read.held.length === 2, j(oRes.ok && oRes.read.held));
+  setHistory([4, 4]);
+  oRes = await oRun(oOpts());
+  check('O fewer than 3 saved bills: no confirmation, held', oRes.ok && oRes.read.held.length === 2, j(oRes.ok && oRes.read.held));
+  setHistory([4, 4, 4, 4.5]);
+  oRes = await oRun(oOpts());
+  check('O a saved fee that varies is no flat fee: no confirmation, held', oRes.ok && oRes.read.held.length === 2, j(oRes.ok && oRes.read.held));
+  setHistory([4, 4, 4, 4]);
+  const oOnly = await BL.readPage([{ label: '2.5x', score: 1, ...synth({ rows: O_ROWS.map((x) => (x.label === 'FUEL ADJUSTMENT' ? { ...x, value: '-71.89' } : x)), totals: { cb: '$3,617.70', tad: 'x5' } }), text: oPage.text }], oOcr, oOpts());
+  check('O one blank cell with a flat saved fee that equals the residual: filled', oOnly.ok && oOnly.read.rows[5].value.text === '4.00' && oOnly.read.held.length === 0, j(oOnly.ok && [oOnly.read.lines, oOnly.read.held]));
+  const oOnly2 = await BL.readPage([{ label: '2.5x', score: 1, ...synth({ rows: O_ROWS.map((x) => (x.label === 'FUEL ADJUSTMENT' ? { ...x, value: '-70.89' } : x)), totals: { cb: '$3,617.70', tad: 'x5' } }), text: oPage.text }], oOcr, oOpts());
+  check('O a residual that is not the flat saved fee (5.00 against 4.00) stays held', oOnly2.ok && oOnly2.read.rows[5].value.text == null && oOnly2.read.held.length === 1, j(oOnly2.ok && [oOnly2.read.lines, oOnly2.read.held]));
+
   console.log('\n' + passes + ' passed, ' + fails + ' failed');
   process.exit(fails ? 1 : 0);
 })();

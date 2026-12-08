@@ -15995,6 +15995,8 @@ async function extractPDFText(ab, statusCb, opts) {
             try {
               _posRes = await BILL_LAYOUT.readPage(allPassTexts[pgNum], _rereadBox, {
                 reject: typeof _lbg_pageHistoryReject === 'function' ? _lbg_pageHistoryReject : null,
+                alternates: typeof _lbg_pageAlternates === 'function' ? _lbg_pageAlternates : null,
+                confirmResidual: typeof _lbg_pageResidualConfirm === 'function' ? _lbg_pageResidualConfirm : null,
               });
             } finally {
               _releaseOriented();
