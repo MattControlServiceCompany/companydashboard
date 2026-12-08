@@ -96,8 +96,8 @@ check(/Alarm/.test(String(info('Runtime Hours Exceeded', 'ahu').label)), '2: "Ru
 check(!/BACnet/i.test(String(info('Filter Status BNI', 'ahu').label)), '2: "Filter Status BNI" is typed by its words, not by the BNI suffix');
 
 // ---- 3. a made-up name NEVER gets a type (Matt 2026-12-08 criterion 1). 30 nonsense names on 7 row types. ----
-// "Xylophone Level" and "Zork Enable" are left out: older rules (Chiller Plant level, Enable control) type them; that is a separate defect.
-const NONSENSE = ['Qwerty Zxcv', 'Zzyx Plugh', 'Foo Bar Baz', 'Blorp', 'Snarf 12', 'Banana Stand', 'Hello World', 'Alpha Bravo', 'Mr Whiskers Cat', 'Random Thing 7', 'Glorp On', 'Wibble Count', 'Frobnicate', 'Lunch Menu', 'Coffee Maker', 'Parking Lot Gate', 'Door Count', 'Sales Rate', 'Tuesday Notes', 'Pizza Order', 'My Favorite Color', 'Test Name 9', 'Jenkins Build', 'Gopher Sound', 'Orange Tree Height', 'Limit Break', 'Plant A', 'Hours Worked', 'Ct Scan Room', 'Light Rail'];
+// "Xylophone Level" and "Zork Enable" were typed by older rules (x-prefix chiller variable, bare enable word); both rules now need evidence, so they are in the list.
+const NONSENSE = ['Qwerty Zxcv', 'Zzyx Plugh', 'Foo Bar Baz', 'Blorp', 'Snarf 12', 'Banana Stand', 'Hello World', 'Alpha Bravo', 'Mr Whiskers Cat', 'Random Thing 7', 'Glorp On', 'Wibble Count', 'Frobnicate', 'Lunch Menu', 'Coffee Maker', 'Parking Lot Gate', 'Door Count', 'Sales Rate', 'Tuesday Notes', 'Pizza Order', 'My Favorite Color', 'Test Name 9', 'Jenkins Build', 'Gopher Sound', 'Orange Tree Height', 'Limit Break', 'Plant A', 'Hours Worked', 'Ct Scan Room', 'Light Rail', 'Xylophone Level', 'Zork Enable'];
 const NONSENSE_ROWS = ['ahu', 'vav', 'chwp', 'other', 'lighting', 'meter', 'power'];
 let typedNonsense = 0;
 NONSENSE.forEach((name) => NONSENSE_ROWS.forEach((cat) => { if (!isUnmapped(name, cat)) { typedNonsense++; console.log('  typed nonsense: ' + cat + ' "' + name + '" -> ' + info(name, cat).label); } }));

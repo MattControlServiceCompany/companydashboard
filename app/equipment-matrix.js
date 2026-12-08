@@ -633,7 +633,7 @@ var EM_POINT_MAP = [
     // 21eb08f8 Wave 6: added /energy\s+recovery\s+exhaust\s+air\s+temp/i for
     // "Energy Recovery Exhaust Air Temperature" — ERV exhaust air temp ≈ return air equivalent.
     // erv cats already added in Wave 5. Client D bucket-C matches: 1 name.
-    patterns: [/return air temp/i, /rat\b/i, /energy\s+recovery\s+exhaust\s+air\s+temp/i],
+    patterns: [/return air temp/i, /rat\b/i],
     // Phase 2A: guard against "Return Air Temperature Alarm", "Return Air Temp Setpoint".
     // M1A: added control-object exclusions — control selection MSVs and diagnostic fault flags.
     negativePatterns: [
@@ -1003,11 +1003,14 @@ var EM_POINT_MAP = [
     patterns: [/discharge airflow/i, /disc airflow/i, /zone airflow/i, /\bair\s*flow\b/i],
     negativePatterns: [
       /set\s*point|setpoint|request|minimum|maximum/i,
+      /\b(return|exhaust|pressure|temp(?:erature)?)\b/i,
       /\bsupply\s+air(?:\s*flow)?\b/i,
       /\b(outdoor|outside|supply\s+fan|filter|switch|proof|loss|status|alarm|percentage|percent|chilled\s+water|condenser\s+water|hot\s+water)\b/i,
     ],
     types: ['AI'],
     cats: ['vav', 'fpb', 'ddvav', 'fcu', 'zone', 'ahu'], // Phase 2 (2026-11-13): widened to the types where the same point means the same thing.
+    // 2026-12-08: an air handler row does not say the air is discharge air or zone air: the name must (Air Flow 1 stays out).
+    catNeeds: { ahu: /\b(discharge|disc|zone)\b/i },
   },
   {
     col: 'flowControlInput',
@@ -1304,6 +1307,8 @@ var EM_POINT_MAP = [
     types: ['AI'],
     // 425c0cb3: added 'furnace' — furnace.zoneHumidity catDef aliases cover 'Zone Relative Humidity %' label
     cats: ['ahu', 'vav', 'fpb', 'ddvav', 'fcu', 'zone', 'furnace'],
+    // 2026-12-08: on an air handler row a bare "Humidity" does not say which air: the name must say zone, space or room.
+    catNeeds: { ahu: /\b(zone|space|room)\b/i },
   },
   // Phase 2C: expanded cats from ['ct'] to ['ct', 'ahu', 'dhu'] — "Outside Air Wet Bulb" and
   // "Broadcast Wet Bulb" appear on AHU and DHU (pool dehumidifier) equipment in Client D data,
@@ -2039,7 +2044,7 @@ var EM_POINT_MAP = [
     negativePatterns: [
       /alarm|fault|speed/i,
       /\bvfd\s+speed\b|\bvfd\s+fault\b/i,
-      /\b(exhaust|ef-?\d+|relief|return\s+fan|smoke|evac|destratif|latched|failure|disabled|enabled|enable|command|bypass)\b/i,
+      /\b(exhaust|ef-?\d+|relief|return\s+fan|tower|condenser|boiler|smoke|evac|destratif|latched|failure|disabled|enabled|enable|command|bypass)\b/i,
       /RTU\s+(Disabled|Enabled)|Unit\s+(Disabled|Enabled)/i,
     ],
     types: ['BI', 'BO', 'BAI', 'BAO', 'BAV', 'BV'],
@@ -3608,6 +3613,7 @@ function emMapPointToColumn(pointName, pointType, equipCategory) {
   for (var i = 0; i < EM_POINT_MAP.length; i++) {
     var mapping = EM_POINT_MAP[i];
     if (equipCategory && mapping.cats && !mapping.global && mapping.cats.indexOf(equipCategory) === -1) continue;
+    if (equipCategory && mapping.catNeeds && mapping.catNeeds[equipCategory] && !mapping.catNeeds[equipCategory].test(matchName)) continue;
     for (var p = 0; p < mapping.patterns.length; p++) {
       if (mapping.patterns[p].test(matchName)) {
         // 2026-12-04: an alarm flag, a setpoint or a command is not the reading this column reports (see _emRoleVeto).
@@ -14158,7 +14164,7 @@ var EM_NAMED_EXCLUSIONS = [
     patterns: [
       /^_MCS\s/i, // Wave 1 _MCS
       /^_BAS\s/i, // Wave 1 _BAS
-      /^x[A-Z]\d/i, // Wave 1 x-prefix chiller MCS
+      /^x[A-Z]\d/, // Wave 1 x-prefix chiller MCS (case matters: a lowercase x, then a capital)
       /^xSystem/i,
       /^xCHW/i,
       /^xCW/i,
@@ -14168,7 +14174,7 @@ var EM_NAMED_EXCLUSIONS = [
       /\b(available|online)\s+av\b/i,
       /\b(chillers?|towers?|pumps?)\s+(available|online)\b(?!\s+av)/i, // P1.4
       /^MCS\s/i, // MCS C1_ActSpeed, MCS CHWaterDeltaP (no leading _)
-      /^x[A-Za-z]{2,}/i, // xAmbientTemp, xRefrigLeakDetect — broader than ^x[A-Z]\d
+      /^x[A-Z][A-Za-z_]+/, // a name such as "Xylophone Level" is not an x-prefix variable; xAmbientTemp, xRefrigLeakDetect — broader than ^x[A-Z]\d
     ],
   },
   // ── Refrigerant / Compressor Circuit ────────────────────────────────────
@@ -14881,12 +14887,7 @@ var EM_NAMED_EXCLUSIONS = [
 /* ── emMatchNamedExclusion ──────────────────────────────────────────────────
    Finds the first EM_NAMED_EXCLUSIONS group whose patterns[] match rawName.
    Returns the group object { key, label } or null if no match.            */
-// Round 3 plant mapping, 2026-11-14: on a chilled water plant row "Chiller 1 Status BNI" is the chiller status (the BNI suffix only names the
-// BACnet object type). The global BNI rule of the group bacnetComm stays; this one name shape is read as the chiller status on a chwp row only.
-var EM_CHWP_CHILLER_STATUS_BNI = /^chiller\s*\d*\s+status\s+BNI$/i;
-
 function emMatchNamedExclusion(rawName, equipCategory) {
-  if (equipCategory === 'chwp' && EM_CHWP_CHILLER_STATUS_BNI.test(rawName)) return null;
   for (var _ni = 0; _ni < EM_NAMED_EXCLUSIONS.length; _ni++) {
     var _ng = EM_NAMED_EXCLUSIONS[_ni];
     if (_ng.exceptCats && equipCategory && _ng.exceptCats.indexOf(equipCategory) !== -1) continue;
@@ -16472,7 +16473,7 @@ var EM_POINT_CATEGORIES = {
       auditRelevant: false,
       aliases: [],
       patterns: [
-        /^Air\s+Flow\s+\d+\b/i, // Air Flow 1-8 (50+50+50+50+15+15+15+15 rows)
+        /\bAir\s+Flow\s+\d+\b/i, // Air Flow 1-8, also with an air source prefix (AHU-1 CD Air Flow 1) (50+50+50+50+15+15+15+15 rows)
         /\bAir\s+(Total\s+)?CFM\b/i, // Outside/Return/Supply Air CFM variants (many)
         // 2026-12-04: "Low Outdoor Airflow" is an alarm flag, not an airflow reading: removed from this monitor.
         /^(Exhaust)\s+Air\s+(CFM|FPM)\b/i, // Exhaust Air CFM/FPM (fan 1/2, total)
@@ -16738,7 +16739,7 @@ var EM_POINT_CATEGORIES = {
         /room temperature/i,
         /\bzat\b/i,
         /occ space temp/i,
-        /t.?zone/i,
+        /(?:^|[^a-z])t[._-]?zone\b/i,
       ],
       aliases: [
         'zone temp',
@@ -18135,17 +18136,17 @@ var EM_POINT_CATEGORIES = {
       ashrae36Section: '5.21',
       patterns: [
         /\bhwdp\b/i,
-        /hw.?dp\b/i,
+        /\bhw.?dp\b/i,
         /hot.?water.?dp/i,
-        /hw.?differential/i,
+        /\bhw.?differential/i,
         /heating.?water.?dp/i,
-        /hw.?system.?dp/i,
+        /\bhw.?system.?dp/i,
         /heating.?loop.?dp/i,
-        /hw.?diff.?press/i,
+        /\bhw.?diff.?press/i,
         /hot water loop dp/i,
-        /differential pressure \d/i,
-        /system differential pressure/i,
       ],
+      rowOnlyPatterns: [/differential pressure \d/i, /system differential pressure/i],
+      negativeGuards: [/\b(domestic|chw|chilled)\b/i],
       aliases: [
         'hw dp',
         'hwdp',
@@ -18691,8 +18692,9 @@ var EM_POINT_CATEGORIES = {
         /chilled.?water.?loop.?dp/i,
         /chw.?system.?differential/i,
         /chilled.?water.?loop.?differential/i,
-        /system.?diff.?pressure/i,
       ],
+      rowOnlyPatterns: [/system.?diff.?pressure/i],
+      negativeGuards: [/\b(domestic|hw|hot)\b/i],
       aliases: [
         'chw dp',
         'chwdp',
@@ -18726,7 +18728,7 @@ var EM_POINT_CATEGORIES = {
         /chiller.?dp\b/i,
         /chiller.?flow.?dp/i,
         /chiller.?min.?flow.?dp/i,
-        /chiller.?\d+.?evap.?diff/i,
+        /chiller.?\d+.?evap.?diff(?!.?(?:temp|t\b))/i,
       ],
       aliases: [
         'chiller dp',
@@ -18755,7 +18757,7 @@ var EM_POINT_CATEGORIES = {
       ashrae36Name: 'Chilled Water Flow',
       ashrae36Section: '5.20',
       configFlag: 'hasFlowMeter',
-      patterns: [/chw.?flow/i, /chilled.?water.?flow/i, /chiller.?flow\b/i, /onicon.?tons/i],
+      patterns: [/chw.?flow/i, /chilled.?water.?flow/i, /chiller.?flow\b/i],
       aliases: [
         'chw flow',
         'chwf',
@@ -18771,7 +18773,6 @@ var EM_POINT_CATEGORIES = {
         'chilled water flow input',
         'secondary chilled water flow',
         'schwf',
-        'onicon tons',
       ],
     },
     {
@@ -20705,8 +20706,8 @@ var EM_POINT_CATEGORIES = {
       // §5.18.6: OA damper optional — not all single-zone units have one.
       // required:false → never counted against coverage regardless of whether the point exists.
       // maps to oaDamperPosition col (label 'OA Damper Position')
-      patterns: [/oa.?damper/i, /outdoor air damper/i, /bypass damper/i, /supply air bypass/i],
-      aliases: ['oa damper', 'outdoor air damper', 'oa damper position', 'bypass damper', 'supply air bypass damper'],
+      patterns: [/oa.?damper/i, /outdoor air damper/i],
+      aliases: ['oa damper', 'outdoor air damper', 'oa damper position'],
     },
     {
       key: 'sfAmps',
@@ -21054,7 +21055,8 @@ var EM_POINT_CATEGORIES = {
 var EM_ZONE_NONAUDIT_CATEGORIES = [
   {
     key: 'zoneTempAlarm',
-    label: 'Zone Temperature Alarms',
+    label: 'Zone Temperature Alarm / Fault Flag',
+    skipOnNumericValue: true, // a number is an alarm limit: the word rules give "Zone Temperature Alarm Limit" on every row
     patterns: [/^(High|Low)\s+Zone\s+Temp(erature)?\b/i, /^(High|Low)\s+(Supply|Discharge)\s+Air\s+Temp(erature)?\b/i],
   },
   {
@@ -21096,6 +21098,7 @@ var EM_ZONE_NONAUDIT_CATEGORIES = [
       ownTypeOnly: true,
       aliases: [],
       patterns: _zc.patterns,
+      skipOnNumericValue: !!_zc.skipOnNumericValue,
     });
   });
 });
@@ -21625,6 +21628,7 @@ EM_POINT_CATEGORIES._broadcast = [
   {
     key: 'enableDisable',
     label: 'Enable / Disable Control',
+    needsSubject: true, // 2026-12-08: "Zork Enable" is not typed: the name must say what is enabled (a medium, object or quantity word)
     nonAshrae: true,
     required: false,
     patterns: [
@@ -22085,7 +22089,6 @@ EM_POINT_CATEGORIES._broadcast = [
       /^Emer(gency)?\s+Generator\s+Running\b/i,
       /^Engine\s+(Operating\s+)?Hours\b/i,
       /^Engine\s+Starts\b/i,
-      /^Emergency\s+Strobes\b/i,
       /^Fuel\s+Level\b/i, // generator fuel level
       /^Ullage\b/i, // tank ullage (fuel remaining)
     ],
@@ -22336,6 +22339,7 @@ var _EM_CONTRADICTING_PAIRS = [
 // emNormalizePointInner skips every command category (key ends in Cmd or Command) for such a name,
 // so "Supply Fan VFD Faulted" cannot cover sfSpeedCmd through the alias "supply fan vfd".
 var _EM_COMMAND_CAT_KEY = /(Cmd|Command)$/;
+var _EM_NOT_SUPPLY_FAN = /\b(exhaust|relief|return\s+fan|tower|condenser|boiler)\b/i;
 // Round 3: a drive measurement (amps, voltage, current) or a bypass state is also feedback ("Supply Fan VFD Amps"
 // covered sfSpeedCmd through the alias "supply fan vfd").
 /* 2026-11-13: an alarm-limit name ("Low Supply Air Temperature", "High Zone Temperature") is never a sensor.
@@ -22452,7 +22456,7 @@ var _EM_FB_MEDIA = [
   ['airSource', 'Air Source', 'air source'],
   ['humidifier', 'Humidifier', 'humidifier|humidification|call for humidity|hum cal|hum lch'],
   ['power', 'Power Equipment', 'ups|generator|engine|battery|charger|inverter|phase|maintenance bypass|system output|system input'],
-  ['meter', 'Meter', 'meter|grid'],
+  ['meter', 'Meter', 'meter'],
   ['security', 'Security System', 'security system'],
   ['controller', 'Controller', 'controller|cpu|memory|network|bacnet'],
   ['snow', 'Snow Melt', 'snow|slab'],
@@ -22557,6 +22561,13 @@ function emFbWords(rawName) {
 }
 function _emFbHas(words, alt) {
   return new RegExp(' (?:' + alt + ') ').test(words);
+}
+// True when the name names a subject (a medium, an object or a quantity): the older rules use it so a name with no subject is not typed.
+function emFbHasSubject(rawName) {
+  var words = emFbWords(rawName);
+  // An equipment tag (letters then digits, joined: CUH-18, EF1, SP01, HWP-1) is a subject too.
+  if (/(?:^|[^A-Za-z])[A-Za-z]{1,5}-?[0-9]{1,3}[A-Za-z]?(?:[^A-Za-z0-9]|$)/.test(String(rawName))) return true;
+  return !!(words && (_emFbPick(words, _EM_FB_MEDIA) || _emFbPick(words, _EM_FB_OBJECTS) || _emFbPick(words, _EM_FB_QUANTITIES)));
 }
 function _emFbPick(words, list) {
   for (var i = 0; i < list.length; i++) if (_emFbHas(words, list[i][2])) return list[i];
@@ -22739,6 +22750,7 @@ var EM_REVIEWED_POINT_TYPES = {
   'accumulated reset|*': 'Accumulated Reset Status / State',
   'active cycling code|*': 'Safety Code Status Code',
   'active safety code|*': 'Safety Code Status Code',
+  'adjacent zone heating percentage|*': 'Adjacent Zone Heating Percentage',
   'adjustment|*': 'Zone Setpoint Adjust',
   'adult collection|*': 'Lighting Zone Status / State',
   'ahu cd air request|*': 'Air Request',
@@ -22779,6 +22791,7 @@ var EM_REVIEWED_POINT_TYPES = {
   'btu calculation|*': 'Boiler BTU Calculation',
   'building relief damper|*': 'Relief Damper Position',
   'bypass ready to run|*': 'Controls Ready Status / State',
+  'bypass run enabled|*': 'Enable / Disable Control',
   'calibrate|*': 'Calibrate Command / Request',
   'cans|*': 'Lighting Zone Status / State',
   'capacity limited|*': 'Chiller Capacity Limited Status / State',
@@ -22843,6 +22856,7 @@ var EM_REVIEWED_POINT_TYPES = {
   'current c|*': 'Phase Current (Amps)',
   'current limit sp|*': 'Chiller Current Limit Setpoint',
   'cw dp|*': 'Condenser Water Differential Pressure',
+  'cwco enabled|*': 'Enable / Disable Control',
   'cwp vfd %|*': 'Pump VFD Speed (percent)',
   'cycle code|*': 'Safety Code Status Code',
   'cycling shutdown code|*': 'Safety Code Status Code',
@@ -22850,6 +22864,7 @@ var EM_REVIEWED_POINT_TYPES = {
   'danfoss vfd in hand|*': 'In Hand Status / State',
   'data|*': 'Alarm / Safety Event',
   'day of week|*': 'Day Of Week Setting',
+  'de ice mode enabled|*': 'Enable / Disable Control',
   'dedicated occupancy sensor|*': 'Occupancy Sensor Status / State',
   'default vvt|*': 'Zone VVT Status / State',
   'delivery required warning|*': 'Power Equipment Alarm / Fault Flag',
@@ -22858,6 +22873,8 @@ var EM_REVIEWED_POINT_TYPES = {
   'dhw sensor|*': 'Boiler Temperature',
   'doas control on|*': 'Control Status / State',
   'doas exhaust air damper|*': 'Exhaust Air Damper Status / State',
+  'doas heat wheel enabled|*': 'Enable / Disable Control',
+  'doas system enabled|*': 'Enable / Disable Control',
   'domestic dp control loop|*': 'Differential Pressure',
   'dp ahu a|*': 'Differential Pressure',
   'dp ahu b|*': 'Differential Pressure',
@@ -22865,10 +22882,12 @@ var EM_REVIEWED_POINT_TYPES = {
   'dp|*': 'Differential Pressure',
   'drain selection|*': 'Drain Selection',
   'dry contact|*': 'Meter Power / Energy',
+  'e f enabled|*': 'Enable / Disable Control',
   'e stop|*': 'Chiller Emergency Stop Status / State',
   'eco mode operation state|*': 'Power Equipment Status / State',
   'ecomomizer damper|*': 'Economizer Damper Status / State',
   'economizer damper|*': 'Zone Damper Position',
+  'economizer enabled|*': 'Enable / Disable Control',
   'economizer minimum position|*': 'Economizer Position',
   'economizer signal|*': 'Economizer Position',
   'ef damper|*': 'Zone Damper Position',
@@ -22880,8 +22899,10 @@ var EM_REVIEWED_POINT_TYPES = {
   'emergency air distribution shutoff activated|*': 'Emergency Stop Alarm / Fault Flag',
   'emergency gas cutofff activated|*': 'Emergency Stop Alarm / Fault Flag',
   'emergency hvac stop|*': 'Emergency Stop Alarm / Fault Flag',
+  'emergency strobes|*': 'Emergency Strobes Status / State',
   'emg stop|*': 'Chiller Emergency Stop Status / State',
   'em|*': 'Lighting Zone Status / State',
+  'enabled|*': 'Enable / Disable Control',
   'energy constant|*': 'Meter Power / Energy',
   'energy rate tons|*': 'Meter Power / Energy',
   'energy total mode btu|*': 'Meter Power / Energy',
@@ -22908,6 +22929,7 @@ var EM_REVIEWED_POINT_TYPES = {
   'heat content|*': 'Meter Power / Energy',
   'heat override|*': 'Heating Status / State',
   'heat source shutting down|*': 'Heating Status / State',
+  'heat trace enabled|*': 'Enable / Disable Control',
   'heating air source supply|*': 'Supply Air Temperature',
   'heating scr|*': 'ERV Heating Output (SCR)',
   'heating valve close|*': 'Heating Valve Position',
@@ -22916,14 +22938,17 @@ var EM_REVIEWED_POINT_TYPES = {
   'height|*': 'Height',
   'high hydrogen gas level|*': 'High Hydrogen Gas Level Alarm / Fault Flag',
   'high water warning|*': 'Power Equipment Alarm / Fault Flag',
+  'horn enabled|*': 'Enable / Disable Control',
   'horn|*': 'Emergency Stop Alarm / Fault Flag',
   'hot gas reheat|*': 'Heating Status / State',
   'hp mode|*': 'Heat Source Mode',
   'hp safety|*': 'Freeze Protection Status / State',
   'hrm reconciliation warning|*': 'Power Equipment Alarm / Fault Flag',
+  'hru enabled|*': 'Enable / Disable Control',
   'hum cal|*': 'Humidifier Status / State',
   'hum lch|*': 'Humidifier Status / State',
   'hx evaporator valve|*': 'Evaporator Valve Status / State',
+  'idle enabled|*': 'Enable / Disable Control',
   'instant energy demand|*': 'Meter Power / Energy',
   'intake damper|*': 'Zone Damper Position',
   'intake dmpr eg|*': 'Intake Damper Status / State',
@@ -22936,6 +22961,7 @@ var EM_REVIEWED_POINT_TYPES = {
   'lennox error code|*': 'Lennox Error Code',
   'lennox mode control|*': 'Lennox Mode Control',
   'lennox occupancy control|*': 'Occupancy Status / State',
+  'light enabled|*': 'Enable / Disable Control',
   'lights|*': 'Lighting Zone Status / State',
   'linears|*': 'Lighting Zone Status / State',
   'linear|*': 'Lighting Zone Status / State',
@@ -22948,7 +22974,9 @@ var EM_REVIEWED_POINT_TYPES = {
   'main eev pulse|*': 'Expansion Valve Pulse',
   'main|*': 'Lighting Zone Status / State',
   'makeup meter pulse|*': 'Makeup Water Meter Pulse',
+  'makeup unit enabled|*': 'Enable / Disable Control',
   'manual melt time|*': 'Manual Melt Time Setting',
+  'mau enabled|*': 'Enable / Disable Control',
   'mau kt filter|*': 'Filter Status / State',
   'max melt days error|*': 'Emergency Stop Alarm / Fault Flag',
   'mech rm ahu request|*': 'Air Request',
@@ -22968,6 +22996,7 @@ var EM_REVIEWED_POINT_TYPES = {
   'motion office|*': 'Occupancy Sensor Status / State',
   'motion reception|*': 'Occupancy Sensor Status / State',
   'mv critical active event|*': 'Controller Memory (MV Critical Event)',
+  'nbi enabled|*': 'Enable / Disable Control',
   'net occupancy command|*': 'Occupancy Status / State',
   'no csld idle time warning|*': 'Power Equipment Alarm / Fault Flag',
   'oa intake damper|*': 'Zone Damper Position',
@@ -22978,6 +23007,7 @@ var EM_REVIEWED_POINT_TYPES = {
   'offices dorms split system|*': 'Occupancy Status / State',
   'offline|*': 'Power Equipment Status / State',
   'oil return solenoid|*': 'Chemical Treatment Pump Status / State',
+  'onicon tons|*': 'Chilled Water Capacity / Load',
   'online|*': 'Power Equipment Status / State',
   'operating hours|*': 'Operating Hours Time / Count',
   'operation code|*': 'Safety Code Status Code',
@@ -23005,13 +23035,16 @@ var EM_REVIEWED_POINT_TYPES = {
   'plant running|*': 'Controls Ready Status / State',
   'point name|*': 'Spare / Unassigned',
   'power|*': 'Pump Power',
+  'radiant panel enabled|*': 'Enable / Disable Control',
   'ra|*': 'Return Air Damper Status / State',
   'ready|*': 'Controls Ready Status / State',
   'ref monitor sdn|*': 'Refrigerant Shutdown Status / State',
   'refrig leak detect|*': 'Freeze Protection Status / State',
   'reg lts|*': 'Lighting Zone Status / State',
   'regular|*': 'Lighting Zone Status / State',
+  'relief enabled|*': 'Enable / Disable Control',
   'remote control input|*': 'Remote Control Input',
+  'remote enabled disable|*': 'Enable / Disable Control',
   'remote start stop input|*': 'Remote Control Input',
   'remote start stop|*': 'Power Equipment Status / State',
   'remote start|*': 'Remote Start Status / State',
@@ -23023,6 +23056,7 @@ var EM_REVIEWED_POINT_TYPES = {
   'response time|*': 'Lighting Response Time Setpoint / Limit',
   'round robin group active|*': 'Meter Power / Energy',
   'rsdp|*': 'Return Duct Static Pressure',
+  'run enabled|*': 'Enable / Disable Control',
   'running mode|*': 'Mode Status / State',
   'running|*': 'Controls Ready Status / State',
   'run|*': 'Controls Ready Status / State',
@@ -23046,6 +23080,8 @@ var EM_REVIEWED_POINT_TYPES = {
   'ssdp|*': 'Supply Duct Static Pressure',
   'state name|*': 'Message Status / State',
   'state|*': 'Mode Status / State',
+  'storm enabled|*': 'Enable / Disable Control',
+  'strobe enabled|*': 'Enable / Disable Control',
   'supply fan control signal|*': 'Control Status / State',
   'supply fan control|*': 'Control Status / State',
   'supply fan percentage|*': 'Supply Fan Percentage',
@@ -23053,6 +23089,7 @@ var EM_REVIEWED_POINT_TYPES = {
   'sys start status|*': 'Chiller Start Status',
   'system demand|*': 'Meter Power / Energy',
   'system efficiency|*': 'Meter Power / Energy',
+  'system enabled|*': 'Enable / Disable Control',
   'system event count|*': 'System Event Count',
   'system inlet sensor|*': 'System Water Temperature',
   'system outlet sensor|*': 'System Water Temperature',
@@ -23085,16 +23122,23 @@ var EM_REVIEWED_POINT_TYPES = {
   'tower header drain valve|*': 'Condenser Water Valve Status / State',
   'tower vfd %|*': 'Pump VFD Speed (percent)',
   'transfer air damper|*': 'Zone Damper Position',
+  'tube heaters enabled|*': 'Enable / Disable Control',
+  'unit bas enabled|*': 'Enable / Disable Control',
   'unit control|*': 'Mode Status / State',
+  'unit enabled|*': 'Enable / Disable Control',
+  'unit lockout from cross tie|*': 'Enable / Disable Control',
+  'unit lockout selection|*': 'Enable / Disable Control',
   'unit not economizing when should|*': 'Unit Not Economizing Alarm / Fault Flag',
   'unit occupancy|*': 'Occupancy Status / State',
   'unit occupied|*': 'Occupancy Status / State',
   'unit run time|*': 'Operating Hours Time / Count',
   'unit service request|*': 'Air Request',
   'unit state|*': 'Mode Status / State',
+  'uv light enabled|*': 'Enable / Disable Control',
   'valid test point|*': 'Boiler Valid Test Point',
   'vav box drive open command|*': 'VAV Box Command',
   'vav box open cmd from rtu|*': 'VAV Box Command',
+  'ventilation enabled|*': 'Enable / Disable Control',
   'ventilation override|*': 'Ventilation Status / State',
   'ventilation start|*': 'Ventilation Status / State',
   'volume total mode gal|*': 'Meter Power / Energy',
@@ -23108,6 +23152,8 @@ var EM_REVIEWED_POINT_TYPES = {
   'window input a|*': 'Window Input Status / State',
   'window input b|*': 'Window Input Status / State',
   'window input c|*': 'Window Input Status / State',
+  'wtr htr enabled|*': 'Enable / Disable Control',
+  'wwsd enabled|*': 'Enable / Disable Control',
   'zone damper|*': 'Zone Damper Position',
   'zone heating control loop|*': 'Slave Zone Cooling Control Loop',
 };
@@ -23200,6 +23246,10 @@ function emNormalizePointInner(rawName, equipCategory, sampleValue) {
     // Phase 2 (2026-11-13): ownTypeOnly categories apply to a known equipment type only. The all-types fallback (unknown or
     // 'other' type) skips them, so its mapping (for example the ef / other audit key `schedule`) does not change.
     if (cat.ownTypeOnly && _skipTier2) continue;
+    if (cat.needsSubject && !emFbHasSubject(rawName)) continue;
+    if (cat.skipOnNumericValue && /^[-+]?\d/.test(String(sampleValue === undefined || sampleValue === null ? '' : sampleValue).trim())) continue;
+    // a supply fan status category never takes the status of an exhaust, relief, return, tower or condenser fan
+    if (/Supply Fan Status$/.test(cat.label || '') && _EM_NOT_SUPPLY_FAN.test(rawName)) continue;
 
     // ── Tier 1: Exact canonical name match (case-insensitive) ────────
     var canonNorm = emNormalizePointName(cat.ashrae36Name || cat.label);
@@ -23297,6 +23347,8 @@ function emNormalizePointInner(rawName, equipCategory, sampleValue) {
     // 2026-12-04: an alarm flag, a setpoint or a command is not the reading or status this category reports (see _emRoleVeto).
     if (_emRoleVeto(rawName, cat)) continue;
     var patterns = cat.patterns || [];
+    // rowOnlyPatterns: bare names that need the equipment type to say the medium (not read when the type is unknown)
+    if (cat.rowOnlyPatterns && !_skipTier2) patterns = patterns.concat(cat.rowOnlyPatterns);
     for (var pi = 0; pi < patterns.length; pi++) {
       if (patterns[pi].test(rawName)) {
         return {
