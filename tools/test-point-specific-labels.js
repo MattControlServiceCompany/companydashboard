@@ -62,6 +62,40 @@ CASES.forEach(([row, name, value, general_, expected]) => {
   check(general.indexOf(general_) >= 0, `the starting label "${general_}" is on the general list`);
   check(specific(name, row, general_, value) === expected, `${row} "${name}": specific label "${expected}" (got "${specific(name, row, general_, value)}")`);
 });
+// Round 9b rules (synthetic names): [row type, name, value, label now, expected label]. The label now need not be general: a name copy and a label that the name contradicts are also corrected.
+const CASES_9B = [
+  ['ahu', 'RunFor Maximum 3', '0.0', 'Runfor Maximum', 'Run For Maximum'],
+  ['chwp', 'xHPSafety', 'Off', 'Xhpsafety', 'High Pressure Safety'],
+  ['ahu', 'Evap Fan Status', 'On', 'Evap Fan Status', 'Evaporator Fan Status'],
+  ['sensor', 'CDD Today', '1.0', 'Cooling / Heating Degree Days', 'Cooling Degree Days'],
+  ['ahu', 'Outdoor Humidity Votlage', '1.0', 'Outdoor Humidity Votlage', 'Outdoor Humidity Voltage'],
+  ['ahu', 'Overide Command', 'On', 'Overide Command', 'Override Command'],
+  ['rtu', 'Safety Shutdown', 'Off', 'Safety Shutdown', 'Safety Shutdown Alarm / Fault Flag'],
+  ['ef', 'Fan Status', 'On', 'Supply Fan Status', 'Exhaust Fan Status'],
+  ['heater', 'Fan Status', 'On', 'Supply Fan Status', 'Unit Heater Fan Status'],
+  ['ahu', 'Alarm Code', '12', 'Alarm / Safety', 'Alarm / Fault Code'],
+  ['ahu', 'Alarm Status', 'Off', 'Alarm / Safety', 'Alarm / Fault Flag'],
+  ['meter', 'Total kVAh', '1.0', 'Meter Energy', 'Meter Apparent Energy (kVAh)'],
+  ['ahu', 'Ambient Temp Setpoint W/ Offset', '1.0', 'Setpoint / Configuration', 'Ambient Temperature Setpoint With Offset'],
+  ['ahu', 'Gauge Min', '1.0', 'Power (kW)', 'Gauge Scale Limit'],
+  ['ahu', 'Run Enable Signal', 'On', 'Enable / Disable Control', 'Run Enable Command'],
+];
+CASES_9B.forEach(([row, name, value, now, expected]) => {
+  const got = specific(name, row, now, value);
+  check(got === expected, `${row} "${name}": "${now}" becomes "${expected}" (got "${got}")`);
+  check(specific(name, row, got, value) === got, `${row} "${name}": the rule is idempotent on its own output`);
+});
+// The shutdown family keeps a Status label (Manager decision 3); only the bare safety shutdown is an alarm flag.
+check(/Status$/.test(specific('Emergency Shutdown Active - BNI', 'ahu', 'Fire / Life Safety', 'Off')), 'the shutdown family keeps a Status label');
+// A merged label is split by the name: Entering and Leaving are two points.
+check(specific('Condenser Entering Water Temperature', 'chwp', 'Condenser Entering/Leaving Water Temperature', '80.0') === 'Condenser Entering Water Temperature', 'entering side of a merged label');
+check(specific('Condenser Leaving Water Temperature', 'chwp', 'Condenser Entering/Leaving Water Temperature', '90.0') === 'Condenser Leaving Water Temperature', 'leaving side of a merged label');
+// Odd values keep their label and get the review flag (never rejected): negative amps, a gas level in a temperature unit, humidity of -99.
+const checkLabel = vm.runInContext('emCheckPointLabel', sandbox);
+const codes = (name, row, value) => checkLabel(name, row, value).map((issue) => issue.code);
+check(codes('Return Air Humidity', 'ahu', '-99').indexOf('valueFault') >= 0, 'humidity of -99 gets the value-fault flag');
+check(codes('Exhaust Fan Amperage', 'ahu', '-0.01').indexOf('negativeReview') >= 0, 'negative amps get the review flag');
+check(codes('Return Air Humidity', 'ahu', '55.0').indexOf('valueFault') < 0, 'a normal humidity gets no flag');
 // A specific label is never replaced; a general label with no rule match stays.
 check(specific('Supply Air Temperature', 'ahu', 'Supply Air Temperature', '55.0') === 'Supply Air Temperature', 'a specific label is not changed');
 check(specific('Valid Test Point', 'chwp', 'Generic Test / Valid Point', '1.0') === 'Generic Test / Valid Point', 'a name with no quantity or role keeps the general label');

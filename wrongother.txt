@@ -1,0 +1,149 @@
+ahu | Diagnostic: TD5 Comm Fail | Comm Fail Diagnostic | TD5 Communication Fail Diagnostic | Communication Fail Diagnostic
+ahu | ERV Exhaust Fan VFD Status | Air Handling Unit Exhaust Fan Speed / Status | Exhaust Fan VFD Status | Air Handling Unit Exhaust Status
+ahu | Heat Source Communications Lost | Heat Source Supply/Return/Comm Lost | Heat Source Communication Lost Alarm / Fault Flag | Heat Source Communication Alarm / Fault Flag
+chwp | _MCS CWaterDeltaP | MCS Cwaterdeltap | MCS Chilled Water Differential Pressure | Water Differential Pressure
+fcu | Heat Source Communications Lost | Heat Source Supply/Return/Comm Lost | Heat Source Communication Lost Alarm / Fault Flag | Heat Source Communication Alarm / Fault Flag
+monitoring | HEV-145C Face Velocity ANI | Fume Hood Face Velocity/Sash Open | Fume Hood Face Velocity | Fume Hood Face Velocity Open
+monitoring | HEV-145C Sash Open Percent ANI | Fume Hood Face Velocity/Sash Open | Fume Hood Sash Open Percent | Fume Hood Face Sash Open Percent
+monitoring | HEV-145E Sash Open Percent ANI | Fume Hood Face Velocity/Sash Open | Fume Hood Sash Open Percent | Fume Hood Face Sash Open Percent
+monitoring | HEV-145F Face Velocity ANI | Fume Hood Face Velocity/Sash Open | Fume Hood Face Velocity | Fume Hood Face Velocity Open
+monitoring | HEV-145F Sash Open Percent ANI | Fume Hood Face Velocity/Sash Open | Fume Hood Sash Open Percent | Fume Hood Face Sash Open Percent
+plumbing | Mix System Target Temperature | Snow Melt / Heat Trace System | Mix System Temperature Setpoint | Mix System Target Temperature
+ahu | Exhaust Fan CT Status | Air Handling Unit Exhaust Fan Speed / Status | Exhaust Fan Current Transformer Status | Air Handling Unit Exhaust Status
+chwp | ActiveFaultDesc_1 | Alarm / Safety | Active Fault Description | Chiller Fault Description Code
+ef | Heat Source Communications Lost | Heat Source Supply/Return/Comm Lost | Heat Source Communication Lost Alarm / Fault Flag | Heat Source Communication Alarm / Fault Flag
+ef | RH-1 Enable | Enable / Disable Control | RH-1 Enable Command | Enable Command
+hwp | Heat Source Communications Lost | Heat Source Supply/Return/Comm Lost | Heat Source Communication Lost Alarm / Fault Flag | Heat Source Communication Alarm / Fault Flag
+monitoring | GEV-145 Total Zone Supply ANI | Fume Hood Exhaust Offset/Total Zone | Fume Hood Total Zone Supply | Fume Hood Exhaust Total Zone
+monitoring | HEV-145E Face Velocity ANI | Fume Hood Face Velocity/Sash Open | Fume Hood Face Velocity | Fume Hood Face Velocity Open
+other | Total CW kW | Condenser / Tower Power | Condenser Water System Power (kW) | Total Condenser Water Power (kW)
+other | Total Tower kW | Condenser / Tower Power | Cooling Tower Power (kW) | Total Tower Power (kW)
+other | Tower 1 kW | Condenser / Tower Power | Cooling Tower Power (kW) | Tower Power (kW)
+other | Tower 2 kW | Condenser / Tower Power | Cooling Tower Power (kW) | Tower Power (kW)
+plumbing | Heat Trace Amps (x100) ANI | Heat Trace Amps / Ground Fault / Status / Temperature | Heat Trace Current | Heat Trace Amps
+power | Battery Percentage Charge | UPS Battery / Rectifier / Output Reading | Battery Charge Percent | Battery Percentage Charge
+power | Battery Volts for Cabinet | UPS Battery / Rectifier / Output Reading | Battery Voltage | Battery Volts For Cabinet
+power | C Input RMS Current | UPS Battery / Rectifier / Output Reading | Phase C Input Current (RMS) | Input RMS Current
+rtu | ASU Unoccpied Heat Set Point | Setpoint / Configuration | Unoccupied Heating Setpoint | ASU Unoccpied Heat Setpoint
+chwp | _MCS ECWTemp | MCS Ecwtemp | MCS ECW Temperature | Entering Water Temperature
+chwp | _MCS LCWTemp | MCS Lcwtemp | MCS LCW Temperature | Condenser Water Leaving Temperature
+chwp | MCS C2_DisPress | Chiller Compressor Discharge/Suction Pressure | Chiller Compressor Discharge Pressure | Chiller Refrigerant Discharge Pressure
+chwp | MCS C2_SuctPress | Chiller Compressor Discharge/Suction Pressure | Chiller Compressor Suction Pressure | Chiller Refrigerant Suction Pressure
+chwp | MCS C3_DisPress | Chiller Compressor Discharge/Suction Pressure | Chiller Compressor Discharge Pressure | Chiller Refrigerant Discharge Pressure
+chwp | MCS C3_SuctPress | Chiller Compressor Discharge/Suction Pressure | Chiller Compressor Suction Pressure | Chiller Refrigerant Suction Pressure
+controls | Compressor Low Suction - Circuit A BNI | Chiller Circuit Low Superheat / Suction Alarm Flag | Compressor Low Suction Alarm / Fault Flag | Chiller Circuit Suction Alarm Flag
+controls | Compressor Low Superheat - Circuit A | Chiller Circuit Low Superheat / Suction Alarm Flag | Compressor Low Superheat Alarm / Fault Flag | Compressor Low Superheat Circuit A Alarm / Fault Flag
+controls | Compressor Low Superheat - Circuit B BNI | Chiller Circuit Low Superheat / Suction Alarm Flag | Compressor Low Superheat Alarm / Fault Flag | Compressor Low Superheat Circuit B Alarm / Fault Flag
+fcu | 3 Prohibit Set Point Change BNO | Setpoint / Configuration | Prohibit Set Point Change | Prohibit Setpoint Change
+fcu | M EV Position 2 | M Ev Position | M EV Position | Expansion Valve Position
+heater | Heat Source Communications Lost | Heat Source Supply/Return/Comm Lost | Heat Source Communication Lost Alarm / Fault Flag | Heat Source Communication Alarm / Fault Flag
+hwp | ET Minutes AV | Elapsed Time / Error Number | Elapsed Time (Minutes) | Elapsed Time Number
+monitoring | GEV-145 Offset ANI | Fume Hood Exhaust Offset/Total Zone | Fume Hood Exhaust Offset | Fume Hood Exhaust Offset Zone
+monitoring | HEV-145D Face Velocity ANI | Fume Hood Face Velocity/Sash Open | Fume Hood Face Velocity | Fume Hood Face Velocity Open
+monitoring | HEV-145D Sash Open Percent ANI | Fume Hood Face Velocity/Sash Open | Fume Hood Sash Open Percent | Fume Hood Face Sash Open Percent
+monitoring | HEV-145G Face Velocity ANI | Fume Hood Face Velocity/Sash Open | Fume Hood Face Velocity | Fume Hood Face Velocity Open
+monitoring | HEV-145G Sash Open Percent ANI | Fume Hood Face Velocity/Sash Open | Fume Hood Sash Open Percent | Fume Hood Face Sash Open Percent
+other | Heat Source Communications Lost | Heat Source Supply/Return/Comm Lost | Heat Source Communication Lost Alarm / Fault Flag | Heat Source Communication Alarm / Fault Flag
+power | System Output Apparent Power Phs B | UPS Input Frequency / Output Power | System Output Apparent Power | UPS Output Power
+power | System Output Power Phase C | UPS Input Frequency / Output Power | System Output Power | UPS Output Power
+rtu | Heat Source Communications Lost | Heat Source Supply/Return/Comm Lost | Heat Source Communication Lost Alarm / Fault Flag | Heat Source Communication Alarm / Fault Flag
+sensor | CDD Today | Cooling / Heating Degree Days | Cooling Degree Days Today | Cooling Degree Days
+sensor | CDD Year Write | Cooling / Heating Degree Days | Cooling Degree Days Year | Cooling Degree Days
+sensor | HDD Month Write | Cooling / Heating Degree Days | Heating Degree Days Month | Heating Degree Days
+sensor | HDD Year | Cooling / Heating Degree Days | Heating Degree Days Year | Heating Degree Days
+ahu | Air Handler B3 Auto Command BV | Air Handler Off/Auto Command | Air Handling Unit Auto Command | Air Handler Auto Command
+ahu | Air Source Cool Requests | Air Source Air/Cool/Heat Requests | Air Source Cooling Requests | Air Source Cool Requests
+ahu | Air Source Heat Requests | Air Source Air/Cool/Heat Requests | Air Source Heating Requests | Air Source Heat Requests
+ahu | circuitXXX | Circuitxxx |  | Circuit XXX
+ahu | Control Status | Status / Feedback |  | Control Status
+ahu | Control Status ANI | Status / Feedback |  | Control Status
+ahu | Energy Recovery Unit Amperage | Air Handling Unit Energy Recovery Wheel (Monitor) | Energy Recovery Unit Current (Amps) | Energy Recovery Unit Amperage
+ahu | Fire Alarm Tripped | Fire / Life Safety | Fire Alarm Tripped Alarm / Fault Flag | Fire Alarm / Fault Flag
+ahu | Outside Temperature ANI | Outdoor Air Temperature (Live) | Outside Air Temperature | Outdoor Air Temperature
+ahu | PanelXXX | Panelxxx |  | Panel XXX
+ahu | relayXXX | Relayxxx |  | Relay XXX
+ahu | System On / Off | System On/Off |  | On / Off Status
+ahu | Unit State AV | Mode Status / State | Unit Status | Unit State
+chwp | Alarm Digital Output | Alarm / Safety | Alarm Output Status / State | Alarm Digital Output Status
+chwp | Alarm Digital Output Active | Alarm / Safety | Alarm Output Status / State | Alarm Digital Output Status
+chwp | Alarm State | Alarm / Safety |  | State Alarm / Fault Code
+chwp | CH-1 Evaporator Valve Signal | Chilled Water Isolation Valve Command | Chiller Evaporator Valve Command | Chiller Evaporator Valve Signal
+chwp | CH-3 Evaporator Valve Signal | Chilled Water Isolation Valve Command | Chiller Evaporator Valve Command | Chiller Evaporator Valve Signal
+chwp | Chiller 1 Evaporator Valve Feedback | Chiller Evaporator Valve Feedback / Signal | Chiller Evaporator Valve Position Feedback | Chilled Water Isolation Valve Position Feedback
+chwp | Chiller 2 Evaporator Valve Feedback | Chiller Evaporator Valve Feedback / Signal | Chiller Evaporator Valve Position Feedback | Chilled Water Isolation Valve Position Feedback
+chwp | Condenser Entering Water Temperature | Condenser Entering/Leaving Water Temperature | Condenser Water Entering Temperature | Condenser Entering Water Temperature
+chwp | Condenser Leaving Water Temperature | Condenser Entering/Leaving Water Temperature | Condenser Water Leaving Temperature | Condenser Leaving Water Temperature
+chwp | Evaporator Entering Water Temperature | Evaporator Entering/Leaving Water Temperature | Chilled Water Return Temperature | Evaporator Entering Water Temperature
+chwp | Evaporator Leaving Water Temperature | Evaporator Entering/Leaving Water Temperature | Chilled Water Supply Temperature | Evaporator Leaving Water Temperature
+chwp | Evaporator Leaving Water Temperature - Compressor | Evaporator Entering/Leaving Water Temperature | Chilled Water Supply Temperature | Evaporator Leaving Water Temperature Compressor
+chwp | Evaporator Leaving Water Temperature - Unit | Evaporator Entering/Leaving Water Temperature | Chilled Water Supply Temperature | Evaporator Leaving Water Temperature Unit
+chwp | High Water Level Warning Sump A | Sump Water Level High/Low Alarm Flag | Sump High Water Level Alarm / Fault Flag | High Water Level Sump Alarm / Fault Flag
+chwp | MCS CWaterDeltaP | MCS Cwaterdeltap | Condenser Water Differential Pressure | Water Differential Pressure
+chwp | MCS ECWTemp | MCS Ecwtemp | Condenser Water Entering Temperature | Entering Water Temperature
+chwp | Rotation Frequency: Primary Chilled Water Pumps | Rotation Frequency (Chilled Water Pumps/Chillers) | Primary Chilled Water Pump Rotation Frequency | Primary Chilled Water Pumps Rotation Frequency
+chwp | xActiveFaultDesc_1 | Xactivefaultdesc | Chiller Active Fault Description Code | Active Fault Description
+chwp | xActiveFaultDesc_2 | Xactivefaultdesc | Chiller Active Fault Description Code | Active Fault Description
+chwp | xEmerStop | Xemerstop | Emergency Stop Status | Emergency Stop
+chwp | xEvapApproach | Xevapapproach | Evaporator Approach Temperature | Evaporator Approach
+chwp | xHPSafety | Xhpsafety | High Pressure Safety Status | High Pressure Safety
+chwp | xLPSafety | Xlpsafety | Low Pressure Safety Status | Low Pressure Safety
+controls | Output Frequency | Output/Input Frequency | Drive Output Frequency | Output Frequency
+controls | Output Frequency Hz | Output/Input Frequency | Drive Output Frequency | Output Frequency
+doas | Active Alarm Code ANI | Alarm / Safety | Active Alarm / Fault Code | Alarm / Fault Code
+doas | Control Status | Status / Feedback |  | Control Status
+doas | Control Status ANI | Status / Feedback |  | Control Status
+doas | Fault Alarm AV | Alarm / Safety | Fault Alarm / Fault Code | Alarm / Fault Code
+doas | Unit State | Mode Status / State | Unit Status | Unit State
+ef | Switch Status | Switch Status / State |  | Switch Status
+elevator | circuitXXX | Circuitxxx |  | Circuit XXX
+elevator | PanelXXX | Panelxxx |  | Panel XXX
+elevator | relayXXX | Relayxxx |  | Relay XXX
+fcu | Current Unit Status BNI | Status / Feedback | Unit Status | Current Unit Status
+fcu | UI Error Code Alarm | Alarm / Safety | Error Code Alarm / Fault Flag | UI Error Alarm / Fault Code
+fire | Window Open Input | Window Open Input/Output | Window Open Input Status | Window Open Input
+fire | Window Open Output | Window Open Input/Output | Window Open Output Command | Window Open Output
+heater | Unit Heater Amps | Unit Heater Electrical Monitoring | Unit Heater Current (Amps) | Unit Heater Amps
+hwp | ET Day ANI | Et Day |  | ET Day
+hwp | ET Hours ANI | Et Hours |  | ET Hours
+hwp | ET Minutes ANI | Et Minutes |  | ET Minutes
+hwp | ET Month ANI | Et Month |  | ET Month
+hwp | ET Year ANI | Et Year |  | ET Year
+hwp | General Alarm | Alarm / Safety | General Alarm / Fault Flag | Alarm / Fault Flag
+hwp | Output Frequency Hz | Output/Input Frequency | Drive Output Frequency | Output Frequency
+lighting | circuitXXX | Circuitxxx |  | Circuit XXX
+lighting | HBA | Hba |  | HBA
+lighting | HBC | Hbc |  | HBC
+lighting | HLT Load 1-3 | Hlt Load | High Level Trim Load | HLT Load
+lighting | HLT Load 4-6 | Hlt Load | High Level Trim Load | HLT Load
+lighting | HLT Load 7-9 | Hlt Load | High Level Trim Load | HLT Load
+lighting | PanelXXX | Panelxxx |  | Panel XXX
+lighting | relayXXX | Relayxxx |  | Relay XXX
+meter | Yearly Use Write | Yearly Use Write |  | Yearly Use
+monitoring | circuitXXX | Circuitxxx |  | Circuit XXX
+monitoring | Enable Status | Enable Status |  | Status Enable Command
+monitoring | PanelXXX | Panelxxx |  | Panel XXX
+monitoring | relayXXX | Relayxxx |  | Relay XXX
+other | Chiller 1 Evaporator Valve Feedback | Chiller Evaporator Valve Feedback / Signal | Chiller Evaporator Valve Position Feedback | Chilled Water Isolation Valve Position Feedback
+other | circuitXXX | Circuitxxx |  | Circuit XXX
+other | Forecast Day 0 PoP | Forecast Day PoP | Forecast Day Probability of Precipitation | Forecast Day Po
+other | Forecast Day 1 PoP | Forecast Day PoP | Forecast Day Probability of Precipitation | Forecast Day Po
+other | Forecast Day 2 PoP | Forecast Day PoP | Forecast Day Probability of Precipitation | Forecast Day Po
+other | Forecast Day 3 PoP | Forecast Day PoP | Forecast Day Probability of Precipitation | Forecast Day Po
+other | Forecast Day 4 PoP | Forecast Day PoP | Forecast Day Probability of Precipitation | Forecast Day Po
+other | Forecast Day 5 PoP | Forecast Day PoP | Forecast Day Probability of Precipitation | Forecast Day Po
+other | Forecast Day 6 PoP | Forecast Day PoP | Forecast Day Probability of Precipitation | Forecast Day Po
+other | HBC | Hbc |  | HBC
+other | HHWP Speed PID | Hot Water Pump Speed PID / Setpoint | Hot Water Pump Speed PID Output | Heating Hot Water Pump Speed PID Loop
+other | HHWP Speed PID / Setpoint | Hot Water Pump Speed PID / Setpoint | Hot Water Pump Speed PID Setpoint | Heating Hot Water Pump Speed PID Setpoint
+other | PanelXXX | Panelxxx |  | Panel XXX
+other | relayXXX | Relayxxx |  | Relay XXX
+other | Rotation Frequency: Primary Chilled Water Pumps | Rotation Frequency (Chilled Water Pumps/Chillers) | Primary Chilled Water Pump Rotation Frequency | Primary Chilled Water Pumps Rotation Frequency
+plumbing | DHW Circulation Pump 1 Amperage | Domestic Hot Water Circulation Pump / Supply | Domestic Hot Water Circulation Pump Current (Amps) | Domestic Hot Water Circulation Pump Amperage
+plumbing | Yearly Use Write | Yearly Use Write |  | Yearly Use
+power | Yearly Use Write | Yearly Use Write |  | Yearly Use
+rtu | circuitXXX | Circuitxxx |  | Circuit XXX
+rtu | Economizer Low Limit PID | Economizer Low Limit PID Output / Setpoint | Economizer Low Limit PID Output | Economizer Low Limit PID Loop
+rtu | MVCriticalActiveEvent ANI | Controller Memory (MV Critical Event) | Critical Active Event | MV Critical Active Event
+rtu | PanelXXX | Panelxxx |  | Panel XXX
+rtu | relayXXX | Relayxxx |  | Relay XXX
+rtu | System On / Off | System On/Off |  | On / Off Status
