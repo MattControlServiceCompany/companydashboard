@@ -200,6 +200,7 @@ function makeEnv() {
     emLoadMatrix: undefined,
   };
   vm.createContext(sb);
+  vm.runInContext(fs.readFileSync(path.join(REPO, 'lib/formatting.js'), 'utf8'), sb); // owner of parseBillNumberOrZero
   vm.runInContext(code, sb, { filename: 'hvac-per-building.js' });
   return sb;
 }

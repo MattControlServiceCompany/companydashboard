@@ -311,7 +311,7 @@ function collectReportData(projId, buildingIds, reportDateStr, reportType, selec
         // Actual kW for every month.
         kw: getBillSavingsKw(bill),
         therms: m.commodity === 'Gas' ? resolveGasUsageTherms(bill) : 0,
-        gallons: parseFloat(bill.gallonsDelivered) || 0,
+        gallons: parseBillNumberOrZero(bill.gallonsDelivered) || 0,
         amount: _rptBillAmount(bill, m.commodity, costBasis),
         billDate: bill.billDate || bill.end || '',
         pdfKey: bill.pdfKey || null,

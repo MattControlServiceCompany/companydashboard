@@ -36,6 +36,7 @@ function render(unitsByYM, byYM) {
       'function billMonth(b){return b.start.slice(0,7);}',
       'function resolveGasUsageTherms(b){return b.therms||0;}',
       'function computeKBtu(){return 0;} function computeSourceEUI(){return 0;} function estimateEnergyStarScore(){return 0;}',
+      'function buildingAnnualUse(){return null;} // no 12-month window in this synthetic building: the figures are dashes',
       'function weatherWaitingLabel(){return "";} function savingsSignColor(){return "x";} function _escHtml(s){return s;}',
       'function billableSavingsWithPresented(p,yms,pb){__calls.dollarYms=yms.slice();var t=0;Object.keys(pb).forEach(function(k){yms.forEach(function(y){t+=pb[k][y]||0;});});var o={};Object.keys(pb).forEach(function(k){o[k]=t;});return {byBldg:o};}',
       'function totalUnitsWithPresented(p,yms,pu){__calls.unitYms=yms.slice();__calls.unitIn=pu;var r={kwh:0,therms:0,gallons:0};Object.keys(pu).forEach(function(k){yms.forEach(function(y){var u=pu[k][y];if(u){r.kwh+=u.kwh;r.therms+=u.therms;r.gallons+=u.gallons;}});});return r;}',

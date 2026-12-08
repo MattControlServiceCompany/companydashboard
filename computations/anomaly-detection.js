@@ -50,7 +50,7 @@ function computeAnomalyScores(m, allRows, blRows, bills, incl) {
     bills.forEach((b) => {
       const ym = billMonth(b, bills);
       if (!ym) return;
-      const val = isElec ? parseFloat(b.kwh || 0) : parseFloat(b.therms || b.usage || b.kwh || 0);
+      const val = isElec ? parseBillNumberOrZero(b.kwh || 0) : m.commodity === 'Gas' ? resolveGasUsageTherms(b) : parseBillNumberOrZero(b.therms || b.usage || b.kwh || 0);
       rawUsageByYm[ym] = (rawUsageByYm[ym] || 0) + val;
     });
   }
@@ -204,14 +204,14 @@ function detectRateChanges(m, bills, incl) {
     let usage = 0;
     let cost = 0;
     if (isElec) {
-      usage = parseFloat(b.kwh || 0);
-      cost = parseFloat(b.totalCost || 0);
+      usage = parseBillNumberOrZero(b.kwh || 0);
+      cost = parseBillNumberOrZero(b.totalCost || 0);
     } else if (isGas) {
       usage = resolveGasUsageTherms(b);
       cost = getBillGasCost(b); // the ONE gas cost accessor (computations/rates.js)
     } else if (isPropane) {
-      usage = parseFloat(b.gallonsDelivered || b.kwh || 0);
-      cost = parseFloat(b.totalCost || b.cost || 0);
+      usage = parseBillNumberOrZero(b.gallonsDelivered || b.kwh || 0);
+      cost = parseBillNumberOrZero(b.totalCost || b.cost || 0);
     } else {
       return; // Water/Sewer: no meaningful rate comparison
     }

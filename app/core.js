@@ -2189,10 +2189,7 @@ function initDashboardTab(projId) {
       blKwh = 0,
       blTherms = 0,
       blPropane = 0,
-      blPeriod = '',
-      allKwh = 0,
-      allTherms = 0,
-      allPropane = 0;
+      blPeriod = '';
     let hasBaseline = false;
     let bldgSav = 0;
     const bldgSavByYM = {}; // current savings by month; totals go through billableSavingsWithPresented()
@@ -2222,8 +2219,8 @@ function initDashboardTab(projId) {
         const u = (bldgUseByYM[ym] = bldgUseByYM[ym] || { kwh: 0, therms: 0, gal: 0 });
         if (m.commodity === 'Gas') u.therms += resolveGasUsageTherms(bill);
         else if (m.commodity === 'Propane')
-          u.gal += parseFloat(bill.gallonsDelivered) || parseFloat(bill.kwh) || parseFloat(bill.usage) || 0;
-        else u.kwh += parseFloat(bill.kwh) || parseFloat(bill.usage) || 0;
+          u.gal += parseBillNumberOrZero(bill.gallonsDelivered) || parseBillNumberOrZero(bill.kwh) || parseBillNumberOrZero(bill.usage) || 0;
+        else u.kwh += parseBillNumberOrZero(bill.kwh) || parseBillNumberOrZero(bill.usage) || 0;
       });
     let meterIncl = 0,
       meterExcl = 0,
@@ -2310,17 +2307,6 @@ function initDashboardTab(projId) {
         // Usage for Current Site EUI: every billed month by bill month (same helper as the normalized path;
         // resolveGasUsageTherms is the one gas-usage fallback chain).
         addUse(m, bills);
-        // Tally all bills as fallback when no baseline is set
-        (m.bills || []).forEach((bill) => {
-          if (m.commodity === 'Gas') {
-            // Same single gas-usage helper as curTherms above.
-            allTherms += resolveGasUsageTherms(bill);
-          } else if (m.commodity === 'Propane') {
-            allPropane += parseFloat(bill.gallonsDelivered) || parseFloat(bill.kwh) || parseFloat(bill.usage) || 0;
-          } else {
-            allKwh += parseFloat(bill.kwh) || parseFloat(bill.usage) || 0;
-          }
-        });
         // Baseline period label — use baseline months, not raw bill dates
         const bl = m.baseline;
         if (bl && bl.months && bl.months.length && !blPeriod) {
@@ -2357,9 +2343,10 @@ function initDashboardTab(projId) {
     const annualizedAllCost = _bldgAnnual ? _bldgAnnual.cost : 0;
     if (!useNormalized) curCost = annualizedAllCost;
     const useCost = blCost > 0 ? blCost : useNormalized ? 0 : annualizedAllCost;
-    const useKwh = blKwh > 0 ? blKwh : allKwh;
-    const useTherms = blTherms > 0 ? blTherms : allTherms;
-    const usePropane = blPropane > 0 ? blPropane : allPropane;
+    // No baseline use: the use of the building's newest 12 complete bill months (buildingAnnualUse above), 0 with no such window.
+    const useKwh = blKwh > 0 ? blKwh : _bldgAnnual ? _bldgAnnual.kwh : 0;
+    const useTherms = blTherms > 0 ? blTherms : _bldgAnnual ? _bldgAnnual.therms || 0 : 0;
+    const usePropane = blPropane > 0 ? blPropane : _bldgAnnual ? _bldgAnnual.propaneGal : 0;
     const blLabel = hasBaseline ? 'Baseline' : 'Total Cost';
     totalBl += useCost;
     totalCur += curCost;

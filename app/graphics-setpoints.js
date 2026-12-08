@@ -869,8 +869,8 @@ function egfxRefresh(projId) {
             };
           const byd = bldgYearData[bName][yr];
           if (isElec) {
-            const kwhVal = parseFloat(bill.kwh) || parseFloat(bill.usage) || 0;
-            const kwVal = parseFloat(bill.demandKW) || 0;
+            const kwhVal = parseBillNumberOrZero(bill.kwh) || parseBillNumberOrZero(bill.usage) || 0;
+            const kwVal = parseBillNumberOrZero(bill.demandKW) || 0;
             const costVal = _elecCommodityCost(bill);
             yearData[yr].kwh[mi] += kwhVal;
             yearData[yr].kw[mi] += kwVal;
@@ -892,7 +892,7 @@ function egfxRefresh(projId) {
             byd.gasCost[mi] += gasCostVal;
           }
           if (isPropane) {
-            const propVal = parseFloat(bill.gallonsDelivered) || parseFloat(bill.kwh) || parseFloat(bill.usage) || 0;
+            const propVal = parseBillNumberOrZero(bill.gallonsDelivered) || parseBillNumberOrZero(bill.kwh) || parseBillNumberOrZero(bill.usage) || 0;
             const propCostVal = _propaneCommodityCost(bill);
             yearData[yr].propane[mi] += propVal;
             yearData[yr].cost[mi] += propCostVal;
@@ -1096,7 +1096,7 @@ function egfxRefresh(projId) {
     r12Kbtu += computeKBtu(m.kwh, m.gas, m.propane || 0);
     r12Cost += m.cost;
   });
-  const r12Eui = sqft > 0 && r12.length > 0 ? ((r12Kbtu / r12.length) * 12) / sqft : 0;
+  const r12Eui = sqft > 0 && r12.length > 0 ? computePeriodEUI(r12Kbtu, r12.length, sqft) : 0;
   const r12Label = r12.length + ' months';
 
   // Quarterly EUI: most recent complete quarter (3 consecutive months)
@@ -1128,8 +1128,8 @@ function egfxRefresh(projId) {
           qKbtu += computeKBtu(yd.kwh[mi], yd.gas[mi], yd.propane[mi]);
           qBlKbtu += blKbtuPerMo[mi];
         });
-        qEui = sqft > 0 ? ((qKbtu / 3) * 12) / sqft : 0;
-        qBlEui = sqft > 0 && qBlKbtu > 0 ? ((qBlKbtu / 3) * 12) / sqft : 0;
+        qEui = sqft > 0 ? computePeriodEUI(qKbtu, 3, sqft) : 0;
+        qBlEui = sqft > 0 && qBlKbtu > 0 ? computePeriodEUI(qBlKbtu, 3, sqft) : 0;
         qLabel = qNames[qi] + ' ' + y;
         // every month of this quarter is itself a baseline month: it cannot be compared with the baseline (D40)
         qInBl = blEui > 0 && ms.every((mi) => blYmAll.has(y + '-' + String(mi + 1).padStart(2, '0')));
@@ -1145,8 +1145,8 @@ function egfxRefresh(projId) {
     moLabel = '';
   if (latestMo) {
     const moKbtu = computeKBtu(latestMo.kwh, latestMo.gas, latestMo.propane || 0);
-    moEui = sqft > 0 ? (moKbtu * 12) / sqft : 0;
-    moBlEui = sqft > 0 && blKbtuPerMo[latestMo.mi] > 0 ? (blKbtuPerMo[latestMo.mi] * 12) / sqft : 0;
+    moEui = sqft > 0 ? computeMonthlyEUI(moKbtu, sqft) : 0;
+    moBlEui = sqft > 0 && blKbtuPerMo[latestMo.mi] > 0 ? computeMonthlyEUI(blKbtuPerMo[latestMo.mi], sqft) : 0;
     const moNamesFull = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
     moLabel = moNamesFull[latestMo.mi] + ' ' + latestMo.y;
   }

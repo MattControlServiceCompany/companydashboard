@@ -194,6 +194,7 @@ const dayFns = ['_fixISO', '_parseISO', 'calcDays']
     'this.page = rptPageWoodlandBills;',
     'this.billDays = _wdBillDays;',
   ].join('\n');
+  vm.runInContext(fs.readFileSync(path.join(REPO, 'lib/formatting.js'), 'utf8'), ctx); // owner of parseBillNumberOrZero
   vm.runInContext(code, ctx);
   assert(
     ctx.billDays({ numberOfDays: '' }) === null &&

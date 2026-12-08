@@ -2736,16 +2736,16 @@ function renderBldgComparisonPanel(content, bldgs, projName, projId) {
           // load factor: kWh / (demandKW × 24 × days)
           const rowBills = bills.filter((b2) => billMonth(b2, bills) === r.ym);
           rowBills.forEach((bill) => {
-            const kw = parseFloat(bill.demandKW || 0);
+            const kw = parseBillNumberOrZero(bill.demandKW || 0);
             const days = parseFloat(bill.days || 30);
             if (kw > 0 && days > 0 && r.usage > 0) {
-              const lf = r.usage / (kw * 24 * days);
+              const lf = eaLoadFactor(r.usage, kw, 24 * days);
               if (lf > 0 && lf <= 1.5) {
                 loadFactorSum += lf;
                 loadFactorCount++;
               }
             }
-            const demKW = parseFloat(bill.demandKW || 0);
+            const demKW = parseBillNumberOrZero(bill.demandKW || 0);
             if (demKW > peakKW) peakKW = demKW;
           });
         }
@@ -2756,7 +2756,7 @@ function renderBldgComparisonPanel(content, bldgs, projName, projId) {
 
     // EUI — site kBtu/sqft/yr (rolling 12 months annualised)
     const siteKBtu = computeKBtu(kwh12, gas12, prop12);
-    const eui = sqft > 0 && siteKBtu > 0 ? ((siteKBtu / 12) * 12) / sqft : null;
+    const eui = sqft > 0 && siteKBtu > 0 ? computePeriodEUI(siteKBtu, 12, sqft) : null;
 
     // Cost / sqft — annual
     const costPerSqft = sqft > 0 && totalCost > 0 ? totalCost / sqft : null;
@@ -6606,12 +6606,12 @@ function drawNormChart(canvasId, rows, unit, metric, weatherDDLabel, bills, incl
         if (!b.start || !b.end) return;
         const ym = billMonth(b, bills);
         const usage = isElec
-          ? parseFloat(b.kwh) || 0
+          ? parseBillNumberOrZero(b.kwh) || 0
           : isGasU
             ? resolveGasUsageTherms(b)
             : isPropaneU
-              ? parseFloat(b.gallonsDelivered) || parseFloat(b.kwh) || 0
-              : parseFloat(b.usage) || 0; // Bug #139: propane uses gallonsDelivered
+              ? parseBillNumberOrZero(b.gallonsDelivered) || parseBillNumberOrZero(b.kwh) || 0
+              : parseBillNumberOrZero(b.usage) || 0; // Bug #139: propane uses gallonsDelivered
         const days = Math.max(1, parseInt(calcDays(b.start, b.end, incl)) || 1);
         if (!billByYm[ym] || usage > 0) billByYm[ym] = { usage, days, perDay: +(usage / days).toFixed(2) };
       });
@@ -8164,12 +8164,12 @@ function drawBlChart(canvasId, rows, unit, bills, incl, showOverlay, metric) {
       if (!b.start || !b.end) return;
       const ym = billMonth(b, bills);
       const usage = isElec
-        ? parseFloat(b.kwh) || 0
+        ? parseBillNumberOrZero(b.kwh) || 0
         : isGasU
           ? resolveGasUsageTherms(b)
           : isPropaneBl
-            ? parseFloat(b.gallonsDelivered) || parseFloat(b.kwh) || 0
-            : parseFloat(b.usage) || 0;
+            ? parseBillNumberOrZero(b.gallonsDelivered) || parseBillNumberOrZero(b.kwh) || 0
+            : parseBillNumberOrZero(b.usage) || 0;
       const days = Math.max(1, parseInt(calcDays(b.start, b.end, incl)) || 1);
       if (!billByYm[ym] || usage > 0) billByYm[ym] = { usage, days, perDay: +(usage / days).toFixed(2) };
     });
@@ -8371,7 +8371,7 @@ function renderBuildingStatsPane(pane, b) {
     (mo) => elecByMo[mo] && elecByMo[mo].demandKW > 0 && elecByMo[mo].normDays > 0 && elecByMo[mo].kwh > 0,
   );
   totE.loadFactor = _lfMos.length
-    ? _lfMos.reduce((s, mo) => s + elecByMo[mo].kwh / (elecByMo[mo].demandKW * 24 * elecByMo[mo].normDays), 0) /
+    ? _lfMos.reduce((s, mo) => s + eaLoadFactor(elecByMo[mo].kwh, elecByMo[mo].demandKW, 24 * elecByMo[mo].normDays), 0) /
       _lfMos.length
     : null;
   const _mhMos = moList.filter((mo) => elecByMo[mo] && elecByMo[mo].demandKW > 0 && elecByMo[mo].kwh > 0);
@@ -8534,7 +8534,7 @@ function renderBuildingStatsPane(pane, b) {
     const loadFactor = isTotal
       ? totE.loadFactor
       : kwh != null && kwh > 0 && demKW != null && demKW > 0 && normDays > 0
-        ? kwh / (demKW * 24 * normDays)
+        ? eaLoadFactor(kwh, demKW, 24 * normDays)
         : null;
     // Min Hours = kWh / demandKW — total = sum of column
     const minHours = isTotal
@@ -8926,7 +8926,7 @@ function renderMeterDataPane(pane, m, bills, incl) {
     (mo) => elecByMo[mo] && elecByMo[mo].demandKW > 0 && elecByMo[mo].normDays > 0 && elecByMo[mo].kwh > 0,
   );
   totE.loadFactor = _lfMos.length
-    ? _lfMos.reduce((s, mo) => s + elecByMo[mo].kwh / (elecByMo[mo].demandKW * 24 * elecByMo[mo].normDays), 0) /
+    ? _lfMos.reduce((s, mo) => s + eaLoadFactor(elecByMo[mo].kwh, elecByMo[mo].demandKW, 24 * elecByMo[mo].normDays), 0) /
       _lfMos.length
     : null;
   const _mhMos = moList.filter((mo) => elecByMo[mo] && elecByMo[mo].demandKW > 0 && elecByMo[mo].kwh > 0);
@@ -9006,7 +9006,7 @@ function renderMeterDataPane(pane, m, bills, incl) {
     const loadFactor = isTotal
       ? totE.loadFactor
       : kwh && kwh > 0 && demKW && demKW > 0 && normDays > 0
-        ? kwh / (demKW * 24 * normDays)
+        ? eaLoadFactor(kwh, demKW, 24 * normDays)
         : null;
     const minHours = isTotal ? totE.minHours : kwh && kwh > 0 && demKW && demKW > 0 ? kwh / demKW : null;
 
@@ -9457,7 +9457,7 @@ function renderMeterDataPane(pane, m, bills, incl) {
       const lfData = moList.map((mo) => {
         const e = elecByMo[mo];
         if (!e || !e.demandKW || e.demandKW <= 0 || !e.normDays || e.normDays <= 0 || !e.kwh || e.kwh <= 0) return null;
-        return +((e.kwh / (e.demandKW * 24 * e.normDays)) * 100).toFixed(2);
+        return +(eaLoadFactor(e.kwh, e.demandKW, 24 * e.normDays) * 100).toFixed(2);
       });
 
       _maCharts['mddLoadFactorChart'] = new Chart(lfCanvas, {
@@ -10900,7 +10900,7 @@ function renderPerfPane(pane, m, bills, incl) {
     bills.forEach((b) => {
       const ym = billMonth(b, bills);
       if (!ym) return;
-      const val = isElec ? parseFloat(b.kwh || 0) : parseFloat(b.therms || b.usage || b.kwh || 0);
+      const val = isElec ? parseBillNumberOrZero(b.kwh || 0) : m.commodity === 'Gas' ? resolveGasUsageTherms(b) : parseBillNumberOrZero(b.therms || b.usage || b.kwh || 0);
       rawUsageByYm[ym] = (rawUsageByYm[ym] || 0) + val;
     });
   }
@@ -11086,21 +11086,21 @@ function renderPerfPane(pane, m, bills, incl) {
       const bfr = bills.filter((b) => billMonth(b, bills) === r.ym);
       if (!bfr.length) return;
       const n = bfr.length;
-      const actualKwh = bfr.reduce((s, b) => s + parseFloat(b.kwh || 0), 0);
+      const actualKwh = bfr.reduce((s, b) => s + parseBillNumberOrZero(b.kwh || 0), 0);
       const kwCostAmt = bfr.reduce((s, b) => s + getBillKwCost(b), 0);
       // getBillFacKWCost (computations/rates.js) — the ONE accessor for Facilities kW Cost
       // (2026-09-23 single-source fix); never read b.facKWCost/facilitiesCharge directly.
       const facKWCostAmt = bfr.reduce((s, b) => s + getBillFacKWCost(b), 0);
       const kwhCostAmt = bfr.reduce((s, b) => s + getBillKwhCost(b), 0);
       // energyCost mirrors Meter Data "Energy Cost" = totalCost - kwCost
-      const totalBillCost = bfr.reduce((s, b) => s + parseFloat(b.totalCost || 0), 0);
+      const totalBillCost = bfr.reduce((s, b) => s + parseBillNumberOrZero(b.totalCost || 0), 0);
       const energyCostAmt = totalBillCost - kwCostAmt - facKWCostAmt;
       // The kW and the $/kW the savings use for this month (getMonthSavingsKw, getMonthKwRate: computations/rates.js).
       const bilKW = getMonthSavingsKw(bfr);
       const _storedKwhRate = getMonthBillRate(bfr, 'kwh');
       const _storedKwRate = getMonthKwRate(bfr);
       perfDemByYm[r.ym] = {
-        demKW: bfr.length ? Math.max(...bfr.map((b) => parseFloat(b.demandKW || 0))) : 0,
+        demKW: bfr.length ? Math.max(...bfr.map((b) => parseBillNumberOrZero(b.demandKW || 0))) : 0,
         bilKW,
         kwCost: kwCostAmt,
         facKWCost: facKWCostAmt,
@@ -11243,7 +11243,7 @@ function renderPerfPane(pane, m, bills, incl) {
       const totalBill = e.totalCost > 0 ? e.totalCost : totalKwCost + energyCost + fixedCost;
 
       // Load factor
-      const lf = e.demandKW > 0 && e.normDays > 0 && e.kwh > 0 ? e.kwh / (e.demandKW * 24 * e.normDays) : null;
+      const lf = e.demandKW > 0 && e.normDays > 0 && e.kwh > 0 ? eaLoadFactor(e.kwh, e.demandKW, 24 * e.normDays) : null;
 
       // Effective demand rate per kW (for ratchet cost calculation)
       const effDemRate =
@@ -11879,12 +11879,12 @@ function drawPerfChart(canvasId, rows, blAvgDay, blAvgMo, colors, unit, bills, i
       if (!b.start || !b.end) return;
       const ym = billMonth(b, bills);
       const usage = isElecB
-        ? parseFloat(b.kwh) || 0
+        ? parseBillNumberOrZero(b.kwh) || 0
         : isGasB
           ? resolveGasUsageTherms(b)
           : isPropaneB
-            ? parseFloat(b.gallonsDelivered) || parseFloat(b.kwh) || 0 // Bug #139: propane uses gallonsDelivered
-            : parseFloat(b.usage) || 0;
+            ? parseBillNumberOrZero(b.gallonsDelivered) || parseBillNumberOrZero(b.kwh) || 0 // Bug #139: propane uses gallonsDelivered
+            : parseBillNumberOrZero(b.usage) || 0;
       const days = Math.max(1, parseInt(calcDays(b.start, b.end, incl)) || 1);
       if (!billByYmMain[ym] || usage > 0) billByYmMain[ym] = { usage, days };
     });

@@ -108,6 +108,7 @@ function makeSandbox(bldgOverrides, elecMonths, gasMonths, fields) {
   };
   sb._fields = f;
   vm.createContext(sb);
+  vm.runInContext(fs.readFileSync(path.join(REPO, 'lib/formatting.js'), 'utf8'), sb); // owner of parseBillNumberOrZero
   vm.runInContext(code, sb, { filename: 'hvac-quick-annual.js' });
   sb._bldg = bldg;
   return sb;
