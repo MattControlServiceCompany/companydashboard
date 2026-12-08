@@ -16142,7 +16142,7 @@ var ASHRAE36_GAP_DESCRIPTIONS = {
     short: 'Duct static pressure sensor',
     impact: 'Required for duct static pressure sensor',
     plain:
-      'Enables fan speed control based on actual demand instead of running the fan at fixed full speed at all times.',
+      'Enables fan speed control based on actual demand.',
   },
   sfVfd: {
     short: 'Supply fan variable frequency drive',
@@ -16791,7 +16791,7 @@ var ASHRAE36_GAP_DESCRIPTIONS = {
  */
 var ASHRAE36_SEQUENCE_PLAIN = {
   ahu_sat_reset:
-    'Adjusts the supply air temperature to what the building needs, instead of holding one fixed setting at all times.',
+    'Adjusts the supply air temperature to what the building needs.',
   ahu_dsp_reset:
     'Allows the supply fan to slow down when the building does not need full airflow.',
   ahu_economizer:
@@ -16799,7 +16799,7 @@ var ASHRAE36_SEQUENCE_PLAIN = {
   ahu_freeze_prot:
     'Shuts the air handler down automatically if coil temperatures fall low enough to risk a frozen water coil.',
   ahu_min_oa:
-    'Maintains a minimum amount of fresh outdoor air entering the building at all times to meet ventilation requirements, even as fan speed changes.',
+    'Maintains a minimum amount of fresh outdoor air entering the building to meet ventilation requirements, even as fan speed changes.',
   ahu_rf_control:
     'Matches the speed of the return fan to the supply fan.',
   vav_zone_temp:
@@ -18683,7 +18683,7 @@ function _a36StatusChip(status, inPlace, required, seqNA, seqMatched, seqRequire
   // claims a verified sequence pass that never happened, so this word must not render for that
   // case. Neutral word only -- does not touch `status`, `color`, the composite score, or any
   // other caller's threshold logic for buildings that DO have applicable sequences.
-  if (seqNA) word = 'Outside ASHRAE 36 Sequences';
+  if (seqNA) word = 'No sequences scored';
   // Batch 3 item 2/3a: at 100% (inPlace === required, required > 0) the fraction is a
   // tautology ("High Readiness · 22/22 sensors" — 100% + a fraction that's obviously 1:1 tells
   // the reader nothing new, per Matt's flag) — drop it and show the word alone. Below 100%,
@@ -18950,6 +18950,17 @@ function _a36AuditFindingInfo(d) {
   }
 }
 
+// The libraries with the most opportunities: the first three by count, and every library that ties the third (no tied library is left out of the sentence;
+// Matt 2026-12-08, number audit). byLib: { display name: count }. Returns [{ name, n }], most first, equal counts by library name.
+function _a36TopLibraries(byLib) {
+  var ranked = Object.keys(byLib)
+    .map(function (name) { return { name: name, n: byLib[name] }; })
+    .sort(function (a, c) { return c.n - a.n || rptBuildingNameSort(a.name, c.name); });
+  if (!ranked.length) return ranked;
+  var third = ranked[Math.min(2, ranked.length - 1)].n;
+  return ranked.filter(function (t) { return t.n >= third; });
+}
+
 // "1 opportunity" / "12 opportunities".
 function _a36FindingsCount(n) {
   return rptCount(n) + (n === 1 ? ' opportunity' : ' opportunities');
@@ -18997,7 +19008,7 @@ function _a36AuditAffectedUnitTotal(hit, cat) {
 
 // "54 opportunities on 279 equipment units": the opportunities and the units they affect, from the info of _a36AuditFindingInfo.
 function _a36FindingsOnUnits(info) {
-  return _a36FindingsCount(info.total) + ' on ' + rptCount(info.units) + ' equipment unit' + (info.units === 1 ? '' : 's');
+  return _a36FindingsCount(info.total) + ' on ' + rptCount(info.units) + ' unit' + (info.units === 1 ? '' : 's');
 }
 
 // The audit rings (the whole audit, not ASHRAE 36): of the equipment units of the report (or of one library: libName), how many have no
@@ -19135,6 +19146,10 @@ function _a36ExecDeviceGroups(d) {
 // 2 electric heaters and an exhaust fan). Worth it with a heating or cooling water plant, 3 or more air handling units (rooftop and dedicated
 // outdoor air units included), or 10 or more zone terminal units. Returns the equipment phrase ("one hot water plant, 4 air handling units
 // and 31 terminal units") when it is worth it, else ''. groups: the equipment groups of the building (_a36DetGroups).
+// The size rule in words, for the building pages (M-07: the page says which equipment decides, not the floor area).
+var A36_POWER_METER_MIN_AIR = 3;
+var A36_POWER_METER_MIN_TERMINAL = 10;
+var A36_POWER_METER_RULE_TEXT = 'a meter is justified by a heating or cooling water plant, ' + A36_POWER_METER_MIN_AIR + ' or more air handling units or ' + A36_POWER_METER_MIN_TERMINAL + ' or more terminal units';
 function _a36PowerMeterWorthIt(groups) {
   var n = function (cats) {
     return (groups || []).reduce(function (sum, g) { return sum + (cats.indexOf(g.category) > -1 ? g.units.length : 0); }, 0);
@@ -19142,7 +19157,7 @@ function _a36PowerMeterWorthIt(groups) {
   var plants = n(['hwp', 'chwp']);
   var air = n(['ahu', 'rtu', 'doas']);
   var term = n(['vav', 'fpb', 'ddvav', 'zone']);
-  if (!(plants > 0 || air >= 3 || term >= 10)) return '';
+  if (!(plants > 0 || air >= A36_POWER_METER_MIN_AIR || term >= A36_POWER_METER_MIN_TERMINAL)) return '';
   var parts = [];
   if (plants) parts.push(rptCount(plants) + (plants === 1 ? ' heating or cooling water plant' : ' heating and cooling water plants'));
   if (air) parts.push(rptCount(air) + (air === 1 ? ' air handling unit' : ' air handling units'));
@@ -19339,7 +19354,7 @@ function _a36ExecTerminalStandardParagraph(d) {
       return _a36DetJoin(at.map(function (x) { return x.lib; })) + (allLack.length ? ' also ' : ' ') + (at.length === 1 ? 'has' : 'have') + ' no ' + f.noun + '. ';
     }).join('') +
     'These features ' + _a36DetJoin(feats.map(function (f) { return f.gain; })) + '. ' +
-    'The audit recommends upgrading the terminal unit programs at ' + (one ? (nTotal === 1 ? 'the ' + nn.one : list[0].lib) : 'these ' + nn.many) + ' to the standard.'
+    'The opportunity is to upgrade the terminal unit programs at ' + (one ? (nTotal === 1 ? 'the ' + nn.one : list[0].lib) : 'these ' + nn.many) + ' to the standard.'
   );
 }
 
@@ -19377,7 +19392,7 @@ function rptPageASHRAE36Cover(n, d, perBuildingIncluded, detailed) {
     (p.totalLighting ? ' and <strong>' + rptCount(p.totalLighting) + ' lighting control ' + (p.totalLighting === 1 ? 'unit' : 'units') + '</strong>' : '') +
     (pts ? ' with <strong>' + rptCount(pts) + ' BAS points</strong>' : '') + ', the audit of <strong>' + _escHtml(d.project.name) + '</strong> recorded <strong>' +
     (info ? _a36FindingsCount(info.total) : 'no opportunities') + '</strong>' +
-    (info && info.total ? ' on <strong>' + rptCount(info.units) + ' equipment unit' + (info.units === 1 ? '' : 's') + '</strong>: the sensors, control points and control sequences that the systems do not have, the zone setpoints that differ from the recommended setpoints, the schedules that run units around the clock or hold no occupied period and the sequences of the control programs that are disabled. The sections that follow describe each ' + nouns.one + ', how its system controls the equipment today and each opportunity.' + _a36RecommendedCoverText(d) : '.');
+    (info && info.total ? ' on <strong>' + rptCount(info.units) + ' unit' + (info.units === 1 ? '' : 's') + '</strong>: the sensors, control points and control sequences that the systems do not have, the zone setpoints that differ from the recommended setpoints, the schedules that run units around the clock or hold no occupied period and the sequences of the control programs that are disabled. The sections that follow describe each ' + nouns.one + ', how its system controls the equipment today and each opportunity.' + _a36RecommendedCoverText(d) : '.');
   var statCard = function (value, label) {
     return (
       '<td class="rpt-a36-stat-card" style="width:25%;text-align:center;vertical-align:top;padding:0 6px;border:none">' +
@@ -19394,7 +19409,7 @@ function rptPageASHRAE36Cover(n, d, perBuildingIncluded, detailed) {
     '<div style="font-size:14px;color:var(--rpt-page-text);line-height:1.6;margin-bottom:28px">' + finding + '</div>' +
     '<table style="width:100%;border-collapse:collapse;table-layout:fixed"><tr>' +
     statCard(rptCount(p.totalBuildings), 'Buildings Assessed') +
-    statCard(rptCount(_a36AuditUnitsTotal(p)), 'Equipment Units Audited') +
+    statCard(rptCount(_a36AuditUnitsTotal(p)), 'Units Audited') +
     (pts ? statCard(rptCount(pts), 'BAS Points Reviewed') : '') +
     statCard(info ? rptCount(info.total) : '0', 'Opportunities Found') +
     '</tr></table>' +
@@ -19616,6 +19631,8 @@ function rptPageASHRAE36Executive(n, d, detailedTitles, view) {
     var _nounMany = _a36BuildingNouns(d).many;
     var _noun = p.totalBuildings === 1 ? _nounOne : _nounMany;
     var _inv = d.pointInventory && d.pointInventory.totalOnUnits ? d.pointInventory.totalOnUnits : 0;
+    // The BAS points of the Equipment Matrix rows that are not units of the audit (meters, monitoring points and the like): the Matrix total minus the points on the audited units.
+    var _invOff = d.pointInventory && d.pointInventory.totalAll > _inv ? d.pointInventory.totalAll - _inv : 0;
     var _plural = function (n, one, many) { return rptCount(n) + ' ' + (n === 1 ? one : many); };
     var _pStyle = 'font-size:' + A36_DET_EXEC_BODY_PX + 'px;color:var(--rpt-page-text);line-height:1.6;margin:0 0 ' + A36_DET_EXEC_ITEM_GAP_PX + 'px 0';
     var _subHtml = function (t) {
@@ -19657,6 +19674,7 @@ function rptPageASHRAE36Executive(n, d, detailedTitles, view) {
         // Matt 2026-11-18: one clear sentence for what was reviewed, one for what the equipment is.
         'Control Service Company reviewed ' + _plural(_a36AuditUnitsTotal(p), 'piece of equipment', 'pieces of equipment') +
         (_inv > 0 ? ' and the ' + _plural(_inv, 'BAS point', 'BAS points') + ' connected to ' + (_a36AuditUnitsTotal(p) === 1 ? 'it' : 'them') : '') + '. ' +
+        (_inv > 0 && _invOff > 0 ? 'The Equipment Matrix lists ' + _plural(_inv + _invOff, 'BAS point', 'BAS points') + ' in all. The other ' + rptCount(_invOff) + ' are on rows that are not units of the audit, such as meters and monitoring points, and are not counted here. ' : '') +
         (_range.length || _zones
           ? 'The equipment includes ' + _a36DetJoin(_range.concat(p.totalLighting ? [rptCount(p.totalLighting) + ' lighting control ' + (p.totalLighting === 1 ? 'unit' : 'units')] : []).concat(_zones ? [_tierPhrase(_zones, 'zone ') + (_zones.of === 1 ? ', which controls' : ', which control') + ' the airflow to individual rooms'] : [])) + '. '
           : '') +
@@ -19665,10 +19683,7 @@ function rptPageASHRAE36Executive(n, d, detailedTitles, view) {
 
     // Overall result
     if (_fInfo) {
-      var _topLibs = Object.keys(_fInfo.byLib)
-        .map(function (name) { return { name: name, n: _fInfo.byLib[name] }; })
-        .sort(function (a, c) { return c.n - a.n || rptBuildingNameSort(a.name, c.name); })
-        .slice(0, 3);
+      var _topLibs = _a36TopLibraries(_fInfo.byLib);
       var _res = [];
       if (!_fInfo.total) _res.push('The audit recorded no opportunities: every unit has every sensor, point and control sequence the audit checks.');
       else {
@@ -21544,13 +21559,15 @@ function _a36SetpointBuildingRows(d) {
         }
       }
       if (z.recommended) {
+        // The unoccupied standard of the building averages the zones the audit judges (z.judged), the same zones that _a36UnoccBasisOf lists as its reason; a mechanical, electrical or network room has limits of its own (Matt 2026-12-08: Merriam printed 64°F beside a reason that said 65°F).
+        var _judgedZone = z.judged !== false;
         if (recOccHeat === null) recOccHeat = z.recommended.occHeat;
         if (recOccCool === null) recOccCool = z.recommended.occCool;
         if (recSchedStart === null) recSchedStart = z.recommended.schedStart;
         if (recSchedStop === null) recSchedStop = z.recommended.schedStop;
-        if (z.recommended.unoccHeat !== null && z.recommended.unoccHeat !== undefined)
+        if (_judgedZone && z.recommended.unoccHeat !== null && z.recommended.unoccHeat !== undefined)
           recUnoccHeatVals.push(z.recommended.unoccHeat);
-        if (z.recommended.unoccCool !== null && z.recommended.unoccCool !== undefined)
+        if (_judgedZone && z.recommended.unoccCool !== null && z.recommended.unoccCool !== undefined)
           recUnoccCoolVals.push(z.recommended.unoccCool);
       }
     });
@@ -28532,6 +28549,7 @@ function _a36DetModel(d, rowsById, picMap, loaded) {
         effect: 'Missing meter',
         observed: 'The building has no power meter on the building automation system.',
         issueShort: 'No building power meter',
+        equipText: pmWhy, // the equipment that makes a meter worth it ("one hot water plant, 4 air handling units"): printed on the building page
       };
       pm.headline = pm.observed;
       pm.category = null;
@@ -31280,7 +31298,7 @@ function _a36AuditBuildingTokens(d, b, ctx, showBuildingInfra) {
       '<table style="width:100%;border-collapse:collapse;border-spacing:0;margin:0 0 8px 0;background:var(--rpt-blue)"><tr>' +
         '<td style="background:var(--rpt-blue);color:#ffffff;padding:8px 12px;font-size:21px;font-weight:700;border:none">' + _escHtml(name) + '</td>' +
         '<td style="background:var(--rpt-blue);color:#ffffff;padding:8px 12px;font-size:13.34px;text-align:right;white-space:nowrap;border:none">' +
-        rptCount(_a36AuditUnitsOf(b)) + ' equipment unit' + (_a36AuditUnitsOf(b) === 1 ? '' : 's') + ' &nbsp;|&nbsp; ' + _a36FindingsCount(nF) + '</td>' +
+        rptCount(_a36AuditUnitsOf(b)) + ' unit' + (_a36AuditUnitsOf(b) === 1 ? '' : 's') + ' &nbsp;|&nbsp; ' + _a36FindingsCount(nF) + '</td>' +
         '</tr></table>',
       true,
     ),
@@ -31298,7 +31316,9 @@ function _a36AuditBuildingTokens(d, b, ctx, showBuildingInfra) {
   // Matt 2026-11-18: the recommendation under a missing power meter: recommended where the equipment is large enough for the meter to show
   // what the controls save (the powerMeter opportunity, _a36PowerMeterWorthIt), otherwise not needed.
   var pmRec = findings.some(function (f) { return f.key === 'powerMeter'; });
-  var pmNote = b.hasPowerMonitoring ? '' : pmRec ? 'Recommended: the equipment is large enough to justify a meter' : 'Not recommended: the equipment is too small to justify a meter';
+  // M-07 (Matt 2026-12-08): the note names the equipment that decides it (not the floor area): the equipment the building has, or the rule it falls short of.
+  var pmFinding = findings.filter(function (f) { return f.key === 'powerMeter'; })[0];
+  var pmNote = b.hasPowerMonitoring ? '' : pmRec ? 'Recommended: the equipment is large enough to justify a meter' + (pmFinding && pmFinding.equipText ? ' (' + pmFinding.equipText + ')' : '') : 'Not recommended: the equipment is too small to justify a meter (' + A36_POWER_METER_RULE_TEXT + ')';
   var infraVal = function (on) {
     return on ? 'Installed' : 'Not installed';
   };
@@ -31306,7 +31326,7 @@ function _a36AuditBuildingTokens(d, b, ctx, showBuildingInfra) {
   var cardsHtml = function (tight) {
     return (
     '<table style="width:100%;border-collapse:collapse;table-layout:fixed"><tr>' +
-    card(rptCount(_a36AuditUnitsOf(b)), 'Equipment units audited', 'var(--rpt-blue)', '', tight) +
+    card(rptCount(_a36AuditUnitsOf(b)), 'Units audited', 'var(--rpt-blue)', b.lighting && b.lighting.count ? rptCount(b.unitCount || 0) + ' equipment and ' + rptCount(b.lighting.count) + ' lighting control' : '', tight) +
     card(rptCount(nF), nF === 1 ? 'Opportunity' : 'Opportunities', nF ? 'var(--rpt-orange)' : 'var(--rpt-green-dark)', '', tight) +
     '</tr>' +
     // The utility card prints with or without the building infrastructure cards (it is the building's own data, not an infrastructure check).

@@ -134,7 +134,7 @@ async function runScope(h, projId, selectOnlyNames) {
       buildings: d ? d.buildings.map((b) => b.name) : [],
       coverSequences: stats['Sequences to Program'],
       coverSensors: stats['Devices to Install'],
-      coverUnits: stats['Equipment Units Audited'],
+      coverUnits: stats['Units Audited'],
     };
   });
 }
@@ -160,7 +160,7 @@ async function runScope(h, projId, selectOnlyNames) {
   const full = await runScope(h, projId, null);
   console.log('  ' + JSON.stringify(full));
   // Matt 2026-11-18 (9bbd483f): the cover no longer shows Sequences to Program / Devices to Install (the ASHRAE 36 Readiness
-  // page is removed); the scope guard now reads the cover's Equipment Units Audited.
+  // page is removed); the scope guard now reads the cover's Units Audited.
   assertEq(full.coverSequences, undefined, 'full-selection cover has no Sequences to Program stat (Matt 2026-11-18)');
   assertEq(full.coverSensors, undefined, 'full-selection cover has no Devices to Install stat (Matt 2026-11-18)');
 
