@@ -1230,12 +1230,12 @@ function svMeasureFormulaHtml(m, K) {
     h += est.inputs.length
       ? _svFvTable(
           ['Input', 'Value', 'Where it comes from'],
-          est.inputs.map((i) => [_escHtml(i.name), _svNum(i.value) + (i.unit ? ' ' + _escHtml(i.unit) : ''), _escHtml(_svSourceWords(i))]),
+          est.inputs.map((i) => [_escHtml(i.name), _msF(i.value) + (i.unit ? ' ' + _escHtml(i.unit) : ''), _escHtml(_svSourceWords(i))]),
         )
       : '<div style="color:var(--text2);padding:2px 0 6px">This item has no inputs.</div>';
     h += `<div style="${SV_FV_HEAD}">Steps</div>`;
     h += est.steps.length
-      ? _svFvTable(['Step', 'Formula', 'Result'], est.steps.map((st) => [_escHtml(st.name), _escHtml(st.formula), _svNum(st.value)]), [2])
+      ? _svFvTable(['Step', 'Formula', 'With the real values', 'Result'], est.steps.map((st) => [_escHtml(st.name), _escHtml(st.formula), _escHtml(st.numeric || ''), _msF(st.value) + (st.unit ? ' ' + _escHtml(st.unit) : '')]), [3])
       : '<div style="color:var(--text2);padding:2px 0 6px">This item has no steps.</div>';
   } else if (m.co2) {
     h += `<div style="padding:2px 0 6px;color:var(--text2)">This line comes from the room CO2 estimate: the energy of the outdoor air that the sensors no longer bring in, from the hourly model of the typical year in the room use hours.${
@@ -1255,8 +1255,8 @@ function svMeasureFormulaHtml(m, K) {
   }
   rows.push([
     'Dollars per year = kWh x electric rate + therms x gas rate',
-    '<b>' + _svUsdCents(m.usd.likely) + '</b>',
-    'shown in the row as <b>' + _svUsd(psRound100(m.usd.likely)) + '</b> (rounded to the nearest $100).',
+    '<b>' + _svUsdCents(m.usd.likely) + ' / yr</b>',
+    (uc ? _svNum(m.kwh.likely) + ' kWh x $' + uc.elec.toFixed(4) + ' per kWh + ' + _svNum(m.therms.likely) + ' therms x $' + uc.gas.toFixed(4) + ' per therm = ' + _svUsdCents(m.usd.likely) + '; ' : '') + 'shown in the row as <b>' + _svUsd(psRound100(m.usd.likely)) + '</b> (rounded to the nearest $100).',
   ]);
   h += `<div style="${SV_FV_HEAD}">Result of this measure alone</div>` + _svFvTable(['Value', 'Amount', 'Basis'], rows, [1]);
   return h;
@@ -1279,11 +1279,11 @@ function svOptionFormulaHtml(r, label) {
     if (!b.hasClaim) return;
     if (ov.length) {
       h += _svFvTable(
-        [_escHtml(b.building) + ': end use', 'Base use', 'Share of each measure', 'Left', 'Saved'],
+        [_escHtml(b.building) + ': end use', 'Base use', 'Share of each measure', 'Left (share)', 'Saved'],
         ov.map((o) => [
           _escHtml(SV_USE_WORDS[o.use] || o.use),
           _svNum(Math.round(o.base)) + ' ' + o.unit,
-          o.parts.map((pt) => _escHtml(pt.label) + ': ' + _svNum(Math.round(pt.saved)) + ' / ' + _svNum(Math.round(o.base)) + ' = ' + _svNum(pt.share, 4) + ' (1 - share = ' + _svNum(1 - pt.share, 4) + ')').join('<br>'),
+          o.parts.map((pt) => _escHtml(pt.label) + ': ' + _svNum(Math.round(pt.saved)) + ' ' + o.unit + ' / ' + _svNum(Math.round(o.base)) + ' ' + o.unit + ' = ' + _svNum(pt.share, 4) + ' share (1 - share = ' + _svNum(1 - pt.share, 4) + ')').join('<br>'),
           _svNum(o.remaining, 5),
           _svNum(Math.round(o.base)) + ' x (1 - ' + _svNum(o.remaining, 5) + ') = <b>' + _svNum(Math.round(o.saved)) + ' ' + o.unit + '</b>',
         ]),

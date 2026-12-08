@@ -21,7 +21,7 @@ const ok = (m) => {
 const near = (a, b, m, rel) => assert.ok(Math.abs(a - b) <= Math.abs(b) * (rel || 0.0001) + 1e-9, m + ': ' + a + ' vs ' + b);
 
 const hourly = (v) => Array.from({ length: 24 }, (_, h) => (h >= 8 && h < 18 ? v / 10 : 0));
-const WEATHER = { bins: [32.5, 57.5, 77.5], cities: { 4: { temp: Array.from({ length: 12 }, (_, m) => [hourly(m === 0 ? 1000 : 0), hourly(m === 0 ? 1000 : 0), hourly(m === 0 ? 1000 : 0)]) } } };
+const WEATHER = { bins: [32.5, 57.5, 77.5], cities: { 4: { temp: Array.from({ length: 12 }, (_, m) => [hourly(m === 0 ? 1000 : 0), hourly(m === 0 ? 1000 : 0), hourly(m === 0 ? 1000 : 0)]), humidity: Array.from({ length: 12 }, () => [new Array(24).fill(100), new Array(24).fill(100), new Array(24).fill(100)]) } } };
 const sb = {
   console, Math, JSON, Object, Array, String, Number, isFinite, parseFloat, parseInt, Date, window: {}, BAS_WEATHER_BINS: WEATHER,
   document: { getElementById: () => ({}), createElement: () => ({ style: {} }), head: { appendChild() {} }, addEventListener() {}, readyState: 'complete', body: { appendChild() {} } },
@@ -121,6 +121,33 @@ assert.ok(t2.indexOf('$8,000 / ') > -1 && t2.indexOf(Number(r.total.years.likely
 assert.ok(t2.indexOf('$' + (Math.round(r.total.usd.likely / 100) * 100).toLocaleString('en-US')) > -1, 'the option row number');
 assert.ok(!/likely|\blow\b|\bhigh\b|range/i.test(t2), 'no likely, low, high or range in the option view: ' + t2.match(/.{0,40}(likely|\blow\b|\bhigh\b|range).{0,40}/i));
 ok('option formula view: measures, overlap rule with numbers, cost / savings = payback');
+
+// 4b. Every step of every owner has a unit and a line with the real values that ends in its own result; the stored values are not rounded
+const keys = ['ahu_dsp_reset', 'spOverride', 'ahu_sat_reset', 'satOverride', 'ahu_economizer', 'demandCtrl', 'terminalStandard', 'hwp_pump_dp_reset', 'chwDpOverride', 'lightingPhotocell', 'lightingOccupancy'];
+let stepCount = 0;
+keys.forEach((k) => {
+  sb._k = k;
+  const e = J(run('msEstimate(_k, B, 2)'));
+  assert.ok(e && e.likely, 'estimate for ' + k);
+  e.likely.steps.forEach((st) => {
+    stepCount++;
+    assert.ok(st.unit, k + ' / ' + st.name + ': unit');
+    assert.ok(st.numeric, k + ' / ' + st.name + ': numeric line');
+    const num = run('_msF(' + st.value + ')');
+    assert.ok(st.numeric.slice(-num.length) === num || st.numeric.slice(-(num.length + st.unit.length + 1)) === num + ' ' + st.unit, k + ' / ' + st.name + ': the numeric line ends with its result "' + num + '" but is "' + st.numeric + '"');
+  });
+});
+sb._k = 'ahu_dsp_reset';
+const dsp = J(run('msEstimate(_k, B, 2)')).likely.steps;
+assert.strictEqual(dsp[2].numeric.slice(-14), '5,219 kWh / yr');
+assert.strictEqual(dsp[2].value, 5218.557219833556, 'the stored value is not rounded');
+sb._k = 'demandCtrl';
+const dcvIn = J(run('msEstimate(_k, B, 2)')).likely.inputs.map((i) => i.name);
+assert.ok(dcvIn.indexOf('Heating setpoint (indoor target)') > -1 && dcvIn.indexOf('Heating cutoff (outdoor temperature)') > -1 && dcvIn.indexOf('Cooling cutoff (outdoor temperature)') > -1, 'setpoint and cutoff are separate inputs: ' + dcvIn);
+assert.ok(t1.indexOf('With the real values') > -1 && t1.indexOf('1 - (0.10 + 0.90 x sqrt(1 - 0.2)^3) = 0.256') > -1, 'the view holds the numeric line');
+assert.strictEqual(run('_msF(0.294118)'), '0.2941');
+assert.strictEqual(run('_msF(1934.3)'), '1,934');
+ok('every step of ' + keys.length + ' owners (' + stepCount + ' steps): unit, numeric line ending in its result; display precision; setpoint and cutoff inputs apart');
 
 // 5. A measure with no estimate shows its reason
 const none = { key: 'x', label: 'Item without estimate', building: 'Test Hall', reason: 'no formula for this item', kwh: { likely: 0 }, therms: { likely: 0 }, usd: { likely: 0 }, ms: null };
