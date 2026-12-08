@@ -6593,9 +6593,12 @@ function emAgreedPointLabel(rawName, equipCategory, sampleValue) {
 // The audit column of a point. The name rules (emMapPointToColumnByName) find a column by the words of the name. When the point is in the agreed table and
 // its agreed label says another thing than the column (a command is not a position, a relief fan is not the supply fan), the correct type wins and the
 // point goes to no audit column. A name not in the table keeps the column of the name rules.
-function emMapPointToColumn(pointName, pointType, equipCategory) {
+// labelCategory: the row type for the agreed-label check only. The audit point map (emGetNormalizedPoints) finds the column by name with no row type
+// (the name rules limit some columns to listed types, so a DOAS or RTU "Supply Fan Status" would get no column) and checks the label by row type.
+function emMapPointToColumn(pointName, pointType, equipCategory, labelCategory) {
   var column = emMapPointToColumnByName(pointName, pointType, equipCategory);
   if (!column || typeof EM_AGREED_POINT_TYPES === 'undefined' || !EM_AGREED_POINT_TYPES) return column;
+  if (labelCategory) equipCategory = labelCategory;
   var columnKey = emLabelWordKey(emColLabel(column));
   var seenAny = false;
   var classes = ['numeric', 'state', 'empty', '*'];
@@ -7339,7 +7342,7 @@ function emGetNormalizedPoints(row) {
         var rawVal = rawEntries[ri][1];
         if (rawVal == null || rawVal === '') continue;
         // 0ca796a9: custom alias check — user-approved mapping takes priority over regex patterns
-        var rColKey = _customAliases[emNormalizePointName(rawName)] || emMapPointToColumn(rawName, null, row.category);
+        var rColKey = _customAliases[emNormalizePointName(rawName)] || emMapPointToColumn(rawName, null, undefined, row.category);
         // Phase D-1: if no ASHRAE col found, auto-key (unless excluded artifact)
         if (!rColKey) {
           if (!_emIsExcluded(rawName)) rColKey = emAutoColKey(rawName);
@@ -7365,7 +7368,7 @@ function emGetNormalizedPoints(row) {
         var rawVal2 = rawEntries[rawName2];
         if (rawVal2 == null || rawVal2 === '') continue;
         // 0ca796a9: custom alias check — user-approved mapping takes priority over regex patterns
-        var rColKey2 = _customAliases[emNormalizePointName(rawName2)] || emMapPointToColumn(rawName2, null, row.category);
+        var rColKey2 = _customAliases[emNormalizePointName(rawName2)] || emMapPointToColumn(rawName2, null, undefined, row.category);
         // Phase D-1: if no ASHRAE col found, auto-key (unless excluded artifact)
         if (!rColKey2) {
           if (!_emIsExcluded(rawName2)) rColKey2 = emAutoColKey(rawName2);
@@ -7423,7 +7426,7 @@ function emGetNormalizedPoints(row) {
       var rawV = pts[rawKey];
       if (rawV == null) continue;
       // 0ca796a9: custom alias check — user-approved mapping takes priority over regex patterns
-      var colKey = _customAliases[emNormalizePointName(rawKey)] || emMapPointToColumn(rawKey, null, row.category);
+      var colKey = _customAliases[emNormalizePointName(rawKey)] || emMapPointToColumn(rawKey, null, undefined, row.category);
       // Phase D-1: if no ASHRAE col found, auto-key (unless excluded artifact)
       if (!colKey) {
         if (!_emIsExcluded(rawKey)) colKey = emAutoColKey(rawKey);
