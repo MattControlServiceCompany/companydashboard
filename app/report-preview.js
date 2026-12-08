@@ -637,12 +637,13 @@ function saveReportTemplate() {
   if (!name) return;
   _reportConfig._templateName = name;
 
-  // Collect current section state from sidebar
+  // Collect current section state from the sidebar: the ticked rows are the sections the report shows (a section that shares a page
+  // with another, or whose page carries the -cont tag, has a row here but no page of its own key).
   var sections = [];
-  document.querySelectorAll('#rptPreviewPages .rpt-preview-page').forEach(function (p) {
-    if (p.style.display !== 'none') {
-      sections.push(p.getAttribute('data-section'));
-    }
+  document.querySelectorAll('#rptPreviewSidebar .rpt-sidebar-row').forEach(function (row) {
+    var box = row.querySelector('input[type="checkbox"]');
+    var m = /_toggleSectionByKey\('([^']+)'\)/.exec(row.getAttribute('onclick') || '');
+    if (box && box.checked && m) sections.push(m[1]);
   });
 
   var template = {

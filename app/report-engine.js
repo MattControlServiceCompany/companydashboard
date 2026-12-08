@@ -13472,11 +13472,16 @@ const REPORT_HISTORY_TYPE_SUFFIX = { quarterly: 'Quarterly', annual: 'Annual', a
 function reportHistoryLabel(entry) {
   // A Board Executive Summary is built from annual data; its row names the document.
   if (entry.nameData && entry.nameData._boardSummary) return entry.period + ' Board Executive Summary';
+  // A Utility Audit entry holds no period and no type: its row names the document.
+  if (entry.nameData && entry.nameData._utilityAudit) return (entry.period ? entry.period + ' ' : '') + 'Utility Audit';
   const suffix = REPORT_HISTORY_TYPE_SUFFIX[entry.type];
   return suffix ? entry.period + ' ' + suffix : String(entry.period);
 }
 
+// The project the History window lists now (null = every project). deleteReport draws the list again for the same project.
+var _rptHistoryProjId = null;
 function openReportHistory(projId) {
+  _rptHistoryProjId = projId || null;
   const history = DB.get('en_report_history', []);
   const filtered = projId ? history.filter((h) => String(h.projectId) === String(projId)) : history;
   const list = document.getElementById('reportHistoryList');
@@ -13519,7 +13524,10 @@ function reopenReport(entryId) {
 
   document.getElementById('reportHistoryModal').style.display = 'none';
   window._currentReportData = _rptHistoryReportData(entry);
-  showReportOverlay(_rptHistoryRestoreImages(entry.html), `${entry.projectName} — ${entry.period} (saved)`);
+  // An Audit Report or Service Proposal entry keeps its full title ("<client> — Audit Report") in `period`: do not name the client twice.
+  const savedLabel = entry.period || reportHistoryLabel(entry);
+  const savedTitle = String(savedLabel).indexOf(entry.projectName + ' — ') === 0 ? savedLabel : `${entry.projectName} — ${savedLabel}`;
+  showReportOverlay(_rptHistoryRestoreImages(entry.html), `${savedTitle} (saved)`);
 }
 
 async function reexportReport(entryId, kind) {
@@ -13547,7 +13555,9 @@ function deleteReport(entryId) {
   let history = DB.get('en_report_history', []);
   history = history.filter((h) => h.id !== entryId);
   DB.set('en_report_history', history);
-  openReportHistory();
+  // Draw the History window again only when it is open, and for the project it listed. A delete from the Meetings list opens no window.
+  const histModal = document.getElementById('reportHistoryModal');
+  if (histModal && histModal.style.display === 'flex') openReportHistory(_rptHistoryProjId);
   showToast('Report deleted');
 }
 
