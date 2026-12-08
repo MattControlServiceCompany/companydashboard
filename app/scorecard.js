@@ -281,11 +281,6 @@ function renderBuildingScorecardPane(pane, b, projId) {
   // ── Gather savings data ──
   var savByYM = {};
   var scUnitsByYM = {};
-  var scCostBasis = getProjectCostBasis(projId);
-  var totalCost = 0,
-    totalKwh = 0,
-    peakKW = 0,
-    peakHours = 0;
 
   (b.meters || []).forEach(function (m) {
     if (isBaselineExcluded(projId, m.id)) return;
@@ -310,17 +305,6 @@ function renderBuildingScorecardPane(pane, b, projId) {
     } catch (e) {
       /* no baseline yet */
     }
-
-    // Total cost & usage for cost/sqft and load factor
-    bills.forEach(function (bill) {
-      // the actual cost of a bill: the one owner (computations/normalization.js), with the project cost basis
-      totalCost += getBillChargesCost(bill, m.commodity, scCostBasis);
-      totalKwh += parseFloat(bill.kwh || bill.kWh) || 0;
-      if (m.commodity === 'Electric') {
-        if ((parseFloat(bill.demandKW) || 0) > peakKW) peakKW = parseFloat(bill.demandKW) || 0;
-        peakHours += (parseFloat(bill.days) || 30) * 24;
-      }
-    });
   });
 
   // ── Last 12 months of savings (sparkline) ──
@@ -362,69 +346,31 @@ function renderBuildingScorecardPane(pane, b, projId) {
     thermsSaved = scUnits.therms,
     propSaved = scUnits.gallons;
 
-  // ── EUI (site kBtu/sqft/yr, rolling last 12) ──
-  var euiVal = 0;
-  if (sqft > 0) {
-    // Sum all electric & gas usage from last 12 months bills
-    var last12Start = last12YM.length ? last12YM[0].replace('-', '') : '';
-    var kwhLast = 0,
-      thermsLast = 0,
-      propLast = 0;
-    (b.meters || []).forEach(function (m) {
-      (m.bills || []).forEach(function (bill) {
-        var ym = billMonth(bill, m.bills);
-        if (!last12YM.length || last12YM.includes(ym) || ymKeys.length === 0) {
-          if (m.commodity === 'Electric') kwhLast += parseFloat(bill.kwh || bill.kWh) || 0;
-          else if (m.commodity === 'Gas') thermsLast += resolveGasUsageTherms(bill);
-          // Bug #139: propane usage lives in gallonsDelivered, not gallons (see utility-data.js:5412)
-          else if (m.commodity === 'Propane') propLast += parseFloat(bill.gallonsDelivered) || 0;
-        }
-      });
-    });
-    // Fallback: all bills if no savings data
-    if (!kwhLast && !thermsLast && !propLast) {
-      (b.meters || []).forEach(function (m) {
-        (m.bills || []).slice(-12).forEach(function (bill) {
-          if (m.commodity === 'Electric') kwhLast += parseFloat(bill.kwh || bill.kWh) || 0;
-          else if (m.commodity === 'Gas') thermsLast += resolveGasUsageTherms(bill);
-          else if (m.commodity === 'Propane') propLast += parseFloat(bill.gallonsDelivered) || 0;
-        });
-      });
-    }
-    // Route through canonical computations/eui.js (single source of truth for kBtu factors)
-    var kBtu = computeKBtu(kwhLast, thermsLast, propLast);
-    var months = last12YM.length || 12;
-    euiVal = months > 0 ? Math.round(((kBtu / months) * 12) / sqft) : 0;
-  }
-
-  // ── ENERGY STAR score ──
-  var sourceEUI = 0;
-  if (sqft > 0) {
-    try {
-      var kwhY = 0,
-        thermsY = 0,
-        propY = 0;
-      (b.meters || []).forEach(function (m) {
-        (m.bills || []).slice(-12).forEach(function (bill) {
-          if (m.commodity === 'Electric') kwhY += parseFloat(bill.kwh || bill.kWh) || 0;
-          else if (m.commodity === 'Gas') thermsY += resolveGasUsageTherms(bill);
-          // Bug #139: propane usage lives in gallonsDelivered, not gallons (see utility-data.js:5412)
-          else if (m.commodity === 'Propane') propY += parseFloat(bill.gallonsDelivered) || 0;
-        });
-      });
-      sourceEUI = computeSourceEUI(kwhY, thermsY, propY, sqft);
-    } catch (e) {}
-  }
+  // ── Use figures: ONE reader, the building's newest 12 complete bill months (buildingAnnualUse, app/utility-data.js) ──
+  // EUI, ENERGY STAR source EUI, cost per sqft and load factor all describe that same window; the gauge labels print it.
+  // No complete 12-month window: every one of them shows a dash (never a figure of all bills or of a partial year).
+  var annualUse = buildingAnnualUse(projId, b.id);
+  var scWindowLabel = annualUse ? annualUse.label : '';
+  var euiVal = annualUse && annualUse.eui != null ? Math.round(annualUse.eui) : 0; // computePeriodEUI inside the owner
+  var sourceEUI = annualUse && sqft > 0 ? computeSourceEUI(annualUse.kwh, annualUse.therms || 0, annualUse.propaneGal, sqft) : 0;
   var esScore = sourceEUI > 0 ? estimateEnergyStarScore(sourceEUI) : 0;
-
-  // ── Load factor (electric) ──
+  var costPerSqft = annualUse && annualUse.costPerSqft != null ? annualUse.costPerSqft : 0;
+  // Load factor: eaLoadFactor (computations/energy-analysis.js) over the same 12 months: kWh / (peak kW x hours of the bill periods).
   var loadFactor = 0;
-  if (peakKW > 0 && peakHours > 0 && totalKwh > 0) {
-    loadFactor = Math.min(1, totalKwh / (peakKW * peakHours));
+  if (annualUse) {
+    var scEnergy = getEnergyAnalysis(projId, b);
+    var scWindowMonths = presentedMonthRange(annualUse.startMonth, annualUse.endMonth).map(function (ym) {
+      var yearRows = scEnergy.byYear[parseInt(ym.slice(0, 4), 10)];
+      return yearRows ? yearRows.months[parseInt(ym.slice(5, 7), 10) - 1] : null;
+    });
+    var scWindowSummary = eaYearSummary(
+      scWindowMonths,
+      scWindowMonths.map(function (row, k) {
+        return k;
+      }),
+    );
+    loadFactor = scWindowSummary.loadFactor || 0;
   }
-
-  // ── Cost per sqft ──
-  var costPerSqft = sqft > 0 && totalCost > 0 ? totalCost / sqft : 0;
 
   // ── Pollution equivalents ──
   var pollution = null;
@@ -487,19 +433,19 @@ function renderBuildingScorecardPane(pane, b, projId) {
     },
     {
       label: euiVal > 0 ? String(euiVal) : '—',
-      sublabel: 'Energy Use Intensity kBtu/sf',
+      sublabel: 'Energy Use Intensity kBtu/sf' + (scWindowLabel ? ', ' + scWindowLabel : ''),
       pct: euiPct,
       color: euiColor,
     },
     {
       label: loadFactor > 0 ? Math.round(lfPct) + '%' : '—',
-      sublabel: 'Load Factor',
+      sublabel: 'Load Factor' + (scWindowLabel ? ', ' + scWindowLabel : ''),
       pct: lfPct,
       color: lfColor,
     },
     {
       label: costPerSqft > 0 ? '$' + costPerSqft.toFixed(2) : '—',
-      sublabel: 'Cost / sqft',
+      sublabel: 'Cost / sqft' + (scWindowLabel ? ', ' + scWindowLabel : ''),
       pct: cpsPct,
       color: cpsColor,
     },

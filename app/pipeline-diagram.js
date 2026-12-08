@@ -153,7 +153,7 @@ function _pdNodeDetail(nodeId, m, bills, incl) {
       const first = sorted[0]?.start || '—';
       const last = sorted[sorted.length - 1]?.end || '—';
       const commodities = [...new Set(bills.map(() => m.commodity))];
-      const totalCost = bills.reduce((s, b) => s + (parseFloat(b.totalCost) || 0), 0);
+      const totalCost = bills.reduce((s, b) => s + (parseBillNumberOrZero(b.totalCost) || 0), 0);
       return (
         '<div class="pd-stat-grid">' +
         _pdStatCard('Bills', bills.length, 'periods') +
@@ -384,19 +384,19 @@ function _pdNodeDetail(nodeId, m, bills, incl) {
         const avgRate = blBills.length
           ? blBills.reduce((s, b) => {
               const usage = isElec
-                ? parseFloat(b.kwh) || 0
+                ? parseBillNumberOrZero(b.kwh) || 0
                 : isGas
                   ? resolveGasUsageTherms(b)
-                  : parseFloat(b.gallons) || 0;
-              const cost = parseFloat(b.totalCost) || 0;
+                  : parseBillNumberOrZero(b.gallons) || 0;
+              const cost = parseBillNumberOrZero(b.totalCost) || 0;
               return s + (usage > 0 ? cost / usage : 0);
             }, 0) /
             blBills.filter((b) => {
               const usage = isElec
-                ? parseFloat(b.kwh) || 0
+                ? parseBillNumberOrZero(b.kwh) || 0
                 : isGas
                   ? resolveGasUsageTherms(b)
-                  : parseFloat(b.gallons) || 0;
+                  : parseBillNumberOrZero(b.gallons) || 0;
               return usage > 0;
             }).length
           : null;
@@ -493,7 +493,7 @@ function _pdNodeDetail(nodeId, m, bills, incl) {
         bills.forEach((b) => {
           const ym = billMonth(b, bills);
           if (!ym) return;
-          const val = isElec ? parseFloat(b.kwh || 0) : parseFloat(b.therms || b.usage || b.kwh || 0);
+          const val = isElec ? parseBillNumberOrZero(b.kwh || 0) : m.commodity === 'Gas' ? resolveGasUsageTherms(b) : parseBillNumberOrZero(b.therms || b.usage || b.kwh || 0);
           rawUsageByYm[ym] = (rawUsageByYm[ym] || 0) + val;
         });
         // Compute residuals and z-scores (exclude partial months to avoid false anomalies)

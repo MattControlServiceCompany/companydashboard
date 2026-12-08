@@ -128,7 +128,7 @@ const ok = (c, m) => {
       r.para.indexOf('The terminal unit programs at Test Library fall short of the Control Service Company standard terminal unit sequence. The library has 7 terminal units. The programs have no discharge air temperature control with a 50°F floor, no heating lockout above 50°F outdoor air, no occupancy standby and no CO2 ventilation reset. These features protect a zone in heating from cold discharge air, save reheat energy in mild weather, save heating, cooling and fan energy in vacant zones and save ventilation energy in lightly used zones.') === 0,
       'Executive Summary paragraph: ' + r.para
     );
-    ok(/The audit recommends upgrading the terminal unit programs at (these libraries|Test Library) to the standard\.$/.test(r.para), 'Executive paragraph ends with the recommendation');
+    ok(/The opportunity is to upgrade the terminal unit programs at (these libraries|Test Library) to the standard\.$/.test(r.para), 'Executive paragraph ends with the opportunity (no recommendation in the facts: Matt 2026-12-07 M-14)');
     ok(r.devGroups.every((g) => !/terminal unit programs/i.test(g)), 'the opportunity is not listed as a missing device');
     ok(r.noRows === 0 && r.noRowsPara === '', 'no program page read: no opportunity and no paragraph');
     ok(r.info && r.info.byLib['Test Library'] >= 1, 'the opportunity counts in the audit totals of the library');

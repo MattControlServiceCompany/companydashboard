@@ -345,7 +345,7 @@ function _hvlMeterMoMap(meter, wxByYm, projId) {
   if (meter.commodity === 'Electric') {
     out.kwRecords = bills.map((x) => ({
       ym: billMonth(x, bills),
-      kw: parseFloat(x.billedKW || x.demandKW) || 0,
+      kw: parseBillNumberOrZero(x.billedKW || x.demandKW) || 0,
     }));
   }
   return out;
@@ -819,7 +819,7 @@ function _buildBaselineDataHtml(b, projId, opts) {
                   const avgKwh = (eb.kwh || 0) > 0 && kwhCost > 0 ? kwhCost / eb.kwh : 0;
                   const avgKw = bilKW > 0 && kwCost > 0 ? kwCost / bilKW : 0;
                   const days = eb.normDays || 30;
-                  const lf = kw > 0 && kwh > 0 ? kwh / (kw * 24 * days) : 0;
+                  const lf = kw > 0 && kwh > 0 ? eaLoadFactor(kwh, kw, 24 * days) || 0 : 0;
                   const therms = gb.thermsPredicted || 0;
                   const gCost = gasCostOf(i);
                   const avgTherm = (gb.therms || 0) > 0 && gCost > 0 ? gCost / gb.therms : 0;

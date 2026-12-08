@@ -1,0 +1,24 @@
+// Pass 3 (backlog 5e42826b): one owner for load factor, period EUI, gas therms and bill number reads. Source checks, no live data.
+const fs = require('fs');
+const path = require('path');
+const root = path.join(__dirname, '..');
+const read = (f) => fs.readFileSync(path.join(root, f), 'utf8');
+let fails = 0;
+const ok = (n, c) => {
+  console.log((c ? 'PASS ' : 'FAIL ') + n);
+  if (!c) fails++;
+};
+const ud = read('app/utility-data.js');
+ok('utility-data: no inline kWh / (kW x 24 x days) load factor', !/\* 24 \* (days|normDays|elecByMo\[mo\]\.normDays|e\.normDays)\)/.test(ud));
+ok('utility-data: load factor reads eaLoadFactor', (ud.match(/eaLoadFactor\(/g) || []).length >= 7);
+ok('calculators: load factor reads eaLoadFactor', /eaLoadFactor\(kwh, kw, 24 \* days\)/.test(read('app/calculators.js')));
+const gs = read('app/graphics-setpoints.js');
+ok('graphics-setpoints: annualized EUI reads computePeriodEUI / computeMonthlyEUI', !/\* 12\) \/ sqft/.test(gs) && /computePeriodEUI\(r12Kbtu/.test(gs) && /computeMonthlyEUI\(moKbtu/.test(gs));
+ok('utility-data: radar EUI reads computePeriodEUI', /computePeriodEUI\(siteKBtu, 12, sqft\)/.test(ud));
+['app/pipeline-diagram.js', 'app/utility-data.js', 'computations/anomaly-detection.js'].forEach((f) =>
+  ok(f + ': gas usage reads resolveGasUsageTherms', /m\.commodity === 'Gas' \? resolveGasUsageTherms\(b\)/.test(read(f))),
+);
+const core = read('app/core.js');
+ok('core.js: no all-bills use tally', !/allKwh|allTherms|allPropane/.test(core));
+console.log(fails ? fails + ' FAILED' : 'ALL PASSED');
+process.exit(fails ? 1 : 0);

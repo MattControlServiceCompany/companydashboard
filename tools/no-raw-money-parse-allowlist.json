@@ -1,0 +1,26 @@
+[
+ {
+  "file": "app/baseline-calc-view.js",
+  "line": 137,
+  "text": "demandKW: x.demandKW != null && x.demandKW !== '' ? parseFloat(x.demandKW) : null,",
+  "reason": "Null (not 0) is the meaning for a blank kW cell; needs parseBillNumber (null-returning), not the OrZero reader."
+ },
+ {
+  "file": "app/baseline-calc-view.js",
+  "line": 138,
+  "text": "billedKW: x.billedKW != null && x.billedKW !== '' ? parseFloat(x.billedKW) : null,",
+  "reason": "Null (not 0) is the meaning for a blank kW cell; needs parseBillNumber (null-returning), not the OrZero reader."
+ },
+ {
+  "file": "app/bill-analysis.js",
+  "line": 21504,
+  "text": "? ' â $' + parseFloat(b.totalCost).toLocaleString('en-US', { minimumFractionDigits: 2 })",
+  "reason": "Display of an extracted total in a message; NaN shows as is. Move to parseBillNumber when that message is next edited."
+ },
+ {
+  "file": "app/bill-corrections-review.js",
+  "line": 1342,
+  "text": "if (bill.rkvaCharge && m.RkVACharge && Math.abs(parseFloat(m.RkVACharge) - parseFloat(bill.rkvaCharge)) > 0.5) {",
+  "reason": "Compares raw extractor values (RkVACharge) to the stored bill; the extractor value is not a stored bill field."
+ }
+]

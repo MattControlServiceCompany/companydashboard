@@ -5681,19 +5681,19 @@ function btGetBillsForBldg(projId, bldgId) {
       var usage = 0;
       var usageUnit = '';
       if (commodity === 'Electric') {
-        usage = parseFloat(b.kwh || b.kWh || 0);
+        usage = parseBillNumberOrZero(b.kwh || b.kWh || 0);
         usageUnit = 'kWh';
       } else if (commodity === 'Gas') {
-        usage = parseFloat(b.therms || b.ccf || 0);
+        usage = parseBillNumberOrZero(b.therms || b.ccf || 0);
         usageUnit = 'Therms';
       } else if (commodity === 'Propane') {
-        usage = parseFloat(b.gallonsDelivered || b.kwh || 0);
+        usage = parseBillNumberOrZero(b.gallonsDelivered || b.kwh || 0);
         usageUnit = 'Gallons';
       } else if (commodity === 'Water') {
-        usage = parseFloat(b.gallons || b.kwh || 0);
+        usage = parseBillNumberOrZero(b.gallons || b.kwh || 0);
         usageUnit = 'Gallons';
       } else {
-        usage = parseFloat(b.kwh || b.therms || 0);
+        usage = parseBillNumberOrZero(b.kwh || b.therms || 0);
         usageUnit = commodity;
       }
 
@@ -5701,7 +5701,7 @@ function btGetBillsForBldg(projId, bldgId) {
         id: b.id,
         start: b.start,
         end: b.end,
-        totalCost: parseFloat(b.totalCost || 0),
+        totalCost: parseBillNumberOrZero(b.totalCost || 0),
         usage: usage,
         usageUnit: usageUnit,
         commodity: commodity,

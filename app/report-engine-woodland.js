@@ -343,7 +343,7 @@ function _wdDefaultCfg(projId, bldgId) {
     var bl = _wdBuildMeterBaseline(elecM);
     if (bl) {
       var kws = bl.rows.map(function (r) {
-        return parseFloat(r.bill.billedKW || r.bill.demandKW) || 0;
+        return parseBillNumberOrZero(r.bill.billedKW) || parseBillNumberOrZero(r.bill.demandKW);
       });
       var minKw = Math.min.apply(null, kws);
       var repeats = kws.filter(function (v) {
@@ -1462,15 +1462,15 @@ function rptPageWoodlandBills(n, d) {
       var moIdx = parseInt(r.ym.split('-')[1], 10) - 1;
       var moLabel = WOODLAND_MO_ABBR[moIdx] + ' ' + r.ym.split('-')[0];
       var days = _wdBillDays(bill);
-      var cost = parseFloat(bill.totalCost) || 0;
+      var cost = parseBillNumberOrZero(bill.totalCost);
       if (days != null) {
         sums[0].sum += days;
         daysRowCount++;
       }
       if (isElec) {
-        var kwh = parseFloat(bill.kwh) || 0;
-        var kw = parseFloat(bill.billedKW || bill.demandKW) || 0;
-        var facKw = parseFloat(bill.facKW) || 0;
+        var kwh = parseBillNumberOrZero(bill.kwh);
+        var kw = parseBillNumberOrZero(bill.billedKW) || parseBillNumberOrZero(bill.demandKW);
+        var facKw = parseBillNumberOrZero(bill.facKW);
         // getBillFacKWCost (computations/rates.js) — the ONE accessor for Facilities kW
         // Cost (2026-09-23 single-source fix); never read bill.facKWCost/facilitiesCharge directly.
         var facKwCost = getBillFacKWCost(bill);
@@ -1700,7 +1700,7 @@ function rptPageWoodlandBaseline(n, d) {
       var row = bl.rows.find(function (r) {
         return r.ym === ym;
       });
-      var actual = _wdRoundHalfUp(row ? parseFloat(row.bill.kwh) || 0 : 0, 0);
+      var actual = _wdRoundHalfUp(row ? parseBillNumberOrZero(row.bill.kwh) : 0, 0);
       sums[0].sum += days;
       sums[1].sum += hddR;
       sums[2].sum += cddR;
@@ -1756,13 +1756,13 @@ function _wdElecCostReconciliation(bl) {
     var facKwCost = getBillFacKWCost(b);
     out.facKwCost += facKwCost;
     out.otherCharges +=
-      (parseFloat(b.customerCharge) || 0) +
-      (parseFloat(b.rkvaCharge) || 0) +
-      (parseFloat(b.taxExemptDelivery) || 0) +
-      (parseFloat(b.billOffset) || 0) +
-      (parseFloat(b.franchiseFee) || 0);
-    out.total += parseFloat(b.totalCost) || 0;
-    var facKw = parseFloat(b.facKW) || 0;
+      (parseBillNumberOrZero(b.customerCharge)) +
+      (parseBillNumberOrZero(b.rkvaCharge)) +
+      (parseBillNumberOrZero(b.taxExemptDelivery)) +
+      (parseBillNumberOrZero(b.billOffset)) +
+      (parseBillNumberOrZero(b.franchiseFee));
+    out.total += parseBillNumberOrZero(b.totalCost);
+    var facKw = parseBillNumberOrZero(b.facKW);
     out.facKwMax = Math.max(out.facKwMax, facKw);
     out.facKwSum += facKw;
   });
@@ -2636,15 +2636,15 @@ async function exportWoodlandReportToXlsx(data) {
     var firstDataRow1 = ws1.rowCount + 1;
     data.elecBL.rows.forEach(function (r) {
       var b = r.bill;
-      var kwh = parseFloat(b.kwh) || 0;
-      var kw = parseFloat(b.billedKW || b.demandKW) || 0;
-      var facKw = parseFloat(b.facKW) || 0;
+      var kwh = parseBillNumberOrZero(b.kwh);
+      var kw = parseBillNumberOrZero(b.billedKW) || parseBillNumberOrZero(b.demandKW);
+      var facKw = parseBillNumberOrZero(b.facKW);
       var energy$ = getBillKwhCost(b);
       var billedKwCost$ = getBillKwCost(b);
       // getBillFacKWCost (computations/rates.js) — the ONE accessor for Facilities kW Cost
       // (2026-09-23 single-source fix); never read b.facKWCost/facilitiesCharge directly.
       var facKwCost$ = getBillFacKWCost(b);
-      var cost = parseFloat(b.totalCost) || 0;
+      var cost = parseBillNumberOrZero(b.totalCost);
       var rn = ws1.rowCount + 1;
       ws1.addRow([
         r.ym,
@@ -2759,7 +2759,7 @@ async function exportWoodlandReportToXlsx(data) {
     data.gasBL.rows.forEach(function (r) {
       var b = r.bill;
       var therms = _wdBillTherms(b);
-      var cost = parseFloat(b.totalCost) || 0;
+      var cost = parseBillNumberOrZero(b.totalCost);
       var rn2 = ws1.rowCount + 1;
       ws1.addRow([
         r.ym,
@@ -2859,7 +2859,7 @@ async function exportWoodlandReportToXlsx(data) {
       var row = data.elecBL.rows.find(function (r) {
         return r.ym === ym;
       });
-      var actual = _wdRoundHalfUp(row ? parseFloat(row.bill.kwh) || 0 : 0, 0);
+      var actual = _wdRoundHalfUp(row ? parseBillNumberOrZero(row.bill.kwh) : 0, 0);
       ws2.addRow([ym, days, hddR, cddR, calc, predicted, actual]);
     });
     var lastDataRow3 = ws2.rowCount;

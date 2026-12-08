@@ -1102,10 +1102,10 @@ function _auditEstFmt(n) {
    pages never show cents (per Matt, 2026-09-25). Round UP (ceiling) to the next $100 —
    $84,377.80 -> $84,400; $96,107.80 -> $96,200. This is the ONE rounding function; both this
    file's breakdown totals row and report-engine.js's proposal price call it, so they can never
-   disagree. */
+   disagree. Whole cents are rounded first, so a float residue such as 84400.0000001 never rounds a full $100 up. */
 function auditEstRoundProposalPrice(totalCost) {
   if (totalCost == null || isNaN(totalCost)) return 0;
-  return Math.ceil(Number(totalCost) / 100) * 100;
+  return Math.ceil(Math.round(Number(totalCost) * 100) / 100 / 100) * 100;
 }
 window.auditEstRoundProposalPrice = auditEstRoundProposalPrice;
 

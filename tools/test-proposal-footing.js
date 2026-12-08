@@ -62,7 +62,7 @@ const pre = [
   'function _pricingGetBudget(){ return __budget; }',
 ].join('\n');
 const reFns = [
-  '_rptRoundUp100',
+  '_rptHasTierTotal',
   '_rptFootTier',
   '_rptItemizedLine',
   '_rptItemizedLineText',
@@ -91,7 +91,7 @@ const reFns = [
 vm.runInContext(
   [pre, rd('lib/formatting.js'), rd('computations/csc.js'), rd('app/report-printed.js'), (function(){var t=rd(REP);var a=t.indexOf('var A36_SCOPE_PROGRAM');var b=t.indexOf('/**',t.indexOf('function _rptA36ScopeRowKey'));var c=t.indexOf('var A36_DET_OVERRIDE = [');var d=t.indexOf('var A36_DET_OVERRIDE_KEYS');return t.slice(a,b)+'\n'+t.slice(c,d);})()]
     .concat(['_pricingMonthlyAllowanceAmount', '_pricingRowOpportunity', '_pricingOpportunityLines', '_hwRowKeyMatchesBlocking'].map((f) => loadFn('app/pricing-estimator.js', f)))
-    .concat([loadFn('app/audit-estimate.js', '_auditEstShareLines')])
+    .concat([loadFn('app/audit-estimate.js', '_auditEstShareLines'), loadFn('app/audit-estimate.js', 'auditEstRoundProposalPrice')])
     .concat(reFns.map((f) => loadFn(REP, f)))
     .join('\n\n'),
   sb,
@@ -165,9 +165,9 @@ const full = ev('_rptFootTier(1422158.1999999993, 1084721.7, 337436.5)');
 assert(full.totalR === 1422200, 'Full Scope total rounds UP to next $100 (got ' + full.totalR + ')');
 assert(full.p1r + full.p2r === full.totalR, 'Hardware + Programming parts add up to the total');
 assert(full.p1r % 100 === 0 && full.p2r % 100 === 0, 'parts are whole $100 amounts');
-assert(ev('_rptRoundUp100(1000)') === 1000 && ev('_rptRoundUp100(1000.004)') === 1000, 'exact $100 multiple stays');
-assert(ev('_rptRoundUp100(1000.5)') === 1100, '$1,000.50 rounds up to $1,100');
-assert(ev('_rptRoundUp100(null)') === null, 'no total stays empty');
+assert(ev('auditEstRoundProposalPrice(1000)') === 1000 && ev('auditEstRoundProposalPrice(1000.004)') === 1000, 'exact $100 multiple stays');
+assert(ev('auditEstRoundProposalPrice(1000.5)') === 1100, '$1,000.50 rounds up to $1,100');
+assert(ev('_rptFootTier(null, 0, 0)') === null, 'no total stays empty');
 for (let g = 100.5; g < 250000; g += 7919.37) {
   const p1 = g * 0.6183,
     p2 = g - p1;

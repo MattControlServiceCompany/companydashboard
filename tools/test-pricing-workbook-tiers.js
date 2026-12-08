@@ -274,10 +274,11 @@ const plain = (x) => JSON.parse(JSON.stringify(x));
       ...['_pricingRowOpportunity', '_pricingOpportunityLines', '_hwRowKeyMatchesBlocking'].map((f) => fnSrc(read('app/pricing-estimator.js'), f)),
       fnSrc(read('app/audit-estimate.js'), '_auditEstAllocate'),
       fnSrc(read('app/audit-estimate.js'), '_auditEstShareLines'),
+      fnSrc(read('app/audit-estimate.js'), 'auditEstRoundProposalPrice'),
     ]
       .concat(
         [
-          '_rptRoundUp100',
+          '_rptHasTierTotal',
           '_rptTierTotal',
           '_rptFootTier',
           '_rptItemizedLine',

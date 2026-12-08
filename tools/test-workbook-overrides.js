@@ -446,7 +446,7 @@ function auditBox(store, srcs) {
       return src.slice(m.index, j + 1);
     };
     vm.runInContext(
-      fnSrc(read('app/report-engine.js'), '_rptTierTotal') + fnSrc(read('app/report-engine.js'), '_rptRoundUp100'),
+      fnSrc(read('app/report-engine.js'), '_rptTierTotal') + fnSrc(read('app/report-engine.js'), '_rptHasTierTotal') + fnSrc(read('app/audit-estimate.js'), 'auditEstRoundProposalPrice'),
       rsb,
     );
     rsb.__t = plain(r);

@@ -305,12 +305,13 @@ function collectReportData(projId, buildingIds, reportDateStr, reportType, selec
         account: m.account || bill.account || '—',
         start: bill.start || '',
         end: bill.end || '',
-        kwh: m.commodity === 'Electric' ? parseFloat(bill.kwh) || parseFloat(bill.usage) || 0 : 0,
+        // kWh of the bill: the same reader as getMeterSavings' actual usage (savings.js): parseBillNumberOrZero of kwh, else of usage
+        kwh: m.commodity === 'Electric' ? parseBillNumberOrZero(bill.kwh) || parseBillNumberOrZero(bill.usage) : 0,
         // The kW of the bill that the savings, the Actual kW totals and the baseline table use (getBillSavingsKw, rates.js):
         // Actual kW for every month.
         kw: getBillSavingsKw(bill),
         therms: m.commodity === 'Gas' ? resolveGasUsageTherms(bill) : 0,
-        gallons: parseFloat(bill.gallonsDelivered) || 0,
+        gallons: parseBillNumberOrZero(bill.gallonsDelivered) || 0,
         amount: _rptBillAmount(bill, m.commodity, costBasis),
         billDate: bill.billDate || bill.end || '',
         pdfKey: bill.pdfKey || null,
@@ -371,40 +372,8 @@ function collectReportData(projId, buildingIds, reportDateStr, reportType, selec
 
     bMeters.forEach(({ m, bills, incl, allRows, bl, blEnd, postRows }) => {
       commoditySet.add(m.commodity);
-      const blRows = allRows.filter((r) => bl.months.includes(r.ym));
-      const _blMaps = buildMoMap(m, blRows, bills, incl);
-      const { elecByMo: eM, gasByMo: gM, waterByMo: wM, propaneByMo: pM } = _blMaps;
-
       const isElec = m.commodity === 'Electric';
       const isPropane = m.commodity === 'Propane';
-
-      // Baseline-year usage by calendar month: the one reader (computations/savings.js). It feeds the
-      // baseline EUI below. The expected usage of each post-baseline month is NOT recomputed here: it is
-      // the row getMeterSavings returns (expectedUsageForMonth), so the report and the site cannot differ.
-      const blByCalMo = baselineUsageByCalMo(m, { elecByMo: eM, gasByMo: gM, propaneByMo: pM, waterByMo: wM });
-
-      // Raw usage by year-month
-      const rawUsageByYm = {};
-      if (isElec) {
-        bills.forEach((b2) => {
-          const ym = billMonth(b2, bills);
-          if (ym) rawUsageByYm[ym] = (rawUsageByYm[ym] || 0) + (parseFloat(b2.kwh) || parseFloat(b2.usage) || 0);
-        });
-      } else if (!isPropane) {
-        bills.forEach((b2) => {
-          const ym = billMonth(b2, bills);
-          if (!ym) return;
-          const actUsage =
-            m.commodity === 'Gas'
-              ? resolveGasUsageTherms(b2)
-              : parseFloat(b2.waterUsage || b2.sewerUsage || b2.usage || 0);
-          rawUsageByYm[ym] = (rawUsageByYm[ym] || 0) + actUsage;
-        });
-      } else {
-        allRows.forEach((r) => {
-          rawUsageByYm[r.ym] = r.usage;
-        });
-      }
 
       // Actual cost savings + per-ym unit savings from single source of truth
       const meterSav = getMeterSavings(m, bills, incl, projId, b.id);
@@ -418,6 +387,9 @@ function collectReportData(projId, buildingIds, reportDateStr, reportType, selec
       // owner getMeterBaselineMonths (computations/normalization.js): normalized use x the baseline month's energy rate + the baseline
       // Actual kW x its total kW rate + the charges that do not depend on use, as billed (Matt, 2026-12-01).
       const _blBase = getMeterBaselineMonths(m, bills, incl, costBasis, getWeatherForBuilding(projId, b.id).byYm);
+      // Baseline-year usage by calendar month, for the baseline EUI below: the use of the SAME baseline record (_blBase, stored with the
+      // contract) that the baseline cost above and the Baseline Data table read. Not a second buildMoMap of the baseline rows.
+      const blByCalMo = _blBase ? baselineUsageByCalMo(m, _blBase.map) : {};
       const blCostOf = (ym) => {
         const v = _blBase && _blBase.byMo[parseInt(ym.slice(5, 7), 10) - 1];
         return v ? v.cost : 0;
@@ -439,7 +411,9 @@ function collectReportData(projId, buildingIds, reportDateStr, reportType, selec
           return;
         }
         const expUsage = _savRow.expUsage;
-        const actUsage = rawUsageByYm[r.ym] != null ? rawUsageByYm[r.ym] : r.usage;
+        // Actual usage of the month: the row getMeterSavings returns (its actUsage: parseBillNumberOrZero / resolveGasUsageTherms per
+        // bill, summed per month; propane the delivery row). Never read from the bills again here.
+        const actUsage = _savRow.actUsage != null ? _savRow.actUsage : r.usage;
 
         const totalCostSav = meterSavByYM[r.ym] || 0;
         // Units saved of the month = the units getMeterSavings books (unitsByYM): zero in a rate-incomplete month, so they agree
@@ -535,7 +509,7 @@ function collectReportData(projId, buildingIds, reportDateStr, reportType, selec
         if (!_eRow || _eRow.weatherMissing || blByCalMo[calMo] == null) return;
         const _kb = (v) =>
           m.commodity === 'Gas' ? computeKBtu(0, v, 0) : isPropane ? computeKBtu(0, 0, v) : computeKBtu(v, 0, 0);
-        const _act = rawUsageByYm[r.ym] != null ? rawUsageByYm[r.ym] : r.usage;
+        const _act = _eRow.actUsage != null ? _eRow.actUsage : r.usage; // the same getMeterSavings row actUsage as the savings
         if (!euiByYM[r.ym]) euiByYM[r.ym] = { bl: 0, cur: 0 };
         euiByYM[r.ym].bl += _kb(blByCalMo[calMo]);
         euiByYM[r.ym].cur += _kb(_act);
@@ -16142,7 +16116,7 @@ var ASHRAE36_GAP_DESCRIPTIONS = {
     short: 'Duct static pressure sensor',
     impact: 'Required for duct static pressure sensor',
     plain:
-      'Enables fan speed control based on actual demand instead of running the fan at fixed full speed at all times.',
+      'Enables fan speed control based on actual demand.',
   },
   sfVfd: {
     short: 'Supply fan variable frequency drive',
@@ -16791,7 +16765,7 @@ var ASHRAE36_GAP_DESCRIPTIONS = {
  */
 var ASHRAE36_SEQUENCE_PLAIN = {
   ahu_sat_reset:
-    'Adjusts the supply air temperature to what the building needs, instead of holding one fixed setting at all times.',
+    'Adjusts the supply air temperature to what the building needs.',
   ahu_dsp_reset:
     'Allows the supply fan to slow down when the building does not need full airflow.',
   ahu_economizer:
@@ -16799,7 +16773,7 @@ var ASHRAE36_SEQUENCE_PLAIN = {
   ahu_freeze_prot:
     'Shuts the air handler down automatically if coil temperatures fall low enough to risk a frozen water coil.',
   ahu_min_oa:
-    'Maintains a minimum amount of fresh outdoor air entering the building at all times to meet ventilation requirements, even as fan speed changes.',
+    'Maintains a minimum amount of fresh outdoor air entering the building to meet ventilation requirements, even as fan speed changes.',
   ahu_rf_control:
     'Matches the speed of the return fan to the supply fan.',
   vav_zone_temp:
@@ -18683,7 +18657,7 @@ function _a36StatusChip(status, inPlace, required, seqNA, seqMatched, seqRequire
   // claims a verified sequence pass that never happened, so this word must not render for that
   // case. Neutral word only -- does not touch `status`, `color`, the composite score, or any
   // other caller's threshold logic for buildings that DO have applicable sequences.
-  if (seqNA) word = 'Outside ASHRAE 36 Sequences';
+  if (seqNA) word = 'No sequences scored';
   // Batch 3 item 2/3a: at 100% (inPlace === required, required > 0) the fraction is a
   // tautology ("High Readiness · 22/22 sensors" — 100% + a fraction that's obviously 1:1 tells
   // the reader nothing new, per Matt's flag) — drop it and show the word alone. Below 100%,
@@ -18950,6 +18924,17 @@ function _a36AuditFindingInfo(d) {
   }
 }
 
+// The libraries with the most opportunities: the first three by count, and every library that ties the third (no tied library is left out of the sentence;
+// Matt 2026-12-08, number audit). byLib: { display name: count }. Returns [{ name, n }], most first, equal counts by library name.
+function _a36TopLibraries(byLib) {
+  var ranked = Object.keys(byLib)
+    .map(function (name) { return { name: name, n: byLib[name] }; })
+    .sort(function (a, c) { return c.n - a.n || rptBuildingNameSort(a.name, c.name); });
+  if (!ranked.length) return ranked;
+  var third = ranked[Math.min(2, ranked.length - 1)].n;
+  return ranked.filter(function (t) { return t.n >= third; });
+}
+
 // "1 opportunity" / "12 opportunities".
 function _a36FindingsCount(n) {
   return rptCount(n) + (n === 1 ? ' opportunity' : ' opportunities');
@@ -18997,7 +18982,7 @@ function _a36AuditAffectedUnitTotal(hit, cat) {
 
 // "54 opportunities on 279 equipment units": the opportunities and the units they affect, from the info of _a36AuditFindingInfo.
 function _a36FindingsOnUnits(info) {
-  return _a36FindingsCount(info.total) + ' on ' + rptCount(info.units) + ' equipment unit' + (info.units === 1 ? '' : 's');
+  return _a36FindingsCount(info.total) + ' on ' + rptCount(info.units) + ' unit' + (info.units === 1 ? '' : 's');
 }
 
 // The audit rings (the whole audit, not ASHRAE 36): of the equipment units of the report (or of one library: libName), how many have no
@@ -19135,6 +19120,10 @@ function _a36ExecDeviceGroups(d) {
 // 2 electric heaters and an exhaust fan). Worth it with a heating or cooling water plant, 3 or more air handling units (rooftop and dedicated
 // outdoor air units included), or 10 or more zone terminal units. Returns the equipment phrase ("one hot water plant, 4 air handling units
 // and 31 terminal units") when it is worth it, else ''. groups: the equipment groups of the building (_a36DetGroups).
+// The size rule in words, for the building pages (M-07: the page says which equipment decides, not the floor area).
+var A36_POWER_METER_MIN_AIR = 3;
+var A36_POWER_METER_MIN_TERMINAL = 10;
+var A36_POWER_METER_RULE_TEXT = 'a meter is justified by a heating or cooling water plant, ' + A36_POWER_METER_MIN_AIR + ' or more air handling units or ' + A36_POWER_METER_MIN_TERMINAL + ' or more terminal units';
 function _a36PowerMeterWorthIt(groups) {
   var n = function (cats) {
     return (groups || []).reduce(function (sum, g) { return sum + (cats.indexOf(g.category) > -1 ? g.units.length : 0); }, 0);
@@ -19142,7 +19131,7 @@ function _a36PowerMeterWorthIt(groups) {
   var plants = n(['hwp', 'chwp']);
   var air = n(['ahu', 'rtu', 'doas']);
   var term = n(['vav', 'fpb', 'ddvav', 'zone']);
-  if (!(plants > 0 || air >= 3 || term >= 10)) return '';
+  if (!(plants > 0 || air >= A36_POWER_METER_MIN_AIR || term >= A36_POWER_METER_MIN_TERMINAL)) return '';
   var parts = [];
   if (plants) parts.push(rptCount(plants) + (plants === 1 ? ' heating or cooling water plant' : ' heating and cooling water plants'));
   if (air) parts.push(rptCount(air) + (air === 1 ? ' air handling unit' : ' air handling units'));
@@ -19339,7 +19328,7 @@ function _a36ExecTerminalStandardParagraph(d) {
       return _a36DetJoin(at.map(function (x) { return x.lib; })) + (allLack.length ? ' also ' : ' ') + (at.length === 1 ? 'has' : 'have') + ' no ' + f.noun + '. ';
     }).join('') +
     'These features ' + _a36DetJoin(feats.map(function (f) { return f.gain; })) + '. ' +
-    'The audit recommends upgrading the terminal unit programs at ' + (one ? (nTotal === 1 ? 'the ' + nn.one : list[0].lib) : 'these ' + nn.many) + ' to the standard.'
+    'The opportunity is to upgrade the terminal unit programs at ' + (one ? (nTotal === 1 ? 'the ' + nn.one : list[0].lib) : 'these ' + nn.many) + ' to the standard.'
   );
 }
 
@@ -19377,7 +19366,7 @@ function rptPageASHRAE36Cover(n, d, perBuildingIncluded, detailed) {
     (p.totalLighting ? ' and <strong>' + rptCount(p.totalLighting) + ' lighting control ' + (p.totalLighting === 1 ? 'unit' : 'units') + '</strong>' : '') +
     (pts ? ' with <strong>' + rptCount(pts) + ' BAS points</strong>' : '') + ', the audit of <strong>' + _escHtml(d.project.name) + '</strong> recorded <strong>' +
     (info ? _a36FindingsCount(info.total) : 'no opportunities') + '</strong>' +
-    (info && info.total ? ' on <strong>' + rptCount(info.units) + ' equipment unit' + (info.units === 1 ? '' : 's') + '</strong>: the sensors, control points and control sequences that the systems do not have, the zone setpoints that differ from the recommended setpoints, the schedules that run units around the clock or hold no occupied period and the sequences of the control programs that are disabled. The sections that follow describe each ' + nouns.one + ', how its system controls the equipment today and each opportunity.' + _a36RecommendedCoverText(d) : '.');
+    (info && info.total ? ' on <strong>' + rptCount(info.units) + ' unit' + (info.units === 1 ? '' : 's') + '</strong>: the sensors, control points and control sequences that the systems do not have, the zone setpoints that differ from the recommended setpoints, the schedules that run units around the clock or hold no occupied period and the sequences of the control programs that are disabled. The sections that follow describe each ' + nouns.one + ', how its system controls the equipment today and each opportunity.' + _a36RecommendedCoverText(d) : '.');
   var statCard = function (value, label) {
     return (
       '<td class="rpt-a36-stat-card" style="width:25%;text-align:center;vertical-align:top;padding:0 6px;border:none">' +
@@ -19394,7 +19383,7 @@ function rptPageASHRAE36Cover(n, d, perBuildingIncluded, detailed) {
     '<div style="font-size:14px;color:var(--rpt-page-text);line-height:1.6;margin-bottom:28px">' + finding + '</div>' +
     '<table style="width:100%;border-collapse:collapse;table-layout:fixed"><tr>' +
     statCard(rptCount(p.totalBuildings), 'Buildings Assessed') +
-    statCard(rptCount(_a36AuditUnitsTotal(p)), 'Equipment Units Audited') +
+    statCard(rptCount(_a36AuditUnitsTotal(p)), 'Units Audited') +
     (pts ? statCard(rptCount(pts), 'BAS Points Reviewed') : '') +
     statCard(info ? rptCount(info.total) : '0', 'Opportunities Found') +
     '</tr></table>' +
@@ -19616,6 +19605,8 @@ function rptPageASHRAE36Executive(n, d, detailedTitles, view) {
     var _nounMany = _a36BuildingNouns(d).many;
     var _noun = p.totalBuildings === 1 ? _nounOne : _nounMany;
     var _inv = d.pointInventory && d.pointInventory.totalOnUnits ? d.pointInventory.totalOnUnits : 0;
+    // The BAS points of the Equipment Matrix rows that are not units of the audit (meters, monitoring points and the like): the Matrix total minus the points on the audited units.
+    var _invOff = d.pointInventory && d.pointInventory.totalAll > _inv ? d.pointInventory.totalAll - _inv : 0;
     var _plural = function (n, one, many) { return rptCount(n) + ' ' + (n === 1 ? one : many); };
     var _pStyle = 'font-size:' + A36_DET_EXEC_BODY_PX + 'px;color:var(--rpt-page-text);line-height:1.6;margin:0 0 ' + A36_DET_EXEC_ITEM_GAP_PX + 'px 0';
     var _subHtml = function (t) {
@@ -19657,6 +19648,7 @@ function rptPageASHRAE36Executive(n, d, detailedTitles, view) {
         // Matt 2026-11-18: one clear sentence for what was reviewed, one for what the equipment is.
         'Control Service Company reviewed ' + _plural(_a36AuditUnitsTotal(p), 'piece of equipment', 'pieces of equipment') +
         (_inv > 0 ? ' and the ' + _plural(_inv, 'BAS point', 'BAS points') + ' connected to ' + (_a36AuditUnitsTotal(p) === 1 ? 'it' : 'them') : '') + '. ' +
+        (_inv > 0 && _invOff > 0 ? 'The Equipment Matrix lists ' + _plural(_inv + _invOff, 'BAS point', 'BAS points') + ' in all. The other ' + rptCount(_invOff) + ' are on rows that are not units of the audit, such as meters and monitoring points, and are not counted here. ' : '') +
         (_range.length || _zones
           ? 'The equipment includes ' + _a36DetJoin(_range.concat(p.totalLighting ? [rptCount(p.totalLighting) + ' lighting control ' + (p.totalLighting === 1 ? 'unit' : 'units')] : []).concat(_zones ? [_tierPhrase(_zones, 'zone ') + (_zones.of === 1 ? ', which controls' : ', which control') + ' the airflow to individual rooms'] : [])) + '. '
           : '') +
@@ -19665,10 +19657,7 @@ function rptPageASHRAE36Executive(n, d, detailedTitles, view) {
 
     // Overall result
     if (_fInfo) {
-      var _topLibs = Object.keys(_fInfo.byLib)
-        .map(function (name) { return { name: name, n: _fInfo.byLib[name] }; })
-        .sort(function (a, c) { return c.n - a.n || rptBuildingNameSort(a.name, c.name); })
-        .slice(0, 3);
+      var _topLibs = _a36TopLibraries(_fInfo.byLib);
       var _res = [];
       if (!_fInfo.total) _res.push('The audit recorded no opportunities: every unit has every sensor, point and control sequence the audit checks.');
       else {
@@ -21544,13 +21533,15 @@ function _a36SetpointBuildingRows(d) {
         }
       }
       if (z.recommended) {
+        // The unoccupied standard of the building averages the zones the audit judges (z.judged), the same zones that _a36UnoccBasisOf lists as its reason; a mechanical, electrical or network room has limits of its own (Matt 2026-12-08: Merriam printed 64°F beside a reason that said 65°F).
+        var _judgedZone = z.judged !== false;
         if (recOccHeat === null) recOccHeat = z.recommended.occHeat;
         if (recOccCool === null) recOccCool = z.recommended.occCool;
         if (recSchedStart === null) recSchedStart = z.recommended.schedStart;
         if (recSchedStop === null) recSchedStop = z.recommended.schedStop;
-        if (z.recommended.unoccHeat !== null && z.recommended.unoccHeat !== undefined)
+        if (_judgedZone && z.recommended.unoccHeat !== null && z.recommended.unoccHeat !== undefined)
           recUnoccHeatVals.push(z.recommended.unoccHeat);
-        if (z.recommended.unoccCool !== null && z.recommended.unoccCool !== undefined)
+        if (_judgedZone && z.recommended.unoccCool !== null && z.recommended.unoccCool !== undefined)
           recUnoccCoolVals.push(z.recommended.unoccCool);
       }
     });
@@ -24647,7 +24638,7 @@ function _rptMonthlyAllowanceFmt(projId) {
 /**
  * Proposal price rounding (WP-21, D-12). ONE rule for every dollar figure a Service Proposal page
  * prints for a tier:
- *  - a tier total rounds UP to the next $100 (_rptRoundUp100);
+ *  - a tier total rounds UP to the next $100 (auditEstRoundProposalPrice, app/audit-estimate.js: the ONE rounding function);
  *  - Hardware and Programming parts are whole multiples of $100 that add up to that total exactly,
  *    by the largest-remainder method (_rptFootTier) - page 7 and the detail page both call it;
  *  - a priced line prints "qty x unit = total" with a whole-dollar unit and total = qty x unit
@@ -24655,11 +24646,9 @@ function _rptMonthlyAllowanceFmt(projId) {
  *  - the difference between a section's printed subtotal and its printed lines is shown as one
  *    visible "Rounding" line (_rptRoundingDelta) so the section still adds up.
  */
-function _rptRoundUp100(v) {
-  if (v === null || v === undefined || v === '') return null;
-  var n = Number(v);
-  if (!isFinite(n)) return null;
-  return Math.ceil(Math.round(n * 100) / 100 / 100) * 100;
+// _rptHasTierTotal(v): true when a tier has a total to print (no total prints nothing, never a $0 price).
+function _rptHasTierTotal(v) {
+  return !(v === null || v === undefined || v === '') && isFinite(Number(v));
 }
 
 // Workbook mode (tier totals carry method 'workbook'): the tier total is already a whole-dollar
@@ -24667,7 +24656,7 @@ function _rptRoundUp100(v) {
 function _rptTierTotal(t) {
   if (!t) return null;
   if (t.method === 'workbook') return t.grand === null || t.grand === undefined ? null : Math.round(t.grand);
-  return _rptRoundUp100(t.grand);
+  return _rptHasTierTotal(t.grand) ? auditEstRoundProposalPrice(t.grand) : null;
 }
 
 function _rptFootTier(grand, phase1, phase2, wb) {
@@ -24675,8 +24664,8 @@ function _rptFootTier(grand, phase1, phase2, wb) {
     if (grand === null || grand === undefined || !isFinite(Number(grand))) return null;
     return { totalR: Math.round(grand), p1r: Math.round(phase1 || 0), p2r: Math.round(phase2 || 0) };
   }
-  var totalR = _rptRoundUp100(grand);
-  if (totalR === null) return null;
+  if (!_rptHasTierTotal(grand)) return null;
+  var totalR = auditEstRoundProposalPrice(grand);
   var parts = [(phase1 || 0) / 100, (phase2 || 0) / 100];
   var floors = parts.map(function (v) {
     return Math.floor(v + 1e-9);
@@ -28532,6 +28521,7 @@ function _a36DetModel(d, rowsById, picMap, loaded) {
         effect: 'Missing meter',
         observed: 'The building has no power meter on the building automation system.',
         issueShort: 'No building power meter',
+        equipText: pmWhy, // the equipment that makes a meter worth it ("one hot water plant, 4 air handling units"): printed on the building page
       };
       pm.headline = pm.observed;
       pm.category = null;
@@ -31280,7 +31270,7 @@ function _a36AuditBuildingTokens(d, b, ctx, showBuildingInfra) {
       '<table style="width:100%;border-collapse:collapse;border-spacing:0;margin:0 0 8px 0;background:var(--rpt-blue)"><tr>' +
         '<td style="background:var(--rpt-blue);color:#ffffff;padding:8px 12px;font-size:21px;font-weight:700;border:none">' + _escHtml(name) + '</td>' +
         '<td style="background:var(--rpt-blue);color:#ffffff;padding:8px 12px;font-size:13.34px;text-align:right;white-space:nowrap;border:none">' +
-        rptCount(_a36AuditUnitsOf(b)) + ' equipment unit' + (_a36AuditUnitsOf(b) === 1 ? '' : 's') + ' &nbsp;|&nbsp; ' + _a36FindingsCount(nF) + '</td>' +
+        rptCount(_a36AuditUnitsOf(b)) + ' unit' + (_a36AuditUnitsOf(b) === 1 ? '' : 's') + ' &nbsp;|&nbsp; ' + _a36FindingsCount(nF) + '</td>' +
         '</tr></table>',
       true,
     ),
@@ -31298,7 +31288,9 @@ function _a36AuditBuildingTokens(d, b, ctx, showBuildingInfra) {
   // Matt 2026-11-18: the recommendation under a missing power meter: recommended where the equipment is large enough for the meter to show
   // what the controls save (the powerMeter opportunity, _a36PowerMeterWorthIt), otherwise not needed.
   var pmRec = findings.some(function (f) { return f.key === 'powerMeter'; });
-  var pmNote = b.hasPowerMonitoring ? '' : pmRec ? 'Recommended: the equipment is large enough to justify a meter' : 'Not recommended: the equipment is too small to justify a meter';
+  // M-07 (Matt 2026-12-08): the note names the equipment that decides it (not the floor area): the equipment the building has, or the rule it falls short of.
+  var pmFinding = findings.filter(function (f) { return f.key === 'powerMeter'; })[0];
+  var pmNote = b.hasPowerMonitoring ? '' : pmRec ? 'Recommended: the equipment is large enough to justify a meter' + (pmFinding && pmFinding.equipText ? ' (' + pmFinding.equipText + ')' : '') : 'Not recommended: the equipment is too small to justify a meter (' + A36_POWER_METER_RULE_TEXT + ')';
   var infraVal = function (on) {
     return on ? 'Installed' : 'Not installed';
   };
@@ -31306,7 +31298,7 @@ function _a36AuditBuildingTokens(d, b, ctx, showBuildingInfra) {
   var cardsHtml = function (tight) {
     return (
     '<table style="width:100%;border-collapse:collapse;table-layout:fixed"><tr>' +
-    card(rptCount(_a36AuditUnitsOf(b)), 'Equipment units audited', 'var(--rpt-blue)', '', tight) +
+    card(rptCount(_a36AuditUnitsOf(b)), 'Units audited', 'var(--rpt-blue)', b.lighting && b.lighting.count ? rptCount(b.unitCount || 0) + ' equipment and ' + rptCount(b.lighting.count) + ' lighting control' : '', tight) +
     card(rptCount(nF), nF === 1 ? 'Opportunity' : 'Opportunities', nF ? 'var(--rpt-orange)' : 'var(--rpt-green-dark)', '', tight) +
     '</tr>' +
     // The utility card prints with or without the building infrastructure cards (it is the building's own data, not an infrastructure check).

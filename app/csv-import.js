@@ -1283,7 +1283,7 @@ function _estimateUsageField(commodity) {
 // for every other calc — reused here (not reimplemented) so an estimate is derived from the exact
 // same number the rest of the app already computes from.
 function _estimateUsageValue(bill, commodity) {
-  if (commodity === 'Electric') return parseFloat(bill.kwh) || 0;
+  if (commodity === 'Electric') return parseBillNumberOrZero(bill.kwh) || 0;
   if (commodity === 'Gas') return resolveGasUsageTherms(bill);
   if (commodity === 'Sewer') return parseFloat(bill.sewerUsage) || parseFloat(bill.waterUsage) || 0;
   return parseFloat(bill.waterUsage) || 0;

@@ -215,8 +215,8 @@ function getEnergyAnalysis(projId, b) {
         return;
       }
       var pm = perMeter[ym] || (perMeter[ym] = { kwh: 0, kw: 0, hours: 0 });
-      pm.kwh += parseFloat(bill.kwh) || parseFloat(bill.usage) || 0;
-      pm.kw = Math.max(pm.kw, parseFloat(bill.demandKW) || 0);
+      pm.kwh += parseBillNumberOrZero(bill.kwh) || parseBillNumberOrZero(bill.usage) || 0;
+      pm.kw = Math.max(pm.kw, parseBillNumberOrZero(bill.demandKW) || 0);
       var days = parseFloat(calcDays(bill.start, bill.end, inclusive));
       if (days > 0) pm.hours += days * 24;
     });

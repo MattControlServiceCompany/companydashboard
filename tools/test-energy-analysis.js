@@ -32,6 +32,7 @@ ctx.isCalcCommodity = () => true;
 ctx.getWeatherForBuilding = () => ({
   byYm: { '2025-01': { hdd: 800, cdd: 0 }, '2025-07': { hdd: 0, cdd: 300 }, '2026-01': { hdd: 700, cdd: 0 }, '2026-07': { hdd: 0, cdd: 360 } },
 });
+vm.runInContext(fs.readFileSync(path.join(REPO, 'lib', 'formatting.js'), 'utf8'), ctx); // owner of parseBillNumberOrZero
 vm.runInContext(fs.readFileSync(path.join(REPO, 'computations', 'hvac-enduse.js'), 'utf8'), ctx);
 vm.runInContext(fs.readFileSync(path.join(REPO, 'computations', 'energy-analysis.js'), 'utf8'), ctx);
 
