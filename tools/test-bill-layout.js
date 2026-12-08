@@ -1076,6 +1076,34 @@ const CB_Y = 1265;
   const oOnly2 = await BL.readPage([{ label: '2.5x', score: 1, ...synth({ rows: O_ROWS.map((x) => (x.label === 'FUEL ADJUSTMENT' ? { ...x, value: '-70.89' } : x)), totals: { cb: '$3,617.70', tad: 'x5' } }), text: oPage.text }], oOcr, oOpts());
   check('O a residual that is not the flat saved fee (5.00 against 4.00) stays held', oOnly2.ok && oOnly2.read.rows[5].value.text == null && oOnly2.read.held.length === 1, j(oOnly2.ok && [oOnly2.read.lines, oOnly2.read.held]));
 
+  // R. R12 second proof for ONE unread cell (backlog f8cb0468), no saved history: the page total is proven (Current Bill = Total Amount Due
+  // - carried balance), every other cell is read, and the residual agrees with the partial digits the re-reads got of that cell.
+  const rText = (acct) => 'Total Amount Due $3,617.70' + NL + balText('3,884.07', '3,884.07', acct);
+  const rRun = (faTexts, stTexts, text) => {
+    const ocr = (box) => {
+      const mid = box.y0 + (box.y1 - box.y0) / 2;
+      if (Math.abs(mid - rowY(2)) < 6) return Promise.resolve(faTexts.shift() || '');
+      if (Math.abs(mid - rowY(5)) < 6) return Promise.resolve(stTexts.shift() || '');
+      return Promise.resolve('');
+    };
+    return BL.readPage([{ label: '2.5x', score: 1, ...synth({ rows: O_ROWS, totals: { cb: '$3,617.70', tad: 'x5' } }), text }], ocr, { alternates });
+  };
+  const rFa = () => ['20.7189', '20 TF. 7189', '10', '', ''];
+  let rRes = await rRun(rFa(), ['', '', '', '40)', ''], rText('0.00'));
+  check(
+    'R one unread cell: the page sum 4.00 agrees with the partial read "40)" and the proven total: filled, source "page sum + partial read"',
+    rRes.ok && rRes.read.rows[5].value.text === '4.00' && rRes.read.rows[2].value.text === '-71.89' && rRes.read.held.length === 0 && j(rRes.read.rereads).includes('page sum + partial read'),
+    j(rRes.ok && [rRes.read.lines, rRes.read.held, rRes.read.rereads]),
+  );
+  rRes = await rRun(rFa(), ['', '', '', '41)', ''], rText('0.00'));
+  check('R a partial read that conflicts with the residual ("41)" against 4.00): held', rRes.ok && rRes.read.rows[5].value.text == null && rRes.read.held.length > 0, j(rRes.ok && [rRes.read.lines, rRes.read.held]));
+  rRes = await rRun(rFa(), ['', '', '', '4', ''], rText('0.00'));
+  check('R fewer than 2 partial digits ("4"): held', rRes.ok && rRes.read.rows[5].value.text == null, j(rRes.ok && [rRes.read.lines, rRes.read.held]));
+  rRes = await rRun(['', '', '', '', ''], ['', '', '', '40)', ''], rText('0.00'));
+  check('R two unread cells (Fuel Adjustment has no reading either): both held', rRes.ok && rRes.read.rows[5].value.text == null && rRes.read.rows[2].value.text == null && rRes.read.held.length === 2, j(rRes.ok && [rRes.read.lines, rRes.read.held]));
+  rRes = await rRun(rFa(), ['', '', '', '40)', ''], rText('9.00'));
+  check('R the total is not proven (the balance lines do not add up to the Account Balance): held', rRes.ok && rRes.read.rows[5].value.text == null && rRes.read.held.length > 0, j(rRes.ok && [rRes.read.lines, rRes.read.held]));
+
   // Q. a label box that a pen stroke made taller (R11): the row centre is placed from the trusted rows, no other box moves
   const qClean = read(synth({ s: 1, rows: ROWS, totals: TOTALS }));
   const qPage = synth({ s: 1, rows: ROWS, totals: TOTALS });

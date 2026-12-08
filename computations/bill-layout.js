@@ -1881,6 +1881,47 @@
     // boxes keep their value, then (fewest changes first) up to two of them may take a re-read
     // candidate. { ok:true, values } when exactly one assignment holds at the fewest changes, else
     // { ok:false, why }.
+    // R12 (backlog f8cb0468): second proof for ONE unread charge cell, with no saved history. The residual (printed total
+    // minus the other cells) is accepted only when (1) the total is proven by a second printed source (opts.alternates:
+    // Current Bill = Total Amount Due - carried balance), (2) the residual is a valid amount >= 0, and (3) the digits that
+    // the re-reads of that cell DID get are an in-order part of the residual's digits: at least 2 digits, all but at most
+    // one of the residual's digits, no reading with 2 or more digits that conflicts.
+    var digitsOf = function (t) {
+      return String(t == null ? '' : t).replace(/\D/g, '');
+    };
+    var isInOrder = function (part, whole) {
+      var i = 0;
+      for (var k = 0; k < whole.length && i < part.length; k++) if (part[i] === whole[k]) i++;
+      return i === part.length;
+    };
+    var partialAgrees = function (p, v) {
+      if (p.kind !== 'row' || typeof v !== 'number' || !isFinite(v) || v < 0) return false;
+      var whole = digitsOf(moneyText(v));
+      var texts = (readings[keyOf(p)] || [])
+        .map(function (r) {
+          return r.text;
+        })
+        .concat(p.ok ? [] : [p.was]);
+      var best = 0;
+      for (var t = 0; t < texts.length; t++) {
+        var d = digitsOf(texts[t]);
+        if (d.length < 2) continue;
+        if (!isInOrder(d, whole)) return false;
+        if (d.length > best) best = d.length;
+      }
+      return best >= Math.max(2, whole.length - 1);
+    };
+    var totalProven = function () {
+      if (!opts.alternates) return false;
+      var cell = (read.totals || []).filter(function (t) {
+        return t.label === tpl.sumRule.total;
+      })[0];
+      if (!cell || !cell.value || !cell.value.ok) return false;
+      var printed = moneyValue(cell.value.text);
+      return (opts.alternates(tpl.sumRule.total, read) || []).some(function (a) {
+        return typeof a === 'number' && Math.round(a * 100) === Math.round(printed * 100);
+      });
+    };
     var solve = function (plan) {
       var cands = plan.map(candidatesOf);
       // R4: a box with no reading at all is the residual of the page identity. Exactly ONE such box is
@@ -1995,6 +2036,18 @@
         });
         if (confirmedSets.length === 1) sets = confirmedSets;
       }
+      // R12: the same with the residual's own partial read: the sets whose residual agrees with the digits the re-reads got
+      // of that cell, when the total is proven. Exactly one residual value must remain.
+      var partialRes = false;
+      if (res >= 0 && !tpl.sumRule.subtotal && sets.length && totalProven()) {
+        var partialSets = sets.filter(function (set) {
+          return partialAgrees(plan[res], set[res]);
+        });
+        if (partialSets.length) {
+          sets = partialSets;
+          partialRes = true;
+        }
+      }
       if (!sets.length)
         return {
           ok: false,
@@ -2018,7 +2071,7 @@
           return set[res] === rv;
         });
         if (!sameRes) return { ok: false, why: 'more than one reading makes the page lines add up (ambiguous)' };
-        return { ok: true, values: sets[0], residual: res };
+        return { ok: true, values: sets[0], residual: res, partial: partialRes };
       }
       return { ok: true, values: sets[0] };
     };
@@ -2074,6 +2127,19 @@
       if (p.kind === 'row' && v !== ABSENT && opts.confirmResidual && opts.confirmResidual(p.label, v, read.pageText)) {
         read.rows[p.index].value = { raw: read.rows[p.index].value.raw, text: moneyText(v), ok: true, reread: true };
         read.rereads.push({ label: p.label, was: p.was, readings: [], chosen: moneyText(v) + ' (page identity and saved bills agree)' });
+        return;
+      }
+      // R12: the page identity and the partial read of the same cell agree (see partialAgrees): filled, source named.
+      if (p.kind === 'row' && r.partial && v !== ABSENT) {
+        read.rows[p.index].value = { raw: read.rows[p.index].value.raw, text: moneyText(v), ok: true, reread: true, source: 'page sum + partial read' };
+        read.rereads.push({
+          label: p.label,
+          was: p.was,
+          readings: readings[keyOf(p)].map(function (x) {
+            return x.text;
+          }),
+          chosen: moneyText(v) + ' (page sum + partial read)',
+        });
         return;
       }
       holdResidual(plan, r);
