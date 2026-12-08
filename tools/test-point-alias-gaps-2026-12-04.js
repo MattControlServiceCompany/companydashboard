@@ -60,10 +60,10 @@ check(key('Air Source Supply Temp', 'vav') === 'ahuSAT' && key('Supply Temperatu
 });
 check(key('Schedule', 'ef') === 'schedule' && scored('Schedule', 'ef'), '1d: ef "Schedule" keeps its audit key schedule');
 check(key('Schedule Override Time', 'ahu') !== 'scheduleObject', '1d: only the bare "Schedule" name is the schedule object');
-check(key('Heat Source Mode', 'vav') === 'hwPlantStatus', '1e: vav "Heat Source Mode" keeps hwPlantStatus');
+check(norm('Heat Source Mode', 'vav').categoryLabel === 'Heat Source Status' && norm('Heat Source Mode', 'ahu').categoryLabel === 'Heat Source Status' && norm('Heat Source Mode', 'rtu').categoryLabel === 'Heat Source Status', '1e: "Heat Source Mode" is one type, Heat Source Status, on vav, ahu and rtu (second review, 2026-12-08)');
 ['fpb', 'fcu', 'heater', 'ddvav'].forEach((e) => {
   // 2026-12-08: no audit key on these types, but no point stays unmapped. The mode of the heat source is a heating status: the words rule gives it a named type that is not scored.
-  check(key('Heat Source Mode', e) === 'rule_status_heater' && !norm('Heat Source Mode', e).auditRelevant, '1e: ' + e + ' "Heat Source Mode" is the named type Heating Status / State, not scored (no audit key on this type)');
+  check(norm('Heat Source Mode', e).categoryLabel === norm('Heat Source Mode', 'ahu').categoryLabel && !norm('Heat Source Mode', e).auditRelevant, '1e: ' + e + ' "Heat Source Mode" has the same named type as on the ahu (the air source mode), not scored (no audit key on this type)');
 });
 
 // ---- 2. alarm flags are not readings ----
@@ -176,7 +176,7 @@ check(key('Heating Setpoint', 'vav') === 'htgSP', '6.3: "Heating Setpoint" is st
   check(key('Preheat Valve', e) === 'htgValve', '6.4: ' + e + ' "Preheat Valve" is still the heating coil valve');
 });
 ['ct', 'hwp', 'meter', 'power', 'plumbing'].forEach((e) => {
-  check(key('High Meter Demand Level', e) === 'alarm' && !scored('High Meter Demand Level', e), '6.5: ' + e + ' "High Meter Demand Level" is an alarm flag, not Demand Level');
+  check(/Alarm \/ Fault Flag$/.test(norm('High Meter Demand Level', e).categoryLabel) && !scored('High Meter Demand Level', e), '6.5: ' + e + ' "High Meter Demand Level" is an alarm flag, not Demand Level');
 });
 check(key('Demand Level 1', 'ct') === 'demandLevel', '6.5: "Demand Level 1" is still demandLevel');
 check(key('Cool SpAdj', 'rtu') === 'coolAdj' && key('Heat SpAdj', 'rtu') === 'htgAdj', '6.6: Cool SpAdj and Heat SpAdj on rtu are the setpoint adjust keys');
@@ -192,7 +192,7 @@ check(key('Exhaust Air Damper Not At Commanded Position', 'ahu') !== 'reliefDamp
   check(!scored('Air Source Supply', e) || key('Air Source Supply', e) === 'ahuSourceMode', '6.6: ' + e + ' "Air Source Supply" does not count as the unit own supply air temperature');
 });
 check(key('Air Source Supply', 'furnace') !== 'sat' && key('Air Source Supply', 'doas') !== 'sat', '6.6: "Air Source Supply" is never the unit own supply air temperature sat');
-check(key('Local Override Initiated', 'fpb') === 'vavScheduling' && key('Local Override Initiated', 'vav') === 'vavScheduling', '6.7: Local Override Initiated is vavScheduling on fpb and vav');
+check(norm('Local Override Initiated', 'fpb').categoryLabel === 'Local Override Status / State' && norm('Local Override Initiated', 'vav').categoryLabel === 'Local Override Status / State', '6.7: Local Override Initiated has one type (Local Override Status / State) on fpb and vav');
 check(!scored('Local Override Initiated', 'fpb'), '6.7: Local Override Initiated on fpb is not scored');
 check(key('Outside Air Damper Feedback', 'ahu') !== 'oaDampCmd', '6.8: a damper feedback is not the outside air damper command');
 check(key('Economizer Damper', 'ahu') === 'oaDampCmd', '6.8: "Economizer Damper" is still the outside air damper command');

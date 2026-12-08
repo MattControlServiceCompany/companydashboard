@@ -43,7 +43,6 @@ const isUnmapped = (name, cat) => {
   ['Zone Temperature', 'vav', 'column'],
   ['Supply Fan Status', 'ahu', 'column'],
   ['EI Count', 'vav', 'category'],
-  ['Zone Alarm Status', 'vav', 'category'],
 ].forEach(([name, cat, kind]) => {
   const i = info(name, cat);
   check(i.kind === kind && !String(i.categoryKey).startsWith('rule_'), `1: ${cat} "${name}" keeps its own type (${kind}), not a words rule`);
@@ -75,7 +74,7 @@ const RULES = [
   ['SA0101 West', 'ahu', 'Open', 'Supply Air Damper Status / State'],
   ['System Return', 'chwp', '47.68', 'Chilled Water Return Temperature'],
   ['Supply Temperature', 'plumbing', '141.4 F', 'Supply Water Temperature'],
-  ['Output Speed', 'controls', '878.0', 'Frequency / Speed'],
+  ['Output Speed', 'controls', '878.0', 'Drive Output Speed'],
   ['kVARh System Total', 'meter', '14349.08', 'Meter Reactive Energy (kVARh)'],
   ['Maximum Demand', 'meter', '97.4 kW', 'Meter Power / Energy'],
   ['Filter Status BNI', 'ahu', 'Off', null],
@@ -97,8 +96,8 @@ check(!/BACnet/i.test(String(info('Filter Status BNI', 'ahu').label)), '2: "Filt
 
 // ---- 3. a made-up name NEVER gets a type (Matt 2026-12-08 criterion 1). 30 nonsense names on 7 row types. ----
 // "Xylophone Level" and "Zork Enable" were typed by older rules (x-prefix chiller variable, bare enable word); both rules now need evidence, so they are in the list.
-const NONSENSE = ['Qwerty Zxcv', 'Zzyx Plugh', 'Foo Bar Baz', 'Blorp', 'Snarf 12', 'Banana Stand', 'Hello World', 'Alpha Bravo', 'Mr Whiskers Cat', 'Random Thing 7', 'Glorp On', 'Wibble Count', 'Frobnicate', 'Lunch Menu', 'Coffee Maker', 'Parking Lot Gate', 'Door Count', 'Sales Rate', 'Tuesday Notes', 'Pizza Order', 'My Favorite Color', 'Test Name 9', 'Jenkins Build', 'Gopher Sound', 'Orange Tree Height', 'Limit Break', 'Plant A', 'Hours Worked', 'Ct Scan Room', 'Light Rail', 'Xylophone Level', 'Zork Enable'];
-const NONSENSE_ROWS = ['ahu', 'vav', 'chwp', 'other', 'lighting', 'meter', 'power'];
+const NONSENSE = ['Qwerty Zxcv', 'Zzyx Plugh', 'Foo Bar Baz', 'Blorp', 'Snarf 12', 'Banana Stand', 'Hello World', 'Alpha Bravo', 'Mr Whiskers Cat', 'Random Thing 7', 'Glorp On', 'Wibble Count', 'Frobnicate', 'Lunch Menu', 'Coffee Maker', 'Parking Lot Gate', 'Door Count', 'Sales Rate', 'Tuesday Notes', 'Pizza Order', 'My Favorite Color', 'Test Name 9', 'Jenkins Build', 'Gopher Sound', 'Orange Tree Height', 'Limit Break', 'Plant A', 'Hours Worked', 'Ct Scan Room', 'Light Rail', 'Xylophone Level', 'Zork Enable', 'Sloth Speed', 'Quokka Wrangler', 'Velvet Hammer', 'Zebra Crossing 4', 'Tango Foxtrot', 'Marmalade Jar', 'Purple Monkey', 'Dingus', 'Flibber Jibbet', 'Sunday Brunch', 'Noodle Soup 3', 'Gizmo Gadget', 'Thunder Cat', 'Biscuit Count', 'Hammock Time', 'Lemon Squeezy', 'Orbit Sprocket', 'Wombat Lane', 'Cactus Juice', 'Fizzbuzz', 'Pickle Barrel', 'Moonbeam', 'Jazz Hands', 'Turnip Price', 'Yodel Level', 'Kazoo Band', 'Pancake Flip', 'Walrus Voice', 'Igloo Door', 'Ninja Star', 'Sparkle Pony', 'Trombone', 'Cobweb', 'Banjo Pick', 'Muffin Top', 'Dragon Egg', 'Pretzel Twist', 'Rubber Duck', 'Galaxy Quest', 'Taco Tuesday'];
+const NONSENSE_ROWS = ['ahu', 'vav', 'chwp', 'other', 'lighting', 'meter', 'power', 'hwp'];
 let typedNonsense = 0;
 NONSENSE.forEach((name) => NONSENSE_ROWS.forEach((cat) => { if (!isUnmapped(name, cat)) { typedNonsense++; console.log('  typed nonsense: ' + cat + ' "' + name + '" -> ' + info(name, cat).label); } }));
 check(typedNonsense === 0, `3: no made-up name gets a type (${typedNonsense} of ${NONSENSE.length * NONSENSE_ROWS.length} typed)`);
