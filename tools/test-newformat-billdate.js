@@ -136,6 +136,60 @@ function main() {
     }
   }
 
+  // Two water meters on one page (SYNTHETIC reads). The bill usage is the SUM of the meters' usage, each meter
+  // keeps its own reads in _meterReads, and a read line OCR damaged (a comma read as a point) never makes a usage
+  // up from the damaged number (defect: 6,899,533 gallons for 22,600 + 39,290).
+  {
+    const twoMeter = (second) =>
+      makeSyntheticPage('3/1/2026', '4/1/2026', '4/5/2026', '4/20/2026', '4/19/2026').replace(
+        '1000 1100 100 WATER 45.67\n',
+        '6,848,600 6,871,200 22,600 WATER 20.00\n' + second + ' WATER 25.67\n',
+      );
+    const run = (second) => {
+      const out = rule.extract(twoMeter(second));
+      const list = Array.isArray(out) ? out : [out];
+      return list.find((b) => b && b.Commodity === 'Water');
+    };
+    const clean = run('6,837,650 6,876,940 39,290');
+    const okClean = clean && clean.WaterUsage === 61890 && clean._meterReads && clean._meterReads.length === 2 && clean._meterReads[1].usage === 39290 && clean._meterReads[1].start === 6837650;
+    if (!okClean) { failures++; console.error('FAIL: two clean water meters: expected usage 61890 with 2 meter reads, got ' + JSON.stringify(clean && [clean.WaterUsage, clean._meterReads])); }
+    else console.log('PASS: two water meters sum to 61890 and keep each meter reads');
+    const damaged = run('6.837650 6876940 39.29/');
+    if (damaged && damaged.WaterUsage > 100000) { failures++; console.error('FAIL: a damaged read line made a usage of ' + damaged.WaterUsage); }
+    else console.log('PASS: a damaged read line makes no usage up (' + (damaged && damaged.WaterUsage) + ')');
+  }
+
+  {
+    // Gas usage with a damaged printed cell: only the usage that the meter factor proves is stored; else a hold.
+    const gasPage = (usageCell) =>
+      makeSyntheticPage('3/1/2026', '4/1/2026', '4/5/2026', '4/20/2026', '4/19/2026')
+        .replace('1000 1100 100 WATER 45.67\n', '16385 17271 ' + usageCell + ' GAS 742.33\n')
+        .replace('Current Bill $45.67', 'Current Bill $742.33')
+        .replace('Total Amount Due $45.67\n', 'Total Amount Due $742.33\n');
+    const runGas = (usageCell) => {
+      const out = rule.extract(gasPage(usageCell));
+      const list = Array.isArray(out) ? out : [out];
+      return list.find((b) => b && b.Commodity === 'Gas');
+    };
+    const proved = runGas('901.01');
+    const reasons = (proved && proved._gateReasons) || [];
+    const okProved = proved && proved.NaturalGasTherms === 901.062 && !reasons.length;
+    if (!okProved) { failures++; console.error('FAIL: damaged gas cell 901.01 must give 901.062 by the 4-digit factor, got ' + JSON.stringify(proved && [proved.NaturalGasTherms, reasons])); }
+    else console.log('PASS: damaged gas cell gives the proved 901.062');
+    const held = runGas('901.40');
+    const hr = (held && held._gateReasons) || [];
+    const okHeld = held && held.NaturalGasTherms == null && hr.some((x) => /usage not proved by the meter reads/.test(x));
+    if (!okHeld) { failures++; console.error('FAIL: an unproved gas usage must be held, got ' + JSON.stringify(held && [held.NaturalGasTherms, hr])); }
+    else console.log('PASS: an unproved gas usage is held, never stored from charges');
+    // Derived case: no usage cell and no meter reads. The usage must not be made up from the charge.
+    const noReads = rule.extract(gasPage('').replace('16385 17271  GAS', 'GAS'));
+    const nrb = (Array.isArray(noReads) ? noReads : [noReads]).find((x) => x && x.Commodity === 'Gas');
+    const nrr = (nrb && nrb._gateReasons) || [];
+    const okDerived = nrb && !nrb.NaturalGasTherms && nrr.some((x) => /usage not read from the bill; derived value 901 from charges - confirm against the bill/.test(x));
+    if (!okDerived) { failures++; console.error('FAIL: a usage derived from the charge must be held with the derived value shown, got ' + JSON.stringify(nrb && [nrb.NaturalGasTherms, nrr])); }
+    else console.log('PASS: a usage derived from the charge is held, with the derived value shown');
+  }
+
   console.log('');
   if (failures > 0) {
     console.error(failures + ' failure(s) — energy-savings.js under test: ' + jsPath);

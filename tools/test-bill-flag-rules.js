@@ -709,5 +709,70 @@ console.log('=== 10. plain bill line ===');
   assert(Object.values(rules).every((r) => typeof r.rule === 'string' && r.rule.length > 10), 'every rule has its developer sentence');
 }
 
+// -- 11 plausibility holds (computeBillPlausibility): reads, decimals, fixed range, history; all side by side --
+console.log('=== 11. plausibility holds ===');
+{
+  const plaus = (bill, hist) => ctx.computeBillPlausibility(bill, hist || []);
+  const checks = (fl) => fl.map((f) => f.check);
+  // History: 12 monthly saved water bills, 40,000 gal, $0.01 a gal, a flat $4 stormwater, a 20 dollar customer charge.
+  const hist = [];
+  for (let m = 1; m <= 12; m++)
+    hist.push({ id: 'h' + m, commodity: 'Water', start: d(2025, m, 1), end: d(2025, m, 28), waterUsage: String(40000 + m * 100), waterCharge: String(400 + m), totalCost: String(404 + m), stormWaterCharge: '4.00', customerCharge: '20.00' });
+  const good = { Commodity: 'Water', BillingPeriodStart: '1/1/2026', BillingPeriodEnd: '1/28/2026', StartRead: 6848600, EndRead: 6871200, WaterUsage: 61890, WaterCharge: 574.66, TotalCurrentCharges: '578.62',
+    _meterReads: [{ start: 6848600, end: 6871200, usage: 22600 }, { start: 6837650, end: 6876940, usage: 39290 }] };
+  assert(plaus(good).length === 0, 'a correct two-meter bill is not flagged without history: ' + JSON.stringify(plaus(good)));
+  assert(plaus(good, hist.map((h) => ({ ...h, waterUsage: '60000', waterCharge: '560', totalCost: '565' }))).length === 0, 'a correct bill is not flagged against matching history');
+  // the real defect: usage 6,899,533.16235 for two meters of 22,600 and 39,290
+  const bug = { ...good, WaterUsage: 6899533.16235, _meterReads: [{ start: 6848600, end: 6871200, usage: 22600 }, { start: 6837650, end: 6876940, usage: 6876933.16235 }] };
+  const bf = plaus(bug);
+  assert(checks(bf).includes('reads') && checks(bf).includes('decimals') && checks(bf).includes('range'), 'the 6.9 million gallon bill fires reads, decimals and range with no history: ' + checks(bf));
+  assert(/Meter 2: usage 6,876,933.16235 gal does not equal end read 6,876,940 - start read 6,837,650 = 39,290 gal/.test(bf.find((f) => f.check === 'reads').text), 'the reads flag names the values: ' + bf[0].text);
+  assert(checks(plaus(bug, hist)).includes('history rate') && checks(plaus(bug, hist)).includes('history usage'), 'with history the rate and usage checks fire too');
+  const rateText = plaus(bug, hist).find((f) => f.check === 'history rate').text;
+  assert(/Rate \$0\.0000\d*\/gal; last 12 bills median \$0\.01\d*\/gal/.test(rateText), 'history rate text names both rates: ' + rateText);
+  // reads: one meter, usage not end - start; the bill sum
+  assert(checks(plaus({ ...good, _meterReads: undefined, StartRead: 100, EndRead: 1100, WaterUsage: 5000, WaterCharge: 50, TotalCurrentCharges: '50' })).includes('reads'), 'single meter usage != end - start fires reads');
+  assert(checks(plaus({ ...good, WaterUsage: 61000 })).join() === 'reads', 'bill usage != sum of its meters fires reads only');
+  assert(plaus({ ...good, _meterReads: undefined, StartRead: 100, EndRead: 1100, WaterUsage: 1000, WaterCharge: 12, TotalCurrentCharges: '12' }).length === 0, 'single meter with end - start = usage is clean');
+  assert(checks(plaus({ ...good, WaterUsage: 22600, _meterReads: [{ start: 6848600, end: 6871200, usage: 22600 }, { start: null, end: null, usage: 0 }] })).join() === 'reads', 'a second meter whose reads were not read fires reads');
+  assert(checks(plaus({ Commodity: 'Water', WaterUsage: 0, WaterCharge: 40, TotalCurrentCharges: '40' })).includes('reads'), 'a water charge with usage 0 and no reads fires reads');
+  assert(plaus({ Commodity: 'Water', StartRead: 1, EndRead: 1, WaterUsage: 0, WaterCharge: 27.56, TotalCurrentCharges: '27.56' }).length === 0, 'a real zero-usage meter (reads equal) is clean');
+  // decimals
+  assert(checks(plaus({ ...good, _meterReads: undefined, StartRead: 100, EndRead: 1100.5, WaterUsage: 1000.5, WaterCharge: 12, TotalCurrentCharges: '12' })).includes('decimals'), 'a water read with a decimal fires decimals');
+  assert(plaus({ Commodity: 'Gas', NaturalGasTherms: 901.01, GasCharge: 719, StartRead: 16385, EndRead: 17271, TotalCurrentCharges: '740' }).length === 0, 'gas therms with 2 decimals and read ratio 1.02 is clean');
+  assert(checks(plaus({ Commodity: 'Gas', NaturalGasTherms: 901.0123456, GasCharge: 719, TotalCurrentCharges: '740' })).includes('decimals'), 'gas therms with 7 decimals fires decimals');
+  assert(checks(plaus({ Commodity: 'Gas', NaturalGasTherms: 9010, GasCharge: 719, StartRead: 16385, EndRead: 17271, TotalCurrentCharges: '740' })).includes('reads'), 'gas therms 10x the read difference fires reads');
+  assert(checks(plaus({ Commodity: 'Electric', kWhConsumed: 5000, StartRead: 100, EndRead: 200, MeterMultiplier: 10, EnergyOnPeakCharge: 500, TotalCurrentCharges: '500' })).includes('reads'), 'electric kWh != (end - start) x multiplier fires reads');
+  assert(plaus({ Commodity: 'Electric', kWhConsumed: 1000, StartRead: 100, EndRead: 200, MeterMultiplier: 10, EnergyOnPeakCharge: 100, TotalCurrentCharges: '100' }).length === 0, 'electric with the multiplier proven is clean');
+  // fixed range, always: water $/gal, sewer, gas, electric, stormwater
+  assert(checks(plaus({ Commodity: 'Water', WaterUsage: 1000, WaterCharge: 0.05, TotalCurrentCharges: '0.05' })).includes('range'), 'water rate far under the sane range fires range');
+  assert(checks(plaus({ Commodity: 'Sewer', SewerUsage: 10, SewerCharge: 900, TotalCurrentCharges: '900' })).includes('range'), 'sewer rate far over the sane range fires range');
+  assert(checks(plaus({ Commodity: 'Gas', NaturalGasTherms: 100, GasCharge: 5000, TotalCurrentCharges: '5000' })).includes('range'), 'gas rate over the sane range fires range');
+  assert(checks(plaus({ Commodity: 'Electric', kWhConsumed: 100, EnergyOnPeakCharge: 3000, TotalCurrentCharges: '3000' })).includes('range'), 'electric rate over the sane range fires range');
+  assert(checks(plaus({ Commodity: 'Stormwater', StormWaterCharge: 400, TotalCurrentCharges: '400' })).includes('range'), 'a 400 dollar stormwater fee fires range');
+  assert(plaus({ Commodity: 'Stormwater', StormWaterCharge: 4, TotalCurrentCharges: '4' }).length === 0, 'a 4 dollar stormwater fee is clean');
+  // history checks, each alone
+  const histWith = (over) => hist.map((h) => ({ ...h, ...over }));
+  const hb = { Commodity: 'Water', BillingPeriodStart: '6/1/2026', BillingPeriodEnd: '6/28/2026', WaterUsage: 40600, WaterCharge: 410, TotalCurrentCharges: '414' };
+  assert(plaus(hb, hist).length === 0, 'a bill like its history is clean: ' + JSON.stringify(plaus(hb, hist)));
+  assert(checks(plaus({ ...hb, WaterCharge: 41, TotalCurrentCharges: '45' }, hist)).includes('history rate'), 'rate 10x under history fires history rate');
+  assert(checks(plaus({ ...hb, WaterUsage: 406000, WaterCharge: 4100, TotalCurrentCharges: '4104' }, hist)).includes('history usage'), 'usage 10x over history fires history usage');
+  assert(checks(plaus({ ...hb, WaterUsage: 4060, WaterCharge: 41, TotalCurrentCharges: '45' }, hist)).includes('history usage'), 'usage 10x under history fires history usage');
+  assert(checks(plaus({ ...hb, TotalCurrentCharges: '1500' }, hist)).includes('history total'), 'a total over 3x history fires history total');
+  assert(checks(plaus({ ...hb, TotalCurrentCharges: '100' }, hist)).includes('history total'), 'a total under 1/3 of history fires history total');
+  assert(checks(plaus({ ...hb, StormWaterCharge: 9 }, hist)).includes('history fixed charge'), 'a fixed charge that changes by more than 50% fires history fixed charge');
+  assert(!checks(plaus({ ...hb, StormWaterCharge: 5 }, hist)).includes('history fixed charge'), 'a fixed charge that changes by 25% is clean');
+  assert(plaus({ Commodity: 'Stormwater', BillingPeriodStart: '6/1/2026', BillingPeriodEnd: '6/28/2026', StormWaterCharge: 4, TotalCurrentCharges: '4' }, hist.map((h) => ({ ...h, commodity: 'Stormwater', totalCost: '4.00', waterCharge: '', waterUsage: '' }))).length === 0, 'a stormwater fee equal to its history is clean');
+  assert(checks(plaus({ Commodity: 'Stormwater', BillingPeriodStart: '6/1/2026', BillingPeriodEnd: '6/28/2026', StormWaterCharge: 9, TotalCurrentCharges: '9' }, hist.map((h) => ({ ...h, commodity: 'Stormwater', totalCost: '4.00', waterCharge: '', waterUsage: '' })))).includes('history fixed charge'), 'a stormwater fee that more than doubles fires history fixed charge');
+  assert(plaus({ ...hb, WaterCharge: 41, TotalCurrentCharges: '45' }, hist.slice(0, 2)).filter((f) => /history/.test(f.check)).length === 0, 'fewer than 3 saved bills: no history check');
+  // a flat charge repeated to the cent is not tested by rate
+  const flat = hist.map((h) => ({ ...h, waterCharge: '700', totalCost: '700' }));
+  assert(!checks(plaus({ ...hb, WaterUsage: 15000, WaterCharge: 700, TotalCurrentCharges: '700' }, flat)).includes('history rate'), 'a flat charge repeated on 3+ saved bills skips the rate check');
+  // same calendar month is used for usage when it exists
+  const season = [];
+  for (const y of [2024, 2025]) for (let m = 1; m <= 12; m++) season.push({ id: 's' + y + m, commodity: 'Gas', start: d(y, m, 1), end: d(y, m, 28), therms: String(SHAPE[m - 1] * 10), gasCharge: String(SHAPE[m - 1] * 10), totalCost: String(SHAPE[m - 1] * 10 + 23.33) });
+  assert(plaus({ Commodity: 'Gas', BillingPeriodStart: '7/1/2026', BillingPeriodEnd: '7/28/2026', NaturalGasTherms: 250, GasCharge: 250, TotalCurrentCharges: '273.33' }, season).length === 0, 'a July gas bill is judged against July, not the yearly median');
+}
+
 console.log('test-bill-flag-rules: ' + passed + ' passed, ' + failed + ' failed');
 process.exit(failed ? 1 : 0);

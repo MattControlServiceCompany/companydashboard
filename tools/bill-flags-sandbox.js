@@ -66,6 +66,8 @@ function makeContext() {
     ctx,
   );
   vm.runInContext(read('computations/rates.js'), ctx);
+  // toIsoDate (used by the same-month rule for an extracted bill's M/D/YYYY dates) calls extractedDateToISO.
+  vm.runInContext(read('computations/bill-repair.js'), ctx);
   return addBillFlagEngine(ctx);
 }
 module.exports = { makeContext, addBillFlagEngine, fnSource, constSource, REPO };

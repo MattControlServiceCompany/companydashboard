@@ -608,7 +608,7 @@ function _historyBillIsSameSite(extracted, histBill) {
 const _histBillMeter = new WeakMap();
 function _tagHistoryMeterBills(meter) {
   if (!meter || !meter.id) return;
-  const rec = { id: meter.id, meter: meter.meter, maddr: meter.maddr };
+  const rec = { id: meter.id, meter: meter.meter, maddr: meter.maddr, commodity: meter.commodity };
   for (const b of meter.bills || []) if (b && typeof b === 'object') _histBillMeter.set(b, rec);
 }
 // ONE rule for "which stored meter is this extracted bill": the same meter number when both sides
@@ -664,6 +664,33 @@ function _filterHistoryBySite(extracted, bills) {
 function _historyForBill(bill, historicalCache) {
   const key = ((bill && bill.AccountNumber) || '').replace(/[\s\-]/g, '').toLowerCase();
   return _filterHistoryBySite(bill, (historicalCache && historicalCache[key]) || []);
+}
+// The ONE builder of the saved-bill history map { normalized account number -> saved bills } (customer-deduplicated
+// walk, every bill tagged with its stored meter). _postExtractionVerify and the plausibility hold both read it.
+function _buildBillHistoryCache() {
+  const cache = {};
+  forEachCustomerBuilding(typeof projects !== 'undefined' ? projects : [], (bldg) => {
+    for (const m of bldg.meters || []) {
+      const acct = (m.account || '').replace(/[\s\-]/g, '').toLowerCase();
+      if (!acct) continue;
+      if (!cache[acct]) cache[acct] = [];
+      _tagHistoryMeterBills(m);
+      for (const b of m.bills || []) cache[acct].push(b);
+    }
+  });
+  return cache;
+}
+// The saved bills a new bill is checked against by computeBillPlausibility: same account, same commodity, same site.
+function _plausibilityHistory(bill, historicalCache) {
+  const key = ((bill && bill.AccountNumber) || '').replace(/[\s\-]/g, '').toLowerCase();
+  const comm = String((bill && bill.Commodity) || '').toLowerCase();
+  const sameComm = ((historicalCache && historicalCache[key]) || []).filter((b) => {
+    // The stored meter's commodity decides (a row can lack its own commodity field).
+    const rec = _histBillMeter.get(b);
+    const bc = String((rec && rec.commodity) || b.commodity || b.Commodity || '').toLowerCase();
+    return !comm || !bc || comm === bc;
+  });
+  return _filterHistoryBySite(bill, sameComm);
 }
 
 // Statistical outlier detection — compare against historical bills for same account/meter
@@ -1219,6 +1246,7 @@ function _billPeriodLabel(b) {
 // called identically from both the queue and single-file paths.
 function _applyExtractionGates(bills, gateA, gateB, gateWRE) {
   if (!bills) return;
+  const _plausCache = _buildBillHistoryCache();
   for (const b of bills) {
     // Additive, not replacing (18b33d9f round 2, also-address: fail-open fix) —
     // if _postExtractionVerify's catch block already stamped a
@@ -1255,6 +1283,12 @@ function _applyExtractionGates(bills, gateA, gateB, gateWRE) {
     // The seasonal on-peak / off-peak lines must add up to kWh used (one function: touHoldOf).
     const touHold = touHoldOf(b, _chargeBasisTotal(b));
     if (touHold) _pushGateReason(b, touHold, ['OnPeakKWh', 'OffPeakKWh']);
+    // Plausibility (computeBillPlausibility, computations/bill-flags.js): reads, decimals, fixed sane range and
+    // history checks run side by side; any one holds the bill with what it found. A held bill is not saved silently.
+    if (typeof computeBillPlausibility === 'function' && !b._manualReview) {
+      b._plausibility = computeBillPlausibility(b, _plausibilityHistory(b, _plausCache));
+      for (const pf of b._plausibility) _pushGateReason(b, 'Check (' + pf.check + '): ' + pf.text, pf.field ? [pf.field] : null);
+    }
     const gc = b._correction_pending_TotalCurrentCharges;
     if (gc) {
       // REVIEW FIX (18b33d9f round 3, BLOCKING 1): gc is set ONLY when the
@@ -2623,19 +2657,7 @@ async function _postExtractionVerify(bills, utilityName, rawText) {
 
     // Build account-number → historical bills map ONCE before the loop.
     // Replaces per-bill O(n) walk with a single O(stored) pass + O(1) lookups.
-    const _historicalCache = {};
-    (function _buildHistoricalCache() {
-      // BLOCKER C fix: customer-deduplicated walk — see getHistorical() above.
-      forEachCustomerBuilding(typeof projects !== 'undefined' ? projects : [], (bldg) => {
-        for (const m of bldg.meters || []) {
-          const acct = (m.account || '').replace(/[\s\-]/g, '').toLowerCase();
-          if (!acct) continue;
-          if (!_historicalCache[acct]) _historicalCache[acct] = [];
-          _tagHistoryMeterBills(m);
-          for (const b of m.bills || []) _historicalCache[acct].push(b);
-        }
-      });
-    })();
+    const _historicalCache = _buildBillHistoryCache();
 
     const YIELD_EVERY = 10; // yield to event loop every N bills so cancel events and UI updates can process
     for (let i = 0; i < bills.length; i++) {
