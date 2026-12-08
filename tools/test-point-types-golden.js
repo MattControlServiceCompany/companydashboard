@@ -20,6 +20,7 @@ const sandbox = {
   showToast() {},
 };
 vm.createContext(sandbox);
+vm.runInContext(fs.readFileSync(path.join(REPO, 'app/data/point-types-agreed.js'), 'utf8'), sandbox, { filename: 'app/data/point-types-agreed.js' });
 vm.runInContext(fs.readFileSync(path.join(REPO, 'app/equipment-matrix.js'), 'utf8'), sandbox, { filename: 'app/equipment-matrix.js' });
 const info = vm.runInContext('emPointPanelInfo', sandbox);
 const golden = require('./point-types-golden-data.js');
@@ -54,8 +55,49 @@ review.forEach((row) => {
     if (row.keep) reviewKept++;
   }
 });
+// Third list (round 6): the AGREED TABLE (app/data/point-types-agreed.js: one label per reviewed (row, name, value class) pair, keys are hashes, no names).
+// Structure: every value indexes a label; a name that is not in the table is flagged notReviewed.
+// Content: when AGREED_PAIRS_FILE points to the temp names file (a JSON map "row|name|class" -> label that the build script writes and that is never committed),
+// emPointPanelInfo must give exactly that label for every pair and must not flag it notReviewed; the hash must have 0 collisions over those pairs.
+const agreed = require(path.join(REPO, 'app/data/point-types-agreed.js'));
+const base = vm.runInContext('emPointPanelInfoBase', sandbox);
+const pairKey = vm.runInContext('emPairKey', sandbox);
+const pairHash = vm.runInContext('emPairHash', sandbox);
+const sampleOf = { empty: undefined, numeric: '1.0', state: 'Normal' };
+const liveFailures = [];
+let livePassed = 0;
+let ruleAgree = 0;
+let pairCount = 0;
+Object.keys(agreed.rows).forEach((hash) => {
+  if (!(agreed.rows[hash] >= 0 && agreed.rows[hash] < agreed.labels.length)) liveFailures.push('table value out of range for ' + hash);
+  if (/[|\s]/.test(hash)) liveFailures.push('the table must hold hashes only, no names: ' + hash);
+});
+if (process.env.AGREED_PAIRS_FILE) {
+  const pairs = JSON.parse(fs.readFileSync(process.env.AGREED_PAIRS_FILE, 'utf8'));
+  const hashes = {};
+  Object.keys(pairs).forEach((key) => {
+    pairCount++;
+    const [cat, name, valueClass] = key.split('|');
+    const want = pairs[key];
+    const hash = pairHash(pairKey(cat, name, undefined, valueClass));
+    if (hashes[hash] && hashes[hash] !== key) liveFailures.push('hash collision ' + hash);
+    hashes[hash] = key;
+    const got = info(name, cat, sampleOf[valueClass]);
+    if (got.label !== want || got.isOther) liveFailures.push(`agreed ${key}: got "${got.label}", wants "${want}"`);
+    else if (got.notReviewed) liveFailures.push(`agreed ${key}: a listed pair must not be flagged notReviewed`);
+    else livePassed++;
+    const ruleOnly = base(name, cat, sampleOf[valueClass]);
+    if (!ruleOnly.isOther && ruleOnly.label === want) ruleAgree++;
+  });
+} else {
+  console.log('note: AGREED_PAIRS_FILE not set; the content check of the agreed table was skipped');
+}
+const unseen = info('Zzz Unlisted Test Point 9', 'ahu', '1.0');
+if (!unseen.notReviewed) liveFailures.push('a pair that is not in the table must be flagged notReviewed');
+liveFailures.forEach((f) => console.log('FAIL ' + f));
 failures.forEach((f) => console.log('FAIL ' + f));
 reviewFailures.forEach((f) => console.log('FAIL ' + f));
 console.log(`${passed} passed, ${failures.length} failed of ${golden.length} reviewed pairs`);
 console.log(`${reviewPassed} passed, ${reviewFailures.length} failed of ${review.length} review2 verdicts (${reviewKept} of them are kept types the reviewer disputed; the reason is in tools/point-types-review-golden.js)`);
-process.exit(failures.length || reviewFailures.length ? 1 : 0);
+console.log(`${livePassed} passed, ${liveFailures.length} failed of ${pairCount} agreed-table pairs (the word rules alone give the same label for ${ruleAgree}; informational)`);
+process.exit(failures.length || reviewFailures.length || liveFailures.length ? 1 : 0);
