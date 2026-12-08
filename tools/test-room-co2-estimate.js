@@ -60,6 +60,7 @@ function make(useByName, eqList) {
   vm.runInContext(ecm.slice(ecm.indexOf('function pumpVfdEnergySaved'), ecm.indexOf('const ECM_TEMPLATES')), sb);
   const em = read('app/equipment-matrix.js');
   vm.runInContext(em.slice(em.indexOf('var EM_SPACE_TYPE_ZONE_TERMINAL_CATS'), em.indexOf('/* _emSpaceTypeConfigFlagOverrides')), sb);
+  vm.runInContext(read('lib/calc-trace.js'), sb);
   vm.runInContext(read('computations/measure-savings.js'), sb); // the Service Proposal measure formulas _pricingOptionSavingsEstimate calls (Matt 2026-11-23 8c5bfd4a)
   loadSavingsOwners(sb, vm, ROOT);
   vm.runInContext(read('app/pricing-estimator.js'), sb);

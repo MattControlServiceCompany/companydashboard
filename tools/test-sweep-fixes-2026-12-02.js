@@ -138,6 +138,7 @@ const reload = () => vm.runInContext("utilityData['" + CID + "'] = sget('en_util
   const es = read('app/energy-savings.js');
   const sbx = { _escHtml: (s) => String(s), psRound100: (v) => Math.round(v / 100) * 100, PS_OPTIONS: ['compliance', 'recommended', 'fullScope'] };
   vm.createContext(sbx);
+  vm.runInContext(read('lib/calc-trace.js'), sbx);
   const opt = { complete: true, members: [], buildings: [], total: { price: 0, kwh: { likely: 0 }, therms: { likely: 0 }, usd: { likely: 0 }, years: { likely: null } }, display: { likely: 0, years: null } };
   const mk = (complete) => ({
     derived: {

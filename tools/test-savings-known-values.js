@@ -100,7 +100,7 @@ const loadOwners = fs.existsSync(path.join(__dirname, 'savings-sandbox.js')) ? r
   vm.createContext(sb);
   vm.runInContext(read('lib/formatting.js'), sb);
   vm.runInContext(read('computations/cost-lines.js'), sb);
-  ['computations/physics.js', 'computations/fan-savings.js', 'app/ecm-calculators.js', 'computations/measure-savings.js'].forEach((f) => vm.runInContext(read(f), sb));
+  ['lib/calc-trace.js', 'computations/physics.js', 'computations/fan-savings.js', 'app/ecm-calculators.js', 'computations/measure-savings.js'].forEach((f) => vm.runInContext(read(f), sb));
   sb.fanBuildingUnitModels = () => [fanUnit(5), fanUnit(3)];
   loadOwners(sb, vm, ROOT);
   vm.runInContext(read('app/pricing-estimator.js'), sb);

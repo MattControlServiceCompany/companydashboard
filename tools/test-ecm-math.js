@@ -59,6 +59,7 @@ vm.runInContext(cut('app/calculators.js', 'function hvlBasisLabel', '// One line
 vm.runInContext(cut('app/calculators.js', 'function solarMonthlyProduction', 'function solarAddAsMeasure'), sb);
 vm.runInContext(fs.readFileSync(path.join(root, 'computations/end-use.js'), 'utf8'), sb);
 vm.runInContext(src, sb);
+vm.runInContext(fs.readFileSync(path.join(root, 'lib/calc-trace.js'), 'utf8'), sb);
 vm.runInContext(fs.readFileSync(path.join(root, 'computations/measure-savings.js'), 'utf8'), sb); // msSatResetCoolingDefault: the cooling part of vav_reheat
 const T = sb.ECM_TEMPLATES;
 // Rate inputs have no default (blank until Utility Data fills them); the test supplies a manual value.

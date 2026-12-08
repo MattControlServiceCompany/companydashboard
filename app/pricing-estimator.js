@@ -672,16 +672,28 @@ function _pricingTopSavingsHTML(projId) {
       return _pricingOptionSavingsEstimate(projId, r, est, _pricingComputeFilteredTotals(a, r, est, projId));
     };
     var none = 'no estimate yet';
+    // The savings line opens the formula trace of the option (lib/calc-trace.js, svOptionTrace); a line with no estimate is plain text.
+    var traced = function (est, line, optionTier, label) {
+      var plain = _escHtml(line);
+      if (!est || !est.display || !(est.display.likely > 0)) return plain;
+      var key = 'opt:' + projId + ':' + optionTier;
+      calcTraceRegister(key, function () {
+        return svOptionTrace(_pricingOptionTraceInput(est), label);
+      });
+      return calcTraceLink(plain, key);
+    };
     if (tier === 'both') {
       var rec = _pricingRowCache[projId + '_rec'];
       var recAll = _pricingRowCache[projId + '_recall'];
+      var recEst = rec && recAll ? estOf(rec, recAll) : null;
       text =
-        '<strong>Recommended:</strong> ' + _escHtml(rec && recAll ? _pricingOptionTopLineText(estOf(rec, recAll), 'recommended') || none : none) +
+        '<strong>Recommended:</strong> ' + (recEst ? traced(recEst, _pricingOptionTopLineText(recEst, 'recommended') || none, 'recommended', 'Recommended') : _escHtml(none)) +
         ' <span style="color:var(--text3)">|</span> <strong>Compliance:</strong> ' + _escHtml(_pricingOptionTopLineText(null, 'compliance'));
     } else if (tier === 'compliance') {
       text = _escHtml(_pricingOptionTopLineText(null, 'compliance'));
     } else {
-      text = _escHtml(_pricingOptionTopLineText(estOf(rows, all), tier) || 'No savings estimate yet.');
+      var oneEst = estOf(rows, all);
+      text = traced(oneEst, _pricingOptionTopLineText(oneEst, tier) || 'No savings estimate yet.', tier, tier === 'full-scope' ? 'Full Scope' : 'Recommended');
     }
   }
   return (
@@ -4908,7 +4920,9 @@ function _pricingLineSavingsText(est, rows) {
 }
 // One item of _pricingOptionSavingsEstimate(...).items as the table shows it (the Cost Estimate tab; the Service Proposal prints _pricingLineSavingsText).
 // Returns { savings, years, title }: cell HTML, and a dash when the item has no energy claim or no formula result.
-function _pricingItemSavingsCellsHTML(it) {
+// projId (optional): the savings and the payback open the formula trace of the item (lib/calc-trace.js; the trace is svMeasureTrace of app/energy-savings.js,
+// the one the Energy Savings tab shows for the same measure).
+function _pricingItemSavingsCellsHTML(it, projId) {
   var dash = '<span style="color:var(--text3)">—</span>';
   if (!it) return { savings: dash, years: dash, title: '' };
   if (!it.hasData) return { savings: dash, years: dash, title: it.reason ? it.reason : '' };
@@ -4916,11 +4930,59 @@ function _pricingItemSavingsCellsHTML(it) {
     return '$' + Math.round(v).toLocaleString('en-US');
   };
   var yt = _pricingEstimateYearsText(it.years);
-  return {
-    savings: usd(_pricingEstimateRound100(it.usd.likely)),
-    years: yt === null ? dash : _escHtml(yt),
-    title: it.reason ? it.reason : '',
-  };
+  var savings = usd(_pricingEstimateRound100(it.usd.likely));
+  var years = yt === null ? dash : _escHtml(yt);
+  if (projId) {
+    var key = 'item:' + projId + ':' + it.rowIds[0];
+    var m = it.ms ? it : Object.assign({}, it, { co2: true }); // an item without a formula estimate is a room CO2 line
+    calcTraceRegister(key, function () {
+      return svMeasureTrace(m, typeof PRICING_ZONE_CO2_ESTIMATE !== 'undefined' ? PRICING_ZONE_CO2_ESTIMATE : null, projId);
+    });
+    savings = calcTraceLink(savings, key);
+    if (yt !== null) {
+      calcTraceRegister(key + ':payback', function () {
+        return _pricingItemCostTrace(it, m, projId);
+      });
+      years = calcTraceLink(years, key + ':payback');
+    }
+  }
+  return { savings: savings, years: years, title: it.reason ? it.reason : '' };
+}
+// The trace of the payback cell of one item: the payback block first (cost, savings per year, cost / savings, the rounding of the cell), then the trace of the
+// savings. Every value is read from the item: price and years from _pricingOptionSavingsEstimate (simplePayback), usd from psDollars; the text of the cell
+// from _pricingEstimateYearsText. Nothing is calculated here.
+function _pricingItemCostTrace(it, m, projId) {
+  var trace = svMeasureTrace(m, typeof PRICING_ZONE_CO2_ESTIMATE !== 'undefined' ? PRICING_ZONE_CO2_ESTIMATE : null, projId);
+  var yt = _pricingEstimateYearsText(it.years);
+  trace.lead = [
+    { kind: 'heading', text: 'Payback of this item' },
+    {
+      kind: 'table',
+      headers: ['Value', 'Amount', 'Basis'],
+      rows: [
+        ['Item cost', _svUsdCents(it.price), 'the price of the item in the Cost Estimate'],
+        ['Estimated savings per year', _svUsdCents(it.usd.likely), 'from the savings trace below'],
+        ['Simple payback = cost / yearly savings', _svUsdCents(it.price) + ' / ' + _svUsdCents(it.usd.likely) + ' = <b>' + _svNum(it.years, 4) + ' years</b>', 'shown in the cell as <b>' + _escHtml(yt) + '</b> (' + (it.years < 1 ? 'under one year shows as &lt;1' : 'whole years, at least 1') + '). No incentive is taken off.'],
+      ],
+      right: [1],
+    },
+  ];
+  return trace;
+}
+// The option result as svOptionTrace reads it: the estimate of _pricingOptionSavingsEstimate plus its members (the items with an energy claim and data, and
+// the room CO2 lines), the same list _pricingDerivedMeasures builds for the Energy Savings tab.
+function _pricingOptionTraceInput(est) {
+  var members = (est.items || []).filter(function (it) {
+    return it.claimed && it.hasData;
+  });
+  (est.co2 || []).forEach(function (c) {
+    members.push({ co2: true, key: 'vav_dcv', building: c.building, label: _pricingZoneCo2Label(c.rooms), kwh: c.kwh, therms: c.therms, usd: c.usd });
+  });
+  return Object.assign({}, est, { members: members });
+}
+// The label of the room CO2 line of a building (the derived measure list and the option trace print this one text).
+function _pricingZoneCo2Label(rooms) {
+  return 'Zone CO2 sensors: occupancy-based ventilation (' + rooms + ' room' + (rooms === 1 ? '' : 's') + ')';
 }
 
 // The item a merged row (hardware row + sequence row) of the Cost Estimate table shows. A sequence that claims several hardware rows is merged once per
@@ -10413,7 +10475,7 @@ initCostEstimateTab = function initCostEstimateTab(projId) {
   });
   var _mergedItemShownOn = {}; // item first row id -> the hardware row of the merged row that shows it (one draw)
   function _itemSavingsTds(it) {
-    var c = _pricingItemSavingsCellsHTML(it);
+    var c = _pricingItemSavingsCellsHTML(it, projId);
     var t = c.title ? ' title="' + _escHtml(c.title) + '"' : '';
     return ['<span' + t + '>' + c.savings + '</span>', '<span' + t + '>' + c.years + '</span>'];
   }
@@ -12252,7 +12314,7 @@ function _pricingDerivedMeasures(projId) {
       var cid = 'proposal:vav_dcv|' + c.building + '|zone-co2|' + opt;
       measures.push({
         id: cid, source: 'proposal:vav_dcv', key: 'vav_dcv', co2: true, building: c.building,
-        label: 'Zone CO2 sensors: occupancy-based ventilation (' + c.rooms + ' room' + (c.rooms === 1 ? '' : 's') + ')', qty: c.rooms, claimed: true,
+        label: _pricingZoneCo2Label(c.rooms), qty: c.rooms, claimed: true,
         exempt: false, hasData: c.hasData, kwh: c.kwh || { low: 0, likely: 0, high: 0 }, therms: c.therms || { low: 0, likely: 0, high: 0 },
         usd: c.usd || { low: 0, likely: 0, high: 0 }, bldOk: true, useLabel: c.useLabel, options: (function () { var o = {}; o[opt] = true; return o; })(), prices: {},
       });
@@ -12274,7 +12336,7 @@ function _pricingDerivedMeasures(projId) {
       prices[key] = b.price;
       measures.push({
         id: 'proposal:vav_dcv|' + b.building + '|zone-co2|' + key, source: 'proposal:vav_dcv', key: 'vav_dcv', co2: true, building: b.building,
-        label: 'Zone CO2 sensors: occupancy-based ventilation (' + b.rooms + ' room' + (b.rooms === 1 ? '' : 's') + ')', qty: b.rooms, claimed: true,
+        label: _pricingZoneCo2Label(b.rooms), qty: b.rooms, claimed: true,
         exempt: false, hasData: !!b.usd, kwh: b.kwh || { low: 0, likely: 0, high: 0 }, therms: b.therms || { low: 0, likely: 0, high: 0 },
         usd: b.usd || { low: 0, likely: 0, high: 0 }, bldOk: true, useLabel: b.year || null, options: flags, prices: prices, optionalTier: t,
       });
