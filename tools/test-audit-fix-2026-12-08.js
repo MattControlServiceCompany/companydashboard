@@ -42,6 +42,6 @@ ok(!/instead of holding one fixed setting at all times|at fixed full speed at al
 ok(!/Outside ASHRAE 36 Sequences/.test(src), 'M-12: the status chip does not name ASHRAE 36');
 ok(/var _judgedZone = z\.judged !== false;[\s\S]{0,400}_judgedZone && z\.recommended\.unoccHeat/.test(src), 'M-05: the unoccupied standard averages the judged zones, the zones of its reason (_a36UnoccBasisOf)');
 ok(!/'Equipment Units Audited'|'Equipment units audited'/.test(src) && /'Units Audited'/.test(src), 'finding 1: the unit count is labeled Units (equipment and lighting)');
-ok(/The Equipment Matrix lists /.test(src) && /pointInventory\.totalAll > _inv/.test(src), 'finding 2: the Scope text states the Matrix total and the points not counted');
+ok(/The point lists from the building automation systems hold /.test(src) && !/The Equipment Matrix lists /.test(src) && /pointInventory\.totalAll > _inv/.test(src), 'finding 2: the Scope text states the point-list total and the points not counted, without an internal name');
 console.log(fails ? fails + ' FAILED' : 'ALL PASSED');
 process.exit(fails ? 1 : 0);
