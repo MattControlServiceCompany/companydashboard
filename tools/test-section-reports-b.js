@@ -65,7 +65,8 @@ async function main() {
       const onlyHist = rr.paths.length > 0 && rr.paths.every((p) => /^en_report_history /.test(p));
       check(onlyHist, 'ONE EDIT ' + label + ' Save: only en_report_history changed (' + rr.paths.length + ' path(s))');
       const e = after[0];
-      check(after.length === Math.min(3, before.length + 1) && e && e.projectId === String(pid) && e.projectName === 'Synth District A' && e.type === (wantType == null ? kind : wantType) && e.html.length > 200 && e.savedAt && Math.abs(Date.now() - Date.parse(e.savedAt)) < 120000,
+      const projCount = (list) => list.filter((x) => x.projectId === String(pid)).length;
+      check(projCount(after) === Math.min(3, projCount(before) + 1) && after.length - projCount(after) === before.length - projCount(before) && e && e.projectId === String(pid) && e.projectName === 'Synth District A' && e.type === (wantType == null ? kind : wantType) && e.html.length > 200 && e.savedAt && Math.abs(Date.now() - Date.parse(e.savedAt)) < 120000,
         'stored entry (' + label + '): project, name, type "' + kind + '", html ' + (e ? e.html.length : 0) + ' chars, savedAt now; list holds ' + after.length);
       check(before.filter((x) => after.some((y) => y.id === x.id)).every((x) => JSON.stringify(after.find((y) => y.id === x.id)) === JSON.stringify(x)), 'UNDO SCOPE Save (' + label + '): every earlier entry still in the list is byte-equal');
       saved[kind] = { id: e.id, screen, pages: (e.html.match(/class="rpt-page/g) || []).length };
@@ -219,7 +220,7 @@ async function main() {
     const uaE = await saveNow('utilityAudit', 'Utility Audit', '');
     note('Utility Audit entry: type ' + JSON.stringify(uaE.type) + ', period ' + JSON.stringify(uaE.period) + ', nameData ' + JSON.stringify(uaE.nameData));
     const hU = await hist();
-    check(hU.length === 3 && hU[0].nameData && hU[0].nameData._utilityAudit === true, 'saved Utility Audit entry carries its report-type flag (_utilityAudit) so the file name and exports follow the same branch');
+    check(hU[0].nameData && hU[0].nameData._utilityAudit === true, 'saved Utility Audit entry carries its report-type flag (_utilityAudit) so the file name and exports follow the same branch');
     await closeOverlay();
     // its History row must have a name
     await R.openMeetings(pid);
@@ -232,12 +233,22 @@ async function main() {
     // ======================================================================= the 3-report cap
     console.log('[S13-B] Cap and Meetings > Reports');
     const beforeCap = await hist();
+    const otherBefore = beforeCap.filter((x) => x.projectId !== String(pid));
+    check(otherBefore.length === 1, 'before the cap test: the other project has ' + otherBefore.length + ' saved report');
     r = await makeA36('audit');
-    const e4 = await saveNow('audit', 'Audit Report (4th save)');
+    await saveNow('audit', 'Audit Report (3rd of this project)');
+    await closeOverlay();
+    const h3 = await hist();
+    check(h3.filter((x) => x.projectId === String(pid)).length === 3 && h3.length === 4, 'this project holds 3 saved reports, the other project 1 (' + h3.length + ' in all: no report is dropped yet)');
+    r = await makeA36('audit');
+    const e4 = await saveNow('audit', 'Audit Report (4th of this project)');
     const hCap = await hist();
-    check(hCap.length === 3 && hCap[0].id === e4.id && hCap.every((x, i, a) => !i || Date.parse(a[i - 1].savedAt) >= Date.parse(x.savedAt)), 'cap: the list holds 3 entries, newest first (' + hCap.map((x) => x.type).join(', ') + ')');
-    const dropped = beforeCap.filter((x) => !hCap.some((y) => y.id === x.id));
-    note('the 4th save dropped ' + dropped.length + ' entry(ies): ' + dropped.map((x) => 'project ' + (String(x.projectId) === String(pid) ? 'this' : 'OTHER') + ' ' + x.type).join(', ') + ' (the cap of 3 counts every project together; the oldest report goes, whichever project it belongs to)');
+    const mine = hCap.filter((x) => x.projectId === String(pid));
+    check(mine.length === 3 && mine[0].id === e4.id && mine.every((x, i, a) => !i || Date.parse(a[i - 1].savedAt) >= Date.parse(x.savedAt)), 'cap per project: the 4th save keeps this project newest 3, newest first (' + mine.map((x) => x.type).join(', ') + ')');
+    const droppedMine = h3.filter((x) => x.projectId === String(pid) && !hCap.some((y) => y.id === x.id));
+    check(droppedMine.length === 1 && droppedMine[0].id === h3.filter((x) => x.projectId === String(pid)).slice(-1)[0].id, 'the entry that went is the oldest of this project (' + droppedMine.map((x) => x.type).join(', ') + ')');
+    const otherAfter = hCap.filter((x) => x.projectId !== String(pid));
+    check(otherAfter.length === 1 && JSON.stringify(otherAfter) === JSON.stringify(otherBefore), 'UNDO SCOPE cap: the other project report is still there, byte-equal');
     await closeOverlay();
 
     // Meetings > Reports pill: the same entries, with Open / Word / PDF / Delete

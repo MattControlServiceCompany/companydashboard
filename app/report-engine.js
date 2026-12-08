@@ -13444,7 +13444,7 @@ function saveReportToHistory() {
     return;
   }
 
-  const history = DB.get('en_report_history', []);
+  let history = DB.get('en_report_history', []);
   // Other embedded images (bill pictures, photos) are still left out: they would make a synced entry megabytes larger.
   const packedHTML = _rptHistoryPackImages(pagesHTML).replace(/data:image\/[^;]+;base64,[A-Za-z0-9+/=]+/g, '');
   // ASHRAE reports have no .period; use the report type label instead
@@ -13461,8 +13461,14 @@ function saveReportToHistory() {
     nameData: _rptHistoryNameData(data),
   };
   history.unshift(entry);
-  // Cap to 3 reports (IndexedDB has no size constraint like localStorage, but keep history manageable)
-  while (history.length > 3) history.pop();
+  // Cap to 3 saved reports PER PROJECT (keep history manageable). Only the oldest entries of this same project go;
+  // a report saved for one project never deletes another project's saved report. The list is newest first.
+  let keptOfProject = 0;
+  history = history.filter((h) => {
+    if (String(h.projectId) !== entry.projectId) return true;
+    keptOfProject++;
+    return keptOfProject <= 3;
+  });
   DB.set('en_report_history', history);
   showToast('Report saved to history ?');
 }
