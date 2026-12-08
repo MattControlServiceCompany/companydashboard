@@ -14,7 +14,7 @@
      psSavings      the total of ONE option of the derived list (psRollUp over the members of the option)
      psExternalUse  the end-use quantities of a hand-entered ECM measure, which reduce the derived measures of the same building
    Payback is simplePayback (computations/cost-lines.js). Overlap per building and end use: what is left after several measures = the product of
-   (1 - saving / end-use base), not the sum; an override and its own sequence count once (msReleases). Estimates only: low / likely / high.
+   (1 - saving / end-use base), not the sum; an override and its own sequence count once (msReleases). Estimates only: ONE value, the Estimated one (internal key 'likely').
    Loaded after computations/cost-lines.js and computations/measure-savings.js. */
 
 var PS_OPTIONS = ['compliance', 'recommended', 'fullScope']; // option keys of a derived measure; each optional Zone CO2 section has its own key 'optional:<tier>' (derived.optionalSections)
@@ -112,11 +112,11 @@ function psExternalUse(m, ecmMap) {
    quantities per case, added after the overlap). o = { totalPrice (the option price from the workbook, or null = the sum), external: [{ building
    (name), byUse }] (hand-entered measures of the same building: they act first on the end uses) }.
    Returns { claims, complete, year, buildings: [{ building, price, hasClaim, hasData, kwh, therms, usd, years }],
-             total: { price, kwh, therms, usd, years } (each { low, likely, high }), display: { low, likely, high, years } | null }. */
+             total: { price, kwh, therms, usd, years } (each { likely }: the Estimated value; no Low and High, Matt 2026-12-08), display: { likely, years } | null }. */
 function psRollUp(items, o) {
   o = o || {};
   var zero = function () {
-    return { low: 0, likely: 0, high: 0 };
+    return { likely: 0 };
   };
   var order = [];
   var seen = {};
@@ -153,6 +153,7 @@ function psRollUp(items, o) {
       therms: zero(),
       usd: zero(),
       years: null,
+      overlap: { likely: [] }, // the overlap rule of each end use with its real numbers (for the formula view; no number of the total comes from it)
     };
     var haveEst = B && mine.some(function (it) {
       return it.hasData && it.claimed && !it.exempt;
@@ -178,6 +179,7 @@ function psRollUp(items, o) {
         // per end use: remaining = product of (1 - share of the end-use base that each measure saves); a measure never saves more than its base
         var rem = {};
         var base = {};
+        var parts = {}; // per end use: what each measure (and each hand-entered measure) takes of the base, for the formula view
         counted.forEach(function (it) {
           var r = it.ms[k];
           Object.keys(r.byUse).forEach(function (u) {
@@ -185,6 +187,7 @@ function psRollUp(items, o) {
             base[u] = Math.max(base[u] || 0, b);
             var f = b > 0 ? Math.min(1, r.byUse[u] / b) : 0;
             rem[u] = (rem[u] === undefined ? 1 : rem[u]) * (1 - f);
+            (parts[u] = parts[u] || []).push({ key: it.key, label: it.label || it.key, saved: r.byUse[u], share: f });
           });
         });
         // the hand-entered measures of the building take their share of the same end use first
@@ -192,11 +195,15 @@ function psRollUp(items, o) {
         Object.keys(rem).forEach(function (u) {
           ext.forEach(function (x) {
             var q = x.byUse[u] || 0;
-            if (q > 0 && base[u] > 0) rem[u] = rem[u] * (1 - Math.min(1, q / base[u]));
+            if (q > 0 && base[u] > 0) {
+              rem[u] = rem[u] * (1 - Math.min(1, q / base[u]));
+              parts[u].push({ key: 'external', label: 'Hand-entered measure of the Energy Savings matrix', saved: q, share: Math.min(1, q / base[u]) });
+            }
           });
         });
         Object.keys(rem).forEach(function (u) {
           var s = base[u] * (1 - rem[u]);
+          out.overlap[k].push({ use: u, unit: u === 'heatGas' ? 'therms' : 'kWh', base: base[u], parts: parts[u], remaining: rem[u], saved: s });
           if (u === 'heatGas') {
             out.therms[k] += s;
             out.usd[k] += psDollars(0, s, unitCost);
@@ -225,7 +232,7 @@ function psRollUp(items, o) {
     kwh: zero(),
     therms: zero(),
     usd: zero(),
-    years: { low: null, likely: null, high: null },
+    years: { likely: null },
   };
   var claims = buildings.some(function (b) {
     return b.hasClaim;
@@ -255,9 +262,7 @@ function psRollUp(items, o) {
     total: total,
     display: complete
       ? {
-          low: psRound100(total.usd.low),
           likely: psRound100(total.usd.likely),
-          high: psRound100(total.usd.high),
           years: psYears(total.years.likely),
         }
       : null,

@@ -91,11 +91,11 @@ const est = { rowToggles: {} };
   const e = sb._pricingZoneCo2SavingsEstimate('p', rows, est, { grand: 1200 });
   assert.ok(e && e.complete, 'complete');
   const area = (10000 * 0.7) / 1.7;
-  const cfm = { low: area * 0.25 * 0.75, likely: area * 0.25 * 0.85, high: area * 0.25 * 0.92 };
-  const inc = { low: 0.3, likely: 0.55, high: 0.8 };
+  const cfm = { likely: area * 0.25 * 0.85 };
+  const inc = { likely: 0.55 };
   near(cfm.likely, 875, 0.0001, 'hand check cfm');
   const exp = {};
-  ['low', 'likely', 'high'].forEach((k) => {
+  ['likely'].forEach((k) => {
     const th = ((1.08 * cfm[k] * 270000) / (100000 * 0.82)) * inc[k];
     const kwh = ((4.5 * cfm[k] * (0.24 * 80 + (100 / 7000) * (1061 + 0.444 * 80) - 23.6) * 500) / (3.5 * 3412.14)) * inc[k]; // moisture load counted
     exp[k] = { th, kwh, usd: th * 0.8 + kwh * 0.1 };
@@ -112,11 +112,9 @@ const est = { rowToggles: {} };
   assert.strictEqual(e.total.price, 1200);
   assert.strictEqual(e.year, '2025');
   assert.strictEqual(e.weatherCity, 'Test City');
-  assert.ok(e.total.usd.low < e.total.usd.likely && e.total.usd.likely < e.total.usd.high, 'low < likely < high');
+  assert.ok(e.total.usd.low === undefined && e.display.low === undefined && e.display.high === undefined, 'no Low and High');
   const r100 = (v) => Math.round(v / 100) * 100;
   assert.strictEqual(e.display.likely, r100(exp.likely.usd));
-  assert.strictEqual(e.display.low, r100(exp.low.usd));
-  assert.strictEqual(e.display.high, r100(exp.high.usd));
   assert.strictEqual(e.display.years, Math.max(1, Math.round(1200 / exp.likely.usd)));
   ok('estimate: therms, kWh, dollars (energy x own rate), simple payback and the rounded display equal the hand-computed values');
 
@@ -125,7 +123,7 @@ const est = { rowToggles: {} };
   const usd = (v) => '$' + v.toLocaleString('en-US');
   assert.strictEqual(
     t.savings,
-    'Estimated savings ' + usd(e.display.likely) + ' per year (range ' + usd(e.display.low) + ' to ' + usd(e.display.high) + '); estimated payback about ' + e.display.years + (e.display.years === 1 ? ' year.' : ' years.'),
+    'Estimated savings ' + usd(e.display.likely) + ' per year; estimated payback about ' + e.display.years + (e.display.years === 1 ? ' year.' : ' years.'),
   );
   // (Matt 2026-11-23 8c5bfd4a) the one basis sentence names the engineering formulas, the weather city, the year and the equipment.
   assert.strictEqual(t.basis, "Savings are estimated with engineering formulas for each measure (fan and pump laws, airflow and heat transfer with typical Test City weather) from each building's 2025 utility use and its equipment.");

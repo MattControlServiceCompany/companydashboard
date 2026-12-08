@@ -119,8 +119,8 @@ const ok = (c, m) => {
     if (process.env.DUMP) require('fs').writeFileSync(process.env.DUMP, out.off + ' ===== ' + out.on);
     ok(out.box && out.box.defaultOn === true && out.box.indent === true && out.box.after === 'costEstimateItemized', 'box costEstimateSavings: default on, indented, after Itemized: ' + JSON.stringify(out.box));
     ok(out.on === out.missing, 'a missing box key renders the same as true (default on)');
-    ok(/Estimated savings \$4,400 per year \(range \$2,100 to \$7,000\); estimated payback about 6 years\./.test(out.on), 'ON: option savings and payback sentence');
-    ok(/Estimated savings \$1,500 per year \(range \$700 to \$2,300\); estimated payback about 7 years\./.test(out.on), 'ON: optional room CO2 savings sentence');
+    ok(/Estimated savings \$4,400 per year; estimated payback about 6 years\./.test(out.on), 'ON: option savings and payback sentence');
+    ok(/Estimated savings \$1,500 per year; estimated payback about 7 years\./.test(out.on), 'ON: optional room CO2 savings sentence');
     ok(/No energy savings claimed/.test(out.on), 'ON: the Compliance sentence on the Cost Estimate page');
     ok(/Their estimated energy savings do not repay the cost\./.test(out.co2On.other) && out.co2On.basis.length > 0 && out.co2Off.basis === '', 'ON: the other-rooms sentence and the basis sentence: ' + out.co2On.other.slice(-60));
     ok(out.notNowOn.indexOf('Not recommended now (estimated payback over 10 years): ') === 0, 'ON: the not-now reason');

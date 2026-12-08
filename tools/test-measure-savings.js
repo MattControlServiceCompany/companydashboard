@@ -81,8 +81,7 @@ const est = (key, qty, B) => {
 {
   const e = est('ahu_dsp_reset', 2);
   near(e.likely.kwh, 5218.6, 'duct static reset likely kWh', 0.0002);
-  near(e.low.kwh, 2024.9, 'low kWh', 0.0005);
-  assert.ok(e.low.kwh < e.likely.kwh && e.likely.kwh < e.high.kwh, 'low < likely < high');
+  assert.ok(e.low === undefined && e.high === undefined, 'one case only: the Estimated one (no low, no high)');
   near(est('ahu_dsp_reset', 1).likely.kwh, 5218.6 / 2, '1 of 2 units = the mean of the units counted x 1', 0.0002);
   near(est('spOverride', null).likely.kwh, 5218.6, 'the override covers every unit: the same saving', 0.0002);
   assert.ok(e.likely.inputs.length >= 4 && e.likely.steps.length === 3, 'inputs and steps are returned');
@@ -95,9 +94,7 @@ const est = (key, qty, B) => {
   const B = mkB();
   B.fanUnits.forEach((u) => (u.driveStatus = 'unknown'));
   const e = est('ahu_dsp_reset', 2, B);
-  assert.strictEqual(e.low.kwh, 0, 'unknown drive: 0 in the low case');
-  near(e.likely.kwh, 5218.6, 'unknown drive: counted in the likely case', 0.0002);
-  assert.ok(e.high.kwh > e.likely.kwh, 'and in the high case');
+  near(e.likely.kwh, 5218.6, 'unknown drive: counted in the Estimated case', 0.0002);
   const N = mkB();
   N.fanUnits.forEach((u) => (u.driveStatus = 'none'));
   const z = est('ahu_dsp_reset', 2, N);
@@ -116,7 +113,7 @@ const est = (key, qty, B) => {
   assert.strictEqual(B5.fanUnits[0].sizeBasis, 'national', 'sized by the national ventilation share');
   assert.strictEqual(B5.fanUnits[0].driveStatus, 'unknown');
   const e5 = est('ahu_dsp_reset', 2, B5);
-  assert.ok(e5.likely.kwh > 0 && e5.low.kwh === 0 && !e5.reason, 'no fan unit: likely and high estimated, low 0 (drive unknown), no reason of zero');
+  assert.ok(e5.likely.kwh > 0 && !e5.reason, 'no fan unit: estimated (drive unknown), no reason of zero');
   const B6 = mkB();
   B6.fanUnits = [];
   assert.strictEqual(est('ahu_dsp_reset', 2, B6), null, 'no fan unit and no electricity: unknown, not 0');
@@ -158,7 +155,6 @@ const est = (key, qty, B) => {
 {
   const e = est('ahu_economizer', 2);
   near(e.likely.byUse.cool, 55209.6, 'free cooling kWh', 0.0002);
-  assert.ok(e.low.byUse.cool < e.likely.byUse.cool && e.likely.byUse.cool < e.high.byUse.cool, 'low < likely < high');
   const small = mkB();
   small.base.cool = 10000;
   near(est('ahu_economizer', 2, small).likely.byUse.cool, 10000, 'a measure never saves more than its end use', 0.0001);
