@@ -6655,6 +6655,341 @@ function emNameOwnLabel(rawName) {
     })
     .join(' ');
 }
+/* ── emSpecificPointLabel (item de0d49e5, round 9, 2026-12-08) ───────────────────────────────────────────
+   The ONE rule set that gives a point a SPECIFIC type when it would otherwise carry a GENERAL one ("Fire / Life Safety", "Alarm / Safety",
+   "Proportional-Integral-Derivative Control Object", "Energy / Consumption Tracking", "Hand-Off-Auto / Manual Control Switch" and the merged labels listed
+   in EM_GENERAL_POINT_LABELS). It reads only the point name, the row type and the value class; it holds no list of point names. It is called by
+   emPointPanelInfo (a name that is not in the agreed table) and by the table builder (so the agreed table and the rules give the same label).
+   A general label stays when no rule matches (the name itself says nothing more) or when the point has an audit column that the new label would drop. */
+var EM_GENERAL_POINT_LABELS = [
+   "Air Handler Auto/Manual Mode Command",
+   "Air Handling Unit Control",
+   "Air Handling Unit Diagnostics and Control Flags",
+   "Air Handling Unit Energy Recovery Wheel (Monitor)",
+   "Air Handling Unit Exhaust Fan Speed / Status",
+   "Air Handling Unit Gas Heating Control",
+   "Air Handling Unit Manager Run / Relay Control",
+   "Air Source Air/Cool/Heat Requests",
+   "Alarm / Alarm Silenced Flag",
+   "Alarm / Safety",
+   "Alarm Light Status / Output",
+   "Alarm Present / Fault / Problem / Warning Alarm Flag",
+   "Asu C Dp",
+   "BACnet / Network Communication",
+   "Boiler Cascade Power / Energy",
+   "Boiler Enable / Setpoint Signal",
+   "Boiler Enable Command / Status",
+   "Boiler Fire Rate Signal/Position",
+   "Boiler Lead/Lag Setpoint",
+   "Booster Pump Status / Enable / Hand-Off-Auto",
+   "British Thermal Unit Calc/Meter",
+   "Building Management System Configuration / Supervisor",
+   "Bypass Valve PID Input / Output",
+   "Chilled Water / Cooling Valve",
+   "Chilled Water Pump Variable Frequency Drive Signal/Position/Available",
+   "Chiller Circuit Low Superheat / Suction Alarm Flag",
+   "Chiller Compressor Discharge/Suction Pressure",
+   "Chiller Condenser/Evaporator Valve Open/Flow Request",
+   "Chiller Evaporator Valve Feedback / Signal",
+   "Chiller Local/Remote Mode Status",
+   "Chiller On / Off Status",
+   "Chiller Plant / Master Control System",
+   "Chiller Plant Active Problem/Warning Alarm Flag",
+   "Chiller Plant Run / Stop Command",
+   "Chiller Power / Energy",
+   "Chiller Power / Energy Setpoint / Limit",
+   "Chiller Refrigerant Pressure/Temperature High Alarm Flag",
+   "Command / Control Output",
+   "Communication / Outside Personal Computer",
+   "Compressor LPC Disable Diagnostic",
+   "Compressor LPC Disable Status",
+   "Compressor LPC Lock Out Diagnostic",
+   "Compressor LPC Lockout Status",
+   "Compressor Run / Command Status",
+   "Compressor Stage Status / Command",
+   "Compressor Time / Count Alarm / Fault Flag",
+   "Condenser / Tower Power",
+   "Control Selection",
+   "Control Status / State",
+   "Controller Diagnostic Setting",
+   "Cooling / Heating Degree Days",
+   "Cooling Enable Command / Status",
+   "Cooling Time / Count",
+   "Cooling/Heating Air Source Minimum",
+   "Cooling/Heating/Fan State",
+   "Damper Command/Status Mismatch Alarm Flag",
+   "Damper Open/Status Mismatch Alarm / Fault Flag",
+   "Dehumidifier / Humidifier Enable Command",
+   "Diagnostic",
+   "Direct Expansion / Staging Output",
+   "Domestic Hot Water Circulation Pump / Supply",
+   "Domestic Water Heater Gas Valve / Ignition Status",
+   "Duct Static High/Low Alarm / Fault Flag",
+   "Elapsed Time / Error Number",
+   "Electric Energy Today / Yesterday",
+   "Electrical / Power Monitoring",
+   "Emergency / Fire Shutdown Status",
+   "Emergency Run / Stop Status",
+   "Enable / Disable Control",
+   "Enable Status",
+   "Energy / Consumption Tracking",
+   "Energy Peak/Use Synch",
+   "Energy Rate / Total",
+   "Energy Recovery Wheel / Coil",
+   "Environmental Monitoring",
+   "Exhaust Fan Power / Energy",
+   "Fan Coil Unit Alarm / Diagnostic Points",
+   "Fan Coil Unit Electric Power / Current Monitor",
+   "Fan Coil Unit Equipment / Control Points",
+   "Fire / Life Safety",
+   "Fire Point",
+   "Fume Hood Exhaust Offset/Total Zone",
+   "Fume Hood Face Velocity/Sash Open",
+   "Gauge Scale Limit",
+   "Generator Start/Stop State",
+   "Generic Test / Valid Point",
+   "HPC For Compressor Diagnostic",
+   "HPC For Compressor Status",
+   "Hand-Off-Auto / Manual Control Switch",
+   "Heat Exchanger Condenser/Evaporator Valve Open/Flow Request",
+   "Heat Source Supply/Return/Comm Lost",
+   "Heat Trace Amps / Ground Fault / Status / Temperature",
+   "Heater Enable / Permissive Command",
+   "Heater Enable / Status",
+   "Heating Enable Command / Status",
+   "Hood Heat Sensor/Lights On",
+   "Hot Water / Heating Valve",
+   "Hot Water Primary Pump Enable Command / Status",
+   "Hot Water Pump Enable / Speed / VFD Status",
+   "Hot Water Pump Enable Command / Status",
+   "Hot Water Secondary Pump Enable Command / Status",
+   "Lighting Control",
+   "Lighting Load Status / Level",
+   "Lighting Time / Count",
+   "M Ev Position",
+   "MCS Cwaterdeltap",
+   "MCS Ecwtemp",
+   "MCS Lcwtemp",
+   "MWh / Megajoule to British Thermal Unit",
+   "Meter Demand / Power / Reactive Power",
+   "Meter Power / Energy",
+   "Meter Power / Energy Alarm / Fault Flag",
+   "Mode Status / State",
+   "Not Communicating (System/Unit/Heat Trace/Controller)",
+   "Occupancy Sensor Status / Technology",
+   "PID Input / Output",
+   "Peak/Flow Tracking",
+   "Power Equipment Alarm / Fault Flag",
+   "Power Equipment Power / Energy",
+   "Power Equipment Power / Energy Alarm / Fault Flag",
+   "Power Equipment Status / State",
+   "Pressure / Temperature Alarm Flag",
+   "Proportional-Integral-Derivative Control Object",
+   "Pump / Low Limit Alarm Flag",
+   "Pump Power / Energy",
+   "Pump Speed PID / Setpoint",
+   "Real / Apparent Power",
+   "Recirculation Pump Enable / Status",
+   "Refrigerant / Compressor Circuit",
+   "Refrigerant Evaporating Pressure / Temperature",
+   "Refrigerant Gas / Liquid Pipe Temperature",
+   "Reheat/Cooling/Heating/Melting Hours",
+   "Return/Exhaust Duct Static",
+   "Rotation Frequency (Chilled Water Pumps/Chillers)",
+   "Run / Start / Stop",
+   "Schedule / Occupancy",
+   "Security / Access Control",
+   "Setpoint / Configuration",
+   "Smoke Damper Command/Status Mismatch Alarm Flag",
+   "Snow Melt / Heat Trace System",
+   "Status / Feedback",
+   "Supply Fan Power / Energy",
+   "Switch Status / State",
+   "Thermostat Fan / Mode Change Lockout",
+   "Total/Free Random Access Memory",
+   "Transmission Control Protocol Receive/Transmit Byte/Packet Count",
+   "UPS Battery / Rectifier / Output Reading",
+   "UPS Input Frequency / Output Power",
+   "Unit Heater Door / Occupancy Interlock",
+   "Unit Heater Electrical Monitoring",
+   "Unit Status",
+   "VFD Bypass Mode / Status",
+   "VFD Enable Command / Status",
+   "VFD Hand/Auto Switch Status",
+   "VFD Power / Energy",
+   "Valve Enable Command / Status",
+   "Variable Volume Terminal Zone Coordination",
+   "Water Heater Flame / Gas Valve / Spark Status",
+   "Water Softener Regeneration Status / Request",
+   "Weather / Environmental Sensor",
+   "Zone/Air Source Emergency Power Priority"
+  ];
+var _emGeneralLabelSet = null;
+var EM_TAG_STEMS = { chwp: 'Chilled Water Pump', hwp: 'Hot Water Pump', cwp: 'Condenser Water Pump', ch: 'Chiller', ahu: 'Air Handler', uh: 'Unit Heater', ef: 'Exhaust Fan', rtu: 'Rooftop Unit', ct: 'Cooling Tower', rp: 'Recirculation Pump', doas: 'DOAS', sf: 'Supply Fan', accu: 'Condensing Unit' };
+var EM_STANDALONE_STEMS = { sf: 'Supply Fan', ahu: 'Air Handler', ef: 'Exhaust Fan', chwp: 'Chilled Water Pump', hhwp: 'Heating Hot Water Pump', iso: 'Isolation', cw: 'Condenser Water', chw: 'Chilled Water', emer: 'Emergency', phs: 'Phase', setpt: 'Setpoint', lennox: '' };
+var EM_NAME_ABBREVIATIONS = { comp: 'Compressor', ckt: 'Circuit', circ: 'Circuit', sys: 'System', dmpr: 'Damper', vlv: 'Valve', twr: 'Tower', econ: 'Economizer', evac: 'Evacuation', htg: 'Heating', clg: 'Cooling', spd: 'Speed', hi: 'High', lo: 'Low', temp: 'Temperature', alm: 'Alarm', cmd: 'Command', synch: 'Synchronization', hw: 'Hot Water', diffential: 'Differential',  bldg: 'Building', pct: 'Percent', clr: 'Clear', supression: 'Suppression', htr: 'Heater', oa: 'Outdoor Air' };
+// A name made into words: no BAS object suffix, no instance number, equipment tag stems written out, no cut-off words.
+function emTidyPointName(rawName, keepParentheses) {
+  var text = String(rawName);
+  if (!keepParentheses) text = text.replace(/\([^)]*\)/g, ' ');
+  text = text.replace(/\b(ani|ano|bni|bno2?|bv|av|ai|ao|bi|bo|msv|msi|mso|nr)\b/gi, ' ').replace(/h-o-a/gi, 'HOA').replace(/[_:]/g, ' ').replace(/\s-\s/g, ' ');
+  var out = [];
+  text.split(/\s+/).forEach(function (token) {
+    var core = token.replace(/^[^A-Za-z0-9]+|[^A-Za-z0-9]+$/g, '');
+    if (!core || /^[0-9.\-#]+$/.test(core) || /^[0-9]+[A-Za-z]{0,2}$/.test(core)) return;
+    var tag = /^([A-Za-z]+)-?[0-9][A-Za-z0-9]*$/.exec(core);
+    if (tag && !/^(co2|no2|a2l|h2|n2|o2|24v|10k)$/i.test(core)) {
+      if (EM_TAG_STEMS[tag[1].toLowerCase()]) out.push(EM_TAG_STEMS[tag[1].toLowerCase()]);
+      return;
+    }
+    var abbreviation = EM_NAME_ABBREVIATIONS[core.toLowerCase()] || EM_STANDALONE_STEMS[core.toLowerCase()];
+    if (abbreviation === '') return;
+    if (abbreviation) out.push(abbreviation);
+    else if (core === core.toLowerCase()) out.push(core.charAt(0).toUpperCase() + core.slice(1));
+    else out.push(token.replace(/^[^A-Za-z0-9(]+|[^A-Za-z0-9)%]+$/g, ''));
+  });
+  var seen = [];
+  return out
+    .filter(function (word) {
+      var previous = seen.length ? seen[seen.length - 1].toLowerCase() : '';
+      seen.push(word);
+      return word.toLowerCase() !== previous;
+    })
+    .join(' ');
+}
+function emStripWords(text, pattern) {
+  return text.replace(pattern, ' ').replace(/\s+/g, ' ').trim();
+}
+var EM_SPECIFIC_ROLE_WORDS = /\b(Status|Command|Setpoint|Alarm|Fault|Enable|Temperature|Pressure|Position|Speed|Power|Energy|Current|Flow|Level|Hours|Time|Signal|Feedback|Request|Mode|Limit|Output|Input|Switch|Sensor|Demand|Voltage|Frequency|Humidity|Amperage|Count|Warning|Failure|Error|Lockout|Synchronization|Peak|Capacity|Valve)\b/;
+function emSpecificPointLabelRaw(rawName, equipCategory, currentLabel, isNumeric) {
+  var raw = String(rawName);
+  var low = raw.toLowerCase();
+  var tidy = emTidyPointName(raw);
+  var alarmWord = /\b(alarm|alm|fault|failure|failed|error|warning|trip|tripped|overload|overfill|jam|exceeded)\b/i;
+  // 1. Proportional-Integral-Derivative loops: the loop name + the role (the loop itself, its input, its output).
+  if (/\bpid\b/i.test(raw) || /\bcontrol\s*\/\s*pid out\b/i.test(raw)) {
+    var role = /\/\s*input\b/i.test(raw) ? 'PID Input' : /\/\s*pid out\b/i.test(raw) ? 'PID Output' : 'PID Loop';
+    var loop = emTidyPointName(raw.replace(/\/\s*(input|pid out)\b/gi, ' ').replace(/\bpid\b/gi, ' ').replace(/\bbacnet\b/gi, ' ').replace(/\bcontrol\b/gi, ' ').replace(/\bch-\d+\b/i, 'Chiller'));
+    if (/\bvlv\b/i.test(raw) && !/\bvalve\b/i.test(loop)) loop = loop.replace(/\bIso\b/, 'Isolation');
+    return (loop ? loop : 'BACnet') + ' ' + role;
+  }
+  // 2. Usage totals by period.
+  if (/\busage\b/i.test(raw) && /\b(today|yesterday|this month|last month|this year|last year|previous)\b/i.test(raw.replace(/'s\b/gi, ''))) {
+    var period = /previous/i.test(raw) ? '' : /today/i.test(raw) ? ' Today' : /yesterday/i.test(raw) ? ' Yesterday' : /this month/i.test(raw) ? ' This Month' : /last month/i.test(raw) ? ' Last Month' : /this year/i.test(raw) ? ' This Year' : ' Last Year';
+    return (period ? 'Usage' + period : 'Previous Usage') + (/\bread\b/i.test(raw) ? ' Read' : '') + (/synch/i.test(raw) ? ' Synchronization' : '');
+  }
+  if (/^energy rate\b/i.test(raw) || /^energy total\b/i.test(raw)) {
+    var unit = /kbtu\/hr/i.test(raw) ? 'kBTU/Hr' : /btu\/hr/i.test(raw) ? 'BTU/Hr' : /btu/i.test(raw) ? 'BTU' : '';
+    return unit ? (/^energy rate/i.test(raw) ? 'Energy Rate' : 'Energy Total') + ' (' + unit + ')' : null;
+  }
+  // 3. Smoke, fire, emergency.
+  var fireman = /shutdown from fireman/i.test(raw);
+  if (fireman) return "Fireman's Panel Shutdown Status";
+  if (/\bfireman'?s?\s+switch\b.*not in auto/i.test(raw)) return "Fireman's Switch Not-In-Auto Alarm Flag";
+  if (/^fire alarm return to auto/i.test(low)) return 'Fire Alarm Panel Return-To-Auto Status';
+  if (/\bsmoke evac/i.test(raw)) {
+    if (/commanded on, status is off/i.test(raw)) return 'Smoke Evacuation Fan Mismatch Alarm Flag';
+    if (/\bdmpr\b.*enable/i.test(raw)) return 'Smoke Evacuation Damper Enable Command';
+    if (/fan.*vfd signal/i.test(raw)) return 'Smoke Evacuation Fan VFD Speed Signal';
+    if (/fan.*enable/i.test(raw)) return 'Smoke Evacuation Fan Enable Command';
+    if (/fan.*status/i.test(raw)) return 'Smoke Evacuation Fan Status';
+    if (/command/i.test(raw)) return 'Smoke Evacuation Command';
+  }
+  if (/\bsmoke\b/i.test(raw) && !/\bdamper\b/i.test(raw)) {
+    var airStream = /\b(return|supply|exhaust|mixed|outside) air\b/i.exec(raw);
+    var airText = airStream ? airStream[0].replace(/\b\w/g, function (c) { return c.toUpperCase(); }) + ' ' : '';
+    if (/purge mode failed/i.test(raw)) return 'Smoke Purge Mode Alarm / Fault Flag';
+    if (/\bpurge\b/i.test(raw)) return 'Smoke Purge Status';
+    if (/shutdown activated/i.test(raw)) return airText + 'Smoke Shutdown Status';
+    if (/mode status/i.test(raw)) return 'Smoke Mode Status';
+    if (/\balarm\b/i.test(raw)) return 'Smoke Alarm Flag';
+    return airText + 'Smoke Detector Status';
+  }
+  if (/^fire alm\b/i.test(raw)) return 'Fire Alarm Flag';
+  if (/^fire detected\b/i.test(raw)) return /fault/i.test(raw) ? 'Fire Detected Alarm / Fault Flag' : 'Fire Detected Flag';
+  if (/pre-?action/i.test(raw)) return /alarm/i.test(raw) ? 'Fire Pre-Action Alarm Flag' : 'Fire Pre-Action Status';
+  if (/\bemergency\s+(shutdown|stop|purge)/i.test(raw)) {
+    var emergencyWho = /\bboiler\b/i.test(raw) ? 'Boiler ' : /\bhvac\b/i.test(raw) ? 'HVAC ' : '';
+    if (/purge/i.test(raw)) return 'Emergency Purge Mode Status';
+    return emergencyWho + (/stop/i.test(raw) ? 'Emergency Stop Status' : 'Emergency Shutdown Status');
+  }
+  // 4. Hand-Off-Auto switches.
+  if (/\bh-?o-?a\b/i.test(raw)) {
+    var equipment = emStripWords(emTidyPointName(raw.replace(/\bh-?o-?a\b/gi, ' ').replace(/\b(auto|off|on|hand)\b/gi, ' ')), /\//g);
+    return (equipment ? equipment + ' ' : '') + 'Hand-Off-Auto Switch Status';
+  }
+  if (/\bin hand\b/i.test(raw)) return (/vfd/i.test(raw) ? 'VFD' : tidy.replace(/\s*In Hand\s*/i, '') || 'Equipment') + ' In Hand Status';
+  // 5. Diagnostics.
+  var diagnostic = /^diagnostic:\s*(.+)$/i.exec(raw);
+  if (diagnostic) return emTidyPointName(diagnostic[1]) + ' Diagnostic';
+  // 6. Latched failure, safety shutdown.
+  if (/latched/i.test(raw) && /(failure|status failure)/i.test(raw)) {
+    var latchedWho = emStripWords(tidy, /\b(latched|failure|status|run)\b/gi);
+    return (latchedWho ? latchedWho + ' ' : '') + 'Latched Failure Alarm / Fault Flag';
+  }
+  if (/safety shutdown/i.test(raw)) return (/^ct\b|^ct-/i.test(raw) ? 'Cooling Tower ' : '') + 'Safety Shutdown ' + (/^ct\b|^ct-/i.test(raw) ? 'Flag' : 'Status');
+  // 7. Lockout and enable.
+  if (/\block(ed)?\s*out\b|\blockout\b/i.test(raw) && !alarmWord.test(raw)) {
+    var lockoutBase = emStripWords(emStripWords(tidy, /\block(ed)?\s*out\b/gi), /\bunit\b.*\bcross.?tie\b/i);
+    return (lockoutBase ? lockoutBase + ' ' : '') + 'Lockout ' + (/\b(bno|bv)\b/i.test(raw) ? 'Command' : 'Status');
+  }
+  if (/\b(enable|disable)\b/i.test(raw) && !alarmWord.test(raw)) {
+    var enableWord = /\bdisable\b/i.test(raw) ? 'Disable' : 'Enable';
+    if (/enable\s*\/\s*disable/i.test(raw)) return (emStripWords(tidy, /\benable\s*\/\s*disable\b|\//gi) ? emStripWords(tidy, /\benable\s*\/\s*disable\b|\//gi) + ' ' : '') + 'Enable / Disable Command';
+    var enableBase = emStripWords(tidy, /\b(enable|disable)\b/gi).replace(/\bBas\b/, 'BAS');
+    if (!enableBase) return null;
+    return enableBase + ' ' + enableWord + ' Command';
+  }
+  if (/\b(enabled|disabled)\b/i.test(raw) && !/\bbut\b/i.test(raw) && !/status is/i.test(raw)) {
+    var enabledBase = emStripWords(tidy, /\b(enabled|disabled|status)\b/gi);
+    return (enabledBase ? enabledBase + ' ' : '') + (/disabled/i.test(raw) ? 'Disabled' : 'Enable') + ' Status';
+  }
+  // 7b. Merged labels split by the words of the name.
+  var exchangerFlow = /^(heat exchanger|chiller)\s*\d*\s+(condenser|evaporator)\s+(flow request off|flow request|flow off|valve open)$/i.test(raw);
+  if (exchangerFlow) return tidy + ' Status';
+  var mismatch = /^(smoke damper\s*\d*\s*|cd[0-9\-]+\s+)?(commanded\s+)?(open|shut|close)(d)?,\s*status is (open|shut|closed)$/i.exec(raw);
+  if (mismatch) return (/smoke/i.test(raw) ? 'Smoke Damper ' : 'Damper ') + (/open/i.test(raw.split(',')[0]) ? 'Open' : 'Shut') + ' Command Mismatch Alarm / Fault Flag';
+  if (/\b(auto|off|on)\s+command\b|\bon\/off command\b/i.test(raw)) return tidy;
+  if (/\brun control$/i.test(raw)) return tidy.replace(/Control$/, 'Command');
+  if (/\brunning$/i.test(raw)) return tidy.replace(/Running$/, 'Run Status');
+  if (/^unit (in standby|turned on|turned off)$/i.test(raw)) return /standby/i.test(raw) ? 'Unit Standby Status' : /on$/i.test(raw) ? 'Unit On Status' : 'Unit Off Status';
+  if (/\bcode\b/i.test(raw) && (alarmWord.test(raw) || /activefaultdesc/i.test(raw))) return (emStripWords(tidy, /\b(alarm|fault|code|desc|active)\b/gi) ? emStripWords(tidy, /\b(alarm|fault|code)\b/gi) + ' ' : '') + 'Alarm / Fault Code';
+  // 8. Alarm, fault, warning points with an on/off value: the thing that is wrong + Alarm / Fault Flag.
+  if (/^alarm (state display|light)|clear alarm/i.test(raw)) return /clear alarm/i.test(raw) ? 'Alarm Clear Command' : /light/i.test(raw) ? 'Alarm Light Status' : 'Alarm State Status';
+  if (/^alarm light/i.test(raw)) return 'Alarm Light Status';
+  if (/alarm active for/i.test(raw)) return 'Prolonged Alarm / Fault Flag';
+  if (alarmWord.test(raw) && !isNumeric) {
+    if (/code\b/i.test(raw)) return (emStripWords(tidy, /\b(alarm|fault|code)\b/gi) || 'Alarm') + ' Alarm / Fault Code';
+    var thing = emStripWords(tidy, /\b(activated|active|present|has an?|in|general|status|table\s*\w?)\b/gi);
+    var lastWord = /\s*\b(alarm|failure|failed|warning|error|overload|overfill|jam|fault|exceeded)$/i;
+    if (!/ground fault$/i.test(thing) && thing.replace(lastWord, '')) thing = thing.replace(lastWord, '');
+    else if (thing.toLowerCase() === 'alarm' || thing.toLowerCase() === 'fault') thing = '';
+    if (/[\/:]/.test(thing)) return null;
+    return (thing ? thing + ' ' : '') + 'Alarm / Fault Flag';
+  }
+  // 9. The name itself holds a quantity or role word and two or more words: the merged or general label is replaced by the words of the name.
+  var ownWordsClear = tidy.split(' ').every(function (word) {
+    return /^[A-Z][a-z]{3,}$/.test(word) || /^(VFD|UPS|DOAS|TCP|RX|TX|kW|kWh|BAS|BMS|CPU|HVAC|CO2|PID|Hot|Air|Gas|Fan|Low|Set|Run|Off|On|Out|Dew|Hand|Hood|Off|Zone|Unit|Load|Heat|Flow|Mode|Door|Pump|Peak|Year|Today|Lead|Lag|Net|Max|Avg|Cresnet)$/.test(word);
+  });
+  if (ownWordsClear && tidy.split(' ').length >= 2 && EM_SPECIFIC_ROLE_WORDS.test(tidy) && !/[\/:]/.test(tidy) && !/[0-9]/.test(tidy.replace(/\b(CO2|kW|kWh|kVAr|VFD)\b/g, ''))) return tidy;
+  return null;
+}
+function emSpecificPointLabel(rawName, equipCategory, currentLabel, sampleValue) {
+  if (!_emGeneralLabelSet) {
+    _emGeneralLabelSet = {};
+    EM_GENERAL_POINT_LABELS.forEach(function (generalLabel) {
+      _emGeneralLabelSet[generalLabel] = true;
+    });
+  }
+  if (!_emGeneralLabelSet[currentLabel]) return currentLabel;
+  var nextLabel = emSpecificPointLabelRaw(rawName, equipCategory, currentLabel, emValueClass(sampleValue) === 'numeric');
+  if (!nextLabel || nextLabel === currentLabel) return currentLabel;
+  // The audit column check: a label that is the column of the point is never replaced by one that drops the column.
+  var column = emMapPointToColumnByName(rawName, null, equipCategory);
+  if (column && emLabelWordKey(emColLabel(column)) === emLabelWordKey(currentLabel) && emLabelWordKey(emColLabel(column)) !== emLabelWordKey(nextLabel)) return currentLabel;
+  return nextLabel;
+}
+
 function emPointPanelInfo(rawName, equipCategory, sampleValue) {
   var info = emPointPanelInfoBase(rawName, equipCategory, sampleValue);
   var agreed = emAgreedPointLabel(rawName, equipCategory, sampleValue);
@@ -6671,6 +7006,9 @@ function emPointPanelInfo(rawName, equipCategory, sampleValue) {
     info.label = emNameOwnLabel(rawName);
     info.typedByName = true;
   }
+  // A name that is not in the agreed table: a general label ("Fire / Life Safety", a PID object) is replaced by the specific type of the name (emSpecificPointLabel).
+  // The agreed table already holds the result of the same rules for every listed pair, so a listed pair is never changed here.
+  if (agreed === null) info.label = emSpecificPointLabel(rawName, equipCategory, info.label, sampleValue);
   return info;
 }
 
