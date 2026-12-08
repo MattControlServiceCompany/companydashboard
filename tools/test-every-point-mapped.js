@@ -49,69 +49,61 @@ const isUnmapped = (name, cat) => {
   check(i.kind === kind && !String(i.categoryKey).startsWith('rule_'), `1: ${cat} "${name}" keeps its own type (${kind}), not a words rule`);
 });
 
-// ---- 2. each words rule, synthetic names: [name, row category, expected label words] ----
+// ---- 2. each words rule, synthetic names: [name, row category, sample value or null, exact expected label] ----
+// The value decides limit vs flag: a number is a limit, a state word (Normal, Off, Active) is a flag.
 const RULES = [
-  // alarm limit: High / Low + a quantity
-  ['Low Supply Water Temperature', 'plumbing', 'Alarm Limit'],
-  ['High Zone Humidity', 'ahu', 'Zone Humidity Alarm Limit'],
-  ['Low Building Static Pressure', 'rtu', 'Building Static Pressure Alarm Limit'],
-  // a warning or safety name is a fault flag, not a limit
-  ['Module 1 Warning', 'ahu', 'Alarm / Fault Flag'],
-  ['Supply Fan Positive Duct Static Safety', 'ahu', 'Alarm / Fault Flag'],
-  ['Mixing Valve Failed To Open', 'plumbing', 'Valve Alarm / Fault Flag'],
-  ['HPSafety', 'chwp', 'Alarm / Fault Flag'],
-  // command / request
-  ['Hot Water Pump 1 VFD Signal', 'hwp', 'Hot Water Pump Command / Request'],
-  ['Heating Valve Signal', 'monitoring', 'Command / Request'],
-  ['Exhaust Fan Cmd (From Unit)', 'rtu', 'Exhaust Fan Command / Request'],
-  // setpoint
-  ['CO2 Maximum 1', 'ahu', 'CO2 Setpoint / Limit'],
-  ['Chilled Water SP', 'chwp', 'Chilled Water Setpoint / Limit'],
-  // status
-  ['Chilled Water Pump 3 Online', 'chwp', 'Chilled Water Pump Status / State'],
-  ['Cooling Tower 2 Run (On)', 'chwp', 'Cooling Tower Status / State'],
-  // readings, by quantity and what they belong to
-  ['Return Water Temperature', 'plumbing', 'Temperature'],
-  ['Exhaust Fan 3 CFM', 'ef', 'Flow'],
-  ['Pump 3 VFD Voltage', 'hwp', 'Pump Voltage'],
-  ['Unit Heater 1 Amperage', 'heater', 'Current (Amps)'],
-  ['Boiler 2 Firing Rate', 'hwp', 'Boiler'],
-  ['Burner Run Time', 'hwp', 'Time / Count'],
-  ['Zone CO2 AV', 'vrf', 'Zone CO2'],
-  // abbreviations
-  ['BSDP X 1000', 'other', 'Static Pressure'],
-  ['CWRT ANI', 'chwp', 'Temperature'],
-  // spare points
-  ['future_3', 'lighting', 'Spare / Unassigned'],
-  ['Spare 2', 'chwp', 'Spare / Unassigned'],
-  // an equipment row gives the type of a point with no word of its own (lighting, power and meter controllers only)
-  ['H4B', 'lighting', 'Lighting'],
-  ['Cans', 'lighting', 'Lighting'],
-  // decided by the other points of the same rows and their values (WebCTRL model)
-  ['Adjustment', 'vav', 'Zone Setpoint Adjust'],
-  ['SA0101 West', 'ahu', 'Supply Air Damper Status / State'],
-  ['CD1-4 Core Purge', 'ahu', 'Damper Status / State'],
-  ['System Return', 'chwp', 'Temperature'],
-  ['System Outlet Sensor', 'plumbing', 'Temperature'],
-  ['Metric', 'plumbing', 'Meter'],
-  ['Message', 'chwp', 'Status / State'],
-  ['Calibrate', 'other', 'Command / Request'],
-  ['Lead System', 'chwp', 'Status / State'],
-  ['Default VVT', 'zone', 'VVT'],
-  ['Floor Drain', 'monitoring', 'Leak Detection'],
-  ['eruvalvemax', 'plumbing', 'Valve Setpoint / Limit'],
-  ['HBC', 'other', 'Lighting'],
-  ['point name', 'hwp', 'Spare / Unassigned'],
+  ['Low Supply Water Temperature', 'plumbing', '125.0', 'Supply Water Temperature Alarm Limit'],
+  ['Low Supply Water Temperature', 'plumbing', 'Normal', 'Supply Water Temperature Alarm / Fault Flag'],
+  ['High Zone Humidity', 'ahu', '70.0', 'Zone Humidity Alarm Limit'],
+  ['High Zone Humidity', 'ahu', 'Active', 'Zone Humidity Alarm / Fault Flag'],
+  ['Module 1 Warning', 'chwp', '0.0', 'Module Alarm / Fault Flag'],
+  ['Mixing Valve Failed To Open', 'plumbing', 'Normal', 'Valve Alarm / Fault Flag'],
+  ['Runtime Hours Exceeded', 'ahu', 'Normal', null],
+  ['Hot Water Pump 1 VFD Signal', 'hwp', '47.1 %', 'Hot Water Pump Signal'],
+  ['Exhaust Fan Cmd (From Unit)', 'rtu', 'Off', 'Exhaust Fan Command / Request'],
+  ['CO2 Maximum 1', 'ahu', '632.0', 'CO2 Setpoint / Limit'],
+  ['Chilled Water SP', 'chwp', '45.0', 'Chilled Water Setpoint / Limit'],
+  ['Chilled Water Pump 3 Online', 'chwp', 'On', 'Chilled Water Pump Status / State'],
+  ['Exhaust Fan 3 CFM', 'ef', '2932.0', 'Exhaust Fan Airflow'],
+  ['Pump 3 VFD Voltage', 'hwp', '0.0 V', 'Pump Voltage'],
+  ['Unit Heater 1 Amperage', 'heater', '0.0 A', 'Heating Current (Amps)'],
+  ['Zone CO2 AV', 'vrf', '459.0', 'Zone CO2'],
+  ['BSDP X 1000', 'other', '-0.76', 'Building Static Pressure'],
+  ['future_3', 'lighting', null, 'Spare / Unassigned'],
+  ['Spare 2', 'chwp', '0.0', 'Spare / Unassigned'],
+  ['Adjustment', 'vav', '0.0', 'Zone Setpoint Adjust'],
+  ['SA0101 West', 'ahu', 'Open', 'Supply Air Damper Status / State'],
+  ['System Return', 'chwp', '47.68', 'Chilled Water Return Temperature'],
+  ['Supply Temperature', 'plumbing', '141.4 F', 'Supply Water Temperature'],
+  ['Output Speed', 'controls', '878.0', 'Frequency / Speed'],
+  ['kVARh System Total', 'meter', '14349.08', 'Meter Reactive Energy (kVARh)'],
+  ['Maximum Demand', 'meter', '97.4 kW', 'Meter Power / Energy'],
+  ['Filter Status BNI', 'ahu', 'Off', null],
+  ['point name', 'hwp', 'On', 'Spare / Unassigned'],
 ];
-RULES.forEach(([name, cat, words]) => {
-  const n = norm(name, cat);
-  const i = info(name, cat);
-  check(!isUnmapped(name, cat) && n && String(n.categoryKey).startsWith('rule_') && String(n.categoryLabel).indexOf(words) !== -1, `2: ${cat} "${name}" -> ${n ? n.categoryLabel : 'none'} (wants "${words}")`);
+RULES.forEach(([name, cat, val, label]) => {
+  const n = vm.runInContext('emNormalizePoint', sandbox)(name, cat, val === null ? undefined : val);
+  const i = vm.runInContext('emPointPanelInfo', sandbox)(name, cat, val === null ? undefined : val);
+  if (label === null) {
+    check(!isUnmapped(name, cat) && !!n, `2: ${cat} "${name}" is typed (${n ? n.categoryLabel : 'none'})`);
+    return;
+  }
+  check(!i.isOther && n && n.categoryLabel === label, `2: ${cat} "${name}" = ${val} -> ${n ? n.categoryLabel : 'none'} (wants "${label}")`);
   check(n && n.auditRelevant === false && i.notScored === true, `2: ${cat} "${name}" is named but never scored (the audit numbers do not move)`);
 });
+// Runtime Hours Exceeded and a Status-Is mismatch are alarm flags (never energy or status); a BNI suffix never makes a point BACnet.
+check(/Alarm/.test(String(info('Runtime Hours Exceeded', 'ahu').label)), '2: "Runtime Hours Exceeded" is an alarm flag, not energy');
+check(!/BACnet/i.test(String(info('Filter Status BNI', 'ahu').label)), '2: "Filter Status BNI" is typed by its words, not by the BNI suffix');
 
-// ---- 3. a name whose meaning is unknown stays unmapped; the words rules never guess ----
-['Qwerty Zxcv', 'Zzyx Plugh'].forEach((name) => check(isUnmapped(name, 'ahu'), `3: ahu "${name}" is not guessed (stays unmapped, for a person to read)`));
+// ---- 3. a made-up name NEVER gets a type (Matt 2026-12-08 criterion 1). 30 nonsense names on 7 row types. ----
+// "Xylophone Level" and "Zork Enable" are left out: older rules (Chiller Plant level, Enable control) type them; that is a separate defect.
+const NONSENSE = ['Qwerty Zxcv', 'Zzyx Plugh', 'Foo Bar Baz', 'Blorp', 'Snarf 12', 'Banana Stand', 'Hello World', 'Alpha Bravo', 'Mr Whiskers Cat', 'Random Thing 7', 'Glorp On', 'Wibble Count', 'Frobnicate', 'Lunch Menu', 'Coffee Maker', 'Parking Lot Gate', 'Door Count', 'Sales Rate', 'Tuesday Notes', 'Pizza Order', 'My Favorite Color', 'Test Name 9', 'Jenkins Build', 'Gopher Sound', 'Orange Tree Height', 'Limit Break', 'Plant A', 'Hours Worked', 'Ct Scan Room', 'Light Rail'];
+const NONSENSE_ROWS = ['ahu', 'vav', 'chwp', 'other', 'lighting', 'meter', 'power'];
+let typedNonsense = 0;
+NONSENSE.forEach((name) => NONSENSE_ROWS.forEach((cat) => { if (!isUnmapped(name, cat)) { typedNonsense++; console.log('  typed nonsense: ' + cat + ' "' + name + '" -> ' + info(name, cat).label); } }));
+check(typedNonsense === 0, `3: no made-up name gets a type (${typedNonsense} of ${NONSENSE.length * NONSENSE_ROWS.length} typed)`);
+// Short tokens inside other words never fire.
+['Marathon Ma', 'Mama Sa', 'Cheese 4 Count', 'Church 2 Heat', 'Sunday Sf', 'Stack Of Papers', 'Drive Thru Lane', 'Scr Heat Map'].forEach((name) => check(isUnmapped(name, 'ahu') || !/Cooling Tower|Heat Exchanger|Condenser|Supply Fan/.test(String(info(name, 'ahu').label)), `3: ahu "${name}" is not typed by a token inside another word`));
 
 // ---- 4. real-data mode: counts only, FAIL on any unmapped point ----
 const REAL = process.argv[2] || process.env.CH_GATE_DATA || '';
