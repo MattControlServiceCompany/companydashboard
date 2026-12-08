@@ -2009,33 +2009,9 @@ function _updateCompactHdrBaseline(projId) {
   const blCost = bt.cost;
   // Fallback (no baseline set on any meter yet): raw all-bills sum, labeled "Total Cost" instead of
   // "Baseline" below -- not an audited baseline reconciliation figure.
-  let totalCost = 0,
-    totalKwh = 0,
-    totalTherms = 0,
-    totalPropane = 0,
-    billedSqft = 0, // floor area of the buildings that have bills (the "est." Site EUI divides by this, not the listed area)
-    billedBldgs = 0;
+  let totalCost = 0;
   getBaselineEligibleBldgs(projId).forEach((b) => {
-    let _hasBills = false;
     totalCost += getBuildingAllBillsCost(projId, b); // the one all-bills cost (app/utility-data.js); the Dashboard rows read it too
-    (b.meters || []).forEach((m) => {
-      if (isBaselineExcluded(projId, m.id)) return;
-      if (!isCalcCommodity(projId, m.commodity)) return;
-      (m.bills || []).forEach((bill) => {
-        _hasBills = true;
-        if (m.commodity === 'Gas') {
-          totalTherms += resolveGasUsageTherms(bill);
-        } else if (m.commodity === 'Propane') {
-          totalPropane += parseFloat(bill.gallonsDelivered) || parseFloat(bill.kwh) || parseFloat(bill.usage) || 0;
-        } else {
-          totalKwh += parseFloat(bill.kwh) || parseFloat(bill.usage) || 0;
-        }
-      });
-    });
-    if (_hasBills) {
-      billedSqft += parseInt(b.sqft || 0);
-      billedBldgs++;
-    }
   });
   const useCost = blCost > 0 ? blCost : totalCost;
   const label = blCost > 0 ? 'Baseline' : 'Total Cost';
@@ -2049,12 +2025,9 @@ function _updateCompactHdrBaseline(projId) {
         (blPeriod ? ' (' + blPeriod + ')' : '') +
         ', all baseline meters. The Dashboard cards compare other months with it.'
       : 'Total cost of every bill on file (no baseline is set yet). It is not a baseline.';
-  const eui =
-    bt.eui > 0
-      ? bt.eui.toFixed(1)
-      : billedSqft > 0 && computeKBtu(totalKwh, totalTherms, totalPropane) > 0
-        ? computePeriodEUI(computeKBtu(totalKwh, totalTherms, totalPropane), 12, billedSqft).toFixed(1)
-        : '—';
+  // No baseline EUI: the estimate is the newest 12 complete bill months of each building (projectAnnualUse, utility-data.js), never all bills / 12.
+  const _annualUse = bt.eui > 0 ? null : projectAnnualUse(projId);
+  const eui = bt.eui > 0 ? bt.eui.toFixed(1) : _annualUse && _annualUse.eui != null ? _annualUse.eui.toFixed(1) : '—';
   const blEl = document.getElementById('phc-baseline-' + projId);
   const euiEl = document.getElementById('phc-eui-' + projId);
   if (blEl) {
@@ -2072,8 +2045,8 @@ function _updateCompactHdrBaseline(projId) {
       bt.eui > 0
         ? 'Site Energy Use Intensity of the baseline: yearly energy use per square foot, in kBtu'
         : eui !== '—'
-          ? 'Estimate with no baseline set: all bills on file counted as 12 months, over the area of the buildings that have bills (' + billedBldgs + ' of ' + getBaselineEligibleBldgs(projId).length + ' buildings, ' + billedSqft.toLocaleString() + ' sf). Not a measured EUI.'
-          : 'Site Energy Use Intensity: needs a baseline or bills and building square feet';
+          ? 'Estimate with no baseline set: the newest 12 complete bill months of each building, over the area of the buildings that have them (' + _annualUse.buildings + ' of ' + _annualUse.of + ' buildings, ' + _annualUse.sqft.toLocaleString() + ' sf). Not a measured EUI.'
+          : 'Needs 12 bill months in a row for a building (and its square feet), or a baseline';
     euiEl.innerHTML = 'Site EUI <span class="phc-val">' + eui + '</span>' + (bt.eui > 0 || eui === '—' ? '' : ' <span style="font-size:10px;color:var(--text3)">est.</span>');
   }
   _phcFullTitle(projId);
@@ -2217,7 +2190,6 @@ function initDashboardTab(projId) {
       blTherms = 0,
       blPropane = 0,
       blPeriod = '',
-      allCost = 0,
       allKwh = 0,
       allTherms = 0,
       allPropane = 0;
@@ -2335,15 +2307,11 @@ function initDashboardTab(projId) {
           const lastEnd = bills[bills.length - 1].end;
           if (lastEnd && (!latestBillEnd || lastEnd > latestBillEnd)) latestBillEnd = lastEnd;
         }
-        bills.slice(-12).forEach((bill) => {
-          curCost += getBillChargesCost(bill, m.commodity, _blBasis);
-        });
         // Usage for Current Site EUI: every billed month by bill month (same helper as the normalized path;
         // resolveGasUsageTherms is the one gas-usage fallback chain).
         addUse(m, bills);
         // Tally all bills as fallback when no baseline is set
         (m.bills || []).forEach((bill) => {
-          allCost += getBillChargesCost(bill, m.commodity, _blBasis);
           if (m.commodity === 'Gas') {
             // Same single gas-usage helper as curTherms above.
             allTherms += resolveGasUsageTherms(bill);
@@ -2383,9 +2351,11 @@ function initDashboardTab(projId) {
       blCost = Object.values(bldgMoBase).reduce((s, v) => s + v, 0); // the baseline cost of the year: the sum of its calendar months
       addBldgQuarters(projId, b.id, meterSavByYMs);
     }
-    // Fallback: if no baseline set and actual mode, annualize allCost
-    const totalBillCount = meters.reduce((s, m) => s + (m.bills || []).length, 0);
-    const annualizedAllCost = totalBillCount > 12 ? (allCost / totalBillCount) * 12 : allCost;
+    // Fallback: no baseline set and actual mode: the cost of the building's newest 12 complete bill months (buildingAnnualUse, the one owner);
+    // none when it has no such window. The Current cost of the actual path is the same figure.
+    const _bldgAnnual = useNormalized ? null : buildingAnnualUse(projId, b.id);
+    const annualizedAllCost = _bldgAnnual ? _bldgAnnual.cost : 0;
+    if (!useNormalized) curCost = annualizedAllCost;
     const useCost = blCost > 0 ? blCost : useNormalized ? 0 : annualizedAllCost;
     const useKwh = blKwh > 0 ? blKwh : allKwh;
     const useTherms = blTherms > 0 ? blTherms : allTherms;

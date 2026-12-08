@@ -1066,6 +1066,26 @@ function buildingAnnualUse(pid, bid) {
   };
 }
 
+// projectAnnualUse(pid) - the annual use of a project: buildingAnnualUse summed over the buildings of the Dashboard list
+// (getBaselineEligibleBldgs). A building with no complete 12-month window adds nothing. Returns null when no building has a window.
+// { cost, kBtu, sqft (floor area of the buildings that have a window), buildings (with a window), of (listed), eui (computePeriodEUI over the summed kBtu and area; null with no area) }.
+// The Dashboard project card (core.js _updateCompactHdrBaseline) reads it; it is the one project sum of the owner (Claude, 2026-12-08, D21).
+function projectAnnualUse(pid) {
+  const listed = getBaselineEligibleBldgs(pid);
+  const sum = { cost: 0, kBtu: 0, sqft: 0, buildings: 0, of: listed.length, eui: null };
+  listed.forEach((b) => {
+    const u = buildingAnnualUse(pid, b.id);
+    if (!u) return;
+    sum.cost += u.cost;
+    sum.kBtu += u.kBtu;
+    sum.sqft += u.sqft;
+    sum.buildings++;
+  });
+  if (!sum.buildings) return null;
+  sum.eui = sum.sqft > 0 ? computePeriodEUI(sum.kBtu, 12, sum.sqft) : null;
+  return sum;
+}
+
 // BLOCKER 1 fix: one helper, zero raw meter.baselineInclude reads left in the codebase
 // (the field itself no longer exists; the old per-project migration was removed 2026-12-02).
 // Successor is per-PROJECT, stored in project.scope.meterExcludeIds -- the same meter can
