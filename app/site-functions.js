@@ -2508,6 +2508,11 @@ async function siteResetAllMeterTableSettings() {
    site-ui.js delegates to this array and should NOT maintain its own copy.
 */
 var RELEASE_NOTES = [
+  { v: 'v2026.12.08.421', date: '2026-12-08', title: 'Point types reviewed, bill scan checks, Audit Report fixes',
+    items: [ { type: 'fixed', text: 'Equipment Matrix: every BAS point type was reviewed again. Domestic water heater points no longer show as Boiler, Enable points show as commands, valve and damper percent feedback shows as a position, and limit points show as alarms. Odd values (for example a negative or impossible reading) get a review flag; they are never removed.' },
+             { type: 'fixed', text: 'Audit Report: a point now counts only for the column its type belongs to. A status point no longer gives credit for a command (for example "Outside Air Damper Status" on a VAV box).' },
+             { type: 'fixed', text: 'Bill scan: water bills with more than one meter show the right usage. A rate or usage far from the saved history of the account gets a review flag. A gas usage that was not read from the bill is held for review, never saved without notice.' },
+             { type: 'improved', text: 'Reports and Dashboard: utility use, EUI and annual cost come from one calculation everywhere.' } ] },
   { v: 'v2026.12.08.420', date: '2026-12-08', title: 'Bill scan reading: pen marks and handwriting',
     items: [ { type: 'fixed', text: 'PDF / OCR: values with pen marks, circles or handwriting over them are now read.' } ] },
   { v: 'v2026.12.07.419', date: '2026-12-07', title: 'Audit Report fixes, Calendar Done status, more section tests',
