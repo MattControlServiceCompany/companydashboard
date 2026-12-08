@@ -1076,6 +1076,86 @@ const CB_Y = 1265;
   const oOnly2 = await BL.readPage([{ label: '2.5x', score: 1, ...synth({ rows: O_ROWS.map((x) => (x.label === 'FUEL ADJUSTMENT' ? { ...x, value: '-70.89' } : x)), totals: { cb: '$3,617.70', tad: 'x5' } }), text: oPage.text }], oOcr, oOpts());
   check('O a residual that is not the flat saved fee (5.00 against 4.00) stays held', oOnly2.ok && oOnly2.read.rows[5].value.text == null && oOnly2.read.held.length === 1, j(oOnly2.ok && [oOnly2.read.lines, oOnly2.read.held]));
 
+  // P. ink cleanup (R10, backlog f8cb0468): a pen circle, a pen line or handwriting over a printed amount must not stop it
+  // from being read. Synthetic cell: print = five hollow digit blocks (height 24, width 11, stroke 3, gap 6) in dark gray on white.
+  const P_W = 160;
+  const P_H = 40;
+  const pCell = (pen) => {
+    const rgba = new Uint8ClampedArray(P_W * P_H * 4).fill(255);
+    const set = (x, y, rgb) => {
+      if (x < 0 || y < 0 || x >= P_W || y >= P_H) return;
+      const i = (y * P_W + x) * 4;
+      rgba[i] = rgb[0];
+      rgba[i + 1] = rgb[1];
+      rgba[i + 2] = rgb[2];
+    };
+    const printed = [];
+    for (let d = 0; d < 5; d++) {
+      const x0 = 40 + d * 17;
+      for (let y = 8; y < 32; y++)
+        for (let x = x0; x < x0 + 11; x++) {
+          const edge = x < x0 + 3 || x >= x0 + 8 || y < 11 || y >= 29;
+          if (edge) {
+            set(x, y, [40, 40, 40]);
+            printed.push([x, y]);
+          }
+        }
+    }
+    // the pen is drawn over the print: each channel keeps the darker of print and pen (ink on paper)
+    const ink = (x, y, rgb) => {
+      if (x < 0 || y < 0 || x >= P_W || y >= P_H) return;
+      const i = (y * P_W + x) * 4;
+      for (let c = 0; c < 3; c++) rgba[i + c] = Math.min(rgba[i + c], rgb[c]);
+    };
+    if (pen) pen(ink);
+    return { rgba, printed };
+  };
+  const darkAt = (gray, pts) => pts.filter(([x, y]) => gray[y * P_W + x] < 128).length;
+  const lum = (rgba) => Uint8ClampedArray.from({ length: P_W * P_H }, (_, i) => Math.round(0.299 * rgba[i * 4] + 0.587 * rgba[i * 4 + 1] + 0.114 * rgba[i * 4 + 2]));
+  const blue = [30, 90, 230];
+  const penLine = (rgb) => (set) => {
+    for (let x = 4; x < P_W - 4; x++) for (let t = 0; t < 3; t++) set(x, 19 + t + Math.round(x / 40), rgb);
+  };
+  const penCircle = (rgb) => (set) => {
+    for (let a = 0; a < 360; a += 1) {
+      const x = Math.round(80 + 100 * Math.cos((a * Math.PI) / 180));
+      const y = Math.round(20 + 24 * Math.sin((a * Math.PI) / 180));
+      set(x, y, rgb);
+      set(x, y + 1, rgb);
+    }
+  };
+  const clean = pCell(null);
+  check('P a clean cell: no colour, no stroke, so no extra reading', BL.inkFreeGray(clean.rgba, P_W, P_H) === null && BL.strokeFreeGray(lum(clean.rgba), P_W, P_H, P_H, 0) === null);
+  for (const [name, pen] of [['blue line', penLine(blue)], ['blue circle', penCircle(blue)]]) {
+    const cell = pCell(pen);
+    const g = BL.inkFreeGray(cell.rgba, P_W, P_H);
+    check('P ' + name + ': the brightest channel keeps the print, the pen goes light', !!g && darkAt(g, cell.printed) === cell.printed.length && g[19 * P_W + 6] > 200, g && darkAt(g, cell.printed) + '/' + cell.printed.length);
+  }
+  for (const [name, pen] of [['black line', penLine([60, 60, 60])], ['black circle edge', penCircle([70, 70, 70])]]) {
+    const cell = pCell(pen);
+    const r = BL.strokeFreeGray(lum(cell.rgba), P_W, P_H, P_H, 0);
+    const kept = r ? darkAt(r.gray, cell.printed) : 0;
+    const penLeft = r ? Array.from(r.gray).filter((v, i) => v < 128 && !cell.printed.some(([x, y]) => y * P_W + x === i)).length : -1;
+    check('P ' + name + ': at least 75% of the print stays' + (name === 'black line' ? ' and the line is gone' : ''), kept >= cell.printed.length * 0.75 && (name !== 'black line' || (!!r && penLeft < 40)), 'kept ' + kept + '/' + cell.printed.length + ' pen left ' + penLeft);
+  }
+  // the engine: the plain readings of the Stormwater cell are garbage, the ink reading is "4.00"; the ink readings are candidates the
+  // page sum proves. A cell with no pen of one kind (ink reading null) adds no empty reading.
+  const pCalls = [];
+  const pOcr = (box, cfg) => {
+    pCalls.push(cfg.ink || 'plain');
+    if (cfg.ink === 'color') return Promise.resolve('4.00');
+    if (cfg.ink === 'stroke') return Promise.resolve(null);
+    return Promise.resolve('1 ,');
+  };
+  const pRes = await readPage(synth({ rows: ROWS.map((x) => (x.label === 'STORMWATER' ? { ...x, value: 'Aw' } : x)), totals: TOTALS }), pOcr);
+  check(
+    'P a pen over Stormwater: the coloured-ink reading 4.00 is proved by the page sum; the null stroke reading is no reading',
+    pRes.ok && pRes.read.rows[5].value.text === '4.00' && pRes.read.held.length === 0 && pCalls.includes('color') && pCalls.includes('stroke'),
+    j(pRes.ok && [pRes.read.lines, pRes.read.held, pCalls]),
+  );
+  const pWrong = await readPage(synth({ rows: ROWS.map((x) => (x.label === 'STORMWATER' ? { ...x, value: 'Aw' } : x)), totals: TOTALS }), (box, cfg) => Promise.resolve(cfg.ink === 'color' ? '5.00' : '1 ,'));
+  check('P an ink reading the page sum does not prove (5.00 against 4.00) is never used', pWrong.ok && pWrong.read.rows[5].value.text !== '5.00', j(pWrong.ok && [pWrong.read.lines, pWrong.read.held]));
+
   console.log('\n' + passes + ' passed, ' + fails + ' failed');
   process.exit(fails ? 1 : 0);
 })();

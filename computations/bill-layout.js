@@ -1334,6 +1334,11 @@
     { zoom: 4, psm: 7, whitelist: true },
     { zoom: 4, psm: 7, whitelist: false },
     { zoom: 2, psm: 7, whitelist: true },
+    // R10: the same cell with the pen taken out (color: inkFreeGray, a coloured pen; stroke: strokeFreeGray, long pen lines and handwriting beside the amount; amount: amountOnlyGray, the amount alone with the digits whole).
+    // The caller returns null when the cell has no pen of that kind, so a clean cell gets no extra reading.
+    { zoom: 4, psm: 7, whitelist: true, ink: 'color' },
+    { zoom: 4, psm: 7, whitelist: true, ink: 'stroke' },
+    { zoom: 4, psm: 7, whitelist: true, ink: 'amount' },
   ];
   // Candidate amounts in one OCR reading of a value cell. Every candidate is made of the digits OCR
   // read; the money format places a lost point before the last two digits, and both signs are tried
@@ -1512,6 +1517,243 @@
     });
     return out;
   }
+  // ── Ink cleanup for the box re-read (R10, backlog f8cb0468) ──────────────────────────────────────
+  // A pen circle, a pen line or handwriting over a printed amount must not stop the amount from being read.
+  // Two pure pixel rules (no DOM; the caller gives RGBA or gray arrays) make EXTRA readings of the same
+  // cell. Each extra reading is only a candidate: the page sum still proves it (R1-R9). A rule that finds
+  // nothing to remove returns null, so a clean cell gets no extra reading.
+  //  1. inkFreeGray: print is neutral (black or gray); a coloured pen (blue, cyan, red, green) has colour.
+  //     The brightest channel makes colour ink light and keeps black print (print under the pen stays dark in
+  //     every channel). Used only when the cell has coloured pixels.
+  //  2. strokeFreeGray: a black or gray pen has no colour. A pen stroke is a long thin line; no printed
+  //     character has a straight dark run as long as the text line. Dark runs (across, down and at 45
+  //     degrees) longer than the limit are painted white, with one pixel more each side.
+  var INK_MIN_CHROMA = 40; // max channel - min channel of a coloured pixel
+  var INK_MIN_PIXELS = 12; // and at least this many coloured dark-ish pixels (and 0.3% of the cell)
+  function inkFreeGray(rgba, w, h) {
+    var n = w * h;
+    var coloured = 0;
+    var gray = new Uint8ClampedArray(n);
+    for (var i = 0; i < n; i++) {
+      var r = rgba[i * 4],
+        g = rgba[i * 4 + 1],
+        b = rgba[i * 4 + 2];
+      var hi = Math.max(r, g, b),
+        lo = Math.min(r, g, b);
+      gray[i] = hi;
+      if (hi - lo >= INK_MIN_CHROMA && hi < 240) coloured++;
+    }
+    if (coloured < INK_MIN_PIXELS || coloured < n * 0.003) return null;
+    return gray;
+  }
+  // The dark threshold: Otsu on the gray levels.
+  function otsuThreshold(gray) {
+    var hist = new Array(256).fill(0);
+    for (var i = 0; i < gray.length; i++) hist[gray[i]]++;
+    var total = gray.length,
+      sum = 0;
+    for (var t = 0; t < 256; t++) sum += t * hist[t];
+    var sumB = 0,
+      wB = 0,
+      best = 0,
+      thr = 127;
+    for (var k = 0; k < 256; k++) {
+      wB += hist[k];
+      if (!wB) continue;
+      var wF = total - wB;
+      if (!wF) break;
+      sumB += k * hist[k];
+      var mB = sumB / wB,
+        mF = (sum - sumB) / wF;
+      var between = wB * wF * (mB - mF) * (mB - mF);
+      if (between > best) {
+        best = between;
+        thr = k;
+      }
+    }
+    return thr;
+  }
+  // gray: the cell (dark print on light paper), w x h. textH: the height of one printed line in pixels (the
+  // cell height without padding). margin: the white padding around the crop (the crop edge is the inner
+  // rectangle). Returns { gray, removed } (a new array, removed = pixels painted white) or null when nothing
+  // looks like pen. Two steps:
+  //  a. a straight chain of dark pixels (across, down, 45 degrees; a gap of 2 pixels is bridged) longer than
+  //     1.15 line heights is a stroke; it is painted white with one pixel of fringe.
+  //  b. the amount is one cluster at the right of the cell (see isolateAmount): handwriting beside it and a
+  //     neighbouring text line are painted white.
+  function strokeFreeGray(gray, w, h, textH, margin) {
+    var m = margin || 0;
+    var thr = otsuThreshold(gray);
+    var dark = new Uint8Array(w * h);
+    for (var i = 0; i < dark.length; i++) dark[i] = gray[i] <= thr ? 1 : 0;
+    var kill = new Uint8Array(w * h);
+    var limit = Math.max(8, Math.round(textH * 1.15));
+    var GAP = 2;
+    var DIRS = [
+      [1, 0],
+      [0, 1],
+      [1, 1],
+      [1, -1],
+    ];
+    var markRun = function (trace) {
+      for (var t = 0; t < trace.length; t++) kill[trace[t]] = 1;
+    };
+    DIRS.forEach(function (d) {
+      var dx = d[0],
+        dy = d[1];
+      for (var y = 0; y < h; y++) {
+        for (var x = 0; x < w; x++) {
+          var px = x - dx,
+            py = y - dy;
+          if (px >= 0 && px < w && py >= 0 && py < h) continue;
+          var cx = x,
+            cy = y;
+          var trace = [],
+            gap = 0,
+            first = -1,
+            span = 0;
+          while (cx >= 0 && cx < w && cy >= 0 && cy < h) {
+            if (dark[cy * w + cx]) {
+              if (first < 0) first = 0;
+              trace.push(cy * w + cx);
+              gap = 0;
+              span = trace.length;
+            } else if (first >= 0) {
+              gap++;
+              if (gap > GAP) {
+                if (span > limit) markRun(trace);
+                trace = [];
+                first = -1;
+                gap = 0;
+                span = 0;
+              }
+            }
+            cx += dx;
+            cy += dy;
+          }
+          if (span > limit) markRun(trace);
+        }
+      }
+    });
+    var out = new Uint8ClampedArray(gray);
+    var removed = 0;
+    var paint = function (x2, y2) {
+      if (x2 < 0 || y2 < 0 || x2 >= w || y2 >= h) return;
+      if (out[y2 * w + x2] !== 255) {
+        out[y2 * w + x2] = 255;
+        removed++;
+      }
+    };
+    for (var y2 = 0; y2 < h; y2++)
+      for (var x2 = 0; x2 < w; x2++)
+        if (kill[y2 * w + x2]) for (var oy = -1; oy <= 1; oy++) for (var ox = -1; ox <= 1; ox++) paint(x2 + ox, y2 + oy);
+    // b. the amount is one cluster at the right of its cell: characters sit close together, handwriting beside it
+    //    is a gap of more than 0.45 cell heights (about 0.8 digit heights) away. Everything left of that gap is painted white. Of the text
+    //    lines inside the cluster columns only the one with most ink stays (a neighbouring row that the box cuts).
+    var isolated = isolateAmount(out, w, h, thr, textH);
+    removed += isolated;
+    return removed ? { gray: out, removed: removed } : null;
+  }
+  // Only step b of strokeFreeGray: the amount cluster alone (no stroke is cut out of the print). A pen that
+  // runs along the lower edge of the digits makes step a cut the digits too; this reading keeps them whole.
+  function amountOnlyGray(gray, w, h, textH) {
+    var out = new Uint8ClampedArray(gray);
+    var painted = isolateAmount(out, w, h, otsuThreshold(gray), textH);
+    return painted ? { gray: out, removed: painted } : null;
+  }
+  // Paints white what is not the amount cluster (its text line is the one at the middle of the crop); returns the number of pixels painted. gray is changed in place.
+  function isolateAmount(gray, w, h, thr, textH) {
+    var colInk = new Array(w).fill(0);
+    var rowInk = new Array(h).fill(0);
+    // the columns are counted over the middle of the crop only (0.6 cell heights each side): the edge of a
+    // neighbouring line must not bridge the gap between handwriting and the amount
+    var rowFrom = Math.max(0, Math.round(h / 2 - textH * 0.6)),
+      rowTo = Math.min(h - 1, Math.round(h / 2 + textH * 0.6));
+    for (var y = rowFrom; y <= rowTo; y++)
+      for (var x = 0; x < w; x++)
+        if (gray[y * w + x] <= thr) {
+          colInk[x]++;
+          rowInk[y]++;
+        }
+    // a column counts as ink when it has more than a fleck of dark pixels (the left-over fringe of a removed stroke is not ink)
+    var fleck = Math.max(2, Math.round(textH * 0.04));
+    var gapLimit = Math.max(6, Math.round(textH * 0.45));
+    // clusters: runs of ink columns whose gaps are at most gapLimit; each has its first and last column and the rows it covers
+    var clusters = [],
+      cl = null,
+      gap = 0;
+    for (var c = 0; c < w; c++) {
+      if (colInk[c] > fleck) {
+        if (!cl) {
+          cl = { xl: c, xr: c, yTop: h, yBot: -1 };
+          clusters.push(cl);
+        }
+        cl.xr = c;
+        gap = 0;
+        for (var cy = rowFrom; cy <= rowTo; cy++)
+          if (gray[cy * w + c] <= thr) {
+            if (cy < cl.yTop) cl.yTop = cy;
+            if (cy > cl.yBot) cl.yBot = cy;
+          }
+      } else if (cl && ++gap > gapLimit) {
+        cl = null;
+        gap = 0;
+      }
+    }
+    // the amount is the right-most cluster that is as high as a character and as wide as three of them (a corner of a pen circle is not)
+    var pick = null;
+    for (var k = clusters.length - 1; k >= 0; k--)
+      if (clusters[k].yBot - clusters[k].yTop + 1 >= textH * 0.3 && clusters[k].xr - clusters[k].xl + 1 >= textH * 0.8) {
+        pick = clusters[k];
+        break;
+      }
+    if (!pick) return 0;
+    var xl = pick.xl,
+      xr = pick.xr;
+    var painted = 0;
+    var blank = function (x, y) {
+      if (gray[y * w + x] <= thr) painted++; // only dark pixels count as removed; the fringe goes white with them
+      gray[y * w + x] = 255;
+    };
+    // text lines among the cluster columns: runs of rows with ink (a gap of 2 rows is bridged)
+    var inkRows = new Array(h).fill(0);
+    for (var y2 = 0; y2 < h; y2++)
+      for (var x2 = xl; x2 <= xr; x2++) if (gray[y2 * w + x2] <= thr) inkRows[y2]++;
+    var rowBridge = Math.max(2, Math.round(textH * 0.08)); // a pen line takes a few rows out of the print: bridge them
+    var bands = [],
+      cur = null,
+      rowGap = 0;
+    for (var y3 = 0; y3 < h; y3++) {
+      if (inkRows[y3] > 0) {
+        if (!cur) cur = { y0: y3, y1: y3, ink: 0 };
+        cur.y1 = y3;
+        cur.ink += inkRows[y3];
+        rowGap = 0;
+      } else if (cur && ++rowGap > rowBridge) {
+        bands.push(cur);
+        cur = null;
+        rowGap = 0;
+      }
+    }
+    if (cur) bands.push(cur);
+    // the text line of the cell is the band that holds the middle of the crop, else the nearest one (the cell
+    // box can include the edge of a neighbouring row)
+    var mid = h / 2;
+    var distance = function (b) {
+      return mid < b.y0 ? b.y0 - mid : mid > b.y1 ? mid - b.y1 : 0;
+    };
+    var best = null;
+    bands.forEach(function (b) {
+      if (!best || distance(b) < distance(best) || (distance(b) === distance(best) && b.ink > best.ink)) best = b;
+    });
+    for (var y4 = 0; y4 < h; y4++)
+      for (var x4 = 0; x4 < w; x4++) {
+        var inCluster = x4 >= xl && x4 <= xr && best && y4 >= best.y0 && y4 <= best.y1;
+        if (!inCluster) blank(x4, y4);
+      }
+    return painted;
+  }
+
   function rereadBoxes(read, tpl, ocrBox) {
     var chain = Promise.resolve(read);
     sumGroups(tpl).forEach(function (group) {
@@ -1537,6 +1779,8 @@
           chain = chain.then(function () {
             return Promise.resolve(ocrBox(p.box, cfg)).then(
               function (txt) {
+                // R10: an ink-cleanup reading the cell does not need (no pen found) is null: no reading, not an empty one
+                if (txt == null && cfg.ink) return;
                 list.push({ cfg: cfg, text: txt == null ? '' : String(txt) });
               },
               function () {
@@ -2018,6 +2262,9 @@
     dollarCellValue: dollarCellValue,
     rereadPlan: rereadPlan,
     rereadBoxes: rereadBoxes,
+    inkFreeGray: inkFreeGray,
+    strokeFreeGray: strokeFreeGray,
+    amountOnlyGray: amountOnlyGray,
     pageSum: pageSum,
     sumGroups: sumGroups,
     sumHolds: sumHolds,

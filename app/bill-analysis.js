@@ -13663,6 +13663,37 @@ function _padCanvas(srcCanvas, m) {
   ctx.drawImage(srcCanvas, m, m);
   return dst;
 }
+// _inkCleanedCanvas (backlog f8cb0468): the padded cell canvas with the pen taken out, as a gray canvas, or
+// null when the cell has no pen of that kind. mode 'color': a coloured pen (BILL_LAYOUT.inkFreeGray);
+// 'stroke': long pen lines and handwriting beside the amount (BILL_LAYOUT.strokeFreeGray); 'amount': the amount
+// cluster alone (BILL_LAYOUT.amountOnlyGray). The coloured-pen result is their base when the cell has colour. The pixel rules are in computations/bill-layout.js; this only moves pixels in and out.
+function _inkCleanedCanvas(cellCanvas, mode, margin) {
+  const w = cellCanvas.width,
+    h = cellCanvas.height;
+  const rgba = cellCanvas.getContext('2d').getImageData(0, 0, w, h).data;
+  let gray = BILL_LAYOUT.inkFreeGray(rgba, w, h);
+  if (mode === 'stroke' || mode === 'amount') {
+    if (!gray) {
+      gray = new Uint8ClampedArray(w * h);
+      for (let i = 0; i < w * h; i++) gray[i] = Math.round(0.299 * rgba[i * 4] + 0.587 * rgba[i * 4 + 1] + 0.114 * rgba[i * 4 + 2]);
+    }
+    const textH = h - 2 * margin;
+    const cleaned = mode === 'stroke' ? BILL_LAYOUT.strokeFreeGray(gray, w, h, textH, margin) : BILL_LAYOUT.amountOnlyGray(gray, w, h, textH);
+    gray = cleaned ? cleaned.gray : null;
+  }
+  if (!gray) return null;
+  const dst = document.createElement('canvas');
+  dst.width = w;
+  dst.height = h;
+  const dctx = dst.getContext('2d');
+  const img = dctx.createImageData(w, h);
+  for (let i = 0; i < w * h; i++) {
+    img.data[i * 4] = img.data[i * 4 + 1] = img.data[i * 4 + 2] = gray[i];
+    img.data[i * 4 + 3] = 255;
+  }
+  dctx.putImageData(img, 0, 0);
+  return dst;
+}
 // _grayscaleCanvas (backlog 37d5fb0e-fueladj follow-up, 2026-09-14): plain
 // luminance grayscale, no thresholding (unlike binarizeCanvas's Otsu B/W
 // above) — the targeted-crop research
@@ -15971,7 +16002,19 @@ async function extractPDFText(ab, statusCb, opts) {
               const _cell = _padCanvas(_scaleCanvas(_crop, _geom.scale), 8 * cfg.zoom);
               _crop.width = 0;
               _crop.height = 0;
-              const _gray = _grayscaleCanvas(_cell);
+              // R10 (backlog f8cb0468): an ink config reads the same cell with the pen taken out
+              // (BILL_LAYOUT.inkFreeGray / strokeFreeGray). null = this cell has no pen of that kind.
+              let _gray;
+              if (cfg.ink) {
+                _gray = _inkCleanedCanvas(_cell, cfg.ink, 8 * cfg.zoom);
+                if (!_gray) {
+                  _cell.width = 0;
+                  _cell.height = 0;
+                  return null;
+                }
+              } else {
+                _gray = _grayscaleCanvas(_cell);
+              }
               _cell.width = 0;
               _cell.height = 0;
               try {
