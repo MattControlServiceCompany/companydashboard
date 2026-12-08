@@ -16851,7 +16851,7 @@ var A36_SCOPE_PROGRAM = {
   chwp_staging: { plain: 'chiller staging', noun: 'chilled water system', does: 'a chiller starts only when the building needs it' },
   demandCtrl: { plain: 'CO2-based outdoor air control', noun: 'air handler', does: 'outdoor air follows the CO2 level' },
   vav_dcv: { plain: 'occupancy-based ventilation', noun: 'zone terminal unit', does: 'the outdoor air of each room follows its CO2 level' },
-  terminalStandard: { plain: 'terminal unit program upgrade', noun: 'zone terminal unit', does: 'the room airflow boxes get the standard ASHRAE 36 program' },
+  terminalStandard: { plain: 'terminal unit program upgrade', noun: 'zone terminal unit', does: 'the room airflow boxes get the Control Service Company standard terminal unit program' },
   override: { plain: 'manual overrides removed', noun: 'place', does: 'setpoints that are held by hand are released, so the automatic control runs again' },
   offlineCheck: { plain: 'offline unit check', noun: 'unit', does: 'we find out why the unit does not report (power and network)' },
   sensorCheck: { plain: 'sensor check', noun: 'sensor', does: 'we check a sensor whose reading is wrong, so the control program can trust it' },
@@ -19086,6 +19086,7 @@ function _a36ExecLabelWords(label) {
 
 // The device and point findings of the findings model for the Detailed Executive Summary, grouped by label, most units first: { label, units,
 // libs }. The CO2 sensor findings are left out: the ventilation paragraph states them.
+// A missing point that is the root of a sequence takes the sequence name (f.seqNamed, _a36DetFoldRepeatedCauses): it is a sequence, not a device, and is left out too.
 function _a36ExecDeviceGroups(d) {
   var ctx;
   try {
@@ -19097,7 +19098,7 @@ function _a36ExecDeviceGroups(d) {
   var by = {};
   var list = [];
   ctx.model.findings.forEach(function (f) {
-    if (f.kind === 'seq' || f.kind === 'setpoint' || f.kind === 'schedule' || f.kind === 'terminalStd' || f.key === 'powerMeter' || f.key === 'disabledSequences' || f.category === 'lighting' || A36_DET_OVERRIDE_KEYS.indexOf(f.key) > -1 || A36_DET_DCV_KEYS.indexOf(f.key) > -1 || /\bCO2\b|carbon dioxide/i.test(f.label || '')) return;
+    if (f.kind === 'seq' || f.seqNamed || f.kind === 'setpoint' || f.kind === 'schedule' || f.kind === 'terminalStd' || f.key === 'powerMeter' || f.key === 'disabledSequences' || f.category === 'lighting' || A36_DET_OVERRIDE_KEYS.indexOf(f.key) > -1 || A36_DET_DCV_KEYS.indexOf(f.key) > -1 || /\bCO2\b|carbon dioxide/i.test(f.label || '')) return;
     var k = f.label;
     if (!by[k]) list.push((by[k] = { label: f.label, libSet: {}, units: 0, typeSet: {} }));
     by[k].libSet[f.lib] = true;
@@ -19211,14 +19212,22 @@ function _a36ExecSetpointScheduleSentences(d) {
   };
   // The zone terminal units counted in the opportunity tiers include the offline ones, which have no setpoint reading and so are not zones here:
   // the sentence says so, from the same left-out list as Appendix A (the one offline rule, emIsUnitOffline).
+  // The rooms the setpoint count does not judge (mechanical, electrical and network rooms, row.roomsNotJudged) are named too, so the zone count adds up.
   var offlineCount = 0;
+  var ownLimitCount = 0;
   if (sp.length) {
-    var leftOutByLib = _a36SetpointBuildingRows(d).leftOut;
+    var spRows = _a36SetpointBuildingRows(d);
+    var leftOutByLib = spRows.leftOut;
     Object.keys(leftOutByLib).forEach(function (bn) {
       offlineCount += leftOutByLib[bn].filter(function (z) { return z.offline; }).length;
     });
+    // The same count as each library's "The count leaves out N mechanical, electrical or network rooms" (row.roomsNotJudged).
+    (spRows.buildingRows || []).forEach(function (row) { ownLimitCount += row.roomsNotJudged || 0; });
   }
-  var offlineNote = offlineCount ? ' (' + _a36DetCountWord(offlineCount) + ' terminal unit' + (offlineCount === 1 ? ' is' : 's are') + ' offline and not counted)' : '';
+  var notCounted = [];
+  if (offlineCount) notCounted.push(_a36DetCountWord(offlineCount) + ' terminal unit' + (offlineCount === 1 ? ' is' : 's are') + ' offline');
+  if (ownLimitCount) notCounted.push(_a36DetCountWord(ownLimitCount) + ' mechanical, electrical or network room' + (ownLimitCount === 1 ? ' has' : 's have') + ' limits of ' + (ownLimitCount === 1 ? 'its' : 'their') + ' own');
+  var offlineNote = notCounted.length ? ' (not counted: ' + notCounted.join('; ') + ')' : '';
   if (sp.length)
     out.setpoints =
       // Matt 2026-11-18 ("What standard???"; context before the new information): the recommended setpoints first, then where and how many differ.
@@ -19287,7 +19296,7 @@ function _a36ExecDisabledSequencesParagraph(d) {
     });
   });
   return (
-    'The control programs of ' + rptCount(list.length) + ' of the ' + rptCount(d.portfolio.totalBuildings) + ' ' + (d.portfolio.totalBuildings === 1 ? nn.one : nn.many) + ' have sequences in the control program that are disabled: ' +
+    'The control programs of ' + rptCount(list.length) + ' of the ' + rptCount(d.portfolio.totalBuildings) + ' ' + (d.portfolio.totalBuildings === 1 ? nn.one : nn.many) + ' have disabled sequences: ' +
     _a36DetJoin(order.map(function (p) { return p + ' at ' + _a36DetJoin(by[p]); })) + '. ' +
     'Each library with a disabled sequence has one opportunity, which names the units.'
   );
@@ -19322,7 +19331,7 @@ function _a36ExecTerminalStandardParagraph(d) {
   return (
     'The terminal unit programs at ' + where + ' fall short of the Control Service Company standard terminal unit sequence. ' +
     (boxes ? (one ? 'The ' + nn.one + ' has ' : 'These ' + nn.many + ' have ') + rptCount(boxes) + ' terminal unit' + (boxes === 1 ? '' : 's') + '. ' : '') +
-    (allLack.length ? 'The programs have ' + _a36DetJoin(allLack.map(function (f) { return 'no ' + f.noun; })) + '. ' : '') +
+    (allLack.length ? 'The programs the audit read have ' + _a36DetJoin(allLack.map(function (f) { return 'no ' + f.noun; })) + '. ' : '') +
     someLack.map(function (f) {
       var at = atOf(f);
       return _a36DetJoin(at.map(function (x) { return x.lib; })) + (allLack.length ? ' also ' : ' ') + (at.length === 1 ? 'has' : 'have') + ' no ' + f.noun + '. ';
@@ -19718,11 +19727,6 @@ function rptPageASHRAE36Executive(n, d, detailedTitles, view) {
         return rptCount(s.qty) + (i ? ' for' : s.qty === 1 ? ' lacks the points for' : ' lack the points for') + ' ' + ASHRAE36_SEQUENCE_EXEC_PHRASE[s.key] + (s.key === 'ahu_economizer' ? ' sequence' : '');
       })) + '.';
     };
-    var _seqSentence = function (list, who, counted) {
-      return who + ' ' + _a36DetJoin(list.map(function (s, i) {
-        return rptCount(s.qty) + (i || counted ? (s.qty === 1 ? ' has' : ' have') : s.qty === 1 ? ' unit has' : ' units have') + ' no ' + ASHRAE36_SEQUENCE_EXEC_PHRASE[s.key];
-      })) + '.';
-    };
     var _whyOf = function (list) {
       var w = [];
       list.forEach(function (s) { var t = _seqWhy[s.key]; if (t && w.indexOf(t) === -1) w.push(t); });
@@ -19762,9 +19766,20 @@ function rptPageASHRAE36Executive(n, d, detailedTitles, view) {
         ''
       );
     var _pzSeq = _seqList(/^(hwp|chwp|vav)_/);
+    // The subject names only what the list holds: plants, zone terminals or both; each count names its own equipment.
+    var _pzSubjectSentence = function (list) {
+      var plantKey = function (s) { return /^(hwp|chwp)_/.test(s.key); };
+      var hasPlant = list.some(plantKey);
+      var hasZone = list.some(function (s) { return !plantKey(s); });
+      var subject = hasPlant && hasZone ? 'the plants and the zone terminals' : hasPlant ? 'the heating and cooling plants' : 'the zone terminals';
+      return subject + '. ' + _a36DetUpperFirst(_a36DetJoin(list.map(function (s) {
+        var one = plantKey(s) ? 'plant' : 'zone terminal unit';
+        return rptCount(s.qty) + ' ' + (s.qty === 1 ? one + ' has' : one + 's have') + ' no ' + ASHRAE36_SEQUENCE_EXEC_PHRASE[s.key];
+      }))) + '.';
+    };
     if (_pzSeq.length)
       _princ.push(
-        (_ordinal[_nth++] || 'A further opportunity') + ' concerns the plants and the zone terminals. ' + _seqSentence(_pzSeq, 'Of these,') + ' ' +
+        (_ordinal[_nth++] || 'A further opportunity') + ' concerns ' + _pzSubjectSentence(_pzSeq) + ' ' +
         (_whyOf(_pzSeq) ? _whyOf(_pzSeq) + ' ' : '')
       );
     var _dev = _a36ExecDeviceGroups(d);
@@ -23873,7 +23888,7 @@ function _rptA36ScopeTokens(d) {
       });
       var roomList = labels
         .map(function (n) {
-          return counts[n] > 1 ? n + ' (' + counts[n] + ')' : n;
+          return counts[n] > 1 ? n + ' (' + counts[n] + ' rooms)' : n;
         })
         .join(', ');
       return (
@@ -24044,10 +24059,6 @@ function _rptA36VisionInnerHTML(d, opts) {
       BODY +
       '">' +
       termRangeIntro +
-      (_rptProposalShowSavings(d)
-        ? ' Control Service Company orders the work by the return each improvement is expected to give, so the ' +
-          'improvements expected to return the most come first.'
-        : '') +
       '</div>';
   } else {
     implTable =
@@ -24857,6 +24868,10 @@ function _rptA36HardwareCategoryAgg(rows, toggles) {
 function _rptA36OppLineName(opp) {
   // One name per idea (Matt 2026-11-19): the name of the work is the one of A36_SCOPE_PROGRAM (a manual override: "Remove the manual override on the ...").
   if (_rptA36ScopeKeyName(opp.key)) return _rptA36ScopeFirstUpper(_rptA36ScopeKeyName(opp.key));
+  // A missing drive point that takes the name of its sequence (_a36DetFoldRepeatedCauses) keeps its point key: name it by the sequence entry its label matches.
+  var plainLabel = _rptA36PlainName(opp.label).toLowerCase();
+  var byLabel = Object.keys(A36_SCOPE_PROGRAM).filter(function (k) { return A36_SCOPE_PROGRAM[k].plain === plainLabel; })[0];
+  if (byLabel) return _rptA36ScopeFirstUpper(A36_SCOPE_PROGRAM[byLabel].plain);
   var t = _rptA36PlainName(opp.label).replace(/ reset overridden$/i, ' reset override').replace(/ overridden$/i, ' override');
   return t.replace(/(^|[\s(\/-])([a-z])/g, function (m, sp, c) {
     return sp + c.toUpperCase();
@@ -26223,7 +26238,8 @@ function _a36NoFindingText(cat, n, named) {
   if (named > 0) {
     return 'No sensor or point opportunities; see the building-wide items below.';
   }
-  if (cat === 'lighting') return 'No opportunities: has the schedule, photocell and occupancy points the audit checks';
+  // Not every unit needs every lighting point (a photocell is checked on exterior units only), so the row names no point.
+  if (cat === 'lighting') return 'No opportunities: ' + (n === 1 ? 'has' : 'have') + ' every lighting control point the audit checks';
   var req = typeof EM_POINT_CATEGORIES !== 'undefined' && EM_POINT_CATEGORIES[cat] ? EM_POINT_CATEGORIES[cat].filter(function (c) { return c.required; }).length : 0;
   var seqs = typeof EM_SEQUENCE_DEFS !== 'undefined' ? EM_SEQUENCE_DEFS.filter(function (sd) { return (sd.equipTypes || []).indexOf(cat) > -1; }).length : 0;
   if (req && seqs) return 'No opportunities: ' + (n === 1 ? 'has' : 'have') + ' every sensor, point and control sequence the audit checks';
