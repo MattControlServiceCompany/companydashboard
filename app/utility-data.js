@@ -894,10 +894,11 @@ function getProjectBuildingCounts(pid) {
 // all bills" figure shown when no baseline is set. The project header and the Dashboard rows both read it.
 function getBuildingAllBillsCost(pid, b) {
   let total = 0;
+  const basis = getProjectCostBasis(pid);
   (b.meters || []).forEach((m) => {
     if (isBaselineExcluded(pid, m.id) || !isCalcCommodity(pid, m.commodity)) return;
     (m.bills || []).forEach((bill) => {
-      total += parseFloat(bill.totalCost) || getBillGasCost(bill) || parseFloat(bill.cost) || 0;
+      total += getBillChargesCost(bill, m.commodity, basis); // the ONE actual cost of a bill (computations/normalization.js), as every cost beside a baseline
     });
   });
   return total;

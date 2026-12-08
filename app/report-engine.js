@@ -305,7 +305,8 @@ function collectReportData(projId, buildingIds, reportDateStr, reportType, selec
         account: m.account || bill.account || '—',
         start: bill.start || '',
         end: bill.end || '',
-        kwh: m.commodity === 'Electric' ? parseFloat(bill.kwh) || parseFloat(bill.usage) || 0 : 0,
+        // kWh of the bill: the same reader as getMeterSavings' actual usage (savings.js): parseBillNumberOrZero of kwh, else of usage
+        kwh: m.commodity === 'Electric' ? parseBillNumberOrZero(bill.kwh) || parseBillNumberOrZero(bill.usage) : 0,
         // The kW of the bill that the savings, the Actual kW totals and the baseline table use (getBillSavingsKw, rates.js):
         // Actual kW for every month.
         kw: getBillSavingsKw(bill),
@@ -371,40 +372,8 @@ function collectReportData(projId, buildingIds, reportDateStr, reportType, selec
 
     bMeters.forEach(({ m, bills, incl, allRows, bl, blEnd, postRows }) => {
       commoditySet.add(m.commodity);
-      const blRows = allRows.filter((r) => bl.months.includes(r.ym));
-      const _blMaps = buildMoMap(m, blRows, bills, incl);
-      const { elecByMo: eM, gasByMo: gM, waterByMo: wM, propaneByMo: pM } = _blMaps;
-
       const isElec = m.commodity === 'Electric';
       const isPropane = m.commodity === 'Propane';
-
-      // Baseline-year usage by calendar month: the one reader (computations/savings.js). It feeds the
-      // baseline EUI below. The expected usage of each post-baseline month is NOT recomputed here: it is
-      // the row getMeterSavings returns (expectedUsageForMonth), so the report and the site cannot differ.
-      const blByCalMo = baselineUsageByCalMo(m, { elecByMo: eM, gasByMo: gM, propaneByMo: pM, waterByMo: wM });
-
-      // Raw usage by year-month
-      const rawUsageByYm = {};
-      if (isElec) {
-        bills.forEach((b2) => {
-          const ym = billMonth(b2, bills);
-          if (ym) rawUsageByYm[ym] = (rawUsageByYm[ym] || 0) + (parseFloat(b2.kwh) || parseFloat(b2.usage) || 0);
-        });
-      } else if (!isPropane) {
-        bills.forEach((b2) => {
-          const ym = billMonth(b2, bills);
-          if (!ym) return;
-          const actUsage =
-            m.commodity === 'Gas'
-              ? resolveGasUsageTherms(b2)
-              : parseFloat(b2.waterUsage || b2.sewerUsage || b2.usage || 0);
-          rawUsageByYm[ym] = (rawUsageByYm[ym] || 0) + actUsage;
-        });
-      } else {
-        allRows.forEach((r) => {
-          rawUsageByYm[r.ym] = r.usage;
-        });
-      }
 
       // Actual cost savings + per-ym unit savings from single source of truth
       const meterSav = getMeterSavings(m, bills, incl, projId, b.id);
@@ -418,6 +387,9 @@ function collectReportData(projId, buildingIds, reportDateStr, reportType, selec
       // owner getMeterBaselineMonths (computations/normalization.js): normalized use x the baseline month's energy rate + the baseline
       // Actual kW x its total kW rate + the charges that do not depend on use, as billed (Matt, 2026-12-01).
       const _blBase = getMeterBaselineMonths(m, bills, incl, costBasis, getWeatherForBuilding(projId, b.id).byYm);
+      // Baseline-year usage by calendar month, for the baseline EUI below: the use of the SAME baseline record (_blBase, stored with the
+      // contract) that the baseline cost above and the Baseline Data table read. Not a second buildMoMap of the baseline rows.
+      const blByCalMo = _blBase ? baselineUsageByCalMo(m, _blBase.map) : {};
       const blCostOf = (ym) => {
         const v = _blBase && _blBase.byMo[parseInt(ym.slice(5, 7), 10) - 1];
         return v ? v.cost : 0;
@@ -439,7 +411,9 @@ function collectReportData(projId, buildingIds, reportDateStr, reportType, selec
           return;
         }
         const expUsage = _savRow.expUsage;
-        const actUsage = rawUsageByYm[r.ym] != null ? rawUsageByYm[r.ym] : r.usage;
+        // Actual usage of the month: the row getMeterSavings returns (its actUsage: parseBillNumberOrZero / resolveGasUsageTherms per
+        // bill, summed per month; propane the delivery row). Never read from the bills again here.
+        const actUsage = _savRow.actUsage != null ? _savRow.actUsage : r.usage;
 
         const totalCostSav = meterSavByYM[r.ym] || 0;
         // Units saved of the month = the units getMeterSavings books (unitsByYM): zero in a rate-incomplete month, so they agree
@@ -535,7 +509,7 @@ function collectReportData(projId, buildingIds, reportDateStr, reportType, selec
         if (!_eRow || _eRow.weatherMissing || blByCalMo[calMo] == null) return;
         const _kb = (v) =>
           m.commodity === 'Gas' ? computeKBtu(0, v, 0) : isPropane ? computeKBtu(0, 0, v) : computeKBtu(v, 0, 0);
-        const _act = rawUsageByYm[r.ym] != null ? rawUsageByYm[r.ym] : r.usage;
+        const _act = _eRow.actUsage != null ? _eRow.actUsage : r.usage; // the same getMeterSavings row actUsage as the savings
         if (!euiByYM[r.ym]) euiByYM[r.ym] = { bl: 0, cur: 0 };
         euiByYM[r.ym].bl += _kb(blByCalMo[calMo]);
         euiByYM[r.ym].cur += _kb(_act);
@@ -24664,7 +24638,7 @@ function _rptMonthlyAllowanceFmt(projId) {
 /**
  * Proposal price rounding (WP-21, D-12). ONE rule for every dollar figure a Service Proposal page
  * prints for a tier:
- *  - a tier total rounds UP to the next $100 (_rptRoundUp100);
+ *  - a tier total rounds UP to the next $100 (auditEstRoundProposalPrice, app/audit-estimate.js: the ONE rounding function);
  *  - Hardware and Programming parts are whole multiples of $100 that add up to that total exactly,
  *    by the largest-remainder method (_rptFootTier) - page 7 and the detail page both call it;
  *  - a priced line prints "qty x unit = total" with a whole-dollar unit and total = qty x unit
@@ -24672,11 +24646,9 @@ function _rptMonthlyAllowanceFmt(projId) {
  *  - the difference between a section's printed subtotal and its printed lines is shown as one
  *    visible "Rounding" line (_rptRoundingDelta) so the section still adds up.
  */
-function _rptRoundUp100(v) {
-  if (v === null || v === undefined || v === '') return null;
-  var n = Number(v);
-  if (!isFinite(n)) return null;
-  return Math.ceil(Math.round(n * 100) / 100 / 100) * 100;
+// _rptHasTierTotal(v): true when a tier has a total to print (no total prints nothing, never a $0 price).
+function _rptHasTierTotal(v) {
+  return !(v === null || v === undefined || v === '') && isFinite(Number(v));
 }
 
 // Workbook mode (tier totals carry method 'workbook'): the tier total is already a whole-dollar
@@ -24684,7 +24656,7 @@ function _rptRoundUp100(v) {
 function _rptTierTotal(t) {
   if (!t) return null;
   if (t.method === 'workbook') return t.grand === null || t.grand === undefined ? null : Math.round(t.grand);
-  return _rptRoundUp100(t.grand);
+  return _rptHasTierTotal(t.grand) ? auditEstRoundProposalPrice(t.grand) : null;
 }
 
 function _rptFootTier(grand, phase1, phase2, wb) {
@@ -24692,8 +24664,8 @@ function _rptFootTier(grand, phase1, phase2, wb) {
     if (grand === null || grand === undefined || !isFinite(Number(grand))) return null;
     return { totalR: Math.round(grand), p1r: Math.round(phase1 || 0), p2r: Math.round(phase2 || 0) };
   }
-  var totalR = _rptRoundUp100(grand);
-  if (totalR === null) return null;
+  if (!_rptHasTierTotal(grand)) return null;
+  var totalR = auditEstRoundProposalPrice(grand);
   var parts = [(phase1 || 0) / 100, (phase2 || 0) / 100];
   var floors = parts.map(function (v) {
     return Math.floor(v + 1e-9);
