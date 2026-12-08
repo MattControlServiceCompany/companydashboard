@@ -51,5 +51,12 @@ unseenNames.forEach(([cat, name, value]) => {
 });
 const panelFlags = checkRows([{ equipName: 'A', category: 'ahu', schema: 2, pointsRaw: { 'Qux Wibble': '1.0' } }]).issues;
 expect('e: the panel codes for a user never include notReviewed', typeof vm.runInContext('EM_LABEL_USER_REVIEW_CODES', sandbox).indexOf === 'function' && vm.runInContext('EM_LABEL_USER_REVIEW_CODES', sandbox).indexOf('notReviewed') === -1 && panelFlags.length === 1);
+// f. Round 8 rules (synthetic names): an Enable point is a command, a switch is a status, a state is not a numeric sensor type.
+[['chwp', 'Chilled Water Pump 9 Enable', 'On', /Enable Command$/], ['chwp', 'Chilled Water Pump 9 VFD Enable', 'On', /Enable Command$/], ['hwp', 'Hot Water Pump 9 VFD Enable', 'Off', /Enable Command$/],
+ ['plumbing', 'Zeta Water Heater 9 Flow Switch', 'On', /Status/], ['ahu', 'Zeta Outside Air Damper', 'Open', /^Outside Air Damper/], ['hwp', 'Boiler 9 Isolation Valve', '0.0 %', /Isolation Valve Status/]].forEach(([cat, name, value, re]) => {
+  const label = emLabel(name, cat, value);
+  expect('f: "' + name + '" label "' + label + '" matches ' + re, re.test(label));
+  expect('f: "' + name + '" has no label-versus-value flag', codes(name, cat, value).every((c) => c !== 'roleValue' && c !== 'valueFault'));
+});
 console.log(pass + ' passed, ' + fail + ' failed');
 process.exit(fail ? 1 : 0);
