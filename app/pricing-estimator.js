@@ -4411,9 +4411,9 @@ function _pricingOptionalZoneCo2Summary(projId, estimate, rows, remainderRows) {
      savings         energy x rate per fuel (never a dollar delta); annual values only
      years           simplePayback (computations/cost-lines.js), no incentive
    Returns { complete, year, weatherCity, buildings: [{ building, rooms, roomNames, price, kwh, therms, usd, years } or { building, rooms, roomNames, price, years: null }],
-             total: { rooms, price, kwh, therms, usd: { low, likely, high }, years: { low, likely, high } },
-             display: { low, likely, high, years } } with low / likely / high = the low / likely / high SAVINGS case; display = the values rounded for
-   a client text ($ to the nearest 100, years to a whole number; years = the likely case). complete = every building with dense rooms has an estimate.
+             total: { rooms, price, kwh, therms, usd: { likely }, years: { likely } },
+             display: { likely, years } } with likely = the Estimated value (the only case; Matt 2026-12-08: no Low and High); display = the values rounded for
+   a client text ($ to the nearest 100, years to a whole number). complete = every building with dense rooms has an estimate.
    Null when the section has no rooms.                                                                                                       */
 var PRICING_ZONE_CO2_ESTIMATE = {
   // ESTIMATING ASSUMPTIONS, not measured values (see the header). Change a value here and every output follows.
@@ -4424,12 +4424,10 @@ var PRICING_ZONE_CO2_ESTIMATE = {
   coolTargetF: 72, // cooling counts above this outdoor temperature
   afue: 0.82, // heating plant efficiency
   cop: 3.5, // cooling plant efficiency
-  // low / likely / high SAVINGS case: average occupancy (share of design) during the occupied hours, and the incremental share of the
+  // The Estimated case (the only case): average occupancy (share of design) during the occupied hours, and the incremental share of the
   // saving (an air handler CO2 reset already takes the building-average part)
   cases: {
-    low: { occupancy: 0.25, incremental: 0.3 },
     likely: { occupancy: 0.15, incremental: 0.55 },
-    high: { occupancy: 0.08, incremental: 0.8 },
   },
 };
 // The occupied window of a building: the mean start and stop of the BAS schedules of its zones (all-day schedules left out), whole hours.
@@ -4477,7 +4475,7 @@ function _pricingZoneCo2SavingsEstimate(projId, optionalRows, estimate, totals) 
   ((ash && ash.buildings) || []).forEach(function (b) {
     ashByName[b.name] = b;
   });
-  var scen = ['low', 'likely', 'high'];
+  var scen = ['likely']; // the Estimated case only
   var buildings = order.map(function (name) {
     var B = byBuilding[name];
     var out = { building: name, rooms: B.roomNames.length, roomNames: B.roomNames, price: B.price, years: null };
@@ -4575,7 +4573,7 @@ function _pricingZoneCo2EstimateText(est, hasProgramming) {
     return '$' + Math.round(v).toLocaleString('en-US');
   };
   out.savings =
-    'Estimated savings ' + usd(d.likely) + ' per year (range ' + usd(d.low) + ' to ' + usd(d.high) + ')' +
+    'Estimated savings ' + usd(d.likely) + ' per year' +
     (d.years ? '; estimated payback about ' + d.years + (d.years === 1 ? ' year' : ' years') : '') +
     '.';
   out.basis = _pricingEstimateBasisText(est.year, est.weatherCity);
@@ -4586,7 +4584,7 @@ function _pricingZoneCo2EstimateText(est, hasProgramming) {
    THE one owner of the estimated annual savings and the simple payback of a set of priced rows (an option: Compliance, Recommended, Full Scope,
    or any part of one). The Cost Estimate tab, the Service Proposal and the Recommended membership rule read it; none computes its own.
    The room CO2 estimate (_pricingZoneCo2SavingsEstimate) stays the one source for the zone CO2 lines: this function calls it and never
-   recomputes them. Estimates only: annual values, low / likely / high.
+   recomputes them. Estimates only: annual values, the Estimated value only (key 'likely').
      use           the building's newest 12 complete bill months (buildingAnnualUse): kWh, therms, electric cost, gas cost
      energy        the engineering formula of each measure (computations/measure-savings.js, msEstimate): quantities from the fan model, the
                    ECM Calculator physics and the typical-year weather bins; inputs and steps are returned with each item. No judged share saved.
@@ -4604,10 +4602,10 @@ function _pricingZoneCo2EstimateText(est, hasProgramming) {
    rows = priced rows of one option (labor and quantity overrides applied), estimate = _pricingGetEstimate, totals = _pricingComputeTotals of
    exactly these rows, ctx = optional object shared between calls (keeps the audit data of one build).
    Returns { claims, complete, year, items: [{ key, building, label, qty, price, claimed, exempt, hasData, years, over, kwh, therms, usd, rowIds,
-             inputs: { low, likely, high }: [{ name, value, unit, level, source }], steps: { low, likely, high }: [{ name, formula, value }], reason }],
+             inputs: { likely }: [{ name, value, unit, level, source }], steps: { likely }: [{ name, formula, value }], reason }],
              buildings: [{ building, price, hasClaim, kwh, therms, usd, years }],
-             total: { price, kwh, therms, usd: { low, likely, high }, years: { low, likely, high } },
-             display: { low, likely, high, years } | null } with low / likely / high = the low / likely / high SAVINGS case; years low = high savings.
+             total: { price, kwh, therms, usd: { likely }, years: { likely } },
+             display: { likely, years } | null } with likely = the Estimated value (the only case).
    display = rounded for a client text ($ to the nearest 100, years whole). */
 var PRICING_OPTION_SAVINGS_ESTIMATE = {
   // ESTIMATING ASSUMPTIONS, not measured values. Change a value here and every output follows. The energy of each measure is NOT here: it
@@ -4921,9 +4919,7 @@ function _pricingItemSavingsCellsHTML(it) {
   return {
     savings: usd(_pricingEstimateRound100(it.usd.likely)),
     years: yt === null ? dash : _escHtml(yt),
-    title:
-      'Estimated savings range ' + usd(_pricingEstimateRound100(it.usd.low)) + ' to ' + usd(_pricingEstimateRound100(it.usd.high)) + ' per year' +
-      (it.reason ? '. ' + it.reason : ''),
+    title: it.reason ? it.reason : '',
   };
 }
 
@@ -4947,7 +4943,7 @@ function _pricingOptionEstimateText(est, tier) {
     return '$' + Math.round(v).toLocaleString('en-US');
   };
   return (
-    'Estimated savings ' + usd(d.likely) + ' per year (range ' + usd(d.low) + ' to ' + usd(d.high) + ')' +
+    'Estimated savings ' + usd(d.likely) + ' per year' +
     (d.years ? '; estimated payback about ' + d.years + (d.years === 1 ? ' year' : ' years') : '') + '.'
   );
 }
@@ -4968,7 +4964,7 @@ function _pricingOptionTopLineText(est, tier) {
     return '$' + Math.round(v).toLocaleString('en-US');
   };
   return (
-    'Estimated savings ' + usd(d.likely) + ' per year (range ' + usd(d.low) + '-' + usd(d.high) + ')' +
+    'Estimated savings ' + usd(d.likely) + ' per year' +
     (d.years ? ' · payback about ' + d.years + (d.years === 1 ? ' year' : ' years') : '')
   );
 }
@@ -6499,7 +6495,7 @@ var PRICING_TBL_COLS = [
   { label: 'Rate', noSort: false, noHide: false, numeric: true, minWidth: 70 }, // 11 — cc78ac9e: labor $/hr rate, restored between Hours and Line Total
   { label: 'Line Total', noSort: false, noHide: false, numeric: true, minWidth: 80 }, // 12 — label overridden at render time with active basis
   // 13, 14 — the estimated savings and payback of each item (Matt 2026-11-23, 5df0a14e). Site only: no report or export reads PRICING_TBL_COLS.
-  { label: 'Estimated savings per year (likely)', noSort: true, noHide: false, noHideEmpty: true, numeric: true, minWidth: 110, isItemSavingsCol: true },
+  { label: 'Estimated savings per year', noSort: true, noHide: false, noHideEmpty: true, numeric: true, minWidth: 110, isItemSavingsCol: true },
   { label: 'Payback (years)', noSort: true, noHide: false, noHideEmpty: true, numeric: true, minWidth: 80, isItemSavingsCol: true },
   {
     label: 'Impact',

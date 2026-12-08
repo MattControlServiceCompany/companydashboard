@@ -94,7 +94,7 @@ const sum = (rs) => rs.reduce((s, r) => s + r.lineTotal, 0);
   near(e.total.kwh.likely, 12446.25, 0.0001, 'likely kWh (product overlap)'); // (Matt 2026-11-23 8c5bfd4a) engineering formulas
   near(e.total.therms.likely, 2185.756, 0.0001, 'likely therms');
   near(e.total.usd.likely, 2993.225, 0.0001, 'likely dollars (energy x own rate per fuel)');
-  assert.ok(e.total.usd.low < e.total.usd.likely && e.total.usd.likely < e.total.usd.high, 'low < likely < high');
+  assert.ok(e.total.usd.low === undefined && e.total.usd.high === undefined && e.display.low === undefined && e.display.high === undefined, 'no Low and High anywhere in the total');
   near(e.total.price, 8000, 0.0001, 'price = the totals given');
   near(e.total.years.likely, 8000 / 2993.225, 0.0001, 'simple payback = price / annual savings');
   assert.strictEqual(e.display.likely, 3000);
@@ -187,11 +187,11 @@ const sum = (rs) => rs.reduce((s, r) => s + r.lineTotal, 0);
 {
   const sb = make({ 'Test Hall': use }, counts);
   const e = sb._pricingOptionSavingsEstimate('p', rows, est, { grand: sum(rows) });
-  assert.strictEqual(sb._pricingOptionEstimateText(e, 'recommended'), 'Estimated savings $3,000 per year (range $' + e.display.low.toLocaleString('en-US') + ' to $' + e.display.high.toLocaleString('en-US') + '); estimated payback about 3 years.');
+  assert.strictEqual(sb._pricingOptionEstimateText(e, 'recommended'), 'Estimated savings $3,000 per year; estimated payback about 3 years.');
   assert.strictEqual(sb._pricingOptionEstimateText(e, 'compliance'), 'No energy savings claimed: this option installs devices and safety programming.');
   // (Matt 2026-11-23 8c5bfd4a) the basis sentence names the engineering formulas
   assert.strictEqual(sb._pricingEstimateBasisText('2025', 'Kansas City'), "Savings are estimated with engineering formulas for each measure (fan and pump laws, airflow and heat transfer with typical Kansas City weather) from each building's 2025 utility use and its equipment.");
-  ok('sentences: estimate with range and payback, Compliance claims none, one basis sentence');
+  ok('sentences: estimate with payback, Compliance claims none, one basis sentence');
 }
 // 6b. (Matt 2026-11-23, 5df0a14e) the per-item cells and the top line of the Cost Estimate tab: same numbers, same rounding, site only
 {
@@ -207,7 +207,7 @@ const sum = (rs) => rs.reduce((s, r) => s + r.lineTotal, 0);
   const dsp = cells('ahu_sat_reset');
   assert.strictEqual(dsp.savings, '$2,200', 'likely 2,248.33 to the nearest $100, the same rounding as the option line');
   assert.strictEqual(dsp.years, '&lt;1', 'payback 2,000 / 2,871 = 0.7 years shows as <1 (an item under one year; Manager 2026-11-23 5df0a14e)');
-  assert.strictEqual(dsp.title, 'Estimated savings range $' + sb._pricingEstimateRound100(by.ahu_sat_reset.usd.low).toLocaleString('en-US') + ' to $' + sb._pricingEstimateRound100(by.ahu_sat_reset.usd.high).toLocaleString('en-US') + ' per year');
+  assert.ok(dsp.title.indexOf('range') === -1, 'no range in the item title');
   assert.strictEqual(cells('ahu_dsp_reset').savings, '$300', '260.93 rounds to $300');
   ['powerMeter', 'ahu_min_oa', 'ahu_freeze_prot'].forEach((k) => {
     const c = cells(k);
@@ -217,7 +217,7 @@ const sum = (rs) => rs.reduce((s, r) => s + r.lineTotal, 0);
   // the top line reads the same display values as the client sentence
   assert.strictEqual(
     sb._pricingOptionTopLineText(e, 'recommended'),
-    'Estimated savings $3,000 per year (range $' + e.display.low.toLocaleString('en-US') + '-$' + e.display.high.toLocaleString('en-US') + ') · payback about 3 years',
+    'Estimated savings $3,000 per year · payback about 3 years',
   );
   assert.strictEqual(sb._pricingOptionTopLineText(e, 'compliance'), 'No energy savings claimed: this option installs devices and safety programming.');
   assert.strictEqual(sb._pricingOptionTopLineText(null, 'recommended'), '');
@@ -226,7 +226,7 @@ const sum = (rs) => rs.reduce((s, r) => s + r.lineTotal, 0);
   // the columns: right after Total, before Impact; not sortable; no other file reads the column list
   const cols = sb.PRICING_TBL_COLS.map((c) => c.label);
   const iTot = cols.indexOf('Line Total');
-  assert.deepStrictEqual(JSON.parse(JSON.stringify(cols.slice(iTot + 1, iTot + 4))), ['Estimated savings per year (likely)', 'Payback (years)', 'Impact']);
+  assert.deepStrictEqual(JSON.parse(JSON.stringify(cols.slice(iTot + 1, iTot + 4))), ['Estimated savings per year', 'Payback (years)', 'Impact']);
   assert.ok(sb.PRICING_TBL_COLS[iTot + 1].noSort && sb.PRICING_TBL_COLS[iTot + 2].noSort);
   assert.strictEqual(sb.PRICING_TBL_COLS[iTot + 1].isItemSavingsCol, true);
   assert.strictEqual(sb.PRICING_COL_SCHEMA_VERSION, 5, 'two columns inserted at 13: schema version 5');

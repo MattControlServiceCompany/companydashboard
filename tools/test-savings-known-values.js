@@ -119,13 +119,11 @@ const loadOwners = fs.existsSync(path.join(__dirname, 'savings-sandbox.js')) ? r
   assert.strictEqual(e.display.likely, 3000);
   assert.strictEqual(e.display.years, 3);
   ok('option total: 12,446 kWh + 2,186 therms = $2,993.23 a year, payback 2.67 years');
-  const lo = '$' + e.display.low.toLocaleString('en-US');
-  const hi = '$' + e.display.high.toLocaleString('en-US');
   const foot = sb._pricingSavingsLineHTML('p', { est: e, tier: 'recommended' });
-  assert.ok(foot.indexOf('Estimated savings $3,000 per year (range ' + lo + ' to ' + hi + '); estimated payback about 3 years.') > -1, 'footer line: ' + foot);
+  assert.ok(foot.indexOf('Estimated savings $3,000 per year; estimated payback about 3 years.') > -1, 'footer line: ' + foot);
   assert.ok(sb._pricingSavingsLineHTML('p', { est: null, tier: 'compliance' }).indexOf('No energy savings claimed') > -1, 'Compliance footer line');
-  ok('Cost Estimate footer line: the option sentence with range and payback');
-  assert.strictEqual(sb._pricingOptionTopLineText(e, 'recommended'), 'Estimated savings $3,000 per year (range ' + lo + '-' + hi + ') · payback about 3 years');
+  ok('Cost Estimate footer line: the option sentence with payback');
+  assert.strictEqual(sb._pricingOptionTopLineText(e, 'recommended'), 'Estimated savings $3,000 per year · payback about 3 years');
   ok('Cost Estimate top line text');
   const cells = JSON.parse(JSON.stringify(sb._pricingOptionTotalCells(e)));
   assert.deepStrictEqual(cells, { savings: '$3,000', years: '3' });

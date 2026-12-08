@@ -138,7 +138,7 @@ const reload = () => vm.runInContext("utilityData['" + CID + "'] = sget('en_util
   const es = read('app/energy-savings.js');
   const sbx = { _escHtml: (s) => String(s), psRound100: (v) => Math.round(v / 100) * 100, PS_OPTIONS: ['compliance', 'recommended', 'fullScope'] };
   vm.createContext(sbx);
-  const opt = { complete: true, total: { price: 0, kwh: { likely: 0 }, therms: { likely: 0 } }, display: {} };
+  const opt = { complete: true, members: [], buildings: [], total: { price: 0, kwh: { likely: 0 }, therms: { likely: 0 }, usd: { likely: 0 }, years: { likely: null } }, display: { likely: 0, years: null } };
   const mk = (complete) => ({
     derived: {
       measures: [{ claimed: true, hasData: true, label: 'M', building: 'B', options: {}, kwh: { likely: 1 }, therms: { likely: 1 }, usd: { likely: 1 }, source: 's' }],
@@ -147,9 +147,11 @@ const reload = () => vm.runInContext("utilityData['" + CID + "'] = sget('en_util
     options: {
       compliance: opt,
       recommended: opt,
-      fullScope: { complete, total: { price: 0, kwh: { likely: complete ? 1234 : 0 }, therms: { likely: complete ? 56 : 0 }, usd: { likely: complete ? 7800 : 0 } }, display: { low: 0, likely: 0, high: 0 } },
+      fullScope: { complete, members: [], buildings: [], total: { price: 0, kwh: { likely: complete ? 1234 : 0 }, therms: { likely: complete ? 56 : 0 }, usd: { likely: complete ? 7800 : 0 }, years: { likely: null } }, display: { likely: 0, years: null } },
     },
   });
+  vm.runInContext(es.slice(es.indexOf('// formula view begin'), es.indexOf('// formula view end')), sbx);
+  vm.runInContext(fnSrc(es, 'svToggleFormula'), sbx);
   vm.runInContext(fnSrc(es, '_svProposalMeasuresHtml'), sbx);
   const footer = (complete) => {
     sbx.getProjSavings = () => mk(complete);
