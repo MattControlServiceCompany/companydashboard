@@ -6668,11 +6668,24 @@ function _lbg_mergeMetered(acc, p) {
   if (acc === null) return p;
   return {
     usage: (acc.usage || 0) + (p.usage || 0),
-    charge: acc.charge != null ? acc.charge + (p.charge || 0) : p.charge,
+    charge: acc.charge != null ? Math.round((acc.charge + (p.charge || 0)) * 100) / 100 : p.charge,
     prevRead: acc.prevRead != null ? acc.prevRead : p.prevRead,
     currRead: acc.currRead != null ? acc.currRead : p.currRead,
     lines: _lbg_lineAmounts(acc).concat(_lbg_lineAmounts(p)),
+    meters: _lbg_meterReadsOf(acc).concat(_lbg_meterReadsOf(p)),
   };
+}
+// The reads and usage of each meter line behind one merged commodity: [{ start, end, usage }]. The merge adds
+// the usage of every line, but StartRead / EndRead keep the first line only, so the per-meter reads are kept
+// here for the plausibility check (computeBillPlausibility: usage = end - start per meter, and the bill usage
+// is the sum of its meters).
+function _lbg_meterReadsOf(x) {
+  return x.meters || [{ start: x.prevRead != null ? x.prevRead : null, end: x.currRead != null ? x.currRead : null, usage: x.usage != null ? x.usage : null }];
+}
+// bill._meterReads for a bill that has two or more meter lines: { _meterReads: [...] }, else {}.
+function _lbg_meterReadsProp(x) {
+  const m = x && x.meters;
+  return m && m.length > 1 ? { _meterReads: m } : {};
 }
 // The amount of each printed line behind one merged charge (the merge adds them into one number).
 function _lbg_lineAmounts(x) {
@@ -7517,6 +7530,33 @@ function _lbg_textLayerGasUsage(page) {
   }
   return null;
 }
+// Proof of a gas usage by the meter factor: usage / (end - start) has at most 4 significant digits
+// (real gas factors seen: 1.0170 and 1.0510; the bill prints 3 decimals).
+function _lbg_factorProves(v, diff) {
+  if (!(diff > 0) || !(v > 0)) return false;
+  const f4 = Number((v / diff).toPrecision(4));
+  return Math.abs(Math.round(f4 * diff * 1000) / 1000 - v) < 0.0005;
+}
+// True when the reads can be used as a check (factor between 0.5 and 2, as in BILL_PLAUSIBILITY) and the usage
+// does not fit a 4-digit factor. Reads outside that band are not a check here (the plausibility flags report them).
+function _lbg_factorUnproved(v, diff) {
+  const ratio = diff > 0 ? v / diff : 0;
+  return ratio >= 0.5 && ratio <= 2 && !_lbg_factorProves(v, diff);
+}
+// The one usage that the factor proof allows near a damaged printed value (within 0.1) and that fits the charge.
+function _lbg_gasFactorCandidate(base, diff, variable, rate) {
+  if (!(diff > 0) || !(base > 0)) return null;
+  const f0 = Number((base / diff).toPrecision(4));
+  const step = Math.pow(10, Math.floor(Math.log10(f0)) - 3);
+  const found = [];
+  for (const k of [-1, 0, 1]) {
+    const f = Math.round((f0 + k * step) / step) * step;
+    const v = Math.round(diff * f * 1000) / 1000;
+    if (Math.abs(v - base) < 0.1 && Math.abs(variable - v * rate) <= _LBG_GAS_RATE_CHECK_TOL && !found.some((x) => x.value === v))
+      found.push({ value: v, factor: Number(f.toPrecision(4)) });
+  }
+  return found.length === 1 ? found[0] : null;
+}
 // Reader post-pass over a file's bills: autofix every gas bill held only for unproven therms,
 // using the therm factor of the same account's other bills in the file (or priorFactor(acct)).
 function _lbg_applyGasUsageAutofix(bills, priorFactor) {
@@ -7550,6 +7590,23 @@ function _lbg_applyGasUsageAutofix(bills, priorFactor) {
       scanRead: pend.original !== diff ? pend.original : null,
     });
     if (!fix || fix.value == null) continue;
+    // A usage that no printed usage cell and no meter read proves is a value derived from charges: never stored
+    // silently. A damaged printed cell is first repaired with the one 4-digit meter factor that fits it.
+    if (diff > 0 && fix.labels.indexOf('reads') < 0 && _lbg_factorUnproved(fix.value, diff)) {
+      const prov = _lbg_gasFactorCandidate(tl ? tl.value : fix.value, diff, variable, r.rate);
+      if (prov) {
+        fix.value = prov.value;
+        fix.reason =
+          'Gas therms ' + prov.value + ' = meter read difference ' + diff + ' x factor ' + prov.factor +
+          (tl ? '; the printed usage cell reads ' + tl.text + ' (a digit is damaged)' : '') +
+          '; the printed Gas charge fits.';
+      } else {
+        const hold = 'Check (usage): usage not read from the bill; derived value ' + fix.value + ' from charges - confirm against the bill';
+        b._gateReasons = (b._gateReasons || []).filter((x) => x !== pend.reason && x !== hold).concat(hold);
+        pend.reason = hold;
+        continue;
+      }
+    }
     b.NaturalGasTherms = billValueOrNull(fix.value);
     b._auto_corrected_NaturalGasTherms = { original: pend.original, corrected: fix.value, reason: fix.reason };
     delete b._correction_pending_NaturalGasTherms;
@@ -7959,7 +8016,15 @@ function _lbg_resolveGasLine(
 ) {
   const r = _lbg_gasRate(billDate);
   const variable = Math.round(Math.max(0, printedGasLine - r.baseCharge) * 100) / 100;
-  if ((!usage || usage === 0) && variable > 0 && r.rate > 0) usage = Math.round(variable / r.rate);
+  if ((!usage || usage === 0) && variable > 0 && r.rate > 0) {
+    // a usage that is not printed is never made up from the charge: the bill is held with the derived value shown
+    return {
+      held: true,
+      usage: null,
+      reason:
+        'Check (usage): usage not read from the bill; derived value ' + Math.round(variable / r.rate) + ' from charges - confirm against the bill',
+    };
+  }
   if (!(usage > 0)) {
     if (printedGasLine < r.baseCharge) return { skip: true };
     return {
@@ -8349,14 +8414,33 @@ function _lbg_buildGasBill(
   // printed charge, it is the usage. The position read is kept when it fits.
   let gasUsage = gas.usage;
   let tlUsageNote = null;
+  let tlProof = '';
+  let tlHold = null;
   if (textLayerUsage && gas.charge > 0) {
     const variableTl = Math.max(0, gas.charge - r.baseCharge);
     const fitsRate = (u) => u > 0 && Math.abs(variableTl - u * r.rate) < _LBG_GAS_RATE_CHECK_TOL;
     if (!fitsRate(gas.usage) && fitsRate(textLayerUsage.value)) {
       gasUsage = textLayerUsage.value;
+      const readDiff = Number(String(gas.currRead).replace(/,/g, '')) - Number(String(gas.prevRead).replace(/,/g, ''));
+      if (readDiff > 0 && _lbg_factorUnproved(gasUsage, readDiff)) {
+        // the printed cell has a damaged digit: only the one usage that the meter factor proves is accepted
+        const prov = _lbg_gasFactorCandidate(gasUsage, readDiff, variableTl, r.rate);
+        if (prov) {
+          gasUsage = prov.value;
+          tlProof =
+            ' Meter factor proof: ' + readDiff + ' x ' + prov.factor + ' = ' + prov.value + ' (the printed cell reads ' + textLayerUsage.text + ', a digit is damaged).';
+        } else {
+          tlHold = {
+            original: gas.usage,
+            textLayerUsage,
+            reason:
+              'Check (usage): usage not read from the bill; derived value ' + gasUsage + ' from charges - confirm against the bill',
+          };
+        }
+      }
       tlUsageNote = {
         original: gas.usage,
-        corrected: textLayerUsage.value,
+        corrected: gasUsage,
         reason:
           'Gas therms taken from the printed usage cell ' +
           textLayerUsage.text +
@@ -8368,8 +8452,30 @@ function _lbg_buildGasBill(
           r.rate +
           ' per therm). The position read ' +
           (gas.usage == null ? 'had no usage cell' : 'was ' + gas.usage) +
-          '.',
+          '.' +
+          tlProof,
       };
+    }
+  }
+  // A decimal usage read straight from the position cell must also fit the meter factor (the bill prints 3
+  // decimals and the scan can damage one digit): a near value with a proved factor replaces it, else the bill is held.
+  if (!tlUsageNote && !tlHold && gasUsage > 0 && !Number.isInteger(gasUsage)) {
+    const readDiff2 = Number(String(gas.currRead).replace(/,/g, '')) - Number(String(gas.prevRead).replace(/,/g, ''));
+    if (readDiff2 > 0 && _lbg_factorUnproved(gasUsage, readDiff2)) {
+      const prov2 = _lbg_gasFactorCandidate(gasUsage, readDiff2, Math.max(0, gas.charge - r.baseCharge), r.rate);
+      if (prov2) {
+        tlUsageNote = {
+          original: gasUsage,
+          corrected: prov2.value,
+          reason: 'Gas therms ' + prov2.value + ' = meter read difference ' + readDiff2 + ' x factor ' + prov2.factor + '; the printed cell read ' + gasUsage + ' (a digit is damaged).',
+        };
+        gasUsage = prov2.value;
+      } else {
+        tlHold = {
+          original: gasUsage,
+          reason: 'Check (usage): usage not proved by the meter reads (' + readDiff2 + ' x a 4-digit factor); read ' + gasUsage + ' from the bill - confirm against the bill',
+        };
+      }
     }
   }
   // Printed GAS line wins; usage x rate is only a check (_lbg_resolveGasLine).
@@ -8432,7 +8538,15 @@ function _lbg_buildGasBill(
   }
   // Charge proven by the page, therms not (see _lbg_resolveGasLine): the dollar fields stand, the
   // therms are null and the bill waits for the printed figure.
-  if (gasLine.usageUnproven) {
+  if (tlHold && !gasLine.usageUnproven) {
+    delete gasBill._auto_corrected_NaturalGasTherms;
+    gasBill.NaturalGasTherms = null;
+    gasBill._gateTripped = true;
+    gasBill._gateReasons = [tlHold.reason];
+    gasBill._manualReview = true;
+    gasBill._manualReviewLabel = 'Gas therms not read from the bill - verify';
+    gasBill._correction_pending_NaturalGasTherms = tlHold;
+  } else if (gasLine.usageUnproven) {
     gasBill._gateTripped = true;
     gasBill._gateReasons = [gasLine.usageUnproven.reason];
     gasBill._manualReview = true;
@@ -12723,6 +12837,7 @@ const UTILITY_RULES = [
           TotalCurrentCharges: waterTotal,
           TotalAmountDue: waterTotal,
           ..._lbg_chargeLinesProp({ WaterCharge: water, WaterProtectionFee: wpf }),
+          ..._lbg_meterReadsProp(water),
         });
       }
       if (sewer.charge != null && sewer.charge !== 0) {
@@ -13173,7 +13288,12 @@ const UTILITY_RULES = [
         // below does (min/max, so StartRead is always the lower reading).
         if (usage === 0 && integerTokens.length < 2 && allBefore.length >= 2) {
           const reads = allBefore.slice(-3);
-          if (reads.length >= 3) {
+          // A water, sewer or stormwater read and a usage are whole numbers. A point left in one of the last three
+          // numbers is a comma OCR read as a point ("6.837650" for 6,837,650); subtracting it fabricates a usage
+          // of millions. No usage is made up from such a line: the usage stays 0 and the plausibility checks hold the bill.
+          if (!allowDecimalUsage && reads.some((n) => !Number.isInteger(n))) {
+            usage = 0;
+          } else if (reads.length >= 3) {
             usage = reads[2] > 0 && reads[2] < reads[0] ? reads[2] : Math.abs(reads[1] - reads[0]);
             prevRead = Math.min(reads[0], reads[1]);
             currRead = Math.max(reads[0], reads[1]);
@@ -13781,6 +13901,7 @@ const UTILITY_RULES = [
           TotalCurrentCharges: waterTotal,
           TotalAmountDue: waterTotal,
           ..._lbg_chargeLinesProp({ WaterCharge: water, WaterProtectionFee: wpf }),
+          ..._lbg_meterReadsProp(water),
         };
         if (wpf._signCorrected)
           waterBill._auto_corrected_WaterProtectionFee = {

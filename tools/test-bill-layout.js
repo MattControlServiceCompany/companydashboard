@@ -1201,6 +1201,18 @@ const CB_Y = 1265;
   const pWrong = await readPage(synth({ rows: ROWS.map((x) => (x.label === 'STORMWATER' ? { ...x, value: 'Aw' } : x)), totals: TOTALS }), (box, cfg) => Promise.resolve(cfg.ink === 'color' ? '5.00' : '1 ,'));
   check('P an ink reading the page sum does not prove (5.00 against 4.00) is never used', pWrong.ok && pWrong.read.rows[5].value.text !== '5.00', j(pWrong.ok && [pWrong.read.lines, pWrong.read.held]));
 
+  // Q. a read cell OCR damaged (comma read as a point, a mark behind the digits): repaired only when end - start = usage
+  {
+    const q = (second) =>
+      read(synth({ rows: [{ label: 'WATER', value: '227.34', prev: '6,848,600', curr: '6,871,200', usage: '22,600' }, Object.assign({ label: 'WALER', value: '347.32' }, second), ...ROWS.slice(1)], totals: TOTALS }));
+    const fixed = q({ prev: '6.837650', curr: '6876940', usage: '39.290/' });
+    check('Q a damaged read line is repaired when end - start = usage', fixed.ok && fixed.lines[1] === '6,837,650 6,876,940 39,290 WATER 347.32', j(fixed.ok && fixed.lines[1]));
+    const wrong = q({ prev: '6.837650', curr: '6876940', usage: '39.999/' });
+    check('Q a damaged line whose digits do not prove is left as read (no usage made up)', wrong.ok && wrong.lines[1] === '6.837650 6876940 WATER 347.32', j(wrong.ok && wrong.lines[1]));
+    const clean = q({ prev: '6,837,650', curr: '6,876,940', usage: '39,290' });
+    check('Q a clean line is unchanged', clean.ok && clean.lines[1] === '6,837,650 6,876,940 39,290 WATER 347.32', j(clean.ok && clean.lines[1]));
+  }
+
   console.log('\n' + passes + ' passed, ' + fails + ' failed');
   process.exit(fails ? 1 : 0);
 })();

@@ -657,6 +657,30 @@
     var tight = raw.replace(/\s+/g, '');
     return { raw: raw, text: tight, ok: re.test(tight) };
   }
+  // The three cells of one metered row (Previous, Current, Usage) hold whole numbers printed with thousands
+  // commas. OCR turns a comma into a point ("6.837650" for 6,837,650) or leaves a mark behind the digits
+  // ("39.290/" for 39,290). When one cell fails its format, the digits of all three are read: they stand
+  // only when Current - Previous equals Usage exactly (the bill's own arithmetic proves the read). Any
+  // other case leaves the cells as read, so the reader and the plausibility checks decide. A cell that
+  // holds any other character than digits, points, commas, spaces and one mark is never repaired.
+  var METER_CELL_NOISE = /^[\d.,\s]*[\d][\d.,\s]*[\/|\\!']?$/;
+  function groupedDigits(n) {
+    return String(n).replace(/\B(?=(\d{3})+(?!\d))/g, ',');
+  }
+  function repairMeterCells(reads) {
+    var cells = [reads.prev, reads.curr, reads.usage];
+    if (!cells.every(function (c) { return c && c.raw && METER_CELL_NOISE.test(c.raw.replace(/\s+/g, '')); })) return;
+    if (cells.every(function (c) { return c.ok; })) return;
+    var p = parseInt(cells[0].raw.replace(/\D/g, ''), 10);
+    var c = parseInt(cells[1].raw.replace(/\D/g, ''), 10);
+    var u = parseInt(cells[2].raw.replace(/\D/g, ''), 10);
+    if (!(c > p) || c - p !== u) return;
+    [p, c, u].forEach(function (v, i) {
+      cells[i].text = groupedDigits(v);
+      cells[i].ok = true;
+      cells[i].repaired = true;
+    });
+  }
   function moneyValue(text) {
     if (text == null) return null;
     var t = String(text).replace(/[\$,]/g, '');
@@ -887,6 +911,7 @@
           USAGE_STRICT,
         ),
       };
+      repairMeterCells(reads);
       rows.push({
         slot: slot,
         labelRaw: labelRaw,

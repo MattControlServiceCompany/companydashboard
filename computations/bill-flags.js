@@ -1556,3 +1556,193 @@ function readCorrectionMarkers(extracted) {
   }
   return out;
 }
+
+// ── computeBillPlausibility: the checks that HOLD an extracted bill before it is saved ──────────────────────
+// computeBillPlausibility(bill, history) -> [{ check, field, text }]. bill = the extracted bill (PascalCase keys).
+// history = the saved bills of the same account, building and commodity (the caller filters them with
+// _historyForBill; each is a saved row). Pure: it reads nothing else. All checks run side by side, none
+// replaces another; one flag is enough to hold the bill (app/bill-analysis.js _applyExtractionGates).
+//   reads      usage = end - start for each meter (water and sewer exact; gas therms per read unit inside a fixed
+//              band; electric only with a printed multiplier), and the bill usage = the sum of its meters
+//   decimals   a read or usage with more decimals than the bill prints for that commodity (BILL_PLAUSIBILITY.MAX_DECIMALS)
+//   range      the effective rate outside the fixed sane range of its commodity (KNOWN_RATES, computations/rates.js,
+//              through validateImpliedRate; stormwater: STORM_RANGE) - always runs
+//   history    (needs MIN_HISTORY saved bills) rate vs the median of the last HISTORY_BILLS bills (RATE_BAND),
+//              usage vs the same calendar month of other years, else the median (USAGE_BAND), a normally fixed
+//              charge vs its last value (FIXED_CHANGE), the total vs the same month or the median (TOTAL_BAND)
+// The bands are wide enough for real rate changes and seasonal use, narrow enough to catch a unit or a decimal
+// error (a rate off by 100x, a usage off by 1000x). Arithmetic of the lines against the total is NOT here: it is
+// the charge-sum check (_pdfBillIssues) and the quantity x rate line check (_part_mismatches_).
+const BILL_PLAUSIBILITY = {
+  HISTORY_BILLS: 12,
+  MIN_HISTORY: 3,
+  RATE_BAND: 2, // rate within 1/2 x to 2 x the history median
+  USAGE_BAND: 5, // usage within 1/5 x to 5 x
+  TOTAL_BAND: 3, // total within 1/3 x to 3 x
+  FIXED_CHANGE: 0.5, // a normally fixed charge may change by 50%
+  READ_ABS: 1, // usage vs end - start, units
+  READ_REL: 0.005,
+  GAS_READ_FACTOR_LO: 0.5, // gas therms per read unit (CCF, pressure and heat factors are near 1)
+  GAS_READ_FACTOR_HI: 2,
+  ELECTRIC_READ_REL: 0.02,
+  ELECTRIC_READ_ABS: 5,
+  MAX_DECIMALS: { Water: 0, Sewer: 0, Electric: 2, Gas: 3, Propane: 2 },
+  STORM_RANGE: { min: 0.5, max: 250 }, // $ per month for a stormwater fee
+};
+const _BP_TYPE = { Electric: 'kwh', Gas: 'gas', Propane: 'propane', Water: 'water', Sewer: 'sewer', Stormwater: 'stormwater' };
+const _BP_USAGE_FIELD = { Electric: 'kWhConsumed', Gas: 'NaturalGasTherms', Propane: 'GallonsDelivered', Water: 'WaterUsage', Sewer: 'SewerUsage' };
+const _BP_UNIT = { Electric: '/kWh', Gas: '/therm', Propane: '/gal', Water: '/gal', Sewer: '/gal', Stormwater: '/month' };
+function _bpCommodity(bill) {
+  const c = String(bill.Commodity || '').toLowerCase();
+  const name = Object.keys(_BP_TYPE).find((k) => k.toLowerCase() === c);
+  if (name) return name;
+  return bill.kWhConsumed ? 'Electric' : null;
+}
+function _bpDecimals(v) {
+  const n = parseBillNumber(v);
+  if (n === null) return 0;
+  const m = /\.(\d+)$/.exec(String(Math.round(n * 1e9) / 1e9));
+  return m ? m[1].length : 0;
+}
+function _bpRateText(v, commodity) {
+  const d = v < 0.001 ? 6 : v < 1 ? 4 : 2;
+  return '$' + v.toFixed(d).replace(/0+$/, '').replace(/\.$/, '.00') + _BP_UNIT[commodity];
+}
+// The dollars, quantity and rate of one bill (an extracted bill or a saved row) through the ONE rate-part reader.
+function _bpRateParts(bill, commodity) {
+  if (commodity === 'Electric' && bill.EnergyOnPeakCharge !== undefined) {
+    const charge = sumElectricEnergyCharges(bill) || 0;
+    const usage = parseBillNumber(bill.kWhConsumed) || 0;
+    return { charge, usage };
+  }
+  return getBillRateParts(bill, _BP_TYPE[commodity]);
+}
+function _bpStart(b) {
+  return toIsoDate(b.start || b.BillingPeriodStart || '') || '';
+}
+function _bpTotal(b) {
+  return parseBillNumber(b.totalCost) || parseBillNumber(b.TotalCurrentCharges) || parseBillNumber(b.TotalAmountDue) || 0;
+}
+function computeBillPlausibility(bill, history) {
+  const P = BILL_PLAUSIBILITY;
+  const flags = [];
+  if (!bill) return flags;
+  const comm = _bpCommodity(bill);
+  if (!comm) return flags;
+  const add = (check, field, text) => flags.push({ check, field, text });
+  const usageField = _BP_USAGE_FIELD[comm];
+  const usage = usageField ? parseBillNumber(bill[usageField]) : null;
+  const fmtN = (n) => (Math.round(n * 1e5) / 1e5).toLocaleString('en-US', { maximumFractionDigits: 5 });
+
+  // reads: usage = end - start per meter, and the bill usage = the sum of its meters.
+  const meters = Array.isArray(bill._meterReads) && bill._meterReads.length
+    ? bill._meterReads.map((m) => ({ start: parseBillNumber(m.start), end: parseBillNumber(m.end), usage: parseBillNumber(m.usage) }))
+    : [{ start: parseBillNumber(bill.StartRead), end: parseBillNumber(bill.EndRead), usage }];
+  const multi = meters.length > 1;
+  if (usageField && (comm === 'Water' || comm === 'Sewer' || comm === 'Gas' || comm === 'Electric')) {
+    meters.forEach((m, i) => {
+      const who = multi ? 'Meter ' + (i + 1) + ': ' : '';
+      // A meter line whose reads were not read, on a bill that has charges: the usage cannot be proved.
+      const unread = m.start === null || m.end === null || m.usage === null;
+      if (unread && comm === 'Water' && (multi || (usage === 0 && parseBillNumber(bill.WaterCharge) > 0))) {
+        add('reads', usageField, who + 'the start read, end read or usage was not read from the bill');
+        return;
+      }
+      if (m.start === null || m.end === null || m.usage === null) return;
+      const diff = m.end - m.start;
+      if (comm === 'Water' || comm === 'Sewer') {
+        if (diff < 0 || Math.abs(m.usage - diff) > Math.max(P.READ_ABS, P.READ_REL * Math.abs(diff)))
+          add('reads', usageField, who + 'usage ' + fmtN(m.usage) + ' gal does not equal end read ' + fmtN(m.end) + ' - start read ' + fmtN(m.start) + ' = ' + fmtN(diff) + ' gal');
+      } else if (comm === 'Gas') {
+        if (diff > 0 && !bill._meterRollover && (m.usage / diff < P.GAS_READ_FACTOR_LO || m.usage / diff > P.GAS_READ_FACTOR_HI))
+          add('reads', usageField, who + 'usage ' + fmtN(m.usage) + ' therms is ' + (m.usage / diff).toFixed(2) + 'x the read difference ' + fmtN(diff) + ' (end ' + fmtN(m.end) + ' - start ' + fmtN(m.start) + ')');
+      } else {
+        const mult = parseBillNumber(bill.MeterMultiplier);
+        if (mult > 0 && !multi && !bill._meterRollover && !(bill._electricMeterCount > 1) && diff >= 0) {
+          const exp = diff * mult;
+          if (Math.abs(m.usage - exp) > Math.max(P.ELECTRIC_READ_ABS, P.ELECTRIC_READ_REL * Math.abs(exp)))
+            add('reads', usageField, 'usage ' + fmtN(m.usage) + ' kWh does not equal (end read ' + fmtN(m.end) + ' - start read ' + fmtN(m.start) + ') x ' + mult + ' = ' + fmtN(exp) + ' kWh');
+        }
+      }
+    });
+    if (multi && usage !== null && meters.every((m) => m.usage !== null)) {
+      const sum = meters.reduce((s, m) => s + m.usage, 0);
+      if (Math.abs(sum - usage) > P.READ_ABS)
+        add('reads', usageField, 'bill usage ' + fmtN(usage) + ' does not equal the sum of its ' + meters.length + ' meters (' + fmtN(sum) + ')');
+    }
+  }
+
+  // decimals: more decimals than the bill prints for a read or a usage.
+  const maxDec = P.MAX_DECIMALS[comm];
+  if (maxDec !== undefined && usageField) {
+    const cells = [[usageField, bill[usageField], 'usage']];
+    if (bill._meterReads) bill._meterReads.forEach((m, i) => cells.push([usageField, m.usage, 'meter ' + (i + 1) + ' usage'], [usageField, m.start, 'meter ' + (i + 1) + ' start read'], [usageField, m.end, 'meter ' + (i + 1) + ' end read']));
+    else cells.push(['StartRead', bill.StartRead, 'start read'], ['EndRead', bill.EndRead, 'end read']);
+    const seen = {};
+    cells.forEach(([field, v, label]) => {
+      const dec = field === 'StartRead' || field === 'EndRead' || /read$/.test(label) ? 0 : maxDec;
+      if (_bpDecimals(v) > dec && !seen[label]) {
+        seen[label] = true;
+        add('decimals', field, 'The ' + label + ' ' + fmtN(parseBillNumber(v)) + ' has ' + _bpDecimals(v) + ' decimals; the bill prints ' + (dec ? 'up to ' + dec : 'whole numbers'));
+      }
+    });
+  }
+
+  // range: the fixed sane range of the commodity, always.
+  const parts = _bpRateParts(bill, comm);
+  const rate = parts.usage > 0 && parts.charge > 0 ? parts.charge / parts.usage : 0;
+  if (rate > 0) {
+    if (comm === 'Stormwater') {
+      if (parts.charge < P.STORM_RANGE.min || parts.charge > P.STORM_RANGE.max)
+        add('range', 'StormWaterCharge', 'Stormwater charge $' + parts.charge.toFixed(2) + ' is outside the sane range $' + P.STORM_RANGE.min + ' to $' + P.STORM_RANGE.max + ' a month');
+    } else {
+      const scale = comm === 'Water' || comm === 'Sewer' ? 1000 : 1;
+      const rr = validateImpliedRate(comm, parts.usage / scale, parts.charge, bill.UtilityCompany || '');
+      if (rr && rr.severity === 'error')
+        add('range', usageField, 'Rate ' + _bpRateText(rate, comm) + ' is outside the sane range ' + _bpRateText(rr.min / scale, comm) + ' to ' + _bpRateText(rr.max / scale, comm));
+    }
+  }
+
+  // history: the saved bills of this account and commodity.
+  const rows = (history || [])
+    .map((h) => ({ h, start: _bpStart(h), p: _bpRateParts(h, comm), total: _bpTotal(h) }))
+    .filter((r) => r.start)
+    .sort((a, b) => b.start.localeCompare(a.start))
+    .slice(0, P.HISTORY_BILLS);
+  if (rows.length >= P.MIN_HISTORY) {
+    const n = rows.length;
+    const wording = 'last ' + n + ' bills';
+    // A usage charge repeated to the cent on FLAT_CHARGE_BILLS saved bills (and on this bill) is flat (a sewer billed on
+    // winter average use): its rate moves with the usage only, so the rate is not tested against history.
+    const flatCharge = rows.filter((r) => Math.abs(r.p.charge - parts.charge) < 0.005).length >= BILL_FLAG_THRESHOLDS.FLAT_CHARGE_BILLS;
+    if (comm !== 'Stormwater' && rate > 0 && !flatCharge) {
+      const med = _bfMedian(rows.filter((r) => r.p.usage > 0 && r.p.charge > 0).map((r) => r.p.charge / r.p.usage));
+      if (med > 0 && (rate / med < 1 / P.RATE_BAND || rate / med > P.RATE_BAND))
+        add('history rate', usageField, 'Rate ' + _bpRateText(rate, comm) + '; ' + wording + ' median ' + _bpRateText(med, comm) + ' (outside ' + 1 / P.RATE_BAND + 'x to ' + P.RATE_BAND + 'x)');
+    }
+    if (comm !== 'Stormwater' && usage !== null && usage > 0) {
+      const sameMonth = billsInSameMonthOtherYears(bill, rows.map((r) => r.h));
+      const pool = sameMonth.length ? sameMonth.map((h) => _bpRateParts(h, comm).usage) : rows.map((r) => r.p.usage);
+      const med = _bfMedian(pool.filter((v) => v > 0));
+      if (med > 0 && (usage / med < 1 / P.USAGE_BAND || usage / med > P.USAGE_BAND))
+        add('history usage', usageField, 'Usage ' + fmtN(usage) + ' ' + _BP_UNIT[comm].slice(1) + '; ' + (sameMonth.length ? 'same month of other years' : wording) + ' median ' + fmtN(med) + ' (outside ' + 1 / P.USAGE_BAND + 'x to ' + P.USAGE_BAND + 'x)');
+    }
+    // A normally fixed charge against the last saved value.
+    [['StormWaterCharge', 'stormWaterCharge', 'Stormwater charge'], ['CustomerCharge', 'customerCharge', 'Customer charge']].forEach(([pf, sf, label]) => {
+      const now = parseBillNumber(bill[pf]);
+      if (now === null || now <= 0) return;
+      const last = rows.map((r) => parseBillNumber(r.h[sf])).find((v) => v !== null && v > 0);
+      if (last && Math.abs(now - last) / last > P.FIXED_CHANGE)
+        add('history fixed charge', pf, label + ' $' + now.toFixed(2) + '; last saved $' + last.toFixed(2) + ' (changed more than ' + P.FIXED_CHANGE * 100 + '%)');
+    });
+    const total = parseBillNumber(bill.TotalCurrentCharges) || parseBillNumber(bill.TotalAmountDue) || 0;
+    if (total > 0) {
+      const sameMonth = billsInSameMonthOtherYears(bill, rows.map((r) => r.h));
+      const pool = (sameMonth.length ? sameMonth.map(_bpTotal) : rows.map((r) => r.total)).filter((v) => v > 0);
+      const med = _bfMedian(pool);
+      if (med > 0 && (total / med < 1 / P.TOTAL_BAND || total / med > P.TOTAL_BAND))
+        add('history total', 'TotalCurrentCharges', 'Total $' + total.toFixed(2) + '; ' + (sameMonth.length ? 'same month of other years' : wording) + ' median $' + med.toFixed(2) + ' (outside ' + '1/' + P.TOTAL_BAND + 'x to ' + P.TOTAL_BAND + 'x)');
+    }
+  }
+  return flags;
+}
