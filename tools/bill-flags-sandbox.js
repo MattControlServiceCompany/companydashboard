@@ -52,7 +52,8 @@ function addBillFlagEngine(ctx) {
   return ctx;
 }
 
-function makeContext() {
+// repairSource: optional replacement text for computations/bill-repair.js (the gate mutation runs use it).
+function makeContext(repairSource) {
   const ctx = { console: { log() {}, warn() {}, error() {} } };
   vm.createContext(ctx);
   vm.runInContext(read('lib/formatting.js'), ctx);
@@ -67,7 +68,7 @@ function makeContext() {
   );
   vm.runInContext(read('computations/rates.js'), ctx);
   // toIsoDate (used by the same-month rule for an extracted bill's M/D/YYYY dates) calls extractedDateToISO.
-  vm.runInContext(read('computations/bill-repair.js'), ctx);
+  vm.runInContext(repairSource === undefined ? read('computations/bill-repair.js') : repairSource, ctx);
   return addBillFlagEngine(ctx);
 }
 module.exports = { makeContext, addBillFlagEngine, fnSource, constSource, REPO };

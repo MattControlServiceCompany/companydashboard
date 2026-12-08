@@ -61,11 +61,10 @@ const grab = (src, re) => {
 };
 const repairSource = rd('computations/bill-repair.js');
 function makeRepairContext(repairSrc) {
-  const ctx = sandbox.makeContext();
+  const ctx = sandbox.makeContext(repairSrc);
   vm.runInContext(fnSource('computations/savings.js', 'gasBillSaveTherms'), ctx);
   vm.runInContext(fnSource('app/bill-analysis.js', '_acctFuzzyMatch'), ctx);
   vm.runInContext(fnSource('app/bill-analysis.js', '_extractedToBillRowCosts'), ctx);
-  vm.runInContext(repairSrc, ctx);
   vm.runInContext(
     [
       "function _billSchemaFor(){ return [{key:'kwh',label:'kWh Consumed',type:'number',pdfKey:'kWhConsumed'},{key:'totalCost',label:'Total Cost',type:'currency',pdfKey:'TotalCurrentCharges'}]; }",

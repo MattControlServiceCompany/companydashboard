@@ -227,8 +227,8 @@ Object.assign(rctx, {
   fetch: () => Promise.reject(new Error('no network in gate')),
   forEachCustomerBuilding: () => {},
 });
-// toIsoDate (lib/date-helpers.js) calls the owner extractedDateToISO (computations/bill-repair.js); bill-analysis.js reads both.
-for (const f of ['computations/bill-repair.js', 'lib/date-helpers.js', 'app/energy-savings.js', 'app/bill-analysis.js'])
+// bill-repair.js (owner of extractedDateToISO) is already loaded by makeContext in tools/bill-flags-sandbox.js.
+for (const f of ['lib/date-helpers.js', 'app/energy-savings.js', 'app/bill-analysis.js'])
   vm.runInContext(fs.readFileSync(path.join(REPO, f), 'utf8'), rctx, {
     filename: f,
   });
