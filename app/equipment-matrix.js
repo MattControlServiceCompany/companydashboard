@@ -6734,9 +6734,9 @@ function emCheckPointLabel(rawName, equipCategory, sampleValue) {
     issues.push({ code: 'valueFault', text: 'a percent value outside ' + percentLow + ' to 105 ("' + valueText + '")' });
   }
   if (parsed && /\bTemperature\b/i.test(label) && !stateLike && !/\b(Delta|Difference)\b/i.test(label) && (unit === '' || unit === 'f' || unit === 'c')) {
-    var lowest = /\bFreezer\b/i.test(label) ? -150 : -40;
+    var rangeLowF = /\bFreezer\b/i.test(label) ? -150 : -40;
     var highest = unit === 'c' ? 120 : 250;
-    if (number < lowest || number > highest) issues.push({ code: 'valueFault', text: 'review: reading outside physical range; possible sensor or setup fault. A temperature outside ' + lowest + ' to ' + highest + ' ("' + valueText + '")' });
+    if (number < rangeLowF || number > highest) issues.push({ code: 'valueFault', text: 'review: reading outside physical range; possible sensor or setup fault. A temperature outside ' + rangeLowF + ' to ' + highest + ' ("' + valueText + '")' });
   }
   // A negative where the quantity cannot be negative is a review flag (possible deficiency, for example a reversed CT). The label and the point stay.
   if (parsed && number < -1 && /\b(Current|Amps|Power|Demand|kW|kWh|Energy|Flow|Airflow|Speed|Frequency|Voltage)\b/i.test(label) && !/\b(Reactive|kVAr|Factor|Delta|Difference|Torque|Net)\b/i.test(label)) {

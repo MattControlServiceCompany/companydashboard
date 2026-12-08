@@ -2508,6 +2508,10 @@ async function siteResetAllMeterTableSettings() {
    site-ui.js delegates to this array and should NOT maintain its own copy.
 */
 var RELEASE_NOTES = [
+  { v: 'v2026.12.08.422', date: '2026-12-08', title: 'Savings formulas, point check before the report',
+    items: [ { type: 'improved', text: 'Savings: each estimate shows one Estimated value. Click it to open the formula view. Each step shows its formula with the real numbers and the unit of the result.' },
+             { type: 'improved', text: 'Point check: the check of BAS points now shows in the report dialog before you click Generate. It also shows on the Equipment Matrix, with links to the items. Plant and hot water equipment types now follow the points on the unit.' },
+             { type: 'fixed', text: 'Client reports: the text no longer names internal parts of the site. The numbers are the same.' } ] },
   { v: 'v2026.12.08.421', date: '2026-12-08', title: 'Point types reviewed, bill scan checks, Audit Report fixes',
     items: [ { type: 'fixed', text: 'Equipment Matrix: every BAS point type was reviewed again. Domestic water heater points no longer show as Boiler, Enable points show as commands, valve and damper percent feedback shows as a position, and limit points show as alarms. Odd values (for example a negative or impossible reading) get a review flag; they are never removed.' },
              { type: 'fixed', text: 'Audit Report: a point now counts only for the column its type belongs to. A status point no longer gives credit for a command (for example "Outside Air Damper Status" on a VAV box).' },
