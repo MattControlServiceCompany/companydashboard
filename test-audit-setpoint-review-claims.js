@@ -28,19 +28,29 @@ Object.assign(ctx, {
   _escHtml: (text) => String(text).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;'),
 });
 // The building rows come from the shared helpers above the page function (_a36SetpointBuildingRows).
-const helpers = src.indexOf("var _A36_SETPOINT_ZONE_CATS");
+const helpers = src.indexOf("function _a36SetpointKindsText(");  // first of the helpers the page uses (kinds text, rooms-left-out text, unoccupied basis)
 if (helpers < 0 || helpers > start) throw new Error("setpoint helpers not found");
 vm.runInContext(src.slice(helpers, end + 1), ctx);
+// spDiff of each zone comes from the real owner (emSetpointsDifferFromStandard), as collectASHRAE36Data gives it to the page.
+const em = fs.readFileSync(__dirname + '/app/equipment-matrix.js', 'utf8');
+const diffStart = em.indexOf('var EM_SP_STANDARD_TOLERANCE_F');
+const diffEnd = em.indexOf('/* ── emLoadSpOverrides', diffStart);
+if (diffStart < 0 || diffEnd < 0) throw new Error('emSetpointsDifferFromStandard not found');
+vm.runInContext(em.slice(diffStart, diffEnd), ctx);
+const STANDARD = { occHeat: 70, occCool: 74, unoccHeat: null, unoccCool: null }; // the printed standard (EM_SP_DEFAULTS 70 / 74)
 const res = (st, a) => ({ checkKey: st, actualValue: a, gl36Default: 70, status: a === null ? 'NOT_SCHEDULED' : 'PASS', intentionalFlag: false });
 const sp = (h, c) => ({
   hasAnyData: h !== null || c !== null, hasAnyNotScheduled: h === null || c === null,
   results: [res('occHeat', h), res('occCool', c), res('unoccHeat', null), res('unoccCool', null), res('deadband', null), res('co2', null)],
 });
+const zone = (spCompliance) => ({ category: 'vav', spCompliance, spDiff: ctx.emSetpointsDifferFromStandard(spCompliance, STANDARD) });
 const d = {
   project: { name: 'Synthetic' }, rawDate: '2026-01-01',
   buildings: [
-    { name: 'Has Data', equipResults: [{ category: 'vav', spCompliance: sp(70, 75) }, { category: 'vav', spCompliance: sp(null, null) }] },
-    { name: 'No Data', equipResults: [{ category: 'vav', spCompliance: sp(null, null) }] },
+    { name: 'Has Data', equipResults: [zone(sp(70, 74)), zone(sp(null, null))] },
+    { name: 'No Data', equipResults: [zone(sp(null, null))] },
+    // every zone with data is a mechanical room: no zone is judged, so the page must not say "All 0 zones match"
+    { name: 'Plant Only', equipResults: [zone(Object.assign(sp(70, 74), { zoneType: 'mechanical' }))] },
   ],
 };
 try { ctx.rptPageASHRAE36SetpointReview(1, d); } catch (e) { console.log('threw', e.message); }
@@ -49,4 +59,11 @@ assert(/Has Data/.test(seen) && /1 zone match/.test(seen), 'data building listed
 // The left-out note names the building (Matt, 2026-11-11: say which buildings are left out and why); it is never a table row.
 assert(!/<td[^>]*>(?:(?!<\/td>)[\s\S])*No Data/.test(seen), 'no-data building not listed as a row');
 assert(/No Data has zone terminal equipment, but the building automation data has no zone setpoints/.test(seen.replace(/<[^>]+>/g, '')), 'the left-out note names the no-data building and the reason');
+// A library with no zone judged is never "All 0 zones match the standard defaults" (Matt 2026-12-07 defect): it says no zone was judged and names the rooms left out.
+const plain = seen.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ');
+assert(/Plant Only/.test(plain), 'the library with only a mechanical room is listed');
+assert(!/All 0 zones? match/.test(plain), 'no "All 0 zones match" sentence');
+assert(/No zones were judged against the standard defaults/.test(plain), 'a no-zone-judged row says so');
+assert(/The count leaves out one mechanical, electrical or network room, which has limits of its own\./.test(plain), 'the rooms left out are named');
+assert(/1 with no zones judged against the standard defaults/.test(plain), 'the total names the library with no zone judged');
 console.log('OK');

@@ -3758,7 +3758,7 @@ function btMonthKwhRate(projId, bldgId, ym) {
   }
   return null;
 }
-// Words for a month rate: 'at the Feb 2026 kWh rate of $0.0521/kWh' or 'at the rate of the Feb 2026 bill, newest on file: $0.0521/kWh'.
+// Words for the rate of a month, for example: at the Feb 2026 kWh rate of $0.0521/kWh, or at the rate of the Feb 2026 bill (newest on file).
 function btMonthRateLabel(info) {
   if (!info) return '';
   var r = '$' + btRound(info.rate, 5) + '/kWh';
@@ -5856,7 +5856,7 @@ function btGetBASForBillPeriod(projId, bldgId, billStart, billEnd, billCost, bil
   var mainMonth = Object.keys(monthDays).sort(function (a, b) {
     return monthDays[b] - monthDays[a] || (a < b ? -1 : 1);
   })[0];
-  result.rateInfo = mainMonth ? rateOfDay(mainMonth + '-01') : btMonthKwhRate(projId, bldgId, billStart.slice(0, 7));
+  result.rateInfo = mainMonth ? rateOfDay(mainMonth + '-01') : btMonthKwhRate(projId, bldgId, billMonth({ start: billStart, end: billEnd }, null));
   result.blendedRate = result.rateInfo ? result.rateInfo.rate : null;
   result.rateByMonth = rateByMonth;
 

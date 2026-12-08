@@ -1,9 +1,9 @@
-// tools/test-joco-number-fixes-2026-12-07.js: guard tests for the three errors the number audit of the Audit Report confirmed (backlog 4b3b5df5, 2026-12-07).
+// tools/test-audit-number-fixes-2026-12-07.js: guard tests for the three errors the number audit of the Audit Report confirmed (backlog 4b3b5df5, 2026-12-07).
 //   1. The heater enable point accepts "Heating Enable"; a heater that has it is not counted as lacking the enable relay point (the count is of heaters).
 //   2. "Occupied setpoints differ on N zones" counts against the company standard the sentence names (70/74), with one owner
 //      (emSetpointsDifferFromStandard); a mechanical room has limits of its own and is never counted.
 //   3. The carbon dioxide sentence says "need a carbon dioxide sensor and do not have one" (the counts are of the units that need one).
-// SYNTHETIC names only. Run: CH_TMP_ROOT=<scratch> node tools/test-joco-number-fixes-2026-12-07.js   (exit 0 = all pass)
+// SYNTHETIC names only. Run: CH_TMP_ROOT=<scratch> node tools/test-audit-number-fixes-2026-12-07.js   (exit 0 = all pass)
 'use strict';
 const fs = require('fs');
 const path = require('path');
@@ -19,7 +19,7 @@ const ok = (c, m) => {
 };
 
 (async () => {
-  const ctx = await launchBrowser('joco-number-fixes');
+  const ctx = await launchBrowser('audit-number-fixes');
   try {
     // ---- source rules ----
     ok(!/ have no carbon dioxide sensor\.'/.test(RE) && !/' has' : ' have'\) \+ ' no carbon dioxide \(CO2\) sensor/.test(RE), 'FIX 3: the old "have no carbon dioxide sensor" claim is gone from the source');

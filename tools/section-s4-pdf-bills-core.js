@@ -1,6 +1,6 @@
 // tools/section-s4-pdf-bills-core.js: shared code of the S4 section tests (tools/test-section-pdf-bills-a.js and -b.js, backlog 191c5db9,
 // plan _context/research/2026-12-06-site-section-test-map.md 12.2 row S4). Not a test (the gate runs only tools/test-*.js).
-// It holds: the S4 seed (the section seed plus one electric meter with a numeric account that the synthetic Evergy-style PDF matches,
+// It holds: the S4 seed (the section seed plus one electric meter with a numeric account that the synthetic PDF matches,
 // and a Saved Bills pool), the synthetic PDF maker (a text-layer PDF, so no OCR runs), upload helpers that use the real file input,
 // stored-data helpers, and the PDF file store reader (IndexedDB, through the page's own pdfLoad). It computes no savings, rate or month.
 'use strict';
@@ -42,7 +42,7 @@ function makePdf(pageLines) {
   return Buffer.from(s, 'latin1');
 }
 const billPage = (acct, from, to, amt, addr) => [
-  'SYNTHETIC EVERGY BILL TEST', 'Account Number ' + acct, 'Service Address ' + (addr || '202 TEST ST'),
+  'SYNTHETIC UTILITY BILL TEST', 'Account Number ' + acct, 'Service Address ' + (addr || '202 TEST ST'),
   'Billing Details - service from ' + from + ' to ' + to, 'Customer Chg $25.00', 'Energy Chg 1000.00 kWh $80.00',
   'Demand Chg 10.00 kW $90.00', 'TDC Chg $' + (Number(amt) - 195).toFixed(2), 'Current Charges $' + amt, 'Total Amount Due $' + amt,
 ];

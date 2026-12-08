@@ -280,7 +280,7 @@ t('card: a to-do line carries the Area in Where and the room line', () => {
 t('one BAS context: both calendar tables use pcalBasCtx (groups and locations included), no second copy', () => {
   const pc = fs.readFileSync(path.join(ROOT, 'app', 'project-calendar.js'), 'utf8');
   const dc = fs.readFileSync(path.join(ROOT, 'app', 'district-calendar.js'), 'utf8');
-  assert(/function basCtxFor\(pid, tz\)[\s\S]{0,400}groups: bg\.groups[\s\S]{0,80}locations: bg\.locations/.test(pc), 'basCtxFor reads groups and locations');
+  assert(/function basCtxFor\(pid, tz\)[\s\S]{0,400}groups: bg\.groups[\s\S]{0,80}locations: window\.SchedActions \? SchedActions\.locationsOf\(bg, log\) : bg\.locations/.test(pc), 'basCtxFor reads groups and locations');
   assert.strictEqual((pc.match(/en_bas_snap_/g) || []).length, 1, 'project-calendar.js reads the BAS copies in basCtxFor only');
   assert(!/en_bas_snap_/.test(dc), 'district-calendar.js builds no BAS context of its own');
   assert.strictEqual((dc.match(/pcalBasCtx\(projId/g) || []).length, 2, 'both manual-table paths use pcalBasCtx');

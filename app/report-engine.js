@@ -21787,6 +21787,11 @@ function rptPageASHRAE36SetpointReview(n, d, detailedTitle) {
       return '<span style="font-weight:700;color:var(--rpt-orange)">' + row.deviatorCount + ' of ' + zones + ' differ from the standard setpoints</span>' +
         '<div style="margin-top:3px;font-weight:400;color:var(--rpt-page-text)">' + _a36SetpointKindsText(row) + _a36SetpointRoomsOutText(row) + '</div>';
     }
+    // No zone was judged (every room is a mechanical, electrical or network room): "All 0 zones match" would be false.
+    if (!row.totalZones) {
+      return '<span style="font-weight:700;color:var(--rpt-page-text)">No zones were judged against the standard defaults</span>' +
+        (row.roomsNotJudged ? '<div style="margin-top:3px;font-weight:400;color:var(--rpt-page-text)">' + _a36SetpointRoomsOutText(row).trim() + '</div>' : '');
+    }
     return '<span style="font-weight:700;color:var(--rpt-green)">All ' + zones + ' match the standard defaults</span>';
   }
 
@@ -21920,7 +21925,11 @@ function rptPageASHRAE36SetpointReview(n, d, detailedTitle) {
   // ── Totals callout ────────────────────────────────────────────────────────
   var needsReviewTotal = _a36SetpointNeedsChangeCount(buildingRows);
   var matchesTotal = buildingRows.filter(function (r) {
-    return r.bStatus === 'MATCHES';
+    return r.bStatus === 'MATCHES' && r.totalZones > 0;
+  }).length;
+  // a row with no zone judged cannot "match the standard defaults": it has its own sentence
+  var noneJudgedTotal = buildingRows.filter(function (r) {
+    return r.bStatus === 'MATCHES' && !r.totalZones;
   }).length;
   // a library with single-zone units can have more than one row: count libraries
   var _shownNames = {};
@@ -21934,12 +21943,14 @@ function rptPageASHRAE36SetpointReview(n, d, detailedTitle) {
   var summaryParts = [_shownCount + ' building' + (_shownCount !== 1 ? 's' : '')];
   if (needsReviewTotal > 0) summaryParts.push(needsReviewTotal + ' to reprogram to recommended setpoints');
   if (matchesTotal > 0) summaryParts.push(matchesTotal + ' match the standard defaults');
+  if (noneJudgedTotal > 0) summaryParts.push(noneJudgedTotal + ' with no zones judged against the standard defaults');
   if (_singleCount > 0) summaryParts.push(_singleCount + ' with single-zone units only (current setpoints shown)');
 
   if (_detailedReview) {
     summaryParts = [_shownCount + ' building' + (_shownCount !== 1 ? 's' : '')];
     if (needsReviewTotal > 0) summaryParts.push(needsReviewTotal + (needsReviewTotal === 1 ? ' has' : ' have') + ' zones that differ from the standard');
     if (matchesTotal > 0) summaryParts.push(matchesTotal + ' match the standard defaults');
+    if (noneJudgedTotal > 0) summaryParts.push(noneJudgedTotal + (noneJudgedTotal === 1 ? ' has' : ' have') + ' no zones judged against the standard defaults');
     if (_singleCount > 0) summaryParts.push(_singleCount + ' ' + (_singleCount === 1 ? 'has' : 'have') + ' single-zone units only');
   }
   var totalsCallout =

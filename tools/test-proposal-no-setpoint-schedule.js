@@ -32,18 +32,18 @@ const near = (a, b) => Math.abs(a - b) < 0.006;
     const out = await page.evaluate(async () => {
       const mk = (id, b, cat, name, p, sub) => ({ id, building: b, category: cat, subtype: sub || '', equipName: name, location: '', controllerType: 'Sample Controller', points: p, pointsRaw: Object.assign({}, p) });
       const sp = (heat, cool) => ({ 'Zone Temp': '72 F', 'Air Flow': '200', 'Damper Position': '40', 'Zone Heating Setpoint': String(heat), 'Zone Cooling Setpoint': String(cool) });
-      // Alpha Hall: 3 of 4 zones off the defaults (70 heating / 75 cooling). Beta Hall: 2 of 3 off. Gamma Hall: all match (N = 0).
+      // Alpha Hall: 3 of 4 zones off the printed standard (70 heating / 74 cooling). Beta Hall: 2 of 3 off. Gamma Hall: all match (N = 0).
       // Delta Hall: single-zone air handling units only (no zone review).
       const rows = [
         mk('a1', 'Alpha Hall', 'vav', 'Room 1 - VAV-1', sp(72, 74)),
         mk('a2', 'Alpha Hall', 'vav', 'Room 2 - VAV-2', sp(73, 74)),
         mk('a3', 'Alpha Hall', 'vav', 'Room 3 - VAV-3', sp(68, 77)),
-        mk('a4', 'Alpha Hall', 'vav', 'Room 4 - VAV-4', sp(70, 75)),
+        mk('a4', 'Alpha Hall', 'vav', 'Room 4 - VAV-4', sp(70, 74)),
         mk('b1', 'Beta Hall', 'vav', 'Room 5 - VAV-5', sp(72, 74)),
         mk('b2', 'Beta Hall', 'vav', 'Room 6 - VAV-6', sp(66, 80)),
-        mk('b3', 'Beta Hall', 'vav', 'Room 7 - VAV-7', sp(70, 75)),
-        mk('g1', 'Gamma Hall', 'vav', 'Room 8 - VAV-8', sp(70, 75)),
-        mk('g2', 'Gamma Hall', 'vav', 'Room 9 - VAV-9', sp(70, 75)),
+        mk('b3', 'Beta Hall', 'vav', 'Room 7 - VAV-7', sp(70, 74)),
+        mk('g1', 'Gamma Hall', 'vav', 'Room 8 - VAV-8', sp(70, 74)),
+        mk('g2', 'Gamma Hall', 'vav', 'Room 9 - VAV-9', sp(70, 74)),
         mk('d1', 'Delta Hall', 'ahu', 'AHU-1', Object.assign({ 'Supply Air Temp': '55 F', 'Return Air Temp': '72 F' }, sp(60, 85)), 'sz'),
       ];
       const SP_KEYS = ['zoneSetpoints', 'schedules', 'lightingSchedule'];

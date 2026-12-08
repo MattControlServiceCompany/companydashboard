@@ -1,6 +1,6 @@
-// tools/test-joco-report-fixes-2026-12-07.js: guard tests for the wording and count fixes of the audit-report review (backlog aa898455, 2026-12-07).
+// tools/test-audit-report-fixes-2026-12-07.js: guard tests for the wording and count fixes of the audit-report review (backlog aa898455, 2026-12-07).
 // One check per item (H-10, H-12, H-13, H-15, M-02, M-03, M-05, M-08, M-15, M-16, M-20, M-22, L-01, L-02, L-03, L-04, L-07, L-08, L-09, L-10).
-// SYNTHETIC names only. Run: CH_TMP_ROOT=<scratch> node tools/test-joco-report-fixes-2026-12-07.js   (exit 0 = all pass)
+// SYNTHETIC names only. Run: CH_TMP_ROOT=<scratch> node tools/test-audit-report-fixes-2026-12-07.js   (exit 0 = all pass)
 'use strict';
 const fs = require('fs');
 const path = require('path');
@@ -10,7 +10,7 @@ const { launchBrowser } = require(path.join(ROOT, 'tools', 'launch-browser.js'))
 const RE = fs.readFileSync(path.join(ROOT, 'app', 'report-engine.js'), 'utf8');
 const EM = fs.readFileSync(path.join(ROOT, 'app', 'equipment-matrix.js'), 'utf8');
 (async () => {
-  const ctx = await launchBrowser('joco-report-fixes');
+  const ctx = await launchBrowser('audit-report-fixes');
   let fails = 0;
   const ok = (c, m) => {
     if (!c) fails++;

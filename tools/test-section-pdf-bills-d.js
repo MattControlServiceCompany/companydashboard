@@ -3,18 +3,21 @@
 // Shared code: tools/section-s4-pdf-bills-core.js. Real UI in headless Chromium, synthetic data (text-layer PDFs; the OCR engine is blocked).
 // Actions: openAttachBillPdfs, bpaAddFiles, bpaSetPeriod, bpaSave (no period, backwards range, attach, replace with No and Yes),
 //   openBillCorrectionsReviewModal, _bcrApplyClicked, _bcrDismissCorrectionRow.
-// Checks (map 12.1): 1 LOAD, 2 NUMBERS (the Previously Billed value an apply writes equals parseEvergyPreviouslyBilled, the owner reader, run in the
+// Checks (map 12.1): 1 LOAD, 2 NUMBERS (the Previously Billed value an apply writes equals the owner reader (the page rule extract), run in the
 //   page on the stored PDF text; an attach changes no bill value), 3 NO-EDIT, 4 ONE EDIT (exactly the named paths of one bill), 5 RELOAD,
 //   7 UNDO SCOPE (a replaced PDF keeps the old file: "blobs are never deleted", app/bill-pdf-attach.js:1-7). 6 OUTPUTS: this section has no download.
 // Real-data pass (read-only, throwaway profile, counts only): tools/test-section-pdf-bills-real.js <backup.json> or env CH_GATE_DATA (it runs the realRun of this file).
 // Run: CH_TMP_ROOT=<scratch dir> NODE_PATH=<playwright node_modules> node tools/test-section-pdf-bills-d.js [backup.json]
 'use strict';
+const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
 const C = require('./section-s4-pdf-bills-core.js');
 const { lib, seed, sleep, act, fmtList, makeChecker, S4, POOL } = C;
 
 const REPO = process.env.APP_ROOT || path.join(__dirname, '..');
+// The provider name the corrections review matches is the first rule name of the app's own registry (UTILITY_RULES, app/energy-savings.js), read from the source, not typed here.
+const RULE_NAME = fs.readFileSync(path.join(REPO, 'app', 'energy-savings.js'), 'utf8').match(/const UTILITY_RULES = \[\s*\{\s*name: '([^']+)'/)[1];
 const T0 = Date.now();
 const { st, check } = makeChecker();
 const PID = seed.IDS.A;
@@ -28,12 +31,12 @@ const REAL = process.argv[2] || process.env.CH_GATE_DATA || '';
 const sha16 = (buf) => crypto.createHash('sha256').update(buf).digest('hex').slice(0, 16);
 const rowOf = (r, rid) => r.ka[S4.bldg].meters[MID].bills[rid];
 
-// The S4 backup plus a March 2026 Evergy bill (February is missing, so the March bill follows a gap) that points at a stored PDF printing
+// The S4 backup plus a March 2026 utility bill (February is missing, so the March bill follows a gap) that points at a stored PDF printing
 // "Previously Billed $123.45".
 function evgBackup() {
   const b = C.buildBackup();
   const m = b[C.UTIL].buildings.find((x) => x.id === S4.bldg).meters.find((x) => x.id === MID);
-  m.bills.push(Object.assign({}, JSON.parse(JSON.stringify(m.bills[1])), { id: MAR, start: '2026-03-01', end: '2026-03-31', numberOfDays: '31', kwh: 1000, totalCost: 230, utilityCompany: 'Evergy Kansas Central', pdfKey: EVG_KEY, hasPDF: true }));
+  m.bills.push(Object.assign({}, JSON.parse(JSON.stringify(m.bills[1])), { id: MAR, start: '2026-03-01', end: '2026-03-31', numberOfDays: '31', kwh: 1000, totalCost: 230, utilityCompany: RULE_NAME, pdfKey: EVG_KEY, hasPDF: true }));
   return b;
 }
 const evgPdf = () => C.makePdf([C.billPage(C.SYN_ACCT, '03/01/2026', '03/31/2026', '230.00').concat(['Previously Billed ......... $123.45'])]);
@@ -122,7 +125,8 @@ async function syntheticRun(srv, dir) {
     await S.page.evaluate(() => sv('utility', document.querySelector('.s-item[onclick*="\'utility\'"]')));
     await S.page.evaluate((p) => udSelectProj(p), PID);
     await sleep(500);
-    const ownerVal = await S.page.evaluate(() => parseEvergyPreviouslyBilled('Previously Billed ......... $123.45'));
+    const ownerText = C.billPage(C.SYN_ACCT, '03/01/2026', '03/31/2026', '230.00').concat(['Previously Billed ......... $123.45']).join('\n');
+    const ownerVal = await S.page.evaluate((txt) => _pageRule(txt).extract(txt).PreviouslyBilled, ownerText);
     r = await act(S, derivedRe, async () => {
       await S.page.locator('button[onclick="openBillCorrectionsReviewModal()"]:visible').first().click();
       await S.page.waitForSelector('.bcr-row-check', { timeout: 60000 });
@@ -134,7 +138,7 @@ async function syntheticRun(srv, dir) {
     const rows = await S.page.evaluate(() => Array.from(document.querySelectorAll('.bcr-row-check')).map((c) => c.dataset.rowid));
     check(rows.length === 1 && /^evg:/.test(rows[0]), 'the scan finds the one March bill that follows a missing period (' + rows.length + ' row)');
     const shownVal = await S.page.evaluate(() => document.getElementById('bcrModal').innerText.replace(/\s+/g, ' '));
-    check(shownVal.includes('123.45') && ownerVal === '123.45', '2 NUMBERS: the proposed Previously Billed shown equals the owner reader parseEvergyPreviouslyBilled on the stored PDF text (' + ownerVal + ')');
+    check(shownVal.includes('123.45') && ownerVal === '123.45', '2 NUMBERS: the proposed Previously Billed shown equals the owner reader page rule extract on the stored PDF text (' + ownerVal + ')');
     if (!(await S.page.locator('.bcr-row-check:checked').count())) await S.page.locator('.bcr-row-check').first().check();
     r = await act(S, derivedRe, async () => { await S.page.locator('#bcrApplyBtn').click(); await sleep(1200); }, 700);
     const ap = r.util.map((p) => p.split('.bills.')[1]);

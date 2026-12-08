@@ -59,8 +59,8 @@ const TIERS = [['recommended', 'Recommended'], ['compliance', 'Compliance'], ['f
 // a price list for the SKUs the estimate asks for (all but the duct static pressure sensor, so that row asks for a typed unit price), and two budget lines.
 function buildCostBackup(catalogSkus) {
   const b = seed.buildBackup();
-  const mk = (id, name, cat, bldg) => ({ id: bldg + '||' + id, building: bldg, category: cat, equipName: name, location: '', controllerType: 'Sample Controller', points: {}, floor: 'First', notes: '' });
-  b['en_eqmatrix_' + PID] = { rows: [mk('a1', 'AHU-1', 'ahu', 'Synth Hall'), mk('a2', 'AHU-2', 'ahu', 'Synth Hall'), mk('a3', 'AHU-3', 'ahu', 'Synth Hall'), mk('a4', 'AHU-4', 'ahu', 'Synth Annex'), mk('v1', 'VAV-1', 'vav', 'Synth Hall'), mk('v2', 'VAV-2', 'vav', 'Synth Hall')], buildings: ['Synth Hall', 'Synth Annex'], importedAt: '2026-01-05T00:00:00.000Z', totalBASPoints: 0 };
+  const mk = (id, name, cat, bldg, points) => ({ id: bldg + '||' + id, building: bldg, category: cat, equipName: name, location: '', controllerType: 'Sample Controller', points: points || {}, floor: 'First', notes: '' });
+  b['en_eqmatrix_' + PID] = { rows: [mk('a1', 'AHU-1', 'ahu', 'Synth Hall', { 'Heating Valve': '0' }), mk('a2', 'AHU-2', 'ahu', 'Synth Hall'), mk('a3', 'AHU-3', 'ahu', 'Synth Hall'), mk('a4', 'AHU-4', 'ahu', 'Synth Annex'), mk('v1', 'VAV-1', 'vav', 'Synth Hall'), mk('v2', 'VAV-2', 'vav', 'Synth Hall')], buildings: ['Synth Hall', 'Synth Annex'], importedAt: '2026-01-05T00:00:00.000Z', totalBASPoints: 0 };
   if (catalogSkus) {
     const cat = {};
     catalogSkus.forEach((sku, i) => { cat[sku] = { net: 10 * (i + 1), desc: 'Synth ' + sku, list: 50 * (i + 1), note: '', category: 'Synth Parts', contract: null, computed_net: 10 * (i + 1) }; });
