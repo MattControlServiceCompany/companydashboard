@@ -4307,6 +4307,18 @@ function emLoadMatrix(projId) {
       if (_bcrow && _bcrow.category === 'fcu' && /\bvrf\b[^|]*\b(outdoor|condenser|condensing)\b/i.test(_bcrow.equipName || _bcrow.equipType || '')) {
         _bcrow.category = 'vrf';
       }
+
+      // Pass E (2026-12-08, Matt): the points decide a plant. A row the name files as plumbing / other / controls ("Hot Water System - X",
+      // "Chilled Water System - X", "Chiller Integration") is a hot water or chilled water plant when its points show one, and a domestic hot water
+      // unit when its points show that (emPlantCategory, the one rule). The Equipment Matrix, the audit and the Cost Estimate then read ONE type.
+      // The name type stays on the view row (categoryByName) so the Point Check can show it. In memory only; emSaveMatrix puts the stored value back.
+      if (_bcrow && typeof _bcrow === 'object') {
+        var _plantCat = emPlantCategory(_bcrow);
+        if (_plantCat && _plantCat !== _bcrow.category) {
+          _bcrow.categoryByName = _bcrow.category;
+          _bcrow.category = _plantCat;
+        }
+      }
     }
     // Step 4B — hwp stale-row shim: reclassify stored 'hwp' rows that are actually
     //   furnaces, unit heaters, or plumbing pumps.  The generic /pump/i keyword in
@@ -4410,7 +4422,7 @@ function emSaveMatrix(projId, data) {
 }
 
 // The fields emLoadMatrix derives in memory (Pass 0 / A / B / C / D, hwp shim, step 4C). Stored rows keep their own values.
-var _EM_DERIVED_FIELDS = ['category', 'subtype', 'pointEvidenceFlag'];
+var _EM_DERIVED_FIELDS = ['category', 'subtype', 'pointEvidenceFlag', 'categoryByName'];
 var _emViewCache = {}; // projId -> { src: the stored matrix object, view: the derived copy emLoadMatrix returns }
 var _emDerivedRowInfo = new WeakMap(); // view row (a copy) -> { fields: { name: { had, value, derived } } }: what the stored row held
 
@@ -6365,13 +6377,29 @@ function emPointCheckSummaryHtml(rows) {
       );
     })
     .join('');
+  // 2026-12-08: the same review the report dialog shows (a36PointCheckReview owns what needs review); the count is for the whole project.
+  // The check takes about two seconds on a large project: the line says "checking" and is filled when the page is on screen.
+  var pcPid = typeof window !== 'undefined' ? window._emActivePid : '';
+  var pcCan = !!pcPid && typeof a36PointCheckForProject === 'function' && typeof a36PointCheckReview === 'function';
+  if (pcCan) {
+    setTimeout(function () {
+      var sumEl = document.getElementById('em-pc-text');
+      var listEl = document.getElementById('em-pc-list');
+      if (!sumEl || window._emActivePid !== pcPid) return;
+      var checks = a36PointCheckForProject(pcPid);
+      var rev = checks ? a36PointCheckReview(checks) : null;
+      sumEl.textContent = rev ? rev.text + ' ' : '';
+      if (listEl && rev) listEl.innerHTML = '<div style="padding:4px 0"><b>Review before the report</b> (the audit uses the points):</div>' + a36PointCheckListHtml(pcPid, rev);
+    }, 60);
+  }
   return (
     '<details id="em-point-check" style="flex-basis:100%;font-size:11px;color:var(--text2);margin-top:6px"><summary style="cursor:pointer;font-weight:600">Point check: ' +
+    (pcCan ? '<span id="em-pc-text">Checking the points... </span>' : '') +
     cover.pct + '% of ' + cover.total.toLocaleString() + ' raw points typed (' + cover.fullPct + '% with a subject and a measure), ' + cover.unclassified.length + ' untyped, ' +
-    conflicts.length + ' name-vs-points conflict' + (conflicts.length === 1 ? '' : 's') + '</summary>' +
+    conflicts.length + ' name-vs-points difference' + (conflicts.length === 1 ? '' : 's') + '</summary>' +
     '<div style="padding:4px 0">With a subject and a measure: ' + cover.full.toLocaleString() + '. Measure only: ' + cover.measureOnly.toLocaleString() + '. Typed by value only: ' + cover.valueOnly.toLocaleString() + '. Not typed: ' + cover.unclassified.length.toLocaleString() + '.</div>' +
     (unclassifiedList ? '<div style="padding:4px 0"><b>Untyped points</b> (by frequency): ' + unclassifiedList + '</div>' : '') +
-    (conflictList ? '<div style="padding:4px 0"><b>Name vs points</b> (the audit uses the points):</div><ul style="margin:0 0 0 18px;padding:0">' + conflictList + '</ul>' : '') +
+    (pcCan ? '<div id="em-pc-list"></div>' : conflictList ? '<div style="padding:4px 0"><b>Name vs points</b> (the audit uses the points):</div><ul style="margin:0 0 0 18px;padding:0">' + conflictList + '</ul>' : '') +
     '</details>'
   );
 }
@@ -24510,15 +24538,27 @@ function emPlantCategory(equipRow) {
 // 2026-12-03 (Matt): never decide from one signal. The name filed the row under one category; the POINTS may show another. The points win
 // (emPlantCategory) and the difference is a recorded conflict, so a person can confirm it. Returns null when the name and the points agree, or
 // { nameCategory, pointsCategory, evidence: [up to 6 point names] }. Pure: nothing is stored.
+// 2026-12-08: emLoadMatrix (Pass E) already gives a plant row its points type and keeps the name type in row.categoryByName; a row that did not pass
+// emLoadMatrix is read here the same way. resolved = true when plant or domestic hot water POINTS decide (evidence found): the site has decided, no person
+// has to; the conflict stays visible with its reason (emPlantReason). resolved = false when only the name decides: a person should look.
+function emPlantReason(category) {
+  if (category === 'hwp') return 'its points show boilers (status, enable or command) together with hot water pumps, hot water supply or return temperatures, or heat requests';
+  if (category === 'chwp') return 'its points show chillers (status, enable or command) together with chilled water pumps or chilled water temperatures';
+  if (category === 'dhw') return 'its points are domestic hot water points (pump, water heater, supply temperature) with no boiler or chiller points';
+  return '';
+}
 function emCategoryConflict(equipRow) {
-  var byPoints = emPlantCategory(equipRow);
-  if (!equipRow || byPoints === equipRow.category) return null;
+  if (!equipRow) return null;
+  var nameCat = equipRow.categoryByName || equipRow.category;
+  var pointsCat = equipRow.categoryByName ? equipRow.category : emPlantCategory(equipRow);
+  if (!pointsCat || pointsCat === nameCat) return null;
   var names = Object.keys(Object.assign({}, equipRow.points || {}, equipRow.pointsRaw || {}));
   var evidence = names.filter(function (nm) {
     var p = emClassifyPoint(nm);
     return /^(?:boiler|hwPump|hwSupply|hwReturn|chiller|chwPump|chwSupply|chwReturn|dhwWater|dhwPump|dhwHeater|dhwMixingValve)$/.test(p.subject || '');
   }).slice(0, 6);
-  return { nameCategory: equipRow.category, pointsCategory: byPoints, evidence: evidence };
+  var resolved = evidence.length > 0;
+  return { nameCategory: nameCat, pointsCategory: pointsCat, evidence: evidence, resolved: resolved, reason: resolved ? emPlantReason(pointsCat) : 'only the name of the unit shows this type' };
 }
 
 // 2026-12-03 (Matt): how much of a unit's raw points the classifier typed, and which it could not. rows = one row or an array of rows.
@@ -24577,7 +24617,21 @@ function emCo2Evidence(equipRow) {
     if (zoneSensor) break;
   }
   if (!zoneSensor) return null;
-  return { candidates: ownNames.slice(0, 4).concat([zoneSensor]) };
+  // 2026-12-08: a numeric CO2 limit AND a CO2 alarm state on the unit show its controller reads a CO2 value (an alarm needs an input). The site then
+  // decides: no "lacks" claim is printed, and no person has to answer. A limit alone, or an alarm alone, stays a question.
+  var ownRaw = equipRow.pointsRaw || equipRow.points || {};
+  var hasLimit = false;
+  var hasAlarm = false;
+  ownNames.forEach(function (nm) {
+    var value = String(ownRaw[nm] == null ? '' : ownRaw[nm]).trim();
+    if (/^-?\d+(?:\.\d+)?(?:\s*ppm)?$/i.test(value) && /\b(?:max|min|high|low|limit|set ?point)\b/i.test(nm)) hasLimit = true;
+    if (/^(?:normal|alarm|active|inactive|on|off|fault)$/i.test(value) && /\b(?:alarm|high|low|fault)\b/i.test(nm)) hasAlarm = true;
+  });
+  return {
+    candidates: ownNames.slice(0, 4).concat([zoneSensor]),
+    decided: hasLimit && hasAlarm,
+    reason: hasLimit && hasAlarm ? 'the unit has a CO2 limit and a CO2 alarm, so its controller reads a CO2 value; the value is not a point of this unit' : '',
+  };
 }
 
 // 2026-12-03 (Matt): the check that runs before a report prints "lacks": every missing-point opportunity of the unit is re-checked against ALL of the
@@ -24594,7 +24648,7 @@ function emValidateUnitOpportunities(equipRow, compliance) {
   (comp.missingPoints || []).forEach(function (miss) {
     if (miss.categoryKey === 'co2') {
       var co2Evidence = emCo2Evidence(equipRow);
-      if (co2Evidence) contradicted.push({ key: 'co2', label: miss.categoryLabel, candidates: co2Evidence.candidates });
+      if (co2Evidence) contradicted.push({ key: 'co2', label: miss.categoryLabel, candidates: co2Evidence.candidates, decided: !!co2Evidence.decided, reason: co2Evidence.reason || '' });
       return;
     }
     var spec = EM_KEY_PARTS[miss.categoryKey];
@@ -25415,6 +25469,14 @@ var EM_SUBJECT_RULES = [
   ['supplyAir', /\bsupply\b/i], // a bare "supply" (the category of the unit says if it is air or water, emSubjectForCategory)
   ['returnAir', /\breturn\b/i],
 ];
+// Names the rules above cannot type and no value can (the last step of emClassifyPoint). SCR = the output of an electric (silicon-controlled rectifier) heater;
+// EI = environmental index of a zone; availability, lead, rotation and operating codes = a state or mode; a bare "Fan" = the on/off point of the fan,
+// typed the same as "Fan" with a value of On or Off.
+var EM_UNTYPED_NAME_RULES = [
+  ['command', /\bscr\b/i],
+  ['mode', /\b(?:ei|availability|available|rotation|lead|codes?)\b/i],
+  ['status', /^(?:supply |return |exhaust )?fan$/i],
+];
 var _emPointClassCache = {};
 function emClassifyPoint(rawName, value) {
   var name = String(rawName == null ? '' : rawName);
@@ -25441,6 +25503,15 @@ function emClassifyPoint(rawName, value) {
     else if (/\d\s*%/.test(v)) measure = 'position';
     else if (/^\s*(?:on|off|normal|active|inactive|auto|hand|open|closed|true|false)\s*$/i.test(v)) measure = 'status';
     else if (/^\s*-?\d+(?:\.\d+)?\s*$/.test(v)) measure = 'value';
+    else {
+      // 2026-12-08: names no earlier rule and no value could type (JOCO review): used only when nothing else typed the point, so no point that has a type changes.
+      for (var u = 0; u < EM_UNTYPED_NAME_RULES.length; u++) {
+        if (EM_UNTYPED_NAME_RULES[u][1].test(n)) {
+          measure = EM_UNTYPED_NAME_RULES[u][0];
+          break;
+        }
+      }
+    }
   }
   var subject = null;
   for (var j = 0; j < EM_SUBJECT_RULES.length; j++) {

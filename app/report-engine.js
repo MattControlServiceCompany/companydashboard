@@ -5332,8 +5332,6 @@ function _updateOverlayPageNumbers() {
  * closeReportOverlay — hides the report preview overlay and cleans up.
  */
 function closeReportOverlay() {
-  var pointCheckPanel = document.getElementById('a36PointCheckPanel');
-  if (pointCheckPanel) pointCheckPanel.remove();
   document.getElementById('reportOverlay').style.display = 'none';
   document.getElementById('reportPages').innerHTML = '';
   // Release the picture data of a Detailed ASHRAE 36 report (data: URLs of every picture and front photo). The pages are built; the PDF
@@ -17970,7 +17968,7 @@ function collectASHRAE36Data(projId, reportDate, buildingNames) {
   var _unitRowsByBuilding = {}; // building name -> the rows of the units the audit counts (equipment + lighting units): the points on them are the points the report says it reviewed
   var portfolioGapCounts = {}; // key -> count across all buildings
   // The point check (2026-12-03): every "lacks" claim is re-checked against all the raw points of the unit (emValidateUnitOpportunities). A contradicted
-  // claim is held back from the printed lists and listed in the warning panel (_a36ShowPointCheckPanel).
+  // claim is held back from the printed lists and listed in the point check (a36PointCheckReview).
   var pointChecks = { contradicted: [], conflicts: [], untyped: [] };
   var totalMissingHardwarePoints = 0; // sum of missing required sensor/actuator points across all equipment
   var totalNotReadySequences = 0; // sum of blocked/partial sequences across all equipment
@@ -18032,7 +18030,7 @@ function collectASHRAE36Data(projId, reportDate, buildingNames) {
     if (typeof emCategoryConflict === 'function') {
       rows.forEach(function (storedRow) {
         var conflict = emCategoryConflict(storedRow);
-        if (conflict) pointChecks.conflicts.push({ unit: (storedRow.building || '') + ' | ' + (storedRow.equipName || ''), nameCategory: conflict.nameCategory, pointsCategory: conflict.pointsCategory, evidence: conflict.evidence });
+        if (conflict) pointChecks.conflicts.push({ unit: (storedRow.building || '') + ' | ' + (storedRow.equipName || ''), building: storedRow.building || '', rowId: storedRow.id, equipName: storedRow.equipName || '', nameCategory: conflict.nameCategory, pointsCategory: conflict.pointsCategory, evidence: conflict.evidence, resolved: conflict.resolved, reason: conflict.reason });
       });
     }
     var lightingFacts = a36LightingFacts(rows); // lighting controls: audited, never scored (a36LightingFacts)
@@ -18067,9 +18065,9 @@ function collectASHRAE36Data(projId, reportDate, buildingNames) {
       if (_check) {
         var _unit = (row.building || '') + ' | ' + (row.equipName || row.name || '');
         _check.contradicted.forEach(function (c) {
-          pointChecks.contradicted.push({ unit: _unit, key: c.key, label: c.label, candidates: c.candidates });
+          pointChecks.contradicted.push({ unit: _unit, building: row.building || '', rowId: row.id, equipName: row.equipName || '', key: c.key, label: c.label, candidates: c.candidates, decided: !!c.decided, reason: c.reason || '' });
         });
-        if (_check.unclassified.length) pointChecks.untyped.push({ unit: _unit, names: _check.unclassified.slice(0, 12), count: _check.unclassified.length });
+        if (_check.unclassified.length) pointChecks.untyped.push({ unit: _unit, building: row.building || '', rowId: row.id, equipName: row.equipName || '', names: _check.unclassified.slice(0, 12), count: _check.unclassified.length });
       }
       for (var seqKey in _equipSeqReadiness) {
         if (!_equipSeqReadiness.hasOwnProperty(seqKey)) continue;
@@ -32036,6 +32034,8 @@ function openASHRAE36ReportModal(projId, type, skipRestore) {
 
   var bodyHTML =
     '<div style="text-align:right;margin-bottom:6px"><a href="#" onclick="_a36ResetDialog();return false" style="font-size:12px;color:var(--em)">Reset to defaults</a></div>' +
+    // The point check (Matt 2026-12-08): the first thing in the dialog, so it is seen before Generate; filled once the dialog is on screen (a36PointCheckFill).
+    '<div id="a36PointCheckBox" style="margin-bottom:14px;padding:10px;border:1px solid var(--s3);border-radius:6px;background:var(--s1);font-size:12px;color:var(--text)"><b>Point check</b><div>Checking the points...</div></div>' +
     '<div style="margin-bottom:14px">' +
     '<div style="font-size:13px;font-weight:600;color:var(--text);margin-bottom:4px">Report Date</div>' +
     '<input type="date" id="a36ReportDate" value="' +
@@ -32127,9 +32127,16 @@ function openASHRAE36ReportModal(projId, type, skipRestore) {
   modal.onchange = function () {
     var names = scopeTreeChecked(document.getElementById('a36Scope'), 'bldg');
     if (names.length) _a36DialogSave(modal._a36ProjId, modal._a36Type, modal, names);
+    a36PointCheckRender(modal);
   };
 
+  modal._a36PointChecks = null;
+  var _pcWide = modal.querySelector('.modal');
+  if (_pcWide) _pcWide.style.width = '640px';
   modal.classList.add('open');
+  setTimeout(function () {
+    a36PointCheckFill(modal);
+  }, 30);
 }
 window.openASHRAE36ReportModal = openASHRAE36ReportModal;
 
@@ -32471,33 +32478,138 @@ window._a36ApplyCo2Subscript = _a36ApplyCo2Subscript;
 /**
  * generateASHRAE36Preview — called by the modal Generate button.
  */
-// The point check panel (2026-12-03, Matt): shown above the report preview (never printed or exported: it is outside #reportPages) when the check found a
-// "lacks" claim a raw point contradicts (held back from the report), a name-vs-points conflict, or points no type fits. checks = data.pointChecks.
-function _a36ShowPointCheckPanel(checks) {
-  var old = document.getElementById('a36PointCheckPanel');
-  if (old) old.remove();
-  var pages = document.getElementById('reportPages');
-  if (!checks || !pages || !pages.parentNode) return;
-  if (!checks.contradicted.length && !checks.conflicts.length && !checks.untyped.length) return;
-  var esc = typeof _escHtml === 'function' ? _escHtml : String;
+// The point check (2026-12-03, Matt; moved before the report 2026-12-08, backlog 14fea57e). The check is made when the report dialog opens, and the Equipment
+// Matrix shows the same count. checks = data.pointChecks (collectASHRAE36Data): "lacks" claims a raw point contradicts (held back from the report), name-vs-points
+// type differences, points no type fits. a36PointCheckReview is the ONE owner of what counts as an item that needs review and of the summary text.
+// A decided item (the points or the unit's own CO2 limit and alarm settle it) is shown with its reason and is not counted.
+function a36PointCheckReview(checks, buildingNames) {
   var typeName = function (key) {
     return (typeof EM_CATEGORY_LABELS !== 'undefined' && EM_CATEGORY_LABELS[key]) || key;
   };
-  var list = function (items, line, max) {
-    return items.slice(0, max).map(function (item) { return '<li>' + line(item) + '</li>'; }).join('') + (items.length > max ? '<li>and ' + (items.length - max) + ' more</li>' : '');
+  var inScope = function (item) {
+    return !buildingNames || !buildingNames.length || buildingNames.indexOf(item.building) >= 0;
   };
-  var html =
-    '<div id="a36PointCheckPanel" class="no-print" style="flex:0 0 auto;margin:8px auto;max-width:960px;padding:10px 14px;background:var(--s2);color:var(--text);border:1px solid var(--warn);border-radius:6px;font-size:12px;overflow:auto;max-height:30vh">' +
-    '<div style="display:flex;justify-content:space-between;align-items:center"><b>Point check before this report</b>' +
-    '<button type="button" onclick="document.getElementById(\'a36PointCheckPanel\').remove()" style="cursor:pointer">Close</button></div>' +
-    '<div style="margin:4px 0">' + checks.contradicted.length + ' "lacks" claim' + (checks.contradicted.length === 1 ? '' : 's') + ' held back (a raw point of the unit may match; none is printed as missing), ' +
-    checks.conflicts.length + ' name-vs-points conflict' + (checks.conflicts.length === 1 ? '' : 's') + ' (the report uses the points), ' + checks.untyped.length + ' unit' + (checks.untyped.length === 1 ? '' : 's') + ' with points no type fits.</div>' +
-    (checks.contradicted.length ? '<div><b>Held back</b></div><ul style="margin:0 0 4px 18px;padding:0">' + list(checks.contradicted, function (c) { return esc(c.unit) + ': ' + esc(c.label) + ' (possible match: ' + esc(c.candidates.join('; ')) + ')'; }, 25) + '</ul>' : '') +
-    (checks.conflicts.length ? '<div><b>Name vs points</b></div><ul style="margin:0 0 4px 18px;padding:0">' + list(checks.conflicts, function (c) { return esc(c.unit) + ': ' + esc(typeName(c.nameCategory)) + ' by name, ' + esc(typeName(c.pointsCategory)) + ' by points (' + esc(c.evidence.join('; ')) + ')'; }, 25) + '</ul>' : '') +
-    (checks.untyped.length ? '<details><summary><b>Points no type fits</b> (' + checks.untyped.length + ' units)</summary><ul style="margin:0 0 4px 18px;padding:0">' + list(checks.untyped, function (c) { return esc(c.unit) + ': ' + esc(c.names.join('; ')) + (c.count > c.names.length ? ' and ' + (c.count - c.names.length) + ' more' : ''); }, 40) + '</ul></details>' : '') +
-    '</div>';
-  pages.insertAdjacentHTML('beforebegin', html);
+  var items = [];
+  ((checks && checks.contradicted) || []).filter(inScope).forEach(function (c) {
+    items.push({ kind: 'sensor', open: !c.decided, unit: c.unit, building: c.building, rowId: c.rowId, equipName: c.equipName,
+      text: c.unit + ': ' + c.label + '. The report does not say it is missing. Possible match: ' + c.candidates.join('; ') + '.',
+      reason: c.decided ? c.reason : '' });
+  });
+  ((checks && checks.conflicts) || []).filter(inScope).forEach(function (c) {
+    items.push({ kind: 'type', open: !c.resolved, unit: c.unit, building: c.building, rowId: c.rowId, equipName: c.equipName,
+      text: c.unit + ': ' + typeName(c.nameCategory) + ' by name, ' + typeName(c.pointsCategory) + ' by points (' + c.evidence.join('; ') + ').',
+      reason: c.resolved ? 'The site uses ' + typeName(c.pointsCategory) + ': ' + c.reason + '.' : '' });
+  });
+  ((checks && checks.untyped) || []).filter(inScope).forEach(function (c) {
+    items.push({ kind: 'untyped', open: true, unit: c.unit, building: c.building, rowId: c.rowId, equipName: c.equipName,
+      text: c.unit + ': no type fits ' + c.names.join('; ') + (c.count > c.names.length ? ' and ' + (c.count - c.names.length) + ' more' : '') + '.', reason: '' });
+  });
+  var open = items.filter(function (i) { return i.open; });
+  var decided = items.filter(function (i) { return !i.open; });
+  var count = function (list, kind) { return list.filter(function (i) { return i.kind === kind; }).length; };
+  var parts = [];
+  var nSensor = count(open, 'sensor');
+  var nType = count(open, 'type');
+  var nUntyped = count(open, 'untyped');
+  if (nSensor) parts.push(nSensor + (nSensor === 1 ? ' sensor claim held back' : ' sensor claims held back'));
+  if (nType) parts.push(nType + (nType === 1 ? ' equipment type differs' : ' equipment types differ') + ' by name and by points');
+  if (nUntyped) parts.push(nUntyped + (nUntyped === 1 ? ' unit' : ' units') + ' with points no type fits');
+  var text = open.length
+    ? open.length + (open.length === 1 ? ' item needs review: ' : ' items need review: ') + parts.join(', ') + '.'
+    : 'No item needs review.';
+  var decidedText = decided.length
+    ? decided.length + (decided.length === 1 ? ' item was decided by the points. It does not need review.' : ' items were decided by the points. They do not need review.')
+    : '';
+  return { items: open.concat(decided), open: open, decided: decided, text: text, decidedText: decidedText };
 }
+window.a36PointCheckReview = a36PointCheckReview;
+
+// The check for a whole project: the same data the report is built from (collectASHRAE36Data), all buildings. Cached per matrix view object
+// (a36PointCheckCacheKey) so the Equipment Matrix can show the count on every render. Returns the raw checks or null.
+var _a36PointCheckCache = { key: null, checks: null };
+function a36PointCheckForProject(projId, fresh) {
+  if (typeof emLoadMatrix !== 'function' || typeof collectASHRAE36Data !== 'function') return null;
+  var matData = emLoadMatrix(projId);
+  if (!matData || !matData.rows || !matData.rows.length) return null;
+  if (!fresh && _a36PointCheckCache.key === matData && _a36PointCheckCache.pid === projId) return _a36PointCheckCache.checks;
+  var data = null;
+  try {
+    data = collectASHRAE36Data(projId, null, null);
+  } catch (err) {
+    return null;
+  }
+  var checks = data && data.pointChecks ? data.pointChecks : { contradicted: [], conflicts: [], untyped: [] };
+  _a36PointCheckCache = { key: matData, pid: projId, checks: checks };
+  return checks;
+}
+window.a36PointCheckForProject = a36PointCheckForProject;
+
+// The HTML of the list: used by the report dialog and by the Equipment Matrix (one owner). review = a36PointCheckReview result.
+function a36PointCheckListHtml(projId, review) {
+  var esc = typeof _escHtml === 'function' ? _escHtml : String;
+  var link = function (item) {
+    return item.rowId
+      ? ' <a href="#" data-pid="' + esc(String(projId)) + '" data-id="' + esc(String(item.rowId)) + '" onclick="a36PointCheckJump(this.dataset.pid,this.dataset.id);return false" style="color:var(--em)">Show in the Equipment Matrix</a>'
+      : '';
+  };
+  var li = function (item) {
+    return '<li style="margin-bottom:3px">' + esc(item.text) + (item.reason ? ' <i>' + esc(item.reason) + '</i>' : '') + link(item) + '</li>';
+  };
+  var html = '';
+  if (review.open.length) html += '<ul class="a36-pc-open" style="margin:4px 0 4px 18px;padding:0;max-height:170px;overflow:auto">' + review.open.map(li).join('') + '</ul>';
+  if (review.decided.length) {
+    html += '<details class="a36-pc-decided"><summary style="cursor:pointer">' + esc(review.decidedText) + '</summary><ul style="margin:4px 0 4px 18px;padding:0;max-height:170px;overflow:auto">' + review.decided.map(li).join('') + '</ul></details>';
+  }
+  return html;
+}
+window.a36PointCheckListHtml = a36PointCheckListHtml;
+
+// Jump from an item to its unit in the Equipment Matrix: close the report dialog, open the Equipment Matrix tab, filter to the building and the unit name.
+function a36PointCheckJump(projId, rowId) {
+  var modal = document.getElementById('ashrae36ReportModal');
+  if (modal) modal.classList.remove('open');
+  var matData = typeof emLoadMatrix === 'function' ? emLoadMatrix(projId) : null;
+  var row = matData && matData.rows ? matData.rows.filter(function (r) { return String(r.id) === String(rowId); })[0] : null;
+  if (typeof sPTab === 'function') sPTab('matrix');
+  setTimeout(function () {
+    var bldg = document.getElementById('em-filter-bldg');
+    var type = document.getElementById('em-filter-type');
+    var search = document.getElementById('em-filter-search');
+    if (!row || !search) return;
+    if (type) type.value = '';
+    if (bldg) bldg.value = row.building || '';
+    search.value = row.equipName || '';
+    if (typeof emApplyFilters === 'function') emApplyFilters();
+  }, 150);
+}
+window.a36PointCheckJump = a36PointCheckJump;
+
+// The box of the report dialog, above Generate (Matt 2026-12-08: tell the user BEFORE the report is made). Generate stays allowed: the check flags, never blocks.
+function a36PointCheckFill(modal) {
+  var box = document.getElementById('a36PointCheckBox');
+  if (!box || !modal) return;
+  var projId = modal._a36ProjId;
+  var checks = a36PointCheckForProject(projId, true);
+  modal._a36PointChecks = checks;
+  a36PointCheckRender(modal);
+}
+function a36PointCheckRender(modal) {
+  var box = document.getElementById('a36PointCheckBox');
+  if (!box || !modal) return;
+  var checks = modal._a36PointChecks;
+  if (!checks) {
+    box.innerHTML = '<b>Point check</b><div>The point check could not run for this project.</div>';
+    return;
+  }
+  var names = scopeTreeChecked(document.getElementById('a36Scope'), 'bldg');
+  var review = a36PointCheckReview(checks, names);
+  box.style.borderColor = review.open.length ? 'var(--warn)' : 'var(--s3)';
+  box.innerHTML =
+    '<div style="display:flex;justify-content:space-between;align-items:center"><b>Point check</b><span style="font-size:11px">Generate stays on: this is a flag, not a block.</span></div>' +
+    '<div id="a36PointCheckSummary" style="margin:3px 0">' + (typeof _escHtml === 'function' ? _escHtml(review.text) : review.text) + '</div>' +
+    a36PointCheckListHtml(modal._a36ProjId, review);
+}
+window.a36PointCheckRender = a36PointCheckRender;
 
 function generateASHRAE36Preview() {
   var modal = document.getElementById('ashrae36ReportModal');
@@ -32563,7 +32675,6 @@ function generateASHRAE36Preview() {
     if (type !== 'proposal') _a36ApplyAbbreviations(document.getElementById('reportPages'));
     _a36ApplyCo2Subscript(document.getElementById('reportPages'));
     _updateOverlayPageNumbers();
-    _a36ShowPointCheckPanel(data.pointChecks);
   }
 
   if (detailed) {
