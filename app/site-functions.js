@@ -2508,6 +2508,8 @@ async function siteResetAllMeterTableSettings() {
    site-ui.js delegates to this array and should NOT maintain its own copy.
 */
 var RELEASE_NOTES = [
+  { v: 'v2026.12.08.420', date: '2026-12-08', title: 'Bill scan reading: pen marks and handwriting',
+    items: [ { type: 'fixed', text: 'PDF / OCR: values with pen marks, circles or handwriting over them are now read.' } ] },
   { v: 'v2026.12.07.419', date: '2026-12-07', title: 'Audit Report fixes, Calendar Done status, more section tests',
     items: [ { type: 'fixed', text: 'Calendar: a change you mark Done now shows "Done, not yet verified in the BAS" in every view (the Calendar column, the To do card, the headline and the Dashboard card). Only a new BAS import or a change to the event in the calendar opens it again.' },
              { type: 'improved', text: 'Calendar: events show the same name and date and time text that Google Calendar shows. The BAS check now also covers Saturday and Sunday events.' },
