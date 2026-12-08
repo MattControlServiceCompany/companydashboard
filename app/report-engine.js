@@ -7687,7 +7687,7 @@ function rptPageObservations(n, d) {
       // language ("estimate," "unverified"); it simply states there are no bills to report on.
       subtitle = 'No Bills for This Period';
       narrative = _escHtml(b.name) + ' has no utility bills on file for ' + (d.period ? _escHtml(d.period.label) : 'this period') + '.';
-      rec = _uq ? '' : 'Confirm bills for this period have been entered on the Utility Data tab.';
+      rec = _uq ? '' : 'Confirm that the bills for this period have been received.';
     } else if (b.status === 'no_contract') {
       // 2026-09-24 (fix/report-followup, problem 3): plain statement of fact only -- this
       // building has bills for the period, but the project has no Service Agreement on file,
@@ -8897,13 +8897,13 @@ function rptPageSetPoints(n, d) {
     (setpoints.length && setpoints[0].viewMode === 'average' ? 'building averages' : 'individual zones') +
     ')</p>';
   const sourceNoteHTML =
-    '<p style="font-size:11px;color:var(--rpt-page-text);margin-top:12px">Source: BAS export uploaded to Set Points &amp; Schedules tab.</p>';
+    '<p style="font-size:11px;color:var(--rpt-page-text);margin-top:12px">Source: BAS export uploaded for this project.</p>';
   const pageTitleBase = 'BAS Set Points & Schedules' + vLabel;
 
   if (!setpoints || setpoints.length === 0) {
     var emptyBody =
       introHTML +
-      '<p style="padding:16px;color:var(--rpt-page-text);font-style:italic">No BAS data uploaded — add data in Set Points &amp; Schedules tab.</p>' +
+      '<p style="padding:16px;color:var(--rpt-page-text);font-style:italic">No BAS data has been uploaded for this project.</p>' +
       sourceNoteHTML;
     return {
       html: rptPage(n, pageTitleBase, emptyBody, {
@@ -19657,7 +19657,7 @@ function rptPageASHRAE36Executive(n, d, detailedTitles, view) {
         // Matt 2026-11-18: one clear sentence for what was reviewed, one for what the equipment is.
         'Control Service Company reviewed ' + _plural(_a36AuditUnitsTotal(p), 'piece of equipment', 'pieces of equipment') +
         (_inv > 0 ? ' and the ' + _plural(_inv, 'BAS point', 'BAS points') + ' connected to ' + (_a36AuditUnitsTotal(p) === 1 ? 'it' : 'them') : '') + '. ' +
-        (_inv > 0 && _invOff > 0 ? 'The Equipment Matrix lists ' + _plural(_inv + _invOff, 'BAS point', 'BAS points') + ' in all. The other ' + rptCount(_invOff) + ' are on rows that are not units of the audit, such as meters and monitoring points, and are not counted here. ' : '') +
+        (_inv > 0 && _invOff > 0 ? 'The point lists from the building automation systems hold ' + _plural(_inv + _invOff, 'point', 'points') + ' in all. The other ' + rptCount(_invOff) + ' are on items that are not units of the audit, such as meters and monitoring points, and are not counted here. ' : '') +
         (_range.length || _zones
           ? 'The equipment includes ' + _a36DetJoin(_range.concat(p.totalLighting ? [rptCount(p.totalLighting) + ' lighting control ' + (p.totalLighting === 1 ? 'unit' : 'units')] : []).concat(_zones ? [_tierPhrase(_zones, 'zone ') + (_zones.of === 1 ? ', which controls' : ', which control') + ' the airflow to individual rooms'] : [])) + '. '
           : '') +
@@ -32689,7 +32689,7 @@ var AUDIT_PROPOSAL_COPY = {
     title: 'Building Automation System Audit Proposal',
     heroLabel: 'Building Automation System Audit',
     covers:
-      'A Building Automation System Audit is a remote review of the equipment and control programming already installed at each facility. Our team reviews the control points of the automation equipment in the Equipment Matrix, compares equipment of the same type, and checks a sample of each type with screenshots of the control system. Any other equipment that needs a closer look is reviewed after that.',
+      'A Building Automation System Audit is a remote review of the equipment and control programming already installed at each facility. Our team reviews the control points of the automation equipment, compares equipment of the same type, and checks a sample of each type with screenshots of the control system. Any other equipment that needs a closer look is reviewed after that.',
     deliverables: [
       'A written summary of findings for each facility.',
       'A list of the automation equipment and control points reviewed at each facility.',
