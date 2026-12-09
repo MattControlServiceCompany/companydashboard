@@ -101,14 +101,14 @@ const ok = (c, m) => {
     ok(/The count and the averages leave out one mechanical, electrical or network room, which has limits of its own\./.test(r2.text) && /leave out one mechanical/.test(r2.simple), 'FIX 2b: the sentence says the room is left out (chapter text and Appendix A)');
     ok(r2.occ === 2 && r2.total === 3, 'FIX 2: Appendix A counts 2 of 3 judged zones with different occupied setpoints (the ASHRAE 36 band would have counted 1 comfort zone and the room): ' + r2.occ + ' of ' + r2.total);
     ok(r2.devCount >= r2.occ && r2.devCount >= r2.unocc, 'FIX 2: "N of M differ" is never less than the occupied or the unoccupied count (' + r2.devCount + ')');
-    ok(/Occupied setpoints differ on 2 zones; unoccupied setpoints differ on 1 zone\./.test(r2.kinds), 'FIX 2: the sentence prints the counts: ' + r2.kinds);
-    ok(/Occupied setpoints differ on 2 zones/.test(r2.text), 'FIX 2: the chapter text prints "Occupied setpoints differ on 2 zones"');
-    ok(/Occupied setpoints differ on 2 zones/.test(r2.simple), 'FIX 2: the Simple report prints the same count');
+    ok(/Occupied setpoints differ on two zones; unoccupied setpoints differ on one zone\./.test(r2.kinds), 'FIX 2: the sentence prints the counts: ' + r2.kinds);
+    ok(/Occupied setpoints differ on two zones/.test(r2.text), 'FIX 2: the chapter text prints "Occupied setpoints differ on two zones"');
+    ok(/Occupied setpoints differ on two zones/.test(r2.simple), 'FIX 2: the Simple report prints the same count');
 
     // ---- FIX 1 in the report: the count is of heaters ----
     ok(r2.heater.join('|') === 'UH-1 & UH-2:2:enable|Perimeter Heat A:1:|UH-5:1:', 'FIX 1: only the row with no enable or status point is missing the enable point: ' + r2.heater.join('|'));
-    const m = r2.text.match(/(\d+) of the (\d+) heaters? (?:lack|has|have|lacks)[^.]*\./);
-    ok(!!m && m[1] === '2' && m[2] === '4', 'FIX 1: the sentence counts heaters, not rows: 2 of the 4 heaters (UH-1 and UH-2): ' + (m ? m[0] : 'no sentence'));
+    const m = r2.text.match(/(\w+) of the (\w+) heaters? (?:lack|has|have|lacks)[^.]*\./);
+    ok(!!m && /^two$/i.test(m[1]) && m[2] === 'four', 'FIX 1: the sentence counts heaters, not rows: 2 of the 4 heaters (UH-1 and UH-2): ' + (m ? m[0] : 'no sentence'));
 
     // ---- FIX 3 ----
     ok(r2.dcv.totalAHU === 3 && r2.dcv.ahuMissingCO2 === 2, 'FIX 3 setup: 2 of 3 air handlers have no CO2 point: ' + JSON.stringify(r2.dcv));

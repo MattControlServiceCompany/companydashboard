@@ -128,7 +128,7 @@ check(!/rptPageASHRAE36Scores|_a36ReadinessSummary/.test(code) && !/ASHRAE 36 Re
   const sb = {};
   vm.createContext(sb);
   vm.runInContext(
-    [fnSrc('_a36DetJoin'), fnSrc('_a36DetUpperFirst'), fnSrc('_a36DetPlainNoun'), fnSrc('_a36DetTypePlural'), fnSrc('_a36DetIsFanSpeedKey'), fnSrc('_a36DetFoldRepeatedCauses'), fnSrc('_a36DetHeadline')].join('\n'),
+    [fnSrc('_a36DetJoin'), fnSrc('_a36DetCountWord'), fnSrc('_a36DetUpperFirst'), fnSrc('_a36DetPlainNoun'), fnSrc('_a36DetTypePlural'), fnSrc('_a36DetIsFanSpeedKey'), fnSrc('_a36DetFoldRepeatedCauses'), fnSrc('_a36DetHeadline')].join('\n'),
     sb,
   );
   const g = { label: 'Single-Zone Air Handling Unit' };
@@ -157,7 +157,7 @@ check(!/rptPageASHRAE36Scores|_a36ReadinessSummary/.test(code) && !/ASHRAE 36 Re
   q1.headline = sb._a36DetHeadline(q1, g, 3, 'seq', opts());
   q2.headline = sb._a36DetHeadline(q2, g, 3, 'seq', opts());
   const fold3 = sb._a36DetFoldRepeatedCauses([q1, q2]);
-  check(fold3.length === 0 && /^All 3 .* lack the mixed air temperature point for economizer\.$/.test(q1.headline) && /lack the mixed air temperature and supply air temperature points for freeze protection\.$/.test(q2.headline), '6. a different set of points keeps its full sentence');
+  check(fold3.length === 0 && /^All three .* lack the mixed air temperature point for economizer\.$/.test(q1.headline) && /lack the mixed air temperature and supply air temperature points for freeze protection\.$/.test(q2.headline), '6. a different set of points keeps its full sentence');
   // another group: the cause is stated again
   const r1 = Object.assign(mkF('Economizer', ['mat'], ['Mixed Air Temperature'], 3), { groupLabel: 'Other group' });
   const r2 = mkF('Economizer', ['mat'], ['Mixed Air Temperature'], 3);

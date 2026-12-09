@@ -17745,7 +17745,8 @@ function a36LightingFacts(rows) {
     return typeof rptCount === 'function' ? rptCount(x) : String(x);
   };
   var some = function (k, total, noun) {
-    return k === total ? (total === 1 ? 'The ' + noun : 'All ' + n(total) + ' ' + noun + 's') : n(k) + ' of the ' + n(total) + ' ' + noun + 's';
+    var cw = _a36DetCountWord; // words for one to nine (Matt 2026-12-09)
+    return k === total ? (total === 1 ? 'The ' + noun : 'All ' + cw(total) + ' ' + noun + 's') : _a36DetUpperFirst(cw(k)) + ' of the ' + cw(total) + ' ' + noun + 's';
   };
   // The exterior lighting is judged by its own points (Manager 2026-12-07, number audit 4b3b5df5): a photocell point on an interior lighting unit does not
   // control the exterior lights, so it does not answer for them (it replaces the rule of 2026-12-03 that let a photocell on ANY unit answer).
@@ -19760,7 +19761,7 @@ function rptPageASHRAE36Executive(n, d, detailedTitles, view) {
     };
     var _seqPointsSentence = function (list, who) {
       return who + ' ' + _a36DetJoin(list.map(function (s, i) {
-        return rptCount(s.qty) + (i ? ' for' : s.qty === 1 ? ' lacks the points for' : ' lack the points for') + ' ' + ASHRAE36_SEQUENCE_EXEC_PHRASE[s.key] + (s.key === 'ahu_economizer' ? ' sequence' : '');
+        return _a36DetCountWord(s.qty) + (i ? ' for' : s.qty === 1 ? ' lacks the points for' : ' lack the points for') + ' ' + ASHRAE36_SEQUENCE_EXEC_PHRASE[s.key] + (s.key === 'ahu_economizer' ? ' sequence' : '');
       })) + '.';
     };
     var _whyOf = function (list) {
@@ -19774,15 +19775,15 @@ function rptPageASHRAE36Executive(n, d, detailedTitles, view) {
     var _nth = 0;
     if (_missingCO2 > 0) {
       var _co2Parts = [];
-      if (_dcvZonesMissing > 0) _co2Parts.push(rptCount(_dcvZonesMissing) + ' zone terminal unit' + (_dcvZonesMissing > 1 ? 's' : ''));
-      if (_dcvAhuMissing > 0) _co2Parts.push(rptCount(_dcvAhuMissing) + ' air handling unit' + (_dcvAhuMissing > 1 ? 's' : ''));
+      if (_dcvZonesMissing > 0) _co2Parts.push(_a36DetCountWord(_dcvZonesMissing) + ' zone terminal unit' + (_dcvZonesMissing > 1 ? 's' : ''));
+      if (_dcvAhuMissing > 0) _co2Parts.push(_a36DetCountWord(_dcvAhuMissing) + ' air handling unit' + (_dcvAhuMissing > 1 ? 's' : ''));
       var _obvQty = _seqQty('demandCtrl') + _seqQty('vav_dcv');
       _princ.push(
         _ordinal[_nth++] + ' concerns ventilation. ' + _a36DetUpperFirst(_co2Parts.join(' and ')) + (_missingCO2 === 1 ? ' needs' : ' need') + ' a carbon dioxide (CO2) sensor and ' + (_missingCO2 === 1 ? 'does' : 'do') + ' not have one. ' +
         // Matt 2026-11-18: less basic explaining; say what demand-controlled ventilation is. The base report names no standard.
         'Occupancy-based ventilation, also called demand-controlled ventilation, uses the CO2 level of each zone to match the outdoor air to the number of people present.' +
         (_obvQty > _missingCO2
-          ? ' In all, ' + rptCount(_obvQty) + ' units do not have occupancy-based ventilation programmed; this includes units that have a CO2 sensor but lack another point the sequence uses.'
+          ? ' In all, ' + _a36DetCountWord(_obvQty) + ' units do not have occupancy-based ventilation programmed; this includes units that have a CO2 sensor but lack another point the sequence uses.'
           : '')
       );
     }
@@ -19796,7 +19797,7 @@ function rptPageASHRAE36Executive(n, d, detailedTitles, view) {
           var nAir = (d.buildings || []).reduce(function (a, b) {
             return a + (b.equipResults || []).filter(function (eq) { return cats.indexOf(eq.category) > -1; }).length;
           }, 0);
-          return nAir ? _seqPointsSentence(_ahuSeq, 'Of the ' + rptCount(nAir) + ' air handling units,') : _seqPointsSentence(_ahuSeq, 'Of the air handling units,');
+          return nAir ? _seqPointsSentence(_ahuSeq, 'Of the ' + _a36DetCountWord(nAir) + ' air handling units,') : _seqPointsSentence(_ahuSeq, 'Of the air handling units,');
         })() + ' ' +
         _ahuSeq.map(function (s) { return _seqProblem[s.key]; }).filter(Boolean).join(' ') +
         ''
@@ -19810,7 +19811,7 @@ function rptPageASHRAE36Executive(n, d, detailedTitles, view) {
       var subject = hasPlant && hasZone ? 'the plants and the zone terminals' : hasPlant ? 'the heating and cooling plants' : 'the zone terminals';
       return subject + '. ' + _a36DetUpperFirst(_a36DetJoin(list.map(function (s) {
         var one = plantKey(s) ? 'plant' : 'zone terminal unit';
-        return rptCount(s.qty) + ' ' + (s.qty === 1 ? one + ' has' : one + 's have') + ' no ' + ASHRAE36_SEQUENCE_EXEC_PHRASE[s.key];
+        return _a36DetCountWord(s.qty) + ' ' + (s.qty === 1 ? one + ' has' : one + 's have') + ' no ' + ASHRAE36_SEQUENCE_EXEC_PHRASE[s.key]; // words for one to nine (Matt 2026-12-09)
       }))) + '.';
     };
     if (_pzSeq.length)
@@ -21304,7 +21305,7 @@ function rptPageASHRAE36Recommendations(n, d) {
 // Which setpoints differ in a building (Matt 2026-12-07, M-02): "Occupied setpoints differ on 0 zones; unoccupied setpoints differ on 21 zones." The two
 // counts come from the zones of _a36SetpointBuildingRows (a zone with only a deadband or CO2 difference is in neither).
 function _a36SetpointKindsText(row) {
-  var zonesOf = function (n) { return rptCount(n) + (n === 1 ? ' zone' : ' zones'); };
+  var zonesOf = function (n) { return n === 0 ? 'no zones' : _a36DetCountWord(n) + (n === 1 ? ' zone' : ' zones'); }; // words for one to nine (Matt 2026-12-09)
   return 'Occupied setpoints differ on ' + zonesOf(row.deviatorOccCount) + '; unoccupied setpoints differ on ' + zonesOf(row.deviatorUnoccCount) + '.';
 }
 // The rooms a library's setpoint count does not judge: a mechanical, electrical or network room has limits of its own, so the recommended comfort setpoints
@@ -21312,7 +21313,7 @@ function _a36SetpointKindsText(row) {
 function _a36SetpointRoomsOutText(row) {
   var n = row && row.roomsNotJudged;
   var text = '';
-  if (n) text = ' The count and the averages leave out ' + (n === 1 ? 'one mechanical, electrical or network room, which has limits of its own.' : rptCount(n) + ' mechanical, electrical or network rooms, which have limits of their own.');
+  if (n) text = ' The count and the averages leave out ' + (n === 1 ? 'one mechanical, electrical or network room, which has limits of its own.' : _a36DetCountWord(n) + ' mechanical, electrical or network rooms, which have limits of their own.');
   text += _a36SetpointOtherUnitsText(row);
   return text;
 }
@@ -21323,7 +21324,7 @@ function _a36SetpointOtherUnitsText(row) {
   var other = row && row.otherUnits;
   if (!other || !other.length) return '';
   var total = other.reduce(function (sum, u) { return sum + u.count; }, 0);
-  return ' The count and the averages cover the zone terminal units and leave out ' + (total === 1 ? 'one other unit' : rptCount(total) + ' other units') + ' that ' + (total === 1 ? 'reports' : 'report') + ' setpoints: ' + _a36DetJoin(other.map(function (u) { return u.name; })) + '.';
+  return ' The count and the averages cover the zone terminal units and leave out ' + (total === 1 ? 'one other unit' : _a36DetCountWord(total) + ' other units') + ' that ' + (total === 1 ? 'reports' : 'report') + ' setpoints: ' + _a36DetJoin(other.map(function (u) { return u.name; })) + '.';
 }
 // The zone units a library's setpoint count leaves out (no setpoint reading in the export; offline when emIsUnitOffline says so), named once where the
 // count is printed, so "24 zones" next to "25 zone terminal units" is explained (Matt 2026-12-07, M-03). '' when none.
@@ -21870,7 +21871,7 @@ function rptPageASHRAE36SetpointReview(n, d, detailedTitle) {
       return '<span style="font-weight:700;color:var(--rpt-page-text)">No zones were judged against the standard defaults</span>' +
         (_a36SetpointRoomsOutText(row) ? '<div style="margin-top:3px;font-weight:400;color:var(--rpt-page-text)">' + _escHtml(_a36SetpointRoomsOutText(row).trim()) + '</div>' : '');
     }
-    return '<span style="font-weight:700;color:var(--rpt-green)">All ' + zones + ' match the standard defaults</span>' +
+    return '<span style="font-weight:700;color:var(--rpt-green)">' + (row.totalZones === 1 ? 'The zone matches' : 'All ' + zones + ' match') + ' the standard defaults</span>' +
       (_a36SetpointRoomsOutText(row) ? '<div style="margin-top:3px;font-weight:400;color:var(--rpt-page-text)">' + _escHtml(_a36SetpointRoomsOutText(row).trim()) + '</div>' : '');
   }
 
@@ -22026,11 +22027,12 @@ function rptPageASHRAE36SetpointReview(n, d, detailedTitle) {
   if (_singleCount > 0) summaryParts.push(_singleCount + ' with single-zone units only (current setpoints shown)');
 
   if (_detailedReview) {
-    summaryParts = [_shownCount + ' building' + (_shownCount !== 1 ? 's' : '')];
-    if (needsReviewTotal > 0) summaryParts.push(needsReviewTotal + (needsReviewTotal === 1 ? ' has' : ' have') + ' zones that differ from the standard');
-    if (matchesTotal > 0) summaryParts.push(matchesTotal + ' match the standard defaults');
-    if (noneJudgedTotal > 0) summaryParts.push(noneJudgedTotal + (noneJudgedTotal === 1 ? ' has' : ' have') + ' no zones judged against the standard defaults');
-    if (_singleCount > 0) summaryParts.push(_singleCount + ' ' + (_singleCount === 1 ? 'has' : 'have') + ' single-zone units only');
+    var _cwUp = function (x) { return _a36DetUpperFirst(_a36DetCountWord(x)); }; // words for one to nine at a sentence start (Matt 2026-12-09)
+    summaryParts = [_cwUp(_shownCount) + ' building' + (_shownCount !== 1 ? 's' : '')];
+    if (needsReviewTotal > 0) summaryParts.push(_cwUp(needsReviewTotal) + (needsReviewTotal === 1 ? ' has' : ' have') + ' zones that differ from the standard');
+    if (matchesTotal > 0) summaryParts.push(_cwUp(matchesTotal) + (matchesTotal === 1 ? ' matches' : ' match') + ' the standard defaults');
+    if (noneJudgedTotal > 0) summaryParts.push(_cwUp(noneJudgedTotal) + (noneJudgedTotal === 1 ? ' has' : ' have') + ' no zones judged against the standard defaults');
+    if (_singleCount > 0) summaryParts.push(_cwUp(_singleCount) + ' ' + (_singleCount === 1 ? 'has' : 'have') + ' single-zone units only');
   }
   var totalsCallout =
     '<div style="font-size:10px;color:var(--rpt-page-text);margin-bottom:8px">' +
@@ -28165,9 +28167,10 @@ function _a36DetIsFanSpeedKey(key) {
 function _a36DetFraction(qty, total, noun, tail) {
   noun = noun || 'unit';
   tail = tail || '';
-  if (!total) return qty + (qty === 1 ? ' item' : ' items');
-  if (qty >= total) return total === 1 ? 'the ' + noun + tail : total === 2 ? 'both ' + noun + 's' + tail : 'all ' + total + ' ' + noun + 's' + tail;
-  return qty + ' of ' + (tail ? 'the ' : '') + total + ' ' + noun + 's' + tail;
+  var cw = _a36DetCountWord; // words for one to nine (Matt 2026-12-09)
+  if (!total) return cw(qty) + (qty === 1 ? ' item' : ' items');
+  if (qty >= total) return total === 1 ? 'the ' + noun + tail : total === 2 ? 'both ' + noun + 's' + tail : 'all ' + cw(total) + ' ' + noun + 's' + tail;
+  return cw(qty) + ' of ' + (tail ? 'the ' : '') + cw(total) + ' ' + noun + 's' + tail;
 }
 
 // The "no control meaning in the body" points (outdoor dewpoint, demand level, air source mode, outdoor humidity and the like) are
@@ -28883,8 +28886,8 @@ function _a36DetModel(d, rowsById, picMap, loaded) {
       var otherCount = otherAllDay.reduce(function (sum, u) { return sum + (u.count || 1); }, 0);
       var otherText = otherAllDay.length ? ' ' + _a36DetUpperFirst(_a36DetJoin(otherNames)) + (otherCount === 1 ? ' also runs' : ' also run') + ' around the clock.' : '';
       schedUnits = schedUnits.concat(otherAllDay);
-      var runs = rptCount(schedAll) + (schedAll === 1 ? ' runs' : ' run') + ' around the clock';
-      var holds = rptCount(schedNone) + (schedNone === 1 ? ' has' : ' have') + ' no occupied period';
+      var runs = _a36DetCountWord(schedAll) + (schedAll === 1 ? ' runs' : ' run') + ' around the clock';
+      var holds = _a36DetCountWord(schedNone) + (schedNone === 1 ? ' has' : ' have') + ' no occupied period';
       addPlain(
         'schedules',
         'schedule',
@@ -30653,7 +30656,7 @@ function _a36DetControlSentences(g, f, params, proof) {
     if (tcfg.length) {
       _a36DetFactSentences(
         tcfg.map(function (c) {
-          return c.electricReheat ? 'has electric reheat' : c.heating === 'airOnly' ? 'has no reheat valve point' : '';
+          return c.electricReheat ? 'has an electric reheat point' : c.heating === 'airOnly' ? 'has no reheat valve point' : '';
         }),
         { one: 'The terminal unit', each: 'Each terminal unit' },
         'terminal unit',
