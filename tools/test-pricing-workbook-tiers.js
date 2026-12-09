@@ -143,7 +143,7 @@ const ok = (name) => {
   console.log('PASS ' + name);
 };
 // the Service Proposal measure formulas + the estimator, as the page loads them (Matt 2026-11-23 8c5bfd4a)
-const PEJS = () => read('computations/measure-savings.js') + read('app/pricing-estimator.js');
+const PEJS = () => read('lib/calc-trace.js') + read('computations/measure-savings.js') + read('app/pricing-estimator.js');
 const plain = (x) => JSON.parse(JSON.stringify(x));
 
 // 1. Hourly mode == old code (totals per tier, with and without projId, and summary data)

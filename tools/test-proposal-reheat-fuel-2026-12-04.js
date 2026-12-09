@@ -51,7 +51,7 @@ const sb = {
 };
 sb.window = sb;
 vm.createContext(sb);
-['computations/physics.js', 'computations/fan-savings.js', 'app/ecm-calculators.js', 'computations/measure-savings.js', 'app/equipment-matrix.js'].forEach((f) =>
+['lib/calc-trace.js', 'computations/physics.js', 'computations/fan-savings.js', 'app/ecm-calculators.js', 'computations/measure-savings.js', 'app/equipment-matrix.js'].forEach((f) =>
   vm.runInContext(read(f), sb, { filename: f }),
 );
 const pe = read('app/pricing-estimator.js');

@@ -1195,7 +1195,7 @@ function _renderSavingsContent(wrap, projId) {
 // (overlap, totals, payback), psDollars (dollars). No number is computed here: every value is shown as the owner returned it. ──
 // formula view begin
 // The estimated case of every output is the 'likely' key of the owners; the person sees the word "Estimated".
-const SV_LEVEL_WORDS = { trend: 'measured BAS trend', matrix: 'Equipment Matrix', bill: 'utility bill', default: 'stated assumption' };
+const SV_LEVEL_WORDS = { trend: 'measured BAS trend', matrix: 'Equipment Matrix', estimate: 'Cost Estimate item quantity', bill: 'utility bill', default: 'stated assumption' };
 const SV_USE_WORDS = { fan: 'Fans', pumpHw: 'Hot water pumps', pumpChw: 'Chilled water pumps', cool: 'Cooling', heatEl: 'Electric heating', heatGas: 'Gas heating', lightExt: 'Exterior lighting', lightInt: 'Interior lighting' };
 function _svNum(v, digits) {
   if (typeof v !== 'number' || !isFinite(v)) return v === undefined || v === null ? '' : String(v);
@@ -1207,42 +1207,31 @@ function _svUsd(v) {
 function _svUsdCents(v) {
   return '$' + v.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 }
-function _svSourceWords(inp) {
+// The source of one input of an estimate (level + text), and the page that holds it: the Equipment Matrix, the utility bills or the BAS trends. A stated
+// assumption has no page. projId is needed for the link (null: text only).
+const SV_LEVEL_TAB = { matrix: 'matrix', estimate: 'cost-estimate', bill: 'utility', trend: 'bas-trends' };
+function _svSource(inp, projId) {
   const level = SV_LEVEL_WORDS[inp.level] || inp.level || '';
-  return level + (inp.source ? ': ' + String(inp.source).replace(/^default: /, '') : '');
+  const src = { text: level + (inp.source ? ': ' + String(inp.source).replace(/^default: /, '') : '') };
+  if (projId && SV_LEVEL_TAB[inp.level]) src.nav = { kind: 'page', projId: projId, tab: SV_LEVEL_TAB[inp.level] };
+  return src;
 }
-function _svFvTable(headers, rows, rightCols) {
-  const th = 'border-right:1px solid var(--border);border-bottom:1px solid var(--border2);background:var(--s1);padding:3px 8px;text-align:left;font-weight:600;white-space:normal';
-  const td = 'border-right:1px solid var(--border);border-bottom:1px solid var(--border);padding:3px 8px;white-space:normal;word-break:break-word;vertical-align:top';
-  const cell = (c, i, tag, st) => `<${tag} style="${st};${rightCols && rightCols.indexOf(i) > -1 ? 'text-align:right' : ''}">${c}</${tag}>`;
-  return `<div class="ch-tbl-outer" style="border:1px solid var(--border);border-radius:6px;overflow:hidden;margin:4px 0 10px"><table class="dtbl" style="width:100%;table-layout:auto"><thead><tr>${headers.map((h, i) => cell(h, i, 'th', th)).join('')}</tr></thead><tbody>${rows
-    .map((r) => '<tr>' + r.map((c, i) => cell(c, i, 'td', td)).join('') + '</tr>')
-    .join('')}</tbody></table></div>`;
-}
-const SV_FV_HEAD = 'font-weight:700;font-size:12px;margin:8px 0 2px;color:var(--text)';
-// svMeasureFormulaHtml(m, K): the formula view of ONE derived measure (estimated case). K = the case values of the room CO2 estimate (or null).
-function svMeasureFormulaHtml(m, K) {
+// svMeasureTrace(m, K, projId): the trace (lib/calc-trace.js) of ONE derived measure (estimated case). K = the case values of the room CO2 estimate (or null).
+// m is a derived measure of getProjSavings or an item of _pricingOptionSavingsEstimate (the Cost Estimate tab uses this one too).
+function svMeasureTrace(m, K, projId) {
   const est = m.ms ? m.ms.likely : null;
-  let h = `<div style="${SV_FV_HEAD}">How this saving is estimated: ${_escHtml(m.label || m.key)}${m.building ? ', ' + _escHtml(m.building) : ''}</div>`;
+  const trace = { label: 'How this saving is estimated: ' + (m.label || m.key) + (m.building ? ', ' + m.building : ''), notes: [], blocks: [] };
   if (est) {
-    if (m.reason) h += `<div style="padding:2px 0 6px;color:var(--text2)">${_escHtml(m.reason)}</div>`;
-    h += `<div style="${SV_FV_HEAD}">Inputs</div>`;
-    h += est.inputs.length
-      ? _svFvTable(
-          ['Input', 'Value', 'Where it comes from'],
-          est.inputs.map((i) => [_escHtml(i.name), _msF(i.value) + (i.unit ? ' ' + _escHtml(i.unit) : ''), _escHtml(_svSourceWords(i))]),
-        )
-      : '<div style="color:var(--text2);padding:2px 0 6px">This item has no inputs.</div>';
-    h += `<div style="${SV_FV_HEAD}">Steps</div>`;
-    h += est.steps.length
-      ? _svFvTable(['Step', 'Formula', 'With the real values', 'Result'], est.steps.map((st) => [_escHtml(st.name), _escHtml(st.formula), _escHtml(st.numeric || ''), _msF(st.value) + (st.unit ? ' ' + _escHtml(st.unit) : '')]), [3])
-      : '<div style="color:var(--text2);padding:2px 0 6px">This item has no steps.</div>';
+    if (m.reason) trace.notes.push(m.reason);
+    trace.inputs = est.inputs.map((i) => calcInput(i.name, i.value, i.unit, _svSource(i, projId)));
+    trace.steps = est.steps;
   } else if (m.co2) {
-    h += `<div style="padding:2px 0 6px;color:var(--text2)">This line comes from the room CO2 estimate: the energy of the outdoor air that the sensors no longer bring in, from the hourly model of the typical year in the room use hours.${
-      K ? ' Values used: share of design occupancy ' + Math.round(K.cases.likely.occupancy * 100) + '%; share of the saving that is new ' + Math.round(K.cases.likely.incremental * 100) + '%.' : ''
-    }</div>`;
+    trace.notes.push(
+      'This line comes from the room CO2 estimate: the energy of the outdoor air that the sensors no longer bring in, from the hourly model of the typical year in the room use hours.' +
+        (K ? ' Values used: share of design occupancy ' + Math.round(K.cases.likely.occupancy * 100) + '%; share of the saving that is new ' + Math.round(K.cases.likely.incremental * 100) + '%.' : ''),
+    );
   } else {
-    h += `<div style="padding:2px 0 6px;color:var(--text2)">No estimate for this measure: ${_escHtml(m.reason || 'the data it needs is missing')}.</div>`;
+    trace.notes.push('No estimate for this measure: ' + (m.reason || 'the data it needs is missing') + '.');
   }
   const uc = m.unitCost;
   const rows = [
@@ -1258,45 +1247,61 @@ function svMeasureFormulaHtml(m, K) {
     '<b>' + _svUsdCents(m.usd.likely) + ' / yr</b>',
     (uc ? _svNum(m.kwh.likely) + ' kWh x $' + uc.elec.toFixed(4) + ' per kWh + ' + _svNum(m.therms.likely) + ' therms x $' + uc.gas.toFixed(4) + ' per therm = ' + _svUsdCents(m.usd.likely) + '; ' : '') + 'shown in the row as <b>' + _svUsd(psRound100(m.usd.likely)) + '</b> (rounded to the nearest $100).',
   ]);
-  h += `<div style="${SV_FV_HEAD}">Result of this measure alone</div>` + _svFvTable(['Value', 'Amount', 'Basis'], rows, [1]);
-  return h;
+  trace.blocks.push({ kind: 'heading', text: 'Result of this measure alone' }, { kind: 'table', headers: ['Value', 'Amount', 'Basis'], rows: rows, right: [1] });
+  return trace;
 }
-// svOptionFormulaHtml(r, label): the formula view of ONE option (r = psSavings result of the option).
-function svOptionFormulaHtml(r, label) {
+// svOptionTrace(r, label): the trace of ONE option (r = psSavings result of the option, or an _pricingOptionSavingsEstimate result with members).
+function svOptionTrace(r, label) {
   const t = r.total;
-  let h = `<div style="${SV_FV_HEAD}">How the ${_escHtml(label)} total is estimated</div>`;
-  if (!r.complete) return h + '<div style="color:var(--text2);padding:2px 0 6px">No estimate for this option: an estimate needs utility data and equipment data for every building that has a saving.</div>';
+  const trace = { label: 'How the ' + label + ' total is estimated', notes: [], blocks: [] };
+  const B = trace.blocks;
+  if (!r.complete) {
+    trace.notes.push('No estimate for this option: an estimate needs utility data and equipment data for every building that has a saving.');
+    return trace;
+  }
   const members = r.members || [];
-  h += `<div style="${SV_FV_HEAD}">Measures in this option (each measure alone)</div>`;
-  h += _svFvTable(
-    ['Measure', 'Building', 'kWh / yr', 'Therms / yr', '$ Estimated / yr'],
-    members.map((m) => [_escHtml(m.label || m.key), _escHtml(m.building || ''), _svNum(Math.round(m.kwh.likely)), _svNum(Math.round(m.therms.likely)), _svUsd(psRound100(m.usd.likely))]),
-    [2, 3, 4],
-  );
-  h += `<div style="${SV_FV_HEAD}">Overlap rule</div><div style="padding:2px 0 4px;color:var(--text2)">Each end use counts once. For each building and end use: share of each measure = its saving / the base use of that end use. Left after all measures = the product of (1 - share). Saved = base use x (1 - left). A measure never saves more than its base use.</div>`;
+  B.push({ kind: 'heading', text: 'Measures in this option (each measure alone)' });
+  B.push({
+    kind: 'table',
+    headers: ['Measure', 'Building', 'kWh / yr', 'Therms / yr', '$ Estimated / yr'],
+    rows: members.map((m) => [_escHtml(m.label || m.key), _escHtml(m.building || ''), _svNum(Math.round(m.kwh.likely)), _svNum(Math.round(m.therms.likely)), _svUsd(psRound100(m.usd.likely))]),
+    right: [2, 3, 4],
+  });
+  B.push({ kind: 'heading', text: 'Overlap rule' });
+  B.push({
+    kind: 'note',
+    pad: '2px 0 4px',
+    html: 'Each end use counts once. For each building and end use: share of each measure = its saving / the base use of that end use. Left after all measures = the product of (1 - share). Saved = base use x (1 - left). A measure never saves more than its base use.',
+  });
   r.buildings.forEach((b) => {
     const ov = (b.overlap && b.overlap.likely) || [];
     if (!b.hasClaim) return;
     if (ov.length) {
-      h += _svFvTable(
-        [_escHtml(b.building) + ': end use', 'Base use', 'Share of each measure', 'Left (share)', 'Saved'],
-        ov.map((o) => [
+      B.push({
+        kind: 'table',
+        headers: [_escHtml(b.building) + ': end use', 'Base use', 'Share of each measure', 'Left (share)', 'Saved'],
+        rows: ov.map((o) => [
           _escHtml(SV_USE_WORDS[o.use] || o.use),
           _svNum(Math.round(o.base)) + ' ' + o.unit,
           o.parts.map((pt) => _escHtml(pt.label) + ': ' + _svNum(Math.round(pt.saved)) + ' ' + o.unit + ' / ' + _svNum(Math.round(o.base)) + ' ' + o.unit + ' = ' + _svNum(pt.share, 4) + ' share (1 - share = ' + _svNum(1 - pt.share, 4) + ')').join('<br>'),
           _svNum(o.remaining, 5),
           _svNum(Math.round(o.base)) + ' x (1 - ' + _svNum(o.remaining, 5) + ') = <b>' + _svNum(Math.round(o.saved)) + ' ' + o.unit + '</b>',
         ]),
-        [3],
-      );
+        right: [3],
+      });
     }
-    h += `<div style="padding:0 0 8px;color:var(--text2)">${_escHtml(b.building)}: ${_svNum(Math.round(b.kwh.likely))} kWh, ${_svNum(Math.round(b.therms.likely))} therms = <b>${_svUsdCents(b.usd.likely)}</b> a year (energy x the rate of this building${members.some((m) => m.co2 && m.building === b.building) ? '; the room CO2 line is added after the overlap' : ''}).</div>`;
+    B.push({
+      kind: 'note',
+      pad: '0 0 8px',
+      html: `${_escHtml(b.building)}: ${_svNum(Math.round(b.kwh.likely))} kWh, ${_svNum(Math.round(b.therms.likely))} therms = <b>${_svUsdCents(b.usd.likely)}</b> a year (energy x the rate of this building${members.some((m) => m.co2 && m.building === b.building) ? '; the room CO2 line is added after the overlap' : ''}).`,
+    });
   });
-  h += `<div style="${SV_FV_HEAD}">Totals, cost and payback</div>`;
+  B.push({ kind: 'heading', text: 'Totals, cost and payback' });
   const yearsRaw = t.years.likely;
-  h += _svFvTable(
-    ['Value', 'Amount', 'Basis'],
-    [
+  B.push({
+    kind: 'table',
+    headers: ['Value', 'Amount', 'Basis'],
+    rows: [
       ['Energy per year', _svNum(Math.round(t.kwh.likely)) + ' kWh + ' + _svNum(Math.round(t.therms.likely)) + ' therms', 'sum of the buildings'],
       ['Savings per year', '<b>' + _svUsdCents(t.usd.likely) + '</b>', 'shown in the row as <b>' + _svUsd(r.display.likely) + '</b> (rounded to the nearest $100). '],
       ['Cost', t.price > 0 ? _svUsd(t.price) : 'none', 'price of the option'],
@@ -1306,9 +1311,9 @@ function svOptionFormulaHtml(r, label) {
         t.price > 0 && yearsRaw !== null ? 'shown in the row as <b>' + r.display.years + (r.display.years === 1 ? ' yr' : ' yrs') + '</b> (whole years, at least 1). No incentive is taken off.' : 'a payback needs a cost and a saving',
       ],
     ],
-    [1],
-  );
-  return h;
+    right: [1],
+  });
+  return trace;
 }
 // formula view end
 // svToggleFormula(id): shows or hides the formula row under a measure row or an option row.
@@ -1357,7 +1362,7 @@ function _svProposalMeasuresHtml(projId) {
           <td style="${td};${right};font-weight:700">${r.complete ? usd(r.display.likely) : '$0'}</td>
           <td style="${td};${right}">${cost}</td>
           <td style="${td};${right}">${r.complete && r.display.years ? r.display.years + (r.display.years === 1 ? ' yr' : ' yrs') : '—'}</td></tr>
-          <tr id="${id}" style="display:none">${fvCell(6, svOptionFormulaHtml(r, names[o]))}</tr>`;
+          <tr id="${id}" style="display:none">${fvCell(6, calcTraceHtml(svOptionTrace(r, names[o])))}</tr>`;
     })
     .join('');
   const flag = (m, o) => (m.options[o] ? '✓' : '');
@@ -1372,7 +1377,7 @@ function _svProposalMeasuresHtml(projId) {
           <td style="${td};text-align:center">${flag(m, 'fullScope')}</td><td style="${td};text-align:center">${flag(m, 'optional')}</td>
           <td style="${td};${right}">${num(m.kwh.likely)}</td><td style="${td};${right}">${num(m.therms.likely)}</td>
           <td style="${td};${right}">${usd(psRound100(m.usd.likely))}</td></tr>
-          <tr id="${id}" style="display:none">${fvCell(9, svMeasureFormulaHtml(m, caseK))}</tr>`;
+          <tr id="${id}" style="display:none">${fvCell(9, calcTraceHtml(svMeasureTrace(m, caseK, projId)))}</tr>`;
       },
     )
     .join('');

@@ -27,7 +27,7 @@ const sb = {
   document: { getElementById: () => ({}), createElement: () => ({ style: {} }), head: { appendChild() {} }, addEventListener() {}, readyState: 'complete', body: { appendChild() {} } },
 };
 vm.createContext(sb);
-['computations/physics.js', 'computations/fan-savings.js', 'app/ecm-calculators.js', 'computations/cost-lines.js', 'computations/measure-savings.js'].forEach((f) =>
+['lib/calc-trace.js', 'computations/physics.js', 'computations/fan-savings.js', 'app/ecm-calculators.js', 'computations/cost-lines.js', 'computations/measure-savings.js'].forEach((f) =>
   vm.runInContext(read(f), sb, { filename: f }),
 );
 sb.fanReadUnits = () => ({ units: [], note: 'No Equipment Matrix rows for this project' });
@@ -40,6 +40,8 @@ const a = es.indexOf('// formula view begin');
 const b = es.indexOf('// formula view end');
 assert.ok(a > 0 && b > a, 'the formula view markers exist');
 vm.runInContext(es.slice(a, b), sb, { filename: 'app/energy-savings.js (formula view)' });
+// The view is now a trace (svMeasureTrace, svOptionTrace) shown by lib/calc-trace.js; these two keep the old test calls short.
+vm.runInContext('function svMeasureFormulaHtml(m, K, projId) { return calcTraceHtml(svMeasureTrace(m, K, projId)); } function svOptionFormulaHtml(r, label) { return calcTraceHtml(svOptionTrace(r, label)); }', sb);
 const fan = (id, kw) => ({ id, kw, hours: 3640, hoursLevel: 'default', kwLevel: 'default', kwh: kw * 3640, baselineFraction: 1, driveStatus: 'has', reset: { pass: 0.7, level: 'default' } });
 sb.B = {
   sqft: 30000, heatFuel: 'gas', reheatFuel: 'gas', reheatFuelSource: { level: 'bill', text: 'synthetic' }, afue: 0.82, cop: 3.5, heatBalanceF: 55,
@@ -133,7 +135,7 @@ keys.forEach((k) => {
     stepCount++;
     assert.ok(st.unit, k + ' / ' + st.name + ': unit');
     assert.ok(st.numeric, k + ' / ' + st.name + ': numeric line');
-    const num = run('_msF(' + st.value + ')');
+    const num = run('calcNum(' + st.value + ')');
     assert.ok(st.numeric.slice(-num.length) === num || st.numeric.slice(-(num.length + st.unit.length + 1)) === num + ' ' + st.unit, k + ' / ' + st.name + ': the numeric line ends with its result "' + num + '" but is "' + st.numeric + '"');
   });
 });
@@ -145,8 +147,8 @@ sb._k = 'demandCtrl';
 const dcvIn = J(run('msEstimate(_k, B, 2)')).likely.inputs.map((i) => i.name);
 assert.ok(dcvIn.indexOf('Heating setpoint (indoor target)') > -1 && dcvIn.indexOf('Heating cutoff (outdoor temperature)') > -1 && dcvIn.indexOf('Cooling cutoff (outdoor temperature)') > -1, 'setpoint and cutoff are separate inputs: ' + dcvIn);
 assert.ok(t1.indexOf('With the real values') > -1 && t1.indexOf('1 - (0.10 + 0.90 x sqrt(1 - 0.2)^3) = 0.256') > -1, 'the view holds the numeric line');
-assert.strictEqual(run('_msF(0.294118)'), '0.2941');
-assert.strictEqual(run('_msF(1934.3)'), '1,934');
+assert.strictEqual(run('calcNum(0.294118)'), '0.2941');
+assert.strictEqual(run('calcNum(1934.3)'), '1,934');
 ok('every step of ' + keys.length + ' owners (' + stepCount + ' steps): unit, numeric line ending in its result; display precision; setpoint and cutoff inputs apart');
 
 // 5. A measure with no estimate shows its reason

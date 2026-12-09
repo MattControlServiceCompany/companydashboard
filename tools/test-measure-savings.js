@@ -52,7 +52,7 @@ const sb = {
   document: { getElementById: () => ({}), createElement: () => ({ style: {} }), head: { appendChild() {} }, addEventListener() {}, readyState: 'complete', body: { appendChild() {} } },
 };
 vm.createContext(sb);
-['computations/physics.js', 'computations/fan-savings.js', 'app/ecm-calculators.js', 'computations/measure-savings.js'].forEach((f) =>
+['lib/calc-trace.js', 'computations/physics.js', 'computations/fan-savings.js', 'app/ecm-calculators.js', 'computations/measure-savings.js'].forEach((f) =>
   vm.runInContext(read(f), sb, { filename: f }),
 );
 sb.fanReadUnits = () => ({ units: [], note: 'No Equipment Matrix rows for this project' }); // the Equipment Matrix reader: no fan row

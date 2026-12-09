@@ -73,6 +73,7 @@ function make(store, tiers) {
   vm.createContext(sb);
   vm.runInContext(read('lib/formatting.js'), sb);
   vm.runInContext(read('computations/cost-lines.js'), sb); // simplePayback for the option savings estimate (the page loads it too)
+  vm.runInContext(read('lib/calc-trace.js'), sb);
   vm.runInContext(read('computations/measure-savings.js'), sb); // the Service Proposal measure formulas _pricingOptionSavingsEstimate calls (Matt 2026-11-23 8c5bfd4a)
   vm.runInContext(read('computations/project-savings.js'), sb); // the one savings total and rate reader (2026-11-27)
   vm.runInContext(read('app/pricing-estimator.js'), sb);

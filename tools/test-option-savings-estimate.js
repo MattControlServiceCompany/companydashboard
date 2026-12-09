@@ -62,7 +62,7 @@ function make(useByName, counts, noSchedule) {
   vm.createContext(sb);
   vm.runInContext(read('lib/formatting.js'), sb);
   vm.runInContext(read('computations/cost-lines.js'), sb);
-  ['computations/physics.js', 'computations/fan-savings.js', 'app/ecm-calculators.js', 'computations/measure-savings.js'].forEach((f) => vm.runInContext(read(f), sb)); // (Matt 2026-11-23 8c5bfd4a)
+  ['lib/calc-trace.js', 'computations/physics.js', 'computations/fan-savings.js', 'app/ecm-calculators.js', 'computations/measure-savings.js'].forEach((f) => vm.runInContext(read(f), sb)); // (Matt 2026-11-23 8c5bfd4a)
   sb.fanBuildingUnitModels = () => [fanUnit(5), fanUnit(3)]; // after fan-savings.js: stands in for the Equipment Matrix reader
   loadSavingsOwners(sb, vm, ROOT);
   vm.runInContext(read('app/pricing-estimator.js'), sb);
