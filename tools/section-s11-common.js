@@ -144,13 +144,29 @@ function ui(S, h) {
   u.showApp = () => P.evaluate(() => { const a = document.getElementById('app'); if (a) a.classList.add('visible'); const l = document.getElementById('loginScreen'); if (l) l.style.display = 'none'; });
   u.proj = async (idx) => { const ps = await P.evaluate(() => JSON.parse(JSON.stringify(DB.get('en_projects', [])))); return idx == null ? ps : ps[idx]; };
   u.key = (key) => P.evaluate((k2) => JSON.parse(JSON.stringify(DB.get(k2, null))), key);
+  // Wait until the page has finished the writes of an action (backlog e14dbf08; this was a fixed 350 ms sleep that could end before a
+  // late write under load). In the page: (1) wait minMs on the PAGE timers (a timer of the app that is due earlier runs before this one),
+  // (2) wait until the database has no queued or running write, (3) wait until the write log has the same length for 3 checks 100 ms apart.
+  u.quiet = (minMs) => P.evaluate(async (min) => {
+    const nap = (t) => new Promise((r) => setTimeout(r, t));
+    await nap(min);
+    let same = 0, last = -1;
+    const t0 = performance.now();
+    while (same < 3 && performance.now() - t0 < 30000) {
+      await nap(100);
+      const pending = typeof DB !== 'undefined' && DB.hasPendingWrites && DB.hasPendingWrites();
+      const n = (window.__wlog || []).length;
+      same = !pending && n === last ? same + 1 : 0;
+      last = n;
+    }
+  }, minMs);
   // Run an action (a function that clicks or types) and report what it wrote: { paths, writes, same }
   u.act = async (fn, ms) => {
     await u.showApp();
     const a = await u.snap();
     await S.takeWrites();
     await fn();
-    await P.waitForTimeout(ms || 350);
+    await u.quiet(ms || 350);
     const w = await S.takeWrites();
     const b = await u.snap();
     const d = await u.diff(a, b);

@@ -61,10 +61,22 @@ const siteUiReqs = (srv) => srv.reqs.filter((r) => r.startsWith('/site-ui.js')).
     eq(await app().evaluate(() => _chPendingVer), 'v9999.01.01.3', 'broadcast: the new version is pending');
     eq(kids().length, 1, 'dialog open: no swap yet');
     const t0 = Date.now();
+    const framesBefore = srv.reqs.filter((r) => /[?&]ch_v=/.test(r)).length;
     await app().evaluate(() => (window.chDialogIsOpen = () => false));
-    eq(await waitSwap(15000), true, 'dialog closed: the new frame takes the place');
+    // Two parts (backlog e14dbf08). (1) START: the app retries on its own timer (_armPendingRetry, 5000 ms), so the swap starts within one retry
+    // interval of the tab being safe; the start is seen as the request for the new frame (?ch_v=). (2) LOAD: the new frame then loads the whole app
+    // and the shell waits for it at most 30 s (energy-department.html swap timeout), so the new frame takes the place within that bound. The
+    // load time depends on the PC: one limit of 5.5 s over both failed whenever other programs loaded the PC (the load part alone took seconds).
+    let startMs = -1;
+    while (Date.now() - t0 < 20000 && startMs < 0) {
+      if (srv.reqs.filter((r) => /[?&]ch_v=/.test(r)).length > framesBefore) startMs = Date.now() - t0;
+      else await page.waitForTimeout(25);
+    }
+    eq(startMs >= 0 && startMs <= 5500, true, 'swap starts within one retry interval (5 s) of the tab being safe (' + startMs + ' ms)');
+    eq(await waitSwap(35000), true, 'dialog closed: the new frame takes the place');
     const dt = Date.now() - t0;
-    eq(dt <= 5500, true, 'swap within 5 s of the tab being safe (' + dt + ' ms)');
+    console.log('swap timing: start ' + startMs + ' ms, new frame in place ' + dt + ' ms (load part ' + (dt - startMs) + ' ms)');
+    eq(dt - startMs <= 30000, true, 'new frame takes the place within the 30 s the shell waits for it (' + (dt - startMs) + ' ms)');
     // (d) offline: block the socket host; no console errors; the check on load still works
     eq(errs, [], 'no console or page errors');
   } finally {

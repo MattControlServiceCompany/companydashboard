@@ -154,22 +154,52 @@ function jsonDiff(a, b, p, out) {
   return out;
 }
 
+// A page load of this large app can pass the 30 s Playwright default when the PC is under heavy load (backlog e14dbf08); same budget as the 90 s settle.
+const NAV_TIMEOUT_MS = 120000;
 async function openApp(task, repo, base) {
   const ctx = await launchBrowser(task);
-  const S = { ctx, results: [], blockedRequests: [], errors: [], pageErrors: [], loadErrors: [] };
+  const S = { ctx, results: [], blockedRequests: [], fetchTrace: [], errors: [], pageErrors: [], loadErrors: [], t0: Date.now(), phase: 'open' };
   const page = await ctx.newPage();
   S.page = page;
   await page.addInitScript(pageHooks);
+  // State of the page at every request to another host (backlog e14dbf08): is the database ready, how many months of the weather cache of that
+  // ZIP can the page read, which time does the page clock show, and who asked (stack). The route below counts the request; this says why it was made.
+  await page.addInitScript(() => {
+    const realFetch = window.fetch;
+    window.fetch = function (input) {
+      try {
+        const url = String(input && input.url ? input.url : input);
+        if (/^https?:/.test(url) && url.indexOf(location.origin) !== 0) {
+          const zip = (/locale=(\d{5})/.exec(url) || [])[1];
+          const cache = zip && typeof DB !== 'undefined' ? DB.get('en_wdd_' + zip) : null;
+          const state = {
+            dbReady: typeof DB !== 'undefined' && DB.isReady(),
+            zip: zip || '',
+            cacheMonths: Array.isArray(cache) ? cache.length : String(cache),
+            newestMonth: Array.isArray(cache) && cache.length ? cache.map((r) => r.ym).sort().pop() : '',
+            clock: new Date().toISOString(),
+            stamp: zip ? localStorage.getItem('ch_wdd_try_' + zip) : '',
+            ready: document.readyState,
+            stack: String(new Error().stack).split('\n').slice(2, 7).map((x) => x.trim().replace(/^at /, '').replace(/http:\/\/127\.0\.0\.1:\d+\//, '')).join(' < '),
+          };
+          console.log('CH_FETCH_TRACE ' + JSON.stringify(state));
+        }
+      } catch (e) {}
+      return realFetch.apply(this, arguments);
+    };
+  });
   // Every request to another host is aborted and counted. CDN files go on to the context route (the gate CDN cache).
   await page.route('**/*', (route) => {
     const url = route.request().url();
     if (url.startsWith(base) || url.startsWith('data:') || url.startsWith('blob:')) return route.fallback();
     if (CDN_RE.test(url)) return route.fallback();
-    S.blockedRequests.push(url.replace(/[?#].*$/, '').slice(0, 90));
+    // Full URL, time since the page opened and the load phase: a blocked request can then be traced to its cause (backlog e14dbf08).
+    S.blockedRequests.push(url.slice(0, 300) + ' @' + (Date.now() - S.t0) + 'ms phase=' + (S.phase || 'open'));
     return route.abort();
   });
   page.on('pageerror', (e) => S.pageErrors.push('pageerror: ' + String(e.message).slice(0, 200)));
   page.on('console', (m) => {
+    if (/^CH_FETCH_TRACE /.test(m.text())) S.fetchTrace.push(m.text().slice(15, 700));
     if (m.type() !== 'error') return;
     const t = m.text();
     if (/^Failed to load resource/.test(t)) return; // our aborted external requests; counted in S.blockedRequests
@@ -177,29 +207,35 @@ async function openApp(task, repo, base) {
   });
 
   S.settle = async (maxMs) => {
+    S.phase = 'settle-wait-db';
     let ready = false;
     for (let i = 0; i < (maxMs || 90000) / 300 && !ready; i++) {
       await page.waitForTimeout(300);
       ready = await page.evaluate(() => { try { return DB.isReady() && !DB.hasPendingWrites() && (DB.get('en_projects', []) || []).length > 0; } catch (e) { return false; } }).catch(() => false);
     }
     if (!ready) throw new Error('DB did not settle');
+    S.phase = 'settle-load-steps';
     await page.waitForTimeout(2500); // the load steps (migrations, weather refresh, self-heal) finish
     await page.evaluate(() => typeof closeQuickStart === 'function' && document.getElementById('qsOverlay') && closeQuickStart()).catch(() => {});
     await page.evaluate(() => typeof closeReleaseNotes === 'function' && document.getElementById('rnOverlay') && closeReleaseNotes(true)).catch(() => {}); // What's New lists words like undefined in its text
     await page.waitForTimeout(300);
+    S.phase = 'after-settle';
     S.loadErrors.push(...S.errors.splice(0), ...S.pageErrors.splice(0)); // errors of a page load are kept apart from the errors of an open
   };
   S.restore = async (backup) => {
-    await page.goto(base + '/energy-department.html');
-    await page.waitForFunction(() => window.__siteUI, null, { timeout: 40000 });
-    const nav = page.waitForNavigation({ waitUntil: 'load' });
+    S.phase = 'restore-goto';
+    await page.goto(base + '/energy-department.html', { timeout: NAV_TIMEOUT_MS });
+    await page.waitForFunction(() => window.__siteUI, null, { timeout: NAV_TIMEOUT_MS });
+    S.phase = 'restore-data';
+    const nav = page.waitForNavigation({ waitUntil: 'load', timeout: NAV_TIMEOUT_MS });
     nav.catch(() => {});
     await page.evaluate((d) => window.__siteUI.restoreData(d, { mode: 'replace', confirm: true, safetyCopy: false }), backup);
     await nav;
     await S.settle();
   };
   S.reload = async () => {
-    await page.reload({ waitUntil: 'load' });
+    S.phase = 'reload';
+    await page.reload({ waitUntil: 'load', timeout: NAV_TIMEOUT_MS });
     await S.settle();
   };
   S.takeWrites = async () => {

@@ -15,7 +15,7 @@ async function launchBrowser(task, opts) {
     try {
       await close();
     } finally {
-      rmTmp(dir);
+      rmTmp(dir, { afterBrowser: true });
     }
   };
   return ctx;

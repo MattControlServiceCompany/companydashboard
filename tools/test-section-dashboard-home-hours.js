@@ -729,7 +729,7 @@ async function main() {
 
     const stray = await S.takeWrites();
     void stray;
-    check(S.blockedRequests.length === 0, 'no request left the local server (' + S.blockedRequests.length + ' blocked)');
+    check(S.blockedRequests.length === 0, 'no request left the local server (' + S.blockedRequests.length + ' blocked' + (S.blockedRequests.length ? ': ' + S.blockedRequests.join(' | ') + ' || page state at the request: ' + S.fetchTrace.join(' | ') : '') + ')');
     const errs = S.errors.concat(S.pageErrors);
     check(errs.filter((e) => !/advisory/.test(e)).length === 0, 'no console or page error during the whole run (' + errs.slice(0, 2).join(' | ') + ')');
   } finally {

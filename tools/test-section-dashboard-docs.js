@@ -153,7 +153,9 @@ async function main() {
       const f2 = importCsv('bad.csv', [['a', 'b'], ['1', '2']]);
       const [chooser3] = await Promise.all([P.waitForEvent('filechooser', { timeout: 10000 }), P.click('#ptab-docs-body-' + ID.A + ' button[onclick^="_acImportFile"]')]);
       await chooser3.setFiles(f2);
-      await P.waitForTimeout(1500);
+      // The page answers a file with no usable header with a toast; wait for that answer (a fixed sleep passed without proof).
+      await P.waitForFunction(() => /Could not find column headers/.test((document.getElementById('toastMsg') || {}).textContent || ''), null, { timeout: 60000 });
+      await u.quiet(300);
       check(!(await u.visible('#acImportModal')) && (await S.takeWrites()).data.length === 0, 'a file with no recognised column headers opens no preview and writes nothing');
     }
     {
@@ -436,7 +438,7 @@ async function main() {
       check(JSON.stringify(D.en_projects[0].approvedChanges) === JSON.stringify(A0.approvedChanges), 'RELOAD the approved changes are the stored first values (' + D.en_projects[0].approvedChanges.length + ' rows, byte-equal)');
       check(D.en_projects[0].meetings.length === 3 && D.en_projects[1].meetings.length === 1, 'RELOAD meetings: A has 3, B has its 1 auto-made agenda');
     }
-    check(S.blockedRequests.length === 0, 'no request left the local server (' + S.blockedRequests.length + ' blocked' + (S.blockedRequests.length ? ': ' + S.blockedRequests.join(', ') : '') + ')');
+    check(S.blockedRequests.length === 0, 'no request left the local server (' + S.blockedRequests.length + ' blocked' + (S.blockedRequests.length ? ': ' + S.blockedRequests.join(' | ') + ' || page state at the request: ' + S.fetchTrace.join(' | ') : '') + ')');
     const errs = S.errors.concat(S.pageErrors);
     check(errs.filter((e) => !/advisory/.test(e)).length === 0, 'no console or page error during the whole run (' + errs.slice(0, 2).join(' | ') + ')');
   } finally {
