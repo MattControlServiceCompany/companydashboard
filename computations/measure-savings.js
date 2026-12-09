@@ -679,7 +679,7 @@ function msEstimate(key, B, qty) {
   }
   return e;
 }
-/* msMonthlySplit(annualQty, monthUse): the ONE monthly split of a yearly quantity (Matt 2026-12-09, the method of the Louisburg savings workbook:
+/* msMonthlySplit(annualQty, monthUse): the ONE monthly split of a yearly quantity (Matt 2026-12-09, the method of the reference savings workbook:
    yearly quantity x (use of the month / use of the year)). annualQty = a yearly kWh or therms of msEstimate (or of an overlap result);
    monthUse = 12 values, January to December: the use of the building in each calendar month of the same commodity. Returns 12 values that add up
    to annualQty. No other arithmetic: no weather, no rate. Returns null when the quantity is not 0 and the year of use is 0 (no month to put it in). */
@@ -695,4 +695,37 @@ function msMonthlySplit(annualQty, monthUse) {
   if (q === 0) return use.map(function () { return 0; });
   if (!(total > 0)) return null;
   return use.map(function (u) { return (q * u) / total; });
+}
+
+/* msWeatherMonthShare(fuel, months): the weather-normalized monthly SHARE of an annual bill (Matt 2026-11-10: "weather and date normalize the annual data so we
+   have monthly data"). It is the pooled library model that made the monthly rows of the library project: share of a month = (a x days + b x CDD + c x HDD)
+   / the same sum over the months, degree days base 60 F. Coefficients (pooled NNLS fit over the library years, 2026-11-10; the electric fit has all three
+   terms, the gas fit has no cooling term):
+     elec: a = 0.001237212035, b = 0.0001023555626, c = 0.00008641684589
+     gas:  a = 0.001622919458, b = 0,               c = 0.0001173023506
+   fuel = 'elec' or 'gas'. months = [{ days (days of the bill in the month), monthDays (days of the calendar month), hdd, cdd }] (the degree days of the whole
+   calendar month; a part month is scaled by days / monthDays). Returns the shares (they add up to 1), or null when a month has no number or the sum is 0.
+   Only the shape of the months changes: the caller keeps the total of the bill. */
+var MS_WEATHER_SHARE_COEF = {
+  elec: { a: 0.001237212035, b: 0.0001023555626, c: 0.00008641684589 },
+  gas: { a: 0.001622919458, b: 0, c: 0.0001173023506 },
+};
+function msWeatherMonthShare(fuel, months) {
+  var k = MS_WEATHER_SHARE_COEF[fuel];
+  if (!k || !months || !months.length) return null;
+  var w = [];
+  var total = 0;
+  for (var i = 0; i < months.length; i++) {
+    var m = months[i];
+    var days = Number(m.days);
+    var dim = Number(m.monthDays);
+    var hdd = Number(m.hdd);
+    var cdd = Number(m.cdd);
+    if (!(days > 0) || !(dim > 0) || !isFinite(hdd) || !isFinite(cdd)) return null;
+    var v = ((k.a * dim + k.b * cdd + k.c * hdd) * days) / dim;
+    w.push(v);
+    total += v;
+  }
+  if (!(total > 0)) return null;
+  return w.map(function (v) { return v / total; });
 }

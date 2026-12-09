@@ -457,7 +457,7 @@
        T: the result of svMonthlyEstimatedSavings (app/energy-savings.js; computations/project-savings.js psMonthlyTable). meta: { title, project, option }.
        Two sheets. "Inputs" holds only values: the yearly kWh and therms of each measure, of each building after the overlap rule, the rates, and the
        use and cost of each month (the bills of the 12 months the estimate uses). "Savings" holds only formulas from Inputs, in the layout of the
-       Louisburg "Savings" sheet (label, Jan to Dec, Total, Savings %, Q1 to Q4), then the monthly kWh, therms and dollars of each measure and building:
+       reference savings workbook ("Savings" sheet) (label, Jan to Dec, Total, Savings %, Q1 to Q4), then the monthly kWh, therms and dollars of each measure and building:
          monthly kWh   = yearly kWh x use of the month / SUM(use of the 12 months)      (the same for therms)
          monthly $     = monthly kWh x $ per kWh + monthly therms x $ per therm
        Each formula carries its result (from T) so a viewer that does not recalculate shows the numbers; Excel recalculates on load. */

@@ -25219,7 +25219,7 @@ function _rptA36RecommendedTimelineHTML(d) {
 }
 
 /**
- * _rptA36MonthlySavingsBlock - the "Monthly Estimated Savings" table of ONE option (Matt 2026-12-09, e1dfbd12; the layout of the Louisburg "Savings" sheet).
+ * _rptA36MonthlySavingsBlock - the "Monthly Estimated Savings" table of ONE option (Matt 2026-12-09, e1dfbd12; the layout of the reference savings workbook ("Savings" sheet)).
  * The numbers are the ones of svMonthlyEstimatedSavings (app/energy-savings.js; computations/project-savings.js psMonthlyTable): this function only prints them.
  * The page is 684 px wide, so the year prints as two tables with the same rows: January to June with Q1 and Q2, and July to December with Q3 and Q4.
  * half 0 = the heading, the basis sentence and January to June; half 1 = July to December (each is placed alone, so a page never holds more than fits). '' with no estimate. No savings gate here: the caller asks _rptProposalShowSavings and the section box.

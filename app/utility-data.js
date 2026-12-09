@@ -964,7 +964,8 @@ function getUDMeter(pid, bid, mid) {
 // annual bill into ONE month; backlog b12d1e77). The cost of a month is the bill amount (totalCost, else TotalCurrentCharges, else
 // TotalAmountDue) shared by the same day shares: the cost basis of the old month sum is unchanged, so the gas and electric $/unit are unchanged.
 // Returns null (no building) or { b, meters, byYM, commodities } where byYM is ym -> { kwh, therms, gal, cost (bill amount by day shares; propane: the owner row cost),
-// elecCost, gasCost, n: {commodity: meter rows of the month}, est (rows with an estimated bill), bills (rows), partial, longBill (a bill of over 62 days reaches the month) }.
+// elecCost, gasCost, n: {commodity: meter rows of the month}, est (rows with an estimated bill), bills (rows), partial, longBill (a bill of over 62 days reaches the month),
+// long (Electric and Gas rows of such a bill: { fuel, key (meter and bill), days (days of the bill in the month), use, cost }; buildingAnnualMonths reshapes them) }.
 // partial = true when an Electric or Gas row of the month covers less than 90% of the month (getNormRows `partial`: the current month, a gap):
 // _udMonthComplete treats such a month as not complete. Propane never sets it.
 // The result is kept per building (buildingMonthUse._cache) with a key made of every input of the calculation: the meters' ids, commodities, inclusive flags and
@@ -996,6 +997,7 @@ function _udComputeMonthUse(pid, b, meters) {
     // owner normalizePropaneDeliveries splits with its gallons (row.cost).
     const costByYm = {};
     const longBillYm = {}; // months a bill of over 62 days (an annual bill) reaches
+    const longBillOf = {}; // ym -> { key (the bill), days (days of the bill in that month) }: the groups buildingAnnualMonths reshapes by weather
     if (m.commodity !== 'Propane') {
       bills.forEach((bill) => {
         if (!bill.end) return;
@@ -1003,7 +1005,11 @@ function _udComputeMonthUse(pid, b, meters) {
         if (!monthDays) return;
         const amount = parseBillNumberOrZero(bill.totalCost) || parseBillNumberOrZero(bill.TotalCurrentCharges) || parseBillNumberOrZero(bill.TotalAmountDue);
         const spanned = Object.values(monthDays).reduce((a, d) => a + d, 0) || 1;
-        if (spanned > 62) Object.keys(monthDays).forEach((ym) => (longBillYm[ym] = true));
+        if (spanned > 62)
+          Object.keys(monthDays).forEach((ym) => {
+            longBillYm[ym] = true;
+            longBillOf[ym] = { key: String(m.id) + '|' + bill.start + '|' + bill.end, days: monthDays[ym] };
+          });
         Object.entries(monthDays).forEach(([ym, d]) => (costByYm[ym] = (costByYm[ym] || 0) + (amount * d) / spanned));
       });
     }
@@ -1019,7 +1025,10 @@ function _udComputeMonthUse(pid, b, meters) {
       if (m.commodity === 'Electric') u.elecCost += cost; // the electric and the gas dollars apart (the blended rate of a fuel = its cost / its use)
       else if (m.commodity === 'Gas') u.gasCost += cost;
       u.n[m.commodity] = (u.n[m.commodity] || 0) + 1;
-      if (longBillYm[r.ym]) u.longBill = true;
+      if (longBillYm[r.ym]) {
+        u.longBill = true;
+        if (m.commodity === 'Electric' || m.commodity === 'Gas') (u.long = u.long || []).push({ fuel: m.commodity, key: longBillOf[r.ym].key, days: longBillOf[r.ym].days, use: use, cost: cost });
+      }
       u.bills++;
       if (r.estimated) u.est++;
       if (m.commodity !== 'Propane' && r.partial) u.partial = true;
@@ -1087,7 +1096,47 @@ function buildingAnnualMonths(pid, bid) {
     out.therms[mo] = mu.byYM[ym].therms;
     out.cost[mo] = mu.byYM[ym].cost;
   });
+  _udReshapeLongBills(pid, bid, mu, w.win, out);
   return out;
+}
+// _udReshapeLongBills(pid, bid, mu, win, out): the 12-month SHAPE of an annual bill (Matt 2026-11-10: "weather and date normalize the annual data so we have
+// monthly data"). buildingMonthUse shares an annual bill over its months by DAYS (a flat shape; EUI and every total read that). For the monthly savings split
+// the months of each such bill (Electric and Gas rows in mu.byYM[ym].long, inside the window) are reshaped by msWeatherMonthShare (computations/measure-savings.js,
+// the pooled library model: days, CDD, HDD base 60 F, with the degree days of getWeatherForBuilding): the use and the cost of the bill inside the window
+// keep their total, so the year, the EUI and the cost stay exactly as buildingAnnualUse. A bill whose months lack weather stays flat (days). out.monthsFrom is
+// 'annual bills, monthly share by weather' when every long bill was reshaped, else 'annual bills split by days'. Changes out in place.
+function _udReshapeLongBills(pid, bid, mu, win, out) {
+  const groups = {};
+  win.forEach((ym) => {
+    (mu.byYM[ym].long || []).forEach((e) => {
+      const g = (groups[e.key] = groups[e.key] || { fuel: e.fuel, rows: [] });
+      g.rows.push({ ym: ym, mo: Number(ym.slice(5, 7)) - 1, days: e.days, use: e.use, cost: e.cost });
+    });
+  });
+  const keys = Object.keys(groups);
+  if (!keys.length) return;
+  const wx = getWeatherForBuilding(pid, bid).byYm;
+  let all = true;
+  keys.forEach((key) => {
+    const g = groups[key];
+    const months = g.rows.map((r) => {
+      const wm = wx && wx[r.ym];
+      return { days: r.days, monthDays: new Date(Number(r.ym.slice(0, 4)), Number(r.ym.slice(5, 7)), 0).getDate(), hdd: wm ? wm.hdd : NaN, cdd: wm ? wm.cdd : NaN };
+    });
+    const share = msWeatherMonthShare(g.fuel === 'Electric' ? 'elec' : 'gas', months);
+    if (!share) {
+      all = false;
+      return;
+    }
+    const totUse = g.rows.reduce((a, r) => a + r.use, 0);
+    const totCost = g.rows.reduce((a, r) => a + r.cost, 0);
+    const useArr = g.fuel === 'Electric' ? out.kwh : out.therms;
+    g.rows.forEach((r, i) => {
+      useArr[r.mo] += totUse * share[i] - r.use;
+      out.cost[r.mo] += totCost * share[i] - r.cost;
+    });
+  });
+  out.monthsFrom = all ? 'annual bills, monthly share by weather' : 'annual bills split by days';
 }
 // buildingAnnualUse(pid, bid) - THE one answer to "how much energy did this building use in its newest 12 complete bill months".
 // For REPORTING use (Audit Report building pages and the utility comparison page): it reads every Electric, Gas and Propane meter of the

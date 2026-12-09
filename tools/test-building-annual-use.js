@@ -98,6 +98,18 @@ const ok = (c, m) => {
       out.byA = buildingUseByYear('p', 'A'); // 2024: Nov, Dec only (partial); 2025 complete
       out.byC = buildingUseByYear('p', 'C');
       out.annualH = buildingAnnualUse('p', 'H');
+      // 2026-12-09 (e1dfbd12, Matt 2026-11-10 "weather and date normalize the annual data so we have monthly data"): the months of an annual bill of a building WITH weather
+      // take the weather-normalized share (days, CDD, HDD base 60 F; msWeatherMonthShare), not the flat day split; the year, the EUI and the cost stay the same.
+      const hdd25 = [800, 700, 450, 250, 80, 5, 0, 0, 30, 250, 500, 750];
+      const cdd25 = [0, 0, 5, 20, 120, 330, 520, 450, 200, 40, 0, 0];
+      DB.set(wddCacheKey('99999'), hdd25.map((h, i) => ({ ym: '2025-' + String(i + 1).padStart(2, '0'), hdd: h, cdd: cdd25[i], avgTemp: 50 })));
+      add('WX', 10000, [E([{ start: '2025-01-01', end: '2025-12-31', kwh: 36500, totalCost: 3650 }]), G([{ start: '2025-01-01', end: '2025-12-31', naturalGasTherms: 5000, totalCost: 6000 }])]);
+      bldgs.WX.zip = '99999';
+      bldgs.WX.meters[0].id = 'wxe';
+      bldgs.WX.meters[1].id = 'wxg';
+      out.wxMonths = buildingAnnualMonths('p', 'WX');
+      out.wxUse = buildingAnnualUse('p', 'WX');
+      out.wxDaySplit = buildingAnnualMonths('p', 'ANN'); // no weather on file: the day split stays
       // every meter excluded from the baseline: the same answer
       window.isBaselineExcluded = () => true;
       out.AExcl = buildingAnnualUse('p', 'A');
@@ -139,6 +151,16 @@ const ok = (c, m) => {
     ok(r.byC.length === 1 && r.byC[0].kwh === r.C.kwh, 'by year: one year gives one entry');
     ok(r.byG.length === 0 && r.byMissing.length === 0, 'by year: no meters or unknown building gives an empty list');
     ok(r.annualH && r.annualH.startMonth === '2024-11' && r.annualH.endMonth === '2025-10' && r.annualH.label === 'Nov 2024 to Oct 2025', 'buildingAnnualUse is unchanged: newest 12 months, a partial calendar year does not change it: ' + (r.annualH && r.annualH.label));
+    {
+      const wm = r.wxMonths;
+      const s12 = (a) => a.reduce((x, y) => x + y, 0);
+      ok(wm && Math.abs(s12(wm.kwh) - r.wxUse.kwh) < 1e-6 && Math.abs(s12(wm.therms) - r.wxUse.therms) < 1e-6 && Math.abs(s12(wm.cost) - r.wxUse.cost) < 1e-6, 'annual bill with weather: the 12 months still add up to buildingAnnualUse (kwh, therms, cost): ' + (wm && s12(wm.therms)));
+      ok(wm && wm.therms[0] > 2 * wm.therms[6] && wm.therms[0] > wm.therms[4] && wm.therms[11] > wm.therms[7], 'annual bill with weather: heating months carry more gas than summer months: ' + (wm && wm.therms.map((v) => Math.round(v)).join(',')));
+      ok(wm && wm.kwh[6] > wm.kwh[4] && wm.kwh[6] > wm.kwh[3], 'annual bill with weather: electricity in a cooling month is above the shoulder months: ' + (wm && wm.kwh.map((v) => Math.round(v)).join(',')));
+      ok(wm && Math.abs(wm.kwh[0] - 36500 * 31 / 365) > 1, 'annual bill with weather: the electric shape is not the flat day split');
+      ok(wm && wm.monthsFrom === 'annual bills, monthly share by weather', 'the note reads "annual bills, monthly share by weather": ' + (wm && wm.monthsFrom));
+      ok(r.wxDaySplit && r.wxDaySplit.monthsFrom === 'annual bills split by days', 'no weather on file: the note stays "annual bills split by days"');
+    }
     ok(errs.length === 0, 'no page errors: ' + errs.join(' | '));
   } finally {
     await ctx.close();

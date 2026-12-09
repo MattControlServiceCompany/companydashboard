@@ -1,4 +1,4 @@
-// Test: the Monthly Estimated Savings of the Service Proposal (backlog e1dfbd12, Matt 2026-12-09; the layout of the Louisburg "Savings" sheet).
+// Test: the Monthly Estimated Savings of the Service Proposal (backlog e1dfbd12, Matt 2026-12-09; the layout of the reference savings workbook ("Savings" sheet)).
 // SYNTHETIC fixture, hand-computed values (no client names). Run: node tools/test-monthly-estimated-savings-2026-12-09.js   (exit 0 = all pass)
 // Owners under test: msMonthlySplit (computations/measure-savings.js), psMonthlyTable / psMonthlyDollars / psQuarters (computations/project-savings.js, priced by
 // calcMeasureDollars), svMonthlyGrid (app/energy-savings.js), EstimateWorkbookExport.exportMonthlySavings (app/estimate-workbook-export.js).
@@ -13,7 +13,7 @@
 //   Beta Measure One, Jan: kWh 3,000 x 100/1,200 = 250 -> $50; therms 1,200 x 200/1,200 = 200 -> $200; $250. Year 3,000 x 0.20 + 1,200 x 1.00 = $1,800.
 //   Measure One, Jan = 176 + 250 = $426; year $3,480. Measure Two year 6,000 x 0.10 = $600 (Jan 6,000 x 100/1,500 = 400 -> $40).
 //   Total, Jan: Alpha 17,000 x 100/1,500 = 1,133.333 kWh -> $113.3333 + $96 = $209.3333; Beta $250; total $459.3333. Year: Alpha 17,000 x 0.10 + 600 x 0.80 = $2,180; Beta $1,800; total $3,980.
-//   Overlap = total - measures = 3,980 - (3,480 + 600) = -$100 for the year. Utility cost: Jan $1,500, year $18,000. Projected Jan = 1,500 - 459.3333 = $1,040.6667. Savings % Jan = 459.3333 / 1,500 = 30.6%. Q1 total = Jan + Feb + Mar.
+//   Overlap = total - measures = 3,980 - (3,480 + 600) = -$100 for the year. Utility cost: Jan $1,500, year $18,000. Projected Jan = 1,500 minus 459.3333 = $1,040.6667. Savings % Jan = 459.3333 / 1,500 = 30.6%. Q1 total = Jan + Feb + Mar.
 const vm = require('vm'),
   fs = require('fs'),
   path = require('path'),

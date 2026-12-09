@@ -102,7 +102,7 @@ function psQuarters(v12) {
   });
 }
 
-/* psMonthlyTable(est, useOf): the Monthly Estimated Savings of ONE option of the Service Proposal (Matt 2026-12-09; the layout of the Louisburg "Savings"
+/* psMonthlyTable(est, useOf): the Monthly Estimated Savings of ONE option of the Service Proposal (Matt 2026-12-09; the layout of the reference savings workbook "Savings"
    sheet: one row per measure, a total, the utility cost, the projected cost, the savings share; months, year, quarters). No new saving: it splits the
    yearly quantities the owners already return (msEstimate through psRollUp) with msMonthlySplit and prices each month with psMonthlyDollars.
    est = the option estimate (_pricingOptionSavingsEstimate: items, co2, buildings). useOf(buildingName) = { label, kwh[12], therms[12], cost[12] } (the use and
@@ -110,7 +110,7 @@ function psQuarters(v12) {
    Returns { complete, reason, year, lines, measures, buildings, overlap, total, cost, projected, share, annual }:
      lines      one per measure and building: { label, building, annualKwh, annualTherms, kwh12, therms12, usd12, total, rate }  (each measure alone)
      measures   one per measure label (all buildings added): { label, usd12, total }
-     buildings  one per building with a saving: { building, useKwh12, useTherms12, thermsFrom (text when the building has no gas meter and takes the gas months of the other buildings), monthsFrom (text 'annual bills split by days' when a bill of over 62 days is shared over its months; null otherwise), cost12, rate, annualKwh, annualTherms (after the overlap rule), kwh12, therms12, usd12, total, label }
+     buildings  one per building with a saving: { building, useKwh12, useTherms12, thermsFrom (text when the building has no gas meter and takes the gas months of the other buildings), monthsFrom (text 'annual bills, monthly share by weather' or 'annual bills split by days' when a bill of over 62 days is shared over its months; null otherwise), cost12, rate, annualKwh, annualTherms (after the overlap rule), kwh12, therms12, usd12, total, label }
      overlap    12 values: the total minus the measures (the end uses that more than one measure saves count once)
      total      12 values of the option total, one building at a time (after the overlap rule); cost = the utility cost of those buildings; projected = cost - total
      share      the 12 values of total / cost;  annual = { total (sum of the 12 months), estimate (psRollUp total of the option), cost, projected, share }
