@@ -997,7 +997,10 @@ function _udComputeMonthUse(pid, b, meters) {
     // owner normalizePropaneDeliveries splits with its gallons (row.cost).
     const costByYm = {};
     const longBillYm = {}; // months a bill of over 62 days (an annual bill) reaches
-    const longBillOf = {}; // ym -> { key (the bill), days (days of the bill in that month) }: the groups buildingAnnualMonths reshapes by weather
+    // ym -> the part of EACH bill in that month: { key (the bill), long (over 62 days), days (days of the bill in the month), use and cost (the bill by the same day share) }.
+    // Two bills can share a month (an annual bill that ends mid-month and the next bill): each long bill keeps only its own part, so buildingAnnualMonths
+    // reshapes each annual bill by weather apart. The use parts are scaled to the row use of getNormRows.
+    const billPartsOf = {};
     if (m.commodity !== 'Propane') {
       bills.forEach((bill) => {
         if (!bill.end) return;
@@ -1005,11 +1008,12 @@ function _udComputeMonthUse(pid, b, meters) {
         if (!monthDays) return;
         const amount = parseBillNumberOrZero(bill.totalCost) || parseBillNumberOrZero(bill.TotalCurrentCharges) || parseBillNumberOrZero(bill.TotalAmountDue);
         const spanned = Object.values(monthDays).reduce((a, d) => a + d, 0) || 1;
-        if (spanned > 62)
-          Object.keys(monthDays).forEach((ym) => {
-            longBillYm[ym] = true;
-            longBillOf[ym] = { key: String(m.id) + '|' + bill.start + '|' + bill.end, days: monthDays[ym] };
-          });
+        const billUse = m.commodity === 'Gas' ? resolveGasUsageTherms(bill) : parseBillNumberOrZero(bill.kwh) || parseBillNumberOrZero(bill.usage);
+        const key = String(m.id) + '|' + bill.start + '|' + bill.end;
+        Object.entries(monthDays).forEach(([ym, d]) => {
+          if (spanned > 62) longBillYm[ym] = true;
+          (billPartsOf[ym] = billPartsOf[ym] || []).push({ key: key, long: spanned > 62, days: d, use: (billUse * d) / spanned, cost: (amount * d) / spanned });
+        });
         Object.entries(monthDays).forEach(([ym, d]) => (costByYm[ym] = (costByYm[ym] || 0) + (amount * d) / spanned));
       });
     }
@@ -1027,7 +1031,14 @@ function _udComputeMonthUse(pid, b, meters) {
       u.n[m.commodity] = (u.n[m.commodity] || 0) + 1;
       if (longBillYm[r.ym]) {
         u.longBill = true;
-        if (m.commodity === 'Electric' || m.commodity === 'Gas') (u.long = u.long || []).push({ fuel: m.commodity, key: longBillOf[r.ym].key, days: longBillOf[r.ym].days, use: use, cost: cost });
+        if (m.commodity === 'Electric' || m.commodity === 'Gas') {
+          const parts = billPartsOf[r.ym] || [];
+          const partUse = parts.reduce((a, p) => a + p.use, 0);
+          const scale = partUse > 0 ? use / partUse : 0;
+          parts.forEach((p) => {
+            if (p.long) (u.long = u.long || []).push({ fuel: m.commodity, key: p.key, days: p.days, use: p.use * scale, cost: p.cost });
+          });
+        }
       }
       u.bills++;
       if (r.estimated) u.est++;

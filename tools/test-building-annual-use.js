@@ -110,6 +110,19 @@ const ok = (c, m) => {
       out.wxMonths = buildingAnnualMonths('p', 'WX');
       out.wxUse = buildingAnnualUse('p', 'WX');
       out.wxDaySplit = buildingAnnualMonths('p', 'ANN'); // no weather on file: the day split stays
+      // 2026-12-09: a month that two bills share (an annual bill that ends mid-June, then monthly bills from Jun 16): only the part of the annual bill
+      // takes the weather shape; the June part of the next bill stays its day share.
+      const mo16 = ['06', '07', '08', '09', '10', '11'].map((mm, i) => ({ start: '2025-' + mm + '-16', end: i < 5 ? '2025-' + ['07', '08', '09', '10', '11'][i] + '-15' : '2025-12-31', kwh: 3000, totalCost: 300 }));
+      add('WX2', 10000, [E([{ start: '2025-01-01', end: '2025-06-15', kwh: 16600, totalCost: 1660 }].concat(mo16))]);
+      bldgs.WX2.zip = '99999';
+      bldgs.WX2.meters[0].id = 'wx2e';
+      out.wx2Months = buildingAnnualMonths('p', 'WX2');
+      const wx2Days = _nmMonthDays('2025-01-01', '2025-06-15');
+      const wx2Long = Object.keys(wx2Days).map((ym, i) => ({ days: wx2Days[ym], monthDays: last(ym), hdd: hdd25[i], cdd: cdd25[i] }));
+      const wx2Span = Object.values(wx2Days).reduce((x, d) => x + d, 0);
+      out.wx2Share = msWeatherMonthShare('elec', wx2Long);
+      out.wx2JuneLong = (16600 * wx2Days['2025-06']) / wx2Span; // the June part of the annual bill in the day split
+      out.wx2JuneDaySplit = buildingMonthUse('p', 'WX2').byYM['2025-06'].kwh; // both parts, day split
       // every meter excluded from the baseline: the same answer
       window.isBaselineExcluded = () => true;
       out.AExcl = buildingAnnualUse('p', 'A');
@@ -160,6 +173,10 @@ const ok = (c, m) => {
       ok(wm && Math.abs(wm.kwh[0] - 36500 * 31 / 365) > 1, 'annual bill with weather: the electric shape is not the flat day split');
       ok(wm && wm.monthsFrom === 'annual bills, monthly share by weather', 'the note reads "annual bills, monthly share by weather": ' + (wm && wm.monthsFrom));
       ok(r.wxDaySplit && r.wxDaySplit.monthsFrom === 'annual bills split by days', 'no weather on file: the note stays "annual bills split by days"');
+      const w2 = r.wx2Months;
+      const juneOther = r.wx2JuneDaySplit - r.wx2JuneLong; // the June part of the monthly bill
+      ok(w2 && r.wx2Share && Math.abs(w2.kwh[5] - (16600 * r.wx2Share[5] + juneOther)) < 1e-6 && juneOther > 1000, 'a month two bills share: only the annual bill part takes the weather shape: ' + (w2 && w2.kwh[5]) + ' vs ' + (r.wx2Share && 16600 * r.wx2Share[5] + juneOther));
+      ok(w2 && Math.abs([0, 1, 2, 3, 4].reduce((x, i) => x + w2.kwh[i], 0) + 16600 * r.wx2Share[5] - 16600) < 1e-6, 'a month two bills share: the annual bill keeps its 16,600 kWh over Jan to Jun');
     }
     ok(errs.length === 0, 'no page errors: ' + errs.join(' | '));
   } finally {
