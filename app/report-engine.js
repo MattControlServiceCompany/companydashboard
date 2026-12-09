@@ -19839,10 +19839,7 @@ function rptPageASHRAE36Executive(n, d, detailedTitles, view) {
         _a36DetUpperFirst(_haveN(d.buildings.filter(function (b) { return b.hasOAConditions; }).length)) + ' dedicated outdoor air sensors, which the reset, economizer and ventilation sequences use.',
       ]);
     _sec('Lighting Controls', [_a36ExecLightingSentence(d)]);
-    _sec('Organization of This Report', [
-      'The report continues with one page for each ' + _nounOne + ', which lists its equipment and its opportunities, followed by one chapter for each ' + _nounOne + '. ' +
-      'Each chapter first describes how the system controls the equipment today, then explains each opportunity, the equipment it affects and a graphic of that equipment.',
-    ]);
+    // Matt 2026-12-09: no 'Organization of This Report' section (a reading guide alone on its page; no facts for the client).
     execBlocks = _paras;
     var _sumHtml = execBlocks.join('');
     execIntro = execHeader + _sumHtml;
