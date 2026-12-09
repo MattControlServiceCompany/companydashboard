@@ -67,7 +67,7 @@ const CASES_9B = [
   ['ahu', 'RunFor Maximum 3', '0.0', 'Runfor Maximum', 'Run For Maximum'],
   ['chwp', 'xHPSafety', 'Off', 'Xhpsafety', 'High Pressure Safety'],
   ['ahu', 'Evap Fan Status', 'On', 'Evap Fan Status', 'Evaporator Fan Status'],
-  ['sensor', 'CDD Today', '1.0', 'Cooling / Heating Degree Days', 'Cooling Degree Days'],
+  ['sensor', 'CDD Today', '1.0', 'Cooling / Heating Degree Days', 'Cooling Degree Days Today'],
   ['ahu', 'Outdoor Humidity Votlage', '1.0', 'Outdoor Humidity Votlage', 'Outdoor Humidity Voltage'],
   ['ahu', 'Overide Command', 'On', 'Overide Command', 'Override Command'],
   ['rtu', 'Safety Shutdown', 'Off', 'Safety Shutdown', 'Safety Shutdown Alarm / Fault Flag'],

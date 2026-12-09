@@ -6848,14 +6848,14 @@ var EM_TAG_STEM_ROW_PROOF = { ct: ['ct'], ch: ['chwp'], sf: ['ahu', 'rtu', 'doas
 var EM_STANDALONE_STEMS = { sf: 'Supply Fan', ahu: 'Air Handler', ef: 'Exhaust Fan', chwp: 'Chilled Water Pump', hhwp: 'Heating Hot Water Pump', iso: 'Isolation', cw: 'Condenser Water', chw: 'Chilled Water', emer: 'Emergency', phs: 'Phase', setpt: 'Setpoint', uh: 'Unit Heater', asu: 'ASU', mcs: '', nvo: '', lennox: '' };
 var EM_NAME_ABBREVIATIONS = { comp: 'Compressor', ckt: 'Circuit', circ: 'Circuit', sys: 'System', dmpr: 'Damper', vlv: 'Valve', twr: 'Tower', econ: 'Economizer', evac: 'Evacuation', htg: 'Heating', clg: 'Cooling', spd: 'Speed', hi: 'High', lo: 'Low', temp: 'Temperature', alm: 'Alarm', cmd: 'Command', synch: 'Synchronization', hw: 'Hot Water', diffential: 'Differential',  bldg: 'Building', pct: 'Percent', clr: 'Clear', supression: 'Suppression', htr: 'Heater', oa: 'Outdoor Air',
   // Cut-off words (round 9b, rule C4): the word is written out. A tag with digits (TD5) is not kept in a label.
-  comm: 'Communication', communications: 'Communication', evap: 'Evaporator', dehumid: 'Dehumidification', mod: 'Modulating', config: 'Configuration', avg: 'Average', max: 'Maximum',
-  dhw: 'Domestic Hot Water', cdd: 'Cooling Degree Days', hdd: 'Heating Degree Days', desc: 'Description', dp: 'Differential Pressure', cfm: 'Airflow', dis: 'Discharge', suct: 'Suction', press: 'Pressure', write: '',
+  comm: 'Communication', evap: 'Evaporator', dehumid: 'Dehumidification', mod: 'Modulating', config: 'Configuration', avg: 'Average', max: 'Maximum', erv: 'Energy Recovery Ventilator', unoccpied: 'Unoccupied', occpied: 'Occupied',
+  dhw: 'Domestic Hot Water', cdd: 'Cooling Degree Days', hdd: 'Heating Degree Days', desc: 'Description', dp: 'Differential Pressure', cfm: 'Airflow', dis: 'Discharge', suct: 'Suction', press: 'Pressure',
   // Tags and typos with one proven meaning (rules U3a, U3b, U3c, U14). EI is Environmental Index (Matt 2026-12-08).
   ei: 'Environmental Index', pop: 'Probability of Precipitation', votlage: 'Voltage', overide: 'Override', temperture: 'Temperature', runfor: 'Run For', diffental: 'Differential' };
 // Whole tokens that are one word of the BAS vendor, with a label that does not assert more than the token proves (decision 5, 2026-12-08: no condenser or chilled word).
 var EM_TOKEN_WORDS = { cwaterdeltap: 'Water Differential Pressure', ecwtemp: 'Entering Water Temperature', lcwtemp: 'Leaving Water Temperature' };
 // Camel-case tokens that are one word (no split).
-var EM_CAMEL_PROTECTED = /^(BACnet|ModSync|ModBus|LonWorks|kWh|kW|kVA|kVAr|kVAh|kVArh|kBTU|MWh|MMBtu|dP|dT|mA|mV|kPa|inWC|psi|xHPC|HVAC|DOAS|VFD|VAV|iGate)$/;
+var EM_CAMEL_PROTECTED = /^(PoP|BACnet|ModSync|ModBus|LonWorks|kWh|kW|kVA|kVAr|kVAh|kVArh|kBTU|MWh|MMBtu|dP|dT|mA|mV|kPa|inWC|psi|xHPC|HVAC|DOAS|VFD|VAV|iGate)$/;
 function emSplitCamelToken(token) {
   if (EM_CAMEL_PROTECTED.test(token) || EM_TOKEN_WORDS[token.toLowerCase()]) return token;
   if (!/^[A-Za-z]+$/.test(token) || !(/[a-z][A-Z]/.test(token) || /[A-Z][A-Z][a-z]/.test(token))) return token;
@@ -6866,7 +6866,7 @@ var EM_KEEP_LETTER_AFTER = /^(phase|circuit|zone|stage|loop|panel|pump|unit|boil
 function emTidyPointName(rawName, keepParentheses, equipCategory) {
   var text = String(rawName);
   if (!keepParentheses) text = text.replace(/\([^)]*\)/g, ' ');
-  text = text.replace(/\bw\//gi, 'With ').replace(/\b(ani|ano|bni|bno2?|bv|av|ai|ao|bi|bo|msv|msi|mso|nr)\b/gi, ' ').replace(/h-o-a/gi, 'HOA').replace(/[_:]/g, ' ').replace(/\s-\s/g, ' ');
+  text = text.replace(/_(ani|ano|bni|bno2?|bv|av|ai|ao|bi|bo|msv|msi|mso|nr)\b/gi, ' ').replace(/\bw\//gi, 'With ').replace(/\b(ani|ano|bni|bno2?|bv|av|ai|ao|bi|bo|msv|msi|mso|nr)\b/gi, ' ').replace(/h-o-a/gi, 'HOA').replace(/[_:]/g, ' ').replace(/\s-\s/g, ' ');
   // A lower-case x in front of a camel-case name is a BAS prefix, not a word.
   text = text.split(/\s+/).map(function (token) {
     return emSplitCamelToken(token.replace(/^x(?=[A-Z])/, ''));
@@ -6877,6 +6877,8 @@ function emTidyPointName(rawName, keepParentheses, equipCategory) {
     var core = token.replace(/^[^A-Za-z0-9]+|[^A-Za-z0-9]+$/g, '');
     if (!core || /^[0-9.\-#]+$/.test(core) || /^[0-9]+[A-Za-z]{0,2}$/.test(core)) return;
     if (EM_TOKEN_WORDS[core.toLowerCase()]) { out.push(EM_TOKEN_WORDS[core.toLowerCase()]); return; }
+    // CT with no number is a current transformer, except on a cooling-tower row (rule: row type proves the tag).
+    if (core === 'CT' && equipCategory !== 'ct') { out.push('Current Transformer'); return; }
     var tag = /^([A-Za-z]+)-?[0-9][A-Za-z0-9]*$/.exec(core);
     if (tag && !/^(co2|no2|a2l|h2|n2|o2|24v|10k)$/i.test(core)) {
       var stem = tag[1].toLowerCase();
@@ -6890,6 +6892,8 @@ function emTidyPointName(rawName, keepParentheses, equipCategory) {
     var next = (tokens[index + 1] || '').toLowerCase();
     if (/^(w|va)$/i.test(core) && /^(real|apparent|reactive)$/.test(next)) return;
     if (/^[A-Za-z]$/.test(core)) {
+      // A first letter A to C in front of Input or Output is the phase (C Input RMS Current).
+      if (!out.length && /^[A-C]$/.test(core) && /^(input|output)$/i.test(tokens[index + 1] || '')) { out.push('Phase ' + core); return; }
       var previousWord = out.length ? out[out.length - 1].split(' ').pop() : '';
       if (!(/^[A-H]$/.test(core) && EM_KEEP_LETTER_AFTER.test(previousWord))) return;
       out.push(core.toUpperCase());
@@ -6911,6 +6915,19 @@ function emTidyPointName(rawName, keepParentheses, equipCategory) {
     })
     .join(' ')
     .replace(/\bSet Point\b/g, 'Setpoint')
+    // Word forms (round 9c): one quantity word per quantity.
+    .replace(/\bTarget (Temperature|Pressure|Humidity|Speed|Flow)\b/g, '$1 Setpoint')
+    .replace(/\bCurrent (Amps|Amperage)\b/g, '$1')
+    .replace(/\b(Amperage|Amps)\b/g, 'Current (Amps)')
+    .replace(/\bVolts\b/g, 'Voltage')
+    .replace(/\bPercent(age)? Charge\b/g, 'Charge Percent')
+    .replace(/\b(Cool|Heat) (?=(Requests?|Setpoint|Minimum|Lockout|Enable)\b)/g, function (all, word) { return word + 'ing '; })
+    .replace(/\b(Degree Days(?: Today| Yesterday| Month| Year)?) Write\b/g, '$1')
+    .replace(/\bApproach$/, 'Approach Temperature')
+    .replace(/^Current (?=(Unit|Status|State|Mode)\b)/, '')
+    .replace(/\bUnit State$/, 'Unit Status')
+    .replace(/(^|\s)(?<!Cooling )(?<!Water )Tower\b/g, function (all, lead) { return lead + 'Cooling Tower'; })
+    .replace(/^Differential Pressure (Air Handler)$/, '$1 Differential Pressure')
     .replace(/\bAir Flow\b/g, 'Airflow')
     .replace(/\bEvaporator (In|Out)\b/g, function (all, side) { return 'Evaporator ' + (side === 'In' ? 'Inlet' : 'Outlet'); })
     .replace(/\b(HP|LP) (Safety|Cutout|Switch|Alarm|Limit)\b/g, function (all, pressure, thing) { return (pressure === 'HP' ? 'High' : 'Low') + ' Pressure ' + thing; });
@@ -6918,13 +6935,13 @@ function emTidyPointName(rawName, keepParentheses, equipCategory) {
 function emStripWords(text, pattern) {
   return text.replace(pattern, ' ').replace(/\s+/g, ' ').trim();
 }
-var EM_SPECIFIC_ROLE_WORDS = /\b(Status|Command|Setpoint|Alarm|Fault|Enable|Temperature|Pressure|Position|Speed|Power|Energy|Current|Flow|Level|Hours|Time|Signal|Feedback|Request|Mode|Limit|Output|Input|Switch|Sensor|Demand|Voltage|Frequency|Humidity|Amperage|Amps|Count|Warning|Failure|Error|Lockout|Synchronization|Peak|Capacity|Valve|Override|Stage|Stages|Relay|Safety|Selection|Charge|Percent|Percentage|Reset|Flame|Approach|Stop|Volts|Issue|Problem|Alarms|State|Installed|Offset|Velocity|Airflow|Synchronization|Runtime|Maximum|Minimum|Differential|Description|Index|Weighting|Weight|Priority|Requests|Request|Minimum|Prohibit|Event|Events|Tracking)\b/;
+var EM_SPECIFIC_ROLE_WORDS = /\b(Status|Command|Setpoint|Alarm|Fault|Enable|Temperature|Pressure|Position|Speed|Power|Energy|Current|Flow|Level|Hours|Time|Signal|Feedback|Request|Mode|Limit|Output|Input|Switch|Sensor|Demand|Voltage|Frequency|Humidity|Amperage|Amps|Count|Warning|Failure|Error|Lockout|Synchronization|Peak|Capacity|Valve|Override|Stage|Stages|Relay|Safety|Selection|Charge|Percent|Percentage|Reset|Flame|Approach|Stop|Volts|Issue|Problem|Alarms|State|Installed|Offset|Velocity|Airflow|Synchronization|Runtime|Maximum|Minimum|Differential|Description|Index|Weighting|Weight|Priority|Requests|Request|Minimum|Prohibit|Event|Events|Tracking|Days)\b/;
 var EM_CLEAR_SHORT_WORDS = /^(VFD|UPS|DOAS|TCP|RX|TX|kW|kWh|kVAr|kVA|kVAh|BAS|BMS|CPU|HVAC|CO2|PID|RMS|ASU|HOA|BACnet|Hot|Air|Gas|Fan|Low|Set|Run|Off|On|Out|Dew|Hand|Hood|Zone|Unit|Load|Heat|Flow|Mode|Door|Pump|Peak|Year|Today|Lead|Lag|Net|Max|Avg|Cresnet|Go|Of|For|At|To|In|Or|And|With|A2L|EV|Oil|Day|Dry|Wet|Gap|Min|Tag|Key|Raw|Bus|Box|Fin|Jam|Pad|Tap|Tip|Tub|Vac|Vent|ModSync|MV|UI|Ei)$/;
 var EM_NUMERIC_UNIT_WORDS = /\b(kWh|kW|kVAr|kVA|kVAh|RMS|Phase|Hz)\b/g;
 // Every word of the name is a plain word (or a known short word): the name is clear enough to be the label.
 function emNameWordsClear(tidyName) {
   return tidyName.split(' ').every(function (word) {
-    return /^[A-Z][a-z]{2,}$/.test(word) || EM_CLEAR_SHORT_WORDS.test(word) || /^\((kWh|kW|kVAr|kVA|kVAh|BTU\/Hr|Hz|RMS)\)$/.test(word) || /^\([A-Za-z]+\)$/.test(word);
+    return /^[A-Z][a-z]{2,}$/.test(word) || /^[A-H]$/.test(word) || EM_CLEAR_SHORT_WORDS.test(word) || /^\((kWh|kW|kVAr|kVA|kVAh|BTU\/Hr|Hz|RMS)\)$/.test(word) || /^\([A-Za-z]+\)$/.test(word);
   });
 }
 // The label is the name with spaces, case and digits removed (a "name copy"): the rules may replace it by a better word form.
@@ -6950,7 +6967,7 @@ function emWordsContainAll(longText, shortText) {
 }
 // A merged label ("Cooling/Heating Air Source Minimum", "Elapsed Time / Error Number") is split by the words of the name: the part the name names stays.
 // Words that name one side of a pair of points that one merged label covered (Today/Yesterday, Discharge/Suction, Entering/Leaving). Alternatives without such a word are facets of one point, not two points.
-var EM_CONTRAST_WORDS = /^(today|yesterday|cooling|heating|cool|heat|discharge|suction|real|apparent|reactive|return|exhaust|offset|total|pressure|temperature|status|request|requests|problem|warning|condenser|tower|evaporator|entering|leaving|input|output|open|shut|air|face|velocity|sash|elapsed|error|enable|mode|application|off|auto|fan|use|peak|high|low|day|month|year|rtu)$/i;
+var EM_CONTRAST_WORDS = /^(today|yesterday|cooling|heating|cool|heat|discharge|suction|real|apparent|reactive|return|exhaust|offset|total|pressure|temperature|status|request|requests|problem|warning|condenser|tower|evaporator|entering|leaving|input|output|open|shut|air|face|velocity|sash|elapsed|error|enable|mode|application|off|auto|fan|use|peak|high|low|day|month|year|rtu|speed)$/i;
 function emContrastOk(words) { return EM_CONTRAST_WORDS.test(words[0]) || EM_CONTRAST_WORDS.test(words[words.length - 1]); }
 function emSplitMergedLabel(rawName, currentLabel, equipCategory) {
   var nameWords = Object.keys(emWordSet(emTidyPointName(rawName, false, equipCategory))).concat(Object.keys(emWordSet(String(rawName).replace(/([a-z])([A-Z])/g, '$1 $2'))));
@@ -6964,8 +6981,13 @@ function emSplitMergedLabel(rawName, currentLabel, equipCategory) {
   // An alternative scores its word count when the name holds every word of it (or the initials of a two-word alternative, ET = Elapsed Time); else 0.
   var scoreOf = function (alternativeWords) {
     var initials = alternativeWords.map(function (word) { return word.charAt(0); }).join('').toLowerCase();
-    if (alternativeWords.length >= 2 && rawWords.indexOf(initials) >= 0) return alternativeWords.length;
+    // The initials of two or more words (ET = Elapsed Time) count a half word less than the words themselves.
+    if (alternativeWords.length >= 2 && rawWords.indexOf(initials) >= 0) return alternativeWords.length - 0.5;
     return alternativeWords.every(wordHit) ? alternativeWords.length : 0;
+  };
+  // An alternative of two or more words whose last (contrast) word is in the name, when the other alternative has no word in the name at all (Exhaust Offset for "Offset").
+  var partialOf = function (alternativeWords) {
+    return alternativeWords.length >= 2 && wordHit(alternativeWords[alternativeWords.length - 1]) ? 0.25 : 0;
   };
   var tokens = currentLabel.replace(/\s*\/\s*/g, '/').split(' ');
   var slashTokens = tokens.filter(function (token) { return token.indexOf('/') >= 0; });
@@ -6989,11 +7011,14 @@ function emSplitMergedLabel(rawName, currentLabel, equipCategory) {
         var rightAlternative = rightWords.slice(0, rightCount);
         var leftScore = scoreOf(leftAlternative);
         var rightScore = scoreOf(rightAlternative);
-        if ((leftScore > 0) === (rightScore > 0)) continue;
+        if (leftScore === 0 && rightScore === 0) { leftScore = partialOf(leftAlternative); rightScore = partialOf(rightAlternative); }
+        if (leftScore === rightScore) continue;
         if (!emContrastOk(leftAlternative) || !emContrastOk(rightAlternative)) continue;
-        var chosenWords = leftScore > 0 ? leftAlternative : rightAlternative;
+        var chosenWords = leftScore > rightScore ? leftAlternative : rightAlternative;
         var candidate = leftWords.slice(0, leftWords.length - leftCount).concat(chosenWords, rightWords.slice(rightCount));
-        if (!best || chosenWords.length > best.count) best = { count: chosenWords.length, text: candidate.join(' ') };
+        // Alternatives of the same length are the two sides of one merged label; a leftover word of the other side is not.
+        var equalLength = leftCount === rightCount;
+        if (!best || (equalLength && !best.equalLength) || (equalLength === best.equalLength && chosenWords.length > best.count)) best = { count: chosenWords.length, text: candidate.join(' '), equalLength: equalLength };
       }
     }
     if (!best) return null;
@@ -7011,8 +7036,8 @@ function emSpecificPointLabelRaw(rawName, equipCategory, currentLabel, isNumeric
   var suffix = (/\b(ani|ano|bni|bno2?|bv|av|ai|ao|bi|bo|msv|msi|mso|nr)\s*$/i.exec(raw.replace(/\([^)]*\)\s*$/, '')) || ['', ''])[1].toLowerCase();
   var alarmWord = /\b(alarm|alm|fault|failure|failed|error|warning|trip|tripped|overload|overfill|jam|exceeded)\b/i;
   // Words that make a state point an alarm (round 9b, rule C1): a loss, a problem, a short, a safety, an over or under value, a high or low measured value.
-  var alarmFlagWord = /\b(alarm|alm|fault|failure|failed|error|warning|trip|tripped|overload|overfill|jam|exceeded|problem|issue|loss|lost|short|safety|over|under)\b/i;
-  var highLowQuantity = /\b(high|low)\b/i.test(raw) && /\b(pressure|temperature|temp|level|demand|humidity|flow|voltage|current|superheat)\b/i.test(raw);
+  var alarmFlagWord = /\b(alarm|alm|fault|failure|failed|error|warning|trip|tripped|overload|overfill|jam|exceeded|problem|issue|loss|lost|short|safety(?!\s+override)|over|under)\b/i;
+  var highLowQuantity = /\b(high|low)\b/i.test(raw) && /\b(pressure|temperature|temp|level|demand|humidity|flow|voltage|current|superheat|suction)\b/i.test(raw);
   // 1. Proportional-Integral-Derivative loops: the loop name + the role (the loop itself, its input, its output, its setpoint).
   if (/\bpid\b/i.test(raw) || /\bcontrol\s*\/\s*pid out\b/i.test(raw)) {
     var role = /\/\s*input\b/i.test(raw) ? 'PID Input' : /\/\s*pid out\b/i.test(raw) ? 'PID Output' : /\bpid\s*\/\s*set\s*point\b/i.test(raw) ? 'PID Setpoint' : 'PID Loop';
@@ -7035,6 +7060,8 @@ function emSpecificPointLabelRaw(rawName, equipCategory, currentLabel, isNumeric
     var energyUnit = /mwh/i.test(raw) ? 'MWh' : /kvah/i.test(raw) ? 'kVAh' : 'kWh';
     return 'Energy Total (' + energyUnit + ')';
   }
+  // 2c. A Valid Test Point of a drive, a boiler or a meter is the generic test / valid point.
+  if (/\bvalid test point\b/i.test(raw)) return 'Generic Test / Valid Point';
   // 3. Smoke, fire, emergency.
   var fireman = /shutdown from fireman/i.test(raw);
   if (fireman) return "Fireman's Panel Shutdown Status";
@@ -7090,12 +7117,16 @@ function emSpecificPointLabelRaw(rawName, equipCategory, currentLabel, isNumeric
     if (mismatchBase) return mismatchBase + ' Command Mismatch Alarm / Fault Flag';
   }
   // 7. Lockout and enable.
-  if (/\block(ed)?\s*out\b|\blockout\b/i.test(raw) && !alarmWord.test(raw)) {
+  if (/\block(ed)?\s*out\b|\blockout\b/i.test(raw) && !alarmWord.test(raw) && !/\bselection\b/i.test(raw)) {
     var lockoutBase = emStripWords(emStripWords(tidy, /\block(ed)?\s*out\b/gi), /\bunit\b.*\bcross.?tie\b/i);
     return (lockoutBase ? lockoutBase + ' ' : '') + 'Lockout ' + (/\b(bno|bv)\b/i.test(raw) ? 'Command' : 'Status');
   }
   // Rule C2: "Enable / Set Point" is a setpoint that enables, not an enable command.
   if (/\benable\s*\/\s*set\s*point\b/i.test(raw)) return (emStripWords(tidyFor(raw.replace(/\benable\s*\/\s*set\s*point\b/gi, ' ')), /\//g) ? emStripWords(tidyFor(raw.replace(/\benable\s*\/\s*set\s*point\b/gi, ' ')), /\//g) + ' ' : '') + 'Enable Setpoint';
+  if (/\b(enable|disable)\b/i.test(raw) && /\bstatus\b/i.test(raw) && !alarmWord.test(raw) && !/\b(enable|disable)\s*\/\s*(?!disable|enable)[a-z]/i.test(raw)) {
+    var enableStatusBase = emStripWords(tidy, /\b(enable|disable|status)\b/gi);
+    return (enableStatusBase ? enableStatusBase + ' ' : '') + (/\bdisable\b/i.test(raw) ? 'Disable' : 'Enable') + ' Status';
+  }
   if (/\b(enable|disable)\b/i.test(raw) && !alarmWord.test(raw) && !/\b(enable|disable)\s*\/\s*(?!disable|enable)[a-z]/i.test(raw)) {
     var enableWord = /\bdisable\b/i.test(raw) ? 'Disable' : 'Enable';
     if (/enable\s*\/\s*disable/i.test(raw)) return (emStripWords(tidy, /\benable\s*\/\s*disable\b|\//gi) ? emStripWords(tidy, /\benable\s*\/\s*disable\b|\//gi) + ' ' : '') + 'Enable / Disable Command';
@@ -7128,7 +7159,8 @@ function emSpecificPointLabelRaw(rawName, equipCategory, currentLabel, isNumeric
   if (powerUnit && /\b(real|reactive|apparent)\s+power\b/i.test(powerUnit[1])) return tidyFor(powerUnit[1]) + ' (' + powerUnit[2].replace(/kvar/i, 'kVAr').replace(/kva/i, 'kVA').replace(/kw/i, 'kW') + ')';
   if (/\bkw$/i.test(tidy) && isNumeric && tidy.split(' ').length >= 2) return tidy.replace(/\s*kW$/i, '') + ' Power (kW)';
   if (/\b(kwh)\b/i.test(raw) && /\b(today|yesterday)\b/i.test(raw) && isNumeric) return 'Electric Energy ' + (/today/i.test(raw) ? 'Today' : 'Yesterday');
-  if (/\bcode\b/i.test(raw) && (alarmWord.test(raw) || /activefaultdesc/i.test(raw))) return (emStripWords(tidy, /\b(alarm|fault|code|desc|active)\b/gi) ? emStripWords(tidy, /\b(alarm|fault|code)\b/gi) + ' ' : '') + 'Alarm / Fault Code';
+  if (isNumeric && /^Active Fault Description$/.test(tidy)) return 'Active Fault Description Code';
+  if (/\bcode\b/i.test(raw) && alarmWord.test(raw) && (isNumeric || !/\bcode\s+(alarm|fault)\b/i.test(raw))) return (emStripWords(tidy, /\b(alarm|fault|code)\b/gi) ? emStripWords(tidy, /\b(alarm|fault|code)\b/gi) + ' ' : '') + 'Alarm / Fault Code';
   // 8. Alarm, fault, warning points with an on/off value: the thing that is wrong + Alarm / Fault Flag.
   if (/^alarm (state display|light|silenced)|clear alarm/i.test(raw)) return /clear alarm/i.test(raw) ? 'Alarm Clear Command' : /light/i.test(raw) ? 'Alarm Light Status' : /silenced/i.test(raw) ? 'Alarm Silenced Status' : 'Alarm State Status';
   if (/^alarm light/i.test(raw)) return 'Alarm Light Status';
@@ -7137,12 +7169,14 @@ function emSpecificPointLabelRaw(rawName, equipCategory, currentLabel, isNumeric
   if (!isNumeric && /\balarm\b.*\b(output|relay)\b/i.test(raw)) return emStripWords(tidy, /\bactive\b/gi) + ' Status';
   // A communication that is lost or not working: the thing + Communication Alarm / Fault Flag.
   if (!isNumeric && (/\bnot communicating\b/i.test(raw) || /\bcommunications?\s+(lost|fail(ed|ure)?|timed out)\b/i.test(raw) || /\bis not (running|connected)\b/i.test(raw))) {
-    var communicationBase = emStripWords(tidyFor(raw.replace(/\bnot communicating\b|\bis not (running|connected)\b.*$/gi, ' ')), /\b(communication|lost|fail|failed|failure|timed|out|or)\b/gi);
-    return (communicationBase ? communicationBase + ' ' : '') + (/\bis not (running|connected)\b/i.test(raw) ? '' : 'Communication ') + 'Alarm / Fault Flag';
+    var communicationBase = emStripWords(tidyFor(raw.replace(/\bnot communicating\b|\bis not (running|connected)\b.*$/gi, ' ')), /\b(communications?|lost|fail|failed|failure|timed|out|or)\b/gi);
+    // The verb of the name stays (Communication Lost, Communication Fail, Communication Timed Out).
+    var communicationVerb = (/\b(lost|fail(?:ed|ure)?|timed out)\b/i.exec(raw) || ['', ''])[1].replace(/\b\w/g, function (c) { return c.toUpperCase(); });
+    return (communicationBase ? communicationBase + ' ' : '') + (/\bis not (running|connected)\b/i.test(raw) ? '' : 'Communication ' + (communicationVerb ? communicationVerb + ' ' : '')) + 'Alarm / Fault Flag';
   }
   if (!isNumeric && (alarmFlagWord.test(raw) || highLowQuantity)) {
-    if (/code\b/i.test(raw)) return (emStripWords(tidy, /\b(alarm|fault|code)\b/gi) || 'Alarm') + ' Alarm / Fault Code';
-    var thing = emStripWords(tidyFor(raw.replace(/\b(circ|ckt|circuit)\s*[0-9]+\b/gi, ' ')), /\b(activated|present|has an?|in|general|status|table\s*\w?)\b|(?!^)\bactive\b/gi);
+    if (/\bcode\b/i.test(raw) && !/\bcode\s+(alarm|fault)\b/i.test(raw)) return (emStripWords(tidy, /\b(alarm|fault|code)\b/gi) || 'Alarm') + ' Alarm / Fault Code';
+    var thing = emStripWords(tidyFor(raw.replace(/\b(circ|ckt|circuit)\s*[0-9]+\b/gi, ' ')), /\b(activated|present|has an?|in|status|table\s*\w?)\b|(?!^)\bactive\b/gi);
     thing = emStripWords(thing.replace(/\bDemand Level\b/, 'Demand'), /\b(alarm|tripped|trip)\b|(?<!Active )\bwarning\b/gi);
     var lastWord = /\s*\b(alarm|failure|failed|warning|error|overload|overfill|jam|fault|exceeded|issue|lost)$/i;
     if (!/ground fault$/i.test(thing) && thing.replace(lastWord, '').replace(/^Active$/, '')) thing = thing.replace(lastWord, '');
@@ -7151,8 +7185,8 @@ function emSpecificPointLabelRaw(rawName, equipCategory, currentLabel, isNumeric
     return (thing ? thing + ' ' : '') + 'Alarm / Fault Flag';
   }
   // 8b. A number with an alarm word and two words or less is the code of that alarm.
-  if (isNumeric && currentLabel === 'Alarm / Safety' && alarmWord.test(raw) && tidy.split(' ').length <= 2 && !/\bcode\b/i.test(raw)) {
-    var codeBase = emStripWords(tidy, /\b(alarm|fault)\b/gi);
+  if (isNumeric && currentLabel === 'Alarm / Safety' && alarmWord.test(raw) && tidy.split(' ').length <= 2 && !/\b(code|state|status)\b/i.test(raw)) {
+    var codeBase = emStripWords(tidy, /\b(alarm|fault|state|status)\b/gi);
     return (codeBase ? codeBase + ' ' : '') + 'Alarm / Fault Code';
   }
   // 9. The name itself holds a quantity or role word and is made of plain words: the merged or general label is replaced by the words of the name.
@@ -7162,10 +7196,18 @@ function emSpecificPointLabelRaw(rawName, equipCategory, currentLabel, isNumeric
   fallbackSource = stageLabel;
   if (/\bswitch$/i.test(fallbackSource) && isNumeric) fallbackSource += ' Status / State';
   var onOff = /\bon\s*\/?\s*off$/i.test(raw) && fallbackSource.split(' ').length <= 3;
-  if (onOff) return 'On / Off Status';
+  if (onOff) { var onOffBase = emStripWords(tidy, /\bon\s*\/?\s*off\b/gi); return (onOffBase ? onOffBase + ' ' : '') + 'On / Off Status'; }
+  // A name that starts with Prohibit keeps a Lockout label of the table (Prohibit Fan Change).
+  if (/^prohibit\b/i.test(tidy) && /\bLockout\b/.test(currentLabel || '')) return null;
+  // A name that is only Hand, Off, Auto words and Switch keeps the Hand-Off-Auto label of the table.
+  if (/^((auto|off|hand|on|manual)\s*[\/-]?\s*)+switch$/i.test(tidy)) return null;
   var withoutUnits = fallbackSource.replace(EM_NUMERIC_UNIT_WORDS, '');
-  if (emNameWordsClear(fallbackSource.replace(/\bOn\/Off\b/g, 'On Off').replace(/\//g, ' ').replace(/\s+/g, ' ')) && fallbackSource.split(' ').length >= 2 && EM_SPECIFIC_ROLE_WORDS.test(fallbackSource) && !/[:]/.test(fallbackSource) && !/[\/]/.test(fallbackSource.replace(/\bOn\/Off\b/, '')) && !/[0-9]/.test(withoutUnits.replace(/\b(CO2|A2L)\b/g, ''))) fallback = fallbackSource;
-  if (fallback && / - /.test(raw) && /\bCircuit [A-Z]$/.test(fallback)) fallback = fallback.replace(/ Circuit ([A-Z])$/, ' - Circuit $1');
+  if (emNameWordsClear(fallbackSource.replace(/\bOn\/Off\b/g, 'On Off').replace(/\//g, ' ').replace(/\s+/g, ' ')) && fallbackSource.split(' ').length >= 2 && EM_SPECIFIC_ROLE_WORDS.test(fallbackSource) && !/[:]/.test(fallbackSource) && !/[\/]/.test(fallbackSource.replace(/ Status \/ State$/, '').replace(/\bOn\/Off\b/, '')) && !/[0-9]/.test(withoutUnits.replace(/\b(CO2|A2L)\b/g, ''))) fallback = fallbackSource;
+  var dashParts = fallback && / - /.test(raw) ? raw.replace(/\([^)]*\)/g, ' ').split(' - ') : null;
+  if (dashParts && dashParts.length === 2) {
+    var dashTail = tidyFor(dashParts[1]);
+    if (dashTail && fallback.length > dashTail.length + 2 && fallback.slice(-dashTail.length) === dashTail && /^(Circuit [A-Z]|[A-Z][a-z]+)$/.test(dashTail)) fallback = fallback.slice(0, -dashTail.length).trim() + ' - ' + dashTail;
+  }
   if (fallback && /:/.test(raw) && /^([^:]+):\s*(.+)$/.test(raw) && !diagnostic) {
     var colonParts = /^([^:]+):\s*(.+)$/.exec(raw);
     fallback = tidyFor(colonParts[2]) + ' ' + tidyFor(colonParts[1]);
@@ -7175,19 +7217,32 @@ function emSpecificPointLabelRaw(rawName, equipCategory, currentLabel, isNumeric
     // The words of the name that end the name (Percent, Pressure) are added when the merged label does not hold them.
     var trailing = tidy.split(' ').slice(-1)[0];
     if (/^(Percent|Pressure|Temperature|Velocity|Humidity)$/.test(trailing) && !emWordSet(splitLabel)[trailing.toLowerCase()]) splitLabel += ' ' + trailing;
+    else {
+      // Words of the name after its last word that the label holds (Total Zone Supply: Supply) are added, one or two words at most.
+      var tidyWords = tidy.split(' ');
+      var splitSet = emWordSet(splitLabel);
+      var lastHitIndex = -1;
+      tidyWords.forEach(function (word, wordIndex) { if (splitSet[word.toLowerCase()] || /^[A-Z]{2}$/.test(word)) lastHitIndex = wordIndex; });
+      var tailWords = tidyWords.slice(lastHitIndex + 1).filter(function (word) { return !splitSet[word.toLowerCase()]; });
+      if (lastHitIndex >= 0 && tailWords.length >= 1 && tailWords.length <= 2 && tailWords.length === tidyWords.length - lastHitIndex - 1) splitLabel += ' ' + tailWords.join(' ');
+    }
   }
   if (fallback && splitLabel) {
     // The name's own words win; the merged label's longer form wins only when it holds all of them (Discharge Pressure inside Chiller Compressor Discharge Pressure).
     if (emWordsContainAll(splitLabel, fallback) && !emWordsContainAll(fallback, splitLabel) && splitLabel.split(' ').length >= fallback.split(' ').length + 2) return splitLabel;
     return fallback;
   }
-  return fallback || splitLabel || null;
+  var result = fallback || splitLabel || null;
+  if (result && isNumeric) result = result.replace(/\bValve Feedback$/, 'Valve Position Feedback');
+  return result;
 }
 // The name made into words (tags written out, typos corrected, cut-off words completed) when every word is a plain word or an acronym: a name copy gets its proper word form.
 function emNameCopyWordForm(rawName, equipCategory) {
   var form = emTidyPointName(rawName, false, equipCategory);
   if (!form) return null;
-  var plain = form.split(' ').every(function (word) { return emNameWordsClear(word) || /^[A-Z]{2,5}$/.test(word) || /^[A-Z][a-z]+$/.test(word); });
+  var plain = form.split(' ').every(function (word) { return emNameWordsClear(word) || /^[A-Z]{2,5}$/.test(word) || /^[A-Z][a-z]+$/.test(word) || /^(of|for|and|to)$/.test(word); });
+  // A lower-case x in front of a camel-case name is a BAS Boolean: a name with no quantity word of its own is a status (xEmerStop).
+  if (plain && /^x[A-Z]/.test(String(rawName).replace(/^[_\s]+/, '')) && /\b(Stop|Safety|Cutout|Interlock|Trip|Switch)$/.test(form)) return form + ' Status';
   return plain ? form : null;
 }
 // Rule U1: the specific-label rules also run on the pairs of the agreed table. A label is replaced only when it is general (EM_GENERAL_POINT_LABELS), is the name copied in lower case or with a tag left in it,
@@ -7196,13 +7251,42 @@ function emCorrectPointLabel(rawName, equipCategory, currentLabel, isNumeric) {
   var raw = String(rawName);
   var tidy = emTidyPointName(raw, false, equipCategory);
   // U4: a bare equipment noun is not a type: a number is its position, a state is its status.
-  if (/(Damper|Valve)$/.test(currentLabel) && emLabelIsNameCopy(raw, currentLabel, equipCategory) && !EM_SPECIFIC_ROLE_WORDS.test(currentLabel)) return currentLabel + (isNumeric ? ' Position' : ' Status / State');
+  if (/(Damper|Valve)$/.test(currentLabel) && emLabelIsNameCopy(raw, currentLabel, equipCategory) && !EM_SPECIFIC_ROLE_WORDS.test(currentLabel.replace(/\b(Damper|Valve)$/, ''))) return currentLabel + (isNumeric ? ' Position' : ' Status / State');
   // A name with a quantity word of its own that the label contradicts (kW/Ton is efficiency, a gauge minimum is a scale limit).
   if ((/kw\s*\/\s*ton/i.test(raw) || /\bgauge (min|max)\b/i.test(raw)) && currentLabel === 'Power (kW)') return emSpecificPointLabelRaw(rawName, equipCategory, currentLabel, isNumeric);
   // Isolation cell (Iso Cell n): a differential pressure of the isolation cell.
   if (/^iso(lation)? cell\s*[0-9]*$/i.test(raw) && isNumeric) return 'Isolation Cell Differential Pressure';
   // A PID loop name that is a name copy gets the loop word form (PID Loop, PID Input, PID Output, PID Setpoint).
   if (/\bpid\b/i.test(raw) && emLabelIsNameCopy(raw, currentLabel, equipCategory)) return emSpecificPointLabelRaw(rawName, equipCategory, currentLabel, isNumeric);
+  // R9c-1: "Enable / Set Point" is a setpoint that enables; "Alarm State Display / Light / Silenced" is a status of the alarm output.
+  if (/\benable\s*\/\s*set\s*point\b/i.test(raw) && /Enable Command$/.test(currentLabel)) return emSpecificPointLabelRaw(rawName, equipCategory, currentLabel, isNumeric);
+  if (/^alarm (state display|light|silenced)|clear alarm/i.test(raw) && /Alarm \/ Fault Flag$/.test(currentLabel)) return emSpecificPointLabelRaw(rawName, equipCategory, currentLabel, isNumeric);
+  // R9c-2: a label that is only the first words of the name, and the name adds one quantity word (Zone Damper Signal): the label takes the word.
+  if (currentLabel.split(' ').length >= 2 && tidy.indexOf(currentLabel + ' ') === 0 && /^(Signal|Position|Command|Feedback|Setpoint|Status|State)$/.test(tidy.slice(currentLabel.length + 1))) return tidy;
+  // R9c-3: a category text that is not a point type; a bare Status name is a status.
+  if (/Equipment \/ Control Points$/.test(currentLabel) && /^Status$/.test(tidy)) return 'Status / State';
+  // R9c-4: Flow Control / Flow Input is the airflow input of the controller (a flow value).
+  if (/^flow control\s*\/\s*flow input$/i.test(raw) && isNumeric && currentLabel === 'Flow Control / Flow Input') return 'Airflow Control Input';
+  // R9c-5: the units of the name or its vendor tokens decide the label (MWh is energy; MCS water tokens).
+  if (/^(drive\s+)?(k|m)(w|va|var)h(\s+counter)?$/i.test(raw.replace(/\([^)]*\)/g, ' ').trim()) && emLabelIsNameCopy(raw, currentLabel, equipCategory)) return emSpecificPointLabelRaw(rawName, equipCategory, currentLabel, isNumeric);
+  if (/\b(cwaterdeltap|ecwtemp|lcwtemp)\b/i.test(raw) && currentLabel !== tidy) return tidy;
+  // R9c-6: a merged circuit letter (Circuit A/B) takes the letter of the name.
+  var circuitLetter = /\bcircuit\s*([A-Z])\b/i.exec(raw);
+  if (circuitLetter && /Circuit [A-Z]\/[A-Z]$/.test(currentLabel)) return currentLabel.replace(/Circuit [A-Z]\/[A-Z]$/, 'Circuit ' + circuitLetter[1].toUpperCase());
+  // R9c-7: one word form per meaning: "Status Flag" is a Status; "Runtime Hours / Exceeded" in an alarm label is the Runtime alarm; a heat-exchanger or chiller flow request is the status of the request.
+  if (/ Status Flag$/.test(currentLabel)) return currentLabel.replace(/ Flag$/, '');
+  if (/\bruntime hours exceeded$/i.test(raw) && /Runtime (Hours|Exceeded) Alarm \/ Fault Flag$/.test(currentLabel)) return currentLabel.replace(/Runtime (Hours|Exceeded)/, 'Runtime');
+  if (/^(heat exchanger|chiller)\s*\d*\s+(condenser|evaporator)\s+(flow request off|flow request|flow off|valve open)$/i.test(raw) && currentLabel !== tidy + ' Status') return emSpecificPointLabelRaw(rawName, equipCategory, currentLabel, isNumeric);
+  // R9c-8: a tag C1, C2 (no word chiller in the name) does not prove a chiller: the label does not say Chiller.
+  if (/^c[0-9]+\b/i.test(raw) && !/\bchill/i.test(raw) && /^Chiller .*Alarm \/ Fault Flag$/.test(currentLabel)) return currentLabel.replace(/^Chiller /, '');
+  // R9c-9: a Valid Test Point of a drive is not a bypass mode.
+  if (/\bvalid test point\b/i.test(raw) && /Bypass Mode/.test(currentLabel)) return 'Generic Test / Valid Point';
+  // R9c-11: the active fault description of a controller is a code (number); one word form for every tag form of the name.
+  if (/active\s*fault\s*desc/i.test(raw) && isNumeric && currentLabel !== 'Active Fault Description Code') return 'Active Fault Description Code';
+  // R9c-12: a valve that the name does not call an isolation valve is not labeled an isolation valve (the guess is dropped).
+  if (/\bIsolation\b/.test(currentLabel) && !/\biso/i.test(raw) && /\bvalve\b/i.test(raw) && /Feedback$/.test(tidy)) return isNumeric ? tidy.replace(/Valve Feedback$/, 'Valve Position Feedback') : tidy;
+  // R9c-10: a note in the label (", speed named") is not part of the type.
+  if (/, speed named$/.test(currentLabel)) return currentLabel.replace(/, speed named$/, '');
   // C5: "Demand Meter n" names the device; the reading is the meter demand.
   if (/\bdemand meter\s*\d*$/i.test(raw)) return 'Meter Demand';
   // C4: a diagnostic label keeps no cut-off word (Comm, Evap, Dehumid, Mod, Config).
@@ -7240,7 +7324,7 @@ function emSpecificPointLabel(rawName, equipCategory, currentLabel, sampleValue)
   var isNumeric = emValueClass(sampleValue) === 'numeric';
   var nextLabel = null;
   if (_emGeneralLabelSet[currentLabel]) {
-    nextLabel = emSpecificPointLabelRaw(rawName, equipCategory, currentLabel, isNumeric);
+    nextLabel = emSpecificPointLabelRaw(rawName, equipCategory, currentLabel, isNumeric) || emCorrectPointLabel(rawName, equipCategory, currentLabel, isNumeric);
   } else if (emLabelIsNameCopy(rawName, currentLabel, equipCategory)) {
     // The name copy is replaced only by a word form that differs in letters (a tag written out, a typo corrected, a cut-off word completed, an acronym kept in capitals).
     var refined = emNameCopyWordForm(rawName, equipCategory);
@@ -7253,9 +7337,13 @@ function emSpecificPointLabel(rawName, equipCategory, currentLabel, sampleValue)
     nextLabel = emCorrectPointLabel(rawName, equipCategory, currentLabel, isNumeric);
   }
   if (!nextLabel || nextLabel === currentLabel) return currentLabel;
-  // The audit column check: a label that is the column of the point is never replaced by one that drops the column.
+  // Air Handler and Air Handling Unit are one word form of the same thing: the label of the table stays.
+  if (nextLabel.replace(/\bAir Handler\b/g, 'Air Handling Unit') === currentLabel.replace(/\bAir Handler\b/g, 'Air Handling Unit')) return currentLabel;
+  // The audit column check: emMapPointToColumn drops a point from its audit column when the agreed label says another thing than the column. So a label that is the
+  // column of the point is replaced only by a label with the same column wording (emLabelWordKey), never by one that drops the column.
   var column = emMapPointToColumnByName(rawName, null, equipCategory);
-  if (column && emLabelWordKey(emColLabel(column)) === emLabelWordKey(currentLabel) && emLabelWordKey(emColLabel(column)) !== emLabelWordKey(nextLabel)) return currentLabel;
+  // The same holds the other way: a label that is not the column is never replaced by the column wording (the point would move into the column).
+  if (column && (emLabelWordKey(emColLabel(column)) === emLabelWordKey(currentLabel)) !== (emLabelWordKey(emColLabel(column)) === emLabelWordKey(nextLabel))) return currentLabel;
   return nextLabel;
 }
 
@@ -7295,7 +7383,7 @@ function emPointPanelInfo(rawName, equipCategory, sampleValue) {
    Points panel builds (data-label-issues on the row) and by the audit data (pointInventory.labelChecks). */
 var EM_LABEL_ANALOG_WORDS = /\b(Temperature|Setpoint|Pressure|Airflow|Humidity|Position|Power|Energy|Current|Voltage|Frequency|CO2|Dewpoint|Enthalpy)\b/i;
 var EM_LABEL_USER_REVIEW_CODES = ['roleValue', 'valueFault', 'negativeReview'];
-var EM_LABEL_STATE_WORDS = /\b(Alarm|Fault|Flag|Status|Command|Proof|Trip|Failure)\b/i;
+var EM_LABEL_STATE_WORDS = /\b(Alarm|Fault|Flag|Status|Command|Proof|Trip|Failure|Prohibit|Test Active)\b/i;
 // Words that mean the label picks a choice or holds a time or code: no role-by-value test.
 var EM_LABEL_CHOICE_WORDS = /\b(Select|Selection|Mode|Curve|Time|Offset|Delta|Difference|Object|Level|Count|Hours|Configuration|Power On|Lockout|Enable|Available|Warning|Relay|Speed)\b/i;
 var EM_LABEL_BINARY_VALUE = /^(on|off|normal|alarm|active|inactive|open|closed|true|false|enabled|disabled|run|running|stop|stopped|ok|fault|auto|manual|yes|no)\b/i;
@@ -7354,7 +7442,7 @@ function emCheckPointLabel(rawName, equipCategory, sampleValue) {
   }
   // A negative where the quantity cannot be negative is a review flag (possible deficiency, for example a reversed CT). The label and the point stay.
   if (parsed && (number < -1 || (number < 0 && /\b(Current|Amps)\b/i.test(label))) && /\b(Current|Amps|Power|Demand|kW|kWh|Energy|Flow|Airflow|Speed|Frequency|Voltage)\b/i.test(label) && !/\b(Reactive|kVAr|Factor|Delta|Difference|Torque|Net)\b/i.test(label)) {
-    issues.push({ code: 'negativeReview', text: 'review: a negative reading ("' + valueText + '") where the quantity cannot be negative; possible deficiency (for example a reversed CT)' });
+    issues.push({ code: 'negativeReview', text: 'review: a negative reading ("' + valueText + '") where the quantity cannot be negative; possible deficiency (for example a reversed current transformer)' });
   }
   for (var mi = 0; mi < EM_LABEL_MEDIUM_NOT_ON_ROW.length; mi++) {
     var rule = EM_LABEL_MEDIUM_NOT_ON_ROW[mi];
@@ -7393,6 +7481,11 @@ function emLabelWordKey(label) {
     .replace(/\bchilled water flow status\b/g, 'chilled water flow')
     .replace(/\boccupancy( mode)? feedback( status)?\b/g, 'scheduled occupied')
     .replace(/\bdamper position close\b/g, 'damper position')
+    // Round 9c: the specific label of a point has the same column wording as the audit column of that point (the point stays in its column).
+    .replace(/\b(return )?exhaust duct static( pressure)?\b/g, 'return exhaust duct static')
+    .replace(/\b(cooling|heating)( valve)? pid setpoint\b/g, '$1 setpoint')
+    .replace(/\b(zone|relief) damper (position|signal|status)\b/g, '$1 damper')
+    .replace(/\b(return exhaust duct static)\s+smoothed\b/g, '$1')
     .replace(/^carbon dioxide$/, 'zone co2')
     .replace(/^flow control flow input$/, 'airflow')
     .replace(/\s+/g, ' ')
