@@ -28333,6 +28333,9 @@ function _a36DetHeadline(f, g, units, kind, o) {
   } else if (kind === 'seq') {
     if (points.length) {
       sentence = subject + ' ' + lack + ' the ' + _a36DetJoin(points) + ' point' + (points.length > 1 ? 's' : '') + ' for ' + labelText + '.';
+      // Matt 2026-12-09 (Blue Valley HWP-1/HWP-2 show only Enable, Status and Amps): with no pump speed point the system can only start and stop the
+      // pumps; the sentence says that fact, so a reader of the graphic sees why the points are missing.
+      if (g && keys.indexOf('hwPumpSpeed') > -1) sentence = sentence.replace(/\.$/, ': the building automation system only starts and stops ' + (plural ? 'their' : 'its') + ' pumps.');
       if (g && labelText) f.cause = { key: 'points:' + points.join('|'), noun: _a36DetJoin(points) + ' point' + (points.length > 1 ? 's' : ''), plural: points.length > 1, tail: labelText };
       if (!g) sentence = 'The building lacks the ' + _a36DetJoin(points) + ' point' + (points.length > 1 ? 's' : '') + ' for ' + labelText + '.';
     } else if (!g) sentence = 'The building automation system does not have ' + labelText + ' programmed.';

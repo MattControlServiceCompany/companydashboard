@@ -192,6 +192,9 @@ const ok = (c, m) => {
     // A10 / C5: a left-out name with its own room in parentheses keeps every bracket (the list follows a colon, so no outer bracket is removed).
     const parenText = await page.evaluate(() => _a36DetNormalizeText(_a36SetpointOtherUnitsText({ otherUnits: [{ name: 'DOAS-1', count: 1 }, { name: 'CUH-1 (Entry 020)', count: 1 }] })));
     ok(/report setpoints: DOAS[-\u2011]1 and CUH[-\u2011]1 \(Entry 020\)\.$/.test(parenText) && !/\(\(|\)\)/.test(parenText), 'A10: the list of left-out units keeps the room in parentheses: ' + parenText);
+    // Matt 2026-12-09 (Blue Valley): a hot water plant with no pump speed point says that the system only starts and stops its pumps.
+    const pumpHead = await page.evaluate(() => _a36DetHeadline({ label: 'Hot Water Pump Differential Pressure Reset', missing: ['Hot Water Differential Pressure', 'Hot Water Pump Speed'], missingKeys: ['hwdp', 'hwPumpSpeed'], total: 1 }, { label: 'Hot Water Plant', category: 'hwp' }, 1, 'seq', {}));
+    ok(/^The hot water plant lacks the hot water differential pressure and hot water pump speed points for hot water pump differential pressure reset: the building automation system only starts and stops its pumps\.$/.test(pumpHead), 'pump sentence names the start/stop fact: ' + pumpHead);
 
     // ---------------- D1 / A4 / A5 / B5 / D2 / D3 / D4: the flag CSV and the sentences it changes (second synthetic project) ----------------
     const G = await page.evaluate(async () => {
