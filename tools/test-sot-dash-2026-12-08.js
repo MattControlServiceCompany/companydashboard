@@ -16,8 +16,9 @@ ok('core.js: no-baseline cost reads buildingAnnualUse', /buildingAnnualUse\(proj
 ok('core.js: no last-12-bills current cost', !/bills\.slice\(-12\)\.forEach\(\(bill\) => \{\s*curCost/.test(core));
 
 const ud = read('app/utility-data.js');
-const s = ud.indexOf('function projectAnnualUse');
-const e = s + ud.slice(s).search(/\r?\n\}\r?\n/) + 3;
+const s = ud.indexOf('function bldgsAnnualUse'); // bldgsAnnualUse and projectAnnualUse follow each other
+const pStart = ud.indexOf('function projectAnnualUse');
+const e = pStart + ud.slice(pStart).search(/\r?\n\}\r?\n/) + 3;
 const sb = {
   getBaselineEligibleBldgs: () => [{ id: 'a' }, { id: 'b' }, { id: 'c' }],
   buildingAnnualUse: (p, id) => ({ a: { cost: 1000, kBtu: 600000, sqft: 10000 }, b: { cost: 500, kBtu: 200000, sqft: 5000 }, c: null }[id]),

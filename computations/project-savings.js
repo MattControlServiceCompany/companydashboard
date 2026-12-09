@@ -110,7 +110,7 @@ function psQuarters(v12) {
    Returns { complete, reason, year, lines, measures, buildings, overlap, total, cost, projected, share, annual }:
      lines      one per measure and building: { label, building, annualKwh, annualTherms, kwh12, therms12, usd12, total, rate }  (each measure alone)
      measures   one per measure label (all buildings added): { label, usd12, total }
-     buildings  one per building with a saving: { building, useKwh12, useTherms12, thermsFrom (text when the building has no gas meter and takes the gas months of the other buildings), cost12, rate, annualKwh, annualTherms (after the overlap rule), kwh12, therms12, usd12, total, label }
+     buildings  one per building with a saving: { building, useKwh12, useTherms12, thermsFrom (text when the building has no gas meter and takes the gas months of the other buildings), monthsFrom (text 'annual bills split by days' when a bill of over 62 days is shared over its months; null otherwise), cost12, rate, annualKwh, annualTherms (after the overlap rule), kwh12, therms12, usd12, total, label }
      overlap    12 values: the total minus the measures (the end uses that more than one measure saves count once)
      total      12 values of the option total, one building at a time (after the overlap rule); cost = the utility cost of those buildings; projected = cost - total
      share      the 12 values of total / cost;  annual = { total (sum of the 12 months), estimate (psRollUp total of the option), cost, projected, share }
@@ -140,7 +140,7 @@ function psMonthlyTable(est, useOf) {
         if (bu && sum12(bu.therms) > 0) gasShape = gasShape.map(function (v, i) { return v + bu.therms[i]; });
       });
     }
-    return sum12(gasShape) > 0 ? { label: u.label, kwh: u.kwh, therms: gasShape, cost: u.cost, thermsFrom: 'the gas use of the other buildings of the option (this building has no gas meter)' } : u;
+    return sum12(gasShape) > 0 ? { label: u.label, kwh: u.kwh, therms: gasShape, cost: u.cost, thermsFrom: 'the gas use of the other buildings of the option (this building has no gas meter)', monthsFrom: u.monthsFrom || null } : u;
   };
   var rateOf = {};
   est.items.forEach(function (it) {
@@ -196,7 +196,7 @@ function psMonthlyTable(est, useOf) {
     if (!kwh12 || !therms12) return bad('no use in the months of ' + b.building);
     var usd12 = psMonthlyDollars(kwh12, therms12, rate);
     var bt = usd12.reduce(function (x, y) { return x + y; }, 0);
-    out.buildings.push({ building: b.building, label: u.label, useKwh12: u.kwh, useTherms12: u.therms, thermsFrom: u.thermsFrom || null, cost12: u.cost, rate: rate, annualKwh: b.kwh.likely, annualTherms: b.therms.likely, kwh12: kwh12, therms12: therms12, usd12: usd12, total: bt });
+    out.buildings.push({ building: b.building, label: u.label, useKwh12: u.kwh, useTherms12: u.therms, thermsFrom: u.thermsFrom || null, monthsFrom: u.monthsFrom || null, cost12: u.cost, rate: rate, annualKwh: b.kwh.likely, annualTherms: b.therms.likely, kwh12: kwh12, therms12: therms12, usd12: usd12, total: bt });
     total = add12(total, usd12);
     cost = add12(cost, u.cost);
   });

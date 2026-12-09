@@ -63,8 +63,10 @@ Object.assign(ctx, { udSelProjId: 1, _resolveCustomerId: () => 'c1', _escHtml: (
 const els = {};
 ctx.document = { getElementById: (id) => els[id] || (els[id] = { innerHTML: '', title: '', textContent: '' }) };
 const uSrc = 'app/utility-data.js';
-vm.runInContext(['getUDProj', 'getUDBldgs', 'isUnmatchedSentinelBldg', 'getIncludedBldgs', 'getBaselineEligibleBldgs', 'isBaselineExcluded', 'getProjectBaselineMeters', 'getProjectBaselineTotals', 'getBuildingAllBillsCost', 'getUDBldg', '_weatherZipFor', 'getWeatherForBuilding', 'projectAnnualUse', 'buildingAnnualUse', 'buildingMonthUse', '_udMonthComplete'].map((n) => fnSource(uSrc, n)).join('\n'), ctx);
-['lib/date-helpers.js:addMonth', 'computations/normalization.js:billMonth', 'computations/savings.js:presentedMonthRange'].forEach((spec) => vm.runInContext(fnSource(spec.split(':')[0], spec.split(':')[1]), ctx));
+vm.runInContext(['getUDProj', 'getUDBldgs', 'isUnmatchedSentinelBldg', 'getIncludedBldgs', 'getBaselineEligibleBldgs', 'isBaselineExcluded', 'getProjectBaselineMeters', 'getProjectBaselineTotals', 'getBuildingAllBillsCost', 'getUDBldg', '_weatherZipFor', 'getWeatherForBuilding', 'bldgsAnnualUse', 'projectAnnualUse', 'buildingAnnualUse', 'buildingMonthUse', '_udMonthComplete', '_udAnnualWindow', '_udComputeMonthUse'].map((n) => fnSource(uSrc, n)).join('\n'), ctx);
+['lib/date-helpers.js:addMonth', 'computations/normalization.js:billMonth', 'computations/savings.js:presentedMonthRange', 'lib/date-helpers.js:calDaysInMonth'].forEach((spec) => vm.runInContext(fnSource(spec.split(':')[0], spec.split(':')[1]), ctx));
+// buildingMonthUse reads getNormRows (the real computations/normalization.js, U5) and the helpers it needs
+vm.runInContext(['_parseISO', 'calcDays'].map((n) => fnSource(uSrc, n)).join(String.fromCharCode(10)), ctx);
 vm.runInContext(['isCalcCommodity', '_updateCompactHdrBaseline'].map((n) => fnSource('app/core.js', n)).join('\n'), ctx);
 const kb = (kwh) => kwh * 12 * 3.412; // kBtu of one meter, 12 bills
 const hdr = () => { vm.runInContext('_updateCompactHdrBaseline(1)', ctx); return { eui: (els['phc-eui-1'].innerHTML.match(/phc-val">([^<]+)</) || [])[1], est: /est\./.test(els['phc-eui-1'].innerHTML), title: els['phc-eui-1'].title }; };

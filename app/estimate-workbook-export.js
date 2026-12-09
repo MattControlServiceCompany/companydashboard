@@ -555,7 +555,7 @@
           put(inS, r, 3 + i, v, { fmt: N2 });
         });
         put(inS, r, 15, F('SUM(C' + r + ':N' + r + ')', sumA(it[2])), { fmt: N2 });
-        put(inS, r, 16, it[0] === 'therms' && b.thermsFrom ? 'Not a bill: ' + b.thermsFrom : 'Utility bills, ' + (b.label || 'newest 12 complete months'));
+        put(inS, r, 16, it[0] === 'therms' && b.thermsFrom ? 'Not a bill: ' + b.thermsFrom : 'Utility bills, ' + (b.label || 'newest 12 complete months') + (b.monthsFrom ? ' (' + b.monthsFrom + ')' : ''));
         rows[it[0]] = r++;
       });
       useRow[b.building] = rows;

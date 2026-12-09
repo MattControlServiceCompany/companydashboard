@@ -1366,7 +1366,7 @@ function svMonthlyFormulaHtml(T) {
   const useRows = [];
   T.buildings.forEach((b) => {
     const y = (a) => a.reduce((x, z) => x + z, 0);
-    useRows.push([_escHtml(b.building) + ': kWh used'].concat(b.useKwh12.map(n0), [n0(y(b.useKwh12)), '$' + b.rate.elec.toFixed(4) + ' per kWh']));
+    useRows.push([_escHtml(b.building) + ': kWh used' + (b.monthsFrom ? ' (' + _escHtml(b.monthsFrom) + ')' : '')].concat(b.useKwh12.map(n0), [n0(y(b.useKwh12)), '$' + b.rate.elec.toFixed(4) + ' per kWh']));
     useRows.push([_escHtml(b.building) + ': therms used' + (b.thermsFrom ? ' (' + _escHtml(b.thermsFrom) + ')' : '')].concat(b.useTherms12.map(n0), [n0(y(b.useTherms12)), '$' + (b.rate.gas || 0).toFixed(4) + ' per therm']));
     useRows.push([_escHtml(b.building) + ': utility cost, $'].concat(b.cost12.map(n0), [n0(y(b.cost12)), '']));
   });

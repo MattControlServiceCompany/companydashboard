@@ -958,29 +958,71 @@ function getUDMeter(pid, bid, mid) {
   return b ? b.meters.find((m) => m.id === mid) : null;
 }
 
-// buildingMonthUse(pid, bid) - THE one month rule of the building use readers: every Electric, Gas and Propane meter of the building summed by billMonth.
-// Returns null (no building) or { b, meters, byYM, commodities } where byYM is ym -> { kwh, therms, gal, cost, n: {commodity: bill count}, est, bills }.
+// buildingMonthUse(pid, bid) - THE one month-use owner: every Electric, Gas and Propane meter of the building, split over the calendar months by DAYS.
+// The split is getNormRows (computations/normalization.js, U5): a bill that spans several months (an annual bill) is shared over its months by days,
+// propane by normalizePropaneDeliveries. Rows with zeroFill are left out. No bill is put into one month by its date (the old billMonth sum put an
+// annual bill into ONE month; backlog b12d1e77). The cost of a month is the bill amount (totalCost, else TotalCurrentCharges, else
+// TotalAmountDue) shared by the same day shares: the cost basis of the old month sum is unchanged, so the gas and electric $/unit are unchanged.
+// Returns null (no building) or { b, meters, byYM, commodities } where byYM is ym -> { kwh, therms, gal, cost (bill amount by day shares; propane: the owner row cost),
+// elecCost, gasCost, n: {commodity: meter rows of the month}, est (rows with an estimated bill), bills (rows), partial, longBill (a bill of over 62 days reaches the month) }.
+// partial = true when an Electric or Gas row of the month covers less than 90% of the month (getNormRows `partial`: the current month, a gap):
+// _udMonthComplete treats such a month as not complete. Propane never sets it.
+// The result is kept per building (buildingMonthUse._cache) with a key made of every input of the calculation: the meters' ids, commodities, inclusive flags and
+// bills (the whole bill record). An edit to any bill, meter or flag changes the key, so the next call computes again; nothing is cleared by hand.
+// The calculation reads no weather (getNormRows gets null: weather only feeds the regression, never the use). Callers must not change the result.
 function buildingMonthUse(pid, bid) {
   const b = getUDBldg(pid, bid);
   if (!b) return null;
   const meters = (b.meters || []).filter((m) => m.commodity === 'Electric' || m.commodity === 'Gas' || m.commodity === 'Propane');
+  const key = JSON.stringify([b.sqft, meters.map((m) => [m.id, m.commodity, m.inclusive, m.bills || []])]);
+  const cacheKey = String(pid) + '|' + String(bid);
+  const cache = buildingMonthUse._cache || (buildingMonthUse._cache = new Map());
+  const hit = cache.get(cacheKey);
+  if (hit && hit.key === key && hit.b === b) return hit.value;
+  const value = _udComputeMonthUse(pid, b, meters);
+  cache.set(cacheKey, { key: key, b: b, value: value });
+  return value;
+}
+function _udComputeMonthUse(pid, b, meters) {
   const byYM = {};
   meters.forEach((m) => {
-    const mBills = m.bills || [];
-    mBills.forEach((bill) => {
-      const ym = billMonth(bill, mBills);
-      if (!ym) return;
-      const u = (byYM[ym] = byYM[ym] || { kwh: 0, therms: 0, gal: 0, cost: 0, elecCost: 0, gasCost: 0, n: {}, est: 0, bills: 0 });
-      if (m.commodity === 'Gas') u.therms += resolveGasUsageTherms(bill);
-      else if (m.commodity === 'Propane') u.gal += parseBillNumberOrZero(bill.gallonsDelivered) || parseBillNumberOrZero(bill.kwh) || parseBillNumberOrZero(bill.usage);
-      else u.kwh += parseBillNumberOrZero(bill.kwh) || parseBillNumberOrZero(bill.usage);
-      const billCost = parseBillNumberOrZero(bill.totalCost) || parseBillNumberOrZero(bill.TotalCurrentCharges) || parseBillNumberOrZero(bill.TotalAmountDue);
-      u.cost += billCost;
-      if (m.commodity === 'Electric') u.elecCost += billCost; // the electric and the gas dollars apart (the blended rate of a fuel = its cost / its use)
-      else if (m.commodity === 'Gas') u.gasCost += billCost;
+    const bills = (m.bills || []).filter((bill) => bill.start).slice().sort((a, c) => _parseISO(a.start) - _parseISO(c.start));
+    if (!bills.length) return;
+    const savedReg = m._reg;
+    const rows = getNormRows(m, bills, m.inclusive !== false, null, pid);
+    m._reg = savedReg; // getNormRows sets m._reg; it must not clobber the report's regression
+    // Cost of a month: the SAME bill amount the old month sum used (totalCost, else TotalCurrentCharges, else TotalAmountDue), shared over the calendar months
+    // of the bill by the SAME day shares getNormRows gives its usage (_nmMonthDays). Not row.cost (that is a Gas Charge for gas). Propane: the cost the
+    // owner normalizePropaneDeliveries splits with its gallons (row.cost).
+    const costByYm = {};
+    const longBillYm = {}; // months a bill of over 62 days (an annual bill) reaches
+    if (m.commodity !== 'Propane') {
+      bills.forEach((bill) => {
+        if (!bill.end) return;
+        const monthDays = _nmMonthDays(bill.start, bill.end);
+        if (!monthDays) return;
+        const amount = parseBillNumberOrZero(bill.totalCost) || parseBillNumberOrZero(bill.TotalCurrentCharges) || parseBillNumberOrZero(bill.TotalAmountDue);
+        const spanned = Object.values(monthDays).reduce((a, d) => a + d, 0) || 1;
+        if (spanned > 62) Object.keys(monthDays).forEach((ym) => (longBillYm[ym] = true));
+        Object.entries(monthDays).forEach(([ym, d]) => (costByYm[ym] = (costByYm[ym] || 0) + (amount * d) / spanned));
+      });
+    }
+    rows.forEach((r) => {
+      if (r.zeroFill) return;
+      const u = (byYM[r.ym] = byYM[r.ym] || { kwh: 0, therms: 0, gal: 0, cost: 0, elecCost: 0, gasCost: 0, n: {}, est: 0, bills: 0, partial: false });
+      const use = r.usage || 0;
+      const cost = m.commodity === 'Propane' ? r.cost || 0 : costByYm[r.ym] || 0;
+      if (m.commodity === 'Gas') u.therms += use;
+      else if (m.commodity === 'Propane') u.gal += use;
+      else u.kwh += use;
+      u.cost += cost;
+      if (m.commodity === 'Electric') u.elecCost += cost; // the electric and the gas dollars apart (the blended rate of a fuel = its cost / its use)
+      else if (m.commodity === 'Gas') u.gasCost += cost;
       u.n[m.commodity] = (u.n[m.commodity] || 0) + 1;
+      if (longBillYm[r.ym]) u.longBill = true;
       u.bills++;
-      if (bill.estimated) u.est++;
+      if (r.estimated) u.est++;
+      if (m.commodity !== 'Propane' && r.partial) u.partial = true;
     });
   });
   const commodities = [...new Set(meters.filter((m) => (m.bills || []).length).map((m) => m.commodity))];
@@ -1006,12 +1048,14 @@ function buildingUseByYear(pid, bid) {
   });
   return out;
 }
-// _udMonthComplete(byYM, ym, commodities): true when month ym has a bill of every metered fuel of the building (Electric, Gas). Propane is
+// _udMonthComplete(byYM, ym, commodities): true when month ym has a row of every metered fuel of the building (Electric, Gas; buildingMonthUse day split)
+// and no Electric or Gas row of it covers under 90% of the month (m.partial). Propane is
 // bought by delivery, not billed each month (2026-11-19: a school with 3 propane deliveries had no annual use at all), so it never makes a
 // month incomplete; its gallons are summed over the months of the window.
 function _udMonthComplete(byYM, ym, commodities) {
   const m = byYM[ym];
   if (!m) return false;
+  if (m.partial) return false; // an Electric or Gas row covers under 90% of the month (getNormRows partial)
   const monthly = commodities.filter((c) => c !== 'Propane');
   return monthly.every((c) => m.n[c]);
 }
@@ -1035,8 +1079,9 @@ function buildingAnnualMonths(pid, bid) {
   const w = mu ? _udAnnualWindow(mu) : null;
   const u = w ? buildingAnnualUse(pid, bid) : null;
   if (!u) return null;
-  const out = { label: u.label, kwh: new Array(12).fill(0), therms: new Array(12).fill(0), cost: new Array(12).fill(0) };
+  const out = { label: u.label, kwh: new Array(12).fill(0), therms: new Array(12).fill(0), cost: new Array(12).fill(0), monthsFrom: null };
   w.win.forEach((ym) => {
+    if (mu.byYM[ym].longBill) out.monthsFrom = 'annual bills split by days'; // a bill of over 62 days is shared over its months by days (getNormRows)
     const mo = Number(ym.slice(5, 7)) - 1;
     out.kwh[mo] = mu.byYM[ym].kwh;
     out.therms[mo] = mu.byYM[ym].therms;
@@ -1094,24 +1139,32 @@ function buildingAnnualUse(pid, bid) {
   };
 }
 
-// projectAnnualUse(pid) - the annual use of a project: buildingAnnualUse summed over the buildings of the Dashboard list
-// (getBaselineEligibleBldgs). A building with no complete 12-month window adds nothing. Returns null when no building has a window.
-// { cost, kBtu, sqft (floor area of the buildings that have a window), buildings (with a window), of (listed), eui (computePeriodEUI over the summed kBtu and area; null with no area) }.
-// The Dashboard project card (core.js _updateCompactHdrBaseline) reads it; it is the one project sum of the owner (Claude, 2026-12-08, D21).
-function projectAnnualUse(pid) {
-  const listed = getBaselineEligibleBldgs(pid);
-  const sum = { cost: 0, kBtu: 0, sqft: 0, buildings: 0, of: listed.length, eui: null };
-  listed.forEach((b) => {
+// bldgsAnnualUse(pid, bldgs) - buildingAnnualUse summed over the given buildings (the thin multi-building sum; every Energy Graphics, scorecard and project
+// reader of a building group uses it). A building with no complete 12-month window adds nothing. Returns null when no building has a window.
+// { kwh, therms (gas meters only), gal, cost, kBtu (the sum of the kBtu of buildingAnnualUse), sqft (floor area of the buildings that have a window), buildings (with a window),
+// of (given), eui (computePeriodEUI over the summed kBtu and area; null with no area), perBuilding: [{ b, use }] }.
+function bldgsAnnualUse(pid, bldgs) {
+  const sum = { kwh: 0, therms: 0, gal: 0, cost: 0, kBtu: 0, sqft: 0, buildings: 0, of: bldgs.length, eui: null, perBuilding: [] };
+  bldgs.forEach((b) => {
     const u = buildingAnnualUse(pid, b.id);
     if (!u) return;
+    sum.kwh += u.kwh;
+    sum.therms += u.therms || 0;
+    sum.gal += u.propaneGal || 0;
     sum.cost += u.cost;
     sum.kBtu += u.kBtu;
     sum.sqft += u.sqft;
     sum.buildings++;
+    sum.perBuilding.push({ b: b, use: u });
   });
   if (!sum.buildings) return null;
   sum.eui = sum.sqft > 0 ? computePeriodEUI(sum.kBtu, 12, sum.sqft) : null;
   return sum;
+}
+// projectAnnualUse(pid) - the annual use of a project: bldgsAnnualUse over the buildings of the Dashboard list (getBaselineEligibleBldgs).
+// The Dashboard project card (core.js _updateCompactHdrBaseline) reads it; it is the one project sum of the owner (Claude, 2026-12-08, D21).
+function projectAnnualUse(pid) {
+  return bldgsAnnualUse(pid, getBaselineEligibleBldgs(pid));
 }
 
 // BLOCKER 1 fix: one helper, zero raw meter.baselineInclude reads left in the codebase

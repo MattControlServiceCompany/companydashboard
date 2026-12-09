@@ -137,28 +137,11 @@ function _pvRenderMeterPerf(m, bills, incl, projId, bldgId) {
 function _pvRenderBldgPerf(b, projId) {
   if (!b) return '';
   var MN = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
-  var baselineByCalMo = {};
-  (b.meters || []).forEach(function (m) {
-    var bl = m.baseline;
-    if (!bl || !(bl.months || []).length) return;
-    var bills = (m.bills || []).slice().sort(function (a, c) {
-      return _parseISO(a.start) - _parseISO(c.start);
-    });
-    var incl = m.inclusive !== false;
-    var weatherByYm =
-      typeof getWeatherForBuilding === 'function' ? getWeatherForBuilding(projId, b.id).byYm || null : null;
-    var allRows = bills.length ? getNormRows(m, bills, incl, weatherByYm, projId) : [];
-    allRows
-      .filter(function (r) {
-        return bl.months.includes(r.ym);
-      })
-      .forEach(function (r) {
-        var mo = parseInt(r.ym.split('-')[1]) - 1;
-        baselineByCalMo[mo] = (baselineByCalMo[mo] || 0) + r.cost;
-      });
-  });
+  // Baseline cost per calendar month: aggBaseMoMapForBldgs (utility-data.js), the same owner call as the Project Performance table
+  // (getMeterBaselineMonths, computations/normalization.js). The building tables add up to the project table.
+  var moBaseMap = aggBaseMoMapForBldgs([b], getProjectCostBasis(projId), projId);
   var moBase = [];
-  for (var i = 0; i < 12; i++) moBase.push(baselineByCalMo[i] || 0);
+  for (var i = 0; i < 12; i++) moBase.push(moBaseMap[i] || 0);
   var annBase = moBase.reduce(function (s, v) {
     return s + v;
   }, 0);
@@ -1088,16 +1071,17 @@ function egfxRefresh(projId) {
   }
   allYms.sort((a, b) => a.y * 12 + a.mi - (b.y * 12 + b.mi));
 
-  // Rolling 12-month EUI: last 12 complete months with actual data
-  const r12 = allYms.slice(-12);
-  let r12Kbtu = 0,
-    r12Cost = 0;
-  r12.forEach((m) => {
-    r12Kbtu += computeKBtu(m.kwh, m.gas, m.propane || 0);
-    r12Cost += m.cost;
-  });
-  const r12Eui = sqft > 0 && r12.length > 0 ? computePeriodEUI(r12Kbtu, r12.length, sqft) : 0;
-  const r12Label = r12.length + ' months';
+  // Rolling 12-month EUI: the newest 12 complete bill months of each building, bldgsAnnualUse (app/utility-data.js, the sum of buildingAnnualUse, the one reader
+  // of a building's 12-month use; the building scorecard EUI and the Benchmarking table read the same owner). A bill that spans several months is split by days (getNormRows).
+  // Only buildings with a floor area and a complete 12-month window count; the area is the area of those buildings.
+  const r12Use = bldgsAnnualUse(projId, bldgs.filter((b) => parseInt(b.sqft || 0) > 0));
+  const r12Eui = r12Use && r12Use.eui > 0 ? r12Use.eui : 0;
+  const r12Label = '12 months';
+  // Every month of every counted window, as { y, mi } (for the baseline-period note)
+  const r12Yms = [];
+  (r12Use ? r12Use.perBuilding : []).forEach((pb) =>
+    presentedMonthRange(pb.use.startMonth, pb.use.endMonth).forEach((ym) => r12Yms.push({ y: parseInt(ym.slice(0, 4)), mi: parseInt(ym.slice(5, 7)) - 1 })),
+  );
 
   // Quarterly EUI: most recent complete quarter (3 consecutive months)
   let qEui = 0,
@@ -1164,24 +1148,14 @@ function egfxRefresh(projId) {
   if (curSubEl) curSubEl.textContent = r12Eui > 0 ? 'kBtu/ft² · ' + r12Label : 'kBtu/ft²';
 
   // Compute source EUI and estimated ENERGY STAR score from rolling 12-month data
-  // r12 entries have raw site units: kwh (kWh), gas (therms), propane (gallons)
+  // r12Use holds raw site units: kwh (kWh), therms (gas), gal (propane gallons), the use of the 12 months
   const estarScoreEl = document.getElementById(`egfx-estarScore-${projId}`);
   const estarScoreSubEl = document.getElementById(`egfx-estarScoreSub-${projId}`);
-  if (estarScoreEl && r12.length > 0 && sqft > 0) {
-    // Sum raw site fuel for the rolling 12 months
-    let r12Kwh = 0,
-      r12Gas = 0,
-      r12Prop = 0;
-    r12.forEach((m) => {
-      r12Kwh += m.kwh || 0;
-      r12Gas += m.gas || 0;
-      r12Prop += m.propane || 0;
-    });
-    // Annualize (same pattern as r12Eui): scale to 12 months
-    const annFactor = 12 / r12.length;
-    const annKwh = r12Kwh * annFactor;
-    const annGas = r12Gas * annFactor;
-    const annProp = r12Prop * annFactor;
+  if (estarScoreEl && r12Use && r12Use.sqft > 0) {
+    // The 12 months are already a year: no annualizing
+    const annKwh = r12Use.kwh;
+    const annGas = r12Use.therms;
+    const annProp = r12Use.gal;
     // computeSourceEUI lives in computations/eui.js (loaded before this file)
     const srcEui = typeof computeSourceEUI === 'function' ? computeSourceEUI(annKwh, annGas, annProp, sqft) : 0;
     const score = srcEui > 0 && typeof estimateEnergyStarScore === 'function' ? estimateEnergyStarScore(srcEui) : 0;
@@ -1323,7 +1297,7 @@ function egfxRefresh(projId) {
     } else {
       projSavEl.textContent = '—';
       projSavEl.style.fontSize = '14px';
-      if (projSavSubEl) projSavSubEl.textContent = 'set savings % in Building Savings Projection';
+      if (projSavSubEl) projSavSubEl.textContent = 'add measures in Energy Savings Measures';
     }
   }
 
@@ -1528,7 +1502,7 @@ function egfxRefresh(projId) {
     const _blNote = ' <span style="color:var(--text3)" title="These months are baseline months, so there is no change to show">baseline period</span>';
     const _isBlYm = (m) => blYmAll.has(m.y + '-' + String(m.mi + 1).padStart(2, '0'));
     const moInBl = blEui > 0 && !!latestMo && _isBlYm(latestMo);
-    const r12InBl = blEui > 0 && r12.length > 0 && r12.every(_isBlYm);
+    const r12InBl = blEui > 0 && r12Yms.length > 0 && r12Yms.every(_isBlYm);
     if (moEui > 0)
       items.push(
         '<span style="font-family:var(--mono);color:var(--text)"><strong>Monthly:</strong> ' +
@@ -1549,7 +1523,7 @@ function egfxRefresh(projId) {
           qLabel +
           ')</span></span>',
       );
-    if (r12Eui > 0 && r12.length >= 12)
+    if (r12Eui > 0)
       items.push(
         '<span style="font-family:var(--mono);color:var(--text)"><strong>12-Month:</strong> ' +
           r12Eui.toFixed(1) +
@@ -1558,16 +1532,6 @@ function egfxRefresh(projId) {
           ' <span style="color:var(--text3)">(' +
           r12Label +
           ')</span></span>',
-      );
-    else if (r12Eui > 0)
-      items.push(
-        '<span style="font-family:var(--mono);color:var(--text)"><strong>12-Month:</strong> ' +
-          r12Eui.toFixed(1) +
-          '* kBtu/ft²' +
-          (r12InBl ? _blNote : _euiDelta(r12Eui, blEui)) +
-          ' <span style="color:var(--text3)">(' +
-          r12Label +
-          ', annualized)</span></span>',
       );
     euiDetailEl.innerHTML = items.join('<span style="color:var(--text3)">|</span>');
   }
@@ -1586,63 +1550,22 @@ function egfxRefresh(projId) {
     return;
   }
 
-  // Per-building rolling 12-month EUI (used by benchmark chart + table)
+  // Per-building rolling 12-month EUI (used by benchmark chart + table): buildingAnnualUse (app/utility-data.js), the same reader as the building
+  // scorecard EUI (app/scorecard.js) and the 12-month EUI card. A building with no complete 12-month window has no row.
   const _bldgR12 = {};
   bldgs.forEach((b) => {
     const bSqft = parseInt(b.sqft || 0);
     if (bSqft <= 0) return;
-    const byrs = bldgYearData[b.name];
-    if (!byrs) return;
-    // Build per-building baseline reference for each calendar month
-    const bBlKbtu = new Array(12).fill(0);
-    const bBlCount = new Array(12).fill(0);
-    const maxBlYr = Math.max(...blYears);
-    for (const blY of blYears) {
-      const bd = byrs[blY];
-      if (!bd) continue;
-      for (let mi = 0; mi < 12; mi++) {
-        if (bd.kwh[mi] > 0 || bd.gas[mi] > 0 || bd.propane[mi] > 0) {
-          bBlKbtu[mi] += computeKBtu(bd.kwh[mi], bd.gas[mi], bd.propane[mi]);
-          bBlCount[mi]++;
-        }
-      }
-    }
-    const bBlAvg = bBlKbtu.map((v, mi) => (bBlCount[mi] > 0 ? v / bBlCount[mi] : 0));
-    const bYms = [];
-    for (const y of sortedYears) {
-      const bd = byrs[y];
-      if (!bd) continue;
-      for (let mi = 0; mi < 12; mi++) {
-        if (bd.kwh[mi] > 0 || bd.gas[mi] > 0 || bd.propane[mi] > 0) {
-          const moKbtu = computeKBtu(bd.kwh[mi], bd.gas[mi], bd.propane[mi]);
-          if (bBlAvg[mi] > 0 && moKbtu < bBlAvg[mi] * 0.25) continue;
-          bYms.push({ kwh: bd.kwh[mi], gas: bd.gas[mi], propane: bd.propane[mi], cost: bd.cost[mi] });
-        }
-      }
-    }
-    const last12 = bYms.slice(-12);
-    if (last12.length === 0) return;
-    let kbtu = 0,
-      cost = 0,
-      sumKwh = 0,
-      sumGas = 0,
-      sumPropane = 0;
-    last12.forEach((m) => {
-      kbtu += computeKBtu(m.kwh, m.gas, m.propane || 0);
-      cost += m.cost;
-      sumKwh += m.kwh || 0;
-      sumGas += m.gas || 0;
-      sumPropane += m.propane || 0;
-    });
-    const annF12 = 12 / last12.length;
+    const bUse = buildingAnnualUse(projId, b.id);
+    if (!bUse) return;
     _bldgR12[b.name] = {
-      eui: ((kbtu / last12.length) * 12) / bSqft,
-      costSqft: ((cost / last12.length) * 12) / bSqft,
-      months: last12.length,
-      // Annualized site fuel totals (for source EUI / ENERGY STAR score)
-      kwh: sumKwh * annF12,
-      gas: sumGas * annF12,
-      propane: sumPropane * annF12,
+      eui: bUse.eui,
+      costSqft: bUse.costPerSqft,
+      months: bUse.months,
+      // Fuel totals of the 12 months (for source EUI / ENERGY STAR score)
+      kwh: bUse.kwh,
+      gas: bUse.therms || 0,
+      propane: bUse.propaneGal,
     };
   });
 

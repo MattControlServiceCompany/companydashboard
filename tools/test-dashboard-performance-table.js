@@ -140,7 +140,7 @@ const srv = http.createServer((q, r) => {
     // Alpha window = 2025-10 .. 2026-09 (12 months, 10000 kWh each) = 120000 kWh x 3.412 kBtu over 10000 sf
     const expEui = (120000 * 3.412) / 10000;
     check(a && Math.abs(Number(a[iCE].t) - expEui) < 0.06, 'C Alpha Current Site EUI = ' + expEui.toFixed(1) + ' (got ' + (a && a[iCE].t) + ')');
-    check(a && a[iCE].title === 'Trailing 12 months: Oct 2025 – Sep 2026', 'C Alpha tooltip names the months (got "' + (a && a[iCE].title) + '")');
+    check(a && a[iCE].title === 'Newest 12 complete bill months: Oct 2025 to Sep 2026', 'C Alpha tooltip names the months (got "' + (a && a[iCE].title) + '")');
     check(b && b[iCE].t === '—', 'C Beta with 8 bill months shows "—" (got ' + (b && b[iCE].t) + ')');
     // F: period Jan 26 - Sep 26 (earliest 2026-01, latest 2026-09). Baseline cost of calendar month k = 1000 + 10 (k-1) for Alpha.
     const iBl = col('Baseline cost (Jan–Sep)'), iCu = col('Current cost, same months'), iSv = col('Actual $'), iPc = col('Savings % of baseline');

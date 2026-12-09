@@ -2173,10 +2173,6 @@ function initDashboardTab(projId) {
   // The table lists every building the project holds (an excluded one reads "Not in scope") but never the
   // Unmatched Bills bucket (isUnmatchedSentinelBldg, app/utility-data.js: the same test getIncludedBldgs uses).
   const _tblBldgs = bldgs.filter((b) => !isUnmatchedSentinelBldg(b));
-  const _ymAdd = (ym, n) => {
-    const t = Number(ym.slice(0, 4)) * 12 + Number(ym.slice(5, 7)) - 1 + n;
-    return Math.floor(t / 12) + '-' + String((t % 12) + 1).padStart(2, '0');
-  };
   const _MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
   const _ymShort = (ym) => _MON[Number(ym.slice(5, 7)) - 1] + ' ' + ym.slice(2, 4); // 'Jan 26'
   const _ymLong = (ym) => _MON[Number(ym.slice(5, 7)) - 1] + ' ' + ym.slice(0, 4); // 'Jan 2026'
@@ -2211,17 +2207,6 @@ function initDashboardTab(projId) {
       else if (m.commodity === 'Electric') blKwh += tot.kwh;
       return true;
     };
-    const bldgUseByYM = {}; // { 'YYYY-MM': { kwh, therms, gal } } billed use by bill month, for Current Site EUI
-    const addUse = (m, mBills) =>
-      mBills.forEach((bill) => {
-        const ym = billMonth(bill, mBills);
-        if (!ym) return;
-        const u = (bldgUseByYM[ym] = bldgUseByYM[ym] || { kwh: 0, therms: 0, gal: 0 });
-        if (m.commodity === 'Gas') u.therms += resolveGasUsageTherms(bill);
-        else if (m.commodity === 'Propane')
-          u.gal += parseBillNumberOrZero(bill.gallonsDelivered) || parseBillNumberOrZero(bill.kwh) || parseBillNumberOrZero(bill.usage) || 0;
-        else u.kwh += parseBillNumberOrZero(bill.kwh) || parseBillNumberOrZero(bill.usage) || 0;
-      });
     let meterIncl = 0,
       meterExcl = 0,
       meterTotal = meters.length;
@@ -2281,8 +2266,6 @@ function initDashboardTab(projId) {
           if (v !== 0 && (latestSavYM === null || ym > latestSavYM)) latestSavYM = ym;
           if (v !== 0 && (earliestSavYM === null || ym < earliestSavYM)) earliestSavYM = ym;
         });
-        // Usage for Current Site EUI: every billed month by bill month (trailing 12 below)
-        addUse(m, bills);
       });
       // Building total and the newest year's quarters: a period presented to the client uses the
       // presented figures (one keeper, computations/savings.js).
@@ -2304,9 +2287,6 @@ function initDashboardTab(projId) {
           const lastEnd = bills[bills.length - 1].end;
           if (lastEnd && (!latestBillEnd || lastEnd > latestBillEnd)) latestBillEnd = lastEnd;
         }
-        // Usage for Current Site EUI: every billed month by bill month (same helper as the normalized path;
-        // resolveGasUsageTherms is the one gas-usage fallback chain).
-        addUse(m, bills);
         // Baseline period label — use baseline months, not raw bill dates
         const bl = m.baseline;
         if (bl && bl.months && bl.months.length && !blPeriod) {
@@ -2365,27 +2345,11 @@ function initDashboardTab(projId) {
     const blEuiTip = _blSorted.length
       ? 'Baseline months: ' + _ymLong(_blSorted[0]) + ' – ' + _ymLong(_blSorted[_blSorted.length - 1]) + ' (' + _blSorted.length + ' months), per year'
       : 'No baseline months';
-    // Current Site EUI (Matt 2026-11-11): the trailing 12 complete bill months ending at the building's newest bill
-    // month (ENERGY STAR practice), annualized by the one period-EUI function. "—" when a month of the window has no bill.
-    const _useYMs = Object.keys(bldgUseByYM).sort();
-    let curEUI = 0,
-      curEuiTip = 'Needs 12 bill months; ' + _useYMs.length + ' so far';
-    if (_useYMs.length) {
-      const _endYM = _useYMs[_useYMs.length - 1];
-      const _win = presentedMonthRange(_ymAdd(_endYM, -11), _endYM);
-      if (_win.every((ym) => bldgUseByYM[ym])) {
-        const _sum = _win.reduce(
-          (a, ym) => ({
-            kwh: a.kwh + bldgUseByYM[ym].kwh,
-            therms: a.therms + bldgUseByYM[ym].therms,
-            gal: a.gal + bldgUseByYM[ym].gal,
-          }),
-          { kwh: 0, therms: 0, gal: 0 },
-        );
-        curEUI = computePeriodEUI(computeKBtu(_sum.kwh, _sum.therms, _sum.gal), 12, sqft);
-        curEuiTip = 'Trailing 12 months: ' + _ymLong(_win[0]) + ' – ' + _ymLong(_endYM);
-      }
-    }
+    // Current Site EUI: buildingAnnualUse (app/utility-data.js), the one reader of the newest 12 complete bill months of a building; the scorecard and
+    // the Energy Graphics cards read the same owner. A bill that spans several months is split by days (getNormRows). "—" with no complete 12 months.
+    const _annualUse = buildingAnnualUse(projId, b.id);
+    const curEUI = _annualUse && _annualUse.eui != null ? _annualUse.eui : 0;
+    const curEuiTip = _annualUse && _annualUse.eui != null ? 'Newest 12 complete bill months: ' + _annualUse.label : 'Needs 12 complete bill months and a floor area';
     // 'Not in scope' / 'No Data' only; a building with figures gets its words from dashProjectionStatus once the period is known (below).
     const status = meterTotal > 0 && meterExcl === meterTotal ? 'Not in scope' : 'No Data'; // every meter in scope.meterExcludeIds
     const statusColor = 'var(--text3)';

@@ -70,7 +70,23 @@ const ok = (c, m) => {
       out.missing = buildingAnnualUse('p', 'nope');
       out.LAG = buildingAnnualUse('p', 'LAG');
       out.PRO = buildingAnnualUse('p', 'PRO');
+      // 2026-12-09 (b12d1e77): ONE annual bill per year. The day split gives every month its share; the old billMonth sum put the whole bill into ONE month.
+      add('ANN', 10000, [E([{ start: '2024-01-01', end: '2024-12-31', kwh: 36600, totalCost: 3660 }, { start: '2025-01-01', end: '2025-12-31', kwh: 36500, totalCost: 3650 }])]);
+      out.ANN = buildingAnnualUse('p', 'ANN');
+      out.annMonths = buildingAnnualMonths('p', 'ANN');
+      out.byANN = buildingUseByYear('p', 'ANN');
+      // 2026-12-09 (b12d1e77): the month use is kept per building; an edit to a bill shows at once, and the same data gives the same object (a hit)
+      out.monthsFromA = buildingAnnualMonths('p', 'A').monthsFrom;
+      out.annAgain = buildingMonthUse('p', 'ANN') === buildingMonthUse('p', 'ANN');
+      bldgs.ANN.meters[0].bills[1].kwh = 73000;
+      bldgs.ANN.meters[0].bills[1].totalCost = 7300;
+      out.annEdited = buildingAnnualUse('p', 'ANN');
+      bldgs.ANN.meters[0].bills[1].kwh = 36500;
+      bldgs.ANN.meters[0].bills[1].totalCost = 3650;
+      out.annRestored = buildingAnnualUse('p', 'ANN');
       out.byPRO = buildingUseByYear('p', 'PRO');
+      // the owner value of the propane window: normalizePropaneDeliveries (computations/normalization.js), the rows of 2025-01 to 2025-12 (a delivery is the use of the months before it; zeroFill rows are not use)
+      out.proOwnGal = normalizePropaneDeliveries(bldgs.PRO.meters[1].bills, null).filter((x) => !x.zeroFill && x.month >= '2025-01' && x.month <= '2025-12').reduce((a, x) => a + x.gallons, 0);
       out.sum12 = mk('2025-01', '2025-12').reduce((s, ym, i) => s + 1000 + i, 0);
       // buildingUseByYear: H has 2022 (complete), 2023 (gas lacks March: partial, left out), 2024 (complete), 2025 (Jan to Oct only: partial)
       add('H', 9000, [E(eBills('2022-01', '2022-12').concat(eBills('2023-01', '2023-12'), eBills('2024-01', '2024-12'), eBills('2025-01', '2025-10'))), G(gBills('2022-01', '2022-12').concat(gBills('2023-01', '2023-02'), gBills('2023-04', '2023-12'), gBills('2024-01', '2024-12'), gBills('2025-01', '2025-10')))]);
@@ -104,11 +120,17 @@ const ok = (c, m) => {
     ok(r.E === null, 'a gas meter with a missing month in the window: null');
     ok(r.F && r.F.eui === null && r.F.costPerSqft === null && r.F.kwh > 0, 'no floor area: EUI and cost per ft2 null, use still returned');
     ok(r.G === null, 'no meters: null');
+    ok(r.ANN && r.ANN.label === '2025' && r.ANN.months === 12 && Math.abs(r.ANN.kwh - 36500) < 1e-6 && Math.abs(r.ANN.cost - 3650) < 1e-6, 'one annual bill per year: the 12 months of the newest annual bill are complete (2025, 36500 kWh, $3650): ' + JSON.stringify(r.ANN && [r.ANN.label, r.ANN.kwh, r.ANN.cost]));
+    ok(r.annMonths && Math.abs(r.annMonths.kwh[0] - 36500 * 31 / 365) < 1e-6 && Math.abs(r.annMonths.kwh[1] - 36500 * 28 / 365) < 1e-6 && Math.abs(r.annMonths.kwh.reduce((a, v) => a + v, 0) - 36500) < 1e-6, 'one annual bill per year: each month holds its days share (Jan 31/365, Feb 28/365), the 12 months add up to the bill');
+    ok(r.byANN.length === 2 && Math.abs(r.byANN[0].kwh - 36600) < 1e-6 && Math.abs(r.byANN[1].kwh - 36500) < 1e-6, 'one annual bill per year: by year both years are complete with the bill use: ' + JSON.stringify(r.byANN.map((y) => [y.year, y.kwh])));
+    ok(r.annMonths && r.annMonths.monthsFrom === 'annual bills split by days' && r.monthsFromA === null, 'the months of annual bills carry the note "annual bills split by days"; monthly bills carry none');
+    ok(r.annAgain === true, 'the month use of a building is kept: the same data gives the same result object');
+    ok(r.annEdited && Math.abs(r.annEdited.kwh - 73000) < 1e-6 && Math.abs(r.annEdited.cost - 7300) < 1e-6 && r.annRestored && Math.abs(r.annRestored.kwh - 36500) < 1e-6, 'an edit to a bill shows at once (73000 kWh, $7300), and the edit back restores 36500 kWh: ' + JSON.stringify([r.annEdited && r.annEdited.kwh, r.annRestored && r.annRestored.kwh]));
     ok(r.missing === null, 'unknown building: null');
     ok(r.LAG && r.LAG.startMonth === '2025-01' && r.LAG.endMonth === '2025-12' && r.LAG.kwh === r.sum12, 'gas one month behind electric: the window ends at the newest month with both (Jan to Dec 2025), not null: ' + JSON.stringify(r.LAG && [r.LAG.startMonth, r.LAG.endMonth, r.LAG.kwh]));
-    // 400 + 250 gallons delivered in Jan to Dec 2025 (the Nov 2024 delivery is outside); electric 12 months
-    ok(r.PRO && r.PRO.endMonth === '2025-12' && r.PRO.propaneGal === 650 && r.PRO.kwh === r.sum12, 'propane by delivery: the year is complete and the gallons in the window are summed (650): ' + JSON.stringify(r.PRO && [r.PRO.endMonth, r.PRO.propaneGal]));
-    ok(r.byPRO.length === 1 && r.byPRO[0].year === 2025 && r.byPRO[0].gal === 650, 'by year: propane deliveries do not make a year partial');
+    // propane gallons = the use of the months of the window by the owner split (normalizePropaneDeliveries): a delivery is the use of the months before it, so the Nov 2024 delivery has use in the window and the Oct 2025 delivery has use before it; electric 12 months
+    ok(r.PRO && r.PRO.endMonth === '2025-12' && r.PRO.propaneGal > 0 && Math.abs(r.PRO.propaneGal - r.proOwnGal) < 1e-6 && r.PRO.kwh === r.sum12, 'propane by delivery: the year is complete and the gallons in the window are the owner split of the deliveries (' + r.proOwnGal.toFixed(2) + '): ' + JSON.stringify(r.PRO && [r.PRO.endMonth, r.PRO.propaneGal]));
+    ok(r.byPRO.length === 1 && r.byPRO[0].year === 2025 && Math.abs(r.byPRO[0].gal - r.proOwnGal) < 1e-6, 'by year: propane deliveries do not make a year partial');
     ok(r.AExcl && JSON.stringify(r.AExcl) === JSON.stringify(r.A), 'meters excluded from the baseline are still counted');
     ok(r.byH.length === 2 && r.byH[0].year === 2022 && r.byH[1].year === 2024, 'by year: only the complete years, oldest first: ' + JSON.stringify(r.byH.map((y) => y.year)));
     ok(r.byH[0].kwh === Array.from({ length: 12 }, (_, i) => 1000 + i).reduce((a, b) => a + b, 0) && r.byH[0].therms === Array.from({ length: 12 }, (_, i) => 50 + i).reduce((a, b) => a + b, 0) && r.byH[0].hasGas === true, 'by year: kWh and therms are the sums of the 12 months: ' + JSON.stringify(r.byH[0]));
