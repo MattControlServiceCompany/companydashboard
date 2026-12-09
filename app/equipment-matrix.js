@@ -8169,6 +8169,19 @@ function _emAttachNavDelegatedListeners() {
     if (td) _emCellTextAtFocus.set(td, td.textContent);
   });
 
+  // An empty Edit Mode cell shows the placeholder '--' as its text. A click or Tab into it selects that placeholder, so the first typed
+  // character replaces it. Without this the saved edit was '--' plus the typed text (backlog 191c5db9, S9 test).
+  function selectEmptyPlaceholder(t) {
+    var cell = t && t.closest ? t.closest('td[data-em-ek].em-cell-empty') : null;
+    if (cell && cell.textContent.trim() === '--' && window.getSelection) window.getSelection().selectAllChildren(cell);
+  }
+  document.addEventListener('focusin', function (e) {
+    selectEmptyPlaceholder(e.target);
+  });
+  document.addEventListener('click', function (e) {
+    selectEmptyPlaceholder(e.target);
+  });
+
   document.addEventListener('focusout', function (e) {
     var td = e.target && e.target.closest ? e.target.closest('td[data-em-ek]') : null;
     var tr = td ? td.parentNode : null;
@@ -8470,7 +8483,7 @@ function emRenderTable(data, filters) {
       '<span style="cursor:pointer;" onclick="emHandleSort(' +
       ci +
       ')">' +
-      d.label +
+      _escHtml(d.label) +
       sortInd +
       '</span>' +
       (d.colFilter
@@ -10524,7 +10537,7 @@ function emRenderAuditTable(data, filters) {
       '<span style="cursor:pointer;" onclick="emHandleSort(' +
       ci +
       ')">' +
-      d.label +
+      _escHtml(d.label) +
       sortInd +
       '</span>' +
       '<div class="em-col-resize-handle" data-ci="' +
@@ -12091,7 +12104,7 @@ function emFormatCell(val, def, row) {
       }
     }
   }
-  return s;
+  return _escHtml(s); // a typed edit or an imported value is text, never markup
 }
 
 /**
@@ -12217,7 +12230,7 @@ function emHandleExportCSV() {
   var data = emLoadMatrix(pid);
   var rows = data.rows || [];
   emPrepareRowCalc(pid, rows);
-  var defs = emGetColDefs();
+  var defs = emGetColDefs(pid); // with the project's own custom columns, as the table shows them
   var headers = defs
     .map(function (d) {
       return csvCell(d.label);
@@ -12226,8 +12239,8 @@ function emHandleExportCSV() {
   var lines = [headers];
   for (var i = 0; i < rows.length; i++) {
     var row = rows[i];
-    var cells = defs.map(function (def, ci) {
-      return csvCell(emGetCellVal(row, ci, data.edits));
+    var cells = defs.map(function (def) {
+      return csvCell(emGetCellValByDef(row, def, data.edits));
     });
     lines.push(cells.join(','));
   }
@@ -13464,7 +13477,7 @@ function emHandleImport(pid) {
 function emCopyFromProject(targetProjId) {
   var projects = sget('en_projects') || [];
   var otherProjects = projects.filter(function (p) {
-    return p.id !== targetProjId;
+    return String(p.id) !== String(targetProjId);
   });
   if (!otherProjects.length) {
     alert('No other projects available to copy from.');
@@ -13497,6 +13510,15 @@ function emCopyFromProject(targetProjId) {
   for (var j = 0; j < clonedRows.length; j++) {
     targetData.rows.push(clonedRows[j]);
   }
+  // The building list drives the Building filter and the Create Buildings step: add the copied rows' buildings to it.
+  var targetBuildings = targetData.buildings || [];
+  for (var k = 0; k < clonedRows.length; k++) {
+    if (clonedRows[k].building && targetBuildings.indexOf(clonedRows[k].building) === -1) targetBuildings.push(clonedRows[k].building);
+  }
+  targetBuildings.sort(function (a, b) {
+    return (a || '').toLowerCase() < (b || '').toLowerCase() ? -1 : 1;
+  });
+  targetData.buildings = targetBuildings;
   emSaveMatrix(targetProjId, targetData).catch(() => {});
   var container = document.getElementById('em-proj-wrap');
   if (container) emRenderMatrix(container, targetData, targetProjId);
@@ -26471,7 +26493,7 @@ function emOpenCreateBldgsModal(pid) {
   var existingBldgs = [];
   if (typeof getCustomerBuildings === 'function') {
     var _emProj = (typeof projects !== 'undefined' ? projects : sget('en_projects', [])).find(function (p) {
-      return p.id === pid;
+      return String(p.id) === String(pid);
     });
     var _emCustomerId = _emProj ? _emProj.customerId || 'cust_' + _emProj.id : null;
     existingBldgs = _emCustomerId ? getCustomerBuildings(_emCustomerId) || [] : [];
@@ -26694,7 +26716,7 @@ function emExecuteCreateBuildings() {
     return;
   }
   var _emcProj = (typeof projects !== 'undefined' ? projects : sget('en_projects', [])).find(function (p) {
-    return p.id === pid;
+    return String(p.id) === String(pid);
   });
   if (!_emcProj) return;
   var _emcCustomerId = _emcProj.customerId || 'cust_' + _emcProj.id;
