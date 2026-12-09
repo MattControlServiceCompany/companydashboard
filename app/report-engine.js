@@ -15973,6 +15973,9 @@ function addNotif(n) {
   notifications.unshift({ id: Date.now(), time: new Date().toISOString(), ...n });
   saveNotifs();
   refreshNotifUI();
+  // The panel may be open when a notice arrives: draw the list again so the new notice shows at once (S14 test, backlog 191c5db9).
+  const panel = document.getElementById('notifPanel');
+  if (panel && panel.style.display === 'block') renderNotifList();
 }
 // THE function that finds a notification's link target. null = there is no place to go, so no notification.
 function notifTargetForMeter(projId, bldgId, meterId, start) {
