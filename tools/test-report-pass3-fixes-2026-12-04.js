@@ -88,15 +88,15 @@ const ok = (c, m) => {
     });
 
     // 1
-    ok(/^The 5 terminal unit programs read have /.test(r.tsSome) && /The audit did not read the other 15 programs. The audit recommends /.test(r.tsSomeT.impact), 'terminal standard: 5 of 20 read -> headline says 5 read, Impact says 15 not read: ' + r.tsSome + ' // ' + r.tsSomeT.impact);
+    ok(/^The 5 terminal unit programs read have /.test(r.tsSome) && /The audit did not read the other 15 programs\./.test(r.tsSomeT.impact) && !/recommend/.test(r.tsSomeT.impact), 'terminal standard: 5 of 20 read -> headline says 5 read, Impact says 15 not read: ' + r.tsSome + ' // ' + r.tsSomeT.impact);
     ok(/^The terminal unit programs have /.test(r.tsAll) && !/did not read/.test(r.tsAllT.impact), 'terminal standard: all read -> no not-read sentence: ' + r.tsAll);
-    ok(/^The terminal unit program read has /.test(r.tsOne) && /other 3 programs\. The audit recommends /.test(r.tsOneT.impact), 'terminal standard: 1 of 4 read -> singular: ' + r.tsOne);
+    ok(/^The terminal unit program read has /.test(r.tsOne) && /other 3 programs\./.test(r.tsOneT.impact) && !/recommend/.test(r.tsOneT.impact), 'terminal standard: 1 of 4 read -> singular: ' + r.tsOne);
     // 2
     ok(r.sched && r.sched.units === 1 && r.sched.total === 1 && r.sched.headline.indexOf('The scheduled heating and cooling unit runs around the clock.') === 0 && /EF-1 also runs around the clock\.$/.test(r.sched.headline) && r.sched.affected.join() === 'AHU-1,EF-1', 'schedules: the exhaust fan is not in the heating and cooling count (1 of 1) but has its own sentence and stays an affected unit: ' + JSON.stringify(r.sched));
     // 3
     ok(r.doasValves.length === 0, 'DOAS with DX points: no coil valve priced: ' + JSON.stringify(r.doasValves));
     // 4
-    ok(r.efSecond.enable && r.efSecond.current && !r.efSecond.status && !r.efSecond.failureAlarm && !r.efSecond.runtimeAlarm, 'EF-2: points named Exhaust Fan 1 are not its status or alarms: ' + JSON.stringify(r.efSecond));
+    ok(r.efSecond.enable && r.efSecond.current && r.efSecond.status && r.efSecond.failureAlarm && r.efSecond.runtimeAlarm, 'EF-2 (JOCO fix A3, 2026-12-09): in a program that holds one fan, the points named Exhaust Fan 1 belong to that fan: ' + JSON.stringify(r.efSecond));
     ok(r.efFirst.status && r.efFirst.current, 'EF-1: its own points count: ' + JSON.stringify(r.efFirst));
     ok(r.efNoNumber.status, 'a fan with no number in its name keeps every point: ' + JSON.stringify(r.efNoNumber));
     ok(r.efNamed[1] === 'EF-1 reports its run status and electrical current. | EF-2 reports its electrical current.', 'fans named, one each: ' + r.efNamed[1]);

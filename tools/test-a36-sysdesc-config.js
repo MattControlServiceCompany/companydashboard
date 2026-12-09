@@ -46,7 +46,8 @@ const ok = (c, m) => {
       out.pumpsBareDropped = P(['Secondary CHW Pump 1 Speed', 'Secondary CHW Pump 2 Speed', 'Pump 1 Position AV', 'Pump 2 Position AV']).pumps;
       out.pumpsBareAlone = P(['Pump 1 Status', 'Pump 2 Status']).pumps;
       out.noPrimaryFromAirSource = P(['Primary Air Source Minimum', 'Secondary Outside Air Humidity Sensor', 'Boiler 1 Enable']).pumps;
-      out.namedPlusPlain = P(['Chilled Water Pump 1 H-O-A', 'Secondary CHW Pump 1 Speed']).pumps;
+      out.namedPlusPlain = P(['Chilled Water Pump 1 Status', 'Secondary CHW Pump 1 Speed']).pumps;
+      out.hoaOnlyPlain = P(['Chilled Water Pump 1 H-O-A', 'Chilled Water Pump 1 VFD Fault', 'Secondary CHW Pump 1 Speed']).pumps;
       // speed
       out.speedVar = P(['Hot Water Pump 1 Speed', 'Hot Water Pump 2 Speed']).pumpSpeed;
       out.speedDrive = P(['HWP-1 VFD Status', 'HWP-2 VFD Status']);
@@ -197,7 +198,8 @@ const ok = (c, m) => {
     ok(r.pumpsBareDropped.secondary === 2 && r.pumpsBareDropped.plain === 0, 'a bare "Pump N Position" name is dropped when named pumps exist: ' + JSON.stringify(r.pumpsBareDropped));
     ok(r.pumpsBareAlone.plain === 2, 'a bare "Pump N" name counts when it is the only pump name: ' + JSON.stringify(r.pumpsBareAlone));
     ok(r.noPrimaryFromAirSource.primary === 0 && r.noPrimaryFromAirSource.secondary === 0, '"Primary Air Source" and "Secondary Outside Air Humidity" are not pumps: ' + JSON.stringify(r.noPrimaryFromAirSource));
-    ok(r.namedPlusPlain.plain === 1 && r.namedPlusPlain.secondary === 1, 'a plain chilled water pump and a secondary pump both count: ' + JSON.stringify(r.namedPlusPlain));
+    ok(r.namedPlusPlain.plain === 1 && r.namedPlusPlain.secondary === 1, 'a plain chilled water pump with a status point and a secondary pump both count: ' + JSON.stringify(r.namedPlusPlain));
+    ok(r.hoaOnlyPlain.plain === 0 && r.hoaOnlyPlain.secondary === 1, 'JOCO fix A2: a plain pump name with only H-O-A and fault points is not a second pump: ' + JSON.stringify(r.hoaOnlyPlain));
     // speed
     ok(r.speedVar.plain === 'variable', 'a pump speed point = variable speed');
     ok(r.speedDrive.pumpSpeed.plain === 'drive' && r.speedDrive.noPumpDrive === false, 'a drive status point and no speed point = a drive, not variable speed, not constant: ' + JSON.stringify(r.speedDrive.pumpSpeed));

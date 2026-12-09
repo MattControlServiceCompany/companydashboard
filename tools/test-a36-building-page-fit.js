@@ -126,7 +126,7 @@ const outB = bul(list, {});
 ok(outB.length === 3, 'five opportunities of one row become 3 bullets (Matt 2026-11-25 6e4b6e04: the repeated-cause row is folded into its root cause before the page): merged points, the override, the other units (' + outB.length + ')');
 ok(/^Both multi-zone RTUs lack the return air damper actuator, supply fan speed command and CO2 sensor points\.$/.test(outB[0].text), 'the points of the same units are one bullet: ' + outB[0].text);
 ok(!outB.some((o) => /also stops/.test(o.text)), 'no repeated-cause line reaches the page: the model folds it into its root cause (Matt 2026-11-25 6e4b6e04)');
-ok(/manual override/.test(outB[1].text) && outB[1].star, 'an override stays one short bullet (with its mark)');
+ok(/manual override/.test(outB[1].text) && outB[1].star === undefined, 'an override stays one short bullet (no star mark since 2026-12-09, JOCO fix B2)');
 ok(/^24 of the 25 zone terminal units/.test(outB[2].text), 'units that differ stay a separate bullet: ' + outB[2].text);
 ok(bul([list[0]], {})[0].text === list[0].headline, 'a single opportunity keeps its own sentence');
 ok(/margin-top:' \+ \(4 - Math\.round\(size \* 0\.28\)\)/.test(src), 'the ring label sits 4 px under its ring');

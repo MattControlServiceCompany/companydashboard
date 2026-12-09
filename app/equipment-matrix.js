@@ -2503,6 +2503,7 @@ function emPointHeaterUnits(rows, heaterRowNames) {
       var cur = numbered[idx];
       var u = unitOf(rowName.toUpperCase() + '#' + idx, cur.label, rowName);
       if (cur.enable || sharedEnable) u.enable = true;
+      if (!cur.enable && sharedEnable) u.sharedEnable = true; // one Enable point serves every heater of the program: the report says they are enabled together
       if (cur.status) u.status = true;
     });
   });
@@ -25719,6 +25720,12 @@ function emPlantConfig(points) {
   var roleOf = function (name) {
     return /\bsecondary\b/i.test(name) ? 'secondary' : /\bprimary\b/i.test(name) ? 'primary' : 'plain';
   };
+  // A pump exists only with real evidence: a status, enable, start, run, command, speed or current point of its own (2026-12-09). A name that has
+  // only an H-O-A, fault or alarm point ("Disabled, Status Is On" is an alarm) is not a pump of its own when another pump has real points.
+  var pumpEvidenceRe = /\b(?:status|enable|start|run|command|speed|frequency|hz|amps?|amperage|current)\b/i;
+  var pumpNoEvidenceRe = /fault|alarm|warning|trip|\bh-?o-?a\b|\bdisabled\b|\benabled,/i;
+  var pumpEvidence = { primary: {}, secondary: {}, plain: {} };
+  var pumpEvidenceAny = false;
   E.forEach(function (e) {
     var m = idRe.exec(e.name);
     if (!m) return;
@@ -25727,8 +25734,19 @@ function emPlantConfig(points) {
     else {
       pumpIds[role][m[1].toLowerCase()] = true;
       named = true;
+      if (pumpEvidenceRe.test(e.name) && !pumpNoEvidenceRe.test(e.name)) {
+        pumpEvidence[role][m[1].toLowerCase()] = true;
+        pumpEvidenceAny = true;
+      }
     }
   });
+  if (named && pumpEvidenceAny) {
+    ['primary', 'secondary', 'plain'].forEach(function (r) {
+      Object.keys(pumpIds[r]).forEach(function (id) {
+        if (!pumpEvidence[r][id]) delete pumpIds[r][id];
+      });
+    });
+  }
   if (!named) pumpIds.plain = bareIds;
   ['primary', 'secondary', 'plain'].forEach(function (r) {
     out.pumps[r] = Object.keys(pumpIds[r]).length;
@@ -26019,7 +26037,9 @@ function emAirConfig(points) {
   out.alarms = {
     fanFailure: hasA(/fan[^]*(?:enabled,?\s*status\s*is\s*off|disabled,?\s*status\s*is\s*on)/i),
     runtime: hasA(/runtime\s*hours\s*exceeded/i),
-    ductPressure: hasA(/(?:high|low)[^]*static\s*pressure\s*alarm/i),
+    // A duct static alarm is not a building static alarm (2026-12-09): a point named for the building is its own alarm.
+    ductPressure: hasA(/(?:high|low)(?:(?!\bbuilding\b)[^])*static\s*pressure\s*alarm/i),
+    buildingPressure: hasA(/(?:high|low)[^]*\bbuilding\b[^]*static\s*pressure\s*alarm/i),
     supplyTemp: hasA(/(?:high|low)[^]*supply\s*air\s*temperature\s*alarm/i),
   };
   out.requestsIn = { air: hasA(/\bair\s*request\s*\d/i), heat: hasA(/\bheat\s*request\s*\d/i), cool: hasA(/\bcool\s*request\s*\d/i) };
@@ -26068,18 +26088,13 @@ function emTerminalConfig(points) {
 }
 // Exhaust fan configuration (System Description, 2026-11-17) from the stored points: { enable, status, current, interlock (an "Associated
 // Equipment Running" point), failureAlarm (enabled and status off, disabled and status on), runtimeAlarm, schedulePoint }.
-// A point named for another fan ("Exhaust Fan 1 Status" on the program of EF-2) is not a point of this fan: it is left out when the name of the unit
-// (equipName: "EF-2") carries its own fan number. A unit with no number in its name keeps every point.
+// A program holds one fan, so every point of the program belongs to that fan, whatever fan number its label carries: the program EF-2 can hold
+// "Exhaust Fan 1 Status" and "Exhaust Fan 2 Enable" (2026-12-09, checked on the raw WebCTRL export; earlier 2026-12-04 rule left such points out).
+// equipName stays in the signature for the callers.
 function emExhaustFanConfig(points, equipName) {
-  var ownMatch = /\b(?:EF|exhaust\s*fan)[\s-]*(\d+)\b/i.exec(String(equipName || ''));
-  var names = _emCfgEntries(points)
-    .map(function (e) {
-      return e.name;
-    })
-    .filter(function (n) {
-      var other = /\bexhaust\s*fan\s*(\d+)\b/i.exec(n);
-      return !(ownMatch && other && Number(other[1]) !== Number(ownMatch[1]));
-    });
+  var names = _emCfgEntries(points).map(function (e) {
+    return e.name;
+  });
   var has = function (re) {
     return names.some(function (n) {
       return re.test(n);

@@ -71,7 +71,7 @@ check(/o\.foldedKeys/.test(PE), '6. a priced row of a folded sequence maps to th
   vm.runInContext(fnSrc('_a36RecommendedCoverText'), sb);
   const t = sb._a36RecommendedCoverText({});
   check(/The Service Proposal that follows this audit recommends work on 41 of them\./.test(t) && !/Recommended option/.test(t), '1. the cover refers to the Service Proposal, not to "the Recommended option": ' + t);
-  check(/'Recommended: the equipment is large enough to justify a meter'/.test(RE), '1. the library page says in words why the power meter is recommended');
+  check(/'Equipment size: large enough to justify a meter'/.test(RE), '1. the library page says in words why the power meter is justified (no "recommended" wording, JOCO fix B1)');
 }
 
 // 5. the CO2 note: every unit in a named group

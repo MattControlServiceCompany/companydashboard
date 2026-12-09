@@ -37,7 +37,7 @@ ok(sb._a36PowerMeterWorthIt([grp('ahu', 3)]) !== '' && sb._a36PowerMeterWorthIt(
 ok(/3 or more air handling units or 10 or more terminal units/.test(sb.A36_POWER_METER_RULE_TEXT), 'the rule text prints the same thresholds as the rule: ' + sb.A36_POWER_METER_RULE_TEXT);
 
 // 3. source checks of the wording and owner changes
-ok(/The opportunity is to upgrade the terminal unit programs at /.test(src) && !/'The audit recommends upgrading the terminal unit programs at '/.test(src), 'M-14: the executive page names an opportunity, not a recommendation');
+ok(/'The terminal unit programs at ' \+ where \+ ' fall short of the Control Service Company standard terminal unit sequence\. '/.test(src) && !/The opportunity is to upgrade/.test(src) && !/'The audit recommends upgrading the terminal unit programs at '/.test(src), 'M-14: the executive page states the fact and holds no recommendation (JOCO fix B1, 2026-12-09)');
 ok(!/instead of holding one fixed setting at all times|at fixed full speed at all times|entering the building at all times/.test(src), 'H-09: no "at all times" in the Section 17 descriptions');
 ok(!/Outside ASHRAE 36 Sequences/.test(src), 'M-12: the status chip does not name ASHRAE 36');
 ok(/var _judgedZone = z\.judged !== false;[\s\S]{0,400}_judgedZone && z\.recommended\.unoccHeat/.test(src), 'M-05: the unoccupied standard averages the judged zones, the zones of its reason (_a36UnoccBasisOf)');

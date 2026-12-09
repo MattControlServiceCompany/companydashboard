@@ -83,28 +83,15 @@ const ok = (c, m) => {
         }));
       }, { PID: seed, sel: variants[k] });
     }
-    // the one rule that decides what is an ASHRAE 36 item
+    // 2026-12-09 (JOCO fix B2): the asterisk and the "Not an ASHRAE 36 item" footnote are removed; ASHRAE 36 stays inside its own section.
     const rule = await page.evaluate(() => ({
-      seq: _a36IsA36Item({ key: 'ahu_dsp_reset', kind: 'seq', section: '5.16.1' }),
-      sensor: _a36IsA36Item({ key: 'discFlow', kind: 'sensor', section: '5.6.5' }),
-      setpoints: _a36IsA36Item({ key: 'zoneSetpoints', kind: 'setpoint', section: '' }),
-      meter: _a36IsA36Item({ key: 'powerMeter', kind: 'building', section: '' }),
-      light: _a36IsA36Item({ key: 'lightingPhotocell', kind: 'building', section: '' }),
-      sched: _a36IsA36Item({ key: 'schedules', kind: 'schedule', section: '' }),
-      override: _a36IsA36Item({ key: 'hwOverride', kind: 'building', section: '' }),
-      term: _a36IsA36Item({ key: 'terminalStandard', kind: 'terminalStd', section: '' }),
-      deficiency: _a36IsA36Item({ key: 'deficiency', kind: 'deficiency', section: '' }),
-      star: _a36StarHtml({ key: 'schedules', section: '' }, { a36On: true }),
-      starOff: _a36StarHtml({ key: 'schedules', section: '' }, { a36On: false }),
-      starMeter: _a36StarHtml({ key: 'powerMeter', section: '' }, { a36On: true }),
+      noIsItem: typeof _a36IsA36Item === 'undefined',
+      noStarHtml: typeof _a36StarHtml === 'undefined',
       meterImpact: /would record the electric demand/.test(String(_a36DetModel)),
-      starA36: _a36StarHtml({ key: 'ahu_dsp_reset', section: '5.16.1' }, { a36On: true }),
       fnDefined: typeof _a36BuildingFlowTokens === 'undefined' && typeof _a36BuildingContent === 'undefined',
     }));
-    ok(rule.seq && rule.sensor && rule.setpoints, 'rule: a sequence or point with a Guideline 36 section, and the zone setpoints, are ASHRAE 36 items');
-    ok(!rule.meter && !rule.light && !rule.sched && !rule.override && !rule.term && !rule.deficiency, 'rule: power meter, lighting, schedules, overrides, terminal unit programs and deficiencies are not ASHRAE 36 items');
-    ok(/a36-star/.test(rule.star) && rule.starOff === '' && rule.starA36 === '', 'rule: the asterisk prints for a non-ASHRAE 36 item only, and only when the section is on');
-    ok(rule.starMeter === '' && !rule.meterImpact, 'the building power meter has no asterisk and no Impact text (Matt 2026-11-18)');
+    ok(rule.noIsItem && rule.noStarHtml, 'rule: the star rule (_a36IsA36Item, _a36StarHtml) is removed (JOCO fix B2)');
+    ok(!rule.meterImpact, 'the building power meter has no Impact text (Matt 2026-11-18)');
     ok(rule.fnDefined, 'the code of the per-building ASHRAE 36 pages is deleted');
 
     ['simple_on', 'det_on'].forEach((k) => {
@@ -126,16 +113,14 @@ const ok = (c, m) => {
       ok(!/Industry default/i.test(text), k + ': no "Industry default" wording in the report');
       // asterisks: the building pages and (Detailed) the Opportunities Summary
       const bp = pg.filter((p) => p.section === 'building' || p.section === 'detailedSummary');
-      ok(bp.some((p) => p.stars > 0), k + ': the building pages show an asterisk after a non-ASHRAE 36 opportunity');
-      ok(pg.every((p) => (p.stars > 0) === (p.notes > 0)), k + ': every page with an asterisk has the footnote and no page has the footnote without an asterisk');
-      ok(pg.every((p) => p.notes <= 2), k + ': at most one footnote line per table part on a page');
+      ok(bp.length > 0 && !pg.some((p) => p.stars > 0 || p.notes > 0), k + ': no asterisk and no "Not an ASHRAE 36 item" footnote on any page');
     });
     const det = out.det_on;
     const sumPages = det.filter((p) => p.section === 'detailedSummary');
-    ok(sumPages.length >= 1 && sumPages.some((p) => p.stars > 0), 'det_on: the Opportunities Summary shows asterisks on the Issue cells that are not ASHRAE 36 items');
+    ok(sumPages.length >= 1 && !sumPages.some((p) => p.stars > 0), 'det_on: the Opportunities Summary has no asterisks');
     ok(/Appendix A/.test(det.map((p) => p.text).join(' ')) ? /ASHRAE 36 default:/.test(det.filter((p) => p.section === 'setpointReview').map((p) => p.text).join(' ')) : true, 'det_on: Appendix A reads "ASHRAE 36 default:" in the note');
     const chap = det.filter((p) => p.section === 'detailedLibrary');
-    ok(chap.some((p) => p.stars > 0) && chap.every((p) => (p.stars > 0) === (p.notes > 0)), 'det_on: a library chapter page with an asterisk on an opportunity has one footnote line, other chapter pages none');
+    ok(chap.length > 0 && chap.every((p) => p.stars === 0 && p.notes === 0), 'det_on: no library chapter page has an asterisk or a footnote line');
     ok(!/Standard [Dd]efault/.test(out.det_off.map((p) => p.text).join(' ')), 'Appendix A has no "Standard default" variant');
     ['simple_off', 'det_off'].forEach((k) => {
       const text = out[k].map((p) => p.text).join(' ');

@@ -86,7 +86,7 @@ const FORBIDDEN = [
     }
     ok(/No BAS data has been uploaded for this project/.test(other.setPointsEmpty) && /Source: BAS export uploaded for this project/.test(other.setPointsData), 'set points page: plain words, no tab name');
     console.log('INFO noBills has the plain sentence: ' + /have been received/.test(other.noBills));
-    ok(/hold [\d,]+ points in all\. The other [\d,]+ are on items that are not units of the audit/.test(out.auditDetailed), 'auditDetailed: the points-in-all sentence is printed in plain words');
+    ok(/hold [\d,]+ point entries in all\. The other [\d,]+ are on items that are not units of the audit/.test(out.auditDetailed), 'auditDetailed: the points-in-all sentence is printed in plain words');
   } finally {
     await ctx.close();
   }
