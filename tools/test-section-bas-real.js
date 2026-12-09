@@ -20,7 +20,12 @@ async function main(srv) {
   try {
     await S.restore(JSON.parse(fs.readFileSync(REAL, 'utf8')));
     await c.enter(S);
-    P.setDefaultTimeout(15000);
+    // A click on a project tab runs the whole tab open (the Equipment Matrix and BAS pages of a real project) before Playwright counts it done.
+    // With real data that took more than 15 s whenever other tests ran at the same time (backlog e14dbf08; alone the whole test takes about 1 minute).
+    // It is a wait budget, not a speed limit: same 120 s as the page load in tools/section-test-lib.js.
+    P.setDefaultTimeout(120000);
+    let slowestOpenMs = 0;
+    const timedGoto = async (sub) => { const t = Date.now(); await c.gotoSection(S, sub); slowestOpenMs = Math.max(slowestOpenMs, Date.now() - t); };
     await S.takeWrites();
     await S.snapshot('before');
     const pids = await P.evaluate(() => DB.get('en_projects', []).map((p) => p.id));
@@ -30,12 +35,12 @@ async function main(srv) {
       await c.openProject(S, pid);
       // --- BAS Alarms
       const stored = await P.evaluate((id) => { const a = DB.get('en_alarms_' + id, null); return a && Array.isArray(a.rows) ? a.rows.length : null; }, pid);
-      await c.gotoSection(S, 'bas-alarms');
+      await timedGoto('bas-alarms');
       const shown = await P.evaluate(() => { const b = document.getElementById('ba-subtab-body'); if (!b) return null; const t = [...b.querySelectorAll('div')].map((d) => d.textContent).find((x) => /\d+ of \d+ records/.test(x) && x.length < 60); const m = t && /(\d+) of (\d+) records/.exec(t); return m ? +m[2] : null; });
       if (stored) { tot.alarmProj++; tot.alarmRows += stored; if (shown !== stored) bad.push('alarms: stored ' + stored + ' vs shown ' + shown); }
       // --- BAS Trends
       const bas = await P.evaluate((id) => { const d = DB.get('en_bas_' + id, null); if (!d || !d.buildings) return null; const bk = Object.keys(d.buildings); const b = d.buildings[bk[0]]; const types = ['afterHours', 'shc', 'economizer', 'setpointDeviation', 'override', 'sensorFlat', 'hunting']; let n = 0; Object.keys(b.equipment || {}).forEach((e) => Object.keys(b.equipment[e].days || {}).forEach((day) => types.forEach((t) => { const f = (b.equipment[e].days[day].faults || {})[t]; if (f > 0.1) n++; }))); return { bldgs: bk.length, rows: n }; }, pid);
-      await c.gotoSection(S, 'bas-trends');
+      await timedGoto('bas-trends');
       if (bas) {
         tot.trendProj++;
         await P.locator('#ptab-bas-trends .bt-stab[data-tab="faults"]').filter({ visible: true }).click(); await sleep(400);
@@ -60,6 +65,7 @@ async function main(srv) {
         if (header !== null && header !== latestCount && !/ /.test('')) bad.push('schedules: shown count ' + header + ' vs stored latest ' + latestCount + ' (the view may show an older date)');
       }
     }
+    console.log('[S10 real] slowest section open: ' + slowestOpenMs + ' ms');
     await sleep(2500);
     const w = await S.takeWrites();
     await S.snapshot('after');

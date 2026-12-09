@@ -524,6 +524,8 @@ async function main() {
     const pf = await require('../tools/gate-cdn-cache.js').prefetch([path.join(REPO_ROOT, 'energy-department.html'), path.join(REPO_ROOT, 'lib', 'lazy-libs.js')]);
     console.log('cdn cache: ' + pf.ready + ' files ready (' + pf.fetched + ' fetched)');
   }
+  // Full output of failed jobs: outside RUN_DIR (the temp-leak guard deletes RUN_DIR content) and kept after the run.
+  const FAILED_DIR = path.join(TMP_BASE, 'gate-failed', RUN_TAG);
   const TMP_DIRS = [RUN_DIR];
   const tmpBefore = TMP_DIRS.map((d) => new Set(fs.readdirSync(d)));
   const work = path.join(RUN_DIR, RUN_TAG + '-work');
@@ -890,10 +892,20 @@ async function main() {
         clearTimeout(timer);
         jobTimes.push({ job: j.f, group: j.group, secs: Math.round((Date.now() - jt0) / 100) / 10 });
         const lines = out.trim().split(/\r?\n/);
-        // A test prints 'FAILURES:' then one '  - <check>' line per failed check; keep those detail lines too.
-        const bad = lines.filter((l) => /FAIL|VIOLATION|FATAL|ERROR/i.test(l) || /^\s+- /.test(l)).slice(0, 8);
+        // A test prints 'FAIL: <check>' lines, or 'FAILURES:' then one '  - <check>' line per failed check; keep those lines only.
+        // PASS lines never match (a PASS text can contain the word error). The full output of a failed job goes to a file (2026-12-09, backlog e14dbf08).
+        const bad = lines.filter((l) => /^\s*(FAIL|FATAL|VIOLATION)/.test(l) || /^\s+- /.test(l)).slice(0, 8);
         const tail = (bad.length ? bad : lines.slice(-3)).join(' | ').slice(0, 300);
-        add(j.group, j.f, code === 0 ? 'PASS' : 'FAIL', code === 0 ? '' : 'exit ' + code + ' :: ' + tail);
+        let logNote = '';
+        if (code !== 0) {
+          try {
+            fs.mkdirSync(FAILED_DIR, { recursive: true });
+            const logPath = path.join(FAILED_DIR, j.f.replace(/[\/]/g, '__') + '.log');
+            fs.writeFileSync(logPath, out);
+            logNote = ' :: full output: ' + logPath;
+          } catch (e) { logNote = ' :: full output not saved: ' + e.message; }
+        }
+        add(j.group, j.f, code === 0 ? 'PASS' : 'FAIL', code === 0 ? '' : 'exit ' + code + ' :: ' + tail + logNote);
         resolve();
       });
     });
