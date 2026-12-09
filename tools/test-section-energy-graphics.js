@@ -222,6 +222,27 @@ async function main(base) {
     await S.reload(); await enter(S); await openTab(S, A);
     const f2 = (await P.evaluate(factsInPage, A)).shown;
     check(f2.curSav === sh.curSav && f2.blEui === sh.blEui && f2.curEui === sh.curEui && f2.projSav === sh.projSav && JSON.stringify(f2.cards) === JSON.stringify(sh.cards), 'RELOAD: after a reload the cards show the same values (' + f2.curSav + ', ' + f2.blEui + ', ' + f2.curEui + ', ' + f2.projSav + ')');
+    // ---------- LAYOUT: the Benchmarking and Quarterly Savings tables fit the page width, no sideways scroll, every column kept ----------
+    console.log('LAYOUT');
+    const vp0 = P.viewportSize();
+    for (const w of [1366, 1920]) {
+      await P.setViewportSize({ width: w, height: 900 }); await sleep(600);
+      const fit = await P.evaluate((pid) => {
+        const out = {};
+        for (const [k, re] of [['bench', /Current Site EUI/i], ['quarterly', /Baseline Therms|Baseline kWh/i]]) {
+          const t = [...document.querySelectorAll('#egfx-pre-pollcalc-' + pid + ' table.dtbl, #egfx-charts-' + pid + ' table.dtbl')].find((x) => re.test(x.textContent));
+          out[k] = t ? { sw: t.scrollWidth, cw: t.parentElement.clientWidth, psw: t.parentElement.scrollWidth, ths: [...t.querySelectorAll('thead th')].map((h) => h.textContent.trim()) } : null;
+        }
+        return out;
+      }, A);
+      check(!!fit.bench && fit.bench.sw <= fit.bench.cw && fit.bench.psw <= fit.bench.cw, 'LAYOUT ' + w + ': Benchmarking table scrollWidth ' + (fit.bench && fit.bench.sw) + ' <= container ' + (fit.bench && fit.bench.cw));
+      check(!!fit.bench && fit.bench.ths.length === 12 && ['Building', 'Type', 'Square Feet', 'Baseline Site EUI', 'Current Site EUI', 'CBECS Median', 'vs CBECS', 'Percentile', 'EnergyStar', '$/ft²', 'Trend'].every((h) => fit.bench.ths.includes(h)), 'LAYOUT ' + w + ': Benchmarking table keeps all 12 columns (' + (fit.bench && fit.bench.ths.length) + ')');
+      if (fit.quarterly) {
+        check(fit.quarterly.sw <= fit.quarterly.cw && fit.quarterly.psw <= fit.quarterly.cw, 'LAYOUT ' + w + ': Quarterly Savings table scrollWidth ' + fit.quarterly.sw + ' <= container ' + fit.quarterly.cw);
+        check(['Year', 'Quarter', 'Baseline Cost', 'Actual Cost', 'Savings', 'Savings %'].every((h) => fit.quarterly.ths.includes(h)), 'LAYOUT ' + w + ': Quarterly Savings table keeps its cost, Savings and Savings % columns (' + fit.quarterly.ths.length + ')');
+      }
+    }
+    await P.setViewportSize(vp0);
     // ---------- ANNUAL BILLS: a bill that spans 12 months counts as 12 months ----------
     console.log('ANNUAL BILLS');
     const ann = await P.evaluate(async (a) => {

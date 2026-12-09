@@ -3939,6 +3939,15 @@
       .dtbl tr:last-child td {
         border-bottom: none;
       }
+      /* Energy Graphics benchmarking and quarterly tables: headers wrap, tighter padding, so the table fits the page width */
+      .dtbl.egfx-fit th {
+        white-space: normal;
+        padding: 9px 6px;
+        vertical-align: bottom;
+      }
+      .dtbl.egfx-fit td {
+        padding: 10px 6px;
+      }
       .dtbl tr.clickable {
         cursor: pointer;
       }

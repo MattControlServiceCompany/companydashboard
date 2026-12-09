@@ -2269,7 +2269,7 @@ function egfxRefresh(projId) {
               <div style="font-size:12px;font-weight:700;color:var(--text2);margin-bottom:4px">🏆 Building Performance Benchmarking</div>
               <div style="font-size:10px;color:var(--text3);margin-bottom:12px">Ranked by <span title="Site Energy Use Intensity: yearly energy use per square foot, in kBtu">Site EUI</span> (highest = most opportunity) · rolling 12-month data · CBECS percentiles + EnergyStar score-75 threshold</div>
               <div style="overflow-x:auto">
-                <table class="dtbl" style="min-width:700px">
+                <table class="dtbl egfx-fit">
                   <thead><tr>
                     <th style="text-align:left">#</th>
                     <th style="text-align:left">Building</th>
@@ -2351,7 +2351,7 @@ function egfxRefresh(projId) {
       qHtml += '<div class="card" style="padding:14px;margin-top:12px">';
       qHtml +=
         '<div style="font-size:12px;font-weight:700;color:var(--text2);margin-bottom:10px">📅 Quarterly Savings vs Baseline</div>';
-      qHtml += '<div style="overflow-x:auto"><table class="dtbl" style="min-width:500px">';
+      qHtml += '<div style="overflow-x:auto"><table class="dtbl egfx-fit">';
       qHtml += '<thead><tr><th>Year</th><th>Quarter</th>';
       if (hasElec)
         qHtml += '<th style="text-align:right">Baseline kWh</th><th style="text-align:right">Actual kWh</th>';
