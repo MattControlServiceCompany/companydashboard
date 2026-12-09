@@ -132,6 +132,11 @@ function tableInPage(mid) {
       await S.page.evaluate(() => closeExportModal());
       await C.gotoMeter(S, PID, c.bldg, c.mid);
       const tbl = await S.page.evaluate(tableInPage, c.mid);
+      if (c.kind === 'Gas') { // the rate cell is getStoredRate(bill, 'gas') = gas charge / therms: the header must say $/Therm, never the usage unit
+        const gh = (await HEADS(S)).filter((h) => /^TOTAL \$\/(THERM|CCF|MCF|MMBTU)/.test(h));
+        const rt = await S.page.evaluate((mid) => { const b = getUDBldg(udSelProjId, udSelBldgId).meters.find((x) => x.id === mid).bills[0]; return { row: [...document.querySelectorAll('#billsBodyTbl tr[data-bill-start="' + b.start + '"]')].filter((t) => t.offsetParent !== null).map((t) => t.innerText.replace(/\s+/g, ' '))[0] || '', rate: getStoredRate(b, 'gas') }; }, c.mid);
+        check(gh.length === 1 && gh[0].startsWith('TOTAL $/THERM RATE') && rt.row.includes('$' + rt.rate.toFixed(5)), c.name + ': gas rate header "' + gh.join('|') + '" = the unit of the cell value ($' + rt.rate.toFixed(5) + ' per therm, getStoredRate)');
+      }
       await S.page.locator('button[onclick^="openExportModal(\'meter\'"] >> visible=true').first().click();
       await S.page.waitForSelector('#exportDataModal.open');
       const only = await checkedMeters(S);
@@ -286,6 +291,9 @@ function tableInPage(mid) {
     const bb = rows.slice(1).map((r) => r[0] + '|' + r[2] + '|' + r[4]).sort(), ee = exp.map((x) => x.p + '|' + x.name + '|' + x.sqft).sort();
     check(JSON.stringify(bb) === JSON.stringify(ee), 'buildings CSV: project, name (with comma and quote intact) and square footage equal the stored buildings ' + bb.join(' ; '));
     check(rows.slice(1).some((r) => r[2] === ANNEX) && rows.slice(1).some((r) => r[2] === 'Synth Hall' && r[3] === '1 Test St, Test City, KS 66000'), 'buildings CSV: the quoted name round-trips; street, city, state and ZIP are one title-cased column ("' + ((rows.slice(1).find((r) => r[2] === 'Synth Hall') || [])[3]) + '")');
+    const annexAddr = (rows.slice(1).find((r) => r[2] === ANNEX) || [])[3];
+    check(annexAddr === '2 Test St, Test City, Ts 66000', 'buildings CSV: an addr that already holds city, state and ZIP (zip field 66000) is not given the ZIP again: "' + annexAddr + '"');
+    check(rows.slice(1).every((r) => !/(\b\d{5})\b.*\b\1\b/.test(r[3])), 'buildings CSV: no address repeats a ZIP: ' + rows.slice(1).map((r) => r[3]).join(' ; '));
     check(/Exported 3 buildings/.test(await toast(S)), 'buildings CSV toast: ' + (await toast(S)));
     f = await menu('Export Meters (CSV)');
     rows = parseCsv(f.text);
@@ -377,14 +385,26 @@ function tableInPage(mid) {
     check(/Parsed 3 months — 1 new, 2 updated \(3 rows skipped\)/.test(stat1), 'weather upload: status "' + stat1 + '" (3 good rows: Dec 2026 new, Jan and Mar 2025 updated; 3 bad rows skipped)');
     check((await S.page.locator('#wddDropLabel').innerText()).includes(path.basename(csvPath)), 'weather upload: the drop zone shows the file name');
     const pv = await S.page.evaluate(() => [...document.querySelectorAll('#wddPreviewTbl tbody tr')].map((tr) => [...tr.children].map((x) => x.innerText.trim())));
-    const wx1 = (await S.dump())[wxKey];
-    check(pv.length === wx0.length + 1 && pv.length === wx1.length, 'weather preview: ' + pv.length + ' rows = the merged cache ' + wx1.length);
+    const wx1 = await S.page.evaluate(() => JSON.parse(JSON.stringify(_wddParsed))); // the merged months the Save button will store
+    check(pv.length === wx0.length + 1 && pv.length === wx1.length, 'weather preview: ' + pv.length + ' rows = the merged months ' + wx1.length);
     const ch = wx1.filter((r) => JSON.stringify(r) !== JSON.stringify(wx0.find((o) => o.ym === r.ym)));
     check(JSON.stringify(ch.map((r) => r.ym + ':' + r.hdd + ':' + r.cdd + ':' + r.avgTemp)) === JSON.stringify(['2025-01:901:0:24.5', '2025-03:455:2:40', '2026-12:700:0:30']), 'weather upload: only the three uploaded months differ in the cache: ' + ch.map((r) => r.ym + ' hdd ' + r.hdd).join(', '));
-    check(w2.data.length >= 1 && w2.data.every((w) => w.k === wxKey), 'weather upload: client data written only to ' + wxKey + ' (' + w2.data.map((w) => w.k).join(',') + ') = DEFECT-CANDIDATE: the file is saved at upload, before the Save button is used');
+    check(w2.data.length === 0 && JSON.stringify((await S.dump())[wxKey]) === JSON.stringify(wx0), 'weather upload: nothing is stored when the file is chosen (' + w2.data.length + ' data writes); the cache is unchanged until Save');
+    await S.page.locator('#wddModal button:has-text("Cancel")').click();
+    await sleep(300);
+    check(!(await S.page.evaluate(() => document.getElementById('wddModal').classList.contains('open'))) && JSON.stringify((await S.dump())[wxKey]) === JSON.stringify(wx0) && (await S.takeWrites()).data.length === 0, 'weather: choose a file then Cancel: the stored cache is byte-equal to the cache before, no data write');
+    await S.page.evaluate((m) => openWddModal(m), E.mid);
+    await S.page.waitForSelector('#wddModal.open');
+    const csvPathS = csvPath.replace('.csv', '-s.csv');
+    fs.copyFileSync(csvPath, csvPathS);
+    await S.page.locator('#wddFileInput').setInputFiles(csvPathS);
+    await sleep(700);
+    check(/Parsed 3 months/.test(await S.page.locator('#wddStatus').innerText()) && JSON.stringify((await S.dump())[wxKey]) === JSON.stringify(wx0), 'weather: choose the file again: parsed, still nothing stored');
+    fs.unlinkSync(csvPathS);
     check(/Save 28 Months/.test(await S.page.locator('#wddApplyBtn').innerText()) || /Save \d+ Months/.test(await S.page.locator('#wddApplyBtn').innerText()), 'weather: apply button says "' + (await S.page.locator('#wddApplyBtn').innerText()).trim() + '"');
     await S.page.locator('#wddApplyBtn').click();
     await sleep(500);
+    check(JSON.stringify((await S.dump())[wxKey]) === JSON.stringify(wx1), 'weather Save: the stored cache = the merged months of the preview (same result as before the fix)');
     check(!(await S.page.evaluate(() => document.getElementById('wddModal').classList.contains('open'))) && /Weather data saved — 36 months loaded for ZIP 66000/.test(await toast(S)), 'weather Save: modal closed, toast "' + (await toast(S)) + '"');
     const own = await S.page.evaluate(() => { const r = getWeatherForBuilding(udSelProjId, udSelBldgId); return { jan: r.byYm['2025-01'], dec: r.byYm['2026-12'] }; });
     check(own.jan && own.jan.hdd === 901 && own.dec && own.dec.hdd === 700, '2 NUMBERS: getWeatherForBuilding (the owner the Normalized tab reads) returns the uploaded HDD ' + (own.jan || {}).hdd + ' and ' + (own.dec || {}).hdd);
