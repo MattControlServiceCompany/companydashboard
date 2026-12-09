@@ -708,21 +708,21 @@ function openAuditLogModal() {
           timeStr +
           '</td>' +
           '<td style="padding:4px 8px;white-space:nowrap">' +
-          (actionLabels[e.action] || e.action) +
+          _escHtml(actionLabels[e.action] || e.action) +
           '</td>' +
           '<td style="padding:4px 8px;white-space:nowrap;max-width:120px;overflow:hidden;text-overflow:ellipsis">' +
-          (e.projName || '') +
+          _escHtml(e.projName || '') +
           '</td>' +
           '<td style="padding:4px 8px;white-space:nowrap;max-width:100px;overflow:hidden;text-overflow:ellipsis">' +
-          (e.meterLabel || '') +
+          _escHtml(e.meterLabel || '') +
           '</td>' +
           '<td style="padding:4px 8px;font-family:var(--mono);font-size:11px;white-space:nowrap">' +
-          (e.period || '') +
+          _escHtml(e.period || '') +
           '</td>' +
           '<td style="padding:4px 8px;font-size:11px;color:var(--text2);max-width:250px;overflow:hidden;text-overflow:ellipsis" title="' +
-          (details || '').replace(/"/g, '&quot;') +
+          _escHtml(details || '') +
           '">' +
-          details +
+          _escHtml(details) +
           '</td>' +
           '</tr>'
         );
@@ -4093,12 +4093,10 @@ function renderBillsPane(pane, m, bills, incl) {
       if (isGas && e.gasUnit === 'MMBtu' && _detailBillUnit !== 'MMBtu') return false;
       return true;
     });
-    const _gasDispUnit = isGas ? getMeterDisplayUnit(m) : null;
+    // The gas rate cell is getStoredRate(bill, 'gas') = gas charge / therms (resolveGasUsageTherms), so it is always $/Therm,
+    // whatever unit the meter shows its usage in (Therms, CCF, Mcf, MMBtu).
     COL_FIELDS = schemaForTable.map((e) => ({
-      h:
-        e.key === 'totalGasRate' && _gasDispUnit
-          ? 'Total $/' + _gasDispUnit + ' Rate'
-          : e.label + (e.type === 'currency' ? ' $' : ''),
+      h: e.key === 'totalGasRate' && isGas ? 'Total $/Therm Rate' : e.label + (e.type === 'currency' ? ' $' : ''),
       a: e.type === 'text' || e.type === 'date' ? 'lbl' : '',
       w: _billColumnWidth(e),
       k: e.key,
@@ -5279,7 +5277,7 @@ function _getExportSelectedBills() {
   document.querySelectorAll('#exportScopeTree .st-cb[data-kind="meter"]:checked').forEach(function (cb) {
     const pid = cb.getAttribute('data-pid');
     const bid = cb.getAttribute('data-bid');
-    const mid = cb.getAttribute('data-mid');
+    const mid = cb.getAttribute('data-id'); // app/scope-tree.js writes the node id as data-id (data-mid never existed: Export sent 0 bills)
     const p = projs.find(function (x) {
       return String(x.id) === String(pid);
     });
@@ -5596,9 +5594,21 @@ function _composeFullAddress(street, city, state, zip) {
   const city_ = (city || '').trim();
   const state_ = (state || '').trim();
   const zip_ = (zip || '').trim();
-  let cityStateZip = city_;
-  if (state_) cityStateZip = cityStateZip ? cityStateZip + ', ' + state_ : state_;
-  if (zip_) cityStateZip = cityStateZip ? cityStateZip + ' ' + zip_ : zip_;
+  // A street that already ends with the ZIP, state or city (a full address) does not get that part again.
+  // Checked from the right (ZIP, then state, then city) so a city word inside the street name ("Park Ave") never counts.
+  let rest = street_.toLowerCase();
+  const endsWith = (part) => {
+    const p = part.toLowerCase();
+    if (!p || !rest.endsWith(p) || (rest.length > p.length && /[a-z0-9]/.test(rest.charAt(rest.length - p.length - 1)))) return false;
+    rest = rest.slice(0, rest.length - p.length).replace(/[\s,]+$/, '');
+    return true;
+  };
+  const hasZip = endsWith(zip_);
+  const hasState = endsWith(state_);
+  const hasCity = endsWith(city_);
+  let cityStateZip = hasCity ? '' : city_;
+  if (state_ && !hasState) cityStateZip = cityStateZip ? cityStateZip + ', ' + state_ : state_;
+  if (zip_ && !hasZip) cityStateZip = cityStateZip ? cityStateZip + ' ' + zip_ : zip_;
   if (street_ && cityStateZip) return street_ + ', ' + cityStateZip;
   return street_ || cityStateZip;
 }
@@ -6923,7 +6933,7 @@ function wddParseCSV(text) {
   // Merge into ZIP cache
   const b = getUDBldg(udSelProjId, udSelBldgId);
   const zip = b?.zip || '';
-  const cache = zip ? wddLoadCache(zip) : [];
+  const cache = zip ? wddLoadCache(zip).slice() : []; // a copy: DB.get returns the stored array itself, and the merge below must not change it
   const cachedYms = new Set(cache.map((r) => r.ym));
   let added = 0,
     updated = 0;
@@ -6941,7 +6951,7 @@ function wddParseCSV(text) {
     }
   });
   cache.sort((a, b) => a.ym.localeCompare(b.ym));
-  if (zip) wddSaveCache(zip, cache);
+  // Nothing is stored here: wddApplyParsed ("Save N Months") stores _wddParsed; Cancel (closeWddModal) drops it.
   _wddParsed = cache;
   const skipNote = skipped ? ' (' + skipped + ' rows skipped)' : '';
   wddSetStatus(
@@ -6987,8 +6997,9 @@ function wddApplyParsed() {
   const zip = b?.zip || '';
   // Save weather data to ZIP cache — getNormRows now reads from this cache directly
   if (zip) wddSaveCache(zip, _wddParsed);
+  const monthCount = _wddParsed.length; // closeWddModal() empties _wddParsed
   closeWddModal();
-  showToast('Weather data saved — ' + _wddParsed.length + ' months loaded for ZIP ' + zip + ' ✓');
+  showToast('Weather data saved — ' + monthCount + ' months loaded for ZIP ' + zip + ' ✓');
   if (udActiveTab === 'norm') renderMeterWorkspace();
 }
 /* ══════════════════════════════════════════

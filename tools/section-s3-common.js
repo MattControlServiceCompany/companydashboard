@@ -127,7 +127,7 @@ function tableFactsInPage(a) {
     waterRate: rateText(getStoredRate(row, 'water'), 5),
     total: parseBillNumber(row.totalCost),
   };
-  const rate = { kwh: cell(/^TOTAL \$\/KWH RATE/), kw: cell(/^TOTAL \$\/KW RATE/), gas: cell(/^TOTAL \$\/(THERMS|CCF|MCF)/), propane: cell(/^TOTAL \$\/GAL RATE/), water: cell(/^TOTAL \$\/GAL RATE/) };
+  const rate = { kwh: cell(/^TOTAL \$\/KWH RATE/), kw: cell(/^TOTAL \$\/KW RATE/), gas: cell(/^TOTAL \$\/THERM RATE/), propane: cell(/^TOTAL \$\/GAL RATE/), water: cell(/^TOTAL \$\/GAL RATE/) };
   return { days: cell(/^DAYS$/), month: cells[1], rate, total: cell(/^TOTAL CURRENT CHARGES/), owners, commodity: m.commodity };
 }
 const MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
