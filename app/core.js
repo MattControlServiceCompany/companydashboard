@@ -2046,7 +2046,9 @@ function _updateCompactHdrBaseline(projId) {
         ? 'Site Energy Use Intensity of the baseline: yearly energy use per square foot, in kBtu'
         : eui !== '—'
           ? 'Estimate with no baseline set: the newest 12 complete bill months of each building, over the area of the buildings that have them (' + _annualUse.buildings + ' of ' + _annualUse.of + ' buildings, ' + _annualUse.sqft.toLocaleString() + ' sf). Not a measured EUI.'
-          : 'Needs 12 bill months in a row for a building (and its square feet), or a baseline';
+          : getBaselineEligibleBldgs(projId).length === 0
+            ? 'No building with square feet is in the scope of this project, so the header shows no EUI. The Energy Graphics tab shows the EUI of all buildings.'
+            : 'Needs 12 bill months in a row for a building (and its square feet), or a baseline';
     euiEl.innerHTML = 'Site EUI <span class="phc-val">' + eui + '</span>' + (bt.eui > 0 || eui === '—' ? '' : ' <span style="font-size:10px;color:var(--text3)">est.</span>');
   }
   _phcFullTitle(projId);
