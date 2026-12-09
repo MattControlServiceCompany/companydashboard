@@ -148,13 +148,13 @@ const REGISTRY = [
     predicate: 'Audit = full BAS audit (2026-11-17): the cover states buildings and units audited, never priced device or sequence counts',
     run(b) {
       const c = b.coverStats;
-      const pass = c['Buildings Assessed'] === b.totalBuildings && c['Equipment Units Audited'] === b.totalEquip + b.totalLighting &&
+      const pass = c['Buildings Assessed'] === b.totalBuildings && c['Units Audited'] === b.totalEquip + b.totalLighting &&
         !('Devices to Install' in c) && !('Sequences to Program' in c);
       return {
         pass,
         expected: { buildings: b.totalBuildings, units: b.totalEquip + b.totalLighting, pricedCards: 'none' },
         actual: c,
-        compared: 'cover Buildings Assessed ' + c['Buildings Assessed'] + ' vs data ' + b.totalBuildings + '; cover Equipment Units Audited ' + c['Equipment Units Audited'] + ' vs data ' + (b.totalEquip + b.totalLighting),
+        compared: 'cover Buildings Assessed ' + c['Buildings Assessed'] + ' vs data ' + b.totalBuildings + '; cover Units Audited ' + c['Units Audited'] + ' vs data ' + (b.totalEquip + b.totalLighting),
       };
     },
   },

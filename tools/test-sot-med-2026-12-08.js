@@ -1,5 +1,5 @@
 // Single-source pass 2 (backlog 5e42826b). Synthetic checks, no live data.
-// 1. Woodland reconciliation reads comma money strings right ("-2,012.04" is -2012.04, not -2).
+// 1. The per-client cost reconciliation reads comma money strings right ("-2,012.04" is -2012.04, not -2).
 // 2. The building scorecard reads its use figures from buildingAnnualUse and the load factor from eaYearSummary.
 const fs = require('fs');
 const path = require('path');
@@ -13,7 +13,7 @@ const ok = (name, cond) => {
 };
 
 const wd = read('app/report-engine-woodland.js');
-ok('Woodland: no parseFloat on a bill money field', !/parseFloat\((r\.bill|bill|b|row\.bill)\.(totalCost|kwh|billedKW|demandKW|facKW|customerCharge|rkvaCharge|taxExemptDelivery|billOffset|franchiseFee)\b/.test(wd));
+ok('Client report: no parseFloat on a bill money field', !/parseFloat\((r\.bill|bill|b|row\.bill)\.(totalCost|kwh|billedKW|demandKW|facKW|customerCharge|rkvaCharge|taxExemptDelivery|billOffset|franchiseFee)\b/.test(wd));
 
 const sc = read('app/scorecard.js');
 ok('Scorecard: calls buildingAnnualUse', /buildingAnnualUse\(projId, b\.id\)/.test(sc));
@@ -38,8 +38,8 @@ const out = sb.eval ? null : vm.runInContext(
   '_wdElecCostReconciliation({rows:[{bill:{totalCost:"1,000.00",billOffset:"-2,012.04",customerCharge:"10.50",facKW:"1,200"}}]})',
   sb,
 );
-ok('Woodland: other charges = 10.50 + -2012.04', out && Math.abs(out.otherCharges - (10.5 - 2012.04)) < 1e-9);
-ok('Woodland: total reads 1,000.00 as 1000', out && out.total === 1000);
-ok('Woodland: facKW 1,200 reads 1200', out && out.facKwMax === 1200);
+ok('Client report: other charges = 10.50 + -2012.04', out && Math.abs(out.otherCharges - (10.5 - 2012.04)) < 1e-9);
+ok('Client report: total reads 1,000.00 as 1000', out && out.total === 1000);
+ok('Client report: facKW 1,200 reads 1200', out && out.facKwMax === 1200);
 console.log(fails ? fails + ' FAILED' : 'ALL PASSED');
 process.exit(fails ? 1 : 0);
