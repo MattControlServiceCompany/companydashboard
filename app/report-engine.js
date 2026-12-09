@@ -25222,22 +25222,29 @@ function _rptA36RecommendedTimelineHTML(d) {
 /**
  * _rptA36MonthlySavingsBlock - the "Monthly Estimated Savings" table of ONE option (Matt 2026-12-09, e1dfbd12; the layout of the reference savings workbook ("Savings" sheet)).
  * The numbers are the ones of svMonthlyEstimatedSavings (app/energy-savings.js; computations/project-savings.js psMonthlyTable): this function only prints them.
- * The page is 684 px wide, so the year prints as two tables with the same rows: January to June with Q1 and Q2, and July to December with Q3 and Q4.
- * half 0 = the heading, the basis sentence and January to June; half 1 = July to December (each is placed alone, so a page never holds more than fits). '' with no estimate. No savings gate here: the caller asks _rptProposalShowSavings and the section box.
+ * The page is 684 px wide and the text is the report body size (RPT_BODY_PX; no smaller text, Matt 2026-12-09), so the year prints as two tables with the same rows:
+ * January to June with Q1 and Q2, and July to December with Q3 and Q4. Every table has the Total of the year. The column widths below fit the longest value
+ * (six digits and a comma: the utility cost of a quarter and of the year) at that size, so no value is cut off.
+ * half 0 = the heading, the basis sentence, the notes of the buildings and January to June; half 1 = July to December (each is placed alone, so a page never
+ * holds more than fits). '' with no estimate. No savings gate here: the caller asks _rptProposalShowSavings and the section box.
  */
 function _rptA36MonthlySavingsBlock(summaryData, projId, tierKey, tierLabel, half) {
   var est = summaryData && summaryData.option ? summaryData.option[tierKey] : null;
   var T = est && typeof svMonthlyEstimatedSavings === 'function' ? svMonthlyEstimatedSavings(projId, est) : null;
   if (!T) return '';
   var G = svMonthlyGrid(T);
-  var thStyle = 'padding:3px 4px;font-size:9px;font-weight:700;color:var(--rpt-page-text);text-align:center;border:1px solid var(--rpt-border)';
-  var tdStyle = 'padding:3px 4px;font-size:9px;color:var(--rpt-page-text);border:1px solid var(--rpt-border);text-align:right;vertical-align:top';
+  var thStyle = 'padding:2px 3px;font-size:' + RPT_BODY_PX + 'px;font-weight:700;color:var(--rpt-page-text);text-align:center;border:1px solid var(--rpt-border)';
+  var tdStyle = 'padding:2px 3px;font-size:' + RPT_BODY_PX + 'px;color:var(--rpt-page-text);border:1px solid var(--rpt-border);text-align:right;vertical-align:top';
   var halves = [
     { name: 'January to June', idx: [0, 1, 2, 3, 4, 5, 13, 14, 12] },
     { name: 'July to December', idx: [6, 7, 8, 9, 10, 11, 15, 16, 12] },
   ];
+  // Column widths in px (684 in all): label 208, six months 50, two quarters 58, the year 60.
+  var colWidth = function (i) {
+    return i === 12 ? 60 : i >= 13 ? 58 : 50;
+  };
   var table = function (h) {
-    var colgroup = '<colgroup><col style="width:252px">' + h.idx.map(function () { return '<col style="width:48px">'; }).join('') + '</colgroup>';
+    var colgroup = '<colgroup><col style="width:208px">' + h.idx.map(function (i) { return '<col style="width:' + colWidth(i) + 'px">'; }).join('') + '</colgroup>';
     var head = '<tr><th style="' + thStyle + '">' + _escHtml(tierLabel + ': ' + h.name) + '</th>' + h.idx.map(function (i) { return '<th style="' + thStyle + '">' + _escHtml(G.head[i + 1]) + '</th>'; }).join('') + '</tr>';
     var body = G.rows
       .map(function (r) {
@@ -25245,14 +25252,32 @@ function _rptA36MonthlySavingsBlock(summaryData, projId, tierKey, tierLabel, hal
         return '<tr><td style="' + tdStyle + ';text-align:left' + bold + '">' + _escHtml(r.label) + '</td>' + h.idx.map(function (i) { return '<td style="' + tdStyle + bold + '">' + r.cells[i] + '</td>'; }).join('') + '</tr>';
       })
       .join('');
-    return '<table class="rpt-mp-dense" style="width:684px;max-width:684px;border-collapse:collapse;table-layout:fixed;margin-bottom:8px"' + '>' + colgroup + '<thead>' + head + '</thead><tbody>' + body + '</tbody></table>';
+    return '<table style="width:684px;max-width:684px;border-collapse:collapse;table-layout:fixed;margin-bottom:8px">' + colgroup + '<thead>' + head + '</thead><tbody>' + body + '</tbody></table>';
   };
   if (half === 1) return '<div style="margin-top:12px">' + table(halves[1]) + '</div>';
+  // The notes: a building whose months are not read from monthly bills says so (the same facts as the formula view of the Energy Savings tab: monthsFrom, thermsFrom).
+  var noGas = [];
+  var byWeather = [];
+  var byDays = [];
+  T.buildings.forEach(function (b) {
+    if (b.thermsFrom) noGas.push(b.building);
+    if (b.monthsFrom === 'annual bills, monthly share by weather') byWeather.push(b.building);
+    else if (b.monthsFrom) byDays.push(b.building);
+  });
+  var noteStyle = 'font-size:' + RPT_BODY_PX + 'px;color:var(--rpt-page-text);line-height:1.4;margin-bottom:6px';
+  var notes = '';
+  if (byWeather.length)
+    notes += '<div style="' + noteStyle + '">' + _escHtml(_rptA36JoinList(byWeather)) + ': some utility bills cover many months, so the use of each of those months is shared by the weather of the month.</div>';
+  if (byDays.length)
+    notes += '<div style="' + noteStyle + '">' + _escHtml(_rptA36JoinList(byDays)) + ': some utility bills cover many months, so the use of each of those months is shared by the number of days of the month.</div>';
+  if (noGas.length)
+    notes += '<div style="' + noteStyle + '">' + _escHtml(_rptA36JoinList(noGas)) + ': no gas meter, so the gas use of each month follows the gas use of the other buildings of this option.</div>';
   return (
     '<div style="margin-top:12px">' +
     '<div style="font-size:' + RPT_SECTION_HEAD_PX + 'px;font-weight:700;color:var(--rpt-page-text);margin-bottom:4px">Monthly Estimated Savings: ' + _escHtml(tierLabel) + '</div>' +
-    '<div style="font-size:10px;color:var(--rpt-page-text);line-height:1.5;margin-bottom:6px">Dollars per month. Each yearly estimate is split over the months by the share of the building use in that month' +
-    (T.year ? ' (utility bills of ' + _escHtml(T.year) + ')' : '') + '. The months add up to the yearly estimate of the option. Utility cost is the cost of the buildings in this option.</div>' +
+    '<div style="' + noteStyle + '">Dollars per month. Each yearly estimate is split over the months by the share of the building use of each month' +
+    (T.year ? ' (utility bills of ' + _escHtml(T.year) + ')' : '') + '. The months add up to the yearly estimate. Utility cost is the cost of the buildings in this option.</div>' +
+    notes +
     table(halves[0]) +
     '</div>'
   );
