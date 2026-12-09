@@ -6730,8 +6730,12 @@ function emCheckPointLabel(rawName, equipCategory, sampleValue) {
   // An impossible reading on a correct label is a data fault (sensor or scaling), not a label error. A percent may run a little under 0 or
   // over 100; torque may be negative (regeneration).
   var percentLow = /\bTorque\b/i.test(label) ? -100 : -5;
-  if (parsed && (unit === '%' || /\bPercent\b/i.test(label)) && (number < percentLow || number > 105) && !/\b(Energy|Power|Hours|Demand)\b/i.test(label)) {
+  if (parsed && (unit === '%' || unit === '%rh' || /\bPercent\b/i.test(label)) && (number < percentLow || number > 105) && !/\b(Energy|Power|Hours|Demand)\b/i.test(label)) {
     issues.push({ code: 'valueFault', text: 'a percent value outside ' + percentLow + ' to 105 ("' + valueText + '")' });
+  }
+  // A humidity reading cannot be at or below 0 or above 105 percent. A review flag; the label and the point stay.
+  if (parsed && (unit === '%rh' || emIsHumidityReadingLabel(label)) && (number <= 0 || number > 105) && !issues.some(function (found) { return found.code === 'valueFault'; })) {
+    issues.push({ code: 'valueFault', text: 'review: reading outside physical range; possible sensor or setup fault. A humidity at or below 0 or above 105 percent ("' + valueText + '")' });
   }
   if (parsed && /\bTemperature\b/i.test(label) && !stateLike && !/\b(Delta|Difference)\b/i.test(label) && (unit === '' || unit === 'f' || unit === 'c')) {
     var rangeLowF = /\bFreezer\b/i.test(label) ? -150 : -40;
@@ -7233,6 +7237,23 @@ function _emCO2Verdict(rawVal) {
   return { status: 'ok' };
 }
 
+// A label that names a humidity reading (a sensor or a measured value), not a setpoint, alarm, command, status or selection.
+// The one test for the humidity guard (emGetNormalizedPoints) and the humidity range flag (emCheckPointLabel).
+function emIsHumidityReadingLabel(label) {
+  var text = String(label == null ? '' : label);
+  return /\bHumidity\b/i.test(text) && !/\b(Alarm|Fault|Setpoint|Limit|Command|Selection|Status|PID|Enable|Request|Deadband|Offset|Failed)\b/i.test(text);
+}
+
+// A point that is a physical humidity sensor on the unit (the only humidity point that gets a priced investigation line).
+// Not a physical sensor: a network, weather-feed, controller or computed value, a shared outdoor humidity, a return air humidity
+// without the word Sensor, or any point on a chiller plant unit.
+function emIsPhysicalHumiditySensorPoint(pointName, label, category) {
+  if (category === 'chwp') return false;
+  var text = String(label == null ? '' : label);
+  if (!/\bHumidity Sensor\b/i.test(text) || !emIsHumidityReadingLabel(text)) return false;
+  return !/\b(Network|Weather Service|Controller|Average|Outside Air Humidity)\b/i.test(text + ' ' + String(pointName == null ? '' : pointName));
+}
+
 function _emRHVerdict(rawVal) {
   if (rawVal == null) return { status: 'ok' };
   var s = String(rawVal).trim();
@@ -7536,6 +7557,27 @@ function emGetNormalizedPoints(row) {
       reason: _qgVerdict.reason || 'implausible value',
     });
     if (_qgVerdict.status === 'failed') delete result[_qgCol];
+  }
+
+  // A physical humidity sensor point ("Humidity Sensor", "Primary Humidity Sensor") has a generic agreed label and no
+  // zoneRelativeHumidity column, so the column guard above never reads it. It gets the same verdict (_emRHVerdict) by its label.
+  // Only a physical sensor is priced (emIsPhysicalHumiditySensorPoint); other impossible humidity readings get a review flag in
+  // emCheckPointLabel. The point stays; the reading is only recorded as a deficiency. A point that fills zoneRelativeHumidity was
+  // already judged above and is skipped.
+  var _humRaw = row.pointsRaw && typeof row.pointsRaw === 'object' && !Array.isArray(row.pointsRaw) ? row.pointsRaw : null;
+  if (_humRaw) {
+    Object.keys(_humRaw).forEach(function (humName) {
+      var humVal = _humRaw[humName];
+      if (humVal == null || humVal === '') return;
+      if (emMapPointToColumn(humName, null, undefined, row.category) === 'zoneRelativeHumidity') return;
+      if (!emIsPhysicalHumiditySensorPoint(humName, emPointPanelInfo(humName, row.category, humVal).label, row.category)) return;
+      var humVerdict = _emRHVerdict(humVal);
+      if (humVerdict.status === 'ok') return;
+      if (!result._excludedSensors) {
+        Object.defineProperty(result, '_excludedSensors', { value: [], enumerable: false, writable: true, configurable: true });
+      }
+      result._excludedSensors.push({ col: 'zoneRelativeHumidity', raw: humVal, status: humVerdict.status, reason: humVerdict.reason || 'implausible value' });
+    });
   }
 
   _emPointsComputedCache.set(row, result);
