@@ -24166,7 +24166,7 @@ function _rptA36VisionInnerHTML(d, opts) {
     '</ul>' +
     '<div style="' +
     BODY +
-    ';margin-top:4px">Later work can be planned when needs and budget allow. The Full Scope option already includes the fault reports and some extra devices. The other options do not include this work.</div>';
+    ';margin-top:4px">Later work can be planned when needs and budget allow. The Full Scope option already includes every applicable ASHRAE 36 optimization sequence, the fault reports and some extra devices. The other options do not include this work.</div>';
 
   // Expected Outcomes section REMOVED 2026-07-27 (client review, verbatim: "Just get rid of the
   // entire Expected Outcomes page. No questions."). Was previously a bullet-list section inside
