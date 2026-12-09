@@ -6922,7 +6922,8 @@ function emTidyPointName(rawName, keepParentheses, equipCategory) {
     .replace(/\bVolts\b/g, 'Voltage')
     .replace(/\bPercent(age)? Charge\b/g, 'Charge Percent')
     .replace(/\b(Cool|Heat) (?=(Requests?|Setpoint|Minimum|Lockout|Enable)\b)/g, function (all, word) { return word + 'ing '; })
-    .replace(/\b(Degree Days(?: Today| Yesterday| Month| Year)?) Write\b/g, '$1')
+    // The BAS tag word Write at the end of a name is not part of the type (Degree Days Year Write, Yearly Use Write).
+    .replace(/(?<=\S) Write$/, '')
     .replace(/\bApproach$/, 'Approach Temperature')
     .replace(/^Current (?=(Unit|Status|State|Mode)\b)/, '')
     .replace(/\bUnit State$/, 'Unit Status')
@@ -7060,8 +7061,8 @@ function emSpecificPointLabelRaw(rawName, equipCategory, currentLabel, isNumeric
     var energyUnit = /mwh/i.test(raw) ? 'MWh' : /kvah/i.test(raw) ? 'kVAh' : 'kWh';
     return 'Energy Total (' + energyUnit + ')';
   }
-  // 2c. A Valid Test Point of a drive, a boiler or a meter is the generic test / valid point.
-  if (/\bvalid test point\b/i.test(raw)) return 'Generic Test / Valid Point';
+  // 2c. A Valid Test Point of a drive, a boiler or a meter is the generic test / valid point. A bypass mode label is not that: the name keeps its equipment word (Bypass Valid Test Point, like Boiler Valid Test Point).
+  if (/\bvalid test point\b/i.test(raw)) return /Bypass Mode/.test(currentLabel || '') ? tidy : 'Generic Test / Valid Point';
   // 3. Smoke, fire, emergency.
   var fireman = /shutdown from fireman/i.test(raw);
   if (fireman) return "Fireman's Panel Shutdown Status";
@@ -7197,10 +7198,6 @@ function emSpecificPointLabelRaw(rawName, equipCategory, currentLabel, isNumeric
   if (/\bswitch$/i.test(fallbackSource) && isNumeric) fallbackSource += ' Status / State';
   var onOff = /\bon\s*\/?\s*off$/i.test(raw) && fallbackSource.split(' ').length <= 3;
   if (onOff) { var onOffBase = emStripWords(tidy, /\bon\s*\/?\s*off\b/gi); return (onOffBase ? onOffBase + ' ' : '') + 'On / Off Status'; }
-  // A name that starts with Prohibit keeps a Lockout label of the table (Prohibit Fan Change).
-  if (/^prohibit\b/i.test(tidy) && /\bLockout\b/.test(currentLabel || '')) return null;
-  // A name that is only Hand, Off, Auto words and Switch keeps the Hand-Off-Auto label of the table.
-  if (/^((auto|off|hand|on|manual)\s*[\/-]?\s*)+switch$/i.test(tidy)) return null;
   var withoutUnits = fallbackSource.replace(EM_NUMERIC_UNIT_WORDS, '');
   if (emNameWordsClear(fallbackSource.replace(/\bOn\/Off\b/g, 'On Off').replace(/\//g, ' ').replace(/\s+/g, ' ')) && fallbackSource.split(' ').length >= 2 && EM_SPECIFIC_ROLE_WORDS.test(fallbackSource) && !/[:]/.test(fallbackSource) && !/[\/]/.test(fallbackSource.replace(/ Status \/ State$/, '').replace(/\bOn\/Off\b/, '')) && !/[0-9]/.test(withoutUnits.replace(/\b(CO2|A2L)\b/g, ''))) fallback = fallbackSource;
   var dashParts = fallback && / - /.test(raw) ? raw.replace(/\([^)]*\)/g, ' ').split(' - ') : null;
@@ -7275,14 +7272,15 @@ function emCorrectPointLabel(rawName, equipCategory, currentLabel, isNumeric) {
   if (circuitLetter && /Circuit [A-Z]\/[A-Z]$/.test(currentLabel)) return currentLabel.replace(/Circuit [A-Z]\/[A-Z]$/, 'Circuit ' + circuitLetter[1].toUpperCase());
   // R9c-7: one word form per meaning: "Status Flag" is a Status; "Runtime Hours / Exceeded" in an alarm label is the Runtime alarm; a heat-exchanger or chiller flow request is the status of the request.
   if (/ Status Flag$/.test(currentLabel)) return currentLabel.replace(/ Flag$/, '');
-  if (/\bruntime hours exceeded$/i.test(raw) && /Runtime (Hours|Exceeded) Alarm \/ Fault Flag$/.test(currentLabel)) return currentLabel.replace(/Runtime (Hours|Exceeded)/, 'Runtime');
+  if (/\bruntime hours exceeded$/i.test(raw) && /Runtime Hours Alarm \/ Fault Flag$/.test(currentLabel)) return currentLabel.replace(/Runtime Hours/, 'Runtime Exceeded');
   if (/^(heat exchanger|chiller)\s*\d*\s+(condenser|evaporator)\s+(flow request off|flow request|flow off|valve open)$/i.test(raw) && currentLabel !== tidy + ' Status') return emSpecificPointLabelRaw(rawName, equipCategory, currentLabel, isNumeric);
-  // R9c-8: a tag C1, C2 (no word chiller in the name) does not prove a chiller: the label does not say Chiller.
-  if (/^c[0-9]+\b/i.test(raw) && !/\bchill/i.test(raw) && /^Chiller .*Alarm \/ Fault Flag$/.test(currentLabel)) return currentLabel.replace(/^Chiller /, '');
-  // R9c-9: a Valid Test Point of a drive is not a bypass mode.
-  if (/\bvalid test point\b/i.test(raw) && /Bypass Mode/.test(currentLabel)) return 'Generic Test / Valid Point';
+  // R9c-8 (round 9d): a tag C1, C2 (no word chiller in the name) does not prove a chiller on another row type: the label does not say Chiller. On a chiller plant row (chwp) the tag is a chiller: the label keeps Chiller.
+  if (equipCategory !== 'chwp' && /^c[0-9]+\b/i.test(raw) && !/\bchill/i.test(raw) && /^Chiller .*Alarm \/ Fault Flag$/.test(currentLabel)) return currentLabel.replace(/^Chiller /, '');
   // R9c-11: the active fault description of a controller is a code (number); one word form for every tag form of the name.
-  if (/active\s*fault\s*desc/i.test(raw) && isNumeric && currentLabel !== 'Active Fault Description Code') return 'Active Fault Description Code';
+  // Round 9d: on a chiller plant row (chwp) it is the code of the chiller.
+  if (/active\s*fault\s*desc/i.test(raw) && isNumeric) { var faultCodeLabel = (equipCategory === 'chwp' ? 'Chiller ' : '') + 'Active Fault Description Code'; if (currentLabel !== faultCodeLabel) return faultCodeLabel; }
+  // Round 9d: a Meter Input on a power row is the energy input of the meter (kWh); meter and plumbing rows keep their own label.
+  if (/^meter input$/i.test(tidy) && equipCategory === 'power' && isNumeric && currentLabel === 'Meter Input Reading') return 'Meter Energy Input (kWh)';
   // R9c-12: a valve that the name does not call an isolation valve is not labeled an isolation valve (the guess is dropped).
   if (/\bIsolation\b/.test(currentLabel) && !/\biso/i.test(raw) && /\bvalve\b/i.test(raw) && /Feedback$/.test(tidy)) return isNumeric ? tidy.replace(/Valve Feedback$/, 'Valve Position Feedback') : tidy;
   // R9c-10: a note in the label (", speed named") is not part of the type.
@@ -7439,6 +7437,10 @@ function emCheckPointLabel(rawName, equipCategory, sampleValue) {
   }
   if (parsed && /\b(CO2|Pressure)\b/i.test(label) && !/\b(Setpoint|Alarm|Fault|Diagnostic|Status|Flag)\b/i.test(label) && (unit === 'f' || unit === 'c')) {
     issues.push({ code: 'valueFault', text: 'review: a reading in a temperature unit ("' + valueText + '") on a label that is not a temperature; possible sensor or setup fault' });
+  }
+  // -32768 is the BAS null (invalid) value of a signed 16-bit register: a review flag on any point, whatever the label says. The point stays.
+  if (parsed && number === -32768) {
+    issues.push({ code: 'valueFault', text: 'review: a BAS null value ("' + valueText + '", -32768); the sensor or the point is not read' });
   }
   // A negative where the quantity cannot be negative is a review flag (possible deficiency, for example a reversed CT). The label and the point stay.
   if (parsed && (number < -1 || (number < 0 && /\b(Current|Amps)\b/i.test(label))) && /\b(Current|Amps|Power|Demand|kW|kWh|Energy|Flow|Airflow|Speed|Frequency|Voltage)\b/i.test(label) && !/\b(Reactive|kVAr|Factor|Delta|Difference|Torque|Net)\b/i.test(label)) {
