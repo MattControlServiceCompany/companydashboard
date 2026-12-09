@@ -13,7 +13,8 @@ ok('utility-data: no inline kWh / (kW x 24 x days) load factor', !/\* 24 \* (day
 ok('utility-data: load factor reads eaLoadFactor', (ud.match(/eaLoadFactor\(/g) || []).length >= 7);
 ok('calculators: load factor reads eaLoadFactor', /eaLoadFactor\(kwh, kw, 24 \* days\)/.test(read('app/calculators.js')));
 const gs = read('app/graphics-setpoints.js');
-ok('graphics-setpoints: annualized EUI reads computePeriodEUI / computeMonthlyEUI', !/\* 12\) \/ sqft/.test(gs) && /computePeriodEUI\(r12Kbtu/.test(gs) && /computeMonthlyEUI\(moKbtu/.test(gs));
+// The 12-month EUI card reads the owner bldgsAnnualUse (app/utility-data.js; its eui is computePeriodEUI over the summed kBtu and area), 2026-12-09 one month-use owner.
+ok('graphics-setpoints: 12-month EUI reads bldgsAnnualUse (computePeriodEUI) and month EUI computeMonthlyEUI', !/\* 12\) \/ sqft/.test(gs) && /bldgsAnnualUse\(/.test(gs) && /sum\.eui = sum\.sqft > 0 \? computePeriodEUI\(sum\.kBtu, 12, sum\.sqft\)/.test(ud) && /computeMonthlyEUI\(moKbtu/.test(gs));
 ok('utility-data: radar EUI reads computePeriodEUI', /computePeriodEUI\(siteKBtu, 12, sqft\)/.test(ud));
 ['app/pipeline-diagram.js', 'app/utility-data.js', 'computations/anomaly-detection.js'].forEach((f) =>
   ok(f + ': gas usage reads resolveGasUsageTherms', /m\.commodity === 'Gas' \? resolveGasUsageTherms\(b\)/.test(read(f))),
