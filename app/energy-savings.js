@@ -1315,7 +1315,117 @@ function svOptionTrace(r, label) {
   });
   return trace;
 }
+// ── Monthly Estimated Savings (2026-12-09, e1dfbd12): the monthly table of one option of the Service Proposal, the layout of the Louisburg "Savings" sheet.
+// ONE function builds it (svMonthlyEstimatedSavings -> psMonthlyTable); the Energy Savings tab, the Service Proposal pages (Download PDF and Word) and the
+// Excel export (EstimateWorkbookExport.exportMonthlySavings) all read its result. svMonthlyGrid makes the rows of text every view prints. ──
+const SV_MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+// svMonthlyEstimatedSavings(projId, est): est = the option estimate (summaryData.option[tier], the _pricingOptionSavingsEstimate result). null with no estimate.
+function svMonthlyEstimatedSavings(projId, est) {
+  if (!est || !est.items) return null;
+  const T = psMonthlyTable(est, (name) => {
+    const id = _pricingUtilityBuildingId(projId, name);
+    return id ? buildingAnnualMonths(projId, id) : null;
+  });
+  return T.complete ? T : null;
+}
+const _svMoney = (v) => Math.round(v).toLocaleString('en-US');
+const _svPct1 = (v) => (v === null || v === undefined ? '' : (v * 100).toFixed(1) + '%');
+// svMonthlyGrid(T): { head: [text of the 18 headers], rows: [{ label, cells: [17 texts], kind: 'measure' | 'total' | 'plain' }] }. Whole dollars.
+function svMonthlyGrid(T) {
+  const head = ['Estimated, dollars per month'].concat(SV_MONTHS, ['Total', 'Q1', 'Q2', 'Q3', 'Q4']);
+  const sum12 = (a) => a.reduce((x, y) => x + y, 0);
+  const money = (a) => a.map(_svMoney).concat([_svMoney(sum12(a))], psQuarters(a).map(_svMoney));
+  const rows = T.measures.map((m) => ({ label: m.label, cells: money(m.usd12), kind: 'measure' }));
+  if (Math.abs(sum12(T.overlap)) >= 0.5) rows.push({ label: 'Overlap of measures (each end use counts once)', cells: money(T.overlap), kind: 'measure' });
+  rows.push({ label: 'Total Estimated Savings', cells: money(T.total), kind: 'total' });
+  rows.push({ label: 'Utility Cost' + (T.year ? ' (' + T.year + ' bills)' : ' (bills)'), cells: money(T.cost), kind: 'plain' });
+  rows.push({ label: 'Projected Utility Cost', cells: money(T.projected), kind: 'plain' });
+  const qs = psQuarters(T.total);
+  const qc = psQuarters(T.cost);
+  rows.push({
+    label: 'Savings %',
+    cells: T.share.map(_svPct1).concat([_svPct1(T.annual.share)], qs.map((v, i) => _svPct1(qc[i] > 0 ? v / qc[i] : null))),
+    kind: 'plain',
+  });
+  return { head: head, rows: rows };
+}
+// svMonthlyFormulaHtml(T): the formula view of the monthly table: the rule, the inputs with their sources, the use of each building by month, the rates,
+// and one worked cell with the real values. Every value is read from T (psMonthlyTable); nothing is computed here but the text.
+function svMonthlyFormulaHtml(T) {
+  const n0 = (v) => _svNum(Math.round(v));
+  let h = `<div style="${SV_FV_HEAD}">How the monthly values are made</div>`;
+  h += `<div style="padding:2px 0 6px;color:var(--text2)">Each yearly saving is split over the 12 months by the share of the building's use in that month, the method of the Louisburg savings workbook. Saving of a month = yearly kWh x (kWh used in the month / kWh used in the year) x $ per kWh + yearly therms x (therms used in the month / therms used in the year) x $ per therm. The 12 months add up to the yearly estimate. Utility cost = the bills of the same 12 months. Projected utility cost = utility cost - total estimated savings. Savings % = total estimated savings / utility cost.</div>`;
+  h += `<div style="${SV_FV_HEAD}">Measures (each measure alone): yearly saving</div>`;
+  h += _svFvTable(
+    ['Measure', 'Building', 'kWh / yr', 'Therms / yr', '$ Estimated / yr', 'Where it comes from'],
+    T.lines.map((l) => [_escHtml(l.label), _escHtml(l.building), n0(l.annualKwh), n0(l.annualTherms), _svUsdCents(l.total), 'the Estimated case of the measure formula (Service Proposal Measures list)']),
+    [2, 3, 4],
+  );
+  h += `<div style="${SV_FV_HEAD}">Use of each building by month, and its rates</div>`;
+  const useHead = ['Building and use'].concat(SV_MONTHS, ['Year', 'Rate']);
+  const useRows = [];
+  T.buildings.forEach((b) => {
+    const y = (a) => a.reduce((x, z) => x + z, 0);
+    useRows.push([_escHtml(b.building) + ': kWh used'].concat(b.useKwh12.map(n0), [n0(y(b.useKwh12)), '$' + b.rate.elec.toFixed(4) + ' per kWh']));
+    useRows.push([_escHtml(b.building) + ': therms used' + (b.thermsFrom ? ' (' + _escHtml(b.thermsFrom) + ')' : '')].concat(b.useTherms12.map(n0), [n0(y(b.useTherms12)), '$' + (b.rate.gas || 0).toFixed(4) + ' per therm']));
+    useRows.push([_escHtml(b.building) + ': utility cost, $'].concat(b.cost12.map(n0), [n0(y(b.cost12)), '']));
+  });
+  h += _svFvTable(useHead, useRows, [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13]);
+  const l0 = T.lines.find((l) => l.annualKwh > 0);
+  const b0 = l0 ? T.buildings.find((b) => b.building === l0.building) : null;
+  if (l0 && b0) {
+    const mo = l0.kwh12.indexOf(Math.max.apply(null, l0.kwh12));
+    const yearKwh = b0.useKwh12.reduce((x, z) => x + z, 0);
+    h += `<div style="${SV_FV_HEAD}">One value worked out: ${_escHtml(l0.label)}, ${_escHtml(l0.building)}, ${SV_MONTHS[mo]} (electricity part)</div>`;
+    h += `<div style="padding:2px 0 6px;color:var(--text2)">${n0(l0.annualKwh)} kWh x (${n0(b0.useKwh12[mo])} kWh / ${n0(yearKwh)} kWh) = ${_svNum(l0.kwh12[mo], 6)} kWh; x $${b0.rate.elec.toFixed(4)} per kWh = <b>${_svUsdCents(l0.kwh12[mo] * b0.rate.elec)}</b>. The therms part is split the same way with the therms of the building.</div>`;
+  }
+  h += `<div style="${SV_FV_HEAD}">Total row and overlap row</div><div style="padding:2px 0 6px;color:var(--text2)">The total of each building uses the kWh and therms of that building after the overlap rule (see How the option total is estimated), split by the same month shares and priced with the same rates. Overlap row = total estimated savings - the measure rows. The total of the 12 months = ${_svUsdCents(T.annual.total)}; the yearly estimate of the option = ${_svUsdCents(T.annual.estimate)}.</div>`;
+  return h;
+}
+// svMonthlyTableHtml(T, title): the table on screen (site table standard: grid lines, header depth var(--s1), a bold total row).
+function svMonthlyTableHtml(T, title, formulaId) {
+  const G = svMonthlyGrid(T);
+  const th = 'border-right:1px solid var(--border);border-bottom:1px solid var(--border2);background:var(--s1);padding:3px 3px;text-align:right;font-weight:600;white-space:nowrap';
+  const td = 'border-right:1px solid var(--border);border-bottom:1px solid var(--border);padding:3px 3px;text-align:right;white-space:nowrap';
+  const lab = 'text-align:left;white-space:normal;word-break:break-word;min-width:150px';
+  const head = G.head.map((t, i) => `<th style="${th}${i === 0 ? ';' + lab : ''}">${_escHtml(t)}</th>`).join('');
+  const body = G.rows
+    .map((r) => {
+      const st = r.kind === 'total' ? ';background:var(--s1);font-weight:700;border-top:2px solid var(--border2)' : '';
+      return `<tr><td style="${td};${lab}${st}">${_escHtml(r.label)}</td>${r.cells.map((c) => `<td style="${td}${st}">${c}</td>`).join('')}</tr>`;
+    })
+    .join('');
+  return `<div style="font-weight:700;margin:4px 0 4px">${_escHtml(title)}</div><div class="ch-tbl-outer" style="border:1px solid var(--border);border-radius:6px;overflow-x:auto"><table class="dtbl sv-monthly-table" style="width:100%;table-layout:auto"><thead><tr>${head}</tr></thead><tbody>${body}</tbody></table></div>`;
+}
 // formula view end
+// svDownloadMonthlySavings(projId, tier): the Monthly Estimated Savings of one option as an Excel file with live formulas (EstimateWorkbookExport.exportMonthlySavings).
+async function svDownloadMonthlySavings(projId, tier) {
+  try {
+    const sd = _pricingComputeSummaryData(projId, _pricingGetEstimate(projId));
+    const T = svMonthlyEstimatedSavings(projId, sd.option && sd.option[tier]);
+    if (!T) {
+      showToast('No monthly estimate for this option', 'error');
+      return;
+    }
+    await chLoadLib('exceljs');
+    const proj = projects.find((x) => String(x.id) === String(projId));
+    const name = proj ? proj.client || proj.name || 'Project' : 'Project';
+    const optionName = tier === 'full-scope' ? 'Full Scope' : 'Recommended';
+    const blob = await EstimateWorkbookExport.exportMonthlySavingsBlob(T, { title: 'Monthly Estimated Savings', project: name, option: optionName });
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = name + ' - Monthly Estimated Savings, ' + optionName + '.xlsx';
+    document.body.appendChild(a);
+    a.click();
+    setTimeout(() => {
+      URL.revokeObjectURL(a.href);
+      a.remove();
+    }, 1000);
+    showToast('Exported ' + a.download, 'success');
+  } catch (e) {
+    showToast('Excel export failed: ' + (e && e.message ? e.message : e), 'error');
+  }
+}
 // svToggleFormula(id): shows or hides the formula row under a measure row or an option row.
 function svToggleFormula(id) {
   const row = document.getElementById(id);
@@ -1381,6 +1491,24 @@ function _svProposalMeasuresHtml(projId) {
       },
     )
     .join('');
+  // Monthly Estimated Savings of Recommended and Full Scope (2026-12-09): the same table the Service Proposal prints, with its formulas and the Excel file.
+  let sdMonthly = null;
+  try {
+    sdMonthly = _pricingComputeSummaryData(projId, _pricingGetEstimate(projId));
+  } catch (e) {
+    sdMonthly = null;
+  }
+  const monthlyHtml = [['recommended', 'Recommended'], ['full-scope', 'Full Scope']]
+    .map(([tier, name], i) => {
+      const T = sdMonthly && sdMonthly.option ? svMonthlyEstimatedSavings(projId, sdMonthly.option[tier]) : null;
+      if (!T) return '';
+      const id = `sv-fv-mon-${projId}-${i}`;
+      return `<div style="margin-bottom:12px">${svMonthlyTableHtml(T, 'Monthly Estimated Savings: ' + name, id)}
+          <div style="margin-top:4px"><span ${head(id, 'sv-fv-head')}><span class="sv-fv-mark" style="display:inline-block;width:14px;color:var(--text2)">▸</span>How the monthly values are made</span>
+          <button class="btn btn-sm" style="margin-left:14px" onclick="svDownloadMonthlySavings('${projId}','${tier}')">Download Monthly Estimated Savings (Excel)</button></div>
+          <div id="${id}" style="display:none;background:var(--s3);padding:4px 14px 6px;font-size:12px;border:1px solid var(--border);border-radius:6px;margin-top:4px">${svMonthlyFormulaHtml(T)}</div></div>`;
+    })
+    .join('');
   const full = S.options.fullScope.total;
   const fullDone = S.options.fullScope.complete; // the same completeness check the option table uses: an incomplete scope prints a dash, never 0
   const hdr = (t, a) => `<th style="${th};${a || ''}">${t}</th>`;
@@ -1393,6 +1521,7 @@ function _svProposalMeasuresHtml(projId) {
               <table class="dtbl" id="sv-proposal-options-${projId}"><thead><tr>${hdr('Option')}${hdr('kWh / yr', right)}${hdr('Therms / yr', right)}${hdr('$ Estimated / yr', right)}${hdr('Cost', right)}${hdr('Payback', right)}</tr></thead>
               <tbody>${optRows}</tbody></table>
             </div>
+            ${monthlyHtml}
             <div class="ch-tbl-outer" style="border:1px solid var(--border);border-radius:6px;overflow:hidden">
               <table class="dtbl" id="sv-proposal-list-${projId}"><thead><tr>${hdr('Measure')}${hdr('Building')}${hdr('Compl.', 'text-align:center')}${hdr('Rec.', 'text-align:center')}${hdr('Full', 'text-align:center')}${hdr('Opt.', 'text-align:center')}${hdr('kWh / yr', right)}${hdr('Therms / yr', right)}${hdr('$ Estimated / yr', right)}</tr></thead>
               <tbody>${measureRows}</tbody>

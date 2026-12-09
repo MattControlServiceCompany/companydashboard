@@ -1015,6 +1015,35 @@ function _udMonthComplete(byYM, ym, commodities) {
   const monthly = commodities.filter((c) => c !== 'Propane');
   return monthly.every((c) => m.n[c]);
 }
+// _udAnnualWindow(mu): the newest 12 complete bill months of a buildingMonthUse result: { win (12 year-months, oldest first), endMonth } or null.
+// The ONE window rule: buildingAnnualUse and buildingAnnualMonths both read it.
+function _udAnnualWindow(mu) {
+  const byYM = mu.byYM;
+  const commodities = mu.commodities;
+  const yms = Object.keys(byYM).sort().filter((ym) => _udMonthComplete(byYM, ym, commodities));
+  if (!yms.length) return null;
+  const endMonth = yms[yms.length - 1];
+  const win = presentedMonthRange(addMonth(endMonth, -11), endMonth);
+  if (!win.every((ym) => _udMonthComplete(byYM, ym, commodities))) return null;
+  return { win: win, endMonth: endMonth };
+}
+// buildingAnnualMonths(pid, bid) - the use and the cost of each CALENDAR month (January to December) inside the window of buildingAnnualUse
+// (the newest 12 complete bill months; each calendar month is in it once): { label (as buildingAnnualUse), kwh[12], therms[12], cost[12] }, or null with no window.
+// The Service Proposal monthly savings split a yearly saving by these months (computations/project-savings.js psMonthlyTable).
+function buildingAnnualMonths(pid, bid) {
+  const mu = buildingMonthUse(pid, bid);
+  const w = mu ? _udAnnualWindow(mu) : null;
+  const u = w ? buildingAnnualUse(pid, bid) : null;
+  if (!u) return null;
+  const out = { label: u.label, kwh: new Array(12).fill(0), therms: new Array(12).fill(0), cost: new Array(12).fill(0) };
+  w.win.forEach((ym) => {
+    const mo = Number(ym.slice(5, 7)) - 1;
+    out.kwh[mo] = mu.byYM[ym].kwh;
+    out.therms[mo] = mu.byYM[ym].therms;
+    out.cost[mo] = mu.byYM[ym].cost;
+  });
+  return out;
+}
 // buildingAnnualUse(pid, bid) - THE one answer to "how much energy did this building use in its newest 12 complete bill months".
 // For REPORTING use (Audit Report building pages and the utility comparison page): it reads every Electric, Gas and Propane meter of the
 // building directly and ignores project.scope.meterExcludeIds (that exclusion is for the savings baseline, not for what the building used).
@@ -1031,11 +1060,10 @@ function buildingAnnualUse(pid, bid) {
   const b = mu.b;
   const byYM = mu.byYM;
   const commodities = mu.commodities;
-  const yms = Object.keys(byYM).sort().filter((ym) => _udMonthComplete(byYM, ym, commodities));
-  if (!yms.length) return null;
-  const endMonth = yms[yms.length - 1];
-  const win = presentedMonthRange(addMonth(endMonth, -11), endMonth);
-  if (!win.every((ym) => _udMonthComplete(byYM, ym, commodities))) return null;
+  const w = _udAnnualWindow(mu);
+  if (!w) return null;
+  const endMonth = w.endMonth;
+  const win = w.win;
   const sum = win.reduce(
     (a, ym) => ({ kwh: a.kwh + byYM[ym].kwh, therms: a.therms + byYM[ym].therms, gal: a.gal + byYM[ym].gal, cost: a.cost + byYM[ym].cost, elecCost: a.elecCost + byYM[ym].elecCost, gasCost: a.gasCost + byYM[ym].gasCost, est: a.est + byYM[ym].est, bills: a.bills + byYM[ym].bills }),
     { kwh: 0, therms: 0, gal: 0, cost: 0, elecCost: 0, gasCost: 0, est: 0, bills: 0 },
