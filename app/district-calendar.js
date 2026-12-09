@@ -790,7 +790,7 @@ async function distCalRemove(projId, idx) {
   distCalRefreshPanels(projId);
 }
 
-function distCalDeleteAll(projId) {
+async function distCalDeleteAll(projId) {
   const p = projects.find((x) => x.id === projId);
   if (!p) return;
   const count = (p.districtCalendar || []).length;
@@ -807,6 +807,8 @@ function distCalDeleteAll(projId) {
   p.districtCalendar = [];
   sset('en_projects', projects);
   renderDistCalTable(projId);
+  if (typeof window.sactPersist === 'function') await window.sactPersist(projId); // as distCalRemove: the What needs to change card drops the deleted events
+  distCalRefreshPanels(projId);
   showToast('All calendar events deleted');
 }
 
@@ -867,10 +869,16 @@ async function distCalReadFile(file, projId) {
     status.style.display = '';
     status.textContent = 'Reading: ' + file.name + '...';
   }
-  const buf = await file.arrayBuffer();
-  if (status) status.textContent = 'Extracting text from PDF...';
-  const text = await dcExtractPDFText(buf);
-  distCalProcessText(projId, text);
+  try {
+    const buf = await file.arrayBuffer();
+    if (status) status.textContent = 'Extracting text from PDF...';
+    const text = await dcExtractPDFText(buf);
+    distCalProcessText(projId, text);
+  } catch (e) {
+    // A file that is not a readable PDF must not leave the status on "Extracting text" (same wording as distCalLoadURL).
+    if (status) status.textContent = 'Could not read that file — try a different PDF';
+    showToast('Could not read the PDF file');
+  }
 }
 // #74: Store pending import events keyed by projId for the preview/approval flow
 window._distCalPendingImport = window._distCalPendingImport || {};
