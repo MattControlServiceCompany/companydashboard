@@ -144,7 +144,7 @@ const ok = (c, m) => {
     ok(Math.abs(R.avgHeat - 69.3333) < 0.01 && Math.abs(R.avgCool - 74.3333) < 0.01, 'A9: the average occupied setpoints use the 3 judged zones (the electrical room is left out of the average as it is of the count): ' + R.avgHeat + ' / ' + R.avgCool);
     ok(/The count and the averages leave out one mechanical, electrical or network room/.test(S), 'A9: the Appendix A text says the averages leave the room out');
     ok(R.otherUnits.length === 1 && R.otherUnits[0].name === 'UH-5', 'A10: the heater UH-5 reports setpoints and is no zone terminal unit: it is named as left out: ' + JSON.stringify(R.otherUnits));
-    ok(/leave out one other unit that reports setpoints \(UH[-\u2011]5\)/.test(T) && /leave out one other unit that reports setpoints \(UH[-\u2011]5\)/.test(S), 'A10: the chapter opportunity and Appendix A name the unit left out of the zone count');
+    ok(/leave out one other unit that reports setpoints: UH[-\u2011]5\./.test(T) && /leave out one other unit that reports setpoints: UH[-\u2011]5\./.test(S), 'A10: the chapter opportunity and Appendix A name the unit left out of the zone count');
     ok(/two radiant heaters, two baseboard heaters and four unit heaters/.test(T) && !/(?:eight|nine) heaters/.test(T.split('System Overview')[1] || ''), 'A6: the chapter and the overview name the kinds of heaters');
     ok(/enables the \w+ heaters that share an enable point together with the other heaters of their program|enables the heaters of each program together/.test(T), 'A6: the shared Enable point is said as "together"');
     ok(/The building automation system enables the pump\. The other points of this equipment are monitoring points\./.test(T) && !/This equipment has monitoring points only\. [^]*Domestic Hot Water Pump/.test(T), 'A8: domestic hot water with an Enable point is not "monitoring points only"');
@@ -189,6 +189,9 @@ const ok = (c, m) => {
       return row && row.otherUnits.map((u) => u.name).join(',');
     });
     ok(taggedName === 'UH-5' || taggedName === 'UH‑5', 'A10: the left-out unit name has no library tag: ' + taggedName);
+    // A10 / C5: a left-out name with its own room in parentheses keeps every bracket (the list follows a colon, so no outer bracket is removed).
+    const parenText = await page.evaluate(() => _a36DetNormalizeText(_a36SetpointOtherUnitsText({ otherUnits: [{ name: 'DOAS-1', count: 1 }, { name: 'CUH-1 (Entry 020)', count: 1 }] })));
+    ok(/report setpoints: DOAS[-\u2011]1 and CUH[-\u2011]1 \(Entry 020\)\.$/.test(parenText) && !/\(\(|\)\)/.test(parenText), 'A10: the list of left-out units keeps the room in parentheses: ' + parenText);
 
     // ---------------- D1 / A4 / A5 / B5 / D2 / D3 / D4: the flag CSV and the sentences it changes (second synthetic project) ----------------
     const G = await page.evaluate(async () => {

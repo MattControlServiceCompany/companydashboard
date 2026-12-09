@@ -21314,7 +21314,7 @@ function _a36SetpointOtherUnitsText(row) {
   var other = row && row.otherUnits;
   if (!other || !other.length) return '';
   var total = other.reduce(function (sum, u) { return sum + u.count; }, 0);
-  return ' The count and the averages cover the zone terminal units and leave out ' + (total === 1 ? 'one other unit' : rptCount(total) + ' other units') + ' that ' + (total === 1 ? 'reports' : 'report') + ' setpoints (' + _a36DetJoin(other.map(function (u) { return u.name; })) + ').';
+  return ' The count and the averages cover the zone terminal units and leave out ' + (total === 1 ? 'one other unit' : rptCount(total) + ' other units') + ' that ' + (total === 1 ? 'reports' : 'report') + ' setpoints: ' + _a36DetJoin(other.map(function (u) { return u.name; })) + '.';
 }
 // The zone units a library's setpoint count leaves out (no setpoint reading in the export; offline when emIsUnitOffline says so), named once where the
 // count is printed, so "24 zones" next to "25 zone terminal units" is explained (Matt 2026-12-07, M-03). '' when none.
