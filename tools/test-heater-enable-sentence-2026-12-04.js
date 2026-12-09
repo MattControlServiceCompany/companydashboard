@@ -5,7 +5,7 @@ const fs = require('fs');
 const path = require('path');
 const src = fs.readFileSync(path.join(__dirname, '..', 'app', 'report-engine.js'), 'utf8');
 const fn = src.match(/function _a36DetControlSentences\([\s\S]*?\n}\r?\n/)[0];
-const heater = fn.slice(fn.indexOf("} else if (cat === 'heater') {"), fn.indexOf("} else if (cat === 'heater') {") + 900);
+const heater = fn.slice(fn.indexOf("} else if (cat === 'heater') {"), fn.indexOf("} else if (cat === 'heater') {") + 1400); // 1400 characters: the point list branch is longer than the old one-sentence branch (Matt 2026-12-09)
 let fails = 0;
 const ok = (c, m) => {
   console.log((c ? 'PASS ' : 'FAIL ') + m);
@@ -13,6 +13,7 @@ const ok = (c, m) => {
 };
 ok(heater.length > 100, 'the heater branch is found');
 ok(!/starts and stops/.test(heater), 'the heater sentence does not say "starts and stops" on the schedule');
-ok(/BAS \+ 'enables the heater\.'/.test(heater), 'the heater sentence says the system enables the heater');
+// Matt 2026-12-09 #1 principle: point list, no inferred logic
+ok(/'The heater has an enable point\.'/.test(heater) && /' has an enable point\.'/.test(heater) && !/enables the heater/.test(heater.replace(/\/\/.*$/gm, '')), 'the heater sentence lists the enable point (a point list), it does not say the system enables the heater');
 console.log(fails ? fails + ' FAILED' : 'ALL PASSED');
 process.exit(fails ? 1 : 0);

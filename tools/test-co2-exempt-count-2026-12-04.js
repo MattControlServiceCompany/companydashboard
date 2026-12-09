@@ -35,8 +35,8 @@ const ok = (c, m) => {
     });
     ok(res.base === 4, 'base of the CO2 count leaves the two exempt units out (6 units, 2 exempt = 4): ' + res.base);
     ok(res.baseAllExempt === 2, 'a group whose units are all exempt keeps its own count (fallback): ' + res.baseAllExempt);
-    ok(/^Of the other 3, 1 has a CO2 sensor point and 2 serve rooms whose type needs no CO2 sensor\.$/.test(res.note), 'note names the exempt units: ' + res.note);
-    ok(/^The other 2 serve rooms whose type needs no CO2 sensor\.$/.test(res.noteExemptOnly), 'note when the other units are all exempt: ' + res.noteExemptOnly);
+    ok(/^Of the other three, one has a CO2 sensor point and two serve rooms whose type needs no CO2 sensor\.$/.test(res.note), 'note names the exempt units: ' + res.note);
+    ok(/^The other two serve rooms whose type needs no CO2 sensor\.$/.test(res.noteExemptOnly), 'note when the other units are all exempt: ' + res.noteExemptOnly);
     // End to end: the printed sentence of the finding counts against the whole group and the note follows it.
     const e2e = await page.evaluate(async () => {
       let n = 0;
@@ -53,7 +53,7 @@ const ok = (c, m) => {
     });
     const bad = e2e.filter((x) => x.units > 0 && x.groupTotal === 5 && x.narrow === false);
     ok(e2e.length > 0, 'the synthetic library has a CO2 finding: ' + JSON.stringify(e2e));
-    ok(e2e.every((x) => x.narrow === true && /^3 of the 5 /.test(x.head) && /The other 2: |Of the other 2, 1 has a CO2 sensor point and 1 serves a room whose type needs no CO2 sensor\./.test(x.head)), 'headline: "3 of the 5 ... lack ..." then the note about the other 2: ' + e2e.map((x) => x.head).join(' || '));
+    ok(e2e.every((x) => x.narrow === true && /^Three of the five /.test(x.head) && /The other two: |Of the other two, one has a CO2 sensor point and one serves a room whose type needs no CO2 sensor\./.test(x.head)), 'headline: "3 of the 5 ... lack ..." then the note about the other 2: ' + e2e.map((x) => x.head).join(' || '));
     ok(bad.length === 0, 'no CO2 finding counts against a group that holds exempt units without the note');
     ok(errs.length === 0, 'no page errors: ' + errs.slice(0, 2).join(' | '));
   } finally {

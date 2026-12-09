@@ -63,11 +63,11 @@ const ok = (c, m) => {
     ok(res.gamma === 2, 'Gamma: two baseboard heaters (status 1,2 = amperage 0-1.1, 0-1.2); "Baseboard Heaters Enable" and a bare "Baseboard Heater" name none = 2: ' + res.gamma + ' [' + res.gammaNames + ']');
     ok(res.delta === 0, 'Delta: a water heater point is no heater: ' + res.delta);
     ok(/Alpha Library has six heaters\./.test(t), 'building paragraph says "Alpha Library has six heaters.": ' + ((/Alpha Library has [^.]*\./.exec(t) || [])[0] || ''));
-    ok(/Alpha Library controls [^.]*six heaters/.test(t), 'overview sentence says six heaters: ' + ((/Alpha Library controls[^.]*\./.exec(t) || [])[0] || ''));
-    ok(/Beta Library controls [^.]*two heaters \(Radiant Heater 1, Radiant Heater 2\)/.test(t), 'Beta overview names two heaters: ' + ((/Beta Library controls[^.]*\./.exec(t) || [])[0] || ''));
+    ok(/Alpha Library has points for [^.]*six heaters/.test(t), 'overview sentence says six heaters (Matt 2026-12-09 #1 principle: points, not "controls"): ' + ((/Alpha Library has points for[^.]*\./.exec(t) || [])[0] || ''));
+    ok(/Beta Library has points for [^.]*two heaters \(Radiant Heater 1, Radiant Heater 2\)/.test(t), 'Beta overview names two heaters: ' + ((/Beta Library has points for[^.]*\./.exec(t) || [])[0] || ''));
     ok(/\b10 heaters\b/.test(t), 'executive summary counts 10 heaters (6 + 2 + 2): ' + ((/[^.]*\b\d+ heaters\b[^.]*\./.exec(t) || [])[0] || '').slice(0, 220));
     ok(/Heaters\s+6\b/.test(t), 'Alpha building table row: Heaters 6');
-    ok(/The building automation system enables each heater\./.test(res.alphaText), 'Alpha: all six heaters have an enable point (own tag, or the heater row): ' + res.alphaText);
+    ok(/Each heater has an enable point\./.test(res.text) && !/enables each heater/.test(res.text), 'Alpha: all six heaters have an enable point (own tag, or the heater row); Matt 2026-12-09 #1 principle: a point list, not "enables"');
     ok(/Heaters\s+6\b[^\n]*4 heaters have their BAS points on another unit and are not scored/.test(t), 'Alpha table line says the 4 point heaters are not scored: ' + ((/Heaters\s+6[^\n]*/.exec(t) || [])[0] || ''));
     ok(/Heaters\s+2\b[^\n]*2 heaters have their BAS points on another unit and are not scored/.test(t), 'Beta/Gamma (only point heaters): the line says they are not scored: ' + ((/Heaters\s+2[^\n]*/.exec(t) || [])[0] || ''));
     ok(errs.length === 0, 'no page errors: ' + errs.slice(0, 2).join(' | '));

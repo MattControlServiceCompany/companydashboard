@@ -93,7 +93,7 @@ const { launchBrowser } = require(path.join(ROOT, 'tools', 'launch-browser.js'))
     ok(/lighting control units/i.test(r.cover) && />\s*(\d+)\s*</.test(r.cover), 'the cover counts the lighting units');
     ok(r.types[r.types.length - 1] === '7 Lighting Control Units', 'the equipment-by-type line ends with the lighting units: ' + JSON.stringify(r.types));
     ok(r.bldTokens.every((t) => /Lighting Control Units/.test(t)), 'each building page has a Lighting Control Units row');
-    ok(/The building automation system controls .*lighting control units/.test(r.paras[0]) && /photocell point/.test(r.paras[0]), 'Alpha lighting description states units and the missing photocell: ' + r.paras[0]);
+    ok(/The building automation system has points for .*lighting control units/.test(r.paras[0]) && /photocell point/.test(r.paras[0]), 'Alpha lighting description states units and the missing photocell: ' + r.paras[0]);
     ok(r.overview.every((t) => /lighting control unit/.test(t)), 'the System Overview names the lighting units: ' + r.overview[0]);
     ok(/Lighting Controls/.test(r.exec) && /lighting control units/.test(r.exec), 'the Detailed Executive Summary has a Lighting Controls part');
     const lightText = [r.paras.join(' '), r.modelKeys.join(' '), r.lightSentence, r.overview.join(' ')].join(' ');

@@ -76,7 +76,8 @@ ok(lits.every((s) => /variable-speed savings/.test(s)), '3. no report string say
   ok(!/part\('Solution'/.test(RE) && !/pointIsControllerOnly/.test(RE) && !/programming only, no device to install/.test(RE), '1. the findings print no Solution line');
   // 6: a sentence that holds for some terminals leads with the count
   ok(/function some\(keys, noun\)/.test(RE) && /On ' \+ _a36DetCountWord\(n\) \+ ' of the ' \+ _a36DetCountWord\(total\)/.test(RE) && !/function part\(keys, noun\)/.test(RE), '6. a sentence about some of the units starts "On one of the 35 terminals, ..." (words for one to nine, Matt 2026-12-09)');
-  ok(/'The damper modulates to hold ' \+ holdText/.test(RE), '6. the partial damper sentence reads "the damper modulates", never "the damper of each terminal"');
+  // Matt 2026-12-09 #1 principle: point list, no inferred logic
+  ok(/'a damper command point and ' \+ flowWord/.test(RE) && !/The damper modulates to hold|damper of each terminal/.test(RE), '6. the partial damper sentence lists the damper command point and the airflow point (a point list, no "modulates" sentence), never "the damper of each terminal"');
   // 7: no line break inside an equipment tag or a time
   const nt = sandbox.n('<p>UH-1 &amp; ERV-2 run 7:00 AM-7:00 PM</p>');
   ok(nt === '<p>UH\u20111 &amp; ERV\u20112 run 7:00\u00A0AM\u20117:00\u00A0PM</p>', '7. a tag has a non-breaking hyphen, a time a non-breaking space and hyphen: ' + JSON.stringify(nt));
@@ -141,16 +142,22 @@ ok(lits.every((s) => /variable-speed savings/.test(s)), '3. no report string say
     }, fnSrc(RE, '_fmtAvg') + '\n' + fnSrc(RE, '_fmtDeadband'));
 
     ok(r.cap[0] === 'Graphic' && r.cap[1] === 'Graphic' && r.cap[2] === 'Properties' && r.cap[3] === 'Graphic' && r.cap[4] === 'Logic' && r.cap[5] === '' && r.cap[6] === '', '2. the caption prints only the page type word: ' + JSON.stringify(r.cap));
-    ok(r.pumps.join(' | ') === 'one primary chilled water pump with a variable frequency drive | two secondary chilled water pumps with variable frequency drives', '3. pumps with a speed point or a drive point have a variable frequency drive: ' + r.pumps.join(' | '));
-    ok(r.pump1.join('') === 'one hot water pump with a variable frequency drive', '3. one pump: ' + r.pump1.join(''));
+    // Matt 2026-12-09 #1 principle: point list, no inferred logic
+    ok(r.pumps.join(' | ') === 'one primary chilled water pump with a drive point | two secondary chilled water pumps with speed command points', '3. pumps with a speed point or a drive point list a speed command point (no "variable frequency drive" claim): ' + r.pumps.join(' | '));
+    // Matt 2026-12-09 #1 principle: point list, no inferred logic
+    ok(r.pump1.join('') === 'one hot water pump with a speed command point', '3. one pump, a point list (no "variable frequency drive" claim): ' + r.pump1.join(''));
     ok(/font-size:70%/.test(r.title) && /font-weight:400/.test(r.title) && /color:var\(--rpt-page-text\)/.test(r.title) && !/<span[^>]*rpt-blue/.test(r.title), '4. the (n of m) label: 70% size, normal weight, body colour, not the heading blue: ' + r.title.slice(-150));
     ok(r.fmt.bold === false && r.fmt.sizeHalfPt === 29 && r.fmt.color && r.fmt.color !== '1A5276', '4. Word: the label inside a bold heading is not bold, 70% of the size, body colour: ' + JSON.stringify(r.fmt));
     ok(r.fmtBold.bold === true, '4. Word: a bold element stays bold');
     ok(r.db[0] === '5.6°F' && r.db[1] === '4.2°F' && r.db[2] === '3.0°F', '9. deadband = printed cooling average - printed heating average (5.6, 4.2; no averages = stored value): ' + r.db.join(', '));
-    ok(r.six === 'has six supply fans and one variable frequency drive', '11. six fans, one drive: ' + r.six);
-    ok(r.two === 'has two supply fans, each with a variable frequency drive', '11. two fans, two drives (each): ' + r.two);
-    ok(r.one === 'has a supply fan and a return fan, each with a variable frequency drive', '11. one fan each: ' + r.one);
-    ok(/^has two supply fans with one variable frequency drive and a return fan with a variable frequency drive$/.test(r.mixed), '11. shared drive plus own drive: ' + r.mixed);
+    // Matt 2026-12-09 #1 principle: point list, no inferred logic
+    ok(r.six === 'has points for six supply fans and one drive point', '11. six fans, one drive, a point list: ' + r.six);
+    // Matt 2026-12-09 #1 principle: point list, no inferred logic
+    ok(r.two === 'has points for two supply fans, each with a drive point', '11. two fans, two drives (each), a point list: ' + r.two);
+    // Matt 2026-12-09 #1 principle: point list, no inferred logic
+    ok(r.one === 'has points for a supply fan and a return fan, each with a drive point', '11. one fan each, a point list: ' + r.one);
+    // Matt 2026-12-09 #1 principle: point list, no inferred logic
+    ok(/^has points for two supply fans with one drive point and a return fan with a drive point$/.test(r.mixed), '11. shared drive plus own drive, a point list (no "variable frequency drive" claim): ' + r.mixed);
     ok(r.off[0] === true && r.off[1] === false && r.off[2] === false, '13. only the offline deficiency is recognised: ' + r.off.join(','));
     ok(r.kinds.join(',') === 'zone,zone,zone,zone,ahu,ahu,ahu,,', '15. the unit kinds (every terminal and air unit counts, no hidden exclusion; none): ' + r.kinds.join(','));
     ok(r.base === 5 && r.baseNone === 2, '15. the base of a group is all its units (5 of 5; a group with none keeps its count): ' + r.base + ', ' + r.baseNone);

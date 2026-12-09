@@ -48,12 +48,12 @@ const ok = (c, m) => {
     const t = res.text.replace(/[\u2011\u2010]/g, '-');
     const has = (re) => (re.exec(t) || [])[0] || '';
     ok(res.counts.join(' ') === 'UH-1 & UH-2=2 UH-3=1 CUH-20 & -21=2 CUH-20 & CUH-21=2 UH-1 and UH-2=2 UH-1 & CUH-2=1 AHU-1 & ERV-1=1 Study 115/116/108/107=1 Women 120 / Men 119=1 AHU-1 / AHU-2 / ERV-1=1 UH-1, UH-2 & UH-3=1', 'emNamedUnitCount of the name forms: ' + res.counts.join(' | '));
-    ok(/controls three heaters \(UH-1 & UH-2, UH-3\)/.test(t), 'overview: "controls three heaters (UH-1 & UH-2, UH-3)": ' + has(/Alpha Library controls[^.]*\./));
+    ok(/has points for three heaters \(UH-1 & UH-2, UH-3\)/.test(t), 'overview: "has points for three heaters (UH-1 & UH-2, UH-3)" (Matt 2026-12-09 #1 principle: points, not "controls"): ' + has(/Alpha Library has points for[^.]*\./));
     ok(/Alpha Library has three heaters\./.test(t), 'type paragraph: "Alpha Library has three heaters." ' + has(/Alpha Library has [a-z]+ heaters?\./));
     const alphaPara = has(/Alpha Library has three heaters[.][^\n]*/);
     ok(!/The heater\b/.test(alphaPara) && !/one heater\b/.test(alphaPara), 'type paragraph of three heaters says no "The heater" or "one heater": ' + alphaPara.slice(0, 160));
     ok(/Beta Library has two heaters\./.test(t), 'shorthand "CUH-20 & -21": "Beta Library has two heaters." ' + has(/Beta Library has [a-z]+ heaters?\./));
-    ok(/two VAV terminal units|two variable air volume terminal units|two [^.,]*terminal units/.test(t.split('Gamma Library controls')[1] || ''), 'room slash names stay one unit each (two terminal units)');
+    ok(/two VAV terminal units|two variable air volume terminal units|two [^.,]*terminal units/.test(t.split('Gamma Library has points for')[1] || ''), 'room slash names stay one unit each (two terminal units)');
     ok(res.total === 3 + 2 + 2 && res.rowsTotal === 5, 'summary total counts units, rows stay the score weight: totalEquip ' + res.total + ' (rows ' + res.rowsTotal + ')');
     ok(/Control Service Company reviewed 7 pieces of equipment/.test(t), 'executive summary: "reviewed 7 pieces of equipment": ' + has(/reviewed [^.]*pieces of equipment/));
     ok(/\b5 heaters\b/.test(t), 'executive summary names 5 heaters: ' + has(/[^.]*\b\d+ heaters\b[^.]*\./));
