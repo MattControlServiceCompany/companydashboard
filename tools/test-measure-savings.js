@@ -125,6 +125,23 @@ const est = (key, qty, B) => {
   B4.fanCapKwh = 14560; // half of the 29,120 kWh of fans
   near(est('ahu_dsp_reset', 2, B4).likely.kwh, 5218.6 / 2, 'the fan cap scales the unit energy', 0.0002);
   near(est('ahu_dsp_reset', 2, B4).likely.baseByUse.fan, 14560, 'the base is the capped fan end use');
+  // (Matt 2026-12-09, C-2026-12-09-1) fan hours from the BAS occupied window: 5 to 21 h = 16 h x 364 days = 5,824 h = 1.6 x the 3,640 h default
+  const BW = mkB();
+  BW.window = { start: 5, stop: 21, level: 'matrix', source: 'synthetic schedule' };
+  const ew = est('ahu_dsp_reset', 2, BW);
+  near(ew.likely.kwh, 5218.6 * 1.6, 'BAS window 5-21 h: 5,824 fan hours, 1.6 x the default saving', 0.0002);
+  const hin = ew.likely.inputs.filter((x) => /^Fan run hours/.test(x.name))[0];
+  assert.ok(hin && hin.value === 5824 && hin.level === 'matrix' && /BAS occupied window 5 to 21 h/.test(hin.source), 'the fan hours input shows the window: ' + JSON.stringify(hin));
+  const BD = mkB();
+  const hd = est('ahu_dsp_reset', 2, BD).likely.inputs.filter((x) => /^Fan run hours/.test(x.name))[0];
+  assert.ok(hd && hd.value === 3640 && hd.level === 'default', 'no BAS schedule (default window): the 3,640 h default');
+  const BT = mkB();
+  BT.window = { start: 5, stop: 21, level: 'matrix', source: 'synthetic schedule' };
+  BT.fanUnits.forEach((u) => { u.hoursLevel = 'trend'; });
+  near(est('ahu_dsp_reset', 2, BT).likely.kwh, 5218.6, 'units with trend run hours keep their own hours (the window does not apply)', 0.0002);
+  const BZ = mkB();
+  BZ.window = { start: 18, stop: 8, level: 'matrix', source: 'synthetic overnight' };
+  near(est('ahu_dsp_reset', 2, BZ).likely.kwh, 5218.6, 'a window with no positive span takes the default', 0.0002);
   ok('reset: unknown drive counts in likely and high; known none: 0 with a reason; no Matrix VAV rows: still estimated; no fan unit: the fan model default; a trend pass replaces the default; the fan cap applies');
 }
 // 2. supply air temperature reset

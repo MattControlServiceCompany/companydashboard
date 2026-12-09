@@ -237,6 +237,16 @@ function _msWorstLevel(list, field) {
   return order[worst];
 }
 
+// The fan run hours of the duct static pressure reset (Matt 2026-12-09, decision C-2026-12-09-1): the BAS occupied window of the building, every day,
+// = (stop - start) x the days of the default (fanDefaultRunHours / the MS_DEFAULT_WINDOW span = 364). A building with no BAS schedule has the default
+// window, so it gets the 3,640 h default. A unit with trend run hours keeps its own (_msFanUnitKwh). Returns { v, level, src }.
+function _msWindowFanHours(B, D, i) {
+  var w = B.window;
+  var span = w ? w.stop - w.start : 0;
+  if (!w || w.level === 'default' || !(span > 0)) return { v: _msPick(D.fanHours, i), level: 'default', src: D.fanHours.src };
+  var days = fanDefaultRunHours() / (MS_DEFAULT_WINDOW.stop - MS_DEFAULT_WINDOW.start);
+  return { v: span * days, level: w.level, src: 'the BAS occupied window ' + w.start + ' to ' + w.stop + ' h (' + w.source + ') x ' + days + ' days' };
+}
 /* msDspReset(B, qty): duct static pressure reset (ahu_dsp_reset; spOverride is the same saving, qty null = every unit).
    Per unit of the fan model that has a variable-speed drive (driveStatus 'has': the rule of fanSavingsForUnits):
      saving = unit fan kWh x fanResetSavingsFraction(cut) x pass,    fanResetSavingsFraction = 1 - (fixed + (1 - fixed) x sqrt(1 - cut)^3)
@@ -256,7 +266,8 @@ function msDspReset(B, qty) {
   return _msEach(function (i) {
     var units = anyDrive;
     var cut = _msPick(D.dspCut, i);
-    var hours = _msPick(D.fanHours, i);
+    var fanHours = _msWindowFanHours(B, D, i);
+    var hours = fanHours.v;
     var fb = _msFanBase(B, hours);
     var covered = qty > 0 ? Math.min(qty, units.length) : units.length;
     var frac = fanResetSavingsFraction(cut);
@@ -280,7 +291,7 @@ function msDspReset(B, qty) {
     var inputs = [
       _msInDef('Static pressure cut', D.dspCut, i),
       _msInDef('Share of fans the reset works on', D.dspPass, i),
-      _msInDef('Fan run hours (units with default hours)', D.fanHours, i),
+      _msIn('Fan run hours (units with no run-hours trend)', hours, 'h per year', fanHours.level, fanHours.src),
       _msIn('Fan kW of the ' + units.length + ' units counted', units.reduce(function (s, u) { return s + u.kw; }, 0), 'kW', _msWorstLevel(units, 'kwLevel'), 'fan model (fanModelUnits): ' + _msLevelCounts(units, 'kwLevel')),
       _msIn('Units with a drive not in the data', unknown, 'units', 'default', 'counted: the drive status of the Equipment Matrix is unknown, and unknown is not none'),
       _msIn('Units covered by the item', covered, 'units', 'estimate', 'at most the units counted'),
