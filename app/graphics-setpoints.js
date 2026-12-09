@@ -3279,6 +3279,8 @@ function spDeleteZone(projId, bldgId, idx) {
     if (!p.setpoints) p.setpoints = [];
     const rec = p.setpoints.find((r) => r.buildingId === bldgId);
     if (rec) rec.zones = zones;
+    else p.setpoints.push({ buildingId: bldgId, zones: zones }); // S12: a building with no saved record: the delete must be stored, or the Equipment Matrix rows come back
+    sset('en_projects', projects); // S12: the delete was only in memory and was lost on reload
   }
   renderSetpointsTab(projId);
 }
@@ -3335,6 +3337,7 @@ function spDeleteAllZones(projId, bldgId) {
   )
     return;
   if (rec) rec.zones = [];
+  else p.setpoints.push({ buildingId: bldgId, zones: [] }); // S12: a building with no saved record: store the empty list, or the Equipment Matrix rows come back
   _spClearDraft(projId, bldgId);
   window._spDraft[projId + ':' + bldgId] = [];
   sset('en_projects', projects);
@@ -3461,7 +3464,7 @@ function spPullFromEquipmentMatrix(projId, bldgId) {
 
 function _basFormatDate(isoStr) {
   if (!isoStr) return '';
-  var d = new Date(isoStr);
+  var d = /^\d{4}-\d{2}-\d{2}$/.test(isoStr) ? new Date(isoStr + 'T12:00:00') : new Date(isoStr); // S12: a date with no time is a calendar day; new Date('2026-10-15') is midnight UTC and showed Oct 14 in US time zones
   if (isNaN(d.getTime())) return isoStr;
   return d.toLocaleDateString('en-US', { year: 'numeric', month: 'short', day: 'numeric' });
 }
