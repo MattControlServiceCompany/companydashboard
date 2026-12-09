@@ -2508,6 +2508,10 @@ async function siteResetAllMeterTableSettings() {
    site-ui.js delegates to this array and should NOT maintain its own copy.
 */
 var RELEASE_NOTES = [
+  { v: 'v2026.12.09.423', date: '2026-12-09', title: 'Monthly estimated savings, one month-use source',
+    items: [ { type: 'new', text: 'Service Proposal and Energy Savings: a Monthly Estimated Savings table for each option, with an Excel download. Each month follows the building use of that month.' },
+             { type: 'improved', text: 'Use per month: annual bills are now shared over their months. The scorecard, the Dashboard building table, the EUI card and the Benchmarking table read the same 12 months, so they show the same EUI.' },
+             { type: 'improved', text: 'Equipment Matrix Audit View and the Energy Savings tab open faster on large projects. The values are the same.' } ] },
   { v: 'v2026.12.08.422', date: '2026-12-08', title: 'Savings formulas, point check before the report',
     items: [ { type: 'improved', text: 'Savings: each estimate shows one Estimated value. Click it to open the formula view. Each step shows its formula with the real numbers and the unit of the result.' },
              { type: 'improved', text: 'Point check: the check of BAS points now shows in the report dialog before you click Generate. It also shows on the Equipment Matrix, with links to the items. Plant and hot water equipment types now follow the points on the unit.' },
