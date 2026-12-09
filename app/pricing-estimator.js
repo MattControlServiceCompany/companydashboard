@@ -12125,6 +12125,14 @@ async function pricingExportExcel(projId) {
 //     perTier: { <tier>: base rows (no optional zone CO2 rows) },
 //     optional: { <tier>: _pricingOptionalZoneCo2Summary(...) } }
 function _pricingComputeSummaryData(projId, estimate) {
+  // Every option reads the ASHRAE 36 compliance of the same rows: one memo for the whole summary (equipment-matrix.js emWithComplianceMemo).
+  return typeof emWithComplianceMemo === 'function'
+    ? emWithComplianceMemo(projId, function () {
+        return _pricingComputeSummaryDataBody(projId, estimate);
+      })
+    : _pricingComputeSummaryDataBody(projId, estimate);
+}
+function _pricingComputeSummaryDataBody(projId, estimate) {
   var tierDefs = [
     { key: 'compliance' },
     { key: 'recommended' },

@@ -6285,6 +6285,23 @@ function emAuditCompliance(r, pid, maps, flags) {
   }
   return m.c;
 }
+// Runs fn with the compliance memo on for project pid: the memo that an Audit render uses, now also for any other caller that reads the compliance of the same rows many times
+// (the Energy Savings tab prices three options: about 17 ASHRAE 36 reads of every row). The memo of an Audit render that is already on for this project is kept.
+// The previous memo is put back when fn ends, also when it throws. The values are the ones emComputeCompliance returns; only repeated work is skipped.
+function emWithComplianceMemo(pid, fn) {
+  if (_emCompMemo && String(pid) === String(_emCompMemoPid)) return fn();
+  var prevMemo = _emCompMemo;
+  var prevPid = _emCompMemoPid;
+  _emCompMemo = {};
+  _emCompMemoPid = pid;
+  emAuditCompKeepCheck(pid, typeof emLoadCustomMappings === 'function' ? emLoadCustomMappings(pid) : []);
+  try {
+    return fn();
+  } finally {
+    _emCompMemo = prevMemo;
+    _emCompMemoPid = prevPid;
+  }
+}
 function emAuditSeqReadiness(r, comp) {
   var m = _emCompMemo && _emCompMemo[r.id];
   if (!m || m.c !== comp) return emComputeSequenceReadiness(r, comp);
@@ -6656,7 +6673,27 @@ function emAgreedPointLabel(rawName, equipCategory, sampleValue) {
 // point goes to no audit column. A name not in the table keeps the column of the name rules.
 // labelCategory: the row type for the agreed-label check only. The audit point map (emGetNormalizedPoints) finds the column by name with no row type
 // (the name rules limit some columns to listed types, so a DOAS or RTU "Supply Fan Status" would get no column) and checks the label by row type.
+// The result depends only on the four arguments and on the static name rules and agreed table, so one result is kept for each distinct set of the four
+// (the rows of one project repeat the same few hundred point names thousands of times). The kept results end with _emPointNameCache: every place that
+// resets the name cache puts a new Map there, and this memo is then dropped with it.
+var _emMapColMemo = new Map();
+var _emMapColMemoOwner = null;
 function emMapPointToColumn(pointName, pointType, equipCategory, labelCategory) {
+  if (typeof pointName !== 'string') return emMapPointToColumnUncached(pointName, pointType, equipCategory, labelCategory);
+  if (_emMapColMemoOwner !== _emPointNameCache) {
+    _emMapColMemo = new Map();
+    _emMapColMemoOwner = _emPointNameCache;
+  }
+  var part = function (v) {
+    return v === undefined ? 'u' : v === null ? 'n' : typeof v + String(v); // undefined, null and '' are different arguments: the agreed-table key reads String(v)
+  };
+  var memoKey = pointName + '' + part(pointType) + '' + part(equipCategory) + '' + part(labelCategory);
+  if (_emMapColMemo.has(memoKey)) return _emMapColMemo.get(memoKey);
+  var column = emMapPointToColumnUncached(pointName, pointType, equipCategory, labelCategory);
+  _emMapColMemo.set(memoKey, column);
+  return column;
+}
+function emMapPointToColumnUncached(pointName, pointType, equipCategory, labelCategory) {
   var column = emMapPointToColumnByName(pointName, pointType, equipCategory);
   if (!column || typeof EM_AGREED_POINT_TYPES === 'undefined' || !EM_AGREED_POINT_TYPES) return column;
   if (labelCategory) equipCategory = labelCategory;
