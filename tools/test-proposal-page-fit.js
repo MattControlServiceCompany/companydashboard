@@ -90,6 +90,52 @@ const ok = (c, m) => {
       if (size === 'short') ok(res.n === 1, 'short portfolio: table and closing sections share one page (' + res.n + ' page)');
       ok(res.bad.length === 0, size + ' portfolio (' + res.n + ' pages): no page content reaches the footer zone: ' + res.bad.join(' | '));
     }
+    // A Monthly Estimated Savings block taller than a fresh page (2026-12-09 r5: notes of many buildings put the Savings % row into the footer):
+    // the block must never reach the footer zone, and its notes and table must both print.
+    const tall = await page.evaluate(() => {
+      const realSummary = _rptA36ProposalSummaryData;
+      const realBlock = _rptA36MonthlySavingsBlock;
+      window._rptA36ProposalSummaryData = (d) => Object.assign({}, realSummary(d) || {}, { option: { recommended: {}, 'full-scope': {} } });
+      const rows = (n, tag) => Array.from({ length: n }, (x, i) => '<tr><td style="height:22px">' + tag + ' row ' + (i + 1) + '</td></tr>').join('');
+      window._rptA36MonthlySavingsBlock = (s, pid, key, label, half, part) => {
+        if (half === 1) return '<div style="margin-top:12px"><table>' + rows(3, label + ' second half') + '</table></div>';
+        const notes = '<div>Monthly Estimated Savings: ' + label + '</div>' + Array.from({ length: 16 }, (x, i) => '<div style="height:24px">TALLNOTE ' + label + ' ' + (i + 1) + '</div>').join('');
+        const table = '<table>' + rows(22, 'TALLTABLE ' + label) + '</table>';
+        return '<div style="margin-top:12px">' + (part === 'notes' ? notes : part === 'table' ? table : notes + table) + '</div>';
+      };
+      try {
+        const buildings = [{ name: 'Test Hall A', equipResults: [] }];
+        window.collectASHRAE36Data = () => ({ buildings });
+        const d = { project: { id: 'p', name: 'Test Client' }, rawDate: 'November 13, 2026' };
+        const out = rptPageASHRAE36ProposalPricing(3, d, { itemized: true });
+        const html = Array.isArray(out) ? out.join('') : String(out);
+        const host = document.createElement('div');
+        host.id = 'reportPages';
+        host.innerHTML = html;
+        document.body.appendChild(host);
+        const g = _rptGeometry();
+        const bad = [];
+        const pages = [...host.querySelectorAll('.rpt-page')];
+        pages.forEach((pg, i) => {
+          const pr = pg.getBoundingClientRect();
+          let bottom = 0;
+          pg.querySelector('.rpt-body').querySelectorAll('*').forEach((e) => {
+            const r = e.getBoundingClientRect();
+            if (r.height > 0) bottom = Math.max(bottom, r.bottom - pr.top);
+          });
+          if (bottom > pr.height - g.ftrH) bad.push('page ' + (i + 1) + ': content bottom ' + Math.round(bottom) + ' > ' + Math.round(pr.height - g.ftrH));
+        });
+        const text = host.textContent;
+        const res = { n: pages.length, bad, notes: (text.match(/TALLNOTE Full Scope/g) || []).length, table: (text.match(/TALLTABLE Full Scope/g) || []).length };
+        host.remove();
+        return res;
+      } finally {
+        window._rptA36ProposalSummaryData = realSummary;
+        window._rptA36MonthlySavingsBlock = realBlock;
+      }
+    });
+    console.log('tall monthly: ' + JSON.stringify(tall));
+    ok(tall.bad.length === 0 && tall.notes === 16 && tall.table === 22, 'a monthly block taller than a page: nothing reaches the footer zone, all 16 notes and 22 table rows print: ' + JSON.stringify(tall));
     ok(errs.length === 0, 'no page errors: ' + errs.slice(0, 3).join(' | '));
   } finally {
     await ctx.close();

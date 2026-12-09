@@ -25313,7 +25313,7 @@ function _rptA36MeasureRowName(label) {
   var name = def && A36_SCOPE_PROGRAM[def.key] ? _rptA36ScopeKeyName(def.key) : '';
   return name ? _rptA36ScopeFirstUpper(name) : label;
 }
-function _rptA36MonthlySavingsBlock(summaryData, projId, tierKey, tierLabel, half) {
+function _rptA36MonthlySavingsBlock(summaryData, projId, tierKey, tierLabel, half, part) {
   var est = summaryData && summaryData.option ? summaryData.option[tierKey] : null;
   var T = est && typeof svMonthlyEstimatedSavings === 'function' ? svMonthlyEstimatedSavings(projId, est) : null;
   if (!T) return '';
@@ -25362,15 +25362,14 @@ function _rptA36MonthlySavingsBlock(summaryData, projId, tierKey, tierLabel, hal
     notes += '<div style="' + noteStyle + '">' + _escHtml(_rptA36JoinList(byDays)) + ': some utility bills cover many months, so the use of each of those months is shared by the number of days of the month.</div>';
   if (noGas.length)
     notes += '<div style="' + noteStyle + '">' + _escHtml(_rptA36JoinList(noGas)) + ': no gas meter, so the gas use of each month follows the gas use of the other buildings of this option.</div>';
-  return (
-    '<div style="margin-top:12px">' +
+  var intro =
     '<div style="font-size:' + RPT_SECTION_HEAD_PX + 'px;font-weight:700;color:var(--rpt-page-text);margin-bottom:4px">Monthly Estimated Savings: ' + _escHtml(tierLabel) + '</div>' +
     '<div style="' + noteStyle + '">Dollars per month. Each yearly estimate is split over the months by the share of the building use of each month' +
     (T.year ? ' (' + (estimated.length === T.buildings.length && estimated.length ? 'annual totals of the utility bills of ' : 'utility bills of ') + _escHtml(T.year) + ')' : '') + '. The months add up to the yearly estimate. Utility cost is the cost of the buildings in this option.</div>' +
-    notes +
-    table(halves[0]) +
-    '</div>'
-  );
+    notes;
+  // part 'notes' = the heading, the basis sentence and the notes; part 'table' = January to June alone (the caller splits a block taller than a page).
+  var inner = part === 'notes' ? intro : part === 'table' ? table(halves[0]) : intro + table(halves[0]);
+  return '<div style="margin-top:12px">' + inner + '</div>';
 }
 
 function rptPageASHRAE36ProposalPricing(n, d, opts) {
@@ -25725,7 +25724,19 @@ function rptPageASHRAE36ProposalPricing(n, d, opts) {
     [['recommended', 'Recommended'], ['full-scope', 'Full Scope']].forEach(function (t) {
       [0, 1].forEach(function (half) {
         var monthlyBlock = _rptA36MonthlySavingsBlock(summaryData, d.project.id, t[0], t[1], half);
-        if (monthlyBlock) _placeBlock(monthlyBlock, 'Monthly Estimated Savings: ' + t[1], '', true);
+        if (!monthlyBlock) return;
+        var monthlyLabel = 'Monthly Estimated Savings: ' + t[1];
+        if (_placeBlock(monthlyBlock, monthlyLabel, '', true)) return;
+        // The block starts a new page. A block taller than a fresh page (the notes of many buildings) never runs into the footer
+        // (2026-12-09 r5 page 10): the new page drops the repeated "Cost Estimate" title; still too tall, the table moves to the page after its notes.
+        var fresh = costPages[costPages.length - 1];
+        var freshH = _rptMeasureHtmlH(fresh.body);
+        if (freshH === null || freshH <= _pageBudget) return;
+        fresh.body = monthlyBlock;
+        freshH = _rptMeasureHtmlH(fresh.body);
+        if (freshH === null || freshH <= _pageBudget || half !== 0) return;
+        fresh.body = titleBlock + _rptA36MonthlySavingsBlock(summaryData, d.project.id, t[0], t[1], half, 'notes');
+        costPages.push({ body: titleBlock + _rptA36MonthlySavingsBlock(summaryData, d.project.id, t[0], t[1], half, 'table'), label: monthlyLabel });
       });
     });
   }
