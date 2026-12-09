@@ -708,21 +708,21 @@ function openAuditLogModal() {
           timeStr +
           '</td>' +
           '<td style="padding:4px 8px;white-space:nowrap">' +
-          (actionLabels[e.action] || e.action) +
+          _escHtml(actionLabels[e.action] || e.action) +
           '</td>' +
           '<td style="padding:4px 8px;white-space:nowrap;max-width:120px;overflow:hidden;text-overflow:ellipsis">' +
-          (e.projName || '') +
+          _escHtml(e.projName || '') +
           '</td>' +
           '<td style="padding:4px 8px;white-space:nowrap;max-width:100px;overflow:hidden;text-overflow:ellipsis">' +
-          (e.meterLabel || '') +
+          _escHtml(e.meterLabel || '') +
           '</td>' +
           '<td style="padding:4px 8px;font-family:var(--mono);font-size:11px;white-space:nowrap">' +
-          (e.period || '') +
+          _escHtml(e.period || '') +
           '</td>' +
           '<td style="padding:4px 8px;font-size:11px;color:var(--text2);max-width:250px;overflow:hidden;text-overflow:ellipsis" title="' +
-          (details || '').replace(/"/g, '&quot;') +
+          _escHtml(details || '') +
           '">' +
-          details +
+          _escHtml(details) +
           '</td>' +
           '</tr>'
         );
@@ -5258,7 +5258,7 @@ function _getExportSelectedBills() {
   document.querySelectorAll('#exportScopeTree .st-cb[data-kind="meter"]:checked').forEach(function (cb) {
     const pid = cb.getAttribute('data-pid');
     const bid = cb.getAttribute('data-bid');
-    const mid = cb.getAttribute('data-mid');
+    const mid = cb.getAttribute('data-id'); // app/scope-tree.js writes the node id as data-id (data-mid never existed: Export sent 0 bills)
     const p = projs.find(function (x) {
       return String(x.id) === String(pid);
     });
@@ -6966,8 +6966,9 @@ function wddApplyParsed() {
   const zip = b?.zip || '';
   // Save weather data to ZIP cache — getNormRows now reads from this cache directly
   if (zip) wddSaveCache(zip, _wddParsed);
+  const monthCount = _wddParsed.length; // closeWddModal() empties _wddParsed
   closeWddModal();
-  showToast('Weather data saved — ' + _wddParsed.length + ' months loaded for ZIP ' + zip + ' ✓');
+  showToast('Weather data saved — ' + monthCount + ' months loaded for ZIP ' + zip + ' ✓');
   if (udActiveTab === 'norm') renderMeterWorkspace();
 }
 /* ══════════════════════════════════════════
