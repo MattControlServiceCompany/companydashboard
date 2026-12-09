@@ -1,5 +1,9 @@
 // label sanitizer used by emit-table: no equipment tags, instance codes or client words in a label; no doubled words
-const CLIENT=/^(broadmoor|rockville|shawnee|lenexa|olathe|sunflower|firestation|prairie|gardner|medact|woodland|heritage|northeast|library|courthouse|sheriff|juvenile|baldwin|louisburg|joco|elementary|detention|elections|examiners|warehouse|century|johnson)$/i;
+// client words: private JSON array outside the repo (env CH_SANITIZE_WORDS, else the reference folder of the context root); a missing file stops the tool
+const fs=require('fs'),path=require('path'),os=require('os');
+const WORDS_FILE=process.env.CH_SANITIZE_WORDS||path.join(process.env.CH_CONTEXT_DIR||path.join(os.homedir(),'AI','_context'),'reference','2026-12-09-point-label-sanitize-words.json');
+if(!fs.existsSync(WORDS_FILE))throw new Error('point-label-sanitize: client word list not found: '+WORDS_FILE+' (set CH_SANITIZE_WORDS to a JSON array of words)');
+const CLIENT=new RegExp('^('+JSON.parse(fs.readFileSync(WORDS_FILE,'utf8')).join('|')+')$','i');
 const KEEP=/^(co2|no2|n2|o2|so2|nh3|h2o|h2|pm2\.5|pm10|pm1|24v|r410a|10k|bacnet|mcs|m2|ch4|c3h8|voc)$/i;
 module.exports=function(label,category){
   const words=label.split(' ').filter(Boolean);
