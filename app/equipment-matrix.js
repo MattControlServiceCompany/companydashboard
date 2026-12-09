@@ -6740,7 +6740,7 @@ function emCheckPointLabel(rawName, equipCategory, sampleValue) {
   }
   // A negative where the quantity cannot be negative is a review flag (possible deficiency, for example a reversed CT). The label and the point stay.
   if (parsed && number < -1 && /\b(Current|Amps|Power|Demand|kW|kWh|Energy|Flow|Airflow|Speed|Frequency|Voltage)\b/i.test(label) && !/\b(Reactive|kVAr|Factor|Delta|Difference|Torque|Net)\b/i.test(label)) {
-    issues.push({ code: 'negativeReview', text: 'review: a negative reading ("' + valueText + '") where the quantity cannot be negative; possible deficiency (for example a reversed CT)' });
+    issues.push({ code: 'negativeReview', text: 'review: a negative reading ("' + valueText + '") where the quantity cannot be negative; possible deficiency (for example a reversed current transformer)' });
   }
   for (var mi = 0; mi < EM_LABEL_MEDIUM_NOT_ON_ROW.length; mi++) {
     var rule = EM_LABEL_MEDIUM_NOT_ON_ROW[mi];
