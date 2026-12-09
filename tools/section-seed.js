@@ -65,7 +65,7 @@ function meter(id, commodity, unit, bills, withBaseline, frozenOverlay) {
 // Calendar data for one project (added for tools/test-dash-sched-actions.js; used only when buildBackup({ calendar: { today } })).
 // today = the Chicago calendar day of the run (YYYY-MM-DD). The project gets: a saved calendar copy with `todo` events on that day
 // (each in its own building, each needing a WebCTRL change because the BAS schedule ends before the event) and one covered event, a space
-// map that ties each event to a BAS program, and a saved BAS import for that day. All names are made up.
+// map that ties each event to a BAS program, and a saved BAS import at the start of that Chicago day (never later than the run itself: a Done mark made during the run must not be older than the import). All names are made up.
 function calendarSeed(pid, cal) {
   const day = cal.today;
   const todo = cal.todo == null ? 4 : cal.todo;
@@ -96,7 +96,7 @@ function calendarSeed(pid, cal) {
   return {
     ['en_cal_snap_' + pid]: { fetchedAt: day + 'T12:00:00.000Z', count: Object.keys(events).length, window: { from: day, to: day }, events },
     ['en_space_map_' + pid]: { spaces },
-    ['en_bas_snap_' + pid]: { [day]: { importedAt: day + 'T11:00:00.000Z', rows } },
+    ['en_bas_snap_' + pid]: { [day]: { importedAt: iso(0), rows } },
   };
 }
 
