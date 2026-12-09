@@ -108,7 +108,7 @@ const ok = (c, m) => {
     ok(r.distinct.length === 4 && r.distinct.join(',') === 'Test Library|vav-1,Test Library|vav-2,Test Library|vav-3,Test Library|vav-7', 'distinct units through _a36AuditAffectedUnits (the opportunity listed twice counts each unit once): ' + JSON.stringify(r.distinct));
     ok(r.t && r.t.keys.join(',') === 'dat,lockout,standby,co2', 'features named in the table order: ' + (r.t && r.t.keys.join(',')));
     ok(
-      r.t && /^The programs of .+ have no discharge air temperature control with a 50°F floor, no heating lockout above 50°F outdoor air, no occupancy standby and no CO2 ventilation reset\. The Control Service Company standard terminal unit sequence includes each of these\.$/.test(r.t.headline),
+      r.t && /^The programs of .+ have no discharge air temperature control with a 50°F floor, no heating lockout above 50°F outdoor air, no occupancy standby and no CO2 ventilation reset\.$/.test(r.t.headline) && !/standard terminal unit sequence includes/.test(r.t.headline),
       'headline, as printed: ' + (r.t && r.t.headline)
     );
     ok(
@@ -120,15 +120,15 @@ const ok = (c, m) => {
       'Impact holds one expert sentence per feature, in table order'
     );
     ok(
-      r.t && !/The audit read/.test(r.t.impact) && /reset[^.]*\. (?:The audit did not read the other \d+ programs?\. )?The audit recommends upgrading the terminal unit programs of the library to the Control Service Company standard terminal unit sequence\.$/.test(r.t.impact),
-      'Impact ends with the extent of the reading and the recommendation: ' + (r.t && r.t.impact.slice(-260))
+      r.t && !/The audit read/.test(r.t.impact) && /reset[^.]*\.(?: The audit did not read the other \d+ programs?\.)?$/.test(r.t.impact) && !/recommend/i.test(r.t.impact),
+      'Impact ends with the extent of the reading, no recommendation (JOCO fix B1, 2026-12-09): ' + (r.t && r.t.impact.slice(-260))
     );
     ok(r.t && r.t.key === 'terminalStandard' && r.t.effect === 'Terminal unit control' && r.t.category === 'vav' && r.t.groupLabel === 'Zone terminal units', 'key, effect, equipment type and group of the opportunity'); // (Matt 2026-11-22 3f54bb50) Effect is a short phrase
     ok(
       r.para.indexOf('The terminal unit programs at Test Library fall short of the Control Service Company standard terminal unit sequence. The library has 7 terminal units. The programs the audit read have no discharge air temperature control with a 50°F floor, no heating lockout above 50°F outdoor air, no occupancy standby and no CO2 ventilation reset. These features protect a zone in heating from cold discharge air, save reheat energy in mild weather, save heating, cooling and fan energy in vacant zones and save ventilation energy in lightly used zones.') === 0,
       'Executive Summary paragraph: ' + r.para
     );
-    ok(/The opportunity is to upgrade the terminal unit programs at (these libraries|Test Library) to the standard\.$/.test(r.para), 'Executive paragraph ends with the opportunity (no recommendation in the facts: Matt 2026-12-07 M-14)');
+    ok(/save ventilation energy in lightly used zones\.$/.test(r.para) && !/opportunity is to|recommend/i.test(r.para), 'Executive paragraph ends with the facts: no "opportunity is to" and no recommendation (JOCO fix B1, 2026-12-09)');
     ok(r.devGroups.every((g) => !/terminal unit programs/i.test(g)), 'the opportunity is not listed as a missing device');
     ok(r.noRows === 0 && r.noRowsPara === '', 'no program page read: no opportunity and no paragraph');
     ok(r.info && r.info.byLib['Test Library'] >= 1, 'the opportunity counts in the audit totals of the library');

@@ -1110,6 +1110,14 @@ function buildingAnnualMonths(pid, bid) {
   _udReshapeLongBills(pid, bid, mu, w.win, out);
   return out;
 }
+// buildingAnnualMonthsEstimated(pid, bid): true when a month of the annual window (the window of buildingAnnualMonths) holds a bill that is an estimate (row.estimated of
+// getNormRows: a month estimated from an annual total). The Service Proposal monthly savings table says so (report-engine.js _rptA36MonthlySavingsBlock). No use or cost
+// changes. false with no window.
+function buildingAnnualMonthsEstimated(pid, bid) {
+  const mu = buildingMonthUse(pid, bid);
+  const w = mu ? _udAnnualWindow(mu) : null;
+  return !!w && w.win.some((ym) => mu.byYM[ym].est > 0);
+}
 // _udReshapeLongBills(pid, bid, mu, win, out): the 12-month SHAPE of an annual bill (Matt 2026-11-10: "weather and date normalize the annual data so we have
 // monthly data"). buildingMonthUse shares an annual bill over its months by DAYS (a flat shape; EUI and every total read that). For the monthly savings split
 // the months of each such bill (Electric and Gas rows in mu.byYM[ym].long, inside the window) are reshaped by msWeatherMonthShare (computations/measure-savings.js,

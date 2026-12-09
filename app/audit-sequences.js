@@ -14,6 +14,13 @@
 //    alternative to an enabled method and is dropped.
 //  - Ids of equipment the report does not describe (lighting, meters, domestic hot water pumps, alarm lists) map to null and are dropped.
 // Re-import is idempotent: the rows of every library that is in the CSV are replaced; the rows of other libraries stay (mergeRecord).
+//
+// Screen flags (2026-12-09, D1). A second CSV kind, the "flag CSV" (columns library, equipment_name, sequence_id, field, field_value, source_file),
+// adds one checked or unchecked box of the WebCTRL screen to a stored row. sequence_id is the canonical id of the stored row; field is a key of
+// FLAG_FIELDS; field_value is yes or no (override_point holds text). The row keeps the box as a property (FLAG_FIELDS[field].prop): active,
+// point, warmupCycle, cooldownCycle, warmupFix, cooldownFix, noRange, opensHeatingValve, highLimitDryBulb. A flag that has no stored row blocks the
+// import (nothing is guessed). A re-import of the sequence CSV carries the flags of a matching stored row (mergeRecord), like value and reset.
+// The report (app/report-engine.js _a36DetSequenceIds) reads every property of a row, so a new flag needs an entry here and nothing else.
 // CSV text is read by the site's one CSV reader (lib/csv-parser.js csvParseText); this module writes no CSV reader.
 
 var AuditSequences = (function () {
@@ -23,6 +30,7 @@ var AuditSequences = (function () {
   var ENABLED = 'enabled';
   var AVAILABLE = 'available_not_enabled';
   var REQUIRED_COLUMNS = ['library', 'equipment_name', 'sequence_id', 'status', 'description', 'source_file'];
+  var FLAG_REQUIRED_COLUMNS = ['library', 'equipment_name', 'sequence_id', 'field', 'field_value', 'source_file'];
 
   // helper id -> canonical id (null = not part of a System Description)
   var CANONICAL = {
@@ -76,6 +84,23 @@ var AuditSequences = (function () {
 
   // Present-but-not-switched-on features worth stating to a client.
   var KEEP_AVAILABLE = ['plant_oa_lockout', 'pump_freeze_run', 'pump_freeze_run_trip', 'boiler_rotation', 'pump_rotation', 'cool_oa_lockout', 'heat_oa_lockout'];
+
+  var OVERRIDE_IDS = ['water_fixed_override', 'pump_dp_fixed', 'sat_fixed_override', 'sp_fixed'];
+  // field of the flag CSV -> { prop: the property of the stored row, ids: the canonical ids the field belongs to, type: 'bool' (yes / no) or 'text' }
+  var FLAG_FIELDS = {
+    override_active: { prop: 'active', ids: OVERRIDE_IDS, type: 'bool' }, // the "Active" box next to the override on the screen
+    override_point: { prop: 'point', ids: OVERRIDE_IDS, type: 'text' }, // the name of the point the override holds (the heading of its section on the screen)
+    warmup_cycle_enabled: { prop: 'warmupCycle', ids: ['mode_fixed_setpoints'], type: 'bool' }, // "Initiate At Occupancy" of the warm-up cycle
+    cooldown_cycle_enabled: { prop: 'cooldownCycle', ids: ['mode_fixed_setpoints'], type: 'bool' },
+    warmup_fix: { prop: 'warmupFix', ids: ['mode_fixed_setpoints'], type: 'bool' }, // "During Warm-Up Cycle Fix Supply Air Set Point" box
+    cooldown_fix: { prop: 'cooldownFix', ids: ['mode_fixed_setpoints'], type: 'bool' },
+    co2_range_none: { prop: 'noRange', ids: ['co2_ventilation_reset'], type: 'bool' }, // the ventilation range is the same at both ends
+    low_limit_opens_heating_valve: { prop: 'opensHeatingValve', ids: ['low_limit_safety'], type: 'bool' }, // a heating or preheat valve position is set for the trip
+    econ_high_limit_dry_bulb: { prop: 'highLimitDryBulb', ids: ['econ_dry_bulb'], type: 'bool' }, // "Disable economizer when outside air dry bulb is above" box
+  };
+  var FLAG_PROPS = Object.keys(FLAG_FIELDS).map(function (field) {
+    return FLAG_FIELDS[field].prop;
+  });
 
   function rule(helperId, descriptionPattern, canonicalIds) {
     return { id: helperId, pattern: new RegExp(descriptionPattern, 'i'), out: canonicalIds };
@@ -209,7 +234,8 @@ var AuditSequences = (function () {
     var header = cells[0].map(function (name) {
       return text(name).trim().toLowerCase();
     });
-    var missing = REQUIRED_COLUMNS.filter(function (name) {
+    var required = header.indexOf('field') >= 0 ? FLAG_REQUIRED_COLUMNS : REQUIRED_COLUMNS;
+    var missing = required.filter(function (name) {
       return header.indexOf(name) < 0;
     });
     if (missing.length) return { error: 'The control sequence file needs the columns: ' + missing.join(', ') + '.' };
@@ -225,10 +251,97 @@ var AuditSequences = (function () {
     return { csvRows: csvRows };
   }
 
+  // A flag CSV: every row has the column `field` (readSequenceRows reads the flag columns when the header has `field`).
+  function isFlagFile(csvRows) {
+    return csvRows.length > 0 && csvRows.every(function (csvRow) {
+      return hasOwn(csvRow, 'field');
+    });
+  }
+
+  // The value of one flag row: true / false for 'yes' / 'no', the text for a text field. Throws Error for anything else.
+  function flagValue(definition, fieldValue) {
+    var value = text(fieldValue).trim();
+    if (definition.type === 'text') {
+      if (!value) throw new Error('empty text');
+      return value;
+    }
+    if (value.toLowerCase() === 'yes') return true;
+    if (value.toLowerCase() === 'no') return false;
+    throw new Error('value ' + value + ' is not yes or no');
+  }
+
+  // The problem of one flag row against the stored rows, or '' when it fits: an unknown field, a value that does not fit, an id the field does not belong to,
+  // or no stored row for the unit and id.
+  function flagProblem(csvRow, existingRows) {
+    var field = text(csvRow.field).trim();
+    if (!hasOwn(FLAG_FIELDS, field)) return 'unknown field ' + field;
+    var definition = FLAG_FIELDS[field];
+    try {
+      flagValue(definition, csvRow.field_value);
+    } catch (e) {
+      return field + ': ' + e.message;
+    }
+    var id = text(csvRow.sequence_id).trim();
+    if (definition.ids.indexOf(id) < 0) return field + ' does not belong to ' + id;
+    var matches = existingRows.some(function (row) {
+      return row && row.library === text(csvRow.library).trim() && row.equipName === text(csvRow.equipment_name).trim() && row.id === id;
+    });
+    return matches ? '' : 'no stored row for ' + text(csvRow.equipment_name).trim() + ' / ' + id;
+  }
+
+  // The new record of a flag CSV: the stored rows, each with the flags of its matching CSV rows. Throws Error for the first problem row.
+  function applyFlags(existingRecord, csvRows, nowIso) {
+    var existingRows = existingRecord && Array.isArray(existingRecord.rows) ? existingRecord.rows : [];
+    csvRows.forEach(function (csvRow) {
+      var problem = flagProblem(csvRow, existingRows);
+      if (problem) throw new Error(problem);
+    });
+    var rows = existingRows.map(function (row) {
+      var copy = {};
+      Object.keys(row).forEach(function (key) {
+        copy[key] = row[key];
+      });
+      csvRows.forEach(function (csvRow) {
+        var definition = FLAG_FIELDS[text(csvRow.field).trim()];
+        if (row.library === text(csvRow.library).trim() && row.equipName === text(csvRow.equipment_name).trim() && row.id === text(csvRow.sequence_id).trim()) {
+          copy[definition.prop] = flagValue(definition, csvRow.field_value);
+        }
+      });
+      return copy;
+    });
+    return { rows: rows, updated: nowIso };
+  }
+
+  // The preview of a flag CSV, in the shape of preview(): rowsKept = flag rows that fit a stored row, unmappedIds = the problems.
+  function previewFlags(csvRows, existingRecord) {
+    var existingRows = existingRecord && Array.isArray(existingRecord.rows) ? existingRecord.rows : [];
+    var byLibrary = {};
+    csvRows.forEach(function (csvRow) {
+      var library = text(csvRow.library).trim();
+      if (!hasOwn(byLibrary, library)) byLibrary[library] = [];
+      byLibrary[library].push(csvRow);
+    });
+    var blockers = [];
+    var libraries = Object.keys(byLibrary).sort().map(function (library) {
+      var problems = [];
+      var kept = 0;
+      byLibrary[library].forEach(function (csvRow) {
+        var problem = flagProblem(csvRow, existingRows);
+        if (!problem) kept++;
+        else if (problems.indexOf(problem) < 0) problems.push(problem);
+      });
+      if (!library) blockers.push('Some rows have no library name.');
+      if (problems.length) blockers.push((library || '(no library)') + ': ' + problems.join('; ') + '.');
+      return { library: library, csvRows: byLibrary[library].length, rowsKept: kept, rowsDropped: byLibrary[library].length - kept, unmappedIds: problems, badStatuses: [], replacedRows: kept, lostSettings: 0 };
+    });
+    return { libraries: libraries, blockers: blockers, canImport: csvRows.length > 0 && blockers.length === 0 };
+  }
+
   // What an import would do, per library, without writing. existingRecord = the stored en_auditseq_<id> value or null.
   // Returns { libraries: [{ library, csvRows, rowsKept, rowsDropped, unmappedIds, badStatuses, replacedRows, lostSettings }],
   //           blockers: [text], canImport } . canImport is false when any row is unknown (the import never guesses a mapping).
   function preview(csvRows, existingRecord) {
+    if (isFlagFile(csvRows)) return previewFlags(csvRows, existingRecord);
     var existingRows = existingRecord && Array.isArray(existingRecord.rows) ? existingRecord.rows : [];
     var byLibrary = {};
     var order = [];
@@ -289,7 +402,7 @@ var AuditSequences = (function () {
   }
 
   function hasSettings(row) {
-    return !!row && (row.value !== undefined || row.reset !== undefined);
+    return !!row && (row.value !== undefined || row.reset !== undefined || FLAG_PROPS.some(function (prop) { return row[prop] !== undefined; }));
   }
 
   function sameUnitAndId(a, b) {
@@ -297,7 +410,7 @@ var AuditSequences = (function () {
   }
 
   // The new record: the rows of the libraries in `mappedRows` replace the stored rows of those libraries; other libraries stay.
-  // A new row with the same library, equipName and id as a stored row keeps that row's value and reset (set by the set-auditseq tools).
+  // A new row with the same library, equipName and id as a stored row keeps that row's value, reset and screen flags (set by the set-auditseq tools and the flag CSV).
   // A new row with no stored match gets none. (The first Python tool dropped value and reset on every replaced row: this is the one difference.)
   function mergeRecord(existingRecord, mappedRows, nowIso) {
     var libraries = {};
@@ -319,6 +432,9 @@ var AuditSequences = (function () {
       });
       if (stored.value !== undefined) merged.value = stored.value;
       if (stored.reset !== undefined) merged.reset = stored.reset;
+      FLAG_PROPS.forEach(function (prop) {
+        if (stored[prop] !== undefined) merged[prop] = stored[prop];
+      });
       return merged;
     });
     return { rows: keep.concat(carried), updated: nowIso };
@@ -327,6 +443,10 @@ var AuditSequences = (function () {
   // The libraries to replace are the libraries of the CSV rows that map to at least one row (as the first tool did).
   // Returns { record, rowsWritten } or throws like mapRows.
   function buildRecord(csvRows, existingRecord, nowIso) {
+    if (isFlagFile(csvRows)) {
+      var flagged = applyFlags(existingRecord, csvRows, nowIso);
+      return { record: flagged, rowsWritten: flagged.rows.length, stats: { rows_in: csvRows.length } };
+    }
     var mapped = mapRows(csvRows);
     var record = mergeRecord(existingRecord, mapped.rows, nowIso);
     return { record: record, rowsWritten: record.rows.length, stats: mapped.stats };
@@ -337,12 +457,15 @@ var AuditSequences = (function () {
     CANONICAL: CANONICAL,
     RULES: RULES,
     KEEP_AVAILABLE: KEEP_AVAILABLE,
+    FLAG_FIELDS: FLAG_FIELDS,
+    FLAG_PROPS: FLAG_PROPS,
     mapRow: mapRow,
     mapRows: mapRows,
     readSequenceRows: readSequenceRows,
     preview: preview,
     mergeRecord: mergeRecord,
     buildRecord: buildRecord,
+    applyFlags: applyFlags,
   };
   return api;
 })();

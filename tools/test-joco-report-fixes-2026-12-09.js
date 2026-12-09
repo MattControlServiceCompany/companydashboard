@@ -5,7 +5,8 @@
 //   B1 no recommendation in the Audit Report                  B2 no "Not an ASHRAE 36 item" note, "calls for" only in its own section
 //   B3 unoccupied standard by heating source (from EM_SP_DEFAULTS)   B4 outdoor air values come from the building program   B6 no "standard sequence includes" claim
 //   B7 "point entries"                                         B9 summary override rows use the chapter words
-// A5 (warm-up / cool-down cycle not enabled) is a GAP: the stored sequence rows have no such field, so there is no test.
+//   D1 flag CSV import (audit-sequences.js)   A5 warm-up / cool-down cycle not enabled (flag fields)   B5 override names its own point   D2 CO2 no range   D3 low-limit actions   D4 economizer high limit
+//   D5 proposal wording   D6 power meter guard   C1 monthly table: months estimated from annual totals
 // SYNTHETIC names only (no client or library names). Headless bundled Chromium.
 // Run: CH_TMP_ROOT=<scratch> node tools/test-joco-report-fixes-2026-12-09.js   (exit 0 = all pass; APP_ROOT = the repo to test)
 'use strict';
@@ -178,6 +179,168 @@ const ok = (c, m) => {
     });
     if (process.env.DUMP_D8) require('fs').writeFileSync(process.env.DUMP_D8, rawHtml);
     ok(rawHtml.indexOf('<b>X</b>') < 0 && /UH[-‑]5 &lt;b&gt;X&lt;\/b&gt;/.test(rawHtml), 'D8: the left-out unit name is escaped in the Appendix A HTML');
+    // A10: a left-out unit name drops the library tag of the BAS name ("UH-5 - Alpha" in Alpha Library prints "UH-5").
+    const taggedName = await page.evaluate(() => {
+      const PID = 900909;
+      emLoadMatrix(PID).rows.forEach((r) => {
+        if (/^UH-5\b/.test(r.equipName)) r.equipName = 'UH-5 - Alpha';
+      });
+      const row = _a36SetpointBuildingRows(collectASHRAE36Data(PID, '2026-12-09', null)).buildingRows.filter((x) => x.name === 'Alpha Library')[0];
+      return row && row.otherUnits.map((u) => u.name).join(',');
+    });
+    ok(taggedName === 'UH-5' || taggedName === 'UH‑5', 'A10: the left-out unit name has no library tag: ' + taggedName);
+
+    // ---------------- D1 / A4 / A5 / B5 / D2 / D3 / D4: the flag CSV and the sentences it changes (second synthetic project) ----------------
+    const G = await page.evaluate(async () => {
+      const PID = 900910;
+      const projects = JSON.parse(localStorage.getItem('en_projects') || '[]');
+      const L = 'Gamma Library';
+      const ahu = { 'Supply Air Temp': '55 F', 'Return Air Temp': '72 F', 'Duct Static Pressure': '1.1 in H2O', 'Outside Air Dry Bulb': '61 F' };
+      const row = (id, name) => ({ id, building: L, category: 'ahu', equipName: name, location: '', controllerType: 'Sample Controller', points: ahu, pointsRaw: ahu });
+      projects.push({ id: PID, name: 'Synthetic Flag Libraries', client: 'Synthetic', type: 'Library', start: '2025-01-01' });
+      localStorage.setItem('en_projects', JSON.stringify(projects));
+      await DB.set('en_eqmatrix_' + PID, { rows: [row('g1', 'AHU-1'), row('g2', 'AHU-2'), row('g3', 'AHU-3')], importedAt: null, buildings: [L] });
+      await DB.set('en_audit_' + PID, { findings: [], edits: {}, evidence: {} });
+      const base = (id, name, extra) => Object.assign({ id, status: 'enabled', library: L, equipName: name, source: 'Screenshot 1' }, extra || {});
+      const stored = {
+        rows: [
+          base('mode_fixed_setpoints', 'AHU-1'), base('mode_fixed_setpoints', 'AHU-2'), base('mode_fixed_setpoints', 'AHU-3'),
+          base('sat_fixed_override', 'AHU-1', { value: 60 }),
+          base('co2_ventilation_reset', 'AHU-1'), base('co2_ventilation_reset', 'AHU-2'),
+          base('low_limit_safety', 'AHU-1'), base('low_limit_safety', 'AHU-2'),
+          base('econ_dry_bulb', 'AHU-3'), base('econ_enthalpy', 'AHU-3'), base('econ_diff_enthalpy', 'AHU-3'),
+        ],
+        updated: '2026-12-09',
+      };
+      const head = 'library,equipment_name,sequence_id,field,field_value,source_file';
+      const line = (n, id, field, value) => [L, n, id, field, value, 'Screenshot 9'].join(',');
+      const csv = [head,
+        line('AHU-1', 'mode_fixed_setpoints', 'warmup_cycle_enabled', 'no'), line('AHU-1', 'mode_fixed_setpoints', 'cooldown_cycle_enabled', 'no'),
+        line('AHU-1', 'mode_fixed_setpoints', 'warmup_fix', 'yes'), line('AHU-1', 'mode_fixed_setpoints', 'cooldown_fix', 'yes'),
+        line('AHU-2', 'mode_fixed_setpoints', 'warmup_cycle_enabled', 'yes'), line('AHU-2', 'mode_fixed_setpoints', 'cooldown_cycle_enabled', 'yes'),
+        line('AHU-3', 'mode_fixed_setpoints', 'warmup_cycle_enabled', 'no'), line('AHU-3', 'mode_fixed_setpoints', 'cooldown_cycle_enabled', 'yes'),
+        line('AHU-1', 'sat_fixed_override', 'override_active', 'no'), line('AHU-1', 'sat_fixed_override', 'override_point', 'cold deck setpoint'),
+        line('AHU-1', 'co2_ventilation_reset', 'co2_range_none', 'yes'),
+        line('AHU-1', 'low_limit_safety', 'low_limit_opens_heating_valve', 'no'), line('AHU-2', 'low_limit_safety', 'low_limit_opens_heating_valve', 'yes'),
+        line('AHU-3', 'econ_dry_bulb', 'econ_high_limit_dry_bulb', 'no'),
+      ].join('\n');
+      const out = {};
+      const parsed = AuditSequences.readSequenceRows(csv);
+      out.parsedRows = parsed.csvRows ? parsed.csvRows.length : parsed.error;
+      const pv = AuditSequences.preview(parsed.csvRows, stored);
+      out.canImport = pv.canImport;
+      out.blockers = pv.blockers;
+      // blockers: a flag for a unit with no stored row, an unknown field, a bad value, a field of another sequence
+      const bad = (n, id, field, value) => AuditSequences.preview(AuditSequences.readSequenceRows(head + '\n' + line(n, id, field, value)).csvRows, stored);
+      out.noRow = bad('AHU-9', 'mode_fixed_setpoints', 'warmup_fix', 'yes').canImport;
+      out.unknownField = bad('AHU-1', 'mode_fixed_setpoints', 'warmup_color', 'yes').canImport;
+      out.badValue = bad('AHU-1', 'mode_fixed_setpoints', 'warmup_fix', 'maybe').canImport;
+      out.wrongId = bad('AHU-1', 'low_limit_safety', 'warmup_fix', 'yes').canImport;
+      const built = AuditSequences.buildRecord(parsed.csvRows, stored, '2026-12-09T10:00:00.000Z').record;
+      out.rowCount = built.rows.length;
+      const find = (id, n) => built.rows.filter((r) => r.id === id && r.equipName === n)[0];
+      out.flagRow1 = JSON.stringify(find('mode_fixed_setpoints', 'AHU-1'));
+      out.activeFalse = find('sat_fixed_override', 'AHU-1').active === false;
+      // a normal re-import of the same unit keeps the flags (mergeRecord carries them)
+      const reimport = [{ library: L, equipment_name: 'AHU-1', sequence_id: 'sat_fixed_by_mode', status: 'enabled', description: '', source_file: 'Screenshot 1' }];
+      let kept = null;
+      try {
+        const r2 = AuditSequences.buildRecord(reimport.map((x) => Object.assign({}, x)), built, '2026-12-09T11:00:00.000Z').record;
+        const k = r2.rows.filter((r) => r.id === 'mode_fixed_setpoints' && r.equipName === 'AHU-1')[0];
+        kept = k ? k.warmupCycle : 'no row';
+      } catch (e) {
+        kept = 'error ' + e.message;
+      }
+      out.reimportKept = kept;
+      await DB.set('en_auditseq_' + PID, built);
+      const d = collectASHRAE36Data(PID, '2026-12-09', null);
+      const plain = (html) => new DOMParser().parseFromString('<div>' + html + '</div>', 'text/html').body.textContent.replace(/\s+/g, ' ');
+      out.text = plain(generateASHRAE36AuditHTML(d, { cover: true, executive: true, detailed: true })).replace(/\u00a0/g, ' ');
+      // the same records without the flags (a record that holds no flag field says no more than before)
+      await DB.set('en_auditseq_' + PID, stored);
+      out.textNoFlags = plain(generateASHRAE36AuditHTML(collectASHRAE36Data(PID, '2026-12-09', null), { cover: true, executive: true, detailed: true })).replace(/\u00a0/g, ' ');
+      return out;
+    });
+    if (process.env.DUMP_G) require('fs').writeFileSync(process.env.DUMP_G, JSON.stringify(G, null, 1));
+    ok(G.parsedRows === 14 && G.canImport === true && G.blockers.length === 0, 'D1: the flag CSV (14 rows) reads and its preview can import: ' + G.parsedRows + ' ' + JSON.stringify(G.blockers));
+    ok(G.noRow === false && G.unknownField === false && G.badValue === false && G.wrongId === false, 'D1: a flag with no stored row, an unknown field, a bad value or a field of another sequence blocks the import: ' + [G.noRow, G.unknownField, G.badValue, G.wrongId].join(','));
+    ok(G.rowCount === 11 && G.activeFalse === true && /"warmupCycle":false/.test(G.flagRow1) && /"cooldownFix":true/.test(G.flagRow1), 'D1: the import writes the flags onto the stored rows and adds no row: ' + G.rowCount + ' ' + G.flagRow1);
+    ok(G.reimportKept === false, 'D1: a normal sequence re-import keeps the flags of the same unit: ' + G.reimportKept);
+    const GT = G.text;
+    const GN = G.textNoFlags;
+    // A4 / B5: the override with a stored "not active" flag and its own point name
+    ok(!/marked Active/.test(GT) && /manual override of the cold deck setpoint/.test(GT), 'A4/B5: stored Active = no and point = cold deck setpoint: no "marked Active"; the sentence names the cold deck setpoint');
+    ok(!/manual override of the cold deck setpoint/.test(GN), 'B5: with no stored point the sentence keeps the general noun (no invented point name)');
+    // A5: warm-up and cool-down by cycle
+    ok(/not enabled/.test(GT) && /warm-up and cool-down cycles are not enabled|warm-up cycle is not enabled|cool-down cycle is not enabled/.test(GT), 'A5: a cycle that is not enabled is said as not enabled: ' + (GT.match(/[^.]*cycles? (?:is|are) not enabled[^.]*\./g) || []).join(' | ').slice(0, 400));
+    ok(!/Fixed supply air setpoints apply during warm-up and cool-down[^.]*AHU-1/.test(GT), 'A5: no fixed-setpoint claim for the unit whose cycles are not enabled');
+    ok(/Fixed supply air setpoints/.test(GN), 'A5: a record with no flag field keeps the earlier sentence (no invented cycle fact)');
+    // D2
+    ok(/set with no range, so the minimum outdoor air does not change/.test(GT), 'D2: a CO2 reset with no range says so and does not claim a reset');
+    ok(/minimum outdoor air (?:is reset|resets)/i.test(GT) || /reset on carbon dioxide/i.test(GT), 'D2: the unit with a range keeps the reset sentence');
+    // D3
+    ok(/stops the supply fan\./.test(GT) && /opens the heating valve/.test(GT), 'D3: low-limit sentences differ by unit: the stop-fan-only unit says only that, the valve unit says it opens the heating valve');
+    // D4
+    const dryHigh = (GT.match(/[^.]*high limit on[^.]*\./g) || []).join(' | ');
+    ok(/above a high limit on outdoor air enthalpy\./.test(GT) && /above a high limit on outdoor air temperature or enthalpy\./.test(GN), 'D4: the high limit names enthalpy only when the dry bulb box is unchecked, and both with no flag: ' + dryHigh.slice(0, 300));
+
+    // ---------------- D5 / D6 / C1: Service Proposal wording, the power meter guard, the monthly table note (synthetic) ----------------
+    const P = await page.evaluate(async () => {
+      const out = {};
+      // D5 (a): a line whose root sequence folded another one is named by its own work
+      const rootOpp = { key: 'ahu_sat_reset', kind: 'seq', label: 'Supply air temperature reset', lib: 'Delta Library', foldedKeys: ['ahu_min_oa'] };
+      const progRow = { id: 'p1', phase: 2, seqKey: 'ahu_min_oa', item: 'Minimum Outdoor Air', qty: 1, lineTotal: 500, oppKey: 'ahu_min_oa' };
+      const sd = { perTier: { recommended: [progRow] }, opps: [rootOpp] };
+      const od = _rptA36OppDetail(sd, { rowToggles: {} }, 'recommended', null);
+      out.foldLine = od.lines.map((l) => l.item + ' || ' + l.desc);
+      const ownOpp = { key: 'ahu_sat_reset', kind: 'seq', label: 'Supply air temperature reset', lib: 'Delta Library' };
+      const ownRow = { id: 'p2', phase: 2, seqKey: 'ahu_sat_reset', item: 'Supply Air Temperature Reset', qty: 1, lineTotal: 500 };
+      out.ownLine = _rptA36OppDetail({ perTier: { recommended: [ownRow] }, opps: [ownOpp] }, { rowToggles: {} }, 'recommended', null).lines.map((l) => l.item);
+      // D5 (c): a sensor line whose only device is another thing
+      const sOpp = { key: 'discFlow', kind: 'sensor', label: 'Terminal Airflow Sensors', lib: 'Delta Library' };
+      const sRow = { id: 's1', phase: 1, _pointKey: 'discFlow', item: 'Zone Controllers', deviceLabel: 'Zone Controllers', qty: 10, lineTotal: 900 };
+      out.sensorLine = _rptA36OppDetail({ perTier: { recommended: [sRow] }, opps: [sOpp] }, { rowToggles: {} }, 'recommended', null).lines.map((l) => l.item + ' || ' + l.desc);
+      const s2Row = { id: 's2', phase: 1, _pointKey: 'discFlow', item: 'Terminal Airflow Sensor', deviceLabel: 'Terminal Airflow Sensors', qty: 4, lineTotal: 400 };
+      out.sensorSame = _rptA36OppDetail({ perTier: { recommended: [s2Row] }, opps: [sOpp] }, { rowToggles: {} }, 'recommended', null).lines.map((l) => l.item);
+      // D5 (b): one name for the CO2 work of the air handlers in the monthly table and the install detail
+      out.co2Name = _rptA36MeasureRowName('Occupancy-Based Ventilation (Air Handling Units)');
+      out.co2Scope = _rptA36ScopeFirstUpper(_rptA36ScopeKeyName('demandCtrl'));
+      out.otherName = _rptA36MeasureRowName('A label no sequence has');
+      // D5 (g): the control point count says its two parts
+      out.points = [_rptA36ExistingPointsLine(42, 9), _rptA36ExistingPointsLine(33, 0), _rptA36ExistingPointsLine(1, 0)];
+      // C1: the monthly table says when the months are estimated from annual totals
+      const saved = [window.svMonthlyEstimatedSavings, window._pricingUtilityBuildingId, window.buildingAnnualMonthsEstimated];
+      const z = () => Array(12).fill(10);
+      window.svMonthlyEstimatedSavings = () => ({ measures: [{ label: 'Economizer', usd12: z() }], overlap: Array(12).fill(0), total: z(), cost: z(), projected: z(), share: Array(12).fill(0.1), annual: { share: 0.1 }, year: 2025, buildings: [{ building: 'Delta Library' }, { building: 'Echo Library' }] });
+      window._pricingUtilityBuildingId = (p, n) => (n === 'Delta Library' ? 'bd' : 'be');
+      window.buildingAnnualMonthsEstimated = (p, b) => b === 'bd';
+      try {
+        out.monthly = _rptA36MonthlySavingsBlock({ option: { recommended: {} } }, 1, 'recommended', 'Recommended', 0).replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ');
+        window.buildingAnnualMonthsEstimated = () => true;
+        out.monthlyAll = _rptA36MonthlySavingsBlock({ option: { recommended: {} } }, 1, 'recommended', 'Recommended', 0).replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ');
+        window.buildingAnnualMonthsEstimated = () => false;
+        out.monthlyNone = _rptA36MonthlySavingsBlock({ option: { recommended: {} } }, 1, 'recommended', 'Recommended', 0).replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ');
+      } finally {
+        window.svMonthlyEstimatedSavings = saved[0];
+        window._pricingUtilityBuildingId = saved[1];
+        window.buildingAnnualMonthsEstimated = saved[2];
+      }
+      // D6 guard: a building with no power or electric meter row prints "Not installed"; a building with one prints "Installed"
+      const PID = 900909;
+      const d = collectASHRAE36Data(PID, '2026-12-09', null);
+      out.power = d.buildings.map((b) => b.name + ':' + b.hasPowerMonitoring);
+      return out;
+    });
+    if (process.env.DUMP_P) require('fs').writeFileSync(process.env.DUMP_P, JSON.stringify(P, null, 1));
+    ok(P.foldLine.length === 1 && /^Delta Library: Minimum outdoor air$/.test(P.foldLine[0].split(' || ')[0]) && !/Programming: Minimum outdoor air\./.test(P.foldLine[0]), 'D5: a line of a folded sequence is named by its own work (Minimum outdoor air), not by the root (Supply air temperature reset), and the programming clause does not repeat the title: ' + P.foldLine.join(' | '));
+    ok(P.ownLine.length === 1 && P.ownLine[0] === 'Delta Library: Supply air temperature reset', 'D5: a line of the root sequence keeps its name: ' + P.ownLine.join(' | '));
+    ok(P.sensorLine.length === 1 && /^Delta Library: Terminal Airflow Sensors: zone controllers$/.test(P.sensorLine[0].split(' || ')[0]), 'D5: a sensor line whose only device is another thing says both: ' + P.sensorLine.join(' | '));
+    ok(P.sensorSame.length === 1 && P.sensorSame[0] === 'Delta Library: Terminal Airflow Sensors', 'D5: a sensor line with its own sensor keeps the plain title: ' + P.sensorSame.join(' | '));
+    ok(P.co2Name === P.co2Scope && P.co2Name === 'Occupancy-based ventilation (CO2)' && P.otherName === 'A label no sequence has', 'D5: the CO2 work has one name in the monthly table and the install detail, and other labels are unchanged: ' + P.co2Name + ' | ' + P.co2Scope + ' | ' + P.otherName);
+    ok(/42 control points are not in the BAS point list and need programming only \(no device is priced\): 33 standalone and 9 inside device lines\./.test(P.points[0]) && !/standalone/.test(P.points[1]) && !/standalone/.test(P.points[2]), 'D5: the control point count says 33 standalone and 9 inside device lines when both exist, and nothing more when not: ' + P.points.join(' | '));
+    ok(/Delta Library: the months are estimated from the annual total of the utility bills/.test(P.monthly) && !/Echo Library: the months are estimated/.test(P.monthly), 'C1: the note names the building whose months are estimated from an annual total: ' + (P.monthly.match(/[^.]*estimated from the annual total[^.]*\./) || ['none'])[0]);
+    ok(/annual totals of the utility bills of 2025/.test(P.monthlyAll) && !/estimated from the annual total/.test(P.monthlyNone) && /utility bills of 2025/.test(P.monthlyNone), 'C1: the intro says "annual totals of the utility bills of 2025" when every building is estimated, and says nothing about it when none is');
+    ok(P.power.join(',') === 'Alpha Library:false,Beta Library:false', 'D6 guard: a building with no power or electric meter row has no power monitoring ("Not installed"): ' + P.power.join(','));
     ok(errs.length === 0, 'no page error: ' + errs.slice(0, 2).join(' | '));
   } finally {
     await ctx.close();

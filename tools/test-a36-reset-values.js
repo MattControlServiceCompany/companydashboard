@@ -118,8 +118,8 @@ const ok = (c, m) => {
       out.none = await run([]);
       return out;
     });
-    ok(m.held.length === 1 && m.held[0].label === 'Hot water reset overridden' && m.held[0].observed === 'A manual override of the hot water supply setpoint is marked Active and set to 120°F.', 'override with a value: one opportunity with the observed fact: ' + JSON.stringify(m.held));
-    ok(m.held[0] && m.held[0].kind === 'building' && m.held[0].effect === 'Active override' && m.held[0].category === 'hwp' && m.held[0].headline === m.held[0].observed, 'the opportunity is an energy item on the hot water plant row of the building page'); // (Matt 2026-11-22 3f54bb50) Effect is a short phrase
+    ok(m.held.length === 1 && m.held[0].label === 'Hot water reset overridden' && m.held[0].observed === 'A manual override of the hot water supply setpoint is set to 120°F.', 'override with a value: one opportunity with the observed fact: ' + JSON.stringify(m.held));
+    ok(m.held[0] && m.held[0].kind === 'building' && m.held[0].effect === 'Manual override' && m.held[0].category === 'hwp' && m.held[0].headline === m.held[0].observed, 'the opportunity is an energy item on the hot water plant row of the building page'); // (Matt 2026-11-22 3f54bb50) Effect is a short phrase
     ok(m.noValue.length === 0 && m.notEnabled.length === 0 && m.none.length === 0, 'no override value, a sequence that is not enabled, or no record: no opportunity');
     ok(errs.length === 0, 'no page errors: ' + errs.join(' | '));
   } finally {
