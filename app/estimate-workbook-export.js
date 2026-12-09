@@ -453,6 +453,262 @@
     });
   }
 
+  /* exportMonthlySavings(T, meta, opts) -> Promise<ArrayBuffer|Buffer>  (Matt 2026-12-09, e1dfbd12)
+       T: the result of svMonthlyEstimatedSavings (app/energy-savings.js; computations/project-savings.js psMonthlyTable). meta: { title, project, option }.
+       Two sheets. "Inputs" holds only values: the yearly kWh and therms of each measure, of each building after the overlap rule, the rates, and the
+       use and cost of each month (the bills of the 12 months the estimate uses). "Savings" holds only formulas from Inputs, in the layout of the
+       Louisburg "Savings" sheet (label, Jan to Dec, Total, Savings %, Q1 to Q4), then the monthly kWh, therms and dollars of each measure and building:
+         monthly kWh   = yearly kWh x use of the month / SUM(use of the 12 months)      (the same for therms)
+         monthly $     = monthly kWh x $ per kWh + monthly therms x $ per therm
+       Each formula carries its result (from T) so a viewer that does not recalculate shows the numbers; Excel recalculates on load. */
+  function exportMonthlySavings(T, meta, opts) {
+    var m = meta || {};
+    var Lib = getExcelJS(opts);
+    var wb = new Lib.Workbook();
+    var inS = wb.addWorksheet('Inputs');
+    var sv = wb.addWorksheet('Savings');
+    var colL = function (n) {
+      var s = '';
+      while (n > 0) {
+        var r = (n - 1) % 26;
+        s = String.fromCharCode(65 + r) + s;
+        n = Math.floor((n - 1) / 26);
+      }
+      return s;
+    };
+    var MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+    var sumA = function (a) {
+      return a.reduce(function (x, y) {
+        return x + y;
+      }, 0);
+    };
+    var bold = { bold: true };
+    var put = function (ws, r, c, v, style) {
+      var cell = ws.getCell(r, c);
+      cell.value = v;
+      if (style && style.bold) cell.font = { bold: true };
+      if (style && style.fmt) cell.numFmt = style.fmt;
+      return cell;
+    };
+    var F = function (formula, result) {
+      return { formula: formula, result: result };
+    };
+    var N0 = '#,##0';
+    var N2 = '#,##0.00';
+    var title = (m.title || 'Monthly Estimated Savings') + (m.project ? ', ' + m.project : '') + (m.option ? ', ' + m.option : '');
+    // ---- Inputs ----
+    var r = 1;
+    put(inS, r++, 1, title + ': inputs (values only)', bold);
+    put(inS, r++, 1, 'Every number on the Savings sheet is a formula from these values. The yearly values are the Estimated case of the measure formulas of the Service Proposal.');
+    r++;
+    put(inS, r++, 1, 'Measures: yearly saving of each measure alone', bold);
+    ['Measure', 'Building', 'kWh per year', 'Therms per year', 'Where it comes from'].forEach(function (h, i) {
+      put(inS, r, 1 + i, h, bold);
+    });
+    r++;
+    var lineRow = [];
+    T.lines.forEach(function (l) {
+      put(inS, r, 1, l.label);
+      put(inS, r, 2, l.building);
+      put(inS, r, 3, l.annualKwh, { fmt: N2 });
+      put(inS, r, 4, l.annualTherms, { fmt: N2 });
+      put(inS, r, 5, 'Estimated case of the measure formula of the Service Proposal');
+      lineRow.push(r++);
+    });
+    r++;
+    put(inS, r++, 1, 'Buildings: yearly saving after the overlap rule (each end use counts once) and the rates', bold);
+    ['Building', 'kWh per year', 'Therms per year', '$ per kWh', '$ per therm', 'Where it comes from'].forEach(function (h, i) {
+      put(inS, r, 1 + i, h, bold);
+    });
+    r++;
+    var bldRow = {};
+    T.buildings.forEach(function (b) {
+      put(inS, r, 1, b.building);
+      put(inS, r, 2, b.annualKwh, { fmt: N2 });
+      put(inS, r, 3, b.annualTherms, { fmt: N2 });
+      put(inS, r, 4, b.rate.elec, { fmt: '0.000000' });
+      put(inS, r, 5, b.rate.gas || 0, { fmt: '0.000000' });
+      put(inS, r, 6, 'Option total of the Service Proposal; rates = cost / use of the newest 12 complete bill months');
+      bldRow[b.building] = r++;
+    });
+    r++;
+    put(inS, r++, 1, 'Use and cost of each building by month (utility bills of the 12 months the estimate uses)', bold);
+    put(inS, r, 1, 'Building', bold);
+    put(inS, r, 2, 'Item', bold);
+    MON.forEach(function (mn, i) {
+      put(inS, r, 3 + i, mn, bold);
+    });
+    put(inS, r, 15, 'Year', bold);
+    put(inS, r, 16, 'Where it comes from', bold);
+    r++;
+    var useRow = {};
+    T.buildings.forEach(function (b) {
+      var rows = {};
+      [
+        ['kwh', 'kWh used', b.useKwh12],
+        ['therms', 'Therms used', b.useTherms12],
+        ['cost', 'Utility cost, $', b.cost12],
+      ].forEach(function (it) {
+        put(inS, r, 1, b.building);
+        put(inS, r, 2, it[1]);
+        it[2].forEach(function (v, i) {
+          put(inS, r, 3 + i, v, { fmt: N2 });
+        });
+        put(inS, r, 15, F('SUM(C' + r + ':N' + r + ')', sumA(it[2])), { fmt: N2 });
+        put(inS, r, 16, it[0] === 'therms' && b.thermsFrom ? 'Not a bill: ' + b.thermsFrom : 'Utility bills, ' + (b.label || 'newest 12 complete months'));
+        rows[it[0]] = r++;
+      });
+      useRow[b.building] = rows;
+    });
+    inS.getColumn(1).width = 46;
+    inS.getColumn(2).width = 24;
+    inS.getColumn(5).width = 22;
+    // ---- Savings ----
+    // Row plan: 1 title, 3 header, then measures, overlap, total, cost, projected, share; then the detail blocks.
+    var nM = T.measures.length;
+    var rMeas = 4;
+    var rOver = rMeas + nM;
+    var rTot = rOver + 1;
+    var rCost = rTot + 1;
+    var rProj = rCost + 1;
+    var rShare = rProj + 1;
+    var rDet = rShare + 2;
+    var nL = T.lines.length;
+    var nB = T.buildings.length;
+    var rKwh = rDet + 1; // block 1 rows
+    var rTh = rKwh + nL + 2; // block 2
+    var rUsd = rTh + nL + 2; // block 3
+    var rBKwh = rUsd + nL + 2; // block 4a
+    var rBTh = rBKwh + nB + 2; // 4b
+    var rBUsd = rBTh + nB + 2; // 4c
+    var QS = [
+      ['C', 'E'],
+      ['F', 'H'],
+      ['I', 'K'],
+      ['L', 'N'],
+    ];
+    put(sv, 1, 1, title, bold);
+    put(sv, 2, 1, 'Dollars per month. Every cell is a formula from the Inputs sheet.');
+    var hdr = ['Estimated', 'Building'].concat(MON, ['Total', 'Savings %', 'Q1', 'Q2', 'Q3', 'Q4']);
+    hdr.forEach(function (h, i) {
+      put(sv, 3, 1 + i, h, bold);
+    });
+    // a row of 12 month formulas + total + quarters; f(colLetter, monthIndex) -> formula text; vals = 12 results
+    var monthRow = function (row, label, building, f, vals, style) {
+      put(sv, row, 1, label, style);
+      if (building) put(sv, row, 2, building);
+      for (var i = 0; i < 12; i++) put(sv, row, 3 + i, F(f(colL(3 + i), i), vals[i]), { bold: style && style.bold, fmt: style && style.fmt ? style.fmt : N0 });
+      put(sv, row, 15, F('SUM(C' + row + ':N' + row + ')', sumA(vals)), { bold: style && style.bold, fmt: style && style.fmt ? style.fmt : N0 });
+      var q = [0, 3, 6, 9].map(function (s) {
+        return vals[s] + vals[s + 1] + vals[s + 2];
+      });
+      QS.forEach(function (rg, i) {
+        put(sv, row, 17 + i, F('SUM(' + rg[0] + row + ':' + rg[1] + row + ')', q[i]), { bold: style && style.bold, fmt: style && style.fmt ? style.fmt : N0 });
+      });
+    };
+    // summary: measure rows add the dollar detail rows (block 3) of the same measure label
+    var dFirst = rUsd;
+    var dLast = rUsd + nL - 1;
+    T.measures.forEach(function (ms, i) {
+      monthRow(
+        rMeas + i,
+        ms.label,
+        '',
+        function (c) {
+          return 'SUMIF($A$' + dFirst + ':$A$' + dLast + ',$A' + (rMeas + i) + ',' + c + '$' + dFirst + ':' + c + '$' + dLast + ')';
+        },
+        ms.usd12,
+      );
+    });
+    monthRow(rOver, 'Overlap of measures (each end use counts once)', '', function (c) {
+      return c + rTot + '-SUM(' + c + rMeas + ':' + c + (rOver - 1) + ')';
+    }, T.overlap);
+    monthRow(rTot, 'Total Estimated Savings', '', function (c) {
+      return 'SUM(' + c + rBUsd + ':' + c + (rBUsd + nB - 1) + ')';
+    }, T.total, { bold: true });
+    monthRow(rCost, 'Utility Cost' + (T.year ? ' (' + T.year + ' bills)' : ' (bills)'), '', function (c) {
+      return T.buildings
+        .map(function (b) {
+          return 'Inputs!' + c + useRow[b.building].cost;
+        })
+        .join('+');
+    }, T.cost);
+    monthRow(rProj, 'Projected Utility Cost', '', function (c) {
+      return c + rCost + '-' + c + rTot;
+    }, T.projected);
+    // Savings %: a share, not a sum; the Total and the quarters divide the sums
+    put(sv, rShare, 1, 'Savings %', bold);
+    for (var i = 0; i < 12; i++) {
+      var c = colL(3 + i);
+      put(sv, rShare, 3 + i, F('IF(' + c + rCost + '=0,0,' + c + rTot + '/' + c + rCost + ')', T.share[i] === null ? 0 : T.share[i]), { fmt: '0.0%' });
+    }
+    put(sv, rShare, 15, F('IF(O' + rCost + '=0,0,O' + rTot + '/O' + rCost + ')', T.annual.share || 0), { fmt: '0.0%' });
+    var qT = [0, 3, 6, 9].map(function (s) {
+      return T.total[s] + T.total[s + 1] + T.total[s + 2];
+    });
+    var qC = [0, 3, 6, 9].map(function (s) {
+      return T.cost[s] + T.cost[s + 1] + T.cost[s + 2];
+    });
+    put(sv, rTot, 16, F('IF(O' + rCost + '=0,0,O' + rTot + '/O' + rCost + ')', T.annual.share || 0), { bold: true, fmt: '0.0%' });
+    ['Q', 'R', 'S', 'T'].forEach(function (cl, i) {
+      put(sv, rShare, 17 + i, F('IF(' + cl + rCost + '=0,0,' + cl + rTot + '/' + cl + rCost + ')', qC[i] > 0 ? qT[i] / qC[i] : 0), { fmt: '0.0%' });
+    });
+    // detail blocks
+    put(sv, rDet, 1, 'Detail 1: kWh saved by month = yearly kWh x kWh used in the month / kWh used in the year (each measure alone)', bold);
+    T.lines.forEach(function (l, i) {
+      var u = useRow[l.building].kwh;
+      monthRow(rKwh + i, l.label, l.building, function (c) {
+        return 'IF(SUM(Inputs!$C$' + u + ':$N$' + u + ')=0,0,Inputs!$C$' + lineRow[i] + '*Inputs!' + c + '$' + u + '/SUM(Inputs!$C$' + u + ':$N$' + u + '))';
+      }, l.kwh12, { fmt: N2 });
+    });
+    put(sv, rTh - 1, 1, 'Detail 2: therms saved by month = yearly therms x therms used in the month / therms used in the year', bold);
+    T.lines.forEach(function (l, i) {
+      var u = useRow[l.building].therms;
+      monthRow(rTh + i, l.label, l.building, function (c) {
+        return 'IF(SUM(Inputs!$C$' + u + ':$N$' + u + ')=0,0,Inputs!$D$' + lineRow[i] + '*Inputs!' + c + '$' + u + '/SUM(Inputs!$C$' + u + ':$N$' + u + '))';
+      }, l.therms12, { fmt: N2 });
+    });
+    put(sv, rUsd - 1, 1, 'Detail 3: dollars saved by month = kWh saved x $ per kWh + therms saved x $ per therm (each measure alone)', bold);
+    T.lines.forEach(function (l, i) {
+      var b = bldRow[l.building];
+      monthRow(rUsd + i, l.label, l.building, function (c) {
+        return c + (rKwh + i) + '*Inputs!$D$' + b + '+' + c + (rTh + i) + '*Inputs!$E$' + b;
+      }, l.usd12, { fmt: N2 });
+    });
+    put(sv, rBKwh - 1, 1, 'Detail 4a: kWh saved by month, each building after the overlap rule', bold);
+    T.buildings.forEach(function (b, i) {
+      var u = useRow[b.building].kwh;
+      monthRow(rBKwh + i, b.building, b.building, function (c) {
+        return 'IF(SUM(Inputs!$C$' + u + ':$N$' + u + ')=0,0,Inputs!$B$' + bldRow[b.building] + '*Inputs!' + c + '$' + u + '/SUM(Inputs!$C$' + u + ':$N$' + u + '))';
+      }, b.kwh12, { fmt: N2 });
+    });
+    put(sv, rBTh - 1, 1, 'Detail 4b: therms saved by month, each building after the overlap rule', bold);
+    T.buildings.forEach(function (b, i) {
+      var u = useRow[b.building].therms;
+      monthRow(rBTh + i, b.building, b.building, function (c) {
+        return 'IF(SUM(Inputs!$C$' + u + ':$N$' + u + ')=0,0,Inputs!$C$' + bldRow[b.building] + '*Inputs!' + c + '$' + u + '/SUM(Inputs!$C$' + u + ':$N$' + u + '))';
+      }, b.therms12, { fmt: N2 });
+    });
+    put(sv, rBUsd - 1, 1, 'Detail 4c: dollars saved by month, each building after the overlap rule (the Total Estimated Savings row adds these)', bold);
+    T.buildings.forEach(function (b, i) {
+      var rr = bldRow[b.building];
+      monthRow(rBUsd + i, b.building, b.building, function (c) {
+        return c + (rBKwh + i) + '*Inputs!$D$' + rr + '+' + c + (rBTh + i) + '*Inputs!$E$' + rr;
+      }, b.usd12, { fmt: N2 });
+    });
+    sv.getColumn(1).width = 52;
+    sv.getColumn(2).width = 24;
+    sv.views = [{ state: 'frozen', xSplit: 2, ySplit: 3 }];
+    return finishWorkbook(wb, { preparedBy: m.preparedBy }, parseDate(m.date)).then(function (buf) {
+      return buf;
+    });
+  }
+  function exportMonthlySavingsBlob(T, meta, opts) {
+    return exportMonthlySavings(T, meta, opts).then(function (buf) {
+      return new Blob([buf], { type: XLSX_MIME });
+    });
+  }
+
   // Browser helper: same as exportWorkbook but resolves to a Blob.
   function exportBlob(input, meta, opts) {
     return exportWorkbook(input, meta, opts).then(function (buf) {
@@ -472,6 +728,8 @@
     exportWorkbookSets: exportWorkbookSets,
     exportBlob: exportBlob,
     exportSetsBlob: exportSetsBlob,
+    exportMonthlySavings: exportMonthlySavings,
+    exportMonthlySavingsBlob: exportMonthlySavingsBlob,
     fileName: fileName,
     setPrefixes: setPrefixes,
     XLSX_MIME: XLSX_MIME,

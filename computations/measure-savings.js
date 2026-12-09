@@ -692,3 +692,20 @@ function msEstimate(key, B, qty) {
   }
   return e;
 }
+/* msMonthlySplit(annualQty, monthUse): the ONE monthly split of a yearly quantity (Matt 2026-12-09, the method of the Louisburg savings workbook:
+   yearly quantity x (use of the month / use of the year)). annualQty = a yearly kWh or therms of msEstimate (or of an overlap result);
+   monthUse = 12 values, January to December: the use of the building in each calendar month of the same commodity. Returns 12 values that add up
+   to annualQty. No other arithmetic: no weather, no rate. Returns null when the quantity is not 0 and the year of use is 0 (no month to put it in). */
+function msMonthlySplit(annualQty, monthUse) {
+  var q = parseFloat(annualQty) || 0;
+  var use = [];
+  var total = 0;
+  for (var i = 0; i < 12; i++) {
+    var u = parseFloat(monthUse && monthUse[i]) || 0;
+    use.push(u);
+    total += u;
+  }
+  if (q === 0) return use.map(function () { return 0; });
+  if (!(total > 0)) return null;
+  return use.map(function (u) { return (q * u) / total; });
+}

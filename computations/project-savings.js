@@ -77,12 +77,145 @@ function psBlendedMeasureRates(projId, bldgId) {
 
 // ── Pricing: quantities x the blended rate, through the one matrix pricing rule (calcMeasureDollars: each month's quantity x that month's rate) ──
 // unitCost = { elec, gas } ($ per kWh, $ per therm). A flat year (quantity / 12 a month) at one rate = quantity x rate.
+function psUnitRates(unitCost) {
+  return { kwhSummer: unitCost.elec || 0, kwhWinter: unitCost.elec || 0, thermRate: unitCost.gas || 0 };
+}
 function psDollars(kwh, therms, unitCost) {
-  var rates = { kwhSummer: unitCost.elec || 0, kwhWinter: unitCost.elec || 0, thermRate: unitCost.gas || 0 };
+  var rates = psUnitRates(unitCost);
   var flat = function (q) {
     return Array(12).fill((q || 0) / 12);
   };
   return calcMeasureDollars({ kwh: flat(kwh), gas: flat(therms) }, rates).total;
+}
+
+// psMonthlyDollars(kwh12, therms12, unitCost): the 12 monthly dollar values of 12 monthly quantities, each month's quantity x that month's rate
+// (the same calcMeasureDollars call and the same blended rate as psDollars, so the 12 values add up to the yearly dollars of the same quantities).
+function psMonthlyDollars(kwh12, therms12, unitCost) {
+  return calcMeasureDollars({ kwh: kwh12, gas: therms12 }, psUnitRates(unitCost)).monthly.map(function (m) {
+    return m.total;
+  });
+}
+// The Q1 to Q4 sums of 12 monthly values.
+function psQuarters(v12) {
+  return [0, 3, 6, 9].map(function (s) {
+    return v12[s] + v12[s + 1] + v12[s + 2];
+  });
+}
+
+/* psMonthlyTable(est, useOf): the Monthly Estimated Savings of ONE option of the Service Proposal (Matt 2026-12-09; the layout of the Louisburg "Savings"
+   sheet: one row per measure, a total, the utility cost, the projected cost, the savings share; months, year, quarters). No new saving: it splits the
+   yearly quantities the owners already return (msEstimate through psRollUp) with msMonthlySplit and prices each month with psMonthlyDollars.
+   est = the option estimate (_pricingOptionSavingsEstimate: items, co2, buildings). useOf(buildingName) = { label, kwh[12], therms[12], cost[12] } (the use and
+   cost of each calendar month, January to December; app/utility-data.js buildingAnnualMonths) or null.
+   Returns { complete, reason, year, lines, measures, buildings, overlap, total, cost, projected, share, annual }:
+     lines      one per measure and building: { label, building, annualKwh, annualTherms, kwh12, therms12, usd12, total, rate }  (each measure alone)
+     measures   one per measure label (all buildings added): { label, usd12, total }
+     buildings  one per building with a saving: { building, useKwh12, useTherms12, thermsFrom (text when the building has no gas meter and takes the gas months of the other buildings), cost12, rate, annualKwh, annualTherms (after the overlap rule), kwh12, therms12, usd12, total, label }
+     overlap    12 values: the total minus the measures (the end uses that more than one measure saves count once)
+     total      12 values of the option total, one building at a time (after the overlap rule); cost = the utility cost of those buildings; projected = cost - total
+     share      the 12 values of total / cost;  annual = { total (sum of the 12 months), estimate (psRollUp total of the option), cost, projected, share }
+   Quarters of any 12 values: psQuarters. */
+function psMonthlyTable(est, useOf) {
+  var out = { complete: false, reason: '', year: null, lines: [], measures: [], buildings: [], overlap: null, total: null, cost: null, projected: null, share: null, annual: null };
+  if (!est || !est.items) return out;
+  var cache = {};
+  var use = function (name) {
+    if (!(name in cache)) cache[name] = useOf(name) || null;
+    return cache[name];
+  };
+  var sum12 = function (a) {
+    return a.reduce(function (x, y) {
+      return x + y;
+    }, 0);
+  };
+  // A building with no gas use (no gas meter) that has a therms saving takes the gas use by month of the other buildings of the option, the same
+  // convention as its gas rate (the mean gas rate of the buildings with a gas meter). Returns the use of the building with that gas shape, or the use as is.
+  var gasShape = null;
+  var useForTherms = function (u, therms) {
+    if (!u || !(therms !== 0) || sum12(u.therms) > 0) return u;
+    if (gasShape === null) {
+      gasShape = new Array(12).fill(0);
+      (est.buildings || []).forEach(function (b) {
+        var bu = use(b.building);
+        if (bu && sum12(bu.therms) > 0) gasShape = gasShape.map(function (v, i) { return v + bu.therms[i]; });
+      });
+    }
+    return sum12(gasShape) > 0 ? { label: u.label, kwh: u.kwh, therms: gasShape, cost: u.cost, thermsFrom: 'the gas use of the other buildings of the option (this building has no gas meter)' } : u;
+  };
+  var rateOf = {};
+  est.items.forEach(function (it) {
+    if (it.unitCost && !rateOf[it.building]) rateOf[it.building] = it.unitCost;
+  });
+  var bad = function (why) {
+    if (!out.reason) out.reason = why;
+  };
+  var src = [];
+  est.items.forEach(function (it) {
+    if (it.claimed && !it.exempt && it.hasData) src.push({ label: it.label || it.key, building: it.building, kwh: it.kwh.likely, therms: it.therms.likely });
+  });
+  (est.co2 || []).forEach(function (c) {
+    if (c.hasData) src.push({ label: 'Zone CO2 sensors: occupancy-based ventilation', building: c.building, kwh: c.kwh.likely, therms: c.therms.likely });
+  });
+  var zero12 = function () {
+    return new Array(12).fill(0);
+  };
+  var add12 = function (a, b, sign) {
+    return a.map(function (v, i) {
+      return v + (sign || 1) * b[i];
+    });
+  };
+  var byLabel = {};
+  src.forEach(function (s) {
+    if (!(s.kwh > 0 || s.therms > 0 || s.kwh < 0 || s.therms < 0)) return;
+    var u = useForTherms(use(s.building), s.therms);
+    var rate = rateOf[s.building];
+    if (!u || !rate) return bad('no bill months or no rate for ' + s.building);
+    var kwh12 = msMonthlySplit(s.kwh, u.kwh);
+    var therms12 = msMonthlySplit(s.therms, u.therms);
+    if (!kwh12 || !therms12) return bad('no use in the months of ' + s.building);
+    var usd12 = psMonthlyDollars(kwh12, therms12, rate);
+    var line = { label: s.label, building: s.building, annualKwh: s.kwh, annualTherms: s.therms, kwh12: kwh12, therms12: therms12, usd12: usd12, total: usd12.reduce(function (x, y) { return x + y; }, 0), rate: rate };
+    out.lines.push(line);
+    var m = byLabel[s.label];
+    if (!m) {
+      m = byLabel[s.label] = { label: s.label, usd12: zero12(), total: 0 };
+      out.measures.push(m);
+    }
+    m.usd12 = add12(m.usd12, usd12);
+    m.total += line.total;
+  });
+  var total = zero12();
+  var cost = zero12();
+  (est.buildings || []).forEach(function (b) {
+    if (!b.hasData || !(b.usd.likely > 0)) return;
+    var u = useForTherms(use(b.building), b.therms.likely);
+    var rate = rateOf[b.building];
+    if (!u || !rate) return bad('no bill months or no rate for ' + b.building);
+    var kwh12 = msMonthlySplit(b.kwh.likely, u.kwh);
+    var therms12 = msMonthlySplit(b.therms.likely, u.therms);
+    if (!kwh12 || !therms12) return bad('no use in the months of ' + b.building);
+    var usd12 = psMonthlyDollars(kwh12, therms12, rate);
+    var bt = usd12.reduce(function (x, y) { return x + y; }, 0);
+    out.buildings.push({ building: b.building, label: u.label, useKwh12: u.kwh, useTherms12: u.therms, thermsFrom: u.thermsFrom || null, cost12: u.cost, rate: rate, annualKwh: b.kwh.likely, annualTherms: b.therms.likely, kwh12: kwh12, therms12: therms12, usd12: usd12, total: bt });
+    total = add12(total, usd12);
+    cost = add12(cost, u.cost);
+  });
+  var labels = [];
+  out.buildings.forEach(function (b) {
+    if (labels.indexOf(b.label) === -1) labels.push(b.label);
+  });
+  out.year = labels.length === 1 ? labels[0] : null;
+  var measureSum = out.measures.reduce(function (acc, m) { return add12(acc, m.usd12); }, zero12());
+  out.overlap = add12(total, measureSum, -1);
+  out.total = total;
+  out.cost = cost;
+  out.projected = add12(cost, total, -1);
+  out.share = total.map(function (v, i) { return cost[i] > 0 ? v / cost[i] : null; });
+  var sum = sum12;
+  out.annual = { total: sum(total), estimate: est.total ? est.total.usd.likely : null, cost: sum(cost), projected: sum(out.projected), share: sum(cost) > 0 ? sum(total) / sum(cost) : null };
+  out.complete = !out.reason && out.buildings.length > 0 && out.annual.estimate !== null && Math.abs(out.annual.total - out.annual.estimate) < 0.5;
+  if (!out.reason && out.buildings.length && !out.complete) out.reason = 'the 12 months do not add up to the yearly estimate';
+  return out;
 }
 
 // ── The roll-up ──

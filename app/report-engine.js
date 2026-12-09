@@ -17057,6 +17057,8 @@ var ASHRAE36_SECTIONS = {
     // Estimated savings and payback (38a8f08f, Matt 2026-11-25): default ON. OFF removes every estimated savings and payback number and sentence from the
     // Service Proposal (one gate: _rptProposalShowSavings). Unlike Itemized it also acts without the parent box: the scope sections print savings too.
     { key: 'costEstimateSavings', label: '  Estimated Savings and Payback', group: 'Proposal', defaultOn: true, indent: true },
+    // Monthly Estimated Savings (e1dfbd12, Matt 2026-12-09): default ON, under the savings box (it prints only when Estimated Savings and Payback is on).
+    { key: 'costEstimateMonthlySavings', label: '  Monthly Estimated Savings', group: 'Proposal', defaultOn: true, indent: true },
     // 'Expected Outcomes' toggle removed 2026-07-22 along with rptPageASHRAE36ProposalOutcomes —
     // the page it controlled no longer exists, so the checkbox was deleted rather than left dead.
     // 'Per-Building Pricing' (costEstimatePerBuilding) toggle removed 2026-07-22 along with
@@ -25197,6 +25199,45 @@ function _rptA36RecommendedTimelineHTML(d) {
   );
 }
 
+/**
+ * _rptA36MonthlySavingsBlock - the "Monthly Estimated Savings" table of ONE option (Matt 2026-12-09, e1dfbd12; the layout of the Louisburg "Savings" sheet).
+ * The numbers are the ones of svMonthlyEstimatedSavings (app/energy-savings.js; computations/project-savings.js psMonthlyTable): this function only prints them.
+ * The page is 684 px wide, so the year prints as two tables with the same rows: January to June with Q1 and Q2, and July to December with Q3 and Q4.
+ * half 0 = the heading, the basis sentence and January to June; half 1 = July to December (each is placed alone, so a page never holds more than fits). '' with no estimate. No savings gate here: the caller asks _rptProposalShowSavings and the section box.
+ */
+function _rptA36MonthlySavingsBlock(summaryData, projId, tierKey, tierLabel, half) {
+  var est = summaryData && summaryData.option ? summaryData.option[tierKey] : null;
+  var T = est && typeof svMonthlyEstimatedSavings === 'function' ? svMonthlyEstimatedSavings(projId, est) : null;
+  if (!T) return '';
+  var G = svMonthlyGrid(T);
+  var thStyle = 'padding:3px 4px;font-size:9px;font-weight:700;color:var(--rpt-page-text);text-align:center;border:1px solid var(--rpt-border)';
+  var tdStyle = 'padding:3px 4px;font-size:9px;color:var(--rpt-page-text);border:1px solid var(--rpt-border);text-align:right;vertical-align:top';
+  var halves = [
+    { name: 'January to June', idx: [0, 1, 2, 3, 4, 5, 13, 14, 12] },
+    { name: 'July to December', idx: [6, 7, 8, 9, 10, 11, 15, 16, 12] },
+  ];
+  var table = function (h) {
+    var colgroup = '<colgroup><col style="width:252px">' + h.idx.map(function () { return '<col style="width:48px">'; }).join('') + '</colgroup>';
+    var head = '<tr><th style="' + thStyle + '">' + _escHtml(tierLabel + ': ' + h.name) + '</th>' + h.idx.map(function (i) { return '<th style="' + thStyle + '">' + _escHtml(G.head[i + 1]) + '</th>'; }).join('') + '</tr>';
+    var body = G.rows
+      .map(function (r) {
+        var bold = r.kind === 'total' ? ';font-weight:700' : '';
+        return '<tr><td style="' + tdStyle + ';text-align:left' + bold + '">' + _escHtml(r.label) + '</td>' + h.idx.map(function (i) { return '<td style="' + tdStyle + bold + '">' + r.cells[i] + '</td>'; }).join('') + '</tr>';
+      })
+      .join('');
+    return '<table class="rpt-mp-dense" style="width:684px;max-width:684px;border-collapse:collapse;table-layout:fixed;margin-bottom:8px"' + '>' + colgroup + '<thead>' + head + '</thead><tbody>' + body + '</tbody></table>';
+  };
+  if (half === 1) return '<div style="margin-top:12px">' + table(halves[1]) + '</div>';
+  return (
+    '<div style="margin-top:12px">' +
+    '<div style="font-size:' + RPT_SECTION_HEAD_PX + 'px;font-weight:700;color:var(--rpt-page-text);margin-bottom:4px">Monthly Estimated Savings: ' + _escHtml(tierLabel) + '</div>' +
+    '<div style="font-size:10px;color:var(--rpt-page-text);line-height:1.5;margin-bottom:6px">Dollars per month. Each yearly estimate is split over the months by the share of the building use in that month' +
+    (T.year ? ' (utility bills of ' + _escHtml(T.year) + ')' : '') + '. The months add up to the yearly estimate of the option. Utility cost is the cost of the buildings in this option.</div>' +
+    table(halves[0]) +
+    '</div>'
+  );
+}
+
 function rptPageASHRAE36ProposalPricing(n, d, opts) {
   var fakeData = { project: { client: d.project.name }, period: { label: '', reportDate: d.rawDate } };
 
@@ -25544,6 +25585,15 @@ function rptPageASHRAE36ProposalPricing(n, d, opts) {
   // The Recommended order of work (timeline) joins the Cost Estimate page when it fits above the footer; when it does not (the optional room CO2
   // line under a price makes the table taller), it starts the next page instead of running into the footer (Matt 2026-11-19).
   if (timelineBlock) _placeBlock(timelineBlock, 'Recommended: Order of Work', '', false);
+  // Monthly Estimated Savings of Recommended and Full Scope (Matt 2026-12-09): each option on its own block; a block that does not fit starts a new page.
+  if (_rptProposalShowSavings(d) && d._a36ShowMonthly !== false && summaryData && summaryData.option) {
+    [['recommended', 'Recommended'], ['full-scope', 'Full Scope']].forEach(function (t) {
+      [0, 1].forEach(function (half) {
+        var monthlyBlock = _rptA36MonthlySavingsBlock(summaryData, d.project.id, t[0], t[1], half);
+        if (monthlyBlock) _placeBlock(monthlyBlock, 'Monthly Estimated Savings: ' + t[1], '', true);
+      });
+    });
+  }
   var detailTiers = detailFitsInline ? [] : _buildTierDetailPieces();
   detailTiers.forEach(function (tr, tIdx) {
     var parts = 0;
@@ -31816,6 +31866,7 @@ function generateASHRAE36ProposalHTML(data, selectedSections) {
   var pageNum = 1;
   var s = selectedSections || {};
   data._a36ShowSavings = s.costEstimateSavings !== false;
+  data._a36ShowMonthly = s.costEstimateMonthlySavings !== false; // Monthly Estimated Savings tables (acts only with the savings box on)
 
   function _tagA36Section(html, key) {
     return html.replace(/<div class="rpt-page([^"]*)"/, '<div class="rpt-page$1" data-section="' + key + '"');
