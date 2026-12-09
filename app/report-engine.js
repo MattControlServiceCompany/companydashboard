@@ -25735,8 +25735,18 @@ function rptPageASHRAE36ProposalPricing(n, d, opts) {
         fresh.body = monthlyBlock;
         freshH = _rptMeasureHtmlH(fresh.body);
         if (freshH === null || freshH <= _pageBudget || half !== 0) return;
-        fresh.body = titleBlock + _rptA36MonthlySavingsBlock(summaryData, d.project.id, t[0], t[1], half, 'notes');
-        costPages.push({ body: titleBlock + _rptA36MonthlySavingsBlock(summaryData, d.project.id, t[0], t[1], half, 'table'), label: monthlyLabel });
+        // The notes go under the content of the page before when they fit there (no near-empty page); else they take this page.
+        var notesHtml = _rptA36MonthlySavingsBlock(summaryData, d.project.id, t[0], t[1], half, 'notes');
+        var tableHtml = titleBlock + _rptA36MonthlySavingsBlock(summaryData, d.project.id, t[0], t[1], half, 'table');
+        var before = costPages[costPages.length - 2];
+        var beforeH = _rptMeasureHtmlH(before.body + notesHtml);
+        if (beforeH !== null && beforeH <= _pageBudget) {
+          before.body = before.body + notesHtml;
+          fresh.body = tableHtml;
+          return;
+        }
+        fresh.body = titleBlock + notesHtml;
+        costPages.push({ body: tableHtml, label: monthlyLabel });
       });
     });
   }
