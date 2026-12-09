@@ -21,7 +21,7 @@
     <script src="app/ch-auth.js"></script>
     <script src="sidebar-mode.js?v=8b2b18f7"></script>
     <style>
-      /* â•â•â• TOKENS â•â•â• */
+      /* ═══ TOKENS ═══ */
       :root {
         --bg: #05080f;
         --s1: #090c16;
@@ -149,7 +149,7 @@
         }
       }
 
-      /* â•â•â• TOPBAR â•â•â• */
+      /* ═══ TOPBAR ═══ */
       .topbar {
         flex-shrink: 0;
         z-index: 400;
@@ -222,7 +222,7 @@
         gap: 7px;
       }
 
-      /* â•â•â• NAV TABS â•â•â• */
+      /* ═══ NAV TABS ═══ */
       .nav-bar {
         background: var(--s1);
         border-bottom: 1px solid var(--border);
@@ -260,7 +260,7 @@
         font-weight: 600;
       }
 
-      /* â•â•â• LAYOUT â•â•â• */
+      /* ═══ LAYOUT ═══ */
       .app-wrap {
         display: flex;
         flex: 1;
@@ -355,7 +355,7 @@
         display: block;
       }
 
-      /* â•â•â• PAGE HEADER â•â•â• */
+      /* ═══ PAGE HEADER ═══ */
       .pg-hdr {
         display: flex;
         align-items: flex-start;
@@ -388,7 +388,7 @@
         align-items: center;
       }
 
-      /* â•â•â• BUTTONS â•â•â• */
+      /* ═══ BUTTONS ═══ */
       .btn {
         font-family: var(--font);
         font-size: 12px;
@@ -452,7 +452,7 @@
         color: var(--em);
       }
 
-      /* â•â•â• STATS â•â•â• */
+      /* ═══ STATS ═══ */
       .stats-row {
         display: grid;
         grid-template-columns: repeat(auto-fit, minmax(120px, 1fr));
@@ -513,7 +513,7 @@
         color: var(--danger);
       }
 
-      /* â•â•â• FILTER BAR â•â•â• */
+      /* ═══ FILTER BAR ═══ */
       .filter-bar {
         display: flex;
         gap: 8px;
@@ -566,7 +566,7 @@
         background: var(--s2);
       }
 
-      /* â•â•â• PIPELINE (KANBAN) â•â•â• */
+      /* ═══ PIPELINE (KANBAN) ═══ */
       .pipeline-wrap {
         overflow-x: auto;
         padding-bottom: 16px;
@@ -703,7 +703,7 @@
         color: var(--danger);
       }
 
-      /* â•â•â• TABLE VIEW â•â•â• */
+      /* ═══ TABLE VIEW ═══ */
       .tbl-wrap {
         overflow-x: auto;
       }
@@ -751,7 +751,7 @@
         font-size: 11px;
       }
 
-      /* â•â•â• STAGE PILLS â•â•â• */
+      /* ═══ STAGE PILLS ═══ */
       .stage-pill {
         display: inline-flex;
         align-items: center;
@@ -804,7 +804,7 @@
         color: var(--text2);
       }
 
-      /* â•â•â• DETAIL DRAWER â•â•â• */
+      /* ═══ DETAIL DRAWER ═══ */
       .drawer-overlay {
         position: fixed;
         inset: 0;
@@ -1129,7 +1129,7 @@
         }
       }
 
-      /* â•â•â• MODALS â•â•â• */
+      /* ═══ MODALS ═══ */
       .modal-bg {
         position: fixed;
         inset: 0;
@@ -1265,7 +1265,7 @@
         border-bottom: 1px solid var(--border);
       }
 
-      /* â•â•â• IMPORT â•â•â• */
+      /* ═══ IMPORT ═══ */
       .csv-drop {
         background: var(--s3);
         border: 2px dashed var(--border2);
@@ -1335,7 +1335,7 @@
         margin-top: 8px;
       }
 
-      /* â•â•â• EMPTY STATE â•â•â• */
+      /* ═══ EMPTY STATE ═══ */
       .empty-state {
         display: flex;
         flex-direction: column;
@@ -1361,7 +1361,7 @@
         line-height: 1.6;
       }
 
-      /* â•â•â• TOAST â•â•â• */
+      /* ═══ TOAST ═══ */
       .toast {
         position: fixed;
         top: 22px;
@@ -1385,7 +1385,7 @@
         opacity: 1;
       }
 
-      /* â•â•â• RESPONSIVE â•â•â• */
+      /* ═══ RESPONSIVE ═══ */
       @media (max-width: 899px) {
         body {
           min-width: 0;
@@ -1628,14 +1628,14 @@
             <table>
               <thead>
                 <tr>
-                  <th onclick="sortTable('company')">Company â†•</th>
-                  <th onclick="sortTable('city')">Location â†•</th>
-                  <th onclick="sortTable('stage')">Stage â†•</th>
-                  <th onclick="sortTable('priority')">Priority â†•</th>
-                  <th onclick="sortTable('cscContact')">CSC Contact â†•</th>
-                  <th onclick="sortTable('annualValue')">Estimated Value â†•</th>
-                  <th onclick="sortTable('nextActionDate')">Next Action â†•</th>
-                  <th onclick="sortTable('lastContact')">Last Contact â†•</th>
+                  <th onclick="sortTable('company')">Company ↕</th>
+                  <th onclick="sortTable('city')">Location ↕</th>
+                  <th onclick="sortTable('stage')">Stage ↕</th>
+                  <th onclick="sortTable('priority')">Priority ↕</th>
+                  <th onclick="sortTable('cscContact')">CSC Contact ↕</th>
+                  <th onclick="sortTable('annualValue')">Estimated Value ↕</th>
+                  <th onclick="sortTable('nextActionDate')">Next Action ↕</th>
+                  <th onclick="sortTable('lastContact')">Last Contact ↕</th>
                 </tr>
               </thead>
               <tbody id="tableBody" data-fb="ems.table-body"></tbody>
@@ -1891,7 +1891,7 @@
     <div class="modal-bg" id="newLeadModal" data-fb="ems.modal.new-lead">
       <div class="modal">
         <div class="modal-hdr">
-          <div class="modal-title">âž• Add New Lead</div>
+          <div class="modal-title">➕ Add New Lead</div>
           <button class="modal-x" onclick="closeNewLeadModal()">✕</button>
         </div>
         <div class="modal-body">
@@ -2015,7 +2015,7 @@
         </div>
         <div class="modal-body">
           <p style="font-size: 12px; color: var(--text2); margin-bottom: 14px; line-height: 1.7">
-            Export your Excel spreadsheet as CSV (File â†’ Save As â†’ CSV), then paste the CSV content below, or drag &
+            Export your Excel spreadsheet as CSV (File → Save As → CSV), then paste the CSV content below, or drag &
             drop the file. Map your columns to the correct fields below.
           </p>
           <div class="csv-drop" id="csvDrop" onclick="document.getElementById('csvFileInput').click()">
@@ -2066,9 +2066,9 @@
     <div class="toast" id="toast"><span id="toastMsg"></span></div>
 
     <script>
-      /* â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•
+      /* ═══════════════════════════════════
    DATA & STORAGE
-â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â• */
+═══════════════════════════════════ */
       let leads = [];
       let activeLeadId = null;
       let sortCol = 'company';
@@ -2150,9 +2150,9 @@
         return Date.now().toString(36) + Math.random().toString(36).slice(2);
       }
 
-      /* â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•
+      /* ═══════════════════════════════════
    INIT
-â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â• */
+═══════════════════════════════════ */
       /* First render must wait for DB.warmCache() to resolve -- reading
          before it warms hits a cold in-memory cache and renders an empty
          board even when leads already exist in IndexedDB. Falls back to a
@@ -2190,9 +2190,9 @@
         populateCSCFilter();
       }
 
-      /* â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•
+      /* ═══════════════════════════════════
    SIDEBAR COUNTS
-â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â• */
+═══════════════════════════════════ */
       function updateSidebarCounts() {
         const all = leads.filter((l) => l.stage !== 'Lost');
         document.getElementById('sb-count-all').textContent = leads.length;
@@ -2214,9 +2214,9 @@
         });
       }
 
-      /* â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•
+      /* ═══════════════════════════════════
    VIEW SWITCHING
-â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â• */
+═══════════════════════════════════ */
       function switchView(view, el) {
         document.querySelectorAll('.view').forEach((v) => v.classList.remove('active'));
         document.querySelectorAll('.ntab').forEach((t) => t.classList.remove('active'));
@@ -2240,16 +2240,16 @@
         renderTable();
       }
 
-      /* â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•
+      /* ═══════════════════════════════════
    STATS ROW
-â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â• */
+═══════════════════════════════════ */
       function renderStats() {
         const active = leads.filter((l) => !['Lost', 'Won'].includes(l.stage));
         const totalVal = leads.filter((l) => l.stage !== 'Lost').reduce((s, l) => s + (+l.annualValue || 0), 0);
         const won = leads.filter((l) => l.stage === 'Won');
         const wonVal = won.reduce((s, l) => s + (+l.annualValue || 0), 0);
         const overdue = leads.filter(
-          (l) => l.nextActionDate && new Date(l.nextActionDate) < new Date() && !['Won', 'Lost'].includes(l.stage),
+          (l) => l.nextActionDate && parseRawDate(l.nextActionDate) < new Date() && !['Won', 'Lost'].includes(l.stage),
         );
         document.getElementById('statsRow').innerHTML = `
     <div class="stat"><div class="stat-lbl">Total Leads</div><div class="stat-val c-em">${leads.length}</div><div class="stat-meta">${active.length} active</div></div>
@@ -2260,9 +2260,9 @@
   `;
       }
 
-      /* â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•
+      /* ═══════════════════════════════════
    PIPELINE
-â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â• */
+═══════════════════════════════════ */
       function getFilteredLeads() {
         const search = (document.getElementById('pipeSearch') || {}).value?.toLowerCase() || '';
         const csc = (document.getElementById('pipeFilterCSC') || {}).value || '';
@@ -2301,7 +2301,7 @@
             <div class="stage-dot" style="background:${STAGE_COLORS[stage]}"></div>
             ${stage}
           </div>
-          <div class="stage-count">${stageLeads.length}${stageVal > 0 ? ' Â· $' + fmtNum(stageVal) : ''}</div>
+          <div class="stage-count">${stageLeads.length}${stageVal > 0 ? ' · $' + fmtNum(stageVal) : ''}</div>
         </div>
         <div class="stage-body" id="stage-${stage.replace(' ', '-')}"
           ondragover="event.preventDefault();this.classList.add('drag-over')"
@@ -2318,7 +2318,7 @@
 
       function leadCardHTML(l) {
         const today = new Date();
-        const nad = l.nextActionDate ? new Date(l.nextActionDate) : null;
+        const nad = l.nextActionDate ? parseRawDate(l.nextActionDate) : null;
         const overdue = nad && nad < today;
         const priColor =
           l.priority === 'High' ? 'var(--danger)' : l.priority === 'Low' ? 'var(--text3)' : 'var(--warn)';
@@ -2331,7 +2331,7 @@
         <div class="priority-dot" style="background:${priColor};margin-top:4px"></div>
         <div class="lc-company">${_escHtml(l.company || '—')}</div>
       </div>
-      <div class="lc-meta">${_escHtml([l.buildingType, l.city && l.state ? l.city + ', ' + l.state : l.city || l.state].filter(Boolean).join(' Â· ') || 'No location set')}</div>
+      <div class="lc-meta">${_escHtml([l.buildingType, l.city && l.state ? l.city + ', ' + l.state : l.city || l.state].filter(Boolean).join(' · ') || 'No location set')}</div>
       ${l.cscContact ? `<div style="font-size:10px;color:var(--em2)">👤 ${_escHtml(l.cscContact)}</div>` : ''}
       ${
         l.tags && l.tags.length
@@ -2345,7 +2345,7 @@
         <div class="lc-value">${l.annualValue ? '$' + fmtNum(l.annualValue) : ''}</div>
         <div class="lc-date">${_escHtml(l.type || '')}</div>
       </div>
-      ${l.nextAction ? `<div class="lc-action ${overdue ? 'overdue-flag' : ''}">${overdue ? 'âš ' : 'â†’'} ${_escHtml(l.nextAction)}${nad ? ' (' + fmtDate(l.nextActionDate) + ')' : ''}</div>` : ''}
+      ${l.nextAction ? `<div class="lc-action ${overdue ? 'overdue-flag' : ''}">${overdue ? '⚠' : '→'} ${_escHtml(l.nextAction)}${nad ? ' (' + fmtDate(l.nextActionDate) + ')' : ''}</div>` : ''}
     </div>`;
       }
 
@@ -2369,9 +2369,9 @@
         dragId = null;
       }
 
-      /* â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•
+      /* ═══════════════════════════════════
    TABLE VIEW
-â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â• */
+═══════════════════════════════════ */
       function renderTable() {
         const search = document.getElementById('tableSearch')?.value?.toLowerCase() || '';
         const stage = document.getElementById('tableStage')?.value || '';
@@ -2423,19 +2423,19 @@
         renderTable();
       }
 
-      /* â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•
+      /* ═══════════════════════════════════
    FOLLOW-UPS VIEW
-â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â• */
+═══════════════════════════════════ */
       function renderFollowups() {
         const today = new Date();
         today.setHours(0, 0, 0, 0);
         const week = new Date(today);
         week.setDate(week.getDate() + 7);
         const overdue = leads.filter(
-          (l) => l.nextActionDate && new Date(l.nextActionDate) < today && !['Won', 'Lost'].includes(l.stage),
+          (l) => l.nextActionDate && parseRawDate(l.nextActionDate) < today && !['Won', 'Lost'].includes(l.stage),
         );
         const thisWeek = leads.filter((l) => {
-          const d = new Date(l.nextActionDate);
+          const d = parseRawDate(l.nextActionDate) || new Date(NaN);
           return l.nextActionDate && d >= today && d <= week && !['Won', 'Lost'].includes(l.stage);
         });
         const noDate = leads.filter((l) => !l.nextActionDate && !['Won', 'Lost'].includes(l.stage));
@@ -2459,7 +2459,7 @@
           <div style="background:var(--s2);border:1px solid var(--border);border-radius:8px;padding:12px 14px;display:flex;align-items:center;justify-content:space-between;cursor:pointer;transition:border-color .14s" data-lead-id="${_escHtml(l.id)}" onclick="openDrawer(this.dataset.leadId)" onmouseover="this.style.borderColor='var(--em)'" onmouseout="this.style.borderColor='var(--border)'">
             <div>
               <div style="font-family:var(--head);font-size:13px;font-weight:700">${_escHtml(l.company)}</div>
-              <div style="font-size:11px;color:var(--text2);margin-top:3px">${_escHtml(l.nextAction || 'No action specified')} ${l.nextActionDate ? 'Â· ' + fmtDate(l.nextActionDate) : ''}</div>
+              <div style="font-size:11px;color:var(--text2);margin-top:3px">${_escHtml(l.nextAction || 'No action specified')} ${l.nextActionDate ? '· ' + fmtDate(l.nextActionDate) : ''}</div>
             </div>
             <div style="display:flex;align-items:center;gap:10px">
               <span class="stage-pill ${STAGE_CLS[l.stage] || ''}">${_escHtml(l.stage)}</span>
@@ -2472,15 +2472,15 @@
     </div>`;
 
         document.getElementById('followupList').innerHTML =
-          section('âš  Overdue', overdue, 'var(--danger)') +
+          section('⚠ Overdue', overdue, 'var(--danger)') +
             section('📅 This Week', thisWeek, 'var(--warn)') +
             section('📋 No Date Set', noDate, 'var(--em2)') ||
           `<div class="empty-state"><div class="ico">✅</div><h3>All caught up!</h3><p>No follow-ups overdue or due this week.</p></div>`;
       }
 
-      /* â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•
+      /* ═══════════════════════════════════
    ANALYTICS VIEW
-â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â• */
+═══════════════════════════════════ */
       function renderAnalytics() {
         const total = leads.length;
         if (total === 0) {
@@ -2573,9 +2573,9 @@
     </div>`;
       }
 
-      /* â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•
+      /* ═══════════════════════════════════
    DETAIL DRAWER
-â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â• */
+═══════════════════════════════════ */
       function openDrawer(id) {
         const lead = leads.find((l) => l.id === id);
         if (!lead) return;
@@ -2705,9 +2705,9 @@
         if (el) el.classList.add('active');
       }
 
-      /* â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•
+      /* ═══════════════════════════════════
    ACTIVITY LOG
-â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â• */
+═══════════════════════════════════ */
       function renderActivityLog(lead) {
         const list = lead.activity || [];
         document.getElementById('activityList').innerHTML =
@@ -2721,7 +2721,7 @@
           <div class="act-dot" style="background:var(--em)"></div>
           <div class="act-body">
             <div class="act-text">${_escHtml(a.text)}</div>
-            <div class="act-time">${_escHtml(a.time)} Â· ${_escHtml(a.user || 'You')}</div>
+            <div class="act-time">${_escHtml(a.time)} · ${_escHtml(a.user || 'You')}</div>
           </div>
         </div>`,
                 )
@@ -2742,12 +2742,15 @@
         save();
         renderActivityLog(lead);
         document.getElementById('d-lastContact').value = lead.lastContact;
+        // The log just stored lastContact: the drawer's "shown on open" copy follows, so a later Save
+        // does not count it as a user edit and does not bump updatedAt.
+        if (drawerInitial) drawerInitial.lastContact = document.getElementById('d-lastContact').value;
         showToast('Activity logged ✓');
       }
 
-      /* â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•
+      /* ═══════════════════════════════════
    NEW LEAD MODAL
-â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â• */
+═══════════════════════════════════ */
       function openNewLeadModal() {
         document.getElementById('newLeadModal').classList.add('open');
       }
@@ -2757,7 +2760,7 @@
       function saveNewLead() {
         const company = document.getElementById('nl-company').value.trim();
         if (!company) {
-          showToast('Company name required âš ');
+          showToast('Company name required ⚠');
           return;
         }
         const lead = {
@@ -2814,9 +2817,9 @@
         });
       }
 
-      /* â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•
+      /* ═══════════════════════════════════
    CSV IMPORT
-â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â• */
+═══════════════════════════════════ */
       function openImportModal() {
         document.getElementById('importModal').classList.add('open');
       }
@@ -2997,9 +3000,9 @@
         document.getElementById('csvParseStatus').innerHTML = '';
       }
 
-      /* â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•
+      /* ═══════════════════════════════════
    EXPORT CSV
-â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â• */
+═══════════════════════════════════ */
       function exportCSV() {
         const headers = [
           'Company',
@@ -3057,18 +3060,18 @@
         showToast('Exported ✓');
       }
 
-      /* â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•
+      /* ═══════════════════════════════════
    AI TOOLS (disabled — no backend)
-â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â• */
+═══════════════════════════════════ */
       async function runAITool(tool) {
         const out = document.getElementById('aiOutput');
         out.className = 'ai-output visible';
         out.textContent = 'AI features are not available — this app has no backend API connection.';
       }
 
-      /* â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•
+      /* ═══════════════════════════════════
    HELPERS
-â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â• */
+═══════════════════════════════════ */
       // Keep in step with emsFmtNum in energy-department.html.
       function fmtNum(n) {
         if (n === null || n === undefined || String(n).trim() === '') return '–';
@@ -3079,10 +3082,24 @@
         if (n >= 1000) return (n / 1000).toFixed(0) + 'K';
         return n.toLocaleString();
       }
+      // Display only; the stored text is never changed. Keep in step with emsParseRawDate in energy-department.html.
+      function parseRawDate(d) {
+        if (!d) return null;
+        const s = String(d).trim();
+        if (/^\d{4}-\d{2}-\d{2}/.test(s)) return new Date(s + 'T00:00:00');
+        const mdy = s.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})/);
+        if (mdy) return new Date(+mdy[3], +mdy[1] - 1, +mdy[2]);
+        const ymd = s.match(/^(\d{4})\/(\d{2})\/(\d{2})/);
+        if (ymd) return new Date(+ymd[1], +ymd[2] - 1, +ymd[3]);
+        const fallback = new Date(s);
+        return isNaN(fallback) ? null : fallback;
+      }
       function fmtDate(d) {
         if (!d) return '';
         try {
-          return new Date(d + 'T00:00:00').toLocaleDateString('en-US', {
+          const dt = parseRawDate(d);
+          if (!dt || isNaN(dt)) return _escHtml(d);
+          return dt.toLocaleDateString('en-US', {
             month: 'short',
             day: 'numeric',
             year: 'numeric',
@@ -3092,7 +3109,8 @@
         }
       }
       function isOverdue(d) {
-        return d && new Date(d + 'T00:00:00') < new Date(new Date().toDateString());
+        const dt = parseRawDate(d);
+        return !!dt && !isNaN(dt) && dt < new Date(new Date().toDateString());
       }
     </script>
     <script src="lib/formatting.js?v=5b191acf"></script>

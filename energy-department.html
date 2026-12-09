@@ -14459,6 +14459,9 @@
                 emsSave();
                 emsRenderActivity(lead);
                 document.getElementById('ed-lastContact').value = lead.lastContact;
+                // The log just stored lastContact: the drawer's "shown on open" copy follows, so a later Save
+                // (or AI tool run) does not count it as a user edit and does not bump updatedAt.
+                if (emsDrawerInitial) emsDrawerInitial.lastContact = document.getElementById('ed-lastContact').value;
                 showToast('Activity logged ?');
               };
 
@@ -14532,6 +14535,90 @@
 
               window.emsCloseRawTable = function () {
                 document.getElementById('emsRawModal').classList.remove('open');
+              };
+              // Raw Data table (the "Raw Data" button on the Pipeline view): read-only, one row per stored lead,
+              // one column per stored field (first-seen order; the internal _origIdx is left out). It writes nothing.
+              let emsRawSortCol = null,
+                emsRawSortAsc = true;
+              function emsRawCellText(v) {
+                if (v === null || v === undefined) return '';
+                if (Array.isArray(v))
+                  return v.every((x) => x === null || typeof x !== 'object')
+                    ? v.join(', ')
+                    : v.length + (v.length === 1 ? ' item' : ' items');
+                if (typeof v === 'object') return JSON.stringify(v);
+                return String(v);
+              }
+              window.emsOpenRawTable = function () {
+                document.getElementById('emsRawModal').classList.add('open');
+                emsRenderRawTable();
+              };
+              window.emsRawSort = function (col) {
+                if (emsRawSortCol === col) emsRawSortAsc = !emsRawSortAsc;
+                else {
+                  emsRawSortCol = col;
+                  emsRawSortAsc = true;
+                }
+                emsRenderRawTable();
+              };
+              window.emsRenderRawTable = function () {
+                const cols = [];
+                emsLeads.forEach((l) =>
+                  Object.keys(l).forEach((k) => {
+                    if (k.charAt(0) !== '_' && !cols.includes(k)) cols.push(k);
+                  }),
+                );
+                // Company first (it stays in view when the table scrolls sideways); the rest in first-seen order.
+                if (cols.includes('company')) cols.splice(0, cols.length, 'company', ...cols.filter((k) => k !== 'company'));
+                // Header text: the label the page already uses for the field (EMS_LEAD_FIELDS: built-in labels, label
+                // overrides and custom fields); a key with no label is shown as words ("nextActionDate" -> "Next Action Date").
+                const colLabel = (k) => {
+                  const f = EMS_LEAD_FIELDS.find((x) => x.key === k);
+                  if (f && f.label) return f.label.replace(/\s*\*$/, '');
+                  return k
+                    .replace(/([a-z0-9])([A-Z])/g, '$1 $2')
+                    .replace(/[_\-\s]+/g, ' ')
+                    .trim()
+                    .replace(/(^| )[a-z]/g, (m) => m.toUpperCase());
+                };
+                const search = (document.getElementById('emsRawSearch').value || '').toLowerCase();
+                const stage = document.getElementById('emsRawStage').value;
+                let rows = emsLeads.filter((l) => {
+                  if (stage && l.stage !== stage) return false;
+                  if (!search) return true;
+                  return cols.some((k) => emsRawCellText(l[k]).toLowerCase().includes(search));
+                });
+                if (emsRawSortCol) {
+                  rows = rows.slice().sort((a, b) => {
+                    const av = emsRawCellText(a[emsRawSortCol]),
+                      bv = emsRawCellText(b[emsRawSortCol]);
+                    const n = av !== '' && bv !== '' && !isNaN(av) && !isNaN(bv) ? +av - +bv : av.localeCompare(bv);
+                    return emsRawSortAsc ? n : -n;
+                  });
+                } else rows = rows.slice().sort((a, b) => (a._origIdx ?? 0) - (b._origIdx ?? 0));
+                const cell = 'padding:8px 10px;border-right:1px solid var(--border);border-bottom:1px solid var(--border);';
+                const sticky = (i, bg) => (i === 0 ? `position:sticky;left:0;background:${bg};` : '');
+                document.getElementById('emsRawHead').innerHTML =
+                  '<tr>' +
+                  cols
+                    .map(
+                      (k, i) =>
+                        `<th data-col="${_escHtml(k)}" onclick="emsRawSort(this.dataset.col)" style="${cell}${i === 0 ? 'position:sticky;left:0;z-index:calc(var(--z-sticky-head) + 1);' : ''}background:var(--s1);color:var(--text2);text-align:left;font-size:10px;font-weight:700;text-transform:uppercase;letter-spacing:.5px;white-space:normal;max-width:130px;cursor:pointer">${_escHtml(colLabel(k))}${k === emsRawSortCol ? (emsRawSortAsc ? ' ▲' : ' ▼') : ''}</th>`,
+                    )
+                    .join('') +
+                  '</tr>';
+                document.getElementById('emsRawBody').innerHTML = rows.length
+                  ? rows
+                      .map(
+                        (l) =>
+                          `<tr data-lead-id="${_escHtml(l.id)}" onclick="emsCloseRawTable();emsOpenDrawer(this.dataset.leadId)" style="cursor:pointer">` +
+                          cols.map((k, i) => `<td style="${cell}${sticky(i, 'var(--s2)')}">${_escHtml(emsRawCellText(l[k]))}</td>`).join('') +
+                          '</tr>',
+                      )
+                      .join('')
+                  : `<tr><td colspan="${cols.length || 1}" style="padding:40px;text-align:center;color:var(--text3)">No leads found</td></tr>`;
+                document.getElementById('emsRawCount').textContent =
+                  rows.length + ' of ' + emsLeads.length + ' lead' + (emsLeads.length === 1 ? '' : 's');
               };
               window.emsOpenImport = function () {
                 document.getElementById('emsImportModal').classList.add('open');
