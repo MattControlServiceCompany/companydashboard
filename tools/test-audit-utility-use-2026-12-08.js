@@ -36,7 +36,7 @@ function makeSandbox(store) {
   };
   sb.window = sb; sb.self = sb; sb.addEventListener = () => {};
   vm.createContext(sb);
-  ['lib/date-helpers.js', 'lib/formatting.js', 'lib/unit-conversion.js', 'lib/bill-row.js', 'computations/physics.js', 'computations/rates.js', 'computations/savings.js', 'computations/eui.js', 'computations/bill-flags.js', 'computations/bill-layout.js', 'computations/normalization.js', 'computations/hvac-enduse.js', 'app/utility-data.js', 'app/equipment-matrix.js', 'app/report-engine.js'].forEach((f) => {
+  ['lib/date-helpers.js', 'lib/formatting.js', 'lib/unit-conversion.js', 'lib/bill-row.js', 'computations/physics.js', 'computations/rates.js', 'computations/savings.js', 'computations/eui.js', 'computations/bill-flags.js', 'computations/bill-layout.js', 'computations/regression.js', 'computations/normalization.js', 'computations/hvac-enduse.js', 'app/utility-data.js', 'app/equipment-matrix.js', 'app/report-engine.js'].forEach((f) => {
     vm.runInContext(fs.readFileSync(path.join(ROOT, f), 'utf8'), sb, { filename: f });
   });
   vm.runInContext('projects = sget("en_projects", []); utilityData = {}; sget("en_customers", []).forEach(function (c) { var d = sget("en_utility_" + c.id, null); if (d) utilityData[c.id] = d; });', sb);
