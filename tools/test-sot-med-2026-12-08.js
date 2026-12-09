@@ -22,7 +22,7 @@ ok('Scorecard: no slice(-12) bill sums', !/slice\(-12\)\.forEach/.test(sc));
 ok('Scorecard: gauge labels print the window', (sc.match(/scWindowLabel/g) || []).length >= 4);
 
 // vm: _wdElecCostReconciliation with a comma bill offset
-const src = read('app/report-engine-woodland.js');
+const src = wd; // same file, read once
 const start = src.indexOf('function _wdElecCostReconciliation');
 const end = start + src.slice(start).search(/\r?\n\}\r?\n/) + 3;
 const fmt = read('lib/formatting.js');
