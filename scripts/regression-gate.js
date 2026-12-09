@@ -926,7 +926,7 @@ async function main() {
       .forEach((e) => {
         leaked++;
         add('temp-leak', RUN_TAG + '/' + e, 'FAIL', 'left behind by this run; deleted by the gate');
-        fs.rmSync(path.join(d, e), { recursive: true, force: true, maxRetries: 20, retryDelay: 500 });
+        require('../tools/tmp-root.js').rmTmp(path.join(d, e), { afterBrowser: true }); // the one delete-retry rule (tools/tmp-root.js)
       });
   });
   if (!leaked) add('temp-leak', 'nothing left in the run folder ' + RUN_TAG, 'PASS', '');

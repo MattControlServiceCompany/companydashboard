@@ -6247,13 +6247,42 @@ function emPointTotal(rows) {
 /* ── Render-scoped compliance memo ───────────────────────────────────────────
    emComputeCompliance bypasses its own cache whenever custom mappings are passed (always, from
    the Audit paths), so one Audit render computed compliance + sequence readiness 3x per row
-   (stats pills, footer totals, row cells). _emCompMemo is set only for the duration of
-   emRenderAuditTable and holds one { c, s } per row id; null elsewhere = no caching. */
+   (stats pills, footer totals, row cells), and the Audit scores (a36ScoreBuilding, 2 more passes: pills and
+   footer) computed it again for every row. _emCompMemo is set only for the duration of
+   emRenderAuditTable and holds one { c, s } per row id; null elsewhere = no caching.
+   _emCompMemoPid = the project the memo belongs to: a call for another project never reads it.
+   _emScoreMemo = the Audit scores of the same render, one entry per Building filter (pills and footer read the same scores).
+   _emAuditCompKeep = the results kept from one Audit render to the next (a view switch back to Audit used to compute every row again).
+   A kept result is used only when ALL of these are the same as when it was made: the row object (an edit, import or reload makes new row
+   objects), the project, the custom mappings (compared by content), the row's config flags (compared by content) and the
+   _emComplianceCache object (every cache reset in this file, for example emSaveMatrix and emBustAllCaches, replaces it). */
 var _emCompMemo = null;
-function emAuditCompliance(r, pid, maps) {
-  if (!_emCompMemo) return emComputeCompliance(r, emLoadEquipConfigFlags(pid, r.id), maps);
+var _emCompMemoPid = '';
+var _emScoreMemo = null;
+var _emAuditCompKeep = { epoch: null, pid: '', mapsSig: '', byRow: new WeakMap() };
+function emAuditCompKeepCheck(pid, maps) {
+  var mapsSig = JSON.stringify(maps || []);
+  var keep = _emAuditCompKeep;
+  if (keep.epoch !== _emComplianceCache || String(keep.pid) !== String(pid) || keep.mapsSig !== mapsSig) {
+    _emAuditCompKeep = { epoch: _emComplianceCache, pid: pid, mapsSig: mapsSig, byRow: new WeakMap() };
+  }
+}
+function emAuditCompliance(r, pid, maps, flags) {
+  var rowFlags = flags || emLoadEquipConfigFlags(pid, r.id);
+  if (!_emCompMemo || String(pid) !== String(_emCompMemoPid)) return emComputeCompliance(r, rowFlags, maps);
   var m = _emCompMemo[r.id];
-  if (!m) m = _emCompMemo[r.id] = { c: emComputeCompliance(r, emLoadEquipConfigFlags(pid, r.id), maps), s: null };
+  if (!m) {
+    var flagsSig = JSON.stringify(rowFlags);
+    var kept = _emAuditCompKeep.byRow.get(r);
+    var comp;
+    if (kept && kept.flagsSig === flagsSig) {
+      comp = kept.c;
+    } else {
+      comp = emComputeCompliance(r, rowFlags, maps);
+      _emAuditCompKeep.byRow.set(r, { flagsSig: flagsSig, c: comp });
+    }
+    m = _emCompMemo[r.id] = { c: comp, s: null };
+  }
   return m.c;
 }
 function emAuditSeqReadiness(r, comp) {
@@ -6287,8 +6316,12 @@ function emScoreTitle(key, filters) {
 // filters: the Matrix filters; only filters.building is used. null or no building = all buildings of the project.
 function emAuditScoreFor(filters) {
   var names = filters && filters.building ? [filters.building] : [];
+  var memoKey = String(window._emActivePid || '') + '|' + names.join(',');
+  if (_emScoreMemo && Object.prototype.hasOwnProperty.call(_emScoreMemo, memoKey)) return _emScoreMemo[memoKey];
   var sc = typeof a36ComputeScores === 'function' ? a36ComputeScores(window._emActivePid || '', names) : null;
-  return sc ? sc.portfolio : null;
+  var portfolio = sc ? sc.portfolio : null;
+  if (_emScoreMemo) _emScoreMemo[memoKey] = portfolio;
+  return portfolio;
 }
 function emAuditScorePills(filters) {
   var p = emAuditScoreFor(filters);
@@ -10357,6 +10390,15 @@ function emRenderBuildingDetailView(data, filters, buildingName) {
    in one scroll (pagination removed 2026-09-23).
    Edit mode is suppressed in audit view (compliance cells are computed, not edited). */
 function emRenderAuditTable(data, filters) {
+  // The render-scoped memos (_emCompMemo, _emScoreMemo) end with the render, also when it throws.
+  try {
+    emRenderAuditTableBody(data, filters);
+  } finally {
+    _emCompMemo = null;
+    _emScoreMemo = null;
+  }
+}
+function emRenderAuditTableBody(data, filters) {
   _emAttachNavDelegatedListeners();
   emSyncViewModeControls();
 
@@ -10470,6 +10512,9 @@ function emRenderAuditTable(data, filters) {
   var complianceCache = {};
   var seqReadinessCache = {};
   _emCompMemo = {}; // render-scoped; cleared on both exits below
+  _emCompMemoPid = _auditPid;
+  emAuditCompKeepCheck(_auditPid, _auditMaps);
+  _emScoreMemo = {};
   for (var pr = 0; pr < pageRows.length; pr++) {
     var r = pageRows[pr];
     // space-type-classifier-2026-07-29 fix: pass real per-row config flag overrides so

@@ -17791,7 +17791,8 @@ function a36ScoreBuilding(projId, auditableRows, maps, onRow) {
   auditableRows.forEach(function (row) {
     if (typeof emComputeCompliance !== 'function') return;
     var flags = typeof emLoadEquipConfigFlags === 'function' ? emLoadEquipConfigFlags(projId, row.id) : {};
-    var result = emComputeCompliance(row, flags, maps);
+    // The Audit table render keeps one compliance result per row for its whole render (emAuditCompliance); outside it this is the same compliance call with the same row, flags and maps as before.
+    var result = typeof emAuditCompliance === 'function' ? emAuditCompliance(row, projId, maps, flags) : emComputeCompliance(row, flags, maps);
     // A "lacks" claim that a raw point on the unit contradicts is held back (never printed). It must not
     // lower the score either, so the score and the printed list agree: the held-back point leaves the
     // required count. One owner: this function. 2026-12-03.
