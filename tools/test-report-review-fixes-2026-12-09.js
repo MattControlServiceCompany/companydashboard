@@ -67,8 +67,15 @@ const ok = (c, m) => {
       const lf = a36LightingFacts([lrow('l1', 'Exterior Lighting', { 'Exterior Lighting 1 Enable': 'On', 'Exterior Lighting 2 Enable': 'On', Schedule: 'On' }), lrow('l2', 'Interior Lighting', { 'Load 1 CMD': 'On', Schedule: 'On' })]);
       out.lightControl = lf.cnt.control;
       out.lightCount = lf.count;
+      // 2026-12-10: the lighting occupancy sentence states points, not "follow the schedule alone"
+      const ld = { portfolio: { totalLighting: 9 }, buildings: [{ name: 'Alpha', lighting: { exterior: [] } }], _a36AuditCtx: { model: { findings: [{ key: 'lightingOccupancy', lib: 'Alpha Library', units: 9, total: 9 }, { key: 'lightingOccupancy', lib: 'Beta Library', units: 2, total: 3 }] } } };
+      out.lightOcc = _a36ExecLightingSentence(ld, true);
+      // 2026-12-10: the terminal unit offline detector's text says what the point list holds
+      out.epEco = (EM_SEQUENCE_DEFS.find((s) => s.key === 'ahu_economizer') || {}).ashrae36;
       return out;
     });
+    ok(!/alone|follow/.test(f.lightOcc) && /At Alpha Library, all nine interior lighting units have a schedule point, with no occupancy mode, occupancy sensor or override point\./.test(f.lightOcc) && /At Beta Library, two of the three interior lighting units have a schedule point, with no occupancy mode/.test(f.lightOcc), 'lighting occupancy sentence states the points, no "alone": ' + f.lightOcc);
+    ok(f.epEco === '§5.16.2.3 and 5.16.4 to 5.16.6', 'economizer cites 5.16.2.3 and 5.16.4 to 5.16.6: ' + f.epEco);
     ok(f.bldgOnly.ductPressure === false && f.bldgOnly.buildingPressure === true, 'A1: a unit with only High/Low Building Static Pressure Alarm has no duct static alarm, and has a building static alarm: ' + JSON.stringify(f.bldgOnly));
     ok(f.ductAlarm.ductPressure === true && f.ductAlarm.buildingPressure === false, 'A1: a supply duct static alarm is a duct static alarm: ' + JSON.stringify(f.ductAlarm));
     ok(f.plainAlarm.ductPressure === true, 'A1: a plain High/Low Static Pressure Alarm stays a duct static alarm');

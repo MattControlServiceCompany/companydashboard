@@ -25963,6 +25963,15 @@ function emTerminalConfig(points) {
     heating: emTerminalHeating(names),
     electricReheat: emElectricReheat(names),
     perimeterHeat: has(/(?:baseboard|perimeter|radiation|radiator|fin.?tube)/i),
+    // The words of the raw point name that made perimeterHeat true ("baseboard heater", "perimeter heat", "radiation"), lower case: the report prints
+    // the unit's own word, never a word of its own ('' when perimeterHeat is false; 2026-12-10, Monticello "Baseboard Heater" printed as "perimeter heat").
+    perimeterHeatWord: (function () {
+      for (var i = 0; i < names.length; i++) {
+        var m = /(?:baseboard|perimeter|radiation|radiator|fin.?tube)(?:\s*heat(?:er)?)?/i.exec(names[i]);
+        if (m) return m[0].replace(/\s+/g, ' ').toLowerCase();
+      }
+      return '';
+    })(),
     // A heating valve point of the terminal's own (not an "Air Source ..." copy of the air handler): "Reheat Valve", "Heating Valve Command", "HW Valve".
     heatValve: names.some(function (n) {
       return !/^air\s*source\b/i.test(n) && /(?:heat|htg|reheat|\bhw\b|hot\s*water)[^,]*valve|valve[^,]*(?:heat|htg)/i.test(n);
@@ -27556,7 +27565,7 @@ var EM_SEQUENCE_DEFS = [
   {
     key: 'ahu_economizer',
     label: 'Economizer',
-    ashrae36: '§5.16.4 to 5.16.6',
+    ashrae36: '§5.16.2.3 and 5.16.4 to 5.16.6',
     equipTypes: ['ahu', 'rtu'],
     requiredCats: ['oat', 'oaDampCmd', 'mat'],
     keyCats: ['oaDampCmd'],

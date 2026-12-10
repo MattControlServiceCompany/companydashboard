@@ -18955,8 +18955,9 @@ function _a36ExecLightingSentence(d, oppsOnly) {
     txt += 'At ' + _a36DetJoin(ph) + ', the building automation system has no photocell point for the exterior lights. ';
   if (sc.length) txt += 'At ' + _a36DetJoin(sc) + ', some lighting units have no schedule on the building automation system, so the system cannot switch them off after hours. ';
   oc.forEach(function (f) {
-    txt += 'At ' + f.lib + ', ' + (f.units === f.total ? (f.total === 1 ? 'the interior lighting unit follows' : 'all ' + rptCountWord(f.total) + ' interior lighting units follow') : rptCountWord(f.units) + ' of the ' + rptCountWord(f.total) + ' interior lighting units follow') +
-      ' the time schedule alone, with no occupancy sensor or override point. ';
+    // The point lists prove the points present and the points absent, not what drives the lights: no "follow the schedule alone" claim (2026-12-10).
+    txt += 'At ' + f.lib + ', ' + (f.units === f.total ? (f.total === 1 ? 'the interior lighting unit has' : 'all ' + rptCountWord(f.total) + ' interior lighting units have') : rptCountWord(f.units) + ' of the ' + rptCountWord(f.total) + ' interior lighting units have') +
+      ' a schedule point, with no occupancy mode, occupancy sensor or override point. ';
   });
   return txt.replace(/\s+$/, '');
 }
@@ -19287,7 +19288,7 @@ function _a36ExecSetpointScheduleSentences(d) {
     });
   }
   var notCounted = [];
-  if (offlineCount) notCounted.push(_a36DetCountWord(offlineCount) + ' terminal unit' + (offlineCount === 1 ? ' is' : 's are') + ' offline');
+  if (offlineCount) notCounted.push(_a36DetCountWord(offlineCount) + ' terminal unit' + (offlineCount === 1 ? ' has' : 's have') + ' no setpoint values in the point list' + (offlineCount === 1 ? '' : 's'));
   if (ownLimitCount) notCounted.push(_a36DetCountWord(ownLimitCount) + ' mechanical, electrical or network room' + (ownLimitCount === 1 ? ' has' : 's have') + ' limits of ' + (ownLimitCount === 1 ? 'its' : 'their') + ' own');
   if (otherUnitCount) notCounted.push(_a36DetCountWord(otherUnitCount) + ' other unit' + (otherUnitCount === 1 ? '' : 's') + ' that report' + (otherUnitCount === 1 ? 's' : '') + ' setpoints ' + (otherUnitCount === 1 ? 'is no zone terminal unit' : 'are no zone terminal units'));
   var offlineNote = notCounted.length ? ' (not counted: ' + notCounted.join('; ') + ')' : '';
@@ -22229,7 +22230,7 @@ function rptPageASHRAE36SetpointReview(n, d, detailedTitle) {
     var gone = _leftOut[bn].filter(function (z) { return z.offline; });
     if (!gone.length) return;
     var names = gone.map(function (z) { return _escHtml(_a36DetEquipName(z.name)); });
-    _uniformNotes.push('<strong>' + _escHtml(rptBuildingDisplayName(bn)) + ':</strong> the setpoint averages cover ' + (_zoneTotals[bn] - gone.length) + ' of ' + _zoneTotals[bn] + ' zones. ' + _a36DetJoin(names) + ' did not report any readings during the review (offline), so ' + (gone.length === 1 ? 'it is' : 'they are') + ' left out.');
+    _uniformNotes.push('<strong>' + _escHtml(rptBuildingDisplayName(bn)) + ':</strong> the setpoint averages cover ' + (_zoneTotals[bn] - gone.length) + ' of ' + _zoneTotals[bn] + ' zones. ' + _a36DetJoin(names) + ' ' + (gone.length === 1 ? 'has' : 'have') + ' no setpoint values in the point list, so ' + (gone.length === 1 ? 'it is' : 'they are') + ' left out.');
   });
   var _boxLines = _uniformNotes.concat(_recLines);
   var recNote = _boxLines.length
@@ -28512,7 +28513,18 @@ function _a36DetModel(d, rowsById, picMap, loaded) {
       // representative unit of the group: its readings are the ones printed. A unit with the most common configuration of its group is
       // preferred (_a36DetTypicalNames); another unit only when no typical unit has a usable graphic.
       var pickOpts = { page: isUnitGraphic, skip: used, limit: loaded ? 1 : A36_DET_CANDIDATES };
-      var typical = _a36DetTypicalNames(g, rowsById);
+      // The figure shows a unit the sequence text covers (2026-12-10, Shawnee: the heater sequence is for EUH-1 to EUH-3, the figure showed a baseboard heater
+      // with another point list): when only some units of the group have a known sequence (_a36DetKnownSequenceRows, the rule of the sequence text), the
+      // pick is from those units. A group with no known sequence at all has no sequence text, so any unit can show.
+      var knownRows = _a36DetKnownSequenceRows(g.units, rowsById, _a36DisplayName(b), d.project && d.project.id);
+      var coveredNames = g.names.filter(function (n, i) {
+        return knownRows[i].length > 0;
+      });
+      var scopeNames = coveredNames.length ? coveredNames : g.names;
+      var typical = _a36DetTypicalNames(g, rowsById).filter(function (n) {
+        return scopeNames.indexOf(n) > -1;
+      });
+      if (!typical.length) typical = scopeNames;
       var picks = typical.length < g.names.length ? _a36DetPickPictures(picMap, bn, typical, loaded, pickOpts) : [];
       if (!loaded || !picks.length) {
         var seenFile = {};
@@ -28520,7 +28532,7 @@ function _a36DetModel(d, rowsById, picMap, loaded) {
           seenFile[p.file] = true;
         });
         picks = picks.concat(
-          _a36DetPickPictures(picMap, bn, g.names, loaded, pickOpts).filter(function (p) {
+          _a36DetPickPictures(picMap, bn, scopeNames, loaded, pickOpts).filter(function (p) {
             return !seenFile[p.file];
           }),
         );
@@ -30817,9 +30829,14 @@ function _a36DetControlSentences(g, f, params, proof) {
     }
     // perimeter baseboard heat the terminal controls (emTerminalConfig.perimeterHeat, the one detector): one unit, some units or every unit
     if (tcfg.length) {
-      var perim = tcfg.filter(function (c) { return c.perimeterHeat; }).length;
-      if (perim === tcfg.length) add(who + ' has a perimeter heat point.', 'config');
-      else if (perim > 0) add(_a36DetUpperFirst(_a36DetCountWord(perim)) + ' of the ' + _a36DetCountWord(tcfg.length) + ' terminal units ' + (perim === 1 ? 'has' : 'have') + ' a perimeter heat point.', 'config');
+      var perimUnits = tcfg.filter(function (c) { return c.perimeterHeat; });
+      var perim = perimUnits.length;
+      // The word is the raw point name of the units ("baseboard heater", "perimeter heat"); units with different names print each word once.
+      var perimWords = [];
+      perimUnits.forEach(function (c) { if (perimWords.indexOf(c.perimeterHeatWord) < 0) perimWords.push(c.perimeterHeatWord); });
+      var perimWord = perimWords.join(' or ');
+      if (perim === tcfg.length) add(who + ' has a ' + perimWord + ' point.', 'config');
+      else if (perim > 0) add(_a36DetUpperFirst(_a36DetCountWord(perim)) + ' of the ' + _a36DetCountWord(tcfg.length) + ' terminal units ' + (perim === 1 ? 'has' : 'have') + ' a ' + perimWord + ' point.', 'config');
     }
     // An airflow control loop ("Flow Control") positions the damper even with no damper position point (emNaEvidence reads the same; 2026-12-04).
     var loopAll = tcfg.length === total && total > 0 && tcfg.every(function (c) { return !c.dualDuct && c.deckSensors > 0; });

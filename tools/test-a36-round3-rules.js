@@ -157,7 +157,7 @@ check(nt('(FPB-101 (Electrical))') === '<p>FPB\u2011101 (Electrical)</p>', '8d. 
 // 9. section allow-list: headings of the 2021 standard (full.txt, verified 2026-11-14). x.y.z level at most.
 const ALLOW = new Set([
   '3.1.1.1', '3.1.1.2', '3.1.1.3', '5.1', '5.1.17', '5.2.1', '5.3', '5.3.2', '5.3.4', '5.6', '5.6.5', '5.7', '5.8', '5.8.5', '5.9', '5.10', '5.11', '5.12', '5.13', '5.14',
-  '5.16', '5.16.1', '5.16.2', '5.16.3', '5.16.4', '5.16.5', '5.16.6', '5.16.10', '5.16.11', '5.16.12', '5.18', '5.18.4', '5.18.5', '5.18.6', '5.18.7', '5.18.10', '5.18.11', '5.19', '5.20', '5.20.4', '5.20.5', '5.20.6', '5.20.7',
+  '5.16', '5.16.1', '5.16.2', '5.16.2.3', '5.16.3', '5.16.4', '5.16.5', '5.16.6', '5.16.10', '5.16.11', '5.16.12', '5.18', '5.18.4', '5.18.5', '5.18.6', '5.18.7', '5.18.10', '5.18.11', '5.19', '5.20', '5.20.4', '5.20.5', '5.20.6', '5.20.7',
   '5.20.9', '5.20.12', '5.20.13', '5.21', '5.21.3', '5.21.4', '5.21.6', '5.21.7', '5.22',
 ]);
 function cited(str) {
@@ -184,7 +184,7 @@ const PE = read('app/pricing-estimator.js');
 check(bad.length === 0, '9. every cited ASHRAE 36 section is a verified heading' + (bad.length ? ': ' + bad.slice(0, 12).join('; ') : ' (' + seen.size + ' distinct)'));
 // the wrong citations of round 1b are gone
 const sq = (k) => (sandbox.EM_SEQUENCE_DEFS.find((s) => s.key === k) || {}).ashrae36;
-check(sq('ahu_economizer') === '§5.16.4 to 5.16.6' && sq('chwp_staging') === '§5.20.4' && sq('hwp_supply_reset') === '§5.21.4', '9b. economizer, chiller staging and hot water reset cite the verified sections');
+check(sq('ahu_economizer') === '§5.16.2.3 and 5.16.4 to 5.16.6' && sq('chwp_staging') === '§5.20.4' && sq('hwp_supply_reset') === '§5.21.4', '9b. economizer, chiller staging and hot water reset cite the verified sections');
 check(!/g36Section: '§5\.(24|22\.[13]|16\.7)/.test(PE), '9c. no section that does not exist (5.24, 5.22.1, 5.22.3, 5.16.7) in the price map');
 check(!/Table 3\.1\.1\.3/.test(RE) && !/Table 3\.1\.1\.3/.test(SRC.replace(/\/\*[\s\S]*?\*\//g, '')), '9d. no "Table 3.1.1.3" (carbon dioxide setpoints are Section 3.1.1.3)');
 

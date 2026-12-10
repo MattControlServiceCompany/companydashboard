@@ -176,6 +176,10 @@ const ok = (c, m) => {
       out.phOne = mk('fpb', 'Fan-Powered Terminal', [PH], ['dampCmd']);
       out.phSome = mk('vav', 'Variable Air Volume Terminal', [PH, NOPH, NOPH], ['dampCmd']);
       out.phAll = mk('vav', 'Variable Air Volume Terminal', [PH, PH], ['dampCmd']);
+      // 2026-12-10: the sentence prints the word of the raw point name ("Baseboard Heater" is not "perimeter heat")
+      out.phBbh = mk('vav', 'Variable Air Volume Terminal', [names(['Zone Temp', 'Baseboard Heater', 'Damper Command']), NOPH], ['dampCmd']);
+      out.phPer = mk('vav', 'Variable Air Volume Terminal', [names(['Zone Temp', 'Perimeter Heat Valve']), names(['Perimeter Heat Valve'])], ['dampCmd']);
+      out.phMixed = mk('vav', 'Variable Air Volume Terminal', [names(['Baseboard Heater']), names(['Perimeter Heat Enable'])], ['dampCmd']);
       out.phNone = mk('vav', 'Variable Air Volume Terminal', [NOPH, NOPH], ['dampCmd']);
       out.phDetect = ['Baseboard Heat Enable', 'Perimeter Heat Valve', 'Radiation Valve', 'Fin Tube Command', 'Baseboard Heater Status'].map((n) => emTerminalConfig(names(['Zone Temp', n])).perimeterHeat).concat([emTerminalConfig(NOPH).perimeterHeat]);
       out.tHeaterOne = mk('heater', 'Heater', [names(['Heater Enable'])], ['enable']);
@@ -308,11 +312,14 @@ const ok = (c, m) => {
     // Matt 2026-12-09 #1 principle: point list, no inferred logic
     ok(/One of the two units has points for two compressors\./.test(r.tAirTwo) && /One of the two units has points for one cooling stage\./.test(r.tAirTwo), 'a fact of one unit of two prints as "One of the two units has ...": ' + r.tAirTwo);
     // Matt 2026-12-09 #1 principle: point list, no inferred logic
-    ok(/The terminal unit has a perimeter heat point\./.test(r.phOne) && !/Each terminal|baseboard|controls/.test(r.phOne), 'perimeter heat, one unit: ' + r.phOne);
+    ok(/The terminal unit has a baseboard heat point\./.test(r.phOne) && !/Each terminal|perimeter|controls/.test(r.phOne), 'baseboard heat (raw name "Baseboard Heat Enable"), one unit: ' + r.phOne);
     // Matt 2026-12-09 #1 principle: point list, no inferred logic
-    ok(/One of the three terminal units has a perimeter heat point\./.test(r.phSome) && !/baseboard|controls/.test(r.phSome), 'perimeter heat, some units: ' + r.phSome);
+    ok(/One of the three terminal units has a baseboard heat point\./.test(r.phSome) && !/perimeter|controls/.test(r.phSome), 'baseboard heat, some units: ' + r.phSome);
     // Matt 2026-12-09 #1 principle: point list, no inferred logic
-    ok(/Each terminal unit has a perimeter heat point\./.test(r.phAll) && !/baseboard|controls/.test(r.phAll), 'perimeter heat, every unit: ' + r.phAll);
+    ok(/Each terminal unit has a baseboard heat point\./.test(r.phAll) && !/perimeter|controls/.test(r.phAll), 'baseboard heat, every unit: ' + r.phAll);
+    ok(/One of the two terminal units has a baseboard heater point\./.test(r.phBbh) && !/perimeter/.test(r.phBbh), 'raw name "Baseboard Heater" prints "baseboard heater point", never "perimeter heat": ' + r.phBbh);
+    ok(/Each terminal unit has a perimeter heat point\./.test(r.phPer) && !/baseboard/.test(r.phPer), 'raw name "Perimeter Heat Valve" prints "perimeter heat point": ' + r.phPer);
+    ok(/Each terminal unit has a baseboard heater or perimeter heat point\./.test(r.phMixed), 'two raw names print both words: ' + r.phMixed);
     ok(!/perimeter/i.test(r.phNone), 'no perimeter heat sentence when no unit has the points: ' + r.phNone);
     ok(JSON.stringify(r.phDetect) === '[true,true,true,true,true,false]', 'perimeterHeat detects baseboard, perimeter, radiation and fin-tube points only: ' + JSON.stringify(r.phDetect));
     ok(errs.length === 0, 'no page error' + (errs.length ? ': ' + errs.join(' | ') : ''));

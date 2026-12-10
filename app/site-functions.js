@@ -2508,6 +2508,8 @@ async function siteResetAllMeterTableSettings() {
    site-ui.js delegates to this array and should NOT maintain its own copy.
 */
 var RELEASE_NOTES = [
+  { v: 'v2026.12.10.430', date: '2026-12-10', title: 'Audit Report: sentences follow the point lists',
+    items: [ { type: 'fixed', text: 'Audit Report: a baseboard heater point is no longer called a perimeter heat point, a terminal unit with no setpoint values in its point list is no longer called offline, the Monticello-style lighting sentence states the points and not a schedule-only claim, the figure of a group shows a unit its sequence text covers, and the economizer cites ASHRAE 36 section 5.16.2.3 with 5.16.4 to 5.16.6.' } ] },
   { v: 'v2026.12.10.429', date: '2026-12-10', title: 'Audit Report: score and controller wording',
     items: [ { type: 'fixed', text: 'Audit Report: the readiness score text says the audit checks for each type of equipment, and a unit with its own controller reads "its own unit controller".' } ] },
   { v: 'v2026.12.10.428', date: '2026-12-10', title: 'Energy Savings tab opens faster',

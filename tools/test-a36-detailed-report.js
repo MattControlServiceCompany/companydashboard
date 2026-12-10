@@ -731,6 +731,40 @@ const ok = (c, m) => {
       return out;
     }, seed);
     ok(typ.cases.length > 0 && typ.cases.every((c) => c.pic === c.typical && c.rep === c.typical && c.only === c.atypical), 'group figure: the typical unit is the figure unit over an atypical unit with the winning capture; the atypical unit is used when it is the only one with a graphic (' + JSON.stringify(typ.cases) + ')');
+    // 2026-12-10 (Shawnee Figure 49): the figure shows a unit the sequence text covers. Only unit 0 has a known sequence (en_auditseq row); units 1.. have another
+    // point list and are the typical units with a graphic. The figure unit is unit 0, never a typical unit the sequence does not cover.
+    const cov = await page.evaluate(async (PID) => {
+      const d = collectASHRAE36Data(PID, '2026-11-10', null);
+      const rb = _a36DetRowsById(PID);
+      const prev = sget('en_auditseq_' + PID, null);
+      const out = { cases: [] };
+      try {
+        for (const b of d.buildings) {
+          for (const g of _a36DetGroups(b, rb)) {
+            if (g.names.length < 3 || !A36_DET_TERMINALS[g.category] || !g.units.every((u) => rb[u.id] && (rb[u.id].pointsRaw || rb[u.id].points))) continue;
+            const keyOf = (u) => { const r = rb[u.id]; return (r.pointsRaw || r.points); };
+            const saved = {};
+            g.units.forEach((u) => { saved[u.id] = rb[u.id].pointsRaw; });
+            rb[g.units[0].id].pointsRaw = Object.assign({}, keyOf(g.units[0]), { 'Baseboard Heat Enable': 'Off' });
+            g.units.slice(1).forEach((u) => { const p = Object.assign({}, keyOf(u)); delete p['Baseboard Heat Enable']; rb[u.id].pointsRaw = p; });
+            await sset('en_auditseq_' + PID, { rows: [{ library: _a36DisplayName(b), equipName: g.names[0], id: 'econ_disabled', status: 'enabled', source: 'x.png' }], updated: 'x' });
+            const picMap = [0, 1].map((i) => ({ file: 'Screenshot 2026-10-28 11111' + i + '.png', building: b.name, equipName: g.names[i], page: 'Graphic', cited: false }));
+            const loaded = {};
+            picMap.forEach((p) => { loaded[p.file] = { url: 'x', w: 100, h: 100, bad: '' }; });
+            const m = _a36DetModel(d, rb, picMap, loaded);
+            const lib = m.libs.find((l) => l.b === b);
+            const gi = lib.groups.findIndex((x) => x.label === g.label);
+            const pic = lib.descPics[gi][0];
+            out.cases.push({ group: g.label, pic: pic ? pic.equipName : null, rep: lib.rep[gi] >= 0 ? lib.groups[gi].names[lib.rep[gi]] : null, covered: g.names[0] });
+            g.units.forEach((u) => { rb[u.id].pointsRaw = saved[u.id]; });
+          }
+        }
+      } finally {
+        await sset('en_auditseq_' + PID, prev);
+      }
+      return out;
+    }, seed);
+    ok(cov.cases.length > 0 && cov.cases.every((c) => c.pic === c.covered && c.rep === c.covered), 'group figure: the figure unit is a unit the sequence text covers, not a typical unit with another point list (' + JSON.stringify(cov.cases) + ')');
     ok(gk.f === 'Screenshot 2026-10-28 115721.png', 'graphic pick (f): the latest capture day wins, then its earliest capture: ' + gk.f);
     ok(gk.kinds['(system summary)'] === 'unit', 'graphic kind: a plant system summary is "unit"');
     ok(gk.d === 'e.png', 'graphic pick (d): one bare graphic row is used: ' + gk.d);
