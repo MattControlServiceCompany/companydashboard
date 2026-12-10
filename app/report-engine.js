@@ -17329,6 +17329,12 @@ function rptBuildingNameSort(a, b) {
  * @param {number|string} v
  * @returns {string} e.g. 1594 -> "1,594"
  */
+// rptCountWord -- a count in report prose: words for one to nine, digits (rptCount) from 10 (Matt 2026-12-09: "two vs 2"). Figures, tables and headers keep rptCount.
+function rptCountWord(v) {
+  var n = Number(v);
+  return n >= 1 && n <= 9 && n === Math.round(n) ? _a36DetCountWord(n) : rptCount(v);
+}
+
 function rptCount(v) {
   var n = Number(v);
   if (!isFinite(n)) return String(v == null ? '' : v);
@@ -17764,7 +17770,7 @@ function a36LightingFacts(rows) {
         ' on the building automation system.' +
         (allSched ? (ne === 1 ? ' It has a schedule point.' : ' Each has a schedule point.') : ''),
       impact:
-        'A photocell point lets the system switch exterior lighting by daylight. A time schedule switches it at fixed clock times, which do not follow the change in sunrise and sunset through the year.',
+        'A photocell point lets the system switch exterior lighting by daylight. A time schedule switches lighting at fixed clock times, which do not follow the change in sunrise and sunset through the year.',
       n: ne,
       total: ne,
       names: neNames,
@@ -18872,10 +18878,10 @@ function _a36AuditEquipTypes(d) {
     return ai - ci;
   });
   var types = cats.map(function (cat) {
-    return rptCount(tot[cat]) + ' ' + _a36CatCountLabel(cat, tot[cat]);
+    return rptCountWord(tot[cat]) + ' ' + _a36CatCountLabel(cat, tot[cat]);
   });
   var lt = (d.portfolio && d.portfolio.totalLighting) || 0;
-  if (lt) types.push(rptCount(lt) + ' ' + _a36CatCountLabel('lighting', lt)); // lighting controls: audited, not ASHRAE 36 equipment (a36LightingFacts)
+  if (lt) types.push(rptCountWord(lt) + ' ' + _a36CatCountLabel('lighting', lt)); // lighting controls: audited, not ASHRAE 36 equipment (a36LightingFacts)
   return types;
 }
 
@@ -18905,9 +18911,9 @@ function _a36ExecLightingSentence(d, oppsOnly) {
   var txt = '';
   if (!oppsOnly)
     txt +=
-      'The audit covered ' + rptCount(p.totalLighting) + ' lighting control ' + (p.totalLighting === 1 ? 'unit' : 'units') +
-      (d.buildings.length > 1 ? ' at ' + rptCount(withLight) + ' of the ' + rptCount(d.buildings.length) + ' ' + nn.many : '') +
-      (ext ? ', ' + rptCount(ext) + ' of them exterior' : '') + '. ';
+      'The audit covered ' + rptCountWord(p.totalLighting) + ' lighting control ' + (p.totalLighting === 1 ? 'unit' : 'units') +
+      (d.buildings.length > 1 ? ' at ' + rptCountWord(withLight) + ' of the ' + rptCountWord(d.buildings.length) + ' ' + nn.many : '') +
+      (ext ? ', ' + rptCountWord(ext) + ' of them exterior' : '') + '. ';
   // Matt 2026-11-18 ("What is this actually telling the reader?"): say what the lights do and what it costs, not which points are missing.
   var ph = libsOf('lightingPhotocell');
   var sc = libsOf('lightingSchedule');
@@ -18916,7 +18922,7 @@ function _a36ExecLightingSentence(d, oppsOnly) {
     txt += 'At ' + _a36DetJoin(ph) + ', the building automation system has no photocell point for the exterior lights. ';
   if (sc.length) txt += 'At ' + _a36DetJoin(sc) + ', some lighting units have no schedule on the building automation system, so the system cannot switch them off after hours. ';
   oc.forEach(function (f) {
-    txt += 'At ' + f.lib + ', ' + (f.units === f.total ? (f.total === 1 ? 'the interior lighting unit follows' : 'all ' + rptCount(f.total) + ' interior lighting units follow') : rptCount(f.units) + ' of the ' + rptCount(f.total) + ' interior lighting units follow') +
+    txt += 'At ' + f.lib + ', ' + (f.units === f.total ? (f.total === 1 ? 'the interior lighting unit follows' : 'all ' + rptCountWord(f.total) + ' interior lighting units follow') : rptCountWord(f.units) + ' of the ' + rptCountWord(f.total) + ' interior lighting units follow') +
       ' the time schedule alone, with no occupancy sensor or override point. ';
   });
   return txt.replace(/\s+$/, '');
@@ -19045,7 +19051,11 @@ function _a36AuditRingStats(d, libName) {
   // A type of equipment no tier names is one more tier, so the tiers always add up to the units (Matt 2026-11-18: the listed types add to the total).
   var named = [].concat.apply([], A36_AUDIT_RING_TIERS.map(function (t) { return t.cats; }));
   var other = all.filter(function (k) { return named.indexOf(k) === -1; });
-  var defs = other.length ? A36_AUDIT_RING_TIERS.concat([{ label: 'Other Equipment Units', one: 'unit', many: 'units', cats: other }]) : A36_AUDIT_RING_TIERS;
+  // Only domestic hot water programs left: the tier says so (the System Descriptions name them "Domestic Hot Water System"), never "other equipment" (2026-12-09).
+  var otherTier = other.length && other.every(function (k) { return k === 'dhw'; })
+    ? { label: 'Domestic Hot Water Systems', one: 'domestic hot water system', many: 'domestic hot water systems', cats: other }
+    : { label: 'Other Equipment Units', one: 'unit', many: 'units', cats: other };
+  var defs = other.length ? A36_AUDIT_RING_TIERS.concat([otherTier]) : A36_AUDIT_RING_TIERS;
   var tiers = defs.map(function (t) {
     var of = sum(t.cats, catUnits);
     return { label: t.label, one: t.one, many: t.many, of: of, n: Math.max(0, of - Math.min(of, sum(t.cats, hitBy))) };
@@ -19139,7 +19149,7 @@ function _a36ExecDeviceGroups(d) {
 // The size rule in words, for the building pages (M-07: the page says which equipment decides, not the floor area).
 var A36_POWER_METER_MIN_AIR = 3;
 var A36_POWER_METER_MIN_TERMINAL = 10;
-var A36_POWER_METER_RULE_TEXT = 'a meter is justified by a heating or cooling water plant, ' + A36_POWER_METER_MIN_AIR + ' or more air handling units or ' + A36_POWER_METER_MIN_TERMINAL + ' or more terminal units';
+var A36_POWER_METER_RULE_TEXT = 'a meter is justified by a heating or cooling water plant, ' + rptCountWord(A36_POWER_METER_MIN_AIR) + ' or more air handling units or ' + A36_POWER_METER_MIN_TERMINAL + ' or more terminal units';
 function _a36PowerMeterWorthIt(groups) {
   var n = function (cats) {
     return (groups || []).reduce(function (sum, g) { return sum + (cats.indexOf(g.category) > -1 ? g.units.length : 0); }, 0);
@@ -19149,9 +19159,9 @@ function _a36PowerMeterWorthIt(groups) {
   var term = n(['vav', 'fpb', 'ddvav', 'zone']);
   if (!(plants > 0 || air >= A36_POWER_METER_MIN_AIR || term >= A36_POWER_METER_MIN_TERMINAL)) return '';
   var parts = [];
-  if (plants) parts.push(rptCount(plants) + (plants === 1 ? ' heating or cooling water plant' : ' heating and cooling water plants'));
-  if (air) parts.push(rptCount(air) + (air === 1 ? ' air handling unit' : ' air handling units'));
-  if (term) parts.push(rptCount(term) + (term === 1 ? ' terminal unit' : ' terminal units'));
+  if (plants) parts.push(rptCountWord(plants) + (plants === 1 ? ' heating or cooling water plant' : ' heating and cooling water plants'));
+  if (air) parts.push(rptCountWord(air) + (air === 1 ? ' air handling unit' : ' air handling units'));
+  if (term) parts.push(rptCountWord(term) + (term === 1 ? ' terminal unit' : ' terminal units'));
   return _a36DetJoin(parts);
 }
 
@@ -19195,8 +19205,8 @@ function _a36ExecScopeSentence(d) {
   var types = _a36AuditEquipTypes(d);
   var info = _a36AuditFindingInfo(d);
   return (
-    'The audit covered ' + rptCount(_a36AuditUnitsTotal(d.portfolio)) + ' piece' + (_a36AuditUnitsTotal(d.portfolio) !== 1 ? 's' : '') + ' of equipment' + (types.length ? ': ' + _a36DetJoin(types) : '') + '. ' +
-    (info ? (info.total ? 'The audit recorded ' + _a36FindingsOnUnits(info) + ' at ' + rptCount(info.libs) + (d.portfolio.totalBuildings > 1 ? ' of the ' + rptCount(d.portfolio.totalBuildings) + ' ' + _a36BuildingNouns(d).many : ' ' + _a36BuildingNouns(d).one) + '.' + _a36RecommendedCoverText(d) + ' ' : 'The audit recorded no opportunities. ') : '') +
+    'The audit covered ' + rptCountWord(_a36AuditUnitsTotal(d.portfolio)) + ' piece' + (_a36AuditUnitsTotal(d.portfolio) !== 1 ? 's' : '') + ' of equipment' + (types.length ? ': ' + _a36DetJoin(types) : '') + '. ' +
+    (info ? (info.total ? 'The audit recorded ' + _a36FindingsOnUnits(info) + ' at ' + rptCountWord(info.libs) + (d.portfolio.totalBuildings > 1 ? ' of the ' + rptCountWord(d.portfolio.totalBuildings) + ' ' + _a36BuildingNouns(d).many : ' ' + _a36BuildingNouns(d).one) + '.' + _a36RecommendedCoverText(d) + ' ' : 'The audit recorded no opportunities. ') : '') +
     (_a36ExecLightingSentence(d, true) ? _a36ExecLightingSentence(d, true) + ' ' : '')
   );
 }
@@ -19223,7 +19233,7 @@ function _a36ExecSetpointScheduleSentences(d) {
   var where = function (list) {
     return list.length === 1 && nTotal === 1
       ? 'the ' + nn.one
-      : list.length === nTotal ? 'every ' + nn.one : list.length === 1 ? list[0].lib : rptCount(list.length) + ' of the ' + rptCount(nTotal) + ' ' + nn.many;
+      : list.length === nTotal ? 'every ' + nn.one : list.length === 1 ? list[0].lib : rptCountWord(list.length) + ' of the ' + rptCountWord(nTotal) + ' ' + nn.many;
   };
   // The zone terminal units counted in the opportunity tiers include the offline ones, which have no setpoint reading and so are not zones here:
   // the sentence says so, from the same left-out list as Appendix A (the one offline rule, emIsUnitOffline).
@@ -19254,13 +19264,13 @@ function _a36ExecSetpointScheduleSentences(d) {
       (_a36SetpointStandardPhrase(d)
         ? 'The Control Service Company standard zone setpoints are ' + _a36SetpointStandardPhrase(d) + '. '
         : 'The audit compared the setpoints of each zone with the Control Service Company standard setpoints. ') +
-      'At ' + where(sp) + ', ' + rptCount(sum(sp)) + ' zone' + (sum(sp) === 1 ? '' : 's') + offlineNote + (sum(sp) === 1 ? ' has' : ' have') + ' setpoints that differ from these.';
+      'At ' + where(sp) + ', ' + rptCountWord(sum(sp)) + ' zone' + (sum(sp) === 1 ? '' : 's') + offlineNote + (sum(sp) === 1 ? ' has' : ' have') + ' setpoints that differ from these.';
   if (sc.length)
     out.schedules =
       // Matt 2026-11-18: the libraries first, then the units ("At Merriam Plaza Library, 17 of 18 scheduled units run around the clock.").
       (sc.length <= 3
         ? sc.map(function (f) { return 'At ' + f.lib + ', ' + f.headline.charAt(0).toLowerCase() + f.headline.slice(1); }).join(' ')
-        : 'At ' + where(sc) + ', ' + rptCount(sum(sc)) + ' unit' + (sum(sc) === 1 ? ' runs' : 's run') + ' around the clock or ' + (sum(sc) === 1 ? 'has' : 'have') + ' no occupied period.');
+        : 'At ' + where(sc) + ', ' + rptCountWord(sum(sc)) + ' unit' + (sum(sc) === 1 ? ' runs' : 's run') + ' around the clock or ' + (sum(sc) === 1 ? 'has' : 'have') + ' no occupied period.');
   return out;
 }
 
@@ -19316,7 +19326,7 @@ function _a36ExecDisabledSequencesParagraph(d) {
     });
   });
   return (
-    'The control programs of ' + rptCount(list.length) + ' of the ' + rptCount(d.portfolio.totalBuildings) + ' ' + (d.portfolio.totalBuildings === 1 ? nn.one : nn.many) + ' have disabled sequences: ' +
+    'The control programs of ' + rptCountWord(list.length) + ' of the ' + rptCountWord(d.portfolio.totalBuildings) + ' ' + (d.portfolio.totalBuildings === 1 ? nn.one : nn.many) + ' have disabled sequences: ' +
     _a36DetJoin(order.map(function (p) { return p + ' at ' + _a36DetJoin(by[p]); })) + '. ' +
     'Each library with a disabled sequence has one opportunity, which names the units.'
   );
@@ -19647,7 +19657,7 @@ function rptPageASHRAE36Executive(n, d, detailedTitles, view) {
     var _inv = d.pointInventory && d.pointInventory.totalOnUnits ? d.pointInventory.totalOnUnits : 0;
     // The BAS points of the Equipment Matrix rows that are not units of the audit (meters, monitoring points and the like): the Matrix total minus the points on the audited units.
     var _invOff = d.pointInventory && d.pointInventory.totalAll > _inv ? d.pointInventory.totalAll - _inv : 0;
-    var _plural = function (n, one, many) { return rptCount(n) + ' ' + (n === 1 ? one : many); };
+    var _plural = function (n, one, many) { return rptCountWord(n) + ' ' + (n === 1 ? one : many); };
     var _pStyle = 'font-size:' + A36_DET_EXEC_BODY_PX + 'px;color:var(--rpt-page-text);line-height:1.6;margin:0 0 ' + A36_DET_EXEC_ITEM_GAP_PX + 'px 0';
     var _subHtml = function (t) {
       return '<div style="font-size:' + A36_DET_EXEC_BODY_PX + 'px;font-weight:700;color:var(--rpt-page-text);line-height:1.4;margin:0 0 4px 0">' + _escHtml(t) + '</div>';
@@ -19664,7 +19674,7 @@ function rptPageASHRAE36Executive(n, d, detailedTitles, view) {
       return (_st && _st.tiers.filter(function (t) { return t.label === label; })[0]) || null;
     };
     var _tierPhrase = function (t, adj) {
-      return t ? rptCount(t.of) + ' ' + (adj || '') + (t.of === 1 ? t.one : t.many) : '';
+      return t ? rptCountWord(t.of) + ' ' + (adj || '') + (t.of === 1 ? t.one : t.many) : '';
     };
     var _paras = [];
     var _sec = function (title, texts) {
@@ -19706,17 +19716,17 @@ function rptPageASHRAE36Executive(n, d, detailedTitles, view) {
         var _r1 = 'The audit recorded ' + _a36FindingsOnUnits(_fInfo) + '.' + _a36RecommendedCoverText(d);
         if (p.totalBuildings > 1)
           _r1 += _cleanLibs.length
-            ? ' ' + rptCount(_fInfo.libs) + ' of the ' + rptCount(p.totalBuildings) + ' ' + _nounMany + (_fInfo.libs === 1 ? ' has' : ' have') + ' at least one opportunity. ' +
+            ? ' ' + _a36DetUpperFirst(rptCountWord(_fInfo.libs)) + ' of the ' + rptCountWord(p.totalBuildings) + ' ' + _nounMany + (_fInfo.libs === 1 ? ' has' : ' have') + ' at least one opportunity. ' +
               _a36DetJoin(_cleanLibs) + (_cleanLibs.length === 1 ? ' has' : ' have') + ' none: every unit there has each sensor, control point and control sequence the audit checks.'
             : ' Every ' + _nounOne + ' has at least one opportunity.';
         if (_st && _st.units) {
           var _with = _st.units - _st.clean;
-          _r1 += ' Counted by unit, ' + rptCount(_with) + ' of the ' + rptCount(_st.units) + ' units (' + Math.round((100 * _with) / _st.units) + '%) have at least one opportunity.';
+          _r1 += ' Counted by unit, ' + rptCountWord(_with) + ' of the ' + rptCountWord(_st.units) + ' units (' + Math.round((100 * _with) / _st.units) + '%) have at least one opportunity.';
           var _tiers = _st.tiers.filter(function (t) { return t.of > 0; });
           if (_tiers.length > 1)
             _r1 += ' The share differs by type of equipment: ' + _a36DetJoin(_tiers.map(function (t) {
               var w = t.of - t.n;
-              return rptCount(w) + ' of the ' + rptCount(t.of) + ' ' + t.label.toLowerCase().replace(/^plants$/, 'heating and cooling plants') + ' (' + Math.round((100 * w) / t.of) + '%)';
+              return (w ? rptCountWord(w) : 'none') + ' of the ' + rptCountWord(t.of) + ' ' + t.label.toLowerCase().replace(/^plants$/, 'heating and cooling plants') + ' (' + Math.round((100 * w) / t.of) + '%)';
             })) + ' have at least one opportunity.';
         }
         _res.push(_r1);
@@ -19819,8 +19829,8 @@ function rptPageASHRAE36Executive(n, d, detailedTitles, view) {
       _princ.push(
         'The remaining opportunities concern devices and points that the system does not have: ' +
         _dev.map(function (g) {
-          return 'no ' + _a36ExecLabelWords(g.label) + ' on ' + _a36DetJoin(g.types.map(function (t) { return rptCount(t.n) + ' ' + _a36ExecLabelWords(t.n === 1 ? t.one : t.many); })) +
-            (g.libs === 1 ? ' at ' + g.libNames[0] : ' at ' + rptCount(g.libs) + ' ' + _nounMany);
+          return 'no ' + _a36ExecLabelWords(g.label) + ' on ' + _a36DetJoin(g.types.map(function (t) { return rptCountWord(t.n) + ' ' + _a36ExecLabelWords(t.n === 1 ? t.one : t.many); })) +
+            (g.libs === 1 ? ' at ' + g.libNames[0] : ' at ' + rptCountWord(g.libs) + ' ' + _nounMany);
         }).join('; ') + '. ' +
         'Until such a device is installed, the system cannot measure or command that point.'
       );
@@ -19833,7 +19843,7 @@ function rptPageASHRAE36Executive(n, d, detailedTitles, view) {
     var _spSch = _a36ExecSetpointScheduleSentences(d);
     var _nB = d.buildings.length;
     var _haveN = function (k) {
-      return k === _nB ? (_nB === 1 ? 'the ' + _nounOne + ' has' : 'all ' + rptCount(_nB) + ' ' + _nounMany + ' have') : k ? rptCount(k) + ' of the ' + rptCount(_nB) + ' ' + _nounMany + (k === 1 ? ' has' : ' have') : 'none of the ' + _nounMany + ' has';
+      return k === _nB ? (_nB === 1 ? 'the ' + _nounOne + ' has' : 'all ' + rptCountWord(_nB) + ' ' + _nounMany + ' have') : k ? rptCountWord(k) + ' of the ' + rptCountWord(_nB) + ' ' + _nounMany + (k === 1 ? ' has' : ' have') : 'none of the ' + _nounMany + ' has';
     };
     // Matt 2026-11-18: not "Context"; each topic gets its own plain heading.
     var _ctx = _spSch.setpoints ? [_spSch.setpoints + (detailedTitles.setpointAppendix ? ' Appendix A shows the average setpoints of each library and the standard setpoints.' : '')] : [];
@@ -22021,12 +22031,16 @@ function rptPageASHRAE36SetpointReview(n, d, detailedTitle) {
   if (_singleCount > 0) summaryParts.push(_singleCount + ' with single-zone units only (current setpoints shown)');
 
   if (_detailedReview) {
-    var _cwUp = function (x) { return _a36DetUpperFirst(_a36DetCountWord(x)); }; // words for one to nine at a sentence start (Matt 2026-12-09)
-    summaryParts = [_cwUp(_shownCount) + ' building' + (_shownCount !== 1 ? 's' : '')];
-    if (needsReviewTotal > 0) summaryParts.push(_cwUp(needsReviewTotal) + (needsReviewTotal === 1 ? ' has' : ' have') + ' zones that differ from the standard');
-    if (matchesTotal > 0) summaryParts.push(_cwUp(matchesTotal) + (matchesTotal === 1 ? ' matches' : ' match') + ' the standard defaults');
-    if (noneJudgedTotal > 0) summaryParts.push(_cwUp(noneJudgedTotal) + (noneJudgedTotal === 1 ? ' has' : ' have') + ' no zones judged against the standard defaults');
-    if (_singleCount > 0) summaryParts.push(_cwUp(_singleCount) + ' ' + (_singleCount === 1 ? 'has' : 'have') + ' single-zone units only');
+    // One sentence, counts in words for one to nine (Matt 2026-12-09): "Of the 13 buildings, 10 have zones that differ from the standard and
+    // three have single-zone units only." (it replaces "13 buildings. 10 have ..." that started sentences with digits).
+    var _cw = _a36DetCountWord;
+    var _parts = [];
+    if (needsReviewTotal > 0) _parts.push(_cw(needsReviewTotal) + (needsReviewTotal === 1 ? ' has' : ' have') + ' zones that differ from the standard');
+    if (matchesTotal > 0) _parts.push(_cw(matchesTotal) + (matchesTotal === 1 ? ' matches' : ' match') + ' the standard defaults');
+    if (noneJudgedTotal > 0) _parts.push(_cw(noneJudgedTotal) + (noneJudgedTotal === 1 ? ' has' : ' have') + ' no zones judged against the standard defaults');
+    if (_singleCount > 0) _parts.push(_cw(_singleCount) + ' ' + (_singleCount === 1 ? 'has' : 'have') + ' single-zone units only');
+    var _lead = _shownCount === 1 ? 'The building' : 'Of the ' + _cw(_shownCount) + ' buildings, ';
+    summaryParts = [!_parts.length ? _a36DetUpperFirst(_cw(_shownCount)) + ' building' + (_shownCount !== 1 ? 's' : '') : _shownCount === 1 ? _lead + ' ' + _parts.join(', ').replace(/^(one|1) (has|have|matches|match)/, function (m, n, v) { return v === 'have' ? 'has' : v === 'match' ? 'matches' : v; }) : _lead + _a36DetJoin(_parts)];
   }
   var totalsCallout =
     '<div style="font-size:10px;color:var(--rpt-page-text);margin-bottom:8px">' +
@@ -26448,8 +26462,9 @@ function _a36NoFindingText(cat, n, named) {
   if (named > 0) {
     return 'No sensor or point opportunities; see the building-wide items below.';
   }
-  // Not every unit needs every lighting point (a photocell is checked on exterior units only), so the row names no point.
-  if (cat === 'lighting') return 'No opportunities: ' + (n === 1 ? 'has' : 'have') + ' every lighting control point the audit checks';
+  // Not every unit needs every lighting point, and a building whose exterior lighting has a photocell point on some units has no photocell
+  // opportunity while other exterior units have none (Lenexa, Merriam 2026-12-09): the row claims no point, it points to the chapter facts.
+  if (cat === 'lighting') return 'No opportunities: the lighting points of the ' + (n === 1 ? 'unit are' : 'units are') + ' listed in the chapter of the library';
   var req = typeof EM_POINT_CATEGORIES !== 'undefined' && EM_POINT_CATEGORIES[cat] ? EM_POINT_CATEGORIES[cat].filter(function (c) { return c.required; }).length : 0;
   var seqs = typeof EM_SEQUENCE_DEFS !== 'undefined' ? EM_SEQUENCE_DEFS.filter(function (sd) { return (sd.equipTypes || []).indexOf(cat) > -1; }).length : 0;
   if (req && seqs) return 'No opportunities: ' + (n === 1 ? 'has' : 'have') + ' every sensor, point and control sequence the audit checks';
@@ -26843,11 +26858,13 @@ function _a36DetSchedules(g, rowsById) {
   });
   if (!keys.length) return '';
   if (keys.length === 1 && count[keys[0]] === g.units.length) return keys[0];
-  return _a36DetJoin(
-    keys.map(function (k) {
-      return k + ' on ' + _a36DetJoin(names[k]);
-    }),
-  );
+  var groups = keys.map(function (k) {
+    return k + ' on ' + _a36DetJoin(names[k]);
+  });
+  // Two or more groups, one of them a list: semicolons part the groups, so no "A and B and 5:00 AM-10:00 PM on C" (2026-12-09). A schedule
+  // text with a semicolon of its own (two occupied periods) keeps the plain list, so a semicolon always parts two groups.
+  var listed = keys.some(function (k) { return names[k].length > 1; }) && !keys.some(function (k) { return k.indexOf(';') > -1; });
+  return listed && groups.length > 1 ? groups.slice(0, -1).join('; ') + '; and ' + groups[groups.length - 1] : _a36DetJoin(groups);
 }
 
 // Most common BAS controller type among the library's units: { type, n, total } or null.
@@ -28775,7 +28792,7 @@ function _a36DetModel(d, rowsById, picMap, loaded) {
         effect: A36_TERM_STD_EFFECT,
         observed: tst.headline,
         issueShort: 'Terminal unit programs below the standard',
-        headline: tst.headline,
+        headline: tst.headline + tst.otherNote,
         category: tsTop,
         fracNoun: 'terminal unit',
         groupTotal: tsu.read,
@@ -29376,6 +29393,8 @@ function _a36DetAirFactSentences(cfg, opts) {
   ];
   slots.forEach(function (slot, i) {
     out = out.concat(_a36DetFactSentences(cfg.units.map(slot), subject, 'unit'));
+    // The unit name is printed once; the next sentences say "The unit" (Gardner 2026-12-09: the long name four times in one paragraph).
+    if (out.length) subject = { one: 'The unit', each: 'Each unit' };
     if (i === 1) {
       // a variable frequency drive is explained once in a chapter (opts.vfd.done), by the first group that has the sentence
       var explained = !!(opts.vfd && opts.vfd.done);
@@ -29385,7 +29404,7 @@ function _a36DetAirFactSentences(cfg, opts) {
           return fan.type;
         });
         // A fan speed command point is listed with the fan and static pressure points; with none, the drive point is listed here (one sentence per point).
-        if (!opts.speedListed) out.push((opts.name || 'The unit') + ' has ' + (fanUnit.fans.length === 1 ? 'a ' + types[0] + ' fan drive point.' : 'drive points for the ' + _a36DetJoin(types) + ' fans.'));
+        if (!opts.speedListed) out.push(subject.one + ' has ' + (fanUnit.fans.length === 1 ? 'a ' + types[0] + ' fan drive point.' : 'drive points for the ' + _a36DetJoin(types) + ' fans.'));
         if (opts.vfd) opts.vfd.done = true;
       } else if (!explained && cfg.units.some(function (c) { return c.fans.length > 0; })) {
         if (opts.vfd) opts.vfd.done = true;
@@ -29622,10 +29641,11 @@ function _a36TerminalStandardText(ts) {
   } else {
     headline = 'Of the ' + _a36DetCountWord(ts.total) + ' ' + unitNoun(ts.total) + ', ' + partList('') + '.';
   }
-  var impact =
-    feats.map(function (f) { return f.why; }).join(' ') +
+  var impact = feats.map(function (f) { return f.why; }).join(' ');
+  // the units with another program are a fact of the observation, never of the impact (2026-12-09 page read: it printed after the impact text)
+  var otherNote =
     (other > 0 ? ' ' + cap(other === rest ? 'the other ' + (other === 1 ? '' : _a36DetCountWord(other) + ' ') + unitNoun(other) : (other === 1 ? 'one' : _a36DetCountWord(other)) + ' other ' + unitNoun(other)) + (other === 1 ? ' has a different control program.' : ' have different control programs.') : '');
-  return { headline: headline, impact: impact, feats: feats, counts: n };
+  return { headline: headline, otherNote: otherNote, impact: impact, feats: feats, counts: n };
 }
 
 // The classes of a group that a sequence sentence names: 'hwp' and 'chwp' (plants, both also 'plant'), 'air' (air handling, rooftop and
@@ -31227,7 +31247,9 @@ function _a36DetLightingParas(lf, ctx) {
             : '')
         : ph === ext
           ? ext === 1 ? 'The exterior unit has a photocell point.' : (ext === 2 ? 'Both' : 'All ' + cw(ext)) + ' exterior units have a photocell point.'
-          : _a36DetUpperFirst(cw(ph)) + ' of the ' + cw(ext) + ' exterior units ' + (ph === 1 ? 'has' : 'have') + ' a photocell point.');
+          : _a36DetUpperFirst(cw(ph)) + ' of the ' + cw(ext) + ' exterior units ' + (ph === 1 ? 'has' : 'have') + ' a photocell point. ' +
+            // The exterior units without one are named (Lenexa, Merriam 2026-12-09): the reader sees which lights a schedule alone switches.
+            (function (np) { return _a36DetJoin(np) + (np.length === 1 ? ' has' : ' have') + ' none.'; })(lf.exterior.filter(function (u) { return !u.has.photo; }).map(function (u) { return u.name; })));
   }
   var rowsByIdL = (ctx && ctx.rowsById) || {};
   var sch = _a36DetSchedules({ units: lf.units }, rowsByIdL);

@@ -105,9 +105,9 @@ const ok = (c, m) => {
     ok(r.n7 === 'AHU-1', 'a plain name is unchanged: ' + r.n7);
     ok(r.lightName === 'Hall 1', 'the lighting unit name uses the one display-name function: ' + r.lightName);
     // 1
-    ok(/9 zones have setpoints that differ from these\.$/.test(r.s0) && !/offline/.test(r.s0), 'no offline unit: the sentence is unchanged: ' + r.s0);
-    ok(/9 zones \(not counted: one terminal unit is offline\) have setpoints that differ from these\.$/.test(r.s1), 'one offline unit is named as the reason (an online left-out unit is not counted): ' + r.s1);
-    ok(/9 zones \(not counted: two terminal units are offline\) have /.test(r.s2), 'the offline units of every library are counted: ' + r.s2);
+    ok(/nine zones have setpoints that differ from these\.$/.test(r.s0) && !/offline/.test(r.s0), 'no offline unit: the sentence is unchanged: ' + r.s0);
+    ok(/nine zones \(not counted: one terminal unit is offline\) have setpoints that differ from these\.$/.test(r.s1), 'one offline unit is named as the reason (an online left-out unit is not counted): ' + r.s1);
+    ok(/nine zones \(not counted: two terminal units are offline\) have /.test(r.s2), 'the offline units of every library are counted: ' + r.s2);
     // 3
     ok(r.scope.some((t) => /^Alpha Library :: .*Fix: remove the manual overrides on the supply air temperature setpoint\.$/.test(t)), 'two overrides on one line: "overrides": ' + JSON.stringify(r.scope));
     ok(r.scope.some((t) => /^Beta Library :: .*Fix: remove the manual override on the supply air temperature setpoint\.$/.test(t)), 'one override: "override": ' + JSON.stringify(r.scope));

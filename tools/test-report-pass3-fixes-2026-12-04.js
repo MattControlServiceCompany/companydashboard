@@ -90,10 +90,10 @@ const ok = (c, m) => {
 
     // 1
     // Matt 2026-12-09: never "read", "checked" or a sample word; a unit with no known sequence is never counted as lacking a feature.
-    ok(/^Of the 20 terminal units, five have no /.test(r.tsSome) && /The other 15 terminal units have different control programs\./.test(r.tsSomeT.impact) && !/read|checked|sampl|recommend/i.test(r.tsSome + ' ' + r.tsSomeT.impact), 'terminal standard: 5 of 20 known -> headline counts the 5, Impact says the other 15 have different programs: ' + r.tsSome + ' // ' + r.tsSomeT.impact);
-    ok(!/control program/.test(r.tsNoPgmT.impact), 'terminal standard: units without a point list of their own get no program sentence: ' + r.tsNoPgmT.impact);
-    ok(/^The terminal units have /.test(r.tsAll) && !/control program/.test(r.tsAllT.impact), 'terminal standard: all known -> no program sentence: ' + r.tsAll);
-    ok(/^Of the four terminal units, one has no /.test(r.tsOne) && /The other three terminal units have different control programs\./.test(r.tsOneT.impact) && !/recommend/.test(r.tsOneT.impact), 'terminal standard: 1 of 4 known -> singular, words for counts: ' + r.tsOne + ' // ' + r.tsOneT.impact);
+    ok(/^Of the 20 terminal units, five have no /.test(r.tsSome) && /The other 15 terminal units have different control programs\./.test(r.tsSomeT.otherNote) && !/control program/.test(r.tsSomeT.impact) && !/read|checked|sampl|recommend/i.test(r.tsSome + ' ' + r.tsSomeT.impact), 'terminal standard: 5 of 20 known -> headline counts the 5, Impact says the other 15 have different programs: ' + r.tsSome + ' // ' + r.tsSomeT.impact);
+    ok(!/control program/.test(r.tsNoPgmT.impact + r.tsNoPgmT.otherNote), 'terminal standard: units without a point list of their own get no program sentence: ' + r.tsNoPgmT.impact);
+    ok(/^The terminal units have /.test(r.tsAll) && !/control program/.test(r.tsAllT.impact + r.tsAllT.otherNote), 'terminal standard: all known -> no program sentence: ' + r.tsAll);
+    ok(/^Of the four terminal units, one has no /.test(r.tsOne) && /The other three terminal units have different control programs\./.test(r.tsOneT.otherNote) && !/recommend/.test(r.tsOneT.impact), 'terminal standard: 1 of 4 known -> singular, words for counts: ' + r.tsOne + ' // ' + r.tsOneT.impact);
     // 2
     ok(r.sched && r.sched.units === 1 && r.sched.total === 1 && r.sched.headline.indexOf('The scheduled heating and cooling unit runs around the clock.') === 0 && /EF-1 also runs around the clock\.$/.test(r.sched.headline) && r.sched.affected.join() === 'AHU-1,EF-1', 'schedules: the exhaust fan is not in the heating and cooling count (1 of 1) but has its own sentence and stays an affected unit: ' + JSON.stringify(r.sched));
     // 3

@@ -104,6 +104,11 @@ check(!/rptPageASHRAE36Scores|_a36ReadinessSummary/.test(code) && !/ASHRAE 36 Re
   check(withSum === st.units - st.clean, '3. the units with an opportunity of the types add up to the total with an opportunity (' + withSum + ' of ' + (st.units - st.clean) + ')');
   check(st.tiers.some((t) => t.label === 'Heaters' && t.of === 3 && t.n === 2) && st.tiers.some((t) => t.label === 'Exhaust Fans' && t.of === 2 && t.n === 0), '3. heaters and exhaust fans are listed');
   check(st.tiers.some((t) => t.label === 'Other Equipment Units' && t.of === 2), '3. a type that no tier names is listed as other equipment');
+  // 2026-12-09: when the only unnamed type is domestic hot water, the tier names it
+  d.buildings[1].unitCounts = { rtu: 1, fcu: 3, dhw: 2 };
+  d._a36AuditCtx.model.findings[3].category = 'dhw';
+  const st2 = sb._a36AuditRingStats(d);
+  check(st2.tiers.some((t) => t.label === 'Domestic Hot Water Systems' && t.of === 2 && t.many === 'domestic hot water systems') && !st2.tiers.some((t) => t.label === 'Other Equipment Units'), '3. domestic hot water programs are named, not other equipment');
 }
 
 // 5. the CO2 note and the System Description read the same covered points
