@@ -2508,6 +2508,8 @@ async function siteResetAllMeterTableSettings() {
    site-ui.js delegates to this array and should NOT maintain its own copy.
 */
 var RELEASE_NOTES = [
+  { v: 'v2026.12.09.426', date: '2026-12-09', title: 'Audit Report: hot deck reset from the program screen',
+    items: [ { type: 'fixed', text: 'Audit Report: a hot deck setpoint that the program screen resets below an outdoor air temperature now reads as that reset, with its limit, not as a high limit.' } ] },
   { v: 'v2026.12.09.425', date: '2026-12-09', title: 'Audit Report wording and layout; Service Proposal savings tied to the bills',
     items: [ { type: 'improved', text: 'Audit Report: lighting, timer, fan, economizer, reheat and setpoint sentences name only the points and settings the BAS screens show. Figures move to the next page with their caption, so fewer pages have large white space.' },
              { type: 'improved', text: 'Service Proposal: savings use the stored setpoints and fan speeds of the units, count reheat only where the units show reheat equipment, and are scaled to the cooling measured from the bills where the model covers the whole building.' } ] },

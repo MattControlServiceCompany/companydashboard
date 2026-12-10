@@ -40,6 +40,14 @@ const ok = (c, m) => {
       };
       const cp = (key) => ({ categoryKey: key, ashrae36PointName: key, categoryLabel: key, pointName: key });
       let seqTab = {};
+      // 4b. the real reader: a stored hotdeck_oa_limit row that holds the screen's reset limit (oaBelow) reads as the reset below that limit (Cedar Roe AHU-1).
+      {
+        const realSget = window.sget;
+        window.sget = (key, def) => (key === 'en_auditseq_P1' ? { rows: [{ library: 'Lib', equipName: 'AHU', id: 'hotdeck_oa_limit', status: 'enabled', source: 's.png', oaBelow: 50 }, { library: 'Lib', equipName: 'AHU2', id: 'hotdeck_oa_limit', status: 'enabled', source: 's.png' }] } : realSget(key, def));
+        out.readLimitBelow = window._a36DetSequenceIds('AHU', 'Lib', 'P1').map((x) => x.id + ':' + x.flags.oaBelow);
+        out.readLimitOnly = window._a36DetSequenceIds('AHU2', 'Lib', 'P1').map((x) => x.id);
+        window.sget = realSget;
+      }
       window._a36DetSequenceIds = (name) => seqTab[name] || [];
       const row = (id, flags) => ({ id, status: 'enabled', value: undefined, reset: undefined, active: false, flags: flags || {} });
       const mk = (cat, label, units, keys) => {
@@ -131,6 +139,7 @@ const ok = (c, m) => {
     // 4
     ok(/The hot deck setpoint resets when the outdoor air temperature is below 50°F\./.test(r.hdBelow) && !/high limit/.test(r.hdBelow), '4. the reset below N degrees, no high limit: ' + r.hdBelow);
     ok(!/hot deck/.test(r.hdNoValue), '4. no stored limit, no sentence: ' + r.hdNoValue);
+    ok(JSON.stringify(r.readLimitBelow) === '["hotdeck_oa_reset:50"]' && JSON.stringify(r.readLimitOnly) === '["hotdeck_oa_limit"]', '4b. a stored high-limit row with the screen reset limit reads as the reset: ' + JSON.stringify([r.readLimitBelow, r.readLimitOnly]));
     ok(/The outdoor air temperature sets a high limit on the hot deck setpoint\./.test(r.hdLimit), '4. the screen that says high limit keeps it: ' + r.hdLimit);
     ok(JSON.stringify(r.mapCedar) === '["hotdeck_oa_reset"]' && JSON.stringify(r.mapBv) === '["hotdeck_oa_limit"]' && JSON.stringify(r.mapCold) === '["colddeck_oa_limit"]', '4. the owner maps a hot deck description by its own words: ' + JSON.stringify([r.mapCedar, r.mapBv, r.mapCold]));
     ok(JSON.stringify(r.flagged) === '["return_fan_tracking:off=15,ratio=0.65","hotdeck_oa_reset:below=50","plant_run_timers:"]', '3/4. the flag CSV stores the three screen values on their rows: ' + JSON.stringify(r.flagged));

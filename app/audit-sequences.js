@@ -103,7 +103,7 @@ var AuditSequences = (function () {
     // r4 trace 2026-12-09: the values the screens show, printed in place of a claim that the return fan "follows" the supply fan
     return_fan_offset: { prop: 'returnFanOffset', ids: ['return_fan_tracking'], type: 'number' }, // "Return Fan VFD Speed Offset N %"
     return_fan_ratio: { prop: 'returnFanRatio', ids: ['return_fan_tracking'], type: 'number' }, // the logic page multiplies the supply fan speed command by N
-    hotdeck_oa_below: { prop: 'oaBelow', ids: ['hotdeck_oa_reset'], type: 'number' }, // "Reset Heating Supply Air Setpoint When Outside Air Temperature Is Below N deg"
+    hotdeck_oa_below: { prop: 'oaBelow', ids: ['hotdeck_oa_reset', 'hotdeck_oa_limit'], type: 'number' }, // "Reset Heating Supply Air Setpoint When Outside Air Temperature Is Below N deg"
     // r4 trace 2026-12-09: the timer settings of the plant that are not zero on its screen, in the words of the screen (printed in place of a list of timers the plant "has")
     plant_timer_settings: { prop: 'timerSettings', ids: ['plant_run_timers'], type: 'text' },
     rotation_hold_note: { prop: 'holdNote', ids: ['pump_rotation'], type: 'bool' }, // a note in the program says one pump is held as the lead pump (Central hot water)

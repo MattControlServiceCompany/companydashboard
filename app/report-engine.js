@@ -29605,7 +29605,10 @@ function _a36DetSequenceIds(equipName, libName, projId) {
       Object.keys(r).forEach(function (key) {
         if (['library', 'equipName', 'source', 'id', 'status', 'value', 'reset', 'active'].indexOf(key) < 0) flags[key] = r[key];
       });
-      return { id: r.id, status: r.status, value: r.value, reset: r.reset, active: r.active === true, flags: flags };
+      // A hot deck row with the stored reset limit of its screen (flag oaBelow: "Reset Heating Supply Air Setpoint When Outside Air Temperature Is Below N deg")
+      // is a reset below that limit, not a high limit (r4 trace 2026-12-09, Cedar Roe AHU-1).
+      var id = r.id === 'hotdeck_oa_limit' && typeof r.oaBelow === 'number' ? 'hotdeck_oa_reset' : r.id;
+      return { id: id, status: r.status, value: r.value, reset: r.reset, active: r.active === true, flags: flags };
     });
 }
 
