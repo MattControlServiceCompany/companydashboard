@@ -27694,32 +27694,36 @@ function _a36DetCost(t, prev) {
 
 // Space of a keepNext run that starts at token i: the tokens i..j (j = the last token of the run; a run of System Descriptions text and
 // its figure ends at the figure). limited = true cuts the run after the first text token (a block taller than a page).
-function _a36DetChainEnd(tokens, i, limited) {
+// stopBefore (optional) = the index of a figure that leaves its text: the run ends on the token before it.
+function _a36DetChainEnd(tokens, i, limited, stopBefore) {
   var j = i;
-  while (tokens[j].keepNext && tokens[j + 1] && !(limited && tokens[j].blockPart)) j++;
+  while (tokens[j].keepNext && tokens[j + 1] && j + 1 !== stopBefore && !(limited && tokens[j].blockPart)) j++;
   return j;
 }
 
 // The block-fit rule (item "System Descriptions stay with their figure"): a group is heading + text + figure + caption, one keepNext run.
 // 1. The run fits the space left on the page: it stays.
 // 2. It does not fit: its figure is made smaller to fit (aspect ratio kept, not below the minimum scale of the figure).
-// 3. It still does not fit: the whole run moves to the next page and 1 and 2 apply again on the empty page.
-// 3a. A move that would leave more than 30 % of the page empty (Matt 2026-11-06: no half-empty pages) does not happen: the text starts on this
-//    page and flows on, and the figure follows its text (rule 4). The figure still never comes before its text.
+// 3. It still does not fit: the text of the run (heading and paragraphs, kept together) stays on this page when it fits there, and the figure with
+//    its caption goes to the top of the next page (Matt 2026-12-09: no large white space; the figure is never separated from its caption, the
+//    figure never comes before its text, a heading never ends the page). When the text does not fit the page either, the whole run moves to
+//    the next page and 1 and 2 apply again on the empty page.
+// 3b. The text of the run is taller than the space left: its heading and first paragraph stay on this page, the other paragraphs flow on
+//    (a paragraph is never split, the text size never changes), and the figure follows its last paragraph (rule 4).
 // 4. It does not fit an empty page either (a run taller than a page): the text flows on, and the figure takes the space left on its page
 //    (scaled down to fit), or moves to the next page when it cannot fit there at its minimum scale. The figure never comes before its text.
-// A finding figure (no fig.block) keeps its old rule: scaled to fit when that keeps 85 %, else the run moves.
+// A finding figure (no fig.block): scaled to fit when that keeps 75 %, else the finding stays on the page and its figure goes to the next page.
 // 5. A token with chapterStart (the title of a library chapter after the first) ends the chapter before it: its short last page is pulled back
 //    (_a36DetPullBackTail), and the new chapter always starts on a new page (Matt 2026-11-11: "new sections should start on a new page";
 //    2026-12-03: this replaces the 2026-11-06 rule that let a chapter start under the findings of the one before). The title, photo and
 //    overview move as one run.
-var A36_DET_FLOW_FILL = 0.7; // rule 3a: a page filled less than this does not send a group to the next page
 function _a36DetPaginate(tokens, budget) {
   var cost = _a36DetCost;
   var chunks = [];
   var cur = [];
   var used = 0;
   var splitUntil = -1; // index of a block figure whose run is taller than a page: its text flows token by token
+  var splitFig = -1; // index of a figure that goes to the next page while its text stays on this page (rule 3)
   var chapterFirst = 0; // index in chunks of the first page of the current chapter (rule 5)
   function runNeed(i, j) {
     var sum = cost(tokens[i], cur[cur.length - 1]);
@@ -27751,12 +27755,17 @@ function _a36DetPaginate(tokens, budget) {
       pullBack();
       chapterFirst = chunks.length;
     }
-    var j = _a36DetChainEnd(tokens, i, i < splitUntil);
+    if (i >= splitFig) splitFig = -1;
+    var j = _a36DetChainEnd(tokens, i, i < splitUntil, splitFig);
     var ft = tokens[j];
     if (ft.fig && ft.fig.block) {
       var fits = fitRun(i, j);
-      if (!fits && cur.length && j > i && used < budget * A36_DET_FLOW_FILL) {
-        splitUntil = j; // rule 3a: the page keeps the text, the figure follows it
+      if (!fits && j > i && used + runNeed(i, j - 1) <= budget) {
+        splitFig = j; // rule 3: the text stays on this page, the figure goes on
+        j = _a36DetChainEnd(tokens, i, false, splitFig);
+        fits = true;
+      } else if (!fits && j > i && cur.length && used + runNeed(i, _a36DetChainEnd(tokens, i, true)) <= budget) {
+        splitUntil = j; // rule 3b: the heading and the first paragraph stay on this page, the other paragraphs flow on, the figure follows them
         j = _a36DetChainEnd(tokens, i, true);
         fits = true;
       } else if (!fits && cur.length) {
@@ -27770,6 +27779,10 @@ function _a36DetPaginate(tokens, budget) {
     } else if (ft.fig && j > i && cur.length && used + runNeed(i, j) > budget) {
       var need0 = runNeed(i, j);
       _a36DetShrinkFig(ft, budget - used - (need0 - cost(ft, tokens[j - 1])));
+      if (used + runNeed(i, j) > budget && used + runNeed(i, j - 1) <= budget) {
+        splitFig = j; // the finding stays on this page, its figure goes on
+        j = _a36DetChainEnd(tokens, i, false, splitFig);
+      }
     }
     var need = runNeed(i, j);
     if (cur.length && used + need > budget) flush();
@@ -28083,8 +28096,8 @@ function _a36DetFigureTok(ctx, p, caption, num) {
 }
 
 // A figure that does not fit the space left on its page is made smaller to fit when that takes it to at least this share of its size
-// (the page would otherwise stay half empty); a figure is never made much smaller than the readable print size; below it the figure moves to the next page.
-var A36_DET_FIG_MIN_SCALE = 0.85;
+// (Matt 2026-12-09: 75 %; the page would otherwise stay part empty); below it the figure (with its caption) goes to the next page.
+var A36_DET_FIG_MIN_SCALE = 0.75;
 // A figure of a System Descriptions group (it stays under its own text) is made smaller to fit the page when that keeps this share of its width.
 var A36_DET_DESC_FIG_MIN_SCALE = 0.6;
 
