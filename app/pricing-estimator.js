@@ -12386,7 +12386,8 @@ function _pricingDerivedMeasures(projId) {
   measures.forEach(function (m) {
     if (m.building && names.indexOf(m.building) === -1) names.push(m.building);
   });
-  return { measures: measures, optionPrice: optionPrice, optionalSections: optionalSections, external: _pricingExternalUse(projId, names) };
+  // summaryData: the one summary this list was made from (_pricingComputeSummaryData), so a caller that needs its option estimates (the Energy Savings tab: Monthly Estimated Savings) does not compute the whole summary a second time.
+  return { measures: measures, optionPrice: optionPrice, optionalSections: optionalSections, external: _pricingExternalUse(projId, names), summaryData: sum };
 }
 
 /* ── Phase 4: patch _pricingRefreshFooter to apply labor overrides ──────── */

@@ -199,7 +199,7 @@ const ok = (c, m) => {
     ok(r.pumpsBareAlone.plain === 2, 'a bare "Pump N" name counts when it is the only pump name: ' + JSON.stringify(r.pumpsBareAlone));
     ok(r.noPrimaryFromAirSource.primary === 0 && r.noPrimaryFromAirSource.secondary === 0, '"Primary Air Source" and "Secondary Outside Air Humidity" are not pumps: ' + JSON.stringify(r.noPrimaryFromAirSource));
     ok(r.namedPlusPlain.plain === 1 && r.namedPlusPlain.secondary === 1, 'a plain chilled water pump with a status point and a secondary pump both count: ' + JSON.stringify(r.namedPlusPlain));
-    ok(r.hoaOnlyPlain.plain === 0 && r.hoaOnlyPlain.secondary === 1, 'JOCO fix A2: a plain pump name with only H-O-A and fault points is not a second pump: ' + JSON.stringify(r.hoaOnlyPlain));
+    ok(r.hoaOnlyPlain.plain === 0 && r.hoaOnlyPlain.secondary === 1, 'review fix A2: a plain pump name with only H-O-A and fault points is not a second pump: ' + JSON.stringify(r.hoaOnlyPlain));
     // speed
     ok(r.speedVar.plain === 'variable', 'a pump speed point = variable speed');
     ok(r.speedDrive.pumpSpeed.plain === 'drive' && r.speedDrive.noPumpDrive === false, 'a drive status point and no speed point = a drive, not variable speed, not constant: ' + JSON.stringify(r.speedDrive.pumpSpeed));

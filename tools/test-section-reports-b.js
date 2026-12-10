@@ -77,9 +77,9 @@ async function main() {
     r = await makeA36('audit');
     check(r.paths.length === 1 && r.paths[0] === 'en_audit_900201 (key added)' && r.writes.every((w) => w.k === 'en_audit_900201'), 'Generate Audit Report writes only the dialog memory (en_audit_900201 key added): ' + r.paths.join(' | '));
     check(S.errors.length === 0 && S.pageErrors.length === 0, 'Generate Audit Report: no console or page error (' + S.errors.concat(S.pageErrors).slice(0, 2).join(' | ') + ')');
-    const a36 = await P.evaluate(() => { const d = window._currentReportData; return { comp: d.portfolio.composite, eq: d.portfolio.totalEquip, nb: d.portfolio.totalBuildings, title: document.getElementById('reportOverlayTitle').textContent, type: d._ashrae.type }; });
+    const a36 = await P.evaluate(() => { const d = window._currentReportData; return { comp: d.portfolio.composite, eq: d.portfolio.totalEquip, eqWord: rptCountWord(_a36AuditUnitsTotal(d.portfolio)), nb: d.portfolio.totalBuildings, title: document.getElementById('reportOverlayTitle').textContent, type: d._ashrae.type }; });
     const a36Screen = (await R.screen('#reportPages', false)).texts.join(' ');
-    check(a36Screen.indexOf(a36.comp + '% Overall Score') >= 0 && new RegExp('covered ' + a36.eq + ' piece').test(a36Screen), 'NUMBERS Audit Report: Overall Score ' + a36.comp + '% and "covered ' + a36.eq + ' piece(s) of equipment" equal the audit data (portfolio composite, total equipment)');
+    check(a36Screen.indexOf(a36.comp + '% Overall Score') >= 0 && new RegExp('covered ' + a36.eqWord + ' piece').test(a36Screen), 'NUMBERS Audit Report: Overall Score ' + a36.comp + '% and "covered ' + a36.eqWord + ' piece(s) of equipment" (count word for one to nine, owner rptCountWord) equal the audit data (portfolio composite, total equipment)');
     check(a36.type === 'audit' && /Synth District A/.test(a36.title), 'Audit Report overlay title "' + a36.title + '"');
     await saveNow('audit', 'Audit Report');
     await closeOverlay();

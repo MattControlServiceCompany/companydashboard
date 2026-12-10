@@ -437,7 +437,7 @@ async function calcReal(srv) {
         try {
           await openCatalog(S, pid);
           await launch(S, kind);
-        } catch (e) { why.push(kind + ' did not open: ' + String(e.message).slice(0, 80)); c[kind + 'Bad']++; continue; }
+        } catch (e) { why.push(kind + ' did not open (project ' + pid + '): ' + String(e.message).replace(/\s+/g, ' ').slice(0, 400)); c[kind + 'Bad']++; continue; }
         const wOpen = await S.takeWrites();
         const openOk = wOpen.data.length === 0 && S.errors.length === 0 && S.pageErrors.length === 0;
         let r = await act(S, () => saveBtn(S, kind === 'solar' ? 'solarSaveInputs' : 'bcSaveInputs').click());

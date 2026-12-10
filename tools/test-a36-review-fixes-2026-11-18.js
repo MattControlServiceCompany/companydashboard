@@ -45,7 +45,7 @@ check(!/rptPageASHRAE36Scores|_a36ReadinessSummary/.test(code) && !/ASHRAE 36 Re
   const tk = (html, o) => Object.assign({ html: html, type: 'block' }, o || {});
   // one chapter only: the note is at the end of the page
   let h = sb._a36DetBody([tk('<a1>', { star: true }), tk('<a2>')], 0);
-  check(h === '<a1><a2>', '2. one chapter: no footnote is added (the "Not an ASHRAE 36 item" note was removed 2026-12-09, JOCO fix B2): ' + h);
+  check(h === '<a1><a2>', '2. one chapter: no footnote is added (the "Not an ASHRAE 36 item" note was removed 2026-12-09, review fix B2): ' + h);
   // no asterisk on the page: no note
   h = sb._a36DetBody([tk('<a1>'), tk('<a2>')], 0);
   check(h === '<a1><a2>', '2. no asterisk on the page: no note: ' + h);

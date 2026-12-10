@@ -1,4 +1,4 @@
-// tools/test-joco-report-fixes-2026-12-09.js: fail-first tests of the JOCO Audit Report fixes of 2026-12-09 (items A1-A4, A6-A10, B1-B4, B6, B7, B9).
+// tools/test-report-review-fixes-2026-12-09.js: fail-first tests of the Audit Report review fixes of 2026-12-09 (items A1-A4, A6-A10, B1-B4, B6, B7, B9).
 //   A1 duct static alarm is not a building static alarm       A2 a pump needs status/enable/speed evidence      A3 points of a one-fan program belong to that fan
 //   A4 "marked Active" only with a stored Active flag         A6 heater kinds named, shared enable said          A7 "Exterior Lighting n Enable" is a command point
 //   A8 domestic hot water with an Enable point                A9 averages use the zones the count judges         A10 units left out of the zone count are named
@@ -8,7 +8,7 @@
 //   D1 flag CSV import (audit-sequences.js)   A5 warm-up / cool-down cycle not enabled (flag fields)   B5 override names its own point   D2 CO2 no range   D3 low-limit actions   D4 economizer high limit
 //   D5 proposal wording   D6 power meter guard   C1 monthly table: months estimated from annual totals
 // SYNTHETIC names only (no client or library names). Headless bundled Chromium.
-// Run: CH_TMP_ROOT=<scratch> node tools/test-joco-report-fixes-2026-12-09.js   (exit 0 = all pass; APP_ROOT = the repo to test)
+// Run: CH_TMP_ROOT=<scratch> node tools/test-report-review-fixes-2026-12-09.js   (exit 0 = all pass; APP_ROOT = the repo to test)
 'use strict';
 const path = require('path');
 const { pathToFileURL } = require('url');
@@ -21,7 +21,7 @@ const ok = (c, m) => {
 };
 
 (async () => {
-  const ctx = await launchBrowser('joco-report-fixes');
+  const ctx = await launchBrowser('report-review-fixes');
   try {
     const page = await ctx.newPage();
     const errs = [];

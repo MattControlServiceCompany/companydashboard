@@ -31210,7 +31210,7 @@ function _a36DetSequenceRowNoValues(r) {
 // The sequence rows of each unit of a list (the ONE rule of the same-program carry-over, used by the sequence sentences and the terminal standard text).
 // Same program, same sequence (Matt 2026-12-09): units with an identical raw point list (_a36DetPointSignature) run the same control program. A row is a
 // sequence id read on a program screen; a unit without that row was not shown with that section (a collapsed section on the screenshot is "not on
-// screen", never proof the unit lacks it: 2026-12-09 optimal start check, Merriam VRF, Edgerton Main West, Springhill FU-2/FU-3, Central AHU-2).
+// screen", never proof the unit lacks it: 2026-12-09 optimal start check, Merriam VRF, Edgerton Main West, two furnace units, Central AHU-2).
 // So for each sequence id of a program: when every unit of the program that has the row agrees (the same status and the same yes/no flags), every unit
 // of the program has it; a unit keeps its own row (with its own values). When they disagree, the id is a setting of each unit: only own rows count.
 // Values read on a screen (row.value, reset limits, number flags) are settings of that unit and never carry (_a36DetSequenceRowNoValues).

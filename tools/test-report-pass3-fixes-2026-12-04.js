@@ -99,7 +99,7 @@ const ok = (c, m) => {
     // 3
     ok(r.doasValves.length === 0, 'DOAS with DX points: no coil valve priced: ' + JSON.stringify(r.doasValves));
     // 4
-    ok(r.efSecond.enable && r.efSecond.current && r.efSecond.status && r.efSecond.failureAlarm && r.efSecond.runtimeAlarm, 'EF-2 (JOCO fix A3, 2026-12-09): in a program that holds one fan, the points named Exhaust Fan 1 belong to that fan: ' + JSON.stringify(r.efSecond));
+    ok(r.efSecond.enable && r.efSecond.current && r.efSecond.status && r.efSecond.failureAlarm && r.efSecond.runtimeAlarm, 'EF-2 (review fix A3, 2026-12-09): in a program that holds one fan, the points named Exhaust Fan 1 belong to that fan: ' + JSON.stringify(r.efSecond));
     ok(r.efFirst.status && r.efFirst.current, 'EF-1: its own points count: ' + JSON.stringify(r.efFirst));
     ok(r.efNoNumber.status, 'a fan with no number in its name keeps every point: ' + JSON.stringify(r.efNoNumber));
     ok(r.efNamed[1] === 'EF-1 reports its run status and electrical current. | EF-2 reports its electrical current.', 'fans named, one each: ' + r.efNamed[1]);

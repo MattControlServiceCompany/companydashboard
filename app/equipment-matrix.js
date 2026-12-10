@@ -4285,6 +4285,7 @@ function emSaveMatrix(projId, data) {
   // the row object is never served stale from the WeakMap.
   _emPointNameCache = new Map();
   _emPointsComputedCache = new WeakMap();
+  _emAnyCatZoneCopy = new WeakMap(); // the zone-read row copies of emComputeSetpointCompliance (opts.anyCategory) follow the same reset
   _emCalcCache = new WeakMap(); // BAS review columns
   _emSampleCache = new WeakMap();
   // Invalidate the dynPoint frequency cache — data rows have changed.
@@ -26813,12 +26814,22 @@ function emInferZoneType(equipRow) {
 
    Returns:
      { results, hasAnyData, hasAnyDeviation, hasAnyNotScheduled }             */
+var _emAnyCatZoneCopy = new WeakMap(); // row -> its copy with category 'zone' (emComputeSetpointCompliance, opts.anyCategory)
 function emComputeSetpointCompliance(equipRow, configFlags, overrides, opts) {
   var _empty = { results: [], hasAnyData: false, hasAnyDeviation: false, hasAnyNotScheduled: false };
   if (!equipRow) return _empty;
 
   // Only applies to zone-type equipment, unless opts.anyCategory: the row is then read as a zone row (its set points are the zone set points).
-  if (opts && opts.anyCategory) equipRow = Object.assign({}, equipRow, { category: 'zone' });
+  // The zone-read copy of a row is made once per row: emGetNormalizedPoints keeps its result per row object, so a new copy on every call made it read all the points again (the Energy Savings tab
+  // of a large project waited 14 s in the Audit setpoint rows). The copy is made again when the row's points object is another one.
+  if (opts && opts.anyCategory) {
+    var _zoneCopy = _emAnyCatZoneCopy.get(equipRow);
+    if (!_zoneCopy || _zoneCopy.pointsRaw !== equipRow.pointsRaw || _zoneCopy.category !== 'zone') {
+      _zoneCopy = Object.assign({}, equipRow, { category: 'zone' });
+      _emAnyCatZoneCopy.set(equipRow, _zoneCopy);
+    }
+    equipRow = _zoneCopy;
+  }
   var cat = equipRow.category;
   var _zoneCategories = { vav: true, fpb: true, ddvav: true, zone: true, fcu: true };
   if (!cat || !_zoneCategories[cat]) return _empty;

@@ -83,14 +83,14 @@ const ok = (c, m) => {
         }));
       }, { PID: seed, sel: variants[k] });
     }
-    // 2026-12-09 (JOCO fix B2): the asterisk and the "Not an ASHRAE 36 item" footnote are removed; ASHRAE 36 stays inside its own section.
+    // 2026-12-09 (review fix B2): the asterisk and the "Not an ASHRAE 36 item" footnote are removed; ASHRAE 36 stays inside its own section.
     const rule = await page.evaluate(() => ({
       noIsItem: typeof _a36IsA36Item === 'undefined',
       noStarHtml: typeof _a36StarHtml === 'undefined',
       meterImpact: /would record the electric demand/.test(String(_a36DetModel)),
       fnDefined: typeof _a36BuildingFlowTokens === 'undefined' && typeof _a36BuildingContent === 'undefined',
     }));
-    ok(rule.noIsItem && rule.noStarHtml, 'rule: the star rule (_a36IsA36Item, _a36StarHtml) is removed (JOCO fix B2)');
+    ok(rule.noIsItem && rule.noStarHtml, 'rule: the star rule (_a36IsA36Item, _a36StarHtml) is removed (review fix B2)');
     ok(!rule.meterImpact, 'the building power meter has no Impact text (Matt 2026-11-18)');
     ok(rule.fnDefined, 'the code of the per-building ASHRAE 36 pages is deleted');
 

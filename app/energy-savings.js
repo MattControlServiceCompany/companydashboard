@@ -1492,12 +1492,8 @@ function _svProposalMeasuresHtml(projId) {
     )
     .join('');
   // Monthly Estimated Savings of Recommended and Full Scope (2026-12-09): the same table the Service Proposal prints, with its formulas and the Excel file.
-  let sdMonthly = null;
-  try {
-    sdMonthly = _pricingComputeSummaryData(projId, _pricingGetEstimate(projId));
-  } catch (e) {
-    sdMonthly = null;
-  }
+  // The summary is the one getProjSavings already made (S.derived.summaryData of _pricingDerivedMeasures): computing it again took as long as the first time.
+  const sdMonthly = S.derived.summaryData || null;
   const monthlyHtml = [['recommended', 'Recommended'], ['full-scope', 'Full Scope']]
     .map(([tier, name], i) => {
       const T = sdMonthly && sdMonthly.option ? svMonthlyEstimatedSavings(projId, sdMonthly.option[tier]) : null;
