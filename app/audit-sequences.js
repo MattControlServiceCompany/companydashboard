@@ -100,6 +100,10 @@ var AuditSequences = (function () {
     humidity_range_none: { prop: 'noRange', ids: ['humidity_reset_oa'], type: 'bool' }, // the humidity reset range is the same at both ends (Central AHU-2: 2% to 2%)
     rh_start_limit: { prop: 'rhLimit', ids: ['high_humidity_mode'], type: 'number' }, // "Initiate When ... Relative Humidity Is Above N %" (percent RH)
     humidifier_oa_limit: { prop: 'oaLimit', ids: ['humidifier_oa_lockout'], type: 'number' }, // "Enable Humidifier When the Outside Air Temperature Is Below N deg. F"
+    // r4 trace 2026-12-09: the values the screens show, printed in place of a claim that the return fan "follows" the supply fan
+    return_fan_offset: { prop: 'returnFanOffset', ids: ['return_fan_tracking'], type: 'number' }, // "Return Fan VFD Speed Offset N %"
+    return_fan_ratio: { prop: 'returnFanRatio', ids: ['return_fan_tracking'], type: 'number' }, // the logic page multiplies the supply fan speed command by N
+    hotdeck_oa_below: { prop: 'oaBelow', ids: ['hotdeck_oa_reset'], type: 'number' }, // "Reset Heating Supply Air Setpoint When Outside Air Temperature Is Below N deg"
     rotation_hold_note: { prop: 'holdNote', ids: ['pump_rotation'], type: 'bool' }, // a note in the program says one pump is held as the lead pump (Central hot water)
   };
   var FLAG_PROPS = Object.keys(FLAG_FIELDS).map(function (field) {
@@ -126,7 +130,9 @@ var AuditSequences = (function () {
     rule('sp_fixed', 'water setpoint|water supply|supply water', 'water_fixed_override'),
     rule('sp_reset_requests', 'chilled water loop|differential pressure|heating water|hot water', null),
     rule('sat_fixed_override', 'chilled water setpoint', 'water_fixed_override'),
-    rule('sat_oa_reset', 'hot deck', 'hotdeck_oa_limit'),
+    rule('sat_oa_reset', 'hot deck.*high limit', 'hotdeck_oa_limit'),
+    // r4 trace 2026-12-09 (Cedar Roe screen): a hot deck setpoint that resets below an outdoor air temperature, with no high limit on its screen
+    rule('sat_oa_reset', 'hot deck', 'hotdeck_oa_reset'),
     rule('sat_oa_reset', 'cold deck', 'colddeck_oa_limit'),
     rule('sat_request_reset', 'heating and cooling requests', 'doas_sat_request_reset'),
     rule('co2_ventilation_reset', 'zone minimum airflow', 'co2_zone_airflow'),

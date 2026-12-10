@@ -14,7 +14,8 @@ const ok = (c, m) => {
 ok(!PT.dim.test('Demand Level'), '"Demand Level" is not a dimming level point');
 ok(PT.dim.test('Load 1 Level') && PT.dim.test('Lighting Level') && PT.dim.test('Dimmer Output'), 'load, lighting and dimmer levels are dimming level points');
 ok(PT.occSensor.test('Lighting Group Vacant') && PT.occSensor.test('Occupancy Sensor'), 'vacant and occupancy sensor points are occupancy status points');
-ok(/\['occSensor', 'occupancy status points'\]/.test(src) && !/'occupancy sensor points'/.test(src), 'the sentence says "occupancy status points"');
+// r4 trace 2026-12-09: the sentence names the point kind the unit has, never a made-up "occupancy status points" label
+ok(/\['occLgVacantPt', 'a lighting group vacant point'\]/.test(src) && !/'occupancy status points'/.test(src) && !/'occupancy sensor points'/.test(src), 'the sentence names the real point kind (a lighting group vacant point)');
 ok(/\['dim', 'a dimming level point'\]/.test(src) && !/'a light level point'/.test(src), 'the sentence says "a dimming level point"');
 console.log(fails ? fails + ' FAILED' : 'ALL PASSED');
 process.exit(fails ? 1 : 0);

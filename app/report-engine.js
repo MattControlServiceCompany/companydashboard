@@ -17691,6 +17691,11 @@ var A36_LIGHT_PT = {
   sched: /schedule/i,
   mode: /\b(?:un)?occupied control mode\b/i,
   occSensor: /occ(?:upancy)?[ _]?sensor|occupancy status|\bvacant\b/i,
+  // The kinds of occupancy point inside occSensor, so a sentence names the point that the unit really has (r4 trace 2026-12-09: "Lighting Group Vacant" is no "occupancy status" point).
+  occSensorPt: /occ(?:upancy)?[ _]?sensor/i,
+  occStatusPt: /occupancy status/i,
+  occLgVacantPt: /lighting group\b.*\bvacant\b/i,
+  occVacantPt: /^(?!.*lighting group).*\bvacant\b/i,
   override: /override|force occupancy/i,
   photo: /photocell/i,
   // "Demand Level" is a demand-limiting level (zone terminals carry it too), not a dimming level (2026-12-04).
@@ -19377,7 +19382,7 @@ function _a36ExecTerminalStandardParagraph(d) {
         ) +
         '. '
       : '') +
-    (unknown ? 'The counts do not include ' + _a36DetCountWord(unknown) + ' terminal unit' + (unknown === 1 ? '' : 's') + ' with a different control program. ' : '') +
+    (unknown ? 'The counts do not include ' + _a36DetCountWord(unknown) + ' terminal unit' + (unknown === 1 ? '' : 's') + ' with a different list of points. ' : '') +
     'These features ' + _a36DetJoin(feats.map(function (f) { return f.gain; })) + '.'
   );
 }
@@ -29644,7 +29649,7 @@ function _a36TerminalStandardText(ts) {
   var impact = feats.map(function (f) { return f.why; }).join(' ');
   // the units with another program are a fact of the observation, never of the impact (2026-12-09 page read: it printed after the impact text)
   var otherNote =
-    (other > 0 ? ' ' + cap(other === rest ? 'the other ' + (other === 1 ? '' : _a36DetCountWord(other) + ' ') + unitNoun(other) : (other === 1 ? 'one' : _a36DetCountWord(other)) + ' other ' + unitNoun(other)) + (other === 1 ? ' has a different control program.' : ' have different control programs.') : '');
+    (other > 0 ? ' ' + cap(other === rest ? 'the other ' + (other === 1 ? '' : _a36DetCountWord(other) + ' ') + unitNoun(other) : (other === 1 ? 'one' : _a36DetCountWord(other)) + ' other ' + unitNoun(other)) + (other === 1 ? ' has a different list of points.' : ' have different lists of points.') : '');
   return { headline: headline, otherNote: otherNote, impact: impact, feats: feats, counts: n };
 }
 
@@ -29691,7 +29696,7 @@ var A36_DET_SEQ = {
   boiler_lag_delay: [{ c: 'hwp', fn: 'sequence', on: 'The lag boiler can start only after a set delay from plant start.' }],
   pump_staging: [{ c: 'plant', fn: 'sequence', on: 'An additional pump starts when the running pump stays at high speed for a set time, and stops when the pump speed stays low for a set time.' }],
   pump_staging_dp: [{ c: 'plant', fn: 'sequence', on: 'A second pump starts when the differential pressure stays below its setpoint while the pump speed is high, and stops when the differential pressure is above its setpoint while the pump speed is low, each for a set time.' }],
-  plant_run_timers: [{ c: 'plant', fn: 'sequence', on: 'Start delays, stop delays and minimum on and off times apply to the plant equipment.' }],
+  plant_run_timers: [{ c: 'plant', fn: 'sequence', on: 'The plant has start delay, stop delay and minimum on and off time settings.' }],
   chiller_bypass_flow: [{ c: 'chwp', fn: 'sequence', on: 'The bypass valve holds a chilled water flow setpoint.' }],
   pump_low_limit_speed: [{ c: 'chwp', fn: 'sequence', on: 'In low limit mode, the chilled water pump runs at a fixed speed.' }],
   boiler_rotation: [{ c: 'hwp', fn: 'sequence', on: 'The lead boiler rotates on a schedule.', off: 'The program has a lead boiler rotation sequence, but it is disabled.' }],
@@ -29705,9 +29710,11 @@ var A36_DET_SEQ = {
   sp_reset_requests: [{ c: 'air', fn: 'air', on: 'The duct static pressure setpoint resets on terminal airflow requests, within limits.' }],
   sp_fixed: [{ c: 'air', fn: 'air', on: 'The program has a manual override of the duct static pressure setpoint.' }],
   fan_speed_request_reset: [{ c: 'air', fn: 'air', on: 'The supply fan speed setpoint resets on zone requests for air.' }],
-  min_airflow_by_mode: [{ c: 'air', fn: 'air', on: 'Minimum airflow depends on the operating mode: fan only, cooling or heating.' }],
+  min_airflow_by_mode: [{ c: 'air', fn: 'air', on: 'The minimum airflow has separate setpoints for fan only, cooling and heating.' }],
   building_pressure_control: [{ c: 'air', fn: 'air', on: 'The unit holds the building static pressure at a setpoint.' }],
-  return_fan_tracking: [{ c: 'air', fn: 'air', on: 'The return fan speed follows the supply fan speed.' }],
+  // r4 trace 2026-12-09: no claim that the return fan follows the supply fan. flagVariants prints what each screen shows from the stored flag of the row
+  // (returnFanOffset: a speed offset in percent; returnFanRatio: the multiplier of the supply fan speed command); a row with neither prints nothing.
+  return_fan_tracking: [{ c: 'air', fn: 'air', on: 'The return fan has a speed setting.' }],
   // air units: temperature of the supply air (a reset and its outdoor air limit are one sentence, see A36_DET_SEQ_MERGE)
   sat_request_reset: [{ c: 'air', fn: 'temp', on: 'The supply air setpoint resets on cooling requests.', own: 'The building automation system resets the supply air setpoint that it sends to the unit on cooling requests.' }],
   colddeck_request_reset: [{ c: 'air', fn: 'temp', on: 'The cold deck setpoint resets on cooling requests.' }],
@@ -29716,6 +29723,8 @@ var A36_DET_SEQ = {
   sat_oa_limit: [{ c: 'air', fn: 'temp', on: 'The outdoor air temperature sets a low limit on the supply air setpoint.', own: 'The outdoor air temperature sets a low limit on the supply air setpoint that the building automation system sends to the unit.' }],
   colddeck_oa_limit: [{ c: 'air', fn: 'temp', on: 'The outdoor air temperature sets a low limit on the cold deck setpoint.' }],
   hotdeck_oa_limit: [{ c: 'air', fn: 'temp', on: 'The outdoor air temperature sets a high limit on the hot deck setpoint.' }],
+  // r4 trace 2026-12-09: a hot deck reset on outdoor air temperature whose screen has no high limit; prints only with the stored limit (flag oaBelow, flagVariants)
+  hotdeck_oa_reset: [{ c: 'air', fn: 'temp', on: 'The hot deck setpoint resets when the outdoor air temperature is below its reset limit.' }],
   sat_fixed_override: [{ c: 'air', fn: 'temp', on: 'The program has a manual override of the supply air setpoint.', own: 'The program has a manual override of the supply air setpoint that the building automation system sends to the unit.', dual: 'The program has a manual override of the cold deck setpoint.' }],
   mode_fixed_setpoints: [{ c: 'air', fn: 'temp', on: 'Fixed supply air setpoints apply during warm-up and cool-down.', own: 'The building automation system sends the unit fixed supply air setpoints during warm-up and cool-down.' }],
   high_humidity_mode: [{ c: 'air', fn: 'temp', on: 'Dehumidification mode starts when the relative humidity is above its start limit, and only while mechanical cooling is enabled.' }],
@@ -29758,7 +29767,7 @@ var A36_DET_SEQ = {
   optimal_start: [{ c: 'term fcu heater', fn: 'zone', on: 'The program has Learning Adaptive Optimal Start, with a learned heating capacity and a learned cooling capacity.' }], // the words of the WebCTRL screen block (Matt 2026-12-09 #1 principle)
   unit_heater_enable: [{ c: 'heater', fn: 'start', on: 'The heater turns on when the zone heating demand exceeds a limit.' }],
   unit_heater_fan: [{ c: 'heater', fn: 'start', on: 'The heater fan runs when heating demand exceeds a limit, with a switching margin.' }],
-  exhaust_occupancy_run: [{ c: 'ef', fn: 'ef', on: 'The exhaust fan starts and stops on the occupied schedule.', all: 'Each exhaust fan starts and stops on the occupied schedule.' }],
+  exhaust_occupancy_run: [{ c: 'ef', fn: 'ef', on: 'In automatic mode, the occupancy status of the area that the exhaust fan serves starts and stops it.', all: 'In automatic mode, the occupancy status of the area that each exhaust fan serves starts and stops it.' }],
 };
 
 // Sentences for several ids at once: when every id of an entry is enabled on the same number of units, the one text replaces the sentences of
@@ -30125,7 +30134,7 @@ function _a36DetControlSentences(g, f, params, proof) {
   function val(k) {
     return params[k] || null;
   }
-  var seqNotePending = ''; // the note of the units with a different control program (seqShareText): printed before the next sentence, in its paragraph
+  var seqNotePending = ''; // the note of the units with a different list of points (seqShareText): printed before the next sentence, in its paragraph
   function add(s, fn) {
     if (!s) return;
     if (seqNotePending) {
@@ -30158,10 +30167,15 @@ function _a36DetControlSentences(g, f, params, proof) {
   function seqCount(id, state) {
     return seqIds[id] ? seqIds[id][state] || 0 : 0;
   }
+  // The units whose return fan sentence prints (a stored offset or multiplier, flagVariants): their return fan speed command is in that sentence, so the
+  // points sentence lists the command for the other units only (r4 trace 2026-12-09).
+  var rfShown = ((seqIds.return_fan_tracking && seqIds.return_fan_tracking.units) || []).filter(function (u) {
+    return typeof u.returnFanOffset === 'number' || typeof u.returnFanRatio === 'number';
+  }).length;
   // The share a sequence sentence states. readUnits = the units whose sequence rows are known: from their own program screen, or from a unit with the same
   // program (the same raw point list, _a36DetDescriptionParas). When every unit is known, the share is "n of the total". When some units have a different
   // program with no known sequence, one note sentence (before the first sequence sentence) says the sequence is for readUnits of the total and that the
-  // other units have different control programs; the shares after it are of these readUnits ("On 20 of these 69 terminal units, ..."). Matt 2026-12-09:
+  // other units have a different list of points; the shares after it are of these readUnits ("On 20 of these 69 terminal units, ..."). Matt 2026-12-09:
   // never "checked", "read" or a sample word (the Audit Report is the check of every unit), and never a claim about a unit whose sequence is not known.
   // Counts use _a36DetCountWord (words for one to nine, digits for 10 and up).
   var readUnits = proof.readUnits != null ? proof.readUnits : total;
@@ -30171,22 +30185,23 @@ function _a36DetControlSentences(g, f, params, proof) {
     if (n >= readUnits) return '';
     return 'On ' + _a36DetCountWord(n) + ' of these ' + _a36DetCountWord(readUnits) + ' ' + seqNoun + 's, ';
   }
-  function seqShareText(n, text) {
+  // named = the text names its units (flagVariants): no share lead in front of it.
+  function seqShareText(n, text, named) {
     if (readUnits < total && readUnits > 0 && !seqNoteDone) {
       seqNoteDone = true;
-      // "The other N have different control programs" only for units with their own point list that differs from every known unit (proof.otherProgram);
+      // "The other N have different lists of points" only for units with their own point list that differs from every known unit (proof.otherProgram);
       // a unit with no program of its own in the point export (a heater inside a zone program) gets no program claim.
       var other = Math.min(proof.otherProgram || 0, total - readUnits);
       var noun = function (k) { return seqNoun + (k === 1 ? '' : 's'); };
       seqNotePending =
         'The sequence below is for ' + _a36DetCountWord(readUnits) + ' of the ' + _a36DetCountWord(total) + ' ' + noun(total) + '.' +
         (other === total - readUnits
-          ? (other === 1 ? ' The other ' + noun(1) + ' has a different control program.' : ' The other ' + _a36DetCountWord(other) + ' ' + noun(other) + ' have different control programs.')
+          ? (other === 1 ? ' The other ' + noun(1) + ' has a different list of points.' : ' The other ' + _a36DetCountWord(other) + ' ' + noun(other) + ' have different lists of points.')
           : other > 0
-            ? ' ' + (other === 1 ? 'One other ' + noun(1) + ' has a different control program.' : _a36DetCountWord(other).replace(/^./, function (c) { return c.toUpperCase(); }) + ' other ' + noun(other) + ' have different control programs.')
+            ? ' ' + (other === 1 ? 'One other ' + noun(1) + ' has a different list of points.' : _a36DetCountWord(other).replace(/^./, function (c) { return c.toUpperCase(); }) + ' other ' + noun(other) + ' have different lists of points.')
             : '');
     }
-    var shareLead = seqShareLead(n);
+    var shareLead = named ? '' : seqShareLead(n);
     return shareLead ? shareLead + text.charAt(0).toLowerCase() + text.slice(1) : text;
   }
   // One or two sentences for the control method of the economizer: the comparison of the outdoor air with the return air (enthalpy), or a
@@ -30339,6 +30354,31 @@ function _a36DetControlSentences(g, f, params, proof) {
       if (n - withValue > 0) out.push({ n: n - withValue, text: text });
       return out;
     };
+    if (id === 'return_fan_tracking') {
+      // What the screen of each unit shows, and nothing more (r4 trace 2026-12-09): a speed offset (BV: "Return Fan VFD Speed Offset 15 %") or the multiplier of the
+      // supply fan speed command (the logic page). A unit whose row has no stored value gets no sentence. Units with the same sentence are one text.
+      var rfTexts = [];
+      (c && c.units ? c.units : []).forEach(function (u) {
+        var rfText = typeof u.returnFanRatio === 'number' ? 'the return fan speed command is the supply fan speed command times ' + u.returnFanRatio + '.' : typeof u.returnFanOffset === 'number' ? 'the return fan has a speed offset of ' + u.returnFanOffset + '%.' : '';
+        if (!rfText) return;
+        var rfGroup = rfTexts.filter(function (x) { return x.t === rfText; })[0];
+        if (!rfGroup) rfTexts.push((rfGroup = { t: rfText, names: [] }));
+        rfGroup.names.push(u.unitName);
+      });
+      return rfTexts.map(function (x) {
+        return x.names.length === total ? { n: x.names.length, text: _a36DetUpperFirst(x.t) } : { n: x.names.length, named: true, text: 'On ' + _a36DetJoin(x.names) + ' ' + x.t };
+      });
+    }
+    if (id === 'hotdeck_oa_reset') {
+      // The limit of each unit as the screen shows it (flag oaBelow); a unit with no stored limit gets no sentence (r4 trace 2026-12-09).
+      var hdGroups = {};
+      (c && c.units ? c.units : []).forEach(function (u) {
+        if (typeof u.oaBelow === 'number') hdGroups[u.oaBelow] = (hdGroups[u.oaBelow] || 0) + 1;
+      });
+      return Object.keys(hdGroups).map(Number).sort(function (a, b) { return a - b; }).map(function (val) {
+        return { n: hdGroups[val], text: text.replace('its reset limit', val + '°F') };
+      });
+    }
     if (id === 'high_humidity_mode') return byLimit('rhLimit', /above its start limit/, function (val) { return 'above ' + val + '%'; });
     if (id === 'humidifier_oa_lockout') return byLimit('oaLimit', /below its enable limit/, function (val) { return 'below ' + val + '°F'; });
     if (id === 'humidity_reset_oa') {
@@ -30401,7 +30441,7 @@ function _a36DetControlSentences(g, f, params, proof) {
           if (state === 'on' && v.own && ownAll) text = v.own;
           if (state === 'on') text = withHeldValue(withOverridePoint(withSetpointValue(text, [id]), id), id);
           flagVariants(id, v, state, text, n).forEach(function (variant) {
-            add(seqShareText(variant.n, variant.text), fn);
+            add(seqShareText(variant.n, variant.text, variant.named), fn);
           });
           if (state === 'on') resetAdd([id], fn);
         });
@@ -30752,9 +30792,9 @@ function _a36DetControlSentences(g, f, params, proof) {
       // the unit controller runs the fans: no point-based sentence
     } else if (has('sfSpeedCmd') && has('dsp') && multi) {
       // Matt 2026-12-09 (#1 principle): logic that is not on a read screen is not stated; the sentence lists the points the unit has.
-      add(airHas(['supply fan speed command'].concat(has('rfSpeedCmd') && !seqCount('return_fan_tracking', 'on') ? ['return fan speed command'] : []).concat(['duct static pressure'])), 'air');
-    } else if (has('sfSpeedCmd')) add(airHas(['supply fan speed command'].concat(has('rfSpeedCmd') && !seqCount('return_fan_tracking', 'on') ? ['return fan speed command'] : [])), 'air');
-    else if (has('rfSpeedCmd') && !ownAll && !seqCount('return_fan_tracking', 'on')) add(airHas(['return fan speed command']), 'air');
+      add(airHas(['supply fan speed command'].concat(has('rfSpeedCmd') && rfShown < cnt('rfSpeedCmd') ? ['return fan speed command'] : []).concat(['duct static pressure'])), 'air');
+    } else if (has('sfSpeedCmd')) add(airHas(['supply fan speed command'].concat(has('rfSpeedCmd') && rfShown < cnt('rfSpeedCmd') ? ['return fan speed command'] : [])), 'air');
+    else if (has('rfSpeedCmd') && !ownAll && rfShown < cnt('rfSpeedCmd')) add(airHas(['return fan speed command']), 'air');
     seqAdd('air', { sp_reset_requests: staticPrinted });
     // temperature
     var coils = [];
@@ -31213,8 +31253,11 @@ function _a36DetLightingParas(lf, ctx) {
     ['control', 'relay or load command points'],
     ['sched', 'a schedule point'],
     ['mode', 'occupied and unoccupied control modes'],
-    // An occupancy status or "vacant" point reports the occupancy state; it does not show a sensor point (2026-12-04).
-    ['occSensor', 'occupancy status points'],
+    // The name of the point kind that the unit has (A36_LIGHT_PT occSensorPt ... occVacantPt; r4 trace 2026-12-09): a "vacant" point is a vacant point, never an "occupancy status" point.
+    ['occSensorPt', 'an occupancy sensor point'],
+    ['occStatusPt', 'an occupancy status point'],
+    ['occLgVacantPt', 'a lighting group vacant point'],
+    ['occVacantPt', 'a vacant point'],
     ['override', 'an override point'],
     ['dim', 'a dimming level point'],
     ['photo', 'a photocell point'],

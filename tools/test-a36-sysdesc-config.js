@@ -276,8 +276,8 @@ const ok = (c, m) => {
     // Unit 2 has the point list of Unit 1, so it takes the rows of Unit 1 (same program): the reset and its low limit are one sentence on both units.
     ok(/The building automation system resets the supply air setpoint that it sends to the unit on cooling requests, with an outdoor air low limit\./.test(r.tOwn) && /sends the unit fixed supply air setpoints/.test(r.tOwn), 'the supply air sequences of such a unit are setpoints that the building automation system sends: ' + r.tOwn);
     ok(/carbon dioxide \(CO2\) level/.test(r.tSeqOne) && r.seqOneParas.some((p) => /economizer sequence is not enabled/.test(p) && /carbon dioxide/.test(p)), 'the outdoor air sequences (economizer, ventilation) join one paragraph: ' + JSON.stringify(r.seqOneParas));
-    // 2026-12-09: the exhaust_occupancy_run text is the screen wording "starts and stops on the occupied schedule", printed once.
-    ok((r.tSeqEf.match(/starts and stops on the occupied schedule/g) || []).length === 1, 'the exhaust fan occupancy sequence prints its screen sentence once: ' + r.tSeqEf);
+    // r4 trace 2026-12-09: the exhaust_occupancy_run text is the screen wording (the occupancy status of the area served starts and stops the fan), printed once.
+    ok((r.tSeqEf.match(/the occupancy status of the area that the exhaust fan serves starts and stops it/g) || []).length === 1, 'the exhaust fan occupancy sequence prints its screen sentence once: ' + r.tSeqEf);
     ok(/The heater turns on when the zone heating demand exceeds a limit\./.test(r.tSeqHeater) && /Heating has a high outdoor air temperature lockout/.test(r.tSeqHeater) && /has Learning Adaptive Optimal Start, with a learned heating capacity and a learned cooling capacity/.test(r.tSeqHeater), 'a heater with sequences: enable, lockout, learning start: ' + r.tSeqHeater);
     // Matt 2026-12-09 #1 principle: point list, no inferred logic
     ok(!/which is called/.test([r.tHwSecondary, r.tHwIntegration, r.tHwPrimary].join(' ')) && !/network connection|own controller/.test(r.tHwIntegration), 'a plant with boiler points prints no integration clause and never "which is called"');
