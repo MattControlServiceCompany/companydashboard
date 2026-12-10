@@ -304,7 +304,7 @@ const ok = (c, m) => {
     ok(/The BAS of Alpha Library controls [^.]*two AHUs \(AHU‑1, AHU‑2\)/.test(t) && !/is served by/.test(t), 'System Overview (a paragraph): names and counts the 2 AHUs the BAS of Alpha Library controls (Matt 2026-11-18: the audit sees the system, not the building)');
     ok(/The BAS of Beta Library controls one AHU \(AHU‑3\)/.test(t) && /three VAV terminal units/.test(t) && !/Total\s*6/.test(t), 'System Overview: one unit is named, more than 3 are counted only, no Total line');
     ok(det.overviewNoTable === true, 'item 1: the System Overview has no <table> (the Opportunities Summary keeps its table)');
-    ok(/Building automation controller: Sample Controller \(5 of 6 units\)/.test(t), 'BAS controller line from the rows (5 of 6 units in Alpha Library: the exhaust fan row has none)');
+    ok(/Building automation controller: Sample Controller \(five of six units\)/.test(t), 'BAS controller line from the rows (five of six units, words for one to nine in Alpha Library: the exhaust fan row has none)');
     ok(!/\bmonitors\b|by command|by an enable command|positioned by|set by a speed command|showed:|55\.2°F/.test(t), 'a: System Descriptions: no "monitors" list, no "by command", no reading (55.2°F), no "showed:" list');
     // no description holds a reading of the audit time, a time stamp, or a note about the data source
     const descs = await page.evaluate((PID) => {

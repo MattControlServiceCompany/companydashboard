@@ -32,9 +32,10 @@ const ok = (c, m) => {
       // 1. terminal standard text
       const key = A36_TERM_STD[0].key;
       const items = (n) => Array.from({ length: n }, (_, i) => ({ name: 'T-' + i, category: 'vav', lacks: [key] }));
-      out.tsSomeT = _a36TerminalStandardText({ total: 20, read: 5, items: items(5) }); out.tsSome = out.tsSomeT.headline;
+      out.tsSomeT = _a36TerminalStandardText({ total: 20, read: 5, otherProgram: 15, items: items(5) }); out.tsSome = out.tsSomeT.headline;
+      out.tsNoPgmT = _a36TerminalStandardText({ total: 20, read: 5, otherProgram: 0, items: items(5) });
       out.tsAllT = _a36TerminalStandardText({ total: 5, read: 5, items: items(5) }); out.tsAll = out.tsAllT.headline;
-      out.tsOneT = _a36TerminalStandardText({ total: 4, read: 1, items: items(1) }); out.tsOne = out.tsOneT.headline;
+      out.tsOneT = _a36TerminalStandardText({ total: 4, read: 1, otherProgram: 3, items: items(1) }); out.tsOne = out.tsOneT.headline;
       // 4. exhaust fan config
       const fanPts = { Schedule: 'On', 'Exhaust Fan 1 Status': 'On', 'Exhaust Fan 2 Enable': 'On', 'Exhaust Fan 2 Amperage': '3', 'Exhaust Fan 1 Disabled, Status Is On': 'Off', 'Exhaust Fan 1 Runtime Hours Exceeded': 'Off' };
       out.efSecond = emExhaustFanConfig(fanPts, 'EF-2');
@@ -88,9 +89,11 @@ const ok = (c, m) => {
     });
 
     // 1
-    ok(/^The 5 terminal unit programs read have /.test(r.tsSome) && /The audit did not read the other 15 programs\./.test(r.tsSomeT.impact) && !/recommend/.test(r.tsSomeT.impact), 'terminal standard: 5 of 20 read -> headline says 5 read, Impact says 15 not read: ' + r.tsSome + ' // ' + r.tsSomeT.impact);
-    ok(/^The terminal unit programs have /.test(r.tsAll) && !/did not read/.test(r.tsAllT.impact), 'terminal standard: all read -> no not-read sentence: ' + r.tsAll);
-    ok(/^The terminal unit program read has /.test(r.tsOne) && /other 3 programs\./.test(r.tsOneT.impact) && !/recommend/.test(r.tsOneT.impact), 'terminal standard: 1 of 4 read -> singular: ' + r.tsOne);
+    // Matt 2026-12-09: never "read", "checked" or a sample word; a unit with no known sequence is never counted as lacking a feature.
+    ok(/^Of the 20 terminal units, five have no /.test(r.tsSome) && /The other 15 terminal units have different control programs\./.test(r.tsSomeT.impact) && !/read|checked|sampl|recommend/i.test(r.tsSome + ' ' + r.tsSomeT.impact), 'terminal standard: 5 of 20 known -> headline counts the 5, Impact says the other 15 have different programs: ' + r.tsSome + ' // ' + r.tsSomeT.impact);
+    ok(!/control program/.test(r.tsNoPgmT.impact), 'terminal standard: units without a point list of their own get no program sentence: ' + r.tsNoPgmT.impact);
+    ok(/^The terminal units have /.test(r.tsAll) && !/control program/.test(r.tsAllT.impact), 'terminal standard: all known -> no program sentence: ' + r.tsAll);
+    ok(/^Of the four terminal units, one has no /.test(r.tsOne) && /The other three terminal units have different control programs\./.test(r.tsOneT.impact) && !/recommend/.test(r.tsOneT.impact), 'terminal standard: 1 of 4 known -> singular, words for counts: ' + r.tsOne + ' // ' + r.tsOneT.impact);
     // 2
     ok(r.sched && r.sched.units === 1 && r.sched.total === 1 && r.sched.headline.indexOf('The scheduled heating and cooling unit runs around the clock.') === 0 && /EF-1 also runs around the clock\.$/.test(r.sched.headline) && r.sched.affected.join() === 'AHU-1,EF-1', 'schedules: the exhaust fan is not in the heating and cooling count (1 of 1) but has its own sentence and stays an affected unit: ' + JSON.stringify(r.sched));
     // 3

@@ -97,6 +97,10 @@ var AuditSequences = (function () {
     co2_range_none: { prop: 'noRange', ids: ['co2_ventilation_reset'], type: 'bool' }, // the ventilation range is the same at both ends
     low_limit_opens_heating_valve: { prop: 'opensHeatingValve', ids: ['low_limit_safety'], type: 'bool' }, // a heating or preheat valve position is set for the trip
     econ_high_limit_dry_bulb: { prop: 'highLimitDryBulb', ids: ['econ_dry_bulb'], type: 'bool' }, // "Disable economizer when outside air dry bulb is above" box
+    humidity_range_none: { prop: 'noRange', ids: ['humidity_reset_oa'], type: 'bool' }, // the humidity reset range is the same at both ends (Central AHU-2: 2% to 2%)
+    rh_start_limit: { prop: 'rhLimit', ids: ['high_humidity_mode'], type: 'number' }, // "Initiate When ... Relative Humidity Is Above N %" (percent RH)
+    humidifier_oa_limit: { prop: 'oaLimit', ids: ['humidifier_oa_lockout'], type: 'number' }, // "Enable Humidifier When the Outside Air Temperature Is Below N deg. F"
+    rotation_hold_note: { prop: 'holdNote', ids: ['pump_rotation'], type: 'bool' }, // a note in the program says one pump is held as the lead pump (Central hot water)
   };
   var FLAG_PROPS = Object.keys(FLAG_FIELDS).map(function (field) {
     return FLAG_FIELDS[field].prop;
@@ -131,6 +135,11 @@ var AuditSequences = (function () {
     rule('unocc_setback', '^the plant starts|plant starts', 'plant_unocc_start'),
     rule('unocc_setback', 'fixed', 'mode_fixed_setpoints'),
     rule('unocc_request_start', 'plant starts', 'plant_unocc_start'),
+    // Matt 2026-12-09 (Audit Report word-by-word check against the WebCTRL screens): a row says no more than its screen.
+    rule('terminal_min_airflow', 'damper position', null), // Cedar Roe: a minimum outdoor air damper position during cooling, not a minimum airflow by mode
+    rule('pump_staging', 'differential pressure', 'pump_staging_dp'), // Lenexa: the second pump stages on differential pressure AND pump speed
+    rule('cool_oa_lockout', 'additional stages', 'cool_oa_lockout_stages'), // Gardner: only the stages after the first lock out; the first has hot gas bypass
+    rule('econ_fixed_enthalpy', 'return air enthalpy', 'econ_enable_setpoints'), // Leawood: enable setpoints for outdoor air temperature, outdoor and return air enthalpy
   ];
 
   // A unit that has its own factory controller, which the building automation system only schedules, sends targets to and monitors
@@ -264,6 +273,11 @@ var AuditSequences = (function () {
     if (definition.type === 'text') {
       if (!value) throw new Error('empty text');
       return value;
+    }
+    if (definition.type === 'number') {
+      // a limit read from the screen (Matt 2026-12-09: print the RH start limit, not "high relative humidity")
+      if (!/^-?\d+(\.\d+)?$/.test(value)) throw new Error('value ' + value + ' is not a number');
+      return Number(value);
     }
     if (value.toLowerCase() === 'yes') return true;
     if (value.toLowerCase() === 'no') return false;

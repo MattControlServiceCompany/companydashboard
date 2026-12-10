@@ -75,7 +75,7 @@ ok(lits.every((s) => /variable-speed savings/.test(s)), '3. no report string say
   // 1: the findings state facts only (Matt 2026-11-17): no Solution line, so no install/program advice
   ok(!/part\('Solution'/.test(RE) && !/pointIsControllerOnly/.test(RE) && !/programming only, no device to install/.test(RE), '1. the findings print no Solution line');
   // 6: a sentence that holds for some terminals leads with the count
-  ok(/function some\(keys, noun\)/.test(RE) && /On ' \+ n \+ ' of the ' \+ total/.test(RE) && !/function part\(keys, noun\)/.test(RE), '6. a sentence about some of the units starts "On 1 of the 35 terminals, ..."');
+  ok(/function some\(keys, noun\)/.test(RE) && /On ' \+ _a36DetCountWord\(n\) \+ ' of the ' \+ _a36DetCountWord\(total\)/.test(RE) && !/function part\(keys, noun\)/.test(RE), '6. a sentence about some of the units starts "On one of the 35 terminals, ..." (words for one to nine, Matt 2026-12-09)');
   ok(/'The damper modulates to hold ' \+ holdText/.test(RE), '6. the partial damper sentence reads "the damper modulates", never "the damper of each terminal"');
   // 7: no line break inside an equipment tag or a time
   const nt = sandbox.n('<p>UH-1 &amp; ERV-2 run 7:00 AM-7:00 PM</p>');

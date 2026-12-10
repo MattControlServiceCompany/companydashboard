@@ -108,7 +108,8 @@ const ok = (c, m) => {
     ok(r.distinct.length === 4 && r.distinct.join(',') === 'Test Library|vav-1,Test Library|vav-2,Test Library|vav-3,Test Library|vav-7', 'distinct units through _a36AuditAffectedUnits (the opportunity listed twice counts each unit once): ' + JSON.stringify(r.distinct));
     ok(r.t && r.t.keys.join(',') === 'dat,lockout,standby,co2', 'features named in the table order: ' + (r.t && r.t.keys.join(',')));
     ok(
-      r.t && /^The programs of .+ have no discharge air temperature control with a 50°F floor, no heating lockout above 50°F outdoor air, no occupancy standby and no CO2 ventilation reset\.$/.test(r.t.headline) && !/standard terminal unit sequence includes/.test(r.t.headline),
+      // Matt 2026-12-09: each feature with the count of the units that lack it (the units lack different features), words for one to nine.
+      r.t && r.t.headline === 'Of the seven terminal units, four have no discharge air temperature control with a 50°F floor, three have no heating lockout above 50°F outdoor air, one has no occupancy standby and one has no CO2 ventilation reset.' && !/standard terminal unit sequence includes/.test(r.t.headline),
       'headline, as printed: ' + (r.t && r.t.headline)
     );
     ok(
@@ -120,12 +121,12 @@ const ok = (c, m) => {
       'Impact holds one expert sentence per feature, in table order'
     );
     ok(
-      r.t && !/The audit read/.test(r.t.impact) && /reset[^.]*\.(?: The audit did not read the other \d+ programs?\.)?$/.test(r.t.impact) && !/recommend/i.test(r.t.impact),
+      r.t && !/\bread\b|checked|sampl/i.test(r.t.impact) && /reset[^.]*\.(?: The other .+ control programs?\.)?$/.test(r.t.impact) && !/recommend/i.test(r.t.impact),
       'Impact ends with the extent of the reading, no recommendation (JOCO fix B1, 2026-12-09): ' + (r.t && r.t.impact.slice(-260))
     );
     ok(r.t && r.t.key === 'terminalStandard' && r.t.effect === 'Terminal unit control' && r.t.category === 'vav' && r.t.groupLabel === 'Zone terminal units', 'key, effect, equipment type and group of the opportunity'); // (Matt 2026-11-22 3f54bb50) Effect is a short phrase
     ok(
-      r.para.indexOf('The terminal unit programs at Test Library fall short of the Control Service Company standard terminal unit sequence. The library has 7 terminal units. The programs the audit read have no discharge air temperature control with a 50°F floor, no heating lockout above 50°F outdoor air, no occupancy standby and no CO2 ventilation reset. These features protect a zone in heating from cold discharge air, save reheat energy in mild weather, save heating, cooling and fan energy in vacant zones and save ventilation energy in lightly used zones.') === 0,
+      r.para.indexOf('The terminal unit programs at Test Library fall short of the Control Service Company standard terminal unit sequence. The library has seven terminal units. Of these terminal units, four have no discharge air temperature control with a 50°F floor, three have no heating lockout above 50°F outdoor air, and one has no occupancy standby and no CO2 ventilation reset. These features protect a zone in heating from cold discharge air, save reheat energy in mild weather, save heating, cooling and fan energy in vacant zones and save ventilation energy in lightly used zones.') === 0,
       'Executive Summary paragraph: ' + r.para
     );
     ok(/save ventilation energy in lightly used zones\.$/.test(r.para) && !/opportunity is to|recommend/i.test(r.para), 'Executive paragraph ends with the facts: no "opportunity is to" and no recommendation (JOCO fix B1, 2026-12-09)');

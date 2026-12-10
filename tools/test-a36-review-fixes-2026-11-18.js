@@ -114,12 +114,12 @@ check(!/rptPageASHRAE36Scores|_a36ReadinessSummary/.test(code) && !/ASHRAE 36 Re
   const names = ['U1', 'U2', 'U3', 'U4', 'U5', 'U6', 'U7'];
   // U1, U2 lack the point (the opportunity). U3 and U4 have it. U5 has it but the sequence does not apply to it. U6 and U7 do not have it.
   sb._a36DetGroupFindings = () => ({ covered: { by: { co2: { names: ['U3', 'U4', 'U5'] } } } });
-  vm.runInContext(fnSrc('_a36DetJoin') + '\n' + fnSrc('_a36DetUnitCo2Exempt') + '\n' + fnSrc('_a36DetDcvNote'), sb); // (Matt 2026-11-25 6e4b6e04) the note joins its groups
+  vm.runInContext(fnSrc('_a36DetJoin') + '\n' + fnSrc('_a36DetCountWord') + '\n' + fnSrc('_a36DetUnitCo2Exempt') + '\n' + fnSrc('_a36DetDcvNote'), sb); // (Matt 2026-11-25 6e4b6e04) the note joins its groups
   const g = { units: names.map((n) => ({ name: n })) };
   const note = sb._a36DetDcvNote(g, 2, ['U1', 'U2']);
   // (Matt 2026-11-25 6e4b6e04) every unit of the group is in a named group: U6 and U7 are not checked for it
-  check(note === 'Of the other 5, 3 have a CO2 sensor point and 2 are not checked for it because occupancy-based ventilation does not apply to them.', '5. the note counts every unit with the CO2 point, also one the sequence does not apply to, and names the others: ' + note);
-  check(3 === 3 && /3 have/.test(note), '5. the 3 of the note are the 3 units of the covered points (the System Description prints "present on 3 of the 7")');
+  check(note === 'Of the other five, three have a CO2 sensor point and two are left out because occupancy-based ventilation does not apply to them.', '5. the note counts every unit with the CO2 point, also one the sequence does not apply to, and names the others: ' + note);
+  check(3 === 3 && /three have/.test(note), '5. the 3 of the note are the 3 units of the covered points (the System Description prints "present on 3 of the 7")');
   check(sb._a36DetDcvNote({ units: names.slice(0, 2).map((n) => ({ name: n })) }, 2, ['U1', 'U2']) === '', '5. no other units: no note');
 }
 

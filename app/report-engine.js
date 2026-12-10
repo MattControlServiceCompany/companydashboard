@@ -19347,20 +19347,32 @@ function _a36ExecTerminalStandardParagraph(d) {
   });
   var one = list.length === 1;
   var where = one && nTotal === 1 ? 'the ' + nn.one : _a36DetJoin(list.map(function (f) { return f.lib; }));
-  // Features missing at every library in one sentence; a feature missing at only some libraries in its own sentence that names them.
-  var atOf = function (f) {
-    return list.filter(function (x) { return x.stdKeys.indexOf(f.key) > -1; });
+  // Each feature with the count of the terminal units that lack it (the units whose sequence is known: own screen or the same program, never a sample
+  // word, Matt 2026-12-09). Units with a different control program and no known sequence are not in the counts, and the text says so.
+  var lackCount = function (f) {
+    return list.reduce(function (a, x) { return a + ((x.stdCounts && x.stdCounts[f.key]) || 0); }, 0);
   };
-  var allLack = feats.filter(function (f) { return atOf(f).length === list.length; });
-  var someLack = feats.filter(function (f) { return atOf(f).length < list.length; });
+  var unknown = list.reduce(function (a, x) { return a + (x.otherProgram || 0); }, 0);
+  var counted = feats.filter(function (f) { return lackCount(f) > 0; });
+  var clauseJoin = function (clauses) {
+    return clauses.length > 1 ? clauses.slice(0, -1).join(', ') + ', and ' + clauses[clauses.length - 1] : clauses.join('');
+  };
   return (
     'The terminal unit programs at ' + where + ' fall short of the Control Service Company standard terminal unit sequence. ' +
-    (boxes ? (one ? 'The ' + nn.one + ' has ' : 'These ' + nn.many + ' have ') + rptCount(boxes) + ' terminal unit' + (boxes === 1 ? '' : 's') + '. ' : '') +
-    (allLack.length ? 'The programs the audit read have ' + _a36DetJoin(allLack.map(function (f) { return 'no ' + f.noun; })) + '. ' : '') +
-    someLack.map(function (f) {
-      var at = atOf(f);
-      return _a36DetJoin(at.map(function (x) { return x.lib; })) + (allLack.length ? ' also ' : ' ') + (at.length === 1 ? 'has' : 'have') + ' no ' + f.noun + '. ';
-    }).join('') +
+    (boxes ? (one ? 'The ' + nn.one + ' has ' : 'These ' + nn.many + ' have ') + _a36DetCountWord(boxes) + ' terminal unit' + (boxes === 1 ? '' : 's') + '. ' : '') +
+    (counted.length
+      ? 'Of these terminal units, ' +
+        clauseJoin(
+          counted
+            .map(function (f) { return lackCount(f); })
+            .filter(function (c, i, all) { return all.indexOf(c) === i; }) // one clause per count: "168 have no A and no B, and 10 have no C"
+            .map(function (c) {
+              return _a36DetCountWord(c) + ' ' + (c === 1 ? 'has' : 'have') + ' ' + _a36DetJoin(counted.filter(function (f) { return lackCount(f) === c; }).map(function (f) { return 'no ' + f.noun; }));
+            })
+        ) +
+        '. '
+      : '') +
+    (unknown ? 'The counts do not include ' + _a36DetCountWord(unknown) + ' terminal unit' + (unknown === 1 ? '' : 's') + ' with a different control program. ' : '') +
     'These features ' + _a36DetJoin(feats.map(function (f) { return f.gain; })) + '.'
   );
 }
@@ -22946,7 +22958,7 @@ function rptPageASHRAE36ProposalCover(n, d) {
   var findingsPara =
     'The buildings now meet <strong>' +
     p.composite +
-    '%</strong> of what ASHRAE 36 asks for. This is the readiness score. We checked <strong>' +
+    '%</strong> of what ASHRAE 36 asks for. This is the readiness score. The audit covers <strong>' +
     rptCount(p.totalEquip) +
     (p.totalEquip === 1 ? ' piece' : ' pieces') +
     ' of heating and cooling equipment</strong>. To meet the standard, the buildings need <strong>' +
@@ -26609,14 +26621,14 @@ function _a36DetDcvNote(g, units, affected) {
     }).length
   );
   var verb = function (n, one, many) {
-    return rptCount(n) + ' ' + (n === 1 ? one : many);
+    return _a36DetCountWord(n) + ' ' + (n === 1 ? one : many);
   };
   // Matt 2026-11-25 6e4b6e04: every unit of the group is in a named group. The other units are the ones with a CO2 sensor point and the ones the
   // check leaves out (a unit with no heating or cooling setpoint, which the system only monitors, or a unit that the equipment record marks as one
-  // that occupancy-based ventilation does not apply to): "Of the other 34, 20 have a CO2 sensor point and 14 are not checked for it."
+  // that occupancy-based ventilation does not apply to): "Of the other 34, 20 have a CO2 sensor point and 14 are left out because occupancy-based ventilation does not apply to them."
   var others = rest - withIt;
   if (!withIt && !others) return '';
-  if (!others) return withIt === rest ? 'The other ' + verb(rest, 'has', 'have') + ' a CO2 sensor point.' : 'Of the other ' + rptCount(rest) + ', ' + verb(withIt, 'has', 'have') + ' a CO2 sensor point.';
+  if (!others) return withIt === rest ? 'The other ' + verb(rest, 'has', 'have') + ' a CO2 sensor point.' : 'Of the other ' + _a36DetCountWord(rest) + ', ' + verb(withIt, 'has', 'have') + ' a CO2 sensor point.';
   // The units that serve a room type the audit exempts from a CO2 sensor (_a36DetUnitCo2Exempt: restroom, corridor, storage ...) are named first.
   var restUnits = g.units.filter(function (u) {
     var nm = u.name || 'Unknown';
@@ -26629,12 +26641,12 @@ function _a36DetDcvNote(g, units, affected) {
   mon = Math.min(mon, others - ex);
   var na = others - mon - ex;
   var why = [];
-  if (ex) why.push(ex === 1 ? '1 serves a room whose type needs no CO2 sensor' : rptCount(ex) + ' serve rooms whose type needs no CO2 sensor');
-  if (na) why.push(verb(na, 'is', 'are') + ' not checked for it because occupancy-based ventilation does not apply to ' + (na === 1 ? 'it' : 'them'));
+  if (ex) why.push(ex === 1 ? 'one serves a room whose type needs no CO2 sensor' : _a36DetCountWord(ex) + ' serve rooms whose type needs no CO2 sensor');
+  if (na) why.push(verb(na, 'is', 'are') + ' left out because occupancy-based ventilation does not apply to ' + (na === 1 ? 'it' : 'them'));
   if (mon) why.push(verb(mon, 'has', 'have') + ' no zone heating or cooling setpoint in the building automation system');
-  if (!withIt && why.length === 1) return rest === 1 ? 'The other unit ' + why[0].replace(/^\S+ /, '') + '.' : 'The other ' + rptCount(rest) + ' ' + why[0].replace(/^\S+ /, '') + '.';
-  if (!withIt) return 'Of the other ' + rptCount(rest) + ', ' + _a36DetJoin(why) + '.';
-  return 'Of the other ' + rptCount(rest) + ', ' + verb(withIt, 'has', 'have') + ' a CO2 sensor point and ' + _a36DetJoin(why) + '.';
+  if (!withIt && why.length === 1) return rest === 1 ? 'The other unit ' + why[0].replace(/^\S+ /, '') + '.' : 'The other ' + _a36DetCountWord(rest) + ' ' + why[0].replace(/^\S+ /, '') + '.';
+  if (!withIt) return 'Of the other ' + _a36DetCountWord(rest) + ', ' + _a36DetJoin(why) + '.';
+  return 'Of the other ' + _a36DetCountWord(rest) + ', ' + verb(withIt, 'has', 'have') + ' a CO2 sensor point and ' + _a36DetJoin(why) + '.';
 }
 function _a36DetDcvBase(g) {
   // A unit that serves an exempt space type (_a36DetUnitCo2Exempt) is not a unit that lacks the sensor, so it is not in the base; the sentence counts
@@ -26644,12 +26656,12 @@ function _a36DetDcvBase(g) {
 }
 
 function _a36DetUnits(n) {
-  return n + (n === 1 ? ' unit' : ' units');
+  return _a36DetCountWord(n) + (n === 1 ? ' unit' : ' units'); // words for one to nine, digits for 10 and up (Matt 2026-12-09)
 }
 
 // "<n> of <total> units" for a count inside a group.
 function _a36DetOf(n, total) {
-  return n + ' of ' + _a36DetUnits(total);
+  return _a36DetCountWord(n) + ' of ' + _a36DetUnits(total);
 }
 
 // Equipment Matrix rows of the project by row id (the audit data carries ids, not rows).
@@ -26824,6 +26836,7 @@ function _a36DetJoinMidnightBlocks(blocks) {
 function _a36DetSchedules(g, rowsById) {
   var keys = [];
   var count = {};
+  var names = {}; // schedule text -> the units that have it (Matt 2026-12-09: "on 2 units" left the reader to guess which units)
   g.units.forEach(function (eq) {
     var row = rowsById[eq.id];
     if (!row || !row.existingSchedule || typeof emZoneScheduleDisplay !== 'function') return;
@@ -26840,12 +26853,13 @@ function _a36DetSchedules(g, rowsById) {
       keys.push(t);
     }
     count[t]++;
+    (names[t] = names[t] || []).push(_a36DetEquipName(eq && eq.name, g.libName || ''));
   });
   if (!keys.length) return '';
   if (keys.length === 1 && count[keys[0]] === g.units.length) return keys[0];
   return _a36DetJoin(
     keys.map(function (k) {
-      return k + ' on ' + _a36DetUnits(count[k]);
+      return k + ' on ' + _a36DetJoin(names[k]);
     }),
   );
 }
@@ -28760,7 +28774,9 @@ function _a36DetModel(d, rowsById, picMap, loaded) {
         affected: tsu.items.map(function (it) { return it.name; }),
         affectedCategories: tsu.items.map(function (it) { return it.category; }),
         stdKeys: tst.feats.map(function (f) { return f.key; }),
+        stdCounts: tst.counts,
         read: tsu.read,
+        otherProgram: tsu.otherProgram,
         libTerminals: tsu.total,
         missing: [],
         missingText: [],
@@ -29549,13 +29565,17 @@ var A36_TERM_STD = [
 // category, lacks: [feature keys] }] }. A unit with no row is unread: unknown, never a gap. groups: the equipment groups of the library (_a36DetGroups).
 function _a36TerminalStandardUnits(b, groups, rowsById, projId) {
   var lib = _a36DisplayName(b);
-  var out = { total: 0, read: 0, items: [] };
+  var out = { total: 0, read: 0, otherProgram: 0, items: [] };
   (groups || []).forEach(function (g) {
     if (!A36_DET_TERMINALS[g.category]) return;
-    g.units.forEach(function (eq) {
+    var knownRowsByUnit = _a36DetKnownSequenceRows(g.units, rowsById, lib, projId); // own screen, or the same program (one rule with the sequence text)
+    g.units.forEach(function (eq, unitIndex) {
       out.total++;
-      var rows = _a36DetSequenceIds(eq && eq.name, lib, projId);
-      if (!rows.length) return;
+      var rows = knownRowsByUnit[unitIndex];
+      if (!rows.length) {
+        if (_a36DetPointSignature(rowsById[eq.id])) out.otherProgram++; // its own point list, different from every unit with a known sequence
+        return;
+      }
       out.read++;
       var row = rowsById[eq.id];
       var pts = row ? row.pointsRaw || row.points : null;
@@ -29586,20 +29606,35 @@ function _a36TerminalStandardText(ts) {
   var feats = A36_TERM_STD.filter(function (f) { return n[f.key]; });
   var a = ts.items.length;
   var rest = ts.total - ts.read;
-  // Every program the audit read lacks the feature: the sentence says how many programs were read, never "the terminal unit programs" of the whole
-  // library when others were not read (rest > 0); the sentence after the standard says the others were not read.
-  var readNoun = ts.read === 1 ? 'terminal unit program' : 'terminal unit programs';
-  var who =
-    a >= ts.read
-      ? rest > 0
-        ? 'The ' + (ts.read === 1 ? '' : ts.read + ' ') + readNoun + ' read ' + (ts.read === 1 ? 'has' : 'have')
-        : 'The ' + readNoun + ' ' + (ts.read === 1 ? 'has' : 'have')
-      : 'The programs of ' + _a36DetJoin(ts.items.map(function (it) { return it.name; })) + ' have';
-  var headline =
-    who + ' ' + _a36DetJoin(feats.map(function (f) { return 'no ' + f.noun; })) + '.';
+  var other = Math.min(ts.otherProgram || 0, rest); // only units with their own, different point list get the program sentence
+  // ts.read = the units whose sequence is known (own screen or the same program, _a36DetKnownSequenceRows). Never "read", "checked" or a sample word
+  // (Matt 2026-12-09). When every known unit lacks the features, the headline gives their count; units with a different control program and no known
+  // sequence are named as a count in the next sentence, never as units that lack the features.
+  var unitNoun = function (k) { return k === 1 ? 'terminal unit' : 'terminal units'; };
+  // The features every known unit lacks are named together; a feature only some known units lack follows with its own count ("and 10 of these").
+  // A count never starts the sentence ("Of the 103 terminal units, 70 have ..."). Units with no known sequence are never counted as lacking.
+  var cap = function (s) { return s.charAt(0).toUpperCase() + s.slice(1); };
+  var full = feats.filter(function (f) { return n[f.key] === ts.read; });
+  var part = feats.filter(function (f) { return n[f.key] < ts.read; });
+  var noList = function (list) { return _a36DetJoin(list.map(function (f) { return 'no ' + f.noun; })); };
+  var partList = function (lead) {
+    return _a36DetJoin(part.map(function (f) { return _a36DetCountWord(n[f.key]) + lead + (n[f.key] === 1 ? ' has' : ' have') + ' no ' + f.noun; }));
+  };
+  var headline;
+  if (full.length) {
+    headline =
+      (rest > 0
+        ? 'Of the ' + _a36DetCountWord(ts.total) + ' ' + unitNoun(ts.total) + ', ' + _a36DetCountWord(ts.read) + (ts.read === 1 ? ' has ' : ' have ')
+        : 'The ' + unitNoun(ts.read) + (ts.read === 1 ? ' has ' : ' have ')) +
+      noList(full) +
+      (part.length ? ', and ' + partList(' of these') : '') +
+      '.';
+  } else {
+    headline = 'Of the ' + _a36DetCountWord(ts.total) + ' ' + unitNoun(ts.total) + ', ' + partList('') + '.';
+  }
   var impact =
-    feats.map(function (f) { return f.why; }).join(' ') + ' ' +
-    (rest > 0 ? 'The audit did not read the other ' + rest + ' program' + (rest === 1 ? '' : 's') + '.' : '');
+    feats.map(function (f) { return f.why; }).join(' ') +
+    (other > 0 ? ' ' + cap(other === rest ? 'the other ' + (other === 1 ? '' : _a36DetCountWord(other) + ' ') + unitNoun(other) : (other === 1 ? 'one' : _a36DetCountWord(other)) + ' other ' + unitNoun(other)) + (other === 1 ? ' has a different control program.' : ' have different control programs.') : '');
   return { headline: headline, impact: impact, feats: feats, counts: n };
 }
 
@@ -29644,7 +29679,8 @@ var A36_DET_SEQ = {
   pump_freeze_run_trip: [{ c: 'plant', fn: 'sequence', on: 'The pumps run continuously when an air handler low temperature safety trips, for freeze protection.', off: 'The program has a sequence that runs the pumps when an air handler low temperature safety trips, but it is disabled.' }],
   boiler_staging: [{ c: 'hwp', fn: 'sequence', on: 'The boilers stage on and off to hold the hot water supply temperature setpoint, with time delays between stages.' }],
   boiler_lag_delay: [{ c: 'hwp', fn: 'sequence', on: 'The lag boiler can start only after a set delay from plant start.' }],
-  pump_staging: [{ c: 'plant', fn: 'sequence', on: 'An additional pump starts when the running pump stays at high speed for a set time, and stops when pump speed or differential pressure allows.' }],
+  pump_staging: [{ c: 'plant', fn: 'sequence', on: 'An additional pump starts when the running pump stays at high speed for a set time, and stops when the pump speed stays low for a set time.' }],
+  pump_staging_dp: [{ c: 'plant', fn: 'sequence', on: 'A second pump starts when the differential pressure stays below its setpoint while the pump speed is high, and stops when the differential pressure is above its setpoint while the pump speed is low, each for a set time.' }],
   plant_run_timers: [{ c: 'plant', fn: 'sequence', on: 'Start delays, stop delays and minimum on and off times apply to the plant equipment.' }],
   chiller_bypass_flow: [{ c: 'chwp', fn: 'sequence', on: 'The bypass valve holds a chilled water flow setpoint.' }],
   pump_low_limit_speed: [{ c: 'chwp', fn: 'sequence', on: 'In low limit mode, the chilled water pump runs at a fixed speed.' }],
@@ -29660,8 +29696,8 @@ var A36_DET_SEQ = {
   sp_fixed: [{ c: 'air', fn: 'air', on: 'The program has a manual override of the duct static pressure setpoint.' }],
   fan_speed_request_reset: [{ c: 'air', fn: 'air', on: 'The supply fan speed setpoint resets on zone requests for air.' }],
   min_airflow_by_mode: [{ c: 'air', fn: 'air', on: 'Minimum airflow depends on the operating mode: fan only, cooling or heating.' }],
-  building_pressure_control: [{ c: 'air', fn: 'air', on: 'The relief fan or exhaust fan of the air handling unit holds the building static pressure.' }],
-  return_fan_tracking: [{ c: 'air', fn: 'air', on: 'The return fan speed follows the supply fan speed with an offset.' }],
+  building_pressure_control: [{ c: 'air', fn: 'air', on: 'The unit holds the building static pressure at a setpoint.' }],
+  return_fan_tracking: [{ c: 'air', fn: 'air', on: 'The return fan speed follows the supply fan speed.' }],
   // air units: temperature of the supply air (a reset and its outdoor air limit are one sentence, see A36_DET_SEQ_MERGE)
   sat_request_reset: [{ c: 'air', fn: 'temp', on: 'The supply air setpoint resets on cooling requests.', own: 'The building automation system resets the supply air setpoint that it sends to the unit on cooling requests.' }],
   colddeck_request_reset: [{ c: 'air', fn: 'temp', on: 'The cold deck setpoint resets on cooling requests.' }],
@@ -29672,27 +29708,29 @@ var A36_DET_SEQ = {
   hotdeck_oa_limit: [{ c: 'air', fn: 'temp', on: 'The outdoor air temperature sets a high limit on the hot deck setpoint.' }],
   sat_fixed_override: [{ c: 'air', fn: 'temp', on: 'The program has a manual override of the supply air setpoint.', own: 'The program has a manual override of the supply air setpoint that the building automation system sends to the unit.', dual: 'The program has a manual override of the cold deck setpoint.' }],
   mode_fixed_setpoints: [{ c: 'air', fn: 'temp', on: 'Fixed supply air setpoints apply during warm-up and cool-down.', own: 'The building automation system sends the unit fixed supply air setpoints during warm-up and cool-down.' }],
-  high_humidity_mode: [{ c: 'air', fn: 'temp', on: 'High humidity mode starts on high relative humidity and runs only while mechanical cooling is enabled.' }],
+  high_humidity_mode: [{ c: 'air', fn: 'temp', on: 'Dehumidification mode starts when the relative humidity is above its start limit, and only while mechanical cooling is enabled.' }],
   dewpoint_fixed_sp: [{ c: 'air', fn: 'temp', on: 'The unit dehumidifies to a fixed dew point setpoint.' }],
   changeover_setpoints: [{ c: 'air', fn: 'temp', on: 'Changeover setpoints select heating or cooling.' }],
-  humidifier_oa_lockout: [{ c: 'air', fn: 'temp', on: 'The humidifier has an outdoor air temperature limit that enables it only when the outdoor air temperature is below the enable setpoint.' }],
+  humidifier_oa_lockout: [{ c: 'air', fn: 'temp', on: 'The humidifier is enabled only when the outdoor air temperature is below its enable limit.' }],
   humidity_reset_oa: [{ c: 'air', fn: 'temp', on: 'The humidifier setpoint resets on outdoor air temperature.' }],
   // air units: outdoor air, economizer, ventilation, lockouts
   econ_disabled: [{ c: 'air', fn: 'oa', on: 'The economizer sequence is not enabled in the program.', all: 'The economizer of each unit is present but disabled.' }],
   econ_methods: [], // placeholder: the sentences of the control method of the economizer (econ_dry_bulb, econ_enthalpy, econ_diff_enthalpy) are one text, see seqEconSentences
+  econ_enable_setpoints: [{ c: 'air', fn: 'oa', on: 'The economizer has enable setpoints for outdoor air temperature, outdoor air enthalpy and return air enthalpy.' }],
   econ_integration: [{ c: 'air', fn: 'oa', on: 'The economizer is integrated with mechanical cooling.' }],
   econ_loop: [{ c: 'air', fn: 'oa', on: 'A control loop positions the economizer dampers.' }],
   co2_ventilation_reset: [{ c: 'air', fn: 'oa', on: 'The minimum outdoor air resets on carbon dioxide (CO2) level.' }],
   co2_fan_speed: [{ c: 'air', fn: 'oa', on: 'Supply fan speed rises with carbon dioxide (CO2) level.' }],
   min_oa_scheduled: [{ c: 'air', fn: 'oa', on: '' }], // obvious (every unit holds minimum outdoor air when occupied): no sentence
   ventilation_oa_disable: [{ c: 'air', fn: 'oa', on: 'The unit has low and high outdoor air temperature limits that turn off ventilation when the outdoor air temperature is outside the limits.' }],
+  cool_oa_lockout_stages: [{ c: 'air', fn: 'oa', on: 'The cooling stages after the first stage have a low outdoor air temperature lockout that keeps them off when the outdoor air temperature is below the lockout setpoint. The first stage has hot gas bypass for operation at low outdoor air temperature.' }],
   cool_oa_lockout: [{ c: 'air', fn: 'oa', on: 'Mechanical cooling has a low outdoor air temperature lockout that keeps it off when the outdoor air temperature is below the lockout setpoint.', off: 'The program has a mechanical cooling lockout on low outdoor air temperature, but it is disabled.' }],
   heat_oa_lockout: [
     { c: 'air', fn: 'oa', on: 'Heating has a high outdoor air temperature lockout that keeps it off when the outdoor air temperature is above the lockout setpoint.', off: 'The program has a heating lockout on high outdoor air temperature, but it is disabled.' },
     { c: 'heater', fn: 'start', on: 'Heating has a high outdoor air temperature lockout that keeps it off when the outdoor air temperature is above the lockout setpoint.', off: 'The program has a heating lockout on high outdoor air temperature, but it is disabled.' },
   ],
   erv_run_control: [{ c: 'air', fn: 'oa', on: 'The energy recovery ventilator runs in automatic mode with a minimum exhaust fan speed.' }],
-  erv_bypass_oa: [{ c: 'air', fn: 'oa', on: 'The energy recovery ventilator turns off its supply fan and turns on its bypass fan within a set outdoor air temperature range.' }],
+  erv_bypass_oa: [{ c: 'air', fn: 'oa', on: 'The energy recovery ventilator turns off its supply fan and turns on its bypass fan on outdoor air temperature limits.' }],
   erv_oa_cfm_control: [{ c: 'air', fn: 'oa', on: 'The energy recovery ventilator supply fan speed holds an outdoor airflow setpoint.' }],
   // air units and fan coil units: protection
   low_limit_safety: [
@@ -29710,7 +29748,7 @@ var A36_DET_SEQ = {
   optimal_start: [{ c: 'term fcu heater', fn: 'zone', on: 'The building automation system learns the heating and cooling rate of the zone and starts the equipment early to reach setpoint at occupancy.' }],
   unit_heater_enable: [{ c: 'heater', fn: 'start', on: 'The heater turns on when the zone heating demand exceeds a limit.' }],
   unit_heater_fan: [{ c: 'heater', fn: 'start', on: 'The heater fan runs when heating demand exceeds a limit, with a switching margin.' }],
-  exhaust_occupancy_run: [{ c: 'ef', fn: 'ef', on: 'The exhaust fan runs on the occupancy status of its area.', all: 'Each exhaust fan runs on the occupancy status of its area.' }],
+  exhaust_occupancy_run: [{ c: 'ef', fn: 'ef', on: 'The exhaust fan starts and stops on the occupied schedule.', all: 'Each exhaust fan starts and stops on the occupied schedule.' }],
 };
 
 // Sentences for several ids at once: when every id of an entry is enabled on the same number of units, the one text replaces the sentences of
@@ -30087,7 +30125,7 @@ function _a36DetControlSentences(g, f, params, proof) {
   // "On 21 of the 23 terminals, " in front of a sentence when its points are not on every unit of the group; '' when every unit has them.
   function some(keys, noun) {
     var n = Math.min.apply(null, keys.map(cnt));
-    return n > 0 && n < total ? 'On ' + n + ' of the ' + total + ' ' + noun + 's, ' : '';
+    return n > 0 && n < total ? 'On ' + _a36DetCountWord(n) + ' of the ' + _a36DetCountWord(total) + ' ' + noun + 's, ' : '';
   }
   function lead(keys, noun, s) {
     var l = some(keys, noun);
@@ -30096,8 +30134,14 @@ function _a36DetControlSentences(g, f, params, proof) {
   function val(k) {
     return params[k] || null;
   }
+  var seqNotePending = ''; // the note of the units with a different control program (seqShareText): printed before the next sentence, in its paragraph
   function add(s, fn) {
-    if (s) out.push({ fn: fn || '', text: s.replace(/\.\.$/, '.') });
+    if (!s) return;
+    if (seqNotePending) {
+      out.push({ fn: fn || '', text: seqNotePending });
+      seqNotePending = '';
+    }
+    out.push({ fn: fn || '', text: s.replace(/\.\.$/, '.') });
   }
   var BAS = 'The building automation system ';
   function subject(list) {
@@ -30123,16 +30167,34 @@ function _a36DetControlSentences(g, f, params, proof) {
   function seqCount(id, state) {
     return seqIds[id] ? seqIds[id][state] || 0 : 0;
   }
-  // The share a sequence sentence states. The sequence rows come from the control program pages that were read (a screenshot of each unit): when every unit of the
-  // group was read, the share is "n of the total"; when only some were read (a sample), the share is of the units that were read, said so ("On 3 of the 8
-  // checked terminal units, ..."), and it is never set beside the full count of the group. '' when every unit of the group has the sequence.
+  // The share a sequence sentence states. readUnits = the units whose sequence rows are known: from their own program screen, or from a unit with the same
+  // program (the same raw point list, _a36DetDescriptionParas). When every unit is known, the share is "n of the total". When some units have a different
+  // program with no known sequence, one note sentence (before the first sequence sentence) says the sequence is for readUnits of the total and that the
+  // other units have different control programs; the shares after it are of these readUnits ("On 20 of these 69 terminal units, ..."). Matt 2026-12-09:
+  // never "checked", "read" or a sample word (the Audit Report is the check of every unit), and never a claim about a unit whose sequence is not known.
+  // Counts use _a36DetCountWord (words for one to nine, digits for 10 and up).
   var readUnits = proof.readUnits != null ? proof.readUnits : total;
+  var seqNoteDone = false;
   function seqShareLead(n) {
-    if (readUnits >= total) return n < total ? 'On ' + n + ' of the ' + total + ' ' + seqNoun + 's, ' : '';
-    if (n >= readUnits) return readUnits === 1 ? 'On the checked ' + seqNoun + ', ' : readUnits === 2 ? 'On both checked ' + seqNoun + 's, ' : 'On all ' + readUnits + ' checked ' + seqNoun + 's, ';
-    return 'On ' + n + ' of the ' + readUnits + ' checked ' + seqNoun + 's, ';
+    if (readUnits >= total) return n < total ? 'On ' + _a36DetCountWord(n) + ' of the ' + _a36DetCountWord(total) + ' ' + seqNoun + 's, ' : '';
+    if (n >= readUnits) return '';
+    return 'On ' + _a36DetCountWord(n) + ' of these ' + _a36DetCountWord(readUnits) + ' ' + seqNoun + 's, ';
   }
   function seqShareText(n, text) {
+    if (readUnits < total && readUnits > 0 && !seqNoteDone) {
+      seqNoteDone = true;
+      // "The other N have different control programs" only for units with their own point list that differs from every known unit (proof.otherProgram);
+      // a unit with no program of its own in the point export (a heater inside a zone program) gets no program claim.
+      var other = Math.min(proof.otherProgram || 0, total - readUnits);
+      var noun = function (k) { return seqNoun + (k === 1 ? '' : 's'); };
+      seqNotePending =
+        'The sequence below is for ' + _a36DetCountWord(readUnits) + ' of the ' + _a36DetCountWord(total) + ' ' + noun(total) + '.' +
+        (other === total - readUnits
+          ? (other === 1 ? ' The other ' + noun(1) + ' has a different control program.' : ' The other ' + _a36DetCountWord(other) + ' ' + noun(other) + ' have different control programs.')
+          : other > 0
+            ? ' ' + (other === 1 ? 'One other ' + noun(1) + ' has a different control program.' : _a36DetCountWord(other).replace(/^./, function (c) { return c.toUpperCase(); }) + ' other ' + noun(other) + ' have different control programs.')
+            : '');
+    }
     var shareLead = seqShareLead(n);
     return shareLead ? shareLead + text.charAt(0).toLowerCase() + text.slice(1) : text;
   }
@@ -30263,6 +30325,42 @@ function _a36DetControlSentences(g, f, params, proof) {
       if (!flat) return [{ n: n, text: text }];
       var flatText = 'The minimum outdoor air reset on carbon dioxide (CO2) level is set with no range, so the minimum outdoor air does not change.';
       return [{ n: n - flat, text: text }, { n: flat, text: flatText }].filter(function (x) { return x.n > 0; });
+    }
+    // A limit read from each screen (flag CSV number fields): the units grouped by value, "above 54% relative humidity" (Matt 2026-12-09).
+    var byLimit = function (prop, pattern, fmt) {
+      var groups = {};
+      var withValue = 0;
+      (c && c.units ? c.units : []).forEach(function (u) {
+        if (typeof u[prop] !== 'number') return;
+        groups[u[prop]] = (groups[u[prop]] || 0) + 1;
+        withValue++;
+      });
+      if (!withValue) return [{ n: n, text: text }];
+      // Every unit has its own value and the values differ: ONE sentence that names each unit with its value ("above 65% on AHU-1 (large) and
+      // above 60% on AHU-2 (small)"), never two sentences with "On one of the two units" (Shawnee, Matt 2026-12-09 review).
+      if (withValue === n && Object.keys(groups).length > 1) {
+        var named = (c.units || []).filter(function (u) { return typeof u[prop] === 'number'; }).map(function (u) { return fmt(u[prop]) + ' on ' + u.unitName; });
+        return [{ n: n, text: text.replace(pattern, _a36DetJoin(named)) }];
+      }
+      var out = Object.keys(groups).map(Number).sort(function (a, b) { return a - b; }).map(function (val) {
+        return { n: groups[val], text: text.replace(pattern, fmt(val)) };
+      });
+      if (n - withValue > 0) out.push({ n: n - withValue, text: text });
+      return out;
+    };
+    if (id === 'high_humidity_mode') return byLimit('rhLimit', /above its start limit/, function (val) { return 'above ' + val + '%'; });
+    if (id === 'humidifier_oa_lockout') return byLimit('oaLimit', /below its enable limit/, function (val) { return 'below ' + val + '°F'; });
+    if (id === 'humidity_reset_oa') {
+      // Central AHU-2 (screen 2026-10-23 111335): the reset runs from 2% to 2%, so the setpoint does not change (flag humidity_range_none).
+      var flatHum = tally('noRange').yes;
+      if (!flatHum) return [{ n: n, text: text }];
+      return [{ n: n - flatHum, text: text }, { n: flatHum, text: 'The humidifier setpoint reset on outdoor air temperature has the same humidity setpoint at both ends of its range, so the humidifier setpoint does not change.' }].filter(function (x) { return x.n > 0; });
+    }
+    if (id === 'pump_rotation') {
+      // Central hot water (screen 2026-10-23 111549): the Notes box says a permanent hold keeps one pump as the lead pump (flag rotation_hold_note).
+      var hold = tally('holdNote').yes;
+      if (!hold) return [{ n: n, text: text }];
+      return [{ n: n - hold, text: text }, { n: hold, text: 'The lead pump rotation is set on a schedule, but a note in the program says a permanent hold keeps one pump as the lead pump.' }].filter(function (x) { return x.n > 0; });
     }
     if (id === 'low_limit_safety' && /heating valve/.test(text)) {
       // "opens the heating valve" only for a unit whose screen sets a heating or preheat valve position for the trip (opensHeatingValve yes)
@@ -30538,7 +30636,8 @@ function _a36DetControlSentences(g, f, params, proof) {
         return c.pumpSpeed[r] === 'variable' || c.pumpSpeed[r] === 'drive';
       });
     });
-    if (c1 && c1.pumps.secondary > 0) add('The secondary pumps circulate ' + water + ' through the building piping, separate from the ' + equip + ' pumps.', 'pumping');
+    // Matt 2026-12-09 (Monticello has one secondary chilled water pump; no plant shows pump points of the chiller or boiler): the count of the points, no 'separate from'.
+    if (c1 && c1.pumps.secondary > 0) add(c1.pumps.secondary === 1 ? 'The secondary pump circulates ' + water + ' through the building piping.' : 'The secondary pumps circulate ' + water + ' through the building piping.', 'pumping');
     if (c1 && c1.variablePrimary) add('One set of variable speed pumps serves both the ' + equip + 's and the building (variable primary flow).', 'pumping');
     // a variable frequency drive is explained once in a chapter (the first group that uses the word and has the sentence)
     if (variable && !vfd.done) {
@@ -30642,7 +30741,7 @@ function _a36DetControlSentences(g, f, params, proof) {
       if (airCfg && airCfg.units.every(function (c) { return c.gasHeat; })) ownRuns.push('the gas heat');
       ownRuns.push('the fans');
       var plural = total > 1;
-      var ownLead = ownAll ? (plural ? 'Each unit has' : 'The unit has') : seqShareLead(ownN) + 'the unit has';
+      var ownLead = ownAll ? (plural ? 'Each unit has' : 'The unit has') : seqShareText(ownN, 'The unit has');
       add(ownLead + ' its own factory controller, which runs ' + _a36DetJoin(ownRuns) + '.', 'config');
       add('The building automation system communicates with ' + (plural && ownAll ? 'the controller of each unit' : 'that controller') + ' over a network connection. It schedules ' + (plural && ownAll ? 'each unit' : 'the unit') + ', sends it setpoints and monitors its operation.', 'config');
     }
@@ -30787,7 +30886,8 @@ function _a36DetControlSentences(g, f, params, proof) {
     var onSched = has('schedule');
     var preds = {
       sched: ecfg.map(function (c) { return onSched && seqCount('exhaust_occupancy_run', 'on') < total ? 'starts and stops' + onSchedule : ''; }),
-      interlock: ecfg.map(function (c) { return c.interlock ? 'is interlocked with associated equipment, and the building automation system reads whether that equipment is running' : ''; }),
+      // Matt 2026-12-09: the point shows only that the program reads the associated equipment; how the program uses it is not on a read screen, so no 'interlocked'.
+      interlock: ecfg.map(function (c) { return c.interlock ? 'has a point that reads whether its associated equipment is running' : ''; }),
       report: ecfg.map(function (c) { return c.status && c.current ? 'reports its run status and electrical current' : c.status ? 'reports its run status' : c.current ? 'reports its electrical current' : ''; }),
       fail: ecfg.map(function (c) { return c.failureAlarm ? 'generates an alarm when it is enabled but not running, or running while disabled' : ''; }),
       runtime: ecfg.map(function (c) { return c.runtimeAlarm ? 'generates an alarm when its run time exceeds a limit' : ''; }),
@@ -30915,16 +31015,17 @@ function _a36DetFigureSentence(figureNum, unit, page) {
 // Sentences in a row that start with the same share of the units ("On 8 of the 17 units, ...") are one sentence, the parts joined by semicolons,
 // and a share of one unit whose sentence repeats the unit noun reads "One of the 3 exhaust fans runs ..." (Audit Report review, 2026-11-17).
 function _a36DetMergeShareSentences(body) {
-  var SHARE = /^On (\d+|[a-z]+) of the (\d+|[a-z]+) ([a-z][a-z -]*?)s, (.*)\.$/;
+  var SHARE = /^On (\d+|[a-z]+) of (the|these) (\d+|[a-z]+) ([a-z][a-z -]*?)s, (.*)\.$/;
   var out = [];
   body.forEach(function (s) {
     var m = SHARE.exec(s.text);
     var last = out[out.length - 1];
-    if (m && last && last.share && last.fn === s.fn && last.share.key === m[1] + '|' + m[2] + '|' + m[3] && last.share.parts.length < 3) {
-      last.share.parts.push(m[4]);
+    var key = m ? m[1] + '|' + m[2] + '|' + m[3] + '|' + m[4] : '';
+    if (m && last && last.share && last.fn === s.fn && last.share.key === key && last.share.parts.length < 3) {
+      last.share.parts.push(m[5]);
       return;
     }
-    out.push(m ? { fn: s.fn, share: { key: m[1] + '|' + m[2] + '|' + m[3], n: m[1], total: m[2], noun: m[3], parts: [m[4]] } } : s);
+    out.push(m ? { fn: s.fn, share: { key: key, n: m[1], of: m[2], total: m[3], noun: m[4], parts: [m[5]] } } : s);
   });
   return out.map(function (s) {
     if (!s.share) return s;
@@ -30932,9 +31033,67 @@ function _a36DetMergeShareSentences(body) {
     var parts = sh.parts;
     var joined = parts.length === 1 ? parts[0] : parts.slice(0, -1).join('; ') + '; and ' + parts[parts.length - 1];
     // Only when a verb follows the noun ("the heater runs"); "the heater fan runs" keeps its subject (was: "One of the 2 heaters fan runs").
-    var own = new RegExp('^the ' + sh.noun.replace(/^checked /, '') + ' (?=[a-z]+s\\b)');
-    if ((sh.n === '1' || sh.n === 'one') && own.test(joined)) return { fn: s.fn, text: 'One of the ' + sh.total + ' ' + sh.noun + 's ' + joined.replace(own, '') + '.' };
-    return { fn: s.fn, text: 'On ' + sh.n + ' of the ' + sh.total + ' ' + sh.noun + 's, ' + joined + '.' };
+    var own = new RegExp('^the ' + sh.noun + ' (?=[a-z]+s\\b)');
+    if ((sh.n === '1' || sh.n === 'one') && own.test(joined)) return { fn: s.fn, text: 'One of ' + sh.of + ' ' + sh.total + ' ' + sh.noun + 's ' + joined.replace(own, '') + '.' };
+    return { fn: s.fn, text: 'On ' + sh.n + ' of ' + sh.of + ' ' + sh.total + ' ' + sh.noun + 's, ' + joined + '.' };
+  });
+}
+// The raw point names of a unit, sorted and joined: two units with the same signature run the same control program (Matt 2026-12-09). '' when the row has no points.
+function _a36DetPointSignature(row) {
+  var raw = row && row.pointsRaw;
+  if (!raw) return '';
+  var names = Array.isArray(raw) ? raw.map(function (pair) { return String(pair[0]); }) : Object.keys(raw);
+  return names.length ? names.map(function (n) { return n.trim().toLowerCase(); }).sort().join('|') : '';
+}
+// A sequence row of a same-program unit without the values read on that unit's screen (row.value, reset limits, number flags).
+function _a36DetSequenceRowNoValues(r) {
+  var flags = {};
+  Object.keys(r.flags || {}).forEach(function (key) {
+    if (typeof r.flags[key] !== 'number') flags[key] = r.flags[key];
+  });
+  return { id: r.id, status: r.status, value: undefined, reset: undefined, active: r.active, flags: flags };
+}
+// The sequence rows of each unit of a list (the ONE rule of the same-program carry-over, used by the sequence sentences and the terminal standard text).
+// Same program, same sequence (Matt 2026-12-09): units with an identical raw point list (_a36DetPointSignature) run the same control program. A row is a
+// sequence id read on a program screen; a unit without that row was not shown with that section (a collapsed section on the screenshot is "not on
+// screen", never proof the unit lacks it: 2026-12-09 optimal start check, Merriam VRF, Edgerton Main West, Springhill FU-2/FU-3, Central AHU-2).
+// So for each sequence id of a program: when every unit of the program that has the row agrees (the same status and the same yes/no flags), every unit
+// of the program has it; a unit keeps its own row (with its own values). When they disagree, the id is a setting of each unit: only own rows count.
+// Values read on a screen (row.value, reset limits, number flags) are settings of that unit and never carry (_a36DetSequenceRowNoValues).
+// Returns [rows] in the order of the units ([] = no unit of its program has a known sequence).
+function _a36DetKnownSequenceRows(units, rowsById, libName, projId) {
+  var own = units.map(function (eq) {
+    return _a36DetSequenceIds(eq && eq.name, libName, projId);
+  });
+  var sigs = units.map(function (eq) {
+    return _a36DetPointSignature(rowsById[eq.id]);
+  });
+  var rowKey = function (r) {
+    var flags = r.flags || {};
+    return r.status + '|' + Object.keys(flags).sort().filter(function (k) { return typeof flags[k] !== 'number'; }).map(function (k) { return k + '=' + flags[k]; }).join(',');
+  };
+  // signature -> id -> { key, row, conflict }: the agreed row of each id of each program
+  var program = {};
+  own.forEach(function (rows, unitIndex) {
+    var sig = sigs[unitIndex];
+    if (!sig) return;
+    var ids = (program[sig] = program[sig] || {});
+    rows.forEach(function (r) {
+      var k = rowKey(r);
+      if (!ids[r.id]) ids[r.id] = { key: k, row: r, conflict: false };
+      else if (ids[r.id].key !== k) ids[r.id].conflict = true;
+    });
+  });
+  return units.map(function (eq, unitIndex) {
+    var rows = own[unitIndex].slice();
+    var ids = sigs[unitIndex] ? program[sigs[unitIndex]] : null;
+    if (!ids) return rows;
+    Object.keys(ids).forEach(function (id) {
+      var agreed = ids[id];
+      if (agreed.conflict || rows.some(function (r) { return r.id === id; })) return;
+      rows.push(_a36DetSequenceRowNoValues(agreed.row));
+    });
+    return rows;
   });
 }
 function _a36DetDescriptionParas(g, ctx) {
@@ -30944,10 +31103,15 @@ function _a36DetDescriptionParas(g, ctx) {
   var seq = {};
   var readUnits = 0; // units of the group whose control program page was read (at least one sequence row): the sequence shares are of these
   var resets = {}; // family of A36_DET_RESET -> the reset limits of each unit that has an enabled row of the family (the rows of a unit merged)
-  g.units.forEach(function (eq) {
+  var otherProgram = 0; // units with no known sequence that have their own raw point list, different from every unit with a known sequence
+  var knownRowsByUnit = _a36DetKnownSequenceRows(g.units, ctx.rowsById, ctx.libName, ctx.projId);
+  g.units.forEach(function (eq, unitIndex) {
     var unitReset = {};
-    var unitRows = _a36DetSequenceIds(eq && eq.name, ctx.libName, ctx.projId);
+    var unitRows = knownRowsByUnit[unitIndex];
     if (unitRows.length) readUnits++;
+    else if (_a36DetPointSignature(ctx.rowsById[eq.id])) otherProgram++; // _a36DetKnownSequenceRows gives [] only when no unit of its program is known
+    if (unitRows.length) {
+    }
     var co2Basis = _a36DetUnitCo2Basis(eq);
     unitRows.forEach(function (r) {
       if (r.id === 'co2_ventilation_reset' && !co2Basis) return;
@@ -30972,7 +31136,7 @@ function _a36DetDescriptionParas(g, ctx) {
           else if (r.flags[key] === false) tally.no++;
           else if (typeof r.flags[key] === 'string') tally.texts.push(r.flags[key]);
         });
-        (c.units = c.units || []).push(r.flags || {});
+        (c.units = c.units || []).push(Object.assign({}, r.flags || {}, { unitName: _a36DetEquipName(eq && eq.name, ctx.libName) }));
       }
       else if (r.status === 'available_not_enabled') c.off++;
     });
@@ -31002,6 +31166,7 @@ function _a36DetDescriptionParas(g, ctx) {
     seq: seq,
     extraPresent: extraPresent,
     readUnits: readUnits,
+    otherProgram: otherProgram,
     reset: resets,
     vfd: vfd,
   });
@@ -31108,8 +31273,16 @@ function _a36DetLightingParas(lf, ctx) {
           ? ext === 1 ? 'The exterior unit has a photocell point.' : (ext === 2 ? 'Both' : 'All ' + cw(ext)) + ' exterior units have a photocell point.'
           : _a36DetUpperFirst(cw(ph)) + ' of the ' + cw(ext) + ' exterior units ' + (ph === 1 ? 'has' : 'have') + ' a photocell point.');
   }
-  var sch = _a36DetSchedules({ units: lf.units }, (ctx && ctx.rowsById) || {});
+  var rowsByIdL = (ctx && ctx.rowsById) || {};
+  var sch = _a36DetSchedules({ units: lf.units }, rowsByIdL);
   if (sch) second += ' The occupied times of the lighting schedule are ' + sch + '.';
+  // A unit whose imported WebCTRL schedule has no occupied period ("Unoccupied from 12:00 AM to 12:00 AM") is named, so every unit with a schedule
+  // is accounted for (Matt 2026-12-09: say what schedule the third unit has, from the schedule export only). A unit with no imported schedule: no claim.
+  var noOcc = lf.units.filter(function (eq) {
+    var row = rowsByIdL[eq.id];
+    return row && row.existingSchedule && typeof emZoneScheduleDisplay === 'function' && emZoneScheduleDisplay(row) === 'No occupied period in file';
+  }).map(function (eq) { return _a36DetEquipName(eq && eq.name, ''); });
+  if (noOcc.length) second += ' The schedule' + (noOcc.length === 1 ? ' of ' + noOcc[0] + ' has' : 's of ' + _a36DetJoin(noOcc) + ' have') + ' no occupied time.';
   return second ? [first, second.replace(/^\s+/, '')] : [first];
 }
 
