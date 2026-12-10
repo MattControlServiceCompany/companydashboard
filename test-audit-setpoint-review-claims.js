@@ -55,7 +55,7 @@ const d = {
 };
 try { ctx.rptPageASHRAE36SetpointReview(1, d); } catch (e) { console.log('threw', e.message); }
 assert(!/Not Scheduled|no setpoint programmed/i.test(seen), 'no absent-data claim');
-assert(/Has Data/.test(seen) && /1 zone match/.test(seen), 'data building listed, zone count excludes no-data zone');
+assert(/Has Data/.test(seen) && /The zone matches the standard defaults/.test(seen) && !/All 2 zones/.test(seen), 'data building listed, zone count excludes no-data zone (one zone: "The zone matches")');
 // The left-out note names the building (Matt, 2026-11-11: say which buildings are left out and why); it is never a table row.
 assert(!/<td[^>]*>(?:(?!<\/td>)[\s\S])*No Data/.test(seen), 'no-data building not listed as a row');
 assert(/No Data has zone terminal equipment, but the building automation data has no zone setpoints/.test(seen.replace(/<[^>]+>/g, '')), 'the left-out note names the no-data building and the reason');
@@ -64,6 +64,6 @@ const plain = seen.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ');
 assert(/Plant Only/.test(plain), 'the library with only a mechanical room is listed');
 assert(!/All 0 zones? match/.test(plain), 'no "All 0 zones match" sentence');
 assert(/No zones were judged against the standard defaults/.test(plain), 'a no-zone-judged row says so');
-assert(/The count leaves out one mechanical, electrical or network room, which has limits of its own\./.test(plain), 'the rooms left out are named');
+assert(/The count and the averages leave out one mechanical, electrical or network room, which has limits of its own\./.test(plain), 'the rooms left out are named');
 assert(/1 with no zones judged against the standard defaults/.test(plain), 'the total names the library with no zone judged');
 console.log('OK');
