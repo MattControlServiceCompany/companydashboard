@@ -146,7 +146,7 @@ const ok = (c, m) => {
       out.econDiff = ECON(['econ_diff_enthalpy']);
       seqTab = { 'Unit 1': [on('econ_dry_bulb')], 'Unit 2': [on('econ_dry_bulb')] };
       out.econSome = mk('ahu', 'Variable Air Volume Air Handling Unit', [AHSEQ(), AHSEQ(), AHSEQ()], ['sfEnable', 'sat']);
-      // a rooftop unit with its own factory controller (the building automation system schedules it and sends targets)
+      // a rooftop unit with its own unit controller (the building automation system schedules it and sends targets)
       const RTUPTS = names(['Supply Fan Enabled', 'Supply Air Temperature', 'Heating Valve Command', 'Outdoor Air Damper Command', 'Supply Fan VFD Speed']);
       seqTab = { 'Unit 1': [on('unit_own_controller'), on('sat_request_reset'), on('sat_oa_limit'), on('mode_fixed_setpoints'), on('econ_enthalpy')], 'Unit 2': [on('unit_own_controller'), on('sat_request_reset')] };
       out.tOwn = mk('rtu', 'Multi-Zone Rooftop Unit', [RTUPTS, RTUPTS], ['sfEnable', 'sat', 'htgValve', 'oaDampCmd', 'sfSpeedCmd']);
@@ -270,7 +270,7 @@ const ok = (c, m) => {
     ok(cnt(r.econDiff, /economizer (compares|uses)/g) === 1 && !/high limit/.test(r.econDiff), 'comparison only: one sentence, no high limit sentence: ' + r.econDiff);
     ok(/The economizer uses outdoor air for cooling only below an outdoor air temperature limit\./.test(r.econSome) && !/checked|On \w+ of/.test(r.econSome), 'an economizer method on 2 of 3 same-program units applies to all 3, no "checked": ' + r.econSome);
     // Matt 2026-12-09 #1 principle: point list, no inferred logic
-    ok(/Each unit has its own factory controller\./.test(r.tOwn) && !/which runs the fans|communicates with the controller|network connection|schedules each unit|sends it setpoints|monitors its operation/.test(r.tOwn) && /The unit has its own factory controller\./.test(r.tOwnOne), 'a unit with its own controller: the controller is listed, no inferred integration sentence: ' + r.tOwn);
+    ok(/Each unit has its own unit controller\./.test(r.tOwn) && !/which runs the fans|communicates with the controller|network connection|schedules each unit|sends it setpoints|monitors its operation/.test(r.tOwn) && /The unit has its own unit controller\./.test(r.tOwnOne), 'a unit with its own controller: the controller is listed, no inferred integration sentence: ' + r.tOwn);
     // Matt 2026-12-09 #1 principle: point list, no inferred logic
     ok(!/modulate|valve|damper|enables the supply fan|varies the supply fan/.test(r.tOwn + ' ' + r.tOwnOne) && /heating coil valve command point/.test(r.tNotOwn) && /outdoor air damper command point/.test(r.tNotOwn), 'a unit with its own controller prints no valve, damper or fan point list (the same unit without it lists them): ' + r.tOwn);
     // Unit 2 has the point list of Unit 1, so it takes the rows of Unit 1 (same program): the reset and its low limit are one sentence on both units.

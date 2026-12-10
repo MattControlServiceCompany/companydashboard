@@ -2508,6 +2508,8 @@ async function siteResetAllMeterTableSettings() {
    site-ui.js delegates to this array and should NOT maintain its own copy.
 */
 var RELEASE_NOTES = [
+  { v: 'v2026.12.10.429', date: '2026-12-10', title: 'Audit Report: score and controller wording',
+    items: [ { type: 'fixed', text: 'Audit Report: the readiness score text says the audit checks for each type of equipment, and a unit with its own controller reads "its own unit controller".' } ] },
   { v: 'v2026.12.10.428', date: '2026-12-10', title: 'Energy Savings tab opens faster',
     items: [ { type: 'fixed', text: 'Energy Savings tab: a large project opens in about half the time (the savings summary is made once, and the setpoint review reads each unit once).' } ] },
   { v: 'v2026.12.09.427', date: '2026-12-09', title: 'Audit Report: CO2 count wording',

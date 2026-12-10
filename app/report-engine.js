@@ -20213,7 +20213,7 @@ function rptPageASHRAE36Executive(n, d, detailedTitles, view) {
   var tableFootnote =
     '<div style="font-size:10px;color:var(--rpt-page-text);margin-top:-10px;margin-bottom:12px;line-height:1.5">' +
     '<strong>Score</strong> is Control Service Company’s own readiness measure. It counts the sensors and sequences ' +
-    'that ASHRAE 36 calls for. Sensor coverage is the sensors in place divided by the sensors required. Sequence readiness is the sequences ready divided by the sequences required. The overall score is the sensors and sequences in place divided by the sensors and sequences required. Schedules, setpoints and lighting controls are not part of the score. ' +
+    'that the audit checks for each type of equipment. Sensor coverage is the sensors in place divided by the sensors required. Sequence readiness is the sequences ready divided by the sequences required. The overall score is the sensors and sequences in place divided by the sensors and sequences required. Schedules, setpoints and lighting controls are not part of the score. ' +
     '<strong>Equipment</strong> counts the heating and cooling equipment of each library; the library pages also count its lighting control units. ' +
     // Matt 2026-12-07 (M-23): the portfolio scores are the totals of the counts in this table (a36PortfolioScores).
     (detailed ? '' : 'ASHRAE 36 itself defines no composite score or compliance threshold. Each portfolio score is worked out from the totals of the counts in this table. ') +
@@ -30868,7 +30868,7 @@ function _a36DetControlSentences(g, f, params, proof) {
       var plural = total > 1;
       var ownLead = ownAll ? (plural ? 'Each unit has' : 'The unit has') : seqShareText(ownN, 'The unit has');
       // What the factory controller runs and how the BAS talks to it is not on a read screen (Matt 2026-12-09, #1 principle).
-      add(ownLead + ' its own factory controller.', 'config');
+      add(ownLead + ' its own unit controller.', 'config');
     }
     // "The unit has supply fan speed command and duct static pressure points." (a list of point words)
     // The equipment names of the units that have the point of one word (the points the group has, f.covered; the setpoints, params.unitNames); null = not known.

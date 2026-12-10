@@ -162,9 +162,12 @@ const ok = (c, m) => {
       const hits = stripped.match(/\brecommend(?:s|ed|ing)?\b|The opportunity is to|Enable the disabled sequences/gi) || [];
       ok(hits.length === 0, 'B1 guard (' + label + '): no "recommend", "opportunity is to" or "Enable the disabled sequences" outside the sentence that names the Service Proposal: ' + hits.slice(0, 3).join(' | '));
       ok(!/Not an ASHRAE 36 item/.test(text), 'B2 guard (' + label + '): no "Not an ASHRAE 36 item" note');
+      // 2026-12-10: the readiness score text says what the audit checks, not what ASHRAE 36 calls for; no "factory" controller (the screen shows "Standalone Control Module").
       const calls = text.match(/ASHRAE 36 calls for/g) || [];
-      const inReadiness = (text.match(/own readiness measure\. It counts the sensors and sequences that ASHRAE 36 calls for/g) || []).length;
-      ok(calls.length === inReadiness, 'B2 guard (' + label + '): "ASHRAE 36 calls for" appears only in the ASHRAE 36 readiness text: ' + calls.length + ' of which ' + inReadiness + ' in it');
+      ok(calls.length === 0, 'B2 guard (' + label + '): "ASHRAE 36 calls for" does not appear in the Audit Report text: ' + calls.length);
+      const newScore = (text.match(/own readiness measure\. It counts the sensors and sequences that the audit checks for each type of equipment\./g) || []).length;
+      ok(newScore >= 1, 'B2 guard (' + label + '): the readiness score definition says "that the audit checks for each type of equipment": ' + newScore);
+      ok(!/factory controller/.test(text), 'B2 guard (' + label + '): no "factory controller" in the Audit Report text');
     }
     ok(/The Control Service Company standard zone setpoints are /.test(T), 'B1: "The Control Service Company standard zone setpoints are ..." replaces "recommends zone setpoints"');
     // D8: a unit name left out of the zone count is escaped where Appendix A prints it as HTML (the name is client data).
