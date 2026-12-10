@@ -18,7 +18,7 @@
 // Screen flags (2026-12-09, D1). A second CSV kind, the "flag CSV" (columns library, equipment_name, sequence_id, field, field_value, source_file),
 // adds one checked or unchecked box of the WebCTRL screen to a stored row. sequence_id is the canonical id of the stored row; field is a key of
 // FLAG_FIELDS; field_value is yes or no (override_point holds text). The row keeps the box as a property (FLAG_FIELDS[field].prop): active,
-// point, warmupCycle, cooldownCycle, warmupFix, cooldownFix, noRange, opensHeatingValve, highLimitDryBulb. A flag that has no stored row blocks the
+// point, warmupCycle, cooldownCycle, warmupFix, cooldownFix, noRange, opensHeatingValve, highLimitDryBulb, timerSettings (text). A flag that has no stored row blocks the
 // import (nothing is guessed). A re-import of the sequence CSV carries the flags of a matching stored row (mergeRecord), like value and reset.
 // The report (app/report-engine.js _a36DetSequenceIds) reads every property of a row, so a new flag needs an entry here and nothing else.
 // CSV text is read by the site's one CSV reader (lib/csv-parser.js csvParseText); this module writes no CSV reader.
@@ -104,6 +104,8 @@ var AuditSequences = (function () {
     return_fan_offset: { prop: 'returnFanOffset', ids: ['return_fan_tracking'], type: 'number' }, // "Return Fan VFD Speed Offset N %"
     return_fan_ratio: { prop: 'returnFanRatio', ids: ['return_fan_tracking'], type: 'number' }, // the logic page multiplies the supply fan speed command by N
     hotdeck_oa_below: { prop: 'oaBelow', ids: ['hotdeck_oa_reset'], type: 'number' }, // "Reset Heating Supply Air Setpoint When Outside Air Temperature Is Below N deg"
+    // r4 trace 2026-12-09: the timer settings of the plant that are not zero on its screen, in the words of the screen (printed in place of a list of timers the plant "has")
+    plant_timer_settings: { prop: 'timerSettings', ids: ['plant_run_timers'], type: 'text' },
     rotation_hold_note: { prop: 'holdNote', ids: ['pump_rotation'], type: 'bool' }, // a note in the program says one pump is held as the lead pump (Central hot water)
   };
   var FLAG_PROPS = Object.keys(FLAG_FIELDS).map(function (field) {

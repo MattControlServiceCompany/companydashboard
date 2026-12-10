@@ -118,7 +118,7 @@ const ok = (c, m) => {
     const det = out.det_on;
     const sumPages = det.filter((p) => p.section === 'detailedSummary');
     ok(sumPages.length >= 1 && !sumPages.some((p) => p.stars > 0), 'det_on: the Opportunities Summary has no asterisks');
-    ok(/Appendix A/.test(det.map((p) => p.text).join(' ')) ? /ASHRAE 36 default:/.test(det.filter((p) => p.section === 'setpointReview').map((p) => p.text).join(' ')) : true, 'det_on: Appendix A reads "ASHRAE 36 default:" in the note');
+    ok(/Appendix A/.test(det.map((p) => p.text).join(' ')) ? /Default setpoints:/.test(det.filter((p) => p.section === 'setpointReview').map((p) => p.text).join(' ')) : true, 'det_on: the Detailed Appendix A reads "Default setpoints:" in the note (r4 trace 2026-12-09: ASHRAE 36 is named only in its own section)');
     const chap = det.filter((p) => p.section === 'detailedLibrary');
     ok(chap.length > 0 && chap.every((p) => p.stars === 0 && p.notes === 0), 'det_on: no library chapter page has an asterisk or a footnote line');
     ok(!/Standard [Dd]efault/.test(out.det_off.map((p) => p.text).join(' ')), 'Appendix A has no "Standard default" variant');

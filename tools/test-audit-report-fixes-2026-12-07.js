@@ -59,7 +59,7 @@ const EM = fs.readFileSync(path.join(ROOT, 'app', 'equipment-matrix.js'), 'utf8'
     ok(/196 of them are occupancy-based ventilation, which uses a CO2 sensor\. The other 27 use no CO2 sensor/.test(r.seqTotal), 'M-15: the total splits the count with a sensor from the rest: ' + r.seqTotal);
     ok(/\(Nos\. 32 and 33\)/.test(r.bul) && /\(No\. 34\)/.test(r.bul), 'M-08: a bullet carries the numbers of its opportunities: ' + r.bul);
     ok(r.kinds === 'Occupied setpoints differ on three zones; unoccupied setpoints differ on 21 zones.', 'M-02: the setpoint kinds that differ are named with counts: ' + r.kinds);
-    ok(/^, leaving out one unit, VAV-9, which reported no setpoint readings \(offline\)$/.test(r.left), 'M-03: the left-out unit is named where the count prints: ' + r.left);
+    ok(/^, leaving out one unit, VAV-9, which reported no setpoint readings$/.test(r.left), 'M-03: the left-out unit is named where the count prints: ' + r.left);
     ok(/65°F for 1 zone with heat pump or VRF heat/.test(r.basis) && /55°F for 1 zone with no heating source on file, treated as hot water or gas heat/.test(r.basis), 'M-05: the unoccupied standard states its reason from the heating source: ' + r.basis);
     ok(r.sys === 'Hot Water System' && r.sysMeter === 'Building-wide', 'M-20: a plant item names the plant, a meter item stays building-wide: ' + r.sys + ' / ' + r.sysMeter);
     // H-10 scoring: a unit with no water coil has freeze protection N/A and not counted; a unit with a hot water valve is counted. SYNTHETIC rows.

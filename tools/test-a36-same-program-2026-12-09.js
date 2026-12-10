@@ -31,7 +31,7 @@ function fnSrc(name) {
 {
   const sb = {};
   vm.createContext(sb);
-  vm.runInContext(['_a36DetPointSignature', '_a36DetSequenceRowNoValues', '_a36DetKnownSequenceRows'].map(fnSrc).join('\n'), sb);
+  vm.runInContext(['_a36DetPointSignature', '_a36DetIsUnitValueFlag', '_a36DetSequenceRowNoValues', '_a36DetKnownSequenceRows'].map(fnSrc).join('\n'), sb);
   const own = {
     U1: [
       { id: 'a', status: 'enabled', flags: {} },

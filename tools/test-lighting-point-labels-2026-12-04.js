@@ -16,6 +16,7 @@ ok(PT.dim.test('Load 1 Level') && PT.dim.test('Lighting Level') && PT.dim.test('
 ok(PT.occSensor.test('Lighting Group Vacant') && PT.occSensor.test('Occupancy Sensor'), 'vacant and occupancy sensor points are occupancy status points');
 // r4 trace 2026-12-09: the sentence names the point kind the unit has, never a made-up "occupancy status points" label
 ok(/\['occLgVacantPt', 'a lighting group vacant point'\]/.test(src) && !/'occupancy status points'/.test(src) && !/'occupancy sensor points'/.test(src), 'the sentence names the real point kind (a lighting group vacant point)');
-ok(/\['dim', 'a dimming level point'\]/.test(src) && !/'a light level point'/.test(src), 'the sentence says "a dimming level point"');
+// r4 trace 2026-12-09: a "Load 1 Level" point is a load level point.
+ok(/\['dimLoadLevelPt', 'a load level point'\]/.test(src) && !/'a light level point'/.test(src), 'the sentence says "a load level point"');
 console.log(fails ? fails + ' FAILED' : 'ALL PASSED');
 process.exit(fails ? 1 : 0);
