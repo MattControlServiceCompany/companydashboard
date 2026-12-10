@@ -28,9 +28,10 @@ const ok = (c, m) => {
   if (!c) failed++;
 };
 
-// (Matt 2026-11-19) The photo is never shrunk; the rings are always a row below it; the fit steps are: tight facts, the rings one step smaller.
+// (Matt 2026-11-19) The photo is full size and the rings are always a row below it; the first fit steps are: tight facts, the rings one step smaller.
+// (2026-12-09, backlog 6e6dd1c9) Only when those do not fit the page, compact table rows, then a smaller photo and then smaller rings follow (A36_AUDIT_FIT_SIZES); see test-2026-12-09-no-orphan-spill-page.js.
 ok(!/A36_AUDIT_PHOTO_STEP|A36_AUDIT_PHOTO_MIN_FACTOR|A36_AUDIT_PHOTO_SCALE_SMALL/.test(src), 'no photo-shrink constants are left');
-ok(/ringsTok\(72, true\)/.test(src) && /ringsTok\(64, true\)/.test(src) && !/ringsTok\((5|4)\d, true\)/.test(src), 'the fit steps use rings 72 and 64 only (no ring below 64); the table rows get tighter first');
+ok(/ringsTok\(72, true\)/.test(src) && /ringsTok\(64, true\)/.test(src) && !/ringsTok\((5|4)\d, true\)/.test(src), 'the first fit steps use rings 72 and 64 (the smaller rings are only in A36_AUDIT_FIT_SIZES); the table rows get tighter first');
 ok(!/photoTok = function \(scale, tight, beside\)|mode 'beside'/.test(src), 'the beside layout (rings next to the photo) is gone');
 
 const BUDGET = 900;

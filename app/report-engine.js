@@ -31411,6 +31411,16 @@ function _a36DetPhotoHtml(photo, libraryName, scale) {
 // each type, and the total. A library with no photo prints no picture. No ASHRAE 36 text: the scores and the devices to install and sequences to
 // program of the building are in the ASHRAE 36 Sequences section.
 var A36_AUDIT_PHOTO_SCALE = 0.62;
+// The smaller photo and ring sizes (photo scale, ring px) of the fit rule (_a36AuditBuildingTokens), tried in this order, only when the page does
+// not fit at A36_AUDIT_PHOTO_SCALE and 64 px rings, after the compact table rows. The facts cards beside the photo set the least height of the head,
+// so the rings follow at the end.
+var A36_AUDIT_FIT_SIZES = [
+  { photo: 0.52, ring: 64 },
+  { photo: 0.44, ring: 64 },
+  { photo: 0.36, ring: 64 },
+  { photo: 0.36, ring: 56 },
+  { photo: 0.36, ring: 48 },
+];
 // The building pages (and only they) use the page down to the footer wave (Matt 2026-11-19): the top of the wave is A36_AUDIT_WAVE_PEAK_H above the
 // bottom of the page (measured in the real render: 952 px of 1056), and the page keeps A36_AUDIT_WAVE_GAP above it.
 var A36_AUDIT_WAVE_PEAK_H = 104;
@@ -31434,6 +31444,11 @@ function _a36FirstSentence(t) {
 // The one reader is buildingAnnualUse (app/utility-data.js); this only finds the building by name and prints the result.
 var A36_AUDIT_TD = 'padding:5px 8px;font-size:13.34px;vertical-align:top;color:var(--rpt-page-text);border:none;border-bottom:1px solid var(--rpt-border)';
 var A36_AUDIT_TH = 'padding:6px 8px;font-size:12px;font-weight:700;text-transform:uppercase;letter-spacing:0.04em;color:#ffffff;background:var(--rpt-blue);border:none';
+// The cell style of the building table: normal, tight (2 px padding) or compact (1 px padding and a line height of 1.2). The text size is the same.
+function _a36AuditRowStyle(tightRows, compactRows) {
+  if (compactRows) return A36_AUDIT_TD.replace('padding:5px 8px', 'padding:1px 8px') + ';line-height:1.2';
+  return tightRows ? A36_AUDIT_TD.replace('padding:5px 8px', 'padding:2px 8px') : A36_AUDIT_TD;
+}
 var A36_FT2 = 'ft\u00b2';
 // The 12-month utility use of an audit building, or null (no utility data for it, fewer than 12 bill months, no project). Cached on the report data.
 function _a36UtilityBuilding(d, b) {
@@ -31755,6 +31770,23 @@ function _a36AuditFitHead(tokens, headAt, headLen, steps, budget) {
   return false;
 }
 
+// Like _a36AuditFitHead, and when no step makes the page fit, the head the page had before the steps comes back (a smaller head that does not make
+// the page fit removes no page: 2026-12-09, backlog 6e6dd1c9).
+function _a36AuditFitHeadOrKeep(tokens, headAt, headLen, steps, budget) {
+  var before = tokens.slice(headAt, headAt + headLen);
+  var len = headLen; // the length of the head now in place
+  var tracked = steps.map(function (step) {
+    return function () {
+      var list = step();
+      len = list.length;
+      return list;
+    };
+  });
+  if (_a36AuditFitHead(tokens, headAt, headLen, tracked, budget)) return true;
+  tokens.splice.apply(tokens, [headAt, len].concat(before));
+  return false;
+}
+
 function _a36AuditBuildingTokens(d, b, ctx, showBuildingInfra) {
   var name = _a36DisplayName(b);
   var lib = ctx.model.libs.filter(function (l) {
@@ -31856,6 +31888,7 @@ function _a36AuditBuildingTokens(d, b, ctx, showBuildingInfra) {
     else wide.push(f);
   });
   var tightRows = false; // the last resort of the fit rule: less padding in the table rows
+  var compactRows = false; // the step after it: 1 px padding, line height 1.2, no gap between the bullets
   // Matt 2026-11-25 6e4b6e04: the units that the building-wide opportunities (zone setpoints, schedules) name, by equipment type: a type row with no
   // opportunity of its own must not say "No opportunities" when such an opportunity names its units (the same rule as the unit counts, _a36AuditAffectedUnits).
   var namedUnits = _a36AuditAffectedUnits(findings, name);
@@ -31868,7 +31901,7 @@ function _a36AuditBuildingTokens(d, b, ctx, showBuildingInfra) {
           : _a36AuditBulletTexts(list, ctx)
         )
           .map(function (o) {
-            return '<div style="margin:0 0 ' + (tightRows ? '1px' : '4px') + ' 0;padding-left:14px;text-indent:-14px"><span style="color:var(--rpt-orange);font-weight:700">&#9679;</span>&nbsp; ' + _escHtml(o.text) + _a36BulletNumbers(o.nums) + '</div>';
+            return '<div style="margin:0 0 ' + (compactRows ? '0' : tightRows ? '1px' : '4px') + ' 0;padding-left:14px;text-indent:-14px"><span style="color:var(--rpt-orange);font-weight:700">&#9679;</span>&nbsp; ' + _escHtml(o.text) + _a36BulletNumbers(o.nums) + '</div>';
           })
           .join('')
       : _a36NoFindingNamed(cat, namedUnits) > 0
@@ -31877,7 +31910,7 @@ function _a36AuditBuildingTokens(d, b, ctx, showBuildingInfra) {
   };
   var TH = A36_AUDIT_TH;
   var row = function (cells, k) {
-    var TD = tightRows ? A36_AUDIT_TD.replace('padding:5px 8px', 'padding:2px 8px') : A36_AUDIT_TD;
+    var TD = _a36AuditRowStyle(tightRows, compactRows);
     var bg = k % 2 ? ';background:#f8f8f8' : '';
     return (
       '<tr>' +
@@ -31901,7 +31934,7 @@ function _a36AuditBuildingTokens(d, b, ctx, showBuildingInfra) {
     cats = cats.filter(function (c) { return termCats.indexOf(c) < 0 || c === termCats[0]; });
   }
   var buildTable = function () {
-  var TD = tightRows ? A36_AUDIT_TD.replace('padding:5px 8px', 'padding:2px 8px') : A36_AUDIT_TD;
+  var TD = _a36AuditRowStyle(tightRows, compactRows);
   var rows = cats.map(function (cat, k) {
     var cellHtml = findingsCell(byCat[cat] || [], cat, counts[cat]);
     return row([_escHtml(crossTerm && cat === termCats[0] ? 'Zone Terminal Units' : _a36CatCountLabel(cat, 2)), rptCount(counts[cat]), cellHtml], k);
@@ -31924,7 +31957,7 @@ function _a36AuditBuildingTokens(d, b, ctx, showBuildingInfra) {
     tokens.push(t);
   });
   // Fit first (Matt 2026-11-19: no page with 1 or 2 table rows). The page height reaches the footer wave (_a36AuditBuildingBudget). The photo is
-  // always full size and the rings are always a row below it (Matt 2026-11-19). When the page is too tall, these steps follow in this order, and
+  // full size unless a smaller size removes a spill page (Matt 2026-12-09), and the rings are always a row below it (Matt 2026-11-19). When the page is too tall, these steps follow in this order, and
   // each one only when the page does not fit yet: (1) less padding in the table rows (same text size), (2) tight facts cards and gaps,
   // (3) rings one step smaller (64, "not much smaller"). Text never gets smaller and nothing is dropped. When it still does not fit, the table runs
   // on (header row repeated), and the last part of the table holds at least 3 rows and the total (minLastRows).
@@ -31948,6 +31981,29 @@ function _a36AuditBuildingTokens(d, b, ctx, showBuildingInfra) {
     },
   ];
   _a36AuditFitHead(tokens, headAt, headEnd - headAt, steps, budget);
+  // 2026-12-09 (backlog 6e6dd1c9, Matt: "Can we not make the table smaller or move the full table onto 1 page?"): when the page still does not fit,
+  // (1) the table rows get one more step: 1 px of cell padding, a line height of 1.2 and no gap between the bullets (the text size stays);
+  // (2) when that is not enough, the photo, then the rings, step down (A36_AUDIT_FIT_SIZES), so a library keeps the largest photo that fits.
+  // The budget counts 36 px of measuring slack, and on a page with a smaller head the printed height was 1 px above the sum, so these steps fit to
+  // the budget without that slack. When nothing makes the page fit, the page keeps the rows and the head it had (the table runs on as before).
+  if (_a36DetListCost(tokens) > budget) {
+    var strictBudget = budget - A36_AUDIT_MEASURE_SLACK_H;
+    var tightTableToks = tableToks;
+    compactRows = true;
+    var compact = buildTable();
+    tokens.splice.apply(tokens, [tokens.length - tableToks.length, tableToks.length].concat(compact));
+    tableToks = compact;
+    var photoSteps = A36_AUDIT_FIT_SIZES.map(function (size) {
+      return function () {
+        return [photoTok(size.photo, true)].concat(ringsTok(size.ring, true) || []);
+      };
+    });
+    if (_a36DetListCost(tokens) > strictBudget && !_a36AuditFitHeadOrKeep(tokens, headAt, headNow().length, photoSteps, strictBudget)) {
+      compactRows = false;
+      tokens.splice.apply(tokens, [tokens.length - tableToks.length, tableToks.length].concat(tightTableToks));
+      tableToks = tightTableToks;
+    }
+  }
   if (_a36DetListCost(tokens) > budget) {
     tableToks.forEach(function (t) {
       t.keepNext = false;
@@ -31971,6 +32027,7 @@ function _a36DetItemNo(f) {
 // 3f54bb50). The table is a dense table (rpt-mp-dense: 12 px text, 9 pt). The longest texts of the real project at 12 px need 13 / 103 / 127 / 250 / 221 px
 // (No., Library, System, Issue with its asterisk, Effect) plus 17 px of cell padding and border; the text column is 720 px wide. Percent of the table width:
 var A36_SUM_COLS = [6.5, 17, 20.2, 37.4, 18.9];
+var A36_SUM_MIN_LAST_ROWS = 10; // the last page of the table holds at least this many rows (one third of a page of one-line rows)
 var A36_SUM_TD = A36_DET_TD.replace('font-size:13.34px', 'font-size:12px');
 var A36_SUM_TH = 'padding:5px 8px;font-size:12px;font-weight:700;text-transform:uppercase;letter-spacing:0.04em;color:var(--rpt-page-text);text-align:center;border:1px solid var(--rpt-border)';
 
@@ -32020,6 +32077,9 @@ function _a36DetSummaryTokens(ctx, sectionNo) {
       }),
       summaryTitle,
     );
+    // 2026-12-09 (backlog 6e6dd1c9): the last page of the summary holds at least this many rows (the paginator moves rows down from the page
+    // before it), so no page of the report holds only the last 3 rows. No row is dropped or reordered.
+    if (sumToks.length) sumToks[0].tbl.minLastRows = A36_SUM_MIN_LAST_ROWS;
     sumToks.forEach(function (t) {
       tokens.push(t);
     });
