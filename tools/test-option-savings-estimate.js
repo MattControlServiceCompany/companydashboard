@@ -46,7 +46,8 @@ function make(useByName, counts, noSchedule) {
     document: { getElementById: () => ({}), createElement: el, head: el(), body: el(), addEventListener() {}, querySelector: () => null, querySelectorAll: () => [], documentElement: el() },
     sget: (k, d) => (k in store ? JSON.parse(JSON.stringify(store[k])) : d),
     sset() {}, showToast() {}, setTimeout, clearTimeout, localStorage: { getItem: () => null, setItem() {} }, navigator: {},
-    collectASHRAE36Data: () => ({ buildings: [{ name: 'Test Hall', equipResults: noSchedule ? [] : [{ category: 'vav', existingSchedule: { startMin: 480, stopMin: 1080 } }], equipCounts: counts }] }),
+    // C-2026-12-09-3: the terminal unit shows reheat equipment (heatingType known), so the reheat terms keep their hand values (before: the row had no heatingType field)
+    collectASHRAE36Data: () => ({ buildings: [{ name: 'Test Hall', equipResults: noSchedule ? [] : [{ category: 'vav', heatingType: { key: useByName['Test Hall'] && useByName['Test Hall'].hasGas === false ? 'electricReheat' : 'hydronic', known: true }, existingSchedule: { startMin: 480, stopMin: 1080 } }], equipCounts: counts }] }),
     getUDBldgs: () => Object.keys(useByName).map((k) => ({ id: k, name: k })),
     _a36UtilityBuilding: (d, b) => (useByName[b.name] ? { id: b.name, name: b.name } : null),
     buildingAnnualUse: (pid, id) => useByName[id],

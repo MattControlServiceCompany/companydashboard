@@ -4663,7 +4663,12 @@ function _pricingReheatFuel(zones, billHeatFuel) {
                  bill year kWh; the fan base is capped by the building kWh less cooling and electric heating (the rule of _fanEndUse)
    cooling, heat hvacRuleOfThumbEnduse (app/calculators.js): the Rules of Thumb of the HVAC Load Estimate on the bill year totals
    weather       the occupied window of the BAS zone schedules x the typical year of MS_WEATHER_CITY (computations/measure-savings.js) (msOccupiedBins; the air handler CO2
-                 measure runs the hourly model on the same city: weatherCity, heatTargetF, coolTargetF) */
+                 measure runs the hourly model on the same city: weatherCity, heatTargetF, coolTargetF)
+   endUse        getEndUse (computations/end-use.js): the HVAC Load Estimate use of cooling, heating (electric, gas) and fans, the base each saving is scaled to (Matt 2026-12-09,
+                 C-2026-12-09-2); { annual: null } when the building has no HVAC Load Estimate (the saving stays as modeled)
+   reheatEquipment, satNow, fanSpeed   what the unit data shows (Matt 2026-12-09, C-2026-12-09-3): terminal units with a reheat coil or heating valve point (a dual-duct unit,
+                 category ddvav, heats from the hot deck: its heating type read from a hot deck supply temperature does not count), the stored supply air setpoint of an enabled
+                 override (en_auditseq sat_fixed_override; the mean of the air units that hold one), the supply fan speed readings of the air units */
 function _pricingMeasureBuilding(projId, name, use, ab) {
   var K = PRICING_ZONE_CO2_ESTIMATE;
   var c = ab.equipCounts || {};
@@ -4681,6 +4686,29 @@ function _pricingMeasureBuilding(projId, name, use, ab) {
   var euReheat = reheat.fuel === heatFuel ? eu : hvacRuleOfThumbEnduse(projId, bid, use.kwh, use.therms || 0, reheat.fuel === 'electric') || { coolKwh: 0, heatKwh: 0, heatGasTherms: 0 };
   // the schedules of the zone terminals; a building with air handler schedules only takes those
   var win = _pricingBuildingOccupiedWindow(zones) || _pricingBuildingOccupiedWindow(ab.equipResults);
+  var readEndUse = function (use) {
+    var e = typeof getEndUse === 'function' ? getEndUse(projId, bid, use) : null;
+    return e ? { annual: e.annual, label: e.label, unit: e.unit, sourceLabel: e.sourceLabel, basis: e.basis } : null;
+  };
+  var reheatEquipment = zones.length
+    ? { terminals: zones.length, withReheat: zones.filter(function (zone) { return zone.heatingType && zone.heatingType.known && zone.category !== 'ddvav'; }).length }
+    : null;
+  var satValues = [];
+  if (typeof _a36DetSequenceIds === 'function' && typeof _a36DisplayName === 'function') {
+    (ab.equipResults || []).forEach(function (eq) {
+      if (['ahu', 'rtu', 'doas'].indexOf(eq.category) < 0) return;
+      _a36DetSequenceIds(eq.name, _a36DisplayName(ab), projId).forEach(function (seqRow) {
+        if (seqRow.id === 'sat_fixed_override' && seqRow.status === 'enabled' && seqRow.value > 0) satValues.push(seqRow.value);
+      });
+    });
+  }
+  var satNow = satValues.length
+    ? { value: satValues.reduce(function (s, v) { return s + v; }, 0) / satValues.length, units: satValues.length, source: 'the WebCTRL program screen of ' + satValues.length + ' air unit(s): the supply air setpoint override is enabled (en_auditseq sat_fixed_override)' }
+    : null;
+  var speedReading = typeof fanBuildingSpeedReading === 'function' ? fanBuildingSpeedReading(projId, bid) : null; // computations/fan-savings.js: the one reader of the fan rows
+  var fanSpeed = speedReading
+    ? { share: speedReading.share, units: speedReading.units, source: 'Equipment Matrix: the supply fan speed reading of ' + speedReading.units + ' air unit(s), one stored snapshot' }
+    : null;
   // No BAS schedule: the default window (70 hours a week, MS_DEFAULT_WINDOW); the estimate is never left empty for a missing schedule
   var windowInfo = win
     ? { start: win.start, stop: win.stop, level: 'matrix', source: 'the mean start and stop of the BAS schedules of the building' }
@@ -4700,6 +4728,10 @@ function _pricingMeasureBuilding(projId, name, use, ab) {
     },
     fanUnits: units,
     fanCapKwh: cap > 0 ? cap : null,
+    endUse: { cool: readEndUse('cooling'), heatEl: readEndUse('heatingElectric'), heatGas: readEndUse('heatingGas'), fan: readEndUse('fans') },
+    reheatEquipment: reheatEquipment,
+    satNow: satNow,
+    fanSpeed: fanSpeed,
     base: { cool: eu.coolKwh, heatEl: reheat.fuel === 'electric' ? euReheat.heatKwh : eu.heatKwh, heatGas: reheat.fuel === 'gas' ? euReheat.heatGasTherms : eu.heatGasTherms },
     window: windowInfo,
     bins: msOccupiedBins(BAS_WEATHER_BINS, MS_WEATHER_CITY, win.start, win.stop),

@@ -7,7 +7,8 @@
 // (_emDeriveHeatingType on emGetNormalizedPoints).
 //   (a) gas use over the threshold + every VAV terminal has "Heating SCR" and no valve -> supply air reset reheat saving in kWh, 0 therms
 //   (b) same building, the terminals have hot water reheat valves -> therms
-//   (c) terminals with no reheat points -> the bill rule decides (gas building = gas reheat; low-gas building = electric)
+//   (c) terminals with no reheat points -> the bill rule still names the reheat fuel (gas building = gas; low-gas building = electric), but since C-2026-12-09-3 (Matt 2026-12-09:
+//       keep only the savings the data supports) no reheat term is claimed: therms and kWh of reheat are 0 (before: the bill rule gave a gas saving > 0 and an electric saving > 0)
 //   (d) _emDeriveHeatingType gives electricReheat to a VAV row whose only heating point is "Heating SCR"
 const vm = require('vm'),
   fs = require('fs'),
@@ -133,20 +134,19 @@ block('(b)', () => {
   assert.strictEqual(e.likely.byUse.heatEl, undefined, 'no electric heat use');
   ok('(b) gas building, hot water valve terminals: reheat saving in therms (' + Math.round(e.likely.therms) + ')');
 });
-// (c) no reheat points: the bill rule decides, as before
+// (c) no reheat points: the bill rule names the fuel; C-2026-12-09-3: no reheat term without reheat equipment in the data
 block('(c)', () => {
   const gasB = building(terminals(NO_HEAT_POINTS, 12));
   assert.strictEqual(gasB.reheatFuel, 'gas');
-  assert.ok(estimate(gasB).likely.therms > 0);
+  assert.strictEqual(estimate(gasB).likely.therms, 0, 'C-2026-12-09-3: no reheat coil or valve point on any terminal: the reheat term is left out (was > 0)');
   const lowGas = building(terminals(NO_HEAT_POINTS, 12), { kwh: 800000, therms: 100, sqft: 30000 });
   assert.strictEqual(lowGas.heatFuel, 'electric');
   assert.strictEqual(lowGas.reheatFuel, 'electric');
   const e = estimate(lowGas);
   assert.strictEqual(e.likely.therms, 0);
-  assert.ok(e.likely.byUse.heatEl > 0);
-  const input = e.likely.inputs.filter((i) => i.name === 'Reheat fuel')[0];
-  assert.ok(/bills/.test(input.source), 'the source says bills: ' + input.source);
-  ok('(c) no reheat points: the bill rule decides (gas building = therms, low-gas building = kWh); source "' + input.source.slice(0, 30) + '..."');
+  assert.strictEqual(e.likely.byUse.heatEl, 0, 'C-2026-12-09-3: the reheat term is left out (was > 0)');
+  assert.ok(/bills/.test(lowGas.reheatFuelSource.text), 'the source says bills: ' + lowGas.reheatFuelSource.text);
+  ok('(c) no reheat points: the bill rule names the fuel (gas building = gas, low-gas building = electric); no reheat term is claimed (C-2026-12-09-3)');
 });
 console.log(n + ' checks passed, ' + failed + ' failed');
 process.exit(failed ? 1 : 0);

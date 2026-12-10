@@ -84,7 +84,7 @@ const est = (key, qty, B) => {
   assert.ok(e.low === undefined && e.high === undefined, 'one case only: the Estimated one (no low, no high)');
   near(est('ahu_dsp_reset', 1).likely.kwh, 5218.6 / 2, '1 of 2 units = the mean of the units counted x 1', 0.0002);
   near(est('spOverride', null).likely.kwh, 5218.6, 'the override covers every unit: the same saving', 0.0002);
-  assert.ok(e.likely.inputs.length >= 4 && e.likely.steps.length === 3, 'inputs and steps are returned');
+  assert.ok(e.likely.inputs.length >= 4 && e.likely.steps.length === 5, 'inputs and steps are returned'); // C-2026-12-09-2: 3 -> 5 steps (the scale step 'not applied, no HVAC Load Estimate' and the 'fan energy saved of the counted units' step)
   assert.ok(e.likely.inputs.every((i) => i.name && i.level && i.source !== undefined && 'value' in i), 'every input has name, value, level, source');
   assert.strictEqual(e.likely.therms, 0);
   ok('duct static pressure reset = fan kWh x affinity fraction x pass (hand value 5,218.6 kWh); coverage by units; override = same');
