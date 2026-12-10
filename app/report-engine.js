@@ -26717,7 +26717,7 @@ function _a36DetDcvNote(g, units, affected) {
     });
     var exShown = exRooms.slice(0, 6);
     var exList = exShown.length < 2 ? exShown.join('') : exShown.slice(0, -1).join(', ') + ' or ' + exShown[exShown.length - 1];
-    why.push((ex === 1 ? 'one is named ' : _a36DetCountWord(ex) + (exRooms.length > exShown.length ? ' have names such as ' : ' are named ')) + exList);
+    why.push((ex === 1 ? 'one is named ' : _a36DetCountWord(ex) + (exRooms.length > exShown.length ? ' have names such as ' : ' are named ')) + exList + ', which the audit leaves out'); // the reason is the audit's own rule (a program name of a room type that needs no CO2 sensor), never a claim about the room
   }
   if (na) why.push(verb(na, 'is', 'are') + ' left out because occupancy-based ventilation does not apply to ' + (na === 1 ? 'it' : 'them'));
   if (mon) why.push(verb(mon, 'has', 'have') + ' no zone heating or cooling setpoint in the building automation system');
