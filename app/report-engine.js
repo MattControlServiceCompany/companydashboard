@@ -21621,7 +21621,8 @@ function _a36SetpointBuildingRows(d) {
     // A 24-hour block (start = stop) is a round-the-clock unit, not a building schedule: it is averaged in only when
     // no other zone of the building has a schedule (Lenexa FCU-1, 2026-11-14; the unit tables print it as "24 hours").
     var eschAllDayStarts = [],
-      eschAllDayStops = [];
+      eschAllDayStops = [],
+      eschAllDayUnits = []; // the units of those 24-hour blocks, named beside the average so the cell covers every zone (2026-12-10)
     var eschAnyImported = false;
     var eschImportedAt = '';
 
@@ -21673,6 +21674,7 @@ function _a36SetpointBuildingRows(d) {
           var _allDay = z.existingSchedule.startMin === z.existingSchedule.stopMin;
           (_allDay ? eschAllDayStarts : eschStartMins).push(z.existingSchedule.startMin);
           (_allDay ? eschAllDayStops : eschStopMins).push(z.existingSchedule.stopMin);
+          if (_allDay) eschAllDayUnits.push(_a36DetEquipName(z.unitName));
         }
       }
       if (z.recommended) {
@@ -21759,6 +21761,7 @@ function _a36SetpointBuildingRows(d) {
       eschImported: eschAnyImported,
       eschImportedAt: eschImportedAt,
       eschHasTimes: eschStartMins.length > 0,
+      eschAllDayUnits: eschStartMins === eschAllDayStarts ? [] : eschAllDayUnits, // 24-hour units left out of a timed average
       avgEschStart: avgEschStart,
       avgEschStop: avgEschStop,
       // Recommended setpoints + schedule.
@@ -21993,6 +21996,7 @@ function rptPageASHRAE36SetpointReview(n, d, detailedTitle) {
         (_detailedReview && Math.round(row.avgEschStart) === 0 && Math.round(row.avgEschStop) === 0
           ? '24 hours'
           : _fmtClockMins(row.avgEschStart) + '–' + _fmtClockMins(row.avgEschStop)) +
+        (row.eschAllDayUnits && row.eschAllDayUnits.length ? '<br>' + _a36DetJoin(row.eschAllDayUnits) + ': 24 hours' : '') +
         _eschWeekend
       );
     return 'No occupied period scheduled' + _eschWeekend;
