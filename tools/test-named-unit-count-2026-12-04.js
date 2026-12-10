@@ -1,6 +1,6 @@
-// tools/test-named-unit-count-2026-12-04.js - the Audit Report counts the UNITS an equipment row names, not the rows (round-4 report check, 2026-12-04).
-// Cause it guards against: a heater row "UH-1 & UH-2" is two heaters; the overview, the type paragraph, the building table and the summary totals counted one.
-// One owner of the count: emNamedUnitCount (equipment-matrix.js). Same-prefix tags joined by "&" count; another type, a room list or anything unclear is one.
+// tools/test-named-unit-count-2026-12-04.js - one BAS program (equipment row) is one unit, whatever its name names (Matt 2026-12-09).
+// Cause it guards against: the 2026-12-04 rule counted "UH-1 & UH-2" as two heaters; Matt 2026-12-09: "It's 1 graphic page, 1 program, 1 logic page...
+// we should just consider that 1 unit". A unit total must not move with how a program is named or its points are mapped.
 // SYNTHETIC project. Run: CH_TMP_ROOT=<scratch> node tools/test-named-unit-count-2026-12-04.js   (exit 0 = all pass)
 'use strict';
 const path = require('path');
@@ -42,23 +42,17 @@ const ok = (c, m) => {
       document.body.appendChild(host);
       const text = host.innerText;
       host.remove();
-      const counts = (typeof emNamedUnitCount !== 'function' ? [] : ['UH-1 & UH-2', 'UH-3', 'CUH-20 & -21', 'CUH-20 & CUH-21', 'UH-1 and UH-2', 'UH-1 & CUH-2', 'AHU-1 & ERV-1', 'Study 115/116/108/107', 'Women 120 / Men 119', 'AHU-1 / AHU-2 / ERV-1', 'UH-1, UH-2 & UH-3'].map((n) => n + '=' + emNamedUnitCount(n)));
-      return { text, counts, total: d.portfolio.totalEquip, rowsTotal: d.buildings.reduce((s, b) => s + b.equipCount, 0), unitCounts: d.buildings.map((b) => b.unitCounts) };
+      return { text, total: d.portfolio.totalEquip, rowsTotal: d.buildings.reduce((s, b) => s + b.equipCount, 0), unitCounts: d.buildings.map((b) => b.unitCounts) };
     });
     const t = res.text.replace(/[\u2011\u2010]/g, '-');
     const has = (re) => (re.exec(t) || [])[0] || '';
-    ok(res.counts.join(' ') === 'UH-1 & UH-2=2 UH-3=1 CUH-20 & -21=2 CUH-20 & CUH-21=2 UH-1 and UH-2=2 UH-1 & CUH-2=1 AHU-1 & ERV-1=1 Study 115/116/108/107=1 Women 120 / Men 119=1 AHU-1 / AHU-2 / ERV-1=1 UH-1, UH-2 & UH-3=1', 'emNamedUnitCount of the name forms: ' + res.counts.join(' | '));
-    ok(/has points for three heaters \(UH-1 & UH-2, UH-3\)/.test(t), 'overview: "has points for three heaters (UH-1 & UH-2, UH-3)" (Matt 2026-12-09 #1 principle: points, not "controls"): ' + has(/Alpha Library has points for[^.]*\./));
-    ok(/Alpha Library has three heaters\./.test(t), 'type paragraph: "Alpha Library has three heaters." ' + has(/Alpha Library has [a-z]+ heaters?\./));
-    const alphaPara = has(/Alpha Library has three heaters[.][^\n]*/);
-    ok(!/The heater\b/.test(alphaPara) && !/one heater\b/.test(alphaPara), 'type paragraph of three heaters says no "The heater" or "one heater": ' + alphaPara.slice(0, 160));
-    ok(/Beta Library has two heaters\./.test(t), 'shorthand "CUH-20 & -21": "Beta Library has two heaters." ' + has(/Beta Library has [a-z]+ heaters?\./));
+    ok(/has points for two heaters \(UH-1 & UH-2, UH-3\)/.test(t), 'overview: two heater programs = two heaters: ' + has(/Alpha Library has points for[^.]*\./));
+    ok(/Alpha Library has two heaters\./.test(t), 'type paragraph: "Alpha Library has two heaters." ' + has(/Alpha Library has [a-z]+ heaters?\./));
+    ok(/Beta Library has one heater\./.test(t) && !/Beta Library has two heaters/.test(t), 'one program "CUH-20 & -21" is one heater: ' + has(/Beta Library has [a-z]+ heaters?\./));
     ok(/two VAV terminal units|two variable air volume terminal units|two [^.,]*terminal units/.test(t.split('Gamma Library has points for')[1] || ''), 'room slash names stay one unit each (two terminal units)');
-    ok(res.total === 3 + 2 + 2 && res.rowsTotal === 5, 'summary total counts units, rows stay the score weight: totalEquip ' + res.total + ' (rows ' + res.rowsTotal + ')');
-    ok(/Control Service Company reviewed 7 pieces of equipment/.test(t), 'executive summary: "reviewed 7 pieces of equipment": ' + has(/reviewed [^.]*pieces of equipment/));
-    ok(/\b5 heaters\b/.test(t), 'executive summary names 5 heaters: ' + has(/[^.]*\b\d+ heaters\b[^.]*\./));
-    const alpha = /Heaters\s+3\b/.test(t) && /Heaters\s+2\b/.test(t);
-    ok(alpha, 'building tables: Alpha 3 heaters, Beta 2 heaters');
+    ok(res.total === 5 && res.rowsTotal === 5, 'the unit total equals the programs (rows): totalEquip ' + res.total + ' (rows ' + res.rowsTotal + ')');
+    ok(/Control Service Company reviewed (five|5) pieces of equipment/.test(t), 'executive summary: five pieces of equipment: ' + has(/reviewed [^.]*pieces of equipment/));
+    ok(/Heaters\s+2\b/.test(t) && /Heaters\s+1\b/.test(t), 'building tables: Alpha 2 heaters, Beta 1 heater');
     ok(errs.length === 0, 'no page errors: ' + errs.slice(0, 2).join(' | '));
   } finally {
     await ctx.close();

@@ -2383,141 +2383,7 @@ function emDamperCategory(nameStr) {
   return /\b(?:smoke|fire|relief)\b/i.test(n) ? 'fire' : 'damper';
 }
 
-/* How many units of its own type an equipment row names (the ONE owner of this count; the Audit Report and the Service Proposal read it).
-   "UH-1 & UH-2" names two heaters; "Entry 1 | CUH-20 & -21" names two (the shorthand "-21" takes the prefix of the first tag).
-   Counted only: tags joined by "&" or "and" that all carry the SAME prefix. A different type ("AHU-1 & ERV-1": the ERV is part of the air handler),
-   a list of rooms ("Room 1/2/3"), a slash list and anything unclear is ONE unit. */
-function emNamedUnitCount(equipName) {
-  var tail = String(equipName == null ? '' : equipName).split('|').pop();
-  var parts = tail.split(/\s*&\s*|\s+and\s+/i);
-  if (parts.length < 2) return 1;
-  var first = /^([A-Za-z]+)-\d+[A-Za-z]?$/.exec(parts[0].trim());
-  if (!first) return 1;
-  var prefix = first[1].toUpperCase();
-  var tags = {};
-  tags[parts[0].trim().toUpperCase()] = true;
-  for (var i = 1; i < parts.length; i++) {
-    var tag = /^([A-Za-z]*)-(\d+[A-Za-z]?)$/.exec(parts[i].trim());
-    if (!tag || (tag[1] && tag[1].toUpperCase() !== prefix)) return 1;
-    tags[prefix + '-' + tag[2].toUpperCase()] = true;
-  }
-  return Object.keys(tags).length;
-}
 
-/* The heater units that the POINTS of equipment rows name (the ONE owner of this count; the Audit Report and the Service Proposal read it).
-   A zone controller, a monitoring program or a baseboard program often holds the points of heaters ("CUH-18 Enable", "CUH-15 & 16 Status", "Radiant Heater 2
-   Enable", "Baseboard Heater 0-1.2 Amperage") although its own type is not heater; those heaters are real units that the audit counts.
-   Rules: a tag with a number is one heater ("CUH-15 & 16" names two) ONLY when the tag has an Enable, Status or Amperage point; a tag that has only a
-   hand-off-auto point ("UH2 H-O-A": a switch input, most likely of a heater that has its own enable and status) or only an alarm adds no heater. The enable, status
-   and amperage points of one heater are one unit. A numbered heater point ("Unit Heater 1 Status", "Baseboard Heater 0-1.1 Amperage") counts by its number inside
-   its row, so the status and the amperage of the same heater are one unit. A heater tag that a heater row already names (heaterRowNames) is not counted again.
-   A point with no number ("Baseboard Heater", "CUH-A Disabled, Status Is On") names no heater. A row heater enable ("Baseboard Heaters Enable") enables every
-   numbered heater of its row. Rows of category heater are counted by their own names (emNamedUnitCount), so they are skipped here.
-   rows = the rows of ONE building (any category); heaterRowNames = the names of its heater rows.
-   Returns [{ name, rowName, enable, status }] sorted by name (enable / status: the heater has its own enable / status point, or a shared enable of its row). */
-var EM_HEATER_TAG_PREFIX = '(?:[CEGT]?UH|IGH|TTH|RTH)';
-function emHeaterTagMatches(text, atStartOnly) {
-  var re = new RegExp('(^|[^A-Za-z])(' + EM_HEATER_TAG_PREFIX + ')\\s*-?\\s*(\\d+[A-Za-z]?)((?:\\s*(?:&|\\band\\b)\\s*(?:' + EM_HEATER_TAG_PREFIX + '\\s*)?-?\\s*\\d+[A-Za-z]?)*)', 'ig');
-  var str = String(text == null ? '' : text);
-  var found = [];
-  var hit;
-  while ((hit = re.exec(str))) {
-    if (atStartOnly && hit.index + hit[1].length !== str.search(/\S/)) continue;
-    var prefix = hit[2].toUpperCase();
-    var tags = [prefix + '-' + hit[3].toUpperCase()];
-    var more = /(\d+[A-Za-z]?)/g;
-    var num;
-    while ((num = more.exec(hit[4] || ''))) tags.push(prefix + '-' + num[1].toUpperCase());
-    found.push({ tags: tags, rest: str.slice(hit.index + hit[0].length) });
-  }
-  return found;
-}
-function emHeaterTagsInText(text, atStartOnly) {
-  var tags = [];
-  emHeaterTagMatches(text, atStartOnly).forEach(function (m) {
-    tags = tags.concat(m.tags);
-  });
-  return tags;
-}
-// The kind of a heater point from the words after the tag: 'enable', 'status', 'amperage', or '' (hand-off-auto, alarm, permissive, runtime ...).
-function emHeaterPointKind(rest) {
-  var r = String(rest || '').trim();
-  if (/^enable\s*$/i.test(r)) return 'enable';
-  if (/^status\s*$/i.test(r)) return 'status';
-  if (/^(?:amperage|amps?|current)\s*$/i.test(r)) return 'amperage';
-  return '';
-}
-function emPointHeaterUnits(rows, heaterRowNames) {
-  var named = {};
-  (heaterRowNames || []).forEach(function (nm) {
-    emHeaterTagsInText(String(nm).split('|').pop(), false).forEach(function (t) {
-      named[t] = true;
-    });
-  });
-  var byKey = {};
-  var units = [];
-  var unitOf = function (key, name, rowName) {
-    if (!byKey[key]) {
-      byKey[key] = { name: name, rowName: rowName, enable: false, status: false };
-      units.push(byKey[key]);
-    }
-    return byKey[key];
-  };
-  (rows || []).forEach(function (row) {
-    if (!row || row.category === 'heater') return;
-    var pts = row.pointsRaw && typeof row.pointsRaw === 'object' && Object.keys(row.pointsRaw).length ? row.pointsRaw : row.points || {};
-    var rowName = row.equipName || row.name || '';
-    var numbered = {}; // heater number inside this row -> { label, enable, status }
-    var sharedEnable = false;
-    Object.keys(pts).forEach(function (key) {
-      var tagged = emHeaterTagMatches(key, true);
-      if (tagged.length) {
-        tagged.forEach(function (m) {
-          var kind = emHeaterPointKind(m.rest);
-          if (!kind) return; // hand-off-auto only, alarm only: not proof of a heater
-          m.tags.forEach(function (t) {
-            if (named[t]) return;
-            var u = unitOf(t, t, rowName);
-            if (kind === 'enable') u.enable = true;
-            if (kind === 'status') u.status = true;
-          });
-        });
-        return;
-      }
-      if (/^\s*(?:Unit|Baseboard|Radiant|Tube|Infrared)\s+Heaters\s+Enable\s*$/i.test(key)) {
-        sharedEnable = true;
-        return;
-      }
-      var gen = /^\s*(Unit|Baseboard|Radiant|Tube|Infrared)\s+Heaters?\s+(\d+(?:[-.]\d+)*)\b(.*)$/i.exec(key);
-      if (!gen) return;
-      var kind2 = emHeaterPointKind(gen[3]);
-      if (!kind2) return;
-      var idx = gen[2].slice(gen[2].lastIndexOf('.') + 1);
-      var label = gen[1].charAt(0).toUpperCase() + gen[1].slice(1).toLowerCase() + ' Heater ' + gen[2];
-      var cur = numbered[idx] || (numbered[idx] = { label: label, enable: false, status: false });
-      if (gen[2].indexOf('.') > -1 && cur.label.indexOf('.') === -1) cur.label = label;
-      if (kind2 === 'enable') cur.enable = true;
-      if (kind2 === 'status') cur.status = true;
-    });
-    Object.keys(numbered).forEach(function (idx) {
-      var cur = numbered[idx];
-      var u = unitOf(rowName.toUpperCase() + '#' + idx, cur.label, rowName);
-      if (cur.enable || sharedEnable) u.enable = true;
-      if (!cur.enable && sharedEnable) u.sharedEnable = true; // one Enable point serves every heater of the program: the report says they are enabled together
-      if (cur.status) u.status = true;
-    });
-  });
-  var used = {};
-  units.forEach(function (u) {
-    used[u.name] = (used[u.name] || 0) + 1;
-  });
-  units.forEach(function (u) {
-    if (used[u.name] > 1) u.name += ' (' + u.rowName + ')'; // the same heater number in two rows: the row tells them apart
-  });
-  return units.sort(function (a, c) {
-    return a.name.localeCompare(c.name, undefined, { numeric: true });
-  });
-}
 
 /* ── emParseEquipBaseName ────────────────────────────────────────────────────
    Parses an equipment NAME (not type-string) and returns a base category key
@@ -3305,8 +3171,8 @@ function emVerifyTypeByPoints(group) {
   // 11. Tube/radiant heater: tube heater or unit heater points
   if (hasPoint(/tube heater (enable|status|amperage)/))
     return { category: 'heater', subtype: '', rule: '11', confidence: 'strong' };
-  // Radiant and baseboard heater points in a row the name pass left as other or a monitor are NOT a reason to type the row heater: emPointHeaterUnits
-  // counts each heater those points name (two radiant heaters = two units); a heater row would count as one unit (2026-12-05, R10 removed).
+  // Radiant and baseboard heater points in a row the name pass left as other or a monitor are NOT a reason to type the row heater (2026-12-05, R10 removed);
+  // the row stays one unit of its own type (one BAS program = one unit, Matt 2026-12-09).
   if (hasPoint(/unit heater (enable|status)/) && !hasTermFan)
     return { category: 'heater', subtype: '', rule: '11', confidence: 'strong' };
 
@@ -3372,7 +3238,7 @@ function emVerifyTypeByPoints(group) {
   )
     return { category: 'fcu', subtype: '', rule: '12e', confidence: 'strong' };
 
-  // Rules R1, R2, R4-R8, R11, R12 (2026-12-05): equipment and systems found by their points. Only rows the name pass left as other, or filed as a room monitor
+  // Rules R1, R2, R4-R8, R11, R12 (2026-12-05), R13 (2026-12-09): equipment and systems found by their points. Only rows the name pass left as other, or filed as a room monitor
   // (monitoring), change (_unplaced). Each condition is a point signature taken from rows that were checked on real data; the near misses are in
   // tools/test-em-class-rules-2026-12-05.js.
   if (_unplaced) {
@@ -3426,6 +3292,18 @@ function emVerifyTypeByPoints(group) {
     // damper terminal with zone temp and no airflow, there named "air source vvt"), so the same result: zone, empty subtype.
     if (hasPoint(/zone cooling damper command/) && hasPoint(/cool source mode/) && hasZoneTemp && !hasAirFlow)
       return { category: 'zone', subtype: '', rule: 'R12', confidence: 'strong' };
+
+    // R13. Heater program: the program has an enable point and a status point of its own heaters (baseboard, radiant, unit, electric or cabinet unit
+    // heater) and no supply fan, airflow or damper point. One BAS program = one unit (Matt 2026-12-09): "Baseboard Heaters Zone 0-1" (enable + 3 heater
+    // statuses + zone temp) and "Book Drop Heaters" (radiant heater 1 and 2 enable / status) are heater programs, as "Baseboard Heater 113 West" is.
+    if (
+      hasPoint(/\b(?:baseboard|radiant|unit|electric|cabinet unit) heaters? ?[\d.\-]* ?enable$/) &&
+      hasPoint(/heaters? ?[\d.\-]* ?status$/) &&
+      !hasSupplyFan &&
+      !hasAirFlow &&
+      !hasPoint(/damper/)
+    )
+      return { category: 'heater', subtype: '', rule: 'R13', confidence: 'strong' };
   }
 
   // ── Subtype rules (Rules 13-15 + Signal 1): only fire when category is 'ahu' or 'rtu' ──
@@ -26084,6 +25962,10 @@ function emTerminalConfig(points) {
     heating: emTerminalHeating(names),
     electricReheat: emElectricReheat(names),
     perimeterHeat: has(/(?:baseboard|perimeter|radiation|radiator|fin.?tube)/i),
+    // A heating valve point of the terminal's own (not an "Air Source ..." copy of the air handler): "Reheat Valve", "Heating Valve Command", "HW Valve".
+    heatValve: names.some(function (n) {
+      return !/^air\s*source\b/i.test(n) && /(?:heat|htg|reheat|\bhw\b|hot\s*water)[^,]*valve|valve[^,]*(?:heat|htg)/i.test(n);
+    }),
   };
 }
 // Exhaust fan configuration (System Description, 2026-11-17) from the stored points: { enable, status, current, interlock (an "Associated

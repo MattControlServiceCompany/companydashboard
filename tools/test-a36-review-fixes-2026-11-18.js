@@ -74,7 +74,6 @@ check(!/rptPageASHRAE36Scores|_a36ReadinessSummary/.test(code) && !/ASHRAE 36 Re
   const sb = {
     _a36DisplayName: (b) => b.name,
     _a36AuditUnitsOf: (b) => (b.unitCount || 0) + (b.lighting ? b.lighting.count : 0),
-    emNamedUnitCount: () => 1, // the names of this fixture each name one unit
     _a36DetNorm: (s) => String(s).toLowerCase(),
     _a36DetContext: () => ({}),
   };

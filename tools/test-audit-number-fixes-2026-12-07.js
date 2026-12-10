@@ -70,7 +70,7 @@ const ok = (c, m) => {
         row('v2', 'VAV-102', 'vav', sp(70, 75, 55, 85)), // inside the ASHRAE 36 band (70/75 +-1), not the standard: counts
         row('v3', 'VAV-103', 'vav', sp(68, 74, 60, 90)), // occupied differs; unoccupied 60/90 is the ASHRAE 36 default, not the standard
         row('v4', 'Electrical Room VAV-104', 'vav', sp(65, 85, 50, 95)), // a mechanical or electrical room: limits of its own, never counted
-        row('h1', 'UH-1 & UH-2', 'heater', { 'Zone Temp': '60', 'Heat Request': 'Off', 'Unit Heater 1 Amperage': '2', 'Unit Heater 2 Amperage': '2' }), // two heaters, no enable or status point
+        row('h1', 'UH-1 & UH-2', 'heater', { 'Zone Temp': '60', 'Heat Request': 'Off', 'Unit Heater 1 Amperage': '2', 'Unit Heater 2 Amperage': '2' }), // one program (one unit, Matt 2026-12-09), no enable or status point
         row('h2', 'Perimeter Heat A', 'heater', { 'Zone Temp': '60', 'Heating Enable': 'On' }),
         row('h3', 'UH-5', 'heater', { 'Zone Temp': '60', 'Unit Heater 1 Status': 'On' }),
       ];
@@ -106,9 +106,9 @@ const ok = (c, m) => {
     ok(/Occupied setpoints differ on two zones/.test(r2.simple), 'FIX 2: the Simple report prints the same count');
 
     // ---- FIX 1 in the report: the count is of heaters ----
-    ok(r2.heater.join('|') === 'UH-1 & UH-2:2:enable|Perimeter Heat A:1:|UH-5:1:', 'FIX 1: only the row with no enable or status point is missing the enable point: ' + r2.heater.join('|'));
+    ok(r2.heater.join('|') === 'UH-1 & UH-2:1:enable|Perimeter Heat A:1:|UH-5:1:', 'FIX 1: only the row with no enable or status point is missing the enable point: ' + r2.heater.join('|'));
     const m = r2.text.match(/(\w+) of the (\w+) heaters? (?:lack|has|have|lacks)[^.]*\./);
-    ok(!!m && /^two$/i.test(m[1]) && m[2] === 'four', 'FIX 1: the sentence counts heaters, not rows: 2 of the 4 heaters (UH-1 and UH-2): ' + (m ? m[0] : 'no sentence'));
+    ok(!!m && /^one$/i.test(m[1]) && m[2] === 'three', 'FIX 1: one program = one heater: one of the three heaters (UH-1 & UH-2): ' + (m ? m[0] : 'no sentence'));
 
     // ---- FIX 3 ----
     ok(r2.dcv.totalAHU === 3 && r2.dcv.ahuMissingCO2 === 2, 'FIX 3 setup: 2 of 3 air handlers have no CO2 point: ' + JSON.stringify(r2.dcv));

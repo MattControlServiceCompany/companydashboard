@@ -278,7 +278,7 @@ const ok = (c, m) => {
     ok(/carbon dioxide \(CO2\) level/.test(r.tSeqOne) && r.seqOneParas.some((p) => /economizer sequence is not enabled/.test(p) && /carbon dioxide/.test(p)), 'the outdoor air sequences (economizer, ventilation) join one paragraph: ' + JSON.stringify(r.seqOneParas));
     // 2026-12-09: the exhaust_occupancy_run text is the screen wording "starts and stops on the occupied schedule", printed once.
     ok((r.tSeqEf.match(/starts and stops on the occupied schedule/g) || []).length === 1, 'the exhaust fan occupancy sequence prints its screen sentence once: ' + r.tSeqEf);
-    ok(/The heater turns on when the zone heating demand exceeds a limit\./.test(r.tSeqHeater) && /Heating has a high outdoor air temperature lockout/.test(r.tSeqHeater) && /learns the heating and cooling rate of the zone/.test(r.tSeqHeater), 'a heater with sequences: enable, lockout, learning start: ' + r.tSeqHeater);
+    ok(/The heater turns on when the zone heating demand exceeds a limit\./.test(r.tSeqHeater) && /Heating has a high outdoor air temperature lockout/.test(r.tSeqHeater) && /has Learning Adaptive Optimal Start, with a learned heating capacity and a learned cooling capacity/.test(r.tSeqHeater), 'a heater with sequences: enable, lockout, learning start: ' + r.tSeqHeater);
     // Matt 2026-12-09 #1 principle: point list, no inferred logic
     ok(!/which is called/.test([r.tHwSecondary, r.tHwIntegration, r.tHwPrimary].join(' ')) && !/network connection|own controller/.test(r.tHwIntegration), 'a plant with boiler points prints no integration clause and never "which is called"');
     // Matt 2026-12-09 #1 principle: point list, no inferred logic

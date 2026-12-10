@@ -62,8 +62,6 @@ const ok = (c, m) => {
       out.kindsOne = phrase({ category: 'heater', label: 'Heater', units: [unit('CUH-1'), unit('CUH-2')] });
       out.kindsOther = phrase({ category: 'vav', label: 'VAV Terminal Unit', units: [unit('VAV-1'), unit('VAV-2')] });
       const pr = (id, name, pts) => ({ id, building: 'X', category: 'monitoring', equipName: name, points: pts, pointsRaw: pts });
-      out.twoPrograms = emPointHeaterUnits([pr('p1', 'North Program', { 'Unit Heater 1 Enable': 'On', 'Unit Heater 1 Status': 'On' }), pr('p2', 'South Program', { 'Unit Heater 1 Enable': 'On', 'Unit Heater 1 Status': 'On' })], []).map((u) => u.name);
-      out.shared = emPointHeaterUnits([pr('p3', 'Baseboard Program', { 'Baseboard Heaters Enable': 'On', 'Baseboard Heater 1 Status': 'On', 'Baseboard Heater 2 Status': 'On' })], []).map((u) => u.name + ':' + !!u.sharedEnable);
       // A7: lighting relay count
       const lrow = (id, name, pts) => ({ id, building: 'X', category: 'lighting', equipName: name, location: '', points: pts, pointsRaw: pts });
       const lf = a36LightingFacts([lrow('l1', 'Exterior Lighting', { 'Exterior Lighting 1 Enable': 'On', 'Exterior Lighting 2 Enable': 'On', Schedule: 'On' }), lrow('l2', 'Interior Lighting', { 'Load 1 CMD': 'On', Schedule: 'On' })]);
@@ -84,8 +82,6 @@ const ok = (c, m) => {
     ok(!/Active/.test(f.ovImpact), 'A4: the impact and effect words of the override opportunities hold no "Active": ' + f.ovImpact.slice(0, 120));
     ok(f.kinds === 'two perimeter heat zones, two radiant heaters and four unit heaters', 'A6: the Lenexa shape names its kinds (two perimeter heat zones, two radiant heaters and four unit heaters), never a bare "eight heaters": ' + f.kinds);
     ok(f.kindsOne === 'two heaters' && f.kindsOther === 'two VAV terminal units', 'A6: a group of one kind, or other equipment, keeps the count and the type: ' + f.kindsOne + ' | ' + f.kindsOther);
-    ok(f.twoPrograms.length === 2, 'A6: "Unit Heater 1" in two programs is two heaters: ' + f.twoPrograms.join(','));
-    ok(f.shared.every((s) => /:true$/.test(s)) && f.shared.length === 2, 'A6: heaters that share one Enable point carry sharedEnable: ' + f.shared.join(','));
     ok(f.lightControl === 2 && f.lightCount === 2, 'A7: "Exterior Lighting n Enable" counts as a relay or load command point: both units have command points: ' + f.lightControl + ' of ' + f.lightCount);
 
     // ---------------- report-level rules (synthetic project) ----------------
@@ -145,9 +141,7 @@ const ok = (c, m) => {
     ok(/The count and the averages leave out one mechanical, electrical or network room/.test(S), 'A9: the Appendix A text says the averages leave the room out');
     ok(R.otherUnits.length === 1 && R.otherUnits[0].name === 'UH-5', 'A10: the heater UH-5 reports setpoints and is no zone terminal unit: it is named as left out: ' + JSON.stringify(R.otherUnits));
     ok(/leave out one other unit that reports setpoints: UH[-\u2011]5\./.test(T) && /leave out one other unit that reports setpoints: UH[-\u2011]5\./.test(S), 'A10: the chapter opportunity and Appendix A name the unit left out of the zone count');
-    ok(/two radiant heaters, two baseboard heaters and four unit heaters/.test(T) && !/(?:eight|nine) heaters/.test(T.split('System Overview')[1] || ''), 'A6: the chapter and the overview name the kinds of heaters');
-    // Matt 2026-12-09 #1 principle: point list, no inferred logic
-    ok(/heaters share one enable point with the other heaters of their program|program of the heaters has one enable point for all its heaters/.test(T) && !/enables the \w+ heaters that share an enable point together|enables the heaters of each program together/.test(T), 'A6: the shared Enable point is listed as one enable point for several heaters, no "enables ... together" claim');
+    { const ov = (/Beta Library has points for[^.]*\./.exec(T) || [''])[0]; ok(/one baseboard heater, two unit heaters and one other heater/.test(ov) && !/four unit heaters|radiant/.test(ov) && !/ and [^,]* and /.test(ov), 'A6 (one program = one unit, Matt 2026-12-09): each heater program is one heater (UH-1 & UH-2 is one; the Baseboard Program and the Book Drop Heaters program are one each by R13): ' + ov); }
     // Matt 2026-12-09 #1 principle: point list, no inferred logic
     ok(/The pump has an enable point\. The other points of this equipment are monitoring points\./.test(T) && !/The building automation system enables the pump/.test(T) && !/This equipment has monitoring points only\. [^]*Domestic Hot Water Pump/.test(T), 'A8: domestic hot water with an Enable point is not "monitoring points only"');
     ok(/both have relay or load command points/.test(T), 'A7: the lighting sentence names relay or load command points');

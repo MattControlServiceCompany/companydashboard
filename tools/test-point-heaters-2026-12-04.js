@@ -1,7 +1,7 @@
-// tools/test-point-heaters-2026-12-04.js - heater units are counted from the heater POINTS of every row, not only from rows of category heater (2026-12-04).
-// Cause it guards against: a zone row (category monitoring) that holds "CUH-18 Enable / Status" and a baseboard program that holds "Baseboard Heater 0-1.1 Amperage"
-// are heaters of the building, but the report counted only rows of category heater, so the building text, the cover and the executive summary said too few heaters.
-// One owner of the count: emPointHeaterUnits (equipment-matrix.js), added to unitCounts.heater by collectASHRAE36Data. SYNTHETIC project (no client data).
+// tools/test-point-heaters-2026-12-04.js - heater points inside another program add no unit (Matt 2026-12-09: one BAS program = one unit).
+// Cause it guards against: an earlier rule (2026-12-04) counted each heater named by the points of a zone, monitoring or baseboard program as an extra heater
+// unit (JOCO: 441 units sent, 494 after it). Matt 2026-12-09: "It's 1 graphic page, 1 program, 1 logic page... we should just consider that 1 unit"; a total
+// must not move with point mapping. SYNTHETIC project (no client data).
 // Run: CH_TMP_ROOT=<scratch> node tools/test-point-heaters-2026-12-04.js   (exit 0 = all pass)
 'use strict';
 const path = require('path');
@@ -53,23 +53,16 @@ const ok = (c, m) => {
       const text = host.innerText;
       host.remove();
       const heat = (name) => ((d.buildings.find((b) => b.name === name) || { unitCounts: {} }).unitCounts.heater || 0);
-      const names = (name) => ((d.buildings.find((b) => b.name === name) || {}).pointHeaterUnits || []).map((u) => u.name).join(', ');
       const alphaText = (/Alpha Library has [^\n]*/.exec(text) || [''])[0];
-      return { text, alphaText, alpha: heat('Alpha Library'), beta: heat('Beta Library'), gamma: heat('Gamma Library'), delta: heat('Delta Library'), alphaNames: names('Alpha Library'), betaNames: names('Beta Library'), gammaNames: names('Gamma Library') };
+      return { text, alphaText, alpha: heat('Alpha Library'), beta: heat('Beta Library'), gamma: heat('Gamma Library'), delta: heat('Delta Library') };
     });
     const t = res.text.replace(/[\u2011\u2010]/g, '-');
-    ok(res.alpha === 2 + 4, 'Alpha: heater row (CUH-20, CUH-21) plus CUH-18, CUH-19, CUH-7, CUH-8 = 6 heaters (CUH-20 not counted twice; UH2 and UH3 have only a hand-off-auto point: no heater): ' + res.alpha + ' [' + res.alphaNames + ']');
-    ok(res.beta === 2, 'Beta: two radiant heaters, each with enable, status, amperage, alarm = 2: ' + res.beta + ' [' + res.betaNames + ']');
-    ok(res.gamma === 2, 'Gamma: two baseboard heaters (status 1,2 = amperage 0-1.1, 0-1.2); "Baseboard Heaters Enable" and a bare "Baseboard Heater" name none = 2: ' + res.gamma + ' [' + res.gammaNames + ']');
-    ok(res.delta === 0, 'Delta: a water heater point is no heater: ' + res.delta);
-    ok(/Alpha Library has six heaters\./.test(t), 'building paragraph says "Alpha Library has six heaters.": ' + ((/Alpha Library has [^.]*\./.exec(t) || [])[0] || ''));
-    ok(/Alpha Library has points for [^.]*six heaters/.test(t), 'overview sentence says six heaters (Matt 2026-12-09 #1 principle: points, not "controls"): ' + ((/Alpha Library has points for[^.]*\./.exec(t) || [])[0] || ''));
-    ok(/Beta Library has points for [^.]*two heaters \(Radiant Heater 1, Radiant Heater 2\)/.test(t), 'Beta overview names two heaters: ' + ((/Beta Library has points for[^.]*\./.exec(t) || [])[0] || ''));
-    ok(/\b10 heaters\b/.test(t), 'executive summary counts 10 heaters (6 + 2 + 2): ' + ((/[^.]*\b\d+ heaters\b[^.]*\./.exec(t) || [])[0] || '').slice(0, 220));
-    ok(/Heaters\s+6\b/.test(t), 'Alpha building table row: Heaters 6');
-    ok(/Each heater has an enable point\./.test(res.text) && !/enables each heater/.test(res.text), 'Alpha: all six heaters have an enable point (own tag, or the heater row); Matt 2026-12-09 #1 principle: a point list, not "enables"');
-    ok(/Heaters\s+6\b[^\n]*4 heaters have their BAS points on another unit and are not scored/.test(t), 'Alpha table line says the 4 point heaters are not scored: ' + ((/Heaters\s+6[^\n]*/.exec(t) || [])[0] || ''));
-    ok(/Heaters\s+2\b[^\n]*2 heaters have their BAS points on another unit and are not scored/.test(t), 'Beta/Gamma (only point heaters): the line says they are not scored: ' + ((/Heaters\s+2[^\n]*/.exec(t) || [])[0] || ''));
+    ok(res.alpha === 1, 'Alpha: only the heater program counts, one unit (CUH-20 & -21 is one program); heater points in the zone programs add no unit: ' + res.alpha);
+    ok(res.beta === 1 && res.gamma === 1 && res.delta === 0, 'Beta, Gamma: a program of its own heaters is ONE heater unit (rule R13), however many heater points it has; Delta: a water heater point adds none: ' + [res.beta, res.gamma, res.delta].join(','));
+    ok(!/six heaters|10 heaters/.test(t), 'no text counts the point heaters as units');
+    ok(!/BAS points on another unit/.test(t), 'no "points on another unit" note: there are no such units');
+    ok(/Heaters\s+1\b/.test(t), 'Alpha building table row: Heaters 1');
+    ok(/The heater has an enable point\./.test(res.text) && !/enables each heater/.test(res.text), 'Alpha: the heater row has an enable point for each heater (Matt 2026-12-09 #1 principle: a point list)');
     ok(errs.length === 0, 'no page errors: ' + errs.slice(0, 2).join(' | '));
   } finally {
     await ctx.close();

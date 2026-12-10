@@ -10,7 +10,8 @@
 //   R9  names: refrigerator monitor, building static pressure, low limit receiver -> monitoring
 //   R11 perimeter heat valve command, no zone temp -> heater (strong: the row is retyped)
 //   R12 zone cooling damper command + cool source mode + zone temp, no airflow -> zone (the rule 3 result)
-//   R10 removed: radiant / baseboard heater points do not type a row heater (emPointHeaterUnits counts each heater they name)
+//   R10 removed: heater points never add units of their own. R13 (2026-12-09): a program with an enable and a status point of its own heaters and no fan,
+//   airflow or damper point is ONE heater (one BAS program = one unit, Matt 2026-12-09)
 // Each rule changes only rows typed other or monitoring; a typed row (ahu, chwp, fcu, vav ...) is never re-typed.
 'use strict';
 
@@ -153,10 +154,16 @@ check(classify('Boiler Plant Static Pressure') !== 'monitoring', 'R9 near miss: 
 // ---- R10: radiant / baseboard heaters ----
 const HEAT = ['Radiant Heater 1 Enable', 'Radiant Heater 1 Status', 'Radiant Heater 1 Amperage', 'Radiant Heater 2 Enable', 'Radiant Heater 2 Status'];
 r = run('other', 'Book Drop', HEAT);
-check(r.category !== 'heater', 'no R10: a radiant heater program left as other is not typed heater; its point heaters are counted by emPointHeaterUnits (got ' + r.category + ', ' + r.rule + ')');
+check(r.category === 'heater' && r.rule === 'R13', 'R13: a program of its own radiant heaters (enable + status) left as other is ONE heater (got ' + r.category + ', ' + r.rule + ')');
 const BB = ['Baseboard Heater 1.1 Enable', 'Baseboard Heater 1.1 Status', 'Baseboard Heater 1.1 Amperage', 'Zone Temperature', 'Zone Cooling Setpoint', 'High Zone Temperature Alarm'];
 r = run('monitoring', 'Baseboard Zone 1-1', BB);
-check(r.category === 'monitoring', 'no R10: a baseboard heater zone with a zone temperature stays a room monitor (got ' + r.category + ', ' + r.rule + ')');
+check(r.category === 'heater' && r.rule === 'R13', 'R13: a baseboard heater zone program filed as monitoring is ONE heater (got ' + r.category + ', ' + r.rule + ')');
+r = run('monitoring', 'Room 12 | Zone 12', ['Zone Temperature', 'CUH-18 Enable', 'CUH-18 Status']);
+check(r.rule !== 'R13', 'R13 near miss: a zone program with tagged CUH points is not R13 (got ' + r.category + ', ' + r.rule + ')');
+r = run('monitoring', 'Heater Zone', BB.concat(['Supply Fan Status']));
+check(r.rule !== 'R13', 'R13 near miss: a supply fan point stops R13 (got ' + r.category + ', ' + r.rule + ')');
+r = run('monitoring', 'Heater Zone', ['Baseboard Heater 1 Status', 'Zone Temperature']);
+check(r.rule !== 'R13', 'R13 near miss: a status point and no enable point is not R13 (got ' + r.category + ', ' + r.rule + ')');
 r = run('other', 'Room 5', ['Zone Temperature', 'Zone Cooling Setpoint', 'High Zone Temperature Alarm']);
 check(r.category === 'monitoring' && r.rule === '16', 'R10 near miss: a zone temperature with no heater points stays a room monitor by rule 16 (got ' + r.category + ', ' + r.rule + ')');
 r = run('fcu', 'FU-1', BB.concat(['Supply Fan Status']));
@@ -212,6 +219,13 @@ const DASH = {};
 ['CW DP', 'CHW kW', 'Plant kW', 'Chiller 1 Status', 'CHWP 1 Status', 'Chilled Water Cost'].forEach((n) => (DASH[n] = '1'));
 const dashRow = { category: 'other', equipName: 'Energy Dashboard - XYZ', points: DASH };
 check(sandbox.emPlantCategory(dashRow) === 'chwp', 'the cause: the points of an Energy Dashboard row read as a chilled water plant (emPlantCategory chwp), so the name filter must exclude it (got ' + sandbox.emPlantCategory(dashRow) + ')');
+
+// ---- emTerminalConfig.heatValve (2026-12-09, Blue Valley review): a heating valve point of the terminal's own; an "Air Source ..." copy is not one ----
+const tc = (names) => { const o = {}; names.forEach((n) => (o[n] = '1')); return sandbox.emTerminalConfig(o); };
+check(tc(['Hot Deck Flow Control', 'Cold Deck Flow Control', 'Zone Temperature']).heatValve === false, 'heatValve: a dual-duct unit with deck flow controls only has no heating valve point');
+check(tc(['Hot Deck Flow Control', 'Air Source Heating Valve', 'Zone Temperature']).heatValve === false, 'heatValve: an Air Source copy of the air handler valve is not the unit valve');
+check(tc(['Reheat Valve Command', 'Zone Temperature']).heatValve === true && tc(['Radiant Heating Valve Signal']).heatValve === true && tc(['HW Valve']).heatValve === true, 'heatValve: reheat, radiant heating and HW valve points count');
+check(tc(['Cooling Valve Command']).heatValve === false, 'heatValve near miss: a cooling valve is not a heating valve');
 
 console.log('\n' + passed + ' passed, ' + failed + ' failed');
 process.exit(failed ? 1 : 0);

@@ -17801,7 +17801,7 @@ function a36LightingFacts(rows) {
   return f;
 }
 // Units audited in one building or in the whole report: the equipment units of the audit plus the lighting units (the one count of the cover, the
-// executive summaries and the building pages). unitCount = the units the equipment rows name (emNamedUnitCount); equipCount (rows) stays the ASHRAE 36 weight: the scores never read this.
+// executive summaries and the building pages). unitCount = one per equipment program (row); equipCount (rows) stays the ASHRAE 36 weight: the scores never read this.
 function _a36AuditUnitsOf(b) {
   return (b.unitCount || 0) + (b.lighting ? b.lighting.count : 0);
 }
@@ -18154,7 +18154,7 @@ function collectASHRAE36Data(projId, reportDate, buildingNames) {
       equipResults.push({
         id: row.id,
         name: row.equipName || row.name || 'Unknown',
-        unitCount: emNamedUnitCount(row.equipName || row.name || 'Unknown'), // units of its own type the row names ("UH-1 & UH-2" = 2); the rows stay the score weight
+        unitCount: 1, // one BAS program = one unit (Matt 2026-12-09: "UH-1 & UH-2" is one graphic, one program, one logic page = one unit)
         category: row.category,
         categoryLabel: CAT_LABELS[row.category] || row.category,
         location: row.location || '',
@@ -18276,13 +18276,8 @@ function collectASHRAE36Data(projId, reportDate, buildingNames) {
       unitCounts[eq.category] = (unitCounts[eq.category] || 0) + eq.unitCount;
       unitCount += eq.unitCount;
     });
-    // The heaters that the points of the other rows name (a zone row with CUH-18 Enable / Status): units of the building, counted by emPointHeaterUnits (the
-    // one owner), never twice with a heater row. They add to the unit counts and to the heater group of the report; they are no row of the score.
-    var pointHeaterUnits = emPointHeaterUnits(rows, auditableRows.filter(function (r) { return r.category === 'heater'; }).map(function (r) { return r.equipName || r.name || ''; }));
-    if (pointHeaterUnits.length) {
-      unitCounts.heater = (unitCounts.heater || 0) + pointHeaterUnits.length;
-      unitCount += pointHeaterUnits.length;
-    }
+    // One BAS program is one unit (Matt 2026-12-09: "It's 1 graphic page, 1 program, 1 logic page... we should just consider that 1 unit"): heater points
+    // inside another program (a zone row with CUH-18 Enable / Status) add no unit, so the totals do not move with point mapping.
 
     // What the BAS holds of a VRF system besides its indoor units (Matt 2026-12-07, M-16): the outdoor units (category 'vrf', not scored) and the number of the
     // indoor units whose CO2 reading sits on a monitoring row of its own (emCo2LinkedRow, the one owner of that link).
@@ -18302,7 +18297,6 @@ function collectASHRAE36Data(projId, reportDate, buildingNames) {
       unitCount: unitCount,
       unitCounts: unitCounts,
       vrfInfo: vrfInfo, // { outdoorUnits, co2Units }: the VRF outdoor units and the indoor units with a CO2 monitoring row
-      pointHeaterUnits: pointHeaterUnits, // [{ name, rowName }]: heater units named by the points of rows of another type
       equipResults: equipResults,
       pointPct: pointPct,
       seqPct: seqPct,
@@ -18978,7 +18972,7 @@ function _a36RecommendedCoverText(d) {
 }
 
 // The equipment units that at least one opportunity names (a unit with two opportunities counts once; an opportunity of the whole building names no
-// unit): { 'library|unit name': { cat: equipment category ('' when the opportunity has none), units: the units the row names (emNamedUnitCount) } }. The one rule
+// unit): { 'library|unit name': { cat: equipment category ('' when the opportunity has none), units: 1, one program = one unit } }. The one rule
 // behind every "on N units" count of the audit and behind the unit counts of the audit rings (_a36AuditRingStats). libName (optional) limits it to one library.
 function _a36AuditAffectedUnits(findings, libName) {
   var hit = {};
@@ -18988,7 +18982,7 @@ function _a36AuditAffectedUnits(findings, libName) {
       if (!u) return;
       var k = f.lib + '|' + _a36DetNorm(u);
       var cat = f.category || (f.affectedCategories && f.affectedCategories[i]) || '';
-      if (!hit[k]) hit[k] = { cat: '', units: emNamedUnitCount(u) };
+      if (!hit[k]) hit[k] = { cat: '', units: 1 }; // one program = one unit
       if (cat) hit[k].cat = cat;
     });
   });
@@ -26717,17 +26711,7 @@ function _a36DetGroups(b, rowsById) {
       byLabel[label] = { label: label, category: cat, units: [], names: [], shown: [], singleZone: _a36DetIsSingleZoneUnit(eq, row) };
       groups.push(byLabel[label]);
     }
-    // A row that names several units of its type ("UH-1 & UH-2") is one entry for each unit it names, so every count of the group counts the units.
-    for (var named = 0; named < eq.unitCount; named++) byLabel[label].units.push(eq);
-  });
-  // The heaters that the points of other rows name (b.pointHeaterUnits, emPointHeaterUnits) are units of the heater group: the group counts the same
-  // heaters as the unit counts of the building. They carry no audit result of their own (the row that holds their points is scored by its own type); the one point they carry is the enable point (own, or the shared enable of the row) that the heater sentence reads.
-  (b.pointHeaterUnits || []).forEach(function (hu) {
-    if (!byLabel.Heater) {
-      byLabel.Heater = { label: 'Heater', category: 'heater', units: [], names: [], shown: [], singleZone: false };
-      groups.push(byLabel.Heater);
-    }
-    byLabel.Heater.units.push({ id: '', name: hu.name, unitCount: 1, category: 'heater', categoryLabel: 'Heater', location: '', sharedEnable: !!hu.sharedEnable, compliance: { missingPoints: [], coveredPoints: hu.enable ? [{ categoryKey: 'enable', categoryLabel: 'Enable', ashrae36PointName: 'Enable' }] : [], naPoints: [] }, seqReadiness: {}, pointDerived: true });
+    byLabel[label].units.push(eq); // one program = one unit (Matt 2026-12-09)
   });
   groups.forEach(function (g) {
     g.units.sort(function (a, c) {
@@ -28867,7 +28851,7 @@ function _a36DetModel(d, rowsById, picMap, loaded) {
         if (eq.category !== 'lighting' && eq.category !== 'dhw' && emZoneScheduleDisplay(row).indexOf('Occ ') === 0 && _a36DetRunsAllDay(row)) otherAllDay.push({ name: eq.name || 'Unknown', category: eq.category, count: eq.unitCount });
         return;
       }
-      schedTotal += eq.unitCount; // units, not rows ("UH-1 & UH-2" is two)
+      schedTotal += eq.unitCount;
       var t = emZoneScheduleDisplay(row);
       if (t.indexOf('Occ ') === 0) {
         if (_a36DetRunsAllDay(row)) {
@@ -29751,7 +29735,7 @@ var A36_DET_SEQ = {
   thermostat_lockout: [{ c: 'fcu', fn: 'zone', on: 'The thermostat cannot change the mode or setpoint while the building is occupied.' }],
   zone_vacant_setback: [{ c: 'term', fn: 'zone', on: 'When a zone is scheduled as occupied but its occupancy sensor shows it vacant, the heating setpoint lowers, the cooling setpoint rises and the minimum airflow lowers.' }],
   co2_zone_airflow: [{ c: 'term', fn: 'zone', on: 'The terminal minimum airflow rises with the zone carbon dioxide (CO2) level.' }],
-  optimal_start: [{ c: 'term fcu heater', fn: 'zone', on: 'The building automation system learns the heating and cooling rate of the zone and starts the equipment early to reach setpoint at occupancy.' }],
+  optimal_start: [{ c: 'term fcu heater', fn: 'zone', on: 'The program has Learning Adaptive Optimal Start, with a learned heating capacity and a learned cooling capacity.' }], // the words of the WebCTRL screen block (Matt 2026-12-09 #1 principle)
   unit_heater_enable: [{ c: 'heater', fn: 'start', on: 'The heater turns on when the zone heating demand exceeds a limit.' }],
   unit_heater_fan: [{ c: 'heater', fn: 'start', on: 'The heater fan runs when heating demand exceeds a limit, with a switching margin.' }],
   exhaust_occupancy_run: [{ c: 'ef', fn: 'ef', on: 'The exhaust fan starts and stops on the occupied schedule.', all: 'Each exhaust fan starts and stops on the occupied schedule.' }],
@@ -30656,7 +30640,10 @@ function _a36DetControlSentences(g, f, params, proof) {
     if (tcfg.length) {
       _a36DetFactSentences(
         tcfg.map(function (c) {
-          return c.electricReheat ? 'has an electric reheat point' : c.heating === 'airOnly' ? 'has no reheat valve point' : '';
+          // A dual-duct unit with no heating valve point of its own says so (Matt 2026-12-09, Blue Valley: "It only serves the AHU-1? Not the VAV boxes?").
+          if (c.electricReheat) return 'has an electric reheat point';
+          if (c.heating === 'airOnly') return 'has no reheat valve point';
+          return c.dualDuct && !c.heatValve ? 'has no heating valve point' : '';
         }),
         { one: 'The terminal unit', each: 'Each terminal unit' },
         'terminal unit',
@@ -30837,13 +30824,7 @@ function _a36DetControlSentences(g, f, params, proof) {
     var heaterWho = total === 1 ? 'The heater' : 'Each heater';
     // An enable point shows that the system enables the heater; it does not show what starts it (an enable can read Off while the schedule reads On),
     // so the sentence names no schedule (2026-12-04 claim check).
-    // A heater program with one Enable point for all its heaters (emPointHeaterUnits: sharedEnable) enables them together, not each by itself (2026-12-09, A6).
-    var sharedEnableN = g.units.filter(function (eq) { return eq.sharedEnable; }).length;
-    if (has('enable') && sharedEnableN > 0 && sharedEnableN === cnt('enable')) addLow('The program of the heaters has one enable point for all its heaters.', 'start');
-    else if (has('enable')) {
-      addLow(some(['enable'], 'heater') ? lead(['enable'], 'heater', 'The heater has an enable point.') : heaterWho + ' has an enable point.', 'start');
-      if (sharedEnableN > 0) addLow(_a36DetUpperFirst(_a36DetCountWord(sharedEnableN)) + ' heaters share one enable point with the other heaters of their program.', 'start');
-    }
+    if (has('enable')) addLow(some(['enable'], 'heater') ? lead(['enable'], 'heater', 'The heater has an enable point.') : heaterWho + ' has an enable point.', 'start');
     else if (sched) addLow(heaterWho + ' has an occupied schedule.', 'start');
     seqAdd('start');
     seqAdd('zone');
@@ -30898,8 +30879,13 @@ var A36_DET_HEATER_KINDS = [
   { re: /\bE?UH\b|\bE?UH-?\d|unit\s*heater/i, one: 'unit heater', many: 'unit heaters' },
 ];
 function _a36DetGroupCountPhrase(g) {
+  return _a36DetJoin(_a36DetGroupCountParts(g));
+}
+// The same count as list items: one item, or one item per heater kind (the System Overview lists them as items of its own list, so it never
+// prints "five baseboard heaters and three unit heaters and one exhaust fan").
+function _a36DetGroupCountParts(g) {
   var n = g.units.length;
-  var plain = _a36DetCountWord(n) + ' ' + _a36DetTypePlural(g.label, n);
+  var plain = [_a36DetCountWord(n) + ' ' + _a36DetTypePlural(g.label, n)];
   if (g.category !== 'heater') return plain;
   var counts = [];
   var other = 0;
@@ -30916,8 +30902,8 @@ function _a36DetGroupCountPhrase(g) {
   A36_DET_HEATER_KINDS.forEach(function (kind, i) {
     if (counts[i]) parts.push(_a36DetCountWord(counts[i]) + ' ' + (counts[i] === 1 ? kind.one : kind.many));
   });
-  if (other) parts.push(_a36DetCountWord(other) + ' ' + (other === 1 ? 'heater' : 'heaters'));
-  return parts.length > 1 ? _a36DetJoin(parts) : plain;
+  if (other) parts.push(_a36DetCountWord(other) + (parts.length ? ' other ' : ' ') + (other === 1 ? 'heater' : 'heaters'));
+  return parts.length > 1 ? parts : plain;
 }
 
 // The plural of an equipment type label in lower case ("Exhaust Fan" -> "exhaust fans"). A word with a digit or two capitals stays as stored.
@@ -30937,10 +30923,13 @@ function _a36DetTypePlural(label, n) {
 // of the chapter (_a36DetGroups, the same list the descriptions use), so the count is the count of the units. The units of a type are
 // named when there are 1 to 3 of them; more are counted only.
 function _a36DetOverviewText(libraryName, groups, lighting, vrfInfo) {
-  var parts = groups.map(function (g) {
+  var parts = [];
+  groups.forEach(function (g) {
     var n = g.units.length;
-    var text = _a36DetGroupCountPhrase(g);
-    if (n > 3 || g.category === 'hwp' || g.category === 'chwp') return text;
+    var kinds = _a36DetGroupCountParts(g);
+    if (kinds.length > 1) return void parts.push.apply(parts, kinds);
+    var text = kinds[0];
+    if (n > 3 || g.category === 'hwp' || g.category === 'chwp') return void parts.push(text);
     // "AHU-3 (Dock 08)" is named "AHU-3": the room is not needed here. A name that still holds a bracket or a comma would nest inside the
     // list brackets, so such a group is counted only.
     var names = g.shown
@@ -30948,12 +30937,12 @@ function _a36DetOverviewText(libraryName, groups, lighting, vrfInfo) {
         return name.replace(/^([A-Za-z]{1,6}-?\d[^\s(]*)\s+\(.*\)$/, '$1');
       })
       .filter(function (name, at, all) {
-        return all.indexOf(name) === at; // a row that names two units is in the group twice: its name prints once
+        return all.indexOf(name) === at; // two rows with the same name print it once
       });
     var plain = names.every(function (name) {
       return !/[(),]/.test(name);
     });
-    return plain ? text + ' (' + names.join(', ') + ')' : text;
+    parts.push(plain ? text + ' (' + names.join(', ') + ')' : text);
   });
   if (lighting) parts.push(_a36DetCountWord(lighting.count) + ' lighting control ' + (lighting.count === 1 ? 'unit' : 'units'));
   if (!parts.length) return libraryName + ' has no equipment in the audit.';
@@ -31892,14 +31881,7 @@ function _a36AuditBuildingTokens(d, b, ctx, showBuildingInfra) {
   var buildTable = function () {
   var TD = tightRows ? A36_AUDIT_TD.replace('padding:5px 8px', 'padding:2px 8px') : A36_AUDIT_TD;
   var rows = cats.map(function (cat, k) {
-    // The heaters that only the points of other rows name (b.pointHeaterUnits) are counted but not scored: the no-opportunity line speaks for the scored heaters only
-    // and says what the others are.
-    var pointN = cat === 'heater' ? (b.pointHeaterUnits || []).length : 0;
-    var cellHtml = findingsCell(byCat[cat] || [], cat, pointN ? counts[cat] - pointN : counts[cat]);
-    if (pointN && !(byCat[cat] || []).length && _a36NoFindingNamed(cat, namedUnits) === 0) {
-      var pointNote = rptCount(pointN) + ' ' + (pointN === 1 ? 'heater has its' : 'heaters have their') + ' BAS points on another unit and ' + (pointN === 1 ? 'is' : 'are') + ' not scored.';
-      cellHtml = counts[cat] - pointN > 0 ? cellHtml + ' (' + _escHtml(pointNote.replace(/\.$/, '')) + ')' : _escHtml(pointNote);
-    }
+    var cellHtml = findingsCell(byCat[cat] || [], cat, counts[cat]);
     return row([_escHtml(crossTerm && cat === termCats[0] ? 'Zone Terminal Units' : _a36CatCountLabel(cat, 2)), rptCount(counts[cat]), cellHtml], k);
   });
   if (b.lighting) rows.push(row([_escHtml(_a36CatCountLabel('lighting', 2)), rptCount(b.lighting.count), findingsCell(lightF, 'lighting', b.lighting.count)], rows.length));
