@@ -383,6 +383,7 @@ function fanReadUnits(projId, bldgId) {
         tons: FAN_HP_CATEGORIES.indexOf(row.category) >= 0 ? null : _fanNum(asset('hpTons')), // size hint only (an RTU is sized in tons)
         drivePoint: drivePoint,
         hasVfd: _fanYesNo(asset('hasVfd')),
+        speedPct: _fanNum(pts.supplyFanSpeed), // the supply fan speed reading (percent), one stored snapshot: the Service Proposal estimates read it as the average airflow share (Matt 2026-12-09, C-2026-12-09-3)
         status: _fanOn(pts.supplyFanStatus),
         occupied: _fanOn(pts.scheduledOccupied),
         hiLoPoints: _fanRowHasHiLo(row),
@@ -784,6 +785,26 @@ function fanBuildingUnitModels(projId, bldgId, totalAnnual) {
   return fanModelUnits(projId, bldgId, def, totalAnnual).filter(function (m) {
     return m.ok;
   });
+}
+/**
+ * The supply fan speed reading of the building (Matt 2026-12-09, C-2026-12-09-3: the fan speed reading replaces the default average airflow share of the Service Proposal
+ * estimates). The mean of the supply fan speed readings (percent, one stored Equipment Matrix snapshot per unit; a reading of 0 or above 100 is left out).
+ * @returns {{share:number, units:number}|null} share = mean speed / 100 (0 to 1); null when no unit has a reading
+ */
+function fanBuildingSpeedReading(projId, bldgId) {
+  var speeds = fanReadUnits(projId, bldgId)
+    .units.map(function (u) {
+      return u.speedPct;
+    })
+    .filter(function (pct) {
+      return pct != null && pct > 0 && pct <= 100;
+    });
+  if (!speeds.length) return null;
+  var sum = 0;
+  speeds.forEach(function (pct) {
+    sum += pct;
+  });
+  return { share: sum / speeds.length / 100, units: speeds.length };
 }
 var FAN_BUILDING_DEFAULT_ID = 'default-fans'; // the id of the one default fan unit of a building with no sized fan unit (fanBuildingUnitModels)
 

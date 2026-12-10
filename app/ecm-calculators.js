@@ -479,7 +479,7 @@ function oaWorkbookKwPerTonFromInputs(inp, prefix) {
    Inputs the callers do not hold, taken from the workbook: target and base enthalpy (OA_WORKBOOK_TARGET_ENTHALPY / OA_WORKBOOK_BASE_ENTHALPY), first weekday 1 (no
    effect on bins), fan kW 0 (both sides run the same fan hours, so fan savings are 0). kW per ton = 12,000 / (COP x Btu per kWh) at all four outdoor steps
    (the callers know one COP).
-   Returns un-rounded { avgOaReduction, cfm_saved, therms_saved (gas heating, through AFUE), cool_kwh_saved }, or null when the city has no weather. Quantities only. */
+   Returns un-rounded { avgOaReduction, cfm_saved, therms_saved (gas heating, through AFUE), cool_kwh_saved, existing: { therms, cool_kwh } (the model's own existing use) }, or null when the city has no weather. Quantities only. */
 function dcvHourlySavings(p) {
   const weather = oaCityBinWeather(p.weather, p.city_id);
   if (!weather) return null;
@@ -500,12 +500,16 @@ function dcvHourlySavings(p) {
     fanKw: 0,
   };
   const side = (fraction) => ({ oaCfm: p.oa_cfm_design, dcvFraction: fraction, kwPerTon: [kwPerTon, kwPerTon, kwPerTon, kwPerTon], wheel: null });
-  const saved = oaWorkbookSavings(side(1), side(1 - avgOaReduction), building, weather).saved;
+  const model = oaWorkbookSavings(side(1), side(1 - avgOaReduction), building, weather);
+  const saved = model.saved;
+  const sumYear = (months) => months.reduce((sum, value) => sum + value, 0);
   return {
     avgOaReduction: avgOaReduction,
     cfm_saved: p.oa_cfm_design * avgOaReduction,
     therms_saved: saved.heatingTherms,
     cool_kwh_saved: saved.coolingKwh,
+    // The existing use of the same model (design outdoor air at full flow): the base the Service Proposal scales its saving to (computations/measure-savings.js _msScale).
+    existing: { therms: sumYear(model.existing.heatingTherms), cool_kwh: sumYear(model.existing.coolingKwh) },
   };
 }
 

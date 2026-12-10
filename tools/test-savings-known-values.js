@@ -86,7 +86,7 @@ const loadOwners = fs.existsSync(path.join(__dirname, 'savings-sandbox.js')) ? r
     document: { getElementById: () => ({}), createElement: el, head: el(), body: el(), addEventListener() {}, querySelector: () => null, querySelectorAll: () => [], documentElement: el() },
     sget: (k, d) => (k in store ? JSON.parse(JSON.stringify(store[k])) : d),
     sset() {}, showToast() {}, setTimeout, clearTimeout, localStorage: { getItem: () => null, setItem() {} }, navigator: {},
-    collectASHRAE36Data: () => ({ buildings: [{ name: 'Test Hall', equipResults: [{ category: 'vav', existingSchedule: { startMin: 480, stopMin: 1080 } }], equipCounts: counts }] }),
+    collectASHRAE36Data: () => ({ buildings: [{ name: 'Test Hall', equipResults: [{ category: 'vav', heatingType: { key: 'hydronic', known: true }, existingSchedule: { startMin: 480, stopMin: 1080 } }], equipCounts: counts }] }), // C-2026-12-09-3: the terminal unit shows reheat equipment, so the pinned values stay
     getUDBldgs: () => [{ id: 'Test Hall', name: 'Test Hall' }],
     _a36UtilityBuilding: (d, b) => (b.name === 'Test Hall' ? { id: 'Test Hall', name: 'Test Hall' } : null),
     buildingAnnualUse: (pid, id) => (id === 'Test Hall' ? use : null),
