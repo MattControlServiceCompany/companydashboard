@@ -2508,6 +2508,9 @@ async function siteResetAllMeterTableSettings() {
    site-ui.js delegates to this array and should NOT maintain its own copy.
 */
 var RELEASE_NOTES = [
+  { v: 'v2026.12.09.425', date: '2026-12-09', title: 'Audit Report wording and layout; Service Proposal savings tied to the bills',
+    items: [ { type: 'improved', text: 'Audit Report: lighting, timer, fan, economizer, reheat and setpoint sentences name only the points and settings the BAS screens show. Figures move to the next page with their caption, so fewer pages have large white space.' },
+             { type: 'improved', text: 'Service Proposal: savings use the stored setpoints and fan speeds of the units, count reheat only where the units show reheat equipment, and are scaled to the cooling measured from the bills where the model covers the whole building.' } ] },
   { v: 'v2026.12.09.424', date: '2026-12-09', title: 'Audit Report and Service Proposal accuracy',
     items: [ { type: 'improved', text: 'Audit Report: every sentence about a control sequence states only what the BAS screens and points show. Units that run the same program count as one unit. Counts from one to nine are written as words.' },
              { type: 'improved', text: 'Service Proposal: duct static pressure reset savings use the fan hours of the BAS occupied schedule of the building; a building with no schedule uses 3,640 hours a year.' } ] },
