@@ -2508,6 +2508,9 @@ async function siteResetAllMeterTableSettings() {
    site-ui.js delegates to this array and should NOT maintain its own copy.
 */
 var RELEASE_NOTES = [
+  { v: 'v2026.12.09.424', date: '2026-12-09', title: 'Audit Report and Service Proposal accuracy',
+    items: [ { type: 'improved', text: 'Audit Report: every sentence about a control sequence states only what the BAS screens and points show. Units that run the same program count as one unit. Counts from one to nine are written as words.' },
+             { type: 'improved', text: 'Service Proposal: duct static pressure reset savings use the fan hours of the BAS occupied schedule of the building; a building with no schedule uses 3,640 hours a year.' } ] },
   { v: 'v2026.12.09.423', date: '2026-12-09', title: 'Monthly estimated savings, one month-use source',
     items: [ { type: 'new', text: 'Service Proposal and Energy Savings: a Monthly Estimated Savings table for each option, with an Excel download. Each month follows the building use of that month.' },
              { type: 'improved', text: 'Use per month: annual bills are now shared over their months. The scorecard, the Dashboard building table, the EUI card and the Benchmarking table read the same 12 months, so they show the same EUI.' },
