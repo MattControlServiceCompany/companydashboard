@@ -14,6 +14,6 @@ const ok = (c, m) => {
 ok(heater.length > 100, 'the heater branch is found');
 ok(!/starts and stops/.test(heater), 'the heater sentence does not say "starts and stops" on the schedule');
 // Matt 2026-12-09 #1 principle: point list, no inferred logic
-ok(/'The heater has an enable point\.'/.test(heater) && /' has an enable point\.'/.test(heater) && !/enables the heater/.test(heater.replace(/\/\/.*$/gm, '')), 'the heater sentence lists the enable point (a point list), it does not say the system enables the heater');
+ok(/BAS \+ 'sends the ' \+ hNoun \+ ' an on\/off command\.'/.test(heater) && /' an on\/off command\.'/.test(heater) && !/enables the heater/.test(heater.replace(/\/\/.*$/gm, '')), 'the heater sentence says the system sends the heater (named by its type, Matt 2026-12-10) an on/off command, it does not say the system enables the heater');
 console.log(fails ? fails + ' FAILED' : 'ALL PASSED');
 process.exit(fails ? 1 : 0);

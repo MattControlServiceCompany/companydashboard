@@ -46,10 +46,10 @@ const ok = (c, m) => {
     });
     const t = res.text.replace(/[\u2011\u2010]/g, '-');
     const has = (re) => (re.exec(t) || [])[0] || '';
-    ok(/has points for two heaters \(UH-1 & UH-2, UH-3\)/.test(t), 'overview: two heater programs = two heaters: ' + has(/Alpha Library has points for[^.]*\./));
-    ok(/Alpha Library has two heaters\./.test(t), 'type paragraph: "Alpha Library has two heaters." ' + has(/Alpha Library has [a-z]+ heaters?\./));
-    ok(/Beta Library has one heater\./.test(t) && !/Beta Library has two heaters/.test(t), 'one program "CUH-20 & -21" is one heater: ' + has(/Beta Library has [a-z]+ heaters?\./));
-    ok(/two VAV terminal units|two variable air volume terminal units|two [^.,]*terminal units/.test(t.split('Gamma Library has points for')[1] || ''), 'room slash names stay one unit each (two terminal units)');
+    ok(/includes two unit heaters \(UH-1 & UH-2, UH-3\)/.test(t), 'overview: two heater programs = two heaters: ' + has(/Alpha Library includes[^.]*\./));
+    ok(/Alpha Library has two unit heaters\./.test(t), 'type paragraph (Matt 2026-12-10: the heater type): "Alpha Library has two unit heaters." ' + has(/Alpha Library has [a-z]+ heaters?\./));
+    ok(/Beta Library has one cabinet unit heater\./.test(t) && !/Beta Library has two/.test(t), 'one program "CUH-20 & -21" is one heater: ' + has(/Beta Library has [a-z]+ heaters?\./));
+    ok(/two VAV terminal units|two variable air volume terminal units|two [^.,]*terminal units/.test(t.split('Gamma Library includes')[1] || ''), 'room slash names stay one unit each (two terminal units)');
     ok(res.total === 5 && res.rowsTotal === 5, 'the unit total equals the programs (rows): totalEquip ' + res.total + ' (rows ' + res.rowsTotal + ')');
     ok(/Control Service Company reviewed (five|5) pieces of equipment/.test(t), 'executive summary: five pieces of equipment: ' + has(/reviewed [^.]*pieces of equipment/));
     ok(/Heaters\s+2\b/.test(t) && /Heaters\s+1\b/.test(t), 'building tables: Alpha 2 heaters, Beta 1 heater');

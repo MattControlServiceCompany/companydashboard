@@ -62,7 +62,7 @@ const ok = (c, m) => {
     ok(!/six heaters|10 heaters/.test(t), 'no text counts the point heaters as units');
     ok(!/BAS points on another unit/.test(t), 'no "points on another unit" note: there are no such units');
     ok(/Heaters\s+1\b/.test(t), 'Alpha building table row: Heaters 1');
-    ok(/The heater has an enable point\./.test(res.text) && !/enables each heater/.test(res.text), 'Alpha: the heater row has an enable point for each heater (Matt 2026-12-09 #1 principle: a point list)');
+    ok(/The (building automation system|BAS) sends the cabinet unit heater an on\/off command\./.test(res.text) && !/enables each heater/.test(res.text), 'Alpha: the heater row has an on/off command for each heater (Matt 2026-12-09 #1 principle: a point list)');
     ok(errs.length === 0, 'no page errors: ' + errs.slice(0, 2).join(' | '));
   } finally {
     await ctx.close();

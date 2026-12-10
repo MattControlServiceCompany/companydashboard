@@ -14,8 +14,8 @@ const ok = (c, m) => {
 const loopAt = fn.indexOf('var loopAll =');
 ok(loopAt > 0 && /!c\.dualDuct && c\.deckSensors > 0/.test(fn), 'the loop test reads emTerminalConfig (single duct, a flow control loop) for every unit');
 // Matt 2026-12-09 #1 principle: point list, no inferred logic
-ok(/' and a flow control point\.'/.test(fn) && !/airflow control loop that modulates/.test(fn), 'the sentence lists the airflow point and the flow control point, no "modulates its damper" claim');
+ok(/' and commands its airflow\.'/.test(fn) && !/airflow control loop that modulates/.test(fn), 'the sentence says the system measures the airflow and commands it, no "modulates its damper" claim');
 // Matt 2026-12-09 #1 principle: point list, no inferred logic
-ok(loopAt > 0 && loopAt < fn.indexOf("'a damper command point and '") && !/The damper modulates to hold/.test(fn), 'the flow control point sentence comes before the damper-point sentence, and no "modulates" sentence is left');
+ok(loopAt > 0 && loopAt < fn.indexOf("'commands the damper and measures the '") && !/The damper modulates to hold/.test(fn), 'the flow control sentence comes before the damper sentence, and no "modulates" sentence is left');
 console.log(fails ? fails + ' FAILED' : 'ALL PASSED');
 process.exit(fails ? 1 : 0);

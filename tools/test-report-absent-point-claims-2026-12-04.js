@@ -75,14 +75,14 @@ const ok = (c, m) => {
     ok(/_invTotalOnUnits \+= emUnitPointCount\(unitRow\)/.test(src), 'the inventory total sums the one BAS point count (emUnitPointCount)');
     // 2
     // Matt 2026-12-09 #1 principle: point list, no inferred logic
-    ok(/The plant has an enable point for each boiler and the pump\./.test(r.hw) && /The plant has a status point for each boiler\./.test(r.hw) && !/The building automation system enables|monitors/.test(r.hw), 'hot water, enable and status points: listed as points, no "enables" or "monitors" sentence: ' + r.hw);
+    ok(/The building automation system sends each boiler and the pump an on\/off command\./.test(r.hw) && /shows the status of each boiler\./.test(r.hw) && !/The building automation system enables|monitors/.test(r.hw), 'hot water, on/off command and status: stated as a command and a status, no "enables" or "monitors" sentence: ' + r.hw);
     ok(!/own controller|only when|sets the firing rate|individually|starts and stops/.test(r.hw), 'hot water: no controller, no gate, no firing rate, no start/stop claim: ' + r.hw);
     // Matt 2026-12-09 #1 principle: point list, no inferred logic
-    ok(/The plant has heat request points\./.test(r.hw) && !/receives heat requests/.test(r.hw), 'hot water: heat request points are listed as points, not as received requests: ' + r.hw);
+    ok(/The plant program totals the heating requests that it reads from other controllers\./.test(r.hw) && !/receives heat requests/.test(r.hw), 'hot water: heat request inputs are totaled by the plant program, not stated as received requests: ' + r.hw);
     // Matt 2026-12-09 #1 principle: point list, no inferred logic
-    ok(/The plant has an enable point for the chiller and the pump\./.test(r.chw) && !/enables the chiller/.test(r.chw) && !/own controller|sets the capacity|starts and stops/.test(r.chw), 'chilled water, enable and status only: no controller or capacity claim: ' + r.chw);
+    ok(/sends the chiller and the pump an on\/off command\./.test(r.chw) && !/enables the chiller/.test(r.chw) && !/own controller|sets the capacity|starts and stops/.test(r.chw), 'chilled water, enable and status only: no controller or capacity claim: ' + r.chw);
     // 3
-    ok(/has no reheat valve point/.test(r.term) && !/reheat coil|gets its heat/.test(r.term), 'terminal: no reheat valve point, no reheat coil claim: ' + r.term);
+    ok(/has no reheat valve on the building automation system/.test(r.term) && !/reheat coil|gets its heat/.test(r.term), 'terminal: no reheat valve on the system, no reheat coil claim: ' + r.term);
     ok(r.termNa && !/heated by|heats this|no heating device on/.test(r.termNa.reason || r.termNa.why || JSON.stringify(r.termNa)) && /point/.test(JSON.stringify(r.termNa)), 'matrix reason for a hot deck terminal names points: ' + JSON.stringify(r.termNa));
     ok(r.termNa2 && /point/.test(JSON.stringify(r.termNa2)) && !/no heating device on/.test(JSON.stringify(r.termNa2)), 'matrix reason for a cooling-only terminal names the point: ' + JSON.stringify(r.termNa2));
     // 4
@@ -93,7 +93,7 @@ const ok = (c, m) => {
     ok(/compares outdoor air enthalpy with return air enthalpy/.test(r.co2Covered) && !/return air enthalpy sensor/.test(r.co2Covered + r.co2None + r.co2Missing), 'economizer comparison sentence names no return air enthalpy sensor');
     // 6
     // Matt 2026-12-09 #1 principle: point list, no inferred logic
-    ok(/an outdoor air enthalpy point/.test(r.enth) && !/outdoor air enthalpy sensor/.test(r.enth), 'a unit with an Outside Air Enthalpy point lists the point, not a sensor: ' + r.enth);
+    ok(/an outdoor air enthalpy reading/.test(r.enth) && !/outdoor air enthalpy sensor/.test(r.enth), 'a unit with an Outside Air Enthalpy point lists the reading, not a sensor: ' + r.enth);
     ok(!/enthalpy/.test(r.enthNone), 'a unit without the point lists no enthalpy sensor: ' + r.enthNone);
   } finally {
     await ctx.close();

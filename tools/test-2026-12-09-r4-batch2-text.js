@@ -106,9 +106,9 @@ const ok = (c, m) => {
     });
 
     // 1
-    ok(/lights on and lights off points/.test(r.lightOnOff) && !/relay|command point/.test(r.lightOnOff), '1. lights on and off points are named, no relay: ' + r.lightOnOff);
-    ok(/a relay point/.test(r.lightRelay), '1. a relay output is a relay point: ' + r.lightRelay);
-    ok(/a load command point/.test(r.lightLevel) && /a load level point/.test(r.lightLevel) && !/dimming/.test(r.lightLevel), '1. "Load 1 Level" is a load level point, no "dimming": ' + r.lightLevel);
+    ok(/commands the lights through lights on and lights off commands/.test(r.lightOnOff) && !/relay|command point/.test(r.lightOnOff), '1. lights on and off commands are named, no relay: ' + r.lightOnOff);
+    ok(/commands the lights through a relay/.test(r.lightRelay), '1. a relay output is a relay the system commands: ' + r.lightRelay);
+    ok(/commands the lights through a load command/.test(r.lightLevel) && /a load level on the building automation system/.test(r.lightLevel) && !/dimming/.test(r.lightLevel), '1. "Load 1 Level" is a load level, no "dimming": ' + r.lightLevel);
     ok(!/load level point/.test(r.lightDim), '1. a dimmer output is no load level point: ' + r.lightDim);
     // 2
     ok(r.left === ', leaving out one unit, VAV-9, which reported no setpoint readings' && !/offline/.test(r.left), '2. no "(offline)": ' + r.left);
@@ -128,8 +128,8 @@ const ok = (c, m) => {
     // 7
     ok(/The economizer section of the program has a PID control block\./.test(r.econ) && !/positions/.test(r.econ), '7. a PID control block, no claim about the dampers: ' + r.econ);
     // 6
-    ok(!/Each unit has[^.]*supply fan speed command/.test(r.partial) && /Unit 1 and Unit 2 have a supply fan speed command point/.test(r.partial), '6. a point on two of three units names those units: ' + r.partial);
-    ok(/Each unit has[^.]*supply fan speed command/.test(r.allHave), '6. a point on every unit keeps "Each unit has": ' + r.allHave);
+    ok(!/Each unit [^.]*supply fan speed/.test(r.partial) && /commands the supply fan speed for Unit 1 and Unit 2\./.test(r.partial), '6. a point on two of three units names those units: ' + r.partial);
+    ok(/commands the supply fan speed[^.]* for each unit\./.test(r.allHave), '6. a point on every unit keeps "for each unit": ' + r.allHave);
     // 9
     ok(/with a reheat point/.test(r.reheatDown) && !/electric/.test(r.reheatDown), '9. a known reheat point: no heat-source word: ' + r.reheatDown);
     ok(/treated as electric reheat/.test(r.reheatUnknown), '9. no heating source on file keeps its own wording: ' + r.reheatUnknown);

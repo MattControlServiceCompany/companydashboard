@@ -107,8 +107,8 @@ const ok = (c, m) => {
 
     // ---- FIX 1 in the report: the count is of heaters ----
     ok(r2.heater.join('|') === 'UH-1 & UH-2:1:enable|Perimeter Heat A:1:|UH-5:1:', 'FIX 1: only the row with no enable or status point is missing the enable point: ' + r2.heater.join('|'));
-    const m = r2.text.match(/(\w+) of the (\w+) heaters? (?:lack|has|have|lacks)[^.]*\./);
-    ok(!!m && /^one$/i.test(m[1]) && m[2] === 'three', 'FIX 1: one program = one heater: one of the three heaters (UH-1 & UH-2): ' + (m ? m[0] : 'no sentence'));
+    const m = r2.text.match(/(\w+) of the (\w+) unit heaters? (?:lack|has|have|lacks)[^.]*\./); // Matt 2026-12-10: heaters are grouped by type (UH-1 & UH-2 and UH-5 are the two unit heaters)
+    ok(!!m && /^one$/i.test(m[1]) && m[2] === 'two', 'FIX 1: one program = one heater: one of the two unit heaters (UH-1 & UH-2): ' + (m ? m[0] : 'no sentence'));
 
     // ---- FIX 3 ----
     ok(r2.dcv.totalAHU === 3 && r2.dcv.ahuMissingCO2 === 2, 'FIX 3 setup: 2 of 3 air handlers have no CO2 point: ' + JSON.stringify(r2.dcv));

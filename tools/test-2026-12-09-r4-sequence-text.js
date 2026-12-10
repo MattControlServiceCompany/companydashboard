@@ -6,7 +6,7 @@
 //   3. return_fan_tracking: no "follows the supply fan"; the stored screen value prints (speed offset or multiplier), a row with no value prints nothing,
 //      and the points sentence keeps the return fan speed command for a unit with no sentence.
 //   4. hotdeck_oa_limit / hotdeck_oa_reset: "high limit" only where the screen says so; the other screen prints its own reset limit; the owner maps the text.
-//   5. "different control programs" is gone: the raw export proves a different list of points.
+//   5. "different control programs" is gone: the raw export proves a different list of points (the text says "different equipment").
 //   6. plant_run_timers and 7. min_airflow_by_mode state only that the settings exist.
 // Run: CH_TMP_ROOT=<scratch> node tools/test-2026-12-09-r4-sequence-text.js   (exit 0 = all pass)
 'use strict';
@@ -133,7 +133,7 @@ const ok = (c, m) => {
     // 3
     ok(/The return fan has a speed offset of 15%\./.test(r.rfOffset) && !/follows|times/.test(r.rfOffset), '3. offset from the stored screen value, no "follows": ' + r.rfOffset);
     ok(/On Unit 1 the return fan speed command is the supply fan speed command times 0\.65\./.test(r.rfRatioTwo) && !/follows/.test(r.rfRatioTwo), '3. multiplier from the stored value, the unit named: ' + r.rfRatioTwo);
-    ok((r.rfRatioTwo.match(/return fan speed command/g) || []).length === 2, '3. the unit with no sentence keeps its return fan speed command in the points sentence (2 mentions: sentence + points): ' + r.rfRatioTwo);
+    ok((r.rfRatioTwo.match(/return fan speed/g) || []).length === 2, '3. the unit with no sentence keeps its return fan speed in the commands sentence (2 mentions: sentence + commands): ' + r.rfRatioTwo);
     ok(!/return fan has a speed|return fan speed command is|follows/.test(r.rfNoValue) && !/return fan has a speed|return fan speed command is|follows/.test(r.rfNone), '3. a row with no stored value, or no row, prints no return fan sequence sentence: ' + r.rfNoValue + ' // ' + r.rfNone);
     ok((r.rfOffset.match(/return fan speed command/g) || []).length === 0, '3. a unit whose sentence prints does not repeat its return fan speed command in the points sentence: ' + r.rfOffset);
     // 4
@@ -148,15 +148,15 @@ const ok = (c, m) => {
     ok(/The plant has start delay, stop delay and minimum on and off time settings\./.test(r.timers) && !/apply to the plant equipment/.test(r.timers), '6. plant timers: the settings exist: ' + r.timers);
     ok(/The minimum airflow has separate setpoints for fan only, cooling and heating\./.test(r.minAir) && !/depends on the operating mode/.test(r.minAir), '7. minimum airflow: separate setpoints: ' + r.minAir);
     // 2
-    ok(/two have a lighting group vacant point/.test(r.lightVacant) && /The unit has [^.]*a lighting group vacant point/.test(r.lightVacantOne), '2. "Lighting Group Vacant" is named as a lighting group vacant point: ' + r.lightVacant + ' // ' + r.lightVacantOne);
+    ok(/a lighting group vacant status on two of the three units/.test(r.lightVacant) && /shows [^.]*a lighting group vacant status/.test(r.lightVacantOne), '2. "Lighting Group Vacant" is named as a lighting group vacant status: ' + r.lightVacant + ' // ' + r.lightVacantOne);
     ok(!/occupancy status/.test(r.lightVacant + r.lightVacantOne + r.lightSensor), '2. no "occupancy status" label where no point has that name');
-    ok(/an occupancy sensor point/.test(r.lightSensor) && /an occupancy status point/.test(r.lightStatus) && !/vacant/.test(r.lightSensor + r.lightStatus + r.lightNone), '2. each real point kind keeps its own label: ' + r.lightSensor + ' // ' + r.lightStatus);
+    ok(/an occupancy sensor reading/.test(r.lightSensor) && /an occupancy status\b/.test(r.lightStatus) && !/vacant/.test(r.lightSensor + r.lightStatus + r.lightNone), '2. each real point kind keeps its own label (sensor reading, status): ' + r.lightSensor + ' // ' + r.lightStatus);
     ok(!/occupancy sensor point|occupancy status point|vacant point/.test(r.lightNone), '2. a unit with no occupancy point states none: ' + r.lightNone);
     // 5
     const src = fs.readFileSync(path.join(ROOT, 'app', 'report-engine.js'), 'utf8');
     const printed = src.split(/\r?\n/).filter((l) => !/^\s*\/\//.test(l)).join('\n');
     ok(!/different control programs?/.test(printed), '5. no printed text says "different control program(s)"; the raw export proves only a different list of points');
-    ok((printed.match(/a different list of points|different lists of points/g) || []).length >= 4, '5. the four texts say "a different list of points"');
+    ok((printed.match(/has a different setup on the building automation system|have a different setup on the building automation system/g) || []).length >= 4, '5. the four texts say "a different setup on the building automation system"');
     ok(errs.length === 0, 'no page errors: ' + errs.join(' | '));
   } finally {
     await ctx.close();

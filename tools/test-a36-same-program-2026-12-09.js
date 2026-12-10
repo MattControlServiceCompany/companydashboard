@@ -94,11 +94,11 @@ function fnSrc(name) {
   const items = (n, lacks) => Array.from({ length: n }, (_, i) => ({ name: 'T-' + i, category: 'vav', lacks }));
   const t1 = sb._a36TerminalStandardText({ total: 103, read: 70, otherProgram: 33, items: items(10, [k(0), k(1), k(3)]).concat(items(60, [k(0), k(1)])) });
   check(t1.headline === 'Of the 103 terminal units, 70 have no ' + STD[0].noun + ' and no ' + STD[1].noun + ', and 10 of these have no ' + STD[3].noun + '.', '4. features all known units lack are named together; a feature of some follows with its count: ' + t1.headline);
-  check(t1.otherNote === ' The other 33 terminal units have different lists of points.' && !/control program/.test(t1.impact), '4. the units with a different program are a count of the observation, not the Impact: ' + t1.otherNote);
+  check(t1.otherNote === ' The other 33 terminal units have a different setup on the building automation system.' && !/control program/.test(t1.impact), '4. the units with a different program are a count of the observation, not the Impact: ' + t1.otherNote);
   const t2 = sb._a36TerminalStandardText({ total: 9, read: 9, otherProgram: 0, items: items(9, [k(0)]) });
   check(t2.headline === 'The terminal units have no ' + STD[0].noun + '.' && !/control program/.test(t2.impact), '4. every unit known: no count and no program sentence: ' + t2.headline);
   const t3 = sb._a36TerminalStandardText({ total: 14, read: 3, otherProgram: 1, items: items(3, [k(0)]) });
-  check(t3.headline === 'Of the 14 terminal units, three have no ' + STD[0].noun + '.' && t3.otherNote === ' One other terminal unit has a different list of points.' && !/control program/.test(t3.impact), '4. units with no point list of their own get no program claim: ' + t3.headline + ' //' + t3.otherNote);
+  check(t3.headline === 'Of the 14 terminal units, three have no ' + STD[0].noun + '.' && t3.otherNote === ' One other terminal unit has a different setup on the building automation system.' && !/control program/.test(t3.impact), '4. units with no point list of their own get no program claim: ' + t3.headline + ' //' + t3.otherNote);
 }
 
 process.exit(failed ? 1 : 0);

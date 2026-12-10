@@ -166,7 +166,7 @@ const ok = (c, m) => {
     // 5. pump drive
     ok(out.golf.speed.plain === 'amps' && !/variable frequency/.test(out.golf.phrase), 'rule 5: pumps with amps only are not called variable frequency drive pumps (' + out.golf.speed.plain + ': ' + out.golf.phrase + ')');
     // Matt 2026-12-09 #1 principle: point list, no inferred logic
-    ok(out.hotel.speed.plain === 'variable' && /speed command points/.test(out.hotel.phrase) && !/variable frequency/.test(out.hotel.phrase), 'rule 5: pumps with a speed point list speed command points, no drive claim (' + out.hotel.speed.plain + ': ' + out.hotel.phrase + ')');
+    ok(out.hotel.speed.plain === 'variable' && /whose speed the building automation system commands/.test(out.hotel.phrase) && !/variable frequency/.test(out.hotel.phrase), 'rule 5: pumps with a speed point say the system commands the speed, no drive claim (' + out.hotel.speed.plain + ': ' + out.hotel.phrase + ')');
     console.log('INFO Foxtrot proposal rows: ' + JSON.stringify(out.foxtrotRows));
   } finally {
     await ctx.close();

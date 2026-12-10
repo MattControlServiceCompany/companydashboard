@@ -17780,11 +17780,11 @@ function a36LightingFacts(rows) {
       effect: 'Exterior lighting photocell',
       issueShort: 'No photocell on exterior lighting',
       observed:
-        (ne === 1 ? 'The exterior lighting unit has no photocell point' : 'None of the ' + n(ne) + ' exterior lighting units has a photocell point') +
+        (ne === 1 ? 'The exterior lighting unit has no photocell' : 'None of the ' + n(ne) + ' exterior lighting units has a photocell') +
         ' on the building automation system.' +
-        (allSched ? (ne === 1 ? ' It has a schedule point.' : ' Each has a schedule point.') : ''),
+        (allSched ? (ne === 1 ? ' It has a building automation system schedule.' : ' Each has a building automation system schedule.') : ''),
       impact:
-        'A photocell point lets the system switch exterior lighting by daylight. A time schedule switches lighting at fixed clock times, which do not follow the change in sunrise and sunset through the year.',
+        'A photocell lets the building automation system switch exterior lighting by daylight. A time schedule switches lighting at fixed clock times, which do not follow the change in sunrise and sunset through the year.',
       n: ne,
       total: ne,
       names: neNames,
@@ -17811,8 +17811,8 @@ function a36LightingFacts(rows) {
       label: 'Lighting occupancy control',
       effect: 'Lighting occupancy control',
       issueShort: 'No occupancy control on interior lighting',
-      observed: some(noOcc.length, f.interior.length, 'interior lighting unit') + (noOcc.length === 1 ? ' has' : ' have') + ' a schedule point but no occupancy mode, occupancy sensor or override point on the building automation system.',
-      impact: 'With a schedule point and no occupancy or override point, the system has no point to turn the lights off when the space is vacant or to hold them on after hours.',
+      observed: some(noOcc.length, f.interior.length, 'interior lighting unit') + (noOcc.length === 1 ? ' has' : ' have') + ' a building automation system schedule but no occupancy mode, occupancy sensor or override on the building automation system.',
+      impact: 'With only a schedule and no occupancy sensor or override, the building automation system cannot turn the lights off when the space is vacant or hold them on after hours.',
       n: noOcc.length,
       total: f.interior.length,
       names: noOcc.map(function (u) { return u.name; }),
@@ -18952,12 +18952,12 @@ function _a36ExecLightingSentence(d, oppsOnly) {
   var sc = libsOf('lightingSchedule');
   var oc = ctx ? ctx.model.findings.filter(function (f) { return f.key === 'lightingOccupancy'; }) : [];
   if (ph.length)
-    txt += 'At ' + _a36DetJoin(ph) + ', the building automation system has no photocell point for the exterior lights. ';
+    txt += 'At ' + _a36DetJoin(ph) + ', the building automation system has no photocell for the exterior lights. ';
   if (sc.length) txt += 'At ' + _a36DetJoin(sc) + ', some lighting units have no schedule on the building automation system, so the system cannot switch them off after hours. ';
   oc.forEach(function (f) {
     // The point lists prove the points present and the points absent, not what drives the lights: no "follow the schedule alone" claim (2026-12-10).
     txt += 'At ' + f.lib + ', ' + (f.units === f.total ? (f.total === 1 ? 'the interior lighting unit has' : 'all ' + rptCountWord(f.total) + ' interior lighting units have') : rptCountWord(f.units) + ' of the ' + rptCountWord(f.total) + ' interior lighting units have') +
-      ' a schedule point, with no occupancy mode, occupancy sensor or override point. ';
+      ' a building automation system schedule, with no occupancy mode, occupancy sensor or override. ';
   });
   return txt.replace(/\s+$/, '');
 }
@@ -19411,7 +19411,7 @@ function _a36ExecTerminalStandardParagraph(d) {
         ) +
         '. '
       : '') +
-    (unknown ? 'The counts do not include ' + _a36DetCountWord(unknown) + ' terminal unit' + (unknown === 1 ? '' : 's') + ' with a different list of points. ' : '') +
+    (unknown ? 'The counts do not include ' + _a36DetCountWord(unknown) + ' terminal unit' + (unknown === 1 ? '' : 's') + ' with a different setup on the building automation system. ' : '') +
     'These features ' + _a36DetJoin(feats.map(function (f) { return f.gain; })) + '.'
   );
 }
@@ -26776,10 +26776,19 @@ function _a36DetGroups(b, rowsById) {
   var libName = _a36DisplayName(b);
   var byLabel = {};
   var groups = [];
+  var libHasHwp = (b.equipResults || []).some(function (eq) { return eq.category === 'hwp'; });
   (b.equipResults || []).forEach(function (eq) {
     var label = eq.categoryLabel || eq.category;
     var cat = eq.category;
     var row = rowsById[eq.id];
+    var heaterKind = null;
+    var hotWater = false;
+    if (cat === 'heater') {
+      var hpts = row ? row.pointsRaw || row.points : null;
+      heaterKind = _a36DetHeaterKind(eq.name, hpts);
+      hotWater = _a36DetHeaterHotWater(hpts, libHasHwp);
+      if (heaterKind) label = (hotWater ? 'Hot Water ' : '') + heaterKind.title;
+    }
     if ((eq.category === 'ahu' || eq.category === 'rtu') && row && row.subtype && typeof emFormatEquipTypeLabel === 'function') {
       label = emFormatEquipTypeLabel(Object.assign({}, row, { category: eq.category }));
     }
@@ -26794,7 +26803,7 @@ function _a36DetGroups(b, rowsById) {
     }
     if (!byLabel[label]) {
       // singleZone: the group label names the unit type (single-zone, variable air volume, ...), so every unit of a group has the same answer.
-      byLabel[label] = { label: label, category: cat, units: [], names: [], shown: [], singleZone: _a36DetIsSingleZoneUnit(eq, row) };
+      byLabel[label] = { label: label, category: cat, units: [], names: [], shown: [], singleZone: _a36DetIsSingleZoneUnit(eq, row), heaterKind: heaterKind, hotWater: hotWater };
       groups.push(byLabel[label]);
     }
     byLabel[label].units.push(eq); // one program = one unit (Matt 2026-12-09)
@@ -29330,14 +29339,14 @@ function _a36DetFactSentences(preds, subject, noun, names) {
       var who = _a36DetJoin(names.filter(function (nm, i) { return preds[i] === p; }));
       var named = n > 1
         ? p.replace(/^(\w+)/, function (w) {
-            return w === 'has' ? 'have' : w === 'is' ? 'are' : /^(runs|starts|reports|generates|sends|measures|monitors|follows)$/.test(w) ? w.slice(0, -1) : w;
+            return w === 'has' ? 'have' : w === 'is' ? 'are' : /^(runs|starts|reports|generates|sends|measures|monitors|follows|receives)$/.test(w) ? w.slice(0, -1) : w;
           }).replace(/\bits\b/g, 'their').replace(/\bwhen it is\b/, 'when they are')
         : p;
       return who + ' ' + named + '.';
     }
     // the verb of a predicate in the plural: has -> have, is -> are, else the verb without its s (runs, starts, reports, generates, sends)
     var plural = n > 1 ? p.replace(/^(\w+)/, function (w) {
-      return w === 'has' ? 'have' : w === 'is' ? 'are' : /^(runs|starts|reports|generates|sends|measures|monitors|follows)$/.test(w) ? w.slice(0, -1) : w;
+      return w === 'has' ? 'have' : w === 'is' ? 'are' : /^(runs|starts|reports|generates|sends|measures|monitors|follows|receives)$/.test(w) ? w.slice(0, -1) : w;
     }) : p;
     var lead = _a36DetCountWord(n);
     return lead.charAt(0).toUpperCase() + lead.slice(1) + ' of the ' + _a36DetCountWord(total) + ' ' + noun + 's ' + plural + '.';
@@ -29353,8 +29362,8 @@ function _a36DetPumpPhrase(c, water) {
     if (!n) return;
     var speed = c.pumpSpeed[r];
     var text = _a36DetCountWord(n) + ' ' + (r === 'plain' ? '' : r + ' ') + water + ' pump' + (n > 1 ? 's' : '');
-    if (speed === 'variable') text += n > 1 ? ' with speed command points' : ' with a speed command point';
-    else if (speed === 'drive') text += n > 1 ? ' with drive points' : ' with a drive point';
+    if (speed === 'variable') text += ' whose speed the building automation system commands';
+    else if (speed === 'drive') text += n > 1 ? ' with drives' : ' with a drive';
     parts.push(text);
   });
   return parts;
@@ -29400,9 +29409,9 @@ function _a36DetPlantFactSentences(g, cfg) {
       slotB.push('');
     }
     var valves = [];
-    if (c.bypassValve) valves.push('a bypass valve point');
-    if (c.boilerIsolation) valves.push('an isolation valve point for each boiler');
-    slotValves.push(valves.length ? 'has ' + _a36DetJoin(valves) : '');
+    if (c.bypassValve) valves.push('a bypass valve');
+    if (c.boilerIsolation) valves.push('an isolation valve for each boiler');
+    slotValves.push(valves.length ? 'has ' + _a36DetJoin(valves) + ' on the building automation system' : '');
     // No drive point is unknown, not proof of constant speed (missing input = unknown): nothing is stated.
     slotConst.push('');
   });
@@ -29434,7 +29443,7 @@ function _a36DetAirEquipmentPhrase(c) {
   var heatStages = c.heatingStages ? word(c.heatingStages) + ' heating stage' + (c.heatingStages > 1 ? 's' : '') : '';
   if (c.gasHeat) items.push('gas heat' + (heatStages ? ' with ' + heatStages : ''));
   else if (heatStages) items.push(heatStages);
-  return items.length ? 'has points for ' + _a36DetJoin(items) : '';
+  return items.length ? 'has ' + _a36DetJoin(items) : '';
 }
 
 // "a supply fan and a return fan, each with a drive point": the fans that show a drive point.
@@ -29450,13 +29459,13 @@ function _a36DetFansPhrase(c) {
   // never "six fans with a drive" (Matt, 2026-11-16).
   if (shared) {
     var clauses = c.fans.map(function (f, i) {
-      if (f.each) return items[i] + (f.n === 1 ? ' with a drive point' : ', each with a drive point');
-      return items[i] + (c.fans.length === 1 ? ' and ' : ' with ') + (f.drives === 1 ? 'one drive point' : _a36DetCountWord(f.drives) + ' drive points');
+      if (f.each) return items[i] + (f.n === 1 ? ' with a drive' : ', each with a drive');
+      return items[i] + (c.fans.length === 1 ? ' and ' : ' with ') + (f.drives === 1 ? 'one drive' : _a36DetCountWord(f.drives) + ' drives');
     });
-    return 'has points for ' + _a36DetJoin(clauses);
+    return 'has ' + _a36DetJoin(clauses);
   }
-  var tail = c.fans.length === 1 && c.fans[0].n === 1 ? ' with a drive point' : ', each with a drive point';
-  return 'has points for ' + _a36DetJoin(items) + tail;
+  var tail = c.fans.length === 1 && c.fans[0].n === 1 ? ' with a drive' : ', each with a drive';
+  return 'has ' + _a36DetJoin(items) + tail;
 }
 
 // The configuration sentences of an air unit: its type (dual duct), fans with drives, energy recovery ventilator, cooling and heating equipment.
@@ -29474,7 +29483,7 @@ function _a36DetAirFactSentences(cfg, opts) {
   var slots = [
     function (c) {
       // Matt 2026-12-09 (#1 principle): logic that is not on a read screen is not stated; the sentence lists the points the unit has.
-      return c.dualDuct ? (opts.only ? 'is the only air handler in the building automation system and has hot deck and cold deck points' : 'has hot deck and cold deck points') : '';
+      return c.dualDuct ? (opts.only ? 'is the only air handler in the building automation system and has a hot deck and a cold deck' : 'has a hot deck and a cold deck') : '';
     },
     fanSpecial ? function () { return ''; } : _a36DetFansPhrase,
     function (c) {
@@ -29482,7 +29491,7 @@ function _a36DetAirFactSentences(cfg, opts) {
       var f = c.erv.driveFans.map(function (t) {
         return t + ' fan';
       });
-      return 'has energy recovery ventilator points' + (f.length ? ', with a speed point for its ' + _a36DetJoin(f) : '');
+      return 'has an energy recovery ventilator' + (f.length ? ', and the building automation system commands the speed of its ' + _a36DetJoin(f) : '');
     },
     _a36DetAirEquipmentPhrase,
   ];
@@ -29499,7 +29508,7 @@ function _a36DetAirFactSentences(cfg, opts) {
           return fan.type;
         });
         // A fan speed command point is listed with the fan and static pressure points; with none, the drive point is listed here (one sentence per point).
-        if (!opts.speedListed) out.push(subject.one + ' has ' + (fanUnit.fans.length === 1 ? 'a ' + types[0] + ' fan drive point.' : 'drive points for the ' + _a36DetJoin(types) + ' fans.'));
+        if (!opts.speedListed) out.push(subject.one + ' has ' + (fanUnit.fans.length === 1 ? 'a ' + types[0] + ' fan with a drive.' : _a36DetJoin(types.map(function (t) { return _a36DetArticle(t + ' fan'); })) + ', each with a drive.'));
         if (opts.vfd) opts.vfd.done = true;
       } else if (!explained && cfg.units.some(function (c) { return c.fans.length > 0; })) {
         if (opts.vfd) opts.vfd.done = true;
@@ -29747,7 +29756,7 @@ function _a36TerminalStandardText(ts) {
   var impact = feats.map(function (f) { return f.why; }).join(' ');
   // the units with another program are a fact of the observation, never of the impact (2026-12-09 page read: it printed after the impact text)
   var otherNote =
-    (other > 0 ? ' ' + cap(other === rest ? 'the other ' + (other === 1 ? '' : _a36DetCountWord(other) + ' ') + unitNoun(other) : (other === 1 ? 'one' : _a36DetCountWord(other)) + ' other ' + unitNoun(other)) + (other === 1 ? ' has a different list of points.' : ' have different lists of points.') : '');
+    (other > 0 ? ' ' + cap(other === rest ? 'the other ' + (other === 1 ? '' : _a36DetCountWord(other) + ' ') + unitNoun(other) : (other === 1 ? 'one' : _a36DetCountWord(other)) + ' other ' + unitNoun(other)) + (other === 1 ? ' has a different setup on the building automation system.' : ' have a different setup on the building automation system.') : '');
   return { headline: headline, otherNote: otherNote, impact: impact, feats: feats, counts: n };
 }
 
@@ -30247,6 +30256,14 @@ function _a36DetControlSentences(g, f, params, proof) {
     out.push({ fn: fn || '', text: s.replace(/\.\.$/, '.') });
   }
   var BAS = 'The building automation system ';
+  // "heating and cooling requests", "requests for more air" or "heating and cooling requests and requests for more air": the request words of a list (more air, heating, cooling)
+  function requestWords(list) {
+    var kinds = list.filter(function (r) { return r !== 'more air'; });
+    var parts = [];
+    if (kinds.length) parts.push(_a36DetJoin(kinds) + ' requests');
+    if (list.indexOf('more air') > -1) parts.push('requests for more air');
+    return _a36DetJoin(parts);
+  }
   function subject(list) {
     return 'The ' + _a36DetJoin(list);
   }
@@ -30299,9 +30316,9 @@ function _a36DetControlSentences(g, f, params, proof) {
       seqNotePending =
         'The sequence below is for ' + _a36DetCountWord(readUnits) + ' of the ' + _a36DetCountWord(total) + ' ' + noun(total) + '.' +
         (other === total - readUnits
-          ? (other === 1 ? ' The other ' + noun(1) + ' has a different list of points.' : ' The other ' + _a36DetCountWord(other) + ' ' + noun(other) + ' have different lists of points.')
+          ? (other === 1 ? ' The other ' + noun(1) + ' has a different setup on the building automation system.' : ' The other ' + _a36DetCountWord(other) + ' ' + noun(other) + ' have a different setup on the building automation system.')
           : other > 0
-            ? ' ' + (other === 1 ? 'One other ' + noun(1) + ' has a different list of points.' : _a36DetCountWord(other).replace(/^./, function (c) { return c.toUpperCase(); }) + ' other ' + noun(other) + ' have different lists of points.')
+            ? ' ' + (other === 1 ? 'One other ' + noun(1) + ' has a different setup on the building automation system.' : _a36DetCountWord(other).replace(/^./, function (c) { return c.toUpperCase(); }) + ' other ' + noun(other) + ' have a different setup on the building automation system.')
             : '');
     }
     var shareLead = named ? '' : seqShareLead(n);
@@ -30589,8 +30606,8 @@ function _a36DetControlSentences(g, f, params, proof) {
     dat: 'discharge air temperature sensor',
     mat: 'mixed air temperature sensor',
     rat: 'return air temperature sensor',
-    oat: 'outdoor air temperature point',
-    oaEnthalpy: 'outdoor air enthalpy point',
+    oat: 'outdoor air temperature reading',
+    oaEnthalpy: 'outdoor air enthalpy reading',
     dsp: 'duct static pressure sensor',
     oaFlow: 'outdoor airflow measurement',
     bldgPressure: 'building static pressure sensor',
@@ -30637,7 +30654,7 @@ function _a36DetControlSentences(g, f, params, proof) {
           oaAt = present.length;
           present.push('');
         }
-        present[oaAt] = oaValues.length > 1 ? 'outdoor air temperature and enthalpy points' : 'an outdoor air ' + oaValues[0] + ' point';
+        present[oaAt] = oaValues.length > 1 ? 'outdoor air temperature and enthalpy readings' : 'an outdoor air ' + oaValues[0] + ' reading';
         return;
       }
       var word = (prefix || '') + SENSOR_NOUN[k];
@@ -30688,7 +30705,7 @@ function _a36DetControlSentences(g, f, params, proof) {
       var items = (parts.main ? [parts.main] : []).concat(c0.pumpTotal ? _a36DetPumpPhrase(c0, water) : []);
       // Matt 2026-12-09 (#1 principle): logic that is not on a read screen is not stated; the sentence lists the points the unit has.
       // "one chiller with two circuits and two compressors, and one pump": a comma when the main phrase has its own list
-      if (items.length) add('The ' + nounPlant + ' has points for ' + (items.length > 1 && / with /.test(items[0]) ? items[0] + ', and ' + _a36DetJoin(items.slice(1)) : _a36DetJoin(items)) + '.', 'plant');
+      if (items.length) add('The ' + nounPlant + ' has ' + (items.length > 1 && / with /.test(items[0]) ? items[0] + ', and ' + _a36DetJoin(items.slice(1)) : _a36DetJoin(items)) + '.', 'plant');
     } else if (plantCfg.length) {
       _a36DetPlantFactSentences(g, proof.cfg).forEach(function (t) {
         add(t, 'plant');
@@ -30697,9 +30714,9 @@ function _a36DetControlSentences(g, f, params, proof) {
     if (plantCfg.length) {
       var valves = plantCfg.map(function (c) {
         var v = [];
-        if (c.bypassValve) v.push('a bypass valve point');
-        if (c.boilerIsolation) v.push('an isolation valve point for each boiler');
-        return v.length ? 'has ' + _a36DetJoin(v) : '';
+        if (c.bypassValve) v.push('a bypass valve');
+        if (c.boilerIsolation) v.push('an isolation valve for each boiler');
+        return v.length ? 'has ' + _a36DetJoin(v) + ' on the building automation system' : '';
       });
       _a36DetFactSentences(valves, { one: 'The plant', each: 'Each plant' }, 'plant').forEach(function (t) {
         add(t, 'plant');
@@ -30722,48 +30739,49 @@ function _a36DetControlSentences(g, f, params, proof) {
     var constantDone = false;
     var pl = hw ? plural('boilers') : plural('chillers');
     // Matt 2026-12-09 (#1 principle): logic that is not on a read screen is not stated; the sentence lists the points the unit has.
-    var enableText = startsText ? 'The plant has an enable point for ' + startsText + '.' : '';
+    var enableText = startsText ? BAS + 'sends ' + startsText + ' an on/off command.' : '';
     if (scope === 'enable') {
       if (enableText) add(enableText, 'plant');
     } else if (scope === 'bas') {
-      add('The plant has a boiler firing rate command point.', 'plant');
+      add(BAS + 'commands the boiler firing rate.', 'plant');
       if (enableText) add(enableText, 'plant');
     } else if (scope === 'integration') {
       var sends = hw ? plantCfg[0].boilerSends : plantCfg[0].chillerSends;
-      var sendTxt = [];
-      if (sends.indexOf('enable') >= 0) sendTxt.push('an enable signal');
-      if (sends.indexOf('setpoint') >= 0) sendTxt.push(hw ? 'a setpoint signal' : 'a chilled water setpoint');
-      if (sends.indexOf('capacity limit') >= 0) sendTxt.push('a capacity limit');
+      var sendItems = [];
+      if (sends.indexOf('enable') >= 0) sendItems.push('an on/off command');
+      if (sends.indexOf('setpoint') >= 0) sendItems.push(hw ? 'a setpoint' : 'a chilled water setpoint');
+      if (sends.indexOf('capacity limit') >= 0) sendItems.push('a capacity limit');
       var reads = hw ? plantCfg[0].boilerReads : [];
-      var eq2 = equip + (pl ? 's' : '');
-      var pointWords = sendTxt.map(function (t) { return t.replace(/^an? /, '').replace(/ signal$/, ''); }).concat(reads.slice(0, 4));
-      if (pointWords.length) add('The plant has ' + (pointWords.length === 1 ? _a36DetArticle(equip + ' ' + pointWords[0] + ' point') : equip + ' points for ' + _a36DetSerial(pointWords)) + '.', 'plant');
-      if (!sendTxt.length && enableText) add(enableText, 'plant');
+      var equipWho = (pl ? 'each ' : 'the ') + equip;
+      if (sendItems.length) add(BAS + 'sends ' + equipWho + ' ' + _a36DetSerial(sendItems) + '.', 'plant');
+      if (reads.length) add(BAS + 'shows the ' + _a36DetSerial(reads.slice(0, 4)) + ' of ' + equipWho + '.', 'plant');
+      if (!sendItems.length && enableText) add(enableText, 'plant');
     } else if (enableText) {
       add(enableText, 'plant');
     }
-    if (hw && heatReq) add('The plant has heat request points.', 'plant');
+    if (hw && heatReq) add('The plant program totals the heating requests that it reads from other controllers.', 'plant');
     // what it monitors
     var mon = [];
     var runBits = [];
     if (hw && has('boilerStatus')) runBits.push(plural('boilers') ? 'each boiler' : 'the boiler');
     if (!hw && has('chillerStatus')) runBits.push(plural('chillers') ? 'each chiller' : 'the chiller');
     if (has(hw ? 'hwPumpStatus' : 'pchwpStatus') || has('secHWPumpStatus') || has('schwpStatus')) runBits.push(pumpWord);
-    if (runBits.length) add('The plant has a status point for ' + runBits.join(' and ') + '.', 'plant');
+    if (runBits.length) add(BAS + 'shows the status of ' + runBits.join(' and ') + '.', 'plant');
     var faultListed = scope === 'integration' && hw && (plantCfg[0].boilerReads || []).some(function (r) { return /fault/i.test(r); });
     if (hw && !faultListed && plantAll(function (c) { return c.boilerFault; })) mon.push('boiler fault');
     if (plantAll(function (c) { return c.pumpCurrent; })) mon.push('pump current');
-    if (plantAll(function (c) { return c.pumpFailAlarm; })) mon.push('pump failure alarm');
-    if (mon.length) add('The plant ' + (runBits.length ? 'also ' : '') + 'has ' + _a36DetSerial(mon) + ' points.', 'plant');
+    var pumpFail = plantAll(function (c) { return c.pumpFailAlarm; });
+    if (mon.length) add(BAS + (runBits.length ? 'also ' : '') + 'shows ' + _a36DetSerial(mon) + '.', 'plant');
+    if (pumpFail) add(BAS + 'gives an alarm for pump failure.', 'plant');
     // lockout, requests and the sequences of the control program
     seqAdd('temp');
-    if (proof.plantLockout && !seqCount('plant_oa_lockout', 'on')) add('The plant has a status point that reads ' + (/outdoor/.test(proof.plantLockout) ? 'an outdoor air temperature lockout' : 'a lockout') + '.', 'sequence');
+    if (proof.plantLockout && !seqCount('plant_oa_lockout', 'on')) add(BAS + 'shows the status of ' + (/outdoor/.test(proof.plantLockout) ? 'an outdoor air temperature lockout' : 'a lockout') + '.', 'sequence');
     seqAdd('sequence');
     // rotation of the pumps (the frequency and the day are settings and are not printed)
     var rot = plantCfg.length > 0 && !seqCount('pump_rotation', 'on') && plantCfg.every(function (c) { return !!c.rotation; });
     if (rot) {
       var role = plantCfg[0].rotation.role;
-      add('The plant has a ' + (role ? role + ' ' : '') + 'pump rotation point.', 'sequence');
+      add(BAS + 'holds a ' + (role ? role + ' ' : '') + 'pump rotation setting.', 'sequence');
     }
     // the pumping
     var c1 = plantCfg.length === 1 ? plantCfg[0] : null;
@@ -30796,20 +30814,25 @@ function _a36DetControlSentences(g, f, params, proof) {
       if (n > 0 && n < total) return _a36DetUpperFirst(_a36DetCountWord(n)) + ' of the ' + _a36DetCountWord(total) + ' terminal units ' + (n === 1 ? 'has ' : 'have ') + what + '.';
       return who + ' has ' + what + '.';
     };
+    // "The building automation system commands the damper" + the scope: "of each terminal unit" or "of 34 of the 35 terminal units" (the units that have every point of keys)
+    var basLine = function (keys, what) {
+      var n = Math.min.apply(null, keys.map(cnt));
+      return BAS + what + ' of ' + (n > 0 && n < total ? _a36DetCountWord(n) + ' of the ' + _a36DetCountWord(total) + ' terminal units' : total === 1 ? 'the terminal unit' : 'each terminal unit') + '.';
+    };
     var measured = false;
     var deckFlow = tcfg.length > 0 && tcfg.every(function (c) { return c.dualDuct && c.deckSensors > 0; });
     if (tcfg.length && tcfg.every(function (c) { return c.dualDuct; })) {
       // Matt 2026-12-09 (#1 principle): logic that is not on a read screen is not stated; the sentence lists the points the unit has.
-      add((total === 1 ? 'The terminal unit' : 'Each terminal unit') + ' has hot deck and cold deck points.', 'config');
+      add((total === 1 ? 'The terminal unit' : 'Each terminal unit') + ' has a hot deck and a cold deck.', 'config');
       _a36DetFactSentences(
         tcfg.map(function (c) {
           // Only what the points show (2026-12-04): one flow control loop may still read the airflow of one deck on its own.
-          if (c.deckSensors === 2) return 'has a hot deck flow control point and a cold deck flow control point';
+          if (c.deckSensors === 2) return 'receives hot deck and cold deck airflow commands from the building automation system';
           if (c.deckSensors !== 1) return '';
           var reads = c.deckFlowReads || [];
           return reads.length
-            ? 'has one flow control point, a total airflow point and a ' + reads.join(' deck airflow point and a ') + ' deck airflow point'
-            : 'has one flow control point';
+            ? 'receives one airflow command from the building automation system and reports ' + _a36DetJoin(['its total airflow'].concat(reads.map(function (r) { return 'its ' + r + ' deck airflow'; })))
+            : 'receives one airflow command from the building automation system';
         }),
         { one: 'The terminal unit', each: 'Each terminal unit' },
         'terminal unit',
@@ -30821,9 +30844,9 @@ function _a36DetControlSentences(g, f, params, proof) {
       _a36DetFactSentences(
         tcfg.map(function (c) {
           // A dual-duct unit with no heating valve point of its own says so (Matt 2026-12-09, Blue Valley: "It only serves the AHU-1? Not the VAV boxes?").
-          if (c.electricReheat) return 'has a reheat point'; // the raw point is "Heating SCR": no heat-source word (r4 trace 2026-12-09)
-          if (c.heating === 'airOnly') return 'has no reheat valve point';
-          return c.dualDuct && !c.heatValve ? 'has no heating valve point' : '';
+          if (c.electricReheat) return 'has reheat that the building automation system commands'; // the raw point is "Heating SCR": no heat-source word (r4 trace 2026-12-09)
+          if (c.heating === 'airOnly') return 'has no reheat valve on the building automation system';
+          return c.dualDuct && !c.heatValve ? 'has no heating valve on the building automation system' : '';
         }),
         { one: 'The terminal unit', each: 'Each terminal unit' },
         'terminal unit',
@@ -30838,27 +30861,27 @@ function _a36DetControlSentences(g, f, params, proof) {
       // The word is the raw point name of the units ("baseboard heater", "perimeter heat"); units with different names print each word once.
       var perimWords = [];
       perimUnits.forEach(function (c) { if (perimWords.indexOf(c.perimeterHeatWord) < 0) perimWords.push(c.perimeterHeatWord); });
-      var perimWord = perimWords.join(' or ');
-      if (perim === tcfg.length) add(who + ' has a ' + perimWord + ' point.', 'config');
-      else if (perim > 0) add(_a36DetUpperFirst(_a36DetCountWord(perim)) + ' of the ' + _a36DetCountWord(tcfg.length) + ' terminal units ' + (perim === 1 ? 'has' : 'have') + ' a ' + perimWord + ' point.', 'config');
+      var perimWord = perimWords.map(function (w) { return /(heater|radiator)$/.test(w) ? 'a ' + w : w; }).join(' or '); // "a baseboard heater", "perimeter heat"
+      if (perim === tcfg.length) add(who + ' has ' + perimWord + ' on the building automation system.', 'config');
+      else if (perim > 0) add(_a36DetUpperFirst(_a36DetCountWord(perim)) + ' of the ' + _a36DetCountWord(tcfg.length) + ' terminal units ' + (perim === 1 ? 'has' : 'have') + ' ' + perimWord + ' on the building automation system.', 'config');
     }
     // An airflow control loop ("Flow Control") positions the damper even with no damper position point (emNaEvidence reads the same; 2026-12-04).
     var loopAll = tcfg.length === total && total > 0 && tcfg.every(function (c) { return !c.dualDuct && c.deckSensors > 0; });
     if (flowKey && loopAll && cnt(flowKey) === total) {
-      add(who + ' has ' + (flowKey === 'primaryFlow' ? 'a primary airflow point' : 'an airflow point') + ' and a flow control point.', 'airflow');
+      add(BAS + 'measures the ' + (flowKey === 'primaryFlow' ? 'primary airflow' : 'airflow') + ' of ' + (total === 1 ? 'the terminal unit' : 'each terminal unit') + ' and commands its airflow.', 'airflow');
       measured = true;
     } else if (flowKey && dampKey) {
-      var flowWord = flowKey === 'primaryFlow' ? 'a primary airflow point' : 'an airflow point';
-      add(haveLine([flowKey, dampKey], 'a damper command point and ' + flowWord), 'airflow');
+      var flowWord = flowKey === 'primaryFlow' ? 'primary airflow' : 'airflow';
+      add(basLine([flowKey, dampKey], 'commands the damper and measures the ' + flowWord), 'airflow');
       measured = true;
-    } else if (dampKey) add(haveLine([dampKey], 'a damper command point'), 'airflow');
+    } else if (dampKey) add(basLine([dampKey], 'commands the damper'), 'airflow');
     else if (flowKey) {
-      if (!deckFlow) add(haveLine([flowKey], 'an airflow point'), 'airflow');
+      if (!deckFlow) add(basLine([flowKey], 'measures the airflow'), 'airflow');
       measured = true; // the airflow measurement is stated here: the sensor sentence does not state it again
     }
     var controlled = !!(dampKey || has('reheatValve'));
-    if (flowKey && dampKey && proof.flowReset) add(who + ' has minimum and maximum airflow setpoint points.', 'airflow');
-    if (has('reheatValve')) add(haveLine(['reheatValve'], 'a reheat valve command point'), 'airflow');
+    if (flowKey && dampKey && proof.flowReset) add(BAS + 'holds a minimum and a maximum airflow setpoint for ' + (total === 1 ? 'the terminal unit' : 'each terminal unit') + '.', 'airflow');
+    if (has('reheatValve')) add(basLine(['reheatValve'], 'commands the reheat valve'), 'airflow');
     if (tz && sps) zoneSentences('terminal', controlled);
     seqAdd('zone');
     // the requests a terminal sends to its air handler
@@ -30867,7 +30890,7 @@ function _a36DetControlSentences(g, f, params, proof) {
       if (tcfg.every(function (c) { return c.requests.air; })) reqs.push('more air');
       if (tcfg.every(function (c) { return c.requests.heat; })) reqs.push('heating');
       if (tcfg.every(function (c) { return c.requests.cool; })) reqs.push('cooling');
-      if (reqs.length) add(who + ' has request points for ' + _a36DetJoin(reqs) + '.', 'requests');
+      if (reqs.length) add(who + ' sends ' + requestWords(reqs) + '.', 'requests');
     }
     sensorSentences((tz && sps ? ['discFlow', 'dat', 'co2'] : ['zoneTemp', 'discFlow', 'dat', 'co2']).filter(function (k) { return !(measured && k === 'discFlow'); }), who, 'terminal');
   } else if (cat === 'ahu' || cat === 'rtu' || cat === 'doas') {
@@ -30915,13 +30938,22 @@ function _a36DetControlSentences(g, f, params, proof) {
         if (!group) someGroups.push((group = { key: key, names: shownNames, words: [] }));
         group.words.push(word);
       });
-      var hasText = function (subject, list, verb) {
-        return subject + ' ' + verb + ' ' + (list.length === 1 ? _a36DetArticle(list[0] + ' point') : _a36DetJoin(list) + ' points') + '.';
+      // "commands the supply fan speed and measures the duct static pressure": a command word = the building automation system commands it, a setpoint = it holds it, any other word = it measures it
+      var doText = function (list, where) {
+        var clauses = [];
+        var run = null;
+        list.forEach(function (word) {
+          var action = / command$/.test(word) || word === 'gas heat' ? 'commands' : /setpoint$/.test(word) ? 'holds' : 'measures';
+          var noun = action === 'holds' ? _a36DetArticle(word) : 'the ' + word.replace(/ command$/, '');
+          if (run && run.action === action) run.nouns.push(noun);
+          else clauses.push((run = { action: action, nouns: [noun] }));
+        });
+        return BAS + _a36DetJoin(clauses.map(function (cl) { return cl.action + ' ' + _a36DetJoin(cl.nouns); })) + where + '.';
       };
       var parts = [];
-      if (everyWords.length) parts.push(hasText(total === 1 ? 'The unit' : 'Each unit', everyWords, 'has'));
+      if (everyWords.length) parts.push(doText(everyWords, total === 1 ? '' : ' for each unit'));
       someGroups.forEach(function (x) {
-        parts.push(hasText(_a36DetUpperFirst(_a36DetJoin(x.names)), x.words, x.names.length === 1 ? 'has' : 'have'));
+        parts.push(doText(x.words, ' for ' + _a36DetJoin(x.names)));
       });
       return parts.join(' ');
     };
@@ -30986,7 +31018,7 @@ function _a36DetControlSentences(g, f, params, proof) {
     if (tq.air) tl.push('more air');
     if (tq.heat) tl.push('heating');
     if (tq.cool) tl.push('cooling');
-    if (tl.length && airCfg && airCfg.units.every(function (c) { return c.requestsIn.air || c.requestsIn.heat || c.requestsIn.cool; })) chain.push((total === 1 ? 'The unit' : 'Each unit') + ' has terminal unit request points for ' + _a36DetJoin(tl) + '.');
+    if (tl.length && airCfg && airCfg.units.every(function (c) { return c.requestsIn.air || c.requestsIn.heat || c.requestsIn.cool; })) chain.push((total === 1 ? 'The unit' : 'Each unit') + ' reads ' + requestWords(tl) + ' from terminal units.');
     chain.forEach(function (t) {
       add(t, 'requests');
     });
@@ -31003,7 +31035,7 @@ function _a36DetControlSentences(g, f, params, proof) {
     if (safe('smoke')) prot.push('smoke detection');
     if (safe('highStatic')) prot.push('high static pressure');
     if (safe('filter')) prot.push('the filter');
-    if (prot.length) add((total === 1 ? 'The unit' : 'Each unit') + ' has ' + (prot.length === 1 ? 'a status point for ' + prot[0] : 'status points for ' + _a36DetSerial(prot)) + '.', 'safety');
+    if (prot.length) add(BAS + 'shows the status of ' + _a36DetSerial(prot) + (total === 1 ? '' : ' on each unit') + '.', 'safety');
     var al = [];
     var alarm = function (k) {
       return sf.length > 0 && sf.every(function (c) {
@@ -31014,7 +31046,7 @@ function _a36DetControlSentences(g, f, params, proof) {
     if (alarm('ductPressure')) al.push('duct static pressure');
     if (alarm('buildingPressure')) al.push('building static pressure');
     if (alarm('supplyTemp')) al.push('supply air temperature');
-    if (al.length) add((total === 1 ? 'The unit' : 'Each unit') + ' has ' + (al.length === 1 ? _a36DetArticle(al[0] + ' alarm point') : 'alarm points for ' + _a36DetSerial(al)) + '.', 'safety');
+    if (al.length) add(BAS + 'gives an alarm for ' + _a36DetSerial(al) + (total === 1 ? '' : ' on each unit') + '.', 'safety');
     seqAdd('safety');
     // sensors
     sensorSentences(['sat', 'mat', 'rat', 'oat', 'oaEnthalpy', 'dsp', 'oaFlow', 'bldgPressure', 'co2'], total === 1 ? 'The unit' : 'Each unit', 'unit');
@@ -31029,31 +31061,33 @@ function _a36DetControlSentences(g, f, params, proof) {
     var fcuControl = valves.length > 0 && has('zoneTemp');
     if (sched) addLow((total === 1 ? 'The unit has' : 'Each unit has') + ' an occupied schedule.', 'start');
     seqAdd('start');
-    if (valves.length) add((total === 1 ? 'The unit' : 'Each unit') + ' has ' + (valves.length === 1 ? 'a ' + valves[0] + ' command point' : _a36DetJoin(valves) + ' command points') + '.', 'temp');
+    if (valves.length) add(BAS + 'commands ' + _a36DetJoin(valves.map(function (v) { return 'the ' + v; })) + (total === 1 ? '' : ' of each unit') + '.', 'temp');
     seqAdd('temp');
     if (has('zoneTemp') && has('htgSP') && has('coolSP')) zoneSentences('unit', fcuControl);
     seqAdd('zone');
     seqAdd('safety');
     seqAdd('requests');
   } else if (cat === 'heater') {
-    var heaterWho = total === 1 ? 'The heater' : 'Each heater';
+    // the unit is named by its type (Matt 2026-12-10): "each perimeter heat zone", "the cabinet unit heater"; a group of no known type says heater
+    var hNoun = (g.heaterKind && g.heaterKind.one) || 'heater';
+    var heaterWho = total === 1 ? 'The ' + hNoun : 'Each ' + hNoun;
     // An enable point shows that the system enables the heater; it does not show what starts it (an enable can read Off while the schedule reads On),
     // so the sentence names no schedule (2026-12-04 claim check).
-    if (has('enable')) addLow(some(['enable'], 'heater') ? lead(['enable'], 'heater', 'The heater has an enable point.') : heaterWho + ' has an enable point.', 'start');
+    if (has('enable')) addLow(some(['enable'], 'heater') ? lead(['enable'], hNoun, BAS + 'sends the ' + hNoun + ' an on/off command.') : BAS + 'sends ' + (total === 1 ? 'the ' + hNoun : 'each ' + hNoun) + ' an on/off command.', 'start');
     else if (sched) addLow(heaterWho + ' has an occupied schedule.', 'start');
     seqAdd('start');
     seqAdd('zone');
-    if (val('oaEnable') && !seqCount('heat_oa_lockout', 'on')) add(heaterWho + ' has an outdoor air enable setpoint.', 'start');
+    if (val('oaEnable') && !seqCount('heat_oa_lockout', 'on')) add(BAS + 'holds an outdoor air enable setpoint for ' + (total === 1 ? 'the ' + hNoun : 'each ' + hNoun) + '.', 'start');
   } else if (cat === 'ef') {
     var ecfg = proof.cfg && proof.cfg.kind === 'ef' ? proof.cfg.units : [];
     var onSched = has('schedule');
     var preds = {
-      sched: ecfg.map(function (c) { return onSched && seqCount('exhaust_occupancy_run', 'on') < total ? 'has a schedule point' : ''; }),
+      sched: ecfg.map(function (c) { return onSched && seqCount('exhaust_occupancy_run', 'on') < total ? 'has a building automation system schedule' : ''; }),
       // Matt 2026-12-09: the point shows only that the program reads the associated equipment; how the program uses it is not on a read screen, so no 'interlocked'.
-      interlock: ecfg.map(function (c) { return c.interlock ? 'has a point that reads whether its associated equipment is running' : ''; }),
-      report: ecfg.map(function (c) { return c.status && c.current ? 'has a status point and a current point' : c.status ? 'has a status point' : c.current ? 'has a current point' : ''; }),
-      fail: ecfg.map(function (c) { return c.failureAlarm ? 'has a failure alarm point' : ''; }),
-      runtime: ecfg.map(function (c) { return c.runtimeAlarm ? 'has a run time alarm point' : ''; }),
+      interlock: ecfg.map(function (c) { return c.interlock ? 'reports to the building automation system whether its associated equipment is running' : ''; }),
+      report: ecfg.map(function (c) { return c.status && c.current ? 'reports its running status and its motor current to the building automation system' : c.status ? 'reports its running status to the building automation system' : c.current ? 'reports its motor current to the building automation system' : ''; }),
+      fail: ecfg.map(function (c) { return c.failureAlarm ? 'has a failure alarm in the building automation system' : ''; }),
+      runtime: ecfg.map(function (c) { return c.runtimeAlarm ? 'has a run time alarm in the building automation system' : ''; }),
     };
     if (ecfg.length) {
       ['sched', 'interlock', 'report', 'fail', 'runtime'].forEach(function (k) {
@@ -31062,7 +31096,7 @@ function _a36DetControlSentences(g, f, params, proof) {
           else add(t, 'ef');
         });
       });
-      if (!out.length && !lowValue.length && has('enable')) addLow((total === 1 ? 'The exhaust fan' : 'Each exhaust fan') + ' has an enable point.', 'ef');
+      if (!out.length && !lowValue.length && has('enable')) addLow(BAS + 'sends ' + (total === 1 ? 'the exhaust fan' : 'each exhaust fan') + ' an on/off command.', 'ef');
     } else if (has('schedule')) addLow(some(['schedule'], 'exhaust fan') ? lead(['schedule'], 'exhaust fan', sched ? 'The exhaust fan starts and stops' + onSchedule + '.' : 'The exhaust fan starts and stops on a schedule.') : sched ? (total === 1 ? 'The exhaust fan' : 'Each exhaust fan') + ' starts and stops' + onSchedule + '.' : (total === 1 ? 'The exhaust fan' : 'Each exhaust fan') + ' starts and stops on a schedule.', 'ef');
     else if (sched) addLow((total === 1 ? 'The exhaust fan' : 'Each exhaust fan') + ' follows the occupied schedule.', 'ef');
     seqAdd('ef');
@@ -31087,12 +31121,39 @@ function _a36DetCountWord(n) {
 // heaters and two perimeter heat zones"), never a bare "eight heaters". The ONE phrase of the count of a group, read by the System Overview and by the chapter
 // of the group. A group of one kind, or any other type of equipment, prints the count and the type label as before. Reads the names of the units (g.names).
 var A36_DET_HEATER_KINDS = [
-  { re: /perimeter/i, one: 'perimeter heat zone', many: 'perimeter heat zones' },
-  { re: /radiant|infrared|\btube\b/i, one: 'radiant heater', many: 'radiant heaters' },
-  { re: /baseboard/i, one: 'baseboard heater', many: 'baseboard heaters' },
-  { re: /\bCUH\b|cabinet/i, one: 'cabinet unit heater', many: 'cabinet unit heaters' },
-  { re: /\bE?UH\b|\bE?UH-?\d|unit\s*heater/i, one: 'unit heater', many: 'unit heaters' },
+  { re: /perimeter/i, title: 'Perimeter Heat', one: 'perimeter heat zone', many: 'perimeter heat zones' },
+  { re: /radiant|infrared|\btube\b/i, title: 'Radiant Heater', one: 'radiant heater', many: 'radiant heaters' },
+  { re: /baseboard/i, title: 'Baseboard Heater', one: 'baseboard heater', many: 'baseboard heaters' },
+  { re: /\bCUH\b|cabinet/i, title: 'Cabinet Unit Heater', one: 'cabinet unit heater', many: 'cabinet unit heaters' },
+  { re: /\bE?UH\b|\bE?UH-?\d|unit\s*heater/i, title: 'Unit Heater', one: 'unit heater', many: 'unit heaters' },
 ];
+// The kind of one heater (Matt 2026-12-10: a section is named by the heater type, never a bare "Heater"): its program name first, then its point names
+// ("Book Drop Heaters" has "Radiant Heater 1 Enable"). null = no kind word.
+function _a36DetHeaterKind(name, pts) {
+  var hit = null;
+  A36_DET_HEATER_KINDS.forEach(function (kind) {
+    if (!hit && kind.re.test(String(name || ''))) hit = kind;
+  });
+  if (hit) return hit;
+  var names = _a36DetPointNames(pts).join('\n');
+  A36_DET_HEATER_KINDS.forEach(function (kind) {
+    if (!hit && kind.re.test(names)) hit = kind;
+  });
+  return hit;
+}
+// "Hot water" only when a point proves it: a heating valve point (Heating Valve Signal, Perimeter Heat 1 Valve Command) or a heat source supply
+// temperature, in a library whose BAS has a hot water plant (Matt 2026-12-10: say hot water, electric or gas only when proven; a name such as
+// EUH is not proof).
+function _a36DetHeaterHotWater(pts, libHasHwp) {
+  if (!libHasHwp) return false;
+  return _a36DetPointNames(pts).some(function (name) {
+    return /\bvalve\b|heat source supply/i.test(name);
+  });
+}
+// The point names of a stored unit (pointsRaw is keyed by point name; the config readers use the same keys, _emCfgEntries).
+function _a36DetPointNames(pts) {
+  return Array.isArray(pts) ? pts.map(function (pt) { return String((pt && pt.name) || ''); }) : Object.keys(pts || {});
+}
 function _a36DetGroupCountPhrase(g) {
   return _a36DetJoin(_a36DetGroupCountParts(g));
 }
@@ -31100,6 +31161,7 @@ function _a36DetGroupCountPhrase(g) {
 // prints "five baseboard heaters and three unit heaters and one exhaust fan").
 function _a36DetGroupCountParts(g) {
   var n = g.units.length;
+  if (g.category === 'heater' && g.heaterKind) return [_a36DetCountWord(n) + ' ' + (g.hotWater ? 'hot water ' : '') + (n === 1 ? g.heaterKind.one : g.heaterKind.many)];
   var plain = [_a36DetCountWord(n) + ' ' + _a36DetTypePlural(g.label, n)];
   if (g.category !== 'heater') return plain;
   var counts = [];
@@ -31161,7 +31223,7 @@ function _a36DetOverviewText(libraryName, groups, lighting, vrfInfo) {
   });
   if (lighting) parts.push(_a36DetCountWord(lighting.count) + ' lighting control ' + (lighting.count === 1 ? 'unit' : 'units'));
   if (!parts.length) return libraryName + ' has no equipment in the audit.';
-  var text = 'The building automation system of ' + libraryName + ' has points for ' + _a36DetJoin(parts) + '.';
+  var text = 'The building automation system of ' + libraryName + ' includes ' + _a36DetJoin(parts) + '.'; // Matt 2026-12-10: equipment in the BAS is named, never "has points for" equipment
   // The VRF outdoor units and the CO2 monitoring rows are in the BAS but are not scored units (the audit scores the indoor units).
   if (vrfInfo && (vrfInfo.outdoorUnits || vrfInfo.co2Units)) {
     var vrfParts = [];
@@ -31353,7 +31415,7 @@ function _a36DetDescriptionParas(g, ctx) {
   }
   // A domestic hot water pump with an Enable point has a command point: it is not "monitoring points only" (2026-12-09, A8).
   var dhwPumpEnable = g.category === 'dhw' && f.covered.keys.indexOf('dhwPumpEnable') > -1;
-  if (!body.length) body.push({ fn: '', text: dhwPumpEnable ? 'The pump has an enable point. The other points of this equipment are monitoring points.' : f.covered.keys.length ? 'This equipment has monitoring points only.' : 'The building automation system shows no sensors or control points for this equipment.' });
+  if (!body.length) body.push({ fn: '', text: dhwPumpEnable ? 'The building automation system sends the pump an on/off command and monitors the rest of this equipment.' : f.covered.keys.length ? 'The building automation system only monitors this equipment.' : 'The building automation system shows no readings or commands for this equipment.' });
   body = _a36DetMergeShareSentences(body);
   // One paragraph for each part of the description (what the system has, how it is controlled, the sequences, the protection, the sensors): the
   // sentences of one part (fn) form one paragraph. A paragraph of one sentence joins the paragraph before it (the first joins the next one), so
@@ -31381,13 +31443,6 @@ function _a36DetDescriptionParas(g, ctx) {
       paras.splice(0, 1);
     }
   }
-  // Connected prose: a sentence that opens with "The building automation system" right after a sentence that opens the same way says "The system".
-  var BAS_OPEN = /^The building automation system /;
-  paras.forEach(function (p) {
-    p.texts.forEach(function (t, k) {
-      if (k > 0 && BAS_OPEN.test(t) && BAS_OPEN.test(p.texts[k - 1])) p.texts[k] = t.replace(BAS_OPEN, 'The system ');
-    });
-  });
   return paras.map(function (p) {
     return p.texts.join(' ');
   });
@@ -31405,57 +31460,76 @@ function _a36DetLightingParas(lf, ctx) {
   if (lf.interior.length) kinds.push(cw(lf.interior.length) + ' interior');
   if (lf.exterior.length) kinds.push(cw(lf.exterior.length) + ' exterior');
   var first =
-    'The building automation system has points for ' + // Matt 2026-12-09 #1 principle: points, not "controls"
+    'The building automation system includes ' + // Matt 2026-12-09: not "controls"; Matt 2026-12-10: not "has points for" equipment
     (kinds.length === 2 ? kinds[0] + ' and ' + kinds[1] + ' lighting control units' : kinds[0] + ' lighting control ' + (N === 1 ? 'unit' : 'units')) +
     '.';
+  var BAS_NAME = 'The building automation system ';
+  // kind: cmd = the building automation system commands the lights through it; show = it shows a reading or status; sched; other = named only
   var nouns = [
     // The kinds of command point that the unit has (A36_LIGHT_PT ctl*Pt; r4 trace 2026-12-09). A command point of no listed kind is not named.
-    ['ctlRelayPt', 'a relay point'],
-    ['ctlCircuitPt', 'a circuit point'],
-    ['ctlLoadCmdPt', 'a load command point'],
-    ['ctlExtEnablePt', 'an exterior lighting enable point'],
-    ['ctlLightsOnOffPt', 'lights on and lights off points'],
-    ['ctlGroupStatusPt', 'a lighting group status point'],
-    ['sched', 'a schedule point'],
-    ['mode', 'occupied and unoccupied control modes'],
-    // The name of the point kind that the unit has (A36_LIGHT_PT occSensorPt ... occVacantPt; r4 trace 2026-12-09): a "vacant" point is a vacant point, never an "occupancy status" point.
-    ['occSensorPt', 'an occupancy sensor point'],
-    ['occStatusPt', 'an occupancy status point'],
-    ['occLgVacantPt', 'a lighting group vacant point'],
-    ['occVacantPt', 'a vacant point'],
-    ['override', 'an override point'],
-    ['dimLoadLevelPt', 'a load level point'],
-    ['photo', 'a photocell point'],
+    ['ctlRelayPt', 'cmd', 'a relay'],
+    ['ctlCircuitPt', 'cmd', 'a circuit'],
+    ['ctlLoadCmdPt', 'cmd', 'a load command'],
+    ['ctlExtEnablePt', 'cmd', 'an exterior lighting enable'],
+    ['ctlLightsOnOffPt', 'cmd', 'lights on and lights off commands'],
+    ['ctlGroupStatusPt', 'show', 'the lighting group status'],
+    ['sched', 'sched', 'a schedule'],
+    ['mode', 'other', 'occupied and unoccupied control modes'],
+    // The name of the point kind that the unit has (A36_LIGHT_PT occSensorPt ... occVacantPt; r4 trace 2026-12-09): a "vacant" point is a vacant status, never an "occupancy status".
+    ['occSensorPt', 'show', 'an occupancy sensor reading'],
+    ['occStatusPt', 'show', 'an occupancy status'],
+    ['occLgVacantPt', 'show', 'a lighting group vacant status'],
+    ['occVacantPt', 'show', 'a vacant status'],
+    ['override', 'other', 'an override'],
+    ['dimLoadLevelPt', 'other', 'a load level'],
+    ['photo', 'show', 'a photocell reading'],
   ].filter(function (x) {
     return lf.cnt[x[0]];
   });
-  var second = '';
-  if (nouns.length) {
-    if (N === 1) second = 'The unit has ' + _a36DetJoin(nouns.map(function (x) { return x[1]; })) + '.';
-    else
-      second =
-        'Of the ' + cw(N) + ' units, ' +
-        _a36DetJoin(
-          nouns.map(function (x) {
-            var c = lf.cnt[x[0]];
-            return (c === N ? (N === 2 ? 'both' : 'all') : cw(c)) + ' ' + (c === 1 ? 'has ' : 'have ') + x[1];
-          }),
-        ) +
-        '.';
+  var onUnits = function (c) {
+    return c === N ? (N === 2 ? 'both units' : 'all ' + cw(N) + ' units') : cw(c) + ' of the ' + cw(N) + ' units';
+  };
+  var ofKind = function (kind) {
+    return nouns.filter(function (x) { return x[1] === kind; });
+  };
+  var listOf = function (kind) {
+    // the items of one unit count share one "on <units>": "a relay, a circuit and a load command on all 18 units"
+    var byCount = [];
+    ofKind(kind).forEach(function (x) {
+      var c = lf.cnt[x[0]];
+      var grp = byCount.filter(function (g) { return g.c === c; })[0];
+      if (grp) grp.items.push(x[2]);
+      else byCount.push({ c: c, items: [x[2]] });
+    });
+    return byCount.map(function (g) { return _a36DetJoin(g.items) + (N === 1 ? '' : ' on ' + onUnits(g.c)); }).join('; ');
+  };
+  var lines = [];
+  if (ofKind('cmd').length) lines.push(BAS_NAME + 'commands the lights through ' + listOf('cmd') + '.');
+  if (ofKind('show').length) lines.push(BAS_NAME + 'shows ' + listOf('show') + '.');
+  var schedN = lf.cnt.sched || 0;
+  if (schedN) lines.push(N === 1 ? 'The unit has a building automation system schedule.' : (schedN === N ? (N === 2 ? 'Both units have' : 'All ' + cw(N) + ' units have') : _a36DetUpperFirst(cw(schedN)) + ' of the ' + cw(N) + ' units ' + (schedN === 1 ? 'has' : 'have')) + ' a building automation system schedule.');
+  if (ofKind('other').length) {
+    lines.push(N === 1
+      ? 'The unit has ' + listOf('other') + ' on the building automation system.'
+      : 'Of the ' + cw(N) + ' units, ' + _a36DetJoin(ofKind('other').map(function (x) {
+          var c = lf.cnt[x[0]];
+          return (c === N ? (N === 2 ? 'both' : 'all') : cw(c)) + ' ' + (c === 1 ? 'has ' : 'have ') + x[2];
+        })) + ' on the building automation system.');
   }
+  var second = lines.join(' ');
   var ext = lf.exterior.length;
   if (ext) {
     var ph = lf.exterior.filter(function (u) { return u.has.photo; }).length;
     second +=
       ' ' +
       (ph === 0
-        ? (ext === 1 ? 'The exterior unit has no photocell point.' : (ext === 2 ? 'Neither exterior unit has' : 'None of the ' + cw(ext) + ' exterior units has') + ' a photocell point.') +
+        ? BAS_NAME + 'has no photocell reading for ' + (ext === 1 ? 'the exterior lights' : ext === 2 ? 'either exterior unit' : 'any of the ' + cw(ext) + ' exterior units') + '.' +
           (lf.units.some(function (u) { return u.has.photo; })
-            ? (function (pu) { return pu.length === 1 ? ' A photocell point is on ' + pu[0] + ', an interior lighting unit.' : ' Photocell points are on ' + _a36DetJoin(pu) + ', interior lighting units.'; })(lf.units.filter(function (u) { return u.has.photo; }).map(function (u) { return u.name; }))
+            ? (function (pu) { return pu.length === 1 ? ' ' + BAS_NAME + 'has a photocell reading for ' + pu[0] + ', an interior lighting unit.' : ' ' + BAS_NAME + 'has a photocell reading for ' + _a36DetJoin(pu) + ', interior lighting units.'; })(lf.units.filter(function (u) { return u.has.photo; }).map(function (u) { return u.name; }))
             : '')
         : ph === ext
-          ? ext === 1 ? 'The exterior unit has a photocell point.' : (ext === 2 ? 'Both' : 'All ' + cw(ext)) + ' exterior units have a photocell point.'
-          : _a36DetUpperFirst(cw(ph)) + ' of the ' + cw(ext) + ' exterior units ' + (ph === 1 ? 'has' : 'have') + ' a photocell point. ' +
+          ? BAS_NAME + 'has a photocell reading for ' + (ext === 1 ? 'the exterior unit' : ext === 2 ? 'both exterior units' : 'all ' + cw(ext) + ' exterior units') + '.'
+          : BAS_NAME + 'has a photocell reading for ' + cw(ph) + ' of the ' + cw(ext) + ' exterior units. ' +
             // The exterior units without one are named (Lenexa, Merriam 2026-12-09): the reader sees which lights a schedule alone switches.
             (function (np) { return _a36DetJoin(np) + (np.length === 1 ? ' has' : ' have') + ' none.'; })(lf.exterior.filter(function (u) { return !u.has.photo; }).map(function (u) { return u.name; })));
   }
@@ -31531,7 +31605,7 @@ function _a36DetLibraryTokens(d, b, ctx, sectionNo) {
 
   // The lighting controls of the library (a36LightingFacts): audited like the other systems, not ASHRAE 36 equipment.
   if (b.lighting) {
-    tokens.push(_a36DetTok('<div style="' + A36_DET_H3 + '">Lighting</div>', true));
+    tokens.push(_a36DetTok('<div style="' + A36_DET_H3 + '">Lighting Controls</div>', true)); // Matt 2026-12-10: "Lighting Controls"
     var lightParas = _a36DetLightingParas(b.lighting, ctx);
     lightParas.forEach(function (t, k) {
       tokens.push(_a36DetTok('<p style="' + A36_DET_P + '">' + _escHtml(t) + '</p>', k < lightParas.length - 1));

@@ -2508,6 +2508,8 @@ async function siteResetAllMeterTableSettings() {
    site-ui.js delegates to this array and should NOT maintain its own copy.
 */
 var RELEASE_NOTES = [
+  { v: 'v2026.12.10.432', date: '2026-12-10', title: 'Audit Report: plain sentences and heater types',
+    items: [ { type: 'fixed', text: 'Audit Report, System Descriptions: sentences say what the building automation system does with each point (commands, measures, shows, gives an alarm) instead of "has ... points"; heater sections are named by type (cabinet unit heater, unit heater, baseboard heater, radiant heater, perimeter heat), with "hot water" only where a valve or hot water supply point proves it; the lighting part is headed Lighting Controls.' } ] },
   { v: 'v2026.12.10.431', date: '2026-12-10', title: 'Audit Report: 24-hour units in the schedule column',
     items: [ { type: 'fixed', text: 'Audit Report, Appendix A: the existing schedule of a building names the units that run 24 hours beside the average of the other zones (Lenexa: FCU-1).' } ] },
   { v: 'v2026.12.10.430', date: '2026-12-10', title: 'Audit Report: sentences follow the point lists',
