@@ -360,6 +360,14 @@
           "formula": "option savings = psRollUp over the option's items: per building and end use, saved = base x (1 - product of (1 - saving / base)); dollars = psDollars(kWh, therms, blended building rate) through calcMeasureDollars; payback = simplePayback(price, 0, likely dollars)"
         },
         {
+          "id": "proposal-savings-steps",
+          "name": "Service Proposal Savings Section With the Full Calculation Steps",
+          "description": "Prints, and computes nothing: the inputs and steps of every measure (msEstimate), the overlap per end use, the library roll-up, the payback (psRollUp) and the month split (psMonthlyTable), grouped by Audit opportunity type number then library. Dollars print as quantity x the rate of the library. Shown only when the Estimated Savings and Payback box is on; one Estimated value, no range.",
+          "functions": ["rptPagesProposalSavings(startN, d)", "_rptSavCollect(d, sd)", "_rptSavLayout(sectionTitle, comps)", "_rptSavPlain(text)", "msEstimate(key, B, qty)", "psRollUp(items, o)", "psMonthlyTable(est, useOf)"],
+          "files": ["app/report-savings-steps.js", "app/report-engine.js", "computations/measure-savings.js", "computations/project-savings.js", "app/pricing-estimator.js", "app/energy-savings.js", "tools/test-proposal-savings-steps-2026-12-13.js"],
+          "formula": "dollars = kWh x electric rate + therms x gas rate of the library; saved in the month = yearly saving x (use of the month / use of the year); payback = option cost / yearly savings"
+        },
+        {
           "id": "measure-cost-lines-payback",
           "name": "Measure Cost Lines and One Payback",
           "description": "Each Energy Savings matrix measure holds cost lines (third-party price, internal labor hours x the pricing estimator hourly rate, parts, incentive). simplePayback = (total cost - incentive) / annual matrix savings is the only payback formula. The Energy Savings tab (measure detail and Selected Measures card) and the Cost Estimate tab (roll-up table and footer line) all call it. The pricing estimator does no energy math.",

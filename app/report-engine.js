@@ -32478,7 +32478,7 @@ function generateASHRAE36ProposalHTML(data, selectedSections) {
       workListed: _phaseTableOn, // the Cost Estimate page points at the work pages only when they are in the document
       // The Itemized pages (when chosen) come after the cost pages, so the closing sections wait for them.
       trailBlocks:
-        s.costEstimateItemized === true
+        s.costEstimateItemized === true || _rptProposalShowSavings(data)
           ? []
           : _visionBlocks.slice(_visionPlaced).map(function (b) {
               return b.html;
@@ -32490,6 +32490,13 @@ function generateASHRAE36ProposalHTML(data, selectedSections) {
       pages.push(_tagA36Section(pg, 'costEstimate'));
       pageNum++;
     });
+    // The savings section with the full calculation steps (app/report-savings-steps.js), after the cost pages, only with the savings box on.
+    if (_rptProposalShowSavings(data) && typeof rptPagesProposalSavings === 'function') {
+      rptPagesProposalSavings(pageNum, data).forEach(function (pg) {
+        pages.push(_tagA36Section(pg, 'costEstimate'));
+        pageNum++;
+      });
+    }
   }
 
   // Implementation Plan / Long-Term Vision — LAST, always (D-16 story order; the Disclaimer that
