@@ -154,7 +154,7 @@ function psMonthlyTable(est, useOf) {
     if (it.claimed && !it.exempt && it.hasData) src.push({ label: it.label || it.key, building: it.building, kwh: it.kwh.likely, therms: it.therms.likely });
   });
   (est.co2 || []).forEach(function (c) {
-    if (c.hasData) src.push({ label: 'Zone CO2 sensors: occupancy-based ventilation', building: c.building, kwh: c.kwh.likely, therms: c.therms.likely });
+    if (c.hasData) src.push({ label: 'Room CO2 sensors: occupancy-based ventilation', building: c.building, kwh: c.kwh.likely, therms: c.therms.likely });
   });
   var zero12 = function () {
     return new Array(12).fill(0);

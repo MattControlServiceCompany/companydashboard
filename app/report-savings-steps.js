@@ -350,7 +350,7 @@ function _rptSavHowComponents(sum) {
     html:
       head('Worked example: ' + ex.block.label + ', ' + ex.libDisplay + ' (option ' + _rptSavOptionNamesText(ex.block.options) + ')') +
       head('Step 1. Building use and rate') +
-      _rptSavParagraph('The use and cost of the building come from its utility bills (' + (ex.year || 'the newest 12 months') + '). Rate = cost / use. ' + ex.rateText)
+      _rptSavParagraph('Use and cost come from the utility bills (' + (ex.year || 'the newest 12 months') + '). Rate = cost / use. ' + ex.rateText)
   });
   comps.push({
     html:
@@ -362,7 +362,7 @@ function _rptSavHowComponents(sum) {
   comps.push({
     html:
       head('Step 3. Overlap of measures in one library') +
-      _rptSavParagraph('Each end use counts once. The base use of an end use is the Rules of Thumb split of the annual bills of the library; a measure step can scale to the HVAC Load Estimate, which can differ a little. Share = saving of a measure / base use of the end use. Left = the product of (1 - share). Saved = base use x (1 - left). The room CO2 sensor estimate is a separate estimate and is added after the overlap. ' + ex.overlapText)
+      _rptSavParagraph('Each end use counts once. Base use = the Rules of Thumb split of the bills. Share = saving / base use. Left = the product of (1 - share). Saved = base use x (1 - left). Room CO2 sensors are added after the overlap. ' + ex.overlapText)
   });
   comps.push({
     html:
