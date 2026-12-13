@@ -18832,25 +18832,6 @@ function _a36ScopedCatalogRows(d) {
   return d._a36CatalogRowsCache;
 }
 
-// The units behind the quantity of a Control Sequences row: the units whose readiness for the sequence is blocked or partial (the rule of the quantity,
-// emComputeSequenceReadiness), by library. '' when the units found do not add up to the quantity (the count then stands alone). r4 trace 2026-12-09.
-function _a36SeqCountedUnitsNote(d, seqKey, qty) {
-  var parts = [];
-  var found = 0;
-  (d.buildings || []).forEach(function (b) {
-    var names = [];
-    (b.equipResults || []).forEach(function (eq) {
-      var sr = (eq.seqReadiness || {})[seqKey];
-      if (sr && (sr.status === 'blocked' || sr.status === 'partial')) names.push(_a36DetEquipName(eq.name || 'Unknown', b.name));
-    });
-    if (!names.length) return;
-    found += names.length;
-    parts.push(_a36DisplayName(b) + ': ' + _a36DetJoin(names));
-  });
-  if (!parts.length || found !== qty) return '';
-  return ' The ' + _a36DetCountWord(qty) + ' units counted are ' + parts.join('; ') + '.';
-}
-
 // ─── rptPageASHRAE36Cover ─────────────────────────────────────────────────
 /**
  * _a36ConsolidatedCounts: the one source of the two work counts of the Audit Report: devices to install and control sequences to program.
@@ -18997,6 +18978,27 @@ function _a36FindingsCount(n) {
   return rptCount(n) + (n === 1 ? ' opportunity' : ' opportunities');
 }
 
+// The share of the units with an opportunity by type of equipment (tiers of _a36AuditRingStats: label, of = units, n = units with none). Sent Final (Matt 2026-12-10):
+// the types with an opportunity first, each with its share; a type with none goes last, with no share: ", none of the six domestic hot water systems have an opportunity."
+function _a36TierShareSentence(tiers) {
+  var shareText = function (tier) {
+    var withOpportunity = tier.of - tier.n;
+    return (withOpportunity ? rptCountWord(withOpportunity) : 'none') + ' of the ' + rptCountWord(tier.of) + ' ' + tier.label.toLowerCase().replace(/^plants$/, 'heating and cooling plants') + (withOpportunity ? ' (' + Math.round((100 * withOpportunity) / tier.of) + '%)' : '');
+  };
+  var tiersWithOpportunity = tiers.filter(function (tier) { return tier.of - tier.n > 0; });
+  var tiersWithNone = tiers.filter(function (tier) { return tier.of - tier.n === 0; });
+  var clauses = [];
+  if (tiersWithOpportunity.length) clauses.push((tiersWithNone.length ? tiersWithOpportunity.map(shareText).join(', ') : _a36DetJoin(tiersWithOpportunity.map(shareText))) + ' have an opportunity');
+  if (tiersWithNone.length) clauses.push(_a36DetJoin(tiersWithNone.map(shareText)) + ' have an opportunity');
+  return ' The share differs by type of equipment: ' + clauses.join(', ') + '.';
+}
+
+// "1 opportunity type" / "14 opportunity types" (titleCase: "1 Opportunity Type" / "4 Opportunity Types", the total row of a library page). The
+// one owner of the count wording of the cover, the Executive Summary and the library pages (Matt 2026-12-10, sent Final: the number counts the types).
+function _a36OpportunityTypesCount(n, titleCase) {
+  return rptCount(n) + ' ' + (titleCase ? 'Opportunity Type' : 'opportunity type') + (n === 1 ? '' : 's');
+}
+
 // " The Service Proposal that follows this audit recommends work on 62 of them." The Recommended option of the Service Proposal covers the opportunities that have a cost line in it (_rptA36OppCounts: the
 // same lines as the Service Proposal; the optional room carbon dioxide scope is not in the Recommended total). '' when the proposal has no priced
 // scope, or when there is only one opportunity.
@@ -19039,9 +19041,9 @@ function _a36AuditAffectedUnitTotal(hit, cat) {
 }
 
 // "54 opportunities on 279 equipment units": the opportunities and the units they affect, from the info of _a36AuditFindingInfo.
-// Matt 2026-12-10: the opportunities are numbered by type, so the count leads with the types: "14 opportunities, found 68 times across the libraries, on 330 units".
+// Matt 2026-12-10: the opportunities are numbered by type, so the count is of the types: "14 opportunity types on 330 units".
 function _a36FindingsOnUnits(info) {
-  if (info.types && info.types !== info.total) return rptCount(info.types) + (info.types === 1 ? ' opportunity type' : ' opportunity types') + ', found ' + rptCount(info.total) + ' times across the libraries, on ' + rptCount(info.units) + ' unit' + (info.units === 1 ? '' : 's');
+  if (info.types) return _a36OpportunityTypesCount(info.types) + ' on ' + rptCount(info.units) + ' unit' + (info.units === 1 ? '' : 's');
   return _a36FindingsCount(info.total) + ' on ' + rptCount(info.units) + ' unit' + (info.units === 1 ? '' : 's');
 }
 
@@ -19232,7 +19234,7 @@ function _a36ExecPowerMeterSentence(d) {
   if (!libs.length && !restNames.length) return '';
   return (
     (libs.length
-      ? 'A power meter is an opportunity at ' + _a36DetJoin(libs) + ', where the heating and cooling equipment is large enough for the meter to show what the controls save. '
+      ? 'A power meter is an opportunity at ' + _a36DetJoin(libs) + ', where the heating and cooling equipment is large enough for the meter to show what the controls save and to find excessive energy usage. '
       : '') +
     // Matt 2026-11-18: name the other libraries too ("Why would you not list out the 2 other libraries").
     (restNames.length ? _a36DetJoin(restNames) + (restNames.length === 1 ? ' has' : ' also have') + ' no power meter, but ' + (restNames.length === 1 ? 'its' : 'their') + ' equipment is too small to justify a meter. ' : '')
@@ -19301,7 +19303,7 @@ function _a36ExecSetpointScheduleSentences(d) {
     out.setpoints =
       // Matt 2026-11-18 ("What standard???"; context before the new information): the recommended setpoints first, then where and how many differ.
       (_a36SetpointStandardPhrase(d)
-        ? 'The Control Service Company standard zone setpoints are ' + _a36SetpointStandardPhrase(d) + '. '
+        ? 'The Control Service Company standard recommended zone setpoints are ' + _a36SetpointStandardPhrase(d) + '. '
         : 'The audit compared the setpoints of each zone with the Control Service Company standard setpoints. ') +
       'At ' + where(sp) + ', ' + rptCountWord(sum(sp)) + ' zone' + (sum(sp) === 1 ? '' : 's') + offlineNote + (sum(sp) === 1 ? ' has' : ' have') + ' setpoints that differ from these.';
   if (sc.length)
@@ -19454,7 +19456,7 @@ function rptPageASHRAE36Cover(n, d, perBuildingIncluded, detailed) {
     'Across <strong>' + rptCount(p.totalBuildings) + ' ' + (p.totalBuildings === 1 ? 'building' : 'buildings') + '</strong> and <strong>' + rptCount(p.totalEquip) + ' pieces of heating and cooling equipment</strong>' +
     (p.totalLighting ? ' and <strong>' + rptCount(p.totalLighting) + ' lighting control ' + (p.totalLighting === 1 ? 'unit' : 'units') + '</strong>' : '') +
     (pts ? ' with <strong>' + rptCount(pts) + ' BAS points</strong>' : '') + ', the audit of <strong>' + _escHtml(d.project.name) + '</strong> recorded <strong>' +
-    (info ? _a36FindingsCount(info.total) : 'no opportunities') + '</strong>' +
+    (info ? _a36OpportunityTypesCount(info.types) : 'no opportunities') + '</strong>' +
     (info && info.total ? ' on <strong>' + rptCount(info.units) + ' unit' + (info.units === 1 ? '' : 's') + '</strong>: the sensors, control points and control sequences that the systems do not have, the zone setpoints that differ from the standard setpoints, the schedules that run units around the clock or hold no occupied period and the sequences of the control programs that are disabled. The sections that follow describe each ' + nouns.one + ', how its system controls the equipment today and each opportunity.' + _a36RecommendedCoverText(d) : '.');
   var statCard = function (value, label) {
     return (
@@ -19741,7 +19743,7 @@ function rptPageASHRAE36Executive(n, d, detailedTitles, view) {
         (_range.length || _zones
           ? 'The equipment includes ' + _a36DetJoin(_range.concat(p.totalLighting ? [rptCount(p.totalLighting) + ' lighting control ' + (p.totalLighting === 1 ? 'unit' : 'units')] : []).concat(_zones ? [_tierPhrase(_zones, 'zone ') + (_zones.of === 1 ? ', which controls' : ', which control') + ' the airflow to individual rooms'] : [])) + '. '
           : '') +
-        'For each unit, the audit compared what the system can measure, what it can command and what it is programmed to do with a defined set of sensors, control points and control sequences for that type of equipment. In this report, an opportunity is one sensor, control point or control sequence from that set that some or all units of one equipment type in one ' + _nounOne + ' do not have. The zone setpoints of one ' + _nounOne + ' that differ from the standard setpoints are one opportunity, and so are the schedules of one ' + _nounOne + ' that run units around the clock or hold no occupied period, and the sequences of the control programs of one ' + _nounOne + ' that are disabled.',
+        'For each unit, the audit compared what the system can measure, what it can command and what it is programmed to do with a defined set of sensors, control points and control sequences for that type of equipment. In this report, an opportunity is one sensor, control point or control sequence from that set that some or all units of one equipment type do not have.',
     ]);
 
     // Overall result
@@ -19763,10 +19765,7 @@ function rptPageASHRAE36Executive(n, d, detailedTitles, view) {
           _r1 += ' Counted by unit, ' + rptCountWord(_with) + ' of the ' + rptCountWord(_st.units) + ' units (' + Math.round((100 * _with) / _st.units) + '%) have at least one opportunity.';
           var _tiers = _st.tiers.filter(function (t) { return t.of > 0; });
           if (_tiers.length > 1)
-            _r1 += ' The share differs by type of equipment: ' + _a36DetJoin(_tiers.map(function (t) {
-              var w = t.of - t.n;
-              return (w ? rptCountWord(w) : 'none') + ' of the ' + rptCountWord(t.of) + ' ' + t.label.toLowerCase().replace(/^plants$/, 'heating and cooling plants') + ' (' + Math.round((100 * w) / t.of) + '%)';
-            })) + ' have at least one opportunity.';
+            _r1 += _a36TierShareSentence(_tiers);
         }
         _res.push(_r1);
         if (p.totalBuildings > 2 && _topLibs.length > 1)
@@ -20853,7 +20852,7 @@ function rptPageASHRAE36CostEstimate(n, d, detailedSectionNo) {
         qty: _qty,
         sections: _seqSectionsOf(seq, _sectionNum),
         sensorLabels: _sensorLine ? _sensorLine.split(', ') : [],
-        plainDesc: seq.key === 'ahu_min_oa' ? _plain + _a36SeqCountedUnitsNote(d, seq.key, _qty) : _plain, // the count of the minimum outdoor air row is tied to its units (r4 trace 2026-12-09)
+        plainDesc: _plain,
       });
     });
 
@@ -26666,8 +26665,17 @@ function _a36DetEquipNameIn(libName) {
   };
 }
 
+// Display spelling corrections of room and unit names that the BAS stores misspelled (a name in the data is never changed; only the printed text).
+// Matt 2026-12-10, sent Final: "Corrdior 104A" prints "Corridor 104A".
+var A36_NAME_SPELLING_FIXES = [{ wrong: /\bCorrdior\b/g, right: 'Corridor' }];
+function _a36DisplaySpelling(text) {
+  return A36_NAME_SPELLING_FIXES.reduce(function (printed, fix) {
+    return printed.replace(fix.wrong, fix.right);
+  }, String(text == null ? '' : text));
+}
+
 function _a36DetEquipName(name, libName) {
-  var n = String(name == null ? '' : name).trim();
+  var n = _a36DisplaySpelling(name).trim();
   // "[LZ.28] Kid Collection 114": the bracketed id at the start is the BAS point id of the unit, not its name; the text after it prints. A name that
   // is only bracketed ids stays as stored.
   var unbracketed = n.replace(/^(?:\[[^\]]*\]\s*)+/, '');
@@ -26769,7 +26777,7 @@ function _a36DetDcvNote(g, units, affected) {
     // The exempt units are named by the room part of their program names (r4 trace 2026-12-09): "five are named Restrooms, Electrical, ... or Chair Storage". The audit judges the room type from that name.
     var exRooms = [];
     exUnits.slice(0, ex).forEach(function (u) {
-      var room = String(u.name || '').split('|')[0].split(' - ')[0].replace(/\[[^\]]*\]/g, '').replace(/\s+/g, ' ').trim();
+      var room = _a36DisplaySpelling(String(u.name || '').split('|')[0].split(' - ')[0].replace(/\[[^\]]*\]/g, '').replace(/\s+/g, ' ').trim());
       if (room && exRooms.indexOf(room) === -1) exRooms.push(room);
     });
     var exShown = exRooms.slice(0, 6);
@@ -32358,11 +32366,11 @@ function _a36AuditBuildingTokens(d, b, ctx, showBuildingInfra) {
   if (wide.length) rows.push(row(['Building-wide', '', findingsCell(wide)], rows.length)); // Matt 2026-12-10: blank, not "Not counted"
   var totalTd = TD + ';font-weight:700;border-top:2px solid var(--rpt-blue);border-bottom:2px solid var(--rpt-blue)';
   rows.push(
-    '<tr><td style="' + totalTd + '">Total</td><td style="' + totalTd + ';text-align:center">' + rptCount(_a36AuditUnitsOf(b)) + '</td><td style="' + totalTd + '">' + _a36FindingsCount(nF) + '</td></tr>',
+    '<tr><td style="' + totalTd + '">Total</td><td style="' + totalTd + ';text-align:center">' + rptCount(_a36AuditUnitsOf(b)) + '</td><td style="' + totalTd + '">' + _a36OpportunityTypesCount(nF, true) + '</td></tr>',
   );
   var open =
     '<table style="width:100%;border-collapse:collapse;table-layout:fixed;margin:0 0 10px 0"><colgroup><col style="width:26%"><col style="width:9%"><col style="width:65%"></colgroup><thead><tr>' +
-    '<th style="' + TH + ';text-align:left">Equipment Type</th><th style="' + TH + ';text-align:center">Units</th><th style="' + TH + ';text-align:left">Opportunities</th>' +
+    '<th style="' + TH + ';text-align:left">Equipment Type</th><th style="' + TH + ';text-align:center">Units</th><th style="' + TH + ';text-align:left">Opportunity Types</th>' +
     '</tr></thead>';
   var tableToks = _a36DetTableToks(open, rows, null);
   return tableToks;
@@ -32471,9 +32479,19 @@ function _a36DetSummaryIssue(f) {
  * @param {object} ctx - _a36DetContext(d)
  * @param {number} sectionNo - the section number of the Findings Summary
  */
+// The rows of the Opportunities Summary: by No. (ascending), then by library name (A-Z); rows of the same No. and library keep the order of the
+// findings model (sent Final 2026-12-10). A copy: the model list (the chapters, the log) keeps its own order.
+function _a36DetSummaryRows(findings) {
+  return findings
+    .map(function (finding, modelIndex) { return { finding: finding, modelIndex: modelIndex }; })
+    .sort(function (a, b) {
+      return (a.finding.n - b.finding.n) || rptBuildingNameSort(a.finding.lib, b.finding.lib) || (a.modelIndex - b.modelIndex);
+    })
+    .map(function (row) { return row.finding; });
+}
 function _a36DetSummaryTokens(ctx, sectionNo) {
   var tokens = [];
-  var list = ctx.model.findings;
+  var list = _a36DetSummaryRows(ctx.model.findings);
   if (!list.length) {
     tokens.push(_a36DetTok(_a36DetSectionTitle(sectionNo, 'Opportunities Summary', ''), true));
     tokens.push(_a36DetTok('<p style="' + A36_DET_P + '">The audit recorded no opportunities.</p>'));
@@ -33603,7 +33621,7 @@ function generateASHRAE36Preview() {
 
     showReportOverlay(html, reportTitle);
     if (type !== 'proposal') _a36ApplyAbbreviations(document.getElementById('reportPages'));
-    _a36ApplyCo2Subscript(document.getElementById('reportPages'));
+    if (type === 'proposal') _a36ApplyCo2Subscript(document.getElementById('reportPages')); // the Audit Report prints plain "CO2" (sent Final 2026-12-10: the subscript printed as "?" in the PDF)
     _updateOverlayPageNumbers();
   }
 
