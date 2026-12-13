@@ -129,10 +129,9 @@ function _readEndUse(projId, bldgId, endUse) {
   var est = calc.est;
   var basis = est.basis[def.basis] || '';
   var source = calc.resolved.source;
+  // The source of the use in words: the estimate, its basis and its data (the save state of the tab is not a source and is not printed).
   var sourceLabel =
-    'HVAC Load Estimate (' +
-    (calc.savedAt ? 'saved ' + new Date(calc.savedAt).toLocaleDateString() : 'not saved yet') +
-    '), ' +
+    'HVAC Load Estimate: ' +
     hvlBasisLabel(basis) +
     ', ' +
     calc.resolved.label;

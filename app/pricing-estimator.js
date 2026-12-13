@@ -4460,6 +4460,11 @@ function _pricingBuildingOccupiedWindow(equipResults) {
   var stop = Math.round(mean(stops) / 60);
   return stop > start ? { start: start, stop: Math.min(24, stop) } : null;
 }
+// _pricingWeatherCityName(): the name of the city of the typical weather year of every estimate (MS_WEATHER_CITY), without the state; null without the bins.
+function _pricingWeatherCityName() {
+  var city = typeof BAS_WEATHER_BINS !== 'undefined' ? BAS_WEATHER_BINS.cities[MS_WEATHER_CITY] : null;
+  return city && city.name ? String(city.name).split(',')[0] : null;
+}
 function _pricingZoneCo2SavingsEstimate(projId, optionalRows, estimate, totals) {
   var K = PRICING_ZONE_CO2_ESTIMATE;
   var toggles = (estimate && estimate.rowToggles) || {};
@@ -4558,11 +4563,10 @@ function _pricingZoneCo2SavingsEstimate(projId, optionalRows, estimate, totals) 
   total.rooms = buildings.reduce(function (s, b) {
     return s + b.rooms;
   }, 0);
-  var wc = typeof BAS_WEATHER_BINS !== 'undefined' && BAS_WEATHER_BINS.cities[MS_WEATHER_CITY] ? BAS_WEATHER_BINS.cities[MS_WEATHER_CITY].name : null;
   return {
     complete: rolled.complete,
     year: rolled.year,
-    weatherCity: wc ? wc.split(',')[0] : null,
+    weatherCity: _pricingWeatherCityName(),
     buildings: buildings,
     total: total,
     display: rolled.display,
@@ -4890,6 +4894,7 @@ function _pricingOptionSavingsEstimate(projId, rows, estimate, totals, ctx) {
     co2: rollItems.filter(function (it) {
       return it.co2;
     }), // the room CO2 lines of the option (per building), for the derived measure list
+    weatherCity: _pricingWeatherCityName(),
     buildings: rolled.buildings,
     total: rolled.total,
     display: rolled.display,

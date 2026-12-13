@@ -126,10 +126,10 @@ console.log('--- 1. getEndUse ---');
     'annual = sum of the 12 monthly values',
   );
   ok(
-    /HVAC Load Estimate \(saved .*\), Measured from your bills .*, From 12 months of baseline bills/.test(
+    /^HVAC Load Estimate: Measured from your bills .*, From 12 months of baseline bills$/.test(
       cool.sourceLabel,
     ),
-    'source label names the estimate, its save state, the method and the data',
+    'source label names the estimate, the method and the data (no save state: it is not a source)',
     cool.sourceLabel,
   );
   ok(
@@ -149,7 +149,7 @@ console.log('--- 1. getEndUse ---');
     'nobody saved anything: calculated now from the building data',
   );
   ok(
-    /HVAC Load Estimate \(not saved yet\), Measured from your bills .*, From 12 months of baseline bills/.test(
+    /^HVAC Load Estimate: Measured from your bills .*, From 12 months of baseline bills$/.test(
       fresh.sourceLabel,
     ),
     'not-saved label',

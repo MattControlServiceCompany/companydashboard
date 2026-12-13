@@ -22712,7 +22712,7 @@ function _rptA36NotNowSentence(d) {
 
 /**
  * _rptA36EstimateBasis - the one basis sentence of the estimates of the Cost Estimate page (_pricingEstimateBasisText): the sentence of the
- * optional room CO2 estimate when there is one (it names the weather city), else the sentence of the option estimate. '' when no option has an estimate.
+ * optional room CO2 estimate when there is one, else the sentence of the option estimate (both name the weather city). '' when no option has an estimate.
  */
 function _rptA36EstimateBasis(sd, showSavings) {
   if (!showSavings) return '';
@@ -22720,7 +22720,7 @@ function _rptA36EstimateBasis(sd, showSavings) {
   var fromCo2 = o ? _rptA36OptionalCo2Sentences(o, true).basis : '';
   if (fromCo2) return fromCo2;
   var rec = sd && sd.option && sd.option.recommended;
-  return rec && rec.display && typeof _pricingEstimateBasisText === 'function' ? _pricingEstimateBasisText(rec.year, null) : '';
+  return rec && rec.display && typeof _pricingEstimateBasisText === 'function' ? _pricingEstimateBasisText(rec.year, rec.weatherCity) : '';
 }
 
 /**
