@@ -29,7 +29,7 @@ const EM = fs.readFileSync(path.join(ROOT, 'app', 'equipment-matrix.js'), 'utf8'
     const page = await ctx.newPage();
     await page.route(/supabase|\.netlify|netlify\.app|localhost/, (r) => r.abort());
     await page.goto(pathToFileURL(path.join(ROOT, 'energy-department.html')).href);
-    await page.waitForFunction(() => typeof _a36DetOverviewText === 'function' && typeof _a36ApplyCo2Subscript === 'function', null, { timeout: 30000 });
+    await page.waitForFunction(() => typeof _a36DetOverviewText === 'function', null, { timeout: 30000 });
     const r = await page.evaluate(() => {
       const out = {};
       out.ovr = _a36DetOverviewText('Test Library', [{ units: [1, 2], label: 'FCU', category: 'fcu', shown: ['FCU-1', 'FCU-2'] }], null, { outdoorUnits: 1, co2Units: 15 });
@@ -47,10 +47,6 @@ const EM = fs.readFileSync(path.join(ROOT, 'app', 'equipment-matrix.js'), 'utf8'
       ]));
       out.sys = _a36DetSummarySystem({ kind: 'building', key: 'disabledSequences', groupLabel: 'Building-wide', affected: ['Hot Water System - TL'], lib: 'Test Library' });
       out.sysMeter = _a36DetSummarySystem({ kind: 'building', key: 'powerMeter', groupLabel: 'Building-wide', affected: [], lib: 'Test Library' });
-      const div = document.createElement('div');
-      div.innerHTML = '<p>The CO2 sensor and CO2 limit. TCO2X</p>';
-      _a36ApplyCo2Subscript(div);
-      out.co2 = div.textContent;
       return out;
     });
     ok(/It also holds one VRF outdoor unit and CO2 monitoring of 15 indoor units\./.test(r.ovr) && !/also holds/.test(r.ovrNone), 'M-16: the overview names the VRF outdoor unit and the CO2 monitoring rows: ' + r.ovr);
@@ -89,7 +85,6 @@ const EM = fs.readFileSync(path.join(ROOT, 'app', 'equipment-matrix.js'), 'utf8'
     ok(sc.naNoCoil === 'noWaterCoil', 'H-10 score: a unit with refrigerant and stage heat points and no water coil point is freeze protection N/A (noWaterCoil): ' + sc.naNoCoil);
     ok(sc.naValve === '' && sc.naCoilTemp === 'noWaterCoil', 'H-10 score: a unit with a heating valve keeps freeze protection (not N/A); a coil temperature point alone, with no water plant in the building, does not prove a water coil (N/A): ' + JSON.stringify([sc.naValve, sc.naCoilTemp]));
     ok(sc.reqNoCoil === sc.reqValve - 1 && sc.reqCoilTemp === sc.reqNoCoil, 'H-10 score: the no-coil unit counts one sequence less than the valve unit; the coil temperature unit (no water plant) counts like the no-coil unit: ' + JSON.stringify([sc.reqNoCoil, sc.reqValve, sc.reqCoilTemp]));
-    ok(r.co2 === 'The CO\u2082 sensor and CO\u2082 limit. TCO2X', 'L-01: CO2 prints with the subscript two, only as a whole word: ' + r.co2);
   } finally {
     await ctx.close();
   }

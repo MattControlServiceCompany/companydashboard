@@ -79,17 +79,15 @@ const proposalFns = [
   'rptPageASHRAE36ProposalCover',
   'rptPageASHRAE36ProposalPricing',
   '_rptA36CostSummaryHTML',
-  '_rptA36TierDetailPanelHTML',
   '_rptA36TierScopeFacts',
   '_rptA36ProposalSummaryData',
   '_rptA36RecommendedTimelineHTML',
-  '_rptA36RecommendedServicesInnerHTML',
-  '_rptA36RecommendedScope',
-  '_rptA36ScopeTokens',
   '_rptA36OptionalCo2Line',
   '_rptA36VisionInnerHTML',
-  '_rptA36ComplianceScopeInnerHTML',
-  '_rptA36FullScopeInnerHTML',
+  '_rptA36TypeWorkModel',
+  '_rptA36TypeCellText',
+  '_rptA36WorkByTypeTokens',
+  'rptPageASHRAE36ProposalWorkByType',
 ];
 proposalFns.forEach((f) => {
   const s = fnSrc(RE, f).replace(/^[ 	]*\/\/.*$/gm, '').replace(/[ 	]\/\/ .*$/gm, '');
@@ -120,10 +118,10 @@ const proposalSrc = noCmt(fnSrc(RE, '_rptA36TopGaps') + fnSrc(RE, '_rptA36Recomm
 assert(!/Other Hardware|Flow Meters/.test(proposalSrc), 'no Other Hardware / Flow Meters labels');
 assert(/_rptA36RoomCo2Qty/.test(fnSrc(RE, '_rptA36TopGaps')), 'top gaps read the room CO2 count from the shared tier data');
 // (Matt 2026-11-19) the five-column step table is gone; the scope of work no longer names steps (no "(Step N)" tags): the Order of Work table is the one reader of the step plan.
-assert(!/_rptA36RecommendedStepPlan/.test(fnSrc(RE, '_rptA36RecommendedScope')) && /_rptA36RecommendedStepPlan/.test(fnSrc(RE, '_rptA36RecommendedTimelineHTML')), 'the scope of work names no steps; the order table reads the one step plan');
+assert(!/_rptA36RecommendedStepPlan/.test(fnSrc(RE, '_rptA36WorkByTypeTokens')) && /_rptA36RecommendedStepPlan/.test(fnSrc(RE, '_rptA36RecommendedTimelineHTML')), 'the work by type names no steps; the order table reads the one step plan');
 assert(!/Later/.test(noCmt(fnSrc(RE, '_rptA36RecommendedTimelineHTML'))), 'order table has no Later row');
 assert(!/plantsByName/.test(RE) && !/plantsByName/.test(fnSrc(RE, 'generateASHRAE36Preview')), 'one plant classification for every report: no plantsByName option (was: proposal data built with plantsByName)');
-const oneTime = noCmt(['rptPageASHRAE36ProposalCover', '_rptA36CostSummaryHTML', 'rptPageASHRAE36ProposalPricing', '_rptA36RecommendedServicesInnerHTML', '_rptA36VisionInnerHTML'].map((f) => fnSrc(RE, f)).join('\n')).match(/Each cost is an estimate for the work/g) || [];
+const oneTime = noCmt(['rptPageASHRAE36ProposalCover', '_rptA36CostSummaryHTML', 'rptPageASHRAE36ProposalPricing', '_rptA36VisionInnerHTML'].map((f) => fnSrc(RE, f)).join('\n')).match(/Each cost is an estimate for the work/g) || [];
 assert(oneTime.length === 2, 'estimated cost sentence appears twice (page 1 and Cost Estimate page; Matt 2026-11-18: no number sounds final): ' + oneTime.length);
 assert(!/One-time cost|One-Time Cost|Each cost is a one-time cost/.test(noCmt(['_rptA36CostSummaryHTML', 'rptPageASHRAE36ProposalPricing'].map((f) => fnSrc(RE, f)).join('\n'))), 'no One-Time Cost label in the Service Proposal (Estimated Cost)');
 

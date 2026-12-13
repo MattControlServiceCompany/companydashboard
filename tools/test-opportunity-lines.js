@@ -6,7 +6,7 @@
 //   2. The one row -> opportunity rule (_pricingRowOpportunity): an oppKey, a sequence row, a device row (sensor opportunity, blocking sensor
 //      of a sequence, missing point of a sequence) and the rows that are no opportunity (optional points, FDD, sensor checks).
 //   3. 1:1 both ways on the priced rows: every row is in exactly one line or in "Included"; no opportunity has two lines; in Full Scope every
-//      opportunity has a line; the visible list of the Service Proposal (_rptA36OppDetail, the panel HTML) has one entry per line.
+//      opportunity has a line; the visible lists of the Service Proposal (the type blocks of the work pages and the Itemized Measures page, both from _rptA36OppDetail) have one entry per line.
 //   4. The terminal unit upgrade is one row per library. The setpoint and schedule opportunities have NO priced row and NO line in any option
 //      (Matt 2026-11-18); the removed builder and constants are gone.
 //   5. The new lines (override, exterior photocell, interior occupancy, power meter) are priced from the constants at the top of
@@ -64,7 +64,7 @@ const near = (a, b) => Math.abs(a - b) < 0.006;
       const res = {};
       const d = collectASHRAE36Data(PID, '2026-11-18', null);
       const opps = _a36OpportunityList(d);
-      res.opps = opps.map((o) => ({ b: o.bName, lib: o.lib, key: o.key, kind: o.kind, label: o.label, units: o.units, keys: o.keys || null, affected: (o.affected || []).length }));
+      res.opps = opps.map((o) => ({ b: o.bName, lib: o.lib, key: o.key, kind: o.kind, label: o.label, n: o.n, units: o.units, keys: o.keys || null, affected: (o.affected || []).length }));
       res.dcvTotals = opps.filter((o) => o.key === 'vav_dcv').map((o) => ({ b: o.bName, total: o.total, affected: o.affected.length }));
       res.libTerminals = d.buildings.map((b) => ({ b: b.name, terminals: b.equipResults.filter((e) => ['vav', 'fpb', 'ddvav'].indexOf(e.category) > -1).length }));
       res.dupKeys = opps.length - new Set(opps.map((o) => o.bName + '|' + o.key)).size;
@@ -79,9 +79,13 @@ const near = (a, b) => Math.abs(a - b) < 0.006;
         const inLines = [].concat(...g.lines.map((l) => l.rows));
         const ids = inLines.concat(g.unmapped).map((r) => r.id);
         const det = _rptA36OppDetail(sd, est, t, sd.tierTotals);
-        const html = _rptA36TierDetailPanelHTML(t, sd.tierTotals, sd, est, true, (v) => '$' + Math.round(v).toLocaleString('en-US'));
-        const doc = new DOMParser().parseFromString('<div>' + html + '</div>', 'text/html');
-        const sections = Array.from(doc.querySelectorAll('div > div')).filter((x) => /^(Opportunities|Included)/.test((x.firstChild && x.firstChild.textContent) || ''));
+        const typeModel = _rptA36TypeWorkModel(d);
+        let blockLines = 0;
+        typeModel.types.forEach((ty) => ty.rows.forEach((r) => { if (r.lines[t]) blockLines++; }));
+        const label = { recommended: 'Recommended', compliance: 'Compliance', 'full-scope': 'Full Scope' }[t];
+        const itPage = rptPageASHRAE36ProposalPricing(1, d, { itemized: true }).filter((pg) => pg.indexOf('Itemized Measures, ' + label) >= 0).join(' ');
+        const itText = new DOMParser().parseFromString('<div>' + itPage + '</div>', 'text/html').body.textContent.replace(/\s+/g, ' ');
+        const itHead = (/Opportunities \(\d+\)/.exec(itText) || [''])[0];
         res.tiers[t] = {
           nRows: rowsT.length,
           nLines: g.lines.length,
@@ -93,9 +97,9 @@ const near = (a, b) => Math.abs(a - b) < 0.006;
           detLines: det.lines.length,
           detIncluded: det.included.length,
           detTitles: det.lines.map((l) => l.item),
-          panelOppLis: (doc.querySelector('#rpt-tier-detail-' + t + ' ul') || { children: [] }).children.length,
-          panelHead: (doc.querySelector('#rpt-tier-detail-' + t + ' div div') || { textContent: '' }).textContent,
-          panelHasIncludedWord: /Included/.test(doc.body.textContent),
+          panelOppLis: blockLines,
+          panelHead: itHead,
+          panelHasIncludedWord: /Included/.test(itText),
           sumLinesRows: Math.round(inLines.reduce((s, r) => s + (r.lineTotal || 0), 0) * 100) / 100,
           sumDetLines: Math.round(det.lines.reduce((s, l) => s + l.lineTotal, 0) * 100) / 100,
           sumDetAll: Math.round(det.lines.concat(det.included).reduce((s, l) => s + l.lineTotal, 0) * 100) / 100,
@@ -183,7 +187,7 @@ const near = (a, b) => Math.abs(a - b) < 0.006;
       res.coverSentence = (/The Service Proposal that follows this audit recommends work on (\d+) of them\./.exec(text) || [])[1] || null;
       res.coverCount = (text.match(/The Service Proposal that follows this audit recommends work on \d+ of them\./g) || []).length;
       res.libCountsOne = /each library counts as one opportunity/i.test(text);
-      res.recorded = (/recorded (\d+) opportunit/.exec(text) || [])[1] || null;
+      res.recorded = (/recorded (\d+) opportunity type/.exec(text) || [])[1] || null;
       return res;
     });
 
@@ -213,8 +217,8 @@ const near = (a, b) => Math.abs(a - b) < 0.006;
       ok(T.idsOnce, '3. ' + t + ': every priced row is in exactly one line or in Included, none twice');
       ok(T.oppOnce, '3. ' + t + ': no opportunity has two lines');
       ok(T.detLines === T.nLines && T.detIncluded <= T.nUnmapped, '3. ' + t + ': the Service Proposal list has one entry per line (' + T.detLines + ' of ' + T.nLines + ')');
-      ok(T.panelOppLis === T.nLines, '3. ' + t + ': the printed Opportunities list has ' + T.nLines + ' entries: ' + T.panelOppLis + ' (' + T.panelHead + ')');
-      ok(/^Opportunities \(\d+\)/.test(T.panelHead) && T.panelHead.indexOf('(' + T.nLines + ')') > -1, '3. ' + t + ': the heading counts the lines (' + T.panelHead + ')');
+      ok(T.panelOppLis === T.nLines, '3. ' + t + ': the type blocks of the work pages hold ' + T.nLines + ' lines: ' + T.panelOppLis + ' (' + T.panelHead + ')');
+      ok(/^Opportunities \(\d+\)/.test(T.panelHead) && T.panelHead.indexOf('(' + T.nLines + ')') > -1, '3. ' + t + ': the Itemized Measures heading counts the lines (' + T.panelHead + ')');
       ok(T.detTitles.every((x) => /^(Alpha|Beta) Library: /.test(x)), '3. ' + t + ': every line names its library and the opportunity');
       ok(T.subtotalR === null || T.printed + (T.rounding || 0) === T.subtotalR, '3. ' + t + ': the printed whole-dollar lines + Rounding add up to the Devices and Programming parts of the option (' + T.printed + ' + ' + (T.rounding || 0) + ' = ' + T.subtotalR + ')');
     });
@@ -253,9 +257,10 @@ const near = (a, b) => Math.abs(a - b) < 0.006;
     ok(out.counts.total === out.opps.length, '6. the opportunity count of the report equals the model list (' + out.counts.total + ')');
     ok(out.counts.fullScope === out.opps.length - out.noPriceOpps, '6. Full Scope has a line for every opportunity except the setpoint and schedule ones (' + out.counts.fullScope + ' of ' + out.opps.length + ', ' + out.noPriceOpps + ' without a line)');
     ok(out.counts.recommended > 0 && out.counts.recommended <= out.counts.total, '6. Recommended covers ' + out.counts.recommended + ' of ' + out.counts.total);
-    ok(String(out.counts.recommended) === out.coverSentence, '6. (Matt 2026-11-25 6e4b6e04) the cover says "The Service Proposal that follows this audit recommends work on N of them." with N = ' + out.counts.recommended + ' (cover: ' + out.coverSentence + ')');
-    ok(out.coverCount >= 1 && out.coverCount <= 2, '6. the sentence is printed once per place that states the count (' + out.coverCount + ' times in the cover and the Executive Summary)');
-    ok(String(out.counts.total) === out.recorded, '6. the cover count equals the number of opportunities: ' + out.recorded);
+    // Matt 2026-12-10: "just get rid of this line": the Audit Report no longer says how many opportunities the Service Proposal covers (the proposal overview table says it).
+    ok(out.coverSentence === null && out.coverCount === 0, '6. the Audit Report no longer prints the "recommends work on N of them" sentence (' + out.coverCount + ' times)');
+    // Sent Final 2026-12-10: the cover counts the opportunity TYPES (one number per type, the No. of the Audit).
+    ok(String(new Set(out.opps.map((o) => o.n)).size) === out.recorded, '6. the cover count equals the number of opportunity types: ' + out.recorded);
     ok(!out.libCountsOne, '6. no sentence says that each library counts as one opportunity');
 
     ok(errs.length === 0, 'no page errors at the end: ' + errs.join(' | '));

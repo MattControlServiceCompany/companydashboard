@@ -295,9 +295,6 @@ const plain = (x) => JSON.parse(JSON.stringify(x));
           '_rptA36OppLineName',
           '_rptA36OneDevice',
           '_rptA36OppDetail',
-          '_rptA36OppPriceText',
-          '_rptA36OppPrintedSum',
-          '_rptA36TierDetailPanelHTML',
         ].map((f) => fnSrc(REP, f)),
       )
       .join('\n'),
@@ -326,23 +323,20 @@ const plain = (x) => JSON.parse(JSON.stringify(x));
   ];
   rsb.__tt = { compliance: { grand: 5489, phase1: 4303, phase2: 1186, method: 'workbook' }, recommended: null };
   rsb.__sd = { perTier: { compliance: rows }, opps: opps };
-  const html = ev("_rptA36TierDetailPanelHTML('compliance', __tt, __sd, {rowToggles:{}}, true, __fmt)");
-  assert.ok(!/Rounding/.test(html), 'no Rounding line in workbook mode');
-  const usd = (t) => Number(t.replace(/[$,]/g, ''));
-  const lines = [...html.matchAll(/<li>[^<]*: (\$[\d,]+)<\/li>/g)].map((m) => usd(m[1]));
-  assert.strictEqual(lines.length, 3, 'one line for each of the 3 opportunities');
-  assert.strictEqual(usd(/font-weight:700">(\$[\d,]+)<\/span>/.exec(html)[1]), 5489);
-  assert.strictEqual(lines.reduce((a, b) => a + b, 0), 4303 + 1186);
-  assert.ok(!/×/.test(html), 'no qty x unit text in workbook mode');
+  // The Itemized Measures lines of the Service Proposal are the whole-dollar prices of the cost lines of _rptA36OppDetail and its Rounding line.
+  const det = ev("_rptA36OppDetail(__sd, {rowToggles:{}}, 'compliance', __tt)");
+  assert.strictEqual(det.rounding, null, 'no Rounding line in workbook mode');
+  const printed = det.lines.concat(det.included).filter((l) => l.lineTotal > 0).map((l) => Math.round(l.lineTotal));
+  assert.strictEqual(det.lines.length, 3, 'one line for each of the 3 opportunities');
+  assert.strictEqual(printed.reduce((a, b) => a + b, 0), 4303 + 1186);
   ok('proposal: the 3 opportunity lines add up to the workbook subtotals (4303 + 1186 = 5489), no Rounding line');
 
   // Hourly: the same rows keep the rounded subtotals and a Rounding line (the printed lines add up to the Devices + Programming parts)
   rsb.__tt = { compliance: { grand: 4720, phase1: 3700, phase2: 1020 }, recommended: null };
-  const hh = ev("_rptA36TierDetailPanelHTML('compliance', __tt, __sd, {rowToggles:{}}, true, __fmt)");
-  const hl = [...hh.matchAll(/<li>(?!Rounding)[^<]*: (\$[\d,]+)<\/li>/g)].map((m) => usd(m[1]));
-  const rd = /<li>Rounding: (-?\$[\d,]+)<\/li>/.exec(hh);
-  assert.strictEqual(hl.reduce((a, b) => a + b, 0) + (rd ? usd(rd[1].replace('-$', '-')) : 0), 3700 + 1020 + (ev('_rptFootTier(4720, 3700, 1020)').totalR - 4720));
-  ok('proposal: Hourly panel foots (lines + Rounding = the rounded Devices and Programming parts)');
+  const hd = ev("_rptA36OppDetail(__sd, {rowToggles:{}}, 'compliance', __tt)");
+  const hl = hd.lines.concat(hd.included).filter((l) => l.lineTotal > 0).map((l) => Math.round(l.lineTotal));
+  assert.strictEqual(hl.reduce((a, b) => a + b, 0) + (hd.rounding || 0), 3700 + 1020 + (ev('_rptFootTier(4720, 3700, 1020)').totalR - 4720));
+  ok('proposal: Hourly lines foot (lines + Rounding = the rounded Devices and Programming parts)');
 }
 
 // 3b. Phase split (workbook): Phase 2 = the programming labor priced alone (its labor + tools + OH + profit);

@@ -91,7 +91,7 @@ ok(/function _a36RecommendedCoverText\(d\) \{\s*return '';/.test(src), 'item 2: 
 ok(/that some or all units of one equipment type do not have\.',/.test(src) && !/The zone setpoints of one ' \+ _nounOne/.test(src), 'item 4: the definition ends "of one equipment type do not have." with no per-library sentence');
 ok(/standard recommended zone setpoints are/.test(src), 'item 6: "standard recommended zone setpoints"');
 ok(/show what the controls save and to find excessive energy usage\. '/.test(src), 'item 7: power meter sentence ends "and to find excessive energy usage."');
-ok(/if \(type === 'proposal'\) _a36ApplyCo2Subscript/.test(src), 'item 9: the Audit Report prints "CO2" (no subscript pass)');
+ok(!/_a36ApplyCo2Subscript/.test(src), 'item 9: no CO2 subscript pass: the Audit Report and the Service Proposal print "CO2"');
 ok(!/_a36SeqCountedUnitsNote/.test(src), 'item 13: the "units counted" sentence is gone from the Control Sequences row');
 
 console.log(fails ? 'FAILURES: ' + fails : 'ALL PASS');

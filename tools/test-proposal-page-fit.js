@@ -1,9 +1,9 @@
 // tools/test-proposal-page-fit.js - the Service Proposal cost pages never print content into the footer zone
 // (Matt 2026-11-13: the Recommended and Full Scope "Install & Programming Detail" lists ran past the page bottom
 // and the rest was lost). Builds rptPageASHRAE36ProposalPricing from a SYNTHETIC portfolio (no client names) with
-// a long scope, forces every tier detail panel open as the PDF and Word export does, puts the pages into the DOM
+// a long scope, puts the pages into the DOM
 // and checks, for every page, that the lowest content edge stays above the footer zone, that no page is nearly
-// empty while the next page would have fit on it, and that the detail text of every tier is still present.
+// empty while the next page would have fit on it (the work pages are checked by test-proposal-by-type-2026-12-13.js).
 // Headless bundled Chromium. Run: CH_TMP_ROOT=<scratch> node tools/test-proposal-page-fit.js
 'use strict';
 const path = require('path');
@@ -57,8 +57,6 @@ const ok = (c, m) => {
         host.id = 'reportPages';
         host.innerHTML = html;
         document.body.appendChild(host);
-        // the export forces every tier panel open before capture
-        host.querySelectorAll('[id^="rpt-tier-detail-"]').forEach((p) => (p.style.display = 'block'));
         const g = _rptGeometry();
         const bad = [];
         const bottoms = [];
@@ -79,7 +77,6 @@ const ok = (c, m) => {
           n: pages.length,
           bad,
           bottoms,
-          inlineDetail: !!host.querySelector('[id^="rpt-tier-detail-"]'),
           hasZoneSensors: /Zone Sensors|Duct Temperature Sensors/.test(text),
           words: text.length,
         };

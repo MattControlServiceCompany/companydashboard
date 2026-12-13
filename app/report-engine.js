@@ -13565,25 +13565,6 @@ function _rptReportExportPages(data) {
 }
 
 /**
- * _rptForceOpenTierPanels - opens every proposal-tier "Install & Programming Detail" panel
- * (fix/proposal-tier-option-chooser, 2026-07-19). Nothing in the exported output is interactive,
- * so a tier the user collapsed on screen must still export fully open. Returns a function that
- * puts the panels back as they were.
- */
-function _rptForceOpenTierPanels(pagesRoot) {
-  const panels = Array.from(document.querySelectorAll(pagesRoot + ' [id^="rpt-tier-detail-"]'));
-  const prior = panels.map((panel) => panel.style.display);
-  panels.forEach((panel) => {
-    panel.style.display = 'block';
-  });
-  return () => {
-    panels.forEach((panel, i) => {
-      panel.style.display = prior[i];
-    });
-  };
-}
-
-/**
  * _rptResolveCssVarsAgainstRoot — replace every `var(--token)` in a string with the value that
  * token resolves to ON THE LIVE DOCUMENT, via getComputedStyle(document.documentElement).
  *
@@ -14024,8 +14005,6 @@ async function exportReportToDocx() {
     return;
   }
 
-  // Same tier-detail force-expand as print and Download PDF (_rptForceOpenTierPanels).
-  const restoreTierPanels = _rptForceOpenTierPanels(found.pagesRoot);
 
   showToast('Generating Word document...');
 
@@ -14133,7 +14112,6 @@ async function exportReportToDocx() {
     if (window.chLog) chLog('report-generated', Object.assign({ format: 'word', ok: false, error: String((err && err.message) || err) }, chReportKind(data)));
     showToast('Word export failed: ' + (err && err.message ? err.message : err), 'error');
   } finally {
-    restoreTierPanels();
   }
 }
 window.exportReportToDocx = exportReportToDocx;
@@ -16850,7 +16828,7 @@ var ASHRAE36_SEQUENCE_EXEC_PHRASE = {
  * { plain, noun (singular), does }.
  */
 var A36_SCOPE_PROGRAM = {
-  disabledSequences: { plain: 'enabling of the disabled sequences', noun: 'disabled sequence', does: 'the freeze protection, lockouts, equipment rotation and economizers already in the control programs run again' },
+  disabledSequences: { plain: 'enabling of the disabled sequences', noun: 'disabled sequence', does: 'the sequences already in the control programs run again' },
   ahu_sat_reset: { plain: 'supply air temperature reset', noun: 'air handler', does: 'the air handler supplies warmer air when the rooms need less cooling' },
   ahu_dsp_reset: { plain: 'duct static pressure reset', noun: 'air handler', does: 'the supply fan slows down when the zones need less air' },
   ahu_economizer: { plain: 'economizer', noun: 'air handler', does: 'the air handler cools with outdoor air when the outdoor air is cool enough' },
@@ -16901,6 +16879,14 @@ function _rptA36ScopeKeyName(key) {
   if (A36_SCOPE_OVERRIDE_PLAIN[key]) return 'remove the manual override on the ' + A36_SCOPE_OVERRIDE_PLAIN[key];
   var def = A36_SCOPE_PROGRAM[key];
   return def ? def.plain : '';
+}
+
+// The name of the setpoint a manual override holds, in lower case: the noun of the Audit's own line (issueShort of the override opportunity, "Cold deck
+// setpoint override": _a36DetOverrideNoun reads the stored row.point). A36_SCOPE_OVERRIDE_PLAIN is the fallback for an opportunity with no such name.
+function _rptA36OverrideSetpointName(opp) {
+  var named = String((opp && opp.issueShort) || '').replace(/\s*override$/i, '');
+  if (named) return named.charAt(0).toLowerCase() + named.slice(1);
+  return (opp && A36_SCOPE_OVERRIDE_PLAIN[opp.key]) || '';
 }
 
 // The key of A36_SCOPE_PROGRAM of one priced row ('' when the row is none of them): its sequence, or the opportunity its item name stands for.
@@ -17040,22 +17026,16 @@ var ASHRAE36_SECTIONS = {
     // function's header comment. The checkboxes/labels below are unchanged; only the assembly
     // step changed.
     { key: 'proposalCover', label: 'Proposal Summary (Title, Findings, Services)', group: 'Proposal', defaultOn: true },
-    { key: 'proposalPhaseTable', label: 'Recommended Services — Phase Table', group: 'Proposal', defaultOn: true },
+    { key: 'proposalPhaseTable', label: 'Work by Opportunity Type and Order of Work', group: 'Proposal', defaultOn: true },
     // futureWorkInline toggle REMOVED (Matt, 2026-08-03: no Future Work in the Client D Service
     // Proposal at all — the whole Future Work code path was deleted, both the inline-row mode this
     // toggle enabled and the standalone-section default it switched away from).
     // R7 (2026-08-03, V-23): "&" spelled out, matching every other label and the section's own
     // headings in the rendered document (which are now "Implementation Plan" and "Long-Term
     // Vision", two separate headings — see _rptA36VisionInnerHTML).
-    { key: 'proposalVision', label: 'Implementation Plan and Long-Term Vision', group: 'Proposal', defaultOn: true },
-    // 2026-07-29 (fix/proposal-remove-fixed-anchors, Matt's approved spec): two NEW independent
-    // opt-in sections, BOTH default OFF. Each describes what that scope of work ENTAILS (categories
-    // of work) and states it is funded through the monthly service allowance — never a whole-scope
-    // dollar total. Replace the deleted Cover-page Stage 1/Stage 2 blocks that used to state
-    // af.complianceFmt/af.remainderFmt totals. See rptPageASHRAE36ProposalComplianceScope /
-    // rptPageASHRAE36ProposalFullScope (near rptPageASHRAE36ProposalScope below).
-    { key: 'complianceScope', label: 'ASHRAE 36 Compliance', group: 'Proposal', defaultOn: false },
-    { key: 'fullScope', label: 'Full Scope', group: 'Proposal', defaultOn: false },
+    { key: 'proposalVision', label: 'Long-Term Vision', group: 'Proposal', defaultOn: true },
+    // The Compliance Work and Full Scope Work sections (keys complianceScope, fullScope) were removed 2026-12-13: the work of the three options is listed once, by
+    // opportunity type, with a column for each option (proposalPhaseTable).
     // Legacy detailed Scope of Work page (Phase 1 Hardware / Phase 2 Sequences tables) — kept and
     // NOT deleted (hard constraint: don't destroy existing capability) but flipped to opt-in
     // (default OFF) now that it's no longer part of the default proposal shape.
@@ -18855,14 +18835,14 @@ function _a36ConsolidatedCounts(d) {
 }
 
 /**
- * _a36CountRows: the one rule that counts priced rows: devices = phase 1 rows that are not io-only (qty), control sequences = phase 2 rows
+ * _a36CountRows: the one rule that counts priced rows: devices = phase 1 rows that are not io-only and not the fault report add-on (qty), control sequences = phase 2 rows
  * with a sequence key (qty). _a36ConsolidatedCounts (the whole audit) and the Service Proposal option sections (one option) both read it.
  */
 function _a36CountRows(rows) {
   var sensors = 0;
   var sequences = 0;
   (rows || []).forEach(function (r) {
-    if (r.phase === 1 && !r.ioOnly) sensors += r.qty || 0;
+    if (r.phase === 1 && !r.ioOnly && !r.isFddAddon) sensors += r.qty || 0; // the fault report (FDD) is software, not a sensor or actuator
     else if (r.phase === 2 && r.seqKey) sequences += r.qty || 0;
   });
   return { sensors: sensors, sequences: sequences };
@@ -22390,7 +22370,7 @@ var _RPT_A36_HEAD_STYLE =
 // One plain line per option: what it includes. The cover cost table and the Cost Estimate page both read it.
 var _RPT_A36_TIER_PLAIN = {
   recommended: 'The control sequences that matter most for energy use and comfort, plus the few devices they need.',
-  compliance: 'The missing devices that ASHRAE 36 calls for, plus safety programming such as freeze protection.',
+  compliance: 'The missing devices that ASHRAE 36 calls for.',
   'full-scope':
     // Full Scope also prices optional devices that ASHRAE 36 does not require (fan coil units, heaters); the Audit Report lists only the required gaps.
     // Keep it short (about 120 characters): a longer line pushes the page 1 cost table into the footer.
@@ -22402,7 +22382,9 @@ var _RPT_A36_TIER_PLAIN = {
  * and the control sequences that use them (Matt 2026-11-18); the line says so only when the priced Full Scope has them
  * (hasRoomCo2 = _rptA36TierCostData(d).roomCo2). The cover cost table and the Cost Estimate page both read this function.
  */
-function _rptA36TierPlain(key, hasRoomCo2) {
+function _rptA36TierPlain(key, hasRoomCo2, hasSafety) {
+  // Compliance adds safety programming (a sequence of type 'safety', now the freeze protection) only when its priced rows hold one (_rptA36TierCostData.complianceSafety).
+  if (key === 'compliance' && hasSafety) return 'The missing devices that ASHRAE 36 calls for, plus safety programming such as freeze protection.';
   if (key === 'full-scope' && hasRoomCo2) {
     return 'Every ASHRAE 36 device and sequence, including room CO2 sensors, extra devices and fault reports.';
   }
@@ -22616,7 +22598,7 @@ function _rptA36ProposalSummaryData(d) {
  */
 function _rptA36TierCostData(d) {
   if (d && d._a36TierCostCache) return d._a36TierCostCache;
-  var out = { tiers: [], roomCo2: null, optionalCo2: {} };
+  var out = { tiers: [], roomCo2: null, optionalCo2: {}, complianceSafety: false };
   if (d) d._a36TierCostCache = out;
   var sd = _rptA36ProposalSummaryData(d);
   if (!sd || !sd.tierTotals) return out;
@@ -22633,6 +22615,10 @@ function _rptA36TierCostData(d) {
   });
   out.roomCo2 = sd.roomCo2;
   out.optionalCo2 = sd.optionalCo2 || {};
+  out.complianceSafety = ((sd.perTier && sd.perTier.compliance) || []).some(function (r) {
+    var def = r && r.phase === 2 && r.seqKey && typeof SEQUENCE_SAVINGS_IMPACT !== 'undefined' ? SEQUENCE_SAVINGS_IMPACT[r.seqKey] : null;
+    return !!(def && def.type === 'safety');
+  });
   return out;
 }
 
@@ -22696,7 +22682,7 @@ function _rptA36OptionalCo2Sentences(o, showSavings) {
  * _rptA36NotNowSentence - the one line of the Recommended scope that names the work Recommended does not hold (Matt 2026-11-19): the items whose
  * estimated payback is over the limit (sd.notNow, from _pricingComputeSummaryData: _pricingApplyEstimateMembership). One kind of work per
  * clause with its libraries; the names are the one name per idea (_rptA36ScopeKeyName). '' when Recommended holds every item.
- * Savings off (_rptProposalShowSavings): the same list without the payback reason ("Included in Full Scope only: ...").
+ * Printed only with the savings box on (the overview table of the work pages says the same without savings).
  */
 function _rptA36NotNowSentence(d) {
   var sd = _rptA36ProposalSummaryData(d);
@@ -22718,7 +22704,6 @@ function _rptA36NotNowSentence(d) {
     byKey[k].libs.sort();
     return byKey[k].name + ' at ' + _rptA36JoinList(byKey[k].libs);
   });
-  if (!_rptProposalShowSavings(d)) return 'Included in Full Scope only: ' + parts.join('; ') + '.';
   return (
     'Not recommended now (estimated payback over ' + PRICING_OPTION_SAVINGS_ESTIMATE.keepLimitYears + ' years): ' + parts.join('; ') +
     '. Full Scope includes this work.'
@@ -22779,7 +22764,7 @@ function _rptA36CostSummaryHTML(d, HEAD, BODY) {
     .map(function (t) {
       return (
         '<tr><td style="' + td + ';font-weight:700">' + _escHtml(t.label) + '</td>' +
-        '<td style="' + td + '">' + _escHtml(t.none ? _pricingRecommendedNoneText(_rptProposalShowSavings(d)) : _rptA36TierPlain(t.key, !!cost.roomCo2)) + '</td>' +
+        '<td style="' + td + '">' + _escHtml(t.none ? _pricingRecommendedNoneText(_rptProposalShowSavings(d)) : _rptA36TierPlain(t.key, !!cost.roomCo2, cost.complianceSafety)) + '</td>' +
         '<td style="' + td + ';text-align:right;font-weight:700">' + (t.none ? 'None now' : _fmtUSD(t.total)) +
         (cost.optionalCo2[t.key]
           ? '<div style="font-weight:400;margin-top:2px">' + _escHtml(_rptA36OptionalCo2Line(cost.optionalCo2[t.key])) + '</div>'
@@ -23059,6 +23044,13 @@ function rptPageASHRAE36ProposalCover(n, d) {
   // first time it appears. Counts come from the shared values: building and equipment totals from
   // d.portfolio (same as the Audit Report cover), devices and sequences from _a36ConsolidatedCounts.
   var nBld = p.totalBuildings;
+  // The link to the Audit Report (Matt 2026-12-13): the number of opportunity types and of units are the Audit's own (_a36AuditFindingInfo, one owner).
+  var auditInfo = _a36AuditFindingInfo(d);
+  var auditLinkText =
+    auditInfo && auditInfo.total
+      ? 'The Audit Report lists ' + rptCount(auditInfo.types) + ' opportunity ' + (auditInfo.types === 1 ? 'type' : 'types') + ' on ' + rptCount(auditInfo.units) + ' ' + (auditInfo.units === 1 ? 'unit' : 'units') +
+        '. This proposal gives the work for each type, and the estimated cost of each of three options.'
+      : 'This proposal lists the work and gives the estimated cost of each of three options.';
   var execSummary =
     '<div style="' +
     HEAD +
@@ -23069,20 +23061,18 @@ function rptPageASHRAE36ProposalCover(n, d) {
     rptCount(nBld) +
     (nBld === 1 ? ' building' : ' buildings') +
     ' in this assessment. The building automation system is the computer system that runs heating, ' +
-    'cooling and ventilation. We compared it with ASHRAE 36, the industry standard for how this ' +
-    'equipment should be controlled. This proposal lists the work that closes the gaps we found. It also ' +
-    'gives the cost of that work.</div>';
+    'cooling and ventilation. ' + auditLinkText + '</div>';
 
   // ── Assessment Findings: what we found ────────────────────────────────────────────────
   var counts = _a36ConsolidatedCounts(d);
   var gaps = _rptA36TopGaps(d);
   var findingsPara =
-    'The buildings now meet <strong>' +
+    'The readiness score is <strong>' +
     p.composite +
-    '%</strong> of what ASHRAE 36 asks for. This is the readiness score. The audit covers <strong>' +
+    '%</strong>. It shows how much of the sensors and control sequences the audit checks is already in place. The audit covers <strong>' +
     rptCount(p.totalEquip) +
     (p.totalEquip === 1 ? ' piece' : ' pieces') +
-    ' of heating and cooling equipment</strong>. To meet the standard, the buildings need <strong>' +
+    ' of heating and cooling equipment</strong>. To meet ASHRAE 36, the industry standard for how this equipment should be controlled, the buildings need <strong>' +
     rptCount(counts.sensors) +
     (counts.sensors === 1 ? ' device' : ' devices') +
     ' installed</strong> and <strong>' +
@@ -23148,77 +23138,6 @@ function rptPageASHRAE36ProposalCover(n, d) {
   });
 }
 
-/**
- * _rptA36RecommendedServicesInnerHTML -- the head of the "Recommended Scope of Work" section (Matt 2026-11-19): the heading, one lead paragraph, and
- * what the Recommended option includes in total, in two short lists: the devices we furnish and install, and the programming we do (the plain
- * words of A36_SCOPE_PROGRAM). The library blocks that follow come from _rptA36ScopeTokens (rptPageASHRAE36ProposalPhaseTable). Same HEAD/BODY
- * literals used throughout the ASHRAE 36 Proposal page family.
- */
-function _rptA36RecommendedServicesInnerHTML(d) {
-  var HEAD = 'font-size:' + RPT_SECTION_HEAD_PX + 'px;font-weight:700;color:var(--rpt-page-text);margin:5px 0 2px';
-  var scope = _rptA36RecommendedScope(d);
-  if (!scope && _rptA36RecommendedNone(d)) {
-    return (
-      '<div style="' + HEAD + '">Recommended Scope of Work</div>' +
-      '<div style="' + _RPT_A36_SCOPE_BODY + '">' + _escHtml('No work is recommended now. ' + _rptA36NotNowSentence(d)) + '</div>'
-    );
-  }
-  if (!scope) {
-    return (
-      '<div style="' + HEAD + '">Recommended Scope of Work</div>' +
-      '<div style="' + _RPT_A36_SCOPE_BODY + '">The work will be listed here when the pricing for this project is complete.</div>'
-    );
-  }
-  var nb = scope.libs.length;
-  var nAll = (d.portfolio || {}).totalBuildings || 0;
-  var allText = scope.libs
-    .map(function (l) {
-      return l.lines
-        .map(function (ln) {
-          return ln.lead;
-        })
-        .join(' ');
-    })
-    .join(' ');
-  var abbr = [];
-  if (/AHU/.test(allText)) abbr.push('AHU means air handling unit');
-  if (/RTU/.test(allText)) abbr.push('RTU means rooftop unit');
-  abbr.push('CO2 means carbon dioxide');
-  abbr.push('BAS means the building automation system');
-  var lead =
-    'The Recommended option installs the devices and does the programming listed below at ' +
-    (nAll > nb ? rptCount(nb) + ' of the ' + rptCount(nAll) + ' buildings' : rptCount(nb) + (nb === 1 ? ' building' : ' buildings')) +
-    ', in the steps of the Recommended: Order of Work table. In the lists, ' + _a36DetJoin(abbr) + '. All quantities are estimates.';
-  var li = function (arr) {
-    return '<ul style="' + _RPT_A36_SCOPE_UL + '">' + arr.map(function (t) { return '<li style="margin-bottom:2px">' + _escHtml(t) + '</li>'; }).join('') + '</ul>';
-  };
-  return (
-    '<div style="' + HEAD + '">Recommended Scope of Work</div>' +
-    '<div style="' + _RPT_A36_SCOPE_BODY + '">' + _escHtml(lead) + '</div>' +
-    '<div style="' + _RPT_A36_SCOPE_SUB + '">Devices we furnish and install</div>' +
-    (scope.devices.length ? li(scope.devices.map(function (x) { return x.text; })) : '<div style="' + _RPT_A36_SCOPE_BODY + '">None.</div>') +
-    '<div style="' + _RPT_A36_SCOPE_SUB + '">Programming we do</div>' +
-    (scope.programs.length ? li(scope.programs.map(function (x) { return x.text; })) : '<div style="' + _RPT_A36_SCOPE_BODY + '">None.</div>')
-  );
-}
-
-
-/**
- * rptPageASHRAE36ProposalPhaseTable — Page 2 of the rebuilt Service Proposal. Matches the target's
- * second "Recommended Energy Management Services" heading + paragraph, then the transposed phase table
- * (rows = Included Improvements / Expected Results, columns = Phase 1/2/3). A third row,
- * "Facilities Included" (building names per phase, LIVE-DERIVED from
- * _pricingComputeRecommendedTimeline), was removed 2026-07-29 (Matt, verbatim: "why would you
- * put continues in phase x for every building? That is redundant... let's just remove the
- * buildings completely from that phase table since all buildings are included.") — see the
- * removal comment in _rptA36PhaseTableInnerHTML. Included Improvements and Expected Results
- * (2026-07-29 rewrite, Matt's own phase framing — see the PHASE_IMPROVEMENTS/EXPECTED_RESULTS
- * header comment in _rptA36PhaseTableInnerHTML) are fixed, generic phase-position narrative
- * (foundation -> expansion -> completion) that names no client-specific fact, matching the
- * target's own wording verbatim.
- * Returns '' content gracefully (a single "not yet available" page) if no priced timeline exists
- * yet for this project (i.e. pricing hasn't been configured) rather than showing empty cells.
- */
 /**
  * _rptA36PhaseImprovementsText — "Included Improvements" bucket categorization (live-derived from
  * a phase's own priced rows — never hardcoded per-phase text). Buckets mirror the same measure
@@ -23703,12 +23622,7 @@ function _rptA36Step1Text() {
   return _rptA36ScopeFirstUpper(A36_SCOPE_PROGRAM.equipmentCheck.plain) + ': Control Service Company confirms each unit works and what to program.';
 }
 
-/**
- * The Recommended Scope of Work (Matt 2026-11-19: "I can't tell what is actually included in the scope of work"). The section opens with what the
- * option includes in total (the devices and the programming), then one block per library with ONE line per piece of equipment: every cost line
- * of the same equipment (_rptA36OppDetail, the same lines as the Install and Programming Detail) is merged into its line, so every priced row is
- * in exactly one line, and the totals of the opening lists are sums of the same lines. No price is computed here.
- */
+// Plain-words helpers of the work by type (rptPageASHRAE36ProposalWorkByType) and of the Order of Work.
 // A label in lower case, except words that are not plain capitalized words (CO2, AHU-1, VAV).
 function _rptA36LowerWords(s) {
   return String(s == null ? '' : s).replace(/\b[A-Z][a-z]+\b/g, function (w) {
@@ -23718,12 +23632,6 @@ function _rptA36LowerWords(s) {
 
 function _rptA36ScopeFirstUpper(s) {
   return s.charAt(0).toUpperCase() + s.slice(1);
-}
-
-// One device, in plain words, with its quantity: "2 duct temperature sensors", "1 building power meter".
-function _rptA36ScopeDeviceText(label, qty) {
-  var plain = A36_SCOPE_DEVICE_PLAIN[label] || _rptA36LowerWords(label);
-  return qty + ' ' + (qty === 1 ? _rptA36OneDevice(plain) : plain);
 }
 
 // The plain kind of equipment of a group ("Multi-Zone Rooftop Unit" -> "rooftop unit", "Single Zone Air Handling Unit" -> "air handler",
@@ -23740,474 +23648,762 @@ function _rptA36ScopeRowEquip(r, lib) {
   return _a36DetEquipName(String(r.equipment || '').replace(/\s*\((offline|failed reading|suspect reading)\)$/, ''), lib);
 }
 
-/**
- * _rptA36RecommendedScope(d) - the Recommended scope of work, or null when nothing is priced:
- *   { libs: [{ name, lines: [{ lead, parts: [{ label, text }], text, rowIds }] }],
- *     devices: [{ label, qty, text }],            every device of the option, with its total number
- *     programs: [{ key, qty, libs, text }],       every kind of programming, with the units and the libraries
- *     overrideKeys: [] }.
- * A line is one piece of equipment (or the group of identical units that have the same work: "RTU-1 and RTU-2 (rooftop units)") with up to three
- * parts: Install, Program and Fix; then the zone terminal units, then the building-wide items (Building, Lighting). Libraries are in alphabetical
- * order. Cached on d.
- */
-function _rptA36RecommendedScope(d) {
-  if (d._a36Scope !== undefined) return d._a36Scope;
-  var out = null;
-  var sd = _rptA36ProposalSummaryData(d);
-  if (sd && sd.perTier && sd.perTier.recommended) {
-    var est = typeof _pricingGetEstimate === 'function' ? _pricingGetEstimate(d.project.id) : null;
-    var det = _rptA36OppDetail(sd, est, 'recommended', null);
-    var libsBy = {};
-    var devTot = {};
-    var devOrder = [];
-    var progTot = {};
-    var libOf = function (name) {
-      return (
-        libsBy[name] ||
-        (libsBy[name] = { name: name, equip: {}, order: [], terminal: null, meter: null, lighting: null, also: null })
-      );
-    };
-    var addDev = function (target, devices) {
-      devices.forEach(function (x) {
-        if (!target.order) target.order = [];
-        if (!target.qty) target.qty = {};
-        if (target.qty[x.label] === undefined) {
-          target.qty[x.label] = 0;
-          target.order.push(x.label);
-        }
-        target.qty[x.label] += x.qty;
-        if (devTot[x.label] === undefined) {
-          devTot[x.label] = 0;
-          devOrder.push(x.label);
-        }
-        devTot[x.label] += x.qty;
-      });
-    };
-    var progAdd = function (key, qty, lib) {
-      var t = progTot[key] || (progTot[key] = { key: key, qty: 0, libs: {} });
-      t.qty += qty;
-      t.libs[lib] = true;
-    };
-    var equipLine = function (L, names, type) {
-      var key = names.slice().sort().join('|');
-      var ln = L.equip[key];
-      if (!ln) {
-        ln = L.equip[key] = { names: names, type: type, install: {}, program: [], fix: [], overrides: [], overrideQty: 0, rowIds: [] };
-        L.order.push(key);
-      }
-      return ln;
-    };
-    var ovOf = function (key) {
-      return A36_DET_OVERRIDE.filter(function (o) {
-        return o.key === key;
-      })[0];
-    };
-    det.lines.forEach(function (ln) {
-      var opp = ln.opp;
-      var L = libOf(opp.lib);
-      var ids = ln.rows.map(function (r) {
-        return r.id;
-      });
-      if (opp.kind === 'terminalStd') {
-        var t = L.terminal || (L.terminal = { qty: 0, rowIds: [] });
-        t.qty += ln.progQty;
-        t.rowIds = t.rowIds.concat(ids);
-        progAdd('terminalStandard', ln.progQty, opp.lib);
-        return;
-      }
-      if (opp.key === 'powerMeter') {
-        var m = L.meter || (L.meter = { rowIds: [] });
-        addDev(m, ln.devices);
-        m.rowIds = m.rowIds.concat(ids);
-        return;
-      }
-      if (opp.key === 'lightingPhotocell' || opp.key === 'lightingOccupancy') {
-        var li = L.lighting || (L.lighting = { rowIds: [] });
-        addDev(li, ln.devices);
-        li.rowIds = li.rowIds.concat(ids);
-        return;
-      }
-      var names = (opp.affected || [])
-        .map(function (n) {
-          return _a36DetEquipName(n, opp.lib);
-        })
-        .filter(Boolean);
-      var e = equipLine(L, names, /^(building-wide|lighting)$/i.test(opp.groupLabel || '') ? '' : _rptA36ScopeTypeName(opp.groupLabel || ''));
-      if (!e.type && opp.kind === 'seq') e.type = _rptA36ScopeTypeName(opp.groupLabel || '');
-      if (!e.type && opp.kind === 'sensor') e.type = _rptA36ScopeTypeName(opp.groupLabel || '');
-      e.rowIds = e.rowIds.concat(ids);
-      addDev(e.install, ln.devices);
-      if (opp.kind === 'seq') {
-        // (Matt 2026-11-25 6e4b6e04) a line that folded a repeated cause holds the rows of the sequences it folded: the scope names the sequence of each
-        // priced row (the work that is priced), not only the sequence of the root opportunity.
-        var seqQty = {};
-        var seqOrder = [];
-        if (opp.foldedKeys && opp.foldedKeys.length) {
-          ln.rows.forEach(function (r) {
-            var sk = r.phase === 2 && !r.ioOnly ? _rptA36ScopeRowKey(r) : '';
-            if (!sk) return;
-            if (seqQty[sk] === undefined) {
-              seqQty[sk] = 0;
-              seqOrder.push(sk);
-            }
-            seqQty[sk] += r.qty || 0;
-          });
-        }
-        if (!seqOrder.length) {
-          seqOrder = [opp.key];
-          seqQty[opp.key] = ln.progQty;
-        }
-        seqOrder.forEach(function (sk) {
-          if (e.program.indexOf(sk) < 0) e.program.push(sk);
-          progAdd(sk, seqQty[sk], opp.lib);
-        });
-      } else if (ovOf(opp.key)) {
-        e.overrides.push(opp.key);
-        e.overrideQty += opp.units || 1; // the overrides to remove: the noun follows this quantity
-        progAdd('override', opp.units || 1, opp.lib);
-      } else if (ln.devices.length) {
-        // A device line that also holds control sequence rows (a supply fan speed command that comes with supply air temperature reset) lists
-        // each sequence of those rows: the same rows _a36CountRows counts as control sequences, so the scope list, the program totals and the
-        // library lines agree with the cover and the cost lines.
-        ln.rows.forEach(function (r) {
-          if (r.phase !== 2 || !r.seqKey) return;
-          if (e.program.indexOf(r.seqKey) < 0) e.program.push(r.seqKey);
-          progAdd(r.seqKey, r.qty || 0, opp.lib);
-        });
-      } else if (!ln.devices.length) {
-        e.program.push(opp.key);
-        progAdd(opp.key, ln.progQty || 1, opp.lib);
-      }
-    });
-    // The "Included" items (rows of no opportunity): the offline unit and sensor checks go to the equipment line of the unit; the other rows to "Also".
-    det.included.forEach(function (inc) {
-      (inc.rows || []).forEach(function (r) {
-        var lib = r.building || '';
-        var L = libOf(lib);
-        if (r.isOfflineCheck || r.isSensorInvestigation) {
-          var e = equipLine(L, [_rptA36ScopeRowEquip(r, lib)], '');
-          e.rowIds.push(r.id);
-          if (r.isOfflineCheck) {
-            e.fix.push('check why it is offline (power and network)');
-            progAdd('offlineCheck', r.qty || 1, lib);
-          } else {
-            e.fix.push(_rptA36LowerWords(_rptA36PlainRowLabel(r)).replace(/^check a /, 'check the ').replace(/ sensor that reads wrong$/, ' sensor, which reads wrong'));
-            progAdd('sensorCheck', r.qty || 1, lib);
-          }
-          return;
-        }
-        var al = L.also || (L.also = { install: {}, bits: [], ioQty: 0, rowIds: [] });
-        al.rowIds.push(r.id);
-        if (r.phase === 1 && r.ioOnly) al.ioQty += r.qty || 0;
-        else if (r.phase === 1) addDev(al.install, [{ label: _rptA36HardwareLabel(r), qty: r.qty || 0 }]);
-        else {
-          var nm = _rptA36LowerWords(_rptA36PlainRowLabel(r));
-          if (al.bits.indexOf(nm) < 0) al.bits.push(nm);
-        }
-      });
-    });
+// ─── Service Proposal: work by opportunity type (Matt 2026-12-13) ────────────────────────────────────────────────────────
+// "Group the work by type like in the Audit Report." The Audit Report numbers its opportunities by type (_a36DetModel: f.n). This section lists
+// the priced work of the three options under the same type numbers and names. The cost lines are the ones of _rptA36OppDetail (one line per
+// opportunity of one library, the same lines the Itemized pages print); each line is read once, under its type. No price or quantity is computed here.
+var _RPT_A36_TIER_KEYS = ['recommended', 'compliance', 'full-scope'];
+var _RPT_A36_TIER_LABELS = { recommended: 'Recommended', compliance: 'Compliance', 'full-scope': 'Full Scope' };
+var _RPT_A36_NOT_INCLUDED = 'Not included';
 
-    var devText = function (inst) {
-      return _a36DetJoin(
-        (inst.order || []).map(function (l) {
-          return _rptA36ScopeDeviceText(l, inst.qty[l]);
-        }),
-      );
-    };
-    var libs = Object.keys(libsBy)
-      .sort(function (x, y) {
-        return x.toLowerCase() < y.toLowerCase() ? -1 : x.toLowerCase() > y.toLowerCase() ? 1 : 0;
-      })
-      .map(function (k) {
-        var L = libsBy[k];
-        var lines = [];
-        var seenType = {};
-        L.order.forEach(function (key) {
-          var e = L.equip[key];
-          var lead = e.names.length ? _a36DetJoin(e.names) : 'Other equipment';
-          if (e.names.length && e.type && !seenType[e.type] && lead.toLowerCase().indexOf(e.type) < 0) {
-            // A name that has its own brackets ("AHU-B (Children's 122E)") gets the kind after a comma, so the brackets do not stack.
-            var kind = e.type + (e.names.length > 1 ? 's' : '');
-            lead += lead.indexOf('(') >= 0 ? ', ' + kind : ' (' + kind + ')';
-            seenType[e.type] = true;
-          }
-          var parts = [];
-          if (e.install.order && e.install.order.length) parts.push({ label: 'Install', text: devText(e.install) });
-          if (e.program.length)
-            parts.push({
-              label: 'Program',
-              text: _a36DetJoin(
-                e.program.map(function (pk) {
-                  return (A36_SCOPE_PROGRAM[pk] || {}).plain || _rptA36LowerWords(pk);
-                }),
-              ),
-            });
-          var fixes = e.fix.slice();
-          if (e.overrides.length) {
-            var nouns = e.overrides.map(function (ok) {
-              return A36_SCOPE_OVERRIDE_PLAIN[ok] || _rptA36LowerWords((ovOf(ok) || {}).noun || ok);
-            });
-            fixes.unshift('remove the manual override' + (nouns.length > 1 || e.overrideQty > 1 ? 's' : '') + ' on the ' + _a36DetJoin(nouns));
-          }
-          if (fixes.length) parts.push({ label: 'Fix', text: _a36DetJoin(fixes) });
-          lines.push({ lead: lead, parts: parts, rowIds: e.rowIds });
-        });
-        if (L.terminal)
-          lines.push({
-            lead: rptCount(L.terminal.qty) + ' zone terminal unit' + (L.terminal.qty === 1 ? '' : 's'),
-            parts: [{ label: 'Program', text: A36_SCOPE_PROGRAM.terminalStandard.plain }],
-            rowIds: L.terminal.rowIds,
-          });
-        if (L.meter)
-          lines.push({
-            lead: 'Building',
-            parts: [],
-            free: 'install ' + devText(L.meter) + ' and connect ' + ((L.meter.qty && L.meter.qty[L.meter.order[0]]) === 1 ? 'it' : 'them') + ' to the BAS',
-            rowIds: L.meter.rowIds,
-          });
-        if (L.lighting) lines.push({ lead: 'Lighting', parts: [], free: 'install ' + devText(L.lighting), rowIds: L.lighting.rowIds });
-        if (L.also) {
-          var bits = [];
-          if (L.also.install.order && L.also.install.order.length) bits.push('install ' + devText(L.also.install));
-          if (L.also.ioQty) bits.push('program ' + L.also.ioQty + ' control point' + (L.also.ioQty === 1 ? '' : 's') + ' not in the BAS point list');
-          L.also.bits.forEach(function (x) {
-            bits.push('program ' + x);
-          });
-          lines.push({ lead: 'Also included', parts: [], free: bits.join('; '), rowIds: L.also.rowIds });
-        }
-        lines.forEach(function (ln) {
-          ln.text =
-            ln.lead + ': ' + (ln.free ? _rptA36ScopeFirstUpper(ln.free) + '.' : ln.parts.map(function (pt) { return pt.label + ': ' + pt.text + '.'; }).join(' '));
-        });
-        return { name: k, lines: lines };
+// The name of an opportunity type: the Issue cell of the Audit's Opportunities Summary (_a36DetSummaryIssue). A type whose findings print different
+// issue texts ("Occupancy-Based Ventilation (Zone Terminals)" and "(Air Handling Units)"; five kinds of setpoint override) takes the words they share.
+function _rptA36TypeName(issues, effects) {
+  var list = [];
+  issues.forEach(function (text) {
+    var bare = issues.length > 1 ? text.replace(/\s*\([^)]*\)\s*$/, '') : text;
+    if (list.indexOf(bare) < 0) list.push(bare);
+  });
+  if (list.length === 1) return list[0];
+  // issue names that differ: the Audit's Type column word (the effect of the opportunity, "Manual override") when all share one and it is not the general "Control sequence"
+  if (effects && effects.length === 1 && !/^control sequence$/i.test(effects[0])) return effects[0];
+  var words = list.map(function (text) {
+    return text.split(' ');
+  });
+  var shared = [];
+  for (var k = 1; ; k++) {
+    var word = words[0][words[0].length - k];
+    var same =
+      word !== undefined &&
+      words.every(function (w) {
+        return w[w.length - k] !== undefined && w[w.length - k].toLowerCase() === word.toLowerCase();
       });
-
-    var devices = devOrder
-      .map(function (l) {
-        var q = devTot[l];
-        var txt = _rptA36ScopeDeviceText(l, q);
-        if (l === 'Building Power Meters') txt += ', connected to the BAS';
-        return { label: l, qty: q, text: txt };
-      })
-      .sort(function (x, y) {
-        return y.qty - x.qty;
-      });
-    var progKeys = Object.keys(A36_SCOPE_PROGRAM);
-    var programs = Object.keys(progTot)
-      .sort(function (x, y) {
-        var ix = progKeys.indexOf(x);
-        var iy = progKeys.indexOf(y);
-        return (ix < 0 ? 99 : ix) - (iy < 0 ? 99 : iy);
-      })
-      .map(function (k) {
-        var t = progTot[k];
-        var def = A36_SCOPE_PROGRAM[k] || { plain: _rptA36LowerWords(k), noun: 'unit', does: '' };
-        var nl = Object.keys(t.libs).length;
-        return {
-          key: k,
-          qty: t.qty,
-          libs: nl,
-          text:
-            _rptA36ScopeFirstUpper(def.plain) + ' (' + rptCount(t.qty) + ' ' + def.noun + (t.qty === 1 ? '' : 's') +
-            (nl > 1 ? ' in ' + rptCount(nl) + ' libraries' : '') + ')' + (def.does ? ': ' + def.does : '') + '.',
-        };
-      });
-    // The first thing the company does in every library (Matt 2026-11-19): the equipment check (the Step 1 of the Order of Work table).
-    var chk = A36_SCOPE_PROGRAM.equipmentCheck;
-    programs.unshift({
-      key: 'equipmentCheck',
-      qty: libs.length,
-      libs: libs.length,
-      text: _rptA36ScopeFirstUpper(chk.plain) + ' (' + (libs.length > 1 ? 'all ' : '') + rptCount(libs.length) + ' ' + (libs.length === 1 ? chk.noun : 'libraries') + '): ' + chk.does + '.',
-    });
-    if (libs.length) out = { libs: libs, devices: devices, programs: programs };
+    if (!same) break;
+    shared.unshift(word);
   }
-  d._a36Scope = out;
-  return out;
+  return shared.length ? _rptA36ScopeFirstUpper(shared.join(' ')) : _a36DetJoin(list);
 }
 
-// The list style of the scope bullets.
-var _RPT_A36_SCOPE_UL = 'margin:0;padding-left:18px;font-size:14px;color:var(--rpt-page-text);line-height:1.34';
-var _RPT_A36_SCOPE_BODY = 'font-size:14px;color:var(--rpt-page-text);line-height:1.34';
-var _RPT_A36_SCOPE_SUB = 'font-size:14px;font-weight:700;color:var(--rpt-page-text);margin:7px 0 2px';
+/**
+ * _rptA36TypeWorkModel(d) - the priced work of the three options, by opportunity type. Returns null when nothing is priced. Cached on d.
+ *   { types: [{ n, name, libs: [library display names of the Audit], rows: [{ opp, lib, lines: { tierKey: cost line } }] }] in number order (all types
+ *     of the Audit, also those with no priced work: rows is empty),
+ *     details: { tierKey: _rptA36OppDetail result }, optionalHome: number of the type that holds the optional room CO2 sensors (or null) }
+ * The numbers, the names and the libraries of a type are the Audit's (_a36OpportunityList). A cost line belongs to the type of its opportunity.
+ */
+function _rptA36TypeWorkModel(d) {
+  if (d._a36TypeWork !== undefined) return d._a36TypeWork;
+  var model = null;
+  var sd = _rptA36ProposalSummaryData(d);
+  if (sd && sd.perTier) {
+    var est = typeof _pricingGetEstimate === 'function' ? _pricingGetEstimate(d.project.id) : null;
+    var opps = _a36OpportunityList(d);
+    var byNumber = {};
+    var order = [];
+    opps.forEach(function (f) {
+      if (!byNumber[f.n]) {
+        byNumber[f.n] = { n: f.n, issues: [], effects: [], libs: [], rows: [] };
+        order.push(f.n);
+      }
+      var type = byNumber[f.n];
+      var issue = _a36DetSummaryIssue(f);
+      if (type.issues.indexOf(issue) < 0) type.issues.push(issue);
+      if (f.effect && type.effects.indexOf(f.effect) < 0) type.effects.push(f.effect);
+      if (type.libs.indexOf(f.lib) < 0) type.libs.push(f.lib);
+    });
+    var details = {};
+    _RPT_A36_TIER_KEYS.forEach(function (tierKey) {
+      var det = _rptA36OppDetail(sd, est, tierKey, sd.tierTotals);
+      details[tierKey] = det;
+      det.lines.forEach(function (ln) {
+        var type = byNumber[ln.opp.n];
+        if (!type) return;
+        var row = null;
+        type.rows.forEach(function (r) {
+          if (r.opp === ln.opp) row = r;
+        });
+        if (!row) {
+          row = { opp: ln.opp, lib: ln.opp.lib, order: opps.indexOf(ln.opp), lines: {} };
+          type.rows.push(row);
+        }
+        row.lines[tierKey] = ln;
+      });
+    });
+    var types = order
+      .sort(function (a, b) {
+        return a - b;
+      })
+      .map(function (n) {
+        var type = byNumber[n];
+        type.name = _rptA36TypeName(type.issues, type.effects);
+        type.rows.sort(function (x, y) {
+          var lx = x.lib.toLowerCase();
+          var ly = y.lib.toLowerCase();
+          return lx < ly ? -1 : lx > ly ? 1 : x.order - y.order;
+        });
+        // The type of the room CO2 work (occupancy-based ventilation): the optional room CO2 sensors are listed under it.
+        type.occupancy = type.rows.some(function (r) {
+          return r.opp.key === 'demandCtrl' || r.opp.key === 'vav_dcv';
+        });
+        return type;
+      });
+    var home = null;
+    types.forEach(function (type) {
+      if (home === null && type.occupancy) home = type.n;
+    });
+    model = { types: types, details: details, optionalHome: home, summary: sd };
+  }
+  d._a36TypeWork = model;
+  return model;
+}
+
+// One plain sentence of what the work of a type does: the plain text of the programming (A36_SCOPE_PROGRAM) of the sequences its cost lines hold; a type
+// of devices only says what is installed.
+function _rptA36TypeSentence(type) {
+  var keys = [];
+  var devices = [];
+  type.rows.forEach(function (row) {
+    _RPT_A36_TIER_KEYS.forEach(function (tierKey) {
+      var ln = row.lines[tierKey];
+      if (!ln) return;
+      var found = [ln.opp.key];
+      ln.rows.forEach(function (r) {
+        var rowKey = _rptA36ScopeRowKey(r);
+        if (rowKey) found.push(rowKey);
+      });
+      found.forEach(function (k) {
+        var key = A36_SCOPE_OVERRIDE_PLAIN[k] ? 'override' : k;
+        if (A36_SCOPE_PROGRAM[key] && A36_SCOPE_PROGRAM[key].does && keys.indexOf(key) < 0) keys.push(key);
+      });
+      ln.devices.forEach(function (dv) {
+        if (devices.indexOf(dv.label) < 0) devices.push(dv.label);
+      });
+    });
+  });
+  var programOrder = Object.keys(A36_SCOPE_PROGRAM);
+  keys.sort(function (x, y) {
+    return programOrder.indexOf(x) - programOrder.indexOf(y);
+  });
+  // two keys of one sequence (room and air handler versions) read as one sentence: the first one stays
+  var seenNames = [];
+  keys = keys.filter(function (k) {
+    var shortName = A36_SCOPE_PROGRAM[k].plain.replace(/\s*\(.*\)\s*$/, '');
+    if (seenNames.indexOf(shortName) > -1) return false;
+    seenNames.push(shortName);
+    return true;
+  });
+  // the disabled sequences the project has (the Audit's No. of that type), never a fixed list
+  var disabledNames = [];
+  type.rows.forEach(function (row) {
+    (row.opp.disabledShort || []).forEach(function (name) {
+      if (disabledNames.indexOf(name) < 0) disabledNames.push(name);
+    });
+  });
+  var parts = keys.map(function (k) {
+    var does = k === 'disabledSequences' && disabledNames.length ? 'the ' + _a36DetJoin(disabledNames) + ' already in the control program' + (type.rows.length > 1 ? 's' : '') + ' run' + (disabledNames.length === 1 && type.rows.length === 1 ? 's' : '') + ' again' : A36_SCOPE_PROGRAM[k].does;
+    return _rptA36ScopeFirstUpper(A36_SCOPE_PROGRAM[k].plain) + ': ' + does + '.';
+  });
+  if (!parts.length && devices.length) {
+    parts.push(
+      'Install ' +
+        _a36DetJoin(
+          devices.map(function (l) {
+            return A36_SCOPE_DEVICE_PLAIN[l] || _rptA36LowerWords(l);
+          }),
+        ) +
+        (devices.indexOf('Building Power Meters') > -1 ? ', connected to the BAS' : '') +
+        '.',
+    );
+  }
+  return parts.join(' ');
+}
+
+// The equipment of one cost line, in plain words: the units by name ("AHU-1 and AHU-2 (air handlers)"), a count for zone terminal units, "Building" for
+// the building power meter.
+function _rptA36TypeEquipText(ln) {
+  var opp = ln.opp;
+  if (opp.key === 'powerMeter') return 'Building';
+  if (opp.key === 'lightingPhotocell') return 'Exterior lighting';
+  if (opp.key === 'lightingOccupancy') return 'Interior lighting';
+  var names = (opp.affected || [])
+    .map(function (n) {
+      return _a36DetEquipName(n, opp.lib);
+    })
+    .filter(Boolean);
+  var kind = /^(building-wide|lighting)$/i.test(opp.groupLabel || '') ? '' : _rptA36ScopeTypeName(opp.groupLabel || '');
+  if (opp.kind === 'terminalStd' || /terminal unit/.test(kind)) {
+    var count = opp.kind === 'terminalStd' ? ln.progQty : names.length;
+    return rptCount(count) + ' ' + (kind || 'zone terminal unit').replace(/s$/, '') + (count === 1 ? '' : 's');
+  }
+  if (!names.length) return 'Building';
+  var lead = _a36DetJoin(names);
+  if (kind && lead.toLowerCase().indexOf(kind) < 0) {
+    var plural = kind.replace(/s$/, '') + (names.length > 1 ? 's' : '');
+    lead += lead.indexOf('(') >= 0 ? ', ' + plural : ' (' + plural + ')';
+  }
+  // a manual override names the setpoint it holds
+  if (A36_SCOPE_OVERRIDE_PLAIN[opp.key]) lead += ': ' + _rptA36OverrideSetpointName(opp);
+  return lead;
+}
+
+// The work of one cost line in one option, as short lines ("Install 1 differential pressure sensor", "Program hot water pump pressure reset",
+// "Add 1 control point to the BAS"). The words come from the text of the cost line (ln.desc of _rptA36OppDetail), so the quantities are the ones the cost lines
+// price. A line with no device names its work and its quantity. Lines are separated by a line feed.
+function _rptA36TypeCellText(ln) {
+  if (!ln) return _RPT_A36_NOT_INCLUDED;
+  var plural = function (n, one, many) {
+    return n + ' ' + (n === 1 ? one : many);
+  };
+  var opp = ln.opp;
+  if (A36_SCOPE_OVERRIDE_PLAIN[opp.key]) return 'Remove ' + plural(ln.qty, 'manual override', 'manual overrides');
+  if (opp.key === 'disabledSequences') return 'Enable ' + plural(ln.qty, 'sequence', 'sequences');
+  if (opp.kind === 'terminalStd') {
+    // the price covers every terminal unit of the library; the Audit counts the units that lack the standard features (opp.units)
+    return opp.units > 0 && opp.units < ln.qty ? 'Upgrade all ' + ln.qty + ' programs (' + opp.units + ' lack the standard features)' : 'Upgrade ' + plural(ln.qty, 'program', 'programs');
+  }
+  var lowerFirst = function (s) {
+    return /^[A-Z][a-z]/.test(s) ? s.charAt(0).toLowerCase() + s.slice(1) : s;
+  };
+  var lines = [];
+  var desc = String(ln.desc || '');
+  var devices = /^Devices: ([^]*?)\.(?: Programming: |$)/.exec(desc);
+  var programming = /Programming: ([^]*)\.$/.exec(desc);
+  if (devices) {
+    devices[1].split(', ').forEach(function (item) {
+      lines.push('Install ' + _rptA36LowerWords(item));
+    });
+  }
+  if (programming) {
+    programming[1].split(', ').forEach(function (item) {
+      var points = /^(\d+) control points? not in the BAS point list$/.exec(item);
+      lines.push(points ? 'Add ' + plural(+points[1], 'control point', 'control points') + ' to the BAS' : 'Program ' + lowerFirst(item));
+    });
+  }
+  if (lines.length) return lines.join('\n');
+  // a line with no device and no text: the sequence it programs, with its quantity
+  var title = ln.item.slice(opp.lib.length + 2);
+  return 'Program ' + lowerFirst(title) + ' (qty ' + ln.qty + ')';
+}
+
+// The sequences a set of cost lines programs (keys of A36_SCOPE_PROGRAM, in dictionary order).
+function _rptA36TypeProgramKeys(lines) {
+  var keys = [];
+  lines.forEach(function (ln) {
+    ln.rows.forEach(function (r) {
+      var key = r.phase === 2 && !r.ioOnly ? _rptA36ScopeRowKey(r) : '';
+      if (key && A36_SCOPE_PROGRAM[key] && keys.indexOf(key) < 0) keys.push(key);
+    });
+  });
+  return keys;
+}
+// The overview cell of one type in one option: a few words of what the option does for the type. When the option programs only part of the sequences
+// the type has in the other options (Recommended holds the minimum outdoor air of the air handlers, not their supply air temperature reset), the cell names them.
+function _rptA36TypeOverviewCell(type, tierKey) {
+  var lines = [];
+  var allLines = [];
+  type.rows.forEach(function (row) {
+    _RPT_A36_TIER_KEYS.forEach(function (k) {
+      if (row.lines[k]) allLines.push(row.lines[k]);
+    });
+    if (row.lines[tierKey]) lines.push(row.lines[tierKey]);
+  });
+  if (!lines.length) return _RPT_A36_NOT_INCLUDED;
+  var hasDevices = lines.some(function (ln) {
+    return ln.devices.length > 0;
+  });
+  var hasProgramming = lines.some(function (ln) {
+    return ln.ioQty > 0 || ln.rows.some(function (r) { return r.phase === 2 && !r.ioOnly; });
+  });
+  var allOf = function (test) {
+    return lines.every(function (ln) { return test(ln.opp.key); });
+  };
+  if (allOf(function (k) { return !!A36_SCOPE_OVERRIDE_PLAIN[k]; })) return 'Remove overrides';
+  if (allOf(function (k) { return k === 'disabledSequences'; })) return 'Enable disabled sequences';
+  // one name for the room and air handler versions of a sequence (occupancy-based ventilation): compared by the name without its bracket
+  var namesOf = function (set) {
+    var names = [];
+    _rptA36TypeProgramKeys(set).forEach(function (k) {
+      var name = A36_SCOPE_PROGRAM[k].plain.replace(/\s*\(.*\)\s*$/, '');
+      if (names.indexOf(name) < 0) names.push(name);
+    });
+    return names;
+  };
+  var own = namesOf(lines);
+  var every = namesOf(allLines);
+  var part = own.length && own.length < every.length ? ' (' + _a36DetJoin(own) + ')' : '';
+  if (hasDevices && hasProgramming) return 'Devices and programming' + part;
+  return hasDevices ? 'Devices' : 'Programming' + part;
+}
+
+// One table cell (all the tables of this section): thin border, no fill.
+function _rptA36WorkCell(html, opts) {
+  var o = opts || {};
+  return (
+    '<' + (o.th ? 'th' : 'td') + ' style="padding:3px 5px;font-size:' + RPT_MIN_TEXT_PX + 'px;color:var(--rpt-page-text);border:1px solid var(--rpt-border);' +
+    (o.th ? 'font-weight:700;text-align:center;' : 'vertical-align:top;text-align:' + (o.right ? 'right' : o.center ? 'center' : 'left') + ';') +
+    (o.bold ? 'font-weight:700;' : '') + '">' + html + '</' + (o.th ? 'th' : 'td') + '>'
+  );
+}
+function _rptA36WorkRow(cells) {
+  return '<tr style="page-break-inside:avoid;break-inside:avoid">' + cells.join('') + '</tr>';
+}
+function _rptA36WorkTable(widths, headers, rowsHtml) {
+  return (
+    '<table style="width:100%;border-collapse:collapse;table-layout:fixed;margin-top:3px">' +
+    '<colgroup>' + widths.map(function (w) { return '<col style="width:' + w + '%">'; }).join('') + '</colgroup>' +
+    '<thead><tr>' + headers.map(function (h) { return _rptA36WorkCell(_escHtml(h), { th: true }); }).join('') + '</tr></thead>' +
+    '<tbody>' + rowsHtml.join('') + '</tbody></table>'
+  );
+}
+var _RPT_A36_WORK_HEAD = 'font-size:' + RPT_SECTION_HEAD_PX + 'px;font-weight:700;color:var(--rpt-page-text);margin:12px 0 2px';
+var _RPT_A36_WORK_SUB = 'font-size:14px;font-weight:700;color:var(--rpt-page-text);margin:12px 0 2px';
+var _RPT_A36_WORK_BODY = 'font-size:14px;color:var(--rpt-page-text);line-height:1.34';
+
+// A heading with its table, as one page token that the page builder (rptPageASHRAE36ProposalWorkByType) may split between rows: head(partLabel, isFirstPart)
+// -> the heading html (the first part also holds the text under the heading); the column widths in percent, the column headers, the row html.
+function _rptA36WorkTableToken(head, widths, headers, rowsHtml) {
+  return { type: 'table', head: head, widths: widths, headers: headers, rowsHtml: rowsHtml };
+}
+// The html of one part of a table token: its heading, the column headers and the rows of the part.
+function _rptA36WorkPartHTML(tok, rows, label, first) {
+  return tok.head(label, first) + _rptA36WorkTable(tok.widths, tok.headers, rows);
+}
+
+// The optional room CO2 sensors of Recommended and Compliance, under the type of the room CO2 work: the libraries with their rooms and prices, the two
+// option prices, and the rooms that are not recommended. The numbers are the ones the Cost Summary prints (_rptA36TierCostData).
+function _rptA36OptionalCo2Blocks(d) {
+  var cost = _rptA36TierCostData(d);
+  var tiers = ['recommended', 'compliance'].filter(function (k) {
+    return !!(cost.optionalCo2 && cost.optionalCo2[k]);
+  });
+  if (!tiers.length) return [];
+  var libNames = [];
+  tiers.forEach(function (k) {
+    cost.optionalCo2[k].libs.forEach(function (L) {
+      if (libNames.indexOf(L.name) < 0) libNames.push(L.name);
+    });
+  });
+  var libOf = function (k, name) {
+    return cost.optionalCo2[k].libs.filter(function (L) { return L.name === name; })[0] || null;
+  };
+  var rowsHtml = libNames.map(function (name) {
+    var first = libOf(tiers[0], name) || libOf(tiers[1], name);
+    var counts = {};
+    var labels = [];
+    (first.rooms || []).forEach(function (n) {
+      if (!counts[n]) labels.push(n);
+      counts[n] = (counts[n] || 0) + 1;
+    });
+    var roomList = labels
+      .map(function (n) {
+        return counts[n] > 1 ? n + ' (' + counts[n] + ' rooms)' : n;
+      })
+      .join(', ');
+    var cells = [
+      _rptA36WorkCell(_escHtml(name.replace(/ Library$/, ''))),
+      _rptA36WorkCell(rptCount(first.sensors), { center: true }),
+      _rptA36WorkCell(_escHtml(roomList)),
+    ];
+    tiers.forEach(function (k) {
+      var L = libOf(k, name);
+      cells.push(_rptA36WorkCell(L && L.price != null ? '+' + _fmtUSD(L.price) : '—', { right: true }));
+    });
+    return _rptA36WorkRow(cells);
+  });
+  var totals = [_rptA36WorkCell('Total', { bold: true }), _rptA36WorkCell(rptCount(cost.optionalCo2[tiers[0]].qty), { center: true, bold: true }), _rptA36WorkCell('')];
+  tiers.forEach(function (k) {
+    totals.push(_rptA36WorkCell('+' + _fmtUSD(cost.optionalCo2[k].price), { right: true, bold: true }));
+  });
+  rowsHtml.push(_rptA36WorkRow(totals));
+  var showSavings = _rptProposalShowSavings(d);
+  var lines = tiers.map(function (k) {
+    return _rptA36OptionalCo2Line(cost.optionalCo2[k]) + '.';
+  });
+  var sentences = [];
+  var otherText = '';
+  var compSentence = tiers.indexOf('compliance') > -1 && !showSavings ? _rptA36OptionalCo2Sentences(cost.optionalCo2.compliance, false).savings : '';
+  tiers.forEach(function (k) {
+    var s = _rptA36OptionalCo2Sentences(cost.optionalCo2[k], showSavings);
+    [s.savings, s.basis].forEach(function (x) {
+      if (x && sentences.indexOf(x) < 0 && !(k === 'compliance' && !showSavings && x === compSentence)) sentences.push(x);
+    });
+    if (s.other && !otherText) otherText = s.other;
+  });
+  var recHas = tiers.indexOf('recommended') > -1;
+  var compHas = tiers.indexOf('compliance') > -1;
+  var tierNames = tiers.map(function (k) { return _RPT_A36_TIER_LABELS[k]; });
+  var covers =
+    'This work is not in the ' + _a36DetJoin(tierNames).replace(/ and /, ' or ') + ' price. Each option price is the sum of the library prices below. For each room, ' +
+    (recHas ? 'the Recommended price covers the CO2 sensor, its installation' + (cost.optionalCo2.recommended.seqQty > 0 ? ' and the programming of the occupancy-based ventilation' : '') : '') +
+    (recHas && compHas ? '; ' : '') +
+    (compHas ? 'the Compliance price covers the sensor and its installation only' : '') +
+    '.';
+  // The sentence that says what the Compliance sensors are for (no savings claim) sits with the Compliance price, not after the sentence of the other rooms.
+  if (compSentence) covers += ' ' + compSentence;
+  var head = function (label, first) {
+    return (
+      '<div style="' + _RPT_A36_WORK_SUB + '">Optional room CO2 sensors' + _escHtml(label) + '</div>' +
+      (!first ? '' : lines.map(function (t) { return '<div style="' + _RPT_A36_WORK_BODY + '">' + _escHtml(t) + '</div>'; }).join('') +
+        '<div style="' + _RPT_A36_WORK_BODY + ';margin-top:3px">' + _escHtml(covers) + '</div>')
+    );
+  };
+  var blocks = [_rptA36WorkTableToken(head, tiers.length === 2 ? [20, 9, 37, 17, 17] : [24, 10, 40, 26], ['Library', 'Sensors', 'Rooms'].concat(tiers.map(function (k) { return _RPT_A36_TIER_LABELS[k] + ' price'; })), rowsHtml)];
+  var tail = [otherText].concat(sentences).filter(Boolean);
+  if (tail.length) {
+    var tailHtml = '<div style="' + _RPT_A36_WORK_BODY + ';margin-top:5px">' + _escHtml(tail.join(' ')) + '</div>';
+    blocks.push({ type: 'block', estH: Math.max(_rptA36MeasureContentH(tailHtml), 40) + 6, html: tailHtml });
+  }
+  return blocks;
+}
+
+// The work that is not tied to one type, as one table with a column for each option: the equipment check, the offline unit check, the control points that
+// are not in the BAS point list, the devices of no opportunity, and the totals of the devices of each option.
+function _rptA36OtherWorkRows(d, model) {
+  var rows = [];
+  var tierKeys = _RPT_A36_TIER_KEYS;
+  var row = function (work, cells) {
+    rows.push(_rptA36WorkRow([_rptA36WorkCell(_escHtml(work))].concat(cells.map(function (c) { return _rptA36WorkCell(_escHtml(c)); }))));
+  };
+  // the equipment check: Step 1 of the Order of Work, a check of each library of the Recommended work
+  var recDet = model.details.recommended;
+  var libs = [];
+  recDet.lines.forEach(function (ln) {
+    if (libs.indexOf(ln.opp.lib) < 0) libs.push(ln.opp.lib);
+  });
+  recDet.included.forEach(function (it) {
+    (it.rows || []).forEach(function (r) {
+      var lib = rptBuildingDisplayName(r.building || '');
+      if (lib && libs.indexOf(lib) < 0) libs.push(lib);
+    });
+  });
+  if (libs.length) {
+    var chk = A36_SCOPE_PROGRAM.equipmentCheck;
+    row(_rptA36ScopeFirstUpper(chk.plain) + ': ' + chk.does + '.', [(libs.length > 1 ? 'All ' : '') + rptCount(libs.length) + (libs.length === 1 ? ' library' : ' libraries'), _RPT_A36_NOT_INCLUDED, _RPT_A36_NOT_INCLUDED]);
+  }
+  // the offline unit check
+  var offline = tierKeys.map(function (k) {
+    var names = [];
+    model.details[k].included.forEach(function (it) {
+      (it.rows || []).forEach(function (r) {
+        if (r.isOfflineCheck) names.push(_rptA36ScopeRowEquip(r, r.building || '') + ' at ' + rptBuildingDisplayName(r.building || ''));
+      });
+    });
+    return names;
+  });
+  if (offline.some(function (n) { return n.length > 0; })) {
+    var off = A36_SCOPE_PROGRAM.offlineCheck;
+    row(_rptA36ScopeFirstUpper(off.plain) + ': ' + off.does + '.', offline.map(function (n) { return n.length ? rptCount(n.length) + (n.length === 1 ? ' unit: ' : ' units: ') + _a36DetJoin(n) : _RPT_A36_NOT_INCLUDED; }));
+  }
+  // the control points that are not in the BAS point list: programming only, no device is priced
+  var points = tierKeys.map(function (k) {
+    var det = model.details[k];
+    var alone = 0;
+    det.included.forEach(function (it) {
+      if (it.countInName) alone += it.qty;
+    });
+    var inside = 0;
+    det.lines.forEach(function (ln) {
+      inside += ln.ioQty || 0;
+    });
+    return { alone: alone, inside: inside };
+  });
+  if (points.some(function (p) { return p.alone + p.inside > 0; })) {
+    row('Control points that are not in the BAS point list (programming only, no device is priced)', points.map(function (p) {
+      if (!(p.alone + p.inside > 0)) return _RPT_A36_NOT_INCLUDED;
+      return rptCount(p.alone + p.inside) + (p.alone && p.inside ? ': ' + p.alone + ' standalone and ' + p.inside + ' inside device lines' : p.inside ? ', inside device lines' : ', standalone');
+    }));
+  }
+  // the lines of no opportunity (devices and reports of Full Scope): one row for each name
+  var extraNames = [];
+  tierKeys.forEach(function (k) {
+    model.details[k].included.forEach(function (it) {
+      var offlineLine = (it.rows || []).some(function (r) { return r.isOfflineCheck; });
+      if (!it.countInName && !offlineLine && extraNames.indexOf(it.item) < 0) extraNames.push(it.item);
+    });
+  });
+  extraNames.forEach(function (name) {
+    var label = name === 'Equipment Fault Reports' ? 'Equipment fault reports: portfolio-wide automatic fault detection and diagnostics reporting' : name;
+    row(label, tierKeys.map(function (k) {
+      var hit = model.details[k].included.filter(function (it) { return it.item === name; })[0];
+      return hit ? 'qty ' + hit.qty : _RPT_A36_NOT_INCLUDED;
+    }));
+  });
+  return rows;
+}
+
+// The devices of each option by kind (sensors and actuators; the fault report software is not one), with the total of each option: the total is the device
+// count of _rptA36TierScopeFacts (_a36CountRows), the same count as everywhere. Returns the rows of the table; [] when no option has a device.
+function _rptA36DevicesByKindRows(d) {
+  var sd = _rptA36ProposalSummaryData(d);
+  var est = typeof _pricingGetEstimate === 'function' && d.project ? _pricingGetEstimate(d.project.id) : null;
+  var toggles = (est && est.rowToggles) || {};
+  var byTier = _RPT_A36_TIER_KEYS.map(function (k) {
+    var tierRows = ((sd && sd.perTier && sd.perTier[k]) || []).filter(function (r) {
+      return !r.isFddAddon;
+    });
+    return _rptA36HardwareCategoryAgg(tierRows, toggles).categories;
+  });
+  var kinds = [];
+  byTier.forEach(function (categories) {
+    categories.forEach(function (c) {
+      if (kinds.indexOf(c.label) < 0) kinds.push(c.label);
+    });
+  });
+  if (!kinds.length) return [];
+  var qtyOf = function (tierIndex, label) {
+    var hit = byTier[tierIndex].filter(function (c) { return c.label === label; })[0];
+    return hit ? hit.qty : 0;
+  };
+  kinds.sort(function (x, y) {
+    return qtyOf(2, y) - qtyOf(2, x) || (x < y ? -1 : 1);
+  });
+  var cellOf = function (qty) {
+    return _rptA36WorkCell(qty > 0 ? rptCount(qty) : _RPT_A36_NOT_INCLUDED, { center: true });
+  };
+  var rows = kinds.map(function (label) {
+    var plain = A36_SCOPE_DEVICE_PLAIN[label] || _rptA36LowerWords(label);
+    return _rptA36WorkRow([_rptA36WorkCell(_escHtml(_rptA36ScopeFirstUpper(plain)))].concat(byTier.map(function (_, i) { return cellOf(qtyOf(i, label)); })));
+  });
+  rows.push(
+    _rptA36WorkRow(
+      [_rptA36WorkCell('Total devices', { bold: true })].concat(
+        _RPT_A36_TIER_KEYS.map(function (k) {
+          return _rptA36WorkCell(rptCount(_rptA36TierScopeFacts(d, k).devices), { center: true, bold: true });
+        }),
+      ),
+    ),
+  );
+  return rows;
+}
 
 /**
- * _rptA36ScopeTokens(d) - the page tokens of the scope after the head: one per library (its name and all its lines), so a library is never split
- * over two pages and its name always stands with its first line; then the optional room CO2 block and the "Not included" line. Each token has its
- * measured height.
+ * _rptA36WorkByTypeTokens(d) - the page blocks of "Work by Opportunity Type": the overview table (one row for each opportunity type of the Audit, with what each
+ * option does for it), the types with no priced work, then one block for each type with priced work (its plain sentence and a table with one row for each cost line of a library
+ * and a column for each option), the optional room CO2 sensors under their type, and the work that is not tied to one type. Each block has its measured height.
  */
-function _rptA36ScopeTokens(d) {
-  var scope = _rptA36RecommendedScope(d);
+function _rptA36WorkByTypeTokens(d) {
+  var model = _rptA36TypeWorkModel(d);
   var tokens = [];
-  if (!scope) return tokens;
-  var HEAD = 'font-size:14px;font-weight:700;color:var(--rpt-page-text);margin:9px 0 2px';
-  var push = function (html, fallbackLines, pad) {
+  var push = function (html, fallbackH) {
     var h = _rptA36MeasureContentH(html);
-    tokens.push({ type: 'block', estH: (h > 0 ? h : 40 * fallbackLines) + (pad === undefined ? 9 : pad), html: html });
+    tokens.push({ type: 'block', estH: (h > 0 ? h : fallbackH) + 6, html: html });
   };
-  var ulOf = function (items) {
-    return '<ul style="' + _RPT_A36_SCOPE_UL + '">' + items.join('') + '</ul>';
-  };
-  // A library may split between its lines (Matt 2026-11-19: no half-empty pages): its name stands with its first two lines, the other lines
-  // follow one by one; a line is never split.
-  scope.libs.forEach(function (lib, i) {
-    var lis = lib.lines.map(function (ln) {
-      var body = ln.free
-        ? _escHtml(_rptA36ScopeFirstUpper(ln.free)) + '.'
-        : ln.parts
-            .map(function (pt) {
-              return '<strong>' + pt.label + ':</strong> ' + _escHtml(pt.text) + '.';
-            })
-            .join(' ');
-      return '<li style="margin-bottom:2px"><strong>' + _escHtml(ln.lead) + ':</strong> ' + body + '</li>';
-    });
-    push(
-      // Matt 2026-11-25: a section title of its own (the size of "Recommended Scope of Work"), so the reader sees where the library list starts.
-      (i === 0 ? '<div style="font-size:' + RPT_SECTION_HEAD_PX + 'px;font-weight:700;color:var(--rpt-page-text);margin:12px 0 2px">Recommended Scope of Work by Library</div>' : '') +
-        '<div style="' + HEAD + '">' + _escHtml(lib.name) + '</div>' +
-        ulOf(lis.slice(0, 2)),
-      Math.min(2, lis.length) + 1,
-    );
-    for (var k = 2; k < lis.length; k++) push(ulOf([lis[k]]), 1, 2);
-  });
-  // The optional room CO2 scope of the Recommended option (Matt 2026-11-13, 2026-11-19): the price is the one the Cost Estimate prints for it.
-  var opt = _rptA36TierCostData(d).optionalCo2.recommended;
-  if (opt && opt.libs.length) {
-    var optHead =
-      '<div style="' + HEAD + '">' + _escHtml(_rptA36OptionalCo2Line(opt)) + '</div>' +
-      '<div style="' + _RPT_A36_SCOPE_BODY + '">This work is not in the Recommended price. The optional price is the sum of the library prices below. For each room it covers the CO2 sensor, its installation' + (opt.seqQty > 0 ? ' and the programming of the occupancy-based ventilation' : '') + '. By library:</div>';
-    var optLi = opt.libs.map(function (L) {
-      // The rooms by their room label (a label that repeats prints once with its count).
-      var counts = {};
-      var labels = [];
-      (L.rooms || []).forEach(function (n) {
-        if (!counts[n]) labels.push(n);
-        counts[n] = (counts[n] || 0) + 1;
-      });
-      var roomList = labels
-        .map(function (n) {
-          return counts[n] > 1 ? n + ' (' + counts[n] + ' rooms)' : n;
-        })
-        .join(', ');
-      return (
-        '<li style="margin-bottom:2px"><strong>' + _escHtml(L.name) + ':</strong> ' + rptCount(L.sensors) + (L.sensors === 1 ? ' sensor' : ' sensors') +
-        (roomList ? ' (' + _escHtml(roomList) + ')' : '') + (L.price != null ? ': ' + _fmtUSD(L.price) : '') + '.</li>'
-      );
-    });
-    // The heading stands with its first two bullets; the rest follow one by one (a bullet list may run over a page).
-    push(optHead + ulOf(optLi.slice(0, 2)), 3);
-    for (var oi = 2; oi < optLi.length; oi++) push(ulOf([optLi[oi]]), 1, 2);
-    // The estimated savings of these rooms, the basis of the estimate, and the rooms that are not recommended (one estimate, _rptA36OptionalCo2Sentences).
-    var optS = _rptA36OptionalCo2Sentences(opt, _rptProposalShowSavings(d));
-    var optText = [optS.savings, optS.basis, optS.other].filter(function (x) { return !!x; });
-    if (optText.length) push('<div style="' + _RPT_A36_SCOPE_BODY + ';margin-top:5px">' + _escHtml(optText.join(' ')) + '</div>', 3);
+  if (!model) {
+    push('<div style="' + _RPT_A36_WORK_HEAD + '">Work by Opportunity Type</div><div style="' + _RPT_A36_WORK_BODY + '">The work will be listed here when the pricing for this project is complete.</div>', 80);
+    return tokens;
   }
-  // Not recommended now (Matt 2026-11-19): the work whose estimated payback is over the limit; Full Scope includes it.
-  var notNow = _rptA36NotNowSentence(d);
-  if (notNow) push('<div style="' + _RPT_A36_SCOPE_BODY + ';margin-top:9px">' + _escHtml(notNow) + '</div>', 3);
-  // Not included (Matt 2026-11-19): what a reader may expect and does not get.
-  var co2 = _rptA36TierCostData(d).roomCo2;
-  var noHtml =
-    '<div style="' + _RPT_A36_SCOPE_BODY + ';margin-top:9px"><strong>Not included in Recommended:</strong> ' +
-    (co2 ? (opt && opt.libs.length ? 'the room CO2 sensors, except the optional add above for the meeting and program rooms; ' : 'the room CO2 sensors; ') : '') +
-    'the devices and programming that only the Compliance and Full Scope options add (see the Compliance Work and Full Scope Work sections).</div>';
-  push(noHtml, 2);
+  if (!model.types.length || !model.details.recommended) return tokens;
+  var allText = '';
+  // The overview
+  var overviewRows = model.types.map(function (type) {
+    var cells = [
+      _rptA36WorkCell(String(type.n), { center: true }),
+      _rptA36WorkCell(_escHtml(type.name)),
+      _rptA36WorkCell(rptCount(type.libs.length), { center: true }),
+    ];
+    _RPT_A36_TIER_KEYS.forEach(function (k) {
+      var text = _rptA36TypeOverviewCell(type, k);
+      allText += ' ' + text;
+      cells.push(_rptA36WorkCell(_escHtml(text)));
+    });
+    return _rptA36WorkRow(cells);
+  });
+  // the text of the tables, for the abbreviations the section uses
+  var typeBlocks = [];
+  model.types.forEach(function (type) {
+    if (!type.rows.length) return;
+    var rowsHtml = type.rows.map(function (row) {
+      var cells = [_rptA36WorkCell(_escHtml(row.lib.replace(/ Library$/, ''))), _rptA36WorkCell(_escHtml(_rptA36TypeEquipText(row.lines.recommended || row.lines.compliance || row.lines['full-scope'])))];
+      allText += ' ' + _rptA36TypeEquipText(row.lines.recommended || row.lines.compliance || row.lines['full-scope']);
+      _RPT_A36_TIER_KEYS.forEach(function (k) {
+        var text = _rptA36TypeCellText(row.lines[k]);
+        allText += ' ' + text;
+        cells.push(_rptA36WorkCell(_escHtml(text).replace(/\n/g, '<br>')));
+      });
+      return _rptA36WorkRow(cells);
+    });
+    var sentence = _rptA36TypeSentence(type);
+    var head = function (label, first) {
+      return (
+        '<div style="' + _RPT_A36_WORK_HEAD + '">No. ' + type.n + '&nbsp;&nbsp;' + _escHtml(type.name) + _escHtml(label) + '</div>' +
+        (!first || !sentence ? '' : '<div style="' + _RPT_A36_WORK_BODY + '">' + _escHtml(sentence) + '</div>')
+      );
+    };
+    typeBlocks.push({ type: type, blocks: [_rptA36WorkTableToken(head, [10, 18, 24, 24, 24], ['Library', 'Equipment', 'Recommended', 'Compliance', 'Full Scope'], rowsHtml)] });
+  });
+  // the abbreviations the tables use
+  var abbr = [];
+  if (/\bAHU\b|AHU-/.test(allText)) abbr.push('AHU means air handling unit');
+  if (/\bRTU\b|RTU-/.test(allText)) abbr.push('RTU means rooftop unit');
+  abbr.push('CO2 means carbon dioxide');
+  abbr.push('BAS means the building automation system');
+  var unpriced = model.types.filter(function (type) {
+    return !type.rows.length;
+  });
+  var notNow = _rptProposalShowSavings(d) ? _rptA36NotNowSentence(d) : '';
+  var unpricedText = unpriced.length
+    ? 'No option includes priced work for ' + _a36DetJoin(unpriced.map(function (type) { return 'No. ' + type.n + ' ' + type.name; })) + '.'
+    : '';
+  var lead =
+    'The numbers and names of the opportunity types are those of the Audit Report. Control Service Company does the installation and the programming. ' +
+    'In the tables, ' + _a36DetJoin(abbr) + '. All quantities are estimates.';
+  var overview =
+    '<div style="' + _RPT_A36_WORK_HEAD.replace('margin:12px 0 2px', 'margin:5px 0 2px') + '">Work by Opportunity Type</div>' +
+    '<div style="' + _RPT_A36_WORK_BODY + '">' + _escHtml(lead) + '</div>' +
+    _rptA36WorkTable([6, 30, 10, 18, 18, 18], ['No.', 'Opportunity type', 'Libraries', 'Recommended', 'Compliance', 'Full Scope'], overviewRows) +
+    (unpricedText ? '<div style="' + _RPT_A36_WORK_BODY + ';margin-top:5px">' + _escHtml(unpricedText) + '</div>' : '') +
+    (notNow ? '<div style="' + _RPT_A36_WORK_BODY + ';margin-top:5px">' + _escHtml(notNow) + '</div>' : '');
+  push(overview, 520);
+  typeBlocks.forEach(function (tb) {
+    tb.blocks.forEach(function (blk) {
+      tokens.push(blk);
+    });
+    if (tb.type.n === model.optionalHome) {
+      _rptA36OptionalCo2Blocks(d).forEach(function (blk) {
+        tokens.push(blk);
+      });
+    }
+  });
+  // the optional room CO2 sensors of a project with no room CO2 type (the type list above holds none): listed on their own
+  if (model.optionalHome === null) {
+    _rptA36OptionalCo2Blocks(d).forEach(function (blk) {
+      tokens.push(blk);
+    });
+  }
+  var otherRows = _rptA36OtherWorkRows(d, model);
+  if (otherRows.length) {
+    var fullDef =
+      'Full Scope completes ASHRAE 36 across the ' + rptCount((d.portfolio || {}).totalBuildings) +
+      ' buildings: it does the work of the Compliance option, programs every applicable ASHRAE 36 optimization sequence, and adds ongoing verification and tuning as sequences are commissioned.';
+    var otherHead = function (label, first) {
+      return '<div style="' + _RPT_A36_WORK_HEAD + '">Other work in the options' + _escHtml(label) + '</div>' + (!first ? '' : '<div style="' + _RPT_A36_WORK_BODY + '">This work is not tied to one opportunity type.</div>');
+    };
+    tokens.push(_rptA36WorkTableToken(otherHead, [43, 19, 19, 19], ['Work', 'Recommended', 'Compliance', 'Full Scope'], otherRows));
+    var kindRows = _rptA36DevicesByKindRows(d);
+    if (kindRows.length) {
+      var kindHead = function (label, first) {
+        return '<div style="' + _RPT_A36_WORK_HEAD + '">Devices by kind' + _escHtml(label) + '</div>' + (!first ? '' : '<div style="' + _RPT_A36_WORK_BODY + '">The sensors and actuators of each option, by kind.</div>');
+      };
+      tokens.push(_rptA36WorkTableToken(kindHead, [43, 19, 19, 19], ['Kind', 'Recommended', 'Compliance', 'Full Scope'], kindRows));
+    }
+    push('<div style="' + _RPT_A36_WORK_BODY + ';margin-top:5px">' + _escHtml(fullDef) + '</div>', 60);
+  }
   return tokens;
 }
 
 /**
- * rptPageASHRAE36ProposalPhaseTable - the Recommended Scope of Work (Matt 2026-11-19), Page 2 of the Service Proposal on. Returns an ARRAY of
- * page HTML strings: the head (_rptA36RecommendedServicesInnerHTML) and the building blocks (_rptA36ScopeTokens) flow over as many pages as
- * the measured heights need (_rptPaginateTokens). The closing sections the caller hands over (opts.trailBlocks) join the last page when they
- * fit, as before.
+ * rptPageASHRAE36ProposalWorkByType - the work of the three options by opportunity type, then the Recommended Order of Work (Matt 2026-12-13). Returns an ARRAY
+ * of page HTML strings. The blocks of _rptA36WorkByTypeTokens and the order of work flow over as many pages as their measured heights need. A table stays whole
+ * when it fits the page; when it does not fit the room left on the page, it moves to the next page, unless that would leave more than a third of the page empty:
+ * then its first rows fill the page and the rest follows (heading and column headers repeat with "(1 of 2)"; a part holds two rows at least).
  */
-function rptPageASHRAE36ProposalPhaseTable(startN, d, opts) {
+function rptPageASHRAE36ProposalWorkByType(startN, d, closingBlocks) {
   var fakeData = { project: { client: d.project.name }, period: { label: '', reportDate: d.rawDate } };
-  var headHTML = _rptA36RecommendedServicesInnerHTML(d);
-
-  function wrapPage(pageN, bodyInner, labelSuffix) {
-    var bodyHTML = '<div style="padding:8px 0 4px">' + bodyInner + '</div>'; // 2026-12-03: .rpt-body already pads the sides (one page margin)
-    return rptPage(pageN, 'ASHRAE 36 Proposal', bodyHTML, {
+  var budget = _rptContentBudget('flush') - 48; // the page-level margin (the other proposal pages use 40; 8 more for the tables that grow when the page font floor applies)
+  var tokens = _rptA36WorkByTypeTokens(d);
+  var order = _rptA36RecommendedTimelineHTML(d);
+  if (order) {
+    var orderH = _rptA36MeasureContentH(order);
+    tokens.push({ type: 'block', estH: (orderH > 0 ? orderH : 300) + 6, html: order });
+  }
+  // closing sections (the Long-Term Vision when there is no Cost Estimate page): after the order of work, on the same page when they fit
+  (closingBlocks || []).forEach(function (html) {
+    var closingH = _rptA36MeasureContentH(html);
+    tokens.push({ type: 'block', estH: (closingH > 0 ? closingH : 200) + 14, html: '<div style="height:14px"></div>' + html });
+  });
+  var heightOf = function (html, rowCount) {
+    var h = _rptA36MeasureContentH(html);
+    return h > 0 ? h + 6 : 80 + 60 * rowCount;
+  };
+  var pages = [[]]; // each page: [{ tok, rows, first }] for a table part, [{ html }] for a block
+  var used = 0;
+  var newPage = function () {
+    pages.push([]);
+    used = 0;
+  };
+  tokens.forEach(function (tok) {
+    var page = function () {
+      return pages[pages.length - 1];
+    };
+    if (tok.type !== 'table') {
+      if (page().length && used + tok.estH > budget) newPage();
+      page().push({ html: tok.html });
+      used += tok.estH;
+      return;
+    }
+    var rows = tok.rowsHtml.slice();
+    var first = true;
+    tok.parts = [];
+    var place = function (partRows) {
+      var part = { tok: tok, rows: partRows, first: first, partNo: tok.parts.length };
+      tok.parts.push(part);
+      page().push(part);
+      first = false;
+      return part;
+    };
+    while (rows.length) {
+      var whole = heightOf(_rptA36WorkPartHTML(tok, rows, first ? '' : ' (1 of 9)', first), rows.length);
+      if (used + whole <= budget) {
+        place(rows);
+        used += whole;
+        break;
+      }
+      // the most rows that fit the room left on this page; a part holds two rows at least and leaves two rows at least
+      var fit = 0;
+      for (var k = 2; k < rows.length; k++) {
+        if (used + heightOf(_rptA36WorkPartHTML(tok, rows.slice(0, k), ' (1 of 9)', first), k) <= budget) fit = k;
+        else break;
+      }
+      if (rows.length - fit < 2) fit = fit - 1 >= 2 ? fit - 1 : 0;
+      var canSplit = fit >= 2;
+      if (page().length && (!canSplit || budget - used < budget / 3)) {
+        newPage(); // the table starts on the next page
+        continue;
+      }
+      if (!canSplit) {
+        place(rows); // a table with fewer than four rows that does not fit an empty page: no choice
+        used += whole;
+        break;
+      }
+      place(rows.slice(0, fit));
+      rows = rows.slice(fit);
+      newPage();
+    }
+  });
+  var htmlOf = function (it) {
+    if (it.html !== undefined) return it.html;
+    var label = it.tok.parts.length > 1 ? ' (' + (it.partNo + 1) + ' of ' + it.tok.parts.length + ')' : '';
+    return _rptA36WorkPartHTML(it.tok, it.rows, label, it.first);
+  };
+  // The blocks are measured one by one; the margins between them are not in those heights. A page whose joined content is taller than the page body
+  // gives its last block to the next page.
+  for (var pi = 0; pi < pages.length; pi++) {
+    while (pages[pi].length > 1) {
+      var joinedH = _rptA36MeasureContentH('<div style="padding:8px 0 4px">' + pages[pi].map(htmlOf).join('') + '</div>');
+      if (!(joinedH > budget + 32)) break; // the page body less 16px
+      if (!pages[pi + 1]) pages.push([]);
+      pages[pi + 1].unshift(pages[pi].pop());
+    }
+  }
+  var out = [];
+  pages.forEach(function (items, idx) {
+    var inner = items.map(htmlOf).join('');
+    if (!inner) return;
+    out.push(inner);
+  });
+  return out.map(function (inner, idx) {
+    return rptPage(startN + idx, 'ASHRAE 36 Proposal', '<div style="padding:8px 0 4px">' + inner + '</div>', {
       hero: false,
       hideIntHdr: true,
       data: fakeData,
-      label: 'Page ' + pageN + ' — Recommended Scope of Work' + (labelSuffix || ''),
+      label: 'Page ' + (startN + idx) + ' — Work by Opportunity Type' + (out.length > 1 ? ' (' + (idx + 1) + ' of ' + out.length + ')' : ''),
     });
-  }
-
-  var tokens = _rptA36ScopeTokens(d);
-  if (!tokens.length) {
-    // No library blocks (Recommended holds no work, or nothing is priced): every closing section sits on this page, so the caller must not
-    // print them again after the cost pages (_trailConsumed, Matt 2026-11-19).
-    var _onlyPage = [wrapPage(startN, headHTML + ((opts && opts.trailBlocks) || []).join(''), '')];
-    _onlyPage._trailConsumed = ((opts && opts.trailBlocks) || []).length;
-    return _onlyPage;
-  }
-
-  var g = _rptContentBudget('flush');
-  var _chromeMeasured = _rptA36MeasureContentH(headHTML);
-  var HEAD_CHROME_FIRST = _chromeMeasured > 0 ? _chromeMeasured : 170;
-  var PHASE_SAFETY_H = 40; // explicit page-level margin, same convention as the Audit pages
-
-  // Closing sections the caller hands over (opts.trailBlocks: Compliance Work, Full Scope Work, Implementation Plan, Long-Term Vision): each
-  // is a block with its MEASURED height, so it shares the last page when it fits and starts a new page when not.
-  // opts.trailFitOnly (the cost pages follow): a block that does not fit on the last page is NOT placed here; it stays with the caller
-  // (pages._trailConsumed counts the placed blocks, in order) and flows after the cost pages.
-  var _trailFitOnly = !!(opts && opts.trailFitOnly);
-  var _trailBlocks = (opts && opts.trailBlocks) || [];
-  var _trailSpaced = _trailBlocks.map(function (html) {
-    var spaced = '<div style="height:14px"></div>' + html;
-    var hh = _rptA36MeasureContentH(spaced);
-    return { type: 'block', estH: hh > 0 ? hh : 300, html: spaced };
   });
-  if (!_trailFitOnly) _trailSpaced.forEach(function (t) { tokens.push(t); });
-
-  var firstBudget = g - HEAD_CHROME_FIRST - PHASE_SAFETY_H;
-  var contBudget = g - PHASE_SAFETY_H;
-  // Matt 2026-11-25: the library list starts on a new page when less than a third of the first page is left under the head (no title with one
-  // library at the bottom of a page); with more room it follows the head on the same page (no half-empty pages, Matt 2026-11-19).
-  var _libsOwnPage = firstBudget < contBudget / 3;
-  var chunks = _libsOwnPage ? [[]].concat(_rptPaginateTokens(tokens, contBudget, contBudget)) : _rptPaginateTokens(tokens, firstBudget, contBudget);
-  var trailPlaced = _trailFitOnly ? 0 : _trailSpaced.length;
-  if (_trailFitOnly && _trailSpaced.length) {
-    var _lastIdx = chunks.length - 1;
-    var _lastBudget = _lastIdx === 0 ? firstBudget : contBudget;
-    var _usedLast = chunks[_lastIdx].reduce(function (sum, t) {
-      return sum + (t && t.estH ? t.estH : 20);
-    }, 0);
-    for (var _ti = 0; _ti < _trailSpaced.length; _ti++) {
-      if (_usedLast + _trailSpaced[_ti].estH > _lastBudget) break;
-      chunks[_lastIdx].push(_trailSpaced[_ti]);
-      _usedLast += _trailSpaced[_ti].estH;
-      trailPlaced++;
-    }
-  }
-  var numChunks = chunks.length;
-
-  var pages = [];
-  chunks.forEach(function (chunk, idx) {
-    var bodyInner = chunk
-      .map(function (t) {
-        return t.html;
-      })
-      .join('');
-    if (idx === 0) bodyInner = headHTML + bodyInner;
-    var labelSuffix = numChunks > 1 ? ' (' + (idx + 1) + ' of ' + numChunks + ')' : '';
-    pages.push(wrapPage(startN + idx, bodyInner, labelSuffix));
-  });
-
-  pages._trailConsumed = trailPlaced;
-  return pages;
 }
 
-
-
-
 /**
- * _rptA36VisionInnerHTML — content-only builder for Implementation Plan & Long-Term Vision
- * (Phase/Schedule table) + Long-Term Program Vision + Disclaimer (extracted 2026-07-27, page-2/3
- * merge — same reasoning as _rptA36PhaseTableInnerHTML above: one shared content builder instead
- * of two copies that could drift). Bullet/paragraph text is verbatim from the target spec — none
+ * _rptA36VisionInnerHTML — content-only builder for the Long-Term Vision (the Implementation
+ * Plan section was removed 2026-12-13: it only pointed back to the Order of Work). Bullet/paragraph text is verbatim from the target spec — none
  * of it references a client-specific fact, so no live derivation is needed here beyond the
  * schedule table. page-break-inside:avoid / break-inside:avoid added to the schedule <table>
  * (2026-07-27, same belt-and-suspenders reasoning as the Phase table).
@@ -24216,7 +24412,7 @@ function rptPageASHRAE36ProposalPhaseTable(startN, d, opts) {
  * Program Vision and Disclaimer was removed at the client's explicit direction ("Just get rid of
  * the entire Expected Outcomes page. No questions.").
  */
-function _rptA36VisionInnerHTML(d, opts) {
+function _rptA36VisionInnerHTML(d) {
   // Density pass (2026-07-27, page-2/3 merge — the merged page, since removed): tightened from 10px/5px heading margins and 1.55 line-height to the SAME 1.38
   // line-height page 1 (rptPageASHRAE36ProposalCover's BODY var) already established as this
   // site's readable floor — reusing an already-vetted value, not inventing a tighter one. Font
@@ -24228,52 +24424,6 @@ function _rptA36VisionInnerHTML(d, opts) {
   var HEAD = 'font-size:' + RPT_SECTION_HEAD_PX + 'px;font-weight:700;color:var(--rpt-page-text);margin:4px 0 3px';
   var BODY = 'font-size:14px;color:var(--rpt-page-text);line-height:1.38';
   var UL = 'margin:1px 0 0;padding-left:16px;font-size:14px;color:var(--rpt-page-text);line-height:1.38';
-
-  // 2026-07-29 (months + Future Work rebuild): SAME single derivation _rptA36PhaseTableInnerHTML
-  // uses (see PRICING_PROPOSAL_TERM_PHASE_COUNT / _pricingProposalTermAndFuture header comments) —
-  // this site and the Phase table page can never disagree about which phase is the term vs. Future
-  // Work.
-  var td = _pricingProposalTermAndFuture(d.project.id);
-  var tl = td.tl;
-  var termPhases = td.termPhases;
-
-  // phaseTableOn: whether the Phase Table (schedule) page rendered ahead of this one — two
-  // INDEPENDENT toggles a user can check/uncheck separately. Only steers the Implementation
-  // Plan's cross-reference wording below (don't point at a schedule that isn't in the document).
-  // Defaults to true when `opts` doesn't say otherwise.
-  var phaseTableOn = !(opts && opts.proposalPhaseTableOn === false);
-
-  var implTable = '';
-  if (tl && termPhases.length) {
-    // Steps, not dates (Manager 2026-11-14): the plan points at the steps table and states the ordering rule.
-    var termRangeIntro = phaseTableOn
-      ? 'The Recommended work is done in the steps set out earlier in this proposal.'
-      : 'The Recommended work is done in steps.';
-    implTable =
-      '<div style="' +
-      HEAD +
-      '">Implementation Plan</div>' +
-      '<div style="' +
-      BODY +
-      '">' +
-      termRangeIntro +
-      '</div>';
-  } else {
-    implTable =
-      '<div style="' +
-      HEAD +
-      '">Implementation Plan</div>' +
-      '<div style="' +
-      BODY +
-      '">' +
-      (_rptA36RecommendedNone(d)
-        ? 'There is no Recommended work to schedule now.'
-        : 'The steps of the work will be listed here when the pricing for this project is complete.') +
-      '</div>';
-  }
-
-  // futureWorkFallbackHTML DELETED (Matt, 2026-08-03: no Future Work shown in the Client D Service
-  // Proposal — the whole Future Work render path is gone, including this Phase-Table-off fallback).
 
   var longTermVision =
     '<div style="' +
@@ -24309,53 +24459,23 @@ function _rptA36VisionInnerHTML(d, opts) {
   // entirely (stop adding disclaimers)"). The R7/V-20 rewritten scheduling caveat that used to
   // render here is gone — the Service Proposal now ends on the Long-Term Vision content.
 
-  return implTable + longTermVision;
+  return longTermVision;
 }
 
 /**
- * _rptA36VisionBlocks — the same content _rptA36VisionInnerHTML returns, but as an ARRAY of
- * independently placeable blocks (2026-08-03, Matt's item 14 INTERIM whitespace fix): the
- * proposal's short trailing sections used to each sit on their own fixed-height page, leaving
- * pages ~24-50% full. generateASHRAE36ProposalHTML now flows these blocks (together with the
- * ASHRAE 36 Compliance / Full Scope sections when selected) onto shared pages via
- * _rptPaginateTokens, filling each page before breaking. estH values are safe-side estimates
- * (headless-verified against real Client D data at the 10pt floor) for the shared paginator; the
- * full token-refactor pagination rework remains deferred, per the same decision.
+ * _rptA36VisionBlocks - the Long-Term Vision as an ARRAY of independently placeable blocks (one block), so generateASHRAE36ProposalHTML can put it on the last
+ * page of the cost pages when it fits, and on a page of its own when not (estH is the safe-side estimate for the shared paginator).
  */
-function _rptA36VisionBlocks(d, opts) {
-  var blocks = [];
-  var full = _rptA36VisionInnerHTML(d, opts);
-  // Split at the Long-Term Vision heading so the Implementation Plan (short) and the Long-Term
-  // Vision (taller: 2 paragraphs + 6 bullets + closing paragraph) can land on different pages
-  // when only one of them fits. The marker is the exact heading div _rptA36VisionInnerHTML
-  // emits; if the split marker is ever not found (copy change), the whole section rides as one
-  // block — degraded packing, never lost content.
-  var marker = '">Long-Term Vision</div>';
-  var idx = full.indexOf(marker);
-  if (idx !== -1) {
-    // Walk back to the opening <div of the heading itself.
-    var open = full.lastIndexOf('<div', idx);
-    blocks.push({ key: 'proposalVision', estH: 150, html: full.slice(0, open) });
-    blocks.push({ key: 'proposalVision', estH: 460, html: full.slice(open) });
-  } else {
-    blocks.push({ key: 'proposalVision', estH: 610, html: full });
-  }
-  return blocks;
+function _rptA36VisionBlocks(d) {
+  return [{ key: 'proposalVision', estH: 460, html: _rptA36VisionInnerHTML(d) }];
 }
 
 /**
- * rptPageASHRAE36ProposalVision — standalone Implementation Plan & Long-Term Vision page. Kept as
- * an independent page-producing function for the case where a caller enables `proposalVision` but
- * disables `proposalPhaseTable` (or vice versa) via the section toggles — see
- * the Recommended Scope of Work page (rptPageASHRAE36ProposalPhaseTable).
- * _rptA36VisionInnerHTML's `opts.proposalPhaseTableOn` flag (threaded from
- * generateASHRAE36ProposalHTML's `phaseOpts`) tells it whether the Phase Table page ran, steering
- * the Implementation Plan's cross-reference wording only (the Future Work fallback this flag used
- * to also gate was removed 2026-08-03 with the rest of the Future Work path).
+ * rptPageASHRAE36ProposalVision - standalone Long-Term Vision page.
  */
-function rptPageASHRAE36ProposalVision(n, d, opts) {
+function rptPageASHRAE36ProposalVision(n, d) {
   var fakeData = { project: { client: d.project.name }, period: { label: '', reportDate: d.rawDate } };
-  var bodyHTML = '<div style="padding:8px 0 4px">' + _rptA36VisionInnerHTML(d, opts) + '</div>'; // 2026-12-03: .rpt-body already pads the sides
+  var bodyHTML = '<div style="padding:8px 0 4px">' + _rptA36VisionInnerHTML(d) + '</div>'; // 2026-12-03: .rpt-body already pads the sides
 
   return rptPage(n, 'ASHRAE 36 Proposal', bodyHTML, {
     hero: false,
@@ -24365,35 +24485,6 @@ function rptPageASHRAE36ProposalVision(n, d, opts) {
   });
 }
 
-
-// ─── rptPageASHRAE36ProposalComplianceScope / rptPageASHRAE36ProposalFullScope ────────────
-/**
- * 2026-07-29 (fix/proposal-remove-fixed-anchors, Matt's approved spec, verbatim: "We do not want
- * to anchor a fixed total cost or timeline at all to them anywhere in anything we give them for a
- * monthly agreement... Just have the Service Proposal talk about what it would cost to get to
- * ASHRAE 36 compliance and what that entails."). Two NEW independent opt-in sections (both default
- * OFF — ASHRAE36_SECTIONS.proposal 'complianceScope' / 'fullScope'), replacing the deleted Cover-
- * page Stage 1/Stage 2 dollar-anchored blocks. Each describes the CATEGORIES of work its scope
- * entails and states it is funded through the monthly service allowance of $6,250/month — NEVER a
- * whole-scope dollar total. budgetFmt below follows the exact same _pricingGetBudget pattern
- * already used on rptPageASHRAE36ProposalCover / rptPageASHRAE36ProposalPhaseTable (copied, not
- * reinvented, per the companyhub-client-deliverables skill's "find it and copy it" instruction).
- */
-/**
- * _rptA36ComplianceScopeInnerHTML — content-only builder for the "ASHRAE 36 Compliance" section
- * (extracted 2026-08-03 for Matt's item 14 interim page-flow fix, so the section can share a page
- * with the other short trailing sections instead of sitting alone on a ~24%-full page).
- *
- * Rewritten SUBSTANTIVE (Matt, 2026-08-03, item 13: "make it SUBSTANTIVE... real sensor/actuator
- * counts, safety-critical programming specifics, freeze protection — NOT remove"): the prior
- * version was a thin three-bullet restatement of page 1. This version states what compliance
- * concretely requires using the project's REAL derived figures — the same consolidated
- * buildCatalogRows sums the Audit Report cover prints (sensors/actuators to install = phase-1
- * non-ioOnly qty; sequences to program = phase-2 seqKey qty; cached on d._a36CatalogRowsCache,
- * the same cache rptPageASHRAE36Executive uses) — so the Proposal and the Audit can never
- * disagree. No invented numbers: if the priced catalog is unavailable, the counts fall back to
- * the same raw portfolio totals the cover falls back to.
- */
 /**
  * _rptA36TierScopeFacts - the work of ONE option in numbers, from the priced rows of that option
  * (_rptA36ProposalSummaryData, the same rows the Cost Estimate lists and prices): devices to install and control sequences to
@@ -24441,150 +24532,6 @@ function _rptA36TierScopeFacts(d, key) {
     existingInLines: _rptA36ExistingPointsInLines(on, sd && sd.opps),
     programming: _rptA36TierDetailAggByPhase(rows, 2, toggles),
   };
-}
-
-function _rptA36ComplianceScopeInnerHTML(d) {
-  // D-12 (2026-08-03): 12px -> the 13pt section tier (same reason as the margin:5px variant).
-  var HEAD = 'font-size:' + RPT_SECTION_HEAD_PX + 'px;font-weight:700;color:var(--rpt-page-text);margin:4px 0 3px';
-  var BODY = 'font-size:14px;color:var(--rpt-page-text);line-height:1.38';
-  var UL = 'margin:2px 0 0;padding-left:16px;font-size:14px;color:var(--rpt-page-text);line-height:1.38';
-
-  // Rewritten 2026-11-18: the section says what the Compliance PRICE contains. The numbers are the rows of the Compliance option
-  // (_rptA36TierScopeFacts), not the totals of the whole audit (those include work of other options).
-  var f = _rptA36TierScopeFacts(d, 'compliance');
-  var co2 = _rptA36TierCostData(d).roomCo2;
-  var countLine = '';
-  if (f.devices > 0 || f.sequences > 0) {
-    var bits = [];
-    if (f.devices > 0) bits.push('installs <strong>' + rptCount(f.devices) + (f.devices === 1 ? ' device' : ' devices') + '</strong> (sensors and actuators)');
-    if (f.sequences > 0) bits.push('programs <strong>' + rptCount(f.sequences) + ' control ' + (f.sequences === 1 ? 'sequence' : 'sequences') + '</strong>');
-    countLine = ' Across the ' + rptCount((d.portfolio || {}).totalBuildings) + ' buildings, Compliance ' + bits.join(' and ') + '.';
-  }
-  var optCompliance = _rptA36TierCostData(d).optionalCo2.compliance;
-  var co2Line = co2
-    ? optCompliance
-      ? ' ' + _rptA36OptionalCo2Line(optCompliance) + '.' +
-        // The library prices that add up to the optional price, as the Recommended scope prints them (2026-12-04: the reader can rebuild the sum).
-        (optCompliance.libs && optCompliance.libs.length
-          ? ' The optional price is the sum of the library prices: ' +
-            _rptA36JoinList(
-              optCompliance.libs.map(function (L) {
-                return _escHtml(L.name) + ' (' + rptCount(L.sensors) + (L.sensors === 1 ? ' sensor' : ' sensors') + (L.price != null ? ', ' + _fmtUSD(L.price) : '') + ')';
-              }),
-            ) +
-            '.'
-          : '') +
-        (_rptA36OptionalCo2Sentences(optCompliance, _rptProposalShowSavings(d)).savings ? ' ' + _rptA36OptionalCo2Sentences(optCompliance, _rptProposalShowSavings(d)).savings : '') +
-        ' Full Scope includes ' + (co2.qty === 1 ? 'the room CO2 sensor' : 'all ' + rptCount(co2.qty) + ' room CO2 sensors') + '.'
-      : ' Compliance does not include the ' + rptCount(co2.qty) + ' carbon dioxide (CO2) ' + (co2.qty === 1 ? 'sensor' : 'sensors') + ' in rooms. Full Scope includes ' + (co2.qty === 1 ? 'it' : 'them') + '.'
-    : '';
-  var li = [];
-  if (f.biggest.length) {
-    li.push(
-      '<li>Installing the devices, matched to each piece of equipment. The largest groups are ' +
-        _rptA36JoinList(
-          f.biggest.map(function (c) {
-            return _escHtml(c.label) + ' (qty ' + c.qty + ')';
-          }),
-        ) +
-        '.</li>',
-    );
-  }
-  if (f.existingPoints > 0) li.push('<li>' + _rptA36ExistingPointsLine(f.existingPoints, f.existingInLines) + '</li>');
-  if (f.programming.length) {
-    li.push(
-      '<li>Programming: ' +
-        _rptA36JoinList(
-          f.programming.map(function (p) {
-            return _escHtml(p.item) + ' (qty ' + p.qty + ')';
-          }),
-        ) +
-        '.</li>',
-    );
-  }
-
-  return (
-    '<div style="' +
-    HEAD +
-    '">Compliance Work</div>' +
-    '<div style="' +
-    BODY +
-    '">The Compliance option installs the devices that ASHRAE 36 calls for and adds safety programming such as freeze ' +
-    'protection. Control Service Company does the installation and the programming.' +
-    countLine +
-    co2Line +
-    (li.length ? ' Compliance covers:' : '') +
-    '</div>' +
-    (li.length ? '<ul style="' + UL + '">' + li.join('') + '</ul>' : '')
-  );
-}
-
-function rptPageASHRAE36ProposalComplianceScope(n, d) {
-  var fakeData = { project: { client: d.project.name }, period: { label: '', reportDate: d.rawDate } };
-  var bodyHTML = '<div style="padding:8px 0 4px">' + _rptA36ComplianceScopeInnerHTML(d) + '</div>'; // 2026-12-03: .rpt-body already pads the sides
-  return rptPage(n, 'ASHRAE 36 Proposal', bodyHTML, {
-    hero: false,
-    hideIntHdr: true,
-    data: fakeData,
-    label: 'Page ' + n + ' — Compliance Work',
-  });
-}
-
-/**
- * _rptA36FullScopeInnerHTML — content-only builder for the "Full Scope" section (extracted
- * 2026-08-03 for Matt's item 14 interim page-flow fix — same reason as
- * _rptA36ComplianceScopeInnerHTML above). Content unchanged.
- */
-function _rptA36FullScopeInnerHTML(d) {
-  // D-12 (2026-08-03): 12px -> the 13pt section tier (same reason as the margin:5px variant).
-  var HEAD = 'font-size:' + RPT_SECTION_HEAD_PX + 'px;font-weight:700;color:var(--rpt-page-text);margin:4px 0 3px';
-  var BODY = 'font-size:14px;color:var(--rpt-page-text);line-height:1.38';
-  var UL = 'margin:2px 0 0;padding-left:16px;font-size:14px;color:var(--rpt-page-text);line-height:1.38';
-
-  // 2026-11-18: Full Scope includes the room carbon dioxide (CO2) sensors and the control sequences that use them
-  // (_rptA36ProposalSummaryData); the numbers are the ones the Cost Summary and the findings print.
-  var co2 = _rptA36TierCostData(d).roomCo2;
-  var co2Li = co2
-    ? '<li><strong>' + rptCount(co2.qty) + ' carbon dioxide (CO2) ' + (co2.qty === 1 ? 'sensor' : 'sensors') + ' in rooms</strong>' +
-      (co2.seqQty > 0
-        ? ' and the <strong>' + rptCount(co2.seqQty) + ' control ' + (co2.seqQty === 1 ? 'sequence' : 'sequences') + '</strong> that ' + (co2.seqQty === 1 ? 'uses' : 'use') + ' ' + (co2.qty === 1 ? 'it' : 'them')
-        : '') +
-      ', so ventilation can follow how many people are in each room</li>'
-    : '';
-
-  return (
-    '<div style="' +
-    HEAD +
-    '">Full Scope Work</div>' +
-    '<div style="' +
-    BODY +
-    '">The Full Scope option completes ASHRAE 36 across the ' +
-    rptCount((d.portfolio || {}).totalBuildings) +
-    ' buildings. It does the work of the Compliance option, programs every applicable ASHRAE 36 optimization sequence, ' +
-    'and adds portfolio-wide reporting that continuously checks that every sequence keeps performing as intended. ' +
-    'Control Service Company does all of this work. Full Scope includes:</div>' +
-    '<ul style="' +
-    UL +
-    '">' +
-    co2Li +
-    '<li>ASHRAE 36 optimization sequences: supply air temperature reset, duct static pressure ' +
-    'reset, ' + A36_SCOPE_PROGRAM.demandCtrl.plain + ', ' + A36_SCOPE_PROGRAM.ahu_economizer.plain + ', and the other sequences applicable ' +
-    'to each piece of equipment</li>' +
-    '<li>Portfolio-wide automatic fault detection and diagnostics reporting</li>' +
-    '<li>Ongoing verification and tuning as sequences are commissioned</li>' +
-    '</ul>'
-  );
-}
-
-function rptPageASHRAE36ProposalFullScope(n, d) {
-  var fakeData = { project: { client: d.project.name }, period: { label: '', reportDate: d.rawDate } };
-  var bodyHTML = '<div style="padding:8px 0 4px">' + _rptA36FullScopeInnerHTML(d) + '</div>'; // 2026-12-03: .rpt-body already pads the sides
-  return rptPage(n, 'ASHRAE 36 Proposal', bodyHTML, {
-    hero: false,
-    hideIntHdr: true,
-    data: fakeData,
-    label: 'Page ' + n + ' — Full Scope Work',
-  });
 }
 
 // ─── rptPageASHRAE36ProposalScope ─────────────────────────────────────────
@@ -24783,61 +24730,6 @@ function rptPageASHRAE36ProposalScope(n, d) {
  * @param {object} d - Data from collectASHRAE36Data()
  * @returns {Array<string>} single-element array of rptPage() HTML
  */
-// ─── Tier detail expand/collapse (Interactive preview + PDF all-expanded) ────────────────
-/**
- * _rptToggleTierDetail — click handler for the per-tier "Install & Programming Detail"
- * affordance in the live #reportOverlay preview (rptPageASHRAE36ProposalPricing). Toggles the
- * matching detail panel's visibility and flips the button's chevron/aria-expanded state.
- * This interactivity lives ONLY in the live overlay DOM — the exported PDF is a flat
- * html2canvas raster (no click survives export), so downloadReportPdf() force-expands every
- * tier's panel before capture instead of relying on this function. See
- * _rptA36TierDetailPanelHTML / _rptA36TierDetailToggleHTML below.
- */
-function _rptToggleTierDetail(tierKey) {
-  var panel = document.getElementById('rpt-tier-detail-' + tierKey);
-  var btn = document.getElementById('rpt-tier-toggle-' + tierKey);
-  if (!panel) return;
-  var isOpen = panel.style.display !== 'none';
-  panel.style.display = isOpen ? 'none' : 'block';
-  if (btn) {
-    btn.setAttribute('aria-expanded', isOpen ? 'false' : 'true');
-    var chev = btn.querySelector('.rpt-tier-chev');
-    if (chev) chev.textContent = isOpen ? '▸' : '▾'; // ▸ collapsed / ▾ expanded
-    var lbl = btn.querySelector('.rpt-tier-toggle-label');
-    if (lbl) lbl.textContent = isOpen ? 'Install & Programming Detail' : 'Hide Install & Programming Detail';
-  }
-}
-window._rptToggleTierDetail = _rptToggleTierDetail;
-
-/**
- * _rptA36TierDetailToggleHTML — the clickable header affordance for one tier column.
- * Collapsed by default (aria-expanded="false"); PDF export forces the sibling panel open but
- * leaves this button's own label/chevron in their collapsed appearance since it is inert in the
- * exported document either way.
- * Design-language pass (report-export-fixes, 2026-07-22): dropped the bordered/border-radius/
- * white-fill button treatment (box styling banned in client reports, rule 4.3) — plain colored
- * text link, no box, matching every other inline affordance in this report.
- */
-function _rptA36TierDetailToggleHTML(key) {
-  return (
-    '<div id="rpt-tier-toggle-' +
-    key +
-    '" role="button" tabindex="0" aria-expanded="false" ' +
-    'onclick="_rptToggleTierDetail(\'' +
-    key +
-    '\')" ' +
-    "onkeydown=\"if(event.key==='Enter'||event.key===' '){event.preventDefault();_rptToggleTierDetail('" +
-    key +
-    '\')}" ' +
-    'style="cursor:pointer;display:flex;align-items:center;justify-content:center;gap:5px;' +
-    'padding:4px 0;' +
-    'font-size:9px;font-weight:700;color:var(--rpt-blue)">' +
-    '<span class="rpt-tier-chev">▸</span>' +
-    '<span class="rpt-tier-toggle-label">Install &amp; Programming Detail</span>' +
-    '</div>'
-  );
-}
-
 /**
  * _rptMonthlyAllowance - the ONE monthly service allowance every Service Proposal page prints
  * ("$6,250 per Month"). It normalizes the budget's denomination through
@@ -25240,21 +25132,6 @@ function _rptA36OppDetail(summaryData, estimateState, key, tt) {
   };
 }
 
-// The text after the name of one cost line: its whole-dollar price, "no additional cost" for a line that costs nothing, or the quantity
-// when the report prints no prices. A line is never printed as "$0".
-function _rptA36OppPriceText(it, wantItemized, fmtUSD) {
-  if (!wantItemized) return it.countInName ? '' : ' (qty ' + it.qty + ')';
-  if (!(it.lineTotal > 0)) return ': no additional cost';
-  return ': ' + (fmtUSD(Math.round(it.lineTotal)) || '');
-}
-
-// The sum of the whole-dollar prices the lines of a list print.
-function _rptA36OppPrintedSum(items) {
-  return items.reduce(function (s, it) {
-    return s + (it.lineTotal > 0 ? Math.round(it.lineTotal) : 0);
-  }, 0);
-}
-
 // _rptA36OppCounts(d) - the number of opportunities of the audit, and how many of them have a cost line in the Recommended option and in Full
 // Scope (the same lines the Service Proposal prints). The optional room carbon dioxide scope is not in the Recommended total, so an opportunity
 // that only it prices has no line there. Cached on d.
@@ -25269,48 +25146,6 @@ function _rptA36OppCounts(d) {
   }
   d._a36OppCounts = out;
   return out;
-}
-
-/**
- * _rptA36TierDetailPanelHTML — the collapsible content itself: the cost lines of one option (_rptA36OppDetail): one line per opportunity of one
- * library with its price, then the "Included" lines that are no opportunity, then a Rounding line so the printed lines add up to the Devices and
- * Programming parts of the option (the same parts the cost table prints). No new pricing math. Starts hidden (display:none) — downloadReportPdf()
- * forces every tier's panel open before html2canvas so nothing is hidden in the flat PDF.
- */
-function _rptA36TierDetailPanelHTML(key, tt, summaryData, estimateState, wantItemized, fmtUSD) {
-  var det = _rptA36OppDetail(summaryData, estimateState, key, tt);
-  function listHTML(items, extra) {
-    var lis = items.map(function (it) {
-      return '<li>' + _escHtml(it.item || '') + _rptA36OppPriceText(it, wantItemized, fmtUSD) + '</li>';
-    });
-    if (extra) lis.push(extra);
-    return lis.length
-      ? '<ul style="margin:2px 0 0;padding-left:14px;font-size:8.5px;color:var(--rpt-page-text);line-height:1.6">' + lis.join('') + '</ul>'
-      : '<div style="font-size:8.5px;color:var(--rpt-page-text);margin-top:2px">No items in this scope.</div>';
-  }
-  function sectionHTML(title, items, extra) {
-    var sum = wantItemized ? _rptA36OppPrintedSum(items) : 0;
-    var subtotalHTML = wantItemized && sum > 0 ? ': <span style="font-weight:700">' + (fmtUSD(sum) || '') + '</span>' : '';
-    return (
-      '<div style="margin-bottom:6px">' +
-      '<div style="font-size:9px;font-weight:700;color:var(--rpt-page-text)">' +
-      _escHtml(title) +
-      subtotalHTML +
-      '</div>' +
-      listHTML(items, extra) +
-      '</div>'
-    );
-  }
-  var roundingLi = wantItemized && det.rounding !== null ? '<li>Rounding: ' + fmtUSD(det.rounding) + '</li>' : '';
-  return (
-    '<div id="rpt-tier-detail-' +
-    key +
-    '" style="display:none;margin-top:6px;padding-top:6px;' +
-    'border-top:1px solid var(--rpt-rule);text-align:left">' +
-    sectionHTML('Opportunities (' + det.lines.length + ')', det.lines, det.included.length ? '' : roundingLi) +
-    (det.included.length ? sectionHTML('Included', det.included, roundingLi) : '') +
-    '</div>'
-  );
 }
 
 // The rule behind the number of power meters of the Service Proposal, in words (2026-12-03): meters are priced where the heating and cooling equipment
@@ -25372,13 +25207,19 @@ function _rptA36RecommendedTimelineHTML(d) {
   // The one reader of _rptA36RecommendedStepPlan: one row per kind of work, each kind listed once (Matt 2026-11-19).
   // No "Later" row: nothing priced is left out of the steps.
   var plan = _rptA36RecommendedStepPlan(d);
-  if (!plan) return '';
+  if (!plan) {
+    // Recommended holds no work (every item is over the payback limit): the order of work says so (it replaces the old Implementation Plan sentence).
+    return _rptA36RecommendedNone(d)
+      ? '<div style="margin-top:12px"><div style="font-size:' + RPT_SECTION_HEAD_PX + 'px;font-weight:700;color:var(--rpt-page-text);margin-bottom:6px">Recommended: Order of Work</div>' +
+        '<div style="font-size:14px;color:var(--rpt-page-text);line-height:1.34">There is no Recommended work to schedule now.</div></div>'
+      : '';
+  }
 
-  var colgroup = '<colgroup><col style="width:70px"><col style="width:614px"></colgroup>';
+  var colgroup = '<colgroup><col style="width:10%"><col style="width:90%"></colgroup>';
   var thStyle =
-    'padding:3px 8px;font-size:9px;font-weight:700;color:var(--rpt-page-text);text-align:center;border:1px solid var(--rpt-border)';
+    'padding:3px 8px;font-size:' + RPT_MIN_TEXT_PX + 'px;font-weight:700;color:var(--rpt-page-text);text-align:center;border:1px solid var(--rpt-border)';
   var tdStyle =
-    'padding:3px 8px;font-size:9px;color:var(--rpt-page-text);border:1px solid var(--rpt-border);vertical-align:top';
+    'padding:3px 8px;font-size:' + RPT_MIN_TEXT_PX + 'px;color:var(--rpt-page-text);border:1px solid var(--rpt-border);vertical-align:top';
 
   var rowsHTML = '';
   // A name in lower case inside a sentence, except a name that starts with a capital abbreviation (CO2).
@@ -25396,8 +25237,15 @@ function _rptA36RecommendedTimelineHTML(d) {
     } else if (st.kind === 'meter') {
       text = 'Building power meters: installed before the control changes, so they measure the energy use before and after.' + _rptA36PowerMeterRuleText(d);
     } else if (st.kind === 'override') {
-      var sp = st.groups.map(function (g) {
-        return A36_SCOPE_OVERRIDE_PLAIN[g.key].replace(/ setpoint$/, '');
+      // each override is named as the Audit names it (the stored point of the unit); the same name once
+      var sp = [];
+      var typeModel = _rptA36TypeWorkModel(d);
+      (typeModel ? typeModel.types : []).forEach(function (type) {
+        type.rows.forEach(function (row) {
+          if (!A36_SCOPE_OVERRIDE_PLAIN[row.opp.key] || !row.lines.recommended) return;
+          var name = _rptA36OverrideSetpointName(row.opp).replace(/ setpoint$/, '');
+          if (sp.indexOf(name) < 0) sp.push(name);
+        });
       });
       text = 'Remove the manual overrides on the ' + _a36DetJoin(sp) + (sp.length === 1 ? ' setpoint.' : ' setpoints.');
     } else {
@@ -25415,7 +25263,7 @@ function _rptA36RecommendedTimelineHTML(d) {
     '<div style="font-size:' +
     RPT_SECTION_HEAD_PX +
     'px;font-weight:700;color:var(--rpt-page-text);margin-bottom:6px">Recommended: Order of Work</div>' +
-    '<table style="width:684px;max-width:684px;border-collapse:collapse;font-size:9px;table-layout:fixed">' +
+    '<table style="width:100%;border-collapse:collapse;font-size:9px;table-layout:fixed">' +
     colgroup +
     '<thead><tr>' +
     '<th style="' + thStyle + '">Order</th>' +
@@ -25545,7 +25393,7 @@ function rptPageASHRAE36ProposalPricing(n, d, opts) {
   // cost."), Recommended included: all three tiers print their tier total from the shared tier totals.
   var tierCols = [
     { key: 'recommended', label: 'Recommended', desc: _RPT_A36_TIER_PLAIN.recommended },
-    { key: 'compliance', label: 'Compliance', desc: _RPT_A36_TIER_PLAIN.compliance },
+    { key: 'compliance', label: 'Compliance', desc: _rptA36TierPlain('compliance', false, _rptA36TierCostData(d).complianceSafety) },
     { key: 'full-scope', label: 'Full Scope', desc: _rptA36TierPlain('full-scope', !!(summaryData && summaryData.roomCo2)) },
   ];
 
@@ -25664,103 +25512,19 @@ function rptPageASHRAE36ProposalPricing(n, d, opts) {
 
   // Matt 2026-11-19: no material / labor split in the estimated cost (the Hardware vs Programming subtotals option is removed).
 
-  // Interactive tier detail (fix/proposal-tier-option-chooser, 2026-07-19): a click-to-expand
-  // "Install & Programming Detail" card per tier, collapsed by default in the live preview.
-  // Always rendered (independent of wantItemized — those only affect what's
-  // shown INSIDE the panel) whenever the tier totals were actually computed; if
-  // _pricingComputeSummaryData threw above, summaryData is null and this row is omitted rather
-  // than showing an empty/broken card. See _rptA36TierDetailPanelHTML /
-  // _rptA36TierDetailToggleHTML / _rptToggleTierDetail above.
-  //
-  // OVERFLOW FIX (2026-07-22, Matt: "the text is running off all of the pages at the bottom" —
-  // report-export-fixes task): this page previously rendered the detail panel INLINE in the
-  // single-page 3-column table unconditionally, on the documented assumption ("3 tiers x 1
-  // total cannot overflow one 8.5x11 sheet" — see this function's header comment) that predates
-  // the 2026-07-19 click-to-expand panel and the 2026-07-22 itemized qty x unit price additions.
-  // downloadReportPdf()/exportReportToDocx() force EVERY tier's panel open (display:block)
-  // before capture — for a large portfolio (e.g. Client D's Full Scope tier: 80+ distinct
-  // hardware/programming items) that blew the page's real height to several times 1056px.
-  // .rpt-page itself never clips (min-height + overflow:visible), but downloadReportPdf()'s
-  // html2canvas->jsPDF step draws one image per PDF page sized to the page's full scrollHeight
-  // WITHOUT clamping that image's height to the physical page height — so once a page's real
-  // content exceeds roughly one printable page's worth of height, the excess is hard-clipped at
-  // the PDF page's physical bottom edge and lost. Fix: measure the worst-case tier's combined
-  // Hardware+Programming bullet count BEFORE building the table; if it's small enough to safely
-  // fit inline (the common case — unchanged behavior, same interactive toggle UX Matt asked for
-  // 2026-07-19), keep the existing single-page 3-column row. Otherwise, replace the inline panel
-  // with a one-line pointer and move ALL THREE tiers' full detail onto dedicated, auto-paginated
-  // continuation pages built by _buildTierDetailPages() below (same _rptPaginateTokens
-  // height-budget chunking this file's _buildItemizedPages() already uses successfully) — so the
-  // .rpt-page count grows instead of any single page's content overflowing its own boundary.
-  // 24 (raised from an initial conservative 16, 2026-07-22): empirically, the chrome ABOVE the
-  // detail row (title/intro/tier table/timeline/disclaimer/service-agreement block —
-  // see the "after3" verification screenshot for a fully-loaded example) comfortably fits in the
-  // TOP HALF of the 1056px page even with every optional block shown, leaving ~450-500px of
-  // headroom; at ~14px/bullet + ~80px panel chrome, 24 combined items uses ~416px — safely
-  // within that headroom, and far below the ~1197px scrollHeight where downloadReportPdf's
-  // per-page image would actually start clipping against the physical PDF page edge (see the
-  // comment above the detailRow/detailNoteRow branch below for that derivation). Small/medium
-  // real portfolios (a handful of buildings) stay on the original interactive inline path;
-  // large multi-building portfolios (Client D's Full Scope tier: 80+ items) still correctly move to
-  // _buildTierDetailPages() continuation pages.
-  // 24 combined Hardware-category-rows + Programming-sequence-rows still considered safe inline.
-  // Hardware now counts CATEGORIES (+1 for the ioOnly summary line when present), not one row per
-  // distinct item name (2026-07-27 category-summarization rework, same branch as
-  // _rptA36HardwareCategoryAgg) — a portfolio that used to need 40+ hardware bullets now needs a
-  // handful of category rows, so real portfolios stay on the inline path far more often; the
-  // continuation-page fallback below still exists for anything that doesn't fit.
-  var DETAIL_INLINE_ROW_LIMIT = 24; // combined Hardware+Programming row count considered safe inline
-  var detailFitsInline = true;
-  if (summaryData && summaryData.perTier) {
-    var _maxTierRows = 0;
-    tierCols.forEach(function (c) {
-      var _det0 = _rptA36OppDetail(summaryData, estimateState, c.key, tt);
-      var _n = _det0.lines.length + _det0.included.length + 2 + (_det0.rounding !== null ? 1 : 0);
-      if (_n > _maxTierRows) _maxTierRows = _n;
-    });
-    detailFitsInline = _maxTierRows <= DETAIL_INLINE_ROW_LIMIT;
-  }
-
-  var detailCellStyle = 'padding:8px 10px 12px;border:1px solid var(--rpt-border);vertical-align:top';
   var detailNoteStyle =
     'padding:10px;font-size:9px;color:var(--rpt-page-text);font-style:italic;border:1px solid var(--rpt-border);text-align:center';
-  function _detailRowInline() {
-    return (
-      '<tr>' +
-      tierCols
-        .map(function (c) {
-          return (
-            '<td style="' +
-            detailCellStyle +
-            '">' +
-            _rptA36TierDetailToggleHTML(c.key) +
-            _rptA36TierDetailPanelHTML(c.key, tt, summaryData, estimateState, wantItemized, _fmtUSD) +
-            '</td>'
-          );
-        })
-        .join('') +
-      '</tr>' +
-      (priceShareNote ? '<tr><td colspan="3" style="' + detailNoteStyle + '">' + _escHtml(priceShareNote) + '</td></tr>' : '')
-    );
-  }
   // One plain sentence for the price of a line (2026-12-03): in the workbook method the price of a line is its share of the price of the whole option
   // (totals.rowShares), so one item can show a slightly different price in each option. '' for the hourly method (a line price is its own cost).
   var priceShareNote =
     wantItemized && summaryData && summaryData.tierTotals && tierCols.some(function (c) { return summaryData.tierTotals[c.key] && summaryData.tierTotals[c.key].method === 'workbook'; })
       ? 'The price of a line is its share of the price of the whole option. Each option is priced as one job, so the same item can show a slightly different price in each option.'
       : '';
+  // The work of each option is listed by opportunity type on the pages before this one (rptPageASHRAE36ProposalWorkByType); this row says so, and holds the
+  // price-share sentence of the Itemized pages when they are chosen.
   function _detailRowNote() {
-    // Reworded 2026-07-27 (coordinator review): the bare "detail for each scope" line let a
-    // reader assume all three tiers' continuation pages are the same kind of thing (priced
-    // detail). Recommended's continuation pages (item 6/7 above, _buildTierDetailPages/
-    // _buildItemizedPages) no longer carry any price, only scope/quantity, so this note now
-    // says so explicitly instead of implying parity with Compliance/Full Scope's priced detail.
-    return (
-      '<tr><td colspan="3" style="' +
-      detailNoteStyle +
-      '">The devices to install and the programming for each option, with quantities, are listed on the ' +
-      'following pages.' + (priceShareNote ? ' ' + _escHtml(priceShareNote) : '') + '</td></tr>'
-    );
+    var text = (o.workListed ? 'The work of each option, with quantities, is listed by opportunity type on the pages before this one.' : '') + (priceShareNote ? ' ' + priceShareNote : '');
+    return text.trim() ? '<tr><td colspan="3" style="' + detailNoteStyle + '">' + _escHtml(text.trim()) + '</td></tr>' : '';
   }
   function _buildTable(detailRowHtml) {
     return (
@@ -25777,62 +25541,26 @@ function rptPageASHRAE36ProposalPricing(n, d, opts) {
     );
   }
 
-  // Recommended-tier phased implementation timeline (Task 2, 2026-07-22), allocated from (never added on
-  // top of) the Recommended tier's existing grand total. Guarded/silent-until-priced. Built here (before
-  // the page is assembled) so the page-fit measure below sees it.
-  var timelineBlock = _rptA36RecommendedTimelineHTML(d);
-
-  // MEASURED FIT (2026-11-13, proposal overflow): the row-count limit above is a model. A wrapped bullet
-  // in a 228px column takes 2-3 lines, so 17 rows overflowed the page and the rest of the detail was lost
-  // behind the footer. Measure the real page body (title + intro + table with every panel open, as the
-  // PDF and Word export print it + timeline) with the same DOM measurer the other report pages use
-  // (_rptMeasureHtmlH) against the page body budget; when it does not fit, the detail moves to the
-  // continuation pages (_buildTierDetailPages) which paginate by measured height.
-  // 4 px of safety: the page is laid out after the minimum font floor and the measure box differ from it by up to 2 px (Matt 2026-11-23 8c5bfd4a: a page 2 px past the body edge).
+  // The page body budget of the blocks placed after the cost table (_placeBlock). 4 px of safety: the page is laid out after the minimum font floor and the
+  // measure box differ from it by up to 2 px (Matt 2026-11-23 8c5bfd4a: a page 2 px past the body edge).
   var _pageBudget = _rptContentBudget('flush') - 4;
-  if (summaryData && summaryData.perTier && detailFitsInline) {
-    var _openH = _rptMeasureHtmlH(
-      (titleBlock + intro + _buildTable(_detailRowInline()) + timelineBlock).replace(
-        /(id="rpt-tier-detail-[^"]*" style=")display:none/g,
-        '$1display:block',
-      ),
-    );
-    if (_openH !== null && _openH > _pageBudget) detailFitsInline = false;
-  }
-
-  var detailRow = '';
-  if (summaryData && summaryData.perTier) detailRow = detailFitsInline ? _detailRowInline() : _detailRowNote();
+  var detailRow = _detailRowNote();
 
   var table = _buildTable(detailRow);
 
   // The old Estimate & Savings Disclaimer and the Monthly Energy Management Service Agreement block are
   // gone (Manager, 2026-11-14): this proposal shows no savings, and there is no monthly allowance.
 
-  // Recommended-tier phased implementation timeline (Task 2, 2026-07-22) — Aug-Dec 2026 / CY2027 /
-  // CY2028, allocated from (never added on top of) the Recommended tier's existing grand total.
-  // Guarded/silent-until-priced, same as discBlock/svcBlock above.
-  var timelineBlock = _rptA36RecommendedTimelineHTML(d);
-
-  // fix/report-typography-and-pagination-merge (2026-07-29): discBlock (Estimate & Savings
-  // Disclaimer) and svcBlock (Monthly Energy Management Service Agreement line) moved OFF this
-  // page onto their own small continuation page. At the corrected 14px/10.5pt body size (svcBlock
-  // sets font-size:14px explicitly — one of the individual sites the px/pt unit-bug fix touched),
-  // this page measured 105px past the 1056px design height with titleBlock+intro+table+
-  // timelineBlock+discBlock+svcBlock all on one unpaginated page. table/timelineBlock stay put
-  // (the priced tier table and phased schedule are the page's primary content, not severable);
-  // discBlock/svcBlock are the two smallest, least position-dependent blocks (a disclaimer and a
-  // one-line budget callout), same "move the most severable block" approach used on
-  // rptPageASHRAE36ProposalCover (see that function's comment). Content unchanged, not shrunk.
   var bodyHTML = titleBlock + intro + table;
 
-  // PACKING (2026-11-14, round 3; room CO2 block removed 2026-11-18): ONE packer for every block after the cost table, in
-  // document order: the install and programming detail (when it does not fit in the table) and the closing sections the
-  // caller passes (opts.trailBlocks: Implementation Plan, Long-Term Vision). A block joins the current page while the
-  // measured height (_rptMeasureHtmlH) fits the page body (_pageBudget); otherwise it starts a new page. A closing block
-  // that does not fit is left to the caller (the page list reports how many were placed in _trailConsumed). A short block
-  // never splits. The detail lists split between pages at a list line, so no page ends short before the last page.
-  // Measurement unavailable (no DOM): every block keeps its own page.
-  var costPages = [{ body: bodyHTML, label: 'Cost Estimate' }];
+  // PACKING (2026-11-14, round 3; the detail lists and the order of work moved to rptPageASHRAE36ProposalWorkByType 2026-12-13): ONE packer for every
+  // block after the cost table, in document order: the Monthly Estimated Savings blocks (box on) and the closing sections the caller passes
+  // (opts.trailBlocks: Long-Term Vision). A block joins the current page while the measured height (_rptMeasureHtmlH) fits the page body (_pageBudget);
+  // otherwise it starts a new page. A closing block that does not fit is left to the caller (the page list reports how many were placed in _trailConsumed).
+  // A short block never splits. Measurement unavailable (no DOM): every block keeps its own page.
+  // The 3-column Cost Estimate page is printed only with the savings box on (Matt 2026-12-13): without savings it repeated the Cost Summary of page 1,
+  // the one cost table. The Itemized pages (when chosen) follow either way.
+  var costPages = _rptProposalShowSavings(d) ? [{ body: bodyHTML, label: 'Cost Estimate' }] : [];
   function _placeBlock(html, label, spacer, titled) {
     var cur = costPages[costPages.length - 1];
     var h = _rptMeasureHtmlH(cur.body + spacer + html);
@@ -25843,12 +25571,6 @@ function rptPageASHRAE36ProposalPricing(n, d, opts) {
     if (titled !== null) costPages.push({ body: (titled ? titleBlock : '') + html, label: label });
     return false;
   }
-  // The detail list of each option (Recommended, Compliance, Full Scope), line by line. A heading starts the list; a list
-  // that continues on the next page repeats the heading with "(2 of 2)". The part numbers are known after the list is placed,
-  // so a marker stands in the heading while the pages are measured (one line either way) and is replaced at the end.
-  // The Recommended order of work (timeline) joins the Cost Estimate page when it fits above the footer; when it does not (the optional room CO2
-  // line under a price makes the table taller), it starts the next page instead of running into the footer (Matt 2026-11-19).
-  if (timelineBlock) _placeBlock(timelineBlock, 'Recommended: Order of Work', '', false);
   // Monthly Estimated Savings of Recommended and Full Scope (Matt 2026-12-09): each option on its own block; a block that does not fit starts a new page.
   if (_rptProposalShowSavings(d) && d._a36ShowMonthly !== false && summaryData && summaryData.option) {
     [['recommended', 'Recommended'], ['full-scope', 'Full Scope']].forEach(function (t) {
@@ -25880,40 +25602,6 @@ function rptPageASHRAE36ProposalPricing(n, d, opts) {
       });
     });
   }
-  var detailTiers = detailFitsInline ? [] : _buildTierDetailPieces();
-  detailTiers.forEach(function (tr, tIdx) {
-    var parts = 0;
-    var headFor = function (k) {
-      return '<div style="' + _RPT_A36_HEAD_STYLE + '">@@DETAIL' + tIdx + '_' + k + '@@</div>';
-    };
-    var pageLabel = 'Install & Programming Detail (' + tr.label + ')';
-    tr.tokens.forEach(function (tokHtml, i) {
-      var cur = costPages[costPages.length - 1];
-      if (i === 0) {
-        var spacer = '<div style="margin-top:16px"></div>';
-        // The heading stays with at least two lines of its list: a heading with one line at the foot of a page starts the next page (2026-12-09 D5).
-        var h0 = _rptMeasureHtmlH(cur.body + spacer + headFor(1) + tokHtml + (tr.tokens[1] || ''));
-        parts = 1;
-        if (h0 !== null && h0 <= _pageBudget) cur.body = cur.body + spacer + headFor(1) + tokHtml;
-        else costPages.push({ body: headFor(1) + tokHtml, label: pageLabel });
-        return;
-      }
-      var h = _rptMeasureHtmlH(cur.body + tokHtml);
-      if (h !== null && h <= _pageBudget) {
-        cur.body = cur.body + tokHtml;
-      } else {
-        parts++;
-        costPages.push({ body: headFor(parts) + tokHtml, label: pageLabel });
-      }
-    });
-    for (var k = 1; k <= parts; k++) {
-      var headText =
-        'Install &amp; Programming Detail, ' + _escHtml(tr.label) + (parts > 1 ? ' (' + k + ' of ' + parts + ')' : '');
-      costPages.forEach(function (pg) {
-        pg.body = pg.body.split('@@DETAIL' + tIdx + '_' + k + '@@').join(headText);
-      });
-    }
-  });
   var trailPlaced = 0;
   var trailIn = (o.trailBlocks || []).filter(Boolean);
   for (var ti = 0; ti < trailIn.length; ti++) {
@@ -26156,88 +25844,6 @@ function rptPageASHRAE36ProposalPricing(n, d, opts) {
     });
 
     return pages;
-  }
-
-  // ── Overflow fix continuation pages (2026-07-22; category-summarized 2026-07-27) ──
-  // _buildTierDetailPages() ── Built only when detailFitsInline (computed above, before the
-  // table) is false. Mirrors _buildItemizedPages()'s proven _rptPaginateTokens chunking pattern,
-  // but Hardware & Installation now groups by device CATEGORY (_rptA36HardwareCategoryAgg) instead
-  // of one bullet per distinct item name — same rework as _rptA36TierDetailPanelHTML above, same
-  // reasoning (Matt: "too much detail" / "Compliance and Full Scope is huge"). Programming still
-  // lists one row per sequence (already category-level). wantItemized still controls whether each
-  // hardware category shows its qty + dollar subtotal (same rule the inline panel uses).
-  function _buildTierDetailPieces() {
-    if (!summaryData || !summaryData.perTier) return [];
-    var toggles = (estimateState && estimateState.rowToggles) || {};
-    var detailBodies = [];
-
-    function roundingBulletHTML(delta) {
-      return (
-        '<div style="font-size:9px;color:var(--rpt-page-text);line-height:1.45;padding-left:14px;position:relative">' +
-        '<span style="position:absolute;left:0">&#8226;</span>' +
-        'Rounding: ' +
-        _fmtUSD(delta) +
-        '</div>'
-      );
-    }
-
-    // One cost line: the library and opportunity with its price; the devices and the programming of the line under it.
-    function lineBulletHTML(it, wb) {
-      return (
-        '<div style="font-size:9px;color:var(--rpt-page-text);line-height:1.45;padding-left:14px;position:relative">' +
-        '<span style="position:absolute;left:0">&#8226;</span>' +
-        _escHtml(it.item || '') +
-        _rptA36OppPriceText(it, wantItemized, _fmtUSD) +
-        (it.desc ? '<div style="font-size:8px;line-height:1.4">' + _escHtml(it.desc) + '</div>' : '') +
-        '</div>'
-      );
-    }
-
-    function sectionTitleHTML(title, subtotalStr) {
-      // Grey (#666) removed here too (report-standard rule: grey text is banned) — matches the
-      // same fix already applied to _rptA36TierDetailPanelHTML's _sectionHTML above.
-      var subtotalHTML = subtotalStr ? ': <span style="font-weight:700">' + subtotalStr + '</span>' : '';
-      return (
-        '<div style="font-size:10px;font-weight:700;color:var(--rpt-page-text);margin:10px 0 3px">' +
-        _escHtml(title) +
-        subtotalHTML +
-        '</div>'
-      );
-    }
-
-    tierCols.forEach(function (c) {
-      var det = _rptA36OppDetail(summaryData, estimateState, c.key, tt);
-      if (!det.lines.length && !det.included.length) return;
-      var tokens = [];
-      // Each list line is one token; the list prints whole dollars, and a visible Rounding line closes the gap to the Devices and Programming
-      // parts of the option (the same parts the cost table prints). A token is about 30px (the estimate of the Word page fit, 2026-08-02).
-      tokens.push({ type: 'row', title: true, estH: 30, html: sectionTitleHTML('Opportunities in ' + c.label + ' (' + det.lines.length + ')', wantItemized ? _fmtUSD(_rptA36OppPrintedSum(det.lines)) : null) });
-      det.lines.forEach(function (it) {
-        tokens.push({ type: 'row', estH: it.desc ? 44 : 30, html: lineBulletHTML(it) });
-      });
-      if (det.included.length) {
-        tokens.push({ type: 'row', title: true, estH: 30, html: sectionTitleHTML('Included in ' + c.label, wantItemized ? _fmtUSD(_rptA36OppPrintedSum(det.included)) : null) });
-        det.included.forEach(function (it) {
-          tokens.push({ type: 'row', estH: 30, html: lineBulletHTML(it) });
-        });
-      }
-      if (wantItemized && det.rounding !== null) tokens.push({ type: 'row', estH: 30, html: roundingBulletHTML(det.rounding) });
-
-      // One piece per list line; a section title travels with the line after it. The packer (above) puts the pieces on
-      // pages by MEASURED height and splits a list between pages at a line (2026-11-18: no half-empty pages).
-      var pieces = [];
-      for (var pi = 0; pi < tokens.length; pi++) {
-        var ph = tokens[pi].html;
-        if (tokens[pi].title && pi + 1 < tokens.length) {
-          pi++;
-          ph += tokens[pi].html;
-        }
-        pieces.push(ph);
-      }
-      detailBodies.push({ label: c.label, tokens: pieces });
-    });
-
-    return detailBodies;
   }
 
   if (wantItemized) {
@@ -30144,23 +29750,23 @@ function _a36DetOverrideText(ov, hit, libName) {
 // catalog A36_DET_SEQ); why = what the sequence does and what it does not do while disabled; kind = what the fix gives: protect (freeze protection),
 // wear (rotation) or energy (a lockout, the economizer). by = the group class (_a36DetSeqClasses) the wording applies to, none = any.
 var A36_DET_DISABLED = [
-  { id: 'pump_freeze_run', phrase: 'a cold weather freeze protection sequence for the pumps', kind: 'protect',
+  { id: 'pump_freeze_run', short: 'pump freeze protection', phrase: 'a cold weather freeze protection sequence for the pumps', kind: 'protect',
     why: 'The freeze protection sequence runs the pumps continuously when the outdoor air temperature is low, so the water keeps moving through the coils and piping.' },
-  { id: 'pump_freeze_run_trip', phrase: 'a sequence that runs the pumps when an air handler low temperature safety trips', kind: 'protect',
+  { id: 'pump_freeze_run_trip', short: 'pump run when an air handler low temperature safety trips', phrase: 'a sequence that runs the pumps when an air handler low temperature safety trips', kind: 'protect',
     why: 'The sequence runs the pumps when the low temperature safety of an air handler trips, so water flows through the coil of the air handler.' },
-  { id: 'plant_oa_lockout', by: 'hwp', phrase: 'a plant lockout on high outdoor air temperature', kind: 'energy',
+  { id: 'plant_oa_lockout', short: 'plant lockout', by: 'hwp', phrase: 'a plant lockout on high outdoor air temperature', kind: 'energy',
     why: 'The plant lockout keeps the plant from being enabled when the outdoor air temperature is above the lockout setpoint, so the boilers do not run when the building needs no heat.' },
-  { id: 'plant_oa_lockout', by: 'chwp', phrase: 'a plant lockout on low outdoor air temperature', kind: 'energy',
+  { id: 'plant_oa_lockout', short: 'plant lockout', by: 'chwp', phrase: 'a plant lockout on low outdoor air temperature', kind: 'energy',
     why: 'The plant lockout keeps the plant from being enabled when the outdoor air temperature is below the lockout setpoint, so the chillers do not run in cold weather.' },
-  { id: 'cool_oa_lockout', phrase: 'a mechanical cooling lockout on low outdoor air temperature', kind: 'energy',
+  { id: 'cool_oa_lockout', short: 'mechanical cooling lockout', phrase: 'a mechanical cooling lockout on low outdoor air temperature', kind: 'energy',
     why: 'The cooling lockout keeps mechanical cooling off when the outdoor air temperature is below the lockout setpoint.' },
-  { id: 'heat_oa_lockout', phrase: 'a heating lockout on high outdoor air temperature', kind: 'energy',
+  { id: 'heat_oa_lockout', short: 'heating lockout', phrase: 'a heating lockout on high outdoor air temperature', kind: 'energy',
     why: 'The heating lockout keeps heating off when the outdoor air temperature is above the lockout setpoint.' },
-  { id: 'boiler_rotation', phrase: 'a lead boiler rotation sequence', kind: 'wear',
+  { id: 'boiler_rotation', short: 'boiler rotation', phrase: 'a lead boiler rotation sequence', kind: 'wear',
     why: 'Lead boiler rotation shares the run time between the boilers.' },
-  { id: 'pump_rotation', phrase: 'a lead pump rotation sequence', kind: 'wear',
+  { id: 'pump_rotation', short: 'pump rotation', phrase: 'a lead pump rotation sequence', kind: 'wear',
     why: 'Lead pump rotation shares the run time between the pumps.' },
-  { id: 'econ_disabled', row: true, phrase: 'an economizer', kind: 'energy',
+  { id: 'econ_disabled', short: 'economizer', row: true, phrase: 'an economizer', kind: 'energy',
     why: 'An economizer cools the building with outdoor air when the outdoor air is cool enough.' },
 ];
 
@@ -30227,6 +29833,7 @@ function _a36DetDisabledSequences(b, groups, projId) {
     total: groupTotal,
     disabledCount: hits.length, // the sequences to enable (the hours of the cost line)
     disabledPhrases: by.map(function (e) { return e.def.phrase; }), // the sequences by wording (the Executive Summary names them)
+    disabledShort: by.map(function (e) { return e.def.short; }), // the same, as short names (the Service Proposal names the sequences of its type sentence)
     affected: affected,
     affectedCategories: affectedCategories,
     missing: [],
@@ -32769,82 +32376,27 @@ function generateASHRAE36ProposalHTML(data, selectedSections) {
     return html.replace(/<div class="rpt-page([^"]*)"/, '<div class="rpt-page$1" data-section="' + key + '"');
   }
 
-  // 2026-07-26 rebuild: default 3-page shape (proposalCover=page1, proposalPhaseTable=page2,
-  // proposalVision=page3) — see the ASHRAE36_SECTIONS.proposal comment above for rationale.
-  //
-  // 2026-07-27 (client review): with the findings-cost-table AND Expected Outcomes both removed
-  // (see the dated entries above), pages 2-3 measured 38.6% / 49.1% empty — the same "reads as
-  // unfinished" complaint that drove the page-1 redesign. Rendered measurement (not assumption)
-  // confirmed the two pages' combined content comfortably fits one physical page, so
-  // proposalPhaseTable + proposalVision briefly rendered as ONE merged page
-  // (rptPageASHRAE36ProposalPhaseAndVision) whenever BOTH were selected.
-  //
-  // 2026-07-29 (merge reverted, fix/report-typography-and-pagination-merge): that "comfortably
-  // fits one physical page" measurement was taken against body text rendered at ~8.04pt (the
-  // px/pt unit bug fixed by fix/report-typography-standard). At the corrected 14px/10.5pt size the
-  // merged page measured 125px past the 1056px design height. Reverted to the pre-merge two-page
-  // shape (rptPageASHRAE36ProposalPhaseTable, now carrying "Why This Approach" moved off the cover
-  // page — see that function's comment, then rptPageASHRAE36ProposalVision) rather than
-  // re-tightening spacing again, since a second density pass on top of an already-tight one risks
-  // the same "reads as unfinished"-adjacent readability floor the 2026-07-26 comment above was
-  // written against. No content was removed — the "one merged page" arrangement was itself the
-  // thing this size no longer supports, not any bullet, heading, or paragraph in it. If only ONE
-  // of the two toggles is enabled (a rarer, non-default combination), each still renders as its
-  // own standalone page via rptPageASHRAE36ProposalPhaseTable/rptPageASHRAE36ProposalVision —
-  // neither existing capability was destroyed, only the default (both-on) rendering path changed
-  // back (the merged page function was removed 2026-11-19).
+  // Service Proposal order (Matt 2026-12-13): the summary page (proposalCover), the work by opportunity type with the Recommended Order of Work
+  // (proposalPhaseTable; rptPageASHRAE36ProposalWorkByType), the Cost Estimate page (costEstimate), then the Long-Term Vision (proposalVision).
+  // The three options are no longer separate sections: the Compliance Work and Full Scope Work sections and the Install & Programming Detail
+  // lists were the same work listed by option and by library; the work is now listed once, by type, with a column for each option.
   var _phaseTableOn = s.proposalPhaseTable !== false;
   if (s.proposalCover !== false) {
     pages.push(_tagA36Section(rptPageASHRAE36ProposalCover(pageNum++, data), 'proposalCover'));
   }
-  // phaseOpts: threaded into both the Phase table page and the Vision page.
-  // proposalPhaseTableOn tells _rptA36VisionInnerHTML whether the Phase Table page ran, steering
-  // the Implementation Plan's cross-reference wording (don't point at a schedule that isn't in
-  // the document). The futureWorkInline flag that used to ride here was removed 2026-08-03 with
-  // the whole Future Work render path (Matt: no Future Work shown in the Client D Service Proposal).
-  var phaseOpts = {
-    proposalPhaseTableOn: _phaseTableOn,
-  };
-  // The three option sections read as a set, before the Cost Estimate (Matt 2026-11-18): Recommended Work (the step table page),
-  // Compliance Work, Full Scope Work. The two later blocks start under the step table when they fit (measured height; the
-  // phase table page takes them while they fit, in order); the rest flows through the trailing pages before the Cost Estimate.
-  var _scopeBlocks = [];
-  if (s.complianceScope === true) _scopeBlocks.push({ key: 'complianceScope', label: 'Compliance Work', html: _rptA36ComplianceScopeInnerHTML(data), fb: 500 });
-  if (s.fullScope === true) _scopeBlocks.push({ key: 'fullScope', label: 'Full Scope Work', html: _rptA36FullScopeInnerHTML(data), fb: 420 });
-  var _scopePlaced = 0;
-  var _scopeInPhase = _phaseTableOn && s.costEstimate === true && s.proposalScope !== true && _scopeBlocks.length > 0;
-  if (_scopeInPhase) {
-    phaseOpts.trailBlocks = _scopeBlocks.map(function (b) {
-      return b.html;
-    });
-    phaseOpts.trailFitOnly = true;
-  }
-  // Closing sections (Implementation Plan, Long-Term Vision), built once. They join the last page of the section
-  // before them when they fit (Manager 2026-11-14): the steps pages when nothing else sits between, else the last
-  // cost page. Whatever does not fit there flows through the trailing-section pages below, as before.
-  var _visionBlocks = s.proposalVision !== false ? _rptA36VisionBlocks(data, phaseOpts) : [];
+  // The closing section (Long-Term Vision), built once. It joins the last page of the cost pages when it fits (opts.trailBlocks of
+  // rptPageASHRAE36ProposalPricing); whatever does not fit there flows through the trailing-section pages below.
+  var _visionBlocks = s.proposalVision !== false ? _rptA36VisionBlocks(data) : [];
   var _visionPlaced = 0;
-  // With the cost pages on (Cost Estimate), the closing sections go right after the names list when they fit
-  // (trailFitOnly); what does not fit follows the cost pages.
-  var _visionInPhase = _phaseTableOn && s.proposalScope !== true && s.complianceScope !== true && s.fullScope !== true;
-  if (_visionInPhase) {
-    phaseOpts.trailBlocks = _visionBlocks.map(function (b) {
-      return b.html;
-    });
-    phaseOpts.trailFitOnly = s.costEstimate === true;
-    _visionPlaced = s.costEstimate === true ? 0 : _visionBlocks.length;
-  }
+  // Without the savings box and the itemized pages there is no Cost Estimate page: the Long-Term Vision follows the Order of Work on the work pages.
+  var _costPagesOn = s.costEstimate === true && (data._a36ShowSavings || s.costEstimateItemized === true);
+  var _visionInWork = _phaseTableOn && !_costPagesOn;
   if (_phaseTableOn) {
-    // rptPageASHRAE36ProposalPhaseTable now returns an Array (2026-08-02, months-table
-    // page-height fix) -- same spread-and-advance-pageNum pattern the costEstimate branch below
-    // already uses for rptPageASHRAE36ProposalPricing.
-    var phaseTablePages = rptPageASHRAE36ProposalPhaseTable(pageNum, data, phaseOpts);
-    if (_scopeInPhase) _scopePlaced = phaseTablePages._trailConsumed || 0;
-    if (_visionInPhase && s.costEstimate === true) _visionPlaced = phaseTablePages._trailConsumed || 0;
-    phaseTablePages.forEach(function (pg) {
+    rptPageASHRAE36ProposalWorkByType(pageNum, data, _visionInWork ? _visionBlocks.map(function (b) { return b.html; }) : []).forEach(function (pg) {
       pages.push(_tagA36Section(pg, 'proposalPhaseTable'));
       pageNum++;
     });
+    if (_visionInWork) _visionPlaced = _visionBlocks.length;
   }
   // R7 (2026-08-03, D-16): the proposalVision page used to be pushed HERE, immediately after the
   // schedule and BEFORE the scope sections. Because that page ends with the Disclaimer, every
@@ -32905,13 +32457,10 @@ function generateASHRAE36ProposalHTML(data, selectedSections) {
     var h = _rptMeasureHtmlH('<div>' + html + '</div>'); // 2026-12-03: measured at the 720px page text width (no extra wrapper padding)
     return { type: 'block', key: key, labelText: labelText, estH: h !== null && h > 0 ? h + 14 : fallbackH, html: html };
   }
-  _scopeBlocks.slice(_scopePlaced).forEach(function (b) {
-    _trailTokens.push(_trailTok(b.key, b.label, b.html, b.fb));
-  });
   // The legacy Scope of Work and priced Cost Estimate sections below are full-page (multi-page)
   // renderers that cannot join the block flow — flush any accumulated trailing blocks first so
   // document order is preserved.
-  if (s.proposalScope === true || s.costEstimate === true) _flushTrailing();
+  if (s.proposalScope === true || _costPagesOn) _flushTrailing();
 
   // Legacy detailed Scope of Work page — now opt-in (default OFF), kept for capability parity.
   if (s.proposalScope === true)
@@ -32921,11 +32470,12 @@ function generateASHRAE36ProposalHTML(data, selectedSections) {
   // undefined/false section flag never renders it). Positioned after Scope of Work ("what needs
   // to happen"), now the last Proposal page since Expected Outcomes was removed (2026-07-22).
   // Returns an Array — spread each page and advance pageNum so downstream numbering stays correct.
-  if (s.costEstimate === true) {
+  if (_costPagesOn) {
     // Selectable pricing-detail sub-options — each only takes effect because costEstimate is on
     // here (independent-flag / parent-gates precedent, buildingInfra). Passed as a 3rd opts arg.
     var pricingOpts = {
       itemized: s.costEstimateItemized === true,
+      workListed: _phaseTableOn, // the Cost Estimate page points at the work pages only when they are in the document
       // The Itemized pages (when chosen) come after the cost pages, so the closing sections wait for them.
       trailBlocks:
         s.costEstimateItemized === true
@@ -32948,7 +32498,7 @@ function generateASHRAE36ProposalHTML(data, selectedSections) {
   // instead of always opening a fresh page while the prior one sits mostly blank.
   if (s.proposalVision !== false) {
     _visionBlocks.slice(_visionPlaced).forEach(function (blk) {
-      _trailTokens.push(_trailTok(blk.key, 'Implementation Plan and Long-Term Vision', blk.html, blk.estH));
+      _trailTokens.push(_trailTok(blk.key, 'Long-Term Vision', blk.html, blk.estH));
     });
   }
   _flushTrailing();
@@ -33408,21 +32958,6 @@ function _a36ApplyAbbreviations(root) {
 }
 window._a36ApplyAbbreviations = _a36ApplyAbbreviations;
 
-// "CO2" prints as "CO₂" (the subscript two, U+2082, a character of the report fonts) in every text node of the finished pages (Matt 2026-12-07, L-01). The PDF
-// and the Word file are built from this same page DOM, so both show it. Table header cells and the like are included: the chemical formula is the same everywhere.
-function _a36ApplyCo2Subscript(root) {
-  if (!root) return;
-  var walker = root.ownerDocument.createTreeWalker(root, NodeFilter.SHOW_TEXT);
-  var nodes = [];
-  for (var n = walker.nextNode(); n; n = walker.nextNode()) nodes.push(n);
-  nodes.forEach(function (node) {
-    var el = node.parentElement;
-    if (!node.nodeValue || node.nodeValue.indexOf('CO2') < 0 || (el && /^(SCRIPT|STYLE)$/.test(el.tagName))) return;
-    node.nodeValue = node.nodeValue.replace(/\bCO2\b/g, 'CO\u2082');
-  });
-}
-window._a36ApplyCo2Subscript = _a36ApplyCo2Subscript;
-
 /**
  * generateASHRAE36Preview — called by the modal Generate button.
  */
@@ -33621,7 +33156,7 @@ function generateASHRAE36Preview() {
 
     showReportOverlay(html, reportTitle);
     if (type !== 'proposal') _a36ApplyAbbreviations(document.getElementById('reportPages'));
-    if (type === 'proposal') _a36ApplyCo2Subscript(document.getElementById('reportPages')); // the Audit Report prints plain "CO2" (sent Final 2026-12-10: the subscript printed as "?" in the PDF)
+    // Both documents print CO2 as plain text: the subscript printed as "?" in the PDF (sent Audit Report Final 2026-12-10; Service Proposal 2026-12-13).
     _updateOverlayPageNumbers();
   }
 
