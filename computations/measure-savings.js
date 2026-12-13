@@ -91,7 +91,7 @@ function _msDefaults() {
     pumpEff: { v: [0.72], unit: 'share', src: tmplSrc + ' for a pump drive: pump efficiency' },
     motorEff: { v: [0.91], unit: 'share', src: tmplSrc + ' for a pump drive: motor efficiency' },
     waterDt: { v: [20], unit: 'F', src: 'default: design water temperature difference (the heating hot water standard)' },
-    occSpace: { v: ['classroom'], unit: 'space type', src: 'default: the classroom space type of the occupancy_sensors template (utility TRM vacancy midpoint 30 percent)' },
+    occSpace: { v: ['classroom'], unit: 'space type', src: 'default: the classroom space type of the ECM Calculator template for occupancy sensors (vacancy midpoint of the utility technical reference manual, 30 percent)' },
     occHours: { v: [_msTemplateDefault('occupancy_sensors', 'scheduled_hours')], unit: 'h per year', src: tmplSrc + ' for occupancy sensors: scheduled hours' },
     occWatts: { v: [_msTemplateDefault('occupancy_sensors', 'fixture_watts')], unit: 'W', src: tmplSrc + ' for occupancy sensors: watts per fixture' },
     occFixtures: { v: [_msTemplateDefault('occupancy_sensors', 'fixtures_per_space')], unit: 'fixtures per space', src: tmplSrc + ' for occupancy sensors: fixtures per space' },
@@ -747,7 +747,7 @@ function msLightingOccupancy(B, qty) {
     var r = t.calculate(inp);
     var inputs = [
       _msInDef('Space type', D.occSpace, i),
-      _msIn('Vacancy share', r.vacancy_pct_used / 100, 'share', 'default', 'ECM Calculator occupancy_sensors vacancy table (utility TRM midpoint of the space type)'),
+      _msIn('Vacancy share', r.vacancy_pct_used / 100, 'share', 'default', 'ECM Calculator vacancy table for occupancy sensors (midpoint of the space type in the utility technical reference manual)'),
       _msInDef('Fixtures per space', D.occFixtures, i),
       _msInDef('Watts per fixture', D.occWatts, i),
       _msInDef('Scheduled hours', D.occHours, i),

@@ -13,5 +13,7 @@ const ok = (c, m) => {
 ok(/Each option price is the sum of the library prices below/.test(fn), 'the optional table names the library prices of the optional price');
 ok(/L\.price != null \? '\+' \+ _fmtUSD\(L\.price\)/.test(fn) && /cost\.optionalCo2\[k\]\.libs/.test(fn), 'each library prints its price from optionalCo2.<option>.libs, for Recommended and Compliance');
 ok(/'Total'/.test(fn) && /_fmtUSD\(cost\.optionalCo2\[k\]\.price\)/.test(fn), 'a Total row prints the option price (optionalCo2.<option>.price), the sum of the rows');
+ok(/var tail = sentences\.concat\(\[otherText\]\)/.test(fn), 'the savings of the rooms in the table print before the rooms that are not recommended (2026-12-13: "do not repay" read as the payback of the table rooms)');
+ok(/var compSentence = tiers\.indexOf\('compliance'\) > -1 \?/.test(fn), 'the Compliance room sentence stays with the Compliance price, box on or off');
 console.log(fails ? fails + ' FAILED' : 'ALL PASSED');
 process.exit(fails ? 1 : 0);

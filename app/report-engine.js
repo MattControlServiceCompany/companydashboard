@@ -24021,11 +24021,11 @@ function _rptA36OptionalCo2Blocks(d) {
   });
   var sentences = [];
   var otherText = '';
-  var compSentence = tiers.indexOf('compliance') > -1 && !showSavings ? _rptA36OptionalCo2Sentences(cost.optionalCo2.compliance, false).savings : '';
+  var compSentence = tiers.indexOf('compliance') > -1 ? _rptA36OptionalCo2Sentences(cost.optionalCo2.compliance, false).savings : '';
   tiers.forEach(function (k) {
     var s = _rptA36OptionalCo2Sentences(cost.optionalCo2[k], showSavings);
     [s.savings, s.basis].forEach(function (x) {
-      if (x && sentences.indexOf(x) < 0 && !(k === 'compliance' && !showSavings && x === compSentence)) sentences.push(x);
+      if (x && sentences.indexOf(x) < 0 && !(k === 'compliance' && x === compSentence)) sentences.push(x);
     });
     if (s.other && !otherText) otherText = s.other;
   });
@@ -24048,7 +24048,8 @@ function _rptA36OptionalCo2Blocks(d) {
     );
   };
   var blocks = [_rptA36WorkTableToken(head, tiers.length === 2 ? [20, 9, 37, 17, 17] : [24, 10, 40, 26], ['Library', 'Sensors', 'Rooms'].concat(tiers.map(function (k) { return _RPT_A36_TIER_LABELS[k] + ' price'; })), rowsHtml)];
-  var tail = [otherText].concat(sentences).filter(Boolean);
+  // The savings of the rooms in the table first, then the rooms that are not recommended.
+  var tail = sentences.concat([otherText]).filter(Boolean);
   if (tail.length) {
     var tailHtml = '<div style="' + _RPT_A36_WORK_BODY + ';margin-top:5px">' + _escHtml(tail.join(' ')) + '</div>';
     blocks.push({ type: 'block', estH: Math.max(_rptA36MeasureContentH(tailHtml), 40) + 6, html: tailHtml });
