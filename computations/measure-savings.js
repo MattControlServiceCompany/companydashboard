@@ -67,13 +67,13 @@ function _msDefaults() {
   var pct = _msTemplateDefault('vav_reheat', 'pct_zones_heat') / 100;
   var mfOld = _msTemplateDefault('vav_reheat', 'min_flow_old') / 100;
   var mfNew = _msTemplateDefault('vav_reheat', 'min_flow_new') / 100;
-  var tmplSrc = 'default: the value of the ECM Calculator template (app/ecm-calculators.js)';
+  var tmplSrc = 'default: the value of the ECM Calculator template';
   return {
-    dspCut: { v: [cut], unit: 'share of static pressure', src: 'default: fan-savings.js FAN_RESET_DEFAULT_PRESSURE_CUT (20 percent)' },
-    dspPass: { v: [FAN_RESET_DEFAULT_PASS], unit: 'share of fans', src: 'default: fan-savings.js FAN_RESET_DEFAULT_PASS (70 percent) (no setpoint trend)' },
-    fanHours: { v: [fanDefaultRunHours()], unit: 'h per year', src: 'default: 70 hours a week = fan-savings.js fanDefaultRunHours() (no run-hours trend)' },
+    dspCut: { v: [cut], unit: 'share of static pressure', src: 'default: the static pressure reset cut of the fan model (20 percent)' },
+    dspPass: { v: [FAN_RESET_DEFAULT_PASS], unit: 'share of fans', src: 'default: the share of fans where the static pressure reset works (70 percent; no setpoint trend)' },
+    fanHours: { v: [fanDefaultRunHours()], unit: 'h per year', src: 'default: 70 hours a week, the default fan run hours (no run-hours trend)' },
     avgFlow: { v: [0.6], unit: 'share of design airflow', src: 'default: average supply airflow of a variable-volume unit in its occupied hours (no airflow trend)' },
-    reheatShare: { v: [pct], unit: 'share of airflow', src: tmplSrc + ' vav_reheat, share of zones in reheat (40 percent)' },
+    reheatShare: { v: [pct], unit: 'share of airflow', src: tmplSrc + ' for VAV reheat: share of zones in reheat (40 percent)' },
     satOld: { v: [55], unit: 'F', src: 'default: supply air temperature held at 55 F (ASHRAE Guideline 36 minimum supply air temperature)' },
     satMax: { v: [65], unit: 'F', src: 'default: ASHRAE Guideline 36 supply air temperature reset, maximum 65 F' },
     satOatLo: { v: [60], unit: 'F', src: 'default: ASHRAE Guideline 36 reset: maximum supply air temperature at outdoor air of 60 F or colder' },
@@ -83,19 +83,19 @@ function _msDefaults() {
     balanceDelta: { v: [0], unit: 'F', src: 'default: the building balance point (the proposal heat balance temperature)' },
     dcvOcc: { v: [0.5], unit: 'share of design occupancy', src: 'default: average occupancy of an occupied hour as a share of the design occupancy (no people counts)' },
     dcvPerPerson: { v: [(5 * 10) / 1000 / (0.12 + (5 * 10) / 1000)], unit: 'share of outdoor air', src: 'default: ASHRAE 62.1 libraries, 5 cfm per person x 10 people per 1,000 ft2 against 0.12 cfm per ft2: the per-person share of the outdoor air' },
-    mfOld: { v: [mfOld], unit: 'share of design airflow', src: tmplSrc + ' vav_reheat, minimum airflow now (35 percent)' },
-    mfNew: { v: [mfNew], unit: 'share of design airflow', src: tmplSrc + ' vav_reheat, new minimum airflow (15 percent: ASHRAE Guideline 36 terminal minimum)' },
+    mfOld: { v: [mfOld], unit: 'share of design airflow', src: tmplSrc + ' for VAV reheat: minimum airflow now (35 percent)' },
+    mfNew: { v: [mfNew], unit: 'share of design airflow', src: tmplSrc + ' for VAV reheat: new minimum airflow (15 percent: ASHRAE Guideline 36 terminal minimum)' },
     reheatRise: { v: [20], unit: 'F', src: 'default: temperature rise of the reheat coil of a terminal unit at its minimum airflow (supply air 55 F to discharge 70 to 80 F)' },
-    pumpCut: { v: [cut], unit: 'share of differential pressure', src: 'default: the duct static reset default (fan-savings.js, 20 percent)' },
-    pumpHead: { v: [60], unit: 'ft', src: tmplSrc + ' pump_vfd, system head' },
-    pumpEff: { v: [0.72], unit: 'share', src: tmplSrc + ' pump_vfd, pump efficiency' },
-    motorEff: { v: [0.91], unit: 'share', src: tmplSrc + ' pump_vfd, motor efficiency' },
+    pumpCut: { v: [cut], unit: 'share of differential pressure', src: 'default: the duct static reset default (20 percent)' },
+    pumpHead: { v: [60], unit: 'ft', src: tmplSrc + ' for a pump drive: system head' },
+    pumpEff: { v: [0.72], unit: 'share', src: tmplSrc + ' for a pump drive: pump efficiency' },
+    motorEff: { v: [0.91], unit: 'share', src: tmplSrc + ' for a pump drive: motor efficiency' },
     waterDt: { v: [20], unit: 'F', src: 'default: design water temperature difference (the heating hot water standard)' },
     occSpace: { v: ['classroom'], unit: 'space type', src: 'default: the classroom space type of the occupancy_sensors template (utility TRM vacancy midpoint 30 percent)' },
-    occHours: { v: [_msTemplateDefault('occupancy_sensors', 'scheduled_hours')], unit: 'h per year', src: tmplSrc + ' occupancy_sensors, scheduled hours' },
-    occWatts: { v: [_msTemplateDefault('occupancy_sensors', 'fixture_watts')], unit: 'W', src: tmplSrc + ' occupancy_sensors, watts per fixture' },
-    occFixtures: { v: [_msTemplateDefault('occupancy_sensors', 'fixtures_per_space')], unit: 'fixtures per space', src: tmplSrc + ' occupancy_sensors, fixtures per space' },
-    occFactor: { v: [_msTemplateDefault('occupancy_sensors', 'control_factor')], unit: 'percent', src: tmplSrc + ' occupancy_sensors, control effectiveness' },
+    occHours: { v: [_msTemplateDefault('occupancy_sensors', 'scheduled_hours')], unit: 'h per year', src: tmplSrc + ' for occupancy sensors: scheduled hours' },
+    occWatts: { v: [_msTemplateDefault('occupancy_sensors', 'fixture_watts')], unit: 'W', src: tmplSrc + ' for occupancy sensors: watts per fixture' },
+    occFixtures: { v: [_msTemplateDefault('occupancy_sensors', 'fixtures_per_space')], unit: 'fixtures per space', src: tmplSrc + ' for occupancy sensors: fixtures per space' },
+    occFactor: { v: [_msTemplateDefault('occupancy_sensors', 'control_factor')], unit: 'percent', src: tmplSrc + ' for occupancy sensors: control effectiveness' },
     photoWatts: { v: [300], unit: 'W per photocell circuit', src: 'default: 4 exterior fixtures of 75 W on one photocell circuit (the Equipment Matrix holds no exterior fixture count or watts)' },
     photoHours: { v: [2000], unit: 'h per year', src: 'default: daylight hours the exterior lights stay on without a photocell (2,000 h; 4,380 h would be every daylight hour of the year)' },
   };
@@ -261,7 +261,7 @@ function _msScale(B, use, modelExisting, saving, unit, name, partScope) {
     factor: factor,
     applied: true,
     steps: [
-      calcStep('Baseline: ' + String(e.label).toLowerCase() + ' of the HVAC Load Estimate', 'getEndUse (computations/end-use.js)', e.annual, unit + ' / yr', calcNum(e.annual) + ' ' + unit + ' / yr (' + e.sourceLabel + ')'),
+      calcStep('Baseline: ' + String(e.label).toLowerCase() + ' of the HVAC Load Estimate', 'the end use of the HVAC Load Estimate', e.annual, unit + ' / yr', calcNum(e.annual) + ' ' + unit + ' / yr (' + e.sourceLabel + ')'),
       calcStep('Existing use of the model, same inputs', 'the model of this measure with no change made', modelExisting, unit + ' / yr', calcNum(modelExisting) + ' ' + unit + ' / yr'),
       calcStep('Scale factor', 'baseline / existing use of the model', factor, '', calcNum(e.annual) + ' / ' + calcNum(modelExisting) + ' = ' + calcNum(factor)),
       calcStep(name.charAt(0).toUpperCase() + name.slice(1) + ', scaled to the baseline', 'saving x scale factor', value, unit + ' / yr', calcNum(saving) + ' ' + unit + ' x ' + calcNum(factor) + ' = ' + calcNum(value) + ' ' + unit + ' / yr'),
@@ -358,7 +358,7 @@ function msDspReset(B, qty) {
     // the one default unit stands for every fan of the building: the item covers qty of the building's air handlers
     var whole = units.length === 1 && units[0].id === FAN_BUILDING_DEFAULT_ID;
     var scale = whole ? (qty > 0 ? Math.min(1, qty / Math.max(1, B.counts.ahu)) : 1) : covered / units.length;
-    var scaledFan = _msScale(B, 'fan', baseSum, sum, 'kWh', 'fan energy saved of the counted units', 'the fan units with a drive (anyDrive)'); // the model existing use of the fan = the baseline fan energy of the counted units above
+    var scaledFan = _msScale(B, 'fan', baseSum, sum, 'kWh', 'fan energy saved of the counted units', 'the fan units with a drive'); // the model existing use of the fan = the baseline fan energy of the counted units above
     var kwhSaved = scaledFan.value * scale;
     var unknown = units.filter(function (u) {
       return u.driveStatus !== 'has';
@@ -367,7 +367,7 @@ function msDspReset(B, qty) {
       _msInDef('Static pressure cut', D.dspCut, i),
       _msInDef('Share of fans the reset works on', D.dspPass, i),
       _msIn('Fan run hours (units with no run-hours trend)', hours, 'h per year', fanHours.level, fanHours.src),
-      _msIn('Fan kW of the ' + units.length + ' units counted', units.reduce(function (s, u) { return s + u.kw; }, 0), 'kW', _msWorstLevel(units, 'kwLevel'), 'fan model (fanModelUnits): ' + _msLevelCounts(units, 'kwLevel')),
+      _msIn('Fan kW of the ' + units.length + ' units counted', units.reduce(function (s, u) { return s + u.kw; }, 0), 'kW', _msWorstLevel(units, 'kwLevel'), 'fan model: ' + _msLevelCounts(units, 'kwLevel')),
       _msIn('Units with a drive not in the data', unknown, 'units', 'default', 'counted: the drive status of the Equipment Matrix is unknown, and unknown is not none'),
       _msIn('Units covered by the item', covered, 'units', 'estimate', 'at most the units counted'),
     ];
@@ -472,7 +472,7 @@ function msSatReset(B, qty) {
         ];
     var scaledCool = _msScale(B, 'cool', crBuilding.existingKwh, cool, 'kWh', 'cooling energy saved');
     steps = steps.concat([
-      calcStep('Cooling coil load saved', '1.08 x cfm x (max(0, t - SATold) - max(0, t - SATnew)) x hours', coilBtu, 'Btu / yr', '1.08 x ' + calcNum(cfmAvg) + ' cfm x (max(0, t - ' + calcNum(satOld) + ' F) - max(0, t - SATnew)) x hours, summed over ' + _msBinsText(B.bins) + ' = ' + calcNum(coilBtu) + ' Btu / yr'),
+      calcStep('Cooling coil load saved', '1.08 x cfm x (max(0, t - old supply air temperature) - max(0, t - new supply air temperature)) x hours', coilBtu, 'Btu / yr', '1.08 x ' + calcNum(cfmAvg) + ' cfm x (max(0, t - ' + calcNum(satOld) + ' F) - max(0, t - new supply air temperature)) x hours, summed over ' + _msBinsText(B.bins) + ' = ' + calcNum(coilBtu) + ' Btu / yr'),
       calcStep('Cooling energy saved', 'Btu / (COP x Btu per kWh)', cool, 'kWh / yr', calcNum(coilBtu) + ' Btu / (COP ' + B.cop + ' x ' + calcNum(BTU_PER_KWH) + ' Btu per kWh) = ' + calcNum(cool) + ' kWh / yr'),
     ], scaledCool.steps, [calcStep('Fan energy', '0: zones are at minimum airflow below 70 F outdoor, so no airflow penalty and no fan saving', 0, 'kWh / yr', '0 kWh / yr')]);
     var by = { cool: scaledCool.value };

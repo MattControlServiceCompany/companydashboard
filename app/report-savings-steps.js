@@ -49,36 +49,19 @@ function _rptSavUnits(text) {
     .replace(/\b(kWh|therms|kW|cfm|gpm|h|ft2|Btu|W) \/ yr\b/g, '$1/yr')
     .replace(/\bft2\b/g, 'ft²');
 }
-// A client document names no code: the names of a function, a constant, a file or a stored key are taken out of an owner text.
-var RPT_SAV_CODE_WORDS = { FAN_RESET_DEFAULT_PRESSURE_CUT: 'the default static pressure cut', FAN_RESET_DEFAULT_PASS: 'the default share of fans where the reset works' };
-function _rptSavPlain(text) {
-  return _rptSavUnits(String(text == null ? '' : text).replace(/\b[A-Z][A-Z0-9]*_[A-Z0-9_]+\b/g, function (code) { return RPT_SAV_CODE_WORDS[code] || code; }))
-    .replace(/\s*\((?:app|computations)\/[^)]*\)/g, '')
-    .replace(/\s*\([a-z]+[A-Z][A-Za-z]*\)/g, '')
-    .replace(/\s*\([a-z0-9]+_[a-z0-9_]+(?: [a-z0-9_]+)*\)/g, '')
-    .replace(/\s*\b[\w-]+\.js\b,?/g, '')
-    .replace(/\s*\b[A-Z][A-Z0-9]*_[A-Z0-9_]+\b/g, '')
-    .replace(/\s*\b[a-z0-9]+(?:_[a-z0-9]+)+\b/g, '')
-    .replace(/\(\s*[,;]?\s*/g, '(')
-    .replace(/\s+([,;:)])/g, '$1')
-    .replace(/\(\s*\)/g, '')
-    .replace(/\s{2,}/g, ' ')
-    .trim();
-}
 function _rptSavUnitCell(unit) {
   var u = String(unit == null ? '' : unit);
   if (u === 'F') return '°F';
-  return _rptSavPlain(u);
+  return _rptSavUnits(u);
 }
 function _rptSavValueText(v) {
   return typeof v === 'number' ? calcNum(v) : String(v == null ? '' : v);
 }
-// The source of one input in plain words (the words of the formula view of the Energy Savings tab: SV_LEVEL_WORDS): the level, then the owner text with
-// the file names and code names taken out (a client document names no file).
+// The source of one input in plain words (the words of the formula view of the Energy Savings tab: SV_LEVEL_WORDS): the level, then the owner text.
 function _rptSavSource(inp) {
   var words = typeof SV_LEVEL_WORDS !== 'undefined' ? SV_LEVEL_WORDS : {};
   var level = words[inp.level] || inp.level || '';
-  var text = _rptSavPlain(String(inp.source == null ? '' : inp.source).replace(/^default: /, ''));
+  var text = _rptSavUnits(String(inp.source == null ? '' : inp.source).replace(/^default: /, ''));
   if (level && text.indexOf(level + ': ') === 0) text = text.slice(level.length + 2); // "Equipment Matrix: Equipment Matrix terminal unit rows"
   if (level && text.toLowerCase().indexOf(level.toLowerCase() + ' ') === 0) text = text.slice(level.length + 1);
   return level + (text ? ': ' + text : '');
@@ -225,7 +208,7 @@ function _rptSavStepsTable(block) {
   var est = block.item.ms ? block.item.ms.likely : null;
   if (!est) return null;
   var rows = est.steps.map(function (st) {
-    return _rptSavRow([st.name, _rptSavPlain(st.numeric || st.formula), calcNum(st.value) + (st.unit ? ' ' + _rptSavPlain(st.unit) : '')], [2]);
+    return _rptSavRow([st.name, _rptSavUnits(st.numeric || st.formula), calcNum(st.value) + (st.unit ? ' ' + _rptSavUnits(st.unit) : '')], [2]);
   });
   return { widths: [140, 364, 180], heads: ['Step', 'Calculation with the real values', 'Result'], rows: rows, right: [2] };
 }
@@ -363,7 +346,7 @@ function _rptSavHowComponents(sum) {
   comps.push({
     html:
       head('Step 2. Energy saved by the measure') +
-      _rptSavParagraph('Each measure has a formula. Its inputs come from the Equipment Matrix (BAS points), the utility bills, typical Kansas City weather, or a stated assumption.')
+      _rptSavParagraph('Each measure has a formula. Its inputs come from the Equipment Matrix (BAS points), the utility bills, the typical weather year of ' + (ex.weatherCity || 'the project city') + ', or a stated assumption.')
   });
   var steps = _rptSavStepsTable(ex.block);
   if (steps) comps.push({ table: { lead: '', caption: _escHtml(ex.libDisplay + ': ' + ex.block.label + ': Steps'), open: _rptSavTableOpen(steps.widths, steps.heads, steps.right), rows: steps.rows } });
@@ -408,7 +391,7 @@ function _rptSavExample(collected, sd, projId) {
   var b = best.block;
   var uc = b.item.unitCost;
   var rt = typeof psBuildingRates === 'function' ? psBuildingRates(projId, b.building) : null;
-  var ex = { block: b, libDisplay: best.lib.display, year: best.opt.est.year };
+  var ex = { block: b, libDisplay: best.lib.display, year: best.opt.est.year, weatherCity: best.opt.est.weatherCity };
   var parts = [];
   if (rt) {
     parts.push(best.lib.display + ' electricity: ' + _rptSavUsd(rt.use.electricCost) + ' / ' + _rptSavInt(rt.use.kwh) + ' kWh = ' + _rptSavRate(rt.elec) + '/kWh.');
@@ -439,7 +422,6 @@ function _rptSavExample(collected, sd, projId) {
         ' share. ' + _rptSavInt(mb.annualKwh) + ' kWh x ' + _rptSavPct(mb.useKwh12[m] / useYear, 2) + ' = ' + _rptSavInt(mb.kwh12[m]) + ' kWh saved in the month. The gas saving is split the same way with the gas use of the months.';
     }
   }
-  var tot = best.opt.est.total;
   ex.paybackText = _rptSavPaybackText(best.opt.est, best.opt.name);
   return ex;
 }

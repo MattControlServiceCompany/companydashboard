@@ -4703,7 +4703,7 @@ function _pricingMeasureBuilding(projId, name, use, ab) {
     });
   }
   var satNow = satValues.length
-    ? { value: satValues.reduce(function (s, v) { return s + v; }, 0) / satValues.length, units: satValues.length, source: 'the WebCTRL program screen of ' + satValues.length + ' air unit(s): the supply air setpoint override is enabled (en_auditseq sat_fixed_override)' }
+    ? { value: satValues.reduce(function (s, v) { return s + v; }, 0) / satValues.length, units: satValues.length, source: 'the WebCTRL program screen of ' + satValues.length + ' air unit(s): the supply air setpoint override is enabled' }
     : null;
   var speedReading = typeof fanBuildingSpeedReading === 'function' ? fanBuildingSpeedReading(projId, bid) : null; // computations/fan-savings.js: the one reader of the fan rows
   var fanSpeed = speedReading
@@ -4712,7 +4712,7 @@ function _pricingMeasureBuilding(projId, name, use, ab) {
   // No BAS schedule: the default window (70 hours a week, MS_DEFAULT_WINDOW); the estimate is never left empty for a missing schedule
   var windowInfo = win
     ? { start: win.start, stop: win.stop, level: 'matrix', source: 'the mean start and stop of the BAS schedules of the building' }
-    : { start: MS_DEFAULT_WINDOW.start, stop: MS_DEFAULT_WINDOW.stop, level: 'default', source: 'default: 70 hours a week (fan-savings.js fanDefaultRunHours, 3,640 h a year) = 10 hours a day, every day; the building has no BAS schedule' };
+    : { start: MS_DEFAULT_WINDOW.start, stop: MS_DEFAULT_WINDOW.stop, level: 'default', source: 'default: 70 hours a week (3,640 h a year) = 10 hours a day, every day; the building has no BAS schedule' };
   win = { start: windowInfo.start, stop: windowInfo.stop };
   return {
     sqft: use.sqft || 0,
