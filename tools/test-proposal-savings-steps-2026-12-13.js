@@ -138,21 +138,31 @@ const ok = (c, m) => {
       return v.toLocaleString('en-US', { maximumFractionDigits: d });
     }
     // 2. dollars = quantity x rate
-    const rateRe = /^([\d,]+) (kWh|therms) x \$([\d.]+)\/(?:kWh|therm) = \$([\d,]+)$/;
+    const rateRe = /^([\d,]+\.\d) (kWh|therms) x \$([\d.]+)\/(?:kWh|therm) = \$([\d,]+\.\d\d)$/;
+    const sumRe = /^\$([\d,]+\.\d\d) \+ \$([\d,]+\.\d\d) = \$([\d,]+\.\d\d)$/;
+    let sums = 0;
+    let badSums = 0;
     let checked = 0;
     let bad = 0;
     T.filter((t) => t.head[0] === 'Result' && t.head[1] === 'Calculation with the real values').forEach((t) => {
       t.rows.forEach((r) => {
+        const s = sumRe.exec(r[1]);
+        if (s) {
+          sums++;
+          const n = (x) => Math.round(parseFloat(x.replace(/,/g, '')) * 100);
+          if (n(s[1]) + n(s[2]) !== n(s[3])) badSums++;
+        }
         const m = rateRe.exec(r[1]);
         if (!m) return;
         checked++;
         const q = parseFloat(m[1].replace(/,/g, ''));
         const rate = parseFloat(m[3]);
         const usd = parseFloat(m[4].replace(/,/g, ''));
-        if (Math.abs(q * rate - usd) > 1) bad++;
+        if (Math.abs(q * rate - usd) > 0.05 * rate + q * 0.0000005 + 0.005) bad++; // the quantity prints to 0.1, the rate to 6 decimals
       });
     });
-    ok(checked >= 6 && bad === 0, 'every printed "N kWh x $R/kWh = $D" and "N therms x $R/therm = $D" line: quantity x rate = dollars to the dollar (' + checked + ' lines)');
+    ok(checked >= 6 && bad === 0, 'every printed "N kWh x $R/kWh = $D" and "N therms x $R/therm = $D" line: quantity x rate = dollars to the cent of the printed quantity (' + checked + ' lines)');
+    ok(sums >= 3 && badSums === 0, 'every "$E + $G = $T" line adds up exactly in cents (' + sums + ' lines, ' + badSums + ' wrong)');
     const econRes = T.filter((t) => t.caption.indexOf('Alpha Library: Economizer: Result') >= 0)[0];
     ok(econRes && econRes.rows.some((r) => r[0] === 'Measure alone, dollars' && r[2] === '$' + Math.round(out.owner.econ.usd).toLocaleString('en-US') + '/yr'), 'the Economizer dollars printed = psDollars of the owner ($' + Math.round(out.owner.econ.usd) + ')');
     // 3. option totals

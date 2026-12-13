@@ -34,6 +34,15 @@ function _rptSavUsd(v) {
   return (r < 0 ? '-$' : '$') + Math.abs(r).toLocaleString('en-US');
 }
 // A rate: 6 decimals so that the quantity x the printed rate equals the printed dollars (to the dollar), trailing zeros dropped to at least 4 decimals.
+// A quantity with one decimal and dollars with cents: the calculation column, so its parts add up to the printed total (the Amount column rounds).
+function _rptSavQty1(v) {
+  var r = Math.round(v * 10) / 10;
+  return (r === 0 ? 0 : r).toLocaleString('en-US', { minimumFractionDigits: 1, maximumFractionDigits: 1 });
+}
+function _rptSavCents(v) {
+  var r = Math.round(v * 100) / 100;
+  return (r < 0 ? '-$' : '$') + Math.abs(r).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+}
 function _rptSavRate(v) {
   var s = v.toFixed(6);
   while (s.length > 0 && s.charAt(s.length - 1) === '0' && s.indexOf('.') >= 0 && s.length - s.indexOf('.') - 1 > 4) s = s.slice(0, -1);
@@ -225,9 +234,9 @@ function _rptSavResultRows(item) {
   if (uc) {
     var elecUsd = kwh * uc.elec;
     var gasUsd = therms * uc.gas;
-    rows.push(_rptSavRow(['Electricity, dollars', _rptSavInt(kwh) + ' kWh x ' + _rptSavRate(uc.elec) + '/kWh = ' + _rptSavUsd(elecUsd), _rptSavUsd(elecUsd) + '/yr'], [2]));
-    rows.push(_rptSavRow(['Gas, dollars', _rptSavInt(therms) + ' therms x ' + _rptSavRate(uc.gas) + '/therm = ' + _rptSavUsd(gasUsd), _rptSavUsd(gasUsd) + '/yr'], [2]));
-    rows.push(_rptSavRow(['Measure alone, dollars', _rptSavUsd(elecUsd) + ' + ' + _rptSavUsd(gasUsd) + ' = ' + _rptSavUsd(item.usd.likely), _rptSavUsd(item.usd.likely) + '/yr'], [2], true));
+    rows.push(_rptSavRow(['Electricity, dollars', _rptSavQty1(kwh) + ' kWh x ' + _rptSavRate(uc.elec) + '/kWh = ' + _rptSavCents(elecUsd), _rptSavUsd(elecUsd) + '/yr'], [2]));
+    rows.push(_rptSavRow(['Gas, dollars', _rptSavQty1(therms) + ' therms x ' + _rptSavRate(uc.gas) + '/therm = ' + _rptSavCents(gasUsd), _rptSavUsd(gasUsd) + '/yr'], [2]));
+    rows.push(_rptSavRow(['Measure alone, dollars', _rptSavCents(elecUsd) + ' + ' + _rptSavCents(gasUsd) + ' = ' + _rptSavCents(Math.round(elecUsd * 100) / 100 + Math.round(gasUsd * 100) / 100), _rptSavUsd(item.usd.likely) + '/yr'], [2], true));
   }
   return rows;
 }
@@ -353,7 +362,7 @@ function _rptSavHowComponents(sum) {
   comps.push({
     html:
       head('Step 3. Overlap of measures in one library') +
-      _rptSavParagraph('Each end use counts once. Share = saving of a measure / base use of the end use. Left = the product of (1 - share). Saved = base use x (1 - left). ' + ex.overlapText)
+      _rptSavParagraph('Each end use counts once. The base use of an end use is the Rules of Thumb split of the annual bills of the library; a measure step can scale to the HVAC Load Estimate, which can differ a little. Share = saving of a measure / base use of the end use. Left = the product of (1 - share). Saved = base use x (1 - left). The room CO2 sensor estimate is a separate estimate and is added after the overlap. ' + ex.overlapText)
   });
   comps.push({
     html:
@@ -394,8 +403,8 @@ function _rptSavExample(collected, sd, projId) {
   var ex = { block: b, libDisplay: best.lib.display, year: best.opt.est.year, weatherCity: best.opt.est.weatherCity };
   var parts = [];
   if (rt) {
-    parts.push(best.lib.display + ' electricity: ' + _rptSavUsd(rt.use.electricCost) + ' / ' + _rptSavInt(rt.use.kwh) + ' kWh = ' + _rptSavRate(rt.elec) + '/kWh.');
-    if (rt.use.hasGas) parts.push('Gas: ' + _rptSavUsd(rt.use.gasCost) + ' / ' + _rptSavInt(rt.use.therms) + ' therms = ' + _rptSavRate(rt.gas) + '/therm.');
+    parts.push(best.lib.display + ' electricity: ' + _rptSavCents(rt.use.electricCost) + ' / ' + _rptSavQty1(rt.use.kwh) + ' kWh = ' + _rptSavRate(rt.elec) + '/kWh.');
+    if (rt.use.hasGas) parts.push('Gas: ' + _rptSavCents(rt.use.gasCost) + ' / ' + _rptSavQty1(rt.use.therms) + ' therms = ' + _rptSavRate(rt.gas) + '/therm.');
     else if (rt.gas) parts.push('This library has no gas meter. Its gas rate is the mean gas rate of the libraries of this project that have a gas meter: ' + _rptSavRate(rt.gas) + '/therm.');
   }
   ex.rateText = parts.join(' ') || 'No utility rate is available for this library.';
@@ -418,8 +427,8 @@ function _rptSavExample(collected, sd, projId) {
     var useYear = mb.useKwh12.reduce(function (x, y) { return x + y; }, 0);
     if (useYear > 0) {
       ex.monthText =
-        RPT_SAV_MONTH_NAMES[m] + ': use of the month ' + _rptSavInt(mb.useKwh12[m]) + ' kWh / use of the year ' + _rptSavInt(useYear) + ' kWh = ' + _rptSavPct(mb.useKwh12[m] / useYear, 2) +
-        ' share. ' + _rptSavInt(mb.annualKwh) + ' kWh x ' + _rptSavPct(mb.useKwh12[m] / useYear, 2) + ' = ' + _rptSavInt(mb.kwh12[m]) + ' kWh saved in the month. The gas saving is split the same way with the gas use of the months.';
+        RPT_SAV_MONTH_NAMES[m] + ': use of the month ' + _rptSavInt(mb.useKwh12[m]) + ' kWh / use of the year ' + _rptSavInt(useYear) + ' kWh = ' + _rptSavPct(mb.useKwh12[m] / useYear, 3) +
+        ' share. ' + _rptSavInt(mb.annualKwh) + ' kWh x ' + _rptSavPct(mb.useKwh12[m] / useYear, 3) + ' = ' + _rptSavInt(mb.kwh12[m]) + ' kWh saved in the month. The gas saving is split the same way with the gas use of the months.';
     }
   }
   ex.paybackText = _rptSavPaybackText(best.opt.est, best.opt.name);
@@ -506,7 +515,7 @@ function _rptSavLibraryComponents(collected, projId) {
         rows: rowsHtml,
       },
     });
-    var ovHead = { widths: [110, 90, 104, 220, 160], heads: ['Library', 'End use', 'Base use', 'Share of each measure = saved / base', 'Left and saved'], right: [] };
+    var ovHead = { widths: [110, 90, 104, 220, 160], heads: ['Library', 'End use', 'Base use (Rules of Thumb split of the bills)', 'Share of each measure = saved / base', 'Left and saved'], right: [] };
     if (overlapRows.length) comps.push({ table: { lead: '', caption: _escHtml('Overlap of measures: ' + opt.name), open: _rptSavTableOpen(ovHead.widths, ovHead.heads, ovHead.right), rows: overlapRows } });
   });
   // Payback of each option.
