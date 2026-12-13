@@ -2508,6 +2508,11 @@ async function siteResetAllMeterTableSettings() {
    site-ui.js delegates to this array and should NOT maintain its own copy.
 */
 var RELEASE_NOTES = [
+  { v: 'v2026.12.13.433', date: '2026-12-13', title: 'Audit Report matches the sent final; Service Proposal by opportunity type with the full savings steps',
+    items: [ { type: 'fixed', text: 'Audit Report: the text now matches the report sent to the client on 2026-12-10 (opportunity type counts, Summary order by number, Corridor spelling, power meter and setpoint sentences).' },
+             { type: 'new', text: 'Service Proposal: the work is listed by Audit opportunity type (one table per type with a column for each option), with a Devices by kind table; the repeated scope and detail lists are gone.' },
+             { type: 'new', text: 'Service Proposal with Estimated Savings and Payback on: new pages show how the savings are estimated, every input and calculation step of each measure, the savings of each library with the overlap of measures, the payback, and how the months are split.' },
+             { type: 'fixed', text: 'Savings calculation texts are in plain words (no program names); the room CO2 note puts the savings of the rooms before the rooms that are not recommended.' } ] },
   { v: 'v2026.12.10.432', date: '2026-12-10', title: 'Audit Report: plain sentences and heater types',
     items: [ { type: 'fixed', text: 'Audit Report, System Descriptions: sentences say what the building automation system does with each point (commands, measures, shows, gives an alarm) instead of "has ... points"; heater sections are named by type (cabinet unit heater, unit heater, baseboard heater, radiant heater, perimeter heat), with "hot water" only where a valve or hot water supply point proves it; the lighting part is headed Lighting Controls.' } ] },
   { v: 'v2026.12.10.431', date: '2026-12-10', title: 'Audit Report: 24-hour units in the schedule column',
