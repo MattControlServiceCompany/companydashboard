@@ -22,11 +22,16 @@ ok(K('First Floor Perimeter Heat', {}) === 'Perimeter Heat', 'Perimeter name -> 
 ok(K('Book Drop Heaters', { 'Radiant Heater 1 Enable': 'Off' }) === 'Radiant Heater', 'no kind in the name: the point names give Radiant Heater');
 ok(K('Heater 9', { 'Status': 'Off' }) === null, 'no kind word anywhere -> no kind');
 const HW = vm.runInContext('_a36DetHeaterHotWater', ctx);
+const EL = () => vm.runInContext('_a36DetHeaterElectric', ctx);
 ok(HW({ 'Heating Valve Signal': '0.0', 'Heat Source Supply': '113.2' }, true) === true, 'heating valve + hot water plant -> hot water');
 ok(HW({ 'Perimeter Heat 1 Valve Command': '0' }, true) === true, 'perimeter valve command -> hot water');
 ok(HW({ 'Heating Valve Signal': '0.0' }, false) === false, 'no hot water plant in the library -> not hot water');
-ok(HW({ 'Supply Fan Enable': 'Off', 'Heat Source Status': 'Occupied', 'Heat Request': '0' }, true) === false, 'heat source request points only -> not proven');
+ok(HW({ 'Supply Fan Enable': 'Off', 'Heat Source Status': 'Occupied', 'Heat Request': '0' }, true) === true, 'heat source status in a library with a hot water plant -> hot water (Central CUH, Cedar Roe UH screens link to the hot water system)');
 ok(HW({ 'Unit Heater Enable': 'Off', 'Unit Heater Amperage': '0.0' }, true) === false, 'enable and amps only -> not proven');
+ok(EL()('EUH-1', { 'Unit Heater Enable': 'Off', 'Unit Heater Amperage': '0.0', 'Unit Heater 1 Status': 'Off' }) === true, 'Matt 2026-12-10: EUH name + heater current + no valve -> electric (Shawnee EUH-1 to EUH-3)');
+ok(EL()('EUH-4', { 'Heating Valve Signal': '0', 'Supply Fan Amperage': '0.1' }) === false, 'EUH name with a valve point -> not electric');
+ok(EL()('Electrical Room | UH-1', { 'Unit Heater 1 Amperage': '0.1' }) === false, 'a room name "Electrical" is not proof of electric');
+ok(EL()('Entry | UH-1', { 'Unit Heater 1 Amperage': '0.1' }) === false, 'UH name with amps only -> not proven');
 ok(/>Lighting Controls<\/div>/.test(src) && !/>Lighting<\/div>/.test(src), 'the lighting part is headed "Lighting Controls"');
 console.log(fails ? 'FAILURES: ' + fails : 'ALL PASS');
 process.exit(fails ? 1 : 0);

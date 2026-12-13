@@ -17075,7 +17075,7 @@ var ASHRAE36_SECTIONS = {
     { key: 'costEstimateItemized', label: '  Itemized Measures', group: 'Proposal', defaultOn: false, indent: true },
     // Estimated savings and payback (38a8f08f, Matt 2026-11-25): default ON. OFF removes every estimated savings and payback number and sentence from the
     // Service Proposal (one gate: _rptProposalShowSavings). Unlike Itemized it also acts without the parent box: the scope sections print savings too.
-    { key: 'costEstimateSavings', label: '  Estimated Savings and Payback', group: 'Proposal', defaultOn: true, indent: true },
+    { key: 'costEstimateSavings', label: '  Estimated Savings and Payback', group: 'Proposal', defaultOn: false, indent: true }, // Matt 2026-12-10: off by default; an option to include
     // Monthly Estimated Savings (e1dfbd12, Matt 2026-12-09): default ON, under the savings box (it prints only when Estimated Savings and Payback is on).
     { key: 'costEstimateMonthlySavings', label: '  Monthly Estimated Savings', group: 'Proposal', defaultOn: true, indent: true },
     // 'Expected Outcomes' toggle removed 2026-07-22 along with rptPageASHRAE36ProposalOutcomes —
@@ -18972,7 +18972,9 @@ function _a36AuditFindingInfo(d) {
     ctx.model.findings.forEach(function (f) {
       byLib[f.lib] = (byLib[f.lib] || 0) + 1;
     });
-    return { total: ctx.model.findings.length, units: _a36AuditAffectedUnitTotal(_a36AuditAffectedUnits(ctx.model.findings)), libs: Object.keys(byLib).length, byLib: byLib };
+    var typeSet = {};
+    ctx.model.findings.forEach(function (f) { typeSet[f.n] = true; });
+    return { total: ctx.model.findings.length, types: Object.keys(typeSet).length, units: _a36AuditAffectedUnitTotal(_a36AuditAffectedUnits(ctx.model.findings)), libs: Object.keys(byLib).length, byLib: byLib };
   } catch (e) {
     console.error('_a36AuditFindingInfo: findings model failed', e);
     return null;
@@ -18999,6 +19001,7 @@ function _a36FindingsCount(n) {
 // same lines as the Service Proposal; the optional room carbon dioxide scope is not in the Recommended total). '' when the proposal has no priced
 // scope, or when there is only one opportunity.
 function _a36RecommendedCoverText(d) {
+  return ''; // Matt 2026-12-10: "just get rid of this line" (the Service Proposal count sentence)
   var c;
   try {
     c = _rptA36OppCounts(d);
@@ -19008,7 +19011,7 @@ function _a36RecommendedCoverText(d) {
   if (!c || c.total < 2 || !(c.fullScope > 0)) return '';
   if (d._a36NameProposal === false) return ''; // the Audit Report option 'proposalMention' is off (Matt 2026-12-07)
   // Matt 2026-11-25 6e4b6e04: name the Service Proposal that follows the audit (the audit itself has no option).
-  return ' The Service Proposal that follows this audit recommends work on ' + rptCount(c.recommended) + ' of them.';
+  return ' The Service Proposal that follows this audit recommends work on ' + rptCount(c.recommended) + ' of the ' + rptCount(c.total) + '.';
 }
 
 // The equipment units that at least one opportunity names (a unit with two opportunities counts once; an opportunity of the whole building names no
@@ -19036,7 +19039,9 @@ function _a36AuditAffectedUnitTotal(hit, cat) {
 }
 
 // "54 opportunities on 279 equipment units": the opportunities and the units they affect, from the info of _a36AuditFindingInfo.
+// Matt 2026-12-10: the opportunities are numbered by type, so the count leads with the types: "14 opportunities, found 68 times across the libraries, on 330 units".
 function _a36FindingsOnUnits(info) {
+  if (info.types && info.types !== info.total) return rptCount(info.types) + (info.types === 1 ? ' opportunity type' : ' opportunity types') + ', found ' + rptCount(info.total) + ' times across the libraries, on ' + rptCount(info.units) + ' unit' + (info.units === 1 ? '' : 's');
   return _a36FindingsCount(info.total) + ' on ' + rptCount(info.units) + ' unit' + (info.units === 1 ? '' : 's');
 }
 
@@ -19291,7 +19296,7 @@ function _a36ExecSetpointScheduleSentences(d) {
   if (offlineCount) notCounted.push(_a36DetCountWord(offlineCount) + ' terminal unit' + (offlineCount === 1 ? ' has' : 's have') + ' no setpoint values in the point list' + (offlineCount === 1 ? '' : 's'));
   if (ownLimitCount) notCounted.push(_a36DetCountWord(ownLimitCount) + ' mechanical, electrical or network room' + (ownLimitCount === 1 ? ' has' : 's have') + ' limits of ' + (ownLimitCount === 1 ? 'its' : 'their') + ' own');
   if (otherUnitCount) notCounted.push(_a36DetCountWord(otherUnitCount) + ' other unit' + (otherUnitCount === 1 ? '' : 's') + ' that report' + (otherUnitCount === 1 ? 's' : '') + ' setpoints ' + (otherUnitCount === 1 ? 'is no zone terminal unit' : 'are no zone terminal units'));
-  var offlineNote = notCounted.length ? ' (not counted: ' + notCounted.join('; ') + ')' : '';
+  var offlineNote = ''; // Matt 2026-12-10: the report never tells the reader that units were left out; Appendix A lists every unit with setpoints
   if (sp.length)
     out.setpoints =
       // Matt 2026-11-18 ("What standard???"; context before the new information): the recommended setpoints first, then where and how many differ.
@@ -19469,7 +19474,7 @@ function rptPageASHRAE36Cover(n, d, perBuildingIncluded, detailed) {
     statCard(rptCount(p.totalBuildings), 'Buildings Assessed') +
     statCard(rptCount(_a36AuditUnitsTotal(p)), 'Units Audited') +
     (pts ? statCard(rptCount(pts), 'BAS Points Reviewed') : '') +
-    statCard(info ? rptCount(info.total) : '0', 'Opportunities Found') +
+    statCard(info ? rptCount(info.types || info.total) : '0', 'Opportunity Types Found') +
     '</tr></table>' +
     '</div>';
 
@@ -21430,6 +21435,7 @@ function _a36SetpointBuildingRows(d) {
   // Item 16 (2026-11-14): zones left out for having no setpoint reading, per library (the offline test is emIsUnitOffline, the one rule).
   var _leftOut = {};
   var _otherUnits = {};
+  var _ownRowUnits = {}; // Matt 2026-12-10: every unit with setpoints is in the table: the non-zone units and the own-limit rooms get rows of their current setpoints
   var _extraUnits = {}; // the units of _otherUnits that are in no equipResults list (monitoring programs): a library with single-zone rows names only these in its note
   var _zoneTotals = {};
   var _zoneRowsById = typeof _a36DetRowsById === 'function' && d.project ? _a36DetRowsById(d.project.id) : {};
@@ -21447,6 +21453,7 @@ function _a36SetpointBuildingRows(d) {
         var _extraUnit = { name: _a36DetEquipName(_extraRow.equipName || 'Unknown', b.name), count: 1 };
         (_otherUnits[b.name] = _otherUnits[b.name] || []).push(_extraUnit);
         (_extraUnits[b.name] = _extraUnits[b.name] || []).push(_extraUnit);
+        (_ownRowUnits[b.name] = _ownRowUnits[b.name] || []).push({ id: rowId, name: _extraRow.equipName, category: _extraRow.category || '' });
       }
     });
     (b.equipResults || []).forEach(function (eq) {
@@ -21454,7 +21461,10 @@ function _a36SetpointBuildingRows(d) {
         // A unit that is no zone terminal but reports setpoints (emComputeSetpointCompliance, the one reader, anyCategory) is left out of the zone count: the row says so (A10).
         var _otherRow = _zoneRowsById[eq.id];
         var _otherSp = _otherRow && typeof emComputeSetpointCompliance === 'function' ? emComputeSetpointCompliance(_otherRow, {}, {}, { anyCategory: true }) : null;
-        if (_otherSp && _otherSp.hasAnyData) (_otherUnits[b.name] = _otherUnits[b.name] || []).push({ name: _a36DetEquipName(eq.name || 'Unknown', b.name), count: eq.unitCount || 1 });
+        if (_otherSp && _otherSp.hasAnyData) {
+          (_otherUnits[b.name] = _otherUnits[b.name] || []).push({ name: _a36DetEquipName(eq.name || 'Unknown', b.name), count: eq.unitCount || 1 });
+          (_ownRowUnits[b.name] = _ownRowUnits[b.name] || []).push({ id: eq.id, name: eq.name, category: eq.category, existingSchedule: eq.existingSchedule, existingScheduleImportedAt: eq.existingScheduleImportedAt });
+        }
         return;
       }
       var sp = eq.spCompliance;
@@ -21500,6 +21510,7 @@ function _a36SetpointBuildingRows(d) {
         bldgOrder.push(b.name);
         bldgMap[b.name] = { name: b.name, zones: [] };
       }
+      if (_spd.judged === false) (_ownRowUnits[b.name] = _ownRowUnits[b.name] || []).push({ id: eq.id, name: eq.name, category: eq.category, existingSchedule: eq.existingSchedule, existingScheduleImportedAt: eq.existingScheduleImportedAt, room: true });
       bldgMap[b.name].zones.push({
         displayStatus: displayStatus,
         judged: _spd.judged,
@@ -21532,12 +21543,10 @@ function _a36SetpointBuildingRows(d) {
   d.buildings.forEach(function (b) {
     var units = b.equipResults || [];
     if (typeof emComputeSetpointCompliance !== 'function' || !units.length) return;
-    if (
-      units.some(function (eq) {
-        return ZONE_CATS[eq.category];
-      })
-    )
-      return;
+    var unitRows = units.some(function (eq) {
+      return ZONE_CATS[eq.category];
+    });
+    if (unitRows) return; // Matt 2026-12-10: no per-unit rows in Appendix A
     var groups = [];
     var byTuple = {};
     units.forEach(function (eq) {
@@ -21545,6 +21554,7 @@ function _a36SetpointBuildingRows(d) {
       if (!row) return;
       var sp = emComputeSetpointCompliance(row, {}, {}, { anyCategory: true });
       if (!sp || !sp.hasAnyData) return;
+      if (unitRows && !sp.results.some(function (x) { return /^(occHeat|occCool|unoccHeat|unoccCool)$/.test(x.checkKey) && isFinite(parseFloat(x.actualValue)); })) return;
       function entry(checkKey) {
         return sp.results.find(function (r) {
           return r.checkKey === checkKey;
@@ -21552,8 +21562,13 @@ function _a36SetpointBuildingRows(d) {
       }
       // A heater has no cooling setpoint and no deadband: its row shows heating only (E2).
       var _heatOnly = eq.category === 'heater';
+      // Matt 2026-12-10: a single-zone unit is checked against the same standard as a zone (emSetpointsDifferFromStandard, the recommended setpoints of the unit)
+      var _rec = eq.recommended || {};
+      var _szDiff = typeof emSetpointsDifferFromStandard === 'function'
+        ? emSetpointsDifferFromStandard({ hasAnyData: true, results: sp.results }, { occHeat: _rec.occHeat, occCool: _heatOnly ? null : _rec.occCool, unoccHeat: _rec.unoccHeat, unoccCool: _heatOnly ? null : _rec.unoccCool })
+        : { any: false };
       var zone = {
-        displayStatus: 'MATCHES',
+        displayStatus: _szDiff.any ? 'NEEDS_REVIEW' : 'MATCHES',
         heatOnly: _heatOnly,
         occHeat: entry('occHeat'),
         occCool: _heatOnly ? null : entry('occCool'),
@@ -21572,15 +21587,19 @@ function _a36SetpointBuildingRows(d) {
         })
         .join('|');
       if (!byTuple[tuple]) {
-        byTuple[tuple] = { name: b.name, zones: [], singleZone: true };
+        byTuple[tuple] = { name: b.name, zones: [], singleZone: true, unitRows: unitRows };
         groups.push(byTuple[tuple]);
       }
       byTuple[tuple].zones.push(zone);
     });
     groups.forEach(function (g, gi) {
       var key = b.name + '\u0001single' + gi;
-      g.multi = groups.length > 1;
-      bldgOrder.push(key);
+      g.multi = groups.length > 1 || g.unitRows;
+      // the unit rows of a library follow its zone row
+      var at = -1;
+      bldgOrder.forEach(function (k, i) { if (k === b.name || k.indexOf(b.name + '') === 0) at = i; });
+      if (g.unitRows && at > -1) bldgOrder.splice(at + 1, 0, key);
+      else bldgOrder.push(key);
       bldgMap[key] = g;
     });
   });
@@ -21712,12 +21731,15 @@ function _a36SetpointBuildingRows(d) {
       // single-zone units: no ASHRAE 36 zone default, no zone to reprogram
       bStatus = 'SINGLE_ZONE';
       heatDefault = coolDefault = unoccHeatDefault = unoccCoolDefault = null;
+      bldg.szDiffer = zones.filter(function (z) { return z.displayStatus === 'NEEDS_REVIEW'; }).length;
       deviatorCount = 0;
     }
 
     return {
       name: bldg.name,
       singleZone: !!bldg.singleZone,
+      unitRows: !!bldg.unitRows,
+      szDiffer: bldg.szDiffer || 0,
       heatOnly: zones.length > 0 && zones.every(function (z) { return z.heatOnly; }),
       // the unit tags only ("AHU-A and AHU-B"), the room in brackets is left out
       unitNote:
@@ -21725,7 +21747,7 @@ function _a36SetpointBuildingRows(d) {
           ? _a36DetJoin(
               bldg.zones
                 .map(function (z) {
-                  return _a36DetEquipName(z.unitName).replace(/\s*\([^)]*\)$/, '');
+                  return bldg.unitRows ? _a36DetEquipName(z.unitName, bldg.name) : _a36DetEquipName(z.unitName).replace(/\s*\([^)]*\)$/, '');
                 })
                 .sort(function (a, c) {
                   return a.localeCompare(c, undefined, { numeric: true });
@@ -21753,6 +21775,14 @@ function _a36SetpointBuildingRows(d) {
       deviatorUnits: bldg.singleZone
         ? []
         : zones.filter(function (z) { return z.displayStatus === 'NEEDS_REVIEW'; }).map(function (z) { return { name: z.unitName, category: z.category }; }),
+      // the judged zones and the differing zones of each equipment type (Matt 2026-12-10: the setpoint opportunity sits on the row of each type)
+      zonesByCat: bldg.singleZone ? {} : zones.filter(function (z) { return z.judged !== false; }).reduce(function (acc, z) {
+        var c = z.category || '';
+        acc[c] = acc[c] || { judged: 0, dev: 0 };
+        acc[c].judged++;
+        if (z.displayStatus === 'NEEDS_REVIEW') acc[c].dev++;
+        return acc;
+      }, {}),
       otherUnits: bldg.singleZone ? [] : _otherUnits[bldg.name] || [], // units with setpoints that are no zone terminal: left out of the count and the averages (A10)
       totalZones: bldg.singleZone ? zones.length : zones.filter(function (z) { return z.judged !== false; }).length, // the zones judged against the recommended setpoints
       roomsNotJudged: bldg.singleZone ? 0 : zones.filter(function (z) { return z.judged === false; }).length, // mechanical, electrical and networking rooms (limits of their own)
@@ -21776,10 +21806,18 @@ function _a36SetpointBuildingRows(d) {
 
   // Sort: Needs-Review first, then Not-Scheduled, then Matches; alpha within group.
   var STATUS_ORDER_B = { NEEDS_REVIEW: 0, MATCHES: 1, SINGLE_ZONE: 2 };
+  // a unit row with no setpoint value to print is no row (an AHU whose setpoints are not zone setpoints)
+  buildingRows = buildingRows.filter(function (r) {
+    return !r.unitRows || [r.avgHeat, r.avgCool, r.avgUnoccHeat, r.avgUnoccCool].some(function (v) { return typeof v === "number" && isFinite(v); });
+  });
+  var _libRank = {};
+  buildingRows.forEach(function (r) { if (!r.unitRows) _libRank[r.name] = STATUS_ORDER_B[r.bStatus] !== undefined ? STATUS_ORDER_B[r.bStatus] : 99; });
+  var _rankOf = function (r) { return r.unitRows && _libRank[r.name] !== undefined ? _libRank[r.name] : STATUS_ORDER_B[r.bStatus] !== undefined ? STATUS_ORDER_B[r.bStatus] : 99; };
   buildingRows.sort(function (a, b2) {
-    var ao = STATUS_ORDER_B[a.bStatus] !== undefined ? STATUS_ORDER_B[a.bStatus] : 99;
-    var bo = STATUS_ORDER_B[b2.bStatus] !== undefined ? STATUS_ORDER_B[b2.bStatus] : 99;
+    var ao = _rankOf(a);
+    var bo = _rankOf(b2);
     if (ao !== bo) return ao - bo;
+    if (a.name === b2.name && !!a.unitRows !== !!b2.unitRows) return a.unitRows ? 1 : -1;
     // R5 (2026-08-03): alpha within group on the CLIENT-VISIBLE name, matching the readiness
     // table, so no building files under an internal identifier's first letter.
     return rptBuildingNameSort(a.name, b2.name);
@@ -21919,19 +21957,25 @@ function rptPageASHRAE36SetpointReview(n, d, detailedTitle) {
   // tells the reader what to do about it instead of flagging it as a problem.
   // The status of a building in one line: how many zones to reprogram to the recommended setpoints, or that all of them match.
   function _statusLine(row) {
-    if (row.singleZone) return '<span style="font-weight:700;color:var(--rpt-page-text)">' + (_detailedReview ? 'Single-zone unit' : 'Single-zone unit: current setpoints shown, no zone review') + '</span>';
+    if (row.unitRows) return '<span style="font-weight:700;color:var(--rpt-page-text)">Current setpoints</span>';
+    if (row.singleZone) {
+      var _szN = row.totalZones;
+      var _szUnits = _szN + (_szN === 1 ? ' unit' : ' units');
+      return row.szDiffer
+        ? '<span style="font-weight:700;color:var(--rpt-orange)">' + (_szN === 1 ? 'The unit differs' : row.szDiffer + ' of ' + _szUnits + ' differ') + ' from the standard setpoints</span>'
+        : '<span style="font-weight:700;color:var(--rpt-green)">' + (_szN === 1 ? 'The unit matches' : 'All ' + _szUnits + ' match') + ' the standard setpoints</span>';
+    }
+    if (false) return '<span style="font-weight:700;color:var(--rpt-page-text)">' + (_detailedReview ? 'Single-zone unit' : 'Single-zone unit: current setpoints shown, no zone review') + '</span>';
     var zones = row.totalZones + (row.totalZones !== 1 ? ' zones' : ' zone');
     if (row.bStatus === 'NEEDS_REVIEW') {
-      return '<span style="font-weight:700;color:var(--rpt-orange)">' + row.deviatorCount + ' of ' + zones + ' differ from the standard setpoints</span>' +
-        '<div style="margin-top:3px;font-weight:400;color:var(--rpt-page-text)">' + _escHtml(_a36SetpointKindsText(row) + _a36SetpointRoomsOutText(row)) + '</div>';
+      // Matt 2026-12-10: the Status cell is one line; the occupied/unoccupied split and the units left out are in the setpoint opportunity of the library chapter.
+      return '<span style="font-weight:700;color:var(--rpt-orange)">' + row.deviatorCount + ' of ' + zones + ' differ from the standard setpoints</span>';
     }
     // No zone was judged (every room is a mechanical, electrical or network room): "All 0 zones match" would be false.
     if (!row.totalZones) {
-      return '<span style="font-weight:700;color:var(--rpt-page-text)">No zones were judged against the standard defaults</span>' +
-        (_a36SetpointRoomsOutText(row) ? '<div style="margin-top:3px;font-weight:400;color:var(--rpt-page-text)">' + _escHtml(_a36SetpointRoomsOutText(row).trim()) + '</div>' : '');
+      return '<span style="font-weight:700;color:var(--rpt-page-text)">Current setpoints</span>';
     }
-    return '<span style="font-weight:700;color:var(--rpt-green)">' + (row.totalZones === 1 ? 'The zone matches' : 'All ' + zones + ' match') + ' the standard defaults</span>' +
-      (_a36SetpointRoomsOutText(row) ? '<div style="margin-top:3px;font-weight:400;color:var(--rpt-page-text)">' + _escHtml(_a36SetpointRoomsOutText(row).trim()) + '</div>' : '');
+    return '<span style="font-weight:700;color:var(--rpt-green)">' + (row.totalZones === 1 ? 'The zone matches' : 'All ' + zones + ' match') + ' the standard defaults</span>';
   }
 
   // Recommended setpoints and schedule (item 5aj, company standard: equipment-matrix.js EM_SP_DEFAULTS / _emComputeProposedSchedule). They
@@ -21988,13 +22032,16 @@ function rptPageASHRAE36SetpointReview(n, d, detailedTitle) {
   // Saturday and Sunday are unoccupied for every building (the source file has no weekend times), so the Detailed review states it once in
   // the box above the table and not in every row.
   var _eschWeekend = _detailedReview ? '' : '<br>Sat &amp; Sun: no times in the schedule data';
+  // The libraries whose around-the-clock units run every day of the week, from the owner's own knowledge of the building (the schedule import
+  // holds one weekday): Matt 2026-12-10 "Merriam Plaza is 100% 24/7". Their 24-hour schedule prints as 24/7.
+  var A36_ALL_WEEK_LIBRARIES = { 'Merriam Plaza Library': true };
   function _eschCellFor(row) {
-    if (!row.eschImported) return 'Not part of this review';
+    if (!row.eschImported) return '—'; // Matt 2026-12-10: never "not part of this review"
     if (row.eschHasTimes)
       return (
         // The imported schedule file holds the occupied times of ONE day and no weekdays (emZoneScheduleDisplay), so the cell names no days. 2026-12-03.
         (_detailedReview && Math.round(row.avgEschStart) === 0 && Math.round(row.avgEschStop) === 0
-          ? '24 hours'
+          ? (A36_ALL_WEEK_LIBRARIES[_a36DisplayName(row)] ? '24/7' : '24 hours')
           : _fmtClockMins(row.avgEschStart) + '–' + _fmtClockMins(row.avgEschStop)) +
         (row.eschAllDayUnits && row.eschAllDayUnits.length ? '<br>' + _a36DetJoin(row.eschAllDayUnits) + ': 24 hours' : '') +
         _eschWeekend
@@ -22011,7 +22058,7 @@ function rptPageASHRAE36SetpointReview(n, d, detailedTitle) {
   }
   // The schedule data is one day from the WebCTRL export, with the import date as stored (Matt 2026-12-03): no weekday names.
   var _eschImportDates = buildingRows.map(function (r) { return r.eschImportedAt; }).filter(Boolean).sort();
-  var _eschSourceNote = 'one day, WebCTRL export' + (_eschImportDates.length ? ' imported ' + _eschImportDates[_eschImportDates.length - 1] : '');
+  var _eschSourceNote = 'Mon&ndash;Fri'; // Matt 2026-12-10: the header says Mon-Fri, as in the sent report; no source or import note
   var _spColDefs = [
     { w: 13, th: 'Building', td: tdBase, cell: function (r) { return '<span style="font-weight:600;color:var(--rpt-page-text)">' + _escHtml(_a36DisplayName(r)) + '</span>' + (r.unitNote ? '<div style="margin-top:3px;color:var(--rpt-page-text)">' + _escHtml(r.unitNote) + '</div>' : ''); } },
     { w: _detailedReview ? 15 : 17, th: 'Occupied' + thSub + 'Existing average</span>', td: tdCenter, cell: function (r) { return _pairText(r.avgHeat, r.avgCool, _fmtAvg, r.heatOnly); } },
@@ -22019,7 +22066,7 @@ function rptPageASHRAE36SetpointReview(n, d, detailedTitle) {
     { w: 17, th: (_detailedReview ? 'Default<br>Setpoints' : 'ASHRAE 36<br>Default'), td: tdCenter, zoneOnly: true, cell: function (r) { return r.singleZone ? '—' : _refCellFor(r); }, uniformNote: function (h) { var p = h.split('<br>'); return '<strong>' + (_detailedReview ? 'Default setpoints' : 'ASHRAE 36 default') + ':</strong> ' + p[0].replace(/^Occupied/, 'occupied') + '; ' + p[1].replace(/^Unoccupied/, 'unoccupied'); } },
     { w: _detailedReview ? 12 : 10, th: 'Deadband' + thSub + 'Existing average</span>', td: tdCenter, cell: function (r) { return r.heatOnly ? (_detailedReview ? 'No cooling' : '—') : _fmtDeadband(r); } },
     { w: _detailedReview ? 17 : 14, th: 'Existing<br>Schedule' + thSub + (_detailedReview ? _eschSourceNote : 'as imported, Sat &amp; Sun') + '</span>', td: tdCenter, cell: _eschCellFor, uniformNote: function (h) { return h === 'Not part of this review' ? '' : '<strong>Existing schedule for every building:</strong> ' + h.replace(/<br>/g, '; '); }, dropIf: function (h) { return h === 'Not part of this review'; } },
-    { w: _detailedReview ? 26 : 25, th: 'Status', td: tdBase, keep: true, cell: function (r) { return _statusLine(r) + _recDifferenceFor(r); } },
+    { w: _detailedReview ? 26 : 25, th: 'Status', td: tdBase, keep: true, cell: function (r) { return _statusLine(r); } } // Matt 2026-12-10: the status only,
   ];
   // The recommendation shared by most buildings: printed once in the box above the table.
   var _zoneRows = buildingRows.filter(function (r) {
@@ -22076,7 +22123,7 @@ function rptPageASHRAE36SetpointReview(n, d, detailedTitle) {
   var _singleNames = {};
   buildingRows.forEach(function (r) {
     _shownNames[r.name] = true;
-    if (r.singleZone) _singleNames[r.name] = true;
+    if (r.singleZone && !r.unitRows) _singleNames[r.name] = true;
   });
   var _shownCount = Object.keys(_shownNames).length;
   var _singleCount = Object.keys(_singleNames).length;
@@ -22094,12 +22141,16 @@ function rptPageASHRAE36SetpointReview(n, d, detailedTitle) {
     var _zonesJudged = 0;
     var _zonesDiffer = 0;
     var _singleUnits = 0;
+    var _singleDiffer = 0;
     buildingRows.forEach(function (r) {
-      if (r.singleZone) _singleUnits += r.totalZones;
+      if (r.unitRows) return;
+      if (r.singleZone) { _singleUnits += r.totalZones; _singleDiffer += r.szDiffer || 0; }
       else { _zonesJudged += r.totalZones; _zonesDiffer += r.deviatorCount; }
     });
     var _zoneSentence = !_zonesJudged ? '' : _zonesJudged > 1 && _zonesDiffer === _zonesJudged ? 'All ' + _cw(_zonesJudged) + ' zones have setpoints that differ from the standard.' : _zonesJudged === 1 ? 'The zone has ' + (_zonesDiffer ? '' : 'no ') + 'setpoints that differ from the standard.' : 'Of the ' + _cw(_zonesJudged) + ' zones, ' + (_zonesDiffer === 0 ? 'none have' : _zonesDiffer === 1 ? 'one has' : _cw(_zonesDiffer) + ' have') + ' setpoints that differ from the standard.';
-    var _singleSentence = !_singleUnits ? '' : 'The current setpoints of ' + _cw(_singleUnits) + ' single-zone ' + (_singleUnits === 1 ? 'unit is' : 'units are') + ' listed.';
+    var _singleSentence = !_singleUnits ? '' : _singleDiffer === _singleUnits
+      ? (_singleUnits === 1 ? 'The single-zone unit has setpoints' : 'All ' + _cw(_singleUnits) + ' single-zone units have setpoints') + ' that differ from the standard.'
+      : _cw(_singleDiffer).replace(/^./, function (c) { return c.toUpperCase(); }) + ' of ' + _cw(_singleUnits) + ' single-zone units ' + (_singleDiffer === 1 ? 'has' : 'have') + ' setpoints that differ from the standard.';
     summaryParts = [(_zoneSentence + ' ' + _singleSentence).trim().replace(/\.$/, '')];
   }
   var totalsCallout =
@@ -22108,8 +22159,8 @@ function rptPageASHRAE36SetpointReview(n, d, detailedTitle) {
     '</div>';
 
   // ── CO2 note ──────────────────────────────────────────────────────────────
-  var co2Note = '';
-  if (!anyCO2InExport) {
+  var co2Note = ''; // Matt 2026-12-10: no "CO2 setpoints are not part of this review" note; the CO2 setpoint review is backlog work
+  if (false) {
     co2Note =
       // 2026-07-12 fix (items a0c2152/c121b992): border-top removed — .rpt-a36-callout is
       // documented as "NO background. NO border-left. NO border. Just spacing." (see its CSS
@@ -22256,6 +22307,7 @@ function rptPageASHRAE36SetpointReview(n, d, detailedTitle) {
       'px;font-weight:600;margin-bottom:8px;padding-bottom:6px;border-bottom:1px solid">Setpoint Programming Review (2 of 3)</div>',
   );
   var _contHdrH = detailedTitle ? detailedTitle.h : _contHdrM !== null ? _contHdrM : SETPOINT_CONT_HDR_H;
+  exclusionNote = ''; // Matt 2026-12-10: no notes about what the review covers; the rows say it
   var _tailM = _rptMeasureHtmlH(co2Note + exclusionNote);
   var _tailH = _tailM !== null ? _tailM : (co2Note ? 110 : 0) + (exclusionNote ? 110 : 0);
   var _spBudgetFirst = _rptContentBudget('flush') - _firstChromeH - _theadH - (_theadM ? SETPOINT_MEASURED_SAFETY_H : SETPOINT_SAFETY_H);
@@ -26722,7 +26774,7 @@ function _a36DetDcvNote(g, units, affected) {
     });
     var exShown = exRooms.slice(0, 6);
     var exList = exShown.length < 2 ? exShown.join('') : exShown.slice(0, -1).join(', ') + ' or ' + exShown[exShown.length - 1];
-    why.push((ex === 1 ? 'one is named ' : _a36DetCountWord(ex) + (exRooms.length > exShown.length ? ' have names such as ' : ' are named ')) + exList + ', which the audit leaves out'); // the reason is the audit's own rule (a program name of a room type that needs no CO2 sensor), never a claim about the room
+    why.push((ex === 1 ? 'one is named ' : _a36DetCountWord(ex) + (exRooms.length > exShown.length ? ' have names such as ' : ' are named ')) + exList + ', where occupancy-based ventilation does not apply'); // the reason is the audit's own rule (a program name of a room type that needs no CO2 sensor), never a claim about the room
   }
   if (na) why.push(verb(na, 'is', 'are') + ' left out because occupancy-based ventilation does not apply to ' + (na === 1 ? 'it' : 'them'));
   if (mon) why.push(verb(mon, 'has', 'have') + ' no zone heating or cooling setpoint in the building automation system');
@@ -26787,7 +26839,8 @@ function _a36DetGroups(b, rowsById) {
       var hpts = row ? row.pointsRaw || row.points : null;
       heaterKind = _a36DetHeaterKind(eq.name, hpts);
       hotWater = _a36DetHeaterHotWater(hpts, libHasHwp);
-      if (heaterKind) label = (hotWater ? 'Hot Water ' : '') + heaterKind.title;
+      var electric = !hotWater && _a36DetHeaterElectric(eq.name, hpts);
+      if (heaterKind) label = (hotWater ? 'Hot Water ' : electric ? 'Electric ' : '') + heaterKind.title;
     }
     if ((eq.category === 'ahu' || eq.category === 'rtu') && row && row.subtype && typeof emFormatEquipTypeLabel === 'function') {
       label = emFormatEquipTypeLabel(Object.assign({}, row, { category: eq.category }));
@@ -26803,7 +26856,7 @@ function _a36DetGroups(b, rowsById) {
     }
     if (!byLabel[label]) {
       // singleZone: the group label names the unit type (single-zone, variable air volume, ...), so every unit of a group has the same answer.
-      byLabel[label] = { label: label, category: cat, units: [], names: [], shown: [], singleZone: _a36DetIsSingleZoneUnit(eq, row), heaterKind: heaterKind, hotWater: hotWater };
+      byLabel[label] = { label: label, category: cat, units: [], names: [], shown: [], singleZone: _a36DetIsSingleZoneUnit(eq, row), heaterKind: heaterKind, hotWater: hotWater, electric: /^Electric /.test(label) };
       groups.push(byLabel[label]);
     }
     byLabel[label].units.push(eq); // one program = one unit (Matt 2026-12-09)
@@ -28943,6 +28996,19 @@ function _a36DetModel(d, rowsById, picMap, loaded) {
       lib.findings.push(f);
       all.push(f);
       f.n = all.length;
+      return f;
+    };
+    // Matt 2026-12-10: setpoints and schedules are facts of the units, so the building page lists them on the row of each equipment type:
+    // one sentence per type, "3 of the 12 variable air volume terminal units have ...".
+    var perCat = function (byCat, verbOne, verbMany, rest) {
+      var out = {};
+      Object.keys(byCat).forEach(function (c) {
+        var v = byCat[c];
+        if (!c || !v.dev) return;
+        var noun = c === 'heater' ? 'unit' : String((A36_CAT_COUNT_LABELS[c] || [c])[0]).toLowerCase(); // the heater row carries the heater types; its sentence says unit
+        out[c] = _a36DetUpperFirst(_a36DetFraction(v.dev, v.judged, noun, '')) + ' ' + (v.dev === 1 && v.judged === 1 ? verbOne : v.dev === 1 && v.dev < v.judged ? verbOne : verbMany) + ' ' + rest + '.';
+      });
+      return out;
     };
     if (spRow) {
       var spFrac = _a36DetFraction(spRow.deviatorCount, spRow.totalZones, 'zone', '');
@@ -28953,11 +29019,11 @@ function _a36DetModel(d, rowsById, picMap, loaded) {
         spRow.deviatorCount,
         spRow.totalZones,
         'zone',
-        _a36DetUpperFirst(spFrac) + (spRow.deviatorCount >= spRow.totalZones ? (spRow.totalZones === 1 ? ' has' : ' have') : spRow.deviatorCount === 1 ? ' has' : ' have') + ' setpoints that differ from the standard setpoints' + _a36SetpointLeftOutText(spLeftOut[b.name]) + '. ' + _a36SetpointKindsText(spRow) + _a36SetpointRoomsOutText(spRow),
+        _a36DetUpperFirst(spFrac) + (spRow.deviatorCount >= spRow.totalZones ? (spRow.totalZones === 1 ? ' has' : ' have') : spRow.deviatorCount === 1 ? ' has' : ' have') + ' setpoints that differ from the standard setpoints. ' + _a36SetpointKindsText(spRow),
         'Zone setpoints differ from the standard setpoints on ' + spFrac + '.',
         spRow.deviatorUnits,
         'Setpoints',
-      );
+      ).byCategory = perCat(spRow.zonesByCat || {}, 'has', 'have', 'setpoints that differ from the standard setpoints');
     }
     var schedAll = 0;
     var schedNone = 0;
@@ -29152,9 +29218,43 @@ function _a36DetModel(d, rowsById, picMap, loaded) {
     });
     libs.push(lib);
   });
+  // Matt 2026-12-10: the opportunities are numbered by type: one number per type of opportunity (CO2 sensor, duct static pressure reset,
+  // zone setpoints...) used for that type in every library of the report, in the order the types first appear.
+  var typeNo = {};
+  var nextNo = 0;
+  all.forEach(function (f) {
+    var t = _a36OpportunityType(f);
+    if (!typeNo[t]) typeNo[t] = ++nextNo;
+    f.n = typeNo[t];
+    f.typeKey = t;
+  });
+  libs.forEach(function (l) {
+    l.findings.sort(function (x, y) { return x.n - y.n; });
+  });
   return { libs: libs, findings: all };
 }
 
+// The type of an opportunity, for its number (Matt 2026-12-10): the kind and the key of the missing point or sequence, or of the building item.
+// A deficiency reported by the BAS is its own type per issue text.
+function _a36OpportunityType(f) {
+  if (f.effect === 'Reported deficiency') return 'deficiency|' + String(f.issueShort || f.observed || '').replace(/^[^:]*: /, '').toLowerCase();
+  var h = _a36FirstSentence(f.headline || '').toLowerCase();
+  if (/co\S? sensor/.test(h)) return 'co2 sensor';
+  if (/manual override/.test(h)) return 'manual override';
+  if (/, but it is disabled/.test(h)) return 'disabled sequence';
+  if (/photocell/.test(h)) return 'photocell';
+  if (/power meter/.test(h)) return 'power meter';
+  // a missing point or sequence: typed by the sequence it serves ("... for duct static pressure reset"), else by what is missing, up to the first comma
+  var miss = /\b(?:lacks?|has no|have no)\b (.*)$/.exec(h);
+  if (miss) {
+    var forPart = / for ([a-z][a-z \-]+?)(?:[.:,;]|$)/.exec(miss[1]);
+    return forPart ? 'for ' + forPart[1].trim() : 'no ' + miss[1].replace(/\.$/, '').split(',')[0].replace(/[0-9.]+/g, '#').trim();
+  }
+  // the predicate of the sentence, without its subject, numbers and singular/plural verb form
+  var m = /\b(lacks?|has no|have no|has setpoints|have setpoints|runs?|has a|have a|is|are)\b([\s\S]*)$/.exec(h);
+  var pred = m ? m[1].replace(/^lacks$/, 'lack').replace(/^has /, 'have ').replace(/^runs$/, 'run').replace(/^is$/, 'are') + m[2] : h;
+  return pred.replace(/[0-9.,]+/g, '#').replace(/\s+/g, ' ').trim();
+}
 // One object per report render: Equipment Matrix rows, picture list, loaded pictures, the findings model, running figure number.
 function _a36DetContext(d) {
   var rowsById = _a36DetRowsById(d.project.id);
@@ -30134,6 +30234,20 @@ function _a36DetDisabledSequences(b, groups, projId) {
     dcvNote: '',
   };
   f.headline = observed;
+  // Matt 2026-12-10 (No. 53): a disabled sequence of a plant program is a plant item, never Building-wide: one sentence per equipment type, for
+  // the row of that type on the building page.
+  f.byCategory = {};
+  affectedCategories.forEach(function (cat) {
+    if (f.byCategory[cat]) return;
+    var parts = [];
+    by.forEach(function (e) {
+      var names = hits.filter(function (h) { return h.category === cat && h.def === e.def; }).map(function (h) { return _a36DetEquipName(h.name, libName); });
+      names = names.filter(function (n, i) { return names.indexOf(n) === i; });
+      if (!names.length) return;
+      parts.push(names.length === 1 ? 'the program of ' + names[0] + ' has ' + e.def.phrase + ', but it is disabled' : 'the programs of ' + _a36DetJoin(names) + ' each have ' + e.def.phrase + ', but it is disabled');
+    });
+    f.byCategory[cat] = parts.map(function (t, i) { return i ? t : _a36DetUpperFirst(t); }).join('; ') + '.';
+  });
   // The opportunity sits on the building-page row of its equipment type (a plant row must not say "No opportunities" next to it).
   f.category = affectedCategories.every(function (c) { return c === affectedCategories[0]; }) ? affectedCategories[0] : null;
   return f;
@@ -31147,8 +31261,16 @@ function _a36DetHeaterKind(name, pts) {
 function _a36DetHeaterHotWater(pts, libHasHwp) {
   if (!libHasHwp) return false;
   return _a36DetPointNames(pts).some(function (name) {
-    return /\bvalve\b|heat source supply/i.test(name);
+    return /\bvalve\b|heat source supply|heat source (?:status|mode)/i.test(name); // heat source status = the heater reads the hot water plant (screens: Central 111844, Cedar Roe 143925)
   });
+}
+// "Electric" (Matt 2026-12-10, Shawnee EUH-1 to EUH-3 "100% electric"): the unit is named EUH or electric, and its points show no valve and no
+// heat source supply (no water coil) but do show the heater current (Unit Heater Amperage). One rule with _a36DetHeaterHotWater: never both.
+function _a36DetHeaterElectric(name, pts) {
+  var names = _a36DetPointNames(pts);
+  if (!/\bEUH\b|\bEUH-?\d|\belectric\s+(?:unit\s+|baseboard\s+|wall\s+)?heater/i.test(String(name || ''))) return false; // a room name such as Electrical is not proof
+  if (names.some(function (n) { return /\bvalve\b|heat source supply/i.test(n); })) return false;
+  return names.some(function (n) { return /amperage|\bamps?\b|current/i.test(n); });
 }
 // The point names of a stored unit (pointsRaw is keyed by point name; the config readers use the same keys, _emCfgEntries).
 function _a36DetPointNames(pts) {
@@ -31161,7 +31283,7 @@ function _a36DetGroupCountPhrase(g) {
 // prints "five baseboard heaters and three unit heaters and one exhaust fan").
 function _a36DetGroupCountParts(g) {
   var n = g.units.length;
-  if (g.category === 'heater' && g.heaterKind) return [_a36DetCountWord(n) + ' ' + (g.hotWater ? 'hot water ' : '') + (n === 1 ? g.heaterKind.one : g.heaterKind.many)];
+  if (g.category === 'heater' && g.heaterKind) return [_a36DetCountWord(n) + ' ' + (g.hotWater ? 'hot water ' : g.electric ? 'electric ' : '') + (n === 1 ? g.heaterKind.one : g.heaterKind.many)];
   var plain = [_a36DetCountWord(n) + ' ' + _a36DetTypePlural(g.label, n)];
   if (g.category !== 'heater') return plain;
   var counts = [];
@@ -32167,6 +32289,10 @@ function _a36AuditBuildingTokens(d, b, ctx, showBuildingInfra) {
   findings.forEach(function (f) {
     if (f.category === 'lighting') lightF.push(f);
     else if (f.category && counts[f.category]) (byCat[f.category] = byCat[f.category] || []).push(f);
+    else if (f.byCategory && Object.keys(f.byCategory).every(function (c) { return counts[c]; }))
+      Object.keys(f.byCategory).forEach(function (c) {
+        (byCat[c] = byCat[c] || []).push(Object.assign({}, f, { headline: f.byCategory[c], category: c }));
+      });
     else wide.push(f);
   });
   var tightRows = false; // the last resort of the fit rule: less padding in the table rows
@@ -32215,14 +32341,21 @@ function _a36AuditBuildingTokens(d, b, ctx, showBuildingInfra) {
     counts[termCats[0]] = termCats.reduce(function (sum, c) { return sum + counts[c]; }, 0);
     cats = cats.filter(function (c) { return termCats.indexOf(c) < 0 || c === termCats[0]; });
   }
+  // The heater row names the heater types of the building, from the same groups as the chapter (Matt 2026-12-10: never a bare "Heaters"):
+  // "Hot Water Unit Heaters", "Baseboard Heaters and Electric Unit Heaters".
+  var heaterLabel = function () {
+    var hg = _a36DetGroups(b, (ctx && ctx.rowsById) || {}).filter(function (g) { return g.category === 'heater'; });
+    var names = hg.map(function (g) { return g.heaterKind ? (g.hotWater ? 'Hot Water ' : g.electric ? 'Electric ' : '') + g.heaterKind.title.replace(/Heat$/, 'Heat Zones').replace(/Heater$/, 'Heaters') : 'Other Heaters'; });
+    return names.length ? _a36DetJoin(names) : _a36CatCountLabel('heater', 2);
+  };
   var buildTable = function () {
   var TD = _a36AuditRowStyle(tightRows, compactRows);
   var rows = cats.map(function (cat, k) {
     var cellHtml = findingsCell(byCat[cat] || [], cat, counts[cat]);
-    return row([_escHtml(crossTerm && cat === termCats[0] ? 'Zone Terminal Units' : _a36CatCountLabel(cat, 2)), rptCount(counts[cat]), cellHtml], k);
+    return row([_escHtml(crossTerm && cat === termCats[0] ? 'Zone Terminal Units' : cat === 'heater' ? heaterLabel() : _a36CatCountLabel(cat, 2)), rptCount(counts[cat]), cellHtml], k);
   });
   if (b.lighting) rows.push(row([_escHtml(_a36CatCountLabel('lighting', 2)), rptCount(b.lighting.count), findingsCell(lightF, 'lighting', b.lighting.count)], rows.length));
-  if (wide.length) rows.push(row(['Building-wide', 'Not counted', findingsCell(wide)], rows.length));
+  if (wide.length) rows.push(row(['Building-wide', '', findingsCell(wide)], rows.length)); // Matt 2026-12-10: blank, not "Not counted"
   var totalTd = TD + ';font-weight:700;border-top:2px solid var(--rpt-blue);border-bottom:2px solid var(--rpt-blue)';
   rows.push(
     '<tr><td style="' + totalTd + '">Total</td><td style="' + totalTd + ';text-align:center">' + rptCount(_a36AuditUnitsOf(b)) + '</td><td style="' + totalTd + '">' + _a36FindingsCount(nF) + '</td></tr>',
@@ -32611,7 +32744,7 @@ function generateASHRAE36ProposalHTML(data, selectedSections) {
   var pages = [];
   var pageNum = 1;
   var s = selectedSections || {};
-  data._a36ShowSavings = s.costEstimateSavings !== false;
+  data._a36ShowSavings = s.costEstimateSavings === true; // Matt 2026-12-10: shown only when the box is ticked
   data._a36ShowMonthly = s.costEstimateMonthlySavings !== false; // Monthly Estimated Savings tables (acts only with the savings box on)
 
   function _tagA36Section(html, key) {
