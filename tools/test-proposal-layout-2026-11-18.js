@@ -41,8 +41,6 @@ const ok = (c, m) => {
       const d = collectASHRAE36Data(pid, '2026-11-10', null);
       const sec = {};
       (ASHRAE36_SECTIONS.proposal || []).forEach((s) => (sec[s.key] = s.defaultOn !== false));
-      sec.complianceScope = true;
-      sec.fullScope = true;
       sec.costEstimate = true;
       const html = generateASHRAE36ProposalHTML(d, sec);
       const host = document.createElement('div');
@@ -50,7 +48,6 @@ const ok = (c, m) => {
       host.innerHTML = html;
       document.body.appendChild(host);
       if (typeof _rptApplyMinFontFloor === 'function') _rptApplyMinFontFloor(host); // the real overlay applies the 10pt floor (showReportOverlay) before the pages are measured
-      host.querySelectorAll('[id^="rpt-tier-detail-"]').forEach((p) => (p.style.display = 'block'));
       const g = _rptGeometry();
       const pages = [...host.querySelectorAll('.rpt-page')].map((pg) => {
         const pr = pg.getBoundingClientRect();
@@ -97,14 +94,14 @@ const ok = (c, m) => {
     const fs = res.cost.tiers.find((t) => t.key === 'full-scope');
     ok(res.cost.roomCo2 && res.cost.roomCo2.qty > 0, 'the synthetic project has room CO2 sensors in Full Scope: ' + JSON.stringify(res.cost.roomCo2));
     ok(fs && res.pages[0].text.indexOf(usd(fs.total)) >= 0, 'page 1 prints the Full Scope total from _rptA36TierCostData: ' + (fs && usd(fs.total)));
-    ok(fs && res.all.split(usd(fs.total)).length - 1 >= 2, 'the Cost Estimate page prints the same Full Scope total');
+    ok(fs && res.all.split(usd(fs.total)).length - 1 === 1 && !/The options below are three ways/.test(res.all), 'with the savings box off there is no Cost Estimate page: the Cost Summary of page 1 is the one cost table (Matt 2026-12-13)');
     // (Matt 2026-11-19) Recommended and Compliance can add the room CO2 sensors as an optional scope (Matt 2026-11-13); Full Scope never has an optional line.
     const optN = Object.keys(res.cost.optionalCo2 || {}).length;
-    ok(!res.cost.optionalCo2['full-scope'] && (res.all.match(/Optional: \d+ room CO2 sensors?( with occupancy-based ventilation| \(sensors only\))?: \+\$[\d,]+/g) || []).length === 3 * optN, 'the optional room CO2 line is on the Cost Summary and the Cost Estimate for each option that has it (' + optN + ' options), never for Full Scope (Matt 2026-11-19)');
+    ok(!res.cost.optionalCo2['full-scope'] && (res.all.match(/Optional: \d+ room CO2 sensors?( with occupancy-based ventilation| \(sensors only\))?: \+\$[\d,]+/g) || []).length === 2 * optN, 'the optional room CO2 line is on the Cost Summary and the optional table of the work pages, for each option that has it (' + optN + ' options), never for Full Scope (Matt 2026-11-19)');
     ok(!/The options below do not include/.test(res.all) && /Full Scope includes [\d,]+ carbon dioxide \(CO2\) sensors? in rooms/.test(res.all.replace(/\s+/g, ' ')), 'one plain sentence says Full Scope includes the room CO2 sensors');
     ok(res.pages[0].text.indexOf('optional, priced separately') < 0, 'no gap line says "(optional, priced separately)"');
     // (Matt 2026-11-19) "Recommended Work" + "Why This Approach" + the step table are one section: "Recommended Scope of Work".
-    ok(/Compliance Work/.test(res.all) && /Full Scope Work/.test(res.all) && /Recommended Scope of Work/.test(res.all) && !/Recommended Work/.test(res.all), 'scope headings: Recommended Scope of Work, Compliance Work, Full Scope Work');
+    ok(/Work by Opportunity Type/.test(res.all) && !/Compliance Work|Full Scope Work|Recommended Scope of Work|Recommended Work|Install & Programming Detail|Implementation Plan/.test(res.all), 'headings: Work by Opportunity Type; the removed section titles are gone (Matt 2026-12-13)');
     ok(!/Why This Approach|What you get:/.test(res.all), 'no "Why This Approach" and no "What you get:" (Matt 2026-11-19)');
     ok(!/What the names mean/.test(res.all), 'no "What the names mean" block');
     ok(/Equipment check: Control Service Company confirms each unit works/.test(res.all), 'Step 1 of the Order of Work is the equipment check by Control Service Company (Matt 2026-11-19)');

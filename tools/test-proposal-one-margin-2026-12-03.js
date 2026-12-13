@@ -37,8 +37,6 @@ const ok = (c, m) => {
       const d = collectASHRAE36Data(pid, '2026-12-03', null);
       const sec = {};
       (ASHRAE36_SECTIONS.proposal || []).forEach((s) => (sec[s.key] = s.defaultOn !== false));
-      sec.complianceScope = true;
-      sec.fullScope = true;
       sec.costEstimate = true;
       const html = generateASHRAE36ProposalHTML(d, sec);
       const host = document.createElement('div');
@@ -46,7 +44,6 @@ const ok = (c, m) => {
       host.innerHTML = html;
       document.body.appendChild(host);
       if (typeof _rptApplyMinFontFloor === 'function') _rptApplyMinFontFloor(host);
-      host.querySelectorAll('[id^="rpt-tier-detail-"]').forEach((p) => (p.style.display = 'block'));
       const pages = [...host.querySelectorAll('.rpt-page')].map((pg) => {
         const pr = pg.getBoundingClientRect();
         const body = pg.querySelector('.rpt-body') || pg.querySelector('.rpt-hero-body');

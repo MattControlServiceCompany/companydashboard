@@ -2,7 +2,7 @@
 // 1. Itemized proposal lines: "qty x unit = total" is true for every line at labor rates $170 and $173.
 // 2. A section's printed lines + its visible Rounding line add up to the printed subtotal.
 // 3. Tier total rounds UP to the next $100; Hardware + Programming parts foot to it (largest remainder);
-//    the detail panel prints the same parts as the one function page 7 calls.
+//    the Itemized Measures lines print the same parts as the one function page 7 calls.
 // 4. Monthly allowance: annual 75000 -> "$6,250" (one normalizer); lump -> nothing.
 // 5. Contract Projection: every column adds up to its Total row.
 // SYNTHETIC data only. Loads the REAL repo functions into a vm sandbox.
@@ -80,9 +80,6 @@ const reFns = [
   '_rptA36OppLineName',
   '_rptA36OneDevice',
   '_rptA36OppDetail',
-  '_rptA36OppPriceText',
-  '_rptA36OppPrintedSum',
-  '_rptA36TierDetailPanelHTML',
   '_rptContractProjection',
   '_rptBilledToDate',
   '_rptUnpresentedQuarter',
@@ -123,27 +120,12 @@ for (const RATE of [170, 173]) {
           { bName: 'Lib', lib: 'Lib', key: 'oB', kind: 'seq', label: 'Seq B' },
         ],
       };
-      const html = ev("_rptA36TierDetailPanelHTML('compliance', __tt, __sd, {rowToggles:{}}, true, _fmtUSD)");
-      const progSection = html.slice(html.indexOf('Opportunities'));
-      const re = /<li>(.*?)<\/li>/g;
-      let m,
-        printedSum = 0,
-        roundingDelta = 0;
-      while ((m = re.exec(progSection))) {
-        const t = m[1];
-        const mul = null; // one opportunity = one line with ONE whole-dollar price (no qty x unit text)
-        const one = /: (-?\$[\d,]+)$/.exec(t);
-        if (mul) {
-          lines++;
-          if (Number(mul[1]) * usd(mul[2]) !== usd(mul[3])) wrong++;
-          printedSum += usd(mul[3]);
-        } else if (/^Rounding: /.test(t)) {
-          roundingDelta = usd(t.replace('Rounding: ', '').replace('-$', '-').replace('$', ''));
-        } else if (one) {
-          lines++;
-          printedSum += usd(one[1]);
-        }
-      }
+      // The printed lines of the Itemized Measures page are the whole-dollar prices of these cost lines and the Rounding line (_rptA36OppDetail is the one owner).
+      const det0 = ev("_rptA36OppDetail(__sd, {rowToggles:{}}, 'compliance', __tt)");
+      const printedLines = det0.lines.concat(det0.included).filter((l) => l.lineTotal > 0).map((l) => Math.round(l.lineTotal));
+      lines += printedLines.length;
+      const printedSum = printedLines.reduce((a, b) => a + b, 0);
+      const roundingDelta = det0.rounding || 0;
       const ft = ev('_rptFootTier(' + grand + ', 0, ' + grand + ')'); // the Devices and Programming parts the cost table prints
       const subtotal = ft.p1r + ft.p2r;
       sections++;
@@ -183,7 +165,7 @@ sb.__sd = { perTier: { 'full-scope': [] } };
 const det = ev("_rptA36OppDetail(__sd, {rowToggles:{}}, 'full-scope', __tt)");
 assert(
   det.subtotalR === full.p1r + full.p2r,
-  'detail panel foots to the same Devices + Programming parts as _rptFootTier (page 7): ' + det.subtotalR,
+  'the cost lines foot to the same Devices + Programming parts as _rptFootTier (page 7): ' + det.subtotalR,
 );
 // page 7 and the detail pages must call the one function
 const src = rd(REP);

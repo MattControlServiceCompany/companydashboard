@@ -10290,9 +10290,8 @@ initCostEstimateTab = function initCostEstimateTab(projId) {
   // 2026-07-22 (Task 1c — "Compliance and Full Scope is huge"): Compliance/Full-Scope default to
   // a CONDENSED grouped-summary view (one row per distinct item, aggregated across every
   // building, qty/unit-price/line-total all visible) instead of the full per-building/per-row
-  // table — same "collapse repetitive rows, itemize on demand" pattern already used by the
-  // Proposal's collapsible Install & Programming Detail panel (report-engine.js
-  // _rptA36TierDetailPanelHTML). The full editable per-building table is unchanged and still one
+  // table — same "collapse repetitive rows, itemize on demand" pattern.
+  // The full editable per-building table is unchanged and still one
   // click away via the toggle rendered inside _pricingRenderCondensedTab. Recommended/Compare are
   // NOT condensed by default — Recommended is already a small budget-fit selection; Compare needs
   // the side-by-side per-row view to be useful. `estimate.condensedTier[tier] === false` is the

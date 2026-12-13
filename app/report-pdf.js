@@ -14,7 +14,7 @@
  * Cost: the page text is a picture, not vector. The file is larger than a print-to-PDF file.
  *
  * File name: rptReportFileName() (lib/report-file-name.js), the same rule as print and Word.
- * Pages: _rptReportExportPages() and _rptForceOpenTierPanels() (report-engine.js), the same
+ * Pages: _rptReportExportPages() (report-engine.js), the same
  * pages the print path uses.
  */
 
@@ -297,7 +297,6 @@ async function downloadReportPdf() {
   window._rptPdfBusy = true;
   _rptPdfSetButtonsBusy(true);
   var filename = rptReportFileName(data, '.pdf');
-  var restoreTierPanels = _rptForceOpenTierPanels(found.pagesRoot);
   try {
     // Matt 2026-11-19 d184cc83: the libraries load on first use. This is after the busy flag is set, so a second
     // click during the load or the build gets the "already being built" message at once.
@@ -438,7 +437,6 @@ async function downloadReportPdf() {
     if (window.chLog) window.chLog('report-generated', Object.assign({ format: 'pdf', ok: false, error: String((err && err.message) || err) }, window.chReportKind(data)));
     showToast('Could not build the PDF: ' + (err && err.message ? err.message : err), 'error', 8000);
   } finally {
-    restoreTierPanels();
     window._rptPdfBusy = false;
     _rptPdfSetButtonsBusy(false);
   }

@@ -28,7 +28,7 @@ const ok = (c, m) => {
     page.on('pageerror', (e) => errs.push(e.message));
     await page.route(/supabase|\.netlify|netlify\.app/, (r) => r.abort());
     await page.goto(pathToFileURL(path.join(ROOT, 'energy-department.html')).href);
-    await page.waitForFunction(() => typeof _rptA36RecommendedScope === 'function' && window.DB && DB.isReady(), null, { timeout: 30000 });
+    await page.waitForFunction(() => typeof _rptA36TypeWorkModel === 'function' && window.DB && DB.isReady(), null, { timeout: 30000 });
 
     const out = await page.evaluate(async () => {
       const PID = 900970;
@@ -71,13 +71,11 @@ const ok = (c, m) => {
       const strip = (h) => String(h).replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ');
       [['A', dA], ['B', dB]].forEach(function (p) {
         const d = p[1];
-        const vis = _rptA36VisionInnerHTML(d, {});
+        const work = rptPageASHRAE36ProposalWorkByType(1, d, []);
         const pricing = rptPageASHRAE36ProposalPricing(1, d, {});
         res[p[0]] = {
           summary: strip(_rptA36CostSummaryHTML(d, HEAD, BODY)),
-          head: strip(_rptA36RecommendedServicesInnerHTML(d)),
-          tokens: _rptA36ScopeTokens(d).length,
-          vision: strip(Array.isArray(vis) ? vis.join(' ') : vis),
+          work: strip(work.join(' ')),
           pricing: strip(Array.isArray(pricing) ? pricing.join(' ') : pricing),
           timeline: _rptA36RecommendedTimelineHTML(d),
         };
@@ -93,13 +91,12 @@ const ok = (c, m) => {
     ok(!/Recommended costs less/.test(A.summary), 'A: no "Recommended costs less" sentence');
     ok(!/\$null|NaN|\$0\b/.test(A.summary + A.pricing), 'A: no $null, NaN or $0 on page 1 or the Cost Estimate page');
     ok(A.pricing.indexOf('None now') >= 0 && A.pricing.indexOf(NONE) >= 0, 'A: Cost Estimate cell "None now" and the sentence');
-    ok(A.head.indexOf('No work is recommended now. Not recommended now (estimated payback over 10 years): ') >= 0 && /Interior lighting occupancy|lighting/i.test(A.head) && A.head.indexOf('Full Scope includes this work.') >= 0, 'A: scope head: ' + A.head.slice(0, 400));
-    ok(A.head.indexOf('will be listed here') < 0 && A.tokens === 0, 'A: no "will be listed here" text in the scope, no library tokens');
-    ok(A.vision.indexOf('There is no Recommended work to schedule now.') >= 0 && A.vision.indexOf('will be listed here') < 0, 'A: Implementation Plan sentence');
-    ok(A.timeline === '' && A.vision.indexOf('Order of Work') < 0, 'A: no Order of Work table');
-    ok(!/Recommended\s+None now|None now/.test(B.summary) && B.summary.indexOf('Compliance') >= 0 && !/>\s*Recommended\s*</.test(B.summary) && B.summary.indexOf('Recommended') < 0, 'B (no priced catalog): no Recommended row on page 1: ' + B.summary.slice(0, 200));
-    ok(B.head.indexOf('The work will be listed here when the pricing for this project is complete.') >= 0 && B.head.indexOf('No work is recommended now') < 0, 'B: the old scope text stays');
-    ok(B.vision.indexOf('The steps of the work will be listed here when the pricing for this project is complete.') >= 0 && B.vision.indexOf('There is no Recommended work') < 0, 'B: the old Implementation Plan text stays');
+    ok(A.work.indexOf('Not recommended now (estimated payback over 10 years): ') >= 0 && /lighting/i.test(A.work) && A.work.indexOf('Full Scope includes this work.') >= 0, 'A: the work pages hold the not-recommended-now sentence: ' + A.work.slice(0, 300));
+    ok(A.work.indexOf('will be listed here') < 0, 'A: no "will be listed here" text on the work pages');
+    ok(A.work.indexOf('There is no Recommended work to schedule now.') >= 0 && A.work.indexOf('Order of Work') >= 0 && !/Step 1/.test(A.work), 'A: Order of Work says there is no Recommended work to schedule now (no step rows)');
+    ok(A.timeline.indexOf('There is no Recommended work to schedule now.') >= 0, 'A: the order table builder says it too');
+    ok(!/Recommended\s+None now|None now/.test(B.summary) && B.summary.indexOf('Compliance') >= 0 && B.summary.indexOf('Recommended') < 0, 'B (no priced catalog): no Recommended row on page 1: ' + B.summary.slice(0, 200));
+    ok(B.work.indexOf('No work is recommended now') < 0 && B.work.indexOf('There is no Recommended work') < 0, 'B: no "no work recommended" text without a not-now list');
     ok(B.pricing.indexOf('None now') < 0, 'B: no "None now" on the Cost Estimate page');
     ok(errs.length === 0, 'no page errors ' + errs.join('|'));
   } finally {

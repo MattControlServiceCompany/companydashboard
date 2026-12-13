@@ -1,5 +1,5 @@
-// tools/test-proposal-io-count-2026-12-04.js - the Compliance summary count "N control points are not in the BAS point list" adds up from
-// the printed Compliance detail lines (round-3 report check, 2026-12-04). Cause it guards against: the programming-only line printed no count,
+// tools/test-proposal-io-count-2026-12-04.js - the Compliance count of control points that are not in the BAS point list (the Other work table of the Service Proposal work pages) adds up from
+// the Compliance cells of the type tables ("Add N control points to the BAS") (round-3 report check, 2026-12-04). Cause it guards against: the programming-only line printed no count,
 // so 41 in the summary could not be rebuilt from the 9 points on the priced lines. Also: a line that names its count does not repeat it as "(qty N)".
 // SYNTHETIC project. Run: CH_TMP_ROOT=<scratch> node tools/test-proposal-io-count-2026-12-04.js   (exit 0 = all pass)
 'use strict';
@@ -37,8 +37,6 @@ const ok = (c, m) => {
       const d = collectASHRAE36Data(pid, '2026-12-03', null);
       const sec = {};
       (ASHRAE36_SECTIONS.proposal || []).forEach((s) => (sec[s.key] = s.defaultOn !== false));
-      sec.complianceScope = true;
-      sec.fullScope = true;
       sec.costEstimate = true;
       const html = generateASHRAE36ProposalHTML(d, sec);
       const host = document.createElement('div');
@@ -46,25 +44,31 @@ const ok = (c, m) => {
       host.innerHTML = html;
       document.body.appendChild(host);
       if (typeof _rptApplyMinFontFloor === 'function') _rptApplyMinFontFloor(host);
-      host.querySelectorAll('[id^="rpt-tier-detail-"]').forEach((p) => (p.style.display = 'block'));
       const text = host.innerText;
+      // the Compliance column of every type table (header Library | Equipment | Recommended | Compliance | Full Scope)
+      let inside = 0;
+      host.querySelectorAll('table').forEach((t) => {
+        const heads = [...t.querySelectorAll('th')].map((h) => h.textContent.trim());
+        const col = heads.length === 5 && heads[0] === 'Library' && heads[3] === 'Compliance' ? 3 : -1;
+        if (col < 0) return;
+        t.querySelectorAll('tr').forEach((tr) => {
+          const cell = tr.querySelectorAll('td')[col];
+          if (!cell) return;
+          const re = /Add (\d+) control points? to the BAS/g;
+          for (let m = re.exec(cell.textContent); m; m = re.exec(cell.textContent)) inside += parseInt(m[1], 10);
+        });
+      });
+      const other = [...host.querySelectorAll('tr')].map((tr) => [...tr.children].map((c) => c.textContent.trim())).filter((c) => /^Control points that are not in the BAS point list/.test(c[0]))[0] || [];
       host.remove();
-      return { text };
+      return { text, inside, other };
     });
-    const lines = res.text.split('\n');
-    const sum = lines.find((l) => / control points? (is|are) not in the BAS point list and needs? programming only/.test(l)) || '';
-    const n = parseInt(sum, 10);
-    ok(n > 0, 'Compliance summary names a point count: "' + sum.slice(0, 90) + '"');
-    const from = lines.findIndex((l) => l.startsWith('Install & Programming Detail, Compliance'));
-    const to = lines.findIndex((l) => l.startsWith('Install & Programming Detail, Full Scope'));
-    ok(from > 0 && to > from, 'Compliance detail section found (lines ' + from + '-' + to + ')');
-    let total = 0;
-    lines.slice(from, to).forEach((l) => {
-      const re = /(\d+) control points? not in the BAS point list/g;
-      for (let m = re.exec(l); m; m = re.exec(l)) total += parseInt(m[1], 10);
-    });
-    ok(total === n, 'Compliance detail lines add up to the summary: ' + total + ' = ' + n);
-    const twice = lines.filter((l) => /^\d+ control points? not in the BAS point list.*\(qty \d+\)/.test(l));
+    const cell = res.other[2] || '';
+    const m = /^(\d+)(?:: (\d+) standalone and (\d+) inside device lines|, inside device lines|, standalone)$/.exec(cell);
+    ok(!!m, 'the Other work table names the Compliance count of control points: "' + cell + '"');
+    const total = m ? parseInt(m[1], 10) : -1;
+    const insideStated = m ? (m[3] !== undefined ? parseInt(m[3], 10) : /inside/.test(cell) ? total : 0) : -1;
+    ok(insideStated === res.inside, 'the points inside device lines (' + insideStated + ') add up from the "Add N control points to the BAS" lines of the Compliance column (' + res.inside + ')');
+    const twice = res.text.split('\n').filter((l) => /^\d+ control points? not in the BAS point list.*\(qty \d+\)/.test(l));
     ok(twice.length === 0, 'no line repeats its count as (qty N): ' + twice.join(' | '));
     ok(errs.length === 0, 'no page errors: ' + errs.slice(0, 2).join(' | '));
   } finally {

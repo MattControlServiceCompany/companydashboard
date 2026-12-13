@@ -23,7 +23,7 @@ const ok = (c, m) => {
     page.on('pageerror', (e) => errs.push(e.message));
     await page.route(/supabase|\.netlify|netlify\.app/, (r) => r.abort());
     await page.goto(pathToFileURL(path.join(ROOT, 'energy-department.html')).href);
-    await page.waitForFunction(() => typeof _a36DetEquipName === 'function' && typeof _a36DetBalanceTail === 'function' && typeof _rptA36RecommendedScope === 'function' && window.DB && DB.isReady(), null, { timeout: 30000 });
+    await page.waitForFunction(() => typeof _a36DetEquipName === 'function' && typeof _a36DetBalanceTail === 'function' && typeof _rptA36TypeWorkModel === 'function' && window.DB && DB.isReady(), null, { timeout: 30000 });
 
     const r = await page.evaluate(async () => {
       const out = {};
@@ -71,9 +71,9 @@ const ok = (c, m) => {
       ]);
       window._a36OpportunityList = () => stub;
       try {
-        const scope = _rptA36RecommendedScope(collectASHRAE36Data(PID, '2026-12-04', null));
+        const model = _rptA36TypeWorkModel(collectASHRAE36Data(PID, '2026-12-04', null));
         out.scope = [];
-        scope.libs.forEach((L) => L.lines.forEach((ln) => out.scope.push(L.name + ' :: ' + ln.text)));
+        model.types.forEach((t) => t.rows.forEach((row) => { if (row.lines.recommended) out.scope.push(row.lib + ' :: ' + _rptA36TypeEquipText(row.lines.recommended) + ' :: ' + _rptA36TypeCellText(row.lines.recommended)); }));
       } finally {
         window._a36OpportunityList = real;
       }
@@ -106,11 +106,11 @@ const ok = (c, m) => {
     ok(r.lightName === 'Hall 1', 'the lighting unit name uses the one display-name function: ' + r.lightName);
     // 1
     ok(/nine zones have setpoints that differ from these\.$/.test(r.s0) && !/offline/.test(r.s0), 'no offline unit: the sentence is unchanged: ' + r.s0);
-    ok(/nine zones \(not counted: one terminal unit has no setpoint values in the point list\) have setpoints that differ from these\.$/.test(r.s1), 'one offline unit is named as the reason (an online left-out unit is not counted): ' + r.s1);
-    ok(/nine zones \(not counted: two terminal units have no setpoint values in the point lists\) have /.test(r.s2), 'the offline units of every library are counted: ' + r.s2);
+    // v2026.12.10.430 (Matt): the sentence says only what the screens prove, so a left-out offline unit no longer adds a "not counted" clause
+    ok(r.s1 === r.s0 && r.s2 === r.s0, 'a left-out unit does not change the zones sentence: ' + r.s1);
     // 3
-    ok(r.scope.some((t) => /^Alpha Library :: .*Fix: remove the manual overrides on the supply air temperature setpoint\.$/.test(t)), 'two overrides on one line: "overrides": ' + JSON.stringify(r.scope));
-    ok(r.scope.some((t) => /^Beta Library :: .*Fix: remove the manual override on the supply air temperature setpoint\.$/.test(t)), 'one override: "override": ' + JSON.stringify(r.scope));
+    ok(r.scope.some((t) => /^Alpha Library :: .*supply air temperature setpoint :: Remove 2 manual overrides$/.test(t)), 'two overrides on one line: "overrides": ' + JSON.stringify(r.scope));
+    ok(r.scope.some((t) => /^Beta Library :: .*supply air temperature setpoint :: Remove 1 manual override$/.test(t)), 'one override: "override": ' + JSON.stringify(r.scope));
     // 4
     ok(r.balIds[0] === 'title,p1,p2' && r.balIds[1] === 'h,item1,item2', 'the last run (heading with its item) moves whole, in order: ' + r.balIds.join(' | '));
     ok(r.balTbl === '2,1', 'a run with a table row does not move: ' + r.balTbl);
