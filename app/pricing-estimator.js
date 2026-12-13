@@ -4707,11 +4707,11 @@ function _pricingMeasureBuilding(projId, name, use, ab) {
     });
   }
   var satNow = satValues.length
-    ? { value: satValues.reduce(function (s, v) { return s + v; }, 0) / satValues.length, units: satValues.length, source: 'the WebCTRL program screen of ' + satValues.length + ' air unit(s): the supply air setpoint override is enabled' }
+    ? { value: satValues.reduce(function (s, v) { return s + v; }, 0) / satValues.length, units: satValues.length, source: 'the WebCTRL program screen of ' + satValues.length + (satValues.length === 1 ? ' air unit' : ' air units') + ': the supply air setpoint override is enabled' }
     : null;
   var speedReading = typeof fanBuildingSpeedReading === 'function' ? fanBuildingSpeedReading(projId, bid) : null; // computations/fan-savings.js: the one reader of the fan rows
   var fanSpeed = speedReading
-    ? { share: speedReading.share, units: speedReading.units, source: 'Equipment Matrix: the supply fan speed reading of ' + speedReading.units + ' air unit(s), one stored snapshot' }
+    ? { share: speedReading.share, units: speedReading.units, source: 'Equipment Matrix: the supply fan speed reading of ' + speedReading.units + (speedReading.units === 1 ? ' air unit' : ' air units') + ', one stored snapshot' }
     : null;
   // No BAS schedule: the default window (70 hours a week, MS_DEFAULT_WINDOW); the estimate is never left empty for a missing schedule
   var windowInfo = win
@@ -5019,7 +5019,7 @@ function _pricingOptionTraceInput(est) {
 }
 // The label of the room CO2 line of a building (the derived measure list and the option trace print this one text).
 function _pricingZoneCo2Label(rooms) {
-  return 'Zone CO2 sensors: occupancy-based ventilation (' + rooms + ' room' + (rooms === 1 ? '' : 's') + ')';
+  return 'Room CO2 sensors: occupancy-based ventilation (' + rooms + ' room' + (rooms === 1 ? '' : 's') + ')';
 }
 
 // The item a merged row (hardware row + sequence row) of the Cost Estimate table shows. A sequence that claims several hardware rows is merged once per

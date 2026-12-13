@@ -1059,10 +1059,10 @@ function hvacQuickAnnualClear(projId) {
 function hvlBasisLabel(basis) {
   return (
     {
-      measured: 'Measured from your bills (the 3 lowest months set the base load)',
+      measured: 'Measured from the bills (the 3 lowest months set the base load)',
       rule: 'Rule of thumb',
-      override: 'Your own percentage',
-      method: 'From the method you chose',
+      override: 'A set percentage',
+      method: 'From the chosen method',
     }[basis] || ''
   );
 }

@@ -367,7 +367,7 @@ function msDspReset(B, qty) {
       _msInDef('Static pressure cut', D.dspCut, i),
       _msInDef('Share of fans the reset works on', D.dspPass, i),
       _msIn('Fan run hours (units with no run-hours trend)', hours, 'h per year', fanHours.level, fanHours.src),
-      _msIn('Fan kW of the ' + units.length + ' units counted', units.reduce(function (s, u) { return s + u.kw; }, 0), 'kW', _msWorstLevel(units, 'kwLevel'), 'fan model: ' + _msLevelCounts(units, 'kwLevel')),
+      _msIn('Fan kW of the ' + units.length + (units.length === 1 ? ' unit counted' : ' units counted'), units.reduce(function (s, u) { return s + u.kw; }, 0), 'kW', _msWorstLevel(units, 'kwLevel'), 'fan model: ' + _msLevelCounts(units, 'kwLevel')),
       _msIn('Units with a drive not in the data', unknown, 'units', 'default', 'counted: the drive status of the Equipment Matrix is unknown, and unknown is not none'),
       _msIn('Units covered by the item', covered, 'units', 'estimate', 'at most the units counted'),
     ];
