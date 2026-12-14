@@ -16835,7 +16835,7 @@ var ASHRAE36_SEQUENCE_EXEC_PHRASE = {
  * { plain, noun (singular), does }.
  */
 var A36_SCOPE_PROGRAM = {
-  disabledSequences: { plain: 'enabling of the disabled sequences', noun: 'disabled sequence', does: 'the sequences already in the control programs run again' },
+  disabledSequences: { plain: 'disabled sequences', noun: 'disabled sequence', does: 'the sequences already in the control programs run again' },
   ahu_sat_reset: { plain: 'supply air temperature reset', noun: 'air handler', does: 'the air handler supplies warmer air when the rooms need less cooling' },
   ahu_dsp_reset: { plain: 'duct static pressure reset', noun: 'air handler', does: 'the supply fan slows down when the zones need less air' },
   ahu_economizer: { plain: 'economizer', noun: 'air handler', does: 'the air handler cools with outdoor air when the outdoor air is cool enough' },
@@ -16845,14 +16845,14 @@ var A36_SCOPE_PROGRAM = {
   vav_zone_temp: { plain: 'zone temperature control', noun: 'zone terminal unit', does: 'each room airflow box holds the room temperature setpoint' },
   vav_damper_writeback: { plain: 'damper position command', noun: 'zone terminal unit', does: 'the control system sets the damper of each room airflow box and confirms it moved' },
   vav_reheat: { plain: 'reheat valve control', noun: 'zone terminal unit', does: 'the reheat valve opens only when the room needs heat' },
-  hwp_supply_reset: { plain: 'hot water temperature reset', noun: 'hot water system', does: 'the boilers make cooler water when the building needs less heat' },
-  hwp_pump_dp_reset: { plain: 'hot water pump pressure reset', noun: 'hot water system', does: 'the pumps slow down when fewer valves are open' },
+  hwp_supply_reset: { plain: 'hot water supply temperature reset', noun: 'hot water system', does: 'the boilers make cooler water when the building needs less heat' },
+  hwp_pump_dp_reset: { plain: 'hot water pump differential pressure reset', noun: 'hot water system', does: 'the pumps slow down when fewer valves are open' },
   hwp_staging: { plain: 'boiler staging', noun: 'hot water system', does: 'a boiler starts only when the building needs it' },
-  chwp_supply_reset: { plain: 'chilled water temperature reset', noun: 'chilled water system', does: 'the chiller makes warmer water when the building needs less cooling' },
-  chwp_pump_dp_reset: { plain: 'chilled water pump pressure reset', noun: 'chilled water system', does: 'the pumps slow down when fewer valves are open' },
+  chwp_supply_reset: { plain: 'chilled water supply temperature reset', noun: 'chilled water system', does: 'the chiller makes warmer water when the building needs less cooling' },
+  chwp_pump_dp_reset: { plain: 'chilled water pump differential pressure reset', noun: 'chilled water system', does: 'the pumps slow down when fewer valves are open' },
   chwp_staging: { plain: 'chiller staging', noun: 'chilled water system', does: 'a chiller starts only when the building needs it' },
-  demandCtrl: { plain: 'occupancy-based ventilation (CO2)', noun: 'air handler', does: 'outdoor air follows the CO2 level' }, // one name for the CO2 work of the air handlers in every table (2026-12-09 D5)
-  vav_dcv: { plain: 'occupancy-based ventilation', noun: 'zone terminal unit', does: 'the outdoor air of each room follows its CO2 level' },
+  demandCtrl: { plain: 'demand control ventilation', noun: 'air handler', does: 'outdoor air follows the CO2 level' }, // one name for the CO2 work of the air handlers in every table (2026-12-09 D5)
+  vav_dcv: { plain: 'demand control ventilation', noun: 'zone terminal unit', does: 'the outdoor air of each room follows its CO2 level' },
   terminalStandard: { plain: 'terminal unit program upgrade', noun: 'zone terminal unit', does: 'the room airflow boxes get the Control Service Company standard terminal unit program' },
   override: { plain: 'manual overrides removed', noun: 'place', does: 'setpoints that are held by hand are released, so the automatic control runs again' },
   offlineCheck: { plain: 'offline unit check', noun: 'unit', does: 'Control Service Company finds out why the unit does not report (power and network)' },
@@ -16876,8 +16876,11 @@ var A36_SCOPE_OVERRIDE_PLAIN = {
 // The plain name of a device the scope of work prints, by the device label of the cost lines (_rptA36HardwareLabel). A label that is not here
 // is the label in lower case.
 var A36_SCOPE_DEVICE_PLAIN = {
-  'Carbon Dioxide Sensors in Air Handler Ducts': 'CO2 sensors in the air ducts',
+  'Return Air Carbon Dioxide Sensors': 'return air CO2 sensors',
   'Carbon Dioxide Sensors in Rooms': 'room CO2 sensors',
+  'Supply Fan Variable Speed Drives': 'supply fan VFDs',
+  'Hot Water Pump Variable Speed Drives': 'hot water pump VFDs',
+  'Occupancy Sensors for Interior Lighting': 'lighting occupancy sensors',
 };
 
 // ONE NAME PER IDEA (Matt 2026-11-19): the name of a kind of work in the Service Proposal, from A36_SCOPE_PROGRAM. A manual override is named by
@@ -22322,7 +22325,7 @@ var _RPT_A36_HEAD_STYLE =
 
 // One short phrase per option: what it includes (Matt 2026-12-14: a word or a short phrase in a cell, never a sentence). The Cost Summary table and the Cost Estimate page read it.
 var _RPT_A36_TIER_PLAIN = {
-  recommended: 'Key energy sequences and their devices',
+  recommended: 'Energy-saving sequences and their devices',
   compliance: 'Missing Guideline 36 devices',
   'full-scope': 'All devices, sequences and fault reports',
 };
@@ -22519,6 +22522,7 @@ function _rptA36Row(cells, o) {
     cells.map(function (c, i) {
       return _rptA36WorkCell(_escHtml(c), { right: (opt.right || []).indexOf(i) >= 0, bold: !!opt.bold || (!!opt.boldFirst && i === 0) });
     }),
+    opt.kind || (opt.bold ? 'total' : ''),
   );
 }
 // A total of a count column: a dash when nothing is counted (a row can say "Included" and still add no counted device or sequence).
@@ -23391,7 +23395,11 @@ function _rptA36TypeWorkName(type) {
   var programName = function (k) {
     return A36_SCOPE_PROGRAM[k] && !_RPT_A36_TYPE_NO_PROGRAM_NAME[k] ? A36_SCOPE_PROGRAM[k].plain : '';
   };
-  if (keys.length === 1 && programName(keys[0])) return _rptA36ScopeFirstUpper(programName(keys[0]));
+  var programNames = [];
+  keys.forEach(function (k) {
+    if (programName(k) && programNames.indexOf(programName(k)) < 0) programNames.push(programName(k));
+  });
+  if (keys.length > 0 && keys.every(programName) && programNames.length === 1) return _rptA36ScopeFirstUpper(programNames[0]);
   return _rptA36SentenceCase(type.name);
 }
 // Sentence case: the first word with a capital, the others in lower case; a word with a digit or all capitals (CO2, BAS) stays as it is.
@@ -23496,15 +23504,57 @@ function _rptA36WorkCell(html, opts) {
   return (
     '<' + (o.th ? 'th' : 'td') + (o.attrs ? ' ' + o.attrs : '') + ' style="padding:2px 5px;font-size:' + RPT_MIN_TEXT_PX + 'px;color:var(--rpt-page-text);border:1px solid var(--rpt-border);' +
     (o.th ? 'font-weight:700;text-align:center;vertical-align:middle;' : 'vertical-align:top;text-align:' + (o.right ? 'right' : o.center ? 'center' : 'left') + ';') +
-    (o.bold ? 'font-weight:700;' : '') + '">' + html + '</' + (o.th ? 'th' : 'td') + '>'
+    (o.bold ? 'font-weight:700;' : '') + (o.extra || '') + '">' + html + '</' + (o.th ? 'th' : 'td') + '>'
   );
 }
-function _rptA36WorkRow(cells) {
-  return '<tr style="page-break-inside:avoid;break-inside:avoid">' + cells.join('') + '</tr>';
+// kind (optional) marks the row for _rptA36WorkTable: 'total' (shaded, bold, heavy top border), 'sub' (a sub-header over the rows that follow), 'apart' (heavy top border: set apart).
+function _rptA36WorkRow(cells, kind) {
+  return '<tr' + (kind ? ' data-kind="' + kind + '"' : '') + ' style="page-break-inside:avoid;break-inside:avoid">' + cells.join('') + '</tr>';
+}
+// A sub-header row of a table with colCount columns: one shaded bold cell over all of them.
+function _rptA36SubRow(text, colCount) {
+  return _rptA36WorkRow([_rptA36WorkCell(_escHtml(text), { bold: true, attrs: 'colspan="' + colCount + '"' })], 'sub');
+}
+// The visual separation of the proposal tables (Matt 2026-12-14: "the data separated more visually"): a heavier left border where an option or a block of columns starts, light grey on
+// every second body row, a shaded total row with a heavier top border, a shaded sub-header row. Report table colours only (--rpt-bl-stripe, --rpt-table-tot-bg, --rpt-table-bh-bg, --rpt-border).
+var _RPT_A36_HEAVY_RULE = 'var(--rpt-border)';
+function _rptA36HeavyColumns(groups, heavyCols) {
+  var set = {};
+  if (groups) {
+    var col = 0;
+    groups.forEach(function (g) {
+      if (g.alone) col++;
+      else {
+        set[col] = true;
+        col += g.span;
+      }
+    });
+  } else (heavyCols || []).forEach(function (k) { set[k] = true; });
+  return set;
+}
+function _rptA36StyleBodyRows(rowsHtml, heavy) {
+  var zebra = 0;
+  return rowsHtml.map(function (rowHtml) {
+    var kind = (/^<tr data-kind="(\w+)"/.exec(rowHtml) || [])[1] || '';
+    var fill = '';
+    if (kind === 'total') fill = 'background:var(--rpt-table-tot-bg);border-top:2px solid ' + _RPT_A36_HEAVY_RULE + ';';
+    else if (kind === 'sub') fill = 'background:var(--rpt-table-bh-bg);';
+    else if (kind === 'apart') fill = 'border-top:2px solid ' + _RPT_A36_HEAVY_RULE + ';';
+    else if (zebra++ % 2 === 1) fill = 'background:var(--rpt-bl-stripe);';
+    var col = 0;
+    return rowHtml.replace(/<(td|th)( [^>]*?)? style="([^"]*)">/g, function (m, tag, attrs, style) {
+      var spans = /colspan=/.test(attrs || '');
+      var extra = fill + (!spans && heavy[col] ? 'border-left:2px solid ' + _RPT_A36_HEAVY_RULE + ';' : '');
+      col++;
+      return '<' + tag + (attrs || '') + ' style="' + style + extra + '">';
+    });
+  });
 }
 // groups (optional) = a header row over the column headers: [{ text, alone: true }] = a column that stands alone (one cell over both header rows), [{ text, span: N }] = a group of N columns.
-function _rptA36WorkTable(widths, headers, rowsHtml, groups) {
+function _rptA36WorkTable(widths, headers, rowsHtml, groups, heavyCols) {
   var head;
+  var heavy = _rptA36HeavyColumns(groups, heavyCols);
+  var heavyStyle = 'border-left:2px solid ' + _RPT_A36_HEAVY_RULE + ';';
   if (groups) {
     var top = '';
     var bottom = '';
@@ -23514,32 +23564,32 @@ function _rptA36WorkTable(widths, headers, rowsHtml, groups) {
         top += _rptA36WorkCell(_escHtml(g.text), { th: true, attrs: 'rowspan="2"' });
         col++;
       } else {
-        top += _rptA36WorkCell(_escHtml(g.text), { th: true, attrs: 'colspan="' + g.span + '"' });
-        for (var i = 0; i < g.span; i++) bottom += _rptA36WorkCell(_escHtml(headers[col + i]), { th: true });
+        top += _rptA36WorkCell(_escHtml(g.text), { th: true, attrs: 'colspan="' + g.span + '"', extra: heavyStyle });
+        for (var i = 0; i < g.span; i++) bottom += _rptA36WorkCell(_escHtml(headers[col + i]), { th: true, extra: i === 0 ? heavyStyle : '' });
         col += g.span;
       }
     });
     head = '<tr>' + top + '</tr><tr>' + bottom + '</tr>';
   } else {
-    head = '<tr>' + headers.map(function (h) { return _rptA36WorkCell(_escHtml(h), { th: true }); }).join('') + '</tr>';
+    head = '<tr>' + headers.map(function (h, k) { return _rptA36WorkCell(_escHtml(h), { th: true, extra: heavy[k] ? heavyStyle : '' }); }).join('') + '</tr>';
   }
   return (
     '<table style="width:100%;border-collapse:collapse;table-layout:fixed;margin-top:3px">' +
     '<colgroup>' + widths.map(function (w) { return '<col style="width:' + w + '%">'; }).join('') + '</colgroup>' +
     '<thead>' + head + '</thead>' +
-    '<tbody>' + rowsHtml.join('') + '</tbody></table>'
+    '<tbody>' + _rptA36StyleBodyRows(rowsHtml, heavy).join('') + '</tbody></table>'
   );
 }
-var _RPT_A36_WORK_HEAD = 'font-size:' + RPT_SECTION_HEAD_PX + 'px;font-weight:700;color:var(--rpt-page-text);margin:12px 0 2px';
+var _RPT_A36_WORK_HEAD = 'font-size:' + RPT_SECTION_HEAD_PX + 'px;font-weight:700;color:var(--rpt-page-text);margin:14px 0 2px';
 
 // A heading with its table, as one page token that the page builder (rptPageASHRAE36ProposalWorkByType) may split between rows: head(partLabel, isFirstPart)
 // -> the heading html (the first part also holds the text under the heading); the column widths in percent, the column headers, the row html.
 function _rptA36WorkTableToken(head, widths, headers, rowsHtml, groups) {
-  return { type: 'table', head: head, widths: widths, headers: headers, rowsHtml: rowsHtml, groups: groups || null };
+  return { type: 'table', head: head, widths: widths, headers: headers, rowsHtml: rowsHtml, groups: groups || null, heavyCols: null };
 }
 // The html of one part of a table token: its heading, the column headers and the rows of the part.
 function _rptA36WorkPartHTML(tok, rows, label, first) {
-  var html = tok.head(label, first) + _rptA36WorkTable(tok.widths, tok.headers, rows, tok.groups);
+  var html = tok.head(label, first) + _rptA36WorkTable(tok.widths, tok.headers, rows, tok.groups, tok.heavyCols);
   // tok.compact (the monthly tables): one less pixel above and below the text of a cell, so two 13-row tables share a page.
   return tok.compact ? html.replace(/padding:2px 5px/g, 'padding:1px 5px') : html;
 }
@@ -23688,7 +23738,7 @@ function _rptA36WorkByTypeTokens(d) {
   _RPT_A36_TIER_KEYS.forEach(function (k) {
     model.details[k].included.forEach(function (it) {
       if (!(it.rows || []).length) return;
-      var name = /^\d*\s*control points not in the BAS/i.test(it.item) ? 'Control points not in the BAS list' : _rptA36SentenceCase(String(it.item).replace(/^\d+\s+/, ''));
+      var name = /^\d*\s*control points not in the BAS/i.test(it.item) ? 'BAS points to add' : _rptA36SentenceCase(String(it.item).replace(/^\d+\s+/, ''));
       if (!otherByName[name]) {
         otherByName[name] = {};
         otherNames.push(name);
@@ -23696,6 +23746,7 @@ function _rptA36WorkByTypeTokens(d) {
       otherByName[name][k] = (otherByName[name][k] || []).concat(it.rows || []);
     });
   });
+  if (otherNames.length) typeRows.push(_rptA36SubRow('Other work', 8));
   otherNames.forEach(function (name) {
     var otherCells = ['', name];
     _RPT_A36_TIER_KEYS.forEach(function (k) {
@@ -23718,7 +23769,7 @@ function _rptA36WorkByTypeTokens(d) {
     anyOpt = true;
     optCells.push(rptCount(o.qty), o.seqQty > 0 ? rptCount(o.seqQty) : _RPT_A36_DASH);
   });
-  if (anyOpt) typeRows.push(_rptA36Row(optCells, { right: COUNT_RIGHT }));
+  if (anyOpt) typeRows.push(_rptA36Row(optCells, { right: COUNT_RIGHT, kind: 'apart' }));
   var typeToken = _rptA36WorkTableToken(heading('Work by Opportunity Type'), [5, 27, 9, 13, 9, 13, 9, 15], ['No.', 'Opportunity type'].concat(COUNT_HEADS, COUNT_HEADS, COUNT_HEADS), typeRows, COUNT_GROUPS(true));
   typeToken.keep = true;
   typeToken.compact = true;
@@ -24305,7 +24356,7 @@ function _rptA36TierDetailAggByPhase(rows, phaseNum, toggles) {
  * no pricing math. Any pointKey not present in POINT_KEY_INSTALL_CLASS falls back to its own point name in _rptA36HardwareCategoryAgg below (forward-compatible with future catalog entries).
  */
 var _RPT_A36_DEVICE_CLASS_LABEL = {
-  spaceZoneSensor: 'Room Temperature Sensors',
+  spaceZoneSensor: 'Zone Temperature Sensors',
   ductTempRhSensor: 'Duct Temperature Sensors',
   ductStaticPressureSensor: 'Duct Static Pressure Sensors',
   immersionWellTempSensor: 'Hydronic Temperature Sensors',
@@ -24329,7 +24380,7 @@ var _RPT_A36_DEVICE_CLASS_LABEL = {
  * named "Other".
  */
 var _RPT_A36_POINT_CATEGORY_LABEL = {
-  co2_ahu: 'Carbon Dioxide Sensors in Air Handler Ducts',
+  co2_ahu: 'Return Air Carbon Dioxide Sensors',
   co2_zone: 'Carbon Dioxide Sensors in Rooms',
   co2_zone_standalone: 'Carbon Dioxide Sensors in Rooms',
   oaFlow: 'Outdoor Air Flow Stations',

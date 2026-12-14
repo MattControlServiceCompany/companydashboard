@@ -116,7 +116,7 @@ const ok = (c, m) => {
       }
     });
     ok(JSON.stringify(res.types.map((t) => t.n)) === JSON.stringify(res.auditNumbers), 'the types are the Audit numbers ' + res.auditNumbers.join(',') + ' in number order, without setpoint and schedule types: ' + res.types.map((t) => t.n).join(','));
-    ok(res.types[0].name === 'Hot water pump pressure reset' && res.types[1].name === 'No building power meter', 'the type name is the one name of its work (sentence case; the Issue wording of the Audit where no program has a name): ' + res.types.slice(0, 2).map((t) => t.name).join(' / '));
+    ok(res.types[0].name === 'Hot water pump differential pressure reset' && res.types[1].name === 'No building power meter', 'the type name is the one name of its work (sentence case; the Issue wording of the Audit where no program has a name): ' + res.types.slice(0, 2).map((t) => t.name).join(' / '));
     ok(res.nameOcc === 'Occupancy-Based Ventilation', 'issue texts that differ only by a bracket take the common name: ' + res.nameOcc);
         ok(res.nameOne === 'Economizer', 'one issue text is the name');
     ok(res.nameOv === 'Manual override', 'differing issue names with one Audit Type word (Manual override) take that word: ' + res.nameOv);

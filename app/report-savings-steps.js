@@ -165,6 +165,7 @@ function _rptSavMonthlyToken(o, baseline) {
   rows.push(_rptA36Row(yearCells, { right: [1, 2, 3, 4, 5, 6, 7, 8, 9], bold: true }));
   var heads = ['Month', 'Baseline' + yearWord + ' kWh', 'Baseline' + yearWord + ' therms', 'Baseline' + yearWord + ' cost ($)', 'HVAC kWh (est.)', 'HVAC therms (est.)', 'Saved kWh', 'Saved therms', 'Savings ($)', 'Savings (%)'];
   var token = _rptA36WorkTableToken(_rptSavHead('Monthly Savings: ' + o.name), [7, 11, 10, 11, 11, 12, 10, 9, 10, 9], heads, rows);
+  token.heavyCols = [1, 4, 6]; // the baseline, the HVAC load and the saving are three blocks of columns
   token.compact = true;
   token.keep = true; // a monthly table does not split across two pages when it fits one
   return token;

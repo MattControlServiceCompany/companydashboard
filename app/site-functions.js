@@ -2508,6 +2508,8 @@ async function siteResetAllMeterTableSettings() {
    site-ui.js delegates to this array and should NOT maintain its own copy.
 */
 var RELEASE_NOTES = [
+  { v: 'v2026.12.14.451', date: '2026-12-14', title: 'Service Proposal: industry names, clearer tables',
+    items: [ { type: 'changed', text: 'Service Proposal: the tables use the standard HVAC names (for example Return air CO2 sensors, Demand control ventilation, Disabled sequences, Supply fan VFDs, Zone temperature sensors). Each option has a heavier line between its columns, every second row is shaded, and the total rows are shaded with a heavier top line. The scope table has an Other work sub-header and the optional sensors are set apart. No number changed.' } ] },
   { v: 'v2026.12.14.450', date: '2026-12-14', title: 'PDF/OCR: fewer false holds and misread values on electric bills',
     items: [ { type: 'fixed', text: 'PDF/OCR: an electric bill is no longer held for "decimals" when its meter reads and kWh are printed to 4 decimals, as the utility prints them. Other commodities keep the check.' },
              { type: 'fixed', text: 'PDF/OCR: an end read with one digit misread in the third decimal is now repaired from the printed read difference. A misread kWh Used of one meter on a two-meter bill is repaired the same way. A rate with one misread digit on a winter or summer energy line is repaired from the line kWh and charge. The quantity of a split ECA line is set from the printed period kWh less the other ECA line. A stray mark after KW Used is no longer read as an RKVA value.' },
