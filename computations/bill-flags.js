@@ -1564,7 +1564,8 @@ function readCorrectionMarkers(extracted) {
 // replaces another; one flag is enough to hold the bill (app/bill-analysis.js _applyExtractionGates).
 //   reads      usage = end - start for each meter (water and sewer exact; gas therms per read unit inside a fixed
 //              band; electric only with a printed multiplier), and the bill usage = the sum of its meters
-//   decimals   a read or usage with more decimals than the bill prints for that commodity (BILL_PLAUSIBILITY.MAX_DECIMALS)
+//   decimals   a read or usage with more decimals than the bill prints for that commodity (BILL_PLAUSIBILITY.MAX_DECIMALS
+//              for the usage, BILL_PLAUSIBILITY.MAX_READ_DECIMALS for the meter reads; Utility E prints electric reads and kWh to 4 decimals)
 //   range      the effective rate outside the fixed sane range of its commodity (KNOWN_RATES, computations/rates.js,
 //              through validateImpliedRate; stormwater: STORM_RANGE) - always runs
 //   history    (needs MIN_HISTORY saved bills) rate vs the median of the last HISTORY_BILLS bills (RATE_BAND),
@@ -1586,8 +1587,10 @@ const BILL_PLAUSIBILITY = {
   GAS_READ_FACTOR_HI: 2,
   ELECTRIC_READ_REL: 0.02,
   ELECTRIC_READ_ABS: 5,
-  MAX_DECIMALS: { Water: 0, Sewer: 0, Electric: 2, Gas: 3, Propane: 2 },
+  MAX_DECIMALS: { Water: 0, Sewer: 0, Electric: 4, Gas: 3, Propane: 2 }, // the usage; an Electric kWh Used prints 4 decimals (bill-layout.js kWhConsumed)
+  MAX_READ_DECIMALS: { Water: 0, Sewer: 0, Electric: 4, Gas: 0, Propane: 0 }, // the meter reads; an Electric Start/End Read prints 4 decimals ("39,913.7864")
   STORM_RANGE: { min: 0.5, max: 250 }, // $ per month for a stormwater fee
+  SEASONAL: ['Electric', 'Gas', 'Propane'], // commodities whose usage follows the season
 };
 const _BP_TYPE = { Electric: 'kwh', Gas: 'gas', Propane: 'propane', Water: 'water', Sewer: 'sewer', Stormwater: 'stormwater' };
 const _BP_USAGE_FIELD = { Electric: 'kWhConsumed', Gas: 'NaturalGasTherms', Propane: 'GallonsDelivered', Water: 'WaterUsage', Sewer: 'SewerUsage' };
@@ -1680,7 +1683,7 @@ function computeBillPlausibility(bill, history) {
     else cells.push(['StartRead', bill.StartRead, 'start read'], ['EndRead', bill.EndRead, 'end read']);
     const seen = {};
     cells.forEach(([field, v, label]) => {
-      const dec = field === 'StartRead' || field === 'EndRead' || /read$/.test(label) ? 0 : maxDec;
+      const dec = field === 'StartRead' || field === 'EndRead' || /read$/.test(label) ? P.MAX_READ_DECIMALS[comm] : maxDec;
       if (_bpDecimals(v) > dec && !seen[label]) {
         seen[label] = true;
         add('decimals', field, 'The ' + label + ' ' + fmtN(parseBillNumber(v)) + ' has ' + _bpDecimals(v) + ' decimals; the bill prints ' + (dec ? 'up to ' + dec : 'whole numbers'));
@@ -1724,7 +1727,11 @@ function computeBillPlausibility(bill, history) {
       const sameMonth = billsInSameMonthOtherYears(bill, rows.map((r) => r.h));
       const pool = sameMonth.length ? sameMonth.map((h) => _bpRateParts(h, comm).usage) : rows.map((r) => r.p.usage);
       const med = _bfMedian(pool.filter((v) => v > 0));
-      if (med > 0 && (usage / med < 1 / P.USAGE_BAND || usage / med > P.USAGE_BAND))
+      // Electric, gas and propane use swings with the season (a December bill against summer bills is 5x or more). The
+      // median of the last bills is a fair yardstick only when it spans a full year; with less, only the same month of
+      // another year can judge the usage. The decimals, reads and range checks still catch a misread number.
+      const seasonalMedianUnfair = !sameMonth.length && P.SEASONAL.includes(comm) && rows.length < P.HISTORY_BILLS;
+      if (!seasonalMedianUnfair && med > 0 && (usage / med < 1 / P.USAGE_BAND || usage / med > P.USAGE_BAND))
         add('history usage', usageField, 'Usage ' + fmtN(usage) + ' ' + _BP_UNIT[comm].slice(1) + '; ' + (sameMonth.length ? 'same month of other years' : wording) + ' median ' + fmtN(med) + ' (outside ' + 1 / P.USAGE_BAND + 'x to ' + P.USAGE_BAND + 'x)');
     }
     // A normally fixed charge against the last saved value.
@@ -1740,7 +1747,9 @@ function computeBillPlausibility(bill, history) {
       const sameMonth = billsInSameMonthOtherYears(bill, rows.map((r) => r.h));
       const pool = (sameMonth.length ? sameMonth.map(_bpTotal) : rows.map((r) => r.total)).filter((v) => v > 0);
       const med = _bfMedian(pool);
-      if (med > 0 && (total / med < 1 / P.TOTAL_BAND || total / med > P.TOTAL_BAND))
+      // Same reason as the usage check above: a seasonal bill total follows the season.
+      const seasonalMedianUnfairTotal = !sameMonth.length && P.SEASONAL.includes(comm) && rows.length < P.HISTORY_BILLS;
+      if (!seasonalMedianUnfairTotal && med > 0 && (total / med < 1 / P.TOTAL_BAND || total / med > P.TOTAL_BAND))
         add('history total', 'TotalCurrentCharges', 'Total $' + total.toFixed(2) + '; ' + (sameMonth.length ? 'same month of other years' : wording) + ' median $' + med.toFixed(2) + ' (outside ' + '1/' + P.TOTAL_BAND + 'x to ' + P.TOTAL_BAND + 'x)');
     }
   }

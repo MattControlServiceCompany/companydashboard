@@ -3319,6 +3319,18 @@ async function _postExtractionVerify(bills, utilityName, rawText) {
         siblings.forEach((sp, si) => {
           if (si !== e.idx && sp && sp.qty > 0) sources.push({ qty: sp.qty, where: 'the other ' + (e.unit || '') + ' line' });
         });
+        // An ECA charge split at a rate change prints the period's kWh on the EER and PTS lines: the ECA lines add up to
+        // that kWh. So this line's quantity is the printed period kWh less the other ECA line(s). This is an identity of
+        // the bill, not a small misread, so it is exempt from the closeness test below; the printed charge (to the
+        // cent) still has to agree.
+        if (/^kwh$/i.test(e.unit || '') && e.field === 'ECACharge' && siblings.length > 1) {
+          const otherKwh = siblings.reduce((sum, sp, si) => (si !== e.idx && sp && sp.qty > 0 ? sum + sp.qty : sum), 0);
+          for (const periodField of ['EERCharge', 'PTSCharge']) {
+            const periodKwh = b._rates[periodField] && b._rates[periodField].qty > 0 ? b._rates[periodField].qty : 0;
+            const derived = Math.round((periodKwh - otherKwh) * 10000) / 10000;
+            if (periodKwh > 0 && derived > 0) sources.push({ qty: derived, where: 'the ' + periodField.slice(0, 3) + ' line less the other ECA line', fromIdentity: true });
+          }
+        }
         if (/^kw$/i.test(e.unit || '')) {
           const ak = parseBillNumber(b.ActualKW);
           const bk = parseBillNumber(b.BilledKW);
@@ -3328,7 +3340,7 @@ async function _postExtractionVerify(bills, utilityName, rawText) {
         const tol = Math.max(0.05, 0.001 * e.qty);
         const ties = new Map(); // distinct candidate qty -> where
         for (const src of sources) {
-          if (src.qty === e.qty || Math.abs(src.qty - e.qty) > tol || ties.has(src.qty)) continue;
+          if (src.qty === e.qty || (!src.fromIdentity && Math.abs(src.qty - e.qty) > tol) || ties.has(src.qty)) continue;
           if (Math.round(src.qty * e.rate * ratio * 100) === Math.round(e.actual * 100)) ties.set(src.qty, src.where);
         }
         let newQty;

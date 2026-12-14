@@ -2902,6 +2902,16 @@ function _evgTouFromText(tc, kwhConsumed, svc, kw, nextChgLine, getAmt) {
 // _rates entries the other readers use (each part carries its season), and drops the older partial-read notes.
 function _evgApplyTou(result, tou) {
   const lines = tou.res.lines;
+  // A printed per-kWh rate with ONE digit read wrong (3 read as 8): the line's own printed charge and kWh decide. Same
+  // repair as the single-part rate check (_evgRateDigitRepair): only a unique one-digit change that makes kWh x rate
+  // equal the printed charge. The charge and the kWh are never changed.
+  lines.forEach((l) => {
+    if (!(l.kwh > 0 && l.rate > 0 && l.charge > 0)) return;
+    const fixedRate = _evgRateDigitRepair(l.rate, l.kwh, l.charge);
+    if (fixedRate === null) return;
+    result['_tou_rate_repair_' + l.prefix] = { ocrRate: l.rate, repairedRate: fixedRate, kwh: l.kwh, charge: l.charge };
+    l.rate = fixedRate;
+  });
   touApplyToBill(result, lines);
   result._touTol = tou.res.tol;
   result._touLines = {
@@ -4024,6 +4034,9 @@ function _extractEvergy(t, acctOverride, addrOverride) {
       const fixed = _lostPoint(row[gi], 5, 7);
       if (fixed) row[gi] = fixed;
     }
+    // A bill with no RKVA column ends its meter row at KW Used; a stray mark after it ("[3") is read as a RKVA of 3. Every
+    // RKVA Used value prints as ###.#### (a lost point leaves 5 or more digits, repaired above), so 1 to 4 bare digits are noise.
+    if (row[10] && /^\d{1,4}$/.test(row[10])) row[10] = undefined;
     const _diffFixed = _lostPoint(row[6], 5, 8);
     const _kwhFixed = _lostPoint(row[8], 5, 9);
     if (_diffFixed || _kwhFixed) {
@@ -4200,7 +4213,9 @@ function _extractEvergy(t, acctOverride, addrOverride) {
       if (_isRolloverRow) continue;
     }
     const calcDiff0 = parseFloat((endR - startR).toFixed(4));
-    if (Math.abs(calcDiff0 - diff) < 0.001) continue; // already self-consistent, nothing to fix
+    // Self-consistent means within the 0.0005 that every read fix below uses. A gap of 0.001 (one misread digit in the
+    // third decimal) is NOT consistent: a difference that is 0.001 in the decimal text is 0.00099999... in floating point, which a "< 0.001" test counted as equal.
+    if (Math.abs(calcDiff0 - diff) < 0.0005 + 1e-9) continue; // already self-consistent, nothing to fix
 
     const _tryFixReads = (trustedDiff) => {
       const diffTimesM = parseFloat((trustedDiff * mult).toFixed(4));
@@ -4390,7 +4405,9 @@ function _extractEvergy(t, acctOverride, addrOverride) {
     const mult = parseBillNumber(r[7]);
     if (!(kwh > 0 && end > 0 && start > 0 && diff > 0 && mult > 0)) return kwh;
     const product = parseFloat((diff * mult).toFixed(4));
-    if (Math.abs(product - kwh) < 0.01) return kwh;
+    // Print tolerance: half a unit of the kWh digit plus half a unit of the difference's digit times the multiplier (a
+    // multiplier is a whole number on these bills). A flat 0.01 let a kWh column misread in the third decimal pass.
+    if (Math.abs(product - kwh) <= 0.00005 + 0.00005 * mult + 1e-6) return kwh;
     if (!_reconcileNumber(r[8], product, 3)) return kwh;
     if (Math.abs(parseFloat((end - start).toFixed(4)) - diff) < 0.001) return product;
     const readsExplain = (d) =>

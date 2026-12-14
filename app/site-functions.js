@@ -2508,6 +2508,10 @@ async function siteResetAllMeterTableSettings() {
    site-ui.js delegates to this array and should NOT maintain its own copy.
 */
 var RELEASE_NOTES = [
+  { v: 'v2026.12.14.450', date: '2026-12-14', title: 'PDF/OCR: fewer false holds and misread values on electric bills',
+    items: [ { type: 'fixed', text: 'PDF/OCR: an electric bill is no longer held for "decimals" when its meter reads and kWh are printed to 4 decimals, as the utility prints them. Other commodities keep the check.' },
+             { type: 'fixed', text: 'PDF/OCR: an end read with one digit misread in the third decimal is now repaired from the printed read difference. A misread kWh Used of one meter on a two-meter bill is repaired the same way. A rate with one misread digit on a winter or summer energy line is repaired from the line kWh and charge. The quantity of a split ECA line is set from the printed period kWh less the other ECA line. A stray mark after KW Used is no longer read as an RKVA value.' },
+             { type: 'fixed', text: 'PDF/OCR: a heating or cooling season bill is no longer held for usage or total against the last bills when fewer than 12 bills of that electric, gas or propane meter are saved and no same month of another year exists.' } ] },
   { v: 'v2026.12.14.449', date: '2026-12-14', title: 'Service Proposal: counts instead of Included, one name per item',
     items: [ { type: 'changed', text: 'Service Proposal: the scope tables show the real count where they said Included (for example 202 terminal unit programs upgraded, 8 manual overrides removed). The minimum outdoor air work and each item of the other work have a row of their own. A library with work and no estimated saving shows $0. The savings tables say 2025, the page 1 text says libraries and kinds of opportunity, and the Long-Term Vision no longer lists fault reports as later work. No saving or price changed.' } ] },
   { v: 'v2026.12.14.448', date: '2026-12-14', title: 'Service Proposal: one affinity-law owner',
