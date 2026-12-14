@@ -1,9 +1,9 @@
-// tools/test-proposal-no-setpoint-schedule.js - the Service Proposal has no setpoint or schedule work (Matt 2026-11-18). SYNTHETIC data only,
-// headless bundled Chromium.
-//   1. No priced row, line or price in Compliance, Recommended or Full Scope is a zone setpoint or schedule reprogramming (no sprg_ row, no
-//      isSetpointReprogram, no oppKey zoneSetpoints / schedules / lightingSchedule); the removed builder, plan and constants no longer exist.
+// tools/test-proposal-no-setpoint-schedule.js - the setpoint and schedule work of the Service Proposal (Manager 2026-12-14: "Let's keep all 14 in and show the estimated savings associated
+// with them", which replaces the rule of Matt 2026-11-18 that left them out). SYNTHETIC data only, headless bundled Chromium.
+//   1. Compliance has no setpoint or schedule row; Recommended and Full Scope price one zone setpoint row for each library whose zones differ (oppKey zoneSetpoints, 0.25 hour a zone);
+//      the old reprogramming builder, plan and constants (sprg_, isSetpointReprogram) no longer exist.
 //   2. The Cost Summary data total of each option equals the total of its rows.
-//   3. The rendered Service Proposal text (all options, Order of Work, steps, cost lines) has no setpoint or schedule sentence.
+//   3. The rendered Service Proposal text names the zone setpoints.
 //   4. The Audit Report still reports the setpoints: Appendix A (Setpoint Programming Review) prints "N of M zones differ from the standard
 //      setpoints" for the same libraries, and the Audit Report text does not say that the Service Proposal covers the work.
 // Run: CH_TMP_ROOT=<scratch> node tools/test-proposal-no-setpoint-schedule.js   (exit 0 = all pass)
@@ -67,6 +67,7 @@ const near = (a, b) => Math.abs(a - b) < 0.006;
         tiers[t] = {
           rows: all.length,
           spRows: all.filter(isSp).length,
+          spZones: all.filter((r) => r.oppKey === 'zoneSetpoints').reduce((s, r) => s + (r.qty || 0), 0),
           items: all.map((r) => String(r.item || '') + ' ' + String(r.note || '')).filter((x) => /set ?point|schedul/i.test(x)).length,
           grand: _pricingComputeTotals(s.base, est, pid).grand,
         };
@@ -104,13 +105,18 @@ const near = (a, b) => Math.abs(a - b) < 0.006;
     ok(out.removed.builder === 'undefined' && out.removed.plan === 'undefined' && out.removed.sched === 'undefined' && out.removed.sp === 'undefined', 'the setpoint pricing builder, plan and constants no longer exist: ' + JSON.stringify(out.removed));
     TIERS.forEach((t) => {
       const T = out.tiers[t];
-      ok(T.rows > 0 && T.spRows === 0, t + ': no setpoint or schedule row (' + T.rows + ' rows)');
-      ok(T.items === 0, t + ': no row text names a setpoint or schedule');
+      if (t === 'compliance') {
+        ok(T.rows > 0 && T.spRows === 0, t + ': no setpoint or schedule row (' + T.rows + ' rows)');
+        ok(T.items === 0, t + ': no row text names a setpoint or schedule');
+      } else {
+        ok(T.rows > 0 && T.spRows > 0, t + ': has the zone setpoint rows (' + T.spRows + ' of ' + T.rows + ' rows)');
+        ok(T.spZones === 5, t + ': the zone setpoint rows price the 5 zones that differ (3 + 2): ' + T.spZones);
+      }
       ok(near(out.summaryGrand[t], T.grand), t + ': the Cost Summary data total equals the tier total (' + out.summaryGrand[t] + ')');
     });
     // ---- 3. the rendered proposal ----
     ok(out.propLen > 500, 'the Service Proposal rendered (' + out.propLen + ' characters)');
-    ok(out.propHits.length === 0, 'the Service Proposal text has no setpoint or schedule word: ' + JSON.stringify(out.propHits));
+    ok(out.propHits.length > 0 && /Zone setpoints/.test(out.propHits.join(' ')), 'the Service Proposal text names the zone setpoints: ' + JSON.stringify(out.propHits.slice(0, 3)));
     // ---- Step 1 text: one text for the step table and the Order of Work, with no setpoint sentence ----
     ok(out.step1 === 'undefined', 'the Step 1 sentence builder is gone: the Order of Work is a table of short names (Matt 2026-12-14)');
     const src = require('fs').readFileSync(path.join(ROOT, 'app', 'report-engine.js'), 'utf8');

@@ -76,7 +76,7 @@ check(!/bits\[0\] \+ ' for '/.test(RE) && /function some\(keys, noun\)/.test(RE)
 check(!/Alarms and reports that show/.test(RE) && !/'Better comfort and efficiency from '/.test(RE), 'P1. Recommended "What you get" is removed: no alarm or report claim');
 
 // P2
-check(!/'finish ' \+ _a36DetJoin/.test(RE) && /_RPT_A36_ORDER_NAMES\[st\.kind\]/.test(RE) && /terminal: 'Terminal unit program upgrade'/.test(RE), 'P2. Order of Work: one table row per kind of work, one short name in each Work cell, no finish/continue steps (Matt 2026-11-19; the joined sentence is replaced by the table of 2026-12-14: one name for one item)');
+check(!/'finish ' \+ _a36DetJoin/.test(RE) && /_RPT_A36_ORDER_NAMES\[st\.kind\]/.test(RE) && /terminal: 'Terminal unit program update'/.test(RE), 'P2. Order of Work: one table row per kind of work, one short name in each Work cell, no finish/continue steps (Matt 2026-11-19; the joined sentence is replaced by the table of 2026-12-14: one name for one item)');
 const names = ['Duct Static Pressure Reset', 'Check a zone air temperature sensor that reads wrong', 'Check a discharge airflow sensor that reads wrong'].map((l, gi) => (gi > 0 ? l.replace(/^Check /, 'check ') : l));
 check(sb._a36DetJoin(names) === 'Duct Static Pressure Reset, check a zone air temperature sensor that reads wrong and check a discharge airflow sensor that reads wrong', 'P2. joined text reads as one sentence');
 

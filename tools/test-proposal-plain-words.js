@@ -109,7 +109,7 @@ const noCmt = (x) => x.replace(/^[ \t]*\/\/.*$/gm, '').replace(/[ \t]\/\/ .*$/gm
 const proposalSrc = noCmt(fnSrc(RE, '_rptA36RecommendedStepPlan') + fnSrc(RE, '_rptA36HardwareCategoryAgg'));
 assert(!/Other Hardware|Flow Meters/.test(proposalSrc), 'no Other Hardware / Flow Meters labels');
 // (Matt 2026-11-19) the five-column step table is gone; the scope of work no longer names steps (no "(Step N)" tags): the Order of Work table is the one reader of the step plan.
-assert(!/_rptA36RecommendedStepPlan/.test(fnSrc(RE, '_rptA36WorkByTypeTokens')) && /_rptA36RecommendedStepPlan/.test(fnSrc(RE, '_rptA36RecommendedTimelineHTML')), 'the work by type names no steps; the order table reads the one step plan');
+assert(!/_rptA36RecommendedStepPlan/.test(fnSrc(RE, '_rptA36WorkByTypeTokens')) && /_rptA36RecommendedStepPlan/.test(fnSrc(RE, '_rptA36OrderOfWorkSteps')) && /_rptA36OrderOfWorkSteps/.test(fnSrc(RE, '_rptA36RecommendedTimelineHTML')), 'the work by type names no steps; the order table reads the one step plan (through _rptA36OrderOfWorkSteps)');
 assert(!/Later/.test(noCmt(fnSrc(RE, '_rptA36RecommendedTimelineHTML'))), 'order table has no Later row');
 assert(!/plantsByName/.test(RE) && !/plantsByName/.test(fnSrc(RE, 'generateASHRAE36Preview')), 'one plant classification for every report: no plantsByName option (was: proposal data built with plantsByName)');
 const oneTime = noCmt(['rptPageASHRAE36ProposalCover', '_rptA36CostSummaryHTML', 'rptPageASHRAE36ProposalPricing', '_rptA36VisionInnerHTML'].map((f) => fnSrc(RE, f)).join('\n')).match(/Each cost is an estimate for the work/g) || [];

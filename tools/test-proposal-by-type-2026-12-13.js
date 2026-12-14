@@ -92,7 +92,7 @@ const ok = (c, m) => {
         );
         return {
           types: model.types.map((t) => ({ n: t.n, name: t.name, rows: t.rows.length, libs: t.libs.length })),
-          auditNumbers: Array.from(new Set(oppList.filter((o) => o.kind !== 'setpoint' && o.kind !== 'schedule').map((o) => o.n))).sort((a, b) => a - b),
+          auditNumbers: Array.from(new Set(oppList.map((o) => o.n))).sort((a, b) => a - b),
           sums,
           lineCounts,
           lineHits,
@@ -115,7 +115,7 @@ const ok = (c, m) => {
         window._rptA36TierCostData = real.tcd;
       }
     });
-    ok(JSON.stringify(res.types.map((t) => t.n)) === JSON.stringify(res.auditNumbers), 'the types are the Audit numbers ' + res.auditNumbers.join(',') + ' in number order, without setpoint and schedule types: ' + res.types.map((t) => t.n).join(','));
+    ok(JSON.stringify(res.types.map((t) => t.n)) === JSON.stringify(res.auditNumbers), 'the types are the Audit numbers ' + res.auditNumbers.join(',') + ' in number order (all the types of the Audit, Matt 2026-12-14): ' + res.types.map((t) => t.n).join(','));
     ok(res.types[0].name === 'Hot water pump differential pressure reset' && res.types[1].name === 'No building power meter', 'the type name is the one name of its work (sentence case; the Issue wording of the Audit where no program has a name): ' + res.types.slice(0, 2).map((t) => t.name).join(' / '));
     ok(res.nameOcc === 'Occupancy-Based Ventilation', 'issue texts that differ only by a bracket take the common name: ' + res.nameOcc);
         ok(res.nameOne === 'Economizer', 'one issue text is the name');
@@ -127,7 +127,7 @@ const ok = (c, m) => {
     ok(Object.keys(res.lineHits).length === 10 && Object.keys(res.lineHits).every((k) => res.lineHits[k] === 1), 'each of the 10 cost lines is in exactly one type block: ' + JSON.stringify(res.lineHits));
     ok(['recommended', 'compliance', 'full-scope'].every((k) => res.lineCounts[k].model === res.lineCounts[k].detail), 'the lines of each option in the blocks = the lines of the option: ' + JSON.stringify(res.lineCounts));
     ok(['recommended', 'compliance', 'full-scope'].every((k) => res.sums[k].model === res.sums[k].detail), 'the quantities of each option add up to the cost lines: ' + JSON.stringify(res.sums));
-    ok(!res.types.find((t) => t.n === 4) && !/Zone setpoints|setpoints differ/.test(res.text), 'the setpoint type is not in the Service Proposal (Matt 2026-11-18: take out anything that has to do with changing set points or schedules)');
+    ok(!!res.types.find((t) => t.n === 4), 'the setpoint type is in the Service Proposal (Manager 2026-12-14: all the types of the Audit are in)');
     ok(!/No\. 4  Zone/.test(res.text), 'no block for the unpriced type');
     ok(!/cold deck/.test(res.text) && /Manual override/.test(res.text), 'the override type is a row of the Work by Opportunity Type table; the old cold deck wording is not printed (Matt 2026-12-14: no sentences in the tables)');
     ok(/Work by Opportunity Type/.test(res.text) && /Work by Library/.test(res.text), 'the type and library scope tables are printed (Matt 2026-12-14: tables, not sentences)');

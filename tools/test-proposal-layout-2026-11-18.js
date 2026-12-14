@@ -94,7 +94,7 @@ const ok = (c, m) => {
     const fs = res.cost.tiers.find((t) => t.key === 'full-scope');
     ok(res.cost.roomCo2 && res.cost.roomCo2.qty > 0, 'the synthetic project has room CO2 sensors in Full Scope: ' + JSON.stringify(res.cost.roomCo2));
     ok(fs && res.pages[0].text.indexOf(usd(fs.total)) >= 0, 'page 1 prints the Full Scope total from _rptA36TierCostData: ' + (fs && usd(fs.total)));
-    ok(fs && res.all.split(usd(fs.total)).length - 1 === 1 && !/The options below are three ways/.test(res.all), 'with the savings box off there is no Cost Estimate page: the Cost Summary of page 1 is the one cost table (Matt 2026-12-13)');
+    ok(fs && res.all.split(usd(fs.total)).length - 1 === 2 && !/The options below are three ways/.test(res.all), 'with the savings box off there is no Cost Estimate page: the Cost Summary of page 1 is the one cost table; the Full Scope price is printed once more, as the total of the Long-Term Vision table (Manager 2026-12-14)');
     // (Matt 2026-11-19) Recommended and Compliance can add the room CO2 sensors as an optional scope (Matt 2026-11-13); Full Scope never has an optional line.
     const optN = Object.keys(res.cost.optionalCo2 || {}).length;
     ok(!res.cost.optionalCo2['full-scope'] && (res.all.match(/Optional: \d+ room CO2 sensors?( with occupancy-based ventilation| \(sensors only\))?: \+\$[\d,]+/g) || []).length === 2 * optN, 'the optional room CO2 line is on the Cost Summary and the optional table of the work pages, for each option that has it (' + optN + ' options), never for Full Scope (Matt 2026-11-19)');

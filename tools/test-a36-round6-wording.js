@@ -33,17 +33,12 @@ const RE = fs.readFileSync(path.join(ROOT, 'app', 'report-engine.js'), 'utf8');
 
     // ---- F1: Order of Work rows ----
     const f1 = await page.evaluate(() => {
-      const realPlan = window._rptA36RecommendedStepPlan;
-      const g = (label) => ({ label: label, buildings: [] });
-      // Matt 2026-11-19: one step per kind of work, each kind named once (no finish/continue rows).
-      window._rptA36RecommendedStepPlan = () => ({
-        steps: [
-          { kind: 'check', groups: [] },
-          { kind: 'meter', groups: [g('Building power meter')] },
-          { kind: 'plant', groups: [g('Supply air temperature reset'), g('Economizer'), g('CO2-based outdoor air control')] },
-          { kind: 'terminal', groups: [g('Terminal unit program upgrade')] },
-        ],
-        stepCount: 4,
+      const realSteps = window._rptA36OrderOfWorkSteps;
+      // Matt 2026-11-19: one step per kind of work, each kind named once (no finish/continue rows). Manager 2026-12-14: the Order of Work is a table of numbers
+      // (_rptA36OrderOfWorkSteps); the names are the short names of _RPT_A36_ORDER_NAMES.
+      window._rptA36OrderOfWorkSteps = () => ({
+        steps: ['check', 'meter', 'plant', 'terminal'].map((kind, i) => ({ kind: kind, name: _RPT_A36_ORDER_NAMES[kind], libraries: i + 1, quantity: i + ' devices', price: 100 * (i + 1), savings: 10 * i })),
+        total: { libraries: 4, price: 1000, savings: 60 },
       });
       try {
         const html = _rptA36RecommendedTimelineHTML({ project: { id: 1 } });
@@ -51,13 +46,13 @@ const RE = fs.readFileSync(path.join(ROOT, 'app', 'report-engine.js'), 'utf8');
         box.innerHTML = html;
         return [...box.querySelectorAll('tbody tr')].map((tr) => [...tr.querySelectorAll('td')].map((td) => td.textContent));
       } finally {
-        window._rptA36RecommendedStepPlan = realPlan;
+        window._rptA36OrderOfWorkSteps = realSteps;
       }
     });
-    ok(f1.length === 4 && f1.every((r, i) => r[0] === 'Step ' + (i + 1)), 'F1. four steps in the plan give four rows with the same step numbers: ' + JSON.stringify(f1.map((r) => r[0])));
+    ok(f1.length === 5 && f1.slice(0, 4).every((r, i) => r[0] === 'Step ' + (i + 1)) && f1[4][0] === 'Total' && f1[4][5] === '$60', 'F1. four steps in the plan give four rows with the same step numbers and a total row: ' + JSON.stringify(f1.map((r) => r[0])));
     ok(f1[1] && f1[1][1] === 'Building power meters', 'F1. the meter step is a short name (Matt 2026-12-14: a table cell, not a sentence): ' + (f1[1] && f1[1][1]));
     ok(f1[2] && f1[2][1] === 'Air handler and plant sequences', 'F1. the sequence step is one short name: ' + (f1[2] && f1[2][1]));
-    ok(f1[3] && f1[3][1] === 'Terminal unit program upgrade', 'F1. the terminal step is one short name: ' + (f1[3] && f1[3][1]));
+    ok(f1[3] && f1[3][1] === 'Terminal unit program update', 'F1. the terminal step is one short name: ' + (f1[3] && f1[3][1]));
     ok(!f1.some((r) => /finish|continue/i.test(r[1] || '')), 'F1. no finish/continue rows (Matt 2026-11-19)');
 
     // ---- synthetic projects: single-zone only, mixed, multi-zone only ----

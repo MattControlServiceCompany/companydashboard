@@ -166,7 +166,7 @@ const ok = (c, m) => {
       t.body.forEach((r) => r.forEach((c, i) => cells.push({ c, head: i === 0 ? '' : t.heads[i] || '', table: t.head }))); // column 0 holds the row names
     });
     const moneyHead = (h) => /\(\$\)|\(\$\/yr\)/.test(h);
-    const badMoney = cells.filter((x) => (/\$/.test(x.c) && !/^-?\$[\d,]+$/.test(x.c)) || (moneyHead(x.head) && !/^(-?\$[\d,]+|—)$/.test(x.c)));
+    const badMoney = cells.filter((x) => (/\$/.test(x.c) && !/^-?\$[\d,]+$/.test(x.c) && !/ \(\$\)$/.test(x.c)) || (moneyHead(x.head) && !/^(-?\$[\d,]+|—|Devices only)$/.test(x.c))); // a row name of the monthly table ends with ($); Compliance says Devices only (Manager 2026-12-14)
     ok(cells.length > 50 && badMoney.length === 0, '2. every money cell starts with "$" or "-$" (' + cells.length + ' cells): ' + JSON.stringify(badMoney.slice(0, 4)));
     const longCells = cells.filter((x) => x.c.split(/\s+/).filter(Boolean).length > 6);
     ok(longCells.length === 0, '3. no cell holds more than 6 words: ' + JSON.stringify(longCells.slice(0, 3)));
@@ -181,22 +181,28 @@ const ok = (c, m) => {
     ok(!/\$\/yr|Payback|Savings/i.test(out.off.text), '5. savings box off: no savings, payback or "$/yr" text');
     const num = (s) => Number(String(s).replace(/[$,]/g, '')) || 0;
     ok(out.monthly.length === 2, '6. one monthly table for each option with savings: ' + out.monthly.length);
+    // The monthly tables are transposed (Manager 2026-12-14): columns Month label, Jan..Dec, Year; rows = 3 block rows and the values:
+    // 0 Baseline, 1 kWh, 2 Therms, 3 Cost ($), 4 HVAC estimate, 5 kWh, 6 Therms, 7 Saving, 8 kWh saved, 9 Therms saved, 10 Savings ($), 11 Savings (%)
     out.monthly.forEach((t) => {
-      const months = t.body.slice(0, 12);
-      const year = t.body[12];
-      const sumOk = [1, 2, 3, 4, 5, 6, 7, 8].every((c) => Math.abs(months.reduce((a, r) => a + num(r[c]), 0) - num(year[c])) < 0.5);
-      ok(t.body.length === 13 && year[0] === 'Year' && sumOk, '6. ' + t.head + ': the 12 months add up to the Year row: ' + year.join(' | '));
+      const yearCol = 13;
+      const sumOk = [1, 2, 3, 5, 6, 8, 9, 10].every((r) => {
+        const row = t.body[r];
+        let s = 0;
+        for (let m = 1; m <= 12; m++) s += num(row[m]);
+        return Math.abs(s - num(row[yearCol])) < 0.5;
+      });
+      ok(t.body.length === 12 && t.heads[yearCol] === 'Year' && t.heads[1] === 'Jan' && t.heads[12] === 'Dec' && sumOk, '6. ' + t.head + ': the 12 months add up to the Year column in every row: ' + t.body[10].join(' | '));
     });
     const summary = out.on.tables.filter((t) => t.head === 'Cost Summary')[0];
     const recRow = summary && summary.body.filter((r) => r[0] === 'Recommended')[0];
-    ok(recRow && recRow[3] === out.monthly[0].body[12][8], '6. the Year savings of the monthly table is the savings of the Cost Summary: ' + (recRow && recRow[3]) + ' / ' + out.monthly[0].body[12][8]);
+    ok(recRow && recRow[3] === out.monthly[0].body[10][13], '6. the Year savings of the monthly table is the savings of the Cost Summary: ' + (recRow && recRow[3]) + ' / ' + out.monthly[0].body[10][13]);
     ok(Math.abs(out.hvacOut.kwh - out.hvacOut.wantKwh) < 1e-6 && Math.abs(out.hvacOut.therms - out.hvacOut.wantTherms) < 1e-6 && out.hvacOut.noWeather === null, '7. svMonthlyHvacLoad: the 12 months add up to the yearly load (' + out.hvacOut.kwh + ' kWh, ' + out.hvacOut.therms + ' therms); null without hours');
-    const baseCols = (t) => t.body.map((r) => r.slice(0, 6).join('|'));
+    const baseCols = (t) => t.body.slice(0, 7).map((r) => r.join('|'));
     ok(out.monthly.length === 2 && JSON.stringify(baseCols(out.monthly[0])) === JSON.stringify(baseCols(out.monthly[1])), '9. the baseline columns (kWh, therms, cost, HVAC kWh, HVAC therms) are the same in both monthly tables (ONE baseline of all libraries)');
     const libTable = out.on.tables.filter((t) => t.head === 'Savings by Library')[0];
     const libRows = libTable ? libTable.body.slice(0, -1) : [];
     ok(libRows.length === 13 && libRows.every((r) => /^\$[\d,]+$/.test(r[1])), '10. Savings by Library has a row and a utility cost for every library with utility data (13): ' + libRows.length);
-    ok(libTable && libTable.body[libTable.body.length - 1][1] === out.monthly[0].body[12][3] && libTable.body[libTable.body.length - 1][1] === out.monthly[1].body[12][3], '11. the library utility cost total is the Year baseline cost of both monthly tables: ' + (libTable && libTable.body[libTable.body.length - 1][1]) + ' / ' + out.monthly[0].body[12][3]);
+    ok(libTable && libTable.body[libTable.body.length - 1][1] === out.monthly[0].body[3][13] && libTable.body[libTable.body.length - 1][1] === out.monthly[1].body[3][13], '11. the library utility cost total is the Year baseline cost of both monthly tables: ' + (libTable && libTable.body[libTable.body.length - 1][1]) + ' / ' + out.monthly[0].body[3][13]);
     ok(libRows.some((r) => r[0] === 'Library M' && r[2] === '\u2014' && r[4] === '\u2014'), '12. a library in no option shows its utility cost and a dash for savings');
     ok(out.on.tables.every((t) => t.head !== 'Estimated Savings'), '13. no Estimated Savings table (the Cost Summary has the price, savings and payback)');
     ok(/\$7,700/.test(out.tab) && !/\$1,100/.test(out.tab), '8. the Cost Estimate tab prints the estimate of the summary data (after the overlap), not its own: ' + out.tab.slice(out.tab.indexOf('estimated'), out.tab.indexOf('estimated') + 80));

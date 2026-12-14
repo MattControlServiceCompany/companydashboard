@@ -134,7 +134,7 @@ const ok = (c, m) => {
       host.innerHTML = html;
       const pagesEls = [...host.querySelectorAll('.rpt-page')];
       const allText = host.textContent.replace(/\s+/g, ' ');
-      const optLineCount = (allText.replace(/\s+/g, ' ').match(/Optional CO2 sensors \((Recommended|Compliance)\) ?\d+ meeting room CO2 sensors? ?\$[\d,]+/g) || []).length;
+      const optLineCount = (allText.replace(/\s+/g, ' ').match(/Optional CO2 sensors \((Recommended|Compliance)\) ?\d+ room CO2 sensors?(?: with programming|, devices only) ?\$[\d,]+/g) || []).length;
       const res = {
         nRows: rowsRec.length,
         idsOnce: ids.length === new Set(ids).size,

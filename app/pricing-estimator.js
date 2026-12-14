@@ -63,6 +63,10 @@ const OVERRIDE_RELEASE_HOURS = 1.0; // release one manual override (one place th
 // Manager covering estimate 2026-11-25 (6e4b6e04), editable: enable one disabled sequence of the control program (switch it on, check the setpoint
 // it holds, test it). One line per library ("Enable the disabled sequences"), the hours counted for each disabled sequence of the library.
 const DISABLED_SEQUENCE_HOURS_EACH = 0.5;
+// Manager decision 2026-12-14 (all 14 kinds of opportunity in the proposal), editable: change the setpoints of one zone program to the standard values (a value change with no new
+// logic: a quarter of the one hour of a terminal unit program upgrade); set the occupied schedule of one unit (the same half hour as enabling one disabled sequence).
+const ZONE_SETPOINT_HOURS_EACH = 0.25;
+const SCHEDULE_HOURS_EACH = 0.5;
 const PHOTOCELL_MATERIAL_PRICE = 150; // exterior lighting photocell, per library
 const PHOTOCELL_HOURS = 3; // install and wire it, per library
 const OCCUPANCY_SENSOR_MATERIAL_PRICE = 120; // interior lighting occupancy sensor, per affected interior lighting unit
@@ -3427,14 +3431,20 @@ function buildOpportunityLaborRows(projId, buildingNames) {
       device(f, n, OCCUPANCY_SENSOR_MATERIAL_PRICE, OCCUPANCY_SENSOR_HOURS, plural(n, 'interior lighting unit'), 'Occupancy sensor for each interior lighting unit.', 'Occupancy Sensors for Interior Lighting');
     } else if (f.key === 'powerMeter') {
       device(f, 1, POWER_METER_PRICE, 0, '1 power meter', 'Building power meter on the building automation system.', 'Building Power Meters', true);
+    } else if (f.key === 'zoneSetpoints') {
+      var nZones = Math.max(f.units || 0, 1);
+      labor(f, nZones, ZONE_SETPOINT_HOURS_EACH * nZones, plural(nZones, 'zone'), 'Set the zone setpoints to the Control Service Company standard setpoints.');
+    } else if (f.key === 'schedules') {
+      var nSched = Math.max(f.units || 0, 1);
+      labor(f, nSched, SCHEDULE_HOURS_EACH * nSched, plural(nSched, 'scheduled unit'), 'Set the occupied schedule of each unit to the Control Service Company standard schedule.');
     }
   });
   return rows;
 }
 
 /* ── _pricingProgramRows(projId) ── every programming line the findings add to Recommended and Full Scope: the
-   terminal unit upgrade of each library, and the priced override, lighting and power meter opportunities. The setpoint and schedule
-   opportunities of the audit have no priced line (Matt 2026-11-18). */
+   terminal unit upgrade of each library, and the priced override, lighting, power meter, zone setpoint and schedule opportunities
+   (Manager decision 2026-12-14: the setpoint and schedule opportunities are priced; they were left out by the rule of 2026-11-18). */
 function _pricingProgramRows(projId) {
   return buildTerminalStandardRows(projId).concat(buildOpportunityLaborRows(projId));
 }
@@ -4670,9 +4680,41 @@ function _pricingEstimateBuilding(projId, name, ctx) {
   var out = null;
   if (rt && ab && rt.use.kwh > 0) {
     out = { use: rt.use, unitCost: { elec: rt.elec, gas: rt.gas || 0 }, m: _pricingMeasureBuilding(projId, name, rt.use, ab) };
+    out.m.zoneConditioning = _pricingZoneConditioning(ctx, name);
   }
   ctx.bld[name] = out;
   return out;
+}
+// _pricingZoneConditioning(ctx, name): the facts the setpoint and schedule measures read (computations/measure-savings.js msZoneConditioning, B.zoneConditioning) for one library, from the
+// Audit Report owners: _a36SetpointBuildingRows (average current setpoints and stored schedule of the zones, the standard setpoints, the zones that differ) and _a36OpportunityList (the units
+// whose schedule runs around the clock or holds no occupied period). Windows are whole hours (start rounded down, stop rounded up); a library with no stored occupied period holds 0 to 24.
+// Returns { current, proposed, currentWindow, scheduleCurrentWindow, proposedWindow, setpointShare, scheduleShare } or null with no setpoint reading.
+function _pricingZoneConditioning(ctx, name) {
+  if (typeof _a36SetpointBuildingRows !== 'function' || typeof _a36OpportunityList !== 'function' || !ctx.ash) return null;
+  if (!ctx.setpointRows) ctx.setpointRows = _a36SetpointBuildingRows(ctx.ash).buildingRows || [];
+  if (!ctx.opportunities) ctx.opportunities = _a36OpportunityList(ctx.ash) || [];
+  var row = ctx.setpointRows.filter(function (r) { return r.name === name; })[0];
+  var num = function (v) { return typeof v === 'number' && isFinite(v); };
+  if (!row || row.singleZone || !num(row.avgHeat) || !num(row.avgCool) || !num(row.avgUnoccHeat) || !num(row.avgUnoccCool) || !num(row.unoccHeatDefault) || !num(row.unoccCoolDefault) || !num(row.recOccHeat) || !num(row.recOccCool)) return null;
+  var window24 = { start: 0, stop: 24 };
+  var fromMinutes = function (startMin, stopMin) {
+    if (!num(startMin) || !num(stopMin) || !(stopMin > startMin)) return window24;
+    return { start: Math.floor(startMin / 60), stop: Math.min(24, Math.ceil(stopMin / 60)) };
+  };
+  var clockMinutes = function (text) {
+    var m = /^(\d+):(\d+)$/.exec(String(text || ''));
+    return m ? parseInt(m[1], 10) * 60 + parseInt(m[2], 10) : null;
+  };
+  var scheduleOpp = ctx.opportunities.filter(function (o) { return o.bName === name && o.key === 'schedules'; })[0];
+  return {
+    current: { occHeat: row.avgHeat, occCool: row.avgCool, unoccHeat: row.avgUnoccHeat, unoccCool: row.avgUnoccCool },
+    proposed: { occHeat: row.recOccHeat, occCool: row.recOccCool, unoccHeat: row.unoccHeatDefault, unoccCool: row.unoccCoolDefault },
+    currentWindow: fromMinutes(row.avgEschStart, row.avgEschStop),
+    scheduleCurrentWindow: window24,
+    proposedWindow: fromMinutes(clockMinutes(row.recSchedStart), clockMinutes(row.recSchedStop)),
+    setpointShare: { n: row.deviatorCount || 0, of: row.totalZones || 0 },
+    scheduleShare: scheduleOpp ? { n: scheduleOpp.units || 0, of: scheduleOpp.total || 0 } : null,
+  };
 }
 // _pricingBuildingHvac(B): the HVAC load of one building (B = _pricingEstimateBuilding) with the hours of each calendar month in which the heating and the cooling of the outdoor air work
 // (msOutdoorAirMonthly: the occupied window of the typical year, the weights every weather part of the monthly savings split already uses). The yearly load is the base the overlap rule
@@ -5111,6 +5153,14 @@ function _pricingEstimateYearsText(years) {
 // first row), shown with the same rounding and years text as the tab. Returns { savings: '$28,700', years: '4' } or null when no item of the line
 // has an estimate (a line with no energy claim, no utility data, or no saving).
 function _pricingLineSavingsText(est, rows) {
+  var line = _pricingLineSavings(est, rows);
+  if (!line || !(_pricingEstimateRound100(line.usd) > 0)) return null;
+  return { savings: '$' + Math.round(_pricingEstimateRound100(line.usd)).toLocaleString('en-US'), years: _pricingEstimateYearsText(line.years) };
+}
+// The ONE value of the estimated saving of one cost line: { usd (per year, signed), years (simple payback, null when none), price } or null when no item of the line has an estimate. The Cost
+// Estimate tab prints it as whole years rounded to $100 (_pricingLineSavingsText, Matt 2026-11-23); the Service Proposal prints the same value as whole dollars with one decimal of payback
+// (Manager 2026-12-14, report-engine.js _rptA36ItemizedSavingsCells).
+function _pricingLineSavings(est, rows) {
   var ids = {};
   (rows || []).forEach(function (r) {
     ids[r.id] = true;
@@ -5124,9 +5174,8 @@ function _pricingLineSavingsText(est, rows) {
     price += it.price;
     likely += it.usd.likely;
   });
-  if (!any || !(_pricingEstimateRound100(likely) > 0)) return null;
-  var years = simplePayback(price, 0, likely).years;
-  return { savings: '$' + Math.round(_pricingEstimateRound100(likely)).toLocaleString('en-US'), years: _pricingEstimateYearsText(years) };
+  if (!any) return null;
+  return { usd: likely, years: simplePayback(price, 0, likely).years, price: price };
 }
 // One item of _pricingOptionSavingsEstimate(...).items as the table shows it (the Cost Estimate tab; the Service Proposal prints _pricingLineSavingsText).
 // Returns { savings, years, title }: cell HTML, and a dash when the item has no energy claim or no formula result.

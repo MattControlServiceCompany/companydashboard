@@ -83,6 +83,7 @@ const ok = (c, m) => {
       const item = (id, price, likely, hasData) => ({ rowIds: [id], price: price, hasData: hasData, years: hasData ? price / likely : null, usd: { low: likely / 2, likely: likely, high: likely * 2 } });
       const optEst = {
         display: { likely: 4400, low: 2100, high: 7000, years: 6 },
+        total: { usd: { likely: 4400 }, years: { likely: 6 } },
         items: [item('r1', 1000, 300, true), item('r2', 500, 0, false)],
       };
       const sdI = JSON.parse(JSON.stringify(sd));
@@ -115,7 +116,7 @@ const ok = (c, m) => {
     ok(out.off === out.missing, 'a missing box key renders the same as false (the box is opt-in, Matt 2026-12-10)');
     ok(/Savings \(\$\/yr\)/.test(out.on) && /\$4,400/.test(out.on), 'ON: the savings column and the option savings figure of the Cost Summary (Matt 2026-12-14: figures in tables, no sentences)');
     ok(/Optional CO2 sensors[^$]*\$[\d,]+\s*\$1,500/.test(out.on), 'ON: the optional room CO2 row of the Cost Summary has its savings');
-    ok(/Compliance\s*Missing Guideline 36 devices\s*\$[\d,]+\s*\u2014\s*\u2014/.test(out.on), 'ON: the Compliance row has no savings (a dash)');
+    ok(/Compliance\s*Missing Guideline 36 devices\s*\$[\d,]+\s*Devices only\s*Devices only/.test(out.on), 'ON: the Compliance row has no savings (Devices only, Manager 2026-12-14)');
     ok(!/savings|payback|per year|range/i.test(out.off), 'OFF: no savings, payback, per year or range text in the proposal: ' + (out.off.match(/.{0,60}(savings|payback|per year|range).{0,60}/i) || [''])[0]);
     ok(!/Cost Estimate/.test(out.on) && /Savings \(\$\/yr\)/.test(out.on), 'ON: no Cost Estimate page (Matt 2026-12-14); the savings columns are printed');
     ok(!/The options below are three ways/.test(out.off), 'OFF: no Cost Estimate page (the Cost Summary of page 1 is the one cost table)');
@@ -125,13 +126,13 @@ const ok = (c, m) => {
     ok(offMoney.length > 0 && offMoney.every((f) => onMoney.indexOf(f) >= 0), 'prices identical: every dollar figure of OFF is also in ON (' + offMoney.length + ' distinct figures)');
     ok(out.tabNone.indexOf('estimated payback of each item is over 10 years') >= 0 && out.tabNoneOff === 'No work is recommended now.' && /estimated payback about 6 years/.test(out.tabEst), 'Cost Estimate tab texts unchanged; the reason is dropped only on request');
     const money2 = (t) => (t.match(/\$[\d,]+/g) || []).slice().sort();
-    ok(/Item Total Quantity Price Estimated Savings per Year Payback \(Years\)/.test(out.it.recOn), 'ITEMIZED ON: Recommended has the columns Estimated Savings per Year and Payback (Years)');
-    ok(/Sequence K1 Programming: k1\. 2 \$1,000 \$300 3 /.test(out.it.recOn) && !/Sequence K2 Programming: k2\. 1 \$500 \$/.test(out.it.recOn), 'ITEMIZED ON: the line with an estimate shows $300 and 3 years; the line without one is blank: ' + out.it.recOn.slice(150, 330));
+    ok(/Library Work Quantity Price Savings \(\$\/yr\) Payback \(years\)/.test(out.it.recOn), 'ITEMIZED ON: Recommended has the columns Library, Work, Quantity, Price, Savings and Payback (Manager 2026-12-14)');
+    ok(/Alpha Library Sequence K1 2 \$1,000 \$300 3\.3 /.test(out.it.recOn) && /Alpha Library Sequence K2 1 \$500 \$0 \u2014/.test(out.it.recOn), 'ITEMIZED ON: the line with an estimate shows $300 and 3.3 years; the line without one shows $0 and a dash: ' + out.it.recOn.slice(150, 330));
     ok(out.it.line1 && out.it.line1.savings === '$300' && out.it.line1.years === '3' && out.it.line2 === null, 'line estimate = its items (rounded to $100, payback = price / savings); a line without an estimate is null');
-    ok(/Option total \(estimated; savings that overlap are counted once\) \$4,400 6/.test(out.it.recOn) && /\$4,400 6/.test(out.it.fullOn), 'ITEMIZED ON: the total row of Recommended and Full Scope = the option estimate $4,400 / 6 years (' + JSON.stringify(out.it.total) + ')');
-    ok(!/Estimated Savings per Year|Payback \(Years\)|Option total/.test(out.it.compOn), 'ITEMIZED ON: Compliance has no savings columns and no total row');
-    ok(!/Estimated Savings per Year|Payback \(Years\)|Option total|savings|payback/i.test(out.it.recOff), 'ITEMIZED OFF: no columns, no total row');
-    ok(JSON.stringify(money2(out.it.recOn).filter((x) => ['$300', '$4,400'].indexOf(x) < 0)) === JSON.stringify(money2(out.it.recOff)), 'ITEMIZED: every price is identical ON and OFF');
+    ok( /Option total \$4,400 6\.0/.test(out.it.recOn) && /\$4,400 6\.0/.test(out.it.fullOn), 'ITEMIZED ON: the total row of Recommended and Full Scope = the option estimate $4,400 / 6.0 years (' + JSON.stringify(out.it.total) + ')');
+    ok(!/Savings \(\$\/yr\)|Payback \(years\)|Option total/.test(out.it.compOn), 'ITEMIZED ON: Compliance has no savings columns and no total row');
+    ok(!/Savings \(\$\/yr\)|Payback \(years\)|Option total|savings|payback/i.test(out.it.recOff), 'ITEMIZED OFF: no columns, no total row');
+    ok(JSON.stringify(money2(out.it.recOn).filter((x) => ['$300', '$4,400', '$0'].indexOf(x) < 0)) === JSON.stringify(money2(out.it.recOff)), 'ITEMIZED: every price is identical ON and OFF');
     ok(out.it.totalNone === null, 'no option estimate: no total cells');
     ok(errs.length === 0, 'no page errors ' + errs.join('|'));
   } finally {

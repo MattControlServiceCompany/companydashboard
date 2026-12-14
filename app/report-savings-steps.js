@@ -42,6 +42,13 @@ function _rptSavColumn(values, total) {
   idx.forEach(function (i, k) { out[i] = shown[k]; });
   return out;
 }
+// The shares of a combined saving (Manager 2026-12-14): each value is the saving of a part ALONE; the combined total is the owner's (the overlap is already in it). Returns whole numbers,
+// one for each value (null stays null), that add up to the rounded total: total x part alone / sum of the parts alone, apportioned (_rptSavColumn). The ONE allocation of the proposal
+// (Savings by Measure and the Order of Work): display only, no new saving.
+function _rptSavShares(valuesAlone, total) {
+  var aloneSum = _rptSavSum(valuesAlone.map(function (v) { return v || 0; }));
+  return _rptSavColumn(valuesAlone.map(function (v) { return v === null || v === undefined || !aloneSum ? v : (total * v) / aloneSum; }), total);
+}
 function _rptSavPct(v) {
   return v === null || v === undefined || !isFinite(v) ? _RPT_A36_DASH : (v * 100).toFixed(1);
 }
@@ -97,18 +104,14 @@ function _rptSavMeasureToken(options) {
     return Math.max.apply(null, byOption.map(function (m) { return m[name] || 0; }));
   };
   labels.sort(function (a, b) { return best(b) - best(a) || (a < b ? -1 : 1); });
-  var overlap = withT.map(function (o) { return _rptSavSum(o.T.overlap); });
-  var showOverlap = overlap.some(function (v) { return Math.abs(v) >= 0.5; });
-  // one column of whole dollars for each option: the measures, the overlap, then the total (the printed rows add up to the printed total)
+  // Each measure row shows its share of the combined saving (Manager 2026-12-14, no "Overlap between measures" row): combined total x the measure alone / the sum of the measures alone.
+  // The shares are apportioned to the rounded total (_rptSavColumn), so the printed rows add up to the printed total. No new saving is computed: the combined total is the owner's (T.annual.total).
   var columns = withT.map(function (o, i) {
-    var values = labels.map(function (name) { return byOption[i][name] === undefined ? null : byOption[i][name]; });
-    if (showOverlap) values.push(overlap[i]);
-    return _rptSavColumn(values, o.T.annual.total);
+    return _rptSavShares(labels.map(function (name) { return byOption[i][name] === undefined ? null : byOption[i][name]; }), o.T.annual.total);
   });
   var rows = labels.map(function (name, r) {
     return _rptA36Row([name].concat(withT.map(function (o, i) { return columns[i][r] === null ? _RPT_A36_DASH : _fmtUSD(columns[i][r]); })), { right: withT.map(function (o, i) { return i + 1; }) });
   });
-  if (showOverlap) rows.push(_rptA36Row(['Overlap between measures'].concat(withT.map(function (o, i) { return _fmtUSD(columns[i][labels.length]); })), { right: withT.map(function (o, i) { return i + 1; }) }));
   rows.push(_rptA36Row(['Total'].concat(withT.map(function (o) { return _fmtUSD(o.T.annual.total); })), { right: withT.map(function (o, i) { return i + 1; }), bold: true }));
   var widths = withT.length === 1 ? [64, 36] : [52, 24, 24];
   var token = _rptA36WorkTableToken(_rptSavHead('Savings by Measure'), widths, ['Measure'].concat(withT.map(function (o) { return o.name + ' ($/yr)'; })), rows);
@@ -147,25 +150,35 @@ function _rptSavMonthlyToken(o, baseline) {
     return a ? _rptSavColumn(a, _rptSavSum(a)) : null;
   });
   var money = [2, 7];
-  var cell = function (c, i, col) {
-    if (!col) return _RPT_A36_DASH;
-    return money.indexOf(c) >= 0 ? _fmtUSD(col[i]) : _rptSavInt(col[i]);
+  var format = function (c, v) {
+    return money.indexOf(c) >= 0 ? _fmtUSD(v) : _rptSavInt(v);
   };
-  var rows = months.map(function (i) {
-    var cells = [RPT_SAV_MONTH_SHORT[i]].concat(cols.map(function (col, c) { return cell(c, i, col); }));
-    cells.push(_rptSavPct(_rptSavShare(savedUsd[i], baseCost[i])));
-    return _rptA36Row(cells, { right: [1, 2, 3, 4, 5, 6, 7, 8, 9] });
+  // Transposed (Manager 2026-12-14): the months are the columns (January to December, then the year), the rows are the values in three blocks: the baseline, the HVAC estimate and the saving.
+  // The order of the rows keeps the order of the columns of the old table: cols[0..7].
+  var blocks = [
+    { title: 'Baseline' + yearWord, rows: [['kWh', 0], ['Therms', 1], ['Cost ($)', 2]] },
+    { title: 'HVAC estimate', rows: [['kWh', 3], ['Therms', 4]] },
+    { title: 'Saving', rows: [['kWh saved', 5], ['Therms saved', 6], ['Savings ($)', 7]] },
+  ];
+  var rightCols = [];
+  for (var k = 1; k <= 13; k++) rightCols.push(k);
+  var rows = [];
+  blocks.forEach(function (block) {
+    rows.push(_rptA36SubRow(block.title, 14));
+    block.rows.forEach(function (r) {
+      var col = cols[r[1]];
+      var cells = [r[0]].concat(months.map(function (i) { return col ? format(r[1], col[i]) : _RPT_A36_DASH; }));
+      cells.push(col ? format(r[1], _rptSavSum(col)) : _RPT_A36_DASH);
+      rows.push(_rptA36Row(cells, { right: rightCols }));
+    });
   });
-  var yearCells = ['Year'].concat(cols.map(function (col, c) {
-    if (!col) return _RPT_A36_DASH;
-    var total = _rptSavSum(col);
-    return money.indexOf(c) >= 0 ? _fmtUSD(total) : _rptSavInt(total);
-  }));
-  yearCells.push(_rptSavPct(_rptSavShare(_rptSavSum(savedUsd), _rptSavSum(baseCost))));
-  rows.push(_rptA36Row(yearCells, { right: [1, 2, 3, 4, 5, 6, 7, 8, 9], bold: true }));
-  var heads = ['Month', 'Baseline' + yearWord + ' kWh', 'Baseline' + yearWord + ' therms', 'Baseline' + yearWord + ' cost ($)', 'HVAC kWh (est.)', 'HVAC therms (est.)', 'Saved kWh', 'Saved therms', 'Savings ($)', 'Savings (%)'];
-  var token = _rptA36WorkTableToken(_rptSavHead('Monthly Savings: ' + o.name), [7, 11, 10, 11, 11, 12, 10, 9, 10, 9], heads, rows);
-  token.heavyCols = [1, 4, 6]; // the baseline, the HVAC load and the saving are three blocks of columns
+  var pctCells = ['Savings (%)'].concat(months.map(function (i) { return _rptSavPct(_rptSavShare(savedUsd[i], baseCost[i])); }));
+  pctCells.push(_rptSavPct(_rptSavShare(_rptSavSum(savedUsd), _rptSavSum(baseCost))));
+  rows.push(_rptA36Row(pctCells, { right: rightCols }));
+  var heads = ['Month'].concat(RPT_SAV_MONTH_SHORT).concat(['Year']);
+  var token = _rptA36WorkTableToken(_rptSavHead('Monthly Savings: ' + o.name), [12.6].concat(months.map(function () { return 6.5; })).concat([9.4]), heads, rows);
+  token.heavyCols = [13]; // the year is set apart from the months
+  token.dense = true; // 14 columns: the 9 pt floor of the dense tables (RPT_MULTIPAGE_TABLE_MIN_PX)
   token.compact = true;
   token.keep = true; // a monthly table does not split across two pages when it fits one
   return token;

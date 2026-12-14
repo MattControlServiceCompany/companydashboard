@@ -361,10 +361,12 @@ function _msNoScaleStep(saving, unit, name, why) {
 // Closes one case: caps each use at its base, adds the totals.
 // monthly = { use: { hours: [12], what } } for the uses that follow the weather (2026-12-14: the monthly split of each measure by its own hours; _msMonthHours); a use with none
 // splits by the building use of the month (msMonthlyQty).
-function _msCase(byUse, baseByUse, kw, inputs, steps, monthly) {
+function _msCase(byUse, baseByUse, kw, inputs, steps, monthly, signed) {
   var out = { kwh: 0, therms: 0, kw: kw || 0, byUse: {}, baseByUse: baseByUse, inputs: inputs, steps: steps, monthly: monthly || {} };
   Object.keys(byUse).forEach(function (u) {
-    var v = Math.max(0, Math.min(byUse[u], baseByUse[u] === undefined ? byUse[u] : baseByUse[u]));
+    // signed (the setpoint and schedule measure only): a change that raises the use of an end use keeps its negative value, held at minus the base of that end use
+    var cap = baseByUse[u] === undefined ? byUse[u] : baseByUse[u];
+    var v = signed ? Math.max(-cap, Math.min(byUse[u], cap)) : Math.max(0, Math.min(byUse[u], cap));
     out.byUse[u] = v;
     if (u === 'heatGas') out.therms += v;
     else out.kwh += v;
@@ -908,6 +910,107 @@ function msLightingPhotocell(B, qty) {
   });
 }
 
+/* msZoneConditioning(B, which): zone setpoints (which = 'setpoint', MS_OWNERS key zoneSetpoints) and occupied schedules (which = 'schedule', key schedules). ONE function for both
+   (Manager decision 2026-12-14). The variable-base degree-hour method (ASHRAE Handbook of Fundamentals, energy estimating methods: heating and cooling energy follow the
+   degree-hours from the balance point, and the balance point moves with the indoor setpoint). For each calendar month of the typical year (BAS_WEATHER_BINS, city
+   B.weatherCity, the bins and hours of the other measures; every day of the week alike):
+     heating degree-hours  = sum over the hours of (heating setpoint - heating offset - outdoor temperature)+
+     cooling degree-hours  = sum over the hours of (outdoor temperature - (cooling setpoint - cooling offset))+
+   in the occupied hours (occupied setpoints) and in the other hours (unoccupied setpoints), the CURRENT setpoints and schedule against the PROPOSED ones. The heating offset is
+   the one of the other measures (B.heatTargetF - B.heatBalanceF: the balance point of the building is below the setpoint by its internal gains); the cooling offset is the same
+   idea (proposed occupied cooling setpoint - B.coolTargetF), so that the proposed occupied setpoints give exactly the balance points the other measures use.
+     saving of an end use = base of the HVAC Load Estimate x share of the zones or units affected x (1 - proposed degree-hours / current degree-hours)
+   The sign stays: a setpoint change that raises the heating use shows a negative saving. B.zoneConditioning (pricing-estimator.js _pricingZoneConditioning) carries the
+   current and proposed setpoints and windows and the shares. A 'setpoint' change keeps the current schedule; a 'schedule' change keeps the current setpoints. */
+function _msWindowHours(start, stop) {
+  return stop > start ? [[start, stop]] : [];
+}
+function _msOtherHours(start, stop) {
+  return _msWindowHours(0, start).concat(_msWindowHours(stop, 24));
+}
+// Degree-hours by calendar month of a setpoint set in a schedule: { heat: [12], cool: [12] }.
+function _msDegreeHoursByMonth(B, sp, win, heatOffset, coolOffset) {
+  var out = { heat: new Array(12).fill(0), cool: new Array(12).fill(0) };
+  [[_msWindowHours(win.start, win.stop), sp.occHeat, sp.occCool], [_msOtherHours(win.start, win.stop), sp.unoccHeat, sp.unoccCool]].forEach(function (part) {
+    part[0].forEach(function (w) {
+      var byMonth = msOccupiedBinsByMonth(BAS_WEATHER_BINS, B.weatherCity, w[0], w[1]) || [];
+      byMonth.forEach(function (bins, m) {
+        bins.forEach(function (x) {
+          out.heat[m] += x.hours * Math.max(0, part[1] - heatOffset - x.t);
+          out.cool[m] += x.hours * Math.max(0, x.t - (part[2] - coolOffset));
+        });
+      });
+    });
+  });
+  return out;
+}
+function _msSum12(list) {
+  return list.reduce(function (a, v) { return a + v; }, 0);
+}
+function msZoneConditioning(B, which) {
+  var zc = B.zoneConditioning;
+  if (typeof BAS_WEATHER_BINS === 'undefined' || !zc || !(B.weatherCity >= 0) || !BAS_WEATHER_BINS.cities || !BAS_WEATHER_BINS.cities[B.weatherCity]) return null;
+  var isSetpoint = which === 'setpoint';
+  var share = isSetpoint ? zc.setpointShare : zc.scheduleShare;
+  if (!share || !(share.of > 0)) return null;
+  var frac = Math.min(1, share.n / share.of);
+  var curSp = zc.current;
+  var propSp = isSetpoint ? zc.proposed : zc.current;
+  var curWin = isSetpoint ? zc.currentWindow : zc.scheduleCurrentWindow;
+  var propWin = isSetpoint ? zc.currentWindow : zc.proposedWindow;
+  var heatOffset = B.heatTargetF - B.heatBalanceF;
+  var coolOffset = zc.proposed.occCool - B.coolTargetF;
+  var hu = _msHeatUse(B);
+  return _msEach(function () {
+    var cur = _msDegreeHoursByMonth(B, curSp, curWin, heatOffset, coolOffset);
+    var prop = _msDegreeHoursByMonth(B, propSp, propWin, heatOffset, coolOffset);
+    var heatCur = _msSum12(cur.heat);
+    var coolCur = _msSum12(cur.cool);
+    var heatRatio = heatCur > 0 ? _msSum12(prop.heat) / heatCur : 1;
+    var coolRatio = coolCur > 0 ? _msSum12(prop.cool) / coolCur : 1;
+    var heatBase = B.base[hu] || 0;
+    var coolBase = B.base.cool || 0;
+    var heatSaved = heatBase * frac * (1 - heatRatio);
+    var coolSaved = coolBase * frac * (1 - coolRatio);
+    // the month shape of each end use: the change of the degree-hours of the month (signed so the weights add to a positive total)
+    var shape = function (c, p, total) {
+      var dir = total >= 0 ? 1 : -1;
+      var w = c.map(function (v, m) { return dir * (v - p[m]); });
+      return _msSum12(w) > 0 ? { hours: w, what: 'change of the degree-hours of the month, current against proposed setpoints and schedule' } : null;
+    };
+    var monthly = {};
+    var hs = shape(cur.heat, prop.heat, heatSaved);
+    var cs = shape(cur.cool, prop.cool, coolSaved);
+    if (hs) monthly[hu] = hs;
+    if (cs) monthly.cool = cs;
+    var winText = function (w) { return w.stop - w.start >= 24 ? 'around the clock' : _msHourRangeText(w.start, w.stop); };
+    var spText = function (s) { return 'heat ' + calcNum(s.occHeat) + ' F, cool ' + calcNum(s.occCool) + ' F occupied; heat ' + calcNum(s.unoccHeat) + ' F, cool ' + calcNum(s.unoccCool) + ' F unoccupied'; };
+    var inputs = [
+      _msIn('Setpoints now', spText(curSp), '', 'matrix', 'the average setpoints of the zone programs (Audit Report)'),
+      _msIn('Setpoints proposed', spText(propSp), '', 'matrix', isSetpoint ? 'the Control Service Company standard setpoints (Audit Report)' : 'unchanged'),
+      _msIn('Occupied hours now', winText(curWin), '', 'matrix', isSetpoint ? 'the average stored schedule of the units' : 'the units with a schedule that runs around the clock or holds no occupied period'),
+      _msIn('Occupied hours proposed', winText(propWin), '', 'matrix', isSetpoint ? 'unchanged' : 'the Control Service Company standard schedule (Audit Report)'),
+      _msIn(isSetpoint ? 'Zones changed' : 'Units changed', share.n + ' of ' + share.of, '', 'matrix', isSetpoint ? 'zones with setpoints that differ from the standard / zones of the library' : 'units with a schedule that runs around the clock / scheduled units of the library'),
+      _msIn('Heating balance offset', heatOffset, 'F', 'default', 'the setpoint less the heating balance point of the other measures (' + B.heatTargetF + ' F less ' + B.heatBalanceF + ' F)'),
+      _msIn('Cooling balance offset', coolOffset, 'F', 'default', 'the proposed occupied cooling setpoint less the cooling balance point of the other measures (' + zc.proposed.occCool + ' F less ' + B.coolTargetF + ' F)'),
+      _msHeatFuelInput(B),
+    ];
+    var steps = [
+      calcStep('Heating degree-hours', 'sum over the hours of (heating setpoint - offset - outdoor temperature), now and proposed', heatCur, 'F h', calcNum(heatCur) + ' F h now, ' + calcNum(_msSum12(prop.heat)) + ' F h proposed'),
+      calcStep('Cooling degree-hours', 'sum over the hours of (outdoor temperature - (cooling setpoint - offset)), now and proposed', coolCur, 'F h', calcNum(coolCur) + ' F h now, ' + calcNum(_msSum12(prop.cool)) + ' F h proposed'),
+      calcStep('Heating energy saved', 'heating base x share changed x (1 - proposed / now degree-hours)', heatSaved, _msHeatUnit(B) + ' / yr', calcNum(heatBase) + ' x ' + calcNum(frac) + ' x (1 - ' + calcNum(heatRatio) + ') = ' + calcNum(heatSaved)),
+      calcStep('Cooling energy saved', 'cooling base x share changed x (1 - proposed / now degree-hours)', coolSaved, 'kWh / yr', calcNum(coolBase) + ' x ' + calcNum(frac) + ' x (1 - ' + calcNum(coolRatio) + ') = ' + calcNum(coolSaved)),
+    ];
+    var by = { cool: coolSaved };
+    by[hu] = heatSaved;
+    var base = { cool: coolBase };
+    base[hu] = heatBase;
+    var out = _msCase(by, base, 0, inputs, steps, monthly, true);
+    out.degreeHours = { heatNow: heatCur, heatProposed: _msSum12(prop.heat), coolNow: coolCur, coolProposed: _msSum12(prop.cool), heatRatio: heatRatio, coolRatio: coolRatio, share: frac };
+    return out;
+  });
+}
+
 // The owner of each key the proposal claims. releases = the sequence an override item frees (counted once with it in the same set).
 // qty: the item quantity (null for an override: it covers the whole building).
 var MS_OWNERS = {
@@ -926,6 +1029,9 @@ var MS_OWNERS = {
   // noWindow: the model does not read the occupied window of the building (lighting hours are inputs of their own), so the input row "Occupied hours of the day" is not printed.
   lightingPhotocell: { fn: function (B, q) { return msLightingPhotocell(B, q); }, noWindow: true },
   lightingOccupancy: { fn: function (B, q) { return msLightingOccupancy(B, q); }, noWindow: true },
+  // noWindow: the model reads its own current and proposed schedule (B.zoneConditioning), not the building window
+  zoneSetpoints: { fn: function (B) { return msZoneConditioning(B, 'setpoint'); }, noWindow: true },
+  schedules: { fn: function (B) { return msZoneConditioning(B, 'schedule'); }, noWindow: true },
 };
 function msClaims(key) {
   return Object.prototype.hasOwnProperty.call(MS_OWNERS, key);
