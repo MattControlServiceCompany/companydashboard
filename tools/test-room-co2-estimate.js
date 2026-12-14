@@ -50,7 +50,7 @@ function make(useByName, eqList) {
     getUDBldgs: () => Object.keys(useByName).map((k) => ({ id: k, name: k })),
     _a36UtilityBuilding: (d, b) => (useByName[b.name] ? { id: b.name, name: b.name } : null),
     buildingAnnualUse: (pid, id) => useByName[id],
-    // the weather part of the gas bills (app/calculators.js _hvlGasHeatShare): stub = 40% of the gas of the building (the JOCO bills split about 40/60)
+    // the weather part of the gas bills (app/calculators.js _hvlGasHeatShare): stub = 40% of the gas of the building (real bills split about 40/60)
     _hvlGasHeatShare: (pid, id) => ({ source: 'baseload', heatingTherms: 0.4 * ((useByName[id] || {}).therms || 0) }),
     EM_SEQUENCE_DEFS: [],
   };
@@ -161,6 +161,20 @@ const est = { rowToggles: {} };
   near(g.kwh.likely, coolKwh, 0.001, 'gas: kWh = cooling only');
   assert.strictEqual(g.heatFuelText, '300 therms a year follow the weather: the gas bills less the base load of the 3 lowest months (water heating and kitchen) = 30.0 therms per 1,000 ft²; a building heats with gas when 30 or more therms per 1,000 ft² a year follow the weather, otherwise electric');
   ok('fuel rule: no gas meter or under 30 therms per 1,000 ft2 that follow the weather = heating saving in kWh; 30 or more = therms; the text shows the real values');
+}
+// 4b. no monthly split (annual bills, or meters the HVAC Load Estimate leaves out): the TOTAL gas per 1,000 ft2 decides, 75 or more = gas (Matt 2026-12-13)
+{
+  const annual = (therms) => {
+    const sb = make({ 'Test Hall': Object.assign({}, gasUse, { therms: therms, gasCost: therms * 0.8 }) }, eqs);
+    sb._hvlGasHeatShare = () => ({ source: 'default', heatingTherms: 0 }); // the annual bills give no monthly split
+    return sb._pricingZoneCo2SavingsEstimate('p', rows, est, { grand: 1200 }).buildings[0];
+  };
+  const lo = annual(740); // 74 therms per 1,000 ft2
+  const hi = annual(750); // 75 therms per 1,000 ft2
+  assert.strictEqual(lo.heatFuel, 'electric', '74 therms per 1,000 ft2 in total, no monthly split = electric');
+  assert.strictEqual(hi.heatFuel, 'gas', '75 therms per 1,000 ft2 in total, no monthly split = gas');
+  assert.strictEqual(hi.heatFuelText, 'the gas bills give no monthly split: 750 therms a year in total = 75.0 therms per 1,000 ft\u00b2; with no monthly split a building heats with gas when it uses 75 or more therms per 1,000 ft\u00b2 a year, otherwise electric');
+  ok('no monthly split: total gas of 75 therms per 1,000 ft2 or more = gas, else electric; the text says so');
 }
 // 5. no data, no estimate (never invent)
 {

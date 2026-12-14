@@ -4634,8 +4634,11 @@ var PRICING_OPTION_SAVINGS_ESTIMATE = {
   keepLimitYears: 10, // Matt 2026-11-19: Recommended keeps a savings unit only when its likely payback is this many years or less
   // Matt 2026-12-13 (a2b1cb35): "a constant monthly baseline not dependent on weather or month is a domestic water heater or kitchen not gas heating".
   // A building heats with gas when the weather part of its gas bills (total less the 3-lowest-month base load) is this many therms per 1,000 ft2 a year
-  // or more; else electric. JOCO Libraries 2026-12-13: gas-heated libraries 85 to 198, Leawood Pioneer 8.2 (base load only).
+  // or more; else electric. Real bills 2026-12-13: gas-heated buildings 85 to 198; a building with only water heating gas 8.2.
   gasHeatMinThermsPer1000Sqft: 30,
+  // No monthly split (annual bills only, or meters the HVAC Load Estimate leaves out): the TOTAL gas per 1,000 ft2 decides. 75 = 30 / 0.40: the weather
+  // part is about 40 percent of all gas on the real monthly bills (2026-12-13).
+  gasHeatMinTotalThermsPer1000Sqft: 75,
 };
 
 // Programs the estimate claims no energy for (the ranking puts them first; Recommended always keeps them): see the header.
@@ -4681,22 +4684,26 @@ function _pricingReheatFuel(zones, billHeat) {
    reheatEquipment, satNow, fanSpeed   what the unit data shows (Matt 2026-12-09, C-2026-12-09-3): terminal units with a reheat coil or heating valve point (a dual-duct unit,
                  category ddvav, heats from the hot deck: its heating type read from a hot deck supply temperature does not count), the stored supply air setpoint of an enabled
                  override (en_auditseq sat_fixed_override; the mean of the air units that hold one), the supply fan speed readings of the air units */
-/* The heating fuel of a building (the proposal rule, one place). The heating gas = the gas bills less the base load (_hvlGasHeatShare, app/calculators.js:
-   the 3 lowest months set the base load: water heating and kitchen). Heating gas of gasHeatMinThermsPer1000Sqft therms per 1,000 ft2 or more = gas, else
-   electric. No floor area: any heating gas = gas. Returns { fuel: 'gas' | 'electric', text } (text = the rule with the real values). */
+/* The heating fuel of a building (the proposal rule, one place).
+   Monthly gas bills (_hvlGasHeatShare source 'baseload', app/calculators.js): the heating gas = the bills less the base load of the 3 lowest months (water
+   heating and kitchen); gasHeatMinThermsPer1000Sqft therms per 1,000 ft2 or more = gas.
+   No monthly split (annual bills, or meters the HVAC Load Estimate leaves out): the total gas use (use.therms) of gasHeatMinTotalThermsPer1000Sqft per
+   1,000 ft2 or more = gas. No gas use = electric. No floor area: any gas = gas. Returns { fuel: 'gas' | 'electric', text } (the rule with the real values). */
 function _pricingHeatFuel(projId, bid, use) {
-  var lim = PRICING_OPTION_SAVINGS_ESTIMATE.gasHeatMinThermsPer1000Sqft;
-  var share = bid && (use.therms || 0) > 0 ? _hvlGasHeatShare(projId, bid) : null;
-  var heatTherms = share ? share.heatingTherms || 0 : 0;
-  var per1000 = use.sqft > 0 ? (heatTherms / use.sqft) * 1000 : null;
-  var fuel = (per1000 === null ? heatTherms > 0 : per1000 >= lim) ? 'gas' : 'electric';
-  var rule = 'a building heats with gas when ' + lim + ' or more therms per 1,000 ft² a year follow the weather, otherwise electric';
-  if (!share) return { fuel: fuel, text: 'no gas use on the bills; ' + rule };
-  var how = share.source === 'baseload' ? 'the gas bills less the base load of the 3 lowest months (water heating and kitchen)' : 'the default heating share of the gas bills (fewer than 6 months of bills)';
-  return {
-    fuel: fuel,
-    text: Math.round(heatTherms).toLocaleString('en-US') + ' therms a year follow the weather: ' + how + (per1000 === null ? '' : ' = ' + per1000.toFixed(1) + ' therms per 1,000 ft²') + '; ' + rule,
-  };
+  var K = PRICING_OPTION_SAVINGS_ESTIMATE;
+  var therms = use.therms || 0;
+  if (!(therms > 0)) return { fuel: 'electric', text: 'no gas use on the bills' };
+  var share = bid ? _hvlGasHeatShare(projId, bid) : null;
+  var monthly = !!share && share.source === 'baseload';
+  var gas = monthly ? share.heatingTherms || 0 : therms;
+  var lim = monthly ? K.gasHeatMinThermsPer1000Sqft : K.gasHeatMinTotalThermsPer1000Sqft;
+  var per1000 = use.sqft > 0 ? (gas / use.sqft) * 1000 : null;
+  var fuel = (per1000 === null ? gas > 0 : per1000 >= lim) ? 'gas' : 'electric';
+  var perText = per1000 === null ? '' : ' = ' + per1000.toFixed(1) + ' therms per 1,000 ft\u00b2';
+  if (monthly) {
+    return { fuel: fuel, text: Math.round(gas).toLocaleString('en-US') + ' therms a year follow the weather: the gas bills less the base load of the 3 lowest months (water heating and kitchen)' + perText + '; a building heats with gas when ' + lim + ' or more therms per 1,000 ft\u00b2 a year follow the weather, otherwise electric' };
+  }
+  return { fuel: fuel, text: 'the gas bills give no monthly split: ' + Math.round(gas).toLocaleString('en-US') + ' therms a year in total' + perText + '; with no monthly split a building heats with gas when it uses ' + lim + ' or more therms per 1,000 ft\u00b2 a year, otherwise electric' };
 }
 function _pricingMeasureBuilding(projId, name, use, ab) {
   var K = PRICING_ZONE_CO2_ESTIMATE;

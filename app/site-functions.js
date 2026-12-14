@@ -2508,6 +2508,8 @@ async function siteResetAllMeterTableSettings() {
    site-ui.js delegates to this array and should NOT maintain its own copy.
 */
 var RELEASE_NOTES = [
+  { v: 'v2026.12.13.437', date: '2026-12-13', title: 'Heating fuel: buildings with only yearly gas bills',
+    items: [ { type: 'fixed', text: 'Savings estimates: when the gas bills give no monthly split (one bill a year), a building heats with gas when it uses 75 therms per 1,000 square feet a year or more in total; otherwise its heating is electric. Before this fix such buildings were counted as electric heat.' } ] },
   { v: 'v2026.12.13.436', date: '2026-12-13', title: 'Heating fuel read from the weather part of the gas bills',
     items: [ { type: 'fixed', text: 'Savings estimates: a building heats with gas when the part of its gas bills that follows the weather (the bills less the flat base of water heating and kitchen) is 30 therms per 1,000 square feet a year or more; otherwise its heating is electric. The flat 1,500 therm limit is removed. The Heating fuel line shows the real values.' } ] },
   { v: 'v2026.12.13.435', date: '2026-12-13', title: 'Room CO2 savings use the heating fuel of each building',
