@@ -1329,13 +1329,14 @@ function svMonthlyEstimatedSavings(projId, est) {
   });
   return T.complete ? T : null;
 }
-// svMonthlyHvacLoad(est, T): the HVAC load of the libraries of a monthly table (T = svMonthlyEstimatedSavings of the option estimate est) by calendar month: { kwh12, therms12 }.
-// The yearly load of each library is the base the overlap rule uses (est.hvac: cooling + electric heating + supply fans in kWh, gas heating in therms; the HVAC Load Estimate,
-// _pricingMeasureBuilding .base). It is laid over the months with the weights the monthly savings split already uses for the same end uses: the heating hours and the cooling hours of the
-// typical year in the occupied window (msOutdoorAirMonthly) for heating and cooling, the days of the month for the fans (fanMonthWeights). Nothing is modeled here: each month = yearly
-// load x weight, so the 12 months add up to the yearly load. Returns null when a library has a load but no hours to split it (no weather), or when no library has a load.
-function svMonthlyHvacLoad(est, T) {
-  if (!est || !est.hvac || !T || !T.buildings || !T.buildings.length) return null;
+// svMonthlyHvacLoad(hvac, names): the HVAC load of the named libraries by calendar month: { kwh12, therms12 }. hvac = the HVAC load of each library (the baseline of the Service Proposal,
+// _pricingProposalBaseline: { building: { cool, heatEl, heatGas, fan, heatHours, coolHours } }; cooling + electric heating + supply fans in kWh, gas heating in therms; the HVAC Load
+// Estimate, _pricingMeasureBuilding .base, the base the overlap rule uses). The yearly load is laid over the months with the weights the monthly savings split already uses for the same end
+// uses: the heating hours and the cooling hours of the typical year in the occupied window (msOutdoorAirMonthly) for heating and cooling, the days of the month for the fans
+// (fanMonthWeights). Nothing is modeled here: each month = yearly load x weight, so the 12 months add up to the yearly load. Returns null when a library has a load but no hours to
+// split it (no weather), when a library has no load figure, or when no library has a load.
+function svMonthlyHvacLoad(hvac, names) {
+  if (!hvac || !names || !names.length) return null;
   const kwh12 = new Array(12).fill(0);
   const therms12 = new Array(12).fill(0);
   const fanWeights = fanMonthWeights();
@@ -1343,8 +1344,8 @@ function svMonthlyHvacLoad(est, T) {
     const total = hours ? hours.reduce((x, y) => x + y, 0) : 0;
     return total > 0 ? hours.map((h) => h / total) : null;
   };
-  for (const b of T.buildings) {
-    const h = est.hvac[b.building];
+  for (const name of names) {
+    const h = hvac[name];
     if (!h) return null;
     const heat = weights(h.heatHours);
     const cool = weights(h.coolHours);

@@ -4653,6 +4653,56 @@ var PRICING_OPTION_SAVINGS_ESTIMATE = {
   gasHeatMinTotalThermsPer1000Sqft: 75,
 };
 
+// _pricingEstimateBuilding(projId, name, ctx): the building the savings estimates read: { use (psBuildingRates .use), unitCost { elec, gas }, m (_pricingMeasureBuilding) }, or null
+// with no use or no audit data. ctx caches the audit data (ctx.ash, ctx.byName) and the buildings (ctx.bld) of one build. The ONE reader for the options and the baseline.
+function _pricingEstimateBuilding(projId, name, ctx) {
+  if (!ctx.ash) ctx.ash = typeof collectASHRAE36Data === 'function' ? collectASHRAE36Data(projId) || { buildings: [] } : { buildings: [] };
+  if (!ctx.byName) {
+    ctx.byName = {};
+    (ctx.ash.buildings || []).forEach(function (b) {
+      ctx.byName[b.name] = b;
+    });
+  }
+  if (!ctx.bld) ctx.bld = {};
+  if (ctx.bld[name] !== undefined) return ctx.bld[name];
+  var rt = psBuildingRates(projId, name); // the ONE rate reader (computations/project-savings.js)
+  var ab = ctx.byName[name];
+  var out = null;
+  if (rt && ab && rt.use.kwh > 0) {
+    out = { use: rt.use, unitCost: { elec: rt.elec, gas: rt.gas || 0 }, m: _pricingMeasureBuilding(projId, name, rt.use, ab) };
+  }
+  ctx.bld[name] = out;
+  return out;
+}
+// _pricingBuildingHvac(B): the HVAC load of one building (B = _pricingEstimateBuilding) with the hours of each calendar month in which the heating and the cooling of the outdoor air work
+// (msOutdoorAirMonthly: the occupied window of the typical year, the weights every weather part of the monthly savings split already uses). The yearly load is the base the overlap rule
+// uses (_pricingMeasureBuilding .base: the HVAC Load Estimate, the Rules of Thumb only where it has no figure). svMonthlyHvacLoad lays it over the months. null with no building.
+function _pricingBuildingHvac(B) {
+  if (!B) return null;
+  var hours = msOutdoorAirMonthly(B.m, 'heatEl');
+  return {
+    cool: B.m.base.cool,
+    heatEl: B.m.base.heatEl,
+    heatGas: B.m.base.heatGas,
+    fan: B.m.endUse.fan && B.m.endUse.fan.annual > 0 ? B.m.endUse.fan.annual : 0,
+    heatHours: hours.heatEl ? hours.heatEl.hours : null,
+    coolHours: hours.cool ? hours.cool.hours : null,
+  };
+}
+// _pricingProposalBaseline(projId, ctx): the ONE baseline of the Service Proposal: the 2025 use and cost by calendar month (buildingAnnualMonths, the same reader the monthly savings split uses)
+// and the HVAC load of EVERY library with utility data, whatever option it is in. { libraries: [{ building, label, kwh[12], therms[12], cost[12], hvac }] } (hvac null when the building has no
+// audit data). Libraries with no utility data (the WebCTRL server) are not in it.
+function _pricingProposalBaseline(projId, ctx) {
+  var libraries = [];
+  var ash = ctx.ash || (typeof collectASHRAE36Data === 'function' ? collectASHRAE36Data(projId) : null);
+  ((ash && ash.buildings) || []).forEach(function (b) {
+    var id = _pricingUtilityBuildingId(projId, b.name);
+    var use = id && typeof buildingAnnualMonths === 'function' ? buildingAnnualMonths(projId, id) : null;
+    if (!use) return;
+    libraries.push({ building: b.name, label: use.label, kwh: use.kwh, therms: use.therms, cost: use.cost, hvac: _pricingBuildingHvac(_pricingEstimateBuilding(projId, b.name, ctx)) });
+  });
+  return { libraries: libraries };
+}
 // Programs the estimate claims no energy for (the ranking puts them first; Recommended always keeps them): see the header.
 function _pricingOptionClaims(key) {
   return msClaims(key);
@@ -4864,25 +4914,8 @@ function _pricingOptionSavingsEstimate(projId, rows, estimate, totals, ctx) {
     if (inUnit[r.id]) return;
     items.push({ key: r.oppKey || r.seqKey || '', building: r.building, qty: r.qty || 0, rows: [r], label: r.item, unit: false });
   });
-  // The audit data, once per build.
-  if (!ctx.ash) ctx.ash = typeof collectASHRAE36Data === 'function' ? collectASHRAE36Data(projId) || { buildings: [] } : { buildings: [] };
-  if (!ctx.byName) {
-    ctx.byName = {};
-    (ctx.ash.buildings || []).forEach(function (b) {
-      ctx.byName[b.name] = b;
-    });
-  }
-  if (!ctx.bld) ctx.bld = {};
   var bldOf = function (name) {
-    if (ctx.bld[name] !== undefined) return ctx.bld[name];
-    var rt = psBuildingRates(projId, name); // the ONE rate reader (computations/project-savings.js)
-    var ab = ctx.byName[name];
-    var out = null;
-    if (rt && ab && rt.use.kwh > 0) {
-      out = { use: rt.use, unitCost: { elec: rt.elec, gas: rt.gas || 0 }, m: _pricingMeasureBuilding(projId, name, rt.use, ab) };
-    }
-    ctx.bld[name] = out;
-    return out;
+    return _pricingEstimateBuilding(projId, name, ctx);
   };
   var zero = function () {
     return { low: 0, likely: 0, high: 0 };
@@ -4973,23 +5006,6 @@ function _pricingOptionSavingsEstimate(projId, rows, estimate, totals, ctx) {
     totalPrice: totals && totals.grand != null ? totals.grand : null,
     external: _pricingExternalUse(projId, names),
   });
-  // The HVAC load of each building of the estimate (the same base the overlap rule uses, _pricingMeasureBuilding .base: the HVAC Load Estimate, the Rules of Thumb only where it has no
-  // figure) with the hours of each calendar month in which the heating and the cooling of the outdoor air work (msOutdoorAirMonthly: the occupied window of the typical year, the weights
-  // every weather part of the monthly savings split already uses). svMonthlyHvacLoad lays the yearly load over the months with them. No new saving and no new weather model.
-  var hvac = {};
-  names.forEach(function (name) {
-    var bb = bldOf(name);
-    if (!bb) return;
-    var hours = msOutdoorAirMonthly(bb.m, 'heatEl');
-    hvac[name] = {
-      cool: bb.m.base.cool,
-      heatEl: bb.m.base.heatEl,
-      heatGas: bb.m.base.heatGas,
-      fan: bb.m.endUse.fan && bb.m.endUse.fan.annual > 0 ? bb.m.endUse.fan.annual : 0,
-      heatHours: hours.heatEl ? hours.heatEl.hours : null,
-      coolHours: hours.cool ? hours.cool.hours : null,
-    };
-  });
   return {
     claims: rolled.claims,
     complete: rolled.complete,
@@ -5012,7 +5028,6 @@ function _pricingOptionSavingsEstimate(projId, rows, estimate, totals, ctx) {
     buildings: rolled.buildings,
     total: rolled.total,
     display: rolled.display,
-    hvac: hvac,
   };
 }
 
@@ -12489,6 +12504,7 @@ function _pricingComputeSummaryDataBody(projId, estimate) {
     perTier: perTier,
     optional: optionalByTier,
     option: optionEstimate,
+    baseline: _pricingProposalBaseline(projId, optionCtx),
     notNow: _pricingNotRecommendedCache[projId] || [],
     recommendedNone: _pricingRecommendedNoneNow(perTier.recommended, _pricingNotRecommendedCache[projId]),
   };

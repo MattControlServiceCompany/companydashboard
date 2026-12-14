@@ -22564,14 +22564,14 @@ function _rptA36CostSummaryHTML(d, HEAD) {
     var o = cost.optionalCo2[k];
     if (!o) return;
     var co2 = showSavings && o.seqQty > 0 && o.estimate && o.estimate.display ? _rptA36OptionSavingsCells(o.estimate) : null;
-    var cells = ['Optional CO2 sensors', 'Added to ' + _RPT_A36_TIER_LABELS[k] + ', ' + rptCount(o.qty) + (o.qty === 1 ? ' sensor' : ' sensors'), _fmtUSD(o.price)];
+    var cells = ['Optional CO2 sensors (' + _RPT_A36_TIER_LABELS[k] + ')', 'Added to ' + _RPT_A36_TIER_LABELS[k] + ', ' + rptCount(o.qty) + (o.qty === 1 ? ' sensor' : ' sensors'), _fmtUSD(o.price)];
     if (showSavings) cells.push(co2 ? co2.usd : _RPT_A36_DASH, co2 ? co2.years : _RPT_A36_DASH);
     rows.push(_rptA36Row(cells, { right: right, boldFirst: true }));
   });
   var heads = ['Option', 'Includes', 'Price ($)'].concat(showSavings ? ['Savings ($/yr)', 'Payback (years)'] : []);
   return (
     '<div style="' + HEAD + '">Cost Summary</div>' +
-    _rptA36WorkTable(showSavings ? [21, 32, 14, 17, 16] : [22, 52, 26], heads, rows)
+    _rptA36WorkTable(showSavings ? [30, 28, 13, 15, 14] : [30, 46, 24], heads, rows)
   );
 }
 
@@ -22824,16 +22824,23 @@ function rptPageASHRAE36ProposalCover(n, d) {
   var nBld = p.totalBuildings;
   var auditInfo = _a36AuditFindingInfo(d);
   var counts = _a36ConsolidatedCounts(d);
+  var typeModel = _rptA36TypeWorkModel(d);
+  var workTypes = typeModel ? typeModel.types.filter(function (type) { return type.rows.length > 0; }).length : 0;
+  var fullScopeFacts = _rptA36TierScopeFacts(d, 'full-scope');
+  var moreDevices = fullScopeFacts.devices - counts.sensors;
   var summaryFirst =
     'Control Service Company reviewed the building automation system at the ' + rptCount(nBld) + (nBld === 1 ? ' building' : ' buildings') + ' in this assessment.' +
     (auditInfo && auditInfo.total
       ? ' The Audit Report lists ' + rptCount(auditInfo.types) + ' opportunity ' + (auditInfo.types === 1 ? 'type' : 'types') + ' on ' + rptCount(auditInfo.units) + ' ' + (auditInfo.units === 1 ? 'unit' : 'units') + '.'
       : '') +
+    (workTypes > 0 ? ' ' + rptCount(workTypes) + (workTypes === 1 ? ' of them is' : ' of them are') + ' part of this proposal.' : '') +
     ' This proposal gives the work and the estimated price of three options.';
   var summarySecond =
     'The readiness score is <strong>' + p.composite + '%</strong>. To meet ASHRAE Guideline 36, the industry standard for how this equipment should be controlled, the buildings need <strong>' +
     rptCount(counts.sensors) + (counts.sensors === 1 ? ' device' : ' devices') + ' installed</strong> and <strong>' + rptCount(counts.sequences) + ' control ' +
-    (counts.sequences === 1 ? 'sequence' : 'sequences') + ' programmed</strong>. A device is a sensor or an actuator. A control sequence is a set of rules that tells equipment how to run.';
+    (counts.sequences === 1 ? 'sequence' : 'sequences') + ' programmed</strong>.' +
+    (moreDevices > 0 ? ' Full Scope installs ' + rptCount(fullScopeFacts.devices) + ' devices. That is ' + rptCount(moreDevices) + ' more.' : '') +
+    ' A device is a sensor or an actuator. A control sequence is a set of rules that tells equipment how to run.';
   var execSummary =
     '<div style="' + HEAD + '">Executive Summary</div>' +
     '<div style="' + BODY + '">' + summaryFirst + '</div>' +
@@ -23365,6 +23372,38 @@ function _rptA36TypeName(issues, effects) {
   return shared.length ? _rptA36ScopeFirstUpper(shared.join(' ')) : _a36DetJoin(list);
 }
 
+// The name a type of work prints in the Service Proposal tables (Matt 2026-12-14: one name for one item, sentence case). A type whose work is one program of A36_SCOPE_PROGRAM takes the name
+// of that program (the name the savings tables and the order of work print: "Terminal unit program upgrade"); a type that folds the work of another program into its root (a repeated
+// cause, foldedKeys) names both programs. Any other type keeps the Audit's wording in sentence case. type = { name (the Audit's), rows: [{ opp }] }.
+// The building name of the cost lines of the WebCTRL server (the fault report add-on: _pricingBuildFullScopeRows).
+var _RPT_A36_SERVER_BUILDING = 'WebCTRL System';
+var _RPT_A36_TYPE_NO_PROGRAM_NAME = { powerMeter: true, lightingPhotocell: true, lightingOccupancy: true };
+function _rptA36TypeWorkName(type) {
+  var keys = [];
+  var folded = [];
+  type.rows.forEach(function (row) {
+    if (keys.indexOf(row.opp.key) < 0) keys.push(row.opp.key);
+    (row.opp.foldedKeys || []).forEach(function (k) {
+      if (folded.indexOf(k) < 0) folded.push(k);
+    });
+  });
+  var programName = function (k) {
+    return A36_SCOPE_PROGRAM[k] && !_RPT_A36_TYPE_NO_PROGRAM_NAME[k] ? A36_SCOPE_PROGRAM[k].plain : '';
+  };
+  folded.sort(function (x, y) {
+    return (keys.indexOf(x) < 0 ? 1 : 0) - (keys.indexOf(y) < 0 ? 1 : 0);
+  });
+  if (folded.length > 1 && folded.every(programName)) return _rptA36ScopeFirstUpper(folded.map(programName).join(' and '));
+  if (keys.length === 1 && programName(keys[0])) return _rptA36ScopeFirstUpper(programName(keys[0]));
+  return type.name
+    .split(' ')
+    .map(function (word, i) {
+      if (/[0-9]/.test(word) || /^[A-Z]{2,}$/.test(word)) return word;
+      return i === 0 ? word.charAt(0).toUpperCase() + word.slice(1).toLowerCase() : word.toLowerCase();
+    })
+    .join(' ');
+}
+
 /**
  * _rptA36TypeWorkModel(d) - the priced work of the three options, by opportunity type. Returns null when nothing is priced. Cached on d.
  *   { types: [{ n, name, libs: [library display names of the Audit], rows: [{ opp, lib, lines: { tierKey: cost line } }] }] in number order (all types
@@ -23425,6 +23464,7 @@ function _rptA36TypeWorkModel(d) {
           var ly = y.lib.toLowerCase();
           return lx < ly ? -1 : lx > ly ? 1 : x.order - y.order;
         });
+        type.name = _rptA36TypeWorkName(type);
         // The type of the room CO2 work (occupancy-based ventilation): the optional room CO2 sensors are listed under it.
         type.occupancy = type.rows.some(function (r) {
           return r.opp.key === 'demandCtrl' || r.opp.key === 'vav_dcv';
@@ -23626,7 +23666,7 @@ function _rptA36WorkByTypeTokens(d) {
   var libOrder = [];
   _RPT_A36_TIER_KEYS.forEach(function (k) {
     _rptA36TierRowsOn(d, k).forEach(function (r) {
-      var name = r.building ? rptBuildingDisplayName(r.building) : 'Portfolio';
+      var name = r.building ? (r.building === _RPT_A36_SERVER_BUILDING ? 'WebCTRL server (all libraries)' : rptBuildingDisplayName(r.building)) : 'Portfolio';
       if (!libs[name]) {
         libs[name] = {};
         libOrder.push(name);
@@ -23646,10 +23686,16 @@ function _rptA36WorkByTypeTokens(d) {
     libTotal.push(_rptA36CountOrDash(facts.devices), _rptA36CountOrDash(facts.sequences));
   });
   libRows.push(_rptA36Row(libTotal, { right: [1, 2, 3, 4, 5, 6], bold: true }));
-  tokens.push(_rptA36WorkTableToken(heading('Work by Library'), [31, 11.5, 11.5, 11.5, 11.5, 11.5, 11.5], ['Library'].concat(COUNT_HEADS, COUNT_HEADS, COUNT_HEADS), libRows, COUNT_GROUPS(false)));
+  var libraryToken = _rptA36WorkTableToken(heading('Work by Library'), [31, 11.5, 11.5, 11.5, 11.5, 11.5, 11.5], ['Library'].concat(COUNT_HEADS, COUNT_HEADS, COUNT_HEADS), libRows, COUNT_GROUPS(false));
+  libraryToken.keep = true; // one table on one page when it fits
+  tokens.push(libraryToken);
   // Devices by kind
   var kindRows = _rptA36DevicesByKindRows(d);
-  if (kindRows.length) tokens.push(_rptA36WorkTableToken(heading('Devices by Kind'), [49, 17, 17, 17], ['Kind', 'Recommended', 'Compliance', 'Full Scope'], kindRows));
+  if (kindRows.length) {
+    var kindToken = _rptA36WorkTableToken(heading('Devices by Kind'), [49, 17, 17, 17], ['Kind', 'Recommended', 'Compliance', 'Full Scope'], kindRows);
+    kindToken.keep = true; // one table on one page when it fits
+    tokens.push(kindToken);
+  }
   return tokens;
 }
 
@@ -24526,7 +24572,7 @@ var _RPT_A36_ORDER_NAMES = {
   meter: 'Building power meters',
   override: 'Remove manual overrides',
   plant: 'Air handler and plant sequences',
-  terminal: 'Terminal unit programs',
+  terminal: 'Terminal unit program upgrade',
   lighting: 'Lighting controls',
 };
 /**
@@ -24561,6 +24607,12 @@ function _rptA36MeasureRowName(label) {
   if (overrideName) return overrideName;
   var def = typeof EM_SEQUENCE_DEFS !== 'undefined' ? EM_SEQUENCE_DEFS.filter(function (s) { return s.label === label; })[0] : null;
   var name = def && A36_SCOPE_PROGRAM[def.key] ? _rptA36ScopeKeyName(def.key) : '';
+  if (!name) {
+    // a measure with no sequence definition whose label is the plain name of a program ("Terminal Unit Program Upgrade") takes that one name in sentence case
+    Object.keys(A36_SCOPE_PROGRAM).forEach(function (key) {
+      if (!name && A36_SCOPE_PROGRAM[key].plain === String(label).toLowerCase()) name = A36_SCOPE_PROGRAM[key].plain;
+    });
+  }
   return name ? _rptA36ScopeFirstUpper(name) : label;
 }
 // The short name of a measure in the proposal tables, one name for each measure: the one name of the work (_rptA36MeasureRowName); a manual override reads

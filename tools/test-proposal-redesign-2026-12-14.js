@@ -74,16 +74,24 @@ const ok = (c, m) => {
         return {
           est: {
             display: { likely: Math.round(T.annual.total / 100) * 100, low: 1, high: 2, years: 5 }, year: 2025, weatherCity: 'Sample City', items: [], buildings: [],
-            total: { price: 50000, usd: { likely: T.annual.total }, kwh: { likely: 1 }, therms: { likely: 1 }, years: { likely: 5.43 } }, hvac: hvacOf(list),
+            total: { price: 50000, usd: { likely: T.annual.total }, kwh: { likely: 1 }, therms: { likely: 1 }, years: { likely: 5.43 } },
           },
           T,
         };
+      };
+      // The ONE baseline: every library with utility data (the 12 libraries of Full Scope and a 13th that is in no option), the same in both options.
+      const allNames = names.concat(['Library M']);
+      const baseline = {
+        libraries: allNames.map((n, i) => ({
+          building: n, label: '2025', kwh: arr((m) => 30000 + i * 100 + m * 50), therms: arr((m) => 1000 + i * 10 + m), cost: arr((m) => 3000 + i * 10 + m), hvac: hvacOf(allNames)[n],
+        })),
       };
       const rec = estOf(names.slice(0, 9), 1);
       const full = estOf(names, 1.5);
       const sd = {
         buildings: [], optional: {}, perTier: { recommended: [], compliance: [], 'full-scope': [] }, roomCo2: null, opps: [], notNow: [], recommendedNone: false,
         tierTotals: { recommended: tot(89755, 46555, 43200), compliance: tot(78000, 78000, 0), 'full-scope': tot(353257, 288960, 64297) },
+        baseline,
         option: { recommended: rec.est, compliance: { display: { likely: 0, years: 0 } }, 'full-scope': full.est },
         optionalCo2: { recommended: { qty: 5, seqQty: 5, price: 6789, libs: [{ name: 'Library A', sensors: 5, seqs: 5, rooms: ['Room'] }], otherQty: 0, estimate: { display: { likely: 1500, years: 4 }, total: { usd: { likely: 1500 }, years: { likely: 4.6 } } } } },
       };
@@ -92,6 +100,7 @@ const ok = (c, m) => {
       const mkD = () => {
         const d = collectASHRAE36Data(PID, '2026-12-14', null);
         d._a36ProposalSummary = JSON.parse(JSON.stringify(sd));
+        d._a36ProposalSummary.baseline = baseline;
         d._a36ProposalSummary.option.recommended = rec.est;
         d._a36ProposalSummary.option['full-scope'] = full.est;
         delete d._a36TierCostCache;
@@ -125,11 +134,12 @@ const ok = (c, m) => {
       const off = parse(generateASHRAE36ProposalHTML(mkD(), sections(false)));
       const monthly = on.tables.filter((t) => /^Monthly Savings: /.test(t.head));
       // 7. svMonthlyHvacLoad
-      const h = svMonthlyHvacLoad(rec.est, rec.T);
-      const list = rec.T.buildings.map((b) => b.building);
-      const wantKwh = list.reduce((a, n) => a + rec.est.hvac[n].cool + rec.est.hvac[n].heatEl + rec.est.hvac[n].fan, 0);
-      const wantTherms = list.reduce((a, n) => a + rec.est.hvac[n].heatGas, 0);
-      const hvacOut = { kwh: h.kwh12.reduce((a, v) => a + v, 0), therms: h.therms12.reduce((a, v) => a + v, 0), wantKwh, wantTherms, noWeather: svMonthlyHvacLoad({ hvac: { 'Library A': { cool: 5, heatEl: 0, heatGas: 0, fan: 0, heatHours: null, coolHours: null } } }, { buildings: [{ building: 'Library A' }] }) };
+      const hvacMap = hvacOf(allNames);
+      const h = svMonthlyHvacLoad(hvacMap, allNames);
+      const list = allNames;
+      const wantKwh = list.reduce((a, n) => a + hvacMap[n].cool + hvacMap[n].heatEl + hvacMap[n].fan, 0);
+      const wantTherms = list.reduce((a, n) => a + hvacMap[n].heatGas, 0);
+      const hvacOut = { kwh: h.kwh12.reduce((a, v) => a + v, 0), therms: h.therms12.reduce((a, v) => a + v, 0), wantKwh, wantTherms, noWeather: svMonthlyHvacLoad({ 'Library A': { cool: 5, heatEl: 0, heatGas: 0, fan: 0, heatHours: null, coolHours: null } }, ['Library A']) };
       // 8. the Cost Estimate tab
       const realSummary = window._pricingComputeSummaryData;
       const realOwn = window._pricingZoneCo2SavingsEstimate;
@@ -181,6 +191,14 @@ const ok = (c, m) => {
     const recRow = summary && summary.body.filter((r) => r[0] === 'Recommended')[0];
     ok(recRow && recRow[3] === out.monthly[0].body[12][8], '6. the Year savings of the monthly table is the savings of the Cost Summary: ' + (recRow && recRow[3]) + ' / ' + out.monthly[0].body[12][8]);
     ok(Math.abs(out.hvacOut.kwh - out.hvacOut.wantKwh) < 1e-6 && Math.abs(out.hvacOut.therms - out.hvacOut.wantTherms) < 1e-6 && out.hvacOut.noWeather === null, '7. svMonthlyHvacLoad: the 12 months add up to the yearly load (' + out.hvacOut.kwh + ' kWh, ' + out.hvacOut.therms + ' therms); null without hours');
+    const baseCols = (t) => t.body.map((r) => r.slice(0, 6).join('|'));
+    ok(out.monthly.length === 2 && JSON.stringify(baseCols(out.monthly[0])) === JSON.stringify(baseCols(out.monthly[1])), '9. the baseline columns (kWh, therms, cost, HVAC kWh, HVAC therms) are the same in both monthly tables (ONE baseline of all libraries)');
+    const libTable = out.on.tables.filter((t) => t.head === 'Savings by Library')[0];
+    const libRows = libTable ? libTable.body.slice(0, -1) : [];
+    ok(libRows.length === 13 && libRows.every((r) => /^\$[\d,]+$/.test(r[1])), '10. Savings by Library has a row and a utility cost for every library with utility data (13): ' + libRows.length);
+    ok(libTable && libTable.body[libTable.body.length - 1][1] === out.monthly[0].body[12][3] && libTable.body[libTable.body.length - 1][1] === out.monthly[1].body[12][3], '11. the library utility cost total is the Year baseline cost of both monthly tables: ' + (libTable && libTable.body[libTable.body.length - 1][1]) + ' / ' + out.monthly[0].body[12][3]);
+    ok(libRows.some((r) => r[0] === 'Library M' && r[2] === '\u2014' && r[4] === '\u2014'), '12. a library in no option shows its utility cost and a dash for savings');
+    ok(out.on.tables.every((t) => t.head !== 'Estimated Savings'), '13. no Estimated Savings table (the Cost Summary has the price, savings and payback)');
     ok(/\$7,700/.test(out.tab) && !/\$1,100/.test(out.tab), '8. the Cost Estimate tab prints the estimate of the summary data (after the overlap), not its own: ' + out.tab.slice(out.tab.indexOf('estimated'), out.tab.indexOf('estimated') + 80));
     ok(errs.length === 0, 'no page errors ' + errs.join('|'));
   } finally {

@@ -57,7 +57,7 @@ const RE = fs.readFileSync(path.join(ROOT, 'app', 'report-engine.js'), 'utf8');
     ok(f1.length === 4 && f1.every((r, i) => r[0] === 'Step ' + (i + 1)), 'F1. four steps in the plan give four rows with the same step numbers: ' + JSON.stringify(f1.map((r) => r[0])));
     ok(f1[1] && f1[1][1] === 'Building power meters', 'F1. the meter step is a short name (Matt 2026-12-14: a table cell, not a sentence): ' + (f1[1] && f1[1][1]));
     ok(f1[2] && f1[2][1] === 'Air handler and plant sequences', 'F1. the sequence step is one short name: ' + (f1[2] && f1[2][1]));
-    ok(f1[3] && f1[3][1] === 'Terminal unit programs', 'F1. the terminal step is one short name: ' + (f1[3] && f1[3][1]));
+    ok(f1[3] && f1[3][1] === 'Terminal unit program upgrade', 'F1. the terminal step is one short name: ' + (f1[3] && f1[3][1]));
     ok(!f1.some((r) => /finish|continue/i.test(r[1] || '')), 'F1. no finish/continue rows (Matt 2026-11-19)');
 
     // ---- synthetic projects: single-zone only, mixed, multi-zone only ----

@@ -1,14 +1,15 @@
 // app/report-savings-steps.js - the savings section of the Service Proposal (Matt 2026-12-14, backlog 58472441: "show the monthly baseline data, the estimated hvac
 // monthly values and then the monthly savings"; "I do not want the savings calculation steps in the service proposal"). The section is tables only, no text:
-//   Estimated Savings      one row for each option with a saving: price, savings per year, payback, share of the 2025 utility cost; the optional room CO2 sensors
 //   Savings by Measure (each alone)  the savings per year of each measure for each option, the overlap row (counted once) and the total
-//   Monthly Savings        one table for each option: the baseline of the libraries of the option by month (kWh, therms, cost), the HVAC load estimate by month
-//                          (kWh, therms), the saving by month (kWh, therms, dollars, share of the cost); the year row
-//   Savings by Library     the 2025 utility cost, the savings per year and the share of the cost of each library, for each option
-// This file COMPUTES NOTHING. Every number is read from its owner (single source of truth):
+//   Monthly Savings        one table for each option: the ONE baseline of the proposal by month (the 2025 use and cost of every library with utility data: kWh, therms, cost),
+//                          the HVAC load estimate by month (kWh, therms) of the same libraries, then the saving of the option by month (kWh, therms, dollars, share of the cost); the year row
+//   Savings by Library     the 2025 utility cost of every library with utility data, then the savings per year and the share of the cost of each library, for each option
+// The baseline is the same in every table: all libraries with utility data (sd.baseline), whatever option they are in. Only the savings differ by option.
+// This file COMPUTES NOTHING but the share of a saving in the cost (_rptSavShare, the one place). Every number is read from its owner (single source of truth):
 //   _pricingOptionSavingsEstimate (app/pricing-estimator.js)   summaryData.option[tier]: the total (price, kWh, therms, dollars, payback) and the libraries of the option
-//   svMonthlyEstimatedSavings (app/energy-savings.js, psMonthlyTable)   the use, the cost and the saving of each library by month (after the overlap rule)
-//   svMonthlyHvacLoad (app/energy-savings.js; est.hvac of _pricingOptionSavingsEstimate)   the HVAC load of the same libraries by month, split with the weights of the monthly savings
+//   _pricingProposalBaseline (app/pricing-estimator.js)        summaryData.baseline: the 2025 use, cost and HVAC load of every library with utility data (buildingAnnualMonths)
+//   svMonthlyEstimatedSavings (app/energy-savings.js, psMonthlyTable)   the saving of each library by month (after the overlap rule)
+//   svMonthlyHvacLoad (app/energy-savings.js)   the HVAC load of the libraries by month, split with the weights of the monthly savings
 //   _fmtUSD (lib/formatting.js) the one dollar formatter; _rptShownRows (lib/formatting.js) the one rule for the rows of a column that has a total row
 // ONE value only, the Estimated one (internal key 'likely'): no Low, Likely or High anywhere. The savings box (_rptProposalShowSavings) is the one gate: the caller asks it.
 // Pagination: the table tokens and the page builder of the proposal (_rptA36WorkTableToken, _rptA36PagesFromTokens).
@@ -45,6 +46,11 @@ function _rptSavPct(v) {
   return v === null || v === undefined || !isFinite(v) ? _RPT_A36_DASH : (v * 100).toFixed(1);
 }
 
+// The share of a saving in the utility cost it is taken from (a fraction), or null with no cost. The ONE place of this ratio in the section.
+function _rptSavShare(saving, cost) {
+  return cost > 0 ? saving / cost : null;
+}
+
 // The options of the project with a saving (the gate of _pricingOptionEstimateText), in the order of the proposal: [{ key, name, est, T (the monthly table, or null) }].
 function _rptSavOptions(d, sd) {
   var out = [];
@@ -62,23 +68,6 @@ function _rptSavHead(title) {
   return function (label) {
     return '<div style="' + _RPT_A36_WORK_HEAD + '">' + _escHtml(title + label) + '</div>';
   };
-}
-
-// ── Estimated Savings: the options side by side ──
-function _rptSavSummaryToken(d, sd, options) {
-  var cost = _rptA36TierCostData(d);
-  var priceOf = function (key) {
-    var t = cost.tiers.filter(function (x) { return x.key === key; })[0];
-    return t && !t.none ? _fmtUSD(t.total) : _RPT_A36_DASH;
-  };
-  var rows = options.map(function (o) {
-    var c = _rptA36OptionSavingsCells(o.est);
-    return _rptA36Row([o.name, priceOf(o.key), c.usd, c.years, o.T ? _rptSavPct(o.T.annual.share) : _RPT_A36_DASH], { right: [1, 2, 3, 4], boldFirst: true });
-  });
-  var co2 = sd && sd.optionalCo2 ? sd.optionalCo2.recommended : null;
-  var c2 = co2 && co2.seqQty > 0 && co2.estimate ? _rptA36OptionSavingsCells(co2.estimate) : null;
-  if (c2) rows.push(_rptA36Row(['Optional CO2 sensors (Recommended)', _fmtUSD(co2.price), c2.usd, c2.years, _RPT_A36_DASH], { right: [1, 2, 3, 4], boldFirst: true }));
-  return _rptA36WorkTableToken(_rptSavHead('Estimated Savings'), [28, 16, 17, 15, 24], ['Option', 'Price ($)', 'Savings ($/yr)', 'Payback (years)', 'Share of 2025 utility cost (%)'], rows);
 }
 
 // ── Savings by Measure ──
@@ -117,27 +106,29 @@ function _rptSavMeasureToken(options) {
 }
 
 // ── Monthly Savings of one option ──
-// Baseline = the use and the cost of the libraries of the option in each month of the bill year (the monthly table of the option: T.buildings useKwh12, useTherms12, cost12);
-// a library with no gas meter has no gas baseline (T.buildings.thermsFrom holds the gas months of the other libraries for the saving split only).
-// HVAC = the HVAC Load Estimate of the same libraries by month (svMonthlyHvacLoad). Saved = the saving after the overlap rule (T.buildings kwh12, therms12, usd12).
-function _rptSavMonthlyToken(o, projId) {
+// Baseline = the ONE baseline of the proposal: the use and the cost of ALL libraries with utility data in each month of the bill year (sd.baseline); the same rows in every option.
+// HVAC = the HVAC Load Estimate of the same libraries by month (svMonthlyHvacLoad). Saved = the saving of the option after the overlap rule (T.buildings kwh12, therms12, usd12, T.total).
+function _rptSavMonthlyToken(o, baseline) {
   var T = o.T;
-  if (!T) return null;
-  var hvac = typeof svMonthlyHvacLoad === 'function' ? svMonthlyHvacLoad(o.est, T) : null;
+  if (!T || !baseline || !baseline.libraries.length) return null;
+  var libs = baseline.libraries;
+  var hvacOf = {};
+  libs.forEach(function (lib) { if (lib.hvac) hvacOf[lib.building] = lib.hvac; });
+  var hvac = typeof svMonthlyHvacLoad === 'function' ? svMonthlyHvacLoad(hvacOf, libs.map(function (lib) { return lib.building; })) : null;
   var months = RPT_SAV_MONTH_SHORT.map(function (m, i) { return i; });
-  var sumBy = function (pick) {
+  var sumBy = function (list, pick) {
     var out = new Array(12).fill(0);
-    T.buildings.forEach(function (b) {
-      var a = pick(b);
+    list.forEach(function (item) {
+      var a = pick(item);
       if (a) months.forEach(function (i) { out[i] += a[i]; });
     });
     return out;
   };
-  var baseKwh = sumBy(function (b) { return b.useKwh12; });
-  var baseTherms = sumBy(function (b) { return b.thermsFrom ? null : b.useTherms12; });
-  var baseCost = T.cost;
-  var savedKwh = sumBy(function (b) { return b.kwh12; });
-  var savedTherms = sumBy(function (b) { return b.therms12; });
+  var baseKwh = sumBy(libs, function (lib) { return lib.kwh; });
+  var baseTherms = sumBy(libs, function (lib) { return lib.therms; });
+  var baseCost = sumBy(libs, function (lib) { return lib.cost; });
+  var savedKwh = sumBy(T.buildings, function (b) { return b.kwh12; });
+  var savedTherms = sumBy(T.buildings, function (b) { return b.therms12; });
   var savedUsd = T.total;
   var cols = [baseKwh, baseTherms, baseCost, hvac ? hvac.kwh12 : null, hvac ? hvac.therms12 : null, savedKwh, savedTherms, savedUsd].map(function (a) {
     return a ? _rptSavColumn(a, _rptSavSum(a)) : null;
@@ -149,7 +140,7 @@ function _rptSavMonthlyToken(o, projId) {
   };
   var rows = months.map(function (i) {
     var cells = [RPT_SAV_MONTH_SHORT[i]].concat(cols.map(function (col, c) { return cell(c, i, col); }));
-    cells.push(_rptSavPct(T.share[i]));
+    cells.push(_rptSavPct(_rptSavShare(savedUsd[i], baseCost[i])));
     return _rptA36Row(cells, { right: [1, 2, 3, 4, 5, 6, 7, 8, 9] });
   });
   var yearCells = ['Year'].concat(cols.map(function (col, c) {
@@ -157,7 +148,7 @@ function _rptSavMonthlyToken(o, projId) {
     var total = _rptSavSum(col);
     return money.indexOf(c) >= 0 ? _fmtUSD(total) : _rptSavInt(total);
   }));
-  yearCells.push(_rptSavPct(T.annual.share));
+  yearCells.push(_rptSavPct(_rptSavShare(_rptSavSum(savedUsd), _rptSavSum(baseCost))));
   rows.push(_rptA36Row(yearCells, { right: [1, 2, 3, 4, 5, 6, 7, 8, 9], bold: true }));
   var heads = ['Month', 'Baseline kWh', 'Baseline therms', 'Baseline cost ($)', 'HVAC kWh (est.)', 'HVAC therms (est.)', 'Saved kWh', 'Saved therms', 'Savings ($)', 'Savings (%)'];
   var token = _rptA36WorkTableToken(_rptSavHead('Monthly Savings: ' + o.name), [7, 11, 10, 11, 11, 12, 10, 9, 10, 9], heads, rows);
@@ -167,46 +158,44 @@ function _rptSavMonthlyToken(o, projId) {
 }
 
 // ── Savings by Library ──
-function _rptSavLibraryToken(options) {
+// One row for every library with utility data (the baseline). The utility cost is the same in every option; a library with no saving in an option shows a dash there.
+function _rptSavLibraryToken(options, baseline) {
   var withT = options.filter(function (o) { return !!o.T; });
-  if (!withT.length) return null;
-  var names = [];
-  var nameOf = function (b) { return rptBuildingDisplayName(b.building); };
-  withT.forEach(function (o) {
-    o.T.buildings.forEach(function (b) {
-      if (names.indexOf(nameOf(b)) < 0) names.push(nameOf(b));
-    });
+  if (!withT.length || !baseline || !baseline.libraries.length) return null;
+  var libs = baseline.libraries.slice().sort(function (x, y) {
+    var nx = rptBuildingDisplayName(x.building);
+    var ny = rptBuildingDisplayName(y.building);
+    return nx < ny ? -1 : nx > ny ? 1 : 0;
   });
-  names.sort();
-  var cols = [];
-  withT.forEach(function (o) {
-    var find = function (name) { return o.T.buildings.filter(function (b) { return nameOf(b) === name; })[0] || null; };
-    var cost = names.map(function (n) { var b = find(n); return b ? _rptSavSum(b.cost12) : null; });
-    var usd = names.map(function (n) { var b = find(n); return b ? b.total : null; });
-    cols.push({ cost: _rptSavColumn(cost, o.T.annual.cost), usd: _rptSavColumn(usd, o.T.annual.total), rawCost: cost, rawUsd: usd, o: o });
+  var costs = libs.map(function (lib) { return _rptSavSum(lib.cost); });
+  var costColumn = _rptSavColumn(costs, _rptSavSum(costs));
+  var cols = withT.map(function (o) {
+    var usd = libs.map(function (lib) {
+      var b = o.T.buildings.filter(function (x) { return x.building === lib.building; })[0];
+      return b ? b.total : null;
+    });
+    return { usd: _rptSavColumn(usd, o.T.annual.total), raw: usd, o: o };
   });
   var rightCols = [];
-  for (var k = 1; k <= withT.length * 3; k++) rightCols.push(k);
-  var rows = names.map(function (n, r) {
-    var cells = [n];
+  for (var k = 1; k <= 1 + withT.length * 2; k++) rightCols.push(k);
+  var rows = libs.map(function (lib, r) {
+    var cells = [rptBuildingDisplayName(lib.building), _fmtUSD(costColumn[r])];
     cols.forEach(function (c) {
-      cells.push(c.cost[r] === null ? _RPT_A36_DASH : _fmtUSD(c.cost[r]), c.usd[r] === null ? _RPT_A36_DASH : _fmtUSD(c.usd[r]), c.rawCost[r] > 0 ? _rptSavPct(c.rawUsd[r] / c.rawCost[r]) : _RPT_A36_DASH);
+      cells.push(c.usd[r] === null ? _RPT_A36_DASH : _fmtUSD(c.usd[r]), c.raw[r] === null ? _RPT_A36_DASH : _rptSavPct(_rptSavShare(c.raw[r], costs[r])));
     });
     return _rptA36Row(cells, { right: rightCols });
   });
-  var total = ['Total'];
+  var total = ['Total', _fmtUSD(_rptSavSum(costs))];
   cols.forEach(function (c) {
-    total.push(_fmtUSD(c.o.T.annual.cost), _fmtUSD(c.o.T.annual.total), _rptSavPct(c.o.T.annual.share));
+    total.push(_fmtUSD(c.o.T.annual.total), _rptSavPct(_rptSavShare(c.o.T.annual.total, _rptSavSum(costs))));
   });
   rows.push(_rptA36Row(total, { right: rightCols, bold: true }));
-  var heads = ['Library'];
-  var groups = [{ text: 'Library', alone: true }];
-  var widths = [withT.length === 1 ? 37 : 26];
+  var heads = ['Library', 'Utility cost ($)'];
+  var groups = [{ text: 'Library', alone: true }, { text: 'Utility cost ($)', alone: true }];
+  var widths = withT.length === 1 ? [40, 20, 22, 18] : [30, 16].concat(withT.map(function () { return [15, 12]; }).reduce(function (x, y) { return x.concat(y); }, []));
   withT.forEach(function (o) {
-    heads.push('Utility cost ($)', 'Savings ($/yr)', 'Share (%)');
-    groups.push({ text: o.name, span: 3 });
-    var w = withT.length === 1 ? 21 : 12.3;
-    widths.push(w, w, w);
+    heads.push('Savings ($/yr)', 'Savings (%)');
+    groups.push({ text: o.name, span: 2 });
   });
   var token = _rptA36WorkTableToken(_rptSavHead('Savings by Library'), widths, heads, rows, groups);
   token.keep = true;
@@ -220,12 +209,12 @@ function rptPagesProposalSavings(startN, d, closingBlocks) {
   var sd = typeof _rptA36ProposalSummaryData === 'function' ? _rptA36ProposalSummaryData(d) : null;
   var options = _rptSavOptions(d, sd);
   if (!options.length) return [];
-  var tokens = [_rptSavSummaryToken(d, sd, options), _rptSavMeasureToken(options)];
+  var tokens = [_rptSavMeasureToken(options)];
   if (d._a36ShowMonthly !== false) {
     options.forEach(function (o) {
-      tokens.push(_rptSavMonthlyToken(o, d.project.id));
+      tokens.push(_rptSavMonthlyToken(o, sd.baseline));
     });
   }
-  tokens.push(_rptSavLibraryToken(options));
+  tokens.push(_rptSavLibraryToken(options, sd.baseline));
   return _rptA36PagesFromTokens(startN, d, tokens.filter(Boolean), closingBlocks || [], 'Estimated Savings');
 }
