@@ -4582,7 +4582,7 @@ function _pricingZoneCo2SavingsEstimate(projId, optionalRows, estimate, totals) 
 // The client sentences of the estimate (the Cost Estimate tab and the Service Proposal print these, none words them again).
 // est = the _pricingZoneCo2SavingsEstimate result; hasProgramming = the section holds the occupancy-based ventilation programming (Recommended);
 // without it (Compliance) the sensors only prepare the rooms. Returns { savings, basis }; '' for a sentence that has no data. Every number is an estimate.
-function _pricingZoneCo2EstimateText(est, hasProgramming) {
+function _pricingZoneCo2EstimateText(est, hasProgramming, sensorQty) {
   var out = { savings: '', basis: '' };
   if (!est) return out;
   if (!hasProgramming) {
@@ -4595,8 +4595,10 @@ function _pricingZoneCo2EstimateText(est, hasProgramming) {
     return '$' + Math.round(v).toLocaleString('en-US');
   };
   // Recommended is the only option that holds the programming, so these figures are the Recommended option figures (the table above also shows Compliance prices).
+  // The sentence names the optional sensors (not the whole Recommended option): the figures are of the sensors only.
+  var subject = sensorQty > 0 ? 'The ' + sensorQty + ' optional CO2 ' + (sensorQty === 1 ? 'sensor' : 'sensors') : 'The optional CO2 sensors';
   out.savings =
-    'Recommended option: estimated savings ' + usd(d.likely) + ' per year' +
+    subject + ' (Recommended option): estimated savings ' + usd(d.likely) + ' per year' +
     (d.years ? '; estimated payback about ' + d.years + (d.years === 1 ? ' year' : ' years') : '') +
     '.';
   out.basis = _pricingEstimateBasisText(est.year, est.weatherCity, est.yearlyBills);
@@ -4785,6 +4787,7 @@ function _pricingMeasureBuilding(projId, name, use, ab) {
     counts: {
       ahu: Math.max(1, (c.ahu || 0) + (c.rtu || 0) + (c.doas || 0)),
       box: (c.vav || 0) + (c.ddvav || 0) + (c.fpb || 0) + (c.fcu || 0), // 0 = the Equipment Matrix lists none (unknown, not proof of none)
+      fcu: c.fcu || 0, // the fan coil units inside box (the Audit Report terminal unit count leaves them out); display only
     },
     fanUnits: units,
     fanCapKwh: cap > 0 ? cap : null,
@@ -5227,6 +5230,7 @@ function _pricingOptionalZoneCo2HTML(projId, rawRows, remainderRows) {
     shown.some(function (r) {
       return r.phase === 2;
     }),
+    sensorQty,
   );
   var th =
     'background:var(--s1);color:var(--text2);font-size:10px;font-weight:700;text-transform:uppercase;letter-spacing:0.5px;' +

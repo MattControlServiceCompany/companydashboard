@@ -16855,9 +16855,9 @@ var A36_SCOPE_PROGRAM = {
   vav_dcv: { plain: 'occupancy-based ventilation', noun: 'zone terminal unit', does: 'the outdoor air of each room follows its CO2 level' },
   terminalStandard: { plain: 'terminal unit program upgrade', noun: 'zone terminal unit', does: 'the room airflow boxes get the Control Service Company standard terminal unit program' },
   override: { plain: 'manual overrides removed', noun: 'place', does: 'setpoints that are held by hand are released, so the automatic control runs again' },
-  offlineCheck: { plain: 'offline unit check', noun: 'unit', does: 'we find out why the unit does not report (power and network)' },
-  sensorCheck: { plain: 'sensor check', noun: 'sensor', does: 'we check a sensor whose reading is wrong, so the control program can trust it' },
-  equipmentCheck: { plain: 'equipment check', noun: 'library', does: 'we confirm each unit works and what to program before we start' },
+  offlineCheck: { plain: 'offline unit check', noun: 'unit', does: 'Control Service Company finds out why the unit does not report (power and network)' },
+  sensorCheck: { plain: 'sensor check', noun: 'sensor', does: 'Control Service Company checks a sensor whose reading is wrong, so the control program can trust it' },
+  equipmentCheck: { plain: 'equipment check', noun: 'library', does: 'Control Service Company confirms each unit works and what to program before the work starts' },
   // The building-wide items of the cost lines: they carry a name only (no programming clause).
   powerMeter: { plain: 'building power meter', noun: 'building', does: '' },
   lightingPhotocell: { plain: 'exterior lighting photocell', noun: 'building', does: '' },
@@ -22429,7 +22429,7 @@ function _rptA36TopGaps(d) {
         qty: g.qty,
         text:
           rptCount(g.qty) +
-          ' carbon dioxide (CO2) ' +
+          ' CO2 ' +
           (g.qty === 1 ? 'sensor' : 'sensors') +
           ' in rooms (in Full Scope)',
         plain: '',
@@ -22618,7 +22618,7 @@ function _rptProposalShowSavings(d) {
 
 /**
  * _rptA36OptionalCo2Sentences(o, showSavings) - the client sentences that follow the optional room CO2 line, all from the one estimate
- * (_pricingZoneCo2EstimateText): { savings: "Recommended option: estimated savings $4,400 per year (range $2,100 to $7,000); estimated payback about 6 years." (Compliance:
+ * (_pricingZoneCo2EstimateText): { savings: "The 32 optional CO2 sensors (Recommended option): estimated savings $4,400 per year; estimated payback about 6 years." (Compliance:
  * the sensors prepare the rooms), basis: "Estimates use each building's 2025 energy use and rates and typical Kansas City weather.",
  * other: "Not recommended: CO2 sensors in the other 171 rooms (...). Their estimated energy savings do not repay the cost." }. '' for a sentence with no data.
  */
@@ -22626,7 +22626,7 @@ function _rptA36OptionalCo2Sentences(o, showSavings) {
   var out = { savings: '', basis: '', other: '' };
   if (!o) return out;
   if (typeof _pricingZoneCo2EstimateText === 'function') {
-    var t = _pricingZoneCo2EstimateText(o.estimate, o.seqQty > 0);
+    var t = _pricingZoneCo2EstimateText(o.estimate, o.seqQty > 0, o.qty);
     // Savings off: the savings and payback sentence and its basis go; the Compliance sentence (the sensors prepare the rooms) states no savings.
     out.savings = showSavings || !(o.seqQty > 0) ? t.savings : '';
     out.basis = showSavings ? t.basis : '';
@@ -23066,7 +23066,8 @@ function rptPageASHRAE36ProposalCover(n, d) {
     findingsPara +=
       ' Full Scope includes <strong>' +
       rptCount(_co2.qty) +
-      ' carbon dioxide (CO2) ' +
+      (roomCo2Sensors && roomCo2Sensors.qty > 0 && roomCo2Sensors.qty <= counts.sensors ? ' CO2 ' : ' carbon dioxide (CO2) ') + // defined once in the sentence before
+
       (_co2.qty === 1 ? 'sensor' : 'sensors') +
       ' in rooms</strong>' +
       (_co2.seqQty > 0
@@ -23780,8 +23781,14 @@ function _rptA36TypeSentence(type) {
     });
   });
   var parts = keys.map(function (k) {
-    var does = k === 'disabledSequences' && disabledNames.length ? 'the ' + _a36DetJoin(disabledNames) + ' already in the control program' + (type.rows.length > 1 ? 's' : '') + ' run' + (disabledNames.length === 1 && type.rows.length === 1 ? 's' : '') + ' again' : A36_SCOPE_PROGRAM[k].does;
-    return _rptA36ScopeFirstUpper(A36_SCOPE_PROGRAM[k].plain) + ': ' + does + '.';
+    // The disabled sequences: what is turned back on, then why that is cheap (the sequences are already in the control programs, switched off).
+    if (k === 'disabledSequences' && disabledNames.length) {
+      return (
+        'Disabled sequences turned back on: ' + _a36DetJoin(disabledNames) + '. ' +
+        (disabledNames.length === 1 ? 'This sequence is' : 'These sequences are') + ' already in the control program' + (type.rows.length > 1 ? 's' : '') + ' but switched off.'
+      );
+    }
+    return _rptA36ScopeFirstUpper(A36_SCOPE_PROGRAM[k].plain) + ': ' + A36_SCOPE_PROGRAM[k].does + '.';
   });
   if (!parts.length && devices.length) {
     parts.push(
@@ -24216,6 +24223,8 @@ function _rptA36WorkByTypeTokens(d) {
   var abbr = [];
   if (/\bAHU\b|AHU-/.test(allText)) abbr.push('AHU means air handling unit');
   if (/\bRTU\b|RTU-/.test(allText)) abbr.push('RTU means rooftop unit');
+  // A terminal unit is named in the tables of the types: it is defined where the tables begin, before its first use.
+  if (/terminal unit/.test(allText)) abbr.push('terminal units are the boxes that control airflow to each room');
   abbr.push('CO2 means carbon dioxide');
   abbr.push('BAS means the building automation system');
   var unpriced = model.types.filter(function (type) {
@@ -25272,6 +25281,10 @@ function _rptA36MeasureRowName(label) {
   var name = def && A36_SCOPE_PROGRAM[def.key] ? _rptA36ScopeKeyName(def.key) : '';
   return name ? _rptA36ScopeFirstUpper(name) : label;
 }
+// The heading of the monthly savings pages of one option: the one owner of the words (the page that holds only a table of the months prints it too).
+function _rptA36MonthlyHeadHtml(tierLabel) {
+  return '<div style="font-size:' + RPT_SECTION_HEAD_PX + 'px;font-weight:700;color:var(--rpt-page-text);margin-bottom:4px">Monthly Estimated Savings: ' + _escHtml(tierLabel) + '</div>';
+}
 function _rptA36MonthlySavingsBlock(summaryData, projId, tierKey, tierLabel, half, part) {
   var est = summaryData && summaryData.option ? summaryData.option[tierKey] : null;
   var T = est && typeof svMonthlyEstimatedSavings === 'function' ? svMonthlyEstimatedSavings(projId, est) : null;
@@ -25289,7 +25302,8 @@ function _rptA36MonthlySavingsBlock(summaryData, projId, tierKey, tierLabel, hal
   };
   var table = function (h) {
     var colgroup = '<colgroup><col style="width:208px">' + h.idx.map(function (i) { return '<col style="width:' + colWidth(i) + 'px">'; }).join('') + '</colgroup>';
-    var head = '<tr><th style="' + thStyle + '">' + _escHtml(tierLabel + ': ' + h.name) + '</th>' + h.idx.map(function (i) { return '<th style="' + thStyle + '">' + _escHtml(G.head[i + 1]) + '</th>'; }).join('') + '</tr>';
+    // The year column reads "Year total" (the table holds only half of the year, so "Total" alone reads as the total of the half).
+    var head = '<tr><th style="' + thStyle + '">' + _escHtml(tierLabel + ': ' + h.name) + '</th>' + h.idx.map(function (i) { return '<th style="' + thStyle + '">' + _escHtml(i === 12 ? 'Year total' : G.head[i + 1]) + '</th>'; }).join('') + '</tr>';
     var body = G.rows
       .map(function (r) {
         var bold = r.kind === 'total' ? ';font-weight:700' : '';
@@ -25322,7 +25336,7 @@ function _rptA36MonthlySavingsBlock(summaryData, projId, tierKey, tierLabel, hal
   if (noGas.length)
     notes += '<div style="' + noteStyle + '">' + _escHtml(_rptA36JoinList(noGas)) + ': no gas meter, so the gas use of each month follows the gas use of the other buildings of this option.</div>';
   var intro =
-    '<div style="font-size:' + RPT_SECTION_HEAD_PX + 'px;font-weight:700;color:var(--rpt-page-text);margin-bottom:4px">Monthly Estimated Savings: ' + _escHtml(tierLabel) + '</div>' +
+    _rptA36MonthlyHeadHtml(tierLabel) +
     '<div style="' + noteStyle + '">Dollars per month. Each yearly estimate is split over the months by the share of the building use of each month' +
     (T.year ? ' (' + (estimated.length === T.buildings.length && estimated.length ? 'annual totals of the utility bills of ' : 'utility bills of ') + _escHtml(T.year) + ')' : '') + '. The months add up to the yearly estimate. Utility cost is the cost of the buildings in this option.</div>' +
     notes;
@@ -25549,7 +25563,8 @@ function rptPageASHRAE36ProposalPricing(n, d, opts) {
       cur.body = cur.body + spacer + html;
       return true;
     }
-    if (titled !== null) costPages.push({ body: (titled ? titleBlock : '') + html, label: label });
+    // titled: true = the "Cost Estimate" title; a string = the heading of the page; false = none; null = the block is not placed on a new page.
+    if (titled !== null) costPages.push({ body: (typeof titled === 'string' ? titled : titled ? titleBlock : '') + html, label: label });
     return false;
   }
   // Monthly Estimated Savings of Recommended and Full Scope (Matt 2026-12-09): each option on its own block; a block that does not fit starts a new page.
@@ -25559,7 +25574,8 @@ function rptPageASHRAE36ProposalPricing(n, d, opts) {
         var monthlyBlock = _rptA36MonthlySavingsBlock(summaryData, d.project.id, t[0], t[1], half);
         if (!monthlyBlock) return;
         var monthlyLabel = 'Monthly Estimated Savings: ' + t[1];
-        if (_placeBlock(monthlyBlock, monthlyLabel, '', true)) return;
+        // A new page that holds only monthly tables is headed by the monthly title, never "Cost Estimate" (half 0 carries its own heading).
+        if (_placeBlock(monthlyBlock, monthlyLabel, '', half === 0 ? false : _rptA36MonthlyHeadHtml(t[1]))) return;
         // The block starts a new page. A block taller than a fresh page (the notes of many buildings) never runs into the footer
         // (2026-12-09 r5 page 10): the new page drops the repeated "Cost Estimate" title; still too tall, the table moves to the page after its notes.
         var fresh = costPages[costPages.length - 1];
@@ -25570,7 +25586,7 @@ function rptPageASHRAE36ProposalPricing(n, d, opts) {
         if (freshH === null || freshH <= _pageBudget || half !== 0) return;
         // The notes go under the content of the page before when they fit there (no near-empty page); else they take this page.
         var notesHtml = _rptA36MonthlySavingsBlock(summaryData, d.project.id, t[0], t[1], half, 'notes');
-        var tableHtml = titleBlock + _rptA36MonthlySavingsBlock(summaryData, d.project.id, t[0], t[1], half, 'table');
+        var tableHtml = _rptA36MonthlyHeadHtml(t[1]) + _rptA36MonthlySavingsBlock(summaryData, d.project.id, t[0], t[1], half, 'table');
         var before = costPages[costPages.length - 2];
         var beforeH = _rptMeasureHtmlH(before.body + notesHtml);
         if (beforeH !== null && beforeH <= _pageBudget) {
@@ -25578,7 +25594,7 @@ function rptPageASHRAE36ProposalPricing(n, d, opts) {
           fresh.body = tableHtml;
           return;
         }
-        fresh.body = titleBlock + notesHtml;
+        fresh.body = notesHtml;
         costPages.push({ body: tableHtml, label: monthlyLabel });
       });
     });

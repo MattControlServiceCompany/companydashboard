@@ -119,7 +119,7 @@ const ok = (c, m) => {
     ok(out.box && out.box.defaultOn === false && out.box.indent === true && out.box.after === 'costEstimateItemized', 'box costEstimateSavings: default off (Matt 2026-12-10), indented, after Itemized: ' + JSON.stringify(out.box));
     ok(out.off === out.missing, 'a missing box key renders the same as false (the box is opt-in, Matt 2026-12-10)');
     ok(/Estimated savings \$4,400 per year; estimated payback about 6 years\./.test(out.on), 'ON: option savings and payback sentence');
-    ok(/Recommended option: estimated savings \$1,500 per year; estimated payback about 7 years\./.test(out.on), 'ON: optional room CO2 savings sentence names the Recommended option');
+    ok(/The \d+ optional CO2 sensors? \(Recommended option\): estimated savings \$1,500 per year; estimated payback about 7 years\./.test(out.on), 'ON: optional room CO2 savings sentence names the Recommended option');
     ok(/No energy savings claimed/.test(out.on), 'ON: the Compliance sentence on the Cost Estimate page');
     ok(/Their estimated energy savings do not repay the cost\./.test(out.co2On.other) && out.co2On.basis.length > 0 && out.co2Off.basis === '', 'ON: the other-rooms sentence and the basis sentence: ' + out.co2On.other.slice(-60));
     ok(out.notNowOn.indexOf('Not recommended now (estimated payback over 10 years): ') === 0, 'ON: the not-now reason');

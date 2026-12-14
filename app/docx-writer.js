@@ -2672,8 +2672,10 @@ function _docxTranslateTable(tableEl, ctx) {
     .map(function (tr) {
       return tr.getAttribute('data-keep-next') === '1';
     });
+  // A table marked data-keep-next-table (a table of a group that stays together, such as the inputs and steps of one measure) keeps with the next table: its last row too.
+  var _keepTable = tableEl.getAttribute('data-keep-next-table') === '1';
   rowList = rowList.map(function (r, ri) {
-    if (ri >= rowList.length - 1) return r;
+    if (ri >= rowList.length - 1 && !_keepTable) return r;
     if (ri < _keepFrom && !_keepMarks[ri]) return r;
     return r.replace(/<w:pPr>(<w:pStyle w:val="[^"]*"\/>)?(?!<w:keepNext\/>)/g, '<w:pPr>$1<w:keepNext/>');
   });

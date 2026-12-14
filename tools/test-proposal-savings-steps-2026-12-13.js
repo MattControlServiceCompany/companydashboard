@@ -195,7 +195,7 @@ const ok = (c, m) => {
     ok(!/\b(Low|Likely|High)\b|\brange\b/.test(out.text), 'no Low, Likely, High or range text in the section');
     ok(!/\.js\b|[a-z0-9]+_[a-z0-9_]+|[A-Z][A-Z0-9]+_[A-Z0-9_]+|\b[a-z]+[A-Z][a-z]+[A-Za-z]*\(/.test(out.text.replace(/CO2/g, 'CO')), 'no file name, code name or stored key in the section: ' + (out.text.match(/.{0,30}(\.js\b|[a-z0-9]+_[a-z0-9_]+).{0,30}/) || [''])[0]);
     // 6. no estimate prints its reason; room CO2
-    ok(/No saving is estimated for this measure: No boiler type is on file, so no saving is claimed\./.test(out.text), 'a measure with no estimate prints its reason');
+    ok(/No saving is estimated for this measure. No boiler type is on file, so no saving is claimed\./.test(out.text), 'a measure with no estimate prints its reason');
     const co2Res = T.filter((t) => t.caption.indexOf('Alpha Library: Room CO2 sensors: occupancy-based ventilation: Result') >= 0)[0];
     ok(co2Res && co2Res.rows.some((r) => r[0] === 'Measure alone, dollars' && r[2] === '$' + Math.round(out.owner.co2Usd).toLocaleString('en-US') + '/yr'), 'the room CO2 line prints the dollars of its own owner');
     // headings, grouping by type

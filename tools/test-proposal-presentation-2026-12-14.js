@@ -92,4 +92,82 @@ vm.runInContext(source('app/report-engine.js', /function _rptPaginateTokens\(/),
   assert.strictEqual(sb._rptPaginateTokens(big, 100, 100, 2).length > 1, true);
   ok('pagination: the rows of a group that fits a page stay on one page; unmarked rows and oversize groups split as before');
 }
+
+// ---- Review round 1 (2026-12-14): the text rules below. Synthetic values only. ----
+const sb2 = { console, Math, Number, JSON, String, Object, Array, isFinite, parseFloat, parseInt, Date, window: {}, document: { getElementById: () => ({}), createElement: () => ({ style: {} }), head: { appendChild() {} }, addEventListener() {}, readyState: 'complete', body: { appendChild() {} } } };
+vm.createContext(sb2);
+['lib/calc-trace.js', 'computations/measure-savings.js'].forEach((f) => vm.runInContext(fs.readFileSync(path.join(ROOT, f), 'utf8'), sb2, { filename: f }));
+vm.runInContext("var RPT_BODY_PX = 11; function _escHtml(s) { return String(s); } var PRICING_YEARLY_BILLS_WORDS = 'x';", sb2);
+vm.runInContext(source('app/pricing-estimator.js', /function _pricingEstimateBasisText\(/), sb2);
+vm.runInContext(source('app/pricing-estimator.js', /function _pricingYearlyBillsNote\(/), sb2);
+vm.runInContext(source('app/pricing-estimator.js', /function _pricingZoneCo2EstimateText\(/), sb2);
+['_rptSavInt', '_rptSavUsd', '_rptSavQty1', '_rptSavCents', '_rptSavRate', '_rptSavUnits', '_rptSavUnitCell', '_rptSavTd', '_rptSavRow', '_rptSavResultRows', '_rptSavTextStyle', '_rptSavParagraph', '_rptSavHowComponents', '_rptSavSource'].forEach((fn) =>
+  vm.runInContext(source('app/report-savings-steps.js', new RegExp('function ' + fn + '\\(')), sb2),
+);
+vm.runInContext("var RPT_SAV_COUNT_UNITS = { units: 'unit', circuits: 'circuit', spaces: 'space', rooms: 'room', sensors: 'sensor', boxes: 'box' }; var SV_LEVEL_WORDS = { bill: 'utility bill', matrix: 'Equipment Matrix' }; function _rptSavValueText(v) { return String(v); }", sb2);
+
+// 1. the optional room CO2 savings sentence names the optional sensors, not the whole Recommended option
+{
+  const est = { display: { likely: 7500, years: 4 }, year: '2025', weatherCity: 'Test City', yearlyBills: null };
+  const t = sb2._pricingZoneCo2EstimateText(est, true, 32).savings;
+  assert.strictEqual(t, 'The 32 optional CO2 sensors (Recommended option): estimated savings $7,500 per year; estimated payback about 4 years.');
+  assert.strictEqual(sb2._pricingZoneCo2EstimateText(est, true, 1).savings.indexOf('The 1 optional CO2 sensor (Recommended option)'), 0);
+  assert.strictEqual(sb2._pricingZoneCo2EstimateText(est, true).savings.indexOf('The optional CO2 sensors (Recommended option)'), 0);
+  ok('room CO2 savings sentence: "The N optional CO2 sensors (Recommended option): ..."');
+}
+
+// 3. the "five steps" text is true: room CO2 and a measure with no saving show the result only
+{
+  const html = sb2._rptSavHowComponents({ example: null })[0].html;
+  assert.ok(/Most estimates follow the same five steps/.test(html) && /room CO2 sensor estimate and a measure with no saving show the result only/.test(html));
+  assert.ok(!/Each estimate follows the same five steps/.test(html) && !/every measure/.test(html));
+  ok('How the Savings Are Estimated: "Most estimates follow the same five steps ... show the result only"');
+}
+
+// 6. the "not scaled" lines: one short reason, no nested parentheses
+{
+  const B = { endUse: { cool: { annual: 100, label: 'Cooling', unit: 'kWh', basis: 'rule', sourceLabel: 'Rule of thumb, From 12 months of baseline bills' }, fan: { annual: 100, label: 'Fans', unit: 'kWh', basis: 'method', sourceLabel: 'Equipment Matrix supply fans' } } };
+  const lineOf = (r) => r.steps[0].numeric;
+  const cool = sb2._msScale(B, 'cool', 1000, 500, 'kWh', 'cooling energy saved');
+  const fan = sb2._msScale(B, 'fan', 1000, 500, 'kWh', 'fan energy saved');
+  const part = sb2._msScale(B, 'fan', 1000, 500, 'kWh', 'fan energy saved', 'the fan units with a drive');
+  [cool, fan, part].forEach((r) => {
+    const s = lineOf(r);
+    assert.ok(/\(not scaled: [^()]+\)/.test(s), 'one pair of parentheses, no nesting: ' + s);
+    assert.ok(!/basis:|not applied/.test(s), s);
+  });
+  assert.ok(/the cooling use of the building is a rule-of-thumb share of the bills, not a measured value/.test(lineOf(cool)));
+  assert.ok(/the fans use of the building comes from equipment size and run hours, which are estimates, not meter values/.test(lineOf(fan)));
+  assert.strictEqual(sb2._msHourRangeText(5, 21), '5:00 to 21:00'); // 12
+  // the cap sentence: says what the limit is, and that it sets the result when it binds
+  const bound = sb2._msCapText(2000, 5000, 0.34, 1700, 'therms', 'minimum airflow 40% to 30%');
+  const free = sb2._msCapText(900, 5000, 0.34, 900, 'therms', 'minimum airflow 40% to 30%');
+  assert.ok(/limited to 34% of the building heating base, from a published study of large offices \(PNNL-21569, minimum airflow 40% to 30%\)\. The limit sets this result\./.test(bound), bound);
+  assert.ok(!/The limit sets this result/.test(free) && /does not bind/.test(free), free);
+  ok('scale lines have a short plain reason; the reheat limit is explained and named when it sets the result; occupied hours read 5:00 to 21:00');
+}
+
+// 8, 10. the source of the heat fuel and the unit of a count of one
+{
+  assert.strictEqual(sb2._rptSavSource({ level: 'bill', source: 'the bills: 3,048 therms a year follow the weather' }), 'utility bills: 3,048 therms a year follow the weather');
+  assert.strictEqual(sb2._rptSavSource({ level: 'matrix', source: 'Equipment Matrix: 25 of 25 terminal units show a reheat coil' }), 'Equipment Matrix: 25 of 25 terminal units show a reheat coil');
+  assert.strictEqual(sb2._rptSavUnitCell('circuits', 1), 'circuit');
+  assert.strictEqual(sb2._rptSavUnitCell('circuits', 6), 'circuits');
+  assert.strictEqual(sb2._rptSavUnitCell('units', 1), 'unit');
+  assert.strictEqual(sb2._rptSavUnitCell('F', 1), '\u00b0F');
+  ok('source "utility bills: ..." and singular unit words at a count of one');
+}
+
+// 9. a library with no gas meter and 0 therms prints no rate
+{
+  const item = { kwh: { likely: 1000 }, therms: { likely: 0 }, unitCost: { elec: 0.1, gas: 1.293843 }, usd: { likely: 100 }, ms: null };
+  const rowsText = (noGas, therms) => {
+    const it = Object.assign({}, item, { therms: { likely: therms } });
+    return sb2._rptSavResultRows(it, noGas).join('');
+  };
+  assert.ok(/no gas use on the bills: \$0/.test(rowsText(true, 0)) && !/1\.293843/.test(rowsText(true, 0)));
+  assert.ok(/0\.0 therms x \$1\.293843\/therm = \$0\.00/.test(rowsText(false, 0)), 'a building with a gas meter keeps its rate line');
+  assert.ok(/12\.0 therms x \$1\.293843/.test(rowsText(true, 12)), 'a gas saving above 0 keeps its rate line');
+  ok('0 therms in a library with no gas meter prints "no gas use on the bills: $0" and no rate');
+}
 console.log(n + ' checks passed');

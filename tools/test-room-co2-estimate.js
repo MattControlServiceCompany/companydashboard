@@ -129,10 +129,12 @@ const est = { rowToggles: {} };
   const usd = (v) => '$' + v.toLocaleString('en-US');
   assert.strictEqual(
     t.savings,
-    'Recommended option: estimated savings ' + usd(e.display.likely) + ' per year; estimated payback about ' + e.display.years + (e.display.years === 1 ? ' year.' : ' years.'),
+    'The optional CO2 sensors (Recommended option): estimated savings ' + usd(e.display.likely) + ' per year; estimated payback about ' + e.display.years + (e.display.years === 1 ? ' year.' : ' years.'),
   );
   // (Matt 2026-11-23 8c5bfd4a) the one basis sentence names the engineering formulas, the weather city, the year and the equipment.
   assert.strictEqual(t.basis, "Savings are estimated with engineering formulas for each measure (fan and pump laws, airflow and heat transfer with typical Test City weather) from each building's 2025 utility use and its equipment.");
+  assert.ok(sb._pricingZoneCo2EstimateText(e, true, 32).savings.indexOf('The 32 optional CO2 sensors (Recommended option): estimated savings ') === 0, 'the sentence names the optional sensors and their count');
+  assert.ok(sb._pricingZoneCo2EstimateText(e, true, 1).savings.indexOf('The 1 optional CO2 sensor (Recommended option)') === 0);
   assert.strictEqual(sb._pricingZoneCo2EstimateText(e, false).savings, 'The sensors prepare these rooms for occupancy-based ventilation.');
   assert.strictEqual(sb._pricingZoneCo2EstimateText(e, false).basis, '');
   assert.strictEqual(sb._pricingZoneCo2EstimateText(null, true).savings, '');

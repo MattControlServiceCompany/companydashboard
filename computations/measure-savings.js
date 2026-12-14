@@ -110,6 +110,10 @@ function _msIn(name, value, unit, level, source) {
 function _msInDef(name, def, i) {
   return _msIn(name, _msPick(def, i), def.unit, 'default', def.src);
 }
+// An occupied window as clock times: "5:00 to 21:00".
+function _msHourRangeText(start, stop) {
+  return start + ':00 to ' + stop + ':00';
+}
 // Hours and number of the bins of a list of bins, as text: "3 temperature bins, 3,000 h".
 function _msBinsText(bins) {
   var h = 0;
@@ -122,8 +126,15 @@ function _msBtuToQtyText(btu, qty, gas, afue) {
     ? calcNum(btu) + ' Btu / (' + calcNum(BTU_PER_THERM) + ' Btu per therm x AFUE ' + afue + ') = ' + calcNum(qty) + ' therms / yr'
     : calcNum(btu) + ' Btu / ' + calcNum(BTU_PER_KWH) + ' Btu per kWh = ' + calcNum(qty) + ' kWh / yr';
 }
-function _msCapText(heat, base, share, capped, unit) {
-  return 'min(' + calcNum(heat) + ' ' + unit + ', ' + share + ' x heating base ' + calcNum(base || 0) + ' ' + unit + ') = ' + calcNum(capped) + ' ' + unit + ' / yr';
+// study = the words of the published case the limit comes from ("minimum airflow 40% to 30%"). The plain sentence says what the limit is and, when
+// it binds (the capped value is below the modeled value), that the limit sets the result.
+function _msCapText(heat, base, share, capped, unit, study) {
+  var binds = capped < heat - 1e-9;
+  return (
+    'min(' + calcNum(heat) + ' ' + unit + ', ' + share + ' x heating base ' + calcNum(base || 0) + ' ' + unit + ') = ' + calcNum(capped) + ' ' + unit + ' / yr. ' +
+    'The reheat saving is limited to ' + Math.round(share * 100) + '% of the building heating base, from a published study of large offices (PNNL-21569, ' + study + ').' +
+    (binds ? ' The limit sets this result.' : ' The limit does not bind here.')
+  );
 }
 
 // Typical-year hours by outdoor temperature bin inside the occupied window [startHour, stopHour): [{ t (bin midpoint, F), hours }].
@@ -211,13 +222,14 @@ function _msZero(reason) {
 function _msReheatGate(B) {
   var z = B.reheatEquipment;
   if (!z || !(z.terminals > 0)) return { gated: false, text: 'the Equipment Matrix lists no terminal unit: unknown, so the reheat term stays' };
-  if (z.withReheat > 0) return { gated: false, text: z.withReheat + ' of ' + z.terminals + ' terminal units show a reheat coil or heating valve point (Equipment Matrix)' };
+  // source = the words after the level word of the input ("Equipment Matrix: ..."): the owner of the level is not named twice.
+  if (z.withReheat > 0) { var shown = z.withReheat + ' of ' + z.terminals + ' terminal units show a reheat coil or heating valve point'; return { gated: false, source: shown, text: shown + ' (Equipment Matrix)' }; }
   return { gated: true, text: 'none of the ' + z.terminals + ' terminal units shows a reheat coil or heating valve point (Equipment Matrix; a dual-duct unit heats from the hot deck, not from a terminal coil)' };
 }
 function _msReheatEquipmentInput(B, gate) {
   var z = B.reheatEquipment;
   var listed = z && z.terminals > 0;
-  return _msIn('Terminal units with a reheat coil or heating valve point', listed ? z.withReheat : 'not listed', listed ? 'of ' + z.terminals + ' units' : '', listed ? 'matrix' : 'default', gate.text);
+  return _msIn('Terminal units with a reheat coil or heating valve point', listed ? z.withReheat : 'not listed', listed ? 'of ' + z.terminals + ' units' : '', listed ? 'matrix' : 'default', gate.source || gate.text);
 }
 // The supply air temperature held now: the stored override setpoint of the unit data, else the default.
 function _msSatNow(B, D, i) {
@@ -246,12 +258,12 @@ function _msScale(B, use, modelExisting, saving, unit, name, partScope) {
   var e = B.endUse ? B.endUse[use] : null;
   // Scope match (Manager 2026-12-09, under C-2026-12-09-3): getEndUse is the whole building's use of the end use. A model existing use that covers only a part of it
   // (partScope = the words that name the part: the outdoor air load, the drive units, the terminal reheat) is a different scope: the saving stays as modeled.
-  if (partScope) return { value: saving, factor: 1, applied: false, steps: [_msNoScaleStep(saving, unit, name, 'the model existing use covers only ' + partScope + ', not the whole building end use of the HVAC Load Estimate')] };
+  if (partScope) return { value: saving, factor: 1, applied: false, steps: [_msNoScaleStep(saving, unit, name, 'the model covers only ' + partScope + ', not the whole use of the building')] };
   // C-2026-12-09-5 (Matt 2026-12-09: "Measured only"): a measure is scaled only where getEndUse reports the basis 'measured' (from bills).
   // A rule of thumb or method basis (for example fans) keeps the model value, factor 1.
   var usable = !!e && e.annual > 0 && modelExisting > 0 && e.basis === 'measured';
   if (!usable) {
-    var why = e && e.annual > 0 && e.basis !== 'measured' ? 'the HVAC Load Estimate ' + String(e.label).toLowerCase() + ' is not measured from bills (basis: ' + e.basis + '; ' + e.sourceLabel + ')' : !e ? 'the building has no HVAC Load Estimate reading' : !(e.annual > 0) ? 'the HVAC Load Estimate has no ' + String(e.label).toLowerCase() + ' for this building (' + e.sourceLabel + ')' : 'the model holds no existing use of this end use';
+    var why = e && e.annual > 0 && e.basis !== 'measured' ? _msNotMeasuredWhy(e) : !e ? 'the building has no HVAC Load Estimate reading' : !(e.annual > 0) ? 'the HVAC Load Estimate has no ' + String(e.label).toLowerCase() + ' for this building. Its source reads: ' + e.sourceLabel : 'the model holds no existing use of this end use';
     return { value: saving, factor: 1, applied: false, steps: [_msNoScaleStep(saving, unit, name, why)] };
   }
   var factor = e.annual / modelExisting;
@@ -280,9 +292,17 @@ function _msFactorText(saving, factor, value) {
   }
   return factor.toLocaleString('en-US', { maximumFractionDigits: 8 });
 }
-// The step of a saving that has no HVAC Load Estimate end use to scale to.
+// The plain reason an end use of the HVAC Load Estimate is not a measured value (e.basis 'rule', 'method', 'override'): short, no nested parentheses.
+function _msNotMeasuredWhy(e) {
+  var use = String(e.label).toLowerCase() + ' use of the building';
+  if (e.basis === 'rule') return 'the ' + use + ' is a rule-of-thumb share of the bills, not a measured value';
+  if (e.basis === 'method') return 'the ' + use + ' comes from equipment size and run hours, which are estimates, not meter values';
+  if (e.basis === 'override') return 'the ' + use + ' is a value set by hand, not a measured value';
+  return 'the ' + use + ' is not measured from the bills';
+}
+// The step of a saving that has no HVAC Load Estimate end use to scale to (factor 1: the saving stays as modeled).
 function _msNoScaleStep(saving, unit, name, why) {
-  return calcStep('Scale of the ' + name + ' to the HVAC Load Estimate', 'not applied: the saving stays as modeled', saving, unit + ' / yr', calcNum(saving) + ' ' + unit + ' x 1 (not applied: ' + why + ') = ' + calcNum(saving) + ' ' + unit + ' / yr');
+  return calcStep('Scale of the ' + name + ' to the HVAC Load Estimate', 'not scaled: the saving stays as modeled', saving, unit + ' / yr', calcNum(saving) + ' ' + unit + ' x 1 (not scaled: ' + why + ') = ' + calcNum(saving) + ' ' + unit + ' / yr');
 }
 // Closes one case: caps each use at its base, adds the totals.
 function _msCase(byUse, baseByUse, kw, inputs, steps) {
@@ -479,7 +499,7 @@ function msSatReset(B, qty) {
       : [
           calcStep('Reheat saved', '1.08 x reheat cfm x dSAT x hours, summed over the bins', reheatBtu, 'Btu / yr', '1.08 x ' + calcNum(cfmReheat) + ' cfm x dSAT (0 to ' + calcNum(satMax - satOld) + ' F) x hours, summed over ' + _msBinsText(B.bins) + ' = ' + calcNum(reheatBtu) + ' Btu / yr'),
           calcStep('Reheat energy saved', hu === 'heatGas' ? 'Btu / (Btu per therm x AFUE)' : 'Btu / Btu per kWh', heat, heatUnit, _msBtuToQtyText(reheatBtu, heat, hu === 'heatGas', B.afue)),
-          calcStep('Reheat energy saved, at most ' + Math.round(MS_SAT_RESET_MAX_HEAT_SHARE * 100) + '% of the heating base', 'min(reheat energy saved, ' + MS_SAT_RESET_MAX_HEAT_SHARE + ' x heating base) (PNNL-21569: SAT reset saves ' + Math.round(MS_SAT_RESET_MAX_HEAT_SHARE * 100) + '% of heating)', heatCapped, heatUnit, _msCapText(heat, B.base[hu], MS_SAT_RESET_MAX_HEAT_SHARE, heatCapped, hu === 'heatGas' ? 'therms' : 'kWh')),
+          calcStep('Reheat energy saved, at most ' + Math.round(MS_SAT_RESET_MAX_HEAT_SHARE * 100) + '% of the heating base', 'min(reheat energy saved, ' + MS_SAT_RESET_MAX_HEAT_SHARE + ' x heating base) (PNNL-21569: SAT reset saves ' + Math.round(MS_SAT_RESET_MAX_HEAT_SHARE * 100) + '% of heating)', heatCapped, heatUnit, _msCapText(heat, B.base[hu], MS_SAT_RESET_MAX_HEAT_SHARE, heatCapped, hu === 'heatGas' ? 'therms' : 'kWh', 'supply air temperature reset')),
           _msNoScaleStep(heatCapped, hu === 'heatGas' ? 'therms' : 'kWh', 'reheat energy saved', 'the model holds only the difference the reset makes, no existing reheat energy'),
         ];
     var scaledCool = _msScale(B, 'cool', crBuilding.existingKwh, cool, 'kWh', 'cooling energy saved');
@@ -653,7 +673,7 @@ function msTerminalMinFlow(B, qty) {
     var fanExisting = _msFanBase(B, _msWindowFanHours(B, D, i).v).kwh;
     var inputs = [
       _msIn('Floor area', B.sqft, 'ft2', 'bill', 'the building floor area (utility data)'),
-      _msIn('Terminal units in the building', boxes, 'units', matrixBoxes ? 'matrix' : 'default', matrixBoxes ? 'Equipment Matrix terminal unit rows' : 'building supply cfm / ' + MS_DEFAULT_BOX_CFM + ' cfm per terminal unit (the Matrix lists none)'),
+      _msIn('Terminal units in the building', boxes, 'units', matrixBoxes ? 'matrix' : 'default', matrixBoxes ? 'Equipment Matrix terminal unit rows' + (B.counts.fcu > 0 && B.counts.fcu < boxes ? ' (' + (boxes - B.counts.fcu) + ' airflow boxes and ' + B.counts.fcu + (B.counts.fcu === 1 ? ' fan coil unit' : ' fan coil units') + ')' : '') : 'building supply cfm / ' + MS_DEFAULT_BOX_CFM + ' cfm per terminal unit (the Matrix lists none)'),
       _msIn('Design airflow of one terminal unit', boxCfm, 'cfm', 'default', 'building supply cfm (floor area / 300 x 400 cfm per ton) / terminal units: the matrix holds no box cfm'),
       _msInDef('Minimum airflow now', D.mfOld, i),
       _msInDef('Minimum airflow after', D.mfNew, i),
@@ -673,7 +693,7 @@ function msTerminalMinFlow(B, qty) {
       calcStep('Reheat saved', '1.08 x delta cfm x rise x hours', heatBtu, 'Btu / yr', '1.08 x ' + calcNum(dCfm) + ' cfm x ' + calcNum(rise) + ' F x ' + calcNum(hours) + ' h = ' + calcNum(heatBtu) + ' Btu / yr'),
       calcStep('Reheat energy saved', hu === 'heatGas' ? 'Btu / (Btu per therm x AFUE)' : 'Btu / Btu per kWh', heat, hu === 'heatGas' ? 'therms / yr' : 'kWh / yr', _msBtuToQtyText(heatBtu, heat, hu === 'heatGas', B.afue)),
     ].concat(scaledHeat.steps, [
-      calcStep('Reheat energy saved, at most ' + Math.round(MS_MIN_FLOW_MAX_HEAT_SHARE * 100) + '% of the heating base', 'min(reheat energy saved (scaled), ' + MS_MIN_FLOW_MAX_HEAT_SHARE + ' x heating base) (PNNL-21569: minimum airflow 40% to 30% saves ' + Math.round(MS_MIN_FLOW_MAX_HEAT_SHARE * 100) + '% of heating)', heatCapped, hu === 'heatGas' ? 'therms / yr' : 'kWh / yr', _msCapText(scaledHeat.value, B.base[hu], MS_MIN_FLOW_MAX_HEAT_SHARE, heatCapped, hu === 'heatGas' ? 'therms' : 'kWh')),
+      calcStep('Reheat energy saved, at most ' + Math.round(MS_MIN_FLOW_MAX_HEAT_SHARE * 100) + '% of the heating base', 'min(reheat energy saved (scaled), ' + MS_MIN_FLOW_MAX_HEAT_SHARE + ' x heating base) (PNNL-21569: minimum airflow 40% to 30% saves ' + Math.round(MS_MIN_FLOW_MAX_HEAT_SHARE * 100) + '% of heating)', heatCapped, hu === 'heatGas' ? 'therms / yr' : 'kWh / yr', _msCapText(scaledHeat.value, B.base[hu], MS_MIN_FLOW_MAX_HEAT_SHARE, heatCapped, hu === 'heatGas' ? 'therms' : 'kWh', 'minimum airflow 40% to 30%')),
       calcStep('Fan energy saved', 'fan kW x (fan power fraction at old minimum - at new minimum) x hours', fan, 'kWh / yr', calcNum(fanKw) + ' kW x (fan power fraction at ' + calcNum(mOld) + ' minus at ' + calcNum(mNew) + (fanKw * hours > 0 ? ' = ' + calcNum(fan / (fanKw * hours)) : '') + ') x ' + calcNum(hours) + ' h = ' + calcNum(fan) + ' kWh / yr'),
     ], scaledFan.steps, [
       calcStep('Cooling energy', '0: the air is cooled only in free-cooling hours, no mechanical cooling credited', 0, 'kWh / yr', '0 kWh / yr'),
@@ -738,7 +758,7 @@ function msPumpDpReset(B, plant) {
    temperature depends on the boiler type (a condensing boiler gains efficiency, a non-condensing boiler saves only a little distribution
    and standby loss) and the site holds no boiler make, model, type or efficiency. A judged share would not be an engineering projection. */
 function msHotWaterReset() {
-  return { none: true, reason: 'No boiler type, make, model or efficiency is on file: the efficiency gain of a lower supply water temperature cannot be calculated, so no saving is claimed.' };
+  return { none: true, reason: 'No boiler type, make, model or efficiency is on file. The efficiency gain of a lower supply water temperature cannot be calculated, so no saving is claimed.' };
 }
 
 /* msLightingOccupancy(B, qty): interior lighting occupancy sensors = ECM_TEMPLATES.occupancy_sensors (app/ecm-calculators.js). The item quantity
@@ -769,7 +789,7 @@ function msLightingOccupancy(B, qty) {
     var steps = [
       calcStep('Controlled load', 'watts x fixtures x spaces / 1,000', r.total_kw, 'kW', calcNum(inp.fixture_watts) + ' W x ' + calcNum(inp.fixtures_per_space) + ' fixtures x ' + calcNum(spaces) + ' spaces / 1,000 = ' + calcNum(r.total_kw) + ' kW'),
       calcStep('Energy saved', 'controlled kW x scheduled hours x vacancy x control factor', r.savings_kwh, 'kWh / yr', calcNum(r.total_kw) + ' kW x ' + calcNum(inp.scheduled_hours) + ' h x vacancy ' + calcNum(r.vacancy_pct_used) + ' % x control effectiveness ' + calcNum(inp.control_factor) + ' % = ' + calcNum(r.savings_kwh) + ' kWh / yr'),
-      _msNoScaleStep(r.savings_kwh, 'kWh', 'lighting energy saved', 'the HVAC Load Estimate has no lighting end use (non-HVAC electric holds lighting, plug loads and other loads together)'),
+      _msNoScaleStep(r.savings_kwh, 'kWh', 'lighting energy saved', 'the HVAC Load Estimate has no lighting end use, because non-HVAC electric holds lighting, plug loads and other loads together'),
     ];
     return _msCase({ lightInt: r.savings_kwh }, { lightInt: r.total_kw * inp.scheduled_hours }, r.demand_savings_kw, inputs, steps);
   });
@@ -788,7 +808,7 @@ function msLightingPhotocell(B, qty) {
     var inputs = [_msInDef('Watts of one photocell circuit', D.photoWatts, i), _msInDef('Daylight hours the lights stay on', D.photoHours, i), _msIn('Photocells', n, 'circuits', 'estimate', '')];
     var steps = [
       calcStep('Energy saved', 'watts x photocells / 1,000 x daylight hours left on', kw * h, 'kWh / yr', calcNum(w) + ' W x ' + calcNum(n) + ' photocells / 1,000 x ' + calcNum(h) + ' h = ' + calcNum(kw * h) + ' kWh / yr'),
-      _msNoScaleStep(kw * h, 'kWh', 'lighting energy saved', 'the HVAC Load Estimate has no lighting end use (non-HVAC electric holds lighting, plug loads and other loads together)'),
+      _msNoScaleStep(kw * h, 'kWh', 'lighting energy saved', 'the HVAC Load Estimate has no lighting end use, because non-HVAC electric holds lighting, plug loads and other loads together'),
     ];
     return _msCase({ lightExt: kw * h }, { lightExt: kw * (8760 - MS_DAYLIGHT_HOURS + h) }, 0, inputs, steps);
   });
@@ -823,7 +843,7 @@ function msEstimate(key, B, qty) {
   var e = msClaims(key) ? MS_OWNERS[key].fn(B, qty) : null;
   if (e && !e.none && B.window) {
     MS_CASES.forEach(function (k) {
-      if (e[k].inputs.length) e[k].inputs.push(_msIn('Occupied hours of the day', B.window.start + ' to ' + B.window.stop + ' h', '', B.window.level, B.window.source));
+      if (e[k].inputs.length) e[k].inputs.push(_msIn('Occupied hours of the day', _msHourRangeText(B.window.start, B.window.stop), '', B.window.level, B.window.source));
     });
   }
   return e;
