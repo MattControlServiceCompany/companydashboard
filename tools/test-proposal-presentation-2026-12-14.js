@@ -179,7 +179,7 @@ const engine = readSrc('app/report-engine.js');
 const measure = readSrc('computations/measure-savings.js');
 // fix 1, 2: the monthly note prints the one rule text; the overlap lead names no other page
 {
-  assert.ok(/_escHtml\(RPT_SAV_MONTH_RULE\)/.test(engine), 'the monthly note of the cost pages prints RPT_SAV_MONTH_RULE');
+  assert.ok(/RPT_SAV_MONTH_RULE : RPT_SAV_MONTH_RULE_SHORT/.test(engine), 'the monthly note of the cost pages prints RPT_SAV_MONTH_RULE (in full once, then the short sentence)');
   assert.ok(!/split over the months by the share of the building use of each month/.test(engine), 'the old note is gone');
   assert.ok(!/HVAC Load Estimate page/.test(steps), 'no page that the proposal does not have');
   ok('fix 1, 2: the monthly note prints RPT_SAV_MONTH_RULE; the overlap lead does not name an HVAC Load Estimate page');
@@ -240,7 +240,7 @@ const measure = readSrc('computations/measure-savings.js');
   );
   assert.ok(/function _rptA36OverrideMeasureName\(/.test(engine) && /_rptA36OverrideMeasureName\(it\.label \|\| it\.key\)/.test(steps), 'the steps pages and the monthly tables print the same override name');
   vm.runInContext(source('app/report-engine.js', /function _rptA36PointSplitText\(/), sb2);
-  assert.strictEqual(sb2._rptA36PointSplitText(33, 9), '33 on a line of their own and 9 in the lines of devices');
+  assert.strictEqual(sb2._rptA36PointSplitText(33, 9), '33 priced as separate cost lines and 9 included in the device prices');
   assert.ok(/ASHRAE \(American Society of Heating, Refrigerating and Air-Conditioning Engineers\) Guideline 36/.test(engine), 'ASHRAE is spelled out once at first use');
   assert.ok(!/that ASHRAE 36 calls for|Every ASHRAE 36 device|Full Scope completes ASHRAE 36|every applicable ASHRAE 36 optimization|closer to ASHRAE 36 over time|To meet ASHRAE 36,/.test(engine), 'the proposal says ASHRAE Guideline 36');
   ok('fix 6, 12, 14: override measures take the name of the work; one name per setpoint; ASHRAE Guideline 36; the control points of the cost table in plain words');

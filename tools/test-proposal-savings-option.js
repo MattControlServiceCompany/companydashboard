@@ -121,7 +121,7 @@ const ok = (c, m) => {
     ok(/Estimated savings \$4,400 per year; estimated payback about 6 years\./.test(out.on), 'ON: option savings and payback sentence');
     ok(/The \d+ optional CO2 sensors? \(Recommended option\): estimated savings \$1,500 per year; estimated payback about 7 years\./.test(out.on), 'ON: optional room CO2 savings sentence names the Recommended option');
     ok(/No energy savings claimed/.test(out.on), 'ON: the Compliance sentence on the Cost Estimate page');
-    ok(/Their estimated energy savings do not repay the cost\./.test(out.co2On.other) && out.co2On.basis.length > 0 && out.co2Off.basis === '', 'ON: the other-rooms sentence and the basis sentence: ' + out.co2On.other.slice(-60));
+    ok(/They are not part of the recommended scope\./.test(out.co2On.other) && out.co2On.basis.length > 0 && out.co2Off.basis === '', 'ON: the other-rooms sentence and the basis sentence: ' + out.co2On.other.slice(-60));
     ok(out.notNowOn.indexOf('Not recommended now (estimated payback over 10 years): ') === 0, 'ON: the not-now reason');
     ok(!/savings|payback|per year|range/i.test(out.off), 'OFF: no savings, payback, per year or range text in the proposal: ' + (out.off.match(/.{0,60}(savings|payback|per year|range).{0,60}/i) || [''])[0]);
     ok(!/savings|payback|per year/i.test(out.co2Off.savings + out.co2Off.basis + out.co2Off.other), 'OFF: no savings or payback words in the helper sentences');

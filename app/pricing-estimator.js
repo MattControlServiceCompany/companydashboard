@@ -3323,7 +3323,7 @@ function buildTerminalStandardRows(projId, buildingNames) {
       building: lb.name,
       item: 'Terminal Unit Program Upgrade',
       type: 'Programming',
-      equipment: lb.boxes + ' terminal unit' + (lb.boxes !== 1 ? 's' : ''),
+      equipment: lb.boxes + ' zone terminal unit' + (lb.boxes !== 1 ? 's' : ''),
       qty: lb.boxes,
       sku: null,
       engReview: false,
@@ -3334,7 +3334,7 @@ function buildTerminalStandardRows(projId, buildingNames) {
       netPrice: null,
       contractPrice: null,
       lineTotal: parseFloat((hours * hourlyRate).toFixed(2)),
-      note: 'Upgrade the terminal unit programs to the Control Service Company standard terminal unit sequence.',
+      note: 'Upgrade the programs of the zone terminal units to the Control Service Company standard terminal unit sequence.',
       phase: 2,
       hrsPerUnit: TERMINAL_STANDARD_HOURS_PER_BOX,
       isTerminalStandard: true,
@@ -4998,6 +4998,49 @@ function _pricingOptionSavingsEstimate(projId, rows, estimate, totals, ctx) {
   };
 }
 
+/* The saving of the optional room CO2 sensors of Recommended AFTER the overlap with the Recommended measures (review round 3, fix 21; the Manager's rule, the same as Full Scope):
+   both cut the outdoor air of the same units, so the sensors take their share of the same end-use base as the measures (psRollUp). optionalEst = the standalone estimate of the
+   sensors (_pricingZoneCo2SavingsEstimate); optionEst = the estimate of the Recommended rows alone; combinedEst = the estimate of the Recommended rows plus the optional rows
+   (the same owner, _pricingOptionSavingsEstimate). The saving of the sensors = combined less Recommended alone, per building and in total; the price and the years rule are unchanged. */
+function _pricingOptionalCo2AfterOverlap(optionalEst, optionEst, combinedEst) {
+  if (!optionalEst || !optionalEst.total || !optionEst || !optionEst.total || !combinedEst || !combinedEst.total) return optionalEst;
+  var diff = function (a, b) {
+    return { likely: (a ? a.likely : 0) - (b ? b.likely : 0) };
+  };
+  var byName = function (list, name) {
+    return (list || []).filter(function (x) { return x.building === name; })[0] || null;
+  };
+  var out = {};
+  Object.keys(optionalEst).forEach(function (k) {
+    out[k] = optionalEst[k];
+  });
+  out.buildings = optionalEst.buildings.map(function (b) {
+    var c = byName(combinedEst.buildings, b.building);
+    if (!b.usd || !c) return b;
+    var r = byName(optionEst.buildings, b.building);
+    var nb = {};
+    Object.keys(b).forEach(function (k) {
+      nb[k] = b[k];
+    });
+    nb.kwh = diff(c.kwh, r && r.kwh);
+    nb.therms = diff(c.therms, r && r.therms);
+    nb.usd = diff(c.usd, r && r.usd);
+    nb.years = simplePayback(b.price, 0, nb.usd.likely).years;
+    return nb;
+  });
+  var total = {};
+  Object.keys(optionalEst.total).forEach(function (k) {
+    total[k] = optionalEst.total[k];
+  });
+  total.kwh = diff(combinedEst.total.kwh, optionEst.total.kwh);
+  total.therms = diff(combinedEst.total.therms, optionEst.total.therms);
+  total.usd = diff(combinedEst.total.usd, optionEst.total.usd);
+  total.years = { likely: simplePayback(total.price, 0, total.usd.likely).years };
+  out.total = total;
+  out.display = optionalEst.display ? { likely: psRound100(total.usd.likely), years: psYears(total.years.likely) } : optionalEst.display;
+  return out;
+}
+
 // The end-use quantities of the hand-entered ECM measures of the Energy Savings matrix, by building NAME (names = the buildings of the estimate):
 // they act on the same end uses first (psRollUp, external), so a measure in the matrix and the same work in the proposal count once. A project
 // with a contract is left alone (decision 2026-11-30, 9202bf53): its matrix measures are installed work, and the end-use base of the estimate
@@ -5308,7 +5351,7 @@ function _pricingOptionalZoneCo2HTML(projId, rawRows, remainderRows) {
     '<div style="font-size:10px;color:var(--text3);margin-bottom:6px">Meeting, conference, program and other crowded rooms with no carbon dioxide sensor. The audit report lists every room without one. ' +
     'This work is not in the tier total. The client can add it.' +
     (otherQty > 0
-      ? ' Not recommended: carbon dioxide sensors in the other ' + otherQty + (otherQty === 1 ? ' room' : ' rooms') + '. Their estimated energy savings do not repay the cost.'
+      ? ' Not recommended: carbon dioxide sensors in the other ' + otherQty + (otherQty === 1 ? ' room' : ' rooms') + '. They are not part of the recommended scope.'
       : '') +
     '</div>' +
     (estText.savings
@@ -12373,6 +12416,13 @@ function _pricingComputeSummaryDataBody(projId, estimate) {
   tierDefs.forEach(function (t) {
     optionEstimate[t.key] = _pricingOptionSavingsEstimate(projId, perTier[t.key], estimate, tierTotals[t.key], optionCtx);
   });
+
+  // The optional room CO2 sensors of Recommended count after the overlap with the Recommended measures (review round 3, fix 21).
+  var optRec = optionalByTier.recommended;
+  if (optRec && optRec.estimate && optRec.rows && optRec.rows.length) {
+    var combinedEst = _pricingOptionSavingsEstimate(projId, perTier.recommended.concat(optRec.rows), estimate, tierTotals.recommended, optionCtx);
+    optRec.estimate = _pricingOptionalCo2AfterOverlap(optRec.estimate, optionEstimate.recommended, combinedEst);
+  }
 
   var buildings = bldgOrder.map(function (bName) {
     var tiers = {};

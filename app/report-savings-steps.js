@@ -389,6 +389,7 @@ function _rptSavLayout(sectionTitle, comps) {
 
 // The rule of the months, said in Step 5 and at the head of the monthly section (one text). Each part of a measure is split by its own hours when it follows the weather; any other part
 // is split by the use of the building (msMonthlyQty).
+var RPT_SAV_MONTH_RULE_SHORT = 'The months are split by the rule printed on the first Monthly Estimated Savings page.';
 var RPT_SAV_MONTH_RULE = 'Each measure is split over the months part by part. A part that follows the weather is split by the hours of the typical year in which it works: saved in the month = yearly saving x (hours of the month / hours of the year). These parts are the economizer, the pump resets, the outdoor air parts of the CO2 ventilation measures (air handlers and room sensors), and the heating and cooling parts of the other measures. Any other part (fans and lighting) is split by the use of the building: saved in the month = yearly saving x (use of the month / use of the year).';
 
 // ── Section 1: How the Savings Are Estimated ──
@@ -405,7 +406,7 @@ var RPT_SAV_TERMS = [
   ['HVAC Load Estimate', 'the split of the utility bills of a building into heating, cooling and other use'],
   ['PNNL', 'Pacific Northwest National Laboratory: a United States laboratory that publishes studies of building energy savings'],
 ];
-function _rptSavHowComponents(sum) {
+function _rptSavHowComponents(sum, monthRule) {
   var comps = [];
   var ex = sum.example;
   comps.push({
@@ -435,24 +436,21 @@ function _rptSavHowComponents(sum) {
   });
   var steps = _rptSavStepsTable(ex.block);
   if (steps) comps.push({ group: 'example-1', table: { lead: '', caption: _escHtml(ex.libDisplay + ': ' + ex.block.label + ': Steps'), open: _rptSavTableOpen(steps.widths, steps.heads, steps.right), rows: steps.rows } });
-  // Steps 3 to 5 are the second half of the example: one group, so the half is never split.
+  // Steps 3 to 5 are placed one after the other (each heading stays with its text); a step starts a new page only when it does not fit the rest of the page.
   comps.push({
-    group: 'example-2',
     html:
       head('Step 3. Overlap of measures in one library') +
       _rptSavParagraph('Each end use counts once. Base use = the use of the end use before the measures: the HVAC Load Estimate of the library for cooling and heating, a model of the equipment for fans, pumps and lighting. Share = saving / base use. Left = the product of (1 - share). Saved = base use x (1 - left). The room CO2 sensors of the library are one of the measures: they take their share of the same base use. ' + ex.overlapText)
   });
   comps.push({
-    group: 'example-2',
     html:
       head('Step 4. Dollars') +
       _rptSavParagraph('Dollars = energy saved x the rate of the library, found once for each library after the overlap. ' + ex.dollarText)
   });
   comps.push({
-    group: 'example-2',
     html:
       head('Step 5. Months and payback') +
-      _rptSavParagraph(RPT_SAV_MONTH_RULE + ' ' + ex.monthText) +
+      _rptSavParagraph(monthRule + ' ' + ex.monthText) +
       _rptSavParagraph('Payback = option cost / yearly savings. ' + ex.yearsText)
   });
   // The words of the steps in one short list (review round 2, fix 13), printed once under the heading of the section.
@@ -690,10 +688,10 @@ function _rptSavLibraryComponents(collected, projId, sd) {
 }
 
 // ── Section 4: how the months are split ──
-function _rptSavMonthComponents(collected, projId) {
+function _rptSavMonthComponents(collected, projId, monthRule) {
   var comps = [];
   // The rule of the months is said once here; each library table then carries only its own rates and yearly saving, so more than one library fits a page.
-  comps.push({ html: _rptSavParagraph(RPT_SAV_MONTH_RULE + ' The tables below show the result for each option and library: the Share columns show the use of the library in the month; the saved columns add all parts of all measures of the option after the overlap, so a saved value is not the yearly saving x the Share.') });
+  comps.push({ html: _rptSavParagraph(monthRule + ' The tables below show the result for each option and library: the Share columns show the use of the library in the month; the saved columns add all parts of all measures of the option after the overlap, so a saved value is not the yearly saving x the Share.') });
   collected.options.forEach(function (opt) {
     var T = typeof svMonthlyEstimatedSavings === 'function' ? svMonthlyEstimatedSavings(projId, opt.est) : null;
     if (!T) return;
@@ -732,12 +730,14 @@ function rptPagesProposalSavings(startN, d) {
   var projId = d.project.id;
   var fakeData = { project: { client: d.project.name }, period: { label: '', reportDate: d.rawDate } };
   var sum = { example: _rptSavExample(collected, sd, projId) };
+  // The rule of the months is printed in full once, where it is first used: on the Monthly Estimated Savings pages of the cost pages when they are in the document, else here.
+  var monthRule = d._a36ShowMonthly !== false && typeof _rptA36FirstMonthlyTier === 'function' && _rptA36FirstMonthlyTier(sd, projId) ? RPT_SAV_MONTH_RULE_SHORT : RPT_SAV_MONTH_RULE;
   var sections = [
-    { title: 'How the Savings Are Estimated', comps: _rptSavHowComponents(sum) },
+    { title: 'How the Savings Are Estimated', comps: _rptSavHowComponents(sum, monthRule) },
     { title: 'Savings Calculation Steps', comps: _rptSavStepsComponents(collected) },
     { title: 'Savings by Library', comps: _rptSavLibraryComponents(collected, projId, sd) },
   ];
-  if (d._a36ShowMonthly !== false) sections.push({ title: 'Monthly Estimated Savings: How the Months Are Split', comps: _rptSavMonthComponents(collected, projId) });
+  if (d._a36ShowMonthly !== false) sections.push({ title: 'Monthly Estimated Savings: How the Months Are Split', comps: _rptSavMonthComponents(collected, projId, monthRule) });
   var out = [];
   var pageN = startN;
   sections.forEach(function (sec) {

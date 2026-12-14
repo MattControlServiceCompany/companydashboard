@@ -2508,6 +2508,8 @@ async function siteResetAllMeterTableSettings() {
    site-ui.js delegates to this array and should NOT maintain its own copy.
 */
 var RELEASE_NOTES = [
+  { v: 'v2026.12.14.443', date: '2026-12-14', title: 'Service Proposal: page 1 fit, fewer half-empty pages, truer optional sensor saving',
+    items: [ { type: 'fixed', text: 'Service Proposal: page 1 no longer prints into the footer; the Order of Work follows the device table when it fits; the rule of the months prints in full once; the control point counts read "priced as separate cost lines" and "included in the device prices"; the zone terminal unit noun is the same in the work tables; the Full Scope definition names only work that the tables list; the other room CO2 sensors say only that they are not part of the recommended scope; the optional room CO2 sensor saving of the Recommended option now counts after the overlap with the Recommended measures.' } ] },
   { v: 'v2026.12.14.442', date: '2026-12-14', title: 'Service Proposal: room CO2 savings in the overlap, clearer terms',
     items: [ { type: 'changed', text: 'Service Proposal: the room CO2 sensor saving now shares the overlap rule with the air handler ventilation measure (both cut the same outdoor air), and its months follow heating and cooling hours. The proposal names one term per idea, lists the terms it uses, says the Full Scope saving counts only the meeting and program rooms, and prints math that is true as printed.' } ] },
   { v: 'v2026.12.14.441', date: '2026-12-14', title: 'Proposal estimates: a 0 heating use is real',

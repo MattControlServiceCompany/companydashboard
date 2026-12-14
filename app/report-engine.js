@@ -22636,7 +22636,7 @@ function _rptProposalShowSavings(d) {
  * _rptA36OptionalCo2Sentences(o, showSavings) - the client sentences that follow the optional room CO2 line, all from the one estimate
  * (_pricingZoneCo2EstimateText): { savings: "The 32 optional CO2 sensors (Recommended option): estimated savings $4,400 per year; estimated payback about 6 years." (Compliance:
  * the sensors prepare the rooms), basis: "Estimates use each building's 2025 energy use and rates and typical Kansas City weather.",
- * other: "Not recommended: CO2 sensors in the other 171 rooms (...). Their estimated energy savings do not repay the cost." }. '' for a sentence with no data.
+ * other: "Not recommended: the other 171 room CO2 sensors (...). They are not part of the recommended scope." }. '' for a sentence with no data.
  */
 function _rptA36OptionalCo2Sentences(o, showSavings) {
   var out = { savings: '', basis: '', other: '' };
@@ -22650,7 +22650,7 @@ function _rptA36OptionalCo2Sentences(o, showSavings) {
   if (o.otherQty > 0) {
     out.other =
       'Not recommended: the other ' + rptCount(o.otherQty) + ' room CO2 ' + (o.otherQty === 1 ? 'sensor' : 'sensors') +
-      ' (public floor areas, offices, study rooms, back-of-house rooms).' + (showSavings ? ' Their estimated energy savings do not repay the cost.' : '');
+      ' (public floor areas, offices, study rooms, back-of-house rooms).' + (showSavings ? ' They are not part of the recommended scope.' : '');
   }
   return out;
 }
@@ -22709,10 +22709,10 @@ function _rptA36RoomCo2Qty(d) {
   return c ? c.qty : 0;
 }
 
-// The two parts of the control points that are not in the BAS point list, in plain words (review round 2, fix 14): the points the cost table prints on a line of their own,
-// and the points it prints inside the lines of devices ("Add N control points to the BAS").
+// The two parts of the control points that are not in the BAS point list, in plain words (review round 2, fix 14; round 3, fix 7): the points the cost table prices as separate cost lines,
+// and the points it includes in the device prices ("Add N control points to the BAS").
 function _rptA36PointSplitText(alone, inside) {
-  return alone + ' on a line of their own and ' + inside + ' in the lines of devices';
+  return alone + ' priced as separate cost lines and ' + inside + ' included in the device prices';
 }
 // "N control points not in the BAS point list need programming only (no device is priced)" (plural from the count). A point missing from the list
 // does not prove a missing device or an existing point (2026-12-03), so the line says only what the point list shows.
@@ -22734,14 +22734,15 @@ function _rptA36ExistingPointsLine(qty, inLines) {
  * _rptA36CostSummaryHTML - the high-level cost table of the Service Proposal (page 1): Option | What it
  * includes | Estimated cost, one row per option. Full Scope includes the room CO2 sensors (see _rptA36ProposalSummaryData).
  */
-function _rptA36CostSummaryHTML(d, HEAD, BODY) {
+function _rptA36CostSummaryHTML(d, HEAD, BODY, compact) {
   var cost = _rptA36TierCostData(d);
   if (!cost.tiers.length) return '';
+  var cellPad = compact ? '2px 8px' : '4px 8px';
   var th =
-    'padding:4px 8px;font-size:' + RPT_MIN_TEXT_PX + 'px;font-weight:700;color:var(--rpt-page-text);text-align:center;' +
+    'padding:' + cellPad + ';font-size:' + RPT_MIN_TEXT_PX + 'px;font-weight:700;color:var(--rpt-page-text);text-align:center;' +
     'border:1px solid var(--rpt-border)';
   var td =
-    'padding:4px 8px;font-size:' + RPT_MIN_TEXT_PX + 'px;color:var(--rpt-page-text);border:1px solid var(--rpt-border);vertical-align:top';
+    'padding:' + cellPad + ';font-size:' + RPT_MIN_TEXT_PX + 'px;color:var(--rpt-page-text);border:1px solid var(--rpt-border);vertical-align:top';
   var rows = cost.tiers
     .map(function (t) {
       return (
@@ -22771,7 +22772,7 @@ function _rptA36CostSummaryHTML(d, HEAD, BODY) {
     '<div style="' + HEAD + '">Cost Summary</div>' +
     '<div style="' + BODY + ';margin-bottom:6px">Each cost is an estimate for the work.' + whyLess + '</div>' +
     '<table style="width:100%;border-collapse:collapse;table-layout:fixed;page-break-inside:avoid;break-inside:avoid">' +
-    '<colgroup><col style="width:16%"><col style="width:47%"><col style="width:37%"></colgroup>' +
+    '<colgroup><col style="width:16%"><col style="width:36%"><col style="width:48%"></colgroup>' +
     '<thead><tr><th style="' + th + '">Option</th><th style="' + th + '">What it includes</th><th style="' + th + '">Estimated cost</th></tr></thead>' +
     '<tbody>' + rows + '</tbody></table>'
   );
@@ -23108,27 +23109,33 @@ function rptPageASHRAE36ProposalCover(n, d) {
       findingsPara += ' Recommended and Compliance do not.';
     }
   }
-  var gapsHTML = gaps.length
-    ? '<div style="' +
-      BODY +
-      ';margin-top:5px">The largest gaps are:</div><ul style="' +
-      UL +
-      '">' +
-      gaps
-        .map(function (g) {
-          return '<li>' + _escHtml(g.text) + '.</li>';
-        })
-        .join('') +
+  // The page is one fixed page: the content never enters the reserved footer zone (review round 3, fix 1). The list of gaps is a list (level 0); when the page is too tall
+  // it is the same gaps in one paragraph (level 1), then the cost table takes less cell padding (level 2). The facts are the same at every level.
+  var gapsHtmlAt = function (level) {
+    if (!gaps.length) return '';
+    if (level >= 1) {
+      return '<div style="' + BODY + ';margin-top:5px">The largest gaps are: ' + gaps.map(function (g) { return _escHtml(g.text); }).join('; ') + '.</div>';
+    }
+    return (
+      '<div style="' + BODY + ';margin-top:5px">The largest gaps are:</div><ul style="' + UL + '">' +
+      gaps.map(function (g) { return '<li>' + _escHtml(g.text) + '.</li>'; }).join('') +
       '</ul>'
-    : '';
-  var assessmentFindings =
-    '<div style="' + HEAD + '">Assessment Results</div>' + '<div style="' + BODY + '">' + findingsPara + '</div>' + gapsHTML;
+    );
+  };
+  var assessmentAt = function (level) {
+    return '<div style="' + HEAD + '">Assessment Results</div>' + '<div style="' + BODY + '">' + findingsPara + '</div>' + gapsHtmlAt(level);
+  };
 
   // ── Cost Summary: what it costs, at a high level (always in the proposal) ─────────────
-  var costSummary = _rptA36CostSummaryHTML(d, HEAD, BODY);
-
-  var bodyHTML =
-    '<div style="padding:4px 48px 2px">' + title + execSummary + assessmentFindings + costSummary + '</div>';
+  var geo = _rptGeometry();
+  var heroBudget = geo.pageH - geo.heroHdrH - geo.ftrH - 8; // the body zone of the hero page less a small clearance above the footer zone
+  var pageInner = '';
+  for (var fitLevel = 0; fitLevel <= 2; fitLevel++) {
+    pageInner = title + execSummary + assessmentAt(fitLevel) + _rptA36CostSummaryHTML(d, HEAD, BODY, fitLevel >= 2);
+    var innerH = _rptMeasureHtmlH('<div style="padding:4px 0 2px">' + pageInner + '</div>');
+    if (innerH === null || innerH <= heroBudget) break; // no DOM to measure: level 0
+  }
+  var bodyHTML = '<div style="padding:4px 48px 2px">' + pageInner + '</div>';
 
   return rptPage(n, 'ASHRAE 36 Proposal', bodyHTML, {
     hero: true,
@@ -23639,6 +23646,7 @@ function _rptA36ScopeTypeName(groupLabel) {
   return _rptA36LowerWords(groupLabel)
     .replace(/^(single zone|multi-zone|dual-duct|variable air volume|constant volume)\s+/, '')
     .replace(/air handling unit/, 'air handler')
+    .replace(/^terminal unit/, 'zone terminal unit')
     .replace(/\bplant\b/, 'system');
 }
 
@@ -24120,7 +24128,7 @@ function _rptA36OtherWorkRows(d, model) {
   if (points.some(function (p) { return p.alone + p.inside > 0; })) {
     row('Control points that are not in the BAS point list (programming only, no device is priced)', points.map(function (p) {
       if (!(p.alone + p.inside > 0)) return _RPT_A36_NOT_INCLUDED;
-      return rptCount(p.alone + p.inside) + (p.alone && p.inside ? ': ' + _rptA36PointSplitText(p.alone, p.inside) : p.inside ? ', all in device lines' : ', each on its own line');
+      return rptCount(p.alone + p.inside) + (p.alone && p.inside ? ': ' + _rptA36PointSplitText(p.alone, p.inside) : p.inside ? ', all included in the device prices' : ', each priced as a separate cost line');
     }));
   }
   // the lines of no opportunity (devices and reports of Full Scope): one row for each name
@@ -24247,7 +24255,7 @@ function _rptA36WorkByTypeTokens(d) {
   if (/\bAHU\b|AHU-/.test(allText)) abbr.push('AHU means air handling unit');
   if (/\bRTU\b|RTU-/.test(allText)) abbr.push('RTU means rooftop unit');
   // A terminal unit is named in the tables of the types: it is defined where the tables begin, before its first use.
-  if (/terminal unit/.test(allText)) abbr.push('terminal units are the boxes that control airflow to each room');
+  if (/terminal unit/.test(allText)) abbr.push('zone terminal units are the boxes that control airflow to each room');
   abbr.push('CO2 means carbon dioxide');
   abbr.push('BAS means the building automation system');
   var unpriced = model.types.filter(function (type) {
@@ -24287,7 +24295,7 @@ function _rptA36WorkByTypeTokens(d) {
   if (otherRows.length) {
     var fullDef =
       'Full Scope completes ASHRAE Guideline 36 across the ' + rptCount((d.portfolio || {}).totalBuildings) +
-      ' buildings: it does the work of the Compliance option, programs every applicable ASHRAE Guideline 36 optimization sequence, and adds ongoing verification and tuning as sequences are commissioned.';
+      ' buildings: it does the work of the Compliance option, and programs every applicable ASHRAE Guideline 36 optimization sequence.';
     var otherHead = function (label, first) {
       return '<div style="' + _RPT_A36_WORK_HEAD + '">Other work in the options' + _escHtml(label) + '</div>' + (!first ? '' : '<div style="' + _RPT_A36_WORK_BODY + '">This work is not tied to one opportunity type.</div>');
     };
@@ -24312,7 +24320,7 @@ function _rptA36WorkByTypeTokens(d) {
  */
 function rptPageASHRAE36ProposalWorkByType(startN, d, closingBlocks) {
   var fakeData = { project: { client: d.project.name }, period: { label: '', reportDate: d.rawDate } };
-  var budget = _rptContentBudget('flush') - 48; // the page-level margin (the other proposal pages use 40; 8 more for the tables that grow when the page font floor applies)
+  var budget = _rptContentBudget('flush') - 28; // the page-level margin (review round 3: 28, so the Order of Work follows a short table when it fits; the check of the joined page below keeps the footer free)
   var tokens = _rptA36WorkByTypeTokens(d);
   var order = _rptA36RecommendedTimelineHTML(d);
   if (order) {
@@ -25316,6 +25324,15 @@ function _rptA36MeasureRowName(label) {
 function _rptA36MonthlyHeadHtml(tierLabel) {
   return '<div style="font-size:' + RPT_SECTION_HEAD_PX + 'px;font-weight:700;color:var(--rpt-page-text);margin-bottom:4px">Monthly Estimated Savings: ' + _escHtml(tierLabel) + '</div>';
 }
+// The first option whose Monthly Estimated Savings table is printed (Recommended, then Full Scope): its intro holds the rule of the months in full, the others refer to it.
+function _rptA36FirstMonthlyTier(summaryData, projId) {
+  var keys = ['recommended', 'full-scope'];
+  for (var k = 0; k < keys.length; k++) {
+    var est = summaryData && summaryData.option ? summaryData.option[keys[k]] : null;
+    if (est && typeof svMonthlyEstimatedSavings === 'function' && svMonthlyEstimatedSavings(projId, est)) return keys[k];
+  }
+  return null;
+}
 function _rptA36MonthlySavingsBlock(summaryData, projId, tierKey, tierLabel, half, part) {
   var est = summaryData && summaryData.option ? summaryData.option[tierKey] : null;
   var T = est && typeof svMonthlyEstimatedSavings === 'function' ? svMonthlyEstimatedSavings(projId, est) : null;
@@ -25369,7 +25386,7 @@ function _rptA36MonthlySavingsBlock(summaryData, projId, tierKey, tierLabel, hal
     notes += '<div style="' + noteStyle + '">' + _escHtml(_rptA36JoinList(noGas)) + ': no gas meter, so the gas use of each month follows the gas use of the other buildings of this option.</div>';
   var intro =
     _rptA36MonthlyHeadHtml(tierLabel) +
-    '<div style="' + noteStyle + '">Dollars per month. ' + _escHtml(RPT_SAV_MONTH_RULE) +
+    '<div style="' + noteStyle + '">Dollars per month. ' + _escHtml(tierKey === _rptA36FirstMonthlyTier(summaryData, projId) ? RPT_SAV_MONTH_RULE : RPT_SAV_MONTH_RULE_SHORT) +
     (T.year ? ' The use of the months is from the ' + (estimated.length === T.buildings.length && estimated.length ? 'annual totals of the utility bills of ' : 'utility bills of ') + _escHtml(T.year) + '.' : '') +
     ' The months add up to the yearly estimate. Utility cost is the cost of the buildings in this option.' + (tierKey === 'full-scope' && co2ScopeNote ? ' ' + _escHtml(co2ScopeNote) : '') + '</div>' +
     notes;
