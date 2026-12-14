@@ -2508,6 +2508,9 @@ async function siteResetAllMeterTableSettings() {
    site-ui.js delegates to this array and should NOT maintain its own copy.
 */
 var RELEASE_NOTES = [
+  { v: 'v2026.12.13.434', date: '2026-12-13', title: 'Service Proposal: no setpoint or schedule types; Audit Report dialog: one box removed',
+    items: [ { type: 'fixed', text: 'Service Proposal: the Work by Opportunity Type tables no longer list the zone setpoint and schedule opportunity types (the Service Proposal leaves out setpoint and schedule changes).' },
+             { type: 'removed', text: 'Audit Report dialog: the box "Name the Service Proposal that follows this audit" is removed; the sentence it controlled is no longer printed.' } ] },
   { v: 'v2026.12.13.433', date: '2026-12-13', title: 'Audit Report matches the sent final; Service Proposal by opportunity type with the full savings steps',
     items: [ { type: 'fixed', text: 'Audit Report: the text now matches the report sent to the client on 2026-12-10 (opportunity type counts, Summary order by number, Corridor spelling, power meter and setpoint sentences).' },
              { type: 'new', text: 'Service Proposal: the work is listed by Audit opportunity type (one table per type with a column for each option), with a Devices by kind table; the repeated scope and detail lists are gone.' },
