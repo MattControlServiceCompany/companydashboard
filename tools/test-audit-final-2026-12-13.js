@@ -1,6 +1,6 @@
 // Matt 2026-12-13: the site Audit Report prints the text of the report sent to the client (Final 2026-12-10). Known-value test of the changes that have
 // a function: the opportunity type count (items 1, 3, 8), the share by type of equipment (5), the room name spelling (10), the Opportunities Summary
-// order (11) and its No. 14 row (12), and the source rules of items 2 and 4 to 9 and 13. Values are the Final's (JOCO Libraries: 14 types, 330 units).
+// order (11) and its No. 14 row (12), and the source rules of items 2 and 4 to 9 and 13. Values are the Final's (14 types, 330 units).
 const fs = require('fs');
 const vm = require('vm');
 const src = fs.readFileSync(__dirname + '/../app/report-engine.js', 'utf8');
@@ -48,7 +48,7 @@ ok(/'Opportunity Types Found'/.test(src) && /rptCount\(info\.types \|\| info\.to
 ok(/<th style="' \+ TH \+ ';text-align:left">Opportunity Types<\/th>/.test(src), 'item 8: library table heading "Opportunity Types"');
 ok(/_a36OpportunityTypesCount\(nF, true\)/.test(src), 'item 8: library total row uses the type count');
 
-// Item 5: the share by type of equipment (JOCO Libraries values).
+// Item 5: the share by type of equipment (values of the Final).
 const tiers = [
   { label: 'Plants', of: 9, n: 0 },
   { label: 'Air Handling Units', of: 23, n: 8 },

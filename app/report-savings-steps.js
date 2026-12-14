@@ -373,7 +373,7 @@ function _rptSavHowComponents(sum) {
     html:
       head('Step 5. Months and payback') +
       _rptSavParagraph('Saved in the month = yearly saving x (use of the month / use of the year). ' + ex.monthText) +
-      _rptSavParagraph('Payback = option cost / yearly savings. ' + ex.paybackText)
+      _rptSavParagraph('Payback = option cost / yearly savings. ' + ex.yearsText)
   });
   return comps;
 }
@@ -431,7 +431,7 @@ function _rptSavExample(collected, sd, projId) {
         ' share. ' + _rptSavInt(mb.annualKwh) + ' kWh x ' + _rptSavPct(mb.useKwh12[m] / useYear, 3) + ' = ' + _rptSavInt(mb.kwh12[m]) + ' kWh saved in the month. The gas saving is split the same way with the gas use of the months.';
     }
   }
-  ex.paybackText = _rptSavPaybackText(best.opt.est, best.opt.name);
+  ex.yearsText = _rptSavYearsText(best.opt.est, best.opt.name);
   return ex;
 }
 // The name of one part of an overlap row: the label of the measure of that building (the owner part carries only the key).
@@ -448,7 +448,7 @@ function _rptSavOverlapText(o, est, building) {
     _rptSavInt(o.base) + ' x (1 - ' + o.remaining.toFixed(5) + ') = ' + _rptSavInt(o.saved) + ' ' + o.unit + '.'
   );
 }
-function _rptSavPaybackText(est, optionName) {
+function _rptSavYearsText(est, optionName) {
   var t = est.total;
   if (!t || !(t.price > 0) || !(t.usd.likely > 0) || t.years.likely === null) return optionName + ': no payback (it needs a cost and a saving).';
   return (
