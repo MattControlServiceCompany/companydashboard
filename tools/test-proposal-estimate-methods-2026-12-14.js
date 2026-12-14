@@ -1,0 +1,284 @@
+// Test: the five Service Proposal estimate-method decisions of 2026-12-14 (C-2026-12-14-2, decided by Claude under the 2026-11-19 rule that the proposal estimating method is Claude's call).
+// SYNTHETIC data only, hand-computed values (no client names). Run: node tools/test-proposal-estimate-methods-2026-12-14.js   (exit 0 = all pass)
+//
+//   D1  Reheat unknown = no reheat. A Matrix with no terminal unit leaves the reheat term out (msSatReset, msTerminalMinFlow); the reheat term of the terminal minimum airflow
+//       counts only the boxes with a reheat point; the fan term keeps every box.
+//   D2  The monthly split of each measure follows its own hours (msMonthlyQty, psMonthlyTable); a part with no weather dependence keeps the building use share; every yearly total stays.
+//   D3  Chilled water pump flow uses delta T 12 F (the heating water value stays 20 F), the source is named on the input row.
+//   D4  One base per end use: the HVAC Load Estimate figure (getEndUse) is the base of the overlap and the caps; the Rules of Thumb figure stands in only where it has none.
+//   D5  The heating fuel rule uses the monthly split only when the months are real bills (not estimatedMonthly); modeled months take the total-gas test.
+//
+// Fixture "Test Hall" (B): 30,000 ft2, gas heat (AFUE 0.82), COP 3.5, balance point 55 F, 2 air handlers, 20 terminal units.
+//   Occupied-window bins (outdoor F: hours) = the sum of two calendar months: January 40 percent, July 60 percent of every bin:
+//   32.5: 1,000; 47.5: 1,000; 57.5: 1,000; 62.5: 500; 67.5: 500; 77.5: 500 (the fixture of tools/test-measure-savings.js).
+//   Hand values: terminal minimum airflow, 10 of 20 boxes, all with reheat points: 842.9 therms (see tools/test-measure-savings.js); with 10 of the 20 terminal units showing a
+//   reheat point: 842.9 x 10 / 20 = 421.45 therms, the fan term 126.4 kWh unchanged.
+//   Economizer hours (55 F up to 70 F: bins 57.5, 62.5, 67.5): 2,000 h a year; January 800 h, July 1,200 h.
+//   Hot water pump (below 55 F): 2,000 h: January 800, July 1,200. Chilled water pump (55 F or above): 2,500 h: January 1,000, July 1,500.
+//   Chilled water pump, delta T 12 F: gpm = 30,000 x 30 / (500 x 12) = 150; kW = 1.55266 x 150 / 90 = 2.58777; x (1 - 0.715542) x 2,500 h = 1,840.3 kWh (delta T 20 F gave 1,104.2 kWh).
+const vm = require('vm'),
+  fs = require('fs'),
+  path = require('path'),
+  assert = require('assert');
+const ROOT = process.env.SAVINGS_ROOT || path.join(__dirname, '..');
+const read = (rel) => fs.readFileSync(path.join(ROOT, rel), 'utf8').replace(/\r\n/g, '\n');
+let n = 0;
+let failed = 0;
+const block = (name, fn) => {
+  try {
+    fn();
+  } catch (e) {
+    failed++;
+    console.log('FAIL ' + name + ': ' + String(e.message).split(/\r?\n/)[0]);
+  }
+};
+const ok = (m) => {
+  n++;
+  console.log('PASS ' + m);
+};
+const near = (a, b, m, rel) => assert.ok(Math.abs(a - b) <= Math.abs(b) * (rel || 0.0001) + 1e-9, m + ': ' + a + ' vs ' + b);
+const J = (v) => JSON.parse(JSON.stringify(v));
+
+// ---- the sandbox with the measure owners and the project savings owners ----
+const _hourly = (v) => Array.from({ length: 24 }, (_, h) => (h >= 8 && h < 18 ? v / 10 : 0));
+const SYN_WEATHER = { bins: [32.5, 57.5, 77.5], cities: { 4: { temp: Array.from({ length: 12 }, (_, m) => [_hourly(m === 0 ? 1000 : 0), _hourly(m === 0 ? 1000 : 0), _hourly(m === 0 ? 1000 : 0)]) } } };
+const sb = {
+  console, Math, JSON, Object, Array, String, Number, isFinite, isNaN, parseFloat, parseInt, Date, Map, Set, RegExp, Error, BAS_WEATHER_BINS: SYN_WEATHER,
+  document: { getElementById: () => ({}), createElement: () => ({ style: {}, classList: { add() {} } }), head: { appendChild() {} }, addEventListener() {}, querySelector: () => null, readyState: 'complete', body: { appendChild() {} } },
+  localStorage: { getItem: () => null, setItem() {} },
+  navigator: {},
+};
+sb.window = sb;
+vm.createContext(sb);
+['lib/formatting.js', 'computations/cost-lines.js', 'lib/calc-trace.js', 'computations/physics.js', 'computations/fan-savings.js', 'app/ecm-calculators.js', 'computations/measure-savings.js'].forEach((f) =>
+  vm.runInContext(read(f), sb, { filename: f }),
+);
+sb.fanReadUnits = () => ({ units: [], note: '' });
+sb.getUDBldg = () => ({ id: 'b', name: 'x', type: '', sqft: 1000 });
+sb.sget = () => [];
+const { loadSavingsOwners } = require('./savings-sandbox.js');
+loadSavingsOwners(sb, vm, ROOT);
+const run = (code) => vm.runInContext(code, sb);
+
+const fan = (id, kw) => ({ id, kw, hours: 3640, hoursLevel: 'default', kwLevel: 'default', kwh: kw * 3640, baselineFraction: 1, driveStatus: 'has', reset: { pass: 0.7, level: 'default' } });
+const split = (list, share) => list.map((b) => ({ t: b.t, hours: b.hours * share }));
+const BINS = [{ t: 32.5, hours: 1000 }, { t: 47.5, hours: 1000 }, { t: 57.5, hours: 1000 }, { t: 62.5, hours: 500 }, { t: 67.5, hours: 500 }, { t: 77.5, hours: 500 }];
+const mkB = () => ({
+  sqft: 30000, heatFuel: 'gas', reheatFuel: 'gas', reheatFuelSource: { level: 'bill', text: 'synthetic' }, afue: 0.82, cop: 3.5, heatBalanceF: 55,
+  counts: { ahu: 2, box: 20, hasVav: true },
+  reheatEquipment: { terminals: 20, withReheat: 20 },
+  fanUnits: [fan('a', 5), fan('b', 3)],
+  fanCapKwh: null,
+  base: { cool: 150000, heatEl: 0, heatGas: 6000 },
+  bins: BINS,
+  binsByMonth: Array.from({ length: 12 }, (_, m) => (m === 0 ? split(BINS, 0.4) : m === 6 ? split(BINS, 0.6) : [])),
+  window: { start: 8, stop: 18, level: 'default', source: 'synthetic' },
+  heatTargetF: 70, coolTargetF: 72, weatherCity: 4,
+});
+const est = (key, qty, B) => {
+  sb._B = B || mkB();
+  sb._q = qty;
+  return J(run('msEstimate(' + JSON.stringify(key) + ', _B, _q)'));
+};
+
+// ---- D1 ----
+block('D1 sat', () => {
+  const unknown = mkB();
+  unknown.reheatEquipment = null; // the Matrix lists no terminal unit
+  const e = est('ahu_sat_reset', 2, unknown);
+  assert.strictEqual(e.likely.therms, 0, 'no listed terminal unit: no reheat therms');
+  assert.ok(e.likely.steps.some((s) => /^Reheat term left out/.test(s.name) && /lists no terminal unit/.test(s.numeric)), 'the step says why: the Matrix lists no terminal unit');
+  near(e.likely.byUse.cool, 16278.3, 'the cooling part stays', 0.0002);
+  assert.ok(!e.likely.inputs.some((i) => i.name === 'Reheat fuel'), 'no reheat fuel input when the term is left out');
+  near(est('ahu_sat_reset', 2).likely.therms, 1680, 'with terminal units that show reheat: the reheat term counts (held at 28 percent of the heating base)', 0.0002);
+  ok('D1: a Matrix with no terminal unit leaves the supply air reset reheat term out (0 therms), the cooling part stays at 16,278.3 kWh');
+});
+block('D1 terminal', () => {
+  const unknown = mkB();
+  unknown.reheatEquipment = null;
+  unknown.counts.box = 0;
+  const z = est('terminalStandard', 10, unknown);
+  assert.ok(z.reason && /lists no terminal unit/.test(z.reason), 'the terminal item claims nothing: ' + z.reason);
+  assert.strictEqual(z.likely.kwh + z.likely.therms, 0);
+  const half = mkB();
+  half.reheatEquipment = { terminals: 20, withReheat: 10 };
+  const all = est('terminalStandard', 20);
+  const h = est('terminalStandard', 20, half);
+  near(all.likely.therms, 842.93 * 2, 'all 20 boxes show reheat', 0.0003);
+  near(h.likely.therms, 842.93, 'half of the boxes show reheat: the reheat term counts 10 boxes (842.9 x 20 / 20 x 10 / 20 x 2 = 842.9)', 0.0003);
+  near(h.likely.byUse.fan, all.likely.byUse.fan, 'the fan term keeps every box', 0.000001);
+  const inp = h.likely.inputs.filter((i) => i.name === 'Terminal units counted in the reheat term')[0];
+  assert.ok(inp && inp.value === 10, 'the input names the boxes counted in the reheat term: ' + (inp && inp.value));
+  assert.ok(h.likely.steps.some((s) => /boxes with a reheat point/.test(s.numeric)), 'the step says boxes with a reheat point');
+  ok('D1: no listed terminal unit = no terminal upgrade saving; 10 of 20 boxes with reheat points: reheat therms half (842.9 of 1,685.9), fan kWh equal');
+});
+
+// ---- D3 ----
+block('D3', () => {
+  const chw = est('chwp_pump_dp_reset', 1);
+  near(chw.likely.byUse.pumpChw, 1840.3, 'chilled water pump kWh at delta T 12 F (1,104.2 kWh at 20 F)', 0.0003);
+  const flow = chw.likely.inputs.filter((i) => i.name === 'Pump flow')[0];
+  near(flow.value, 150, 'chilled water gpm = 30,000 x 30 / (500 x 12)', 0.000001);
+  const dt = chw.likely.inputs.filter((i) => /temperature difference/.test(i.name))[0];
+  assert.strictEqual(dt.value, 12);
+  assert.ok(/chilled water design delta T, typical 10 to 14 F; 12 F used/.test(dt.source), 'the source is named on the input row: ' + dt.source);
+  const hw = est('hwp_pump_dp_reset', 1);
+  near(hw.likely.byUse.pumpHw, 883.4, 'hot water pump unchanged (delta T 20 F)', 0.0003);
+  near(hw.likely.inputs.filter((i) => i.name === 'Pump flow')[0].value, 90, 'hot water gpm = 90', 0.000001);
+  ok('D3: chilled water gpm 150 (delta T 12 F, source named: chilled water design delta T, typical 10 to 14 F; 12 F used), 1,840.3 kWh; hot water stays 90 gpm, 883.4 kWh');
+});
+
+// ---- D2 ----
+block('D2 hours', () => {
+  const eco = est('ahu_economizer', 2);
+  const mo = eco.likely.monthly.cool;
+  assert.strictEqual(mo.hours[0], 800, 'economizer January hours (55 F to 70 F)');
+  assert.strictEqual(mo.hours[6], 1200, 'economizer July hours');
+  assert.strictEqual(mo.hours.reduce((a, b) => a + b, 0), 2000, 'economizer hours of the year');
+  assert.ok(/from 55 F to 70 F/.test(mo.what), mo.what);
+  const hw = est('hwp_pump_dp_reset', 1).likely.monthly.pumpHw;
+  assert.deepStrictEqual([hw.hours[0], hw.hours[6]], [800, 1200], 'hot water pump hours below 55 F');
+  const chw = est('chwp_pump_dp_reset', 1).likely.monthly.pumpChw;
+  assert.deepStrictEqual([chw.hours[0], chw.hours[6]], [1000, 1500], 'chilled water pump hours at or above 55 F');
+  const dsp = est('ahu_dsp_reset', 2);
+  assert.deepStrictEqual(Object.keys(dsp.likely.monthly), [], 'duct static pressure reset has no weather dependence: no hours');
+  const sat = est('ahu_sat_reset', 2).likely.monthly;
+  assert.ok(sat.heatGas && sat.cool, 'the supply air reset has hours for its reheat and its cooling term');
+  const term = est('terminalStandard', 10).likely.monthly;
+  assert.deepStrictEqual([term.fan.hours[0], term.heatGas.hours[6]], [800, 1200], 'terminal minimum airflow: both terms by the hours below the balance point');
+  ok('D2: each measure carries the hours of its own terms (economizer 55 to 70 F: 800 / 1,200; hot water pump below 55 F; chilled water pump 55 F or above; heating and cooling terms; none for the duct static reset)');
+});
+block('D2 split', () => {
+  const useKwh = [100, 100, 100, 100, 100, 100, 200, 100, 100, 100, 100, 100];
+  const useTh = [300, 300, 200, 100, 0, 0, 0, 0, 0, 100, 200, 300];
+  const slices = [{ fuel: 'kwh', qty: 1000, hours: [800, 0, 0, 0, 0, 0, 1200, 0, 0, 0, 0, 0] }, { fuel: 'kwh', qty: 1200, hours: null }, { fuel: 'therms', qty: 600, hours: null }];
+  const r = J(run('msMonthlyQty(' + JSON.stringify(slices) + ', ' + JSON.stringify(useKwh) + ', ' + JSON.stringify(useTh) + ')'));
+  near(r.kwh12[0], 400 + 1200 * (100 / 1300), 'January: 1,000 x 800 / 2,000 + 1,200 x 100 / 1,300 (the year of use is 1,300)', 1e-9);
+  near(r.kwh12[6], 600 + 1200 * (200 / 1300), 'July: 1,000 x 1,200 / 2,000 + 1,200 x 200 / 1,300', 1e-9);
+  near(r.kwh12[3], 1200 * (100 / 1300), 'April: no hours, only the use share of the second part', 1e-9);
+  near(r.kwh12.reduce((a, b) => a + b, 0), 2200, 'the 12 months add up to the yearly kWh', 1e-9);
+  near(r.therms12[0], (600 * 300) / 1500, 'therms by the use of the building (the year of use is 1,500 therms)', 1e-9);
+  near(r.therms12.reduce((a, b) => a + b, 0), 600, 'the 12 months add up to the yearly therms', 1e-9);
+  assert.strictEqual(run('msMonthlyQty([{ fuel: "kwh", qty: 50, hours: null }], [0,0,0,0,0,0,0,0,0,0,0,0], [])'), null, 'a part with no hour and no use cannot be split');
+  ok('D2: msMonthlyQty splits a part by its hours and any other part by the building use; the months add up to the yearly quantity');
+});
+block('D2 table', () => {
+  // one building, two measures: an economizer (hours) and a lighting part (no hours); the overlap shares the end use 'cool'
+  const hoursEco = [800, 0, 0, 0, 0, 0, 1200, 0, 0, 0, 0, 0];
+  const useKwh = new Array(12).fill(1000);
+  const rate = { elec: 0.1, gas: 0.8 };
+  const caseOf = (byUse, monthly) => ({ likely: { byUse, monthly: monthly || {}, kwh: Object.keys(byUse).reduce((s, u) => s + byUse[u], 0), therms: 0 } });
+  const item = (label, byUse, monthly) => ({ key: label, label, building: 'Alpha Hall', claimed: true, exempt: false, hasData: true, kwh: { likely: caseOf(byUse).likely.kwh }, therms: { likely: 0 }, unitCost: rate, ms: caseOf(byUse, monthly) });
+  const e = {
+    items: [item('Economizer', { cool: 2000 }, { cool: { hours: hoursEco, what: 'x' } }), item('Lights', { lightExt: 1200 })],
+    co2: [],
+    buildings: [{
+      building: 'Alpha Hall', hasData: true, kwh: { likely: 3000 }, therms: { likely: 0 }, usd: { likely: 300 },
+      overlap: { likely: [{ use: 'cool', saved: 2000, parts: [{ key: 'Economizer', saved: 2000, hours: hoursEco }] }, { use: 'lightExt', saved: 1000, parts: [{ key: 'Lights', saved: 1200, hours: null }] }] },
+    }],
+    total: { usd: { likely: 300 } },
+  };
+  // 3,000 kWh in the building total = 2,000 cool + 1,000 lightExt (after the overlap), no room CO2 part
+  sb._est = e;
+  sb._use = { 'Alpha Hall': { label: '2025', kwh: useKwh, therms: new Array(12).fill(0), cost: new Array(12).fill(1000) } };
+  const T = J(run('psMonthlyTable(_est, function (name) { return _use[name]; })'));
+  assert.ok(T.complete, 'complete: ' + T.reason);
+  const eco = T.lines[0];
+  near(eco.kwh12[0], 800, 'economizer January = 2,000 x 800 / 2,000', 1e-9);
+  near(eco.kwh12[6], 1200, 'economizer July = 2,000 x 1,200 / 2,000', 1e-9);
+  near(eco.kwh12[3], 0, 'economizer April has no hour: 0', 1e-9);
+  const lights = T.lines[1];
+  near(lights.kwh12[3], 100, 'a part with no hours keeps the building use share (1,200 / 12)', 1e-9);
+  const b = T.buildings[0];
+  near(b.kwh12[0], 800 + 1000 / 12, 'building January = economizer by hours + lights by use', 1e-9);
+  near(b.kwh12[3], 1000 / 12, 'building April = lights only', 1e-9);
+  near(T.annual.total, 300, 'the 12 months add up to the yearly option total (unchanged)', 1e-9);
+  near(b.kwh12.reduce((x, y) => x + y, 0), 3000, 'the 12 months of the building add up to its yearly kWh', 1e-9);
+  near(eco.kwh12.reduce((x, y) => x + y, 0), 2000, 'the 12 months of a line add up to its yearly kWh', 1e-9);
+  ok('D2: psMonthlyTable splits the economizer by its hours (Jan 800, Jul 1,200, Apr 0) and the lights by the building use; the yearly totals are unchanged');
+});
+block('D2 worked', () => {
+  const line = { slices: [{ use: 'cool', fuel: 'kwh', qty: 2000, hours: [800, 0, 0, 0, 0, 0, 1200, 0, 0, 0, 0, 0], what: 'hours of the year' }] };
+  const es = read('app/energy-savings.js');
+  const a = es.indexOf('function svMonthlyWorkedSlice');
+  const code = es.slice(a, es.indexOf('const _svMoney', a)); // the worked-slice reader only
+  vm.runInContext('var SV_USE_WORDS = { cool: "Cooling" };\n' + code, sb);
+  sb._line = line;
+  const w = J(run('svMonthlyWorkedSlice(_line)'));
+  assert.strictEqual(w.mo, 6);
+  near(w.saved, 1200, 'worked month: July, 2,000 kWh x 1,200 h / 2,000 h', 1e-9);
+  assert.strictEqual(run('svMonthlyWorkedSlice({ slices: [{ use: "fan", fuel: "kwh", qty: 5, hours: null }] })'), null, 'a line with no hours has no worked hour month');
+  ok('D2: the worked month of a page = the part with hours that saves most (July 1,200 kWh); a line with no hours has none');
+});
+
+// ---- D4 and D5: the proposal reader of the building (cut out of app/pricing-estimator.js) ----
+function cut(src, name) {
+  const m = new RegExp('^(function ' + name + '\\(|var ' + name + ' =)', 'm').exec(src);
+  assert.ok(m, 'not found in source: ' + name);
+  const start = m.index;
+  const end = src.indexOf(m[1].startsWith('function') ? '\n}\n' : '\n};', start);
+  assert.ok(end > start, 'end not found: ' + name);
+  return src.slice(start, end + 3);
+}
+const pe = read('app/pricing-estimator.js');
+const em = read('app/equipment-matrix.js');
+void em;
+vm.runInContext(['PRICING_OPTION_SAVINGS_ESTIMATE', 'PRICING_ZONE_CO2_ESTIMATE', '_pricingHeatFuel', '_pricingEndUseBase', '_pricingReheatFuel', '_pricingMeasureBuilding'].map((nm) => cut(pe, nm)).join('\n'), sb, { filename: 'pricing-estimator.js (cut)' });
+vm.runInContext(
+  `
+  var EM_SPACE_TYPE_ZONE_TERMINAL_CATS = { vav: true };
+  function _pricingUtilityBuildingId() { return 'b'; }
+  function fanBuildingUnitModels() { return []; }
+  var _share = { source: 'baseload', heatingTherms: 900 };
+  function _hvlGasHeatShare() { return _share; }
+  function hvacRuleOfThumbEnduse() { return { coolKwh: 60059, heatKwh: 0, heatGasTherms: 3050 }; }
+  var _endUse = {};
+  function getEndUse(p, b, key) { return _endUse[key] || null; }
+  function _pricingBuildingOccupiedWindow() { return { start: 8, stop: 18 }; }
+`,
+  sb,
+);
+const bld = (use, endUse) => {
+  sb._u = use;
+  sb._ab = { equipCounts: { ahu: 1, vav: 1 }, equipResults: [{ id: 't', category: 'vav', heatingType: { key: 'hydronic', known: true } }] };
+  vm.runInContext('_endUse = ' + JSON.stringify(endUse || {}), sb);
+  return J(vm.runInContext("_pricingMeasureBuilding('p', 'Test Hall', _u, _ab)", sb));
+};
+block('D4', () => {
+  const use = { kwh: 800000, therms: 2400, sqft: 30000, estimatedMonthly: false };
+  const eu = (annual) => ({ annual: annual, label: 'x', unit: 'kWh', sourceLabel: 's', basis: 'measured' });
+  const B = bld(use, { cooling: eu(59983), heatingGas: eu(3047.77), heatingElectric: eu(0), fans: null });
+  assert.strictEqual(B.endUse.cool.annual, 59983);
+  assert.strictEqual(B.base.cool, 59983, 'the cooling base of the overlap = the HVAC Load Estimate figure (59,983), not the Rules of Thumb 60,059');
+  near(B.base.heatGas, 3047.77, 'the gas heating base = the HVAC Load Estimate figure, not the Rules of Thumb 3,050', 1e-9);
+  assert.strictEqual(B.base.heatEl, 0, 'electric heating: the HVAC Load Estimate figure is 0 and the Rules of Thumb figure is 0 here');
+  near(B.fanCapKwh, 800000 - 59983 - 0, 'the fan cap reads the same cooling base', 1e-9);
+  // the HVAC Load Estimate has no figure (annual 0 or no reading): the Rules of Thumb figure stands in
+  const none = bld(use, { cooling: eu(0), heatingGas: null, heatingElectric: null, fans: null });
+  assert.strictEqual(none.base.cool, 60059, 'no HVAC Load Estimate cooling: the Rules of Thumb figure stands in');
+  assert.strictEqual(none.base.heatGas, 3050, 'no HVAC Load Estimate gas heating: the Rules of Thumb figure stands in');
+  ok('D4: the base of the overlap and the caps = the HVAC Load Estimate figure (cooling 59,983 not 60,059; gas heating 3,047.77 not 3,050); Rules of Thumb only where it has none');
+});
+block('D5', () => {
+  // 1,800 therms on 30,000 ft2: weather part 900 = 30 per 1,000 ft2 (gas by the monthly rule, 30 or more); total 60 per 1,000 ft2 (electric by the total rule, 75 or more)
+  const real = vm.runInContext("_pricingHeatFuel('p', 'b', { therms: 1800, sqft: 30000, estimatedMonthly: false })", sb);
+  assert.strictEqual(real.fuel, 'gas', 'real monthly bills: the monthly split decides (30 per 1,000 ft2)');
+  assert.ok(/follow the weather/.test(real.text), real.text);
+  const modeled = vm.runInContext("_pricingHeatFuel('p', 'b', { therms: 1800, sqft: 30000, estimatedMonthly: true })", sb);
+  assert.strictEqual(modeled.fuel, 'electric', 'modeled months: the total-gas test decides (60 per 1,000 ft2, below 75)');
+  assert.ok(/give no monthly split/.test(modeled.text) && /60\.0 therms per 1,000/.test(modeled.text), modeled.text);
+  const modeledHigh = vm.runInContext("_pricingHeatFuel('p', 'b', { therms: 2400, sqft: 30000, estimatedMonthly: true })", sb);
+  assert.strictEqual(modeledHigh.fuel, 'gas', '2,400 therms = 80 per 1,000 ft2: gas by the total rule');
+  ok('D5: estimated months use the total-gas test (1,800 therms / 30,000 ft2 = 60 per 1,000: electric; 2,400 = 80: gas); real monthly bills keep the monthly split (900 weather therms = 30: gas)');
+});
+block('D5 text', () => {
+  const src = read('app/pricing-estimator.js');
+  assert.ok(!/about 40 percent of all gas on the real monthly bills/.test(src), 'the comment no longer says the 40 percent came from real monthly bills');
+  assert.ok(/weather-split months of the data/.test(src), 'the comment says the share is the one of the weather-split months of the data');
+  const ops = read('docs/OPERATIONS.md');
+  assert.ok(!/real monthly bills \(2026-12-13\)/.test(ops) || /modeled/.test(ops), 'OPERATIONS.md does not call the modeled months real monthly bills');
+  ok('D5: the code comment and OPERATIONS.md say the 40 percent is the share in the weather-split months of the data (modeled), not real monthly bills');
+});
+
+console.log(failed ? failed + ' FAILED, ' + n + ' passed' : 'ALL PASS (' + n + ' checks)');
+process.exit(failed ? 1 : 0);

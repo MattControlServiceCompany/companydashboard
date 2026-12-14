@@ -144,7 +144,8 @@ const sum = (rs) => rs.reduce((s, r) => s + r.lineTotal, 0);
 {
   const sb = make({ 'Test Hall': use }, counts, true);
   const e = sb._pricingOptionSavingsEstimate('p', [seq('s_sat', 'ahu_sat_reset', 2, 2000)], est, { grand: 2000 });
-  near(e.total.usd.likely, 2248.33, 0.0001, 'the default window 8 to 18 h gives the same bins as the 8 to 18 h fixture');
+  // 2026-12-14 (C-2026-12-14-2, decision 1): no terminal unit is listed here (no schedule rows), so the reheat term is left out: the coil load part alone, $904.33 (before: + the $1,344.00 reheat term)
+  near(e.total.usd.likely, 904.33, 0.0001, 'the default window 8 to 18 h gives the same bins as the 8 to 18 h fixture (cooling coil part; no listed terminal unit = no reheat term)');
   const inp = e.items[0].inputs.likely.filter((i) => i.name === 'Occupied hours of the day')[0];
   assert.ok(inp && inp.level === 'default' && /70 hours a week/.test(inp.source), 'the input states the default window and its source');
   ok('no BAS schedule: the default window of 70 hours a week is used and stated');

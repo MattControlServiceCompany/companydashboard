@@ -458,7 +458,9 @@
        Two sheets. "Inputs" holds only values: the yearly kWh and therms of each measure, of each building after the overlap rule, the rates, and the
        use and cost of each month (the bills of the 12 months the estimate uses). "Savings" holds only formulas from Inputs, in the layout of the
        reference savings workbook ("Savings" sheet) (label, Jan to Dec, Total, Savings %, Q1 to Q4), then the monthly kWh, therms and dollars of each measure and building:
-         monthly kWh   = yearly kWh x use of the month / SUM(use of the 12 months)      (the same for therms)
+         monthly kWh   = yearly kWh x pattern of the month / SUM(pattern of the 12 months)      (the same for therms)
+         pattern       = the weights msMonthlyQty splits the yearly saving by, part by part: the hours of the typical year in which a part of a measure that follows the weather works,
+                         else the use of the building in the month (Inputs sheet, "Monthly pattern" rows; the sum of the parts of the measure or the building)
          monthly $     = monthly kWh x $ per kWh + monthly therms x $ per therm
        Each formula carries its result (from T) so a viewer that does not recalculate shows the numbers; Excel recalculates on load. */
   function exportMonthlySavings(T, meta, opts) {
@@ -560,6 +562,49 @@
       });
       useRow[b.building] = rows;
     });
+    // The monthly pattern of each measure line and of each building after the overlap (2026-12-14): the sum over its parts of the part quantity split by its own weights, as kWh and therms
+    // of each month (T.lines[].kwh12, therms12; T.buildings[].kwh12, therms12). The yearly saving x pattern of the month / SUM(pattern) is the saving of the month.
+    r++;
+    put(inS, r++, 1, 'Monthly pattern of each saving (the weights the yearly saving is split by)', bold);
+    put(inS, r, 1, 'Measure and building', bold);
+    put(inS, r, 2, 'Item', bold);
+    MON.forEach(function (mn, i) {
+      put(inS, r, 3 + i, mn, bold);
+    });
+    put(inS, r, 15, 'Year', bold);
+    put(inS, r, 16, 'Where it comes from', bold);
+    r++;
+    var patLine = [];
+    var patBld = {};
+    var patWords = 'each part of the measure by the hours of the typical year in which it works (a part that follows the weather) or by the use of the building in the month (any other part)';
+    T.lines.forEach(function (l, i) {
+      var rows = {};
+      [['kwh', 'kWh pattern', l.kwh12], ['therms', 'Therms pattern', l.therms12]].forEach(function (it) {
+        put(inS, r, 1, l.label + ', ' + l.building);
+        put(inS, r, 2, it[1]);
+        it[2].forEach(function (v, k) {
+          put(inS, r, 3 + k, v, { fmt: N2 });
+        });
+        put(inS, r, 15, F('SUM(C' + r + ':N' + r + ')', sumA(it[2])), { fmt: N2 });
+        put(inS, r, 16, patWords);
+        rows[it[0]] = r++;
+      });
+      patLine[i] = rows;
+    });
+    T.buildings.forEach(function (b) {
+      var rows = {};
+      [['kwh', 'kWh pattern', b.kwh12], ['therms', 'Therms pattern', b.therms12]].forEach(function (it) {
+        put(inS, r, 1, b.building + ', after the overlap rule');
+        put(inS, r, 2, it[1]);
+        it[2].forEach(function (v, k) {
+          put(inS, r, 3 + k, v, { fmt: N2 });
+        });
+        put(inS, r, 15, F('SUM(C' + r + ':N' + r + ')', sumA(it[2])), { fmt: N2 });
+        put(inS, r, 16, 'the measures after the overlap rule: ' + patWords + '; the room CO2 sensors by the use of the building');
+        rows[it[0]] = r++;
+      });
+      patBld[b.building] = rows;
+    });
     inS.getColumn(1).width = 46;
     inS.getColumn(2).width = 24;
     inS.getColumn(5).width = 22;
@@ -654,16 +699,16 @@
       put(sv, rShare, 17 + i, F('IF(' + cl + rCost + '=0,0,' + cl + rTot + '/' + cl + rCost + ')', qC[i] > 0 ? qT[i] / qC[i] : 0), { fmt: '0.0%' });
     });
     // detail blocks
-    put(sv, rDet, 1, 'Detail 1: kWh saved by month = yearly kWh x kWh used in the month / kWh used in the year (each measure alone)', bold);
+    put(sv, rDet, 1, 'Detail 1: kWh saved by month = yearly kWh x pattern of the month / pattern of the year (each measure alone; the pattern is on the Inputs sheet)', bold);
     T.lines.forEach(function (l, i) {
-      var u = useRow[l.building].kwh;
+      var u = patLine[i].kwh;
       monthRow(rKwh + i, l.label, l.building, function (c) {
         return 'IF(SUM(Inputs!$C$' + u + ':$N$' + u + ')=0,0,Inputs!$C$' + lineRow[i] + '*Inputs!' + c + '$' + u + '/SUM(Inputs!$C$' + u + ':$N$' + u + '))';
       }, l.kwh12, { fmt: N2 });
     });
-    put(sv, rTh - 1, 1, 'Detail 2: therms saved by month = yearly therms x therms used in the month / therms used in the year', bold);
+    put(sv, rTh - 1, 1, 'Detail 2: therms saved by month = yearly therms x pattern of the month / pattern of the year', bold);
     T.lines.forEach(function (l, i) {
-      var u = useRow[l.building].therms;
+      var u = patLine[i].therms;
       monthRow(rTh + i, l.label, l.building, function (c) {
         return 'IF(SUM(Inputs!$C$' + u + ':$N$' + u + ')=0,0,Inputs!$D$' + lineRow[i] + '*Inputs!' + c + '$' + u + '/SUM(Inputs!$C$' + u + ':$N$' + u + '))';
       }, l.therms12, { fmt: N2 });
@@ -677,14 +722,14 @@
     });
     put(sv, rBKwh - 1, 1, 'Detail 4a: kWh saved by month, each building after the overlap rule', bold);
     T.buildings.forEach(function (b, i) {
-      var u = useRow[b.building].kwh;
+      var u = patBld[b.building].kwh;
       monthRow(rBKwh + i, b.building, b.building, function (c) {
         return 'IF(SUM(Inputs!$C$' + u + ':$N$' + u + ')=0,0,Inputs!$B$' + bldRow[b.building] + '*Inputs!' + c + '$' + u + '/SUM(Inputs!$C$' + u + ':$N$' + u + '))';
       }, b.kwh12, { fmt: N2 });
     });
     put(sv, rBTh - 1, 1, 'Detail 4b: therms saved by month, each building after the overlap rule', bold);
     T.buildings.forEach(function (b, i) {
-      var u = useRow[b.building].therms;
+      var u = patBld[b.building].therms;
       monthRow(rBTh + i, b.building, b.building, function (c) {
         return 'IF(SUM(Inputs!$C$' + u + ':$N$' + u + ')=0,0,Inputs!$C$' + bldRow[b.building] + '*Inputs!' + c + '$' + u + '/SUM(Inputs!$C$' + u + ':$N$' + u + '))';
       }, b.therms12, { fmt: N2 });

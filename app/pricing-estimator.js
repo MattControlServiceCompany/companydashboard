@@ -4638,10 +4638,10 @@ var PRICING_OPTION_SAVINGS_ESTIMATE = {
   keepLimitYears: 10, // Matt 2026-11-19: Recommended keeps a savings unit only when its likely payback is this many years or less
   // Matt 2026-12-13 (a2b1cb35): "a constant monthly baseline not dependent on weather or month is a domestic water heater or kitchen not gas heating".
   // A building heats with gas when the weather part of its gas bills (total less the 3-lowest-month base load) is this many therms per 1,000 ft2 a year
-  // or more; else electric. Real bills 2026-12-13: gas-heated buildings 85 to 198; a building with only water heating gas 8.2.
+  // or more; else electric. In the data of 2026-12-13 (months modeled from yearly totals): gas-heated buildings 85 to 198; a building with only water heating gas 8.2.
   gasHeatMinThermsPer1000Sqft: 30,
-  // No monthly split (annual bills only, or meters the HVAC Load Estimate leaves out): the TOTAL gas per 1,000 ft2 decides. 75 = 30 / 0.40: the weather
-  // part is about 40 percent of all gas on the real monthly bills (2026-12-13).
+  // No real monthly split (annual bills only, months modeled from yearly totals, or meters the HVAC Load Estimate leaves out): the TOTAL gas per 1,000 ft2 decides.
+  // 75 = 30 / 0.40: the weather part is about 40 percent of all gas in the weather-split months of the data (2026-12-13; those months were modeled, not real bills).
   gasHeatMinTotalThermsPer1000Sqft: 75,
 };
 
@@ -4709,16 +4709,18 @@ function _pricingReheatFuel(zones, billHeat) {
                  category ddvav, heats from the hot deck: its heating type read from a hot deck supply temperature does not count), the stored supply air setpoint of an enabled
                  override (en_auditseq sat_fixed_override; the mean of the air units that hold one), the supply fan speed readings of the air units */
 /* The heating fuel of a building (the proposal rule, one place).
-   Monthly gas bills (_hvlGasHeatShare source 'baseload', app/calculators.js): the heating gas = the bills less the base load of the 3 lowest months (water
-   heating and kitchen); gasHeatMinThermsPer1000Sqft therms per 1,000 ft2 or more = gas.
-   No monthly split (annual bills, or meters the HVAC Load Estimate leaves out): the total gas use (use.therms) of gasHeatMinTotalThermsPer1000Sqft per
-   1,000 ft2 or more = gas. No gas use = electric. No floor area: any gas = gas. Returns { fuel: 'gas' | 'electric', text } (the rule with the real values). */
+   Real monthly gas bills (_hvlGasHeatShare source 'baseload', app/calculators.js, and use.estimatedMonthly false): the heating gas = the bills less the base load of the
+   3 lowest months (water heating and kitchen); gasHeatMinThermsPer1000Sqft therms per 1,000 ft2 or more = gas.
+   No real monthly split (annual bills, months modeled from yearly totals (use.estimatedMonthly), or meters the HVAC Load Estimate leaves out): the total gas use
+   (use.therms) of gasHeatMinTotalThermsPer1000Sqft per 1,000 ft2 or more = gas. No gas use = electric. No floor area: any gas = gas. Returns { fuel: 'gas' | 'electric', text } (the rule with the real values). */
 function _pricingHeatFuel(projId, bid, use) {
   var K = PRICING_OPTION_SAVINGS_ESTIMATE;
   var therms = use.therms || 0;
   if (!(therms > 0)) return { fuel: 'electric', text: 'no gas use on the bills' };
   var share = bid ? _hvlGasHeatShare(projId, bid) : null;
-  var monthly = !!share && share.source === 'baseload';
+  // The monthly split counts only when the months are real bills: a building whose months are modeled from yearly totals (use.estimatedMonthly) takes the total-gas test
+  // (2026-12-14, C-2026-12-14-2 decision 5).
+  var monthly = !!share && share.source === 'baseload' && !use.estimatedMonthly;
   var gas = monthly ? share.heatingTherms || 0 : therms;
   var lim = monthly ? K.gasHeatMinThermsPer1000Sqft : K.gasHeatMinTotalThermsPer1000Sqft;
   var per1000 = use.sqft > 0 ? (gas / use.sqft) * 1000 : null;
@@ -4729,6 +4731,12 @@ function _pricingHeatFuel(projId, bid, use) {
   }
   return { fuel: fuel, text: 'the gas bills give no monthly split: ' + Math.round(gas).toLocaleString('en-US') + ' therms a year in total' + perText + '; with no monthly split a building heats with gas when it uses ' + lim + ' or more therms per 1,000 ft\u00b2 a year, otherwise electric' };
 }
+/* The base of an end use for the overlap rule and the caps: ONE figure per building and end use, the HVAC Load Estimate (getEndUse, computations/end-use.js; 2026-12-14,
+   C-2026-12-14-2 decision 4). The Rules of Thumb figure of the bill year (hvacRuleOfThumbEnduse) stands in only where the HVAC Load Estimate has no figure for the end use (no
+   reading, or 0: for example an electric heated building whose Equipment Matrix shows no electric heat). endUse = a readEndUse result of _pricingMeasureBuilding. */
+function _pricingEndUseBase(endUse, ruleOfThumb) {
+  return endUse && endUse.annual > 0 ? endUse.annual : ruleOfThumb;
+}
 function _pricingMeasureBuilding(projId, name, use, ab) {
   var K = PRICING_ZONE_CO2_ESTIMATE;
   var c = ab.equipCounts || {};
@@ -4737,7 +4745,13 @@ function _pricingMeasureBuilding(projId, name, use, ab) {
   var heatFuelRule = _pricingHeatFuel(projId, bid, use);
   var heatFuel = heatFuelRule.fuel;
   var eu = hvacRuleOfThumbEnduse(projId, bid, use.kwh, use.therms || 0, heatFuel === 'electric') || { coolKwh: 0, heatKwh: 0, heatGasTherms: 0 };
-  var cap = use.kwh - eu.coolKwh - eu.heatKwh;
+  var readEndUse = function (endUseKey) {
+    var e = typeof getEndUse === 'function' ? getEndUse(projId, bid, endUseKey) : null;
+    return e ? { annual: e.annual, label: e.label, unit: e.unit, sourceLabel: e.sourceLabel, basis: e.basis } : null;
+  };
+  var endUse = { cool: readEndUse('cooling'), heatEl: readEndUse('heatingElectric'), heatGas: readEndUse('heatingGas'), fan: readEndUse('fans') };
+  var coolBase = _pricingEndUseBase(endUse.cool, eu.coolKwh);
+  var cap = use.kwh - coolBase - _pricingEndUseBase(endUse.heatEl, eu.heatKwh);
   var zones = (ab.equipResults || []).filter(function (eq) {
     return typeof EM_SPACE_TYPE_ZONE_TERMINAL_CATS !== 'undefined' && EM_SPACE_TYPE_ZONE_TERMINAL_CATS[eq.category];
   });
@@ -4747,10 +4761,6 @@ function _pricingMeasureBuilding(projId, name, use, ab) {
   var euReheat = reheat.fuel === heatFuel ? eu : hvacRuleOfThumbEnduse(projId, bid, use.kwh, use.therms || 0, reheat.fuel === 'electric') || { coolKwh: 0, heatKwh: 0, heatGasTherms: 0 };
   // the schedules of the zone terminals; a building with air handler schedules only takes those
   var win = _pricingBuildingOccupiedWindow(zones) || _pricingBuildingOccupiedWindow(ab.equipResults);
-  var readEndUse = function (use) {
-    var e = typeof getEndUse === 'function' ? getEndUse(projId, bid, use) : null;
-    return e ? { annual: e.annual, label: e.label, unit: e.unit, sourceLabel: e.sourceLabel, basis: e.basis } : null;
-  };
   var reheatEquipment = zones.length
     ? { terminals: zones.length, withReheat: zones.filter(function (zone) { return zone.heatingType && zone.heatingType.known && zone.category !== 'ddvav'; }).length }
     : null;
@@ -4791,13 +4801,18 @@ function _pricingMeasureBuilding(projId, name, use, ab) {
     },
     fanUnits: units,
     fanCapKwh: cap > 0 ? cap : null,
-    endUse: { cool: readEndUse('cooling'), heatEl: readEndUse('heatingElectric'), heatGas: readEndUse('heatingGas'), fan: readEndUse('fans') },
+    endUse: endUse,
     reheatEquipment: reheatEquipment,
     satNow: satNow,
     fanSpeed: fanSpeed,
-    base: { cool: eu.coolKwh, heatEl: reheat.fuel === 'electric' ? euReheat.heatKwh : eu.heatKwh, heatGas: reheat.fuel === 'gas' ? euReheat.heatGasTherms : eu.heatGasTherms },
+    base: {
+      cool: coolBase,
+      heatEl: _pricingEndUseBase(endUse.heatEl, reheat.fuel === 'electric' ? euReheat.heatKwh : eu.heatKwh),
+      heatGas: _pricingEndUseBase(endUse.heatGas, reheat.fuel === 'gas' ? euReheat.heatGasTherms : eu.heatGasTherms),
+    },
     window: windowInfo,
     bins: msOccupiedBins(BAS_WEATHER_BINS, MS_WEATHER_CITY, win.start, win.stop),
+    binsByMonth: msOccupiedBinsByMonth(BAS_WEATHER_BINS, MS_WEATHER_CITY, win.start, win.stop),
     heatTargetF: K.heatTargetF,
     coolTargetF: K.coolTargetF,
     weatherCity: MS_WEATHER_CITY,

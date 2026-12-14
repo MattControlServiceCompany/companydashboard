@@ -63,6 +63,7 @@ const fan = (id, kw) => ({ id, kw, hours: 3640, hoursLevel: 'default', kwLevel: 
 const mkB = () => ({
   sqft: 30000, heatFuel: 'gas', reheatFuel: 'gas', reheatFuelSource: { level: 'bill', text: 'synthetic' }, afue: 0.82, cop: 3.5, heatBalanceF: 55,
   counts: { ahu: 2, box: 20, hasVav: true },
+  reheatEquipment: { terminals: 20, withReheat: 20 }, // 2026-12-14 (C-2026-12-14-2, decision 1): every terminal unit shows reheat equipment; a Matrix with no terminal unit leaves the reheat term out
   fanUnits: [fan('a', 5), fan('b', 3)],
   fanCapKwh: null,
   base: { cool: 150000, heatEl: 0, heatGas: 6000 },
@@ -102,6 +103,7 @@ const est = (key, qty, B) => {
   // a Matrix with no terminal units is missing input, not proof of no VAV: the reset still has its estimate, the terminal item takes the stated box airflow
   const B2 = mkB();
   B2.counts.box = 0;
+  B2.reheatEquipment = { terminals: 5, withReheat: 5 }; // 2026-12-14 (C-2026-12-14-2, decision 1): terminal units that show reheat equipment, so the measure counts; with none listed the reheat term is left out (checked in test-proposal-estimate-methods-2026-12-14.js)
   near(est('ahu_dsp_reset', 2, B2).likely.kwh, 5218.6, 'no terminal units in the Matrix: the reset estimate is unchanged', 0.0002);
   // 5 terminal units x 1,000 cfm (default) x (0.35 - 0.15) x 0.40 = 400 cfm; 1.08 x 400 x 20 x 2,000 = 17.28e6 Btu / 82,000 = 210.73 therms
   near(est('terminalStandard', 5, B2).likely.therms, 210.73, 'terminal units from the item quantity at the default box airflow', 0.0003);
@@ -204,9 +206,10 @@ const est = (key, qty, B) => {
   const hw = est('hwp_pump_dp_reset', 1);
   near(hw.likely.byUse.pumpHw, 883.4, 'hot water pump kWh', 0.0003);
   near(est('hwDpOverride', null).likely.byUse.pumpHw, 883.4, 'the override frees the same saving', 0.0003);
-  near(est('chwp_pump_dp_reset', 1).likely.byUse.pumpChw, 1104.2, 'chilled water pump kWh', 0.0003);
+  // 2026-12-14 (C-2026-12-14-2, decision 3): chilled water flow uses delta T 12 F, not 20 F: 1,104.2 kWh x 20 / 12 = 1,840.3 kWh
+  near(est('chwp_pump_dp_reset', 1).likely.byUse.pumpChw, 1840.3, 'chilled water pump kWh (delta T 12 F)', 0.0003);
   assert.ok(hw.likely.baseByUse.pumpHw > hw.likely.byUse.pumpHw, 'the base is the pump energy before the reset');
-  ok('pump pressure reset: pumpVfdEnergySaved at speed sqrt(1 - cut) (hand values 883.4 and 1,104.2 kWh)');
+  ok('pump pressure reset: pumpVfdEnergySaved at speed sqrt(1 - cut) (hand values 883.4 kWh hot water, delta T 20 F; 1,840.3 kWh chilled water, delta T 12 F)');
 }
 // 7. lighting, hot water reset
 {

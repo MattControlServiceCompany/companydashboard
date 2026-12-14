@@ -45,7 +45,7 @@ vm.runInContext('function svMeasureFormulaHtml(m, K, projId) { return calcTraceH
 const fan = (id, kw) => ({ id, kw, hours: 3640, hoursLevel: 'default', kwLevel: 'default', kwh: kw * 3640, baselineFraction: 1, driveStatus: 'has', reset: { pass: 0.7, level: 'default' } });
 sb.B = {
   sqft: 30000, heatFuel: 'gas', reheatFuel: 'gas', reheatFuelSource: { level: 'bill', text: 'synthetic' }, afue: 0.82, cop: 3.5, heatBalanceF: 55,
-  counts: { ahu: 2, box: 20, hasVav: true }, fanUnits: [fan('a', 5), fan('b', 3)], fanCapKwh: null, base: { cool: 150000, heatEl: 0, heatGas: 6000 },
+  counts: { ahu: 2, box: 20, hasVav: true }, reheatEquipment: { terminals: 20, withReheat: 20 }, fanUnits: [fan('a', 5), fan('b', 3)], fanCapKwh: null, base: { cool: 150000, heatEl: 0, heatGas: 6000 },
   bins: [{ t: 32.5, hours: 1000 }, { t: 47.5, hours: 1000 }, { t: 57.5, hours: 1000 }, { t: 62.5, hours: 500 }, { t: 67.5, hours: 500 }, { t: 77.5, hours: 500 }],
   window: { start: 8, stop: 18, level: 'default', source: 'synthetic' }, heatTargetF: 70, coolTargetF: 72, weatherCity: 4,
 };

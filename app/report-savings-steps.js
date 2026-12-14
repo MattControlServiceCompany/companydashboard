@@ -23,8 +23,8 @@ var RPT_SAV_OPTION_NAMES = { recommended: 'Recommended', compliance: 'Compliance
 var RPT_SAV_OPTION_ORDER = ['recommended', 'compliance', 'full-scope'];
 var RPT_SAV_MONTH_NAMES = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
 // Where the base use of each end use comes from (the owners: _pricingMeasureBuilding and the measure models of computations/measure-savings.js). Cooling and
-// heating are the Rules of Thumb split of the bills; fans, pumps and lighting are modeled from the equipment.
-var RPT_SAV_BASE_SOURCE = { fan: 'fan model of the units', pumpHw: 'pump model', pumpChw: 'pump model', cool: 'Rules of Thumb split of the bills', heatEl: 'Rules of Thumb split of the bills', heatGas: 'Rules of Thumb split of the bills', lightExt: 'lighting model', lightInt: 'lighting model' };
+// heating are the HVAC Load Estimate of the library (getEndUse; the Rules of Thumb split of the bills only where it has no figure, _pricingEndUseBase); fans, pumps and lighting are modeled from the equipment.
+var RPT_SAV_BASE_SOURCE = { fan: 'fan model of the units', pumpHw: 'pump model', pumpChw: 'pump model', cool: 'HVAC Load Estimate', heatEl: 'HVAC Load Estimate', heatGas: 'HVAC Load Estimate', lightExt: 'lighting model', lightInt: 'lighting model' };
 var RPT_SAV_USE_WORDS = { fan: 'Fans', pumpHw: 'Hot water pumps', pumpChw: 'Chilled water pumps', cool: 'Cooling', heatEl: 'Electric heating', heatGas: 'Gas heating', lightExt: 'Exterior lighting', lightInt: 'Interior lighting' };
 
 // ── Text helpers (display only) ──
@@ -386,6 +386,10 @@ function _rptSavLayout(sectionTitle, comps) {
   return pages;
 }
 
+// The rule of the months, said in Step 5 and at the head of the monthly section (one text). Each part of a measure is split by its own hours when it follows the weather; any other part
+// is split by the use of the building (msMonthlyQty).
+var RPT_SAV_MONTH_RULE = 'Each measure is split over the months part by part. A part that follows the weather is split by its hours. These parts are the economizer, the pump resets, and the heating and cooling parts of the other measures. The hours are the hours of the typical year in which the part works. Saved in the month = yearly saving x (hours of the month / hours of the year). Any other part is split by the use of the building. These parts are fans, lighting and room CO2 sensors. Saved in the month = yearly saving x (use of the month / use of the year).';
+
 // ── Section 1: How the Savings Are Estimated ──
 function _rptSavHowComponents(sum) {
   var comps = [];
@@ -422,7 +426,7 @@ function _rptSavHowComponents(sum) {
     group: 'example-2',
     html:
       head('Step 3. Overlap of measures in one library') +
-      _rptSavParagraph('Each end use counts once. Base use = the use of the end use before the measures: the Rules of Thumb split of the bills for cooling and heating, a model of the equipment for fans, pumps and lighting. Share = saving / base use. Left = the product of (1 - share). Saved = base use x (1 - left). Room CO2 sensors are added after the overlap. ' + ex.overlapText)
+      _rptSavParagraph('Each end use counts once. Base use = the use of the end use before the measures: the HVAC Load Estimate of the library for cooling and heating, a model of the equipment for fans, pumps and lighting. Share = saving / base use. Left = the product of (1 - share). Saved = base use x (1 - left). Room CO2 sensors are added after the overlap. ' + ex.overlapText)
   });
   comps.push({
     group: 'example-2',
@@ -434,7 +438,7 @@ function _rptSavHowComponents(sum) {
     group: 'example-2',
     html:
       head('Step 5. Months and payback') +
-      _rptSavParagraph('Saved in the month = yearly saving x (use of the month / use of the year). ' + ex.monthText) +
+      _rptSavParagraph(RPT_SAV_MONTH_RULE + ' ' + ex.monthText) +
       _rptSavParagraph('Payback = option cost / yearly savings. ' + ex.yearsText)
   });
   return comps;
@@ -481,18 +485,25 @@ function _rptSavExample(collected, sd, projId) {
       best.lib.display + ' (all measures of the option after the overlap): ' + _rptSavInt(best.bl.kwh.likely) + ' kWh x ' + _rptSavRate(uc.elec) + '/kWh + ' +
       _rptSavInt(best.bl.therms.likely) + ' therms x ' + _rptSavRate(uc.gas) + '/therm = ' + _rptSavUsd(best.bl.usd.likely) + ' per year.';
   } else ex.dollarText = 'No dollars: the library has no rate.';
-  // The month of the highest saving of the library from the monthly table owner.
+  // The month of the highest saving of the measure from the monthly table owner (svMonthlyEstimatedSavings): by the hours of the part that follows the weather, else by the use of the library.
   var T = typeof svMonthlyEstimatedSavings === 'function' ? svMonthlyEstimatedSavings(projId, best.opt.est) : null;
   var mb = T ? T.buildings.filter(function (x) { return x.building === b.building; })[0] : null;
+  var exLine = T ? T.lines.filter(function (l) { return l.building === b.building && l.label === (b.item.label || b.item.key); })[0] : null;
+  var worked = exLine && typeof svMonthlyWorkedSlice === 'function' ? svMonthlyWorkedSlice(exLine) : null;
   ex.monthText = 'No monthly split is available for this library.';
-  if (mb) {
+  if (worked) {
+    ex.monthText =
+      'Example, ' + ex.block.label + ' (' + (RPT_SAV_USE_WORDS[worked.slice.use] || worked.slice.use).toLowerCase() + ' part), ' + RPT_SAV_MONTH_NAMES[worked.mo] + ': hours of the month ' + _rptSavInt(worked.monthHours) + ' h / hours of the year ' + _rptSavInt(worked.yearHours) +
+      ' h = ' + _rptSavPct(worked.monthHours / worked.yearHours, 3) + ' share. ' + _rptSavInt(worked.slice.qty) + ' kWh x ' + _rptSavPct(worked.monthHours / worked.yearHours, 3) + ' = ' + _rptSavInt(worked.saved) + ' kWh saved in ' + RPT_SAV_MONTH_NAMES[worked.mo] +
+      '. The hours are the ' + _rptSavUnits(worked.slice.what) + ' in the occupied window of the library. The gas saving and the other parts are split in the same way.';
+  } else if (mb) {
     var m = 0;
     mb.kwh12.forEach(function (v, i) { if (v > mb.kwh12[m]) m = i; });
     var useYear = mb.useKwh12.reduce(function (x, y) { return x + y; }, 0);
     if (useYear > 0) {
       ex.monthText =
         RPT_SAV_MONTH_NAMES[m] + ': use of the month ' + _rptSavInt(mb.useKwh12[m]) + ' kWh / use of the year ' + _rptSavInt(useYear) + ' kWh = ' + _rptSavPct(mb.useKwh12[m] / useYear, 3) +
-        ' share. ' + _rptSavInt(mb.annualKwh) + ' kWh x ' + _rptSavPct(mb.useKwh12[m] / useYear, 3) + ' = ' + _rptSavInt(mb.kwh12[m]) + ' kWh saved in ' + RPT_SAV_MONTH_NAMES[m] + '. The gas saving is split the same way with the gas use of the months.';
+        ' share. This measure has no part that follows the weather, so the use of the library splits it: ' + _rptSavInt(mb.annualKwh) + ' kWh x ' + _rptSavPct(mb.useKwh12[m] / useYear, 3) + ' = ' + _rptSavInt(mb.kwh12[m]) + ' kWh saved in ' + RPT_SAV_MONTH_NAMES[m] + '. The gas saving is split the same way with the gas use of the months.';
     }
   }
   ex.yearsText = _rptSavYearsText(best.opt.est, best.opt.name);
@@ -553,10 +564,9 @@ function _rptSavStepsComponents(collected) {
 }
 
 // ── Section 3: Savings by Library (+ payback) ──
-// The line before the first overlap table. Share and left: what the table columns mean. The base of cooling and heating is a Rules of Thumb split of the bills of
-// the bill year (hvacRuleOfThumbEnduse); the heating fuel rule (_pricingHeatFuel) and the HVAC Load Estimate steps of the measures read the same bills with their
-// own calculation, so a heating or cooling figure on another page can differ slightly from the base here. The overlap uses the base printed here.
-var RPT_SAV_OVERLAP_LEAD = 'Base use is the use of one end use in the year before any measure. Share = what one measure saves / base use. Left = the part of the base still used after all the measures = the product of (1 - share). Saved = base use x (1 - left). The base of cooling and heating is the Rules of Thumb split of the bills of the bill year. The heating fuel rule and the scale steps read the same bills with their own calculation, so a heating or cooling figure on another page can differ slightly from the base here. The overlap uses the base printed here.';
+// The line before the first overlap table. Share and left: what the table columns mean. The base of cooling and heating is the HVAC Load Estimate of the library (getEndUse, one
+// figure; _pricingEndUseBase), the figure of the scale steps of the measures; the Rules of Thumb split of the bills of the bill year (hvacRuleOfThumbEnduse) stands in only where it has none.
+var RPT_SAV_OVERLAP_LEAD = 'Base use is the use of one end use in the year before any measure. Share = what one measure saves / base use. Left = the part of the base still used after all the measures = the product of (1 - share). Saved = base use x (1 - left). The base of cooling and heating is the HVAC Load Estimate of the library, the same figure as on the HVAC Load Estimate page. Where the HVAC Load Estimate has no figure for an end use (for example electric heating of a library whose Equipment Matrix shows no electric heat), the Rules of Thumb split of the bills of the bill year stands in. The overlap uses the base printed here.';
 function _rptSavLibraryComponents(collected, projId, sd) {
   var comps = [];
   var overlapLeadDone = false;
@@ -647,7 +657,7 @@ function _rptSavLibraryComponents(collected, projId, sd) {
 function _rptSavMonthComponents(collected, projId) {
   var comps = [];
   // The rule of the months is said once here; each library table then carries only its own rates and yearly saving, so more than one library fits a page.
-  comps.push({ html: _rptSavParagraph('Saved in the month = yearly saving x (use of the month / use of the year). The tables below show it for each option and library.') });
+  comps.push({ html: _rptSavParagraph(RPT_SAV_MONTH_RULE + ' The tables below show the result for each option and library: the Share columns show the use of the library in the month; the saved columns add all parts of all measures of the option after the overlap, so a saved value is not the yearly saving x the Share.') });
   collected.options.forEach(function (opt) {
     var T = typeof svMonthlyEstimatedSavings === 'function' ? svMonthlyEstimatedSavings(projId, opt.est) : null;
     if (!T) return;

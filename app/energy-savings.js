@@ -1329,6 +1329,21 @@ function svMonthlyEstimatedSavings(projId, est) {
   });
   return T.complete ? T : null;
 }
+// svMonthlyWorkedSlice(line): the kWh part of a measure line that follows the weather and saves most, for the worked month of the pages: { slice, mo (month of most hours), monthHours,
+// yearHours, saved (kWh in that month), useWords }, or null when no kWh part of the line has hours (the line splits by the use of the building). Reads the line of psMonthlyTable; computes only
+// the display values.
+function svMonthlyWorkedSlice(line) {
+  let best = null;
+  ((line && line.slices) || []).forEach((s) => {
+    if (s.fuel !== 'kwh' || !s.hours || !(s.qty > 0)) return;
+    if (!best || s.qty > best.qty) best = s;
+  });
+  if (!best) return null;
+  const yearHours = best.hours.reduce((x, y) => x + y, 0);
+  if (!(yearHours > 0)) return null;
+  const mo = best.hours.indexOf(Math.max.apply(null, best.hours));
+  return { slice: best, mo: mo, monthHours: best.hours[mo], yearHours: yearHours, saved: (best.qty * best.hours[mo]) / yearHours, useWords: String(SV_USE_WORDS[best.use] || best.use).toLowerCase() };
+}
 const _svMoney = (v) => Math.round(v).toLocaleString('en-US');
 const _svPct1 = (v) => (v === null || v === undefined ? '' : (v * 100).toFixed(1) + '%');
 // svMonthlyGrid(T): { head: [text of the 18 headers], rows: [{ label, cells: [17 texts], kind: 'measure' | 'total' | 'plain' }] }. Whole dollars.
@@ -1355,7 +1370,7 @@ function svMonthlyGrid(T) {
 function svMonthlyFormulaHtml(T) {
   const n0 = (v) => _svNum(Math.round(v));
   let h = `<div style="${CALC_TRACE_HEAD}">How the monthly values are made</div>`;
-  h += `<div style="padding:2px 0 6px;color:var(--text2)">Each yearly saving is split over the 12 months by the share of the building's use in that month, the method of the reference savings workbook. Saving of a month = yearly kWh x (kWh used in the month / kWh used in the year) x $ per kWh + yearly therms x (therms used in the month / therms used in the year) x $ per therm. The 12 months add up to the yearly estimate. Utility cost = the bills of the same 12 months. Projected utility cost = utility cost - total estimated savings. Savings % = total estimated savings / utility cost.</div>`;
+  h += `<div style="padding:2px 0 6px;color:var(--text2)">Each yearly saving is split over the 12 months part by part (msMonthlyQty). A part of a measure that follows the weather (the economizer, the pump resets, the heating and cooling terms of the other measures) is split by the hours of the typical year in which it works: saving of a month = yearly quantity x (hours of the month / hours of the year). Any other part (fans, lighting, the room CO2 sensors) is split by the use of the building, the method of the reference savings workbook: saving of a month = yearly quantity x (use of the month / use of the year). The month quantity x $ per kWh (or $ per therm) is the dollars of the month. The 12 months add up to the yearly estimate. Utility cost = the bills of the same 12 months. Projected utility cost = utility cost - total estimated savings. Savings % = total estimated savings / utility cost.</div>`;
   h += `<div style="${CALC_TRACE_HEAD}">Measures (each measure alone): yearly saving</div>`;
   h += _calcTable(
     ['Measure', 'Building', 'kWh / yr', 'Therms / yr', '$ Estimated / yr', 'Where it comes from'],
@@ -1372,15 +1387,21 @@ function svMonthlyFormulaHtml(T) {
     useRows.push([_escHtml(b.building) + ': utility cost, $'].concat(b.cost12.map(n0), [n0(y(b.cost12)), '']));
   });
   h += _calcTable(useHead, useRows, [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13]);
-  const l0 = T.lines.find((l) => l.annualKwh > 0);
+  const l0 = T.lines.find((l) => svMonthlyWorkedSlice(l)) || T.lines.find((l) => l.annualKwh > 0);
   const b0 = l0 ? T.buildings.find((b) => b.building === l0.building) : null;
   if (l0 && b0) {
-    const mo = l0.kwh12.indexOf(Math.max.apply(null, l0.kwh12));
-    const yearKwh = b0.useKwh12.reduce((x, z) => x + z, 0);
-    h += `<div style="${CALC_TRACE_HEAD}">One value worked out: ${_escHtml(l0.label)}, ${_escHtml(l0.building)}, ${SV_MONTHS[mo]} (electricity part)</div>`;
-    h += `<div style="padding:2px 0 6px;color:var(--text2)">${n0(l0.annualKwh)} kWh x (${n0(b0.useKwh12[mo])} kWh / ${n0(yearKwh)} kWh) = ${_svNum(l0.kwh12[mo], 6)} kWh; x $${b0.rate.elec.toFixed(4)} per kWh = <b>${_svUsdCents(l0.kwh12[mo] * b0.rate.elec)}</b>. The therms part is split the same way with the therms of the building.</div>`;
+    const w0 = svMonthlyWorkedSlice(l0);
+    if (w0) {
+      h += `<div style="${CALC_TRACE_HEAD}">One value worked out: ${_escHtml(l0.label)}, ${_escHtml(l0.building)}, ${SV_MONTHS[w0.mo]} (${_escHtml(w0.useWords)} part)</div>`;
+      h += `<div style="padding:2px 0 6px;color:var(--text2)">${n0(w0.slice.qty)} kWh x (${n0(w0.monthHours)} h / ${n0(w0.yearHours)} h) = ${_svNum(w0.saved, 6)} kWh; x $${b0.rate.elec.toFixed(4)} per kWh = <b>${_svUsdCents(w0.saved * b0.rate.elec)}</b>. The hours are the ${_escHtml(w0.slice.what)} in the occupied window of the building. The other parts of the measure are split by their own hours or by the use of the building.</div>`;
+    } else {
+      const mo = l0.kwh12.indexOf(Math.max.apply(null, l0.kwh12));
+      const yearKwh = b0.useKwh12.reduce((x, z) => x + z, 0);
+      h += `<div style="${CALC_TRACE_HEAD}">One value worked out: ${_escHtml(l0.label)}, ${_escHtml(l0.building)}, ${SV_MONTHS[mo]} (electricity part)</div>`;
+      h += `<div style="padding:2px 0 6px;color:var(--text2)">${n0(l0.annualKwh)} kWh x (${n0(b0.useKwh12[mo])} kWh / ${n0(yearKwh)} kWh) = ${_svNum(l0.kwh12[mo], 6)} kWh; x $${b0.rate.elec.toFixed(4)} per kWh = <b>${_svUsdCents(l0.kwh12[mo] * b0.rate.elec)}</b>. The therms part is split the same way with the therms of the building.</div>`;
+    }
   }
-  h += `<div style="${CALC_TRACE_HEAD}">Total row and overlap row</div><div style="padding:2px 0 6px;color:var(--text2)">The total of each building uses the kWh and therms of that building after the overlap rule (see How the option total is estimated), split by the same month shares and priced with the same rates. Overlap row = total estimated savings - the measure rows. The total of the 12 months = ${_svUsdCents(T.annual.total)}; the yearly estimate of the option = ${_svUsdCents(T.annual.estimate)}.</div>`;
+  h += `<div style="${CALC_TRACE_HEAD}">Total row and overlap row</div><div style="padding:2px 0 6px;color:var(--text2)">The total of each building uses the kWh and therms of that building after the overlap rule (see How the option total is estimated), split part by part in the same way (each part of a measure by its own hours or by the use of the building, the room CO2 sensors by the use of the building) and priced with the same rates. Overlap row = total estimated savings - the measure rows. The total of the 12 months = ${_svUsdCents(T.annual.total)}; the yearly estimate of the option = ${_svUsdCents(T.annual.estimate)}.</div>`;
   return h;
 }
 // svMonthlyTableHtml(T, title): the table on screen (site table standard: grid lines, header depth var(--s1), a bold total row).

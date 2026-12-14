@@ -2508,6 +2508,8 @@ async function siteResetAllMeterTableSettings() {
    site-ui.js delegates to this array and should NOT maintain its own copy.
 */
 var RELEASE_NOTES = [
+  { v: 'v2026.12.14.440', date: '2026-12-14', title: 'Proposal savings estimates: truer inputs',
+    items: [ { type: 'changed', text: 'Proposal savings estimates: a building with no terminal unit that shows reheat gets no reheat saving; the reheat saving counts only the boxes with reheat; chilled water pumps use a 12 F temperature difference; each building uses one cooling and one heating base (the HVAC Load Estimate); monthly savings follow the hours of each measure (yearly totals unchanged); the heating fuel test uses the total gas when the months of the bills are estimates.' } ] },
   { v: 'v2026.12.14.439', date: '2026-12-14', title: 'Service Proposal: plain steps and fewer half-empty pages',
     items: [ { type: 'fixed', text: 'Service Proposal: the calculation steps use plain reasons; the page says when a published limit sets a saving; libraries with no gas meter show no gas rate; monthly savings tables have their own heading; the steps and result of a measure stay on one page, so the proposal is about 20 pages shorter.' } ] },
   { v: 'v2026.12.14.438', date: '2026-12-14', title: 'Service Proposal: clearer wording and layout',

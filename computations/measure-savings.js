@@ -25,7 +25,8 @@
 // The building B that every owner reads is made by the caller (app/pricing-estimator.js, _pricingMeasureBuilding):
 //   { sqft, heatFuel:'gas'|'electric', heatFuelText (the rule with the real values, _pricingHeatFuel), reheatFuel:'gas'|'electric', reheatFuelSource:{ level, text }, afue, cop, heatBalanceF,
 //     counts:{ ahu, box }, fanUnits:[fanUnitModel result, ok only], fanCapKwh:number|null,
-//     base:{ cool:kWh, heatEl:kWh, heatGas:therms }, window:{start,stop,level,source}, bins:[{t,hours}]|null (occupied window), heatTargetF, coolTargetF, weatherCity (city id of BAS_WEATHER_BINS),
+//     base:{ cool:kWh, heatEl:kWh, heatGas:therms } (the HVAC Load Estimate figure of each end use, getEndUse; _pricingEndUseBase), window:{start,stop,level,source}, bins:[{t,hours}]|null (occupied window),
+//     binsByMonth:[12 x [{t,hours}]]|null (the same hours by calendar month, msOccupiedBinsByMonth: the hours each measure splits its months by), heatTargetF, coolTargetF, weatherCity (city id of BAS_WEATHER_BINS),
 //     endUse:{ cool, heatEl, heatGas, fan: { annual, label, unit, sourceLabel }|null }  the HVAC Load Estimate (getEndUse, computations/end-use.js) the saving is scaled to (C-2026-12-09-2),
 //     reheatEquipment:{ terminals, withReheat }|null  the terminal unit rows of the Equipment Matrix and how many show a reheat coil or heating valve point (C-2026-12-09-3),
 //     satNow:{ value (F), units, source }|null  the stored supply air setpoint of an enabled override (en_auditseq), fanSpeed:{ share (0-1), units, source }|null  the supply fan speed reading }
@@ -91,6 +92,7 @@ function _msDefaults() {
     pumpEff: { v: [0.72], unit: 'share', src: tmplSrc + ' for a pump drive: pump efficiency' },
     motorEff: { v: [0.91], unit: 'share', src: tmplSrc + ' for a pump drive: motor efficiency' },
     waterDt: { v: [20], unit: 'F', src: 'default: design water temperature difference (the heating hot water standard)' },
+    waterDtChw: { v: [12], unit: 'F', src: 'default: chilled water design delta T, typical 10 to 14 F; 12 F used' },
     occSpace: { v: ['classroom'], unit: 'space type', src: 'default: the classroom space type of the ECM Calculator template for occupancy sensors (vacancy midpoint of the utility technical reference manual, 30 percent)' },
     occHours: { v: [_msTemplateDefault('occupancy_sensors', 'scheduled_hours')], unit: 'h per year', src: tmplSrc + ' for occupancy sensors: scheduled hours' },
     occWatts: { v: [_msTemplateDefault('occupancy_sensors', 'fixture_watts')], unit: 'W', src: tmplSrc + ' for occupancy sensors: watts per fixture' },
@@ -140,15 +142,51 @@ function _msCapText(heat, base, share, capped, unit, study) {
 // Typical-year hours by outdoor temperature bin inside the occupied window [startHour, stopHour): [{ t (bin midpoint, F), hours }].
 // weather = BAS_WEATHER_BINS (app/data/bas-weather-bins.js). The ONE reader of those hours for the proposal estimates.
 function msOccupiedBins(weather, cityId, startHour, stopHour) {
-  var c = weather && weather.cities ? weather.cities[cityId] : null;
-  if (!c) return null;
+  var byMonth = msOccupiedBinsByMonth(weather, cityId, startHour, stopHour);
+  if (!byMonth) return null;
   var out = [];
   for (var b = 0; b < weather.bins.length; b++) {
     var hours = 0;
-    for (var m = 0; m < c.temp.length; m++) for (var h = startHour; h < stopHour; h++) hours += c.temp[m][b][h] || 0;
+    for (var m = 0; m < byMonth.length; m++) {
+      byMonth[m].forEach(function (x) {
+        if (x.t === weather.bins[b]) hours += x.hours;
+      });
+    }
     if (hours) out.push({ t: weather.bins[b], hours: hours });
   }
   return out;
+}
+// The same hours by calendar month (2026-12-14, the monthly split of each measure by its own hours): 12 lists, January to December, each [{ t (bin midpoint, F), hours }].
+// msOccupiedBins is the sum of these 12 lists; there is no second reader of the weather hours.
+function msOccupiedBinsByMonth(weather, cityId, startHour, stopHour) {
+  var c = weather && weather.cities ? weather.cities[cityId] : null;
+  if (!c) return null;
+  var out = [];
+  for (var m = 0; m < c.temp.length; m++) {
+    var list = [];
+    for (var b = 0; b < weather.bins.length; b++) {
+      var hours = 0;
+      for (var h = startHour; h < stopHour; h++) hours += c.temp[m][b][h] || 0;
+      if (hours) list.push({ t: weather.bins[b], hours: hours });
+    }
+    out.push(list);
+  }
+  return out;
+}
+// The hours of each calendar month at which a part of a measure works: { hours: [12], what } (what = the words of the rule, for the page), or null when the
+// building has no monthly weather hours or no hour at all (the part then splits by the building use of the month, msMonthlyQty). inBin(t) = true for a bin
+// the part works in.
+function _msMonthHours(B, inBin, what) {
+  if (!B.binsByMonth || B.binsByMonth.length !== 12) return null;
+  var hours = B.binsByMonth.map(function (list) {
+    var s = 0;
+    list.forEach(function (x) {
+      if (inBin(x.t)) s += x.hours;
+    });
+    return s;
+  });
+  var total = hours.reduce(function (a, v) { return a + v; }, 0);
+  return total > 0 ? { hours: hours, what: what } : null;
 }
 function _msSumBins(bins, f) {
   var s = 0;
@@ -218,10 +256,10 @@ function _msZero(reason) {
 }
 // ---- C-2026-12-09-3 and C-2026-12-09-2 (Matt 2026-12-09) ----
 // The reheat term of a measure counts only when the Equipment Matrix shows reheat equipment on the terminal units (a reheat coil or heating valve point). A building whose
-// Matrix lists no terminal unit is unknown, never none (the term stays).
+// Matrix lists no terminal unit is treated as no reheat: the term is left out (2026-12-14, C-2026-12-14-2 decision 1; before, "unknown" kept the term).
 function _msReheatGate(B) {
   var z = B.reheatEquipment;
-  if (!z || !(z.terminals > 0)) return { gated: false, text: 'the Equipment Matrix lists no terminal unit: unknown, so the reheat term stays' };
+  if (!z || !(z.terminals > 0)) return { gated: true, text: 'the Equipment Matrix lists no terminal unit, so no reheat coil or heating valve point is shown' };
   // source = the words after the level word of the input ("Equipment Matrix: ..."): the owner of the level is not named twice.
   if (z.withReheat > 0) { var shown = z.withReheat + ' of ' + z.terminals + ' terminal units show a reheat coil or heating valve point'; return { gated: false, source: shown, text: shown + ' (Equipment Matrix)' }; }
   return { gated: true, text: 'none of the ' + z.terminals + ' terminal units shows a reheat coil or heating valve point (Equipment Matrix; a dual-duct unit heats from the hot deck, not from a terminal coil)' };
@@ -305,8 +343,10 @@ function _msNoScaleStep(saving, unit, name, why) {
   return calcStep('Scale of the ' + name + ' to the HVAC Load Estimate', 'not scaled: the saving stays as modeled', saving, unit + ' / yr', calcNum(saving) + ' ' + unit + ' x 1 (not scaled: ' + why + ') = ' + calcNum(saving) + ' ' + unit + ' / yr');
 }
 // Closes one case: caps each use at its base, adds the totals.
-function _msCase(byUse, baseByUse, kw, inputs, steps) {
-  var out = { kwh: 0, therms: 0, kw: kw || 0, byUse: {}, baseByUse: baseByUse, inputs: inputs, steps: steps };
+// monthly = { use: { hours: [12], what } } for the uses that follow the weather (2026-12-14: the monthly split of each measure by its own hours; _msMonthHours); a use with none
+// splits by the building use of the month (msMonthlyQty).
+function _msCase(byUse, baseByUse, kw, inputs, steps, monthly) {
+  var out = { kwh: 0, therms: 0, kw: kw || 0, byUse: {}, baseByUse: baseByUse, inputs: inputs, steps: steps, monthly: monthly || {} };
   Object.keys(byUse).forEach(function (u) {
     var v = Math.max(0, Math.min(byUse[u], baseByUse[u] === undefined ? byUse[u] : baseByUse[u]));
     out.byUse[u] = v;
@@ -511,7 +551,13 @@ function msSatReset(B, qty) {
     by[hu] = heatCapped;
     var base = { cool: B.base.cool };
     base[hu] = B.base[hu];
-    return _msCase(by, base, 0, inputs, steps);
+    // the months follow the hours in which each term works: the reheat term below the top of the reset, the cooling term between the supply air now and the top of the reset
+    var monthly = {};
+    var reheatHours = gate.gated ? null : _msMonthHours(B, function (t) { return t < hi; }, 'hours of the typical year with outdoor temperature below ' + hi + ' F');
+    if (reheatHours) monthly[hu] = reheatHours;
+    var coolHours = _msMonthHours(B, function (t) { return t > satOld && t < hi; }, 'hours of the typical year with outdoor temperature from ' + calcNum(satOld) + ' F to ' + hi + ' F');
+    if (coolHours) monthly.cool = coolHours;
+    return _msCase(by, base, 0, inputs, steps, monthly);
   });
 }
 
@@ -564,7 +610,8 @@ function msEconomizer(B, qty) {
       calcStep('Coil load removed', '1.08 x cfm x ((Tmix - SAT) - max(0, t - SAT)) x hours, bins from the balance point to the high limit', coilBtu, 'Btu / yr', '1.08 x ' + calcNum(cfmAvg) + ' cfm x ((Tmix - ' + calcNum(sat) + ' F) - max(0, t - ' + calcNum(sat) + ' F)) x hours, Tmix = ' + tRa + ' F - ' + calcNum(fOa) + ' x (' + tRa + ' F - t), summed over the ' + _msBinsText(ecoBins) + ' from ' + calcNum(balance) + ' F to ' + limit + ' F = ' + calcNum(coilBtu) + ' Btu / yr'),
       calcStep('Cooling energy saved', 'Btu / (COP x Btu per kWh)', cool, 'kWh / yr', calcNum(coilBtu) + ' Btu / (COP ' + B.cop + ' x ' + calcNum(BTU_PER_KWH) + ' Btu per kWh) = ' + calcNum(cool) + ' kWh / yr'),
     ].concat(scaled.steps);
-    return _msCase({ cool: scaled.value }, { cool: B.base.cool }, 0, inputs, steps);
+    var ecoHours = _msMonthHours(B, function (t) { return t >= balance && t < limit; }, 'hours of the typical year with outdoor temperature from ' + calcNum(balance) + ' F to ' + limit + ' F');
+    return _msCase({ cool: scaled.value }, { cool: B.base.cool }, 0, inputs, steps, ecoHours ? { cool: ecoHours } : {});
   });
 }
 
@@ -627,7 +674,12 @@ function msDemandCtrl(B, qty) {
     by[hu] = scaledHeat.value;
     var base = { cool: B.base.cool };
     base[hu] = B.base[hu];
-    return _msCase(by, base, 0, inputs, steps);
+    var monthly = {};
+    var heatHoursByMonth = _msMonthHours(B, function (t) { return t < B.heatBalanceF; }, 'hours of the typical year with outdoor temperature below ' + B.heatBalanceF + ' F');
+    if (heatHoursByMonth) monthly[hu] = heatHoursByMonth;
+    var coolHoursByMonth = _msMonthHours(B, function (t) { return t > B.coolTargetF; }, 'hours of the typical year with outdoor temperature above ' + B.coolTargetF + ' F');
+    if (coolHoursByMonth) monthly.cool = coolHoursByMonth;
+    return _msCase(by, base, 0, inputs, steps, monthly);
   });
 }
 
@@ -661,7 +713,10 @@ function msTerminalMinFlow(B, qty) {
     var mOld = _msPick(D.mfOld, i);
     var mNew = _msPick(D.mfNew, i);
     var inReheat = _msPick(D.reheatShare, i); // share of the boxes at their minimum airflow in these hours
-    var dCfm = covered * boxCfm * (mOld - mNew) * inReheat;
+    // 2026-12-14 (C-2026-12-14-2, decision 1): the reheat term counts only the terminal units with a reheat coil or heating valve point (the gate shows how many); the fan term keeps every box
+    var reheatBoxShare = B.reheatEquipment && B.reheatEquipment.terminals > 0 ? Math.min(1, B.reheatEquipment.withReheat / B.reheatEquipment.terminals) : 1;
+    var reheatCovered = covered * reheatBoxShare;
+    var dCfm = reheatCovered * boxCfm * (mOld - mNew) * inReheat;
     var rise = _msPick(D.reheatRise, i);
     var rh = reheatEnergySaved({ cfm: dCfm, dT: rise, hours: hours, electric: B.reheatFuel !== 'gas', afue: B.afue }); // app/ecm-calculators.js: the one reheat energy
     var heatBtu = rh.btu;
@@ -669,7 +724,7 @@ function msTerminalMinFlow(B, qty) {
     var fanKw = B.fanUnits.reduce(function (s, u) { return s + u.kw * u.baselineFraction; }, 0) * (covered * boxCfm / design) * inReheat;
     var fan = vavMinFlowFanSaved({ fan_kw_design: fanKw, min_flow_old: mOld, min_flow_new: mNew, hours: hours });
     // The existing use of the same model for the whole building (the base of the scale, _msScale): the reheat of every box at the minimum airflow now, and the fan energy of the building units
-    var heatExisting = reheatEnergySaved({ cfm: boxes * boxCfm * mOld * inReheat, dT: rise, hours: hours, electric: B.reheatFuel !== 'gas', afue: B.afue }).qty;
+    var heatExisting = reheatEnergySaved({ cfm: boxes * reheatBoxShare * boxCfm * mOld * inReheat, dT: rise, hours: hours, electric: B.reheatFuel !== 'gas', afue: B.afue }).qty;
     var fanExisting = _msFanBase(B, _msWindowFanHours(B, D, i).v).kwh;
     var inputs = [
       _msIn('Floor area', B.sqft, 'ft2', 'bill', 'the building floor area (utility data)'),
@@ -681,6 +736,7 @@ function msTerminalMinFlow(B, qty) {
       _msInDef('Reheat temperature rise', D.reheatRise, i),
       _msIn('Terminal units covered by the item', covered, 'units', 'estimate', ''),
       _msReheatEquipmentInput(B, gate),
+      _msIn('Terminal units counted in the reheat term', reheatCovered, 'units', 'matrix', 'the units covered x the share of terminal units with a reheat coil or heating valve point (' + calcNum(reheatBoxShare) + '); the fan term counts all covered units'),
       _msIn('Hours at minimum airflow', hours, 'h', 'default', 'typical year hours below the balance point of ' + B.heatBalanceF + ' F in the occupied window'),
       _msIn('Fan kW of the units that serve the boxes', fanKw, 'kW', B.fanUnits.length ? _msWorstLevel(B.fanUnits, 'kwLevel') : 'default', 'fan model, share of the covered boxes'),
       _msReheatFuelInput(B),
@@ -689,7 +745,7 @@ function msTerminalMinFlow(B, qty) {
     var scaledFan = _msScale(B, 'fan', fanExisting, fan, 'kWh', 'fan energy saved');
     var heatCapped = _msReheatCapped(scaledHeat.value, B, hu, MS_MIN_FLOW_MAX_HEAT_SHARE);
     var steps = [
-      calcStep('Reheat airflow no longer delivered', 'boxes x box cfm x (old minimum - new minimum) x share in reheat', dCfm, 'cfm', calcNum(covered) + ' boxes x ' + calcNum(boxCfm) + ' cfm x (' + calcNum(mOld) + ' - ' + calcNum(mNew) + ') x ' + calcNum(inReheat) + ' = ' + calcNum(dCfm) + ' cfm'),
+      calcStep('Reheat airflow no longer delivered', 'boxes with a reheat point x box cfm x (old minimum - new minimum) x share in reheat', dCfm, 'cfm', calcNum(reheatCovered) + ' boxes with a reheat point x ' + calcNum(boxCfm) + ' cfm x (' + calcNum(mOld) + ' - ' + calcNum(mNew) + ') x ' + calcNum(inReheat) + ' = ' + calcNum(dCfm) + ' cfm'),
       calcStep('Reheat saved', '1.08 x delta cfm x rise x hours', heatBtu, 'Btu / yr', '1.08 x ' + calcNum(dCfm) + ' cfm x ' + calcNum(rise) + ' F x ' + calcNum(hours) + ' h = ' + calcNum(heatBtu) + ' Btu / yr'),
       calcStep('Reheat energy saved', hu === 'heatGas' ? 'Btu / (Btu per therm x AFUE)' : 'Btu / Btu per kWh', heat, hu === 'heatGas' ? 'therms / yr' : 'kWh / yr', _msBtuToQtyText(heatBtu, heat, hu === 'heatGas', B.afue)),
     ].concat(scaledHeat.steps, [
@@ -702,13 +758,20 @@ function msTerminalMinFlow(B, qty) {
     by[hu] = heatCapped;
     var base = { fan: _msFanBase(B, _msPick(D.fanHours, i)).kwh };
     base[hu] = B.base[hu];
-    return _msCase(by, base, 0, inputs, steps);
+    // both terms work in the hours below the balance point (the hours of the model above)
+    var monthly = {};
+    var minFlowHours = _msMonthHours(B, function (t) { return t < B.heatBalanceF; }, 'hours of the typical year with outdoor temperature below ' + B.heatBalanceF + ' F');
+    if (minFlowHours) {
+      monthly.fan = minFlowHours;
+      monthly[hu] = minFlowHours;
+    }
+    return _msCase(by, base, 0, inputs, steps, monthly);
   });
 }
 
 /* msPumpDpReset(B, plant): hot water (plant 'hw': hwp_pump_dp_reset, hwDpOverride) or chilled water (plant 'chw': chwp_pump_dp_reset,
    chwDpOverride) pump differential pressure reset = pumpVfdEnergySaved (app/ecm-calculators.js) at speed = sqrt(1 - cut) (pressure varies as
-   speed squared). gpm = floor area x 30 Btu/h / (500 x 20 F) (the BAS Savings Calc heating capacity rule). Head, pump and motor efficiency are
+   speed squared). gpm = floor area x 30 Btu/h / (500 x water delta T) (the BAS Savings Calc heating capacity rule; delta T 20 F hot water, 12 F chilled water). Head, pump and motor efficiency are
    the pump_vfd template defaults. Hours = typical year occupied hours below (hot water) or above (chilled water) the balance point. */
 function msPumpDpReset(B, plant) {
   if (!B.bins || !(B.sqft > 0)) return null;
@@ -718,7 +781,8 @@ function msPumpDpReset(B, plant) {
     var hours = _msSumBins(B.bins, function (t, h) {
       return plant === 'hw' ? (t < B.heatBalanceF ? h : 0) : t >= B.heatBalanceF ? h : 0;
     });
-    var dt = _msPick(D.waterDt, i);
+    var dtDef = plant === 'hw' ? D.waterDt : D.waterDtChw; // 2026-12-14 (C-2026-12-14-2, decision 4): chilled water flow uses its own delta T, not the heating water value
+    var dt = _msPick(dtDef, i);
     var gpm = (B.sqft * MS_HEAT_BTUH_PER_SQFT) / (MS_WATER_BTUH_PER_GPM_F * dt);
     var cut = _msPick(D.pumpCut, i);
     var speed = pressureCutSpeedRatio(cut);
@@ -733,7 +797,7 @@ function msPumpDpReset(B, plant) {
     var inputs = [
       _msIn('Floor area', B.sqft, 'ft2', 'bill', 'the building floor area (utility data)'),
       _msIn('Pump flow', gpm, 'gpm', 'default', 'floor area x 30 Btu/h / (500 x water temperature difference): the BAS Savings Calc capacity rule; the matrix holds no pump gpm'),
-      _msInDef('Water temperature difference', D.waterDt, i),
+      _msInDef(plant === 'hw' ? 'Water temperature difference' : 'Chilled water temperature difference', dtDef, i),
       _msInDef('System head', D.pumpHead, i),
       _msInDef('Pump efficiency', D.pumpEff, i),
       _msInDef('Motor efficiency', D.motorEff, i),
@@ -750,7 +814,10 @@ function msPumpDpReset(B, plant) {
     by[use] = r.savings_kwh;
     var base = {};
     base[use] = r.kwh_existing;
-    return _msCase(by, base, r.kw_design * (1 - r.kwh_new / r.kwh_existing), inputs, steps);
+    var pumpHours = _msMonthHours(B, function (t) { return plant === 'hw' ? t < B.heatBalanceF : t >= B.heatBalanceF; }, 'hours of the typical year with outdoor temperature ' + (plant === 'hw' ? 'below ' : 'at or above ') + B.heatBalanceF + ' F');
+    var monthly = {};
+    if (pumpHours) monthly[use] = pumpHours;
+    return _msCase(by, base, r.kw_design * (1 - r.kwh_new / r.kwh_existing), inputs, steps, monthly);
   });
 }
 
@@ -864,6 +931,39 @@ function msMonthlySplit(annualQty, monthUse) {
   if (q === 0) return use.map(function () { return 0; });
   if (!(total > 0)) return null;
   return use.map(function (u) { return (q * u) / total; });
+}
+
+/* msMonthlyQty(slices, useKwh12, useTherms12): the ONE monthly split of the yearly savings of a measure, of a building after the overlap, or of a part that is no measure
+   (2026-12-14, C-2026-12-14-2 decision 2: each measure by its own hours). A slice = { fuel: 'kwh' | 'therms', qty (yearly quantity), hours (12 values or null) }.
+     a slice with hours (the part of the measure follows the weather: the hours of each month in which it works, _msMonthHours)   month = qty x hours of the month / hours of the year
+     a slice with none (no weather dependence, or a part that is not a measure, the room CO2 sensors)                              month = qty x use of the building in the month / use of the year (msMonthlySplit)
+   useKwh12, useTherms12 = the use of the building in each calendar month, January to December. Returns { kwh12, therms12 } (each adds up to the sum of the slice quantities
+   of its fuel) or null when a slice cannot be split (no hour and no use to split by). */
+function msMonthlyQty(slices, useKwh12, useTherms12) {
+  var out = { kwh12: new Array(12).fill(0), therms12: new Array(12).fill(0) };
+  for (var s = 0; s < slices.length; s++) {
+    var slice = slices[s];
+    var q = parseFloat(slice.qty) || 0;
+    if (Math.abs(q) < 1e-9) continue;
+    var therms = slice.fuel === 'therms';
+    var hoursTotal = (slice.hours || []).reduce(function (a, v) { return a + (parseFloat(v) || 0); }, 0);
+    var split = msMonthlySplit(q, hoursTotal > 0 ? slice.hours : therms ? useTherms12 : useKwh12);
+    if (!split) return null;
+    var dst = therms ? out.therms12 : out.kwh12;
+    for (var m = 0; m < 12; m++) dst[m] += split[m];
+  }
+  return out;
+}
+/* msUseFuel(use): the fuel of an end use of msEstimate: gas heating is therms, every other end use is kWh. */
+function msUseFuel(use) {
+  return use === 'heatGas' ? 'therms' : 'kwh';
+}
+/* msCaseSlices(c): the slices of a case of msEstimate (c = ms.likely): one per end use it saves, with the hours of that use when the model has them. */
+function msCaseSlices(c) {
+  return Object.keys(c.byUse || {}).map(function (u) {
+    var mo = c.monthly && c.monthly[u] ? c.monthly[u] : null;
+    return { use: u, fuel: msUseFuel(u), qty: c.byUse[u], hours: mo ? mo.hours : null, what: mo ? mo.what : null };
+  });
 }
 
 /* msWeatherMonthShare(fuel, months): the weather-normalized monthly SHARE of an annual bill (Matt 2026-11-10: "weather and date normalize the annual data so we

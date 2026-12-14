@@ -102,6 +102,28 @@ function psQuarters(v12) {
   });
 }
 
+/* psBuildingSlices(b): the slices (msMonthlyQty) of the yearly saving of ONE building after the overlap rule (a building of psRollUp): per end use, the saved quantity of the overlap
+   shared among the measures of that end use by what each of them saves, each part with the hours of its own measure; the part that is no measure of the overlap (the room CO2
+   sensors, added after it) is the rest of the yearly quantity and has no hours (it splits by the building use of the month). The slices add up to the building kWh and therms. */
+function psBuildingSlices(b) {
+  var slices = [];
+  var kwhLeft = b.kwh.likely;
+  var thermsLeft = b.therms.likely;
+  ((b.overlap && b.overlap.likely) || []).forEach(function (o) {
+    var fuel = msUseFuel(o.use);
+    var partsSaved = o.parts.reduce(function (s, p) { return s + p.saved; }, 0);
+    if (!(partsSaved > 0)) return;
+    o.parts.forEach(function (p) {
+      slices.push({ use: o.use, fuel: fuel, qty: (o.saved * p.saved) / partsSaved, hours: p.hours || null, what: p.hoursWhat || null });
+    });
+    if (fuel === 'therms') thermsLeft -= o.saved;
+    else kwhLeft -= o.saved;
+  });
+  slices.push({ use: 'room CO2 sensors', fuel: 'kwh', qty: kwhLeft, hours: null, what: null });
+  slices.push({ use: 'room CO2 sensors', fuel: 'therms', qty: thermsLeft, hours: null, what: null });
+  return slices;
+}
+
 /* psMonthlyTable(est, useOf): the Monthly Estimated Savings of ONE option of the Service Proposal (Matt 2026-12-09; the layout of the reference savings workbook "Savings"
    sheet: one row per measure, a total, the utility cost, the projected cost, the savings share; months, year, quarters). No new saving: it splits the
    yearly quantities the owners already return (msEstimate through psRollUp) with msMonthlySplit and prices each month with psMonthlyDollars.
@@ -149,12 +171,14 @@ function psMonthlyTable(est, useOf) {
   var bad = function (why) {
     if (!out.reason) out.reason = why;
   };
+  // Each source = one measure (or the room CO2 sensors) of one building, with its slices: the yearly quantity of each end use and, where the model has them, the hours of
+  // each month in which that part works (msCaseSlices). A part with no hours splits by the building use of the month (msMonthlyQty, the ONE split).
   var src = [];
   est.items.forEach(function (it) {
-    if (it.claimed && !it.exempt && it.hasData) src.push({ label: it.label || it.key, building: it.building, kwh: it.kwh.likely, therms: it.therms.likely });
+    if (it.claimed && !it.exempt && it.hasData) src.push({ label: it.label || it.key, building: it.building, kwh: it.kwh.likely, therms: it.therms.likely, slices: it.ms && it.ms.likely ? msCaseSlices(it.ms.likely) : null });
   });
   (est.co2 || []).forEach(function (c) {
-    if (c.hasData) src.push({ label: 'Room CO2 sensors: occupancy-based ventilation', building: c.building, kwh: c.kwh.likely, therms: c.therms.likely });
+    if (c.hasData) src.push({ label: 'Room CO2 sensors: occupancy-based ventilation', building: c.building, kwh: c.kwh.likely, therms: c.therms.likely, slices: null });
   });
   var zero12 = function () {
     return new Array(12).fill(0);
@@ -170,11 +194,13 @@ function psMonthlyTable(est, useOf) {
     var u = useForTherms(use(s.building), s.therms);
     var rate = rateOf[s.building];
     if (!u || !rate) return bad('no bill months or no rate for ' + s.building);
-    var kwh12 = msMonthlySplit(s.kwh, u.kwh);
-    var therms12 = msMonthlySplit(s.therms, u.therms);
-    if (!kwh12 || !therms12) return bad('no use in the months of ' + s.building);
+    var slices = s.slices || [{ fuel: 'kwh', qty: s.kwh, hours: null }, { fuel: 'therms', qty: s.therms, hours: null }];
+    var split = msMonthlyQty(slices, u.kwh, u.therms);
+    if (!split) return bad('no use in the months of ' + s.building);
+    var kwh12 = split.kwh12;
+    var therms12 = split.therms12;
     var usd12 = psMonthlyDollars(kwh12, therms12, rate);
-    var line = { label: s.label, building: s.building, annualKwh: s.kwh, annualTherms: s.therms, kwh12: kwh12, therms12: therms12, usd12: usd12, total: usd12.reduce(function (x, y) { return x + y; }, 0), rate: rate };
+    var line = { label: s.label, building: s.building, annualKwh: s.kwh, annualTherms: s.therms, kwh12: kwh12, therms12: therms12, usd12: usd12, total: usd12.reduce(function (x, y) { return x + y; }, 0), rate: rate, slices: slices };
     out.lines.push(line);
     var m = byLabel[s.label];
     if (!m) {
@@ -191,12 +217,14 @@ function psMonthlyTable(est, useOf) {
     var u = useForTherms(use(b.building), b.therms.likely);
     var rate = rateOf[b.building];
     if (!u || !rate) return bad('no bill months or no rate for ' + b.building);
-    var kwh12 = msMonthlySplit(b.kwh.likely, u.kwh);
-    var therms12 = msMonthlySplit(b.therms.likely, u.therms);
-    if (!kwh12 || !therms12) return bad('no use in the months of ' + b.building);
+    var slices = psBuildingSlices(b);
+    var split = msMonthlyQty(slices, u.kwh, u.therms);
+    if (!split) return bad('no use in the months of ' + b.building);
+    var kwh12 = split.kwh12;
+    var therms12 = split.therms12;
     var usd12 = psMonthlyDollars(kwh12, therms12, rate);
     var bt = usd12.reduce(function (x, y) { return x + y; }, 0);
-    out.buildings.push({ building: b.building, label: u.label, useKwh12: u.kwh, useTherms12: u.therms, thermsFrom: u.thermsFrom || null, monthsFrom: u.monthsFrom || null, cost12: u.cost, rate: rate, annualKwh: b.kwh.likely, annualTherms: b.therms.likely, kwh12: kwh12, therms12: therms12, usd12: usd12, total: bt });
+    out.buildings.push({ building: b.building, label: u.label, useKwh12: u.kwh, useTherms12: u.therms, thermsFrom: u.thermsFrom || null, monthsFrom: u.monthsFrom || null, cost12: u.cost, rate: rate, annualKwh: b.kwh.likely, annualTherms: b.therms.likely, kwh12: kwh12, therms12: therms12, usd12: usd12, total: bt, slices: slices });
     total = add12(total, usd12);
     cost = add12(cost, u.cost);
   });
@@ -320,7 +348,7 @@ function psRollUp(items, o) {
             base[u] = Math.max(base[u] || 0, b);
             var f = b > 0 ? Math.min(1, r.byUse[u] / b) : 0;
             rem[u] = (rem[u] === undefined ? 1 : rem[u]) * (1 - f);
-            (parts[u] = parts[u] || []).push({ key: it.key, label: it.label || it.key, saved: r.byUse[u], share: f });
+            (parts[u] = parts[u] || []).push({ key: it.key, label: it.label || it.key, saved: r.byUse[u], share: f, hours: r.monthly && r.monthly[u] ? r.monthly[u].hours : null, hoursWhat: r.monthly && r.monthly[u] ? r.monthly[u].what : null });
           });
         });
         // the hand-entered measures of the building take their share of the same end use first

@@ -44,6 +44,7 @@ const fan = (id, kw) => ({ id, kw, hours: 3640, hoursLevel: 'default', kwLevel: 
 const mkB = () => ({
   sqft: 30000, heatFuel: 'gas', reheatFuel: 'gas', reheatFuelSource: { level: 'bill', text: 'synthetic' }, afue: 0.82, cop: 3.5, heatBalanceF: 55,
   counts: { ahu: 2, box: 20, hasVav: true },
+  reheatEquipment: { terminals: 20, withReheat: 20 }, // 2026-12-14 (C-2026-12-14-2, decision 1): a Matrix with no terminal unit leaves the reheat term out; this fixture has terminal units with reheat points
   fanUnits: [fan('a', 5), fan('b', 3)],
   fanCapKwh: null,
   base: { cool: 150000, heatEl: 0, heatGas: 6000 },
@@ -120,11 +121,13 @@ const input = (e, name) => e.likely.inputs.filter((i) => i.name === name)[0];
   const some = mkB();
   some.reheatEquipment = { terminals: 10, withReheat: 3 };
   near(est('ahu_sat_reset', 2, some).likely.therms, 1680, 'some terminal units show reheat equipment: the term stays (2,581.5 held at the 28 percent cap)', 0.0002);
-  near(est('terminalStandard', 10, some).likely.therms, 842.9, 'the terminal term stays', 0.0003);
+  // 2026-12-14 (C-2026-12-14-2, decision 1): the reheat term counts only the 3 of 10 terminal units that show a reheat point: 842.9 therms x 3 / 10 = 252.87
+  near(est('terminalStandard', 10, some).likely.therms, 252.87, 'the terminal reheat term counts the boxes with a reheat point (3 of 10)', 0.0003);
   const unknown = mkB();
   unknown.reheatEquipment = null;
-  near(est('ahu_sat_reset', 2, unknown).likely.therms, 1680, 'no terminal unit listed in the Matrix: unknown, the term stays', 0.0002);
-  ok('C-2026-12-09-3: no reheat term (SAT reset) and no terminal upgrade for dual-duct units with no reheat coil; with reheat equipment or no listed units the term stays');
+  // 2026-12-14 (C-2026-12-14-2, decision 1): no terminal unit listed in the Matrix = no reheat: the term is left out (before: unknown, the term stayed)
+  assert.strictEqual(est('ahu_sat_reset', 2, unknown).likely.therms, 0, 'no terminal unit listed in the Matrix: the reheat term is left out');
+  ok('C-2026-12-09-3 and C-2026-12-14-2: no reheat term (SAT reset) and no terminal upgrade for dual-duct units with no reheat coil or no listed unit; with some reheat equipment the reheat term counts the units that show it');
 }
 // 4. a data value replaces its default: the stored setpoint, the fan speed reading
 {
