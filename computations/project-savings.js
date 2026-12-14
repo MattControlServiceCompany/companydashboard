@@ -113,7 +113,7 @@ function psBuildingSlices(b) {
   ((b.overlap && b.overlap.likely) || []).forEach(function (o) {
     var fuel = msUseFuel(o.use);
     var partsSaved = o.parts.reduce(function (s, p) { return s + p.saved; }, 0);
-    if (!(partsSaved > 0)) return;
+    if (partsSaved === 0) return; // a net negative end use (setpoints that cost heating) keeps the hours of its parts too, so it lands in the months of that use (v453)
     o.parts.forEach(function (p) {
       slices.push({ use: o.use, fuel: fuel, qty: (o.saved * p.saved) / partsSaved, hours: p.hours || null, what: p.hoursWhat || null });
     });

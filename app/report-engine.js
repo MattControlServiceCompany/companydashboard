@@ -24842,7 +24842,7 @@ function _rptA36RecommendedTimelineHTML(d) {
     if (withSavings) cells.push(_fmtUSD(st.savings));
     return _rptA36Row(cells, { right: right, boldFirst: true });
   });
-  var totalCells = ['Total', '', rptCount(data.total.libraries), '', _fmtUSD(data.total.price)];
+  var totalCells = ['Total', '', '', '', _fmtUSD(data.total.price)]; // no Libraries total: a library is in several steps, so the rows do not add up (v453)
   if (withSavings) totalCells.push(_fmtUSD(data.total.savings));
   rows.push(_rptA36Row(totalCells, { right: right, bold: true }));
   widths = withSavings ? [8, 26, 10, 31, 12.5, 12.5] : [10, 32, 12, 28, 18];

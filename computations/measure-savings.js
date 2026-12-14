@@ -972,15 +972,18 @@ function msZoneConditioning(B, which) {
     var coolBase = B.base.cool || 0;
     var heatSaved = heatBase * frac * (1 - heatRatio);
     var coolSaved = coolBase * frac * (1 - coolRatio);
-    // the month shape of each end use: the change of the degree-hours of the month (signed so the weights add to a positive total)
+    // The month shape of each end use: the hours the HVAC load of the month uses (msOutdoorAirMonthly: occupied-window hours below the heating balance point and above the cooling
+    // target), the same weights as the other weather measures, so the saving never lands in a month with no HVAC use of that end use (v453). Where the building has no monthly
+    // weather hours the shape is the change of the degree-hours of the month (signed so the weights add to a positive total).
     var shape = function (c, p, total) {
       var dir = total >= 0 ? 1 : -1;
       var w = c.map(function (v, m) { return dir * (v - p[m]); });
       return _msSum12(w) > 0 ? { hours: w, what: 'change of the degree-hours of the month, current against proposed setpoints and schedule' } : null;
     };
+    var hvacMonths = msOutdoorAirMonthly(B, hu);
     var monthly = {};
-    var hs = shape(cur.heat, prop.heat, heatSaved);
-    var cs = shape(cur.cool, prop.cool, coolSaved);
+    var hs = hvacMonths[hu] || shape(cur.heat, prop.heat, heatSaved);
+    var cs = hvacMonths.cool || shape(cur.cool, prop.cool, coolSaved);
     if (hs) monthly[hu] = hs;
     if (cs) monthly.cool = cs;
     var winText = function (w) { return w.stop - w.start >= 24 ? 'around the clock' : _msHourRangeText(w.start, w.stop); };
