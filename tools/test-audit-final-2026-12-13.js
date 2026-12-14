@@ -87,7 +87,7 @@ ok(ctx.rows[0].issueShort === 'a', 'item 11: the findings model list is not reor
 ok(run('_a36DetSummaryIssue(rows[4])') === 'No occupancy control on interior lighting' && ctx.rows[4].effect === 'Lighting occupancy control', 'item 12: the No. 14 row prints the interior lighting text and type');
 
 // Source rules.
-ok(/function _a36RecommendedCoverText\(d\) \{\s*return '';/.test(src), 'item 2: the Service Proposal sentence is not printed in the Audit Report');
+ok(!/_a36RecommendedCoverText|proposalMention|The Service Proposal that follows this audit/.test(src), 'item 2: the Service Proposal sentence and its option are gone from the Audit Report');
 ok(/that some or all units of one equipment type do not have\.',/.test(src) && !/The zone setpoints of one ' \+ _nounOne/.test(src), 'item 4: the definition ends "of one equipment type do not have." with no per-library sentence');
 ok(/standard recommended zone setpoints are/.test(src), 'item 6: "standard recommended zone setpoints"');
 ok(/show what the controls save and to find excessive energy usage\. '/.test(src), 'item 7: power meter sentence ends "and to find excessive energy usage."');

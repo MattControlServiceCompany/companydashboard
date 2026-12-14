@@ -134,7 +134,7 @@ const ok = (c, m) => {
     });
     const engineSrc = require('fs').readFileSync(path.join(ROOT, 'app', 'report-engine.js'), 'utf8');
     ok(!/CSV needed/.test(engineSrc), 'item 1: no "CSV needed" text anywhere in the report code (a client document never prints it)');
-    ok(/'Opportunities in '/.test(engineSrc) && /'Included in '/.test(engineSrc), 'item 8: each itemized list title names its option ("Opportunities in <option>", "Included in <option>")');
+    ok(!/'Opportunities in '/.test(engineSrc) && !/'Included in '/.test(engineSrc), 'item 8: the itemized option lists are gone (Service Proposal by opportunity type, 2026-12-13): option names are the column heads of the by-type tables');
     ok(r2.two && r2.two.qty === 2 && r2.one && r2.one.qty === 1, 'item 2: the override release quantity is the number of held places (2 places: qty ' + (r2.two && r2.two.qty) + ', 1 place: qty ' + (r2.one && r2.one.qty) + ')');
     ok(r2.two && r2.two.hrs === 1 && /2 manual overrides/.test(r2.two.equipment || ''), 'item 2: the line says "2 manual overrides" at one hour each (' + JSON.stringify(r2.two) + ')');
     ok(typeof r2.onUnits === 'number' && r2.onUnits > 0, 'item 3: BAS points on the counted units (' + r2.onUnits + ', the Equipment Matrix rule, emUnitPointCount) are what the report reads; the Point Inventory total (' + r2.all + ') is the same rule over all rows');

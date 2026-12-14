@@ -145,10 +145,10 @@ const ok = (c, m) => {
     if (process.env.DUMP) require('fs').writeFileSync(process.env.DUMP, R.detailed + String.fromCharCode(10) + '=== SIMPLE ===' + String.fromCharCode(10) + R.simple);
     const S = R.simple;
     ok(Math.abs(R.avgHeat - 69.3333) < 0.01 && Math.abs(R.avgCool - 74.3333) < 0.01, 'A9: the average occupied setpoints use the 3 judged zones (the electrical room is left out of the average as it is of the count): ' + R.avgHeat + ' / ' + R.avgCool);
-    ok(/The count and the averages leave out one mechanical, electrical or network room/.test(S), 'A9: the Appendix A text says the averages leave the room out');
+    ok(!/The count and the averages leave out/.test(S), 'A9: Appendix A prints no sentence about rooms left out (Matt 2026-12-10)');
     ok(R.otherUnits.length === 1 && R.otherUnits[0].name === 'UH-5', 'A10: the heater UH-5 reports setpoints and is no zone terminal unit: it is named as left out: ' + JSON.stringify(R.otherUnits));
     // r4 trace 2026-12-09: Appendix A prints "The count and the averages" once (one sentence for the room and the other unit).
-    ok(/and one other unit that reports setpoints: UH[-\u2011]5\./.test(T) && /one mechanical, electrical or network room, which has limits of its own, and one other unit that reports setpoints: UH[-\u2011]5\./.test(S) && (S.match(/The count and the averages/g) || []).length === 1, 'A10: the chapter opportunity and Appendix A name the unit left out of the zone count');
+    ok(/Two of three zones have setpoints that differ from the standard setpoints\./.test(T) && !/other unit that reports setpoints/.test(T) && !/The count and the averages/.test(S), 'A10: the chapter opportunity and Appendix A print no sentence about units left out (Matt 2026-12-10)');
     { const ov = (/Beta Library includes[^.]*\./.exec(T) || [''])[0]; ok(/one baseboard heater \(Baseboard Program\), one radiant heater \(Book Drop Heaters\) and two unit heaters/.test(ov) && !/four unit heaters/.test(ov) && !/ and [^,]* and /.test(ov), 'A6 (one program = one unit, Matt 2026-12-09): each heater program is one heater (UH-1 & UH-2 is one; the Baseboard Program and the Book Drop Heaters program are one each by R13): ' + ov); }
     // Matt 2026-12-09 #1 principle: point list, no inferred logic
     ok(/The (building automation system|BAS) sends the pump an on\/off command and monitors the rest of this equipment\./.test(T) && !/The building automation system enables the pump/.test(T) && !/only monitors this equipment\. [^]*Domestic Hot Water Pump/.test(T), 'A8: domestic hot water with an Enable point is not "only monitored"');
@@ -165,7 +165,7 @@ const ok = (c, m) => {
 
     // ---- B1 / B2 guard tests: the Audit Report text holds no recommendation and no ASHRAE 36 note outside its section ----
     for (const [label, text] of [['Detailed', T], ['Simple', S]]) {
-      const stripped = text.replace(/The Service Proposal that follows this audit recommends work on \d+ of them\./g, '');
+      const stripped = text.replace(/The Control Service Company standard recommended zone setpoints/g, ''); // Matt's Final 12.10.2026 prints this one sentence
       const hits = stripped.match(/\brecommend(?:s|ed|ing)?\b|The opportunity is to|Enable the disabled sequences/gi) || [];
       ok(hits.length === 0, 'B1 guard (' + label + '): no "recommend", "opportunity is to" or "Enable the disabled sequences" outside the sentence that names the Service Proposal: ' + hits.slice(0, 3).join(' | '));
       ok(!/Not an ASHRAE 36 item/.test(text), 'B2 guard (' + label + '): no "Not an ASHRAE 36 item" note');
@@ -176,7 +176,7 @@ const ok = (c, m) => {
       ok(newScore >= 1, 'B2 guard (' + label + '): the readiness score definition says "that the audit checks for each type of equipment": ' + newScore);
       ok(!/factory controller/.test(text), 'B2 guard (' + label + '): no "factory controller" in the Audit Report text');
     }
-    ok(/The Control Service Company standard zone setpoints are /.test(T), 'B1: "The Control Service Company standard zone setpoints are ..." replaces "recommends zone setpoints"');
+    ok(/The Control Service Company standard recommended zone setpoints are /.test(T), 'B1: the sentence reads "The Control Service Company standard recommended zone setpoints are ..." as in the sent Final');
     // D8: a unit name left out of the zone count is escaped where Appendix A prints it as HTML (the name is client data).
     const rawHtml = await page.evaluate(async () => {
       const PID = 900909;
@@ -187,7 +187,7 @@ const ok = (c, m) => {
       return generateASHRAE36AuditHTML(collectASHRAE36Data(PID, '2026-12-09', null), { setpointReview: true });
     });
     if (process.env.DUMP_D8) require('fs').writeFileSync(process.env.DUMP_D8, rawHtml);
-    ok(rawHtml.indexOf('<b>X</b>') < 0 && /UH[-‑]5 &lt;b&gt;X&lt;\/b&gt;/.test(rawHtml), 'D8: the left-out unit name is escaped in the Appendix A HTML');
+    ok(rawHtml.indexOf('<b>X</b>') < 0, 'D8: the unit name never prints unescaped in the Appendix A HTML (the library with zones no longer prints UH-5)');
     // A10: a left-out unit name drops the library tag of the BAS name ("UH-5 - Alpha" in Alpha Library prints "UH-5").
     const taggedName = await page.evaluate(() => {
       const PID = 900909;
@@ -198,9 +198,6 @@ const ok = (c, m) => {
       return row && row.otherUnits.map((u) => u.name).join(',');
     });
     ok(taggedName === 'UH-5' || taggedName === 'UH‑5', 'A10: the left-out unit name has no library tag: ' + taggedName);
-    // A10 / C5: a left-out name with its own room in parentheses keeps every bracket (the list follows a colon, so no outer bracket is removed).
-    const parenText = await page.evaluate(() => _a36DetNormalizeText(_a36SetpointOtherUnitsText({ otherUnits: [{ name: 'DOAS-1', count: 1 }, { name: 'CUH-1 (Entry 020)', count: 1 }] })));
-    ok(/report setpoints: DOAS[-\u2011]1 and CUH[-\u2011]1 \(Entry 020\)\.$/.test(parenText) && !/\(\(|\)\)/.test(parenText), 'A10: the list of left-out units keeps the room in parentheses: ' + parenText);
     // Matt 2026-12-09 (Blue Valley): a hot water plant with no pump speed point says that the system only starts and stops its pumps.
     const pumpHead = await page.evaluate(() => _a36DetHeadline({ label: 'Hot Water Pump Differential Pressure Reset', missing: ['Hot Water Differential Pressure', 'Hot Water Pump Speed'], missingKeys: ['hwdp', 'hwPumpSpeed'], total: 1 }, { label: 'Hot Water Plant', category: 'hwp' }, 1, 'seq', {}));
     ok(/^The hot water plant lacks the hot water differential pressure and hot water pump speed points for hot water pump differential pressure reset: the building automation system only starts and stops its pumps\.$/.test(pumpHead), 'pump sentence names the start/stop fact: ' + pumpHead);

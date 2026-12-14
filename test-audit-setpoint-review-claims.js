@@ -58,12 +58,12 @@ assert(!/Not Scheduled|no setpoint programmed/i.test(seen), 'no absent-data clai
 assert(/Has Data/.test(seen) && /The zone matches the standard defaults/.test(seen) && !/All 2 zones/.test(seen), 'data building listed, zone count excludes no-data zone (one zone: "The zone matches")');
 // The left-out note names the building (Matt, 2026-11-11: say which buildings are left out and why); it is never a table row.
 assert(!/<td[^>]*>(?:(?!<\/td>)[\s\S])*No Data/.test(seen), 'no-data building not listed as a row');
-assert(/No Data has zone terminal equipment, but the building automation data has no zone setpoints/.test(seen.replace(/<[^>]+>/g, '')), 'the left-out note names the no-data building and the reason');
+assert(!/No Data/.test(seen.replace(/<[^>]+>/g, '')), 'the report prints no note about a building left out and no row for it (Matt 2026-12-10: the report never tells the reader that units were left out)');
 // A library with no zone judged is never "All 0 zones match the standard defaults" (Matt 2026-12-07 defect): it says no zone was judged and names the rooms left out.
 const plain = seen.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ');
 assert(/Plant Only/.test(plain), 'the library with only a mechanical room is listed');
 assert(!/All 0 zones? match/.test(plain), 'no "All 0 zones match" sentence');
-assert(/No zones were judged against the standard defaults/.test(plain), 'a no-zone-judged row says so');
-assert(/The count and the averages leave out one mechanical, electrical or network room, which has limits of its own\./.test(plain), 'the rooms left out are named');
+assert(/Plant Only[\s\S]*Current setpoints/.test(plain), 'a no-zone-judged row prints its current setpoints');
+assert(!/The count and the averages leave out/.test(plain), 'no sentence names the rooms left out (Matt 2026-12-10)');
 assert(/1 with no zones judged against the standard defaults/.test(plain), 'the total names the library with no zone judged');
 console.log('OK');

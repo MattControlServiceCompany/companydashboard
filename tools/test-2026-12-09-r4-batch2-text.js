@@ -65,7 +65,6 @@ const ok = (c, m) => {
       out.lightDim = lp([light('L1', { 'Dimmer Output': '50', Schedule: 'On', 'Load 1 CMD': '1' })]);
 
       // 2. left out
-      out.left = _a36SetpointLeftOutText([{ name: 'VAV-9', offline: true }]);
 
       // 3. plant timers
       seqTab = { 'Unit 1': [row('plant_run_timers', { timerSettings: 'chiller 1 start delay 8 minutes' })] };
@@ -82,12 +81,6 @@ const ok = (c, m) => {
       seqTab = { 'Unit 1': [row('fan_continuous_occupied')] };
       out.fanAhu = mk('ahu', 'Variable Air Volume Air Handling Unit', [AH()], AHK);
       out.fanFcu = mk('fcu', 'Fan Coil Unit', [names(['Supply Fan Enabled', 'Supply Air Temperature'])], ['sfEnable', 'sat']);
-
-      // 5. other units and rooms in one sentence
-      out.otherOnly = _a36SetpointRoomsOutText({ otherUnits: [{ name: 'Monitor-1', count: 1 }] });
-      out.roomsOnly = _a36SetpointRoomsOutText({ roomsNotJudged: 2 });
-      out.both = _a36SetpointRoomsOutText({ roomsNotJudged: 1, otherUnits: [{ name: 'Monitor-1', count: 1 }, { name: 'Monitor-2', count: 1 }] });
-      out.none = _a36SetpointRoomsOutText({});
 
       // 7. econ loop
       seqTab = { 'Unit 1': [row('econ_loop')] };
@@ -111,7 +104,6 @@ const ok = (c, m) => {
     ok(/commands the lights through a load command/.test(r.lightLevel) && /a load level on the building automation system/.test(r.lightLevel) && !/dimming/.test(r.lightLevel), '1. "Load 1 Level" is a load level, no "dimming": ' + r.lightLevel);
     ok(!/load level point/.test(r.lightDim), '1. a dimmer output is no load level point: ' + r.lightDim);
     // 2
-    ok(r.left === ', leaving out one unit, VAV-9, which reported no setpoint readings' && !/offline/.test(r.left), '2. no "(offline)": ' + r.left);
     // 3
     ok(/The plant has start delay, stop delay and minimum on and off time settings\. The settings that are not zero are chiller 1 start delay 8 minutes\./.test(r.timers), '3. the stored settings print: ' + r.timers);
     ok(/minimum on and off time settings\./.test(r.timersNone) && !/not zero/.test(r.timersNone), '3. no stored text, the plain sentence: ' + r.timersNone);
@@ -122,9 +114,6 @@ const ok = (c, m) => {
     ok(/The fan runs continuously in automatic mode\./.test(r.fanAhu) && !/When occupied/.test(r.fanAhu), '4. air handler: the screen wording: ' + r.fanAhu);
     ok(/When occupied, the fan runs continuously\./.test(r.fanFcu) && !/automatic mode/.test(r.fanFcu), '4. fan coil unit: the screen wording: ' + r.fanFcu);
     // 5
-    ok((r.both.match(/The count and the averages/g) || []).length === 1 && /leave out one mechanical, electrical or network room, which has limits of its own, and two other units that report setpoints: Monitor-1 and Monitor-2\./.test(r.both), '5. rooms and other units in one sentence: ' + r.both);
-    ok(/^ The count and the averages cover the zone terminal units and leave out one other unit that reports setpoints: Monitor-1\.$/.test(r.otherOnly), '5. other units only: ' + r.otherOnly);
-    ok(/leave out two mechanical, electrical or network rooms, which have limits of their own\.$/.test(r.roomsOnly) && r.none === '', '5. rooms only, and nothing when neither: ' + r.roomsOnly + ' | ' + r.none);
     // 7
     ok(/The economizer section of the program has a PID control block\./.test(r.econ) && !/positions/.test(r.econ), '7. a PID control block, no claim about the dampers: ' + r.econ);
     // 6

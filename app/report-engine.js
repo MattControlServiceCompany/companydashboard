@@ -16982,7 +16982,6 @@ var ASHRAE36_SECTIONS = {
     { key: 'cover', label: 'Cover Page', group: 'Report', defaultOn: true },
     { key: 'executive', label: 'Executive Summary', group: 'Report', defaultOn: true },
     // Matt 2026-12-07 (M-13): the one sentence that names the Service Proposal that follows the audit (Executive Summary). Default on; off removes the sentence only.
-    { key: 'proposalMention', label: 'Name the Service Proposal that follows this audit', group: 'Report', defaultOn: true, indent: true },
     { key: 'costEstimate', label: 'ASHRAE 36 Sequences', group: 'Report', defaultOn: true },
     // 2026-07-30 (Matt's decision): Per-Building Detail, Setpoint Programming Review, and Point
     // Inventory Completeness flipped to opt-in (default OFF) -- Matt unchecks these three for
@@ -18979,22 +18978,6 @@ function _a36OpportunityTypesCount(n, titleCase) {
   return rptCount(n) + ' ' + (titleCase ? 'Opportunity Type' : 'opportunity type') + (n === 1 ? '' : 's');
 }
 
-// " The Service Proposal that follows this audit recommends work on 62 of them." The Recommended option of the Service Proposal covers the opportunities that have a cost line in it (_rptA36OppCounts: the
-// same lines as the Service Proposal; the optional room carbon dioxide scope is not in the Recommended total). '' when the proposal has no priced
-// scope, or when there is only one opportunity.
-function _a36RecommendedCoverText(d) {
-  return ''; // Matt 2026-12-10: "just get rid of this line" (the Service Proposal count sentence)
-  var c;
-  try {
-    c = _rptA36OppCounts(d);
-  } catch (e) {
-    return '';
-  }
-  if (!c || c.total < 2 || !(c.fullScope > 0)) return '';
-  if (d._a36NameProposal === false) return ''; // the Audit Report option 'proposalMention' is off (Matt 2026-12-07)
-  // Matt 2026-11-25 6e4b6e04: name the Service Proposal that follows the audit (the audit itself has no option).
-  return ' The Service Proposal that follows this audit recommends work on ' + rptCount(c.recommended) + ' of the ' + rptCount(c.total) + '.';
-}
 
 // The equipment units that at least one opportunity names (a unit with two opportunities counts once; an opportunity of the whole building names no
 // unit): { 'library|unit name': { cat: equipment category ('' when the opportunity has none), units: 1, one program = one unit } }. The one rule
@@ -19227,7 +19210,7 @@ function _a36ExecScopeSentence(d) {
   var info = _a36AuditFindingInfo(d);
   return (
     'The audit covered ' + rptCountWord(_a36AuditUnitsTotal(d.portfolio)) + ' piece' + (_a36AuditUnitsTotal(d.portfolio) !== 1 ? 's' : '') + ' of equipment' + (types.length ? ': ' + _a36DetJoin(types) : '') + '. ' +
-    (info ? (info.total ? 'The audit recorded ' + _a36FindingsOnUnits(info) + ' at ' + rptCountWord(info.libs) + (d.portfolio.totalBuildings > 1 ? ' of the ' + rptCountWord(d.portfolio.totalBuildings) + ' ' + _a36BuildingNouns(d).many : ' ' + _a36BuildingNouns(d).one) + '.' + _a36RecommendedCoverText(d) + ' ' : 'The audit recorded no opportunities. ') : '') +
+    (info ? (info.total ? 'The audit recorded ' + _a36FindingsOnUnits(info) + ' at ' + rptCountWord(info.libs) + (d.portfolio.totalBuildings > 1 ? ' of the ' + rptCountWord(d.portfolio.totalBuildings) + ' ' + _a36BuildingNouns(d).many : ' ' + _a36BuildingNouns(d).one) + '. ' : 'The audit recorded no opportunities. ') : '') +
     (_a36ExecLightingSentence(d, true) ? _a36ExecLightingSentence(d, true) + ' ' : '')
   );
 }
@@ -19437,7 +19420,7 @@ function rptPageASHRAE36Cover(n, d, perBuildingIncluded, detailed) {
     (p.totalLighting ? ' and <strong>' + rptCount(p.totalLighting) + ' lighting control ' + (p.totalLighting === 1 ? 'unit' : 'units') + '</strong>' : '') +
     (pts ? ' with <strong>' + rptCount(pts) + ' BAS points</strong>' : '') + ', the audit of <strong>' + _escHtml(d.project.name) + '</strong> recorded <strong>' +
     (info ? _a36OpportunityTypesCount(info.types) : 'no opportunities') + '</strong>' +
-    (info && info.total ? ' on <strong>' + rptCount(info.units) + ' unit' + (info.units === 1 ? '' : 's') + '</strong>: the sensors, control points and control sequences that the systems do not have, the zone setpoints that differ from the standard setpoints, the schedules that run units around the clock or hold no occupied period and the sequences of the control programs that are disabled. The sections that follow describe each ' + nouns.one + ', how its system controls the equipment today and each opportunity.' + _a36RecommendedCoverText(d) : '.');
+    (info && info.total ? ' on <strong>' + rptCount(info.units) + ' unit' + (info.units === 1 ? '' : 's') + '</strong>: the sensors, control points and control sequences that the systems do not have, the zone setpoints that differ from the standard setpoints, the schedules that run units around the clock or hold no occupied period and the sequences of the control programs that are disabled. The sections that follow describe each ' + nouns.one + ', how its system controls the equipment today and each opportunity.' : '.');
   var statCard = function (value, label) {
     return (
       '<td class="rpt-a36-stat-card" style="width:25%;text-align:center;vertical-align:top;padding:0 6px;border:none">' +
@@ -19734,7 +19717,7 @@ function rptPageASHRAE36Executive(n, d, detailedTitles, view) {
       else {
         // Matt 2026-11-18: one direction only (units WITH findings), and a library with none says what that means.
         var _cleanLibs = d.buildings.map(_a36DisplayName).filter(function (nm) { return !_fInfo.byLib[nm]; });
-        var _r1 = 'The audit recorded ' + _a36FindingsOnUnits(_fInfo) + '.' + _a36RecommendedCoverText(d);
+        var _r1 = 'The audit recorded ' + _a36FindingsOnUnits(_fInfo) + '.';
         if (p.totalBuildings > 1)
           _r1 += _cleanLibs.length
             ? ' ' + _a36DetUpperFirst(rptCountWord(_fInfo.libs)) + ' of the ' + rptCountWord(p.totalBuildings) + ' ' + _nounMany + (_fInfo.libs === 1 ? ' has' : ' have') + ' at least one opportunity. ' +
@@ -21330,35 +21313,6 @@ function _a36SetpointKindsText(row) {
   var zonesOf = function (n) { return n === 0 ? 'no zones' : _a36DetCountWord(n) + (n === 1 ? ' zone' : ' zones'); }; // words for one to nine (Matt 2026-12-09)
   return 'Occupied setpoints differ on ' + zonesOf(row.deviatorOccCount) + '; unoccupied setpoints differ on ' + zonesOf(row.deviatorUnoccCount) + '.';
 }
-// The rooms a library's setpoint count does not judge: a mechanical, electrical or network room has limits of its own, so the recommended comfort setpoints
-// do not apply to it (emSetpointsDifferFromStandard). "N of M zones" counts only the zones judged; the sentence says so. '' when none.
-function _a36SetpointRoomsOutText(row) {
-  var n = row && row.roomsNotJudged;
-  var otherPart = _a36SetpointOtherUnitsPart(row);
-  if (!n) return otherPart ? ' The count and the averages cover the zone terminal units and leave out ' + otherPart + '.' : '';
-  // One sentence when the library has both: "The count and the averages" is printed once (r4 trace 2026-12-09).
-  return ' The count and the averages leave out ' + (n === 1 ? 'one mechanical, electrical or network room, which has limits of its own' : _a36DetCountWord(n) + ' mechanical, electrical or network rooms, which have limits of their own') + (otherPart ? ', and ' + otherPart : '') + '.';
-}
-// The units a library's zone count leaves out because they are no zone terminal units but report setpoints of their own (single-zone air handlers, heaters,
-// baseboard programs): named where the count is printed, so "All 10 zones" next to a library with more units that hold setpoints is explained (2026-12-09, A10).
-// row.otherUnits = [{ name, count }] from _a36SetpointBuildingRows. '' when none.
-function _a36SetpointOtherUnitsPart(row) {
-  var other = row && row.otherUnits;
-  if (!other || !other.length) return '';
-  var total = other.reduce(function (sum, u) { return sum + u.count; }, 0);
-  return (total === 1 ? 'one other unit' : _a36DetCountWord(total) + ' other units') + ' that ' + (total === 1 ? 'reports' : 'report') + ' setpoints: ' + _a36DetJoin(other.map(function (u) { return u.name; }));
-}
-function _a36SetpointOtherUnitsText(row) {
-  var part = _a36SetpointOtherUnitsPart(row);
-  return part ? ' The count and the averages cover the zone terminal units and leave out ' + part + '.' : '';
-}
-// The zone units a library's setpoint count leaves out (no setpoint reading in the export; offline when emIsUnitOffline says so), named once where the
-// count is printed, so "24 zones" next to "25 zone terminal units" is explained (Matt 2026-12-07, M-03). '' when none.
-function _a36SetpointLeftOutText(left) {
-  if (!left || !left.length) return '';
-  var names = _a36DetJoin(left.map(function (z) { return _a36DetEquipName(z.name); }));
-  return ', leaving out ' + (left.length === 1 ? 'one unit, ' : rptCount(left.length) + ' units, ') + names + ', which reported no setpoint readings';
-}
 // The reason a building has its own unoccupied standard (Matt 2026-12-07, M-05): the company standard sets the unoccupied setpoints by the heating source of
 // each zone (EM_SP_DEFAULTS.unocc, _emDeriveHeatingType); the building value is the average over its zones. Groups the zones by heating source and standard value.
 function _a36UnoccBasisOf(zones) {
@@ -21635,7 +21589,7 @@ function _a36SetpointBuildingRows(d) {
       recUnoccCoolVals = [];
 
     // The averages use the same zones as the count (2026-12-09, A9): a room left out of the count (a mechanical, electrical or network room, z.judged === false)
-    // is left out of the average, and _a36SetpointRoomsOutText says so. A library with no judged zone averages every zone.
+    // is left out of the average. A library with no judged zone averages every zone.
     var _avgAllZones = !zones.some(function (zz) { return zz.judged !== false; });
     zones.forEach(function (z) {
       if (z.displayStatus === 'NEEDS_REVIEW') deviatorCount++;
@@ -23697,7 +23651,10 @@ function _rptA36TypeWorkModel(d) {
   var sd = _rptA36ProposalSummaryData(d);
   if (sd && sd.perTier) {
     var est = typeof _pricingGetEstimate === 'function' ? _pricingGetEstimate(d.project.id) : null;
-    var opps = _a36OpportunityList(d);
+    // Matt 2026-11-18: "in the service proposal take out anything that has to do with changing set points or schedules".
+    var opps = _a36OpportunityList(d).filter(function (f) {
+      return f.kind !== 'setpoint' && f.kind !== 'schedule';
+    });
     var byNumber = {};
     var order = [];
     opps.forEach(function (f) {
@@ -32249,7 +32206,6 @@ function generateASHRAE36AuditHTML(data, selectedSections) {
   // table. It is printed only when selected.
   // One findings model per report (the cover, the Executive Summary, the per-building pages and the chapters read it).
   data._a36AuditCtx = _a36DetContext(data);
-  data._a36NameProposal = s.proposalMention !== false; // the sentence that names the Service Proposal (_a36RecommendedCoverText)
   var detCtx = detailed ? data._a36AuditCtx : null;
   if (detCtx) detCtx.setpointAppendix = hasSetpointAppendix;
   data._a36Detailed = detailed; // the A36 building cards print their intro line only in Simple

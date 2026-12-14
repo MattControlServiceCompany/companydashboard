@@ -23,7 +23,7 @@ const ok = (c, m) => {
   try {
     // ---- source rules ----
     ok(!/ have no carbon dioxide sensor\.'/.test(RE) && !/' has' : ' have'\) \+ ' no carbon dioxide \(CO2\) sensor/.test(RE), 'FIX 3: the old "have no carbon dioxide sensor" claim is gone from the source');
-    ok((EM.match(/function emSetpointsDifferFromStandard/g) || []).length === 1 && (RE.match(/emSetpointsDifferFromStandard\(/g) || []).length === 1, 'FIX 2: one owner function of the setpoint comparison, one caller in the report');
+    ok((EM.match(/function emSetpointsDifferFromStandard/g) || []).length === 1 && (RE.match(/emSetpointsDifferFromStandard\(/g) || []).length === 2, 'FIX 2: one owner function of the setpoint comparison, two callers in the report (zones and single-zone units)');
     ok(!/var devOcc = _devKeys|var devUnocc = _devKeys|hasUnackDeviation/.test(RE), 'FIX 2: the report no longer takes the occupied or unoccupied count from the ASHRAE 36 deviation keys');
     ok(!/EM_SP_STANDARD_OCC|occHeat: 70, occCool: 74/.test(RE), 'FIX 2: the report holds no second copy of the standard values (EM_SP_DEFAULTS is the one table)');
 
@@ -98,12 +98,12 @@ const ok = (c, m) => {
     ok(r2.occFlags.join(',') === 'VAV-101=false,VAV-102=true,VAV-103=true,Electrical Room VAV-104=false', 'FIX 2: against 70/74, VAV-102 (70/75) and VAV-103 (68/74) differ; VAV-101 does not; the electrical room is not counted: ' + r2.occFlags.join(','));
     ok(r2.unoccFlags.join(',') === 'VAV-101=false/true,VAV-102=false/true,VAV-103=true/true,Electrical Room VAV-104=false/false', 'FIX 2b: against the recommended unoccupied pair ' + r2.rec.unoccHeat + '/' + r2.rec.unoccCool + ' (not 60/90), only VAV-103 (60/90) differs; the room is not judged: ' + r2.unoccFlags.join(','));
     ok(r2.unocc === 1 && r2.total === 3 && r2.roomsOut === 1 && r2.anyN === 2, 'FIX 2b: "N of M" = zones where occupied or unoccupied differs, M = zones judged: ' + r2.anyN + ' of ' + r2.total + ', rooms left out ' + r2.roomsOut + ', unoccupied ' + r2.unocc);
-    ok(/The count and the averages leave out one mechanical, electrical or network room, which has limits of its own\./.test(r2.text) && /leave out one mechanical/.test(r2.simple), 'FIX 2b: the sentence says the room is left out (chapter text and Appendix A)');
+    ok(!/leave out one mechanical/.test(r2.text) && !/leave out one mechanical/.test(r2.simple), 'FIX 2b: the report prints no sentence about rooms left out (Matt 2026-12-10)');
     ok(r2.occ === 2 && r2.total === 3, 'FIX 2: Appendix A counts 2 of 3 judged zones with different occupied setpoints (the ASHRAE 36 band would have counted 1 comfort zone and the room): ' + r2.occ + ' of ' + r2.total);
     ok(r2.devCount >= r2.occ && r2.devCount >= r2.unocc, 'FIX 2: "N of M differ" is never less than the occupied or the unoccupied count (' + r2.devCount + ')');
     ok(/Occupied setpoints differ on two zones; unoccupied setpoints differ on one zone\./.test(r2.kinds), 'FIX 2: the sentence prints the counts: ' + r2.kinds);
     ok(/Occupied setpoints differ on two zones/.test(r2.text), 'FIX 2: the chapter text prints "Occupied setpoints differ on two zones"');
-    ok(/Occupied setpoints differ on two zones/.test(r2.simple), 'FIX 2: the Simple report prints the same count');
+    ok(/2 of 3 zones differ from the standard setpoints/.test(r2.simple), 'FIX 2: the Simple report Status cell prints the same count');
 
     // ---- FIX 1 in the report: the count is of heaters ----
     ok(r2.heater.join('|') === 'UH-1 & UH-2:1:enable|Perimeter Heat A:1:|UH-5:1:', 'FIX 1: only the row with no enable or status point is missing the enable point: ' + r2.heater.join('|'));

@@ -92,7 +92,7 @@ const ok = (c, m) => {
         );
         return {
           types: model.types.map((t) => ({ n: t.n, name: t.name, rows: t.rows.length, libs: t.libs.length })),
-          auditNumbers: Array.from(new Set(oppList.map((o) => o.n))).sort((a, b) => a - b),
+          auditNumbers: Array.from(new Set(oppList.filter((o) => o.kind !== 'setpoint' && o.kind !== 'schedule').map((o) => o.n))).sort((a, b) => a - b),
           sums,
           lineCounts,
           lineHits,
@@ -121,7 +121,7 @@ const ok = (c, m) => {
         window._rptA36TierCostData = real.tcd;
       }
     });
-    ok(JSON.stringify(res.types.map((t) => t.n)) === JSON.stringify(res.auditNumbers), 'the types are the Audit numbers ' + res.auditNumbers.join(',') + ' in number order: ' + res.types.map((t) => t.n).join(','));
+    ok(JSON.stringify(res.types.map((t) => t.n)) === JSON.stringify(res.auditNumbers), 'the types are the Audit numbers ' + res.auditNumbers.join(',') + ' in number order, without setpoint and schedule types: ' + res.types.map((t) => t.n).join(','));
     ok(res.types[0].name === 'Hot Water Pump Differential Pressure Reset' && res.types[1].name === 'No building power meter', 'the type name is the Issue cell of the Audit: ' + res.types.slice(0, 2).map((t) => t.name).join(' / '));
     ok(res.nameOcc === 'Occupancy-Based Ventilation', 'issue texts that differ only by a bracket take the common name: ' + res.nameOcc);
         ok(res.nameOne === 'Economizer', 'one issue text is the name');
@@ -136,7 +136,7 @@ const ok = (c, m) => {
     ok(Object.keys(res.lineHits).length === 10 && Object.keys(res.lineHits).every((k) => res.lineHits[k] === 1), 'each of the 10 cost lines is in exactly one type block: ' + JSON.stringify(res.lineHits));
     ok(['recommended', 'compliance', 'full-scope'].every((k) => res.lineCounts[k].model === res.lineCounts[k].detail), 'the lines of each option in the blocks = the lines of the option: ' + JSON.stringify(res.lineCounts));
     ok(['recommended', 'compliance', 'full-scope'].every((k) => res.sums[k].model === res.sums[k].detail), 'the quantities of each option add up to the cost lines: ' + JSON.stringify(res.sums));
-    ok(res.types.find((t) => t.n === 4).rows === 0 && /No option includes priced work for No\. 4 Zone setpoints differ from standard\./.test(res.text), 'a type with no priced work has no block and is named under the overview');
+    ok(!res.types.find((t) => t.n === 4) && !/Zone setpoints|setpoints differ/.test(res.text), 'the setpoint type is not in the Service Proposal (Matt 2026-11-18: take out anything that has to do with changing set points or schedules)');
     ok(!/No\. 4  Zone/.test(res.text), 'no block for the unpriced type');
     ok(res.overview[1].join('|') === 'Devices|Not included|Devices', 'overview cells of the power meter type: ' + res.overview[1].join('|'));
     ok(res.overview[2].join('|') === 'Remove overrides|Not included|Remove overrides', 'overview cells of the override type: ' + res.overview[2].join('|'));

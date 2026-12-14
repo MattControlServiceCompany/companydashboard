@@ -68,9 +68,7 @@ check(/o\.foldedKeys/.test(PE), '6. a priced row of a folded sequence maps to th
 {
   const sb = { _a36AuditFindingInfo: () => ({}), _rptA36OppCounts: () => ({ total: 81, recommended: 41, fullScope: 50 }), rptCount: (n) => String(n) };
   vm.createContext(sb);
-  vm.runInContext(fnSrc('_a36RecommendedCoverText'), sb);
-  const t = sb._a36RecommendedCoverText({});
-  check(/The Service Proposal that follows this audit recommends work on 41 of them\./.test(t) && !/Recommended option/.test(t), '1. the cover refers to the Service Proposal, not to "the Recommended option": ' + t);
+  check(!/_a36RecommendedCoverText|The Service Proposal that follows this audit/.test(RE), '1. the cover has no Service Proposal count sentence (Matt 2026-12-10, Final 12.10.2026)');
   check(/'Equipment size: large enough to justify a meter'/.test(RE), '1. the library page says in words why the power meter is justified (no "recommended" wording, review fix B1)');
 }
 
