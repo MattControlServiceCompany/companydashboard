@@ -22521,6 +22521,10 @@ function _rptA36Row(cells, o) {
     }),
   );
 }
+// A total of a count column: a dash when nothing is counted (a row can say "Included" and still add no counted device or sequence).
+function _rptA36CountOrDash(n) {
+  return n > 0 ? rptCount(n) : _RPT_A36_DASH;
+}
 // A heading with its table. widths = the column widths in percent.
 function _rptA36TableBlock(title, widths, heads, rows) {
   return '<div style="' + _RPT_A36_WORK_HEAD + '">' + _escHtml(title) + '</div>' + _rptA36WorkTable(widths, heads, rows);
@@ -23486,7 +23490,9 @@ function _rptA36WorkTableToken(head, widths, headers, rowsHtml, groups) {
 }
 // The html of one part of a table token: its heading, the column headers and the rows of the part.
 function _rptA36WorkPartHTML(tok, rows, label, first) {
-  return tok.head(label, first) + _rptA36WorkTable(tok.widths, tok.headers, rows, tok.groups);
+  var html = tok.head(label, first) + _rptA36WorkTable(tok.widths, tok.headers, rows, tok.groups);
+  // tok.compact (the monthly tables): one less pixel above and below the text of a cell, so two 13-row tables share a page.
+  return tok.compact ? html.replace(/padding:2px 5px/g, 'padding:1px 5px') : html;
 }
 
 // The devices and the control sequences of a set of priced rows as two cells of the proposal tables: [devices, sequences] (the one counting rule of the proposal, _a36CountRows).
@@ -23602,7 +23608,7 @@ function _rptA36WorkByTypeTokens(d) {
   var totalCells = ['', 'Total'];
   _RPT_A36_TIER_KEYS.forEach(function (k) {
     var facts = _rptA36TierScopeFacts(d, k);
-    totalCells.push(rptCount(facts.devices), rptCount(facts.sequences));
+    totalCells.push(_rptA36CountOrDash(facts.devices), _rptA36CountOrDash(facts.sequences));
   });
   typeRows.push(_rptA36Row(totalCells, { right: COUNT_RIGHT, bold: true }));
   var optCells = ['', 'Optional room CO2 sensors'];
@@ -23637,7 +23643,7 @@ function _rptA36WorkByTypeTokens(d) {
   var libTotal = ['Total'];
   _RPT_A36_TIER_KEYS.forEach(function (k) {
     var facts = _rptA36TierScopeFacts(d, k);
-    libTotal.push(rptCount(facts.devices), rptCount(facts.sequences));
+    libTotal.push(_rptA36CountOrDash(facts.devices), _rptA36CountOrDash(facts.sequences));
   });
   libRows.push(_rptA36Row(libTotal, { right: [1, 2, 3, 4, 5, 6], bold: true }));
   tokens.push(_rptA36WorkTableToken(heading('Work by Library'), [31, 11.5, 11.5, 11.5, 11.5, 11.5, 11.5], ['Library'].concat(COUNT_HEADS, COUNT_HEADS, COUNT_HEADS), libRows, COUNT_GROUPS(false)));
@@ -24571,7 +24577,7 @@ function rptPageASHRAE36ProposalPricing(n, d, opts) {
   var fakeData = { project: { client: d.project.name }, period: { label: '', reportDate: d.rawDate } };
 
   // The Itemized pages are an opt-in sub-option (independent flag, only reach this function because the parent costEstimate section is on). The Cost Estimate
-  // page itself is one table (Matt 2026-12-14): the cost of each option by cost category, from the same summary chain as the Cost Summary of page 1.
+  // page is gone (Matt 2026-12-14).
   var o = opts || {};
   var wantItemized = o.itemized === true;
 
@@ -24600,34 +24606,9 @@ function rptPageASHRAE36ProposalPricing(n, d, opts) {
     { key: 'full-scope', label: 'Full Scope' },
   ];
 
-  var titleBlock = '<div style="' + _RPT_A36_HEAD_STYLE + '">Cost Estimate</div>';
-
-  // The cost of each option: the Devices and Programming parts and the total are the printed amounts of _rptA36FootOf (_rptFootTier: the total rounds up to $100, the two parts
-  // foot to it), the same amounts as the Itemized pages. The optional room CO2 sensors have their own row (their price is not in the option price).
-  var footOf = function (key) {
-    return tt && tt[key] ? _rptA36FootOf(tt[key]) : null;
-  };
-  var optionalCo2 = (summaryData && summaryData.optionalCo2) || {};
-  var costCells = function (pick) {
-    return tierCols.map(function (c) {
-      return pick(c.key, footOf(c.key), tt && tt[c.key]);
-    });
-  };
-  var costRows = [
-    _rptA36Row(['Devices'].concat(costCells(function (k, f, t) { return f && !(t && t.noCatalog) ? _fmtUSD(f.p1r) : _RPT_A36_DASH; })), { right: [1, 2, 3] }),
-    _rptA36Row(['Programming'].concat(costCells(function (k, f) { return f ? _fmtUSD(f.p2r) : _RPT_A36_DASH; })), { right: [1, 2, 3] }),
-    _rptA36Row(['Total'].concat(costCells(function (k, f) {
-      return f ? _fmtUSD(f.totalR) : k === 'recommended' && summaryData && summaryData.recommendedNone ? 'None now' : _RPT_A36_DASH;
-    })), { right: [1, 2, 3], bold: true }),
-  ];
-  if (tierCols.some(function (c) { return !!optionalCo2[c.key]; })) {
-    costRows.push(_rptA36Row(['Optional room CO2 sensors'].concat(costCells(function (k) { return optionalCo2[k] ? _fmtUSD(optionalCo2[k].price) : _RPT_A36_DASH; })), { right: [1, 2, 3] }));
-  }
-  var table = _rptA36WorkTable([34, 22, 22, 22], ['Cost ($)', 'Recommended', 'Compliance', 'Full Scope'], costRows);
-
-  // The Cost Estimate page is printed only with the savings box on (Matt 2026-12-13): without savings it repeated the Cost Summary of page 1.
-  // The Itemized pages (when chosen) follow either way.
-  var costPages = _rptProposalShowSavings(d) ? [{ body: titleBlock + table, label: 'Cost Estimate' }] : [];
+  // No Cost Estimate page (Matt 2026-12-14): the prices of the three options and of the optional room CO2 sensors are in the Cost Summary of page 1. Only the Itemized pages
+  // (when chosen) print more cost detail.
+  var costPages = [];
   var resultPages = [];
   var nextPageNum = n;
   costPages.forEach(function (pg) {
@@ -31406,7 +31387,7 @@ function generateASHRAE36ProposalHTML(data, selectedSections) {
   var _visionBlocks = s.proposalVision !== false ? _rptA36VisionBlocks(data) : [];
   var _orderHtml = _phaseTableOn ? _rptA36RecommendedTimelineHTML(data) : ''; // the Order of Work closes the proposal with the Long-Term Vision
   // Without the savings box and the itemized pages there is no Cost Estimate page: the Order of Work and the Long-Term Vision follow the scope tables on the work pages.
-  var _costPagesOn = s.costEstimate === true && (data._a36ShowSavings || s.costEstimateItemized === true);
+  var _costPagesOn = s.costEstimate === true && (data._a36ShowSavings || s.costEstimateItemized === true); // the itemized pages and the savings pages
   var _closingInWork = _phaseTableOn && !_costPagesOn;
   var _closingInSavings = false;
   if (_phaseTableOn) {

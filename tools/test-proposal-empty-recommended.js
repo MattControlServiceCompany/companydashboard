@@ -90,7 +90,7 @@ const ok = (c, m) => {
     ok(/Recommended\s+Payback over 10 years\s+None now/.test(A.summary), 'A: page 1 Recommended row text and "None now": ' + A.summary.slice(0, 400));
     ok(!/Recommended costs less/.test(A.summary), 'A: no "Recommended costs less" sentence');
     ok(!/\$null|NaN|\$0\b/.test(A.summary + A.pricing), 'A: no $null, NaN or $0 on page 1 or the Cost Estimate page');
-    ok(A.pricing.indexOf('None now') >= 0, 'A: Cost Estimate cell "None now"');
+    ok(A.pricing.indexOf('None now') < 0 && A.summary.indexOf('None now') >= 0, 'A: no Cost Estimate page; the Cost Summary cell reads "None now"');
     ok(A.work.indexOf('Work by Opportunity Type') >= 0 && A.work.indexOf('Work by Library') >= 0, 'A: the work pages hold the type and library tables: ' + A.work.slice(0, 300));
     ok(A.work.indexOf('will be listed here') < 0, 'A: no "will be listed here" text on the work pages');
     ok(/Order of Work/.test(A.timeline) && !/Step 1/.test(A.timeline), 'A: Order of Work has no step rows');

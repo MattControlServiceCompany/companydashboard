@@ -1,7 +1,7 @@
 // app/report-savings-steps.js - the savings section of the Service Proposal (Matt 2026-12-14, backlog 58472441: "show the monthly baseline data, the estimated hvac
 // monthly values and then the monthly savings"; "I do not want the savings calculation steps in the service proposal"). The section is tables only, no text:
 //   Estimated Savings      one row for each option with a saving: price, savings per year, payback, share of the 2025 utility cost; the optional room CO2 sensors
-//   Savings by Measure     the savings per year of each measure for each option, the overlap row (counted once) and the total
+//   Savings by Measure (each alone)  the savings per year of each measure for each option, the overlap row (counted once) and the total
 //   Monthly Savings        one table for each option: the baseline of the libraries of the option by month (kWh, therms, cost), the HVAC load estimate by month
 //                          (kWh, therms), the saving by month (kWh, therms, dollars, share of the cost); the year row
 //   Savings by Library     the 2025 utility cost, the savings per year and the share of the cost of each library, for each option
@@ -113,7 +113,7 @@ function _rptSavMeasureToken(options) {
   if (showOverlap) rows.push(_rptA36Row(['Overlap (counted once)'].concat(withT.map(function (o, i) { return _fmtUSD(columns[i][labels.length]); })), { right: withT.map(function (o, i) { return i + 1; }) }));
   rows.push(_rptA36Row(['Total'].concat(withT.map(function (o) { return _fmtUSD(o.T.annual.total); })), { right: withT.map(function (o, i) { return i + 1; }), bold: true }));
   var widths = withT.length === 1 ? [64, 36] : [52, 24, 24];
-  return _rptA36WorkTableToken(_rptSavHead('Savings by Measure'), widths, ['Measure'].concat(withT.map(function (o) { return o.name + ' ($/yr)'; })), rows);
+  return _rptA36WorkTableToken(_rptSavHead('Savings by Measure (each alone)'), widths, ['Measure'].concat(withT.map(function (o) { return o.name + ' ($/yr)'; })), rows);
 }
 
 // ── Monthly Savings of one option ──
@@ -160,7 +160,8 @@ function _rptSavMonthlyToken(o, projId) {
   yearCells.push(_rptSavPct(T.annual.share));
   rows.push(_rptA36Row(yearCells, { right: [1, 2, 3, 4, 5, 6, 7, 8, 9], bold: true }));
   var heads = ['Month', 'Baseline kWh', 'Baseline therms', 'Baseline cost ($)', 'HVAC kWh (est.)', 'HVAC therms (est.)', 'Saved kWh', 'Saved therms', 'Savings ($)', 'Savings (%)'];
-  var token = _rptA36WorkTableToken(_rptSavHead('Monthly Savings: ' + o.name), [8, 11, 10, 11, 11, 10, 10, 9, 10, 10], heads, rows);
+  var token = _rptA36WorkTableToken(_rptSavHead('Monthly Savings: ' + o.name), [7, 11, 10, 11, 11, 12, 10, 9, 10, 9], heads, rows);
+  token.compact = true;
   token.keep = true; // a monthly table does not split across two pages when it fits one
   return token;
 }
@@ -200,11 +201,11 @@ function _rptSavLibraryToken(options) {
   rows.push(_rptA36Row(total, { right: rightCols, bold: true }));
   var heads = ['Library'];
   var groups = [{ text: 'Library', alone: true }];
-  var widths = [withT.length === 1 ? 37 : 19];
+  var widths = [withT.length === 1 ? 37 : 26];
   withT.forEach(function (o) {
     heads.push('Utility cost ($)', 'Savings ($/yr)', 'Share (%)');
     groups.push({ text: o.name, span: 3 });
-    var w = withT.length === 1 ? 21 : 13.5;
+    var w = withT.length === 1 ? 21 : 12.3;
     widths.push(w, w, w);
   });
   var token = _rptA36WorkTableToken(_rptSavHead('Savings by Library'), widths, heads, rows, groups);

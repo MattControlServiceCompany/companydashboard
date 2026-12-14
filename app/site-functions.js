@@ -2508,6 +2508,8 @@ async function siteResetAllMeterTableSettings() {
    site-ui.js delegates to this array and should NOT maintain its own copy.
 */
 var RELEASE_NOTES = [
+  { v: 'v2026.12.14.445', date: '2026-12-14', title: 'Service Proposal: shorter layout',
+    items: [ { type: 'changed', text: 'Service Proposal: the Cost Estimate page is removed (the prices are in the Cost Summary on page 1). Both Monthly Savings tables share one page, and the Order of Work and the Long-Term Vision follow the last table when they fit. The Savings by Measure table is titled "(each alone)". A total with nothing counted prints a dash. No number changed.' } ] },
   { v: 'v2026.12.14.444', date: '2026-12-14', title: 'Service Proposal: tables only, 10 pages at most',
     items: [ { type: 'changed', text: 'Service Proposal: the report is now a set of plain tables. Page 1 has the Executive Summary and the Cost Summary. The scope is three tables (by opportunity type, by library, devices by kind). The Cost Estimate is one table. Every money value has a $ sign. A table cell holds a number, a word or a short phrase.' }, { type: 'changed', text: 'Service Proposal savings: the calculation steps, assumptions and terms are removed. The section shows the Estimated Savings, the savings by measure, one monthly table for each option (baseline, estimated HVAC load, saved energy and dollars), and the savings by library. No saving or payback number changed.' }, { type: 'fixed', text: 'Cost Estimate tab: the optional room CO2 sensor saving is the same figure the proposal prints (after the overlap with the Recommended measures).' } ] },
   { v: 'v2026.12.14.443', date: '2026-12-14', title: 'Service Proposal: page 1 fit, fewer half-empty pages, truer optional sensor saving',

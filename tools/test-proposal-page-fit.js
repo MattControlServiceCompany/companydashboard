@@ -84,7 +84,7 @@ const ok = (c, m) => {
         return out2;
       }, size);
       console.log(size + ': ' + JSON.stringify(res));
-      if (size === 'short') ok(res.n === 1, 'short portfolio: table and closing sections share one page (' + res.n + ' page)');
+      if (size === 'short') ok(res.n === 0, 'short portfolio: no Cost Estimate page since 2026-12-14 (the prices are in the Cost Summary of page 1) and no itemized rows (' + res.n + ' pages)');
       ok(res.bad.length === 0, size + ' portfolio (' + res.n + ' pages): no page content reaches the footer zone: ' + res.bad.join(' | '));
     }
     // (The Monthly Estimated Savings blocks and their tall-block check were removed with the redesign of 2026-12-14: the monthly tables are plain tables that break between rows.)

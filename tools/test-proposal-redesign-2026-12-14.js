@@ -116,7 +116,8 @@ const ok = (c, m) => {
           const stand = headRows.length > 1 ? [...headRows[0].querySelectorAll('th[rowspan]')].map((c) => c.textContent.trim()) : [];
           const heads = stand.concat([...headRows[headRows.length - 1].querySelectorAll('th')].map((c) => c.textContent.trim()));
           const body = [...t.querySelectorAll('tbody tr')].map((tr) => [...tr.children].map((c) => c.textContent.trim()));
-          return { head, heads, body };
+          const pg = t.closest('.rpt-page');
+          return { head, heads, body, page: pg ? [...host.querySelectorAll('.rpt-page')].indexOf(pg) : -1 };
         });
         return { pages: host.querySelectorAll('.rpt-page').length, tables, text: host.textContent.replace(/\s+/g, ' ') };
       };
@@ -162,6 +163,11 @@ const ok = (c, m) => {
     const banned = /Method|Assumption|Terms|Worked example|Step \d: |How the Savings|Month split|Appendix|overlap rule|weather model/i;
     const heads = out.on.tables.map((t) => t.head).join(' | ');
     ok(!banned.test(heads) && !banned.test(out.on.text.replace(/Step \d/g, '')), '4. no steps, assumptions, terms, worked example or month-split section: ' + heads);
+    ok(out.on.tables.every((t) => !/^Cost Estimate/.test(t.head)), '4b. no Cost Estimate page or table (Matt 2026-12-14)');
+    ok(out.monthly.length === 2 && out.monthly.every((t) => !/\(\d+ of \d+\)/.test(t.head)), '4c. each Monthly Savings table is whole (never split over two pages); the two share a page when both fit (checked on the real render)');
+    const libTotal = out.on.tables.filter((t) => /^Work by Library/.test(t.head)).pop();
+    ok(libTotal && libTotal.body[libTotal.body.length - 1].slice(1).every((c) => c === '\u2014'), '4d. a Total cell with nothing counted prints a dash, never 0: ' + (libTotal && libTotal.body[libTotal.body.length - 1].join('|')));
+    ok(!out.on.tables.some((t) => /^Savings by Measure/.test(t.head) && t.head !== 'Savings by Measure (each alone)'), '4e. the measure table is titled "(each alone)"');
     ok(!/\$\/yr|Payback|Savings/i.test(out.off.text), '5. savings box off: no savings, payback or "$/yr" text');
     const num = (s) => Number(String(s).replace(/[$,]/g, '')) || 0;
     ok(out.monthly.length === 2, '6. one monthly table for each option with savings: ' + out.monthly.length);

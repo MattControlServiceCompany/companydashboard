@@ -117,7 +117,7 @@ const ok = (c, m) => {
     ok(/Optional CO2 sensors[^$]*\$[\d,]+\s*\$1,500/.test(out.on), 'ON: the optional room CO2 row of the Cost Summary has its savings');
     ok(/Compliance\s*Missing Guideline 36 devices\s*\$[\d,]+\s*\u2014\s*\u2014/.test(out.on), 'ON: the Compliance row has no savings (a dash)');
     ok(!/savings|payback|per year|range/i.test(out.off), 'OFF: no savings, payback, per year or range text in the proposal: ' + (out.off.match(/.{0,60}(savings|payback|per year|range).{0,60}/i) || [''])[0]);
-    ok(/Cost Estimate/.test(out.on) && /Savings \(\$\/yr\)/.test(out.on), 'ON: the Cost Estimate page and the savings columns are printed');
+    ok(!/Cost Estimate/.test(out.on) && /Savings \(\$\/yr\)/.test(out.on), 'ON: no Cost Estimate page (Matt 2026-12-14); the savings columns are printed');
     ok(!/The options below are three ways/.test(out.off), 'OFF: no Cost Estimate page (the Cost Summary of page 1 is the one cost table)');
     const money = (t) => Array.from(new Set(t.match(/\$[\d,]+/g) || [])).sort(); // each distinct figure once: OFF has no Cost Estimate page that repeats the prices
     const onMoney = money(out.on);
