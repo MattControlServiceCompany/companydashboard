@@ -2508,6 +2508,8 @@ async function siteResetAllMeterTableSettings() {
    site-ui.js delegates to this array and should NOT maintain its own copy.
 */
 var RELEASE_NOTES = [
+  { v: 'v2026.12.13.435', date: '2026-12-13', title: 'Room CO2 savings use the heating fuel of each building',
+    items: [ { type: 'fixed', text: 'Room CO2 sensor savings: the heating saving is now counted in the heating fuel of each building (gas with a gas meter of 1,500 therms or more a year, otherwise electric), the same rule as the other measures. Libraries that heat with electric now show kWh instead of therms.' } ] },
   { v: 'v2026.12.13.434', date: '2026-12-13', title: 'Service Proposal: no setpoint or schedule types; Audit Report dialog: one box removed',
     items: [ { type: 'fixed', text: 'Service Proposal: the Work by Opportunity Type tables no longer list the zone setpoint and schedule opportunity types (the Service Proposal leaves out setpoint and schedule changes).' },
              { type: 'removed', text: 'Audit Report dialog: the box "Name the Service Proposal that follows this audit" is removed; the sentence it controlled is no longer printed.' } ] },

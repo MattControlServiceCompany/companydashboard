@@ -4512,6 +4512,8 @@ function _pricingZoneCo2SavingsEstimate(projId, optionalRows, estimate, totals) 
       return s + (K.areaWeight[emRoomUseClass(eq.name)] || 0);
     }, 0);
     if (!use || !(use.sqft > 0) || !win || !oaCityBinWeather(weatherBins, MS_WEATHER_CITY) || !elecRate || !gasRate || !(wsum > 0)) return out; // no data, no estimate
+    // Matt 2026-12-13 (C-2026-12-13-1): the heating saving follows the heating fuel of the library, as in the other measures (msEstimate).
+    out.heatFuel = _pricingHeatFuel(use);
     var d = K.denseRoom;
     var oaPerCfmDesign = d.ra + (d.rp * d.peoplePer1000ft2) / 1000; // cfm per ft2 at design occupancy
     var area = (use.sqft * K.areaWeight.dense) / wsum; // ft2 of one dense room
@@ -4533,8 +4535,9 @@ function _pricingZoneCo2SavingsEstimate(projId, optionalRows, estimate, totals) 
         weather: weatherBins,
         city_id: MS_WEATHER_CITY,
       });
-      out.therms[k] = r.therms_saved * c.incremental * out.rooms;
-      out.kwh[k] = r.cool_kwh_saved * c.incremental * out.rooms;
+      var heatBtu = r.therms_saved * BTU_PER_THERM * K.afue * c.incremental * out.rooms; // the heat of the outdoor air not brought in
+      out.therms[k] = out.heatFuel === 'gas' ? heatBtu / (BTU_PER_THERM * K.afue) : 0;
+      out.kwh[k] = r.cool_kwh_saved * c.incremental * out.rooms + (out.heatFuel === 'gas' ? 0 : heatBtu / BTU_PER_KWH); // electric resistance, COP 1
       out.usd[k] = psDollars(out.kwh[k], out.therms[k], { elec: elecRate, gas: gasRate }); // the one pricing rule
     });
     out.year = use.label;
@@ -4548,7 +4551,7 @@ function _pricingZoneCo2SavingsEstimate(projId, optionalRows, estimate, totals) 
   // (totals.grand) or the sum of the building prices.
   var rolled = psRollUp(
     buildings.map(function (b) {
-      return { co2: true, building: b.building, hasData: !!b.usd, kwh: b.kwh, therms: b.therms, usd: b.usd, useLabel: b.year || null };
+      return { co2: true, building: b.building, hasData: !!b.usd, kwh: b.kwh, therms: b.therms, usd: b.usd, heatFuel: b.heatFuel, useLabel: b.year || null };
     }),
     {
       totalPrice:
@@ -4673,12 +4676,16 @@ function _pricingReheatFuel(zones, billHeatFuel) {
    reheatEquipment, satNow, fanSpeed   what the unit data shows (Matt 2026-12-09, C-2026-12-09-3): terminal units with a reheat coil or heating valve point (a dual-duct unit,
                  category ddvav, heats from the hot deck: its heating type read from a hot deck supply temperature does not count), the stored supply air setpoint of an enabled
                  override (en_auditseq sat_fixed_override; the mean of the air units that hold one), the supply fan speed readings of the air units */
+// The heating fuel of a building (the proposal rule, one place): a gas meter of electricHeatBelowTherms therms or more = gas, else electric.
+function _pricingHeatFuel(use) {
+  return (use.therms || 0) < PRICING_OPTION_SAVINGS_ESTIMATE.electricHeatBelowTherms ? 'electric' : 'gas';
+}
 function _pricingMeasureBuilding(projId, name, use, ab) {
   var K = PRICING_ZONE_CO2_ESTIMATE;
   var c = ab.equipCounts || {};
   var bid = _pricingUtilityBuildingId(projId, name);
   var units = fanBuildingUnitModels(projId, bid, use.kwh);
-  var heatFuel = (use.therms || 0) < PRICING_OPTION_SAVINGS_ESTIMATE.electricHeatBelowTherms ? 'electric' : 'gas';
+  var heatFuel = _pricingHeatFuel(use);
   var eu = hvacRuleOfThumbEnduse(projId, bid, use.kwh, use.therms || 0, heatFuel === 'electric') || { coolKwh: 0, heatKwh: 0, heatGasTherms: 0 };
   var cap = use.kwh - eu.coolKwh - eu.heatKwh;
   var zones = (ab.equipResults || []).filter(function (eq) {
@@ -4867,7 +4874,7 @@ function _pricingOptionSavingsEstimate(projId, rows, estimate, totals, ctx) {
     };
   });
   ((co2 && co2.buildings) || []).forEach(function (cb) {
-    rollItems.push({ co2: true, building: cb.building, hasData: !!cb.usd, kwh: cb.kwh, therms: cb.therms, usd: cb.usd, rooms: cb.rooms, useLabel: cb.year || null });
+    rollItems.push({ co2: true, building: cb.building, hasData: !!cb.usd, kwh: cb.kwh, therms: cb.therms, usd: cb.usd, rooms: cb.rooms, heatFuel: cb.heatFuel, useLabel: cb.year || null });
   });
   var names = [];
   rollItems.forEach(function (it) {

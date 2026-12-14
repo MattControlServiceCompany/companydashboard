@@ -11,7 +11,8 @@
 //                        500 h at 80 F in hour 10, humidity 100 grains per lb (W = 100 / 7,000 = 0.0142857).
 //   Cooling (Matt 2026-12-05: the workbook hourly model counts the moisture load): enthalpy at 80 F = 0.24 x 80 + W x (1061 + 0.444 x 80) = 19.2 + 15.6646 = 34.8646 Btu/lb,
 //                        above the 29.7 target, so cooling = 4.5 x cfm x (34.8646 - 23.6) x 500 h / (3.5 x 3,412.14) kWh (kW per ton = 12,000 / (3.5 x 3,412.14)).
-//   Rates: electric 1,000 kWh for $100 = $0.10 per kWh; gas 500 therms for $400 = $0.80 per therm.
+//   Rates: electric 1,000 kWh for $100 = $0.10 per kWh; gas 2,000 therms for $1,600 = $0.80 per therm.
+//   Heating fuel (Matt 2026-12-13, C-2026-12-13-1): a gas meter of 1,500 therms or more = gas; else electric resistance (heat Btu / 3,412.14 = kWh).
 //   Design outdoor air of the room = area x (0.06 + 5 x 50 / 1,000) = area x 0.31; the per-person part = area x 0.25.
 //   cfm saved = area x 0.25 x (1 - occupancy):  low 0.25 -> 772.06;  likely 0.15 -> 875.00;  high 0.08 -> 947.06.
 //   therms = 1.08 x cfm x 270,000 / (100,000 x 0.82) x incremental (0.30 / 0.55 / 0.80)
@@ -72,7 +73,7 @@ const eqs = [
   { id: 'v2', name: 'Stacks | VAV-2', category: 'vav', existingSchedule: sched },
   { id: 'a1', name: 'AHU-1', category: 'ahu', existingSchedule: { startMin: 0, stopMin: 0 } },
 ];
-const gasUse = { label: '2025', sqft: 10000, kwh: 1000, electricCost: 100, therms: 500, gasCost: 400, hasGas: true };
+const gasUse = { label: '2025', sqft: 10000, kwh: 1000, electricCost: 100, therms: 2000, gasCost: 1600, hasGas: true };
 const rows = [
   { id: 'h1', building: 'Test Hall', phase: 1, qty: 1, lineTotal: 1000, _denseRooms: ['Meeting Room 1'] },
   { id: 's1', building: 'Test Hall', phase: 2, qty: 1, lineTotal: 200 },
@@ -91,6 +92,7 @@ const est = { rowToggles: {} };
   const sb = make({ 'Test Hall': gasUse }, eqs);
   const e = sb._pricingZoneCo2SavingsEstimate('p', rows, est, { grand: 1200 });
   assert.ok(e && e.complete, 'complete');
+  assert.strictEqual(e.buildings[0].heatFuel, 'gas', '2,000 therms = gas heat');
   const area = (10000 * 0.7) / 1.7;
   const cfm = { likely: area * 0.25 * 0.85 };
   const inc = { likely: 0.55 };
@@ -133,19 +135,28 @@ const est = { rowToggles: {} };
   assert.strictEqual(sb._pricingZoneCo2EstimateText(null, true).savings, '');
   ok('sentences: savings range, payback in whole years, basis with the real year and weather city; Compliance says the sensors prepare the rooms');
 }
-// 4. no gas meter: the mean gas rate of the project buildings that have one
+// 4. the fuel rule (Matt 2026-12-13, C-2026-12-13-1): under 1,500 therms (or no gas meter) the heating saving is electric resistance kWh
 {
-  const use = {
-    'Test Hall': { label: '2025', sqft: 10000, kwh: 1000, electricCost: 100, therms: null, gasCost: null, hasGas: false },
-    'Other Hall': { label: '2025', sqft: 5000, kwh: 1000, electricCost: 100, therms: 100, gasCost: 120, hasGas: true }, // $1.20 per therm
-    'Third Hall': { label: '2025', sqft: 5000, kwh: 1000, electricCost: 100, therms: 100, gasCost: 100, hasGas: true }, // $1.00 per therm
-  };
-  const sb = make(use, eqs);
-  const e = sb._pricingZoneCo2SavingsEstimate('p', rows, est, { grand: 1200 });
-  const th = e.buildings[0].therms.likely;
-  const kwh = e.buildings[0].kwh.likely;
-  near(e.buildings[0].usd.likely, th * 1.1 + kwh * 0.1, 0.001, 'gas rate = mean of $1.20 and $1.00');
-  ok('no gas meter: the mean gas rate of the project buildings that have one');
+  const area = (10000 * 0.7) / 1.7;
+  const cfm = area * 0.25 * 0.85;
+  const heatBtu = 1.08 * cfm * 270000 * 0.55; // the heat the space no longer needs
+  const coolKwh = ((4.5 * cfm * (0.24 * 80 + (100 / 7000) * (1061 + 0.444 * 80) - 23.6) * 500) / (3.5 * 3412.14)) * 0.55;
+  [
+    ['no gas meter', { label: '2025', sqft: 10000, kwh: 1000, electricCost: 100, therms: null, gasCost: null, hasGas: false }],
+    ['1,499 therms', { label: '2025', sqft: 10000, kwh: 1000, electricCost: 100, therms: 1499, gasCost: 1199.2, hasGas: true }],
+  ].forEach(([label, u]) => {
+    const e = make({ 'Test Hall': u, 'Gas Hall': gasUse }, eqs)._pricingZoneCo2SavingsEstimate('p', rows, est, { grand: 1200 });
+    const b = e.buildings[0];
+    assert.strictEqual(b.heatFuel, 'electric', label + ': electric heat');
+    assert.strictEqual(b.therms.likely, 0, label + ': no therms');
+    near(b.kwh.likely, coolKwh + heatBtu / 3412.14, 0.001, label + ': kWh = cooling + heat Btu / 3,412.14 (COP 1)');
+    near(b.usd.likely, b.kwh.likely * 0.1, 0.001, label + ': dollars = kWh x electric rate');
+  });
+  const g = make({ 'Test Hall': Object.assign({}, gasUse, { therms: 1500, gasCost: 1200 }) }, eqs)._pricingZoneCo2SavingsEstimate('p', rows, est, { grand: 1200 }).buildings[0];
+  assert.strictEqual(g.heatFuel, 'gas', '1,500 therms = gas');
+  near(g.therms.likely, heatBtu / (100000 * 0.82), 0.001, '1,500 therms: heat in therms (AFUE 0.82)');
+  near(g.kwh.likely, coolKwh, 0.001, '1,500 therms: kWh = cooling only');
+  ok('fuel rule: no gas meter or under 1,500 therms = heating saving in kWh; 1,500 therms or more = therms');
 }
 // 5. no data, no estimate (never invent)
 {
