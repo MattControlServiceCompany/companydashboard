@@ -2508,6 +2508,8 @@ async function siteResetAllMeterTableSettings() {
    site-ui.js delegates to this array and should NOT maintain its own copy.
 */
 var RELEASE_NOTES = [
+  { v: 'v2026.12.13.436', date: '2026-12-13', title: 'Heating fuel read from the weather part of the gas bills',
+    items: [ { type: 'fixed', text: 'Savings estimates: a building heats with gas when the part of its gas bills that follows the weather (the bills less the flat base of water heating and kitchen) is 30 therms per 1,000 square feet a year or more; otherwise its heating is electric. The flat 1,500 therm limit is removed. The Heating fuel line shows the real values.' } ] },
   { v: 'v2026.12.13.435', date: '2026-12-13', title: 'Room CO2 savings use the heating fuel of each building',
     items: [ { type: 'fixed', text: 'Room CO2 sensor savings: the heating saving is now counted in the heating fuel of each building (gas with a gas meter of 1,500 therms or more a year, otherwise electric), the same rule as the other measures. Libraries that heat with electric now show kWh instead of therms.' } ] },
   { v: 'v2026.12.13.434', date: '2026-12-13', title: 'Service Proposal: no setpoint or schedule types; Audit Report dialog: one box removed',

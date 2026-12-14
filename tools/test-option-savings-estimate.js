@@ -51,6 +51,8 @@ function make(useByName, counts, noSchedule) {
     getUDBldgs: () => Object.keys(useByName).map((k) => ({ id: k, name: k })),
     _a36UtilityBuilding: (d, b) => (useByName[b.name] ? { id: b.name, name: b.name } : null),
     buildingAnnualUse: (pid, id) => useByName[id],
+    // the weather part of the gas bills (app/calculators.js _hvlGasHeatShare): stub = 40% of the gas of the building (the JOCO bills split about 40/60)
+    _hvlGasHeatShare: (pid, id) => ({ source: 'baseload', heatingTherms: 0.4 * ((useByName[id] || {}).therms || 0) }),
     EM_SEQUENCE_DEFS: [],
     // (Matt 2026-11-23 8c5bfd4a) the fan units, the Rules of Thumb end uses and the weather the measure formulas read
     hvacRuleOfThumbEnduse: (pid, bid, kwh, therms, electricHeat) =>

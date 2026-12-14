@@ -23,7 +23,7 @@
 // without the standards at hand.
 //
 // The building B that every owner reads is made by the caller (app/pricing-estimator.js, _pricingMeasureBuilding):
-//   { sqft, heatFuel:'gas'|'electric', reheatFuel:'gas'|'electric', reheatFuelSource:{ level, text }, afue, cop, heatBalanceF,
+//   { sqft, heatFuel:'gas'|'electric', heatFuelText (the rule with the real values, _pricingHeatFuel), reheatFuel:'gas'|'electric', reheatFuelSource:{ level, text }, afue, cop, heatBalanceF,
 //     counts:{ ahu, box }, fanUnits:[fanUnitModel result, ok only], fanCapKwh:number|null,
 //     base:{ cool:kWh, heatEl:kWh, heatGas:therms }, window:{start,stop,level,source}, bins:[{t,hours}]|null (occupied window), heatTargetF, coolTargetF, weatherCity (city id of BAS_WEATHER_BINS),
 //     endUse:{ cool, heatEl, heatGas, fan: { annual, label, unit, sourceLabel }|null }  the HVAC Load Estimate (getEndUse, computations/end-use.js) the saving is scaled to (C-2026-12-09-2),
@@ -174,7 +174,7 @@ function _msReheatFuelInput(B) {
   return _msIn('Reheat fuel', B.reheatFuel === 'gas' ? 'gas boiler, AFUE ' + B.afue : 'electric resistance, COP 1', '', B.reheatFuelSource.level, B.reheatFuelSource.text);
 }
 function _msHeatFuelInput(B) {
-  return _msIn('Heating fuel', B.heatFuel === 'gas' ? 'gas boiler, AFUE ' + B.afue : 'electric resistance, COP 1', '', 'bill', 'a building with a gas meter of 1,500 therms or more heats with gas; otherwise electric (proposal rule)');
+  return _msIn('Heating fuel', B.heatFuel === 'gas' ? 'gas boiler, AFUE ' + B.afue : 'electric resistance, COP 1', '', 'bill', B.heatFuelText);
 }
 // Supply airflow of the building at design: cooling tons (sqft / 300, the BAS Savings Calc rule) x 400 cfm per ton.
 var MS_DEFAULT_BOX_CFM = 1000; // default design airflow of one terminal unit when the Equipment Matrix lists none (cfm)

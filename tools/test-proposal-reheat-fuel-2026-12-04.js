@@ -56,7 +56,7 @@ vm.createContext(sb);
   vm.runInContext(read(f), sb, { filename: f }),
 );
 const pe = read('app/pricing-estimator.js');
-const pieces = ['PRICING_OPTION_SAVINGS_ESTIMATE', 'PRICING_ZONE_CO2_ESTIMATE', '_pricingMeasureBuilding']
+const pieces = ['PRICING_OPTION_SAVINGS_ESTIMATE', 'PRICING_ZONE_CO2_ESTIMATE', '_pricingHeatFuel', '_pricingMeasureBuilding']
   .concat(pe.includes('function _pricingReheatFuel(') ? ['_pricingReheatFuel'] : [])
   .map((nm) => cut(pe, nm));
 vm.runInContext(pieces.join('\n'), sb, { filename: 'pricing-estimator.js (cut)' });
@@ -66,6 +66,8 @@ vm.runInContext(
   var EM_SPACE_TYPE_ZONE_TERMINAL_CATS = { vav: true, fpb: true, ddvav: true, zone: true, fcu: true };
   function _pricingUtilityBuildingId() { return 'b'; }
   function fanBuildingUnitModels() { return []; }
+  // the weather part of the gas bills (app/calculators.js _hvlGasHeatShare): stub = 40% of the gas of the building under test
+  function _hvlGasHeatShare() { return { source: 'baseload', heatingTherms: 0.4 * (_u.therms || 0) }; }
   var _stubElectricFlag = null;
   function hvacRuleOfThumbEnduse(p, b, kwh, therms, electricHeat) {
     _stubElectricFlag = electricHeat;
@@ -89,7 +91,7 @@ const VALVE_POINTS = { 'Zone Temp': '71', 'Damper Position': '40', 'Hot Water Va
 const NO_HEAT_POINTS = { 'Zone Temp': '71', 'Damper Position': '40' };
 const terminals = (points, count) => Array.from({ length: count }, (_, i) => vavRow('t' + i, Object.assign({}, points)));
 
-sb._use = { kwh: 800000, therms: 3000, sqft: 30000 }; // gas use over the 1,500 therm threshold
+sb._use = { kwh: 800000, therms: 3000, sqft: 30000 }; // 1,200 therms follow the weather = 40 per 1,000 ft2: gas heat (30 or more)
 const building = (rows, use) => {
   sb._ab = { equipCounts: { ahu: 2, vav: rows.length }, equipResults: project(rows) };
   sb._u = use || sb._use;
@@ -139,7 +141,7 @@ block('(c)', () => {
   const gasB = building(terminals(NO_HEAT_POINTS, 12));
   assert.strictEqual(gasB.reheatFuel, 'gas');
   assert.strictEqual(estimate(gasB).likely.therms, 0, 'C-2026-12-09-3: no reheat coil or valve point on any terminal: the reheat term is left out (was > 0)');
-  const lowGas = building(terminals(NO_HEAT_POINTS, 12), { kwh: 800000, therms: 100, sqft: 30000 });
+  const lowGas = building(terminals(NO_HEAT_POINTS, 12), { kwh: 800000, therms: 100, sqft: 30000 }); // 40 therms follow the weather = 1.3 per 1,000 ft2: electric
   assert.strictEqual(lowGas.heatFuel, 'electric');
   assert.strictEqual(lowGas.reheatFuel, 'electric');
   const e = estimate(lowGas);

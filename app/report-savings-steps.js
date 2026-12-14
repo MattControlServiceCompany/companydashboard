@@ -162,7 +162,7 @@ function _rptSavCollect(d, sd) {
       var gap = est.items.filter(function (it) { return it.building === cb.building && it.key === 'vav_dcv' && it.hwGroup === 'gap'; })[0] || null;
       var anyItem = est.items.filter(function (it) { return it.building === cb.building && it.unitCost; })[0] || null;
       var at = libOf(gap ? oppOf(gap) : null, cb.building);
-      var pseudo = { key: 'room_co2', co2: true, hasData: true, ms: null, qty: 0, label: 'Room CO2 sensors: occupancy-based ventilation', kwh: cb.kwh, therms: cb.therms, usd: cb.usd, heatFuel: cb.heatFuel, unitCost: anyItem ? anyItem.unitCost : null, rooms: cb.rooms };
+      var pseudo = { key: 'room_co2', co2: true, hasData: true, ms: null, qty: 0, label: 'Room CO2 sensors: occupancy-based ventilation', kwh: cb.kwh, therms: cb.therms, usd: cb.usd, heatFuel: cb.heatFuel, heatFuelText: cb.heatFuelText, unitCost: anyItem ? anyItem.unitCost : null, rooms: cb.rooms };
       at.lib.blocks.push({ sig: 'co2|' + tierKey, ordinal: 1, options: [tierKey], item: pseudo, label: pseudo.label, building: cb.building, opp: null, n: at.n, co2: true, oppName: pseudo.label });
     });
     members.forEach(function (it) {
@@ -255,7 +255,7 @@ function _rptSavBlockComponents(block, typeHead) {
     return comps;
   }
   if (block.co2) {
-    var note = typeof svMeasureTrace === 'function' ? svMeasureTrace({ co2: true, label: block.label, building: block.building, kwh: item.kwh, therms: item.therms, usd: item.usd, heatFuel: item.heatFuel, unitCost: null }, null, null).notes[0] : '';
+    var note = typeof svMeasureTrace === 'function' ? svMeasureTrace({ co2: true, label: block.label, building: block.building, kwh: item.kwh, therms: item.therms, usd: item.usd, heatFuel: item.heatFuel, heatFuelText: item.heatFuelText, unitCost: null }, null, null).notes[0] : '';
     var coRes = { widths: [190, 314, 180], heads: ['Result', 'Calculation with the real values', 'Amount'], right: [2] };
     comps.push({ table: { lead: lead + _rptSavParagraph(note + ' The estimate has no list of inputs and steps; its quantities and dollars are shown.' + (item.rooms ? ' Rooms with a sensor: ' + item.rooms + '.' : '')), caption: caption + ': Result', open: _rptSavTableOpen(coRes.widths, coRes.heads, coRes.right), rows: _rptSavResultRows(item), head: coRes } });
     return comps;

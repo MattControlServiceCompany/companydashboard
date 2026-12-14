@@ -199,6 +199,7 @@ const input = (e, name) => e.likely.inputs.filter((i) => i.name === name)[0];
     _a36UtilityBuilding: () => ({ id: 'Test Hall', name: 'Test Hall' }),
     EM_SEQUENCE_DEFS: [],
     hvacRuleOfThumbEnduse: () => ({ coolKwh: 30000, heatKwh: 0, heatGasTherms: 6000 }),
+    _hvlGasHeatShare: () => ({ source: 'baseload', heatingTherms: 4000 }), // the weather part of the gas bills (stub)
     BAS_WEATHER_BINS: SYN_WEATHER,
     EM_SPACE_TYPE_ZONE_TERMINAL_CATS: { vav: true, ddvav: true },
     _a36DisplayName: (b) => b.name,

@@ -4513,7 +4513,9 @@ function _pricingZoneCo2SavingsEstimate(projId, optionalRows, estimate, totals) 
     }, 0);
     if (!use || !(use.sqft > 0) || !win || !oaCityBinWeather(weatherBins, MS_WEATHER_CITY) || !elecRate || !gasRate || !(wsum > 0)) return out; // no data, no estimate
     // Matt 2026-12-13 (C-2026-12-13-1): the heating saving follows the heating fuel of the library, as in the other measures (msEstimate).
-    out.heatFuel = _pricingHeatFuel(use);
+    var heatFuelRule = _pricingHeatFuel(projId, _pricingUtilityBuildingId(projId, name), use);
+    out.heatFuel = heatFuelRule.fuel;
+    out.heatFuelText = heatFuelRule.text;
     var d = K.denseRoom;
     var oaPerCfmDesign = d.ra + (d.rp * d.peoplePer1000ft2) / 1000; // cfm per ft2 at design occupancy
     var area = (use.sqft * K.areaWeight.dense) / wsum; // ft2 of one dense room
@@ -4551,7 +4553,7 @@ function _pricingZoneCo2SavingsEstimate(projId, optionalRows, estimate, totals) 
   // (totals.grand) or the sum of the building prices.
   var rolled = psRollUp(
     buildings.map(function (b) {
-      return { co2: true, building: b.building, hasData: !!b.usd, kwh: b.kwh, therms: b.therms, usd: b.usd, heatFuel: b.heatFuel, useLabel: b.year || null };
+      return { co2: true, building: b.building, hasData: !!b.usd, kwh: b.kwh, therms: b.therms, usd: b.usd, heatFuel: b.heatFuel, heatFuelText: b.heatFuelText, useLabel: b.year || null };
     }),
     {
       totalPrice:
@@ -4630,8 +4632,10 @@ var PRICING_OPTION_SAVINGS_ESTIMATE = {
   // ESTIMATING ASSUMPTIONS, not measured values. Change a value here and every output follows. The energy of each measure is NOT here: it
   // comes from the engineering formulas of computations/measure-savings.js (Matt 2026-11-23, 8c5bfd4a: no judged "share saved").
   keepLimitYears: 10, // Matt 2026-11-19: Recommended keeps a savings unit only when its likely payback is this many years or less
-  // A building with fewer therms than this heats with electricity (its reheat is electric); more heats with gas (classification rule).
-  electricHeatBelowTherms: 1500,
+  // Matt 2026-12-13 (a2b1cb35): "a constant monthly baseline not dependent on weather or month is a domestic water heater or kitchen not gas heating".
+  // A building heats with gas when the weather part of its gas bills (total less the 3-lowest-month base load) is this many therms per 1,000 ft2 a year
+  // or more; else electric. JOCO Libraries 2026-12-13: gas-heated libraries 85 to 198, Leawood Pioneer 8.2 (base load only).
+  gasHeatMinThermsPer1000Sqft: 30,
 };
 
 // Programs the estimate claims no energy for (the ranking puts them first; Recommended always keeps them): see the header.
@@ -4645,9 +4649,10 @@ function _pricingUtilityBuildingId(projId, name) {
 }
 /* The fuel of the zone reheat of one building: ONE reader, the heating type of the zone terminals (equipResults[].heatingType, made by
    _emDeriveHeatingType, the Equipment Matrix owner; electric reheat and heat pump terminals = electric, hydronic = gas). A terminal with no known type does
-   not vote. The larger group of known terminals decides; no known terminal (or a tie) takes the fuel of the bill rule (heatFuel).
+   not vote. The larger group of known terminals decides; no known terminal (or a tie) takes the fuel of the bill rule (billHeat = _pricingHeatFuel).
    Returns { fuel: 'electric' | 'gas', source: { level, text } }. */
-function _pricingReheatFuel(zones, billHeatFuel) {
+function _pricingReheatFuel(zones, billHeat) {
+  var billHeatFuel = billHeat.fuel;
   var electricCount = 0;
   var gasCount = 0;
   zones.forEach(function (zone) {
@@ -4658,7 +4663,7 @@ function _pricingReheatFuel(zones, billHeatFuel) {
   });
   var known = electricCount + gasCount;
   if (electricCount === gasCount) {
-    return { fuel: billHeatFuel, source: { level: 'bill', text: 'the bills: a building with a gas meter of 1,500 therms or more heats with gas, otherwise electric; ' + (known ? 'the reheat points of the terminal units are split evenly' : 'no terminal unit shows a reheat point') } };
+    return { fuel: billHeatFuel, source: { level: 'bill', text: 'the bills: ' + billHeat.text + '; ' + (known ? 'the reheat points of the terminal units are split evenly' : 'no terminal unit shows a reheat point') } };
   }
   var fuel = electricCount > gasCount ? 'electric' : 'gas';
   var count = fuel === 'electric' ? electricCount : gasCount;
@@ -4676,22 +4681,36 @@ function _pricingReheatFuel(zones, billHeatFuel) {
    reheatEquipment, satNow, fanSpeed   what the unit data shows (Matt 2026-12-09, C-2026-12-09-3): terminal units with a reheat coil or heating valve point (a dual-duct unit,
                  category ddvav, heats from the hot deck: its heating type read from a hot deck supply temperature does not count), the stored supply air setpoint of an enabled
                  override (en_auditseq sat_fixed_override; the mean of the air units that hold one), the supply fan speed readings of the air units */
-// The heating fuel of a building (the proposal rule, one place): a gas meter of electricHeatBelowTherms therms or more = gas, else electric.
-function _pricingHeatFuel(use) {
-  return (use.therms || 0) < PRICING_OPTION_SAVINGS_ESTIMATE.electricHeatBelowTherms ? 'electric' : 'gas';
+/* The heating fuel of a building (the proposal rule, one place). The heating gas = the gas bills less the base load (_hvlGasHeatShare, app/calculators.js:
+   the 3 lowest months set the base load: water heating and kitchen). Heating gas of gasHeatMinThermsPer1000Sqft therms per 1,000 ft2 or more = gas, else
+   electric. No floor area: any heating gas = gas. Returns { fuel: 'gas' | 'electric', text } (text = the rule with the real values). */
+function _pricingHeatFuel(projId, bid, use) {
+  var lim = PRICING_OPTION_SAVINGS_ESTIMATE.gasHeatMinThermsPer1000Sqft;
+  var share = bid && (use.therms || 0) > 0 ? _hvlGasHeatShare(projId, bid) : null;
+  var heatTherms = share ? share.heatingTherms || 0 : 0;
+  var per1000 = use.sqft > 0 ? (heatTherms / use.sqft) * 1000 : null;
+  var fuel = (per1000 === null ? heatTherms > 0 : per1000 >= lim) ? 'gas' : 'electric';
+  var rule = 'a building heats with gas when ' + lim + ' or more therms per 1,000 ft² a year follow the weather, otherwise electric';
+  if (!share) return { fuel: fuel, text: 'no gas use on the bills; ' + rule };
+  var how = share.source === 'baseload' ? 'the gas bills less the base load of the 3 lowest months (water heating and kitchen)' : 'the default heating share of the gas bills (fewer than 6 months of bills)';
+  return {
+    fuel: fuel,
+    text: Math.round(heatTherms).toLocaleString('en-US') + ' therms a year follow the weather: ' + how + (per1000 === null ? '' : ' = ' + per1000.toFixed(1) + ' therms per 1,000 ft²') + '; ' + rule,
+  };
 }
 function _pricingMeasureBuilding(projId, name, use, ab) {
   var K = PRICING_ZONE_CO2_ESTIMATE;
   var c = ab.equipCounts || {};
   var bid = _pricingUtilityBuildingId(projId, name);
   var units = fanBuildingUnitModels(projId, bid, use.kwh);
-  var heatFuel = _pricingHeatFuel(use);
+  var heatFuelRule = _pricingHeatFuel(projId, bid, use);
+  var heatFuel = heatFuelRule.fuel;
   var eu = hvacRuleOfThumbEnduse(projId, bid, use.kwh, use.therms || 0, heatFuel === 'electric') || { coolKwh: 0, heatKwh: 0, heatGasTherms: 0 };
   var cap = use.kwh - eu.coolKwh - eu.heatKwh;
   var zones = (ab.equipResults || []).filter(function (eq) {
     return typeof EM_SPACE_TYPE_ZONE_TERMINAL_CATS !== 'undefined' && EM_SPACE_TYPE_ZONE_TERMINAL_CATS[eq.category];
   });
-  var reheat = _pricingReheatFuel(zones, heatFuel);
+  var reheat = _pricingReheatFuel(zones, heatFuelRule);
   // A reheat fuel other than the building heat fuel (a gas-heated building with electric reheat) needs the end-use base of its own fuel: the same Rules of
   // Thumb with that fuel (base.heatEl or base.heatGas below), so the reheat saving is capped by a base of its own fuel.
   var euReheat = reheat.fuel === heatFuel ? eu : hvacRuleOfThumbEnduse(projId, bid, use.kwh, use.therms || 0, reheat.fuel === 'electric') || { coolKwh: 0, heatKwh: 0, heatGasTherms: 0 };
@@ -4728,6 +4747,7 @@ function _pricingMeasureBuilding(projId, name, use, ab) {
   return {
     sqft: use.sqft || 0,
     heatFuel: heatFuel,
+    heatFuelText: heatFuelRule.text,
     reheatFuel: reheat.fuel,
     reheatFuelSource: reheat.source,
     afue: K.afue,
@@ -4874,7 +4894,7 @@ function _pricingOptionSavingsEstimate(projId, rows, estimate, totals, ctx) {
     };
   });
   ((co2 && co2.buildings) || []).forEach(function (cb) {
-    rollItems.push({ co2: true, building: cb.building, hasData: !!cb.usd, kwh: cb.kwh, therms: cb.therms, usd: cb.usd, rooms: cb.rooms, heatFuel: cb.heatFuel, useLabel: cb.year || null });
+    rollItems.push({ co2: true, building: cb.building, hasData: !!cb.usd, kwh: cb.kwh, therms: cb.therms, usd: cb.usd, rooms: cb.rooms, heatFuel: cb.heatFuel, heatFuelText: cb.heatFuelText, useLabel: cb.year || null });
   });
   var names = [];
   rollItems.forEach(function (it) {

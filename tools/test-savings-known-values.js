@@ -90,6 +90,8 @@ const loadOwners = fs.existsSync(path.join(__dirname, 'savings-sandbox.js')) ? r
     getUDBldgs: () => [{ id: 'Test Hall', name: 'Test Hall' }],
     _a36UtilityBuilding: (d, b) => (b.name === 'Test Hall' ? { id: 'Test Hall', name: 'Test Hall' } : null),
     buildingAnnualUse: (pid, id) => (id === 'Test Hall' ? use : null),
+    // the weather part of the gas bills (app/calculators.js _hvlGasHeatShare): stub = 40% of the gas of the building (the JOCO bills split about 40/60)
+    _hvlGasHeatShare: (pid, id) => ({ source: 'baseload', heatingTherms: id === 'Test Hall' ? 0.4 * (use.therms || 0) : 0 }),
     EM_SEQUENCE_DEFS: [],
     hvacRuleOfThumbEnduse: (pid, bid, kwh, therms, electricHeat) => (electricHeat ? { coolKwh: 28000, heatKwh: 20000, heatGasTherms: 0 } : { coolKwh: 30000, heatKwh: 0, heatGasTherms: 6000 }),
     BAS_WEATHER_BINS: WEATHER,

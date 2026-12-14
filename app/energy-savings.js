@@ -1229,7 +1229,7 @@ function svMeasureTrace(m, K, projId) {
     trace.notes.push(
       'This line comes from the room CO2 estimate: the energy of the outdoor air that the sensors no longer bring in, from the hourly model of the typical year in the room use hours.' +
         (K ? ' Values used: share of design occupancy ' + Math.round(K.cases.likely.occupancy * 100) + '%; share of the saving that is new ' + Math.round(K.cases.likely.incremental * 100) + '%.' : '') +
-        (m.heatFuel ? ' Heating fuel: ' + (m.heatFuel === 'gas' ? 'gas (the heating saving is in therms)' : 'electric resistance (the heating saving is in kWh)') + '; a building with a gas meter of 1,500 therms or more heats with gas, otherwise electric.' : ''),
+        (m.heatFuel ? ' Heating fuel: ' + (m.heatFuel === 'gas' ? 'gas (the heating saving is in therms)' : 'electric resistance (the heating saving is in kWh)') + (m.heatFuelText ? '; ' + m.heatFuelText : '') + '.' : ''),
     );
   } else {
     trace.notes.push('No estimate for this measure: ' + (m.reason || 'the data it needs is missing') + '.');
