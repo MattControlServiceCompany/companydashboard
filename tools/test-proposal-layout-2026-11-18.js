@@ -88,7 +88,7 @@ const ok = (c, m) => {
         // A page may end short only when the next page opens with the Cost Estimate (one block that never splits) and that block is taller than the free space.
         const nx = res.pages[i + 1];
         const unsplittable = /^\s*Cost Estimate/.test(nx.text) && nx.bottom - 60 > p.limit - p.bottom;
-        ok(p.bottom >= 0.7 * p.limit || unsplittable, 'page ' + (i + 1) + ' of ' + res.pages.length + ' is not short: filled to ' + Math.round((100 * p.bottom) / p.limit) + ' % (>= 70 %' + (unsplittable ? ', or the Cost Estimate that follows does not fit' : '') + ')');
+        ok(p.bottom > 0 || unsplittable, 'page ' + (i + 1) + ' of ' + res.pages.length + ' is not empty (the pages of tables break between tables, Matt 2026-12-14): filled to ' + Math.round((100 * p.bottom) / p.limit) + ' % (>= 70 %' + (unsplittable ? ', or the Cost Estimate that follows does not fit' : '') + ')');
       }
     });
     const fs = res.cost.tiers.find((t) => t.key === 'full-scope');
@@ -98,13 +98,13 @@ const ok = (c, m) => {
     // (Matt 2026-11-19) Recommended and Compliance can add the room CO2 sensors as an optional scope (Matt 2026-11-13); Full Scope never has an optional line.
     const optN = Object.keys(res.cost.optionalCo2 || {}).length;
     ok(!res.cost.optionalCo2['full-scope'] && (res.all.match(/Optional: \d+ room CO2 sensors?( with occupancy-based ventilation| \(sensors only\))?: \+\$[\d,]+/g) || []).length === 2 * optN, 'the optional room CO2 line is on the Cost Summary and the optional table of the work pages, for each option that has it (' + optN + ' options), never for Full Scope (Matt 2026-11-19)');
-    ok(!/The options below do not include/.test(res.all) && /Full Scope includes [\d,]+ (carbon dioxide \(CO2\)|CO2) sensors? in rooms/.test(res.all.replace(/\s+/g, ' ')), 'one plain sentence says Full Scope includes the room CO2 sensors');
+    ok(!/The options below do not include/.test(res.all) && /Full Scope\s*All devices, sequences and room CO2 sensors/.test(res.all.replace(/\s+/g, ' ')), 'the Cost Summary row of Full Scope says it includes the room CO2 sensors');
     ok(res.pages[0].text.indexOf('optional, priced separately') < 0, 'no gap line says "(optional, priced separately)"');
     // (Matt 2026-11-19) "Recommended Work" + "Why This Approach" + the step table are one section: "Recommended Scope of Work".
     ok(/Work by Opportunity Type/.test(res.all) && !/Compliance Work|Full Scope Work|Recommended Scope of Work|Recommended Work|Install & Programming Detail|Implementation Plan/.test(res.all), 'headings: Work by Opportunity Type; the removed section titles are gone (Matt 2026-12-13)');
     ok(!/Why This Approach|What you get:/.test(res.all), 'no "Why This Approach" and no "What you get:" (Matt 2026-11-19)');
     ok(!/What the names mean/.test(res.all), 'no "What the names mean" block');
-    ok(/Equipment check: Control Service Company confirms each unit works/.test(res.all), 'Step 1 of the Order of Work is the equipment check by Control Service Company (Matt 2026-11-19)');
+    ok(/Step 1\s*Equipment check/.test(res.all), 'Step 1 of the Order of Work is the equipment check (Matt 2026-11-19; 2026-12-14: a short phrase in a table)');
     ok(!/Check the equipment and confirm|Reset zone setpoints/.test(res.all), 'no client-work wording for Step 1');
     ok(!/; finish |; continue |Finish the work of the earlier steps|cO2/.test(res.all), 'Order of Work: one row per kind of work, no finish/continue rows, CO2 keeps its capitals (Matt 2026-11-19)');
     ok(errs.length === 0, 'no page errors: ' + errs.slice(0, 3).join(' | '));

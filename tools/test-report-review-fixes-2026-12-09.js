@@ -319,24 +319,6 @@ const ok = (c, m) => {
       out.co2Scope = _rptA36ScopeFirstUpper(_rptA36ScopeKeyName('demandCtrl'));
       out.otherName = _rptA36MeasureRowName('A label no sequence has');
       // D5 (g): the control point count says its two parts
-      out.points = [_rptA36ExistingPointsLine(42, 9), _rptA36ExistingPointsLine(33, 0), _rptA36ExistingPointsLine(1, 0)];
-      // C1: the monthly table says when the months are estimated from annual totals
-      const saved = [window.svMonthlyEstimatedSavings, window._pricingUtilityBuildingId, window.buildingAnnualMonthsEstimated];
-      const z = () => Array(12).fill(10);
-      window.svMonthlyEstimatedSavings = () => ({ measures: [{ label: 'Economizer', usd12: z() }], overlap: Array(12).fill(0), total: z(), cost: z(), projected: z(), share: Array(12).fill(0.1), annual: { share: 0.1 }, year: 2025, buildings: [{ building: 'Delta Library' }, { building: 'Echo Library' }] });
-      window._pricingUtilityBuildingId = (p, n) => (n === 'Delta Library' ? 'bd' : 'be');
-      window.buildingAnnualMonthsEstimated = (p, b) => b === 'bd';
-      try {
-        out.monthly = _rptA36MonthlySavingsBlock({ option: { recommended: {} } }, 1, 'recommended', 'Recommended', 0).replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ');
-        window.buildingAnnualMonthsEstimated = () => true;
-        out.monthlyAll = _rptA36MonthlySavingsBlock({ option: { recommended: {} } }, 1, 'recommended', 'Recommended', 0).replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ');
-        window.buildingAnnualMonthsEstimated = () => false;
-        out.monthlyNone = _rptA36MonthlySavingsBlock({ option: { recommended: {} } }, 1, 'recommended', 'Recommended', 0).replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ');
-      } finally {
-        window.svMonthlyEstimatedSavings = saved[0];
-        window._pricingUtilityBuildingId = saved[1];
-        window.buildingAnnualMonthsEstimated = saved[2];
-      }
       // D6 guard: a building with no power or electric meter row prints "Not installed"; a building with one prints "Installed"
       const PID = 900909;
       const d = collectASHRAE36Data(PID, '2026-12-09', null);
@@ -349,9 +331,6 @@ const ok = (c, m) => {
     ok(P.sensorLine.length === 1 && /^Delta Library: Terminal Airflow Sensors: zone controllers$/.test(P.sensorLine[0].split(' || ')[0]), 'D5: a sensor line whose only device is another thing says both: ' + P.sensorLine.join(' | '));
     ok(P.sensorSame.length === 1 && P.sensorSame[0] === 'Delta Library: Terminal Airflow Sensors', 'D5: a sensor line with its own sensor keeps the plain title: ' + P.sensorSame.join(' | '));
     ok(P.co2Name === P.co2Scope && P.co2Name === 'Occupancy-based ventilation (CO2)' && P.otherName === 'A label no sequence has', 'D5: the CO2 work has one name in the monthly table and the install detail, and other labels are unchanged: ' + P.co2Name + ' | ' + P.co2Scope + ' | ' + P.otherName);
-    ok(/42 control points are not in the BAS point list and need programming only \(no device is priced\): 33 priced as separate cost lines and 9 included in the device prices\./.test(P.points[0]) && !/priced as separate cost lines/.test(P.points[1]) && !/priced as separate cost lines/.test(P.points[2]), 'D5: the control point count says 33 priced as separate cost lines and 9 included in the device prices when both exist, and nothing more when not: ' + P.points.join(' | '));
-    ok(/Delta Library: the months are estimated from the annual total of the utility bills/.test(P.monthly) && !/Echo Library: the months are estimated/.test(P.monthly), 'C1: the note names the building whose months are estimated from an annual total: ' + (P.monthly.match(/[^.]*estimated from the annual total[^.]*\./) || ['none'])[0]);
-    ok(/annual totals of the utility bills of 2025/.test(P.monthlyAll) && !/estimated from the annual total/.test(P.monthlyNone) && /utility bills of 2025/.test(P.monthlyNone), 'C1: the intro says "annual totals of the utility bills of 2025" when every building is estimated, and says nothing about it when none is');
     ok(P.power.join(',') === 'Alpha Library:false,Beta Library:false', 'D6 guard: a building with no power or electric meter row has no power monitoring ("Not installed"): ' + P.power.join(','));
     ok(errs.length === 0, 'no page error: ' + errs.slice(0, 2).join(' | '));
   } finally {

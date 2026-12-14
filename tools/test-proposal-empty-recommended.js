@@ -87,14 +87,14 @@ const ok = (c, m) => {
     ok(JSON.stringify(out.pred) === '[true,false,false,false]', 'predicate: true only with no rows and a not-now list ' + JSON.stringify(out.pred));
     const A = out.A,
       B = out.B;
-    ok(/Recommended\s+No work is recommended now: the estimated payback of each item is over 10 years\.\s+None now/.test(A.summary), 'A: page 1 Recommended row text and "None now": ' + A.summary.slice(0, 400));
+    ok(/Recommended\s+Payback over 10 years\s+None now/.test(A.summary), 'A: page 1 Recommended row text and "None now": ' + A.summary.slice(0, 400));
     ok(!/Recommended costs less/.test(A.summary), 'A: no "Recommended costs less" sentence');
     ok(!/\$null|NaN|\$0\b/.test(A.summary + A.pricing), 'A: no $null, NaN or $0 on page 1 or the Cost Estimate page');
-    ok(A.pricing.indexOf('None now') >= 0 && A.pricing.indexOf(NONE) >= 0, 'A: Cost Estimate cell "None now" and the sentence');
-    ok(A.work.indexOf('Not recommended now (estimated payback over 10 years): ') >= 0 && /lighting/i.test(A.work) && A.work.indexOf('Full Scope includes this work.') >= 0, 'A: the work pages hold the not-recommended-now sentence: ' + A.work.slice(0, 300));
+    ok(A.pricing.indexOf('None now') >= 0, 'A: Cost Estimate cell "None now"');
+    ok(A.work.indexOf('Work by Opportunity Type') >= 0 && A.work.indexOf('Work by Library') >= 0, 'A: the work pages hold the type and library tables: ' + A.work.slice(0, 300));
     ok(A.work.indexOf('will be listed here') < 0, 'A: no "will be listed here" text on the work pages');
-    ok(A.work.indexOf('There is no Recommended work to schedule now.') >= 0 && A.work.indexOf('Order of Work') >= 0 && !/Step 1/.test(A.work), 'A: Order of Work says there is no Recommended work to schedule now (no step rows)');
-    ok(A.timeline.indexOf('There is no Recommended work to schedule now.') >= 0, 'A: the order table builder says it too');
+    ok(/Order of Work/.test(A.timeline) && !/Step 1/.test(A.timeline), 'A: Order of Work has no step rows');
+    ok(A.timeline.indexOf('None now') >= 0, 'A: the order table builder says it too');
     ok(!/Recommended\s+None now|None now/.test(B.summary) && B.summary.indexOf('Compliance') >= 0 && B.summary.indexOf('Recommended') < 0, 'B (no priced catalog): no Recommended row on page 1: ' + B.summary.slice(0, 200));
     ok(B.work.indexOf('No work is recommended now') < 0 && B.work.indexOf('There is no Recommended work') < 0, 'B: no "no work recommended" text without a not-now list');
     ok(B.pricing.indexOf('None now') < 0, 'B: no "None now" on the Cost Estimate page');

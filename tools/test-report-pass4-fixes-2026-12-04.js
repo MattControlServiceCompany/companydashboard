@@ -73,7 +73,7 @@ const ok = (c, m) => {
       try {
         const model = _rptA36TypeWorkModel(collectASHRAE36Data(PID, '2026-12-04', null));
         out.scope = [];
-        model.types.forEach((t) => t.rows.forEach((row) => { if (row.lines.recommended) out.scope.push(row.lib + ' :: ' + _rptA36TypeEquipText(row.lines.recommended) + ' :: ' + _rptA36TypeCellText(row.lines.recommended)); }));
+        model.types.forEach((t) => t.rows.forEach((row) => { if (row.lines.recommended) out.scope.push(row.lib + ' :: ' + row.opp.key + ' :: ' + row.lines.recommended.qty); }));
       } finally {
         window._a36OpportunityList = real;
       }
@@ -109,8 +109,8 @@ const ok = (c, m) => {
     // v2026.12.10.430 (Matt): the sentence says only what the screens prove, so a left-out offline unit no longer adds a "not counted" clause
     ok(r.s1 === r.s0 && r.s2 === r.s0, 'a left-out unit does not change the zones sentence: ' + r.s1);
     // 3
-    ok(r.scope.some((t) => /^Alpha Library :: .*supply air temperature setpoint :: Remove 2 manual overrides$/.test(t)), 'two overrides on one line: "overrides": ' + JSON.stringify(r.scope));
-    ok(r.scope.some((t) => /^Beta Library :: .*supply air temperature setpoint :: Remove 1 manual override$/.test(t)), 'one override: "override": ' + JSON.stringify(r.scope));
+    ok(r.scope.some((t) => /^Alpha Library :: satOverride :: 2$/.test(t)), 'two overrides on one line: quantity 2 (the scope tables count the line; the sentence is gone, Matt 2026-12-14): ' + JSON.stringify(r.scope));
+    ok(r.scope.some((t) => /^Beta Library :: satOverride :: 1$/.test(t)), 'one override: quantity 1: ' + JSON.stringify(r.scope));
     // 4
     ok(r.balIds[0] === 'title,p1,p2' && r.balIds[1] === 'h,item1,item2', 'the last run (heading with its item) moves whole, in order: ' + r.balIds.join(' | '));
     ok(r.balTbl === '2,1', 'a run with a table row does not move: ' + r.balTbl);

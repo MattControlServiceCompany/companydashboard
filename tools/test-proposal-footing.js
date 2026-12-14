@@ -169,8 +169,8 @@ assert(
 );
 // page 7 and the detail pages must call the one function
 const src = rd(REP);
-assert(/function _tierPartsRounded[\s\S]{0,400}_rptFootTier\(/.test(src), 'page 7 helper calls _rptFootTier');
-assert((src.match(/_rptFootTier\(/g) || []).length >= 4, 'page 7, panel and detail pages all call _rptFootTier');
+assert(/function _rptA36FootOf[\s\S]{0,400}_rptFootTier\(/.test(src), 'the one footing helper of the tier cost data (the Cost Estimate table and the Cost Summary read it) calls _rptFootTier');
+assert((src.match(/_rptFootTier\(/g) || []).length >= 3, 'the tier cost data and the itemized pages call _rptFootTier');
 
 // ---- 4. monthly allowance -----------------------------------------------------------------------------------
 const alw = (b) => {

@@ -256,7 +256,7 @@ const sum = (rs) => rs.reduce((s, r) => s + r.lineTotal, 0);
     const b = src.indexOf('\nfunction ', a + 10);
     return src.slice(a, b > -1 ? b : a + 20000);
   };
-  const text = [fn('rptPageASHRAE36ProposalCover'), fn('_rptA36TierPlain'), fn('_rptA36NotNowSentence'), fn('rptPageASHRAE36ProposalPricing')].join('\n') +
+  const text = [fn('rptPageASHRAE36ProposalCover'), fn('_rptA36TierPlain'), fn('_rptA36CostSummaryHTML'), fn('rptPageASHRAE36ProposalPricing')].join('\n') +
     src.slice(src.indexOf('var _RPT_A36_TIER_PLAIN'), src.indexOf('function _rptA36TierPlain'));
   // the string literals of every code line (a comment line is not client text; an identifier is not a literal)
   const bad = [];
@@ -270,7 +270,7 @@ const sum = (rs) => rs.reduce((s, r) => s + r.lineTotal, 0);
       });
     });
   assert.deepStrictEqual(bad, [], 'a client string says "finding"');
-  assert.ok(/Assessment Results/.test(src), 'page 1 heading is Assessment Results');
-  ok('no string of the proposal pages says "finding"; page 1 heading is "Assessment Results"');
+  assert.ok(/Executive Summary/.test(src) && /Cost Summary/.test(src), 'page 1 headings are Executive Summary and Cost Summary (Matt 2026-12-14: Assessment Results removed)');
+  ok('no string of the proposal pages says "finding"; page 1 headings are "Executive Summary" and "Cost Summary"');
 }
 console.log(n + ' checks passed');

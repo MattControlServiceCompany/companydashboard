@@ -87,7 +87,7 @@ const near = (a, b) => Math.abs(a - b) < 0.006;
         propHits: propText.match(/.{0,40}(set ?point|schedul).{0,40}/gi) || [],
         audPricesSp: /Service Proposal[^.]{0,80}(setpoint|schedule)|(setpoint|schedule)[^.]{0,80}Service Proposal/i.test(audText),
         removed: { builder: typeof buildSetpointReprogramRows, plan: typeof _a36SetpointReprogramPlan, sched: typeof SCHEDULE_HOURS_PER_UNIT, sp: typeof SETPOINT_REPROGRAM_HOURS_PER_ZONE },
-        step1: _rptA36Step1Text(),
+        step1: typeof _rptA36Step1Text,
       };
     });
 
@@ -112,9 +112,9 @@ const near = (a, b) => Math.abs(a - b) < 0.006;
     ok(out.propLen > 500, 'the Service Proposal rendered (' + out.propLen + ' characters)');
     ok(out.propHits.length === 0, 'the Service Proposal text has no setpoint or schedule word: ' + JSON.stringify(out.propHits));
     // ---- Step 1 text: one text for the step table and the Order of Work, with no setpoint sentence ----
-    ok(out.step1 === 'Equipment check: Control Service Company confirms each unit works and what to program.', 'Step 1 text: ' + out.step1);
+    ok(out.step1 === 'undefined', 'the Step 1 sentence builder is gone: the Order of Work is a table of short names (Matt 2026-12-14)');
     const src = require('fs').readFileSync(path.join(ROOT, 'app', 'report-engine.js'), 'utf8');
-    ok((src.match(/_rptA36Step1Text\(\)/g) || []).length === 2, 'the Order of Work uses _rptA36Step1Text (1 definition + 1 use + the test; Matt 2026-11-19: the step table is gone)');
+    
     ok(!/setpointZones|isSetpointReprogram/.test(src), 'report-engine.js has no setpointZones or isSetpointReprogram');
   } finally {
     await ctx.close();

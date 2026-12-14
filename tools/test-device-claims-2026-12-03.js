@@ -81,7 +81,6 @@ const ok = (c, m) => {
       const unitOf = (bName, eqName) => unit(bName, eqName);
       const damper = (bName, eqName) => _pricingDriveIsPriced(unitOf(bName, eqName), 'raDampCmd');
       const fanDrive = (bName, eqName) => _pricingDriveIsPriced(unitOf(bName, eqName), 'sfSpeedCmd');
-      const ruleText = _rptA36PowerMeterRuleText(d);
       const counts = _a36PowerMeterCounts(d);
       const plantText = (bName) => {
         const row = rows.find((r) => r.building === bName && r.category === 'hwp');
@@ -109,7 +108,7 @@ const ok = (c, m) => {
         golfPumpDrivePriced: _pricingDriveIsPriced(d.buildings.find((x) => x.name === 'Golf Library').equipResults[0], 'hwPumpSpeed'),
         juliet: _pricingDriveIsPriced(d.buildings.find((x) => x.name === 'Juliet Library').equipResults.find((e) => e.category === 'hwp'), 'hwPumpSpeed'),
         foxtrotRows: proposal.filter((r) => /Foxtrot/.test(JSON.stringify(r))).map((r) => r.item + ' x' + r.qty),
-        ruleText, counts,
+        counts,
         golf: plantText('Golf Library'), hotel: plantText('Hotel Library'),
       };
     });
@@ -162,7 +161,6 @@ const ok = (c, m) => {
     ok(out.damperEconomizerDamper === true, 'rule 3: an Economizer Damper point is damper evidence');
     // 4. power meters
     ok(out.counts && out.counts.have === 1 && out.counts.total === 9, 'rule 4: the meter counts come from one reader (have ' + (out.counts && out.counts.have) + ' of ' + (out.counts && out.counts.total) + ')');
-    ok(/1 of the 9 buildings already have a power meter/.test(out.ruleText) && /large enough/.test(out.ruleText), 'rule 4: the proposal states the meter rule (' + out.ruleText.trim() + ')');
     // 5. pump drive
     ok(out.golf.speed.plain === 'amps' && !/variable frequency/.test(out.golf.phrase), 'rule 5: pumps with amps only are not called variable frequency drive pumps (' + out.golf.speed.plain + ': ' + out.golf.phrase + ')');
     // Matt 2026-12-09 #1 principle: point list, no inferred logic

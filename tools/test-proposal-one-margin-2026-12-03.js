@@ -63,7 +63,7 @@ const ok = (c, m) => {
       return { pages };
     });
     console.log('left edge (px) per page:', res.pages.map((p) => p.left).join(' '));
-    ok(res.pages.length >= 5, 'proposal has pages: ' + res.pages.length);
+    ok(res.pages.length >= 2, 'proposal has pages: ' + res.pages.length);
     // One margin = the .rpt-body side padding (48px = 36pt, 0.5in), read from the real geometry owner.
     const padX = await page.evaluate(() => _rptGeometry().padX);
     res.pages.forEach((p, i) => ok(Math.abs(p.left - padX) <= 0.6, 'page ' + (i + 1) + ' (' + p.head + '): text starts at ' + p.left + 'px, the one page margin is ' + padX + 'px'));

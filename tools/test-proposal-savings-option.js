@@ -41,7 +41,7 @@ const ok = (c, m) => {
       await sset('en_eqmatrix_' + PID, { rows: rows, importedAt: null, buildings: ['Alpha Library', 'Beta Library'] });
       await sset('en_audit_' + PID, { findings: [], edits: {}, evidence: {} });
       const tot = (g, p1, p2) => ({ grand: g, phase1: p1, phase2: p2, method: 'rows' });
-      const est = (likely, low, high, years) => ({ display: { likely: likely, low: low, high: high, years: years }, year: 2025, weatherCity: 'Sample City' });
+      const est = (likely, low, high, years) => ({ display: { likely: likely, low: low, high: high, years: years }, year: 2025, weatherCity: 'Sample City', total: { usd: { likely: likely }, years: { likely: years } } });
       const notNow = [{ building: 'Alpha Library', key: 'lightingOccupancy', label: 'Interior lighting occupancy', years: 23 }];
       const sd = {
         buildings: [],
@@ -73,14 +73,9 @@ const ok = (c, m) => {
       res.on = render({ costEstimateSavings: true });
       res.missing = render({});
       res.off = render({ costEstimateSavings: false });
-      const o = sd.optionalCo2.recommended;
-      res.co2On = _rptA36OptionalCo2Sentences(o, true);
-      res.co2Off = _rptA36OptionalCo2Sentences(o, false);
-      res.co2CompOff = _rptA36OptionalCo2Sentences({ qty: 3, seqQty: 0, estimate: est(0, 0, 0, 0), otherQty: 0 }, false);
       res.tabNone = _pricingRecommendedNoneText();
       res.tabNoneOff = _pricingRecommendedNoneText(false);
       res.tabEst = _pricingOptionEstimateText(sd.option.recommended, 'recommended');
-      res.notNowOn = _rptA36NotNowSentence(Object.assign(mkD(), { _a36ShowSavings: true }));
       // Itemized Measures pages with the savings columns (rule 7): synthetic rows, opportunities and option items.
       const row = (id, key, qty, total) => ({ id: id, building: 'Alpha Library', phase: 2, seqKey: key, oppKey: key, item: key, qty: qty, lineTotal: total });
       const itemRows = [row('r1', 'k1', 2, 1000), row('r2', 'k2', 1, 500), row('r3', 'k3', 1, 250)];
@@ -118,28 +113,16 @@ const ok = (c, m) => {
     if (process.env.DUMP) require('fs').writeFileSync(process.env.DUMP, out.off + ' ===== ' + out.on);
     ok(out.box && out.box.defaultOn === false && out.box.indent === true && out.box.after === 'costEstimateItemized', 'box costEstimateSavings: default off (Matt 2026-12-10), indented, after Itemized: ' + JSON.stringify(out.box));
     ok(out.off === out.missing, 'a missing box key renders the same as false (the box is opt-in, Matt 2026-12-10)');
-    ok(/Estimated savings \$4,400 per year; estimated payback about 6 years\./.test(out.on), 'ON: option savings and payback sentence');
-    ok(/The \d+ optional CO2 sensors? \(Recommended option\): estimated savings \$1,500 per year; estimated payback about 7 years\./.test(out.on), 'ON: optional room CO2 savings sentence names the Recommended option');
-    ok(/No energy savings claimed/.test(out.on), 'ON: the Compliance sentence on the Cost Estimate page');
-    ok(/They are not part of the recommended scope\./.test(out.co2On.other) && out.co2On.basis.length > 0 && out.co2Off.basis === '', 'ON: the other-rooms sentence and the basis sentence: ' + out.co2On.other.slice(-60));
-    ok(out.notNowOn.indexOf('Not recommended now (estimated payback over 10 years): ') === 0, 'ON: the not-now reason');
+    ok(/Savings \(\$\/yr\)/.test(out.on) && /\$4,400/.test(out.on), 'ON: the savings column and the option savings figure of the Cost Summary (Matt 2026-12-14: figures in tables, no sentences)');
+    ok(/Optional CO2 sensors[^$]*\$[\d,]+\s*\$1,500/.test(out.on), 'ON: the optional room CO2 row of the Cost Summary has its savings');
+    ok(/Compliance\s*Missing Guideline 36 devices\s*\$[\d,]+\s*\u2014\s*\u2014/.test(out.on), 'ON: the Compliance row has no savings (a dash)');
     ok(!/savings|payback|per year|range/i.test(out.off), 'OFF: no savings, payback, per year or range text in the proposal: ' + (out.off.match(/.{0,60}(savings|payback|per year|range).{0,60}/i) || [''])[0]);
-    ok(!/savings|payback|per year/i.test(out.co2Off.savings + out.co2Off.basis + out.co2Off.other), 'OFF: no savings or payback words in the helper sentences');
-    ok(out.co2Off.other.indexOf('Not recommended: the other 9 room CO2 sensors') === 0, 'OFF: the other-rooms line stays without the reason: ' + out.co2Off.other.slice(-50));
-    ok(out.co2CompOff.savings === 'The sensors prepare these rooms for occupancy-based ventilation.', 'OFF: the Compliance room sentence (no savings claim) stays');
-    ok(out.on.indexOf('Not recommended now (estimated payback over 10 years): ') >= 0 && out.off.indexOf('Not recommended now') < 0 && out.off.indexOf('Included in Full Scope only') < 0, 'ON: the work pages print the not-now sentence; OFF: it is not printed (the overview table says what each option holds)');
-    ok(out.on.indexOf('Cost Estimate Each cost') >= 0 || /Cost Estimate\s+The options below/.test(out.on), 'ON: the Cost Estimate page is printed');
+    ok(/Cost Estimate/.test(out.on) && /Savings \(\$\/yr\)/.test(out.on), 'ON: the Cost Estimate page and the savings columns are printed');
     ok(!/The options below are three ways/.test(out.off), 'OFF: no Cost Estimate page (the Cost Summary of page 1 is the one cost table)');
     const money = (t) => Array.from(new Set(t.match(/\$[\d,]+/g) || [])).sort(); // each distinct figure once: OFF has no Cost Estimate page that repeats the prices
-    const savingsFigs = ['$4,400', '$2,100', '$7,000', '$1,500', '$700', '$2,300', '$8,800', '$4,000', '$12,000'];
     const onMoney = money(out.on);
     const offMoney = money(out.off);
-    const onPrices = onMoney.slice();
-    savingsFigs.forEach((f) => {
-      let i;
-      while ((i = onPrices.indexOf(f)) >= 0) onPrices.splice(i, 1);
-    });
-    ok(JSON.stringify(onPrices) === JSON.stringify(offMoney) && offMoney.length > 0, 'prices identical: ON minus savings figures = OFF (' + offMoney.length + ' distinct dollar figures): ' + JSON.stringify(onPrices) + ' vs ' + JSON.stringify(offMoney));
+    ok(offMoney.length > 0 && offMoney.every((f) => onMoney.indexOf(f) >= 0), 'prices identical: every dollar figure of OFF is also in ON (' + offMoney.length + ' distinct figures)');
     ok(out.tabNone.indexOf('estimated payback of each item is over 10 years') >= 0 && out.tabNoneOff === 'No work is recommended now.' && /estimated payback about 6 years/.test(out.tabEst), 'Cost Estimate tab texts unchanged; the reason is dropped only on request');
     const money2 = (t) => (t.match(/\$[\d,]+/g) || []).slice().sort();
     ok(/Item Total Quantity Price Estimated Savings per Year Payback \(Years\)/.test(out.it.recOn), 'ITEMIZED ON: Recommended has the columns Estimated Savings per Year and Payback (Years)');

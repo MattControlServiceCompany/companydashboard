@@ -47,7 +47,7 @@ const ok = (c, m) => {
         const type = model.types[0];
         const recRows = [].concat.apply([], model.types.map((t) => t.rows.filter((r) => r.lines.recommended).map((r) => r.lines.recommended.rows)));
         const betaRow = type.rows.filter((r) => r.lib === 'Beta Library')[0];
-        return { sentence: _rptA36TypeSentence(type), overviewBeta: _rptA36TypeOverviewCell({ rows: [betaRow] }, 'recommended'), nLibs: new Set(type.rows.map((r) => r.lib)).size, counted: _a36CountRows([].concat.apply([], recRows)).sequences };
+        return { betaSequences: _a36CountRows(betaRow.lines.recommended.rows).sequences, nLibs: new Set(type.rows.map((r) => r.lib)).size, counted: _a36CountRows([].concat.apply([], recRows)).sequences };
       } finally {
         window._rptA36ProposalSummaryData = real.sd;
         window._pricingGetEstimate = real.est;
@@ -56,8 +56,7 @@ const ok = (c, m) => {
       }
     });
     ok(res.counted === 4, 'the cover rule (_a36CountRows) counts 4 control sequences in the two lines: ' + res.counted);
-    ok(res.nLibs === 2 && /Supply air temperature reset: /.test(res.sentence), 'the type sentence names the sequence of the device line (Beta) as well as the sequence line (Alpha): ' + res.sentence);
-    ok(res.overviewBeta === 'Devices and programming', 'the device line that holds a sequence row is "Devices and programming" in the overview: ' + res.overviewBeta);
+    ok(res.nLibs === 2 && res.betaSequences === 2, 'the device line (Beta) holds its sequence rows as well as the sequence line (Alpha): ' + res.betaSequences + ' sequences in ' + res.nLibs + ' libraries (the Work by Library table counts them with _a36CountRows)');
     ok(errs.length === 0, 'no page errors: ' + errs.slice(0, 2).join(' | '));
   } finally {
     await ctx.close();

@@ -4973,6 +4973,23 @@ function _pricingOptionSavingsEstimate(projId, rows, estimate, totals, ctx) {
     totalPrice: totals && totals.grand != null ? totals.grand : null,
     external: _pricingExternalUse(projId, names),
   });
+  // The HVAC load of each building of the estimate (the same base the overlap rule uses, _pricingMeasureBuilding .base: the HVAC Load Estimate, the Rules of Thumb only where it has no
+  // figure) with the hours of each calendar month in which the heating and the cooling of the outdoor air work (msOutdoorAirMonthly: the occupied window of the typical year, the weights
+  // every weather part of the monthly savings split already uses). svMonthlyHvacLoad lays the yearly load over the months with them. No new saving and no new weather model.
+  var hvac = {};
+  names.forEach(function (name) {
+    var bb = bldOf(name);
+    if (!bb) return;
+    var hours = msOutdoorAirMonthly(bb.m, 'heatEl');
+    hvac[name] = {
+      cool: bb.m.base.cool,
+      heatEl: bb.m.base.heatEl,
+      heatGas: bb.m.base.heatGas,
+      fan: bb.m.endUse.fan && bb.m.endUse.fan.annual > 0 ? bb.m.endUse.fan.annual : 0,
+      heatHours: hours.heatEl ? hours.heatEl.hours : null,
+      coolHours: hours.cool ? hours.cool.hours : null,
+    };
+  });
   return {
     claims: rolled.claims,
     complete: rolled.complete,
@@ -4995,6 +5012,7 @@ function _pricingOptionSavingsEstimate(projId, rows, estimate, totals, ctx) {
     buildings: rolled.buildings,
     total: rolled.total,
     display: rolled.display,
+    hvac: hvac,
   };
 }
 
@@ -5281,7 +5299,7 @@ function _pricingRecommendedNoneText(withReason) {
    the tier the tab shows (from _pricingTierRowsSplit, the same build that gave the base rows).
    Quantity and cost come from _pricingOptionalZoneCo2Summary / _pricingComputeFilteredTotals, the same
    functions the proposal and the Excel export read. Returns '' when the tier has no optional rows. */
-function _pricingOptionalZoneCo2HTML(projId, rawRows, remainderRows) {
+function _pricingOptionalZoneCo2HTML(projId, rawRows, remainderRows, tierKey) {
   if (!rawRows || !rawRows.length) return '';
   var estimate = _pricingGetEstimate(projId);
   var all = _pricingApplyQtyOverrides(projId, _pricingApplyLaborOverrides(projId, rawRows));
@@ -5305,8 +5323,18 @@ function _pricingOptionalZoneCo2HTML(projId, rawRows, remainderRows) {
   var otherQty = (remainderRows || []).reduce(function (n, r) {
     return (!filterBldg || r.building === filterBldg) && toggles[r._baseId || r.id] !== false ? n + (r.qty || 0) : n;
   }, 0);
+  // The estimated savings of the optional sensors: the ONE estimate the proposal prints (_pricingComputeSummaryData optional[tier].estimate; for Recommended it is after the
+  // overlap with the Recommended measures, _pricingOptionalCo2AfterOverlap). It covers every building: with a building filter on, Recommended shows no estimate (the part of
+  // the building after the overlap is not computed here) and any other tier shows the estimate of the rooms shown.
+  var optionalEstimate = null;
+  if (!filterBldg && tierKey) {
+    var summaryOptional = _pricingComputeSummaryData(projId, estimate).optional[tierKey];
+    optionalEstimate = summaryOptional ? summaryOptional.estimate : null;
+  } else if (tierKey !== 'recommended') {
+    optionalEstimate = _pricingZoneCo2SavingsEstimate(projId, shown, estimate, totals);
+  }
   var estText = _pricingZoneCo2EstimateText(
-    _pricingZoneCo2SavingsEstimate(projId, shown, estimate, totals),
+    optionalEstimate,
     shown.some(function (r) {
       return r.phase === 2;
     }),
@@ -9037,7 +9065,7 @@ function _pricingRenderCondensedTab(projId, el, estimate, tier) {
         ? '<div style="margin:0 14px 10px;font-size:11px;color:var(--text2)">Hardware and installation (' + _pricingFmt(condWb.phase1) + ') is hidden. Use the Hardware &amp; Install button to show it.</div>'
         : '',
     section('Programming', agg.lb),
-    _pricingOptionalZoneCo2HTML(projId, _tierSplit.optional, _tierSplit.remainder),
+    _pricingOptionalZoneCo2HTML(projId, _tierSplit.optional, _tierSplit.remainder, tier === 'full-scope' ? 'full-scope' : 'compliance'),
     emptyState,
     '</div>',
     '<div class="ch-panel-footer" style="display:flex;flex-wrap:wrap;gap:10px 20px;align-items:center;padding:10px 14px;background:var(--s1);border-top:2px solid var(--border2);flex-shrink:0">',
@@ -12024,7 +12052,7 @@ initCostEstimateTab = function initCostEstimateTab(projId) {
   // that wins first) — means this combined "extra info" region absorbs whatever slack is left and
   // scrolls internally if it doesn't fit, instead of anything above it being invisibly cut off.
   // Each table's own bounded max-height/scroll (240px / 220px) is unchanged.
-  var optionalZoneCo2HTML = _pricingOptionalZoneCo2HTML(projId, optionalZoneCo2Rows, _tierSplit.remainder);
+  var optionalZoneCo2HTML = _pricingOptionalZoneCo2HTML(projId, optionalZoneCo2Rows, _tierSplit.remainder, tier === 'recommended' || tier === 'full-scope' ? tier : 'compliance');
   var extraInfoHTML =
     optionalZoneCo2HTML || laborBreakdownHTML || timelineHTML
       ? '<div style="flex:1;min-height:0;overflow:auto;display:flex;flex-direction:column">' +

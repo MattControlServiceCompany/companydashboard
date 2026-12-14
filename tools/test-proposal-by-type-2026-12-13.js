@@ -101,16 +101,10 @@ const ok = (c, m) => {
           nameOcc: _rptA36TypeName(['Occupancy-Based Ventilation (Zone Terminals)', 'Occupancy-Based Ventilation (Air Handling Units)']),
           nameOv: _rptA36TypeName(['Cold deck setpoint override', 'Chilled water differential pressure setpoint override', 'Duct static pressure setpoint override'], ['Manual override']),
           nameTwo: _rptA36TypeName(['Occupancy-Based Ventilation (Zone Terminals)', 'Occupancy-Based Ventilation (Air Handling Units)'], ['Control sequence']),
-          ovName: _rptA36OverrideSetpointName({ key: 'satOverride', issueShort: 'Cold deck setpoint override' }),
-          ovFallback: _rptA36OverrideSetpointName({ key: 'spOverride' }),
-          disabledSentence: _rptA36TypeSentence({ rows: [{ opp: { key: 'disabledSequences', disabledShort: ['pump freeze protection', 'plant lockout', 'economizer'] }, lines: { recommended: { opp: { key: 'disabledSequences' }, rows: [], devices: [] } } }, { opp: { key: 'disabledSequences', disabledShort: ['economizer'] }, lines: { recommended: { opp: { key: 'disabledSequences' }, rows: [], devices: [] } } }] }),
-          terminalAll: _rptA36TypeCellText({ opp: { key: 'terminalStandard', kind: 'terminalStd', lib: 'A', units: 70 }, qty: 103, desc: '', item: 'A: x', devices: [], rows: [] }),
-          terminalSame: _rptA36TypeCellText({ opp: { key: 'terminalStandard', kind: 'terminalStd', lib: 'A', units: 25 }, qty: 25, desc: '', item: 'A: x', devices: [], rows: [] }),
           planNoSafety: _rptA36TierPlain('compliance', false, false),
           planSafety: _rptA36TierPlain('compliance', false, true),
           count: _a36CountRows([{ phase: 1, qty: 2 }, { phase: 1, qty: 1, isFddAddon: true }, { phase: 1, qty: 5, ioOnly: true }, { phase: 2, seqKey: 'x', qty: 3 }]),
           nameOne: _rptA36TypeName(['Economizer']),
-          overview: model.types.map((t) => ['recommended', 'compliance', 'full-scope'].map((k) => _rptA36TypeOverviewCell(t, k))),
           pages: pageList.length,
         };
       } finally {
@@ -128,24 +122,19 @@ const ok = (c, m) => {
     ok(res.nameOv === 'Manual override', 'differing issue names with one Audit Type word (Manual override) take that word: ' + res.nameOv);
     ok(res.nameTwo === 'Occupancy-Based Ventilation', 'the general Type word "Control sequence" is not a name: ' + res.nameTwo);
     ok(res.types.find((t) => t.n === 3).name === 'Manual override', 'the type block of the overrides is named by the Audit Type word');
-    ok(res.ovName === 'supply air temperature setpoint' && res.ovFallback === 'duct static pressure setpoint', 'A: one name per setpoint, from the key (review round 2): the cold deck wording of the Audit line is not printed: ' + res.ovName + ' / ' + res.ovFallback);
-    ok(/Disabled sequences turned back on: pump freeze protection, plant lockout and economizer\. These sequences are already in the control programs but switched off/.test(res.disabledSentence) && !/rotation/.test(res.disabledSentence), 'B: the disabled-sequence clause lists the sequences the project has: ' + res.disabledSentence);
-    ok(!/freeze/.test(res.planNoSafety) && /freeze protection/.test(res.planSafety), 'C: the Compliance description names freeze protection only when Compliance holds a safety sequence');
+    ok(!/safety/i.test(res.planNoSafety) && /safety/i.test(res.planSafety), 'C: the Compliance description names safety programming only when Compliance holds a safety sequence');
     ok(res.count.sensors === 2 && res.count.sequences === 3, 'D: a device count skips the fault report add-on and the io-only points: ' + JSON.stringify(res.count));
-    ok(res.terminalAll === 'Upgrade all 103 programs (70 lack the standard features)' && res.terminalSame === 'Upgrade 25 programs', 'G: a terminal unit upgrade says when the price covers more units than the Audit lists: ' + res.terminalAll + ' / ' + res.terminalSame);
     ok(Object.keys(res.lineHits).length === 10 && Object.keys(res.lineHits).every((k) => res.lineHits[k] === 1), 'each of the 10 cost lines is in exactly one type block: ' + JSON.stringify(res.lineHits));
     ok(['recommended', 'compliance', 'full-scope'].every((k) => res.lineCounts[k].model === res.lineCounts[k].detail), 'the lines of each option in the blocks = the lines of the option: ' + JSON.stringify(res.lineCounts));
     ok(['recommended', 'compliance', 'full-scope'].every((k) => res.sums[k].model === res.sums[k].detail), 'the quantities of each option add up to the cost lines: ' + JSON.stringify(res.sums));
     ok(!res.types.find((t) => t.n === 4) && !/Zone setpoints|setpoints differ/.test(res.text), 'the setpoint type is not in the Service Proposal (Matt 2026-11-18: take out anything that has to do with changing set points or schedules)');
     ok(!/No\. 4  Zone/.test(res.text), 'no block for the unpriced type');
-    ok(res.overview[1].join('|') === 'Devices|Not included|Devices', 'overview cells of the power meter type: ' + res.overview[1].join('|'));
-    ok(res.overview[2].join('|') === 'Remove overrides|Not included|Remove overrides', 'overview cells of the override type: ' + res.overview[2].join('|'));
-    ok(/Remove 2 manual overrides/.test(res.text) && /RTU-1 and RTU-2/.test(res.text) && /RTU-1 and RTU-2: duct static pressure setpoint/.test(res.text) && !/cold deck/.test(res.text), 'an override prints (one name per setpoint, from the key) its quantity, its units and its setpoint: ' + res.text.slice(res.text.indexOf('No. 3'), res.text.indexOf('No. 3') + 400));
-    ok(/Install 1 differential pressure sensor/.test(res.text) && /Program hot water pump pressure reset/.test(res.text) && /Install 1 building power meter/.test(res.text), 'option cells are short lines: Install 1 differential pressure sensor / Program ...');
+    ok(!/cold deck/.test(res.text) && /Manual override/.test(res.text), 'the override type is a row of the Work by Opportunity Type table; the old cold deck wording is not printed (Matt 2026-12-14: no sentences in the tables)');
+    ok(/Work by Opportunity Type/.test(res.text) && /Work by Library/.test(res.text), 'the type and library scope tables are printed (Matt 2026-12-14: tables, not sentences)');
     ok(!/Devices:|Programming:|Control Points not|[A-Z][a-z]+ [A-Z][a-z]+ Sensor/.test(res.text.replace(/No\. \d[^]*?(?=Library)/g, '')), 'no Devices:/Programming: labels and no Title Case device names in the cells');
-    ok(res.text.indexOf('Probe <b>x</b> & Co') > -1, 'the first cell of the Other work table is escaped like the others (a name with markup prints as text)');
-    ok(!/\u2014/.test(res.text.slice(res.text.indexOf('Other work in the options'))), 'the Other work table prints Not included, never a dash');
-    ok(/Not included/.test(res.text), 'an option with no line for a library prints Not included');
+    ok(res.text.indexOf('<b>x</b>') < 0, 'a name with markup never prints as markup (every cell is escaped)');
+    ok(/\u2014/.test(res.text), 'a count table prints a dash for no work');
+    ok(!/Not included/.test(res.text), 'the count tables print a dash, never the words Not included');
     ok(!/saving|payback/i.test(res.text), 'no saving or payback text with the box off');
     ok(!/CO₂/.test(res.text), 'no subscript CO2 in the work pages');
     ok(res.pages >= 1, 'the work pages build: ' + res.pages);

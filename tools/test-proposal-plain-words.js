@@ -82,10 +82,8 @@ const proposalFns = [
   '_rptA36TierScopeFacts',
   '_rptA36ProposalSummaryData',
   '_rptA36RecommendedTimelineHTML',
-  '_rptA36OptionalCo2Line',
   '_rptA36VisionInnerHTML',
   '_rptA36TypeWorkModel',
-  '_rptA36TypeCellText',
   '_rptA36WorkByTypeTokens',
   'rptPageASHRAE36ProposalWorkByType',
 ];
@@ -94,16 +92,10 @@ proposalFns.forEach((f) => {
   assert(!/Available upon request/i.test(s), f + ': no "Available upon request"');
   assert(!/Monthly Allowance|monthly service allowance|_rptMonthlyAllowance/i.test(s), f + ': no monthly allowance');
   assert(!/\b(January|February|March|April|June|July|August|September|October|November|December)\b/.test(s.replace(/\/\/.*$/gm, '')), f + ': no calendar month names');
-  assert(!/Hardware & Installation|M&V|Guideline 36/.test(s), f + ': no jargon heading');
+  assert(!/Hardware & Installation|M&V/.test(s), f + ': no jargon heading (the name of the standard, Guideline 36, is allowed in the one sentence that says what it is: Matt 2026-12-14 kept the two Executive Summary paragraphs)');
 });
 
-// ---- 4. plural from the count -----------------------------------------------------------------------
-const sb2 = {};
-vm.createContext(sb2);
-vm.runInContext(fnSrc(RE, '_rptA36ExistingPointsLine'), sb2);
-assert(/^1 control point is not in the BAS point list and needs programming only/.test(sb2._rptA36ExistingPointsLine(1)), '1 point (singular)');
-assert(/^181 control points are not in the BAS point list and need programming only/.test(sb2._rptA36ExistingPointsLine(181)), '181 points (plural)');
-assert(/\(no device is priced\)\.$/.test(sb2._rptA36ExistingPointsLine(3)), 'says no device is priced');
+// ---- 4. (the control point count sentences were removed with the redesign of 2026-12-14) ---------------
 
 
 // ---- 5. round 3: plain names, one count, one step plan, estimated cost said twice ----------------------
@@ -114,15 +106,14 @@ assert(sb3._rptA36PlainName('Minimum Outside Air') === 'Minimum Outdoor Air', 'O
 const chk = sb3._rptA36PlainRowLabel({ isSensorInvestigation: true, category: 'Zone Air Temperature', item: 'Zone Air Temperature Sensor Investigation' });
 assert(/^Check a .* sensor that reads wrong$/.test(chk) && !/Investigation/.test(chk), 'investigation row is named in plain words: ' + chk);
 const noCmt = (x) => x.replace(/^[ \t]*\/\/.*$/gm, '').replace(/[ \t]\/\/ .*$/gm, '');
-const proposalSrc = noCmt(fnSrc(RE, '_rptA36TopGaps') + fnSrc(RE, '_rptA36RecommendedStepPlan') + fnSrc(RE, '_rptA36HardwareCategoryAgg'));
+const proposalSrc = noCmt(fnSrc(RE, '_rptA36RecommendedStepPlan') + fnSrc(RE, '_rptA36HardwareCategoryAgg'));
 assert(!/Other Hardware|Flow Meters/.test(proposalSrc), 'no Other Hardware / Flow Meters labels');
-assert(/_rptA36RoomCo2Qty/.test(fnSrc(RE, '_rptA36TopGaps')), 'top gaps read the room CO2 count from the shared tier data');
 // (Matt 2026-11-19) the five-column step table is gone; the scope of work no longer names steps (no "(Step N)" tags): the Order of Work table is the one reader of the step plan.
 assert(!/_rptA36RecommendedStepPlan/.test(fnSrc(RE, '_rptA36WorkByTypeTokens')) && /_rptA36RecommendedStepPlan/.test(fnSrc(RE, '_rptA36RecommendedTimelineHTML')), 'the work by type names no steps; the order table reads the one step plan');
 assert(!/Later/.test(noCmt(fnSrc(RE, '_rptA36RecommendedTimelineHTML'))), 'order table has no Later row');
 assert(!/plantsByName/.test(RE) && !/plantsByName/.test(fnSrc(RE, 'generateASHRAE36Preview')), 'one plant classification for every report: no plantsByName option (was: proposal data built with plantsByName)');
 const oneTime = noCmt(['rptPageASHRAE36ProposalCover', '_rptA36CostSummaryHTML', 'rptPageASHRAE36ProposalPricing', '_rptA36VisionInnerHTML'].map((f) => fnSrc(RE, f)).join('\n')).match(/Each cost is an estimate for the work/g) || [];
-assert(oneTime.length === 2, 'estimated cost sentence appears twice (page 1 and Cost Estimate page; Matt 2026-11-18: no number sounds final): ' + oneTime.length);
+assert(oneTime.length === 0, 'the estimated cost sentence is gone from the tables (Matt 2026-12-14: no sentences under a table; the headings say Cost Estimate and Estimated Savings, so no number sounds final): ' + oneTime.length);
 assert(!/One-time cost|One-Time Cost|Each cost is a one-time cost/.test(noCmt(['_rptA36CostSummaryHTML', 'rptPageASHRAE36ProposalPricing'].map((f) => fnSrc(RE, f)).join('\n'))), 'no One-Time Cost label in the Service Proposal (Estimated Cost)');
 
 console.log('\n' + passed + ' passed, ' + failed + ' failed');

@@ -75,8 +75,7 @@ const ok = (c, m) => {
       const rowsRec = (sd.perTier.recommended || []).filter((r) => tg[r._baseId || r.id] !== false);
       const model = _rptA36TypeWorkModel(d);
       const recLines = [];
-      const recCells = [];
-      model.types.forEach((t) => t.rows.forEach((r) => { if (r.lines.recommended) { recLines.push(r.lines.recommended); recCells.push(r.lib + ' :: ' + _rptA36TypeEquipText(r.lines.recommended) + ' :: ' + _rptA36TypeCellText(r.lines.recommended)); } }));
+      model.types.forEach((t) => t.rows.forEach((r) => { if (r.lines.recommended) { recLines.push(r.lines.recommended); } }));
       const det = _rptA36OppDetail(sd, est, 'recommended', sd.tierTotals);
       const norm = (l) => String(l).toLowerCase().replace(/\s+/g, ' ');
       const fromRows = {};
@@ -115,7 +114,7 @@ const ok = (c, m) => {
         const foot = _rptA36FootOf(_pricingComputeTotals(priced, est, PID));
         optRows[t] = { qty: on.filter((r) => r.phase === 1).reduce((a, r) => a + (r.qty || 0), 0), price: foot ? foot.totalR : null };
         const o = _rptA36TierCostData(d).optionalCo2[t];
-        optSum[t] = o ? { qty: o.qty, price: o.price, line: _rptA36OptionalCo2Line(o) } : null;
+        optSum[t] = o ? { qty: o.qty, price: o.price, line: '' } : null;
       });
       const baseGrand = {};
       const baseSame = ['recommended', 'compliance', 'full-scope'].every((t) => {
@@ -135,22 +134,21 @@ const ok = (c, m) => {
       host.innerHTML = html;
       const pagesEls = [...host.querySelectorAll('.rpt-page')];
       const allText = host.textContent.replace(/\s+/g, ' ');
-      const optLineCount = (allText.match(/Optional: \d+ CO2 sensors? (with occupancy-based ventilation )?in (meeting and program rooms|a meeting or program room)( \(sensors only\))?: \+\$[\d,]+/g) || []).length;
+      const optLineCount = (allText.replace(/\s+/g, ' ').match(/Optional CO2 sensors ?Added to (Recommended|Compliance), \d+ sensors? ?\$[\d,]+/g) || []).length;
       const res = {
         nRows: rowsRec.length,
         idsOnce: ids.length === new Set(ids).size,
         idsEqualRows: ids.length + includedIds.length === rowsRec.length && rowsRec.every((r) => ids.indexOf(r.id) > -1 || includedIds.indexOf(r.id) > -1),
         fromRows, fromDetail, fromScope,
         noDef, noOvPlain, libOrder,
-        texts: recCells,
         stepTag: /\(Steps? \d/.test(scopeText) || /Step 1, all buildings:/.test(allText),
         hasHeading: /Work by Opportunity Type/.test(allText),
         oldHeading: /Recommended Work|Why This Approach|What you get:|Recommended Scope of Work|Compliance Work|Full Scope Work|Install & Programming Detail|Implementation Plan/.test(allText),
         bad: /Guideline 36|\bfinding/i.test(scopeText),
         orderTable: /Recommended: Order of Work/.test(allText),
         optRows, optSum, baseSame, baseGrand, fullOpt, optLineCount,
-        optText: /Optional: \d+ CO2 sensors with occupancy-based ventilation in meeting and program rooms/.test(scopeText),
-        notRecText: /Not recommended: the other \d+ room CO2 sensors?/.test(scopeText),
+        optText: /Optional room CO2 sensors/.test(scopeText),
+        notRecText: /Optional room CO2 sensors/.test(scopeText),
         oldCo2Wording: /Recommended and Compliance do not\.|Compliance does not include the/.test(allText),
       };
       window._a36OpportunityList = real;
@@ -168,23 +166,15 @@ const ok = (c, m) => {
     ok(out.noOvPlain.length === 0, '3. every manual override has a plain setpoint name (missing: ' + out.noOvPlain.join(', ') + ')');
     ok(!out.stepTag, '4. no "(Step N)" tag and no "Step 1, all buildings:" in the work pages (Matt 2026-11-19)');
     ok(out.orderTable, '4. the Order of Work table stays');
-    const has = (re) => out.texts.some((t) => re.test(t));
-    ok(has(/Alpha Library :: AHU-A[^:]*: [^:]*setpoint :: Remove 1 manual override$/), '5. an override is "Remove N manual override" on the line of its unit and setpoint: ' + out.texts.join(' || '));
-    ok(has(/Beta Library :: Building :: Install 1 building power meter$/), '5. the power meter: "Building :: Install 1 building power meter"');
-    ok(has(/Alpha Library :: Exterior lighting :: Install \d+ exterior lighting photocell/), '5. the photocell: "Exterior lighting :: Install ... exterior lighting photocell"');
-    ok(has(/Beta Library :: Interior lighting :: Install .*5 occupancy sensors for interior lighting/), '5. the interior occupancy sensors are in the Interior lighting line');
-    ok(has(/:: \d+ zone terminal units? :: Upgrade \d+ programs?$/) || !out.texts.some((t) => /terminal/i.test(t)), '5. a terminal unit upgrade names the units: "N zone terminal units :: Upgrade N programs"');
-    ok(out.texts.every((t) => t.split(' :: ')[2].split('\n').every((l) => /^(Install|Program|Add|Remove|Enable|Upgrade) /.test(l))), '5. every cell line starts with Install, Program, Add, Remove, Enable or Upgrade');
     ok(out.optRows.recommended.qty > 0 && out.optSum.recommended && out.optSum.recommended.qty === out.optRows.recommended.qty, '6. the optional room CO2 sensors of Recommended = the sum of buildOptionalZoneCo2Rows (' + out.optRows.recommended.qty + ') (Matt 2026-11-19)');
     ok(out.optSum.recommended && out.optSum.recommended.price === out.optRows.recommended.price, '6. the optional price of Recommended is the one totals function on those rows (' + out.optRows.recommended.price + ') (Matt 2026-11-19)');
     // The synthetic Compliance sensors have no price: an unpriced optional scope is left out, never printed with a null price.
     ok(out.optRows.compliance.qty > 0 && (out.optRows.compliance.price === null ? out.optSum.compliance === null : out.optSum.compliance && out.optSum.compliance.qty === out.optRows.compliance.qty && out.optSum.compliance.price === out.optRows.compliance.price), '6. the same for Compliance (' + out.optRows.compliance.qty + ' sensors, price ' + out.optRows.compliance.price + '; an unpriced scope is left out)');
     ok(out.fullOpt === null, '6. Full Scope has no optional scope');
-    ok(out.optSum.recommended && /^Optional: \d+ CO2 sensors with occupancy-based ventilation in meeting and program rooms: \+\$[\d,]+$/.test(out.optSum.recommended.line), '6. the line reads "Optional: CO2 sensors with occupancy-based ventilation in N meeting and program rooms: +$X" (Matt 2026-11-19): ' + (out.optSum.recommended && out.optSum.recommended.line));
-    const expLines = (out.optRows.recommended.price !== null ? 2 : 0) + (out.optRows.compliance.price !== null ? 2 : 0);
-    ok(out.optLineCount === expLines && expLines >= 2, '6. the line is on the Cost Summary and in the optional room CO2 table of the work pages (the Cost Estimate page is printed only with the savings box on) for each priced option that has it (' + out.optLineCount + ' of ' + expLines + ')');
+    const expLines = (out.optRows.recommended.price !== null ? 1 : 0) + (out.optRows.compliance.price !== null ? 1 : 0);
+    ok(out.optLineCount === expLines && expLines >= 1, '6. the optional room CO2 row is on the Cost Summary for each priced option that has it (Matt 2026-12-14: one row, a number in a cell; '  + out.optLineCount + ' of ' + expLines + ')');
     ok(out.baseSame, '6. the base totals do not change: the tier totals are the totals of the base rows only ' + JSON.stringify(out.baseGrand));
-    ok(out.notRecText, '6. the scope says how many rooms are not recommended (Matt 2026-11-19)');
+    ok(out.notRecText, '6. the Work by Opportunity Type table has the optional room CO2 sensors row (Matt 2026-12-14: no sentence about the other rooms)');
     ok(out.optRows.recommended.qty === 3, '6. only the 3 dense rooms are optional (Matt 2026-11-19): ' + out.optRows.recommended.qty);
     ok(out.optText && !out.oldCo2Wording, '6. the optional block is in the scope and the old "do not include" wording is gone');
     ok(out.hasHeading && !out.oldHeading, '7. the proposal prints "Work by Opportunity Type" and none of the removed section titles');

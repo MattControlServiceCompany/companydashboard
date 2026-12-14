@@ -1329,6 +1329,35 @@ function svMonthlyEstimatedSavings(projId, est) {
   });
   return T.complete ? T : null;
 }
+// svMonthlyHvacLoad(est, T): the HVAC load of the libraries of a monthly table (T = svMonthlyEstimatedSavings of the option estimate est) by calendar month: { kwh12, therms12 }.
+// The yearly load of each library is the base the overlap rule uses (est.hvac: cooling + electric heating + supply fans in kWh, gas heating in therms; the HVAC Load Estimate,
+// _pricingMeasureBuilding .base). It is laid over the months with the weights the monthly savings split already uses for the same end uses: the heating hours and the cooling hours of the
+// typical year in the occupied window (msOutdoorAirMonthly) for heating and cooling, the days of the month for the fans (fanMonthWeights). Nothing is modeled here: each month = yearly
+// load x weight, so the 12 months add up to the yearly load. Returns null when a library has a load but no hours to split it (no weather), or when no library has a load.
+function svMonthlyHvacLoad(est, T) {
+  if (!est || !est.hvac || !T || !T.buildings || !T.buildings.length) return null;
+  const kwh12 = new Array(12).fill(0);
+  const therms12 = new Array(12).fill(0);
+  const fanWeights = fanMonthWeights();
+  const weights = (hours) => {
+    const total = hours ? hours.reduce((x, y) => x + y, 0) : 0;
+    return total > 0 ? hours.map((h) => h / total) : null;
+  };
+  for (const b of T.buildings) {
+    const h = est.hvac[b.building];
+    if (!h) return null;
+    const heat = weights(h.heatHours);
+    const cool = weights(h.coolHours);
+    if ((h.heatEl > 0 || h.heatGas > 0) && !heat) return null;
+    if (h.cool > 0 && !cool) return null;
+    for (let m = 0; m < 12; m++) {
+      kwh12[m] += (h.cool > 0 ? h.cool * cool[m] : 0) + (h.heatEl > 0 ? h.heatEl * heat[m] : 0) + h.fan * fanWeights[m];
+      therms12[m] += h.heatGas > 0 ? h.heatGas * heat[m] : 0;
+    }
+  }
+  const any = kwh12.some((v) => v > 0) || therms12.some((v) => v > 0);
+  return any ? { kwh12: kwh12, therms12: therms12 } : null;
+}
 // svMonthlyWorkedSlice(line): the kWh part of a measure line that follows the weather and saves most, for the worked month of the pages: { slice, mo (month of most hours), monthHours,
 // yearHours, saved (kWh in that month), useWords }, or null when no kWh part of the line has hours (the line splits by the use of the building). Reads the line of psMonthlyTable; computes only
 // the display values.

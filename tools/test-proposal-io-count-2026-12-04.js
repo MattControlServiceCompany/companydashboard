@@ -62,12 +62,8 @@ const ok = (c, m) => {
       host.remove();
       return { text, inside, other };
     });
-    const cell = res.other[2] || '';
-    const m = /^(\d+)(?:: (\d+) priced as separate cost lines and (\d+) included in the device prices|, all included in the device prices|, each priced as a separate cost line)$/.exec(cell);
-    ok(!!m, 'the Other work table names the Compliance count of control points: "' + cell + '"');
-    const total = m ? parseInt(m[1], 10) : -1;
-    const insideStated = m ? (m[3] !== undefined ? parseInt(m[3], 10) : /all included in the device prices/.test(cell) ? total : 0) : -1;
-    ok(insideStated === res.inside, 'the points inside device lines (' + insideStated + ') add up from the "Add N control points to the BAS" lines of the Compliance column (' + res.inside + ')');
+    // The Other work table of the old pages is gone (Matt 2026-12-14): the scope tables count devices and sequences only (_a36CountRows skips the io-only points).
+    ok(/Work by Library/.test(res.text) && !/control points? not in the BAS point list/i.test(res.text), 'the scope tables of the work pages are printed and no sentence counts control points');
     const twice = res.text.split('\n').filter((l) => /^\d+ control points? not in the BAS point list.*\(qty \d+\)/.test(l));
     ok(twice.length === 0, 'no line repeats its count as (qty N): ' + twice.join(' | '));
     ok(errs.length === 0, 'no page errors: ' + errs.slice(0, 2).join(' | '));
