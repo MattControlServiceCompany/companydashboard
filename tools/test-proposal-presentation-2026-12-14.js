@@ -171,4 +171,85 @@ vm.runInContext("var RPT_SAV_COUNT_UNITS = { units: 'unit', circuits: 'circuit',
   assert.ok(/12\.0 therms x \$1\.293843/.test(rowsText(true, 12)), 'a gas saving above 0 keeps its rate line');
   ok('0 therms in a library with no gas meter prints "no gas use on the bills: $0" and no rate');
 }
+
+// ---- Review round 2 (2026-12-14): the text rules below. Synthetic values only. ----
+const readSrc = (rel) => fs.readFileSync(path.join(ROOT, rel), 'utf8').replace(/\r\n/g, '\n');
+const steps = readSrc('app/report-savings-steps.js');
+const engine = readSrc('app/report-engine.js');
+const measure = readSrc('computations/measure-savings.js');
+// fix 1, 2: the monthly note prints the one rule text; the overlap lead names no other page
+{
+  assert.ok(/_escHtml\(RPT_SAV_MONTH_RULE\)/.test(engine), 'the monthly note of the cost pages prints RPT_SAV_MONTH_RULE');
+  assert.ok(!/split over the months by the share of the building use of each month/.test(engine), 'the old note is gone');
+  assert.ok(!/HVAC Load Estimate page/.test(steps), 'no page that the proposal does not have');
+  ok('fix 1, 2: the monthly note prints RPT_SAV_MONTH_RULE; the overlap lead does not name an HVAC Load Estimate page');
+}
+// fix 8: kW with enough digits that the printed line is true
+{
+  assert.strictEqual(sb2._msKwText(1.2958, (v) => v * 748, 969.2), '1.296', '1.3 x 748 = 972.4, not 969: three digits make the printed line true (1.296 x 748 = 969.4)');
+  assert.strictEqual(sb2._msKwText(1.3, (v) => v * 100, 130), '1.3', 'a value that is true at two digits stays short');
+  assert.ok(/'30%'|vacancy ' \+ calcNum\(r\.vacancy_pct_used\) \+ '% x control effectiveness ' \+ calcNum\(inp\.control_factor\) \+ '%/.test(measure), 'no space before the percent sign');
+  // the remaining factor of an overlap row: more digits where 5 digits make the printed product false
+  vm.runInContext(source('app/report-savings-steps.js', /function _rptSavOverlapLeftText\(/), sb);
+  const o = { base: 73275.8, remaining: 0.669853, saved: 73275.8 * (1 - 0.669853) };
+  const qty = (v) => Number(v.toFixed(1)).toLocaleString('en-US', { maximumFractionDigits: 1 });
+  const left = sb._rptSavOverlapLeftText(o, qty);
+  assert.strictEqual(qty(73275.8 * (1 - Number(left))), qty(o.saved), 'base x (1 - left) = saved with the printed left: ' + left);
+  ok('fix 8: printed kW and the remaining factor of an overlap row make the printed arithmetic true');
+}
+// fix 9, 17: the share of fans has a name; the occupied hours row is not printed for lighting
+{
+  assert.ok(!/ x pass /.test(measure), 'no "x pass" in the step lines');
+  assert.ok(/x share of fans /.test(measure));
+  assert.strictEqual(sb2.MS_OWNERS.lightingPhotocell.noWindow, true);
+  assert.strictEqual(sb2.MS_OWNERS.lightingOccupancy.noWindow, true);
+  assert.ok(!sb2.MS_OWNERS.ahu_economizer.noWindow, 'a weather measure keeps the row');
+  ok('fix 9, 17: "x share of fans 0.7"; no occupied hours row for the photocell and the lighting occupancy measures');
+}
+// fix 10: an overlap row that saves nothing is not printed
+{
+  vm.runInContext(source('app/report-savings-steps.js', /function _rptSavOverlapSaves\(/), sb);
+  assert.strictEqual(sb._rptSavOverlapSaves({ parts: [{ saved: 0 }, { saved: 0 }] }), false);
+  assert.strictEqual(sb._rptSavOverlapSaves({ parts: [{ saved: 0 }, { saved: 3 }] }), true);
+  ok('fix 10: an overlap row whose parts all save 0 is dropped');
+}
+// fix 5: the source of the base where the bills are yearly totals
+{
+  vm.runInContext("var PRICING_YEARLY_BILLS_WORDS = 'yearly totals; the months are split from the yearly total by a weather model';", sb2);
+  vm.runInContext(source('app/pricing-estimator.js', /function _pricingEndUseSourceLabel\(/), sb2);
+  const e = { basis: 'measured', sourceLabel: 'HVAC Load Estimate: Measured from the bills (the 3 lowest months set the base load), From 12 months of baseline bills' };
+  assert.strictEqual(sb2._pricingEndUseSourceLabel(e, { estimatedMonthly: true }), 'HVAC Load Estimate: from the bills, yearly totals; the months are split from the yearly total by a weather model');
+  assert.strictEqual(sb2._pricingEndUseSourceLabel(e, { estimatedMonthly: false }), 'HVAC Load Estimate: Measured from the bills (the 3 lowest months set the base load), from 12 months of baseline bills');
+  ok('fix 5: yearly bills say "from the bills, yearly totals; the months are split ..."; real monthly bills keep their words with "from" in lower case');
+}
+// fix 3: the Full Scope savings count only the room CO2 sensors of the rooms of the estimate
+{
+  vm.runInContext('function rptCount(n) { return String(n); }', sb2);
+  vm.runInContext(source('app/report-engine.js', /function _rptA36FullScopeCo2SavingsText\(/), sb2);
+  const sd = { roomCo2: { qty: 192 }, option: { 'full-scope': { co2: [{ hasData: true, rooms: 20 }, { hasData: true, rooms: 12 }] } } };
+  assert.strictEqual(sb2._rptA36FullScopeCo2SavingsText(sd), 'Full Scope savings count only the 32 CO2 sensors in meeting and program rooms, not all 192 room CO2 sensors.');
+  sd.roomCo2.qty = 32;
+  assert.strictEqual(sb2._rptA36FullScopeCo2SavingsText(sd), '', 'every sensor counted: no sentence');
+  assert.strictEqual(sb2._rptA36FullScopeCo2SavingsText(null), '');
+  ok('fix 3: "Full Scope savings count only the 32 CO2 sensors in meeting and program rooms, not all 192 room CO2 sensors."');
+}
+// fix 6, 12, 14: one name for an override and a setpoint; the points of the cost table in plain words
+{
+  ['hwOverride: \'hot water supply setpoint\'', 'hwDpOverride: \'hot water differential pressure setpoint\'', 'chwDpOverride: \'chilled water differential pressure setpoint\'', 'satOverride: \'supply air temperature setpoint\'', 'spOverride: \'duct static pressure setpoint\''].forEach((s) =>
+    assert.ok(engine.indexOf(s) > -1, 'one name per setpoint: ' + s),
+  );
+  assert.ok(/function _rptA36OverrideMeasureName\(/.test(engine) && /_rptA36OverrideMeasureName\(it\.label \|\| it\.key\)/.test(steps), 'the steps pages and the monthly tables print the same override name');
+  vm.runInContext(source('app/report-engine.js', /function _rptA36PointSplitText\(/), sb2);
+  assert.strictEqual(sb2._rptA36PointSplitText(33, 9), '33 on a line of their own and 9 in the lines of devices');
+  assert.ok(/ASHRAE \(American Society of Heating, Refrigerating and Air-Conditioning Engineers\) Guideline 36/.test(engine), 'ASHRAE is spelled out once at first use');
+  assert.ok(!/that ASHRAE 36 calls for|Every ASHRAE 36 device|Full Scope completes ASHRAE 36|every applicable ASHRAE 36 optimization|closer to ASHRAE 36 over time|To meet ASHRAE 36,/.test(engine), 'the proposal says ASHRAE Guideline 36');
+  ok('fix 6, 12, 14: override measures take the name of the work; one name per setpoint; ASHRAE Guideline 36; the control points of the cost table in plain words');
+}
+// fix 13, 15: the terms list and the stated assumptions
+{
+  ['cfm', 'gpm', 'Btu', 'COP', 'AFUE', 'VAV', 'Enthalpy', 'Equipment Matrix', 'HVAC Load Estimate', 'PNNL'].forEach((t) => assert.ok(new RegExp("\\['" + t + "', '").test(steps), 'term: ' + t));
+  assert.ok(/The threshold of this rule and the AFUE of/.test(measure) && /are stated assumptions/.test(measure), 'the AFUE and the threshold are stated assumptions');
+  assert.ok(/average rate of the library: it includes the fixed charges and the demand charges/.test(steps), 'Step 1 says what the rate is');
+  ok('fix 13, 15: Terms used (10 terms); the heating fuel input says the threshold and the AFUE are stated assumptions; Step 1 says the rate is the average rate');
+}
 console.log(n + ' checks passed');

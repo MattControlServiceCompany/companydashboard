@@ -4522,6 +4522,7 @@ function _pricingZoneCo2SavingsEstimate(projId, optionalRows, estimate, totals) 
     out.kwh = {};
     out.therms = {};
     out.usd = {};
+    out.byUse = {}; // per case: the saving of each end use (cooling kWh, heating in the heating fuel), for the overlap rule (psRollUp)
     scen.forEach(function (k) {
       var c = K.cases[k];
       var r = dcvHourlySavings({
@@ -4541,7 +4542,14 @@ function _pricingZoneCo2SavingsEstimate(projId, optionalRows, estimate, totals) 
       out.therms[k] = out.heatFuel === 'gas' ? heatBtu / (BTU_PER_THERM * K.afue) : 0;
       out.kwh[k] = r.cool_kwh_saved * c.incremental * out.rooms + (out.heatFuel === 'gas' ? 0 : heatBtu / BTU_PER_KWH); // electric resistance, COP 1
       out.usd[k] = psDollars(out.kwh[k], out.therms[k], { elec: elecRate, gas: gasRate }); // the one pricing rule
+      out.byUse[k] = { cool: r.cool_kwh_saved * c.incremental * out.rooms };
+      out.byUse[k][out.heatFuel === 'gas' ? 'heatGas' : 'heatEl'] = out.heatFuel === 'gas' ? out.therms[k] : heatBtu / BTU_PER_KWH;
     });
+    // The saving cuts outdoor air, so its months follow the heating and cooling hours of the occupied window, like the air handler CO2 measure (msOutdoorAirMonthly).
+    out.monthly = msOutdoorAirMonthly(
+      { binsByMonth: msOccupiedBinsByMonth(weatherBins, MS_WEATHER_CITY, win.start, win.stop), heatBalanceF: K.heatBalanceF, coolTargetF: K.coolTargetF },
+      out.heatFuel === 'gas' ? 'heatGas' : 'heatEl',
+    );
     out.year = use.label;
     return out;
   });
@@ -4553,7 +4561,7 @@ function _pricingZoneCo2SavingsEstimate(projId, optionalRows, estimate, totals) 
   // (totals.grand) or the sum of the building prices.
   var rolled = psRollUp(
     buildings.map(function (b) {
-      return { co2: true, building: b.building, hasData: !!b.usd, kwh: b.kwh, therms: b.therms, usd: b.usd, heatFuel: b.heatFuel, heatFuelText: b.heatFuelText, useLabel: b.year || null };
+      return { co2: true, building: b.building, hasData: !!b.usd, kwh: b.kwh, therms: b.therms, usd: b.usd, heatFuel: b.heatFuel, heatFuelText: b.heatFuelText, useLabel: b.year || null, byUse: b.byUse || null, monthly: b.monthly || null };
     }),
     {
       totalPrice:
@@ -4739,6 +4747,12 @@ function _pricingEndUseBase(endUse, ruleOfThumb, hasEstimate) {
   if (endUse && endUse.annual > 0) return endUse.annual;
   return hasEstimate && endUse && endUse.annual === 0 ? 0 : ruleOfThumb;
 }
+// The source words of an end use of the HVAC Load Estimate in the Service Proposal (review round 2, fix 5). Where every bill of the 12 months is a yearly total split into months
+// (use.estimatedMonthly), the base is not "measured from the monthly bills": it says the yearly-bills words (PRICING_YEARLY_BILLS_WORDS). A part after a comma starts in lower case.
+function _pricingEndUseSourceLabel(e, use) {
+  if (use && use.estimatedMonthly && e.basis === 'measured') return 'HVAC Load Estimate: from the bills, ' + PRICING_YEARLY_BILLS_WORDS;
+  return String(e.sourceLabel == null ? '' : e.sourceLabel).replace(/, From /, ', from ');
+}
 function _pricingMeasureBuilding(projId, name, use, ab) {
   var K = PRICING_ZONE_CO2_ESTIMATE;
   var c = ab.equipCounts || {};
@@ -4749,7 +4763,7 @@ function _pricingMeasureBuilding(projId, name, use, ab) {
   var eu = hvacRuleOfThumbEnduse(projId, bid, use.kwh, use.therms || 0, heatFuel === 'electric') || { coolKwh: 0, heatKwh: 0, heatGasTherms: 0 };
   var readEndUse = function (endUseKey) {
     var e = typeof getEndUse === 'function' ? getEndUse(projId, bid, endUseKey) : null;
-    return e ? { annual: e.annual, label: e.label, unit: e.unit, sourceLabel: e.sourceLabel, basis: e.basis } : null;
+    return e ? { annual: e.annual, label: e.label, unit: e.unit, sourceLabel: _pricingEndUseSourceLabel(e, use), basis: e.basis } : null;
   };
   var endUse = { cool: readEndUse('cooling'), heatEl: readEndUse('heatingElectric'), heatGas: readEndUse('heatingGas'), fan: readEndUse('fans') };
   var hasEstimate = [endUse.cool, endUse.heatEl, endUse.heatGas].some(function (e) {
@@ -4946,7 +4960,10 @@ function _pricingOptionSavingsEstimate(projId, rows, estimate, totals, ctx) {
     };
   });
   ((co2 && co2.buildings) || []).forEach(function (cb) {
-    rollItems.push({ co2: true, building: cb.building, hasData: !!cb.usd, kwh: cb.kwh, therms: cb.therms, usd: cb.usd, rooms: cb.rooms, heatFuel: cb.heatFuel, heatFuelText: cb.heatFuelText, useLabel: cb.year || null });
+    // The saving of the room CO2 sensors goes through the overlap rule with the other measures of the building (Manager, review round 2, M1): its end-use parts (byUse),
+    // the base of each end use (the same base as the measures: _pricingMeasureBuilding .base) and its months (monthly).
+    var coBld = bldOf(cb.building);
+    rollItems.push({ co2: true, building: cb.building, hasData: !!cb.usd, kwh: cb.kwh, therms: cb.therms, usd: cb.usd, rooms: cb.rooms, heatFuel: cb.heatFuel, heatFuelText: cb.heatFuelText, useLabel: cb.year || null, byUse: cb.byUse || null, baseByUse: coBld ? coBld.m.base : null, monthly: cb.monthly || null });
   });
   var names = [];
   rollItems.forEach(function (it) {
@@ -12443,6 +12460,7 @@ function _pricingDerivedMeasures(projId) {
         label: _pricingZoneCo2Label(c.rooms), qty: c.rooms, claimed: true,
         exempt: false, hasData: c.hasData, kwh: c.kwh || { low: 0, likely: 0, high: 0 }, therms: c.therms || { low: 0, likely: 0, high: 0 },
         usd: c.usd || { low: 0, likely: 0, high: 0 }, bldOk: true, useLabel: c.useLabel, options: (function () { var o = {}; o[opt] = true; return o; })(), prices: {},
+        byUse: c.byUse || null, baseByUse: c.baseByUse || null, monthly: c.monthly || null, // the overlap parts and months of the room CO2 line (psRollUp)
       });
     });
   });

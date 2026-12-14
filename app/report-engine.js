@@ -16866,9 +16866,9 @@ var A36_SCOPE_PROGRAM = {
 
 // The plain name of the setpoint a manual override holds (the key of A36_DET_OVERRIDE), for "release the manual override on the ...".
 var A36_SCOPE_OVERRIDE_PLAIN = {
-  hwOverride: 'hot water temperature setpoint',
-  hwDpOverride: 'hot water pump pressure setpoint',
-  chwDpOverride: 'chilled water pump pressure setpoint',
+  hwOverride: 'hot water supply setpoint',
+  hwDpOverride: 'hot water differential pressure setpoint',
+  chwDpOverride: 'chilled water differential pressure setpoint',
   satOverride: 'supply air temperature setpoint',
   spOverride: 'duct static pressure setpoint',
 };
@@ -16891,9 +16891,11 @@ function _rptA36ScopeKeyName(key) {
 // The name of the setpoint a manual override holds, in lower case: the noun of the Audit's own line (issueShort of the override opportunity, "Cold deck
 // setpoint override": _a36DetOverrideNoun reads the stored row.point). A36_SCOPE_OVERRIDE_PLAIN is the fallback for an opportunity with no such name.
 function _rptA36OverrideSetpointName(opp) {
+  // ONE name per setpoint in the Service Proposal (review round 2, fix 12): the name of the key (A36_SCOPE_OVERRIDE_PLAIN, the nouns of the Audit's override table),
+  // never the cold deck wording of a library whose air units are all dual duct.
+  if (opp && A36_SCOPE_OVERRIDE_PLAIN[opp.key]) return A36_SCOPE_OVERRIDE_PLAIN[opp.key];
   var named = String((opp && opp.issueShort) || '').replace(/\s*override$/i, '');
-  if (named) return named.charAt(0).toLowerCase() + named.slice(1);
-  return (opp && A36_SCOPE_OVERRIDE_PLAIN[opp.key]) || '';
+  return named ? named.charAt(0).toLowerCase() + named.slice(1) : '';
 }
 
 // The key of A36_SCOPE_PROGRAM of one priced row ('' when the row is none of them): its sequence, or the opportunity its item name stands for.
@@ -22331,11 +22333,11 @@ var _RPT_A36_HEAD_STYLE =
 // One plain line per option: what it includes. The cover cost table and the Cost Estimate page both read it.
 var _RPT_A36_TIER_PLAIN = {
   recommended: 'The control sequences that matter most for energy use and comfort, plus the few devices they need.',
-  compliance: 'The missing devices that ASHRAE 36 calls for.',
+  compliance: 'The missing devices that ASHRAE Guideline 36 calls for.',
   'full-scope':
-    // Full Scope also prices optional devices that ASHRAE 36 does not require (fan coil units, heaters); the Audit Report lists only the required gaps.
+    // Full Scope also prices optional devices that ASHRAE Guideline 36 does not require (fan coil units, heaters); the Audit Report lists only the required gaps.
     // Keep it short (about 120 characters): a longer line pushes the page 1 cost table into the footer.
-    'Every ASHRAE 36 device and sequence, plus extra devices and fault reports.',
+    'Every ASHRAE Guideline 36 device and sequence, plus extra devices and fault reports.',
 };
 
 /**
@@ -22345,9 +22347,9 @@ var _RPT_A36_TIER_PLAIN = {
  */
 function _rptA36TierPlain(key, hasRoomCo2, hasSafety) {
   // Compliance adds safety programming (a sequence of type 'safety', now the freeze protection) only when its priced rows hold one (_rptA36TierCostData.complianceSafety).
-  if (key === 'compliance' && hasSafety) return 'The missing devices that ASHRAE 36 calls for, plus safety programming such as freeze protection.';
+  if (key === 'compliance' && hasSafety) return 'The missing devices that ASHRAE Guideline 36 calls for, plus safety programming such as freeze protection.';
   if (key === 'full-scope' && hasRoomCo2) {
-    return 'Every ASHRAE 36 device and sequence, including room CO2 sensors, extra devices and fault reports.';
+    return 'Every ASHRAE Guideline 36 device and sequence, including room CO2 sensors, extra devices and fault reports.';
   }
   return _RPT_A36_TIER_PLAIN[key];
 }
@@ -22609,6 +22611,20 @@ function _rptA36OptionalCo2Line(o) {
   );
 }
 /**
+ * _rptA36FullScopeCo2SavingsText(summaryData) - the ONE sentence that says which room CO2 sensors the Full Scope savings count (Manager, review round 2, fix 3): the room CO2
+ * estimate (_pricingZoneCo2SavingsEstimate) holds the dense rooms only (meeting and program rooms); Full Scope installs a sensor in every room. '' when the two counts are equal
+ * or the option has no room CO2 estimate. summaryData = _rptA36ProposalSummaryData(d): option['full-scope'].co2 (the rooms counted), roomCo2.qty (the sensors installed).
+ */
+function _rptA36FullScopeCo2SavingsText(summaryData) {
+  var est = summaryData && summaryData.option ? summaryData.option['full-scope'] : null;
+  var all = summaryData && summaryData.roomCo2 ? summaryData.roomCo2.qty : 0;
+  var counted = ((est && est.co2) || []).reduce(function (s, c) {
+    return s + (c.hasData ? c.rooms || 0 : 0);
+  }, 0);
+  if (!(counted > 0) || !(all > counted)) return '';
+  return 'Full Scope savings count only the ' + rptCount(counted) + ' CO2 sensors in meeting and program rooms, not all ' + rptCount(all) + ' room CO2 sensors.';
+}
+/**
  * _rptProposalShowSavings(d) - the ONE gate of the estimated savings and payback in the Service Proposal (section box costEstimateSavings, default on).
  * generateASHRAE36ProposalHTML sets d._a36ShowSavings from the box; every proposal text with a savings or payback number or sentence asks this.
  */
@@ -22693,6 +22709,11 @@ function _rptA36RoomCo2Qty(d) {
   return c ? c.qty : 0;
 }
 
+// The two parts of the control points that are not in the BAS point list, in plain words (review round 2, fix 14): the points the cost table prints on a line of their own,
+// and the points it prints inside the lines of devices ("Add N control points to the BAS").
+function _rptA36PointSplitText(alone, inside) {
+  return alone + ' on a line of their own and ' + inside + ' in the lines of devices';
+}
 // "N control points not in the BAS point list need programming only (no device is priced)" (plural from the count). A point missing from the list
 // does not prove a missing device or an existing point (2026-12-03), so the line says only what the point list shows.
 function _rptA36ExistingPointsLine(qty, inLines) {
@@ -22700,7 +22721,7 @@ function _rptA36ExistingPointsLine(qty, inLines) {
   var inside = inLines || 0;
   // Some of the points sit inside device lines of the cost table ("2 control points not in the BAS point list" under a line with devices): the others are a line of
   // their own. The sentence says both parts, so the total adds up to the two numbers the cost table prints (2026-12-09 D5).
-  var split = inside > 0 && inside < n ? ': ' + (n - inside) + ' standalone and ' + inside + ' inside device lines' : '';
+  var split = inside > 0 && inside < n ? ': ' + _rptA36PointSplitText(n - inside, inside) : '';
   return (
     n +
     ' control ' +
@@ -23049,7 +23070,7 @@ function rptPageASHRAE36ProposalCover(n, d) {
     '%</strong>. It shows how much of the sensors and control sequences the audit checks is already in place. The audit covers <strong>' +
     rptCount(p.totalEquip) +
     (p.totalEquip === 1 ? ' piece' : ' pieces') +
-    ' of heating and cooling equipment</strong>. To meet ASHRAE 36, the industry standard for how this equipment should be controlled, the buildings need <strong>' +
+    ' of heating and cooling equipment</strong>. To meet ASHRAE (American Society of Heating, Refrigerating and Air-Conditioning Engineers) Guideline 36, the industry standard for how this equipment should be controlled, the buildings need <strong>' +
     rptCount(counts.sensors) +
     (counts.sensors === 1 ? ' device' : ' devices') +
     ' installed</strong>' + deviceSplit + ' and <strong>' +
@@ -24036,7 +24057,8 @@ function _rptA36OptionalCo2Blocks(d) {
   };
   var blocks = [_rptA36WorkTableToken(head, tiers.length === 2 ? [20, 9, 37, 17, 17] : [24, 10, 40, 26], ['Library', 'Sensors', 'Rooms'].concat(tiers.map(function (k) { return _RPT_A36_TIER_LABELS[k] + ' price'; })), rowsHtml)];
   // The savings of the rooms in the table first, then the rooms that are not recommended.
-  var tail = sentences.concat([otherText]).filter(Boolean);
+  var fullScopeNote = showSavings ? _rptA36FullScopeCo2SavingsText(_rptA36ProposalSummaryData(d)) : '';
+  var tail = sentences.concat([otherText, fullScopeNote]).filter(Boolean);
   if (tail.length) {
     var tailHtml = '<div style="' + _RPT_A36_WORK_BODY + ';margin-top:5px">' + _escHtml(tail.join(' ')) + '</div>';
     blocks.push({ type: 'block', estH: Math.max(_rptA36MeasureContentH(tailHtml), 40) + 6, html: tailHtml });
@@ -24073,7 +24095,7 @@ function _rptA36OtherWorkRows(d, model) {
     var names = [];
     model.details[k].included.forEach(function (it) {
       (it.rows || []).forEach(function (r) {
-        if (r.isOfflineCheck) names.push(_rptA36ScopeRowEquip(r, r.building || '') + ' at ' + rptBuildingDisplayName(r.building || ''));
+        if (r.isOfflineCheck) names.push(_rptA36ScopeRowEquip(r, r.building || '').replace(/^(FPB[-\w]*)/, '$1, a fan-powered box') + ' at ' + rptBuildingDisplayName(r.building || ''));
       });
     });
     return names;
@@ -24098,7 +24120,7 @@ function _rptA36OtherWorkRows(d, model) {
   if (points.some(function (p) { return p.alone + p.inside > 0; })) {
     row('Control points that are not in the BAS point list (programming only, no device is priced)', points.map(function (p) {
       if (!(p.alone + p.inside > 0)) return _RPT_A36_NOT_INCLUDED;
-      return rptCount(p.alone + p.inside) + (p.alone && p.inside ? ': ' + p.alone + ' standalone and ' + p.inside + ' inside device lines' : p.inside ? ', inside device lines' : ', standalone');
+      return rptCount(p.alone + p.inside) + (p.alone && p.inside ? ': ' + _rptA36PointSplitText(p.alone, p.inside) : p.inside ? ', all in device lines' : ', each on its own line');
     }));
   }
   // the lines of no opportunity (devices and reports of Full Scope): one row for each name
@@ -24110,7 +24132,8 @@ function _rptA36OtherWorkRows(d, model) {
     });
   });
   extraNames.forEach(function (name) {
-    var label = name === 'Equipment Fault Reports' ? 'Equipment fault reports: portfolio-wide automatic fault detection and diagnostics reporting' : name;
+    // sentence case like the table of the devices by kind (A36_SCOPE_DEVICE_PLAIN / _rptA36LowerWords), never Title Case in one table and sentence case in the next
+    var label = name === 'Equipment Fault Reports' ? 'Equipment fault reports: portfolio-wide automatic fault detection and diagnostics reporting' : (/^[A-Z][a-z]+( (and|of|for|in|[A-Z][a-z]+))*$/.test(name) ? _rptA36ScopeFirstUpper(A36_SCOPE_DEVICE_PLAIN[name] || _rptA36LowerWords(name)) : name);
     row(label, tierKeys.map(function (k) {
       var hit = model.details[k].included.filter(function (it) { return it.item === name; })[0];
       return hit ? 'qty ' + hit.qty : _RPT_A36_NOT_INCLUDED;
@@ -24263,8 +24286,8 @@ function _rptA36WorkByTypeTokens(d) {
   var otherRows = _rptA36OtherWorkRows(d, model);
   if (otherRows.length) {
     var fullDef =
-      'Full Scope completes ASHRAE 36 across the ' + rptCount((d.portfolio || {}).totalBuildings) +
-      ' buildings: it does the work of the Compliance option, programs every applicable ASHRAE 36 optimization sequence, and adds ongoing verification and tuning as sequences are commissioned.';
+      'Full Scope completes ASHRAE Guideline 36 across the ' + rptCount((d.portfolio || {}).totalBuildings) +
+      ' buildings: it does the work of the Compliance option, programs every applicable ASHRAE Guideline 36 optimization sequence, and adds ongoing verification and tuning as sequences are commissioned.';
     var otherHead = function (label, first) {
       return '<div style="' + _RPT_A36_WORK_HEAD + '">Other work in the options' + _escHtml(label) + '</div>' + (!first ? '' : '<div style="' + _RPT_A36_WORK_BODY + '">This work is not tied to one opportunity type.</div>');
     };
@@ -24422,21 +24445,21 @@ function _rptA36VisionInnerHTML(d) {
     '<div style="' +
     BODY +
     '">The aim is not only to finish one project. The aim is to improve how heating and cooling equipment ' +
-    'runs, use less energy, improve comfort, and move the buildings closer to ASHRAE 36 over time.</div>' +
+    'runs, use less energy, improve comfort, and move the buildings closer to ASHRAE Guideline 36 over time.</div>' +
     '<div style="' +
     BODY +
     ';margin-top:4px">Later work could include:</div>' +
     '<ul style="' +
     UL +
     '">' +
-    '<li>More ASHRAE 36 control sequences</li>' +
+    '<li>More ASHRAE Guideline 36 control sequences</li>' +
     '<li>Reports that flag equipment faults</li>' +
     '<li>More sensors where they help</li>' +
     '<li>Fuller reports on how the equipment performs</li>' +
     '</ul>' +
     '<div style="' +
     BODY +
-    ';margin-top:4px">Later work can be planned when needs and budget allow. The Full Scope option already includes every applicable ASHRAE 36 optimization sequence, the fault reports and some extra devices. The other options do not include this work.</div>';
+    ';margin-top:4px">Later work can be planned when needs and budget allow. The Full Scope option already includes every applicable ASHRAE Guideline 36 optimization sequence, the fault reports and some extra devices. The other options do not include this work.</div>';
 
   // Expected Outcomes section REMOVED 2026-07-27 (client review, verbatim: "Just get rid of the
   // entire Expected Outcomes page. No questions."). Was previously a bullet-list section inside
@@ -24669,7 +24692,7 @@ function rptPageASHRAE36ProposalScope(n, d) {
       '<tbody>' +
       phase2Gaps.map(scopeRow).join('') +
       '</tbody></table>'
-    : '<div style="font-size:11px;color:var(--rpt-green);padding:6px">No sequence programming gaps identified. All key ASHRAE 36 sequences appear to be active.</div>';
+    : '<div style="font-size:11px;color:var(--rpt-green);padding:6px">No sequence programming gaps identified. All key ASHRAE Guideline 36 sequences appear to be active.</div>';
 
   // Batch 3 item 4 (design-language pass extended to a flagged spot, per bolding-consistency-
   // audit.md finding #2): "more human / less colored fill" treatment — colored border + colored
@@ -24679,14 +24702,14 @@ function rptPageASHRAE36ProposalScope(n, d) {
     '<div style="font-size:' +
     RPT_SECTION_HEAD_PX +
     'px;font-weight:700;color:var(--rpt-page-text);margin-bottom:6px;border-bottom:2px solid var(--rpt-rule);padding-bottom:3px">Phase 1: Hardware &amp; Sensor Upgrades</div>' +
-    '<div style="font-size:11px;color:var(--rpt-page-text);margin-bottom:8px">Installation of missing sensors and actuators required for ASHRAE 36 compliance. This phase establishes the hardware foundation for sequence programming.</div>' +
+    '<div style="font-size:11px;color:var(--rpt-page-text);margin-bottom:8px">Installation of missing sensors and actuators required for ASHRAE Guideline 36 compliance. This phase establishes the hardware foundation for sequence programming.</div>' +
     ph1HTML +
     '</div>' +
     '<div style="margin-bottom:14px">' +
     '<div style="font-size:' +
     RPT_SECTION_HEAD_PX +
     'px;font-weight:700;color:var(--rpt-page-text);margin-bottom:6px;border-bottom:2px solid var(--rpt-rule);padding-bottom:3px">Phase 2: Building Automation System Sequence Programming</div>' +
-    '<div style="font-size:11px;color:var(--rpt-page-text);margin-bottom:8px">Programming of ASHRAE 36 control sequences in the building automation system. Sequences are tested and verified with occupied building conditions.</div>' +
+    '<div style="font-size:11px;color:var(--rpt-page-text);margin-bottom:8px">Programming of ASHRAE Guideline 36 control sequences in the building automation system. Sequences are tested and verified with occupied building conditions.</div>' +
     ph2HTML +
     '</div>';
 
@@ -25276,7 +25299,15 @@ function _rptA36RecommendedTimelineHTML(d) {
  */
 // The name of one row of the monthly table: a sequence row takes the one name of that work (A36_SCOPE_PROGRAM, the name the install detail lines use), so the two
 // tables never name the same work two ways (2026-12-09 D5). Any other row keeps its label.
+// A manual override measure ("Supply air temperature reset overridden") takes the name of the work (_rptA36ScopeKeyName: "Remove the manual override on the supply air temperature
+// setpoint"); '' for any other label. The monthly tables and the savings steps print this one name.
+function _rptA36OverrideMeasureName(label) {
+  var ov = typeof A36_DET_OVERRIDE !== 'undefined' ? A36_DET_OVERRIDE.filter(function (o) { return o.label === label; })[0] : null;
+  return ov && _rptA36ScopeKeyName(ov.key) ? _rptA36ScopeFirstUpper(_rptA36ScopeKeyName(ov.key)) : '';
+}
 function _rptA36MeasureRowName(label) {
+  var overrideName = _rptA36OverrideMeasureName(label);
+  if (overrideName) return overrideName;
   var def = typeof EM_SEQUENCE_DEFS !== 'undefined' ? EM_SEQUENCE_DEFS.filter(function (s) { return s.label === label; })[0] : null;
   var name = def && A36_SCOPE_PROGRAM[def.key] ? _rptA36ScopeKeyName(def.key) : '';
   return name ? _rptA36ScopeFirstUpper(name) : label;
@@ -25326,9 +25357,10 @@ function _rptA36MonthlySavingsBlock(summaryData, projId, tierKey, tierLabel, hal
     else if (b.monthsFrom) byDays.push(b.building);
   });
   var noteStyle = 'font-size:' + RPT_BODY_PX + 'px;color:var(--rpt-page-text);line-height:1.4;margin-bottom:6px';
+  var co2ScopeNote = _rptA36FullScopeCo2SavingsText(summaryData);
   var notes = '';
   if (estimated.length)
-    notes += '<div style="' + noteStyle + '">' + _escHtml(_rptA36JoinList(estimated)) + ': the months are estimated from the annual total of the utility bills, so the use of each month is an estimate and not a billed month.</div>';
+    notes += '<div style="' + noteStyle + '">' + _escHtml(estimated.length > 2 && estimated.length === T.buildings.length ? 'All buildings of this option' : _rptA36JoinList(estimated)) + ': the months are estimated from the annual total of the utility bills, so the use of each month is an estimate and not a billed month.</div>';
   if (byWeather.length)
     notes += '<div style="' + noteStyle + '">' + _escHtml(_rptA36JoinList(byWeather)) + ': some utility bills cover many months, so the use of each of those months is shared by the weather of the month.</div>';
   if (byDays.length)
@@ -25337,8 +25369,9 @@ function _rptA36MonthlySavingsBlock(summaryData, projId, tierKey, tierLabel, hal
     notes += '<div style="' + noteStyle + '">' + _escHtml(_rptA36JoinList(noGas)) + ': no gas meter, so the gas use of each month follows the gas use of the other buildings of this option.</div>';
   var intro =
     _rptA36MonthlyHeadHtml(tierLabel) +
-    '<div style="' + noteStyle + '">Dollars per month. Each yearly estimate is split over the months by the share of the building use of each month' +
-    (T.year ? ' (' + (estimated.length === T.buildings.length && estimated.length ? 'annual totals of the utility bills of ' : 'utility bills of ') + _escHtml(T.year) + ')' : '') + '. The months add up to the yearly estimate. Utility cost is the cost of the buildings in this option.</div>' +
+    '<div style="' + noteStyle + '">Dollars per month. ' + _escHtml(RPT_SAV_MONTH_RULE) +
+    (T.year ? ' The use of the months is from the ' + (estimated.length === T.buildings.length && estimated.length ? 'annual totals of the utility bills of ' : 'utility bills of ') + _escHtml(T.year) + '.' : '') +
+    ' The months add up to the yearly estimate. Utility cost is the cost of the buildings in this option.' + (tierKey === 'full-scope' && co2ScopeNote ? ' ' + _escHtml(co2ScopeNote) : '') + '</div>' +
     notes;
   // part 'notes' = the heading, the basis sentence and the notes; part 'table' = January to June alone (the caller splits a block taller than a page).
   var inner = part === 'notes' ? intro : part === 'table' ? table(halves[0]) : intro + table(halves[0]);
@@ -25497,6 +25530,7 @@ function rptPageASHRAE36ProposalPricing(n, d, opts) {
           '<td style="' + amtStyle + '">' + display +
           (noneNow ? '<div style="font-size:10px;font-weight:400;margin-top:4px;line-height:1.4">' + _escHtml(_pricingRecommendedNoneText(showSav)) + '</div>' : '') +
           (estLine ? '<div style="font-size:10px;font-weight:400;margin-top:4px;line-height:1.4">' + _escHtml(estLine) + '</div>' : '') +
+          (estLine && c.key === 'full-scope' && _rptA36FullScopeCo2SavingsText(summaryData) ? '<div style="font-size:10px;font-weight:400;margin-top:2px;line-height:1.4">' + _escHtml(_rptA36FullScopeCo2SavingsText(summaryData)) + '</div>' : '') +
           (optLine ? '<div style="font-size:10px;font-weight:400;margin-top:4px;line-height:1.4">' + _escHtml(optLine) + '</div>' : '') +
           (co2Sav ? '<div style="font-size:10px;font-weight:400;margin-top:2px;line-height:1.4">' + _escHtml(co2Sav) + '</div>' : '') +
           '</td>'

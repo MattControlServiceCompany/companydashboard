@@ -103,8 +103,9 @@ function psQuarters(v12) {
 }
 
 /* psBuildingSlices(b): the slices (msMonthlyQty) of the yearly saving of ONE building after the overlap rule (a building of psRollUp): per end use, the saved quantity of the overlap
-   shared among the measures of that end use by what each of them saves, each part with the hours of its own measure; the part that is no measure of the overlap (the room CO2
-   sensors, added after it) is the rest of the yearly quantity and has no hours (it splits by the building use of the month). The slices add up to the building kWh and therms. */
+   shared among the measures of that end use by what each of them saves (the room CO2 sensors are one of them), each part with the hours of its own measure; what is no part of the
+   overlap (an end use of the room CO2 sensors with no base) is the rest of the yearly quantity and has no hours (it splits by the building use of the month). The slices add up
+   to the building kWh and therms. */
 function psBuildingSlices(b) {
   var slices = [];
   var kwhLeft = b.kwh.likely;
@@ -178,7 +179,8 @@ function psMonthlyTable(est, useOf) {
     if (it.claimed && !it.exempt && it.hasData) src.push({ label: it.label || it.key, building: it.building, kwh: it.kwh.likely, therms: it.therms.likely, slices: it.ms && it.ms.likely ? msCaseSlices(it.ms.likely) : null });
   });
   (est.co2 || []).forEach(function (c) {
-    if (c.hasData) src.push({ label: 'Room CO2 sensors: occupancy-based ventilation', building: c.building, kwh: c.kwh.likely, therms: c.therms.likely, slices: null });
+    // The room CO2 saving cuts outdoor air: its parts split by the heating and cooling hours like the other measures (msCaseSlices); no parts = the use of the building.
+    if (c.hasData) src.push({ label: 'Room CO2 sensors: occupancy-based ventilation', building: c.building, kwh: c.kwh.likely, therms: c.therms.likely, slices: c.byUse && c.byUse.likely ? msCaseSlices({ byUse: c.byUse.likely, monthly: c.monthly }) : null });
   });
   var zero12 = function () {
     return new Array(12).fill(0);
@@ -270,7 +272,8 @@ function psExternalUse(m, ecmMap) {
 
 /* psRollUp(items, o): the total of a list of items. An item = { key, building, price, claimed, exempt, hasData, bldOk, ms, unitCost, useLabel }
    (a savings item of the Service Proposal estimate) or { co2: true, building, hasData, kwh, therms, usd } (the room CO2 line of a building:
-   quantities per case, added after the overlap). o = { totalPrice (the option price from the workbook, or null = the sum), external: [{ building
+   quantities per case and, for the overlap, byUse = { case: { end use: qty } }, baseByUse = { end use: base } and monthly = { end use: { hours, what } }: the room CO2
+   sensors take their share of the same base as the measures, 2026-12-14 review round 2). o = { totalPrice (the option price from the workbook, or null = the sum), external: [{ building
    (name), byUse }] (hand-entered measures of the same building: they act first on the end uses) }.
    Returns { claims, complete, year, buildings: [{ building, price, hasClaim, hasData, kwh, therms, usd, years }],
              total: { price, kwh, therms, usd, years } (each { likely }: the Estimated value; no Low and High, Matt 2026-12-08), display: { likely, years } | null }. */
@@ -336,6 +339,9 @@ function psRollUp(items, o) {
       return x.building === name;
     });
     MS_CASES.forEach(function (k) {
+      // What the room CO2 sensors add after the overlap: all of it, less the end uses that went through the overlap below.
+      var coAfterKwh = cb && cb.hasData ? cb.kwh[k] : 0;
+      var coAfterTherms = cb && cb.hasData ? cb.therms[k] : 0;
       if (haveEst) {
         // per end use: remaining = product of (1 - share of the end-use base that each measure saves); a measure never saves more than its base
         var rem = {};
@@ -350,6 +356,20 @@ function psRollUp(items, o) {
             rem[u] = (rem[u] === undefined ? 1 : rem[u]) * (1 - f);
             (parts[u] = parts[u] || []).push({ key: it.key, label: it.label || it.key, saved: r.byUse[u], share: f, hours: r.monthly && r.monthly[u] ? r.monthly[u].hours : null, hoursWhat: r.monthly && r.monthly[u] ? r.monthly[u].what : null });
           });
+        });
+        // The room CO2 sensors take their share of the same base as the other measures (Manager, review round 2, M1): both cut the outdoor air of the same units. Share =
+        // saving / base use of the end use; left = the product of (1 - share). An end use with no base stays outside the overlap and is added after it.
+        var coByUse = cb && cb.hasData && cb.byUse && cb.baseByUse ? cb.byUse[k] : null;
+        Object.keys(coByUse || {}).forEach(function (u) {
+          var q = coByUse[u];
+          var b = cb.baseByUse[u] || 0;
+          if (!(q > 0) || !(b > 0)) return;
+          base[u] = Math.max(base[u] || 0, b);
+          var f = Math.min(1, q / base[u]);
+          rem[u] = (rem[u] === undefined ? 1 : rem[u]) * (1 - f);
+          (parts[u] = parts[u] || []).push({ key: 'room_co2', label: 'Room CO2 sensors: occupancy-based ventilation', saved: q, share: f, hours: cb.monthly && cb.monthly[u] ? cb.monthly[u].hours : null, hoursWhat: cb.monthly && cb.monthly[u] ? cb.monthly[u].what : null });
+          if (u === 'heatGas') coAfterTherms -= q;
+          else coAfterKwh -= q;
         });
         // the hand-entered measures of the building take their share of the same end use first
 
@@ -375,9 +395,13 @@ function psRollUp(items, o) {
         });
       }
       if (cb && cb.hasData) {
-        out.kwh[k] += cb.kwh[k];
-        out.therms[k] += cb.therms[k];
-        out.usd[k] += cb.usd[k];
+        // the room CO2 part that is not inside the overlap above (all of it when the building has no other measure or no base)
+        var inOverlap = haveEst && cb.byUse && cb.baseByUse;
+        var restKwh = inOverlap ? Math.max(0, coAfterKwh) : cb.kwh[k];
+        var restTherms = inOverlap ? Math.max(0, coAfterTherms) : cb.therms[k];
+        out.kwh[k] += restKwh;
+        out.therms[k] += restTherms;
+        out.usd[k] += inOverlap ? psDollars(restKwh, restTherms, unitCost) : cb.usd[k];
       }
     });
     out.years = simplePayback(out.price, 0, out.usd.likely).years;

@@ -1294,7 +1294,7 @@ function svOptionTrace(r, label) {
     B.push({
       kind: 'note',
       pad: '0 0 8px',
-      html: `${_escHtml(b.building)}: ${_svNum(Math.round(b.kwh.likely))} kWh, ${_svNum(Math.round(b.therms.likely))} therms = <b>${_svUsdCents(b.usd.likely)}</b> a year (energy x the rate of this building${members.some((m) => m.co2 && m.building === b.building) ? '; the room CO2 line is added after the overlap' : ''}).`,
+      html: `${_escHtml(b.building)}: ${_svNum(Math.round(b.kwh.likely))} kWh, ${_svNum(Math.round(b.therms.likely))} therms = <b>${_svUsdCents(b.usd.likely)}</b> a year (energy x the rate of this building${members.some((m) => m.co2 && m.building === b.building) ? '; the room CO2 line is one of the measures of the overlap' : ''}).`,
     });
   });
   B.push({ kind: 'heading', text: 'Totals, cost and payback' });
@@ -1401,7 +1401,7 @@ function svMonthlyFormulaHtml(T) {
       h += `<div style="padding:2px 0 6px;color:var(--text2)">${n0(l0.annualKwh)} kWh x (${n0(b0.useKwh12[mo])} kWh / ${n0(yearKwh)} kWh) = ${_svNum(l0.kwh12[mo], 6)} kWh; x $${b0.rate.elec.toFixed(4)} per kWh = <b>${_svUsdCents(l0.kwh12[mo] * b0.rate.elec)}</b>. The therms part is split the same way with the therms of the building.</div>`;
     }
   }
-  h += `<div style="${CALC_TRACE_HEAD}">Total row and overlap row</div><div style="padding:2px 0 6px;color:var(--text2)">The total of each building uses the kWh and therms of that building after the overlap rule (see How the option total is estimated), split part by part in the same way (each part of a measure by its own hours or by the use of the building, the room CO2 sensors by the use of the building) and priced with the same rates. Overlap row = total estimated savings - the measure rows. The total of the 12 months = ${_svUsdCents(T.annual.total)}; the yearly estimate of the option = ${_svUsdCents(T.annual.estimate)}.</div>`;
+  h += `<div style="${CALC_TRACE_HEAD}">Total row and overlap row</div><div style="padding:2px 0 6px;color:var(--text2)">The total of each building uses the kWh and therms of that building after the overlap rule (see How the option total is estimated), split part by part in the same way (each part of a measure by its own hours or by the use of the building; the room CO2 sensors by the heating and cooling hours of the typical year, like the air handler CO2 measure) and priced with the same rates. Overlap row = total estimated savings - the measure rows. The total of the 12 months = ${_svUsdCents(T.annual.total)}; the yearly estimate of the option = ${_svUsdCents(T.annual.estimate)}.</div>`;
   return h;
 }
 // svMonthlyTableHtml(T, title): the table on screen (site table standard: grid lines, header depth var(--s1), a bold total row).

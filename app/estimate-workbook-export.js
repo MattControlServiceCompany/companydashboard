@@ -600,7 +600,7 @@
           put(inS, r, 3 + k, v, { fmt: N2 });
         });
         put(inS, r, 15, F('SUM(C' + r + ':N' + r + ')', sumA(it[2])), { fmt: N2 });
-        put(inS, r, 16, 'the measures after the overlap rule: ' + patWords + '; the room CO2 sensors by the use of the building');
+        put(inS, r, 16, 'the measures after the overlap rule: ' + patWords + '; the room CO2 sensors by the heating and cooling hours of the typical year');
         rows[it[0]] = r++;
       });
       patBld[b.building] = rows;

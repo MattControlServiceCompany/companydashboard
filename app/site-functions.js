@@ -2508,6 +2508,8 @@ async function siteResetAllMeterTableSettings() {
    site-ui.js delegates to this array and should NOT maintain its own copy.
 */
 var RELEASE_NOTES = [
+  { v: 'v2026.12.14.442', date: '2026-12-14', title: 'Service Proposal: room CO2 savings in the overlap, clearer terms',
+    items: [ { type: 'changed', text: 'Service Proposal: the room CO2 sensor saving now shares the overlap rule with the air handler ventilation measure (both cut the same outdoor air), and its months follow heating and cooling hours. The proposal names one term per idea, lists the terms it uses, says the Full Scope saving counts only the meeting and program rooms, and prints math that is true as printed.' } ] },
   { v: 'v2026.12.14.441', date: '2026-12-14', title: 'Proposal estimates: a 0 heating use is real',
     items: [ { type: 'fixed', text: 'Proposal estimates: when a building has an HVAC Load Estimate, an end use of 0 (for example no electric heating) stays 0, so the cooling and heating bases never add to more than the HVAC use of the building. The formula view shows a published limit as a note under its line.' } ] },
   { v: 'v2026.12.14.440', date: '2026-12-14', title: 'Proposal savings estimates: truer inputs',

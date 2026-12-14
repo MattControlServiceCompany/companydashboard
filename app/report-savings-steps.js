@@ -184,7 +184,7 @@ function _rptSavCollect(d, sd) {
       var sig = JSON.stringify({ n: n, k: it.key, q: it.qty, i: it.inputs && it.inputs.likely, s: it.steps && it.steps.likely, kwh: it.kwh && it.kwh.likely, th: it.therms && it.therms.likely, usd: it.usd && it.usd.likely, r: it.reason, u: it.unitCost, h: it.hasData });
       var hit = lib.blocks.filter(function (b) { return b.sig === sig && b.ordinal === ordinalOf[ordKey] && b.options.indexOf(tierKey) < 0; })[0];
       if (hit) hit.options.push(tierKey);
-      else lib.blocks.push({ sig: sig, ordinal: ordinalOf[ordKey], options: [tierKey], item: it, label: it.label || it.key, building: it.building, opp: opp, n: n, oppName: opp ? _rptA36OppLineName(opp) : it.label || it.key });
+      else lib.blocks.push({ sig: sig, ordinal: ordinalOf[ordKey], options: [tierKey], item: it, label: _rptA36OverrideMeasureName(it.label || it.key) || it.label || it.key, building: it.building, opp: opp, n: n, oppName: opp ? _rptA36OppLineName(opp) : it.label || it.key });
     });
   });
   out.types.sort(function (a, b) {
@@ -293,6 +293,7 @@ function _rptSavBlockComponents(block, typeHead, projId) {
 // component, then the rest as one unit (the steps and the result stay together). A table taller than a page splits at a row; the last part holds at least
 // RPT_SAV_MIN_LAST_ROWS rows, so a part of one or two rows never stands alone.
 var RPT_SAV_MIN_LAST_ROWS = 4;
+var RPT_SAV_MIN_FIRST_ROWS = 4;
 function _rptSavLayout(sectionTitle, comps) {
   var headStyle = _RPT_A36_HEAD_STYLE;
   var titleHtml = '<div style="' + headStyle + '">' + _escHtml(sectionTitle) + '</div>';
@@ -330,7 +331,7 @@ function _rptSavLayout(sectionTitle, comps) {
       var used = _rptMeasureHtmlH(cur()) || 0;
       var rowsH = tokens.reduce(function (a, x) { return a + x.estH; }, 0);
       var wholeH = leadH + capH + theadH + 12 + rowsH;
-      var minRows = Math.min(tokens.length, 2);
+      var minRows = Math.min(tokens.length, RPT_SAV_MIN_FIRST_ROWS); // a table never starts at the bottom of a page with fewer rows than this (review round 2, fix 4)
       var minH = leadH + capH + theadH + 12 + tokens.slice(0, minRows).reduce(function (a, x) { return a + x.estH; }, 0);
       var onFresh = cur() === titleHtml;
       if (wholeH <= budget - titleH) {
@@ -388,9 +389,22 @@ function _rptSavLayout(sectionTitle, comps) {
 
 // The rule of the months, said in Step 5 and at the head of the monthly section (one text). Each part of a measure is split by its own hours when it follows the weather; any other part
 // is split by the use of the building (msMonthlyQty).
-var RPT_SAV_MONTH_RULE = 'Each measure is split over the months part by part. A part that follows the weather is split by its hours. These parts are the economizer, the pump resets, and the heating and cooling parts of the other measures. The hours are the hours of the typical year in which the part works. Saved in the month = yearly saving x (hours of the month / hours of the year). Any other part is split by the use of the building. These parts are fans, lighting and room CO2 sensors. Saved in the month = yearly saving x (use of the month / use of the year).';
+var RPT_SAV_MONTH_RULE = 'Each measure is split over the months part by part. A part that follows the weather is split by the hours of the typical year in which it works: saved in the month = yearly saving x (hours of the month / hours of the year). These parts are the economizer, the pump resets, the outdoor air parts of the CO2 ventilation measures (air handlers and room sensors), and the heating and cooling parts of the other measures. Any other part (fans and lighting) is split by the use of the building: saved in the month = yearly saving x (use of the month / use of the year).';
 
 // ── Section 1: How the Savings Are Estimated ──
+// The words of the steps that a reader may not know: one line each. Equipment Matrix and HVAC Load Estimate are the names of the two pages of the site that hold the inputs.
+var RPT_SAV_TERMS = [
+  ['cfm', 'cubic feet of air per minute: the airflow'],
+  ['gpm', 'gallons of water per minute: the water flow'],
+  ['Btu', 'British thermal unit: a unit of heat energy'],
+  ['COP', 'coefficient of performance: the cooling or heat delivered divided by the electricity used'],
+  ['AFUE', 'annual fuel utilization efficiency: the share of the fuel of a boiler that becomes heat'],
+  ['VAV', 'variable air volume: a box that changes the airflow to a room'],
+  ['Enthalpy', 'the heat in air, with the heat of its moisture, in Btu per pound of dry air'],
+  ['Equipment Matrix', 'the site list of the equipment of the buildings and its control points'],
+  ['HVAC Load Estimate', 'the split of the utility bills of a building into heating, cooling and other use'],
+  ['PNNL', 'Pacific Northwest National Laboratory: a United States laboratory that publishes studies of building energy savings'],
+];
 function _rptSavHowComponents(sum) {
   var comps = [];
   var ex = sum.example;
@@ -411,7 +425,7 @@ function _rptSavHowComponents(sum) {
     html:
       head('Worked example: ' + ex.block.label + ', ' + ex.libDisplay + ' (option ' + _rptSavOptionNamesText(ex.block.options) + ')') +
       head('Step 1. Building use and rate') +
-      _rptSavParagraph('Use and cost come from the utility bills (' + (ex.year || 'the newest 12 months') + (ex.yearlyBillsNote ? '; ' + ex.yearlyBillsNote : '') + '). Rate = cost / use. ' + ex.rateText)
+      _rptSavParagraph('Use and cost come from the utility bills (' + (ex.year || 'the newest 12 months') + (ex.yearlyBillsNote ? '; ' + ex.yearlyBillsNote : '') + '). Rate = cost / use. This is the average rate of the library: it includes the fixed charges and the demand charges of the bills. ' + ex.rateText)
   });
   comps.push({
     group: 'example-1',
@@ -426,7 +440,7 @@ function _rptSavHowComponents(sum) {
     group: 'example-2',
     html:
       head('Step 3. Overlap of measures in one library') +
-      _rptSavParagraph('Each end use counts once. Base use = the use of the end use before the measures: the HVAC Load Estimate of the library for cooling and heating, a model of the equipment for fans, pumps and lighting. Share = saving / base use. Left = the product of (1 - share). Saved = base use x (1 - left). Room CO2 sensors are added after the overlap. ' + ex.overlapText)
+      _rptSavParagraph('Each end use counts once. Base use = the use of the end use before the measures: the HVAC Load Estimate of the library for cooling and heating, a model of the equipment for fans, pumps and lighting. Share = saving / base use. Left = the product of (1 - share). Saved = base use x (1 - left). The room CO2 sensors of the library are one of the measures: they take their share of the same base use. ' + ex.overlapText)
   });
   comps.push({
     group: 'example-2',
@@ -440,6 +454,11 @@ function _rptSavHowComponents(sum) {
       head('Step 5. Months and payback') +
       _rptSavParagraph(RPT_SAV_MONTH_RULE + ' ' + ex.monthText) +
       _rptSavParagraph('Payback = option cost / yearly savings. ' + ex.yearsText)
+  });
+  // The words of the steps in one short list (review round 2, fix 13), printed once under the heading of the section.
+  comps.push({
+    group: 'terms-used',
+    html: head('Terms used') + RPT_SAV_TERMS.map(function (t) { return '<div style="' + _rptSavTextStyle(';margin-bottom:1px') + '">' + _escHtml(t[0] + ': ' + t[1]) + '</div>'; }).join('')
   });
   return comps;
 }
@@ -476,14 +495,16 @@ function _rptSavExample(collected, sd, projId) {
   ex.rateText = parts.join(' ') || 'No utility rate is available for this library.';
   // The bills of this library are yearly totals split into months (buildingAnnualUse .estimatedMonthly): say so in the words of the basis sentence.
   ex.yearlyBillsNote = rt && rt.use && rt.use.estimatedMonthly ? PRICING_YEARLY_BILLS_WORDS : '';
-  var ovRows = best.ov.filter(function (o) { return o.parts.some(function (p) { return p.key === b.item.key; }); });
+  var ovRows = best.ov.filter(function (o) { return _rptSavOverlapSaves(o) && o.parts.some(function (p) { return p.key === b.item.key; }); });
   ex.overlapText = ovRows.length
     ? ovRows.map(function (o) { return _rptSavOverlapText(o, best.opt.est, b.building); }).join(' ')
     : 'This measure has no end use in the overlap rule for this library.';
   if (best.bl && uc) {
+    // The therms part is left out for a library with no gas meter and no gas saving (the same rule as _rptSavResultRows).
+    var noGas = !!(rt && rt.use && !rt.use.hasGas) && !(best.bl.therms.likely !== 0);
     ex.dollarText =
-      best.lib.display + ' (all measures of the option after the overlap): ' + _rptSavInt(best.bl.kwh.likely) + ' kWh x ' + _rptSavRate(uc.elec) + '/kWh + ' +
-      _rptSavInt(best.bl.therms.likely) + ' therms x ' + _rptSavRate(uc.gas) + '/therm = ' + _rptSavUsd(best.bl.usd.likely) + ' per year.';
+      best.lib.display + ' (option ' + best.opt.name + ', all measures after the overlap): ' + _rptSavInt(best.bl.kwh.likely) + ' kWh x ' + _rptSavRate(uc.elec) + '/kWh' +
+      (noGas ? '' : ' + ' + _rptSavInt(best.bl.therms.likely) + ' therms x ' + _rptSavRate(uc.gas) + '/therm') + ' = ' + _rptSavUsd(best.bl.usd.likely) + ' per year.';
   } else ex.dollarText = 'No dollars: the library has no rate.';
   // The month of the highest saving of the measure from the monthly table owner (svMonthlyEstimatedSavings): by the hours of the part that follows the weather, else by the use of the library.
   var T = typeof svMonthlyEstimatedSavings === 'function' ? svMonthlyEstimatedSavings(projId, best.opt.est) : null;
@@ -531,13 +552,26 @@ function _rptSavOverlapQtyFormat(o) {
     return (r === 0 ? 0 : r).toLocaleString('en-US', { maximumFractionDigits: dpUsed });
   };
 }
+// The remaining factor of an overlap row as text: 5 decimals, more only where the printed "base x (1 - left) = saved" is not true at 5 (review round 2, fix 8). Display only.
+function _rptSavOverlapLeftText(o, qty) {
+  var printedBase = Number(qty(o.base).replace(/,/g, ''));
+  for (var dp = 5; dp < 10; dp++) {
+    var left = Number(o.remaining.toFixed(dp));
+    if (qty(printedBase * (1 - left)) === qty(o.saved) || dp === 9) return o.remaining.toFixed(dp);
+  }
+}
+// An overlap row that saves nothing (every part 0: no base, no saving) says nothing and is not printed (review round 2, fix 10).
+function _rptSavOverlapSaves(o) {
+  return o.parts.some(function (p) { return p.saved > 0; });
+}
 function _rptSavOverlapText(o, est, building) {
   var qty = _rptSavOverlapQtyFormat(o);
+  var leftText = _rptSavOverlapLeftText(o, qty);
   return (
     (RPT_SAV_USE_WORDS[o.use] || o.use) + ': base ' + qty(o.base) + ' ' + o.unit + (RPT_SAV_BASE_SOURCE[o.use] ? ' (' + RPT_SAV_BASE_SOURCE[o.use] + ')' : '') + '. ' +
     o.parts.map(function (p) { return _rptSavPartLabel(est, building, p) + ' ' + qty(p.saved) + ' / ' + qty(o.base) + ' = share ' + p.share.toFixed(4); }).join('; ') +
-    '. Left = ' + o.parts.map(function (p) { return '(1 - ' + p.share.toFixed(4) + ')'; }).join(' x ') + ' = ' + o.remaining.toFixed(5) + '. Saved = ' +
-    qty(o.base) + ' x (1 - ' + o.remaining.toFixed(5) + ') = ' + qty(o.saved) + ' ' + o.unit + '.'
+    '. Left = ' + o.parts.map(function (p) { return '(1 - ' + p.share.toFixed(4) + ')'; }).join(' x ') + ' = ' + leftText + '. Saved = ' +
+    qty(o.base) + ' x (1 - ' + leftText + ') = ' + qty(o.saved) + ' ' + o.unit + '.'
   );
 }
 function _rptSavYearsText(est, optionName) {
@@ -566,7 +600,7 @@ function _rptSavStepsComponents(collected) {
 // ── Section 3: Savings by Library (+ payback) ──
 // The line before the first overlap table. Share and left: what the table columns mean. The base of cooling and heating is the HVAC Load Estimate of the library (getEndUse, one
 // figure; _pricingEndUseBase), the figure of the scale steps of the measures; the Rules of Thumb split of the bills of the bill year (hvacRuleOfThumbEnduse) stands in only where it has none.
-var RPT_SAV_OVERLAP_LEAD = 'Base use is the use of one end use in the year before any measure. Share = what one measure saves / base use. Left = the part of the base still used after all the measures = the product of (1 - share). Saved = base use x (1 - left). The base of cooling and heating is the HVAC Load Estimate of the library, the same figure as on the HVAC Load Estimate page. Where the HVAC Load Estimate has no figure for an end use (for example electric heating of a library whose Equipment Matrix shows no electric heat), the Rules of Thumb split of the bills of the bill year stands in. The overlap uses the base printed here.';
+var RPT_SAV_OVERLAP_LEAD = 'Base use is the use of one end use in the year before any measure. Share = what one measure saves / base use. Left = the part of the base still used after all the measures = the product of (1 - share). Saved = base use x (1 - left). The base of cooling and heating is the HVAC Load Estimate of the library. Where the HVAC Load Estimate has no figure for an end use (for example electric heating of a library whose Equipment Matrix shows no electric heat), the Rules of Thumb split of the bills of the bill year stands in. The overlap uses the base printed here.';
 function _rptSavLibraryComponents(collected, projId, sd) {
   var comps = [];
   var overlapLeadDone = false;
@@ -586,7 +620,7 @@ function _rptSavLibraryComponents(collected, projId, sd) {
       var display = rptBuildingDisplayName(b.building);
       var mine = est.items.filter(function (it) { return it.building === b.building && it.claimed && !it.exempt && it.hasData; });
       mine.forEach(function (it) {
-        rowsHtml.push(_rptSavRow([display, it.label || it.key, _rptSavInt(it.kwh.likely), _rptSavInt(it.therms.likely), _rptSavUsd(it.usd.likely)], [2, 3, 4]));
+        rowsHtml.push(_rptSavRow([display, _rptA36OverrideMeasureName(it.label || it.key) || it.label || it.key, _rptSavInt(it.kwh.likely), _rptSavInt(it.therms.likely), _rptSavUsd(it.usd.likely)], [2, 3, 4]));
       });
       var cb = (est.co2 || []).filter(function (c) { return c.building === b.building && c.hasData; })[0] || null;
       var sumKwh = mine.reduce(function (s, it) { return s + it.kwh.likely; }, 0);
@@ -595,8 +629,9 @@ function _rptSavLibraryComponents(collected, projId, sd) {
       var overlapKwh = b.kwh.likely - (cb ? cb.kwh.likely : 0) - sumKwh;
       var overlapTherms = b.therms.likely - (cb ? cb.therms.likely : 0) - sumTherms;
       var overlapUsd = b.usd.likely - (cb ? cb.usd.likely : 0) - sumUsd;
+      // The room CO2 sensors are one of the measures of the overlap (review round 2, M1): their row stands with the measures, each alone.
+      if (cb) rowsHtml.push(_rptSavRow([display, 'Room CO2 sensors: occupancy-based ventilation', _rptSavInt(cb.kwh.likely), _rptSavInt(cb.therms.likely), _rptSavUsd(cb.usd.likely)], [2, 3, 4]));
       rowsHtml.push(_rptSavRow([display, 'Overlap adjustment: the measures after the overlap rule less the sum of the measures above', _rptSavInt(overlapKwh), _rptSavInt(overlapTherms), _rptSavUsd(overlapUsd)], [2, 3, 4]));
-      if (cb) rowsHtml.push(_rptSavRow([display, 'Room CO2 sensors: occupancy-based ventilation (own estimate, added after the overlap)', _rptSavInt(cb.kwh.likely), _rptSavInt(cb.therms.likely), _rptSavUsd(cb.usd.likely)], [2, 3, 4]));
       rowsHtml.push(_rptSavRow([display, 'Library total (after the overlap)', _rptSavInt(b.kwh.likely), _rptSavInt(b.therms.likely), _rptSavUsd(b.usd.likely)], [2, 3, 4], true));
       var tb = T ? T.buildings.filter(function (x) { return x.building === b.building; })[0] : null;
       var cost = tb ? tb.cost12.reduce(function (x, y) { return x + y; }, 0) : null;
@@ -604,9 +639,10 @@ function _rptSavLibraryComponents(collected, projId, sd) {
         rowsHtml.push(_rptSavRow([display, { html: _escHtml('Utility cost' + (T.year ? ' (' + T.year + ' bills): ' : ': ') + _rptSavUsd(cost) + '. Savings share = ' + _rptSavUsd(b.usd.likely) + ' / ' + _rptSavUsd(cost) + ' = ' + _rptSavPct(b.usd.likely / cost, 1)) }, '', '', ''], [2, 3, 4]));
       }
       keepRowsTogether(libraryFirstRow);
-      (b.overlap && b.overlap.likely ? b.overlap.likely : []).forEach(function (o) {
+      (b.overlap && b.overlap.likely ? b.overlap.likely : []).filter(_rptSavOverlapSaves).forEach(function (o) {
         var qty = _rptSavOverlapQtyFormat(o);
-        overlapRows.push(_rptSavRow([display, RPT_SAV_USE_WORDS[o.use] || o.use, qty(o.base) + ' ' + o.unit + (RPT_SAV_BASE_SOURCE[o.use] ? '; ' + RPT_SAV_BASE_SOURCE[o.use] : ''), o.parts.map(function (p) { return _rptSavPartLabel(est, b.building, p) + ': ' + qty(p.saved) + ' / ' + qty(o.base) + ' = ' + p.share.toFixed(4); }).join('; '), o.remaining.toFixed(5) + ' left; saved ' + qty(o.base) + ' x (1 - ' + o.remaining.toFixed(5) + ') = ' + qty(o.saved) + ' ' + o.unit], []));
+        var leftText = _rptSavOverlapLeftText(o, qty);
+        overlapRows.push(_rptSavRow([display, RPT_SAV_USE_WORDS[o.use] || o.use, qty(o.base) + ' ' + o.unit + (RPT_SAV_BASE_SOURCE[o.use] ? '; ' + RPT_SAV_BASE_SOURCE[o.use] : ''), o.parts.map(function (p) { return _rptSavPartLabel(est, b.building, p) + ': ' + qty(p.saved) + ' / ' + qty(o.base) + ' = ' + p.share.toFixed(4); }).join('; '), leftText + ' left; saved ' + qty(o.base) + ' x (1 - ' + leftText + ') = ' + qty(o.saved) + ' ' + o.unit], []));
       });
     });
     var widths = [140, 254, 90, 90, 110];
@@ -678,7 +714,7 @@ function _rptSavMonthComponents(collected, projId) {
       if (b.monthsFrom) notes.push('Months: ' + b.monthsFrom + '.');
       var lead =
         (notes.length ? _rptSavParagraph(notes.join(' ')) : '') +
-        _rptSavParagraph('Dollars = kWh x ' + _rptSavRate(b.rate.elec) + '/kWh + therms x ' + _rptSavRate(b.rate.gas) + '/therm.');
+        _rptSavParagraph('Dollars = kWh x ' + _rptSavRate(b.rate.elec) + '/kWh' + (useTherms > 0 || sum12(b.therms12) !== 0 ? ' + therms x ' + _rptSavRate(b.rate.gas) + '/therm' : '') + '.');
       var head = { widths: [84, 86, 58, 90, 90, 58, 92, 126], heads: ['Month', 'Use, kWh', 'Share', 'Saved, kWh', 'Use, therms', 'Share', 'Saved, therms', 'Saved, dollars'], right: [1, 2, 3, 4, 5, 6, 7] };
       comps.push({ table: { lead: lead, caption: _escHtml(opt.name + ': ' + rptBuildingDisplayName(b.building)), open: _rptSavTableOpen(head.widths, head.heads, head.right), rows: rows } });
     });

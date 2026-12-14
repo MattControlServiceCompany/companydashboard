@@ -226,7 +226,8 @@ function _msReheatFuelInput(B) {
   return _msIn('Reheat fuel', B.reheatFuel === 'gas' ? 'gas boiler, AFUE ' + B.afue : 'electric resistance, COP 1', '', B.reheatFuelSource.level, B.reheatFuelSource.text);
 }
 function _msHeatFuelInput(B) {
-  return _msIn('Heating fuel', B.heatFuel === 'gas' ? 'gas boiler, AFUE ' + B.afue : 'electric resistance, COP 1', '', 'bill', B.heatFuelText);
+  // The fuel is read from the bills; the threshold of the rule and the boiler efficiency are stated assumptions, not bill values (review round 2, fix 15).
+  return _msIn('Heating fuel', B.heatFuel === 'gas' ? 'gas boiler, AFUE ' + B.afue : 'electric resistance, COP 1', '', 'bill', B.heatFuelText + '. ' + (B.heatFuel === 'gas' ? 'The threshold of this rule and the AFUE of ' + B.afue + ' are stated assumptions' : 'The threshold of this rule is a stated assumption'));
 }
 // Supply airflow of the building at design: cooling tons (sqft / 300, the BAS Savings Calc rule) x 400 cfm per ton.
 var MS_DEFAULT_BOX_CFM = 1000; // default design airflow of one terminal unit when the Equipment Matrix lists none (cfm)
@@ -332,6 +333,18 @@ function _msFactorText(saving, factor, value) {
     if (Number(calcNum(printedSaving * rounded).replace(/,/g, '')) === printedValue) return rounded.toLocaleString('en-US', { maximumFractionDigits: digits });
   }
   return factor.toLocaleString('en-US', { maximumFractionDigits: 8 });
+}
+// A kW value as text for a step line, with the fewest decimals at which the printed arithmetic is true (review round 2, fix 8): evaluate(kwText as a number) gives, after the display rounding
+// of calcNum, the printed result. calcNum prints 1.2958 kW as "1.3", and 1.3 x (1 - 0.8944^3) x 2,624 is not the 969 of the line. Display only: no stored value is rounded.
+function _msKwText(kw, evaluate, result) {
+  var target = calcNum(result);
+  var text = calcNum(kw);
+  var digits = 2;
+  while (calcNum(evaluate(Number(text.replace(/,/g, '')))) !== target && digits < 6) {
+    digits++;
+    text = kw.toLocaleString('en-US', { maximumFractionDigits: digits });
+  }
+  return text;
 }
 // The plain reason an end use of the HVAC Load Estimate is not a measured value (e.basis 'rule', 'method', 'override'): short, no nested parentheses.
 function _msNotMeasuredWhy(e) {
@@ -449,7 +462,7 @@ function msDspReset(B, qty) {
     var steps = [
       calcStep('Fan power saved by the cut', '1 - (0.10 + 0.90 x sqrt(1 - cut)^3)', frac, 'share of fan power', '1 - (0.10 + 0.90 x sqrt(1 - ' + calcNum(cut) + ')^3) = ' + calcNum(frac)),
       calcStep('Baseline fan energy of the counted units', 'sum of kW x hours x part-load fraction', baseSum, 'kWh / yr', 'sum over the ' + units.length + ' counted units of kW x hours x part-load fraction = ' + calcNum(baseSum) + ' kWh / yr'),
-      calcStep('Fan energy saved of the counted units', 'baseline x fraction saved x pass', sum, 'kWh / yr', calcNum(baseSum) + ' kWh x ' + calcNum(frac) + ' x pass ' + calcNum(_msPick(D.dspPass, i)) + ' = ' + calcNum(sum) + ' kWh / yr'),
+      calcStep('Fan energy saved of the counted units', 'baseline x fraction saved x share of fans', sum, 'kWh / yr', calcNum(baseSum) + ' kWh x ' + calcNum(frac) + ' x share of fans ' + calcNum(_msPick(D.dspPass, i)) + ' = ' + calcNum(sum) + ' kWh / yr'),
     ].concat(scaledFan.steps, [
       calcStep('Energy saved', 'fan energy saved (scaled) x covered / counted', kwhSaved, 'kWh / yr', calcNum(scaledFan.value) + ' kWh x ' + calcNum(scale) + ' (covered ' + calcNum(covered) + ' / counted ' + units.length + ') = ' + calcNum(kwhSaved) + ' kWh / yr'),
     ]);
@@ -618,6 +631,19 @@ function msEconomizer(B, qty) {
   });
 }
 
+/* msOutdoorAirMonthly(B, heatUse): the hours of each calendar month in which the outdoor air of a building must be heated (outdoor temperature below B.heatBalanceF) or
+   cooled (above B.coolTargetF), in its occupied window: the monthly split of a saving that cuts outdoor air (2026-12-14, C-2026-12-14-2 decision 2; Manager, review round 2,
+   M2). The ONE owner of these hours: the air handler CO2 measure (msDemandCtrl) and the room CO2 sensor estimate (_pricingZoneCo2SavingsEstimate) both call it.
+   B = { binsByMonth, heatBalanceF, coolTargetF }; heatUse = 'heatGas' or 'heatEl'. Returns { <heatUse>: { hours[12], what }, cool: { hours[12], what } } (a part with no hour is left out). */
+function msOutdoorAirMonthly(B, heatUse) {
+  var monthly = {};
+  var heatHoursByMonth = _msMonthHours(B, function (t) { return t < B.heatBalanceF; }, 'hours of the typical year with outdoor temperature below ' + B.heatBalanceF + ' F');
+  if (heatHoursByMonth) monthly[heatUse] = heatHoursByMonth;
+  var coolHoursByMonth = _msMonthHours(B, function (t) { return t > B.coolTargetF; }, 'hours of the typical year with outdoor temperature above ' + B.coolTargetF + ' F');
+  if (coolHoursByMonth) monthly.cool = coolHoursByMonth;
+  return monthly;
+}
+
 /* msDemandCtrl(B, qty): air handler CO2 demand controlled ventilation (demandCtrl) = dcvHourlySavings (app/ecm-calculators.js): the workbook hourly
    outdoor air model on the typical year in bins of the proposal weather city (B.weatherCity), heating and cooling load of the outdoor air, the moisture
    load counted. Outside air at design = floor area x 0.1 cfm per ft2 (the BAS Savings Calc rule) x the share of the air handlers the item covers.
@@ -677,12 +703,7 @@ function msDemandCtrl(B, qty) {
     by[hu] = scaledHeat.value;
     var base = { cool: B.base.cool };
     base[hu] = B.base[hu];
-    var monthly = {};
-    var heatHoursByMonth = _msMonthHours(B, function (t) { return t < B.heatBalanceF; }, 'hours of the typical year with outdoor temperature below ' + B.heatBalanceF + ' F');
-    if (heatHoursByMonth) monthly[hu] = heatHoursByMonth;
-    var coolHoursByMonth = _msMonthHours(B, function (t) { return t > B.coolTargetF; }, 'hours of the typical year with outdoor temperature above ' + B.coolTargetF + ' F');
-    if (coolHoursByMonth) monthly.cool = coolHoursByMonth;
-    return _msCase(by, base, 0, inputs, steps, monthly);
+    return _msCase(by, base, 0, inputs, steps, msOutdoorAirMonthly(B, hu));
   });
 }
 
@@ -807,10 +828,12 @@ function msPumpDpReset(B, plant) {
       _msInDef('Differential pressure cut', D.pumpCut, i),
       _msIn('Pump run hours', hours, 'h', 'default', 'typical year occupied hours ' + (plant === 'hw' ? 'below' : 'at or above') + ' the balance point of ' + B.heatBalanceF + ' F'),
     ];
+    var pumpHoursText = Number(calcNum(hours).replace(/,/g, ''));
+    var kwText = _msKwText(r.kw_design, function (v) { return v * (1 - speed * speed * speed) * pumpHoursText; }, r.savings_kwh);
     var steps = [
       calcStep('Pump power at design', 'gpm x head / (pump constant x pump eff) x kW per hp / motor eff', r.kw_design, 'kW', calcNum(gpm) + ' gpm x ' + calcNum(_msPick(D.pumpHead, i)) + ' ft / (3,960 x ' + calcNum(_msPick(D.pumpEff, i)) + ') x ' + calcNum(KW_PER_HP) + ' kW per hp / ' + calcNum(_msPick(D.motorEff, i)) + ' = ' + calcNum(r.kw_design) + ' kW'),
       calcStep('Speed after the reset', 'sqrt(1 - cut)', speed, 'share of full speed', 'sqrt(1 - ' + calcNum(cut) + ') = ' + calcNum(speed)),
-      calcStep('Energy saved', 'kW x (1 - speed^3) x hours', r.savings_kwh, 'kWh / yr', calcNum(r.kw_design) + ' kW x (1 - ' + calcNum(speed) + '^3) x ' + calcNum(hours) + ' h = ' + calcNum(r.savings_kwh) + ' kWh / yr'),
+      calcStep('Energy saved', 'kW x (1 - speed^3) x hours', r.savings_kwh, 'kWh / yr', kwText + ' kW x (1 - ' + calcNum(speed) + '^3) x ' + calcNum(hours) + ' h = ' + calcNum(r.savings_kwh) + ' kWh / yr'),
       _msNoScaleStep(r.savings_kwh, 'kWh', 'pump energy saved', 'the HVAC Load Estimate has no pump end use'),
     ];
     var by = {};
@@ -856,9 +879,10 @@ function msLightingOccupancy(B, qty) {
       _msInDef('Control effectiveness', D.occFactor, i),
       _msIn('Spaces', spaces, 'spaces', 'estimate', ''),
     ];
+    var occKwText = _msKwText(r.total_kw, function (v) { return v * inp.scheduled_hours * (r.vacancy_pct_used / 100) * (inp.control_factor / 100); }, r.savings_kwh);
     var steps = [
       calcStep('Controlled load', 'watts x fixtures x spaces / 1,000', r.total_kw, 'kW', calcNum(inp.fixture_watts) + ' W x ' + calcNum(inp.fixtures_per_space) + ' fixtures x ' + calcNum(spaces) + ' spaces / 1,000 = ' + calcNum(r.total_kw) + ' kW'),
-      calcStep('Energy saved', 'controlled kW x scheduled hours x vacancy x control factor', r.savings_kwh, 'kWh / yr', calcNum(r.total_kw) + ' kW x ' + calcNum(inp.scheduled_hours) + ' h x vacancy ' + calcNum(r.vacancy_pct_used) + ' % x control effectiveness ' + calcNum(inp.control_factor) + ' % = ' + calcNum(r.savings_kwh) + ' kWh / yr'),
+      calcStep('Energy saved', 'controlled kW x scheduled hours x vacancy x control factor', r.savings_kwh, 'kWh / yr', occKwText + ' kW x ' + calcNum(inp.scheduled_hours) + ' h x vacancy ' + calcNum(r.vacancy_pct_used) + '% x control effectiveness ' + calcNum(inp.control_factor) + '% = ' + calcNum(r.savings_kwh) + ' kWh / yr'),
       _msNoScaleStep(r.savings_kwh, 'kWh', 'lighting energy saved', 'the HVAC Load Estimate has no lighting end use, because non-HVAC electric holds lighting, plug loads and other loads together'),
     ];
     return _msCase({ lightInt: r.savings_kwh }, { lightInt: r.total_kw * inp.scheduled_hours }, r.demand_savings_kw, inputs, steps);
@@ -899,8 +923,9 @@ var MS_OWNERS = {
   chwp_pump_dp_reset: { fn: function (B) { return msPumpDpReset(B, 'chw'); } },
   chwDpOverride: { fn: function (B) { return msPumpDpReset(B, 'chw'); }, releases: 'chwp_pump_dp_reset' },
   hwOverride: { fn: function (B) { return msHotWaterReset(B); }, releases: 'hwp_supply_reset' },
-  lightingPhotocell: { fn: function (B, q) { return msLightingPhotocell(B, q); } },
-  lightingOccupancy: { fn: function (B, q) { return msLightingOccupancy(B, q); } },
+  // noWindow: the model does not read the occupied window of the building (lighting hours are inputs of their own), so the input row "Occupied hours of the day" is not printed.
+  lightingPhotocell: { fn: function (B, q) { return msLightingPhotocell(B, q); }, noWindow: true },
+  lightingOccupancy: { fn: function (B, q) { return msLightingOccupancy(B, q); }, noWindow: true },
 };
 function msClaims(key) {
   return Object.prototype.hasOwnProperty.call(MS_OWNERS, key);
@@ -911,7 +936,7 @@ function msReleases(key) {
 // The estimate of one item: { low, likely, high } | { none, reason } | null (no data). qty = the item quantity.
 function msEstimate(key, B, qty) {
   var e = msClaims(key) ? MS_OWNERS[key].fn(B, qty) : null;
-  if (e && !e.none && B.window) {
+  if (e && !e.none && B.window && !MS_OWNERS[key].noWindow) {
     MS_CASES.forEach(function (k) {
       if (e[k].inputs.length) e[k].inputs.push(_msIn('Occupied hours of the day', _msHourRangeText(B.window.start, B.window.stop), '', B.window.level, B.window.source));
     });

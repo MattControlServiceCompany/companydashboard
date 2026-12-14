@@ -223,7 +223,7 @@ function cut(src, name) {
 const pe = read('app/pricing-estimator.js');
 const em = read('app/equipment-matrix.js');
 void em;
-vm.runInContext(['PRICING_OPTION_SAVINGS_ESTIMATE', 'PRICING_ZONE_CO2_ESTIMATE', '_pricingHeatFuel', '_pricingEndUseBase', '_pricingReheatFuel', '_pricingMeasureBuilding'].map((nm) => cut(pe, nm)).join('\n'), sb, { filename: 'pricing-estimator.js (cut)' });
+vm.runInContext(['PRICING_OPTION_SAVINGS_ESTIMATE', 'PRICING_ZONE_CO2_ESTIMATE', '_pricingHeatFuel', 'PRICING_YEARLY_BILLS_WORDS', '_pricingEndUseBase', '_pricingEndUseSourceLabel', '_pricingReheatFuel', '_pricingMeasureBuilding'].map((nm) => cut(pe, nm)).join('\n'), sb, { filename: 'pricing-estimator.js (cut)' });
 vm.runInContext(
   `
   var EM_SPACE_TYPE_ZONE_TERMINAL_CATS = { vav: true };
@@ -288,6 +288,62 @@ block('D5 text', () => {
   const ops = read('docs/OPERATIONS.md');
   assert.ok(!/real monthly bills \(2026-12-13\)/.test(ops) || /modeled/.test(ops), 'OPERATIONS.md does not call the modeled months real monthly bills');
   ok('D5: the code comment and OPERATIONS.md say the 40 percent is the share in the weather-split months of the data (modeled), not real monthly bills');
+});
+
+// ---- M1 and M2 (review round 2, 2026-12-14): the room CO2 saving takes part in the overlap with the other measures of the building; its months follow the heating and cooling hours ----
+const CO2_MONTHLY = { cool: { hours: [300, 0, 0, 0, 0, 0, 700, 0, 0, 0, 0, 0], what: 'x' }, heatGas: { hours: [1000, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1000], what: 'y' } };
+const m1Items = () => [
+  { key: 'ahu_dcv', label: 'Air handler CO2', building: 'Alpha Hall', price: 1000, claimed: true, exempt: false, hasData: true, bldOk: true, unitCost: { elec: 0.1, gas: 1 }, ms: { likely: { kwh: 2000, therms: 0, kw: 0, byUse: { cool: 2000 }, baseByUse: { cool: 10000 }, monthly: {} } } },
+  { co2: true, building: 'Alpha Hall', hasData: true, kwh: { likely: 1000 }, therms: { likely: 100 }, usd: { likely: 200 }, byUse: { likely: { cool: 1000, heatGas: 100 } }, baseByUse: { cool: 10000, heatGas: 1000 }, monthly: CO2_MONTHLY },
+];
+block('M1 overlap', () => {
+  sb._items = m1Items();
+  const r = J(run('psRollUp(_items, {})'));
+  const b = r.buildings[0];
+  // cooling: shares 2,000 / 10,000 = 0.2 and 1,000 / 10,000 = 0.1; left = 0.8 x 0.9 = 0.72; saved = 10,000 x (1 - 0.72) = 2,800 kWh (the two alone add to 3,000)
+  near(b.kwh.likely, 2800, 'cooling saved once: 10,000 x (1 - 0.8 x 0.9) = 2,800 kWh, not 2,000 + 1,000', 1e-9);
+  near(b.therms.likely, 100, 'heating: 100 / 1,000 = share 0.1; saved = 1,000 x 0.1 = 100 therms (the room CO2 sensors are the only part)', 1e-9);
+  near(b.usd.likely, 2800 * 0.1 + 100 * 1, 'dollars = 2,800 kWh x $0.1 + 100 therms x $1 = $380', 1e-9);
+  const cool = b.overlap.likely.filter((o) => o.use === 'cool')[0];
+  assert.strictEqual(cool.parts.length, 2, 'two parts in the cooling overlap: the air handler measure and the room CO2 sensors');
+  const part = cool.parts.filter((p) => p.key === 'room_co2')[0];
+  near(part.share, 0.1, 'the room CO2 share of the cooling base', 1e-12);
+  near(cool.remaining, 0.72, 'left = (1 - 0.2) x (1 - 0.1)', 1e-12);
+  // no base: the part stays outside the overlap and is added after it (the old rule)
+  const noBase = m1Items();
+  noBase[1].baseByUse = null;
+  sb._items = noBase;
+  const old = J(run('psRollUp(_items, {})')).buildings[0];
+  near(old.kwh.likely, 2000 + 1000, 'a room CO2 line with no base is added after the overlap', 1e-9);
+  near(old.usd.likely, 2000 * 0.1 + 200, 'and keeps its own dollars', 1e-9);
+  ok('M1: room CO2 sensors take their share of the same base as the other measures: cooling 10,000 x (1 - 0.8 x 0.9) = 2,800 kWh (not 3,000), heating 100 therms, dollars $380; no base = added after');
+});
+block('M2 months', () => {
+  const B = mkB();
+  sb._B = B;
+  const oa = J(run("msOutdoorAirMonthly(_B, 'heatGas')"));
+  assert.deepStrictEqual([oa.heatGas.hours[0], oa.heatGas.hours[6]], [800, 1200], 'heating hours: bins below 55 F (January 800, July 1,200)');
+  assert.deepStrictEqual([oa.cool.hours[0], oa.cool.hours[6]], [200, 300], 'cooling hours: bins above 72 F (January 200, July 300)');
+  assert.ok(/below 55 F/.test(oa.heatGas.what) && /above 72 F/.test(oa.cool.what), oa.heatGas.what + ' | ' + oa.cool.what);
+  sb._items = m1Items();
+  const rolled = J(run('psRollUp(_items, {})'));
+  const bl = rolled.buildings[0];
+  const rate = { elec: 0.1, gas: 1 };
+  sb._est = { items: [{ key: 'ahu_dcv', label: 'Air handler CO2', building: 'Alpha Hall', claimed: true, exempt: false, hasData: true, kwh: { likely: 2000 }, therms: { likely: 0 }, unitCost: rate, ms: m1Items()[0].ms }], co2: [m1Items()[1]], buildings: rolled.buildings, total: { usd: { likely: rolled.total.usd.likely } } };
+  sb._use = { 'Alpha Hall': { label: '2025', kwh: new Array(12).fill(1000), therms: new Array(12).fill(100), cost: new Array(12).fill(1000) } };
+  const T = J(run('psMonthlyTable(_est, function (name) { return _use[name]; })'));
+  assert.ok(T.complete, 'complete: ' + T.reason);
+  const co2 = T.lines.filter((l) => /Room CO2/.test(l.label))[0];
+  near(co2.kwh12[0], 1000 * 300 / 1000, 'room CO2 cooling January = 1,000 kWh x 300 / 1,000 h = 300 (by hours, not by the use of the building 1,000 / 12)', 1e-9);
+  near(co2.kwh12[6], 700, 'room CO2 cooling July = 1,000 x 700 / 1,000', 1e-9);
+  near(co2.kwh12[3], 0, 'room CO2 cooling April has no hour: 0', 1e-9);
+  near(co2.therms12[11], 50, 'room CO2 heating December = 100 therms x 1,000 / 2,000', 1e-9);
+  near(co2.kwh12.reduce((x, y) => x + y, 0), 1000, 'the 12 months of the room CO2 line add up to its yearly kWh', 1e-9);
+  const b = T.buildings[0];
+  near(b.kwh12.reduce((x, y) => x + y, 0), bl.kwh.likely, 'the 12 months of the building add up to its yearly kWh after the overlap (2,800)', 1e-9);
+  near(b.therms12.reduce((x, y) => x + y, 0), bl.therms.likely, 'the 12 months of the building add up to its yearly therms (100)', 1e-9);
+  near(T.annual.total, rolled.total.usd.likely, 'the 12 months of dollars add up to the yearly option total ($380)', 1e-9);
+  ok('M2: msOutdoorAirMonthly (heating 800 / 1,200 h, cooling 200 / 300 h); the room CO2 line splits by those hours (January 300 kWh, July 700, April 0, December 50 therms); the months add up to the year');
 });
 
 console.log(failed ? failed + ' FAILED, ' + n + ' passed' : 'ALL PASS (' + n + ' checks)');

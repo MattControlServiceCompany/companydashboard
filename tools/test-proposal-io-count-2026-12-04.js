@@ -63,10 +63,10 @@ const ok = (c, m) => {
       return { text, inside, other };
     });
     const cell = res.other[2] || '';
-    const m = /^(\d+)(?:: (\d+) standalone and (\d+) inside device lines|, inside device lines|, standalone)$/.exec(cell);
+    const m = /^(\d+)(?:: (\d+) on a line of their own and (\d+) in the lines of devices|, all in device lines|, each on its own line)$/.exec(cell);
     ok(!!m, 'the Other work table names the Compliance count of control points: "' + cell + '"');
     const total = m ? parseInt(m[1], 10) : -1;
-    const insideStated = m ? (m[3] !== undefined ? parseInt(m[3], 10) : /inside/.test(cell) ? total : 0) : -1;
+    const insideStated = m ? (m[3] !== undefined ? parseInt(m[3], 10) : /all in device lines/.test(cell) ? total : 0) : -1;
     ok(insideStated === res.inside, 'the points inside device lines (' + insideStated + ') add up from the "Add N control points to the BAS" lines of the Compliance column (' + res.inside + ')');
     const twice = res.text.split('\n').filter((l) => /^\d+ control points? not in the BAS point list.*\(qty \d+\)/.test(l));
     ok(twice.length === 0, 'no line repeats its count as (qty N): ' + twice.join(' | '));

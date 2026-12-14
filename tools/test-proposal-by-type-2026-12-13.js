@@ -128,7 +128,7 @@ const ok = (c, m) => {
     ok(res.nameOv === 'Manual override', 'differing issue names with one Audit Type word (Manual override) take that word: ' + res.nameOv);
     ok(res.nameTwo === 'Occupancy-Based Ventilation', 'the general Type word "Control sequence" is not a name: ' + res.nameTwo);
     ok(res.types.find((t) => t.n === 3).name === 'Manual override', 'the type block of the overrides is named by the Audit Type word');
-    ok(res.ovName === 'cold deck setpoint' && res.ovFallback === 'duct static pressure setpoint', 'A: the override setpoint is the name of the Audit line (cold deck setpoint); the dictionary is only the fallback: ' + res.ovName + ' / ' + res.ovFallback);
+    ok(res.ovName === 'supply air temperature setpoint' && res.ovFallback === 'duct static pressure setpoint', 'A: one name per setpoint, from the key (review round 2): the cold deck wording of the Audit line is not printed: ' + res.ovName + ' / ' + res.ovFallback);
     ok(/Disabled sequences turned back on: pump freeze protection, plant lockout and economizer\. These sequences are already in the control programs but switched off/.test(res.disabledSentence) && !/rotation/.test(res.disabledSentence), 'B: the disabled-sequence clause lists the sequences the project has: ' + res.disabledSentence);
     ok(!/freeze/.test(res.planNoSafety) && /freeze protection/.test(res.planSafety), 'C: the Compliance description names freeze protection only when Compliance holds a safety sequence');
     ok(res.count.sensors === 2 && res.count.sequences === 3, 'D: a device count skips the fault report add-on and the io-only points: ' + JSON.stringify(res.count));
@@ -140,7 +140,7 @@ const ok = (c, m) => {
     ok(!/No\. 4  Zone/.test(res.text), 'no block for the unpriced type');
     ok(res.overview[1].join('|') === 'Devices|Not included|Devices', 'overview cells of the power meter type: ' + res.overview[1].join('|'));
     ok(res.overview[2].join('|') === 'Remove overrides|Not included|Remove overrides', 'overview cells of the override type: ' + res.overview[2].join('|'));
-    ok(/Remove 2 manual overrides/.test(res.text) && /RTU-1 and RTU-2/.test(res.text) && /cold deck setpoint/.test(res.text) && !/duct static pressure setpoint/.test(res.text), 'an override prints (the name of the Audit line, issueShort) its quantity, its units and its setpoint: ' + res.text.slice(res.text.indexOf('No. 3'), res.text.indexOf('No. 3') + 400));
+    ok(/Remove 2 manual overrides/.test(res.text) && /RTU-1 and RTU-2/.test(res.text) && /RTU-1 and RTU-2: duct static pressure setpoint/.test(res.text) && !/cold deck/.test(res.text), 'an override prints (one name per setpoint, from the key) its quantity, its units and its setpoint: ' + res.text.slice(res.text.indexOf('No. 3'), res.text.indexOf('No. 3') + 400));
     ok(/Install 1 differential pressure sensor/.test(res.text) && /Program hot water pump pressure reset/.test(res.text) && /Install 1 building power meter/.test(res.text), 'option cells are short lines: Install 1 differential pressure sensor / Program ...');
     ok(!/Devices:|Programming:|Control Points not|[A-Z][a-z]+ [A-Z][a-z]+ Sensor/.test(res.text.replace(/No\. \d[^]*?(?=Library)/g, '')), 'no Devices:/Programming: labels and no Title Case device names in the cells');
     ok(res.text.indexOf('Probe <b>x</b> & Co') > -1, 'the first cell of the Other work table is escaped like the others (a name with markup prints as text)');
