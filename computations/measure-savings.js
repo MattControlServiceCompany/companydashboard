@@ -829,7 +829,7 @@ function msPumpDpReset(B, plant) {
       _msIn('Pump run hours', hours, 'h', 'default', 'typical year occupied hours ' + (plant === 'hw' ? 'below' : 'at or above') + ' the balance point of ' + B.heatBalanceF + ' F'),
     ];
     var pumpHoursText = Number(calcNum(hours).replace(/,/g, ''));
-    var kwText = _msKwText(r.kw_design, function (v) { return v * (1 - speed * speed * speed) * pumpHoursText; }, r.savings_kwh);
+    var kwText = _msKwText(r.kw_design, function (v) { return v * r.saved_fraction * pumpHoursText; }, r.savings_kwh);
     var steps = [
       calcStep('Pump power at design', 'gpm x head / (pump constant x pump eff) x kW per hp / motor eff', r.kw_design, 'kW', calcNum(gpm) + ' gpm x ' + calcNum(_msPick(D.pumpHead, i)) + ' ft / (3,960 x ' + calcNum(_msPick(D.pumpEff, i)) + ') x ' + calcNum(KW_PER_HP) + ' kW per hp / ' + calcNum(_msPick(D.motorEff, i)) + ' = ' + calcNum(r.kw_design) + ' kW'),
       calcStep('Speed after the reset', 'sqrt(1 - cut)', speed, 'share of full speed', 'sqrt(1 - ' + calcNum(cut) + ') = ' + calcNum(speed)),

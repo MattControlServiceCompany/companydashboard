@@ -20,8 +20,10 @@ function pumpVfdEnergySaved(p) {
   const bhp_design = (p.gpm * p.head_ft) / (3960 * p.pump_eff);
   const kw_design = hpToKw(bhp_design, p.motor_eff);
   const kwh_existing = kw_design * p.op_hours;
-  const kwh_new = kw_design * fanPowerFraction(p.avg_speed_ratio) * p.op_hours;
-  return { bhp_design: bhp_design, kw_design: kw_design, kwh_existing: kwh_existing, kwh_new: kwh_new, savings_kwh: kwh_existing - kwh_new };
+  const power_fraction = fanPowerFraction(p.avg_speed_ratio); // the affinity law
+  const saved_fraction = 1 - power_fraction; // share of the design power saved at the reduced speed
+  const kwh_new = kw_design * power_fraction * p.op_hours;
+  return { bhp_design: bhp_design, kw_design: kw_design, saved_fraction: saved_fraction, kwh_existing: kwh_existing, kwh_new: kwh_new, savings_kwh: kwh_existing - kwh_new };
 }
 
 /* vavMinFlowFanSaved(p) - the ONE fan physics of a lower terminal minimum airflow (Matt 2026-11-23, 8c5bfd4a). The vav_reheat template

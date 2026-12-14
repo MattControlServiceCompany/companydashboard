@@ -2508,6 +2508,8 @@ async function siteResetAllMeterTableSettings() {
    site-ui.js delegates to this array and should NOT maintain its own copy.
 */
 var RELEASE_NOTES = [
+  { v: 'v2026.12.14.448', date: '2026-12-14', title: 'Service Proposal: one affinity-law owner',
+    items: [ { type: 'changed', text: 'Pump pressure reset: the energy text uses the one shared fan and pump power rule. No number or printed text changed.' } ] },
   { v: 'v2026.12.14.447', date: '2026-12-14', title: 'Service Proposal: tables share pages',
     items: [ { type: 'changed', text: 'Service Proposal: the tables use tighter row spacing, so the next table follows on the same page when it fits. The proposal is 6 pages. No text, name or number changed.' } ] },
   { v: 'v2026.12.14.446', date: '2026-12-14', title: 'Service Proposal: one baseline for all libraries',
