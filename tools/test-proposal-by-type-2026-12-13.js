@@ -55,7 +55,7 @@ const ok = (c, m) => {
               line(oppList[3], 'Remove the manual override on the duct static pressure setpoint', '', 2, [], { progQty: 2 }),
               line(oppList[4], 'Remove the manual override on the hot water supply setpoint', '', 1, [], { progQty: 1 }),
             ],
-            included: [{ item: 'Equipment Fault Reports', qty: 1, lineTotal: 10, rows: [{ building: 'Alpha Library', phase: 1 }] }, { item: 'Probe <b>x</b> & Co', qty: 2, lineTotal: 10, rows: [] }],
+            included: [{ item: 'Equipment Fault Reports', qty: 1, lineTotal: 10, rows: [{ building: 'Alpha Library', phase: 1 }] }, { item: 'Probe <b>x</b> & Co', qty: 2, lineTotal: 10, rows: [{ building: 'Alpha Library', phase: 1, qty: 2 }] }],
           },
         };
         window._a36OpportunityList = () => oppList;
@@ -132,7 +132,7 @@ const ok = (c, m) => {
     ok(!/cold deck/.test(res.text) && /Manual override/.test(res.text), 'the override type is a row of the Work by Opportunity Type table; the old cold deck wording is not printed (Matt 2026-12-14: no sentences in the tables)');
     ok(/Work by Opportunity Type/.test(res.text) && /Work by Library/.test(res.text), 'the type and library scope tables are printed (Matt 2026-12-14: tables, not sentences)');
     ok(!/Devices:|Programming:|Control Points not|[A-Z][a-z]+ [A-Z][a-z]+ Sensor/.test(res.text.replace(/No\. \d[^]*?(?=Library)/g, '')), 'no Devices:/Programming: labels and no Title Case device names in the cells');
-    ok(res.text.indexOf('<b>x</b>') < 0, 'a name with markup never prints as markup (every cell is escaped)');
+    ok(res.html.indexOf('<b>x</b>') < 0 && res.text.indexOf('<b>x</b>') >= 0, 'a name with markup never prints as markup (every cell is escaped: the markup shows as text)');
     ok(/\u2014/.test(res.text), 'a count table prints a dash for no work');
     ok(!/Not included/.test(res.text), 'the count tables print a dash, never the words Not included');
     ok(!/saving|payback/i.test(res.text), 'no saving or payback text with the box off');

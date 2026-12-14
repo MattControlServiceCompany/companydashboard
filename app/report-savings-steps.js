@@ -1,6 +1,6 @@
 // app/report-savings-steps.js - the savings section of the Service Proposal (Matt 2026-12-14, backlog 58472441: "show the monthly baseline data, the estimated hvac
 // monthly values and then the monthly savings"; "I do not want the savings calculation steps in the service proposal"). The section is tables only, no text:
-//   Savings by Measure (each alone)  the savings per year of each measure for each option, the overlap row (counted once) and the total
+//   Savings by Measure  the savings per year of each measure for each option, the overlap row (counted once) and the total
 //   Monthly Savings        one table for each option: the ONE baseline of the proposal by month (the 2025 use and cost of every library with utility data: kWh, therms, cost),
 //                          the HVAC load estimate by month (kWh, therms) of the same libraries, then the saving of the option by month (kWh, therms, dollars, share of the cost); the year row
 //   Savings by Library     the 2025 utility cost of every library with utility data, then the savings per year and the share of the cost of each library, for each option
@@ -51,6 +51,15 @@ function _rptSavShare(saving, cost) {
   return cost > 0 ? saving / cost : null;
 }
 
+// The calendar year of the baseline (' 2025') when every library's bill year is one calendar year, else ''. Read from the label of buildingAnnualMonths.
+function _rptSavYearWord(baseline) {
+  var years = [];
+  ((baseline && baseline.libraries) || []).forEach(function (lib) {
+    if (years.indexOf(lib.label) < 0) years.push(lib.label);
+  });
+  return years.length === 1 && /^\d{4}$/.test(years[0]) ? ' ' + years[0] : '';
+}
+
 // The options of the project with a saving (the gate of _pricingOptionEstimateText), in the order of the proposal: [{ key, name, est, T (the monthly table, or null) }].
 function _rptSavOptions(d, sd) {
   var out = [];
@@ -99,10 +108,10 @@ function _rptSavMeasureToken(options) {
   var rows = labels.map(function (name, r) {
     return _rptA36Row([name].concat(withT.map(function (o, i) { return columns[i][r] === null ? _RPT_A36_DASH : _fmtUSD(columns[i][r]); })), { right: withT.map(function (o, i) { return i + 1; }) });
   });
-  if (showOverlap) rows.push(_rptA36Row(['Overlap (counted once)'].concat(withT.map(function (o, i) { return _fmtUSD(columns[i][labels.length]); })), { right: withT.map(function (o, i) { return i + 1; }) }));
+  if (showOverlap) rows.push(_rptA36Row(['Overlap between measures'].concat(withT.map(function (o, i) { return _fmtUSD(columns[i][labels.length]); })), { right: withT.map(function (o, i) { return i + 1; }) }));
   rows.push(_rptA36Row(['Total'].concat(withT.map(function (o) { return _fmtUSD(o.T.annual.total); })), { right: withT.map(function (o, i) { return i + 1; }), bold: true }));
   var widths = withT.length === 1 ? [64, 36] : [52, 24, 24];
-  var token = _rptA36WorkTableToken(_rptSavHead('Savings by Measure (each alone)'), widths, ['Measure'].concat(withT.map(function (o) { return o.name + ' ($/yr)'; })), rows);
+  var token = _rptA36WorkTableToken(_rptSavHead('Savings by Measure'), widths, ['Measure'].concat(withT.map(function (o) { return o.name + ' ($/yr)'; })), rows);
   token.keep = true;
   token.compact = true;
   return token;
@@ -114,6 +123,7 @@ function _rptSavMeasureToken(options) {
 function _rptSavMonthlyToken(o, baseline) {
   var T = o.T;
   if (!T || !baseline || !baseline.libraries.length) return null;
+  var yearWord = _rptSavYearWord(baseline);
   var libs = baseline.libraries;
   var hvacOf = {};
   libs.forEach(function (lib) { if (lib.hvac) hvacOf[lib.building] = lib.hvac; });
@@ -153,7 +163,7 @@ function _rptSavMonthlyToken(o, baseline) {
   }));
   yearCells.push(_rptSavPct(_rptSavShare(_rptSavSum(savedUsd), _rptSavSum(baseCost))));
   rows.push(_rptA36Row(yearCells, { right: [1, 2, 3, 4, 5, 6, 7, 8, 9], bold: true }));
-  var heads = ['Month', 'Baseline kWh', 'Baseline therms', 'Baseline cost ($)', 'HVAC kWh (est.)', 'HVAC therms (est.)', 'Saved kWh', 'Saved therms', 'Savings ($)', 'Savings (%)'];
+  var heads = ['Month', 'Baseline' + yearWord + ' kWh', 'Baseline' + yearWord + ' therms', 'Baseline' + yearWord + ' cost ($)', 'HVAC kWh (est.)', 'HVAC therms (est.)', 'Saved kWh', 'Saved therms', 'Savings ($)', 'Savings (%)'];
   var token = _rptA36WorkTableToken(_rptSavHead('Monthly Savings: ' + o.name), [7, 11, 10, 11, 11, 12, 10, 9, 10, 9], heads, rows);
   token.compact = true;
   token.keep = true; // a monthly table does not split across two pages when it fits one
@@ -161,8 +171,8 @@ function _rptSavMonthlyToken(o, baseline) {
 }
 
 // ── Savings by Library ──
-// One row for every library with utility data (the baseline). The utility cost is the same in every option; a library with no saving in an option shows a dash there.
-function _rptSavLibraryToken(options, baseline) {
+// One row for every library with utility data (the baseline). The utility cost is the same in every option; a library with work in an option and no estimated saving shows $0, a library with no work in it a dash.
+function _rptSavLibraryToken(options, baseline, d) {
   var withT = options.filter(function (o) { return !!o.T; });
   if (!withT.length || !baseline || !baseline.libraries.length) return null;
   var libs = baseline.libraries.slice().sort(function (x, y) {
@@ -173,9 +183,12 @@ function _rptSavLibraryToken(options, baseline) {
   var costs = libs.map(function (lib) { return _rptSavSum(lib.cost); });
   var costColumn = _rptSavColumn(costs, _rptSavSum(costs));
   var cols = withT.map(function (o) {
+    // a library with priced work in the option but no estimated saving shows $0; a library with no work in the option shows a dash
+    var worked = {};
+    _rptA36TierRowsOn(d, o.key).forEach(function (r) { worked[r.building] = true; });
     var usd = libs.map(function (lib) {
       var b = o.T.buildings.filter(function (x) { return x.building === lib.building; })[0];
-      return b ? b.total : null;
+      return b ? b.total : worked[lib.building] ? 0 : null;
     });
     return { usd: _rptSavColumn(usd, o.T.annual.total), raw: usd, o: o };
   });
@@ -193,8 +206,9 @@ function _rptSavLibraryToken(options, baseline) {
     total.push(_fmtUSD(c.o.T.annual.total), _rptSavPct(_rptSavShare(c.o.T.annual.total, _rptSavSum(costs))));
   });
   rows.push(_rptA36Row(total, { right: rightCols, bold: true }));
-  var heads = ['Library', 'Utility cost ($)'];
-  var groups = [{ text: 'Library', alone: true }, { text: 'Utility cost ($)', alone: true }];
+  var costHead = 'Utility cost' + _rptSavYearWord(baseline) + ' ($)';
+  var heads = ['Library', costHead];
+  var groups = [{ text: 'Library', alone: true }, { text: costHead, alone: true }];
   var widths = withT.length === 1 ? [40, 20, 22, 18] : [30, 16].concat(withT.map(function () { return [15, 12]; }).reduce(function (x, y) { return x.concat(y); }, []));
   withT.forEach(function (o) {
     heads.push('Savings ($/yr)', 'Savings (%)');
@@ -219,6 +233,6 @@ function rptPagesProposalSavings(startN, d, closingBlocks) {
       tokens.push(_rptSavMonthlyToken(o, sd.baseline));
     });
   }
-  tokens.push(_rptSavLibraryToken(options, sd.baseline));
+  tokens.push(_rptSavLibraryToken(options, sd.baseline, d));
   return _rptA36PagesFromTokens(startN, d, tokens.filter(Boolean), closingBlocks || [], 'Estimated Savings');
 }

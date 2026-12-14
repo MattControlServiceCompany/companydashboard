@@ -177,7 +177,7 @@ const ok = (c, m) => {
     ok(out.monthly.length === 2 && out.monthly.every((t) => !/\(\d+ of \d+\)/.test(t.head)), '4c. each Monthly Savings table is whole (never split over two pages); the two share a page when both fit (checked on the real render)');
     const libTotal = out.on.tables.filter((t) => /^Work by Library/.test(t.head)).pop();
     ok(libTotal && libTotal.body[libTotal.body.length - 1].slice(1).every((c) => c === '\u2014'), '4d. a Total cell with nothing counted prints a dash, never 0: ' + (libTotal && libTotal.body[libTotal.body.length - 1].join('|')));
-    ok(!out.on.tables.some((t) => /^Savings by Measure/.test(t.head) && t.head !== 'Savings by Measure (each alone)'), '4e. the measure table is titled "(each alone)"');
+    ok(out.on.tables.some((t) => t.head === 'Savings by Measure') && !out.on.tables.some((t) => /each alone/.test(t.head)), '4e. the measure table is titled "Savings by Measure" (Matt 2026-12-14 review 5)');
     ok(!/\$\/yr|Payback|Savings/i.test(out.off.text), '5. savings box off: no savings, payback or "$/yr" text');
     const num = (s) => Number(String(s).replace(/[$,]/g, '')) || 0;
     ok(out.monthly.length === 2, '6. one monthly table for each option with savings: ' + out.monthly.length);

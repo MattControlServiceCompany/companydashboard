@@ -2508,6 +2508,8 @@ async function siteResetAllMeterTableSettings() {
    site-ui.js delegates to this array and should NOT maintain its own copy.
 */
 var RELEASE_NOTES = [
+  { v: 'v2026.12.14.449', date: '2026-12-14', title: 'Service Proposal: counts instead of Included, one name per item',
+    items: [ { type: 'changed', text: 'Service Proposal: the scope tables show the real count where they said Included (for example 202 terminal unit programs upgraded, 8 manual overrides removed). The minimum outdoor air work and each item of the other work have a row of their own. A library with work and no estimated saving shows $0. The savings tables say 2025, the page 1 text says libraries and kinds of opportunity, and the Long-Term Vision no longer lists fault reports as later work. No saving or price changed.' } ] },
   { v: 'v2026.12.14.448', date: '2026-12-14', title: 'Service Proposal: one affinity-law owner',
     items: [ { type: 'changed', text: 'Pump pressure reset: the energy text uses the one shared fan and pump power rule. No number or printed text changed.' } ] },
   { v: 'v2026.12.14.447', date: '2026-12-14', title: 'Service Proposal: tables share pages',

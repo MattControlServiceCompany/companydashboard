@@ -16877,7 +16877,7 @@ var A36_SCOPE_OVERRIDE_PLAIN = {
 // is the label in lower case.
 var A36_SCOPE_DEVICE_PLAIN = {
   'Carbon Dioxide Sensors in Air Handler Ducts': 'CO2 sensors in the air ducts',
-  'Carbon Dioxide Sensors in Rooms': 'CO2 sensors in rooms',
+  'Carbon Dioxide Sensors in Rooms': 'room CO2 sensors',
 };
 
 // ONE NAME PER IDEA (Matt 2026-11-19): the name of a kind of work in the Service Proposal, from A36_SCOPE_PROGRAM. A manual override is named by
@@ -22564,7 +22564,7 @@ function _rptA36CostSummaryHTML(d, HEAD) {
     var o = cost.optionalCo2[k];
     if (!o) return;
     var co2 = showSavings && o.seqQty > 0 && o.estimate && o.estimate.display ? _rptA36OptionSavingsCells(o.estimate) : null;
-    var cells = ['Optional CO2 sensors (' + _RPT_A36_TIER_LABELS[k] + ')', 'Added to ' + _RPT_A36_TIER_LABELS[k] + ', ' + rptCount(o.qty) + (o.qty === 1 ? ' sensor' : ' sensors'), _fmtUSD(o.price)];
+    var cells = ['Optional CO2 sensors (' + _RPT_A36_TIER_LABELS[k] + ')', rptCount(o.qty) + (o.qty === 1 ? ' meeting room CO2 sensor' : ' meeting room CO2 sensors'), _fmtUSD(o.price)];
     if (showSavings) cells.push(co2 ? co2.usd : _RPT_A36_DASH, co2 ? co2.years : _RPT_A36_DASH);
     rows.push(_rptA36Row(cells, { right: right, boldFirst: true }));
   });
@@ -22824,14 +22824,15 @@ function rptPageASHRAE36ProposalCover(n, d) {
   var nBld = p.totalBuildings;
   var auditInfo = _a36AuditFindingInfo(d);
   var counts = _a36ConsolidatedCounts(d);
+  var bldNouns = _a36BuildingNouns(d);
   var typeModel = _rptA36TypeWorkModel(d);
   var workTypes = typeModel ? typeModel.types.filter(function (type) { return type.rows.length > 0; }).length : 0;
   var fullScopeFacts = _rptA36TierScopeFacts(d, 'full-scope');
   var moreDevices = fullScopeFacts.devices - counts.sensors;
   var summaryFirst =
-    'Control Service Company reviewed the building automation system at the ' + rptCount(nBld) + (nBld === 1 ? ' building' : ' buildings') + ' in this assessment.' +
+    'Control Service Company reviewed the building automation system at the ' + rptCount(nBld) + ' ' + (nBld === 1 ? bldNouns.one : bldNouns.many) + ' in this assessment.' +
     (auditInfo && auditInfo.total
-      ? ' The Audit Report lists ' + rptCount(auditInfo.types) + ' opportunity ' + (auditInfo.types === 1 ? 'type' : 'types') + ' on ' + rptCount(auditInfo.units) + ' ' + (auditInfo.units === 1 ? 'unit' : 'units') + '.'
+      ? ' The Audit Report lists ' + rptCount(auditInfo.types) + (auditInfo.types === 1 ? ' kind of opportunity' : ' kinds of opportunity') + ' on ' + rptCount(auditInfo.units) + ' ' + (auditInfo.units === 1 ? 'unit' : 'units') + '.'
       : '') +
     (workTypes > 0 ? ' ' + rptCount(workTypes) + (workTypes === 1 ? ' of them is' : ' of them are') + ' part of this proposal.' : '') +
     ' This proposal gives the work and the estimated price of three options.';
@@ -22839,7 +22840,7 @@ function rptPageASHRAE36ProposalCover(n, d) {
     'The readiness score is <strong>' + p.composite + '%</strong>. To meet ASHRAE Guideline 36, the industry standard for how this equipment should be controlled, the buildings need <strong>' +
     rptCount(counts.sensors) + (counts.sensors === 1 ? ' device' : ' devices') + ' installed</strong> and <strong>' + rptCount(counts.sequences) + ' control ' +
     (counts.sequences === 1 ? 'sequence' : 'sequences') + ' programmed</strong>.' +
-    (moreDevices > 0 ? ' Full Scope installs ' + rptCount(fullScopeFacts.devices) + ' devices. That is ' + rptCount(moreDevices) + ' more.' : '') +
+    (moreDevices > 0 ? ' Full Scope installs ' + rptCount(fullScopeFacts.devices) + ' devices.' : '') +
     ' A device is a sensor or an actuator. A control sequence is a set of rules that tells equipment how to run.';
   var execSummary =
     '<div style="' + HEAD + '">Executive Summary</div>' +
@@ -23374,7 +23375,7 @@ function _rptA36TypeName(issues, effects) {
 
 // The name a type of work prints in the Service Proposal tables (Matt 2026-12-14: one name for one item, sentence case). A type whose work is one program of A36_SCOPE_PROGRAM takes the name
 // of that program (the name the savings tables and the order of work print: "Terminal unit program upgrade"); a type that folds the work of another program into its root (a repeated
-// cause, foldedKeys) names both programs. Any other type keeps the Audit's wording in sentence case. type = { name (the Audit's), rows: [{ opp }] }.
+// cause, foldedKeys) keeps the name of its root: the folded program has a row of its own in the Work by Opportunity Type table. Any other type keeps the Audit's wording in sentence case. type = { name (the Audit's), rows: [{ opp }] }.
 // The building name of the cost lines of the WebCTRL server (the fault report add-on: _pricingBuildFullScopeRows).
 var _RPT_A36_SERVER_BUILDING = 'WebCTRL System';
 var _RPT_A36_TYPE_NO_PROGRAM_NAME = { powerMeter: true, lightingPhotocell: true, lightingOccupancy: true };
@@ -23390,12 +23391,12 @@ function _rptA36TypeWorkName(type) {
   var programName = function (k) {
     return A36_SCOPE_PROGRAM[k] && !_RPT_A36_TYPE_NO_PROGRAM_NAME[k] ? A36_SCOPE_PROGRAM[k].plain : '';
   };
-  folded.sort(function (x, y) {
-    return (keys.indexOf(x) < 0 ? 1 : 0) - (keys.indexOf(y) < 0 ? 1 : 0);
-  });
-  if (folded.length > 1 && folded.every(programName)) return _rptA36ScopeFirstUpper(folded.map(programName).join(' and '));
   if (keys.length === 1 && programName(keys[0])) return _rptA36ScopeFirstUpper(programName(keys[0]));
-  return type.name
+  return _rptA36SentenceCase(type.name);
+}
+// Sentence case: the first word with a capital, the others in lower case; a word with a digit or all capitals (CO2, BAS) stays as it is.
+function _rptA36SentenceCase(text) {
+  return String(text)
     .split(' ')
     .map(function (word, i) {
       if (/[0-9]/.test(word) || /^[A-Z]{2,}$/.test(word)) return word;
@@ -23465,6 +23466,14 @@ function _rptA36TypeWorkModel(d) {
           return lx < ly ? -1 : lx > ly ? 1 : x.order - y.order;
         });
         type.name = _rptA36TypeWorkName(type);
+        // the programs a repeated cause folded into the root of this type (the Audit's foldedKeys) that are no root of the type: they print as rows of their own
+        type.foldedWork = [];
+        type.rows.forEach(function (row) {
+          (row.opp.foldedKeys || []).forEach(function (k) {
+            var isRoot = type.rows.some(function (other) { return other.opp.key === k; });
+            if (!isRoot && A36_SCOPE_PROGRAM[k] && type.foldedWork.indexOf(k) < 0) type.foldedWork.push(k);
+          });
+        });
         // The type of the room CO2 work (occupancy-based ventilation): the optional room CO2 sensors are listed under it.
         type.occupancy = type.rows.some(function (r) {
           return r.opp.key === 'demandCtrl' || r.opp.key === 'vav_dcv';
@@ -23541,7 +23550,30 @@ function _rptA36WorkPartHTML(tok, rows, label, first) {
 function _rptA36ScopeCounts(rows, present) {
   var c = _a36CountRows(rows);
   var none = c.sensors <= 0 && c.sequences <= 0;
-  return [c.sensors > 0 ? rptCount(c.sensors) : _RPT_A36_DASH, c.sequences > 0 ? rptCount(c.sequences) : none && present ? 'Included' : _RPT_A36_DASH];
+  return [c.sensors > 0 ? rptCount(c.sensors) : _RPT_A36_DASH, c.sequences > 0 ? rptCount(c.sequences) : none && present ? _rptA36UncountedWork(rows) : _RPT_A36_DASH];
+}
+// The quantity of the priced rows that count as no device and no sequence (_a36CountRows), with one word for the work: "202 upgraded" (terminal unit programs), "8 removed" (manual
+// overrides), "9 enabled" (disabled sequences), "1 checked" (offline unit check), "33 points" (control points not in the BAS point list), "1 report" (the fault report software). Several kinds
+// in one cell read "N items". "Included" only when the rows hold no quantity.
+function _rptA36UncountedWork(rows) {
+  var qty = 0;
+  var words = [];
+  (rows || []).forEach(function (r) {
+    var word = '';
+    if (r.isFddAddon) word = 'report';
+    else if (r.phase === 1 && r.ioOnly) word = 'point';
+    else if (r.phase === 2) {
+      var key = _rptA36ScopeRowKey(r);
+      word = key === 'terminalStandard' ? 'upgraded' : A36_SCOPE_OVERRIDE_PLAIN[key] ? 'removed' : key === 'disabledSequences' ? 'enabled' : key === 'offlineCheck' || /offline unit check/i.test(r.item || '') ? 'checked' : 'program';
+    } else return;
+    qty += r.qty || 0;
+    if (words.indexOf(word) < 0) words.push(word);
+  });
+  if (!(qty > 0)) return 'Included';
+  var onlyPrograms = words.every(function (w) { return /^(upgraded|removed|enabled|checked|program)$/.test(w); });
+  var word = words.length === 1 ? words[0] : onlyPrograms ? 'program' : 'item';
+  if (/^(report|point|program|item)$/.test(word) && qty !== 1) word += 's';
+  return rptCount(qty) + ' ' + word;
 }
 
 // The devices of each option by kind (sensors and actuators; the fault report software is not one), with the total of each option: the total is the device
@@ -23622,29 +23654,56 @@ function _rptA36WorkByTypeTokens(d) {
   };
   // Work by opportunity type
   var typeRows = [];
+  var isFoldedRow = function (type, r) {
+    return r.phase === 2 && !r.ioOnly && type.foldedWork.indexOf(_rptA36ScopeRowKey(r)) >= 0;
+  };
   model.types.forEach(function (type) {
     if (!type.rows.length) return;
     var cells = [String(type.n), type.name];
+    var foldedCells = {};
+    type.foldedWork.forEach(function (k) { foldedCells[k] = ['', _rptA36ScopeFirstUpper(A36_SCOPE_PROGRAM[k].plain)]; });
+    var anyFolded = {};
     _RPT_A36_TIER_KEYS.forEach(function (k) {
       var lines = type.rows
         .map(function (row) { return row.lines[k]; })
         .filter(Boolean);
       var rows = [];
       lines.forEach(function (ln) { rows = rows.concat(ln.rows); });
-      cells = cells.concat(_rptA36ScopeCounts(rows, lines.length > 0));
+      var ownRows = rows.filter(function (r) { return !isFoldedRow(type, r); });
+      cells = cells.concat(_rptA36ScopeCounts(ownRows, ownRows.length > 0));
+      type.foldedWork.forEach(function (fk) {
+        var foldedRows = rows.filter(function (r) { return isFoldedRow(type, r) && _rptA36ScopeRowKey(r) === fk; });
+        if (foldedRows.length) anyFolded[fk] = true;
+        foldedCells[fk] = foldedCells[fk].concat(_rptA36ScopeCounts(foldedRows, foldedRows.length > 0));
+      });
     });
     typeRows.push(_rptA36Row(cells, { right: COUNT_RIGHT }));
+    type.foldedWork.forEach(function (fk) {
+      if (anyFolded[fk]) typeRows.push(_rptA36Row(foldedCells[fk], { right: COUNT_RIGHT }));
+    });
   });
-  var otherCells = ['', 'Other work'];
-  var anyOther = false;
+  // The other work of each option (the priced rows of no opportunity): one row for each item with its count, never one unnamed row.
+  var otherNames = [];
+  var otherByName = {};
   _RPT_A36_TIER_KEYS.forEach(function (k) {
-    var rows = [];
-    model.details[k].included.forEach(function (it) { rows = rows.concat(it.rows || []); });
-    var present = model.details[k].included.length > 0;
-    if (present) anyOther = true;
-    otherCells = otherCells.concat(_rptA36ScopeCounts(rows, present));
+    model.details[k].included.forEach(function (it) {
+      if (!(it.rows || []).length) return;
+      var name = /^\d*\s*control points not in the BAS/i.test(it.item) ? 'Control points not in the BAS list' : _rptA36SentenceCase(String(it.item).replace(/^\d+\s+/, ''));
+      if (!otherByName[name]) {
+        otherByName[name] = {};
+        otherNames.push(name);
+      }
+      otherByName[name][k] = (otherByName[name][k] || []).concat(it.rows || []);
+    });
   });
-  if (anyOther) typeRows.push(_rptA36Row(otherCells, { right: COUNT_RIGHT }));
+  otherNames.forEach(function (name) {
+    var otherCells = ['', name];
+    _RPT_A36_TIER_KEYS.forEach(function (k) {
+      var rows = otherByName[name][k] || [];
+      otherCells = otherCells.concat(_rptA36ScopeCounts(rows, rows.length > 0));
+    });
+    typeRows.push(_rptA36Row(otherCells, { right: COUNT_RIGHT }));
+  });
   var totalCells = ['', 'Total'];
   _RPT_A36_TIER_KEYS.forEach(function (k) {
     var facts = _rptA36TierScopeFacts(d, k);
@@ -23660,7 +23719,7 @@ function _rptA36WorkByTypeTokens(d) {
     optCells.push(rptCount(o.qty), o.seqQty > 0 ? rptCount(o.seqQty) : _RPT_A36_DASH);
   });
   if (anyOpt) typeRows.push(_rptA36Row(optCells, { right: COUNT_RIGHT }));
-  var typeToken = _rptA36WorkTableToken(heading('Work by Opportunity Type'), [5, 29, 11, 11, 11, 11, 11, 11], ['No.', 'Opportunity type'].concat(COUNT_HEADS, COUNT_HEADS, COUNT_HEADS), typeRows, COUNT_GROUPS(true));
+  var typeToken = _rptA36WorkTableToken(heading('Work by Opportunity Type'), [5, 27, 9, 13, 9, 13, 9, 15], ['No.', 'Opportunity type'].concat(COUNT_HEADS, COUNT_HEADS, COUNT_HEADS), typeRows, COUNT_GROUPS(true));
   typeToken.keep = true;
   typeToken.compact = true;
   tokens.push(typeToken);
@@ -23689,7 +23748,7 @@ function _rptA36WorkByTypeTokens(d) {
     libTotal.push(_rptA36CountOrDash(facts.devices), _rptA36CountOrDash(facts.sequences));
   });
   libRows.push(_rptA36Row(libTotal, { right: [1, 2, 3, 4, 5, 6], bold: true }));
-  var libraryToken = _rptA36WorkTableToken(heading('Work by Library'), [31, 11.5, 11.5, 11.5, 11.5, 11.5, 11.5], ['Library'].concat(COUNT_HEADS, COUNT_HEADS, COUNT_HEADS), libRows, COUNT_GROUPS(false));
+  var libraryToken = _rptA36WorkTableToken(heading('Work by Library'), [28, 10, 14, 10, 14, 10, 14], ['Library'].concat(COUNT_HEADS, COUNT_HEADS, COUNT_HEADS), libRows, COUNT_GROUPS(false));
   libraryToken.keep = true; // one table on one page when it fits
   libraryToken.compact = true; // the compact padding of the monthly tables, so the next table can follow on the page
   tokens.push(libraryToken);
@@ -23838,7 +23897,7 @@ function _rptA36VisionInnerHTML(d) {
   return (
     '<div style="' + HEAD + '">Long-Term Vision</div>' +
     '<div style="' + BODY + '">The aim is to improve how heating and cooling equipment runs, use less energy, improve comfort, and move the buildings closer to ASHRAE Guideline 36 over time. ' +
-    'Later work can add more Guideline 36 control sequences, equipment fault reports, more sensors where they help, and fuller reports on how the equipment performs. ' +
+    'Later work can add more Guideline 36 control sequences, more sensors where they help, and fuller reports on how the equipment performs. ' +
     'The Full Scope option already includes every applicable Guideline 36 optimization sequence, the fault reports and some extra devices.</div>'
   );
 }
