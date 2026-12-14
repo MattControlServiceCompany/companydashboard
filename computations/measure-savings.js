@@ -256,6 +256,7 @@ function _msScale(B, use, modelExisting, saving, unit, name, partScope) {
   }
   var factor = e.annual / modelExisting;
   var value = saving * factor;
+  var factorText = _msFactorText(saving, factor, value);
   return {
     value: value,
     factor: factor,
@@ -263,10 +264,21 @@ function _msScale(B, use, modelExisting, saving, unit, name, partScope) {
     steps: [
       calcStep('Baseline: ' + String(e.label).toLowerCase() + ' of the HVAC Load Estimate', 'the end use of the HVAC Load Estimate', e.annual, unit + ' / yr', calcNum(e.annual) + ' ' + unit + ' / yr (' + e.sourceLabel + ')'),
       calcStep('Existing use of the model, same inputs', 'the model of this measure with no change made', modelExisting, unit + ' / yr', calcNum(modelExisting) + ' ' + unit + ' / yr'),
-      calcStep('Scale factor', 'baseline / existing use of the model', factor, '', calcNum(e.annual) + ' / ' + calcNum(modelExisting) + ' = ' + calcNum(factor)),
-      calcStep(name.charAt(0).toUpperCase() + name.slice(1) + ', scaled to the baseline', 'saving x scale factor', value, unit + ' / yr', calcNum(saving) + ' ' + unit + ' x ' + calcNum(factor) + ' = ' + calcNum(value) + ' ' + unit + ' / yr'),
+      calcStep('Scale factor', 'baseline / existing use of the model', factor, '', calcNum(e.annual) + ' / ' + calcNum(modelExisting) + ' = ' + factorText),
+      calcStep(name.charAt(0).toUpperCase() + name.slice(1) + ', scaled to the baseline', 'saving x scale factor', value, unit + ' / yr', calcNum(saving) + ' ' + unit + ' x ' + factorText + ' = ' + calcNum(value) + ' ' + unit + ' / yr'),
     ],
   };
+}
+// The scale factor as text for the step lines: the fewest decimals (2 to 8) at which the printed saving x the printed factor rounds to the printed
+// scaled saving (the same display rounding as calcNum). Display only: the stored factor and value are not rounded.
+function _msFactorText(saving, factor, value) {
+  var printedSaving = Number(calcNum(saving).replace(/,/g, ''));
+  var printedValue = Number(calcNum(value).replace(/,/g, ''));
+  for (var digits = 2; digits <= 8; digits++) {
+    var rounded = Number(factor.toFixed(digits));
+    if (Number(calcNum(printedSaving * rounded).replace(/,/g, '')) === printedValue) return rounded.toLocaleString('en-US', { maximumFractionDigits: digits });
+  }
+  return factor.toLocaleString('en-US', { maximumFractionDigits: 8 });
 }
 // The step of a saving that has no HVAC Load Estimate end use to scale to.
 function _msNoScaleStep(saving, unit, name, why) {

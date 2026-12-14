@@ -129,7 +129,7 @@ const est = { rowToggles: {} };
   const usd = (v) => '$' + v.toLocaleString('en-US');
   assert.strictEqual(
     t.savings,
-    'Estimated savings ' + usd(e.display.likely) + ' per year; estimated payback about ' + e.display.years + (e.display.years === 1 ? ' year.' : ' years.'),
+    'Recommended option: estimated savings ' + usd(e.display.likely) + ' per year; estimated payback about ' + e.display.years + (e.display.years === 1 ? ' year.' : ' years.'),
   );
   // (Matt 2026-11-23 8c5bfd4a) the one basis sentence names the engineering formulas, the weather city, the year and the equipment.
   assert.strictEqual(t.basis, "Savings are estimated with engineering formulas for each measure (fan and pump laws, airflow and heat transfer with typical Test City weather) from each building's 2025 utility use and its equipment.");

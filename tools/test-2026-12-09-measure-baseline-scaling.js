@@ -235,4 +235,22 @@ const input = (e, name) => e.likely.inputs.filter((i) => i.name === name)[0];
   assert.strictEqual(ctx._pricingMeasureBuilding('p', 'Test Hall', use, { name: 'Test Hall', equipCounts: { ahu: 1 }, equipResults: [{ category: 'ahu', name: 'AHU-1' }] }).reheatEquipment, null, 'no terminal row: unknown');
   ok('_pricingMeasureBuilding reads reheat equipment (ddvav does not count), the stored supply air setpoint of an enabled override, the fan speed reading and the HVAC Load Estimate base');
 }
+// 10. the printed scale arithmetic is true (2026-12-14): "base / existing = factor" and "saving x factor = scaled saving" hold for the printed numbers, the stored value does not change
+{
+  const num = (t) => Number(String(t).replace(/,/g, ''));
+  [103095.2, 25773.8, 70000, 131234.5, 66000.7, 52000.3].forEach((base) => {
+    const b = mkB();
+    b.endUse = { cool: eu(base) };
+    const e = est('ahu_sat_reset', 2, b);
+    const ratio = /^([\d,.]+) \/ ([\d,.]+) = ([\d,.]+)$/.exec(step(e, /^Scale factor/).numeric);
+    const product = /^([\d,.]+) kWh x ([\d,.]+) = ([\d,.]+) kWh/.exec(step(e, /scaled to the baseline/).numeric);
+    assert.ok(ratio && product, 'both scale lines have the expected shape: ' + base);
+    const digits = (ratio[3].split('.')[1] || '').length;
+    assert.strictEqual(Number(((num(ratio[1])) / num(ratio[2])).toFixed(digits)), num(ratio[3]), 'printed base / printed existing = printed factor to its digits (base ' + base + ')');
+    assert.strictEqual(ratio[3], product[2], 'the same factor text in both lines');
+    assert.strictEqual(Math.round(num(product[1]) * num(product[2])), num(product[3]), 'printed saving x printed factor = printed scaled saving (base ' + base + '): ' + product[0]);
+    near(step(e, /^Scale factor/).value, base / 51547.6, 'the stored factor is not rounded (base ' + base + ')', 0.0005);
+  });
+  ok('scale lines: the printed base / existing = factor and saving x factor = scaled saving are true for the printed numbers; the stored factor is unrounded');
+}
 console.log(n + ' checks passed');

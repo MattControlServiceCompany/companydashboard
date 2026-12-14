@@ -290,7 +290,8 @@ function _rptSavLayout(sectionTitle, comps) {
       return;
     }
     var t = c.table;
-    var tokens = t.rows.map(function (rowHtml) { return { type: 'row', html: rowHtml, estH: 40 }; });
+    // A row marked data-keep-next stays on the page of the row after it (the rows of one library): the paginator reads the mark as keepWithNextRow.
+    var tokens = t.rows.map(function (rowHtml) { return { type: 'row', html: rowHtml, estH: 40, keepWithNextRow: rowHtml.indexOf('<tr data-keep-next="1">') === 0 }; });
     var theadH = _rptMeasureTableTokens(t.open, tokens);
     var chunks;
     if (theadH === null) {
@@ -350,7 +351,7 @@ function _rptSavHowComponents(sum) {
     html:
       head('Worked example: ' + ex.block.label + ', ' + ex.libDisplay + ' (option ' + _rptSavOptionNamesText(ex.block.options) + ')') +
       head('Step 1. Building use and rate') +
-      _rptSavParagraph('Use and cost come from the utility bills (' + (ex.year || 'the newest 12 months') + '). Rate = cost / use. ' + ex.rateText)
+      _rptSavParagraph('Use and cost come from the utility bills (' + (ex.year || 'the newest 12 months') + (ex.yearlyBillsNote ? '; ' + ex.yearlyBillsNote : '') + '). Rate = cost / use. ' + ex.rateText)
   });
   comps.push({
     html:
@@ -408,6 +409,8 @@ function _rptSavExample(collected, sd, projId) {
     else if (rt.gas) parts.push('This library has no gas meter. Its gas rate is the mean gas rate of the libraries of this project that have a gas meter: ' + _rptSavRate(rt.gas) + '/therm.');
   }
   ex.rateText = parts.join(' ') || 'No utility rate is available for this library.';
+  // The bills of this library are yearly totals split into months (buildingAnnualUse .estimatedMonthly): say so in the words of the basis sentence.
+  ex.yearlyBillsNote = rt && rt.use && rt.use.estimatedMonthly ? PRICING_YEARLY_BILLS_WORDS : '';
   var ovRows = best.ov.filter(function (o) { return o.parts.some(function (p) { return p.key === b.item.key; }); });
   ex.overlapText = ovRows.length
     ? ovRows.map(function (o) { return _rptSavOverlapText(o, best.opt.est, b.building); }).join(' ')
@@ -428,7 +431,7 @@ function _rptSavExample(collected, sd, projId) {
     if (useYear > 0) {
       ex.monthText =
         RPT_SAV_MONTH_NAMES[m] + ': use of the month ' + _rptSavInt(mb.useKwh12[m]) + ' kWh / use of the year ' + _rptSavInt(useYear) + ' kWh = ' + _rptSavPct(mb.useKwh12[m] / useYear, 3) +
-        ' share. ' + _rptSavInt(mb.annualKwh) + ' kWh x ' + _rptSavPct(mb.useKwh12[m] / useYear, 3) + ' = ' + _rptSavInt(mb.kwh12[m]) + ' kWh saved in the month. The gas saving is split the same way with the gas use of the months.';
+        ' share. ' + _rptSavInt(mb.annualKwh) + ' kWh x ' + _rptSavPct(mb.useKwh12[m] / useYear, 3) + ' = ' + _rptSavInt(mb.kwh12[m]) + ' kWh saved in ' + RPT_SAV_MONTH_NAMES[m] + '. The gas saving is split the same way with the gas use of the months.';
     }
   }
   ex.yearsText = _rptSavYearsText(best.opt.est, best.opt.name);
@@ -440,12 +443,29 @@ function _rptSavPartLabel(est, building, part) {
   var it = (est.items || []).filter(function (x) { return x.building === building && x.key === part.key; })[0];
   return _rptA36MeasureRowName(it && it.label ? it.label : part.label);
 }
+// The quantity of an overlap row as text with the fewest decimals (0 to 3) at which the printed division is true: each printed saved / printed base
+// rounds to the printed share (4 digits). Display only: no stored value changes. Returns a function: quantity -> text.
+function _rptSavOverlapQtyFormat(o) {
+  var dpUsed = 3;
+  for (var dp = 0; dp <= 3; dp++) {
+    var rounded = function (v) { return Number(v.toFixed(dp)); };
+    if (o.parts.every(function (p) { return (rounded(p.saved) / rounded(o.base)).toFixed(4) === p.share.toFixed(4); })) {
+      dpUsed = dp;
+      break;
+    }
+  }
+  return function (v) {
+    var r = Number(v.toFixed(dpUsed));
+    return (r === 0 ? 0 : r).toLocaleString('en-US', { maximumFractionDigits: dpUsed });
+  };
+}
 function _rptSavOverlapText(o, est, building) {
+  var qty = _rptSavOverlapQtyFormat(o);
   return (
-    (RPT_SAV_USE_WORDS[o.use] || o.use) + ': base ' + _rptSavInt(o.base) + ' ' + o.unit + '. ' +
-    o.parts.map(function (p) { return _rptSavPartLabel(est, building, p) + ' ' + _rptSavInt(p.saved) + ' / ' + _rptSavInt(o.base) + ' = share ' + p.share.toFixed(4); }).join('; ') +
+    (RPT_SAV_USE_WORDS[o.use] || o.use) + ': base ' + qty(o.base) + ' ' + o.unit + '. ' +
+    o.parts.map(function (p) { return _rptSavPartLabel(est, building, p) + ' ' + qty(p.saved) + ' / ' + qty(o.base) + ' = share ' + p.share.toFixed(4); }).join('; ') +
     '. Left = ' + o.parts.map(function (p) { return '(1 - ' + p.share.toFixed(4) + ')'; }).join(' x ') + ' = ' + o.remaining.toFixed(5) + '. Saved = ' +
-    _rptSavInt(o.base) + ' x (1 - ' + o.remaining.toFixed(5) + ') = ' + _rptSavInt(o.saved) + ' ' + o.unit + '.'
+    qty(o.base) + ' x (1 - ' + o.remaining.toFixed(5) + ') = ' + qty(o.saved) + ' ' + o.unit + '.'
   );
 }
 function _rptSavYearsText(est, optionName) {
@@ -479,8 +499,14 @@ function _rptSavLibraryComponents(collected, projId) {
     var rowsHtml = [];
     var overlapRows = [];
     var T = typeof svMonthlyEstimatedSavings === 'function' ? svMonthlyEstimatedSavings(projId, est) : null;
+    // The rows of one library stay together: every row of the library except its last carries the mark data-keep-next. The PDF paginator (_rptSavLayout)
+    // keeps the marked row on the page of the row after it, and the Word table writer (_docxTranslateTable) gives it keep-with-next.
+    var keepRowsTogether = function (fromIndex) {
+      for (var i = fromIndex; i < rowsHtml.length - 1; i++) rowsHtml[i] = rowsHtml[i].replace('<tr>', '<tr data-keep-next="1">');
+    };
     _rptSavByLibrary(est.buildings).forEach(function (b) {
       if (!b.hasClaim || !b.hasData) return;
+      var libraryFirstRow = rowsHtml.length;
       var display = rptBuildingDisplayName(b.building);
       var mine = est.items.filter(function (it) { return it.building === b.building && it.claimed && !it.exempt && it.hasData; });
       mine.forEach(function (it) {
@@ -501,8 +527,10 @@ function _rptSavLibraryComponents(collected, projId) {
       if (cost > 0) {
         rowsHtml.push(_rptSavRow([display, { html: _escHtml('Utility cost' + (T.year ? ' (' + T.year + ' bills): ' : ': ') + _rptSavUsd(cost) + '. Savings share = ' + _rptSavUsd(b.usd.likely) + ' / ' + _rptSavUsd(cost) + ' = ' + _rptSavPct(b.usd.likely / cost, 1)) }, '', '', ''], [2, 3, 4]));
       }
+      keepRowsTogether(libraryFirstRow);
       (b.overlap && b.overlap.likely ? b.overlap.likely : []).forEach(function (o) {
-        overlapRows.push(_rptSavRow([display, RPT_SAV_USE_WORDS[o.use] || o.use, _rptSavInt(o.base) + ' ' + o.unit, o.parts.map(function (p) { return _rptSavPartLabel(est, b.building, p) + ': ' + _rptSavInt(p.saved) + ' / ' + _rptSavInt(o.base) + ' = ' + p.share.toFixed(4); }).join('; '), o.remaining.toFixed(5) + ' left; saved ' + _rptSavInt(o.base) + ' x (1 - ' + o.remaining.toFixed(5) + ') = ' + _rptSavInt(o.saved) + ' ' + o.unit], []));
+        var qty = _rptSavOverlapQtyFormat(o);
+        overlapRows.push(_rptSavRow([display, RPT_SAV_USE_WORDS[o.use] || o.use, qty(o.base) + ' ' + o.unit, o.parts.map(function (p) { return _rptSavPartLabel(est, b.building, p) + ': ' + qty(p.saved) + ' / ' + qty(o.base) + ' = ' + p.share.toFixed(4); }).join('; '), o.remaining.toFixed(5) + ' left; saved ' + qty(o.base) + ' x (1 - ' + o.remaining.toFixed(5) + ') = ' + qty(o.saved) + ' ' + o.unit], []));
       });
     });
     var widths = [140, 254, 90, 90, 110];

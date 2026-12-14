@@ -4572,6 +4572,7 @@ function _pricingZoneCo2SavingsEstimate(projId, optionalRows, estimate, totals) 
     complete: rolled.complete,
     year: rolled.year,
     weatherCity: _pricingWeatherCityName(),
+    yearlyBills: _pricingYearlyBillCounts(projId, buildings.map(function (b) { return b.building; })),
     buildings: buildings,
     total: total,
     display: rolled.display,
@@ -4593,11 +4594,12 @@ function _pricingZoneCo2EstimateText(est, hasProgramming) {
   var usd = function (v) {
     return '$' + Math.round(v).toLocaleString('en-US');
   };
+  // Recommended is the only option that holds the programming, so these figures are the Recommended option figures (the table above also shows Compliance prices).
   out.savings =
-    'Estimated savings ' + usd(d.likely) + ' per year' +
+    'Recommended option: estimated savings ' + usd(d.likely) + ' per year' +
     (d.years ? '; estimated payback about ' + d.years + (d.years === 1 ? ' year' : ' years') : '') +
     '.';
-  out.basis = _pricingEstimateBasisText(est.year, est.weatherCity);
+  out.basis = _pricingEstimateBasisText(est.year, est.weatherCity, est.yearlyBills);
   return out;
 }
 
@@ -4649,6 +4651,26 @@ function _pricingOptionClaims(key) {
 function _pricingUtilityBuildingId(projId, name) {
   var ud = typeof _a36UtilityBuilding === 'function' ? _a36UtilityBuilding({ project: { id: projId } }, { name: name }) : null;
   return ud ? ud.id : null;
+}
+// How many of the named buildings have bills that are only yearly totals (buildingAnnualUse .estimatedMonthly: every bill of the 12 months is an
+// estimate split from the yearly total). The one reader of the flag for the proposal sentences. Returns { estimated, of } ('of' = buildings with a 12-month window).
+function _pricingYearlyBillCounts(projId, names) {
+  var counts = { estimated: 0, of: 0 };
+  (names || []).forEach(function (name) {
+    var use = typeof psBuildingUse === 'function' ? psBuildingUse(projId, name) : null;
+    if (!use) return;
+    counts.of++;
+    if (use.estimatedMonthly) counts.estimated++;
+  });
+  return counts;
+}
+// The words after "utility bills (2025" or "utility use" that say the months of yearly bills are not real monthly bills; '' when every building has real monthly bills.
+// counts = the _pricingYearlyBillCounts result.
+var PRICING_YEARLY_BILLS_WORDS = 'yearly totals; the months are split from the yearly total by a weather model';
+function _pricingYearlyBillsNote(counts) {
+  if (!counts || !counts.estimated) return '';
+  if (counts.estimated === counts.of) return PRICING_YEARLY_BILLS_WORDS;
+  return 'for ' + counts.estimated + ' of the ' + counts.of + ' buildings the bills are ' + PRICING_YEARLY_BILLS_WORDS;
 }
 /* The fuel of the zone reheat of one building: ONE reader, the heating type of the zone terminals (equipResults[].heatingType, made by
    _emDeriveHeatingType, the Equipment Matrix owner; electric reheat and heat pump terminals = electric, hydronic = gas). A terminal with no known type does
@@ -4929,6 +4951,7 @@ function _pricingOptionSavingsEstimate(projId, rows, estimate, totals, ctx) {
       return it.co2;
     }), // the room CO2 lines of the option (per building), for the derived measure list
     weatherCity: _pricingWeatherCityName(),
+    yearlyBills: _pricingYearlyBillCounts(projId, names),
     buildings: rolled.buildings,
     total: rolled.total,
     display: rolled.display,
@@ -5102,11 +5125,12 @@ function _pricingOptionTopLineText(est, tier) {
   );
 }
 // The one basis sentence of every estimate (the room CO2 estimate and the options print this one text).
-function _pricingEstimateBasisText(year, weatherCity) {
+function _pricingEstimateBasisText(year, weatherCity, yearlyBills) {
+  var yearlyNote = _pricingYearlyBillsNote(yearlyBills);
   return (
     'Savings are estimated with engineering formulas for each measure (fan and pump laws, airflow and heat transfer' +
     (weatherCity ? ' with typical ' + weatherCity + ' weather' : '') +
-    ") from each building's " + (year ? year + ' ' : '') + 'utility use and its equipment.'
+    ") from each building's " + (year ? year + ' ' : '') + 'utility use' + (yearlyNote ? ' (' + yearlyNote + ')' : '') + ' and its equipment.'
   );
 }
 

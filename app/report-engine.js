@@ -1416,6 +1416,12 @@ function _rptPaginateTokens(tokens, firstPageBudget, contPageBudget, minLastRows
       chunk.push(remaining.shift());
     }
 
+    // Keep-with-next-row: a row marked keepWithNextRow (a row of a group that stays on one page, such as the rows of one library) is not the last row of a page
+    // when the next row is on the following page: the rows of the group move down with it. A group taller than the page still splits (the loop stops at one token).
+    while (remaining.length > 0 && chunk.length > 1 && chunk[chunk.length - 1].keepWithNextRow) {
+      remaining.unshift(chunk.pop());
+    }
+
     // Keep-with-previous: a token marked keepWithPrev (a table total row) never starts a page alone.
     // The last row of this page moves down with it (2026-11-14: the Control Sequences total printed alone).
     if (remaining.length > 0 && remaining[0].keepWithPrev && chunk.length > 1) {
@@ -1438,6 +1444,7 @@ function _rptPaginateTokens(tokens, firstPageBudget, contPageBudget, minLastRows
       lastChunk.filter(isRow).length < minLastRows &&
       prevChunk.filter(isRow).length > minLastRows &&
       isRow(prevChunk[prevChunk.length - 1]) &&
+      !(prevChunk.length > 1 && prevChunk[prevChunk.length - 2].keepWithNextRow) && // never take one row out of a group that stays together
       lastUsed + (prevChunk[prevChunk.length - 1].estH || 20) <= contPageBudget
     ) {
       var moved = prevChunk.pop();
@@ -22611,7 +22618,7 @@ function _rptProposalShowSavings(d) {
 
 /**
  * _rptA36OptionalCo2Sentences(o, showSavings) - the client sentences that follow the optional room CO2 line, all from the one estimate
- * (_pricingZoneCo2EstimateText): { savings: "Estimated savings $4,400 per year (range $2,100 to $7,000); estimated payback about 6 years." (Compliance:
+ * (_pricingZoneCo2EstimateText): { savings: "Recommended option: estimated savings $4,400 per year (range $2,100 to $7,000); estimated payback about 6 years." (Compliance:
  * the sensors prepare the rooms), basis: "Estimates use each building's 2025 energy use and rates and typical Kansas City weather.",
  * other: "Not recommended: CO2 sensors in the other 171 rooms (...). Their estimated energy savings do not repay the cost." }. '' for a sentence with no data.
  */
@@ -22674,7 +22681,7 @@ function _rptA36EstimateBasis(sd, showSavings) {
   var fromCo2 = o ? _rptA36OptionalCo2Sentences(o, true).basis : '';
   if (fromCo2) return fromCo2;
   var rec = sd && sd.option && sd.option.recommended;
-  return rec && rec.display && typeof _pricingEstimateBasisText === 'function' ? _pricingEstimateBasisText(rec.year, rec.weatherCity) : '';
+  return rec && rec.display && typeof _pricingEstimateBasisText === 'function' ? _pricingEstimateBasisText(rec.year, rec.weatherCity, rec.yearlyBills) : '';
 }
 
 /**
@@ -23000,10 +23007,18 @@ function rptPageASHRAE36ProposalCover(n, d) {
   var nBld = p.totalBuildings;
   // The link to the Audit Report (Matt 2026-12-13): the number of opportunity types and of units are the Audit's own (_a36AuditFindingInfo, one owner).
   var auditInfo = _a36AuditFindingInfo(d);
+  // The types this proposal covers are the types of "Work by Opportunity Type" (_rptA36TypeWorkModel: the setpoint and schedule types are left out by design).
+  var workModel = auditInfo && auditInfo.total ? _rptA36TypeWorkModel(d) : null;
+  var workTypeCount = workModel ? workModel.types.length : null;
+  var typeWord = function (n) { return n === 1 ? 'type' : 'types'; };
   var auditLinkText =
     auditInfo && auditInfo.total
-      ? 'The Audit Report lists ' + rptCount(auditInfo.types) + ' opportunity ' + (auditInfo.types === 1 ? 'type' : 'types') + ' on ' + rptCount(auditInfo.units) + ' ' + (auditInfo.units === 1 ? 'unit' : 'units') +
-        '. This proposal gives the work for each type, and the estimated cost of each of three options.'
+      ? 'The Audit Report lists ' + rptCount(auditInfo.types) + ' opportunity ' + typeWord(auditInfo.types) + ' on ' + rptCount(auditInfo.units) + ' ' + (auditInfo.units === 1 ? 'unit' : 'units') +
+        (workTypeCount === null
+          ? '. This proposal lists the work and gives the estimated cost of each of three options.'
+          : workTypeCount >= auditInfo.types
+            ? '. This proposal gives the work for each type, and the estimated cost of each of three options.'
+            : '. This proposal gives the work for the ' + rptCount(workTypeCount) + ' ' + typeWord(workTypeCount) + ' that need programming or devices, and the estimated cost of each of three options. The other ' + rptCount(auditInfo.types - workTypeCount) + ' ' + typeWord(auditInfo.types - workTypeCount) + (auditInfo.types - workTypeCount === 1 ? ' is' : ' are') + ' not part of this proposal.')
       : 'This proposal lists the work and gives the estimated cost of each of three options.';
   var execSummary =
     '<div style="' +
@@ -23020,6 +23035,14 @@ function rptPageASHRAE36ProposalCover(n, d) {
   // ── Assessment Findings: what we found ────────────────────────────────────────────────
   var counts = _a36ConsolidatedCounts(d);
   var gaps = _rptA36TopGaps(d);
+  // The devices of the whole audit scope split by what they are: the room CO2 sensors of Full Scope (the same count the next sentence and the Cost Summary print,
+  // _rptA36TierCostData roomCo2) and the other devices. Shown only when the room CO2 sensors are part of the count.
+  var roomCo2Sensors = _rptA36TierCostData(d).roomCo2;
+  var deviceSplit =
+    roomCo2Sensors && roomCo2Sensors.qty > 0 && roomCo2Sensors.qty <= counts.sensors
+      ? ' (' + rptCount(roomCo2Sensors.qty) + ' room carbon dioxide (CO2) ' + (roomCo2Sensors.qty === 1 ? 'sensor' : 'sensors') +
+        (counts.sensors > roomCo2Sensors.qty ? ' and ' + rptCount(counts.sensors - roomCo2Sensors.qty) + ' other ' + (counts.sensors - roomCo2Sensors.qty === 1 ? 'device' : 'devices') : '') + ')'
+      : '';
   var findingsPara =
     'The readiness score is <strong>' +
     p.composite +
@@ -23029,7 +23052,7 @@ function rptPageASHRAE36ProposalCover(n, d) {
     ' of heating and cooling equipment</strong>. To meet ASHRAE 36, the industry standard for how this equipment should be controlled, the buildings need <strong>' +
     rptCount(counts.sensors) +
     (counts.sensors === 1 ? ' device' : ' devices') +
-    ' installed</strong> and <strong>' +
+    ' installed</strong>' + deviceSplit + ' and <strong>' +
     rptCount(counts.sequences) +
     ' control ' +
     (counts.sequences === 1 ? 'sequence' : 'sequences') +

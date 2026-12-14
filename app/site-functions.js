@@ -2508,6 +2508,8 @@ async function siteResetAllMeterTableSettings() {
    site-ui.js delegates to this array and should NOT maintain its own copy.
 */
 var RELEASE_NOTES = [
+  { v: 'v2026.12.14.438', date: '2026-12-14', title: 'Service Proposal: clearer wording and layout',
+    items: [ { type: 'fixed', text: 'Service Proposal: page 1 says how many opportunity types the proposal covers and splits the device count; the savings text says when the bills are yearly totals split into months; the optional room CO2 savings line names the Recommended option; worked steps print enough digits that the math on the page is true; the rows of one library stay on one page.' } ] },
   { v: 'v2026.12.13.437', date: '2026-12-13', title: 'Heating fuel: buildings with only yearly gas bills',
     items: [ { type: 'fixed', text: 'Savings estimates: when the gas bills give no monthly split (one bill a year), a building heats with gas when it uses 75 therms per 1,000 square feet a year or more in total; otherwise its heating is electric. Before this fix such buildings were counted as electric heat.' } ] },
   { v: 'v2026.12.13.436', date: '2026-12-13', title: 'Heating fuel read from the weather part of the gas bills',

@@ -2662,8 +2662,19 @@ function _docxTranslateTable(tableEl, ctx) {
   // A table with a lot of text (taller than a page) cannot be kept whole: it starts under its heading and splits at a row.
   var _bigTable = (tableEl.textContent || '').length > 1500;
   var _keepFrom = rowList.length <= 25 && !_bigTable ? 0 : rowList.length - 2;
+  // A row marked data-keep-next (the rows of one group, such as one library) keeps with the row after it, in any table (same row list as rowList: rows with cells).
+  var _keepMarks = trEls
+    .filter(function (tr) {
+      return Array.prototype.some.call(tr.children, function (c) {
+        return c.tagName === 'TD' || c.tagName === 'TH';
+      });
+    })
+    .map(function (tr) {
+      return tr.getAttribute('data-keep-next') === '1';
+    });
   rowList = rowList.map(function (r, ri) {
-    if (ri < _keepFrom || ri >= rowList.length - 1) return r;
+    if (ri >= rowList.length - 1) return r;
+    if (ri < _keepFrom && !_keepMarks[ri]) return r;
     return r.replace(/<w:pPr>(<w:pStyle w:val="[^"]*"\/>)?(?!<w:keepNext\/>)/g, '<w:pPr>$1<w:keepNext/>');
   });
   var rowsXml = rowList.join('');
