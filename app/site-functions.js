@@ -2508,6 +2508,8 @@ async function siteResetAllMeterTableSettings() {
    site-ui.js delegates to this array and should NOT maintain its own copy.
 */
 var RELEASE_NOTES = [
+  { v: 'v2026.12.14.447', date: '2026-12-14', title: 'Service Proposal: tables share pages',
+    items: [ { type: 'changed', text: 'Service Proposal: the tables use tighter row spacing, so the next table follows on the same page when it fits. The proposal is 6 pages. No text, name or number changed.' } ] },
   { v: 'v2026.12.14.446', date: '2026-12-14', title: 'Service Proposal: one baseline for all libraries',
     items: [ { type: 'changed', text: 'Service Proposal: one baseline for the whole proposal, the 2025 utility use and cost of every library with utility data. Both monthly tables and the Savings by Library table use it, so a share of the utility cost has one base. The Savings by Library table lists every library with its utility cost. The Estimated Savings table on the savings page is removed (the Cost Summary has the price, the savings and the payback). Page 1 states the device count of Full Scope and how many opportunity types are in the proposal. One name for one item in the type, measure and order tables. No saving in dollars changed.' } ] },
   { v: 'v2026.12.14.445', date: '2026-12-14', title: 'Service Proposal: shorter layout',

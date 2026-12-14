@@ -102,7 +102,10 @@ function _rptSavMeasureToken(options) {
   if (showOverlap) rows.push(_rptA36Row(['Overlap (counted once)'].concat(withT.map(function (o, i) { return _fmtUSD(columns[i][labels.length]); })), { right: withT.map(function (o, i) { return i + 1; }) }));
   rows.push(_rptA36Row(['Total'].concat(withT.map(function (o) { return _fmtUSD(o.T.annual.total); })), { right: withT.map(function (o, i) { return i + 1; }), bold: true }));
   var widths = withT.length === 1 ? [64, 36] : [52, 24, 24];
-  return _rptA36WorkTableToken(_rptSavHead('Savings by Measure (each alone)'), widths, ['Measure'].concat(withT.map(function (o) { return o.name + ' ($/yr)'; })), rows);
+  var token = _rptA36WorkTableToken(_rptSavHead('Savings by Measure (each alone)'), widths, ['Measure'].concat(withT.map(function (o) { return o.name + ' ($/yr)'; })), rows);
+  token.keep = true;
+  token.compact = true;
+  return token;
 }
 
 // ── Monthly Savings of one option ──
@@ -199,6 +202,7 @@ function _rptSavLibraryToken(options, baseline) {
   });
   var token = _rptA36WorkTableToken(_rptSavHead('Savings by Library'), widths, heads, rows, groups);
   token.keep = true;
+  token.compact = true;
   return token;
 }
 

@@ -23660,7 +23660,10 @@ function _rptA36WorkByTypeTokens(d) {
     optCells.push(rptCount(o.qty), o.seqQty > 0 ? rptCount(o.seqQty) : _RPT_A36_DASH);
   });
   if (anyOpt) typeRows.push(_rptA36Row(optCells, { right: COUNT_RIGHT }));
-  tokens.push(_rptA36WorkTableToken(heading('Work by Opportunity Type'), [5, 29, 11, 11, 11, 11, 11, 11], ['No.', 'Opportunity type'].concat(COUNT_HEADS, COUNT_HEADS, COUNT_HEADS), typeRows, COUNT_GROUPS(true)));
+  var typeToken = _rptA36WorkTableToken(heading('Work by Opportunity Type'), [5, 29, 11, 11, 11, 11, 11, 11], ['No.', 'Opportunity type'].concat(COUNT_HEADS, COUNT_HEADS, COUNT_HEADS), typeRows, COUNT_GROUPS(true));
+  typeToken.keep = true;
+  typeToken.compact = true;
+  tokens.push(typeToken);
   // Work by library
   var libs = {};
   var libOrder = [];
@@ -23688,12 +23691,14 @@ function _rptA36WorkByTypeTokens(d) {
   libRows.push(_rptA36Row(libTotal, { right: [1, 2, 3, 4, 5, 6], bold: true }));
   var libraryToken = _rptA36WorkTableToken(heading('Work by Library'), [31, 11.5, 11.5, 11.5, 11.5, 11.5, 11.5], ['Library'].concat(COUNT_HEADS, COUNT_HEADS, COUNT_HEADS), libRows, COUNT_GROUPS(false));
   libraryToken.keep = true; // one table on one page when it fits
+  libraryToken.compact = true; // the compact padding of the monthly tables, so the next table can follow on the page
   tokens.push(libraryToken);
   // Devices by kind
   var kindRows = _rptA36DevicesByKindRows(d);
   if (kindRows.length) {
     var kindToken = _rptA36WorkTableToken(heading('Devices by Kind'), [49, 17, 17, 17], ['Kind', 'Recommended', 'Compliance', 'Full Scope'], kindRows);
     kindToken.keep = true; // one table on one page when it fits
+    kindToken.compact = true;
     tokens.push(kindToken);
   }
   return tokens;
