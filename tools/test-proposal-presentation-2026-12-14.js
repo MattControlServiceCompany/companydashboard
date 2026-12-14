@@ -140,8 +140,9 @@ vm.runInContext("var RPT_SAV_COUNT_UNITS = { units: 'unit', circuits: 'circuit',
   assert.ok(/the fans use of the building comes from equipment size and run hours, which are estimates, not meter values/.test(lineOf(fan)));
   assert.strictEqual(sb2._msHourRangeText(5, 21), '5:00 to 21:00'); // 12
   // the cap sentence: says what the limit is, and that it sets the result when it binds
-  const bound = sb2._msCapText(2000, 5000, 0.34, 1700, 'therms', 'minimum airflow 40% to 30%');
-  const free = sb2._msCapText(900, 5000, 0.34, 900, 'therms', 'minimum airflow 40% to 30%');
+  const bound = sb2._msCapNote(2000, 0.34, 1700, 'minimum airflow 40% to 30%');
+  const free = sb2._msCapNote(900, 0.34, 900, 'minimum airflow 40% to 30%');
+  assert.strictEqual(sb2._msCapText(2000, 5000, 0.34, 1700, 'therms'), 'min(2,000 therms, 0.34 x heating base 5,000 therms) = 1,700 therms / yr', 'the numeric line is the formula and ends in its result; the sentence is the step note');
   assert.ok(/limited to 34% of the building heating base, from a published study of large offices \(PNNL-21569, minimum airflow 40% to 30%\)\. The limit sets this result\./.test(bound), bound);
   assert.ok(!/The limit sets this result/.test(free) && /does not bind/.test(free), free);
   ok('scale lines have a short plain reason; the reheat limit is explained and named when it sets the result; occupied hours read 5:00 to 21:00');

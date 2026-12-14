@@ -4732,10 +4732,12 @@ function _pricingHeatFuel(projId, bid, use) {
   return { fuel: fuel, text: 'the gas bills give no monthly split: ' + Math.round(gas).toLocaleString('en-US') + ' therms a year in total' + perText + '; with no monthly split a building heats with gas when it uses ' + lim + ' or more therms per 1,000 ft\u00b2 a year, otherwise electric' };
 }
 /* The base of an end use for the overlap rule and the caps: ONE figure per building and end use, the HVAC Load Estimate (getEndUse, computations/end-use.js; 2026-12-14,
-   C-2026-12-14-2 decision 4). The Rules of Thumb figure of the bill year (hvacRuleOfThumbEnduse) stands in only where the HVAC Load Estimate has no figure for the end use (no
-   reading, or 0: for example an electric heated building whose Equipment Matrix shows no electric heat). endUse = a readEndUse result of _pricingMeasureBuilding. */
-function _pricingEndUseBase(endUse, ruleOfThumb) {
-  return endUse && endUse.annual > 0 ? endUse.annual : ruleOfThumb;
+   C-2026-12-14-2 decision 4). The Rules of Thumb figure of the bill year (hvacRuleOfThumbEnduse) stands in only where the building has NO HVAC Load Estimate figure at all
+   (hasEstimate false: no end use reads above 0). Once the building has an HVAC Load Estimate, a 0 of one end use is a real figure (the bills show no winter rise: no electric
+   heating), never a missing one: the two models must not be mixed, or cooling + heating would exceed the HVAC kWh of the building. endUse = a readEndUse result of _pricingMeasureBuilding. */
+function _pricingEndUseBase(endUse, ruleOfThumb, hasEstimate) {
+  if (endUse && endUse.annual > 0) return endUse.annual;
+  return hasEstimate && endUse && endUse.annual === 0 ? 0 : ruleOfThumb;
 }
 function _pricingMeasureBuilding(projId, name, use, ab) {
   var K = PRICING_ZONE_CO2_ESTIMATE;
@@ -4750,8 +4752,11 @@ function _pricingMeasureBuilding(projId, name, use, ab) {
     return e ? { annual: e.annual, label: e.label, unit: e.unit, sourceLabel: e.sourceLabel, basis: e.basis } : null;
   };
   var endUse = { cool: readEndUse('cooling'), heatEl: readEndUse('heatingElectric'), heatGas: readEndUse('heatingGas'), fan: readEndUse('fans') };
-  var coolBase = _pricingEndUseBase(endUse.cool, eu.coolKwh);
-  var cap = use.kwh - coolBase - _pricingEndUseBase(endUse.heatEl, eu.heatKwh);
+  var hasEstimate = [endUse.cool, endUse.heatEl, endUse.heatGas].some(function (e) {
+    return !!e && e.annual > 0;
+  });
+  var coolBase = _pricingEndUseBase(endUse.cool, eu.coolKwh, hasEstimate);
+  var cap = use.kwh - coolBase - _pricingEndUseBase(endUse.heatEl, eu.heatKwh, hasEstimate);
   var zones = (ab.equipResults || []).filter(function (eq) {
     return typeof EM_SPACE_TYPE_ZONE_TERMINAL_CATS !== 'undefined' && EM_SPACE_TYPE_ZONE_TERMINAL_CATS[eq.category];
   });
@@ -4807,8 +4812,8 @@ function _pricingMeasureBuilding(projId, name, use, ab) {
     fanSpeed: fanSpeed,
     base: {
       cool: coolBase,
-      heatEl: _pricingEndUseBase(endUse.heatEl, reheat.fuel === 'electric' ? euReheat.heatKwh : eu.heatKwh),
-      heatGas: _pricingEndUseBase(endUse.heatGas, reheat.fuel === 'gas' ? euReheat.heatGasTherms : eu.heatGasTherms),
+      heatEl: _pricingEndUseBase(endUse.heatEl, reheat.fuel === 'electric' ? euReheat.heatKwh : eu.heatKwh, hasEstimate),
+      heatGas: _pricingEndUseBase(endUse.heatGas, reheat.fuel === 'gas' ? euReheat.heatGasTherms : eu.heatGasTherms, hasEstimate),
     },
     window: windowInfo,
     bins: msOccupiedBins(BAS_WEATHER_BINS, MS_WEATHER_CITY, win.start, win.stop),

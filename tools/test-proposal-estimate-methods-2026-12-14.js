@@ -231,7 +231,8 @@ vm.runInContext(
   function fanBuildingUnitModels() { return []; }
   var _share = { source: 'baseload', heatingTherms: 900 };
   function _hvlGasHeatShare() { return _share; }
-  function hvacRuleOfThumbEnduse() { return { coolKwh: 60059, heatKwh: 0, heatGasTherms: 3050 }; }
+  var _rule = { coolKwh: 60059, heatKwh: 0, heatGasTherms: 3050 };
+  function hvacRuleOfThumbEnduse() { return _rule; }
   var _endUse = {};
   function getEndUse(p, b, key) { return _endUse[key] || null; }
   function _pricingBuildingOccupiedWindow() { return { start: 8, stop: 18 }; }
@@ -257,6 +258,15 @@ block('D4', () => {
   const none = bld(use, { cooling: eu(0), heatingGas: null, heatingElectric: null, fans: null });
   assert.strictEqual(none.base.cool, 60059, 'no HVAC Load Estimate cooling: the Rules of Thumb figure stands in');
   assert.strictEqual(none.base.heatGas, 3050, 'no HVAC Load Estimate gas heating: the Rules of Thumb figure stands in');
+  // a building whose bills show no winter rise: the HVAC Load Estimate has cooling 14,757 and electric heating 0 (a real 0); the Rules of Thumb split would add 5,167 of heating
+  // on top and push cooling + heating above the HVAC kWh of the building (14,757 + 5,167 = 19,924 > 14,757)
+  vm.runInContext('_rule = { coolKwh: 9596, heatKwh: 5167, heatGasTherms: 0 }', sb);
+  const noRise = bld({ kwh: 48404, therms: 0, sqft: 12000, estimatedMonthly: false }, { cooling: eu(14756.67), heatingElectric: eu(0), heatingGas: eu(0), fans: null });
+  near(noRise.base.cool, 14756.67, 'cooling base = the HVAC Load Estimate figure', 1e-9);
+  assert.strictEqual(noRise.base.heatEl, 0, 'a real 0 of electric heating stays 0 (not the Rules of Thumb 5,167)');
+  assert.ok(noRise.base.cool + noRise.base.heatEl <= 14756.67 + 1e-9, 'cooling + electric heating never exceed the HVAC kWh of the building');
+  near(noRise.fanCapKwh, 48404 - 14756.67, 'the fan cap reads the same bases', 1e-9);
+  vm.runInContext('_rule = { coolKwh: 60059, heatKwh: 0, heatGasTherms: 3050 }', sb);
   ok('D4: the base of the overlap and the caps = the HVAC Load Estimate figure (cooling 59,983 not 60,059; gas heating 3,047.77 not 3,050); Rules of Thumb only where it has none');
 });
 block('D5', () => {

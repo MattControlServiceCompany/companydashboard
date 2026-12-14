@@ -130,10 +130,13 @@ function _msBtuToQtyText(btu, qty, gas, afue) {
 }
 // study = the words of the published case the limit comes from ("minimum airflow 40% to 30%"). The plain sentence says what the limit is and, when
 // it binds (the capped value is below the modeled value), that the limit sets the result.
-function _msCapText(heat, base, share, capped, unit, study) {
+// _msCapText = the numeric line (the formula with the real values, ending in its result); _msCapNote = the plain sentence beside it (the step note, never part of the numeric line).
+function _msCapText(heat, base, share, capped, unit) {
+  return 'min(' + calcNum(heat) + ' ' + unit + ', ' + share + ' x heating base ' + calcNum(base || 0) + ' ' + unit + ') = ' + calcNum(capped) + ' ' + unit + ' / yr';
+}
+function _msCapNote(heat, share, capped, study) {
   var binds = capped < heat - 1e-9;
   return (
-    'min(' + calcNum(heat) + ' ' + unit + ', ' + share + ' x heating base ' + calcNum(base || 0) + ' ' + unit + ') = ' + calcNum(capped) + ' ' + unit + ' / yr. ' +
     'The reheat saving is limited to ' + Math.round(share * 100) + '% of the building heating base, from a published study of large offices (PNNL-21569, ' + study + ').' +
     (binds ? ' The limit sets this result.' : ' The limit does not bind here.')
   );
@@ -539,7 +542,7 @@ function msSatReset(B, qty) {
       : [
           calcStep('Reheat saved', '1.08 x reheat cfm x dSAT x hours, summed over the bins', reheatBtu, 'Btu / yr', '1.08 x ' + calcNum(cfmReheat) + ' cfm x dSAT (0 to ' + calcNum(satMax - satOld) + ' F) x hours, summed over ' + _msBinsText(B.bins) + ' = ' + calcNum(reheatBtu) + ' Btu / yr'),
           calcStep('Reheat energy saved', hu === 'heatGas' ? 'Btu / (Btu per therm x AFUE)' : 'Btu / Btu per kWh', heat, heatUnit, _msBtuToQtyText(reheatBtu, heat, hu === 'heatGas', B.afue)),
-          calcStep('Reheat energy saved, at most ' + Math.round(MS_SAT_RESET_MAX_HEAT_SHARE * 100) + '% of the heating base', 'min(reheat energy saved, ' + MS_SAT_RESET_MAX_HEAT_SHARE + ' x heating base) (PNNL-21569: SAT reset saves ' + Math.round(MS_SAT_RESET_MAX_HEAT_SHARE * 100) + '% of heating)', heatCapped, heatUnit, _msCapText(heat, B.base[hu], MS_SAT_RESET_MAX_HEAT_SHARE, heatCapped, hu === 'heatGas' ? 'therms' : 'kWh', 'supply air temperature reset')),
+          calcStep('Reheat energy saved, at most ' + Math.round(MS_SAT_RESET_MAX_HEAT_SHARE * 100) + '% of the heating base', 'min(reheat energy saved, ' + MS_SAT_RESET_MAX_HEAT_SHARE + ' x heating base) (PNNL-21569: SAT reset saves ' + Math.round(MS_SAT_RESET_MAX_HEAT_SHARE * 100) + '% of heating)', heatCapped, heatUnit, _msCapText(heat, B.base[hu], MS_SAT_RESET_MAX_HEAT_SHARE, heatCapped, hu === 'heatGas' ? 'therms' : 'kWh'), _msCapNote(heat, MS_SAT_RESET_MAX_HEAT_SHARE, heatCapped, 'supply air temperature reset')),
           _msNoScaleStep(heatCapped, hu === 'heatGas' ? 'therms' : 'kWh', 'reheat energy saved', 'the model holds only the difference the reset makes, no existing reheat energy'),
         ];
     var scaledCool = _msScale(B, 'cool', crBuilding.existingKwh, cool, 'kWh', 'cooling energy saved');
@@ -749,7 +752,7 @@ function msTerminalMinFlow(B, qty) {
       calcStep('Reheat saved', '1.08 x delta cfm x rise x hours', heatBtu, 'Btu / yr', '1.08 x ' + calcNum(dCfm) + ' cfm x ' + calcNum(rise) + ' F x ' + calcNum(hours) + ' h = ' + calcNum(heatBtu) + ' Btu / yr'),
       calcStep('Reheat energy saved', hu === 'heatGas' ? 'Btu / (Btu per therm x AFUE)' : 'Btu / Btu per kWh', heat, hu === 'heatGas' ? 'therms / yr' : 'kWh / yr', _msBtuToQtyText(heatBtu, heat, hu === 'heatGas', B.afue)),
     ].concat(scaledHeat.steps, [
-      calcStep('Reheat energy saved, at most ' + Math.round(MS_MIN_FLOW_MAX_HEAT_SHARE * 100) + '% of the heating base', 'min(reheat energy saved (scaled), ' + MS_MIN_FLOW_MAX_HEAT_SHARE + ' x heating base) (PNNL-21569: minimum airflow 40% to 30% saves ' + Math.round(MS_MIN_FLOW_MAX_HEAT_SHARE * 100) + '% of heating)', heatCapped, hu === 'heatGas' ? 'therms / yr' : 'kWh / yr', _msCapText(scaledHeat.value, B.base[hu], MS_MIN_FLOW_MAX_HEAT_SHARE, heatCapped, hu === 'heatGas' ? 'therms' : 'kWh', 'minimum airflow 40% to 30%')),
+      calcStep('Reheat energy saved, at most ' + Math.round(MS_MIN_FLOW_MAX_HEAT_SHARE * 100) + '% of the heating base', 'min(reheat energy saved (scaled), ' + MS_MIN_FLOW_MAX_HEAT_SHARE + ' x heating base) (PNNL-21569: minimum airflow 40% to 30% saves ' + Math.round(MS_MIN_FLOW_MAX_HEAT_SHARE * 100) + '% of heating)', heatCapped, hu === 'heatGas' ? 'therms / yr' : 'kWh / yr', _msCapText(scaledHeat.value, B.base[hu], MS_MIN_FLOW_MAX_HEAT_SHARE, heatCapped, hu === 'heatGas' ? 'therms' : 'kWh'), _msCapNote(scaledHeat.value, MS_MIN_FLOW_MAX_HEAT_SHARE, heatCapped, 'minimum airflow 40% to 30%')),
       calcStep('Fan energy saved', 'fan kW x (fan power fraction at old minimum - at new minimum) x hours', fan, 'kWh / yr', calcNum(fanKw) + ' kW x (fan power fraction at ' + calcNum(mOld) + ' minus at ' + calcNum(mNew) + (fanKw * hours > 0 ? ' = ' + calcNum(fan / (fanKw * hours)) : '') + ') x ' + calcNum(hours) + ' h = ' + calcNum(fan) + ' kWh / yr'),
     ], scaledFan.steps, [
       calcStep('Cooling energy', '0: the air is cooled only in free-cooling hours, no mechanical cooling credited', 0, 'kWh / yr', '0 kWh / yr'),

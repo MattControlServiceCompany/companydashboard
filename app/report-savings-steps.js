@@ -226,7 +226,7 @@ function _rptSavStepsTable(block) {
   var est = block.item.ms ? block.item.ms.likely : null;
   if (!est) return null;
   var rows = est.steps.map(function (st) {
-    return _rptSavRow([st.name, _rptSavUnits(st.numeric || st.formula), calcNum(st.value) + (st.unit ? ' ' + _rptSavUnits(st.unit) : '')], [2]);
+    return _rptSavRow([st.name, _rptSavUnits(st.numeric || st.formula) + (st.note ? ' ' + _rptSavUnits(st.note) : ''), calcNum(st.value) + (st.unit ? ' ' + _rptSavUnits(st.unit) : '')], [2]);
   });
   return { widths: [140, 364, 180], heads: ['Step', 'Calculation with the real values', 'Result'], rows: rows, right: [2] };
 }

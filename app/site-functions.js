@@ -2508,6 +2508,8 @@ async function siteResetAllMeterTableSettings() {
    site-ui.js delegates to this array and should NOT maintain its own copy.
 */
 var RELEASE_NOTES = [
+  { v: 'v2026.12.14.441', date: '2026-12-14', title: 'Proposal estimates: a 0 heating use is real',
+    items: [ { type: 'fixed', text: 'Proposal estimates: when a building has an HVAC Load Estimate, an end use of 0 (for example no electric heating) stays 0, so the cooling and heating bases never add to more than the HVAC use of the building. The formula view shows a published limit as a note under its line.' } ] },
   { v: 'v2026.12.14.440', date: '2026-12-14', title: 'Proposal savings estimates: truer inputs',
     items: [ { type: 'changed', text: 'Proposal savings estimates: a building with no terminal unit that shows reheat gets no reheat saving; the reheat saving counts only the boxes with reheat; chilled water pumps use a 12 F temperature difference; each building uses one cooling and one heating base (the HVAC Load Estimate); monthly savings follow the hours of each measure (yearly totals unchanged); the heating fuel test uses the total gas when the months of the bills are estimates.' } ] },
   { v: 'v2026.12.14.439', date: '2026-12-14', title: 'Service Proposal: plain steps and fewer half-empty pages',
