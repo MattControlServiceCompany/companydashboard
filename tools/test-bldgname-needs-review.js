@@ -1,8 +1,10 @@
 /**
  * test-bldgname-needs-review.js
  *
- * Regression test for the building list in the top row of the PDF / OCR page (app/bill-analysis.js _pdfGroupBills,
- * _pdfBuildingName, _pdfSelectorsHtml): name, "(N to review)", counts by building and type.
+ * Regression test for the rail of bills on the PDF / OCR page (app/bill-analysis.js _pdfGroupBills, _pdfBuildingName,
+ * _pdfRailModel): the building name, the bills that need a check (state Check), counts by building and type.
+ * Since the 2026-12-14 redesign (item ea4a2b7f) the rail has one row for each bill; the building label below reads
+ * "<name> N to review" from the Check rows of the group.
  *
  * FIX(2026-09-25, wre-needs-review-all-branches): before this fix, the
  * `_fieldsClean` (missing-field) warning check ran ONLY inside the
@@ -34,7 +36,7 @@ const path = require('path');
 function buildSandbox() {
   // The top row of the page: only the selector box is read back; the other boxes just need to exist.
   const bldgBarStub = { style: {}, innerHTML: '' };
-  const stubs = { pdfTopBar: { style: {} }, pdfTopSel: { style: {}, innerHTML: '' }, pdfTopBldgs: bldgBarStub, pdfTopChips: { style: {}, innerHTML: '' }, pdfTopSave: { style: {}, innerHTML: '' }, pdfTopPop: { style: {}, innerHTML: '' }, pdfMorePop: { style: {} }, pdfMoreSave: { style: {}, innerHTML: '' } };
+  const stubs = { pdfTopBar: { style: {} }, pdfRail: { style: {} }, pdfRailSum: { style: {}, textContent: '' }, pdfRailNote: { style: {}, textContent: '' }, pdfRailCompact: { style: {}, innerHTML: '' }, pdfBillDest: { style: {}, innerHTML: '' }, pdfStatusCard: { style: {} }, pdfTopBldgs: bldgBarStub, pdfTopChips: { style: {}, innerHTML: '' }, pdfTopPop: { style: {}, innerHTML: '' }, pdfMorePop: { style: {} }, pdfMoreSave: { style: {}, innerHTML: '' } };
   const sandbox = {
     window: {},
     document: {
@@ -98,17 +100,31 @@ function setup() {
   return { sandbox, bldgBarStub };
 }
 
-// Extracts { acct: label text } from the building list in the top row (one button for each building).
-// Label = the building name, then the status text of the button (for example "1 to review").
-function extractLabels(html) {
+// Extracts { acct: label text } from the rail (a heading for each building, one row for each bill).
+// Label = the building name, then "N to review" when N of its rows are in the state Check.
+function extractLabels(html, bills) {
   const out = {};
-  const re = /<button[^>]*data-acct="([^"]*)"[^>]*>([\s\S]*?)<\/button>/g;
+  const re = /<div class="pdf-rail-grp"[^>]*>([\s\S]*?)<\/div>|<button[^>]*data-i="(\d+)"[^>]*class="[^"]*st-(\w+)|<button[^>]*class="pdf-rail-row st-(\w+)[^"]*"[^>]*data-i="(\d+)"/g;
   let m;
+  let cur = null;
+  let name = '';
+  const checks = {};
   while ((m = re.exec(html))) {
-    const name = /<span class="pdf-bldg-name">([\s\S]*?)<\/span>/.exec(m[2]);
-    const spans = [...m[2].matchAll(/<span>([\s\S]*?)<\/span>/g)].map((x) => x[1]);
-    out[m[1]] = ((name ? name[1] : '') + ' ' + (spans[spans.length - 1] || '')).replace(/\s+/g, ' ').trim();
+    if (m[1] !== undefined) {
+      name = m[1];
+      cur = null;
+      continue;
+    }
+    const i = Number(m[2] !== undefined ? m[2] : m[5]);
+    const cls = m[3] || m[4];
+    cur = bills[i].AccountNumber || '_unknown';
+    if (!(cur in out)) {
+      out[cur] = name;
+      checks[cur] = 0;
+    }
+    if (cls === 'check') checks[cur]++;
   }
+  Object.keys(out).forEach((a) => (out[a] = (out[a] + (checks[a] ? ' ' + checks[a] + ' to review' : '')).replace(/\s+/g, ' ').trim()));
   return out;
 }
 
@@ -143,7 +159,7 @@ function runCase(sandbox, bldgBarStub, name, bills, billWarnings) {
   bldgBarStub.innerHTML = '';
   const box = { innerHTML: '' };
   renderMultiBillUI(bills, box);
-  return extractLabels(bldgBarStub.innerHTML);
+  return extractLabels(bldgBarStub.innerHTML, bills);
 }
 
 function makeBill(acct, addr, extra) {
@@ -251,7 +267,7 @@ function main() {
     const issues = vm.runInContext('_pdfBillIssues', sandbox);
     expect('7c. one issue rule: held bill -> any', issues(bills[0], []).any === true && issues(bills[3], []).any === false);
     const src = fs.readFileSync(path.join(__dirname, '..', 'app', 'bill-analysis.js'), 'utf8');
-    expect('7d. the period list calls _pdfBillIssues only', /const bad = _pdfBillIssues\(bills\[p\.i\]/.test(src));
+    expect('7d. the rail state calls _pdfBillIssues only', /_pdfBillIssues\(bill, bw\)\.any\) return \{ state, cls: 'check'/.test(src));
     expect('7e. no whole-PDF count text in the review panel or gate notice', !/ across ' \+|bill\(s\) flagged for review and held/.test(src));
     const vb = src.slice(src.indexOf('async function viewCurrentExtractionPDF'), src.indexOf('function _pdfDockRevoke'));
     expect('7f. View PDF always uses the dock (no modal path)', !/_showPdfModal|_pdfSideBySideOn/.test(vb));

@@ -7129,7 +7129,7 @@ function showAutoAssignBanner(match, extracted) {
 
 // ── Multi-building file: review state, the bill's "Saves to" box, the review bar ──
 // A file with bills of more than one account has no separate review window. Each bill shows its own
-// destination and issues at the top of its values (#pdfBillDest, _mbBillBoxHtml), and the bar at the bottom of
+// destination and issues at the top of its values (#pdfBillDest, _pdfStatusCardHtml), and the bar at the bottom of
 // the values (#pdfReviewBar, _mbReviewBarHtml) is always visible: counts, one link per issue, Save All.
 // The state is made ONCE per file (_mbInitReview), the first time the page draws a multi-building file.
 let _mbInitFor = null; // the _pdfMultiBills array the review state below belongs to
@@ -7240,14 +7240,6 @@ function _mbSaveCounts(idxs) {
   });
   return out;
 }
-// The words of the bill's head for a state.
-function _mbSaveStateWords(state, diffCount) {
-  if (state === 'changed') return 'Saved – ' + diffCount + (diffCount === 1 ? ' value differs' : ' values differ');
-  if (state === 'saved' || state === 'saved-now') return 'Saved';
-  if (state === 'skipped') return 'Skipped';
-  if (state === 'held') return 'Held for review';
-  return 'Not saved';
-}
 // After a save, read the stored bills again so every status agrees (the choices you made on a bill stay).
 async function _mbRebuildDupMap() {
   const bills = window._pdfMultiBills || [];
@@ -7298,130 +7290,6 @@ function _mbCreateWords(bill, match) {
   const newName = !b && match && match.createBldgName;
   const bname = b ? b.name || b.addr || '' : newName || 'Unmatched Bills';
   return 'New ' + comm + ' meter' + (id ? ' for ' + id : '') + (proj ? ' in ' + proj : '') + ', on ' + (newName ? 'new ' : '') + 'building ' + bname;
-}
-
-// Previous / Next buttons for the head of the bill box. The first bill has no Previous, the last has no Next.
-function _mbStepButtons(i, total) {
-  const no = _mbBillNo(i);
-  const btn = (dir, text, off) =>
-    '<button type="button" class="pdf-top-btn" onclick="_mbStepBill(' + i + ',' + dir + ')"' + (off ? ' disabled' : '') + ' title="' + text + ' bill">' + text + '</button>';
-  return '<span class="pdf-dest-step">' + btn(-1, 'Previous', no <= 1) + btn(1, 'Next', no >= total) + '</span>';
-}
-
-// The box at the top of the bill's values: bill number, status, the destination (with Change), the issue with its
-// Create buttons, Include in Save All, Save this bill, Skip. Its status words come from _pdfBillIssueItems, the same
-// list the bar uses. Returns { cls: the status class of the box, html }.
-function _mbBillBoxHtml(i) {
-  const bills = window._pdfMultiBills || [];
-  const bill = bills[i];
-  if (!bill) return '';
-  const bw = ((window._pdfBillWarnings || [])[i] || {}).warnings || [];
-  const items = _pdfBillIssueItems(bill, bw);
-  const match = _mbRowTargets[i];
-  const st = _mbRowState[i] || { checked: false, skipped: false };
-  const saveState = _mbBillSaveState(i);
-  const head = (cls, words) =>
-    '<div class="pdf-dest-head"><span class="pdf-dest-no">Bill ' +
-    _mbBillNo(i) +
-    ' of ' +
-    bills.length +
-    '</span><span class="pdf-dest-st ' +
-    cls +
-    '">' +
-    _escHtml(words) +
-    '</span>' +
-    _mbStepButtons(i, bills.length) +
-    '</div>';
-  if (saveState === 'skipped' && _mbDupEntry(i) && _mbDupEntry(i).action === 'skip') return { cls: '', html: head('', 'Already saved: skipped') };
-  if (saveState === 'saved-now') {
-    return {
-      cls: 'st-ok',
-      html: head('ok', 'Saved') + '<div class="pdf-dest-line"><span class="pdf-dest-v">' + _escHtml(bill._mbSavedDest || '') + '</span></div>',
-    };
-  }
-  if (saveState === 'skipped') {
-    return {
-      cls: '',
-      html:
-        head('', 'Skipped: not in Save All') +
-        '<div class="pdf-dest-acts"><button class="pdf-top-btn" onclick="_mbUnskipRow(' + i + ')">Undo skip</button></div>',
-    };
-  }
-  const n = items.length;
-  const lv = n ? (_pdfBillStatus(bill, bw).level === 'err' ? 'err' : 'warn') : 'ok';
-  // The head says what is stored (the one state, _mbBillSaveState), then the issues of the bill.
-  const diffN = _mbBillDiffCount(i);
-  const headLevel = saveState === 'changed' && lv === 'ok' ? 'warn' : lv;
-  let h = head(headLevel, _mbSaveStateWords(saveState, diffN) + (n ? ' · ' + _pdfCountWord(n, 'issue') : ''));
-  const dest = items.find((x) => x.kind === 'dest');
-  const isCreate = !!(match && match.matchType === 'create');
-  let joinActs = false;
-  const picker = () =>
-    _buildDestCell(bill, match, String(i), 'setMbRowDestProj', 'setMbRowDestBldg', 'setMbRowDestMeter', 'setMbRowDestExpand', true, true);
-  if (isCreate) {
-    const from = match.fromRow != null ? ' (from bill ' + _mbBillNo(match.fromRow) + ')' : '';
-    h +=
-      '<div class="pdf-dest-line"><span class="pdf-dest-k">Saves to</span><span class="pdf-dest-v">' +
-      _escHtml(_mbCreateWords(bill, match) + from) +
-      '</span><a href="javascript:void(0)" onclick="setMbRowDestExpand(' +
-      i +
-      ',false)">Undo</a></div>';
-  } else if (dest) {
-    const who = [
-      bill.AccountNumber && 'account ' + bill.AccountNumber,
-      bill.MeterNumber && 'meter ' + bill.MeterNumber,
-      bill.ServiceAddress,
-    ]
-      .filter(Boolean)
-      .join(', ');
-    h +=
-      '<div class="pdf-dest-issue" id="pdfDestIssue"><strong>' +
-      _escHtml(dest.text) +
-      '</strong>' +
-      (who ? '<span> for ' + _escHtml(who) + '</span>' : '') +
-      '</div><div class="pdf-dest-acts"><button class="pdf-top-btn primary" onclick="_mbCreateForRow(' +
-      i +
-      ')">' +
-      (match && match.bldgId ? 'Create meter' : bill.ServiceAddress ? 'Create building + meter' : 'Create meter on Unmatched Bills') +
-      '</button><span class="pdf-dest-or">or pick a meter</span><span class="pdf-dest-pick">' +
-      picker() +
-      '</span></div>';
-  } else {
-    // The Saves-to line and the actions share one row (they wrap only when the box is too narrow).
-    joinActs = true;
-    h += '<div class="pdf-dest-acts"><div class="pdf-dest-line"><span class="pdf-dest-k">Saves to</span><span class="pdf-dest-pick">' + picker() + '</span></div>';
-  }
-  const isGatedUnconfirmed = !!(bill._gateTripped && !bill._gateOverrideConfirmed);
-  const canSave = !!(match && (match.meter || match.matchType === 'create')) && !isGatedUnconfirmed;
-  if (saveState === 'changed') {
-    // A stored bill that differs from this file is not in Save All: you choose for this bill.
-    h +=
-      (joinActs ? '' : '<div class="pdf-dest-acts">') +
-      '<button class="pdf-top-btn primary" onclick="_mbSaveRowClick(' + i + ",'overwrite')\"" +
-      (canSave ? '' : ' disabled') +
-      ' title="Replace the saved values of this bill with the values read from this file">Update saved bill</button>' +
-      '<button class="pdf-top-btn" onclick="_mbKeepSavedValues(' + i + ')" title="Leave the saved bill as it is">Keep saved values</button>' +
-      '<button class="pdf-top-btn" onclick="_mbSkipRow(' + i + ')">Skip</button></div>' +
-      (joinActs ? '</div>' : '');
-    return { cls: 'st-' + headLevel, html: h };
-  }
-  h +=
-    (joinActs ? '' : '<div class="pdf-dest-acts">') +
-    '<label class="pdf-dest-inc"><input type="checkbox" onchange="_mbToggleRowChecked(' +
-    i +
-    ',this.checked)"' +
-    (st.checked ? ' checked' : '') +
-    (saveState === 'saved' ? ' disabled title="Already saved with the same values: Save All has nothing to do for it"' : '') +
-    '> Include in Save All</label><button class="pdf-top-btn" onclick="_mbSaveRowClick(' +
-    i +
-    ')"' +
-    (canSave ? '' : ' disabled') +
-    (isGatedUnconfirmed ? ' title="Held for review: use Save including held bills in More to confirm"' : '') +
-    '>Save this bill</button><button class="pdf-top-btn" onclick="_mbSkipRow(' +
-    i +
-    ')">Skip</button></div>' +
-    (joinActs ? '</div>' : '');
-  return { cls: 'st-' + headLevel, html: h };
 }
 
 // Counts and the Save All state of a multi-building file. The ONE place the bar reads.
@@ -7580,7 +7448,6 @@ function _mbGoToIssue(i, k) {
   }
   const el =
     (it && it.kind === 'dest' && document.getElementById('pdfBillDest')) ||
-    document.querySelector('#extractedFieldsHdr .ef-bar') ||
     document.getElementById('pdfBillDest');
   if (el) {
     el.scrollIntoView({ behavior: 'smooth', block: 'center' });
@@ -7590,18 +7457,11 @@ function _mbGoToIssue(i, k) {
   }
 }
 window._mbGoToIssue = _mbGoToIssue;
-// Draws the bill's box and the bar for a multi-building file; hides both for any other file.
+// Draws the review bar (the rail foot) for a multi-building file; hides it for any other file. The bill's own card
+// (status, destination, actions) is drawn by _pdfRenderStatusCard.
 function _mbRenderReview(live) {
-  const box = document.getElementById('pdfBillDest');
   const bar = document.getElementById('pdfReviewBar');
   const on = !!live && _mbEnsureReview();
-  const idx = window._pdfMultiIdx || 0;
-  if (box) {
-    const b = on ? _mbBillBoxHtml(idx) : null;
-    box.className = 'pdf-dest' + (b && b.cls ? ' ' + b.cls : '');
-    box.innerHTML = b ? b.html : '';
-    box.style.display = b && b.html ? '' : 'none';
-  }
   if (bar) {
     bar.innerHTML = on ? _mbReviewBarHtml() : '';
     bar.style.display = on ? '' : 'none';
@@ -8264,7 +8124,7 @@ async function _mbSaveOneBill(bi, action) {
   // contract: hold here, let the user click the panel's "Save Anyway" button
   // (_confirmGatedBillsForSave, wired to re-render this panel's rows too), then
   // re-click Save/Overwrite/Merge All. Reuses the existing bill._mbHeld/
-  // _mbHeldReason fields so the bill box (_mbBillBoxHtml)
+  // _mbHeldReason fields so the status card (_pdfStatusCardHtml)
   // and the review bar (_mbReviewSummary) need no separate code path.
   if (bill._gateTripped && !bill._gateOverrideConfirmed) {
     bill._mbHeld = true;
@@ -8683,7 +8543,7 @@ async function confirmMultiBuildingSave(action) {
   // FIX (live bug, v831 gate-lifecycle follow-up): removed the old "Dup-unresolved
   // gate" that hard-blocked Save/Overwrite/Merge All whenever ANY dup entry had
   // action===null, directing the user to "click yellow-dot pills to resolve" —
-  // pills that don't exist in this multi-building review panel (_mbBillBoxHtml has
+  // pills that don't exist in this multi-building review panel (_pdfStatusCardHtml has
   // no dot/pill UI at all) and, even in the one view that does have them (the
   // single-account nav pills), clicking one only navigates to that bill, it
   // never resolves anything. Clicking "Overwrite All" (or Save All / Merge All)
@@ -9653,6 +9513,8 @@ function clearPDFOCR() {
   window._pdfBuildingTab = null;
   window._pdfCommTab = null;
   window._pdfBillChips = null;
+  window._pdfManualAssignIdx = null;
+  _pdfRailClose();
   _clearExtractionState();
   _pdfDock.tab = 'pdf';
   _pdfDock.status = '';
@@ -18185,9 +18047,9 @@ let _pdfPopHtml = {};
 let _pdfMoreHasSave = false;
 // The More button shows when it has something in it: other ways to save, or the PDF page options.
 function _pdfSyncMoreBtn() {
-  const vb = document.getElementById('pdfViewBtn');
+  const bar = document.getElementById('pdfTopBar');
   const more = document.getElementById('pdfMoreBtn');
-  if (more) more.style.display = _pdfMoreHasSave || (vb && vb.style.display !== 'none') ? '' : 'none';
+  if (more) more.style.display = bar && bar.style.display !== 'none' ? '' : 'none';
 }
 window._pdfBillChips = null; // set by renderPDFFields: { bill, review: [html], warn: [html], fixed: [html], manualIdx }
 function _pdfPopItem(summary, bodyHtml, actionsHtml) {
@@ -18218,6 +18080,8 @@ function _pdfShort(text, n) {
   return t.length > n ? t.slice(0, n - 1).trimEnd() + '…' : t;
 }
 function _pdfSaveKind() {
+  // The kind of file on screen: 'batch' (several files), 'multiacct' (bills of more than one account),
+  // 'multi' (several periods of one account), 'single' (one bill), or null (no bill).
   const q = window._pdfQueue;
   if (q && q.results && q.results.length && window._pdfQueueRows) return 'batch';
   const bills = window._pdfMultiBills || [];
@@ -18250,12 +18114,13 @@ function _pdfMenuRow(label, onclick, desc, disabled) {
     '</span></div>'
   );
 }
-// The Save control: { html (in the top row), menuHtml (the other ways to save, in the More list, or "") }.
+// The Save control: { primary (the one primary button of the status card: label, onclick, title, disabled; null when the
+// card makes its own), menuHtml (the other ways to save, in the More list, or "") }.
 function _pdfSaveControl(kind) {
   const bills = window._pdfMultiBills || [];
   if (kind === 'single') {
     return {
-      html: '<button class="pdf-top-btn primary" data-fb="energy.pdf.save-btn" title="Save this bill" onclick="_pdfClosePop();savePDFData()">Save</button>',
+      primary: { label: 'Save', onclick: 'savePDFData()', title: 'Save this bill', fb: 'energy.pdf.save-btn' },
       menuHtml: '',
     };
   }
@@ -18264,7 +18129,7 @@ function _pdfSaveControl(kind) {
     const off = _mbReviewSummary().forcedDisabled;
     const heldN = bills.filter((b) => b._gateTripped && !b._gateOverrideConfirmed).length;
     return {
-      html: '',
+      primary: null,
       menuHtml:
         '<div class="pdf-pop-title">Other ways to save (the bills checked in Save All, and bills already saved)</div>' +
         _pdfMenuRow('Overwrite all', "confirmMultiBuildingSave('overwrite')", 'A bill already saved gets the new values. A blank new value keeps the saved value.', off) +
@@ -18302,12 +18167,13 @@ function _pdfSaveControl(kind) {
         _pdfMenuRow('Skip all', "resolveAllQueueDups('skip')", 'Do not save the bills that are already saved.')
       : '';
     return {
-      html:
-        '<button class="pdf-top-btn primary" data-fb="energy.pdf.save-btn"' +
-        (st.saveable === 0 ? ' disabled' : '') +
-        ' title="Save every ticked bill in the table below" onclick="_pdfClosePop();saveQueuedBills()">Save all (' +
-        st.saveable +
-        ')</button>',
+      primary: {
+        label: 'Save all (' + st.saveable + ')',
+        onclick: 'saveQueuedBills()',
+        title: 'Save every ticked bill in the table below',
+        disabled: st.saveable === 0,
+        fb: 'energy.pdf.save-btn',
+      },
       menuHtml: counts + dupRows,
     };
   }
@@ -18364,11 +18230,17 @@ function _pdfSaveControl(kind) {
           '.',
       );
   }
+  // "periods" only when the bills are periods of ONE service point; two meters or two addresses of one account are "bills".
+  const _distinct = (vals) => new Set(vals.filter(Boolean)).size;
+  const _onePoint =
+    _distinct(bills.map((b) => b.MeterNumber)) <= 1 && _distinct(bills.map((b) => _bldgKey(b.ServiceAddress))) <= 1;
   return {
-    html:
-      '<button class="pdf-top-btn primary" data-fb="energy.pdf.save-btn" title="Save every billing period in this file" onclick="_pdfClosePop();savePDFAllBills()">Save all ' +
-      bills.length +
-      ' periods</button>',
+    primary: {
+      label: 'Save all ' + bills.length + (_onePoint ? ' periods' : ' bills'),
+      onclick: 'savePDFAllBills()',
+      title: 'Save every billing period in this file',
+      fb: 'energy.pdf.save-btn',
+    },
     menuHtml: '<div class="pdf-pop-title">Other ways to save</div>' + menu,
   };
 }
@@ -18379,112 +18251,6 @@ function _pdfMeterPathText(m) {
 // The utility of a bill: the same rule the file list uses (_pdfGroupBills).
 function _pdfCommOf(bill) {
   return (bill && bill.Commodity) || 'Other';
-}
-// The ONE status of a building row: the bar color and the words. Red = a bill to review, amber = a saved bill
-// that differs from this file, green = nothing to check (saved or ready).
-function _pdfBldgStatus(review, saved, differ, fresh) {
-  const words = [];
-  if (review) words.push(review + ' to review');
-  if (differ) words.push(differ + (differ === 1 ? ' differs' : ' differ') + ' from saved');
-  if (fresh) words.push(fresh + ' not saved');
-  if (saved) words.push(saved + ' saved');
-  if (!words.length) words.push('ready');
-  return { cls: review ? 'st-review' : differ ? 'st-differs' : fresh ? 'st-new' : 'st-saved', words };
-}
-// The buildings of a multi-building file as a visible list: name, utilities, bill months, status. A click picks it.
-// Counts come from nav.groups (_pdfGroupBills); months from nav.monthOf (the one month rule); saved from _pdfDupView.
-// The bar on the left edge always shows the status. The selected row shows with a fill and an outline.
-function _pdfBuildingListHtml(nav) {
-  if (!nav.multiAcct) return '';
-  const bills = nav.bills;
-  const order = {};
-  nav.periods.forEach((p, k) => (order[p.i] = k));
-  // Two buildings with one name (for example two "Unmatched Bills") show their account number.
-  const nameCount = {};
-  nav.groups.forEach((g) => (nameCount[g.name] = (nameCount[g.name] || 0) + 1));
-  return nav.groups
-    .map((g) => {
-      const idxs = [].concat(...g.types.map((t) => t.idxs)).sort((a, b) => order[a] - order[b]);
-      const months = [...new Set(idxs.map((i) => nav.monthOf[i]).filter(Boolean))];
-      const monthTxt = months.length > 2 ? months[0] + ' and ' + (months.length - 1) + ' more' : months.join(', ');
-      const comms = g.types.map(_pdfTypeWords).join(', ');
-      const counts = _mbSaveCounts(idxs);
-      const st = _pdfBldgStatus(g.review, counts.saved, counts.changed, counts.fresh);
-      const showAcct = nameCount[g.name] > 1 && g.acct !== '_unknown';
-      const full = (showAcct ? g.name + ' \u00b7 ' + g.acct : g.name) + '. ' + comms + '. ' + (months.join(', ') || 'no month') + '. ' + st.words.join(', ') + '.';
-      const isSel = g.acct === window._pdfBuildingTab;
-      return (
-        '<button type="button" role="listitem" class="pdf-bldg ' +
-        st.cls +
-        (isSel ? ' sel' : '') +
-        '" data-acct="' +
-        _escHtml(g.acct) +
-        '"' +
-        (isSel ? ' aria-current="true"' : '') +
-        ' title="' +
-        _escHtml(full) +
-        '" onclick="_pdfPickBuilding(this.dataset.acct)"><span class="pdf-bldg-name">' +
-        (showAcct
-          ? '<span class="pdf-bldg-nm">' + _escHtml(g.name) + '</span><span class="pdf-bldg-acct"> \u00b7 ' + _escHtml(g.acct) + '</span>'
-          : _escHtml(g.name)) +
-        '</span><span class="pdf-bldg-line"><span>' +
-        _escHtml(comms) +
-        '</span><span>' +
-        _escHtml((monthTxt ? monthTxt + ' · ' : '') + st.words.join(' · ')) +
-        '</span></span></button>'
-      );
-    })
-    .join('');
-}
-// The bill on screen: its building (always named), its utility (one button per utility, the one on screen filled), and its billing period. A file with one choice shows plain text, not a menu.
-function _pdfSelectorsHtml(nav) {
-  const bills = nav.bills;
-  const cur = bills[nav.idx];
-  const opt = (v, label, selected) =>
-    '<option value="' + _escHtml(String(v)) + '"' + (selected ? ' selected' : '') + '>' + _escHtml(label) + '</option>';
-  let h = '';
-  // The building of the bill on screen is always named, so the utility chips beside it say whose bill they switch.
-  // A multi-building file lists every building above with the one on screen selected, so the name is not repeated here.
-  if (!nav.multiAcct)
-    h += '<span class="pdf-top-static" title="Building">' + _escHtml(_pdfBuildingName(bills, (cur && cur.AccountNumber) || '_unknown')) + '</span>';
-  if (nav.hasMultiComm) {
-    // One button per utility of this building. The one on screen is filled with the accent color and bold.
-    h +=
-      '<span class="pdf-comm-tabs" role="group" aria-label="Utility">' +
-      nav.selGroup.types
-        .map((t) => {
-          const on = t.comm === nav.activeCommTab;
-          return (
-            '<button type="button" class="pdf-comm-btn' + (on ? ' sel' : '') + (t.level ? ' ' + t.level : '') + '" data-comm="' + _escHtml(t.comm) +
-            '" aria-pressed="' + (on ? 'true' : 'false') + '" title="' +
-            _escHtml(t.level ? t.comm + ': ' + t.reason + (t.warn > 1 ? ' (' + t.warn + ' bills to review)' : '') : 'Show the ' + t.comm + ' bill of this building') +
-            '" onclick="selectCommTab(this.dataset.comm)">' +
-            _escHtml(t.level === 'err' ? _pdfTypeWords(t) : t.comm + (t.level ? ' · check' : '')) + '</button>'
-          );
-        })
-        .join('') +
-      '</span>';
-  } else if (cur && cur.Commodity) {
-    h += '<span class="pdf-top-static" title="Utility">' + _escHtml(cur.Commodity) + '</span>';
-  }
-  const ps = nav.navPeriods;
-  const months = ps.map((p) => p.monthLbl);
-  const monthsUnique = new Set(months).size === months.length && months.every(Boolean);
-  const label = (p, tag) => {
-    const bad = _pdfBillIssues(bills[p.i], (nav.warnings[p.i] && nav.warnings[p.i].warnings) || []).any;
-    return (
-      (monthsUnique ? p.monthLbl : (p.monthLbl ? p.monthLbl + ' · ' : '') + p.lbl) + (tag && bad ? ' (to review)' : '')
-    );
-  };
-  if (ps.length > 1) {
-    h +=
-      '<label class="pdf-top-lbl">Billing period <select class="fs" aria-label="Billing period" title="Billing period" onchange="selectMultiBill(parseInt(this.value, 10))">' +
-      ps.map((p) => opt(p.i, label(p, true), p.i === nav.idx)).join('') +
-      '</select></label>';
-  } else if (ps.length === 1) {
-    h += '<span class="pdf-top-static" title="Billing period">' + _escHtml(label(ps[0], false)) + '</span>';
-  }
-  return h;
 }
 // The chip for bills of this file that match a bill already saved: one row per bill that differs (name, then the
 // field with both values), which opens to the compare table and the Overwrite / Merge / Skip actions;
@@ -18567,22 +18333,424 @@ function _pdfDupChip(nav) {
     html,
   };
 }
-// File-level counts for the top bar: bills, bills to review, bills that match a saved bill, bills that differ from it.
-// One function; the top bar and the building list both read the dup map through _pdfDupView.
-function _pdfFileStatus(nav) {
-  const map = _pdfDupView(nav.bills).map;
-  const keys = Object.keys(map);
-  return {
-    total: nav.bills.length,
-    review: nav.groups.reduce((n, g) => n + g.review, 0),
-    saved: keys.length,
-    differ: keys.filter((k) => (map[k].diffFields || []).length > 0).length,
+// ── PDF / OCR page model (2026-12-14, item ea4a2b7f) ─────────────────────────────────────────────────────────
+// ONE model of what the page says about the bills of the open file. The rail, the compact bill row, the status
+// card, the More menu and the Enter key all read it. It only reads: the save and duplicate functions keep their own
+// behavior; a button here calls the same function the old button called.
+// The rail state of one bill: Saved, Changed (saved, this file differs), Skipped, Check (a review issue or a hold), Ready.
+// The saved / changed / skipped / held part is the ONE state function _mbBillSaveState.
+function _pdfBillRailState(bills, i) {
+  const bill = bills[i];
+  const bw = ((window._pdfBillWarnings || [])[i] || {}).warnings || [];
+  const state = _mbBillSaveState(i);
+  if (state === 'saved' || state === 'saved-now') return { state, cls: 'saved', word: 'Saved' };
+  if (state === 'changed') return { state, cls: 'changed', word: 'Changed' };
+  if (state === 'skipped') return { state, cls: 'skipped', word: 'Skipped' };
+  if (state === 'held' || _pdfBillIssues(bill, bw).any) return { state, cls: 'check', word: 'Check' };
+  return { state, cls: 'new', word: 'Ready' };
+}
+// The number of bill i in the file: the page order of the multi-building review, else its place in the file.
+function _pdfBillNumber(i) {
+  return _pdfSaveKind() === 'multiacct' ? _mbBillNo(i) : i + 1;
+}
+// The rail: one row per bill of the file, grouped by building, with a one-line summary.
+function _pdfRailModel(nav) {
+  const bills = nav.bills;
+  const multiAcct = _pdfSaveKind() === 'multiacct';
+  const order = multiAcct
+    ? bills.map((b, i) => i).sort((a, b) => _mbBillNo(a) - _mbBillNo(b))
+    : nav.periods.map((p) => p.i);
+  // A bill the reader could not place has no period; its long reader text is not a label (it stays in the hover text).
+  const periodLabel = {};
+  nav.periods.forEach((p) => (periodLabel[p.i] = bills[p.i]._manualReview ? 'Manual review' : p.lbl));
+  const acctOf = (i) => bills[i].AccountNumber || '_unknown';
+  const accts = [...new Set(order.map(acctOf))];
+  const baseName = {};
+  accts.forEach((a) => (baseName[a] = _pdfBuildingName(bills, a)));
+  // Two buildings with one name (for example two "Unmatched Bills") show their account number.
+  const nameCount = {};
+  accts.forEach((a) => (nameCount[baseName[a]] = (nameCount[baseName[a]] || 0) + 1));
+  const groupName = (a) => (nameCount[baseName[a]] > 1 && a !== '_unknown' ? baseName[a] + ' · ' + a : baseName[a]);
+  const commOf = (i) => bills[i].Commodity || 'Bill';
+  const keyOf = (i) => acctOf(i) + '|' + commOf(i) + '|' + nav.monthOf[i];
+  const keyCount = {};
+  order.forEach((i) => (keyCount[keyOf(i)] = (keyCount[keyOf(i)] || 0) + 1));
+  const rows = order.map((i) => {
+    const rs = _pdfBillRailState(bills, i);
+    const month = nav.monthOf[i];
+    const label =
+      commOf(i) + ' · ' + (month || periodLabel[i]) + (month && keyCount[keyOf(i)] > 1 ? ' · ' + periodLabel[i] : '');
+    const bw = ((window._pdfBillWarnings || [])[i] || {}).warnings || [];
+    const items = _pdfBillIssueItems(bills[i], bw);
+    return {
+      i,
+      no: _pdfBillNumber(i),
+      acct: acctOf(i),
+      group: groupName(acctOf(i)),
+      label,
+      cls: rs.cls,
+      word: rs.word,
+      state: rs.state,
+      sel: i === nav.idx,
+      tip: groupName(acctOf(i)) + ', ' + label + (items.length ? '. ' + items.map((x) => x.text).join('. ') : ''),
+    };
+  });
+  const counts = rows.reduce((o, r) => ((o[r.cls] = (o[r.cls] || 0) + 1), o), {});
+  const parts = [_pdfCountWord(rows.length, 'bill')];
+  if (counts.saved) parts.push(counts.saved + ' saved');
+  if (counts.changed) parts.push(counts.changed + ' changed');
+  if (counts.new) parts.push(counts.new + ' ready');
+  if (counts.check) parts.push(counts.check + ' to check');
+  if (counts.skipped) parts.push(counts.skipped + ' skipped');
+  return { rows, summary: parts.join(' · ') };
+}
+function _pdfRailRowsHtml(model) {
+  let last = null;
+  return model.rows
+    .map((r) => {
+      let h = '';
+      if (r.group !== last) {
+        h += '<div class="pdf-rail-grp" role="presentation">' + _escHtml(r.group) + '</div>';
+        last = r.group;
+      }
+      return (
+        h +
+        '<button type="button" role="listitem" class="pdf-rail-row st-' +
+        r.cls +
+        (r.sel ? ' sel' : '') +
+        '" data-i="' +
+        r.i +
+        '"' +
+        (r.sel ? ' aria-current="true"' : '') +
+        ' title="' +
+        _escHtml(r.tip) +
+        '" onclick="_pdfPickBill(' +
+        r.i +
+        ')"><span class="pdf-rail-no">' +
+        r.no +
+        '</span><span class="pdf-rail-lbl">' +
+        _escHtml(r.label) +
+        '</span><span class="pdf-rail-st"><i></i>' +
+        _escHtml(r.word) +
+        '</span></button>'
+      );
+    })
+    .join('');
+}
+// Open bill i (its building and utility too).
+function _pdfPickBill(i) {
+  _mbGoToBill(i);
+  _pdfRailClose();
+}
+// Below 1620 px the rail is a list that opens from the "All N bills" button.
+function _pdfRailToggle() {
+  const rail = document.getElementById('pdfRail');
+  if (rail) rail.classList.toggle('open');
+}
+function _pdfRailClose() {
+  const rail = document.getElementById('pdfRail');
+  if (rail) rail.classList.remove('open');
+}
+// The destination of bill i in words: "Building – Utility". Saved bills name where they went.
+function _pdfDestWords(i) {
+  const bills = window._pdfMultiBills || [];
+  const bill = bills[i];
+  if (!bill) return '';
+  if (bill._mbSaved && bill._mbSavedDest) return bill._mbSavedDest;
+  const target = _pdfSaveKind() === 'multiacct' ? _mbRowTargets[i] : _autoAssignTarget;
+  if (!target || !target.meter) return '';
+  const comm = target.meter.commodity || bill.Commodity || '';
+  return [target.bldg && target.bldg.name, comm].filter(Boolean).join(' – ');
+}
+// What the status card says about bill i: the tone, ONE sentence, a detail line, the bill line, the one primary
+// action and the secondary actions. Buttons call the functions the old buttons called.
+function _pdfBillView(nav, i) {
+  const bills = nav.bills;
+  const bill = bills[i];
+  const kind = _pdfSaveKind();
+  const multiAcct = kind === 'multiacct';
+  const bw = ((window._pdfBillWarnings || [])[i] || {}).warnings || [];
+  const items = _pdfBillIssueItems(bill, bw);
+  const rs = _pdfBillRailState(bills, i);
+  const dup = _mbDupEntry(i);
+  const diffs = (dup && dup.diffFields) || [];
+  const dest = _pdfDestWords(i);
+  const dkind = items.find((x) => x.kind === 'dest');
+  const view = { tone: '', say: '', detail: '', sub: '', primary: null, secondary: [], extraHtml: '', destHtml: '' };
+  const acct = bill.AccountNumber || '_unknown';
+  const month = nav.monthOf[i] || '';
+  const period =
+    bill.BillingPeriodStart && bill.BillingPeriodEnd ? bill.BillingPeriodStart + ' to ' + bill.BillingPeriodEnd : '';
+  view.sub = [
+    'Bill ' + _pdfBillNumber(i) + ' of ' + bills.length,
+    multiAcct ? _pdfBuildingName(bills, acct) : '',
+    bill.Commodity || '',
+    month,
+    period,
+  ]
+    .filter(Boolean)
+    .join(' · ');
+  // The destination words are in the sentence when no "Saves to" line shows under the card.
+  const to = !multiAcct && dest ? ' to ' + dest : '';
+  const sentence = {
+    'saved-now': () => 'Saved' + (dest ? ' to ' + dest : '') + '.',
+    saved: () => 'Already saved' + (dest ? ' (' + dest + ')' : '') + '. The values match the saved bill.',
+    changed: () => _pdfCountWord(diffs.length, 'value') + (diffs.length === 1 ? ' differs' : ' differ') + ' from the saved bill.',
+    skipped: () => 'Skipped. This bill is not saved from this file.',
+    held: () => (items[0] ? items[0].text : 'Held for review') + '.',
   };
+  const saveBtn = _pdfSaveControl(kind);
+  if (rs.state === 'saved-now' || rs.state === 'saved') {
+    view.tone = 'ok';
+    view.say = sentence[rs.state]();
+    const nextIdx = multiAcct ? _mbBillIdxAtNo(_pdfBillNumber(i) + 1) : -1;
+    // Several periods of one account: while a bill of the file is not saved, the primary button stays Save all.
+    const moreToSave = !multiAcct && kind !== 'single' && _mbSaveCounts().fresh > 0;
+    view.primary =
+      nextIdx >= 0
+        ? { label: 'Next bill', onclick: '_mbStepBill(' + i + ',1)' }
+        : moreToSave
+          ? saveBtn.primary
+          : { label: 'Add files', onclick: "document.getElementById('pdfInput').click()" };
+  } else if (rs.state === 'changed') {
+    view.tone = 'warn';
+    view.say = sentence.changed();
+    view.detail = _dupDiffSummaryText(diffs);
+    if (multiAcct) {
+      const match = _mbRowTargets[i];
+      const canSave = !!(match && (match.meter || match.matchType === 'create')) && !(bill._gateTripped && !bill._gateOverrideConfirmed);
+      view.primary = {
+        label: 'Update saved bill',
+        onclick: '_mbSaveRowClick(' + i + ",'overwrite')",
+        disabled: !canSave,
+        title: 'Replace the saved values of this bill with the values read from this file',
+      };
+      view.secondary.push({ label: 'Keep saved values', onclick: '_mbKeepSavedValues(' + i + ')', title: 'Leave the saved bill as it is' });
+    } else if (kind === 'single') {
+      view.primary = { label: 'Update saved bill', onclick: "_dupBannerAction(" + i + ",'overwrite')", title: 'Replace the saved values with the values read from this file' };
+      view.secondary.push({ label: 'Keep saved values', onclick: "_dupBannerAction(" + i + ",'skip')", title: 'Leave the saved bill as it is' });
+    } else {
+      view.primary = saveBtn.primary;
+      view.secondary.push({ label: 'Update saved bill', onclick: "_dupBannerAction(" + i + ",'overwrite')", title: 'Replace the saved values of this bill with the values read from this file' });
+      view.secondary.push({ label: 'Keep saved values', onclick: "_dupBannerAction(" + i + ",'skip')", title: 'Leave the saved bill as it is' });
+    }
+    } else if (rs.state === 'skipped') {
+    view.say = sentence.skipped();
+    view.primary = multiAcct ? { label: 'Undo skip', onclick: '_mbUnskipRow(' + i + ')' } : saveBtn.primary;
+  } else if (rs.state === 'held') {
+    view.tone = 'bad';
+    view.say = sentence.held();
+    view.detail = items.length > 1 ? _pdfCountWord(items.length - 1, 'other issue') + ' on this bill.' : '';
+    view.primary = multiAcct
+      ? {
+          label: 'Save this bill',
+          onclick: '_mbSaveRowClick(' + i + ')',
+          disabled: true,
+          title: 'Held for review: use Save including held bills in More to confirm',
+        }
+      : saveBtn.primary;
+  } else if (dkind && multiAcct) {
+    // A bill with no meter to go to: the one action is to make the meter (or pick one in the destination part).
+    view.tone = 'bad';
+    const who = [bill.AccountNumber && 'account ' + bill.AccountNumber, bill.MeterNumber && 'meter ' + bill.MeterNumber, bill.ServiceAddress]
+      .filter(Boolean)
+      .join(', ');
+    view.say = dkind.text + (who ? ' for ' + who : '') + '.';
+    const match = _mbRowTargets[i];
+    view.primary = {
+      label: match && match.bldgId ? 'Create meter' : bill.ServiceAddress ? 'Create building + meter' : 'Create meter on Unmatched Bills',
+      onclick: '_mbCreateForRow(' + i + ')',
+    };
+  } else if (items.length) {
+    view.tone = 'warn';
+    // The first issue, named by its value when it has one ("Total current charges: Missing"), then how many more.
+    const first = items[0];
+    const named = first.field ? _efLabel(_DUP_FIELD_LABELS[first.field] || first.field) + ': ' + first.text : first.text;
+    view.say = named + (items.length > 1 ? ' (and ' + (items.length - 1) + ' more to check).' : '.');
+    view.primary = multiAcct ? null : saveBtn.primary;
+  } else {
+    view.say = 'Ready to save' + to + '.';
+    if (!multiAcct && !dest && kind !== 'batch') view.say = 'Ready to save. No meter matched, so the bill is saved to the general database.';
+    view.primary = multiAcct ? null : saveBtn.primary;
+  }
+  // A bill in a multi-building file: Save this bill (and Include in Save All) unless the cases above set the action.
+  // It is a secondary button: Save All in the rail is the one primary action of the file.
+  const saveRowDefault = multiAcct && !view.primary;
+  if (multiAcct && (rs.state === 'new' || rs.state === 'held') && !view.secondary.length) {
+    const st = _mbRowState[i] || { checked: false };
+    view.extraHtml =
+      '<label class="pdf-card-inc"><input type="checkbox" onchange="_mbToggleRowChecked(' +
+      i +
+      ',this.checked)"' +
+      (st.checked ? ' checked' : '') +
+      '> Include in Save All</label>';
+  }
+  if (saveRowDefault) {
+    const match = _mbRowTargets[i];
+    const gated = !!(bill._gateTripped && !bill._gateOverrideConfirmed);
+    const canSave = !!(match && (match.meter || match.matchType === 'create')) && !gated;
+    view.secondary.unshift({ label: 'Save this bill', onclick: '_mbSaveRowClick(' + i + ')', disabled: !canSave });
+  }
+  if (multiAcct) view.destHtml = _mbDestHtml(i, rs, dkind);
+  return view;
+}
+// The "Saves to" part of the card for a multi-building bill: a bill with a new meter, a destination issue with its
+// Create buttons, or the destination picker. (The issue sentence and its primary button are in _pdfBillView.)
+function _mbDestHtml(i, rs, dkind) {
+  const bills = window._pdfMultiBills || [];
+  const bill = bills[i];
+  const match = _mbRowTargets[i];
+  if (rs.state === 'saved-now') return '';
+  const picker = () =>
+    _buildDestCell(bill, match, String(i), 'setMbRowDestProj', 'setMbRowDestBldg', 'setMbRowDestMeter', 'setMbRowDestExpand', true, true);
+  if (match && match.matchType === 'create') {
+    const from = match.fromRow != null ? ' (from bill ' + _mbBillNo(match.fromRow) + ')' : '';
+    return (
+      '<div class="pdf-dest-line"><span class="pdf-dest-k">Saves to</span><span class="pdf-dest-v">' +
+      _escHtml(_mbCreateWords(bill, match) + from) +
+      '</span><a href="javascript:void(0)" onclick="setMbRowDestExpand(' +
+      i +
+      ',false)">Undo</a></div>'
+    );
+  }
+  if (dkind) {
+    return (
+      '<div class="pdf-dest-acts" id="pdfDestIssue"><span class="pdf-dest-or">or pick a meter</span><span class="pdf-dest-pick">' +
+      picker() +
+      '</span></div>'
+    );
+  }
+  return '<div class="pdf-dest-line"><span class="pdf-dest-k">Saves to</span><span class="pdf-dest-pick">' + picker() + '</span></div>';
+}
+// The status card of bill i: { cls: the tone class, html }. ONE sentence, ONE primary button, the rest secondary.
+function _pdfStatusCardHtml(i) {
+  const bills = window._pdfMultiBills || [];
+  if (!bills[i]) return { cls: '', html: '' };
+  const view = _pdfBillView(_pdfNavModel(bills), i);
+  const btn = (b, primary) =>
+    '<button type="button" class="pdf-top-btn' +
+    (primary ? ' primary' : '') +
+    '"' +
+    (primary ? ' id="pdfPrimaryBtn"' : '') +
+    (b.disabled ? ' disabled' : '') +
+    (b.title ? ' title="' + _escHtml(b.title) + '"' : '') +
+    (b.fb ? ' data-fb="' + b.fb + '"' : '') +
+    ' onclick="_pdfClosePop();' +
+    b.onclick +
+    '">' +
+    _escHtml(b.label) +
+    (primary && !b.disabled ? '<kbd>Enter</kbd>' : '') +
+    '</button>';
+  const acts =
+    (view.primary ? btn(view.primary, true) : '') + view.secondary.map((b) => btn(b, false)).join('') + view.extraHtml;
+  return {
+    cls: view.tone ? 'st-' + view.tone : '',
+    html:
+      '<span class="pdf-card-dot"></span><div class="pdf-card-say"><strong>' +
+      _escHtml(view.say) +
+      '</strong>' +
+      (view.detail ? '<span>' + _escHtml(view.detail) + '</span>' : '') +
+      '<small>' +
+      _escHtml(view.sub) +
+      '</small></div><div class="pdf-card-acts">' +
+      acts +
+      '</div>' +
+      (view.destHtml ? '<div class="pdf-card-dest">' + view.destHtml + '</div>' : ''),
+  };
+}
+// The batch card: counts of the batch table. The one Save control comes from _pdfSaveControl.
+function _pdfBatchCardHtml() {
+  const st = _pdfQueueStats();
+  const parts = [st.okCount + ' ready to save', st.dupCount + ' already saved', st.failCount + ' failed', st.savedCount + ' saved now'].filter(
+    (t) => !/^0 /.test(t),
+  );
+  const save = _pdfSaveControl('batch').primary;
+  return {
+    cls: st.failCount ? 'st-warn' : '',
+    html:
+      '<span class="pdf-card-dot"></span><div class="pdf-card-say"><strong>' +
+      _escHtml(parts.join(' · ') || 'No bills read yet') +
+      '.</strong><small>' +
+      _escHtml(_pdfCountWord(st.totalBills, 'bill') + ' in this batch') +
+      '</small></div><div class="pdf-card-acts"><button type="button" class="pdf-top-btn primary" id="pdfPrimaryBtn" data-fb="energy.pdf.save-btn"' +
+      (save.disabled ? ' disabled' : '') +
+      ' title="' +
+      _escHtml(save.title) +
+      '" onclick="_pdfClosePop();' +
+      save.onclick +
+      '">' +
+      _escHtml(save.label) +
+      (save.disabled ? '' : '<kbd>Enter</kbd>') +
+      '</button></div>',
+  };
+}
+// Draws the status card (in #pdfBillDest) for the bill on screen. A file with no bill has no card.
+function _pdfRenderStatusCard(live, kind, idx) {
+  const box = document.getElementById('pdfBillDest');
+  const wrap = document.getElementById('pdfStatusCard');
+  if (!box) return;
+  const card = !live && kind !== 'batch' ? null : kind === 'batch' ? _pdfBatchCardHtml() : _pdfStatusCardHtml(idx);
+  box.className = 'pdf-card-body' + (card && card.cls ? ' ' + card.cls : '');
+  box.innerHTML = card ? card.html : '';
+  if (wrap) wrap.style.display = card && card.html ? '' : 'none';
+  if (wrap) wrap.className = 'pdf-card' + (card && card.cls ? ' ' + card.cls : '');
+}
+// The compact bill row (below 1620 px): Bill N of M, the building and utility, the state, Previous, Next, All N bills.
+function _pdfRenderRailCompact(nav, model) {
+  const box = document.getElementById('pdfRailCompact');
+  if (!box) return;
+  const cur = model && model.rows.find((r) => r.sel);
+  if (!cur || model.rows.length < 2) {
+    box.innerHTML = '';
+    return;
+  }
+  const n = model.rows.length;
+  const prev = model.rows.find((r) => r.no === cur.no - 1);
+  const next = model.rows.find((r) => r.no === cur.no + 1);
+  box.innerHTML =
+    '<b>Bill ' +
+    cur.no +
+    ' of ' +
+    n +
+    '</b><span>' +
+    _escHtml(cur.group + ' · ' + cur.label) +
+    '</span><span class="pdf-rail-st st-' +
+    cur.cls +
+    '"><i></i>' +
+    _escHtml(cur.word) +
+    '</span><button type="button" class="pdf-top-btn"' +
+    (prev ? ' onclick="_pdfPickBill(' + prev.i + ')"' : ' disabled') +
+    '>Previous</button><button type="button" class="pdf-top-btn"' +
+    (next ? ' onclick="_pdfPickBill(' + next.i + ')"' : ' disabled') +
+    '>Next</button><button type="button" class="pdf-top-btn" onclick="_pdfRailToggle()">All ' +
+    n +
+    ' bills</button>';
+}
+// The rail with its summary and the foot note.
+function _pdfRenderRail(nav) {
+  const rail = document.getElementById('pdfRail');
+  const rows = document.getElementById('pdfTopBldgs');
+  if (!rail || !rows) return null;
+  const model = _pdfRailModel(nav);
+  rows.innerHTML = _pdfRailRowsHtml(model);
+  const sum = document.getElementById('pdfRailSum');
+  if (sum) sum.textContent = model.summary;
+  const note = document.getElementById('pdfRailNote');
+  if (note) note.textContent = model.rows.length === 1 ? 'This file has one bill.' : '';
+  rail.hidden = false;
+  return model;
+}
+// The project of the matched meters of the file (for the header), or ''. Only a match counts: the project open on
+// the page may be another customer.
+function _pdfFileProjectName() {
+  const bills = window._pdfMultiBills || [];
+  const targets = _pdfSaveKind() === 'multiacct' ? bills.map((b, i) => _mbRowTargets[i]) : [_autoAssignTarget];
+  const hit = targets.find((t) => t && t.matchType !== 'create' && t.proj && t.proj.name);
+  return hit ? hit.proj.name : '';
 }
 function _pdfRenderTopBar(opts) {
   const bar = document.getElementById('pdfTopBar');
   if (!bar) return;
-  const sec = document.getElementById('pdfBillSection');
   const left = document.getElementById('pdfLeftCol');
   const bills = window._pdfMultiBills || [];
   const idx = window._pdfMultiIdx || 0;
@@ -18592,15 +18760,18 @@ function _pdfRenderTopBar(opts) {
   const live = !noBill && !!(bills.length && bills[idx]);
   // Chips belong to the bill on screen. A saved record opened from Saved Bills is not in the file's list.
   const chipsOk = !!chips && (chips.bill === bills[idx] || !bills.includes(chips.bill)) && !noBill;
+  const railBox = document.getElementById('pdfRail');
   if (!live && !chipsOk && kind !== 'batch') {
     // Nothing to show: hide the row and empty every box in it (a cleared page keeps no old text).
     bar.style.display = 'none';
-    if (sec) sec.style.display = 'none';
+    if (railBox) railBox.hidden = true;
     if (left) left.classList.remove('pdf-bar-live');
-    ['pdfTopSel', 'pdfTopBldgs', 'pdfTopChips', 'pdfTopFileChips', 'pdfTopFile', 'pdfTopSave', 'pdfMoreSave', 'pdfTopPop', 'pdfBillPop'].forEach((id) => {
+    ['pdfTopBldgs', 'pdfRailSum', 'pdfRailNote', 'pdfRailCompact', 'pdfBillDest', 'pdfTopChips', 'pdfTopFileChips', 'pdfTopFile', 'pdfMoreSave', 'pdfTopPop', 'pdfBillPop'].forEach((id) => {
       const box = document.getElementById(id);
       if (box) box.innerHTML = '';
     });
+    const wrap = document.getElementById('pdfStatusCard');
+    if (wrap) wrap.style.display = 'none';
     _pdfMoreHasSave = false;
     _pdfPopHtml = {};
     _pdfTopOpen = null;
@@ -18611,23 +18782,15 @@ function _pdfRenderTopBar(opts) {
   // Multi-building file: make its review state first, so every status below counts the destination issues.
   if (live) _mbEnsureReview();
   bar.style.display = '';
-  if (sec) sec.style.display = '';
   // The file name sits in this bar, so the drop zone (a second, larger name pill) is hidden while the bar shows it.
   const fileName = live && kind !== 'batch' ? window._pdfSourceFileName || '' : '';
   if (left) left.classList.toggle('pdf-bar-live', !!fileName);
   const nav = live ? _pdfNavModel(bills) : null;
   const fileBox = document.getElementById('pdfTopFile');
   if (fileBox) {
-    let sum = '';
-    if (fileName && nav && nav.multiAcct) {
-      const st = _pdfFileStatus(nav);
-      sum =
-        '<span class="pdf-file-sum" title="Bills read from this file">' +
-        _escHtml(_pdfCountWord(st.total, 'bill') + (st.review ? ' · ' + st.review + ' to review' : '')) +
-        '</span>';
-    }
+    const proj = fileName ? _pdfFileProjectName() : '';
     fileBox.innerHTML = fileName
-      ? '<span class="pdf-file-name" title="' + _escHtml(fileName) + '">' + _escHtml(fileName) + '</span>' + sum
+      ? '<span class="pdf-file-name" title="' + _escHtml(fileName) + '">' + _escHtml(fileName) + '</span>' + (proj ? '<span class="pdf-file-proj">' + _escHtml(proj) + '</span>' : '')
       : '';
   }
   const clearBtn = document.getElementById('pdfClearFileBtn');
@@ -18667,7 +18830,7 @@ function _pdfRenderTopBar(opts) {
       fileChipHtml,
       dup.differ ? 'amber' : 'green',
       'dup',
-      dup.count + ' saved' + (dup.differ ? ' · ' + dup.differ + ' changed \u2013 review' : ''),
+      dup.count + ' saved' + (dup.differ ? ' · ' + dup.differ + ' changed – review' : ''),
       'Bills in this file that match a saved bill. Open to compare them.',
     );
     popHtml.dup = dup.html;
@@ -18683,17 +18846,35 @@ function _pdfRenderTopBar(opts) {
       '<div class="pdf-pop-title">The reader changed these values. Open a line to see how, or to revert it.</div>' +
       chips.fixed.join('');
   }
-  const save = kind && !noBill ? _pdfSaveControl(kind) : { html: '', menuHtml: '' };
-  _pdfMoreHasSave = !!save.menuHtml;
+  const save = kind && !noBill ? _pdfSaveControl(kind) : { primary: null, menuHtml: '' };
+  // The More list: other ways to save, then (multi-building) Skip this bill, then the bill tools.
+  let moreHtml = save.menuHtml;
+  if (live && kind === 'multiacct') {
+    const st = _mbBillSaveState(idx);
+    if (st === 'new' || st === 'changed' || st === 'held')
+      moreHtml += _pdfMenuRow('Skip this bill', '_mbSkipRow(' + idx + ')', 'Leave this bill out of Save All.');
+  }
+  if (live && kind !== 'batch') {
+    const manualIdx = window._pdfManualAssignIdx;
+    moreHtml +=
+      '<div class="pdf-pop-title">This bill</div>' +
+      _pdfMenuRow('Add a field', 'addExtractedField()', 'Add a value this form does not show.') +
+      (manualIdx != null && bills[manualIdx]
+        ? _pdfMenuRow('Manual Assign', 'openManualAssignModal(' + manualIdx + ')', 'Choose by hand which values belong to this bill.')
+        : '') +
+      _pdfMenuRow('Export JSON', 'exportCurrentBillJSON()', 'Save the values of this bill as a JSON file.');
+  }
+  _pdfMoreHasSave = !!moreHtml;
   const moreSave = document.getElementById('pdfMoreSave');
-  if (moreSave) moreSave.innerHTML = save.menuHtml;
-  document.getElementById('pdfTopSel').innerHTML = nav ? _pdfSelectorsHtml(nav) : '';
-  const bldgBox = document.getElementById('pdfTopBldgs');
-  if (bldgBox) bldgBox.innerHTML = nav ? _pdfBuildingListHtml(nav) : '';
+  if (moreSave) moreSave.innerHTML = moreHtml;
+  // A batch (queue) has no bills of one file to list: the rail is hidden then.
+  const model = nav ? _pdfRenderRail(nav) : null;
+  if (!nav && railBox) railBox.hidden = true;
+  _pdfRenderRailCompact(nav, model);
   const fileChips = document.getElementById('pdfTopFileChips');
   if (fileChips) fileChips.innerHTML = fileChipHtml.join('');
   document.getElementById('pdfTopChips').innerHTML = chipHtml.join('');
-  document.getElementById('pdfTopSave').innerHTML = save.html;
+  _pdfRenderStatusCard(live, kind, idx);
   _pdfSyncMoreBtn();
   _pdfPopHtml = popHtml;
   _pdfApplyPop();
@@ -18717,7 +18898,7 @@ function _pdfApplyPop() {
     if (isList && !isFile) billPop.innerHTML = _pdfPopHtml[_pdfTopOpen];
   }
   more.style.display = _pdfTopOpen === 'more' ? '' : 'none';
-  document.querySelectorAll('#pdfTopBar [data-pop], #pdfBillSection [data-pop]').forEach((el) => {
+  document.querySelectorAll('#pdfTopBar [data-pop], #pdfStatusCard [data-pop]').forEach((el) => {
     el.classList.toggle('open', el.getAttribute('data-pop') === _pdfTopOpen);
   });
   const moreBtn = document.getElementById('pdfMoreBtn');
@@ -18731,20 +18912,6 @@ function _pdfClosePop() {
   _pdfTopOpen = null;
   _pdfApplyPop();
 }
-// Building choice: the first period of the current utility type in that building, else its first period.
-function _pdfPickBuilding(acct) {
-  const bills = window._pdfMultiBills;
-  if (!bills) return;
-  const nav = _pdfNavModel(bills);
-  const inAcct = (p) => (bills[p.i].AccountNumber || '_unknown') === acct;
-  const mine = nav.filteredPeriods.filter(inAcct);
-  const all = nav.periods.filter(inAcct);
-  const firstIdx = mine.length ? mine[0].i : all.length ? all[0].i : 0;
-  window._pdfCommTab = bills[firstIdx]?.Commodity || nav.uniqueComms[0] || 'Electric';
-  window._pdfBuildingTab = acct;
-  _pdfTopOpen = null;
-  selectMultiBill(firstIdx);
-}
 function _pdfGoToField(key) {
   _pdfClosePop();
   const inp = document.querySelector('.ef-input[data-key="' + key + '"]');
@@ -18757,7 +18924,20 @@ function _pdfGoToField(key) {
 function _pdfInitTopBar() {
   if (!document.getElementById('pdfTopBar')) return;
   document.addEventListener('click', (ev) => {
-    if (_pdfTopOpen && !ev.target.closest('#pdfTopBar, #pdfBillSection')) _pdfClosePop();
+    if (_pdfTopOpen && !ev.target.closest('#pdfTopBar, #pdfStatusCard, #pdfBillSection')) _pdfClosePop();
+    if (!ev.target.closest('#pdfRail, #pdfRailCompact')) _pdfRailClose();
+  });
+  // Enter does what the primary button does, unless the key is typed into a field or a button has the focus.
+  document.addEventListener('keydown', (ev) => {
+    if (ev.key !== 'Enter' || ev.defaultPrevented || ev.isComposing) return;
+    if (ev.target.closest && ev.target.closest('input, textarea, select, button, a, [contenteditable], [role="dialog"], .modal')) return;
+    const view = document.getElementById('view-pdf');
+    if (!view || !view.classList.contains('active')) return;
+    // the card's primary button; in a multi-building file the one primary is Save All in the rail
+    const primary = document.getElementById('pdfPrimaryBtn') || document.getElementById('mbSaveAllBtn');
+    if (!primary || primary.disabled || !primary.offsetParent) return;
+    ev.preventDefault();
+    primary.click();
   });
   document.addEventListener('keydown', (ev) => {
     if (ev.key === 'Escape' && _pdfTopOpen) _pdfClosePop();
@@ -18765,35 +18945,6 @@ function _pdfInitTopBar() {
 }
 if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', _pdfInitTopBar);
 else _pdfInitTopBar();
-function selectCommTab(tab) {
-  window._pdfCommTab = tab;
-  const bills = window._pdfMultiBills;
-  if (!bills) return;
-  // FIX (F6/F8, replaces the 2026-07-09 item 219e6828 defect-1 patch): that patch
-  // only reassigned window._pdfMultiIdx inside the "current account lacks this
-  // commodity" branch, so (a) on a same-account building the panel kept showing
-  // the STALE prior commodity's bill until a second click, and (b) whenever it
-  // did fire it always jumped to the first bill of that commodity GLOBALLY,
-  // silently switching buildings even when the current building already had
-  // that commodity. Resolve unconditionally on every click instead, preferring
-  // a bill under the CURRENT building tab; only fall back to the first global
-  // bill of that commodity (and move the building tab) when the current
-  // building genuinely has none. Do not reintroduce the old always-jump path.
-  let resolvedIdx = bills.findIndex(
-    (b) => (b.AccountNumber || '_unknown') === window._pdfBuildingTab && (b.Commodity || 'Other') === tab,
-  );
-  if (resolvedIdx === -1) {
-    resolvedIdx = bills.findIndex((b) => (b.Commodity || 'Other') === tab);
-    if (resolvedIdx !== -1) {
-      window._pdfBuildingTab = bills[resolvedIdx].AccountNumber || '_unknown';
-    }
-  }
-  if (resolvedIdx !== -1) window._pdfMultiIdx = resolvedIdx;
-  renderMultiBillUI(bills);
-  const idx = window._pdfMultiIdx || 0;
-  const billWarnings = (window._pdfBillWarnings || [])[idx]?.warnings || [];
-  renderPDFFields(bills[idx], billWarnings);
-}
 function selectMultiBill(i) {
   const bills = window._pdfMultiBills;
   if (!bills) return;
@@ -19438,6 +19589,20 @@ async function _applyDupUpdate(billIdx, extracted, dup) {
 // on the screen. The data keeps it.
 function _isInternalKey(k) {
   return /^_/.test(k) || /^rate_/i.test(k) || /^BillFormat$/i.test(k) || /(Format|Version|Debug)$/i.test(k);
+}
+// Sentence case for a value label ("Billing Period Start" is "Billing period start"). A word of capitals (RKVA, TDC)
+// or with a capital inside it (kWh, kW) keeps its letters.
+function _efLabel(text) {
+  return String(text == null ? '' : text)
+    .split(' ')
+    .map((word, n) => {
+      if (n === 0 || /^[A-Z0-9()/&.-]{2,}$/.test(word) || /[a-z][A-Z]/.test(word)) return word;
+      return word
+        .split('-')
+        .map((part) => (/^[A-Z][a-z]*$/.test(part) ? part.toLowerCase() : part))
+        .join('-');
+    })
+    .join(' ');
 }
 function renderPDFFields(parsed, warnings) {
   warnings = warnings || [];
@@ -20314,8 +20479,11 @@ function renderPDFFields(parsed, warnings) {
     const inputStyle = isEmpty ? 'border-color:var(--border2);color:var(--text3)' : '';
     const dupKeyStyle = _attn ? 'color:' + _attn : keyStyle;
     const dupInputStyle = _attn ? inputStyle + ';color:' + _attn : inputStyle;
-    const dupIcon = isDupDiff
-      ? `<span class="ef-dup-mark" title="Saved value: ${_titleEscape(dupDiff.existVal || '(empty)')}" style="cursor:help;color:var(--amber);font-size:9px;font-weight:700;margin-left:4px;background:var(--amber-dim);padding:1px 4px;border-radius:3px;letter-spacing:.3px">saved: ${_escHtml((dupDiff.existVal || '(empty)').length > 18 ? (dupDiff.existVal || '').slice(0, 15) + '...' : dupDiff.existVal || '(empty)')}</span>`
+    // A value that differs from the saved bill says so at the field: "Saved bill has X" and Use saved (the one edit path).
+    const _savedHas = dupDiff && dupDiff.existVal != null && dupDiff.existVal !== '' ? String(dupDiff.existVal) : '';
+    const _noSavedBtn = /^(BillingPeriodStart|BillingPeriodEnd|DeliveryDate)$/.test(k);
+    const savedNoteHtml = isDupDiff
+      ? `<div class="ef-note">Saved bill has ${_savedHas ? '<b>' + _escHtml(_savedHas) + '</b>' : 'no value'}${_savedHas && !_noSavedBtn ? ` <button type="button" class="ef-use-saved" onclick="_pdfApplyFieldEdit(${_jsArg(k)},${_jsArg(_savedHas)})">Use saved</button>` : ''}</div>`
       : '';
     // With an icon or a fix button the box shrinks to the value so they sit right next to it.
     const fixBtn =
@@ -20332,9 +20500,9 @@ function renderPDFFields(parsed, warnings) {
         ? 'Differs from the saved bill. Saved: ' + (dupDiff.existVal || '(empty)')
         : 'Click to edit';
     const inputHtml = `<input class="ef-input" value="${_escHtml(displayVal)}" data-key="${_escHtml(k)}" placeholder="${isEmpty ? '—' : ''}" style="${dupInputStyle}"${_inputTitle ? ` title="${_titleEscape(_inputTitle)}"` : ''}${sizeAttr}>`;
-    const keyHtml = `<div class="ef-key" style="${dupKeyStyle}">${_escHtml(LABELS[k] || k)}${dupIcon}</div>`;
+    const keyHtml = `<div class="ef-key" style="${dupKeyStyle}">${_escHtml(_efLabel(LABELS[k] || k))}</div>`;
     const bodyHtml = iconHtml || fixBtn ? `<div class="ef-row-fit">${inputHtml}${iconHtml}${fixBtn}</div>` : inputHtml;
-    return `<div class="ef-item${edgeCls}">${keyHtml}${bodyHtml}${acTooltipHtml}</div>`;
+    return `<div class="ef-item${edgeCls}">${keyHtml}${bodyHtml}${savedNoteHtml}${acTooltipHtml}</div>`;
   }
 
   // ── The values: boxed cells in sections, in the order of FIELD_LAYOUT. A charge row reads quantity | rate | charge |
@@ -20347,11 +20515,11 @@ function renderPDFFields(parsed, warnings) {
   const _row = (html) => {
     if (!html) return;
     if (_pendingSection) {
-      rows.push(`<div class="ef-section">${_pendingSection}</div>`);
+      rows.push(`<div class="ef-section">${_escHtml(_efLabel(_pendingSection))}</div>`);
       // The Running total heading sits over its own column of the charge rows.
       if (/^charges$/i.test(_pendingSection))
         rows.push(
-          `<div class="ef-charge-row ef-run-hdr">${_blank}${_blank}${_blank}<div class="ef-section-run" title="${_RUN_TITLE}">Running total</div></div>`,
+          `<div class="ef-charge-row ef-run-hdr"><div class="ef-colh ef-cname">Charge</div><div class="ef-colh">Quantity</div><div class="ef-colh">Rate</div><div class="ef-colh">Amount</div><div class="ef-colh ef-section-run" title="${_RUN_TITLE}">Running total</div></div>`,
         );
       _pendingSection = '';
     }
@@ -20364,11 +20532,11 @@ function renderPDFFields(parsed, warnings) {
   // A read-only box (a rate, or a quantity another cell already shows).
   const _roBox = (label, value, extraCls) =>
     value
-      ? `<div class="ef-item${extraCls ? ' ' + extraCls : ''}"><div class="ef-key">${_escHtml(label)}</div><input class="ef-input" value="${_escHtml(value)}" readonly tabindex="-1"${(extraCls || '').includes('ef-tou') ? '' : ' style="color:var(--text2)"'}></div>`
+      ? `<div class="ef-item${extraCls ? ' ' + extraCls : ''}"><div class="ef-key">${_escHtml(_efLabel(label))}</div><input class="ef-input" value="${_escHtml(value)}" readonly tabindex="-1"${(extraCls || '').includes('ef-tou') ? '' : ' style="color:var(--text2)"'}></div>`
       : '';
   // One charge part that has its own editable amount (a charge printed on the bill in more than one part).
   const _partCell = (label, key, value, extraCls) =>
-    `<div class="ef-item center${extraCls ? ' ' + extraCls : ''}"><div class="ef-key">${_escHtml(label)}</div><input class="ef-input" value="${_escHtml(value)}" data-key="${_escHtml(key)}"></div>`;
+    `<div class="ef-item center${extraCls ? ' ' + extraCls : ''}"><div class="ef-key">${_escHtml(_efLabel(label))}</div><input class="ef-input" value="${_escHtml(value)}" data-key="${_escHtml(key)}"></div>`;
 
   // Format numbers for display
   const fmtDollar = (v) =>
@@ -20384,9 +20552,15 @@ function renderPDFFields(parsed, warnings) {
     return '$' + r.toFixed(isKwh ? 5 : 3) + '/' + (unit || '');
   };
   // Every charge sits in the third (charge) column; a missing quantity or rate leaves its own cell blank.
+  // A row of the charges table: the charge name, quantity, rate, amount, running total. The name is the label of the
+  // charge cell (the cell labels stay in the page for screen readers, hidden in the table).
+  const _cellLabel = (html) => {
+    const m = /<div class="ef-key"[^>]*>([^<]*)<\/div>/.exec(html || '');
+    return m ? m[1] : '';
+  };
   const _chargeRow = (qty, rate, charge) =>
     qty || rate || charge
-      ? `<div class="ef-charge-row">${(qty || _blank) + (rate || _blank) + (charge || _blank)}<div class="ef-running" title="${_RUN_TITLE}">${fmtDollar(runningTotal)}</div></div>`
+      ? `<div class="ef-charge-row"><div class="ef-cname">${_cellLabel(charge) || _cellLabel(rate)}${/data-key=/.test(qty || '') ? ' <span class="ef-qlbl">\u00b7 ' + _cellLabel(qty) + '</span>' : ''}</div>${(qty || _blank) + (rate || _blank) + (charge || _blank)}<div class="ef-running" title="${_RUN_TITLE}">${fmtDollar(runningTotal)}</div></div>`
       : '';
 
   const totalVal = parseBillNumber(parsed.TotalCurrentCharges);
@@ -20640,16 +20814,14 @@ function renderPDFFields(parsed, warnings) {
       const diffLine = mismatch
         ? `<span>${diff >= 0 ? '+' : '-'}$${_money(Math.abs(diff))}</span>`
         : match
-          ? '<span class="ef-run-note">✓ matches</span>'
+          ? '<span class="ef-run-note">matches the lines</span>'
           : '';
       _row(
-        `<div class="ef-charge-row ef-total-row">${_roBox('Total Rate', _rateTxt.join(' · '), 'ef-span2') || '<div class="ef-span2"></div>'}${totalCell || _blank}<div class="ef-running ${match ? 'match' : mismatch ? 'mismatch' : ''}" title="${_RUN_TITLE}"><span>${fmtDollar(runningTotal)}</span>${diffLine}</div></div>`,
+        `<div class="ef-charge-row ef-total-row"><div class="ef-cname">Total current charges</div>${_roBox('Total Rate', _rateTxt.join(' · '), 'ef-span2') || '<div class="ef-span2"></div>'}${totalCell || _blank}<div class="ef-running ${match ? 'match' : mismatch ? 'mismatch' : ''}" title="${_RUN_TITLE}"><span>${fmtDollar(runningTotal)}</span>${diffLine}</div></div>`,
       );
     }
   });
-  const fieldHtml =
-    rows.join('') +
-    `<div class="ef-tools"><button class="btn btn-ghost btn-sm" onclick="addExtractedField()">+ Add Field</button><button class="btn btn-ghost btn-sm" onclick="exportCurrentBillJSON()">Export JSON</button></div>`;
+  const fieldHtml = rows.join('');
 
   // Compute sum mismatch from CURRENT data (not a stale stored flag). This is the
   // source of truth — the stored `_sum_mismatch` flag gets cleared by auto-correction
@@ -20947,42 +21119,11 @@ function renderPDFFields(parsed, warnings) {
     fixedNames: _chipFixedNames,
     manualIdx: _showManualAssign ? _dupIdx : null,
   };
-  // Header: the title, the Data analysis bar and Manual Assign. The bar counts and links come from the same _issueList
-  // as the status chips in the top row (one list, two displays), so the counts always match the chips.
-  const _issueFieldsOf = (e) => {
-    const out = [];
-    e.keys.forEach((key) => {
-      if (key.startsWith('f:')) out.push(key.slice(2));
-      else if (key === 'total-sum' || key === 'cet') out.push('TotalCurrentCharges');
-      else if (key === 'period') {
-        const per = ['BillingPeriodStart', 'BillingPeriodEnd', 'NumberOfDays'];
-        const flagged = per.filter((f) => _flagMap[f]);
-        out.push(...(flagged.length ? flagged : per.filter((f) => f in parsed)));
-      }
-    });
-    return out;
-  };
-  const _barLinks = [];
-  const _barSeen = new Set();
-  _issueList.forEach((e) =>
-    _issueFieldsOf(e).forEach((f) => {
-      if (_barSeen.has(f)) return;
-      _barSeen.add(f);
-      _barLinks.push(
-        `<a class="${e.level === 'review' ? 'is-red' : ''}" onclick="_pdfGoToField(${_jsArg(f)})">${_escHtml(LABELS[f] || f)}</a>`,
-      );
-    }),
-  );
-  const _barParts = [];
-  if (_chipReview.length) _barParts.push(_chipReview.length + ' missing');
-  if (_chipWarn.length) _barParts.push(_chipWarn.length + (_chipWarn.length === 1 ? ' warning' : ' warnings'));
-  const _barHtml = _barParts.length
-    ? `<div class="ef-bar${_chipReview.length ? ' is-red' : ''}"><span class="ef-bar-title">Data analysis &mdash; ${_barParts.join(' &middot; ')}</span><div class="ef-bar-links">${_barLinks.join('')}</div></div>`
-    : '';
-  const _maHtml = _showManualAssign
-    ? `<div class="ef-bar-ma"><button class="btn btn-ghost btn-sm ef-ma-btn" onclick="openManualAssignModal(${_dupIdx})">&#128196; Manual Assign</button></div>`
-    : '';
-  elHdr.innerHTML = `<div class="ef-hdr-title">Extracted values</div>${_barHtml}${_maHtml}`;
+  // The old title, Data analysis bar and Manual Assign button are gone from the values: the status card says what is wrong
+  // (one sentence, the chips open the lists, each flagged value has its outline and note), and Manual Assign, Add a field
+  // and Export JSON are in the More list (_pdfRenderTopBar, _pdfMoreToolsHtml).
+  window._pdfManualAssignIdx = _showManualAssign ? _dupIdx : null;
+  elHdr.innerHTML = '';
   el.innerHTML = `<div class="ef-grid">${fieldHtml}</div>`;
   _pdfRenderTopBar();
 
@@ -21017,6 +21158,12 @@ function _pdfApplyFieldEdit(key, rawValue) {
   }
   const _prevVal = b[key];
   b[key] = val;
+  // A value changed after Save: this bill is not saved with it yet, so Save shows again (a multi-building file keeps its
+  // own per-bill state).
+  if (b._mbSaved && _pdfSaveKind() !== 'multiacct' && _prevVal !== val) {
+    delete b._mbSaved;
+    delete b._mbSavedDest;
+  }
   // A seasonal energy line (kWh, rate or charge): the On / Off totals are written again from the lines.
   const _isTouKey = TOU_FIELD_NAMES.includes(key);
   if (_isTouKey) touApplyToBill(b, [...touLinesOfBill(b, 'on'), ...touLinesOfBill(b, 'off')]);
@@ -22576,8 +22723,14 @@ function savePDFData() {
       if (document.getElementById('savedBillsModal').classList.contains('open')) renderSavedBills();
     } else if (ok) {
       window._pdfBillsSaved = true;
-      showToast(typeof ok === 'string' ? 'Saved to ' + ok + ' ✓' : proj ? 'Saved to ' + proj.name + ' ✓' : 'Saved to general database ✓');
+      const savedTo = typeof ok === 'string' ? ok : proj ? proj.name : 'the general database';
+      showToast('Saved to ' + savedTo + ' ✓');
       if (document.getElementById('savedBillsModal').classList.contains('open')) renderSavedBills();
+      // The page says Saved at once (the card and the rail read the one state, _mbBillSaveState): the same stamp the
+      // Save all paths put on a bill they saved.
+      extracted._mbSaved = true;
+      extracted._mbSavedDest = savedTo;
+      _pdfRenderTopBar();
     }
   }).catch((err) => {
     console.error('Save failed', err);

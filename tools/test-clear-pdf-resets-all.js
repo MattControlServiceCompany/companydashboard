@@ -77,14 +77,17 @@ function bill(start, end, held) {
           fieldsGrid: txt('extractedFieldsGrid').length,
           fieldsHdr: txt('extractedFieldsHdr').length,
           topBarVisible: vis('pdfTopBar'),
-          topBarText: txt('pdfTopSel') + txt('pdfTopChips') + txt('pdfTopSave'),
-          topSaveText: txt('pdfTopSave'),
+          topBarText: txt('pdfTopFile') + txt('pdfTopBldgs') + txt('pdfRailSum') + txt('pdfRailCompact') + txt('pdfTopChips') + txt('pdfTopFileChips'),
+          railVisible: vis('pdfRail'),
+          cardVisible: vis('pdfStatusCard'),
+          cardText: txt('pdfBillDest'),
+          topSaveText: txt('pdfBillDest'),
           moreSaveText: txt('pdfMoreSave'),
           mbPanelVisible: vis('pdfMultiBldgPanel'),
           mbPanelText: txt('pdfMultiBldgPanel'),
           heldLine: txt('pdfMoreSave').includes('held out of Save all'),
           saveAnyway: document.body.innerText.includes('Save Anyway') || !!document.getElementById('pdfSaveAnywayBtn'),
-          saveBtn: !!document.querySelector('#pdfTopBar [data-fb="energy.pdf.save-btn"]'),
+          saveBtn: !!document.querySelector('#pdfStatusCard [data-fb="energy.pdf.save-btn"]'),
           ocrText: txt('pdfDockOcr'),
           dockVisible: vis('pdfDockCol'),
           dropZoneCollapsed: document.getElementById('dropZone').classList.contains('collapsed'),
@@ -105,7 +108,8 @@ function bill(start, end, held) {
     await page.waitForTimeout(500);
     const before = await state();
     if (before.fieldsGrid === 0) problems.push('setup: no extracted values rendered');
-    if (!before.topSaveText) problems.push('setup: no Save control rendered in the top row');
+    if (!before.topSaveText) problems.push('setup: no Save control rendered in the status card');
+    if (!before.railVisible) problems.push('setup: the rail of bills is not shown');
     if (!before.heldLine) problems.push('setup: no held-bill line rendered');
     if (before.saveAnyway) problems.push('held bill still shows Save Anyway');
     if (!before.saveBtn) problems.push('plain Save button missing');
@@ -116,7 +120,8 @@ function bill(start, end, held) {
     const bad = [];
     if (after.fieldsGrid) bad.push('values');
     if (after.fieldsHdr) bad.push('warnings/held banner');
-    if (after.topBarVisible || after.topBarText) bad.push('top row (selectors, chips, Save)');
+    if (after.topBarVisible || after.topBarText) bad.push('file row (name, rail rows, chips)');
+    if (after.railVisible || after.cardVisible || after.cardText) bad.push('rail and status card (sentence, Save)');
     if (after.moreSaveText) bad.push('other ways to save (Overwrite all / Merge all / Attach)');
     if (after.mbPanelVisible || after.mbPanelText) bad.push('multi-account panel');
     if (after.heldLine) bad.push('held-bill line');

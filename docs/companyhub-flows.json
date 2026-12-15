@@ -153,7 +153,7 @@
             "Assign extracted data to project > building > meter (the Saves to line, Change)",
             "Multi-building file: a box above each bill's values shows its issues (no matching meter or building, values to check) with Create meter / Create building + meter; a bar at the bottom shows the counts, one link per issue and Save All (no separate review window)"
           ],
-          "functions": ["handlePDFUpload(e)", "processPDFUpload()", "extractPDFPages(file)", "tessOCRPage(imgData)", "detectBillsSections(text)", "openDupCompareModal()", "openManualAssignModal()", "confirmManualAssign()", "renderPDFFields(parsed, warnings)", "_pdfRenderTopBar()", "_pdfNavModel(bills)", "_pdfSaveControl(kind)", "_pdfApplyFieldEdit(key, value)", "_mbRenderReview(live)", "_mbBillBoxHtml(i)", "_mbReviewBarHtml()", "_pdfBillIssueItems(bill, bw)", "_mbLinkSameMeter(i)", "_billIdentityHitsMeter(extracted, m)"],
+          "functions": ["handlePDFUpload(e)", "processPDFUpload()", "extractPDFPages(file)", "tessOCRPage(imgData)", "detectBillsSections(text)", "openDupCompareModal()", "openManualAssignModal()", "confirmManualAssign()", "renderPDFFields(parsed, warnings)", "_pdfRenderTopBar()", "_pdfNavModel(bills)", "_pdfSaveControl(kind)", "_pdfApplyFieldEdit(key, value)", "_mbRenderReview(live)", "_pdfStatusCardHtml(i)", "_mbReviewBarHtml()", "_pdfBillIssueItems(bill, bw)", "_mbLinkSameMeter(i)", "_billIdentityHitsMeter(extracted, m)"],
           "modalIds": ["#dupCompareModal", "#manualAssignModal", "#assignBillModal"],
           "utilityRules": [
             {
