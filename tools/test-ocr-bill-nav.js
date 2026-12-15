@@ -8,10 +8,17 @@ sb.window._pdfMultiBills = [{ AccountNumber: 'TST-0003' }, { AccountNumber: 'TST
 sb.vm = require('vm');
 require('vm').runInContext('_mbRowOrder = {0:3,1:1,2:2}', sb);
 ok(sb.get('_mbBillIdxAtNo')(1) === 1 && sb.get('_mbBillIdxAtNo')(3) === 0 && sb.get('_mbBillIdxAtNo')(9) === -1, 'bill number to index');
-const step = sb.get('_mbStepButtons');
-const first = step(1, 3), last = step(0, 3), mid = step(2, 3);
-ok(/disabled title="Previous bill"/.test(first) && !/disabled title="Next bill"/.test(first), 'first bill: Previous off, Next on');
-ok(/disabled title="Next bill"/.test(last) && !/disabled title="Previous bill"/.test(last), 'last bill: Next off, Previous on');
+// The compact bill row (Previous / Next, drawn by _pdfRenderRailCompact from the rail model): the first bill has no Previous, the last has no Next.
+const compact = (selNo) => {
+  const box = { innerHTML: '' };
+  sb.document.getElementById = (id) => (id === 'pdfRailCompact' ? box : null);
+  const rows = [1, 2, 3].map((no) => ({ i: no - 1, no, group: 'B', label: 'Electric', cls: 'new', word: 'Ready', sel: no === selNo }));
+  sb.get('_pdfRenderRailCompact')({}, { rows });
+  return box.innerHTML;
+};
+const first = compact(1), last = compact(3), mid = compact(2);
+ok(/<button[^>]*disabled>Previous</.test(first) && !/<button[^>]*disabled>Next</.test(first), 'first bill: Previous off, Next on');
+ok(/<button[^>]*disabled>Next</.test(last) && !/<button[^>]*disabled>Previous</.test(last), 'last bill: Next off, Previous on');
 ok(!/disabled/.test(mid), 'middle bill: both on');
 // stepping goes to the neighbour by bill number
 let went = null;
