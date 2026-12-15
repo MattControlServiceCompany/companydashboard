@@ -2530,6 +2530,8 @@ async function siteResetAllMeterTableSettings() {
    site-ui.js delegates to this array and should NOT maintain its own copy.
 */
 var RELEASE_NOTES = [
+  { v: 'v2026.12.15.461', date: '2026-12-15', title: 'Restore waits until the data on this device is loaded',
+    items: [ { type: 'fixed', text: 'Restore from backup: a restore started right after the page opened, before the data on this device had loaded, could save the restored data in the wrong place on the device. A restore now waits until the data has loaded.' } ] },
   { v: 'v2026.12.15.460', date: '2026-12-15', title: 'New PDF / OCR page layout, Integrity Check',
     items: [ { type: 'improved', text: 'PDF / OCR: a list of the bills in the file on the left, one status card with one sentence and one main button, the values as plain labeled fields, and the charges as one table with a running total. The page scrolls as one page; there is no inner scroll box. Press Enter to do the main action (not while typing in a field). Add a field, Manual Assign, Export and Clear are in the More menu.' },
              { type: 'fixed', text: 'PDF / OCR: after Save the page says Saved at once; a value changed after Save shows Save again. A bill the reader could not place says Manual review. "Save all N periods" only shows when the bills are of one meter at one address.' },
