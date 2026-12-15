@@ -81,6 +81,13 @@ async function openPdfView(S) {
 }
 async function upload(S, files, kind) {
   await S.page.setInputFiles('#pdfInput', files);
+  // One popup for each file extracted before, one after the other.
+  for (let popups = 0; popups < (Array.isArray(files) ? files.length : 1); popups++) {
+    const shown = await S.page.waitForSelector('#pdfRepeatModal', { timeout: 2500 }).catch(() => null);
+    if (!shown) break;
+    await S.page.locator('#pdfRepeatModal [data-repeat-act="again"]').click();
+    await S.page.waitForSelector('#pdfRepeatModal', { state: 'detached', timeout: 5000 }).catch(() => null);
+  }
   await S.page.waitForFunction(
     (k) => (k === 'batch' ? window._pdfQueue && window._pdfQueue.status === 'done' : !window._pdfQueue && window._pdfMultiBills && window._pdfMultiBills.length && window._pdfSrcKey),
     kind, { timeout: 90000 },
