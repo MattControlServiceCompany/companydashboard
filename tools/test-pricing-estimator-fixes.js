@@ -99,7 +99,7 @@ check(
   /Estimated savings \$1,100 per year; estimated payback about 7 years\./.test(run(ctx, '_pricingSavingsLineHTML(1, ' + optionArg + ')')),
   run(ctx, '_pricingSavingsLineHTML(1, ' + optionArg + ')'),
 );
-check('Compliance estimate = no energy savings claimed', /No energy savings claimed/.test(run(ctx, "_pricingSavingsLineHTML(1, { est: null, tier: 'compliance' })")));
+check('Compliance with no estimate = the plain no-estimate line (Compliance has savings since 2026-12-15)', /No savings estimate yet/.test(run(ctx, "_pricingSavingsLineHTML(1, { est: null, tier: 'compliance' })")));
 ctx.getProjMatrixSavingsTotal = () => 12345;
 // 2026-11-30: the footer shows the option estimate only; the hand-entered matrix total is never a second figure here (Compliance printed it after "No energy savings claimed")
 check('matrix total is not printed in the footer line, the estimate stays', /Estimated savings \$1,100 per year/.test(run(ctx, '_pricingSavingsLineHTML(1, ' + optionArg + ')')) && !/12,345|Energy Savings matrix/.test(run(ctx, '_pricingSavingsLineHTML(1, ' + optionArg + ')')), run(ctx, '_pricingSavingsLineHTML(1, ' + optionArg + ')'));

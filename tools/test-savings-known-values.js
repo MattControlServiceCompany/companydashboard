@@ -123,7 +123,7 @@ const loadOwners = fs.existsSync(path.join(__dirname, 'savings-sandbox.js')) ? r
   ok('option total: 12,446 kWh + 2,186 therms = $2,993.23 a year, payback 2.67 years');
   const foot = sb._pricingSavingsLineHTML('p', { est: e, tier: 'recommended' });
   assert.ok(foot.indexOf('Estimated savings $3,000 per year; estimated payback about 3 years.') > -1, 'footer line: ' + foot);
-  assert.ok(sb._pricingSavingsLineHTML('p', { est: null, tier: 'compliance' }).indexOf('No energy savings claimed') > -1, 'Compliance footer line');
+  assert.ok(sb._pricingSavingsLineHTML('p', { est: null, tier: 'compliance' }).indexOf('No savings estimate yet.') > -1, 'Compliance footer line (Compliance has savings since 2026-12-15)');
   ok('Cost Estimate footer line: the option sentence with payback');
   assert.strictEqual(sb._pricingOptionTopLineText(e, 'recommended'), 'Estimated savings $3,000 per year · payback about 3 years');
   ok('Cost Estimate top line text');
