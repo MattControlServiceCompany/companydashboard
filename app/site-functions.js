@@ -2508,6 +2508,8 @@ async function siteResetAllMeterTableSettings() {
    site-ui.js delegates to this array and should NOT maintain its own copy.
 */
 var RELEASE_NOTES = [
+  { v: 'v2026.12.14.454', date: '2026-12-14', title: 'Service Proposal: one optional room CO2 scope with its programming',
+    items: [ { type: 'changed', text: 'Service Proposal and Cost Estimate: the optional room CO2 sensors are the same scope in Recommended and Compliance, the sensors with their demand control ventilation programming, so both show the same price, savings and payback. The Cost Summary has one optional room CO2 row. The Compliance row shows $0 savings and no payback in place of Devices only.' } ] },
   { v: 'v2026.12.14.453', date: '2026-12-14', title: 'Service Proposal: monthly savings follow the HVAC months',
     items: [ { type: 'fixed', text: 'Service Proposal: the setpoint and schedule saving of the Monthly Savings tables is spread over the months in which the building has heating or cooling use, so no month with no heating shows a negative heating saving. The yearly totals did not change. The Order of Work total row has no Libraries count.' } ] },
   { v: 'v2026.12.14.452', date: '2026-12-14', title: 'Service Proposal: all 14 kinds of opportunity, clearer tables',

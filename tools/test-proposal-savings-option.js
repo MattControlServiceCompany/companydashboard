@@ -115,8 +115,9 @@ const ok = (c, m) => {
     ok(out.box && out.box.defaultOn === false && out.box.indent === true && out.box.after === 'costEstimateItemized', 'box costEstimateSavings: default off (Matt 2026-12-10), indented, after Itemized: ' + JSON.stringify(out.box));
     ok(out.off === out.missing, 'a missing box key renders the same as false (the box is opt-in, Matt 2026-12-10)');
     ok(/Savings \(\$\/yr\)/.test(out.on) && /\$4,400/.test(out.on), 'ON: the savings column and the option savings figure of the Cost Summary (Matt 2026-12-14: figures in tables, no sentences)');
-    ok(/Optional CO2 sensors[^$]*\$[\d,]+\s*\$1,500/.test(out.on), 'ON: the optional room CO2 row of the Cost Summary has its savings');
-    ok(/Compliance\s*Missing Guideline 36 devices\s*\$[\d,]+\s*Devices only\s*Devices only/.test(out.on), 'ON: the Compliance row has no savings (Devices only, Manager 2026-12-14)');
+    ok(/Optional room CO2 sensors[^$]*\$[\d,]+\s*\$1,500/.test(out.on), 'ON: the optional room CO2 row of the Cost Summary has its savings');
+    ok(/Compliance\s*Missing Guideline 36 devices\s*\$[\d,]+\s*\$0\s*None/.test(out.on), 'ON: the Compliance row says $0 and no payback (Matt 2026-12-14)');
+    ok(!/Devices only/i.test(out.on), 'ON: no cell says Devices only (Matt 2026-12-14)');
     ok(!/savings|payback|per year|range/i.test(out.off), 'OFF: no savings, payback, per year or range text in the proposal: ' + (out.off.match(/.{0,60}(savings|payback|per year|range).{0,60}/i) || [''])[0]);
     ok(!/Cost Estimate/.test(out.on) && /Savings \(\$\/yr\)/.test(out.on), 'ON: no Cost Estimate page (Matt 2026-12-14); the savings columns are printed');
     ok(!/The options below are three ways/.test(out.off), 'OFF: no Cost Estimate page (the Cost Summary of page 1 is the one cost table)');

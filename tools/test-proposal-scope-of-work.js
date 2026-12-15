@@ -134,7 +134,7 @@ const ok = (c, m) => {
       host.innerHTML = html;
       const pagesEls = [...host.querySelectorAll('.rpt-page')];
       const allText = host.textContent.replace(/\s+/g, ' ');
-      const optLineCount = (allText.replace(/\s+/g, ' ').match(/Optional CO2 sensors \((Recommended|Compliance)\) ?\d+ room CO2 sensors?(?: with programming|, devices only) ?\$[\d,]+/g) || []).length;
+      const optLineCount = (allText.replace(/\s+/g, ' ').match(/Optional room CO2 sensors(?: \(Recommended or Compliance\))? ?\d+ room CO2 sensors? with programming ?\$[\d,]+/g) || []).length;
       const res = {
         nRows: rowsRec.length,
         idsOnce: ids.length === new Set(ids).size,
@@ -171,8 +171,8 @@ const ok = (c, m) => {
     // The synthetic Compliance sensors have no price: an unpriced optional scope is left out, never printed with a null price.
     ok(out.optRows.compliance.qty > 0 && (out.optRows.compliance.price === null ? out.optSum.compliance === null : out.optSum.compliance && out.optSum.compliance.qty === out.optRows.compliance.qty && out.optSum.compliance.price === out.optRows.compliance.price), '6. the same for Compliance (' + out.optRows.compliance.qty + ' sensors, price ' + out.optRows.compliance.price + '; an unpriced scope is left out)');
     ok(out.fullOpt === null, '6. Full Scope has no optional scope');
-    const expLines = (out.optRows.recommended.price !== null ? 1 : 0) + (out.optRows.compliance.price !== null ? 1 : 0);
-    ok(out.optLineCount === expLines && expLines >= 1, '6. the optional room CO2 row is on the Cost Summary for each priced option that has it (Matt 2026-12-14: one row, a number in a cell; '  + out.optLineCount + ' of ' + expLines + ')');
+    const expLines = out.optRows.recommended.price !== null || out.optRows.compliance.price !== null ? 1 : 0;
+    ok(out.optLineCount === expLines && expLines >= 1, '6. one optional room CO2 row on the Cost Summary, the same scope in Recommended and Compliance (Matt 2026-12-14; '  + out.optLineCount + ' of ' + expLines + ')');
     ok(out.baseSame, '6. the base totals do not change: the tier totals are the totals of the base rows only ' + JSON.stringify(out.baseGrand));
     ok(out.notRecText, '6. the Work by Opportunity Type table has the optional room CO2 sensors row (Matt 2026-12-14: no sentence about the other rooms)');
     ok(out.optRows.recommended.qty === 3, '6. only the 3 dense rooms are optional (Matt 2026-11-19): ' + out.optRows.recommended.qty);

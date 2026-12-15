@@ -22565,22 +22565,26 @@ function _rptA36CostSummaryHTML(d, HEAD) {
       t.none ? 'Payback over ' + limit + ' years' : _rptA36TierPlain(t.key, !!cost.roomCo2, cost.complianceSafety),
       t.none ? 'None now' : _fmtUSD(t.total),
     ];
-    // Compliance has devices and no sequence, so no energy saving is estimated: the cells say so (Manager 2026-12-14), never a dash.
-    var noSaving = t.key === 'compliance' ? 'Devices only' : _RPT_A36_DASH;
-    if (showSavings) cells.push(sav ? sav.usd : noSaving, sav ? sav.years : noSaving);
+    // Compliance adds devices and safety programming and changes no energy sequence: its saving is $0 and it has no payback (Matt 2026-12-14).
+    var noSaving = t.key === 'compliance' ? '$0' : _RPT_A36_DASH;
+    var noPayback = t.key === 'compliance' ? 'None' : _RPT_A36_DASH;
+    if (showSavings) cells.push(sav ? sav.usd : noSaving, sav ? sav.years : noPayback);
     rows.push(_rptA36Row(cells, { right: right, boldFirst: true }));
   });
-  // The optional room CO2 sensors: their own rows, after the options (the price is not in the option price).
-  ['recommended', 'compliance'].forEach(function (k) {
-    var o = cost.optionalCo2[k];
-    if (!o) return;
-    var co2 = showSavings && o.seqQty > 0 && o.estimate && o.estimate.display ? _rptA36OptionSavingsCells(o.estimate) : null;
-    // The same sensors, two scopes (Manager 2026-12-14): Recommended installs them with their programming; Compliance installs the devices only (no sequence, no saving).
-    var cells = ['Optional CO2 sensors (' + _RPT_A36_TIER_LABELS[k] + ')', rptCount(o.qty) + (o.qty === 1 ? ' room CO2 sensor' : ' room CO2 sensors') + (o.seqQty > 0 ? ' with programming' : ', devices only'), _fmtUSD(o.price)];
-    var noCo2Saving = o.seqQty > 0 ? _RPT_A36_DASH : 'Devices only';
-    if (showSavings) cells.push(co2 ? co2.usd : noCo2Saving, co2 ? co2.years : noCo2Saving);
-    rows.push(_rptA36Row(cells, { right: right, boldFirst: true }));
-  });
+  // The optional room CO2 sensors: one row after the options (the price is not in the option price). Recommended and Compliance hold the same
+  // scope (_pricingTierRowsSplit: the sensors with their demand control ventilation programming), so one row serves both.
+  var co2Opt = cost.optionalCo2.recommended || cost.optionalCo2.compliance;
+  if (co2Opt) {
+    var co2 = showSavings && co2Opt.estimate && co2Opt.estimate.display ? _rptA36OptionSavingsCells(co2Opt.estimate) : null;
+    var both = cost.optionalCo2.recommended && cost.optionalCo2.compliance;
+    var co2Cells = [
+      'Optional room CO2 sensors' + (both ? ' (Recommended or Compliance)' : ''),
+      rptCount(co2Opt.qty) + (co2Opt.qty === 1 ? ' room CO2 sensor' : ' room CO2 sensors') + ' with programming',
+      _fmtUSD(co2Opt.price),
+    ];
+    if (showSavings) co2Cells.push(co2 ? co2.usd : _RPT_A36_DASH, co2 ? co2.years : _RPT_A36_DASH);
+    rows.push(_rptA36Row(co2Cells, { right: right, boldFirst: true }));
+  }
   var heads = ['Option', 'Includes', 'Price ($)'].concat(showSavings ? ['Savings ($/yr)', 'Payback (years)'] : []);
   return (
     '<div style="' + HEAD + '">Cost Summary</div>' +

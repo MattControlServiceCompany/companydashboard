@@ -3686,7 +3686,10 @@ function _pricingTierRowsSplit(projId, tier) {
   // Recommended and Compliance: the optional room CO2 section holds only the dense rooms (Matt 2026-11-19). The room CO2 sensors of all other
   // rooms are in neither section (remainder = their sensor rows, kept only to say how many rooms the proposal does not recommend).
   var split = _pricingSplitOptionalZoneCo2(all);
-  var dense = _pricingDenseOptionalRows(split.optional);
+  // One optional room CO2 scope for both options (Matt 2026-12-14: a CO2 sensor with no programming saves nothing): the sensors with their
+  // demand control ventilation programming, so Compliance prints the same price, savings and payback as Recommended.
+  var co2Rows = tier === 'compliance' ? _pricingSplitOptionalZoneCo2(_pricingRecommendedRowsAll(projId)).optional : split.optional;
+  var dense = _pricingDenseOptionalRows(co2Rows);
   return { base: split.base, optional: dense.optional, remainder: dense.remainder };
 }
 // The label of a row cut down to qty zones: "2 of 19 Dual-Duct Terminals" / "5 of 18 Occupancy-Based Ventilation (Zone Terminals)s".
