@@ -24471,6 +24471,8 @@ var _RPT_A36_POINT_CATEGORY_LABEL = {
   oaFlow: 'Outdoor Air Flow Stations',
   sfSpeedCmd: 'Supply Fan Variable Speed Drives',
   hwPumpSpeed: 'Hot Water Pump Variable Speed Drives',
+  raEnthalpy: 'Return Air Enthalpy Sensors',
+  dhwTemp: 'Domestic Hot Water Temperature Sensors',
 };
 
 /**

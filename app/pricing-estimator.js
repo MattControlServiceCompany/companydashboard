@@ -143,6 +143,8 @@ const POINT_KEY_INSTALL_CLASS = {
   hwdp: 'diffPressureSwitch',
   chwdp: 'diffPressureSwitch',
   oaWetBulb: 'ductTempRhSensor',
+  raEnthalpy: 'ductTempRhSensor', // the return duct temperature and humidity sensor: the same device class as the outdoor air one
+  dhwTemp: 'immersionWellTempSensor', // the domestic hot water pipe sensor: the same device class as the hot water supply sensor
   zoneTemp: 'spaceZoneSensor',
   co2_zone: 'spaceZoneSensor',
   // co2_zone_standalone (2026-07-28): standalone CO2-only zone sensor — same wall-mount install
@@ -1983,6 +1985,25 @@ const PRICE_POINT_MAP = {
     flags: ['engReview'],
     note: 'OA humidity+temp combo — 1 per building',
     whyNeeded: 'Measures outdoor temperature and humidity for the most accurate economizer control.',
+    g36Section: '',
+  },
+  // raEnthalpy: the return air enthalpy sensor (differential enthalpy economizer, G36 5.1.17) is a duct temperature and humidity sensor in the return duct. The device is the catalog duct humidity and
+  // temperature sensor (N1-10K-2-H200-D-BB-A): the same catalog family and the same list price as the outdoor sensor of oaWetBulb, one for each unit that misses it.
+  raEnthalpy: {
+    defaultSku: 'N1-10K-2-H200-D-BB-A',
+    qtyRule: 'perUnit',
+    flags: ['engReview'],
+    note: 'Return duct humidity+temp sensor for the enthalpy calculation',
+    whyNeeded: 'Measures the return air temperature and humidity so the economizer can compare return and outdoor air enthalpy.',
+    g36Section: '§5.1.17',
+  },
+  // dhwTemp: the domestic hot water temperature sensor is an immersion pipe sensor: the same device as hwst (immersion sensor with the 304SS thermowell), one for each unit that misses it.
+  dhwTemp: {
+    defaultSku: 'N1-10K-2-I-2-BB-M304-A',
+    qtyRule: 'perUnit',
+    flags: ['engReview'],
+    note: 'Immersion w/ 304SS thermowell',
+    whyNeeded: 'Measures the domestic hot water temperature so the control system can confirm the hot water is at the setpoint.',
     g36Section: '',
   },
   /* ── Zone sensors ── */
@@ -3847,6 +3868,8 @@ function _pricingPointLabel(pointKey) {
     cwst: 'Condenser Water Supply Temp',
     cwrt: 'Condenser Water Return Temp',
     oaWetBulb: 'Outdoor Air Wet Bulb',
+    raEnthalpy: 'Return Air Enthalpy',
+    dhwTemp: 'Domestic Hot Water Temp',
     zoneTemp: 'Zone Temp',
     oaDampCmd: 'Outdoor Air Damper Actuator',
     raDampCmd: 'Return Air Damper Actuator',
