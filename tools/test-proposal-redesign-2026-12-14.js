@@ -178,6 +178,27 @@ const ok = (c, m) => {
     const libTotal = out.on.tables.filter((t) => /^Work by Library/.test(t.head)).pop();
     ok(libTotal && libTotal.body[libTotal.body.length - 1].slice(1).every((c) => c === '\u2014'), '4d. a Total cell with nothing counted prints a dash, never 0: ' + (libTotal && libTotal.body[libTotal.body.length - 1].join('|')));
     ok(out.on.tables.some((t) => t.head === 'Savings by Measure') && !out.on.tables.some((t) => /each alone/.test(t.head)), '4e. the measure table is titled "Savings by Measure" (Matt 2026-12-14 review 5)');
+    const measTab = out.on.tables.filter((t) => t.head === 'Savings by Measure')[0];
+    const mcol = (name) => (measTab ? measTab.heads.findIndex((h) => new RegExp(name, 'i').test(h)) : -1);
+    const moneyOf = (c) => (/^-?\$[\d,]+$/.test(c) ? Number(c.replace(/[$,]/g, '')) : null);
+    const measPairs = measTab ? measTab.body.map((r) => [moneyOf(r[mcol('Recommended')] || ''), moneyOf(r[mcol('Full Scope')] || '')]).filter((x) => x[0] !== null && x[1] !== null) : [];
+    ok(measPairs.length > 0 && measPairs.every((x) => x[1] >= x[0]), '4f. in Savings by Measure no measure shows less in Full Scope than in Recommended (Manager 2026-12-14): ' + JSON.stringify(measPairs) + ' ' + (measTab ? measTab.heads.join('|') : 'no table'));
+    // 4g. a measure whose Full Scope value alone is below its overlapped Recommended share: with a plain share of each total it would drop; it must not (synthetic measures).
+    const shareRows = await page.evaluate(() => {
+      const T = (measures, total) => ({ measures: measures.map((m) => ({ label: m[0], total: m[1] })), annual: { total } });
+      const token = _rptSavMeasureToken([
+        { key: 'recommended', name: 'Recommended', T: T([['Economizer', 1000], ['Zone setpoints', 100]], 1000) },
+        { key: 'full-scope', name: 'Full Scope', T: T([['Economizer', 1200], ['Zone setpoints', 900]], 1500) },
+      ]);
+      const host = document.createElement('div');
+      host.innerHTML = _rptA36WorkPartHTML(token, token.rowsHtml, '', true);
+      return [...host.querySelectorAll('tbody tr')].map((tr) => [...tr.children].map((c) => c.textContent.trim()));
+    });
+    const sMoney = (c) => Number(String(c).replace(/[$,]/g, ''));
+    const sMeasures = shareRows.filter((r) => r[0] !== 'Total');
+    const sTotal = shareRows.filter((r) => r[0] === 'Total')[0];
+    ok(sMeasures.length === 2 && sMeasures.every((r) => sMoney(r[2]) >= sMoney(r[1])), '4g. no measure is below its Recommended value in Full Scope, even when its Full Scope value alone gets a smaller share of the larger total: ' + JSON.stringify(shareRows));
+    ok(sTotal && sMeasures.reduce((a, r) => a + sMoney(r[1]), 0) === sMoney(sTotal[1]) && sMeasures.reduce((a, r) => a + sMoney(r[2]), 0) === sMoney(sTotal[2]), '4g. the measure rows still add up to the Total of each column: ' + JSON.stringify(sTotal));
     ok(!/\$\/yr|Payback|Savings/i.test(out.off.text), '5. savings box off: no savings, payback or "$/yr" text');
     const num = (s) => Number(String(s).replace(/[$,]/g, '')) || 0;
     ok(out.monthly.length === 2, '6. one monthly table for each option with savings: ' + out.monthly.length);

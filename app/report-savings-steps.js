@@ -111,6 +111,25 @@ function _rptSavMeasureToken(options) {
   var columns = withT.map(function (o, i) {
     return _rptSavShares(labels.map(function (name) { return byOption[i][name] === undefined ? null : byOption[i][name]; }), o.T.annual.total);
   });
+  // Full Scope = the Recommended work + the rest of Full Scope (the Long-Term Vision phases, Manager 2026-12-14): a measure keeps its Recommended share, and the rest of the
+  // Full Scope saving (Full Scope total - Recommended total) is shared by what Full Scope adds to each measure (the Full Scope value alone - the Recommended value alone).
+  // So no measure saves less in Full Scope than in Recommended. Display only: the totals are the owner's.
+  var recI = withT.map(function (o) { return o.key; }).indexOf('recommended');
+  var fullI = withT.map(function (o) { return o.key; }).indexOf('full-scope');
+  if (recI >= 0 && fullI >= 0) {
+    var rest = Math.round(withT[fullI].T.annual.total) - Math.round(withT[recI].T.annual.total);
+    var added = labels.map(function (name) {
+      var full = byOption[fullI][name];
+      return full === undefined ? null : Math.max(0, full - (byOption[recI][name] || 0));
+    });
+    if (rest >= 0 && _rptSavSum(added.map(function (v) { return v || 0; })) > 0) {
+      var restShares = _rptSavShares(added, rest);
+      columns[fullI] = labels.map(function (name, r) {
+        // a Recommended measure is part of Full Scope: it keeps its Recommended share even when the Full Scope estimate does not list it, so the column adds up
+        return byOption[fullI][name] === undefined && columns[recI][r] === null ? null : (columns[recI][r] || 0) + (restShares[r] || 0);
+      });
+    }
+  }
   var rows = labels.map(function (name, r) {
     return _rptA36Row([name].concat(withT.map(function (o, i) { return columns[i][r] === null ? _RPT_A36_DASH : _fmtUSD(columns[i][r]); })), { right: withT.map(function (o, i) { return i + 1; }) });
   });

@@ -75,12 +75,16 @@ for (const [label, re] of [
       const ext = mk('x1', 'Exterior Lighting', { Schedule: 'On', 'Load 1 CMD': '1' });
       const zone = mk('x2', '[LZ.28] Reading Room 114', { Schedule: 'On', 'Occupied Control Mode': 'Auto', 'Exterior Photocell': '1', 'Load 1 CMD': '1' });
       const extOwn = mk('x3', 'Exterior Lighting', { Schedule: 'On', 'Load 1 CMD': '1', 'Exterior Photocell': '1' });
+      const zonePlain = mk('x4', '[LZ.29] Reading Room 115', { Schedule: 'On', 'Occupied Control Mode': 'Auto', Photocell: '1', 'Load 1 CMD': '1' });
+      const plainZone = a36LightingFacts([ext, zonePlain]);
       const withZone = a36LightingFacts([ext, zone]);
       const alone = a36LightingFacts([ext]);
       const own = a36LightingFacts([extOwn, zone]);
-      return { withZone: withZone.opps.map((o) => o.key), alone: alone.opps.map((o) => o.key), own: own.opps.map((o) => o.key), withZoneNames: withZone.opps.filter((o) => o.key === 'lightingPhotocell').map((o) => o.names.join(',')) };
+      return { withZone: withZone.opps.map((o) => o.key), alone: alone.opps.map((o) => o.key), own: own.opps.map((o) => o.key), plainZone: plainZone.opps.map((o) => o.key), withZoneNames: withZone.opps.filter((o) => o.key === 'lightingPhotocell').map((o) => o.names.join(',')) };
     });
-    ok(photo.withZone.indexOf('lightingPhotocell') > -1 && photo.withZoneNames[0] === 'Exterior Lighting', 'photocell: a photocell point on an interior unit does not answer for the exterior unit, the claim stays and names the exterior unit (' + photo.withZone.join(',') + ' / ' + photo.withZoneNames.join(',') + ')');
+    // Manager 2026-12-14 (photocell review 9be2cdc0): a point named "Exterior Photocell" on ANY unit of the library stops the photocell opportunity; a plain photocell point on an interior unit still does not.
+    ok(photo.withZone.indexOf('lightingPhotocell') === -1, 'photocell: an "Exterior Photocell" point on another (interior) unit of the library stops the photocell opportunity (' + photo.withZone.join(',') + ')');
+    ok(photo.plainZone.indexOf('lightingPhotocell') > -1 && photo.withZoneNames.length === 0, 'photocell: a photocell point not named exterior on an interior unit does not answer for the exterior unit, the claim stays (' + photo.plainZone.join(',') + ')');
     ok(photo.own.indexOf('lightingPhotocell') === -1, 'photocell: an exterior unit with its own photocell point has no claim (' + photo.own.join(',') + ')');
     ok(photo.alone.indexOf('lightingPhotocell') > -1, 'photocell: with no photocell point in the building the claim stays (' + photo.alone.join(',') + ')');
   } finally {

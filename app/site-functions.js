@@ -2508,6 +2508,10 @@ async function siteResetAllMeterTableSettings() {
    site-ui.js delegates to this array and should NOT maintain its own copy.
 */
 var RELEASE_NOTES = [
+  { v: 'v2026.12.14.457', date: '2026-12-14', title: 'Service Proposal: 10 pages, work grouped by type',
+    items: [ { type: 'changed', text: 'Service Proposal: the Itemized tables list the work by opportunity type, as in the Audit Report (No., Work, Libraries, Quantity, Price, Savings, Payback), with no Rounding row: the line prices are whole dollars that add up to the option price. Every table after page 1 flows in one run, so short tables share a page; the JOCO Libraries proposal is 10 pages (was 20).' },
+             { type: 'changed', text: 'Service Proposal: the Order of Work keeps the equipment check, the power meters and the override removal first; the steps after them go by payback, shortest first. No price or saving changed.' },
+             { type: 'fixed', text: 'Service Proposal: in Savings by Measure no measure saves less in Full Scope than in Recommended. The Scope of Work hardware rows count the priced devices and points. The exterior photocell opportunity is not raised when a point named Exterior Photocell exists on any unit of the library.' } ] },
   { v: 'v2026.12.14.456', date: '2026-12-14', title: 'Cost Estimate: faster Compliance rows',
     items: [ { type: 'fixed', text: 'Cost Estimate: building the Compliance rows no longer builds the whole Recommended option and its savings estimate first. No price or saving changed.' } ] },
   { v: 'v2026.12.14.455', date: '2026-12-14', title: 'Service Proposal: tables that add up, new section order',

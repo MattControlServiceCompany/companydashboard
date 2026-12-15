@@ -79,7 +79,7 @@ const ok = (c, m) => {
       // Itemized Measures pages with the savings columns (rule 7): synthetic rows, opportunities and option items.
       const row = (id, key, qty, total) => ({ id: id, building: 'Alpha Library', phase: 2, seqKey: key, oppKey: key, item: key, qty: qty, lineTotal: total });
       const itemRows = [row('r1', 'k1', 2, 1000), row('r2', 'k2', 1, 500), row('r3', 'k3', 1, 250)];
-      const opp = (key) => ({ key: key, bName: 'Alpha Library', lib: 'Alpha Library', label: 'Sequence ' + key, kind: 'seq' });
+      const opp = (key) => ({ key: key, bName: 'Alpha Library', lib: 'Alpha Library', label: 'Sequence ' + key, kind: 'seq', n: parseInt(key.slice(1), 10) });
       const item = (id, price, likely, hasData) => ({ rowIds: [id], price: price, hasData: hasData, years: hasData ? price / likely : null, usd: { low: likely / 2, likely: likely, high: likely * 2 } });
       const optEst = {
         display: { likely: 4400, low: 2100, high: 7000, years: 6 },
@@ -98,10 +98,20 @@ const ok = (c, m) => {
       };
       const itOn = itemized(true);
       const itOff = itemized(false);
-      const pick = (pages, label) => pages.filter((p) => p.indexOf('Itemized Measures, ' + label) >= 0).join(' ');
+      // The tables by type are short, so one page can hold the tables of more than one option: cut the text of one option from its title to the next title (page break) of an option.
+      const pick = (pages, label) => {
+        const all = pages.join(' ');
+        const at = all.indexOf('Itemized Measures, ' + label);
+        if (at < 0) return '';
+        const rest = all.slice(at + 10);
+        const next = rest.search(/Itemized Measures, (Recommended|Compliance|Full Scope)/);
+        return all.slice(at, next < 0 ? undefined : at + 10 + next);
+      };
       res.it = {
         recOn: pick(itOn, 'Recommended'), recOff: pick(itOff, 'Recommended'),
         compOn: pick(itOn, 'Compliance'), fullOn: pick(itOn, 'Full Scope'),
+        recPriceSum: (() => { const m = pick(itOn, 'Recommended').match(/ [123] Sequence K\d \d \d \$([\d,]+) /g) || []; return m.reduce((t, x) => t + parseInt(x.match(/\$([\d,]+)/)[1].replace(/,/g, ''), 10), 0); })(),
+        recTotalPrice: parseInt((pick(itOn, 'Recommended').match(/Option total \$([\d,]+)/) || [0, '-1'])[1].replace(/,/g, ''), 10),
         line: _pricingLineSavingsText(optEst, itemRows),
         line2: _pricingLineSavingsText(optEst, [itemRows[1]]),
         line1: _pricingLineSavingsText(optEst, [itemRows[0]]),
@@ -127,8 +137,11 @@ const ok = (c, m) => {
     ok(offMoney.length > 0 && offMoney.every((f) => onMoney.indexOf(f) >= 0), 'prices identical: every dollar figure of OFF is also in ON (' + offMoney.length + ' distinct figures)');
     ok(out.tabNone.indexOf('estimated payback of each item is over 10 years') >= 0 && out.tabNoneOff === 'No work is recommended now.' && /estimated payback about 6 years/.test(out.tabEst), 'Cost Estimate tab texts unchanged; the reason is dropped only on request');
     const money2 = (t) => (t.match(/\$[\d,]+/g) || []).slice().sort();
-    ok(/Library Work Quantity Price Savings \(\$\/yr\) Payback \(years\)/.test(out.it.recOn), 'ITEMIZED ON: Recommended has the columns Library, Work, Quantity, Price, Savings and Payback (Manager 2026-12-14)');
-    ok(/Alpha Library Sequence K1 2 \$1,000 \$300 3\.3 /.test(out.it.recOn) && /Alpha Library Sequence K2 1 \$500 \$0 \u2014/.test(out.it.recOn), 'ITEMIZED ON: the line with an estimate shows $300 and 3.3 years; the line without one shows $0 and a dash: ' + out.it.recOn.slice(150, 330));
+    ok(/No\. Work Libraries Quantity Price \(\$\) Savings \(\$\/yr\) Payback \(years\)/.test(out.it.recOn), 'ITEMIZED ON: Recommended (by opportunity type) has the columns No., Work, Libraries, Quantity, Price ($), Savings and Payback (Manager 2026-12-14)');
+    // the rows by type: No. | Work | Libraries | Quantity | Price | Savings | Payback. The rounding gap of the option price goes to the largest line (K1), so its price is not the bare $1,000.
+    ok(/ 1 Sequence K1 1 2 \$[\d,]+ \$300 \d+\.\d /.test(out.it.recOn) && / 2 Sequence K2 1 1 \$500 \$0 \u2014/.test(out.it.recOn) && / 3 Sequence K3 1 1 \$250 \$0 \u2014/.test(out.it.recOn), 'ITEMIZED ON: the row with an estimate shows $300 and its years; the rows without one show $0 and a dash; rows in the order of No.: ' + out.it.recOn.slice(150, 400));
+    ok(!/subtotal|Rounding/.test(out.it.recOn), 'ITEMIZED ON: no library subtotal rows and no Rounding row');
+    ok(out.it.recPriceSum === out.it.recTotalPrice, 'ITEMIZED ON: the row prices add up to the Option total price (' + out.it.recPriceSum + ' vs ' + out.it.recTotalPrice + ')');
     ok(out.it.line1 && out.it.line1.savings === '$300' && out.it.line1.years === '3' && out.it.line2 === null, 'line estimate = its items (rounded to $100, payback = price / savings); a line without an estimate is null');
     ok(/Option total \$[\d,]+ \$4,400 6\.0/.test(out.it.recOn) && /Option total \$[\d,]+ \$4,400 6\.0/.test(out.it.fullOn), 'ITEMIZED ON: the total row of Recommended and Full Scope = the option price, then the option estimate $4,400 / 6.0 years (' + JSON.stringify(out.it.total) + ')');
     ok(!/Savings \(\$\/yr\)|Payback \(years\)/.test(out.it.compOn) && /Option total \$[\d,]+/.test(out.it.compOn), 'ITEMIZED ON: Compliance has no savings columns; its total row holds the option price (Manager 2026-12-14)');
