@@ -4493,6 +4493,52 @@ function _extractEvergy(t, acctOverride, addrOverride) {
       })
     : [];
   const _meterGroupExcluded = _meterRows.filter((row) => !_meterGroup.includes(row));
+  // ── Read dates of one meter group (one owner, rows of one bill) ──
+  // The rows of one account print one read date. When two rows differ by one day or less and the other
+  // column agrees (start date + printed Days = end date) with exactly one of the two values, every row takes
+  // that value. The original text stays on the row (_readDateOriginal) and the result carries it as
+  // _auto_corrected_Meter<N>_Read<Start|End>. Nothing agrees: both values stay and the bill is flagged.
+  const _meterMonthDay = (s) => {
+    const m = /^(\d{2})\/(\d{2})$/.exec(s || '');
+    return m ? Date.UTC(2000, parseInt(m[1], 10) - 1, parseInt(m[2], 10)) : null;
+  };
+  const _meterDayText = (ms) => {
+    const d = new Date(ms);
+    return String(d.getUTCMonth() + 1).padStart(2, '0') + '/' + String(d.getUTCDate()).padStart(2, '0');
+  };
+  const _settleMeterReadDates = (rows) => {
+    const conflicts = [];
+    if (!rows || rows.length < 2) return conflicts;
+    const DAY = 86400000;
+    const yearGap = (a, b) => {
+      const gap = Math.abs(a - b) / DAY;
+      return Math.min(gap, 366 - gap);
+    };
+    // Each field is settled against the other: the end date from start + Days, the start date from end - Days.
+    for (const fld of [{ col: 2, other: 1, sign: 1, key: 'ReadEnd' }, { col: 1, other: 2, sign: -1, key: 'ReadStart' }]) {
+      const distinct = [...new Set(rows.map((r) => r[fld.col]).filter((v) => _meterMonthDay(v) != null))];
+      if (distinct.length !== 2) continue;
+      if (yearGap(_meterMonthDay(distinct[0]), _meterMonthDay(distinct[1])) > 1) continue;
+      const implied = new Set();
+      for (const r of rows) {
+        const days = /^\d{1,3}$/.test(String(r[3] || '').trim()) ? parseInt(r[3], 10) : null;
+        const base = _meterMonthDay(r[fld.other]);
+        if (days != null && base != null) implied.add(_meterDayText(base + fld.sign * days * DAY));
+      }
+      const agreed = distinct.filter((v) => implied.has(v));
+      if (agreed.length !== 1) {
+        conflicts.push({ field: fld.key, values: distinct.slice() });
+        continue;
+      }
+      for (const r of rows) {
+        if (r[fld.col] === agreed[0]) continue;
+        r._readDateOriginal = Object.assign(r._readDateOriginal || {}, { [fld.key]: r[fld.col] });
+        r[fld.col] = agreed[0];
+      }
+    }
+    return conflicts;
+  };
+  const _meterDateConflicts = _meterGroup.length >= 2 ? _settleMeterReadDates(_meterGroup) : [];
   const _meterCombined = (() => {
     if (_meterRows.length <= 1) return null; // single row handled by meterRow directly
     if (_hasSolarLabels) {
@@ -4553,7 +4599,7 @@ function _extractEvergy(t, acctOverride, addrOverride) {
       readDifference: parseFloat(totalDiff.toFixed(4)),
       multiplier: first[7]?.replace(/,/g, ''),
       kwh: parseFloat(totalKwh.toFixed(4)),
-      kwhRepaired: _meterGroup.some(_rowKwhRepaired),
+      kwhRowDerived: _meterGroup.some(_rowKwhRepaired),
       kw: maxKw.toFixed(4),
       // Only emit an RKVA figure when at least one meter row actually printed
       // one — an MGA-schedule bill with no RKVA column on any row is a
@@ -5315,7 +5361,31 @@ function _extractEvergy(t, acctOverride, addrOverride) {
     result._meterInfo = { type: _meterCombined.type, rows: _meterCombined.rows };
     if (_meterCombined.type === 'meter_change') {
       result._meterInfo.note = 'Meter change: ' + _meterCombined.rows + ' meter lines summed for kWh, max KW/RKVA used';
-      if (_meterCombined.kwhRepaired) result._meterInfo.kwhRepaired = true;
+      if (_meterCombined.kwhRowDerived) result._meterInfo.kwhRowDerived = true;
+      // Read dates settled or in conflict (_settleMeterReadDates): history for the changed dates, a review flag
+      // when the rows disagree and nothing settles it.
+      _meterGroup.forEach((row, rowIdx) => {
+        for (const key of Object.keys(row._readDateOriginal || {})) {
+          const corrected = row[key === 'ReadEnd' ? 2 : 1];
+          const reason =
+            'The meter rows of one account print one read date; start date plus printed Days (' + row[3] + ') gives ' + corrected + '.';
+          if (rowIdx < 2) result['_auto_corrected_Meter' + (rowIdx + 1) + '_' + key] = { original: row._readDateOriginal[key], corrected, reason };
+          if (key === 'ReadEnd' && rowIdx === _meterGroup.length - 1)
+            result._auto_corrected_MeterReadEnd = { original: row._readDateOriginal[key], corrected, reason };
+          if (key === 'ReadStart' && rowIdx === 0)
+            result._auto_corrected_MeterReadStart = { original: row._readDateOriginal[key], corrected, reason };
+        }
+      });
+      if (_meterDateConflicts.length) {
+        const dateReason =
+          'Meter read dates differ: ' + _meterDateConflicts.map((c) => c.field + ' ' + c.values.join(' / ')).join('; ');
+        result._gateTripped = true;
+        result._gateReasons = (result._gateReasons || []).concat([dateReason]);
+        if (!result._manualReview) {
+          result._manualReview = true;
+          result._manualReviewLabel = dateReason;
+        }
+      }
       const _mrClean = (s) => (s || '').replace(/,/g, '');
       if (_meterGroup.length >= 2) {
         const m1 = _meterGroup[0],

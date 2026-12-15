@@ -3541,7 +3541,7 @@ async function _postExtractionVerify(bills, utilityName, rawText) {
             !kwhDecision.apply &&
             !kwhDecision.hold &&
             b._meterInfo &&
-            b._meterInfo.kwhRepaired &&
+            b._meterInfo.kwhRowDerived &&
             curKwh0 > 0 &&
             kwhDecision.buckets[0] &&
             kwhDecision.buckets[0].strongCount > 0 &&
@@ -3570,6 +3570,17 @@ async function _postExtractionVerify(bills, utilityName, rawText) {
             b.kWhConsumed = kwhDecision.corrected.toFixed(4);
           } else if (kwhDecision.hold) {
             _pushGateReason(b, kwhDecision.reason, ['kWhConsumed']);
+          }
+          // The bill prints its own kWh total and the meter rows print a sum that differs: both are bill facts. Record
+          // it as an info fact (not a hold, not a repair) on the multi-meter bill.
+          if (b._meterInfo && b._meterInfo.type === 'meter_change' && curKwh0 > 0) {
+            const billedKwh = parseBillNumber(b.kWhConsumed);
+            if (Math.abs(billedKwh - curKwh0) > 0.0005) {
+              b._meterInfo.kwhMeterSumDiffers = { billed: billedKwh.toFixed(4), meterSum: curKwh0.toFixed(4) };
+              b._meterInfo.note =
+                (b._meterInfo.note ? b._meterInfo.note + '. ' : '') +
+                'Billed kWh ' + billedKwh.toFixed(4) + '; the meter rows print a sum of ' + curKwh0.toFixed(4) + '.';
+            }
           }
           // On/Off-peak: decided AFTER kWhConsumed is locked, so both use the
           // SAME corroborated total instead of a stale pre-correction value
