@@ -2530,6 +2530,8 @@ async function siteResetAllMeterTableSettings() {
    site-ui.js delegates to this array and should NOT maintain its own copy.
 */
 var RELEASE_NOTES = [
+  { v: 'v2026.12.15.471', date: '2026-12-15', title: 'Service Proposal options: rule-of-thumb checks',
+    items: [ { type: 'added', text: 'Service Proposal options window: a Rule-of-thumb checks table shows each option price per square foot and per labor hour, and each library price per square foot. Hover a value to see its formula. It is only in the options window, never in the proposal.' } ] },
   { v: 'v2026.12.15.470', date: '2026-12-15', title: 'Service Proposal: return air enthalpy and domestic hot water sensors are priced',
     items: [ { type: 'fixed', text: 'Service Proposal: a missing return air enthalpy sensor and a missing domestic hot water temperature sensor were in no option. Both are now priced with the sensor already used for their kind (a duct humidity and temperature sensor, and an immersion temperature sensor with thermowell), in Compliance and Full Scope. Each has its own name in the cost lists.' } ] },
   { v: 'v2026.12.15.469', date: '2026-12-15', title: 'Service Proposal: the Itemized List appendix',

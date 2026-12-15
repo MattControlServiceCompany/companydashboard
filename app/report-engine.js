@@ -32074,6 +32074,8 @@ function openASHRAE36ReportModal(projId, type, skipRestore) {
     '<div style="text-align:right;margin-bottom:6px"><a href="#" onclick="_a36ResetDialog();return false" style="font-size:12px;color:var(--em)">Reset to defaults</a></div>' +
     // The point check (Matt 2026-12-08): the first thing in the dialog, so it is seen before Generate; filled once the dialog is on screen (a36PointCheckFill).
     '<div id="a36PointCheckBox" style="margin-bottom:14px;padding:10px;border:1px solid var(--s3);border-radius:6px;background:var(--s1);font-size:12px;color:var(--text)"><b>Point check</b><div>Checking the points...</div></div>' +
+    // The rule-of-thumb checks (Matt 2026-12-15, backlog 5c12806d): Service Proposal dialog only, never in the proposal itself; filled by a36RuleOfThumbFill.
+    (type === 'proposal' ? '<div id="a36RuleOfThumbBox" style="margin-bottom:14px;padding:10px;border:1px solid var(--s3);border-radius:6px;background:var(--s1);font-size:12px;color:var(--text)"><b>Rule-of-thumb checks</b><div>Working...</div></div>' : '') +
     '<div style="margin-bottom:14px">' +
     '<div style="font-size:13px;font-weight:600;color:var(--text);margin-bottom:4px">Report Date</div>' +
     '<input type="date" id="a36ReportDate" value="' +
@@ -32174,6 +32176,7 @@ function openASHRAE36ReportModal(projId, type, skipRestore) {
   modal.classList.add('open');
   setTimeout(function () {
     a36PointCheckFill(modal);
+    if (type === 'proposal') a36RuleOfThumbFill(projId);
   }, 30);
 }
 window.openASHRAE36ReportModal = openASHRAE36ReportModal;
@@ -32633,6 +32636,131 @@ function a36PointCheckRender(modal) {
     a36PointCheckListHtml(modal._a36ProjId, review);
 }
 window.a36PointCheckRender = a36PointCheckRender;
+
+// ─── Rule-of-thumb checks of the Service Proposal dialog (Matt 2026-12-15, backlog 5c12806d) ─────────────────────────────────────────────
+// "Simple rules of thumb checks to see what the cost/sqft and cost/hours in the Service Proposal are ... not in the proposal, put them in the
+// Service Proposal site options popup window." So this block is READ ONLY and appears ONLY in the options dialog (openASHRAE36ReportModal,
+// type 'proposal'); no proposal page, PDF or Word file reads it. Nothing is stored. Every value is a division of values the site already owns:
+//   price  = the printed option price (_rptA36FootOf of the tier total of _pricingComputeSummaryData, as _rptA36TierCostData prints it)
+//   hours  = the labor hours of the workbook of that tier total (tierTotals[tier].workbook.tasks: install + programming + sensor investigation)
+//   area   = the floor area of the utility building (_a36UtilityBuilding -> .sqft, the Equipment Matrix building name joined to the utility building)
+//   price of a library = its share of the option price (sd.buildings[].tiers[tier].total, the same workbook shares the proposal tables use)
+// No benchmark range is shown: no published source is cited for one.
+var A36_ROT_TIERS = [
+  { key: 'compliance', label: 'Compliance' },
+  { key: 'recommended', label: 'Recommended' },
+  { key: 'full-scope', label: 'Full Scope' },
+];
+function _a36RuleOfThumbData(projId, sd) {
+  if (!sd) {
+    if (typeof _pricingGetEstimate !== 'function' || typeof _pricingComputeSummaryData !== 'function') return null;
+    sd = _pricingComputeSummaryData(projId, _pricingGetEstimate(projId));
+  }
+  if (!sd || !sd.tierTotals) return null;
+  var areaOf = function (name) {
+    var ud = typeof _a36UtilityBuilding === 'function' ? _a36UtilityBuilding({ project: { id: projId } }, { name: name }) : null;
+    var n = ud ? Number(ud.sqft) : 0;
+    return n > 0 ? n : 0;
+  };
+  return A36_ROT_TIERS.map(function (t) {
+    var tt = sd.tierTotals[t.key];
+    var foot = _rptA36FootOf(tt);
+    var hours = null;
+    if (tt && tt.workbook && tt.workbook.tasks) {
+      hours = tt.workbook.tasks.reduce(function (s, x) {
+        return s + (x.hours || 0);
+      }, 0);
+    }
+    var libs = [];
+    (sd.buildings || []).forEach(function (b) {
+      var bt = b.tiers && b.tiers[t.key];
+      if (bt && bt.total > 0) libs.push({ name: b.building, price: bt.total, sqft: areaOf(b.building) });
+    });
+    var noArea = libs
+      .filter(function (l) {
+        return !(l.sqft > 0);
+      })
+      .map(function (l) {
+        return l.name;
+      });
+    var sqft = libs.reduce(function (s, l) {
+      return s + l.sqft;
+    }, 0);
+    return { key: t.key, label: t.label, price: foot ? foot.totalR : null, hours: hours, sqft: sqft, noArea: noArea, libs: libs };
+  });
+}
+function _a36RuleOfThumbHtml(data) {
+  var esc = typeof _escHtml === 'function' ? _escHtml : function (v) { return String(v); };
+  var cents = function (v) { return '$' + v.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }); };
+  var whole = function (v) { return '$' + Math.round(v).toLocaleString('en-US'); };
+  var cell = function (txt, tip, align) {
+    return '<td style="padding:3px 8px;border:1px solid var(--s3);text-align:' + align + '"' + (tip ? ' title="' + esc(tip) + '"' : '') + '>' + txt + '</td>';
+  };
+  var ctr = function (txt, tip) { return cell(txt, tip, 'center'); };
+  var rgt = function (txt, tip) { return cell(txt, tip, 'right'); };
+  var lft = function (txt) { return cell(txt, '', 'left'); };
+  var th = function (txt) {
+    return '<th style="padding:3px 8px;border:1px solid var(--s3);background:var(--s1);text-align:center;font-weight:600">' + txt + '</th>';
+  };
+  var rows1 = data
+    .map(function (o) {
+      if (o.price == null) return '<tr>' + lft(esc(o.label)) + '<td colspan="6" style="padding:3px 8px;border:1px solid var(--s3);text-align:center">No priced work</td></tr>';
+      var areaOk = o.sqft > 0;
+      // A priced item with no floor area (for example a site-wide system) stays in the price: the cell shows * and says so.
+      var star = o.noArea.length ? ' *' : '';
+      var areaTip = o.noArea.length ? 'The price includes work at ' + o.noArea.join(', ') + ', which has no area. Area counts only the libraries with a floor area.' : '';
+      var hasH = o.hours != null && o.hours > 0;
+      return (
+        '<tr>' +
+        lft(esc(o.label)) +
+        rgt(whole(o.price), 'The printed option price') +
+        ctr(o.sqft > 0 ? rptCount(o.sqft) : 'No area', (o.sqft > 0 ? 'Sum of the floor area of ' + (o.libs.length - o.noArea.length) + ' libraries with priced work. ' : '') + areaTip) +
+        (areaOk ? rgt(cents(o.price / o.sqft) + star, whole(o.price) + ' / ' + rptCount(o.sqft) + ' sq ft' + (areaTip ? '. ' + areaTip : '')) : ctr('No area', areaTip)) +
+        ctr(hasH ? o.hours.toFixed(1) : 'No hours', hasH ? 'Install, programming and sensor-investigation hours of the pricing workbook' : 'The pricing workbook holds no hours for this option') +
+        (hasH ? rgt(cents(o.price / o.hours), whole(o.price) + ' / ' + o.hours.toFixed(1) + ' hours') : ctr('No hours', '')) +
+        (hasH && areaOk ? ctr((o.hours / o.sqft * 1000).toFixed(2) + star, o.hours.toFixed(1) + ' hours / ' + rptCount(o.sqft) + ' sq ft x 1,000' + (areaTip ? '. ' + areaTip : '')) : ctr(areaOk ? 'No hours' : 'No area', areaTip)) +
+        '</tr>'
+      );
+    })
+    .join('');
+  var rows2 = '';
+  data.forEach(function (o) {
+    o.libs.forEach(function (l) {
+      rows2 +=
+        '<tr>' +
+        lft(esc(o.label)) +
+        lft(esc(l.name)) +
+        rgt(whole(l.price), 'Share of the option price') +
+        ctr(l.sqft > 0 ? rptCount(l.sqft) : 'No area', '') +
+        (l.sqft > 0 ? rgt(cents(l.price / l.sqft), whole(l.price) + ' / ' + rptCount(l.sqft) + ' sq ft') : ctr('No area', 'The utility building has no floor area')) +
+        '</tr>';
+    });
+  });
+  return (
+    '<b>Rule-of-thumb checks</b> <span style="font-size:11px">Internal. Not printed in the proposal.</span>' +
+    '<table id="a36RuleOfThumbOptions" style="border-collapse:collapse;width:100%;margin-top:6px;font-size:11px"><thead><tr>' +
+    th('Option') + th('Price') + th('Sq ft') + th('$ / sq ft') + th('Labor hours') + th('$ / hour') + th('Hours / 1,000 sq ft') +
+    '</tr></thead><tbody>' + rows1 + '</tbody></table>' +
+    (rows2
+      ? '<details open style="margin-top:8px"><summary style="cursor:pointer;font-size:11px">Each library, by option</summary><div style="max-height:200px;overflow-y:auto"><table id="a36RuleOfThumbLibs" style="border-collapse:collapse;width:100%;font-size:11px"><thead><tr>' +
+        th('Option') + th('Library') + th('Price') + th('Sq ft') + th('$ / sq ft') +
+        '</tr></thead><tbody>' + rows2 + '</tbody></table></div></details>'
+      : '') +
+    '<div style="font-size:11px;margin-top:4px">Hover a value to see its formula. * = the price includes a site with no area. No benchmark range is shown.</div>'
+  );
+}
+function a36RuleOfThumbFill(projId) {
+  var box = document.getElementById('a36RuleOfThumbBox');
+  if (!box) return;
+  var data = null;
+  try {
+    data = _a36RuleOfThumbData(projId);
+  } catch (e) {
+    data = null;
+  }
+  box.innerHTML = data ? _a36RuleOfThumbHtml(data) : '<b>Rule-of-thumb checks</b><div>No pricing for this project yet.</div>';
+}
+window.a36RuleOfThumbFill = a36RuleOfThumbFill;
 
 function generateASHRAE36Preview() {
   var modal = document.getElementById('ashrae36ReportModal');
