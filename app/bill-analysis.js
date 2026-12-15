@@ -9938,6 +9938,7 @@ async function _runExtractionFrom(startIdx) {
     try {
       const result = await _extractSingleFileForQueue(q.files[i], i);
       q.results.push(result);
+      _pdfNoteExtractedBills(q.files[i]._pdfFileKey, result.bills);
       try {
         window._pdfRawText = result.rawText;
         window._pdfSourceFileName = result.fileName;
@@ -16279,15 +16280,188 @@ function setPDFType(t, el) {
   document.querySelectorAll('.ptpill').forEach((b) => b.classList.remove('sel'));
   el.classList.add('sel');
 }
-function handleDrop(e) {
-  e.preventDefault();
-  document.getElementById('dropZone').classList.remove('drag');
-  const files = Array.from(e.dataTransfer.files).filter((f) => f.type === 'application/pdf');
+// ── Files extracted before (item 3b65ec91) ──
+// One record per source PDF, keyed by the PDF store key (bpaPdfKey = hash of the file content, so a renamed copy is
+// the same file): { name, size, at (ISO time of the last extraction), bills: [{ account, period, ... }] }.
+// Stored under ch_pdf_extract_log in the page's own store (sget / sset). Bill data is never read or changed here.
+const PDF_EXTRACT_LOG_KEY = 'ch_pdf_extract_log';
+function _pdfFileKey(file) {
+  return new Promise((resolve) => {
+    const reader = new FileReader();
+    reader.onerror = () => resolve(null);
+    reader.onload = async (ev) => {
+      try {
+        resolve(await bpaPdfKey(String(ev.target.result).split(',')[1], _bpaSha256Hex));
+      } catch (e) {
+        resolve(null);
+      }
+    };
+    reader.readAsDataURL(file);
+  });
+}
+function _pdfExtractLog() {
+  const log = sget(PDF_EXTRACT_LOG_KEY, {});
+  return log && typeof log === 'object' && !Array.isArray(log) ? log : {};
+}
+// Saved to a meter or held in Saved Bills: both are "saved". Reuses the ONE duplicate check (_checkDuplicates,
+// the same account + period + commodity + meter test the extraction uses); its page-level result map is put back.
+async function _pdfBillsSavedState(billRows) {
+  const asBills = billRows.map((r) => ({
+    AccountNumber: r.account,
+    BillingPeriodStart: r.start,
+    BillingPeriodEnd: r.end,
+    Commodity: r.commodity,
+    MeterNumber: r.meter,
+  }));
+  const keepMap = window._pdfDupMap;
+  try {
+    const dupMap = await _checkDuplicates(asBills);
+    return asBills.map((b, i) => !!dupMap[i]);
+  } finally {
+    window._pdfDupMap = keepMap;
+  }
+}
+// What the site knows about a file: { name, at, rows: [{ account, start, end, saved }] } or null for a new file.
+async function _pdfPriorExtraction(fileKey) {
+  if (!fileKey) return null;
+  const rec = _pdfExtractLog()[fileKey] || null;
+  let billRows = rec && Array.isArray(rec.bills) ? rec.bills.slice() : [];
+  if (!billRows.length) {
+    // Saved bills that carry this PDF (extracted before this record existed).
+    const cache = _buildBillHistoryCache();
+    for (const acct of Object.keys(cache)) {
+      for (const b of cache[acct]) {
+        if (b && b.pdfKey === fileKey) {
+          const meterRec = _histBillMeter.get(b);
+          billRows.push({
+            account: b.AccountNumber || acct,
+            start: b.start || b.BillingPeriodStart || '',
+            end: b.end || b.BillingPeriodEnd || '',
+            commodity: (meterRec && meterRec.commodity) || b.commodity || b.Commodity || '',
+            meter: (meterRec && meterRec.meter) || '',
+            savedKnown: true,
+          });
+        }
+      }
+    }
+  }
+  if (!rec && !billRows.length) return null;
+  const flags = await _pdfBillsSavedState(billRows);
+  const rows = billRows.map((r, i) => ({
+    account: r.account,
+    start: r.start,
+    end: r.end,
+    saved: r.savedKnown ? true : flags[i],
+  }));
+  return { name: rec ? rec.name : '', at: rec ? rec.at : null, rows };
+}
+async function _pdfNoteFileExtraction(fileKey, file) {
+  if (!fileKey) return;
+  const log = _pdfExtractLog();
+  log[fileKey] = { name: file.name, size: file.size, at: new Date().toISOString(), bills: [] };
+  try {
+    await sset(PDF_EXTRACT_LOG_KEY, log);
+  } catch (e) {
+    console.warn('[Extraction] Could not record the extraction time:', e && e.message);
+  }
+}
+// The bills a file gave (account, period, commodity, meter). Called when extraction has the bills.
+async function _pdfNoteExtractedBills(fileKey, bills) {
+  const log = _pdfExtractLog();
+  if (!fileKey || !log[fileKey]) return;
+  log[fileKey].bills = (bills || [])
+    .filter((b) => b && (b.AccountNumber || b.BillingPeriodStart))
+    .map((b) => ({
+      account: b.AccountNumber || '',
+      start: b.BillingPeriodStart || '',
+      end: b.BillingPeriodEnd || '',
+      commodity: b.Commodity || '',
+      meter: b.MeterNumber || '',
+    }));
+  try {
+    await sset(PDF_EXTRACT_LOG_KEY, log);
+  } catch (e) {
+    console.warn('[Extraction] Could not record the extracted bills:', e && e.message);
+  }
+}
+function _pdfRepeatPopupHtml(fileName, prior) {
+  const when = prior.at
+    ? new Date(prior.at).toLocaleString('en-US', {
+        month: 'short',
+        day: 'numeric',
+        year: 'numeric',
+        hour: 'numeric',
+        minute: '2-digit',
+      })
+    : 'not recorded';
+  const body = prior.rows.length
+    ? '<table style="width:100%;border-collapse:collapse;font-size:12px"><thead><tr><th style="padding:6px 10px;text-align:left;border:1px solid var(--border);background:var(--s1)">Account</th><th style="padding:6px 10px;text-align:left;border:1px solid var(--border);background:var(--s1)">Period</th><th style="padding:6px 10px;text-align:left;border:1px solid var(--border);background:var(--s1)">Status</th></tr></thead><tbody>' +
+      prior.rows
+        .map(
+          (r) =>
+            '<tr><td style="padding:6px 10px;text-align:left;border:1px solid var(--border)">' +
+            _escHtml(r.account || '—') +
+            '</td><td style="padding:6px 10px;text-align:left;border:1px solid var(--border)">' +
+            _escHtml((r.start || '—') + ' to ' + (r.end || '—')) +
+            '</td><td style="padding:6px 10px;text-align:left;border:1px solid var(--border)">' +
+            (r.saved ? 'Saved' : 'Not saved') +
+            '</td></tr>',
+        )
+        .join('') +
+      '</tbody></table>'
+    : '<div>No bills were recorded for this file.</div>';
+  return (
+    '<div class="modal" style="width:560px;max-width:96vw;max-height:84vh;display:flex;flex-direction:column" role="dialog" aria-label="File already extracted">' +
+    '<div class="modal-hdr"><span class="modal-title">This file was extracted before</span></div>' +
+    '<div class="modal-body"><div style="margin-bottom:6px"><b>File:</b> ' +
+    _escHtml(fileName) +
+    '</div><div style="margin-bottom:12px"><b>Extracted:</b> ' +
+    _escHtml(when) +
+    '</div>' +
+    body +
+    '</div><div class="modal-ftr">' +
+    '<button class="btn btn-ghost" data-repeat-act="cancel">Cancel</button>' +
+    '<button class="btn btn-primary" data-repeat-act="again">Extract again</button></div></div>'
+  );
+}
+// Shows the popup; resolves true for "Extract again", false for "Cancel".
+function _pdfAskExtractAgain(fileName, prior) {
+  return new Promise((resolve) => {
+    const overlay = document.createElement('div');
+    overlay.id = 'pdfRepeatModal';
+    overlay.className = 'modal-bg open';
+    overlay.style.cssText = 'display:flex;align-items:center;justify-content:center';
+    overlay.innerHTML = _pdfRepeatPopupHtml(fileName, prior);
+    overlay.addEventListener('click', (ev) => {
+      const act = ev.target && ev.target.getAttribute && ev.target.getAttribute('data-repeat-act');
+      if (!act) return;
+      overlay.remove();
+      resolve(act === 'again');
+    });
+    document.body.appendChild(overlay);
+  });
+}
+// The ONE entry for selected or dropped PDFs: each file that was extracted before gets the popup first; a new file
+// goes straight on. Returns the files to extract; every file is recorded as extracted now.
+async function _pdfFilesToExtract(files) {
+  const keep = [];
+  for (const file of files) {
+    const fileKey = await _pdfFileKey(file);
+    const prior = await _pdfPriorExtraction(fileKey);
+    if (prior && !(await _pdfAskExtractAgain(file.name, prior))) continue;
+    await _pdfNoteFileExtraction(fileKey, file);
+    file._pdfFileKey = fileKey;
+    keep.push(file);
+  }
+  return keep;
+}
+async function _routePdfFiles(allFiles) {
+  const files = await _pdfFilesToExtract(allFiles);
   if (files.length === 0) return;
   // Only append to a queue that is actively running; done/cancelled queues
   // start fresh so previous results are not mixed with the new batch.
-  const _dq = window._pdfQueue;
-  if (_dq && _dq.status === 'running') {
+  const queue = window._pdfQueue;
+  if (queue && queue.status === 'running') {
     appendToQueue(files);
   } else if (files.length === 1) {
     processPDF(files[0]);
@@ -16295,19 +16469,17 @@ function handleDrop(e) {
     startQueueExtraction(files);
   }
 }
+function handleDrop(e) {
+  e.preventDefault();
+  document.getElementById('dropZone').classList.remove('drag');
+  const files = Array.from(e.dataTransfer.files).filter((f) => f.type === 'application/pdf');
+  if (files.length === 0) return;
+  _routePdfFiles(files);
+}
 function handlePDFUpload(e) {
   const files = Array.from(e.target.files).filter((f) => f.type === 'application/pdf');
   if (files.length === 0) return;
-  // Only append to a queue that is actively running; done/cancelled queues
-  // start fresh so previous results are not mixed with the new batch.
-  const _uq = window._pdfQueue;
-  if (_uq && _uq.status === 'running') {
-    appendToQueue(files);
-  } else if (files.length === 1) {
-    processPDF(files[0]);
-  } else {
-    startQueueExtraction(files);
-  }
+  _routePdfFiles(files);
 }
 // ── Global background task indicator ──
 let _globalTaskView = null; // which view to navigate to when clicked
@@ -17521,6 +17693,7 @@ async function processPDF(file) {
           if (finalBills.length > 1) {
             // Multi-bill: store all, start on newest bill
             window._pdfMultiBills = finalBills;
+            _pdfNoteExtractedBills(file._pdfFileKey, finalBills);
             // Check for duplicates before rendering
             statusMsg('Checking for duplicates (' + finalBills.length + ' bills)...');
             await _checkDuplicates(finalBills, statusMsg);
@@ -17561,6 +17734,7 @@ async function processPDF(file) {
           } else {
             const extracted = finalBills[0] || bills[0];
             window._pdfMultiBills = [extracted]; // always store as array for consistency
+            _pdfNoteExtractedBills(file._pdfFileKey, [extracted]);
             window._pdfMultiIdx = 0;
             await _checkDuplicates([extracted], statusMsg);
             const billWarnings = analysisResults[0]?.warnings || [];
