@@ -2508,6 +2508,11 @@ async function siteResetAllMeterTableSettings() {
    site-ui.js delegates to this array and should NOT maintain its own copy.
 */
 var RELEASE_NOTES = [
+  { v: 'v2026.12.14.458', date: '2026-12-14', title: 'Water without weather, two paybacks, repeat PDF check, all imported points kept',
+    items: [ { type: 'changed', text: 'Baselines: water and sewer meters get no weather adjustment. Their normalized values are now the billed use; only electric, gas and propane are adjusted for degree days.' },
+             { type: 'changed', text: 'Energy Savings and Cost Estimate: where an incentive is subtracted, the payback shows before and after incentives; with no incentive, one Payback. Hover shows each formula with its values.' },
+             { type: 'new', text: 'Bills: a PDF that was extracted before shows a popup first, with the file name, when it was extracted, and each bill marked Saved or Not saved. Cancel stops; Extract again goes on.' },
+             { type: 'fixed', text: 'Equipment Matrix import: a point name used twice in one unit (for example Mode from two WebCTRL paths) is kept as two points, so no imported value is lost.' } ] },
   { v: 'v2026.12.14.457', date: '2026-12-14', title: 'Service Proposal: 10 pages, work grouped by type',
     items: [ { type: 'changed', text: 'Service Proposal: the Itemized tables list the work by opportunity type, as in the Audit Report (No., Work, Libraries, Quantity, Price, Savings, Payback), with no Rounding row: the line prices are whole dollars that add up to the option price. Every table after page 1 flows in one run, so short tables share a page; the JOCO Libraries proposal is 10 pages (was 20).' },
              { type: 'changed', text: 'Service Proposal: the Order of Work keeps the equipment check, the power meters and the override removal first; the steps after them go by payback, shortest first. No price or saving changed.' },
