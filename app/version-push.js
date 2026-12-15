@@ -30,6 +30,8 @@
   var dataToken = null; // the access token the channel was joined (or last refreshed) with
 
   function send(t, event, payload) {
+    // only on an open socket: a send while it closes (a heartbeat between close and onclose) logs a console error and sends nothing
+    if (!ws || ws.readyState !== 1) return null;
     try {
       var r = String(++ref);
       ws.send(JSON.stringify({ topic: t, event: event, payload: payload, ref: r }));

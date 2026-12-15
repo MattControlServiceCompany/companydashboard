@@ -2508,6 +2508,10 @@ async function siteResetAllMeterTableSettings() {
    site-ui.js delegates to this array and should NOT maintain its own copy.
 */
 var RELEASE_NOTES = [
+  { v: 'v2026.12.15.459', date: '2026-12-15', title: 'Bill read dates, exact repeat points, quieter live updates',
+    items: [ { type: 'fixed', text: 'Bills: when the meter rows of one bill differ by one day on a read date, the date that matches the start date plus the printed days is used for every row, and the original is kept in the change history. When nothing settles it, both values stay and the bill is held with "Meter read dates differ". A billed kWh that differs from the sum of the meter rows is noted as information, not as a repair.' },
+             { type: 'fixed', text: 'Equipment Matrix import: an exact repeat line (same point path) stays one point; the same name on another path is still its own point.' },
+             { type: 'fixed', text: 'Live updates: no message is sent on a connection that is closing, so the browser no longer logs a connection error.' } ] },
   { v: 'v2026.12.14.458', date: '2026-12-14', title: 'Water without weather, two paybacks, repeat PDF check, all imported points kept',
     items: [ { type: 'changed', text: 'Baselines: water and sewer meters get no weather adjustment. Their normalized values are now the billed use; only electric, gas and propane are adjusted for degree days.' },
              { type: 'changed', text: 'Energy Savings and Cost Estimate: where an incentive is subtracted, the payback shows before and after incentives; with no incentive, one Payback. Hover shows each formula with its values.' },

@@ -138,6 +138,7 @@ function seed() {
     ok(errs.length === 0, '5 no page errors: ' + errs.join(' | '));
   } finally {
     await context.close();
+    for (const f of [fileA, fileACopy, fileB]) fs.rmSync(f, { force: true }); // the gate's temp-leak check: leave no file behind
   }
   console.log('PASS ' + pass + '  FAIL ' + failures.length);
   failures.forEach((f) => console.log('FAIL ' + f));

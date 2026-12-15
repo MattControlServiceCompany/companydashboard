@@ -103,6 +103,13 @@ async function extractOnly(page, url, files, syncOn) {
   });
   await stub(page, syncOn);
   await page.setInputFiles('#pdfInput', files);
+  // A file extracted before opens the "extracted before" popup first (v458): click Extract again, once per file.
+  for (let i = 0; i < [].concat(files).length; i++) {
+    const again = await page.waitForSelector('#pdfRepeatModal [data-repeat-act="again"]', { timeout: 2500 }).catch(() => null);
+    if (!again) break;
+    await again.click();
+    await page.waitForTimeout(200);
+  }
   // Wait on the real condition: a 2-file batch is ready only when the queue has a result for EVERY file.
   // (_pdfMultiBills is set after the FIRST file, so waiting on it alone races the second file under load.)
   const nFiles = Array.isArray(files) ? files.length : 1;

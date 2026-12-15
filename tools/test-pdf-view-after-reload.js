@@ -102,12 +102,23 @@ const probe = (page) =>
     };
   });
 
+// A file extracted before opens the "extracted before" popup first (v458): click Extract again, once per file of the upload.
+async function confirmRepeats(page, files) {
+  for (let i = 0; i < [].concat(files).length; i++) {
+    const popup = await page.waitForSelector('#pdfRepeatModal [data-repeat-act="again"]', { timeout: 2500 }).catch(() => null);
+    if (!popup) break;
+    await popup.click();
+    await page.waitForTimeout(200);
+  }
+}
+
 async function extract(page, url, files) {
   await page.goto(url, { waitUntil: 'domcontentloaded' });
   await settle(page);
   await page.evaluate(() => sv('pdf', null));
   await page.waitForTimeout(500);
   await page.setInputFiles('#pdfInput', files);
+  await confirmRepeats(page, files);
   await page.waitForFunction(
     () => (window._pdfMultiBills && window._pdfMultiBills.length) || (window._pdfQueue && window._pdfQueue.status === 'done'),
     null, { timeout: 90000 },
@@ -129,6 +140,7 @@ async function freshPage(page, url) {
 // Add files in the open page (no page load), then wait until that extraction is done.
 async function addFiles(page, files, kind) {
   await page.setInputFiles('#pdfInput', files);
+  await confirmRepeats(page, files);
   await page.waitForFunction(
     (k) => (k === 'batch' ? window._pdfQueue && window._pdfQueue.status === 'done' : !window._pdfQueue && window._pdfMultiBills && window._pdfMultiBills.length && window._pdfSrcKey),
     kind, { timeout: 90000 },
