@@ -227,9 +227,9 @@ async function costStatsOk(S, pid, mid, label) {
     const stats = {};
     host.querySelectorAll('.sv-cl-stat').forEach((e) => { const sp = e.querySelectorAll('span'); stats[sp[0].textContent.trim()] = sp[1].textContent.trim(); });
     const foot = host.querySelector('tfoot td.sv-cl-num').textContent.trim();
-    return { stats, foot, exp: { total: money(s.gross), inc: money(s.incentive), net: money(s.net), ann: money(s.annual), pay: s.years == null ? '—' : s.years.toFixed(1) + ' yrs' } };
+    return { stats, foot, exp: { total: money(s.gross), inc: money(s.incentive), net: money(s.net), ann: money(s.annual), pay: (() => { const y = (v) => (v == null ? '—' : v.toFixed(1) + ' yrs'); return s.incentive > 0 ? { 'Payback before incentives': y(s.yearsBeforeIncentive), 'Payback after incentives': y(s.years) } : { 'Payback': y(s.years) }; })() } };
   }, { id: pid, m: mid });
-  check(r.foot === r.exp.total && r.stats['Total cost'] === r.exp.total && r.stats['Incentive / rebate'] === r.exp.inc && r.stats['Net cost'] === r.exp.net && r.stats['Matrix savings per year'] === r.exp.ann && r.stats['Simple payback'] === r.exp.pay,
+  check(r.foot === r.exp.total && r.stats['Total cost'] === r.exp.total && r.stats['Incentive / rebate'] === r.exp.inc && r.stats['Net cost'] === r.exp.net && r.stats['Matrix savings per year'] === r.exp.ann && Object.keys(r.exp.pay).every((k) => r.stats[k] === r.exp.pay[k]) && Object.keys(r.stats).filter((k) => /^Payback/.test(k)).length === Object.keys(r.exp.pay).length,
     label + ' cost line totals on screen ' + JSON.stringify(r.stats) + ' = owner msrCostSummary ' + JSON.stringify(r.exp));
 }
 

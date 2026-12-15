@@ -631,8 +631,15 @@ function _msrFinancialsInner(projId, m) {
     (k) =>
       `<button class="btn btn-ghost btn-sm" style="font-size:11px" onclick="msrCostLineAdd(this,'${k.key}')">+ ${_escHtml(k.label)}</button>`,
   ).join('');
-  const stat = (lbl, val, color) =>
-    `<div class="sv-cl-stat"><span>${lbl}</span><span class="sv-intensity" style="color:var(--${color})">${val}</span></div>`;
+  const stat = (lbl, val, color, tip) =>
+    `<div class="sv-cl-stat"${tip ? ` title="${_escHtml(tip)}"` : ''}><span>${lbl}</span><span class="sv-intensity" style="color:var(--${color})">${val}</span></div>`;
+  // Two paybacks when there is an incentive (Matt 2026-12-07), one when there is none. Each hover shows its formula with the real values.
+  const yrs = (v) => (v == null ? '—' : v.toFixed(1) + ' yrs');
+  const yearsStats =
+    s.incentive > 0
+      ? stat('Payback before incentives', yrs(s.yearsBeforeIncentive), 'accent', 'Total cost / yearly savings = ' + _clMoney(s.gross) + ' / ' + _clMoney(s.annual)) +
+        stat('Payback after incentives', yrs(s.years), 'accent', 'Net cost (total cost - incentive) / yearly savings = ' + _clMoney(s.net) + ' / ' + _clMoney(s.annual))
+      : stat('Payback', yrs(s.years), 'accent', 'Total cost / yearly savings = ' + _clMoney(s.gross) + ' / ' + _clMoney(s.annual));
   return `<div style="font-size:11px;font-weight:700;color:var(--text3);text-transform:uppercase;letter-spacing:.5px;margin-bottom:8px">Financials: cost lines</div>
     <div class="ch-tbl-outer" style="border:1px solid var(--border);border-radius:6px;overflow:hidden"><div class="sv-cl-scroll">
       <table class="sv-cl-tbl">
@@ -647,15 +654,26 @@ function _msrFinancialsInner(projId, m) {
       ${stat('Incentive / rebate', _clMoney(s.incentive), 'text')}
       ${stat('Net cost', _clMoney(s.net), 'text')}
       ${stat('Matrix savings per year', _clMoney(s.annual), 'green')}
-      ${stat('Simple payback', s.years == null ? '—' : s.years.toFixed(1) + ' yrs', 'accent')}
+      ${yearsStats}
     </div>`;
 }
 
 // Net cost and simple payback of the selected measures: two items of the Selected Measures card.
 function _svCostItemsHtml(projId, selMsrs) {
   const cost = projCostSummary(projId, selMsrs);
-  return `${cost.gross > 0 ? `<div class="bl-item"><div class="bl-lbl">Net Cost</div><div class="bl-val" style="color:var(--text)">$${Math.round(cost.net).toLocaleString()}<span class="bl-unit">${cost.incentive > 0 ? ' ($' + Math.round(cost.gross).toLocaleString() + ' cost less $' + Math.round(cost.incentive).toLocaleString() + ' incentive)' : ''}</span></div></div>` : ''}
-            ${cost.years != null ? `<div class="bl-item"><div class="bl-lbl">Simple Payback</div><div class="bl-val" style="color:var(--accent)">${cost.years.toFixed(1)}<span class="bl-unit"> years (${cost.costedCount} measure${cost.costedCount !== 1 ? 's' : ''} with cost lines)</span></div></div>` : ''}`;
+  // Two paybacks with an incentive (Matt 2026-12-07), one without. Each hover shows its formula with the real values.
+  const fm = (n) => '$' + Math.round(n).toLocaleString();
+  const yearsItems =
+    cost.years == null
+      ? []
+      : cost.incentive > 0
+        ? [
+            { label: 'Payback before incentives', value: cost.yearsBeforeIncentive, tip: 'Total cost / yearly savings = ' + fm(cost.gross) + ' / ' + fm(cost.annual) },
+            { label: 'Payback after incentives', value: cost.years, tip: 'Net cost (total cost - incentive) / yearly savings = ' + fm(cost.net) + ' / ' + fm(cost.annual) },
+          ]
+        : [{ label: 'Payback', value: cost.years, tip: 'Total cost / yearly savings = ' + fm(cost.gross) + ' / ' + fm(cost.annual) }];
+  return `${cost.gross > 0 ? `<div class="bl-item"><div class="bl-lbl">Net Cost</div><div class="bl-val" style="color:var(--text)">$${Math.round(cost.net).toLocaleString()}<span class="bl-unit">${cost.incentive > 0 ? ' (Total cost $' + Math.round(cost.gross).toLocaleString() + ' - incentive $' + Math.round(cost.incentive).toLocaleString() + ')' : ''}</span></div></div>` : ''}
+            ${cost.years != null ? yearsItems.map((p) => `<div class="bl-item"><div class="bl-lbl">${p.label}</div><div class="bl-val" style="color:var(--accent)" title="${_escHtml(p.tip)}">${p.value.toFixed(1)}<span class="bl-unit"> years (${cost.costedCount} measure${cost.costedCount !== 1 ? 's' : ''} with cost lines)</span></div></div>`).join('') : ''}`;
 }
 
 function msrCostRefresh(projId, msrId) {
