@@ -2530,6 +2530,8 @@ async function siteResetAllMeterTableSettings() {
    site-ui.js delegates to this array and should NOT maintain its own copy.
 */
 var RELEASE_NOTES = [
+  { v: 'v2026.12.15.467', date: '2026-12-15', title: 'Reset a forgotten password',
+    items: [ { type: 'new', text: 'Sign-in screen: a Forgot password? link sends a reset link by email. The link opens a screen to set a new password. The page never shows whether an email has an account.' } ] },
   { v: 'v2026.12.15.466', date: '2026-12-15', title: 'Service Proposal: one row for each measure, demand limiting for power meters',
     items: [ { type: 'fixed', text: 'Service Proposal: a manual override release is now part of the measure it releases, in Savings by Measure and in every Itemized table. Each measure has one row, and no two rows share a name. The disabled economizers are part of the Economizer row; the other disabled sequences read "Safety sequences re-enable". Savings by Library shows a dash, not $0, for a library with work and no saving.' },
              { type: 'added', text: 'Building power meters now have an estimated saving from demand limiting: 5 percent of the billed demand (kW) at the demand rate, over the 12 baseline months. A library with no billed kW on its bills keeps a dash.' } ] },

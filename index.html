@@ -221,6 +221,23 @@
         margin: -2px 0 10px;
         line-height: 1.5;
       }
+      .login-ok {
+        font-size: 12px;
+        color: var(--green);
+        margin: 0 0 12px;
+        line-height: 1.5;
+      }
+      .login-link {
+        display: block;
+        margin-top: 12px;
+        font-size: 12px;
+        color: var(--accent);
+        text-decoration: none;
+        cursor: pointer;
+      }
+      .login-link:hover {
+        text-decoration: underline;
+      }
       .login-divider {
         display: flex;
         align-items: center;
@@ -1133,7 +1150,9 @@
           <div class="login-mark">C</div>
           <span class="login-brand">CompanyHub</span>
         </div>
-        <p class="login-sub">Sign in with your CompanyHub email and password to access all departments and tools.</p>
+        <p class="login-sub" id="loginSub">Sign in with your CompanyHub email and password to access all departments and tools.</p>
+        <p class="login-ok" id="loginNotice" style="display: none" role="status"></p>
+        <div id="signinPanel">
         <form id="loginForm" onsubmit="return loginWithPassword(event);">
           <input
             class="login-input"
@@ -1156,8 +1175,54 @@
           <p class="login-error" id="loginError" style="display: none"></p>
           <button class="btn-ms" id="loginSubmitBtn" type="submit">Sign In</button>
         </form>
+        <a class="login-link" id="forgotLink" href="#" onclick="return showResetPanel('forgot', event);">Forgot password?</a>
         <div class="login-divider"><span>or</span></div>
         <button class="btn-demo" id="chDemoBtn" onclick="loginDemo()">Continue in Demo Mode</button>
+        </div>
+        <div id="forgotPanel" style="display: none">
+          <p class="login-note" id="forgotLocalNote" style="display: none; margin-top: 0">
+            Password reset works on the live site only.
+          </p>
+          <form id="forgotForm" onsubmit="return sendResetLink(event);">
+            <input
+              class="login-input"
+              type="email"
+              id="forgotEmail"
+              name="email"
+              placeholder="Email"
+              autocomplete="username"
+              required
+            />
+            <p class="login-error" id="forgotError" style="display: none"></p>
+            <p class="login-ok" id="forgotDone" style="display: none" role="status"></p>
+            <button class="btn-ms" id="forgotSubmitBtn" type="submit">Send reset link</button>
+          </form>
+          <a class="login-link" href="#" onclick="return showResetPanel('signin', event);">Back to sign in</a>
+        </div>
+        <div id="resetPanel" style="display: none">
+          <form id="resetForm" onsubmit="return saveNewPassword(event);">
+            <input
+              class="login-input"
+              type="password"
+              id="newPassword"
+              name="new-password"
+              placeholder="New password"
+              autocomplete="new-password"
+              required
+            />
+            <input
+              class="login-input"
+              type="password"
+              id="newPassword2"
+              name="new-password-repeat"
+              placeholder="Repeat new password"
+              autocomplete="new-password"
+              required
+            />
+            <p class="login-error" id="resetError" style="display: none"></p>
+            <button class="btn-ms" id="resetSubmitBtn" type="submit">Set new password</button>
+          </form>
+        </div>
         <p class="login-note">Sign-in is verified by CompanyHub's backend — your password is never stored locally.</p>
       </div>
     </div>
@@ -1228,6 +1293,122 @@
         return false;
       }
 
+      /* ── FORGOT PASSWORD (2026-12-15) ──
+         All Supabase calls are in app/ch-auth.js (requestPasswordReset, readRecoveryHash,
+         setNewPassword). The recovery token stays in this variable only: never in storage. */
+      let recoveryToken = null;
+      const RESET_EXPIRED_MSG = 'This reset link has expired or was already used. Request a new one.';
+
+      function showResetPanel(name, evt) {
+        if (evt) evt.preventDefault();
+        const subs = {
+          signin: 'Sign in with your CompanyHub email and password to access all departments and tools.',
+          forgot: 'Enter your email. If it has an account, a link to set a new password is sent to it.',
+          reset: 'Choose a new password for your CompanyHub account.',
+        };
+        document.getElementById('signinPanel').style.display = name === 'signin' ? '' : 'none';
+        document.getElementById('forgotPanel').style.display = name === 'forgot' ? '' : 'none';
+        document.getElementById('resetPanel').style.display = name === 'reset' ? '' : 'none';
+        document.getElementById('loginSub').textContent = subs[name];
+        document.getElementById('forgotError').style.display = 'none';
+        document.getElementById('forgotDone').style.display = 'none';
+        if (name === 'forgot') {
+          const local = !(window.CH_AUTH && window.CH_AUTH.isSyncHost());
+          document.getElementById('forgotLocalNote').style.display = local ? 'block' : 'none';
+          document.getElementById('forgotForm').style.display = local ? 'none' : '';
+          const typed = document.getElementById('loginEmail').value.trim();
+          if (typed && !document.getElementById('forgotEmail').value) document.getElementById('forgotEmail').value = typed;
+        }
+        return false;
+      }
+
+      function showLoginNotice(text, isError) {
+        const el = document.getElementById('loginNotice');
+        el.className = isError ? 'login-error' : 'login-ok';
+        el.textContent = text;
+        el.style.display = text ? 'block' : 'none';
+      }
+
+      async function sendResetLink(evt) {
+        if (evt) evt.preventDefault();
+        const btn = document.getElementById('forgotSubmitBtn');
+        const errEl = document.getElementById('forgotError');
+        const doneEl = document.getElementById('forgotDone');
+        errEl.style.display = 'none';
+        doneEl.style.display = 'none';
+        btn.textContent = 'Sending...';
+        btn.disabled = true;
+        try {
+          const r = await window.CH_AUTH.requestPasswordReset(document.getElementById('forgotEmail').value.trim());
+          if (r && r.localHost) {
+            showResetPanel('forgot');
+          } else {
+            doneEl.textContent = 'If this email has an account, a reset link was sent.';
+            doneEl.style.display = 'block';
+          }
+        } catch (e) {
+          errEl.textContent = (e && e.message) || 'The reset link could not be requested. Try again.';
+          errEl.style.display = 'block';
+        }
+        btn.textContent = 'Send reset link';
+        btn.disabled = false;
+        return false;
+      }
+
+      async function saveNewPassword(evt) {
+        if (evt) evt.preventDefault();
+        const btn = document.getElementById('resetSubmitBtn');
+        const errEl = document.getElementById('resetError');
+        const pw = document.getElementById('newPassword').value;
+        const pw2 = document.getElementById('newPassword2').value;
+        errEl.style.display = 'none';
+        const min = window.CH_AUTH.RECOVERY_MIN_PASSWORD;
+        const problem =
+          pw.length < min ? 'The password must have at least ' + min + ' characters.' : pw !== pw2 ? 'The two passwords do not match.' : '';
+        if (problem) {
+          errEl.textContent = problem;
+          errEl.style.display = 'block';
+          return false;
+        }
+        btn.textContent = 'Saving...';
+        btn.disabled = true;
+        try {
+          await window.CH_AUTH.setNewPassword(recoveryToken, pw);
+          recoveryToken = null;
+          document.getElementById('newPassword').value = '';
+          document.getElementById('newPassword2').value = '';
+          showResetPanel('signin');
+          showLoginNotice('Password changed. Sign in with the new password.', false);
+        } catch (e) {
+          if (e && e.expired) {
+            recoveryToken = null;
+            showResetPanel('signin');
+            showLoginNotice(RESET_EXPIRED_MSG, true);
+          } else {
+            errEl.textContent = (e && e.message) || 'The password was not changed. Try again.';
+            errEl.style.display = 'block';
+          }
+        }
+        btn.textContent = 'Set new password';
+        btn.disabled = false;
+        return false;
+      }
+
+      // Recovery landing: read the hash once, then remove it from the URL.
+      const recoveryLanding =
+        window.CH_AUTH && window.CH_AUTH.readRecoveryHash
+          ? window.CH_AUTH.readRecoveryHash(window.location.hash)
+          : { status: 'none', accessToken: null };
+      if (recoveryLanding.status !== 'none') {
+        history.replaceState(null, '', window.location.pathname + window.location.search);
+        if (recoveryLanding.status === 'recovery') {
+          recoveryToken = recoveryLanding.accessToken;
+          showResetPanel('reset');
+        } else {
+          showLoginNotice(RESET_EXPIRED_MSG, true);
+        }
+      }
+
       /* CompanyHub is Energy Department only — no Home hub to land on, so a
          successful sign-in goes straight to energy-department.html instead of
          unhiding a local #app shell. (feature/energy-dept-only, 2026-08-24) */
@@ -1249,6 +1430,7 @@
         Promise.resolve(known)
           .catch(() => {})
           .then(() => {
+            if (recoveryLanding.status !== 'none') return; // the reset screen stays; the user signs in afterwards
             const u = loadSession();
             // B2: on the sync host a saved name without a live session must sign in again.
             if (u && !(window.CH_AUTH && window.CH_AUTH.needsSignIn())) {

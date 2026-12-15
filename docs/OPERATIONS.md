@@ -159,6 +159,28 @@ notices (section 3, row "Remote-change notices"). An idle tab, visible or hidden
   reach Supabase, the session is kept, the offline banner shows, and the write stays queued for the next drain.
   How to check: in DevTools Network, a PUT answered 401 is followed by a `/auth/v1/token` call and a second PUT (200);
   no red bar appears.
+- Forgot password (2026-12-15, v463). Sign-in screen index.html, link "Forgot password?" (`showResetPanel`). Three calls in
+  app/ch-auth.js, all on window.CH_AUTH:
+  1. `requestPasswordReset(email)`: POST `<Supabase URL>/auth/v1/recover?redirect_to=<origin>/index.html`, body `{ email }`, anon
+     `apikey` header only. The screen always says "If this email has an account, a reset link was sent." Only a network
+     failure or HTTP 429 shows an error. On a host where `isSyncHost()` is false it makes no call and the screen says reset
+     works on the live site only.
+  2. `readRecoveryHash(location.hash)`: the one reader of the link result. `#access_token=...&type=recovery` = show "Set a new
+     password"; `#error=...&error_code=...` = "This reset link has expired or was already used. Request a new one."
+     index.html removes the hash with `history.replaceState` at once. While a reset result is in the URL the page does not
+     auto-enter the app.
+  3. `setNewPassword(accessToken, password)`: PUT `<Supabase URL>/auth/v1/user` with `Authorization: Bearer <recovery token>`,
+     body `{ password }`. 401/403 = expired message. Minimum length 6 (`RECOVERY_MIN_PASSWORD`, the Supabase default).
+  The recovery token lives only in a page variable: never in sessionStorage, localStorage or `ch_sb_session`. After success the
+  user signs in with the new password through `signIn`, so the session, broadcast and allowlist rules above stay the one path.
+  A reset does not add a user: the email must still be in AUTHORIZED_USERS to reach data.
+  Needs in the Supabase dashboard (not code): Authentication > URL Configuration: Site URL and Redirect URLs contain
+  `https://<stable Netlify host, section 1>/index.html` (add `http://localhost:8888/index.html` for `netlify dev`); the "Reset Password"
+  email template keeps the default `{{ .ConfirmationURL }}` link; for real volume set a custom SMTP server (the built-in
+  sender is for testing and has a low hourly limit).
+  How to check: node test-password-reset.js (fake fetch, 17 tests). On the live site: click "Forgot password?", enter a test
+  user email, open the emailed link: the set-password screen shows and the URL hash is gone; set a password; sign in with it. A
+  second click on the same link shows the expired message. In DevTools Application, no token is in Local or Session Storage.
 
 ## 5. Supabase
 

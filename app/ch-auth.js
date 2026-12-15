@@ -51,6 +51,8 @@
 
   var TOKEN_ENDPOINT = SUPABASE_URL + '/auth/v1/token';
   var LOGOUT_ENDPOINT = SUPABASE_URL + '/auth/v1/logout';
+  var RECOVER_ENDPOINT = SUPABASE_URL + '/auth/v1/recover'; // password reset email (GoTrue POST /recover)
+  var USER_ENDPOINT = SUPABASE_URL + '/auth/v1/user'; // set the new password (GoTrue PUT /user)
   var SESSION_STORAGE_KEY = 'ch_sb_session'; // { access_token, refresh_token, expires_at (epoch seconds), user_id, email } — in sessionStorage
   var CHANNEL_NAME = 'ch_auth'; // BroadcastChannel shared by every tab of this browser
   var REFRESH_LOCK_NAME = 'ch_auth_refresh';
@@ -311,6 +313,96 @@
     _applySession(session);
     _post({ t: 'session', session: session });
     return { userId: session.user_id, email: session.email };
+  }
+
+  // ---- Forgot password (2026-12-15). Three steps, none of them stores a session:
+  //  1. requestPasswordReset(email): POST /auth/v1/recover. Supabase emails a link that opens
+  //     <origin>/index.html#access_token=...&type=recovery (or #error=...&error_code=otp_expired).
+  //  2. readRecoveryHash(hash): the ONE reader of that hash. index.html calls it once at load.
+  //  3. setNewPassword(accessToken, password): PUT /auth/v1/user with the recovery token.
+  // The recovery token lives only in the caller's memory. It is never put in sessionStorage,
+  // localStorage or ch_sb_session. The user then signs in with signIn(): the one sign-in path.
+  var RECOVERY_MIN_PASSWORD = 6; // Supabase default minimum (Auth > Sign In / Providers > Email)
+
+  // Never reveals whether the email has an account: every answer except 429 and a network
+  // failure resolves the same way. A non-sync host makes no call.
+  async function requestPasswordReset(email) {
+    if (!_isNetlifyHost()) return { sent: false, localHost: true };
+    var res;
+    try {
+      res = await fetch(RECOVER_ENDPOINT + '?redirect_to=' + encodeURIComponent(location.origin + '/index.html'), {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', apikey: SUPABASE_ANON_KEY },
+        body: JSON.stringify({ email: email }),
+      });
+    } catch (e) {
+      throw new Error('Could not reach the sign-in service. Check your connection and try again.');
+    }
+    if (res.status === 429) {
+      var limited = new Error('Too many reset requests. Wait a few minutes, then try again.');
+      limited.status = 429;
+      throw limited;
+    }
+    return { sent: true };
+  }
+
+  // hash = location.hash. Returns { status: 'none' | 'recovery' | 'expired', accessToken }.
+  function readRecoveryHash(hash) {
+    var out = { status: 'none', accessToken: null };
+    var raw = String(hash || '').replace(/^#/, '');
+    if (!raw) return out;
+    var params = {};
+    raw.split('&').forEach(function (pair) {
+      var i = pair.indexOf('=');
+      if (i < 1) return;
+      try {
+        params[decodeURIComponent(pair.slice(0, i))] = decodeURIComponent(pair.slice(i + 1).replace(/\+/g, ' '));
+      } catch (e) {
+        /* a malformed pair is ignored */
+      }
+    });
+    if (params.error || params.error_code || params.error_description) return { status: 'expired', accessToken: null };
+    if (params.type === 'recovery' && params.access_token) return { status: 'recovery', accessToken: params.access_token };
+    return out;
+  }
+
+  // Throws an Error. err.expired = true when Supabase refused the recovery token (401/403).
+  async function setNewPassword(accessToken, password) {
+    if (!accessToken) {
+      var none = new Error('This reset link has expired or was already used. Request a new one.');
+      none.expired = true;
+      throw none;
+    }
+    var res;
+    try {
+      res = await fetch(USER_ENDPOINT, {
+        method: 'PUT',
+        headers: {
+          'Content-Type': 'application/json',
+          apikey: SUPABASE_ANON_KEY,
+          Authorization: 'Bearer ' + accessToken,
+        },
+        body: JSON.stringify({ password: password }),
+      });
+    } catch (e) {
+      throw new Error('Could not reach the sign-in service. Check your connection and try again.');
+    }
+    if (res.ok) return { changed: true };
+    var body;
+    try {
+      body = await res.json();
+    } catch (e) {
+      body = null;
+    }
+    var err;
+    if (res.status === 401 || res.status === 403) {
+      err = new Error('This reset link has expired or was already used. Request a new one.');
+      err.expired = true;
+    } else {
+      err = new Error((body && (body.msg || body.message || body.error_description)) || 'Password was not changed (' + res.status + ').');
+    }
+    err.status = res.status;
+    throw err;
   }
 
   // Silent refresh using the stored refresh_token. Never prompts the user.
@@ -637,6 +729,10 @@
     clearSavedUser: clearSavedUser,
     isSyncHost: _isNetlifyHost,
     signIn: signIn,
+    requestPasswordReset: requestPasswordReset,
+    readRecoveryHash: readRecoveryHash,
+    setNewPassword: setNewPassword,
+    RECOVERY_MIN_PASSWORD: RECOVERY_MIN_PASSWORD,
     signOut: signOut,
     withAuthRetry: withAuthRetry,
   };
