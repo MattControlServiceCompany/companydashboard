@@ -169,7 +169,7 @@ const ok = (c, m) => {
       const d = mkD();
       const pages = parse(rptPageASHRAE36ProposalPricing(1, d, { itemized: true, tokens: true }));
       res.titles = pages.map((p) => p.title);
-      const tableOf = (label) => pages.filter((p) => p.title.indexOf('Itemized Measures, ' + label) === 0).reduce((all, p) => all.concat(p.rows), []);
+      const tableOf = (label) => pages.filter((p) => p.title.indexOf('Cost and Savings by Measure, ' + label) === 0).reduce((all, p) => all.concat(p.rows), []);
       const money = (s) => (/^-?\$[\d,]+$/.test(s) ? parseInt(s.replace(/[$,]/g, ''), 10) : null);
       // The Itemized table by opportunity type: No. | Work | Libraries | Quantity | Price | Savings | Payback; "Other work" head rows (one cell); "Option total" in the Work column.
       const summarize = (label) => {
@@ -239,7 +239,7 @@ const ok = (c, m) => {
       return res;
     });
 
-    ok(out2.titles.every((t) => !/\(\d+ of \d+\)/.test(t)) && out2.titles.some((t) => t === 'Itemized Measures, Recommended'), '5. the Itemized titles name the option only, no counter: ' + out2.titles.join(' | '));
+    ok(out2.titles.every((t) => !/\(\d+ of \d+\)/.test(t)) && out2.titles.some((t) => t === 'Cost and Savings by Measure, Recommended'), '5. the Itemized titles name the option only, no counter: ' + out2.titles.join(' | '));
     ok(out2.rec.total && out2.rec.total[1] === 'Option total' && out2.rec.total[4] === '$' + out2.rec.linePrice.toLocaleString() && out2.rec.total[5] === '$900', '5. the Option total row (in the Work column) holds the option price = the sum of the line prices, and the option savings: ' + JSON.stringify(out2.rec.total) + ' lines ' + out2.rec.linePrice);
     ok(out2.rec.headCells.slice(0, 7).join('|') === 'No.|Work|Libraries|Quantity|Estimated cost ($)|Estimated savings ($/yr)|Estimated payback (years)', '2. the columns are No. | Work | Libraries | Quantity | Estimated cost ($) | Estimated savings ($/yr) | Estimated payback (years): ' + out2.rec.headCells.join('|'));
     ok(out2.comp.total && out2.comp.total[1] === 'Option total' && /^\$[\d,]+$/.test(out2.comp.total[4]) && out2.comp.total.length === 5, '5. Compliance (no estimate in this fixture) has an Option total row with the option price: ' + JSON.stringify(out2.comp.total));

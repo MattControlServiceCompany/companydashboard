@@ -101,7 +101,7 @@ const ok = (c, m) => {
       function parseToken0(tokens) {
         return tokens.map(parseToken);
       }
-      const tableOf = (label) => (itemized.filter((p) => p.title.indexOf('Itemized Measures, ' + label) === 0)[0] || { rows: [] }).rows;
+      const tableOf = (label) => (itemized.filter((p) => p.title.indexOf('Cost and Savings by Measure, ' + label) === 0)[0] || { rows: [] }).rows;
       const workRows = (label) => tableOf(label).filter((r) => r.length > 1 && r[1] !== 'Option total' && !/BAS point list/.test(r[1]));
       res.rec = workRows('Recommended').map((r) => ({ work: r[1], price: money(r[4]), sav: money(r[5]), years: r[6] }));
       res.full = workRows('Full Scope').map((r) => ({ work: r[1], price: money(r[4]), sav: money(r[5]), years: r[6] }));
@@ -197,7 +197,7 @@ const ok = (c, m) => {
         dC._a36SavOptions = [dC._a36SavOptions[0], { key: 'compliance', name: 'Compliance', est: compEst, T: Tcomp }, dC._a36SavOptions[1]];
         delete dC._a36TierCostCache;
         const itC = parseToken0(rptPageASHRAE36ProposalPricing(1, dC, { itemized: true, tokens: true }));
-        const compTable = itC.filter((p) => p.title.indexOf('Itemized Measures, Compliance') === 0)[0] || { rows: [] };
+        const compTable = itC.filter((p) => p.title.indexOf('Cost and Savings by Measure, Compliance') === 0)[0] || { rows: [] };
         const compMeasure = parseToken(_rptSavMeasureToken(_rptSavOptions(dC, dC._a36ProposalSummary)));
         const host = document.createElement('div');
         host.innerHTML = _rptA36CostSummaryHTML(dC, '');

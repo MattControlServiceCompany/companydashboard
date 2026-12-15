@@ -2769,6 +2769,10 @@ function buildCatalogRows(projId, buildingNames) {
     equipResults.forEach(function (eq) {
       var cat = eq.category;
       var catLabel = _pricingCatLabel(cat);
+      // The units behind each gap row (Manager 2026-12-15, the Itemized List appendix: one row for each unit): the count of every gap before this unit, so the unit adds its own quantity to the
+      // gap it raised. Display data only: no count, price or label changes.
+      var gapBefore = {};
+      Object.keys(hardwareGaps).forEach(function (gk) { gapBefore[gk] = hardwareGaps[gk].count || 0; });
       eq.compliance.missingPoints.forEach(function (mp) {
         var pointKey = mp.categoryKey;
         // P0 FIX (2026-07-27, fix/phase-table-diversity-and-grouping): For co2, distinguish AHU
@@ -2988,6 +2992,11 @@ function buildCatalogRows(projId, buildingNames) {
         // A priced pump drive: one per pump on the plant row (compliance.pumpCount, emPumpCount).
         hardwareGaps[gKey].count += effectiveKey === 'hwPumpSpeed' && eq.compliance && eq.compliance.pumpCount > 1 ? eq.compliance.pumpCount : 1;
       });
+      Object.keys(hardwareGaps).forEach(function (gk) {
+        var gapNow = hardwareGaps[gk];
+        var added = (gapNow.count || 0) - (gapBefore[gk] || 0);
+        if (added > 0 && gapNow.pointKey) (gapNow.unitQtys = gapNow.unitQtys || []).push({ unit: gapNow.equipType === 'building' ? 'Building' : eq.name || 'Unit', qty: added });
+      });
     });
 
     // Build row objects from accumulated gaps
@@ -3105,6 +3114,7 @@ function buildCatalogRows(projId, buildingNames) {
         // Zone CO2 gap rows: which of the rooms of this row are dense rooms (see _pricingNoteDenseRoom). Absent on every other row.
         _denseQty: gap.denseRooms ? gap.denseRooms.length : undefined,
         _denseRooms: gap.denseRooms ? gap.denseRooms.slice() : undefined,
+        unitQtys: gap.unitQtys || [], // [{ unit, qty }]: the units that raise this gap (the Itemized List appendix)
       });
     });
 
@@ -3134,6 +3144,7 @@ function buildCatalogRows(projId, buildingNames) {
     var seqApplicable = {}; // seqKey → count of non-'na' instances (denominator, both groups combined)
     var seqDense = {}; // seqKey → { ready: n, gap: n } — how many of those instances are dense rooms (_pricingIsDenseZone)
 
+    var seqUnits = {}; // seqKey -> group -> the names of the units counted in the row (the Itemized List appendix; display only)
     function _bumpSeqGroupCount(map, seqKey, group) {
       if (!map[seqKey]) map[seqKey] = { ready: 0, gap: 0 };
       map[seqKey][group]++;
@@ -3188,6 +3199,7 @@ function buildCatalogRows(projId, buildingNames) {
         var group = needsHw ? 'gap' : 'ready';
 
         _bumpSeqGroupCount(seqCounts, seqKey, group);
+        ((seqUnits[seqKey] = seqUnits[seqKey] || { ready: [], gap: [] })[group]).push(eq.name || 'Unit');
         if (_pricingIsDenseZone(eq)) _bumpSeqGroupCount(seqDense, seqKey, group);
         if (entry.status === 'blocked') _bumpSeqGroupCount(seqBlocked, seqKey, group);
         else _bumpSeqGroupCount(seqPartial, seqKey, group);
@@ -3276,6 +3288,7 @@ function buildCatalogRows(projId, buildingNames) {
           hrsPerUnit: hrs,
           _hwGroup: group,
           _denseQty: seqDense[seqKey] && seqDense[seqKey][group] ? seqDense[seqKey][group] : undefined, // zones of this row that are dense rooms
+          unitNames: ((seqUnits[seqKey] && seqUnits[seqKey][group]) || []).slice(), // the units of the row, one name each (the Itemized List appendix)
         });
       });
     });
@@ -3353,6 +3366,7 @@ function buildTerminalStandardRows(projId, buildingNames) {
       hrsPerUnit: TERMINAL_STANDARD_HOURS_PER_BOX,
       isTerminalStandard: true,
       oppKey: 'terminalStandard',
+      unitNames: (lb.units || []).slice(), // every terminal unit of the library, one name each (the Itemized List appendix)
     };
   });
 }
@@ -3390,6 +3404,7 @@ function buildOpportunityLaborRows(projId, buildingNames) {
       phase: 2,
       hrsPerUnit: hrsPerUnit,
       oppKey: f.key,
+      unitNames: (f.affected || []).slice(), // the units of the opportunity (the Itemized List appendix)
     });
   }
   function device(f, qty, material, hours, equipment, note, deviceLabel, fixedPrice) {
@@ -3419,6 +3434,7 @@ function buildOpportunityLaborRows(projId, buildingNames) {
       note: note,
       phase: 1,
       oppKey: f.key,
+      unitNames: (f.affected || []).slice(), // the units of the opportunity (the Itemized List appendix)
       deviceLabel: deviceLabel, // the plain name of the device in the lines of the Service Proposal
       fixedPrice: !!fixedPrice, // true = all-in price per unit that no workbook markup or share changes (see _pricingComputeTotals)
     });
@@ -3589,6 +3605,7 @@ function buildSensorInvestigationRows(projId) {
       phase: 2,
       hrsPerUnit: 1,
       isSensorInvestigation: true,
+      unitNames: [r.equipName || 'Equipment'],
       isOfflineCheck: true,
       sensorDeficiencyStatus: 'offline',
     };
@@ -3609,6 +3626,7 @@ function buildSensorInvestigationRows(projId) {
       // before, so row grouping/counts are unchanged, only the wording is.
       item: (d.categoryLabel || d.col) + ' Sensor Investigation',
       type: 'Investigation',
+      unitNames: [d.equipName || 'Equipment'],
       equipment: (d.equipName || 'Equipment') + ' (' + statusLabel + ')',
       qty: 1,
       sku: null,
@@ -6474,6 +6492,9 @@ function buildOptionalPointRows(projId) {
       var cat = eq.category;
       var catDefs = EM_POINT_CATEGORIES[cat];
       if (!catDefs) return;
+      var optBefore = {}; // the count of every gap before this unit: the unit adds its own quantity (the Itemized List appendix; display data only)
+      Object.keys(optionalGaps).forEach(function (gk) { optBefore[gk] = optionalGaps[gk].count || 0; });
+      try {
 
       // Already-covered optional categories (any match, required or not —
       // emComputeCompliance's coveredPoints is not required-only).
@@ -6588,6 +6609,12 @@ function buildOptionalPointRows(projId) {
         }
         optionalGaps[gKey].count++;
       });
+      } finally {
+        Object.keys(optionalGaps).forEach(function (gk) {
+          var added = (optionalGaps[gk].count || 0) - (optBefore[gk] || 0);
+          if (added > 0) (optionalGaps[gk].unitQtys = optionalGaps[gk].unitQtys || []).push({ unit: optionalGaps[gk].equipType === 'building' ? 'Building' : eq.name || 'Unit', qty: added });
+        });
+      }
     });
 
     var bldgEquipCount = {};
@@ -6672,6 +6699,7 @@ function buildOptionalPointRows(projId) {
         phase: 1,
         _pointKey: gap.pointKey,
         isOptionalPoint: true,
+        unitQtys: gap.unitQtys || [],
       });
     });
   });

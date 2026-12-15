@@ -101,10 +101,10 @@ const ok = (c, m) => {
       // The tables by type are short, so one page can hold the tables of more than one option: cut the text of one option from its title to the next title (page break) of an option.
       const pick = (pages, label) => {
         const all = pages.join(' ');
-        const at = all.indexOf('Itemized Measures, ' + label);
+        const at = all.indexOf('Cost and Savings by Measure, ' + label);
         if (at < 0) return '';
         const rest = all.slice(at + 10);
-        const next = rest.search(/Itemized Measures, (Recommended|Compliance|Full Scope)/);
+        const next = rest.search(/Cost and Savings by Measure, (Recommended|Compliance|Full Scope)/);
         return all.slice(at, next < 0 ? undefined : at + 10 + next);
       };
       res.it = {
@@ -145,7 +145,7 @@ const ok = (c, m) => {
     ok(out.it.line1 && out.it.line1.savings === '$300' && out.it.line1.years === '3' && out.it.line2 === null, 'line estimate = its items (rounded to $100, payback = price / savings); a line without an estimate is null');
     ok(/Option total \$[\d,]+ \$4,400 6\.0/.test(out.it.recOn) && /Option total \$[\d,]+ \$4,400 6\.0/.test(out.it.fullOn), 'ITEMIZED ON: the total row of Recommended and Full Scope = the option price, then the option estimate $4,400 / 6.0 years (' + JSON.stringify(out.it.total) + ')');
     ok(!/Savings \(\$\/yr\)|Payback \(years\)/.test(out.it.compOn) && /Option total \$[\d,]+/.test(out.it.compOn), 'ITEMIZED ON: Compliance has no savings columns; its total row holds the option price (Manager 2026-12-14)');
-    ok(!/Savings \(\$\/yr\)|Payback \(years\)|savings|payback/i.test(out.it.recOff) && /Option total \$[\d,]+ /.test(out.it.recOff), 'ITEMIZED OFF: no savings columns; the total row holds the option price (Manager 2026-12-14)');
+    ok(!/Savings \(\$\/yr\)|Payback \(years\)|savings|payback/i.test(out.it.recOff.replace(/^Cost and Savings by Measure, Recommended/, '')) && /Option total \$[\d,]+ /.test(out.it.recOff), 'ITEMIZED OFF: no savings columns; the total row holds the option price (Manager 2026-12-14)');
     ok(JSON.stringify(money2(out.it.recOn).filter((x) => ['$300', '$4,400', '$0'].indexOf(x) < 0)) === JSON.stringify(money2(out.it.recOff)), 'ITEMIZED: every price is identical ON and OFF');
     ok(out.it.totalNone === null, 'no option estimate: no total cells');
     ok(errs.length === 0, 'no page errors ' + errs.join('|'));

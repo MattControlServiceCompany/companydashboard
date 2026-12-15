@@ -83,7 +83,7 @@ const near = (a, b) => Math.abs(a - b) < 0.006;
         let blockLines = 0;
         typeModel.types.forEach((ty) => ty.rows.forEach((r) => { if (r.lines[t]) blockLines++; }));
         const label = { recommended: 'Recommended', compliance: 'Compliance', 'full-scope': 'Full Scope' }[t];
-        const itPage = rptPageASHRAE36ProposalPricing(1, d, { itemized: true }).filter((pg) => pg.indexOf('Itemized Measures, ' + label) >= 0).join(' ');
+        const itPage = rptPageASHRAE36ProposalPricing(1, d, { itemized: true }).filter((pg) => pg.indexOf('Cost and Savings by Measure, ' + label) >= 0).join(' ');
         const itText = new DOMParser().parseFromString('<div>' + itPage + '</div>', 'text/html').body.textContent.replace(/\s+/g, ' ');
         const itHead = (/Opportunities \(\d+\)/.exec(itText) || [''])[0];
         res.tiers[t] = {
@@ -101,7 +101,7 @@ const near = (a, b) => Math.abs(a - b) < 0.006;
           panelHead: itHead,
           panelHasIncludedWord: /Included/.test(itText),
           itLen: itText.trim().length,
-          itCounter: /Itemized Measures, [A-Za-z ]+ \(\d+ of \d+\)/.test(itText),
+          itCounter: /Cost and Savings by Measure, [A-Za-z ]+ \(\d+ of \d+\)/.test(itText),
           sumLinesRows: Math.round(inLines.reduce((s, r) => s + (r.lineTotal || 0), 0) * 100) / 100,
           sumDetLines: Math.round(det.lines.reduce((s, l) => s + l.lineTotal, 0) * 100) / 100,
           sumDetAll: Math.round(det.lines.concat(det.included).reduce((s, l) => s + l.lineTotal, 0) * 100) / 100,

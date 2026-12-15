@@ -2530,6 +2530,9 @@ async function siteResetAllMeterTableSettings() {
    site-ui.js delegates to this array and should NOT maintain its own copy.
 */
 var RELEASE_NOTES = [
+  { v: 'v2026.12.15.469', date: '2026-12-15', title: 'Service Proposal: the Itemized List appendix',
+    items: [ { type: 'added', text: 'Service Proposal: a new appendix, Itemized List, closes the proposal. Each option has one row for each priced item: one device, one sequence or one point at one unit of one library, with its quantity, estimated cost and estimated savings. Each library has a subtotal, and the option total equals the option price.' },
+             { type: 'improved', text: 'Service Proposal: the tables that were titled Itemized Measures are now titled Cost and Savings by Measure. They still show the cost and savings of each measure for each option.' } ] },
   { v: 'v2026.12.15.468', date: '2026-12-15', title: 'Cost Estimate: price box for a part not in the price list',
     items: [ { type: 'fix', text: 'Cost Estimate: a part that is not in the imported price list again shows a box to type its unit price, also when the part shares a row with its sequence.' } ] },
   { v: 'v2026.12.15.467', date: '2026-12-15', title: 'Reset a forgotten password',
