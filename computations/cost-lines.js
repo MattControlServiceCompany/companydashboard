@@ -13,7 +13,7 @@
 // Savings are NOT computed here. The caller passes the annual savings $ of the Energy Savings matrix
 // (calcMeasureDollars, app/energy-savings.js).
 //
-// simplePayback is the ONLY payback formula in the app: (total cost - incentive) / annual savings $.
+// simplePayback is the ONLY payback formula in the app: (total cost - incentive) / annual savings $ (years) and total cost / annual savings $ (yearsBeforeIncentive).
 // tools/gate-single-payback.js fails on a second one.
 
 const COST_LINE_KINDS = [
@@ -95,7 +95,9 @@ function simplePayback(gross, incentive, annual) {
   const inc = _costNum(incentive);
   const a = _costNum(annual);
   const net = g - inc;
-  return { gross: g, incentive: inc, net: net, annual: a, years: g > 0 && a > 0 ? Math.max(0, net) / a : null };
+  // years = payback after incentives (net cost / annual savings); yearsBeforeIncentive = total cost / annual savings (Matt 2026-12-07: show both, so the
+  // incentive is not a promise). Same one function; with no incentive the two are equal and the page shows one.
+  return { gross: g, incentive: inc, net: net, annual: a, years: g > 0 && a > 0 ? Math.max(0, net) / a : null, yearsBeforeIncentive: g > 0 && a > 0 ? g / a : null };
 }
 
 // One-time DATA MOVE (2026-10-14), not a reader: a measure saved before the cost lines had two typed fields, implCost (implementation

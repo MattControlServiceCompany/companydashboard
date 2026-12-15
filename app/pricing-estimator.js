@@ -656,7 +656,11 @@ function _pricingSavingsLineHTML(projId, option) {
     (cost && cost.gross > 0
       ? ' Measure cost lines: net cost ' +
         _pricingFmt(cost.net) +
-        (cost.years !== null ? ', simple payback ' + cost.years.toFixed(1) + ' years (measures with cost lines).' : '.')
+        (cost.years === null
+          ? '.'
+          : cost.incentive > 0
+            ? ', payback before incentives ' + cost.yearsBeforeIncentive.toFixed(1) + ' years, payback after incentives ' + cost.years.toFixed(1) + ' years (measures with cost lines).'
+            : ', payback ' + cost.years.toFixed(1) + ' years (measures with cost lines).')
       : '') +
     '</div>'
   );
@@ -736,7 +740,13 @@ function _pricingMeasureCostRollupHTML(projId) {
   var money = function (n) {
     return n > 0 ? _pricingFmt(n) : '—';
   };
-  var heads = ['Measure', 'Building', 'Third-party price', 'Internal labor', 'Parts', 'Total cost', 'Incentive / rebate', 'Net cost', 'Matrix savings per year', 'Simple payback'];
+  // Two payback columns when any measure has an incentive (Matt 2026-12-07), one column when none has.
+  var t = projCostSummary(projId, msrs);
+  var withIncentive = t.incentive > 0;
+  var yrsCell = function (v) {
+    return v === null ? '—' : v.toFixed(1) + ' yrs';
+  };
+  var heads = ['Measure', 'Building', 'Third-party price', 'Internal labor', 'Parts', 'Total cost', 'Incentive / rebate', 'Net cost', 'Matrix savings per year'].concat(withIncentive ? ['Payback before incentives', 'Payback after incentives'] : ['Payback']);
   var rows = msrs
     .map(function (m) {
       var c = msrCostSummary(projId, m);
@@ -754,11 +764,11 @@ function _pricingMeasureCostRollupHTML(projId) {
         '<td style="' + num + '">' + money(c.incentive) + '</td>' +
         '<td style="' + num + '">' + (c.gross > 0 ? _pricingFmt(c.net) : '—') + '</td>' +
         '<td style="' + num + '">' + money(c.annual) + '</td>' +
-        '<td style="' + num + '">' + (c.years === null ? '—' : c.years.toFixed(1) + ' yrs') + '</td></tr>'
+        (withIncentive ? '<td style="' + num + '">' + yrsCell(c.yearsBeforeIncentive) + '</td>' : '') +
+        '<td style="' + num + '">' + yrsCell(c.years) + '</td></tr>'
       );
     })
     .join('');
-  var t = projCostSummary(projId, msrs);
   var tf = 'padding:6px 10px;background:var(--s1);font-weight:700;border-top:2px solid var(--border2);border-right:1px solid var(--border);font-variant-numeric:tabular-nums;white-space:nowrap;text-align:right;';
   return (
     '<div id="pricing-measure-cost-' + projId + '" style="flex-shrink:0;padding:10px 14px">' +
@@ -776,7 +786,8 @@ function _pricingMeasureCostRollupHTML(projId) {
     '<td style="' + tf + '">' + money(t.incentive) + '</td>' +
     '<td style="' + tf + '">' + (t.gross > 0 ? _pricingFmt(t.net) : '—') + '</td>' +
     '<td style="' + tf + '">' + money(t.annualAll) + '</td>' +
-    '<td style="' + tf + 'border-right:none">' + (t.years === null ? '—' : t.years.toFixed(1) + ' yrs') + '</td>' +
+    (withIncentive ? '<td style="' + tf + '">' + yrsCell(t.yearsBeforeIncentive) + '</td>' : '') +
+    '<td style="' + tf + 'border-right:none">' + yrsCell(t.years) + '</td>' +
     '</tr></tfoot></table></div></div>' +
     '<div style="font-size:10px;color:var(--text3);margin-top:4px">' + _pricingCostNote(t.costedCount, msrs.length) + '</div></div>'
   );
