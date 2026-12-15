@@ -161,7 +161,13 @@ const reloadPage = async (page) => {
   await page.reload({ waitUntil: 'domcontentloaded' });
   await settle(page);
 };
-const clickClear = (page, fn) => page.locator('button[onclick*="' + fn + '()"]:visible').first().click().then(() => page.waitForTimeout(700));
+// Clear of a single file is in the More menu (v460 page layout): open the menu first when the button is not shown.
+const clickClear = async (page, fn) => {
+  const btn = page.locator('button[onclick*="' + fn + '()"]:visible').first();
+  if (!(await btn.count()) && (await page.locator('#pdfMoreBtn:visible').count())) await page.click('#pdfMoreBtn');
+  await btn.click();
+  await page.waitForTimeout(700);
+};
 
 (async () => {
   await new Promise((r) => srv.listen(0, r));
