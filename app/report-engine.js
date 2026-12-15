@@ -22336,18 +22336,16 @@ var _RPT_A36_HEAD_STYLE =
 // One short phrase per option: what it includes (Matt 2026-12-14: a word or a short phrase in a cell, never a sentence). The Cost Summary table and the Cost Estimate page read it.
 var _RPT_A36_TIER_PLAIN = {
   recommended: 'Energy-saving sequences and their devices',
-  compliance: 'Missing Guideline 36 devices',
+  compliance: 'Guideline 36 devices and sequences',
   'full-scope': 'All devices, sequences and fault reports',
 };
 
 /**
  * _rptA36TierPlain - the short phrase that says what an option includes. Full Scope includes the room carbon dioxide (CO2) sensors
  * and the control sequences that use them (Matt 2026-11-18); the phrase says so only when the priced Full Scope has them
- * (hasRoomCo2 = _rptA36TierCostData(d).roomCo2). Compliance adds safety programming (a sequence of type 'safety') only when its priced rows hold one
- * (_rptA36TierCostData.complianceSafety).
+ * (hasRoomCo2 = _rptA36TierCostData(d).roomCo2). Compliance holds the missing Guideline 36 devices and the sequences they serve (_pricingComplianceRowsAll).
  */
-function _rptA36TierPlain(key, hasRoomCo2, hasSafety) {
-  if (key === 'compliance' && hasSafety) return 'Missing devices and safety programming';
+function _rptA36TierPlain(key, hasRoomCo2) {
   if (key === 'full-scope' && hasRoomCo2) return 'All devices, sequences, room CO2 sensors';
   return _RPT_A36_TIER_PLAIN[key];
 }
@@ -22480,7 +22478,7 @@ function _rptA36ProposalSummaryData(d) {
  */
 function _rptA36TierCostData(d) {
   if (d && d._a36TierCostCache) return d._a36TierCostCache;
-  var out = { tiers: [], roomCo2: null, optionalCo2: {}, complianceSafety: false };
+  var out = { tiers: [], roomCo2: null, optionalCo2: {} };
   if (d) d._a36TierCostCache = out;
   var sd = _rptA36ProposalSummaryData(d);
   if (!sd || !sd.tierTotals) return out;
@@ -22497,10 +22495,6 @@ function _rptA36TierCostData(d) {
   });
   out.roomCo2 = sd.roomCo2;
   out.optionalCo2 = sd.optionalCo2 || {};
-  out.complianceSafety = ((sd.perTier && sd.perTier.compliance) || []).some(function (r) {
-    var def = r && r.phase === 2 && r.seqKey && typeof SEQUENCE_SAVINGS_IMPACT !== 'undefined' ? SEQUENCE_SAVINGS_IMPACT[r.seqKey] : null;
-    return !!(def && def.type === 'safety');
-  });
   return out;
 }
 
@@ -22526,6 +22520,11 @@ function _rptProposalShowSavings(d) {
 // (_fmtUSD, the one dollar formatter); numbers align right with the same decimals in a column; the unit is in the column header; a total row is bold.
 // _rptA36Row makes one body row: cells = text (escaped here); o.right = the column numbers that align right; o.bold = a total row; o.boldFirst = the first cell bold.
 var _RPT_A36_DASH = '\u2014';
+// The three column headers of a cost, a saving and a payback in the proposal tables (Manager 2026-12-15): every one is an estimate. The one place of these words;
+// every proposal table (Cost Summary, Long-Term Vision, Order of Work, Itemized, Savings by Measure, Savings by Library, Monthly Savings) reads them.
+var _RPT_A36_HEAD_COST = 'Estimated cost ($)';
+var _RPT_A36_HEAD_SAVINGS = 'Estimated savings ($/yr)';
+var _RPT_A36_HEAD_YEARS = 'Estimated payback (years)';
 function _rptA36Row(cells, o) {
   var opt = o || {};
   return _rptA36WorkRow(
@@ -22552,8 +22551,8 @@ function _rptA36OptionSavingsCells(est) {
 }
 
 /**
- * _rptA36CostSummaryHTML - the Cost Summary table of the Service Proposal (page 1): Option | Includes | Price ($) and, with the savings box on,
- * Savings ($/yr) | Payback (years). One row per option; the optional room CO2 sensors of Recommended and Compliance have a row of their own.
+ * _rptA36CostSummaryHTML - the Cost Summary table of the Service Proposal (page 1): Option | Includes | Estimated cost ($) and, with the savings box on,
+ * Estimated savings ($/yr) | Estimated payback (years). One row per option; the optional room CO2 sensors of Recommended and Compliance have a row of their own.
  */
 function _rptA36CostSummaryHTML(d, HEAD) {
   var cost = _rptA36TierCostData(d);
@@ -22567,13 +22566,10 @@ function _rptA36CostSummaryHTML(d, HEAD) {
     var sav = showSavings && !t.none && sd && sd.option ? _rptA36OptionSavingsCells(sd.option[t.key]) : null;
     var cells = [
       t.label,
-      t.none ? 'Payback over ' + limit + ' years' : _rptA36TierPlain(t.key, !!cost.roomCo2, cost.complianceSafety),
+      t.none ? 'Payback over ' + limit + ' years' : _rptA36TierPlain(t.key, !!cost.roomCo2),
       t.none ? 'None now' : _fmtUSD(t.total),
     ];
-    // Compliance adds devices and safety programming and changes no energy sequence: its saving is $0 and it has no payback (Matt 2026-12-14).
-    var noSaving = t.key === 'compliance' ? '$0' : _RPT_A36_DASH;
-    var noYears = t.key === 'compliance' ? 'None' : _RPT_A36_DASH;
-    if (showSavings) cells.push(sav ? sav.usd : noSaving, sav ? sav.years : noYears);
+    if (showSavings) cells.push(sav ? sav.usd : _RPT_A36_DASH, sav ? sav.years : _RPT_A36_DASH);
     rows.push(_rptA36Row(cells, { right: right, boldFirst: true }));
   });
   // The optional room CO2 sensors: one row after the options (the price is not in the option price). Recommended and Compliance hold the same
@@ -22590,7 +22586,7 @@ function _rptA36CostSummaryHTML(d, HEAD) {
     if (showSavings) co2Cells.push(co2 ? co2.usd : _RPT_A36_DASH, co2 ? co2.years : _RPT_A36_DASH);
     rows.push(_rptA36Row(co2Cells, { right: right, boldFirst: true }));
   }
-  var heads = ['Option', 'Includes', 'Price ($)'].concat(showSavings ? ['Savings ($/yr)', 'Payback (years)'] : []);
+  var heads = ['Option', 'Includes', _RPT_A36_HEAD_COST].concat(showSavings ? [_RPT_A36_HEAD_SAVINGS, _RPT_A36_HEAD_YEARS] : []);
   return (
     '<div style="' + HEAD + '">Cost Summary</div>' +
     _rptA36WorkTable(showSavings ? [30, 28, 13, 15, 14] : [30, 46, 24], heads, rows)
@@ -23524,11 +23520,18 @@ function _rptA36TypeWorkModel(d) {
 }
 
 // One table cell (all the tables of this section): thin border, no fill.
+// The ONE alignment rule of the proposal tables (Matt 2026-12-15): a money value ($) is right-aligned; every other value cell of a number column (a count, a quantity, years, a percent, kWh,
+// therms, a dash) is centered; a text column stays left. o.right marks the number columns (the row builders), o.center a centered text column.
+var _RPT_A36_MONEY_CELL = /^-?\$[\d,]+(\.\d+)?$/;
+function _rptA36CellAlign(html, o) {
+  if (o.right) return _RPT_A36_MONEY_CELL.test(String(html)) ? 'right' : 'center';
+  return o.center ? 'center' : 'left';
+}
 function _rptA36WorkCell(html, opts) {
   var o = opts || {};
   return (
     '<' + (o.th ? 'th' : 'td') + (o.attrs ? ' ' + o.attrs : '') + ' style="padding:2px 5px;font-size:' + RPT_MIN_TEXT_PX + 'px;color:var(--rpt-page-text);border:1px solid var(--rpt-border);' +
-    (o.th ? 'font-weight:700;text-align:center;vertical-align:middle;' : 'vertical-align:top;text-align:' + (o.right ? 'right' : o.center ? 'center' : 'left') + ';') +
+    (o.th ? 'font-weight:700;text-align:center;vertical-align:middle;' : 'vertical-align:top;text-align:' + _rptA36CellAlign(html, o) + ';') +
     // a dash cell has the same weight in every row (Manager 2026-12-14): never bold, even in a bold or total row
     (html === '\u2014' ? 'font-weight:400;' : o.bold ? 'font-weight:700;' : '') + (o.extra || '') + '">' + html + '</' + (o.th ? 'th' : 'td') + '>'
   );
@@ -24034,7 +24037,7 @@ function _rptA36VisionInnerHTML(d) {
     if (withSavings) cells.push(r.totalSavings === null ? _RPT_A36_DASH : _fmtUSD(r.totalSavings));
     return _rptA36Row(cells, { right: right, boldFirst: true });
   });
-  var heads = ['Phase', 'Work', 'Price ($)'].concat(withSavings ? ['Savings ($/yr)', 'Payback (years)'] : []).concat(['Total price ($)']).concat(withSavings ? ['Total savings ($/yr)'] : []);
+  var heads = ['Phase', 'Work', _RPT_A36_HEAD_COST].concat(withSavings ? [_RPT_A36_HEAD_SAVINGS, _RPT_A36_HEAD_YEARS] : []).concat(['Total ' + _RPT_A36_HEAD_COST.toLowerCase()]).concat(withSavings ? ['Total ' + _RPT_A36_HEAD_SAVINGS.toLowerCase()] : []);
   var widths = withSavings ? [11, 25, 11, 12, 11, 15, 15] : [16, 40, 20, 24];
   var facts = data.facts ? '<div style="' + BODY + ';margin-top:6px">' + _escHtml(data.facts) + '</div>' : '';
   return '<div style="' + HEAD + '">Long-Term Vision</div>' + _rptA36WorkTable(widths, heads, rows) + facts;
@@ -24274,6 +24277,9 @@ function _rptA36ScopeOfWorkBlocks(d) {
   if (hardwareRows.length) tokens.push(scopeToken('Scope of Work: Hardware and Sensors', 'Work Item', hardwareRows));
   if (sequenceRows.length) tokens.push(scopeToken('Scope of Work: BAS Sequence Programming', 'Sequence', sequenceRows));
   if (pointRows.length) tokens.push(scopeToken('Scope of Work: Controller Points', 'Point', pointRows));
+  tokens.forEach(function (token) {
+    token.scopeKey = /Hardware/.test(token.head('')) ? 'hardware' : /Sequence/.test(token.head('')) ? 'sequence' : 'points'; // the page run places each table by this key (generateASHRAE36ProposalHTML)
+  });
   return tokens;
 }
 
@@ -24770,6 +24776,7 @@ function _rptA36ItemizedLines(d, key) {
         rows: foldedName ? ownRows : l.rows,
         devices: hasProgramming ? l.devices : [],
         basPoints: false,
+        oppKey: l.opp ? l.opp.key : '',
         typeNo: l.opp && l.opp.n !== undefined ? l.opp.n : null, // the number of the opportunity type (the Audit's), for the Itemized table by type
       });
       if (foldedName) {
@@ -24824,11 +24831,24 @@ function _rptA36ItemizedLines(d, key) {
       var priceGap = det.subtotalR - priced.reduce(function (s, l) { return s + l.price; }, 0);
       if (priceGap !== 0) priced.reduce(function (a, l) { return l.price > a.price ? l : a; }).price += priceGap;
     }
-    // The saving of each line (Manager 2026-12-15): the ONE value, the measure of Savings by Measure shared among its lines (_rptSavLineValues). Compliance claims no energy savings; the savings box
+    // The saving of each line (Manager 2026-12-15): the ONE value, the measure of Savings by Measure shared among its lines (_rptSavLineValues); the savings box
     // off gives none. The Itemized tables and the Order of Work add these same values, so a measure never shows two savings.
-    var lineSavings = key !== 'compliance' && _rptProposalShowSavings(d) && typeof _rptSavLineValues === 'function' ? _rptSavLineValues(d, sd, key, lines) : null;
+    var lineSavings = _rptProposalShowSavings(d) && typeof _rptSavLineValues === 'function' ? _rptSavLineValues(d, sd, key, lines) : null;
+    var lineClaims = typeof _rptSavLineClaims === 'function' ? _rptSavLineClaims(sd, key, lines) : null;
     lines.forEach(function (l, i) {
       l.savings = lineSavings ? lineSavings[i] : null;
+      l.noClaim = lineClaims ? !lineClaims[i] : false; // no estimate: a dash, under "Other work" (Manager 2026-12-15)
+      // The disabled sequences are two kinds of work with two names (Manager 2026-12-15, one name for one work in a table): the re-enabled economizer is part of the Economizer measure, the safety
+      // sequences (freeze protection, pump trip, plant lockout) have no estimate. Another line of the same name in the same table is a defect.
+      if (l.work === _rptA36ScopeFirstUpper(A36_SCOPE_PROGRAM.disabledSequences.plain) && lineClaims) l.work = l.noClaim ? 'Safety sequences re-enable' : 'Economizer';
+    });
+    // One row for each measure: an override release or the re-enabled economizer takes the number of the opportunity type of the measure it belongs to (the type that holds that sequence, in
+    // the Work by Opportunity Type model), so the row has the same number in every option; with no such type (the chilled water pump) it keeps its own.
+    lines.forEach(function (l) {
+      var released = l.oppKey === 'disabledSequences' ? 'ahu_economizer' : /Override$/.test(l.oppKey || '') && typeof msReleases === 'function' ? msReleases(l.oppKey) : null;
+      if (!released || l.noClaim || !typeModel) return;
+      var ownType = typeModel.types.filter(function (t) { return t.rows.some(function (r) { return r.opp && r.opp.key === released; }); })[0];
+      if (ownType) l.typeNo = ownType.n;
     });
     out = lines.length ? { lines: lines, subtotalR: det.subtotalR } : null;
   }
@@ -24837,9 +24857,9 @@ function _rptA36ItemizedLines(d, key) {
 }
 
 // The savings and payback cells of one cost line of the Itemized pages (Manager 2026-12-14): whole dollars and one decimal of years (the basis of _rptA36OptionSavingsCells). The value is
-// _pricingLineSavings. A line with no estimate, or with no saving, prints $0 and a dash; a line that costs energy prints its negative saving and a dash.
+// _pricingLineSavings. A line with no estimate prints a dash in both columns; a line with an estimate of no saving prints $0 and a dash; a line that costs energy prints its negative saving and a dash.
 function _rptA36ItemizedSavingsCells(line) {
-  if (!line) return { savings: '$0', years: _RPT_A36_DASH };
+  if (!line) return { savings: _RPT_A36_DASH, years: _RPT_A36_DASH }; // no estimate: a dash, never $0 (Manager 2026-12-15)
   return { savings: _fmtUSD(line.usd), years: line.usd > 0 && line.years !== null && line.years !== undefined ? line.years.toFixed(1) : _RPT_A36_DASH };
 }
 
@@ -24944,11 +24964,13 @@ function _rptA36OrderOfWorkSteps(d) {
   var itemized = _rptA36ItemizedLines(d, 'recommended');
   var prices = kinds.map(function () { return 0; });
   var lineSavings = kinds.map(function () { return 0; });
+  var stepClaims = kinds.map(function () { return false; });
   ((itemized && itemized.lines) || []).forEach(function (line) {
     var at;
     line.rows.forEach(function (r) {
       if (at === undefined && stepOf[r.id] !== undefined) at = stepOf[r.id];
     });
+    if (at !== undefined && !line.noClaim) stepClaims[at] = true;
     if (at !== undefined && line.price > 0) prices[at] += Math.round(line.price);
     if (at !== undefined && line.savings) lineSavings[at] += line.savings;
   });
@@ -24967,7 +24989,7 @@ function _rptA36OrderOfWorkSteps(d) {
     if (uncounted.length && _rptA36UncountedWork(uncounted) !== 'Included') parts.push(_rptA36UncountedWork(uncounted));
     var libs = {};
     rows.forEach(function (r) { libs[r.building] = true; });
-    return { kind: st.kind, name: _RPT_A36_ORDER_NAMES[st.kind] || st.kind, libraries: Object.keys(libs).length, quantity: parts.length ? parts.join(', ') : _RPT_A36_DASH, price: prices[i], savings: savings ? savings[i] : null };
+    return { kind: st.kind, name: _RPT_A36_ORDER_NAMES[st.kind] || st.kind, libraries: Object.keys(libs).length, quantity: parts.length ? parts.join(', ') : _RPT_A36_DASH, price: prices[i], savings: savings ? savings[i] : null, noClaim: !!savings && !stepClaims[i] };
   });
   // The order (Matt 2026-12-07: "why would the payback not decide the order"): the steps that must come first keep their place (the equipment check; the meters, so they measure
   // before and after the changes; the overrides, which stop the sequences from working); the steps after them go by payback, shortest first, a step with no saving last. Order only:
@@ -24989,7 +25011,7 @@ function _rptA36OrderOfWorkSteps(d) {
 }
 
 /**
- * _rptA36RecommendedTimelineHTML - the Recommended Order of Work as a table (Manager 2026-12-14): Step | Work | Libraries | Quantity | Price ($) | Savings ($/yr), one row for each kind of
+ * _rptA36RecommendedTimelineHTML - the Recommended Order of Work as a table (Manager 2026-12-14): Step | Work | Libraries | Quantity | Estimated cost ($) | Estimated savings ($/yr), one row for each kind of
  * work (the step plan, _rptA36RecommendedStepPlan), each kind listed once (Matt 2026-11-19), and the total (the Recommended price and saving). The numbers are _rptA36OrderOfWorkSteps.
  * '' when Recommended has no priced work and is not empty by the payback limit.
  */
@@ -25007,14 +25029,14 @@ function _rptA36RecommendedTimelineHTML(d) {
   var right = withSavings ? [2, 4, 5] : [2, 4];
   rows = data.steps.map(function (st, idx) {
     var cells = ['Step ' + (idx + 1), st.name, rptCount(st.libraries), st.quantity, _fmtUSD(st.price)];
-    if (withSavings) cells.push(_fmtUSD(st.savings));
+    if (withSavings) cells.push(st.noClaim ? _RPT_A36_DASH : _fmtUSD(st.savings)); // a step with no estimate: a dash, never $0
     return _rptA36Row(cells, { right: right, boldFirst: true });
   });
   var totalCells = ['Total', '', '', '', _fmtUSD(data.total.price)]; // no Libraries total: a library is in several steps, so the rows do not add up (v453)
   if (withSavings) totalCells.push(_fmtUSD(data.total.savings));
   rows.push(_rptA36Row(totalCells, { right: right, bold: true }));
   widths = withSavings ? [8, 26, 10, 31, 12.5, 12.5] : [10, 32, 12, 28, 18];
-  heads = ['Step', 'Work', 'Libraries', 'Quantity', 'Price ($)'].concat(withSavings ? ['Savings ($/yr)'] : []);
+  heads = ['Step', 'Work', 'Libraries', 'Quantity', _RPT_A36_HEAD_COST].concat(withSavings ? [_RPT_A36_HEAD_SAVINGS] : []);
   return '<div style="margin-top:6px">' + _rptA36TableBlock('Recommended: Order of Work', widths, heads, rows) + '</div>';
 }
 
@@ -25041,10 +25063,18 @@ function _rptA36MeasureRowName(label) {
 }
 // The short name of a measure in the proposal tables, one name for each measure: the one name of the work (_rptA36MeasureRowName); a manual override reads
 // "Override: <setpoint>"; the room CO2 sensors read "Room CO2 sensors" (Matt 2026-12-14: one short name, used in every table).
+// An override release is part of the measure it releases (Matt 2026-12-15: "why ... 2 line items for the same savings?"): the name of the measure of an override, read from the ONE map of
+// what each override frees (MS_OWNERS releases, msReleases in computations/measure-savings.js): the supply air temperature override is part of "Supply air temperature reset", and so on.
+// plain = the setpoint words of the override ("supply air temperature"); '' when no override has that setpoint or the key frees no named measure.
+function _rptA36OverrideMeasure(plain) {
+  var overrideKey = Object.keys(A36_SCOPE_OVERRIDE_PLAIN).filter(function (k) { return A36_SCOPE_OVERRIDE_PLAIN[k].replace(/ setpoint$/, '') === plain; })[0];
+  var released = overrideKey && typeof msReleases === 'function' ? msReleases(overrideKey) : null;
+  return released && A36_SCOPE_PROGRAM[released] ? _rptA36ScopeFirstUpper(A36_SCOPE_PROGRAM[released].plain) : '';
+}
 function _rptA36MeasureShortName(label) {
   var name = _rptA36MeasureRowName(label);
   var override = /^Remove the manual override on the (.+?)( setpoint)?$/.exec(name);
-  if (override) return 'Override: ' + override[1];
+  if (override) return _rptA36OverrideMeasure(override[1]) || 'Override: ' + override[1];
   if (/^Room CO2 sensors/.test(name)) return 'Room CO2 sensors';
   return name;
 }
@@ -25075,10 +25105,11 @@ function rptPageASHRAE36ProposalPricing(n, d, opts) {
     estimateState = null;
   }
 
-  // Column order Recommended | Compliance | Full Scope is a readability choice, NOT an assertion that the dollar totals ascend/descend in that order.
+  // The Itemized tables follow in the order Compliance, Recommended, Full Scope (a page-fit choice, Manager 2026-12-15: every table stays whole and the proposal stays at 10 pages or fewer;
+  // it is not an assertion that the dollar totals ascend in that order).
   var tierCols = [
-    { key: 'recommended', label: 'Recommended' },
     { key: 'compliance', label: 'Compliance' },
+    { key: 'recommended', label: 'Recommended' },
     { key: 'full-scope', label: 'Full Scope' },
   ];
 
@@ -25136,10 +25167,10 @@ function rptPageASHRAE36ProposalPricing(n, d, opts) {
       var optionPrice = (_rptA36TierCostData(d).tiers.filter(function (t) { return t.key === c.key; })[0] || {}).total;
 
       // The estimated savings and payback of each line (Service Proposal option costEstimateSavings, Matt 2026-11-25, 38a8f08f): two more columns and a
-      // total row when the box is on and the option has an estimate. Compliance claims no energy savings: no columns. The saving of a line is line.savings, the ONE value of the proposal
+      // total row when the box is on and the option has an estimate. The saving of a line is line.savings, the ONE value of the proposal
       // (Manager 2026-12-15: the measure of Savings by Measure, _rptSavLineValues), so a work shows the same saving here, in the Order of Work and in Savings by Measure. The lines add up to the option
       // total (the same total as the Cost Summary: whole dollars, one decimal of years). The payback is the price of the work over that saving.
-      var savEst = _rptProposalShowSavings(d) && c.key !== 'compliance' ? summaryData.option && summaryData.option[c.key] : null;
+      var savEst = _rptProposalShowSavings(d) ? summaryData.option && summaryData.option[c.key] : null;
       var optionCells = savEst ? _rptA36OptionSavingsCells(savEst) : null;
       var savTotal = optionCells ? { savings: optionCells.usd, years: optionCells.years } : null;
       var withSav = !!savTotal;
@@ -25169,7 +25200,7 @@ function rptPageASHRAE36ProposalPricing(n, d, opts) {
       libraryOrder.forEach(function (gk) {
         var g = byLibrary[gk];
         g.lines.forEach(function (line) {
-          var typeNo = line.typeNo === undefined ? null : line.typeNo;
+          var typeNo = line.typeNo === undefined || line.noClaim ? null : line.typeNo; // a line with no estimate is no numbered energy measure: it is listed under "Other work"
           var wk = (typeNo === null ? 'other' : typeNo) + '|' + line.work;
           if (!workOf[wk]) {
             workOf[wk] = { typeNo: typeNo, work: line.work, libs: [], qty: 0, price: 0, sav: 0, first: workRows.length };
@@ -25197,7 +25228,8 @@ function rptPageASHRAE36ProposalPricing(n, d, opts) {
       workRows.forEach(function (w) {
         if (w.typeNo === null) pushOtherHead();
         var years = withSav && w.sav > 0 && w.price > 0 ? simplePayback(w.price, 0, w.sav).years : null;
-        agg.push({ no: w.typeNo !== null && w.typeNo !== lastType ? String(w.typeNo) : '', work: w.work, libs: w.libs.length || null, qty: w.qty, lineTotal: w.price, sav: withSav ? _rptA36ItemizedSavingsCells({ usd: w.sav, years: years }) : null });
+        var noEstimate = w.typeNo === null && !(w.sav > 0); // no estimate for the work: a dash in both columns, never $0
+        agg.push({ no: w.typeNo !== null && w.typeNo !== lastType ? String(w.typeNo) : '', work: w.work, libs: w.libs.length || null, qty: w.qty, lineTotal: w.price, sav: withSav ? (noEstimate ? _rptA36ItemizedSavingsCells(null) : _rptA36ItemizedSavingsCells({ usd: w.sav, years: years })) : null });
         lastType = w.typeNo;
       });
       if (basLines) {
@@ -25208,7 +25240,7 @@ function rptPageASHRAE36ProposalPricing(n, d, opts) {
 
       // One table token of the shared proposal table style (_rptA36WorkTable: zebra rows, shaded "Other work" and total rows). The page run of the proposal
       // (_rptA36PagesFromTokens) places it, so a short table shares the page of the table before it (Matt 2026-12-14: "5-10 pages at most").
-      var itHeads = ['No.', 'Work', 'Libraries', 'Quantity', 'Price ($)'].concat(withSav ? ['Savings ($/yr)', 'Payback (years)'] : []);
+      var itHeads = ['No.', 'Work', 'Libraries', 'Quantity', _RPT_A36_HEAD_COST].concat(withSav ? [_RPT_A36_HEAD_SAVINGS, _RPT_A36_HEAD_YEARS] : []);
       var itWidths = withSav ? [6, 35, 10, 10, 13, 13, 13] : [6, 49, 13, 13, 19];
       var itRight = withSav ? [0, 2, 3, 4, 5, 6] : [0, 2, 3, 4];
       var countText = function (v) { return v === null || v === undefined ? '' : rptCount(v || 0); };
@@ -29230,6 +29262,7 @@ function _a36DetDisabledSequences(b, groups, projId) {
     units: affected.length,
     total: groupTotal,
     disabledCount: hits.length, // the sequences to enable (the hours of the cost line)
+    disabledEconCount: hits.filter(function (h) { return h.def.id === 'econ_disabled'; }).length, // of them, the disabled economizers (energy: the economizer estimate, _pricingOptionSavingsEstimate)
     disabledPhrases: by.map(function (e) { return e.def.phrase; }), // the sequences by wording (the Executive Summary names them)
     disabledShort: by.map(function (e) { return e.def.short; }), // the same, as short names (the Service Proposal names the sequences of its type sentence)
     affected: affected,
@@ -31792,6 +31825,13 @@ function generateASHRAE36ProposalHTML(data, selectedSections) {
     _flow.push(_rptA36BlockToken(blk.html, 'proposalVision'));
   });
   if (_orderHtml) _flow.push(_rptA36BlockToken(_orderHtml, 'proposalPhaseTable'));
+  // Every table stays whole and the proposal stays at 5 to 10 pages (Manager 2026-12-15): the three Scope of Work tables share pages with the tables they fit beside (the page run, _rptA36PagesFromTokens,
+  // starts a whole table on a new page when it does not fit): Sequence Programming after the Order of Work, Hardware and Sensors after Savings by Measure, Controller Points after Savings by Library.
+  var _scopeOfWork = s.proposalScope === true ? _rptA36ScopeOfWorkBlocks(data) : [];
+  var _scopeOf = function (key) {
+    return _scopeOfWork.filter(function (t) { return t.scopeKey === key; })[0] || null;
+  };
+  if (_scopeOf('sequence')) _flow.push(_scopeOf('sequence'));
   var _scopeTokens = _phaseTableOn ? _rptA36WorkByTypeTokens(data) : [];
   var _scopeToken = function (key) {
     return _scopeTokens.filter(function (t) { return t.key === key; })[0] || null;
@@ -31799,13 +31839,8 @@ function generateASHRAE36ProposalHTML(data, selectedSections) {
   var _flowTokens = [_scopeToken('type'), _scopeToken('kind'), _scopeToken('library')]; // Devices by Kind shares the page after the long Work by Opportunity Type table
   _flowTokens.forEach(function (t) { if (t) t.sectionKey = 'proposalPhaseTable'; });
   [_savingsParts.measure, _savingsParts.library].forEach(function (t) { if (t) t.sectionKey = 'costEstimate'; });
-  _flow = _flow.concat([_flowTokens[0], _flowTokens[1], _flowTokens[2], _savingsParts.measure, _savingsParts.library].filter(Boolean));
-  // Then the Scope of Work tables, the Itemized tables and the Monthly Savings tables, in the same run (Matt 2026-12-14: "5-10 pages at most"): a short table shares a page.
-  if (s.proposalScope === true) {
-    _rptA36ScopeOfWorkBlocks(data).forEach(function (token) {
-      _flow.push(token);
-    });
-  }
+  _flow = _flow.concat([_flowTokens[0], _flowTokens[1], _flowTokens[2], _savingsParts.measure, _scopeOf('hardware'), _savingsParts.library, _scopeOf('points')].filter(Boolean));
+  // Then the Itemized tables and the Monthly Savings tables, in the same run (Matt 2026-12-14: "5-10 pages at most"): a short table shares a page.
   if (_costPagesOn && s.costEstimateItemized === true) _flow = _flow.concat(rptPageASHRAE36ProposalPricing(pageNum, data, { itemized: true, tokens: true }));
   _savingsParts.monthly.forEach(function (t) {
     t.sectionKey = 'costEstimate';

@@ -110,7 +110,7 @@ const ok = (c, m) => {
       res.it = {
         recOn: pick(itOn, 'Recommended'), recOff: pick(itOff, 'Recommended'),
         compOn: pick(itOn, 'Compliance'), fullOn: pick(itOn, 'Full Scope'),
-        recPriceSum: (() => { const m = pick(itOn, 'Recommended').match(/ [123] Sequence K\d \d \d \$([\d,]+) /g) || []; return m.reduce((t, x) => t + parseInt(x.match(/\$([\d,]+)/)[1].replace(/,/g, ''), 10), 0); })(),
+        recPriceSum: (() => { const m = pick(itOn, 'Recommended').match(/ (?:[123] )?Sequence K\d \d \d \$([\d,]+) /g) || []; return m.reduce((t, x) => t + parseInt(x.match(/\$([\d,]+)/)[1].replace(/,/g, ''), 10), 0); })(),
         recTotalPrice: parseInt((pick(itOn, 'Recommended').match(/Option total \$([\d,]+)/) || [0, '-1'])[1].replace(/,/g, ''), 10),
         line: _pricingLineSavingsText(optEst, itemRows),
         line2: _pricingLineSavingsText(optEst, [itemRows[1]]),
@@ -124,12 +124,12 @@ const ok = (c, m) => {
     if (process.env.DUMP) require('fs').writeFileSync(process.env.DUMP, out.off + ' ===== ' + out.on);
     ok(out.box && out.box.defaultOn === false && out.box.indent === true && out.box.after === 'costEstimateItemized', 'box costEstimateSavings: default off (Matt 2026-12-10), indented, after Itemized: ' + JSON.stringify(out.box));
     ok(out.off === out.missing, 'a missing box key renders the same as false (the box is opt-in, Matt 2026-12-10)');
-    ok(/Savings \(\$\/yr\)/.test(out.on) && /\$4,400/.test(out.on), 'ON: the savings column and the option savings figure of the Cost Summary (Matt 2026-12-14: figures in tables, no sentences)');
+    ok(/Estimated savings \(\$\/yr\)/.test(out.on) && /\$4,400/.test(out.on), 'ON: the savings column and the option savings figure of the Cost Summary (Matt 2026-12-14: figures in tables, no sentences)');
     ok(/Optional room CO2 sensors[^$]*\$[\d,]+\s*\$1,500/.test(out.on), 'ON: the optional room CO2 row of the Cost Summary has its savings');
-    ok(/Compliance\s*Missing Guideline 36 devices\s*\$[\d,]+\s*\$0\s*None/.test(out.on), 'ON: the Compliance row says $0 and no payback (Matt 2026-12-14)');
+    ok(/Compliance\s*Guideline 36 devices and sequences\s*\$[\d,]+\s*\u2014\s*\u2014/.test(out.on) && !/\bNone\b/.test(out.on), 'ON: the Compliance row has no special $0 or None: with no estimate it shows dashes like every option (round 4, 2026-12-15)');
     ok(!/Devices only/i.test(out.on), 'ON: no cell says Devices only (Matt 2026-12-14)');
     ok(!/savings|payback|per year|range/i.test(out.off), 'OFF: no savings, payback, per year or range text in the proposal: ' + (out.off.match(/.{0,60}(savings|payback|per year|range).{0,60}/i) || [''])[0]);
-    ok(!/Cost Estimate/.test(out.on) && /Savings \(\$\/yr\)/.test(out.on), 'ON: no Cost Estimate page (Matt 2026-12-14); the savings columns are printed');
+    ok(!/Cost Estimate/.test(out.on) && /Estimated savings \(\$\/yr\)/.test(out.on), 'ON: no Cost Estimate page (Matt 2026-12-14); the savings columns are printed');
     ok(!/The options below are three ways/.test(out.off), 'OFF: no Cost Estimate page (the Cost Summary of page 1 is the one cost table)');
     const money = (t) => Array.from(new Set(t.match(/\$[\d,]+/g) || [])).sort(); // each distinct figure once: OFF has no Cost Estimate page that repeats the prices
     const onMoney = money(out.on);
@@ -137,9 +137,9 @@ const ok = (c, m) => {
     ok(offMoney.length > 0 && offMoney.every((f) => onMoney.indexOf(f) >= 0), 'prices identical: every dollar figure of OFF is also in ON (' + offMoney.length + ' distinct figures)');
     ok(out.tabNone.indexOf('estimated payback of each item is over 10 years') >= 0 && out.tabNoneOff === 'No work is recommended now.' && /estimated payback about 6 years/.test(out.tabEst), 'Cost Estimate tab texts unchanged; the reason is dropped only on request');
     const money2 = (t) => (t.match(/\$[\d,]+/g) || []).slice().sort();
-    ok(/No\. Work Libraries Quantity Price \(\$\) Savings \(\$\/yr\) Payback \(years\)/.test(out.it.recOn), 'ITEMIZED ON: Recommended (by opportunity type) has the columns No., Work, Libraries, Quantity, Price ($), Savings and Payback (Manager 2026-12-14)');
+    ok(/No\. Work Libraries Quantity Estimated cost \(\$\) Estimated savings \(\$\/yr\) Estimated payback \(years\)/.test(out.it.recOn), 'ITEMIZED ON: Recommended (by opportunity type) has the columns No., Work, Libraries, Quantity, Estimated cost ($), Estimated savings and Estimated payback (Manager 2026-12-15)');
     // the rows by type: No. | Work | Libraries | Quantity | Price | Savings | Payback. The rounding gap of the option price goes to the largest line (K1), so its price is not the bare $1,000.
-    ok(/ 1 Sequence K1 1 2 \$[\d,]+ \$300 \d+\.\d /.test(out.it.recOn) && / 2 Sequence K2 1 1 \$500 \$0 \u2014/.test(out.it.recOn) && / 3 Sequence K3 1 1 \$250 \$0 \u2014/.test(out.it.recOn), 'ITEMIZED ON: the row with an estimate shows $300 and its years; the rows without one show $0 and a dash; rows in the order of No.: ' + out.it.recOn.slice(150, 400));
+    ok(/ 1 Sequence K1 1 2 \$[\d,]+ \$300 \d+\.\d /.test(out.it.recOn) && /Other work\s*Sequence K2 1 1 \$500 \u2014 \u2014\s*Sequence K3 1 1 \$250 \u2014 \u2014/.test(out.it.recOn), 'ITEMIZED ON: the row with an estimate shows $300 and its years; the rows without one are listed under Other work with a dash for savings and payback (Manager 2026-12-15): ' + out.it.recOn.slice(150, 400));
     ok(!/subtotal|Rounding/.test(out.it.recOn), 'ITEMIZED ON: no library subtotal rows and no Rounding row');
     ok(out.it.recPriceSum === out.it.recTotalPrice, 'ITEMIZED ON: the row prices add up to the Option total price (' + out.it.recPriceSum + ' vs ' + out.it.recTotalPrice + ')');
     ok(out.it.line1 && out.it.line1.savings === '$300' && out.it.line1.years === '3' && out.it.line2 === null, 'line estimate = its items (rounded to $100, payback = price / savings); a line without an estimate is null');

@@ -111,10 +111,11 @@ const sum = (rs) => rs.reduce((s, r) => s + r.lineTotal, 0);
   near(by.terminalStandard.usd.likely, 568.27, 0.0001, 'terminal minimum airflow alone');
   near(by.hwDpOverride.usd.likely, 73.61, 0.0001, 'pump pressure override alone');
   assert.ok(by.ahu_dsp_reset.inputs.likely.length > 3 && by.ahu_dsp_reset.steps.likely.length > 2, 'each item carries its inputs and steps');
-  assert.strictEqual(by.powerMeter.claimed, false, 'a power meter claims no energy');
+  assert.strictEqual(by.powerMeter.claimed, true, 'a power meter claims demand limiting dollars (msPowerMeter, 2026-12-15)');
+  assert.strictEqual(by.powerMeter.hasData, false, 'a building with no billed kW has no power meter estimate: the line keeps its place');
   assert.strictEqual(by.ahu_min_oa.claimed, false, 'minimum outdoor air claims no energy');
   assert.strictEqual(by.ahu_freeze_prot.claimed, false, 'freeze protection claims no energy');
-  assert.strictEqual(by.ahu_min_oa.over || by.powerMeter.over || by.ahu_freeze_prot.over, false, 'no-claim items are never over the limit');
+  assert.strictEqual(by.ahu_min_oa.over || by.powerMeter.over || by.ahu_freeze_prot.over, false, 'no-claim items and a meter with no estimate are never over the limit');
   ok('estimate: kWh, therms, dollars and payback equal the hand values; overlap is the product; an override counts once with its sequence');
 }
 // 2. no utility data = no estimate (the items stay, the display is empty)
@@ -192,10 +193,10 @@ const sum = (rs) => rs.reduce((s, r) => s + r.lineTotal, 0);
   const sb = make({ 'Test Hall': use }, counts);
   const e = sb._pricingOptionSavingsEstimate('p', rows, est, { grand: sum(rows) });
   assert.strictEqual(sb._pricingOptionEstimateText(e, 'recommended'), 'Estimated savings $3,000 per year; estimated payback about 3 years.');
-  assert.strictEqual(sb._pricingOptionEstimateText(e, 'compliance'), 'No energy savings claimed: this option installs devices and safety programming.');
+  assert.strictEqual(sb._pricingOptionEstimateText(e, 'compliance'), 'Estimated savings $3,000 per year; estimated payback about 3 years.', 'Compliance reads its own estimate like every option (round 4, 2026-12-15)');
   // (Matt 2026-11-23 8c5bfd4a) the basis sentence names the engineering formulas
   assert.strictEqual(sb._pricingEstimateBasisText('2025', 'Kansas City'), "Savings are estimated with engineering formulas for each measure (fan and pump laws, airflow and heat transfer with typical Kansas City weather) from each building's 2025 utility use and its equipment.");
-  ok('sentences: estimate with payback, Compliance claims none, one basis sentence');
+  ok('sentences: estimate with payback, Compliance reads its own estimate, one basis sentence');
 }
 // 6b. (Matt 2026-11-23, 5df0a14e) the per-item cells and the top line of the Cost Estimate tab: same numbers, same rounding, site only
 {
@@ -223,7 +224,7 @@ const sum = (rs) => rs.reduce((s, r) => s + r.lineTotal, 0);
     sb._pricingOptionTopLineText(e, 'recommended'),
     'Estimated savings $3,000 per year · payback about 3 years',
   );
-  assert.strictEqual(sb._pricingOptionTopLineText(e, 'compliance'), 'No energy savings claimed: this option installs devices and safety programming.');
+  assert.strictEqual(sb._pricingOptionTopLineText(e, 'compliance'), 'Estimated savings $3,000 per year · payback about 3 years');
   assert.strictEqual(sb._pricingOptionTopLineText(null, 'recommended'), '');
   const noUse = make({}, counts)._pricingOptionSavingsEstimate('p', rows, est, { grand: sum(rows) });
   assert.strictEqual(make({}, counts)._pricingOptionTopLineText(noUse, 'recommended'), '', 'no data: no line');

@@ -7,6 +7,13 @@
 //   B. Scope of Work: Hardware and Sensors = the kinds of Devices by Kind with the same counts (the sum is the Full Scope devices), then the controller points that need no new hardware
 //      as "N points" (never counted as devices); BAS Sequence Programming = every sequence of the priced Full Scope rows with its count (the sum is the Full Scope sequences);
 //      every Purpose cell is 6 words or fewer.
+//   C. A folded program (the minimum outdoor air under the supply air temperature reset) is a line of its own in every option.
+//   E. (round 5, 2026-12-15) one alignment rule (money right, every other value centered, _rptA36CellAlign); Full Scope shows at least the largest value of a measure in Recommended or
+//      Compliance (_rptSavMeasureColumns); a line with no estimate prints a dash and is listed under Other work (_rptSavLineClaims); disabled economizers use the economizer item;
+//      folded programs follow their root in the membership rule.
+//   D. (round 4, 2026-12-15) Compliance = the missing Guideline 36 devices + the programming of the sequence each device serves (the pairing rule of the Recommended units,
+//      _pricingPairHwSeq), taken from the same priced catalog rows as Full Scope; Compliance has savings and a payback from the one path (_rptSavLineValues, Savings by Measure,
+//      Savings by Library, Monthly Savings); no "$0" / "None" special case; every cost, saving and payback header reads "Estimated ...".
 // Run: CH_TMP_ROOT=<scratch> node tools/test-proposal-one-saving-2026-12-15.js   (exit 0 = all pass)
 'use strict';
 const path = require('path');
@@ -153,6 +160,93 @@ const ok = (c, m) => {
         window._a36OpportunityList = realList;
       }
 
+      // D1. the real pricing rows of a synthetic project: Compliance holds the devices and the sequences they serve (same rows as Full Scope)
+      {
+        const PID2 = 900464;
+        projects.push({ id: PID2, name: 'Synthetic Library District Two', client: 'Synthetic Library District Two', type: 'K-12', start: '2025-01-01' });
+        const eq2 = [mk('c1', A, 'ahu', 'AHU-A', { 'Supply Air Temp': '55.2 F' }), mk('c2', A, 'ahu', 'AHU-B', { 'Supply Air Temp': '55.2 F', 'Supply Fan Status': 'On' })];
+        await sset('en_eqmatrix_' + PID2, { rows: eq2, importedAt: null, buildings: [A] });
+        await sset('en_audit_' + PID2, { findings: [], edits: {}, evidence: {} });
+        const catRows = buildCatalogRows(PID2);
+        const compRows = _pricingComplianceRowsAll(PID2);
+        const fullRows = _pricingFullScopeRowsAll(PID2);
+        const fullById = {};
+        fullRows.forEach((r) => { fullById[r._baseId] = r; });
+        res.comp = {
+          hwCat: catRows.filter((r) => r.phase === 1).map((r) => r.id),
+          hwComp: compRows.filter((r) => r.phase === 1).map((r) => r.id),
+          seqComp: compRows.filter((r) => r.phase === 2).map((r) => (r.seqKey + ':' + r._hwGroup)),
+          seqCatReady: catRows.filter((r) => r.phase === 2 && r._hwGroup === 'ready').map((r) => r.seqKey),
+          sameAsFull: compRows.filter((r) => r.phase === 2).every((r) => fullById[r.id] && fullById[r.id].lineTotal === r.lineTotal && fullById[r.id].qty === r.qty),
+          src: String(_pricingComplianceRowsAll),
+          textSrc: String(_pricingOptionEstimateText) + String(_pricingOptionTopLineText),
+        };
+      }
+
+      // D2. a Compliance option with a saving: the report tables
+      {
+        const devC = { id: 'c1', building: A, phase: 1, qty: 2, item: 'Duct Static Pressure Sensors', deviceLabel: 'Duct Static Pressure Sensors', _pointKey: 'dsp', lineTotal: 200 };
+        const compRows2 = [devC, seqRow('c2', A, 'ahu_economizer', 2, 600)];
+        const compItems = [item('c2', A, 'Economizer', 200, { rowIds: ['c2', 'c1'] })];
+        const compEst = { display: { likely: 200, years: 4 }, total: { usd: { likely: 200 }, years: { likely: 4 } }, items: compItems, co2: [] };
+        const Tcomp = { annual: { total: 200 }, buildings: [], measures: [{ label: 'Economizer', total: 200 }] };
+        const dC = mkD();
+        dC._a36ProposalSummary.perTier.compliance = JSON.parse(JSON.stringify(compRows2));
+        dC._a36ProposalSummary.tierTotals.compliance = tot(800, 200, 600);
+        dC._a36ProposalSummary.option.compliance = compEst;
+        dC._a36SavOptions = [dC._a36SavOptions[0], { key: 'compliance', name: 'Compliance', est: compEst, T: Tcomp }, dC._a36SavOptions[1]];
+        delete dC._a36TierCostCache;
+        const itC = parseToken0(rptPageASHRAE36ProposalPricing(1, dC, { itemized: true, tokens: true }));
+        const compTable = itC.filter((p) => p.title.indexOf('Itemized Measures, Compliance') === 0)[0] || { rows: [] };
+        const compMeasure = parseToken(_rptSavMeasureToken(_rptSavOptions(dC, dC._a36ProposalSummary)));
+        const host = document.createElement('div');
+        host.innerHTML = _rptA36CostSummaryHTML(dC, '');
+        const csRows = [...host.querySelectorAll('tbody tr')].map((tr) => [...tr.children].map((c) => c.textContent.trim()));
+        const heads = (tok) => tok.headers.slice();
+        res.compD = {
+          itemRows: compTable.rows,
+          measureRows: compMeasure.rows,
+          measureHeads: heads(_rptSavMeasureToken(_rptSavOptions(dC, dC._a36ProposalSummary))),
+          costRows: csRows,
+          costHeads: [...host.querySelectorAll('thead th')].map((c) => c.textContent.trim()),
+          lineSav: _rptA36ItemizedLines(dC, 'compliance').lines.map((l) => l.savings),
+          itemizedHeads: [...new Set(itC.map((p) => p.title))].length,
+          itemHeadCells: (() => { const t = rptPageASHRAE36ProposalPricing(1, dC, { itemized: true, tokens: true })[1]; return t.headers.slice(); })(),
+          monthlyHeads: (() => { try { return _rptSavMonthlyToken({ key: 'compliance', name: 'Compliance', est: compEst, T: { annual: { total: 200 }, buildings: [{ building: A, kwh12: new Array(12).fill(1), therms12: new Array(12).fill(0), usd12: new Array(12).fill(1) }], measures: [], total: new Array(12).fill(1) } }, { libraries: [{ building: A, label: '2025', kwh: new Array(12).fill(10), therms: new Array(12).fill(1), cost: new Array(12).fill(5) }] }).rowsHtml.map((r) => r.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim().split(' ')[0]); } catch (e) { return 'ERR ' + e.message; } })(),
+          costSrc: String(_rptA36CostSummaryHTML) + String(_rptA36CostSummaryHTML),
+          lineSrc: String(_rptA36ItemizedLines),
+          tableSrc: String(rptPageASHRAE36ProposalPricing),
+          consts: [_RPT_A36_HEAD_COST, _RPT_A36_HEAD_SAVINGS, _RPT_A36_HEAD_YEARS],
+          libHeads: _rptSavLibraryToken([{ key: 'compliance', name: 'Compliance', est: compEst, T: { annual: { total: 200 }, buildings: [{ building: A, total: 200, kwh12: new Array(12).fill(1), therms12: new Array(12).fill(0), usd12: new Array(12).fill(1) }], measures: [], total: new Array(12).fill(1) } }], { libraries: [{ building: A, label: '2025', kwh: new Array(12).fill(10), therms: new Array(12).fill(1), cost: new Array(12).fill(5) }] }, dC).headers,
+        };
+      }
+
+      // E. round 5
+      {
+        const row = _rptA36Row(['Text', '5', '$1,250', '\u2014', '3.0', 'No charge'], { right: [1, 2, 3, 4, 5] });
+        const host = document.createElement('div');
+        host.innerHTML = '<table><tbody>' + row + '</tbody></table>';
+        const aligns = [...host.querySelectorAll('td')].map((c) => c.style.textAlign);
+        const meas = (key, total, list) => ({ key: key, name: key, T: { annual: { total: total }, measures: list.map((x) => ({ label: x[0], total: x[1] })) } });
+        const mc = _rptSavMeasureColumns([meas('recommended', 100, [['Alpha measure', 100]]), meas('compliance', 200, [['Alpha measure', 150], ['Beta measure', 50]]), meas('full-scope', 400, [['Alpha measure', 120], ['Beta measure', 60], ['Gamma measure', 80]])]);
+        const at = (name) => mc.labels.indexOf(name);
+        const claimsD = collectASHRAE36Data(PID, '2026-12-15', null);
+        const lines = [{ rows: [{ id: 'x1' }] }, { rows: [{ id: 'x2' }] }];
+        const est = { total: { usd: { likely: 50 } }, items: [{ rowIds: ['x1'], hasData: true, usd: { likely: 50 } }, { rowIds: ['x2'], hasData: false }], co2: [] };
+        res.round5 = {
+          aligns: aligns,
+          measCols: mc.columns,
+          measAt: ['Alpha measure', 'Beta measure', 'Gamma measure'].map(at),
+          claims: _rptSavLineClaims({ option: { x: est } }, 'x', lines),
+          noOption: _rptSavLineClaims({ option: {} }, 'x', lines),
+          dashCells: _rptA36ItemizedSavingsCells(null),
+          src: String(_pricingOptionSavingsEstimate) + '\n' + String(_pricingApplyEstimateMembership) + '\n' + String(buildOpportunityLaborRows),
+          itemSrc: String(rptPageASHRAE36ProposalPricing) + String(_rptA36OrderOfWorkSteps) + String(_rptA36ItemizedLines),
+          libSrc: String(_rptSavLibraryToken),
+          overrideNames: ['supply air temperature', 'duct static pressure', 'hot water differential pressure', 'chilled water differential pressure', 'hot water supply'].map((p) => _rptA36MeasureShortName('Remove the manual override on the ' + p + ' setpoint')),
+        };
+      }
+
       // B. the Scope of Work tables
       const hw = (id, key, label, qty, extra) => Object.assign({ id: id, building: A, phase: 1, qty: qty, _pointKey: key, deviceLabel: label, item: label, lineTotal: 100 }, extra || {});
       const scopeFull = [
@@ -219,6 +313,42 @@ const ok = (c, m) => {
     ok(fl.length === 2 && fl[0].price + fl[1].price === 1200 && fl[1].price === 300, 'C. the two prices add up to the old line price 1,200 (shared by the hourly price of the rows): ' + JSON.stringify(fl.map((l) => l.price)));
     ok(out.fold.rec.length === 1 && out.fold.rec[0].work === 'Minimum outdoor air' && out.fold.rec[0].rows === 'm1', 'C. Recommended (no root rows) prints the same line: ' + JSON.stringify(out.fold.rec));
     ok(out.fold.nameRule === 'Minimum outdoor air|' && /_rptA36FoldedWorkName/.test(out.fold.src), 'C. one rule names the folded program (_rptA36FoldedWorkName), used by the line builder and by the Itemized lines: ' + out.fold.nameRule);
+
+    // ── D ──
+    const D = out.comp;
+    ok(D.hwComp.length === D.hwCat.length && D.hwCat.every((id) => D.hwComp.indexOf(id) >= 0), 'D. Compliance keeps every missing device (' + D.hwCat.length + ' device rows)');
+    ok(['ahu_dsp_reset:gap', 'ahu_economizer:gap', 'ahu_min_oa:gap', 'demandCtrl:gap'].every((k) => D.seqComp.indexOf(k) >= 0), 'D. Compliance holds the sequence each device serves (duct static pressure sensor -> duct static pressure reset, mixed and outdoor air sensors -> economizer, damper actuator -> minimum outdoor air, return air CO2 sensor -> demand control ventilation): ' + JSON.stringify(D.seqComp));
+    ok(D.seqCatReady.length > 0 && D.seqCatReady.every((k) => D.seqComp.every((s) => s.indexOf(k + ':ready') < 0)), 'D. a sequence whose devices exist already (ready group) is not in Compliance: ' + JSON.stringify(D.seqCatReady));
+    ok(D.sameAsFull, 'D. each Compliance sequence row is the same priced row as the Full Scope row of the same id (same quantity and price)');
+    ok(/_pricingPairHwSeq/.test(D.src), 'D. the pairing rule is the one of the Recommended units (_pricingPairHwSeq)');
+    ok(!/No energy savings claimed/.test(D.textSrc), 'D. the Cost Estimate texts have no Compliance "no energy savings" special case');
+    const cd = out.compD;
+    const cItem = cd.itemRows.filter((r) => r[1] === 'Economizer')[0] || [];
+    ok(cd.itemRows.some((r) => r[1] === 'Duct static pressure sensors' && r[5] === '\u2014' && r[6] === '\u2014'), 'D. a device line with no estimate prints a dash for savings and payback (Manager 2026-12-15): ' + JSON.stringify(cd.itemRows));
+    ok(cItem.length === 7 && cItem[5] === '$200' && cItem[6] === (600 / 200).toFixed(1) && cd.itemRows.some((r) => r[1] === 'Option total' && r[5] === '$200'), 'D. Itemized Compliance has the savings and payback columns: ' + JSON.stringify(cd.itemRows));
+    ok(cd.measureHeads.join('|') === 'Measure|Recommended|Compliance|Full Scope' && cd.measureRows.some((r) => r[0] === 'Economizer' && r[2] === '$200'), 'D. Savings by Measure has a Compliance column: ' + JSON.stringify(cd.measureHeads));
+    const cCost = cd.costRows.filter((r) => r[0] === 'Compliance')[0] || [];
+    ok(cCost.length === 5 && cCost[3] === '$200' && cCost[4] === '4.0', 'D. the Cost Summary row of Compliance has its estimated savings and payback: ' + JSON.stringify(cCost));
+    ok(cd.lineSav.reduce((s, v) => s + (v || 0), 0) === 200, 'D. the Compliance line savings come from _rptSavLineValues and add up to the option saving: ' + JSON.stringify(cd.lineSav));
+    ok(!/'None'|'\$0'/.test(cd.costSrc) && !/'compliance'/.test(cd.lineSrc.replace(/key === 'compliance'/g, '')) && !/c\.key !== 'compliance'/.test(cd.tableSrc), 'D. no "$0" / "None" Compliance special case remains in the Cost Summary, the line builder or the Itemized tables');
+    ok(cd.consts.join('|') === 'Estimated cost ($)|Estimated savings ($/yr)|Estimated payback (years)' && cd.costHeads.join('|') === 'Option|Includes|' + cd.consts.join('|'), 'D. the Cost Summary headers are Estimated cost, Estimated savings, Estimated payback: ' + cd.costHeads.join('|'));
+    ok(cd.itemHeadCells.join('|') === 'No.|Work|Libraries|Quantity|' + cd.consts.join('|'), 'D. the Itemized headers are the same three: ' + cd.itemHeadCells.join('|'));
+    ok(cd.libHeads.indexOf('Estimated savings ($/yr)') >= 0 && Array.isArray(cd.monthlyHeads) && cd.monthlyHeads.indexOf('Estimated') >= 0, 'D. Savings by Library and Monthly Savings read the Estimated savings headers: ' + JSON.stringify(cd.libHeads) + ' / ' + JSON.stringify(cd.monthlyHeads));
+
+    // ── E ──
+    const E = out.round5;
+    ok(E.aligns.join('|') === 'left|center|right|center|center|center', 'E. one alignment rule: money right, every other value (count, dash, years, "No charge") centered, text left: ' + E.aligns.join('|'));
+    const [aA, bA, gA] = E.measAt;
+    ok(E.measCols[2][aA] >= E.measCols[1][aA] && E.measCols[2][aA] >= E.measCols[0][aA] && E.measCols[2][bA] >= E.measCols[1][bA], 'E. Full Scope shows at least the largest value of a measure in Recommended or Compliance: ' + JSON.stringify(E.measCols));
+    ok(E.measCols.every((col, i) => col.reduce((s, v) => s + (v || 0), 0) === [100, 200, 400][i]), 'E. every column still adds up to the option total');
+    ok(E.claims && E.claims[0] === true && E.claims[1] === false && E.noOption === null, 'E. _rptSavLineClaims: a line with an estimate is true, a line with none is false, an option with no estimate gives null: ' + JSON.stringify(E.claims));
+    ok(E.dashCells.savings === '\u2014' && E.dashCells.years === '\u2014', 'E. a line with no estimate prints a dash for savings and payback, never $0');
+    ok(/econDisabledQty/.test(E.src) && /ahu_economizer/.test(E.src) && /foldedKeysOf/.test(E.src), 'E. the disabled economizers are an economizer item (msEconomizer, key ahu_economizer) and the membership rule removes folded programs with their root');
+    ok(/noClaim/.test(E.itemSrc), 'E. the Itemized tables and the Order of Work read line.noClaim');
+    // F. round 6 (2026-12-15): one row for each measure; no two lines of one name; Savings by Library dash; demand limiting owner
+    ok(E.overrideNames.join('|') === 'Supply air temperature reset|Duct static pressure reset|Hot water pump differential pressure reset|Chilled water pump differential pressure reset|Hot water supply temperature reset', 'F. an override release is part of the measure it releases (MS_OWNERS releases): ' + E.overrideNames.join('|'));
+    ok(/Safety sequences re-enable/.test(E.itemSrc) && /'Economizer'/.test(E.itemSrc), 'F. the disabled sequences are "Economizer" (folded into the Economizer row) or "Safety sequences re-enable" (no estimate)');
+    ok(/noSaving/.test(E.libSrc) && !/_fmtUSD\(c\.usd\[r\]\)\)/.test(E.libSrc.replace(/noSaving \? _RPT_A36_DASH : _fmtUSD\(c\.usd\[r\]\)/, '')), 'F. Savings by Library: a library with work and no saving shows a dash in the savings and percent columns');
 
     // ── B ──
     ok(out.scopeTitles.length === 3 && /Scope of Work: Hardware and Sensors/.test(out.scopeTitles[0]) && /Scope of Work: BAS Sequence Programming/.test(out.scopeTitles[1]) && /Scope of Work: Controller Points/.test(out.scopeTitles[2]), 'B. three Scope of Work tables: Hardware and Sensors, BAS Sequence Programming, Controller Points: ' + JSON.stringify(out.scopeTitles.map((t) => t.replace(/<[^>]+>/g, ''))));

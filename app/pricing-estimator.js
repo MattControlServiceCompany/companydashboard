@@ -694,14 +694,13 @@ function _pricingTopSavingsHTML(projId) {
       var rec = _pricingRowCache[projId + '_rec'];
       var recAll = _pricingRowCache[projId + '_recall'];
       var recEst = rec && recAll ? estOf(rec, recAll) : null;
+      var compEst = estOf(rows, all);
       text =
         '<strong>Recommended:</strong> ' + (recEst ? traced(recEst, _pricingOptionTopLineText(recEst, 'recommended') || none, 'recommended', 'Recommended') : _escHtml(none)) +
-        ' <span style="color:var(--text3)">|</span> <strong>Compliance:</strong> ' + _escHtml(_pricingOptionTopLineText(null, 'compliance'));
-    } else if (tier === 'compliance') {
-      text = _escHtml(_pricingOptionTopLineText(null, 'compliance'));
+        ' <span style="color:var(--text3)">|</span> <strong>Compliance:</strong> ' + traced(compEst, _pricingOptionTopLineText(compEst, 'compliance') || none, 'compliance', 'Compliance');
     } else {
       var oneEst = estOf(rows, all);
-      text = traced(oneEst, _pricingOptionTopLineText(oneEst, tier) || 'No savings estimate yet.', tier, tier === 'full-scope' ? 'Full Scope' : 'Recommended');
+      text = traced(oneEst, _pricingOptionTopLineText(oneEst, tier) || 'No savings estimate yet.', tier, tier === 'full-scope' ? 'Full Scope' : tier === 'compliance' ? 'Compliance' : 'Recommended');
     }
   }
   return (
@@ -3435,6 +3434,8 @@ function buildOpportunityLaborRows(projId, buildingNames) {
     } else if (f.key === 'disabledSequences') {
       var nDis = Math.max(f.disabledCount || 1, 1);
       labor(f, nDis, DISABLED_SEQUENCE_HOURS_EACH * nDis, plural(nDis, 'disabled sequence'), 'Enable the disabled sequences of the control program.');
+      rows[rows.length - 1].disabledQty = nDis;
+      rows[rows.length - 1].econDisabledQty = Math.min(f.disabledEconCount || 0, nDis); // the disabled economizers: the estimate of the economizer (msEconomizer) applies to them
     } else if (f.key === 'lightingPhotocell') {
       device(f, 1, PHOTOCELL_MATERIAL_PRICE, PHOTOCELL_HOURS, '1 photocell', 'Photocell for the exterior lighting.', 'Exterior Lighting Photocells');
     } else if (f.key === 'lightingOccupancy') {
@@ -3629,20 +3630,44 @@ function buildSensorInvestigationRows(projId) {
 }
 
 /* ── buildComplianceRows(projId) ────────────────────────────────────────────
-   Compliance tier (c82cc354 REV 2, Step 1) = strictly ASHRAE-36-required rows:
-   every phase-1 required-point hardware gap, plus phase-2 sequence rows whose
-   sequence type is 'safety' (currently only ahu_freeze_prot — G36 §5.16.12,
-   a required Bucket-A point per EM_POINT_CATEGORIES, equipment-matrix.js).
-   Savings-type sequences (SAT reset, DSP reset, DCV, etc.) are NOT compliance
-   items — they live in Recommended (budget-fit) and Full Scope (all).
+   Compliance tier (c82cc354 REV 2, Step 1) = the missing Guideline 36 devices (every phase-1
+   required-point hardware gap), plus the programming of the sequence each device serves, plus
+   the phase-2 sequence rows whose sequence type is 'safety' (currently only ahu_freeze_prot —
+   G36 §5.16.12, a required Bucket-A point per EM_POINT_CATEGORIES, equipment-matrix.js).
+   A device saves nothing until it is programmed (Manager 2026-12-15): the sequence a device is
+   installed for is the sequence row that CLAIMS it (_pricingPairHwSeq: the same pairing rule of
+   the Recommended units, _pricingBuildRoiUnits), taken from the same priced catalog rows that
+   Full Scope uses (buildCatalogRows), so Compliance prices and saves the same rows as Full Scope
+   for the same units. A device that no sequence claims (a monitoring point) stays device-only.
    ─────────────────────────────────────────────────────────────────────────── */
 function _pricingComplianceRowsAll(projId) {
-  return buildCatalogRows(projId)
-    .filter(function (row) {
-      if (row.phase === 1) return true;
-      var def = SEQUENCE_SAVINGS_IMPACT[row.seqKey];
-      return !!(def && def.type === 'safety');
+  var catRows = buildCatalogRows(projId);
+  var pairedSeqIds = {};
+  var buildings = [];
+  catRows.forEach(function (row) {
+    if (row.building && buildings.indexOf(row.building) < 0) buildings.push(row.building);
+  });
+  buildings.forEach(function (name) {
+    var inBuilding = catRows.filter(function (row) {
+      return row.building === name;
     });
+    var pairs = _pricingPairHwSeq(
+      inBuilding.filter(function (row) {
+        return row.phase === 1;
+      }),
+      inBuilding.filter(function (row) {
+        return row.phase === 2;
+      }),
+    );
+    Object.keys(pairs.claimedSeqIds).forEach(function (id) {
+      pairedSeqIds[id] = true;
+    });
+  });
+  return catRows.filter(function (row) {
+    if (row.phase === 1 || pairedSeqIds[row.id]) return true;
+    var def = SEQUENCE_SAVINGS_IMPACT[row.seqKey];
+    return !!(def && def.type === 'safety');
+  });
 }
 
 /* ── Optional zone CO2 scope (Matt, 2026-11-13) ──────────────────────────────────────────────
@@ -4655,8 +4680,9 @@ function _pricingZoneCo2EstimateText(est, hasProgramming, sensorQty) {
      overlap       per building and end use, what is left after several items = the product of (1 - saving / end-use base) over the items, not
                    the sum. An override item and its own sequence item in the same set count once.
      payback       simplePayback (computations/cost-lines.js), no incentive; price = the workbook share of the rows (totals.rowShares) or lineTotal
-   Items with no owner in MS_OWNERS claim no energy (power meter, minimum outdoor air, freeze protection, offline check, boiler
-   staging, discharge airflow, other devices): they stay in every option they are in today. An item whose formula needs data the building
+   Items with no owner in MS_OWNERS claim no energy (minimum outdoor air, freeze protection, offline check, boiler
+   staging, discharge airflow, other devices): they stay in every option they are in today. The power meter has an owner since 2026-12-15 (msPowerMeter, demand limiting: dollars of billed kW);
+   a building with no billed kW or no demand rate has no estimate for it (hasData false) and keeps its place. An item whose formula needs data the building
    does not have has no estimate (hasData false); an item with no formula (hot water reset) carries the reason and claims nothing.
    rows = priced rows of one option (labor and quantity overrides applied), estimate = _pricingGetEstimate, totals = _pricingComputeTotals of
    exactly these rows, ctx = optional object shared between calls (keeps the audit data of one build).
@@ -4938,6 +4964,7 @@ function _pricingMeasureBuilding(projId, name, use, ab) {
       heatGas: _pricingEndUseBase(endUse.heatGas, reheat.fuel === 'gas' ? euReheat.heatGasTherms : eu.heatGasTherms, hasEstimate),
     },
     window: windowInfo,
+    demand: typeof buildingMonthDemand === 'function' ? buildingMonthDemand(projId, bid) : null, // the billed kW of the 12 months (the power meter: demand limiting)
     bins: msOccupiedBins(BAS_WEATHER_BINS, MS_WEATHER_CITY, win.start, win.stop),
     binsByMonth: msOccupiedBinsByMonth(BAS_WEATHER_BINS, MS_WEATHER_CITY, win.start, win.stop),
     heatTargetF: K.heatTargetF,
@@ -4970,6 +4997,12 @@ function _pricingOptionSavingsEstimate(projId, rows, estimate, totals, ctx) {
   });
   active.forEach(function (r) {
     if (inUnit[r.id]) return;
+    // The disabled economizers of a library (the row "Enable the disabled sequences"): the one economizer model (msEconomizer, key ahu_economizer) for those units,
+    // with their share of the row price. The other disabled sequences (freeze protection, pump run on a safety trip, plant lockout) claim no energy.
+    if (r.oppKey === 'disabledSequences' && r.econDisabledQty > 0) {
+      items.push({ key: 'ahu_economizer', building: r.building, qty: r.econDisabledQty, rows: [r], label: 'Economizer', unit: false, priceShare: r.econDisabledQty / Math.max(r.disabledQty || r.econDisabledQty, 1) });
+      return;
+    }
     items.push({ key: r.oppKey || r.seqKey || '', building: r.building, qty: r.qty || 0, rows: [r], label: r.item, unit: false });
   });
   var bldOf = function (name) {
@@ -4982,7 +5015,7 @@ function _pricingOptionSavingsEstimate(projId, rows, estimate, totals, ctx) {
   items.forEach(function (it) {
     it.price = it.rows.reduce(function (s, r) {
       return s + priceOf(r);
-    }, 0);
+    }, 0) * (it.priceShare || 1);
     it.rowIds = it.rows.map(function (r) {
       return r.id;
     });
@@ -5008,7 +5041,7 @@ function _pricingOptionSavingsEstimate(projId, rows, estimate, totals, ctx) {
     MS_CASES.forEach(function (k) {
       it.kwh[k] = est[k].kwh;
       it.therms[k] = est[k].therms;
-      it.usd[k] = psDollars(est[k].kwh, est[k].therms, B.unitCost); // the one pricing rule
+      it.usd[k] = psDollars(est[k].kwh, est[k].therms, B.unitCost) + (est[k].demandUsd || 0); // the one pricing rule; the demand limiting dollars of a power meter (msPowerMeter) are billed kW, no energy
       it.inputs[k] = est[k].inputs;
       it.steps[k] = est[k].steps;
     });
@@ -5271,9 +5304,8 @@ function _pricingItemOfMergedRow(itemByRowId, shownOn, hwRow, seqRow) {
   return shownOn[k] === hwRow.id ? it : null;
 }
 // The client sentence under the cost of an option (Cost Estimate tab and Service Proposal print this one text). tier = the option key.
-// Compliance claims no energy savings. Returns '' when the estimate has no data (no sentence is better than a wrong one).
+// Returns '' when the estimate has no data (no sentence is better than a wrong one).
 function _pricingOptionEstimateText(est, tier) {
-  if (tier === 'compliance') return 'No energy savings claimed: this option installs devices and safety programming.';
   var d = est && est.display;
   if (!d || !(d.likely > 0)) return '';
   var usd = function (v) {
@@ -5294,7 +5326,6 @@ function _pricingOptionTotalCells(est) {
 // The top line of the Cost Estimate tab (Matt 2026-11-23, 5df0a14e): the same display values as _pricingOptionEstimateText, in short form.
 // Returns '' when the estimate has no data.
 function _pricingOptionTopLineText(est, tier) {
-  if (tier === 'compliance') return 'No energy savings claimed: this option installs devices and safety programming.';
   var d = est && est.display;
   if (!d || !(d.likely > 0)) return '';
   var usd = function (v) {
@@ -5316,8 +5347,8 @@ function _pricingEstimateBasisText(year, weatherCity, yearlyBills) {
 }
 
 /* The membership rule of Recommended (Matt 2026-11-19): a savings item stays only when its likely payback is
-   PRICING_OPTION_SAVINGS_ESTIMATE.keepLimitYears or less. Items with no energy claim (power meters, minimum outdoor air, freeze protection,
-   the offline check, ...) and items with no utility data always stay. recRows = the candidate rows of Recommended (ids are final). Workbook shares
+   PRICING_OPTION_SAVINGS_ESTIMATE.keepLimitYears or less. Items with no energy claim (minimum outdoor air, freeze protection,
+   the offline check, ...), a power meter with no billed kW, and items with no utility data always stay. recRows = the candidate rows of Recommended (ids are final). Workbook shares
    depend on the set, so the rule runs again after every removal until nothing is left to remove. Returns { rows, notNow, scores }:
    rows = the kept rows (each item row carries _rankScore: the estimated payback ranking, 1000 for an item with no energy claim, else 100 /
    likely years), notNow = [{ building, key, label, years }] the removed items. */
@@ -5326,6 +5357,16 @@ function _pricingApplyEstimateMembership(projId, recRows, estimate) {
   var removed = [];
   var rows = recRows;
   var est = null;
+  // The programs a repeated cause folded into the root of an opportunity (foldedKeys, report-engine.js _a36DetFoldRepeatedCauses: the minimum outdoor air
+  // under the supply air temperature reset) follow their root: when the rule removes the root item, the rows of the folded programs of the same library go with it.
+  var opps = typeof collectASHRAE36Data === 'function' && typeof _a36OpportunityList === 'function' ? _a36OpportunityList(collectASHRAE36Data(projId, null, null)) : [];
+  var foldedKeysOf = function (it) {
+    var keys = [];
+    opps.forEach(function (o) {
+      if (o.key === it.key && o.bName === it.building && o.foldedKeys) keys = keys.concat(o.foldedKeys);
+    });
+    return keys;
+  };
   for (var pass = 0; pass < 12; pass++) {
     var work = _pricingApplyQtyOverrides(projId, _pricingApplyLaborOverrides(projId, rows)).filter(function (r) {
       return !_pricingIsOptionalZoneCo2Row(r);
@@ -5341,6 +5382,12 @@ function _pricingApplyEstimateMembership(projId, recRows, estimate) {
         drop[id] = true;
       });
       removed.push({ building: it.building, key: it.key, label: it.label, years: it.years });
+      var folded = foldedKeysOf(it);
+      if (folded.length) {
+        rows.forEach(function (r) {
+          if (r.building === it.building && r.phase === 2 && r.seqKey && folded.indexOf(r.seqKey) > -1) drop[r.id] = true;
+        });
+      }
     });
     rows = rows.filter(function (r) {
       return !drop[r.id];

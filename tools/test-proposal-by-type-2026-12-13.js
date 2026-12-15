@@ -101,8 +101,7 @@ const ok = (c, m) => {
           nameOcc: _rptA36TypeName(['Occupancy-Based Ventilation (Zone Terminals)', 'Occupancy-Based Ventilation (Air Handling Units)']),
           nameOv: _rptA36TypeName(['Cold deck setpoint override', 'Chilled water differential pressure setpoint override', 'Duct static pressure setpoint override'], ['Manual override']),
           nameTwo: _rptA36TypeName(['Occupancy-Based Ventilation (Zone Terminals)', 'Occupancy-Based Ventilation (Air Handling Units)'], ['Control sequence']),
-          planNoSafety: _rptA36TierPlain('compliance', false, false),
-          planSafety: _rptA36TierPlain('compliance', false, true),
+          planCompliance: _rptA36TierPlain('compliance', false),
           count: _a36CountRows([{ phase: 1, qty: 2 }, { phase: 1, qty: 1, isFddAddon: true }, { phase: 1, qty: 5, ioOnly: true }, { phase: 2, seqKey: 'x', qty: 3 }]),
           nameOne: _rptA36TypeName(['Economizer']),
           pages: pageList.length,
@@ -122,7 +121,7 @@ const ok = (c, m) => {
     ok(res.nameOv === 'Manual override', 'differing issue names with one Audit Type word (Manual override) take that word: ' + res.nameOv);
     ok(res.nameTwo === 'Occupancy-Based Ventilation', 'the general Type word "Control sequence" is not a name: ' + res.nameTwo);
     ok(res.types.find((t) => t.n === 3).name === 'Manual override', 'the type block of the overrides is named by the Audit Type word');
-    ok(!/safety/i.test(res.planNoSafety) && /safety/i.test(res.planSafety), 'C: the Compliance description names safety programming only when Compliance holds a safety sequence');
+    ok(res.planCompliance === 'Guideline 36 devices and sequences' && res.planCompliance.split(' ').length <= 6, 'C: the Compliance description names the devices and the sequences they serve (round 4, 2026-12-15): ' + res.planCompliance);
     ok(res.count.sensors === 2 && res.count.sequences === 3, 'D: a device count skips the fault report add-on and the io-only points: ' + JSON.stringify(res.count));
     ok(Object.keys(res.lineHits).length === 10 && Object.keys(res.lineHits).every((k) => res.lineHits[k] === 1), 'each of the 10 cost lines is in exactly one type block: ' + JSON.stringify(res.lineHits));
     ok(['recommended', 'compliance', 'full-scope'].every((k) => res.lineCounts[k].model === res.lineCounts[k].detail), 'the lines of each option in the blocks = the lines of the option: ' + JSON.stringify(res.lineCounts));

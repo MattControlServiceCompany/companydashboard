@@ -176,7 +176,7 @@ function psMonthlyTable(est, useOf) {
   // each month in which that part works (msCaseSlices). A part with no hours splits by the building use of the month (msMonthlyQty, the ONE split).
   var src = [];
   est.items.forEach(function (it) {
-    if (it.claimed && !it.exempt && it.hasData) src.push({ label: it.label || it.key, building: it.building, kwh: it.kwh.likely, therms: it.therms.likely, slices: it.ms && it.ms.likely ? msCaseSlices(it.ms.likely) : null });
+    if (it.claimed && !it.exempt && it.hasData) src.push({ label: it.label || it.key, building: it.building, kwh: it.kwh.likely, therms: it.therms.likely, demand12: it.ms && it.ms.likely ? it.ms.likely.demandUsd12 || null : null, slices: it.ms && it.ms.likely ? msCaseSlices(it.ms.likely) : null });
   });
   (est.co2 || []).forEach(function (c) {
     // The room CO2 saving cuts outdoor air: its parts split by the heating and cooling hours like the other measures (msCaseSlices); no parts = the use of the building.
@@ -192,6 +192,19 @@ function psMonthlyTable(est, useOf) {
   };
   var byLabel = {};
   src.forEach(function (s) {
+    if (s.demand12) {
+      // the demand limiting dollars of a power meter (msPowerMeter): 12 dollar months of billed kW, no energy and no rate to apply
+      var dline = { label: s.label, building: s.building, annualKwh: 0, annualTherms: 0, kwh12: zero12(), therms12: zero12(), usd12: s.demand12.slice(), total: sum12(s.demand12), rate: rateOf[s.building], slices: [] };
+      out.lines.push(dline);
+      var dm = byLabel[s.label];
+      if (!dm) {
+        dm = byLabel[s.label] = { label: s.label, usd12: zero12(), total: 0 };
+        out.measures.push(dm);
+      }
+      dm.usd12 = add12(dm.usd12, dline.usd12);
+      dm.total += dline.total;
+      return;
+    }
     if (!(s.kwh > 0 || s.therms > 0 || s.kwh < 0 || s.therms < 0)) return;
     var u = useForTherms(use(s.building), s.therms);
     var rate = rateOf[s.building];
@@ -225,6 +238,7 @@ function psMonthlyTable(est, useOf) {
     var kwh12 = split.kwh12;
     var therms12 = split.therms12;
     var usd12 = psMonthlyDollars(kwh12, therms12, rate);
+    if (b.demandUsd12) usd12 = add12(usd12, b.demandUsd12); // the demand limiting dollars of the building (psRollUp)
     var bt = usd12.reduce(function (x, y) { return x + y; }, 0);
     out.buildings.push({ building: b.building, label: u.label, useKwh12: u.kwh, useTherms12: u.therms, thermsFrom: u.thermsFrom || null, monthsFrom: u.monthsFrom || null, cost12: u.cost, rate: rate, annualKwh: b.kwh.likely, annualTherms: b.therms.likely, kwh12: kwh12, therms12: therms12, usd12: usd12, total: bt, slices: slices });
     total = add12(total, usd12);
@@ -338,7 +352,14 @@ function psRollUp(items, o) {
     var ext = (o.external || []).filter(function (x) {
       return x.building === name;
     });
+    out.demandUsd12 = new Array(12).fill(0); // the demand limiting dollars of the building by month (msPowerMeter), added without the overlap rule
     MS_CASES.forEach(function (k) {
+      counted.forEach(function (it) {
+        var dm = it.ms[k].demandUsd12;
+        if (!dm) return;
+        out.usd[k] += it.ms[k].demandUsd;
+        dm.forEach(function (v, mo) { out.demandUsd12[mo] += v; });
+      });
       // What the room CO2 sensors add after the overlap: all of it, less the end uses that went through the overlap below.
       var coAfterKwh = cb && cb.hasData ? cb.kwh[k] : 0;
       var coAfterTherms = cb && cb.hasData ? cb.therms[k] : 0;

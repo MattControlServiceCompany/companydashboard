@@ -112,23 +112,36 @@ function _rptSavMeasureColumns(withT) {
   var columns = withT.map(function (o, i) {
     return _rptSavShares(labels.map(function (name) { return byOption[i][name] === undefined ? null : byOption[i][name]; }), o.T.annual.total);
   });
-  // Full Scope = the Recommended work + the rest of Full Scope (the Long-Term Vision phases, Manager 2026-12-14): a measure keeps its Recommended share, and the rest of the
-  // Full Scope saving (Full Scope total - Recommended total) is shared by what Full Scope adds to each measure (the Full Scope value alone - the Recommended value alone).
-  // So no measure saves less in Full Scope than in Recommended. Display only: the totals are the owner's.
-  var recI = withT.map(function (o) { return o.key; }).indexOf('recommended');
-  var fullI = withT.map(function (o) { return o.key; }).indexOf('full-scope');
-  if (recI >= 0 && fullI >= 0) {
-    var rest = Math.round(withT[fullI].T.annual.total) - Math.round(withT[recI].T.annual.total);
+  // Full Scope holds every smaller option (Manager 2026-12-14, 2026-12-15): a measure of Full Scope shows at least the largest value that the measure has in Recommended or in
+  // Compliance (its base), and the rest of the Full Scope saving (Full Scope total - the sum of the bases) is shared by what Full Scope adds to each measure (the Full Scope value alone
+  // - the largest value alone of the smaller options). So no measure saves less in Full Scope than in a smaller option, and the column adds up to the owner's total. Display only.
+  // When the bases add up to more than the Full Scope total, the rule does not apply (the column stays as the share rule above made it).
+  var keysOf = withT.map(function (o) { return o.key; });
+  var recI = keysOf.indexOf('recommended');
+  var fullI = keysOf.indexOf('full-scope');
+  var smallerI = [recI, keysOf.indexOf('compliance')].filter(function (i) { return i >= 0; });
+  if (fullI >= 0 && smallerI.length) {
+    var baseOf = labels.map(function (name, r) {
+      var hit = null;
+      smallerI.forEach(function (i) { if (columns[i][r] !== null) hit = Math.max(hit === null ? 0 : hit, columns[i][r]); });
+      return hit;
+    });
+    var rest = Math.round(withT[fullI].T.annual.total) - _rptSavSum(baseOf.map(function (v) { return v || 0; }));
     var added = labels.map(function (name) {
       var full = byOption[fullI][name];
-      return full === undefined ? null : Math.max(0, full - (byOption[recI][name] || 0));
+      if (full === undefined) return null;
+      var smaller = 0;
+      smallerI.forEach(function (i) { smaller = Math.max(smaller, byOption[i][name] || 0); });
+      return Math.max(0, full - smaller);
     });
     if (rest >= 0 && _rptSavSum(added.map(function (v) { return v || 0; })) > 0) {
       var restShares = _rptSavShares(added, rest);
       columns[fullI] = labels.map(function (name, r) {
-        // a Recommended measure is part of Full Scope: it keeps its Recommended share even when the Full Scope estimate does not list it, so the column adds up
-        return byOption[fullI][name] === undefined && columns[recI][r] === null ? null : (columns[recI][r] || 0) + (restShares[r] || 0);
+        // a measure of a smaller option is part of Full Scope: it keeps its base even when the Full Scope estimate does not list it, so the column adds up
+        return byOption[fullI][name] === undefined && baseOf[r] === null ? null : (baseOf[r] || 0) + (restShares[r] || 0);
       });
+    } else if (rest < 0) {
+      columns[fullI].negativeRest = rest; // reported by the caller of a test; the column keeps the share rule
     }
   }
   return { labels: labels, columns: columns };
@@ -196,6 +209,31 @@ function _rptSavLineValues(d, sd, key, lines) {
   return out;
 }
 
+// The lines of an option that hold an estimate (Manager 2026-12-15): one true or false for each line, the same reading of the estimate as _rptSavLineValues (an item with energy data, or the
+// room CO2 sensors of the library). A line with no estimate (a power meter, a safety sequence, a check, a device with no formula, an item with no model) is false: the Itemized tables print a
+// dash for it and list it under "Other work". Returns null when the option has no estimate (no line can be told apart).
+function _rptSavLineClaims(sd, key, lines) {
+  var est = sd && sd.option ? sd.option[key] : null;
+  if (!est || !est.items || !est.total || !(est.total.usd.likely > 0)) return null;
+  var lineOfRow = {};
+  lines.forEach(function (line, i) {
+    line.rows.forEach(function (r) {
+      if (lineOfRow[r.id] === undefined) lineOfRow[r.id] = i;
+    });
+  });
+  var out = lines.map(function () { return false; });
+  est.items.forEach(function (it) {
+    if (it.exempt || !it.hasData || !it.rowIds || !it.rowIds.length) return;
+    if (lineOfRow[it.rowIds[0]] !== undefined) out[lineOfRow[it.rowIds[0]]] = true;
+  });
+  (est.co2 || []).forEach(function (c) {
+    if (!c.hasData) return;
+    var host = est.items.filter(function (it) { return it.exempt && it.key === 'vav_dcv' && it.building === c.building && it.rowIds && it.rowIds.length; })[0];
+    if (host && lineOfRow[host.rowIds[0]] !== undefined) out[lineOfRow[host.rowIds[0]]] = true;
+  });
+  return out;
+}
+
 // ── Savings by Measure ──
 function _rptSavMeasureToken(options) {
   var withT = options.filter(function (o) { return !!o.T; });
@@ -207,8 +245,9 @@ function _rptSavMeasureToken(options) {
     return _rptA36Row([name].concat(withT.map(function (o, i) { return columns[i][r] === null ? _RPT_A36_DASH : _fmtUSD(columns[i][r]); })), { right: withT.map(function (o, i) { return i + 1; }) });
   });
   rows.push(_rptA36Row(['Total'].concat(withT.map(function (o) { return _fmtUSD(o.T.annual.total); })), { right: withT.map(function (o, i) { return i + 1; }), bold: true }));
-  var widths = withT.length === 1 ? [64, 36] : [52, 24, 24];
-  var token = _rptA36WorkTableToken(_rptSavHead('Savings by Measure'), widths, ['Measure'].concat(withT.map(function (o) { return o.name + ' ($/yr)'; })), rows);
+  var widths = withT.length === 1 ? [64, 36] : withT.length === 2 ? [52, 24, 24] : [40, 20, 20, 20];
+  // the option names sit under one group header "Estimated savings ($/yr)" (the same header of every savings column of the proposal, _RPT_A36_HEAD_SAVINGS)
+  var token = _rptA36WorkTableToken(_rptSavHead('Savings by Measure'), widths, ['Measure'].concat(withT.map(function (o) { return o.name; })), rows, [{ text: 'Measure', alone: true }, { text: _RPT_A36_HEAD_SAVINGS, span: withT.length }]);
   token.keep = true;
   token.compact = true;
   return token;
@@ -252,7 +291,7 @@ function _rptSavMonthlyToken(o, baseline) {
   var blocks = [
     { title: 'Baseline' + yearWord, rows: [['kWh', 0], ['Therms', 1], ['Cost ($)', 2]] },
     { title: 'HVAC estimate', rows: [['kWh', 3], ['Therms', 4]] },
-    { title: 'Saving', rows: [['kWh saved', 5], ['Therms saved', 6], ['Savings ($)', 7]] },
+    { title: 'Saving', rows: [['kWh saved', 5], ['Therms saved', 6], ['Estimated savings ($)', 7]] },
   ];
   var rightCols = [];
   for (var k = 1; k <= 13; k++) rightCols.push(k);
@@ -266,7 +305,7 @@ function _rptSavMonthlyToken(o, baseline) {
       rows.push(_rptA36Row(cells, { right: rightCols }));
     });
   });
-  var pctCells = ['Savings (%)'].concat(months.map(function (i) { return _rptSavPct(_rptSavShare(savedUsd[i], baseCost[i])); }));
+  var pctCells = ['Estimated savings (%)'].concat(months.map(function (i) { return _rptSavPct(_rptSavShare(savedUsd[i], baseCost[i])); }));
   pctCells.push(_rptSavPct(_rptSavShare(_rptSavSum(savedUsd), _rptSavSum(baseCost))));
   rows.push(_rptA36Row(pctCells, { right: rightCols }));
   var heads = ['Month'].concat(RPT_SAV_MONTH_SHORT).concat(['Year']);
@@ -312,7 +351,8 @@ function _rptSavLibraryToken(options, baseline, d) {
   var rows = libs.map(function (lib, r) {
     var cells = [rptBuildingDisplayName(lib.building), _fmtUSD(costColumn[r])];
     cols.forEach(function (c) {
-      cells.push(c.usd[r] === null ? _RPT_A36_DASH : _fmtUSD(c.usd[r]), c.raw[r] === null ? _RPT_A36_DASH : _rptSavPct(_rptSavShare(c.raw[r], costs[r])));
+      var noSaving = c.usd[r] === null || c.usd[r] === 0 || c.raw[r] === null; // work with no saving, or no work: a dash in both columns, never $0 or 0.0 (Manager 2026-12-15)
+      cells.push(noSaving ? _RPT_A36_DASH : _fmtUSD(c.usd[r]), noSaving ? _RPT_A36_DASH : _rptSavPct(_rptSavShare(c.raw[r], costs[r])));
     });
     return _rptA36Row(cells, { right: rightCols });
   });
@@ -324,9 +364,9 @@ function _rptSavLibraryToken(options, baseline, d) {
   var costHead = 'Utility cost' + _rptSavYearWord(baseline) + ' ($)';
   var heads = ['Library', costHead];
   var groups = [{ text: 'Library', alone: true }, { text: costHead, alone: true }];
-  var widths = withT.length === 1 ? [40, 20, 22, 18] : [30, 16].concat(withT.map(function () { return [15, 12]; }).reduce(function (x, y) { return x.concat(y); }, []));
+  var widths = withT.length === 1 ? [40, 20, 22, 18] : [25, 11].concat(withT.map(function () { return [12.7, 8.7]; }).reduce(function (x, y) { return x.concat(y); }, []));
   withT.forEach(function (o) {
-    heads.push('Savings ($/yr)', 'Savings (%)');
+    heads.push(_RPT_A36_HEAD_SAVINGS, 'Savings (%)');
     groups.push({ text: o.name, span: 2 });
   });
   var token = _rptA36WorkTableToken(_rptSavHead('Savings by Library'), widths, heads, rows, groups);

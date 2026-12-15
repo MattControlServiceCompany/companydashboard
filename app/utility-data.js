@@ -1110,6 +1110,30 @@ function buildingAnnualMonths(pid, bid) {
   _udReshapeLongBills(pid, bid, mu, w.win, out);
   return out;
 }
+// buildingMonthDemand(pid, bid): the billed demand of each CALENDAR month (January to December) inside the window of buildingAnnualMonths: { months: 12 x { kw, charge } } or null when no month holds
+// a billed kW with a demand rate. kw = the kW of the month, getMonthSavingsKw (computations/rates.js); charge = kW x the $/kW of the month, getMonthKwRate, added over the electric meters of the
+// building. The demand limiting estimate (computations/measure-savings.js msPowerMeter) reads it. No bill holds a kW in some libraries (annual totals): null, so no saving is claimed.
+function buildingMonthDemand(pid, bid) {
+  const mu = buildingMonthUse(pid, bid);
+  const w = mu ? _udAnnualWindow(mu) : null;
+  const b = w ? getUDBldg(pid, bid) : null;
+  if (!b) return null;
+  const months = [];
+  for (let i = 0; i < 12; i++) months.push({ kw: 0, charge: 0 });
+  (b.meters || []).forEach((m) => {
+    if (m.commodity !== 'Electric') return;
+    const bills = (m.bills || []).filter((bill) => bill.start);
+    w.win.forEach((ym) => {
+      const bfr = bills.filter((bill) => billMonth(bill, bills) === ym);
+      if (!bfr.length) return;
+      const kw = getMonthSavingsKw(bfr);
+      const mo = Number(ym.slice(5, 7)) - 1;
+      months[mo].kw += kw;
+      months[mo].charge += kw * getMonthKwRate(bfr);
+    });
+  });
+  return months.some((mo) => mo.charge > 0) ? { months: months } : null;
+}
 // buildingAnnualMonthsEstimated(pid, bid): true when a month of the annual window (the window of buildingAnnualMonths) holds a bill that is an estimate (row.estimated of
 // getNormRows: a month estimated from an annual total). The Service Proposal monthly savings table says so (report-engine.js _rptA36MonthlySavingsBlock). No use or cost
 // changes. false with no window.

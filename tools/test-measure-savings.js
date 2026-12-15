@@ -211,6 +211,22 @@ const est = (key, qty, B) => {
   assert.ok(hw.likely.baseByUse.pumpHw > hw.likely.byUse.pumpHw, 'the base is the pump energy before the reset');
   ok('pump pressure reset: pumpVfdEnergySaved at speed sqrt(1 - cut) (hand values 883.4 kWh hot water, delta T 20 F; 1,840.3 kWh chilled water, delta T 12 F)');
 }
+// 6b. power meter: demand limiting (Manager 2026-12-15): billed kW x 0.05 x demand rate, 12 months
+{
+  const withDemand = mkB();
+  withDemand.demand = { months: Array.from({ length: 12 }, (_, i) => ({ kw: 100 + i, charge: (100 + i) * 15 })) }; // 100..111 kW at $15 per kW
+  const e = est('powerMeter', 1, withDemand);
+  const charge = Array.from({ length: 12 }, (_, i) => (100 + i) * 15).reduce((a, b) => a + b, 0); // 19,890
+  near(e.likely.demandUsd, charge * 0.05, 'demand limiting dollars = sum of (kW x rate) x 5 percent (hand value 994.5)', 0.0001);
+  assert.strictEqual(e.likely.demandUsd12.length, 12, 'twelve dollar months');
+  assert.strictEqual(e.likely.kwh, 0, 'no energy is claimed, only demand dollars');
+  assert.strictEqual(e.likely.therms, 0);
+  assert.strictEqual(est('powerMeter', 1, mkB()).none, true, 'no billed kW: no estimate');
+  const noRate = mkB();
+  noRate.demand = { months: Array.from({ length: 12 }, () => ({ kw: 100, charge: 0 })) };
+  assert.strictEqual(est('powerMeter', 1, noRate).none, true, 'billed kW with no demand rate: no estimate');
+  ok('power meter: demand limiting = billed kW x 0.05 x demand rate over the 12 months (hand value 994.5 dollars); no kW or no rate gives no estimate');
+}
 // 7. lighting, hot water reset
 {
   near(est('lightingPhotocell', 2).likely.byUse.lightExt, 1200, 'photocell kWh');
@@ -218,8 +234,10 @@ const est = (key, qty, B) => {
   const hwr = est('hwOverride', null);
   assert.strictEqual(hwr.none, true);
   assert.ok(/boiler/.test(hwr.reason), 'no formula: the reason names the missing boiler data');
-  assert.strictEqual(est('powerMeter', 1), null, 'a key with no owner has no estimate');
-  assert.strictEqual(run("msClaims('powerMeter')"), false);
+  assert.strictEqual(est('minOa', 1), null, 'a key with no owner has no estimate');
+  assert.strictEqual(run("msClaims('minOa')"), false);
+  assert.strictEqual(run("msClaims('powerMeter')"), true, 'the power meter has an owner (demand limiting, msPowerMeter)');
+  assert.strictEqual(est('powerMeter', 1).none, true, 'a building with no billed kW has no demand limiting estimate');
   assert.strictEqual(run("msReleases('spOverride')"), 'ahu_dsp_reset');
   ok('photocell and occupancy sensors (hand values 1,200 and 287 kWh); hot water reset has no formula and says why; keys without an owner claim nothing');
 }
