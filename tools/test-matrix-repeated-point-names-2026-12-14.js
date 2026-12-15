@@ -82,10 +82,13 @@ assert(sandbox.emUnitPointCount(ahu1) === 6, 'emUnitPointCount = rows of the uni
 // 2. A unit with no repeated name stores exactly the CSV names (nothing added).
 assert(Object.keys(ahu2.pointsRaw).sort().join('|') === 'Fan Status|Mode', 'unit without repeats: names unchanged');
 
-// 3. A repeat with no usable path part gets a number. Same input gives the same keys.
+// 3. No Path: the name is the point id (the point count rule), so a repeated name is the same point. Same Path twice: the same point.
 const NOPATH = [line('FCU-1', 'Mode', 'A', 'MSV', ''), line('FCU-1', 'Mode', 'B', 'ANI', ''), line('FCU-1', 'Mode', 'C', 'ANI', '')];
 const fcu = importFile(NOPATH)[0];
-assert(Object.keys(fcu.pointsRaw).join('|') === 'Mode|Mode {2}|Mode {3}', 'numbered keys: ' + Object.keys(fcu.pointsRaw).join('|'));
+assert(Object.keys(fcu.pointsRaw).join('|') === 'Mode', 'no Path: one point per name: ' + Object.keys(fcu.pointsRaw).join('|'));
+const SAMEPATH = [line('FCU-2', 'Mode', 'A', 'MSV', '#fcu2/mode'), line('FCU-2', 'Mode', 'A', 'MSV', '#fcu2/mode')];
+const fcu2 = importFile(SAMEPATH)[0];
+assert(Object.keys(fcu2.pointsRaw).join('|') === 'Mode' && sandbox.emRowPointCount(fcu2) === 1, 'exact repeat line (same Path): one point: ' + Object.keys(fcu2.pointsRaw).join('|'));
 assert(JSON.stringify(importFile(REPEATS)) === JSON.stringify(rows), 'same file twice gives identical rows');
 
 // 4. Re-import of the same file adds and changes nothing.

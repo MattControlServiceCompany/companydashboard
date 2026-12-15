@@ -65,7 +65,10 @@ assert(
 );
 assert(sandbox.emPointTotal(rows).total === 2 && sandbox.emPointTotal(rows).approxRows === 0, 'total exact, 2');
 
-// 2. Same point name on two Paths in one control program counts twice; pointsRaw (mapping input) is unchanged.
+assert(Object.keys(rows[0].pointsRaw).length === 2, 'an exact repeat line is the same stored point: ' + Object.keys(rows[0].pointsRaw).join(', '));
+
+// 2. Same point name on two Paths in one control program counts twice; each is its own stored point (55d89d34: no value lost):
+// the first keeps the name, the second is "<name> {<last part of its Path>}".
 rows = importCsv([
   line('Rooftop Unit 1', 'System Mode', '1', '#rtu1/hsmodeav'),
   line('Rooftop Unit 1', 'System Mode', 'Auto', '#rtu1/hsmodemsv'),
@@ -75,8 +78,8 @@ assert(
   'same name, two Paths: expected 2, got ' + sandbox.emRowPointCount(rows[0]),
 );
 assert(
-  Object.keys(rows[0].pointsRaw).length === 1 && rows[0].pointsRaw['System Mode'] === 'Auto',
-  'pointsRaw keeps one entry per name (mapping unchanged, last value wins)',
+  Object.keys(rows[0].pointsRaw).length === 2 && rows[0].pointsRaw['System Mode'] === '1' && rows[0].pointsRaw['System Mode {hsmodemsv}'] === 'Auto',
+  'pointsRaw keeps both values: ' + JSON.stringify(rows[0].pointsRaw),
 );
 
 // 3. Legacy row (no pointPaths): falls back to pointsRaw count, then to points; flagged approximate.

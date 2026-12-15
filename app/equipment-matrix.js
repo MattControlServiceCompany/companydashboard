@@ -3675,6 +3675,7 @@ function emExtractEquipmentGroups(rows, colMap, storedRows, deferFinalize) {
           pointValues: {},
           rawPointMap: {}, // M4: all raw BAS point names captured at import
           pathSet: {}, // distinct point ids (WebCTRL Path) seen for this control program, for the point count only
+          storedNameById: {}, // point id (Path, or the name when there is no Path column) + name -> its stored name: an exact repeat line is the same point
           colMap: colMap,
         });
       }
@@ -3691,9 +3692,12 @@ function emExtractEquipmentGroups(rows, colMap, storedRows, deferFinalize) {
       // M4: Capture EVERY raw point name→value in rawPointMap (0-safe: skip only null/undefined).
       // pointVal from CSV trim() is always a string, never null/undefined, so store unconditionally
       // as long as the point name is non-empty.
+      // An exact repeat line (same Path and name) is the same point: it keeps its stored name. A repeat of the name on another Path is its own point.
       var storedPointName = pointName;
       if (pointName !== '') {
-        storedPointName = emRepeatedPointStoredName(wgroup.rawPointMap, pointName, wrow[wrow.length - 1]);
+        var _pointId = (_pathId !== '' ? _pathId : 'name:') + '|' + pointName; // no Path column: the name is the point id (the same rule as the point count)
+        storedPointName = wgroup.storedNameById[_pointId] || emRepeatedPointStoredName(wgroup.rawPointMap, pointName, _pathId);
+        wgroup.storedNameById[_pointId] = storedPointName;
         wgroup.rawPointMap[storedPointName] = pointVal;
       }
       // Map point name + value to a live data column if we recognise it.
