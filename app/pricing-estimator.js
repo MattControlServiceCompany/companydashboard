@@ -3717,8 +3717,10 @@ function _pricingDenseOptionalRows(rows) {
   });
   return { optional: optional, remainder: remainder };
 }
+// The base rows of Compliance only: the split of its own build (the optional room CO2 rows, read from the Recommended build in _pricingTierRowsSplit, are not needed here, so
+// building the Compliance rows never runs the Recommended build and its savings estimate).
 function buildComplianceRows(projId) {
-  return _pricingTierRowsSplit(projId, 'compliance').base;
+  return _pricingSplitOptionalZoneCo2(_pricingComplianceRowsAll(projId)).base;
 }
 function buildRecommendedRows(projId) {
   return _pricingTierRowsSplit(projId, 'recommended').base;

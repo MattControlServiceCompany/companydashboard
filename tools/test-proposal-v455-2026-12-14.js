@@ -6,7 +6,6 @@
 //   4. The Itemized savings of an option add up to the Option total; the lines of a library add up to its subtotal, which is its value of Savings by Library.
 //   5. The Itemized tables: the Option total row holds the option price, a subtotal row closes each library, the control points not in the BAS point list are ONE line
 //      "All libraries", the title has no "(1 of N)" counter.
-//   6. The building name "Springhill" prints as "Spring Hill" (one rule of rptBuildingDisplayName).
 //   7. Section order: Long-Term Vision, Order of Work, Devices by Kind, Work by Opportunity Type, Work by Library, Savings by Measure, Savings by Library, Itemized, Monthly Savings.
 // Run: CH_TMP_ROOT=<scratch> node tools/test-proposal-v455-2026-12-14.js   (exit 0 = all pass)
 'use strict';
@@ -33,7 +32,6 @@ const ok = (c, m) => {
     const out = await page.evaluate(async () => {
       const res = {};
       // 6. the building name
-      res.names = ['Springhill Branch', 'Springhill', 'Spring Hill Branch', 'Hillspring Branch'].map(rptBuildingDisplayName);
 
       const parseTable = (html) => {
         const host = document.createElement('div');
@@ -105,7 +103,6 @@ const ok = (c, m) => {
       return res;
     });
 
-    ok(out.names[0] === 'Spring Hill Branch' && out.names[1] === 'Spring Hill' && out.names[2] === 'Spring Hill Branch' && out.names[3] === 'Hillspring Branch', '6. "Springhill" prints as "Spring Hill", other names stay: ' + out.names.join(' / '));
     ok(JSON.stringify(out.tokenKeys) === '["type","library"]' || JSON.stringify(out.tokenKeys) === '["kind","type","library"]', '7. the scope tokens come in the order Devices by Kind, Work by Opportunity Type, Work by Library: ' + out.tokenKeys.join(','));
     ok(JSON.stringify(out.typeHeads) === JSON.stringify(['Devices', 'Sequences', 'Updates', 'Devices', 'Sequences', 'Devices', 'Sequences', 'Updates']), '2. Work by Opportunity Type: Recommended and Full Scope have Updates, Compliance has Devices and Sequences: ' + out.typeHeads.join(','));
     ok(JSON.stringify(out.libHeads) === JSON.stringify(['Devices', 'Sequences', 'Updates', 'Devices', 'Sequences', 'Devices', 'Sequences', 'Updates']), '2. Work by Library has the same columns: ' + out.libHeads.join(','));

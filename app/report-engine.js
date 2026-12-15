@@ -17268,7 +17268,6 @@ var RPT_BUILDING_NAME_RULES = [
   { re: /\bNC\b/g, to: 'New Century' },
   { re: /\bFire\s*station\s*[-\s]\s*(\d+)/gi, to: 'Fire Station $1' },
   { re: /\bSheriffs\b/g, to: 'Sheriff’s' },
-  { re: /\bSpringhill\b/g, to: 'Spring Hill' }, // the city is Spring Hill, KS; the stored name (Equipment Matrix, WebCTRL path) is "Springhill"
   { re: /'/g, to: '’' },
 ];
 
@@ -24646,7 +24645,7 @@ function _rptA36OppDetail(summaryData, estimateState, key, tt) {
     if (g.opp.kind === 'sensor' && /sensors?$/i.test(title) && devOrder.length === 1 && g.rows.every(function (r) { return r.phase === 1; })) {
       var deviceName = devOrder[0].toLowerCase();
       var deviceOne = _rptA36OneDevice(devOrder[0]).toLowerCase();
-      if (deviceName.indexOf(title.toLowerCase()) < 0 && title.toLowerCase().indexOf(deviceOne) < 0) title = _rptA36SentenceCase(title) + ': ' + deviceName.charAt(0).toLowerCase() + deviceName.slice(1); // sentence case like the other Work cells
+      if (deviceName.indexOf(title.toLowerCase()) < 0 && title.toLowerCase().indexOf(deviceOne) < 0) title += ': ' + deviceName.charAt(0).toLowerCase() + deviceName.slice(1);
     }
     var desc = [];
     if (devOrder.length) {
