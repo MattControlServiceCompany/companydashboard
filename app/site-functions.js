@@ -2530,6 +2530,8 @@ async function siteResetAllMeterTableSettings() {
    site-ui.js delegates to this array and should NOT maintain its own copy.
 */
 var RELEASE_NOTES = [
+  { v: 'v2026.12.15.468', date: '2026-12-15', title: 'Cost Estimate: price box for a part not in the price list',
+    items: [ { type: 'fix', text: 'Cost Estimate: a part that is not in the imported price list again shows a box to type its unit price, also when the part shares a row with its sequence.' } ] },
   { v: 'v2026.12.15.467', date: '2026-12-15', title: 'Reset a forgotten password',
     items: [ { type: 'new', text: 'Sign-in screen: a Forgot password? link sends a reset link by email. The link opens a screen to set a new password. The page never shows whether an email has an account.' } ] },
   { v: 'v2026.12.15.466', date: '2026-12-15', title: 'Service Proposal: one row for each measure, demand limiting for power meters',

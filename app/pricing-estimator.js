@@ -7111,6 +7111,16 @@ function _pricingPartPriceChange(projId, rowKey, val) {
 }
 
 /* ── Unit-price override for any row (extends existing manualPrices) ─────── */
+// The typed unit price box of a part whose SKU is not in the imported price list (est.manualPrices[key]); one owner for renderRow and renderMergedRow.
+function _pricingSkuManualPriceHTML(projId, key, value) {
+  return (
+    '<input type="number" min="0" step="0.01" value="' + (value || '') + '" placeholder="Enter price"' +
+    ' title="SKU not found in imported pricing — enter unit price manually"' +
+    ' style="width:100%;box-sizing:border-box;font-size:11px;padding:2px 5px;background:var(--s3);color:var(--text);border:1px solid var(--warn);border-radius:4px;text-align:right"' +
+    ' onchange="_pricingUnitPriceOverride(event,\'' + projId + "','" + key + '\')">'
+  );
+}
+
 function _pricingUnitPriceOverride(event, projId, rowId) {
   var val = parseFloat(event.target.value);
   var est = _pricingGetEstimate(projId);
@@ -11015,18 +11025,7 @@ initCostEstimateTab = function initCostEstimateTab(projId) {
       }
     } else if (row.sku && catalog && !catalog[row.sku]) {
       // SKU not in catalog — allow manual price entry (reuses est.manualPrices, Fix: item 6f26cbfd)
-      var _skuManualVal = estimate.manualPrices[toggleKey] || '';
-      contractContent =
-        '<input type="number" min="0" step="0.01" value="' +
-        _skuManualVal +
-        '" placeholder="Enter price"' +
-        ' title="SKU not found in imported pricing — enter unit price manually"' +
-        ' style="width:100%;box-sizing:border-box;font-size:11px;padding:2px 5px;background:var(--s3);color:var(--text);border:1px solid var(--warn);border-radius:4px;text-align:right"' +
-        ' onchange="_pricingUnitPriceOverride(event,\'' +
-        projId +
-        "','" +
-        toggleKey +
-        '\')">';
+      contractContent = _pricingSkuManualPriceHTML(projId, toggleKey, estimate.manualPrices[toggleKey]);
     } else if (totals.rowShares && row.phase === 1 && !row.fixedPrice) {
       // Workbook mode: the part price can be typed over the catalog price (typed marker + reset).
       contractContent = _pricingPartPriceCellHTML(projId, toggleKey, row, workbookPartPrices[toggleKey]);
@@ -11503,7 +11502,10 @@ initCostEstimateTab = function initCostEstimateTab(projId) {
     // from the sequence's hours input, which now lives in its own Hours column below — no more
     // "+" glue text needed since price and hours are independent cells).
     var _hwContractText = hwRow.ioOnly ? '—' : hwRow.contractPrice != null ? _pricingFmt(hwRow.contractPrice) : '—';
-    if (totals.rowShares && !hwRow.ioOnly && !hwRow.noSku && hwRow.phase === 1 && hasCatalog) {
+    if (hwRow.sku && !hwRow.noSku && hasCatalog && catalog && !catalog[hwRow.sku]) {
+      // SKU not in the price list: the same typed unit price box as renderRow (est.manualPrices), also when a sequence is paired with the part.
+      _hwContractText = _pricingSkuManualPriceHTML(projId, hwToggleKey, estimate.manualPrices[hwToggleKey]);
+    } else if (totals.rowShares && !hwRow.ioOnly && !hwRow.noSku && hwRow.phase === 1 && hasCatalog) {
       // Workbook mode: typed part price over the catalog price (same cell as renderRow).
       _hwContractText = _pricingPartPriceCellHTML(projId, hwToggleKey, hwRow, workbookPartPrices[hwToggleKey]);
     }
