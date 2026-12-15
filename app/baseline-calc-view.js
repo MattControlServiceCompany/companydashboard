@@ -29,7 +29,7 @@ function _bcE(v) {
   return _escHtml(String(v == null ? '' : v));
 }
 function _bcWeatherDriven(m) {
-  return m.commodity === 'Electric' || m.commodity === 'Gas' || m.commodity === 'Propane';
+  return isWeatherAdjustedCommodity(m.commodity);
 }
 
 /* baselineCalcMeterModel(pid, b, m, projectMonths) - everything the view shows for one meter. */
@@ -348,7 +348,7 @@ function _bcMeterHtml(model, pid, b, savingsYm) {
   h += _bcP(
     model.weatherDriven
       ? 'Degree days come from the ' + zip + '. HDD = heating degree days, CDD = cooling degree days (base ' + WX_DD_BASE_F + ' °F, per month).'
-      : 'Water, sewer and stormwater meters: no weather adjustment applies. No degree days are used.',
+      : 'No weather adjustment (water/sewer). No degree days are used for this meter.',
   );
   const inHead = ['Month', 'Bill start', 'Bill end', 'Days', 'Use (' + u + ')'];
   if (isElec) inHead.push('Actual kW', 'Billed kW');
