@@ -140,6 +140,14 @@ function _nmMajorityMonth(s, e) {
 
 // Project normalization basis ('calendar' or 'billing'). Project ids are compared as strings: an id
 // saved as a number must still match one that arrives as a string.
+/* isWeatherAdjustedCommodity(commodity) - the ONE decision whether the baseline of a meter follows a weather fit (degree days).
+   Electric, Gas and Propane do. Water, Sewer, Wastewater, Stormwater and Steam get NO weather adjustment (Matt 2026-12-01): the
+   baseline is the billed use, prorated by days. getNormRows and the baseline calculation view read this; buildMoMap has the same rule
+   in its branches (Electric, Gas, Propane; every other commodity takes the billed-use branch). */
+function isWeatherAdjustedCommodity(commodity) {
+  return commodity === 'Electric' || commodity === 'Gas' || commodity === 'Propane';
+}
+
 function getProjectNormBasis(projId) {
   const projList =
     typeof projects !== 'undefined' ? projects : typeof sget === 'function' ? sget('en_projects', []) : [];
@@ -1085,7 +1093,7 @@ function getNormRows(m, bills, incl, weatherByYm, projId) {
   // never a fit trained on the reporting months. A meter with no baseline months defined has no baseline model: it gets the all-rows fit (display only).
   const hasBaselineRows = rawRows.some((r) => r.isBaseline);
   const baselineFit = frozenReg ? null : computeMeterRegression(hasBaselineRows ? rawRows.filter((r) => r.isBaseline) : rawRows);
-  const fit = frozenReg || baselineFit;
+  const fit = isWeatherAdjustedCommodity(m.commodity) ? frozenReg || baselineFit : null; // no weather fit for water, sewer, stormwater, steam
   const blOverrides = m.baseline?.overrides || {};
   rawRows.forEach((row) => {
     if (blOverrides[row.ym] != null) {
