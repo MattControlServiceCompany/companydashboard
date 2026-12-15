@@ -1549,6 +1549,27 @@ async function _restoreApply(ctx, p, opts, progress) {
   return { sent: sent, failed: failed, localDone: localDone, results: results };
 }
 
+// A restore reads and writes the database. While DB.warmCache() is still running (DB.isReady() false) the cache is empty and _restoreContext
+// sends every key to localStorage, where the page start (loadUtilityData, weather refresh) then finds only part of the data.
+// So wait for the database first. Both events end the start-up: dbReady (IDB loaded) and dbLoadFailed (fallback store, isReady true).
+function _restoreWaitDbReady() {
+  if (typeof DB === 'undefined' || DB.isReady()) return Promise.resolve();
+  return new Promise(function (resolve) {
+    var poll = null;
+    var done = function () {
+      window.removeEventListener('dbReady', done);
+      window.removeEventListener('dbLoadFailed', done);
+      clearInterval(poll);
+      resolve();
+    };
+    poll = setInterval(function () {
+      if (DB.isReady()) done();
+    }, 100);
+    window.addEventListener('dbReady', done);
+    window.addEventListener('dbLoadFailed', done);
+  });
+}
+
 async function _restoreStart(backup, opts) {
   var programmatic = !!(opts && opts.confirm === true);
   var ctx;
@@ -1560,6 +1581,7 @@ async function _restoreStart(backup, opts) {
       } catch (e) {}
       if (on) showToast('Reading current server data...');
     }
+    await _restoreWaitDbReady();
     ctx = await _restoreContext(backup);
   } catch (e) {
     console.warn('[restore] server read failed:', e);
