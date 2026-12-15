@@ -22426,9 +22426,9 @@ EM_POINT_CATEGORIES.security = [
 
 // 2026-12-03 (Matt): domestic hot water is BAS equipment and is audited as its own type. Its points are recognised by emFillCategoriesByParts
 // (emClassifyPoint parts), not by a name list, so a category here is only the key, label and whether the audit requires it.
-// Required: the domestic hot water temperature. The pump, heater and mixing valve points are recognised but not scored until Matt sets the scope.
+// No point is required (Matt 2026-12-15): the domestic hot water temperature is a monitoring point with no energy saving, not an opportunity. The points are recognised and described, not scored.
 EM_POINT_CATEGORIES.dhw = [
-  { key: 'dhwTemp', label: 'Domestic Hot Water Temperature', required: true, ashrae36Name: 'Domestic Hot Water Temperature', ashrae36Section: '', patterns: [], aliases: [] },
+  { key: 'dhwTemp', label: 'Domestic Hot Water Temperature', required: false, ashrae36Name: 'Domestic Hot Water Temperature', ashrae36Section: '', patterns: [], aliases: [] },
   { key: 'dhwPumpStatus', label: 'Domestic Hot Water Pump Status', required: false, ashrae36Name: 'Domestic Hot Water Pump Status', ashrae36Section: '', patterns: [], aliases: [] },
   { key: 'dhwPumpEnable', label: 'Domestic Hot Water Pump Enable', required: false, ashrae36Name: 'Domestic Hot Water Pump Enable', ashrae36Section: '', patterns: [], aliases: [] },
   { key: 'dhwHeaterStatus', label: 'Water Heater Status', required: false, ashrae36Name: 'Water Heater Status', ashrae36Section: '', patterns: [], aliases: [] },
@@ -26451,6 +26451,21 @@ function emFillCategoriesByParts(catDefs, rawNames, values, coveredKeys, categor
   }
 }
 
+// A required point that the raw names cannot prove missing (Matt 2026-12-15): returns the reason, or '' when the point is missing or not one of these cases.
+// - terminal fan status: the unit has one bare "Fan" point; its name does not say command or status (the screen of its I/O point tells).
+// - return air damper command: the unit commands an economizer or outdoor air damper; one actuator can move both dampers through a linkage.
+// - primary pump enable: the same pump has a speed, VFD or hand-off-auto point; the pump can be started by that point.
+// - fan status of an exhaust fan: the unit has an "Associated Equipment Running" point.
+function emUnprovenGapReason(key, category, rawNames, coveredKeys) {
+  var has = function (re) { return rawNames.some(function (n) { return re.test(String(n).trim()); }); };
+  if (key === 'termFanStatus' && has(/^fan$/i)) return 'one "Fan" point: the name does not say command or status';
+  if (key === 'raDampCmd' && (coveredKeys.oaDampCmd || has(/economizer (damper|position)|outside air damper|outdoor air damper/i))) return 'one economizer damper output can move the outdoor and return air dampers';
+  if (key === 'hwPumpEnable' && has(/hot water pump.*(speed|h-o-a|vfd)|hwp-?\d.*(speed|enable)/i)) return 'the pump has a speed or hand-off-auto point';
+  if (key === 'pchwpEnable' && has(/chilled water pump.*(speed|h-o-a|vfd)|chwp-?\d.*(speed|enable)/i)) return 'the pump has a speed, VFD or hand-off-auto point';
+  if (key === 'fanStatus' && category === 'ef' && has(/associated equipment running/i)) return 'the "Associated Equipment Running" point may prove the fan';
+  return '';
+}
+
 function emComputeCompliance(equipRow, configFlags, customMappings) {
   // ── Module-level cache (keyed by row.id) ──
   // Bypass cache entirely when customMappings is provided: different call sites pass
@@ -26591,6 +26606,7 @@ function emComputeCompliance(equipRow, configFlags, customMappings) {
 
   var missingPoints = [];
   var naPoints = [];
+  var reviewPoints = [];
   var spaceTypeExemptCovered = [];
   var totalRequired = 0;
   var totalNA = 0;
@@ -26712,6 +26728,18 @@ function emComputeCompliance(equipRow, configFlags, customMappings) {
       }
     }
 
+    // A point the raw names cannot prove missing is a point to check on a screen, never a missing point (Matt 2026-12-15: state only what a primary source proves). It is listed in
+    // reviewPoints with the reason. The coverage score counts only proven points, so it stays in the score as not in place (the score of the 12/10 Audit Report).
+    var _unproven = coveredKeys[def.key] ? '' : emUnprovenGapReason(def.key, category, rawNames, coveredKeys);
+    if (_unproven) {
+      reviewPoints.push({ categoryKey: def.key, categoryLabel: def.label, reason: _unproven });
+      continue;
+    }
+    // Return air enthalpy is a value the controller calculates from the return air temperature and the return air humidity: a unit with both sensors has it (Matt 2026-12-15, Leawood RTU-1/RTU-2).
+    if (def.key === 'raEnthalpy' && !coveredKeys.raEnthalpy && coveredKeys.rat && coveredKeys.rhReturn) {
+      totalMatched++;
+      continue;
+    }
     if (coveredKeys[def.key]) {
       totalMatched++;
     } else {
@@ -26731,6 +26759,7 @@ function emComputeCompliance(equipRow, configFlags, customMappings) {
   var _compResult = {
     coveredPoints: coveredPoints,
     missingPoints: missingPoints,
+    reviewPoints: reviewPoints,
     naPoints: naPoints,
     naEvidence: naEv,
     singleZone: _szUnit, // single-zone air handler or rooftop unit (emIsSingleZoneAirUnit); pricing reads it for the fan drive

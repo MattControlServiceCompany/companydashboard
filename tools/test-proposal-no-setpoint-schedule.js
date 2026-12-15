@@ -69,10 +69,17 @@ const near = (a, b) => Math.abs(a - b) < 0.006;
           spRows: all.filter(isSp).length,
           spZones: all.filter((r) => r.oppKey === 'zoneSetpoints').reduce((s, r) => s + (r.qty || 0), 0),
           items: all.map((r) => String(r.item || '') + ' ' + String(r.note || '')).filter((x) => /set ?point|schedul/i.test(x)).length,
-          grand: _pricingComputeTotals(s.base, est, pid).grand,
+          baseKeys: s.base.map((r) => r._baseId || r.id),
         };
       });
       const summary = _pricingComputeSummaryData(pid, est);
+      // one price per row in every option (Matt 2026-12-15): the tier total is the sum of its rows' prices
+      Object.keys(tiers).forEach((t) => {
+        const shares = summary.tierTotals[t].rowShares || {};
+        const seen = {};
+        tiers[t].grand = tiers[t].baseKeys.reduce((sum, k) => { if (seen[k] || shares[k] == null) return sum; seen[k] = true; return sum + shares[k]; }, 0);
+        delete tiers[t].baseKeys;
+      });
       const summaryGrand = { compliance: summary.tierTotals.compliance.grand, recommended: summary.tierTotals.recommended.grand, 'full-scope': summary.tierTotals['full-scope'].grand };
       // the rendered Service Proposal (all pages) and the Audit Report text
       const prop = generateASHRAE36ProposalHTML(d, { costEstimate: true, costEstimateItemized: true });
@@ -112,7 +119,7 @@ const near = (a, b) => Math.abs(a - b) < 0.006;
         ok(T.rows > 0 && T.spRows > 0, t + ': has the zone setpoint rows (' + T.spRows + ' of ' + T.rows + ' rows)');
         ok(T.spZones === 5, t + ': the zone setpoint rows price the 5 zones that differ (3 + 2): ' + T.spZones);
       }
-      ok(near(out.summaryGrand[t], T.grand), t + ': the Cost Summary data total equals the tier total (' + out.summaryGrand[t] + ')');
+      ok(near(out.summaryGrand[t], T.grand), t + ': the Cost Summary data total equals the sum of its row prices (' + out.summaryGrand[t] + ')');
     });
     // ---- 3. the rendered proposal ----
     ok(out.propLen > 500, 'the Service Proposal rendered (' + out.propLen + ' characters)');

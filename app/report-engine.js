@@ -16851,13 +16851,10 @@ var A36_SCOPE_PROGRAM = {
   chwp_supply_reset: { plain: 'chilled water supply temperature reset', noun: 'chilled water system', does: 'the chiller makes warmer water when the building needs less cooling' },
   chwp_pump_dp_reset: { plain: 'chilled water pump differential pressure reset', noun: 'chilled water system', does: 'the pumps slow down when fewer valves are open' },
   chwp_staging: { plain: 'chiller staging', noun: 'chilled water system', does: 'a chiller starts only when the building needs it' },
-  demandCtrl: { plain: 'demand control ventilation', noun: 'air handler', does: 'outdoor air follows the CO2 level' }, // one name for the CO2 work of the air handlers in every table (2026-12-09 D5)
-  vav_dcv: { plain: 'demand control ventilation', noun: 'zone terminal unit', does: 'the outdoor air of each room follows its CO2 level' },
+  demandCtrl: { plain: 'occupancy-based ventilation (air handling units)', noun: 'air handler', does: 'outdoor air follows the CO2 level' }, // the Audit name; two names, never one: the air handler and the zone terminal work are different parts with different savings (Matt 2026-12-15)
+  vav_dcv: { plain: 'occupancy-based ventilation (zone terminals)', noun: 'zone terminal unit', does: 'the outdoor air of each room follows its CO2 level' },
   terminalStandard: { plain: 'terminal unit program update', labelAlias: 'terminal unit program upgrade', noun: 'zone terminal unit', does: 'the room airflow boxes get the Control Service Company standard terminal unit program' },
   override: { plain: 'manual overrides removed', noun: 'place', does: 'setpoints that are held by hand are released, so the automatic control runs again' },
-  offlineCheck: { plain: 'offline unit check', noun: 'unit', does: 'Control Service Company finds out why the unit does not report (power and network)' },
-  sensorCheck: { plain: 'sensor check', noun: 'sensor', does: 'Control Service Company checks a sensor whose reading is wrong, so the control program can trust it' },
-  equipmentCheck: { plain: 'equipment check', noun: 'library', does: 'Control Service Company confirms each unit works and what to program before the work starts' },
   // The building-wide items of the cost lines: they carry a name only (no programming clause).
   powerMeter: { plain: 'building power meter', noun: 'building', does: '' },
   lightingPhotocell: { plain: 'exterior lighting photocell', noun: 'building', does: '' },
@@ -17046,6 +17043,8 @@ var ASHRAE36_SECTIONS = {
     // NOT deleted (hard constraint: don't destroy existing capability) but flipped to opt-in
     // (default OFF) now that it's no longer part of the default proposal shape.
     { key: 'proposalScope', label: 'Detailed Scope of Work (legacy)', group: 'Proposal', defaultOn: false },
+    // The scope list only (Matt 2026-12-15): Full Scope, all items, no money. Overrides the other Proposal boxes (generateASHRAE36ProposalHTML).
+    { key: 'proposalScopeOnly', label: 'Scope of work list only (Full Scope, no prices)', group: 'Proposal', defaultOn: false },
     // ebfca114 (Matt's decision): opt-in priced Cost Estimate page. Default OFF — the client PDF
     // shows no dollar figures unless the user explicitly checks this box. Renders via
     // rptPageASHRAE36ProposalPricing (a NEW function; NOT the Audit's zero-dollar glossary
@@ -21771,8 +21770,8 @@ function _a36SetpointBuildingRows(d) {
   return { buildingRows: buildingRows, anyCO2InExport: anyCO2InExport, leftOut: _leftOut, zoneTotals: _zoneTotals, extraUnitsByBuilding: _extraUnits };
 }
 
-// The terminal unit program upgrade the Audit Report recommends (terminalStandard opportunities of _a36DetModel): every terminal unit of each
-// library with that opportunity. The one count pricing-estimator.js buildTerminalStandardRows prices. { boxes, buildings }.
+// The terminal unit program upgrade the Audit Report recommends (terminalStandard opportunities of _a36DetModel): the terminal units that have the opportunity at each
+// library (the Audit's count). The one count pricing-estimator.js buildTerminalStandardRows prices. { boxes, buildings }.
 function _a36TerminalStandardPlan(d) {
   var ctx;
   try {
@@ -21786,9 +21785,10 @@ function _a36TerminalStandardPlan(d) {
   var libs = [];
   ctx.model.findings.forEach(function (f) {
     if (f.key !== 'terminalStandard') return;
-    boxes += f.libTerminals || 0;
+    // the units that have the opportunity (f.units: the Audit's count, 168 of the 202 terminal units at the five libraries), not every terminal unit of the library (Matt 2026-12-15: the proposal matches the Audit)
+    boxes += f.units || 0;
     buildings++;
-    libs.push({ name: f.bName, boxes: f.libTerminals || 0, units: f.libUnitNames || [] });
+    libs.push({ name: f.bName, boxes: f.units || 0, units: f.affected || [] });
   });
   return { boxes: boxes, buildings: buildings, libs: libs };
 }
@@ -22361,17 +22361,10 @@ function _rptA36PlainName(label) {
 
 /**
  * _rptA36PlainRowLabel - the name one priced row prints in the Service Proposal detail lists.
- * A sensor investigation row (isSensorInvestigation, pricing-estimator.js buildSensorInvestigationRows) is
- * labor to check a sensor whose reading is wrong, so it says that. Every other row keeps its own item name
- * with the plain-name rule applied.
+ * Every row keeps its own item name with the plain-name rule applied.
  */
 function _rptA36PlainRowLabel(r) {
   var item = (r && r.item) || '';
-  if (r && r.isOfflineCheck) return 'Offline unit check';
-  if (r && r.isSensorInvestigation) {
-    var what = item.replace(/\s+Sensor Investigation$/, '').toLowerCase();
-    return 'Check a ' + what + ' sensor that reads wrong';
-  }
   // One name per idea (Matt 2026-11-19): the name of a sequence or a fix is the one of A36_SCOPE_PROGRAM.
   var scopeKey = typeof _rptA36ScopeRowKey === 'function' ? _rptA36ScopeRowKey(r) : '';
   if (scopeKey) return _rptA36ScopeFirstUpper(_rptA36ScopeKeyName(scopeKey));
@@ -22483,8 +22476,8 @@ function _rptA36TierCostData(d) {
   var sd = _rptA36ProposalSummaryData(d);
   if (!sd || !sd.tierTotals) return out;
   var defs = [
+    { key: 'compliance', label: 'Compliance' }, // lowest cost first (Matt 2026-12-15)
     { key: 'recommended', label: 'Recommended' },
-    { key: 'compliance', label: 'Compliance' },
     { key: 'full-scope', label: 'Full Scope' },
   ];
   defs.forEach(function (c) {
@@ -22854,10 +22847,7 @@ function rptPageASHRAE36ProposalCover(n, d) {
   var deviceParts = roomCo2 && complianceDevices > 0 && complianceDevices + roomCo2.qty === counts.sensors ? { compliance: complianceDevices, room: roomCo2.qty } : null;
   var summaryFirst =
     'Control Service Company reviewed the building automation system at the ' + rptCount(nBld) + ' ' + (nBld === 1 ? bldNouns.one : bldNouns.many) + ' in this assessment.' +
-    (auditInfo && auditInfo.total
-      ? ' The Audit Report lists ' + rptCount(auditInfo.types) + (auditInfo.types === 1 ? ' kind of opportunity' : ' kinds of opportunity') + ' on ' + rptCount(auditInfo.units) + ' ' + (auditInfo.units === 1 ? 'unit' : 'units') + '.'
-      : '') +
-    (workTypes > 0 && auditInfo && workTypes === auditInfo.types ? ' This proposal covers all ' + rptCount(workTypes) + '.' : workTypes > 0 ? ' ' + rptCount(workTypes) + (workTypes === 1 ? ' of them is' : ' of them are') + ' part of this proposal.' : '') +
+    (workTypes > 0 && auditInfo && workTypes === auditInfo.types ? ' This proposal covers the opportunities in the Audit Report.' : workTypes > 0 ? ' This proposal covers part of the opportunities in the Audit Report.' : '') + // no count of kinds or units (Manager 2026-12-15)
     ' This proposal gives the work and the estimated price of three options.';
   var summarySecond =
     'The readiness score is <strong>' + p.composite + '%</strong>. To meet ASHRAE Guideline 36, the industry standard for how this equipment should be controlled, the buildings need <strong>' +
@@ -22868,13 +22858,19 @@ function rptPageASHRAE36ProposalCover(n, d) {
       : '') +
     (moreDevices > 0 ? ' Full Scope installs ' + rptCount(fullScopeFacts.devices) + ' devices' + (deviceParts ? ', which is ' + rptCount(moreDevices) + ' more' : '') + '.' : '') +
     ' A device is a sensor or an actuator. A control sequence is a set of rules that tells equipment how to run.';
+  if (_rptA36ScopeOnly(d)) {
+    // counts only, no price and no option other than Full Scope (Matt 2026-12-15)
+    summaryFirst = 'Control Service Company reviewed the building automation system at the ' + rptCount(nBld) + ' ' + (nBld === 1 ? bldNouns.one : bldNouns.many) + ' in this assessment. This proposal lists all the work of Full Scope for the opportunities in the Audit Report.';
+    summarySecond = 'The readiness score is <strong>' + p.composite + '%</strong>. Full Scope installs <strong>' + rptCount(fullScopeFacts.devices) + (fullScopeFacts.devices === 1 ? ' device' : ' devices') + '</strong> and programs <strong>' + rptCount(fullScopeFacts.sequences) + ' control ' + (fullScopeFacts.sequences === 1 ? 'sequence' : 'sequences') + '</strong> at the ' + rptCount(nBld) + ' ' + (nBld === 1 ? bldNouns.one : bldNouns.many) + '. A device is a sensor or an actuator. A control sequence is a set of rules that tells equipment how to run.';
+  }
   var execSummary =
     '<div style="' + HEAD + '">Executive Summary</div>' +
     '<div style="' + BODY + '">' + summaryFirst + '</div>' +
     '<div style="' + BODY + ';margin-top:5px">' + summarySecond + '</div>';
 
-  var bodyHTML = '<div style="padding:4px 48px 2px">' + title + execSummary + _rptA36CostSummaryHTML(d, HEAD) + '</div>';
+  var bodyHTML = '<div style="padding:4px ' + (d._a36CoverBodyOnly ? 0 : 48) + 'px 2px">' + title + execSummary + (_rptA36ScopeOnly(d) ? '' : _rptA36CostSummaryHTML(d, HEAD)) + '</div>';
 
+  if (d._a36CoverBodyOnly) return bodyHTML; // the scope-only proposal flows its tables after the summary on page 1
   return rptPage(n, 'ASHRAE 36 Proposal', bodyHTML, {
     hero: true,
     data: fakeData,
@@ -23200,7 +23196,7 @@ function _rptA36MonthSequenceGroups(items) {
       var r0 = (item.rows || [])[0] || {};
       var lbl = _rptA36PlainRowLabel(r0) || 'Improvement';
       if (!otherMap[lbl]) {
-        otherMap[lbl] = { b: {}, seq: 0, sen: 0, chk: 0, key: r0.isOfflineCheck ? 'offlineCheck' : r0.isSensorInvestigation ? 'sensorCheck' : _rptA36ScopeRowKey(r0) };
+        otherMap[lbl] = { b: {}, seq: 0, sen: 0, chk: 0, key: _rptA36ScopeRowKey(r0) };
         otherOrder.push(lbl);
       }
       otherMap[lbl].b[bName] = true;
@@ -23288,9 +23284,8 @@ function _rptA36PhaseUnits(rows) {
  * devices); 4 air handler and plant sequences with their devices; 5 terminal units; 6 lighting. A kind with no work has no step (Step 1
  * always stays). EVERY priced Recommended row is in exactly one step. Returns null when no priced timeline exists. Cached on d.
  */
-var _RPT_A36_ORDER_KINDS = ['check', 'meter', 'override', 'plant', 'terminal', 'zone', 'lighting'];
+var _RPT_A36_ORDER_KINDS = ['meter', 'override', 'plant', 'terminal', 'zone', 'lighting'];
 function _rptA36OrderKind(key) {
-  if (key === 'offlineCheck' || key === 'sensorCheck' || key === 'equipmentCheck') return 'check';
   if (key === 'powerMeter') return 'meter';
   if (A36_SCOPE_OVERRIDE_PLAIN[key]) return 'override';
   if (key === 'terminalStandard' || /^vav_/.test(key || '')) return 'terminal';
@@ -23314,7 +23309,7 @@ function _rptA36RecommendedStepPlan(d) {
       var gs = groups.filter(function (g) {
         return _rptA36OrderKind(g.key) === kind;
       });
-      if (gs.length || kind === 'check') steps.push({ kind: kind, groups: gs });
+      if (gs.length) steps.push({ kind: kind, groups: gs });
     });
     plan = { tl: tl, steps: steps, allRows: allRows, stepCount: steps.length };
   }
@@ -23369,7 +23364,15 @@ function _rptA36ScopeFirstUpper(s) {
 // "Group the work by type like in the Audit Report." The Audit Report numbers its opportunities by type (_a36DetModel: f.n). This section lists
 // the priced work of the three options under the same type numbers and names. The cost lines are the ones of _rptA36OppDetail (one line per
 // opportunity of one library, the same lines the Itemized pages print); each line is read once, under its type. No price or quantity is computed here.
-var _RPT_A36_TIER_KEYS = ['recommended', 'compliance', 'full-scope'];
+var _RPT_A36_TIER_KEYS = ['compliance', 'recommended', 'full-scope']; // lowest cost first (Matt 2026-12-15)
+// The scope-only proposal (Matt 2026-12-15: "All I want for now is the full scope of work list with all items included"): section proposalScopeOnly. Full Scope only, no money, no Compliance,
+// Recommended or optional room CO2 section. data._a36ScopeOnly is set by generateASHRAE36ProposalHTML.
+function _rptA36ScopeOnly(d) {
+  return !!(d && d._a36ScopeOnly);
+}
+function _rptA36TierKeys(d) {
+  return _rptA36ScopeOnly(d) ? ['full-scope'] : _RPT_A36_TIER_KEYS;
+}
 var _RPT_A36_TIER_LABELS = { recommended: 'Recommended', compliance: 'Compliance', 'full-scope': 'Full Scope' };
 
 // The name of an opportunity type: the Issue cell of the Audit's Opportunities Summary (_a36DetSummaryIssue). A type whose findings print different
@@ -23489,6 +23492,7 @@ function _rptA36TypeWorkModel(d) {
       .map(function (n) {
         var type = byNumber[n];
         type.name = _rptA36TypeName(type.issues, type.effects);
+        type.auditName = type.name; // the name the Audit Report prints for the type (Matt 2026-12-15: the proposal matches the Audit Report)
         type.rows.sort(function (x, y) {
           var lx = x.lib.toLowerCase();
           var ly = y.lib.toLowerCase();
@@ -23669,7 +23673,7 @@ function _rptA36DevicesByKindRows(d) {
   var sd = _rptA36ProposalSummaryData(d);
   var est = typeof _pricingGetEstimate === 'function' && d.project ? _pricingGetEstimate(d.project.id) : null;
   var toggles = (est && est.rowToggles) || {};
-  var byTier = _RPT_A36_TIER_KEYS.map(function (k) {
+  var byTier = _rptA36TierKeys(d).map(function (k) {
     var tierRows = ((sd && sd.perTier && sd.perTier[k]) || []).filter(function (r) {
       return !r.isFddAddon;
     });
@@ -23687,7 +23691,7 @@ function _rptA36DevicesByKindRows(d) {
     return hit ? hit.qty : 0;
   };
   kinds.sort(function (x, y) {
-    return qtyOf(2, y) - qtyOf(2, x) || (x < y ? -1 : 1);
+    return qtyOf(byTier.length - 1, y) - qtyOf(byTier.length - 1, x) || (x < y ? -1 : 1);
   });
   var cellOf = function (qty) {
     return qty > 0 ? rptCount(qty) : _RPT_A36_DASH;
@@ -23696,7 +23700,7 @@ function _rptA36DevicesByKindRows(d) {
     return _rptA36Row([_rptA36DeviceKindName(label)].concat(byTier.map(function (_, i) { return cellOf(qtyOf(i, label)); })), { right: [1, 2, 3] });
   });
   rows.push(
-    _rptA36Row(['Total devices'].concat(_RPT_A36_TIER_KEYS.map(function (k) { return rptCount(_rptA36TierScopeFacts(d, k).devices); })), { right: [1, 2, 3], bold: true }),
+    _rptA36Row(['Total devices'].concat(_rptA36TierKeys(d).map(function (k) { return rptCount(_rptA36TierScopeFacts(d, k).devices); })), { right: [1, 2, 3], bold: true }),
   );
   return rows;
 }
@@ -23738,20 +23742,20 @@ function _rptA36WorkByTypeTokens(d) {
     };
   };
   var cost = _rptA36TierCostData(d);
-  var ALL_HEADS = ['Devices', 'Sequences', 'Updates'];
+  var ALL_HEADS = ['Devices', 'Sequences', 'Program changes'];
   // The count columns of each option: Devices, Sequences and Updates; Compliance keeps Devices and Sequences unless it holds an update.
   var colsOf = {};
-  _RPT_A36_TIER_KEYS.forEach(function (k) {
+  _rptA36TierKeys(d).forEach(function (k) {
     colsOf[k] = k === 'compliance' && !(_rptA36TierScopeFacts(d, k).updates > 0) ? 2 : 3;
   });
   var countCols = 0;
-  _RPT_A36_TIER_KEYS.forEach(function (k) { countCols += colsOf[k]; });
+  _rptA36TierKeys(d).forEach(function (k) { countCols += colsOf[k]; });
   var countHeads = [];
-  _RPT_A36_TIER_KEYS.forEach(function (k) { countHeads = countHeads.concat(ALL_HEADS.slice(0, colsOf[k])); });
+  _rptA36TierKeys(d).forEach(function (k) { countHeads = countHeads.concat(ALL_HEADS.slice(0, colsOf[k])); });
   // The column groups of the count tables: the first columns stand alone, then one group for each option with its count columns.
   var countGroups = function (withNumber) {
-    var g = withNumber ? [{ text: 'No.', alone: true }, { text: 'Opportunity type', alone: true }] : [{ text: 'Library', alone: true }];
-    _RPT_A36_TIER_KEYS.forEach(function (k) { g.push({ text: _RPT_A36_TIER_LABELS[k], span: colsOf[k] }); });
+    var g = withNumber ? [{ text: 'Opportunity type', alone: true }] : [{ text: 'Library', alone: true }]; // no No. column (Matt 2026-12-15)
+    _rptA36TierKeys(d).forEach(function (k) { g.push({ text: _RPT_A36_TIER_LABELS[k], span: colsOf[k] }); });
     return g;
   };
   var rangeFrom = function (first, n) {
@@ -23762,13 +23766,13 @@ function _rptA36WorkByTypeTokens(d) {
   // The three count cells of a set of rows for each option, cut to the columns of the option: [d, s, u, d, s, d, s, u].
   var cellsOf = function (rowsByTier) {
     var cells = [];
-    _RPT_A36_TIER_KEYS.forEach(function (k) { cells = cells.concat(_rptA36ScopeCounts(rowsByTier[k] || []).slice(0, colsOf[k])); });
+    _rptA36TierKeys(d).forEach(function (k) { cells = cells.concat(_rptA36ScopeCounts(rowsByTier[k] || []).slice(0, colsOf[k])); });
     return cells;
   };
   // Devices by kind
   var kindRows = _rptA36DevicesByKindRows(d);
   if (kindRows.length) {
-    var kindToken = _rptA36WorkTableToken(heading('Devices by Kind'), [49, 17, 17, 17], ['Kind', 'Recommended', 'Compliance', 'Full Scope'], kindRows);
+    var kindToken = _rptA36WorkTableToken(heading('Devices by Kind'), _rptA36ScopeOnly(d) ? [70, 30] : [49, 17, 17, 17], ['Kind'].concat(_rptA36TierKeys(d).map(function (k) { return _RPT_A36_TIER_LABELS[k]; })), kindRows); // the heads follow the one option order
     kindToken.key = 'kind';
     kindToken.keep = true; // one table on one page when it fits
     kindToken.compact = true;
@@ -23776,13 +23780,13 @@ function _rptA36WorkByTypeTokens(d) {
   }
   // Work by opportunity type
   var typeRows = [];
-  var typeRight = [0].concat(rangeFrom(2, countCols));
+  var typeRight = rangeFrom(1, countCols);
   var isFoldedRow = _rptA36IsFoldedRow;
   model.types.forEach(function (type) {
     if (!type.rows.length) return;
     var foldedRowsOf = {};
     var ownByTier = {};
-    _RPT_A36_TIER_KEYS.forEach(function (k) {
+    _rptA36TierKeys(d).forEach(function (k) {
       var rows = [];
       type.rows.forEach(function (row) { if (row.lines[k]) rows = rows.concat(row.lines[k].rows); });
       ownByTier[k] = rows.filter(function (r) { return !isFoldedRow(type, r); });
@@ -23790,17 +23794,18 @@ function _rptA36WorkByTypeTokens(d) {
         (foldedRowsOf[fk] = foldedRowsOf[fk] || {})[k] = rows.filter(function (r) { return isFoldedRow(type, r) && _rptA36ScopeRowKey(r) === fk; });
       });
     });
-    typeRows.push(_rptA36Row([String(type.n), type.name].concat(cellsOf(ownByTier)), { right: typeRight }));
+    typeRows.push(_rptA36Row([type.auditName || type.name].concat(cellsOf(ownByTier)), { right: typeRight })); // the Audit's own name of the type (Matt 2026-12-15)
+    // a program folded into the root of the type has a row of its own under the root, with no number: the Audit numbers only its types (Matt 2026-12-15, no 11a)
     type.foldedWork.forEach(function (fk) {
-      var any = _RPT_A36_TIER_KEYS.some(function (k) { return foldedRowsOf[fk][k].length > 0; });
-      if (any) typeRows.push(_rptA36Row(['', _rptA36ScopeFirstUpper(A36_SCOPE_PROGRAM[fk].plain)].concat(cellsOf(foldedRowsOf[fk])), { right: typeRight }));
+      var any = _rptA36TierKeys(d).some(function (k) { return foldedRowsOf[fk][k].length > 0; });
+      if (any) typeRows.push(_rptA36Row([_rptA36ScopeFirstUpper(A36_SCOPE_PROGRAM[fk].plain)].concat(cellsOf(foldedRowsOf[fk])), { right: typeRight }));
     });
   });
   // The other work of each option (the priced rows of no opportunity): one row for each item with its count, never one unnamed row. The control points not in the BAS point list are
   // not here (they are listed in the Itemized tables); the fault report software has no count column: the Work cell holds its unit word.
   var otherNames = [];
   var otherByName = {};
-  _RPT_A36_TIER_KEYS.forEach(function (k) {
+  _rptA36TierKeys(d).forEach(function (k) {
     model.details[k].included.forEach(function (it) {
       if (!(it.rows || []).length) return;
       if (/^\d*\s*control points not in the BAS/i.test(it.item)) return;
@@ -23812,46 +23817,68 @@ function _rptA36WorkByTypeTokens(d) {
       otherByName[name][k] = (otherByName[name][k] || []).concat(it.rows || []);
     });
   });
-  if (otherNames.length) typeRows.push(_rptA36SubRow('Other work', 2 + countCols));
+  if (otherNames.length) typeRows.push(_rptA36SubRow('Other work', 1 + countCols));
   otherNames.forEach(function (name) {
     var reports = 0;
-    _RPT_A36_TIER_KEYS.forEach(function (k) {
+    _rptA36TierKeys(d).forEach(function (k) {
       var n = (otherByName[name][k] || []).reduce(function (s, r) { return s + (r.isFddAddon ? r.qty || 0 : 0); }, 0);
       if (n > reports) reports = n;
     });
     var label = reports > 0 ? name + ' (' + rptCount(reports) + (reports === 1 ? ' report' : ' reports') + ')' : name;
-    typeRows.push(_rptA36Row(['', label].concat(cellsOf(otherByName[name])), { right: typeRight }));
+    typeRows.push(_rptA36Row([label].concat(cellsOf(otherByName[name])), { right: typeRight }));
   });
-  var totalCells = ['', 'Total'];
-  _RPT_A36_TIER_KEYS.forEach(function (k) {
+  var totalCells = ['Total'];
+  _rptA36TierKeys(d).forEach(function (k) {
     var facts = _rptA36TierScopeFacts(d, k);
     totalCells = totalCells.concat([facts.devices, facts.sequences, facts.updates].slice(0, colsOf[k]).map(_rptA36CountOrDash));
   });
   typeRows.push(_rptA36Row(totalCells, { right: typeRight, bold: true }));
-  var optCells = ['', 'Optional room CO2 sensors'];
+  var optCells = ['Optional room CO2 sensors'];
   var anyOpt = false;
-  _RPT_A36_TIER_KEYS.forEach(function (k) {
+  _rptA36TierKeys(d).forEach(function (k) {
     var o = cost.optionalCo2 ? cost.optionalCo2[k] : null;
     var three = o ? [rptCount(o.qty), o.seqQty > 0 ? rptCount(o.seqQty) : _RPT_A36_DASH, _RPT_A36_DASH] : [_RPT_A36_DASH, _RPT_A36_DASH, _RPT_A36_DASH];
     if (o) anyOpt = true;
     optCells = optCells.concat(three.slice(0, colsOf[k]));
   });
-  if (anyOpt) typeRows.push(_rptA36Row(optCells, { right: typeRight, kind: 'apart' }));
+  if (anyOpt && !_rptA36ScopeOnly(d)) typeRows.push(_rptA36Row(optCells, { right: typeRight, kind: 'apart' }));
   // Each count column has the width of its header word at the dense 9 pt text of the monthly tables (RPT_MULTIPAGE_TABLE_MIN_PX); the name columns take the rest.
-  var headWidth = { Devices: 7.6, Sequences: 9.9, Updates: 7.8 };
+  var headWidth = { Devices: 7.6, Sequences: 9.9, 'Program changes': 8.6 };
   var countWidths = countHeads.map(function (h) { return headWidth[h]; });
   var countShare = countWidths.reduce(function (s, v) { return s + v; }, 0);
-  var typeWidths = [3.6, 100 - 3.6 - countShare].concat(countWidths);
-  var typeToken = _rptA36WorkTableToken(heading('Work by Opportunity Type'), typeWidths, ['No.', 'Opportunity type'].concat(countHeads), typeRows, countGroups(true));
+  var typeWidths = [100 - countShare].concat(countWidths);
+  var typeToken = _rptA36WorkTableToken(heading('Work by Opportunity Type'), typeWidths, ['Opportunity type'].concat(countHeads), typeRows, countGroups(true));
   typeToken.key = 'type';
   typeToken.keep = true;
   typeToken.compact = true;
   typeToken.dense = true;
   tokens.push(typeToken);
+  // The line under the table: what a Program changes cell counts. The kinds are the ones of the rows _a36CountRows counts as updates (phase 2 rows with no sequence), only the kinds that occur.
+  var changeKinds = [];
+  var addKind = function (text) {
+    if (changeKinds.indexOf(text) < 0) changeKinds.push(text);
+  };
+  _rptA36TierKeys(d).forEach(function (k) {
+    _rptA36TierRowsOn(d, k).forEach(function (r) {
+      if (r.phase !== 2 || r.seqKey || r.isFddAddon) return;
+      if (A36_SCOPE_OVERRIDE_PLAIN[r.oppKey]) addKind('overrides released');
+      else if (r.oppKey === 'zoneSetpoints') addKind('zone setpoints');
+      else if (r.oppKey === 'schedules') addKind('schedules');
+      else if (r.oppKey === 'terminalStandard') addKind('terminal unit programs');
+      else if (r.oppKey === 'disabledSequences') addKind('disabled sequences re-enabled');
+    });
+  });
+  var kindOrder = ['zone setpoints', 'schedules', 'terminal unit programs', 'overrides released', 'disabled sequences re-enabled', 'offline unit checks'];
+  changeKinds.sort(function (x, y) { return kindOrder.indexOf(x) - kindOrder.indexOf(y); });
+  if (changeKinds.length) {
+    var noteToken = _rptA36BlockToken('<div style="font-size:13px;color:var(--rpt-page-text);line-height:1.38">' + _escHtml('Program changes: changes to existing programming (' + changeKinds.join(', ') + ').') + '</div>', 'proposalScope');
+    noteToken.key = 'typeNote';
+    tokens.push(noteToken);
+  }
   // Work by library
   var libs = {};
   var libOrder = [];
-  _RPT_A36_TIER_KEYS.forEach(function (k) {
+  _rptA36TierKeys(d).forEach(function (k) {
     _rptA36TierRowsOn(d, k).forEach(function (r) {
       var name = r.building ? (r.building === _RPT_A36_SERVER_BUILDING ? 'WebCTRL server (all libraries)' : rptBuildingDisplayName(r.building)) : 'Portfolio';
       if (!libs[name]) {
@@ -23869,7 +23896,7 @@ function _rptA36WorkByTypeTokens(d) {
     .filter(function (cells) { return cells.slice(1).some(function (c) { return c !== _RPT_A36_DASH; }); })
     .map(function (cells) { return _rptA36Row(cells, { right: libRight }); });
   var libTotal = ['Total'];
-  _RPT_A36_TIER_KEYS.forEach(function (k) {
+  _rptA36TierKeys(d).forEach(function (k) {
     var facts = _rptA36TierScopeFacts(d, k);
     libTotal = libTotal.concat([facts.devices, facts.sequences, facts.updates].slice(0, colsOf[k]).map(_rptA36CountOrDash));
   });
@@ -23903,7 +23930,7 @@ function _rptA36BlockToken(html, sectionKey) {
   var h = _rptA36MeasureContentH(html);
   return { type: 'block', estH: (h > 0 ? h : 200) + 14, html: '<div style="height:14px"></div>' + html, sectionKey: sectionKey };
 }
-function _rptA36PagesFromTokens(startN, d, tokens, closingBlocks, labelText) {
+function _rptA36PagesFromTokens(startN, d, tokens, closingBlocks, labelText, leadHtml) {
   var fakeData = { project: { client: d.project.name }, period: { label: '', reportDate: d.rawDate } };
   var budget = _rptContentBudget('flush') - 28; // the page-level margin (the check of the joined page below keeps the footer free)
   // closing sections (the Long-Term Vision when there is no Cost Estimate page): after the order of work, on the same page when they fit
@@ -23911,6 +23938,11 @@ function _rptA36PagesFromTokens(startN, d, tokens, closingBlocks, labelText) {
     var closingH = _rptA36MeasureContentH(html);
     tokens.push({ type: 'block', estH: (closingH > 0 ? closingH : 200) + 14, html: '<div style="height:14px"></div>' + html });
   });
+  // leadHtml (the scope-only proposal): the summary body starts page 1 and the tables flow after it; the hero header of page 1 takes about 130px more than a plain page.
+  if (leadHtml) {
+    var leadH = _rptA36MeasureContentH(leadHtml);
+    tokens.unshift({ type: 'block', estH: (leadH > 0 ? leadH : 200) + 130, html: leadHtml, sectionKey: 'proposalCover' });
+  }
   var heightOf = function (html, rowCount) {
     var h = _rptA36MeasureContentH(html);
     return h > 0 ? h + 6 : 80 + 60 * rowCount;
@@ -23959,7 +23991,12 @@ function _rptA36PagesFromTokens(startN, d, tokens, closingBlocks, labelText) {
         if (used + heightOf(_rptA36WorkPartHTML(tok, rows.slice(0, k), ' (1 of 9)', first), k) <= budget) fit = k;
         else break;
       }
-      if (rows.length - fit < 2) fit = fit - 1 >= 2 ? fit - 1 : 0;
+      // a group header row ("Other work", data-kind="sub") never ends a part: it moves with its first rows to the next part (Manager 2026-12-15)
+      while (fit >= 2 && /^<tr data-kind="sub"/.test(rows[fit - 1])) fit--;
+      // the next part holds three body rows at least and its total row (Matt 2026-12-15: a table on the next page for one row is unacceptable): the cut moves up until it does
+      while (fit >= 2 && rows.length - fit < 4) fit--;
+      while (fit >= 2 && /^<tr data-kind="sub"/.test(rows[fit - 1])) fit--;
+      if (fit < 2) fit = 0;
       var canSplit = fit >= 2;
       if (page().length && (!canSplit || budget - used < budget / 3)) {
         newPage(); // the table starts on the next page
@@ -23999,11 +24036,11 @@ function _rptA36PagesFromTokens(startN, d, tokens, closingBlocks, labelText) {
     sectionKeys.push(items[0].sectionKey || (items[0].tok && items[0].tok.sectionKey) || '');
   });
   var built = out.map(function (inner, idx) {
-    return rptPage(startN + idx, 'ASHRAE 36 Proposal', '<div style="padding:8px 0 4px">' + inner + '</div>', {
-      hero: false,
-      hideIntHdr: true,
+    return rptPage(startN + idx, 'ASHRAE 36 Proposal', '<div style="padding:8px ' + (leadHtml && idx === 0 ? 48 : 0) + 'px 4px">' + inner + '</div>', {
+      hero: !!leadHtml && idx === 0,
+      hideIntHdr: !(leadHtml && idx === 0),
       data: fakeData,
-      label: 'Page ' + (startN + idx) + ' — ' + labelText + (out.length > 1 ? ' (' + (idx + 1) + ' of ' + out.length + ')' : ''),
+      label: 'Page ' + (startN + idx) + ' — ' + (leadHtml && idx === 0 ? 'Proposal Summary' : labelText) + (out.length > 1 ? ' (' + (idx + 1) + ' of ' + out.length + ')' : ''),
     });
   });
   built.sectionKeys = sectionKeys; // the section of each page (the key of its first token), for the caller that tags the pages
@@ -24033,21 +24070,23 @@ function _rptA36VisionInnerHTML(d) {
   var rows = data.rows.map(function (r) {
     var cells = [r.phase, r.work, _fmtUSD(r.price)];
     if (withSavings) cells.push(r.savings === null ? _RPT_A36_DASH : _fmtUSD(r.savings), r.years === null ? _RPT_A36_DASH : r.years.toFixed(1));
-    cells.push(r.totalPrice === null ? _RPT_A36_DASH : _fmtUSD(r.totalPrice));
+    cells.push(_fmtUSD(r.totalPrice));
     if (withSavings) cells.push(r.totalSavings === null ? _RPT_A36_DASH : _fmtUSD(r.totalSavings));
     return _rptA36Row(cells, { right: right, boldFirst: true });
   });
-  var heads = ['Phase', 'Work', _RPT_A36_HEAD_COST].concat(withSavings ? [_RPT_A36_HEAD_SAVINGS, _RPT_A36_HEAD_YEARS] : []).concat(['Total ' + _RPT_A36_HEAD_COST.toLowerCase()]).concat(withSavings ? ['Total ' + _RPT_A36_HEAD_SAVINGS.toLowerCase()] : []);
+  var heads = ['Phase', 'Work', _RPT_A36_HEAD_COST].concat(withSavings ? [_RPT_A36_HEAD_SAVINGS, _RPT_A36_HEAD_YEARS] : []).concat(['Cumulative ' + _RPT_A36_HEAD_COST.toLowerCase()]).concat(withSavings ? ['Cumulative ' + _RPT_A36_HEAD_SAVINGS.toLowerCase()] : []);
   var widths = withSavings ? [11, 25, 11, 12, 11, 15, 15] : [16, 40, 20, 24];
   var facts = data.facts ? '<div style="' + BODY + ';margin-top:6px">' + _escHtml(data.facts) + '</div>' : '';
   return '<div style="' + HEAD + '">Long-Term Vision</div>' + _rptA36WorkTable(widths, heads, rows) + facts;
 }
 
 /**
- * _rptA36VisionPhases(d) - the phases of the Long-Term Vision (Manager 2026-12-14): Phase 1 = the Recommended option; Phase 2 = the rest of Full Scope (Full Scope less Recommended: Full
- * Scope holds the Compliance devices too, so there is no separate Compliance phase); the optional room CO2 sensors of Recommended on a row of their own. Every number is an owner total:
- * the option prices (_rptA36TierCostData), the option savings (_pricingOptionSavingsEstimate, sd.option) and the facts of Full Scope (_rptA36TierScopeFacts). The saving and the payback
- * of Phase 2 are Full Scope less Recommended (the same difference as _pricingOptionalCo2AfterOverlap). null when Recommended or Full Scope has no price.
+ * _rptA36VisionPhases(d) - the phases of the Long-Term Vision (Manager 2026-12-15), in the order of their payback: Phase 1 = the Recommended option; Phase 2 = the optional room CO2 sensors of
+ * Recommended (their own price and their saving after the overlap with the Recommended measures, _pricingOptionalCo2AfterOverlap); Phase 3 = the rest of Full Scope = Full Scope less Recommended
+ * less Phase 2. Full Scope holds the Compliance devices and the room CO2 sensors (the optional sensors are some of its sensors), so the cumulative cost and saving after the last phase are
+ * the Full Scope totals, and no work is counted twice. Every number is an owner total: the option prices (_rptA36TierCostData), the option savings (_pricingOptionSavingsEstimate, sd.option), the
+ * optional scope (sd.optionalCo2) and the facts of Full Scope (_rptA36TierScopeFacts). Each row has a cost, a saving, a payback and the cumulative cost and saving. Without the optional sensors
+ * there are two phases (Phase 2 = the rest of Full Scope). null when Recommended or Full Scope has no price.
  */
 function _rptA36VisionPhases(d) {
   var cost = _rptA36TierCostData(d);
@@ -24062,16 +24101,25 @@ function _rptA36VisionPhases(d) {
   };
   var recEst = estOf('recommended');
   var fullEst = estOf('full-scope');
+  var recSavings = recEst ? Math.round(recEst.total.usd.likely) : null;
+  var fullSavings = fullEst ? Math.round(fullEst.total.usd.likely) : null;
+  var yearsOf = function (price, savings) {
+    return savings !== null && savings > 0 && price > 0 ? price / savings : null;
+  };
   var rows = [];
-  rows.push({ phase: 'Phase 1', work: 'Recommended', price: rec.total, savings: recEst ? Math.round(recEst.total.usd.likely) : null, years: recEst && recEst.total.years ? recEst.total.years.likely : null, totalPrice: rec.total, totalSavings: recEst ? Math.round(recEst.total.usd.likely) : null });
-  var laterPrice = full.total - rec.total;
-  var laterSavings = recEst && fullEst ? Math.round(fullEst.total.usd.likely) - Math.round(recEst.total.usd.likely) : null;
-  var laterYears = laterSavings !== null && laterSavings > 0 && laterPrice > 0 ? laterPrice / laterSavings : null;
-  rows.push({ phase: 'Phase 2', work: 'Rest of Full Scope', price: laterPrice, savings: laterSavings, years: laterYears, totalPrice: full.total, totalSavings: fullEst ? Math.round(fullEst.total.usd.likely) : null });
-  var optional = cost.optionalCo2 && cost.optionalCo2.recommended;
-  if (optional) {
-    var co2 = showSavings && optional.seqQty > 0 && optional.estimate && optional.estimate.total && optional.estimate.total.usd.likely > 0 ? optional.estimate : null;
-    rows.push({ phase: 'Optional', work: 'Room CO2 sensors', price: optional.price, savings: co2 ? Math.round(co2.total.usd.likely) : null, years: co2 && co2.total.years ? co2.total.years.likely : null, totalPrice: null, totalSavings: null });
+  rows.push({ phase: 'Phase 1', work: 'Recommended', price: rec.total, savings: recSavings, years: recEst && recEst.total.years ? recEst.total.years.likely : null, totalPrice: rec.total, totalSavings: recSavings });
+  var optional = cost.optionalCo2 && (cost.optionalCo2.recommended || cost.optionalCo2.compliance);
+  var co2 = optional && showSavings && optional.seqQty > 0 && optional.estimate && optional.estimate.total && optional.estimate.total.usd.likely > 0 ? optional.estimate : null;
+  var co2Savings = co2 ? Math.round(co2.total.usd.likely) : null;
+  if (optional && optional.price > 0 && full.total - rec.total - optional.price >= 0) {
+    rows.push({ phase: 'Phase 2', work: 'Optional room CO2 sensors', price: optional.price, savings: co2Savings, years: co2 && co2.total.years ? co2.total.years.likely : null, totalPrice: rec.total + optional.price, totalSavings: recSavings !== null && co2Savings !== null ? recSavings + co2Savings : null });
+    var restPrice = full.total - rec.total - optional.price;
+    var restSavings = fullSavings !== null && recSavings !== null && co2Savings !== null ? fullSavings - recSavings - co2Savings : null;
+    rows.push({ phase: 'Phase 3', work: 'Rest of Full Scope', price: restPrice, savings: restSavings, years: yearsOf(restPrice, restSavings), totalPrice: full.total, totalSavings: fullSavings });
+  } else {
+    var laterPrice = full.total - rec.total;
+    var laterSavings = recSavings !== null && fullSavings !== null ? fullSavings - recSavings : null;
+    rows.push({ phase: 'Phase 2', work: 'Rest of Full Scope', price: laterPrice, savings: laterSavings, years: yearsOf(laterPrice, laterSavings), totalPrice: full.total, totalSavings: fullSavings });
   }
   var facts = _rptA36TierScopeFacts(d, 'full-scope');
   return {
@@ -24225,8 +24273,8 @@ function _rptA36ScopeOfWorkBlocks(d) {
   var scopeRow = function (name, scope, purpose, bold) {
     return _rptA36Row([name, scope, purpose || ''], { bold: !!bold });
   };
-  var scopeToken = function (title, firstHead, rows) {
-    var token = _rptA36WorkTableToken(heading(title), [36, 20, 44], [firstHead, 'Scope', 'Purpose'], rows);
+  var scopeToken = function (title, firstHead, rows, widths) {
+    var token = _rptA36WorkTableToken(heading(title), widths || [36, 20, 44], [firstHead, 'Scope', 'Purpose'], rows);
     token.keep = true; // each table stays whole where the page run allows
     token.compact = true;
     token.sectionKey = 'proposalScope';
@@ -24275,7 +24323,7 @@ function _rptA36ScopeOfWorkBlocks(d) {
   // the headings of the other proposal tables (_RPT_A36_WORK_HEAD); no Phase labels (the Long-Term Vision owns the phases), no narration (critique 2026-12-14)
   var tokens = [];
   if (hardwareRows.length) tokens.push(scopeToken('Scope of Work: Hardware and Sensors', 'Work Item', hardwareRows));
-  if (sequenceRows.length) tokens.push(scopeToken('Scope of Work: BAS Sequence Programming', 'Sequence', sequenceRows));
+  if (sequenceRows.length) tokens.push(scopeToken('Scope of Work: BAS Sequence Programming', 'Sequence', sequenceRows, [44, 18, 38])); // a wide first column: the Audit names of the two ventilation kinds stay on one line, so the table fits the page of the Order of Work
   if (pointRows.length) tokens.push(scopeToken('Scope of Work: Controller Points', 'Point', pointRows));
   tokens.forEach(function (token) {
     token.scopeKey = /Hardware/.test(token.head('')) ? 'hardware' : /Sequence/.test(token.head('')) ? 'sequence' : 'points'; // the page run places each table by this key (generateASHRAE36ProposalHTML)
@@ -24472,7 +24520,6 @@ var _RPT_A36_POINT_CATEGORY_LABEL = {
   sfSpeedCmd: 'Supply Fan Variable Speed Drives',
   hwPumpSpeed: 'Hot Water Pump Variable Speed Drives',
   raEnthalpy: 'Return Air Enthalpy Sensors',
-  dhwTemp: 'Domestic Hot Water Temperature Sensors',
 };
 
 /**
@@ -24516,6 +24563,7 @@ function _rptA36HardwareCategoryAgg(rows, toggles) {
   var ioOnlyKinds = [];
   included.forEach(function (r) {
     if (r.ioOnly) {
+      if (r.coveredByDevice) return; // a point that comes with a new drive has no line, so no row here (Manager 2026-12-15: the page agrees with the Itemized List)
       ioOnlyQty += r.qty || 0;
       ioOnlyCount++;
       var ioKey = r._pointKey || _rptA36HardwareLabel(r);
@@ -24588,7 +24636,7 @@ function _rptA36FoldedWorkName(opp, rows) {
 function _rptA36OppDetail(summaryData, estimateState, key, tt) {
   var toggles = (estimateState && estimateState.rowToggles) || {};
   var rows = ((summaryData && summaryData.perTier && summaryData.perTier[key]) || []).filter(function (r) {
-    return toggles[r._baseId || r.id] !== false;
+    return toggles[r._baseId || r.id] !== false && !r.coveredByDevice; // a controller point that comes with a new drive has no line (Manager 2026-12-15)
   });
   var grouped = _pricingOpportunityLines(rows, (summaryData && summaryData.opps) || []);
   var lines = grouped.lines.map(function (g) {
@@ -24710,9 +24758,37 @@ function _rptA36OppDetail(summaryData, estimateState, key, tt) {
   var foot = tt && tt[key] ? _rptFootTier(tt[key].grand, tt[key].phase1, tt[key].phase2, wbTier) : null;
   var subtotalR = foot ? foot.p1r + foot.p2r : null;
   if (wbTier && foot) {
-    var shared = _auditEstShareLines(lines.concat(included), subtotalR);
-    lines = shared.slice(0, lines.length);
-    included = shared.slice(lines.length);
+    // One price source for a row (Manager 2026-12-15): the line price is the sum of the workbook shares of its rows (tierTotals[key].rowShares, the allocation the cost tables and the
+    // timeline read), not a second allocation over the catalog cost. The shares add up to the workbook total; the whole-dollar option price (subtotalR) differs by the rounding up of the
+    // total, and that rounding is shared over the lines by their shares (largest remainder). A fixed-price line keeps its own price.
+    var rowShares = tt[key].rowShares || {};
+    var allLines = lines.concat(included);
+    var shareOf = function (it) {
+      return (it.rows || []).reduce(function (s, r) {
+        var share = rowShares[r._baseId || r.id];
+        return s + (share === undefined || share === null ? r.lineTotal || 0 : share);
+      }, 0);
+    };
+    var fixedSum = 0;
+    allLines.forEach(function (it) {
+      if (it.fixedPrice && shareOf(it) > 0) fixedSum += Math.round(shareOf(it));
+    });
+    var wholeShares = _auditEstAllocate(
+      Math.round(subtotalR || 0) - fixedSum,
+      allLines.map(function (it) {
+        return shareOf(it) > 0 && !it.fixedPrice ? Math.round(shareOf(it) * 100) : 0;
+      }),
+    );
+    var priced = allLines.map(function (it, i) {
+      var c = {};
+      Object.keys(it).forEach(function (k) {
+        c[k] = it[k];
+      });
+      if (shareOf(it) > 0) c.lineTotal = it.fixedPrice ? Math.round(shareOf(it)) : wholeShares[i];
+      return c;
+    });
+    lines = priced.slice(0, lines.length);
+    included = priced.slice(lines.length);
   }
   var printed = [];
   lines.concat(included).forEach(function (it) {
@@ -24760,8 +24836,11 @@ function _rptA36ItemizedLines(d, key) {
       var ownPrice = l.lineTotal;
       var foldedPrice = 0;
       if (foldedName) {
-        var ownWeight = ownRows.reduce(function (s, r) { return s + (r.lineTotal || 0); }, 0);
-        var foldedWeight = foldedRows.reduce(function (s, r) { return s + (r.lineTotal || 0); }, 0);
+        // the weight of a row is its workbook share (tierTotals[key].rowShares, the one price of the row), so the two parts keep the one unit price of their items (Manager 2026-12-15)
+        var splitShares = (sd.tierTotals && sd.tierTotals[key] && sd.tierTotals[key].rowShares) || {};
+        var splitWeight = function (s, r) { var share = splitShares[r._baseId || r.id]; return s + (share === undefined || share === null ? r.lineTotal || 0 : share); };
+        var ownWeight = ownRows.reduce(splitWeight, 0);
+        var foldedWeight = foldedRows.reduce(splitWeight, 0);
         if (ownWeight + foldedWeight > 0) {
           ownPrice = Math.round((l.lineTotal * ownWeight) / (ownWeight + foldedWeight));
           foldedPrice = l.lineTotal - ownPrice;
@@ -24829,6 +24908,21 @@ function _rptA36ItemizedLines(d, key) {
     // so the Itemized table and the Order of Work add up with no Rounding row.
     var priced = lines.filter(function (l) { return l.price > 0; });
     priced.forEach(function (l) { l.price = Math.round(l.price); });
+    // One price for each row (Manager 2026-12-15, Matt: one price per item): a line is the sum of the workbook shares of its rows (unit price x quantity, whole dollars), never a re-spread of a line
+    // price over its rows, so the printed unit cost times the quantity is the printed cost of the line. The shares add up to the option price, so the gap below is 0.
+    var lineShares = (sd.tierTotals && sd.tierTotals[key] && sd.tierTotals[key].method === 'workbook' && sd.tierTotals[key].rowShares) || null;
+    if (lineShares) {
+      priced.forEach(function (l) {
+        var rowSum = 0;
+        var allShared = l.rows.length > 0;
+        l.rows.forEach(function (r) {
+          var share = lineShares[r._baseId || r.id];
+          if (share === undefined || share === null) allShared = false;
+          else rowSum += share;
+        });
+        if (allShared && rowSum > 0) l.price = Math.round(rowSum);
+      });
+    }
     if (priced.length && det.subtotalR !== null && det.subtotalR !== undefined) {
       var priceGap = det.subtotalR - priced.reduce(function (s, l) { return s + l.price; }, 0);
       if (priceGap !== 0) priced.reduce(function (a, l) { return l.price > a.price ? l : a; }).price += priceGap;
@@ -24840,17 +24934,8 @@ function _rptA36ItemizedLines(d, key) {
     lines.forEach(function (l, i) {
       l.savings = lineSavings ? lineSavings[i] : null;
       l.noClaim = lineClaims ? !lineClaims[i] : false; // no estimate: a dash, under "Other work" (Manager 2026-12-15)
-      // The disabled sequences are two kinds of work with two names (Manager 2026-12-15, one name for one work in a table): the re-enabled economizer is part of the Economizer measure, the safety
-      // sequences (freeze protection, pump trip, plant lockout) have no estimate. Another line of the same name in the same table is a defect.
-      if (l.work === _rptA36ScopeFirstUpper(A36_SCOPE_PROGRAM.disabledSequences.plain) && lineClaims) l.work = l.noClaim ? 'Safety sequences re-enable' : 'Economizer';
-    });
-    // One row for each measure: an override release or the re-enabled economizer takes the number of the opportunity type of the measure it belongs to (the type that holds that sequence, in
-    // the Work by Opportunity Type model), so the row has the same number in every option; with no such type (the chilled water pump) it keeps its own.
-    lines.forEach(function (l) {
-      var released = l.oppKey === 'disabledSequences' ? 'ahu_economizer' : /Override$/.test(l.oppKey || '') && typeof msReleases === 'function' ? msReleases(l.oppKey) : null;
-      if (!released || l.noClaim || !typeModel) return;
-      var ownType = typeModel.types.filter(function (t) { return t.rows.some(function (r) { return r.opp && r.opp.key === released; }); })[0];
-      if (ownType) l.typeNo = ownType.n;
+      // The disabled sequences (the safety sequences and the Shawnee economizer) are the one Audit type 8, "Sequence disabled" (Matt 2026-12-15).
+      if (l.work === _rptA36ScopeFirstUpper(A36_SCOPE_PROGRAM.disabledSequences.plain)) l.work = 'Sequence disabled'; // Audit type 8, whatever the sequence (Matt 2026-12-15)
     });
     out = lines.length ? { lines: lines, subtotalR: det.subtotalR } : null;
   }
@@ -24859,18 +24944,15 @@ function _rptA36ItemizedLines(d, key) {
 }
 
 
-// ── The Itemized List appendix (Manager 2026-12-15, Matt: "the itemized list is groups of items not the actual itemized list") ──
-// One row for each priced item of an option: one device, one sequence or program, or one point at ONE unit of one library. The rows are the priced rows of the option (the rows the workbook
-// prices: _pricingOptionSavingsEstimate and _rptA36ItemizedLines read the same ones), each spread over the units that raise it (row.unitQtys: the units of a hardware gap;
-// row.unitNames: the units of a sequence or an opportunity). The cost of a unit row is its share of the whole-dollar price of its Itemized line (line.price, the one price), by the workbook share
-// of the row; the saving is the line saving (line.savings, _rptSavLineValues, the one saving) shared over the program rows of the line (a device saves nothing until it is programmed), or over
-// all rows of a line whose item is the device (the photocell, the power meter). A line with no estimate shows a dash. Both are apportioned (_rptSavShares), so every row is a whole dollar and the rows
-// add up to the line, the line to the option price and saving. No price and no saving is computed here: only the split of the owners' values.
+// ── The Itemized List appendix (Manager 2026-12-15, Matt: "104 pages is unacceptable ... What is the point of a quantity column when every value is 1?") ──
+// The compact invoice form: for each option one table, for each library one heading row and under it ONE row for each distinct item: Item | Quantity | Unit cost ($) | Estimated cost ($) |
+// Estimated savings ($/yr). The quantity is the count of the item at the library (the quantities of its priced rows). The cost of an item is the sum of the whole-dollar workbook shares of its rows
+// (the line price of _rptA36ItemizedLines, which is read from tierTotals[key].rowShares); the unit cost is that cost over the quantity, in cents, so the line holds the rounding. The saving of an item is
+// its share of the saving of its line (line.savings, _rptSavLineValues, the one saving: the lines add up to Savings by Measure and to Savings by Library). A library has a subtotal row, an option a
+// total row that is the option price and saving. No price and no saving is computed here: only the split of the owners' values.
 function _rptA36ItemName(r) {
   var plainOf = function (key) { return A36_SCOPE_PROGRAM[key] ? _rptA36ScopeFirstUpper(A36_SCOPE_PROGRAM[key].plain) : ''; };
   if (r.isFddAddon) return 'Equipment fault reports';
-  if (r.isOfflineCheck) return 'Offline unit check';
-  if (r.isSensorInvestigation) return _rptA36ScopeFirstUpper(_rptA36PlainName(r.item).toLowerCase());
   if (A36_SCOPE_OVERRIDE_PLAIN[r.oppKey]) return 'Remove override: ' + A36_SCOPE_OVERRIDE_PLAIN[r.oppKey].replace(/ setpoint$/, '');
   if (r.oppKey === 'disabledSequences') return r.econDisabledQty > 0 ? 'Economizer re-enable' : 'Safety sequences re-enable';
   if (r.oppKey === 'terminalStandard') return 'Terminal unit program update';
@@ -24882,25 +24964,50 @@ function _rptA36ItemName(r) {
   }
   return _rptA36OneDevice(_rptA36DeviceKindName(_rptA36HardwareLabel(r)));
 }
-// The units of a priced row: [{ unit, qty }] whose quantities add up to the row quantity. A building-wide item (the power meter, the fault report) is the unit "Building".
-function _rptA36RowUnits(r) {
-  var qty = r.qty || 0;
-  var entries = [];
-  if (r.unitQtys && r.unitQtys.length) entries = r.unitQtys.map(function (u) { return { unit: u.unit, qty: u.qty }; });
-  else if (r.unitNames && r.unitNames.length) entries = r.unitNames.map(function (name) { return { unit: name, qty: 1 }; });
-  if (r.isFddAddon) return [{ unit: 'WebCTRL system', qty: qty }];
-  if (!entries.length) return [{ unit: 'Building', qty: qty }];
-  var have = entries.reduce(function (s, u) { return s + u.qty; }, 0);
-  if (have === qty) return entries;
-  // the units and the quantity differ (two disabled sequences in one program, one priced unit of two named): the quantity is spread over the units, one unit each first
-  if (r.phase === 1 && r.oppKey && entries.length > qty) return [{ unit: 'Building', qty: qty }]; // one device for a library whose opportunity names several units (the exterior lighting photocell)
-  if (entries.length >= qty) return entries.slice(0, Math.max(qty, 1)).map(function (u) { return { unit: u.unit, qty: qty > 0 ? 1 : 0 }; });
-  var each = Math.floor(qty / entries.length);
-  var extra = qty - each * entries.length;
-  return entries.map(function (u, i) { return { unit: u.unit, qty: each + (i < extra ? 1 : 0) }; });
+// One row for each distinct item of each library: entries = [{ building, library, item, qty, price (whole dollars), savings (whole dollars, null = none) }] -> [{ building, library, item, qty, price,
+// unitCost (price / qty, null with no quantity), savings }] in the order library, item. The ONE grouping of the Itemized List (the options and the optional room CO2 sensors).
+function _rptA36AppendixGroup(entries) {
+  var map = {};
+  var order = [];
+  entries.forEach(function (e) {
+    var k = e.library + '|' + e.item;
+    if (!map[k]) {
+      map[k] = { building: e.building, library: e.library, item: e.item, qty: 0, price: 0, savings: null };
+      order.push(k);
+    }
+    map[k].qty += e.qty || 0;
+    map[k].price += e.price || 0;
+    if (e.savings !== null && e.savings !== undefined) map[k].savings = (map[k].savings || 0) + e.savings;
+  });
+  var natural = function (a, b) { return String(a).localeCompare(String(b), 'en', { numeric: true, sensitivity: 'base' }); };
+  var items = order.map(function (k) {
+    var it = map[k];
+    it.unitCost = it.qty > 0 ? it.price / it.qty : null;
+    return it;
+  });
+  // The room CO2 sensor and its occupancy-based ventilation sequence are one piece of work (Matt 2026-12-15: "Why would you install the CO2 sensor if you are not doing DCV?"): one line for
+  // each library, the quantity of the sensors, the cost and saving of both rows. A display merge of two priced rows: no price changes. Two rows of different quantity stay two lines.
+  var sensorName = 'Room CO2 sensor';
+  var sequenceName = _rptA36ScopeFirstUpper(A36_SCOPE_PROGRAM.vav_dcv.plain);
+  var merged = [];
+  items.forEach(function (it) {
+    if (it.item !== sensorName) return;
+    var seq = items.filter(function (x) { return x.library === it.library && x.item === sequenceName && x.qty === it.qty; })[0];
+    if (!seq) return;
+    it.item = sensorName + ' with ' + A36_SCOPE_PROGRAM.vav_dcv.plain;
+    it.price += seq.price;
+    if (seq.savings !== null) it.savings = (it.savings || 0) + seq.savings;
+    it.unitCost = it.qty > 0 ? it.price / it.qty : null;
+    merged.push(seq);
+  });
+  items = items.filter(function (it) { return merged.indexOf(it) < 0; });
+  items.sort(function (x, y) { return natural(x.library, y.library) || natural(x.item, y.item); });
+  return items;
 }
-// The rows of the Itemized List of one option: [{ building, library, unit, item, qty, price (whole dollars, 0 = no charge), savings (whole dollars, null = none) }] in the order library, unit, item.
-// Returns null with no priced rows. Cached on d.
+// The rows of the Itemized List of one option: [{ building, library, item, qty, price (whole dollars, 0 = no new part), unitCost, savings (whole dollars, null = none) }] in the order library, item.
+// The cost of a line (line.price) is shared over its rows by the workbook share of each row; the saving of a line over the program rows of the line (a device saves nothing until it is programmed),
+// or over all rows of a line whose item is the device (the photocell, the power meter). A line with no estimate shows a dash. Both are apportioned (_rptSavShares), so the items add up to the line, the
+// line to the option price and saving. Returns null with no priced rows. Cached on d.
 function _rptA36AppendixRows(d, key) {
   d._a36AppendixRows = d._a36AppendixRows || {};
   if (d._a36AppendixRows[key] !== undefined) return d._a36AppendixRows[key];
@@ -24909,137 +25016,257 @@ function _rptA36AppendixRows(d, key) {
   var sd = _rptA36ProposalSummaryData(d);
   if (itemized && itemized.lines.length && sd) {
     var shares = (sd.tierTotals && sd.tierTotals[key] && sd.tierTotals[key].rowShares) || {};
-    var weightOf = function (r) {
-      var share = shares[r._baseId || r.id];
-      return share === undefined || share === null ? r.lineTotal || 0 : share;
-    };
-    var rows = [];
+    var entries = [];
     itemized.lines.forEach(function (line) {
-      var pieces = []; // one for each unit of each row of the line
-      line.rows.forEach(function (r) {
-        var units = _rptA36RowUnits(r);
-        var rowQty = units.reduce(function (s, u) { return s + u.qty; }, 0) || 1;
-        units.forEach(function (u) {
-          pieces.push({ row: r, unit: u.unit, qty: u.qty, weight: weightOf(r) * (u.qty / rowQty) });
-        });
-      });
-      if (!pieces.length) return;
-      var priceWeights = pieces.map(function (p) { return p.weight > 0 ? p.weight : 0; });
-      var priceTotal = line.price > 0 ? Math.round(line.price) : 0;
-      var prices = priceTotal > 0 && _rptSavSum(priceWeights) > 0 ? _rptSavShares(priceWeights, priceTotal) : pieces.map(function () { return 0; });
-      if (priceTotal > 0 && !(_rptSavSum(priceWeights) > 0)) prices = _rptSavShares(pieces.map(function () { return 1; }), priceTotal);
-      var carries = pieces.map(function (p) { return p.row.phase === 2; });
-      if (!carries.some(Boolean)) carries = pieces.map(function () { return true; });
-      var saveWeights = pieces.map(function (p, i) { return carries[i] ? Math.max(p.weight, 0) || 1 : 0; });
-      var hasSaving = line.savings !== null && line.savings !== undefined && !line.noClaim;
-      var savings = hasSaving ? _rptSavShares(saveWeights, line.savings) : null;
-      pieces.forEach(function (p, i) {
-        rows.push({
-          building: p.row.building || line.building,
-          library: rptBuildingDisplayName(p.row.building || line.building),
-          unit: p.unit,
-          item: _rptA36ItemName(p.row),
-          qty: p.qty,
-          price: prices[i],
-          savings: hasSaving && carries[i] ? savings[i] : null,
-        });
-      });
+      _rptA36AppendixLineEntries(line, shares).forEach(function (e) { entries.push(e); });
     });
-    var natural = function (a, b) { return String(a).localeCompare(String(b), 'en', { numeric: true, sensitivity: 'base' }); };
-    rows.sort(function (x, y) {
-      var byLibrary = natural(x.library, y.library);
-      if (byLibrary) return byLibrary;
-      var xWide = x.unit === 'Building' || x.unit === 'WebCTRL system'; // the building-wide items come first in a library
-      var yWide = y.unit === 'Building' || y.unit === 'WebCTRL system';
-      if (xWide !== yWide) return xWide ? -1 : 1;
-      return natural(x.unit, y.unit) || natural(x.item, y.item);
-    });
-    out = rows.length ? rows : null;
+    var items = _rptA36AppendixGroup(entries);
+    out = items.length ? items : null;
   }
   d._a36AppendixRows[key] = out;
   return out;
 }
+// The entries of one line: one for each priced row of the line, with its whole-dollar share of the line price and of the line saving.
+function _rptA36AppendixLineEntries(line, shares) {
+  var weightOf = function (r) {
+    var share = shares[r._baseId || r.id];
+    return share === undefined || share === null ? r.lineTotal || 0 : share;
+  };
+  var rows = line.rows;
+  if (!rows.length) return [];
+  var priceWeights = rows.map(function (r) { return weightOf(r) > 0 ? weightOf(r) : 0; });
+  var priceTotal = line.price > 0 ? Math.round(line.price) : 0;
+  var prices = rows.map(function () { return 0; });
+  // The rows already hold their one-price shares (unit price x quantity, whole dollars): when they add up to the line price, each row prints its own share, so the unit cost of an item is the same in every line.
+  if (priceTotal > 0 && Math.abs(_rptSavSum(priceWeights) - priceTotal) < 0.5) prices = priceWeights.map(function (w) { return Math.round(w); });
+  else if (priceTotal > 0) prices = _rptSavSum(priceWeights) > 0 ? _rptSavShares(priceWeights, priceTotal) : _rptSavShares(rows.map(function () { return 1; }), priceTotal);
+  var carries = rows.map(function (r) { return r.phase === 2; });
+  if (!carries.some(Boolean)) carries = rows.map(function () { return true; });
+  var saveWeights = rows.map(function (r, i) { return carries[i] ? Math.max(weightOf(r), 0) || 1 : 0; });
+  var hasSaving = line.savings !== null && line.savings !== undefined && !line.noClaim;
+  var savings = hasSaving ? _rptSavShares(saveWeights, line.savings) : null;
+  var entries = rows.map(function (r, i) {
+    return {
+      building: r.building || line.building,
+      library: rptBuildingDisplayName(r.building || line.building),
+      item: _rptA36ItemName(r),
+      qty: r.qty || 0,
+      price: prices[i],
+      savings: hasSaving && carries[i] ? savings[i] : null,
+      row: r,
+    };
+  });
+  // A sequence and the devices it needs are one piece of work (Matt 2026-12-15: "Why would you install the CO2 sensor if you are not doing DCV?"). In the line of a sequence opportunity the devices
+  // are the rows that the sequence blocks on (_pricingRowOpportunity, the "blocking sensor" step: SEQUENCE_BLOCKING_SENSORS, pricing-estimator.js:572; the step viaBlocking in _pricingRowOpportunity, pricing-estimator.js:3541). A device on the same number of units as the
+  // sequence is printed on the line of the sequence: "<Sequence> with <device>", the quantity of the units, the cost of both. Only a display merge of priced rows: no price changes, the saving stays on the
+  // sequence. A device of another quantity, a controller point and a device with no sequence in the option keep their own lines. A controller point that comes with a new drive has no line.
+  var live = entries.filter(function (e) { return !e.row.coveredByDevice; });
+  {
+    // the line of a sequence opportunity holds the sequence row (phase 2, a sequence key) and the rows that it blocks on; a line of a sensor opportunity has no sequence row
+    var root = live.filter(function (e) { return e.row.phase === 2 && e.row.seqKey; })[0];
+    if (root) {
+      var lowerFirst = function (text) { return /^[A-Z][a-z]/.test(text) ? text.charAt(0).toLowerCase() + text.slice(1) : text; };
+      var devices = live.filter(function (e) { return e !== root && e.row.phase === 1 && !e.row.isFddAddon && e.qty === root.qty && e.qty > 0 && !!e.row._pointKey && _hwRowKeyMatchesBlocking(e.row._pointKey, SEQUENCE_BLOCKING_SENSORS[root.row.seqKey] || []); });
+      if (devices.length) {
+        var seqName = root.item;
+        var deviceNames = devices.map(function (e) { return lowerFirst(e.item); });
+        root.item = root.row.seqKey === 'vav_dcv' ? devices[0].item + ' with ' + lowerFirst(seqName) : seqName + ' with ' + deviceNames.join(' and ');
+        devices.forEach(function (e) { root.price += e.price; });
+        live = live.filter(function (e) { return devices.indexOf(e) < 0; });
+      }
+    }
+  }
+  return live;
+}
+// The rows of the Itemized List of the optional room CO2 sensors (Manager 2026-12-15): the sensors with their demand control ventilation programming that Recommended and Compliance leave out of the
+// option price (sd.optional[tier], the one owner: _pricingOptionalZoneCo2Summary). The cost of each library is its price in the estimate (the libraries add up to the price of the Cost Summary,
+// sd.optionalCo2[tier].price), the saving its saving after the overlap with the Recommended measures (est.buildings, whole dollars that add up to the estimate total, _rptSavColumn).
+// Returns { items, withSavings } or null with no optional scope. Cached on d.
+function _rptA36AppendixOptionalRows(d) {
+  if (d._a36AppendixOptional !== undefined) return d._a36AppendixOptional;
+  var out = null;
+  var sd = _rptA36ProposalSummaryData(d);
+  var optionalCo2 = sd && sd.optionalCo2 ? sd.optionalCo2.recommended || sd.optionalCo2.compliance : null;
+  var tier = sd && sd.optionalCo2 ? (sd.optionalCo2.recommended ? 'recommended' : 'compliance') : null;
+  var scope = sd && tier && sd.optional ? sd.optional[tier] : null;
+  if (optionalCo2 && scope && scope.rows && scope.rows.length) {
+    var est = typeof _pricingGetEstimate === 'function' ? _pricingGetEstimate(d.project.id) : null;
+    var toggles = (est && est.rowToggles) || {};
+    var rowShares = (scope.totals && scope.totals.rowShares) || {};
+    var rows = scope.rows.filter(function (r) { return toggles[r._baseId || r.id] !== false; });
+    var estimate = _rptProposalShowSavings(d) ? optionalCo2.estimate : null;
+    var withSavings = !!(estimate && estimate.display && estimate.total && estimate.total.usd.likely > 0);
+    var libs = optionalCo2.libs.filter(function (L) { return L.price !== null && L.price !== undefined; });
+    var libSaving = {};
+    if (withSavings) {
+      var savingOf = libs.map(function (L) {
+        var b = (estimate.buildings || []).filter(function (x) { return x.building === L.name; })[0];
+        return b && b.usd ? b.usd.likely : null;
+      });
+      _rptSavColumn(savingOf, estimate.total.usd.likely).forEach(function (v, i) { libSaving[libs[i].name] = v; });
+    }
+    var entries = [];
+    libs.forEach(function (L) {
+      var libRows = rows.filter(function (r) { return r.building === L.name; });
+      if (!libRows.length) return;
+      var weights = libRows.map(function (r) { var s = rowShares[r._baseId || r.id]; return Math.max(s === undefined || s === null ? r.lineTotal || 0 : s, 0); });
+      var prices = _rptSavSum(weights) > 0 ? _rptSavShares(weights, Math.round(L.price)) : _rptSavShares(libRows.map(function () { return 1; }), Math.round(L.price));
+      var carry = libRows.map(function (r) { return r.phase === 2; });
+      if (!carry.some(Boolean)) carry = libRows.map(function () { return true; });
+      var saveWeights = libRows.map(function (r, i) { return carry[i] ? weights[i] || 1 : 0; });
+      var hasSaving = withSavings && libSaving[L.name] !== null && libSaving[L.name] !== undefined;
+      var savings = hasSaving ? _rptSavShares(saveWeights, libSaving[L.name]) : null;
+      libRows.forEach(function (r, i) {
+        entries.push({ building: r.building, library: rptBuildingDisplayName(r.building), item: _rptA36ItemName(r), qty: r.qty || 0, price: prices[i], savings: hasSaving && carry[i] ? savings[i] : null });
+      });
+    });
+    var items = _rptA36AppendixGroup(entries);
+    out = items.length ? { items: items, withSavings: withSavings, price: optionalCo2.price } : null;
+  }
+  d._a36AppendixOptional = out;
+  return out;
+}
 
-// The pages of the Appendix: Itemized List: one section for each option (Compliance, Recommended, Full Scope), each starting on a new page. One table for each option: Library | Unit | Item | Quantity |
-// Estimated cost ($) | Estimated savings ($/yr), the rows of _rptA36AppendixRows grouped by library with a subtotal row for each library and an option total row that is the option price and saving. The
-// table is long, so it is cut into pages here (not by _rptA36PagesFromTokens, which measures row by row): the most rows that fit one page by one measure of the page for each cut; each page repeats
-// the heading and the column headers. Returns the page html (rptPage) from page number startN on; [] when no option has a row.
+// The unit cost cell: dollars and cents (the line holds the whole-dollar rounding); no quantity: a dash. Zero is $0 like every cost of the proposal.
+function _rptA36UnitCostText(v) {
+  if (v === null || v === undefined) return _RPT_A36_DASH;
+  if (!(Math.abs(v) > 0)) return _fmtUSD(0);
+  return _fmtUSD(Math.round(v)); // whole dollars, the format of the other money columns (Matt 2026-12-15); a unit price is a whole dollar (one price per item)
+}
+
+// The table of one Itemized List section as page parts: [html of each page]. items = the rows of _rptA36AppendixGroup; withSav = the savings column; title = the heading. One heading row for each library,
+// the item rows, a subtotal row; then the total row. The table is long, so it is cut into pages here (not by _rptA36PagesFromTokens, which measures row by row): the most rows that fit one page by one
+// measure of the page for each cut; each page repeats the heading and the column headers. A cut never leaves a library heading as the last row of a page, and a page that starts inside a library repeats
+// the library heading ("(continued)").
+function _rptA36AppendixTableParts(title, items, withSav, scopeOnly) {
+  var right = scopeOnly ? [1] : withSav ? [1, 2, 3, 4] : [1, 2, 3]; // the number columns: the quantity centered, the money right (_rptA36CellAlign)
+  var width = scopeOnly ? 2 : withSav ? 5 : 4;
+  var rowsHtml = [];
+  var meta = []; // for each row: { lib, head } to place a cut
+  var libCost = 0;
+  var libSaving = 0;
+  var libSavingSeen = false;
+  var current = null;
+  var closeLibrary = function () {
+    if (current === null || scopeOnly) return; // the scope-only list has no subtotal (no money)
+    var sub = [current + ' subtotal', '', '', _fmtUSD(libCost)];
+    if (withSav) sub.push(libSavingSeen ? _fmtUSD(libSaving) : _RPT_A36_DASH);
+    rowsHtml.push(_rptA36Row(sub, { right: right, bold: true, kind: 'apart' }));
+    meta.push({ lib: current, head: false, subtotal: true });
+    libCost = 0;
+    libSaving = 0;
+    libSavingSeen = false;
+  };
+  items.forEach(function (it) {
+    if (it.library !== current) {
+      closeLibrary();
+      current = it.library;
+      rowsHtml.push(_rptA36SubRow(it.library, width));
+      meta.push({ lib: it.library, head: true });
+    }
+    var cells = scopeOnly ? [it.item, rptCount(it.qty)] : [it.item, rptCount(it.qty), _rptA36UnitCostText(it.unitCost), _fmtUSD(it.price)];
+    if (withSav && !scopeOnly) cells.push(it.savings === null ? _RPT_A36_DASH : _fmtUSD(it.savings));
+    rowsHtml.push(_rptA36Row(cells, { right: right }));
+    meta.push({ lib: it.library, head: false });
+    libCost += it.price;
+    if (it.savings !== null) {
+      libSaving += it.savings;
+      libSavingSeen = true;
+    }
+  });
+  closeLibrary();
+  // no option total row (Matt 2026-12-15): the libraries have a subtotal; the option total is in the Cost Summary and the Cost and Savings by Measure tables
+  // The appendix is a long multi-page table: it takes the 9 pt text of the dense tables (RPT_MULTIPAGE_TABLE_MIN_PX, token.dense). The widths fit the longest item name on one line where the text allows.
+  var widths = scopeOnly ? [82, 18] : withSav ? [38, 10, 14, 19, 19] : [47, 12, 18, 23];
+  var heads = scopeOnly ? ['Item', 'Quantity'] : ['Item', 'Quantity', 'Unit cost ($)', _RPT_A36_HEAD_COST].concat(withSav ? [_RPT_A36_HEAD_SAVINGS] : []);
+  var token = _rptA36WorkTableToken(_rptSavHead(title), widths, heads, rowsHtml, null);
+  token.dense = true;
+  var budget = _rptContentBudget('flush') - 28;
+  var continued = function (at) {
+    return at > 0 && meta[at].lib !== null && !meta[at].head && meta[at - 1].lib === meta[at].lib ? [_rptA36SubRow(meta[at].lib + ' (continued)', width)] : [];
+  };
+  var heightOf = function (at, to) {
+    var part = continued(at).concat(rowsHtml.slice(at, to));
+    var h = _rptA36MeasureContentH(_rptA36WorkPartHTML(token, part, '', true));
+    return h > 0 ? h + 6 : 60 + 22 * part.length;
+  };
+  var parts = [];
+  var at = 0;
+  while (at < rowsHtml.length) {
+    var lo = 1;
+    var hi = rowsHtml.length - at;
+    if (heightOf(at, rowsHtml.length) <= budget) lo = hi;
+    else {
+      while (lo < hi) {
+        var mid = Math.ceil((lo + hi) / 2);
+        if (heightOf(at, at + mid) <= budget) lo = mid;
+        else hi = mid - 1;
+      }
+    }
+    // the next page holds four rows at least or none (Matt 2026-12-15: no page for one row of a table); the cut moves up until it does
+    var restRows = rowsHtml.length - (at + lo);
+    if (restRows > 0 && restRows < 4) lo = Math.max(1, lo - (4 - restRows));
+    while (lo > 1 && (meta[at + lo - 1].head || (at + lo < rowsHtml.length && meta[at + lo].subtotal))) lo--; // a library heading is never the last row of a page, and a subtotal never stands alone on the next page
+    // a library group is never cut so that fewer than 3 item rows sit on either side of the break, and a group of 5 rows or fewer stays whole (Manager 2026-12-15): the whole group moves to the next page
+    var cutAt = at + lo;
+    if (cutAt < rowsHtml.length && !meta[cutAt].head && meta[cutAt].lib === meta[cutAt - 1].lib) {
+      var headAt = cutAt;
+      while (headAt > 0 && !(meta[headAt].head && meta[headAt].lib === meta[cutAt].lib)) headAt--;
+      var endAt = cutAt;
+      while (endAt < rowsHtml.length && meta[endAt].lib === meta[cutAt].lib) endAt++;
+      var itemsOf = function (from, to) {
+        var n = 0;
+        for (var q = from; q < to; q++) if (!meta[q].head && !meta[q].subtotal) n++;
+        return n;
+      };
+      var before = itemsOf(Math.max(headAt, at), cutAt);
+      var after = itemsOf(cutAt, endAt);
+      if ((itemsOf(headAt, endAt) <= 5 || before < 3 || after < 3) && headAt > at) lo = headAt - at;
+      else if (after < 3 && headAt <= at && before - (3 - after) >= 3) lo -= 3 - after;
+    }
+    parts.push(_rptA36WorkPartHTML(token, continued(at).concat(rowsHtml.slice(at, at + lo)), '', true));
+    at += lo;
+  }
+  return parts;
+}
+
+// The pages of the Appendix: Itemized List: one section for each option (Compliance, Recommended, Full Scope) and one for the optional room CO2 sensors, each starting on a new page. One table for each
+// section: Item | Quantity | Unit cost ($) | Estimated cost ($) | Estimated savings ($/yr), the items of _rptA36AppendixRows grouped by library with a subtotal row for each library and a total row that
+// is the option price and saving. Returns the page html (rptPage) from page number startN on; [] when no section has a row.
 function _rptA36AppendixPages(startN, d) {
   var sd = _rptA36ProposalSummaryData(d);
   if (!sd) return [];
   var fakeData = { project: { client: d.project.name }, period: { label: '', reportDate: d.rawDate } };
-  var budget = _rptContentBudget('flush') - 28;
   var pages = [];
-  ['compliance', 'recommended', 'full-scope'].forEach(function (key) {
+  var appendixCount = 0;
+  // Each appendix has its letter, in the order printed (Matt 2026-12-15: "Appendix A:, B:, C:"); the pages of one appendix repeat its letter.
+  var appendixTitle = function (name) {
+    return 'Appendix ' + String.fromCharCode(65 + appendixCount++) + ': Itemized List, ' + name;
+  };
+  var scopeOnly = _rptA36ScopeOnly(d);
+  (scopeOnly ? ['full-scope'] : ['compliance', 'recommended', 'full-scope']).forEach(function (key) {
     var rows = _rptA36AppendixRows(d, key);
     if (!rows) return;
     var est = _rptProposalShowSavings(d) && sd.option ? sd.option[key] : null;
     var withSav = !!(est && est.items && est.total && est.total.usd.likely > 0);
-    var right = withSav ? [3, 4, 5] : [3, 4]; // the number columns: Quantity centered, money right (_rptA36CellAlign)
-    var rowsHtml = [];
-    var cost = 0;
-    var saving = 0;
-    var libCost = 0;
-    var libSaving = 0;
-    var cells = function (r) {
-      var out = [r.library, r.unit, r.item, rptCount(r.qty), r.price > 0 ? _fmtUSD(r.price) : 'No charge'];
-      if (withSav) out.push(r.savings === null ? _RPT_A36_DASH : _fmtUSD(r.savings));
-      return out;
-    };
-    var closeLibrary = function (name) {
-      var sub = [name, 'Subtotal', '', '', _fmtUSD(libCost)];
-      if (withSav) sub.push(_fmtUSD(libSaving));
-      rowsHtml.push(_rptA36Row(sub, { right: right, bold: true, kind: 'sub' }));
-      libCost = 0;
-      libSaving = 0;
-    };
-    rows.forEach(function (r, i) {
-      if (i > 0 && rows[i - 1].library !== r.library) closeLibrary(rows[i - 1].library);
-      rowsHtml.push(_rptA36Row(cells(r), { right: right }));
-      libCost += r.price;
-      libSaving += r.savings || 0;
-      cost += r.price;
-      saving += r.savings || 0;
-    });
-    closeLibrary(rows[rows.length - 1].library);
-    var totalCells = ['Option total', '', '', '', _fmtUSD(cost)];
-    if (withSav) totalCells.push(_fmtUSD(saving));
-    rowsHtml.push(_rptA36Row(totalCells, { right: right, bold: true }));
-    var widths = withSav ? [21, 26, 22, 10.5, 10.5, 10] : [23, 29, 24, 11, 13];
-    var heads = ['Library', 'Unit', 'Item', 'Quantity', _RPT_A36_HEAD_COST].concat(withSav ? [_RPT_A36_HEAD_SAVINGS] : []);
-    var token = _rptA36WorkTableToken(_rptSavHead('Appendix: Itemized List, ' + RPT_SAV_OPTION_NAMES[key]), widths, heads, rowsHtml);
-    token.compact = true;
-    var heightOf = function (part, label) {
-      var h = _rptA36MeasureContentH(_rptA36WorkPartHTML(token, part, label, true));
-      return h > 0 ? h + 6 : 60 + 22 * part.length;
-    };
-    var parts = [];
-    var at = 0;
-    while (at < rowsHtml.length) {
-      var rest = rowsHtml.slice(at);
-      var lo = 1;
-      var hi = rest.length;
-      if (heightOf(rest, '') <= budget) lo = hi;
-      else {
-        while (lo < hi) {
-          var mid = Math.ceil((lo + hi) / 2);
-          if (heightOf(rest.slice(0, mid), '') <= budget) lo = mid;
-          else hi = mid - 1;
-        }
-      }
-      parts.push(rest.slice(0, lo));
-      at += lo;
-    }
-    parts.forEach(function (part, i) {
-      pages.push({ html: _rptA36WorkPartHTML(token, part, '', true), option: RPT_SAV_OPTION_NAMES[key] });
+    var title = appendixTitle(RPT_SAV_OPTION_NAMES[key]);
+    _rptA36AppendixTableParts(title, rows, withSav, scopeOnly).forEach(function (html) {
+      pages.push({ html: html, title: title });
     });
   });
+  var optional = scopeOnly ? null : _rptA36AppendixOptionalRows(d);
+  if (optional) {
+    var optionalTitle = appendixTitle('Optional room CO2 sensors');
+    _rptA36AppendixTableParts(optionalTitle, optional.items, optional.withSavings).forEach(function (html) {
+      pages.push({ html: html, title: optionalTitle });
+    });
+  }
   return pages.map(function (pg, idx) {
     return rptPage(startN + idx, 'ASHRAE 36 Proposal', '<div style="padding:8px 0 4px">' + pg.html + '</div>', {
       hero: false,
       hideIntHdr: true,
       data: fakeData,
-      label: 'Page ' + (startN + idx) + ' — Appendix: Itemized List, ' + pg.option,
+      label: 'Page ' + (startN + idx) + ' — ' + pg.title,
     });
   });
 }
@@ -25111,7 +25338,6 @@ function _rptA36OppCounts(d) {
  */
 // The name of each step of the Order of Work: one short phrase (Matt 2026-12-14: short cells). The steps are the kinds of work of _rptA36RecommendedStepPlan.
 var _RPT_A36_ORDER_NAMES = {
-  check: 'Equipment check',
   meter: 'Building power meters',
   override: 'Remove manual overrides',
   plant: 'Air handler and plant sequences',
@@ -25137,7 +25363,7 @@ function _rptA36OrderOfWorkSteps(d) {
     var seqRow = u.rows.filter(function (r) { return r.phase === 2 && r.seqKey; })[0];
     var r0 = u.rows[0] || {};
     // the same key rule as _rptA36MonthSequenceGroups: a sequence, else the work its row stands for; the two room CO2 levels are one kind of work
-    var key = seqRow ? (seqRow.seqKey === 'vav_dcv' ? 'demandCtrl' : seqRow.seqKey) : r0.isOfflineCheck ? 'offlineCheck' : r0.isSensorInvestigation ? 'sensorCheck' : _rptA36ScopeRowKey(r0);
+    var key = seqRow ? (seqRow.seqKey === 'vav_dcv' ? 'demandCtrl' : seqRow.seqKey) : _rptA36ScopeRowKey(r0);
     var i = kinds.indexOf(_rptA36OrderKind(key));
     if (i < 0) i = Math.max(0, kinds.indexOf('plant'));
     u.rows.forEach(function (r) {
@@ -25183,7 +25409,7 @@ function _rptA36OrderOfWorkSteps(d) {
   // before and after the changes; the overrides, which stop the sequences from working); the steps after them go by payback, shortest first, a step with no saving last. Order only:
   // no price or saving changes.
   if (savings) {
-    var fixedKinds = ['check', 'meter', 'override'];
+    var fixedKinds = ['meter', 'override'];
     var yearsOf = function (st) { return st.savings > 0 && st.price > 0 ? st.price / st.savings : Infinity; };
     var fixed = steps.filter(function (st) { return fixedKinds.indexOf(st.kind) >= 0; });
     var ranked = steps
@@ -25251,20 +25477,22 @@ function _rptA36MeasureRowName(label) {
 }
 // The short name of a measure in the proposal tables, one name for each measure: the one name of the work (_rptA36MeasureRowName); a manual override reads
 // "Override: <setpoint>"; the room CO2 sensors read "Room CO2 sensors" (Matt 2026-12-14: one short name, used in every table).
-// An override release is part of the measure it releases (Matt 2026-12-15: "why ... 2 line items for the same savings?"): the name of the measure of an override, read from the ONE map of
-// what each override frees (MS_OWNERS releases, msReleases in computations/measure-savings.js): the supply air temperature override is part of "Supply air temperature reset", and so on.
-// plain = the setpoint words of the override ("supply air temperature"); '' when no override has that setpoint or the key frees no named measure.
-function _rptA36OverrideMeasure(plain) {
-  var overrideKey = Object.keys(A36_SCOPE_OVERRIDE_PLAIN).filter(function (k) { return A36_SCOPE_OVERRIDE_PLAIN[k].replace(/ setpoint$/, '') === plain; })[0];
-  var released = overrideKey && typeof msReleases === 'function' ? msReleases(overrideKey) : null;
-  return released && A36_SCOPE_PROGRAM[released] ? _rptA36ScopeFirstUpper(A36_SCOPE_PROGRAM[released].plain) : '';
-}
+// The Audit's name for the type of a measure (the Work by Opportunity Type names, one name for one idea; Matt 2026-12-15: the proposal matches the sent Audit Report).
+var _RPT_A36_AUDIT_MEASURE_NAMES = {
+  'Zone setpoints': 'Zone setpoints differ from standard',
+  'Terminal unit program update': 'Terminal unit programs below the standard',
+  'Exterior lighting photocell': 'No photocell on exterior lighting',
+  'Lighting occupancy control': 'No occupancy control on interior lighting',
+  'Occupancy sensors for interior lighting': 'No occupancy control on interior lighting',
+  'Building power meter': 'No building power meter',
+  'Terminal airflow sensor: zone controllers': 'Terminal airflow sensor point missing',
+};
 function _rptA36MeasureShortName(label) {
   var name = _rptA36MeasureRowName(label);
-  var override = /^Remove the manual override on the (.+?)( setpoint)?$/.exec(name);
-  if (override) return _rptA36OverrideMeasure(override[1]) || 'Override: ' + override[1];
+  // A manual override is its own Audit type (7, "Manual override"), never part of the sequence that it frees (Matt 2026-12-15: Audit counts: 3 hot water plants, 1 duct static reset).
+  if (/^Remove the manual override on the (.+?)( setpoint)?$/.test(name)) return 'Manual override';
   if (/^Room CO2 sensors/.test(name)) return 'Room CO2 sensors';
-  return name;
+  return _RPT_A36_AUDIT_MEASURE_NAMES[name] || name;
 }
 
 function rptPageASHRAE36ProposalPricing(n, d, opts) {
@@ -25335,11 +25563,12 @@ function rptPageASHRAE36ProposalPricing(n, d, opts) {
   // SAFETY: prints only row.item, summed qty, summed lineTotal, and row.clientSummary — never
   // unitPrice/listPrice/netPrice/contractPrice/sku/hrsPerUnit/savingsRationale.
   function _buildItemizedTokens() {
+    var scopeOnly = _rptA36ScopeOnly(d);
     if (!summaryData || !summaryData.perTier) return [];
     var toggles = (estimateState && estimateState.rowToggles) || {};
     var out = [];
 
-    tierCols.forEach(function (c) {
+    tierCols.filter(function (c) { return !_rptA36ScopeOnly(d) || c.key === 'full-scope'; }).forEach(function (c) {
       var rows = summaryData.perTier[c.key] || [];
       var included = rows.filter(function (r) {
         var key = r._baseId || r.id;
@@ -25370,10 +25599,16 @@ function rptPageASHRAE36ProposalPricing(n, d, opts) {
       var libraryOrder = [];
       var basQty = 0;
       var basLines = 0;
+      var basLibs = [];
       itemized.lines.forEach(function (line) {
         if (line.basPoints && !(line.price > 0)) {
           basQty += line.qty || 0;
-          basLines++;
+          // the Libraries column counts libraries, not lines (Manager 2026-12-15: "1 library" was printed for the points of 2 libraries)
+          (line.rows && line.rows.length ? line.rows : [line]).forEach(function (r) {
+            var lib = r.building || line.building || line.library;
+            if (lib && basLibs.indexOf(lib) < 0) basLibs.push(lib);
+          });
+          basLines = basLibs.length;
           return;
         }
         var gk = line.building || line.library;
@@ -25388,7 +25623,7 @@ function rptPageASHRAE36ProposalPricing(n, d, opts) {
       libraryOrder.forEach(function (gk) {
         var g = byLibrary[gk];
         g.lines.forEach(function (line) {
-          var typeNo = line.typeNo === undefined || line.noClaim ? null : line.typeNo; // a line with no estimate is no numbered energy measure: it is listed under "Other work"
+          var typeNo = line.typeNo === undefined || (line.noClaim && line.typeNo !== 7 && line.typeNo !== 8) ? null : line.typeNo; // Manual override (7) and Sequence disabled (8) keep their Audit type with no estimate // a line with no estimate is no numbered energy measure: it is listed under "Other work"
           var wk = (typeNo === null ? 'other' : typeNo) + '|' + line.work;
           if (!workOf[wk]) {
             workOf[wk] = { typeNo: typeNo, work: line.work, libs: [], qty: 0, price: 0, sav: 0, first: workRows.length };
@@ -25416,36 +25651,38 @@ function rptPageASHRAE36ProposalPricing(n, d, opts) {
       workRows.forEach(function (w) {
         if (w.typeNo === null) pushOtherHead();
         var years = withSav && w.sav > 0 && w.price > 0 ? simplePayback(w.price, 0, w.sav).years : null;
-        var noEstimate = w.typeNo === null && !(w.sav > 0); // no estimate for the work: a dash in both columns, never $0
+        var noEstimate = (w.typeNo === null || w.typeNo === 7 || w.typeNo === 8) && !(w.sav > 0); // no estimate for the work: a dash in both columns, never $0
         agg.push({ no: w.typeNo !== null && w.typeNo !== lastType ? String(w.typeNo) : '', work: w.work, libs: w.libs.length || null, qty: w.qty, lineTotal: w.price, sav: withSav ? (noEstimate ? _rptA36ItemizedSavingsCells(null) : _rptA36ItemizedSavingsCells({ usd: w.sav, years: years })) : null });
         lastType = w.typeNo;
       });
-      if (basLines) {
+      if (basLines && !scopeOnly) {
         pushOtherHead();
         agg.push({ no: '', work: 'BAS point list cleanup', libs: basLines, qty: basQty, lineTotal: 0, sav: withSav ? _rptA36ItemizedSavingsCells(null) : null });
       }
-      agg.push({ total: { price: optionPrice, savings: savTotal ? savTotal.savings : '', years: savTotal ? savTotal.years : '' } });
+      if (!scopeOnly) agg.push({ total: { price: optionPrice, savings: savTotal ? savTotal.savings : '', years: savTotal ? savTotal.years : '' } });
 
       // One table token of the shared proposal table style (_rptA36WorkTable: zebra rows, shaded "Other work" and total rows). The page run of the proposal
       // (_rptA36PagesFromTokens) places it, so a short table shares the page of the table before it (Matt 2026-12-14: "5-10 pages at most").
-      var itHeads = ['No.', 'Work', 'Libraries', 'Quantity', _RPT_A36_HEAD_COST].concat(withSav ? [_RPT_A36_HEAD_SAVINGS, _RPT_A36_HEAD_YEARS] : []);
-      var itWidths = withSav ? [6, 35, 10, 10, 13, 13, 13] : [6, 49, 13, 13, 19];
-      var itRight = withSav ? [0, 2, 3, 4, 5, 6] : [0, 2, 3, 4];
+      // No Audit number column (Matt 2026-12-15: the proposal matches the Audit Report): a measure can hold the work of several Audit types (an override folded into its reset),
+      // so a measure carries no Audit number. The Work by Opportunity Type table is the one that maps the work to the Audit's numbers.
+      var itHeads = ['Work', 'Libraries', 'Quantity'].concat(scopeOnly ? [] : [_RPT_A36_HEAD_COST]).concat(withSav ? [_RPT_A36_HEAD_SAVINGS, _RPT_A36_HEAD_YEARS] : []);
+      var itWidths = scopeOnly ? [64, 18, 18] : withSav ? [41, 10, 10, 13, 13, 13] : [55, 13, 13, 19];
+      var itRight = scopeOnly ? [1, 2] : withSav ? [1, 2, 3, 4, 5] : [1, 2, 3];
       var countText = function (v) { return v === null || v === undefined ? '' : rptCount(v || 0); };
       var itRows = agg.map(function (row) {
         if (row.head) return _rptA36SubRow(row.head, itHeads.length);
         if (row.total) {
-          return _rptA36Row(['', 'Option total', '', '', _fmtUSD(row.total.price)].concat(withSav ? [row.total.savings || '', row.total.years || ''] : []), { right: itRight, bold: true });
+          return _rptA36Row(['Option total', '', '', _fmtUSD(row.total.price)].concat(withSav ? [row.total.savings || '', row.total.years || ''] : []), { right: itRight, bold: true });
         }
-        // a real, computed $0 (the BAS point list cleanup: existing points that need no new hardware) prints as a plain-English label, not a bare "$0"
-        var price = row.lineTotal === 0 ? 'No charge' : _fmtUSD(row.lineTotal) || _RPT_A36_DASH;
+        // a real, computed $0 (the BAS point list cleanup: existing points that need no new hardware) prints as $0 (_fmtUSD(0)), like every cost of the proposal (Manager 2026-12-15)
+        var price = row.lineTotal === 0 ? _fmtUSD(0) : _fmtUSD(row.lineTotal) || _RPT_A36_DASH;
         var sv = row.sav || null;
         return _rptA36Row(
-          [row.no || '', row.work || '', row.libs === null ? _RPT_A36_DASH : countText(row.libs), countText(row.qty), price].concat(withSav ? [sv ? sv.savings || '' : '', sv && sv.years ? sv.years : ''] : []),
+          [row.work || '', row.libs === null ? _RPT_A36_DASH : countText(row.libs), countText(row.qty)].concat(scopeOnly ? [] : [price]).concat(withSav ? [sv ? sv.savings || '' : '', sv && sv.years ? sv.years : ''] : []),
           { right: itRight },
         );
       });
-      var itTitle = 'Cost and Savings by Measure, ' + c.label; // the title names the option only (Matt 2026-12-14, no counter): a continued table repeats the title and the header row
+      var itTitle = scopeOnly ? 'Work by Measure, ' + c.label : 'Cost and Savings by Measure, ' + c.label; // the title names the option only (Matt 2026-12-14, no counter): a continued table repeats the title and the header row
       var tok = _rptA36WorkTableToken(
         function (label) {
           return '<div style="' + _RPT_A36_WORK_HEAD + '">' + _escHtml(itTitle + label) + '</div>';
@@ -31991,6 +32228,12 @@ function generateASHRAE36ProposalHTML(data, selectedSections) {
   var s = selectedSections || {};
   data._a36ShowSavings = s.costEstimateSavings === true; // Matt 2026-12-10: shown only when the box is ticked
   data._a36ShowMonthly = s.costEstimateMonthlySavings !== false; // Monthly Estimated Savings tables (acts only with the savings box on)
+  // The scope list only (Matt 2026-12-15: "All I want for now is the full scope of work list with all items included"): Full Scope, no money, the list tables and the one appendix.
+  data._a36ScopeOnly = s.proposalScopeOnly === true;
+  if (data._a36ScopeOnly) {
+    data._a36ShowSavings = false;
+    s = Object.assign({}, s, { proposalVision: false, proposalPhaseTable: true, proposalScope: true, costEstimate: true, costEstimateItemized: true, costEstimateSavings: false });
+  }
 
   function _tagA36Section(html, key) {
     return html.replace(/<div class="rpt-page([^"]*)"/, '<div class="rpt-page$1" data-section="' + key + '"');
@@ -32000,14 +32243,19 @@ function generateASHRAE36ProposalHTML(data, selectedSections) {
   // scope of work: Devices by Kind, Work by Opportunity Type (proposalPhaseTable; _rptA36WorkByTypeTokens); Work by Library, then Savings by Measure and Savings by Library
   // (costEstimate with the savings box); the Itemized tables (costEstimateItemized) and the Monthly Savings tables at the end. The three options are no longer separate sections: the work is listed once.
   var _phaseTableOn = s.proposalPhaseTable !== false;
-  if (s.proposalCover !== false) {
+  var _leadHtml = '';
+  if (data._a36ScopeOnly) {
+    data._a36CoverBodyOnly = true;
+    _leadHtml = rptPageASHRAE36ProposalCover(pageNum, data);
+    data._a36CoverBodyOnly = false;
+  } else if (s.proposalCover !== false) {
     pages.push(_tagA36Section(rptPageASHRAE36ProposalCover(pageNum++, data), 'proposalCover'));
   }
   // The pages after the summary flow as one run of tables and blocks (_rptA36PagesFromTokens), in this order (Manager 2026-12-14): the Long-Term Vision and the Recommended Order of Work;
   // the scope of work: Devices by Kind, Work by Opportunity Type; Work by Library, Savings by Measure, Savings by Library. The Itemized tables and the Monthly Savings tables close the
   // proposal. A section that is off has no token, so it leaves no page. The savings tables print with the Cost Estimate box and the savings box on.
   var _visionBlocks = s.proposalVision !== false ? _rptA36VisionBlocks(data) : [];
-  var _orderHtml = _phaseTableOn ? _rptA36RecommendedTimelineHTML(data) : '';
+  var _orderHtml = _phaseTableOn && !data._a36ScopeOnly ? _rptA36RecommendedTimelineHTML(data) : ''; // no Order of Work in the scope list (it is the Recommended option)
   var _costPagesOn = s.costEstimate === true && (data._a36ShowSavings || s.costEstimateItemized === true); // the itemized pages and the savings pages
   var _savingsParts = _costPagesOn && _rptProposalShowSavings(data) && typeof rptProposalSavingsTokens === 'function' ? rptProposalSavingsTokens(data) : { measure: null, monthly: [], library: null };
   var _flow = [];
@@ -32026,17 +32274,17 @@ function generateASHRAE36ProposalHTML(data, selectedSections) {
   var _scopeToken = function (key) {
     return _scopeTokens.filter(function (t) { return t.key === key; })[0] || null;
   };
-  var _flowTokens = [_scopeToken('type'), _scopeToken('kind'), _scopeToken('library')]; // Devices by Kind shares the page after the long Work by Opportunity Type table
+  var _flowTokens = [_scopeToken('type'), _scopeToken('typeNote'), data._a36ScopeOnly ? null : _scopeToken('kind'), _scopeToken('library')]; // no Devices by Kind in the scope list: Hardware and Sensors has the same devices // Devices by Kind shares the page after the long Work by Opportunity Type table
   _flowTokens.forEach(function (t) { if (t) t.sectionKey = 'proposalPhaseTable'; });
   [_savingsParts.measure, _savingsParts.library].forEach(function (t) { if (t) t.sectionKey = 'costEstimate'; });
-  _flow = _flow.concat([_flowTokens[0], _flowTokens[1], _flowTokens[2], _savingsParts.measure, _scopeOf('hardware'), _savingsParts.library, _scopeOf('points')].filter(Boolean));
+  _flow = _flow.concat([_flowTokens[0], _flowTokens[1], _flowTokens[2], _flowTokens[3], _savingsParts.measure, _scopeOf('hardware'), _savingsParts.library, _scopeOf('points')].filter(Boolean));
   // Then the Itemized tables and the Monthly Savings tables, in the same run (Matt 2026-12-14: "5-10 pages at most"): a short table shares a page.
-  if (_costPagesOn && s.costEstimateItemized === true) _flow = _flow.concat(rptPageASHRAE36ProposalPricing(pageNum, data, { itemized: true, tokens: true }));
+  if (_costPagesOn && s.costEstimateItemized === true && !data._a36ScopeOnly) _flow = _flow.concat(rptPageASHRAE36ProposalPricing(pageNum, data, { itemized: true, tokens: true }));
   _savingsParts.monthly.forEach(function (t) {
     t.sectionKey = 'costEstimate';
     _flow.push(t);
   });
-  var _flowPages = _flow.length ? _rptA36PagesFromTokens(pageNum, data, _flow, [], 'Scope of Work') : [];
+  var _flowPages = _flow.length ? _rptA36PagesFromTokens(pageNum, data, _flow, [], 'Scope of Work', _leadHtml) : [];
   _flowPages.forEach(function (pg, i) {
     pages.push(_tagA36Section(pg, _flowPages.sectionKeys[i] || 'proposalPhaseTable'));
     pageNum++;

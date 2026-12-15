@@ -1,8 +1,9 @@
 // tools/test-proposal-itemized-appendix-2026-12-15.js - the Appendix: Itemized List of the Service Proposal (Manager 2026-12-15, v468). SYNTHETIC values only, no client names;
 // headless bundled Chromium, no network. Rules checked:
-//   1. each option has one row for each priced item at ONE unit: every row has a library and a unit; a row with a quantity of many units is split (one row for each unit);
-//   2. the rows of each option add up to the option price (_rptA36TierCostData total) to the dollar, and the savings of the rows add up to the line savings (_rptSavLineValues);
-//   3. the appendix pages: one section for each option, each on a new page, titled "Appendix: Itemized List, <Option>", a subtotal row for each library and the option total row;
+//   1. each option has ONE row for each distinct item of each library (compact invoice form, Manager 2026-12-15): Item | Quantity | Unit cost ($) | Estimated cost ($) | Estimated savings ($/yr), no Unit column;
+//      the quantity is the count of the item at the library (the sum of its priced rows);
+//   2. the items of each option add up to the option price (_rptA36TierCostData total) to the dollar, and the savings of the items add up to the line savings (_rptSavLineValues);
+//   3. the appendix pages: one section for each option, each on a new page, titled "Appendix <letter>: Itemized List, <Option>", a heading row and a subtotal row for each library and the option total row;
 //   4. the grouped tables are titled "Cost and Savings by Measure, <Option>" (no "Itemized Measures" title).
 // Run: CH_TMP_ROOT=<scratch> node tools/test-proposal-itemized-appendix-2026-12-15.js   (exit 0 = all pass)
 'use strict';
@@ -57,7 +58,7 @@ const ok = (c, m) => {
         option: { recommended: est, compliance: est, 'full-scope': est },
         optionalCo2: {},
       };
-      const T = { annual: { total: 700 }, buildings: [], measures: [{ label: 'Economizer', total: 600 }, { label: 'Demand control ventilation', total: 100 }] };
+      const T = { annual: { total: 700 }, buildings: [{ building: A, total: 500 }, { building: B, total: 200 }], measures: [{ label: 'Economizer', total: 600 }, { label: 'Demand control ventilation', total: 100 }] };
       const d = collectASHRAE36Data(PID, '2026-12-15', null);
       d._a36ProposalSummary = JSON.parse(JSON.stringify(sd));
       d._a36SavOptions = ['recommended', 'compliance', 'full-scope'].map((k) => ({ key: k, name: k, est: est, T: T }));
@@ -74,15 +75,18 @@ const ok = (c, m) => {
           linePrice: lines ? lines.lines.reduce((s, l) => s + l.price, 0) : null,
           savings: list.reduce((s, r) => s + (r.savings || 0), 0),
           lineSavings: lines ? lines.lines.reduce((s, l) => s + (l.noClaim ? 0 : l.savings || 0), 0) : null,
-          allHaveLibraryAndUnit: list.length > 0 && list.every((r) => r.library && r.unit),
+          allHaveLibrary: list.length > 0 && list.every((r) => r.library && r.item),
+          noUnitField: list.every((r) => r.unit === undefined),
           qtySum: list.reduce((s, r) => s + r.qty, 0),
-          units: list.map((r) => r.unit + '|' + r.item),
+          distinct: new Set(list.map((r) => r.library + '|' + r.item)).size,
+          unitCostOk: list.every((r) => r.qty > 0 && Math.abs(r.unitCost * r.qty - r.price) < 1e-6),
+          items: list.map((r) => r.library + '|' + r.item + '|' + r.qty),
         };
       });
       const pages = _rptA36AppendixPages(20, d);
       res.pageCount = pages.length;
       res.pageText = pages.map((p) => (document.createElement('div'), p.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ')));
-      res.pageBreaks = pages.map((p) => /Appendix: Itemized List, (Recommended|Compliance|Full Scope)/.exec(p)[1]);
+      res.pageBreaks = pages.map((p) => /Appendix [A-D]: Itemized List, (Recommended|Compliance|Full Scope)/.exec(p)[1]);
       const tok = rptPageASHRAE36ProposalPricing(1, d, { itemized: true });
       res.groupedTitles = (tok || []).map((p) => String(p).replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ')).join(' ');
       return res;
@@ -90,14 +94,18 @@ const ok = (c, m) => {
 
     Object.keys(out.options).forEach((k) => {
       const o = out.options[k];
-      ok(o.n > 0 && o.allHaveLibraryAndUnit, k + ': every row has a library and a unit (' + o.n + ' rows)');
+      ok(o.n > 0 && o.allHaveLibrary && o.noUnitField, k + ': every row has a library and an item, and no unit (' + o.n + ' rows)');
+      ok(o.distinct === o.n, k + ': one row for each distinct item of a library (no double line items): ' + o.distinct + ' = ' + o.n);
+      ok(o.unitCostOk, k + ': unit cost x quantity = the cost of the item (the true unit price)');
       ok(o.price === o.linePrice && o.price > 0, k + ': the rows add up to the option price (' + o.price + ' = ' + o.linePrice + ')');
       ok(o.savings === o.lineSavings, k + ': the savings of the rows add up to the line savings (' + o.savings + ' = ' + o.lineSavings + ')');
-      ok(o.qtySum === 6 + 0 || o.qtySum >= 6, k + ': each unit is its own row (quantity ' + o.qtySum + ')');
-      ok(o.units.indexOf('AHU-1|Economizer') >= 0 && o.units.filter((u) => /^VAV-/.test(u)).length === 3 && o.units.filter((u) => /^AHU-9\|/.test(u)).length >= 2, k + ': units are named, one row each: ' + o.units.slice(0, 8).join(', '));
+      ok(o.qtySum === 9, k + ': the quantity of an item is the count of its priced rows (2+3+1+3 = 9): ' + o.qtySum);
+      ok(o.items.indexOf('Alpha Library|Economizer|2') >= 0 && o.items.indexOf('Alpha Library|Occupancy-based ventilation (zone terminals)|3') >= 0 && o.items.indexOf('Beta Library|Duct temperature sensor|3') >= 0, k + ': the items with their quantities: ' + o.items.join(', '));
     });
     ok(out.pageCount >= 3 && ['Compliance', 'Recommended', 'Full Scope'].every((n) => out.pageBreaks.indexOf(n) >= 0), 'the appendix has one section for each option, each on its own page: ' + out.pageBreaks.join(','));
-    ok(/Subtotal/.test(out.pageText.join(' ')) && /Option total/.test(out.pageText.join(' ')), 'the appendix has the library subtotal rows and the option total row');
+    const allText = out.pageText.join(' ');
+    ok(/Alpha Library subtotal/.test(allText) && !/Option total/.test(allText), 'the appendix has the library subtotal rows and no option total row (Matt 2026-12-15)');
+    ok(/Item\s+Quantity\s+Unit cost \(\$\)\s+Estimated cost \(\$\)\s+Estimated savings \(\$\/yr\)/.test(allText) && !/\bUnit\s+Item\b/.test(allText) && !/No charge/.test(allText), 'the columns are Item | Quantity | Unit cost ($) | Estimated cost ($) | Estimated savings ($/yr); no Unit column');
     ok(!/Itemized Measures/.test(out.groupedTitles) && /Cost and Savings by Measure/.test(out.groupedTitles), 'the grouped tables are titled Cost and Savings by Measure');
     ok(errs.length === 0, 'no page errors: ' + errs.slice(0, 2).join(' | '));
   } finally {

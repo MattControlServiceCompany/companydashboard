@@ -55,7 +55,7 @@ const ok = (c, m) => {
       const recRows = [seqRow('r1', A, 'ahu_economizer', 2, 1000), seqRow('r2', A, 'zoneSetpoints', 1, 500), seqRow('r3', B, 'ahu_economizer', 1, 250), seqRow('r4', A, 'demandCtrl', 3, 750)];
       const fullRows = recRows.concat([seqRow('r5', A, 'vav_dcv', 4, 400)]);
       const opps = [opp('ahu_economizer', A), opp('zoneSetpoints', A), opp('ahu_economizer', B), opp('demandCtrl', A), opp('vav_dcv', A)];
-      const recItems = [item('r1', A, 'Economizer', 400), item('r2', A, 'Zone setpoints', 300), item('r3', B, 'Economizer', 200), item('r4', A, 'Demand control ventilation', 100)];
+      const recItems = [item('r1', A, 'Economizer', 400), item('r2', A, 'Zone setpoints differ from standard', 300), item('r3', B, 'Economizer', 200), item('r4', A, 'Demand control ventilation', 100)];
       const fullItems = recItems.concat([item('r5', A, 'Demand control ventilation', 250, { key: 'vav_dcv', exempt: true, claimed: false })]);
       const recEst = { display: { likely: 900, years: 5 }, total: { usd: { likely: 900 }, years: { likely: 5 } }, items: recItems, co2: [] };
       const fullEst = { display: { likely: 1140, years: 5 }, total: { usd: { likely: 1140 }, years: { likely: 5 } }, items: fullItems, co2: [{ building: A, hasData: true, usd: { likely: 250 } }] };
@@ -68,8 +68,8 @@ const ok = (c, m) => {
         option: { recommended: recEst, compliance: { display: { likely: 0, years: 0 } }, 'full-scope': fullEst },
         optionalCo2: {},
       };
-      const Trec = { annual: { total: 900 }, buildings: [], measures: [{ label: 'Economizer', total: 540 }, { label: 'Zone setpoints', total: 270 }, { label: 'Demand control ventilation', total: 90 }] };
-      const Tfull = { annual: { total: 1140 }, buildings: [], measures: [{ label: 'Economizer', total: 540 }, { label: 'Zone setpoints', total: 270 }, { label: 'Demand control ventilation', total: 90 }, { label: 'Room CO2 sensors: occupancy-based ventilation (3 rooms)', total: 240 }] };
+      const Trec = { annual: { total: 900 }, buildings: [], measures: [{ label: 'Economizer', total: 540 }, { label: 'Zone setpoints differ from standard', total: 270 }, { label: 'Demand control ventilation', total: 90 }] };
+      const Tfull = { annual: { total: 1140 }, buildings: [], measures: [{ label: 'Economizer', total: 540 }, { label: 'Zone setpoints differ from standard', total: 270 }, { label: 'Demand control ventilation', total: 90 }, { label: 'Room CO2 sensors: occupancy-based ventilation (3 rooms)', total: 240 }] };
       const mkD = () => {
         const d = collectASHRAE36Data(PID, '2026-12-15', null);
         d._a36ProposalSummary = JSON.parse(JSON.stringify(sd));
@@ -102,15 +102,18 @@ const ok = (c, m) => {
         return tokens.map(parseToken);
       }
       const tableOf = (label) => (itemized.filter((p) => p.title.indexOf('Cost and Savings by Measure, ' + label) === 0)[0] || { rows: [] }).rows;
-      const workRows = (label) => tableOf(label).filter((r) => r.length > 1 && r[1] !== 'Option total' && !/BAS point list/.test(r[1]));
-      res.rec = workRows('Recommended').map((r) => ({ work: r[1], price: money(r[4]), sav: money(r[5]), years: r[6] }));
-      res.full = workRows('Full Scope').map((r) => ({ work: r[1], price: money(r[4]), sav: money(r[5]), years: r[6] }));
-      res.recTotal = (tableOf('Recommended').filter((r) => r[1] === 'Option total')[0] || [])[5];
-      res.fullTotal = (tableOf('Full Scope').filter((r) => r[1] === 'Option total')[0] || [])[5];
+      const workRows = (label) => tableOf(label).filter((r) => r.length > 1 && r[0] !== 'Option total' && !/BAS point list/.test(r[0]));
+      res.rec = workRows('Recommended').map((r) => ({ work: r[0], price: money(r[3]), sav: money(r[4]), years: r[5] }));
+      res.full = workRows('Full Scope').map((r) => ({ work: r[0], price: money(r[3]), sav: money(r[4]), years: r[5] }));
+      res.recTotal = (tableOf('Recommended').filter((r) => r[0] === 'Option total')[0] || [])[4];
+      res.fullTotal = (tableOf('Full Scope').filter((r) => r[0] === 'Option total')[0] || [])[4];
       res.lineSav = { recommended: _rptA36ItemizedLines(d, 'recommended').lines.map((l) => l.savings), 'full-scope': _rptA36ItemizedLines(d, 'full-scope').lines.map((l) => l.savings) };
       res.lineSrc = String(_rptA36ItemizedLines);
       res.tableSrc = String(rptPageASHRAE36ProposalPricing);
       res.orderSrc = String(_rptA36OrderOfWorkSteps);
+      res.valuesSrc = String(_rptSavLineValues);
+      res.byLibrarySrc = String(_rptSavLineValuesByLibrary);
+      res.appendixSrc = String(_rptA36AppendixRows) + String(_rptA36AppendixLineEntries) + String(_rptA36AppendixTableParts) + String(_rptA36AppendixPages);
 
       // the Order of Work: steps over the same lines, their savings are the sums of the line savings
       const stub = { plan: window._rptA36RecommendedStepPlan, units: window._rptA36PhaseUnits, kind: window._rptA36OrderKind };
@@ -124,8 +127,8 @@ const ok = (c, m) => {
         res.order = order ? order.steps.map((s) => ({ kind: s.kind, savings: s.savings })) : null;
         res.orderTotal = order ? order.total.savings : null;
         res.expectStep = {
-          zone: lines.filter((l) => l.work === 'Zone setpoints').reduce((s, l) => s + (l.savings || 0), 0),
-          plant: lines.filter((l) => l.work !== 'Zone setpoints').reduce((s, l) => s + (l.savings || 0), 0),
+          zone: lines.filter((l) => l.work === 'Zone setpoints differ from standard').reduce((s, l) => s + (l.savings || 0), 0),
+          plant: lines.filter((l) => l.work !== 'Zone setpoints differ from standard').reduce((s, l) => s + (l.savings || 0), 0),
         };
       } finally {
         window._rptA36RecommendedStepPlan = stub.plan;
@@ -223,7 +226,7 @@ const ok = (c, m) => {
 
       // E. round 5
       {
-        const row = _rptA36Row(['Text', '5', '$1,250', '\u2014', '3.0', 'No charge'], { right: [1, 2, 3, 4, 5] });
+        const row = _rptA36Row(['Text', '5', '$1,250', '\u2014', '3.0', '$0'], { right: [1, 2, 3, 4, 5] });
         const host = document.createElement('div');
         host.innerHTML = '<table><tbody>' + row + '</tbody></table>';
         const aligns = [...host.querySelectorAll('td')].map((c) => c.style.textAlign);
@@ -295,16 +298,16 @@ const ok = (c, m) => {
     // ── A ──
     const rowOf = (list, name) => list.filter((r) => r.work === name)[0] || {};
     ok(out.byMeasure['Economizer'] && out.byMeasure['Economizer'].rec === 540 && out.byMeasure['Room CO2 sensors'] && out.byMeasure['Room CO2 sensors'].full === 240, 'A. the Savings by Measure table of the fixture: ' + JSON.stringify(out.byMeasure));
-    ok(rowOf(out.rec, 'Economizer').sav === out.byMeasure['Economizer'].rec && rowOf(out.rec, 'Zone setpoints').sav === out.byMeasure['Zone setpoints'].rec && rowOf(out.rec, 'Demand control ventilation').sav === out.byMeasure['Demand control ventilation'].rec, 'A. Recommended: each Itemized row shows the value of Savings by Measure: ' + JSON.stringify(out.rec));
-    ok(rowOf(out.full, 'Economizer').sav === out.byMeasure['Economizer'].full && rowOf(out.full, 'Zone setpoints').sav === out.byMeasure['Zone setpoints'].full, 'A. Full Scope: Economizer and Zone setpoints show the value of Savings by Measure: ' + JSON.stringify(out.full));
-    ok(rowOf(out.full, 'Demand control ventilation').sav === out.byMeasure['Demand control ventilation'].full + out.byMeasure['Room CO2 sensors'].full, 'A. Full Scope: the Demand control ventilation row = the measure + the room CO2 sensors (' + out.byMeasure['Demand control ventilation'].full + ' + ' + out.byMeasure['Room CO2 sensors'].full + '): ' + JSON.stringify(rowOf(out.full, 'Demand control ventilation')));
+    ok(rowOf(out.rec, 'Economizer').sav === out.byMeasure['Economizer'].rec && rowOf(out.rec, 'Zone setpoints differ from standard').sav === out.byMeasure['Zone setpoints differ from standard'].rec && rowOf(out.rec, 'Occupancy-based ventilation (air handling units)').sav === out.byMeasure['Demand control ventilation'].rec, 'A. Recommended: each Itemized row shows the value of Savings by Measure: ' + JSON.stringify(out.rec));
+    ok(rowOf(out.full, 'Economizer').sav === out.byMeasure['Economizer'].full && rowOf(out.full, 'Zone setpoints differ from standard').sav === out.byMeasure['Zone setpoints differ from standard'].full, 'A. Full Scope: Economizer and Zone setpoints show the value of Savings by Measure: ' + JSON.stringify(out.full));
+    ok(rowOf(out.full, 'Occupancy-based ventilation (air handling units)').sav === out.byMeasure['Demand control ventilation'].full && rowOf(out.full, 'Occupancy-based ventilation (zone terminals)').sav === out.byMeasure['Room CO2 sensors'].full, 'A. Full Scope: the air handler row = its measure and the zone terminal row = the room CO2 sensors measure (two kinds of work, Matt 2026-12-15): ' + JSON.stringify(out.full));
     ok(out.rec.reduce((s, r) => s + (r.sav || 0), 0) === 900 && out.recTotal === '$900', 'A. the Recommended rows add up to the option total $900: ' + out.recTotal);
     ok(out.full.reduce((s, r) => s + (r.sav || 0), 0) === 1140 && out.fullTotal === '$1,140', 'A. the Full Scope rows add up to the option total $1,140: ' + out.fullTotal);
     ok(out.rec.concat(out.full).every((r) => (r.sav > 0 && r.price > 0 ? r.years === (r.price / r.sav).toFixed(1) : true)), 'A. the years of a row = its price over its saving (one decimal): ' + JSON.stringify(out.rec.concat(out.full).map((r) => [r.price, r.sav, r.years])));
     ok(out.lineSav.recommended.reduce((s, v) => s + (v || 0), 0) === 900 && out.lineSav['full-scope'].reduce((s, v) => s + (v || 0), 0) === 1140, 'A. the line savings of _rptA36ItemizedLines add up to the option totals: ' + JSON.stringify(out.lineSav));
     ok(out.order && out.order.filter((s) => s.kind === 'zone')[0].savings === out.expectStep.zone && out.order.filter((s) => s.kind === 'plant')[0].savings === out.expectStep.plant, 'A. the Order of Work step savings = the sum of the Itemized line savings of the step: ' + JSON.stringify(out.order) + ' vs ' + JSON.stringify(out.expectStep));
     ok(out.order && out.order.reduce((s, x) => s + (x.savings || 0), 0) === out.orderTotal && out.orderTotal === 900, 'A. the Order of Work steps add up to the option saving $900: ' + out.orderTotal);
-    ok(/_rptSavLineValues/.test(out.lineSrc) && !/_pricingLineSavings\(/.test(out.lineSrc + out.tableSrc + out.orderSrc) && !/_rptSavLibraryColumn|_rptSavShares/.test(out.tableSrc + out.orderSrc), 'A. one function gives the saving of a line (_rptSavLineValues); the Itemized builder and the Order of Work only read line.savings');
+    ok(/_rptSavLineValues/.test(out.lineSrc) && !/_pricingLineSavings\(/.test(out.lineSrc + out.tableSrc + out.orderSrc) && !/_rptSavLibraryColumn|_rptSavShares/.test(out.tableSrc + out.orderSrc) && /_rptSavLibraryColumn/.test(out.valuesSrc + out.byLibrarySrc) && !/_rptSavLibraryColumn/.test(out.appendixSrc), 'A. one function gives the saving of a line (_rptSavLineValues, fitted to the measure values and to the library values of _rptSavLibraryColumn); the Itemized builder, the appendix and the Order of Work only read line.savings');
 
     // ── C ──
     const fl = out.fold.full;
@@ -323,21 +326,21 @@ const ok = (c, m) => {
     ok(/_pricingPairHwSeq/.test(D.src), 'D. the pairing rule is the one of the Recommended units (_pricingPairHwSeq)');
     ok(!/No energy savings claimed/.test(D.textSrc), 'D. the Cost Estimate texts have no Compliance "no energy savings" special case');
     const cd = out.compD;
-    const cItem = cd.itemRows.filter((r) => r[1] === 'Economizer')[0] || [];
-    ok(cd.itemRows.some((r) => r[1] === 'Duct static pressure sensors' && r[5] === '\u2014' && r[6] === '\u2014'), 'D. a device line with no estimate prints a dash for savings and payback (Manager 2026-12-15): ' + JSON.stringify(cd.itemRows));
-    ok(cItem.length === 7 && cItem[5] === '$200' && cItem[6] === (600 / 200).toFixed(1) && cd.itemRows.some((r) => r[1] === 'Option total' && r[5] === '$200'), 'D. Itemized Compliance has the savings and payback columns: ' + JSON.stringify(cd.itemRows));
+    const cItem = cd.itemRows.filter((r) => r[0] === 'Economizer')[0] || [];
+    ok(cd.itemRows.some((r) => r[0] === 'Duct static pressure sensors' && r[4] === '\u2014' && r[5] === '\u2014'), 'D. a device line with no estimate prints a dash for savings and payback (Manager 2026-12-15): ' + JSON.stringify(cd.itemRows));
+    ok(cItem.length === 6 && cItem[4] === '$200' && cItem[5] === (600 / 200).toFixed(1) && cd.itemRows.some((r) => r[0] === 'Option total' && r[4] === '$200'), 'D. Itemized Compliance has the savings and payback columns: ' + JSON.stringify(cd.itemRows));
     ok(cd.measureHeads.join('|') === 'Measure|Recommended|Compliance|Full Scope' && cd.measureRows.some((r) => r[0] === 'Economizer' && r[2] === '$200'), 'D. Savings by Measure has a Compliance column: ' + JSON.stringify(cd.measureHeads));
     const cCost = cd.costRows.filter((r) => r[0] === 'Compliance')[0] || [];
     ok(cCost.length === 5 && cCost[3] === '$200' && cCost[4] === '4.0', 'D. the Cost Summary row of Compliance has its estimated savings and payback: ' + JSON.stringify(cCost));
     ok(cd.lineSav.reduce((s, v) => s + (v || 0), 0) === 200, 'D. the Compliance line savings come from _rptSavLineValues and add up to the option saving: ' + JSON.stringify(cd.lineSav));
     ok(!/'None'|'\$0'/.test(cd.costSrc) && !/'compliance'/.test(cd.lineSrc.replace(/key === 'compliance'/g, '')) && !/c\.key !== 'compliance'/.test(cd.tableSrc), 'D. no "$0" / "None" Compliance special case remains in the Cost Summary, the line builder or the Itemized tables');
     ok(cd.consts.join('|') === 'Estimated cost ($)|Estimated savings ($/yr)|Estimated payback (years)' && cd.costHeads.join('|') === 'Option|Includes|' + cd.consts.join('|'), 'D. the Cost Summary headers are Estimated cost, Estimated savings, Estimated payback: ' + cd.costHeads.join('|'));
-    ok(cd.itemHeadCells.join('|') === 'No.|Work|Libraries|Quantity|' + cd.consts.join('|'), 'D. the Itemized headers are the same three: ' + cd.itemHeadCells.join('|'));
+    ok(cd.itemHeadCells.join('|') === 'Work|Libraries|Quantity|' + cd.consts.join('|'), 'D. the Itemized headers are the same three: ' + cd.itemHeadCells.join('|'));
     ok(cd.libHeads.indexOf('Estimated savings ($/yr)') >= 0 && Array.isArray(cd.monthlyHeads) && cd.monthlyHeads.indexOf('Estimated') >= 0, 'D. Savings by Library and Monthly Savings read the Estimated savings headers: ' + JSON.stringify(cd.libHeads) + ' / ' + JSON.stringify(cd.monthlyHeads));
 
     // ── E ──
     const E = out.round5;
-    ok(E.aligns.join('|') === 'left|center|right|center|center|center', 'E. one alignment rule: money right, every other value (count, dash, years, "No charge") centered, text left: ' + E.aligns.join('|'));
+    ok(E.aligns.join('|') === 'left|center|right|center|center|right', 'E. one alignment rule: money right (a $0 cost too), every other value (count, dash, years) centered, text left: ' + E.aligns.join('|'));
     const [aA, bA, gA] = E.measAt;
     ok(E.measCols[2][aA] >= E.measCols[1][aA] && E.measCols[2][aA] >= E.measCols[0][aA] && E.measCols[2][bA] >= E.measCols[1][bA], 'E. Full Scope shows at least the largest value of a measure in Recommended or Compliance: ' + JSON.stringify(E.measCols));
     ok(E.measCols.every((col, i) => col.reduce((s, v) => s + (v || 0), 0) === [100, 200, 400][i]), 'E. every column still adds up to the option total');
@@ -346,8 +349,8 @@ const ok = (c, m) => {
     ok(/econDisabledQty/.test(E.src) && /ahu_economizer/.test(E.src) && /foldedKeysOf/.test(E.src), 'E. the disabled economizers are an economizer item (msEconomizer, key ahu_economizer) and the membership rule removes folded programs with their root');
     ok(/noClaim/.test(E.itemSrc), 'E. the Itemized tables and the Order of Work read line.noClaim');
     // F. round 6 (2026-12-15): one row for each measure; no two lines of one name; Savings by Library dash; demand limiting owner
-    ok(E.overrideNames.join('|') === 'Supply air temperature reset|Duct static pressure reset|Hot water pump differential pressure reset|Chilled water pump differential pressure reset|Hot water supply temperature reset', 'F. an override release is part of the measure it releases (MS_OWNERS releases): ' + E.overrideNames.join('|'));
-    ok(/Safety sequences re-enable/.test(E.itemSrc) && /'Economizer'/.test(E.itemSrc), 'F. the disabled sequences are "Economizer" (folded into the Economizer row) or "Safety sequences re-enable" (no estimate)');
+    ok(E.overrideNames.join('|') === 'Manual override|Manual override|Manual override|Manual override|Manual override', 'F. an override is the Audit type 7, Manual override, never part of the sequence it frees (Matt 2026-12-15): ' + E.overrideNames.join('|'));
+    ok(/'Sequence disabled'/.test(E.itemSrc), 'F. every disabled sequence is the Audit type 8, "Sequence disabled" (Matt 2026-12-15)');
     ok(/noSaving/.test(E.libSrc) && !/_fmtUSD\(c\.usd\[r\]\)\)/.test(E.libSrc.replace(/noSaving \? _RPT_A36_DASH : _fmtUSD\(c\.usd\[r\]\)/, '')), 'F. Savings by Library: a library with work and no saving shows a dash in the savings and percent columns');
 
     // ── B ──
@@ -362,7 +365,7 @@ const ok = (c, m) => {
     ok(pointRows.length === 2 && pointRows.some((r) => num(r[1]) === 15) && pointRows.some((r) => num(r[1]) === 12) && !out.points.some((r) => /setpoint|^Total/i.test(r[0])) && out.pointHeads.join('|') === 'Point|Scope|Purpose' && !out.hardware.some((r) => /points?$/.test(r[1])), 'B. the controller points are rows of "N points" (15 and 12) in their own table Point | Scope | Purpose, with no total row, never in the Hardware table; the setpoint points are not listed: ' + JSON.stringify(out.points));
     const seqRows = out.sequences.filter((r) => /sequences?$/.test(r[1]) && !/^Total /.test(r[0]));
     ok(seqRows.reduce((s, r) => s + num(r[1]), 0) === out.counts.sequences && out.counts.sequences === out.facts.sequences && out.counts.sequences === 212, 'B. the sequence rows add up to the Full Scope sequences (212, the Sequences column of Work by Opportunity Type): ' + JSON.stringify(seqRows.map((r) => r.slice(0, 2))));
-    ok(seqRows.some((r) => r[0] === 'Demand control ventilation' && num(r[1]) === 196) && out.sequences.some((r) => r[0] === 'Total sequences' && num(r[1]) === 212), 'B. the air handler and zone terminal work of one name is one row (196); the Total sequences row is 212');
+    ok(seqRows.some((r) => r[0] === 'Occupancy-based ventilation (zone terminals)' && num(r[1]) === 192) && seqRows.some((r) => r[0] === 'Occupancy-based ventilation (air handling units)' && num(r[1]) === 4) && out.sequences.some((r) => r[0] === 'Total sequences' && num(r[1]) === 212), 'B. the air handler and the zone terminal work are two rows (4 and 192); the Total sequences row is 212');
     ok(out.printedPurposeWords.length > 0 && out.printedPurposeWords.every((n) => n >= 1 && n <= 6) && out.purposeWords.every((n) => n >= 1 && n <= 6), 'B. every Purpose cell is 6 words or fewer: ' + JSON.stringify(out.printedPurposeWords));
     ok(out.seqKeysWithoutPurpose.length === 0, 'B. every sequence of EM_SEQUENCE_DEFS has a Purpose: missing ' + JSON.stringify(out.seqKeysWithoutPurpose));
     ok(errs.length === 0, 'no page errors: ' + errs.slice(0, 2).join(' | '));

@@ -131,13 +131,7 @@ const RE = fs.readFileSync(path.join(ROOT, 'app', 'report-engine.js'), 'utf8');
     // ---- R2 ----
     TIERS.forEach((t) => {
       const inv = rowsOf('r2', t, (r) => r.inv);
-      if (t === 'compliance') return ok(inv.length === 0, 'R2. compliance carries no investigation rows (unchanged)');
-      const offRows = inv.filter((r) => /FPB-6/.test(r.label + r.item) || r.off);
-      const wrong = inv.filter((r) => !r.off);
-      ok(inv.filter((r) => r.off).length === 1 && inv.filter((r) => r.off)[0].label === 'Offline unit check', 'R2. ' + t + ': exactly one offline-check line: ' + inv.filter((r) => r.off).map((r) => r.label));
-      ok(wrong.length === 1 && /zone air temperature sensor that reads wrong/.test(wrong[0].label), 'R2. ' + t + ': the online unit keeps its "reads wrong" row, the offline unit has none: ' + wrong.map((r) => r.label));
-      const line = inv.find((r) => r.off);
-      ok(line && line.unit === wrong[0].unit && line.total === line.unit, 'R2. ' + t + ': the offline line is one hour at the existing investigation price ' + (line && line.unit));
+      ok(inv.length === 0, 'R2. ' + t + ': no sensor investigation and no offline unit check rows: they are no opportunity of the sent Audit Report (Manager 2026-12-15)');
     });
 
     // ---- R3 ----
@@ -174,7 +168,7 @@ const RE = fs.readFileSync(path.join(ROOT, 'app', 'report-engine.js'), 'utf8');
       ok(two.reduce((n, r) => n + r.qty, 0) === 2, 'R4. ' + t + ': one plant row with two pumps (HWP-1, HWP-2) is priced 2 drives: ' + two.map((r) => r.qty));
       ok(two.length && two.every((r) => r.eq === '2 hot water pumps'), 'R4. ' + t + ': the drive line counts pumps ("2 hot water pumps", not "2 of 1 Hot Water Plant"): ' + two.map((r) => r.eq));
       const free = rowsOf('r4', t, (r) => r.pk === 'hwPumpSpeed' && r.b !== 'Alpha Hall' && r.b !== 'Delta Hall');
-      ok(free.every((r) => r.total === 0), 'R4. ' + t + ': the plant with a drive status point is $0 I/O only: ' + free.map((r) => r.b + ':' + r.total));
+      ok(free.every((r) => r.total === 170), 'R4. ' + t + ': the plant with a drive status point has no drive part, only the speed point at 1.0 h of labor ($170), never $0 (Manager 2026-12-15): ' + free.map((r) => r.b + ':' + r.total));
     });
     ok(out.r4.tiers.recommended.some((r) => r.seq === 'hwp_pump_dp_reset'), 'R4. Recommended programs the differential pressure reset');
     const blk = await page.evaluate(() => SEQUENCE_BLOCKING_SENSORS.hwp_pump_dp_reset);
@@ -188,7 +182,7 @@ const RE = fs.readFileSync(path.join(ROOT, 'app', 'report-engine.js'), 'utf8');
     // ---- extra: the fan drive wording follows the price ----
     const szf = out.szSpeed.findings;
     ok(szf.length > 0 && szf.every((f) => !/variable frequency drive/i.test(f.head + ' ' + f.impact)), 'EXTRA. a single-zone group that reads its fan speed (sfSpeed) but has no speed command: no finding says "variable frequency drive": ' + szf.map((f) => f.key + ': ' + f.head));
-    ok(out.szSpeed.tiers.compliance.filter((r) => r.pk === 'sfSpeedCmd').every((r) => r.total === 0), 'EXTRA. and the speed command is $0 in the price: ' + out.szSpeed.tiers.compliance.filter((r) => r.pk === 'sfSpeedCmd').map((r) => r.total));
+    ok(out.szSpeed.tiers.compliance.filter((r) => r.pk === 'sfSpeedCmd').every((r) => r.total === 340), 'EXTRA. and the speed command point is priced at 1.0 h of labor each (2 x $170), never $0 (Manager 2026-12-15): ' + out.szSpeed.tiers.compliance.filter((r) => r.pk === 'sfSpeedCmd').map((r) => r.total));
 
     ok(errs.length === 0, 'no page errors' + (errs.length ? ': ' + errs[0] : ''));
   } finally {

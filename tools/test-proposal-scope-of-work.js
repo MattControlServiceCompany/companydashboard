@@ -101,7 +101,7 @@ const ok = (c, m) => {
       const scopeText = wdoc.body.textContent.replace(/\s+/g, ' ');
       const libOrder = model.types.every((t) => JSON.stringify(t.rows.map((r) => r.lib)) === JSON.stringify(t.rows.map((r) => r.lib).slice().sort((x, y) => (x.toLowerCase() < y.toLowerCase() ? -1 : 1))));
       const emKeys = (typeof EM_SEQUENCE_DEFS !== 'undefined' ? EM_SEQUENCE_DEFS : []).map((x) => x.key);
-      const noDef = emKeys.concat(['terminalStandard', 'override', 'offlineCheck', 'sensorCheck']).filter((k) => !(A36_SCOPE_PROGRAM[k] && A36_SCOPE_PROGRAM[k].plain && A36_SCOPE_PROGRAM[k].does && A36_SCOPE_PROGRAM[k].noun));
+      const noDef = emKeys.concat(['terminalStandard', 'override']).filter((k) => !(A36_SCOPE_PROGRAM[k] && A36_SCOPE_PROGRAM[k].plain && A36_SCOPE_PROGRAM[k].does && A36_SCOPE_PROGRAM[k].noun));
       const noOvPlain = A36_DET_OVERRIDE_KEYS.filter((k) => !A36_SCOPE_OVERRIDE_PLAIN[k]);
 
       // the optional room CO2 scope (Matt 2026-11-13, 2026-11-19)
@@ -121,7 +121,7 @@ const ok = (c, m) => {
         const split = _pricingTierRowsSplit(PID, t).base;
         const tot = _pricingComputeTotals(_pricingApplyQtyOverrides(PID, _pricingApplyLaborOverrides(PID, split)), est, PID);
         baseGrand[t] = tot.grand;
-        return sd.tierTotals[t] && sd.tierTotals[t].grand === tot.grand;
+        return sd.tierTotals[t] && Math.abs(sd.tierTotals[t].grand - (tot.grand + (sd.tierTotals[t].onePriceAdded || 0))) < 0.005; // the totals of the base rows plus the one-price rise (Matt 2026-12-15)
       });
       const fullOpt = _rptA36TierCostData(d).optionalCo2['full-scope'] || null;
 
@@ -177,9 +177,9 @@ const ok = (c, m) => {
     ok(!out.stepTag, '4. no "(Step N)" tag and no "Step 1, all buildings:" in the work pages (Matt 2026-11-19)');
     ok(out.orderTable, '4. the Order of Work table stays');
     ok(out.optRows.recommended.qty > 0 && out.optSum.recommended && out.optSum.recommended.qty === out.optRows.recommended.qty, '6. the optional room CO2 sensors of Recommended = the sum of buildOptionalZoneCo2Rows (' + out.optRows.recommended.qty + ') (Matt 2026-11-19)');
-    ok(out.optSum.recommended && out.optSum.recommended.price === out.optRows.recommended.price, '6. the optional price of Recommended is the one totals function on those rows (' + out.optRows.recommended.price + ') (Matt 2026-11-19)');
+    ok(out.optSum.recommended && out.optSum.recommended.price >= out.optRows.recommended.price && out.optSum.recommended.price - out.optRows.recommended.price <= out.optRows.recommended.qty * 2, '6. the optional price of Recommended is the one totals function on those rows (' + out.optRows.recommended.price + '), plus the rise of the one price per item (the next whole dollar of the highest unit price, at most a dollar or two for each sensor; Matt 2026-12-15)');
     // The synthetic Compliance sensors have no price: an unpriced optional scope is left out, never printed with a null price.
-    ok(out.optRows.compliance.qty > 0 && (out.optRows.compliance.price === null ? out.optSum.compliance === null : out.optSum.compliance && out.optSum.compliance.qty === out.optRows.compliance.qty && out.optSum.compliance.price === out.optRows.compliance.price), '6. the same for Compliance (' + out.optRows.compliance.qty + ' sensors, price ' + out.optRows.compliance.price + '; an unpriced scope is left out)');
+    ok(out.optRows.compliance.qty > 0 && (out.optRows.compliance.price === null ? out.optSum.compliance === null : out.optSum.compliance && out.optSum.compliance.qty === out.optRows.compliance.qty && out.optSum.compliance.price >= out.optRows.compliance.price), '6. the same for Compliance (' + out.optRows.compliance.qty + ' sensors, price ' + out.optRows.compliance.price + '; an unpriced scope is left out)');
     ok(out.fullOpt === null, '6. Full Scope has no optional scope');
     const expLines = out.optRows.recommended.price !== null || out.optRows.compliance.price !== null ? 1 : 0;
     ok(out.optLineCount === expLines && expLines >= 1, '6. one optional room CO2 row on the Cost Summary, the same scope in Recommended and Compliance (Matt 2026-12-14; '  + out.optLineCount + ' of ' + expLines + ')');

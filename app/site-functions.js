@@ -2530,6 +2530,12 @@ async function siteResetAllMeterTableSettings() {
    site-ui.js delegates to this array and should NOT maintain its own copy.
 */
 var RELEASE_NOTES = [
+  { v: 'v2026.12.15.472', date: '2026-12-15', title: 'Audit Report and Service Proposal: return air enthalpy and domestic hot water',
+    items: [ { type: 'fixed', text: 'A unit with a return air temperature sensor and a return air humidity sensor has return air enthalpy: it is no longer listed as missing, and no enthalpy sensor is priced for it.' },
+      { type: 'changed', text: 'The domestic hot water temperature is a monitoring point with no energy saving: it is no longer an opportunity and is not priced.' },
+      { type: 'changed', text: 'Service Proposal matches the Audit Report: Audit opportunity names and counts, override removals and re-enabled sequences under their own Audit types, terminal unit programs counted as in the Audit, and no line without an Audit opportunity.' },
+      { type: 'changed', text: 'Service Proposal prices: one whole-dollar unit price per item in every option, no $0 line, a sequence and the device it needs on one line, appendices lettered A to D.' },
+      { type: 'added', text: 'Service Proposal export: "Scope of work list only (Full Scope, no prices)" gives the Full Scope work and itemized list with no cost or savings.' } ] },
   { v: 'v2026.12.15.471', date: '2026-12-15', title: 'Service Proposal options: rule-of-thumb checks',
     items: [ { type: 'added', text: 'Service Proposal options window: a Rule-of-thumb checks table shows each option price per square foot and per labor hour, and each library price per square foot. Hover a value to see its formula. It is only in the options window, never in the proposal.' } ] },
   { v: 'v2026.12.15.470', date: '2026-12-15', title: 'Service Proposal: return air enthalpy and domestic hot water sensors are priced',

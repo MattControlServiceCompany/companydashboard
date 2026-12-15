@@ -104,7 +104,7 @@ const ok = (c, m) => {
     ok(/Work by Opportunity Type/.test(res.all) && !/Compliance Work|Full Scope Work|Recommended Scope of Work|Recommended Work|Install & Programming Detail|Implementation Plan/.test(res.all), 'headings: Work by Opportunity Type; the removed section titles are gone (Matt 2026-12-13)');
     ok(!/Why This Approach|What you get:/.test(res.all), 'no "Why This Approach" and no "What you get:" (Matt 2026-11-19)');
     ok(!/What the names mean/.test(res.all), 'no "What the names mean" block');
-    ok(/Step 1\s*Equipment check/.test(res.all), 'Step 1 of the Order of Work is the equipment check (Matt 2026-11-19; 2026-12-14: a short phrase in a table)');
+    ok(/Step 1\s*Building power meters/.test(res.all) && !/Equipment check/.test(res.all), 'Step 1 of the Order of Work is the building power meters; no equipment check step, it is no Audit opportunity (Matt 2026-12-15)');
     ok(!/Check the equipment and confirm|Reset zone setpoints/.test(res.all), 'no client-work wording for Step 1');
     ok(!/; finish |; continue |Finish the work of the earlier steps|cO2/.test(res.all), 'Order of Work: one row per kind of work, no finish/continue rows, CO2 keeps its capitals (Matt 2026-11-19)');
     ok(errs.length === 0, 'no page errors: ' + errs.slice(0, 3).join(' | '));

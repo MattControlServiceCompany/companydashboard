@@ -1,5 +1,5 @@
-// tools/test-proposal-unpriced-points-2026-12-15.js - a missing return air enthalpy sensor (raEnthalpy) and a missing domestic hot water
-// temperature sensor (dhwTemp) are priced with the existing device of their kind (they were in no option: no PRICE_POINT_MAP entry). SYNTHETIC data only.
+// tools/test-proposal-unpriced-points-2026-12-15.js - a missing return air enthalpy sensor (raEnthalpy) is priced with the existing device of its kind.
+// The domestic hot water temperature (dhwTemp) is a monitoring point with no saving (Matt 2026-12-15): not required, not priced. SYNTHETIC data only.
 // Run: node tools/test-proposal-unpriced-points-2026-12-15.js   (exit 0 = all pass)
 'use strict';
 const fs = require('fs');
@@ -49,8 +49,8 @@ const run = (s) => vm.runInContext(s, pe);
 
 // The device of each point is the device of its kind that is already in the map.
 check(run('PRICE_POINT_MAP.raEnthalpy.defaultSku') === 'N1-10K-2-H200-D-BB-A' && run('PRICE_POINT_MAP.raEnthalpy.qtyRule') === 'perUnit', 'raEnthalpy: the catalog duct humidity and temperature sensor, one for each unit');
-check(run('PRICE_POINT_MAP.dhwTemp.defaultSku') === run('PRICE_POINT_MAP.hwst.defaultSku') && run('PRICE_POINT_MAP.dhwTemp.qtyRule') === 'perUnit', 'dhwTemp: the same immersion sensor with thermowell as the hot water supply sensor, one for each unit');
-check(run('POINT_KEY_INSTALL_CLASS.raEnthalpy') === 'ductTempRhSensor' && run('POINT_KEY_INSTALL_CLASS.dhwTemp') === 'immersionWellTempSensor', 'install hours: the existing duct sensor class and the existing immersion sensor class');
+check(run('typeof PRICE_POINT_MAP.dhwTemp') === 'undefined' && run('typeof POINT_KEY_INSTALL_CLASS.dhwTemp') === 'undefined', 'dhwTemp: no price (monitoring point, no saving)');
+check(run('POINT_KEY_INSTALL_CLASS.raEnthalpy') === 'ductTempRhSensor', 'install hours: the existing duct sensor class');
 
 // One rooftop unit missing the return air enthalpy sensor and one hot water pump unit missing the domestic hot water temperature.
 buildings = [
@@ -67,11 +67,9 @@ const qtyOf = (rows, pk) => rows.filter((r) => r._pointKey === pk).reduce((s, r)
 const priced = (rows, pk) => rows.filter((r) => r._pointKey === pk && r.lineTotal > 0);
 const comp = pe.buildComplianceRows('p');
 check(qtyOf(comp, 'raEnthalpy') === 2 && priced(comp, 'raEnthalpy').length >= 1, 'Compliance prices the 2 return air enthalpy sensors (got qty ' + qtyOf(comp, 'raEnthalpy') + ')');
-check(qtyOf(comp, 'dhwTemp') === 1 && priced(comp, 'dhwTemp').length === 1, 'Compliance prices the domestic hot water temperature sensor (got qty ' + qtyOf(comp, 'dhwTemp') + ')');
+check(qtyOf(comp, 'dhwTemp') === 0, 'Compliance has no domestic hot water temperature row (got qty ' + qtyOf(comp, 'dhwTemp') + ')');
 const enth = priced(comp, 'raEnthalpy')[0];
-const dhw = priced(comp, 'dhwTemp')[0];
 check(!!enth && enth.sku === 'N1-10K-2-H200-D-BB-A', 'the enthalpy row carries the duct humidity sensor SKU');
-check(!!dhw && dhw.sku === 'N1-10K-2-I-2-BB-M304-A', 'the domestic hot water row carries the immersion sensor SKU');
 const full = pe.buildOptionalPointRows('p');
 check(qtyOf(full, 'raEnthalpy') + qtyOf(comp, 'raEnthalpy') >= 2, 'the enthalpy sensors are in the option rows');
 

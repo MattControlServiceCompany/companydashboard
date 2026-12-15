@@ -103,8 +103,8 @@ const sb3 = {};
 vm.createContext(sb3);
 ['_rptA36PlainName', '_rptA36PlainRowLabel'].forEach((f) => vm.runInContext(fnSrc(RE, f), sb3));
 assert(sb3._rptA36PlainName('Minimum Outside Air') === 'Minimum Outdoor Air', 'Outside Air becomes Outdoor Air');
-const chk = sb3._rptA36PlainRowLabel({ isSensorInvestigation: true, category: 'Zone Air Temperature', item: 'Zone Air Temperature Sensor Investigation' });
-assert(/^Check a .* sensor that reads wrong$/.test(chk) && !/Investigation/.test(chk), 'investigation row is named in plain words: ' + chk);
+// the sensor investigation row is gone (Manager 2026-12-15): no Audit opportunity behind it
+assert(!/isSensorInvestigation/.test(RE), 'no sensor investigation wording in the report engine');
 const noCmt = (x) => x.replace(/^[ \t]*\/\/.*$/gm, '').replace(/[ \t]\/\/ .*$/gm, '');
 const proposalSrc = noCmt(fnSrc(RE, '_rptA36RecommendedStepPlan') + fnSrc(RE, '_rptA36HardwareCategoryAgg'));
 assert(!/Other Hardware|Flow Meters/.test(proposalSrc), 'no Other Hardware / Flow Meters labels');

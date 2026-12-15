@@ -1,6 +1,6 @@
 // tools/test-proposal-v455-2026-12-14.js - the Service Proposal fixes of the critique (Manager 2026-12-14). SYNTHETIC values only, no client names.
 // Rules checked (headless bundled Chromium, no network):
-//   2. Work by Opportunity Type and Work by Library have the columns Devices, Sequences and Updates for Recommended and Full Scope (Compliance: Devices and Sequences); every column
+//   2. Work by Opportunity Type and Work by Library have the columns Devices, Sequences and Program changes for Recommended and Full Scope (Compliance: Devices and Sequences); every column
 //      adds up to its Total row; the control points not in the BAS point list and the fault report are in no count column.
 //   3. The Order of Work step prices are the sums of the whole-dollar prices of the Itemized lines of each step; they add up to the option price.
 //   4. The Itemized savings of an option add up to the Option total; each row is the sum of the line savings (_rptSavLineValues, one saving for each measure).
@@ -87,9 +87,9 @@ const ok = (c, m) => {
         };
         res.typeHeads = typeT.heads;
         res.libHeads = libT.heads;
-        res.typeSums = sums(typeT, 2);
+        res.typeSums = sums(typeT, 1);
         res.libSums = sums(libT, 1);
-        res.typeNames = typeT.body.map((r) => r.cells[1]);
+        res.typeNames = typeT.body.map((r) => r.cells[0]);
         res.libNames = libT.body.map((r) => r.cells[0]);
         res.typeText = typeT.body.map((r) => r.cells.join('|')).join('\n');
         res.totalRec = typeT.body.filter((r) => r.kind === 'total')[0].cells.join('|');
@@ -104,11 +104,11 @@ const ok = (c, m) => {
     });
 
     ok(JSON.stringify(out.tokenKeys) === '["type","library"]' || JSON.stringify(out.tokenKeys) === '["kind","type","library"]', '7. the scope tokens come in the order Devices by Kind, Work by Opportunity Type, Work by Library: ' + out.tokenKeys.join(','));
-    ok(JSON.stringify(out.typeHeads) === JSON.stringify(['Devices', 'Sequences', 'Updates', 'Devices', 'Sequences', 'Devices', 'Sequences', 'Updates']), '2. Work by Opportunity Type: Recommended and Full Scope have Updates, Compliance has Devices and Sequences: ' + out.typeHeads.join(','));
-    ok(JSON.stringify(out.libHeads) === JSON.stringify(['Devices', 'Sequences', 'Updates', 'Devices', 'Sequences', 'Devices', 'Sequences', 'Updates']), '2. Work by Library has the same columns: ' + out.libHeads.join(','));
+    ok(JSON.stringify(out.typeHeads) === JSON.stringify(['Devices', 'Sequences', 'Devices', 'Sequences', 'Program changes', 'Devices', 'Sequences', 'Program changes']), '2. Work by Opportunity Type (Compliance first, lowest cost, Matt 2026-12-15): Compliance has Devices and Sequences, Recommended and Full Scope have Updates: ' + out.typeHeads.join(','));
+    ok(JSON.stringify(out.libHeads) === JSON.stringify(['Devices', 'Sequences', 'Devices', 'Sequences', 'Program changes', 'Devices', 'Sequences', 'Program changes']), '2. Work by Library has the same columns: ' + out.libHeads.join(','));
     ok(out.typeSums.every((s) => s.rows === s.total), '2. every column of Work by Opportunity Type adds up to its Total: ' + JSON.stringify(out.typeSums));
     ok(out.libSums.every((s) => s.rows === s.total), '2. every column of Work by Library adds up to its Total: ' + JSON.stringify(out.libSums));
-    ok(out.totalRec === '|Total|3|2|5|2|—|3|2|12', '2. Recommended 3 devices, 2 sequences, 5 updates; Compliance 2 devices; Full Scope 3, 2, 12: ' + out.totalRec);
+    ok(out.totalRec === 'Total|2|—|3|2|5|3|2|12', '2. Compliance 2 devices; Recommended 3 devices, 2 sequences, 5 updates; Full Scope 3, 2, 12: ' + out.totalRec);
     ok(out.typeNames.every((n) => !/BAS points|control points/i.test(n)) && out.typeNames.some((n) => /^Equipment fault reports \(1 report\)$/.test(n)), '2. no BAS points row; the fault report row says its unit in the Work cell: ' + out.typeNames.join(' / '));
     ok(!/\d+ (points?|reports?|updated|removed|enabled|checked|programs?)\b/.test(out.typeText.replace(/\(1 report\)/, '')), '2. no number cell holds a unit word: ' + out.typeText.replace(/\n/g, ' ; ').slice(0, 300));
 
@@ -175,8 +175,8 @@ const ok = (c, m) => {
       const summarize = (label) => {
         const t = tableOf(label);
         const heads = t.filter((r) => r.length === 1); // the "Other work" head row
-        const lines = t.filter((r) => r.length > 1 && r[1] !== 'Option total' && !/BAS point list/.test(r[1]));
-        const total = t.filter((r) => r[1] === 'Option total')[0];
+        const lines = t.filter((r) => r.length > 1 && r[0] !== 'Option total' && !/BAS point list/.test(r[0]));
+        const total = t.filter((r) => r[0] === 'Option total')[0];
         return { t, heads, lines, total };
       };
       const rec = summarize('Recommended');
@@ -189,24 +189,24 @@ const ok = (c, m) => {
       const sh = _rptSavShares(ls.map((l) => l.rows.reduce((s, r) => s + (aloneOf[r.id] || 0), 0)), 900);
       ls.forEach((l, i) => { expectShare[l.work] = (expectShare[l.work] || 0) + sh[i]; });
       res.rec = {
-        linePrice: rec.lines.reduce((s, r) => s + (money(r[4]) || 0), 0),
-        lineSav: rec.lines.reduce((s, r) => s + (money(r[5]) || 0), 0),
+        linePrice: rec.lines.reduce((s, r) => s + (money(r[3]) || 0), 0),
+        lineSav: rec.lines.reduce((s, r) => s + (money(r[4]) || 0), 0),
         total: rec.total,
-        bas: rec.t.filter((r) => /BAS point list/.test(r[1])),
+        bas: rec.t.filter((r) => /BAS point list/.test(r[0])),
         rounding: rec.t.filter((r) => r.some((c) => /^Rounding$/i.test(c))).length,
         subtotals: rec.t.filter((r) => r.some((c) => / subtotal$/.test(c))).length,
         heads: rec.heads.map((r) => r[0]),
         headCells: pages.filter((p) => /Recommended/.test(p.title))[0].heads,
         nos: rec.lines.map((r) => r[0]),
-        rowSav: rec.lines.map((r) => ({ work: r[1], sav: money(r[5]), expect: expectShare[r[1]] })),
-        sharesOk: rec.lines.length === lines0.lines.filter((l) => !l.basPoints).length && rec.lines.every((r) => money(r[5]) === expectShare[r[1]]),
-        alphaLibs: rec.lines.map((r) => r[2]),
+        rowSav: rec.lines.map((r) => ({ work: r[0], sav: money(r[4]), expect: expectShare[r[0]] })),
+        sharesOk: rec.lines.length === lines0.lines.filter((l) => !l.basPoints).length && rec.lines.every((r) => money(r[4]) === expectShare[r[0]]),
+        alphaLibs: rec.lines.map((r) => r[1]),
         lineTypeNos: lines0.lines.map((l) => l.typeNo),
         linePrices: lines0.lines.filter((l) => l.price > 0).map((l) => l.price),
         subtotalR: lines0.subtotalR,
       };
       const comp = summarize('Compliance');
-      res.comp = { total: comp.total, cols: comp.total ? 5 : 0, bas: comp.t.filter((r) => /BAS point list/.test(r[1])) };
+      res.comp = { total: comp.total, cols: comp.total ? 5 : 0, bas: comp.t.filter((r) => /BAS point list/.test(r[0])) };
       res.optionPrice = _rptA36TierCostData(d).tiers.map((t) => t.key + ':' + t.total).join(',');
 
       // 3. the Order of Work: two steps (check, plant) over the same lines; the step prices are the sums of the Itemized line prices.
@@ -214,7 +214,7 @@ const ok = (c, m) => {
       res.lines = lines.lines.map((l) => ({ library: l.library, work: l.work, price: l.price, ids: l.rows.map((r) => r.id).join(',') }));
       const stub = { plan: window._rptA36RecommendedStepPlan, units: window._rptA36PhaseUnits };
       try {
-        window._rptA36RecommendedStepPlan = () => ({ tl: {}, steps: [{ kind: 'check', groups: [] }, { kind: 'plant', groups: [] }], allRows: [], stepCount: 2 });
+        window._rptA36RecommendedStepPlan = () => ({ tl: {}, steps: [{ kind: 'meter', groups: [] }, { kind: 'plant', groups: [] }], allRows: [], stepCount: 2 });
         window._rptA36PhaseUnits = (rs) => rs.map((r) => ({ rows: [r], building: r.building }));
         const dd = mkD();
         const order = _rptA36OrderOfWorkSteps(dd);
@@ -224,8 +224,8 @@ const ok = (c, m) => {
         // k3 (zone 1.25), k2 (terminal 1.67) and k1 (plant 2.5), whatever the payback; prices and savings move with their step.
         const kindStub = window._rptA36OrderKind;
         try {
-          window._rptA36OrderKind = (key) => ({ k1: 'plant', k2: 'terminal', k3: 'zone', k4: 'override' })[key] || 'check';
-          window._rptA36RecommendedStepPlan = () => ({ tl: {}, steps: ['check', 'override', 'plant', 'terminal', 'zone'].map((k) => ({ kind: k, groups: [] })), allRows: [], stepCount: 5 });
+          window._rptA36OrderKind = (key) => ({ k1: 'plant', k2: 'terminal', k3: 'zone', k4: 'override' })[key] || 'meter';
+          window._rptA36RecommendedStepPlan = () => ({ tl: {}, steps: ['meter', 'override', 'plant', 'terminal', 'zone'].map((k) => ({ kind: k, groups: [] })), allRows: [], stepCount: 5 });
           const ranked = _rptA36OrderOfWorkSteps(mkD());
           res.ranked = ranked ? ranked.steps.map((st) => ({ kind: st.kind, price: st.price, savings: st.savings })) : null;
           res.rankedTotal = ranked ? ranked.total : null;
@@ -240,17 +240,17 @@ const ok = (c, m) => {
     });
 
     ok(out2.titles.every((t) => !/\(\d+ of \d+\)/.test(t)) && out2.titles.some((t) => t === 'Cost and Savings by Measure, Recommended'), '5. the Itemized titles name the option only, no counter: ' + out2.titles.join(' | '));
-    ok(out2.rec.total && out2.rec.total[1] === 'Option total' && out2.rec.total[4] === '$' + out2.rec.linePrice.toLocaleString() && out2.rec.total[5] === '$900', '5. the Option total row (in the Work column) holds the option price = the sum of the line prices, and the option savings: ' + JSON.stringify(out2.rec.total) + ' lines ' + out2.rec.linePrice);
-    ok(out2.rec.headCells.slice(0, 7).join('|') === 'No.|Work|Libraries|Quantity|Estimated cost ($)|Estimated savings ($/yr)|Estimated payback (years)', '2. the columns are No. | Work | Libraries | Quantity | Estimated cost ($) | Estimated savings ($/yr) | Estimated payback (years): ' + out2.rec.headCells.join('|'));
-    ok(out2.comp.total && out2.comp.total[1] === 'Option total' && /^\$[\d,]+$/.test(out2.comp.total[4]) && out2.comp.total.length === 5, '5. Compliance (no estimate in this fixture) has an Option total row with the option price: ' + JSON.stringify(out2.comp.total));
+    ok(out2.rec.total && out2.rec.total[0] === 'Option total' && out2.rec.total[3] === '$' + out2.rec.linePrice.toLocaleString() && out2.rec.total[4] === '$900', '5. the Option total row (in the Work column) holds the option price = the sum of the line prices, and the option savings: ' + JSON.stringify(out2.rec.total) + ' lines ' + out2.rec.linePrice);
+    ok(out2.rec.headCells.slice(0, 6).join('|') === 'Work|Libraries|Quantity|Estimated cost ($)|Estimated savings ($/yr)|Estimated payback (years)', '2. the columns are Work | Libraries | Quantity | Estimated cost ($) | Estimated savings ($/yr) | Estimated payback (years): ' + out2.rec.headCells.join('|'));
+    ok(out2.comp.total && out2.comp.total[0] === 'Option total' && /^\$[\d,]+$/.test(out2.comp.total[3]) && out2.comp.total.length === 4, '5. Compliance (no estimate in this fixture) has an Option total row with the option price: ' + JSON.stringify(out2.comp.total));
     ok(out2.rec.subtotals === 0 && out2.rec.rounding === 0, '5. no library subtotal rows and no Rounding row: subtotals ' + out2.rec.subtotals + ', rounding ' + out2.rec.rounding);
     ok(out2.rec.lineSav === 900, '4. the Savings of the rows add up to the option savings $900: ' + out2.rec.lineSav);
     ok(out2.rec.sharesOk, '4. each row savings = the sum of the line savings of _rptSavLineValues (the one saving of a measure, Manager 2026-12-15): ' + JSON.stringify(out2.rec.rowSav));
     ok(out2.rec.linePrices.every((p) => Number.isInteger(p)) && out2.rec.linePrices.reduce((s, v) => s + v, 0) === out2.rec.subtotalR, '1. the priced lines are whole dollars and add up to the option subtotal: ' + JSON.stringify(out2.rec.linePrices) + ' vs ' + out2.rec.subtotalR);
-    ok(out2.rec.lineTypeNos.filter((n) => n !== null).every((n) => n === 1) && out2.rec.nos.filter((n) => n !== '').join('|') === '1', '2. the rows are ordered by No. (one opportunity type here; the No. prints once): ' + JSON.stringify(out2.rec.nos));
-    ok(out2.rec.bas.length === 1 && out2.rec.bas[0][1] === 'BAS point list cleanup' && out2.rec.bas[0][3] === '5' && out2.rec.bas[0][4] === 'No charge' && out2.rec.heads.indexOf('Other work') >= 0, '5. the control points not in the BAS point list are ONE row under "Other work" with the total points (2 + 3) and "No charge": ' + JSON.stringify(out2.rec.bas) + ' ' + JSON.stringify(out2.rec.heads));
+    ok(out2.rec.lineTypeNos.filter((n) => n !== null).every((n) => n === 1), '2. the rows carry the number of their opportunity type (no No. column, Matt 2026-12-15): ' + JSON.stringify(out2.rec.nos));
+    ok(out2.rec.bas.length === 1 && out2.rec.bas[0][0] === 'BAS point list cleanup' && out2.rec.bas[0][2] === '5' && out2.rec.bas[0][3] === '$0' && out2.rec.heads.indexOf('Other work') >= 0, '5. the control points not in the BAS point list are ONE row under "Other work" with the total points (2 + 3) and "$0": ' + JSON.stringify(out2.rec.bas) + ' ' + JSON.stringify(out2.rec.heads));
     ok(out2.comp.bas.length === 1, '5. one BAS point line in Compliance as well: ' + JSON.stringify(out2.comp.bas));
-    ok(out2.ranked && out2.ranked.map((x) => x.kind).join(',') === 'check,override,zone,terminal,plant', '8. Order of Work: check and override first, then zone (1.25 yr), terminal (1.67), plant (2.5): ' + JSON.stringify(out2.ranked));
+    ok(out2.ranked && out2.ranked.map((x) => x.kind).join(',') === 'meter,override,zone,terminal,plant', '8. Order of Work: meter and override first, then zone (1.25 yr), terminal (1.67), plant (2.5): ' + JSON.stringify(out2.ranked));
     const rankedOf = (k) => (out2.ranked || []).filter((x) => x.kind === k)[0] || {};
     ok(rankedOf('plant').price === 1000 && rankedOf('terminal').price === 500 && rankedOf('zone').price === 250 && rankedOf('override').price === 750 && (out2.ranked || []).reduce((t, x) => t + (x.savings || 0), 0) === 900, '8. each step keeps its own price and saving; the savings add up to $900: ' + JSON.stringify(out2.ranked));
     const stepSum = out2.order ? out2.order.prices.reduce((s, v) => s + v, 0) : -1;
@@ -263,7 +263,7 @@ const ok = (c, m) => {
     const out3 = await page.evaluate(() => {
       const src = String(generateASHRAE36ProposalHTML);
       const at = (s) => src.indexOf(s);
-      return { vision: at('_rptA36VisionBlocks'), order: at("_rptA36BlockToken(_orderHtml"), kind: at("_scopeToken('type'), _scopeToken('kind'), _scopeToken('library')]"), measure: at('_savingsParts.measure'), pricing: at('rptPageASHRAE36ProposalPricing('), monthly: at('_savingsParts.monthly.forEach') };
+      return { vision: at('_rptA36VisionBlocks'), order: at("_rptA36BlockToken(_orderHtml"), kind: at("_scopeToken('type'), _scopeToken('typeNote'), data._a36ScopeOnly ? null : _scopeToken('kind'), _scopeToken('library')]"), measure: at('_savingsParts.measure'), pricing: at('rptPageASHRAE36ProposalPricing('), monthly: at('_savingsParts.monthly.forEach') };
     });
     ok(out3.vision > 0 && out3.vision < out3.order && out3.order < out3.kind && out3.kind < out3.measure && out3.measure < out3.pricing && out3.pricing < out3.monthly, '7. section order in generateASHRAE36ProposalHTML: Vision, Order of Work, Work by Type, Devices by Kind (shares the page after it), Work by Library, Savings by Measure and Library, Itemized, Monthly: ' + JSON.stringify(out3));
 

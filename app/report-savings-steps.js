@@ -15,7 +15,7 @@
 // Pagination: the table tokens and the page builder of the proposal (_rptA36WorkTableToken, _rptA36PagesFromTokens).
 
 var RPT_SAV_OPTION_NAMES = { recommended: 'Recommended', compliance: 'Compliance', 'full-scope': 'Full Scope' };
-var RPT_SAV_OPTION_ORDER = ['recommended', 'compliance', 'full-scope'];
+var RPT_SAV_OPTION_ORDER = ['compliance', 'recommended', 'full-scope']; // lowest cost first (Matt 2026-12-15)
 var RPT_SAV_MONTH_SHORT = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 
 function _rptSavSum(a) {
@@ -101,6 +101,17 @@ function _rptSavMeasureColumns(withT) {
       map[name] = (map[name] || 0) + m.total;
       if (labels.indexOf(name) < 0) labels.push(name);
     });
+    // The re-enabled economizer (Shawnee) is the Audit type 8, "Sequence disabled", not an Economizer (Matt 2026-12-15): the part of the Economizer measure that belongs to the items of the
+    // disabled sequences (their share of the saving of the economizer items, the owner's own item values) is moved to "Sequence disabled". No saving is computed: one measure total is split by its items.
+    var econItems = ((o.est && o.est.items) || []).filter(function (it) { return it.key === 'ahu_economizer' && it.usd && it.usd.likely > 0; });
+    var econAll = econItems.reduce(function (s, it) { return s + it.usd.likely; }, 0);
+    var econDisabled = econItems.filter(function (it) { return /^opp_disabledSequences/.test((it.rowIds || [])[0] || ''); }).reduce(function (s, it) { return s + it.usd.likely; }, 0);
+    if (econDisabled > 0 && econAll > 0 && map['Economizer']) {
+      var moved = map['Economizer'] * (econDisabled / econAll);
+      map['Economizer'] -= moved;
+      map['Sequence disabled'] = (map['Sequence disabled'] || 0) + moved;
+      if (labels.indexOf('Sequence disabled') < 0) labels.push('Sequence disabled');
+    }
     return map;
   });
   var best = function (name) {
@@ -173,7 +184,7 @@ function _rptSavLineValues(d, sd, key, lines) {
   est.items.forEach(function (it) {
     if (it.exempt || !it.hasData || !it.rowIds || !it.rowIds.length) return;
     var at = lineOfRow[it.rowIds[0]];
-    if (at !== undefined) add(_rptA36MeasureShortName(it.label || it.key || ''), at, it.usd.likely);
+    if (at !== undefined) add(/^opp_disabledSequences/.test(it.rowIds[0]) ? 'Sequence disabled' : _rptA36MeasureShortName(it.label || it.key || ''), at, it.usd.likely);
   });
   (est.co2 || []).forEach(function (c) {
     if (!c.hasData) return;
@@ -206,7 +217,159 @@ function _rptSavLineValues(d, sd, key, lines) {
       out[list[k].line] = (out[list[k].line] || 0) + v;
     });
   });
+  // The second total (Manager 2026-12-15): the lines of a library add up to the saving of the library in Savings by Library (_rptSavLibraryColumn, the one value of a library), and the lines of a
+  // measure still add up to the measure of Savings by Measure. The measure shares above are fitted to the library values (_rptSavFitMargins). The result is the same whole dollars in every table.
+  // With no library table (no monthly table, no baseline) or a fit that does not exist, the measure shares above stay.
+  var fitted = optionAt >= 0 ? _rptSavLineValuesByLibrary(d, sd, withT[optionAt], lines, names, contributions, valueOf) : null;
+  return fitted || out;
+}
+
+// The line values of _rptSavLineValues fitted to both totals: each measure to its value in Savings by Measure and each library to its value in Savings by Library (_rptSavLibraryColumn).
+// A line that costs energy (a negative saving of the owner, for example a setpoint change that raises the heating use) keeps its true value, rounded, and is taken out of both totals: it is never
+// split over rows. Returns one whole-dollar value for each line, or null when no fit exists (a line in a library that has no value in Savings by Library, a measure with no line).
+function _rptSavLineValuesByLibrary(d, sd, option, lines, names, contributions, valueOf) {
+  var libs = sd && sd.baseline && sd.baseline.libraries ? sd.baseline.libraries : null;
+  if (!libs || !libs.length || !option || !option.T || !option.T.buildings) return null;
+  var column = _rptSavLibraryColumn(d, option, libs);
+  var libOf = {};
+  libs.forEach(function (lib, j) { libOf[lib.building] = j; });
+  var colTargets = column.usd.map(function (v) { return v === null || v === undefined ? 0 : v; });
+  var rowTargets = [];
+  var cells = [];
+  var cellAt = {};
+  var pinned = [];
+  var failed = false;
+  names.forEach(function (name) {
+    if (valueOf[name] === undefined) return;
+    var r = rowTargets.length;
+    rowTargets.push(valueOf[name]);
+    var list = contributions[name];
+    var positive = _rptSavSum(list.map(function (x) { return x.weight > 0 ? x.weight : 0; }));
+    list.forEach(function (x) {
+      var j = libOf[lines[x.line].building];
+      if (j === undefined) { failed = true; return; }
+      if (x.weight < 0) {
+        var own = Math.round(x.weight);
+        pinned.push({ line: x.line, value: own });
+        rowTargets[r] -= own;
+        colTargets[j] -= own;
+        return;
+      }
+      var id = r + '|' + j;
+      if (!cellAt[id]) {
+        cellAt[id] = { r: r, c: j, w: 0, items: [] };
+        cells.push(cellAt[id]);
+      }
+      cellAt[id].w += positive > 0 ? (valueOf[name] * x.weight) / positive : valueOf[name] / list.length;
+      cellAt[id].items.push(x);
+    });
+  });
+  if (failed) return null;
+  var whole = _rptSavFitMargins(cells, rowTargets, colTargets);
+  if (!whole) return null;
+  var out = lines.map(function () { return null; });
+  cells.forEach(function (cell, k) {
+    var weights = cell.items.map(function (x) { return x.weight; });
+    if (_rptSavSum(weights) === 0) weights = weights.map(function () { return 1; });
+    _rptSavShares(weights, whole[k]).forEach(function (v, i) {
+      out[cell.items[i].line] = (out[cell.items[i].line] || 0) + v;
+    });
+  });
+  pinned.forEach(function (p) { out[p.line] = (out[p.line] || 0) + p.value; });
   return out;
+}
+
+// _rptSavFitMargins(cells, rowTargets, colTargets): whole numbers for the cells of a matrix whose row sums are the whole numbers rowTargets and whose column sums are colTargets. cells = [{ r, c, w }]
+// (row, column, a start value >= 0); only these cells may hold a value. The start values are scaled row by row and column by column until both sums match (the biproportional fit: the shape of
+// the start values is kept), then rounded to whole numbers with every row sum and column sum exact (a flow over the cells with a fraction). Display allocation only: no saving is computed.
+// Returns an array in the order of cells, or null when no fit exists (a negative target, a target with no cell, the targets do not add up to the same total, no convergence).
+function _rptSavFitMargins(cells, rowTargets, colTargets) {
+  var nR = rowTargets.length;
+  var nC = colTargets.length;
+  var EPS = 1e-7;
+  if (Math.abs(_rptSavSum(rowTargets) - _rptSavSum(colTargets)) > EPS) return null;
+  var rowHas = rowTargets.map(function () { return false; });
+  var colHas = colTargets.map(function () { return false; });
+  cells.forEach(function (c) { rowHas[c.r] = true; colHas[c.c] = true; });
+  for (var i = 0; i < nR; i++) if (rowTargets[i] < 0 || (!rowHas[i] && rowTargets[i] !== 0)) return null;
+  for (var j = 0; j < nC; j++) if (colTargets[j] < 0 || (!colHas[j] && colTargets[j] !== 0)) return null;
+  var x = cells.map(function (c) { return Math.max(c.w, 0) + 1e-6; }); // a cell of start value 0 can still take a share when a total needs it
+  var scale = function (byRow, targets) {
+    var sums = targets.map(function () { return 0; });
+    cells.forEach(function (c, k) { sums[byRow ? c.r : c.c] += x[k]; });
+    cells.forEach(function (c, k) {
+      var at = byRow ? c.r : c.c;
+      x[k] = targets[at] === 0 || sums[at] === 0 ? (targets[at] === 0 ? 0 : x[k]) : x[k] * (targets[at] / sums[at]);
+    });
+  };
+  var gap = Infinity;
+  for (var round = 0; round < 3000 && gap > EPS; round++) {
+    scale(true, rowTargets);
+    scale(false, colTargets);
+    var rowSums = rowTargets.map(function () { return 0; });
+    var colSums = colTargets.map(function () { return 0; });
+    cells.forEach(function (c, k) { rowSums[c.r] += x[k]; colSums[c.c] += x[k]; });
+    gap = 0;
+    rowSums.forEach(function (s, r) { gap = Math.max(gap, Math.abs(s - rowTargets[r])); });
+    colSums.forEach(function (s, c) { gap = Math.max(gap, Math.abs(s - colTargets[c])); });
+  }
+  if (gap > 1e-4) return null;
+  // whole numbers: the floor of each cell, then one more for the cells with the largest fractions where a row and a column both still need one (a flow keeps every sum exact)
+  var low = x.map(function (v) { return Math.floor(v + 1e-9); });
+  var needRow = rowTargets.slice();
+  var needCol = colTargets.slice();
+  cells.forEach(function (c, k) { needRow[c.r] -= low[k]; needCol[c.c] -= low[k]; });
+  var order = cells.map(function (c, k) { return k; }).filter(function (k) { return x[k] - low[k] > 1e-9; }).sort(function (a, b) { return (x[b] - low[b]) - (x[a] - low[a]) || a - b; });
+  var up = cells.map(function () { return 0; });
+  var rowLeft = needRow.slice();
+  var colLeft = needCol.slice();
+  order.forEach(function (k) {
+    if (rowLeft[cells[k].r] > 0 && colLeft[cells[k].c] > 0) { up[k] = 1; rowLeft[cells[k].r]--; colLeft[cells[k].c]--; }
+  });
+  // augmenting paths for the rows and columns that still need one: row -> column over a free cell, column -> row back over a cell already raised
+  var cellOf = {};
+  order.forEach(function (k) { cellOf[cells[k].r + '|' + cells[k].c] = k; });
+  var augment = function (startRow) {
+    var prev = {};
+    var queue = [{ side: 'r', at: startRow }];
+    prev['r' + startRow] = null;
+    for (var head = 0; head < queue.length; head++) {
+      var node = queue[head];
+      if (node.side === 'r') {
+        order.forEach(function (k) {
+          var c = cells[k];
+          if (c.r !== node.at || up[k] || prev['c' + c.c] !== undefined) return;
+          prev['c' + c.c] = { from: node, k: k };
+          queue.push({ side: 'c', at: c.c });
+        });
+      } else {
+        if (colLeft[node.at] > 0) {
+          var cur = node;
+          while (prev[cur.side + cur.at]) {
+            var step = prev[cur.side + cur.at];
+            up[step.k] = cur.side === 'c' ? 1 : 0;
+            cur = step.from;
+          }
+          colLeft[node.at]--;
+          return true;
+        }
+        order.forEach(function (k) {
+          var c = cells[k];
+          if (c.c !== node.at || !up[k] || prev['r' + c.r] !== undefined) return;
+          prev['r' + c.r] = { from: node, k: k };
+          queue.push({ side: 'r', at: c.r });
+        });
+      }
+    }
+    return false;
+  };
+  for (var r = 0; r < nR; r++) {
+    while (rowLeft[r] > 0) {
+      if (!augment(r)) return null;
+      rowLeft[r]--;
+    }
+  }
+  return low.map(function (v, k) { return v + up[k]; });
 }
 
 // The lines of an option that hold an estimate (Manager 2026-12-15): one true or false for each line, the same reading of the estimate as _rptSavLineValues (an item with energy data, or the
@@ -309,7 +472,8 @@ function _rptSavMonthlyToken(o, baseline) {
   pctCells.push(_rptSavPct(_rptSavShare(_rptSavSum(savedUsd), _rptSavSum(baseCost))));
   rows.push(_rptA36Row(pctCells, { right: rightCols }));
   var heads = ['Month'].concat(RPT_SAV_MONTH_SHORT).concat(['Year']);
-  var token = _rptA36WorkTableToken(_rptSavHead('Monthly Savings: ' + o.name), [12.6].concat(months.map(function () { return 6.5; })).concat([9.4]), heads, rows);
+  var token = _rptA36WorkTableToken(_rptSavHead('Monthly Savings: ' + o.name), [9.6].concat(months.map(function () { return 6.83; })).concat([8.44]), heads, rows);
+  // the widths fit the longest number of a month ("$69,278", 7 characters) and of the year ("3,963,340") inside the cell padding: no number touches a cell border (Manager 2026-12-15)
   token.heavyCols = [13]; // the year is set apart from the months
   token.dense = true; // 14 columns: the 9 pt floor of the dense tables (RPT_MULTIPAGE_TABLE_MIN_PX)
   token.compact = true;
@@ -320,7 +484,7 @@ function _rptSavMonthlyToken(o, baseline) {
 // ── Savings by Library ──
 // The saving of each library of one option, in the order of libs (the libraries of the baseline): { raw (the owner's value of the library, null for no work), usd (whole dollars that add up to the
 // rounded option total, _rptSavColumn) }. A library with priced work in the option but no estimated saving shows $0; a library with no work in the option shows null (a dash).
-// The ONE value of the saving of a library: the Savings by Library table and the library subtotals of the Itemized tables both read it.
+// The ONE value of the saving of a library: the Savings by Library table reads it, and _rptSavLineValues fits the lines to it, so the library subtotals of the Itemized List are the same values (Manager 2026-12-15).
 function _rptSavLibraryColumn(d, o, libs) {
   var worked = {};
   _rptA36TierRowsOn(d, o.key).forEach(function (r) { worked[r.building] = true; });

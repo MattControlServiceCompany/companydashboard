@@ -141,7 +141,7 @@ const io = drv.filter((r) => r.ioOnly);
 check(priced.length === 1 && priced[0].qty === 2, 'C5. 2 units with no fan speed reading: one priced drive line, qty 2 (got ' + priced.map((r) => r.qty) + ')');
 const want = 3000 + 5 * rate;
 check(priced[0] && Math.abs(priced[0].unitPrice - want) < 0.01 && Math.abs(priced[0].lineTotal - 2 * want) < 0.01, 'C5. drive unit price = $3,000 covering price + 5.0 h install labor = ' + want + ' (got ' + (priced[0] && priced[0].unitPrice) + ')');
-check(io.reduce((n, r) => n + r.qty, 0) === 2 && io.every((r) => r.lineTotal === 0), 'C5. the unit that reads its fan speed and the multiple-zone VAV unit stay $0 I/O only (got ' + io.map((r) => r.qty) + ')');
+check(io.reduce((n, r) => n + r.qty, 0) === 2 && io.every((r) => r.ioOnly), 'C5. the unit that reads its fan speed and the multiple-zone VAV unit hold no drive part, only controller points (a point is a priced hour of labor, never $0, Manager 2026-12-15) (got ' + io.map((r) => r.qty) + ')');
 check(rows.filter((r) => r._pointKey === 'sfSpeed').every((r) => r.lineTotal === 0), 'C5. sfSpeed stays $0 (one drive = one priced line)');
 check(vm.runInContext('PRICE_POINT_MAP.sfSpeedCmd.coverPrice', pe) === 3000 && vm.runInContext('POINT_KEY_INSTALL_CLASS.sfSpeedCmd', pe) === 'vfdIntegration', 'C5. covering price 3000 and install class vfdIntegration (5.0 h)');
 check(/sfSpeedCmd: 'Supply Fan Variable Speed Drives'/.test(RE), 'C5. proposal line name is "Supply Fan Variable Speed Drives"');

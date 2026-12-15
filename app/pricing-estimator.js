@@ -66,6 +66,12 @@ const DISABLED_SEQUENCE_HOURS_EACH = 0.5;
 // Manager decision 2026-12-14 (all 14 kinds of opportunity in the proposal), editable: change the setpoints of one zone program to the standard values (a value change with no new
 // logic: a quarter of the one hour of a terminal unit program upgrade); set the occupied schedule of one unit (the same half hour as enabling one disabled sequence).
 const ZONE_SETPOINT_HOURS_EACH = 0.25;
+// Manager 2026-12-15 (Matt: "You are saying that we are going to do the work for free?"): no proposal line is free. A controller point of an existing device that needs a physical connection
+// (a speed, status or valve status point; the pump speed point where the plant already has its drive) is one hour of labor to wire, program and check the point, the size of one sensor investigation
+// (1 hour for each item, the offline unit check below). A software-only point (a setpoint to add or map, and the control points of the BAS point list cleanup) is the size of one zone setpoint
+// change (ZONE_SETPOINT_HOURS_EACH). The hours are install hours of the ioOnly row (phase 1), so the workbook prices them like every install hour and the one-price rule applies.
+const POINT_ADD_HOURS = 1.0;
+const POINT_MAP_HOURS = ZONE_SETPOINT_HOURS_EACH;
 const SCHEDULE_HOURS_EACH = 0.5;
 const PHOTOCELL_MATERIAL_PRICE = 150; // exterior lighting photocell, per library
 const PHOTOCELL_HOURS = 3; // install and wire it, per library
@@ -144,7 +150,6 @@ const POINT_KEY_INSTALL_CLASS = {
   chwdp: 'diffPressureSwitch',
   oaWetBulb: 'ductTempRhSensor',
   raEnthalpy: 'ductTempRhSensor', // the return duct temperature and humidity sensor: the same device class as the outdoor air one
-  dhwTemp: 'immersionWellTempSensor', // the domestic hot water pipe sensor: the same device class as the hot water supply sensor
   zoneTemp: 'spaceZoneSensor',
   co2_zone: 'spaceZoneSensor',
   // co2_zone_standalone (2026-07-28): standalone CO2-only zone sensor — same wall-mount install
@@ -1997,15 +2002,6 @@ const PRICE_POINT_MAP = {
     whyNeeded: 'Measures the return air temperature and humidity so the economizer can compare return and outdoor air enthalpy.',
     g36Section: '§5.1.17',
   },
-  // dhwTemp: the domestic hot water temperature sensor is an immersion pipe sensor: the same device as hwst (immersion sensor with the 304SS thermowell), one for each unit that misses it.
-  dhwTemp: {
-    defaultSku: 'N1-10K-2-I-2-BB-M304-A',
-    qtyRule: 'perUnit',
-    flags: ['engReview'],
-    note: 'Immersion w/ 304SS thermowell',
-    whyNeeded: 'Measures the domestic hot water temperature so the control system can confirm the hot water is at the setpoint.',
-    g36Section: '',
-  },
   /* ── Zone sensors ── */
   zoneTemp: {
     defaultSku: 'ZS2-ALC',
@@ -2700,20 +2696,25 @@ function _pricingNoteDenseRoom(holder, eq) {
 // which adds installLaborTotal back in at that point). ioOnly rows are existing controller I/O points,
 // not new hardware, so they get 0 install hours/labor.
 function _pricingWithInstallLabor(pointKey, ioOnly, unitPrice, lineTotal, count, installHoursMap, installLaborRate) {
-  var hrs = ioOnly ? 0 : installHoursMap[pointKey] != null ? installHoursMap[pointKey] : INSTALL_HOURS_FALLBACK_DEFAULT;
-  var laborTotal = ioOnly ? 0 : parseFloat((hrs * count * installLaborRate).toFixed(2));
+  // The supply fan speed point comes with the new supply fan drive (one drive = one priced line, the comment of sfSpeedCmd): no hours of its own (Manager 2026-12-15).
+  var hrs = ioOnly
+    ? pointKey === 'sfSpeed'
+      ? 0
+      : /(SP|Setpoint)$/.test(pointKey)
+        ? POINT_MAP_HOURS
+        : POINT_ADD_HOURS
+    : installHoursMap[pointKey] != null
+      ? installHoursMap[pointKey]
+      : INSTALL_HOURS_FALLBACK_DEFAULT;
+  var laborTotal = parseFloat((hrs * count * installLaborRate).toFixed(2));
   var out = {
     installHours: hrs,
     installLaborTotal: laborTotal,
     partsUnitPrice: unitPrice, // raw parts-only unit price, pre-install (kept for the
     partsLineTotal: lineTotal, // optimizer substitution path and for transparency/debug)
-    unitPrice: unitPrice,
-    lineTotal: lineTotal,
+    unitPrice: unitPrice != null ? parseFloat((unitPrice + hrs * installLaborRate).toFixed(2)) : null,
+    lineTotal: lineTotal != null ? parseFloat((lineTotal + laborTotal).toFixed(2)) : null,
   };
-  if (!ioOnly) {
-    out.unitPrice = unitPrice != null ? parseFloat((unitPrice + hrs * installLaborRate).toFixed(2)) : null;
-    out.lineTotal = lineTotal != null ? parseFloat((lineTotal + laborTotal).toFixed(2)) : null;
-  }
   return out;
 }
 
@@ -3115,6 +3116,7 @@ function buildCatalogRows(projId, buildingNames) {
         engReview: engReview,
         noSku: noSku,
         ioOnly: ioOnly,
+        coveredByDevice: ioOnly && gap.pointKey === 'sfSpeed', // the speed point comes with the new drive: no line of its own (the Itemized List skips it)
         unitPrice: unitPrice, // parts + install (Deliverable E)
         partsUnitPrice: _partsUnitPrice, // raw parts-only, pre-install
         partsLineTotal: _partsLineTotal, // raw parts-only, pre-install
@@ -3315,44 +3317,11 @@ function buildCatalogRows(projId, buildingNames) {
     });
   });
 
-  return rows.concat(buildSensorInvestigationRows(projId));
+  return rows;
 }
 
-/* ── buildSensorInvestigationRows(projId) ─────────────────────────────────────────────────────
-   2026-07-28 (fix/pricing-phases-and-sensor-hours): prices the labor to investigate each
-   suspect/failed sensor reading emGetSensorDeficiencies/emComputeSensorDeficiencyInventory
-   (app/equipment-matrix.js, fix/point-evidence-all-rows, commit ebf80dd) already flags — dead/
-   implausible CO2, humidity, zone-temp, or discharge-airflow readings that are visible on the
-   point list but excluded from averages/comparisons as unreliable. Uses THAT shared detector
-   verbatim (does not re-implement plausibility logic here) — 1 hour of investigation labor per
-   suspect point, at the project's shared configured Hourly Rate (cfg.hourlyRate ||
-   COST_LABOR_RATE_DEFAULT, the SAME rate every other labor line in this file uses per
-   fix/unify-labor-rate, commit 07cbbd0 — never a hardcoded number).
+/* No sensor investigation or offline unit check rows (Manager 2026-12-15): they are not an opportunity of the sent Audit Report, and the proposal matches the Audit. */
 
-   SCOPE (hard constraint — HARD SCOPE per task): reads emLoadMatrix(projId) directly, the SAME
-   raw source collectASHRAE36Data itself reads from, rather than reusing collectASHRAE36Data's own
-   `equipResults` projection — that projection deliberately does NOT carry deficiency data (it's a
-   narrowed, audit-safe view; see collectASHRAE36Data's equipResults.push). This function is called
-   ONLY from buildCatalogRows (Catalog tier — flows automatically into Full Scope, which clones
-   every catalog row, and is automatically EXCLUDED from Compliance, whose filter keeps phase-1
-   rows plus only 'safety'-type phase-2 sequences — sensor investigation is neither; matches
-   emGetSensorDeficiencies' own note that a sensor's existence for ASHRAE 36 compliance purposes is
-   determined purely by point-NAME matching, never by this detector) and from buildRecommendedRows
-   (re-added after its unit-membership filter, which would otherwise drop these standalone,
-   non-sequence rows — see that call site's comment). NEVER called from collectASHRAE36Data,
-   generateASHRAE36AuditHTML, or any rptPageASHRAE36* audit page — sensor failures are a
-   service-scope/pricing matter, not an ASHRAE 36 compliance finding, and must not reach the audit
-   report. (Verified: grep confirms zero references to this function or emGetSensorDeficiencies/
-   emComputeSensorDeficiencyInventory anywhere in the audit-report render path.)
-
-   Returns phase-2 (labor-only) rows, one per suspect point, shaped to match every other row this
-   file produces (id/building/item/type/equipment/qty/unitPrice/lineTotal/phase/hrsPerUnit/note)
-   so they merge into the SAME tables/totals as hardware and programming rows, not a parallel line.
-   No seqKey (this is not a G36 sequence) — _pricingBuildRoiUnits correctly leaves these rows
-   unclaimed by any unit; _pricingComputeRecommendedTimeline's existing defensive safety net then
-   folds each one in as its own single-row unit (scored via the same _pricingEquipRowScore every
-   other unclaimed row uses) so it still gets scheduled into a phase like any other line item.
-   ─────────────────────────────────────────────────────────────────────────── */
 /* ── buildTerminalStandardRows(projId, buildingNames) ──
    The Audit Report recommends upgrading the terminal unit programs to the Control Service Company standard terminal unit sequence where the
    programs it read are below it. ONE priced line per library: its terminal units (report-engine.js _a36TerminalStandardPlan, the one count)
@@ -3484,7 +3453,7 @@ function buildOpportunityLaborRows(projId, buildingNames) {
       var nZones = Math.max(f.units || 0, 1);
       labor(f, nZones, ZONE_SETPOINT_HOURS_EACH * nZones, plural(nZones, 'zone'), 'Set the zone setpoints to the Control Service Company standard setpoints.');
     } else if (f.key === 'schedules') {
-      var nSched = Math.max(f.units || 0, 1);
+      var nSched = Math.max((f.affected || []).length, f.units || 0, 1); // the units that the Audit lists (Lenexa: FCU-1 and EF-1 = 2), Manager 2026-12-15
       labor(f, nSched, SCHEDULE_HOURS_EACH * nSched, plural(nSched, 'scheduled unit'), 'Set the occupied schedule of each unit to the Control Service Company standard schedule.');
     }
   });
@@ -3582,91 +3551,6 @@ function _pricingIdArg(id) {
   return _escHtml(String(id == null ? '' : id).replace(/\\/g, '\\\\').replace(/'/g, "\\'"));
 }
 
-function buildSensorInvestigationRows(projId) {
-  if (typeof emLoadMatrix !== 'function' || typeof emComputeSensorDeficiencyInventory !== 'function') return [];
-  var matData = emLoadMatrix(projId);
-  if (!matData || !matData.rows || !matData.rows.length) return [];
-  // Round 7 R2 (2026-11-14): an offline unit (emIsUnitOffline, the one rule) reads "?" on every point, so its sensors are not each
-  // suspect: one physical deficiency is one priced line, "Check an offline unit (power and network)", at the same investigation
-  // hour. A unit that is online with a bad reading keeps its investigation row.
-  var offlineRows = matData.rows.filter(function (r) {
-    return typeof emIsUnitOffline === 'function' && emIsUnitOffline(r);
-  });
-  var offlineIds = {};
-  offlineRows.forEach(function (r) {
-    offlineIds[r.id] = true;
-  });
-  var inventory = emComputeSensorDeficiencyInventory(matData.rows);
-  var invRows = ((inventory && inventory.rows) || []).filter(function (d) {
-    return !offlineIds[d.id];
-  });
-  if (!invRows.length && !offlineRows.length) return [];
-
-  var cfg = _pricingGetConfig();
-  var hourlyRate = cfg.hourlyRate || COST_LABOR_RATE_DEFAULT;
-
-  var offlineLines = offlineRows.map(function (r, idx) {
-    return {
-      id: 'sinv_offline_' + (r.id || 'row') + '_' + idx,
-      building: r.building || '',
-      item: 'Offline Unit Check',
-      type: 'Investigation',
-      equipment: (r.equipName || 'Equipment') + ' (offline)',
-      qty: 1,
-      sku: null,
-      engReview: false,
-      noSku: false,
-      ioOnly: false,
-      unitPrice: hourlyRate,
-      listPrice: null,
-      netPrice: null,
-      contractPrice: null,
-      lineTotal: parseFloat((1 * hourlyRate).toFixed(2)),
-      note: 'The unit did not report any readings during the review (offline).',
-      phase: 2,
-      hrsPerUnit: 1,
-      isSensorInvestigation: true,
-      unitNames: [r.equipName || 'Equipment'],
-      isOfflineCheck: true,
-      sensorDeficiencyStatus: 'offline',
-    };
-  });
-
-  return offlineLines.concat(invRows.map(function (d, idx) {
-    var statusLabel = d.status === 'failed' ? 'failed reading' : 'suspect reading';
-    return {
-      id: 'sinv_' + (d.id || 'row') + '_' + d.col + '_' + idx,
-      building: d.building || '',
-      // No-em-dash pass (backlog 0b49f88c, 2026-08-02): was 'Sensor Investigation — ' + label,
-      // an em-dash pattern that read as machine-generated in the rendered Service Proposal.
-      // Category-first phrasing ("Carbon Dioxide Sensor Investigation") reads as a natural noun
-      // phrase and is no longer than the original in the Itemized Measures table cell. This
-      // string is BOTH the display label AND the grouping key report-engine.js's
-      // _buildItemizedPages()/_rptA36TierDetailAggByPhase() group by (r.item) -- category-first
-      // preserves the exact same set of distinct strings (one per d.categoryLabel value) as
-      // before, so row grouping/counts are unchanged, only the wording is.
-      item: (d.categoryLabel || d.col) + ' Sensor Investigation',
-      type: 'Investigation',
-      unitNames: [d.equipName || 'Equipment'],
-      equipment: (d.equipName || 'Equipment') + ' (' + statusLabel + ')',
-      qty: 1,
-      sku: null,
-      engReview: false,
-      noSku: false,
-      ioOnly: false,
-      unitPrice: hourlyRate,
-      listPrice: null,
-      netPrice: null,
-      contractPrice: null,
-      lineTotal: parseFloat((1 * hourlyRate).toFixed(2)),
-      note: d.reason || '', // emGetSensorDeficiencies' own reason field — "safe to surface to a client"
-      phase: 2,
-      hrsPerUnit: 1,
-      isSensorInvestigation: true,
-      sensorDeficiencyStatus: d.status,
-    };
-  }));
-}
 
 /* ── buildComplianceRows(projId) ────────────────────────────────────────────
    Compliance tier (c82cc354 REV 2, Step 1) = the missing Guideline 36 devices (every phase-1
@@ -3869,7 +3753,6 @@ function _pricingPointLabel(pointKey) {
     cwrt: 'Condenser Water Return Temp',
     oaWetBulb: 'Outdoor Air Wet Bulb',
     raEnthalpy: 'Return Air Enthalpy',
-    dhwTemp: 'Domestic Hot Water Temp',
     zoneTemp: 'Zone Temp',
     oaDampCmd: 'Outdoor Air Damper Actuator',
     raDampCmd: 'Return Air Damper Actuator',
@@ -4294,6 +4177,112 @@ function _pricingWorkbookTotals(set, agg, base) {
   return base;
 }
 
+/* One price for a row in every option (Matt 2026-12-15: "Why would the price of items change depending on what option it's in? ... Just put the higher number in
+   for all of them. This is literally an estimate"). The workbook prices each option as one block and shares it over its rows, so the same row had a different share in each
+   option. Here each row takes the HIGHEST of its shares over the options that hold it, and each option's phase 1, phase 2 and grand total become the sum of its rows.
+   Workbook mode only; hourly totals are unchanged. Mutates tierTotals. The item pass (_pricingOnePricePerItem) then makes one unit price for each item. */
+function _pricingOnePricePerRow(tierTotals, perTier) {
+  var keys = Object.keys(tierTotals).filter(function (k) {
+    return tierTotals[k] && tierTotals[k].method === 'workbook' && tierTotals[k].rowShares && perTier[k];
+  });
+  if (keys.length < 2) return;
+  var highest = {};
+  keys.forEach(function (k) {
+    Object.keys(tierTotals[k].rowShares).forEach(function (rowKey) {
+      var share = tierTotals[k].rowShares[rowKey];
+      if (share != null && (highest[rowKey] == null || share > highest[rowKey])) highest[rowKey] = share;
+    });
+  });
+  keys.forEach(function (k) {
+    var totals = tierTotals[k];
+    totals.onePriceBase = totals.grand;
+    perTier[k].forEach(function (r) {
+      var rowKey = r._baseId || r.id;
+      if (totals.rowShares[rowKey] != null) totals.rowShares[rowKey] = highest[rowKey];
+    });
+    _pricingSumRowShares(totals, perTier[k]);
+  });
+}
+
+/* Phase 1, phase 2 and grand total of a workbook total = the sum of the whole-cent shares of its rows (each row key once). */
+function _pricingSumRowShares(totals, rows) {
+  var phase1C = 0;
+  var phase2C = 0;
+  var counted = {};
+  rows.forEach(function (r) {
+    var rowKey = r._baseId || r.id;
+    if (counted[rowKey] || totals.rowShares[rowKey] == null) return;
+    counted[rowKey] = true;
+    if (r.phase === 1) phase1C += Math.round(totals.rowShares[rowKey] * 100);
+    else if (r.phase === 2) phase2C += Math.round(totals.rowShares[rowKey] * 100);
+  });
+  totals.phase1 = phase1C / 100;
+  totals.phase2 = phase2C / 100;
+  totals.grand = (phase1C + phase2C) / 100;
+}
+
+/* The item of a row: the label the Itemized List prints (_rptA36ItemName) and the sequence that makes it, so a label shared by different work (the demand control ventilation
+   of an air handler and of a zone terminal) stays two items. */
+function _pricingItemKey(r) {
+  var label = typeof _rptA36ItemName === 'function' ? _rptA36ItemName(r) : r.item;
+  // every manual override removal is one kind of work (same hours for each unit): one item key, so one unit price (Manager 2026-12-15)
+  if (typeof A36_SCOPE_OVERRIDE_PLAIN !== 'undefined' && r.oppKey && A36_SCOPE_OVERRIDE_PLAIN[r.oppKey] && r.phase === 2 && !r.seqKey) return 'Remove override|override';
+  return label + '|' + (r.seqKey || r.oppKey || '');
+}
+
+/* One unit price for each item in every option and in the optional room CO2 section (Matt 2026-12-15, "Just put the higher number in for all of them"). The unit price of an item is
+   the highest share / quantity over all its rows in all options and the optional section, raised to the next whole dollar. Every row share = unit price x quantity (whole dollars), so the
+   library prices, the option totals and the optional total add up with no rounding gap. A row with no quantity keeps its share. The totals, the chain step and the optional savings estimate are
+   rebuilt from the new shares. Workbook mode only. Mutates tierTotals and optionalByTier. */
+function _pricingOnePricePerItem(projId, estimate, optionalByTier, tierTotals, perTier) {
+  var groups = [];
+  Object.keys(tierTotals).forEach(function (k) {
+    var t = tierTotals[k];
+    if (t && t.method === 'workbook' && t.rowShares && perTier[k]) groups.push({ totals: t, rows: perTier[k], tier: k, optional: false });
+  });
+  Object.keys(optionalByTier || {}).forEach(function (k) {
+    var sec = optionalByTier[k];
+    var t = sec && sec.totals;
+    if (t && t.method === 'workbook' && t.rowShares && sec.rows && sec.rows.length) groups.push({ totals: t, rows: sec.rows, tier: k, optional: true, section: sec });
+  });
+  if (!groups.length) return;
+  var unitOf = {};
+  groups.forEach(function (g) {
+    g.rows.forEach(function (r) {
+      var share = g.totals.rowShares[r._baseId || r.id];
+      if (share == null || !(r.qty > 0)) return;
+      var key = _pricingItemKey(r);
+      var unit = share / r.qty;
+      if (unitOf[key] == null || unit > unitOf[key]) unitOf[key] = unit;
+    });
+  });
+  groups.forEach(function (g) {
+    var done = {};
+    g.rows.forEach(function (r) {
+      var rowKey = r._baseId || r.id;
+      if (done[rowKey] || g.totals.rowShares[rowKey] == null || !(r.qty > 0)) return;
+      done[rowKey] = true;
+      g.totals.rowShares[rowKey] = Math.ceil(unitOf[_pricingItemKey(r)] - 1e-6) * r.qty;
+    });
+    if (g.optional && g.totals.onePriceBase == null) g.totals.onePriceBase = g.totals.grand;
+    _pricingSumRowShares(g.totals, g.rows);
+    if (g.optional) g.section.estimate = _pricingZoneCo2SavingsEstimate(projId, g.section.rows, estimate, g.totals);
+    else {
+      var totals = g.totals;
+      var base = totals.onePriceBase != null ? totals.onePriceBase : totals.grand;
+      totals.onePriceAdded = Math.round((totals.grand - base) * 100) / 100;
+      if (totals.workbook && totals.workbook.chain && totals.workbook.chain.length && totals.onePriceAdded) {
+        var chain = totals.workbook.chain.filter(function (c) { return c.key !== 'onePrice'; });
+        var last = chain[chain.length - 1];
+        totals.workbook.chain = chain.slice(0, -1).concat([
+          { key: 'onePrice', label: 'Same price for an item in every option (the highest, to the next whole dollar)', amount: totals.onePriceAdded },
+          { key: last.key, label: last.label, amount: totals.grand, sub: last.sub },
+        ]);
+      }
+    }
+  });
+}
+
 /* ── Compute footer totals ── */
 function _pricingComputeTotals(rows, estimate, projId) {
   var wbSet = _pricingWorkbookSettings(projId);
@@ -4318,7 +4307,7 @@ function _pricingComputeTotals(rows, estimate, projId) {
     if (!isOn) return;
     included++;
 
-    if (row.ioOnly) return; // $0, legitimately priced at $0 — not pending
+    if (row.ioOnly && !(row.lineTotal > 0)) return; // a controller point with no hours (comes with a new drive): $0, not pending. A point with hours is priced like an install (Manager 2026-12-15)
 
     var price = row.lineTotal;
 
@@ -6370,7 +6359,7 @@ function _pricingRecommendedRowsAll(projId) {
   // trying to rescue the discarded clone. _pricingComputeRecommendedTimeline's existing "unclaimed
   // row" safety net (see that function's header comment) picks these up as their own single-row
   // units for phase scheduling, same as any other unbundled row.
-  recRows = recRows.concat(buildSensorInvestigationRows(projId)).concat(_pricingProgramRows(projId));
+  recRows = recRows.concat(_pricingProgramRows(projId));
 
   // Membership by estimated payback (Matt 2026-11-19): a savings item stays only when its likely simple payback is
   // PRICING_OPTION_SAVINGS_ESTIMATE.keepLimitYears or less; items with no energy claim always stay. The removed items stay in Full Scope.
@@ -6767,43 +6756,10 @@ function _pricingFullScopeRowsAll(projId) {
     fsRows.push(row); // the terminal unit upgrade and the priced override, lighting and power meter opportunities (Recommended and Full Scope, Matt 2026-11-18)
   });
 
-  // c82cc354 REV 2 (Step 4): optional (beyond-compliance) point rows
-  var optRows = buildOptionalPointRows(projId);
-  optRows.forEach(function (row) {
-    var fs = Object.assign({}, row);
-    fs._baseId = row.id; // own opt_ id — no Compliance/Recommended counterpart
-    fs.id = fs.id.replace(/^opt_/, 'fso_');
-    fsRows.push(fs);
-  });
+  // No beyond-compliance point rows (zone and duct temperature sensors, isolation valves, cool and heat setpoint points, fan status; Manager 2026-12-15): none is an opportunity of the sent Audit Report,
+  // and the proposal matches the Audit (_pricingRowOpportunity returns no opportunity for these rows).
 
-  // Add FDD add-on row (moved from buildRecommendedRows — Full Scope is the correct home)
-  {
-    var fddUnitPrice = null;
-    var fddLineTotal = null;
-    if (catalog && catalog[FDD_SKU]) {
-      var fddEntry = catalog[FDD_SKU];
-      fddUnitPrice = _pricingUnitPriceFor(fddEntry, cfg);
-      if (fddUnitPrice !== null) fddLineTotal = fddUnitPrice; // qty=1
-    }
-
-    fsRows.push({
-      id: 'fsc_fdd_project_' + rowIdx++,
-      building: 'WebCTRL System',
-      item: 'FDD Reporting',
-      type: 'Add-On',
-      equipment: '1 WebCTRL system',
-      qty: 1,
-      sku: FDD_SKU,
-      engReview: false,
-      noSku: !catalog || !catalog[FDD_SKU],
-      ioOnly: false,
-      unitPrice: fddUnitPrice,
-      lineTotal: fddLineTotal,
-      note: '1 per WebCTRL system — verify system count',
-      phase: 1,
-      isFddAddon: true,
-    });
-  }
+  // No equipment fault report (FDD) add-on row (Manager 2026-12-15, Matt: "what is this???"): it is not an opportunity of the sent Audit Report, and the proposal matches the Audit.
 
   return fsRows;
 }
@@ -12617,6 +12573,8 @@ function _pricingComputeSummaryDataBody(projId, estimate) {
   tierDefs.forEach(function (t) {
     tierTotals[t.key] = _pricingComputeTotals(perTier[t.key], estimate, projId);
   });
+  _pricingOnePricePerRow(tierTotals, perTier);
+  _pricingOnePricePerItem(projId, estimate, optionalByTier, tierTotals, perTier);
 
   // The estimated savings and payback of each option (the one owner, _pricingOptionSavingsEstimate) and the items Recommended does not hold.
   var optionEstimate = {};
