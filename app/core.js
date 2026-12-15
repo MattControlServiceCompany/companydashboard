@@ -1938,6 +1938,10 @@ function renderDetail(p) {
                   </div>
                 </div>
               </div>
+              <div class="card" style="flex:1 1 100%;min-width:280px">
+                <div class="card-hdr"><span class="card-title">Integrity Check</span></div>
+                <div id="integrity-body-${p.id}" style="padding:14px"></div>
+              </div>
               </div>
             </div>
           </div>`;
@@ -4139,6 +4143,7 @@ function sPTab(tab, el, sub) {
   if (tab === 'utility') initProjUDTab(p.id);
   if (tab === 'savedbills') renderProjSavedBills(p.id);
   if (tab === 'savings') initSavingsTab(p.id);
+  if (tab === 'settings' && typeof integrityCheckMount === 'function') integrityCheckMount(p.id);
   if (tab === 'hvacload') requestAnimationFrame(() => initHvacLoadTab(p.id));
   if (tab === 'energygfx') egfxRefresh(p.id);
   if (tab === 'district') {

@@ -100,6 +100,12 @@
           ]
         },
         {
+          "id": "integrity-check",
+          "name": "Integrity Check",
+          "description": "Project > Project Settings, card Integrity Check. One click compares the key shown values with their owner functions (savings per meter and quarter, units saved, rates per meter-month, baseline per meter-month and per meter, project roll-up, quarterly report data against the Dashboard owner, presented quarters against the frozen record) and lists value, shown, owner, match / differs / presented (frozen), the formula with the real values and a source link. Summary line first. It never writes; a contracted meter whose baseline is not stored yet stops the run.",
+          "functions": ["integrityCheckRun()", "integrityCheckPending()", "integrityCheckHtml()", "integrityCheckMount()", "integrityCheckClick()"]
+        },
+        {
           "id": "meter-import",
           "name": "Import buildings, meters and bills from CSV",
           "description": "Import List (+ Add Building / Import List / Import Bills row, same on the sidebar Utility Data page and the project Utility Data tab) makes buildings and meters of any commodity from one CSV, one row per meter. A row joins the building of the same name in the project or creates it; a meter already on the building is skipped. Import Bills takes several bill CSV files (or one CSV with Account # and Meter # columns), shows a per-meter preview and lists any file that fits no meter without importing it.",
