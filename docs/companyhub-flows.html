@@ -268,6 +268,7 @@ var FLOWS = [
       { from:'energy', to:'ls', label:'Read weather data (en_weather_{zip})', detail:'HDD/CDD for ASHRAE Guideline 14 normalization.' },
       { from:'ls', to:'energy', label:'calculateBaseline() runs regression', detail:'Coefficients frozen at save in m.baseline.reg.' },
       { from:'energy', to:'store', label:'Results rendered in savings matrix', detail:'Monthly: (Baseline - Actual) x Rate, then sum.' },
+      { from:'energy', to:'user', label:'Integrity Check (Project Settings) compares shown values with the owners', detail:'integrityCheckRun (computations/integrity-check.js): savings per meter and quarter, units, rates, baseline, project roll-up, quarterly report data and presented records, each shown value against its owner function; presented figures differing from a recompute are shown as frozen, not as errors. Reads only; never writes.' },
     ]
   },
   {
