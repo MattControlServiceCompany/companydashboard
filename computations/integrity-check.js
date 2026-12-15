@@ -22,7 +22,7 @@ var IC_MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 
 var IC_GROUPS = [
   { id: 'meterSavings', title: 'Savings per meter and quarter', about: 'Meter Performance table (Utility Data and reports) against getMeterSavings.' },
   { id: 'meterUnits', title: 'Units saved per meter and quarter', about: 'Meter Performance table against the units getMeterSavings books (contract projects).' },
-  { id: 'rates', title: 'Rates used per meter-month', about: 'The rate in the Meter Performance table against getMonthBillRate and getMonthKwRate of the same month.' },
+  { id: 'rateUsed', title: 'Rates used per meter-month', about: 'The rate in the Meter Performance table against getMonthBillRate and getMonthKwRate of the same month.' },
   { id: 'baseline', title: 'Baseline per meter-month and per meter', about: 'The baseline table and totals against getMeterBaselineMonths (baselineMonthValues).' },
   { id: 'rollup', title: 'Project savings per quarter: roll-up against its meters', about: 'getProjectSavingsByYM (Home, Dashboard) against the meters above added up.' },
   { id: 'report', title: 'Quarterly report against the Dashboard figures', about: 'collectReportData totals (the report pages) against getProjectSavingsTotal (Dashboard, Home).' },
@@ -193,7 +193,7 @@ function _icMeterChecks(projId, rows, notes) {
       var label = name + ', ' + _icMonthLabel(r.ym);
       var addRate = function (what, shown, owner, ownerFn, formulaText) {
         if (!(owner > 0)) return; // no rate on the bills (a cascade or peer rate fills it): not a bill-rate check
-        _icAdd(rows, 'rates', {
+        _icAdd(rows, 'rateUsed', {
           label: label + ' (' + what + ')',
           where: 'Meter Performance table, rate column',
           shown: shown || 0,

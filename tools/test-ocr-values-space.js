@@ -46,5 +46,5 @@ const gi = src.slice(src.indexOf('function _mbGoToIssue'), src.indexOf('window._
 ok(/block: 'start'/.test(gi) && /kind === 'dest'/.test(gi), 'issue link scrolls the bill box top into view');
 // ready bill: ONE primary button, and the Saves-to line under the sentence
 const ready = sb.get('_pdfStatusCardHtml')(0).html;
-ok((ready.match(/id="pdfPrimaryBtn"/g) || []).length === 1 && /class="pdf-card-dest"><div class="pdf-dest-line">/.test(ready), 'one primary button and the Saves-to line');
+ok(!/id="pdfPrimaryBtn"/.test(ready) && />Save this bill</.test(ready) && /class="pdf-card-dest"><div class="pdf-dest-line">/.test(ready), 'multi-building card: Save this bill is secondary (Save All is the one primary) and the Saves-to line shows');
 process.exit(bad ? 1 : 0);

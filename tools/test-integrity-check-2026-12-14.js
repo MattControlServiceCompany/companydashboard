@@ -144,13 +144,13 @@ const near = (a, b) => Math.abs(a - b) < 1e-6;
   ok(res.blocked.length === 0, '1: the run starts on a stored project (' + res.blocked.join('|') + ')');
   ok(res.summary && res.summary.mismatch === 0, '1: clean data has no mismatch (' + JSON.stringify(res.rows.filter((r) => r.status === 'mismatch').slice(0, 2)) + ')');
   ok(/^All \d+ checks match/.test(res.summary.text), '1: summary line first: "' + res.summary.text + '"');
-  ['meterSavings', 'meterUnits', 'rates', 'baseline', 'rollup', 'report'].forEach((g) => ok(byGroup(res, g).length > 0, '1: group ' + g + ' has rows (' + byGroup(res, g).length + ')'));
+  ['meterSavings', 'meterUnits', 'rateUsed', 'baseline', 'rollup', 'report'].forEach((g) => ok(byGroup(res, g).length > 0, '1: group ' + g + ' has rows (' + byGroup(res, g).length + ')'));
   // known value: the gas meter books (100 - 50) therms x $1.00 = $50 a month, $150 in Q1 2025
   const g1q1 = res.rows.find((r) => r.group === 'meterSavings' && /Gas/.test(r.label) && /2025 Q1/.test(r.label));
   ok(g1q1 && near(g1q1.owner, 150) && near(g1q1.shown, 150), '1: gas meter Q1 2025 is $150 in the table and in the owner (' + (g1q1 && g1q1.shown) + ' / ' + (g1q1 && g1q1.owner) + ')');
   ok(g1q1 && /Jan 2025 \$50\.00 \+ Feb 2025 \$50\.00 \+ Mar 2025 \$50\.00 = \$150\.00/.test(g1q1.formula), '1: the row shows its formula with the real values: ' + (g1q1 && g1q1.formula));
   ok(res.rows.every((r) => r.ownerFn && r.where && r.nav && r.nav.projId === 1), '1: every row names its owner function, where it shows and a source link');
-  const rate = res.rows.find((r) => r.group === 'rates' && /\$\/therm/.test(r.label));
+  const rate = res.rows.find((r) => r.group === 'rateUsed' && /\$\/therm/.test(r.label));
   ok(rate && near(rate.owner, 1) && near(rate.shown, 1), '1: gas rate $1.00 a therm in the table and the owner');
   const proj = res.rows.find((r) => r.group === 'rollup' && /2025 Q1/.test(r.label));
   ok(proj && near(proj.shown, proj.owner) && proj.shown > 150, '1: project Q1 roll-up equals the meters added up (' + (proj && proj.shown) + ')');
@@ -176,7 +176,7 @@ function seeded(label, patch, group, pick) {
   // the Meter Performance table adds $1 to a gas month
   const r1 = seeded('table dollars', 'var __perf = buildMeterPerfTableHTML; buildMeterPerfTableHTML = function(){ var r = __perf.apply(null, arguments); r.rows.forEach(function(x){ if (x.ym === "2025-01" && x.thermRate) x.savings += 1; }); return r; };', 'meterSavings', (r) => /Gas/.test(r.label) && /2025 Q1/.test(r.label));
   ok(r1.hit && near(r1.hit.shown - r1.hit.owner, 1), '2 table dollars: the gap is the seeded $1.00');
-  seeded('table rate', 'var __perf = buildMeterPerfTableHTML; buildMeterPerfTableHTML = function(){ var r = __perf.apply(null, arguments); r.rows.forEach(function(x){ if (x.thermRate) x.thermRate = 1.25; }); return r; };', 'rates', (r) => /\$\/therm/.test(r.label));
+  seeded('table rate', 'var __perf = buildMeterPerfTableHTML; buildMeterPerfTableHTML = function(){ var r = __perf.apply(null, arguments); r.rows.forEach(function(x){ if (x.thermRate) x.thermRate = 1.25; }); return r; };', 'rateUsed', (r) => /\$\/therm/.test(r.label));
   seeded('baseline table', 'var __bm = getMeterBaselineMap; getMeterBaselineMap = function(){ var o = __bm.apply(null, arguments); Object.keys(o.gasByMo).forEach(function(k){ o.gasByMo[k].therms += 7; }); return o; };', 'baseline', (r) => /baseline Jan \(use/.test(r.label));
   seeded('baseline total', 'var __bt = getMeterBaselineTotals; getMeterBaselineTotals = function(){ var o = __bt.apply(null, arguments); o.cost += 5; return o; };', 'baseline', (r) => /baseline year total \(cost\)/.test(r.label));
   seeded('report total', 'var __rep = collectReportData; collectReportData = function(){ var o = __rep.apply(null, arguments); o.totals.savings += 3; return o; };', 'report', (r) => /Project billed savings, 2025 Q1/.test(r.label));
