@@ -4498,32 +4498,26 @@ function _extractEvergy(t, acctOverride, addrOverride) {
   // column agrees (start date + printed Days = end date) with exactly one of the two values, every row takes
   // that value. The original text stays on the row (_readDateOriginal) and the result carries it as
   // _auto_corrected_Meter<N>_Read<Start|End>. Nothing agrees: both values stay and the bill is flagged.
-  const _meterMonthDay = (s) => {
+  // A meter read date "MM/DD" moved by a number of days (Date.UTC carries the month and the year end), as "MM/DD".
+  const _meterShiftDay = (s, days) => {
     const m = /^(\d{2})\/(\d{2})$/.exec(s || '');
-    return m ? Date.UTC(2000, parseInt(m[1], 10) - 1, parseInt(m[2], 10)) : null;
-  };
-  const _meterDayText = (ms) => {
-    const d = new Date(ms);
+    if (!m) return null;
+    const d = new Date(Date.UTC(2000, parseInt(m[1], 10) - 1, parseInt(m[2], 10) + days));
     return String(d.getUTCMonth() + 1).padStart(2, '0') + '/' + String(d.getUTCDate()).padStart(2, '0');
   };
   const _settleMeterReadDates = (rows) => {
     const conflicts = [];
     if (!rows || rows.length < 2) return conflicts;
-    const DAY = 86400000;
-    const yearGap = (a, b) => {
-      const gap = Math.abs(a - b) / DAY;
-      return Math.min(gap, 366 - gap);
-    };
     // Each field is settled against the other: the end date from start + Days, the start date from end - Days.
     for (const fld of [{ col: 2, other: 1, sign: 1, key: 'ReadEnd' }, { col: 1, other: 2, sign: -1, key: 'ReadStart' }]) {
-      const distinct = [...new Set(rows.map((r) => r[fld.col]).filter((v) => _meterMonthDay(v) != null))];
+      const distinct = [...new Set(rows.map((r) => r[fld.col]).filter((v) => _meterShiftDay(v, 0) != null))];
       if (distinct.length !== 2) continue;
-      if (yearGap(_meterMonthDay(distinct[0]), _meterMonthDay(distinct[1])) > 1) continue;
+      if (_meterShiftDay(distinct[1], 1) !== distinct[0] && _meterShiftDay(distinct[1], -1) !== distinct[0]) continue; // only a one-day difference
       const implied = new Set();
       for (const r of rows) {
         const days = /^\d{1,3}$/.test(String(r[3] || '').trim()) ? parseInt(r[3], 10) : null;
-        const base = _meterMonthDay(r[fld.other]);
-        if (days != null && base != null) implied.add(_meterDayText(base + fld.sign * days * DAY));
+        const shifted = days != null ? _meterShiftDay(r[fld.other], fld.sign * days) : null;
+        if (shifted != null) implied.add(shifted);
       }
       const agreed = distinct.filter((v) => implied.has(v));
       if (agreed.length !== 1) {

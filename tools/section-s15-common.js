@@ -167,7 +167,7 @@ async function common(S, A) {
   await P.locator(A.drawer + ' .dtab:has-text("' + (A === ED ? 'Tools' : 'AI Tools') + '")').click();
   r = await actDump(S, async () => { await P.locator(A.drawer + ' .ai-tool-btn').first().click(); await sleep(400); });
   const aiText = await P.evaluate((s) => document.querySelector(s).textContent.trim(), A.ai);
-  check(noWrite(r) && /not available/.test(aiText) && S.blockedRequests.length === 0, A.name + ' AI tool (no backend, mocked by design): shows "' + aiText.slice(0, 40) + '...", no request, no write (blocked requests ' + S.blockedRequests.length + ') ' + short(r));
+  check(noWrite(r) && /not available/.test(aiText) && S.blockedRequests.length === 0, A.name + ' AI tool (no backend, mocked by design): shows "' + aiText.slice(0, 40) + '...", no request, no write (blocked requests ' + S.blockedRequests.length + (S.blockedRequests.length ? ': ' + S.blockedRequests.join(' | ') : '') + ') ' + short(r));
   if (A === ED) {
     r = await actDump(S, async () => { await setVal(S, '#ed-priority', 'Low'); await P.locator(A.drawer + ' .ai-tool-btn').first().click(); await sleep(400); });
     check(onlyIn(r, KEY, rx(i1, 'priority', 'updatedAt')), 'energy-department.html AI tool saves the open drawer first (emsRunAI calls emsSaveDrawer): a pending priority edit is stored (' + short(r) + ')');
