@@ -2530,6 +2530,8 @@ async function siteResetAllMeterTableSettings() {
    site-ui.js delegates to this array and should NOT maintain its own copy.
 */
 var RELEASE_NOTES = [
+  { v: 'v2026.12.15.473', date: '2026-12-15', title: 'Service Proposal: itemized list only',
+    items: [ { type: 'added', text: 'Service Proposal export: "Itemized list only (Full Scope, no prices)" prints only the Full Scope itemized list as Appendix B, with no cover page and no cost or savings.' } ] },
   { v: 'v2026.12.15.472', date: '2026-12-15', title: 'Audit Report and Service Proposal: return air enthalpy and domestic hot water',
     items: [ { type: 'fixed', text: 'A unit with a return air temperature sensor and a return air humidity sensor has return air enthalpy: it is no longer listed as missing, and no enthalpy sensor is priced for it.' },
       { type: 'changed', text: 'The domestic hot water temperature is a monitoring point with no energy saving: it is no longer an opportunity and is not priced.' },

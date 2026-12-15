@@ -17044,6 +17044,7 @@ var ASHRAE36_SECTIONS = {
     // (default OFF) now that it's no longer part of the default proposal shape.
     { key: 'proposalScope', label: 'Detailed Scope of Work (legacy)', group: 'Proposal', defaultOn: false },
     // The scope list only (Matt 2026-12-15): Full Scope, all items, no money. Overrides the other Proposal boxes (generateASHRAE36ProposalHTML).
+    { key: 'proposalItemizedOnly', label: 'Itemized list only (Full Scope, no prices)', group: 'Proposal', defaultOn: false },
     { key: 'proposalScopeOnly', label: 'Scope of work list only (Full Scope, no prices)', group: 'Proposal', defaultOn: false },
     // ebfca114 (Matt's decision): opt-in priced Cost Estimate page. Default OFF — the client PDF
     // shows no dollar figures unless the user explicitly checks this box. Renders via
@@ -25138,7 +25139,7 @@ function _rptA36UnitCostText(v) {
 // the item rows, a subtotal row; then the total row. The table is long, so it is cut into pages here (not by _rptA36PagesFromTokens, which measures row by row): the most rows that fit one page by one
 // measure of the page for each cut; each page repeats the heading and the column headers. A cut never leaves a library heading as the last row of a page, and a page that starts inside a library repeats
 // the library heading ("(continued)").
-function _rptA36AppendixTableParts(title, items, withSav, scopeOnly) {
+function _rptA36AppendixTableParts(title, items, withSav, scopeOnly, firstLoss) {
   var right = scopeOnly ? [1] : withSav ? [1, 2, 3, 4] : [1, 2, 3]; // the number columns: the quantity centered, the money right (_rptA36CellAlign)
   var width = scopeOnly ? 2 : withSav ? 5 : 4;
   var rowsHtml = [];
@@ -25195,11 +25196,12 @@ function _rptA36AppendixTableParts(title, items, withSav, scopeOnly) {
   while (at < rowsHtml.length) {
     var lo = 1;
     var hi = rowsHtml.length - at;
-    if (heightOf(at, rowsHtml.length) <= budget) lo = hi;
+    var room = at === 0 ? budget - (firstLoss || 0) : budget; // the first page of the list-only proposal holds the letterhead and the title block
+    if (heightOf(at, rowsHtml.length) <= room) lo = hi;
     else {
       while (lo < hi) {
         var mid = Math.ceil((lo + hi) / 2);
-        if (heightOf(at, at + mid) <= budget) lo = mid;
+        if (heightOf(at, at + mid) <= room) lo = mid;
         else hi = mid - 1;
       }
     }
@@ -25244,12 +25246,13 @@ function _rptA36AppendixPages(startN, d) {
     return 'Appendix ' + String.fromCharCode(65 + appendixCount++) + ': Itemized List, ' + name;
   };
   var scopeOnly = _rptA36ScopeOnly(d);
+  var listOnly = !!d._a36ListOnly; // the itemized list alone: no cover page, the pages of the Appendix only
   (scopeOnly ? ['full-scope'] : ['compliance', 'recommended', 'full-scope']).forEach(function (key) {
     var rows = _rptA36AppendixRows(d, key);
     if (!rows) return;
     var est = _rptProposalShowSavings(d) && sd.option ? sd.option[key] : null;
     var withSav = !!(est && est.items && est.total && est.total.usd.likely > 0);
-    var title = appendixTitle(RPT_SAV_OPTION_NAMES[key]);
+    var title = listOnly ? 'Appendix B: Itemized List, Full Scope' : appendixTitle(RPT_SAV_OPTION_NAMES[key]); // the itemized list alone keeps the title of the full proposal (Matt 2026-12-15)
     _rptA36AppendixTableParts(title, rows, withSav, scopeOnly).forEach(function (html) {
       pages.push({ html: html, title: title });
     });
@@ -32229,7 +32232,8 @@ function generateASHRAE36ProposalHTML(data, selectedSections) {
   data._a36ShowSavings = s.costEstimateSavings === true; // Matt 2026-12-10: shown only when the box is ticked
   data._a36ShowMonthly = s.costEstimateMonthlySavings !== false; // Monthly Estimated Savings tables (acts only with the savings box on)
   // The scope list only (Matt 2026-12-15: "All I want for now is the full scope of work list with all items included"): Full Scope, no money, the list tables and the one appendix.
-  data._a36ScopeOnly = s.proposalScopeOnly === true;
+  data._a36ListOnly = s.proposalItemizedOnly === true; // the itemized list alone (Matt 2026-12-15): letterhead, title, the list
+  data._a36ScopeOnly = s.proposalScopeOnly === true || data._a36ListOnly;
   if (data._a36ScopeOnly) {
     data._a36ShowSavings = false;
     s = Object.assign({}, s, { proposalVision: false, proposalPhaseTable: true, proposalScope: true, costEstimate: true, costEstimateItemized: true, costEstimateSavings: false });
@@ -32243,6 +32247,10 @@ function generateASHRAE36ProposalHTML(data, selectedSections) {
   // scope of work: Devices by Kind, Work by Opportunity Type (proposalPhaseTable; _rptA36WorkByTypeTokens); Work by Library, then Savings by Measure and Savings by Library
   // (costEstimate with the savings box); the Itemized tables (costEstimateItemized) and the Monthly Savings tables at the end. The three options are no longer separate sections: the work is listed once.
   var _phaseTableOn = s.proposalPhaseTable !== false;
+  if (data._a36ListOnly) {
+    var _listPages = _rptA36AppendixPages(1, data).map(function (pg) { return _tagA36Section(pg, 'proposalItemizedOnly'); });
+    return _injectPageNumbers(_listPages.join('\n'));
+  }
   var _leadHtml = '';
   if (data._a36ScopeOnly) {
     data._a36CoverBodyOnly = true;
