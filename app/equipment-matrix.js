@@ -3691,13 +3691,15 @@ function emExtractEquipmentGroups(rows, colMap, storedRows, deferFinalize) {
       // M4: Capture EVERY raw point name→value in rawPointMap (0-safe: skip only null/undefined).
       // pointVal from CSV trim() is always a string, never null/undefined, so store unconditionally
       // as long as the point name is non-empty.
+      var storedPointName = pointName;
       if (pointName !== '') {
-        wgroup.rawPointMap[pointName] = pointVal;
+        storedPointName = emRepeatedPointStoredName(wgroup.rawPointMap, pointName, wrow[wrow.length - 1]);
+        wgroup.rawPointMap[storedPointName] = pointVal;
       }
       // Map point name + value to a live data column if we recognise it.
       // Also store every point directly under its raw name for dynamic column display.
       if (pointName !== '' && pointVal !== '') {
-        wgroup.pointValues[pointName] = pointVal;
+        wgroup.pointValues[storedPointName] = pointVal;
       }
       // 3d6d7244 Batch 1: pass the real BACnet pointType (was hardcoded null) so the type
       // guard in emMapPointToColumn can reject non-sensor object types for typed columns.
@@ -6082,6 +6084,26 @@ function emRowPointCountExact(row) {
   return row.pointPaths.length >= names;
 }
 
+/* ── Repeated point names ──────────────────────────────────────────────────
+   One unit can hold the same point name on more than one WebCTRL path (for example "Mode" from a number point and a
+   choice point). Every CSV row is its own stored point: the first keeps the plain name; each later one is stored as
+   "<name> {<last part of its path>}" (or "<name> {2}", "{3}" when the path gives no new part). The text in braces only
+   tells the points apart. emPointBaseName removes it, so recognition and mapping read the plain name. */
+var EM_REPEAT_SUFFIX_RE = / \{[^{}]+\}$/;
+function emPointBaseName(storedName) {
+  return typeof storedName === 'string' ? storedName.replace(EM_REPEAT_SUFFIX_RE, '') : storedName;
+}
+function emRepeatedPointStoredName(storedPoints, pointName, pointPath) {
+  if (!Object.prototype.hasOwnProperty.call(storedPoints, pointName)) return pointName;
+  var pathText = String(pointPath == null ? '' : pointPath).trim();
+  var leaf = pathText.slice(pathText.lastIndexOf('/') + 1).replace(/[{}]/g, '');
+  var candidate = leaf !== '' ? pointName + ' {' + leaf + '}' : '';
+  for (var repeatNumber = 2; candidate === '' || Object.prototype.hasOwnProperty.call(storedPoints, candidate); repeatNumber++) {
+    candidate = pointName + ' {' + repeatNumber + '}';
+  }
+  return candidate;
+}
+
 /* ── emRowPointNames ────────────────────────────────────────────────────────
    THE one sorted list of a row's point names. The "All Points" drawer (emBuildAllPointsTableHtml)
    and the Points column hover (emFormatCell) both read it, so the two lists cannot drift apart. */
@@ -6518,6 +6540,7 @@ function emValueClass(sampleValue) {
 }
 // The pair key: row type | name (lower case, single spaces) | value class. A fourth argument "*" gives the "any value class" key of the same name.
 function emPairKey(equipCategory, rawName, sampleValue, anyClass) {
+  rawName = emPointBaseName(rawName);
   return String(equipCategory) + '|' + String(rawName).toLowerCase().replace(/\s+/g, ' ').trim() + '|' + (anyClass || emValueClass(sampleValue));
 }
 // The table holds only this hash of a pair key, never the point name (client point names carry building names). 53-bit hash (cyrb53), base 36.
@@ -6559,6 +6582,7 @@ function emAgreedPointLabel(rawName, equipCategory, sampleValue) {
 var _emMapColMemo = new Map();
 var _emMapColMemoOwner = null;
 function emMapPointToColumn(pointName, pointType, equipCategory, labelCategory) {
+  pointName = emPointBaseName(pointName);
   if (typeof pointName !== 'string') return emMapPointToColumnUncached(pointName, pointType, equipCategory, labelCategory);
   if (_emMapColMemoOwner !== _emPointNameCache) {
     _emMapColMemo = new Map();
@@ -7296,6 +7320,7 @@ function emSpecificPointLabel(rawName, equipCategory, currentLabel, sampleValue)
 }
 
 function emPointPanelInfo(rawName, equipCategory, sampleValue) {
+  rawName = emPointBaseName(rawName);
   var info = emPointPanelInfoBase(rawName, equipCategory, sampleValue);
   var agreed = emAgreedPointLabel(rawName, equipCategory, sampleValue);
   info.notReviewed = agreed === null;
@@ -7460,7 +7485,7 @@ function emCheckRowsPointLabels(rows) {
       var value = values[name];
       var issues = emCheckPointLabel(name, row.category, value);
       var label = emPointPanelInfo(name, row.category, value).label;
-      var key = row.category + '|' + String(name).toLowerCase().replace(/\s+/g, ' ').trim() + '|' + emValueClass(value);
+      var key = row.category + '|' + String(emPointBaseName(name)).toLowerCase().replace(/\s+/g, ' ').trim() + '|' + emValueClass(value);
       var media = emLabelMediaKey(label);
       var group = seen[key] || (seen[key] = {});
       group[media] = group[media] || {};
@@ -7773,7 +7798,7 @@ var _emColKeyAliases = {
      Built lazily on first use. Excluded names get NO auto_col key.          */
 
 function emAutoColKey(rawName) {
-  var s = rawName.toLowerCase();
+  var s = emPointBaseName(rawName).toLowerCase(); // a repeated point ("Mode {path}") shares the column of its plain name
   s = s.replace(/[^a-z0-9 ]/g, ' ');
   // Strip isolated integer tokens (surrounded by space or string boundary)
   s = s.replace(/(^|\s)\d+(\s|$)/g, function (m, pre, post) {
@@ -23326,6 +23351,7 @@ function emNormalizePointNameStrip(name) {
    auditRelevant=false if matched an exclusion pattern.                  */
 function emNormalizePoint(rawName, equipCategory, sampleValue) {
   if (!rawName) return null;
+  rawName = emPointBaseName(rawName);
 
   // ── Memoization ───────────────────────────────────────────────────────
   // The sample value only separates an alarm flag (state text) from an alarm limit (number) in the words rules, so the key holds its class.
@@ -26241,7 +26267,7 @@ var EM_UNTYPED_NAME_RULES = [
 ];
 var _emPointClassCache = {};
 function emClassifyPoint(rawName, value) {
-  var name = String(rawName == null ? '' : rawName);
+  var name = String(emPointBaseName(rawName == null ? '' : rawName));
   var cacheKey = name + '\u0001' + (value == null ? '' : String(value).slice(0, 24));
   if (_emPointClassCache[cacheKey]) return _emPointClassCache[cacheKey];
   // The type of the BACnet object that ends a name ("... ANI", "... BV") says the kind of value, not what the point is.
