@@ -98,7 +98,7 @@ const ok = (c, m) => {
     // (Matt 2026-11-19) Recommended and Compliance can add the room CO2 sensors as an optional scope (Matt 2026-11-13); Full Scope never has an optional line.
     const optN = Object.keys(res.cost.optionalCo2 || {}).length;
     ok(!res.cost.optionalCo2['full-scope'] && (res.all.match(/Optional: \d+ room CO2 sensors?( with occupancy-based ventilation| \(sensors only\))?: \+\$[\d,]+/g) || []).length === 2 * optN, 'the optional room CO2 line is on the Cost Summary and the optional table of the work pages, for each option that has it (' + optN + ' options), never for Full Scope (Matt 2026-11-19)');
-    ok(!/The options below do not include/.test(res.all) && /Full Scope\s*All devices, sequences and room CO2 sensors/.test(res.all.replace(/\s+/g, ' ')), 'the Cost Summary row of Full Scope says it includes the room CO2 sensors');
+    ok(!/The options below do not include/.test(res.all) && /Full Scope\s*All devices, sequences, room CO2 sensors/.test(res.all.replace(/\s+/g, ' ')), 'the Cost Summary row of Full Scope says it includes the room CO2 sensors');
     ok(res.pages[0].text.indexOf('optional, priced separately') < 0, 'no gap line says "(optional, priced separately)"');
     // (Matt 2026-11-19) "Recommended Work" + "Why This Approach" + the step table are one section: "Recommended Scope of Work".
     ok(/Work by Opportunity Type/.test(res.all) && !/Compliance Work|Full Scope Work|Recommended Scope of Work|Recommended Work|Install & Programming Detail|Implementation Plan/.test(res.all), 'headings: Work by Opportunity Type; the removed section titles are gone (Matt 2026-12-13)');

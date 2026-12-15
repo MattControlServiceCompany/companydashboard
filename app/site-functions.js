@@ -2508,6 +2508,9 @@ async function siteResetAllMeterTableSettings() {
    site-ui.js delegates to this array and should NOT maintain its own copy.
 */
 var RELEASE_NOTES = [
+  { v: 'v2026.12.14.455', date: '2026-12-14', title: 'Service Proposal: tables that add up, new section order',
+    items: [ { type: 'fixed', text: 'Service Proposal: Work by Opportunity Type and Work by Library have a separate Updates column (setpoints, schedules, terminal programs, overrides removed, disabled sequences enabled, checks), so each column adds up to its Total. The Order of Work step prices are the sums of the Itemized prices of the same work. The Itemized savings of each library equal its Savings by Library value and add up to the option total. The Option total rows show the option price.' },
+             { type: 'changed', text: 'Service Proposal: page 1 says what the Guideline 36 devices are made of (the Compliance devices and the room CO2 sensors). The Itemized tables have a subtotal for each library, one BAS point list cleanup row and no page counter in the title. New order: summary, Long-Term Vision and Order of Work, scope tables, savings tables, then the Itemized and Monthly Savings tables. Report building names print Springhill as Spring Hill.' } ] },
   { v: 'v2026.12.14.454', date: '2026-12-14', title: 'Service Proposal: one optional room CO2 scope with its programming',
     items: [ { type: 'changed', text: 'Service Proposal and Cost Estimate: the optional room CO2 sensors are the same scope in Recommended and Compliance, the sensors with their demand control ventilation programming, so both show the same price, savings and payback. The Cost Summary has one optional room CO2 row. The Compliance row shows $0 savings and no payback in place of Devices only.' } ] },
   { v: 'v2026.12.14.453', date: '2026-12-14', title: 'Service Proposal: monthly savings follow the HVAC months',

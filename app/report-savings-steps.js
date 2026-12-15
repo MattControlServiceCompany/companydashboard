@@ -69,6 +69,7 @@ function _rptSavYearWord(baseline) {
 
 // The options of the project with a saving (the gate of _pricingOptionEstimateText), in the order of the proposal: [{ key, name, est, T (the monthly table, or null) }].
 function _rptSavOptions(d, sd) {
+  if (d && d._a36SavOptions) return d._a36SavOptions; // the options are read once for the proposal: the savings tables and the itemized tables take the same ones
   var out = [];
   if (!sd || !sd.option) return out;
   RPT_SAV_OPTION_ORDER.forEach(function (key) {
@@ -76,6 +77,7 @@ function _rptSavOptions(d, sd) {
     if (!est || !est.items || !est.display || !(est.display.likely > 0) || !est.total || !(est.total.usd.likely > 0)) return;
     out.push({ key: key, name: RPT_SAV_OPTION_NAMES[key], est: est, T: typeof svMonthlyEstimatedSavings === 'function' ? svMonthlyEstimatedSavings(d.project.id, est) : null });
   });
+  if (d) d._a36SavOptions = out;
   return out;
 }
 
@@ -185,6 +187,19 @@ function _rptSavMonthlyToken(o, baseline) {
 }
 
 // ── Savings by Library ──
+// The saving of each library of one option, in the order of libs (the libraries of the baseline): { raw (the owner's value of the library, null for no work), usd (whole dollars that add up to the
+// rounded option total, _rptSavColumn) }. A library with priced work in the option but no estimated saving shows $0; a library with no work in the option shows null (a dash).
+// The ONE value of the saving of a library: the Savings by Library table and the library subtotals of the Itemized tables both read it.
+function _rptSavLibraryColumn(d, o, libs) {
+  var worked = {};
+  _rptA36TierRowsOn(d, o.key).forEach(function (r) { worked[r.building] = true; });
+  var raw = libs.map(function (lib) {
+    var b = o.T.buildings.filter(function (x) { return x.building === lib.building; })[0];
+    return b ? b.total : worked[lib.building] ? 0 : null;
+  });
+  return { raw: raw, usd: _rptSavColumn(raw, o.T.annual.total) };
+}
+
 // One row for every library with utility data (the baseline). The utility cost is the same in every option; a library with work in an option and no estimated saving shows $0, a library with no work in it a dash.
 function _rptSavLibraryToken(options, baseline, d) {
   var withT = options.filter(function (o) { return !!o.T; });
@@ -197,14 +212,8 @@ function _rptSavLibraryToken(options, baseline, d) {
   var costs = libs.map(function (lib) { return _rptSavSum(lib.cost); });
   var costColumn = _rptSavColumn(costs, _rptSavSum(costs));
   var cols = withT.map(function (o) {
-    // a library with priced work in the option but no estimated saving shows $0; a library with no work in the option shows a dash
-    var worked = {};
-    _rptA36TierRowsOn(d, o.key).forEach(function (r) { worked[r.building] = true; });
-    var usd = libs.map(function (lib) {
-      var b = o.T.buildings.filter(function (x) { return x.building === lib.building; })[0];
-      return b ? b.total : worked[lib.building] ? 0 : null;
-    });
-    return { usd: _rptSavColumn(usd, o.T.annual.total), raw: usd, o: o };
+    var column = _rptSavLibraryColumn(d, o, libs);
+    return { usd: column.usd, raw: column.raw, o: o };
   });
   var rightCols = [];
   for (var k = 1; k <= 1 + withT.length * 2; k++) rightCols.push(k);
@@ -238,15 +247,26 @@ function _rptSavLibraryToken(options, baseline, d) {
 // rptPagesProposalSavings(startN, d, closingBlocks) -> an array of page strings (rptPage), or [] when the project has no savings estimate. The caller gates on _rptProposalShowSavings;
 // d._a36ShowMonthly (the Monthly Estimated Savings box) switches the monthly tables.
 function rptPagesProposalSavings(startN, d, closingBlocks) {
+  var parts = rptProposalSavingsTokens(d);
+  var tokens = [parts.measure].concat(parts.monthly, [parts.library]).filter(Boolean);
+  if (!tokens.length) return [];
+  return _rptA36PagesFromTokens(startN, d, tokens, closingBlocks || [], 'Estimated Savings');
+}
+
+// The tables of the savings section, apart, for the page order of the Service Proposal: { measure, monthly: [one for each option], library } (a part is null/empty when the project has
+// no savings estimate). Savings by Measure and Savings by Library sit with the scope tables; the monthly tables close the proposal.
+function rptProposalSavingsTokens(d) {
   var sd = typeof _rptA36ProposalSummaryData === 'function' ? _rptA36ProposalSummaryData(d) : null;
   var options = _rptSavOptions(d, sd);
-  if (!options.length) return [];
-  var tokens = [_rptSavMeasureToken(options)];
+  var out = { measure: null, monthly: [], library: null };
+  if (!options.length) return out;
+  out.measure = _rptSavMeasureToken(options);
   if (d._a36ShowMonthly !== false) {
     options.forEach(function (o) {
-      tokens.push(_rptSavMonthlyToken(o, sd.baseline));
+      out.monthly.push(_rptSavMonthlyToken(o, sd.baseline));
     });
   }
-  tokens.push(_rptSavLibraryToken(options, sd.baseline, d));
-  return _rptA36PagesFromTokens(startN, d, tokens.filter(Boolean), closingBlocks || [], 'Estimated Savings');
+  out.monthly = out.monthly.filter(Boolean);
+  out.library = _rptSavLibraryToken(options, sd.baseline, d);
+  return out;
 }

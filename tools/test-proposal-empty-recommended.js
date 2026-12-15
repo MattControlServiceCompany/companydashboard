@@ -89,7 +89,8 @@ const ok = (c, m) => {
       B = out.B;
     ok(/Recommended\s+Payback over 10 years\s+None now/.test(A.summary), 'A: page 1 Recommended row text and "None now": ' + A.summary.slice(0, 400));
     ok(!/Recommended costs less/.test(A.summary), 'A: no "Recommended costs less" sentence');
-    ok(!/\$null|NaN|\$0\b/.test(A.summary + A.pricing), 'A: no $null, NaN or $0 on page 1 or the Cost Estimate page');
+    // Compliance claims no saving: its Cost Summary row reads "$0 None" (Matt 2026-12-14, v454); any other $0 is a defect.
+    ok(!/\$null|NaN|\$0\b(?! None)/.test(A.summary + A.pricing), 'A: no $null, NaN or stray $0 on page 1 or the Cost Estimate page');
     ok(A.pricing.indexOf('None now') < 0 && A.summary.indexOf('None now') >= 0, 'A: no Cost Estimate page; the Cost Summary cell reads "None now"');
     ok(A.work.indexOf('Work by Opportunity Type') >= 0 && A.work.indexOf('Work by Library') >= 0, 'A: the work pages hold the type and library tables: ' + A.work.slice(0, 300));
     ok(A.work.indexOf('will be listed here') < 0, 'A: no "will be listed here" text on the work pages');

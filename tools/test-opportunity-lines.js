@@ -7,11 +7,11 @@
 //      of a sequence, missing point of a sequence) and the rows that are no opportunity (optional points, FDD, sensor checks).
 //   3. 1:1 both ways on the priced rows: every row is in exactly one line or in "Included"; no opportunity has two lines; in Full Scope every
 //      opportunity has a line; the visible lists of the Service Proposal (the type blocks of the work pages and the Itemized Measures page, both from _rptA36OppDetail) have one entry per line.
-//   4. The terminal unit upgrade is one row per library. The setpoint and schedule opportunities have NO priced row and NO line in any option
-//      (Matt 2026-11-18); the removed builder and constants are gone.
-//   5. The new lines (override, exterior photocell, interior occupancy, power meter) are priced from the constants at the top of
-//      pricing-estimator.js and the project hourly rate; they are in Recommended and Full Scope, not in Compliance. The schedule opportunities
-//      get no row.
+//   4. The terminal unit upgrade is one row per library. All 14 kinds of opportunity are in the proposal (Matt 2026-12-14: "keep all 14 in"): the zone
+//      setpoint and occupied schedule opportunities have a priced row and a line in Recommended and Full Scope (not in Compliance); the lighting
+//      schedule has none. The old setpoint builder and constants of 2026-11-18 stay gone.
+//   5. The labor and device lines (override, exterior photocell, interior occupancy, power meter, zone setpoints, schedules) are priced from the
+//      constants at the top of pricing-estimator.js and the project hourly rate; they are in Recommended and Full Scope, not in Compliance.
 //   6. The count sentence "The Recommended option covers N of them." (cover) with N = the opportunities that have a line in Recommended;
 //      no sentence says that a library counts as one opportunity.
 // Run: CH_TMP_ROOT=<scratch> node tools/test-opportunity-lines.js   (exit 0 = all pass)
@@ -100,6 +100,8 @@ const near = (a, b) => Math.abs(a - b) < 0.006;
           panelOppLis: blockLines,
           panelHead: itHead,
           panelHasIncludedWord: /Included/.test(itText),
+          itLen: itText.trim().length,
+          itCounter: /Itemized Measures, [A-Za-z ]+ \(\d+ of \d+\)/.test(itText),
           sumLinesRows: Math.round(inLines.reduce((s, r) => s + (r.lineTotal || 0), 0) * 100) / 100,
           sumDetLines: Math.round(det.lines.reduce((s, l) => s + l.lineTotal, 0) * 100) / 100,
           sumDetAll: Math.round(det.lines.concat(det.included).reduce((s, l) => s + l.lineTotal, 0) * 100) / 100,
@@ -119,7 +121,8 @@ const near = (a, b) => Math.abs(a - b) < 0.006;
         schedB: typeof SCHEDULE_HOURS_PER_BUILDING,
         sp: typeof SETPOINT_REPROGRAM_HOURS_PER_ZONE,
       };
-      res.noPriceOpps = opps.filter((o) => ['zoneSetpoints', 'schedules', 'lightingSchedule'].indexOf(o.key) > -1).length;
+      res.noPriceOpps = opps.filter((o) => o.key === 'lightingSchedule').length;
+      res.spOpps = opps.filter((o) => ['zoneSetpoints', 'schedules'].indexOf(o.key) > -1).length;
       res.spRows = {};
       ['recommended', 'compliance', 'full-scope'].forEach((t) => {
         res.spRows[t] = (sd.perTier[t] || []).filter((r) => /^sprg_/.test(r.id || '') || r.isSetpointReprogram || ['zoneSetpoints', 'schedules', 'lightingSchedule'].indexOf(r.oppKey) > -1).length;
@@ -218,20 +221,21 @@ const near = (a, b) => Math.abs(a - b) < 0.006;
       ok(T.oppOnce, '3. ' + t + ': no opportunity has two lines');
       ok(T.detLines === T.nLines && T.detIncluded <= T.nUnmapped, '3. ' + t + ': the Service Proposal list has one entry per line (' + T.detLines + ' of ' + T.nLines + ')');
       ok(T.panelOppLis === T.nLines, '3. ' + t + ': the type blocks of the work pages hold ' + T.nLines + ' lines: ' + T.panelOppLis + ' (' + T.panelHead + ')');
-      ok(/^Opportunities \(\d+\)/.test(T.panelHead) && T.panelHead.indexOf('(' + T.nLines + ')') > -1, '3. ' + t + ': the Itemized Measures heading counts the lines (' + T.panelHead + ')');
+      ok(T.itLen > 0 && !T.itCounter, '3. ' + t + ': the Itemized Measures table prints, its title has no page counter (v455)');
       ok(T.detTitles.every((x) => /^(Alpha|Beta) Library: /.test(x)), '3. ' + t + ': every line names its library and the opportunity');
       ok(T.subtotalR === null || T.printed + (T.rounding || 0) === T.subtotalR, '3. ' + t + ': the printed whole-dollar lines + Rounding add up to the Devices and Programming parts of the option (' + T.printed + ' + ' + (T.rounding || 0) + ' = ' + T.subtotalR + ')');
     });
     const F = out.tiers['full-scope'];
-    ok(F.nLines === out.opps.length - out.noPriceOpps, '3. Full Scope: the number of lines (' + F.nLines + ') equals the number of opportunities (' + out.opps.length + ') minus the setpoint and schedule opportunities, which have no line (' + out.noPriceOpps + ')');
-    ok(F.panelHasIncludedWord || F.nUnmapped === 0, '3. Full Scope: rows of no opportunity print under Included');
+    ok(F.nLines === out.opps.length - out.noPriceOpps, '3. Full Scope: the number of lines (' + F.nLines + ') equals the number of opportunities (' + out.opps.length + ') minus the lighting schedule opportunities, which have no line (' + out.noPriceOpps + ')');
+    ok(!F.panelHasIncludedWord, '3. Full Scope: rows of no opportunity print as lines of their own (no Included group)');
     ok(out.tiers.recommended.nLines <= out.opps.length && out.tiers.recommended.nLines > 0, '3. Recommended: ' + out.tiers.recommended.nLines + ' lines of ' + out.opps.length + ' opportunities');
     ok(near(F.sumLinesRows + F.sumRows - F.sumRows, F.sumLinesRows) && F.sumLinesRows <= F.sumRows + 0.01, '3. Full Scope: the lines hold the money of their rows (' + F.sumLinesRows + ' of ' + F.sumRows + ')');
 
     // ---- 4. per library ----
-    ok(out.noPriceOpps > 0, '4. the synthetic project has setpoint opportunities (' + out.noPriceOpps + ') that the audit still reports');
-    ok(['recommended', 'compliance', 'full-scope'].every((t) => out.spRows[t] === 0), '4. no priced row of any option is a setpoint or schedule row: ' + JSON.stringify(out.spRows));
-    ok(['recommended', 'compliance', 'full-scope'].every((t) => !out.tiers[t].lineKeys.some((k) => /\|(zoneSetpoints|schedules|lightingSchedule)$/.test(k))), '4. no line of any option is a setpoint or schedule opportunity');
+    ok(out.spOpps > 0, '4. the synthetic project has setpoint opportunities (' + out.spOpps + ')');
+    ok(out.spRows.recommended > 0 && out.spRows['full-scope'] > 0 && out.spRows.compliance === 0, '4. the setpoint and schedule opportunities have priced rows in Recommended and Full Scope, none in Compliance: ' + JSON.stringify(out.spRows));
+    ok(['recommended', 'full-scope'].every((t) => out.tiers[t].lineKeys.some((k) => /\|zoneSetpoints$/.test(k))), '4. Recommended and Full Scope have a zone setpoint line');
+    ok(['recommended', 'compliance', 'full-scope'].every((t) => !out.tiers[t].lineKeys.some((k) => /\|lightingSchedule$/.test(k))), '4. no line of any option is a lighting schedule opportunity');
     ok(out.removed.builder === 'undefined' && out.removed.plan === 'undefined' && out.removed.sched === 'undefined' && out.removed.schedB === 'undefined' && out.removed.sp === 'undefined', '4. the setpoint pricing builder, plan and constants no longer exist: ' + JSON.stringify(out.removed));
     ok(out.tstd.rows.length === out.tstd.plan.libs.length && out.tstd.rows.reduce((s, r) => s + r.qty, 0) === out.tstd.plan.boxes, '4. one terminal unit upgrade row per library; the units add up to the plan');
 
@@ -240,7 +244,9 @@ const near = (a, b) => Math.abs(a - b) < 0.006;
     const rate = out.lab.rate;
     const c = out.lab.c;
     ok(c.OVERRIDE_RELEASE_HOURS === 1 && c.PHOTOCELL_MATERIAL_PRICE === 150 && c.PHOTOCELL_HOURS === 3 && c.OCCUPANCY_SENSOR_MATERIAL_PRICE === 120 && c.OCCUPANCY_SENSOR_HOURS === 2 && c.POWER_METER_PRICE === 5000, '5. the constants are 1 h, 150 + 3 h, 120 + 2 h, 5000 per meter (Matt 2026-11-19)');
-    ok(out.lab.rows.length === 5 && !out.lab.rows.some((r) => /schedules|lightingSchedule|zoneSetpoints/i.test(r.id)), '5. one row for each of the 5 priced opportunities (the schedule and setpoint opportunities get none): ' + out.lab.rows.map((r) => r.id).join(', '));
+    ok(out.lab.rows.length === 7 && !out.lab.rows.some((r) => /lightingSchedule/i.test(r.id)), '5. one row for each of the 7 priced opportunities (the lighting schedule gets none): ' + out.lab.rows.map((r) => r.id).join(', '));
+    ok(near(R('opp_schedules_Alpha Library').total, 4 * 0.5 * rate), '5. occupied schedules: 0.5 h for each of the 4 scheduled units: ' + R('opp_schedules_Alpha Library').total);
+    ok(near(R('opp_zoneSetpoints_Beta Library').total, 2 * 0.25 * rate), '5. zone setpoints: 0.25 h for each of the 2 zones: ' + R('opp_zoneSetpoints_Beta Library').total);
     ok(near(R('opp_hwOverride_Alpha Library').total, 1 * rate) && R('opp_hwOverride_Alpha Library').phase === 2, '5. an override: 1.0 h at the hourly rate, programming: ' + R('opp_hwOverride_Alpha Library').total);
     ok(near(R('opp_chwDpOverride_Alpha Library').total, 1 * rate), '5. a second override opportunity of the same library has its own line of 1.0 h');
     const ph = R('opp_lightingPhotocell_Alpha Library');
@@ -250,12 +256,12 @@ const near = (a, b) => Math.abs(a - b) < 0.006;
     const pm = R('opp_powerMeter_Beta Library');
     ok(pm.phase === 1 && pm.qty === 1 && pm.fixedPrice === true && near(pm.total, 5000) && !pm.instH, '5. power meter: one fixed price of $5,000 per library (Matt 2026-11-19): ' + JSON.stringify(pm));
     ok(out.lab.rows.every((r) => r.oppKey), '5. every new row carries its opportunity key');
-    ok(out.lab.inRec.length === 5 && out.lab.inFull.length === 5, '5. the 5 new lines are in Recommended and in Full Scope: ' + out.lab.inRec.length + ' / ' + out.lab.inFull.length);
+    ok(out.lab.inRec.length === 7 && out.lab.inFull.length === 7, '5. the 7 lines are in Recommended and in Full Scope: ' + out.lab.inRec.length + ' / ' + out.lab.inFull.length);
     ok(out.lab.inComp === 0, '5. none of them is in Compliance');
 
     // ---- 6. the count sentence ----
     ok(out.counts.total === out.opps.length, '6. the opportunity count of the report equals the model list (' + out.counts.total + ')');
-    ok(out.counts.fullScope === out.opps.length - out.noPriceOpps, '6. Full Scope has a line for every opportunity except the setpoint and schedule ones (' + out.counts.fullScope + ' of ' + out.opps.length + ', ' + out.noPriceOpps + ' without a line)');
+    ok(out.counts.fullScope === out.opps.length - out.noPriceOpps, '6. Full Scope has a line for every opportunity except the lighting schedule ones (' + out.counts.fullScope + ' of ' + out.opps.length + ', ' + out.noPriceOpps + ' without a line)');
     ok(out.counts.recommended > 0 && out.counts.recommended <= out.counts.total, '6. Recommended covers ' + out.counts.recommended + ' of ' + out.counts.total);
     // Matt 2026-12-10: "just get rid of this line": the Audit Report no longer says how many opportunities the Service Proposal covers (the proposal overview table says it).
     ok(out.coverSentence === null && out.coverCount === 0, '6. the Audit Report no longer prints the "recommends work on N of them" sentence (' + out.coverCount + ' times)');
