@@ -2530,6 +2530,9 @@ async function siteResetAllMeterTableSettings() {
    site-ui.js delegates to this array and should NOT maintain its own copy.
 */
 var RELEASE_NOTES = [
+  { v: 'v2026.12.15.462', date: '2026-12-15', title: 'Service Proposal: one saving for each measure, Scope of Work from the priced work',
+    items: [ { type: 'fixed', text: 'Service Proposal: a measure now shows the same saving in Savings by Measure, in the Itemized Measures tables and in the Order of Work. The Itemized lines of one option still add up to the option total, and the payback is the price of the work over that saving.' },
+             { type: 'fixed', text: 'Service Proposal, Scope of Work: the Hardware and Sensors table lists the same kinds and counts as Devices by Kind, with the controller points that need no new hardware as points. The BAS Sequence Programming table lists every sequence with the count of Work by Opportunity Type. Every Purpose cell is six words or fewer.' } ] },
   { v: 'v2026.12.15.461', date: '2026-12-15', title: 'Restore waits until the data on this device is loaded',
     items: [ { type: 'fixed', text: 'Restore from backup: a restore started right after the page opened, before the data on this device had loaded, could save the restored data in the wrong place on the device. A restore now waits until the data has loaded.' } ] },
   { v: 'v2026.12.15.460', date: '2026-12-15', title: 'New PDF / OCR page layout, Integrity Check',

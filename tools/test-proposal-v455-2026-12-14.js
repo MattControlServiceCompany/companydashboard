@@ -3,7 +3,7 @@
 //   2. Work by Opportunity Type and Work by Library have the columns Devices, Sequences and Updates for Recommended and Full Scope (Compliance: Devices and Sequences); every column
 //      adds up to its Total row; the control points not in the BAS point list and the fault report are in no count column.
 //   3. The Order of Work step prices are the sums of the whole-dollar prices of the Itemized lines of each step; they add up to the option price.
-//   4. The Itemized savings of an option add up to the Option total; each row is the sum of the library shares of its lines.
+//   4. The Itemized savings of an option add up to the Option total; each row is the sum of the line savings (_rptSavLineValues, one saving for each measure).
 //   5. The Itemized tables (by opportunity type): the Option total row holds the option price, no library subtotal rows, no Rounding row, the control points not in the BAS
 //      point list are ONE row under "Other work", the title has no "(1 of N)" counter.
 //   7. Section order: Long-Term Vision, Order of Work, Work by Opportunity Type, Devices by Kind, Work by Library, Savings by Measure, Savings by Library, Itemized, Monthly Savings.
@@ -181,15 +181,13 @@ const ok = (c, m) => {
       };
       const rec = summarize('Recommended');
       const lines0 = _rptA36ItemizedLines(d, 'recommended');
-      // each row's savings = the sum of the shares of its lines (the shares of the library value over the alone values of the lines, the same share function)
+      // each row's savings = the line saving of _rptSavLineValues (Manager 2026-12-15: one saving for each measure; this stub has no monthly table, so the measures share the option total 900
+      // by what each saves alone, the same share function)
       const aloneOf = { r1: 400, r2: 300, r3: 200, r4: 100 };
-      const libValue = { 'Alpha Library': 600, 'Beta Library': 300 };
       const expectShare = {};
-      ['Alpha Library', 'Beta Library'].forEach((lib) => {
-        const ls = lines0.lines.filter((l) => l.building === lib && !l.basPoints);
-        const sh = _rptSavShares(ls.map((l) => l.rows.reduce((s, r) => s + (aloneOf[r.id] || 0), 0)), libValue[lib]);
-        ls.forEach((l, i) => { expectShare[l.work] = (expectShare[l.work] || 0) + sh[i]; });
-      });
+      const ls = lines0.lines.filter((l) => !l.basPoints);
+      const sh = _rptSavShares(ls.map((l) => l.rows.reduce((s, r) => s + (aloneOf[r.id] || 0), 0)), 900);
+      ls.forEach((l, i) => { expectShare[l.work] = (expectShare[l.work] || 0) + sh[i]; });
       res.rec = {
         linePrice: rec.lines.reduce((s, r) => s + (money(r[4]) || 0), 0),
         lineSav: rec.lines.reduce((s, r) => s + (money(r[5]) || 0), 0),
@@ -247,7 +245,7 @@ const ok = (c, m) => {
     ok(out2.comp.total && out2.comp.total[1] === 'Option total' && /^\$[\d,]+$/.test(out2.comp.total[4]) && out2.comp.total.length === 5, '5. Compliance (no savings columns) has an Option total row with the option price: ' + JSON.stringify(out2.comp.total));
     ok(out2.rec.subtotals === 0 && out2.rec.rounding === 0, '5. no library subtotal rows and no Rounding row: subtotals ' + out2.rec.subtotals + ', rounding ' + out2.rec.rounding);
     ok(out2.rec.lineSav === 900, '4. the Savings of the rows add up to the option savings $900: ' + out2.rec.lineSav);
-    ok(out2.rec.sharesOk, '4. each row savings = the sum of the shares of its lines (library value shared over the lines alone, the same share function): ' + JSON.stringify(out2.rec.rowSav));
+    ok(out2.rec.sharesOk, '4. each row savings = the sum of the line savings of _rptSavLineValues (the one saving of a measure, Manager 2026-12-15): ' + JSON.stringify(out2.rec.rowSav));
     ok(out2.rec.linePrices.every((p) => Number.isInteger(p)) && out2.rec.linePrices.reduce((s, v) => s + v, 0) === out2.rec.subtotalR, '1. the priced lines are whole dollars and add up to the option subtotal: ' + JSON.stringify(out2.rec.linePrices) + ' vs ' + out2.rec.subtotalR);
     ok(out2.rec.lineTypeNos.filter((n) => n !== null).every((n) => n === 1) && out2.rec.nos.filter((n) => n !== '').join('|') === '1', '2. the rows are ordered by No. (one opportunity type here; the No. prints once): ' + JSON.stringify(out2.rec.nos));
     ok(out2.rec.bas.length === 1 && out2.rec.bas[0][1] === 'BAS point list cleanup' && out2.rec.bas[0][3] === '5' && out2.rec.bas[0][4] === 'No charge' && out2.rec.heads.indexOf('Other work') >= 0, '5. the control points not in the BAS point list are ONE row under "Other work" with the total points (2 + 3) and "No charge": ' + JSON.stringify(out2.rec.bas) + ' ' + JSON.stringify(out2.rec.heads));

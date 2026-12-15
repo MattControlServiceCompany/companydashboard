@@ -151,10 +151,10 @@ const ok = (c, m) => {
         notRecText: /Optional room CO2 sensors/.test(scopeText),
         oldCo2Wording: /Recommended and Compliance do not\.|Compliance does not include the/.test(allText),
       };
-      // 4. the hardware rows of the Scope of Work table count the priced Full Scope rows: "N devices, M points" (Manager 2026-12-14)
+      // 4. the hardware rows of the Scope of Work table count the priced Full Scope rows: "N devices" for a device kind, "N points" for a controller point (Manager 2026-12-15)
       const hwHost = document.createElement('div');
-      hwHost.innerHTML = _rptA36ScopeOfWorkBlocks(d)[0];
-      res.hwScope = [...hwHost.querySelectorAll('tbody tr')].map((tr) => [...tr.children].map((c) => c.textContent.trim())[1]).filter((c) => !/air handlers?, /.test(c)); // the DCV row (air handlers, zones) is its own count
+      hwHost.innerHTML = '<table><tbody>' + _rptA36ScopeOfWorkBlocks(d)[0].rowsHtml.join('') + '</tbody></table>';
+      res.hwScope = [...hwHost.querySelectorAll('tbody tr')].map((tr) => [...tr.children].map((c) => c.textContent.trim())).filter((cells) => cells[0] !== 'Total devices').map((cells) => cells[1]);
       const fullHw = _rptA36TierRowsOn(d, 'full-scope').filter((r) => r.phase === 1 && !r.isFddAddon);
       res.hwFullDevices = fullHw.filter((r) => !r.ioOnly).reduce((a, r) => a + (r.qty || 0), 0);
       res.hwFullPoints = fullHw.filter((r) => r.ioOnly).reduce((a, r) => a + (r.qty || 0), 0);
@@ -162,9 +162,9 @@ const ok = (c, m) => {
       return res;
     });
 
-    const hwNums = out.hwScope.map((c) => ({ dev: (/^([\d,]+) devices?/.exec(c) || [0, '0'])[1], pts: (/([\d,]+) points?$/.exec(c) || [0, '0'])[1] })).map((x) => ({ dev: +String(x.dev).replace(/,/g, ''), pts: +String(x.pts).replace(/,/g, '') }));
-    ok(out.hwScope.length > 0 && out.hwScope.every((c) => /^([\d,]+ devices?)?(, )?([\d,]+ points?)?$/.test(c) && c !== ''), '4. every hardware row of the Scope of Work table says "N devices, M points", never units: ' + JSON.stringify(out.hwScope));
-    ok(hwNums.reduce((a, x) => a + x.dev, 0) <= out.hwFullDevices && hwNums.reduce((a, x) => a + x.pts, 0) <= out.hwFullPoints && hwNums.some((x) => x.dev > 0), '4. the device and point counts of the hardware rows are counted from the priced Full Scope rows (not more than their ' + out.hwFullDevices + ' devices, ' + out.hwFullPoints + ' points): ' + JSON.stringify(hwNums));
+    const hwNums = out.hwScope.map((c) => ({ dev: (/^([\d,]+) devices?$/.exec(c) || [0, '0'])[1], pts: (/^([\d,]+) points?$/.exec(c) || [0, '0'])[1] })).map((x) => ({ dev: +String(x.dev).replace(/,/g, ''), pts: +String(x.pts).replace(/,/g, '') }));
+    ok(out.hwScope.length > 0 && out.hwScope.every((c) => /^[\d,]+ (devices?|points?)$/.test(c)), '4. every hardware row of the Scope of Work table says "N devices" or "N points", never units: ' + JSON.stringify(out.hwScope));
+    ok(hwNums.reduce((a, x) => a + x.dev, 0) === out.hwFullDevices && hwNums.reduce((a, x) => a + x.pts, 0) <= out.hwFullPoints && hwNums.some((x) => x.dev > 0), '4. the device rows add up to the Full Scope devices (' + out.hwFullDevices + '); the points are never counted as devices (at most ' + out.hwFullPoints + ' points): ' + JSON.stringify(hwNums));
     ok(errs.length === 0, 'no page errors: ' + errs.join(' | '));
     ok(out.nRows > 0, 'the synthetic project has Recommended rows (' + out.nRows + ')');
     ok(out.idsOnce && out.idsEqualRows, '1. every priced Recommended row id is in exactly one type block line (' + out.nRows + ' rows) (Matt 2026-11-19)');

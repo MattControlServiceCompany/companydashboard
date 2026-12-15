@@ -23655,6 +23655,11 @@ function _rptA36UncountedWork(rows) {
   return rptCount(qty) + ' ' + word;
 }
 
+// The name of a kind of device in the proposal tables (Devices by Kind and the Scope of Work Hardware table): the plain name of A36_SCOPE_DEVICE_PLAIN, else the label in lower case, first letter up.
+function _rptA36DeviceKindName(label) {
+  return _rptA36ScopeFirstUpper(A36_SCOPE_DEVICE_PLAIN[label] || _rptA36LowerWords(label));
+}
+
 // The devices of each option by kind (sensors and actuators; the fault report software is not one), with the total of each option: the total is the device
 // count of _rptA36TierScopeFacts (_a36CountRows), the same count as everywhere. Returns the rows of the table; [] when no option has a device.
 function _rptA36DevicesByKindRows(d) {
@@ -23685,8 +23690,7 @@ function _rptA36DevicesByKindRows(d) {
     return qty > 0 ? rptCount(qty) : _RPT_A36_DASH;
   };
   var rows = kinds.map(function (label) {
-    var plain = A36_SCOPE_DEVICE_PLAIN[label] || _rptA36LowerWords(label);
-    return _rptA36Row([_rptA36ScopeFirstUpper(plain)].concat(byTier.map(function (_, i) { return cellOf(qtyOf(i, label)); })), { right: [1, 2, 3] });
+    return _rptA36Row([_rptA36DeviceKindName(label)].concat(byTier.map(function (_, i) { return cellOf(qtyOf(i, label)); })), { right: [1, 2, 3] });
   });
   rows.push(
     _rptA36Row(['Total devices'].concat(_RPT_A36_TIER_KEYS.map(function (k) { return rptCount(_rptA36TierScopeFacts(d, k).devices); })), { right: [1, 2, 3], bold: true }),
@@ -23702,6 +23706,12 @@ function _rptA36TierRowsOn(d, tierKey) {
   return ((sd && sd.perTier && sd.perTier[tierKey]) || []).filter(function (r) {
     return toggles[r._baseId || r.id] !== false;
   });
+}
+
+// A priced programming row of a type that is the program of a repeated cause folded into the root of the type (type.foldedWork): Work by Opportunity Type prints it as a row of its own, so the
+// quantity of the type row (and of the Itemized line of the type) leaves it out. The ONE rule of the two tables.
+function _rptA36IsFoldedRow(type, r) {
+  return r.phase === 2 && !r.ioOnly && type.foldedWork.indexOf(_rptA36ScopeRowKey(r)) >= 0;
 }
 
 /**
@@ -23764,9 +23774,7 @@ function _rptA36WorkByTypeTokens(d) {
   // Work by opportunity type
   var typeRows = [];
   var typeRight = [0].concat(rangeFrom(2, countCols));
-  var isFoldedRow = function (type, r) {
-    return r.phase === 2 && !r.ioOnly && type.foldedWork.indexOf(_rptA36ScopeRowKey(r)) >= 0;
-  };
+  var isFoldedRow = _rptA36IsFoldedRow;
   model.types.forEach(function (type) {
     if (!type.rows.length) return;
     var foldedRowsOf = {};
@@ -24144,181 +24152,129 @@ function _rptA36TierScopeFacts(d, key) {
 
 // ─── _rptA36ScopeOfWorkBlocks ─────────────────────────────────────────────
 /**
- * Phased scope of work auto-populated from audit findings.
+ * The Scope of Work tables of the Service Proposal (section proposalScope), built from the priced rows of Full Scope (Manager 2026-12-15, one source of truth with Devices by Kind and Work by
+ * Opportunity Type): no audit gap count is read.
+ *   Hardware and Sensors        one row for each kind of Devices by Kind (_rptA36HardwareCategoryAgg, the same names and counts), the total devices (_a36CountRows)
+ *   Controller Points           the controller points that need no new hardware (the ioOnly rows), one row for each point key, worded "N points", never counted as devices; no total row
+ *   BAS Sequence Programming    one row for each sequence of the priced Full Scope rows with its count (_a36CountRows sequences), the total sequences
+ * The order of the tables: Hardware and Sensors, BAS Sequence Programming, Controller Points.
+ * The Purpose cells are 6 words or fewer (A36_SCOPE_PURPOSE_*). The tables are table tokens of the page run (_rptA36WorkTableToken).
  */
-// The Scope of Work tables (section proposalScope): [Hardware and Sensors, BAS Sequence Programming] as two html blocks for the page run of the proposal.
+// The Purpose of each kind of device (the label of _rptA36HardwareLabel), of each controller point (_pointKey: its name and purpose) and of each sequence (the key of A36_SCOPE_PROGRAM).
+var A36_SCOPE_PURPOSE_FALLBACK = 'Supports the control programs';
+var A36_SCOPE_PURPOSE_DEVICE = {
+  'Carbon Dioxide Sensors in Rooms': 'Outdoor air follows room occupancy',
+  'Return Air Carbon Dioxide Sensors': 'Outdoor air follows the CO2 level',
+  'Carbon Dioxide Sensors in Fan Coil Units': 'Outdoor air follows the CO2 level',
+  'Zone Controllers': 'Measures and controls zone airflow',
+  'Occupancy Sensors for Interior Lighting': 'Turns lights off in empty rooms',
+  'Supply Fan Variable Speed Drives': 'Matches fan speed to demand',
+  'Hot Water Pump Variable Speed Drives': 'Matches pump speed to demand',
+  'Building Power Meters': 'Measures building electric use',
+  'Duct Temperature Sensors': 'Measures air temperature in ducts',
+  'Zone Temperature Sensors': 'Measures room temperature',
+  'Exterior Lighting Photocells': 'Turns outdoor lights off in daylight',
+  'Differential Pressure Sensors': 'Measures water pressure for pump control',
+  'Duct Static Pressure Sensors': 'Measures duct pressure for fan control',
+  'Isolation and Makeup Valve Actuators': 'Opens and closes isolation valves',
+};
+var A36_SCOPE_POINT_PLAIN = {
+  fanStatus: { name: 'Fan status', purpose: 'Shows whether the fan runs' },
+  termFanStatus: { name: 'Terminal fan status', purpose: 'Shows whether terminal fans run' },
+  sfSpeed: { name: 'Supply fan speed', purpose: 'Reads fan speed for control' },
+  raDampCmd: { name: 'Return air damper command', purpose: 'Sets return air damper position' },
+  hwPumpSpeed: { name: 'Hot water pump speed', purpose: 'Sets hot water pump speed' },
+  hwPumpEnable: { name: 'Hot water pump enable', purpose: 'Starts and stops the pump' },
+  pchwpEnable: { name: 'Primary chilled water pump enable', purpose: 'Starts and stops the pump' },
+  chwIsoValveStatus: { name: 'Chilled water isolation valve status', purpose: 'Shows whether the valve is open' },
+};
+var A36_SCOPE_PURPOSE_SEQUENCE = {
+  ahu_sat_reset: 'Warmer supply air at light load',
+  ahu_dsp_reset: 'Slows fans when demand is low',
+  ahu_economizer: 'Cools with cool outdoor air',
+  ahu_freeze_prot: 'Protects water coils from freezing',
+  ahu_min_oa: 'Brings in the required fresh air',
+  ahu_rf_control: 'Keeps building pressure steady',
+  vav_zone_temp: 'Holds room temperature setpoints',
+  vav_damper_writeback: 'Controls and confirms damper position',
+  vav_reheat: 'Heats only when rooms need it',
+  hwp_supply_reset: 'Lowers water temperature at light load',
+  hwp_pump_dp_reset: 'Slows pumps when fewer valves open',
+  hwp_staging: 'Runs boilers only when needed',
+  chwp_supply_reset: 'Raises water temperature at light load',
+  chwp_pump_dp_reset: 'Slows pumps when fewer valves open',
+  chwp_staging: 'Runs chillers only when needed',
+  demandCtrl: 'Outdoor air follows the CO2 level',
+  vav_dcv: 'Outdoor air follows the CO2 level',
+};
+// The setpoint points of the priced rows are not listed: a zone setpoint is controlled by the unit itself (the proposal monitors it).
+var A36_SCOPE_POINT_UNLISTED = ['zoneCoolSp', 'zoneHtgSp', 'coolSP', 'htgSP'];
+
+// The Scope of Work tables (section proposalScope) as two table tokens of the proposal page run: [Hardware and Sensors, BAS Sequence Programming]; a table with no row is left out.
 function _rptA36ScopeOfWorkBlocks(d) {
-  var p = d.portfolio;
-
-  // Phase 1: Hardware/sensor gaps; Phase 2: sequence programming gaps.
-  // Derive the sequence key set from EM_SEQUENCE_DEFS (equipment-matrix.js)
-  // so this list stays in sync with the actual sequence definitions.
-  var SEQUENCE_KEYS =
-    typeof EM_SEQUENCE_DEFS !== 'undefined' && Array.isArray(EM_SEQUENCE_DEFS)
-      ? EM_SEQUENCE_DEFS.map(function (s) {
-          return s.key;
-        })
-      : [];
-  // Zone cooling/heating setpoint checks are locally controlled by the unit itself — this
-  // proposal is monitoring-only, so a "point" implying CSC controls the setpoint is misleading.
-  // Excluded here (proposal scope list only); not touched at the shared portfolio.topGaps source
-  // so the Audit report's Recommendations page (which also reads topGaps) is unaffected.
-  var SETPOINT_KEYS = ['zoneCoolSp', 'zoneHtgSp', 'coolSP', 'htgSP'];
-  // Damper actuator points (OA/RA/zone/dual-duct) belong to the same physical control
-  // measure per unit — a client-facing scope summary should show them as one combined line,
-  // not one row per actuator. Consolidated below via _consolidateDamperGaps.
-  var DAMPER_KEYS = ['oaDampCmd', 'raDampCmd', 'dampCmd', 'coldDampCmd', 'hotDampCmd'];
-
-  function _consolidateDamperGaps(gaps) {
-    var damperGaps = gaps.filter(function (g) {
-      return DAMPER_KEYS.indexOf(g.key) !== -1;
-    });
-    if (damperGaps.length <= 1) return gaps; // nothing to consolidate
-    var otherGaps = gaps.filter(function (g) {
-      return DAMPER_KEYS.indexOf(g.key) === -1;
-    });
-    var totalCount = damperGaps.reduce(function (s, g) {
-      return s + g.count;
-    }, 0);
-    var merged = {
-      key: 'damperConsolidated',
-      count: totalCount,
-      desc: {
-        short: 'Damper actuator control (outdoor air / return air / zone)',
-        impact: 'Required for economizer and zone airflow control',
-        plain:
-          'Provides modulating damper control for outdoor air intake, return air balancing, and zone airflow ' +
-          'delivery, which is required for economizer operation and to meet zone ventilation and temperature targets.',
-      },
+  var fullRows = _rptA36TierRowsOn(d, 'full-scope');
+  var counts = _a36CountRows(fullRows);
+  var heading = function (title) {
+    return function (label) {
+      return '<div style="' + _RPT_A36_WORK_HEAD + '">' + _escHtml(title + label) + '</div>';
     };
-    return otherGaps.concat([merged]);
-  }
+  };
+  var scopeRow = function (name, scope, purpose, bold) {
+    return _rptA36Row([name, scope, purpose || ''], { bold: !!bold });
+  };
+  var scopeToken = function (title, firstHead, rows) {
+    var token = _rptA36WorkTableToken(heading(title), [36, 20, 44], [firstHead, 'Scope', 'Purpose'], rows);
+    token.keep = true; // each table stays whole where the page run allows
+    token.compact = true;
+    token.sectionKey = 'proposalScope';
+    return token;
+  };
+  var unit = function (n, one) {
+    return rptCount(n) + ' ' + one + (n === 1 ? '' : 's');
+  };
 
-  var phase1Gaps = _consolidateDamperGaps(
-    p.topGaps.filter(function (g) {
-      return SEQUENCE_KEYS.indexOf(g.key) === -1 && SETPOINT_KEYS.indexOf(g.key) === -1;
-    }),
-  );
-  var phase2Gaps = p.topGaps.filter(function (g) {
-    return SEQUENCE_KEYS.indexOf(g.key) !== -1 && SETPOINT_KEYS.indexOf(g.key) === -1;
+  // Hardware and Sensors: the kinds of Devices by Kind (Full Scope), then the controller points that need no new hardware.
+  var hardware = _rptA36HardwareCategoryAgg(fullRows.filter(function (r) { return !r.isFddAddon; }), {});
+  var kinds = hardware.categories.slice().sort(function (x, y) { return y.qty - x.qty || (x.label < y.label ? -1 : 1); });
+  var hardwareRows = kinds.map(function (k) {
+    return scopeRow(_rptA36DeviceKindName(k.label), unit(k.qty, 'device'), A36_SCOPE_PURPOSE_DEVICE[k.label] || A36_SCOPE_PURPOSE_FALLBACK);
   });
-  // The hardware rows count the priced Full Scope rows (Manager 2026-12-14), the owner of Devices by Kind: devices = rows that install a device; points = $0 points
-  // on a controller that is there (ioOnly). A gap with no priced row is not listed.
-  var _fullHardwareRows = _rptA36TierRowsOn(d, 'full-scope').filter(function (r) {
-    return r.phase === 1 && !r.isFddAddon;
+  if (kinds.length) hardwareRows.push(scopeRow('Total devices', unit(counts.sensors, 'device'), '', true));
+  var points = hardware.ioOnlyKinds.filter(function (k) { return k.qty > 0 && A36_SCOPE_POINT_UNLISTED.indexOf(k.key) < 0; }).sort(function (x, y) { return y.qty - x.qty || (x.label < y.label ? -1 : 1); });
+  // the controller points have a table of their own: "N points" (no new hardware, never counted as devices), no total row
+  var pointRows = points.map(function (k) {
+    var plain = A36_SCOPE_POINT_PLAIN[k.key] || { name: _rptA36ScopeFirstUpper(_rptA36LowerWords(k.label)), purpose: A36_SCOPE_PURPOSE_FALLBACK };
+    return scopeRow(plain.name, unit(k.qty, 'point'), plain.purpose);
   });
-  phase1Gaps = phase1Gaps
-    .map(function (g) {
-      var keys = g.key === 'damperConsolidated' ? DAMPER_KEYS : [g.key];
-      var devices = 0;
-      var points = 0;
-      _fullHardwareRows.forEach(function (r) {
-        if (keys.indexOf(r._pointKey) < 0) return;
-        if (r.ioOnly) points += r.qty || 0;
-        else devices += r.qty || 0;
-      });
-      return { key: g.key, desc: g.desc, devices: devices, points: points };
-    })
-    .filter(function (g) {
-      return g.devices + g.points > 0;
-    });
 
-  // DCV/CO2 scope row — populated from portfolio.dcv counts (excluded from topGaps).
-  // Shown only when at least one AHU or zone is missing a CO2 sensor.
-  var dcv = p.dcv || {};
-  var _dcvAhuMissing = dcv.ahuMissingCO2 || 0;
-  var _dcvZonesMissing = dcv.zonesMissingCO2 || 0;
-  var _dcvTotalMissing = _dcvAhuMissing + _dcvZonesMissing;
-  var dcvScopeRow = '';
-  if (_dcvTotalMissing > 0) {
-    var _dcvScopeParts = [];
-    if (_dcvAhuMissing > 0) _dcvScopeParts.push(_dcvAhuMissing + ' air handler' + (_dcvAhuMissing > 1 ? 's' : ''));
-    if (_dcvZonesMissing > 0) _dcvScopeParts.push(_dcvZonesMissing + ' zone' + (_dcvZonesMissing > 1 ? 's' : ''));
-    var _dcvScopeStr = _dcvScopeParts.join(', ');
-    dcvScopeRow =
-      '<tr>' +
-      '<td style="padding:5px 8px;font-size:11px;color:var(--rpt-page-text);border:1px solid var(--rpt-border)">' +
-      'Carbon dioxide sensors for ventilation that adjusts to occupancy' +
-      '</td>' +
-      '<td style="padding:5px 8px;font-size:10px;color:var(--rpt-page-text);border:1px solid var(--rpt-border)">' +
-      _dcvScopeStr +
-      '</td>' +
-      '<td style="padding:5px 8px;font-size:10px;color:var(--rpt-page-text);border:1px solid var(--rpt-border)">' +
-      'Avoids conditioning air for empty rooms' +
-      '</td>' +
-      '</tr>';
-  }
+  // BAS Sequence Programming: the sequences of the priced rows, one row for each name (the air handler and the zone terminal work of one name are one row).
+  var byName = {};
+  var nameOrder = [];
+  fullRows.forEach(function (r) {
+    if (!(r.phase === 2 && r.seqKey)) return;
+    var key = _rptA36ScopeRowKey(r) || r.seqKey;
+    var name = _rptA36ScopeFirstUpper(_rptA36ScopeKeyName(key) || _rptA36LowerWords(r.item || key));
+    if (!byName[name]) {
+      byName[name] = { name: name, key: key, rows: [] };
+      nameOrder.push(name);
+    }
+    byName[name].rows.push(r);
+  });
+  var sequences = nameOrder
+    .map(function (n) { return { name: n, key: byName[n].key, qty: _a36CountRows(byName[n].rows).sequences }; })
+    .filter(function (s) { return s.qty > 0; })
+    .sort(function (x, y) { return y.qty - x.qty || (x.name < y.name ? -1 : 1); });
+  var sequenceRows = sequences.map(function (s) {
+    return scopeRow(s.name, unit(s.qty, 'sequence'), A36_SCOPE_PURPOSE_SEQUENCE[s.key] || A36_SCOPE_PURPOSE_FALLBACK);
+  });
+  if (sequences.length) sequenceRows.push(scopeRow('Total sequences', unit(counts.sequences, 'sequence'), '', true));
 
-  function scopeRow(gap) {
-    var desc = gap.desc || {};
-    return (
-      '<tr>' +
-      '<td style="padding:5px 8px;font-size:11px;color:var(--rpt-page-text);border:1px solid var(--rpt-border)">' +
-      (desc.short || gap.key) +
-      '</td>' +
-      '<td style="padding:5px 8px;font-size:10px;color:var(--rpt-page-text);border:1px solid var(--rpt-border)">' +
-      (gap.devices !== undefined
-        ? [gap.devices ? rptCount(gap.devices) + (gap.devices === 1 ? ' device' : ' devices') : '', gap.points ? rptCount(gap.points) + (gap.points === 1 ? ' point' : ' points') : '']
-            .filter(Boolean)
-            .join(', ')
-        : gap.count + (gap.count === 1 ? ' unit' : ' units')) +
-      '</td>' +
-      '<td style="padding:5px 8px;font-size:10px;color:var(--rpt-page-text);border:1px solid var(--rpt-border)">' +
-      (desc.impact || '—') +
-      '</td>' +
-      '</tr>'
-    );
-  }
-
-  // Design-language pass (2026-07-26, fix/proposal-clientname-and-legacy-styling): these were
-  // dark-blue filled header rows (color:#fff on background:var(--rpt-blue)) — the opt-in legacy
-  // Scope/Pricing pages used a different table-header treatment than the rebuilt default pages
-  // 1-3, so a document with all sections on looked like two reports stapled together. Restyled to
-  // match pages 1-3's thPlain convention (rptPageASHRAE36ProposalCover): plain bold text, thin
-  // var(--rpt-rule) border, no fill. Content/values unchanged — styling only.
-  var thStyle =
-    'padding:5px 8px;font-size:10px;font-weight:700;color:var(--rpt-page-text);text-align:center;border:1px solid var(--rpt-border)';
-
-  var ph1HTML =
-    phase1Gaps.length || dcvScopeRow
-      ? '<table style="width:100%;border-collapse:collapse;margin-bottom:4px">' +
-        '<thead><tr><th style="' +
-        thStyle +
-        '">Work Item</th><th style="' +
-        thStyle +
-        '">Scope</th><th style="' +
-        thStyle +
-        '">Purpose</th></tr></thead>' +
-        '<tbody>' +
-        // DCV/CO2 sensors lead the Phase 1 list — easy install, high-value data, per Matt's
-        // decision (was appended last; now rendered first).
-        dcvScopeRow +
-        phase1Gaps.map(scopeRow).join('') +
-        '</tbody></table>'
-      : '<div style="font-size:11px;color:var(--rpt-green);padding:6px">No hardware gaps identified. All required sensors and actuators appear to be present.</div>';
-
-  var ph2HTML = phase2Gaps.length
-    ? '<table style="width:100%;border-collapse:collapse;margin-bottom:4px">' +
-      '<thead><tr><th style="' +
-      thStyle +
-      '">Sequence</th><th style="' +
-      thStyle +
-      '">Scope</th><th style="' +
-      thStyle +
-      '">Purpose</th></tr></thead>' +
-      '<tbody>' +
-      phase2Gaps.map(scopeRow).join('') +
-      '</tbody></table>'
-    : '<div style="font-size:11px;color:var(--rpt-green);padding:6px">No sequence programming gaps identified. All key ASHRAE Guideline 36 sequences appear to be active.</div>';
-
-  // Batch 3 item 4 (design-language pass extended to a flagged spot, per bolding-consistency-
-  // audit.md finding #2): "more human / less colored fill" treatment — colored border + colored
-  // title (var(--rpt-blue) and hardcoded #7c3aed purple) → var(--rpt-rule) border + black title.
   // the headings of the other proposal tables (_RPT_A36_WORK_HEAD); no Phase labels (the Long-Term Vision owns the phases), no narration (critique 2026-12-14)
-  return [
-    '<div style="' + _RPT_A36_WORK_HEAD + '">Scope of Work: Hardware and Sensors</div>' + ph1HTML,
-    '<div style="' + _RPT_A36_WORK_HEAD + '">Scope of Work: BAS Sequence Programming</div>' + ph2HTML,
-  ];
+  var tokens = [];
+  if (hardwareRows.length) tokens.push(scopeToken('Scope of Work: Hardware and Sensors', 'Work Item', hardwareRows));
+  if (sequenceRows.length) tokens.push(scopeToken('Scope of Work: BAS Sequence Programming', 'Sequence', sequenceRows));
+  if (pointRows.length) tokens.push(scopeToken('Scope of Work: Controller Points', 'Point', pointRows));
+  return tokens;
 }
 
 // ─── rptPageASHRAE36ProposalPricing ──────────────────────────────────────────
@@ -24548,10 +24504,18 @@ function _rptA36HardwareCategoryAgg(rows, toggles) {
   var order = [];
   var ioOnlyQty = 0;
   var ioOnlyCount = 0;
+  var ioByKey = {};
+  var ioOnlyKinds = [];
   included.forEach(function (r) {
     if (r.ioOnly) {
       ioOnlyQty += r.qty || 0;
       ioOnlyCount++;
+      var ioKey = r._pointKey || _rptA36HardwareLabel(r);
+      if (!ioByKey[ioKey]) {
+        ioByKey[ioKey] = { key: ioKey, label: _rptA36HardwareLabel(r), qty: 0 };
+        ioOnlyKinds.push(ioByKey[ioKey]);
+      }
+      ioByKey[ioKey].qty += r.qty || 0;
       return;
     }
     var label = _rptA36HardwareLabel(r);
@@ -24569,7 +24533,7 @@ function _rptA36HardwareCategoryAgg(rows, toggles) {
     .sort(function (a, b) {
       return b.lineTotal - a.lineTotal;
     });
-  return { categories: categories, ioOnlyQty: ioOnlyQty, ioOnlyCount: ioOnlyCount };
+  return { categories: categories, ioOnlyQty: ioOnlyQty, ioOnlyCount: ioOnlyCount, ioOnlyKinds: ioOnlyKinds }; // ioOnlyKinds = the controller points that need no new hardware, by point key
 }
 
 /**
@@ -24600,6 +24564,18 @@ function _rptA36OppLineName(opp) {
 // "Carbon Dioxide Sensors in Air Handler Ducts" -> "Carbon Dioxide Sensor in Air Handler Ducts".
 function _rptA36OneDevice(label) {
   return String(label).replace(/s(?=( in | for | on |$))/, '');
+}
+// The name of the work of the programming rows of a line when they are the program of a repeated cause folded into the root of the opportunity (opp.foldedKeys) and not the root's own
+// ("Minimum outdoor air" under the supply air temperature reset); '' when the rows hold the root's own program. The ONE rule: a line with no device of Recommended takes this name
+// (_rptA36OppDetail), and the Itemized tables of every option print the folded program as a line of its own under it (_rptA36ItemizedLines), so all options show it the same way.
+function _rptA36FoldedWorkName(opp, rows) {
+  if (!opp || !opp.foldedKeys || !opp.foldedKeys.length) return '';
+  var ownKeys = [];
+  (rows || []).forEach(function (r) {
+    var rk = r.phase === 2 && !r.ioOnly ? _rptA36ScopeRowKey(r) : '';
+    if (rk && ownKeys.indexOf(rk) < 0) ownKeys.push(rk);
+  });
+  return ownKeys.length && ownKeys.indexOf(opp.key) < 0 ? _rptA36ScopeFirstUpper(ownKeys.map(_rptA36ScopeKeyName).join(' and ')) : '';
 }
 function _rptA36OppDetail(summaryData, estimateState, key, tt) {
   var toggles = (estimateState && estimateState.rowToggles) || {};
@@ -24644,12 +24620,8 @@ function _rptA36OppDetail(summaryData, estimateState, key, tt) {
     // opportunity (a repeated cause folded the sequence into the root: Recommended holds the minimum outdoor air programming, not the supply air temperature reset)
     // takes the name of that work.
     if (g.opp.foldedKeys && g.opp.foldedKeys.length && !devOrder.length) {
-      var ownKeys = [];
-      g.rows.forEach(function (r) {
-        var rk = r.phase === 2 && !r.ioOnly ? _rptA36ScopeRowKey(r) : '';
-        if (rk && ownKeys.indexOf(rk) < 0) ownKeys.push(rk);
-      });
-      if (ownKeys.length && ownKeys.indexOf(g.opp.key) < 0) title = _rptA36ScopeFirstUpper(ownKeys.map(_rptA36ScopeKeyName).join(' and '));
+      var foldedName = _rptA36FoldedWorkName(g.opp, g.rows);
+      if (foldedName) title = foldedName;
     }
     // A sensor line whose only device is another thing than the sensor (a missing terminal airflow point is a zone controller) says both: "Terminal airflow sensor: zone controllers".
     if (g.opp.kind === 'sensor' && /sensors?$/i.test(title) && devOrder.length === 1 && g.rows.every(function (r) { return r.phase === 1; })) {
@@ -24751,7 +24723,8 @@ function _rptA36OppDetail(summaryData, estimateState, key, tt) {
  * devices, basPoints }], subtotalR } or null with no priced rows. One line for each opportunity of one library (_rptA36OppDetail), then one line for each library of each priced row that
  * supports no opportunity (the "Included" items: the sensor checks, the fault report, the control points not in the BAS point list). price is the workbook share of the line (not rounded):
  * the Itemized tables print it in whole dollars, and the Order of Work adds the same whole dollars for the lines of each step, so the two tables never price one work two ways.
- * devices = the devices under a line that has programming too (printed as rows under the line); basPoints = a line of control points not in the BAS point list. Cached on d.
+ * devices = the devices under a line that has programming too (printed as rows under the line); basPoints = a line of control points not in the BAS point list. savings = the whole-dollar saving
+ * of the line per year (null = none): the ONE value of the proposal, the measure of Savings by Measure (_rptSavLineValues). Cached on d.
  */
 function _rptA36ItemizedLines(d, key) {
   d._a36ItemizedLines = d._a36ItemizedLines || {};
@@ -24762,19 +24735,57 @@ function _rptA36ItemizedLines(d, key) {
     var est = typeof _pricingGetEstimate === 'function' ? _pricingGetEstimate(d.project.id) : null;
     var det = _rptA36OppDetail(sd, est, key, sd.tierTotals);
     var lines = [];
+    var typeModel = typeof _rptA36TypeWorkModel === 'function' ? _rptA36TypeWorkModel(d) : null;
     det.lines.forEach(function (l) {
       var hasProgramming = l.progQty > 0 && l.devices.length > 0;
+      // The quantity of a line with devices and programming is its programming (_a36CountRows: sequences + updates) WITHOUT the programs that Work by Opportunity Type prints as rows of
+      // their own (the repeated causes folded into the root of the type, _rptA36IsFoldedRow), so the Itemized quantity and the Work by Opportunity Type count agree (Manager 2026-12-15).
+      var type = typeModel && l.opp && l.opp.n !== undefined ? typeModel.types.filter(function (t) { return t.n === l.opp.n; })[0] : null;
+      var foldedRows = l.rows.filter(function (r) { return type && _rptA36IsFoldedRow(type, r); });
+      var ownRows = l.rows.filter(function (r) { return !(type && _rptA36IsFoldedRow(type, r)); });
+      var ownCounts = _a36CountRows(ownRows);
+      var ownProgramming = ownCounts.sequences + ownCounts.updates;
+      // A line that holds its own rows AND the program of a repeated cause folded into its root (Full Scope: the supply air temperature reset with the minimum outdoor air program) is two lines,
+      // the way Recommended prints the folded program alone (_rptA36FoldedWorkName): the price of the line is shared by the hourly price of the rows of each part (whole dollars, the two parts add
+      // up to the line price), so the option price does not change (Manager 2026-12-15).
+      var foldedName = foldedRows.length && ownRows.length ? _rptA36FoldedWorkName(l.opp, foldedRows) : '';
+      var ownPrice = l.lineTotal;
+      var foldedPrice = 0;
+      if (foldedName) {
+        var ownWeight = ownRows.reduce(function (s, r) { return s + (r.lineTotal || 0); }, 0);
+        var foldedWeight = foldedRows.reduce(function (s, r) { return s + (r.lineTotal || 0); }, 0);
+        if (ownWeight + foldedWeight > 0) {
+          ownPrice = Math.round((l.lineTotal * ownWeight) / (ownWeight + foldedWeight));
+          foldedPrice = l.lineTotal - ownPrice;
+        } else {
+          foldedName = '';
+        }
+      }
       lines.push({
         building: (l.rows[0] && l.rows[0].building) || '',
         library: l.opp.lib,
         work: _rptA36MeasureShortName(l.item.slice(String(l.opp.lib).length + 2)),
-        qty: hasProgramming ? l.progQty : l.qty,
-        price: l.lineTotal,
-        rows: l.rows,
+        qty: hasProgramming ? (ownProgramming > 0 ? ownProgramming : l.progQty) : l.qty,
+        price: ownPrice,
+        rows: foldedName ? ownRows : l.rows,
         devices: hasProgramming ? l.devices : [],
         basPoints: false,
         typeNo: l.opp && l.opp.n !== undefined ? l.opp.n : null, // the number of the opportunity type (the Audit's), for the Itemized table by type
       });
+      if (foldedName) {
+        var foldedCounts = _a36CountRows(foldedRows);
+        lines.push({
+          building: (foldedRows[0] && foldedRows[0].building) || '',
+          library: l.opp.lib,
+          work: _rptA36MeasureShortName(foldedName),
+          qty: foldedCounts.sequences + foldedCounts.updates || foldedRows.reduce(function (s, r) { return s + (r.qty || 0); }, 0),
+          price: foldedPrice,
+          rows: foldedRows,
+          devices: [],
+          basPoints: false,
+          typeNo: l.opp && l.opp.n !== undefined ? l.opp.n : null,
+        });
+      }
     });
     det.included.forEach(function (it) {
       var byLibrary = {};
@@ -24813,6 +24824,12 @@ function _rptA36ItemizedLines(d, key) {
       var priceGap = det.subtotalR - priced.reduce(function (s, l) { return s + l.price; }, 0);
       if (priceGap !== 0) priced.reduce(function (a, l) { return l.price > a.price ? l : a; }).price += priceGap;
     }
+    // The saving of each line (Manager 2026-12-15): the ONE value, the measure of Savings by Measure shared among its lines (_rptSavLineValues). Compliance claims no energy savings; the savings box
+    // off gives none. The Itemized tables and the Order of Work add these same values, so a measure never shows two savings.
+    var lineSavings = key !== 'compliance' && _rptProposalShowSavings(d) && typeof _rptSavLineValues === 'function' ? _rptSavLineValues(d, sd, key, lines) : null;
+    lines.forEach(function (l, i) {
+      l.savings = lineSavings ? lineSavings[i] : null;
+    });
     out = lines.length ? { lines: lines, subtotalR: det.subtotalR } : null;
   }
   d._a36ItemizedLines[key] = out;
@@ -24898,7 +24915,8 @@ var _RPT_A36_ORDER_NAMES = {
  * _rptA36OrderOfWorkSteps(d) - the numbers of each step of the Recommended Order of Work (Manager 2026-12-14): [{ kind, name, libraries, quantity (text), price, savings }] and the total,
  * from the owners: the step plan (_rptA36RecommendedStepPlan: the kinds of work), the priced lines of Recommended (_rptA36ItemizedLines: the step price is the sum of the whole-dollar
  * prices of the Itemized lines of the step) and the estimate of Recommended (_pricingOptionSavingsEstimate, sd.option). The step prices add up to the Recommended price and the step savings to
- * the Recommended saving, exactly (the savings use the same apportionment as Savings by Measure, _rptSavShares). savings is null when the savings box is off or the option has no estimate. null with no plan.
+ * the Recommended saving, exactly: the saving of a step is the sum of the savings of its Itemized lines (line.savings, the ONE value of the proposal: the measure of Savings by Measure,
+ * _rptSavLineValues). savings is null when the savings box is off or the option has no estimate. null with no plan.
  */
 function _rptA36OrderOfWorkSteps(d) {
   var plan = _rptA36RecommendedStepPlan(d);
@@ -24925,26 +24943,20 @@ function _rptA36OrderOfWorkSteps(d) {
   // A difference between the lines and the option price (the Rounding row of the Itemized table) goes to the largest step, so the steps add up to the option price.
   var itemized = _rptA36ItemizedLines(d, 'recommended');
   var prices = kinds.map(function () { return 0; });
+  var lineSavings = kinds.map(function () { return 0; });
   ((itemized && itemized.lines) || []).forEach(function (line) {
     var at;
     line.rows.forEach(function (r) {
       if (at === undefined && stepOf[r.id] !== undefined) at = stepOf[r.id];
     });
     if (at !== undefined && line.price > 0) prices[at] += Math.round(line.price);
+    if (at !== undefined && line.savings) lineSavings[at] += line.savings;
   });
   var priceGap = Math.round(tier.total) - prices.reduce(function (s, v) { return s + v; }, 0);
   if (priceGap !== 0) prices[prices.indexOf(Math.max.apply(null, prices))] += priceGap;
   var est = _rptProposalShowSavings(d) && sd.option ? sd.option.recommended : null;
   var withSavings = !!(est && est.items && est.total && est.total.usd.likely > 0);
-  var savings = null;
-  if (withSavings) {
-    var alone = kinds.map(function () { return 0; });
-    est.items.forEach(function (it) {
-      var i = it.rowIds && it.rowIds.length ? stepOf[it.rowIds[0]] : undefined;
-      if (i !== undefined && it.hasData) alone[i] += it.usd.likely;
-    });
-    savings = _rptSavShares(alone, est.total.usd.likely);
-  }
+  var savings = withSavings ? lineSavings : null;
   var steps = plan.steps.map(function (st, i) {
     var rows = stepRows[i];
     var counts = _a36CountRows(rows);
@@ -25124,27 +25136,17 @@ function rptPageASHRAE36ProposalPricing(n, d, opts) {
       var optionPrice = (_rptA36TierCostData(d).tiers.filter(function (t) { return t.key === c.key; })[0] || {}).total;
 
       // The estimated savings and payback of each line (Service Proposal option costEstimateSavings, Matt 2026-11-25, 38a8f08f): two more columns and a
-      // total row when the box is on and the option has an estimate. Compliance claims no energy savings: no columns. The saving of a line is its share of the
-      // saving of its library: the value of the library is the one of the Savings by Library table (_rptSavLibraryColumn), the shares of the lines are
-      // _rptSavShares of the savings of the lines alone (_pricingLineSavings, the owner is _pricingOptionSavingsEstimate), the same allocation as Savings by Measure. So the lines of a
-      // library add up to its subtotal, the subtotals to the option total (the same total as the Cost Summary: whole dollars, one decimal of years).
+      // total row when the box is on and the option has an estimate. Compliance claims no energy savings: no columns. The saving of a line is line.savings, the ONE value of the proposal
+      // (Manager 2026-12-15: the measure of Savings by Measure, _rptSavLineValues), so a work shows the same saving here, in the Order of Work and in Savings by Measure. The lines add up to the option
+      // total (the same total as the Cost Summary: whole dollars, one decimal of years). The payback is the price of the work over that saving.
       var savEst = _rptProposalShowSavings(d) && c.key !== 'compliance' ? summaryData.option && summaryData.option[c.key] : null;
       var optionCells = savEst ? _rptA36OptionSavingsCells(savEst) : null;
       var savTotal = optionCells ? { savings: optionCells.usd, years: optionCells.years } : null;
       var withSav = !!savTotal;
-      var libraryUsd = {};
-      if (withSav && typeof _rptSavLibraryColumn === 'function') {
-        var savOption = _rptSavOptions(d, summaryData).filter(function (o) { return o.key === c.key; })[0];
-        if (savOption && savOption.T) {
-          var baselineLibs = (summaryData.baseline && summaryData.baseline.libraries) || [];
-          var libraryColumn = _rptSavLibraryColumn(d, savOption, baselineLibs);
-          baselineLibs.forEach(function (lib, i) { libraryUsd[lib.building] = libraryColumn.usd[i]; });
-        }
-      }
 
       // The lines of the option by opportunity type (Matt 2026-12-13: "group the work by type like in the Audit Report"; 2026-12-14: "5-10 pages at most"): one row for each
-      // work of a type, summed over the libraries: No. | Work | Libraries | Quantity | Price | Savings | Payback. The saving of a line is its share of the saving of its library (as
-      // above), so the rows add up to the option total. The lines of no opportunity follow under "Other work"; the control points not in the BAS point list are ONE row at the end.
+      // work of a type, summed over the libraries: No. | Work | Libraries | Quantity | Price | Savings | Payback. The saving of a work is the sum of line.savings (as above),
+      // so the rows add up to the option total. The lines of no opportunity follow under "Other work"; the control points not in the BAS point list are ONE row at the end.
       var byLibrary = {};
       var libraryOrder = [];
       var basQty = 0;
@@ -25166,15 +25168,7 @@ function rptPageASHRAE36ProposalPricing(n, d, opts) {
       var workOf = {};
       libraryOrder.forEach(function (gk) {
         var g = byLibrary[gk];
-        var alone = g.lines.map(function (line) {
-          var own = withSav ? _pricingLineSavings(savEst, line.rows) : null;
-          return own ? own.usd : null;
-        });
-        var anyAlone = alone.some(function (v) { return v !== null; });
-        var libraryValue = libraryUsd[g.building];
-        if (libraryValue === undefined || libraryValue === null) libraryValue = Math.round(alone.reduce(function (s, v) { return s + (v || 0); }, 0));
-        var shares = withSav && anyAlone ? _rptSavShares(alone, libraryValue) : alone.map(function () { return null; });
-        g.lines.forEach(function (line, i) {
+        g.lines.forEach(function (line) {
           var typeNo = line.typeNo === undefined ? null : line.typeNo;
           var wk = (typeNo === null ? 'other' : typeNo) + '|' + line.work;
           if (!workOf[wk]) {
@@ -25185,7 +25179,7 @@ function rptPageASHRAE36ProposalPricing(n, d, opts) {
           if (g.building !== _RPT_A36_SERVER_BUILDING && w.libs.indexOf(gk) < 0) w.libs.push(gk);
           w.qty += line.qty || 0;
           if (line.price > 0) w.price += line.price;
-          if (shares[i] !== null && shares[i] !== undefined) w.sav += shares[i];
+          if (withSav && line.savings) w.sav += line.savings;
         });
       });
       workRows.sort(function (x, y) {
@@ -31808,8 +31802,8 @@ function generateASHRAE36ProposalHTML(data, selectedSections) {
   _flow = _flow.concat([_flowTokens[0], _flowTokens[1], _flowTokens[2], _savingsParts.measure, _savingsParts.library].filter(Boolean));
   // Then the Scope of Work tables, the Itemized tables and the Monthly Savings tables, in the same run (Matt 2026-12-14: "5-10 pages at most"): a short table shares a page.
   if (s.proposalScope === true) {
-    _rptA36ScopeOfWorkBlocks(data).forEach(function (html) {
-      _flow.push(_rptA36BlockToken(html, 'proposalScope'));
+    _rptA36ScopeOfWorkBlocks(data).forEach(function (token) {
+      _flow.push(token);
     });
   }
   if (_costPagesOn && s.costEstimateItemized === true) _flow = _flow.concat(rptPageASHRAE36ProposalPricing(pageNum, data, { itemized: true, tokens: true }));

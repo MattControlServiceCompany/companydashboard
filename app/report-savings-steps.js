@@ -88,10 +88,11 @@ function _rptSavHead(title) {
   };
 }
 
-// ── Savings by Measure ──
-function _rptSavMeasureToken(options) {
-  var withT = options.filter(function (o) { return !!o.T; });
-  if (!withT.length) return null;
+// ── The one value of each measure ──
+// The ONE value of each measure in each option (whole dollars that add up to the rounded option total): { labels (the measure names, largest first), columns (one array for each option
+// of withT, in the order of the labels; null = the option has no value for the measure) }. The Savings by Measure table prints it; the Itemized tables and the Order of Work read it
+// through _rptSavLineValues, so one measure shows one value in every table of the proposal (Manager 2026-12-15).
+function _rptSavMeasureColumns(withT) {
   var labels = [];
   var byOption = withT.map(function (o) {
     var map = {};
@@ -130,6 +131,78 @@ function _rptSavMeasureToken(options) {
       });
     }
   }
+  return { labels: labels, columns: columns };
+}
+
+// The ONE saving of each cost line of an option (Manager 2026-12-15): the value of the measure of the Savings by Measure table (_rptSavMeasureColumns), shared among the lines that hold the
+// measure by what each line saves alone (_rptSavShares). lines = the lines of _rptA36ItemizedLines (each with its rows). Returns one whole-dollar value for each line (null = the line holds
+// no measure with a saving), or null when the option has no estimate. The room CO2 sensors are a measure of their own: they share the line that holds the zone terminal work of their
+// library, so a Full Scope "Demand control ventilation" line holds the air handler measure and the room CO2 sensors. The lines add up to the option total, so the Itemized tables, the
+// Order of Work and the Savings by Measure table never show two values for one measure. No saving is computed here: only the allocation of the owner's values.
+function _rptSavLineValues(d, sd, key, lines) {
+  var est = sd && sd.option ? sd.option[key] : null;
+  if (!est || !est.items || !est.total || !(est.total.usd.likely > 0)) return null;
+  var lineOfRow = {};
+  lines.forEach(function (line, i) {
+    line.rows.forEach(function (r) {
+      if (lineOfRow[r.id] === undefined) lineOfRow[r.id] = i;
+    });
+  });
+  var contributions = {};
+  var names = [];
+  var add = function (name, lineIndex, weight) {
+    if (!contributions[name]) {
+      contributions[name] = [];
+      names.push(name);
+    }
+    contributions[name].push({ line: lineIndex, weight: weight });
+  };
+  est.items.forEach(function (it) {
+    if (it.exempt || !it.hasData || !it.rowIds || !it.rowIds.length) return;
+    var at = lineOfRow[it.rowIds[0]];
+    if (at !== undefined) add(_rptA36MeasureShortName(it.label || it.key || ''), at, it.usd.likely);
+  });
+  (est.co2 || []).forEach(function (c) {
+    if (!c.hasData) return;
+    var host = est.items.filter(function (it) { return it.exempt && it.key === 'vav_dcv' && it.building === c.building && it.rowIds && it.rowIds.length; })[0];
+    var at = host ? lineOfRow[host.rowIds[0]] : undefined;
+    if (at !== undefined) add('Room CO2 sensors', at, c.usd ? c.usd.likely : 0);
+  });
+  var options = _rptSavOptions(d, sd);
+  var withT = options.filter(function (o) { return !!(o.T && o.T.measures && o.T.annual); });
+  var optionAt = withT.map(function (o) { return o.key; }).indexOf(key);
+  var valueOf = {};
+  if (optionAt >= 0) {
+    var measures = _rptSavMeasureColumns(withT);
+    measures.labels.forEach(function (name, r) {
+      var v = measures.columns[optionAt][r];
+      if (v !== null && v !== undefined) valueOf[name] = v;
+    });
+  } else {
+    // no monthly table (no bill months, so no Savings by Measure table): the measures share the lower of the sum of their items and the option total (the overlap is in the total)
+    var alone = names.map(function (name) { return contributions[name].reduce(function (s, x) { return s + x.weight; }, 0); });
+    _rptSavShares(alone, Math.min(_rptSavSum(alone), est.total.usd.likely)).forEach(function (v, k) { valueOf[names[k]] = v; });
+  }
+  var out = lines.map(function () { return null; });
+  names.forEach(function (name) {
+    if (valueOf[name] === undefined) return;
+    var list = contributions[name];
+    var weights = list.map(function (x) { return x.weight; });
+    if (_rptSavSum(weights) === 0) weights = weights.map(function () { return 1; });
+    _rptSavShares(weights, valueOf[name]).forEach(function (v, k) {
+      out[list[k].line] = (out[list[k].line] || 0) + v;
+    });
+  });
+  return out;
+}
+
+// ── Savings by Measure ──
+function _rptSavMeasureToken(options) {
+  var withT = options.filter(function (o) { return !!o.T; });
+  if (!withT.length) return null;
+  var measures = _rptSavMeasureColumns(withT);
+  var labels = measures.labels;
+  var columns = measures.columns;
   var rows = labels.map(function (name, r) {
     return _rptA36Row([name].concat(withT.map(function (o, i) { return columns[i][r] === null ? _RPT_A36_DASH : _fmtUSD(columns[i][r]); })), { right: withT.map(function (o, i) { return i + 1; }) });
   });
