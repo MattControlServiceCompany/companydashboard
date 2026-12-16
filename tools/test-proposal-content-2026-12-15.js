@@ -130,7 +130,7 @@ const ok = (c, m) => {
       const hw = { id: 'o1', building: A, phase: 1, item: 'Carbon Dioxide Sensor (Zone, Standalone)', qty: 3, lineTotal: 450, _pointKey: 'co2_zone_standalone' };
       const sq = { id: 'o2', building: A, phase: 2, seqKey: 'vav_dcv', item: 'Occupancy-Based Ventilation (Zone Terminals)', qty: 3, lineTotal: 90 };
       d._a36ProposalSummary.optional = { recommended: { rows: [hw, sq], totals: { rowShares: { o1: 500, o2: 100 } } } };
-      d._a36ProposalSummary.optionalCo2 = { recommended: { qty: 3, seqQty: 3, price: 600, libs: [{ name: A, sensors: 3, seqs: 3, price: 600 }], estimate: { display: { likely: 100 }, total: { usd: { likely: 99.6 }, years: { likely: 6.02 } }, buildings: [{ building: A, usd: { likely: 99.6 } }] } } };
+      d._a36ProposalSummary.optionalCo2 = { recommended: { qty: 3, seqQty: 3, price: 600, libs: [{ name: A, sensors: 3, seqs: 3, price: 600 }], estimate: { display: { likely: 100 }, total: { usd: { likely: 99.6 }, years: { likely: 6.02 } }, buildings: [{ building: A, usd: { likely: 99.6 } }] }, scope: d._a36ProposalSummary.optional.recommended } }; // v474: the summary passes the owner section on as scope (_rptA36ProposalSummaryData, the one reader of sd.optional)
       delete d._a36AppendixOptional;
       const opt = _rptA36AppendixOptionalRows(d);
       res.opt = opt ? { price: opt.items.reduce((s, r) => s + r.price, 0), sav: opt.items.reduce((s, r) => s + (r.savings || 0), 0), n: opt.items.length, qty: opt.items.map((r) => r.item + ':' + r.qty).join(',') } : null;
