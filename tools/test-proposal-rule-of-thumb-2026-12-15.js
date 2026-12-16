@@ -76,7 +76,8 @@ const ok = (c, m) => {
       const d = collectASHRAE36Data(PID, '2026-12-15', null);
       d._a36ProposalSummary = JSON.parse(JSON.stringify(sd));
       const all = {};
-      ASHRAE36_SECTIONS.proposal.forEach((s) => { all[s.key] = true; });
+      // every section of the proposal, but not the two list-only exports (proposalScopeOnly, proposalItemizedOnly: v472/v473 modes that override the other boxes and print the list alone)
+      ASHRAE36_SECTIONS.proposal.forEach((s) => { all[s.key] = !/^proposal(ScopeOnly|ItemizedOnly)$/.test(s.key); });
       let html = '';
       try { html = generateASHRAE36ProposalHTML(d, all); } catch (e) { res.genError = String(e.message); }
       res.htmlLen = html.length;

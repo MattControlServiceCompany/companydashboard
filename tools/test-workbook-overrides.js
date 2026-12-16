@@ -364,8 +364,17 @@ function auditBox(store, srcs) {
 
   // option / notNow (estimated savings per option, work not recommended now) are new in v370 (Matt 2026-11-19); not in live v.63. recommendedNone is new (Matt 2026-11-19).
   // The phase split (Phase 2 = programming alone, Phase 1 = rest) deliberately differs from live v.63; compare everything else (per-building hw/lb/total shares follow the split too).
+  // v472 (Matt 2026-12-15, one price per item): the totals of an option are raised to one whole-dollar unit price per item (the highest over the options), which live v.63 does not do. The totals
+  // (grand, onePriceBase, onePriceAdded), the "Total" step of the chain, the one-price step and the one-price fixed line of an export set are deliberate differences; everything else must still equal v.63.
+  const isOnePriceLine = (f) => /^Same price for an item/.test(f.item);
   const nonPhase = (t, shares) =>
-    JSON.parse(JSON.stringify(t, (k, v) => (k === 'phase1' || k === 'phase2' || k === 'rowShares' || k === 'optional' || k === 'option' || k === 'baseline' || k === 'notNow' || k === 'recommendedNone' || (shares && (k === 'hw' || k === 'lb' || k === 'total')) ? undefined : v)));
+    JSON.parse(JSON.stringify(t, (k, v) => {
+      if (k === 'phase1' || k === 'phase2' || k === 'rowShares' || k === 'optional' || k === 'option' || k === 'baseline' || k === 'notNow' || k === 'recommendedNone' || (shares && (k === 'hw' || k === 'lb' || k === 'total'))) return undefined;
+      if (k === 'grand' || k === 'onePriceBase' || k === 'onePriceAdded') return undefined;
+      if (k === 'chain' && Array.isArray(v)) return v.filter((c) => c.key !== 'onePrice').map((c) => (c.key === 'total' ? Object.assign({}, c, { amount: undefined }) : c));
+      if (k === 'fixed' && Array.isArray(v)) return v.filter((f) => !isOnePriceLine(f)).length ? v.filter((f) => !isOnePriceLine(f)) : undefined;
+      return v;
+    }));
   // 'baseline' is the key the summary data got in v446 (the one baseline of the Service Proposal); the live v.63 copy has none, so it is not compared (v453).
   // C1. nothing stored: totals, summary data, export sets identical to live v.63; nothing written
   {
@@ -382,7 +391,10 @@ function auditBox(store, srcs) {
       nonPhase(plain(nw._pricingComputeSummaryData('p', est)), true),
       nonPhase(plain(lv._pricingComputeSummaryData('p', est)), true),
     );
-    assert.deepStrictEqual(plain(nw._pricingExportSets('p')), plain(lv._pricingExportSets('p')));
+    assert.deepStrictEqual(nonPhase(plain(nw._pricingExportSets('p'))), nonPhase(plain(lv._pricingExportSets('p'))));
+    // the one price per item never lowers an option total
+    const ownSummary = nw._pricingComputeSummaryData('p', est);
+    for (const k of Object.keys(T)) assert.ok(ownSummary.tierTotals[k].grand >= lv._pricingComputeTotals(T[k], est, 'p').grand, 'one price per item: ' + k + ' total is at least the v.63 total');
     nw.auditEstCompanySettingsHTML('p');
     assert.deepStrictEqual(nw.__writes, [], 'no write on load');
     ok('cost estimate: nothing stored -> totals, summary data and export sets equal live v.63; no key written');
@@ -414,11 +426,15 @@ function auditBox(store, srcs) {
     assert.notStrictEqual(r.grand, base.recommended.grand);
     assert.ok(/Small tools|Tools \(2%/.test(r.workbook.chain.map((x) => x.label).join('|')), 'chain label 2%');
     assert.strictEqual(r.phase1 + r.phase2, r.grand);
+    // v472 (Matt 2026-12-15): the footer of an option is the owner total (one price per item), read with its option key; the workbook of the rows alone (r above) is the part the company settings change
+    const footOf = (k) => c._pricingComputeFilteredTotals(T[k], T[k], est, 'p', k);
+    assert.ok(footOf('recommended').grand >= r.grand, 'one price per item never lowers the total');
     const sets = c._pricingExportSets('p');
+    const fixedOf = (s) => (s.fixed || []).reduce((a, f) => a + f.total, 0);
     sets.forEach((s) => {
       const key = { Compliance: 'compliance', Recommended: 'recommended', 'Full Scope': 'full-scope' }[s.name];
-      assert.strictEqual(s.grand, c._pricingComputeTotals(T[key], est, 'p').grand, 'export set == footer ' + s.name);
-      assert.strictEqual(EW.compute(s.input).summary.total, s.grand);
+      assert.strictEqual(s.grand, footOf(key).grand, 'export set == footer ' + s.name);
+      assert.strictEqual(Math.round((EW.compute(s.input).summary.total + fixedOf(s)) * 100), Math.round(s.grand * 100), 'workbook + fixed lines == set total');
       assert.deepStrictEqual(plain(s.input.baseRates), { EI: 70, DE: 150 });
     });
     const sd = c._pricingComputeSummaryData('p', est);
@@ -451,8 +467,8 @@ function auditBox(store, srcs) {
       fnSrc(read('app/report-engine.js'), '_rptTierTotal') + fnSrc(read('app/report-engine.js'), '_rptHasTierTotal') + fnSrc(read('app/audit-estimate.js'), 'auditEstRoundProposalPrice'),
       rsb,
     );
-    rsb.__t = plain(r);
-    assert.strictEqual(vm.runInContext('_rptTierTotal(__t)', rsb), r.grand, 'proposal == footer');
+    rsb.__t = plain(footOf('recommended'));
+    assert.strictEqual(vm.runInContext('_rptTierTotal(__t)', rsb), footOf('recommended').grand, 'proposal == footer');
     // export file cached total == footer
     const buf = await X.exportSetsBlob(sets, {
       customer: 'Sample',
@@ -462,7 +478,7 @@ function auditBox(store, srcs) {
     });
     const wb = new ExcelJS.Workbook();
     await wb.xlsx.load(buf);
-    for (const s of sets) assert.strictEqual(wb.getWorksheet(s.name + ' Dash').getCell('N36').value.result, s.grand);
+    for (const s of sets) assert.strictEqual(wb.getWorksheet(s.name + ' Dash').getCell('N36').value.result, EW.compute(s.input).summary.total, 'N36 is the workbook of the rows; the Fixed-price sheet adds the fixed lines to the set total');
     ok('cost estimate: company rates/percent/tax -> footer == proposal == export == building shares (' + r.grand + ')');
 
     ['EI', 'DE'].forEach((code) => c.auditEstSetWorkbookConfig('rate', { code, value: '' }));
@@ -500,12 +516,15 @@ function auditBox(store, srcs) {
       'row shares add up',
     );
     const sets = c._pricingExportSets('p');
-    assert.strictEqual(sets[1].grand, r.grand);
+    // v472 (Matt 2026-12-15): the export set, the Summary and the footer carry the owner total (one price per item), never below the workbook of the rows alone
+    const ownFoot = c._pricingComputeFilteredTotals(T.recommended, T.recommended, est, 'p', 'recommended');
+    assert.strictEqual(sets[1].grand, ownFoot.grand);
+    assert.ok(ownFoot.grand >= r.grand);
     assert.strictEqual(sets[1].input.parts[0].unit, parts);
     const sd = c._pricingComputeSummaryData('p', est);
     assert.strictEqual(
       sd.buildings.reduce((s, b) => s + b.tiers.recommended.total, 0),
-      r.grand,
+      ownFoot.grand,
     );
     // compliance tier = h1, h2, s1 (no manual row): typed 50 applies there too
     const comp = c._pricingComputeTotals(T.compliance, est, 'p');

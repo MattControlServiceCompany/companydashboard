@@ -29,7 +29,8 @@ const ok = (c, m) => {
         window._pricingGetEstimate = () => null;
         const sat = (id, qty) => ({ id, phase: 2, seqKey: 'ahu_sat_reset', qty, ioOnly: false });
         const dev = (id, qty) => ({ id, phase: 1, qty, ioOnly: false });
-        window._rptA36OppDetail = () => ({
+        // one detail object for every option: the model joins the lines of the three options by the opportunity object (v472 reads the options lowest cost first, so a new object for each call split every line into rows of one option)
+        const detail = {
           included: [],
           lines: [
             // Alpha: a sequence opportunity on two air handlers (the seq branch)
@@ -37,7 +38,8 @@ const ok = (c, m) => {
             // Beta: a sensor/point opportunity on two air handlers: two fan drives AND the supply air temperature reset row that comes with them
             { opp: { n: 1, lib: 'Beta Library', kind: 'sensor', key: 'sfSpeedCmd', affected: ['Main East', 'Main West'], groupLabel: 'Single Zone Air Handling Unit', units: 2 }, rows: [dev('b1', 2), sat('b2', 2)], devices: [{ label: 'Supply Fan Variable Speed Drives', qty: 2 }], progQty: 2 },
           ],
-        });
+        };
+        window._rptA36OppDetail = () => detail;
         window._a36OpportunityList = () => [
           { n: 1, lib: 'Alpha Library', key: 'ahu_sat_reset', kind: 'seq', affected: ['AHU-1', 'AHU-2'], groupLabel: 'Single Zone Air Handling Unit', units: 2, issueShort: 'Supply Air Temperature Reset', effect: 'Control sequence' },
           { n: 1, lib: 'Beta Library', key: 'sfSpeedCmd', kind: 'sensor', affected: ['Main East', 'Main West'], groupLabel: 'Single Zone Air Handling Unit', units: 2, issueShort: 'Supply Air Temperature Reset', effect: 'Control sequence' },

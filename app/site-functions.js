@@ -2530,6 +2530,9 @@ async function siteResetAllMeterTableSettings() {
    site-ui.js delegates to this array and should NOT maintain its own copy.
 */
 var RELEASE_NOTES = [
+  { v: 'v2026.12.15.474', date: '2026-12-15', title: 'Cost Estimate totals match the Service Proposal',
+    items: [ { type: 'fixed', text: 'The Cost Estimate footer, the Recommended timeline and the Excel export now show the same option totals as the Service Proposal, with one price per item in every option.' },
+      { type: 'changed', text: 'The Excel export shows the price rise from one price per item as its own fixed line, "Same price for an item in every option", so each sheet adds up to the option total.' } ] },
   { v: 'v2026.12.15.473', date: '2026-12-15', title: 'Service Proposal: itemized list only',
     items: [ { type: 'added', text: 'Service Proposal export: "Itemized list only (Full Scope, no prices)" prints only the Full Scope itemized list as Appendix B, with no cover page and no cost or savings.' } ] },
   { v: 'v2026.12.15.472', date: '2026-12-15', title: 'Audit Report and Service Proposal: return air enthalpy and domestic hot water',

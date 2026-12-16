@@ -683,8 +683,8 @@ function _pricingTopSavingsHTML(projId) {
   var all = _pricingRowCache[projId + '_all'];
   var text = '';
   if (rows && all) {
-    var estOf = function (r, a, t) {
-      return _pricingOptionSavingsEstimate(projId, r, est, _pricingComputeFilteredTotals(a, r, est, projId));
+    var estOf = function (r, a, tierKey) {
+      return _pricingOptionSavingsEstimate(projId, r, est, _pricingComputeFilteredTotals(a, r, est, projId, tierKey));
     };
     var none = 'no estimate yet';
     // The savings line opens the formula trace of the option (lib/calc-trace.js, svOptionTrace); a line with no estimate is plain text.
@@ -700,13 +700,13 @@ function _pricingTopSavingsHTML(projId) {
     if (tier === 'both') {
       var rec = _pricingRowCache[projId + '_rec'];
       var recAll = _pricingRowCache[projId + '_recall'];
-      var recEst = rec && recAll ? estOf(rec, recAll) : null;
-      var compEst = estOf(rows, all);
+      var recEst = rec && recAll ? estOf(rec, recAll, 'recommended') : null;
+      var compEst = estOf(rows, all, 'compliance');
       text =
         '<strong>Recommended:</strong> ' + (recEst ? traced(recEst, _pricingOptionTopLineText(recEst, 'recommended') || none, 'recommended', 'Recommended') : _escHtml(none)) +
         ' <span style="color:var(--text3)">|</span> <strong>Compliance:</strong> ' + traced(compEst, _pricingOptionTopLineText(compEst, 'compliance') || none, 'compliance', 'Compliance');
     } else {
-      var oneEst = estOf(rows, all);
+      var oneEst = estOf(rows, all, _pricingTierKeyOf(tier));
       text = traced(oneEst, _pricingOptionTopLineText(oneEst, tier) || 'No savings estimate yet.', tier, tier === 'full-scope' ? 'Full Scope' : tier === 'compliance' ? 'Compliance' : 'Recommended');
     }
   }
@@ -4391,23 +4391,27 @@ function _pricingComputeTotals(rows, estimate, projId) {
   return out;
 }
 
-/* Workbook mode with a building filter: the filtered amounts are the sum of the filtered rows' shares
-   from the FULL estimate (the same shares the timeline and Summary use), never a second workbook
-   compute on the subset. Counts and pending flags still come from the filtered rows. Hourly, and
-   workbook with no filter, return the plain subset totals unchanged. The workbook breakdown stays
-   the full estimate's. */
-function _pricingComputeFilteredTotals(allRows, filteredRows, estimate, projId) {
+/* Workbook mode: the amounts of the footer are the sum of the shown rows' shares from the OWNER total of their option (tierKey; _pricingOwnerTotals: one price per item, the same shares the timeline,
+   the Summary, the Service Proposal and the Excel export use), never a second workbook compute on the subset. With no tierKey (no owner option) a building filter sums the shares of the
+   full-estimate rows priced alone. Counts and pending flags still come from the shown rows. Hourly returns the plain subset totals unchanged. The workbook breakdown stays the full estimate's. */
+function _pricingComputeFilteredTotals(allRows, filteredRows, estimate, projId, tierKey, optionalSection) {
   var t = _pricingComputeTotals(filteredRows, estimate, projId);
   if (!_pricingWorkbookSettings(projId)) return t;
-  // No full-estimate rows given (cache absent): build them on demand, same builders the footer uses.
-  if (!allRows) {
-    var tr = estimate && estimate.tier;
-    var bld =
-      tr === 'recommended' ? buildRecommendedRows : tr === 'full-scope' ? buildFullScopeRows : buildComplianceRows;
-    allRows = _pricingApplyQtyOverrides(projId, _pricingApplyLaborOverrides(projId, bld(projId)));
+  // The workbook total of an option is the owner total: the one price per item in every option (_pricingBuildTierTotals), the number the Service Proposal and the Excel export print.
+  // The footer never prices the rows of its option alone: it adds the owner shares of the rows it shows (a building filter, or "Include hardware" off, which leaves out the phase 1 rows).
+  var full = tierKey ? _pricingOwnerTotals(projId, estimate, tierKey, optionalSection) : null;
+  if (!full) {
+    // No option key given: the plain subset total, or the shares of the full-estimate rows for a building filter.
+    // No full-estimate rows given (cache absent): build them on demand, same builders the footer uses.
+    if (!allRows) {
+      var tr = estimate && estimate.tier;
+      var bld =
+        tr === 'recommended' ? buildRecommendedRows : tr === 'full-scope' ? buildFullScopeRows : buildComplianceRows;
+      allRows = _pricingApplyQtyOverrides(projId, _pricingApplyLaborOverrides(projId, bld(projId)));
+    }
+    if (filteredRows.length === allRows.length) return t;
+    full = _pricingComputeTotals(allRows, estimate, projId);
   }
-  if (filteredRows.length === allRows.length) return t;
-  var full = _pricingComputeTotals(allRows, estimate, projId);
   if (full.method !== 'workbook' || t.grand === null) return t;
   var p1C = 0,
     p2C = 0,
@@ -4427,6 +4431,48 @@ function _pricingComputeFilteredTotals(allRows, filteredRows, estimate, projId) 
   t.method = 'workbook';
   t.workbook = full.workbook;
   return t;
+}
+
+// The build of the owner totals, kept for the length of ONE draw of the Cost Estimate tab or footer (never across draws: the data can change between them).
+var _pricingOwnerMemo = null;
+function _pricingWithOwnerMemo(fn) {
+  if (_pricingOwnerMemo) return fn();
+  _pricingOwnerMemo = { key: null, built: null };
+  try {
+    return fn();
+  } finally {
+    _pricingOwnerMemo = null;
+  }
+}
+// The option a tab tier reads for its base rows: Compare ('both') and the plain Compliance tab read Compliance.
+function _pricingTierKeyOf(tier) {
+  return tier === 'recommended' || tier === 'full-scope' ? tier : 'compliance';
+}
+/* The owner totals of one option (or of its optional room CO2 section): what _pricingBuildTierTotals returns for it, with the one price per item. tierKey is
+   'compliance', 'recommended' or 'full-scope' (the tab tier 'both' reads 'compliance' for its base rows, like _pricingTierRowsSplit). Null when the option has none. */
+function _pricingOwnerTotals(projId, estimate, tierKey, optionalSection) {
+  // Inside one draw (_pricingWithOwnerMemo) the options are built once for the same estimate: the footer, the top line, the timeline and the optional section read the one build.
+  var memo = _pricingOwnerMemo;
+  var memoKey = memo ? String(projId) + '|' + JSON.stringify(estimate) : null;
+  var built = memo && memo.key === memoKey ? memo.built : null;
+  if (!built) {
+    // One compliance memo for the three options, like _pricingComputeSummaryData (every option reads the ASHRAE 36 compliance of the same rows).
+    built =
+      typeof emWithComplianceMemo === 'function'
+        ? emWithComplianceMemo(projId, function () {
+            return _pricingBuildTierTotals(projId, estimate);
+          })
+        : _pricingBuildTierTotals(projId, estimate);
+    if (memo) {
+      memo.key = memoKey;
+      memo.built = built;
+    }
+  }
+  if (optionalSection) {
+    var sec = built.optionalByTier[tierKey];
+    return sec && sec.totals ? sec.totals : null;
+  }
+  return built.tierTotals[tierKey] || null;
 }
 
 /* Compare tab "Rec. Total" amount for one matched recommended row. Hourly: the row's own line total.
@@ -5468,7 +5514,7 @@ function _pricingOptionalZoneCo2HTML(projId, rawRows, remainderRows, tierKey) {
     : all;
   if (!shown.length) return '';
   var toggles = estimate.rowToggles || {};
-  var totals = _pricingComputeFilteredTotals(all, shown, estimate, projId);
+  var totals = _pricingComputeFilteredTotals(all, shown, estimate, projId, tierKey, true);
   var shares = totals.rowShares || null;
   var included = shown.filter(function (r) {
     return toggles[r._baseId || r.id] !== false;
@@ -9084,7 +9130,7 @@ function _pricingRenderCondensedTab(projId, el, estimate, tier) {
   var agg = _pricingComputeCondensedRows(filteredRows, estimate);
   // Workbook mode: line totals are shares of the workbook Hardware / Programming totals (so the
   // subtotals match the footer figures) and the hourly Unit Price column is not shown.
-  var condWb = _pricingComputeFilteredTotals(baseRows, filteredRows, estimate, projId);
+  var condWb = _pricingComputeFilteredTotals(baseRows, filteredRows, estimate, projId, tier === 'full-scope' ? 'full-scope' : 'compliance');
   var condWbOn = condWb.method === 'workbook';
   if (condWbOn) {
     agg = { hw: _auditEstShareLines(agg.hw, condWb.phase1), lb: _auditEstShareLines(agg.lb, condWb.phase2) };
@@ -9560,7 +9606,7 @@ function _pricingComputeRecommendedTimeline(projId) {
   rows = _pricingApplyQtyOverrides(projId, rows);
   if (!rows.length) return null;
 
-  var grandTotals = _pricingComputeTotals(rows, estimate, projId);
+  var grandTotals = _pricingComputeFilteredTotals(rows, rows, estimate, projId, 'recommended'); // the owner total of Recommended (one price per item), the number the footer and the proposal print
   if (grandTotals.grand === null) return null; // nothing priced yet — same silent-until-priced convention as the rest of this file
 
   // naturalRank: buildRecommendedRows' own natural/source row order (building-grouped,
@@ -10698,7 +10744,7 @@ initCostEstimateTab = function initCostEstimateTab(projId) {
     });
   }
 
-  var _tierSplit = _pricingTierRowsSplit(projId, tier === 'recommended' || tier === 'full-scope' ? tier : 'compliance');
+  var _tierSplit = _pricingTierRowsSplit(projId, _pricingTierKeyOf(tier));
   var baseRows = _tierSplit.base;
   var optionalZoneCo2Rows = _tierSplit.optional; // shown apart by _pricingOptionalZoneCo2HTML, never in the totals
   var recRows = null;
@@ -10750,8 +10796,8 @@ initCostEstimateTab = function initCostEstimateTab(projId) {
     _pricingRowCache[projId + '_recall'] = recRowsAll; // the top line of the tab (_pricingTopSavingsHTML) prices Compare with the same rows as the footer
   }
 
-  var totals = _pricingComputeFilteredTotals(baseRows, filteredRows, estimate, projId);
-  var recTotals = recRows ? _pricingComputeFilteredTotals(recRowsAll, recRows, estimate, projId) : null;
+  var totals = _pricingComputeFilteredTotals(baseRows, filteredRows, estimate, projId, _pricingTierKeyOf(tier));
+  var recTotals = recRows ? _pricingComputeFilteredTotals(recRowsAll, recRows, estimate, projId, 'recommended') : null;
 
   var buildings = [];
   var bSet2 = {};
@@ -12188,7 +12234,7 @@ initCostEstimateTab = function initCostEstimateTab(projId) {
   // that wins first) — means this combined "extra info" region absorbs whatever slack is left and
   // scrolls internally if it doesn't fit, instead of anything above it being invisibly cut off.
   // Each table's own bounded max-height/scroll (240px / 220px) is unchanged.
-  var optionalZoneCo2HTML = _pricingOptionalZoneCo2HTML(projId, optionalZoneCo2Rows, _tierSplit.remainder, tier === 'recommended' || tier === 'full-scope' ? tier : 'compliance');
+  var optionalZoneCo2HTML = _pricingOptionalZoneCo2HTML(projId, optionalZoneCo2Rows, _tierSplit.remainder, _pricingTierKeyOf(tier));
   var extraInfoHTML =
     optionalZoneCo2HTML || laborBreakdownHTML || timelineHTML
       ? '<div style="flex:1;min-height:0;overflow:auto;display:flex;flex-direction:column">' +
@@ -12348,7 +12394,7 @@ function _pricingEstimateTypeBarHTML(projId, type) {
 function _pricingWorkbookPanelHTML(projId, wbSet) {
   var est = _pricingGetEstimate(projId);
   var rows = _pricingRowCache[projId];
-  var totals = rows ? _pricingComputeFilteredTotals(_pricingRowCache[projId + '_all'], rows, est, projId) : null;
+  var totals = rows ? _pricingComputeFilteredTotals(_pricingRowCache[projId + '_all'], rows, est, projId, _pricingTierKeyOf(est.tier)) : null;
   var wb = totals && totals.workbook ? totals.workbook : null;
   var ids = ['install_per_point', 'bas_programming', 'sensor_investigation'];
   var D = EstimateWorkbook.DEFAULTS;
@@ -12393,10 +12439,14 @@ var PRICING_EXPORT_TIERS = [
   { key: 'full-scope', label: 'Full Scope' },
 ];
 // The fixed-price lines of a tier for the Excel export (Matt 2026-11-19): the fixedPrice rows _pricingComputeTotals found, no second price.
+// The one price per item (Matt 2026-12-15) raises the total above what the workbook of the rows computes: that rise is one more fixed line of the sheet, so the sheet total is the owner total.
 function _pricingExportFixed(tt) {
-  return (tt.fixedRows || []).map(function (r) {
+  var lines = (tt.fixedRows || []).map(function (r) {
     return { building: r.building, item: r.item, qty: r.qty, unit: r.unit, total: r.c / 100 };
   });
+  var onePrice = tt.onePriceBase != null ? Math.round((tt.grand - tt.onePriceBase) * 100) / 100 : 0;
+  if (onePrice) lines.push({ building: 'All', item: 'Same price for an item in every option (the highest, to the next whole dollar)', qty: 1, unit: 'lump sum', total: onePrice });
+  return lines;
 }
 function _pricingExportSets(projId) {
   var data = _pricingComputeSummaryData(projId, _pricingGetEstimate(projId));
@@ -12409,7 +12459,8 @@ function _pricingExportSets(projId) {
       p.desc = 'Materials, ' + t.label + ' tier';
     });
     var set = { name: t.label, input: input, grand: tt.grand, meta: { title: t.label + ' Cost Estimate' } };
-    if (tt.fixedRows && tt.fixedRows.length) set.fixed = _pricingExportFixed(tt);
+    var fixedLines = _pricingExportFixed(tt);
+    if (fixedLines.length) set.fixed = fixedLines;
     sets.push(set);
   });
   // Optional: Zone CO2 Sensors, one set per tier (priced alone through the same workbook). Not in the
@@ -12421,12 +12472,15 @@ function _pricingExportSets(projId) {
     (oInput.parts || []).forEach(function (p) {
       p.desc = 'Zone CO2 sensors, ' + t.label + ' tier (optional)';
     });
-    sets.push({
+    var optSet = {
       name: 'Opt CO2 ' + t.label,
       input: oInput,
       grand: ot.grand,
       meta: { title: PRICING_OPTIONAL_ZONE_CO2_LABEL + ', ' + t.label },
-    });
+    };
+    var optFixed = _pricingExportFixed(ot);
+    if (optFixed.length) optSet.fixed = optFixed;
+    sets.push(optSet);
   });
   return sets;
 }
@@ -12487,6 +12541,11 @@ async function pricingExportExcel(projId) {
 (function () {
   var _origInitCostEstimateTab = initCostEstimateTab;
   initCostEstimateTab = function (projId) {
+    return _pricingWithOwnerMemo(function () {
+      return _pricingDrawCostEstimateTab(projId, _origInitCostEstimateTab);
+    });
+  };
+  function _pricingDrawCostEstimateTab(projId, _origInitCostEstimateTab) {
     var el = document.getElementById('ptab-cost-estimate-body-' + projId);
     if (!el) return;
     var type = _pricingGetEstimateType(projId);
@@ -12506,7 +12565,7 @@ async function pricingExportExcel(projId) {
         '</div>';
     }
     el.style.overflowY = 'auto';
-  };
+  }
 })();
 
 /* ══════════════════════════════════════════════════════════════════════════════
@@ -12536,7 +12595,10 @@ function _pricingComputeSummaryData(projId, estimate) {
       })
     : _pricingComputeSummaryDataBody(projId, estimate);
 }
-function _pricingComputeSummaryDataBody(projId, estimate) {
+/* The rows and the totals of the three options and of the optional room CO2 sections, with the one price per item applied (Matt 2026-12-15). The ONE owner of the option
+   totals: the Service Proposal, the Excel export, the Summary and the Cost Estimate footer all read what this returns (the footer through _pricingOwnerTotals).
+   Returns { perTier, optionalByTier, tierTotals, bldgOrder }. */
+function _pricingBuildTierTotals(projId, estimate) {
   var tierDefs = [
     { key: 'compliance' },
     { key: 'recommended' },
@@ -12575,6 +12637,19 @@ function _pricingComputeSummaryDataBody(projId, estimate) {
   });
   _pricingOnePricePerRow(tierTotals, perTier);
   _pricingOnePricePerItem(projId, estimate, optionalByTier, tierTotals, perTier);
+  return { perTier: perTier, optionalByTier: optionalByTier, tierTotals: tierTotals, bldgOrder: bldgOrder };
+}
+function _pricingComputeSummaryDataBody(projId, estimate) {
+  var tierDefs = [
+    { key: 'compliance' },
+    { key: 'recommended' },
+    { key: 'full-scope' },
+  ];
+  var built = _pricingBuildTierTotals(projId, estimate);
+  var perTier = built.perTier;
+  var bldgOrder = built.bldgOrder;
+  var optionalByTier = built.optionalByTier;
+  var tierTotals = built.tierTotals;
 
   // The estimated savings and payback of each option (the one owner, _pricingOptionSavingsEstimate) and the items Recommended does not hold.
   var optionEstimate = {};
@@ -12715,6 +12790,11 @@ function _pricingDerivedMeasures(projId) {
 (function () {
   var _origRefreshFooter = _pricingRefreshFooter;
   _pricingRefreshFooter = function (projId) {
+    return _pricingWithOwnerMemo(function () {
+      return _pricingRefreshFooterDraw(projId);
+    });
+  };
+  function _pricingRefreshFooterDraw(projId) {
     var est = _pricingGetEstimate(projId);
     var tier = est.tier || 'compliance';
 
@@ -12737,7 +12817,7 @@ function _pricingDerivedMeasures(projId) {
     }
     var cfg = _pricingGetConfig();
     var catalog = sget('en_pricing_catalog', null);
-    var totals = _pricingComputeFilteredTotals(_pricingRowCache[projId + '_all'], rows, est, projId);
+    var totals = _pricingComputeFilteredTotals(_pricingRowCache[projId + '_all'], rows, est, projId, _pricingTierKeyOf(tier));
     var filterBldg = _pricingBldgFilter[projId] || '';
 
     var _rfCaveatParts = [];

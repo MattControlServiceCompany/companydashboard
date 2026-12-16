@@ -14,7 +14,7 @@ const X = require(path.join(ROOT, 'app/estimate-workbook-export.js'));
 const TEMPLATE = path.join(ROOT, 'app/assets/estimate-template.xlsx');
 const sha = () => crypto.createHash('sha256').update(fs.readFileSync(TEMPLATE)).digest('hex');
 const OUT = process.env.WP6_OUT || null;
-const SHEET_RE = /(Info|Proposal|Dash|Mat & Equip|Labor Rates|CSC Parts Quote|NS)$/;
+const SHEET_RE = /(Info|Proposal|Dash|Mat & Equip|Labor Rates|CSC Parts Quote|NS|Fixed-price)$/;
 
 let n = 0;
 const ok = (m) => {
@@ -178,11 +178,15 @@ sb._pricingGetEstimate = () => est;
   assert.strictEqual(sets.length, 3);
   assert.strictEqual(sets.map((s) => s.name).join('|'), 'Compliance|Recommended|Full Scope');
   const footer = {};
-  for (const k of Object.keys(T)) footer[k] = sb._pricingComputeTotals(T[k], est, 'p').grand;
+  // v472 (Matt 2026-12-15): the footer total of an option is the owner total with one price per item in every option; the footer reads it through its option key
+  for (const k of Object.keys(T)) footer[k] = sb._pricingComputeFilteredTotals(T[k], T[k], est, 'p', k).grand;
+  // the workbook of the rows computes the total without the one-price rise: the set carries that rise as one more fixed line of its sheet (workbook total + fixed lines = set total)
+  const fixedSum = (s) => Math.round((s.fixed || []).reduce((a, f) => a + f.total, 0) * 100) / 100;
+  const workbookOf = (s) => Math.round(EW.compute(s.input).summary.total * 100) / 100;
   const keyOf = { Compliance: 'compliance', Recommended: 'recommended', 'Full Scope': 'full-scope' };
   sets.forEach((s) => {
     assert.strictEqual(s.grand, footer[keyOf[s.name]], 'set grand == footer ' + s.name);
-    assert.strictEqual(EW.compute(s.input).summary.total, s.grand, 'compute() == footer ' + s.name);
+    assert.strictEqual(Math.round((workbookOf(s) + fixedSum(s)) * 100) / 100, s.grand, 'compute() + fixed lines == footer ' + s.name);
   });
   assert.ok(new Set(sets.map((s) => s.grand)).size === 3, 'tiers differ');
   ok('3 tier sets: compute() == page footer total (' + sets.map((s) => s.grand).join(', ') + ')');
@@ -210,7 +214,7 @@ sb._pricingGetEstimate = () => est;
   const wb = new ExcelJS.Workbook();
   await wb.xlsx.load(buf);
   const names = wb.worksheets.map((w) => w.name);
-  assert.strictEqual(names.length, 21);
+  assert.strictEqual(names.length, 21 + sets.filter((x) => x.fixed && x.fixed.length).length, 'sheets: 7 per set + one Fixed-price sheet for each set with a fixed line (the one-price rise)');
   names.forEach((nm) => {
     assert.ok(nm.length >= 1 && nm.length <= 31, 'length ' + nm);
     assert.ok(!/[\[\]:*?\/\\]/.test(nm) && !/^'|'$/.test(nm), 'illegal chars ' + nm);
@@ -222,7 +226,7 @@ sb._pricingGetEstimate = () => est;
     const calc = EW.compute(s.input);
     const cell = wb.getWorksheet(s.name + ' Dash').getCell('N36').value;
     assert.ok(cell && cell.formula, 'N36 keeps its formula (' + s.name + ')');
-    assert.strictEqual(cell.result, s.grand, 'cached N36 == page total ' + s.name);
+    assert.strictEqual(cell.result, workbookOf(s), 'cached N36 == the workbook of the rows (the set total adds its fixed lines) ' + s.name);
     assert.strictEqual(cell.result, calc.summary.total);
     let checked = 0;
     for (const key of Object.keys(calc.cells)) {
@@ -286,7 +290,7 @@ sb._pricingGetEstimate = () => est;
   const one = await X.exportWorkbookSets([sets[1]], meta);
   const w1 = new ExcelJS.Workbook();
   await w1.xlsx.load(one);
-  assert.strictEqual(w1.getWorksheet('Dash').getCell('N36').value.result, sets[1].grand);
+  assert.strictEqual(w1.getWorksheet('Dash').getCell('N36').value.result, workbookOf(sets[1]));
   ok('single set keeps the template sheet names');
   store.en_pricing_workbook_p = { method: 'hourly' };
   assert.strictEqual(sb._pricingExportSets('p').length, 0);
@@ -329,38 +333,42 @@ sb._pricingGetEstimate = () => est;
     const sets2 = sb2._pricingExportSets('p');
     assert.strictEqual(sets2.length, 3);
     const foot2 = {};
-    for (const k of Object.keys(T2)) foot2[k] = sb2._pricingComputeTotals(T2[k], est, 'p').grand;
+    for (const k of Object.keys(T2)) foot2[k] = sb2._pricingComputeFilteredTotals(T2[k], T2[k], est, 'p', k).grand;
     const buf2 = await X.exportWorkbookSets(sets2, meta);
     const wb2 = new ExcelJS.Workbook();
     await wb2.xlsx.load(buf2);
     for (const s of sets2) {
       const k = keyOf[s.name];
       const fx = wb2.getWorksheet(s.name + ' Fixed-price');
-      if (k === 'compliance') {
-        assert.ok(!fx, 'Compliance has no Fixed-price sheet');
-        assert.strictEqual(s.grand, EW.compute(s.input).summary.total);
+      const meters = k === 'compliance' ? 0 : 3;
+      // v472 (Matt 2026-12-15): the one price per item adds one more fixed line (the rise over the workbook of the rows) to the sheet of an option
+      const onePrice = (s.fixed || []).filter((f) => /^Same price for an item/.test(f.item));
+      const nLines = meters + onePrice.length;
+      const wbTotal = EW.compute(s.input).summary.total;
+      if (!nLines) {
+        assert.ok(!fx, s.name + ' has no Fixed-price sheet');
+        assert.strictEqual(s.grand, wbTotal);
         assert.strictEqual(wb2.getWorksheet(s.name + ' Dash').getCell('N36').value.result, foot2[k]);
         continue;
       }
       assert.ok(fx, s.name + ' has a Fixed-price sheet');
-      const wbTotal = EW.compute(s.input).summary.total;
       const noMeters = sb2._pricingComputeTotals(T[k], est, 'p').grand;
       assert.strictEqual(wbTotal, noMeters, 'the workbook input holds no meter parts or hours ' + s.name);
-      let lines = 0;
-      for (let r = 4; r <= 6; r++) {
+      for (let r = 4; r < 4 + meters; r++) {
         assert.strictEqual(fx.getCell('C' + r).value, 1);
         assert.strictEqual(fx.getCell('D' + r).value, 5000);
         assert.strictEqual(fx.getCell('E' + r).value, 5000);
-        lines++;
       }
-      assert.strictEqual(lines, 3);
-      assert.strictEqual(fx.getCell('E8').value.result, 15000, 'fixed section total');
-      assert.strictEqual(fx.getCell('E9').value.result, wbTotal, 'workbook total');
-      assert.strictEqual(fx.getCell('E10').value.result, wbTotal + 15000, 'grand total');
-      assert.strictEqual(fx.getCell('E10').value.result, foot2[k], 'sheet grand total == on-screen tier total ' + s.name);
-      assert.ok(/Dash'!N36$/.test(fx.getCell('E9').value.formula));
+      const fixedTotal = 5000 * meters + onePrice.reduce((a, f) => a + f.total, 0);
+      const tRow = 3 + nLines + 2;
+      const near = (a, b, msg) => assert.ok(Math.abs(a - b) < 0.005, msg + ' ' + a + ' vs ' + b);
+      near(fx.getCell('E' + tRow).value.result, fixedTotal, 'fixed section total');
+      assert.strictEqual(fx.getCell('E' + (tRow + 1)).value.result, wbTotal, 'workbook total');
+      near(fx.getCell('E' + (tRow + 2)).value.result, wbTotal + fixedTotal, 'grand total');
+      near(fx.getCell('E' + (tRow + 2)).value.result, foot2[k], 'sheet grand total == on-screen tier total ' + s.name);
+      assert.ok(/Dash'!N36$/.test(fx.getCell('E' + (tRow + 1)).value.formula));
     }
-    ok('Fixed-price sheet: 3 lines at 5000, total 15000, grand = workbook + 15000 = on-screen tier total (Recommended, Full Scope); Compliance has none');
+    ok('Fixed-price sheet: 3 lines at 5000, total 15000, grand = workbook + fixed lines (the meters and the one-price rise) = on-screen tier total');
   }
 
   // 5. template untouched

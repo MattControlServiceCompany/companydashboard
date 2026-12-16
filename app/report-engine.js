@@ -22454,7 +22454,7 @@ function _rptA36ProposalSummaryData(d) {
       });
       // otherQty = the room CO2 sensors of the other (not dense) rooms, which the proposal does not recommend; estimate = the one estimate of the
       // savings of these rooms (_pricingZoneCo2SavingsEstimate, read through the section summary, never computed here).
-      sd.optionalCo2[tier] = { qty: sensors, seqQty: seqs, price: foot.totalR, libs: libs, otherQty: o.otherSensorQty || 0, estimate: o.estimate || null };
+      sd.optionalCo2[tier] = { qty: sensors, seqQty: seqs, price: foot.totalR, libs: libs, otherQty: o.otherSensorQty || 0, estimate: o.estimate || null, scope: o };
     });
     // The opportunities of the audit: every cost line of the proposal is one of them (_pricingOpportunityLines).
     sd.opps = typeof _a36OpportunityList === 'function' ? _a36OpportunityList(d) : [];
@@ -25089,7 +25089,7 @@ function _rptA36AppendixOptionalRows(d) {
   var sd = _rptA36ProposalSummaryData(d);
   var optionalCo2 = sd && sd.optionalCo2 ? sd.optionalCo2.recommended || sd.optionalCo2.compliance : null;
   var tier = sd && sd.optionalCo2 ? (sd.optionalCo2.recommended ? 'recommended' : 'compliance') : null;
-  var scope = sd && tier && sd.optional ? sd.optional[tier] : null;
+  var scope = optionalCo2 ? optionalCo2.scope : null; // the owner section, passed on by _rptA36ProposalSummaryData (its one reader)
   if (optionalCo2 && scope && scope.rows && scope.rows.length) {
     var est = typeof _pricingGetEstimate === 'function' ? _pricingGetEstimate(d.project.id) : null;
     var toggles = (est && est.rowToggles) || {};

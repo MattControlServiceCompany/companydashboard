@@ -429,7 +429,9 @@ const plain = (x) => JSON.parse(JSON.stringify(x));
       ph.push({ measuresAvailable: 150, allowanceTotal: 1150, emLaborTotal: 1000, overCommitted: false });
     return { phases: ph, programAllowanceTotal: 1, programEmLaborTotal: 1, monthlyAllowance: 1 };
   };
-  const tot = wb._pricingComputeTotals(T.recommended, e, 'p');
+  // v472 (Matt 2026-12-15): the owner total of an option carries one price per item (the highest over the options), so the row shares come from the owner, not from the rows priced alone
+  const sd = wb._pricingComputeSummaryData('p', e);
+  const tot = sd.tierTotals.recommended;
   assert.strictEqual(tot.method, 'workbook');
   const key = (r) => r._baseId || r.id;
   const rowB = {};
@@ -450,7 +452,6 @@ const plain = (x) => JSON.parse(JSON.stringify(x));
     phaseSum += p.measuresTotal;
   });
   assert.strictEqual(phaseSum, tot.grand, 'phases sum to tier total');
-  const sd = wb._pricingComputeSummaryData('p', e);
   sd.buildings.forEach((b) => {
     assert.strictEqual(b.tiers.recommended.total, rowB[b.building] || 0, 'summary == row table ' + b.building);
     if (rowB[b.building]) assert.strictEqual(tlB[b.building], rowB[b.building], 'timeline == row table ' + b.building);
@@ -497,9 +498,10 @@ const plain = (x) => JSON.parse(JSON.stringify(x));
     });
     const hr = make(PEJS(), Object.assign(store(), { en_pricing_workbook_p: { method: 'hourly' } }), T);
     const mn = make(mainPE, Object.assign(store(), { en_pricing_workbook_p: { method: 'hourly' } }), T);
-    const tot = wb._pricingComputeTotals(rows, e, 'p');
-    if (tot.grand === null) continue;
+    // v472 (Matt 2026-12-15): the owner total of an option carries one price per item; the footer reads it with its option key (the 5th argument)
     const sd = wb._pricingComputeSummaryData('p', e);
+    const tot = sd.tierTotals.recommended;
+    if (tot.grand === null) continue;
     const tl = wb._pricingComputeRecommendedTimeline('p');
     const tlB = {};
     if (tl)
@@ -511,12 +513,12 @@ const plain = (x) => JSON.parse(JSON.stringify(x));
       const pickB = names.filter((_, i) => mask & (1 << i));
       const sub = rows.filter((r) => pickB.indexOf(r.building) >= 0);
       subsets++;
-      const f = wb._pricingComputeFilteredTotals(rows, sub, e, 'p');
+      const f = wb._pricingComputeFilteredTotals(rows, sub, e, 'p', 'recommended');
       const sumSummary = sd.buildings
         .filter((b) => pickB.indexOf(b.building) >= 0)
         .reduce((a, b) => a + Math.round(b.tiers.recommended.total * 100), 0);
       // No `_all` cache (condensed tab path): totals built on demand equal the cached-path/footer total.
-      const fNoAll = wb._pricingComputeFilteredTotals(null, sub, e, 'p');
+      const fNoAll = wb._pricingComputeFilteredTotals(null, sub, e, 'p', 'recommended');
       assert.strictEqual(fNoAll.grand, f.grand, 'condensed (no _all) == footer filtered total ' + pickB);
       assert.deepStrictEqual(plain(fNoAll.rowShares), plain(f.rowShares), 'no-_all rowShares == footer ' + pickB);
       if (f.grand !== null) {
@@ -540,8 +542,10 @@ const plain = (x) => JSON.parse(JSON.stringify(x));
         'hourly filtered == main ' + pickB,
       );
     }
-    // no filter: identical to the plain compute
-    assert.deepStrictEqual(plain(wb._pricingComputeFilteredTotals(rows, rows, e, 'p')), plain(tot));
+    // no filter: the footer total is the owner total (the plain compute of the same rows can only be lower: one price per item is the highest)
+    const fAll = wb._pricingComputeFilteredTotals(rows, rows, e, 'p', 'recommended');
+    assert.deepStrictEqual(plain([fAll.grand, fAll.phase1, fAll.phase2, fAll.rowShares, fAll.method]), plain([tot.grand, tot.phase1, tot.phase2, tot.rowShares, tot.method]));
+    assert.ok(fAll.grand >= wb._pricingComputeTotals(rows, e, 'p').grand);
   }
   assert.ok(subsets > 200, 'enough subsets ran: ' + subsets);
   ok('building filter (workbook): any subset == sum of those buildings in Summary/timeline; Hourly == main (' + subsets + ' subsets)');
@@ -597,9 +601,13 @@ const plain = (x) => JSON.parse(JSON.stringify(x));
   assert.strictEqual(hm.grand, hb.grand + 15000, 'hourly: tier total = other rows + 5000 x 3 meters');
   // summary data: tier totals and the per-building amounts
   const sd = wbc._pricingComputeSummaryData('p', est);
-  assert.strictEqual(sd.tierTotals.recommended.grand, withM.grand);
+  // v472 (Matt 2026-12-15): the owner total has one price per item over the options, so it is at least the rows priced alone; the meters stay at 5000 each (one price already)
+  const ownRec = sd.tierTotals.recommended;
+  assert.ok(ownRec.grand >= withM.grand, 'owner total is at least the plain total of the rows');
+  assert.strictEqual(ownRec.rowShares.m1, 5000, 'the fixed meter keeps its price in the owner total');
+  assert.strictEqual(ownRec.rowShares.m2, 10000);
   const bsum = sd.buildings.reduce((a, b) => a + b.tiers.recommended.total, 0);
-  assert.strictEqual(Math.round(bsum * 100), Math.round(withM.grand * 100), 'per-building amounts foot to the tier total');
+  assert.strictEqual(Math.round(bsum * 100), Math.round(ownRec.grand * 100), 'per-building amounts foot to the tier total');
   // a tier with only meters
   const only = wbc._pricingComputeTotals([meter('m1', 'Alpha', 1)], est, 'p');
   assert.strictEqual(only.grand, 5000, 'only meters: 5000');

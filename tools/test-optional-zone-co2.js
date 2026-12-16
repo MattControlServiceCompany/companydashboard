@@ -157,13 +157,13 @@ for (const method of ['hourly', 'workbook']) {
     //    Full Scope (Matt 2026-11-18): the zone CO2 rows are base rows and there is no optional section.
     if (t === 'full-scope') {
       assert.strictEqual(opt.length, 0, t + ': no optional section for Full Scope');
-      assert.strictEqual(sum(base.filter(isZoneCo2Hw), (r) => r.qty), 3 + 2, t + ': zone CO2 sensors are base rows (3 VAV zones + 2 non-exempt fan-powered boxes)');
+      assert.strictEqual(sum(base.filter(isZoneCo2Hw), (r) => r.qty), 3, t + ': zone CO2 sensors are base rows (the 3 VAV zones; v472 Manager 2026-12-15: the fan-powered box CO2 point is a beyond-compliance optional point, not an Audit opportunity, so it is no longer a Full Scope row)');
       const gd = base.filter(isGapDcv);
       assert.strictEqual(gd.length, 1, t + ': zone DCV gap labor is a base row');
       assert.strictEqual(gd[0].qty, 3, t + ': zone DCV gap labor covers the 3 zones');
       assert.ok(base.some((r) => r.phase === 1 && r._pointKey === 'co2_ahu'), t + ': air handler CO2 in base');
       assert.ok(!/Restroom/.test(JSON.stringify(base.map((r) => r.equipment + '|' + r.id))), t + ': exempt space not counted');
-      assert.strictEqual(sum(base.filter((r) => isZoneCo2Hw(r) && r.category === 'fpb'), (r) => r.qty), 2, t + ': fan-powered boxes counted');
+      assert.strictEqual(sum(base.filter((r) => isZoneCo2Hw(r) && r.category === 'fpb'), (r) => r.qty), 0, t + ': fan-powered box CO2 points are not priced (v472: no beyond-compliance point rows)');
       all[t] = { base, opt };
       continue;
     }
@@ -215,11 +215,17 @@ for (const method of ['hourly', 'workbook']) {
       assert.strictEqual(summary.optional[t].rows.length, 0, t + ': summary has no optional rows');
       assert.strictEqual(summary.optional[t].sensorQty, 0, t + ': summary optional quantity 0');
       assert.strictEqual(summary.optional[t].totals, null, t + ': summary has no optional total');
-      assert.strictEqual(summary.tierTotals[t].grand, sb._pricingComputeTotals(rowsBase, est, 'p').grand, t + ': one Full Scope total of all its rows');
+      const fsRaw = sb._pricingComputeTotals(rowsBase, est, 'p').grand;
+      // v472 one price per item: the workbook total is the sum of the rows at one whole-dollar unit price, never below the raw total of the same rows
+      if (method === 'hourly') assert.strictEqual(summary.tierTotals[t].grand, fsRaw, t + ': one Full Scope total of all its rows');
+      else assert.ok(summary.tierTotals[t].grand >= fsRaw, t + ': Full Scope total is at least the raw total of all its rows (one price per item)');
       continue;
     }
     const baseTot = sb._pricingComputeTotals(rowsBase, est, 'p');
-    assert.strictEqual(summary.tierTotals[t].grand, baseTot.grand, t + ': summary base total');
+    // v472 (Matt 2026-12-15, one price per item): in workbook mode the summary total is the sum of the rows at ONE whole-dollar unit price (the highest over the options), so it is never below
+    // the raw workbook total of the same rows; hourly totals are unchanged.
+    if (method === 'hourly') assert.strictEqual(summary.tierTotals[t].grand, baseTot.grand, t + ': summary base total');
+    else assert.ok(summary.tierTotals[t].grand >= baseTot.grand, t + ': summary base total is at least the raw workbook total (one price per item, the highest)');
     assert.deepStrictEqual(plain(summary.perTier[t].map((r) => r.id)), plain(rowsBase.map((r) => r.id)));
     const o = summary.optional[t];
     assert.strictEqual(o.label, 'Optional: Zone CO2 Sensors');
@@ -304,7 +310,7 @@ for (const method of ['hourly', 'workbook']) {
     assert.ok(split.optional.every((r) => !(r.phase === 2) || r.qty === 2), t + ': programming rows at the dense quantity');
   }
   const fs = sb._pricingTierRowsSplit('p', 'full-scope');
-  assert.strictEqual(sum(fs.base.filter(isZoneCo2Hw), (r) => r.qty), 5, 'Full Scope keeps all 3 VAV and 2 fan-powered zone sensors');
+  assert.strictEqual(sum(fs.base.filter(isZoneCo2Hw), (r) => r.qty), 3, 'Full Scope keeps all 3 VAV zone sensors (v472: the 2 fan-powered box CO2 points are beyond-compliance optional points, no longer rows)');
   assert.strictEqual(fs.optional.length, 0);
   ok('tier membership: dense rooms optional (Recommended, Compliance); other rooms in neither; Full Scope unchanged');
 }

@@ -48,7 +48,8 @@ const FORBIDDEN = [
       const run = async (type, style) => {
         openASHRAE36ReportModal(PID, type, true);
         const modal = document.getElementById('ashrae36ReportModal');
-        modal.querySelectorAll('.a36SecCheck').forEach((c) => { c.checked = true; });
+        // every section on, except the two list-only exports (proposalScopeOnly, proposalItemizedOnly: v472/v473 modes that override the other boxes and print the list alone)
+        modal.querySelectorAll('.a36SecCheck').forEach((c) => { c.checked = !/^proposal(ScopeOnly|ItemizedOnly)$/.test(c.dataset.key); });
         const r = modal.querySelector('input[name="a36Style"][value="' + style + '"]');
         if (r) { r.checked = true; if (window._a36StyleChanged) _a36StyleChanged(); }
         generateASHRAE36Preview();

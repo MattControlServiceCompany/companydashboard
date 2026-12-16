@@ -35,9 +35,10 @@ function recognised(label, category, names, key) {
 }
 
 // Manager 2026-12-03: a name with a word of another subject does not cover a key through the category of the unit (a wrong match hides a missing point).
-function notRecognised(label, category, names, key) {
+// notRequired: the point is not scored (v472, Matt 2026-12-15: the domestic hot water temperature is a monitoring point, not an opportunity), so a wrong name must still not cover it, and it is not listed as missing either.
+function notRecognised(label, category, names, key, notRequired) {
   const c = comp('Synthetic Unit', category, names);
-  check(!covered(c, key) && missing(c, key), label + ' does NOT cover ' + category + '.' + key);
+  check(!covered(c, key) && (notRequired ? !missing(c, key) : missing(c, key)), label + ' does NOT cover ' + category + '.' + key);
 }
 notRecognised('"Zone Supply Air Temperature"', 'hwp', ['Zone Supply Air Temperature'], 'hwst');
 notRecognised('"Natural Gas Pressure"', 'hwp', ['Natural Gas Pressure'], 'hwdp');
@@ -45,8 +46,8 @@ notRecognised('"Ph A DP ANI" (electrical phase)', 'hwp', ['Ph A DP ANI'], 'hwdp'
 notRecognised('"Inverter Heater"', 'ahu', ['Inverter Heater'], 'sfStatus');
 notRecognised('"Unit State AV"', 'ahu', ['Unit State AV'], 'sfStatus');
 notRecognised('"Chiller room Ventilation"', 'chwp', ['Chiller room Ventilation'], 'chillerStatus');
-notRecognised('"oaWetBulb" on a Domestic Hot Water unit', 'dhw', ['oaWetBulb'], 'dhwTemp');
-notRecognised('"oaDewpoint" on a Domestic Hot Water unit', 'dhw', ['oaDewpoint'], 'dhwTemp');
+notRecognised('"oaWetBulb" on a Domestic Hot Water unit', 'dhw', ['oaWetBulb'], 'dhwTemp', true);
+notRecognised('"oaDewpoint" on a Domestic Hot Water unit', 'dhw', ['oaDewpoint'], 'dhwTemp', true);
 // the bare names the rule allows
 recognised('"Supply Temperature" on a hot water plant', 'hwp', ['Supply Temperature'], 'hwst');
 recognised('"Supply Water Temperature" on a hot water plant', 'hwp', ['Supply Water Temperature'], 'hwst');
@@ -176,7 +177,7 @@ check(cls('ZN-T', '72.1 F').measure === 'temperature' && cls('XYZ 1', '4.5 A').m
   const cd = comp('Domestic Hot Water', 'dhw', ['Domestic Hot Water Supply Temperature', 'Domestic Hot Water Pump Status']);
   check(covered(cd, 'dhwTemp') && !missing(cd, 'dhwTemp'), 'a Domestic Hot Water unit with a temperature point does not lack it');
   const cl = comp('Domestic Hot Water', 'dhw', ['Domestic Hot Water Pump Status']);
-  check(missing(cl, 'dhwTemp'), 'a Domestic Hot Water unit with no temperature point lacks it');
+  check(!covered(cl, 'dhwTemp') && !missing(cl, 'dhwTemp'), 'a Domestic Hot Water unit with no temperature point is not listed as missing it (v472: not a required point)');
   // Ruling 2026-12-03: when both exist, the supply temperature is the one named, not the return temperature.
   const cs = comp('Domestic Hot Water', 'dhw', ['Domestic Hot Water Return Temperature', 'Domestic Hot Water Supply Temperature']);
   const dhwTempCover = cs.coveredPoints.find((p) => p.categoryKey === 'dhwTemp');
@@ -191,8 +192,8 @@ check(cls('ZN-T', '72.1 F').measure === 'temperature' && cls('XYZ 1', '4.5 A').m
 }
 
 // ── Manager 2026-12-03: an alarm limit is not a measured value; a hot water coil valve is not missing where the building has no hot water plant ──
-notRecognised('"Low Supply Water Temperature" (an alarm limit)', 'dhw', ['Low Supply Water Temperature'], 'dhwTemp');
-notRecognised('"High Supply Water Temperature" (an alarm limit)', 'dhw', ['High Supply Water Temperature'], 'dhwTemp');
+notRecognised('"Low Supply Water Temperature" (an alarm limit)', 'dhw', ['Low Supply Water Temperature'], 'dhwTemp', true);
+notRecognised('"High Supply Water Temperature" (an alarm limit)', 'dhw', ['High Supply Water Temperature'], 'dhwTemp', true);
 notRecognised('"Low Supply Water Temperature" on a hot water plant', 'hwp', ['Low Supply Water Temperature'], 'hwst');
 notRecognised('"High Supply Water Temperature" on a chilled water plant', 'chwp', ['High Supply Water Temperature'], 'chwst');
 notRecognised('"Supply Water Temperature Limit" on a hot water plant', 'hwp', ['Supply Water Temperature Limit'], 'hwst');

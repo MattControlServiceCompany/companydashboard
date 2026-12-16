@@ -330,7 +330,7 @@ const ok = (c, m) => {
     ok(P.ownLine.length === 1 && P.ownLine[0] === 'Delta Library: Supply air temperature reset', 'D5: a line of the root sequence keeps its name: ' + P.ownLine.join(' | '));
     ok(P.sensorLine.length === 1 && /^Delta Library: Terminal airflow sensors: zone controllers$/.test(P.sensorLine[0].split(' || ')[0]), 'D5: a sensor line whose only device is another thing says both: ' + P.sensorLine.join(' | '));
     ok(P.sensorSame.length === 1 && P.sensorSame[0] === 'Delta Library: Terminal Airflow Sensors', 'D5: a sensor line with its own sensor keeps the plain title: ' + P.sensorSame.join(' | '));
-    ok(P.co2Name === P.co2Scope && P.co2Name === 'Demand control ventilation' && P.otherName === 'A label no sequence has', 'D5: the CO2 work has one name in the monthly table and the install detail, and other labels are unchanged: ' + P.co2Name + ' | ' + P.co2Scope + ' | ' + P.otherName);
+    ok(P.co2Name === P.co2Scope && P.co2Name === 'Occupancy-based ventilation (air handling units)' /* v472: the Audit name (Matt 2026-12-15), still one name in both tables */ && P.otherName === 'A label no sequence has', 'D5: the CO2 work has one name in the monthly table and the install detail, and other labels are unchanged: ' + P.co2Name + ' | ' + P.co2Scope + ' | ' + P.otherName);
     ok(P.power.join(',') === 'Alpha Library:false,Beta Library:false', 'D6 guard: a building with no power or electric meter row has no power monitoring ("Not installed"): ' + P.power.join(','));
     ok(errs.length === 0, 'no page error: ' + errs.slice(0, 2).join(' | '));
   } finally {
