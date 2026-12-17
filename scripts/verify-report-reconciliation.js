@@ -18,18 +18,31 @@
 //      as if they were G36 sequences (check (a)).
 // All three were found by hand, one at a time. This script turns that hunt into a standing gate.
 //
-// THE INVARIANT
+// THE INVARIANT (rewritten 2026-12-15, backlog 3c32fa0a)
 // --------------------------------------------------
-// Every client-rendered count or dollar figure must be expressible as a sum, over an EXPLICITLY
-// NAMED predicate, of ONE canonical row universe U = buildCatalogRows(projId) (tiers/timeline are
-// declared filters or supersets of U). For each document:
-//   (a) every rendered total equals the sum of its rendered parts EXACTLY -- the SAME rounding
-//       applied to parts and to the total;
-//   (b) U minus the union of all rendered predicates is either empty, or is itself rendered as a
-//       named, zero-dollar section (e.g. "Future Work"/an exclusion note) -- no silent truncation;
-//   (c) no rendered figure reads a raw accumulator (p.totalMissingHardwarePoints,
-//       p.totalNotReadySequences, eq.compliance.missingPoints, ...) where a priced, deduped
-//       counterpart (buildCatalogRows) exists.
+// Two universes, never one:
+//   S = the SOURCE: the Equipment Matrix, as the audit reads it (collectASHRAE36Data -> buildings[].equipResults[]:
+//       compliance.missingPoints, compliance.reviewPoints, seqReadiness). The Audit Report is a full BAS audit: it states every
+//       gap of S. A gap with no price, no map entry or no hardware row is still a finding (never silently skipped).
+//   U = the PRICED rows: buildCatalogRows(projId) and the option rows of _pricingComputeSummaryData. The Service Proposal
+//       prices the gaps of S. U is checked AGAINST S and against the itemized list; U is never the source of an Audit finding.
+// Until 2026-12-15 this gate made U the truth and forbade a figure that read compliance.missingPoints. That rule hid the defect it
+// existed to find: the 12/10 Audit built its findings from priced rows, so a required gap with no price dropped out of the Audit and
+// no check could see it. The checks of tools/lib/report-reconcile.js (run in the page by reconcileInPage) now hold, on top of the
+// (a)/(b)/(c) checks below:
+//   A  every Matrix gap of an audited unit is a finding or a review flag; every finding traces to a gap; the Audit counts equal the
+//      sum of their parts; no gap is printed as missing when the raw points of the unit do not prove it;
+//   P  every priced row is in the itemized list; the items add up to each library subtotal, to the option total and to the Cost Summary
+//      price; the library savings equal Savings by Library; the line savings add up to Savings by Measure; one price for one row;
+//   X  every Proposal value that restates an Audit fact (types, units per type, counts per library, readiness score) equals the Audit value;
+//   F  no "No charge" and every money cell of the Proposal has a "$".
+// A check that cannot run is "not evaluated" and FAILS here: nothing is skipped without a flag.
+// The original rendered-figure checks (a)/(b)/(c) stay:
+//   (a) every rendered total equals the sum of its rendered parts EXACTLY -- the SAME rounding applied to parts and to the total;
+//   (b) U minus the union of all rendered predicates is either empty, or is itself rendered as a named, zero-dollar section
+//       (e.g. "Future Work"/an exclusion note) -- no silent truncation;
+//   (c) no Proposal figure reads a raw accumulator (p.totalMissingHardwarePoints, p.totalNotReadySequences) where a priced, deduped
+//       counterpart (buildCatalogRows) exists. This rule is for the PROPOSAL only. The Audit reads the Matrix (S).
 //
 // HOW TO ADD A NEW FIGURE TO THE REGISTRY
 // --------------------------------------------------
@@ -80,6 +93,7 @@
 'use strict';
 const path = require('path');
 const fs = require('fs');
+const { reconcileInPage } = require('../tools/lib/report-reconcile.js');
 
 // REPO_ROOT must resolve to the tree this script is actually running FROM (primary checkout
 // or a git worktree), not a fixed path -- otherwise the gate silently grades a different tree
@@ -307,6 +321,43 @@ const REGISTRY = [
       };
     },
   },
+  // ── Source-to-report checks (tools/lib/report-reconcile.js), 2026-12-15 ──
+  ...[
+    ['A1', 'Audit', 'a', 'every Matrix missing point of an audited unit is a finding'],
+    ['A2', 'Audit', 'a', 'every blocked or partial sequence of an audited unit is a finding'],
+    ['A3', 'Audit', 'a', 'every finding traces back to a gap of the Matrix'],
+    ['A5', 'Audit', 'a', 'the counts of the Audit equal the sum of their parts'],
+    ['A7', 'Audit', 'a', 'no gap is printed as missing when the raw points do not prove it'],
+    ['P1', 'Service Proposal', 'b', 'every priced row of an option is in its Itemized List'],
+    ['P2', 'Service Proposal', 'a', 'items = library subtotals = option total = Cost Summary price'],
+    ['P3', 'Service Proposal', 'a', 'library savings of the Itemized List = Savings by Library'],
+    ['P4', 'Service Proposal', 'a', 'line savings = Savings by Measure'],
+    ['P5', 'Service Proposal', 'a', 'one price for one row (line prices = workbook shares)'],
+    ['P8', 'Service Proposal', 'a', 'the savings fit never falls back silently'],
+    ['X1', 'Audit and Proposal', 'a', 'the types of the Proposal are the types of the Audit'],
+    ['X2', 'Audit and Proposal', 'a', 'the counts per library of the Proposal are the Audit counts'],
+    ['X3', 'Audit and Proposal', 'a', 'the readiness score of the Proposal is the Audit score'],
+    ['F1', 'Service Proposal', 'a', 'no "No charge"; every money cell has a "$"'],
+  ].map(([checkId, doc, checkType, predicate]) => ({
+    id: 'reconcile-' + checkId,
+    doc,
+    checkType,
+    site: 'tools/lib/report-reconcile.js ' + checkId,
+    predicate,
+    run(b) {
+      const r = b.reconcile;
+      const c = r && r.checks ? r.checks.filter((x) => x.id === checkId)[0] : null;
+      if (!c) return { pass: false, compared: 'check ' + checkId + ' did not run', expected: 'a result', actual: r && r.checks ? r.checks.map((x) => x.id) : r };
+      const open = (r.notEvaluated || []).filter((n) => n.id === checkId);
+      const na = (r.notApplicable || []).filter((n) => n.id === checkId);
+      return {
+        pass: c.violations.length === 0 && open.length === 0,
+        compared: checkId + ': ' + c.violations.length + ' violation(s), ' + open.length + ' not evaluated; units ' + r.stats.units + ', Matrix missing points ' + r.stats.missingPoints + ', review points ' + r.stats.reviewPoints + ', findings ' + r.stats.findings + (na.length ? '; NOT APPLICABLE: ' + na[0].reason : '') + '; options with savings ' + JSON.stringify(r.stats.savingsOptions) + ', priced options ' + JSON.stringify(r.stats.options),
+        expected: 'no violation, evaluated',
+        actual: c.violations.map((v) => v.message).concat(open.map((n) => 'NOT EVALUATED: ' + n.reason)),
+      };
+    },
+  })),
 ];
 
 // ── In-page data gathering (ONE evaluate call -- report-engine.js globals can go away after any
@@ -537,7 +588,7 @@ function printReport(label, results, bundle) {
 // Energy report checks use the project with the most Utility Data buildings whose collectReportData
 // is not null. Ties go to the lowest id. No eligible project returns null and the check FAILS.
 async function pickProjects(page) {
-  return page.evaluate(() => {
+  return page.evaluate((forcedProj) => {
     const projects = DB.get('en_projects', []);
     const best = (scoreOf) => {
       let pick = null;
@@ -554,8 +605,10 @@ async function pickProjects(page) {
       });
       return pick && pick.id;
     };
+    const forced = forcedProj ? projects.filter((proj) => String(proj.id) === String(forcedProj))[0] : null;
+    if (forcedProj && !forced) throw new Error('--proj ' + forcedProj + ' is not a project of the data');
     return {
-      audit: best((id) => {
+      audit: forced ? forced.id : best((id) => {
         const data = collectASHRAE36Data(id);
         return data ? data.portfolio.totalEquip + (data.portfolio.totalLighting || 0) : 0;
       }),
@@ -564,7 +617,7 @@ async function pickProjects(page) {
         return buildingCount && collectReportData(id, null, null, 'quarterly') ? buildingCount : 0;
       }),
     };
-  });
+  }, args.proj && args.proj !== true ? args.proj : null);
 }
 
 // ── Main ─────────────────────────────────────────────────────────────────────────────────────
@@ -622,6 +675,8 @@ async function pickProjects(page) {
     bundle.energyProjId = picked.energy;
     const letterhead = picked.energy ? await gatherLetterheadData(page, picked.energy) : { noProject: true, errors: [] };
     bundle.letterhead = letterhead;
+    // Source-to-report checks (2026-12-15): one more in-page run on the same audit project.
+    bundle.reconcile = picked.audit ? await page.evaluate(reconcileInPage, { projId: picked.audit, render: true }) : null;
     const harnessErrors = (bundle.errors || []).concat(letterhead.errors || []);
     if (harnessErrors.length) {
       console.error('HARNESS ERROR(S) inside page.evaluate:');
