@@ -479,6 +479,7 @@ async function gatherPageData(page, projId) {
       // ── Generate the REAL Proposal HTML (all sections ON, incl. opt-in Cost Estimate) ──
       const proposalSections = {};
       (ASHRAE36_SECTIONS.proposal || []).forEach((s) => {
+        if (s.key === 'proposalItemizedOnly' || s.key === 'proposalScopeOnly') return; // the list-only boxes override every other box: the full Proposal has them off
         proposalSections[s.key] = true;
       });
       const proposalHTML = generateASHRAE36ProposalHTML(data, proposalSections);

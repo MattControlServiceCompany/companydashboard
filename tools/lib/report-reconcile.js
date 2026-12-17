@@ -57,7 +57,7 @@ function reconcileInPage(opts) {
   var proposalHolder = null;
   if (opts.render) {
     var sections = {};
-    (ASHRAE36_SECTIONS.proposal || []).forEach(function (s) { sections[s.key] = true; });
+    (ASHRAE36_SECTIONS.proposal || []).forEach(function (s) { if (s.key !== 'proposalItemizedOnly' && s.key !== 'proposalScopeOnly') sections[s.key] = true; }); // the two list-only boxes override every other box (generateASHRAE36ProposalHTML): the full Proposal has them off
     proposalHolder = document.createElement('div');
     proposalHolder.innerHTML = generateASHRAE36ProposalHTML(d, sections);
   }
@@ -83,6 +83,13 @@ function reconcileInPage(opts) {
     var own = f.kind === 'sensor' ? _a36DetMissingCats(f.key) : [];
     return own.concat(f.missingKeys || []);
   };
+  // The gaps the raw points do not prove (ctx.model.unproven = _a36DetUnprovenGaps, Matt 2026-12-15): never a finding, never priced, never dropped. A1 and A2 accept a gap that is on
+  // this list (it is accounted for, with its evidence: the related raw points and the screen that proves it) and still fail a gap that is neither a finding nor on the list.
+  var unprovenList = ctx.model.unproven || [];
+  var unprovenEntry = function (lib, eq, key) {
+    return unprovenList.filter(function (g) { return g.lib === lib && norm(g.unit) === norm(eq.name || 'Unknown') && g.key === key; })[0] || null;
+  };
+  result.stats.unprovenListed = unprovenList.length;
   var namesUnit = function (f, eq) {
     return (f.affected || []).some(function (name) { return norm(name) === norm(eq.name || 'Unknown'); });
   };
@@ -97,6 +104,7 @@ function reconcileInPage(opts) {
           if (pointKeysOf(f).indexOf(mp.categoryKey) < 0) return false;
           return namesUnit(f, u.eq) || !(f.affected || []).length; // a finding of the whole library names no unit
         });
+        if (!named && unprovenEntry(u.lib, u.eq, mp.categoryKey)) return; // on the internal unproven list: accounted for, not a violation
         if (!named) add(violation(u.lib, u.eq.name, mp.categoryKey, 'AUDIT-COMPLETE ' + u.lib + ' / ' + u.eq.name + ': required point ' + mp.categoryKey + ' (' + mp.categoryLabel + ') is missing in the Matrix. No finding and no review flag names it.'));
       });
     });
@@ -111,6 +119,9 @@ function reconcileInPage(opts) {
           if (f.key !== seqKey && (f.foldedKeys || []).indexOf(seqKey) < 0) return false;
           return namesUnit(f, u.eq);
         });
+        // a sequence that lacks only points of the unproven list is accounted for by that list
+        var lacks = sr[seqKey].missingCats || [];
+        if (!named && lacks.length && lacks.every(function (c) { return !!unprovenEntry(u.lib, u.eq, c); })) return;
         if (!named) add(violation(u.lib, u.eq.name, seqKey, 'AUDIT-COMPLETE-SEQ ' + u.lib + ' / ' + u.eq.name + ': sequence ' + seqKey + ' is ' + sr[seqKey].status + '. No finding names it.'));
       });
     });
@@ -305,7 +316,9 @@ function reconcileInPage(opts) {
         if (it.exempt || !it.hasData || !it.rowIds || !it.rowIds.length) return;
         var at = lineOfRow[it.rowIds[0]];
         if (at === undefined) return;
-        (measuresOfLine[at] = measuresOfLine[at] || {})[_rptA36MeasureShortName(it.label || it.key || '')] = true;
+        // the measure of an item is named as _rptSavLineValues names it (app/report-savings-steps.js): the items of the disabled sequences are "Sequence disabled", never the Economizer
+        // they carry as a label (single-source-of-truth note: that rule is in the owner as a literal, there is no exported name function to call)
+        (measuresOfLine[at] = measuresOfLine[at] || {})[/^opp_disabledSequences/.test(it.rowIds[0]) ? 'Sequence disabled' : _rptA36MeasureShortName(it.label || it.key || '')] = true;
       });
       measures.labels.forEach(function (name, r) {
         var cell = column[r];
@@ -367,7 +380,13 @@ function reconcileInPage(opts) {
       var auditUnits = {};
       fs.forEach(function (f) { (f.affected || []).forEach(function (u) { auditUnits[f.lib + '|' + norm(u)] = true; }); });
       var proposalUnits = {};
-      type.rows.forEach(function (row) { ((row.opp && row.opp.affected) || []).forEach(function (u) { proposalUnits[row.lib + '|' + norm(u)] = true; }); });
+      // one cost line of the Proposal holds the priced rows of a library and key for ALL groups of a type (one row of 9 units when two groups of an air handler type lack the same point); its opp is the
+      // finding of the first group only. The units of a line are the units of every finding of the type with the same library and key.
+      type.rows.forEach(function (row) {
+        fs.forEach(function (f) {
+          if (row.opp && f.lib === row.opp.lib && f.key === row.opp.key) (f.affected || []).forEach(function (u) { proposalUnits[row.lib + '|' + norm(u)] = true; });
+        });
+      });
       if (Object.keys(auditUnits).length !== Object.keys(proposalUnits).length) add(violation('', '', 'type ' + type.n, 'PROP-AUDIT-TYPE-UNITS type ' + type.n + ' "' + type.name + '": the Audit names ' + Object.keys(auditUnits).length + ' units, the Proposal rows name ' + Object.keys(proposalUnits).length + '.'));
     });
   });

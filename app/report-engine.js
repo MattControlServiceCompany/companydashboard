@@ -24574,6 +24574,7 @@ function _rptA36HardwareCategoryAgg(rows, toggles) {
   included.forEach(function (r) {
     if (r.ioOnly) {
       if (r.coveredByDevice) return; // a point that comes with a new drive has no line, so no row here (Manager 2026-12-15: the page agrees with the Itemized List)
+      if (A36_DET_UNPROVEN_GAPS[r._pointKey]) return; // the raw points do not prove the gap: never a $0 point of the scope (Matt 2026-12-15), it stays on the internal list (_a36DetUnprovenGaps)
       ioOnlyQty += r.qty || 0;
       ioOnlyCount++;
       var ioKey = r._pointKey || _rptA36HardwareLabel(r);

@@ -243,7 +243,7 @@ const ok = (c, m) => {
           claims: _rptSavLineClaims({ option: { x: est } }, 'x', lines),
           noOption: _rptSavLineClaims({ option: {} }, 'x', lines),
           dashCells: _rptA36ItemizedSavingsCells(null),
-          src: String(_pricingOptionSavingsEstimate) + '\n' + String(_pricingApplyEstimateMembership) + '\n' + String(buildOpportunityLaborRows),
+          src: String(_pricingOptionSavingsEstimateUncached) + '\n' + String(_pricingApplyEstimateMembership) + '\n' + String(buildOpportunityLaborRows),
           itemSrc: String(rptPageASHRAE36ProposalPricing) + String(_rptA36OrderOfWorkSteps) + String(_rptA36ItemizedLines),
           libSrc: String(_rptSavLibraryToken),
           overrideNames: ['supply air temperature', 'duct static pressure', 'hot water differential pressure', 'chilled water differential pressure', 'hot water supply'].map((p) => _rptA36MeasureShortName('Remove the manual override on the ' + p + ' setpoint')),
@@ -256,7 +256,7 @@ const ok = (c, m) => {
         hw('h1', 'mat', 'Duct Temperature Sensors', 8),
         hw('h2', 'discFlow', 'Zone Controllers', 10),
         hw('h3', 'co2_zone_standalone', 'Carbon Dioxide Sensors in Rooms', 192),
-        hw('h4', 'raDampCmd', 'Outdoor/Return Air Damper Actuators', 15, { ioOnly: true, lineTotal: 0 }),
+        hw('h4', 'oaDampCmd', 'Outdoor/Return Air Damper Actuators', 15, { ioOnly: true, lineTotal: 0 }),
         hw('h5', 'termFanStatus', 'Terminal Fan Status', 12, { ioOnly: true, lineTotal: 0 }),
         hw('h6', 'coolSP', 'Cool Setpoint', 7, { ioOnly: true, lineTotal: 0 }),
         hw('h7', 'fdd', 'Equipment Fault Reports', 1, { isFddAddon: true }),
@@ -362,7 +362,7 @@ const ok = (c, m) => {
     const kindRowsFull = out.kindFull.filter((c) => c.length === 4 && c[0] !== 'Total devices');
     ok(devRows.length === kindRowsFull.length && devRows.every((r) => kindRowsFull.some((k) => k[0] === r[0] && num(k[3]) === num(r[1]))), 'B. every device row has the name and the Full Scope count of its Devices by Kind row: ' + JSON.stringify(kindRowsFull.map((k) => [k[0], k[3]])));
     ok(out.hardware.some((r) => r[0] === 'Total devices' && num(r[1]) === out.counts.sensors) && out.facts.devices === out.counts.sensors, 'B. the Total devices row is the count of _a36CountRows: ' + out.counts.sensors);
-    ok(pointRows.length === 2 && pointRows.some((r) => num(r[1]) === 15) && pointRows.some((r) => num(r[1]) === 12) && !out.points.some((r) => /setpoint|^Total/i.test(r[0])) && out.pointHeads.join('|') === 'Point|Scope|Purpose' && !out.hardware.some((r) => /points?$/.test(r[1])), 'B. the controller points are rows of "N points" (15 and 12) in their own table Point | Scope | Purpose, with no total row, never in the Hardware table; the setpoint points are not listed: ' + JSON.stringify(out.points));
+    ok(pointRows.length === 1 && pointRows.some((r) => num(r[1]) === 15) && !out.points.some((r) => /terminal fan status/i.test(r[0])) && !out.points.some((r) => /setpoint|^Total/i.test(r[0])) && out.pointHeads.join('|') === 'Point|Scope|Purpose' && !out.hardware.some((r) => /points?$/.test(r[1])), 'B. the controller points are rows of "N points" (15; the 12 terminal fan status points are on the unproven list, never a $0 point of the scope, Matt 2026-12-15) in their own table Point | Scope | Purpose, with no total row, never in the Hardware table; the setpoint points are not listed: ' + JSON.stringify(out.points));
     const seqRows = out.sequences.filter((r) => /sequences?$/.test(r[1]) && !/^Total /.test(r[0]));
     ok(seqRows.reduce((s, r) => s + num(r[1]), 0) === out.counts.sequences && out.counts.sequences === out.facts.sequences && out.counts.sequences === 212, 'B. the sequence rows add up to the Full Scope sequences (212, the Sequences column of Work by Opportunity Type): ' + JSON.stringify(seqRows.map((r) => r.slice(0, 2))));
     ok(seqRows.some((r) => r[0] === 'Occupancy-based ventilation (zone terminals)' && num(r[1]) === 192) && seqRows.some((r) => r[0] === 'Occupancy-based ventilation (air handling units)' && num(r[1]) === 4) && out.sequences.some((r) => r[0] === 'Total sequences' && num(r[1]) === 212), 'B. the air handler and the zone terminal work are two rows (4 and 192); the Total sequences row is 212');

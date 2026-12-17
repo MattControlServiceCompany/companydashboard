@@ -39,12 +39,12 @@ const ok = (c, m) => {
       const mk = (id, b, cat, name, p) => ({ id, building: b, category: cat, equipName: name, location: '', controllerType: 'Sample Controller', points: p, pointsRaw: Object.assign({}, p) });
       const fans = { 'Supply Fan Status': 'On', 'Supply Fan Command': 'On' };
       const full = Object.assign({}, fans, { 'Supply Air Temp': '55.2 F', 'Return Air Temp': '72.1 F', 'Duct Static Pressure': '1.1 in H2O', 'Outside Air Temp': '61 F' });
-      const zone = { 'Zone Temp': '72.4 F', 'Zone Cooling Setpoint': '74', 'Zone Heating Setpoint': '70', 'AHU Supply Fan Status': 'On' };
+      const zone = { 'Zone Temp': '72.4 F', 'Zone Cooling Setpoint': '74', 'Zone Heating Setpoint': '70' };
       const A = 'Alpha Library';
       const B = 'Beta Library';
       const rows = [
         mk('a1', A, 'ahu', 'AHU-1', full),
-        mk('a2', A, 'ahu', 'AHU-2', Object.assign({}, fans, { 'Supply Air Temp': '56 F' })),
+        mk('a2', A, 'ahu', 'AHU-2', { 'Supply Air Temp': '56 F' }),
         mk('a3', A, 'vav', 'VAV-101', zone),
         mk('a4', A, 'vav', 'VAV-102', zone),
         mk('a5', A, 'ef', 'EF-1', { 'Fan Status': 'On' }),
@@ -113,6 +113,21 @@ const ok = (c, m) => {
     ok(stats.reviewPoints > 0, 'the fixture holds a review point (a gap the raw names do not prove): ' + stats.reviewPoints);
     ok((stats.options || []).length === 3, 'the fixture prices all three options (' + (stats.options || []).join(',') + ')');
     ok(stats.moneyCellsChecked > 0, 'money cells were checked in the Proposal tables (' + stats.moneyCellsChecked + ')');
+    // The unproven gaps (Matt 2026-12-15): the honest fixture holds supply fan status gaps of the zone units that the raw points do not prove. They are on the internal list and
+    // count as accounted for (A1 passes). The mutation drops them from that list: A1 must then fail, so a gap that is neither a finding nor listed is still caught.
+    ok(stats.unprovenListed > 0, 'the fixture holds gaps on the internal unproven list (' + stats.unprovenListed + ')');
+    await page.evaluate(() => {
+      window.__realUnprovenGaps = window._a36DetUnprovenGaps;
+      window._a36DetUnprovenGaps = function (d) { return window.__realUnprovenGaps(d).filter((g) => g.key !== 'fanStatus'); };
+    });
+    let mutated;
+    try {
+      mutated = await page.evaluate(reconcileInPage, { projId: PID, render: false });
+    } finally {
+      await page.evaluate(() => { window._a36DetUnprovenGaps = window.__realUnprovenGaps; });
+    }
+    const a1 = mutated.checks.filter((c) => c.id === 'A1')[0];
+    ok(a1 && !a1.pass && a1.violations.some((v) => v.key === 'fanStatus'), 'mutation: a gap dropped from the unproven list and not a finding fails A1 (' + (a1 ? a1.violations.length : 'no A1') + ' violations)');
     ok(errs.length === 0, 'no page errors: ' + errs.slice(0, 2).join(' | '));
   } finally {
     await ctx.close();
