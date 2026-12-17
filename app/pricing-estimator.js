@@ -2325,6 +2325,23 @@ const PRICE_POINT_MAP = {
 // (round 5 C5, round 7 R4). Used by buildCatalogRows for the keys of _pricingDriveIsPriced.
 const PRICE_POINT_MAP_DRIVE_IO = { defaultSku: null, qtyRule: 'perUnit', flags: ['ioOnly'], note: 'Controller I/O' };
 
+// A required point of the Equipment Matrix that has no PRICE_POINT_MAP entry (a missing mapping) is never dropped (Matt 2026-12-15: nothing is silently
+// skipped). buildCatalogRows turns it into a row of the noSku pattern with no cover price: the row shows in the Cost Estimate as "price needed" and adds
+// nothing to a total until a price is typed. mp = the missing point of compliance.missingPoints ({ categoryKey, categoryLabel, ashrae36Section }).
+function _pricingUnpricedPointEntry(mp) {
+  var section = String((mp && mp.ashrae36Section) || '').replace(/^[§\s]+/, '');
+  return {
+    defaultSku: null,
+    qtyRule: 'perUnit',
+    flags: ['noSku'],
+    priceNeeded: true,
+    label: (mp && (mp.categoryLabel || mp.categoryKey)) || '',
+    note: 'Price needed: this required point has no catalog hardware or price yet',
+    whyNeeded: 'This point is required by the control standard and no hardware or price is set for it yet.',
+    g36Section: section ? '§' + section : '',
+  };
+}
+
 /* ── CSV parser (spec §7)
    Handles: SKU, List Price, Net, Contract, Category, Short Description, Note
    Quoted fields with commas inside are supported (RFC 4180 subset).
@@ -2810,8 +2827,9 @@ function buildCatalogRows(projId, buildingNames) {
         if (pointKey === 'co2') {
           effectiveKey = PRICING_ZONE_CO2_CATS.indexOf(cat) !== -1 ? 'co2_zone' : 'co2_ahu';
         }
-        var mapEntry = PRICE_POINT_MAP[effectiveKey];
-        if (!mapEntry) return; // no mapping → skip
+        // A required point with no PRICE_POINT_MAP entry is never dropped (Matt 2026-12-15: nothing is silently skipped): it becomes a row
+        // that waits for a price (_pricingUnpricedPointEntry, the noSku pattern), so the gap shows in the Cost Estimate.
+        var mapEntry = PRICE_POINT_MAP[effectiveKey] || _pricingUnpricedPointEntry(mp);
 
         // Skip I/O-only here (handled separately for display)
         // Actually include them so we can show the $0 rows
@@ -3108,13 +3126,14 @@ function buildCatalogRows(projId, buildingNames) {
         // Purely additive — no existing consumer reads this key, so no behavior change to
         // qty/price/lineTotal for any tier.
         category: gap.equipType,
-        item: _pricingPointLabel(gap.pointKey),
+        item: mapEntry.label || _pricingPointLabel(gap.pointKey),
         type: typeName,
         equipment: eqLabel,
         qty: gap.count,
         sku: sku || null,
         engReview: engReview,
         noSku: noSku,
+        priceNeeded: mapEntry.priceNeeded === true, // a required point with no PRICE_POINT_MAP entry: shown, flagged, no price yet
         ioOnly: ioOnly,
         coveredByDevice: ioOnly && gap.pointKey === 'sfSpeed', // the speed point comes with the new drive: no line of its own (the Itemized List skips it)
         unitPrice: unitPrice, // parts + install (Deliverable E)

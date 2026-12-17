@@ -13942,6 +13942,8 @@ async function _rptSwapBoardChartsForPng(pageEls, scale) {
 }
 
 // Word: rasterize the charts of the Audit Report (svg marked data-audit-chart: the utility use charts) with the shared chart swap.
+// A chart that does not convert stays an svg in the file; it is counted, never skipped silently (Matt 2026-12-15).
+// Returns { found, rasterized, failed }.
 async function _rptSwapAuditChartsForPng(pageEls, scale) {
   scale = scale || RPT_DOCX_GAUGE_RASTER_SCALE;
   var charts = [];
@@ -13951,11 +13953,16 @@ async function _rptSwapAuditChartsForPng(pageEls, scale) {
       charts.push(svg);
     });
   });
+  var failed = 0;
   for (var i = 0; i < charts.length; i++) {
     try {
-      await _rptSwapChartSvgForPng(charts[i], scale);
-    } catch (e) {}
+      if (!(await _rptSwapChartSvgForPng(charts[i], scale))) failed++;
+    } catch (e) {
+      failed++;
+    }
   }
+  if (failed && typeof console !== 'undefined' && console.warn) console.warn('Word export: ' + failed + ' of ' + charts.length + ' audit charts could not be converted to pictures.');
+  return { found: charts.length, rasterized: charts.length - failed, failed: failed };
 }
 
 /**
@@ -14083,7 +14090,10 @@ async function exportReportToDocx() {
       await _rptSwapBoardChartsForPng(pageEls);
     }
     // Audit Report only: the utility use charts (marked data-audit-chart) become pictures; gauge rings are not touched.
-    if (data._ashrae) await _rptSwapAuditChartsForPng(pageEls);
+    if (data._ashrae) {
+      var auditChartSwap = await _rptSwapAuditChartsForPng(pageEls);
+      if (auditChartSwap.failed && typeof showToast === 'function') showToast(auditChartSwap.failed + ' of ' + auditChartSwap.found + ' charts could not be converted to pictures in the Word file.', 'error');
+    }
 
     // The client / period line of the page header (top right in the PDF) goes into the real Word page header,
     // right-aligned, instead of a paragraph in the body of every page.
@@ -20746,7 +20756,6 @@ function rptPageASHRAE36CostEstimate(n, d, detailedSectionNo) {
       var _kindRows = typeof _a36DetRowsById === 'function' && d.project ? _a36DetRowsById(d.project.id) : {};
       (d.buildings || []).forEach(function (b) {
         (b.equipResults || []).forEach(function (eq) {
-          if (typeof _pricingIsMonitoringOnlyZoneUnit === 'function' && _pricingIsMonitoringOnlyZoneUnit(eq)) return;
           var sz = _a36DetIsSingleZoneUnit(eq, _kindRows[eq.id]);
           Object.keys(eq.seqReadiness || {}).forEach(function (k) {
             var st = eq.seqReadiness[k] && eq.seqReadiness[k].status;
@@ -27588,9 +27597,137 @@ function _a36DetRow(cells, tdStyle) {
   );
 }
 
-// Missing sensors and sequences of one library: ONLY the priced-scope rows of _a36ScopedCatalogRows, the same rows and
-// the same totals as Per-Building Detail (totalSensorsNeeded / totalSeqsNotReady). Monitoring-only zone units never
-// reach these rows. Returns { sensors: [row], seqs: [row], byGroup: [{ sensors: [{label, qty}], seqs: [{label, qty}] }],
+// The point key under which the findings model files a missing point of one unit: the key of its priced row. The CO2 point is a zone sensor
+// (with the zone temperature when both are missing, alone when the zone temperature is there) or a duct sensor; the zone temperature that a combined
+// zone sensor covers is filed under that sensor; the outdoor and return air damper actuators are one damper position control.
+function _a36DetGapKey(eq, categoryKey, missing) {
+  var zoneCats = typeof PRICING_ZONE_CO2_CATS !== 'undefined' ? PRICING_ZONE_CO2_CATS : ['vav', 'fpb', 'ddvav', 'zone', 'fcu'];
+  if (categoryKey === 'co2') return zoneCats.indexOf(eq.category) === -1 ? 'co2_ahu' : missing.zoneTemp ? 'co2_zone' : 'co2_zone_standalone';
+  if (categoryKey === 'zoneTemp' && missing.co2) return zoneCats.indexOf(eq.category) === -1 ? 'zoneTemp' : 'co2_zone';
+  if (categoryKey === 'oaDampCmd' || categoryKey === 'raDampCmd') return 'damperPositionControl';
+  return categoryKey;
+}
+
+// Missing points that the raw points do not prove (Matt 2026-12-15, "state only what a primary source proves"): the unit has a point of the same device whose
+// name does not say if it is the command or the status (a bare "Fan", a pump "Speed", one economizer damper that can drive both dampers), so the Matrix gap is
+// not a finding. They are never dropped: _a36DetUnprovenGaps lists each one with the unit's related points and the screen that would prove it. related = the
+// raw point names of the unit shown with the item; screen = what to open to prove it.
+var A36_DET_UNPROVEN_GAPS = {
+  termFanStatus: { related: /fan|status|run/i, screen: 'WebCTRL point properties of the fan point (object type and description) and the terminal unit program logic page' },
+  fanStatus: { related: /fan|running|status|equipment/i, screen: 'WebCTRL point properties of the running point (what equipment it reads) and the exhaust fan program logic page' },
+  hwPumpEnable: { related: /pump|boiler|enable/i, screen: 'The hot water plant program logic page (pump section) and the point properties of the pump speed point' },
+  pchwpEnable: { related: /pump|chiller|enable/i, screen: 'The chilled water plant graphic (number of pumps) and the plant program logic page (pump section)' },
+  raDampCmd: { related: /damper|economizer|position|relief|exhaust/i, screen: 'The air handler graphic and the economizer section of the air handler program logic page (one actuator can drive both dampers)' },
+};
+
+// The internal list of the missing points that the raw points do not prove (A36_DET_UNPROVEN_GAPS): { lib, unit, category, key, label, unitPoints: [raw point names
+// of the unit that relate to it], screen }. Not Audit findings, not priced; the list stays so that no gap is dropped without a trace.
+function _a36DetUnprovenGaps(d) {
+  var rowsById = _a36DetRowsById(d.project.id);
+  var out = [];
+  (d.buildings || []).forEach(function (b) {
+    (b.equipResults || []).forEach(function (eq) {
+      ((eq.compliance && eq.compliance.missingPoints) || []).forEach(function (mp) {
+        var def = A36_DET_UNPROVEN_GAPS[mp.categoryKey];
+        if (!def) return;
+        var row = rowsById[eq.id];
+        var names = Object.keys((row && (row.pointsRaw || row.points)) || {});
+        out.push({ lib: _a36DisplayName(b), unit: eq.name || 'Unknown', category: eq.category, key: mp.categoryKey, label: mp.categoryLabel, unitPoints: names.filter(function (n) { return def.related.test(n); }), screen: def.screen });
+      });
+    });
+  });
+  return out;
+}
+
+// The gaps of the units that no priced row stands for (Matt 2026-12-15: the Audit never depends on prices, nothing is silently skipped).
+// The findings are built from the units: each unit's missing required points (compliance.missingPoints) and each sequence it still needs
+// (seqReadiness blocked or partial). The priced rows only add the Estimate. A gap with a priced row (same library, same equipment type, same key) is
+// already counted from the units by the findings model; a gap with none (a point with no price entry, a point that needs only programming on the
+// existing controller (ioOnly), a zone unit with no setpoint points that the priced scope leaves out, a sequence of such a unit) gets a row here with
+// auditOnly: true, no price and no SKU. Returns { sensors: [row], seqs: [row] } with the shape of a priced row (building, category, item, qty, phase, _pointKey or seqKey).
+function _a36DetUnpricedGaps(b, groups, pricedSensors, pricedSeqs) {
+  var sensorRows = [];
+  var seqRows = [];
+  var seqLabels = {};
+  (typeof EM_SEQUENCE_DEFS !== 'undefined' && Array.isArray(EM_SEQUENCE_DEFS) ? EM_SEQUENCE_DEFS : []).forEach(function (sd) {
+    seqLabels[sd.key] = sd.label;
+  });
+  var pointMap = typeof PRICE_POINT_MAP !== 'undefined' ? PRICE_POINT_MAP : {};
+  var sensorBy = {};
+  var seqBy = {};
+  groups.forEach(function (g) {
+    g.units.forEach(function (eq) {
+      var missing = {};
+      var firstMp = {};
+      ((eq.compliance && eq.compliance.missingPoints) || []).forEach(function (mp) {
+        missing[mp.categoryKey] = true;
+        firstMp[mp.categoryKey] = mp;
+      });
+      var seen = {};
+      Object.keys(missing).forEach(function (k) {
+        if (A36_DET_UNPROVEN_GAPS[k]) return; // not proven by the raw points: on the internal list (_a36DetUnprovenGaps), no finding
+        var key = _a36DetGapKey(eq, k, missing);
+        if (seen[key]) return; // the two damper actuators of a unit are one gap
+        seen[key] = true;
+        var covered = pricedSensors.some(function (r) {
+          return r._pointKey === key && (r.category === 'building' || r.category === eq.category || r.category === g.category) && (r.category === 'building' || _a36DetUnitMissing(eq, key).length > 0);
+        });
+        if (covered) return;
+        var by = g.category + '|' + key;
+        if (!sensorBy[by]) {
+          var entry = pointMap[key] || null;
+          var label = typeof _pricingPointLabel === 'function' && _pricingPointLabel(key) !== key ? _pricingPointLabel(key) : (firstMp[k] && firstMp[k].categoryLabel) || _a36DetCatLabel(key);
+          var section = String(((entry && ((entry.g36SectionByCategory && entry.g36SectionByCategory[g.category]) || entry.g36Section)) || (firstMp[k] && firstMp[k].ashrae36Section) || '')).replace(/^[§\s]+/, '');
+          sensorBy[by] = {
+            building: b.name,
+            category: g.category,
+            item: label,
+            qty: 0,
+            phase: 1,
+            _pointKey: key,
+            g36Section: section ? '§' + section : '',
+            ioOnly: !!(entry && entry.flags && entry.flags.indexOf('ioOnly') > -1),
+            priceNeeded: !entry,
+            auditOnly: true,
+          };
+          sensorRows.push(sensorBy[by]);
+        }
+        sensorBy[by].qty++;
+      });
+      Object.keys(eq.seqReadiness || {}).forEach(function (sk) {
+        var st = eq.seqReadiness[sk] && eq.seqReadiness[sk].status;
+        if (st !== 'blocked' && st !== 'partial') return;
+        var covered = pricedSeqs.some(function (r) {
+          return r.seqKey === sk && r.categoryQty && (r.categoryQty[eq.category] > 0 || r.categoryQty[g.category] > 0);
+        });
+        if (covered) return;
+        var by = g.category + '|' + sk;
+        if (!seqBy[by]) {
+          seqBy[by] = {
+            building: b.name,
+            item: seqLabels[sk] || _a36SeqEntryLabel(sk, eq.seqReadiness[sk]),
+            type: 'Sequence',
+            qty: 0,
+            categoryQty: {},
+            phase: 2,
+            seqKey: sk,
+            auditOnly: true,
+          };
+          seqBy[by].categoryQty[g.category] = 0;
+          seqRows.push(seqBy[by]);
+        }
+        seqBy[by].qty++;
+        seqBy[by].categoryQty[g.category]++;
+      });
+    });
+  });
+  return { sensors: sensorRows, seqs: seqRows };
+}
+
+// Missing sensors and sequences of one library: the priced-scope rows of _a36ScopedCatalogRows (the same rows and totals as Per-Building Detail,
+// totalSensorsNeeded / totalSeqsNotReady) plus the rows of _a36DetUnpricedGaps, which stand for every gap of the units that has no priced row.
+// The findings come from the units; a row only names the point or sequence, so a gap with no price is still a finding (2026-12-15).
+// Returns { sensors: [row], seqs: [row], byGroup: [{ sensors: [{label, qty}], seqs: [{label, qty}] }],
 // building: { sensors: [{label, qty, row}], seqs: [{label, qty, row}] } }. A category that has several groups goes to its first group.
 function _a36DetScopedWork(d, b, groups) {
   var sensors = [];
@@ -27600,6 +27737,9 @@ function _a36DetScopedWork(d, b, groups) {
     if (r.phase === 1 && !r.ioOnly) sensors.push(r);
     else if (r.phase === 2 && r.seqKey) seqs.push(r);
   });
+  var unpriced = _a36DetUnpricedGaps(b, groups, sensors, seqs);
+  sensors = sensors.concat(unpriced.sensors);
+  seqs = seqs.concat(unpriced.seqs);
   var firstOf = {};
   var groupsOf = {};
   groups.forEach(function (g, i) {
@@ -28016,7 +28156,7 @@ function _a36DetTypicalNames(g, rowsById) {
 // every Facility Audit deficiency of the library is a finding too. Findings are numbered in chapter order across the report.
 // Counts are units. loaded = { file: {url,w,h,bad} } of the pictures read from the folder; null = every listed file counts as
 // available (used to find the files to read).
-// Returns { libs: [{ b, groups, work, descPics: [[picture entry (at most 1)] per group], rep: [index of the unit shown in the
+// Returns { unproven: the internal list of _a36DetUnprovenGaps, libs: [{ b, groups, work, descPics: [[picture entry (at most 1)] per group], rep: [index of the unit shown in the
 // figure of each group, -1 when none], findings: [finding] }], findings: [finding] }.
 // finding = { n, lib, groupLabel, kind: 'sensor'|'seq'|'deficiency', key, label, units, total, affected: [unit name], missing: [point
 //   label], missingText: [the same labels, with "(on N units)" when only some affected units miss it], section, impact, effect (the short phrase of how the fix helps, energy first: SEQUENCE_SAVINGS_IMPACT.effect, ASHRAE36_GAP_DESCRIPTIONS.effect, the override/lighting entry, Matt 2026-11-22 3f54bb50), observed, issueShort, recommendation, pic, picCands }.
@@ -28200,9 +28340,8 @@ function _a36DetModel(d, rowsById, picMap, loaded) {
           });
         });
         if (!hit) return;
-        // The priced scope leaves out a monitoring-only zone unit (no heating and no cooling set point); the finding counts
-        // and names the same units as the priced quantity (one rule: _pricingIsMonitoringOnlyZoneUnit).
-        if (typeof _pricingIsMonitoringOnlyZoneUnit === 'function' && _pricingIsMonitoringOnlyZoneUnit(eq)) return;
+        // A monitoring-only zone unit (no heating and no cooling set point) is left out of the priced scope, never out of the audit
+        // (Matt 2026-12-15: nothing is silently skipped): the finding names it with its gaps like every other unit.
         affected.push(eq.name || 'Unknown');
         cats.forEach(function (c) {
           var pointLabel = _a36DetCatLabel(c);
@@ -28264,7 +28403,7 @@ function _a36DetModel(d, rowsById, picMap, loaded) {
         qty += p.s.qty;
       });
       var det = seqDetail(fg, [parts[0].s]);
-      add(fg, 'seq', 'vav_dcv', parts[0].s.label, Math.min(qty, fg.units.length), parts[0].s.row, { affected: det.affected, missing: det.missing, missingText: det.missingText, missingKeys: det.missingKeys });
+      add(fg, 'seq', 'vav_dcv', parts[0].s.label, Math.min(Math.max(qty, det.affected.length), fg.units.length), parts[0].s.row, { affected: det.affected, missing: det.missing, missingText: det.missingText, missingKeys: det.missingKeys });
     }
     groups.forEach(function (g, gi) {
       var sw = work.byGroup[gi];
@@ -28281,6 +28420,7 @@ function _a36DetModel(d, rowsById, picMap, loaded) {
       });
       // missing points no sequence of the group needs: standalone findings first
       ptList.forEach(function (p) {
+        if (A36_DET_UNPROVEN_GAPS[p.key]) return; // the raw points do not prove it: internal list only (_a36DetUnprovenGaps)
         var remain = [];
         var remainCats = {};
         var missingUnits = 0;
@@ -28333,7 +28473,8 @@ function _a36DetModel(d, rowsById, picMap, loaded) {
           return;
         }
         var one = seqDetail(g, [s]);
-        add(g, 'seq', s.key, s.label, Math.min(s.qty, g.units.length), s.row, { affected: one.affected, missing: one.missing, missingText: one.missingText, missingKeys: one.missingKeys });
+        // The count is of the units that need the sequence (the priced quantity leaves out a monitoring-only zone unit).
+        add(g, 'seq', s.key, s.label, Math.min(Math.max(s.qty, one.affected.length), g.units.length), s.row, { affected: one.affected, missing: one.missing, missingText: one.missingText, missingKeys: one.missingKeys });
       });
     });
     // A repeated cause is no opportunity of its own: it folds into the root cause (_a36DetFoldRepeatedCauses) and the list is numbered again.
@@ -28704,7 +28845,7 @@ function _a36DetModel(d, rowsById, picMap, loaded) {
   libs.forEach(function (l) {
     l.findings.sort(function (x, y) { return x.n - y.n; });
   });
-  return { libs: libs, findings: all };
+  return { libs: libs, findings: all, unproven: _a36DetUnprovenGaps(d) };
 }
 
 // The type of an opportunity, for its number (Matt 2026-12-10): the kind and the key of the missing point or sequence, or of the building item.
