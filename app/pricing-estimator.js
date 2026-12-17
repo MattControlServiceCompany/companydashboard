@@ -5067,7 +5067,14 @@ function _pricingMeasureBuilding(projId, name, use, ab) {
     weatherCity: MS_WEATHER_CITY,
   };
 }
+// Kept (_pricingKeep) when no ctx is given: ctx is an in/out object (the building facts the caller reads afterwards), so a call with a ctx always computes.
 function _pricingOptionSavingsEstimate(projId, rows, estimate, totals, ctx) {
+  if (ctx) return _pricingOptionSavingsEstimateUncached(projId, rows, estimate, totals, ctx);
+  return _pricingKeep('optionSavings', projId, [rows, estimate, totals], function () {
+    return _pricingOptionSavingsEstimateUncached(projId, rows, estimate, totals, null);
+  });
+}
+function _pricingOptionSavingsEstimateUncached(projId, rows, estimate, totals, ctx) {
   var K = PRICING_OPTION_SAVINGS_ESTIMATE;
   ctx = ctx || {};
   var toggles = (estimate && estimate.rowToggles) || {};
@@ -12584,8 +12591,63 @@ async function pricingExportExcel(projId) {
         '</div>';
     }
     el.style.overflowY = 'auto';
+    _pricingWarmKeep(projId);
   }
 })();
+
+/* ── The ONE keep of results derived from the store (Matt 2026-12-17, backlog c617b430) ────────────────────────────────────────────────
+   _pricingKeep(slot, projId, args, compute): returns compute() for the same slot, project and args, kept until a stored value changes.
+   Key = DB.dataVersion() (app/db.js: +1 on every change of the in-memory data cache) + window._emActivePid (app/equipment-matrix.js emGetNormalizedPoints reads the custom point names of
+   the active project) + today's date (the owners read "today": collectASHRAE36Data, normalizePropaneDeliveries) + slot + project + the JSON of args. No time limit.
+   The kept value is a structuredClone and every read returns its own clone (callers add fields, for example app/report-engine.js _rptA36ProposalSummaryData). A compute that writes data
+   (the version changes while it runs) is not kept. Uncached when DB.dataVersion or structuredClone is missing, or window._pricingKeepOff = true (tests compare both).
+   A remote change (chDropStoreCaches) empties it. Used by: _pricingComputeSummaryData, _pricingBuildTierTotals, _pricingOptionSavingsEstimate (without a ctx). */
+var _pricingKept = { sig: '', map: {}, count: 0 };
+function _pricingKeep(slot, projId, args, compute) {
+  var dataVer = window.DB && typeof window.DB.dataVersion === 'function' ? window.DB.dataVersion() : null;
+  if (dataVer === null || window._pricingKeepOff || typeof structuredClone !== 'function') return compute();
+  var sig = dataVer + '|' + String(window._emActivePid || '') + '|' + new Date().toDateString();
+  if (_pricingKept.sig !== sig || _pricingKept.count > 80) _pricingKept = { sig: sig, map: {}, count: 0 };
+  var key;
+  try {
+    key = slot + '|' + projId + '|' + JSON.stringify(args);
+  } catch (e) {
+    return compute(); // an argument that has no JSON form (a loop): no key, no keep
+  }
+  var hit = _pricingKept.map[key];
+  if (hit) return structuredClone(hit.v);
+  var result = compute();
+  if (window.DB.dataVersion() === dataVer && _pricingKept.sig === sig) {
+    _pricingKept.map[key] = { v: structuredClone(result) };
+    _pricingKept.count++;
+  }
+  return result;
+}
+/* Warm-up (backlog 9ecb0fc8): after the Cost Estimate tab of a project is drawn, the summary is computed right after the draw (setTimeout 0 chained to the end of the draw) so the Service Proposal options dialog
+   (app/report-engine.js a36RuleOfThumbFill -> _a36RuleOfThumbData) reads the kept value. Same owner function, no second compute path. Not while a write is pending; not with no DB. */
+var _pricingWarmTimer = {};
+function _pricingWarmKeep(projId, tries) {
+  if (typeof window === 'undefined' || !window.DB || typeof window.DB.dataVersion !== 'function' || window._pricingKeepOff) return;
+  if (_pricingWarmTimer[projId]) return;
+  var run = function () {
+    _pricingWarmTimer[projId] = null;
+    try {
+      if (!window.DB.isReady()) return;
+      if (typeof window.DB.hasPendingWrites === 'function' && window.DB.hasPendingWrites()) {
+        if ((tries || 0) < 5) {
+          _pricingWarmKeep(projId, (tries || 0) + 1);
+        }
+        return;
+      }
+      _pricingComputeSummaryData(projId, _pricingGetEstimate(projId));
+    } catch (e) {
+      console.warn('Cost Estimate warm-up failed (the options dialog computes it when opened):', e); // only a speed-up
+    }
+  };
+  _pricingWarmTimer[projId] = true;
+  // Right after the draw that called it (the page is busy at that moment anyway); never later in an idle callback, where a long compute would freeze typing at a random time.
+  setTimeout(run, tries ? 2000 : 0);
+}
 
 /* ══════════════════════════════════════════════════════════════════════════════
    _pricingComputeSummaryData — per-building / per-tier aggregate data
@@ -12607,6 +12669,11 @@ async function pricingExportExcel(projId) {
 //     perTier: { <tier>: base rows (no optional zone CO2 rows) },
 //     optional: { <tier>: _pricingOptionalZoneCo2Summary(...) } }
 function _pricingComputeSummaryData(projId, estimate) {
+  return _pricingKeep('summary', projId, [estimate], function () {
+    return _pricingComputeSummaryDataUncached(projId, estimate);
+  });
+}
+function _pricingComputeSummaryDataUncached(projId, estimate) {
   // Every option reads the ASHRAE 36 compliance of the same rows: one memo for the whole summary (equipment-matrix.js emWithComplianceMemo).
   return typeof emWithComplianceMemo === 'function'
     ? emWithComplianceMemo(projId, function () {
@@ -12618,6 +12685,11 @@ function _pricingComputeSummaryData(projId, estimate) {
    totals: the Service Proposal, the Excel export, the Summary and the Cost Estimate footer all read what this returns (the footer through _pricingOwnerTotals).
    Returns { perTier, optionalByTier, tierTotals, bldgOrder }. */
 function _pricingBuildTierTotals(projId, estimate) {
+  return _pricingKeep('tierTotals', projId, [estimate], function () {
+    return _pricingBuildTierTotalsUncached(projId, estimate);
+  });
+}
+function _pricingBuildTierTotalsUncached(projId, estimate) {
   var tierDefs = [
     { key: 'compliance' },
     { key: 'recommended' },
@@ -12936,4 +13008,5 @@ function _pricingDerivedMeasures(projId) {
 if (typeof window.addEventListener === 'function') window.addEventListener('chDropStoreCaches', function () {
   _pricingRowCache = {};
   _pricingOptimizerStats = {};
+  _pricingKept = { sig: '', map: {}, count: 0 };
 });

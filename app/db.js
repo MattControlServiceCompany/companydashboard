@@ -37,6 +37,12 @@ const DB = (() => {
 
   let _db = null;
   const _cache = {};
+  // Counts every change of the in-memory data cache; dataVersion() lets a cached result know whether any stored value changed since it was computed.
+  let _dataVer = 0;
+  // The data version moves on every change of a stored value, except the site event log (a diagnostic list that no calculation reads; it is written at any moment and would empty the kept results).
+  function _touchData(key) {
+    if (!_isEventKey(key)) _dataVer++;
+  }
   let _ready = false;
   let _usingFallback = false;
   let _loadFailed = false;
@@ -403,6 +409,7 @@ const DB = (() => {
       if (UNION_KEY_CONFIG[key]) _noteCollection(key, value);
     }
     _cache[key] = value;
+    _touchData(key);
     if (_usingFallback) {
       _fallbackSave(key, value);
       return Promise.resolve();
@@ -426,6 +433,7 @@ const DB = (() => {
   }
   function _rawDelete(key) {
     delete _cache[key];
+    _touchData(key);
     if (_usingFallback) {
       localStorage.removeItem(key);
       return Promise.resolve();
@@ -619,6 +627,7 @@ const DB = (() => {
       if (_isPerUserKey(e.key) || _entryBelongsTo(e, me) || cleared.indexOf(e.key) !== -1) return;
       cleared.push(e.key);
       delete _cache[e.key];
+      _touchData(e.key);
       delete _replicaVersions[e.key];
       delete _syncBase[e.key];
       _persistStamp(e.key);
@@ -696,9 +705,11 @@ const DB = (() => {
       }
       if (e.deleted) {
         delete _cache[e.key];
+        _touchData(e.key);
         _rawDelete(e.key);
       } else {
         _cache[e.key] = e.value;
+        _touchData(e.key);
         _rawSet(e.key, e.value);
       }
     });
@@ -3153,6 +3164,7 @@ const DB = (() => {
 
     cleared.forEach((k) => {
       delete _cache[k];
+      _touchData(k);
       delete _replicaVersions[k];
       delete _syncBase[k];
       _persistStamp(k);
@@ -3489,6 +3501,7 @@ const DB = (() => {
           if (keys && values) {
             keys.forEach((k, i) => {
               _cache[k] = values[i];
+              _touchData(k);
             });
           }
           resolve();
@@ -3527,8 +3540,10 @@ const DB = (() => {
         const k = localStorage.key(i);
         try {
           _cache[k] = JSON.parse(localStorage.getItem(k));
+          _touchData(k);
         } catch {
           _cache[k] = localStorage.getItem(k);
+          _touchData(k);
         }
       }
       _loadReplicaState();
@@ -3572,6 +3587,7 @@ const DB = (() => {
     }
     // Update in-memory cache immediately so the UI stays responsive.
     _cache[key] = value;
+    _touchData(key);
     if (typeof window !== 'undefined' && !_isEventKey(key)) {
       window.dispatchEvent(new CustomEvent('dataUpdated', { detail: { key } }));
     }
@@ -3631,6 +3647,7 @@ const DB = (() => {
 
   function remove(key) {
     delete _cache[key];
+    _touchData(key);
     if (typeof window !== 'undefined') {
       window.dispatchEvent(new CustomEvent('dataUpdated', { detail: { key } }));
     }
@@ -3655,6 +3672,7 @@ const DB = (() => {
 
   async function clear() {
     Object.keys(_cache).forEach((k) => delete _cache[k]);
+    _dataVer++;
     if (_usingFallback) {
       localStorage.clear();
       return;
@@ -3860,6 +3878,7 @@ const DB = (() => {
     DERIVED_METER_FIELDS,
     getChangeHistory,
     isReady,
+    dataVersion: () => _dataVer,
     isFallback,
     isLoadFailed,
     hasPendingWrites,
