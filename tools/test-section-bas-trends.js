@@ -345,7 +345,7 @@ async function main(srv) {
     const importers = await P(S).evaluate(() => [...document.querySelectorAll('#ptab-bas-trends button')].filter((b) => /import/i.test(b.innerText)).map((b) => b.innerText.trim()));
     check(importers.length > 0, 'with trend data stored the BAS Trends page offers a way to import more data (buttons with "import": ' + (importers.join(', ') || 'none') + ')');
     const tabNames = await P(S).evaluate(() => ({ bar: !!document.getElementById('bt-subtab-bar'), tabs: [...document.querySelectorAll('#ptab-bas-trends .bt-stab')].map((b) => b.innerText.trim()) }));
-    check(tabNames.bar && JSON.stringify(tabNames.tabs) === JSON.stringify(['Health Score', 'Faults', 'Timeline', 'OAT Chart', 'Savings', 'Bill Correlation']), 'the tab bar (#bt-subtab-bar) has Health Score, Faults, Timeline, OAT Chart, Savings, Bill Correlation (' + tabNames.tabs.join(', ') + ')');
+    check(tabNames.bar && JSON.stringify(tabNames.tabs) === JSON.stringify(['Health Score', 'Faults', 'Timeline', 'OAT Chart', 'Savings', 'Trend Graph', 'Bill Correlation']), 'the tab bar (#bt-subtab-bar) has Health Score, Faults, Timeline, OAT Chart, Savings, Trend Graph, Bill Correlation (' + tabNames.tabs.join(', ') + ')');
 
     // ---- Timeline (btRenderTimeline, btBuildHourBuckets)
     console.log('[row 11b] Timeline, OAT Chart, Savings tabs');
