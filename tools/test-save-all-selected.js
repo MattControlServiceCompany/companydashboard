@@ -1,6 +1,6 @@
 // test-save-all-selected.js — Save All depends only on SELECTED bills (synthetic data, headless Chromium).
 // 4 bills, 2 held for review. All selected: Save All off, reason names the 2 bills. The 2 unchecked: on, saves exactly the other 2.
-// The Save All state is the review bar's (_mbReviewSummary); the Create button is in the bill's box (_pdfStatusCardHtml).
+// The Save All state is the review bar's (_mbReviewSummary); the Create button is in the bill's box (_mbBillBoxHtml).
 const { launchBrowser } = require('./launch-browser.js');
 const REPO = require('path').resolve(__dirname, '..');
 const SITE = 'file:///' + REPO.split(String.fromCharCode(92)).join('/') + '/energy-department.html';
@@ -54,7 +54,7 @@ const ok = (c, l) => (c ? pass++ : failures.push(l));
       sum = _mbReviewSummary();
       out.enabled = !sum.disabled;
       out.noMatchDoesNotBlock = !sum.disabled;
-      out.rowHtml = _pdfStatusCardHtml(4).html;
+      out.rowHtml = _mbBillBoxHtml(4).html;
       const calls = [];
       window._mbSaveOneBill = async (bi) => {
         calls.push(bi);
