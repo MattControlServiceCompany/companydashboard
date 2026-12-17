@@ -375,7 +375,9 @@ const plain = (x) => JSON.parse(JSON.stringify(x));
   const T = { compliance: U, recommended: U, 'full-scope': U };
   const store = { en_pricing_catalog: catalog };
   const c = make(PEJS(), store, T);
-  const full = c._pricingComputeTotals(T.recommended, { rowToggles: {}, manualPrices: {} }, 'p').grand;
+  // The Fit plan reads the owner totals of the Recommended option (_pricingBuildTierTotals, one price per item), like the footer (2026-12-17).
+  const ownerGrand = (toggles) => c._pricingBuildTierTotals('p', { rowToggles: toggles, manualPrices: {}, laborOverrides: {}, tier: 'recommended' }).tierTotals.recommended.grand;
+  const full = ownerGrand({});
   for (const frac of [0.9, 0.75, 0.5, 0.3]) {
     const target = Math.round(full * frac);
     store.en_pricing_budget_p = { mode: 'recurring', amount: target, denomination: 'lump', termMonths: 12 };
@@ -385,8 +387,8 @@ const plain = (x) => JSON.parse(JSON.stringify(x));
     assert.ok(plan.afterTotal <= target, 'after ' + plan.afterTotal + ' <= ' + target);
     const tg = {};
     plan.excludeKeys.forEach((k) => (tg[k] = false));
-    const footer = c._pricingComputeTotals(T.recommended, { rowToggles: tg, manualPrices: {} }, 'p');
-    assert.strictEqual(plan.afterTotal, footer.grand === null ? 0 : footer.grand, 'after == footer');
+    const footerGrand = ownerGrand(tg);
+    assert.strictEqual(plan.afterTotal, footerGrand === null ? 0 : footerGrand, 'after == footer');
     assert.strictEqual(plan.beforeTotal, full);
     assert.ok(plan.excludedCount > 0 && plan.excludedCount < plan.totalCount + 1, 'some rows dropped');
   }
@@ -621,6 +623,76 @@ const plain = (x) => JSON.parse(JSON.stringify(x));
   const cond = wbc._pricingComputeCondensedRows(T.recommended, est);
   assert.strictEqual(cond.hw.filter((x) => x.fixedPrice).length, 1);
   ok('fixed-price row (power meter, Matt 2026-11-19): 5000 x qty in both methods, outside the workbook, totals and shares foot');
+}
+
+// 13. Fit to Budget with a fixed-price row (2026-12-17, 0fc1dcd8 Q5): the plan reads the owner totals (_pricingBuildTierTotals), and when the ceiling is below the
+// fixed-price rows (the building power meters are never unchecked) the plan says the ceiling cannot be met (fits false); it is never shown as a fit.
+{
+  const meter = (id, b, qty) => ({
+    id, building: b, item: 'Building power meter', phase: 1, qty, ioOnly: false, noSku: false, engReview: false,
+    unitPrice: 5000, partsUnitPrice: 5000, partsLineTotal: 5000 * qty, installHours: 0, installLaborRate: RATE, installLaborTotal: 0,
+    lineTotal: 5000 * qty, fixedPrice: true, oppKey: 'powerMeter',
+  });
+  // The same six sensor-and-sequence units as check 4, plus three fixed-price meters (15000).
+  const U = [];
+  ['A', 'B', 'C', 'D', 'E', 'F'].forEach((b, i) => {
+    const h = hw('h' + b, 'Bldg ' + b, 1 + (i % 3), 30 + i * 11.5, 1.25, RATE);
+    h._pointKey = 'sat';
+    const q = sq('s' + b, 'Bldg ' + b, 1 + (i % 2), 1.5 + i * 0.5, RATE);
+    q.seqKey = 'ahu_sat_reset';
+    U.push(h, q);
+  });
+  const T = { compliance: U, recommended: U.concat([meter('m1', 'Bldg A', 1), meter('m2', 'Bldg B', 2)]), 'full-scope': U };
+  const store = { en_pricing_catalog: catalog, en_pricing_estimate_p: { rowToggles: {}, manualPrices: {}, laborOverrides: {}, tier: 'recommended' } };
+  const c = make(PEJS(), store, T);
+  const ownerGrand = (toggles) => c._pricingBuildTierTotals('p', { rowToggles: toggles, manualPrices: {}, laborOverrides: {}, tier: 'recommended' }).tierTotals.recommended.grand;
+  const full = ownerGrand({});
+  // ceiling 8000 is below the 15000 of the three fixed-price meters: it cannot be met
+  store.en_pricing_budget_p = { mode: 'recurring', amount: 8000, denomination: 'lump', termMonths: 12 };
+  const low = c._pricingComputeBudgetFitPlan('p');
+  assert.strictEqual(low.beforeTotal, full, 'before = the owner total');
+  assert.strictEqual(low.fits, false, 'a ceiling below the fixed-price rows is not met: the plan says so');
+  assert.ok(low.afterTotal > low.ceiling && low.afterTotal >= 15000, 'after total ' + low.afterTotal + ' stays above the ceiling');
+  // a ceiling that can be met: fits true, after total at or under the ceiling
+  store.en_pricing_budget_p = { mode: 'recurring', amount: Math.round(full * 0.9), denomination: 'lump', termMonths: 12 };
+  const high = c._pricingComputeBudgetFitPlan('p');
+  assert.strictEqual(high.fits, true);
+  assert.ok(high.afterTotal <= high.ceiling, 'after ' + high.afterTotal + ' <= ceiling ' + high.ceiling);
+  ok('budget fit: the plan says plainly when the ceiling cannot be met (fixed-price rows); a reachable ceiling still fits');
+}
+
+// 14. Fit to Budget calls the owner a bounded number of times (2026-12-17): at most 8 builds of _pricingBuildTierTotals for 60 units, a plan that fits is a checked owner total.
+{
+  const U = [];
+  for (let i = 0; i < 30; i++) {
+    const h = hw('h' + i, 'Bldg ' + i, 1 + (i % 3), 30 + i * 11.5, 1.25, RATE);
+    h._pointKey = 'sat';
+    const q = sq('s' + i, 'Bldg ' + i, 1 + (i % 2), 1.5 + i * 0.5, RATE);
+    q.seqKey = 'ahu_sat_reset';
+    U.push(h, q);
+  }
+  const T = { compliance: U, recommended: U, 'full-scope': U };
+  const store = { en_pricing_catalog: catalog, en_pricing_estimate_p: { rowToggles: {}, manualPrices: {}, laborOverrides: {}, tier: 'recommended' } };
+  const c = make(PEJS(), store, T);
+  const ownerOf = c._pricingBuildTierTotals;
+  let calls = 0;
+  c._pricingBuildTierTotals = function () {
+    calls++;
+    return ownerOf.apply(this, arguments);
+  };
+  const full = ownerOf('p', { rowToggles: {}, manualPrices: {}, laborOverrides: {}, tier: 'recommended' }).tierTotals.recommended.grand;
+  for (const frac of [0.9, 0.6, 0.3]) {
+    store.en_pricing_budget_p = { mode: 'recurring', amount: Math.round(full * frac), denomination: 'lump', termMonths: 12 };
+    calls = 0;
+    const plan = c._pricingComputeBudgetFitPlan('p');
+    assert.ok(calls <= 8, 'owner builds ' + calls + ' <= 8 at ' + frac);
+    assert.strictEqual(plan.fits, true);
+    const tg = {};
+    plan.excludeKeys.forEach((k) => (tg[k] = false));
+    assert.strictEqual(plan.afterTotal, ownerOf('p', { rowToggles: tg, manualPrices: {}, laborOverrides: {}, tier: 'recommended' }).tierTotals.recommended.grand, 'after = the owner total of the plan');
+    assert.ok(plan.afterTotal <= plan.ceiling);
+  }
+  ok('budget fit: at most 8 owner builds for 60 units, the after total is the checked owner total');
 }
 
 console.log('\n' + n + ' checks passed');

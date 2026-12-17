@@ -242,6 +242,8 @@ const ok = (c, m) => {
           measAt: ['Alpha measure', 'Beta measure', 'Gamma measure'].map(at),
           claims: _rptSavLineClaims({ option: { x: est } }, 'x', lines),
           noOption: _rptSavLineClaims({ option: {} }, 'x', lines),
+          reasons: _rptSavLineReasons({ option: { x: Object.assign({}, est, { items: [est.items[0], Object.assign({ reason: 'No billed demand.' }, est.items[1])] }) } }, 'x', lines),
+          reasonsNoOption: _rptSavLineReasons({ option: {} }, 'x', lines),
           dashCells: _rptA36ItemizedSavingsCells(null),
           src: String(_pricingOptionSavingsEstimateUncached) + '\n' + String(_pricingApplyEstimateMembership) + '\n' + String(buildOpportunityLaborRows),
           itemSrc: String(rptPageASHRAE36ProposalPricing) + String(_rptA36OrderOfWorkSteps) + String(_rptA36ItemizedLines),
@@ -348,6 +350,8 @@ const ok = (c, m) => {
     ok(E.dashCells.savings === '\u2014' && E.dashCells.years === '\u2014', 'E. a line with no estimate prints a dash for savings and payback, never $0');
     ok(/econDisabledQty/.test(E.src) && /ahu_economizer/.test(E.src) && /foldedKeysOf/.test(E.src), 'E. the disabled economizers are an economizer item (msEconomizer, key ahu_economizer) and the membership rule removes folded programs with their root');
     ok(/noClaim/.test(E.itemSrc), 'E. the Itemized tables and the Order of Work read line.noClaim');
+    ok(E.reasons && E.reasons[0] === null && E.reasons[1] === 'No billed demand.' && E.reasonsNoOption === null, 'E. _rptSavLineReasons: the stored reason of a line with no estimate (Other work text), null for a line with an estimate and for an option with no estimate: ' + JSON.stringify(E.reasons));
+    ok(/noClaimReason/.test(E.itemSrc), 'E. the Itemized table prints the reason of a line with no estimate under Other work');
     // F. round 6 (2026-12-15): one row for each measure; no two lines of one name; Savings by Library dash; demand limiting owner
     ok(E.overrideNames.join('|') === 'Manual override|Manual override|Manual override|Manual override|Manual override', 'F. an override is the Audit type 7, Manual override, never part of the sequence it frees (Matt 2026-12-15): ' + E.overrideNames.join('|'));
     ok(/'Sequence disabled'/.test(E.itemSrc), 'F. every disabled sequence is the Audit type 8, "Sequence disabled" (Matt 2026-12-15)');

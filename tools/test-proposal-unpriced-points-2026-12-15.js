@@ -71,7 +71,7 @@ check(qtyOf(comp, 'raEnthalpy') === 2 && priced(comp, 'raEnthalpy').length >= 1,
 check(priced(comp, 'dhwTemp').length === 0 && comp.filter((r) => r._pointKey === 'dhwTemp').every((r) => r.priceNeeded === true), 'Compliance never prices the domestic hot water temperature (got ' + JSON.stringify(comp.filter((r) => r._pointKey === 'dhwTemp').map((r) => [r.qty, r.lineTotal, r.priceNeeded])) + ')');
 const enth = priced(comp, 'raEnthalpy')[0];
 check(!!enth && enth.sku === 'N1-10K-2-H200-D-BB-A', 'the enthalpy row carries the duct humidity sensor SKU');
-const full = pe.buildOptionalPointRows('p');
+const full = pe.buildFullScopeRows('p');
 check(qtyOf(full, 'raEnthalpy') + qtyOf(comp, 'raEnthalpy') >= 2, 'the enthalpy sensors are in the option rows');
 
 console.log(failed ? '\n' + failed + ' FAILED' : '\nAll passed');
