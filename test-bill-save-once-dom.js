@@ -93,13 +93,9 @@ const COMMON = `
     window._pdfMultiBills = [bill];
     window._pdfMultiIdx = 0;
     const host = document.createElement('div');
-    const primary = _pdfSaveControl('single').primary; // the page's one primary button (v460 status card)
-    const btn = document.createElement('button');
-    btn.setAttribute('onclick', primary.onclick);
-    btn.setAttribute('data-fb', primary.fb); // the marker _setPdfSaveButtonsBusy disables while a save runs
-    host.appendChild(btn);
+    host.innerHTML = _pdfSaveControl('single').html;
     document.body.appendChild(host);
-    return btn;
+    return host.querySelector('button');
   };
   const meterRows = () => getUDMeter(pid, 'bSyn1', 'mElec1').bills.filter((r) => r.start === '2026-10-06');
   const recs = () => (sget('en_pdf_bills', []) || []);

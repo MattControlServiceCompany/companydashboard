@@ -103,8 +103,7 @@ async function open(context, theme, width) {
     const r1 = await page.evaluate(() => {
       const box = document.getElementById('pdfBillDest');
       const bar = document.getElementById('pdfReviewBar');
-      // The rail row of a no-match bill (bill 1 is an unknown account).
-      const bldg = document.querySelector('#pdfTopBldgs .pdf-rail-row[data-i="1"]');
+      const bldg = [...document.querySelectorAll('.pdf-bldg')].find((b) => b.dataset.acct === 'TST-0003');
       const create = box.querySelector('button.primary');
       const cs = create && getComputedStyle(create);
       return {
@@ -127,11 +126,11 @@ async function open(context, theme, width) {
     ok(!r1.reviewWindow, 'the separate Review and save window is gone');
     ok(r1.boxVisible && /No matching building or meter/.test(r1.boxText), 'bill view shows "No matching building or meter": ' + r1.boxText);
     ok(/825 Testcat Dr/.test(r1.boxText), 'bill view names the address');
-    ok(/st-bad/.test(r1.boxCls) && !/st-ok/.test(r1.boxCls), 'bill box is not green: ' + r1.boxCls);
-    ok(/st-check/.test(r1.bldgCls), 'rail row of the no-match bill is not green (Check): ' + r1.bldgCls);
+    ok(/st-err/.test(r1.boxCls) && !/st-ok/.test(r1.boxCls), 'bill box is not green: ' + r1.boxCls);
+    ok(/st-review/.test(r1.bldgCls), 'building row of the no-match bills is not green: ' + r1.bldgCls);
     ok(r1.barVisible && /No matching building or meter/.test(r1.barText) && /825 Testcat Dr|Testcat/.test(r1.barText), 'bar lists the no-match issue: ' + r1.barText);
     ok(/4 bills · 0 saved · 0 changed · 1 to save · 3 with issues/.test(r1.barText), 'bar counts: ' + r1.barText.slice(0, 60));
-    ok(/^Create building \+ meter/.test(r1.createText), 'Create button in the bill box: ' + r1.createText);
+    ok(r1.createText === 'Create building + meter', 'Create button in the bill box: ' + r1.createText);
     ok(r1.createBg !== 'rgba(0, 0, 0, 0)' && r1.createRadius !== '0px', 'Create button is a styled button: ' + r1.createBg + ' ' + r1.createRadius);
     ok(r1.saveAllDisabled === false && /Save All \(1\)/.test(r1.saveAllText), 'Save All on while only the issue bills are unchecked: ' + r1.saveAllText);
     ok(r1.checked2 === false, 'bill 2 starts unchecked');
@@ -150,7 +149,7 @@ async function open(context, theme, width) {
       const inp = document.querySelector('.ef-input[data-key="CustomerCharge"]');
       const item = inp && inp.closest('.ef-item');
       const rows = [...document.querySelectorAll('#extractedFieldsGrid .ef-charge-row')];
-      const ref = rows.map((r) => r.children[3]).find((c) => c && c !== item && c.querySelector('.ef-input'));
+      const ref = rows.map((r) => r.children[2]).find((c) => c && c !== item && c.querySelector('.ef-input'));
       return item && ref ? { item: item.getBoundingClientRect().left, charge: ref.getBoundingClientRect().left } : null;
     });
     ok(r3 && Math.abs(r3.item - r3.charge) <= 2, 'Customer Charge sits in the charge column: ' + JSON.stringify(r3));
@@ -209,8 +208,8 @@ async function open(context, theme, width) {
     ok(!errs.length, 'no page errors: ' + errs.slice(0, 2).join(' | '));
     await page.close();
 
-    // Layout: dark + light at 1920 and 640. The bar is in view near the top of the page, and the page scrolls (no inner
-    // scroll box); the bar never covers a value. Nothing in the box or the bar overflows.
+    // Layout: dark + light at 1920 and 640. The bar is in view at the top of the page, and at the end of the page it
+    // does not cover the last row. Nothing in the box or the bar overflows.
     for (const theme of ['dark', 'light']) {
       for (const width of [1920, 640]) {
         const v = await open(context, theme, width);
@@ -221,24 +220,21 @@ async function open(context, theme, width) {
         ok(top.bottom <= top.vh + 1 && top.top < top.vh, theme + ' ' + width + ': bar in view at the top of the page ' + JSON.stringify(top));
         if (SHOTS) await v.page.screenshot({ path: path.join(SHOTS, '2026-10-29-review-bar-' + theme + '-' + width + '.png') });
         const end = await v.page.evaluate(() => {
-          const rows = [...document.querySelectorAll('#extractedFieldsGrid .ef-item')];
+          const sc = document.getElementById('pdfValuesScroll'); // the values scroll region; the bar is a row under it
+          sc.scrollTop = sc.scrollHeight;
+          const rows = [...document.querySelectorAll('#extractedFieldsGrid .ef-item, #extractedFieldsGrid .ef-tools')];
           const last = rows[rows.length - 1].getBoundingClientRect();
           const bar = document.getElementById('pdfReviewBar').getBoundingClientRect();
-          // The bar must not lie over any value: no value box shares screen area with it.
-          const covered = rows.filter((r) => {
-            const b = r.getBoundingClientRect();
-            return bar.height > 0 && b.width > 0 && b.left < bar.right && b.right > bar.left && b.top < bar.bottom && b.bottom > bar.top;
-          }).length;
           const over = [];
           document.querySelectorAll('#pdfReviewBar *, #pdfBillDest *').forEach((el) => {
             if (el.classList.contains('pdf-rb-link') || el.classList.contains('pdf-rb-links')) return; // ellipsis / own scroll by design
             if (el.scrollWidth > el.clientWidth + 1 && el.clientWidth > 0 && getComputedStyle(el).overflowX !== 'visible')
               over.push(el.className + ':' + el.textContent.slice(0, 30));
           });
-          return { covered, lastBottom: last.bottom, barTop: bar.top, barBottom: bar.bottom, vh: window.innerHeight, over };
+          return { lastBottom: last.bottom, barTop: bar.top, barBottom: bar.bottom, vh: window.innerHeight, over };
         });
-        ok(end.covered === 0, theme + ' ' + width + ': bar does not cover any value ' + JSON.stringify(end));
-        ok(end.barBottom <= end.vh + 1, theme + ' ' + width + ': bar on screen ' + JSON.stringify(end));
+        ok(end.lastBottom <= end.barTop + 1, theme + ' ' + width + ': bar does not cover the last row ' + JSON.stringify(end));
+        ok(end.barBottom <= end.vh + 1, theme + ' ' + width + ': bar still on screen after the values scroll to the end ' + JSON.stringify(end));
         ok(!end.over.length, theme + ' ' + width + ': no overflow in box/bar ' + end.over.join(' | '));
         if (SHOTS) await v.page.screenshot({ path: path.join(SHOTS, '2026-10-29-review-bar-' + theme + '-' + width + '-end.png') });
         ok(!v.errs.length, theme + ' ' + width + ': no page errors ' + v.errs.slice(0, 2).join(' | '));
@@ -282,7 +278,7 @@ async function open(context, theme, width) {
               barBottom: bar.bottom,
               barH: bar.height,
               vh: window.innerHeight,
-              scrollerH: document.getElementById('pdfLeftCol').getBoundingClientRect().height,
+              scrollerH: document.getElementById('pdfValuesScroll').getBoundingClientRect().height,
             };
           });
         const c1 = await cut();

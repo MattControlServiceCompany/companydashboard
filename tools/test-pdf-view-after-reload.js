@@ -96,7 +96,7 @@ const probe = (page) =>
     }
     return {
       view, dock, b64: _pdfCurrentB64(),
-      tabs: document.querySelectorAll('#pdfTopBldgs .pdf-rail-row').length, // one rail row for each bill of the file
+      tabs: (document.querySelector('#pdfTopSel select[aria-label="Billing period"]') || { options: [] }).options.length,
       queueHasB64: /JVBER/.test(sessionStorage.getItem('ch_queue_state') || ''),
       queueLen: (sessionStorage.getItem('ch_queue_state') || '').length,
     };
@@ -161,13 +161,7 @@ const reloadPage = async (page) => {
   await page.reload({ waitUntil: 'domcontentloaded' });
   await settle(page);
 };
-// Clear of a single file is in the More menu (v460 page layout): open the menu first when the button is not shown.
-const clickClear = async (page, fn) => {
-  const btn = page.locator('button[onclick*="' + fn + '()"]:visible').first();
-  if (!(await btn.count()) && (await page.locator('#pdfMoreBtn:visible').count())) await page.click('#pdfMoreBtn');
-  await btn.click();
-  await page.waitForTimeout(700);
-};
+const clickClear = (page, fn) => page.locator('button[onclick*="' + fn + '()"]:visible').first().click().then(() => page.waitForTimeout(700));
 
 (async () => {
   await new Promise((r) => srv.listen(0, r));

@@ -28,7 +28,9 @@ ok(st(3) === 'saved-now', 'saved from this screen is saved-now: ' + st(3));
 ok(st(4) === 'skipped', 'skipped by the user is skipped: ' + st(4));
 ok(st(5) === 'held', 'gate tripped is held: ' + st(5));
 ok(sb.get('_mbBillDiffCount')(2) === 2 && sb.get('_mbBillDiffCount')(1) === 0, 'differing value count of a changed bill');
-// The words of a state are the rail words (_pdfBillRailState) and the card sentence (_pdfBillView): see the card checks below.
+ok(sb.get('_mbSaveStateWords')('changed', 2) === 'Saved – 2 values differ', 'head words for changed: ' + sb.get('_mbSaveStateWords')('changed', 2));
+ok(sb.get('_mbSaveStateWords')('changed', 1) === 'Saved – 1 value differs', 'one value: ' + sb.get('_mbSaveStateWords')('changed', 1));
+ok(sb.get('_mbSaveStateWords')('saved', 0) === 'Saved' && sb.get('_mbSaveStateWords')('new', 0) === 'Not saved', 'Saved / Not saved words');
 const c = sb.get('_mbSaveCounts')();
 ok(c.total === 6 && c.saved === 2 && c.changed === 1 && c.fresh === 1 && c.skipped === 1 && c.held === 1, 'counts from the one state: ' + JSON.stringify(c));
 
@@ -82,15 +84,12 @@ ok(nos.join(',') === '5,3,2,1,4', 'bill numbers follow the pill order: ' + nos.j
 const dupName = [mk('09-009002-00', 1, { ServiceAddress: '' }), mk('09-009003-00', 2, { ServiceAddress: '' })];
 run('_pdfBuildingName = function () { return "Unmatched Bills"; };');
 const dupGroups = sb.get('_pdfGroupBills')(dupName, [], true);
-const nav = { multiAcct: true, idx: 0, bills: dupName, groups: dupGroups, periods: [{ i: 0, lbl: 'p0' }, { i: 1, lbl: 'p1' }], monthOf: { 0: 'Jan 2026', 1: 'Jan 2026' } };
+const nav = { multiAcct: true, bills: dupName, groups: dupGroups, periods: [{ i: 0 }, { i: 1 }], monthOf: { 0: 'Jan 2026', 1: 'Jan 2026' } };
 sb.window._pdfMultiBills = dupName;
-sb.__orig = { kind: sb.get('_pdfSaveKind'), state: sb.get('_mbBillSaveState'), dest: sb.get('_pdfDestIssue') };
-run('_pdfSaveKind = function(){ return "multiacct"; }; _mbBillSaveState = function(){ return "new"; }; _pdfDestIssue = function(){ return null; };');
-const pills = sb.get('_pdfRailRowsHtml')(sb.get('_pdfRailModel')(nav));
-ok(/pdf-rail-grp" role="presentation">Unmatched Bills · 09-009002-00</.test(pills) && /pdf-rail-grp" role="presentation">Unmatched Bills · 09-009003-00</.test(pills), 'two Unmatched Bills groups in the rail show their account number');
-const one = sb.get('_pdfRailRowsHtml')(sb.get('_pdfRailModel')(Object.assign({}, nav, { bills: [dupName[0]], periods: [nav.periods[0]] })));
-ok(/pdf-rail-grp" role="presentation">Unmatched Bills</.test(one), 'a single group shows the name only');
-run('_pdfSaveKind = __orig.kind; _mbBillSaveState = __orig.state; _pdfDestIssue = __orig.dest;'); // the stubs above are for this section only
+const pills = sb.get('_pdfBuildingListHtml')(nav);
+ok(/Unmatched Bills<\/span><span class="pdf-bldg-acct"> · 09-009002-00/.test(pills) && /Unmatched Bills<\/span><span class="pdf-bldg-acct"> · 09-009003-00/.test(pills), 'two Unmatched Bills pills show their account number');
+const one = sb.get('_pdfBuildingListHtml')(Object.assign({}, nav, { groups: [dupGroups[0]] }));
+ok(/pdf-bldg-name">Unmatched Bills<\/span>/.test(one), 'a single pill shows the name only');
 
 // ---- 5. the compare covers water, sewer, stormwater and gas
 const diff = sb.get('_buildDiffFields');
@@ -115,17 +114,15 @@ ok(words(1, 'save').startsWith('1 saved bill has') && words(5, 'save').startsWit
 
 // ---- 7. a changed bill is not in Save All: its head has Update saved bill and Keep saved values
 {
-  run('billMonth = function (b) { return b.start.slice(0, 7); };'); // the sandbox does not load computations/normalization.js
   const b2 = [mk('A', 1), mk('B', 2), mk('C', 3)];
   sb.window._pdfMultiBills = b2;
   sb.window._pdfDupMap = { 1: { diffFields: [{ key: 'WaterCharge' }], action: null }, 2: { diffFields: [], action: null } };
   run('_mbInitFor = null; _mbRowOrder = {}; _mbRowState = {}; _mbRowTargets = {};');
   run('_mbInitReview();');
   for (let i = 0; i < 3; i++) run('_mbRowTargets[' + i + '] = { meter: { id: "m' + i + '" }, proj: { name: "P" }, bldg: { id: "b", name: "B" }, matchType: "identity" };');
-  const box = sb.get('_pdfStatusCardHtml')(1).html;
-  ok(/1 value differs from the saved bill\./.test(box) && /Update saved bill/.test(box) && /Keep saved values/.test(box), 'changed bill card: 1 value differs from the saved bill + both buttons');
+  const box = sb.get('_mbBillBoxHtml')(1).html;
+  ok(/Saved \u2013 1 value differs/.test(box) && /Update saved bill/.test(box) && /Keep saved values/.test(box), 'changed bill head: Saved – 1 value differs + both buttons');
   ok(/_mbSaveRowClick\(1,'overwrite'\)/.test(box), 'Update saved bill overwrites this one bill');
-  ok((box.match(/id="pdfPrimaryBtn"/g) || []).length === 1 && /id="pdfPrimaryBtn"[^>]*onclick="_pdfClosePop\(\);_mbSaveRowClick\(1,'overwrite'\)/.test(box), 'Update saved bill is the one primary button');
   ok(!/Include in Save All/.test(box), 'a changed bill has no Include in Save All box');
   ok(sb.get('_mbRowState')[1].checked === false && sb.get('_mbRowState')[2].checked === false, 'saved and changed bills start unchecked');
   run('_mbRowState[0].checked = true;'); // a new bill with an identity match starts checked (findMeterMatch is stubbed here)
@@ -133,7 +130,7 @@ ok(words(1, 'save').startsWith('1 saved bill has') && words(5, 'save').startsWit
   ok(/3 bills \u00b7 1 saved \u00b7 1 changed \u2013 review \u00b7 1 to save/.test(bar2), 'footer: ' + bar2.slice(0, 100));
   sb.get('_mbKeepSavedValues')(1);
   ok(sb.get('_mbBillSaveState')(1) === 'saved', 'Keep saved values makes the bill saved for this session');
-  ok(!/Update saved bill/.test(sb.get('_pdfStatusCardHtml')(1).html), 'after Keep the update button is gone');
+  ok(!/Update saved bill/.test(sb.get('_mbBillBoxHtml')(1).html), 'after Keep the update button is gone');
 }
 
 // ---- 8. queue mode: the dup entry of a bill is read through _pdfDupView (local index -> flat index)

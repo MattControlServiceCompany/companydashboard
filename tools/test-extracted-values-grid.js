@@ -1,15 +1,14 @@
 /**
  * test-extracted-values-grid.js
  *
- * PDF / OCR extracted values: a label over a value (.ef-item) in an auto-fit .ef-grid (columns of at least 110 px), grouped by the layout
- * sections in sentence case (2026-12-14 redesign, item ea4a2b7f). SYNTHETIC bill only (fake ids). Checks:
- *  - the grid and the section titles draw; no .ef-list is left; the old title line and Data analysis bar are gone;
- *  - the chips in the status card carry the review and warning counts, and the status card sentence is drawn;
- *  - Manual Assign is in the More list;
+ * PDF / OCR extracted values: boxed cells (.ef-item) in an auto-fit .ef-grid (columns of at least 190 px), grouped by the layout sections, with the
+ * "Data analysis" bar above them. SYNTHETIC bill only (fake ids). Checks:
+ *  - the grid, the section titles and the title line draw; no .ef-list is left;
+ *  - the bar counts and the chip counts come from one list (they are equal);
  *  - a missing value has a red edge and an icon, a warning value has an amber edge and an icon;
- *  - the grid fills the pane with as many 110 px columns as fit, and uses fewer columns in a narrow pane; no horizontal scroll;
+ *  - the grid fills the pane with as many 190 px columns as fit, and drops to one column in a narrow pane; no horizontal scroll;
  *  - a value has the plain text color unless it is flagged; a flagged value is colored; every value has hover text;
- *  - no edit hint or "Saves to" paragraph is drawn;
+ *  - the title says "Extracted values" and no edit hint or "Saves to" paragraph is drawn;
  *  - typing in a cell saves through _pdfApplyFieldEdit and the cell re-draws with the new value.
  *
  * Usage: node tools/test-extracted-values-grid.js [repo-root]
@@ -85,6 +84,8 @@ const WARNINGS = [
         const grid = g.querySelector('.ef-grid');
         const item = (k) => g.querySelector('.ef-input[data-key="' + k + '"]')?.closest('.ef-item');
         const rowsOf = (gr) => { const m = {}; gr.querySelectorAll(':scope > .ef-item, :scope > .ef-pair > .ef-item').forEach((e) => { const b = e.getBoundingClientRect(); (m[Math.round(b.top)] = m[Math.round(b.top)] || []).push(b.right); }); return m; };
+        const title = (document.querySelector('.ef-bar-title') || {}).textContent || '';
+        const num = (re) => ((title.match(re) || [])[1] ? Number(title.match(re)[1]) : 0);
         const chip = (re) => {
           const c = [...document.querySelectorAll('#pdfTopChips .pdf-chip')].map((x) => x.textContent).find((t) => re.test(t));
           return c ? Number(c.match(/^(\d+)/)[1]) : 0;
@@ -94,11 +95,11 @@ const WARNINGS = [
           oldList: !!g.querySelector('.ef-list, details.ef-group'),
           sections: [...g.querySelectorAll('.ef-section')].map((s) => s.firstChild.textContent),
           hdr: document.getElementById('extractedFieldsHdr').textContent,
-          oldBar: !!document.querySelector('.ef-bar, .ef-hdr-title'),
-          cardSay: (document.querySelector('#pdfBillDest .pdf-card-say strong') || {}).textContent || '',
+          barMissing: num(/(\d+) missing/),
+          barWarn: num(/(\d+) warning/),
           chipReview: chip(/to review/),
           chipWarn: chip(/warning/),
-          manual: /Manual Assign/.test((document.getElementById('pdfMoreSave') || {}).textContent || ''),
+          manual: !!document.querySelector('.ef-ma-btn'),
           startCls: item('BillingPeriodStart')?.className || '',
           startIcon: !!item('BillingPeriodStart')?.querySelector('.ef-ico'),
           kwCls: item('ActualKW')?.className || '',
@@ -119,30 +120,31 @@ const WARNINGS = [
     const wide = await read();
     if (!wide.hasGrid) problems.push('no .ef-grid');
     if (wide.oldList) problems.push('old .ef-list / details group still drawn');
-    if (!wide.sections.includes('Account info') || !wide.sections.includes('Billing period & meter') || !wide.sections.includes('Charges'))
+    if (!wide.sections.includes('Account Info') || !wide.sections.includes('Billing Period & Meter') || !wide.sections.includes('Charges'))
       problems.push('section titles missing: ' + JSON.stringify(wide.sections));
-    if (wide.oldBar || wide.hdr.trim()) problems.push('the old title line or Data analysis bar is still drawn: ' + wide.hdr);
-    if (!wide.cardSay) problems.push('the status card has no sentence');
+    if (!/Extracted values/.test(wide.hdr) || /click/i.test(wide.hdr)) problems.push('title line wrong: ' + wide.hdr);
     if (wide.hint) problems.push('the edit hint or the multi-bill Saves to paragraph is still in the page');
     if (wide.textColor !== 'rgb(255, 255, 255)') problems.push('plain value is not white on dark: ' + wide.textColor);
     if (wide.flagColor === wide.textColor) problems.push('a flagged value has the plain color: ' + wide.flagColor);
     if (!/edit/i.test(wide.titleOf)) problems.push('value has no edit hover text: "' + wide.titleOf + '"');
-    if (!wide.chipReview) problems.push('the chips show no to-review count');
-    if (!wide.chipWarn) problems.push('the chips show no warning count');
+    if (!wide.barMissing) problems.push('bar shows no missing count');
+    if (!wide.barWarn) problems.push('bar shows no warning count');
+    if (wide.barMissing !== wide.chipReview || wide.barWarn !== wide.chipWarn)
+      problems.push('bar counts ' + wide.barMissing + '/' + wide.barWarn + ' differ from chips ' + wide.chipReview + '/' + wide.chipWarn);
     if (!wide.manual) problems.push('Manual Assign button missing');
     if (!/is-error/.test(wide.startCls) || !wide.startIcon) problems.push('missing value has no red edge and icon: ' + wide.startCls);
     if (!/is-warn/.test(wide.kwCls) || !wide.kwIcon) problems.push('warning value has no amber edge and icon: ' + wide.kwCls);
-    const expectCols = Math.max(1, Math.floor((wide.paneW + 10) / 120));
+    const expectCols = Math.max(1, Math.floor((wide.paneW + 2) / 192));
     if (wide.cols > expectCols) problems.push('wide pane: expected at most ' + expectCols + ' per row, got ' + wide.cols + ' (pane ' + wide.paneW + ')');
-    if (wide.colMin < 109) problems.push('a column is narrower than 110 px: ' + wide.colMin);
+    if (wide.colMin < 189) problems.push('a column is narrower than 190 px: ' + wide.colMin);
     if (wide.rowsShort) problems.push('wide pane: ' + wide.rowsShort + ' rows of boxes stop short of the right edge');
     if (wide.hscroll) problems.push('wide pane scrolls sideways');
-    // a narrow values pane (room for three 110 px columns): force a 340 px pane
+    // a narrow values pane (under two 190 px columns): force a 340 px pane
     await page.evaluate(() => (document.getElementById('extractedFieldsGrid').style.width = '340px'));
     await page.waitForTimeout(500);
     const narrow = await read();
     if (narrow.paneW >= 382) problems.push('setup: narrow pane is ' + narrow.paneW + ' px, expected under 382');
-    if (narrow.cols > 3) problems.push('narrow pane (' + narrow.paneW + ' px): expected at most 3 per row, got ' + narrow.cols);
+    if (narrow.cols !== 1) problems.push('narrow pane (' + narrow.paneW + ' px): expected 1 per row, got ' + narrow.cols);
     if (narrow.hscroll) problems.push('narrow pane scrolls sideways');
     // typing in a cell: the one edit path saves it and the cell re-draws
     const loc = page.locator('#extractedFieldsGrid .ef-input[data-key="CustomerName"]');
