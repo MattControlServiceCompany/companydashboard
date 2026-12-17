@@ -2530,6 +2530,9 @@ async function siteResetAllMeterTableSettings() {
    site-ui.js delegates to this array and should NOT maintain its own copy.
 */
 var RELEASE_NOTES = [
+  { v: 'v2026.12.17.476', date: '2026-12-17', title: 'BAS Trends: Trend Graph',
+    items: [ { type: 'added', text: 'BAS Trends: Import Trend Data reads a PulseForge trend CSV. The new Trend Graph tab shows each point with its own first and last date. The view starts at the last value in the file. Drag the graph to move in time; Shift and drag to zoom.' },
+             { type: 'added', text: 'Trend Graph: Select picks the points, with the date range and the number of values of each. Values that are not numbers and points with no number are named on screen. The trend values stay in this browser only: on another computer, import the file again.' } ] },
   { v: 'v2026.12.17.475', date: '2026-12-17', title: 'PDF / OCR page layout back, Customer charge fix',
     items: [ { type: 'changed', text: 'PDF / OCR: the page has its earlier layout again (bill boxes at the top, the bill bar with Previous, Next and Save, the values grid and the issue list at the bottom). Clear is its own button again.' },
              { type: 'fixed', text: 'PDF / OCR: the Customer charge row shows only the fee. Actual kW is a meter value and shows with kWh consumed.' } ] },
