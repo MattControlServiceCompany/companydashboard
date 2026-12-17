@@ -207,7 +207,8 @@ async function handlePut(event, updatedBy) {
     const hash = sha256Hex(canonicalJSON(value));
     const insertRes = await fetch(`${SUPABASE_URL}/rest/v1/kv`, {
       method: 'POST',
-      headers: pgHeaders({ Prefer: 'return=representation' }),
+      // return=minimal: only the 201 status is read, so the stored value is not sent back (egress).
+      headers: pgHeaders({ Prefer: 'return=minimal' }),
       body: JSON.stringify([
         { key, value, version: 1, hash, deleted: false, updated_by: writer, updated_at: nowIso },
       ]),
@@ -269,7 +270,8 @@ async function handlePut(event, updatedBy) {
   }
 
   const patchRes = await fetch(
-    `${SUPABASE_URL}/rest/v1/kv?key=eq.${encodeURIComponent(key)}&version=eq.${baseVersion}`,
+    // Only the row COUNT is read (0 rows = version mismatch), so select just key,version: the value is not sent back (egress).
+    `${SUPABASE_URL}/rest/v1/kv?key=eq.${encodeURIComponent(key)}&version=eq.${baseVersion}&select=key,version`,
     {
       method: 'PATCH',
       headers: pgHeaders({ Prefer: 'return=representation' }),

@@ -32,8 +32,9 @@
 // service-role only, see netlify/db/schema.sql), never the `kv` table.
 // Because there is no companion metadata table in scope for this task,
 // existence/size/hash checks are all done directly against Storage (a
-// cheap 1-byte Range GET for size/existence; a full download only when a
-// hash comparison is actually required -- see storageStat()/commitObject()
+// cheap 1-byte Range GET for size/existence; a hash comparison uses the sha256
+// stored as object metadata at upload, and a full download only for an old
+// object with none -- see storageStat()/storageStoredHash()/commitObject()
 // below). This means there is nowhere to persist "who uploaded this PDF"
 // today; verifyAuth() is still called (keeping the same seam kv-sync.js
 // uses) but its result is not persisted anywhere in this slice -- a known,
@@ -214,15 +215,30 @@ async function storageStat(path) {
   return { size: result.buffer.length };
 }
 
-async function storageUpload(path, buffer, upsert) {
+// `sha256` (optional): stored as object metadata (x-metadata header = base64 of JSON), so a later same-size PUT compares the
+// stored hash instead of downloading the object (storageStoredHash). Staging chunks pass none.
+async function storageUpload(path, buffer, upsert, sha256) {
+  const extra = { 'Content-Type': 'application/pdf', 'x-upsert': upsert ? 'true' : 'false' };
+  if (sha256) extra['x-metadata'] = Buffer.from(JSON.stringify({ sha256 }), 'utf8').toString('base64');
   return fetch(storageObjectUrl(path), {
     method: 'POST',
-    headers: storageHeaders({
-      'Content-Type': 'application/pdf',
-      'x-upsert': upsert ? 'true' : 'false',
-    }),
+    headers: storageHeaders(extra),
     body: buffer,
   });
+}
+
+// The sha256 stored at upload, from the object's info record (a small JSON read, no body). null when the object has no stored
+// hash (uploaded before this existed) or the info read fails: the caller then falls back to the full download compare.
+async function storageStoredHash(path) {
+  try {
+    const res = await fetch(`${SUPABASE_URL}/storage/v1/object/info/${BUCKET}/${objectPath(path)}`, { headers: storageHeaders({}) });
+    if (res.status !== 200) return null;
+    const info = await res.json();
+    const h = (info && info.user_metadata && info.user_metadata.sha256) || (info && info.metadata && info.metadata.sha256);
+    return typeof h === 'string' && /^[0-9a-f]{64}$/i.test(h) ? h.toLowerCase() : null;
+  } catch (err) {
+    return null;
+  }
 }
 
 async function storageDeleteMany(paths) {
@@ -467,7 +483,7 @@ async function commitObject(key, buffer, hash) {
     return await resolveAgainstExisting(key, buffer, hash, existing);
   }
 
-  const uploadRes = await storageUpload(key, buffer, false); // upsert:false — write-once
+  const uploadRes = await storageUpload(key, buffer, false, hash); // upsert:false — write-once
   if (uploadRes.status === 200 || uploadRes.status === 201) {
     return respond(200, { ok: true, key, sha256: hash, size: buffer.length, noop: false });
   }
@@ -489,10 +505,13 @@ async function resolveAgainstExisting(key, buffer, hash, existingStat) {
     // Sizes differ -> guaranteed different content; skip the full download.
     return respond(409, { conflict: true, key, error: 'Different content already exists at this key (size mismatch)' });
   }
-  // Sizes coincide -> only a full hash compare can tell retry-of-identical-
-  // content apart from a genuine (should-never-happen) collision.
-  const dl = await storageDownload(key, null);
-  const existingHash = dl ? sha256HexBuf(dl.buffer) : null;
+  // Sizes coincide -> a hash compare tells retry-of-identical-content apart from a genuine (should-never-happen) collision.
+  // The hash stored at upload is used when there is one (no download). Only an object without a stored hash is downloaded.
+  let existingHash = await storageStoredHash(key);
+  if (!existingHash) {
+    const dl = await storageDownload(key, null);
+    existingHash = dl ? sha256HexBuf(dl.buffer) : null;
+  }
   if (existingHash === hash) {
     return respond(200, { ok: true, key, sha256: hash, size: buffer.length, noop: true });
   }

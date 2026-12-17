@@ -46,11 +46,13 @@ const FEED_V1 = [ev(2, { location: 'Room 9' }), ev(3), ev(4)];
 
 // --- fake database (the REST calls the script makes) ---------------------------------------------
 function makeServer(feedRef) {
-  const srv = { kv: {}, hist: [], calls: [], feedCalls: 0, hooks: { beforePatch: null }, patches: 0 };
+  const srv = { kv: {}, hist: [], calls: [], feedCalls: 0, hooks: { beforePatch: null }, patches: 0, reqs: [] };
   srv.put = (key, value, by) => {
     const old = srv.kv[key];
     srv.kv[key] = { key, value: JSON.parse(JSON.stringify(value)), version: old ? old.version + 1 : 1, hash: sha256Hex(canonicalJSON(value)), deleted: false, updated_by: by || 'someone', updated_at: '2026-11-12T00:00:00Z' };
   };
+  // Like PostgREST: ?select= keeps only the named columns. Every kv request is recorded (egress checks, E3).
+  const project = (rows, sel) => (sel ? rows.map((r) => Object.fromEntries(sel.split(',').map((c) => [c, r[c]]))) : rows);
   const json = (status, body) => ({ status, ok: status >= 200 && status < 300, json: async () => JSON.parse(JSON.stringify(body)), text: async () => JSON.stringify(body) });
   srv.fetch = async (url, init) => {
     init = init || {};
@@ -66,6 +68,8 @@ function makeServer(feedRef) {
     const method = init.method || 'GET';
     srv.calls.push(method + ' ' + rel + (q.get('key') ? ' ' + q.get('key') : ''));
     const body = init.body ? JSON.parse(init.body) : null;
+    const reqRec = { method, rel, select: q.get('select'), prefer: (init.headers || {}).Prefer, keys: (q.get('key') || '').startsWith('in.(') ? q.get('key').slice(4, -1).split(',') : null, respBytes: 0, hasValue: false };
+    if (rel === 'kv') srv.reqs.push(reqRec);
     if (rel === 'kv' && method === 'GET') {
       let rows = Object.values(srv.kv);
       const kf = q.get('key');
@@ -77,6 +81,9 @@ function makeServer(feedRef) {
         rows = rows.filter((r) => re.test(r.key));
       }
       if (q.get('deleted') === 'eq.false') rows = rows.filter((r) => !r.deleted);
+      rows = project(rows, q.get('select'));
+      reqRec.respBytes = JSON.stringify(rows).length;
+      reqRec.hasValue = rows.some((r) => 'value' in r);
       return json(200, rows);
     }
     if (rel === 'kv' && method === 'POST') {
@@ -93,7 +100,10 @@ function makeServer(feedRef) {
       const row = srv.kv[key];
       if (!row || row.version !== ver) return json(200, []);
       Object.assign(row, body);
-      return json(200, [row]);
+      const out = project([row], q.get('select'));
+      reqRec.respBytes = JSON.stringify(out).length;
+      reqRec.hasValue = out.some((r) => 'value' in r);
+      return json(200, out);
     }
     if (rel === 'kv_history' && method === 'GET') {
       const key = q.get('key').slice(3);
@@ -169,6 +179,31 @@ const CAL_KEYS = ['en_cal_hist_', 'en_cal_snap_', 'en_sched_actions_', 'en_bas_a
     assert.strictEqual(srv.kv.en_cal_check_1.value.at, '2026-11-14T11:00:00.000Z', 'last-check time is the new read');
     assert.ok(srv.hist.slice(histAfter1).every((h) => h.key === 'en_cal_check_1'), 'no history row for a calendar key');
     assert.ok(r2.logs.join('\n').indexOf('no change') >= 0, 'logs "no change"');
+  });
+
+  await t('E3 egress: change day -> version check and PATCH carry no value; the other keys are read only on a change', async () => {
+    const srv = makeServer({ events: FEED_V1 });
+    await seed(srv, buildSnapshot);
+    srv.reqs.length = 0;
+    const r = await run(srv);
+    assert.strictEqual(r.results[0].status, 'written');
+    const patches = srv.reqs.filter((x) => x.method === 'PATCH');
+    assert.strictEqual(patches.length, 4);
+    assert.ok(patches.every((x) => x.select === 'key,version' && !x.hasValue), 'PATCH response is key,version only');
+    const checks = srv.reqs.filter((x) => x.method === 'GET' && x.select === 'key,version');
+    assert.strictEqual(checks.length, 1, 'one version check before the writes');
+    assert.ok(!checks[0].hasValue, 'the version check carries no value');
+  });
+
+  await t('E3 egress: no-change day reads the value of only the feed address, the saved copy and the check row', async () => {
+    const srv = makeServer({ events: FEED_V1 });
+    await seed(srv, buildSnapshot);
+    await run(srv);
+    srv.reqs.length = 0;
+    const r2 = await run(srv, { now: new Date('2026-11-14T11:00:00Z') });
+    assert.strictEqual(r2.results[0].status, 'no-change');
+    const valueKeys = [].concat(...srv.reqs.filter((x) => x.method === 'GET' && x.keys && x.hasValue).map((x) => x.keys));
+    assert.deepStrictEqual(Array.from(new Set(valueKeys)).sort(), ['en_cal_cfg_1', 'en_cal_check_1', 'en_cal_snap_1'], 'no other value is fetched');
   });
 
   await t('dry run writes nothing and prints the plan', async () => {
