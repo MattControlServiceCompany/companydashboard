@@ -24942,8 +24942,10 @@ function _rptA36ItemizedLines(d, key) {
     // off gives none. The Itemized tables and the Order of Work add these same values, so a measure never shows two savings.
     var lineSavings = _rptProposalShowSavings(d) && typeof _rptSavLineValues === 'function' ? _rptSavLineValues(d, sd, key, lines) : null;
     var lineClaims = typeof _rptSavLineClaims === 'function' ? _rptSavLineClaims(sd, key, lines) : null;
+    var lineReasons = typeof _rptSavLineReasons === 'function' ? _rptSavLineReasons(sd, key, lines) : null; // why a line has no estimate (display only)
     lines.forEach(function (l, i) {
       l.savings = lineSavings ? lineSavings[i] : null;
+      l.noClaimReason = lineClaims && !lineClaims[i] && lineReasons ? lineReasons[i] : null;
       l.noClaim = lineClaims ? !lineClaims[i] : false; // no estimate: a dash, under "Other work" (Manager 2026-12-15)
       // The disabled sequences (the safety sequences and the Shawnee economizer) are the one Audit type 8, "Sequence disabled" (Matt 2026-12-15).
       if (l.work === _rptA36ScopeFirstUpper(A36_SCOPE_PROGRAM.disabledSequences.plain)) l.work = 'Sequence disabled'; // Audit type 8, whatever the sequence (Matt 2026-12-15)
@@ -25149,7 +25151,7 @@ function _rptA36UnitCostText(v) {
 // the item rows, a subtotal row; then the total row. The table is long, so it is cut into pages here (not by _rptA36PagesFromTokens, which measures row by row): the most rows that fit one page by one
 // measure of the page for each cut; each page repeats the heading and the column headers. A cut never leaves a library heading as the last row of a page, and a page that starts inside a library repeats
 // the library heading ("(continued)").
-function _rptA36AppendixTableParts(title, items, withSav, scopeOnly, firstLoss) {
+function _rptA36AppendixTableParts(title, items, withSav, scopeOnly) {
   var right = scopeOnly ? [1] : withSav ? [1, 2, 3, 4] : [1, 2, 3]; // the number columns: the quantity centered, the money right (_rptA36CellAlign)
   var width = scopeOnly ? 2 : withSav ? 5 : 4;
   var rowsHtml = [];
@@ -25206,7 +25208,7 @@ function _rptA36AppendixTableParts(title, items, withSav, scopeOnly, firstLoss) 
   while (at < rowsHtml.length) {
     var lo = 1;
     var hi = rowsHtml.length - at;
-    var room = at === 0 ? budget - (firstLoss || 0) : budget; // the first page of the list-only proposal holds the letterhead and the title block
+    var room = budget;
     if (heightOf(at, rowsHtml.length) <= room) lo = hi;
     else {
       while (lo < hi) {
@@ -25639,7 +25641,7 @@ function rptPageASHRAE36ProposalPricing(n, d, opts) {
           var typeNo = line.typeNo === undefined || (line.noClaim && line.typeNo !== 7 && line.typeNo !== 8) ? null : line.typeNo; // Manual override (7) and Sequence disabled (8) keep their Audit type with no estimate // a line with no estimate is no numbered energy measure: it is listed under "Other work"
           var wk = (typeNo === null ? 'other' : typeNo) + '|' + line.work;
           if (!workOf[wk]) {
-            workOf[wk] = { typeNo: typeNo, work: line.work, libs: [], qty: 0, price: 0, sav: 0, first: workRows.length };
+            workOf[wk] = { typeNo: typeNo, work: line.work, libs: [], qty: 0, price: 0, sav: 0, reason: null, first: workRows.length };
             workRows.push(workOf[wk]);
           }
           var w = workOf[wk];
@@ -25647,6 +25649,7 @@ function rptPageASHRAE36ProposalPricing(n, d, opts) {
           w.qty += line.qty || 0;
           if (line.price > 0) w.price += line.price;
           if (withSav && line.savings) w.sav += line.savings;
+          if (!w.reason && line.noClaimReason) w.reason = line.noClaimReason;
         });
       });
       workRows.sort(function (x, y) {
@@ -25665,7 +25668,7 @@ function rptPageASHRAE36ProposalPricing(n, d, opts) {
         if (w.typeNo === null) pushOtherHead();
         var years = withSav && w.sav > 0 && w.price > 0 ? simplePayback(w.price, 0, w.sav).years : null;
         var noEstimate = (w.typeNo === null || w.typeNo === 7 || w.typeNo === 8) && !(w.sav > 0); // no estimate for the work: a dash in both columns, never $0
-        agg.push({ no: w.typeNo !== null && w.typeNo !== lastType ? String(w.typeNo) : '', work: w.work, libs: w.libs.length || null, qty: w.qty, lineTotal: w.price, sav: withSav ? (noEstimate ? _rptA36ItemizedSavingsCells(null) : _rptA36ItemizedSavingsCells({ usd: w.sav, years: years })) : null });
+        agg.push({ no: w.typeNo !== null && w.typeNo !== lastType ? String(w.typeNo) : '', work: w.work + (noEstimate && w.reason ? '. ' + w.reason : ''), libs: w.libs.length || null, qty: w.qty, lineTotal: w.price, sav: withSav ? (noEstimate ? _rptA36ItemizedSavingsCells(null) : _rptA36ItemizedSavingsCells({ usd: w.sav, years: years })) : null });
         lastType = w.typeNo;
       });
       if (basLines && !scopeOnly) {
@@ -27753,30 +27756,49 @@ function _a36DetScopedWork(d, b, groups) {
   var building = { sensors: [], seqs: [] };
   // Item 11 (2026-11-14): a catalog row counts one category of one building. When a category has two groups (a single-zone and a
   // multi-zone air handler type), the row quantity is split by the units of each group that really lack the point or sequence.
-  // Allocation: each group gets min(its lacking units, quantity left); a remainder stays with the first group of the category.
-  function split(cat, qty, lacks) {
+  // Allocation (2026-12-17, 3c32fa0a): the units that lack a point or sequence are the capacity of each group, and ALL rows of the same
+  // point or sequence of one category share that capacity (a row does not use again the units that an earlier row used). Each group gets
+  // min(its capacity left, quantity left); a remainder stays with the first group of the category. A group with lacking units that gets
+  // no quantity (the quantity of the rows is less than the units that lack it) is still named on the first row of that point or sequence
+  // with quantity 0, so that every unit that lacks it is named by one cost line. The quantity of every row is unchanged.
+  var allocated = {}; // 'category|kind|key' -> { used: { group index: units already given }, named: { group index: true }, first: {row, label}, lacks: fn }
+  function allocation(cat, kind, key, row, lacks) {
+    var id = cat + '|' + kind + '|' + key;
+    if (!allocated[id]) allocated[id] = { cat: cat, kind: kind, used: {}, named: {}, first: row, lacks: lacks };
+    return allocated[id];
+  }
+  function split(cat, qty, lacks, alloc) {
     var idx = groupsOf[cat];
     var out = {};
     if (!idx) return out;
     if (idx.length === 1) {
       out[idx[0]] = qty;
+      alloc.named[idx[0]] = true;
       return out;
     }
     var left = qty;
     idx.forEach(function (gi) {
-      var n = Math.min(left, groups[gi].units.filter(lacks).length);
+      var capacity = groups[gi].units.filter(lacks).length - (alloc.used[gi] || 0);
+      var n = Math.min(left, Math.max(capacity, 0));
       if (n > 0) {
         out[gi] = n;
         left -= n;
+        alloc.used[gi] = (alloc.used[gi] || 0) + n;
+        alloc.named[gi] = true;
       }
     });
-    if (left > 0) out[idx[0]] = (out[idx[0]] || 0) + left;
+    if (left > 0) {
+      out[idx[0]] = (out[idx[0]] || 0) + left;
+      alloc.named[idx[0]] = true;
+    }
     return out;
   }
   sensors.forEach(function (r) {
-    var parts = split(r.category, r.qty || 0, function (eq) {
+    var lacks = function (eq) {
       return _a36DetUnitMissing(eq, r._pointKey).length > 0;
-    });
+    };
+    var alloc = allocation(r.category, 'sensor', r._pointKey, r, lacks);
+    var parts = split(r.category, r.qty || 0, lacks, alloc);
     if (firstOf[r.category] === undefined) building.sensors.push({ label: r.item, qty: r.qty || 0, row: r });
     Object.keys(parts).forEach(function (gi) {
       byGroup[gi].sensors.push({ label: r.item, qty: parts[gi], row: r });
@@ -27787,10 +27809,11 @@ function _a36DetScopedWork(d, b, groups) {
     Object.keys(r.categoryQty || {}).forEach(function (cat) {
       var q = r.categoryQty[cat] || 0;
       if (q > 0 && firstOf[cat] !== undefined) {
-        var parts = split(cat, q, function (eq) {
+        var lacks = function (eq) {
           var sr = (eq.seqReadiness || {})[r.seqKey];
           return !!sr && (sr.status === 'blocked' || sr.status === 'partial');
-        });
+        };
+        var parts = split(cat, q, lacks, allocation(cat, 'seq', r.seqKey, r, lacks));
         Object.keys(parts).forEach(function (gi) {
           byGroup[gi].seqs.push({ label: r.item, qty: parts[gi], row: r });
         });
@@ -27798,6 +27821,15 @@ function _a36DetScopedWork(d, b, groups) {
       }
     });
     if (left > 0) building.seqs.push({ label: r.item, qty: left, row: r });
+  });
+  // The groups that lack a point or sequence and got no quantity: named with quantity 0 on the first row of that point or sequence.
+  Object.keys(allocated).forEach(function (id) {
+    var alloc = allocated[id];
+    (groupsOf[alloc.cat] || []).forEach(function (gi) {
+      if (alloc.named[gi] || !groups[gi].units.some(alloc.lacks)) return;
+      var list = alloc.kind === 'sensor' ? byGroup[gi].sensors : byGroup[gi].seqs;
+      list.push({ label: alloc.first.item, qty: 0, row: alloc.first });
+    });
   });
   return { sensors: sensors, seqs: seqs, byGroup: byGroup, building: building };
 }

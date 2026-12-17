@@ -25,7 +25,7 @@ const ok = (c, m) => {
     page.on('pageerror', (e) => errs.push(e.message));
     await page.route(/supabase|\.netlify|netlify\.app/, (r) => r.abort());
     await page.goto(pathToFileURL(path.join(ROOT, 'energy-department.html')).href);
-    await page.waitForFunction(() => typeof generateASHRAE36AuditHTML === 'function' && typeof buildOptionalPointRows === 'function' && window.DB && DB.isReady(), null, { timeout: 30000 });
+    await page.waitForFunction(() => typeof generateASHRAE36AuditHTML === 'function' && typeof buildFullScopeRows === 'function' && window.DB && DB.isReady(), null, { timeout: 30000 });
 
     const r = await page.evaluate(async () => {
       const out = {};
@@ -81,8 +81,8 @@ const ok = (c, m) => {
       const flow = c.model.findings.find((f) => f.key === 'discFlow' && /dual/i.test(f.groupLabel || ''));
       out.flowImpact = flow ? flow.impact : null;
       out.flowGroups = c.model.findings.map((f) => f.groupLabel + '/' + f.key);
-      // 3 and 6. priced optional points
-      const priced = buildOptionalPointRows(PID);
+      // 3 and 6. the Full Scope rows (no beyond-compliance point rows: buildOptionalPointRows is removed)
+      const priced = buildFullScopeRows(PID);
       out.doasValves = priced.filter((p) => p.category === 'doas' && /Valve/.test(p.item || p._pointKey || '')).map((p) => p._pointKey);
       out.schwp = priced.filter((p) => /^schwp/.test(p._pointKey || '')).map((p) => p.building + ':' + p._pointKey);
       return out;
@@ -108,7 +108,7 @@ const ok = (c, m) => {
     // 5
     ok(r.flowImpact && /dual-duct/.test(r.flowImpact) && !/variable air volume|VAV/i.test(r.flowImpact), 'dual-duct airflow Impact has no "variable air volume": ' + r.flowImpact);
     // 6
-    ok(r.schwp.length > 0 && r.schwp.every((s) => /^Beta/.test(s)), 'secondary pump points priced only where a point shows a secondary pump: ' + JSON.stringify(r.schwp));
+    ok(r.schwp.length === 0, 'Full Scope holds no secondary pump point row (a beyond-compliance point is no opportunity, Manager 2026-12-15): ' + JSON.stringify(r.schwp));
     ok(!r.schwp.some((s) => /^Alpha/.test(s)), 'no secondary pump point priced on the plant with no secondary pump point: ' + JSON.stringify(r.schwp));
     ok(errs.length === 0, 'no page errors ' + errs.slice(0, 2).join('|'));
   } finally {

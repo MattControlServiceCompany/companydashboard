@@ -378,12 +378,7 @@ function _rptSavFitMargins(cells, rowTargets, colTargets) {
 function _rptSavLineClaims(sd, key, lines) {
   var est = sd && sd.option ? sd.option[key] : null;
   if (!est || !est.items || !est.total || !(est.total.usd.likely > 0)) return null;
-  var lineOfRow = {};
-  lines.forEach(function (line, i) {
-    line.rows.forEach(function (r) {
-      if (lineOfRow[r.id] === undefined) lineOfRow[r.id] = i;
-    });
-  });
+  var lineOfRow = _rptSavLineOfRow(lines);
   var out = lines.map(function () { return false; });
   est.items.forEach(function (it) {
     if (it.exempt || !it.hasData || !it.rowIds || !it.rowIds.length) return;
@@ -395,6 +390,32 @@ function _rptSavLineClaims(sd, key, lines) {
     if (host && lineOfRow[host.rowIds[0]] !== undefined) out[lineOfRow[host.rowIds[0]]] = true;
   });
   return out;
+}
+
+// The reason the estimate stored for each line that has no estimate (2026-12-17, 0fc1dcd8 Q4): an item with no data carries the reason (item.reason, from the savings
+// owner, for example a building power meter whose bills hold no billed demand). Same lines and same items as _rptSavLineClaims; display only, no number. Returns an array
+// (one entry per line: the reason text or null), or null when the option has no estimate.
+function _rptSavLineReasons(sd, key, lines) {
+  var est = sd && sd.option ? sd.option[key] : null;
+  if (!est || !est.items || !est.total || !(est.total.usd.likely > 0)) return null;
+  var lineOfRow = _rptSavLineOfRow(lines);
+  var out = lines.map(function () { return null; });
+  est.items.forEach(function (it) {
+    if (it.exempt || it.hasData || !it.reason || !it.rowIds || !it.rowIds.length) return;
+    var at = lineOfRow[it.rowIds[0]];
+    if (at !== undefined && !out[at]) out[at] = it.reason;
+  });
+  return out;
+}
+// The index of the line that holds each priced row (the first line when two hold it): { row id: line index }.
+function _rptSavLineOfRow(lines) {
+  var lineOfRow = {};
+  lines.forEach(function (line, i) {
+    line.rows.forEach(function (r) {
+      if (lineOfRow[r.id] === undefined) lineOfRow[r.id] = i;
+    });
+  });
+  return lineOfRow;
 }
 
 // ── Savings by Measure ──

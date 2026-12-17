@@ -53,7 +53,7 @@ check(cls('Mechanical Room 004| VRF-1') === 'mech_elec', 'C4. "Mechanical Room 0
 check(cls("Men's Restroom 011 | VRF-03") === 'restroom' && cls('Storage 108E - VRF-2') === 'storage', 'C4. the old " | " and " - " separators still classify');
 check(cls('Study Room 015| VRF-06') === null && cls('Reading Area 003| VRF-16') === null, 'C4. an occupied room does not classify (still gets the CO2 point)');
 const ov = em._emSpaceTypeConfigFlagOverrides(mkRow('f', "Men's Restroom 011| VRF-03", 'fcu', {}), {});
-check(ov && ov.hasCO2 === false, 'C4. the exempt fan coil reads hasCO2 = false (the flag buildOptionalPointRows reads)');
+check(ov && ov.hasCO2 === false, 'C4. the exempt fan coil reads hasCO2 = false (the config flag of the Matrix)');
 
 // C6
 const SZ = em.EM_SZ_AIR_UNIT_SECTIONS;
@@ -119,8 +119,9 @@ buildings = [
   },
 ];
 store.en_pricing_catalog = { 'B209+TFRB-3-06-A': { list: 500, net: 300, contract: 200 } };
-const opt = pe.buildOptionalPointRows('p');
-check(qtyOf(opt, 'reheatValve') === 1, 'C1. Full Scope optional reheat valve: 1 of 2 boxes (the electric-reheat box is N/A on evidence), got ' + qtyOf(opt, 'reheatValve'));
+const opt = pe.buildFullScopeRows('p');
+// The Full Scope option rows hold no beyond-compliance point row (Manager 2026-12-15; buildOptionalPointRows, the old owner of them, is removed 2026-12-17): the optional reheat valve is no row, for either box.
+check(qtyOf(opt, 'reheatValve') === 0, 'C1. Full Scope holds no optional reheat valve row (a beyond-compliance point is no opportunity), got ' + qtyOf(opt, 'reheatValve'));
 
 // C5
 buildings = [
