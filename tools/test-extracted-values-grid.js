@@ -104,6 +104,8 @@ const WARNINGS = [
           startIcon: !!item('BillingPeriodStart')?.querySelector('.ef-ico'),
           kwCls: item('ActualKW')?.className || '',
           kwIcon: !!item('ActualKW')?.querySelector('.ef-ico'),
+          kwInCharges: !!item('ActualKW')?.closest('.ef-charge-row'),
+          customerRowKeys: [...(item('CustomerCharge')?.closest('.ef-charge-row')?.querySelectorAll('.ef-input[data-key]') || [])].map((e) => e.dataset.key),
           cols: grid ? Math.max(...Object.values(rowsOf(grid)).map((r) => r.length)) : 0,
           colMin: grid ? Math.min(...[...grid.querySelectorAll(':scope > .ef-item, :scope > .ef-pair > .ef-item')].map((e) => e.getBoundingClientRect().width)) : 0,
           rowsShort: grid ? Object.values(rowsOf(grid)).filter((r) => Math.abs(Math.max(...r) - grid.getBoundingClientRect().right) > 1).length : 0,
@@ -134,6 +136,9 @@ const WARNINGS = [
     if (!wide.manual) problems.push('Manual Assign button missing');
     if (!/is-error/.test(wide.startCls) || !wide.startIcon) problems.push('missing value has no red edge and icon: ' + wide.startCls);
     if (!/is-warn/.test(wide.kwCls) || !wide.kwIcon) problems.push('warning value has no amber edge and icon: ' + wide.kwCls);
+    // Matt 2026-12-17: the Customer charge is a flat fee; Actual kW is a meter reading, never the quantity of a charge
+    if (wide.kwInCharges) problems.push('Actual kW is drawn in a charge row');
+    if (wide.customerRowKeys.join('|') !== 'CustomerCharge') problems.push('the Customer charge row holds other values: ' + JSON.stringify(wide.customerRowKeys));
     const expectCols = Math.max(1, Math.floor((wide.paneW + 2) / 192));
     if (wide.cols > expectCols) problems.push('wide pane: expected at most ' + expectCols + ' per row, got ' + wide.cols + ' (pane ' + wide.paneW + ')');
     if (wide.colMin < 189) problems.push('a column is narrower than 190 px: ' + wide.colMin);

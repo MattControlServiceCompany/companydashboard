@@ -19685,7 +19685,7 @@ function renderPDFFields(parsed, warnings) {
     { type: 'pair', fields: ['MeterReadStart', 'MeterReadEnd'] },
     { type: 'pair', fields: ['StartRead', 'EndRead'] },
     { type: 'pair', fields: ['ReadDifference', 'MeterMultiplier'] },
-    { type: 'pair', fields: ['kWhConsumed', 'ActualRKVA'] },
+    { type: 'pair', fields: ['kWhConsumed', 'ActualKW', 'ActualRKVA'] }, // Actual kW is a meter reading (it sets the rate class), never a quantity of a charge
     { section: 'Meter 1', condition: 'Meter1_ReadStart' },
     { type: 'pair', fields: ['Meter1_ReadStart', 'Meter1_ReadEnd'], condition: 'Meter1_ReadStart' },
     { type: 'pair', fields: ['Meter1_StartRead', 'Meter1_EndRead'], condition: 'Meter1_ReadStart' },
@@ -19700,11 +19700,10 @@ function renderPDFFields(parsed, warnings) {
     { type: 'wide', fields: ['Meter2_RKVA'], condition: 'Meter2_ReadStart' },
     { section: 'Charges' },
     {
-      type: 'charge-line-with-kw',
+      type: 'charge-line-fixed', // a flat monthly fee: no quantity, no rate (Matt 2026-12-17: Actual kW is not its quantity)
       label: 'Customer',
       chargeField: 'CustomerCharge',
       rateKey: 'CustomerCharge',
-      kwField: 'ActualKW',
     },
     {
       type: 'charge-line',
@@ -20067,7 +20066,7 @@ function renderPDFFields(parsed, warnings) {
   if (!elHdr || !el) return;
   // Collect all layout keys + any extra extracted fields not in layout
   const layoutKeys = new Set(
-    FIELD_LAYOUT.flatMap((r) => [...(r.fields || []), r.chargeField, r.qtyField, r.kwField].filter(Boolean)),
+    FIELD_LAYOUT.flatMap((r) => [...(r.fields || []), r.chargeField, r.qtyField].filter(Boolean)),
   );
   // Fields that are displayed implicitly inside a charge-line row (e.g.
   // OnPeakKWh appears as the qty column on the Energy On-Peak charge-line
@@ -20407,10 +20406,10 @@ function renderPDFFields(parsed, warnings) {
       return;
     }
 
-    // ── charge-line-with-kw: a charge with a kW value in the first column ──
-    if (row.type === 'charge-line-with-kw') {
+    // ── charge-line-fixed: a flat fee (Customer charge): the amount only, no quantity, no rate ──
+    if (row.type === 'charge-line-fixed') {
       runningTotal += parseBillNumber(parsed[row.chargeField]);
-      _row(_chargeRow(row.kwField ? buildCell(row.kwField) : '', '', _center(buildCell(row.chargeField))));
+      _row(_chargeRow('', '', _center(buildCell(row.chargeField))));
       return;
     }
 
