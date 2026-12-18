@@ -2539,6 +2539,10 @@ async function siteResetAllMeterTableSettings() {
    site-ui.js delegates to this array and should NOT maintain its own copy.
 */
 var RELEASE_NOTES = [
+  { v: 'v2026.12.18.479', date: '2026-12-18', title: 'Trend Graphs: load trend zips from this PC',
+    items: [ { type: 'added', text: 'On localhost only, the Trend Graphs page has a "Load trend zips from this PC" button. It loads the WebCTRL trend zips of one folder into the Trend Graph, one zip at a time with a pause between zips. The first run loads one zip and waits for "Continue with the rest".' },
+             { type: 'added', text: 'Import Trend Data on BAS Trends: a WebCTRL trend zip now also fills the Trend Graph.' },
+             { type: 'fixed', text: 'BAS Trends: trend rows with fractions of a second in the time stamp are no longer dropped.' } ] },
   { v: 'v2026.12.18.477', date: '2026-12-18', title: 'Trend Graphs page',
     items: [ { type: 'added', text: 'New Trend Graphs item in the left menu, after WebCTRL. It shows the trend data of every project on one page, with the same graph as the Trend Graph tab of a project. Select groups the points by project, building and unit. The page has its own Import Trend Data button that asks for the project.' },
              { type: 'fixed', text: 'Left menu: a new item no longer moves to the top when you saved your own menu order.' } ] },
