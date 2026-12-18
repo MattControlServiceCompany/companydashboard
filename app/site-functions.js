@@ -2539,6 +2539,11 @@ async function siteResetAllMeterTableSettings() {
    site-ui.js delegates to this array and should NOT maintain its own copy.
 */
 var RELEASE_NOTES = [
+  { v: 'v2026.12.18.478', date: '2026-12-18', title: 'Service Proposal checks, cooling tower meters',
+    items: [ { type: 'fixed', text: 'Equipment Matrix: make-up water meters of a cooling tower are meters, not cooling towers.' },
+             { type: 'changed', text: 'Service Proposal: a zone unit with no cooling or heating setpoint in the building automation system is monitoring only. It stays in the unit list and gets no cost line.' },
+             { type: 'changed', text: 'Service Proposal: a sensor fault that is not proven gets a sensor check (labor only). The replacement is optional and is not in the option totals.' },
+             { type: 'added', text: 'Service Proposal: Generate stays off until every included item has a price. The window lists the items to fix.' } ] },
   { v: 'v2026.12.18.477', date: '2026-12-18', title: 'Trend Graphs page',
     items: [ { type: 'added', text: 'New Trend Graphs item in the left menu, after WebCTRL. It shows the trend data of every project on one page, with the same graph as the Trend Graph tab of a project. Select groups the points by project, building and unit. The page has its own Import Trend Data button that asks for the project.' },
              { type: 'fixed', text: 'Left menu: a new item no longer moves to the top when you saved your own menu order.' } ] },
