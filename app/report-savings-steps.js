@@ -103,9 +103,9 @@ function _rptSavMeasureColumns(withT) {
     });
     // The re-enabled economizer (Shawnee) is the Audit type 8, "Sequence disabled", not an Economizer (Matt 2026-12-15): the part of the Economizer measure that belongs to the items of the
     // disabled sequences (their share of the saving of the economizer items, the owner's own item values) is moved to "Sequence disabled". No saving is computed: one measure total is split by its items.
-    var econItems = ((o.est && o.est.items) || []).filter(function (it) { return it.key === 'ahu_economizer' && it.usd && it.usd.likely > 0; });
+    var econItems = ((o.est && o.est.items) || []).filter(function (it) { return it.key === 'ahu_economizer' && it.usd && it.usd.likely > 0; }); // skip-ok: no estimate items: no economizer saving to split
     var econAll = econItems.reduce(function (s, it) { return s + it.usd.likely; }, 0);
-    var econDisabled = econItems.filter(function (it) { return /^opp_disabledSequences/.test((it.rowIds || [])[0] || ''); }).reduce(function (s, it) { return s + it.usd.likely; }, 0);
+    var econDisabled = econItems.filter(function (it) { return /^opp_disabledSequences/.test((it.rowIds || [])[0] || ''); }).reduce(function (s, it) { return s + it.usd.likely; }, 0); // skip-ok: no row id: the item is not a disabled-sequence item
     if (econDisabled > 0 && econAll > 0 && map['Economizer']) {
       var moved = map['Economizer'] * (econDisabled / econAll);
       map['Economizer'] -= moved;
@@ -378,12 +378,7 @@ function _rptSavFitMargins(cells, rowTargets, colTargets) {
 function _rptSavLineClaims(sd, key, lines) {
   var est = sd && sd.option ? sd.option[key] : null;
   if (!est || !est.items || !est.total || !(est.total.usd.likely > 0)) return null;
-  var lineOfRow = {};
-  lines.forEach(function (line, i) {
-    line.rows.forEach(function (r) {
-      if (lineOfRow[r.id] === undefined) lineOfRow[r.id] = i;
-    });
-  });
+  var lineOfRow = _rptSavLineOfRow(lines);
   var out = lines.map(function () { return false; });
   est.items.forEach(function (it) {
     if (it.exempt || !it.hasData || !it.rowIds || !it.rowIds.length) return;
@@ -395,6 +390,32 @@ function _rptSavLineClaims(sd, key, lines) {
     if (host && lineOfRow[host.rowIds[0]] !== undefined) out[lineOfRow[host.rowIds[0]]] = true;
   });
   return out;
+}
+
+// The reason the estimate stored for each line that has no estimate (2026-12-17, 0fc1dcd8 Q4): an item with no data carries the reason (item.reason, from the savings
+// owner, for example a building power meter whose bills hold no billed demand). Same lines and same items as _rptSavLineClaims; display only, no number. Returns an array
+// (one entry per line: the reason text or null), or null when the option has no estimate.
+function _rptSavLineReasons(sd, key, lines) {
+  var est = sd && sd.option ? sd.option[key] : null;
+  if (!est || !est.items || !est.total || !(est.total.usd.likely > 0)) return null;
+  var lineOfRow = _rptSavLineOfRow(lines);
+  var out = lines.map(function () { return null; });
+  est.items.forEach(function (it) {
+    if (it.exempt || it.hasData || !it.reason || !it.rowIds || !it.rowIds.length) return; // skip-ok: items with data, exempt or with no reason need no reason line
+    var at = lineOfRow[it.rowIds[0]];
+    if (at !== undefined && !out[at]) out[at] = it.reason;
+  });
+  return out;
+}
+// The index of the line that holds each priced row (the first line when two hold it): { row id: line index }.
+function _rptSavLineOfRow(lines) {
+  var lineOfRow = {};
+  lines.forEach(function (line, i) {
+    line.rows.forEach(function (r) {
+      if (lineOfRow[r.id] === undefined) lineOfRow[r.id] = i;
+    });
+  });
+  return lineOfRow;
 }
 
 // ── Savings by Measure ──

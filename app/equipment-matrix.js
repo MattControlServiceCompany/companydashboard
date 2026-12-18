@@ -2486,6 +2486,10 @@ function emClassifyEquipType(equipTypeStr) {
 
   var key = stripped.toLowerCase();
 
+  // 2026-12-18: a name that says "meter" next to "cooling tower" ("Cooling Tower Make-up Water Meter") is a utility meter, not a tower.
+  // It has only meter points (usage, demand, meter input). This runs before the exact lookup and the 'cooling tower' key scan below.
+  if (/cool.*tower/i.test(key) && /\bmeter\b/i.test(key)) return 'meter';
+
   // ── B. Exact lookup ──
   if (key in EM_EQUIP_TYPES) return EM_EQUIP_TYPES[key];
 
@@ -2596,7 +2600,9 @@ function emClassifyEquipType(equipTypeStr) {
   if (/chill|chw.*plant/i.test(key)) return 'chwp';
   if (/cool.*tower/i.test(key)) return 'ct';
   // Word-boundary CT guard — prevents 'ct' inside 'MedAct' from matching
-  if (/\bct\b/i.test(key)) return 'ct';
+  // 2026-12-18: "CT" is also a room (CT scan). A terminal word (box, terminal, reheat) means the name is a zone terminal in that room, never a tower;
+  // VAV / VAVE / FPB / DD names already returned above. CT-1, CT 2 and "CT Cooling Tower" still give 'ct'.
+  if (/\bct\b/i.test(key) && !/\b(?:box|terminal|reheat)\b/i.test(key)) return 'ct';
   // M3: Non-HVAC specific categories
   if (/outside.?air.?condition/i.test(key)) return 'sensor';
   if (/outiside.?air.?condition/i.test(key)) return 'sensor'; // common typo in Client D data
@@ -2886,7 +2892,8 @@ function emClassifyMeterSubtype(nameStr, points) {
   var name = (nameStr || '').toLowerCase();
   if (/\belectric(?:al)?\b|\bkwh?\b|\bpower\s+meter\b/.test(name)) return 'electric';
   if (/\bgas\b/.test(name)) return 'gas';
-  if (/\bwater\b/.test(name)) return 'water';
+  // 2026-12-18: a meter named for a cooling tower reads the tower make-up water, even when the name has no "water" word.
+  if (/\bwater\b|cool.*tower/.test(name)) return 'water';
   var ptStr = Object.keys(points || {})
     .join('\n')
     .toLowerCase();

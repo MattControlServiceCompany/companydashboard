@@ -85,6 +85,21 @@ async function main() {
     await closeOverlay();
 
     console.log('[S13-B] Service Proposal');
+    // X1 (Matt 2026-12-18): Generate stays off while an item has no price. The synthetic project has no price list: first prove the block, then price every
+    // listed item (a synthetic list + one typed price per row) so the Save path below runs on a proposal that may be generated.
+    const priced = await P.evaluate((id) => {
+      const before = _pricingUnpricedItems(id).length;
+      if (!Object.keys(sget('en_pricing_catalog', {}) || {}).length) sset('en_pricing_catalog', { 'SYN-PART-1': { list: 100 } });
+      for (let pass = 0; pass < 3; pass++) {
+        const items = _pricingUnpricedItems(id);
+        if (!items.length) break;
+        const est = _pricingGetEstimate(id);
+        items.forEach((it) => { est.manualPrices[it.id] = 100; });
+        sset('en_pricing_estimate_' + id, est);
+      }
+      return { before: before, after: _pricingUnpricedItems(id).length };
+    }, pid);
+    check(priced.before > 0 && priced.after === 0, 'X1 price check: the unpriced project lists ' + priced.before + ' item(s) before pricing and none after (' + priced.after + ')');
     r = await makeA36('proposal');
     check(r.paths.every((p) => /^en_audit_900201 /.test(p)), 'Generate Service Proposal writes only the dialog memory (' + r.paths.join(' | ').slice(0, 100) + ')');
     await saveNow('proposal', 'Service Proposal');

@@ -67,10 +67,11 @@ const qtyOf = (rows, pk) => rows.filter((r) => r._pointKey === pk).reduce((s, r)
 const priced = (rows, pk) => rows.filter((r) => r._pointKey === pk && r.lineTotal > 0);
 const comp = pe.buildComplianceRows('p');
 check(qtyOf(comp, 'raEnthalpy') === 2 && priced(comp, 'raEnthalpy').length >= 1, 'Compliance prices the 2 return air enthalpy sensors (got qty ' + qtyOf(comp, 'raEnthalpy') + ')');
-check(qtyOf(comp, 'dhwTemp') === 0, 'Compliance has no domestic hot water temperature row (got qty ' + qtyOf(comp, 'dhwTemp') + ')');
+// The real Matrix never lists dhwTemp as missing (required: false). This fixture does, so the row exists: it is never priced, only flagged as price needed (Matt 2026-12-15: never silently skipped).
+check(priced(comp, 'dhwTemp').length === 0 && comp.filter((r) => r._pointKey === 'dhwTemp').every((r) => r.priceNeeded === true), 'Compliance never prices the domestic hot water temperature (got ' + JSON.stringify(comp.filter((r) => r._pointKey === 'dhwTemp').map((r) => [r.qty, r.lineTotal, r.priceNeeded])) + ')');
 const enth = priced(comp, 'raEnthalpy')[0];
 check(!!enth && enth.sku === 'N1-10K-2-H200-D-BB-A', 'the enthalpy row carries the duct humidity sensor SKU');
-const full = pe.buildOptionalPointRows('p');
+const full = pe.buildFullScopeRows('p');
 check(qtyOf(full, 'raEnthalpy') + qtyOf(comp, 'raEnthalpy') >= 2, 'the enthalpy sensors are in the option rows');
 
 console.log(failed ? '\n' + failed + ' FAILED' : '\nAll passed');

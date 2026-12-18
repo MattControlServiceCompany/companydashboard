@@ -16,6 +16,7 @@ const { handler } = require('./netlify/functions/kv-sync.js');
 
 const db = { kv: [], kv_history: [], kv_changes: [], nextId: 1 };
 const calls = []; // every Supabase REST request: { table, method }
+const kvWrites = []; // every write to table kv: { method, prefer, select, respBytes } (egress check, E1)
 let changesInsertFails = false;
 const jr = (status, body) => ({ ok: status < 300, status, json: async () => body, text: async () => JSON.stringify(body) });
 global.fetch = async (url, opts = {}) => {
@@ -46,12 +47,16 @@ global.fetch = async (url, opts = {}) => {
       if (table === 'kv_changes') { r.id = db.nextId++; r.changed_at = new Date().toISOString(); }
       rows.push(r);
     }
-    return jr(201, body);
+    if (table === 'kv') kvWrites.push({ method: m, prefer: (opts.headers || {}).Prefer, select: q('select'), respBytes: (opts.headers || {}).Prefer === 'return=minimal' ? 0 : JSON.stringify(body).length });
+    return (opts.headers || {}).Prefer === 'return=minimal' ? jr(201, undefined) : jr(201, body); // like PostgREST: no body for return=minimal
   }
   if (m === 'PATCH') {
     const hit = rows.filter(match);
     hit.forEach((r) => Object.assign(r, JSON.parse(opts.body)));
-    return jr(200, JSON.parse(JSON.stringify(hit)));
+    let out = JSON.parse(JSON.stringify(hit));
+    if (q('select')) out = out.map((r) => Object.fromEntries(q('select').split(',').map((c) => [c, r[c]]))); // like PostgREST: only the selected columns
+    if (table === 'kv') kvWrites.push({ method: m, prefer: (opts.headers || {}).Prefer, select: q('select'), respBytes: JSON.stringify(out).length, hasValue: out.some((r) => 'value' in r) });
+    return jr(200, out);
   }
   if (m === 'DELETE') {
     const idq = q('id'); const rq = q('replaced_at');
@@ -107,6 +112,27 @@ const hist = (k) => db.kv_history.filter((r) => r.key === k);
   r = await put({ key: K, value: { a: 2 }, baseVersion: 1 });
   assert.strictEqual(r.statusCode, 409);
   assert.strictEqual(hist(K).length, 1, 'stale write adds no row');
+
+  // E1 egress: the insert and the PATCH never get the stored value back; the browser reply keeps its fields
+  {
+    const big = { text: 'x'.repeat(5000) };
+    kvWrites.length = 0;
+    const ins = await put({ key: K + '-e', value: big, baseVersion: null });
+    assert.strictEqual(ins.statusCode, 200);
+    assert.deepStrictEqual(Object.keys(JSON.parse(ins.body)).sort(), ['deleted', 'hash', 'version'], 'insert reply fields unchanged');
+    const upd = await put({ key: K + '-e', value: { text: 'y'.repeat(5000) }, baseVersion: 1 });
+    assert.strictEqual(upd.statusCode, 200);
+    assert.deepStrictEqual(Object.keys(JSON.parse(upd.body)).sort(), ['deleted', 'hash', 'version'], 'update reply fields unchanged');
+    const stale = await put({ key: K + '-e', value: { text: 'z' }, baseVersion: 1 });
+    assert.strictEqual(stale.statusCode, 409, 'conflict (0 rows patched) still 409');
+    const insW = kvWrites.filter((w) => w.method === 'POST');
+    const patW = kvWrites.filter((w) => w.method === 'PATCH');
+    assert.strictEqual(insW.length, 1);
+    assert.strictEqual(insW[0].prefer, 'return=minimal', 'E1 insert uses return=minimal');
+    assert.strictEqual(patW.length, 2);
+    assert.ok(patW.every((w) => w.select === 'key,version' && !w.hasValue && w.respBytes < 200), 'E1 PATCH selects key,version only, no value in the response');
+    console.log('PASS E1 kv insert is return=minimal; PATCH response is key,version only (' + patW.map((w) => w.respBytes).join('/') + ' bytes); 409 unchanged');
+  }
 
   r = await put({ key: K, deleted: true, baseVersion: 3 });
   assert.strictEqual(r.statusCode, 200);

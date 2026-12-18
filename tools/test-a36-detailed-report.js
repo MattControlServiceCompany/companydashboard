@@ -388,7 +388,7 @@ const ok = (c, m) => {
         scoped: _a36ScopedCatalogRows(d).filter((r) => (r.phase === 1 && !r.ioOnly) || (r.phase === 2 && r.seqKey)).length,
       };
     }, seed);
-    ok(fm.count >= 10 && fm.n.split(',').every((x) => /^\d+$/.test(x) && +x >= 1 && +x <= 14), 'findings carry their opportunity type number 1..14 (' + fm.count + ' findings): ' + fm.n);
+    ok(fm.count >= 10 && fm.n.split(',').every((x) => /^\d+$/.test(x) && +x >= 1) && (function (ns) { const u = Array.from(new Set(ns)).sort((a, b) => a - b); return u.every((v, i) => v === i + 1); })(fm.n.split(',').map(Number)), 'findings carry their opportunity type number 1..N with no gap (' + fm.count + ' findings): ' + fm.n);
     ok(fm.sameImpact && fm.noImpactSeq.length === 0, 'a sequence finding has no Impact line (what a sequence does is printed once, in Control Sequences); sequences that still have one: ' + (fm.noImpactSeq.join(',') || 'none'));
     const planText = await page.evaluate(() => Object.keys(ASHRAE36_SEQUENCE_PLAIN).map((k) => ASHRAE36_SEQUENCE_PLAIN[k]));
     const sumText = await page.evaluate(() => Array.from(document.querySelectorAll('#reportPages .rpt-page[data-section="detailedSummary"]')).map((p) => p.textContent).join('\n'));
@@ -597,7 +597,7 @@ const ok = (c, m) => {
         unevenUnit.seqReadiness[target.key] = saved[2];
       }
     }, seed);
-    ok(uneven && uneven.after === uneven.before - 1 && !/zzMonitorOnlyPoint/.test(uneven.observed), 'n: a monitoring-only zone unit is not counted or named in a sequence finding (' + JSON.stringify(uneven && { before: uneven.before, after: uneven.after }) + ')');
+    ok(uneven && uneven.after === uneven.before - 1 && !/zzMonitorOnlyPoint/.test(uneven.observed), 'n: a monitoring-only zone unit is in no opportunity: it leaves the sequence finding and its extra point is not named there (Matt 2026-12-18; it stays in the unit inventory and the building page counts it) (' + JSON.stringify(uneven && { before: uneven.before, after: uneven.after }) + ')');
     ok(uneven && /zzUnevenPoint \(on 1 unit\)/.test(uneven.unevenObserved) && uneven.missing.indexOf('zzUnevenPoint') >= 0, 'n: a point only some affected units miss reads "(on 1 unit)"; the plain label stays in missing (' + (uneven && uneven.unevenObserved) + ')');
     const names = await page.evaluate(() => ({
       dash: ['Adult 04 - DDZD-10', 'Admin 128 - VBR-128*', 'Vestibule 1Q02 - CUH-2', 'AHU-1 - EAST', 'Hot Water System - Central', 'Meeting Room | VAV-1-1'].map(_a36DetEquipName),
@@ -1052,7 +1052,7 @@ const ok = (c, m) => {
     const fStart = pt.indexOf('Opportunities');
     const fEnd = pt.length;
     const findAll = pt.slice(fStart, fEnd);
-    const findPlants = findAll.slice(0, findAll.search(/The air handling unit/));
+    const findPlants = findAll.slice(0, findAll.search(/The air handling unit|The AHU /));
     ok(fStart > 0 && fEnd > fStart && /chilled water plant/.test(findPlants) && /hot water plant/.test(findPlants), 'D4: Findings has findings for the chilled water plant and for the hot water plant');
     ok(!/schedul/i.test(findPlants) && !/Occupied schedule/.test(pt), 'D4: plants get no schedule finding and no schedule line');
     ok(/Chilled Water Supply Temperature Reset/i.test(findPlants) && /Hot Water Supply Temperature Reset/i.test(findPlants), 'D4: plant findings include the supply temperature reset sequence of each plant (same treatment as the plants Detailed already printed)');

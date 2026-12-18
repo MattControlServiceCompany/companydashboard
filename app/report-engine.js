@@ -13942,6 +13942,8 @@ async function _rptSwapBoardChartsForPng(pageEls, scale) {
 }
 
 // Word: rasterize the charts of the Audit Report (svg marked data-audit-chart: the utility use charts) with the shared chart swap.
+// A chart that does not convert stays an svg in the file; it is counted, never skipped silently (Matt 2026-12-15).
+// Returns { found, rasterized, failed }.
 async function _rptSwapAuditChartsForPng(pageEls, scale) {
   scale = scale || RPT_DOCX_GAUGE_RASTER_SCALE;
   var charts = [];
@@ -13951,11 +13953,16 @@ async function _rptSwapAuditChartsForPng(pageEls, scale) {
       charts.push(svg);
     });
   });
+  var failed = 0;
   for (var i = 0; i < charts.length; i++) {
     try {
-      await _rptSwapChartSvgForPng(charts[i], scale);
-    } catch (e) {}
+      if (!(await _rptSwapChartSvgForPng(charts[i], scale))) failed++;
+    } catch (e) {
+      failed++;
+    }
   }
+  if (failed && typeof console !== 'undefined' && console.warn) console.warn('Word export: ' + failed + ' of ' + charts.length + ' audit charts could not be converted to pictures.');
+  return { found: charts.length, rasterized: charts.length - failed, failed: failed };
 }
 
 /**
@@ -14083,7 +14090,10 @@ async function exportReportToDocx() {
       await _rptSwapBoardChartsForPng(pageEls);
     }
     // Audit Report only: the utility use charts (marked data-audit-chart) become pictures; gauge rings are not touched.
-    if (data._ashrae) await _rptSwapAuditChartsForPng(pageEls);
+    if (data._ashrae) {
+      var auditChartSwap = await _rptSwapAuditChartsForPng(pageEls);
+      if (auditChartSwap.failed && typeof showToast === 'function') showToast(auditChartSwap.failed + ' of ' + auditChartSwap.found + ' charts could not be converted to pictures in the Word file.', 'error');
+    }
 
     // The client / period line of the page header (top right in the PDF) goes into the real Word page header,
     // right-aligned, instead of a paragraph in the body of every page.
@@ -17939,7 +17949,38 @@ function a36ComputeScores(projId, buildingNames) {
   return { perBuilding: perBuilding, portfolio: portfolio };
 }
 
+/* ── The pass memo of collectASHRAE36Data (cold Savings tab, 2026-12-18) ────────────────────────────────────────────────────────────────────────
+   One build of the Cost Estimate summary (app/pricing-estimator.js _pricingComputeSummaryData, _pricingBuildTierTotals) read collectASHRAE36Data 32 times with
+   the same inputs (the three options, the optional room CO2 sections, the savings estimates, the proposal baseline). Each read built the audit data again AND
+   lost the caches the report code keeps on that data object for one render (d._a36AuditCtx: the findings model, _a36DetContext; d._a36CatalogRowsCache:
+   _a36ScopedCatalogRows), so the findings model was built 11 times and buildCatalogRows 15 times. a36WithCollectMemo(projId, fn) keeps the result for the
+   length of ONE such pass: the same project, report date and building list return the one result object, with its caches, like one report render does.
+   Callers read it; none may change it (the two caches above are the only fields the readers add). Nothing is kept after the pass, and a result is not reused if
+   a stored value changed (DB.dataVersion) or the active project changed. The values are the ones collectASHRAE36Data builds; only the repeat is skipped.
+   A nested pass uses the outer memo. */
+var _a36CollectMemo = null;
+function a36WithCollectMemo(projId, fn) {
+  if (_a36CollectMemo) return fn();
+  _a36CollectMemo = {};
+  try {
+    return fn();
+  } finally {
+    _a36CollectMemo = null;
+  }
+}
 function collectASHRAE36Data(projId, reportDate, buildingNames) {
+  if (!_a36CollectMemo) return collectASHRAE36DataBuild(projId, reportDate, buildingNames);
+  var dataVer = window.DB && typeof window.DB.dataVersion === 'function' ? window.DB.dataVersion() : null;
+  if (dataVer === null) return collectASHRAE36DataBuild(projId, reportDate, buildingNames);
+  var key = dataVer + '|' + String(window._emActivePid || '') + '|' + String(projId) + '|' + (reportDate || '') + '|' + JSON.stringify(buildingNames || null);
+  if (!Object.prototype.hasOwnProperty.call(_a36CollectMemo, key)) {
+    var built = collectASHRAE36DataBuild(projId, reportDate, buildingNames);
+    if (window.DB.dataVersion() !== dataVer) return built; // a build that wrote data is not kept
+    _a36CollectMemo[key] = built;
+  }
+  return _a36CollectMemo[key];
+}
+function collectASHRAE36DataBuild(projId, reportDate, buildingNames) {
   if (typeof emLoadMatrix !== 'function') return null;
   var _a36Rows = a36MatrixRows(projId, buildingNames);
   if (!_a36Rows) return null;
@@ -20746,7 +20787,6 @@ function rptPageASHRAE36CostEstimate(n, d, detailedSectionNo) {
       var _kindRows = typeof _a36DetRowsById === 'function' && d.project ? _a36DetRowsById(d.project.id) : {};
       (d.buildings || []).forEach(function (b) {
         (b.equipResults || []).forEach(function (eq) {
-          if (typeof _pricingIsMonitoringOnlyZoneUnit === 'function' && _pricingIsMonitoringOnlyZoneUnit(eq)) return;
           var sz = _a36DetIsSingleZoneUnit(eq, _kindRows[eq.id]);
           Object.keys(eq.seqReadiness || {}).forEach(function (k) {
             var st = eq.seqReadiness[k] && eq.seqReadiness[k].status;
@@ -21789,7 +21829,7 @@ function _a36TerminalStandardPlan(d) {
     // the units that have the opportunity (f.units: the Audit's count, 168 of the 202 terminal units at the five libraries), not every terminal unit of the library (Matt 2026-12-15: the proposal matches the Audit)
     boxes += f.units || 0;
     buildings++;
-    libs.push({ name: f.bName, boxes: f.units || 0, units: f.affected || [] });
+    libs.push({ name: f.bName, boxes: f.units || 0, units: f.affected || [] }); // skip-ok: no list is an empty library list; every library still has its row
   });
   return { boxes: boxes, buildings: buildings, libs: libs };
 }
@@ -22456,6 +22496,19 @@ function _rptA36ProposalSummaryData(d) {
       // savings of these rooms (_pricingZoneCo2SavingsEstimate, read through the section summary, never computed here).
       sd.optionalCo2[tier] = { qty: sensors, seqQty: seqs, price: foot.totalR, libs: libs, otherQty: o.otherSensorQty || 0, estimate: o.estimate || null, scope: o };
     });
+    // The optional sensor replacement (Matt 2026-12-18): the sensors the sensor check may find failed, in no option price. Read from the one owner (_pricingOptionalSensorReplacement ->
+    // sd.optionalSensorReplacement), priced with the same footing as the options (_rptA36FootOf). { qty, price, scope } or null with no included row or no price (the price check blocks an unpriced row first).
+    sd.optionalRepl = null;
+    var replScope = sd.optionalSensorReplacement;
+    var replFoot = replScope && replScope.totals ? _rptA36FootOf(replScope.totals) : null;
+    var replQtyOn = 0;
+    var replCtlOn = 0;
+    ((replScope && replScope.rows) || []).forEach(function (r) { // skip-ok: no optional replacement section: the list is empty and sd.optionalRepl stays null
+      if (toggles[r._baseId || r.id] === false) return; // skip-ok: the user turned this row off in the Cost Estimate; the site shows it as off there
+      replQtyOn += r.qty || 0;
+      if (r._pointKey === 'discFlow' || r._pointKey === 'primaryFlow') replCtlOn += r.qty || 0; // the airflow sensor is built into the zone controller: the part priced is the controller
+    });
+    if (replFoot && replQtyOn > 0) sd.optionalRepl = { qty: replQtyOn, controllerQty: replCtlOn, price: replFoot.totalR, scope: replScope };
     // The opportunities of the audit: every cost line of the proposal is one of them (_pricingOpportunityLines).
     sd.opps = typeof _a36OpportunityList === 'function' ? _a36OpportunityList(d) : [];
   }
@@ -22467,7 +22520,7 @@ function _rptA36ProposalSummaryData(d) {
  * _rptA36TierCostData - the one-time cost of each option, for the high-level cost table on page 1.
  * Reads the SAME shared chain as the Cost Estimate page (_rptA36ProposalSummaryData -> tier totals ->
  * _rptFootTier), so this table can never differ from that page. Returns { tiers: [{key,label,total}],
- * roomCo2: { qty, seqQty } | null, optionalCo2: { recommended, compliance } } (roomCo2 = the room carbon dioxide sensors and control sequences that Full Scope
+ * roomCo2: { qty, seqQty } | null, optionalCo2: { recommended, compliance }, optionalRepl: { qty, price } | null } (roomCo2 = the room carbon dioxide sensors and control sequences that Full Scope
  * includes); a tier with no total is left out (never a null price).
  */
 function _rptA36TierCostData(d) {
@@ -22489,6 +22542,7 @@ function _rptA36TierCostData(d) {
   });
   out.roomCo2 = sd.roomCo2;
   out.optionalCo2 = sd.optionalCo2 || {};
+  out.optionalRepl = sd.optionalRepl || null;
   return out;
 }
 
@@ -22579,6 +22633,16 @@ function _rptA36CostSummaryHTML(d, HEAD) {
     ];
     if (showSavings) co2Cells.push(co2 ? co2.usd : _RPT_A36_DASH, co2 ? co2.years : _RPT_A36_DASH);
     rows.push(_rptA36Row(co2Cells, { right: right, boldFirst: true }));
+  }
+  // The optional sensor replacement (Matt 2026-12-18): one row after the optional room CO2 sensors, its price in no option price; no estimated saving (the replacement saves nothing alone).
+  if (cost.optionalRepl) {
+    var replCostCells = [
+      'Optional sensor replacement', // at most 6 words in a cell
+      _rptA36ReplPartsText(cost.optionalRepl) + ', if a check finds one failed', // the label names the parts priced (Matt 2026-12-18): sensors, and zone controllers where the airflow sensor is built in
+      _fmtUSD(cost.optionalRepl.price),
+    ];
+    if (showSavings) replCostCells.push(_RPT_A36_DASH, _RPT_A36_DASH);
+    rows.push(_rptA36Row(replCostCells, { right: right, boldFirst: true }));
   }
   var heads = ['Option', 'Includes', _RPT_A36_HEAD_COST].concat(showSavings ? [_RPT_A36_HEAD_SAVINGS, _RPT_A36_HEAD_YEARS] : []);
   return (
@@ -23767,7 +23831,7 @@ function _rptA36WorkByTypeTokens(d) {
   // The three count cells of a set of rows for each option, cut to the columns of the option: [d, s, u, d, s, d, s, u].
   var cellsOf = function (rowsByTier) {
     var cells = [];
-    _rptA36TierKeys(d).forEach(function (k) { cells = cells.concat(_rptA36ScopeCounts(rowsByTier[k] || []).slice(0, colsOf[k])); });
+    _rptA36TierKeys(d).forEach(function (k) { cells = cells.concat(_rptA36ScopeCounts(rowsByTier[k] || []).slice(0, colsOf[k])); }); // skip-ok: a tier with no rows has zero counts; the column still shows
     return cells;
   };
   // Devices by kind
@@ -23843,6 +23907,16 @@ function _rptA36WorkByTypeTokens(d) {
     optCells = optCells.concat(three.slice(0, colsOf[k]));
   });
   if (anyOpt && !_rptA36ScopeOnly(d)) typeRows.push(_rptA36Row(optCells, { right: typeRight, kind: 'apart' }));
+  // The optional sensor replacement (Matt 2026-12-18): the sensors the sensor check may find failed, in no option total. The one reader is sd.optionalRepl (_rptA36ProposalSummaryData; owner _pricingOptionalSensorReplacement).
+  var replSd = _rptA36ProposalSummaryData(d);
+  var replQty = replSd && replSd.optionalRepl ? replSd.optionalRepl.qty : 0;
+  if (replQty > 0 && !_rptA36ScopeOnly(d)) {
+    var replCells = ['Optional sensor replacement (only if the sensor check finds a sensor failed)'];
+    _rptA36TierKeys(d).forEach(function (k) {
+      replCells = replCells.concat([rptCount(replQty), _RPT_A36_DASH, _RPT_A36_DASH].slice(0, colsOf[k]));
+    });
+    typeRows.push(_rptA36Row(replCells, { right: typeRight, kind: 'apart' }));
+  }
   // Each count column has the width of its header word at the dense 9 pt text of the monthly tables (RPT_MULTIPAGE_TABLE_MIN_PX); the name columns take the rest.
   var headWidth = { Devices: 7.6, Sequences: 9.9, 'Program changes': 8.6 };
   var countWidths = countHeads.map(function (h) { return headWidth[h]; });
@@ -23856,23 +23930,27 @@ function _rptA36WorkByTypeTokens(d) {
   tokens.push(typeToken);
   // The line under the table: what a Program changes cell counts. The kinds are the ones of the rows _a36CountRows counts as updates (phase 2 rows with no sequence), only the kinds that occur.
   var changeKinds = [];
+  var hasChecks = false;
   var addKind = function (text) {
     if (changeKinds.indexOf(text) < 0) changeKinds.push(text);
   };
   _rptA36TierKeys(d).forEach(function (k) {
     _rptA36TierRowsOn(d, k).forEach(function (r) {
-      if (r.phase !== 2 || r.seqKey || r.isFddAddon) return;
-      if (A36_SCOPE_OVERRIDE_PLAIN[r.oppKey]) addKind('overrides released');
+      if (r.phase !== 2 || r.seqKey || r.isFddAddon) return; // skip-ok: only phase-2 program rows are counted here; other rows count in their own kinds
+      if (r.isSensorCheck) hasChecks = true; // a check is no change of programming: the note says it counts in the column (Matt 2026-12-18: name a line for what it prices)
+      else if (A36_SCOPE_OVERRIDE_PLAIN[r.oppKey]) addKind('overrides released');
       else if (r.oppKey === 'zoneSetpoints') addKind('zone setpoints');
       else if (r.oppKey === 'schedules') addKind('schedules');
+      else if (r.oppKey === 'lightingSchedule') addKind('lighting schedules');
       else if (r.oppKey === 'terminalStandard') addKind('terminal unit programs');
       else if (r.oppKey === 'disabledSequences') addKind('disabled sequences re-enabled');
     });
   });
-  var kindOrder = ['zone setpoints', 'schedules', 'terminal unit programs', 'overrides released', 'disabled sequences re-enabled', 'offline unit checks'];
+  var kindOrder = ['zone setpoints', 'schedules', 'lighting schedules', 'terminal unit programs', 'overrides released', 'disabled sequences re-enabled', 'offline unit checks'];
   changeKinds.sort(function (x, y) { return kindOrder.indexOf(x) - kindOrder.indexOf(y); });
-  if (changeKinds.length) {
-    var noteToken = _rptA36BlockToken('<div style="font-size:13px;color:var(--rpt-page-text);line-height:1.38">' + _escHtml('Program changes: changes to existing programming (' + changeKinds.join(', ') + ').') + '</div>', 'proposalScope');
+  if (changeKinds.length || hasChecks) {
+    var noteText = (changeKinds.length ? 'Program changes: changes to existing programming (' + changeKinds.join(', ') + ').' : 'Program changes:') + (hasChecks ? (changeKinds.length ? ' The column also counts the sensor checks (labor only).' : ' the sensor checks (labor only).') : '');
+    var noteToken = _rptA36BlockToken('<div style="font-size:13px;color:var(--rpt-page-text);line-height:1.38">' + _escHtml(noteText) + '</div>', 'proposalScope');
     noteToken.key = 'typeNote';
     tokens.push(noteToken);
   }
@@ -24564,7 +24642,8 @@ function _rptA36HardwareCategoryAgg(rows, toggles) {
   var ioOnlyKinds = [];
   included.forEach(function (r) {
     if (r.ioOnly) {
-      if (r.coveredByDevice) return; // a point that comes with a new drive has no line, so no row here (Manager 2026-12-15: the page agrees with the Itemized List)
+      if (r.coveredByDevice) return; // a point that comes with a new drive has no line, so no row here (Manager 2026-12-15: the page agrees with the Itemized List) // skip-ok: a point that comes with a new drive is on the drive line (Itemized List)
+      if (A36_DET_UNPROVEN_GAPS[r._pointKey]) return; // the raw points do not prove the gap: never a $0 point of the scope (Matt 2026-12-15), it stays on the internal list (_a36DetUnprovenGaps) // skip-ok: unproven gap: the raw points do not prove it, so no claim is made (Matt 2026-12-09 rule); kept on _a36DetUnprovenGaps
       ioOnlyQty += r.qty || 0;
       ioOnlyCount++;
       var ioKey = r._pointKey || _rptA36HardwareLabel(r);
@@ -24838,7 +24917,7 @@ function _rptA36ItemizedLines(d, key) {
       var foldedPrice = 0;
       if (foldedName) {
         // the weight of a row is its workbook share (tierTotals[key].rowShares, the one price of the row), so the two parts keep the one unit price of their items (Manager 2026-12-15)
-        var splitShares = (sd.tierTotals && sd.tierTotals[key] && sd.tierTotals[key].rowShares) || {};
+        var splitShares = (sd.tierTotals && sd.tierTotals[key] && sd.tierTotals[key].rowShares) || {}; // skip-ok: no workbook shares: the row line total is the weight
         var splitWeight = function (s, r) { var share = splitShares[r._baseId || r.id]; return s + (share === undefined || share === null ? r.lineTotal || 0 : share); };
         var ownWeight = ownRows.reduce(splitWeight, 0);
         var foldedWeight = foldedRows.reduce(splitWeight, 0);
@@ -24932,8 +25011,10 @@ function _rptA36ItemizedLines(d, key) {
     // off gives none. The Itemized tables and the Order of Work add these same values, so a measure never shows two savings.
     var lineSavings = _rptProposalShowSavings(d) && typeof _rptSavLineValues === 'function' ? _rptSavLineValues(d, sd, key, lines) : null;
     var lineClaims = typeof _rptSavLineClaims === 'function' ? _rptSavLineClaims(sd, key, lines) : null;
+    var lineReasons = typeof _rptSavLineReasons === 'function' ? _rptSavLineReasons(sd, key, lines) : null; // why a line has no estimate (display only)
     lines.forEach(function (l, i) {
       l.savings = lineSavings ? lineSavings[i] : null;
+      l.noClaimReason = lineClaims && !lineClaims[i] && lineReasons ? lineReasons[i] : null;
       l.noClaim = lineClaims ? !lineClaims[i] : false; // no estimate: a dash, under "Other work" (Manager 2026-12-15)
       // The disabled sequences (the safety sequences and the Shawnee economizer) are the one Audit type 8, "Sequence disabled" (Matt 2026-12-15).
       if (l.work === _rptA36ScopeFirstUpper(A36_SCOPE_PROGRAM.disabledSequences.plain)) l.work = 'Sequence disabled'; // Audit type 8, whatever the sequence (Matt 2026-12-15)
@@ -24992,9 +25073,9 @@ function _rptA36AppendixGroup(entries) {
   var sequenceName = _rptA36ScopeFirstUpper(A36_SCOPE_PROGRAM.vav_dcv.plain);
   var merged = [];
   items.forEach(function (it) {
-    if (it.item !== sensorName) return;
+    if (it.item !== sensorName) return; // skip-ok: only sensor lines merge with their sequence line; other items stay as they are
     var seq = items.filter(function (x) { return x.library === it.library && x.item === sequenceName && x.qty === it.qty; })[0];
-    if (!seq) return;
+    if (!seq) return; // skip-ok: a sensor with no matching sequence line stays on its own line
     it.item = sensorName + ' with ' + A36_SCOPE_PROGRAM.vav_dcv.plain;
     it.price += seq.price;
     if (seq.savings !== null) it.savings = (it.savings || 0) + seq.savings;
@@ -25067,7 +25148,7 @@ function _rptA36AppendixLineEntries(line, shares) {
     var root = live.filter(function (e) { return e.row.phase === 2 && e.row.seqKey; })[0];
     if (root) {
       var lowerFirst = function (text) { return /^[A-Z][a-z]/.test(text) ? text.charAt(0).toLowerCase() + text.slice(1) : text; };
-      var devices = live.filter(function (e) { return e !== root && e.row.phase === 1 && !e.row.isFddAddon && e.qty === root.qty && e.qty > 0 && !!e.row._pointKey && _hwRowKeyMatchesBlocking(e.row._pointKey, SEQUENCE_BLOCKING_SENSORS[root.row.seqKey] || []); });
+      var devices = live.filter(function (e) { return e !== root && e.row.phase === 1 && !e.row.isFddAddon && e.qty === root.qty && e.qty > 0 && !!e.row._pointKey && _hwRowKeyMatchesBlocking(e.row._pointKey, SEQUENCE_BLOCKING_SENSORS[root.row.seqKey] || []); }); // skip-ok: no live list means no devices; the root line still shows
       if (devices.length) {
         var seqName = root.item;
         var deviceNames = devices.map(function (e) { return lowerFirst(e.item); });
@@ -25128,6 +25209,39 @@ function _rptA36AppendixOptionalRows(d) {
   return out;
 }
 
+// The rows of the Itemized List of the optional sensor replacement (Matt 2026-12-18), built like the optional room CO2 rows above: the included rows of the owner section (sd.optionalSensorReplacement), the
+// section price (sd.optionalRepl.price) split over the rows by their workbook shares in whole dollars (_rptSavShares), grouped by library and item (_rptA36AppendixGroup). No saving. Returns { items, withSavings, price } or null. Cached on d.
+// The parts of the optional replacement in words: "10 sensors, 2 zone controllers" (a zone controller is priced where the airflow sensor is built into it).
+function _rptA36ReplPartsText(repl) {
+  var ctl = repl.controllerQty || 0;
+  var sen = repl.qty - ctl;
+  var parts = [];
+  if (sen > 0) parts.push(rptCount(sen) + (sen === 1 ? ' sensor' : ' sensors'));
+  if (ctl > 0) parts.push(rptCount(ctl) + (ctl === 1 ? ' zone controller' : ' zone controllers'));
+  return parts.join(', ');
+}
+function _rptA36AppendixReplacementRows(d) {
+  if (d._a36AppendixRepl !== undefined) return d._a36AppendixRepl;
+  var out = null;
+  var sd = _rptA36ProposalSummaryData(d);
+  var repl = sd ? sd.optionalRepl : null;
+  if (repl) {
+    var est = typeof _pricingGetEstimate === 'function' ? _pricingGetEstimate(d.project.id) : null;
+    var toggles = (est && est.rowToggles) || {}; // skip-ok: no stored toggles: every row counts as on
+    var rowShares = (repl.scope.totals && repl.scope.totals.rowShares) || {}; // skip-ok: no stored shares: the split falls back to each row's own line total
+    var rows = repl.scope.rows.filter(function (r) { return toggles[r._baseId || r.id] !== false; });
+    var weights = rows.map(function (r) { var s = rowShares[r._baseId || r.id]; return Math.max(s === undefined || s === null ? r.lineTotal || 0 : s, 0); });
+    var prices = _rptSavSum(weights) > 0 ? _rptSavShares(weights, Math.round(repl.price)) : _rptSavShares(rows.map(function () { return 1; }), Math.round(repl.price));
+    var entries = rows.map(function (r, i) {
+      return { building: r.building, library: rptBuildingDisplayName(r.building), item: _rptA36ItemName(r), qty: r.qty || 0, price: prices[i], savings: null };
+    });
+    var items = _rptA36AppendixGroup(entries);
+    out = items.length ? { items: items, withSavings: false, price: repl.price } : null;
+  }
+  d._a36AppendixRepl = out;
+  return out;
+}
+
 // The unit cost cell: dollars and cents (the line holds the whole-dollar rounding); no quantity: a dash. Zero is $0 like every cost of the proposal.
 function _rptA36UnitCostText(v) {
   if (v === null || v === undefined) return _RPT_A36_DASH;
@@ -25139,7 +25253,7 @@ function _rptA36UnitCostText(v) {
 // the item rows, a subtotal row; then the total row. The table is long, so it is cut into pages here (not by _rptA36PagesFromTokens, which measures row by row): the most rows that fit one page by one
 // measure of the page for each cut; each page repeats the heading and the column headers. A cut never leaves a library heading as the last row of a page, and a page that starts inside a library repeats
 // the library heading ("(continued)").
-function _rptA36AppendixTableParts(title, items, withSav, scopeOnly, firstLoss) {
+function _rptA36AppendixTableParts(title, items, withSav, scopeOnly) {
   var right = scopeOnly ? [1] : withSav ? [1, 2, 3, 4] : [1, 2, 3]; // the number columns: the quantity centered, the money right (_rptA36CellAlign)
   var width = scopeOnly ? 2 : withSav ? 5 : 4;
   var rowsHtml = [];
@@ -25149,7 +25263,7 @@ function _rptA36AppendixTableParts(title, items, withSav, scopeOnly, firstLoss) 
   var libSavingSeen = false;
   var current = null;
   var closeLibrary = function () {
-    if (current === null || scopeOnly) return; // the scope-only list has no subtotal (no money)
+    if (current === null || scopeOnly) return; // the scope-only list has no subtotal (no money) // skip-ok: scope-only list has no money, so no subtotal; every line still shows
     var sub = [current + ' subtotal', '', '', _fmtUSD(libCost)];
     if (withSav) sub.push(libSavingSeen ? _fmtUSD(libSaving) : _RPT_A36_DASH);
     rowsHtml.push(_rptA36Row(sub, { right: right, bold: true, kind: 'apart' }));
@@ -25196,7 +25310,7 @@ function _rptA36AppendixTableParts(title, items, withSav, scopeOnly, firstLoss) 
   while (at < rowsHtml.length) {
     var lo = 1;
     var hi = rowsHtml.length - at;
-    var room = at === 0 ? budget - (firstLoss || 0) : budget; // the first page of the list-only proposal holds the letterhead and the title block
+    var room = budget;
     if (heightOf(at, rowsHtml.length) <= room) lo = hi;
     else {
       while (lo < hi) {
@@ -25262,6 +25376,13 @@ function _rptA36AppendixPages(startN, d) {
     var optionalTitle = appendixTitle('Optional room CO2 sensors');
     _rptA36AppendixTableParts(optionalTitle, optional.items, optional.withSavings).forEach(function (html) {
       pages.push({ html: html, title: optionalTitle });
+    });
+  }
+  var replacement = scopeOnly ? null : _rptA36AppendixReplacementRows(d);
+  if (replacement) {
+    var replacementTitle = appendixTitle('Optional sensor replacement');
+    _rptA36AppendixTableParts(replacementTitle, replacement.items, false).forEach(function (html) {
+      pages.push({ html: html, title: replacementTitle });
     });
   }
   return pages.map(function (pg, idx) {
@@ -25629,7 +25750,7 @@ function rptPageASHRAE36ProposalPricing(n, d, opts) {
           var typeNo = line.typeNo === undefined || (line.noClaim && line.typeNo !== 7 && line.typeNo !== 8) ? null : line.typeNo; // Manual override (7) and Sequence disabled (8) keep their Audit type with no estimate // a line with no estimate is no numbered energy measure: it is listed under "Other work"
           var wk = (typeNo === null ? 'other' : typeNo) + '|' + line.work;
           if (!workOf[wk]) {
-            workOf[wk] = { typeNo: typeNo, work: line.work, libs: [], qty: 0, price: 0, sav: 0, first: workRows.length };
+            workOf[wk] = { typeNo: typeNo, work: line.work, libs: [], qty: 0, price: 0, sav: 0, reason: null, first: workRows.length };
             workRows.push(workOf[wk]);
           }
           var w = workOf[wk];
@@ -25637,6 +25758,7 @@ function rptPageASHRAE36ProposalPricing(n, d, opts) {
           w.qty += line.qty || 0;
           if (line.price > 0) w.price += line.price;
           if (withSav && line.savings) w.sav += line.savings;
+          if (!w.reason && line.noClaimReason) w.reason = line.noClaimReason;
         });
       });
       workRows.sort(function (x, y) {
@@ -25655,7 +25777,7 @@ function rptPageASHRAE36ProposalPricing(n, d, opts) {
         if (w.typeNo === null) pushOtherHead();
         var years = withSav && w.sav > 0 && w.price > 0 ? simplePayback(w.price, 0, w.sav).years : null;
         var noEstimate = (w.typeNo === null || w.typeNo === 7 || w.typeNo === 8) && !(w.sav > 0); // no estimate for the work: a dash in both columns, never $0
-        agg.push({ no: w.typeNo !== null && w.typeNo !== lastType ? String(w.typeNo) : '', work: w.work, libs: w.libs.length || null, qty: w.qty, lineTotal: w.price, sav: withSav ? (noEstimate ? _rptA36ItemizedSavingsCells(null) : _rptA36ItemizedSavingsCells({ usd: w.sav, years: years })) : null });
+        agg.push({ no: w.typeNo !== null && w.typeNo !== lastType ? String(w.typeNo) : '', work: w.work + (noEstimate && w.reason ? '. ' + w.reason : ''), libs: w.libs.length || null, qty: w.qty, lineTotal: w.price, sav: withSav ? (noEstimate ? _rptA36ItemizedSavingsCells(null) : _rptA36ItemizedSavingsCells({ usd: w.sav, years: years })) : null });
         lastType = w.typeNo;
       });
       if (basLines && !scopeOnly) {
@@ -26232,7 +26354,7 @@ function _a36DetDcvNote(g, units, affected) {
   var exUnits = restUnits.filter(_a36DetUnitCo2Exempt);
   var ex = Math.min(exUnits.length, others);
   var mon = restUnits.filter(function (u) {
-    return !_a36DetUnitCo2Exempt(u) && typeof _pricingIsMonitoringOnlyZoneUnit === 'function' && _pricingIsMonitoringOnlyZoneUnit(u);
+    return !_a36DetUnitCo2Exempt(u) && _a36DetIsMonitoringOnly(u);
   }).length;
   mon = Math.min(mon, others - ex);
   var na = others - mon - ex;
@@ -27588,9 +27710,138 @@ function _a36DetRow(cells, tdStyle) {
   );
 }
 
-// Missing sensors and sequences of one library: ONLY the priced-scope rows of _a36ScopedCatalogRows, the same rows and
-// the same totals as Per-Building Detail (totalSensorsNeeded / totalSeqsNotReady). Monitoring-only zone units never
-// reach these rows. Returns { sensors: [row], seqs: [row], byGroup: [{ sensors: [{label, qty}], seqs: [{label, qty}] }],
+// The point key under which the findings model files a missing point of one unit: the key of its priced row. The CO2 point is a zone sensor
+// (with the zone temperature when both are missing, alone when the zone temperature is there) or a duct sensor; the zone temperature that a combined
+// zone sensor covers is filed under that sensor; the outdoor and return air damper actuators are one damper position control.
+function _a36DetGapKey(eq, categoryKey, missing) {
+  var zoneCats = typeof PRICING_ZONE_CO2_CATS !== 'undefined' ? PRICING_ZONE_CO2_CATS : ['vav', 'fpb', 'ddvav', 'zone', 'fcu'];
+  if (categoryKey === 'co2') return zoneCats.indexOf(eq.category) === -1 ? 'co2_ahu' : missing.zoneTemp ? 'co2_zone' : 'co2_zone_standalone';
+  if (categoryKey === 'zoneTemp' && missing.co2) return zoneCats.indexOf(eq.category) === -1 ? 'zoneTemp' : 'co2_zone';
+  if (categoryKey === 'oaDampCmd' || categoryKey === 'raDampCmd') return 'damperPositionControl';
+  return categoryKey;
+}
+
+// Missing points that the raw points do not prove (Matt 2026-12-15, "state only what a primary source proves"): the unit has a point of the same device whose
+// name does not say if it is the command or the status (a bare "Fan", a pump "Speed", one economizer damper that can drive both dampers), so the Matrix gap is
+// not a finding. They are never dropped: _a36DetUnprovenGaps lists each one with the unit's related points and the screen that would prove it. related = the
+// raw point names of the unit shown with the item; screen = what to open to prove it.
+var A36_DET_UNPROVEN_GAPS = {
+  termFanStatus: { related: /fan|status|run/i, screen: 'WebCTRL point properties of the fan point (object type and description) and the terminal unit program logic page' },
+  fanStatus: { related: /fan|running|status|equipment/i, screen: 'WebCTRL point properties of the running point (what equipment it reads) and the exhaust fan program logic page' },
+  hwPumpEnable: { related: /pump|boiler|enable/i, screen: 'The hot water plant program logic page (pump section) and the point properties of the pump speed point' },
+  pchwpEnable: { related: /pump|chiller|enable/i, screen: 'The chilled water plant graphic (number of pumps) and the plant program logic page (pump section)' },
+  raDampCmd: { related: /damper|economizer|position|relief|exhaust/i, screen: 'The air handler graphic and the economizer section of the air handler program logic page (one actuator can drive both dampers)' },
+};
+
+// The internal list of the missing points that the raw points do not prove (A36_DET_UNPROVEN_GAPS): { lib, unit, category, key, label, unitPoints: [raw point names
+// of the unit that relate to it], screen }. Not Audit findings, not priced; the list stays so that no gap is dropped without a trace.
+function _a36DetUnprovenGaps(d) {
+  var rowsById = _a36DetRowsById(d.project.id);
+  var out = [];
+  (d.buildings || []).forEach(function (b) { // skip-ok: no buildings: nothing to check
+    (b.equipResults || []).forEach(function (eq) {
+      ((eq.compliance && eq.compliance.missingPoints) || []).forEach(function (mp) {
+        var def = A36_DET_UNPROVEN_GAPS[mp.categoryKey];
+        if (!def) return; // skip-ok: builds the unproven list only; other keys are not unproven
+        var row = rowsById[eq.id];
+        var names = Object.keys((row && (row.pointsRaw || row.points)) || {}); // skip-ok: no points on the row means every point is missing; nothing is dropped
+        out.push({ lib: _a36DisplayName(b), unit: eq.name || 'Unknown', category: eq.category, key: mp.categoryKey, label: mp.categoryLabel, unitPoints: names.filter(function (n) { return def.related.test(n); }), screen: def.screen });
+      });
+    });
+  });
+  return out;
+}
+
+// The gaps of the units that no priced row stands for (Matt 2026-12-15: the Audit never depends on prices, nothing is silently skipped).
+// The findings are built from the units: each unit's missing required points (compliance.missingPoints) and each sequence it still needs
+// (seqReadiness blocked or partial). The priced rows only add the Estimate. A gap with a priced row (same library, same equipment type, same key) is
+// already counted from the units by the findings model; a gap with none (a point with no price entry, a point that needs only programming on the
+// existing controller (ioOnly), a zone unit with no setpoint points that the priced scope leaves out, a sequence of such a unit) gets a row here with
+// auditOnly: true, no price and no SKU. Returns { sensors: [row], seqs: [row] } with the shape of a priced row (building, category, item, qty, phase, _pointKey or seqKey).
+function _a36DetUnpricedGaps(b, groups, pricedSensors, pricedSeqs) {
+  var sensorRows = [];
+  var seqRows = [];
+  var seqLabels = {};
+  (typeof EM_SEQUENCE_DEFS !== 'undefined' && Array.isArray(EM_SEQUENCE_DEFS) ? EM_SEQUENCE_DEFS : []).forEach(function (sd) {
+    seqLabels[sd.key] = sd.label;
+  });
+  var pointMap = typeof PRICE_POINT_MAP !== 'undefined' ? PRICE_POINT_MAP : {};
+  var sensorBy = {};
+  var seqBy = {};
+  groups.forEach(function (g) {
+    g.units.forEach(function (eq) {
+      if (_a36DetIsMonitoringOnly(eq)) return; // skip-ok: a monitoring-only unit is no opportunity (Matt 2026-12-18); counted once as a fact on the building page (lib.monitoringOnly)
+      var missing = {};
+      var firstMp = {};
+      ((eq.compliance && eq.compliance.missingPoints) || []).forEach(function (mp) { // skip-ok: no missing points: nothing to list
+        missing[mp.categoryKey] = true;
+        firstMp[mp.categoryKey] = mp;
+      });
+      var seen = {};
+      Object.keys(missing).forEach(function (k) {
+        if (A36_DET_UNPROVEN_GAPS[k]) return; // not proven by the raw points: on the internal list (_a36DetUnprovenGaps), no finding // skip-ok: unproven gap: no claim without proof (Matt 2026-12-09 rule); kept on _a36DetUnprovenGaps
+        var key = _a36DetGapKey(eq, k, missing);
+        if (seen[key]) return; // the two damper actuators of a unit are one gap // skip-ok: same gap counted once (two damper actuators of a unit)
+        seen[key] = true;
+        var covered = pricedSensors.some(function (r) {
+          return r._pointKey === key && (r.category === 'building' || r.category === eq.category || r.category === g.category) && (r.category === 'building' || _a36DetUnitMissing(eq, key).length > 0);
+        });
+        if (covered) return; // skip-ok: gap already covered by a priced row
+        var by = g.category + '|' + key;
+        if (!sensorBy[by]) {
+          var entry = pointMap[key] || null;
+          var label = typeof _pricingPointLabel === 'function' && _pricingPointLabel(key) !== key ? _pricingPointLabel(key) : (firstMp[k] && firstMp[k].categoryLabel) || _a36DetCatLabel(key);
+          var section = String(((entry && ((entry.g36SectionByCategory && entry.g36SectionByCategory[g.category]) || entry.g36Section)) || (firstMp[k] && firstMp[k].ashrae36Section) || '')).replace(/^[§\s]+/, '');
+          sensorBy[by] = {
+            building: b.name,
+            category: g.category,
+            item: label,
+            qty: 0,
+            phase: 1,
+            _pointKey: key,
+            g36Section: section ? '§' + section : '',
+            ioOnly: !!(entry && entry.flags && entry.flags.indexOf('ioOnly') > -1),
+            priceNeeded: !entry,
+            auditOnly: true,
+          };
+          sensorRows.push(sensorBy[by]);
+        }
+        sensorBy[by].qty++;
+      });
+      Object.keys(eq.seqReadiness || {}).forEach(function (sk) { // skip-ok: no sequence readiness: nothing to list
+        var st = eq.seqReadiness[sk] && eq.seqReadiness[sk].status;
+        if (st !== 'blocked' && st !== 'partial') return; // skip-ok: only blocked or partial sequences are gaps
+        var covered = pricedSeqs.some(function (r) {
+          return r.seqKey === sk && r.categoryQty && (r.categoryQty[eq.category] > 0 || r.categoryQty[g.category] > 0);
+        });
+        if (covered) return; // skip-ok: gap already covered by a priced row
+        var by = g.category + '|' + sk;
+        if (!seqBy[by]) {
+          seqBy[by] = {
+            building: b.name,
+            item: seqLabels[sk] || _a36SeqEntryLabel(sk, eq.seqReadiness[sk]),
+            type: 'Sequence',
+            qty: 0,
+            categoryQty: {},
+            phase: 2,
+            seqKey: sk,
+            auditOnly: true,
+          };
+          seqBy[by].categoryQty[g.category] = 0;
+          seqRows.push(seqBy[by]);
+        }
+        seqBy[by].qty++;
+        seqBy[by].categoryQty[g.category]++;
+      });
+    });
+  });
+  return { sensors: sensorRows, seqs: seqRows };
+}
+
+// Missing sensors and sequences of one library: the priced-scope rows of _a36ScopedCatalogRows (the same rows and totals as Per-Building Detail,
+// totalSensorsNeeded / totalSeqsNotReady) plus the rows of _a36DetUnpricedGaps, which stand for every gap of the units that has no priced row.
+// The findings come from the units; a row only names the point or sequence, so a gap with no price is still a finding (2026-12-15).
+// Returns { sensors: [row], seqs: [row], byGroup: [{ sensors: [{label, qty}], seqs: [{label, qty}] }],
 // building: { sensors: [{label, qty, row}], seqs: [{label, qty, row}] } }. A category that has several groups goes to its first group.
 function _a36DetScopedWork(d, b, groups) {
   var sensors = [];
@@ -27600,6 +27851,9 @@ function _a36DetScopedWork(d, b, groups) {
     if (r.phase === 1 && !r.ioOnly) sensors.push(r);
     else if (r.phase === 2 && r.seqKey) seqs.push(r);
   });
+  var unpriced = _a36DetUnpricedGaps(b, groups, sensors, seqs);
+  sensors = sensors.concat(unpriced.sensors);
+  seqs = seqs.concat(unpriced.seqs);
   var firstOf = {};
   var groupsOf = {};
   groups.forEach(function (g, i) {
@@ -27612,30 +27866,49 @@ function _a36DetScopedWork(d, b, groups) {
   var building = { sensors: [], seqs: [] };
   // Item 11 (2026-11-14): a catalog row counts one category of one building. When a category has two groups (a single-zone and a
   // multi-zone air handler type), the row quantity is split by the units of each group that really lack the point or sequence.
-  // Allocation: each group gets min(its lacking units, quantity left); a remainder stays with the first group of the category.
-  function split(cat, qty, lacks) {
+  // Allocation (2026-12-17, 3c32fa0a): the units that lack a point or sequence are the capacity of each group, and ALL rows of the same
+  // point or sequence of one category share that capacity (a row does not use again the units that an earlier row used). Each group gets
+  // min(its capacity left, quantity left); a remainder stays with the first group of the category. A group with lacking units that gets
+  // no quantity (the quantity of the rows is less than the units that lack it) is still named on the first row of that point or sequence
+  // with quantity 0, so that every unit that lacks it is named by one cost line. The quantity of every row is unchanged.
+  var allocated = {}; // 'category|kind|key' -> { used: { group index: units already given }, named: { group index: true }, first: {row, label}, lacks: fn }
+  function allocation(cat, kind, key, row, lacks) {
+    var id = cat + '|' + kind + '|' + key;
+    if (!allocated[id]) allocated[id] = { cat: cat, kind: kind, used: {}, named: {}, first: row, lacks: lacks };
+    return allocated[id];
+  }
+  function split(cat, qty, lacks, alloc) {
     var idx = groupsOf[cat];
     var out = {};
     if (!idx) return out;
     if (idx.length === 1) {
       out[idx[0]] = qty;
+      alloc.named[idx[0]] = true;
       return out;
     }
     var left = qty;
     idx.forEach(function (gi) {
-      var n = Math.min(left, groups[gi].units.filter(lacks).length);
+      var capacity = groups[gi].units.filter(lacks).length - (alloc.used[gi] || 0);
+      var n = Math.min(left, Math.max(capacity, 0));
       if (n > 0) {
         out[gi] = n;
         left -= n;
+        alloc.used[gi] = (alloc.used[gi] || 0) + n;
+        alloc.named[gi] = true;
       }
     });
-    if (left > 0) out[idx[0]] = (out[idx[0]] || 0) + left;
+    if (left > 0) {
+      out[idx[0]] = (out[idx[0]] || 0) + left;
+      alloc.named[idx[0]] = true;
+    }
     return out;
   }
   sensors.forEach(function (r) {
-    var parts = split(r.category, r.qty || 0, function (eq) {
+    var lacks = function (eq) {
       return _a36DetUnitMissing(eq, r._pointKey).length > 0;
-    });
+    };
+    var alloc = allocation(r.category, 'sensor', r._pointKey, r, lacks);
+    var parts = split(r.category, r.qty || 0, lacks, alloc);
     if (firstOf[r.category] === undefined) building.sensors.push({ label: r.item, qty: r.qty || 0, row: r });
     Object.keys(parts).forEach(function (gi) {
       byGroup[gi].sensors.push({ label: r.item, qty: parts[gi], row: r });
@@ -27646,10 +27919,11 @@ function _a36DetScopedWork(d, b, groups) {
     Object.keys(r.categoryQty || {}).forEach(function (cat) {
       var q = r.categoryQty[cat] || 0;
       if (q > 0 && firstOf[cat] !== undefined) {
-        var parts = split(cat, q, function (eq) {
+        var lacks = function (eq) {
           var sr = (eq.seqReadiness || {})[r.seqKey];
-          return !!sr && (sr.status === 'blocked' || sr.status === 'partial');
-        });
+          return !_a36DetIsMonitoringOnly(eq) && !!sr && (sr.status === 'blocked' || sr.status === 'partial');
+        };
+        var parts = split(cat, q, lacks, allocation(cat, 'seq', r.seqKey, r, lacks));
         Object.keys(parts).forEach(function (gi) {
           byGroup[gi].seqs.push({ label: r.item, qty: parts[gi], row: r });
         });
@@ -27657,6 +27931,15 @@ function _a36DetScopedWork(d, b, groups) {
       }
     });
     if (left > 0) building.seqs.push({ label: r.item, qty: left, row: r });
+  });
+  // The groups that lack a point or sequence and got no quantity: named with quantity 0 on the first row of that point or sequence.
+  Object.keys(allocated).forEach(function (id) {
+    var alloc = allocated[id];
+    (groupsOf[alloc.cat] || []).forEach(function (gi) { // skip-ok: no groups of this kind: nothing to name
+      if (alloc.named[gi] || !groups[gi].units.some(alloc.lacks)) return; // skip-ok: group already named, or no unit lacks it
+      var list = alloc.kind === 'sensor' ? byGroup[gi].sensors : byGroup[gi].seqs;
+      list.push({ label: alloc.first.item, qty: 0, row: alloc.first });
+    });
   });
   return { sensors: sensors, seqs: seqs, byGroup: byGroup, building: building };
 }
@@ -27815,11 +28098,19 @@ function _a36DetMissingCats(key) {
   return [key];
 }
 
+// A monitoring-only zone unit: no cooling setpoint and no heating setpoint point in the building automation system (the system has nothing to set). Matt 2026-12-18:
+// "What is there to price??? What could we possibly do to improve them? They are literally monitoring only." It is no opportunity of any type. The building page states
+// the count once (lib.monitoringOnly). The ONE rule is _pricingIsMonitoringOnlyZoneUnit (pricing-estimator.js), the same function that leaves the unit out of the priced scope.
+function _a36DetIsMonitoringOnly(eq) {
+  return typeof _pricingIsMonitoringOnlyZoneUnit === 'function' && _pricingIsMonitoringOnlyZoneUnit(eq);
+}
+
 // The categories of a point finding that one unit lacks. A zone that lacks both CO2 and a zone temperature is one combined sensor
 // (co2_zone) in the catalog, so a standalone CO2 or zone temperature finding does not count it.
 function _a36DetUnitMissing(eq, key) {
+  if (_a36DetIsMonitoringOnly(eq)) return []; // a monitoring-only unit lacks nothing the Audit names (Matt 2026-12-18); the building page counts it once as a fact
   var have = {};
-  ((eq.compliance && eq.compliance.missingPoints) || []).forEach(function (mp) {
+  ((eq.compliance && eq.compliance.missingPoints) || []).forEach(function (mp) { // skip-ok: no missing points: nothing to list
     have[mp.categoryKey] = true;
   });
   // A CO2 point the unit does not have is a CO2 point it lacks, whether or not the space type marks it not applicable (no hidden exclusion, rule 3).
@@ -28016,7 +28307,7 @@ function _a36DetTypicalNames(g, rowsById) {
 // every Facility Audit deficiency of the library is a finding too. Findings are numbered in chapter order across the report.
 // Counts are units. loaded = { file: {url,w,h,bad} } of the pictures read from the folder; null = every listed file counts as
 // available (used to find the files to read).
-// Returns { libs: [{ b, groups, work, descPics: [[picture entry (at most 1)] per group], rep: [index of the unit shown in the
+// Returns { unproven: the internal list of _a36DetUnprovenGaps, libs: [{ b, groups, work, descPics: [[picture entry (at most 1)] per group], rep: [index of the unit shown in the
 // figure of each group, -1 when none], findings: [finding] }], findings: [finding] }.
 // finding = { n, lib, groupLabel, kind: 'sensor'|'seq'|'deficiency', key, label, units, total, affected: [unit name], missing: [point
 //   label], missingText: [the same labels, with "(on N units)" when only some affected units miss it], section, impact, effect (the short phrase of how the fix helps, energy first: SEQUENCE_SAVINGS_IMPACT.effect, ASHRAE36_GAP_DESCRIPTIONS.effect, the override/lighting entry, Matt 2026-11-22 3f54bb50), observed, issueShort, recommendation, pic, picCands }.
@@ -28045,7 +28336,14 @@ function _a36DetModel(d, rowsById, picMap, loaded) {
     var groups = _a36DetGroups(b, rowsById);
     var work = _a36DetScopedWork(d, b, groups);
     var bn = [b.name, _a36DisplayName(b)];
-    var lib = { b: b, groups: groups, work: work, descPics: [], rep: [], findings: [] };
+    // The monitoring-only zone units of the library (Matt 2026-12-18): no opportunity of any type; the building page states the count once as a fact.
+    var monitoringNames = [];
+    groups.forEach(function (g) {
+      g.units.forEach(function (eq) {
+        if (_a36DetIsMonitoringOnly(eq)) monitoringNames.push(eq.name || 'Unknown');
+      });
+    });
+    var lib = { b: b, groups: groups, work: work, descPics: [], rep: [], findings: [], monitoringOnly: monitoringNames };
     groups.forEach(function (g) {
       // One graphic per group: the first usable unit graphic (_a36DetPickPictures order; never a table or plan page). The unit it shows is the
       // representative unit of the group: its readings are the ones printed. A unit with the most common configuration of its group is
@@ -28080,6 +28378,7 @@ function _a36DetModel(d, rowsById, picMap, loaded) {
       lib.rep.push(loaded && picks.length ? g.names.map(_a36DetNorm).indexOf(_a36DetNorm(picks[0].equipName)) : -1);
     });
     function sequenceOf(eq, key) {
+      if (_a36DetIsMonitoringOnly(eq)) return null; // no opportunity for a monitoring-only unit (Matt 2026-12-18)
       var sr = (eq.seqReadiness || {})[key];
       return sr && (sr.status === 'blocked' || sr.status === 'partial') ? sr : null;
     }
@@ -28200,9 +28499,8 @@ function _a36DetModel(d, rowsById, picMap, loaded) {
           });
         });
         if (!hit) return;
-        // The priced scope leaves out a monitoring-only zone unit (no heating and no cooling set point); the finding counts
-        // and names the same units as the priced quantity (one rule: _pricingIsMonitoringOnlyZoneUnit).
-        if (typeof _pricingIsMonitoringOnlyZoneUnit === 'function' && _pricingIsMonitoringOnlyZoneUnit(eq)) return;
+        // A monitoring-only zone unit (no heating and no cooling set point) is left out of the priced scope, never out of the audit
+        // (Matt 2026-12-15: nothing is silently skipped): the finding names it with its gaps like every other unit.
         affected.push(eq.name || 'Unknown');
         cats.forEach(function (c) {
           var pointLabel = _a36DetCatLabel(c);
@@ -28264,7 +28562,7 @@ function _a36DetModel(d, rowsById, picMap, loaded) {
         qty += p.s.qty;
       });
       var det = seqDetail(fg, [parts[0].s]);
-      add(fg, 'seq', 'vav_dcv', parts[0].s.label, Math.min(qty, fg.units.length), parts[0].s.row, { affected: det.affected, missing: det.missing, missingText: det.missingText, missingKeys: det.missingKeys });
+      add(fg, 'seq', 'vav_dcv', parts[0].s.label, Math.min(Math.max(qty, det.affected.length), fg.units.length), parts[0].s.row, { affected: det.affected, missing: det.missing, missingText: det.missingText, missingKeys: det.missingKeys });
     }
     groups.forEach(function (g, gi) {
       var sw = work.byGroup[gi];
@@ -28281,6 +28579,7 @@ function _a36DetModel(d, rowsById, picMap, loaded) {
       });
       // missing points no sequence of the group needs: standalone findings first
       ptList.forEach(function (p) {
+        if (A36_DET_UNPROVEN_GAPS[p.key]) return; // the raw points do not prove it: internal list only (_a36DetUnprovenGaps) // skip-ok: unproven gap: no claim without proof (Matt 2026-12-09 rule); kept on _a36DetUnprovenGaps
         var remain = [];
         var remainCats = {};
         var missingUnits = 0;
@@ -28333,7 +28632,8 @@ function _a36DetModel(d, rowsById, picMap, loaded) {
           return;
         }
         var one = seqDetail(g, [s]);
-        add(g, 'seq', s.key, s.label, Math.min(s.qty, g.units.length), s.row, { affected: one.affected, missing: one.missing, missingText: one.missingText, missingKeys: one.missingKeys });
+        // The count is of the units that need the sequence (the priced quantity leaves out a monitoring-only zone unit).
+        add(g, 'seq', s.key, s.label, Math.min(Math.max(s.qty, one.affected.length), g.units.length), s.row, { affected: one.affected, missing: one.missing, missingText: one.missingText, missingKeys: one.missingKeys });
       });
     });
     // A repeated cause is no opportunity of its own: it folds into the root cause (_a36DetFoldRepeatedCauses) and the list is numbered again.
@@ -28503,7 +28803,7 @@ function _a36DetModel(d, rowsById, picMap, loaded) {
     var schedTotal = 0;
     var schedUnits = [];
     var otherAllDay = []; // units that are not heating and cooling units (an exhaust fan, for example) and run around the clock: named in their own sentence, never counted in the fraction
-    (b.equipResults || []).forEach(function (eq) {
+    (b.equipResults || []).forEach(function (eq) { // skip-ok: no equipment results: no units to name
       var row = rowsById[eq.id];
       if (!row || !row.existingSchedule || typeof emZoneScheduleDisplay !== 'function') return;
       if (!A36_DET_HEAT_COOL_CATEGORIES[eq.category]) {
@@ -28704,7 +29004,7 @@ function _a36DetModel(d, rowsById, picMap, loaded) {
   libs.forEach(function (l) {
     l.findings.sort(function (x, y) { return x.n - y.n; });
   });
-  return { libs: libs, findings: all };
+  return { libs: libs, findings: all, unproven: _a36DetUnprovenGaps(d) };
 }
 
 // The type of an opportunity, for its number (Matt 2026-12-10): the kind and the key of the missing point or sequence, or of the building item.
@@ -31167,7 +31467,9 @@ function _a36DetLibraryTokens(d, b, ctx, sectionNo) {
 
   // N.1 System Overview: one paragraph (no table)
   tokens.push(_a36DetTok('<h2 style="margin:0 0 6px 0">' + sectionNo + '.1 System Overview</h2>', true));
-  tokens.push(_a36DetTok('<p style="' + A36_DET_P + '">' + _escHtml(_a36DetOverviewText(_a36DisplayName(b), groups, b.lighting, b.vrfInfo)) + '</p>'));
+  // The monitoring-only zone units are in the inventory and in no opportunity (Matt 2026-12-18): the overview states the count once.
+  var monitoringFact = _a36DetMonitoringFact(model.monitoringOnly ? model.monitoringOnly.length : 0);
+  tokens.push(_a36DetTok('<p style="' + A36_DET_P + '">' + _escHtml(_a36DetOverviewText(_a36DisplayName(b), groups, b.lighting, b.vrfInfo) + (monitoringFact ? ' ' + monitoringFact : '')) + '</p>'));
   var ctl = _a36DetController(b, ctx.rowsById);
   if (ctl) {
     tokens.push(_a36DetTok('<p style="' + A36_DET_P + '">Building automation controller: ' + _escHtml(ctl.type) + ' (' + _a36DetOf(ctl.n, ctl.total) + ').</p>'));
@@ -31667,6 +31969,13 @@ function _a36AuditFitHeadOrKeep(tokens, headAt, headLen, steps, budget) {
   return false;
 }
 
+// The one fact line of the monitoring-only zone units (Matt 2026-12-18): they are no opportunity of any type, so the Audit states them once, with the count.
+// '' when the library has none.
+function _a36DetMonitoringFact(n) {
+  if (!n) return '';
+  return rptCount(n) + ' zone ' + (n === 1 ? 'unit is' : 'units are') + ' monitoring only: the building automation system has no cooling or heating setpoint for ' + (n === 1 ? 'it.' : 'them.');
+}
+
 function _a36AuditBuildingTokens(d, b, ctx, showBuildingInfra) {
   var name = _a36DisplayName(b);
   var lib = ctx.model.libs.filter(function (l) {
@@ -31716,10 +32025,11 @@ function _a36AuditBuildingTokens(d, b, ctx, showBuildingInfra) {
     return on ? 'Installed' : 'Not installed';
   };
   var useCard = _a36UseCard(_a36BuildingUse(d, b));
+  var monitoringFact = _a36DetMonitoringFact(lib ? lib.monitoringOnly.length : 0);
   var cardsHtml = function (tight) {
     return (
     '<table style="width:100%;border-collapse:collapse;table-layout:fixed"><tr>' +
-    card(rptCount(_a36AuditUnitsOf(b)), 'Units audited', 'var(--rpt-blue)', b.lighting && b.lighting.count ? rptCount(b.unitCount || 0) + ' equipment and ' + rptCount(b.lighting.count) + ' lighting control' : '', tight) +
+    card(rptCount(_a36AuditUnitsOf(b)), 'Units audited', 'var(--rpt-blue)', (b.lighting && b.lighting.count ? rptCount(b.unitCount || 0) + ' equipment and ' + rptCount(b.lighting.count) + ' lighting control' : '') + (monitoringFact ? (b.lighting && b.lighting.count ? '<br>' : '') + monitoringFact : ''), tight) +
     card(rptCount(nF), nF === 1 ? 'Opportunity' : 'Opportunities', nF ? 'var(--rpt-orange)' : 'var(--rpt-green-dark)', '', tight) +
     '</tr>' +
     // The utility card prints with or without the building infrastructure cards (it is the building's own data, not an infrastructure check).
@@ -32321,6 +32631,8 @@ function openASHRAE36ReportModal(projId, type, skipRestore) {
   }
 
   var title = type === 'proposal' ? 'Generate Service Proposal' : 'Generate Audit Report';
+  var genBtn = document.getElementById('a36GenerateBtn');
+  if (genBtn) genBtn.disabled = false; // the Service Proposal price check (a36PriceCheckFill) turns it off when an item has no price
   var titleEl = modal.querySelector('.modal-title');
   if (titleEl) titleEl.textContent = title;
 
@@ -32331,6 +32643,8 @@ function openASHRAE36ReportModal(projId, type, skipRestore) {
     // The point check (Matt 2026-12-08): the first thing in the dialog, so it is seen before Generate; filled once the dialog is on screen (a36PointCheckFill).
     '<div id="a36PointCheckBox" style="margin-bottom:14px;padding:10px;border:1px solid var(--s3);border-radius:6px;background:var(--s1);font-size:12px;color:var(--text)"><b>Point check</b><div>Checking the points...</div></div>' +
     // The rule-of-thumb checks (Matt 2026-12-15, backlog 5c12806d): Service Proposal dialog only, never in the proposal itself; filled by a36RuleOfThumbFill.
+    // The price check (Matt 2026-12-18): a row with no price is never printed, so it is listed here, before Generate, and Generate stays off until each is priced or turned off (a36PriceCheckFill).
+    (type === 'proposal' ? '<div id="a36PriceCheckBox" style="margin-bottom:14px;padding:10px;border:1px solid var(--s3);border-radius:6px;background:var(--s1);font-size:12px;color:var(--text)"><b>Price check</b><div>Checking the prices...</div></div>' : '') +
     (type === 'proposal' ? '<div id="a36RuleOfThumbBox" style="margin-bottom:14px;padding:10px;border:1px solid var(--s3);border-radius:6px;background:var(--s1);font-size:12px;color:var(--text)"><b>Rule-of-thumb checks</b><div>Working...</div></div>' : '') +
     '<div style="margin-bottom:14px">' +
     '<div style="font-size:13px;font-weight:600;color:var(--text);margin-bottom:4px">Report Date</div>' +
@@ -32432,7 +32746,10 @@ function openASHRAE36ReportModal(projId, type, skipRestore) {
   modal.classList.add('open');
   setTimeout(function () {
     a36PointCheckFill(modal);
-    if (type === 'proposal') a36RuleOfThumbFill(projId);
+    if (type === 'proposal') {
+      a36PriceCheckFill(projId);
+      a36RuleOfThumbFill(projId);
+    }
   }, 30);
 }
 window.openASHRAE36ReportModal = openASHRAE36ReportModal;
@@ -33005,6 +33322,35 @@ function _a36RuleOfThumbHtml(data) {
     '<div style="font-size:11px;margin-top:4px">Hover a value to see its formula. * = the price includes a site with no area. No benchmark range is shown.</div>'
   );
 }
+// The price check of the Service Proposal dialog (Matt 2026-12-18): the items with no price (_pricingUnpricedItems, the one list) are shown here and Generate Preview stays off
+// until none is left. The proposal never prints a missing price. Returns the items.
+function a36PriceCheckItems(projId) {
+  if (typeof _pricingUnpricedItems !== 'function') return [];
+  return _pricingUnpricedItems(projId);
+}
+function a36PriceCheckFill(projId) {
+  var box = document.getElementById('a36PriceCheckBox');
+  var btn = document.getElementById('a36GenerateBtn');
+  if (!box) return [];
+  var items = [];
+  try {
+    items = a36PriceCheckItems(projId);
+  } catch (e) {
+    console.error('a36PriceCheckFill failed', e);
+    box.innerHTML = '<b>Price check</b><div>The price check could not run. Generate is off until it runs.</div>';
+    if (btn) btn.disabled = true;
+    return null;
+  }
+  var esc = typeof _escHtml === 'function' ? _escHtml : function (v) { return String(v); };
+  box.style.borderColor = items.length ? 'var(--warn)' : 'var(--s3)';
+  box.innerHTML = items.length
+    ? '<b>Fix before you generate</b><div id="a36PriceCheckSummary" style="margin:3px 0">' + items.length + (items.length === 1 ? ' item has' : ' items have') + ' no price. Price each in the Cost Estimate, or turn it off.</div><ul id="a36PriceCheckList" style="margin:4px 0 0 18px;padding:0">' +
+      items.map(function (it) { return '<li>' + esc(it.item + ', ' + it.building + (it.unit ? ', ' + it.unit : '') + ' (' + it.options.join(', ') + ')') + '</li>'; }).join('') + '</ul>'
+    : '<b>Price check</b><div id="a36PriceCheckSummary">Every item has a price.</div>';
+  if (btn) btn.disabled = items.length > 0;
+  return items;
+}
+window.a36PriceCheckFill = a36PriceCheckFill;
 function a36RuleOfThumbFill(projId) {
   var box = document.getElementById('a36RuleOfThumbBox');
   if (!box) return;
@@ -33023,6 +33369,13 @@ function generateASHRAE36Preview() {
   if (!modal) return;
   var projId = modal._a36ProjId;
   var type = modal._a36Type;
+  if (type === 'proposal') {
+    var unpriced = a36PriceCheckFill(projId); // the price check is read again at the click: nothing with no price is generated
+    if (unpriced === null || unpriced.length) {
+      showToast('Fix before you generate: price or turn off the items listed in the Price check.', 'error');
+      return; // skip-ok: nothing is generated while an item has no price; the Price check lists each item in the dialog
+    }
+  }
 
   var dateInput = document.getElementById('a36ReportDate');
   var reportDate = dateInput && dateInput.value ? dateInput.value : null;

@@ -7065,7 +7065,8 @@ var BT_PF_SEP = '_\u2014_'; // "_" + em dash + "_" between the equipment and the
 var BT_GRAPH_MAX_SERIES = 12;
 var BT_GRAPH_GAP_MIN_MS = 3600000; // a gap is never shorter than 1 hour
 var BT_GRAPH_GAP_FACTOR = 3; // a gap is longer than this many median sample intervals
-var BT_GRAPH_ONOFF_GAP_MIN_MS = 86400000; // on/off points write only on a change: a held state is not a gap until 24 hours
+var BT_GRAPH_DAY_MS = 86400000; // one day in ms for the trend graph's time windows, gaps and axis ticks (not a billing day count: that is calcDays)
+var BT_GRAPH_ONOFF_GAP_MIN_MS = BT_GRAPH_DAY_MS; // on/off points write only on a change: a held state is not a gap until 24 hours
 var BT_GRAPH_LEFT = 64;
 var BT_GRAPH_RIGHT = 16;
 var BT_GRAPH_WEEK_REF = new Date(2001, 0, 1).getTime(); // a Monday, local midnight: the x origin of the average week
@@ -7425,6 +7426,7 @@ function btGraphKind(name, y) {
   for (var i = 0; i < y.length && binary; i++) if (y[i] !== 0 && y[i] !== 1) binary = false;
   if (binary && !/(temp|setpoint|set point|pressure|position|percent|loop|valve|speed|%|cfm|flow|humid|\bkw\b|co2)/.test(n)) return { id: 'onoff', label: 'On / Off', binary: true, order: 99 };
   if (/(static|pressure|\bdsp\b)/.test(n)) return { id: 'pressure', label: 'Pressure', order: 3 };
+  if (/(\bamps?\b|amperage|\bcurrent\b)/.test(n)) return { id: 'amps', label: 'Amps', order: 9 }; // before Percent: "VFD Amps" is a current, not a percent
   if (/(loop|valve|damper|position|speed|percent|%|\bpct\b|clgper|htgper|vfd)/.test(n)) return { id: 'percent', label: 'Percent', order: 2 };
   if (/(cfm|airflow|air flow)/.test(n)) return { id: 'flow', label: 'Air flow', order: 4 };
   if (/(\bkw\b|power|demand)/.test(n)) return { id: 'power', label: 'Power', order: 5 };
@@ -7571,7 +7573,7 @@ function btGraphSeriesFor(pt, period, t0, t1) {
     r.gap = 2.5 * BT_G_HOUR;
   } else if (period === 'day') {
     r = btGraphAverage(pt.t, pt.y, pt.gap, btGraphDayEdge, btGraphDayKey, Math.min(pt.gap, BT_G_HOUR));
-    r.gap = 2.5 * 86400000;
+    r.gap = 2.5 * BT_GRAPH_DAY_MS;
   } else {
     // average week: hours of the week (Monday 00:00 local) averaged over the window
     var lo = btGraphLowerBound(pt.t, t0);
@@ -7638,10 +7640,10 @@ function btGraphExtentOfView() {
 }
 
 var BT_G_PRESETS = [
-  { id: 'day', label: 'Last day', ms: 86400000 },
-  { id: 'week', label: 'Last week', ms: 7 * 86400000 },
-  { id: 'month', label: 'Last month', ms: 30 * 86400000 },
-  { id: 'year', label: 'Last 12 months', ms: 365 * 86400000 },
+  { id: 'day', label: 'Last day', ms: BT_GRAPH_DAY_MS },
+  { id: 'week', label: 'Last week', ms: 7 * BT_GRAPH_DAY_MS },
+  { id: 'month', label: 'Last month', ms: 30 * BT_GRAPH_DAY_MS },
+  { id: 'year', label: 'Last 12 months', ms: 365 * BT_GRAPH_DAY_MS },
   { id: 'all', label: 'All of the data', ms: Infinity },
 ];
 var BT_G_PERIODS = [
@@ -8423,7 +8425,7 @@ function btGraphSummaryText() {
 
 function btGraphRangeText() {
   if (_btG.period === 'week') return 'Average week of ' + btGDmy(_btG.t0) + '..' + btGDmy(_btG.t1);
-  if (_btG.t1 - _btG.t0 <= 3 * 86400000) return btGDmy(_btG.t0) + ' ' + btGHm(_btG.t0) + '..' + btGDmy(_btG.t1) + ' ' + btGHm(_btG.t1);
+  if (_btG.t1 - _btG.t0 <= 3 * BT_GRAPH_DAY_MS) return btGDmy(_btG.t0) + ' ' + btGHm(_btG.t0) + '..' + btGDmy(_btG.t1) + ' ' + btGHm(_btG.t1);
   return btGDmy(_btG.t0) + '..' + btGDmy(_btG.t1);
 }
 
@@ -8829,7 +8831,7 @@ function btGraphTimeTicks(v0, v1, maxTicks) {
   }
   var days = [1, 2, 7, 14];
   for (i = 0; i < days.length; i++) {
-    if (span / (days[i] * 86400000) <= maxTicks) {
+    if (span / (days[i] * BT_GRAPH_DAY_MS) <= maxTicks) {
       var dd = new Date(v0);
       dd.setHours(0, 0, 0, 0);
       while (dd.getTime() <= v1 && guard++ < 8000) {
@@ -8841,7 +8843,7 @@ function btGraphTimeTicks(v0, v1, maxTicks) {
   }
   var months = [1, 3, 6, 12, 24, 60];
   for (i = 0; i < months.length; i++) {
-    if (span / (months[i] * 30.4 * 86400000) <= maxTicks || i === months.length - 1) {
+    if (span / (months[i] * 30.4 * BT_GRAPH_DAY_MS) <= maxTicks || i === months.length - 1) {
       var st = new Date(v0);
       var mo = st.getMonth() - (st.getMonth() % months[i]);
       var m = new Date(st.getFullYear(), months[i] >= 12 ? 0 : mo, 1);

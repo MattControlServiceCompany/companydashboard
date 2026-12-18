@@ -73,6 +73,12 @@ const ZONE_SETPOINT_HOURS_EACH = 0.25;
 const POINT_ADD_HOURS = 1.0;
 const POINT_MAP_HOURS = ZONE_SETPOINT_HOURS_EACH;
 const SCHEDULE_HOURS_EACH = 0.5;
+// Matt 2026-12-18 (decision C-2026-12-17-1): "Check, labor only". A sensor that reads out of range is not known to be failed, so it is priced as a check, one hour for each sensor at the project
+// labor rate, in every option. The replacement is a separate optional line (buildSensorReplacementRows), outside every option total.
+const SENSOR_CHECK_HOURS_EACH = 1.0;
+const SENSOR_CHECK_LABEL = 'Sensor check (labor only)';
+const SENSOR_REPLACEMENT_LABEL = 'Sensor replacement, if the check finds it failed (optional)';
+const CONTROLLER_REPLACEMENT_LABEL = 'Zone controller replacement (built-in airflow sensor), if the check finds it failed (optional)';
 const PHOTOCELL_MATERIAL_PRICE = 150; // exterior lighting photocell, per library
 const PHOTOCELL_HOURS = 3; // install and wire it, per library
 const OCCUPANCY_SENSOR_MATERIAL_PRICE = 120; // interior lighting occupancy sensor, per affected interior lighting unit
@@ -2086,7 +2092,7 @@ const PRICE_POINT_MAP = {
     whyNeeded:
       'Controls outdoor air volume for ventilation and free cooling; without it, economizer operation is not possible.',
     whyNotHardware:
-      'Verify: the AHU may already have a modulating damper actuator (then this is a point-exposure/programming gap) vs genuinely needing a new actuator.',
+      'This line prices a new damper actuator. If the air handling unit already has a modulating damper actuator, the gap is in the programming and this line does not apply.',
     g36Section: '§5.16.4 to 5.16.6',
   },
   raDampCmd: {
@@ -2098,7 +2104,7 @@ const PRICE_POINT_MAP = {
     whyNeeded:
       'Works with the outdoor air damper to maintain airflow balance and prevent over-pressurization during free cooling.',
     whyNotHardware:
-      'Verify: the AHU may already have a modulating damper actuator (then this is a point-exposure/programming gap) vs genuinely needing a new actuator.',
+      'This line prices a new damper actuator. If the air handling unit already has a modulating damper actuator, the gap is in the programming and this line does not apply.',
     g36Section: '§5.16.4 to 5.16.6',
   },
   // damperPositionControl: consolidated report/summary line item for oaDampCmd + raDampCmd (Matt,
@@ -2115,7 +2121,7 @@ const PRICE_POINT_MAP = {
     whyNeeded:
       'Controls outdoor air and return air damper position together for economizer operation and free-cooling airflow balance; without it, economizer operation is not possible.',
     whyNotHardware:
-      'Verify: the AHU may already have modulating damper actuators (then this is a point-exposure/programming gap) vs genuinely needing new actuators.',
+      'This line prices new damper actuators. If the air handling unit already has modulating damper actuators, the gap is in the programming and this line does not apply.',
     g36Section: '§5.16.4 to 5.16.6',
   },
   /* ── VAV/FPB/DDVAV actuators ──
@@ -2324,6 +2330,23 @@ const PRICE_POINT_MAP = {
 // A unit that already has the drive (fan: sfSpeed covered; pump: pump drive points shown) has a controller point gap only, $0
 // (round 5 C5, round 7 R4). Used by buildCatalogRows for the keys of _pricingDriveIsPriced.
 const PRICE_POINT_MAP_DRIVE_IO = { defaultSku: null, qtyRule: 'perUnit', flags: ['ioOnly'], note: 'Controller I/O' };
+
+// A required point of the Equipment Matrix that has no PRICE_POINT_MAP entry (a missing mapping) is never dropped (Matt 2026-12-15: nothing is silently
+// skipped). buildCatalogRows turns it into a row of the noSku pattern with no cover price: the row shows in the Cost Estimate as "price needed" and adds
+// nothing to a total until a price is typed. mp = the missing point of compliance.missingPoints ({ categoryKey, categoryLabel, ashrae36Section }).
+function _pricingUnpricedPointEntry(mp) {
+  var section = String((mp && mp.ashrae36Section) || '').replace(/^[§\s]+/, '');
+  return {
+    defaultSku: null,
+    qtyRule: 'perUnit',
+    flags: ['noSku'],
+    priceNeeded: true,
+    label: (mp && (mp.categoryLabel || mp.categoryKey)) || '',
+    note: 'Price needed: this required point has no catalog hardware or price yet',
+    whyNeeded: 'This point is required by the control standard and no hardware or price is set for it yet.',
+    g36Section: section ? '§' + section : '',
+  };
+}
 
 /* ── CSV parser (spec §7)
    Handles: SKU, List Price, Net, Contract, Category, Short Description, Note
@@ -2810,8 +2833,9 @@ function buildCatalogRows(projId, buildingNames) {
         if (pointKey === 'co2') {
           effectiveKey = PRICING_ZONE_CO2_CATS.indexOf(cat) !== -1 ? 'co2_zone' : 'co2_ahu';
         }
-        var mapEntry = PRICE_POINT_MAP[effectiveKey];
-        if (!mapEntry) return; // no mapping → skip
+        // A required point with no PRICE_POINT_MAP entry is never dropped (Matt 2026-12-15: nothing is silently skipped): it becomes a row
+        // that waits for a price (_pricingUnpricedPointEntry, the noSku pattern), so the gap shows in the Cost Estimate.
+        var mapEntry = PRICE_POINT_MAP[effectiveKey] || _pricingUnpricedPointEntry(mp);
 
         // Skip I/O-only here (handled separately for display)
         // Actually include them so we can show the $0 rows
@@ -3108,13 +3132,14 @@ function buildCatalogRows(projId, buildingNames) {
         // Purely additive — no existing consumer reads this key, so no behavior change to
         // qty/price/lineTotal for any tier.
         category: gap.equipType,
-        item: _pricingPointLabel(gap.pointKey),
+        item: mapEntry.label || _pricingPointLabel(gap.pointKey),
         type: typeName,
         equipment: eqLabel,
         qty: gap.count,
         sku: sku || null,
         engReview: engReview,
         noSku: noSku,
+        priceNeeded: mapEntry.priceNeeded === true, // a required point with no PRICE_POINT_MAP entry: shown, flagged, no price yet
         ioOnly: ioOnly,
         coveredByDevice: ioOnly && gap.pointKey === 'sfSpeed', // the speed point comes with the new drive: no line of its own (the Itemized List skips it)
         unitPrice: unitPrice, // parts + install (Deliverable E)
@@ -3455,16 +3480,196 @@ function buildOpportunityLaborRows(projId, buildingNames) {
     } else if (f.key === 'schedules') {
       var nSched = Math.max((f.affected || []).length, f.units || 0, 1); // the units that the Audit lists (Lenexa: FCU-1 and EF-1 = 2), Manager 2026-12-15
       labor(f, nSched, SCHEDULE_HOURS_EACH * nSched, plural(nSched, 'scheduled unit'), 'Set the occupied schedule of each unit to the Control Service Company standard schedule.');
+    } else if (f.key === 'lightingSchedule') {
+      // Matt 2026-12-18 (C-2026-12-17-1): the lighting units with a control point and no schedule point get a schedule, the same half hour for each unit as the occupied schedule lines above (SCHEDULE_HOURS_EACH, v452).
+      var nLight = Math.max((f.affected || []).length, f.units || 0, 1); // skip-ok: a finding with no affected list still prices one lighting unit (minimum 1)
+      labor(f, nLight, SCHEDULE_HOURS_EACH * nLight, plural(nLight, 'lighting unit'), 'Add the occupied schedule of each lighting unit to the building automation system.');
     }
   });
   return rows;
+}
+
+/* ── buildSensorCheckRows(projId, buildingNames) ──
+   Matt 2026-12-18 (decision C-2026-12-17-1, "Check, labor only"): one labor line for each out-of-range sensor reading the Audit lists as a reported
+   deficiency (finding kind 'deficiency', the Facility Audit list; an offline unit is no finding). SENSOR_CHECK_HOURS_EACH hour for each sensor at the project
+   hourly rate, no part cost. The row carries the label of the finding (oppLabel), so _pricingRowOpportunity maps it to the type the Audit numbers for that
+   reading and the Proposal names the same type. In every option (Compliance, Recommended and Full Scope). The replacement of a failed sensor is the optional line of buildSensorReplacementRows. */
+function buildSensorCheckRows(projId, buildingNames) {
+  if (typeof collectASHRAE36Data !== 'function' || typeof _a36OpportunityList !== 'function') return [];
+  var ashData = collectASHRAE36Data(projId, null, buildingNames);
+  if (!ashData || !ashData.buildings) return [];
+  var rate = _pricingGetConfig().hourlyRate || COST_LABOR_RATE_DEFAULT;
+  var rows = [];
+  _a36OpportunityList(ashData).forEach(function (f) {
+    if (f.kind !== 'deficiency') return; // skip-ok: only deficiencies get a check or replacement line; every other finding has its own line
+    var qty = Math.max((f.affected || []).length, 1); // skip-ok: a deficiency that names no sensor still gets one line, quantity 1
+    rows.push({
+      id: 'opp_sensorcheck_' + f.bName + '_' + (f.affected || []).join('+') + '_' + f.label, // skip-ok: no named sensor: the id has no sensor part; the building and label keep it unique
+      building: f.bName,
+      item: SENSOR_CHECK_LABEL,
+      type: 'Check (labor)',
+      equipment: qty + ' sensor' + (qty !== 1 ? 's' : '') + ': ' + (f.observed || f.label),
+      qty: qty,
+      sku: null,
+      engReview: false,
+      noSku: false,
+      ioOnly: false,
+      unitPrice: SENSOR_CHECK_HOURS_EACH * rate,
+      listPrice: null,
+      netPrice: null,
+      contractPrice: null,
+      lineTotal: parseFloat((qty * SENSOR_CHECK_HOURS_EACH * rate).toFixed(2)),
+      note: 'Check the sensor that reads out of range. A failed sensor is priced after the check.',
+      phase: 2,
+      hrsPerUnit: SENSOR_CHECK_HOURS_EACH,
+      oppKey: f.key,
+      oppLabel: f.label, // the Audit type of a deficiency is its issue text: the line belongs to the finding with this label
+      isSensorCheck: true,
+      unitNames: (f.affected || []).slice(), // skip-ok: no named sensor: the line shows no sensor names
+    });
+  });
+  return rows;
+}
+
+/* ── _pricingSensorReplacementKey(f) ── the PRICE_POINT_MAP key of the sensor a reported deficiency (Audit finding kind 'deficiency') reads, from the sensor named in its issue text
+   and the equipment type of the unit; null when the sensor has no catalog part (the line is then flagged "Price needed"). The CO2 keys follow the Audit alias (zone sensor on a zone terminal, duct sensor elsewhere). */
+function _pricingSensorReplacementKey(f) {
+  var text = String(f.label || '');
+  if (/carbon dioxide|co2/i.test(text)) return typeof _a36DetGapKey === 'function' ? _a36DetGapKey({ category: f.category }, 'co2', {}) : 'co2_ahu'; // the Audit alias: a zone terminal reads a zone sensor, any other unit a duct sensor (zone temperature present: standalone CO2)
+  if (/relative humidity|humidity/i.test(text)) return /outside air|outdoor/i.test((f.affected || []).join(' ')) ? 'oaWetBulb' : null; // skip-ok: no affected list: it is not an outdoor humidity sensor, so no replacement key (null)
+  if (/airflow/i.test(text)) return 'discFlow';
+  if (/zone (air )?temp/i.test(text)) return 'zoneTemp';
+  return null;
+}
+
+/* ── buildSensorReplacementRows(projId, buildingNames) ──
+   Matt 2026-12-18: "If you don't know that something is actually wrong then you should always price it as a check and maybe optional replacement cost." The OPTIONAL
+   replacement of the sensors that buildSensorCheckRows checks: one row for each reported deficiency, the catalog part of the sensor (contract price, the same
+   _pricingUnitPriceFor as every device row) and its install hours (the same _pricingWithInstallLabor). A sensor with no catalog part or no catalog price is a row flagged
+   priceNeeded with no price (never $0, never dropped). These rows are in NO option: _pricingOptionalSensorReplacement prices them on their own. */
+function buildSensorReplacementRows(projId, buildingNames) {
+  if (typeof collectASHRAE36Data !== 'function' || typeof _a36OpportunityList !== 'function') return [];
+  var ashData = collectASHRAE36Data(projId, null, buildingNames);
+  if (!ashData || !ashData.buildings) return [];
+  var catalog = sget('en_pricing_catalog', null);
+  var cfg = _pricingGetConfig();
+  var installHoursMap = cfg.installHoursByPoint || INSTALL_HOURS_BY_POINT_DEFAULT;
+  var rate = cfg.hourlyRate || COST_LABOR_RATE_DEFAULT;
+  var rows = [];
+  _a36OpportunityList(ashData).forEach(function (f) {
+    if (f.kind !== 'deficiency') return; // skip-ok: only deficiencies get a check or replacement line; every other finding has its own line
+    var qty = Math.max((f.affected || []).length, 1); // skip-ok: a deficiency that names no sensor still gets one line, quantity 1
+    var key = _pricingSensorReplacementKey(f);
+    var entry = key ? PRICE_POINT_MAP[key] : null;
+    var sku = entry ? entry.defaultSku : null;
+    var catEntry = catalog && sku ? catalog[sku] : null;
+    var part = catEntry ? _pricingUnitPriceFor(catEntry, cfg) : null;
+    var priced = part !== null && part !== undefined;
+    var inst = _pricingWithInstallLabor(key || '', false, priced ? part : null, priced ? parseFloat((part * qty).toFixed(2)) : null, qty, installHoursMap, rate);
+    rows.push({
+      id: 'opt_sensrep_' + f.bName + '_' + (f.affected || []).join('+') + '_' + f.label, // skip-ok: no named sensor: the id has no sensor part; the building and label keep it unique
+      building: f.bName,
+      category: f.category,
+      item: key === 'discFlow' || key === 'primaryFlow' ? CONTROLLER_REPLACEMENT_LABEL : SENSOR_REPLACEMENT_LABEL, // the airflow sensor is built into the zone controller: the label names the part priced
+      type: 'Device',
+      equipment: qty + ' sensor' + (qty !== 1 ? 's' : '') + ': ' + (f.observed || f.label),
+      qty: qty,
+      sku: sku || null,
+      engReview: !!(entry && entry.flags && entry.flags.indexOf('engReview') !== -1),
+      noSku: false,
+      priceNeeded: !priced,
+      ioOnly: false,
+      unitPrice: inst.unitPrice,
+      partsUnitPrice: inst.partsUnitPrice,
+      partsLineTotal: inst.partsLineTotal,
+      installHours: inst.installHours,
+      installLaborRate: rate,
+      installLaborTotal: inst.installLaborTotal,
+      listPrice: catEntry && catEntry.list != null ? catEntry.list : null,
+      netPrice: catEntry && catEntry.net != null ? catEntry.net : null,
+      contractPrice: catEntry ? _pricingUnitPriceFor(catEntry, { priceBasis: 'contract' }) : null,
+      lineTotal: inst.lineTotal,
+      note: 'Replace the sensor only if the check finds it failed.',
+      phase: 1,
+      _pointKey: key || '',
+      isSensorReplacement: true,
+      unitNames: (f.affected || []).slice(), // skip-ok: no named sensor: the line shows no sensor names
+    });
+  });
+  return rows;
+}
+
+/* ── _pricingOptionalSensorReplacement(projId, estimate) ── the optional section "Sensor replacement": the rows of buildSensorReplacementRows priced on their own with the same
+   method as the options (_pricingComputeTotals: hourly, or workbook with overhead and profit). NOT in any option total. { label, rows, totals }; rows [] when the audit holds no reported deficiency. */
+function _pricingOptionalSensorReplacement(projId, estimate) {
+  var rows = buildSensorReplacementRows(projId);
+  return { label: SENSOR_REPLACEMENT_LABEL, rows: rows, totals: rows.length ? _pricingComputeTotals(rows, estimate, projId) : null };
+}
+
+/* ── _pricingUnpricedItems(projId) ── Matt 2026-12-18: "Price needed ... in the Service Proposal is never acceptable, that kind of information needs to be in the site and pointed out to the user before they generate the
+   Service Proposal." EVERY included row of any phase, in every option and in the optional sections, that has no resolved price (the pendingRows of _pricingComputeTotals, the one rule: no catalog part, no catalog price,
+   no typed price). With no price catalog imported the list is the one item "No price catalog imported". Each item once, with the options that hold it. The Generate dialog lists them and keeps Generate off until each is priced in the site or turned off.
+   Returns [{ id, item, building, unit, options: [label] }]. */
+function _pricingUnpricedItems(projId) {
+  var sd = _pricingComputeSummaryData(projId, _pricingGetEstimate(projId));
+  var byId = {};
+  var out = [];
+  var firstTotals = sd.tierTotals.compliance || sd.tierTotals.recommended || sd.tierTotals['full-scope'];
+  if (firstTotals && firstTotals.noCatalog) return [{ id: 'no-price-catalog', item: 'No price catalog imported', building: '', unit: '', options: ['All options'] }]; // no catalog: no part has a price; import it on the Cost Estimate tab
+  function add(rows, label) {
+    (rows || []).forEach(function (r) {
+      var id = r._baseId || r.id;
+      if (!byId[id]) {
+        byId[id] = { id: id, item: r.item || r._pointKey || r.seqKey || 'Item', building: r.building || '', unit: (r.unitNames && r.unitNames.length ? r.unitNames.join(', ') : r.equipment) || '', options: [] };
+        out.push(byId[id]);
+      }
+      if (byId[id].options.indexOf(label) === -1) byId[id].options.push(label);
+    });
+  }
+  [['compliance', 'Compliance'], ['recommended', 'Recommended'], ['full-scope', 'Full Scope']].forEach(function (t) {
+    add(sd.tierTotals[t[0]] && sd.tierTotals[t[0]].pendingRows, t[1]);
+    var opt = sd.optional && sd.optional[t[0]];
+    add(opt && opt.totals && opt.totals.pendingRows, 'Optional room CO2 sensors, ' + t[1]);
+  });
+  add(sd.optionalSensorReplacement && sd.optionalSensorReplacement.totals && sd.optionalSensorReplacement.totals.pendingRows, 'Optional sensor replacement');
+  return out;
+}
+
+/* ── _pricingOptionalSensorReplacementHTML(projId, section) ── the section of the Cost Estimate tab under the options (not in the totals above). '' when it has no rows. */
+function _pricingOptionalSensorReplacementHTML(projId, section) {
+  var sec = section || _pricingComputeSummaryData(projId, _pricingGetEstimate(projId)).optionalSensorReplacement; // the kept summary: no second audit build per draw
+  if (!sec || !sec.rows.length) return '';
+  var th = 'background:var(--s1);color:var(--text2);font-size:10px;font-weight:700;text-transform:uppercase;letter-spacing:0.5px;padding:8px 10px;white-space:nowrap;border-right:1px solid var(--border);border-bottom:1px solid var(--border2);';
+  var td = 'padding:6px 10px;border-right:1px solid var(--border);border-bottom:1px solid var(--border);font-size:11px;font-variant-numeric:tabular-nums;max-width:340px;';
+  var tf = 'padding:6px 10px;background:var(--s1);font-weight:700;border-top:2px solid var(--border2);border-right:1px solid var(--border);font-variant-numeric:tabular-nums;white-space:nowrap;';
+  var body = sec.rows
+    .map(function (r) {
+      return (
+        '<tr><td style="' + td + '">' + _escHtml(r.building) + '</td><td style="' + td + '">' + _escHtml(r.equipment) + '</td>' +
+        '<td style="' + td + 'text-align:right">' + (r.qty || 0) + '</td>' +
+        '<td style="' + td + 'text-align:right">' + (r.lineTotal === null || r.lineTotal === undefined ? 'Price needed' : _pricingFmt(r.lineTotal)) + '</td></tr>'
+      );
+    })
+    .join('');
+  var t = sec.totals;
+  var pending = t && t.pendingPriceCount ? ' (' + t.pendingPriceCount + ' price needed)' : '';
+  return (
+    '<div id="pricing-optional-sensor-replacement-' + projId + '" style="flex-shrink:0;margin:10px 14px 14px">' +
+    '<div style="font-weight:700;color:var(--text2);margin-bottom:4px;font-size:11px;text-transform:uppercase;letter-spacing:0.5px">' + _escHtml(sec.label) + '</div>' +
+    '<div style="font-size:10px;color:var(--text3);margin-bottom:6px">The sensor check is in every option. This replacement is only needed for a sensor the check finds failed. This work is not in any option total.</div>' +
+    '<div class="ch-tbl-outer" style="border:1px solid var(--border);border-radius:6px;overflow:hidden"><div class="ch-tbl-scroll" style="overflow-x:auto">' +
+    '<table class="ch-tbl" style="border-collapse:separate;border-spacing:0;width:100%;font-size:12px;color:var(--text)"><thead><tr>' +
+    '<th style="' + th + 'text-align:left">Building</th><th style="' + th + 'text-align:left">Sensor</th><th style="' + th + 'text-align:right">Quantity</th><th style="' + th + 'text-align:right;border-right:none">Line Total</th></tr></thead>' +
+    '<tbody>' + body + '</tbody><tfoot><tr><td style="' + tf + '" colspan="3">' + _escHtml(sec.label) + ' total (not in the totals above)' + pending + '</td><td style="' + tf + 'text-align:right">' +
+    (t && t.grand !== null && t.grand !== undefined ? _pricingFmt(t.grand) : 'Price needed') + '</td></tr></tfoot></table></div></div></div>'
+  );
 }
 
 /* ── _pricingProgramRows(projId) ── every programming line the findings add to Recommended and Full Scope: the
    terminal unit upgrade of each library, and the priced override, lighting, power meter, zone setpoint and schedule opportunities
    (Manager decision 2026-12-14: the setpoint and schedule opportunities are priced; they were left out by the rule of 2026-11-18). */
 function _pricingProgramRows(projId) {
-  return buildTerminalStandardRows(projId).concat(buildOpportunityLaborRows(projId));
+  return buildTerminalStandardRows(projId).concat(buildOpportunityLaborRows(projId)).concat(buildSensorCheckRows(projId));
 }
 
 /* ── _pricingRowOpportunity(row, opps) ── THE one rule that says which opportunity a priced row belongs to (Matt 2026-11-18: 1 opportunity = 1
@@ -3483,6 +3688,13 @@ function _pricingRowOpportunity(row, opps) {
       // An opportunity that folded a repeated cause (foldedKeys: report-engine.js _a36DetFoldRepeatedCauses) owns the rows of the folded one.
       return (o.key === key && (!kind || o.kind === kind)) || (!!o.foldedKeys && o.foldedKeys.indexOf(key) > -1);
     });
+    // Several opportunities of one key (the reported deficiencies: one type for each issue text): the row names its own by label.
+    if (row.oppLabel && hits.length > 1) {
+      var named = hits.filter(function (o) {
+        return o.label === row.oppLabel;
+      });
+      if (named.length) hits = named;
+    }
     // The opportunity with the key itself comes before one that folded it.
     var own = hits.filter(function (o) {
       return o.key === key;
@@ -3500,6 +3712,8 @@ function _pricingRowOpportunity(row, opps) {
   if (row.phase === 2) return row.seqKey ? byKey(row.seqKey, 'seq') : null;
   var pk = row._pointKey;
   if (row.phase !== 1 || !pk) return null;
+  // The outdoor and return air damper actuators are ONE damper position control in the Audit: the one alias is _a36DetGapKey (report-engine.js).
+  if ((pk === 'oaDampCmd' || pk === 'raDampCmd') && typeof _a36DetGapKey === 'function') pk = _a36DetGapKey({}, pk, {});
   var sensor = byKey(pk, 'sensor');
   if (sensor) return sensor;
   var seqs = opps.filter(function (o) {
@@ -3586,11 +3800,13 @@ function _pricingComplianceRowsAll(projId) {
       pairedSeqIds[id] = true;
     });
   });
-  return catRows.filter(function (row) {
-    if (row.phase === 1 || pairedSeqIds[row.id]) return true;
-    var def = SEQUENCE_SAVINGS_IMPACT[row.seqKey];
-    return !!(def && def.type === 'safety');
-  });
+  return catRows
+    .filter(function (row) {
+      if (row.phase === 1 || pairedSeqIds[row.id]) return true;
+      var def = SEQUENCE_SAVINGS_IMPACT[row.seqKey];
+      return !!(def && def.type === 'safety');
+    })
+    .concat(buildSensorCheckRows(projId)); // the sensor check is in every option (Matt 2026-12-18)
 }
 
 /* ── Optional zone CO2 scope (Matt, 2026-11-13) ──────────────────────────────────────────────
@@ -4294,6 +4510,7 @@ function _pricingComputeTotals(rows, estimate, projId) {
     engReviewCount = 0;
   var hasAnyPrice = false;
   var pendingPriceCount = 0; // included rows with no resolvable price (NO-SKU unpriced + SKU not in catalog)
+  var pendingRows = []; // EVERY included row of any phase with no resolved price (the one list of "Fix before you generate", _pricingUnpricedItems). pendingPriceCount keeps its old meaning (phase 1 rows, catalog imported).
   var catalog = sget('en_pricing_catalog', null);
   var hasCatalog = !!(catalog && Object.keys(catalog).length > 0);
 
@@ -4334,6 +4551,7 @@ function _pricingComputeTotals(rows, estimate, projId) {
       // Count hardware rows as pending when catalog is loaded (SKU missing/unpriced).
       // Without a catalog, hardware rows can't be priced — tracked separately via noCatalog flag.
       if (hasCatalog && row.phase === 1) pendingPriceCount++;
+      pendingRows.push(row); // any phase, with or without a catalog: a row with no price must never reach a client file (Matt 2026-12-18)
       return;
     }
     hasAnyPrice = true;
@@ -4384,6 +4602,7 @@ function _pricingComputeTotals(rows, estimate, projId) {
     total: total,
     engReviewCount: engReviewCount,
     pendingPriceCount: pendingPriceCount,
+    pendingRows: pendingRows,
     hasAnyPrice: hasAnyPrice,
     noCatalog: !hasCatalog, // true when no pricing CSV imported; callers use to show "import CSV" note
   };
@@ -5048,7 +5267,14 @@ function _pricingMeasureBuilding(projId, name, use, ab) {
     weatherCity: MS_WEATHER_CITY,
   };
 }
+// Kept (_pricingKeep) when no ctx is given: ctx is an in/out object (the building facts the caller reads afterwards), so a call with a ctx always computes.
 function _pricingOptionSavingsEstimate(projId, rows, estimate, totals, ctx) {
+  if (ctx) return _pricingOptionSavingsEstimateUncached(projId, rows, estimate, totals, ctx);
+  return _pricingKeep('optionSavings', projId, [rows, estimate, totals], function () {
+    return _pricingOptionSavingsEstimateUncached(projId, rows, estimate, totals, null);
+  });
+}
+function _pricingOptionSavingsEstimateUncached(projId, rows, estimate, totals, ctx) {
   var K = PRICING_OPTION_SAVINGS_ESTIMATE;
   ctx = ctx || {};
   var toggles = (estimate && estimate.rowToggles) || {};
@@ -5287,7 +5513,7 @@ function _pricingLineSavingsText(est, rows) {
 // (Manager 2026-12-14, report-engine.js _rptA36ItemizedSavingsCells).
 function _pricingLineSavings(est, rows) {
   var ids = {};
-  (rows || []).forEach(function (r) {
+  (rows || []).forEach(function (r) { // skip-ok: no rows: no line ids to mark, so the saving is null (the result for a line with no item)
     ids[r.id] = true;
   });
   var price = 0;
@@ -6465,36 +6691,6 @@ function _pricingRecommendedRowsAll(projId) {
   return sortedRows;
 }
 
-/* ── buildOptionalPointRows(projId) ──────────────────────────────────────────
-   c82cc354 REV 2 (Step 4) — the "beyond-compliance" optional-point generator.
-   For each building/equipment from collectASHRAE36Data, walks
-   EM_POINT_CATEGORIES[eq.category] definitions with required === false
-   (extra CO2, reheat/coil valve actuators, plant iso/makeup valves, …) and
-   prices the ones that are genuinely missing:
-     - SKIPPED if already covered: eq.compliance.coveredPoints already reports
-       a match for ANY category (required or not) whose raw point name was
-       found on this equipment — emComputeCompliance's own point-matching
-       loop (equipment-matrix.js ~17707-17740) is NOT restricted to required
-       categories, so coveredPoints is the correct/only source of truth here;
-       this function does not re-implement point-name matching.
-     - SKIPPED if N/A per configFlag: replicates emComputeCompliance's
-       configFlag N/A handling (equipment-matrix.js ~17771-17788) exactly —
-       same EM_EQUIP_CONFIG_FLAGS default lookup, same emLoadEquipConfigFlags
-       per-equipment override — so an optional point whose prerequisite
-       feature isn't present (e.g. no economizer) is correctly excluded, not
-       priced as a gap.
-     - EXCLUDED (not priced) if PRICE_POINT_MAP has no entry for the point key
-       — Full Scope only prices what CSC has a catalogued hardware solution
-       for; unmapped optional points are never invented a SKU.
-   Grouping/pricing/de-dup rules (co2 zone/ahu split, oat/oaWetBulb per-
-   building de-dup, contract-basis getUnitPrice) are the SAME as
-   buildCatalogRows' phase-1 hardware-gap logic — replicated here rather than
-   shared because the source category (required vs optional) and hence the
-   gap-detection rule differ.
-   Row shape: phase 1, id: 'opt_…', isOptionalPoint: true, type label distinct
-   ('Beyond-Compliance'), grouped under the REAL building (never WebCTRL
-   System campus-wide).
-   ─────────────────────────────────────────────────────────────────────────── */
 // True when the unit's matched points include the point category (the same coveredPoints list every row builder reads).
 function _pricingUnitCoversPoint(eq, categoryKey) {
   var cps = eq && eq.compliance && eq.compliance.coveredPoints ? eq.compliance.coveredPoints : [];
@@ -6516,255 +6712,6 @@ function _pricingDriveIsPriced(eq, pointKey) {
   if (pointKey === 'hwPumpSpeed') return !(comp && comp.pumpDrive);
   return false;
 }
-function buildOptionalPointRows(projId) {
-  if (typeof collectASHRAE36Data !== 'function') return [];
-  var ashData = collectASHRAE36Data(projId);
-  if (!ashData || !ashData.buildings) return [];
-  if (typeof EM_POINT_CATEGORIES === 'undefined') return [];
-
-  var catalog = sget('en_pricing_catalog', null);
-  var cfg = _pricingGetConfig();
-  var installHoursMap = cfg.installHoursByPoint || INSTALL_HOURS_BY_POINT_DEFAULT;
-  var installLaborRate = cfg.hourlyRate || COST_LABOR_RATE_DEFAULT;
-  var rows = [];
-  var rowIdx = 0;
-
-  function getUnitPrice(sku) {
-    if (!catalog || !sku) return null;
-    return _pricingUnitPriceFor(catalog[sku], cfg);
-  }
-
-  ashData.buildings.forEach(function (bldgData) {
-    var bName = bldgData.name;
-    // Monitoring-only zone unit exclusion (2026-07-27) — same filter/rationale as buildCatalogRows
-    // (see _pricingIsMonitoringOnlyZoneUnit's header comment). Optional (beyond-compliance) points
-    // are no more sellable for a unit with no zone setpoint write path than required ones are.
-    var equipResults = bldgData.equipResults.filter(function (eq) {
-      return !_pricingIsMonitoringOnlyZoneUnit(eq);
-    });
-    var optionalGaps = {}; // gKey -> {pointKey, equipType, catLabel, count, mapEntry}
-    var oatDeDupDone = false;
-    var oaWetBulbDeDupDone = false;
-
-    equipResults.forEach(function (eq) {
-      var cat = eq.category;
-      var catDefs = EM_POINT_CATEGORIES[cat];
-      if (!catDefs) return;
-      var optBefore = {}; // the count of every gap before this unit: the unit adds its own quantity (the Itemized List appendix; display data only)
-      Object.keys(optionalGaps).forEach(function (gk) { optBefore[gk] = optionalGaps[gk].count || 0; });
-      try {
-
-      // Already-covered optional categories (any match, required or not —
-      // emComputeCompliance's coveredPoints is not required-only).
-      var coveredKeys = {};
-      (eq.compliance && eq.compliance.coveredPoints ? eq.compliance.coveredPoints : []).forEach(function (cp) {
-        coveredKeys[cp.categoryKey] = true;
-      });
-
-      var flags = typeof emLoadEquipConfigFlags === 'function' ? emLoadEquipConfigFlags(projId, eq.id) : {};
-
-      catDefs.forEach(function (def) {
-        if (def.required) return; // only optional (required:false) categories
-        if (coveredKeys[def.key]) return; // already present on this equipment
-        // Round 5 C1 (2026-11-14): a point that is not applicable on positive evidence (emNaEvidence: electric
-        // reheat, no hot water plant, no chilled water plant, ...) is never a gap. The required rows already skip
-        // it; this uses the same map (eq.compliance.naEvidence), so Full Scope does not price a valve the unit
-        // does not have.
-        if (eq.compliance && eq.compliance.naEvidence && eq.compliance.naEvidence[def.key]) return;
-
-        // Replicate emComputeCompliance's configFlag N/A handling
-        // (equipment-matrix.js ~17771-17788) for optional categories too.
-        if (def.configFlag) {
-          var flagDefault = true;
-          var flagDefs = (typeof EM_EQUIP_CONFIG_FLAGS !== 'undefined' && EM_EQUIP_CONFIG_FLAGS[cat]) || [];
-          for (var fi = 0; fi < flagDefs.length; fi++) {
-            if (flagDefs[fi].key === def.configFlag) {
-              flagDefault = flagDefs[fi]['default'];
-              break;
-            }
-          }
-          var flagVal = def.configFlag in flags ? flags[def.configFlag] : flagDefault;
-          if (!flagVal) return; // N/A for this equipment — not a real gap
-        }
-
-        var pointKey = def.key;
-        // P0 FIX (2026-07-27) — same defect as buildCatalogRows above (search 'P0 FIX' there for
-        // the full writeup): the co2 -> co2_zone/co2_ahu remap must run BEFORE the PRICE_POINT_MAP
-        // lookup, since PRICE_POINT_MAP has no bare 'co2' entry. This function's `if (!mapEntry)
-        // return` guard was previously reached first, silently excluding every optional-co2 gap.
-        var effectiveKey = pointKey;
-        if (pointKey === 'co2') {
-          effectiveKey = PRICING_ZONE_CO2_CATS.indexOf(cat) !== -1 ? 'co2_zone' : 'co2_ahu';
-        }
-        var mapEntry = PRICE_POINT_MAP[effectiveKey];
-        if (!mapEntry) return; // unmapped — EXCLUDED, no catalogued hardware (spec §5)
-
-        if (effectiveKey === 'oat') {
-          if (oatDeDupDone) return;
-          oatDeDupDone = true;
-          var key = 'oat__building';
-          if (!optionalGaps[key]) {
-            optionalGaps[key] = {
-              pointKey: effectiveKey,
-              equipType: 'building',
-              catLabel: 'Building',
-              count: 0,
-              mapEntry: mapEntry,
-            };
-          }
-          optionalGaps[key].count = 1;
-          return;
-        }
-        if (effectiveKey === 'oaWetBulb') {
-          if (oaWetBulbDeDupDone) return;
-          oaWetBulbDeDupDone = true;
-          var key2 = 'oaWetBulb__building';
-          if (!optionalGaps[key2]) {
-            optionalGaps[key2] = {
-              pointKey: effectiveKey,
-              equipType: 'building',
-              catLabel: 'Building',
-              count: 0,
-              mapEntry: mapEntry,
-            };
-          }
-          optionalGaps[key2].count = 1;
-          return;
-        }
-
-        // co2_zone standalone-vs-combo split (2026-07-28) — mirrors buildCatalogRows' combo dedup
-        // (search 'CO2-only gap' there for the full writeup). This function's `coveredKeys` (built
-        // above from eq.compliance.coveredPoints) already reports whether zoneTemp is present on
-        // this equipment REGARDLESS of whether zoneTemp itself is a required or optional category
-        // for this type, so it's the correct signal here too: zoneTemp covered => temp sensor
-        // already installed => CO2-only gap => standalone sensor, not the temp+CO2 combo replacement.
-        if (effectiveKey === 'co2_zone' && coveredKeys['zoneTemp']) {
-          var standaloneOptKey = 'co2_zone_standalone__' + cat;
-          var standaloneCatLabel = _pricingCatLabel(cat);
-          if (!optionalGaps[standaloneOptKey]) {
-            optionalGaps[standaloneOptKey] = {
-              pointKey: 'co2_zone_standalone',
-              equipType: cat,
-              catLabel: standaloneCatLabel,
-              count: 0,
-              mapEntry: PRICE_POINT_MAP['co2_zone_standalone'],
-            };
-          }
-          optionalGaps[standaloneOptKey].count++;
-          return;
-        }
-
-        var gKey = effectiveKey + '__' + cat;
-        var catLabel = _pricingCatLabel(cat);
-        if (!optionalGaps[gKey]) {
-          optionalGaps[gKey] = {
-            pointKey: effectiveKey,
-            equipType: cat,
-            catLabel: catLabel,
-            count: 0,
-            mapEntry: mapEntry,
-          };
-        }
-        optionalGaps[gKey].count++;
-      });
-      } finally {
-        Object.keys(optionalGaps).forEach(function (gk) {
-          var added = (optionalGaps[gk].count || 0) - (optBefore[gk] || 0);
-          if (added > 0) (optionalGaps[gk].unitQtys = optionalGaps[gk].unitQtys || []).push({ unit: optionalGaps[gk].equipType === 'building' ? 'Building' : eq.name || 'Unit', qty: added });
-        });
-      }
-    });
-
-    var bldgEquipCount = {};
-    equipResults.forEach(function (eq) {
-      bldgEquipCount[eq.category] = (bldgEquipCount[eq.category] || 0) + 1;
-    });
-
-    Object.keys(optionalGaps).forEach(function (gKey) {
-      var gap = optionalGaps[gKey];
-      if (gap.count <= 0) return;
-
-      var mapEntry = gap.mapEntry;
-      var sku = mapEntry.defaultSku;
-      var engReview = mapEntry.flags.indexOf('engReview') !== -1;
-      var noSku = mapEntry.flags.indexOf('noSku') !== -1;
-      var ioOnly = mapEntry.flags.indexOf('ioOnly') !== -1;
-      var typeName = _pricingPointType(gap.pointKey, mapEntry);
-
-      var totalForCat = bldgEquipCount[gap.equipType] || gap.count;
-      var eqLabel;
-      if (gap.equipType === 'building') {
-        eqLabel = '1 building';
-      } else if (gap.count === totalForCat) {
-        eqLabel = gap.count + ' ' + gap.catLabel + (gap.count !== 1 ? 's' : '');
-      } else {
-        eqLabel = gap.count + ' of ' + totalForCat + ' ' + gap.catLabel + (totalForCat !== 1 ? 's' : '');
-      }
-
-      var unitPrice = null;
-      var lineTotal = null;
-      if (ioOnly) {
-        unitPrice = 0;
-        lineTotal = 0;
-      } else if (!noSku && sku) {
-        unitPrice = getUnitPrice(sku);
-        if (unitPrice !== null) lineTotal = parseFloat((unitPrice * gap.count).toFixed(2));
-      } else if (noSku && mapEntry.coverPrice != null) {
-        // covering estimate, Manager 2026-11-14, Matt: estimated guess that will cover us
-        unitPrice = mapEntry.coverPrice;
-        lineTotal = parseFloat((unitPrice * gap.count).toFixed(2));
-      }
-      // Same install labor as a required row (one price path for one device).
-      var _inst = _pricingWithInstallLabor(gap.pointKey, ioOnly, unitPrice, lineTotal, gap.count, installHoursMap, installLaborRate);
-      unitPrice = _inst.unitPrice;
-      lineTotal = _inst.lineTotal;
-
-      var _catEntry = catalog && sku ? catalog[sku] : null;
-      var _listPrice = _catEntry && _catEntry.list != null ? _catEntry.list : null;
-      var _netPrice = _catEntry && _catEntry.net != null ? _catEntry.net : null;
-      var _contractPrice = _pricingUnitPriceFor(_catEntry, { priceBasis: 'contract' });
-
-      rows.push({
-        id: 'opt_' + bName + '_' + gKey + '_' + rowIdx++,
-        building: bName,
-        // category — see identical comment on the required-point hw_ row push above
-        // (fix/per-building-sensor-reconcile, 2026-07-29). Same additive, non-breaking field.
-        category: gap.equipType,
-        item: _pricingPointLabel(gap.pointKey),
-        type: typeName,
-        typeLabel: 'Beyond-Compliance',
-        equipment: eqLabel,
-        qty: gap.count,
-        sku: sku || null,
-        engReview: engReview,
-        noSku: noSku,
-        ioOnly: ioOnly,
-        unitPrice: unitPrice, // parts + install
-        partsUnitPrice: _inst.partsUnitPrice,
-        partsLineTotal: _inst.partsLineTotal,
-        installHours: _inst.installHours,
-        installLaborRate: installLaborRate,
-        installLaborTotal: _inst.installLaborTotal,
-        listPrice: _listPrice,
-        netPrice: _netPrice,
-        contractPrice: _contractPrice,
-        lineTotal: lineTotal,
-        note: mapEntry.note || '',
-        whyNeeded: mapEntry.whyNeeded || '',
-        whyNotHardware: mapEntry.whyNotHardware || '',
-        g36Section:
-          (mapEntry.g36SectionByCategory && mapEntry.g36SectionByCategory[gap.equipType]) || mapEntry.g36Section || '',
-        phase: 1,
-        _pointKey: gap.pointKey,
-        isOptionalPoint: true,
-        unitQtys: gap.unitQtys || [],
-      });
-    });
-  });
-
-  return rows;
-}
-
 /* ── buildFullScopeRows(projId) ─────────────────────────────────────────────
    Produces the row list for the Full Scope tier — "the complete per-building
    modernization" (c82cc354 REV 2, Step 4): every required-point hardware gap
@@ -7715,7 +7662,11 @@ function _pricingDiversifyTiedUnits(sortedUnits, scoreFn) {
    backward compatibility with the stored budget.fitToBudget/fitExcludedIds/
    fitPrevToggleValues fields a past Apply may have written.
    ─────────────────────────────────────────────────────────────────────────── */
-function _pricingComputeBudgetFitPlan(projId) {
+// The most owner builds (_pricingBuildTierTotals) one Fit to Budget plan makes (2026-12-17): the before total, the greedy pick, the pick with no unit kept and a short binary search.
+var PRICING_FIT_OWNER_CALLS = 8;
+// The cheap first half of the Fit plan: the budget ceiling, the estimate and the greedy pick (no owner call, no _pricingBuildTierTotals).
+// Shared by _pricingComputeBudgetFitPlan (the owner-checked plan) and _pricingFitButtonNeeded (the popover test).
+function _pricingFitGreedyStage(projId) {
   var budget = _pricingGetBudget(projId);
   var comp = _pricingComputeBudgetTotal(budget);
   if (!comp || budget.mode !== 'recurring') return null;
@@ -7741,44 +7692,101 @@ function _pricingComputeBudgetFitPlan(projId) {
   });
 
   var units = _pricingBuildRoiUnits(poolRows);
-  var plan = _pricingGreedyPrefix(units, comp.total);
+  return { comp: comp, estimate: estimate, plan: _pricingGreedyPrefix(units, comp.total) };
+}
 
-  // Hourly mode: _pricingGreedyPrefix above sums hourly line totals, so the before/after pair
-  // uses the same method. Workbook mode: the workbook total is not a sum of row prices, so after
-  // the greedy pick the real workbook total of the kept rows is checked and the lowest-ranked kept
-  // units are dropped until it is <= the ceiling; before/after are workbook totals (as the footer).
-  var totals = _pricingComputeTotals(rows, estimate, projId);
+// Does the Fit to Budget button show (2026-12-18)? The owner-checked plan always excludes every key the greedy pick excludes (it only adds
+// exclusions), so a greedy pick that excludes something proves the full plan excludes something: no owner call. Only when the greedy pick
+// excludes nothing can the owner total (workbook mode) still be above the ceiling, so then the full plan decides (never hides a valid Fit).
+function _pricingFitButtonNeeded(projId) {
+  var stage = _pricingFitGreedyStage(projId);
+  if (!stage) return false;
+  if (stage.plan.excludeKeys.length > 0) return true;
+  var full = _pricingComputeBudgetFitPlan(projId);
+  return !!(full && full.excludedCount > 0);
+}
+
+function _pricingComputeBudgetFitPlan(projId) {
+  var stage = _pricingFitGreedyStage(projId);
+  if (!stage) return null;
+  var comp = stage.comp;
+  var estimate = stage.estimate;
+  var plan = stage.plan;
+
+  // The totals are the owner totals of the Recommended option (_pricingBuildTierTotals, the one price per item: the number the footer, the
+  // Service Proposal and the Excel export print), never the raw _pricingComputeTotals of the rows alone (2026-12-17, 0fc1dcd8, Q5).
+  // One owner build costs seconds on a large project, so the owner is called at most PRICING_FIT_OWNER_CALLS times (2026-12-17). Hourly mode:
+  // _pricingGreedyPrefix above sums hourly line totals, so the after total of the greedy pick is that sum (one owner call, the before total).
+  // Workbook mode: the workbook total is not a sum of row prices, so the greedy pick (by the row line totals) is confirmed with the owner:
+  //   1. before total; 2. the greedy pick: when it is <= the ceiling it is the plan; 3. otherwise the pick with no unit kept: when that is still above
+  //   the ceiling the ceiling cannot be met (proven); 4. otherwise a binary search over how many of the ranked units stay kept, in the calls that remain.
+  // The plan is always an owner total that was checked: the largest checked pick that fits (it can keep a few units less than the best fit when the
+  // calls run out).
+  var ownerCalls = 0;
+  var ownerGrand = function (toggles) {
+    ownerCalls++;
+    var build = function () {
+      return _pricingBuildTierTotals(projId, Object.assign({}, estimate, { rowToggles: toggles })).tierTotals.recommended;
+    };
+    return typeof emWithComplianceMemo === 'function' ? emWithComplianceMemo(projId, build) : build();
+  };
+  var totals = ownerGrand(estimate.rowToggles || {});
   var afterTotal = plan.total;
   if (totals.method === 'workbook') {
-    var excl = plan.excludeKeys.slice();
     var kept = plan.keptUnits.slice();
-    var wbAfter = function () {
+    var excludedWith = function (keptCount) {
+      return kept.slice(keptCount).reduce(function (acc, u) {
+        return acc.concat(u.toggleKeys);
+      }, plan.excludeKeys);
+    };
+    var checkedTotal = function (keptCount) {
       var tg = {};
       Object.keys(estimate.rowToggles || {}).forEach(function (k) {
         tg[k] = estimate.rowToggles[k];
       });
-      excl.forEach(function (k) {
+      excludedWith(keptCount).forEach(function (k) {
         tg[k] = false;
       });
-      var t = _pricingComputeTotals(rows, Object.assign({}, estimate, { rowToggles: tg }), projId);
+      var t = ownerGrand(tg);
       return t.grand === null ? 0 : t.grand;
     };
-    afterTotal = wbAfter();
-    while (afterTotal > comp.total && kept.length) {
-      var dropped = kept.pop();
-      excl = excl.concat(dropped.toggleKeys);
-      afterTotal = wbAfter();
+    var keptCount = kept.length;
+    afterTotal = checkedTotal(keptCount);
+    if (afterTotal > comp.total && keptCount > 0) {
+      var noneKept = checkedTotal(0);
+      if (noneKept > comp.total) {
+        keptCount = 0; // the ceiling cannot be met: every unit that can be unchecked is unchecked
+        afterTotal = noneKept;
+      } else {
+        var fitCount = 0; // checked: fits
+        var fitTotal = noneKept;
+        var overCount = keptCount; // checked: above the ceiling
+        while (overCount - fitCount > 1 && ownerCalls < PRICING_FIT_OWNER_CALLS) {
+          var mid = Math.floor((fitCount + overCount) / 2);
+          var midTotal = checkedTotal(mid);
+          if (midTotal > comp.total) overCount = mid;
+          else {
+            fitCount = mid;
+            fitTotal = midTotal;
+          }
+        }
+        keptCount = fitCount;
+        afterTotal = fitTotal;
+      }
     }
-    plan.excludeKeys = excl;
-    plan.keepKeys = kept.reduce(function (acc, u) {
+    plan.excludeKeys = excludedWith(keptCount);
+    plan.keepKeys = kept.slice(0, keptCount).reduce(function (acc, u) {
       return acc.concat(u.toggleKeys);
     }, []);
   }
+  // The ceiling cannot be met when the total is still above it after every unit is unchecked (the fixed-price rows, such as the building power
+  // meters and the program rows, are never unchecked): the plan says so and is never shown as a fit (2026-12-17, 0fc1dcd8, Q5).
   return {
     ceiling: comp.total,
     ceilingLabel: comp.basisLabel,
     beforeTotal: totals.grand,
     afterTotal: afterTotal,
+    fits: afterTotal <= comp.total,
     keepKeys: plan.keepKeys,
     excludeKeys: plan.excludeKeys,
     excludedCount: plan.excludeKeys.length,
@@ -7820,24 +7828,35 @@ function _pricingOpenBudgetFitPreview(projId, btn) {
     'Current Recommended total: <strong style="color:var(--text)">' +
     _pricingFmt(plan.beforeTotal) +
     '</strong><br>' +
-    'After fitting: <strong style="color:var(--text)">' +
+    (plan.fits ? 'After fitting: ' : 'After unchecking every item that can be unchecked: ') +
+    '<strong style="color:var(--text)">' +
     _pricingFmt(plan.afterTotal) +
     '</strong><br>' +
-    '<strong style="color:var(--warn)">' +
-    plan.excludedCount +
-    ' of ' +
-    plan.totalCount +
-    ' item(s)</strong> would be unchecked (kept items are ranked best ROI-per-dollar first) — ' +
-    'excluded items are NOT deleted, just unchecked; re-check any of them individually afterward, ' +
-    'or use Clear to restore all of them at once.' +
+    (plan.fits
+      ? '<strong style="color:var(--warn)">' +
+        plan.excludedCount +
+        ' of ' +
+        plan.totalCount +
+        ' item(s)</strong> would be unchecked (kept items are ranked best ROI-per-dollar first) — ' +
+        'excluded items are NOT deleted, just unchecked; re-check any of them individually afterward, ' +
+        'or use Clear to restore all of them at once.'
+      : '<strong style="color:var(--warn)">The ceiling cannot be met.</strong> The total stays ' +
+        _pricingFmt(plan.afterTotal - plan.ceiling) +
+        ' above the ceiling after all ' +
+        plan.excludedCount +
+        ' item(s) that can be unchecked are unchecked. The fixed-price items (for example the building power meters) are never unchecked. Nothing is changed.') +
     '</div>' +
     '<div style="display:flex;gap:6px;justify-content:flex-end">' +
     '<button class="btn btn-ghost btn-sm" onclick="_pricingCloseBudgetFitPopover(\'' +
     projId +
-    '\')" style="cursor:pointer">Cancel</button>' +
-    '<button class="btn btn-sm" onclick="_pricingApplyBudgetFit(\'' +
-    projId +
-    '\')" style="cursor:pointer;background:var(--accent);color:#fff;border:none;border-radius:4px;padding:4px 10px">Apply</button>' +
+    '\')" style="cursor:pointer">' +
+    (plan.fits ? 'Cancel' : 'Close') +
+    '</button>' +
+    (plan.fits
+      ? '<button class="btn btn-sm" onclick="_pricingApplyBudgetFit(\'' +
+        projId +
+        '\')" style="cursor:pointer;background:var(--accent);color:#fff;border:none;border-radius:4px;padding:4px 10px">Apply</button>'
+      : '') +
     '</div>';
   var rect = btn.getBoundingClientRect();
   var container = document.getElementById('ptab-cost-estimate-body-' + projId);
@@ -7856,7 +7875,7 @@ function _pricingCloseBudgetFitPopover(projId) {
 }
 function _pricingApplyBudgetFit(projId) {
   var plan = _pricingComputeBudgetFitPlan(projId);
-  if (!plan) return;
+  if (!plan || !plan.fits) return; // a plan that does not reach the ceiling is never applied
   var estimate = _pricingGetEstimate(projId);
   estimate.rowToggles = estimate.rowToggles || {};
   var prevValues = {};
@@ -8381,8 +8400,7 @@ function _pricingBuildBudgetSectionHTML(projId, tier) {
       // action button below; it stays available as a separate, explicit, user-invoked way to see
       // "what fits in a single budget window right now," distinct from the phased schedule, which
       // always shows the complete indefinite scope.
-      var _recFitPlan = _pricingComputeBudgetFitPlan(projId);
-      if (_recFitPlan && _recFitPlan.excludedCount > 0) {
+      if (_pricingFitButtonNeeded(projId)) {
         html +=
           '<button class="btn btn-ghost btn-sm" onclick="_pricingOpenBudgetFitPreview(\'' +
           projId +
@@ -9256,6 +9274,7 @@ function _pricingRenderCondensedTab(projId, el, estimate, tier) {
         : '',
     section('Programming', agg.lb),
     _pricingOptionalZoneCo2HTML(projId, _tierSplit.optional, _tierSplit.remainder, tier === 'full-scope' ? 'full-scope' : 'compliance'),
+    _pricingOptionalSensorReplacementHTML(projId),
     emptyState,
     '</div>',
     '<div class="ch-panel-footer" style="display:flex;flex-wrap:wrap;gap:10px 20px;align-items:center;padding:10px 14px;background:var(--s1);border-top:2px solid var(--border2);flex-shrink:0">',
@@ -12234,7 +12253,7 @@ initCostEstimateTab = function initCostEstimateTab(projId) {
   // that wins first) — means this combined "extra info" region absorbs whatever slack is left and
   // scrolls internally if it doesn't fit, instead of anything above it being invisibly cut off.
   // Each table's own bounded max-height/scroll (240px / 220px) is unchanged.
-  var optionalZoneCo2HTML = _pricingOptionalZoneCo2HTML(projId, optionalZoneCo2Rows, _tierSplit.remainder, _pricingTierKeyOf(tier));
+  var optionalZoneCo2HTML = _pricingOptionalZoneCo2HTML(projId, optionalZoneCo2Rows, _tierSplit.remainder, _pricingTierKeyOf(tier)) + _pricingOptionalSensorReplacementHTML(projId);
   var extraInfoHTML =
     optionalZoneCo2HTML || laborBreakdownHTML || timelineHTML
       ? '<div style="flex:1;min-height:0;overflow:auto;display:flex;flex-direction:column">' +
@@ -12482,6 +12501,18 @@ function _pricingExportSets(projId) {
     if (optFixed.length) optSet.fixed = optFixed;
     sets.push(optSet);
   });
+  // Optional sensor replacement (Matt 2026-12-18): priced alone through the same workbook, like the optional room CO2 sensors; in no option set above.
+  var rt = data.optionalSensorReplacement && data.optionalSensorReplacement.totals;
+  if (rt && rt.method === 'workbook' && rt.grand != null) {
+    var rInput = JSON.parse(JSON.stringify(rt.workbook.input));
+    (rInput.parts || []).forEach(function (p) { // skip-ok: an input with no part lines has nothing to describe; the set still exports its labor and total
+      p.desc = 'Sensor replacement, only if the check finds a sensor failed (optional)';
+    });
+    var rSet = { name: 'Opt Sensor Replace', input: rInput, grand: rt.grand, meta: { title: data.optionalSensorReplacement.label } };
+    var rFixed = _pricingExportFixed(rt);
+    if (rFixed.length) rSet.fixed = rFixed;
+    sets.push(rSet);
+  }
   return sets;
 }
 async function pricingExportExcel(projId) {
@@ -12565,8 +12596,63 @@ async function pricingExportExcel(projId) {
         '</div>';
     }
     el.style.overflowY = 'auto';
+    _pricingWarmKeep(projId);
   }
 })();
+
+/* ── The ONE keep of results derived from the store (Matt 2026-12-17, backlog c617b430) ────────────────────────────────────────────────
+   _pricingKeep(slot, projId, args, compute): returns compute() for the same slot, project and args, kept until a stored value changes.
+   Key = DB.dataVersion() (app/db.js: +1 on every change of the in-memory data cache) + window._emActivePid (app/equipment-matrix.js emGetNormalizedPoints reads the custom point names of
+   the active project) + today's date (the owners read "today": collectASHRAE36Data, normalizePropaneDeliveries) + slot + project + the JSON of args. No time limit.
+   The kept value is a structuredClone and every read returns its own clone (callers add fields, for example app/report-engine.js _rptA36ProposalSummaryData). A compute that writes data
+   (the version changes while it runs) is not kept. Uncached when DB.dataVersion or structuredClone is missing, or window._pricingKeepOff = true (tests compare both).
+   A remote change (chDropStoreCaches) empties it. Used by: _pricingComputeSummaryData, _pricingBuildTierTotals, _pricingOptionSavingsEstimate (without a ctx). */
+var _pricingKept = { sig: '', map: {}, count: 0 };
+function _pricingKeep(slot, projId, args, compute) {
+  var dataVer = window.DB && typeof window.DB.dataVersion === 'function' ? window.DB.dataVersion() : null;
+  if (dataVer === null || window._pricingKeepOff || typeof structuredClone !== 'function') return compute();
+  var sig = dataVer + '|' + String(window._emActivePid || '') + '|' + new Date().toDateString();
+  if (_pricingKept.sig !== sig || _pricingKept.count > 80) _pricingKept = { sig: sig, map: {}, count: 0 };
+  var key;
+  try {
+    key = slot + '|' + projId + '|' + JSON.stringify(args);
+  } catch (e) {
+    return compute(); // an argument that has no JSON form (a loop): no key, no keep
+  }
+  var hit = _pricingKept.map[key];
+  if (hit) return structuredClone(hit.v);
+  var result = compute();
+  if (window.DB.dataVersion() === dataVer && _pricingKept.sig === sig) {
+    _pricingKept.map[key] = { v: structuredClone(result) };
+    _pricingKept.count++;
+  }
+  return result;
+}
+/* Warm-up (backlog 9ecb0fc8): after the Cost Estimate tab of a project is drawn, the summary is computed right after the draw (setTimeout 0 chained to the end of the draw) so the Service Proposal options dialog
+   (app/report-engine.js a36RuleOfThumbFill -> _a36RuleOfThumbData) reads the kept value. Same owner function, no second compute path. Not while a write is pending; not with no DB. */
+var _pricingWarmTimer = {};
+function _pricingWarmKeep(projId, tries) {
+  if (typeof window === 'undefined' || !window.DB || typeof window.DB.dataVersion !== 'function' || window._pricingKeepOff) return;
+  if (_pricingWarmTimer[projId]) return;
+  var run = function () {
+    _pricingWarmTimer[projId] = null;
+    try {
+      if (!window.DB.isReady()) return;
+      if (typeof window.DB.hasPendingWrites === 'function' && window.DB.hasPendingWrites()) {
+        if ((tries || 0) < 5) {
+          _pricingWarmKeep(projId, (tries || 0) + 1);
+        }
+        return;
+      }
+      _pricingComputeSummaryData(projId, _pricingGetEstimate(projId));
+    } catch (e) {
+      console.warn('Cost Estimate warm-up failed (the options dialog computes it when opened):', e); // only a speed-up
+    }
+  };
+  _pricingWarmTimer[projId] = true;
+  // Right after the draw that called it (the page is busy at that moment anyway); never later in an idle callback, where a long compute would freeze typing at a random time.
+  setTimeout(run, tries ? 2000 : 0);
+}
 
 /* ══════════════════════════════════════════════════════════════════════════════
    _pricingComputeSummaryData — per-building / per-tier aggregate data
@@ -12588,6 +12674,17 @@ async function pricingExportExcel(projId) {
 //     perTier: { <tier>: base rows (no optional zone CO2 rows) },
 //     optional: { <tier>: _pricingOptionalZoneCo2Summary(...) } }
 function _pricingComputeSummaryData(projId, estimate) {
+  return _pricingKeep('summary', projId, [estimate], function () {
+    return _pricingWithCollectMemo(projId, function () {
+      return _pricingComputeSummaryDataUncached(projId, estimate);
+    });
+  });
+}
+// One pass of the summary or of the owner totals reads the audit data (collectASHRAE36Data) once per distinct input, not once per option and per section (app/report-engine.js a36WithCollectMemo).
+function _pricingWithCollectMemo(projId, fn) {
+  return typeof a36WithCollectMemo === 'function' ? a36WithCollectMemo(projId, fn) : fn();
+}
+function _pricingComputeSummaryDataUncached(projId, estimate) {
   // Every option reads the ASHRAE 36 compliance of the same rows: one memo for the whole summary (equipment-matrix.js emWithComplianceMemo).
   return typeof emWithComplianceMemo === 'function'
     ? emWithComplianceMemo(projId, function () {
@@ -12599,6 +12696,13 @@ function _pricingComputeSummaryData(projId, estimate) {
    totals: the Service Proposal, the Excel export, the Summary and the Cost Estimate footer all read what this returns (the footer through _pricingOwnerTotals).
    Returns { perTier, optionalByTier, tierTotals, bldgOrder }. */
 function _pricingBuildTierTotals(projId, estimate) {
+  return _pricingKeep('tierTotals', projId, [estimate], function () {
+    return _pricingWithCollectMemo(projId, function () {
+      return _pricingBuildTierTotalsUncached(projId, estimate);
+    });
+  });
+}
+function _pricingBuildTierTotalsUncached(projId, estimate) {
   var tierDefs = [
     { key: 'compliance' },
     { key: 'recommended' },
@@ -12637,7 +12741,8 @@ function _pricingBuildTierTotals(projId, estimate) {
   });
   _pricingOnePricePerRow(tierTotals, perTier);
   _pricingOnePricePerItem(projId, estimate, optionalByTier, tierTotals, perTier);
-  return { perTier: perTier, optionalByTier: optionalByTier, tierTotals: tierTotals, bldgOrder: bldgOrder };
+  // The optional sensor replacement (Matt 2026-12-18) is in no option: its rows are not in perTier and its totals are not in tierTotals.
+  return { perTier: perTier, optionalByTier: optionalByTier, tierTotals: tierTotals, bldgOrder: bldgOrder, optionalSensorReplacement: _pricingOptionalSensorReplacement(projId, estimate) };
 }
 function _pricingComputeSummaryDataBody(projId, estimate) {
   var tierDefs = [
@@ -12701,6 +12806,7 @@ function _pricingComputeSummaryDataBody(projId, estimate) {
     tierTotals: tierTotals,
     perTier: perTier,
     optional: optionalByTier,
+    optionalSensorReplacement: built.optionalSensorReplacement,
     option: optionEstimate,
     baseline: _pricingProposalBaseline(projId, optionCtx),
     notNow: _pricingNotRecommendedCache[projId] || [],
@@ -12917,4 +13023,5 @@ function _pricingDerivedMeasures(projId) {
 if (typeof window.addEventListener === 'function') window.addEventListener('chDropStoreCaches', function () {
   _pricingRowCache = {};
   _pricingOptimizerStats = {};
+  _pricingKept = { sig: '', map: {}, count: 0 };
 });

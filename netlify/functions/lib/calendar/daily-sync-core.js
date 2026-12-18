@@ -23,10 +23,10 @@ const CalendarSync = require('../../../../computations/calendar-sync.js');
 const { canonicalJSON, sha256Hex } = require('../../../lib/kv-hash.js');
 
 const WRITER = 'daily-calendar-sync';
-// Keys read for one project (the feed address, the saved copy, and what the actions check reads).
-const READ_KINDS = ['cfg', 'snap', 'hist', 'check'].map((k) => 'en_cal_' + k + '_').concat(
-  ['en_sched_actions_', 'en_bas_acthist_', 'en_space_map_', 'en_bas_snap_', 'en_bas_groups_', 'en_bas_auditevents_', 'en_eqmatrix_'],
-);
+// Keys read for one project. Always: the feed address, the saved copy, the last-check row.
+const READ_KINDS = ['en_cal_cfg_', 'en_cal_snap_', 'en_cal_check_'];
+// Read only when the feed changed (what the plan and the actions check read). On a no-change day they are not fetched (egress).
+const CHANGE_KINDS = ['en_cal_hist_', 'en_sched_actions_', 'en_bas_acthist_', 'en_space_map_', 'en_bas_snap_', 'en_bas_groups_', 'en_bas_auditevents_', 'en_eqmatrix_'];
 
 class ConflictError extends Error {}
 
@@ -61,15 +61,16 @@ function remoteStore(url, secret, fetchImpl) {
       return rows.map((r) => r.key).filter((k) => /^en_cal_cfg_.+/.test(k));
     },
     // keys -> { key: row } for the rows that exist
-    async read(keys) {
-      const rows = await getRows('kv?key=in.(' + keys.map(encodeURIComponent).join(',') + ')&select=key,value,version,hash,deleted,updated_by');
+    // `columns` (optional) narrows the columns; the version check before a write asks for key,version only (no value).
+    async read(keys, columns) {
+      const rows = await getRows('kv?key=in.(' + keys.map(encodeURIComponent).join(',') + ')&select=' + (columns || 'key,value,version,hash,deleted,updated_by'));
       return Object.fromEntries(rows.map((r) => [r.key, r]));
     },
     // Writes every key of `writes` ({key: value}) against the rows read (`rows`). Each key: history row, then a version-checked write.
     // Throws ConflictError when a version moved. Never overwrites a newer row.
     async apply(writes, rows) {
       const keys = Object.keys(writes);
-      const now = await this.read(keys);
+      const now = await this.read(keys, 'key,version');
       for (const k of keys) {
         const have = rows[k] ? rows[k].version : null;
         const cur = now[k] ? now[k].version : null;
@@ -95,9 +96,9 @@ function remoteStore(url, secret, fetchImpl) {
         }
         const res = await call(
           'PATCH',
-          'kv?key=eq.' + encodeURIComponent(k) + '&version=eq.' + row.version,
+          'kv?key=eq.' + encodeURIComponent(k) + '&version=eq.' + row.version + '&select=key,version',
           { value, hash: sha(value), deleted: false, version: row.version + 1, updated_by: WRITER, updated_at: at },
-          { Prefer: 'return=representation' },
+          { Prefer: 'return=representation' }, // the row count decides the conflict; select=key,version keeps the value out of the response
         );
         if (!res.ok) throw new Error('database update failed (' + res.status + ')');
         const patched = await res.json();
@@ -110,7 +111,7 @@ function remoteStore(url, secret, fetchImpl) {
 }
 
 // --- one project ---------------------------------------------------------------------------------
-function makeIo(rows, projects, pid, nowIso) {
+function makeIo(rows, getProjects, pid, nowIso) {
   const get = (key, fb) => (rows[key] && !rows[key].deleted && rows[key].value !== undefined ? rows[key].value : fb);
   const cfg = get('en_cal_cfg_' + pid, null);
   const tz = (cfg && cfg.timezone) || 'America/Chicago';
@@ -118,7 +119,7 @@ function makeIo(rows, projects, pid, nowIso) {
     get,
     matrixRows: (p) => (get('en_eqmatrix_' + p, null) || {}).rows || [],
     manualRows: (p) => {
-      const proj = projects.find((x) => String(x && x.id) === String(p));
+      const proj = getProjects().find((x) => String(x && x.id) === String(p));
       return CalendarDiff.manualRows((proj && proj.districtCalendar) || [], tz);
     },
     auditList: (store) => BasAuditLog.changeList(store, {}),
@@ -129,9 +130,17 @@ function makeIo(rows, projects, pid, nowIso) {
 const newId = (prefix) => prefix + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
 
 async function loadProject(store, pid) {
-  const rows = await store.read(READ_KINDS.map((k) => k + pid).concat(['en_projects']));
+  return { rows: await store.read(READ_KINDS.map((k) => k + pid)) };
+}
+
+// The rest of the keys, merged into `rows` (same object, so the io built on it sees them).
+async function loadChangeKeys(store, pid, rows) {
+  Object.assign(rows, await store.read(CHANGE_KINDS.map((k) => k + pid).concat(['en_projects'])));
+}
+
+function projectsOf(rows) {
   const proj = rows.en_projects && !rows.en_projects.deleted ? rows.en_projects.value : [];
-  return { rows, projects: Array.isArray(proj) ? proj : [] };
+  return Array.isArray(proj) ? proj : [];
 }
 
 async function syncProject(store, pid, ctx) {
@@ -154,14 +163,15 @@ async function syncProject(store, pid, ctx) {
     return { pid, status: 'feed-error' };
   }
   for (let attempt = 1; attempt <= 2; attempt++) {
-    const { rows, projects } = attempt === 1 ? first : await loadProject(store, pid);
-    const io = makeIo(rows, projects, pid, now.toISOString());
+    const { rows } = attempt === 1 ? first : await loadProject(store, pid);
+    const io = makeIo(rows, () => projectsOf(rows), pid, now.toISOString());
     const old = io.get('en_cal_snap_' + pid, null);
     // en_cal_check_<pid>: when this update last read the feed. Small, written every run, so the page's stale warning
     // (CalendarDiff.isStale) stays quiet on days with no change in the feed.
     const checkKey = 'en_cal_check_' + pid;
     const checkVal = { at: snap.fetchedAt, by: WRITER, count: snap.count };
     const change = CalendarSync.hasChange(old, snap);
+    if (change) await loadChangeKeys(store, pid, rows);
     const plan = change ? CalendarSync.plan({ pid, snap, io, ids: { hist: newId('calh_'), act: newId('bash_') } }) : { writes: {}, counts: { added: 0, removed: 0, changed: 0 }, first: false };
     plan.writes = Object.assign({}, plan.writes, { [checkKey]: checkVal });
     const keys = Object.keys(plan.writes);

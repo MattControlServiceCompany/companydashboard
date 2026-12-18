@@ -371,6 +371,8 @@ function auditBox(store, srcs) {
     JSON.parse(JSON.stringify(t, (k, v) => {
       if (k === 'phase1' || k === 'phase2' || k === 'rowShares' || k === 'optional' || k === 'option' || k === 'baseline' || k === 'notNow' || k === 'recommendedNone' || (shares && (k === 'hw' || k === 'lb' || k === 'total'))) return undefined;
       if (k === 'grand' || k === 'onePriceBase' || k === 'onePriceAdded') return undefined;
+      // v478 (X1 price check, Matt 2026-12-18): pendingRows lists every included row with no resolved price; live v.63 has no such list.
+      if (k === 'pendingRows' || k === 'optionalSensorReplacement') return undefined; // optionalSensorReplacement: new in v478 (unproven fault = check + optional replacement, Matt 2026-12-18)
       if (k === 'chain' && Array.isArray(v)) return v.filter((c) => c.key !== 'onePrice').map((c) => (c.key === 'total' ? Object.assign({}, c, { amount: undefined }) : c));
       if (k === 'fixed' && Array.isArray(v)) return v.filter((f) => !isOnePriceLine(f)).length ? v.filter((f) => !isOnePriceLine(f)) : undefined;
       return v;

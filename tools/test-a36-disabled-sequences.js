@@ -78,7 +78,7 @@ check(/o\.foldedKeys/.test(PE), '6. a priced row of a folded sequence maps to th
   vm.createContext(sb);
   sb._a36DetGroupFindings = () => ({ covered: { by: { co2: { names: ['U3', 'U4'] } } } });
   sb._pricingIsMonitoringOnlyZoneUnit = (u) => u.name === 'U6';
-  vm.runInContext(fnSrc('_a36DetJoin') + '\n' + fnSrc('_a36DetCountWord') + '\n' + fnSrc('_a36DetUnitCo2Exempt') + '\n' + fnSrc('_a36DetDcvNote'), sb);
+  vm.runInContext(fnSrc('_a36DetJoin') + '\n' + fnSrc('_a36DetCountWord') + '\n' + fnSrc('_a36DetUnitCo2Exempt') + '\n' + fnSrc('_a36DetIsMonitoringOnly') + '\n' + fnSrc('_a36DetDcvNote'), sb);
   const names = ['U1', 'U2', 'U3', 'U4', 'U5', 'U6'];
   const note = sb._a36DetDcvNote({ units: names.map((n) => ({ name: n })) }, 2, ['U1', 'U2']);
   // Matt 2026-12-09: no "checked" in client text; counts one to nine as words.
