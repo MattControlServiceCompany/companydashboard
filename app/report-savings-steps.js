@@ -547,14 +547,15 @@ function _rptSavLibraryToken(options, baseline, d) {
   });
   rows.push(_rptA36Row(total, { right: rightCols, bold: true }));
   var costHead = 'Utility cost' + _rptSavYearWord(baseline) + ' ($)';
-  var heads = ['Library', costHead];
-  var groups = [{ text: 'Library', alone: true }, { text: costHead, alone: true }];
+  var buildingNoun = _a36BuildingNounsCap(d).one; // Library only when every building is a library (_a36BuildingNouns)
+  var heads = [buildingNoun, costHead];
+  var groups = [{ text: buildingNoun, alone: true }, { text: costHead, alone: true }];
   var widths = withT.length === 1 ? [40, 20, 22, 18] : [25, 11].concat(withT.map(function () { return [12.7, 8.7]; }).reduce(function (x, y) { return x.concat(y); }, []));
   withT.forEach(function (o) {
     heads.push(_RPT_A36_HEAD_SAVINGS, 'Savings (%)');
     groups.push({ text: o.name, span: 2 });
   });
-  var token = _rptA36WorkTableToken(_rptSavHead('Savings by Library'), widths, heads, rows, groups);
+  var token = _rptA36WorkTableToken(_rptSavHead('Savings by ' + buildingNoun), widths, heads, rows, groups);
   token.keep = true;
   token.compact = true;
   return token;
