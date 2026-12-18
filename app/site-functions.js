@@ -2539,6 +2539,8 @@ async function siteResetAllMeterTableSettings() {
    site-ui.js delegates to this array and should NOT maintain its own copy.
 */
 var RELEASE_NOTES = [
+  { v: 'v2026.12.18.483', date: '2026-12-18', title: 'Trend zip loader progress',
+    items: [ { type: 'added', text: 'Trend Graphs, Load trend zips from this PC: a line shows how many zips the folder has, how many are loaded, how many are not loaded yet, and how many units were not stored.' } ] },
   { v: 'v2026.12.18.482', date: '2026-12-18', title: 'Service Proposal checks and trend files together',
     items: [ { type: 'changed', text: 'This release joins the Service Proposal checks of v478 with the Trend Graphs changes of v479 to v481. Nothing else changed.' } ] },
   { v: 'v2026.12.18.481', date: '2026-12-18', title: 'Trend files find their project',
