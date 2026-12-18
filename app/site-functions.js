@@ -2539,6 +2539,8 @@ async function siteResetAllMeterTableSettings() {
    site-ui.js delegates to this array and should NOT maintain its own copy.
 */
 var RELEASE_NOTES = [
+  { v: 'v2026.12.18.485', date: '2026-12-18', title: 'Release checks',
+    items: [ { type: 'changed', text: 'Code checks for the v484 changes. Nothing you see changed.' } ] },
   { v: 'v2026.12.18.484', date: '2026-12-18', title: 'Trend units go to the right building; Service Proposal tables',
     items: [ { type: 'fixed', text: 'Trend Graphs: a trend unit loads only into the building that its path names. A unit with the same name in another building is no longer a match.' },
              { type: 'added', text: 'Trend Graphs: when a path names a building that has a different name in the site, choose the building once and click Save. The loader remembers it.' },
