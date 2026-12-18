@@ -597,7 +597,7 @@ const ok = (c, m) => {
         unevenUnit.seqReadiness[target.key] = saved[2];
       }
     }, seed);
-    ok(uneven && uneven.after === uneven.before && /zzMonitorOnlyPoint/.test(uneven.observed), 'n: a monitoring-only zone unit stays counted and its missing point is named in the sequence finding (Matt 2026-12-15: the Audit never skips a unit) (' + JSON.stringify(uneven && { before: uneven.before, after: uneven.after }) + ')');
+    ok(uneven && uneven.after === uneven.before - 1 && !/zzMonitorOnlyPoint/.test(uneven.observed), 'n: a monitoring-only zone unit is in no opportunity: it leaves the sequence finding and its extra point is not named there (Matt 2026-12-18; it stays in the unit inventory and the building page counts it) (' + JSON.stringify(uneven && { before: uneven.before, after: uneven.after }) + ')');
     ok(uneven && /zzUnevenPoint \(on 1 unit\)/.test(uneven.unevenObserved) && uneven.missing.indexOf('zzUnevenPoint') >= 0, 'n: a point only some affected units miss reads "(on 1 unit)"; the plain label stays in missing (' + (uneven && uneven.unevenObserved) + ')');
     const names = await page.evaluate(() => ({
       dash: ['Adult 04 - DDZD-10', 'Admin 128 - VBR-128*', 'Vestibule 1Q02 - CUH-2', 'AHU-1 - EAST', 'Hot Water System - Central', 'Meeting Room | VAV-1-1'].map(_a36DetEquipName),

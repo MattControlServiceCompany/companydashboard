@@ -90,6 +90,10 @@ function reconcileInPage(opts) {
     return unprovenList.filter(function (g) { return g.lib === lib && norm(g.unit) === norm(eq.name || 'Unknown') && g.key === key; })[0] || null;
   };
   result.stats.unprovenListed = unprovenList.length;
+  // Matt 2026-12-18: a monitoring-only zone unit (no cooling and no heating setpoint point: a local thermostat) is in the inventory of the Audit and in no opportunity. The one rule is
+  // _pricingIsMonitoringOnlyZoneUnit; the building page states the count (lib.monitoringOnly). A1 and A2 accept its gaps as accounted for, with the count in the stats.
+  var isMonitoringOnly = function (eq) { return typeof _pricingIsMonitoringOnlyZoneUnit === 'function' && _pricingIsMonitoringOnlyZoneUnit(eq); };
+  result.stats.monitoringOnlyUnits = unitsOfAudit.filter(function (u) { return isMonitoringOnly(u.eq); }).length;
   var namesUnit = function (f, eq) {
     return (f.affected || []).some(function (name) { return norm(name) === norm(eq.name || 'Unknown'); });
   };
@@ -97,6 +101,7 @@ function reconcileInPage(opts) {
   // ======================= A: the Audit reads the Matrix =======================
   check('A1', 'every missing point of an audited unit is named by a finding', function (add) {
     unitsOfAudit.forEach(function (u) {
+      if (isMonitoringOnly(u.eq)) return; // accounted for: inventory + monitoring-only fact, no opportunity (Matt 2026-12-18)
       ((u.eq.compliance && u.eq.compliance.missingPoints) || []).forEach(function (mp) {
         var named = findings.some(function (f) {
           if (f.lib !== u.lib) return false;
@@ -111,6 +116,7 @@ function reconcileInPage(opts) {
   });
   check('A2', 'every blocked or partial sequence of an audited unit is named by a finding', function (add) {
     unitsOfAudit.forEach(function (u) {
+      if (isMonitoringOnly(u.eq)) return; // accounted for: inventory + monitoring-only fact, no opportunity (Matt 2026-12-18)
       var sr = u.eq.seqReadiness || {};
       Object.keys(sr).forEach(function (seqKey) {
         if (sr[seqKey].status !== 'blocked' && sr[seqKey].status !== 'partial') return;

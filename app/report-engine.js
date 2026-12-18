@@ -22496,6 +22496,19 @@ function _rptA36ProposalSummaryData(d) {
       // savings of these rooms (_pricingZoneCo2SavingsEstimate, read through the section summary, never computed here).
       sd.optionalCo2[tier] = { qty: sensors, seqQty: seqs, price: foot.totalR, libs: libs, otherQty: o.otherSensorQty || 0, estimate: o.estimate || null, scope: o };
     });
+    // The optional sensor replacement (Matt 2026-12-18): the sensors the sensor check may find failed, in no option price. Read from the one owner (_pricingOptionalSensorReplacement ->
+    // sd.optionalSensorReplacement), priced with the same footing as the options (_rptA36FootOf). { qty, price, scope } or null with no included row or no price (the price check blocks an unpriced row first).
+    sd.optionalRepl = null;
+    var replScope = sd.optionalSensorReplacement;
+    var replFoot = replScope && replScope.totals ? _rptA36FootOf(replScope.totals) : null;
+    var replQtyOn = 0;
+    var replCtlOn = 0;
+    ((replScope && replScope.rows) || []).forEach(function (r) { // skip-ok: no optional replacement section: the list is empty and sd.optionalRepl stays null
+      if (toggles[r._baseId || r.id] === false) return; // skip-ok: the user turned this row off in the Cost Estimate; the site shows it as off there
+      replQtyOn += r.qty || 0;
+      if (r._pointKey === 'discFlow' || r._pointKey === 'primaryFlow') replCtlOn += r.qty || 0; // the airflow sensor is built into the zone controller: the part priced is the controller
+    });
+    if (replFoot && replQtyOn > 0) sd.optionalRepl = { qty: replQtyOn, controllerQty: replCtlOn, price: replFoot.totalR, scope: replScope };
     // The opportunities of the audit: every cost line of the proposal is one of them (_pricingOpportunityLines).
     sd.opps = typeof _a36OpportunityList === 'function' ? _a36OpportunityList(d) : [];
   }
@@ -22507,7 +22520,7 @@ function _rptA36ProposalSummaryData(d) {
  * _rptA36TierCostData - the one-time cost of each option, for the high-level cost table on page 1.
  * Reads the SAME shared chain as the Cost Estimate page (_rptA36ProposalSummaryData -> tier totals ->
  * _rptFootTier), so this table can never differ from that page. Returns { tiers: [{key,label,total}],
- * roomCo2: { qty, seqQty } | null, optionalCo2: { recommended, compliance } } (roomCo2 = the room carbon dioxide sensors and control sequences that Full Scope
+ * roomCo2: { qty, seqQty } | null, optionalCo2: { recommended, compliance }, optionalRepl: { qty, price } | null } (roomCo2 = the room carbon dioxide sensors and control sequences that Full Scope
  * includes); a tier with no total is left out (never a null price).
  */
 function _rptA36TierCostData(d) {
@@ -22529,6 +22542,7 @@ function _rptA36TierCostData(d) {
   });
   out.roomCo2 = sd.roomCo2;
   out.optionalCo2 = sd.optionalCo2 || {};
+  out.optionalRepl = sd.optionalRepl || null;
   return out;
 }
 
@@ -22619,6 +22633,16 @@ function _rptA36CostSummaryHTML(d, HEAD) {
     ];
     if (showSavings) co2Cells.push(co2 ? co2.usd : _RPT_A36_DASH, co2 ? co2.years : _RPT_A36_DASH);
     rows.push(_rptA36Row(co2Cells, { right: right, boldFirst: true }));
+  }
+  // The optional sensor replacement (Matt 2026-12-18): one row after the optional room CO2 sensors, its price in no option price; no estimated saving (the replacement saves nothing alone).
+  if (cost.optionalRepl) {
+    var replCostCells = [
+      'Optional sensor replacement', // at most 6 words in a cell
+      _rptA36ReplPartsText(cost.optionalRepl) + ', if a check finds one failed', // the label names the parts priced (Matt 2026-12-18): sensors, and zone controllers where the airflow sensor is built in
+      _fmtUSD(cost.optionalRepl.price),
+    ];
+    if (showSavings) replCostCells.push(_RPT_A36_DASH, _RPT_A36_DASH);
+    rows.push(_rptA36Row(replCostCells, { right: right, boldFirst: true }));
   }
   var heads = ['Option', 'Includes', _RPT_A36_HEAD_COST].concat(showSavings ? [_RPT_A36_HEAD_SAVINGS, _RPT_A36_HEAD_YEARS] : []);
   return (
@@ -23883,6 +23907,16 @@ function _rptA36WorkByTypeTokens(d) {
     optCells = optCells.concat(three.slice(0, colsOf[k]));
   });
   if (anyOpt && !_rptA36ScopeOnly(d)) typeRows.push(_rptA36Row(optCells, { right: typeRight, kind: 'apart' }));
+  // The optional sensor replacement (Matt 2026-12-18): the sensors the sensor check may find failed, in no option total. The one reader is sd.optionalRepl (_rptA36ProposalSummaryData; owner _pricingOptionalSensorReplacement).
+  var replSd = _rptA36ProposalSummaryData(d);
+  var replQty = replSd && replSd.optionalRepl ? replSd.optionalRepl.qty : 0;
+  if (replQty > 0 && !_rptA36ScopeOnly(d)) {
+    var replCells = ['Optional sensor replacement (only if the sensor check finds a sensor failed)'];
+    _rptA36TierKeys(d).forEach(function (k) {
+      replCells = replCells.concat([rptCount(replQty), _RPT_A36_DASH, _RPT_A36_DASH].slice(0, colsOf[k]));
+    });
+    typeRows.push(_rptA36Row(replCells, { right: typeRight, kind: 'apart' }));
+  }
   // Each count column has the width of its header word at the dense 9 pt text of the monthly tables (RPT_MULTIPAGE_TABLE_MIN_PX); the name columns take the rest.
   var headWidth = { Devices: 7.6, Sequences: 9.9, 'Program changes': 8.6 };
   var countWidths = countHeads.map(function (h) { return headWidth[h]; });
@@ -23896,23 +23930,27 @@ function _rptA36WorkByTypeTokens(d) {
   tokens.push(typeToken);
   // The line under the table: what a Program changes cell counts. The kinds are the ones of the rows _a36CountRows counts as updates (phase 2 rows with no sequence), only the kinds that occur.
   var changeKinds = [];
+  var hasChecks = false;
   var addKind = function (text) {
     if (changeKinds.indexOf(text) < 0) changeKinds.push(text);
   };
   _rptA36TierKeys(d).forEach(function (k) {
     _rptA36TierRowsOn(d, k).forEach(function (r) {
       if (r.phase !== 2 || r.seqKey || r.isFddAddon) return; // skip-ok: only phase-2 program rows are counted here; other rows count in their own kinds
-      if (A36_SCOPE_OVERRIDE_PLAIN[r.oppKey]) addKind('overrides released');
+      if (r.isSensorCheck) hasChecks = true; // a check is no change of programming: the note says it counts in the column (Matt 2026-12-18: name a line for what it prices)
+      else if (A36_SCOPE_OVERRIDE_PLAIN[r.oppKey]) addKind('overrides released');
       else if (r.oppKey === 'zoneSetpoints') addKind('zone setpoints');
       else if (r.oppKey === 'schedules') addKind('schedules');
+      else if (r.oppKey === 'lightingSchedule') addKind('lighting schedules');
       else if (r.oppKey === 'terminalStandard') addKind('terminal unit programs');
       else if (r.oppKey === 'disabledSequences') addKind('disabled sequences re-enabled');
     });
   });
-  var kindOrder = ['zone setpoints', 'schedules', 'terminal unit programs', 'overrides released', 'disabled sequences re-enabled', 'offline unit checks'];
+  var kindOrder = ['zone setpoints', 'schedules', 'lighting schedules', 'terminal unit programs', 'overrides released', 'disabled sequences re-enabled', 'offline unit checks'];
   changeKinds.sort(function (x, y) { return kindOrder.indexOf(x) - kindOrder.indexOf(y); });
-  if (changeKinds.length) {
-    var noteToken = _rptA36BlockToken('<div style="font-size:13px;color:var(--rpt-page-text);line-height:1.38">' + _escHtml('Program changes: changes to existing programming (' + changeKinds.join(', ') + ').') + '</div>', 'proposalScope');
+  if (changeKinds.length || hasChecks) {
+    var noteText = (changeKinds.length ? 'Program changes: changes to existing programming (' + changeKinds.join(', ') + ').' : 'Program changes:') + (hasChecks ? (changeKinds.length ? ' The column also counts the sensor checks (labor only).' : ' the sensor checks (labor only).') : '');
+    var noteToken = _rptA36BlockToken('<div style="font-size:13px;color:var(--rpt-page-text);line-height:1.38">' + _escHtml(noteText) + '</div>', 'proposalScope');
     noteToken.key = 'typeNote';
     tokens.push(noteToken);
   }
@@ -25171,6 +25209,39 @@ function _rptA36AppendixOptionalRows(d) {
   return out;
 }
 
+// The rows of the Itemized List of the optional sensor replacement (Matt 2026-12-18), built like the optional room CO2 rows above: the included rows of the owner section (sd.optionalSensorReplacement), the
+// section price (sd.optionalRepl.price) split over the rows by their workbook shares in whole dollars (_rptSavShares), grouped by library and item (_rptA36AppendixGroup). No saving. Returns { items, withSavings, price } or null. Cached on d.
+// The parts of the optional replacement in words: "10 sensors, 2 zone controllers" (a zone controller is priced where the airflow sensor is built into it).
+function _rptA36ReplPartsText(repl) {
+  var ctl = repl.controllerQty || 0;
+  var sen = repl.qty - ctl;
+  var parts = [];
+  if (sen > 0) parts.push(rptCount(sen) + (sen === 1 ? ' sensor' : ' sensors'));
+  if (ctl > 0) parts.push(rptCount(ctl) + (ctl === 1 ? ' zone controller' : ' zone controllers'));
+  return parts.join(', ');
+}
+function _rptA36AppendixReplacementRows(d) {
+  if (d._a36AppendixRepl !== undefined) return d._a36AppendixRepl;
+  var out = null;
+  var sd = _rptA36ProposalSummaryData(d);
+  var repl = sd ? sd.optionalRepl : null;
+  if (repl) {
+    var est = typeof _pricingGetEstimate === 'function' ? _pricingGetEstimate(d.project.id) : null;
+    var toggles = (est && est.rowToggles) || {}; // skip-ok: no stored toggles: every row counts as on
+    var rowShares = (repl.scope.totals && repl.scope.totals.rowShares) || {}; // skip-ok: no stored shares: the split falls back to each row's own line total
+    var rows = repl.scope.rows.filter(function (r) { return toggles[r._baseId || r.id] !== false; });
+    var weights = rows.map(function (r) { var s = rowShares[r._baseId || r.id]; return Math.max(s === undefined || s === null ? r.lineTotal || 0 : s, 0); });
+    var prices = _rptSavSum(weights) > 0 ? _rptSavShares(weights, Math.round(repl.price)) : _rptSavShares(rows.map(function () { return 1; }), Math.round(repl.price));
+    var entries = rows.map(function (r, i) {
+      return { building: r.building, library: rptBuildingDisplayName(r.building), item: _rptA36ItemName(r), qty: r.qty || 0, price: prices[i], savings: null };
+    });
+    var items = _rptA36AppendixGroup(entries);
+    out = items.length ? { items: items, withSavings: false, price: repl.price } : null;
+  }
+  d._a36AppendixRepl = out;
+  return out;
+}
+
 // The unit cost cell: dollars and cents (the line holds the whole-dollar rounding); no quantity: a dash. Zero is $0 like every cost of the proposal.
 function _rptA36UnitCostText(v) {
   if (v === null || v === undefined) return _RPT_A36_DASH;
@@ -25305,6 +25376,13 @@ function _rptA36AppendixPages(startN, d) {
     var optionalTitle = appendixTitle('Optional room CO2 sensors');
     _rptA36AppendixTableParts(optionalTitle, optional.items, optional.withSavings).forEach(function (html) {
       pages.push({ html: html, title: optionalTitle });
+    });
+  }
+  var replacement = scopeOnly ? null : _rptA36AppendixReplacementRows(d);
+  if (replacement) {
+    var replacementTitle = appendixTitle('Optional sensor replacement');
+    _rptA36AppendixTableParts(replacementTitle, replacement.items, false).forEach(function (html) {
+      pages.push({ html: html, title: replacementTitle });
     });
   }
   return pages.map(function (pg, idx) {
@@ -26276,7 +26354,7 @@ function _a36DetDcvNote(g, units, affected) {
   var exUnits = restUnits.filter(_a36DetUnitCo2Exempt);
   var ex = Math.min(exUnits.length, others);
   var mon = restUnits.filter(function (u) {
-    return !_a36DetUnitCo2Exempt(u) && typeof _pricingIsMonitoringOnlyZoneUnit === 'function' && _pricingIsMonitoringOnlyZoneUnit(u);
+    return !_a36DetUnitCo2Exempt(u) && _a36DetIsMonitoringOnly(u);
   }).length;
   mon = Math.min(mon, others - ex);
   var na = others - mon - ex;
@@ -27692,6 +27770,7 @@ function _a36DetUnpricedGaps(b, groups, pricedSensors, pricedSeqs) {
   var seqBy = {};
   groups.forEach(function (g) {
     g.units.forEach(function (eq) {
+      if (_a36DetIsMonitoringOnly(eq)) return; // skip-ok: a monitoring-only unit is no opportunity (Matt 2026-12-18); counted once as a fact on the building page (lib.monitoringOnly)
       var missing = {};
       var firstMp = {};
       ((eq.compliance && eq.compliance.missingPoints) || []).forEach(function (mp) { // skip-ok: no missing points: nothing to list
@@ -27842,7 +27921,7 @@ function _a36DetScopedWork(d, b, groups) {
       if (q > 0 && firstOf[cat] !== undefined) {
         var lacks = function (eq) {
           var sr = (eq.seqReadiness || {})[r.seqKey];
-          return !!sr && (sr.status === 'blocked' || sr.status === 'partial');
+          return !_a36DetIsMonitoringOnly(eq) && !!sr && (sr.status === 'blocked' || sr.status === 'partial');
         };
         var parts = split(cat, q, lacks, allocation(cat, 'seq', r.seqKey, r, lacks));
         Object.keys(parts).forEach(function (gi) {
@@ -28019,9 +28098,17 @@ function _a36DetMissingCats(key) {
   return [key];
 }
 
+// A monitoring-only zone unit: no cooling setpoint and no heating setpoint point in the building automation system (the system has nothing to set). Matt 2026-12-18:
+// "What is there to price??? What could we possibly do to improve them? They are literally monitoring only." It is no opportunity of any type. The building page states
+// the count once (lib.monitoringOnly). The ONE rule is _pricingIsMonitoringOnlyZoneUnit (pricing-estimator.js), the same function that leaves the unit out of the priced scope.
+function _a36DetIsMonitoringOnly(eq) {
+  return typeof _pricingIsMonitoringOnlyZoneUnit === 'function' && _pricingIsMonitoringOnlyZoneUnit(eq);
+}
+
 // The categories of a point finding that one unit lacks. A zone that lacks both CO2 and a zone temperature is one combined sensor
 // (co2_zone) in the catalog, so a standalone CO2 or zone temperature finding does not count it.
 function _a36DetUnitMissing(eq, key) {
+  if (_a36DetIsMonitoringOnly(eq)) return []; // a monitoring-only unit lacks nothing the Audit names (Matt 2026-12-18); the building page counts it once as a fact
   var have = {};
   ((eq.compliance && eq.compliance.missingPoints) || []).forEach(function (mp) { // skip-ok: no missing points: nothing to list
     have[mp.categoryKey] = true;
@@ -28249,7 +28336,14 @@ function _a36DetModel(d, rowsById, picMap, loaded) {
     var groups = _a36DetGroups(b, rowsById);
     var work = _a36DetScopedWork(d, b, groups);
     var bn = [b.name, _a36DisplayName(b)];
-    var lib = { b: b, groups: groups, work: work, descPics: [], rep: [], findings: [] };
+    // The monitoring-only zone units of the library (Matt 2026-12-18): no opportunity of any type; the building page states the count once as a fact.
+    var monitoringNames = [];
+    groups.forEach(function (g) {
+      g.units.forEach(function (eq) {
+        if (_a36DetIsMonitoringOnly(eq)) monitoringNames.push(eq.name || 'Unknown');
+      });
+    });
+    var lib = { b: b, groups: groups, work: work, descPics: [], rep: [], findings: [], monitoringOnly: monitoringNames };
     groups.forEach(function (g) {
       // One graphic per group: the first usable unit graphic (_a36DetPickPictures order; never a table or plan page). The unit it shows is the
       // representative unit of the group: its readings are the ones printed. A unit with the most common configuration of its group is
@@ -28284,6 +28378,7 @@ function _a36DetModel(d, rowsById, picMap, loaded) {
       lib.rep.push(loaded && picks.length ? g.names.map(_a36DetNorm).indexOf(_a36DetNorm(picks[0].equipName)) : -1);
     });
     function sequenceOf(eq, key) {
+      if (_a36DetIsMonitoringOnly(eq)) return null; // no opportunity for a monitoring-only unit (Matt 2026-12-18)
       var sr = (eq.seqReadiness || {})[key];
       return sr && (sr.status === 'blocked' || sr.status === 'partial') ? sr : null;
     }
@@ -31372,7 +31467,9 @@ function _a36DetLibraryTokens(d, b, ctx, sectionNo) {
 
   // N.1 System Overview: one paragraph (no table)
   tokens.push(_a36DetTok('<h2 style="margin:0 0 6px 0">' + sectionNo + '.1 System Overview</h2>', true));
-  tokens.push(_a36DetTok('<p style="' + A36_DET_P + '">' + _escHtml(_a36DetOverviewText(_a36DisplayName(b), groups, b.lighting, b.vrfInfo)) + '</p>'));
+  // The monitoring-only zone units are in the inventory and in no opportunity (Matt 2026-12-18): the overview states the count once.
+  var monitoringFact = _a36DetMonitoringFact(model.monitoringOnly ? model.monitoringOnly.length : 0);
+  tokens.push(_a36DetTok('<p style="' + A36_DET_P + '">' + _escHtml(_a36DetOverviewText(_a36DisplayName(b), groups, b.lighting, b.vrfInfo) + (monitoringFact ? ' ' + monitoringFact : '')) + '</p>'));
   var ctl = _a36DetController(b, ctx.rowsById);
   if (ctl) {
     tokens.push(_a36DetTok('<p style="' + A36_DET_P + '">Building automation controller: ' + _escHtml(ctl.type) + ' (' + _a36DetOf(ctl.n, ctl.total) + ').</p>'));
@@ -31872,6 +31969,13 @@ function _a36AuditFitHeadOrKeep(tokens, headAt, headLen, steps, budget) {
   return false;
 }
 
+// The one fact line of the monitoring-only zone units (Matt 2026-12-18): they are no opportunity of any type, so the Audit states them once, with the count.
+// '' when the library has none.
+function _a36DetMonitoringFact(n) {
+  if (!n) return '';
+  return rptCount(n) + ' zone ' + (n === 1 ? 'unit is' : 'units are') + ' monitoring only: the building automation system has no cooling or heating setpoint for ' + (n === 1 ? 'it.' : 'them.');
+}
+
 function _a36AuditBuildingTokens(d, b, ctx, showBuildingInfra) {
   var name = _a36DisplayName(b);
   var lib = ctx.model.libs.filter(function (l) {
@@ -31921,10 +32025,11 @@ function _a36AuditBuildingTokens(d, b, ctx, showBuildingInfra) {
     return on ? 'Installed' : 'Not installed';
   };
   var useCard = _a36UseCard(_a36BuildingUse(d, b));
+  var monitoringFact = _a36DetMonitoringFact(lib ? lib.monitoringOnly.length : 0);
   var cardsHtml = function (tight) {
     return (
     '<table style="width:100%;border-collapse:collapse;table-layout:fixed"><tr>' +
-    card(rptCount(_a36AuditUnitsOf(b)), 'Units audited', 'var(--rpt-blue)', b.lighting && b.lighting.count ? rptCount(b.unitCount || 0) + ' equipment and ' + rptCount(b.lighting.count) + ' lighting control' : '', tight) +
+    card(rptCount(_a36AuditUnitsOf(b)), 'Units audited', 'var(--rpt-blue)', (b.lighting && b.lighting.count ? rptCount(b.unitCount || 0) + ' equipment and ' + rptCount(b.lighting.count) + ' lighting control' : '') + (monitoringFact ? (b.lighting && b.lighting.count ? '<br>' : '') + monitoringFact : ''), tight) +
     card(rptCount(nF), nF === 1 ? 'Opportunity' : 'Opportunities', nF ? 'var(--rpt-orange)' : 'var(--rpt-green-dark)', '', tight) +
     '</tr>' +
     // The utility card prints with or without the building infrastructure cards (it is the building's own data, not an infrastructure check).
@@ -32526,6 +32631,8 @@ function openASHRAE36ReportModal(projId, type, skipRestore) {
   }
 
   var title = type === 'proposal' ? 'Generate Service Proposal' : 'Generate Audit Report';
+  var genBtn = document.getElementById('a36GenerateBtn');
+  if (genBtn) genBtn.disabled = false; // the Service Proposal price check (a36PriceCheckFill) turns it off when an item has no price
   var titleEl = modal.querySelector('.modal-title');
   if (titleEl) titleEl.textContent = title;
 
@@ -32536,6 +32643,8 @@ function openASHRAE36ReportModal(projId, type, skipRestore) {
     // The point check (Matt 2026-12-08): the first thing in the dialog, so it is seen before Generate; filled once the dialog is on screen (a36PointCheckFill).
     '<div id="a36PointCheckBox" style="margin-bottom:14px;padding:10px;border:1px solid var(--s3);border-radius:6px;background:var(--s1);font-size:12px;color:var(--text)"><b>Point check</b><div>Checking the points...</div></div>' +
     // The rule-of-thumb checks (Matt 2026-12-15, backlog 5c12806d): Service Proposal dialog only, never in the proposal itself; filled by a36RuleOfThumbFill.
+    // The price check (Matt 2026-12-18): a row with no price is never printed, so it is listed here, before Generate, and Generate stays off until each is priced or turned off (a36PriceCheckFill).
+    (type === 'proposal' ? '<div id="a36PriceCheckBox" style="margin-bottom:14px;padding:10px;border:1px solid var(--s3);border-radius:6px;background:var(--s1);font-size:12px;color:var(--text)"><b>Price check</b><div>Checking the prices...</div></div>' : '') +
     (type === 'proposal' ? '<div id="a36RuleOfThumbBox" style="margin-bottom:14px;padding:10px;border:1px solid var(--s3);border-radius:6px;background:var(--s1);font-size:12px;color:var(--text)"><b>Rule-of-thumb checks</b><div>Working...</div></div>' : '') +
     '<div style="margin-bottom:14px">' +
     '<div style="font-size:13px;font-weight:600;color:var(--text);margin-bottom:4px">Report Date</div>' +
@@ -32637,7 +32746,10 @@ function openASHRAE36ReportModal(projId, type, skipRestore) {
   modal.classList.add('open');
   setTimeout(function () {
     a36PointCheckFill(modal);
-    if (type === 'proposal') a36RuleOfThumbFill(projId);
+    if (type === 'proposal') {
+      a36PriceCheckFill(projId);
+      a36RuleOfThumbFill(projId);
+    }
   }, 30);
 }
 window.openASHRAE36ReportModal = openASHRAE36ReportModal;
@@ -33210,6 +33322,35 @@ function _a36RuleOfThumbHtml(data) {
     '<div style="font-size:11px;margin-top:4px">Hover a value to see its formula. * = the price includes a site with no area. No benchmark range is shown.</div>'
   );
 }
+// The price check of the Service Proposal dialog (Matt 2026-12-18): the items with no price (_pricingUnpricedItems, the one list) are shown here and Generate Preview stays off
+// until none is left. The proposal never prints a missing price. Returns the items.
+function a36PriceCheckItems(projId) {
+  if (typeof _pricingUnpricedItems !== 'function') return [];
+  return _pricingUnpricedItems(projId);
+}
+function a36PriceCheckFill(projId) {
+  var box = document.getElementById('a36PriceCheckBox');
+  var btn = document.getElementById('a36GenerateBtn');
+  if (!box) return [];
+  var items = [];
+  try {
+    items = a36PriceCheckItems(projId);
+  } catch (e) {
+    console.error('a36PriceCheckFill failed', e);
+    box.innerHTML = '<b>Price check</b><div>The price check could not run. Generate is off until it runs.</div>';
+    if (btn) btn.disabled = true;
+    return null;
+  }
+  var esc = typeof _escHtml === 'function' ? _escHtml : function (v) { return String(v); };
+  box.style.borderColor = items.length ? 'var(--warn)' : 'var(--s3)';
+  box.innerHTML = items.length
+    ? '<b>Fix before you generate</b><div id="a36PriceCheckSummary" style="margin:3px 0">' + items.length + (items.length === 1 ? ' item has' : ' items have') + ' no price. Price each in the Cost Estimate, or turn it off.</div><ul id="a36PriceCheckList" style="margin:4px 0 0 18px;padding:0">' +
+      items.map(function (it) { return '<li>' + esc(it.item + ', ' + it.building + (it.unit ? ', ' + it.unit : '') + ' (' + it.options.join(', ') + ')') + '</li>'; }).join('') + '</ul>'
+    : '<b>Price check</b><div id="a36PriceCheckSummary">Every item has a price.</div>';
+  if (btn) btn.disabled = items.length > 0;
+  return items;
+}
+window.a36PriceCheckFill = a36PriceCheckFill;
 function a36RuleOfThumbFill(projId) {
   var box = document.getElementById('a36RuleOfThumbBox');
   if (!box) return;
@@ -33228,6 +33369,13 @@ function generateASHRAE36Preview() {
   if (!modal) return;
   var projId = modal._a36ProjId;
   var type = modal._a36Type;
+  if (type === 'proposal') {
+    var unpriced = a36PriceCheckFill(projId); // the price check is read again at the click: nothing with no price is generated
+    if (unpriced === null || unpriced.length) {
+      showToast('Fix before you generate: price or turn off the items listed in the Price check.', 'error');
+      return; // skip-ok: nothing is generated while an item has no price; the Price check lists each item in the dialog
+    }
+  }
 
   var dateInput = document.getElementById('a36ReportDate');
   var reportDate = dateInput && dateInput.value ? dateInput.value : null;

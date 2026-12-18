@@ -49,7 +49,7 @@ ok(/auditChartSwap\.failed/.test(src), 'chart swap: the Word export reports the 
         // an exhaust fan with no fan status (ioOnly, no hardware)
         mk('a2', A, 'ef', 'EF-A', { 'Exhaust Fan Command': 'On' }),
         // a fan-powered terminal with no fan status (ioOnly)
-        mk('a3', A, 'fpb', 'FPB-A', { 'Zone Temp': '71 F' }),
+        mk('a3', A, 'fpb', 'FPB-A', { 'Zone Temp': '71 F', 'Zone Cooling Setpoint': '74 F', 'Zone Heating Setpoint': '70 F' }),
         // a cooling tower with no sump level (a required point with no PRICE_POINT_MAP entry)
         mk('a4', A, 'ct', 'CT-A', { 'Cooling Tower Fan Speed': '40 %' }),
         // a VAV with no cooling and no heating setpoint: monitoring-only, left out of the priced scope
@@ -82,7 +82,13 @@ ok(/auditChartSwap\.failed/.test(src), 'chart swap: the Word export reports the 
         d.buildings.forEach((b) => {
           const lib = _a36DisplayName(b);
           b.equipResults.forEach((eq) => {
-            if (_pricingIsMonitoringOnlyZoneUnit(eq)) res.monUnits.push(eq.name);
+            if (_pricingIsMonitoringOnlyZoneUnit(eq)) {
+              // Matt 2026-12-18: a monitoring-only zone unit is in the inventory and in no opportunity: no finding names it; the building fact counts it (model.libs[].monitoringOnly)
+              res.monUnits.push(eq.name);
+              if (F.some((f) => f.lib === lib && (f.kind === 'sensor' || f.kind === 'seq') && (f.affected || []).indexOf(eq.name) > -1)) res.monInFindings = (res.monInFindings || []).concat([eq.name]);
+              if (!model.libs.some((l) => _a36DisplayName(l.b) === lib && l.monitoringOnly.indexOf(eq.name) > -1)) res.monNotCounted = (res.monNotCounted || []).concat([eq.name]);
+              return;
+            }
             ((eq.compliance && eq.compliance.missingPoints) || []).forEach((mp) => {
               const k = mp.categoryKey;
               res.gaps++;
@@ -140,7 +146,7 @@ ok(/auditChartSwap\.failed/.test(src), 'chart swap: the Word export reports the 
       });
       const finds = _a36DetContext(collect()).model.findings;
       const listed = _a36DetContext(collect()).model.unproven;
-      return { unprovenSeen: base.unprovenSeen || 0, noFinding: base.noFinding || 0, listedN: listed.length, listedKeys: Object.keys(listed.reduce((o, u) => { o[u.key] = 1; return o; }, {})), base: { missingGaps: base.missingGaps, gaps: base.gaps, findings: base.findings, units: base.units, monUnits: base.monUnits }, noCatalog: { missingGaps: noCatalog.missingGaps, sig: noCatalog.sig }, noMap: { missingGaps: noMap.missingGaps, sig: noMap.sig, rows: rowsNoMap.length, allFlagged: rowsNoMap.filter((r) => r.priceNeeded && r.noSku && r.lineTotal === null).length }, baseSig: base.sig, keys: Object.keys(keys), unmapped: unmapped, findKeys: finds.map((f) => f.lib + '|' + f.key + '|' + (f.affected || []).join(';')) };
+      return { unprovenSeen: base.unprovenSeen || 0, noFinding: base.noFinding || 0, listedN: listed.length, listedKeys: Object.keys(listed.reduce((o, u) => { o[u.key] = 1; return o; }, {})), base: { missingGaps: base.missingGaps, gaps: base.gaps, findings: base.findings, units: base.units, monUnits: base.monUnits, monInFindings: base.monInFindings || [], monNotCounted: base.monNotCounted || [] }, noCatalog: { missingGaps: noCatalog.missingGaps, sig: noCatalog.sig }, noMap: { missingGaps: noMap.missingGaps, sig: noMap.sig, rows: rowsNoMap.length, allFlagged: rowsNoMap.filter((r) => r.priceNeeded && r.noSku && r.lineTotal === null).length }, baseSig: base.sig, keys: Object.keys(keys), unmapped: unmapped, findKeys: finds.map((f) => f.lib + '|' + f.key + '|' + (f.affected || []).join(';')) };
     });
 
     console.log('units checked gaps: ' + out.base.gaps + ', findings: ' + out.base.findings + ', units: ' + out.base.units + ', missing keys: ' + out.keys.join(','));
@@ -150,7 +156,8 @@ ok(/auditChartSwap\.failed/.test(src), 'chart swap: the Word export reports the 
     ['sumpLevel', 'fanStatus', 'termFanStatus', 'coolSP'].forEach((k) => ok(out.keys.indexOf(k) > -1, 'the fixture has the gap ' + k));
     ok(out.findKeys.some((s) => /sumpLevel/.test(s) && /CT-A/.test(s)), 'a point with no PRICE_POINT_MAP entry (sump level) is a finding');
     ok(out.unprovenSeen >= 3 && out.noFinding === 0 && out.listedN >= out.unprovenSeen, 'a point the raw points do not prove (terminal fan status, fan status) is no finding and is on the internal list (' + out.unprovenSeen + ' gaps, ' + out.listedN + ' listed: ' + out.listedKeys.join(',') + ')');
-    ok(out.findKeys.some((s) => /VAV-MON-1/.test(s) && /VAV-MON-2/.test(s)), 'the monitoring-only zone units are named in the findings');
+    ok(!out.findKeys.some((s) => /VAV-MON-1|VAV-MON-2/.test(s)), 'the monitoring-only zone units are in no sensor or sequence opportunity (Matt 2026-12-18)');
+    ok(out.base.monInFindings.length === 0 && out.base.monNotCounted.length === 0, 'every monitoring-only zone unit is counted by the building fact (model.libs[].monitoringOnly) and named by no opportunity (' + out.base.monInFindings.concat(out.base.monNotCounted).join(', ') + ')');
     ok(out.noCatalog.missingGaps.length === 0 && out.noCatalog.sig.join('\n') === out.baseSig.join('\n'), 'no price catalog: the same findings');
     ok(out.noMap.missingGaps.length === 0 && out.noMap.sig.join('\n') === out.baseSig.join('\n'), 'no PRICE_POINT_MAP entry at all: the same findings');
     ok(out.noMap.rows > 0 && out.noMap.allFlagged === out.noMap.rows, 'almost no PRICE_POINT_MAP entry: every required point is still a priced-scope row flagged price needed (' + out.noMap.allFlagged + ' of ' + out.noMap.rows + ')');
