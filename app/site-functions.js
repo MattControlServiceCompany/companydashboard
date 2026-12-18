@@ -2539,6 +2539,12 @@ async function siteResetAllMeterTableSettings() {
    site-ui.js delegates to this array and should NOT maintain its own copy.
 */
 var RELEASE_NOTES = [
+  { v: 'v2026.12.18.484', date: '2026-12-18', title: 'Trend units go to the right building; Service Proposal tables',
+    items: [ { type: 'fixed', text: 'Trend Graphs: a trend unit loads only into the building that its path names. A unit with the same name in another building is no longer a match.' },
+             { type: 'added', text: 'Trend Graphs: when a path names a building that has a different name in the site, choose the building once and click Save. The loader remembers it.' },
+             { type: 'changed', text: 'Reload all zips first removes the trend data that the loader stored, then loads every zip again. Data you imported by hand stays.' },
+             { type: 'fixed', text: 'Service Proposal: the tables say Building or Library to match the buildings of the project.' },
+             { type: 'fixed', text: 'Service Proposal: one row for each measure, one Sensor check (labor only) row, and no row with only dashes.' } ] },
   { v: 'v2026.12.18.483', date: '2026-12-18', title: 'Trend zip loader progress',
     items: [ { type: 'added', text: 'Trend Graphs, Load trend zips from this PC: a line shows how many zips the folder has, how many are loaded, how many are not loaded yet, and how many units were not stored.' } ] },
   { v: 'v2026.12.18.482', date: '2026-12-18', title: 'Service Proposal checks and trend files together',
