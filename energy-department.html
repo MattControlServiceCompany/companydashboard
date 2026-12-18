@@ -9755,6 +9755,15 @@
                 </button>
                 <button data-sb-icon="chart"
                   class="s-item"
+                  data-sidebar-id="trendgraphs"
+                  data-fb="energy.sidebar.trendgraphs"
+                  onclick="sv('trendgraphs', this)"
+                  title="Trend graphs of every project"
+                >
+                  <span class="s-ico"></span>Trend Graphs
+                </button>
+                <button data-sb-icon="chart"
+                  class="s-item"
                   data-sidebar-id="ems"
                   data-fb="energy.sidebar.ems"
                   onclick="sv('ems', this)"
@@ -10716,6 +10725,19 @@
                 <div class="logic-out" id="wc-w-out">Describe your sequence above.</div>
               </div>
             </div>
+          </div>
+
+          <!-- TREND GRAPHS: the PulseForge trend graph of every project (app/bas-trends.js btRenderTrendGraphsPage) -->
+          <div id="view-trendgraphs" class="view" data-fb="energy.trendgraphs">
+            <div class="pg-hdr">
+              <div style="display: flex; align-items: baseline; gap: 6px 14px; flex-wrap: wrap">
+                <h1 class="pg-title">Trend <em>Graphs</em></h1>
+                <p style="font-size: 13px; color: var(--text2); margin: 0">
+                  Trend data of every project, from the PulseForge trend files imported in this browser
+                </p>
+              </div>
+            </div>
+            <div id="trendgraphs-host" data-fb="energy.trendgraphs.host"></div>
           </div>
 
           <!-- -------------------------------------------
@@ -17109,7 +17131,7 @@
     <script src="app/db.js?v=cdd95fe1"></script>
     <script src="app/sync-ui.js?v=72b65f5e"></script>
     <script src="app/ems-leads-store.js?v=afd63b27"></script>
-    <script src="app/core.js?v=0b1d5c93"></script>
+    <script src="app/core.js?v=4f263b46"></script>
     <script src="app/energy-savings.js?v=4f5f2258"></script>
     <script src="app/bill-analysis.js?v=957bea55"></script>
     <script src="extraction/bill-validation.js?v=ce36eb70"></script>
@@ -17181,7 +17203,7 @@
     <script src="app/budget.js?v=6be9312a"></script>
     <script src="app/hours.js?v=4159b77b"></script>
     <script src="app/scorecard.js?v=9bfc3bce"></script>
-    <script src="app/bas-trends.js?v=819a7120"></script>
+    <script src="app/bas-trends.js?v=1a96699e"></script>
     <script src="app/bas-alarms.js?v=1ecb501a"></script>
     <script src="app/audit-sequences.js?v=8cf31b52"></script>
     <script src="app/facility-audit.js?v=c7bed3d8"></script>
@@ -17192,7 +17214,7 @@
     <script src="app/agreement-engine.js?v=5589d907"></script>
 
     <script src="app/restore-merge.js?v=8194edd5"></script>
-    <script src="app/site-functions.js?v=d41f8bd0"></script>
+    <script src="app/site-functions.js?v=b2b4d8f6"></script>
     <script>
       /* -- DRAG-TO-RESIZE PANELS -- */
       (function () {

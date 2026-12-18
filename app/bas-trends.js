@@ -563,6 +563,7 @@ function btDetectPointType(colHeader) {
  */
 function btDetectFormat(lines) {
   if (!lines || !lines.length) return 'generic';
+  if (btIsPulseForgeHeader(lines[0])) return 'pulseforge';
   var first = (lines[0] || '').trim().toLowerCase();
   if (first.startsWith('site:')) return 'webctrl_multi';
   if (first.startsWith('point name:')) return 'webctrl_single';
@@ -790,6 +791,7 @@ function btParseWebCTRLPath(text) {
  * Returns { meta, columns[], rows[], format }
  */
 function btParseCSV(text) {
+  if (btIsPulseForgeHeader(text.slice(0, 2000).split(/\r?\n/)[0])) return btParsePulseForge(text); // PulseForge wide file: graph series, no rows
   var lines = text.replace(/\r\n/g, '\n').replace(/\r/g, '\n').split('\n');
   var fmt = btDetectFormat(lines);
   var result;
@@ -2191,6 +2193,12 @@ function btImportCSV(csvText, projId, bldgId, bldgName, equipTag, schedule, colu
     return;
   }
 
+  if (parsed.format === 'pulseforge') {
+    // PulseForge wide file: one unit per equipment prefix, graph samples only (no daily summary: the file keeps changes of value)
+    btImportPulseForge(parsed, projId, bldgId, bldgName, cb);
+    return;
+  }
+
   if (!parsed.rows || parsed.rows.length === 0) {
     onError('No data rows found in CSV file.');
     return;
@@ -2407,11 +2415,15 @@ function getBASForBillPeriod(projId, bldgId, billStart, billEnd) {
 var _btModalOpen = false;
 var _btParsedPreview = null; // stored between parse and import steps
 
-function btOpenImportModal() {
+var _btImportFromMainPage = false; // the Trend Graphs page opened the window: it asks for the project and shows the new data itself
+
+/** askProject: the Trend Graphs page has no open project, so the window asks for the project (no pre-selection). */
+function btOpenImportModal(askProject) {
   if (_btModalOpen) return;
   _btModalOpen = true;
+  _btImportFromMainPage = askProject === true;
 
-  var activeProjId = window._activeProjId || null;
+  var activeProjId = askProject === true ? null : window._activeProjId || null;
   var projects = sget('en_projects', []);
   var activeProj = activeProjId
     ? projects.filter(function (p) {
@@ -2560,6 +2572,7 @@ function btCloseImportModal(event) {
   if (el) el.parentNode.removeChild(el);
   _btModalOpen = false;
   _btParsedPreview = null;
+  _btImportFromMainPage = false;
   _btAutoFill = { building: '', equip: '' };
 }
 
@@ -2843,6 +2856,48 @@ function btPreviewColumns(csvText, fileName, zipResult) {
 
   btApplyTrendIdentity(parsed, fileName, zipResult);
 
+  if (parsed.format === 'pulseforge') {
+    // PulseForge file: the units come from the column names; the list shows each point with its first and last value
+    var equipInput = document.getElementById('bt-equip-tag');
+    var unitLabels = parsed.pf.units.map(function (u) {
+      return u.label;
+    });
+    if (equipInput) {
+      equipInput.value = unitLabels.join(', ');
+      equipInput.disabled = true;
+    }
+    var idNote = document.getElementById('bt-identity-note');
+    if (idNote) {
+      idNote.textContent = 'PulseForge trend file: ' + unitLabels.length + ' unit(s), read from the column names. It opens in the Trend Graph tab.';
+      idNote.style.display = '';
+    }
+    var pfRows = [];
+    parsed.columns.forEach(function (col) {
+      if (!col.pfPoint) return;
+      var pt = col.pfPoint;
+      pfRows.push(
+        '<tr style="border-bottom:1px solid var(--border);"><td style="padding:7px 10px;color:var(--text);">' + _escHtml(col.pfUnit + ' / ' + pt.name) + '</td>' +
+          '<td style="padding:7px 10px;color:var(--text2);">' + pt.t.length.toLocaleString() + ' values' +
+          (pt.bad ? ' <span style="color:var(--warn);">(' + pt.bad.toLocaleString() + ' not numbers, not drawn)</span>' : '') + '</td>' +
+          '<td style="padding:7px 10px;color:var(--text2);">' + btGMdy(pt.t[0]) + ' - ' + btGMdy(pt.t[pt.t.length - 1]) + '</td></tr>',
+      );
+    });
+    (parsed.pf.emptyPoints || []).forEach(function (ep) {
+      pfRows.push(
+        '<tr style="border-bottom:1px solid var(--border);"><td style="padding:7px 10px;color:var(--text);">' + _escHtml(ep.unit + ' / ' + ep.name) + '</td>' +
+          '<td colspan="2" style="padding:7px 10px;color:var(--warn);">No number in the file' + (ep.bad ? ' (' + ep.bad.toLocaleString() + ' text values)' : '') +
+          ': nothing to draw</td></tr>',
+      );
+    });
+    tbody.innerHTML = pfRows.join('');
+    var pfPreview = document.getElementById('bt-col-preview');
+    if (pfPreview) pfPreview.style.display = '';
+    btCheckImportReady();
+    return;
+  }
+  var tagInput = document.getElementById('bt-equip-tag');
+  if (tagInput) tagInput.disabled = false; // a PulseForge file before this one locked the field
+
   var rows = [];
   parsed.columns.forEach(function (col) {
     if (col.detected === 'timestamp' || col.empty) return; // skip the timestamp column and columns with no numbers
@@ -2889,7 +2944,8 @@ function btCheckImportReady() {
   var hasFile = !!_btParsedPreview;
   var btn = document.getElementById('bt-import-btn');
   if (!btn) return;
-  var ready = projId && bldgId && equipTag && hasFile;
+  var isPf = hasFile && _btParsedPreview.parsed && _btParsedPreview.parsed.format === 'pulseforge';
+  var ready = projId && bldgId && (equipTag || isPf) && hasFile;
   btn.disabled = !ready;
   btn.style.opacity = ready ? '1' : '0.5';
 
@@ -2934,8 +2990,9 @@ function btRunImport() {
   var bldgId = bldgSel.value;
   var bldgName = bldgSel.options[bldgSel.selectedIndex] ? bldgSel.options[bldgSel.selectedIndex].text : bldgId;
   var equipTag = document.getElementById('bt-equip-tag').value.trim().toUpperCase().replace(/\s+/g, '-');
+  var isPulseForge = _btParsedPreview.parsed && _btParsedPreview.parsed.format === 'pulseforge';
 
-  if (!projId || !bldgId || !equipTag) {
+  if (!projId || !bldgId || (!equipTag && !isPulseForge)) {
     showToast('Please fill in project, building, and equipment tag.', 'error');
     return;
   }
@@ -2966,6 +3023,40 @@ function btRunImport() {
     },
     onComplete: function (result) {
       var resultEl = document.getElementById('bt-import-result');
+      if (result.format === 'pulseforge') {
+        if (resultEl) {
+          resultEl.style.display = '';
+          resultEl.innerHTML =
+            '<div style="background:var(--s1);border:1px solid var(--border);border-radius:8px;padding:16px;">' +
+            '<div style="font-size:14px;font-weight:600;color:var(--green);margin-bottom:8px;">&#10003; Import Complete</div>' +
+            '<div style="font-size:13px;color:var(--text2);margin-bottom:4px;"><strong>' + result.units + '</strong> units, <strong>' + result.points +
+            '</strong> points, ' + result.samples.toLocaleString() + ' values</div>' +
+            '<div style="font-size:12px;color:var(--text3);">Data range: ' + btGMdy(result.first) + ' - ' + btGMdy(result.last) +
+            (_btImportFromMainPage ? '. The Trend Graphs page shows it.' : '. Open the Trend Graph tab to see it.') + '</div>' +
+            (result.badCells || result.emptyPoints
+              ? '<div style="font-size:12px;color:var(--warn);margin-top:6px;">Not drawn: ' + (result.badCells || 0).toLocaleString() +
+                ' values that are not numbers' + (result.emptyPoints ? ', and ' + result.emptyPoints + ' point(s) with no number' : '') +
+                '.</div>'
+              : '') +
+            '</div>';
+        }
+        var pfBtn = document.getElementById('bt-import-btn');
+        if (pfBtn) {
+          pfBtn.textContent = 'Done';
+          pfBtn.disabled = false;
+          pfBtn.onclick = function () {
+            btCloseImportModal();
+          };
+        }
+        showToast(result.points + ' trend points imported for the Trend Graph', 'success');
+        if (_btImportFromMainPage) {
+          btRenderTrendGraphsPage();
+          return;
+        }
+        _btSubtab = 'graph';
+        if (typeof btRenderView === 'function') btRenderView(window._activeProjId);
+        return;
+      }
       if (resultEl) {
         resultEl.style.display = '';
         var faultSummary = [];
@@ -3104,6 +3195,7 @@ function btRenderView(projId) {
     { id: 'timeline', label: 'Timeline' },
     { id: 'oat', label: 'OAT Chart' },
     { id: 'savings', label: 'Savings' },
+    { id: 'graph', label: 'Trend Graph' },
   ];
   var tabHtml = tabs
     .map(function (t) {
@@ -6674,6 +6766,1672 @@ function _btDaysBetween(start, end) {
   return calcDays(start, end, true); // both dates count
 }
 
+/* ── TREND GRAPH (backlog 8892eba5) ──────────────────────────────────────────────
+   Reads the PulseForge wide trend CSV (timestamp_utc, timestamp_local, epoch_ms, then one column per point named
+   "<Equipment>_—_<Point>") and draws it in the "Trend Graph" subtab: WebCTRL-style drag pan, SkySpark-style toolbar.
+   Display only: no savings, baseline, rate or fault number is computed here, and the daily summaries above are not touched.
+   Storage: the sample arrays (epoch ms + value per point) live in the local IndexedDB store "blobs" of database
+   "ch-picture-folder" (app/picture-folder.js, key "trendgraph|<project>|<building>|<unit tag>"): local to this browser, never
+   synced, never in a backup. The small meta (point names, first/last sample, count) is in en_bas_<project> at equipment.graph.
+   ──────────────────────────────────────────────────────────────────────────── */
+
+var BT_GRAPH_KEY_PREFIX = 'trendgraph|';
+var BT_PF_HEAD = 'timestamp_utc,timestamp_local,epoch_ms';
+var BT_PF_SEP = '_\u2014_'; // "_" + em dash + "_" between the equipment and the point in a PulseForge column name
+var BT_GRAPH_MAX_SERIES = 12;
+var BT_GRAPH_GAP_MIN_MS = 3600000; // a gap is never shorter than 1 hour
+var BT_GRAPH_GAP_FACTOR = 3; // a gap is longer than this many median sample intervals
+var BT_GRAPH_ONOFF_GAP_MIN_MS = 86400000; // on/off points write only on a change: a held state is not a gap until 24 hours
+var BT_GRAPH_LEFT = 64;
+var BT_GRAPH_RIGHT = 16;
+var BT_GRAPH_WEEK_REF = new Date(2001, 0, 1).getTime(); // a Monday, local midnight: the x origin of the average week
+
+/* ---- parse ---- */
+
+function btIsPulseForgeHeader(line) {
+  return String(line || '').replace(/^\uFEFF/, '').trim().toLowerCase().indexOf(BT_PF_HEAD) === 0;
+}
+
+function btPfSplitHeader(header) {
+  var i = header.indexOf(BT_PF_SEP);
+  if (i < 0) return { equip: '', point: header.replace(/_/g, ' ').trim() };
+  return {
+    equip: header.slice(0, i).replace(/_/g, ' ').trim(),
+    point: header.slice(i + BT_PF_SEP.length).replace(/_/g, ' ').trim(),
+  };
+}
+
+/** Sort two parallel arrays by time (only when they are not sorted already). */
+function btGraphSortPair(t, y) {
+  var sorted = true;
+  for (var i = 1; i < t.length; i++) {
+    if (t[i] < t[i - 1]) {
+      sorted = false;
+      break;
+    }
+  }
+  if (sorted) return { t: Float64Array.from(t), y: Float64Array.from(y) };
+  var idx = new Array(t.length);
+  for (var k = 0; k < idx.length; k++) idx[k] = k;
+  idx.sort(function (a, b) {
+    return t[a] - t[b];
+  });
+  var t2 = new Float64Array(t.length);
+  var y2 = new Float64Array(t.length);
+  for (var j = 0; j < idx.length; j++) {
+    t2[j] = t[idx[j]];
+    y2[j] = y[idx[j]];
+  }
+  return { t: t2, y: y2 };
+}
+
+/**
+ * Parse a PulseForge wide CSV. Time is the epoch_ms column (a true UTC instant; the graph shows it in the browser's zone).
+ * A blank cell is NO new sample (never zero). Columns are grouped by the equipment prefix: one unit each.
+ * Returns { meta, columns[], rows[] (empty), format:'pulseforge', pf:{ units:[{tag,label,points:[{name,header,t,y}]}], rowCount, badCells } }
+ */
+function btParsePulseForge(text) {
+  var lines = text.replace(/^\uFEFF/, '').split(/\r?\n/);
+  var heads = csvParseLine(lines[0] || '', ',', { trim: true });
+  var unitsByTag = {};
+  var units = [];
+  var pts = [];
+  for (var c = 3; c < heads.length; c++) {
+    var sp = btPfSplitHeader(heads[c]);
+    var label = sp.equip || 'Trend';
+    var tag = label.toUpperCase().replace(/\s+/g, '-');
+    var u = unitsByTag[tag];
+    if (!u) {
+      u = unitsByTag[tag] = { tag: tag, label: label, points: [] };
+      units.push(u);
+    }
+    var p = { col: c, name: sp.point || heads[c], header: heads[c], tArr: [], yArr: [], bad: 0 };
+    u.points.push(p);
+    pts.push(p);
+  }
+  var rowCount = 0;
+  var bad = 0;
+  for (var i = 1; i < lines.length; i++) {
+    var line = lines[i];
+    if (!line) continue;
+    var parts = line.split(',');
+    var ms = parseFloat(parts[2]);
+    if (!isFinite(ms)) {
+      ms = Date.parse(parts[0]);
+      if (isNaN(ms)) {
+        bad++;
+        continue;
+      }
+    }
+    rowCount++;
+    for (var k = 0; k < pts.length; k++) {
+      var cell = parts[pts[k].col];
+      if (cell === undefined || cell === '') continue;
+      var v = Number(cell);
+      if (isNaN(v)) {
+        var low = String(cell).trim().toLowerCase();
+        v = low === 'true' ? 1 : low === 'false' ? 0 : NaN;
+      }
+      if (isNaN(v)) {
+        bad++;
+        pts[k].bad++; // shown in the import list: never dropped without a word
+        continue;
+      }
+      pts[k].tArr.push(ms);
+      pts[k].yArr.push(v);
+    }
+  }
+  var outUnits = [];
+  var emptyPoints = []; // columns with no number in any row: listed in the import, nothing to draw
+  var columns = [{ index: 0, raw: 'timestamp', detected: 'timestamp' }];
+  units.forEach(function (u2) {
+    var kept = [];
+    u2.points.forEach(function (p2) {
+      if (!p2.tArr.length) {
+        emptyPoints.push({ unit: u2.label, name: p2.name, bad: p2.bad });
+        return;
+      }
+      var s = btGraphSortPair(p2.tArr, p2.yArr);
+      kept.push({ name: p2.name, header: p2.header, t: s.t, y: s.y, bad: p2.bad });
+      columns.push({ index: columns.length, raw: p2.header, detected: null, pfUnit: u2.label, pfPoint: kept[kept.length - 1] });
+    });
+    if (kept.length) outUnits.push({ tag: u2.tag, label: u2.label, points: kept });
+  });
+  return {
+    meta: {},
+    columns: columns,
+    rows: [],
+    format: 'pulseforge',
+    pf: { units: outUnits, rowCount: rowCount, badCells: bad, emptyPoints: emptyPoints },
+  };
+}
+
+/* ---- store ---- */
+
+var _btGraphMem = {}; // key -> record (the loaded arrays; one copy)
+
+function btGraphStoreOk() {
+  return typeof _pictureFolderStoreRun === 'function' && typeof PICTURE_STORE_CACHE === 'string' && !!window.indexedDB;
+}
+function btGraphKey(projId, bldgId, tag) {
+  return BT_GRAPH_KEY_PREFIX + projId + '|' + bldgId + '|' + tag;
+}
+function btGraphPut(key, rec) {
+  return _pictureFolderStoreRun('readwrite', function (store) {
+    return store.put(rec, key);
+  }, PICTURE_STORE_CACHE).then(function () {
+    _btGraphMem[key] = rec;
+  });
+}
+function btGraphGet(key) {
+  if (_btGraphMem[key]) return Promise.resolve(_btGraphMem[key]);
+  if (!btGraphStoreOk()) return Promise.resolve(null);
+  return _pictureFolderStoreRun('readonly', function (store) {
+    return store.get(key);
+  }, PICTURE_STORE_CACHE).then(
+    function (rec) {
+      if (rec) _btGraphMem[key] = rec;
+      return rec || null;
+    },
+    function () {
+      return null;
+    },
+  );
+}
+
+/** Merge two sorted series: the new samples win at the same time. */
+function btGraphMergeSeries(t1, y1, t2, y2) {
+  var n1 = t1.length;
+  var n2 = t2.length;
+  var t = new Float64Array(n1 + n2);
+  var y = new Float64Array(n1 + n2);
+  var a = 0;
+  var b = 0;
+  var n = 0;
+  while (a < n1 || b < n2) {
+    if (b >= n2 || (a < n1 && t1[a] < t2[b])) {
+      t[n] = t1[a];
+      y[n++] = y1[a++];
+    } else if (a >= n1 || t2[b] < t1[a]) {
+      t[n] = t2[b];
+      y[n++] = y2[b++];
+    } else {
+      t[n] = t2[b];
+      y[n++] = y2[b++];
+      a++;
+    }
+  }
+  return { t: t.slice(0, n), y: y.slice(0, n) };
+}
+
+function btGraphPointMeta(pt) {
+  return { name: pt.name, n: pt.t.length, first: pt.t[0], last: pt.t[pt.t.length - 1] };
+}
+
+/** Import of a parsed PulseForge file: one unit (equipment entry) per equipment prefix. Graph data only: no daily summary is made. */
+function btImportPulseForge(parsed, projId, bldgId, bldgName, cb) {
+  var onProgress = cb.onProgress || function () {};
+  var onComplete = cb.onComplete || function () {};
+  var onError = cb.onError || function () {};
+  if (!btGraphStoreOk()) {
+    onError('The local data store (IndexedDB) is not available in this browser.');
+    return;
+  }
+  var units = parsed.pf.units;
+  if (!units.length) {
+    onError('No trend values found in the CSV file.');
+    return;
+  }
+  var metas = {};
+  var chain = Promise.resolve();
+  units.forEach(function (u, ui) {
+    chain = chain
+      .then(function () {
+        onProgress(20 + Math.round((ui / units.length) * 60), 'Storing ' + u.label + '...');
+        var key = btGraphKey(projId, bldgId, u.tag);
+        return btGraphGet(key).then(function (old) {
+          var oldBy = {};
+          ((old && old.points) || []).forEach(function (p) {
+            oldBy[p.name] = p;
+          });
+          var seen = {};
+          var points = u.points.map(function (p) {
+            seen[p.name] = true;
+            if (!oldBy[p.name]) return p;
+            var m = btGraphMergeSeries(oldBy[p.name].t, oldBy[p.name].y, p.t, p.y);
+            return { name: p.name, header: p.header, t: m.t, y: m.y };
+          });
+          Object.keys(oldBy).forEach(function (nm) {
+            if (!seen[nm]) points.push(oldBy[nm]);
+          });
+          var rec = { v: 1, tag: u.tag, label: u.label, points: points };
+          return btGraphPut(key, rec).then(function () {
+            metas[u.tag] = { label: u.label, points: points.map(btGraphPointMeta) };
+          });
+        });
+      });
+  });
+  chain
+    .then(function () {
+      onProgress(90, 'Saving the point list...');
+      var basData = btGetData(projId);
+      if (!basData.buildings) basData.buildings = {};
+      if (!basData.buildings[bldgId]) {
+        basData.buildings[bldgId] = { id: bldgId, name: bldgName || bldgId, equipment: {}, healthHistory: {} };
+      }
+      if (bldgName) basData.buildings[bldgId].name = bldgName;
+      var first = Infinity;
+      var last = -Infinity;
+      var pointCount = 0;
+      var sampleCount = 0;
+      units.forEach(function (u) {
+        var eq = basData.buildings[bldgId].equipment;
+        if (!eq[u.tag]) {
+          eq[u.tag] = {
+            id: u.tag,
+            label: metas[u.tag].label,
+            type: 'ahu',
+            importedAt: new Date().toISOString(),
+            points: [],
+            days: {},
+            dataRange: {},
+            graphOnly: true, // no daily summary: Health Score and Faults have nothing to show for this unit
+          };
+        }
+        eq[u.tag].graph = { points: metas[u.tag].points, updatedAt: new Date().toISOString() };
+        metas[u.tag].points.forEach(function (m) {
+          pointCount++;
+          sampleCount += m.n;
+          if (m.first < first) first = m.first;
+          if (m.last > last) last = m.last;
+        });
+      });
+      btSaveData(projId, basData);
+      onProgress(100, 'Import complete.');
+      onComplete({
+        format: 'pulseforge',
+        units: units.length,
+        points: pointCount,
+        samples: sampleCount,
+        rows: parsed.pf.rowCount,
+        badCells: parsed.pf.badCells,
+        emptyPoints: (parsed.pf.emptyPoints || []).length,
+        first: first,
+        last: last,
+        faultsDetected: { shc: 0, afterHours: 0, economizer: 0, setpointDeviation: 0, sensorFlat: 0, override: 0, hunting: 0 },
+        imported: 0,
+        columns: parsed.columns,
+      });
+    })
+    .catch(function (e) {
+      onError(e && e.message ? e.message : String(e));
+    });
+}
+
+/* ---- point kinds (grouping only; the file holds no units, so no unit symbol is claimed) ---- */
+
+function btGraphKind(name, y) {
+  var n = String(name || '').toLowerCase();
+  var binary = y.length > 0;
+  for (var i = 0; i < y.length && binary; i++) if (y[i] !== 0 && y[i] !== 1) binary = false;
+  if (binary && !/(temp|setpoint|set point|pressure|position|percent|loop|valve|speed|%|cfm|flow|humid|\bkw\b|co2)/.test(n)) return { id: 'onoff', label: 'On / Off', binary: true, order: 99 };
+  if (/(static|pressure|\bdsp\b)/.test(n)) return { id: 'pressure', label: 'Pressure', order: 3 };
+  if (/(loop|valve|damper|position|speed|percent|%|\bpct\b|clgper|htgper|vfd)/.test(n)) return { id: 'percent', label: 'Percent', order: 2 };
+  if (/(cfm|airflow|air flow)/.test(n)) return { id: 'flow', label: 'Air flow', order: 4 };
+  if (/(\bkw\b|power|demand)/.test(n)) return { id: 'power', label: 'Power', order: 5 };
+  if (/(humid|\brh\b)/.test(n)) return { id: 'humidity', label: 'Humidity', order: 6 };
+  if (/(co2|ppm)/.test(n)) return { id: 'co2', label: 'CO2', order: 7 };
+  if (/(temp|setpoint|set point|\bsat\b|\boat\b|\brat\b|\bmat\b|\bdat\b)/.test(n)) return { id: 'temp', label: 'Temperature', order: 1 };
+  return { id: 'other', label: 'Other', order: 8 };
+}
+
+/* ---- formats ---- */
+
+function _btgPad(n) {
+  return n < 10 ? '0' + n : '' + n;
+}
+var BT_G_MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+var BT_G_DAY = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+function btGMdy(ms) {
+  var d = new Date(ms);
+  return _btgPad(d.getMonth() + 1) + '/' + _btgPad(d.getDate()) + '/' + d.getFullYear();
+}
+function btGDmy(ms) {
+  var d = new Date(ms);
+  return _btgPad(d.getDate()) + '-' + BT_G_MON[d.getMonth()] + '-' + d.getFullYear();
+}
+function btGHm(ms) {
+  var d = new Date(ms);
+  return _btgPad(d.getHours()) + ':' + _btgPad(d.getMinutes());
+}
+function btGFull(ms) {
+  var d = new Date(ms);
+  return btGDmy(ms) + ' ' + btGHm(ms) + ':' + _btgPad(d.getSeconds());
+}
+function btGVal(v) {
+  if (v === null || v === undefined || isNaN(v)) return '—';
+  return String(Number(Math.abs(v) >= 1000 ? v.toFixed(0) : v.toFixed(2)));
+}
+
+/* ---- series: gap limit, aggregation ---- */
+
+function btGraphMedianInterval(t) {
+  var n = t.length;
+  if (n < 2) return 0;
+  var step = Math.max(1, Math.floor((n - 1) / 4000));
+  var gaps = [];
+  for (var i = step; i < n; i += step) {
+    var g = t[i] - t[i - step];
+    if (g > 0) gaps.push(g / step);
+  }
+  if (!gaps.length) return 0;
+  gaps.sort(function (a, b) {
+    return a - b;
+  });
+  return gaps[Math.floor(gaps.length / 2)];
+}
+
+/** The longest span one sample is held before the line is a gap: 3 x the median interval, at least 1 h (24 h for on/off). */
+function btGraphGapLimit(t, binary) {
+  return Math.max(BT_GRAPH_GAP_FACTOR * btGraphMedianInterval(t), binary ? BT_GRAPH_ONOFF_GAP_MIN_MS : BT_GRAPH_GAP_MIN_MS);
+}
+
+/** Index of the first element >= x (t sorted). */
+function btGraphLowerBound(t, x) {
+  var lo = 0;
+  var hi = t.length;
+  while (lo < hi) {
+    var mid = (lo + hi) >> 1;
+    if (t[mid] < x) lo = mid + 1;
+    else hi = mid;
+  }
+  return lo;
+}
+
+/**
+ * Time-weighted average of a series (each sample held until the next, never past the gap limit) over buckets.
+ * nextEdge(ms) returns the end of the bucket that holds ms; bucketOf(ms) returns the bucket key (its start).
+ * Returns { t: bucket middle, y: average } of every bucket that has coverage.
+ */
+function btGraphAverage(t, y, gap, nextEdge, bucketOf, endHold) {
+  var accT = [];
+  var accY = [];
+  var curKey = null;
+  var sum = 0;
+  var w = 0;
+  var curEdge = 0;
+  var curStart = 0;
+  function flush() {
+    if (curKey !== null && w > 0) {
+      accT.push(curStart + (curEdge - curStart) / 2);
+      accY.push(sum / w);
+    }
+    sum = 0;
+    w = 0;
+  }
+  for (var i = 0; i < t.length; i++) {
+    var a = t[i];
+    var b = i < t.length - 1 ? Math.min(t[i + 1], a + gap) : a + endHold;
+    if (i < t.length - 1 && t[i + 1] - a > gap) b = a + endHold;
+    while (a < b) {
+      var key = bucketOf(a);
+      if (key !== curKey) {
+        flush();
+        curKey = key;
+        curStart = key;
+        curEdge = nextEdge(a);
+      }
+      var part = Math.min(b, curEdge) - a;
+      sum += y[i] * part;
+      w += part;
+      a += part;
+    }
+  }
+  flush();
+  return { t: Float64Array.from(accT), y: Float64Array.from(accY) };
+}
+
+var BT_G_HOUR = 3600000;
+function btGraphHourEdge(ms) {
+  return (Math.floor(ms / BT_G_HOUR) + 1) * BT_G_HOUR;
+}
+function btGraphHourKey(ms) {
+  return Math.floor(ms / BT_G_HOUR) * BT_G_HOUR;
+}
+function btGraphDayKey(ms) {
+  var d = new Date(ms);
+  d.setHours(0, 0, 0, 0);
+  return d.getTime();
+}
+function btGraphDayEdge(ms) {
+  var d = new Date(ms);
+  d.setHours(0, 0, 0, 0);
+  d.setDate(d.getDate() + 1);
+  return d.getTime();
+}
+
+/** The series of one point as the chosen period draws it. raw: the samples; hour / day: averages; week: the average week by hour over [t0,t1]. */
+function btGraphSeriesFor(pt, period, t0, t1) {
+  if (period === 'raw') return { t: pt.t, y: pt.y, gap: pt.gap };
+  var cache = _btG.derived;
+  var ck = period === 'week' ? 'week|' + pt.key + '|' + t0 + '|' + t1 : period + '|' + pt.key;
+  if (cache[ck]) return cache[ck];
+  var r;
+  if (period === 'hour') {
+    r = btGraphAverage(pt.t, pt.y, pt.gap, btGraphHourEdge, btGraphHourKey, Math.min(pt.gap, BT_G_HOUR));
+    r.gap = 2.5 * BT_G_HOUR;
+  } else if (period === 'day') {
+    r = btGraphAverage(pt.t, pt.y, pt.gap, btGraphDayEdge, btGraphDayKey, Math.min(pt.gap, BT_G_HOUR));
+    r.gap = 2.5 * 86400000;
+  } else {
+    // average week: hours of the week (Monday 00:00 local) averaged over the window
+    var lo = btGraphLowerBound(pt.t, t0);
+    var hi = btGraphLowerBound(pt.t, t1);
+    var sum = new Float64Array(168);
+    var wgt = new Float64Array(168);
+    for (var i = Math.max(0, lo - 1); i < Math.min(pt.t.length, hi + 1); i++) {
+      var a = Math.max(pt.t[i], t0);
+      var b = i < pt.t.length - 1 ? pt.t[i + 1] : pt.t[i] + BT_G_HOUR;
+      if (i < pt.t.length - 1 && pt.t[i + 1] - pt.t[i] > pt.gap) b = pt.t[i] + BT_G_HOUR;
+      b = Math.min(b, t1);
+      while (a < b) {
+        var d = new Date(a);
+        var hourOfWeek = ((d.getDay() + 6) % 7) * 24 + d.getHours();
+        var edge = Math.min(b, btGraphHourEdgeLocal(a));
+        var part = edge - a;
+        if (part <= 0) break;
+        sum[hourOfWeek] += pt.y[i] * part;
+        wgt[hourOfWeek] += part;
+        a = edge;
+      }
+    }
+    var tt = [];
+    var yy = [];
+    for (var h = 0; h < 168; h++) {
+      if (wgt[h] > 0) {
+        tt.push(BT_GRAPH_WEEK_REF + h * BT_G_HOUR + BT_G_HOUR / 2);
+        yy.push(sum[h] / wgt[h]);
+      }
+    }
+    r = { t: Float64Array.from(tt), y: Float64Array.from(yy), gap: 2.5 * BT_G_HOUR };
+  }
+  cache[ck] = r;
+  return r;
+}
+function btGraphHourEdgeLocal(ms) {
+  var d = new Date(ms);
+  d.setMinutes(0, 0, 0);
+  d.setHours(d.getHours() + 1);
+  return d.getTime();
+}
+
+/* ---- state ---- */
+
+var _btG = null;
+
+function btGraphExtent(keys) {
+  var first = Infinity;
+  var last = -Infinity;
+  _btG.points.forEach(function (p) {
+    if (keys && !keys[p.key]) return;
+    if (p.first < first) first = p.first;
+    if (p.last > last) last = p.last;
+  });
+  return first <= last ? { first: first, last: last } : null;
+}
+function btGraphSelectedPoints() {
+  return _btG.points.filter(function (p) {
+    return _btG.selected[p.key];
+  });
+}
+function btGraphExtentOfView() {
+  return btGraphExtent(_btG.selected) || btGraphExtent(null);
+}
+
+var BT_G_PRESETS = [
+  { id: 'day', label: 'Last day', ms: 86400000 },
+  { id: 'week', label: 'Last week', ms: 7 * 86400000 },
+  { id: 'month', label: 'Last month', ms: 30 * 86400000 },
+  { id: 'year', label: 'Last 12 months', ms: 365 * 86400000 },
+  { id: 'all', label: 'All of the data', ms: Infinity },
+];
+var BT_G_PERIODS = [
+  { id: 'raw', label: 'Raw' },
+  { id: 'hour', label: 'Hourly Average' },
+  { id: 'day', label: 'Daily Average' },
+  { id: 'week', label: 'Weekly Average' },
+];
+
+/** Set the window, kept inside the data of the selected points (never before the first or after the last sample). */
+function btGraphSetWindow(t0, t1) {
+  var ext = btGraphExtentOfView();
+  if (!ext) return;
+  var width = Math.max(60000, t1 - t0);
+  if (width >= ext.last - ext.first) {
+    t0 = ext.first;
+    t1 = ext.last > ext.first ? ext.last : ext.first + 60000;
+  } else {
+    if (t0 < ext.first) {
+      t0 = ext.first;
+      t1 = t0 + width;
+    }
+    if (t1 > ext.last) {
+      t1 = ext.last;
+      t0 = t1 - width;
+    }
+  }
+  _btG.t0 = t0;
+  _btG.t1 = t1;
+  _btG.preset = 'custom';
+  BT_G_PRESETS.forEach(function (p) {
+    var w = p.ms === Infinity ? ext.last - ext.first : Math.min(p.ms, ext.last - ext.first);
+    if (Math.abs(t1 - ext.last) < 1000 && Math.abs(t1 - t0 - w) < 1000) _btG.preset = p.id;
+  });
+}
+function btGraphApplyPreset(id) {
+  var ext = btGraphExtentOfView();
+  if (!ext) return;
+  var pr = BT_G_PRESETS.filter(function (p) {
+    return p.id === id;
+  })[0];
+  if (!pr) return;
+  var width = pr.ms === Infinity ? ext.last - ext.first : pr.ms;
+  btGraphSetWindow(ext.last - width, ext.last);
+}
+/** The opening view: the last 7 days up to the LAST sample of the selected points (never today). */
+function btGraphResetWindow() {
+  btGraphApplyPreset('week');
+}
+
+/* ---- view ---- */
+
+function btGraphCss() {
+  return [
+    '<style>',
+    '.tg-root{display:flex;flex-direction:column;gap:8px;padding:10px 20px 14px;}',
+    '.tg-bar{display:flex;align-items:center;gap:6px;flex-wrap:wrap;position:relative;}',
+    '.tg-btn,.tg-sel{background:var(--s3);border:1px solid var(--border);color:var(--text);padding:5px 10px;border-radius:6px;cursor:pointer;font-size:12px;font-family:var(--font);}',
+    '.tg-btn:hover,.tg-sel:hover{background:var(--s4);}',
+    '.tg-btn:disabled,.tg-sel:disabled{opacity:.45;cursor:default;}',
+    '.tg-range{font-size:12px;color:var(--text);min-width:230px;text-align:center;}',
+    '.tg-sep{width:1px;align-self:stretch;background:var(--border);margin:0 4px;}',
+    '.tg-panel{position:absolute;top:100%;left:0;margin-top:4px;width:520px;max-width:90vw;max-height:60vh;overflow:auto;background:var(--s2);border:1px solid var(--border2);border-radius:8px;z-index:var(--z-chrome, 10);padding:8px;box-shadow:0 8px 24px rgba(0,0,0,.35);}',
+    '.tg-panel input[type=text]{width:100%;box-sizing:border-box;background:var(--s3);border:1px solid var(--border);border-radius:6px;color:var(--text);padding:6px 8px;font-size:12px;margin-bottom:6px;}',
+    '.tg-grp{padding:6px 4px 2px;font-size:12px;font-weight:600;color:var(--text);border-top:1px solid var(--border);margin-top:4px;}',
+    '.tg-grp small,.tg-row small{font-weight:400;color:var(--text3);}',
+    '.tg-row{display:flex;align-items:center;gap:8px;padding:3px 4px 3px 14px;font-size:12px;color:var(--text);cursor:pointer;}',
+    '.tg-row:hover{background:var(--s4);}',
+    '.tg-row .tg-nm{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}',
+    '.tg-sum{font-size:12px;color:var(--text2);}',
+    '.tg-charts{position:relative;user-select:none;}',
+    '.tg-card{background:var(--s3);border:1px solid var(--border);border-radius:8px;padding:6px 0 0;margin-bottom:8px;}',
+    '.tg-title{text-align:center;font-size:13px;font-weight:600;color:var(--text);}',
+    '.tg-legend{display:flex;flex-wrap:wrap;justify-content:center;gap:4px 16px;padding:3px 10px 4px;font-size:11px;color:var(--text);}',
+    '.tg-legend small{color:var(--text3);}',
+    ':root{--tg-series-1:#338ced;--tg-series-2:#e76624;--tg-series-3:#00a888;}',
+    "[data-theme='light']{--tg-series-1:#257de0;--tg-series-2:#f47230;--tg-series-3:#00b894;}",
+    '.tg-sw{display:inline-block;margin-right:5px;vertical-align:middle;}',
+    '.tg-cv{display:block;width:100%;cursor:grab;}',
+    '.tg-cv.tg-drag{cursor:grabbing;}',
+    '.tg-axis{display:block;width:100%;}',
+    '.tg-cross{position:absolute;top:0;bottom:0;width:1px;background:var(--text);opacity:.45;pointer-events:none;display:none;}',
+    '.tg-tip{position:absolute;pointer-events:none;display:none;background:var(--s2);border:1px solid var(--border2);border-radius:6px;padding:6px 8px;font-size:11px;color:var(--text);z-index:var(--z-chrome, 10);white-space:nowrap;box-shadow:0 4px 14px rgba(0,0,0,.35);}',
+    '.tg-selbox{position:absolute;top:0;bottom:0;background:var(--accent-dim);border-left:1px solid var(--accent);border-right:1px solid var(--accent);pointer-events:none;display:none;}',
+    '</style>',
+  ].join('');
+}
+
+/**
+ * The trend units a scope shows (one entry per unit that has a graph point list).
+ * scope = { projId, bldgId }: one building of one project (the project's Trend Graph tab);
+ *         { projId: null, bldgId: null }: every project of this browser (the Trend Graphs page).
+ */
+function btGraphScopeUnits(scope) {
+  var out = [];
+  var projects = sget('en_projects', []);
+  projects.forEach(function (proj) {
+    if (scope.projId && String(proj.id) !== String(scope.projId)) return;
+    var buildings = btGetData(proj.id).buildings || {};
+    Object.keys(buildings).forEach(function (bk) {
+      if (scope.bldgId && bk !== scope.bldgId) return;
+      var equipment = buildings[bk].equipment || {};
+      Object.keys(equipment).forEach(function (tag) {
+        if (!equipment[tag].graph) return;
+        out.push({
+          projId: proj.id,
+          projName: proj.name || String(proj.id),
+          bldgId: bk,
+          bldgName: buildings[bk].name || bk,
+          tag: tag,
+          label: equipment[tag].label || tag,
+        });
+      });
+    });
+  });
+  return out;
+}
+
+/** One Trend Graph, drawn into host. Both views use it: the project's Trend Graph tab and the Trend Graphs page. */
+function btRenderTrendGraphIn(host, scope) {
+  if (!host) return;
+  btGraphReleaseHost(host);
+  var all = scope.projId === null;
+  var t0 = Date.now();
+  var units = btGraphScopeUnits(scope);
+  var importBtn = all
+    ? '<div style="margin-top:14px;"><button class="tg-btn" id="tg-import-empty" type="button" onclick="btOpenImportModal(true)">Import Trend Data</button></div>'
+    : '';
+  if (!units.length) {
+    host.innerHTML =
+      '<div style="padding:40px;text-align:center;color:var(--text3);font-size:13px;">' +
+      (all
+        ? 'No trend data yet. Import a PulseForge trend CSV.'
+        : 'No trend graph data for this building. Use Import Trend Data with a PulseForge trend CSV.') +
+      importBtn + '</div>' + (all ? btGraphCss() : '');
+    _btG = null;
+    return;
+  }
+  host.innerHTML = '<div style="padding:40px;text-align:center;color:var(--text3);font-size:13px;">Loading trend data...</div>';
+  var token = {};
+  _btGraphToken = token;
+  Promise.all(
+    units.map(function (u) {
+      return btGraphGet(btGraphKey(u.projId, u.bldgId, u.tag));
+    }),
+  ).then(function (recs) {
+    if (_btGraphToken !== token) return;
+    var points = [];
+    var missing = []; // units whose samples are not in this browser: named in the summary line, never skipped without a word
+    recs.forEach(function (rec, ri) {
+      var u = units[ri];
+      if (!rec) {
+        missing.push(all ? u.projName + ' / ' + u.bldgName + ' / ' + u.label : u.label);
+        return;
+      }
+      rec.points.forEach(function (p) {
+        var kind = btGraphKind(p.name, p.y);
+        points.push({
+          key: btGraphKey(u.projId, u.bldgId, rec.tag) + '|' + p.name, // project, building, unit and point: unique across projects
+          unitKey: u.projId + '|' + u.bldgId + '|' + rec.tag,
+          projId: u.projId,
+          projName: u.projName,
+          bldgId: u.bldgId,
+          bldgName: u.bldgName,
+          unit: rec.tag,
+          unitLabel: rec.label,
+          name: p.name,
+          t: p.t,
+          y: p.y,
+          n: p.t.length,
+          first: p.t[0],
+          last: p.t[p.t.length - 1],
+          kind: kind,
+          gap: btGraphGapLimit(p.t, !!kind.binary),
+        });
+      });
+    });
+    if (!points.length) {
+      host.innerHTML =
+        '<div style="padding:40px;text-align:center;color:var(--text3);font-size:13px;">The trend samples are not stored in this browser. Import the PulseForge trend CSV again here.' +
+        (missing.length && all ? '<br />Not in this browser: ' + _escHtml(missing.join(', ')) : '') +
+        importBtn + '</div>' + (all ? btGraphCss() : '');
+      _btG = null;
+      return;
+    }
+    var keep = _btG && _btG.scope.projId === scope.projId && _btG.scope.bldgId === scope.bldgId ? _btG : null;
+    _btG = {
+      scope: scope,
+      host: host,
+      projId: scope.projId,
+      bldgId: scope.bldgId,
+      points: points,
+      selected: {},
+      period: keep ? keep.period : 'raw',
+      derived: {},
+      frames: [],
+      missing: missing,
+      loadMs: Date.now() - t0,
+    };
+    var prevSel = keep ? keep.selected : null;
+    var any = false;
+    if (prevSel)
+      points.forEach(function (p) {
+        if (prevSel[p.key]) {
+          _btG.selected[p.key] = true;
+          any = true;
+        }
+      });
+    if (!any)
+      points.slice(0, 6).forEach(function (p) {
+        _btG.selected[p.key] = true;
+      });
+    btGraphResetWindow();
+    btGraphBuild();
+  });
+}
+
+/** One graph on the page at a time (the element ids are shared): the graph of another host is removed first. */
+function btGraphReleaseHost(host) {
+  if (_btG && _btG.host && _btG.host !== host) _btG.host.innerHTML = '';
+}
+
+/** The project's Trend Graph tab: the trend data of the building chosen in the header. */
+function btRenderTrendGraph(projId) {
+  btRenderTrendGraphIn(document.getElementById('bt-subtab-body'), { projId: projId, bldgId: _btSelBldg });
+}
+
+/** The Trend Graphs page (sidebar): the trend data of every project in this browser. */
+function btRenderTrendGraphsPage() {
+  btRenderTrendGraphIn(document.getElementById('trendgraphs-host'), { projId: null, bldgId: null });
+}
+var _btGraphToken = null;
+
+function btGraphSummaryText() {
+  var ext = btGraphExtent(null);
+  var projCount = {};
+  _btG.points.forEach(function (p) {
+    projCount[p.projId] = true;
+  });
+  projCount = Object.keys(projCount).length;
+  var txt =
+    'Data: ' + _btG.points.length + ' points' +
+    (_btG.scope.projId === null ? ' in ' + projCount + (projCount === 1 ? ' project' : ' projects') : '') +
+    ', ' + btGMdy(ext.first) + ' - ' + btGMdy(ext.last);
+  if (_btG.missing && _btG.missing.length) {
+    txt += '. Not in this browser (import the CSV again here): ' + _btG.missing.join(', ');
+  }
+  return txt;
+}
+
+function btGraphRangeText() {
+  if (_btG.period === 'week') return 'Average week of ' + btGDmy(_btG.t0) + '..' + btGDmy(_btG.t1);
+  if (_btG.t1 - _btG.t0 <= 3 * 86400000) return btGDmy(_btG.t0) + ' ' + btGHm(_btG.t0) + '..' + btGDmy(_btG.t1) + ' ' + btGHm(_btG.t1);
+  return btGDmy(_btG.t0) + '..' + btGDmy(_btG.t1);
+}
+
+/** One group line (project, building or unit) with its point count and first-last date. depth moves it to the right. */
+function btGraphGroupLine(label, ps, depth) {
+  var first = Math.min.apply(null, ps.map(function (p) { return p.first; }));
+  var last = Math.max.apply(null, ps.map(function (p) { return p.last; }));
+  return (
+    '<div class="tg-grp" style="padding-left:' + (4 + depth * 14) + 'px">' + _escHtml(label) + ' <small>' + ps.length + (ps.length === 1 ? ' point, ' : ' points, ') + btGMdy(first) + ' - ' + btGMdy(last) + '</small></div>'
+  );
+}
+
+/** Group the points by the key function; the groups keep the order of the points. */
+function btGraphGroupBy(points, keyOf) {
+  var by = {};
+  var order = [];
+  points.forEach(function (p) {
+    var k = keyOf(p);
+    if (!by[k]) {
+      by[k] = [];
+      order.push(k);
+    }
+    by[k].push(p);
+  });
+  return order.map(function (k) {
+    return by[k];
+  });
+}
+
+function btGraphPanelHtml(filter) {
+  var f = String(filter || '').toLowerCase();
+  var all = _btG.scope.projId === null;
+  var shown = _btG.points.filter(function (p) {
+    return !f || ((all ? p.projName + ' ' + p.bldgName + ' ' : '') + p.unitLabel + ' ' + p.name).toLowerCase().indexOf(f) >= 0;
+  });
+  if (!shown.length) return '<div style="padding:8px;font-size:12px;color:var(--text3);">No point matches.</div>';
+  // the Trend Graphs page groups Project > Building > Unit; the project's tab holds one building: Unit only
+  var unitDepth = all ? 2 : 0;
+  function unitsHtml(ps) {
+    return btGraphGroupBy(ps, function (p) {
+      return p.unitKey;
+    })
+      .map(function (up) {
+        return (
+          btGraphGroupLine(up[0].unitLabel, up, unitDepth) +
+          up
+            .map(function (p) {
+              return (
+                '<label class="tg-row" style="padding-left:' + (14 + unitDepth * 14) + 'px" data-key="' + _escHtml(p.key) + '"><input type="checkbox"' + (_btG.selected[p.key] ? ' checked' : '') + ' />' +
+                '<span class="tg-nm" title="' + _escHtml(p.name) + '">' + _escHtml(p.name) + '</span>' +
+                '<small>' + btGMdy(p.first) + ' - ' + btGMdy(p.last) + ', ' + p.n.toLocaleString() + ' values</small></label>'
+              );
+            })
+            .join('')
+        );
+      })
+      .join('');
+  }
+  if (!all) return unitsHtml(shown);
+  return btGraphGroupBy(shown, function (p) {
+    return p.projId;
+  })
+    .map(function (pp) {
+      return (
+        btGraphGroupLine(pp[0].projName, pp, 0) +
+        btGraphGroupBy(pp, function (p) {
+          return p.bldgId;
+        })
+          .map(function (bp) {
+            return btGraphGroupLine(bp[0].bldgName, bp, 1) + unitsHtml(bp);
+          })
+          .join('')
+      );
+    })
+    .join('');
+}
+
+function btGraphBuild() {
+  if (!_btG) return;
+  var body = _btG.host;
+  if (!body) return;
+  var periodOpts = BT_G_PERIODS.map(function (p) {
+    return '<option value="' + p.id + '"' + (p.id === _btG.period ? ' selected' : '') + '>' + p.label + '</option>';
+  }).join('');
+  var presetOpts =
+    BT_G_PRESETS.map(function (p) {
+      return '<option value="' + p.id + '"' + (p.id === _btG.preset ? ' selected' : '') + '>' + p.label + '</option>';
+    }).join('') + '<option value="custom"' + (_btG.preset === 'custom' ? ' selected' : '') + '>Custom range</option>';
+  body.innerHTML =
+    btGraphCss() +
+    '<div class="tg-root" id="bt-tg">' +
+    '<div class="tg-bar" id="tg-bar">' +
+    '<button class="tg-btn" id="tg-select" type="button" aria-haspopup="true" aria-expanded="false">Select \u25BE</button>' +
+    '<div class="tg-panel" id="tg-panel" style="display:none;"><input type="text" id="tg-search" placeholder="Search points" /><div id="tg-list"></div></div>' +
+    '<span class="tg-sep"></span>' +
+    '<button class="tg-btn" id="tg-prev" type="button" title="Earlier">&lt;</button>' +
+    '<span class="tg-range" id="tg-range"></span>' +
+    '<button class="tg-btn" id="tg-next" type="button" title="Later">&gt;</button>' +
+    '<span class="tg-sep"></span>' +
+    '<select class="tg-sel" id="tg-period" title="Period">' + periodOpts + '</select>' +
+    '<select class="tg-sel" id="tg-preset" title="Range">' + presetOpts + '</select>' +
+    '<span class="tg-sep"></span>' +
+    '<button class="tg-btn" id="tg-zin" type="button">Zoom in</button>' +
+    '<button class="tg-btn" id="tg-zout" type="button">Zoom out</button>' +
+    '<button class="tg-btn" id="tg-reset" type="button">Reset</button>' +
+    (_btG.scope.projId === null
+      ? '<button class="tg-btn" id="tg-import" type="button" style="margin-left:auto" onclick="btOpenImportModal(true)">Import Trend Data</button>'
+      : '') +
+    '</div>' +
+    '<div class="tg-sum" id="tg-sum"></div>' +
+    '<div class="tg-charts" id="tg-charts"></div>' +
+    '</div>';
+  document.getElementById('tg-sum').textContent = btGraphSummaryText();
+  document.getElementById('tg-list').innerHTML = btGraphPanelHtml('');
+  btGraphWireToolbar();
+  btGraphBuildCharts();
+}
+
+function btGraphWireToolbar() {
+  var panel = document.getElementById('tg-panel');
+  var selBtn = document.getElementById('tg-select');
+  function setOpen(open) {
+    panel.style.display = open ? '' : 'none';
+    selBtn.setAttribute('aria-expanded', open ? 'true' : 'false');
+  }
+  selBtn.onclick = function (e) {
+    e.stopPropagation();
+    setOpen(panel.style.display === 'none');
+    if (panel.style.display !== 'none') document.getElementById('tg-search').focus();
+  };
+  if (_btG.outsideHandler) document.removeEventListener('mousedown', _btG.outsideHandler, true);
+  if (_btG.keyHandler) document.removeEventListener('keydown', _btG.keyHandler, true);
+  _btG.outsideHandler = function (e) {
+    var p = document.getElementById('tg-panel');
+    if (!p) {
+      document.removeEventListener('mousedown', _btG.outsideHandler, true);
+      return;
+    }
+    if (p.style.display !== 'none' && !p.contains(e.target) && e.target !== document.getElementById('tg-select')) setOpen(false);
+  };
+  _btG.keyHandler = function (e) {
+    if (e.key === 'Escape') setOpen(false);
+  };
+  document.addEventListener('mousedown', _btG.outsideHandler, true);
+  document.addEventListener('keydown', _btG.keyHandler, true);
+  document.getElementById('tg-search').oninput = function () {
+    document.getElementById('tg-list').innerHTML = btGraphPanelHtml(this.value);
+  };
+  document.getElementById('tg-list').onchange = function (e) {
+    var row = e.target.closest('.tg-row');
+    if (!row) return;
+    var key = row.getAttribute('data-key');
+    if (e.target.checked) {
+      if (btGraphSelectedPoints().length >= BT_GRAPH_MAX_SERIES) {
+        e.target.checked = false;
+        document.getElementById('tg-sum').textContent = 'Up to ' + BT_GRAPH_MAX_SERIES + ' points at once. Clear one first.';
+        return;
+      }
+      _btG.selected[key] = true;
+    } else {
+      delete _btG.selected[key];
+    }
+    document.getElementById('tg-sum').textContent = btGraphSummaryText();
+    var ext = btGraphExtentOfView();
+    if (ext) btGraphSetWindow(_btG.t0, _btG.t1);
+    btGraphBuildCharts();
+  };
+  document.getElementById('tg-period').onchange = function () {
+    _btG.period = this.value;
+    btGraphBuildCharts();
+  };
+  document.getElementById('tg-preset').onchange = function () {
+    if (this.value === 'custom') return;
+    btGraphApplyPreset(this.value);
+    btGraphDraw();
+  };
+  document.getElementById('tg-prev').onclick = function () {
+    var w = _btG.t1 - _btG.t0;
+    btGraphSetWindow(_btG.t0 - w, _btG.t1 - w);
+    btGraphDraw();
+  };
+  document.getElementById('tg-next').onclick = function () {
+    var w = _btG.t1 - _btG.t0;
+    btGraphSetWindow(_btG.t0 + w, _btG.t1 + w);
+    btGraphDraw();
+  };
+  document.getElementById('tg-zin').onclick = function () {
+    var w = _btG.t1 - _btG.t0;
+    var c = _btG.t0 + w / 2;
+    btGraphSetWindow(c - w / 4, c + w / 4);
+    btGraphDraw();
+  };
+  document.getElementById('tg-zout').onclick = function () {
+    var w = _btG.t1 - _btG.t0;
+    var c = _btG.t0 + w / 2;
+    btGraphSetWindow(c - w, c + w);
+    btGraphDraw();
+  };
+  document.getElementById('tg-reset').onclick = function () {
+    btGraphResetWindow();
+    btGraphDraw();
+  };
+}
+
+var BT_GRAPH_PANE_MAX = 3; // lines cross, so every pair must stay apart: only 3 colors pass the colorblind check for all pairs
+
+/** "Project / Building / Unit Point": the name of a line that shares a pane with lines of another project or building. */
+function btGraphLineLabel(p) {
+  return p.projName + ' / ' + p.bldgName + ' / ' + p.unitLabel + ' ' + p.name;
+}
+
+/** Swatch (short line) in the point's color, for the legend and the tooltip. */
+function btGraphSwatch(p) {
+  return '<svg class="tg-sw" width="18" height="8" aria-hidden="true"><line x1="1" y1="4" x2="17" y2="4" stroke="' + p.color + '" stroke-width="2.5"/></svg>';
+}
+
+/**
+ * One color per line in a pane (a pane holds at most BT_GRAPH_PANE_MAX lines). The color follows the point, not its place
+ * in the selection: the start color is the point's rank among ALL points of its kind; a color already used in the pane
+ * moves the point to the next free color.
+ */
+function btGraphAssignColors(panes, palette) {
+  var rankInKind = {};
+  var kindCount = {};
+  _btG.points.forEach(function (p) {
+    var k = p.kind.id;
+    kindCount[k] = kindCount[k] || 0;
+    rankInKind[p.key] = kindCount[k]++;
+  });
+  panes.forEach(function (pane) {
+    var used = {};
+    pane.points.forEach(function (p) {
+      var idx = rankInKind[p.key] % palette.length;
+      for (var tries = 0; tries < palette.length && used[idx]; tries++) idx = (idx + 1) % palette.length;
+      used[idx] = true;
+      p.color = palette[idx];
+    });
+  });
+}
+
+function btGraphThemeColors(root) {
+  var probe = document.createElement('span');
+  probe.style.display = 'none';
+  root.appendChild(probe);
+  function res(v) {
+    probe.style.color = v;
+    return getComputedStyle(probe).color;
+  }
+  var out = {
+    text: res('var(--text)'),
+    text3: res('var(--text3)'),
+    bg: res('var(--s3)'),
+    border: res('var(--border2)'),
+    // dataviz reference palette, slots 1-3: the only 3 that pass the colorblind check for every pair (BT_GRAPH_PANE_MAX)
+    palette: ['var(--tg-series-1)', 'var(--tg-series-2)', 'var(--tg-series-3)'].map(res),
+  };
+  root.removeChild(probe);
+  return out;
+}
+
+/** Build the pane cards (structure) for the selected points, then draw. */
+function btGraphBuildCharts() {
+  var host = document.getElementById('tg-charts');
+  if (!host) return;
+  var sel = btGraphSelectedPoints();
+  _btG.theme = btGraphThemeColors(host);
+  var multiUnit = {};
+  sel.forEach(function (p) {
+    multiUnit[p.unitKey] = true;
+  });
+  var showUnit = Object.keys(multiUnit).length > 1;
+  var groups = {};
+  var order = [];
+  sel.forEach(function (p) {
+    if (!groups[p.kind.id]) {
+      groups[p.kind.id] = { kind: p.kind, points: [] };
+      order.push(p.kind.id);
+    }
+    groups[p.kind.id].points.push(p);
+  });
+  order.sort(function (a, b) {
+    return groups[a].kind.order - groups[b].kind.order;
+  });
+  // a kind with more lines than BT_GRAPH_PANE_MAX gets more panes of the same kind (on/off lanes stay in one pane)
+  _btG.panes = [];
+  order.forEach(function (id) {
+    var g = groups[id];
+    if (g.kind.binary || g.points.length <= BT_GRAPH_PANE_MAX) {
+      _btG.panes.push({ kind: g.kind, label: g.kind.label, points: g.points });
+      return;
+    }
+    var nParts = Math.ceil(g.points.length / BT_GRAPH_PANE_MAX);
+    for (var part = 0; part < nParts; part++) {
+      _btG.panes.push({
+        kind: g.kind,
+        label: g.kind.label + ' (' + (part + 1) + ' of ' + nParts + ')',
+        points: g.points.slice(part * BT_GRAPH_PANE_MAX, (part + 1) * BT_GRAPH_PANE_MAX),
+      });
+    }
+  });
+  btGraphAssignColors(_btG.panes, _btG.theme.palette);
+  _btG.panes.forEach(function (pane) {
+    var places = {};
+    pane.points.forEach(function (p) {
+      places[p.projId + '|' + p.bldgId] = true;
+    });
+    pane.mixed = Object.keys(places).length > 1; // lines of different projects or buildings: every line names its project and building
+  });
+  if (!sel.length) {
+    host.innerHTML = '<div style="padding:40px;text-align:center;color:var(--text3);font-size:13px;">Choose points with Select.</div>';
+    btGraphUpdateBar();
+    return;
+  }
+  var avail = Math.max(360, window.innerHeight - host.getBoundingClientRect().top - 40);
+  var onoffCount = groups.onoff ? groups.onoff.points.length : 0;
+  var analog = _btG.panes.filter(function (p) {
+    return !p.kind.binary;
+  });
+  var onoffH = onoffCount ? 26 * onoffCount + 20 : 0;
+  var chrome = 62; // card title + legend + padding
+  var plotH = analog.length ? Math.max(90, Math.floor((avail - onoffH - chrome * _btG.panes.length - 30) / analog.length)) : 0;
+  plotH = Math.min(plotH, 300);
+  var html = _btG.panes
+    .map(function (pane, pi) {
+      var legend = pane.points
+        .map(function (p) {
+          return (
+            '<span class="tg-leg">' + btGraphSwatch(p) +
+            _escHtml(pane.mixed ? btGraphLineLabel(p) : (showUnit ? p.unitLabel + ' ' : '') + p.name) +
+            ' <small>' + btGMdy(p.first) + ' - ' + btGMdy(p.last) + '</small></span>'
+          );
+        })
+        .join('');
+      pane.height = pane.kind.binary ? onoffH : plotH;
+      return (
+        '<div class="tg-card" data-pane="' + pi + '"><div class="tg-title">' + _escHtml(pane.label) + '</div>' +
+        '<div class="tg-legend">' + legend + '</div>' +
+        '<canvas class="tg-cv" data-pane="' + pi + '" style="height:' + pane.height + 'px"></canvas></div>'
+      );
+    })
+    .join('');
+  html +=
+    '<canvas class="tg-axis" id="tg-axis" style="height:26px"></canvas>' +
+    '<div class="tg-cross" id="tg-cross"></div><div class="tg-selbox" id="tg-selbox"></div><div class="tg-tip" id="tg-tip"></div>';
+  host.innerHTML = html;
+  var dpr = window.devicePixelRatio || 1;
+  var cw = host.clientWidth - 2; // the card border is 1 px each side; the axis canvas gets the same width and a 1 px margin
+  Array.prototype.forEach.call(host.querySelectorAll('canvas'), function (cv) {
+    var h = parseFloat(cv.style.height);
+    cv.style.width = cw + 'px';
+    if (cv.id === 'tg-axis') cv.style.marginLeft = '1px';
+    cv.width = Math.round(cw * dpr);
+    cv.height = Math.round(h * dpr);
+  });
+  _btG.width = cw;
+  btGraphWireCharts(host);
+  btGraphDraw();
+}
+
+function btGraphUpdateBar() {
+  var r = document.getElementById('tg-range');
+  if (!r || !_btG) return;
+  r.textContent = btGraphRangeText();
+  var preset = document.getElementById('tg-preset');
+  if (preset) preset.value = _btG.preset;
+  var weekly = _btG.period === 'week';
+  ['tg-prev', 'tg-next', 'tg-zin', 'tg-zout'].forEach(function (id) {
+    var b = document.getElementById(id);
+    if (b) b.disabled = false;
+  });
+  var ext = btGraphExtentOfView();
+  var prev = document.getElementById('tg-prev');
+  var next = document.getElementById('tg-next');
+  if (ext && prev && next) {
+    prev.disabled = _btG.t0 <= ext.first;
+    next.disabled = _btG.t1 >= ext.last;
+  }
+  var host = document.getElementById('tg-charts');
+  if (host) host.setAttribute('data-weekly', weekly ? '1' : '0');
+}
+
+/* ---- time axis ---- */
+
+function btGraphTimeTicks(v0, v1, maxTicks) {
+  var span = v1 - v0;
+  var out = [];
+  var mins = [1, 5, 15, 30, 60, 120, 180, 360, 720];
+  var i;
+  var guard = 0;
+  for (i = 0; i < mins.length; i++) {
+    if (span / (mins[i] * 60000) <= maxTicks) {
+      var d = new Date(v0);
+      d.setHours(0, 0, 0, 0);
+      while (d.getTime() <= v1 && guard++ < 4000) {
+        for (var k = 0; k * mins[i] < 1440; k++) {
+          var tt = new Date(d.getFullYear(), d.getMonth(), d.getDate(), 0, k * mins[i]).getTime();
+          if (tt >= v0 && tt <= v1) out.push({ t: tt, label: k === 0 ? btGDmy(tt).slice(0, 6) : btGHm(tt), major: k === 0 });
+        }
+        d.setDate(d.getDate() + 1);
+      }
+      return out;
+    }
+  }
+  var days = [1, 2, 7, 14];
+  for (i = 0; i < days.length; i++) {
+    if (span / (days[i] * 86400000) <= maxTicks) {
+      var dd = new Date(v0);
+      dd.setHours(0, 0, 0, 0);
+      while (dd.getTime() <= v1 && guard++ < 8000) {
+        if (dd.getTime() >= v0) out.push({ t: dd.getTime(), label: btGDmy(dd.getTime()).slice(0, 6), major: dd.getDate() === 1 });
+        dd.setDate(dd.getDate() + days[i]);
+      }
+      return out;
+    }
+  }
+  var months = [1, 3, 6, 12, 24, 60];
+  for (i = 0; i < months.length; i++) {
+    if (span / (months[i] * 30.4 * 86400000) <= maxTicks || i === months.length - 1) {
+      var st = new Date(v0);
+      var mo = st.getMonth() - (st.getMonth() % months[i]);
+      var m = new Date(st.getFullYear(), months[i] >= 12 ? 0 : mo, 1);
+      while (m.getTime() <= v1 && guard++ < 8000) {
+        if (m.getTime() >= v0)
+          out.push({ t: m.getTime(), label: months[i] >= 12 ? '' + m.getFullYear() : BT_G_MON[m.getMonth()] + ' ' + m.getFullYear(), major: m.getMonth() === 0 });
+        m = new Date(m.getFullYear(), m.getMonth() + months[i], 1);
+      }
+      return out;
+    }
+  }
+  return out;
+}
+
+function btGraphWeekTicks() {
+  var out = [];
+  for (var d = 0; d < 7; d++) {
+    var t = new Date(2001, 0, 1 + d).getTime();
+    out.push({ t: t, label: BT_G_DAY[(d + 1) % 7], major: true });
+    out.push({ t: t + 12 * BT_G_HOUR, label: '12:00', major: false });
+  }
+  return out;
+}
+
+/* ---- drawing ---- */
+
+function btGraphYRange(pane, period, w0, w1, v0, v1) {
+  var mn = Infinity;
+  var mx = -Infinity;
+  pane.points.forEach(function (p) {
+    var s = btGraphSeriesFor(p, period, w0, w1);
+    var lo = Math.max(0, btGraphLowerBound(s.t, v0) - 1);
+    var hi = Math.min(s.t.length, btGraphLowerBound(s.t, v1 + 1) + 1);
+    for (var i = lo; i < hi; i++) {
+      var v = s.y[i];
+      if (v < mn) mn = v;
+      if (v > mx) mx = v;
+    }
+  });
+  if (mn > mx) return [0, 1];
+  if (pane.kind.id === 'percent' && mn >= -0.5 && mx <= 100.5) return [Math.min(0, mn), Math.max(100, mx)];
+  if (mx === mn) return [mn - 1, mx + 1];
+  var pad = (mx - mn) * 0.08;
+  return [mn - pad, mx + pad];
+}
+
+/** One series as a step line: per pixel column the first, lowest, highest and last value; held between real samples; a gap is not drawn. */
+function btGraphDrawSeries(ctx, s, v0, v1, x0, plotW, yMap, color, span) {
+  var t = s.t;
+  var y = s.y;
+  var n = t.length;
+  span.min = Infinity;
+  span.max = -Infinity;
+  if (!n) return;
+  var scale = plotW / (v1 - v0);
+  var edge = x0 + plotW;
+  var lo = btGraphLowerBound(t, v0);
+  var hi = btGraphLowerBound(t, v1 + 1); // first sample after the window
+  var preIdx = lo > 0 ? lo - 1 : -1;
+  var preY = preIdx >= 0 ? yMap(y[preIdx]) : null;
+  ctx.strokeStyle = color;
+  ctx.fillStyle = color;
+  ctx.lineWidth = 1.5;
+  ctx.lineJoin = 'round';
+  ctx.beginPath();
+  var pen = false;
+  var penY = 0;
+  var penX = 0;
+  var subLen = 0;
+  var dots = [];
+  function track(px) {
+    if (px < span.min) span.min = px;
+    if (px > span.max) span.max = px;
+  }
+  function begin(px, py) {
+    ctx.moveTo(px, py);
+    pen = true;
+    penX = px;
+    penY = py;
+    subLen = 0;
+    track(px);
+  }
+  function line(px, py) {
+    ctx.lineTo(px, py);
+    penX = px;
+    penY = py;
+    subLen++;
+    track(px);
+  }
+  function endSub() {
+    if (pen && subLen === 0) dots.push([penX, penY]);
+    pen = false;
+  }
+  var col = null;
+  function emit(c, connect) {
+    var x = Math.min(edge, Math.max(x0, c.c + 0.5));
+    if (connect && !pen && preY !== null) {
+      begin(x0, preY);
+      preY = null;
+    }
+    if (!pen || !connect) {
+      endSub();
+      begin(x, c.first);
+    } else {
+      line(x, penY);
+      line(x, c.first);
+    }
+    if (c.min !== c.max) {
+      if (c.last >= c.first) {
+        line(x, c.min);
+        line(x, c.max);
+      } else {
+        line(x, c.max);
+        line(x, c.min);
+      }
+    }
+    line(x, c.last);
+  }
+  var prev = preIdx;
+  var connectNext = false;
+  for (var i = lo; i < hi; i++) {
+    var x = x0 + (t[i] - v0) * scale;
+    var cNo = Math.floor(x);
+    var yy = yMap(y[i]);
+    var valid = prev >= 0 && t[i] - t[prev] <= s.gap;
+    if (col && cNo === col.c && valid) {
+      if (yy < col.min) col.min = yy;
+      if (yy > col.max) col.max = yy;
+      col.last = yy;
+    } else {
+      if (col) emit(col, col.connect);
+      col = { c: cNo, first: yy, min: yy, max: yy, last: yy, connect: valid };
+    }
+    prev = i;
+  }
+  if (col) emit(col, col.connect);
+  // hold to the right edge only when a real sample follows the window and the gap to it is not too long
+  if (hi < n && prev >= 0 && t[hi] - t[prev] <= s.gap) {
+    if (pen) line(edge, penY);
+    else if (preY !== null && lo === hi) {
+      begin(x0, preY);
+      line(edge, preY);
+    }
+  }
+  endSub();
+  ctx.stroke();
+  for (var d = 0; d < dots.length; d++) ctx.fillRect(dots[d][0] - 1.5, dots[d][1] - 1.5, 3, 3);
+}
+
+function btGraphDrawPane(cv, pane, ticks, w0, w1, v0, v1, frozen) {
+  var ctx = cv.getContext('2d');
+  var dpr = window.devicePixelRatio || 1;
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  var W = cv.width / dpr;
+  var H = cv.height / dpr;
+  var L = BT_GRAPH_LEFT;
+  var plotW = W - L - BT_GRAPH_RIGHT;
+  var top = 6;
+  var bot = H - 6;
+  var th = _btG.theme;
+  ctx.clearRect(0, 0, W, H);
+  ctx.fillStyle = th.bg;
+  ctx.fillRect(0, 0, W, H);
+  ctx.font = '10px sans-serif';
+  ctx.textBaseline = 'middle';
+  function X(tm) {
+    return L + ((tm - v0) / (v1 - v0)) * plotW;
+  }
+  // vertical grid
+  ctx.globalAlpha = 0.12;
+  ctx.strokeStyle = th.text;
+  ctx.lineWidth = 1;
+  ticks.forEach(function (tk) {
+    var gx = Math.round(X(tk.t)) + 0.5;
+    ctx.beginPath();
+    ctx.moveTo(gx, top);
+    ctx.lineTo(gx, bot);
+    ctx.stroke();
+  });
+  var spans = {};
+  var yMaps = {};
+  if (pane.kind.binary) {
+    var K = pane.points.length;
+    var laneH = (bot - top) / K;
+    for (var j = 0; j < K; j++) {
+      var laneTop = top + j * laneH;
+      ctx.beginPath();
+      ctx.moveTo(L, Math.round(laneTop + laneH) + 0.5);
+      ctx.lineTo(L + plotW, Math.round(laneTop + laneH) + 0.5);
+      ctx.stroke();
+    }
+    ctx.globalAlpha = 1;
+    ctx.fillStyle = th.text3;
+    ctx.textAlign = 'right';
+    pane.points.forEach(function (p, j2) {
+      var lt = top + j2 * laneH;
+      ctx.fillText('on', L - 6, lt + 8);
+      ctx.fillText('off', L - 6, lt + laneH - 6);
+      yMaps[p.key] = function (v) {
+        return lt + laneH - 5 - v * (laneH - 10);
+      };
+    });
+    pane.yr = [0, 1];
+  } else {
+    if (!frozen || !pane.yr) pane.yr = btGraphYRange(pane, _btG.period, w0, w1, v0, v1);
+    var yr = pane.yr;
+    var ticksY = btNiceTicks(yr[0], yr[1], 6);
+    function Y(v) {
+      return bot - ((v - yr[0]) / (yr[1] - yr[0])) * (bot - top);
+    }
+    ticksY.forEach(function (tv) {
+      var gy = Math.round(Y(tv)) + 0.5;
+      ctx.globalAlpha = 0.12;
+      ctx.beginPath();
+      ctx.moveTo(L, gy);
+      ctx.lineTo(L + plotW, gy);
+      ctx.stroke();
+      ctx.globalAlpha = 1;
+      ctx.fillStyle = th.text3;
+      ctx.textAlign = 'right';
+      ctx.fillText(btGVal(tv), L - 6, gy);
+    });
+    pane.points.forEach(function (p) {
+      yMaps[p.key] = Y;
+    });
+  }
+  ctx.globalAlpha = 1;
+  ctx.save();
+  ctx.beginPath();
+  ctx.rect(L, top - 2, plotW, bot - top + 4);
+  ctx.clip();
+  pane.points.forEach(function (p) {
+    var s = btGraphSeriesFor(p, _btG.period, w0, w1);
+    var span = { min: Infinity, max: -Infinity };
+    btGraphDrawSeries(ctx, s, v0, v1, L, plotW, yMaps[p.key], p.color, span);
+    spans[p.key] = span;
+  });
+  ctx.restore();
+  ctx.globalAlpha = 0.3;
+  ctx.strokeStyle = th.text;
+  ctx.strokeRect(L + 0.5, top + 0.5, plotW, bot - top);
+  ctx.globalAlpha = 1;
+  pane.spans = spans;
+}
+
+function btGraphDrawAxis(ticks, v0, v1) {
+  var cv = document.getElementById('tg-axis');
+  if (!cv) return;
+  var ctx = cv.getContext('2d');
+  var dpr = window.devicePixelRatio || 1;
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  var W = cv.width / dpr;
+  var H = cv.height / dpr;
+  var plotW = W - BT_GRAPH_LEFT - BT_GRAPH_RIGHT;
+  ctx.clearRect(0, 0, W, H);
+  ctx.font = '10px sans-serif';
+  ctx.textBaseline = 'middle';
+  ctx.textAlign = 'center';
+  ctx.fillStyle = _btG.theme.text;
+  var lastRight = -1e9;
+  ticks.forEach(function (tk) {
+    if (!tk.label) return;
+    var x = BT_GRAPH_LEFT + ((tk.t - v0) / (v1 - v0)) * plotW;
+    var w = ctx.measureText(tk.label).width;
+    if (x - w / 2 < lastRight + 6) return;
+    ctx.fillText(tk.label, x, H / 2);
+    lastRight = x + w / 2;
+  });
+}
+
+/** Redraw every pane and the time axis. frozen: keep the y ranges (a drag in progress). Records the time of the draw. */
+function btGraphDraw(frozen) {
+  var host = document.getElementById('tg-charts');
+  if (!host || !_btG || !_btG.panes) return;
+  var started = performance.now();
+  var weekly = _btG.period === 'week';
+  var v0 = weekly ? BT_GRAPH_WEEK_REF : _btG.t0;
+  var v1 = weekly ? BT_GRAPH_WEEK_REF + 168 * BT_G_HOUR : _btG.t1;
+  _btG.v0 = v0;
+  _btG.v1 = v1;
+  var plotW = _btG.width - BT_GRAPH_LEFT - BT_GRAPH_RIGHT;
+  var ticks = weekly ? btGraphWeekTicks() : btGraphTimeTicks(v0, v1, Math.max(2, Math.floor(plotW / 90)));
+  _btG.ticks = ticks;
+  Array.prototype.forEach.call(host.querySelectorAll('canvas.tg-cv'), function (cv) {
+    var pane = _btG.panes[parseInt(cv.getAttribute('data-pane'), 10)];
+    btGraphDrawPane(cv, pane, ticks, _btG.t0, _btG.t1, v0, v1, frozen);
+  });
+  btGraphDrawAxis(ticks, v0, v1);
+  btGraphUpdateBar();
+  _btG.lastDrawMs = performance.now() - started;
+}
+
+/* ---- mouse: crosshair, drag pan (WebCTRL), shift+drag zoom ---- */
+
+function btGraphValueAt(s, tt, tol) {
+  var t = s.t;
+  var idx = btGraphLowerBound(t, tt + 1) - 1;
+  if (idx < 0) return null;
+  var next = idx < t.length - 1 ? t[idx + 1] - t[idx] <= s.gap : false;
+  if (next || tt - t[idx] <= tol) return s.y[idx];
+  return null;
+}
+
+function btGraphXToTime(clientX) {
+  var cv = document.querySelector('#tg-charts canvas.tg-cv, #tg-axis');
+  var r = cv.getBoundingClientRect();
+  var plotW = r.width - BT_GRAPH_LEFT - BT_GRAPH_RIGHT;
+  return { t: _btG.v0 + ((clientX - r.left - BT_GRAPH_LEFT) / plotW) * (_btG.v1 - _btG.v0), plotW: plotW, left: r.left };
+}
+
+function btGraphShowCross(host, e) {
+  var cross = document.getElementById('tg-cross');
+  var tip = document.getElementById('tg-tip');
+  var q = btGraphXToTime(e.clientX);
+  var hr = host.getBoundingClientRect();
+  var xr = e.clientX - q.left - BT_GRAPH_LEFT;
+  if (xr < 0 || xr > q.plotW || _btG.drag) {
+    cross.style.display = 'none';
+    tip.style.display = 'none';
+    return;
+  }
+  cross.style.display = 'block';
+  cross.style.left = e.clientX - hr.left + 'px';
+  var weekly = _btG.period === 'week';
+  var tol = ((_btG.v1 - _btG.v0) / q.plotW) * 3;
+  var head = weekly ? BT_G_DAY[new Date(q.t).getDay()] + ' ' + btGHm(q.t) : btGFull(q.t);
+  var rows = [];
+  _btG.panes.forEach(function (pane) {
+    pane.points.forEach(function (p) {
+      var s = btGraphSeriesFor(p, _btG.period, _btG.t0, _btG.t1);
+      var v = btGraphValueAt(s, q.t, tol);
+      rows.push(
+        '<div>' + btGraphSwatch(p) + _escHtml(pane.mixed ? btGraphLineLabel(p) : p.name) + ': <b>' + btGVal(v) + '</b></div>',
+      );
+    });
+  });
+  tip.innerHTML = '<div style="margin-bottom:3px;color:var(--text3);">' + head + '</div>' + rows.join('');
+  tip.style.display = 'block';
+  var tw = tip.offsetWidth;
+  var left = e.clientX - hr.left + 14;
+  if (left + tw > hr.width) left = e.clientX - hr.left - tw - 14;
+  tip.style.left = Math.max(0, left) + 'px';
+  tip.style.top = Math.max(0, e.clientY - hr.top + 14) + 'px';
+}
+
+function btGraphWireCharts(host) {
+  host.onmousemove = function (e) {
+    if (!_btG.drag) btGraphShowCross(host, e);
+  };
+  host.onmouseleave = function () {
+    if (_btG.drag) return;
+    document.getElementById('tg-cross').style.display = 'none';
+    document.getElementById('tg-tip').style.display = 'none';
+  };
+  host.onmousedown = function (e) {
+    var cv = e.target.closest ? e.target.closest('canvas.tg-cv') : null;
+    if (!cv || e.button !== 0 || _btG.period === 'week') return;
+    e.preventDefault();
+    var q = btGraphXToTime(e.clientX);
+    _btG.drag = { mode: e.shiftKey ? 'zoom' : 'pan', x: e.clientX, t0: _btG.t0, t1: _btG.t1, tStart: q.t, plotW: q.plotW, left: q.left };
+    document.getElementById('tg-cross').style.display = 'none';
+    document.getElementById('tg-tip').style.display = 'none';
+    if (_btG.drag.mode === 'pan') cv.classList.add('tg-drag');
+    document.addEventListener('mousemove', btGraphDragMove, true);
+    document.addEventListener('mouseup', btGraphDragEnd, true);
+  };
+}
+
+function btGraphDragMove(e) {
+  var d = _btG && _btG.drag;
+  if (!d) return;
+  var host = document.getElementById('tg-charts');
+  if (d.mode === 'zoom') {
+    var box = document.getElementById('tg-selbox');
+    var hr = host.getBoundingClientRect();
+    var a = Math.min(d.x, e.clientX);
+    var b = Math.max(d.x, e.clientX);
+    box.style.display = 'block';
+    box.style.left = a - hr.left + 'px';
+    box.style.width = b - a + 'px';
+    d.xNow = e.clientX;
+    return;
+  }
+  var dt = (-(e.clientX - d.x) * (d.t1 - d.t0)) / d.plotW;
+  btGraphSetWindow(d.t0 + dt, d.t1 + dt);
+  if (!_btG.raf) {
+    _btG.raf = requestAnimationFrame(function () {
+      _btG.raf = 0;
+      var t = performance.now();
+      btGraphDraw(true); // y axes stay as they were at mouse-down
+      _btG.frames.push(performance.now() - t);
+      if (_btG.frames.length > 200) _btG.frames.shift(); // keep the last 200 frame times only
+    });
+  }
+}
+
+function btGraphDragEnd(e) {
+  var d = _btG && _btG.drag;
+  document.removeEventListener('mousemove', btGraphDragMove, true);
+  document.removeEventListener('mouseup', btGraphDragEnd, true);
+  if (!d) return;
+  _btG.drag = null;
+  var box = document.getElementById('tg-selbox');
+  if (box) box.style.display = 'none';
+  Array.prototype.forEach.call(document.querySelectorAll('.tg-cv'), function (cv) {
+    cv.classList.remove('tg-drag');
+  });
+  if (_btG.raf) {
+    cancelAnimationFrame(_btG.raf);
+    _btG.raf = 0;
+  }
+  if (d.mode === 'zoom') {
+    var xe = e.clientX;
+    if (Math.abs(xe - d.x) >= 5) {
+      var q0 = (Math.min(d.x, xe) - d.left - BT_GRAPH_LEFT) / d.plotW;
+      var q1 = (Math.max(d.x, xe) - d.left - BT_GRAPH_LEFT) / d.plotW;
+      var w = _btG.t1 - _btG.t0;
+      btGraphSetWindow(_btG.t0 + Math.max(0, q0) * w, _btG.t0 + Math.min(1, q1) * w);
+    }
+  }
+  btGraphDraw(false);
+}
+
+/** What the graph shows now (for the test and for support): window, y ranges, where each line was drawn. */
+function btGraphState() {
+  if (!_btG) return null;
+  var cv = document.querySelector('#tg-charts canvas.tg-cv');
+  return {
+    t0: _btG.t0,
+    t1: _btG.t1,
+    v0: _btG.v0,
+    v1: _btG.v1,
+    period: _btG.period,
+    preset: _btG.preset,
+    scope: _btG.scope,
+    summary: btGraphSummaryText(),
+    selected: Object.keys(_btG.selected),
+    points: _btG.points.map(function (p) {
+      return { key: p.key, name: p.name, unit: p.unit, projId: p.projId, bldgId: p.bldgId, n: p.n, first: p.first, last: p.last, kind: p.kind.id };
+    }),
+    panes: (_btG.panes || []).map(function (pn) {
+      return {
+        kind: pn.kind.id,
+        mixed: !!pn.mixed,
+        yr: pn.yr,
+        series: pn.points.map(function (p) {
+          var sp = (pn.spans || {})[p.key] || {};
+          return { key: p.key, xMin: sp.min, xMax: sp.max, color: p.color };
+        }),
+      };
+    }),
+    plot: cv ? { left: BT_GRAPH_LEFT, width: cv.getBoundingClientRect().width - BT_GRAPH_LEFT - BT_GRAPH_RIGHT } : null,
+    lastDrawMs: _btG.lastDrawMs,
+    frames: _btG.frames.slice(),
+    loadMs: _btG.loadMs,
+    rangeText: btGraphRangeText(),
+  };
+}
+
+var _btGraphResizeTimer = null;
+if (typeof window.addEventListener === 'function') window.addEventListener('resize', function () {
+  clearTimeout(_btGraphResizeTimer);
+  _btGraphResizeTimer = setTimeout(function () {
+    var chartsEl = document.getElementById('tg-charts');
+    if (_btG && chartsEl && chartsEl.clientWidth > 0) btGraphBuildCharts();
+  }, 150);
+});
+
 /* ── PHASE 4 DISPATCH PATCH ──────────────────────────────────────────────────
    Phase 2's btRenderSubtabContent only handles 'health' and 'faults'.
    Phase 3 and Phase 4 add tabs but cannot modify Phase 2's function.
@@ -6707,6 +8465,11 @@ function _btDaysBetween(start, end) {
             : '') + '<div id="bt-analysis-body"></div>';
       }
       if (typeof btPhase3RenderTab === 'function' && btPhase3RenderTab(tab)) return;
+    }
+    // Trend Graph: PulseForge trend samples of the building
+    if (tab === 'graph') {
+      btRenderTrendGraph(projId);
+      return;
     }
     // Savings estimates of the building
     if (tab === 'savings') {

@@ -982,6 +982,9 @@ function sv(id, btn) {
   if (id === 'ems' && typeof emsRenderAll === 'function') {
     emsRenderAll();
   }
+  if (id === 'trendgraphs' && typeof btRenderTrendGraphsPage === 'function') {
+    btRenderTrendGraphsPage();
+  }
   if (id === 'eq-matrix' && typeof initEquipMatrix === 'function') {
     initEquipMatrix(emGetActiveProjId());
   }

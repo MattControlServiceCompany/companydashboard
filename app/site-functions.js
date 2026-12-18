@@ -256,8 +256,17 @@ function _applySidebarOrder() {
   items.forEach((el) => {
     map[el.getAttribute('data-sidebar-id')] = el;
   });
+  // an item added after the order was saved keeps its place after the item before it in the page
+  const prevOf = {};
+  items.forEach((el, i) => {
+    const id = el.getAttribute('data-sidebar-id');
+    if (order.indexOf(id) < 0) prevOf[id] = i > 0 ? items[i - 1] : null;
+  });
   order.forEach((id) => {
     if (map[id]) container.appendChild(map[id]);
+  });
+  Object.keys(prevOf).forEach((id) => {
+    if (prevOf[id]) prevOf[id].after(map[id]);
   });
 }
 function _initSidebarDrag() {
@@ -2530,6 +2539,12 @@ async function siteResetAllMeterTableSettings() {
    site-ui.js delegates to this array and should NOT maintain its own copy.
 */
 var RELEASE_NOTES = [
+  { v: 'v2026.12.18.477', date: '2026-12-18', title: 'Trend Graphs page',
+    items: [ { type: 'added', text: 'New Trend Graphs item in the left menu, after WebCTRL. It shows the trend data of every project on one page, with the same graph as the Trend Graph tab of a project. Select groups the points by project, building and unit. The page has its own Import Trend Data button that asks for the project.' },
+             { type: 'fixed', text: 'Left menu: a new item no longer moves to the top when you saved your own menu order.' } ] },
+  { v: 'v2026.12.17.476', date: '2026-12-17', title: 'BAS Trends: Trend Graph',
+    items: [ { type: 'added', text: 'BAS Trends: Import Trend Data reads a PulseForge trend CSV. The new Trend Graph tab shows each point with its own first and last date. The view starts at the last value in the file. Drag the graph to move in time; Shift and drag to zoom.' },
+             { type: 'added', text: 'Trend Graph: Select picks the points, with the date range and the number of values of each. Values that are not numbers and points with no number are named on screen. The trend values stay in this browser only: on another computer, import the file again.' } ] },
   { v: 'v2026.12.17.475', date: '2026-12-17', title: 'PDF / OCR page layout back, faster Cost Estimate, Proposal fixes',
     items: [ { type: 'changed', text: 'PDF / OCR: the page has its earlier layout again (bill boxes at the top, the bill bar with Previous, Next and Save, the values grid and the issue list at the bottom). Clear is its own button again.' },
              { type: 'fixed', text: 'PDF / OCR: the Customer charge row shows only the fee. Actual kW is a meter value and shows with kWh consumed.' },
