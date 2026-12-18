@@ -2415,11 +2415,15 @@ function getBASForBillPeriod(projId, bldgId, billStart, billEnd) {
 var _btModalOpen = false;
 var _btParsedPreview = null; // stored between parse and import steps
 
-function btOpenImportModal() {
+var _btImportFromMainPage = false; // the Trend Graphs page opened the window: it asks for the project and shows the new data itself
+
+/** askProject: the Trend Graphs page has no open project, so the window asks for the project (no pre-selection). */
+function btOpenImportModal(askProject) {
   if (_btModalOpen) return;
   _btModalOpen = true;
+  _btImportFromMainPage = askProject === true;
 
-  var activeProjId = window._activeProjId || null;
+  var activeProjId = askProject === true ? null : window._activeProjId || null;
   var projects = sget('en_projects', []);
   var activeProj = activeProjId
     ? projects.filter(function (p) {
@@ -2568,6 +2572,7 @@ function btCloseImportModal(event) {
   if (el) el.parentNode.removeChild(el);
   _btModalOpen = false;
   _btParsedPreview = null;
+  _btImportFromMainPage = false;
   _btAutoFill = { building: '', equip: '' };
 }
 
@@ -3027,7 +3032,7 @@ function btRunImport() {
             '<div style="font-size:13px;color:var(--text2);margin-bottom:4px;"><strong>' + result.units + '</strong> units, <strong>' + result.points +
             '</strong> points, ' + result.samples.toLocaleString() + ' values</div>' +
             '<div style="font-size:12px;color:var(--text3);">Data range: ' + btGMdy(result.first) + ' - ' + btGMdy(result.last) +
-            '. Open the Trend Graph tab to see it.</div>' +
+            (_btImportFromMainPage ? '. The Trend Graphs page shows it.' : '. Open the Trend Graph tab to see it.') + '</div>' +
             (result.badCells || result.emptyPoints
               ? '<div style="font-size:12px;color:var(--warn);margin-top:6px;">Not drawn: ' + (result.badCells || 0).toLocaleString() +
                 ' values that are not numbers' + (result.emptyPoints ? ', and ' + result.emptyPoints + ' point(s) with no number' : '') +
@@ -3044,6 +3049,10 @@ function btRunImport() {
           };
         }
         showToast(result.points + ' trend points imported for the Trend Graph', 'success');
+        if (_btImportFromMainPage) {
+          btRenderTrendGraphsPage();
+          return;
+        }
         _btSubtab = 'graph';
         if (typeof btRenderView === 'function') btRenderView(window._activeProjId);
         return;
@@ -7372,40 +7381,82 @@ function btGraphCss() {
   ].join('');
 }
 
-function btRenderTrendGraph(projId) {
-  var body = document.getElementById('bt-subtab-body');
-  if (!body) return;
-  var t0 = Date.now();
-  var basData = btGetData(projId);
-  var bldg = (basData.buildings || {})[_btSelBldg];
-  var tags = Object.keys((bldg && bldg.equipment) || {}).filter(function (tg) {
-    return bldg.equipment[tg].graph;
+/**
+ * The trend units a scope shows (one entry per unit that has a graph point list).
+ * scope = { projId, bldgId }: one building of one project (the project's Trend Graph tab);
+ *         { projId: null, bldgId: null }: every project of this browser (the Trend Graphs page).
+ */
+function btGraphScopeUnits(scope) {
+  var out = [];
+  var projects = sget('en_projects', []);
+  projects.forEach(function (proj) {
+    if (scope.projId && String(proj.id) !== String(scope.projId)) return;
+    var buildings = btGetData(proj.id).buildings || {};
+    Object.keys(buildings).forEach(function (bk) {
+      if (scope.bldgId && bk !== scope.bldgId) return;
+      var equipment = buildings[bk].equipment || {};
+      Object.keys(equipment).forEach(function (tag) {
+        if (!equipment[tag].graph) return;
+        out.push({
+          projId: proj.id,
+          projName: proj.name || String(proj.id),
+          bldgId: bk,
+          bldgName: buildings[bk].name || bk,
+          tag: tag,
+          label: equipment[tag].label || tag,
+        });
+      });
+    });
   });
-  if (!tags.length) {
-    body.innerHTML =
-      '<div style="padding:40px;text-align:center;color:var(--text3);font-size:13px;">No trend graph data for this building. Use Import Trend Data with a PulseForge trend CSV.</div>';
+  return out;
+}
+
+/** One Trend Graph, drawn into host. Both views use it: the project's Trend Graph tab and the Trend Graphs page. */
+function btRenderTrendGraphIn(host, scope) {
+  if (!host) return;
+  btGraphReleaseHost(host);
+  var all = scope.projId === null;
+  var t0 = Date.now();
+  var units = btGraphScopeUnits(scope);
+  var importBtn = all
+    ? '<div style="margin-top:14px;"><button class="tg-btn" id="tg-import-empty" type="button" onclick="btOpenImportModal(true)">Import Trend Data</button></div>'
+    : '';
+  if (!units.length) {
+    host.innerHTML =
+      '<div style="padding:40px;text-align:center;color:var(--text3);font-size:13px;">' +
+      (all
+        ? 'No trend data yet. Import a PulseForge trend CSV.'
+        : 'No trend graph data for this building. Use Import Trend Data with a PulseForge trend CSV.') +
+      importBtn + '</div>' + (all ? btGraphCss() : '');
+    _btG = null;
     return;
   }
-  body.innerHTML = '<div style="padding:40px;text-align:center;color:var(--text3);font-size:13px;">Loading trend data...</div>';
+  host.innerHTML = '<div style="padding:40px;text-align:center;color:var(--text3);font-size:13px;">Loading trend data...</div>';
   var token = {};
   _btGraphToken = token;
   Promise.all(
-    tags.map(function (tg) {
-      return btGraphGet(btGraphKey(projId, _btSelBldg, tg));
+    units.map(function (u) {
+      return btGraphGet(btGraphKey(u.projId, u.bldgId, u.tag));
     }),
   ).then(function (recs) {
     if (_btGraphToken !== token) return;
     var points = [];
     var missing = []; // units whose samples are not in this browser: named in the summary line, never skipped without a word
     recs.forEach(function (rec, ri) {
+      var u = units[ri];
       if (!rec) {
-        missing.push(bldg.equipment[tags[ri]].label || tags[ri]);
+        missing.push(all ? u.projName + ' / ' + u.bldgName + ' / ' + u.label : u.label);
         return;
       }
       rec.points.forEach(function (p) {
         var kind = btGraphKind(p.name, p.y);
         points.push({
-          key: rec.tag + '|' + p.name,
+          key: btGraphKey(u.projId, u.bldgId, rec.tag) + '|' + p.name, // project, building, unit and point: unique across projects
+          unitKey: u.projId + '|' + u.bldgId + '|' + rec.tag,
+          projId: u.projId,
+          projName: u.projName,
+          bldgId: u.bldgId,
+          bldgName: u.bldgName,
           unit: rec.tag,
           unitLabel: rec.label,
           name: p.name,
@@ -7420,14 +7471,19 @@ function btRenderTrendGraph(projId) {
       });
     });
     if (!points.length) {
-      body.innerHTML =
-        '<div style="padding:40px;text-align:center;color:var(--text3);font-size:13px;">The trend samples are not stored in this browser. Import the PulseForge trend CSV again here.</div>';
+      host.innerHTML =
+        '<div style="padding:40px;text-align:center;color:var(--text3);font-size:13px;">The trend samples are not stored in this browser. Import the PulseForge trend CSV again here.' +
+        (missing.length && all ? '<br />Not in this browser: ' + _escHtml(missing.join(', ')) : '') +
+        importBtn + '</div>' + (all ? btGraphCss() : '');
+      _btG = null;
       return;
     }
-    var keep = _btG && _btG.projId === projId && _btG.bldgId === _btSelBldg ? _btG : null;
+    var keep = _btG && _btG.scope.projId === scope.projId && _btG.scope.bldgId === scope.bldgId ? _btG : null;
     _btG = {
-      projId: projId,
-      bldgId: _btSelBldg,
+      scope: scope,
+      host: host,
+      projId: scope.projId,
+      bldgId: scope.bldgId,
       points: points,
       selected: {},
       period: keep ? keep.period : 'raw',
@@ -7453,11 +7509,34 @@ function btRenderTrendGraph(projId) {
     btGraphBuild();
   });
 }
+
+/** One graph on the page at a time (the element ids are shared): the graph of another host is removed first. */
+function btGraphReleaseHost(host) {
+  if (_btG && _btG.host && _btG.host !== host) _btG.host.innerHTML = '';
+}
+
+/** The project's Trend Graph tab: the trend data of the building chosen in the header. */
+function btRenderTrendGraph(projId) {
+  btRenderTrendGraphIn(document.getElementById('bt-subtab-body'), { projId: projId, bldgId: _btSelBldg });
+}
+
+/** The Trend Graphs page (sidebar): the trend data of every project in this browser. */
+function btRenderTrendGraphsPage() {
+  btRenderTrendGraphIn(document.getElementById('trendgraphs-host'), { projId: null, bldgId: null });
+}
 var _btGraphToken = null;
 
 function btGraphSummaryText() {
   var ext = btGraphExtent(null);
-  var txt = 'Data: ' + _btG.points.length + ' points, ' + btGMdy(ext.first) + ' - ' + btGMdy(ext.last);
+  var projCount = {};
+  _btG.points.forEach(function (p) {
+    projCount[p.projId] = true;
+  });
+  projCount = Object.keys(projCount).length;
+  var txt =
+    'Data: ' + _btG.points.length + ' points' +
+    (_btG.scope.projId === null ? ' in ' + projCount + (projCount === 1 ? ' project' : ' projects') : '') +
+    ', ' + btGMdy(ext.first) + ' - ' + btGMdy(ext.last);
   if (_btG.missing && _btG.missing.length) {
     txt += '. Not in this browser (import the CSV again here): ' + _btG.missing.join(', ');
   }
@@ -7470,33 +7549,73 @@ function btGraphRangeText() {
   return btGDmy(_btG.t0) + '..' + btGDmy(_btG.t1);
 }
 
+/** One group line (project, building or unit) with its point count and first-last date. depth moves it to the right. */
+function btGraphGroupLine(label, ps, depth) {
+  var first = Math.min.apply(null, ps.map(function (p) { return p.first; }));
+  var last = Math.max.apply(null, ps.map(function (p) { return p.last; }));
+  return (
+    '<div class="tg-grp" style="padding-left:' + (4 + depth * 14) + 'px">' + _escHtml(label) + ' <small>' + ps.length + (ps.length === 1 ? ' point, ' : ' points, ') + btGMdy(first) + ' - ' + btGMdy(last) + '</small></div>'
+  );
+}
+
+/** Group the points by the key function; the groups keep the order of the points. */
+function btGraphGroupBy(points, keyOf) {
+  var by = {};
+  var order = [];
+  points.forEach(function (p) {
+    var k = keyOf(p);
+    if (!by[k]) {
+      by[k] = [];
+      order.push(k);
+    }
+    by[k].push(p);
+  });
+  return order.map(function (k) {
+    return by[k];
+  });
+}
+
 function btGraphPanelHtml(filter) {
   var f = String(filter || '').toLowerCase();
-  var byUnit = {};
-  var order = [];
-  _btG.points.forEach(function (p) {
-    if (f && (p.unitLabel + ' ' + p.name).toLowerCase().indexOf(f) < 0) return;
-    if (!byUnit[p.unit]) {
-      byUnit[p.unit] = [];
-      order.push(p.unit);
-    }
-    byUnit[p.unit].push(p);
+  var all = _btG.scope.projId === null;
+  var shown = _btG.points.filter(function (p) {
+    return !f || ((all ? p.projName + ' ' + p.bldgName + ' ' : '') + p.unitLabel + ' ' + p.name).toLowerCase().indexOf(f) >= 0;
   });
-  if (!order.length) return '<div style="padding:8px;font-size:12px;color:var(--text3);">No point matches.</div>';
-  return order
-    .map(function (u) {
-      var ps = byUnit[u];
-      var first = Math.min.apply(null, ps.map(function (p) { return p.first; }));
-      var last = Math.max.apply(null, ps.map(function (p) { return p.last; }));
+  if (!shown.length) return '<div style="padding:8px;font-size:12px;color:var(--text3);">No point matches.</div>';
+  // the Trend Graphs page groups Project > Building > Unit; the project's tab holds one building: Unit only
+  var unitDepth = all ? 2 : 0;
+  function unitsHtml(ps) {
+    return btGraphGroupBy(ps, function (p) {
+      return p.unitKey;
+    })
+      .map(function (up) {
+        return (
+          btGraphGroupLine(up[0].unitLabel, up, unitDepth) +
+          up
+            .map(function (p) {
+              return (
+                '<label class="tg-row" style="padding-left:' + (14 + unitDepth * 14) + 'px" data-key="' + _escHtml(p.key) + '"><input type="checkbox"' + (_btG.selected[p.key] ? ' checked' : '') + ' />' +
+                '<span class="tg-nm" title="' + _escHtml(p.name) + '">' + _escHtml(p.name) + '</span>' +
+                '<small>' + btGMdy(p.first) + ' - ' + btGMdy(p.last) + ', ' + p.n.toLocaleString() + ' values</small></label>'
+              );
+            })
+            .join('')
+        );
+      })
+      .join('');
+  }
+  if (!all) return unitsHtml(shown);
+  return btGraphGroupBy(shown, function (p) {
+    return p.projId;
+  })
+    .map(function (pp) {
       return (
-        '<div class="tg-grp">' + _escHtml(ps[0].unitLabel) + ' <small>' + ps.length + (ps.length === 1 ? ' point, ' : ' points, ') + btGMdy(first) + ' - ' + btGMdy(last) + '</small></div>' +
-        ps
-          .map(function (p) {
-            return (
-              '<label class="tg-row" data-key="' + _escHtml(p.key) + '"><input type="checkbox"' + (_btG.selected[p.key] ? ' checked' : '') + ' />' +
-              '<span class="tg-nm" title="' + _escHtml(p.name) + '">' + _escHtml(p.name) + '</span>' +
-              '<small>' + btGMdy(p.first) + ' - ' + btGMdy(p.last) + ', ' + p.n.toLocaleString() + ' values</small></label>'
-            );
+        btGraphGroupLine(pp[0].projName, pp, 0) +
+        btGraphGroupBy(pp, function (p) {
+          return p.bldgId;
+        })
+          .map(function (bp) {
+            return btGraphGroupLine(bp[0].bldgName, bp, 1) + unitsHtml(bp);
           })
           .join('')
       );
@@ -7505,8 +7624,9 @@ function btGraphPanelHtml(filter) {
 }
 
 function btGraphBuild() {
-  var body = document.getElementById('bt-subtab-body');
-  if (!body || !_btG) return;
+  if (!_btG) return;
+  var body = _btG.host;
+  if (!body) return;
   var periodOpts = BT_G_PERIODS.map(function (p) {
     return '<option value="' + p.id + '"' + (p.id === _btG.period ? ' selected' : '') + '>' + p.label + '</option>';
   }).join('');
@@ -7531,6 +7651,9 @@ function btGraphBuild() {
     '<button class="tg-btn" id="tg-zin" type="button">Zoom in</button>' +
     '<button class="tg-btn" id="tg-zout" type="button">Zoom out</button>' +
     '<button class="tg-btn" id="tg-reset" type="button">Reset</button>' +
+    (_btG.scope.projId === null
+      ? '<button class="tg-btn" id="tg-import" type="button" style="margin-left:auto" onclick="btOpenImportModal(true)">Import Trend Data</button>'
+      : '') +
     '</div>' +
     '<div class="tg-sum" id="tg-sum"></div>' +
     '<div class="tg-charts" id="tg-charts"></div>' +
@@ -7629,6 +7752,11 @@ function btGraphWireToolbar() {
 
 var BT_GRAPH_PANE_MAX = 3; // lines cross, so every pair must stay apart: only 3 colors pass the colorblind check for all pairs
 
+/** "Project / Building / Unit Point": the name of a line that shares a pane with lines of another project or building. */
+function btGraphLineLabel(p) {
+  return p.projName + ' / ' + p.bldgName + ' / ' + p.unitLabel + ' ' + p.name;
+}
+
 /** Swatch (short line) in the point's color, for the legend and the tooltip. */
 function btGraphSwatch(p) {
   return '<svg class="tg-sw" width="18" height="8" aria-hidden="true"><line x1="1" y1="4" x2="17" y2="4" stroke="' + p.color + '" stroke-width="2.5"/></svg>';
@@ -7686,7 +7814,7 @@ function btGraphBuildCharts() {
   _btG.theme = btGraphThemeColors(host);
   var multiUnit = {};
   sel.forEach(function (p) {
-    multiUnit[p.unit] = true;
+    multiUnit[p.unitKey] = true;
   });
   var showUnit = Object.keys(multiUnit).length > 1;
   var groups = {};
@@ -7719,6 +7847,13 @@ function btGraphBuildCharts() {
     }
   });
   btGraphAssignColors(_btG.panes, _btG.theme.palette);
+  _btG.panes.forEach(function (pane) {
+    var places = {};
+    pane.points.forEach(function (p) {
+      places[p.projId + '|' + p.bldgId] = true;
+    });
+    pane.mixed = Object.keys(places).length > 1; // lines of different projects or buildings: every line names its project and building
+  });
   if (!sel.length) {
     host.innerHTML = '<div style="padding:40px;text-align:center;color:var(--text3);font-size:13px;">Choose points with Select.</div>';
     btGraphUpdateBar();
@@ -7739,7 +7874,7 @@ function btGraphBuildCharts() {
         .map(function (p) {
           return (
             '<span class="tg-leg">' + btGraphSwatch(p) +
-            _escHtml((showUnit ? p.unitLabel + ' ' : '') + p.name) +
+            _escHtml(pane.mixed ? btGraphLineLabel(p) : (showUnit ? p.unitLabel + ' ' : '') + p.name) +
             ' <small>' + btGMdy(p.first) + ' - ' + btGMdy(p.last) + '</small></span>'
           );
         })
@@ -8161,7 +8296,7 @@ function btGraphShowCross(host, e) {
       var s = btGraphSeriesFor(p, _btG.period, _btG.t0, _btG.t1);
       var v = btGraphValueAt(s, q.t, tol);
       rows.push(
-        '<div>' + btGraphSwatch(p) + _escHtml(p.name) + ': <b>' + btGVal(v) + '</b></div>',
+        '<div>' + btGraphSwatch(p) + _escHtml(pane.mixed ? btGraphLineLabel(p) : p.name) + ': <b>' + btGVal(v) + '</b></div>',
       );
     });
   });
@@ -8263,13 +8398,16 @@ function btGraphState() {
     v1: _btG.v1,
     period: _btG.period,
     preset: _btG.preset,
+    scope: _btG.scope,
+    summary: btGraphSummaryText(),
     selected: Object.keys(_btG.selected),
     points: _btG.points.map(function (p) {
-      return { key: p.key, name: p.name, unit: p.unit, n: p.n, first: p.first, last: p.last, kind: p.kind.id };
+      return { key: p.key, name: p.name, unit: p.unit, projId: p.projId, bldgId: p.bldgId, n: p.n, first: p.first, last: p.last, kind: p.kind.id };
     }),
     panes: (_btG.panes || []).map(function (pn) {
       return {
         kind: pn.kind.id,
+        mixed: !!pn.mixed,
         yr: pn.yr,
         series: pn.points.map(function (p) {
           var sp = (pn.spans || {})[p.key] || {};
@@ -8289,7 +8427,8 @@ var _btGraphResizeTimer = null;
 if (typeof window.addEventListener === 'function') window.addEventListener('resize', function () {
   clearTimeout(_btGraphResizeTimer);
   _btGraphResizeTimer = setTimeout(function () {
-    if (_btG && document.getElementById('tg-charts')) btGraphBuildCharts();
+    var chartsEl = document.getElementById('tg-charts');
+    if (_btG && chartsEl && chartsEl.clientWidth > 0) btGraphBuildCharts();
   }, 150);
 });
 

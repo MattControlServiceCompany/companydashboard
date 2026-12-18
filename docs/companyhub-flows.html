@@ -340,13 +340,14 @@ var FLOWS = [
     ]
   },
   {
-    id: 'bas-trend-graph', name: 'BAS Trends: PulseForge trend CSV and the Trend Graph tab', desc: 'The Trend Graph tab draws the samples of a PulseForge wide trend CSV. Time is the epoch_ms column. Each equipment prefix is one unit. Only the graph reads them: no daily summary, Health Score or fault number is made from this file. The view always starts at the last sample of the data, never at today. A point is never drawn before its first or after its last sample, and a gap longer than 3 median intervals (1 hour at least) is drawn as a gap.',
+    id: 'bas-trend-graph', name: 'BAS Trends: PulseForge trend CSV, the Trend Graph tab and the Trend Graphs page', desc: 'The Trend Graph tab (one project) and the Trend Graphs sidebar page (every project) draw the samples of a PulseForge wide trend CSV. Time is the epoch_ms column. Each equipment prefix is one unit. Only the graph reads them: no daily summary, Health Score or fault number is made from this file. The view always starts at the last sample of the data, never at today. A point is never drawn before its first or after its last sample, and a gap longer than 3 median intervals (1 hour at least) is drawn as a gap.',
     path: ['user','energy','idb'],
     steps: [
       { from:'user', to:'energy', label:'User picks a PulseForge CSV in Import Trend Data', detail:'app/bas-trends.js btDetectFormat / btParseCSV -> btParsePulseForge. Header timestamp_utc,timestamp_local,epoch_ms then <Equipment>_—_<Point> columns. A blank cell is no sample.' },
       { from:'energy', to:'idb', label:'btImportCSV -> btImportPulseForge stores the samples per unit', detail:'IndexedDB database ch-picture-folder, store blobs, key trendgraph|<project>|<building>|<unit>. Local to this browser, never synced, never in a backup. Same-time samples of a re-import replace, so a re-import adds none twice.' },
       { from:'energy', to:'ls', label:'The point list (names, count, first and last sample) is saved in en_bas_<projId> at equipment.graph', detail:'Equipment entry has graphOnly: true and no days.' },
-      { from:'user', to:'energy', label:'User opens the Trend Graph subtab', detail:'btRenderTrendGraph reads the arrays, btGraphDraw draws one canvas per unit group, per pixel column min/max, step lines. Drag = pan, Shift+drag = zoom, no wheel zoom.' }
+      { from:'user', to:'energy', label:'User opens the Trend Graph subtab', detail:'btRenderTrendGraph reads the arrays, btGraphDraw draws one canvas per unit group, per pixel column min/max, step lines. Drag = pan, Shift+drag = zoom, no wheel zoom.' },
+      { from:'user', to:'energy', label:'User opens Trend Graphs in the sidebar', detail:'sv(trendgraphs) -> btRenderTrendGraphsPage -> btRenderTrendGraphIn(host, all projects). btGraphScopeUnits lists the units of every project (en_bas_<projId> equipment.graph); Select groups Project > Building > Unit. Its Import Trend Data button opens the same import window with a project picker (btOpenImportModal(true)). Display only.' }
     ]
   },
   {

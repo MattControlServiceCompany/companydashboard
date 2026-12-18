@@ -344,11 +344,15 @@
         {
           "id": "bas-trend-graph",
           "name": "BAS Trends: PulseForge CSV import and Trend Graph tab",
-          "description": "A PulseForge wide trend CSV (timestamp_utc, timestamp_local, epoch_ms, then <Equipment>_—_<Point> columns) is read by btParsePulseForge (time = epoch_ms, blank cell = no sample, one unit per equipment prefix) and stored by btImportPulseForge as arrays per unit in IndexedDB (database ch-picture-folder, store blobs, key trendgraph|project|building|unit; local to the browser, never synced). The point list is saved in en_bas_<projId> at equipment.graph. No daily summary is made. The Trend Graph subtab (btRenderTrendGraph) opens at the last sample of the data, never today; presets are relative to the last sample; no point is drawn before its first or after its last sample; a gap over 3 median intervals (at least 1 hour; 24 hours for on/off points) is drawn as a gap.",
+          "description": "A PulseForge wide trend CSV (timestamp_utc, timestamp_local, epoch_ms, then <Equipment>_—_<Point> columns) is read by btParsePulseForge (time = epoch_ms, blank cell = no sample, one unit per equipment prefix) and stored by btImportPulseForge as arrays per unit in IndexedDB (database ch-picture-folder, store blobs, key trendgraph|project|building|unit; local to the browser, never synced). The point list is saved in en_bas_<projId> at equipment.graph. No daily summary is made. The Trend Graph subtab (btRenderTrendGraph) and the Trend Graphs sidebar page (btRenderTrendGraphsPage, every project, Select grouped Project > Building > Unit, its own Import Trend Data button) draw with the same function btRenderTrendGraphIn(host, scope). The graph opens at the last sample of the data, never today; presets are relative to the last sample; no point is drawn before its first or after its last sample; a gap over 3 median intervals (at least 1 hour; 24 hours for on/off points) is drawn as a gap.",
           "functions": [
             "btParsePulseForge(text)",
             "btImportPulseForge(parsed, projId, bldgId, bldgName, cb)",
             "btRenderTrendGraph(projId)",
+            "btRenderTrendGraphsPage()",
+            "btRenderTrendGraphIn(host, scope)",
+            "btGraphScopeUnits(scope)",
+            "btOpenImportModal(askProject)",
             "btGraphDraw(frozen)",
             "btGraphDrawSeries(...)",
             "btGraphSetWindow(t0, t1)",
@@ -356,7 +360,10 @@
           ],
           "files": [
             "app/bas-trends.js",
-            "tools/test-bas-trend-graph-2026-12-17.js"
+            "app/core.js",
+            "energy-department.html",
+            "tools/test-bas-trend-graph-2026-12-17.js",
+            "tools/test-trend-graphs-page-2026-12-17.js"
           ],
           "formula": "display only: no calculation of savings, baseline or rate"
         },

@@ -15,6 +15,8 @@ const T0 = Date.now();
 const { st, check } = c.makeChecker();
 const P = (S) => S.page;
 const BLDG = 'bSynA';
+// a point key holds the project, the building, the unit and the point name (unique across projects)
+const PKEY = (tag, name) => 'trendgraph|' + PID + '|' + BLDG + '|' + tag + '|' + name;
 const SHOT_DIR = process.env.TG_SHOT_DIR || '';
 
 // ---- the generator (seeded formulas, no stored values) ----
@@ -234,9 +236,9 @@ async function main(srv) {
     check(/22-Jun-2025\.\.30-Nov-2026/.test(s.rangeText), 'range text "' + s.rangeText + '"');
     const xOf = (st2, t) => st2.plot.left + ((t - st2.v0) / (st2.v1 - st2.v0)) * st2.plot.width;
     const spanOf = (st2, key) => st2.panes.reduce((a, p) => a || p.series.find((x) => x.key === key), null);
-    const mix = spanOf(s, 'AHU-2|Mixed Air Temperature');
-    const dmp = spanOf(s, 'ERV-1|OA Damper Command Trend');
-    const dst = spanOf(s, 'AHU-2|Duct Static Pressure');
+    const mix = spanOf(s, PKEY('AHU-2', 'Mixed Air Temperature'));
+    const dmp = spanOf(s, PKEY('ERV-1', 'OA Damper Command Trend'));
+    const dst = spanOf(s, PKEY('AHU-2', 'Duct Static Pressure'));
     check(mix.xMax <= xOf(s, gen.lasts[6]) + 1.01, 'mixed air: the line ends at its last sample (x ' + mix.xMax.toFixed(1) + ' <= ' + xOf(s, gen.lasts[6]).toFixed(1) + ')');
     check(dmp.xMax <= xOf(s, gen.lasts[8]) + 1.01, 'damper: the line ends at its last sample, ' + mdy(gen.lasts[8]) + ' (x ' + dmp.xMax.toFixed(1) + ')');
     check(dst.xMin >= xOf(s, D_STATIC_START) - 1.01, 'duct static: no line before its first sample, 07/17/2025 (x ' + dst.xMin.toFixed(1) + ' >= ' + xOf(s, D_STATIC_START).toFixed(1) + ')');
@@ -258,12 +260,12 @@ async function main(srv) {
       let before2 = 0;
       for (let i = 0; i < img2.length; i += 4) if (Math.abs(img2[i] - rgb[0]) < 12 && Math.abs(img2[i + 1] - rgb[1]) < 12 && Math.abs(img2[i + 2] - rgb[2]) < 12) before2++;
       return { hits, before: before2 };
-    }, { key: 'ERV-1|OA Damper Command Trend', x: xOf(s, gen.lasts[8]) });
+    }, { key: PKEY('ERV-1', 'OA Damper Command Trend'), x: xOf(s, gen.lasts[8]) });
     check(pix.hits === 0 && pix.before > 0, 'pixels: no damper-coloured pixel after its last sample (' + pix.hits + '), some before it (' + pix.before + ')');
     // default window (last week) has no damper line at all
     await P(S).selectOption('#tg-preset', 'week');
     s = await state(S);
-    check(!isFinite(spanOf(s, 'ERV-1|OA Damper Command Trend').xMax), // -Infinity = nothing was drawn
+    check(!isFinite(spanOf(s, PKEY('ERV-1', 'OA Damper Command Trend')).xMax), // -Infinity = nothing was drawn
        'last week (ends 11/30): nothing is drawn for the damper that ended 10/26');
     check(s.t1 === END && Math.abs(s.t1 - s.t0 - 7 * 86400000) < 1000, 'Last week = 7 days ending at the last sample');
     await P(S).selectOption('#tg-preset', 'day');
@@ -420,7 +422,7 @@ async function main(srv) {
     for (const [w, h, nm] of [[1920, 1080, '1920'], [1366, 768, '1366']]) {
       await P(S).setViewportSize({ width: w, height: h });
       await sleep(600);
-      await P(S).evaluate(() => { _btG.selected = {}; _btG.points.forEach((p) => (_btG.selected[p.key] = true)); delete _btG.selected['RTU-1|Cooling Setpoint']; btGraphResetWindow(); btGraphBuildCharts(); });
+      await P(S).evaluate((a) => { _btG.selected = {}; _btG.points.forEach((p) => (_btG.selected[p.key] = true)); delete _btG.selected[a.key]; btGraphResetWindow(); btGraphBuildCharts(); }, { key: PKEY('RTU-1', 'Cooling Setpoint') });
       await P(S).selectOption('#tg-preset', 'year');
       await sleep(300);
       const ov = await P(S).evaluate(() => ({ sx: document.documentElement.scrollWidth > window.innerWidth + 1, body: document.getElementById('bt-subtab-body').scrollWidth > document.getElementById('bt-subtab-body').clientWidth + 1 }));

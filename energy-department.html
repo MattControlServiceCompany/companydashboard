@@ -9755,6 +9755,15 @@
                 </button>
                 <button data-sb-icon="chart"
                   class="s-item"
+                  data-sidebar-id="trendgraphs"
+                  data-fb="energy.sidebar.trendgraphs"
+                  onclick="sv('trendgraphs', this)"
+                  title="Trend graphs of every project"
+                >
+                  <span class="s-ico"></span>Trend Graphs
+                </button>
+                <button data-sb-icon="chart"
+                  class="s-item"
                   data-sidebar-id="ems"
                   data-fb="energy.sidebar.ems"
                   onclick="sv('ems', this)"
@@ -10716,6 +10725,19 @@
                 <div class="logic-out" id="wc-w-out">Describe your sequence above.</div>
               </div>
             </div>
+          </div>
+
+          <!-- TREND GRAPHS: the PulseForge trend graph of every project (app/bas-trends.js btRenderTrendGraphsPage) -->
+          <div id="view-trendgraphs" class="view" data-fb="energy.trendgraphs">
+            <div class="pg-hdr">
+              <div style="display: flex; align-items: baseline; gap: 6px 14px; flex-wrap: wrap">
+                <h1 class="pg-title">Trend <em>Graphs</em></h1>
+                <p style="font-size: 13px; color: var(--text2); margin: 0">
+                  Trend data of every project, from the PulseForge trend files imported in this browser
+                </p>
+              </div>
+            </div>
+            <div id="trendgraphs-host" data-fb="energy.trendgraphs.host"></div>
           </div>
 
           <!-- -------------------------------------------
