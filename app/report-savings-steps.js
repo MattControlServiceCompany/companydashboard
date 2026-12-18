@@ -103,9 +103,9 @@ function _rptSavMeasureColumns(withT) {
     });
     // The re-enabled economizer (Shawnee) is the Audit type 8, "Sequence disabled", not an Economizer (Matt 2026-12-15): the part of the Economizer measure that belongs to the items of the
     // disabled sequences (their share of the saving of the economizer items, the owner's own item values) is moved to "Sequence disabled". No saving is computed: one measure total is split by its items.
-    var econItems = ((o.est && o.est.items) || []).filter(function (it) { return it.key === 'ahu_economizer' && it.usd && it.usd.likely > 0; });
+    var econItems = ((o.est && o.est.items) || []).filter(function (it) { return it.key === 'ahu_economizer' && it.usd && it.usd.likely > 0; }); // skip-ok: no estimate items: no economizer saving to split
     var econAll = econItems.reduce(function (s, it) { return s + it.usd.likely; }, 0);
-    var econDisabled = econItems.filter(function (it) { return /^opp_disabledSequences/.test((it.rowIds || [])[0] || ''); }).reduce(function (s, it) { return s + it.usd.likely; }, 0);
+    var econDisabled = econItems.filter(function (it) { return /^opp_disabledSequences/.test((it.rowIds || [])[0] || ''); }).reduce(function (s, it) { return s + it.usd.likely; }, 0); // skip-ok: no row id: the item is not a disabled-sequence item
     if (econDisabled > 0 && econAll > 0 && map['Economizer']) {
       var moved = map['Economizer'] * (econDisabled / econAll);
       map['Economizer'] -= moved;
@@ -401,7 +401,7 @@ function _rptSavLineReasons(sd, key, lines) {
   var lineOfRow = _rptSavLineOfRow(lines);
   var out = lines.map(function () { return null; });
   est.items.forEach(function (it) {
-    if (it.exempt || it.hasData || !it.reason || !it.rowIds || !it.rowIds.length) return;
+    if (it.exempt || it.hasData || !it.reason || !it.rowIds || !it.rowIds.length) return; // skip-ok: items with data, exempt or with no reason need no reason line
     var at = lineOfRow[it.rowIds[0]];
     if (at !== undefined && !out[at]) out[at] = it.reason;
   });

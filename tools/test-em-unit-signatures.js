@@ -219,7 +219,7 @@ check(loaded[7].category === 'ahu', 'stored ahu row with the same points as a un
   check(['vav', 'fpb', 'ddvav', 'zone', 'fcu'].every((c) => cats.indexOf(c) >= 0) && cats.length === 5, 'the CO2 zone types are vav, fpb, ddvav, zone and fcu (got ' + cats.join(',') + ')');
   check(cats.indexOf('heater') < 0, 'heater is not a CO2 zone type');
   check(!/zoneTypes\s*=/.test(src), 'no local zoneTypes copy remains in pricing-estimator.js');
-  check((src.match(/PRICING_ZONE_CO2_CATS\.indexOf\(/g) || []).length === 3, 'the three CO2 remaps (catalog rows, readiness count, optional rows) all read PRICING_ZONE_CO2_CATS');
+  check((src.match(/PRICING_ZONE_CO2_CATS\.indexOf\(/g) || []).length === 2, 'the two CO2 remaps (catalog rows, readiness count) both read PRICING_ZONE_CO2_CATS (buildOptionalPointRows was removed in 69e8203e)');
 }
 
 // ---- space type of a fan coil named by its room (no separator): the whole name is the room label ----

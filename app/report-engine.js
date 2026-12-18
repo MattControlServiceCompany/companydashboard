@@ -21798,7 +21798,7 @@ function _a36TerminalStandardPlan(d) {
     // the units that have the opportunity (f.units: the Audit's count, 168 of the 202 terminal units at the five libraries), not every terminal unit of the library (Matt 2026-12-15: the proposal matches the Audit)
     boxes += f.units || 0;
     buildings++;
-    libs.push({ name: f.bName, boxes: f.units || 0, units: f.affected || [] });
+    libs.push({ name: f.bName, boxes: f.units || 0, units: f.affected || [] }); // skip-ok: no list is an empty library list; every library still has its row
   });
   return { boxes: boxes, buildings: buildings, libs: libs };
 }
@@ -23776,7 +23776,7 @@ function _rptA36WorkByTypeTokens(d) {
   // The three count cells of a set of rows for each option, cut to the columns of the option: [d, s, u, d, s, d, s, u].
   var cellsOf = function (rowsByTier) {
     var cells = [];
-    _rptA36TierKeys(d).forEach(function (k) { cells = cells.concat(_rptA36ScopeCounts(rowsByTier[k] || []).slice(0, colsOf[k])); });
+    _rptA36TierKeys(d).forEach(function (k) { cells = cells.concat(_rptA36ScopeCounts(rowsByTier[k] || []).slice(0, colsOf[k])); }); // skip-ok: a tier with no rows has zero counts; the column still shows
     return cells;
   };
   // Devices by kind
@@ -23870,7 +23870,7 @@ function _rptA36WorkByTypeTokens(d) {
   };
   _rptA36TierKeys(d).forEach(function (k) {
     _rptA36TierRowsOn(d, k).forEach(function (r) {
-      if (r.phase !== 2 || r.seqKey || r.isFddAddon) return;
+      if (r.phase !== 2 || r.seqKey || r.isFddAddon) return; // skip-ok: only phase-2 program rows are counted here; other rows count in their own kinds
       if (A36_SCOPE_OVERRIDE_PLAIN[r.oppKey]) addKind('overrides released');
       else if (r.oppKey === 'zoneSetpoints') addKind('zone setpoints');
       else if (r.oppKey === 'schedules') addKind('schedules');
@@ -24573,8 +24573,8 @@ function _rptA36HardwareCategoryAgg(rows, toggles) {
   var ioOnlyKinds = [];
   included.forEach(function (r) {
     if (r.ioOnly) {
-      if (r.coveredByDevice) return; // a point that comes with a new drive has no line, so no row here (Manager 2026-12-15: the page agrees with the Itemized List)
-      if (A36_DET_UNPROVEN_GAPS[r._pointKey]) return; // the raw points do not prove the gap: never a $0 point of the scope (Matt 2026-12-15), it stays on the internal list (_a36DetUnprovenGaps)
+      if (r.coveredByDevice) return; // a point that comes with a new drive has no line, so no row here (Manager 2026-12-15: the page agrees with the Itemized List) // skip-ok: a point that comes with a new drive is on the drive line (Itemized List)
+      if (A36_DET_UNPROVEN_GAPS[r._pointKey]) return; // the raw points do not prove the gap: never a $0 point of the scope (Matt 2026-12-15), it stays on the internal list (_a36DetUnprovenGaps) // skip-ok: unproven gap: the raw points do not prove it, so no claim is made (Matt 2026-12-09 rule); kept on _a36DetUnprovenGaps
       ioOnlyQty += r.qty || 0;
       ioOnlyCount++;
       var ioKey = r._pointKey || _rptA36HardwareLabel(r);
@@ -24848,7 +24848,7 @@ function _rptA36ItemizedLines(d, key) {
       var foldedPrice = 0;
       if (foldedName) {
         // the weight of a row is its workbook share (tierTotals[key].rowShares, the one price of the row), so the two parts keep the one unit price of their items (Manager 2026-12-15)
-        var splitShares = (sd.tierTotals && sd.tierTotals[key] && sd.tierTotals[key].rowShares) || {};
+        var splitShares = (sd.tierTotals && sd.tierTotals[key] && sd.tierTotals[key].rowShares) || {}; // skip-ok: no workbook shares: the row line total is the weight
         var splitWeight = function (s, r) { var share = splitShares[r._baseId || r.id]; return s + (share === undefined || share === null ? r.lineTotal || 0 : share); };
         var ownWeight = ownRows.reduce(splitWeight, 0);
         var foldedWeight = foldedRows.reduce(splitWeight, 0);
@@ -25004,9 +25004,9 @@ function _rptA36AppendixGroup(entries) {
   var sequenceName = _rptA36ScopeFirstUpper(A36_SCOPE_PROGRAM.vav_dcv.plain);
   var merged = [];
   items.forEach(function (it) {
-    if (it.item !== sensorName) return;
+    if (it.item !== sensorName) return; // skip-ok: only sensor lines merge with their sequence line; other items stay as they are
     var seq = items.filter(function (x) { return x.library === it.library && x.item === sequenceName && x.qty === it.qty; })[0];
-    if (!seq) return;
+    if (!seq) return; // skip-ok: a sensor with no matching sequence line stays on its own line
     it.item = sensorName + ' with ' + A36_SCOPE_PROGRAM.vav_dcv.plain;
     it.price += seq.price;
     if (seq.savings !== null) it.savings = (it.savings || 0) + seq.savings;
@@ -25079,7 +25079,7 @@ function _rptA36AppendixLineEntries(line, shares) {
     var root = live.filter(function (e) { return e.row.phase === 2 && e.row.seqKey; })[0];
     if (root) {
       var lowerFirst = function (text) { return /^[A-Z][a-z]/.test(text) ? text.charAt(0).toLowerCase() + text.slice(1) : text; };
-      var devices = live.filter(function (e) { return e !== root && e.row.phase === 1 && !e.row.isFddAddon && e.qty === root.qty && e.qty > 0 && !!e.row._pointKey && _hwRowKeyMatchesBlocking(e.row._pointKey, SEQUENCE_BLOCKING_SENSORS[root.row.seqKey] || []); });
+      var devices = live.filter(function (e) { return e !== root && e.row.phase === 1 && !e.row.isFddAddon && e.qty === root.qty && e.qty > 0 && !!e.row._pointKey && _hwRowKeyMatchesBlocking(e.row._pointKey, SEQUENCE_BLOCKING_SENSORS[root.row.seqKey] || []); }); // skip-ok: no live list means no devices; the root line still shows
       if (devices.length) {
         var seqName = root.item;
         var deviceNames = devices.map(function (e) { return lowerFirst(e.item); });
@@ -25161,7 +25161,7 @@ function _rptA36AppendixTableParts(title, items, withSav, scopeOnly) {
   var libSavingSeen = false;
   var current = null;
   var closeLibrary = function () {
-    if (current === null || scopeOnly) return; // the scope-only list has no subtotal (no money)
+    if (current === null || scopeOnly) return; // the scope-only list has no subtotal (no money) // skip-ok: scope-only list has no money, so no subtotal; every line still shows
     var sub = [current + ' subtotal', '', '', _fmtUSD(libCost)];
     if (withSav) sub.push(libSavingSeen ? _fmtUSD(libSaving) : _RPT_A36_DASH);
     rowsHtml.push(_rptA36Row(sub, { right: right, bold: true, kind: 'apart' }));
@@ -27629,13 +27629,13 @@ var A36_DET_UNPROVEN_GAPS = {
 function _a36DetUnprovenGaps(d) {
   var rowsById = _a36DetRowsById(d.project.id);
   var out = [];
-  (d.buildings || []).forEach(function (b) {
+  (d.buildings || []).forEach(function (b) { // skip-ok: no buildings: nothing to check
     (b.equipResults || []).forEach(function (eq) {
       ((eq.compliance && eq.compliance.missingPoints) || []).forEach(function (mp) {
         var def = A36_DET_UNPROVEN_GAPS[mp.categoryKey];
-        if (!def) return;
+        if (!def) return; // skip-ok: builds the unproven list only; other keys are not unproven
         var row = rowsById[eq.id];
-        var names = Object.keys((row && (row.pointsRaw || row.points)) || {});
+        var names = Object.keys((row && (row.pointsRaw || row.points)) || {}); // skip-ok: no points on the row means every point is missing; nothing is dropped
         out.push({ lib: _a36DisplayName(b), unit: eq.name || 'Unknown', category: eq.category, key: mp.categoryKey, label: mp.categoryLabel, unitPoints: names.filter(function (n) { return def.related.test(n); }), screen: def.screen });
       });
     });
@@ -27663,20 +27663,20 @@ function _a36DetUnpricedGaps(b, groups, pricedSensors, pricedSeqs) {
     g.units.forEach(function (eq) {
       var missing = {};
       var firstMp = {};
-      ((eq.compliance && eq.compliance.missingPoints) || []).forEach(function (mp) {
+      ((eq.compliance && eq.compliance.missingPoints) || []).forEach(function (mp) { // skip-ok: no missing points: nothing to list
         missing[mp.categoryKey] = true;
         firstMp[mp.categoryKey] = mp;
       });
       var seen = {};
       Object.keys(missing).forEach(function (k) {
-        if (A36_DET_UNPROVEN_GAPS[k]) return; // not proven by the raw points: on the internal list (_a36DetUnprovenGaps), no finding
+        if (A36_DET_UNPROVEN_GAPS[k]) return; // not proven by the raw points: on the internal list (_a36DetUnprovenGaps), no finding // skip-ok: unproven gap: no claim without proof (Matt 2026-12-09 rule); kept on _a36DetUnprovenGaps
         var key = _a36DetGapKey(eq, k, missing);
-        if (seen[key]) return; // the two damper actuators of a unit are one gap
+        if (seen[key]) return; // the two damper actuators of a unit are one gap // skip-ok: same gap counted once (two damper actuators of a unit)
         seen[key] = true;
         var covered = pricedSensors.some(function (r) {
           return r._pointKey === key && (r.category === 'building' || r.category === eq.category || r.category === g.category) && (r.category === 'building' || _a36DetUnitMissing(eq, key).length > 0);
         });
-        if (covered) return;
+        if (covered) return; // skip-ok: gap already covered by a priced row
         var by = g.category + '|' + key;
         if (!sensorBy[by]) {
           var entry = pointMap[key] || null;
@@ -27698,13 +27698,13 @@ function _a36DetUnpricedGaps(b, groups, pricedSensors, pricedSeqs) {
         }
         sensorBy[by].qty++;
       });
-      Object.keys(eq.seqReadiness || {}).forEach(function (sk) {
+      Object.keys(eq.seqReadiness || {}).forEach(function (sk) { // skip-ok: no sequence readiness: nothing to list
         var st = eq.seqReadiness[sk] && eq.seqReadiness[sk].status;
-        if (st !== 'blocked' && st !== 'partial') return;
+        if (st !== 'blocked' && st !== 'partial') return; // skip-ok: only blocked or partial sequences are gaps
         var covered = pricedSeqs.some(function (r) {
           return r.seqKey === sk && r.categoryQty && (r.categoryQty[eq.category] > 0 || r.categoryQty[g.category] > 0);
         });
-        if (covered) return;
+        if (covered) return; // skip-ok: gap already covered by a priced row
         var by = g.category + '|' + sk;
         if (!seqBy[by]) {
           seqBy[by] = {
@@ -27825,8 +27825,8 @@ function _a36DetScopedWork(d, b, groups) {
   // The groups that lack a point or sequence and got no quantity: named with quantity 0 on the first row of that point or sequence.
   Object.keys(allocated).forEach(function (id) {
     var alloc = allocated[id];
-    (groupsOf[alloc.cat] || []).forEach(function (gi) {
-      if (alloc.named[gi] || !groups[gi].units.some(alloc.lacks)) return;
+    (groupsOf[alloc.cat] || []).forEach(function (gi) { // skip-ok: no groups of this kind: nothing to name
+      if (alloc.named[gi] || !groups[gi].units.some(alloc.lacks)) return; // skip-ok: group already named, or no unit lacks it
       var list = alloc.kind === 'sensor' ? byGroup[gi].sensors : byGroup[gi].seqs;
       list.push({ label: alloc.first.item, qty: 0, row: alloc.first });
     });
@@ -27992,7 +27992,7 @@ function _a36DetMissingCats(key) {
 // (co2_zone) in the catalog, so a standalone CO2 or zone temperature finding does not count it.
 function _a36DetUnitMissing(eq, key) {
   var have = {};
-  ((eq.compliance && eq.compliance.missingPoints) || []).forEach(function (mp) {
+  ((eq.compliance && eq.compliance.missingPoints) || []).forEach(function (mp) { // skip-ok: no missing points: nothing to list
     have[mp.categoryKey] = true;
   });
   // A CO2 point the unit does not have is a CO2 point it lacks, whether or not the space type marks it not applicable (no hidden exclusion, rule 3).
@@ -28453,7 +28453,7 @@ function _a36DetModel(d, rowsById, picMap, loaded) {
       });
       // missing points no sequence of the group needs: standalone findings first
       ptList.forEach(function (p) {
-        if (A36_DET_UNPROVEN_GAPS[p.key]) return; // the raw points do not prove it: internal list only (_a36DetUnprovenGaps)
+        if (A36_DET_UNPROVEN_GAPS[p.key]) return; // the raw points do not prove it: internal list only (_a36DetUnprovenGaps) // skip-ok: unproven gap: no claim without proof (Matt 2026-12-09 rule); kept on _a36DetUnprovenGaps
         var remain = [];
         var remainCats = {};
         var missingUnits = 0;
@@ -28677,7 +28677,7 @@ function _a36DetModel(d, rowsById, picMap, loaded) {
     var schedTotal = 0;
     var schedUnits = [];
     var otherAllDay = []; // units that are not heating and cooling units (an exhaust fan, for example) and run around the clock: named in their own sentence, never counted in the fraction
-    (b.equipResults || []).forEach(function (eq) {
+    (b.equipResults || []).forEach(function (eq) { // skip-ok: no equipment results: no units to name
       var row = rowsById[eq.id];
       if (!row || !row.existingSchedule || typeof emZoneScheduleDisplay !== 'function') return;
       if (!A36_DET_HEAT_COOL_CATEGORIES[eq.category]) {
