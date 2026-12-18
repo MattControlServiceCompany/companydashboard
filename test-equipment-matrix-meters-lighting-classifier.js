@@ -108,8 +108,8 @@ assertEqual(
 );
 assertEqual(
   sb.emClassifyEquipType('Synth Cooling Tower Makeup Water Meter'),
-  'ct',
-  'name: Synth Cooling Tower Makeup Water Meter -> ct (NOT meter)',
+  'meter',
+  'name: Synth Cooling Tower Makeup Water Meter -> meter (2026-12-18: a cooling tower meter is a utility meter, not a tower)',
 );
 assertEqual(
   sb.emClassifyEquipType('Synth Irrigation Water Meter'),

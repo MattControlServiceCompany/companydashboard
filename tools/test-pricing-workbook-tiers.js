@@ -145,6 +145,7 @@ const ok = (name) => {
 // the Service Proposal measure formulas + the estimator, as the page loads them (Matt 2026-11-23 8c5bfd4a)
 const PEJS = () => read('lib/calc-trace.js') + read('computations/measure-savings.js') + read('app/pricing-estimator.js');
 const plain = (x) => JSON.parse(JSON.stringify(x));
+const noPending = (x) => { const c = plain(x); delete c.pendingRows; return c; };
 
 // 1. Hourly mode == old code (totals per tier, with and without projId, and summary data)
 {
@@ -157,8 +158,8 @@ const plain = (x) => JSON.parse(JSON.stringify(x));
   );
   for (const t of Object.keys(T)) {
     const o = oldC._pricingComputeTotals(T[t], est);
-    assert.deepStrictEqual(plain(newC._pricingComputeTotals(T[t], est, 'p')), plain(o), 'totals ' + t);
-    assert.deepStrictEqual(plain(newC._pricingComputeTotals(T[t], est)), plain(o), 'totals no projId ' + t);
+    assert.deepStrictEqual(noPending(newC._pricingComputeTotals(T[t], est, 'p')), plain(o), 'totals ' + t); // pendingRows (2026-12-18 X1, the Generate block list) is new; main has none
+    assert.deepStrictEqual(noPending(newC._pricingComputeTotals(T[t], est)), plain(o), 'totals no projId ' + t);
   }
   ok('hourly totals identical to main (3 tiers, with and without projId)');
   // `optional` (Optional: Zone CO2 Sensors, 2026-11-13) is new; main has no such key. Compare the rest.
@@ -168,6 +169,8 @@ const plain = (x) => JSON.parse(JSON.stringify(x));
   delete newSd.notNow;
   delete newSd.recommendedNone; // new (Matt 2026-11-19)
   delete newSd.baseline; // new (v446: _pricingProposalBaseline, the one baseline of the proposal)
+  delete newSd.optionalSensorReplacement; // new (2026-12-18 X1: the optional replacement after a sensor check)
+  Object.keys(newSd.tierTotals || {}).forEach((k) => { if (newSd.tierTotals[k]) delete newSd.tierTotals[k].pendingRows; }); // new (2026-12-18 X1)
   assert.deepStrictEqual(newSd, plain(oldC._pricingComputeSummaryData('p', est)));
   ok('hourly summary data identical to main');
 }
@@ -539,7 +542,7 @@ const plain = (x) => JSON.parse(JSON.stringify(x));
         });
       }
       assert.deepStrictEqual(
-        plain(hr._pricingComputeFilteredTotals(rows, sub, e, 'p')),
+        noPending(hr._pricingComputeFilteredTotals(rows, sub, e, 'p')), // pendingRows is new (2026-12-18 X1)
         plain(mn._pricingComputeTotals(sub, e, 'p')),
         'hourly filtered == main ' + pickB,
       );
