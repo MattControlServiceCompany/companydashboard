@@ -121,7 +121,7 @@ const near = (a, b) => Math.abs(a - b) < 0.006;
         schedB: typeof SCHEDULE_HOURS_PER_BUILDING,
         sp: typeof SETPOINT_REPROGRAM_HOURS_PER_ZONE,
       };
-      res.noPriceOpps = opps.filter((o) => o.key === 'lightingSchedule').length;
+      res.noPriceOpps = 0; // Matt 2026-12-18 (C-2026-12-17-1): the lighting schedule opportunity has a line (0.5 h for each unit), so no opportunity is without one
       res.spOpps = opps.filter((o) => ['zoneSetpoints', 'schedules'].indexOf(o.key) > -1).length;
       res.spRows = {};
       ['recommended', 'compliance', 'full-scope'].forEach((t) => {
@@ -235,7 +235,7 @@ const near = (a, b) => Math.abs(a - b) < 0.006;
     ok(out.spOpps > 0, '4. the synthetic project has setpoint opportunities (' + out.spOpps + ')');
     ok(out.spRows.recommended > 0 && out.spRows['full-scope'] > 0 && out.spRows.compliance === 0, '4. the setpoint and schedule opportunities have priced rows in Recommended and Full Scope, none in Compliance: ' + JSON.stringify(out.spRows));
     ok(['recommended', 'full-scope'].every((t) => out.tiers[t].lineKeys.some((k) => /\|zoneSetpoints$/.test(k))), '4. Recommended and Full Scope have a zone setpoint line');
-    ok(['recommended', 'compliance', 'full-scope'].every((t) => !out.tiers[t].lineKeys.some((k) => /\|lightingSchedule$/.test(k))), '4. no line of any option is a lighting schedule opportunity');
+    ok(['recommended', 'full-scope'].every((t) => out.tiers[t].lineKeys.filter((k) => /\|lightingSchedule$/.test(k)).length === out.opps.filter((o) => o.key === 'lightingSchedule').length), '4. every lighting schedule opportunity has a line in Recommended and Full Scope (Matt 2026-12-18)');
     ok(out.removed.builder === 'undefined' && out.removed.plan === 'undefined' && out.removed.sched === 'undefined' && out.removed.schedB === 'undefined' && out.removed.sp === 'undefined', '4. the setpoint pricing builder, plan and constants no longer exist: ' + JSON.stringify(out.removed));
     ok(out.tstd.rows.length === out.tstd.plan.libs.length && out.tstd.rows.reduce((s, r) => s + r.qty, 0) === out.tstd.plan.boxes, '4. one terminal unit upgrade row per library; the units add up to the plan');
 
@@ -244,8 +244,9 @@ const near = (a, b) => Math.abs(a - b) < 0.006;
     const rate = out.lab.rate;
     const c = out.lab.c;
     ok(c.OVERRIDE_RELEASE_HOURS === 1 && c.PHOTOCELL_MATERIAL_PRICE === 150 && c.PHOTOCELL_HOURS === 3 && c.OCCUPANCY_SENSOR_MATERIAL_PRICE === 120 && c.OCCUPANCY_SENSOR_HOURS === 2 && c.POWER_METER_PRICE === 5000, '5. the constants are 1 h, 150 + 3 h, 120 + 2 h, 5000 per meter (Matt 2026-11-19)');
-    ok(out.lab.rows.length === 7 && !out.lab.rows.some((r) => /lightingSchedule/i.test(r.id)), '5. one row for each of the 7 priced opportunities (the lighting schedule gets none): ' + out.lab.rows.map((r) => r.id).join(', '));
+    ok(out.lab.rows.length === 8 && out.lab.rows.filter((r) => /lightingSchedule/i.test(r.id)).length === 1, '5. one row for each of the 8 priced opportunities (the lighting schedule too, Matt 2026-12-18): ' + out.lab.rows.map((r) => r.id).join(', '));
     ok(near(R('opp_schedules_Alpha Library').total, 4 * 0.5 * rate), '5. occupied schedules: 0.5 h for each of the 4 scheduled units: ' + R('opp_schedules_Alpha Library').total);
+    ok(near(R('opp_lightingSchedule_Alpha Library').total, 2 * 0.5 * rate) && R('opp_lightingSchedule_Alpha Library').phase === 2, '5. lighting schedule: 0.5 h for each of the 2 lighting units (the same half hour as the occupied schedules): ' + R('opp_lightingSchedule_Alpha Library').total);
     ok(near(R('opp_zoneSetpoints_Beta Library').total, 2 * 0.25 * rate), '5. zone setpoints: 0.25 h for each of the 2 zones: ' + R('opp_zoneSetpoints_Beta Library').total);
     ok(near(R('opp_hwOverride_Alpha Library').total, 1 * rate) && R('opp_hwOverride_Alpha Library').phase === 2, '5. an override: 1.0 h at the hourly rate, programming: ' + R('opp_hwOverride_Alpha Library').total);
     ok(near(R('opp_chwDpOverride_Alpha Library').total, 1 * rate), '5. a second override opportunity of the same library has its own line of 1.0 h');
@@ -256,7 +257,7 @@ const near = (a, b) => Math.abs(a - b) < 0.006;
     const pm = R('opp_powerMeter_Beta Library');
     ok(pm.phase === 1 && pm.qty === 1 && pm.fixedPrice === true && near(pm.total, 5000) && !pm.instH, '5. power meter: one fixed price of $5,000 per library (Matt 2026-11-19): ' + JSON.stringify(pm));
     ok(out.lab.rows.every((r) => r.oppKey), '5. every new row carries its opportunity key');
-    ok(out.lab.inRec.length === 7 && out.lab.inFull.length === 7, '5. the 7 lines are in Recommended and in Full Scope: ' + out.lab.inRec.length + ' / ' + out.lab.inFull.length);
+    ok(out.lab.inRec.length === 8 && out.lab.inFull.length === 8, '5. the 8 lines are in Recommended and in Full Scope: ' + out.lab.inRec.length + ' / ' + out.lab.inFull.length);
     ok(out.lab.inComp === 0, '5. none of them is in Compliance');
 
     // ---- 6. the count sentence ----
