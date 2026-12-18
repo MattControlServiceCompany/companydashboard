@@ -2539,6 +2539,11 @@ async function siteResetAllMeterTableSettings() {
    site-ui.js delegates to this array and should NOT maintain its own copy.
 */
 var RELEASE_NOTES = [
+  { v: 'v2026.12.18.480', date: '2026-12-18', title: 'Trend zip loader fixes',
+    items: [ { type: 'fixed', text: 'Trend Graphs, Load trend zips from this PC: a sub-folder of a unit (for example Setpoint) is part of that unit, not a second unit.' },
+             { type: 'fixed', text: 'A unit of another project now says which project to select to load it.' },
+             { type: 'fixed', text: 'The graph and its point count update after each zip.' },
+             { type: 'added', text: 'Reload all zips button: loads every zip of the selected project again. No data is deleted.' } ] },
   { v: 'v2026.12.18.479', date: '2026-12-18', title: 'Trend Graphs: load trend zips from this PC',
     items: [ { type: 'added', text: 'On localhost only, the Trend Graphs page has a "Load trend zips from this PC" button. It loads the WebCTRL trend zips of one folder into the Trend Graph, one zip at a time with a pause between zips. The first run loads one zip and waits for "Continue with the rest".' },
              { type: 'added', text: 'Import Trend Data on BAS Trends: a WebCTRL trend zip now also fills the Trend Graph.' },
