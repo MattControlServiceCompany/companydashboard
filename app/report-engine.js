@@ -23866,7 +23866,7 @@ function _rptA36WorkByTypeTokens(d) {
       return;
     }
     var entry = typeEntries[at];
-    _rptA36TierKeys(d).forEach(function (k) { entry.rowsByTier[k] = (entry.rowsByTier[k] || []).concat(rowsByTier[k] || []); });
+    _rptA36TierKeys(d).forEach(function (k) { entry.rowsByTier[k] = (entry.rowsByTier[k] || []).concat(rowsByTier[k] || []); }); // skip-ok: a tier with no rows yet starts empty; no row is dropped
     if (isType && !entry.isType) {
       // the Audit's name of the type and the place of the type: the row moves to where the type stands in the Audit's order
       typeEntries.splice(at, 1);
@@ -23883,7 +23883,7 @@ function _rptA36WorkByTypeTokens(d) {
       type.rows.forEach(function (row) { if (row.lines[k]) rows = rows.concat(row.lines[k].rows); });
       var checks = rows.filter(function (r) { return r.isSensorCheck; });
       if (checks.length) hadCheck = true;
-      checkRowsByTier[k] = (checkRowsByTier[k] || []).concat(checks);
+      checkRowsByTier[k] = (checkRowsByTier[k] || []).concat(checks); // skip-ok: the first check of a tier starts the list; every check prints in the Sensor check row
       rows = rows.filter(function (r) { return !r.isSensorCheck; });
       ownByTier[k] = rows.filter(function (r) { return !isFoldedRow(type, r); });
       type.foldedWork.forEach(function (fk) {
@@ -23901,7 +23901,7 @@ function _rptA36WorkByTypeTokens(d) {
   var typeRows = [];
   typeEntries.forEach(function (entry) {
     var cells = cellsOf(entry.rowsByTier);
-    if (cells.every(function (c) { return c === _RPT_A36_DASH; })) return; // a row with a dash in every column is no work: it does not print
+    if (cells.every(function (c) { return c === _RPT_A36_DASH; })) return; // skip-ok: no count in any column; its priced rows print in the Itemized appendix. A row with a dash in every column is no work: it does not print
     typeRows.push(_rptA36Row([entry.label].concat(cells), { right: typeRight }));
   });
   // The other work of each option (the priced rows of no opportunity): one row for each item with its count, never one unnamed row. The control points not in the BAS point list are
@@ -23911,7 +23911,7 @@ function _rptA36WorkByTypeTokens(d) {
   _rptA36TierKeys(d).forEach(function (k) {
     model.details[k].included.forEach(function (it) {
       if (!(it.rows || []).length) return;
-      if (/^\d*\s*control points? not in the BAS/i.test(it.item)) return;
+      if (/^\d*\s*control points? not in the BAS/i.test(it.item)) return; // skip-ok: programming-only points; they print in the Itemized appendix
       var name = _rptA36SentenceCase(String(it.item).replace(/^\d+\s+/, ''));
       if (!otherByName[name]) {
         otherByName[name] = {};
@@ -23929,7 +23929,7 @@ function _rptA36WorkByTypeTokens(d) {
   otherNames.forEach(function (name) {
     var reportCount = 0;
     _rptA36TierKeys(d).forEach(function (k) {
-      (otherByName[name][k] || []).forEach(function (r) { if (r.isFddAddon) reportCount += r.qty || 0; });
+      (otherByName[name][k] || []).forEach(function (r) { if (r.isFddAddon) reportCount += r.qty || 0; }); // skip-ok: an option with no rows of this name has nothing to count
     });
     if (reportCount > 0 || cellsOf(otherByName[name]).some(function (c) { return c !== _RPT_A36_DASH; })) otherRowsOut.push(name); // no empty work line
   });

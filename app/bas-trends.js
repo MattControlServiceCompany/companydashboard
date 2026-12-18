@@ -7321,20 +7321,20 @@ function btZipSeriesToPf(series, equipTag) {
  * btSaveData (one en_bas_<projId> write) for the whole zip.
  */
 function btImportTrendZipUnits(unitSpecs, projId, cb) {
-  var pf = { meta: {}, columns: [], rows: [], format: 'pulseforge', pf: { units: [], rowCount: 0, badCells: 0, emptyPoints: [] } };
+  var zipParsed = { meta: {}, columns: [], rows: [], format: 'pulseforge', pf: { units: [], rowCount: 0, badCells: 0, emptyPoints: [] } };
   unitSpecs.forEach(function (spec) {
     var one = btZipSeriesToPf(spec.series, spec.tag);
     one.pf.units.forEach(function (u) {
       u.bldgId = spec.bldgId;
       u.bldgName = spec.bldgName;
-      pf.pf.units.push(u);
+      zipParsed.pf.units.push(u);
     });
-    pf.pf.badCells += one.pf.badCells;
-    pf.pf.emptyPoints = pf.pf.emptyPoints.concat(one.pf.emptyPoints);
-    if (one.pf.rowCount > pf.pf.rowCount) pf.pf.rowCount = one.pf.rowCount;
+    zipParsed.pf.badCells += one.pf.badCells;
+    zipParsed.pf.emptyPoints = zipParsed.pf.emptyPoints.concat(one.pf.emptyPoints);
+    if (one.pf.rowCount > zipParsed.pf.rowCount) zipParsed.pf.rowCount = one.pf.rowCount;
   });
   var first = unitSpecs.length ? unitSpecs[0] : {};
-  btImportPulseForge(pf, projId, first.bldgId, first.bldgName, cb);
+  btImportPulseForge(zipParsed, projId, first.bldgId, first.bldgName, cb);
 }
 
 /** Store the points of one unit (the page import of a zip): the same path as the loader, one unit. */
