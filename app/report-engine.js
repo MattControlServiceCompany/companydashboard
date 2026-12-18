@@ -17949,7 +17949,38 @@ function a36ComputeScores(projId, buildingNames) {
   return { perBuilding: perBuilding, portfolio: portfolio };
 }
 
+/* ── The pass memo of collectASHRAE36Data (cold Savings tab, 2026-12-18) ────────────────────────────────────────────────────────────────────────
+   One build of the Cost Estimate summary (app/pricing-estimator.js _pricingComputeSummaryData, _pricingBuildTierTotals) read collectASHRAE36Data 32 times with
+   the same inputs (the three options, the optional room CO2 sections, the savings estimates, the proposal baseline). Each read built the audit data again AND
+   lost the caches the report code keeps on that data object for one render (d._a36AuditCtx: the findings model, _a36DetContext; d._a36CatalogRowsCache:
+   _a36ScopedCatalogRows), so the findings model was built 11 times and buildCatalogRows 15 times. a36WithCollectMemo(projId, fn) keeps the result for the
+   length of ONE such pass: the same project, report date and building list return the one result object, with its caches, like one report render does.
+   Callers read it; none may change it (the two caches above are the only fields the readers add). Nothing is kept after the pass, and a result is not reused if
+   a stored value changed (DB.dataVersion) or the active project changed. The values are the ones collectASHRAE36Data builds; only the repeat is skipped.
+   A nested pass uses the outer memo. */
+var _a36CollectMemo = null;
+function a36WithCollectMemo(projId, fn) {
+  if (_a36CollectMemo) return fn();
+  _a36CollectMemo = {};
+  try {
+    return fn();
+  } finally {
+    _a36CollectMemo = null;
+  }
+}
 function collectASHRAE36Data(projId, reportDate, buildingNames) {
+  if (!_a36CollectMemo) return collectASHRAE36DataBuild(projId, reportDate, buildingNames);
+  var dataVer = window.DB && typeof window.DB.dataVersion === 'function' ? window.DB.dataVersion() : null;
+  if (dataVer === null) return collectASHRAE36DataBuild(projId, reportDate, buildingNames);
+  var key = dataVer + '|' + String(window._emActivePid || '') + '|' + String(projId) + '|' + (reportDate || '') + '|' + JSON.stringify(buildingNames || null);
+  if (!Object.prototype.hasOwnProperty.call(_a36CollectMemo, key)) {
+    var built = collectASHRAE36DataBuild(projId, reportDate, buildingNames);
+    if (window.DB.dataVersion() !== dataVer) return built; // a build that wrote data is not kept
+    _a36CollectMemo[key] = built;
+  }
+  return _a36CollectMemo[key];
+}
+function collectASHRAE36DataBuild(projId, reportDate, buildingNames) {
   if (typeof emLoadMatrix !== 'function') return null;
   var _a36Rows = a36MatrixRows(projId, buildingNames);
   if (!_a36Rows) return null;
