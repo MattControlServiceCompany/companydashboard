@@ -1005,6 +1005,16 @@ function btMatchBuildingName(name, buildings) {
   return null;
 }
 
+/** True when two building names are the same building (the btMatchBuildingName rules: same words, or one name inside the other). */
+function btBuildingNamesMatch(nameA, nameB) {
+  return btMatchBuildingName(nameA, [{ id: 'x', name: nameB }]) !== null;
+}
+
+/** The building a WebCTRL path names: "Site / Building / ..." (the Equipment Matrix reads it the same way). '' when the path has fewer than 3 parts. */
+function btPathBuildingName(equipParts) {
+  return equipParts.length >= 3 ? equipParts[1] : '';
+}
+
 /** The deepest path part that names a piece of equipment (the Equipment Matrix classifier), else the part above the point. */
 function btPathEquipPart(equipParts) {
   for (var i = equipParts.length - 1; i >= 0; i--) {
@@ -1020,8 +1030,11 @@ function btPathEquipPart(equipParts) {
  * The ONE place that decides building and equipment from a trend file (no typing needed).
  *   parsed   : btParseCSV result
  *   fileName : the file (or zip) name, the last fallback
- *   ctx      : { buildings: [{id,name}] project buildings, matrixRows: Equipment Matrix rows ({building, equipName}) }
- * Order for equipment: (1) an Equipment Matrix row whose name is a part of the file's path, (2) the part of the path
+ *   ctx      : { buildings: [{id,name}] project buildings, matrixRows: Equipment Matrix rows ({building, equipName}), inBuildingNames: optional [name], rowInBuilding: optional function }
+ * Order for equipment: (1) an Equipment Matrix row whose name is a part of the file's path AND whose building is the building the path
+ * names (btPathBuildingName; ctx.inBuildingNames names the building, ctx.rowInBuilding(rowBuilding) decides it when given). A tag in another building is never a match.
+ * A path with no building part (fewer than 3 parts) matches a row by its name alone, only when exactly one building|name row fits
+ * (out.ambiguous = true when several fit: no match). (2) the part of the path
  * the Equipment Matrix classifier calls equipment, (3) the common column-name prefix, (4) the file name, (5) 'TREND'.
  * Order for building: the matrix row's building, then a path part that matches a project building, then the path part
  * after the site name, then the "Site:" header, then the project's only building.
@@ -1041,14 +1054,18 @@ function btDeriveTrendIdentity(parsed, fileName, ctx) {
     buildingSource: '',
     otherPrefixes: [],
     pathNamesBuilding: false,
+    ambiguous: false,
   };
   var parts = btSplitTrendPath(meta.path);
   var equipParts = meta.pointName ? parts.slice(0, -1) : parts;
+  var pathBuilding = btPathBuildingName(equipParts);
+  var inBuildingNames = (ctx && ctx.inBuildingNames) || (pathBuilding ? [pathBuilding] : []);
 
-  // 1. Equipment Matrix row named in the path
+  // 1. Equipment Matrix row named in the path, in the building the path names
   if (equipParts.length) {
     var best = null;
     var bestScore = 0;
+    var fitKeys = {};
     matrixRows.forEach(function (row) {
       if (!row || !row.equipName) return;
       var rw = btEquipWords(row.equipName);
@@ -1058,24 +1075,26 @@ function btDeriveTrendIdentity(parsed, fileName, ctx) {
         if (rw === pw) score = 3;
         else if (pw.indexOf(rw) !== -1 || rw.indexOf(pw) !== -1) score = 1;
         if (!score) continue;
-        var rb = btNormalize(row.building || '');
-        var buildingInPath = false;
-        if (rb) {
-          for (var b = 0; b < parts.length; b++) {
-            var pb = btNormalize(parts[b]);
-            if (pb && (pb === rb || pb.indexOf(rb) !== -1 || rb.indexOf(pb) !== -1)) {
-              score += 2;
-              buildingInPath = true;
-              break;
-            }
-          }
-        }
+        var buildingInPath =
+          !!row.building &&
+          (ctx && ctx.rowInBuilding
+            ? ctx.rowInBuilding(row.building)
+            : inBuildingNames.some(function (n) {
+                return btBuildingNamesMatch(n, row.building);
+              }));
+        if (buildingInPath) score += 2;
+        if (inBuildingNames.length && !buildingInPath) continue; // the path names a building: a row of another building is never a match
+        if (score >= 3) fitKeys[(row.building || '') + '|' + row.equipName] = true;
         if (score >= 3 && (score > bestScore || (score === bestScore && i > best.partIdx))) {
           best = { row: row, partIdx: i, buildingInPath: buildingInPath };
           bestScore = score;
         }
       }
     });
+    if (best && !inBuildingNames.length && Object.keys(fitKeys).length > 1) {
+      out.ambiguous = true; // no building in the path and the name is in several buildings: no guess
+      best = null;
+    }
     if (best) {
       out.equipName = best.row.equipName;
       out.equipSource = 'matrix';
@@ -1098,8 +1117,8 @@ function btDeriveTrendIdentity(parsed, fileName, ctx) {
         out.buildingSource = 'path';
       }
     }
-    if (!out.buildingSource && equipParts.length >= 3) {
-      out.buildingName = equipParts[1]; // site / building / ... (the Equipment Matrix reads the building the same way)
+    if (!out.buildingSource && pathBuilding) {
+      out.buildingName = pathBuilding;
       out.buildingSource = 'path';
     }
   }
@@ -2457,7 +2476,7 @@ var _btModalOpen = false;
 var _btParsedPreview = null; // stored between parse and import steps
 
 var _btImportFromMainPage = false; // the Trend Graphs page opened the window: it shows the new data itself and finds the project of each unit by itself
-var _btRoute = null; // that window, file read: { plan } (btTzPlanUnits: each unit goes to the project of its Equipment Matrix) or { error }; null = the project question
+var _btRoute = null; // that window, file read: { plan, parsed, zipResult } (btTzPlanUnits: each unit goes to the project of its Equipment Matrix) or { error }; null = the project question
 
 /**
  * askProject: the Trend Graphs page has no open project. A WebCTRL trend zip and a PulseForge file whose units carry a path are routed by
@@ -2959,7 +2978,7 @@ function btImportRouteSetup(parsed, zipResult) {
   found.pathless.forEach(function (label) {
     plan.unmatched.push({ unitPath: label, reason: 'The unit name holds no path, so no project can be found: not loaded' });
   });
-  _btRoute = { plan: plan };
+  _btRoute = { plan: plan, parsed: parsed, zipResult: zipResult };
   var cell = 'padding:7px 10px;border-right:1px solid var(--border);border-bottom:1px solid var(--border);';
   var head = 'padding:8px 10px;text-align:left;color:var(--text3);font-weight:500;background:var(--s1);border-right:1px solid var(--border);border-bottom:1px solid var(--border2);';
   var rows = [];
@@ -2983,7 +3002,8 @@ function btImportRouteSetup(parsed, zipResult) {
       '<div style="font-size:12px;color:var(--text2);margin-bottom:6px;">Each unit is stored in the project whose Equipment Matrix holds it: ' +
       storedCount + (storedCount === 1 ? ' unit in ' : ' units in ') + plan.projects.length + (plan.projects.length === 1 ? ' project, ' : ' projects, ') + plan.unmatched.length + ' not loaded. Trend Graph only: the project\'s own BAS Trends import makes the Health Score.</div>' +
       '<div style="max-height:220px;overflow-y:auto;border:1px solid var(--border);border-radius:6px;"><table id="bt-route-table" style="width:100%;border-collapse:separate;border-spacing:0;font-size:12px;"><thead><tr><th style="' +
-      head + '">Unit</th><th style="' + head + '">Project</th><th style="' + head + '">Result</th></tr></thead><tbody>' + rows.join('') + '</tbody></table></div>';
+      head + '">Unit</th><th style="' + head + '">Project</th><th style="' + head + '">Result</th></tr></thead><tbody>' + rows.join('') + '</tbody></table></div>' +
+      btTzChoiceHtml(btTzChoiceNames(plan.unmatched), 'window');
   }
   showRouted(true);
   return true;
@@ -7208,6 +7228,13 @@ function btGraphPut(key, rec) {
     _btGraphMem[key] = rec;
   });
 }
+function btGraphDel(key) {
+  delete _btGraphMem[key];
+  if (!btGraphStoreOk()) return Promise.resolve();
+  return _pictureFolderStoreRun('readwrite', function (store) {
+    return store.delete(key);
+  }, PICTURE_STORE_CACHE);
+}
 function btGraphGet(key) {
   if (_btGraphMem[key]) return Promise.resolve(_btGraphMem[key]);
   if (!btGraphStoreOk()) return Promise.resolve(null);
@@ -7397,20 +7424,30 @@ function btImportPulseForge(parsed, projId, bldgId, bldgName, cb) {
         });
       });
       btSaveData(projId, basData);
-      onProgress(100, 'Import complete.');
-      onComplete({
-        format: 'pulseforge',
-        units: units.length,
-        points: pointCount,
-        samples: sampleCount,
-        rows: parsed.pf.rowCount,
-        badCells: parsed.pf.badCells,
-        emptyPoints: (parsed.pf.emptyPoints || []).length,
-        first: first,
-        last: last,
-        faultsDetected: { shc: 0, afterHours: 0, economizer: 0, setpointDeviation: 0, sensorFlat: 0, override: 0, hunting: 0 },
-        imported: 0,
-        columns: parsed.columns,
+      // a store by a person (not the zip loader) owns these units from now on: "Reload all zips" must not delete them
+      var forgotten = cb.fromLoader
+        ? Promise.resolve()
+        : btTzForgetStored(
+            units.map(function (u) {
+              return { projId: projId, bldgId: u.bldgId || bldgId, tag: u.tag };
+            }),
+          );
+      return forgotten.then(function () {
+        onProgress(100, 'Import complete.');
+        onComplete({
+          format: 'pulseforge',
+          units: units.length,
+          points: pointCount,
+          samples: sampleCount,
+          rows: parsed.pf.rowCount,
+          badCells: parsed.pf.badCells,
+          emptyPoints: (parsed.pf.emptyPoints || []).length,
+          first: first,
+          last: last,
+          faultsDetected: { shc: 0, afterHours: 0, economizer: 0, setpointDeviation: 0, sensorFlat: 0, override: 0, hunting: 0 },
+          imported: 0,
+          columns: parsed.columns,
+        });
       });
     })
     .catch(function (e) {
@@ -7901,6 +7938,76 @@ function btTzLedgerGet() {
   });
 }
 
+/** Take units out of the loader list of every ledger row: a person imported them too (merged data), so the loader no longer owns them. */
+function btTzForgetStored(keys) {
+  var gone = {};
+  keys.forEach(function (k) {
+    gone[btGraphKey(k.projId, k.bldgId, k.tag)] = true;
+  });
+  return btTzLedgerGet().then(function (ledger) {
+    var changed = false;
+    Object.keys(ledger.zips).forEach(function (name) {
+      var row = ledger.zips[name];
+      if (!row.stored) return;
+      var kept = row.stored.filter(function (k) {
+        return !gone[btGraphKey(k.projId, k.bldgId, k.tag)];
+      });
+      if (kept.length !== row.stored.length) {
+        row.stored = kept;
+        changed = true;
+      }
+    });
+    return changed ? btGraphPut(BT_TZ_LEDGER_KEY, ledger) : null;
+  });
+}
+
+/**
+ * Remove the trend graph data the zip loader stored (the units its ledger rows list) before "Reload all zips" loads again with the current rule.
+ * Per unit: the samples (IndexedDB), equipment.graph, the equipment entry when it holds only graph data (graphOnly), and a building left empty that the
+ * project list does not hold. Nothing else: no import by a person, no PulseForge file, no daily-summary data. ONE en_bas_<projId> write per project.
+ * Resolves the number of units removed.
+ */
+function btTzPurgeLoaderData(ledger) {
+  var seen = {};
+  var byProject = {};
+  Object.keys(ledger.zips).forEach(function (name) {
+    (ledger.zips[name].stored || []).forEach(function (k) {
+      var key = btGraphKey(k.projId, k.bldgId, k.tag);
+      if (seen[key]) return;
+      seen[key] = k;
+      (byProject[k.projId] = byProject[k.projId] || []).push(k);
+    });
+  });
+  var chain = Promise.resolve();
+  Object.keys(byProject).forEach(function (projId) {
+    chain = chain.then(function () {
+      return Promise.all(
+        byProject[projId].map(function (k) {
+          return btGraphDel(btGraphKey(k.projId, k.bldgId, k.tag));
+        }),
+      ).then(function () {
+        var data = btGetData(projId);
+        var inList = {};
+        btTzProjectListBuildings(projId).forEach(function (b) {
+          inList[b.id] = true;
+        });
+        byProject[projId].forEach(function (k) {
+          var bldg = (data.buildings || {})[k.bldgId];
+          var eq = bldg && bldg.equipment && bldg.equipment[k.tag];
+          if (!eq) return;
+          delete eq.graph;
+          if (eq.graphOnly) delete bldg.equipment[k.tag];
+          if (!Object.keys(bldg.equipment).length && !inList[k.bldgId]) delete data.buildings[k.bldgId];
+        });
+        btSaveData(projId, data);
+      });
+    });
+  });
+  return chain.then(function () {
+    return Object.keys(seen).length;
+  });
+}
+
 /** The zips of the reader list that are new or whose size or mtime changed against the ledger. */
 function btTzPending(files, ledger) {
   return (files || []).filter(function (f) {
@@ -7926,7 +8033,21 @@ function btTzWaitNoPendingWrites(sleep, timeoutMs) {
   return poll();
 }
 
-/** The project's buildings (the project list, then the buildings already in its BAS data) and its Equipment Matrix rows. */
+/** The buildings of the project's own list (not the ones only held in its BAS data): [{ id, name }]. */
+function btTzProjectListBuildings(projId) {
+  var proj = sget('en_projects', []).filter(function (p) {
+    return String(p.id) === String(projId);
+  })[0];
+  var list = (typeof getUDBldgs === 'function' && getUDBldgs(projId)) || (proj && proj.buildings) || [];
+  return list.map(function (b) {
+    return { id: b.id || b.name, name: b.name };
+  });
+}
+
+/**
+ * The project's buildings (the project list, then the buildings already in its BAS data), its Equipment Matrix rows and its building aliases
+ * (en_bas_<projId>.buildingAliases: { normalized WebCTRL path building name: building id }, set once by the user, synced with the project's BAS data).
+ */
 function btTzProjectContext(projId) {
   var buildings = [];
   var seen = {};
@@ -7935,12 +8056,8 @@ function btTzProjectContext(projId) {
     seen[id] = true;
     buildings.push({ id: id, name: name || id });
   }
-  var proj = sget('en_projects', []).filter(function (p) {
-    return String(p.id) === String(projId);
-  })[0];
-  var list = (typeof getUDBldgs === 'function' && getUDBldgs(projId)) || (proj && proj.buildings) || [];
-  list.forEach(function (b) {
-    add(b.id || b.name, b.name);
+  btTzProjectListBuildings(projId).forEach(function (b) {
+    add(b.id, b.name);
   });
   var bas = btGetData(projId).buildings || {};
   Object.keys(bas).forEach(function (k) {
@@ -7948,7 +8065,7 @@ function btTzProjectContext(projId) {
   });
   var matrix = typeof emLoadMatrix === 'function' ? emLoadMatrix(projId) : null;
   if (matrix === null) return null;
-  return { buildings: buildings, matrixRows: (matrix && matrix.rows) || [] };
+  return { buildings: buildings, matrixRows: (matrix && matrix.rows) || [], aliases: btGetData(projId).buildingAliases || {} };
 }
 
 /** The context of EVERY project (its buildings and Equipment Matrix rows, plus projId and projName). Throws while the matrices are loading. */
@@ -7969,38 +8086,65 @@ function btTzNameList(names) {
   return names.length < 2 ? names.join('') : names.slice(0, -1).join(', ') + ' and ' + names[names.length - 1];
 }
 
+/** The building of this project that a WebCTRL path building names: by name (btMatchBuildingName), else by the alias the user saved. { id, name } or null. */
+function btTzOwnedBuilding(pathBuilding, ctx) {
+  var byName = btMatchBuildingName(pathBuilding, ctx.buildings);
+  var aliasId = byName || (ctx.aliases || {})[btNormalize(pathBuilding)];
+  var found = ctx.buildings.filter(function (b) {
+    return b.id === aliasId;
+  })[0];
+  return found ? { id: found.id, name: found.name } : null;
+}
+
 /**
  * THE ONE ROUTING RULE for trend units (the loader and the Import Trend Data window of the Trend Graphs page both call it):
- * a unit belongs to the project whose Equipment Matrix holds it, in one of that project's buildings. The user never picks a project.
- * units: [{ unitPath, series }]. contexts: btTzContexts(). The identity rule is btDeriveTrendIdentity (Equipment Matrix first).
- *  - One project matches: the unit is stored there. When several projects match by name, the projects whose matrix building is named in the path win.
- *  - Several projects still match: "Matches projects A and B: not loaded". No guess.
- *  - A matrix row names it, but its building is not a building of that project: "...not a building of project X: not loaded".
- *  - No matrix row in any project: BT_TZ_NO_MATCH.
+ * a unit belongs to the project whose Equipment Matrix holds it, in the building its WebCTRL path names ("Site / Building / ...").
+ * The user never picks a project. units: [{ unitPath, series }]. contexts: btTzContexts(). The identity rule is btDeriveTrendIdentity.
+ * A unit never goes to a building its path does not name: the path building is the building of a project by name (btMatchBuildingName)
+ * or by a building alias saved once (btTzSaveBuildingAlias), and the matrix row must be in that building.
+ *  - One project matches: the unit is stored there, in that building. Several projects match: "Matches projects A and B: not loaded". No guess.
+ *  - The path building is a building of no project: "Building 'X' is not a building of any project: choose it" (entry.pathBuilding set).
+ *  - The path building is a building of a project, but its matrix has no row for the unit in it: "No Equipment Matrix row for <unit> in <building> (<project>): not loaded".
+ *  - A path with no building part (fewer than 3 parts): the tag-only rule, only when exactly one matrix row fits; else BT_TZ_NO_MATCH.
  * Nothing is dropped silently and no building is created: every unit not stored is listed with its reason.
  * One program = one unit: "<x> | FU-4" and "<x> | FU-4 / Setpoint" (a sub-folder of the same program) are ONE unit (btTzJoinSubFolders), inside one project.
- * Returns { projects: [{ projId, projName, matched: [{ unitPath, series, bldgId, bldgName, tag }] }], unmatched: [{ unitPath, reason }] }.
+ * Returns { projects: [{ projId, projName, matched: [{ unitPath, series, bldgId, bldgName, tag }] }], unmatched: [{ unitPath, reason, pathBuilding? }] }.
  */
 function btTzPlanUnits(units, contexts) {
   var byProject = {};
   var order = [];
   var unmatched = [];
   (units || []).forEach(function (unit) {
+    var parts = btSplitTrendPath(unit.unitPath);
+    var pathBuilding = btPathBuildingName(parts);
     var hits = [];
     var noBuilding = [];
+    var noRow = [];
+    var ambiguous = false;
     contexts.forEach(function (ctx) {
+      var own = pathBuilding ? btTzOwnedBuilding(pathBuilding, ctx) : null;
+      if (pathBuilding && !own) return;
       // No project buildings are passed: the identity then keeps the matrix row's own building name (it would fall back to the project's only building).
-      var id = btDeriveTrendIdentity({ meta: { path: unit.unitPath }, columns: [] }, '', { buildings: [], matrixRows: ctx.matrixRows });
-      if (id.equipSource !== 'matrix') return;
+      var identityCtx = { buildings: [], matrixRows: ctx.matrixRows };
+      if (own) {
+        identityCtx.inBuildingNames = [pathBuilding, own.name];
+        // the row's building is the path's building when the project's building list resolves it to the SAME building (exact name first: "A" is not "A2")
+        identityCtx.rowInBuilding = function (rowBuilding) {
+          return btMatchBuildingName(rowBuilding, ctx.buildings) === own.id;
+        };
+      }
+      var id = btDeriveTrendIdentity({ meta: { path: unit.unitPath }, columns: [] }, '', identityCtx);
+      if (id.ambiguous) ambiguous = true;
+      if (id.equipSource !== 'matrix') {
+        if (own) noRow.push(own.name + ' (' + ctx.projName + ')');
+        return;
+      }
       // The matrix row's own building must be a building of the project (btMatchBuildingName, the same match the import window uses).
-      var bldgId = id.buildingSource === 'matrix' ? btMatchBuildingName(id.buildingName, ctx.buildings) : null;
+      var bldgId = own ? own.id : id.buildingSource === 'matrix' ? btMatchBuildingName(id.buildingName, ctx.buildings) : null;
       if (bldgId) hits.push({ ctx: ctx, id: id, bldgId: bldgId });
       else noBuilding.push(ctx.projName);
     });
-    var named = hits.filter(function (h) {
-      return h.id.pathNamesBuilding;
-    });
-    var pool = named.length ? named : hits;
+    var pool = !pathBuilding && ambiguous ? [] : hits; // a tag-only match needs exactly ONE fitting row in the whole scope
     if (pool.length === 1) {
       var hit = pool[0];
       var key = String(hit.ctx.projId);
@@ -8021,11 +8165,24 @@ function btTzPlanUnits(units, contexts) {
           ) +
           ': not loaded',
       });
+    } else if (pathBuilding && noRow.length) {
+      unmatched.push({
+        unitPath: unit.unitPath,
+        reason: 'No Equipment Matrix row for ' + btPathEquipPart(parts) + ' in ' + btTzNameList(noRow) + ': not loaded',
+      });
+    } else if (pathBuilding) {
+      unmatched.push({
+        unitPath: unit.unitPath,
+        reason: "Building '" + pathBuilding + "' is not a building of any project: choose it",
+        pathBuilding: pathBuilding,
+      });
     } else if (noBuilding.length) {
       unmatched.push({
         unitPath: unit.unitPath,
         reason: 'The Equipment Matrix building is not a building of project ' + btTzNameList(noBuilding) + ': not loaded',
       });
+    } else if (ambiguous) {
+      unmatched.push({ unitPath: unit.unitPath, reason: 'The path names no building and the name is in more than one building: not loaded' });
     } else {
       unmatched.push({ unitPath: unit.unitPath, reason: BT_TZ_NO_MATCH });
     }
@@ -8074,15 +8231,18 @@ function btTzJoinSubFolders(matched) {
 
 /**
  * Store a plan (btTzPlanUnits): each project gets ITS units with ONE btImportTrendZipUnits call = ONE en_bas_<projId> write per project.
- * Projects go one after the other. Resolves { units, points, samples, badCells, syncedBytes, loaded: [{ unitPath, projId, projName }] }.
+ * Projects go one after the other. Resolves { units, points, samples, badCells, syncedBytes, loaded: [{ unitPath, projId, projName }], storedKeys: [{ projId, bldgId, tag }] }.
+ * fromLoader: true for the zip loader. Any other store (the import window) takes its units out of the ledger's loader list (btTzForgetStored),
+ * so "Reload all zips" never deletes data a person imported.
  */
-function btTzStorePlan(plan, onProgress) {
-  var total = { units: 0, points: 0, samples: 0, badCells: 0, syncedBytes: 0, loaded: [] };
+function btTzStorePlan(plan, onProgress, fromLoader) {
+  var total = { units: 0, points: 0, samples: 0, badCells: 0, syncedBytes: 0, loaded: [], storedKeys: [] };
   var chain = Promise.resolve();
   plan.projects.forEach(function (proj, pi) {
     chain = chain.then(function () {
       return new Promise(function (resolve, reject) {
         btImportTrendZipUnits(proj.matched, proj.projId, {
+          fromLoader: !!fromLoader,
           onProgress: function (pct, msg) {
             if (onProgress) onProgress(Math.round((pi * 100 + pct) / plan.projects.length), proj.projName + ': ' + msg);
           },
@@ -8094,6 +8254,7 @@ function btTzStorePlan(plan, onProgress) {
             total.syncedBytes += JSON.stringify(btGetData(proj.projId)).length; // the size of the key that syncs (en_bas_<projId>)
             proj.matched.forEach(function (m) {
               total.loaded.push({ unitPath: m.unitPath, projId: proj.projId, projName: proj.projName });
+              total.storedKeys.push({ projId: proj.projId, bldgId: m.bldgId, tag: m.tag });
             });
             resolve();
           },
@@ -8114,7 +8275,7 @@ function btTzLoadZip(name, arrayBuffer) {
   return btReadTrendZip(arrayBuffer).then(function (read) {
     if (!read.units) throw new Error('The zip holds no one-point trend files (only a combined file), so no unit can be named.');
     var plan = btTzPlanUnits(read.units, btTzContexts());
-    return btTzStorePlan(plan).then(function (stored) {
+    return btTzStorePlan(plan, null, true).then(function (stored) {
       return {
         name: name,
         units: stored.units,
@@ -8123,6 +8284,7 @@ function btTzLoadZip(name, arrayBuffer) {
         badCells: stored.badCells,
         unmatched: plan.unmatched,
         loaded: stored.loaded,
+        storedKeys: stored.storedKeys,
         overCap: !!read.overCap,
         syncedBytes: stored.syncedBytes,
       };
@@ -8181,6 +8343,7 @@ function btTzRun(opts) {
               loadedAt: new Date().toISOString(),
               units: result.units,
               unmatched: result.unmatched,
+              stored: result.storedKeys, // the trend graph entries this zip made: "Reload all zips" removes exactly these (btTzPurgeLoaderData)
               syncedBytes: result.syncedBytes,
             };
             return btGraphPut(BT_TZ_LEDGER_KEY, ledger).then(function () {
@@ -8213,7 +8376,127 @@ function btTzRun(opts) {
 
 /* ---- page: the button, the run list ---- */
 
-var _btTz = { running: false, status: '', rows: [], canContinue: false, remaining: 0, open: false, progress: '' };
+var _btTz = { running: false, status: '', rows: [], canContinue: false, remaining: 0, open: false, progress: '', choose: [] };
+var _btTzChoice = { loader: [], window: [] }; // the path buildings of the choice lists on screen (btTzChoiceHtml), by index
+
+/** The path buildings of unmatched entries that name no building of any project, each ONCE (first spelling). */
+function btTzChoiceNames(unmatched) {
+  var seen = {};
+  var names = [];
+  (unmatched || []).forEach(function (u) {
+    var key = u.pathBuilding ? btNormalize(u.pathBuilding) : '';
+    if (key && !seen[key]) {
+      seen[key] = true;
+      names.push(u.pathBuilding);
+    }
+  });
+  return names;
+}
+
+/** The choose-a-building list: one line per path building with a select of every project's buildings (grouped by project) and a Save button. */
+function btTzChoiceHtml(pathBuildings, where) {
+  _btTzChoice[where] = pathBuildings.slice();
+  if (!pathBuildings.length) return '';
+  var contexts;
+  try {
+    contexts = btTzContexts();
+  } catch (e) {
+    return '';
+  }
+  var options =
+    '<option value="">Choose a building</option>' +
+    contexts
+      .map(function (ctx) {
+        return (
+          '<optgroup label="' + _escHtml(ctx.projName) + '">' +
+          ctx.buildings
+            .filter(function (b) {
+              return b.id !== '_manual';
+            })
+            .map(function (b) {
+              return '<option value="' + _escHtml(encodeURIComponent(String(ctx.projId)) + '|' + encodeURIComponent(String(b.id))) + '">' + _escHtml(b.name) + '</option>';
+            })
+            .join('') +
+          '</optgroup>'
+        );
+      })
+      .join('');
+  return pathBuildings
+    .map(function (name, i) {
+      return (
+        '<div class="tz-choice" style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-top:6px;font-size:12px;color:var(--text);">' +
+        '<span class="tz-flag" style="color:var(--amber);font-weight:600;">' + _escHtml("Building '" + name + "' is not a building of any project: choose it") + '</span>' +
+        '<select id="tz-choice-' + where + '-' + i + '" style="background:var(--s3);border:1px solid var(--border);border-radius:6px;color:var(--text);padding:5px 6px;font-size:12px;">' + options + '</select>' +
+        '<button class="tg-btn" type="button" id="tz-choice-save-' + where + '-' + i + '" onclick="btTzChoiceSave(' + i + ",'" + where + "')\">Save</button></div>"
+      );
+    })
+    .join('');
+}
+
+/**
+ * Save the building alias: the WebCTRL path building is the chosen building of the chosen project (once). The zips that listed it load again on
+ * "Load new zips" (their ledger rows are cleared, no other row). No building is created.
+ */
+function btTzSaveBuildingAlias(pathBuilding, projId, buildingId) {
+  var key = btNormalize(pathBuilding);
+  var ctx = btTzProjectContext(projId);
+  if (!ctx || !ctx.buildings.some(function (b) {
+    return b.id === buildingId;
+  })) {
+    throw new Error('That is not a building of the project.');
+  }
+  sget('en_projects', []).forEach(function (proj) {
+    if (String(proj.id) === String(projId)) return;
+    var other = btGetData(proj.id);
+    if (other.buildingAliases && other.buildingAliases[key] !== undefined) {
+      delete other.buildingAliases[key]; // one building per path name
+      btSaveData(proj.id, other);
+    }
+  });
+  var data = btGetData(projId);
+  data.buildingAliases = data.buildingAliases || {};
+  data.buildingAliases[key] = buildingId;
+  btSaveData(projId, data);
+}
+
+/** Clear the ledger rows of the zips that listed this path building as "choose it" (the zips load again on "Load new zips"). */
+function btTzClearLedgerForBuilding(pathBuilding) {
+  var key = btNormalize(pathBuilding);
+  return btTzLedgerGet().then(function (ledger) {
+    Object.keys(ledger.zips).forEach(function (name) {
+      var listed = (ledger.zips[name].unmatched || []).some(function (u) {
+        return u.pathBuilding && btNormalize(u.pathBuilding) === key;
+      });
+      if (listed) delete ledger.zips[name];
+    });
+    return btGraphPut(BT_TZ_LEDGER_KEY, ledger);
+  });
+}
+
+/** The Save button of a choose-a-building line (where: 'loader' or 'window'). */
+function btTzChoiceSave(index, where) {
+  var name = _btTzChoice[where][index];
+  var select = document.getElementById('tz-choice-' + where + '-' + index);
+  if (!name || !select || !select.value) {
+    showToast('Choose a building first.', 'error');
+    return Promise.resolve();
+  }
+  var pair = select.value.split('|').map(decodeURIComponent);
+  try {
+    btTzSaveBuildingAlias(name, pair[0], pair[1]);
+  } catch (e) {
+    showToast(e.message, 'error');
+    return Promise.resolve();
+  }
+  return btTzClearLedgerForBuilding(name).then(function () {
+    _btTz.status = "Saved: '" + name + "' is now that building. Click Load new zips to load its zips again.";
+    if (where === 'window' && _btRoute && _btRoute.parsed) {
+      btImportRouteSetup(_btRoute.parsed, _btRoute.zipResult);
+      btCheckImportReady();
+    }
+    return btTzRefreshProgress();
+  });
+}
 
 function btTzGapSeconds() {
   var n = NaN;
@@ -8291,7 +8574,8 @@ function btTzRenderLoader() {
       (_btTz.canContinue ? '<button class="tg-btn" id="tz-continue" type="button" onclick="btTzStart(true)"' + busy + '>Continue with the rest (' + _btTz.remaining + ' zips)</button>' : '') +
       '</div>' +
       '<div class="tz-bar" id="tz-progress" style="font-weight:600;color:var(--text);">' + _escHtml(_btTz.progress) + '</div>' +
-      '<div class="tz-bar" id="tz-status">' + _escHtml(_btTz.status) + '</div>';
+      '<div class="tz-bar" id="tz-status">' + _escHtml(_btTz.status) + '</div>' +
+      btTzChoiceHtml(_btTz.choose, 'loader');
     if (_btTz.rows.length) {
       html +=
         '<div class="tz-out"><table id="tz-table"><thead><tr><th>Zip</th><th>Unit path</th><th>Project</th><th>Result</th></tr></thead><tbody>' +
@@ -8335,6 +8619,11 @@ function btTzRefreshProgress() {
   return Promise.all([btTzMakeReader(BT_TZ_READER_URL).list(), btTzLedgerGet()])
     .then(function (both) {
       _btTz.progress = btTzProgressText(both[0].files || [], both[1]);
+      var listed = [];
+      Object.keys(both[1].zips).forEach(function (name) {
+        listed = listed.concat(both[1].zips[name].unmatched || []);
+      });
+      _btTz.choose = btTzChoiceNames(listed);
     })
     .catch(function (e) {
       _btTz.progress = 'The zip reader on this PC does not answer (' + (e && e.message ? e.message : String(e)) + ').';
@@ -8402,14 +8691,67 @@ function btTzStart(continueAll) {
 }
 
 /**
- * Forget which zips were loaded (the one ledger), then load again from the first zip. The stored samples stay:
- * a zip loaded again merges into them (the new samples win at the same time, no doubles). Nothing is deleted.
+ * Reload all zips: first check that the reader answers, then remove the trend graph data the loader stored (the units its ledger rows list,
+ * btTzPurgeLoaderData: data made by the older routing rule may sit in a wrong building), forget which zips were loaded, and load again from the first zip.
+ * Data a person imported, and any other data, stays.
  */
-function btTzReload() {
-  if (_btTz.running) return;
-  btGraphPut(BT_TZ_LEDGER_KEY, { v: 1, zips: {} }).then(function () {
-    btTzStart(false);
+/** Every unit of every project of this browser that has trend graph data, as ledger rows (for btTzPurgeLoaderData). */
+function btTzAllGraphUnits() {
+  var stored = [];
+  sget('en_projects', []).forEach(function (proj) {
+    var buildings = btGetData(proj.id).buildings || {};
+    Object.keys(buildings).forEach(function (bldgId) {
+      var equipment = buildings[bldgId].equipment || {};
+      Object.keys(equipment).forEach(function (tag) {
+        if (equipment[tag].graph) stored.push({ projId: proj.id, bldgId: bldgId, tag: tag });
+      });
+    });
   });
+  return { v: 1, zips: { all: { stored: stored } } };
+}
+
+/**
+ * Loads made before 2026-12-18 v484 did not record the units they stored (no 'stored' list), and they placed units by name alone (some in the wrong building).
+ * Their units cannot be told apart from manual imports, so Matt chooses: remove ALL trend graph data of this browser before the reload (the zips load it again), or keep it.
+ */
+function btTzLegacyRows(ledger) {
+  return Object.keys(ledger.zips).filter(function (name) {
+    var row = ledger.zips[name];
+    return !row.stored && (row.units || 0) > 0;
+  }).length;
+}
+
+function btTzReload() {
+  if (_btTz.running) return Promise.resolve();
+  return btTzMakeReader(BT_TZ_READER_URL)
+    .list()
+    .then(btTzLedgerGet)
+    .then(function (ledger) {
+      var legacy = btTzLegacyRows(ledger);
+      if (!legacy) return btTzPurgeLoaderData(ledger);
+      var all = btTzAllGraphUnits();
+      var ok = window.confirm(
+        legacy + ' zips were loaded before the loader recorded which units it stored, and some of their units may be in the wrong building. ' +
+          'OK removes ALL trend graph data in this browser (' + all.zips.all.stored.length + ' units), then loads every zip again. ' +
+          'A PulseForge file or a zip you imported by hand must then be imported again. Cancel removes nothing.',
+      );
+      if (!ok) throw new Error('Cancelled. Nothing was removed.');
+      return btTzPurgeLoaderData(all);
+    })
+    .then(function (count) {
+      _btTz.rows.unshift({ zip: '(reload)', unit: '', project: '', text: 'Removed ' + btTzCount(count, 'unit') + ' the zip loader stored; they load again with the current rule.', flag: false });
+      return btGraphPut(BT_TZ_LEDGER_KEY, { v: 1, zips: {} });
+    })
+    .then(
+      function () {
+        btTzStart(false);
+      },
+      function (e) {
+        var why = e && e.message ? e.message : String(e);
+        _btTz.status = /^Cancelled/.test(why) ? why : 'Reload stopped: ' + why + ' (the zip reader on this PC must answer before anything is removed).';
+        btTzRenderLoader();
+      },
+    );
 }
 
 function btTzOnEvent(e) {

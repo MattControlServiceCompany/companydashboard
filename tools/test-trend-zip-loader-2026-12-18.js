@@ -70,7 +70,7 @@ function makeSandbox(hostname) {
   };
   sb.showToast = () => {};
   sb.PICTURE_STORE_CACHE = 'blobs';
-  sb._pictureFolderStoreRun = (mode, fn) => Promise.resolve(fn({ put: (rec, key) => (blobs[key] = rec), get: (key) => blobs[key] }));
+  sb._pictureFolderStoreRun = (mode, fn) => Promise.resolve(fn({ put: (rec, key) => (blobs[key] = rec), get: (key) => blobs[key], delete: (key) => delete blobs[key] }));
   sb.JSZip = JSZip;
   sb.DB = { isReady: () => true, hasPendingWrites: () => sb.pendingWrites > 0, getQueueDepth: () => 0 };
   sb.__kv = kv;
@@ -224,7 +224,7 @@ t('multi-unit zip: every matched unit is stored (own key), the unmatched path is
   assert.strictEqual(z.points, 3); // Fan, SAT, DAT
   assert.strictEqual(z.samples, 3 + 4 + 2); // Fan 3 numbers, SAT 4, DAT 2
   assert.strictEqual(z.badCells, 1); // the "n/a" row
-  deepEq(z.unmatched, [{ unitPath: UX, reason: 'No Equipment Matrix match in any project: not loaded' }]);
+  deepEq(z.unmatched, [{ unitPath: UX, reason: 'No Equipment Matrix row for Mystery-9 in Building A (Project A): not loaded' }]);
   deepEq(Object.keys(sb.__blobs).filter((k) => k.indexOf('trendgraph|') === 0).sort(), ['trendgraph|projA|bldgA|AHU-1', 'trendgraph|projA|bldgA|AHU-2']);
   assert.strictEqual(JSON.stringify(Object.keys(sb.__blobs).filter((k) => k.indexOf('trendgraph|') === 0).map((k) => sb.__blobs[k])).indexOf('Mystery'), -1, 'the unmatched unit is not stored as samples');
   deepEq(Object.keys(sb.__kv.en_bas_projA.buildings), ['bldgA'], 'no building created');
@@ -337,7 +337,7 @@ t('unit whose Equipment Matrix building is not a building of the project is list
   const z = s.loaded[0];
   assert.strictEqual(z.units, 1);
   deepEq(z.unmatched.map((u) => u.unitPath).sort(), [U1, UX].sort());
-  assert.ok(z.unmatched.some((u) => u.unitPath === U1 && /not a building of project Project A: not loaded/.test(u.reason)));
+  assert.ok(z.unmatched.some((u) => u.unitPath === U1 && u.reason === 'No Equipment Matrix row for AHU-1 in Building A (Project A): not loaded'), 'the row of another building (Building Z) is never a match');
   deepEq(Object.keys(sb.__kv.en_bas_projA.buildings), ['bldgA']);
 });
 
@@ -414,7 +414,7 @@ t('one zip with units of two projects: each unit is stored in ITS project, ONE e
     assert.strictEqual(z.units, 2, 'AHU-1 of A, and AHU-5 + its Setpoint folder = 1 unit of B');
     assert.strictEqual(z.points, 3);
     deepEq(z.loaded, [{ unitPath: U1, projId: 'projA', projName: 'Project A' }, { unitPath: U5, projId: 'projB', projName: 'Project B' }]);
-    deepEq(z.unmatched, [{ unitPath: NOWHERE, reason: 'No Equipment Matrix match in any project: not loaded' }]);
+    deepEq(z.unmatched, [{ unitPath: NOWHERE, reason: "Building 'Building C' is not a building of any project: choose it", pathBuilding: 'Building C' }]);
     assert.ok(sb.__blobs['trendgraph|projA|bldgA|AHU-1']);
     assert.ok(sb.__blobs['trendgraph|projB|bldgB|AHU-5']);
     assert.ok(!sb.__blobs['trendgraph|projA|bldgA|AHU-5'] && !sb.__blobs['trendgraph|projB|bldgB|AHU-1'], 'no unit in the wrong project');
@@ -427,8 +427,11 @@ t('one zip with units of two projects: each unit is stored in ITS project, ONE e
     assert.strictEqual((await run(sb, fastRunOpts(sb, folder.url))).loaded.length, 0);
     deepEq(Object.keys(sb.__blobs).filter((k) => k.indexOf('trendzipledger') === 0), ['trendzipledger']);
     sb.btTzStart = () => {};
+    const realReader = sb.btTzMakeReader;
+    sb.btTzMakeReader = () => ({ list: () => Promise.resolve({ files: [] }) });
     await sb.btTzReload();
     await new Promise((r) => setTimeout(r, 20));
+    sb.btTzMakeReader = realReader;
     deepEq(sb.__blobs['trendzipledger'].zips, {});
     const again = await run(sb, fastRunOpts(sb, folder.url));
     assert.strictEqual(again.loaded[0].units, 2);
@@ -450,12 +453,144 @@ t('a unit that two projects hold is NOT guessed: "Matches projects A and B: not 
   deepEq(named.unmatched, []);
 });
 
-t('a unit whose matrix building is not a building of the project that holds it: the reason names the project', () => {
+t('a unit whose matrix building is not a building of the project that holds it (path with no building part): the reason names the project', () => {
   const sb = makeSandbox();
   addProjectB(sb, [{ building: 'Building Q', equipName: 'AHU-5' }]);
-  const plan = sb.btTzPlanUnits([{ unitPath: NO_BUILDING_UNIT, series: [] }], sb.btTzContexts());
+  const flat = 'Acme Campus / AHU-5';
+  const plan = sb.btTzPlanUnits([{ unitPath: flat, series: [] }], sb.btTzContexts());
   deepEq(plan.projects, []);
-  deepEq(plan.unmatched, [{ unitPath: NO_BUILDING_UNIT, reason: 'The Equipment Matrix building is not a building of project Project B: not loaded' }]);
+  deepEq(plan.unmatched, [{ unitPath: flat, reason: 'The Equipment Matrix building is not a building of project Project B: not loaded' }]);
+});
+
+// ---- the building of the path decides (Matt 2026-12-18: "Annex North Wing / AHU-1" went to buildings the path does not name)
+const BUILD_PATH = (building, unit) => ['Acme Campus', building, 'First Floor', unit].join(' / ');
+function twoBuildingProjects(sb) {
+  sb.__kv.en_projects = [
+    { id: 'projA', name: 'Project A', buildings: [{ id: 'bldgA', name: 'Building A' }, { id: 'bldgA2', name: 'Building A2' }] },
+    { id: 'projB', name: 'Project B', buildings: [{ id: 'bldgB', name: 'Building B' }] },
+  ];
+  sb.__kv.en_eqmatrix_projA = { rows: [{ building: 'Building A', equipName: 'AHU-1' }, { building: 'Building A2', equipName: 'AHU-1' }, { building: 'Building A', equipName: 'VAV-8' }], importedAt: null, buildings: [] };
+  sb.__kv.en_eqmatrix_projB = { rows: [{ building: 'Building B', equipName: 'AHU-1' }, { building: 'Building B', equipName: 'VAV-8' }], importedAt: null, buildings: [] };
+}
+const planOf = (sb, paths) => sb.btTzPlanUnits(paths.map((p) => ({ unitPath: p, series: [] })), sb.btTzContexts());
+const storedOf = (plan) => plan.projects.map((p) => p.projId + '/' + p.matched.map((m) => m.bldgId + '/' + m.tag).join()).sort();
+
+t('the same tag in two buildings of one project and in two projects: the unit goes to the building its path names', () => {
+  const sb = makeSandbox();
+  twoBuildingProjects(sb);
+  const plan = planOf(sb, [BUILD_PATH('Building A', 'AHU-1'), BUILD_PATH('Building A2', 'AHU-1'), BUILD_PATH('Building B', 'AHU-1'), BUILD_PATH('Building B', 'VAV-8')]);
+  deepEq(plan.unmatched, []);
+  deepEq(storedOf(plan), ['projA/bldgA/AHU-1,bldgA2/AHU-1', 'projB/bldgB/AHU-1,bldgB/VAV-8']);
+});
+
+t('a tag that exists only in other buildings is NOT a match: "No Equipment Matrix row for <unit> in <building> (<project>)"', () => {
+  const sb = makeSandbox();
+  twoBuildingProjects(sb);
+  sb.__kv.en_eqmatrix_projA.rows = [{ building: 'Building A2', equipName: 'AHU-1' }];
+  sb.__kv.en_eqmatrix_projB.rows = [{ building: 'Building B', equipName: 'AHU-1' }];
+  const plan = planOf(sb, [BUILD_PATH('Building A', 'AHU-1')]);
+  deepEq(plan.projects, []);
+  deepEq(plan.unmatched, [{ unitPath: BUILD_PATH('Building A', 'AHU-1'), reason: 'No Equipment Matrix row for AHU-1 in Building A (Project A): not loaded' }]);
+});
+
+t('a path building that is a building of no project is listed with the choose-building flag; no tag match elsewhere', () => {
+  const sb = makeSandbox();
+  twoBuildingProjects(sb);
+  const unit = BUILD_PATH('Annex North Wing', 'AHU-1');
+  const plan = planOf(sb, [unit, BUILD_PATH('Annex North Wing', 'VAV-8')]);
+  deepEq(plan.projects, []);
+  deepEq(plan.unmatched.map((u) => u.pathBuilding), ['Annex North Wing', 'Annex North Wing']);
+  assert.strictEqual(plan.unmatched[0].reason, "Building 'Annex North Wing' is not a building of any project: choose it");
+  deepEq(sb.btTzChoiceNames(plan.unmatched), ['Annex North Wing'], 'listed ONCE per path building');
+});
+
+t('building alias: Save maps the path building to a building of one project (one place), clears only the ledger rows that listed it, the unit then loads into that building', async () => {
+  const sb = makeSandbox();
+  twoBuildingProjects(sb);
+  const unit = BUILD_PATH('Annex North Wing', 'AHU-1');
+  sb.__blobs['trendzipledger'] = { v: 1, zips: { 'z1 CSV.zip': { size: 1, mtime: 1, unmatched: [{ unitPath: unit, reason: 'x', pathBuilding: 'Annex North Wing' }] }, 'z2 CSV.zip': { size: 2, mtime: 2, unmatched: [{ unitPath: BUILD_PATH('Building A', 'Z-9'), reason: 'y' }] } } };
+  sb.btTzSaveBuildingAlias('Annex North Wing', 'projB', 'bldgB');
+  deepEq(sb.__kv.en_bas_projB.buildingAliases, { 'annex north wing': 'bldgB' });
+  sb.btTzSaveBuildingAlias('Annex North Wing', 'projA', 'bldgA2'); // moved: one building per path name
+  deepEq(sb.__kv.en_bas_projA.buildingAliases, { 'annex north wing': 'bldgA2' });
+  assert.ok(!sb.__kv.en_bas_projB.buildingAliases['annex north wing'], 'the old alias is gone');
+  assert.throws(() => sb.btTzSaveBuildingAlias('Annex North Wing', 'projA', 'bldgB'), /not a building of the project/);
+  await sb.btTzClearLedgerForBuilding('annex north wing');
+  deepEq(Object.keys(sb.__blobs['trendzipledger'].zips), ['z2 CSV.zip']);
+  const plan = planOf(sb, [unit]);
+  deepEq(plan.unmatched, []);
+  deepEq(storedOf(plan), ['projA/bldgA2/AHU-1']);
+  deepEq(Object.keys(sb.__kv.en_bas_projA.buildings || {}), [], 'no building created');
+});
+
+t('alias to a building that has no matrix row for the unit: listed "No Equipment Matrix row", never a guess', () => {
+  const sb = makeSandbox();
+  twoBuildingProjects(sb);
+  sb.btTzSaveBuildingAlias('Annex North Wing', 'projB', 'bldgB');
+  const plan = planOf(sb, [BUILD_PATH('Annex North Wing', 'Z-77')]);
+  deepEq(plan.unmatched.map((u) => u.reason), ['No Equipment Matrix row for Z-77 in Building B (Project B): not loaded']);
+});
+
+t('a path with no building part: the tag-only rule only when exactly ONE row fits; the same tag in two buildings is not loaded', () => {
+  const sb = makeSandbox();
+  twoBuildingProjects(sb);
+  const one = planOf(sb, ['Acme Campus / VAV-8']); // VAV-8 is in Building A and Building B: two rows
+  deepEq(one.projects, []);
+  assert.ok(/more than one building/.test(one.unmatched[0].reason) || /Matches projects/.test(one.unmatched[0].reason), one.unmatched[0].reason);
+  sb.__kv.en_eqmatrix_projB.rows = [{ building: 'Building B', equipName: 'AHU-9' }];
+  sb.__kv.en_eqmatrix_projA.rows = [{ building: 'Building A', equipName: 'VAV-8' }];
+  deepEq(storedOf(planOf(sb, ['Acme Campus / VAV-8'])), ['projA/bldgA/VAV-8']);
+});
+
+t('btDeriveTrendIdentity (the import window pre-fill): a tag in another building is not pre-filled; the path building is kept', () => {
+  const sb = makeSandbox();
+  const rows = [{ building: 'Building A', equipName: 'AHU-1' }];
+  const id = sb.btDeriveTrendIdentity({ meta: { path: BUILD_PATH('Building Z', 'AHU-1') + ' / Fan', pointName: 'Fan' }, columns: [] }, '', { buildings: [{ id: 'bldgA', name: 'Building A' }, { id: 'bldgB', name: 'Building B' }], matrixRows: rows });
+  assert.strictEqual(id.equipSource, 'path');
+  assert.strictEqual(id.buildingName, 'Building Z');
+  assert.strictEqual(id.buildingId, null);
+  const ok = sb.btDeriveTrendIdentity({ meta: { path: BUILD_PATH('Building A', 'AHU-1') + ' / Fan', pointName: 'Fan' }, columns: [] }, '', { buildings: [{ id: 'bldgA', name: 'Building A' }], matrixRows: rows });
+  assert.strictEqual(ok.equipSource, 'matrix');
+  assert.strictEqual(ok.buildingId, 'bldgA');
+});
+
+t('reload removes ONLY the units the ledger lists as loaded by the loader; a unit a person imported stays; one en_bas write per project', async () => {
+  const sb = makeSandbox();
+  sb.btTzStart = () => {};
+  await run(sb, fastRunOpts(sb, ctx.url, { limit: 1 })); // the loader stores AHU-1 and AHU-2 (ledger lists both)
+  sb.btTzMakeReader = () => ({ list: () => Promise.resolve({ files: [] }) });
+  const k1 = 'trendgraph|projA|bldgA|AHU-1';
+  const k2 = 'trendgraph|projA|bldgA|AHU-2';
+  assert.ok(sb.__blobs[k1] && sb.__blobs[k2]);
+  deepEq(Object.values(sb.__blobs['trendzipledger'].zips)[0].stored.map((k) => k.tag).sort(), ['AHU-1', 'AHU-2']);
+  // a person imports AHU-2 by hand (the window): the loader no longer owns it
+  const manual = sb.btTzPlanUnits([{ unitPath: U2, series: [{ name: 'Supply Air Temperature', header: 'x', t: new Float64Array([1, 2]), y: new Float64Array([3, 4]) }] }], sb.btTzContexts());
+  await sb.btTzStorePlan(manual, null, false);
+  deepEq(Object.values(sb.__blobs['trendzipledger'].zips)[0].stored.map((k) => k.tag), ['AHU-1']);
+  // a PulseForge-style unit of the same project that the ledger never listed
+  sb.__blobs['trendgraph|projA|bldgA|OTHER'] = { v: 1, tag: 'OTHER', label: 'OTHER', points: [] };
+  sb.__kv.en_bas_projA.buildings.bldgA.equipment.OTHER = { id: 'OTHER', graphOnly: true, graph: { points: [] } };
+  const writesBefore = writesOf(sb, 'en_bas_projA').length;
+  await sb.btTzReload();
+  assert.ok(!sb.__blobs[k1], 'the loader unit AHU-1 is removed from the samples');
+  assert.ok(sb.__blobs[k2] && sb.__blobs['trendgraph|projA|bldgA|OTHER'], 'the manual unit and the unlisted unit stay');
+  const eq = sb.__kv.en_bas_projA.buildings.bldgA.equipment;
+  deepEq(Object.keys(eq).sort(), ['AHU-2', 'OTHER']);
+  assert.ok(eq['AHU-2'].graph && eq.OTHER.graph, 'the graph meta of the kept units stays');
+  assert.strictEqual(writesOf(sb, 'en_bas_projA').length - writesBefore, 1, 'ONE en_bas write per project for the removal');
+  deepEq(sb.__blobs['trendzipledger'].zips, {});
+});
+
+t('reload with the reader down removes nothing', async () => {
+  const sb = makeSandbox();
+  sb.btTzMakeReader = () => ({ list: () => Promise.reject(new Error('down')) });
+  sb.btTzStart = () => {};
+  sb.btTzRenderLoader = () => {};
+  sb.__blobs['trendzipledger'] = { v: 1, zips: { 'a CSV.zip': { size: 1, mtime: 1, stored: [{ projId: 'projA', bldgId: 'bldgA', tag: 'AHU-1' }] } } };
+  sb.__blobs['trendgraph|projA|bldgA|AHU-1'] = { v: 1, tag: 'AHU-1', label: 'AHU-1', points: [] };
+  await sb.btTzReload();
+  assert.ok(sb.__blobs['trendgraph|projA|bldgA|AHU-1']);
+  assert.strictEqual(Object.keys(sb.__blobs['trendzipledger'].zips).length, 1);
 });
 
 t('page refresh: the Trend Graphs page is redrawn after every zip that stored units (not after one that stored none)', () => {
@@ -473,11 +608,41 @@ t('reload: "Reload all zips" empties the ONE ledger and starts a run; stored sam
   sb.__blobs['trendgraph|projA|bldgA|AHU-1'] = { v: 1, tag: 'AHU-1', label: 'AHU-1', points: [] };
   let started = 0;
   sb.btTzStart = () => started++;
+  sb.btTzMakeReader = () => ({ list: () => Promise.resolve({ files: [] }) });
   await sb.btTzReload();
   await new Promise((r) => setTimeout(r, 20));
   deepEq(sb.__blobs['trendzipledger'].zips, {});
   assert.ok(sb.__blobs['trendgraph|projA|bldgA|AHU-1'], 'the stored samples stay');
   assert.strictEqual(started, 1);
+});
+
+t('reload after old loads (rows with units and no stored list): Cancel removes nothing; OK removes ALL trend graph data, then reloads', async () => {
+  for (const answer of [false, true]) {
+    const sb = makeSandbox();
+    sb.btTzMakeReader = () => ({ list: () => Promise.resolve({ files: [] }) });
+    let started = 0;
+    sb.btTzStart = () => started++;
+    sb.btTzRenderLoader = () => {};
+    let asked = '';
+    sb.window.confirm = (msg) => ((asked = msg), answer);
+    sb.__kv.en_projects = [{ id: 'projA', name: 'Project A' }];
+    sb.__kv.en_bas_projA = { buildings: { bldgA: { name: 'Building A', equipment: { 'AHU-1': { id: 'AHU-1', graphOnly: true, graph: { points: [] } } } } } };
+    sb.__blobs['trendgraph|projA|bldgA|AHU-1'] = { v: 1, tag: 'AHU-1', label: 'AHU-1', points: [] };
+    sb.__blobs['trendzipledger'] = { v: 1, zips: { 'old CSV.zip': { size: 1, mtime: 1, units: 1 } } };
+    await sb.btTzReload();
+    await new Promise((r) => setTimeout(r, 20));
+    assert.ok(/1 zips were loaded before/.test(asked) && /1 units/.test(asked), 'the question names the old zips and the units: ' + asked);
+    if (!answer) {
+      assert.ok(sb.__blobs['trendgraph|projA|bldgA|AHU-1'], 'Cancel: the samples stay');
+      assert.strictEqual(Object.keys(sb.__blobs['trendzipledger'].zips).length, 1, 'Cancel: the ledger stays');
+      assert.strictEqual(started, 0);
+    } else {
+      assert.ok(!sb.__blobs['trendgraph|projA|bldgA|AHU-1'], 'OK: the samples are removed');
+      assert.ok(!sb.__kv.en_bas_projA.buildings.bldgA || !sb.__kv.en_bas_projA.buildings.bldgA.equipment['AHU-1'], 'OK: the graph-only unit is removed');
+      deepEq(sb.__blobs['trendzipledger'].zips, {});
+      assert.strictEqual(started, 1);
+    }
+  }
 });
 
 // ---------------------------------------------------------------- part 2: the real page in headless Chromium
@@ -540,7 +705,7 @@ async function browserPart() {
     check(/First zip loaded/.test(status1) && /other 2 zips/.test(status1), 'the first run stops after 1 zip: "' + status1 + '"');
     const rows1 = await P.evaluate(() => [...document.querySelectorAll('#tz-table tbody tr')].map((r) => [...r.cells].map((c) => c.innerText)));
     console.log('    run list after the first zip: ' + JSON.stringify(rows1));
-    check(rows1.some((r) => /Mystery-9$/.test(r[1]) && r[3] === 'No Equipment Matrix match in any project: not loaded'), 'the unmatched path is listed with the zip name and the label');
+    check(rows1.some((r) => /Mystery-9$/.test(r[1]) && r[3] === 'No Equipment Matrix row for Mystery-9 in Synth Hall (SYNTH Contracted): not loaded'), 'the unmatched path is listed with the zip name and the label');
     const countsRow = rows1.filter((r) => r[1] === '(whole zip)')[0];
     check(!!countsRow && /^2 units, 2 points, 5 values, 1 row with no number, 1 unmatched path, [\d.]+ KB synced$/.test(countsRow[3]), 'counts of the first zip: ' + (countsRow && countsRow[3]));
     check(rows1.some((r) => /AHU-1$/.test(r[1]) && r[2] === window_projName && r[3] === 'Loaded'), 'a loaded unit shows its project (' + window_projName + ')');
@@ -608,7 +773,14 @@ async function browserPart() {
     check(vis.every((v) => !v), 'a zip with units of two projects: the window asks no project, building or equipment (' + vis.join() + ')');
     const routeRows = await P.evaluate(() => [...document.querySelectorAll('#bt-route-table tbody tr')].map((r) => [...r.cells].map((c) => c.innerText)));
     check(routeRows.some((r) => r[0] === UNIT_A && r[1] === window_projName && r[2] === 'Will be stored') && routeRows.some((r) => r[1] === projB.name && r[2] === 'Will be stored'), 'the list shows each unit with the project of its Equipment Matrix: ' + JSON.stringify(routeRows));
-    check(routeRows.some((r) => r[0] === NOWHERE && r[2] === 'No Equipment Matrix match in any project: not loaded'), 'the unit in no matrix is flagged in the window');
+    check(routeRows.some((r) => r[0] === NOWHERE && /is not a building of any project: choose it/.test(r[2])), 'the unit of an unknown building is flagged in the window');
+    check(!!(await P.$('#tz-choice-window-0')) && !!(await P.$('#tz-choice-save-window-0')), 'the window lists the building once with a select and a Save button');
+    if (SHOT_DIR) await P.screenshot({ path: path.join(SHOT_DIR, '2026-12-18-trend-import-choose-building-1920.png') });
+    await P.evaluate(() => { const sel = document.getElementById('tz-choice-window-0'); sel.value = [...sel.options].find((o) => o.value).value; });
+    await P.click('#tz-choice-save-window-0');
+    await P.waitForFunction(() => !document.getElementById('tz-choice-window-0'));
+    const afterSave = await P.evaluate(() => [...document.querySelectorAll('#bt-route-table tbody tr')].map((r) => [...r.cells].map((c) => c.innerText)));
+    check(afterSave.some((r) => r[0] === NOWHERE && /^No Equipment Matrix row for .* not loaded$/.test(r[2])), 'after Save the building is known: the unit is now listed for the missing matrix row: ' + JSON.stringify(afterSave.filter((r) => r[0] === NOWHERE)));
     check(!(await P.evaluate(() => document.getElementById('bt-import-btn').disabled)), 'Import is enabled with no project chosen');
     if (SHOT_DIR) await P.screenshot({ path: path.join(SHOT_DIR, '2026-12-18-trend-import-routed-1920.png') });
     await P.click('#bt-import-btn');
