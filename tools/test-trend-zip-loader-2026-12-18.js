@@ -342,6 +342,106 @@ t('unit whose Equipment Matrix building is not a building of the project is list
   deepEq(Object.keys(sb.__kv.en_bas_projA.buildings), ['bldgA']);
 });
 
+// ---- one program = one unit; a unit of another project; the graph refresh (Matt 2026-12-18)
+const ROOM = 'Acme Campus / Building A / Room 1 | AHU-1';
+const ROOM_B = 'Acme Campus / Building B / Room 2 | AHU-5';
+const SUBFOLDER_ZIP = () => ({
+  'a.csv': pointFile(ROOM, 'Fan Status', FAN),
+  'b.csv': pointFile(ROOM, 'Supply Air Temperature', SAT),
+  'c.csv': pointFile(ROOM + ' / Setpoint', 'Cooling Setpoint', DAT),
+  'd.csv': pointFile(ROOM + ' / Setpoint', 'Supply Air Temperature', DAT), // the same name as a main point
+});
+async function folderServer(files) {
+  const folder = TMP.mkTmpDir('trend-zip-loader-x-');
+  for (const n of Object.keys(files)) fs.writeFileSync(path.join(folder, n), await zipBuffer(files[n]));
+  const server = reader.createReaderServer(folder);
+  const port = await listen(server);
+  return { folder, server, url: 'http://127.0.0.1:' + port };
+}
+
+t('sub-folder: "<x> | AHU-1" and "<x> | AHU-1 / Setpoint" are ONE unit, every point kept, a same-name point is not overwritten', async () => {
+  const sb = makeSandbox();
+  const read = await sb.btReadTrendZip(await zipBuffer(SUBFOLDER_ZIP()));
+  assert.strictEqual(read.units.length, 2, 'the zip reader sees 2 paths');
+  const plan = sb.btTzPlanUnits(read, sb.btTzContext('projA'));
+  assert.strictEqual(plan.matched.length, 1, 'one unit');
+  assert.strictEqual(plan.matched[0].unitPath, ROOM);
+  deepEq(plan.matched[0].series.map((p) => p.name), ['Fan Status', 'Supply Air Temperature', 'Cooling Setpoint', 'Setpoint / Supply Air Temperature']);
+  const folder = await folderServer({ 'Acme S1 CSV.zip': SUBFOLDER_ZIP() });
+  try {
+    const s = await run(sb, fastRunOpts(sb, folder.url));
+    const z = s.loaded[0];
+    assert.strictEqual(z.units, 1, 'the counts say 1 unit: ' + sb.btTzCountsText(z));
+    assert.strictEqual(z.points, 4, '4 points once, not twice');
+    deepEq(z.loadedUnits, [ROOM]);
+    const rec = sb.__blobs['trendgraph|projA|bldgA|AHU-1'];
+    deepEq(rec.points.map((p) => p.name), ['Fan Status', 'Supply Air Temperature', 'Cooling Setpoint', 'Setpoint / Supply Air Temperature']);
+    assert.strictEqual(rec.points[1].t.length, 3, 'the main Supply Air Temperature keeps its own 3 samples (the Setpoint one has 2)');
+    assert.strictEqual(sb.__kv.en_bas_projA.buildings.bldgA.equipment['AHU-1'].graph.points.length, 4);
+    // loading the same zip again changes nothing (no doubles)
+    await sb.btGraphPut('trendzipledger|projA', { v: 1, zips: {} });
+    const again = await run(sb, fastRunOpts(sb, folder.url));
+    assert.strictEqual(again.loaded[0].points, 4);
+    assert.strictEqual(sb.__blobs['trendgraph|projA|bldgA|AHU-1'].points.length, 4);
+  } finally {
+    folder.server.close();
+    TMP.rmTmp(folder.folder);
+  }
+});
+
+t('a unit that is in the Equipment Matrix of ANOTHER project: the reason names that project; the zip loads with that project (own ledger)', async () => {
+  const sb = makeSandbox();
+  sb.__kv.en_projects = sb.__kv.en_projects.concat([{ id: 'projB', name: 'Project B', buildings: [{ id: 'bldgB', name: 'Building B' }] }]);
+  sb.__kv.en_eqmatrix_projB = { rows: [{ building: 'Building B', equipName: 'AHU-5' }], importedAt: null, buildings: [] };
+  const NOWHERE = 'Acme Campus / Building C / Room 3 | AHU-8';
+  const folder = await folderServer({ 'Acme X1 CSV.zip': { 'a.csv': pointFile(ROOM_B, 'Fan Status', FAN), 'b.csv': pointFile(ROOM_B + ' / Setpoint', 'Cooling Setpoint', DAT), 'c.csv': pointFile(NOWHERE, 'Mystery Point', MYS) } });
+  try {
+    const s = await run(sb, fastRunOpts(sb, folder.url));
+    const z = s.loaded[0];
+    assert.strictEqual(z.units, 0);
+    assert.strictEqual(z.unmatched.length, 3, 'nothing is dropped silently: ' + JSON.stringify(z.unmatched));
+    assert.ok(z.unmatched.filter((u) => u.unitPath.indexOf(ROOM_B) === 0).every((u) => u.reason === 'In project Project B: select that project to load it'), JSON.stringify(z.unmatched));
+    assert.strictEqual(z.unmatched.filter((u) => u.unitPath === NOWHERE)[0].reason, 'No Equipment Matrix match: not loaded', 'a unit in no matrix keeps the old text');
+    assert.ok(!sb.__blobs['trendgraph|projA|bldgA|AHU-5']);
+    // the ledger is per project: project B has no row for the zip and loads it
+    assert.ok(!sb.__blobs['trendzipledger|projB']);
+    const optsB = fastRunOpts(sb, folder.url, { projId: 'projB' });
+    const sB = await run(sb, optsB);
+    assert.strictEqual(sB.loaded.length, 1);
+    assert.strictEqual(sB.loaded[0].units, 1, 'AHU-5 and its Setpoint folder = 1 unit');
+    assert.strictEqual(sB.loaded[0].points, 2);
+    assert.ok(sb.__blobs['trendgraph|projB|bldgB|AHU-5']);
+  } finally {
+    folder.server.close();
+    TMP.rmTmp(folder.folder);
+  }
+});
+
+t('page refresh: the Trend Graphs page is redrawn after every zip that stored units (not after one that stored none)', () => {
+  const sb = makeSandbox();
+  let draws = 0;
+  sb.btRenderTrendGraphsPage = () => draws++;
+  sb.btTzOnEvent({ type: 'zip-done', result: { name: 'a', units: 1, points: 2, samples: 3, badCells: 0, unmatched: [], loadedUnits: [ROOM], syncedBytes: 10 } });
+  sb.btTzOnEvent({ type: 'zip-done', result: { name: 'b', units: 0, points: 0, samples: 0, badCells: 0, unmatched: [{ unitPath: UX, reason: 'x' }], loadedUnits: [], syncedBytes: 0 } });
+  assert.strictEqual(draws, 1);
+});
+
+t('reload: "Reload all zips" empties the ledger of the selected project only and starts a run; stored samples are kept', async () => {
+  const sb = makeSandbox();
+  sb.__blobs['trendzipledger|projA'] = { v: 1, zips: { 'Acme A1 CSV.zip': { size: 1, mtime: 1 } } };
+  sb.__blobs['trendzipledger|projB'] = { v: 1, zips: { keep: { size: 1, mtime: 1 } } };
+  sb.__blobs['trendgraph|projA|bldgA|AHU-1'] = { v: 1, tag: 'AHU-1', label: 'AHU-1', points: [] };
+  let started = 0;
+  sb.btTzStart = () => started++;
+  sb._btTz.projId = 'projA';
+  await sb.btTzReload();
+  await new Promise((r) => setTimeout(r, 20));
+  deepEq(sb.__blobs['trendzipledger|projA'].zips, {});
+  deepEq(Object.keys(sb.__blobs['trendzipledger|projB'].zips), ['keep']);
+  assert.ok(sb.__blobs['trendgraph|projA|bldgA|AHU-1'], 'the stored samples stay');
+  assert.strictEqual(started, 1);
+});
+
 // ---------------------------------------------------------------- part 2: the real page in headless Chromium
 async function browserPart() {
   const c = require('./section-s10-common.js');
@@ -417,6 +517,14 @@ async function browserPart() {
     check(led.join() === 'Acme P1 CSV.zip,Acme P2 CSV.zip,Acme P3 CSV.zip', 'the ledger holds the 3 zips: ' + led.join());
     await P.waitForSelector('#tg-charts canvas.tg-cv', { timeout: 20000 });
     check(true, 'the Trend Graph shows the loaded points');
+    const sumTxt = await P.evaluate(() => document.getElementById('tg-sum').textContent);
+    const storedPoints = await P.evaluate((pid) => {
+      const bas = sget('en_bas_' + pid, { buildings: {} });
+      let n = 0;
+      Object.keys(bas.buildings).forEach((b) => Object.keys(bas.buildings[b].equipment).forEach((tg) => (n += ((bas.buildings[b].equipment[tg].graph || { points: [] }).points || []).length)));
+      return n;
+    }, PID);
+    check(new RegExp('^Data: ' + storedPoints + ' points').test(sumTxt) && storedPoints >= 3, 'the page summary counts every loaded point (' + storedPoints + '): "' + sumTxt + '"');
     // a second click loads nothing new
     await P.click('#tz-start');
     await P.waitForFunction(() => /Nothing new/.test(document.getElementById('tz-status').innerText), null, { timeout: 20000 });

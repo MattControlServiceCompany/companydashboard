@@ -7716,7 +7716,7 @@ function btTzWaitNoPendingWrites(sleep, timeoutMs) {
 }
 
 /** The project's buildings (the project list, then the buildings already in its BAS data) and its Equipment Matrix rows. */
-function btTzContext(projId) {
+function btTzProjectContext(projId) {
   var buildings = [];
   var seen = {};
   function add(id, name) {
@@ -7736,14 +7736,39 @@ function btTzContext(projId) {
     add(k, bas[k].name);
   });
   var matrix = typeof emLoadMatrix === 'function' ? emLoadMatrix(projId) : null;
-  if (matrix === null) throw new Error('The Equipment Matrix is not loaded yet. Try again in a moment.');
+  if (matrix === null) return null;
   return { buildings: buildings, matrixRows: (matrix && matrix.rows) || [] };
+}
+
+/** The selected project's context, plus the context of every other project that has an Equipment Matrix (only to name a unit that belongs there). */
+function btTzContext(projId) {
+  var ctx = btTzProjectContext(projId);
+  if (ctx === null) throw new Error('The Equipment Matrix is not loaded yet. Try again in a moment.');
+  ctx.others = [];
+  sget('en_projects', []).forEach(function (proj) {
+    if (String(proj.id) === String(projId)) return;
+    var other = btTzProjectContext(proj.id);
+    if (other) ctx.others.push({ projName: proj.name || String(proj.id), buildings: other.buildings, matrixRows: other.matrixRows });
+  });
+  return ctx;
+}
+
+/** The name of another project whose Equipment Matrix holds this unit in one of its own buildings, else ''. */
+function btTzOtherProjectOf(unitPath, ctx) {
+  var others = ctx.others || [];
+  for (var i = 0; i < others.length; i++) {
+    var id = btDeriveTrendIdentity({ meta: { path: unitPath }, columns: [] }, '', { buildings: [], matrixRows: others[i].matrixRows });
+    if (id.equipSource === 'matrix' && id.buildingSource === 'matrix' && btMatchBuildingName(id.buildingName, others[i].buildings)) return others[i].projName;
+  }
+  return '';
 }
 
 /**
  * Which units of a read zip are stored. The ONE identity rule is btDeriveTrendIdentity (Equipment Matrix first). A unit is stored only
  * when an Equipment Matrix row names it AND that row's building is a building of the project. Every other unit is listed in unmatched
  * with its path and the reason: nothing is dropped silently and no building is created.
+ * One program = one unit: "<x> | FU-4" and "<x> | FU-4 / Setpoint" (a sub-folder of the same program) are ONE unit; their points go into
+ * the unit of the shortest path. A sub-folder point whose name is already in the unit is named "<sub-folder> / <name>", so no point is overwritten.
  * Returns { matched: [{ unitPath, series, bldgId, bldgName, tag }], unmatched: [{ unitPath, reason }] }.
  */
 function btTzPlanUnits(readResult, ctx) {
@@ -7753,7 +7778,8 @@ function btTzPlanUnits(readResult, ctx) {
     // No project buildings are passed: the identity then keeps the matrix row's own building name (it would fall back to the project's only building).
     var id = btDeriveTrendIdentity({ meta: { path: unit.unitPath }, columns: [] }, '', { buildings: [], matrixRows: ctx.matrixRows });
     if (id.equipSource !== 'matrix') {
-      unmatched.push({ unitPath: unit.unitPath, reason: BT_TZ_NO_MATCH });
+      var otherProject = btTzOtherProjectOf(unit.unitPath, ctx);
+      unmatched.push({ unitPath: unit.unitPath, reason: otherProject ? 'In project ' + otherProject + ': select that project to load it' : BT_TZ_NO_MATCH });
     } else {
       // The matrix row's own building must be a building of the project (btMatchBuildingName, the same match the import window uses).
       var bldgId = id.buildingSource === 'matrix' ? btMatchBuildingName(id.buildingName, ctx.buildings) : null;
@@ -7761,7 +7787,41 @@ function btTzPlanUnits(readResult, ctx) {
       else matched.push({ unitPath: unit.unitPath, series: unit.series, bldgId: bldgId, bldgName: id.buildingName, tag: id.equipName });
     }
   });
-  return { matched: matched, unmatched: unmatched };
+  return { matched: btTzJoinSubFolders(matched), unmatched: unmatched };
+}
+
+/** One unit per building and tag: the shortest path is the unit, the longer paths are its sub-folders (see btTzPlanUnits). */
+function btTzJoinSubFolders(matched) {
+  var groups = {};
+  var order = [];
+  matched.forEach(function (spec) {
+    var key = spec.bldgId + '|' + spec.tag;
+    if (!groups[key]) {
+      groups[key] = [];
+      order.push(key);
+    }
+    groups[key].push(spec);
+  });
+  return order.map(function (key) {
+    var specs = groups[key].slice().sort(function (a, b) {
+      return a.unitPath.length - b.unitPath.length;
+    });
+    var main = specs[0];
+    var series = main.series.slice();
+    var taken = {};
+    series.forEach(function (p) {
+      taken[p.name] = true;
+    });
+    specs.slice(1).forEach(function (sub) {
+      var folder = sub.unitPath.indexOf(main.unitPath + ' / ') === 0 ? sub.unitPath.slice(main.unitPath.length + 3) : sub.unitPath.split(' / ').pop();
+      sub.series.forEach(function (p) {
+        var name = taken[p.name] ? folder + ' / ' + p.name : p.name;
+        taken[name] = true;
+        series.push({ name: name, header: name, t: p.t, y: p.y, bad: p.bad });
+      });
+    });
+    return { unitPath: main.unitPath, series: series, bldgId: main.bldgId, bldgName: main.bldgName, tag: main.tag };
+  });
 }
 
 /** Read one zip and store its matched units (ONE en_bas_<projId> write). Resolves the counts of the zip. */
@@ -7959,6 +8019,7 @@ function btTzRenderLoader() {
       '<div class="tz-bar"><select class="tg-sel" id="tz-proj" onchange="btTzSetProject(this.value)"' + busy + '>' + projOpts + '</select>' +
       '<label>Gap between zips (seconds) <input type="number" id="tz-gap" min="0" value="' + btTzGapSeconds() + '" onchange="btTzSetGap(this.value)"' + busy + ' /></label>' +
       '<button class="tg-btn" id="tz-start" type="button" onclick="btTzStart(false)"' + busy + '>Load new zips</button>' +
+      '<button class="tg-btn" id="tz-reload" type="button" onclick="btTzReload()"' + busy + '>Reload all zips</button>' +
       (_btTz.canContinue ? '<button class="tg-btn" id="tz-continue" type="button" onclick="btTzStart(true)"' + busy + '>Continue with the rest (' + _btTz.remaining + ' zips)</button>' : '') +
       '</div>' +
       '<div class="tz-bar" id="tz-status">' + _escHtml(_btTz.status) + '</div>';
@@ -8051,6 +8112,20 @@ function btTzStart(continueAll) {
     });
 }
 
+/**
+ * Forget which zips of the selected project were loaded (its ledger only), then load again from the first zip. The stored samples stay:
+ * a zip loaded again merges into them (the new samples win at the same time, no doubles). Nothing is deleted.
+ */
+function btTzReload() {
+  if (_btTz.running || !_btTz.projId) {
+    btTzStart(false); // no project: the "Choose a project first." line
+    return;
+  }
+  btGraphPut(btTzLedgerKey(_btTz.projId), { v: 1, zips: {} }).then(function () {
+    btTzStart(false);
+  });
+}
+
 function btTzOnEvent(e) {
   if (e.type === 'list') _btTz.status = e.total + ' of ' + e.files + ' zips are new or changed.';
   else if (e.type === 'zip-start') _btTz.status = 'Loading zip ' + e.number + ' of ' + e.total + ': ' + e.name;
@@ -8065,6 +8140,7 @@ function btTzOnEvent(e) {
       group.push({ zip: r.name, unit: u.unitPath, text: u.reason, flag: true });
     });
     _btTz.rows = group.concat(_btTz.rows);
+    if (r.loadedUnits.length) btRenderTrendGraphsPage(); // the graph and its "Data: N points" line show every point loaded so far
   } else if (e.type === 'waiting-writes') _btTz.status = 'Waiting until no write is pending...';
   else if (e.type === 'waiting-gap') _btTz.status = 'Waiting ' + Math.round(e.ms / 1000) + ' seconds before the next zip...';
   else if (e.type === 'error') _btTz.rows.unshift({ zip: e.zip, unit: '', text: 'Error: ' + e.message, flag: true });
