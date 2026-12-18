@@ -63,7 +63,7 @@ const ok = (c, m) => {
       return { text, inside, other };
     });
     // The Other work table of the old pages is gone (Matt 2026-12-14): the scope tables count devices and sequences only (_a36CountRows skips the io-only points).
-    ok(/Work by Library/.test(res.text) && !/control points? not in the BAS point list/i.test(res.text), 'the scope tables of the work pages are printed and no sentence counts control points');
+    ok(/Work by Building/.test(res.text) && !/Library/.test(res.text) && !/control points? not in the BAS point list/i.test(res.text), 'the scope tables of the work pages are printed and no sentence counts control points');
     const twice = res.text.split('\n').filter((l) => /^\d+ control points? not in the BAS point list.*\(qty \d+\)/.test(l));
     ok(twice.length === 0, 'no line repeats its count as (qty N): ' + twice.join(' | '));
     ok(errs.length === 0, 'no page errors: ' + errs.slice(0, 2).join(' | '));

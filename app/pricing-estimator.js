@@ -3631,7 +3631,7 @@ function _pricingUnpricedItems(projId) {
     var opt = sd.optional && sd.optional[t[0]];
     add(opt && opt.totals && opt.totals.pendingRows, 'Optional room CO2 sensors, ' + t[1]);
   });
-  add(sd.optionalSensorReplacement && sd.optionalSensorReplacement.totals && sd.optionalSensorReplacement.totals.pendingRows, 'Optional sensor replacement');
+  add(sd.optionalSensorReplacement && sd.optionalSensorReplacement.totals && sd.optionalSensorReplacement.totals.pendingRows, 'not in an option price'); // the item name already says optional: this says only that no option total holds it (Manager 2026-12-18)
   return out;
 }
 

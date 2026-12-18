@@ -18906,6 +18906,11 @@ function _a36BuildingNouns(d) {
   var allLib = !!d && Array.isArray(d.buildings) && d.buildings.length > 0 && d.buildings.every(function (b) { return /librar/i.test((b && b.name) || ''); });
   return allLib ? { one: 'library', many: 'libraries' } : { one: 'building', many: 'buildings' };
 }
+// The same word with a capital, for the headings and column heads of the Service Proposal tables: { one: 'Library', many: 'Libraries' } or { one: 'Building', many: 'Buildings' }.
+function _a36BuildingNounsCap(d) {
+  var nouns = _a36BuildingNouns(d);
+  return { one: nouns.one.charAt(0).toUpperCase() + nouns.one.slice(1), many: nouns.many.charAt(0).toUpperCase() + nouns.many.slice(1) };
+}
 
 // The equipment types of the whole report as "120 Variable Air Volume Terminals" strings, in plant-first order (A36_DET_CAT_ORDER). The ONE
 // source of the equipment-by-type line of the cover and of the Executive Summary (counts from the per-building counts of collectASHRAE36Data).
@@ -23807,6 +23812,7 @@ function _rptA36WorkByTypeTokens(d) {
     };
   };
   var cost = _rptA36TierCostData(d);
+  var buildingNouns = _a36BuildingNounsCap(d); // "Library" only when every building is a library, else "Building" (one source: _a36BuildingNouns)
   var ALL_HEADS = ['Devices', 'Sequences', 'Program changes'];
   // The count columns of each option: Devices, Sequences and Updates; Compliance keeps Devices and Sequences unless it holds an update.
   var colsOf = {};
@@ -23819,7 +23825,7 @@ function _rptA36WorkByTypeTokens(d) {
   _rptA36TierKeys(d).forEach(function (k) { countHeads = countHeads.concat(ALL_HEADS.slice(0, colsOf[k])); });
   // The column groups of the count tables: the first columns stand alone, then one group for each option with its count columns.
   var countGroups = function (withNumber) {
-    var g = withNumber ? [{ text: 'Opportunity type', alone: true }] : [{ text: 'Library', alone: true }]; // no No. column (Matt 2026-12-15)
+    var g = withNumber ? [{ text: 'Opportunity type', alone: true }] : [{ text: buildingNouns.one, alone: true }]; // no No. column (Matt 2026-12-15)
     _rptA36TierKeys(d).forEach(function (k) { g.push({ text: _RPT_A36_TIER_LABELS[k], span: colsOf[k] }); });
     return g;
   };
@@ -23844,27 +23850,59 @@ function _rptA36WorkByTypeTokens(d) {
     tokens.push(kindToken);
   }
   // Work by opportunity type
-  var typeRows = [];
   var typeRight = rangeFrom(1, countCols);
   var isFoldedRow = _rptA36IsFoldedRow;
+  // One row for one measure (Matt 2026-12-18): the rows of the table are entries { label, isType, rowsByTier }; two entries with the same name in any letter case are ONE entry (the priced
+  // rows of both, counted once by _a36CountRows), printed with the Audit's own name of the type. The folded program of a root ("Duct static pressure reset" under the supply air temperature
+  // reset) and the type of the Audit of the same measure ("Duct Static Pressure Reset") were two sources of one name. The sensor checks (labor only) are no type: they are one row under Other work.
+  var typeEntries = [];
+  var checkRowsByTier = {};
+  var addTypeEntry = function (label, rowsByTier, isType) {
+    var nameKey = label.toLowerCase();
+    var at = -1;
+    typeEntries.forEach(function (e, i) { if (e.label.toLowerCase() === nameKey) at = i; });
+    if (at < 0) {
+      typeEntries.push({ label: label, isType: isType, rowsByTier: rowsByTier });
+      return;
+    }
+    var entry = typeEntries[at];
+    _rptA36TierKeys(d).forEach(function (k) { entry.rowsByTier[k] = (entry.rowsByTier[k] || []).concat(rowsByTier[k] || []); });
+    if (isType && !entry.isType) {
+      // the Audit's name of the type and the place of the type: the row moves to where the type stands in the Audit's order
+      typeEntries.splice(at, 1);
+      typeEntries.push({ label: label, isType: true, rowsByTier: entry.rowsByTier });
+    }
+  };
   model.types.forEach(function (type) {
     if (!type.rows.length) return;
     var foldedRowsOf = {};
     var ownByTier = {};
+    var hadCheck = false;
     _rptA36TierKeys(d).forEach(function (k) {
       var rows = [];
       type.rows.forEach(function (row) { if (row.lines[k]) rows = rows.concat(row.lines[k].rows); });
+      var checks = rows.filter(function (r) { return r.isSensorCheck; });
+      if (checks.length) hadCheck = true;
+      checkRowsByTier[k] = (checkRowsByTier[k] || []).concat(checks);
+      rows = rows.filter(function (r) { return !r.isSensorCheck; });
       ownByTier[k] = rows.filter(function (r) { return !isFoldedRow(type, r); });
       type.foldedWork.forEach(function (fk) {
         (foldedRowsOf[fk] = foldedRowsOf[fk] || {})[k] = rows.filter(function (r) { return isFoldedRow(type, r) && _rptA36ScopeRowKey(r) === fk; });
       });
     });
-    typeRows.push(_rptA36Row([type.auditName || type.name].concat(cellsOf(ownByTier)), { right: typeRight })); // the Audit's own name of the type (Matt 2026-12-15)
+    var hasOwnRows = _rptA36TierKeys(d).some(function (k) { return ownByTier[k].length > 0; });
+    if (hasOwnRows || !hadCheck) addTypeEntry(type.auditName || type.name, ownByTier, true); // the Audit's own name of the type (Matt 2026-12-15); a type of sensor readings only has no row: its checks are the Sensor check row
     // a program folded into the root of the type has a row of its own under the root, with no number: the Audit numbers only its types (Matt 2026-12-15, no 11a)
     type.foldedWork.forEach(function (fk) {
       var any = _rptA36TierKeys(d).some(function (k) { return foldedRowsOf[fk][k].length > 0; });
-      if (any) typeRows.push(_rptA36Row([_rptA36ScopeFirstUpper(A36_SCOPE_PROGRAM[fk].plain)].concat(cellsOf(foldedRowsOf[fk])), { right: typeRight }));
+      if (any) addTypeEntry(_rptA36ScopeFirstUpper(A36_SCOPE_PROGRAM[fk].plain), foldedRowsOf[fk], false);
     });
+  });
+  var typeRows = [];
+  typeEntries.forEach(function (entry) {
+    var cells = cellsOf(entry.rowsByTier);
+    if (cells.every(function (c) { return c === _RPT_A36_DASH; })) return; // a row with a dash in every column is no work: it does not print
+    typeRows.push(_rptA36Row([entry.label].concat(cells), { right: typeRight }));
   });
   // The other work of each option (the priced rows of no opportunity): one row for each item with its count, never one unnamed row. The control points not in the BAS point list are
   // not here (they are listed in the Itemized tables); the fault report software has no count column: the Work cell holds its unit word.
@@ -23873,7 +23911,7 @@ function _rptA36WorkByTypeTokens(d) {
   _rptA36TierKeys(d).forEach(function (k) {
     model.details[k].included.forEach(function (it) {
       if (!(it.rows || []).length) return;
-      if (/^\d*\s*control points not in the BAS/i.test(it.item)) return;
+      if (/^\d*\s*control points? not in the BAS/i.test(it.item)) return;
       var name = _rptA36SentenceCase(String(it.item).replace(/^\d+\s+/, ''));
       if (!otherByName[name]) {
         otherByName[name] = {};
@@ -23882,7 +23920,22 @@ function _rptA36WorkByTypeTokens(d) {
       otherByName[name][k] = (otherByName[name][k] || []).concat(it.rows || []);
     });
   });
-  if (otherNames.length) typeRows.push(_rptA36SubRow('Other work', 1 + countCols));
+  // The sensor checks (labor only) of every reported sensor reading: ONE row of the checks, its count in the Program changes column (the checks are priced updates, _a36CountRows). The
+  // sensor and the reading are in the Itemized tables, never a row label here (Matt 2026-12-18: a check, and an optional replacement; the label says what is priced).
+  var checkName = 'Sensor check (labor only)';
+  var checkCells = cellsOf(checkRowsByTier);
+  var hasCheckRow = checkCells.some(function (c) { return c !== _RPT_A36_DASH; });
+  var otherRowsOut = [];
+  otherNames.forEach(function (name) {
+    var reportCount = 0;
+    _rptA36TierKeys(d).forEach(function (k) {
+      (otherByName[name][k] || []).forEach(function (r) { if (r.isFddAddon) reportCount += r.qty || 0; });
+    });
+    if (reportCount > 0 || cellsOf(otherByName[name]).some(function (c) { return c !== _RPT_A36_DASH; })) otherRowsOut.push(name); // no empty work line
+  });
+  otherNames = otherRowsOut;
+  if (otherNames.length || hasCheckRow) typeRows.push(_rptA36SubRow('Other work', 1 + countCols));
+  if (hasCheckRow) typeRows.push(_rptA36Row([checkName].concat(checkCells), { right: typeRight }));
   otherNames.forEach(function (name) {
     var reports = 0;
     _rptA36TierKeys(d).forEach(function (k) {
@@ -23930,15 +23983,14 @@ function _rptA36WorkByTypeTokens(d) {
   tokens.push(typeToken);
   // The line under the table: what a Program changes cell counts. The kinds are the ones of the rows _a36CountRows counts as updates (phase 2 rows with no sequence), only the kinds that occur.
   var changeKinds = [];
-  var hasChecks = false;
   var addKind = function (text) {
     if (changeKinds.indexOf(text) < 0) changeKinds.push(text);
   };
   _rptA36TierKeys(d).forEach(function (k) {
     _rptA36TierRowsOn(d, k).forEach(function (r) {
       if (r.phase !== 2 || r.seqKey || r.isFddAddon) return; // skip-ok: only phase-2 program rows are counted here; other rows count in their own kinds
-      if (r.isSensorCheck) hasChecks = true; // a check is no change of programming: the note says it counts in the column (Matt 2026-12-18: name a line for what it prices)
-      else if (A36_SCOPE_OVERRIDE_PLAIN[r.oppKey]) addKind('overrides released');
+      if (r.isSensorCheck) return; // skip-ok: a check is no change of programming: it has its own row (Sensor check, labor only), the note names no check
+      if (A36_SCOPE_OVERRIDE_PLAIN[r.oppKey]) addKind('overrides released');
       else if (r.oppKey === 'zoneSetpoints') addKind('zone setpoints');
       else if (r.oppKey === 'schedules') addKind('schedules');
       else if (r.oppKey === 'lightingSchedule') addKind('lighting schedules');
@@ -23948,8 +24000,8 @@ function _rptA36WorkByTypeTokens(d) {
   });
   var kindOrder = ['zone setpoints', 'schedules', 'lighting schedules', 'terminal unit programs', 'overrides released', 'disabled sequences re-enabled', 'offline unit checks'];
   changeKinds.sort(function (x, y) { return kindOrder.indexOf(x) - kindOrder.indexOf(y); });
-  if (changeKinds.length || hasChecks) {
-    var noteText = (changeKinds.length ? 'Program changes: changes to existing programming (' + changeKinds.join(', ') + ').' : 'Program changes:') + (hasChecks ? (changeKinds.length ? ' The column also counts the sensor checks (labor only).' : ' the sensor checks (labor only).') : '');
+  if (changeKinds.length) {
+    var noteText = 'Program changes: changes to existing programming (' + changeKinds.join(', ') + ').';
     var noteToken = _rptA36BlockToken('<div style="font-size:13px;color:var(--rpt-page-text);line-height:1.38">' + _escHtml(noteText) + '</div>', 'proposalScope');
     noteToken.key = 'typeNote';
     tokens.push(noteToken);
@@ -23959,7 +24011,7 @@ function _rptA36WorkByTypeTokens(d) {
   var libOrder = [];
   _rptA36TierKeys(d).forEach(function (k) {
     _rptA36TierRowsOn(d, k).forEach(function (r) {
-      var name = r.building ? (r.building === _RPT_A36_SERVER_BUILDING ? 'WebCTRL server (all libraries)' : rptBuildingDisplayName(r.building)) : 'Portfolio';
+      var name = r.building ? (r.building === _RPT_A36_SERVER_BUILDING ? 'WebCTRL server (all ' + buildingNouns.many.toLowerCase() + ')' : rptBuildingDisplayName(r.building)) : 'Portfolio';
       if (!libs[name]) {
         libs[name] = {};
         libOrder.push(name);
@@ -23981,7 +24033,7 @@ function _rptA36WorkByTypeTokens(d) {
   });
   libRows.push(_rptA36Row(libTotal, { right: libRight, bold: true }));
   var libWidths = [100 - countShare].concat(countWidths);
-  var libraryToken = _rptA36WorkTableToken(heading('Work by Library'), libWidths, ['Library'].concat(countHeads), libRows, countGroups(false));
+  var libraryToken = _rptA36WorkTableToken(heading('Work by ' + buildingNouns.one), libWidths, [buildingNouns.one].concat(countHeads), libRows, countGroups(false));
   libraryToken.key = 'library';
   libraryToken.dense = true;
   libraryToken.keep = true; // one table on one page when it fits
@@ -25574,7 +25626,7 @@ function _rptA36RecommendedTimelineHTML(d) {
   if (withSavings) totalCells.push(_fmtUSD(data.total.savings));
   rows.push(_rptA36Row(totalCells, { right: right, bold: true }));
   widths = withSavings ? [8, 26, 10, 31, 12.5, 12.5] : [10, 32, 12, 28, 18];
-  heads = ['Step', 'Work', 'Libraries', 'Quantity', _RPT_A36_HEAD_COST].concat(withSavings ? [_RPT_A36_HEAD_SAVINGS] : []);
+  heads = ['Step', 'Work', _a36BuildingNounsCap(d).many, 'Quantity', _RPT_A36_HEAD_COST].concat(withSavings ? [_RPT_A36_HEAD_SAVINGS] : []);
   return '<div style="margin-top:6px">' + _rptA36TableBlock('Recommended: Order of Work', widths, heads, rows) + '</div>';
 }
 
@@ -25790,7 +25842,7 @@ function rptPageASHRAE36ProposalPricing(n, d, opts) {
       // (_rptA36PagesFromTokens) places it, so a short table shares the page of the table before it (Matt 2026-12-14: "5-10 pages at most").
       // No Audit number column (Matt 2026-12-15: the proposal matches the Audit Report): a measure can hold the work of several Audit types (an override folded into its reset),
       // so a measure carries no Audit number. The Work by Opportunity Type table is the one that maps the work to the Audit's numbers.
-      var itHeads = ['Work', 'Libraries', 'Quantity'].concat(scopeOnly ? [] : [_RPT_A36_HEAD_COST]).concat(withSav ? [_RPT_A36_HEAD_SAVINGS, _RPT_A36_HEAD_YEARS] : []);
+      var itHeads = ['Work', _a36BuildingNounsCap(d).many, 'Quantity'].concat(scopeOnly ? [] : [_RPT_A36_HEAD_COST]).concat(withSav ? [_RPT_A36_HEAD_SAVINGS, _RPT_A36_HEAD_YEARS] : []);
       var itWidths = scopeOnly ? [64, 18, 18] : withSav ? [41, 10, 10, 13, 13, 13] : [55, 13, 13, 19];
       var itRight = scopeOnly ? [1, 2] : withSav ? [1, 2, 3, 4, 5] : [1, 2, 3];
       var countText = function (v) { return v === null || v === undefined ? '' : rptCount(v || 0); };
@@ -33275,19 +33327,22 @@ function _a36RuleOfThumbHtml(data) {
   var th = function (txt) {
     return '<th style="padding:3px 8px;border:1px solid var(--s3);background:var(--s1);text-align:center;font-weight:600">' + txt + '</th>';
   };
+  var allLibs = [];
+  data.forEach(function (o) { allLibs = allLibs.concat(o.libs); });
+  var nouns = _a36BuildingNouns({ buildings: allLibs }); // the word for the buildings, from their names (one source)
   var rows1 = data
     .map(function (o) {
       if (o.price == null) return '<tr>' + lft(esc(o.label)) + '<td colspan="6" style="padding:3px 8px;border:1px solid var(--s3);text-align:center">No priced work</td></tr>';
       var areaOk = o.sqft > 0;
       // A priced item with no floor area (for example a site-wide system) stays in the price: the cell shows * and says so.
       var star = o.noArea.length ? ' *' : '';
-      var areaTip = o.noArea.length ? 'The price includes work at ' + o.noArea.join(', ') + ', which has no area. Area counts only the libraries with a floor area.' : '';
+      var areaTip = o.noArea.length ? 'The price includes work at ' + o.noArea.join(', ') + ', which has no area. Area counts only the ' + nouns.many + ' with a floor area.' : '';
       var hasH = o.hours != null && o.hours > 0;
       return (
         '<tr>' +
         lft(esc(o.label)) +
         rgt(whole(o.price), 'The printed option price') +
-        ctr(o.sqft > 0 ? rptCount(o.sqft) : 'No area', (o.sqft > 0 ? 'Sum of the floor area of ' + (o.libs.length - o.noArea.length) + ' libraries with priced work. ' : '') + areaTip) +
+        ctr(o.sqft > 0 ? rptCount(o.sqft) : 'No area', (o.sqft > 0 ? 'Sum of the floor area of ' + (o.libs.length - o.noArea.length) + ' ' + nouns.many + ' with priced work. ' : '') + areaTip) +
         (areaOk ? rgt(cents(o.price / o.sqft) + star, whole(o.price) + ' / ' + rptCount(o.sqft) + ' sq ft' + (areaTip ? '. ' + areaTip : '')) : ctr('No area', areaTip)) +
         ctr(hasH ? o.hours.toFixed(1) : 'No hours', hasH ? 'Install, programming and sensor-investigation hours of the pricing workbook' : 'The pricing workbook holds no hours for this option') +
         (hasH ? rgt(cents(o.price / o.hours), whole(o.price) + ' / ' + o.hours.toFixed(1) + ' hours') : ctr('No hours', '')) +
@@ -33315,8 +33370,8 @@ function _a36RuleOfThumbHtml(data) {
     th('Option') + th('Price') + th('Sq ft') + th('$ / sq ft') + th('Labor hours') + th('$ / hour') + th('Hours / 1,000 sq ft') +
     '</tr></thead><tbody>' + rows1 + '</tbody></table>' +
     (rows2
-      ? '<details open style="margin-top:8px"><summary style="cursor:pointer;font-size:11px">Each library, by option</summary><div style="max-height:200px;overflow-y:auto"><table id="a36RuleOfThumbLibs" style="border-collapse:collapse;width:100%;font-size:11px"><thead><tr>' +
-        th('Option') + th('Library') + th('Price') + th('Sq ft') + th('$ / sq ft') +
+      ? '<details open style="margin-top:8px"><summary style="cursor:pointer;font-size:11px">Each ' + nouns.one + ', by option</summary><div style="max-height:200px;overflow-y:auto"><table id="a36RuleOfThumbLibs" style="border-collapse:collapse;width:100%;font-size:11px"><thead><tr>' +
+        th('Option') + th(nouns.one.charAt(0).toUpperCase() + nouns.one.slice(1)) + th('Price') + th('Sq ft') + th('$ / sq ft') +
         '</tr></thead><tbody>' + rows2 + '</tbody></table></div></details>'
       : '') +
     '<div style="font-size:11px;margin-top:4px">Hover a value to see its formula. * = the price includes a site with no area. No benchmark range is shown.</div>'
