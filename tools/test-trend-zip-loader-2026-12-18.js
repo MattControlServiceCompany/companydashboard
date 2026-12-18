@@ -575,6 +575,10 @@ async function browserPart() {
     await P.click('#tz-start');
     await P.waitForFunction(() => /Nothing new/.test(document.getElementById('tz-status').innerText), null, { timeout: 20000 });
     check(true, 'a second run says "Nothing new to load"');
+    // Matt 2026-12-18: "I can't tell if it imported all of the files": the progress line counts the folder against the ledger
+    await P.waitForFunction(() => /Every zip of the folder is loaded/.test((document.getElementById('tz-progress') || {}).innerText || ''), null, { timeout: 20000 }).catch(() => {});
+    const progTxt = await P.evaluate(() => (document.getElementById('tz-progress') || {}).innerText || '');
+    check(/^Folder: \d+ zips?\. Loaded: \d+\. Not loaded yet: 0\./.test(progTxt) && /Every zip of the folder is loaded/.test(progTxt), 'the progress line says every zip is loaded: "' + progTxt + '"');
     const ov = await P.evaluate(() => ({ doc: document.documentElement.scrollWidth > window.innerWidth + 1, view: document.getElementById('view-trendgraphs').scrollWidth > document.getElementById('view-trendgraphs').clientWidth + 1 }));
     check(!ov.doc && !ov.view, 'no sideways scroll at 1920');
     if (SHOT_DIR) await P.screenshot({ path: path.join(SHOT_DIR, '2026-12-18-trend-zip-loader-done-1920.png') });

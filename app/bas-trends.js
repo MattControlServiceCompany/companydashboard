@@ -8213,7 +8213,7 @@ function btTzRun(opts) {
 
 /* ---- page: the button, the run list ---- */
 
-var _btTz = { running: false, status: '', rows: [], canContinue: false, remaining: 0, open: false };
+var _btTz = { running: false, status: '', rows: [], canContinue: false, remaining: 0, open: false, progress: '' };
 
 function btTzGapSeconds() {
   var n = NaN;
@@ -8290,6 +8290,7 @@ function btTzRenderLoader() {
       '<button class="tg-btn" id="tz-reload" type="button" onclick="btTzReload()"' + busy + '>Reload all zips</button>' +
       (_btTz.canContinue ? '<button class="tg-btn" id="tz-continue" type="button" onclick="btTzStart(true)"' + busy + '>Continue with the rest (' + _btTz.remaining + ' zips)</button>' : '') +
       '</div>' +
+      '<div class="tz-bar" id="tz-progress" style="font-weight:600;color:var(--text);">' + _escHtml(_btTz.progress) + '</div>' +
       '<div class="tz-bar" id="tz-status">' + _escHtml(_btTz.status) + '</div>';
     if (_btTz.rows.length) {
       html +=
@@ -8308,6 +8309,37 @@ function btTzRenderLoader() {
 function btTzTogglePanel() {
   _btTz.open = !_btTz.open;
   btTzRenderLoader();
+  if (_btTz.open) btTzRefreshProgress();
+}
+
+/**
+ * The always-shown progress line (Matt 2026-12-18: "I can't tell if it imported all of the files"): the zips of the folder against the ledger,
+ * with the same new-or-changed rule the run uses (btTzPending), and the units of loaded zips that were not stored.
+ */
+function btTzProgressText(files, ledger) {
+  var pending = btTzPending(files, ledger).length;
+  var loaded = files.length - pending;
+  var notStored = 0;
+  files.forEach(function (f) {
+    var row = ledger.zips[f.name];
+    if (row && row.size === f.size && row.mtime === f.mtime) notStored += (row.unmatched || []).length;
+  });
+  return (
+    'Folder: ' + btTzCount(files.length, 'zip') + '. Loaded: ' + loaded.toLocaleString() + '. Not loaded yet: ' + pending.toLocaleString() + '.' +
+    (notStored ? ' Units not stored (see the reason in the list): ' + notStored.toLocaleString() + '.' : '') +
+    (pending === 0 && files.length ? ' Every zip of the folder is loaded.' : '')
+  );
+}
+
+function btTzRefreshProgress() {
+  return Promise.all([btTzMakeReader(BT_TZ_READER_URL).list(), btTzLedgerGet()])
+    .then(function (both) {
+      _btTz.progress = btTzProgressText(both[0].files || [], both[1]);
+    })
+    .catch(function (e) {
+      _btTz.progress = 'The zip reader on this PC does not answer (' + (e && e.message ? e.message : String(e)) + ').';
+    })
+    .then(btTzRenderLoader);
 }
 
 function btTzSetGap(value) {
@@ -8360,6 +8392,7 @@ function btTzStart(continueAll) {
       }
       btTzRenderLoader();
       btRenderTrendGraphsPage();
+      btTzRefreshProgress();
     })
     .catch(function (e) {
       _btTz.running = false;
@@ -8394,6 +8427,7 @@ function btTzOnEvent(e) {
     });
     _btTz.rows = group.concat(_btTz.rows);
     if (r.loaded.length) btRenderTrendGraphsPage(); // the graph and its "Data: N points" line show every point loaded so far
+    btTzRefreshProgress(); // the Loaded / Not loaded yet line
   } else if (e.type === 'waiting-writes') _btTz.status = 'Waiting until no write is pending...';
   else if (e.type === 'waiting-gap') _btTz.status = 'Waiting ' + Math.round(e.ms / 1000) + ' seconds before the next zip...';
   else if (e.type === 'error') _btTz.rows.unshift({ zip: e.zip, unit: '', project: '', text: 'Error: ' + e.message, flag: true });
