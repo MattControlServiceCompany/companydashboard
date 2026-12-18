@@ -418,10 +418,11 @@ function btParseTimestamp(dateStr, timeStr) {
 
   // M/D/YYYY H:MM[:SS] [AM|PM] [zone], one cell (WebCTRL trend export: "12/13/2025 07:15:00 CST").
   // The zone letters are dropped: the file already holds the building's local clock time.
-  var mdyt = s.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})[ T]+(\d{1,2}):(\d{2})(?::(\d{2}))?\s*(AM|PM)?(?:\s+[A-Za-z]{2,5})?$/i);
+  // A change-of-value file also writes fractions of a second ("12/19/2025 12:00:00.160 AM CST").
+  var mdyt = s.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})[ T]+(\d{1,2}):(\d{2})(?::(\d{2})(?:\.(\d+))?)?\s*(AM|PM)?(?:\s+[A-Za-z]{2,5})?$/i);
   if (mdyt) {
     var hr = parseInt(mdyt[4], 10);
-    if (mdyt[7]) hr = (hr % 12) + (mdyt[7].toUpperCase() === 'PM' ? 12 : 0);
+    if (mdyt[8]) hr = (hr % 12) + (mdyt[8].toUpperCase() === 'PM' ? 12 : 0);
     var ts4 = new Date(
       parseInt(mdyt[3], 10),
       parseInt(mdyt[1], 10) - 1,
@@ -429,6 +430,7 @@ function btParseTimestamp(dateStr, timeStr) {
       hr,
       parseInt(mdyt[5], 10),
       parseInt(mdyt[6] || '0', 10),
+      mdyt[7] ? Math.round(parseFloat('0.' + mdyt[7]) * 1000) : 0,
     );
     if (!isNaN(ts4)) return ts4;
   }
@@ -892,13 +894,36 @@ function btMergeTrendFiles(texts) {
     pointCount: files.length,
     otherUnits: order.slice(1),
     skipped: skipped,
+    series: files.map(btTrendFileSeries), // the same points as samples for the Trend Graph (btZipSeriesToPf)
   };
 }
+
+/** One parsed one-point trend file as graph samples: { name, header, t (epoch ms), y, bad }. bad = rows that hold no number. */
+function btTrendFileSeries(parsedPoint) {
+  var t = [];
+  var y = [];
+  var bad = 0;
+  parsedPoint.rows.forEach(function (r) {
+    var v = r.values[parsedPoint.meta.valueIndex];
+    if (v === undefined) {
+      bad++;
+      return;
+    }
+    t.push(r.ts.getTime());
+    y.push(v);
+  });
+  var sorted = btGraphSortPair(t, y);
+  return { name: parsedPoint.meta.pointName, header: parsedPoint.meta.pointName, t: sorted.t, y: sorted.y, bad: bad };
+}
+
+var BT_MAX_IMPORT_TEXT = 52428800; // 50 MB: the most text btImportCSV parses for the daily summary
+var BT_ZIP_PREVIEW_LINES = 200; // a zip over the cap shows this many lines in the preview
 
 /**
  * Read a WebCTRL trend zip (one CSV per point, plus a combined/ folder) into ONE CSV text.
  * The one-point files are merged (btMergeTrendFiles) because only they carry the full path; the combined file is
- * used only when no one-point file is there. Returns a Promise of { text, unitPath, pointCount, otherUnits }.
+ * used only when no one-point file is there. Returns a Promise of { text, unitPath, pointCount, otherUnits, series, overCap }.
+ * overCap: the merged text is over BT_MAX_IMPORT_TEXT; text is then only a preview and the import is graph samples only.
  * The zip reader is JSZip, loaded on demand by chLoadLib (lib/lazy-libs.js), the same as the report download code.
  */
 function btReadTrendZip(arrayBuffer) {
@@ -923,7 +948,14 @@ function btReadTrendZip(arrayBuffer) {
         }),
       ).then(function (texts) {
         var merged = btMergeTrendFiles(texts);
-        if (merged) return merged;
+        if (merged) {
+          if (merged.text.length > BT_MAX_IMPORT_TEXT) {
+            // Over the cap: no daily summary (it parses the whole text), the Trend Graph takes the points one by one (merged.series).
+            merged.overCap = true;
+            merged.text = merged.text.split('\n', BT_ZIP_PREVIEW_LINES).join('\n');
+          }
+          return merged;
+        }
         var rest = combined.length ? combined : singles;
         if (!rest.length) throw new Error('The zip file holds no CSV file.');
         return rest[0].async('string').then(function (t) {
@@ -2178,7 +2210,7 @@ function btImportCSV(csvText, projId, bldgId, bldgName, equipTag, schedule, colu
     onError('CSV file is empty.');
     return;
   }
-  if (csvText.length > 52428800) {
+  if (csvText.length > BT_MAX_IMPORT_TEXT) {
     onError('CSV file too large (max 50 MB).');
     return;
   }
@@ -2669,6 +2701,7 @@ function btReadFile(file) {
               file.name +
               ' (zip: ' +
               (zipResult.pointCount ? zipResult.pointCount + ' points merged' : 'combined file') +
+              (zipResult.overCap ? '; over 50 MB: Trend Graph only, no daily summary' : '') +
               ')';
           btPreviewColumns(zipResult.text, file.name, zipResult);
         },
@@ -2846,7 +2879,7 @@ function btPreviewColumns(csvText, fileName, zipResult) {
     return;
   }
 
-  _btParsedPreview = { text: csvText, parsed: parsed };
+  _btParsedPreview = { text: csvText, parsed: parsed, zipSeries: zipResult && zipResult.series, zipOverCap: !!(zipResult && zipResult.overCap) };
 
   var tbody = document.getElementById('bt-col-tbody');
   if (!tbody) return;
@@ -3014,7 +3047,7 @@ function btRunImport() {
   var progressWrap = document.getElementById('bt-progress-wrap');
   if (progressWrap) progressWrap.style.display = '';
 
-  btImportCSV(_btParsedPreview.text, projId, bldgId, bldgName, equipTag, schedule, overrides, {
+  var importCallbacks = {
     onProgress: function (pct, msg) {
       var bar = document.getElementById('bt-progress-bar');
       var msgEl = document.getElementById('bt-progress-msg');
@@ -3081,6 +3114,15 @@ function btRunImport() {
               result.endDate +
               '</div>'
             : '',
+          result.graphPoints
+            ? '<div style="font-size:12px;color:var(--text3);">Trend Graph: ' +
+              result.graphPoints +
+              ' points, ' +
+              result.graphSamples.toLocaleString() +
+              ' values' +
+              (result.graphBad ? '; ' + result.graphBad.toLocaleString() + ' rows with no number (log notes) are not drawn' : '') +
+              '</div>'
+            : '',
           faultSummary.length > 0
             ? '<div style="font-size:12px;color:var(--amber);margin-top:6px;">Faults detected: ' +
               faultSummary.join(', ') +
@@ -3109,7 +3151,33 @@ function btRunImport() {
         btn.disabled = false;
       }
     },
-  });
+  };
+  var zipSeries = _btParsedPreview.zipSeries;
+  if (zipSeries && _btParsedPreview.zipOverCap) {
+    // Over the 50 MB cap: the points go to the Trend Graph one file at a time; no daily summary is made
+    btImportTrendZipGraph(zipSeries, projId, bldgId, bldgName, equipTag, importCallbacks);
+    return;
+  }
+  if (zipSeries) {
+    // A zip also feeds the Trend Graph: after the daily summary is stored, the same points are stored as samples
+    var dailyDone = importCallbacks.onComplete;
+    importCallbacks.onComplete = function (dailyResult) {
+      btImportTrendZipGraph(zipSeries, projId, bldgId, bldgName, equipTag, {
+        onProgress: function () {},
+        onComplete: function (graphResult) {
+          dailyResult.graphPoints = graphResult.points;
+          dailyResult.graphSamples = graphResult.samples;
+          dailyResult.graphBad = graphResult.badCells;
+          dailyDone(dailyResult);
+        },
+        onError: function (msg) {
+          showToast('The Trend Graph samples were not stored: ' + msg, 'error');
+          dailyDone(dailyResult);
+        },
+      });
+    };
+  }
+  btImportCSV(_btParsedPreview.text, projId, bldgId, bldgName, equipTag, schedule, overrides, importCallbacks);
 }
 
 /* ── BAS TRENDS VIEW — Phase 2 ────────────────────────────────────────────────── */
@@ -6966,6 +7034,46 @@ function btGraphMergeSeries(t1, y1, t2, y2) {
 
 function btGraphPointMeta(pt) {
   return { name: pt.name, n: pt.t.length, first: pt.t[0], last: pt.t[pt.t.length - 1] };
+}
+
+/**
+ * Adapter: the points of one WebCTRL trend zip (btMergeTrendFiles .series) in the shape btParsePulseForge returns
+ * (parsed.pf.units), so btImportPulseForge stores them. One unit, tagged equipTag. The same point name twice is merged.
+ */
+function btZipSeriesToPf(series, equipTag) {
+  var points = [];
+  var byName = {};
+  var emptyPoints = [];
+  var bad = 0;
+  var rowCount = 0;
+  series.forEach(function (p) {
+    bad += p.bad || 0;
+    if (!p.t.length) {
+      emptyPoints.push({ unit: equipTag, name: p.name, bad: p.bad || 0 });
+      return;
+    }
+    if (byName[p.name]) {
+      var m = btGraphMergeSeries(byName[p.name].t, byName[p.name].y, p.t, p.y);
+      byName[p.name].t = m.t;
+      byName[p.name].y = m.y;
+    } else {
+      byName[p.name] = { name: p.name, header: p.header, t: p.t, y: p.y, bad: p.bad || 0 };
+      points.push(byName[p.name]);
+    }
+    if (p.t.length > rowCount) rowCount = p.t.length;
+  });
+  return {
+    meta: {},
+    columns: [],
+    rows: [],
+    format: 'pulseforge',
+    pf: { units: points.length ? [{ tag: equipTag, label: equipTag, points: points }] : [], rowCount: rowCount, badCells: bad, emptyPoints: emptyPoints },
+  };
+}
+
+/** Store the points of a WebCTRL trend zip for the Trend Graph (samples local, meta in en_bas_<project>): btImportPulseForge does the work. */
+function btImportTrendZipGraph(series, projId, bldgId, bldgName, equipTag, cb) {
+  btImportPulseForge(btZipSeriesToPf(series, equipTag), projId, bldgId, bldgName, cb);
 }
 
 /** Import of a parsed PulseForge file: one unit (equipment entry) per equipment prefix. Graph data only: no daily summary is made. */
