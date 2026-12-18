@@ -32,7 +32,7 @@ const check = (cond, msg) => {
   console.log((cond ? '  PASS: ' : '  FAIL: ') + msg);
 };
 const SECTIONS = ['matrix', 'facility-audit', 'setpoints', 'bas-trends', 'bas-alarms', 'overview', 'contacts', 'hours', 'docs', 'estimate', 'budget'];
-const VIEWS = ['home', 'projects', 'utility', 'pdf', 'drawings', 'specs', 'webctrl', 'ems'];
+const VIEWS = ['home', 'projects', 'utility', 'pdf', 'drawings', 'specs', 'webctrl', 'trendgraphs', 'ems'];
 const METER_TABS = ['bills', 'norm', 'baseline', 'stats', 'perf', 'pipeline'];
 const PANELS = ['toggleBldgStatsPanel', 'toggleBldgPerfPanel', 'toggleBldgSavProjPanel'];
 const counts = { views: 0, projects: 0, tabs: 0, sections: 0, buildings: 0, panels: 0, meters: 0, meterTabs: 0, embeddedMeters: 0 };

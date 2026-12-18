@@ -256,8 +256,17 @@ function _applySidebarOrder() {
   items.forEach((el) => {
     map[el.getAttribute('data-sidebar-id')] = el;
   });
+  // an item added after the order was saved keeps its place after the item before it in the page
+  const prevOf = {};
+  items.forEach((el, i) => {
+    const id = el.getAttribute('data-sidebar-id');
+    if (order.indexOf(id) < 0) prevOf[id] = i > 0 ? items[i - 1] : null;
+  });
   order.forEach((id) => {
     if (map[id]) container.appendChild(map[id]);
+  });
+  Object.keys(prevOf).forEach((id) => {
+    if (prevOf[id]) prevOf[id].after(map[id]);
   });
 }
 function _initSidebarDrag() {
