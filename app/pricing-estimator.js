@@ -12442,8 +12442,14 @@ function _pricingWarmKeep(projId, tries) {
 //     optional: { <tier>: _pricingOptionalZoneCo2Summary(...) } }
 function _pricingComputeSummaryData(projId, estimate) {
   return _pricingKeep('summary', projId, [estimate], function () {
-    return _pricingComputeSummaryDataUncached(projId, estimate);
+    return _pricingWithCollectMemo(projId, function () {
+      return _pricingComputeSummaryDataUncached(projId, estimate);
+    });
   });
+}
+// One pass of the summary or of the owner totals reads the audit data (collectASHRAE36Data) once per distinct input, not once per option and per section (app/report-engine.js a36WithCollectMemo).
+function _pricingWithCollectMemo(projId, fn) {
+  return typeof a36WithCollectMemo === 'function' ? a36WithCollectMemo(projId, fn) : fn();
 }
 function _pricingComputeSummaryDataUncached(projId, estimate) {
   // Every option reads the ASHRAE 36 compliance of the same rows: one memo for the whole summary (equipment-matrix.js emWithComplianceMemo).
@@ -12458,7 +12464,9 @@ function _pricingComputeSummaryDataUncached(projId, estimate) {
    Returns { perTier, optionalByTier, tierTotals, bldgOrder }. */
 function _pricingBuildTierTotals(projId, estimate) {
   return _pricingKeep('tierTotals', projId, [estimate], function () {
-    return _pricingBuildTierTotalsUncached(projId, estimate);
+    return _pricingWithCollectMemo(projId, function () {
+      return _pricingBuildTierTotalsUncached(projId, estimate);
+    });
   });
 }
 function _pricingBuildTierTotalsUncached(projId, estimate) {
