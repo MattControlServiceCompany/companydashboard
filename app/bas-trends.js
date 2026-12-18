@@ -888,13 +888,17 @@ function btMergeTrendFiles(texts) {
       });
       lines.push(cells.join(','));
     });
+  var allUnits = order.map(function (unit) {
+    return { unitPath: unit, pointCount: groups[unit].length, series: groups[unit].map(btTrendFileSeries) };
+  });
   return {
     text: lines.join('\n'),
     unitPath: unitPath,
     pointCount: files.length,
     otherUnits: order.slice(1),
     skipped: skipped,
-    series: files.map(btTrendFileSeries), // the same points as samples for the Trend Graph (btZipSeriesToPf)
+    series: allUnits[0].series, // the same points as samples for the Trend Graph (btZipSeriesToPf)
+    units: allUnits, // EVERY unit path of the zip with its own series (the trend zip loader stores each matched unit)
   };
 }
 
@@ -7071,9 +7075,31 @@ function btZipSeriesToPf(series, equipTag) {
   };
 }
 
-/** Store the points of a WebCTRL trend zip for the Trend Graph (samples local, meta in en_bas_<project>): btImportPulseForge does the work. */
+/**
+ * Store the units of a WebCTRL trend zip for the Trend Graph (samples local, meta in en_bas_<project>): btImportPulseForge does the work.
+ * unitSpecs: [{ series, bldgId, bldgName, tag }], one per unit. All units go through ONE btImportPulseForge call, so there is ONE
+ * btSaveData (one en_bas_<projId> write) for the whole zip.
+ */
+function btImportTrendZipUnits(unitSpecs, projId, cb) {
+  var pf = { meta: {}, columns: [], rows: [], format: 'pulseforge', pf: { units: [], rowCount: 0, badCells: 0, emptyPoints: [] } };
+  unitSpecs.forEach(function (spec) {
+    var one = btZipSeriesToPf(spec.series, spec.tag);
+    one.pf.units.forEach(function (u) {
+      u.bldgId = spec.bldgId;
+      u.bldgName = spec.bldgName;
+      pf.pf.units.push(u);
+    });
+    pf.pf.badCells += one.pf.badCells;
+    pf.pf.emptyPoints = pf.pf.emptyPoints.concat(one.pf.emptyPoints);
+    if (one.pf.rowCount > pf.pf.rowCount) pf.pf.rowCount = one.pf.rowCount;
+  });
+  var first = unitSpecs.length ? unitSpecs[0] : {};
+  btImportPulseForge(pf, projId, first.bldgId, first.bldgName, cb);
+}
+
+/** Store the points of one unit (the page import of a zip): the same path as the loader, one unit. */
 function btImportTrendZipGraph(series, projId, bldgId, bldgName, equipTag, cb) {
-  btImportPulseForge(btZipSeriesToPf(series, equipTag), projId, bldgId, bldgName, cb);
+  btImportTrendZipUnits([{ series: series, bldgId: bldgId, bldgName: bldgName, tag: equipTag }], projId, cb);
 }
 
 /** Import of a parsed PulseForge file: one unit (equipment entry) per equipment prefix. Graph data only: no daily summary is made. */
@@ -7096,7 +7122,7 @@ function btImportPulseForge(parsed, projId, bldgId, bldgName, cb) {
     chain = chain
       .then(function () {
         onProgress(20 + Math.round((ui / units.length) * 60), 'Storing ' + u.label + '...');
-        var key = btGraphKey(projId, bldgId, u.tag);
+        var key = btGraphKey(projId, u.bldgId || bldgId, u.tag); // a unit may name its own building (the trend zip loader); else the one building
         return btGraphGet(key).then(function (old) {
           var oldBy = {};
           ((old && old.points) || []).forEach(function (p) {
@@ -7114,7 +7140,7 @@ function btImportPulseForge(parsed, projId, bldgId, bldgName, cb) {
           });
           var rec = { v: 1, tag: u.tag, label: u.label, points: points };
           return btGraphPut(key, rec).then(function () {
-            metas[u.tag] = { label: u.label, points: points.map(btGraphPointMeta) };
+            metas[(u.bldgId || bldgId) + '|' + u.tag] = { label: u.label, points: points.map(btGraphPointMeta) };
           });
         });
       });
@@ -7124,20 +7150,23 @@ function btImportPulseForge(parsed, projId, bldgId, bldgName, cb) {
       onProgress(90, 'Saving the point list...');
       var basData = btGetData(projId);
       if (!basData.buildings) basData.buildings = {};
-      if (!basData.buildings[bldgId]) {
-        basData.buildings[bldgId] = { id: bldgId, name: bldgName || bldgId, equipment: {}, healthHistory: {} };
-      }
-      if (bldgName) basData.buildings[bldgId].name = bldgName;
       var first = Infinity;
       var last = -Infinity;
       var pointCount = 0;
       var sampleCount = 0;
       units.forEach(function (u) {
-        var eq = basData.buildings[bldgId].equipment;
+        var ub = u.bldgId || bldgId;
+        var ubName = u.bldgName || bldgName;
+        var meta = metas[ub + '|' + u.tag];
+        if (!basData.buildings[ub]) {
+          basData.buildings[ub] = { id: ub, name: ubName || ub, equipment: {}, healthHistory: {} };
+        }
+        if (ubName) basData.buildings[ub].name = ubName;
+        var eq = basData.buildings[ub].equipment;
         if (!eq[u.tag]) {
           eq[u.tag] = {
             id: u.tag,
-            label: metas[u.tag].label,
+            label: meta.label,
             type: 'ahu',
             importedAt: new Date().toISOString(),
             points: [],
@@ -7146,8 +7175,8 @@ function btImportPulseForge(parsed, projId, bldgId, bldgName, cb) {
             graphOnly: true, // no daily summary: Health Score and Faults have nothing to show for this unit
           };
         }
-        eq[u.tag].graph = { points: metas[u.tag].points, updatedAt: new Date().toISOString() };
-        metas[u.tag].points.forEach(function (m) {
+        eq[u.tag].graph = { points: meta.points, updatedAt: new Date().toISOString() };
+        meta.points.forEach(function (m) {
           pointCount++;
           sampleCount += m.n;
           if (m.first < first) first = m.first;
@@ -7631,6 +7660,415 @@ function btRenderTrendGraph(projId) {
 /** The Trend Graphs page (sidebar): the trend data of every project in this browser. */
 function btRenderTrendGraphsPage() {
   btRenderTrendGraphIn(document.getElementById('trendgraphs-host'), { projId: null, bldgId: null });
+  btTzMountLoader();
+}
+
+/* ── TREND ZIP LOADER (backlog e3efd31d, step 2): localhost only ─────────────────────────────────────────────────────────
+ * Loads WebCTRL trend zips from this PC, one zip at a time, through a read-only reader (tools/trend-zip-reader.js).
+ * Every zip goes through btReadTrendZip (one parser) and btImportTrendZipUnits (one store, ONE en_bas_<projId> write per zip).
+ * Samples stay in this browser (IndexedDB); only the small en_bas_<projId> key syncs. The ledger is local too. */
+var BT_TZ_READER_URL = 'http://127.0.0.1:8899'; // the reader of this PC (tools/trend-zip-reader.js); the page CSP (connect-src) names this address
+var BT_TZ_DEFAULT_GAP_S = 60; // seconds to wait between two zips (a visible setting on the page)
+var BT_TZ_IDLE_TIMEOUT_MS = 600000; // the sync queue must empty within 10 minutes, else the run stops
+var BT_TZ_NO_MATCH = 'No Equipment Matrix match: not loaded';
+var BT_TZ_NO_BUILDING = 'The Equipment Matrix building is not a building of this project: not loaded';
+
+/** The loader exists only on this PC: the host of the page is localhost or 127.0.0.1. */
+function btTzLoaderAvailable(hostname) {
+  var host = hostname !== undefined ? hostname : window.location && window.location.hostname;
+  return host === 'localhost' || host === '127.0.0.1';
+}
+
+function btTzLedgerKey(projId) {
+  return 'trendzipledger|' + projId;
+}
+
+/** The ledger of one project: { v, zips: { name: { size, mtime, loadedAt, units, unmatched, syncedBytes } } }. Local only, never synced. */
+function btTzLedgerGet(projId) {
+  return btGraphGet(btTzLedgerKey(projId)).then(function (rec) {
+    return rec && rec.zips ? rec : { v: 1, zips: {} };
+  });
+}
+
+/** The zips of the reader list that are new or whose size or mtime changed against the ledger. */
+function btTzPending(files, ledger) {
+  return (files || []).filter(function (f) {
+    var done = ledger.zips[f.name];
+    return !done || done.size !== f.size || done.mtime !== f.mtime;
+  });
+}
+
+/** Wait until the browser store and the sync queue have no pending write (DB.hasPendingWrites, DB.getQueueDepth). */
+function btTzWaitNoPendingWrites(sleep, timeoutMs) {
+  var limitMs = timeoutMs || BT_TZ_IDLE_TIMEOUT_MS;
+  var waited = 0;
+  function busy() {
+    var db = window.DB;
+    return !!db && ((db.hasPendingWrites && db.hasPendingWrites()) || (db.getQueueDepth && db.getQueueDepth() > 0));
+  }
+  function poll() {
+    if (!busy()) return Promise.resolve();
+    if (waited >= limitMs) return Promise.reject(new Error('The sync queue did not empty within ' + Math.round(limitMs / 60000) + ' minutes.'));
+    waited += 500;
+    return sleep(500).then(poll);
+  }
+  return poll();
+}
+
+/** The project's buildings (the project list, then the buildings already in its BAS data) and its Equipment Matrix rows. */
+function btTzContext(projId) {
+  var buildings = [];
+  var seen = {};
+  function add(id, name) {
+    if (!id || seen[id]) return;
+    seen[id] = true;
+    buildings.push({ id: id, name: name || id });
+  }
+  var proj = sget('en_projects', []).filter(function (p) {
+    return String(p.id) === String(projId);
+  })[0];
+  var list = (typeof getUDBldgs === 'function' && getUDBldgs(projId)) || (proj && proj.buildings) || [];
+  list.forEach(function (b) {
+    add(b.id || b.name, b.name);
+  });
+  var bas = btGetData(projId).buildings || {};
+  Object.keys(bas).forEach(function (k) {
+    add(k, bas[k].name);
+  });
+  var matrix = typeof emLoadMatrix === 'function' ? emLoadMatrix(projId) : null;
+  if (matrix === null) throw new Error('The Equipment Matrix is not loaded yet. Try again in a moment.');
+  return { buildings: buildings, matrixRows: (matrix && matrix.rows) || [] };
+}
+
+/**
+ * Which units of a read zip are stored. The ONE identity rule is btDeriveTrendIdentity (Equipment Matrix first). A unit is stored only
+ * when an Equipment Matrix row names it AND that row's building is a building of the project. Every other unit is listed in unmatched
+ * with its path and the reason: nothing is dropped silently and no building is created.
+ * Returns { matched: [{ unitPath, series, bldgId, bldgName, tag }], unmatched: [{ unitPath, reason }] }.
+ */
+function btTzPlanUnits(readResult, ctx) {
+  var matched = [];
+  var unmatched = [];
+  (readResult.units || []).forEach(function (unit) {
+    // No project buildings are passed: the identity then keeps the matrix row's own building name (it would fall back to the project's only building).
+    var id = btDeriveTrendIdentity({ meta: { path: unit.unitPath }, columns: [] }, '', { buildings: [], matrixRows: ctx.matrixRows });
+    if (id.equipSource !== 'matrix') {
+      unmatched.push({ unitPath: unit.unitPath, reason: BT_TZ_NO_MATCH });
+    } else {
+      // The matrix row's own building must be a building of the project (btMatchBuildingName, the same match the import window uses).
+      var bldgId = id.buildingSource === 'matrix' ? btMatchBuildingName(id.buildingName, ctx.buildings) : null;
+      if (!bldgId) unmatched.push({ unitPath: unit.unitPath, reason: BT_TZ_NO_BUILDING });
+      else matched.push({ unitPath: unit.unitPath, series: unit.series, bldgId: bldgId, bldgName: id.buildingName, tag: id.equipName });
+    }
+  });
+  return { matched: matched, unmatched: unmatched };
+}
+
+/** Read one zip and store its matched units (ONE en_bas_<projId> write). Resolves the counts of the zip. */
+function btTzLoadZip(name, arrayBuffer, projId) {
+  return btReadTrendZip(arrayBuffer).then(function (read) {
+    if (!read.units) throw new Error('The zip holds no one-point trend files (only a combined file), so no unit can be named.');
+    var plan = btTzPlanUnits(read, btTzContext(projId));
+    var result = { name: name, units: 0, points: 0, samples: 0, badCells: 0, unmatched: plan.unmatched, loadedUnits: [], overCap: !!read.overCap, syncedBytes: 0 };
+    plan.matched.forEach(function (m) {
+      result.loadedUnits.push(m.unitPath);
+    });
+    if (!plan.matched.length) return result;
+    return new Promise(function (resolve, reject) {
+      btImportTrendZipUnits(plan.matched, projId, {
+        onComplete: function (res) {
+          result.units = res.units;
+          result.points = res.points;
+          result.samples = res.samples;
+          result.badCells = res.badCells;
+          result.syncedBytes = JSON.stringify(btGetData(projId)).length; // the size of the one key that syncs (en_bas_<projId>)
+          resolve(result);
+        },
+        onError: function (msg) {
+          reject(new Error(msg));
+        },
+      });
+    });
+  });
+}
+
+/**
+ * The paced load. opts: { projId, reader: { list(), file(name) }, limit (zips in this run), gapMs, sleep(ms), waitIdle(), onEvent(e) }.
+ * One zip in memory at a time. After each zip: the ledger row is written, then waitIdle (no pending write). Before the next zip: the gap.
+ * It stops at the first error. Resolves { loaded: [result], stopped: 'done' | 'limit' | 'error', error: { zip, message }, remaining }.
+ */
+function btTzRun(opts) {
+  var projId = opts.projId;
+  var sleep =
+    opts.sleep ||
+    function (ms) {
+      return new Promise(function (resolve) {
+        setTimeout(resolve, ms);
+      });
+    };
+  var waitIdle =
+    opts.waitIdle ||
+    function () {
+      return btTzWaitNoPendingWrites(sleep);
+    };
+  var gapMs = opts.gapMs === undefined ? BT_TZ_DEFAULT_GAP_S * 1000 : opts.gapMs;
+  var limit = opts.limit || Infinity;
+  var emit = opts.onEvent || function () {};
+  var summary = { loaded: [], stopped: 'done', error: null, remaining: 0 };
+  var current = '';
+  return Promise.all([opts.reader.list(), btTzLedgerGet(projId)])
+    .then(function (pair) {
+      var ledger = pair[1];
+      var todo = btTzPending(pair[0].files, ledger);
+      var index = 0;
+      emit({ type: 'list', total: todo.length, files: (pair[0].files || []).length });
+      function next() {
+        if (index >= todo.length) return Promise.resolve();
+        if (summary.loaded.length >= limit) {
+          summary.stopped = 'limit';
+          summary.remaining = todo.length - index;
+          return Promise.resolve();
+        }
+        var entry = todo[index++];
+        current = entry.name;
+        emit({ type: 'zip-start', name: entry.name, number: index, total: todo.length });
+        return opts.reader
+          .file(entry.name)
+          .then(function (buffer) {
+            return btTzLoadZip(entry.name, buffer, projId);
+          })
+          .then(function (result) {
+            ledger.zips[entry.name] = {
+              size: entry.size,
+              mtime: entry.mtime,
+              loadedAt: new Date().toISOString(),
+              units: result.units,
+              unmatched: result.unmatched,
+              syncedBytes: result.syncedBytes,
+            };
+            return btGraphPut(btTzLedgerKey(projId), ledger).then(function () {
+              summary.loaded.push(result);
+              emit({ type: 'zip-done', result: result, number: index, total: todo.length });
+              emit({ type: 'waiting-writes' });
+              return waitIdle();
+            });
+          })
+          .then(function () {
+            if (index >= todo.length || summary.loaded.length >= limit) return next();
+            emit({ type: 'waiting-gap', ms: gapMs });
+            return sleep(gapMs).then(next);
+          });
+      }
+      return next();
+    })
+    .then(
+      function () {
+        return summary;
+      },
+      function (e) {
+        summary.stopped = 'error';
+        summary.error = { zip: current, message: e && e.message ? e.message : String(e) };
+        emit({ type: 'error', zip: current, message: summary.error.message });
+        return summary;
+      },
+    );
+}
+
+/* ---- page: the button, the run list ---- */
+
+var _btTz = { projId: '', running: false, status: '', rows: [], canContinue: false, remaining: 0, open: false };
+
+function btTzGapSeconds() {
+  var n = NaN;
+  try {
+    n = parseInt(localStorage.getItem('ch_trendzip_gap_s'), 10);
+  } catch (e) {
+    /* default */
+  }
+  return isNaN(n) || n < 0 ? BT_TZ_DEFAULT_GAP_S : n;
+}
+
+function btTzMakeReader(baseUrl) {
+  function check(response) {
+    if (!response.ok) throw new Error('The reader answered ' + response.status + '.');
+    return response;
+  }
+  return {
+    list: function () {
+      return fetch(baseUrl + '/trend-zips/list')
+        .then(check)
+        .then(function (r) {
+          return r.json();
+        });
+    },
+    file: function (name) {
+      return fetch(baseUrl + '/trend-zips/file?name=' + encodeURIComponent(name))
+        .then(check)
+        .then(function (r) {
+          return r.arrayBuffer();
+        });
+    },
+  };
+}
+
+/** Put the loader box above the graph on the Trend Graphs page. Only on localhost; on any other host the box is removed. */
+function btTzMountLoader() {
+  var host = document.getElementById('trendgraphs-host');
+  if (!host || !host.parentNode) return;
+  var box = document.getElementById('tz-loader');
+  if (!btTzLoaderAvailable()) {
+    if (box) box.parentNode.removeChild(box);
+    return;
+  }
+  if (!box) {
+    box = document.createElement('div');
+    box.id = 'tz-loader';
+    host.parentNode.insertBefore(box, host);
+  }
+  btTzRenderLoader();
+}
+
+function btTzRenderLoader() {
+  var box = document.getElementById('tz-loader');
+  if (!box) return;
+  var projects = sget('en_projects', []);
+  if (!_btTz.projId && projects.length === 1) _btTz.projId = String(projects[0].id);
+  var projOpts =
+    '<option value="">Select project...</option>' +
+    projects
+      .map(function (p) {
+        return '<option value="' + _escHtml(String(p.id)) + '"' + (String(p.id) === _btTz.projId ? ' selected' : '') + '>' + _escHtml(p.name || String(p.id)) + '</option>';
+      })
+      .join('');
+  var css =
+    '<style>#tz-loader{padding:6px 20px 0;display:flex;flex-direction:column;gap:6px;}' +
+    '#tz-loader .tz-bar{display:flex;align-items:center;gap:8px;flex-wrap:wrap;font-size:12px;color:var(--text2);}' +
+    '#tz-loader input[type=number]{width:64px;background:var(--s3);border:1px solid var(--border);border-radius:6px;color:var(--text);padding:5px 6px;font-size:12px;}' +
+    '#tz-loader .tz-out{border:1px solid var(--border);border-radius:6px;overflow:hidden;max-height:260px;overflow-y:auto;}' +
+    '#tz-loader table{width:100%;border-collapse:separate;border-spacing:0;font-size:12px;}' +
+    '#tz-loader th{background:var(--s1);color:var(--text2);font-size:10px;font-weight:700;text-transform:uppercase;letter-spacing:.5px;padding:8px 10px;text-align:left;border-right:1px solid var(--border);border-bottom:1px solid var(--border2);}' +
+    '#tz-loader td{padding:6px 10px;color:var(--text);border-right:1px solid var(--border);border-bottom:1px solid var(--border);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:520px;}' +
+    '#tz-loader th:last-child,#tz-loader td:last-child{border-right:none;}#tz-loader tbody tr:last-child td{border-bottom:none;}' +
+    '#tz-loader .tz-flag{color:var(--red);font-weight:600;}</style>';
+  var busy = _btTz.running ? ' disabled' : '';
+  var html =
+    css +
+    '<div class="tz-bar"><button class="tg-btn" id="tz-open" type="button" onclick="btTzTogglePanel()">Load trend zips from this PC</button></div>';
+  if (_btTz.open) {
+    html +=
+      '<div class="tz-bar"><select class="tg-sel" id="tz-proj" onchange="btTzSetProject(this.value)"' + busy + '>' + projOpts + '</select>' +
+      '<label>Gap between zips (seconds) <input type="number" id="tz-gap" min="0" value="' + btTzGapSeconds() + '" onchange="btTzSetGap(this.value)"' + busy + ' /></label>' +
+      '<button class="tg-btn" id="tz-start" type="button" onclick="btTzStart(false)"' + busy + '>Load new zips</button>' +
+      (_btTz.canContinue ? '<button class="tg-btn" id="tz-continue" type="button" onclick="btTzStart(true)"' + busy + '>Continue with the rest (' + _btTz.remaining + ' zips)</button>' : '') +
+      '</div>' +
+      '<div class="tz-bar" id="tz-status">' + _escHtml(_btTz.status) + '</div>';
+    if (_btTz.rows.length) {
+      html +=
+        '<div class="tz-out"><table id="tz-table"><thead><tr><th>Zip</th><th>Unit path</th><th>Result</th></tr></thead><tbody>' +
+        _btTz.rows
+          .map(function (r) {
+            return '<tr><td>' + _escHtml(r.zip) + '</td><td>' + _escHtml(r.unit) + '</td><td' + (r.flag ? ' class="tz-flag"' : '') + '>' + _escHtml(r.text) + '</td></tr>';
+          })
+          .join('') +
+        '</tbody></table></div>';
+    }
+  }
+  box.innerHTML = html;
+}
+
+function btTzTogglePanel() {
+  _btTz.open = !_btTz.open;
+  btTzRenderLoader();
+}
+
+function btTzSetProject(value) {
+  _btTz.projId = value;
+  _btTz.canContinue = false;
+}
+
+function btTzSetGap(value) {
+  var n = parseInt(value, 10);
+  try {
+    localStorage.setItem('ch_trendzip_gap_s', String(isNaN(n) || n < 0 ? BT_TZ_DEFAULT_GAP_S : n));
+  } catch (e) {
+    /* the default stays */
+  }
+}
+
+function btTzCount(count, word) {
+  return count.toLocaleString() + ' ' + word + (count === 1 ? '' : 's');
+}
+
+function btTzCountsText(result) {
+  return (
+    btTzCount(result.units, 'unit') + ', ' + btTzCount(result.points, 'point') + ', ' + btTzCount(result.samples, 'value') + ', ' +
+    btTzCount(result.badCells, 'row') + ' with no number, ' + btTzCount(result.unmatched.length, 'unmatched path') + ', ' + (result.syncedBytes / 1024).toFixed(1) + ' KB synced' + (result.overCap ? ', over 50 MB: graph only' : '')
+  );
+}
+
+/** Start a run. The first run of a project (empty ledger) loads exactly ONE zip and waits for the click on "Continue". */
+function btTzStart(continueAll) {
+  if (_btTz.running) return;
+  if (!_btTz.projId) {
+    _btTz.status = 'Choose a project first.';
+    btTzRenderLoader();
+    return;
+  }
+  var projId = _btTz.projId;
+  _btTz.running = true;
+  _btTz.canContinue = false;
+  _btTz.status = 'Reading the list of zips...';
+  btTzRenderLoader();
+  btTzLedgerGet(projId)
+    .then(function (ledger) {
+      var firstRun = !continueAll && Object.keys(ledger.zips).length === 0;
+      return btTzRun({
+        projId: projId,
+        reader: btTzMakeReader(BT_TZ_READER_URL),
+        limit: firstRun ? 1 : Infinity,
+        gapMs: btTzGapSeconds() * 1000,
+        onEvent: btTzOnEvent,
+      });
+    })
+    .then(function (summary) {
+      _btTz.running = false;
+      if (summary.stopped === 'limit') {
+        _btTz.canContinue = true;
+        _btTz.remaining = summary.remaining;
+        _btTz.status = 'First zip loaded. Check the counts, then continue with the other ' + summary.remaining + ' zips.';
+      } else if (summary.stopped === 'error') {
+        _btTz.status = 'Stopped. ' + (summary.error.zip ? summary.error.zip + ': ' : '') + summary.error.message;
+      } else {
+        _btTz.status = summary.loaded.length ? 'Done. ' + summary.loaded.length + ' zips loaded.' : 'Nothing new to load.';
+      }
+      btTzRenderLoader();
+      btRenderTrendGraphsPage();
+    })
+    .catch(function (e) {
+      _btTz.running = false;
+      _btTz.status = 'Stopped. ' + (e && e.message ? e.message : String(e));
+      btTzRenderLoader();
+    });
+}
+
+function btTzOnEvent(e) {
+  if (e.type === 'list') _btTz.status = e.total + ' of ' + e.files + ' zips are new or changed.';
+  else if (e.type === 'zip-start') _btTz.status = 'Loading zip ' + e.number + ' of ' + e.total + ': ' + e.name;
+  else if (e.type === 'zip-done') {
+    // newest first: the newest zip is at the top, and its counts line comes before its units
+    var r = e.result;
+    var group = [{ zip: r.name, unit: '(whole zip)', text: btTzCountsText(r), flag: false }];
+    r.loadedUnits.forEach(function (unitPath) {
+      group.push({ zip: r.name, unit: unitPath, text: 'Loaded', flag: false });
+    });
+    r.unmatched.forEach(function (u) {
+      group.push({ zip: r.name, unit: u.unitPath, text: u.reason, flag: true });
+    });
+    _btTz.rows = group.concat(_btTz.rows);
+  } else if (e.type === 'waiting-writes') _btTz.status = 'Waiting until no write is pending...';
+  else if (e.type === 'waiting-gap') _btTz.status = 'Waiting ' + Math.round(e.ms / 1000) + ' seconds before the next zip...';
+  else if (e.type === 'error') _btTz.rows.unshift({ zip: e.zip, unit: '', text: 'Error: ' + e.message, flag: true });
+  btTzRenderLoader();
 }
 var _btGraphToken = null;
 
