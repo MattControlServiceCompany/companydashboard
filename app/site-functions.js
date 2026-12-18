@@ -2539,6 +2539,10 @@ async function siteResetAllMeterTableSettings() {
    site-ui.js delegates to this array and should NOT maintain its own copy.
 */
 var RELEASE_NOTES = [
+  { v: 'v2026.12.18.481', date: '2026-12-18', title: 'Trend files find their project',
+    items: [ { type: 'changed', text: 'Trend Graphs: Load trend zips from this PC and Import Trend Data no longer ask for a project. Each unit goes to the project whose Equipment Matrix holds it. The run list shows the project of each unit.' },
+             { type: 'added', text: 'Trend Graphs: the data line shows the number of facilities.' },
+             { type: 'changed', text: 'The first load after this update loads all zips again. No data is doubled.' } ] },
   { v: 'v2026.12.18.480', date: '2026-12-18', title: 'Trend zip loader fixes',
     items: [ { type: 'fixed', text: 'Trend Graphs, Load trend zips from this PC: a sub-folder of a unit (for example Setpoint) is part of that unit, not a second unit.' },
              { type: 'fixed', text: 'A unit of another project now says which project to select to load it.' },
