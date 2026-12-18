@@ -109,7 +109,8 @@ function check(files) {
         bad.push(at + 'fan run hours of its own (8760): the rule is in ' + FAN);
       const c = line.match(FAN_CONSTANTS);
       if (c) bad.push(at + 'uses ' + c[0] + ' outside its owner (' + FAN + ' / ' + PHYSICS + ')');
-      if (rel !== MATRIX && /(?:^|[(,=:!&|[\s])\/(?![\/*])(?=[^\/\n]*vfd)(?=[^\/\n]*speed)[^\/\n]*\/[a-z]*/i.test(line))
+      // Exempt: the Trend Graph axis grouping (app/bas-trends.js btGraphKind, return { id: 'percent' ...) only picks a chart axis; it never decides a drive.
+      if (rel !== MATRIX && !(rel === 'app/bas-trends.js' && /return \{ id: 'percent'/.test(line)) && /(?:^|[(,=:!&|[\s])\/(?![\/*])(?=[^\/\n]*vfd)(?=[^\/\n]*speed)[^\/\n]*\/[a-z]*/i.test(line))
         bad.push(at + 'its own drive-name regex (vfd and speed): call fanDrivePointName in ' + FAN);
       if (/fan/i.test(line) && /\bhpToKw\s*\(/.test(line))
         bad.push(at + 'fan kW from HP of its own (hpToKw): call fanKwFromHp in ' + FAN);

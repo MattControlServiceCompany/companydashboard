@@ -7076,6 +7076,7 @@ function btGraphKind(name, y) {
   for (var i = 0; i < y.length && binary; i++) if (y[i] !== 0 && y[i] !== 1) binary = false;
   if (binary && !/(temp|setpoint|set point|pressure|position|percent|loop|valve|speed|%|cfm|flow|humid|\bkw\b|co2)/.test(n)) return { id: 'onoff', label: 'On / Off', binary: true, order: 99 };
   if (/(static|pressure|\bdsp\b)/.test(n)) return { id: 'pressure', label: 'Pressure', order: 3 };
+  if (/(\bamps?\b|amperage|\bcurrent\b)/.test(n)) return { id: 'amps', label: 'Amps', order: 9 }; // before Percent: "VFD Amps" is a current, not a percent
   if (/(loop|valve|damper|position|speed|percent|%|\bpct\b|clgper|htgper|vfd)/.test(n)) return { id: 'percent', label: 'Percent', order: 2 };
   if (/(cfm|airflow|air flow)/.test(n)) return { id: 'flow', label: 'Air flow', order: 4 };
   if (/(\bkw\b|power|demand)/.test(n)) return { id: 'power', label: 'Power', order: 5 };
