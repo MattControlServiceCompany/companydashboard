@@ -7464,7 +7464,9 @@ function _pricingDiversifyTiedUnits(sortedUnits, scoreFn) {
    ─────────────────────────────────────────────────────────────────────────── */
 // The most owner builds (_pricingBuildTierTotals) one Fit to Budget plan makes (2026-12-17): the before total, the greedy pick, the pick with no unit kept and a short binary search.
 var PRICING_FIT_OWNER_CALLS = 8;
-function _pricingComputeBudgetFitPlan(projId) {
+// The cheap first half of the Fit plan: the budget ceiling, the estimate and the greedy pick (no owner call, no _pricingBuildTierTotals).
+// Shared by _pricingComputeBudgetFitPlan (the owner-checked plan) and _pricingFitButtonNeeded (the popover test).
+function _pricingFitGreedyStage(projId) {
   var budget = _pricingGetBudget(projId);
   var comp = _pricingComputeBudgetTotal(budget);
   if (!comp || budget.mode !== 'recurring') return null;
@@ -7490,7 +7492,26 @@ function _pricingComputeBudgetFitPlan(projId) {
   });
 
   var units = _pricingBuildRoiUnits(poolRows);
-  var plan = _pricingGreedyPrefix(units, comp.total);
+  return { comp: comp, estimate: estimate, plan: _pricingGreedyPrefix(units, comp.total) };
+}
+
+// Does the Fit to Budget button show (2026-12-18)? The owner-checked plan always excludes every key the greedy pick excludes (it only adds
+// exclusions), so a greedy pick that excludes something proves the full plan excludes something: no owner call. Only when the greedy pick
+// excludes nothing can the owner total (workbook mode) still be above the ceiling, so then the full plan decides (never hides a valid Fit).
+function _pricingFitButtonNeeded(projId) {
+  var stage = _pricingFitGreedyStage(projId);
+  if (!stage) return false;
+  if (stage.plan.excludeKeys.length > 0) return true;
+  var full = _pricingComputeBudgetFitPlan(projId);
+  return !!(full && full.excludedCount > 0);
+}
+
+function _pricingComputeBudgetFitPlan(projId) {
+  var stage = _pricingFitGreedyStage(projId);
+  if (!stage) return null;
+  var comp = stage.comp;
+  var estimate = stage.estimate;
+  var plan = stage.plan;
 
   // The totals are the owner totals of the Recommended option (_pricingBuildTierTotals, the one price per item: the number the footer, the
   // Service Proposal and the Excel export print), never the raw _pricingComputeTotals of the rows alone (2026-12-17, 0fc1dcd8, Q5).
@@ -8179,8 +8200,7 @@ function _pricingBuildBudgetSectionHTML(projId, tier) {
       // action button below; it stays available as a separate, explicit, user-invoked way to see
       // "what fits in a single budget window right now," distinct from the phased schedule, which
       // always shows the complete indefinite scope.
-      var _recFitPlan = _pricingComputeBudgetFitPlan(projId);
-      if (_recFitPlan && _recFitPlan.excludedCount > 0) {
+      if (_pricingFitButtonNeeded(projId)) {
         html +=
           '<button class="btn btn-ghost btn-sm" onclick="_pricingOpenBudgetFitPreview(\'' +
           projId +
