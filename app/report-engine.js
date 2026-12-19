@@ -25274,7 +25274,7 @@ function _rptA36AppendixTableParts(title, items, withSav, scopeOnly) {
   closeLibrary();
   // no option total row (Matt 2026-12-15): the libraries have a subtotal; the option total is in the Cost Summary and the Cost and Savings by Measure tables
   // The appendix is a long multi-page table at the 10 pt text of every client report. The widths fit the longest item name on one line where the text allows.
-  var widths = scopeOnly ? [82, 18] : withSav ? [38, 10, 14, 19, 19] : [47, 12, 18, 23];
+  var widths = scopeOnly ? [82, 18] : withSav ? [47, 11, 11, 16, 15] : [50, 12, 16, 22]; // the item name column is as wide as the 10 pt number and header words of the others allow
   var heads = scopeOnly ? ['Item', 'Quantity'] : ['Item', 'Quantity', 'Unit cost ($)', _RPT_A36_HEAD_COST].concat(withSav ? [_RPT_A36_HEAD_SAVINGS] : []);
   var token = _rptA36WorkTableToken(_rptSavHead(title), widths, heads, rowsHtml, null);
   var budget = _rptContentBudget('flush') - 28;

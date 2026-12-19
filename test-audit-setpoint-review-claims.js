@@ -27,6 +27,11 @@ Object.assign(ctx, {
   _a36DetJoin: (list) => (list.length < 2 ? list.join('') : list.slice(0, -1).join(', ') + ' and ' + list[list.length - 1]),
   _escHtml: (text) => String(text).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;'),
 });
+// The word for the sites (library / building) is the one owner _a36BuildingNouns, read from the source with its capital form.
+const nounStart = src.indexOf('function _a36BuildingNouns(');
+const nounEnd = src.indexOf('// The equipment types of the whole report', nounStart);
+if (nounStart < 0 || nounEnd < 0) throw new Error('_a36BuildingNouns not found');
+vm.runInContext(src.slice(nounStart, nounEnd), ctx);
 // The building rows come from the shared helpers above the page function (_a36SetpointBuildingRows).
 const helpers = src.indexOf("function _a36SetpointKindsText(");  // first of the helpers the page uses (kinds text, rooms-left-out text, unoccupied basis)
 if (helpers < 0 || helpers > start) throw new Error("setpoint helpers not found");
