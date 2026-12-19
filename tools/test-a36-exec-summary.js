@@ -177,7 +177,7 @@ const ok = (c, m) => {
     // ---- 6. Simple style unchanged ----
     const s = await build({ simple: true });
     const st = s.pages.join(' ');
-    ok(/This audit reviewed the building automation system of each building/.test(st) && !/ASHRAE/.test(st) && /Occupancy-Based Ventilation\./.test(st) && /pieces of equipment still need this programmed\./.test(st) && !/Overall Result|Key Findings/.test(st), 'Simple: new intro without the standard, the Occupancy-Based Ventilation paragraph and the "still need this programmed" paragraphs; no new subheadings');
+    ok(/This audit reviewed the building automation system of each (building|library)/.test(st) && !/ASHRAE/.test(st) && /Occupancy-Based Ventilation\./.test(st) && /pieces of equipment still need this programmed\./.test(st) && !/Overall Result|Key Findings/.test(st), 'Simple: new intro without the standard, the Occupancy-Based Ventilation paragraph and the "still need this programmed" paragraphs; no new subheadings');
     ok(!/<ul/.test(s.execHtml), 'Simple: no bullet list');
 
     // ---- 7. audit modal: Point Inventory row ----

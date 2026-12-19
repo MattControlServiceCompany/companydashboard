@@ -149,8 +149,8 @@ const RE = fs.readFileSync(path.join(ROOT, 'app', 'report-engine.js'), 'utf8');
       return { s: d.portfolio.sums, p: d.portfolio, t, own: [sum('totalSensorsInPlace'), sum('totalSensorsRequired'), sum('totalSeqMatched'), sum('totalSeqRequired')] };
     });
     ok(tot.own.join() === [tot.s.ptsMatched, tot.s.ptsRequired, tot.s.seqMatched, tot.s.seqRequired].join(), 'Totals row: the sums are the sum of the building counts: ' + tot.own);
-    ok(tot.t.indexOf('Total (all libraries)') > -1, 'Totals row: the table prints a Total (all libraries) row');
-    const rowTxt = (tot.t.split('Total (all libraries)')[1] || '').slice(0, 160);
+    ok(/Total \(all (buildings|libraries)\)/.test(tot.t), 'Totals row: the table prints a Total (all ...) row');
+    const rowTxt = (tot.t.split(/Total \(all (?:buildings|libraries)\)/)[1] || '').slice(0, 160);
     ok(rowTxt.indexOf(tot.p.pointPct + '% (' + tot.s.ptsMatched + ' of ' + tot.s.ptsRequired + ')') > -1 && rowTxt.indexOf(tot.p.composite + '% (' + (tot.s.ptsMatched + tot.s.seqMatched) + ' of ' + (tot.s.ptsRequired + tot.s.seqRequired) + ')') > -1, 'Totals row: sensors, sequences and overall each print percent and the counts behind it: ' + rowTxt.slice(0, 120));
 
     // ---- R4 ----

@@ -48,7 +48,7 @@ const ok = (c, m) => {
         const parts = [];
         document.querySelectorAll('#reportPages .rpt-page').forEach((p) => {
           const h = p.querySelector('h1');
-          if (!h || !/Building Readiness/.test(h.innerText)) return;
+          if (!h || !/(Building|Library) Readiness/.test(h.innerText)) return;
           const pr = p.getBoundingClientRect();
           const zoneTop = pr.top + pr.height - parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--rpt-ftr-h'));
           const trs = Array.from(p.querySelectorAll('tbody tr'));
@@ -66,7 +66,7 @@ const ok = (c, m) => {
         return { parts: parts, names: names };
       }, count);
       const libs = [].concat.apply([], res.parts.map((p) => p.names));
-      ok(res.parts.length > 0, count + ' libraries: Building Readiness page found');
+      ok(res.parts.length > 0, count + ' libraries: Readiness page found');
       ok(res.parts.every((p) => p.clearance >= 0), count + ' libraries: no row or legend line enters the footer zone (clearances ' + res.parts.map((p) => p.clearance).join(', ') + ' px)');
       ok(libs.length === count && new Set(libs).size === count, count + ' libraries: every library prints once (' + libs.length + ')');
       const last = res.parts[res.parts.length - 1];

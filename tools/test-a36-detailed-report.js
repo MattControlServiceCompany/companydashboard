@@ -461,8 +461,8 @@ const ok = (c, m) => {
     const numbered = lay.h1s.filter((x) => /^\d+\. /.test(x.text));
     const numbers = numbered.map((x) => parseInt(x.text, 10));
     ok(numbers[0] === 1 && numbers.every((v, i) => i === 0 || v >= numbers[i - 1]), 'item 1: top-level sections are numbered 1.. in order (' + titles.join(' / ') + ')');
-    ok(/^1\. Executive Summary/.test(titles[0]) && /^2\. Building Readiness/.test(titles[1]) && /^3\. Alpha Library/.test(titles[2]), 'item 1: "1. Executive Summary" comes first, then "2. Building Readiness", then the library chapters (' + titles.slice(0, 3).join(' / ') + ')');
-    ok(titles.filter((x) => /Building Readiness/.test(x)).length === 1, 'item 1: the Building Readiness table prints once, at the front (' + titles.filter((x) => /Building Readiness/.test(x)).join(' / ') + ')');
+    ok(/^1\. Executive Summary/.test(titles[0]) && /^2\. (Building|Library) Readiness/.test(titles[1]) && /^3\. Alpha Library/.test(titles[2]), 'item 1: "1. Executive Summary" comes first, then "2. Building Readiness", then the library chapters (' + titles.slice(0, 3).join(' / ') + ')');
+    ok(titles.filter((x) => /(Building|Library) Readiness/.test(x)).length === 1, 'item 1: the Building Readiness table prints once, at the front (' + titles.filter((x) => /(Building|Library) Readiness/.test(x)).join(' / ') + ')');
     const libTitles = titles.filter((x) => /^\d+\. (Alpha|Beta) Library$/.test(x));
     ok(libTitles.length === 2 && parseInt(libTitles[0], 10) === 3 && parseInt(libTitles[1], 10) === 4, 'item 1: each library is one numbered section starting at 3, after the Building Readiness (' + libTitles.join(' / ') + ')');
     const seqIdx = titles.findIndex((x) => /Control Sequences/.test(x));
@@ -481,7 +481,7 @@ const ok = (c, m) => {
     // r4 trace 2026-12-09: ASHRAE 36 is named only inside its own section, so the Detailed Appendix A calls the line "Default setpoints".
     ok(/Default setpoints: occupied 70°F heating \/ 75°F cooling/.test(lay.spText) && !/Industry/i.test(lay.spText) && !/ASHRAE 36/.test(lay.spText), 'item 5: Appendix A has the default setpoints reference line without the standard name (r4 trace 2026-12-09)');
     ok(!/Occupied setpoints are the temperatures held|Unoccupied setpoints are the temperatures held|The deadband is the gap|building averages across|no weekend times|did not report any readings|Share Mapped/.test(lay.spText), 'item 5: Appendix A has no definitions, no data caveats and no method notes');
-    ok(!/recommend/i.test(lay.spText) && /Control Service Company standard: occupied 70°F heating \/ 74°F cooling; unoccupied, by heating source: 55°F heating \/ 85°F cooling for [^]*?; occupied during each building’s open hours, unoccupied when closed/.test(lay.spText), 'item 5: the standard setpoints and schedule are printed once in a box; no recommendation wording');
+    ok(!/recommend/i.test(lay.spText) && /Control Service Company standard: occupied 70°F heating \/ 74°F cooling; unoccupied, by heating source: 55°F heating \/ 85°F cooling for [^]*?; occupied during each (?:building|library)’s open hours, unoccupied when closed/.test(lay.spText), 'item 5: the standard setpoints and schedule are printed once in a box; no recommendation wording');
     ok(/All 2 zones match the standard defaults/.test(lay.spText), 'item 5: one-line status per building');
     ok(!/no zone-level set ?points/i.test(lay.spText), 'item 5: the wrong "no zone-level setpoints" reason is not printed');
     ok(['Scope and Method', 'Overall Result', 'Principal Opportunities'].every((h) => lay.execBold.includes(h)) && lay.execPageFill > 0.35, 'item 6: Executive Summary has the bold subheadings Scope and Method, Overall Result and Principal Opportunities (' + lay.execBold.length + ' bold lines) and the page is filled (' + Math.round(lay.execPageFill * 100) + '%)');

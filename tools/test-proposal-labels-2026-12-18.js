@@ -87,7 +87,7 @@ const ok = (c, m) => {
     // 2. one measure = one row
     const labels = (r) => r.typeRows.map((row) => row[0]);
     const dspRows = (r) => labels(r).filter((l) => /^duct static pressure reset$/i.test(l));
-    ok(dspRows(res.school).length === 1 && dspRows(res.school)[0] === 'Duct Static Pressure Reset', '2: one Duct Static Pressure Reset row with the Audit name: ' + JSON.stringify(dspRows(res.school)));
+    ok(dspRows(res.school).length === 1 && dspRows(res.school)[0] === 'Duct static pressure reset', '2: one Duct static pressure reset row in sentence case: ' + JSON.stringify(dspRows(res.school)));
     const dspCells = res.school.typeRows.filter((row) => /^duct static pressure reset$/i.test(row[0]))[0] || [];
     // Cells: label, Compliance (devices, sequences), Recommended (devices, sequences, program changes), Full Scope (the same). Recommended: devices 8, sequences 12 + 19 = 31; Full Scope the same
     ok(dspCells[3] === '8' && dspCells[4] === '31' && dspCells[6] === '8' && dspCells[7] === '31', '2: the counts of both sources are added (8 devices, 12 + 19 = 31 sequences): ' + JSON.stringify(dspCells));

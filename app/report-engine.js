@@ -19380,7 +19380,7 @@ function _a36ExecDisabledSequencesParagraph(d) {
   return (
     'The control programs of ' + rptCountWord(list.length) + ' of the ' + rptCountWord(d.portfolio.totalBuildings) + ' ' + (d.portfolio.totalBuildings === 1 ? nn.one : nn.many) + ' have disabled sequences: ' +
     _a36DetJoin(order.map(function (p) { return p + ' at ' + _a36DetJoin(by[p]); })) + '. ' +
-    'Each library with a disabled sequence has one opportunity, which names the units.'
+    'Each ' + nn.one + ' with a disabled sequence has one opportunity, which names the units.'
   );
 }
 
@@ -19464,7 +19464,7 @@ function rptPageASHRAE36Cover(n, d, perBuildingIncluded, detailed) {
     '</tr></table>' +
     '<div style="font-size:13.34px;color:var(--rpt-page-text);text-align:center;margin:0 0 18px 0">Each percentage shows how much of the sensors and control sequences the audit checks is already in place: 100% means nothing is missing.</div>';
   var finding =
-    'Across <strong>' + rptCount(p.totalBuildings) + ' ' + (p.totalBuildings === 1 ? 'building' : 'buildings') + '</strong> and <strong>' + rptCount(p.totalEquip) + ' pieces of heating and cooling equipment</strong>' +
+    'Across <strong>' + rptCount(p.totalBuildings) + ' ' + (p.totalBuildings === 1 ? nouns.one : nouns.many) + '</strong> and <strong>' + rptCount(p.totalEquip) + ' pieces of heating and cooling equipment</strong>' +
     (p.totalLighting ? ' and <strong>' + rptCount(p.totalLighting) + ' lighting control ' + (p.totalLighting === 1 ? 'unit' : 'units') + '</strong>' : '') +
     (pts ? ' with <strong>' + rptCount(pts) + ' BAS points</strong>' : '') + ', the audit of <strong>' + _escHtml(d.project.name) + '</strong> recorded <strong>' +
     (info ? _a36OpportunityTypesCount(info.types) : 'no opportunities') + '</strong>' +
@@ -19484,7 +19484,7 @@ function rptPageASHRAE36Cover(n, d, perBuildingIncluded, detailed) {
     rings +
     '<div style="font-size:14px;color:var(--rpt-page-text);line-height:1.6;margin-bottom:28px">' + finding + '</div>' +
     '<table style="width:100%;border-collapse:collapse;table-layout:fixed"><tr>' +
-    statCard(rptCount(p.totalBuildings), 'Buildings Assessed') +
+    statCard(rptCount(p.totalBuildings), (p.totalBuildings === 1 ? _a36BuildingNounsCap(d).one : _a36BuildingNounsCap(d).many) + ' Assessed') +
     statCard(rptCount(_a36AuditUnitsTotal(p)), 'Units Audited') +
     (pts ? statCard(rptCount(pts), 'BAS Points Reviewed') : '') +
     statCard(info ? rptCount(info.types || info.total) : '0', 'Opportunity Types Found') +
@@ -19556,7 +19556,7 @@ function rptPageASHRAE36Executive(n, d, detailedTitles, view) {
     (detailed
       ? ''
       : '<div style="font-size:14px;color:var(--rpt-page-text);line-height:1.6;margin-bottom:14px">' +
-        'This audit reviewed the building automation system of each building: its equipment, control points, ' +
+        'This audit reviewed the building automation system of each ' + _a36BuildingNouns(d).one + ': its equipment, control points, ' +
         'sensors, setpoints, schedules and control sequences. ' +
         _escHtml(_a36ExecScopeSentence(d)) + // plain text: library names are data
         'The paragraphs below describe what the audit found on the most equipment.' +
@@ -19895,7 +19895,7 @@ function rptPageASHRAE36Executive(n, d, detailedTitles, view) {
       return k === _nB ? (_nB === 1 ? 'the ' + _nounOne + ' has' : 'all ' + rptCountWord(_nB) + ' ' + _nounMany + ' have') : k ? rptCountWord(k) + ' of the ' + rptCountWord(_nB) + ' ' + _nounMany + (k === 1 ? ' has' : ' have') : 'none of the ' + _nounMany + ' has';
     };
     // Matt 2026-11-18: not "Context"; each topic gets its own plain heading.
-    var _ctx = _spSch.setpoints ? [_spSch.setpoints + (detailedTitles.setpointAppendix ? ' Appendix A shows the average setpoints of each library and the standard setpoints.' : '')] : [];
+    var _ctx = _spSch.setpoints ? [_spSch.setpoints + (detailedTitles.setpointAppendix ? ' Appendix A shows the average setpoints of each ' + _a36BuildingNouns(d).one + ' and the standard setpoints.' : '')] : [];
     _sec('Zone Setpoints', _ctx);
     _sec('Schedules', _spSch.schedules ? [_spSch.schedules] : []);
     if (_nB)
@@ -20061,8 +20061,8 @@ function rptPageASHRAE36Executive(n, d, detailedTitles, view) {
     }
     // Renamed "Building ASHRAE 36 Readiness" -> "ASHRAE 36 Building Readiness" (Matt, 2026-08-03,
     // docx item 7).
-    if (detailed) return _a36DetSectionTitle(detailedTitles.readinessNo, 'Building Readiness', part);
-    return '<div style="' + READINESS_CAPTION_STYLE + '">Building Readiness' + part + '</div>';
+    if (detailed) return _a36DetSectionTitle(detailedTitles.readinessNo, _a36BuildingNounsCap(d).one + ' Readiness', part);
+    return '<div style="' + READINESS_CAPTION_STYLE + '">' + _a36BuildingNounsCap(d).one + ' Readiness' + part + '</div>';
   }
   // Destyle pass (fix/65ce578b, 2026-07-27): dropped the filled dark-blue header (color:#fff on
   // background:var(--rpt-blue)) to match the Proposal's plain/thin-bordered convention
@@ -20179,7 +20179,7 @@ function rptPageASHRAE36Executive(n, d, detailedTitles, view) {
     '<thead><tr>' +
     '<th style="' +
     thStyle +
-    '">Building</th>' +
+    '">' + _a36BuildingNounsCap(d).one + '</th>' +
     '<th style="' +
     thStyle +
     ';text-align:center">Equipment</th>' +
@@ -20214,7 +20214,7 @@ function rptPageASHRAE36Executive(n, d, detailedTitles, view) {
     '<div style="font-size:10px;color:var(--rpt-page-text);margin-top:-10px;margin-bottom:12px;line-height:1.5">' +
     '<strong>Score</strong> is Control Service Company’s own readiness measure. It counts the sensors and sequences ' +
     'that the audit checks for each type of equipment. Sensor coverage is the sensors in place divided by the sensors required. Sequence readiness is the sequences ready divided by the sequences required. The overall score is the sensors and sequences in place divided by the sensors and sequences required. Schedules, setpoints and lighting controls are not part of the score. ' +
-    '<strong>Equipment</strong> counts the heating and cooling equipment of each library; the library pages also count its lighting control units. ' +
+    '<strong>Equipment</strong> counts the heating and cooling equipment of each ' + _a36BuildingNouns(d).one + '; the ' + _a36BuildingNouns(d).one + ' pages also count its lighting control units. ' +
     // Matt 2026-12-07 (M-23): the portfolio scores are the totals of the counts in this table (a36PortfolioScores).
     (detailed ? '' : 'ASHRAE 36 itself defines no composite score or compliance threshold. Each portfolio score is worked out from the totals of the counts in this table. ') +
     '<strong>Readiness bands:</strong> High ≥' +
@@ -20226,7 +20226,7 @@ function rptPageASHRAE36Executive(n, d, detailedTitles, view) {
     '%' + (detailed ? '' : ' (some sensors and sequences are in place, but work is needed before sequences can run reliably)') + ', ' +
     'Low <' +
     ASHRAE36_READINESS_PARTIAL_THRESHOLD +
-    '%' + (detailed ? '.' : ' (the building lacks the sensors or programming needed to run the ASHRAE 36 sequences at all).') +
+    '%' + (detailed ? '.' : ' (the ' + _a36BuildingNouns(d).one + ' lacks the sensors or programming needed to run the ASHRAE 36 sequences at all).') +
     '</div>';
 
   // Build a token per building row — type:'row', estH:52px
@@ -20406,7 +20406,7 @@ function rptPageASHRAE36Executive(n, d, detailedTitles, view) {
       estH: EXEC_ROW_EST_H,
       html:
         '<tr class="a36-readiness-total">' +
-        '<td style="' + _tpCell + '"><div style="' + _rowBoxStyle + '">Total (all libraries)</div></td>' +
+        '<td style="' + _tpCell + '"><div style="' + _rowBoxStyle + '">Total (all ' + _a36BuildingNouns(d).many + ')</div></td>' +
         '<td style="' + _tpCell + ';text-align:right"><div style="' + _rowBoxStyle + ';justify-content:flex-end">' + rptCount(_tp.totalEquip) + '</div></td>' +
         '<td style="' + _tpCell + ';text-align:right"><div style="' + _rowBoxStyle + ';justify-content:flex-end">' + _tp.pointPct + '% (' + rptCount(_tp.sums.ptsMatched) + ' of ' + rptCount(_tp.sums.ptsRequired) + ')</div></td>' +
         '<td style="' + _tpCell + ';text-align:right"><div style="' + _rowBoxStyle + ';justify-content:flex-end">' + _tpSeq + '</div></td>' +
@@ -20420,7 +20420,7 @@ function rptPageASHRAE36Executive(n, d, detailedTitles, view) {
     tokens.push({
       type: 'row',
       estH: EXEC_ROW_EST_H,
-      html: '<tr><td colspan="6" style="padding:8px;font-size:11px;color:var(--rpt-page-text)">No buildings in portfolio.</td></tr>',
+      html: '<tr><td colspan="6" style="padding:8px;font-size:11px;color:var(--rpt-page-text)">No ' + _a36BuildingNouns(d).many + ' in portfolio.</td></tr>',
     });
   }
   // 2026-09-30 (fix/report-table-fit-one-page): budget with the rows' TRUE rendered heights
@@ -20635,7 +20635,7 @@ function rptPageASHRAE36Executive(n, d, detailedTitles, view) {
       table +
       (isLastChunk ? tableFootnote : '');
 
-    var _tblName = view === 'a36' ? 'ASHRAE 36 Building Readiness' : 'Executive Summary';
+    var _tblName = view === 'a36' ? 'ASHRAE 36 ' + _a36BuildingNounsCap(d).one + ' Readiness' : 'Executive Summary';
     resultPages.push(
       rptPage(pageN, 'Audit Report: ' + _tblName, bodyHTML, {
         hideIntHdr: true,
@@ -21904,7 +21904,7 @@ function rptPageASHRAE36SetpointReview(n, d, detailedTitle) {
     return {
       occupied: _pairText(row.recOccHeat, row.recOccCool, _fmtDefaultVal),
       unoccupied: _pairText(row.avgRecUnoccHeat, row.avgRecUnoccCool, _fmtDefaultVal),
-      schedule: recSchedStartFmt && recSchedStopFmt ? 'occupied during each building’s open hours, unoccupied when closed' : '—',
+      schedule: recSchedStartFmt && recSchedStopFmt ? 'occupied during each ' + _a36BuildingNouns(d).one + '’s open hours, unoccupied when closed' : '—',
     };
   }
   // The most common value of a list (the first one wins a tie).
@@ -21926,7 +21926,7 @@ function rptPageASHRAE36SetpointReview(n, d, detailedTitle) {
     if (fields.unoccupied !== _recBox.unoccupied) parts.push('unoccupied ' + fields.unoccupied + (row.unoccBasis && row.unoccBasis.length ? ' (the standard sets unoccupied heating by heating source: ' + _a36UnoccBasisText(row.unoccBasis) + ')' : ''));
     if (fields.schedule !== _recBox.schedule) parts.push(fields.schedule);
     return parts.length
-      ? '<div style="margin-top:3px;color:var(--rpt-page-text)">Standard for this building: ' + parts.join('; ') + '</div>'
+      ? '<div style="margin-top:3px;color:var(--rpt-page-text)">Standard for this ' + _a36BuildingNouns(d).one + ': ' + parts.join('; ') + '</div>'
       : '';
   }
   var thStyle =
@@ -21944,7 +21944,7 @@ function rptPageASHRAE36SetpointReview(n, d, detailedTitle) {
   var _detailedReview = !!detailedTitle;
   // Saturday and Sunday are unoccupied for every building (the source file has no weekend times), so the Detailed review states it once in
   // the box above the table and not in every row.
-  var _eschWeekend = _detailedReview ? '' : '<br>Sat &amp; Sun: no times in the schedule data';
+  var _eschWeekend = _detailedReview ? '' : '<br>Sat &amp; Sun: not in the schedule';
   // The libraries whose around-the-clock units run every day of the week, from the owner's own knowledge of the building (the schedule import
   // holds one weekday): Matt 2026-12-10 "Merriam Plaza is 100% 24/7". Their 24-hour schedule prints as 24/7.
   var A36_ALL_WEEK_LIBRARIES = { 'Merriam Plaza Library': true };
@@ -21973,12 +21973,12 @@ function rptPageASHRAE36SetpointReview(n, d, detailedTitle) {
   var _eschImportDates = buildingRows.map(function (r) { return r.eschImportedAt; }).filter(Boolean).sort();
   var _eschSourceNote = 'Mon&ndash;Fri'; // Matt 2026-12-10: the header says Mon-Fri, as in the sent report; no source or import note
   var _spColDefs = [
-    { w: 13, th: 'Building', td: tdBase, cell: function (r) { return '<span style="font-weight:600;color:var(--rpt-page-text)">' + _escHtml(_a36DisplayName(r)) + '</span>' + (r.unitNote ? '<div style="margin-top:3px;color:var(--rpt-page-text)">' + _escHtml(r.unitNote) + '</div>' : ''); } },
+    { w: 13, th: _a36BuildingNounsCap(d).one, td: tdBase, cell: function (r) { return '<span style="font-weight:600;color:var(--rpt-page-text)">' + _escHtml(_a36DisplayName(r)) + '</span>' + (r.unitNote ? '<div style="margin-top:3px;color:var(--rpt-page-text)">' + _escHtml(r.unitNote) + '</div>' : ''); } },
     { w: _detailedReview ? 15 : 17, th: 'Occupied' + thSub + 'Existing average</span>', td: tdCenter, cell: function (r) { return _pairText(r.avgHeat, r.avgCool, _fmtAvg, r.heatOnly); } },
     { w: _detailedReview ? 15 : 17, th: 'Unoccupied' + thSub + 'Existing average</span>', td: tdCenter, cell: function (r) { return _pairText(r.avgUnoccHeat, r.avgUnoccCool, _fmtAvg, r.heatOnly); } },
     { w: 17, th: (_detailedReview ? 'Default<br>Setpoints' : 'ASHRAE 36<br>Default'), td: tdCenter, zoneOnly: true, cell: function (r) { return r.singleZone ? '—' : _refCellFor(r); }, uniformNote: function (h) { var p = h.split('<br>'); return '<strong>' + (_detailedReview ? 'Default setpoints' : 'ASHRAE 36 default') + ':</strong> ' + p[0].replace(/^Occupied/, 'occupied') + '; ' + p[1].replace(/^Unoccupied/, 'unoccupied'); } },
     { w: 13, th: 'Deadband' + thSub + 'Existing average</span>', td: tdCenter, cell: function (r) { return r.heatOnly ? (_detailedReview ? 'No cooling' : '—') : _fmtDeadband(r); } },
-    { w: _detailedReview ? 17 : 14, th: 'Existing<br>Schedule' + thSub + (_detailedReview ? _eschSourceNote : 'as imported, Sat &amp; Sun') + '</span>', td: tdCenter, cell: _eschCellFor, uniformNote: function (h) { return h === 'Not part of this review' ? '' : '<strong>Existing schedule for every building:</strong> ' + h.replace(/<br>/g, '; '); }, dropIf: function (h) { return h === 'Not part of this review'; } },
+    { w: _detailedReview ? 17 : 14, th: 'Existing<br>Schedule' + thSub + (_detailedReview ? _eschSourceNote : 'Weekdays, Sat &amp; Sun') + '</span>', td: tdCenter, cell: _eschCellFor, uniformNote: function (h) { return h === 'Not part of this review' ? '' : '<strong>Existing schedule for every ' + _a36BuildingNouns(d).one + ':</strong> ' + h.replace(/<br>/g, '; '); }, dropIf: function (h) { return h === 'Not part of this review'; } },
     { w: _detailedReview ? 26 : 25, th: 'Status', td: tdBase, keep: true, cell: function (r) { return _statusLine(r); } } // Matt 2026-12-10: the status only,
   ];
   // The recommendation shared by most buildings: printed once in the box above the table.
@@ -22040,7 +22040,7 @@ function rptPageASHRAE36SetpointReview(n, d, detailedTitle) {
   });
   var _shownCount = Object.keys(_shownNames).length;
   var _singleCount = Object.keys(_singleNames).length;
-  var summaryParts = [_shownCount + ' building' + (_shownCount !== 1 ? 's' : '')];
+  var summaryParts = [_shownCount + ' ' + (_shownCount !== 1 ? _a36BuildingNouns(d).many : _a36BuildingNouns(d).one)];
   if (needsReviewTotal > 0) summaryParts.push(needsReviewTotal + ' to reprogram to the standard setpoints');
   if (matchesTotal > 0) summaryParts.push(matchesTotal + ' match the standard defaults');
   if (noneJudgedTotal > 0) summaryParts.push(noneJudgedTotal + ' with no zones judged against the standard defaults');
@@ -22083,7 +22083,7 @@ function rptPageASHRAE36SetpointReview(n, d, detailedTitle) {
       '<div style="font-size:10px;color:var(--rpt-page-text);line-height:1.6">' +
       // Matt 2026-11-25 6e4b6e04: the zone setpoint data has no carbon dioxide setpoint; the minimum outdoor air reset of an air handling unit is a sequence, described in the chapters.
       'Carbon dioxide setpoints are not part of this review: it compares temperature setpoints only. ' +
-      'The chapters of the libraries describe each air handling unit that resets its minimum outdoor air on the carbon dioxide level.' +
+      'The chapters of the ' + _a36BuildingNouns(d).many + ' describe each air handling unit that resets its minimum outdoor air on the carbon dioxide level.' +
       '</div>' +
       '</div>';
   }
@@ -22118,7 +22118,7 @@ function rptPageASHRAE36SetpointReview(n, d, detailedTitle) {
     exclusionNote =
       '<div class="rpt-a36-callout" style="margin-top:10px">' +
       '<div style="font-size:10px;color:var(--rpt-page-text);line-height:1.6">' +
-      (_detailedReview ? '' : 'This review covers the zone terminal equipment of each building: variable air volume boxes, fan-powered boxes, dual-duct boxes, fan coil units and zone controllers. ') +
+      (_detailedReview ? '' : 'This review covers the zone terminal equipment of each ' + _a36BuildingNouns(d).one + ': variable air volume boxes, fan-powered boxes, dual-duct boxes, fan coil units and zone controllers. ') +
       (_singleBuildings.length
         ? _libraryNames(_singleBuildings) + (_singleBuildings.length === 1 ? ' has' : ' have') + ' no zone terminal equipment. ' + (_singleBuildings.length === 1 ? 'Its single-zone units are' : 'Their single-zone units are') + ' listed with their current setpoints.' + _singleBuildings.map(function (b) { var ou = (_sb.extraUnitsByBuilding || {})[b.name] || []; return ou.length ? ' ' + _escHtml(_a36DisplayName(b)) + ' also has ' + (ou.length === 1 ? 'one other unit' : _a36DetCountWord(ou.length) + ' other units') + ' that ' + (ou.length === 1 ? 'reports' : 'report') + ' setpoints: ' + _a36DetJoin(ou.map(function (u) { return _escHtml(u.name); })) + '.' : ''; }).join('') + (_detailedReview ? ' ' : ' The review compares zone terminal units with the standard defaults, so it shows no comparison for them. ')
         : '') +
@@ -22135,13 +22135,13 @@ function rptPageASHRAE36SetpointReview(n, d, detailedTitle) {
   var preamble =
     '<div style="font-size:11px;color:var(--rpt-page-text);line-height:1.6;margin-bottom:10px">' +
     // Matt 2026-11-25 6e4b6e04: the table shows the building averages, no zone-type split; the difference of the two standards is explained once.
-    'The table compares the average zone setpoints programmed in each building with the Control Service Company standard setpoints and schedule. ' +
+    'The table compares the average zone setpoints programmed in each ' + _a36BuildingNouns(d).one + ' with the Control Service Company standard setpoints and schedule. ' +
     'The Control Service Company standard is set for comfort. The owner keeps control of the setpoints. ' +
     (_detailedReview
       ? 'The Status column gives the number of zones whose setpoints differ from the standard.'
-      : 'Occupied setpoints are the temperatures held while the building is in use. Unoccupied setpoints are the temperatures held while it is empty. The deadband is the gap between the heating and cooling setpoints. ' +
+      : 'Occupied setpoints are the temperatures held while the ' + _a36BuildingNouns(d).one + ' is in use. Unoccupied setpoints are the temperatures held while it is empty. The deadband is the gap between the heating and cooling setpoints. ' +
         'The Status column gives the number of zones whose setpoints differ from the standard. ' +
-        'Existing values shown are building averages across all zone equipment in the building automation system.') +
+        'Existing values shown are ' + _a36BuildingNouns(d).one + ' averages across all zone equipment in the building automation system.') +
     '</div>';
 
   // ── Pagination (Issue 6 + Fix B correction 2026-06-18) ───────────────────
@@ -23351,7 +23351,6 @@ function _rptA36LowerWords(s) {
 function _rptA36ScopeFirstUpper(s) {
   return s.charAt(0).toUpperCase() + s.slice(1);
 }
-
 // ─── Service Proposal: work by opportunity type (Matt 2026-12-13) ────────────────────────────────────────────────────────
 // "Group the work by type like in the Audit Report." The Audit Report numbers its opportunities by type (_a36DetModel: f.n). This section lists
 // the priced work of the three options under the same type numbers and names. The cost lines are the ones of _rptA36OppDetail (one line per
@@ -23420,17 +23419,25 @@ function _rptA36TypeWorkName(type) {
   if (keys.length > 0 && keys.every(programName) && programNames.length === 1) return _rptA36ScopeFirstUpper(programNames[0]);
   return _rptA36SentenceCase(type.name);
 }
-// Sentence case: the first word with a capital, the others in lower case; a word with a digit or all capitals (CO2, BAS) stays as it is.
+// Sentence case: the first word with a capital, the others in lower case; a word with a digit, a word of capitals (CO2, BAS, VFDs) and a word with a capital inside (WebCTRL) stay as they are.
+// The parts of a hyphenated word are each judged ("Occupancy-Based" -> "Occupancy-based").
 function _rptA36SentenceCase(text) {
+  var keepWord = function (part) {
+    return /[0-9]/.test(part) || /^[A-Z]{2,}/.test(part) || /[a-z][A-Z]/.test(part);
+  };
   return String(text)
     .split(' ')
     .map(function (word, i) {
-      if (/[0-9]/.test(word) || /^[A-Z]{2,}$/.test(word)) return word;
-      return i === 0 ? word.charAt(0).toUpperCase() + word.slice(1).toLowerCase() : word.toLowerCase();
+      return word
+        .split('-')
+        .map(function (part, k) {
+          if (keepWord(part)) return part;
+          return i === 0 && k === 0 ? part.charAt(0).toUpperCase() + part.slice(1).toLowerCase() : part.toLowerCase();
+        })
+        .join('-');
     })
     .join(' ');
 }
-
 /**
  * _rptA36TypeWorkModel(d) - the priced work of the three options, by opportunity type. Returns null when nothing is priced. Cached on d.
  *   { types: [{ n, name, libs: [library display names of the Audit], rows: [{ opp, lib, lines: { tierKey: cost line } }] }] in number order (all types
@@ -23774,7 +23781,8 @@ function _rptA36WorkByTypeTokens(d) {
   // reset) and the type of the Audit of the same measure ("Duct Static Pressure Reset") were two sources of one name. The sensor checks (labor only) are no type: they are one row under Other work.
   var typeEntries = [];
   var checkRowsByTier = {};
-  var addTypeEntry = function (label, rowsByTier, isType) {
+  var addTypeEntry = function (rawLabel, rowsByTier, isType) {
+    var label = _rptA36SentenceCase(rawLabel); // the one place a row label of the table is made: sentence case
     var nameKey = label.toLowerCase();
     var at = -1;
     typeEntries.forEach(function (e, i) { if (e.label.toLowerCase() === nameKey) at = i; });
@@ -25897,7 +25905,7 @@ function rptPageASHRAE36PointInventory(n, d) {
     '<thead><tr>' +
     '<th style="' +
     thBase +
-    '">Building</th>' +
+    '">' + _a36BuildingNounsCap(d).one + '</th>' +
     '<th style="' +
     thRight +
     '">Total Points</th>' +
@@ -26128,13 +26136,13 @@ function _a36NoFindingNamed(cat, hit) {
 }
 // named (optional): the units of this type that a building-wide opportunity names (Matt 2026-11-25 6e4b6e04): the row then says what is true: no
 // sensor or point opportunity, and that the building-wide items below name units of this type.
-function _a36NoFindingText(cat, n, named) {
+function _a36NoFindingText(cat, n, named, siteNoun) {
   if (named > 0) {
     return 'No sensor or point opportunities; see the building-wide items below.';
   }
   // Not every unit needs every lighting point, and a building whose exterior lighting has a photocell point on some units has no photocell
   // opportunity while other exterior units have none (Lenexa, Merriam 2026-12-09): the row claims no point, it points to the chapter facts.
-  if (cat === 'lighting') return 'No opportunities: the lighting points of the ' + (n === 1 ? 'unit are' : 'units are') + ' listed in the chapter of the library';
+  if (cat === 'lighting') return 'No opportunities: the lighting points of the ' + (n === 1 ? 'unit are' : 'units are') + ' listed in the chapter of the ' + siteNoun;
   var req = typeof EM_POINT_CATEGORIES !== 'undefined' && EM_POINT_CATEGORIES[cat] ? EM_POINT_CATEGORIES[cat].filter(function (c) { return c.required; }).length : 0;
   var seqs = typeof EM_SEQUENCE_DEFS !== 'undefined' ? EM_SEQUENCE_DEFS.filter(function (sd) { return (sd.equipTypes || []).indexOf(cat) > -1; }).length : 0;
   if (req && seqs) return 'No opportunities: ' + (n === 1 ? 'has' : 'have') + ' every sensor, point and control sequence the audit checks';
@@ -28210,7 +28218,7 @@ function _a36DetHeadline(f, g, units, kind, o) {
   var tot = o.dcvNarrow && f.groupTotal ? f.groupTotal : f.total; // a CO2 count is against the whole group (the note says what the others are)
   var plural = !!g && tot !== 1 && !(units === 1 && tot > 1); // "1 of the 2 units has"
   var subject;
-  if (!g) subject = 'The building';
+  if (!g) subject = 'The ' + o.siteNoun;
   else if (tot <= 1) subject = 'The ' + typeOne;
   else if (units >= tot) subject = (tot === 2 ? 'Both ' : 'All ' + _a36DetCountWord(tot) + ' ') + typeMany;
   else subject = _a36DetUpperFirst(_a36DetCountWord(units)) + ' of the ' + _a36DetCountWord(tot) + ' ' + typeMany; // words for one to nine (Matt 2026-12-09)
@@ -28236,16 +28244,16 @@ function _a36DetHeadline(f, g, units, kind, o) {
       // pumps; the sentence says that fact, so a reader of the graphic sees why the points are missing.
       if (g && keys.indexOf('hwPumpSpeed') > -1) sentence = sentence.replace(/\.$/, ': the building automation system only starts and stops ' + (plural ? 'their' : 'its') + ' pumps.');
       if (g && labelText) f.cause = { key: 'points:' + points.join('|'), noun: _a36DetJoin(points) + ' point' + (points.length > 1 ? 's' : ''), plural: points.length > 1, tail: labelText };
-      if (!g) sentence = 'The building lacks the ' + _a36DetJoin(points) + ' point' + (points.length > 1 ? 's' : '') + ' for ' + labelText + '.';
+      if (!g) sentence = 'The ' + o.siteNoun + ' lacks the ' + _a36DetJoin(points) + ' point' + (points.length > 1 ? 's' : '') + ' for ' + labelText + '.';
     } else if (!g) sentence = 'The building automation system does not have ' + labelText + ' programmed.';
     else sentence = subject + ' ' + (plural ? 'do not have ' : 'does not have ') + labelText + ' programmed.';
   } else {
     var noun = _a36DetPlainNoun(f.label);
     if (_a36DetIsSensorLabel(f.label)) {
       var dev = noun + (/ sensor$/i.test(noun) ? '' : ' sensor');
-      sentence = !g ? 'The building lacks ' + units + ' ' + dev + (units === 1 ? '' : 's') + '.' : subject + ' ' + have + ' no ' + dev + '.';
+      sentence = !g ? 'The ' + o.siteNoun + ' lacks ' + units + ' ' + dev + (units === 1 ? '' : 's') + '.' : subject + ' ' + have + ' no ' + dev + '.';
     } else {
-      sentence = (!g ? 'The building lacks the ' : subject + ' ' + lack + ' the ') + noun + ' point.';
+      sentence = (!g ? 'The ' + o.siteNoun + ' lacks the ' : subject + ' ' + lack + ' the ') + noun + ' point.';
     }
   }
   return _a36DetUpperFirst(sentence);
@@ -28405,7 +28413,7 @@ function _a36DetModel(d, rowsById, picMap, loaded) {
         // Missing: the points the sequence needs, with the section, on the units that lack them (a sequence with no missing point names the sequence).
         f.observed =
           (f.missing.length ? _a36DetJoin(f.missingText).replace(/^./, function (c) { return c.toUpperCase(); }) + ' point' + plural : seqNoun) +
-          secPart + (g ? ' on ' + frac : ' at building level') + '.';
+          secPart + (g ? ' on ' + frac : ' at ' + _a36BuildingNouns(d).one + ' level') + '.';
         f.issueShort = seqNoun + ' not fully in place';
       } else {
         var sensor = _a36DetIsSensorLabel(label);
@@ -28423,10 +28431,10 @@ function _a36DetModel(d, rowsById, picMap, loaded) {
         if (g && f.affected.length === units && units > 1 && units < f.total && units <= 6) names = ' (' + f.affected.map(_a36DetEquipNameIn(_a36DisplayName(b))).join(', ') + ')';
         else if (g && f.affected.length === 1 && units === 1 && f.total > 1) names = ' (' + _a36DetEquipName(f.affected[0], _a36DisplayName(b)) + ')';
         var pSec = '';
-        f.observed = (sensor ? label : label + ' point') + pSec + (g ? ' on ' + frac + names + '.' : ' at building level.');
+        f.observed = (sensor ? label : label + ' point') + pSec + (g ? ' on ' + frac + names + '.' : ' at ' + _a36BuildingNouns(d).one + ' level.');
         f.issueShort = label + ' point missing';
       }
-      f.headline = _a36DetHeadline(f, g, units, kind, { fanDrive: fanDrive, pumpDrive: pumpDrive, dcvNarrow: dcvNarrow, szGroup: szGroup });
+      f.headline = _a36DetHeadline(f, g, units, kind, { siteNoun: _a36BuildingNouns(d).one, fanDrive: fanDrive, pumpDrive: pumpDrive, dcvNarrow: dcvNarrow, szGroup: szGroup });
       if (f.dcvNote && f.headline) f.headline += ' ' + f.dcvNote;
       f.category = g ? g.category : null; // the equipment type of the finding (the per-building page lists a finding on the row of its type)
       // A picture only when the listed page text names the topic of this finding, on a non-graphic page of an affected unit.
@@ -28646,7 +28654,7 @@ function _a36DetModel(d, rowsById, picMap, loaded) {
         section: '',
         // No Impact text (Matt 2026-11-18: a missing power meter needs no explanation).
         effect: 'Missing meter',
-        observed: 'The building has no power meter on the building automation system.',
+        observed: 'The ' + _a36BuildingNouns(d).one + ' has no power meter on the building automation system.',
         issueShort: 'No building power meter',
         equipText: pmWhy, // the equipment that makes a meter worth it ("one hot water plant, 4 air handling units"): printed on the building page
       };
@@ -31281,7 +31289,7 @@ function _a36DetDescriptionParas(g, ctx) {
   // A single air handler that says it is the only one in the system already states the count.
   if (body.length && !/is the only air handler in the building automation system/.test(body[0].text)) {
     var nUnits = g.units.length;
-    body.unshift({ fn: body[0].fn, text: (ctx.libName || 'The library') + ' has ' + _a36DetGroupCountPhrase(g) + '.' });
+    body.unshift({ fn: body[0].fn, text: ctx.libName + ' has ' + _a36DetGroupCountPhrase(g) + '.' });
   }
   // A domestic hot water pump with an Enable point has a command point: it is not "monitoring points only" (2026-12-09, A8).
   var dhwPumpEnable = g.category === 'dhw' && f.covered.keys.indexOf('dhwPumpEnable') > -1;
@@ -31490,7 +31498,7 @@ function _a36DetLibraryTokens(d, b, ctx, sectionNo) {
     tokens.push(
       _a36DetTok(
         '<p style="' + A36_DET_P + '">' +
-          'The audit recorded no opportunities at this library.' +
+          'The audit recorded no opportunities at this ' + _a36BuildingNouns(d).one + '.' +
           '</p>',
       ),
     );
@@ -32071,8 +32079,8 @@ function _a36AuditBuildingTokens(d, b, ctx, showBuildingInfra) {
           })
           .join('')
       : _a36NoFindingNamed(cat, namedUnits) > 0
-        ? _a36NoFindingText(cat, n, _a36NoFindingNamed(cat, namedUnits))
-        : '<span style="color:var(--rpt-green-dark);font-weight:700">&#10003;</span>&nbsp; ' + _a36NoFindingText(cat, n);
+        ? _a36NoFindingText(cat, n, _a36NoFindingNamed(cat, namedUnits), _a36BuildingNouns(d).one)
+        : '<span style="color:var(--rpt-green-dark);font-weight:700">&#10003;</span>&nbsp; ' + _a36NoFindingText(cat, n, 0, _a36BuildingNouns(d).one);
   };
   var TH = A36_AUDIT_TH;
   var row = function (cells, k) {
@@ -32426,7 +32434,7 @@ function generateASHRAE36AuditHTML(data, selectedSections) {
   // Per-building pages of the audit: the photo of the library, the equipment audited by type and the findings of the building.
   if (buildingOn) {
     data.buildings.forEach(function (b) {
-      _a36DetPages(pageNum, data, _a36AuditBuildingTokens(data, b, detCtx || data._a36AuditCtx, showBuildingInfra), 'Per-Building Detail', _a36AuditBuildingBudget()).forEach(function (pg) {
+      _a36DetPages(pageNum, data, _a36AuditBuildingTokens(data, b, detCtx || data._a36AuditCtx, showBuildingInfra), 'Per-' + _a36BuildingNounsCap(data).one + ' Detail', _a36AuditBuildingBudget()).forEach(function (pg) {
         pages.push(_tagA36Section(pg, 'building'));
         pageNum++;
       });
