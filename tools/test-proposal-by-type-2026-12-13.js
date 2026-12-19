@@ -35,7 +35,9 @@ const ok = (c, m) => {
           opp(3, 'Beta Library', 'hwOverride', 'building', 'Hot water supply setpoint override', { affected: ['Hot Water System - Beta'], effect: 'Manual override' }),
           opp(4, 'Beta Library', 'zoneSetpoints', 'setpoint', 'Zone setpoints differ from standard'),
         ];
-        const line = (o, item, desc, qty, devices, extra) => Object.assign({ opp: o, item: o.lib + ': ' + item, desc, qty, devices, rows: [], progQty: 0, ioQty: 0, lineTotal: 100 }, extra || {});
+        // the priced rows of a line: the devices (phase 1) and the programming (phase 2) it holds, so that its row in the table counts them (a row with no count in any column does not print, 2026-12-18)
+        const rowsOf = (o, devices, extra) => devices.map((x) => ({ phase: 1, qty: x.qty, building: o.lib })).concat(extra && extra.progQty ? [{ phase: 2, qty: extra.progQty, building: o.lib }] : []);
+        const line = (o, item, desc, qty, devices, extra) => Object.assign({ opp: o, item: o.lib + ': ' + item, desc, qty, devices, rows: rowsOf(o, devices, extra), progQty: 0, ioQty: 0, lineTotal: 100 }, extra || {});
         const dev = (label, qty) => ({ label, qty });
         const detail = {
           recommended: {
@@ -63,7 +65,7 @@ const ok = (c, m) => {
         window._rptA36TierCostData = () => ({ tiers: [], roomCo2: null, optionalCo2: {} });
         window._pricingGetEstimate = () => null;
         window._rptA36OppDetail = (sd, est, key) => detail[key];
-        const d = { project: { id: 900213, name: 'Synthetic' }, portfolio: { totalBuildings: 2 }, buildings: [], _a36ShowSavings: false };
+        const d = { project: { id: 900213, name: 'Synthetic' }, portfolio: { totalBuildings: 2 }, buildings: [{ name: 'Alpha Library' }, { name: 'Beta Library' }], _a36ShowSavings: false };
         const model = _rptA36TypeWorkModel(d);
         const pageList = rptPageASHRAE36ProposalWorkByType(2, d);
         const html = pageList.join('');

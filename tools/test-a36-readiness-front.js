@@ -98,16 +98,16 @@ const ok = (c, m) => {
       const pg = out[k];
       const secs = pg.map((p) => p.section);
       const lastExec = secs.lastIndexOf('executive');
-      const readiness = pg.map((p, i) => ({ p, i })).filter((x) => x.p.section === 'costEstimate' && /Building Readiness/.test(x.p.text) && /SENSOR COVERAGE|Sensor Coverage/.test(x.p.text) && /Readiness bands|High Readiness|Partial Readiness|Low Readiness/.test(x.p.text));
+      const readiness = pg.map((p, i) => ({ p, i })).filter((x) => x.p.section === 'costEstimate' && /(Building|Library) Readiness/.test(x.p.text) && /SENSOR COVERAGE|Sensor Coverage/.test(x.p.text) && /Readiness bands|High Readiness|Partial Readiness|Low Readiness/.test(x.p.text));
       ok(readiness.length >= 1 && readiness[0].i === lastExec + 1, k + ': the Building Readiness table is the first page after the Executive Summary (index ' + (readiness[0] || {}).i + ' vs ' + (lastExec + 1) + ')');
       const first = pg.findIndex((p) => p.section === 'building' || p.section === 'detailedLibrary');
       ok(first > readiness[0].i, k + ': the Building Readiness table comes before the first building or library page');
-      ok(pg.filter((p) => /Building Readiness/.test(p.h1.join(' ')) || /^\s*\d*\.?\s*Building Readiness/.test(p.text)).length === readiness.length, k + ': the Building Readiness table prints once (not again at the back)');
+      ok(pg.filter((p) => /(Building|Library) Readiness/.test(p.h1.join(' ')) || /^\s*\d*\.?\s*(Building|Library) Readiness/.test(p.text)).length === readiness.length, k + ': the Building Readiness table prints once (not again at the back)');
       const back = pg.filter((p, i) => p.section === 'costEstimate' && i > first);
       ok(back.length >= 1 && !back.some((p) => /Total for |DEVICES TO INSTALL|Devices to Install\s*Sequences to Program\s*Total/i.test(p.text) && /Total for /.test(p.text)), k + ': the back of the report has no per-building ASHRAE 36 pages (' + back.length + ' pages)');
       // (Matt 2026-11-18) the ASHRAE 36 Readiness page (scores, readiness sentence, sequences to program, devices to install) is removed; the Control Sequences table stays.
       ok(back.some((p) => /Control Sequences/.test(p.text)) && !back.some((p) => /ASHRAE 36 Readiness/.test(p.text) || /Sequences to Program\s*Devices to Install|Devices to Install\s*Sequences to Program/.test(p.text)), k + ': the ASHRAE 36 section keeps the Control Sequences table and has no ASHRAE 36 Readiness page');
-      ok(!back.some((p) => /Building Readiness/.test(p.text) && !/Control Sequences/.test(p.text) && /Readiness bands/.test(p.text)), k + ': the readiness table legend is not at the back');
+      ok(!back.some((p) => /(Building|Library) Readiness/.test(p.text) && !/Control Sequences/.test(p.text) && /Readiness bands/.test(p.text)), k + ': the readiness table legend is not at the back');
       const text = pg.map((p) => p.text).join(' ');
       ok(!/ASHRAE 36 Sequences by Building/.test(text), k + ': no "ASHRAE 36 Sequences by Building" pages');
       ok(!/Industry default/i.test(text), k + ': no "Industry default" wording in the report');
@@ -124,7 +124,7 @@ const ok = (c, m) => {
     ok(!/Standard [Dd]efault/.test(out.det_off.map((p) => p.text).join(' ')), 'Appendix A has no "Standard default" variant');
     ['simple_off', 'det_off'].forEach((k) => {
       const text = out[k].map((p) => p.text).join(' ');
-      ok(!out[k].some((p) => p.stars > 0 || p.notes > 0) && !/Building Readiness/.test(text) && !/Industry default/i.test(text), k + ': section off: no asterisk, no footnote, no Building Readiness, no "Industry"');
+      ok(!out[k].some((p) => p.stars > 0 || p.notes > 0) && !/(Building|Library) Readiness/.test(text) && !/Industry default/i.test(text), k + ': section off: no asterisk, no footnote, no Building Readiness, no "Industry"');
     });
     ok(errs.length === 0, 'no page errors: ' + errs.join(' | '));
   } finally {

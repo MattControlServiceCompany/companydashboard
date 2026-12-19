@@ -99,12 +99,12 @@ const ok = (c, m) => {
       // Appendix A always names the Guideline 36 defaults "ASHRAE 36 default" (Matt 2026-11-18): that label is allowed whatever sections are on
       ok(!/ASHRAE|Guideline|A36/.test(all(k).replace(/ASHRAE 36 [Dd]efault/g, '')), k + ': the A36 section is off, so the report has no ASHRAE, Guideline or A36 text (except the Appendix A default label)');
       ok(!/Not an ASHRAE 36 item/.test(all(k)) && !/[A-Za-z)]\*\s/.test(all(k)), k + ': the A36 section is off, so no asterisk and no footnote');
-      ok(/Overall Score/.test(all(k)) && /Sensor Coverage/.test(all(k)) && !/Devices to Install|Sequences to Program|Building Readiness/.test(all(k)), k + ': the score rings print on the cover and building pages (Matt 2026-11-18: the old scores); no gap table or devices to install table');
+      ok(/Overall Score/.test(all(k)) && /Sensor Coverage/.test(all(k)) && !/Devices to Install|Sequences to Program|(Building|Library) Readiness/.test(all(k)), k + ': the score rings print on the cover and building pages (Matt 2026-11-18: the old scores); no gap table or devices to install table');
     });
     ['simple_on', 'det_on'].forEach((k) => {
       ok(/ASHRAE 36/.test(a36(k)) && /Overall Score/.test(a36(k)) && /Sensor Coverage/.test(a36(k)) && /Sequence Readiness/.test(a36(k)), k + ': the A36 section holds the Overall Score, Sensor Coverage and Sequence Readiness');
       // (Matt 2026-11-18) the ASHRAE 36 Readiness page with the Devices to Install and Sequences to Program cards is removed.
-      ok(/Building Readiness/.test(a36(k)) && !/ASHRAE 36 Readiness/.test(all(k)) && !/Sequences to Program\s*Devices to Install|Devices to Install\s*Sequences to Program/.test(all(k)) && !/Total for /.test(a36(k)), k + ': the A36 section holds the Building Readiness table; no ASHRAE 36 Readiness page and no per-building ASHRAE 36 pages (Matt 2026-11-18)');
+      ok(/(Building|Library) Readiness/.test(a36(k)) && !/ASHRAE 36 Readiness/.test(all(k)) && !/Sequences to Program\s*Devices to Install|Devices to Install\s*Sequences to Program/.test(all(k)) && !/Total for /.test(a36(k)), k + ': the A36 section holds the Building Readiness table; no ASHRAE 36 Readiness page and no per-building ASHRAE 36 pages (Matt 2026-11-18)');
       ok(!/Not an ASHRAE 36 item/.test(all(k)), k + ': no "Not an ASHRAE 36 item" footnote even with the A36 section on (review fix B2, 2026-12-09: ASHRAE 36 stays inside its own section)');
       ok(!/ASHRAE|Guideline|Devices to Install/.test(base(k)), k + ': outside the A36 section there is no ASHRAE text (the score rings are allowed: Matt 2026-11-18)');
     });
@@ -112,7 +112,7 @@ const ok = (c, m) => {
     ['simple_off', 'simple_on', 'det_off', 'det_on'].forEach((k) => {
       const cover = out[k][0];
       ok(cover && !/Report date/i.test(cover.text) && !/(January|February|March|April|May|June|July|August|September|October|November|December) \d{1,2}, \d{4}/.test(cover.text), k + ': the cover has no Report date and no date line');
-      ok(/Audit Report/.test(cover.text) && /Across 2 buildings/.test(cover.text) && /recorded \d+ opportunit(y|ies)/.test(cover.text) && /Units Audited/.test(cover.text) && !/Equipment Units Audited/.test(cover.text) && /Opportunity Types Found/.test(cover.text) && /Overall Score/.test(cover.text), k + ': the cover is the 11/15 page 1 without ASHRAE 36: rings, the Across paragraph with the counts, the stat row with Opportunities Found (Matt 2026-11-18)');
+      ok(/Audit Report/.test(cover.text) && /Across 2 (buildings|libraries)/.test(cover.text) && /recorded \d+ opportunit(y|ies)/.test(cover.text) && /Units Audited/.test(cover.text) && !/Equipment Units Audited/.test(cover.text) && /Opportunity Types Found/.test(cover.text) && /Overall Score/.test(cover.text), k + ': the cover is the 11/15 page 1 without ASHRAE 36: rings, the Across paragraph with the counts, the stat row with Opportunities Found (Matt 2026-11-18)');
       // Matt 2026-11-18 (5b90494a, d444f3ef): the cover states the units beside the opportunities; setpoints and schedules are opportunities, in the words of the audit.
       ok(/recorded \d+ opportunity types on [\d,]+ units?:/.test(cover.text) && /setpoints that differ from the standard setpoints, the schedules that run units around the clock or hold no occupied period and the sequences of the control programs that are disabled/.test(cover.text), k + ': the cover paragraph says "N opportunities on N units" and names setpoints, schedules and disabled sequences (Matt 2026-11-25 6e4b6e04)');
       ok(!/finding/i.test(cover.text), k + ': the cover text has no "finding"');

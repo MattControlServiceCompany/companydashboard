@@ -1256,11 +1256,11 @@ var RPT_MIN_TEXT_PX = Math.ceil((RPT_MIN_TEXT_PT / RPT_PRINT_PT_PER_PX) * 100) /
  * CHANGE THIS ONE NUMBER to change the reduction everywhere it applies; 0 restores the normal
  * RPT_MIN_TEXT_PT floor for these tables (i.e. turns the reduction off).
  *
- * Scope: only the specific tables that are marked with the 'rpt-mp-dense' CSS class are affected
- * (currently the Control Sequences table in rptPageASHRAE36CostEstimate and the Building ASHRAE
- * 36 Readiness table in rptPageASHRAE36Executive — both real multi-page tables on the Client D
- * portfolio, 4 printed pages each before this change). Every other table in the report keeps the
- * normal RPT_MIN_TEXT_PX floor untouched.
+ * Scope: only the tables that carry the 'rpt-mp-dense' CSS class (the quarterly and annual
+ * performance report tables and the client-specific savings report). The Service Proposal and the Audit Report
+ * never use it: Matt's rule of 2026-12-18 is that all text of a client report is at least 10 pt
+ * (RPT_MIN_TEXT_PT), so their long tables flow to more pages instead. Every other table keeps the
+ * normal RPT_MIN_TEXT_PX floor.
  *
  * Mechanism: _rptApplyMinFontFloor (below) floors text to RPT_MULTIPAGE_TABLE_MIN_PX instead of
  * RPT_MIN_TEXT_PX for any element inside a '.rpt-mp-dense' ancestor. This piggybacks on the same
@@ -1271,17 +1271,6 @@ var RPT_MIN_TEXT_PX = Math.ceil((RPT_MIN_TEXT_PT / RPT_PRINT_PT_PER_PX) * 100) /
 var RPT_MULTIPAGE_TABLE_FONT_REDUCTION_PT = 1;
 var RPT_MULTIPAGE_TABLE_MIN_PT = RPT_MIN_TEXT_PT - RPT_MULTIPAGE_TABLE_FONT_REDUCTION_PT; // 9pt
 var RPT_MULTIPAGE_TABLE_MIN_PX = Math.ceil((RPT_MULTIPAGE_TABLE_MIN_PT / RPT_PRINT_PT_PER_PX) * 100) / 100; // 12.00px
-// RPT_MP_DENSE_ACTIVE — single on/off switch every dense-table call site below reads. The two
-// tables' own row-height/chrome constants (EXEC_ROW_EST_H_DENSE, RATIONALE_THEAD_H, ROW_BOX_MIN_H,
-// the SEQ_*_CPL set, ...) are DOM-measured absolutes at the specific RPT_MULTIPAGE_TABLE_MIN_PX
-// this file ships with (12px/9pt) — they do not auto-rescale to an arbitrary reduction value, so
-// setting RPT_MULTIPAGE_TABLE_FONT_REDUCTION_PT to a value other than 0 or 1 changes the rendered
-// font size correctly (via _rptApplyMinFontFloor) but reuses the 1pt-fitted packing constants,
-// which stays SAFE (conservative estimates never under-count by much at nearby reduction values)
-// but is not re-measured for other magnitudes. 0 is the one value guaranteed byte-identical to
-// this file's pre-2026-08-03 behavior: every dense call site below falls back to the table's
-// original (pre-density-pass) constant and the 'rpt-mp-dense' class is omitted entirely.
-var RPT_MP_DENSE_ACTIVE = RPT_MULTIPAGE_TABLE_FONT_REDUCTION_PT > 0;
 
 /**
  * RPT_DOC_TITLE_PX / RPT_SECTION_HEAD_PX / RPT_BODY_PX — the report type hierarchy
@@ -17243,13 +17232,8 @@ var A36_SEQ_COL_SPEC_PCT = 16;
 // column rule. The extra point comes from the description column's implicit remainder (44 -> 43),
 // the column with the most wrap slack, same as the V-11 rebalance.
 var A36_SEQ_COL_QTY_PCT = 14;
-// Density pass (Matt's review, 2026-08-03): this row renders inside the Control Sequences
-// table's 'rpt-mp-dense' <table> (rptPageASHRAE36CostEstimate, _ratThead) when
-// RPT_MP_DENSE_ACTIVE, which floors to RPT_MULTIPAGE_TABLE_MIN_PX (12px) instead of
-// RPT_MIN_TEXT_PX (13.34px) — re-measured at the new floor. Gated so
-// RPT_MULTIPAGE_TABLE_FONT_REDUCTION_PT=0 keeps the original 80px measurement exactly.
 // Item 10 density pass (2026-08-03): cell padding 7px -> 4px shaved 6px off the row box.
-var SEQ_ROW_TOTALS_H = RPT_MP_DENSE_ACTIVE ? 66 : 74; // measured height of the totals row
+var SEQ_ROW_TOTALS_H = 74; // measured height of the totals row
 function _a36SeqDisplayLabel(sd) {
   if (!sd) return '';
   return A36_SEQ_LABEL_OVERRIDE[sd.key] || sd.label || '';
@@ -19174,6 +19158,17 @@ function _a36BuildingNouns(d) {
   var allLib = !!d && Array.isArray(d.buildings) && d.buildings.length > 0 && d.buildings.every(function (b) { return /librar/i.test((b && b.name) || ''); });
   return allLib ? { one: 'library', many: 'libraries' } : { one: 'building', many: 'buildings' };
 }
+// The same word with a capital, for the headings and column heads of the Service Proposal tables: { one: 'Library', many: 'Libraries' } or { one: 'Building', many: 'Buildings' }.
+function _a36BuildingNounsCap(d) {
+  var nouns = _a36BuildingNouns(d);
+  return { one: nouns.one.charAt(0).toUpperCase() + nouns.one.slice(1), many: nouns.many.charAt(0).toUpperCase() + nouns.many.slice(1) };
+}
+
+// The buildings of a count in a sentence: "building" for one, "3 buildings" for more (the number is written by rptCount). The ONE source of this phrase (Matt 2026-12-18: no "1 building").
+function _a36BuildingCountPhrase(d, buildingCount) {
+  var nouns = _a36BuildingNouns(d);
+  return buildingCount === 1 ? nouns.one : rptCount(buildingCount) + ' ' + nouns.many;
+}
 
 // The equipment types of the whole report as "120 Variable Air Volume Terminals" strings, in plant-first order (A36_DET_CAT_ORDER). The ONE
 // source of the equipment-by-type line of the cover and of the Executive Summary (counts from the per-building counts of collectASHRAE36Data).
@@ -19653,7 +19648,7 @@ function _a36ExecDisabledSequencesParagraph(d) {
   return (
     'The control programs of ' + rptCountWord(list.length) + ' of the ' + rptCountWord(d.portfolio.totalBuildings) + ' ' + (d.portfolio.totalBuildings === 1 ? nn.one : nn.many) + ' have disabled sequences: ' +
     _a36DetJoin(order.map(function (p) { return p + ' at ' + _a36DetJoin(by[p]); })) + '. ' +
-    'Each library with a disabled sequence has one opportunity, which names the units.'
+    'Each ' + nn.one + ' with a disabled sequence has one opportunity, which names the units.'
   );
 }
 
@@ -19737,7 +19732,7 @@ function rptPageASHRAE36Cover(n, d, perBuildingIncluded, detailed) {
     '</tr></table>' +
     '<div style="font-size:13.34px;color:var(--rpt-page-text);text-align:center;margin:0 0 18px 0">Each percentage shows how much of the sensors and control sequences the audit checks is already in place: 100% means nothing is missing.</div>';
   var finding =
-    'Across <strong>' + rptCount(p.totalBuildings) + ' ' + (p.totalBuildings === 1 ? 'building' : 'buildings') + '</strong> and <strong>' + rptCount(p.totalEquip) + ' pieces of heating and cooling equipment</strong>' +
+    'Across <strong>' + rptCount(p.totalBuildings) + ' ' + (p.totalBuildings === 1 ? nouns.one : nouns.many) + '</strong> and <strong>' + rptCount(p.totalEquip) + ' pieces of heating and cooling equipment</strong>' +
     (p.totalLighting ? ' and <strong>' + rptCount(p.totalLighting) + ' lighting control ' + (p.totalLighting === 1 ? 'unit' : 'units') + '</strong>' : '') +
     (pts ? ' with <strong>' + rptCount(pts) + ' BAS points</strong>' : '') + ', the audit of <strong>' + _escHtml(d.project.name) + '</strong> recorded <strong>' +
     (info ? _a36OpportunityTypesCount(info.types) : 'no opportunities') + '</strong>' +
@@ -19757,7 +19752,7 @@ function rptPageASHRAE36Cover(n, d, perBuildingIncluded, detailed) {
     rings +
     '<div style="font-size:14px;color:var(--rpt-page-text);line-height:1.6;margin-bottom:28px">' + finding + '</div>' +
     '<table style="width:100%;border-collapse:collapse;table-layout:fixed"><tr>' +
-    statCard(rptCount(p.totalBuildings), 'Buildings Assessed') +
+    statCard(rptCount(p.totalBuildings), (p.totalBuildings === 1 ? _a36BuildingNounsCap(d).one : _a36BuildingNounsCap(d).many) + ' Assessed') +
     statCard(rptCount(_a36AuditUnitsTotal(p)), 'Units Audited') +
     (pts ? statCard(rptCount(pts), 'BAS Points Reviewed') : '') +
     statCard(info ? rptCount(info.types || info.total) : '0', 'Opportunity Types Found') +
@@ -19829,7 +19824,7 @@ function rptPageASHRAE36Executive(n, d, detailedTitles, view) {
     (detailed
       ? ''
       : '<div style="font-size:14px;color:var(--rpt-page-text);line-height:1.6;margin-bottom:14px">' +
-        'This audit reviewed the building automation system of each building: its equipment, control points, ' +
+        'This audit reviewed the building automation system of each ' + _a36BuildingNouns(d).one + ': its equipment, control points, ' +
         'sensors, setpoints, schedules and control sequences. ' +
         _escHtml(_a36ExecScopeSentence(d)) + // plain text: library names are data
         'The paragraphs below describe what the audit found on the most equipment.' +
@@ -20168,7 +20163,7 @@ function rptPageASHRAE36Executive(n, d, detailedTitles, view) {
       return k === _nB ? (_nB === 1 ? 'the ' + _nounOne + ' has' : 'all ' + rptCountWord(_nB) + ' ' + _nounMany + ' have') : k ? rptCountWord(k) + ' of the ' + rptCountWord(_nB) + ' ' + _nounMany + (k === 1 ? ' has' : ' have') : 'none of the ' + _nounMany + ' has';
     };
     // Matt 2026-11-18: not "Context"; each topic gets its own plain heading.
-    var _ctx = _spSch.setpoints ? [_spSch.setpoints + (detailedTitles.setpointAppendix ? ' Appendix A shows the average setpoints of each library and the standard setpoints.' : '')] : [];
+    var _ctx = _spSch.setpoints ? [_spSch.setpoints + (detailedTitles.setpointAppendix ? ' Appendix A shows the average setpoints of each ' + _a36BuildingNouns(d).one + ' and the standard setpoints.' : '')] : [];
     _sec('Zone Setpoints', _ctx);
     _sec('Schedules', _spSch.schedules ? [_spSch.schedules] : []);
     if (_nB)
@@ -20209,14 +20204,7 @@ function rptPageASHRAE36Executive(n, d, detailedTitles, view) {
   // drop a whole building row onto a fourth page and leave a one-row orphan.
   // Re-measure protocol if any of this content changes: headless render, emulateMedia('print'),
   // read getBoundingClientRect().height of each .rpt-body child on the Executive Summary pages.
-  var EXEC_THEAD_H = 46; // measured, normal (non-dense) floor
-  // Density pass (Matt's review, 2026-08-03): the table (see 'rpt-mp-dense' on tableOpenHead
-  // below) floors its own head/rows to RPT_MULTIPAGE_TABLE_MIN_PX (12px), not RPT_MIN_TEXT_PX
-  // (13.34px), so this table's own thead height needs its own dense variant. Headless print-media
-  // measurement (getBoundingClientRect on the real <thead>): 43px on every readiness-table page.
-  // Gated on RPT_MP_DENSE_ACTIVE so RPT_MULTIPAGE_TABLE_FONT_REDUCTION_PT=0 falls back to the
-  // table's original EXEC_THEAD_H exactly (see that constant's own header comment).
-  var EXEC_THEAD_H_DENSE = RPT_MP_DENSE_ACTIVE ? 44 : EXEC_THEAD_H; // measured 43; +1 for sub-pixel rounding
+  var EXEC_THEAD_H = 46; // measured at the 10pt floor
   var EXEC_FOOTNOTE_H = 100; // measured (readiness-band methodology footnote, wraps to ~5 lines at 10pt)
   var EXEC_SAFETY_H = 40; // single page-level margin. 40, not 20: at 20 this page measured only 13px
   // of clearance below the reserved footer zone, and page count is explicitly not a constraint.
@@ -20260,7 +20248,7 @@ function rptPageASHRAE36Executive(n, d, detailedTitles, view) {
   // and this is a deliberately conservative (safe-side) budget, not a tight fit.
   _firstChromeH += 105 * (topSeqTypes.length + _spSchParas); // same re-measured per-paragraph budget as dcvCallout above
   _firstChromeH += 32; // tableTitle — measured
-  _firstChromeH += EXEC_THEAD_H_DENSE; // table head is INSIDE the dense table — dense variant
+  _firstChromeH += EXEC_THEAD_H;
   _firstChromeH += EXEC_FOOTNOTE_H;
   // d5929df4 (2026-07-13): FIRST base trimmed 894 -> 862. Restoring CSC_FOOTER_B64 to the
   // full 1699x224 crop (app/csv-import.js, this same commit — the 2026-07-10 regression had
@@ -20305,7 +20293,7 @@ function rptPageASHRAE36Executive(n, d, detailedTitles, view) {
   // this number assumes "(continued, N of M)" stays on one line at the 13pt tier like "(N of M)"
   // does; re-measure if the Client D portfolio (most chunks) ever shows it wrapping.
   var EXEC_CONT_HEADER_H = detailed ? A36_DET_TITLE_H : 32; // measured — Building ASHRAE 36 Readiness caption at 13pt tier
-  var _contChromeH = EXEC_CONT_HEADER_H + EXEC_THEAD_H_DENSE + EXEC_FOOTNOTE_H;
+  var _contChromeH = EXEC_CONT_HEADER_H + EXEC_THEAD_H + EXEC_FOOTNOTE_H;
   // fix/report-remove-running-header-title (2026-08-03, Matt's fix #5): this page now always
   // renders with hideIntHdr:true (no .rpt-int-hdr title bar), so both budgets use the 'flush'
   // variant — reclaims the 60px chrome bar's space for rows.
@@ -20341,8 +20329,8 @@ function rptPageASHRAE36Executive(n, d, detailedTitles, view) {
     }
     // Renamed "Building ASHRAE 36 Readiness" -> "ASHRAE 36 Building Readiness" (Matt, 2026-08-03,
     // docx item 7).
-    if (detailed) return _a36DetSectionTitle(detailedTitles.readinessNo, 'Building Readiness', part);
-    return '<div style="' + READINESS_CAPTION_STYLE + '"' + (chunkIndex === 0 ? _rptOutlineMark('1') : '') + '>Building Readiness' + part + '</div>';
+    if (detailed) return _a36DetSectionTitle(detailedTitles.readinessNo, _a36BuildingNounsCap(d).one + ' Readiness', part);
+    return '<div style="' + READINESS_CAPTION_STYLE + '"' + (chunkIndex === 0 ? _rptOutlineMark('1') : '') + '>' + _a36BuildingNounsCap(d).one + ' Readiness' + part + '</div>';
   }
   // Destyle pass (fix/65ce578b, 2026-07-27): dropped the filled dark-blue header (color:#fff on
   // background:var(--rpt-blue)) to match the Proposal's plain/thin-bordered convention
@@ -20422,14 +20410,14 @@ function rptPageASHRAE36Executive(n, d, detailedTitles, view) {
   // header words are unbreakable and there is no smaller legal type to fall back to.
   // 2026-09-30 (fix/report-table-fit-one-page): Status widened 20 -> 34% so the sensor and
   // sequence counts share one line (row = 2 lines, not 3); the numeric columns give up the slack.
-  // Header words stay inside their cells at the dense 12px header floor (checked by overflow scan).
+  // Header words stay inside their cells at the 10 pt header floor (checked by overflow scan).
   var colWidths = {
     building: 18,
-    equipment: 12,
-    sensor: 11.5,
-    sequence: 11.5,
+    equipment: 12.4,
+    sensor: 12,
+    sequence: 12.2,
     score: 13,
-    status: 34,
+    status: 32.4,
   };
   var colgroup =
     '<colgroup>' +
@@ -20452,23 +20440,14 @@ function rptPageASHRAE36Executive(n, d, detailedTitles, view) {
     colWidths.status +
     '%">' +
     '</colgroup>';
-  // 'rpt-mp-dense' (Matt's review, 2026-08-03): this table is a real multi-page table on the
-  // Client D portfolio (measured 3-4 printed pages before this change) -- see
-  // RPT_MULTIPAGE_TABLE_FONT_REDUCTION_PT's header comment for the mechanism. Every element
-  // inside this <table> (head + rows) floors to RPT_MULTIPAGE_TABLE_MIN_PX instead of
-  // RPT_MIN_TEXT_PX; content OUTSIDE the table (the callouts, the caption, the legend) is
-  // unaffected and keeps the normal floor. Gated on RPT_MP_DENSE_ACTIVE so
-  // RPT_MULTIPAGE_TABLE_FONT_REDUCTION_PT=0 renders byte-identical to this table's pre-density-
-  // pass markup (no class at all, not just an inert one).
   var tableOpenHead =
     '<table' +
-    (RPT_MP_DENSE_ACTIVE ? ' class="rpt-mp-dense"' : '') +
     ' style="width:100%;border-collapse:collapse;margin-bottom:12px;table-layout:fixed">' +
     colgroup +
     '<thead><tr>' +
     '<th style="' +
     thStyle +
-    '">Building</th>' +
+    '">' + _a36BuildingNounsCap(d).one + '</th>' +
     '<th style="' +
     thStyle +
     ';text-align:center">Equipment</th>' +
@@ -20503,7 +20482,7 @@ function rptPageASHRAE36Executive(n, d, detailedTitles, view) {
     '<div style="font-size:10px;color:var(--rpt-page-text);margin-top:-10px;margin-bottom:12px;line-height:1.5">' +
     '<strong>Score</strong> is Control Service Company’s own readiness measure. It counts the sensors and sequences ' +
     'that the audit checks for each type of equipment. Sensor coverage is the sensors in place divided by the sensors required. Sequence readiness is the sequences ready divided by the sequences required. The overall score is the sensors and sequences in place divided by the sensors and sequences required. Schedules, setpoints and lighting controls are not part of the score. ' +
-    '<strong>Equipment</strong> counts the heating and cooling equipment of each library; the library pages also count its lighting control units. ' +
+    '<strong>Equipment</strong> counts the heating and cooling equipment of each ' + _a36BuildingNouns(d).one + '; the ' + _a36BuildingNouns(d).one + ' pages also count its lighting control units. ' +
     // Matt 2026-12-07 (M-23): the portfolio scores are the totals of the counts in this table (a36PortfolioScores).
     (detailed ? '' : 'ASHRAE 36 itself defines no composite score or compliance threshold. Each portfolio score is worked out from the totals of the counts in this table. ') +
     '<strong>Readiness bands:</strong> High ≥' +
@@ -20515,7 +20494,7 @@ function rptPageASHRAE36Executive(n, d, detailedTitles, view) {
     '%' + (detailed ? '' : ' (some sensors and sequences are in place, but work is needed before sequences can run reliably)') + ', ' +
     'Low <' +
     ASHRAE36_READINESS_PARTIAL_THRESHOLD +
-    '%' + (detailed ? '.' : ' (the building lacks the sensors or programming needed to run the ASHRAE 36 sequences at all).') +
+    '%' + (detailed ? '.' : ' (the ' + _a36BuildingNouns(d).one + ' lacks the sensors or programming needed to run the ASHRAE 36 sequences at all).') +
     '</div>';
 
   // Build a token per building row — type:'row', estH:52px
@@ -20544,14 +20523,7 @@ function rptPageASHRAE36Executive(n, d, detailedTitles, view) {
   // rows are now taller than it anyway, so raising it would change nothing except the rare
   // single-line row. What DID have to change is the estimate the paginator budgets with; see
   // EXEC_ROW_EST_H below.
-  // Density pass (Matt's review, 2026-08-03): when this table renders through the
-  // RPT_MULTIPAGE_TABLE_MIN_PX floor (see 'rpt-mp-dense' on tableOpenHead below), the MINIMUM is
-  // lowered to match — 28px still comfortably covers a 2-line building name at the 12px dense
-  // floor (2 lines * 14.4px line-height ≈ 28.8, rounded down) with the same "never truncate,
-  // 2-line names simply grow the row" behavior; only rows that were previously padded out to the
-  // old 34px minimum with no real content get shorter. Gated on RPT_MP_DENSE_ACTIVE so
-  // RPT_MULTIPAGE_TABLE_FONT_REDUCTION_PT=0 keeps the original 34px minimum exactly.
-  var ROW_BOX_MIN_H = RPT_MP_DENSE_ACTIVE ? 28 : 34;
+  var ROW_BOX_MIN_H = 34;
   var _rowBoxStyle = 'min-height:' + ROW_BOX_MIN_H + 'px;display:flex;align-items:center';
   // 2026-07-12 fix (item fb693f5c): row borders switched from the pale var(--rpt-rule)
   // (#d9dde3) to the darker var(--rpt-border) (#333333) to match the Per-Building Detail
@@ -20688,15 +20660,9 @@ function rptPageASHRAE36Executive(n, d, detailedTitles, view) {
   // — which is the arithmetic behind D-04's Audit p2/p3 footer collisions. Now stated as its own
   // measured constant rather than derived from an unrelated CSS minimum that no longer binds.
   var EXEC_ROW_EST_H = 66; // DOM-measured max 65px at the 10pt floor; +1 for sub-pixel rounding
-  // Density pass (Matt's review, 2026-08-03): when row content renders through the 'rpt-mp-dense'
-  // table (tableOpenHead below), it floors to RPT_MULTIPAGE_TABLE_MIN_PX (12px) instead of
-  // RPT_MIN_TEXT_PX (13.34px). Headless print-media measurement (getBoundingClientRect on every
-  // real rendered row, all 27 Client D buildings): max 59.6px. Gated on RPT_MP_DENSE_ACTIVE so
-  // RPT_MULTIPAGE_TABLE_FONT_REDUCTION_PT=0 falls back to the original EXEC_ROW_EST_H exactly.
-  var EXEC_ROW_EST_H_DENSE = RPT_MP_DENSE_ACTIVE ? 46 : EXEC_ROW_EST_H; // DOM-measured max 59.6px at the dense floor; +1
   var allBuildings = d.buildings;
   var tokens = allBuildings.map(function (b) {
-    return { type: 'row', estH: EXEC_ROW_EST_H_DENSE, html: _buildRowHTML(b) };
+    return { type: 'row', estH: EXEC_ROW_EST_H, html: _buildRowHTML(b) };
   });
   // Totals row (Matt 2026-12-07): the same sums a36PortfolioScores divides (d.portfolio.sums), so each cover percentage can be checked from the table.
   if (tokens.length > 0 && d.portfolio && d.portfolio.sums) {
@@ -20705,10 +20671,10 @@ function rptPageASHRAE36Executive(n, d, detailedTitles, view) {
     var _tpSeq = _tp.seqPct !== null ? _tp.seqPct + '% (' + rptCount(_tp.sums.seqMatched) + ' of ' + rptCount(_tp.sums.seqRequired) + ')' : 'None apply';
     tokens.push({
       type: 'row',
-      estH: EXEC_ROW_EST_H_DENSE,
+      estH: EXEC_ROW_EST_H,
       html:
         '<tr class="a36-readiness-total">' +
-        '<td style="' + _tpCell + '"><div style="' + _rowBoxStyle + '">Total (all libraries)</div></td>' +
+        '<td style="' + _tpCell + '"><div style="' + _rowBoxStyle + '">Total (all ' + _a36BuildingNouns(d).many + ')</div></td>' +
         '<td style="' + _tpCell + ';text-align:right"><div style="' + _rowBoxStyle + ';justify-content:flex-end">' + rptCount(_tp.totalEquip) + '</div></td>' +
         '<td style="' + _tpCell + ';text-align:right"><div style="' + _rowBoxStyle + ';justify-content:flex-end">' + _tp.pointPct + '% (' + rptCount(_tp.sums.ptsMatched) + ' of ' + rptCount(_tp.sums.ptsRequired) + ')</div></td>' +
         '<td style="' + _tpCell + ';text-align:right"><div style="' + _rowBoxStyle + ';justify-content:flex-end">' + _tpSeq + '</div></td>' +
@@ -20722,7 +20688,7 @@ function rptPageASHRAE36Executive(n, d, detailedTitles, view) {
     tokens.push({
       type: 'row',
       estH: EXEC_ROW_EST_H,
-      html: '<tr><td colspan="6" style="padding:8px;font-size:11px;color:var(--rpt-page-text)">No buildings in portfolio.</td></tr>',
+      html: '<tr><td colspan="6" style="padding:8px;font-size:11px;color:var(--rpt-page-text)">No ' + _a36BuildingNouns(d).many + ' in portfolio.</td></tr>',
     });
   }
   // 2026-09-30 (fix/report-table-fit-one-page): budget with the rows' TRUE rendered heights
@@ -20937,7 +20903,7 @@ function rptPageASHRAE36Executive(n, d, detailedTitles, view) {
       table +
       (isLastChunk ? tableFootnote : '');
 
-    var _tblName = view === 'a36' ? 'ASHRAE 36 Building Readiness' : 'Executive Summary';
+    var _tblName = view === 'a36' ? 'ASHRAE 36 ' + _a36BuildingNounsCap(d).one + ' Readiness' : 'Executive Summary';
     resultPages.push(
       rptPage(pageN, 'Audit Report: ' + _tblName, bodyHTML, {
         hideIntHdr: true,
@@ -21217,31 +21183,12 @@ function rptPageASHRAE36CostEstimate(n, d, detailedSectionNo) {
       // lines). SEQ_DESC_CPL is scaled down proportionally to the narrower width (40 * 296.3/317.9,
       // floored) so a narrower description column doesn't make the estimate under-count lines.
       var SEQ_ROW_PAD_H = 8; // td padding 4px top + 4px bottom (item 10 density pass, 2026-08-03)
-      // Density pass (Matt's review, 2026-08-03): when this table's own <table> tag (_ratThead
-      // below) carries 'rpt-mp-dense' (RPT_MP_DENSE_ACTIVE), its text floors to
-      // RPT_MULTIPAGE_TABLE_MIN_PX (12px) instead of RPT_MIN_TEXT_PX (13.34px) — see
-      // RPT_MULTIPAGE_TABLE_FONT_REDUCTION_PT's header comment. A smaller font fits MORE
-      // characters per line, so every *_CPL constant below is scaled up by the same ratio
-      // (13.34/12 = 1.1117) and floored (never round up — the V-10/V-11 fitting method above is
-      // "the largest constant that never under-estimates a measured row"; flooring keeps that same
-      // conservative direction at the new size). Gated so RPT_MULTIPAGE_TABLE_FONT_REDUCTION_PT=0
-      // keeps the original V-10/V-11 constants (18/21/37) exactly.
-      // Item 10 density refit (2026-08-03): the previous font-ratio-scaled dense constants
-      // (20/23/41) over-estimated line counts enough to leave every Control Sequences page ~35%
-      // blank (7 rows on a page that really holds 8+) and hold the section at 3 pages. Re-fitted
-      // per the V-10 protocol — headless print-media measurement of ALL 15 real rows after the
-      // 4px-padding + un-bolded-name changes, then a grid search for the largest constants that
-      // never under-estimate a single measured row (total overshoot 103px across 15 rows). The
-      // un-bolded name column (item 9) fits more characters per line than the old bold fit
-      // assumed, which is part of why the old constants overshot. Non-dense fallbacks keep their
-      // original V-10/V-11 values.
-      var SEQ_NAME_CPL = RPT_MP_DENSE_ACTIVE ? 23 : 18;
-      var SEQ_REQ_CPL = RPT_MP_DENSE_ACTIVE ? 27 : 21;
-      var SEQ_DESC_CPL = RPT_MP_DENSE_ACTIVE ? 45 : 37;
+      var SEQ_NAME_CPL = 18;
+      var SEQ_REQ_CPL = 21;
+      var SEQ_DESC_CPL = 37;
       var SEQ_REQ_GAP = 3; // the sub-line's margin-top (fixed, not font-driven)
-      // One line height for all three columns, at the table's own floor (dense: 12px * 1.5 = 18;
-      // normal, same as before this pass: _rptTextLineH(1.5) = round(RPT_MIN_TEXT_PX * 1.5) = 20).
-      var _seqLineH = RPT_MP_DENSE_ACTIVE ? Math.round(RPT_MULTIPAGE_TABLE_MIN_PX * 1.5) : _rptTextLineH(1.5);
+      // One line height for all three columns: _rptTextLineH(1.5) = round(RPT_MIN_TEXT_PX * 1.5) = 20.
+      var _seqLineH = _rptTextLineH(1.5);
       var _reqText = sensorLine ? 'Requires: ' + sensorLine : '';
       var _nameH = Math.ceil((seqName || '').length / SEQ_NAME_CPL) * _seqLineH;
       var _reqH = _reqText ? SEQ_REQ_GAP + Math.ceil(_reqText.length / SEQ_REQ_CPL) * _seqLineH : 0;
@@ -21312,18 +21259,7 @@ function rptPageASHRAE36CostEstimate(n, d, detailedSectionNo) {
   // D-12 (2026-08-03): 28 -> 34, re-measured after the "ASHRAE 36 Sequences" title moved to the
   // 13pt section tier (26px box + its 8px margin-bottom).
   var RATIONALE_TITLE_H = detailed ? A36_DET_TITLE_H : 34; // measured, section title + its margin-bottom (OUTSIDE the table)
-  var RATIONALE_THEAD_H_NORMAL = 56; // measured 33 first page / 53 continuation; 56 covers both
-  // Density pass (Matt's review, 2026-08-03): when the table itself (_ratThead below) carries
-  // 'rpt-mp-dense' (RPT_MP_DENSE_ACTIVE), its head text floors to RPT_MULTIPAGE_TABLE_MIN_PX
-  // (12px) instead of RPT_MIN_TEXT_PX (13.34px). First estimate here was a simple font-ratio
-  // scale-down of RATIONALE_THEAD_H_NORMAL (51), which under-counted: the header line COUNT is
-  // set by whether "Number to Program" (3 words) wraps inside its narrow 13%-wide column, a
-  // discrete word-wrap outcome that does not scale linearly with font size the way a flowing
-  // body-text block does. Headless print-media measurement (getBoundingClientRect on the real
-  // <thead>) found 67px on every one of the table's pages (3 header lines x 18px dense line
-  // height + 12px padding = 66, +1 for sub-pixel rounding) -- corrected to the measured value.
-  // Gated so RPT_MULTIPAGE_TABLE_FONT_REDUCTION_PT=0 keeps RATIONALE_THEAD_H_NORMAL exactly.
-  var RATIONALE_THEAD_H = RPT_MP_DENSE_ACTIVE ? 68 : RATIONALE_THEAD_H_NORMAL; // measured 67; +1
+  var RATIONALE_THEAD_H = 56; // measured 33 first page / 53 continuation; 56 covers both
   var RATIONALE_SAFETY_H = 40; // single page-level margin, same convention as EXEC_SAFETY_H above
   // RATIONALE_INTRO_H removed (Matt, 2026-08-03, docx item 11): the V-10 intro sentence that sat
   // between the section title and the table is deleted, so the first page budgets like every
@@ -21386,17 +21322,8 @@ function rptPageASHRAE36CostEstimate(n, d, detailedSectionNo) {
   // V-10 (2026-08-03): fourth column added. "ASHRAE 36 Spec" also became "ASHRAE 36 Section" and
   // its cells read "Section 5.16.2" rather than "ASHRAE 36 §5.16.2" — "spec" is an abbreviation,
   // and the header already names the standard, so the cell no longer repeats it on every row.
-  // 'rpt-mp-dense' (Matt's review, 2026-08-03): the Control Sequences table is a real multi-page
-  // table on the Client D portfolio (measured 4 printed pages before this change) -- see
-  // RPT_MULTIPAGE_TABLE_FONT_REDUCTION_PT's header comment for the mechanism. Everything inside
-  // this <table> (head + rows + totals row) floors to RPT_MULTIPAGE_TABLE_MIN_PX instead of
-  // RPT_MIN_TEXT_PX; the section title (RATIONALE_TITLE_H) and the intro sentence
-  // (RATIONALE_INTRO_H), both OUTSIDE this <table>, are unaffected and keep the normal floor.
-  // Gated on RPT_MP_DENSE_ACTIVE so RPT_MULTIPAGE_TABLE_FONT_REDUCTION_PT=0 renders byte-identical
-  // to this table's pre-density-pass markup (no class at all, not just an inert one).
   var _ratThead =
     '<table' +
-    (RPT_MP_DENSE_ACTIVE ? ' class="rpt-mp-dense"' : '') +
     ' style="width:100%;border-collapse:collapse">' +
     '<thead><tr>' +
     '<th style="padding:6px 10px;font-size:10px;font-weight:700;text-transform:uppercase;' +
@@ -21423,7 +21350,7 @@ function rptPageASHRAE36CostEstimate(n, d, detailedSectionNo) {
   // (~100px across 15 rows) to strand the totals row alone on a third page while every page sat
   // ~35% empty. Measurement outranks a model: the full table is rendered once into a hidden
   // off-screen container at the report page's own type context (Arial via --rpt-font, 720px
-  // content width, the same _rptApplyMinFontFloor pass — including the .rpt-mp-dense lower floor —
+  // content width, the same _rptApplyMinFontFloor pass
   // that the visible report gets), each <tr>'s TRUE height is read back, and each token's estH
   // becomes that measured height +2px sub-pixel safety. The char model stays as the fallback for
   // any context where a DOM is unavailable or the measurement fails.
@@ -22247,7 +22174,7 @@ function rptPageASHRAE36SetpointReview(n, d, detailedTitle, simpleTitle) {
     return {
       occupied: _pairText(row.recOccHeat, row.recOccCool, _fmtDefaultVal),
       unoccupied: _pairText(row.avgRecUnoccHeat, row.avgRecUnoccCool, _fmtDefaultVal),
-      schedule: recSchedStartFmt && recSchedStopFmt ? 'occupied during each building’s open hours, unoccupied when closed' : '—',
+      schedule: recSchedStartFmt && recSchedStopFmt ? 'occupied during each ' + _a36BuildingNouns(d).one + '’s open hours, unoccupied when closed' : '—',
     };
   }
   // The most common value of a list (the first one wins a tie).
@@ -22269,7 +22196,7 @@ function rptPageASHRAE36SetpointReview(n, d, detailedTitle, simpleTitle) {
     if (fields.unoccupied !== _recBox.unoccupied) parts.push('unoccupied ' + fields.unoccupied + (row.unoccBasis && row.unoccBasis.length ? ' (the standard sets unoccupied heating by heating source: ' + _a36UnoccBasisText(row.unoccBasis) + ')' : ''));
     if (fields.schedule !== _recBox.schedule) parts.push(fields.schedule);
     return parts.length
-      ? '<div style="margin-top:3px;color:var(--rpt-page-text)">Standard for this building: ' + parts.join('; ') + '</div>'
+      ? '<div style="margin-top:3px;color:var(--rpt-page-text)">Standard for this ' + _a36BuildingNouns(d).one + ': ' + parts.join('; ') + '</div>'
       : '';
   }
   var thStyle =
@@ -22287,7 +22214,7 @@ function rptPageASHRAE36SetpointReview(n, d, detailedTitle, simpleTitle) {
   var _detailedReview = !!detailedTitle;
   // Saturday and Sunday are unoccupied for every building (the source file has no weekend times), so the Detailed review states it once in
   // the box above the table and not in every row.
-  var _eschWeekend = _detailedReview ? '' : '<br>Sat &amp; Sun: no times in the schedule data';
+  var _eschWeekend = _detailedReview ? '' : '<br>Sat &amp; Sun: not in the schedule';
   // The libraries whose around-the-clock units run every day of the week, from the owner's own knowledge of the building (the schedule import
   // holds one weekday): Matt 2026-12-10 "Merriam Plaza is 100% 24/7". Their 24-hour schedule prints as 24/7.
   var A36_ALL_WEEK_LIBRARIES = { 'Merriam Plaza Library': true };
@@ -22316,12 +22243,12 @@ function rptPageASHRAE36SetpointReview(n, d, detailedTitle, simpleTitle) {
   var _eschImportDates = buildingRows.map(function (r) { return r.eschImportedAt; }).filter(Boolean).sort();
   var _eschSourceNote = 'Mon&ndash;Fri'; // Matt 2026-12-10: the header says Mon-Fri, as in the sent report; no source or import note
   var _spColDefs = [
-    { w: 13, th: 'Building', td: tdBase, cell: function (r) { return '<span style="font-weight:600;color:var(--rpt-page-text)">' + _escHtml(_a36DisplayName(r)) + '</span>' + (r.unitNote ? '<div style="margin-top:3px;color:var(--rpt-page-text)">' + _escHtml(r.unitNote) + '</div>' : ''); } },
+    { w: 13, th: _a36BuildingNounsCap(d).one, td: tdBase, cell: function (r) { return '<span style="font-weight:600;color:var(--rpt-page-text)">' + _escHtml(_a36DisplayName(r)) + '</span>' + (r.unitNote ? '<div style="margin-top:3px;color:var(--rpt-page-text)">' + _escHtml(r.unitNote) + '</div>' : ''); } },
     { w: _detailedReview ? 15 : 17, th: 'Occupied' + thSub + 'Existing average</span>', td: tdCenter, cell: function (r) { return _pairText(r.avgHeat, r.avgCool, _fmtAvg, r.heatOnly); } },
     { w: _detailedReview ? 15 : 17, th: 'Unoccupied' + thSub + 'Existing average</span>', td: tdCenter, cell: function (r) { return _pairText(r.avgUnoccHeat, r.avgUnoccCool, _fmtAvg, r.heatOnly); } },
     { w: 17, th: (_detailedReview ? 'Default<br>Setpoints' : 'ASHRAE 36<br>Default'), td: tdCenter, zoneOnly: true, cell: function (r) { return r.singleZone ? '—' : _refCellFor(r); }, uniformNote: function (h) { var p = h.split('<br>'); return '<strong>' + (_detailedReview ? 'Default setpoints' : 'ASHRAE 36 default') + ':</strong> ' + p[0].replace(/^Occupied/, 'occupied') + '; ' + p[1].replace(/^Unoccupied/, 'unoccupied'); } },
-    { w: _detailedReview ? 12 : 10, th: 'Deadband' + thSub + 'Existing average</span>', td: tdCenter, cell: function (r) { return r.heatOnly ? (_detailedReview ? 'No cooling' : '—') : _fmtDeadband(r); } },
-    { w: _detailedReview ? 17 : 14, th: 'Existing<br>Schedule' + thSub + (_detailedReview ? _eschSourceNote : 'as imported, Sat &amp; Sun') + '</span>', td: tdCenter, cell: _eschCellFor, uniformNote: function (h) { return h === 'Not part of this review' ? '' : '<strong>Existing schedule for every building:</strong> ' + h.replace(/<br>/g, '; '); }, dropIf: function (h) { return h === 'Not part of this review'; } },
+    { w: 13, th: 'Deadband' + thSub + 'Existing average</span>', td: tdCenter, cell: function (r) { return r.heatOnly ? (_detailedReview ? 'No cooling' : '—') : _fmtDeadband(r); } },
+    { w: _detailedReview ? 17 : 14, th: 'Existing<br>Schedule' + thSub + (_detailedReview ? _eschSourceNote : 'Weekdays, Sat &amp; Sun') + '</span>', td: tdCenter, cell: _eschCellFor, uniformNote: function (h) { return h === 'Not part of this review' ? '' : '<strong>Existing schedule for every ' + _a36BuildingNouns(d).one + ':</strong> ' + h.replace(/<br>/g, '; '); }, dropIf: function (h) { return h === 'Not part of this review'; } },
     { w: _detailedReview ? 26 : 25, th: 'Status', td: tdBase, keep: true, cell: function (r) { return _statusLine(r); } } // Matt 2026-12-10: the status only,
   ];
   // The recommendation shared by most buildings: printed once in the box above the table.
@@ -22383,7 +22310,7 @@ function rptPageASHRAE36SetpointReview(n, d, detailedTitle, simpleTitle) {
   });
   var _shownCount = Object.keys(_shownNames).length;
   var _singleCount = Object.keys(_singleNames).length;
-  var summaryParts = [_shownCount + ' building' + (_shownCount !== 1 ? 's' : '')];
+  var summaryParts = [_shownCount + ' ' + (_shownCount !== 1 ? _a36BuildingNouns(d).many : _a36BuildingNouns(d).one)];
   if (needsReviewTotal > 0) summaryParts.push(needsReviewTotal + ' to reprogram to the standard setpoints');
   if (matchesTotal > 0) summaryParts.push(matchesTotal + ' match the standard defaults');
   if (noneJudgedTotal > 0) summaryParts.push(noneJudgedTotal + ' with no zones judged against the standard defaults');
@@ -22426,7 +22353,7 @@ function rptPageASHRAE36SetpointReview(n, d, detailedTitle, simpleTitle) {
       '<div style="font-size:10px;color:var(--rpt-page-text);line-height:1.6">' +
       // Matt 2026-11-25 6e4b6e04: the zone setpoint data has no carbon dioxide setpoint; the minimum outdoor air reset of an air handling unit is a sequence, described in the chapters.
       'Carbon dioxide setpoints are not part of this review: it compares temperature setpoints only. ' +
-      'The chapters of the libraries describe each air handling unit that resets its minimum outdoor air on the carbon dioxide level.' +
+      'The chapters of the ' + _a36BuildingNouns(d).many + ' describe each air handling unit that resets its minimum outdoor air on the carbon dioxide level.' +
       '</div>' +
       '</div>';
   }
@@ -22461,7 +22388,7 @@ function rptPageASHRAE36SetpointReview(n, d, detailedTitle, simpleTitle) {
     exclusionNote =
       '<div class="rpt-a36-callout" style="margin-top:10px">' +
       '<div style="font-size:10px;color:var(--rpt-page-text);line-height:1.6">' +
-      (_detailedReview ? '' : 'This review covers the zone terminal equipment of each building: variable air volume boxes, fan-powered boxes, dual-duct boxes, fan coil units and zone controllers. ') +
+      (_detailedReview ? '' : 'This review covers the zone terminal equipment of each ' + _a36BuildingNouns(d).one + ': variable air volume boxes, fan-powered boxes, dual-duct boxes, fan coil units and zone controllers. ') +
       (_singleBuildings.length
         ? _libraryNames(_singleBuildings) + (_singleBuildings.length === 1 ? ' has' : ' have') + ' no zone terminal equipment. ' + (_singleBuildings.length === 1 ? 'Its single-zone units are' : 'Their single-zone units are') + ' listed with their current setpoints.' + _singleBuildings.map(function (b) { var ou = (_sb.extraUnitsByBuilding || {})[b.name] || []; return ou.length ? ' ' + _escHtml(_a36DisplayName(b)) + ' also has ' + (ou.length === 1 ? 'one other unit' : _a36DetCountWord(ou.length) + ' other units') + ' that ' + (ou.length === 1 ? 'reports' : 'report') + ' setpoints: ' + _a36DetJoin(ou.map(function (u) { return _escHtml(u.name); })) + '.' : ''; }).join('') + (_detailedReview ? ' ' : ' The review compares zone terminal units with the standard defaults, so it shows no comparison for them. ')
         : '') +
@@ -22478,13 +22405,13 @@ function rptPageASHRAE36SetpointReview(n, d, detailedTitle, simpleTitle) {
   var preamble =
     '<div style="font-size:11px;color:var(--rpt-page-text);line-height:1.6;margin-bottom:10px">' +
     // Matt 2026-11-25 6e4b6e04: the table shows the building averages, no zone-type split; the difference of the two standards is explained once.
-    'The table compares the average zone setpoints programmed in each building with the Control Service Company standard setpoints and schedule. ' +
+    'The table compares the average zone setpoints programmed in each ' + _a36BuildingNouns(d).one + ' with the Control Service Company standard setpoints and schedule. ' +
     'The Control Service Company standard is set for comfort. The owner keeps control of the setpoints. ' +
     (_detailedReview
       ? 'The Status column gives the number of zones whose setpoints differ from the standard.'
-      : 'Occupied setpoints are the temperatures held while the building is in use. Unoccupied setpoints are the temperatures held while it is empty. The deadband is the gap between the heating and cooling setpoints. ' +
+      : 'Occupied setpoints are the temperatures held while the ' + _a36BuildingNouns(d).one + ' is in use. Unoccupied setpoints are the temperatures held while it is empty. The deadband is the gap between the heating and cooling setpoints. ' +
         'The Status column gives the number of zones whose setpoints differ from the standard. ' +
-        'Existing values shown are building averages across all zone equipment in the building automation system.') +
+        'Existing values shown are ' + _a36BuildingNouns(d).one + ' averages across all zone equipment in the building automation system.') +
     '</div>';
 
   // ── Pagination (Issue 6 + Fix B correction 2026-06-18) ───────────────────
@@ -23181,11 +23108,11 @@ function rptPageASHRAE36ProposalCover(n, d) {
   var roomCo2 = _rptA36TierCostData(d).roomCo2;
   var deviceParts = roomCo2 && complianceDevices > 0 && complianceDevices + roomCo2.qty === counts.sensors ? { compliance: complianceDevices, room: roomCo2.qty } : null;
   var summaryFirst =
-    'Control Service Company reviewed the building automation system at the ' + rptCount(nBld) + ' ' + (nBld === 1 ? bldNouns.one : bldNouns.many) + ' in this assessment.' +
+    'Control Service Company reviewed the building automation system at the ' + _a36BuildingCountPhrase(d, nBld) + ' in this assessment.' +
     (workTypes > 0 && auditInfo && workTypes === auditInfo.types ? ' This proposal covers the opportunities in the Audit Report.' : workTypes > 0 ? ' This proposal covers part of the opportunities in the Audit Report.' : '') + // no count of kinds or units (Manager 2026-12-15)
     ' This proposal gives the work and the estimated price of three options.';
   var summarySecond =
-    'The readiness score is <strong>' + p.composite + '%</strong>. To meet ASHRAE Guideline 36, the industry standard for how this equipment should be controlled, the buildings need <strong>' +
+    'The readiness score is <strong>' + p.composite + '%</strong>. To meet ASHRAE Guideline 36, the industry standard for how this equipment should be controlled, the ' + (nBld === 1 ? bldNouns.one + ' needs' : bldNouns.many + ' need') + ' <strong>' +
     rptCount(counts.sensors) + (counts.sensors === 1 ? ' device' : ' devices') + ' installed</strong> and <strong>' + rptCount(counts.sequences) + ' control ' +
     (counts.sequences === 1 ? 'sequence' : 'sequences') + ' programmed</strong>.' +
     (deviceParts
@@ -23195,8 +23122,8 @@ function rptPageASHRAE36ProposalCover(n, d) {
     ' A device is a sensor or an actuator. A control sequence is a set of rules that tells equipment how to run.';
   if (_rptA36ScopeOnly(d)) {
     // counts only, no price and no option other than Full Scope (Matt 2026-12-15)
-    summaryFirst = 'Control Service Company reviewed the building automation system at the ' + rptCount(nBld) + ' ' + (nBld === 1 ? bldNouns.one : bldNouns.many) + ' in this assessment. This proposal lists all the work of Full Scope for the opportunities in the Audit Report.';
-    summarySecond = 'The readiness score is <strong>' + p.composite + '%</strong>. Full Scope installs <strong>' + rptCount(fullScopeFacts.devices) + (fullScopeFacts.devices === 1 ? ' device' : ' devices') + '</strong> and programs <strong>' + rptCount(fullScopeFacts.sequences) + ' control ' + (fullScopeFacts.sequences === 1 ? 'sequence' : 'sequences') + '</strong> at the ' + rptCount(nBld) + ' ' + (nBld === 1 ? bldNouns.one : bldNouns.many) + '. A device is a sensor or an actuator. A control sequence is a set of rules that tells equipment how to run.';
+    summaryFirst = 'Control Service Company reviewed the building automation system at the ' + _a36BuildingCountPhrase(d, nBld) + ' in this assessment. This proposal lists all the work of Full Scope for the opportunities in the Audit Report.';
+    summarySecond = 'The readiness score is <strong>' + p.composite + '%</strong>. Full Scope installs <strong>' + rptCount(fullScopeFacts.devices) + (fullScopeFacts.devices === 1 ? ' device' : ' devices') + '</strong> and programs <strong>' + rptCount(fullScopeFacts.sequences) + ' control ' + (fullScopeFacts.sequences === 1 ? 'sequence' : 'sequences') + '</strong> at the ' + _a36BuildingCountPhrase(d, nBld) + '. A device is a sensor or an actuator. A control sequence is a set of rules that tells equipment how to run.';
   }
   var execSummary =
     '<div style="' + HEAD + '">Executive Summary</div>' +
@@ -23694,7 +23621,6 @@ function _rptA36LowerWords(s) {
 function _rptA36ScopeFirstUpper(s) {
   return s.charAt(0).toUpperCase() + s.slice(1);
 }
-
 // ─── Service Proposal: work by opportunity type (Matt 2026-12-13) ────────────────────────────────────────────────────────
 // "Group the work by type like in the Audit Report." The Audit Report numbers its opportunities by type (_a36DetModel: f.n). This section lists
 // the priced work of the three options under the same type numbers and names. The cost lines are the ones of _rptA36OppDetail (one line per
@@ -23763,17 +23689,25 @@ function _rptA36TypeWorkName(type) {
   if (keys.length > 0 && keys.every(programName) && programNames.length === 1) return _rptA36ScopeFirstUpper(programNames[0]);
   return _rptA36SentenceCase(type.name);
 }
-// Sentence case: the first word with a capital, the others in lower case; a word with a digit or all capitals (CO2, BAS) stays as it is.
+// Sentence case: the first word with a capital, the others in lower case; a word with a digit, a word of capitals (CO2, BAS, VFDs) and a word with a capital inside (WebCTRL) stay as they are.
+// The parts of a hyphenated word are each judged ("Occupancy-Based" -> "Occupancy-based").
 function _rptA36SentenceCase(text) {
+  var keepWord = function (part) {
+    return /[0-9]/.test(part) || /^[A-Z]{2,}/.test(part) || /[a-z][A-Z]/.test(part);
+  };
   return String(text)
     .split(' ')
     .map(function (word, i) {
-      if (/[0-9]/.test(word) || /^[A-Z]{2,}$/.test(word)) return word;
-      return i === 0 ? word.charAt(0).toUpperCase() + word.slice(1).toLowerCase() : word.toLowerCase();
+      return word
+        .split('-')
+        .map(function (part, k) {
+          if (keepWord(part)) return part;
+          return i === 0 && k === 0 ? part.charAt(0).toUpperCase() + part.slice(1).toLowerCase() : part.toLowerCase();
+        })
+        .join('-');
     })
     .join(' ');
 }
-
 /**
  * _rptA36TypeWorkModel(d) - the priced work of the three options, by opportunity type. Returns null when nothing is priced. Cached on d.
  *   { types: [{ n, name, libs: [library display names of the Audit], rows: [{ opp, lib, lines: { tierKey: cost line } }] }] in number order (all types
@@ -23933,7 +23867,7 @@ function _rptA36WorkTable(widths, headers, rowsHtml, groups, heavyCols) {
         col++;
       } else {
         top += _rptA36WorkCell(_escHtml(g.text), { th: true, attrs: 'colspan="' + g.span + '"', extra: heavyStyle });
-        for (var i = 0; i < g.span; i++) bottom += _rptA36WorkCell(_escHtml(headers[col + i]), { th: true, extra: i === 0 ? heavyStyle : '' });
+        for (var i = 0; i < g.span; i++) bottom += _rptA36WorkCell(_escHtml(headers[col + i]), { th: true, extra: 'padding:2px 1px;' + (i === 0 ? heavyStyle : '') });
         col += g.span;
       }
     });
@@ -23964,12 +23898,7 @@ function _rptA36WorkTableToken(head, widths, headers, rowsHtml, groups) {
 // The html of one part of a table token: its heading, the column headers and the rows of the part.
 function _rptA36WorkPartHTML(tok, rows, label, first) {
   var html = tok.head(label, first) + _rptA36WorkTable(tok.widths, tok.headers, rows, tok.groups, tok.heavyCols);
-  // tok.compact (the monthly tables): one less pixel above and below the text of a cell, so two 13-row tables share a page.
-  if (tok.dense) {
-    // a table of 14 columns (the monthly tables): the dense 9 pt text of RPT_MULTIPAGE_TABLE_MIN_PX, narrow cell padding (the .rpt-mp-dense floor of _rptApplyMinFontFloor)
-    html = html.replace(/<table style=/g, '<table class="rpt-mp-dense" style=').replace(new RegExp('font-size:' + RPT_MIN_TEXT_PX + 'px', 'g'), 'font-size:' + RPT_MULTIPAGE_TABLE_MIN_PX + 'px').replace(/padding:2px 5px/g, 'padding:1px 2px');
-    return html;
-  }
+  // tok.compact (the monthly tables): one less pixel above and below the text of a cell.
   return tok.compact ? html.replace(/padding:2px 5px/g, 'padding:1px 5px') : html;
 }
 
@@ -24083,6 +24012,7 @@ function _rptA36WorkByTypeTokens(d) {
     };
   };
   var cost = _rptA36TierCostData(d);
+  var buildingNouns = _a36BuildingNounsCap(d); // "Library" only when every building is a library, else "Building" (one source: _a36BuildingNouns)
   var ALL_HEADS = ['Devices', 'Sequences', 'Program changes'];
   // The count columns of each option: Devices, Sequences and Updates; Compliance keeps Devices and Sequences unless it holds an update.
   var colsOf = {};
@@ -24095,7 +24025,7 @@ function _rptA36WorkByTypeTokens(d) {
   _rptA36TierKeys(d).forEach(function (k) { countHeads = countHeads.concat(ALL_HEADS.slice(0, colsOf[k])); });
   // The column groups of the count tables: the first columns stand alone, then one group for each option with its count columns.
   var countGroups = function (withNumber) {
-    var g = withNumber ? [{ text: 'Opportunity type', alone: true }] : [{ text: 'Library', alone: true }]; // no No. column (Matt 2026-12-15)
+    var g = withNumber ? [{ text: 'Opportunity type', alone: true }] : [{ text: buildingNouns.one, alone: true }]; // no No. column (Matt 2026-12-15)
     _rptA36TierKeys(d).forEach(function (k) { g.push({ text: _RPT_A36_TIER_LABELS[k], span: colsOf[k] }); });
     return g;
   };
@@ -24120,27 +24050,60 @@ function _rptA36WorkByTypeTokens(d) {
     tokens.push(kindToken);
   }
   // Work by opportunity type
-  var typeRows = [];
   var typeRight = rangeFrom(1, countCols);
   var isFoldedRow = _rptA36IsFoldedRow;
+  // One row for one measure (Matt 2026-12-18): the rows of the table are entries { label, isType, rowsByTier }; two entries with the same name in any letter case are ONE entry (the priced
+  // rows of both, counted once by _a36CountRows), printed with the Audit's own name of the type. The folded program of a root ("Duct static pressure reset" under the supply air temperature
+  // reset) and the type of the Audit of the same measure ("Duct Static Pressure Reset") were two sources of one name. The sensor checks (labor only) are no type: they are one row under Other work.
+  var typeEntries = [];
+  var checkRowsByTier = {};
+  var addTypeEntry = function (rawLabel, rowsByTier, isType) {
+    var label = _rptA36SentenceCase(rawLabel); // the one place a row label of the table is made: sentence case
+    var nameKey = label.toLowerCase();
+    var at = -1;
+    typeEntries.forEach(function (e, i) { if (e.label.toLowerCase() === nameKey) at = i; });
+    if (at < 0) {
+      typeEntries.push({ label: label, isType: isType, rowsByTier: rowsByTier });
+      return;
+    }
+    var entry = typeEntries[at];
+    _rptA36TierKeys(d).forEach(function (k) { entry.rowsByTier[k] = (entry.rowsByTier[k] || []).concat(rowsByTier[k] || []); }); // skip-ok: a tier with no rows yet starts empty; no row is dropped
+    if (isType && !entry.isType) {
+      // the Audit's name of the type and the place of the type: the row moves to where the type stands in the Audit's order
+      typeEntries.splice(at, 1);
+      typeEntries.push({ label: label, isType: true, rowsByTier: entry.rowsByTier });
+    }
+  };
   model.types.forEach(function (type) {
     if (!type.rows.length) return;
     var foldedRowsOf = {};
     var ownByTier = {};
+    var hadCheck = false;
     _rptA36TierKeys(d).forEach(function (k) {
       var rows = [];
       type.rows.forEach(function (row) { if (row.lines[k]) rows = rows.concat(row.lines[k].rows); });
+      var checks = rows.filter(function (r) { return r.isSensorCheck; });
+      if (checks.length) hadCheck = true;
+      checkRowsByTier[k] = (checkRowsByTier[k] || []).concat(checks); // skip-ok: the first check of a tier starts the list; every check prints in the Sensor check row
+      rows = rows.filter(function (r) { return !r.isSensorCheck; });
       ownByTier[k] = rows.filter(function (r) { return !isFoldedRow(type, r); });
       type.foldedWork.forEach(function (fk) {
         (foldedRowsOf[fk] = foldedRowsOf[fk] || {})[k] = rows.filter(function (r) { return isFoldedRow(type, r) && _rptA36ScopeRowKey(r) === fk; });
       });
     });
-    typeRows.push(_rptA36Row([type.auditName || type.name].concat(cellsOf(ownByTier)), { right: typeRight })); // the Audit's own name of the type (Matt 2026-12-15)
+    var hasOwnRows = _rptA36TierKeys(d).some(function (k) { return ownByTier[k].length > 0; });
+    if (hasOwnRows || !hadCheck) addTypeEntry(type.auditName || type.name, ownByTier, true); // the Audit's own name of the type (Matt 2026-12-15); a type of sensor readings only has no row: its checks are the Sensor check row
     // a program folded into the root of the type has a row of its own under the root, with no number: the Audit numbers only its types (Matt 2026-12-15, no 11a)
     type.foldedWork.forEach(function (fk) {
       var any = _rptA36TierKeys(d).some(function (k) { return foldedRowsOf[fk][k].length > 0; });
-      if (any) typeRows.push(_rptA36Row([_rptA36ScopeFirstUpper(A36_SCOPE_PROGRAM[fk].plain)].concat(cellsOf(foldedRowsOf[fk])), { right: typeRight }));
+      if (any) addTypeEntry(_rptA36ScopeFirstUpper(A36_SCOPE_PROGRAM[fk].plain), foldedRowsOf[fk], false);
     });
+  });
+  var typeRows = [];
+  typeEntries.forEach(function (entry) {
+    var cells = cellsOf(entry.rowsByTier);
+    if (cells.every(function (c) { return c === _RPT_A36_DASH; })) return; // skip-ok: no count in any column; its priced rows print in the Itemized appendix. A row with a dash in every column is no work: it does not print
+    typeRows.push(_rptA36Row([entry.label].concat(cells), { right: typeRight }));
   });
   // The other work of each option (the priced rows of no opportunity): one row for each item with its count, never one unnamed row. The control points not in the BAS point list are
   // not here (they are listed in the Itemized tables); the fault report software has no count column: the Work cell holds its unit word.
@@ -24149,7 +24112,7 @@ function _rptA36WorkByTypeTokens(d) {
   _rptA36TierKeys(d).forEach(function (k) {
     model.details[k].included.forEach(function (it) {
       if (!(it.rows || []).length) return;
-      if (/^\d*\s*control points not in the BAS/i.test(it.item)) return;
+      if (/^\d*\s*control points? not in the BAS/i.test(it.item)) return; // skip-ok: programming-only points; they print in the Itemized appendix
       var name = _rptA36SentenceCase(String(it.item).replace(/^\d+\s+/, ''));
       if (!otherByName[name]) {
         otherByName[name] = {};
@@ -24158,7 +24121,22 @@ function _rptA36WorkByTypeTokens(d) {
       otherByName[name][k] = (otherByName[name][k] || []).concat(it.rows || []);
     });
   });
-  if (otherNames.length) typeRows.push(_rptA36SubRow('Other work', 1 + countCols));
+  // The sensor checks (labor only) of every reported sensor reading: ONE row of the checks, its count in the Program changes column (the checks are priced updates, _a36CountRows). The
+  // sensor and the reading are in the Itemized tables, never a row label here (Matt 2026-12-18: a check, and an optional replacement; the label says what is priced).
+  var checkName = 'Sensor check (labor only)';
+  var checkCells = cellsOf(checkRowsByTier);
+  var hasCheckRow = checkCells.some(function (c) { return c !== _RPT_A36_DASH; });
+  var otherRowsOut = [];
+  otherNames.forEach(function (name) {
+    var reportCount = 0;
+    _rptA36TierKeys(d).forEach(function (k) {
+      (otherByName[name][k] || []).forEach(function (r) { if (r.isFddAddon) reportCount += r.qty || 0; }); // skip-ok: an option with no rows of this name has nothing to count
+    });
+    if (reportCount > 0 || cellsOf(otherByName[name]).some(function (c) { return c !== _RPT_A36_DASH; })) otherRowsOut.push(name); // no empty work line
+  });
+  otherNames = otherRowsOut;
+  if (otherNames.length || hasCheckRow) typeRows.push(_rptA36SubRow('Other work', 1 + countCols));
+  if (hasCheckRow) typeRows.push(_rptA36Row([checkName].concat(checkCells), { right: typeRight }));
   otherNames.forEach(function (name) {
     var reports = 0;
     _rptA36TierKeys(d).forEach(function (k) {
@@ -24193,8 +24171,8 @@ function _rptA36WorkByTypeTokens(d) {
     });
     typeRows.push(_rptA36Row(replCells, { right: typeRight, kind: 'apart' }));
   }
-  // Each count column has the width of its header word at the dense 9 pt text of the monthly tables (RPT_MULTIPAGE_TABLE_MIN_PX); the name columns take the rest.
-  var headWidth = { Devices: 7.6, Sequences: 9.9, 'Program changes': 8.6 };
+  // Each count column has the width of its header word at the 10 pt text; the name columns take the rest.
+  var headWidth = { Devices: 8.2, Sequences: 10.4, 'Program changes': 8.4 }; // the widest header word (bold, 10 pt) inside a cell with 1 px of padding
   var countWidths = countHeads.map(function (h) { return headWidth[h]; });
   var countShare = countWidths.reduce(function (s, v) { return s + v; }, 0);
   var typeWidths = [100 - countShare].concat(countWidths);
@@ -24202,19 +24180,21 @@ function _rptA36WorkByTypeTokens(d) {
   typeToken.key = 'type';
   typeToken.keep = true;
   typeToken.compact = true;
-  typeToken.dense = true;
   tokens.push(typeToken);
   // The line under the table: what a Program changes cell counts. The kinds are the ones of the rows _a36CountRows counts as updates (phase 2 rows with no sequence), only the kinds that occur.
   var changeKinds = [];
-  var hasChecks = false;
+  var hasSensorCheck = false; // a Sensor check (labor only) row counts in the Program changes column, so the note names it
   var addKind = function (text) {
     if (changeKinds.indexOf(text) < 0) changeKinds.push(text);
   };
   _rptA36TierKeys(d).forEach(function (k) {
     _rptA36TierRowsOn(d, k).forEach(function (r) {
       if (r.phase !== 2 || r.seqKey || r.isFddAddon) return; // skip-ok: only phase-2 program rows are counted here; other rows count in their own kinds
-      if (r.isSensorCheck) hasChecks = true; // a check is no change of programming: the note says it counts in the column (Matt 2026-12-18: name a line for what it prices)
-      else if (A36_SCOPE_OVERRIDE_PLAIN[r.oppKey]) addKind('overrides released');
+      if (r.isSensorCheck) {
+        hasSensorCheck = true;
+        return; // skip-ok: a check is no change of programming kind: it is named in the note as its own part (sensor checks, labor only)
+      }
+      if (A36_SCOPE_OVERRIDE_PLAIN[r.oppKey]) addKind('overrides released');
       else if (r.oppKey === 'zoneSetpoints') addKind('zone setpoints');
       else if (r.oppKey === 'schedules') addKind('schedules');
       else if (r.oppKey === 'lightingSchedule') addKind('lighting schedules');
@@ -24224,8 +24204,11 @@ function _rptA36WorkByTypeTokens(d) {
   });
   var kindOrder = ['zone setpoints', 'schedules', 'lighting schedules', 'terminal unit programs', 'overrides released', 'disabled sequences re-enabled', 'offline unit checks'];
   changeKinds.sort(function (x, y) { return kindOrder.indexOf(x) - kindOrder.indexOf(y); });
-  if (changeKinds.length || hasChecks) {
-    var noteText = (changeKinds.length ? 'Program changes: changes to existing programming (' + changeKinds.join(', ') + ').' : 'Program changes:') + (hasChecks ? (changeKinds.length ? ' The column also counts the sensor checks (labor only).' : ' the sensor checks (labor only).') : '');
+  if (changeKinds.length || hasSensorCheck) {
+    var noteParts = [];
+    if (changeKinds.length) noteParts.push('changes to existing programming (' + changeKinds.join(', ') + ')');
+    if (hasSensorCheck) noteParts.push('sensor checks (labor only)');
+    var noteText = 'Program changes: ' + noteParts.join(' and ') + '.';
     var noteToken = _rptA36BlockToken('<div style="font-size:13px;color:var(--rpt-page-text);line-height:1.38">' + _escHtml(noteText) + '</div>', 'proposalScope');
     noteToken.key = 'typeNote';
     tokens.push(noteToken);
@@ -24235,7 +24218,7 @@ function _rptA36WorkByTypeTokens(d) {
   var libOrder = [];
   _rptA36TierKeys(d).forEach(function (k) {
     _rptA36TierRowsOn(d, k).forEach(function (r) {
-      var name = r.building ? (r.building === _RPT_A36_SERVER_BUILDING ? 'WebCTRL server (all libraries)' : rptBuildingDisplayName(r.building)) : 'Portfolio';
+      var name = r.building ? (r.building === _RPT_A36_SERVER_BUILDING ? 'WebCTRL server (all ' + buildingNouns.many.toLowerCase() + ')' : rptBuildingDisplayName(r.building)) : 'Portfolio';
       if (!libs[name]) {
         libs[name] = {};
         libOrder.push(name);
@@ -24257,9 +24240,8 @@ function _rptA36WorkByTypeTokens(d) {
   });
   libRows.push(_rptA36Row(libTotal, { right: libRight, bold: true }));
   var libWidths = [100 - countShare].concat(countWidths);
-  var libraryToken = _rptA36WorkTableToken(heading('Work by Library'), libWidths, ['Library'].concat(countHeads), libRows, countGroups(false));
+  var libraryToken = _rptA36WorkTableToken(heading('Work by ' + buildingNouns.one), libWidths, [buildingNouns.one].concat(countHeads), libRows, countGroups(false));
   libraryToken.key = 'library';
-  libraryToken.dense = true;
   libraryToken.keep = true; // one table on one page when it fits
   libraryToken.compact = true; // the compact padding of the monthly tables, so the next table can follow on the page
   tokens.push(libraryToken);
@@ -25567,11 +25549,10 @@ function _rptA36AppendixTableParts(title, items, withSav, scopeOnly) {
   });
   closeLibrary();
   // no option total row (Matt 2026-12-15): the libraries have a subtotal; the option total is in the Cost Summary and the Cost and Savings by Measure tables
-  // The appendix is a long multi-page table: it takes the 9 pt text of the dense tables (RPT_MULTIPAGE_TABLE_MIN_PX, token.dense). The widths fit the longest item name on one line where the text allows.
-  var widths = scopeOnly ? [82, 18] : withSav ? [38, 10, 14, 19, 19] : [47, 12, 18, 23];
+  // The appendix is a long multi-page table at the 10 pt text of every client report. The widths fit the longest item name on one line where the text allows.
+  var widths = scopeOnly ? [82, 18] : withSav ? [47, 11, 11, 16, 15] : [50, 12, 16, 22]; // the item name column is as wide as the 10 pt number and header words of the others allow
   var heads = scopeOnly ? ['Item', 'Quantity'] : ['Item', 'Quantity', 'Unit cost ($)', _RPT_A36_HEAD_COST].concat(withSav ? [_RPT_A36_HEAD_SAVINGS] : []);
   var token = _rptA36WorkTableToken(_rptSavHead(title), widths, heads, rowsHtml, null);
-  token.dense = true;
   var budget = _rptContentBudget('flush') - 28;
   var continued = function (at) {
     return at > 0 && meta[at].lib !== null && !meta[at].head && meta[at - 1].lib === meta[at].lib ? [_rptA36SubRow(meta[at].lib + ' (continued)', width)] : [];
@@ -25851,7 +25832,7 @@ function _rptA36RecommendedTimelineHTML(d) {
   if (withSavings) totalCells.push(_fmtUSD(data.total.savings));
   rows.push(_rptA36Row(totalCells, { right: right, bold: true }));
   widths = withSavings ? [8, 26, 10, 31, 12.5, 12.5] : [10, 32, 12, 28, 18];
-  heads = ['Step', 'Work', 'Libraries', 'Quantity', _RPT_A36_HEAD_COST].concat(withSavings ? [_RPT_A36_HEAD_SAVINGS] : []);
+  heads = ['Step', 'Work', _a36BuildingNounsCap(d).many, 'Quantity', _RPT_A36_HEAD_COST].concat(withSavings ? [_RPT_A36_HEAD_SAVINGS] : []);
   return '<div style="margin-top:6px">' + _rptA36TableBlock('Recommended: Order of Work', widths, heads, rows, '1') + '</div>';
 }
 
@@ -26067,7 +26048,7 @@ function rptPageASHRAE36ProposalPricing(n, d, opts) {
       // (_rptA36PagesFromTokens) places it, so a short table shares the page of the table before it (Matt 2026-12-14: "5-10 pages at most").
       // No Audit number column (Matt 2026-12-15: the proposal matches the Audit Report): a measure can hold the work of several Audit types (an override folded into its reset),
       // so a measure carries no Audit number. The Work by Opportunity Type table is the one that maps the work to the Audit's numbers.
-      var itHeads = ['Work', 'Libraries', 'Quantity'].concat(scopeOnly ? [] : [_RPT_A36_HEAD_COST]).concat(withSav ? [_RPT_A36_HEAD_SAVINGS, _RPT_A36_HEAD_YEARS] : []);
+      var itHeads = ['Work', _a36BuildingNounsCap(d).many, 'Quantity'].concat(scopeOnly ? [] : [_RPT_A36_HEAD_COST]).concat(withSav ? [_RPT_A36_HEAD_SAVINGS, _RPT_A36_HEAD_YEARS] : []);
       var itWidths = scopeOnly ? [64, 18, 18] : withSav ? [41, 10, 10, 13, 13, 13] : [55, 13, 13, 19];
       var itRight = scopeOnly ? [1, 2] : withSav ? [1, 2, 3, 4, 5] : [1, 2, 3];
       var countText = function (v) { return v === null || v === undefined ? '' : rptCount(v || 0); };
@@ -26202,7 +26183,7 @@ function rptPageASHRAE36PointInventory(n, d, appendixTitle) {
     '<thead><tr>' +
     '<th style="' +
     thBase +
-    '">Building</th>' +
+    '">' + _a36BuildingNounsCap(d).one + '</th>' +
     '<th style="' +
     thRight +
     '">Total Points</th>' +
@@ -26433,13 +26414,13 @@ function _a36NoFindingNamed(cat, hit) {
 }
 // named (optional): the units of this type that a building-wide opportunity names (Matt 2026-11-25 6e4b6e04): the row then says what is true: no
 // sensor or point opportunity, and that the building-wide items below name units of this type.
-function _a36NoFindingText(cat, n, named) {
+function _a36NoFindingText(cat, n, named, siteNoun) {
   if (named > 0) {
     return 'No sensor or point opportunities; see the building-wide items below.';
   }
   // Not every unit needs every lighting point, and a building whose exterior lighting has a photocell point on some units has no photocell
   // opportunity while other exterior units have none (Lenexa, Merriam 2026-12-09): the row claims no point, it points to the chapter facts.
-  if (cat === 'lighting') return 'No opportunities: the lighting points of the ' + (n === 1 ? 'unit are' : 'units are') + ' listed in the chapter of the library';
+  if (cat === 'lighting') return 'No opportunities: the lighting points of the ' + (n === 1 ? 'unit are' : 'units are') + ' listed in the chapter of the ' + siteNoun;
   var req = typeof EM_POINT_CATEGORIES !== 'undefined' && EM_POINT_CATEGORIES[cat] ? EM_POINT_CATEGORIES[cat].filter(function (c) { return c.required; }).length : 0;
   var seqs = typeof EM_SEQUENCE_DEFS !== 'undefined' ? EM_SEQUENCE_DEFS.filter(function (sd) { return (sd.equipTypes || []).indexOf(cat) > -1; }).length : 0;
   if (req && seqs) return 'No opportunities: ' + (n === 1 ? 'has' : 'have') + ' every sensor, point and control sequence the audit checks';
@@ -27959,12 +27940,11 @@ var A36_DET_TH =
 var A36_DET_TD = 'padding:4px 8px;font-size:13.34px;vertical-align:top;color:var(--rpt-page-text);border:1px solid var(--rpt-border)';
 
 // <table> opening + colgroup + header row. widths = percents; heads = header words.
-// opts (optional): { cls } the class of the table (rpt-mp-dense: the 12 px text floor of a dense table); { th } the header cell style.
+// opts (optional): { th } the header cell style.
 function _a36DetTableOpen(widths, heads, opts) {
   opts = opts || {};
   return (
     '<table' +
-    (opts.cls ? ' class="' + opts.cls + '"' : '') +
     ' style="width:100%;border-collapse:collapse;table-layout:fixed;margin:0 0 10px 0"><colgroup>' +
     widths
       .map(function (w) {
@@ -28533,7 +28513,7 @@ function _a36DetHeadline(f, g, units, kind, o) {
   var tot = o.dcvNarrow && f.groupTotal ? f.groupTotal : f.total; // a CO2 count is against the whole group (the note says what the others are)
   var plural = !!g && tot !== 1 && !(units === 1 && tot > 1); // "1 of the 2 units has"
   var subject;
-  if (!g) subject = 'The building';
+  if (!g) subject = 'The ' + o.siteNoun;
   else if (tot <= 1) subject = 'The ' + typeOne;
   else if (units >= tot) subject = (tot === 2 ? 'Both ' : 'All ' + _a36DetCountWord(tot) + ' ') + typeMany;
   else subject = _a36DetUpperFirst(_a36DetCountWord(units)) + ' of the ' + _a36DetCountWord(tot) + ' ' + typeMany; // words for one to nine (Matt 2026-12-09)
@@ -28559,16 +28539,16 @@ function _a36DetHeadline(f, g, units, kind, o) {
       // pumps; the sentence says that fact, so a reader of the graphic sees why the points are missing.
       if (g && keys.indexOf('hwPumpSpeed') > -1) sentence = sentence.replace(/\.$/, ': the building automation system only starts and stops ' + (plural ? 'their' : 'its') + ' pumps.');
       if (g && labelText) f.cause = { key: 'points:' + points.join('|'), noun: _a36DetJoin(points) + ' point' + (points.length > 1 ? 's' : ''), plural: points.length > 1, tail: labelText };
-      if (!g) sentence = 'The building lacks the ' + _a36DetJoin(points) + ' point' + (points.length > 1 ? 's' : '') + ' for ' + labelText + '.';
+      if (!g) sentence = 'The ' + o.siteNoun + ' lacks the ' + _a36DetJoin(points) + ' point' + (points.length > 1 ? 's' : '') + ' for ' + labelText + '.';
     } else if (!g) sentence = 'The building automation system does not have ' + labelText + ' programmed.';
     else sentence = subject + ' ' + (plural ? 'do not have ' : 'does not have ') + labelText + ' programmed.';
   } else {
     var noun = _a36DetPlainNoun(f.label);
     if (_a36DetIsSensorLabel(f.label)) {
       var dev = noun + (/ sensor$/i.test(noun) ? '' : ' sensor');
-      sentence = !g ? 'The building lacks ' + units + ' ' + dev + (units === 1 ? '' : 's') + '.' : subject + ' ' + have + ' no ' + dev + '.';
+      sentence = !g ? 'The ' + o.siteNoun + ' lacks ' + units + ' ' + dev + (units === 1 ? '' : 's') + '.' : subject + ' ' + have + ' no ' + dev + '.';
     } else {
-      sentence = (!g ? 'The building lacks the ' : subject + ' ' + lack + ' the ') + noun + ' point.';
+      sentence = (!g ? 'The ' + o.siteNoun + ' lacks the ' : subject + ' ' + lack + ' the ') + noun + ' point.';
     }
   }
   return _a36DetUpperFirst(sentence);
@@ -28728,7 +28708,7 @@ function _a36DetModel(d, rowsById, picMap, loaded) {
         // Missing: the points the sequence needs, with the section, on the units that lack them (a sequence with no missing point names the sequence).
         f.observed =
           (f.missing.length ? _a36DetJoin(f.missingText).replace(/^./, function (c) { return c.toUpperCase(); }) + ' point' + plural : seqNoun) +
-          secPart + (g ? ' on ' + frac : ' at building level') + '.';
+          secPart + (g ? ' on ' + frac : ' at ' + _a36BuildingNouns(d).one + ' level') + '.';
         f.issueShort = seqNoun + ' not fully in place';
       } else {
         var sensor = _a36DetIsSensorLabel(label);
@@ -28746,10 +28726,10 @@ function _a36DetModel(d, rowsById, picMap, loaded) {
         if (g && f.affected.length === units && units > 1 && units < f.total && units <= 6) names = ' (' + f.affected.map(_a36DetEquipNameIn(_a36DisplayName(b))).join(', ') + ')';
         else if (g && f.affected.length === 1 && units === 1 && f.total > 1) names = ' (' + _a36DetEquipName(f.affected[0], _a36DisplayName(b)) + ')';
         var pSec = '';
-        f.observed = (sensor ? label : label + ' point') + pSec + (g ? ' on ' + frac + names + '.' : ' at building level.');
+        f.observed = (sensor ? label : label + ' point') + pSec + (g ? ' on ' + frac + names + '.' : ' at ' + _a36BuildingNouns(d).one + ' level.');
         f.issueShort = label + ' point missing';
       }
-      f.headline = _a36DetHeadline(f, g, units, kind, { fanDrive: fanDrive, pumpDrive: pumpDrive, dcvNarrow: dcvNarrow, szGroup: szGroup });
+      f.headline = _a36DetHeadline(f, g, units, kind, { siteNoun: _a36BuildingNouns(d).one, fanDrive: fanDrive, pumpDrive: pumpDrive, dcvNarrow: dcvNarrow, szGroup: szGroup });
       if (f.dcvNote && f.headline) f.headline += ' ' + f.dcvNote;
       f.category = g ? g.category : null; // the equipment type of the finding (the per-building page lists a finding on the row of its type)
       // A picture only when the listed page text names the topic of this finding, on a non-graphic page of an affected unit.
@@ -28969,7 +28949,7 @@ function _a36DetModel(d, rowsById, picMap, loaded) {
         section: '',
         // No Impact text (Matt 2026-11-18: a missing power meter needs no explanation).
         effect: 'Missing meter',
-        observed: 'The building has no power meter on the building automation system.',
+        observed: 'The ' + _a36BuildingNouns(d).one + ' has no power meter on the building automation system.',
         issueShort: 'No building power meter',
         equipText: pmWhy, // the equipment that makes a meter worth it ("one hot water plant, 4 air handling units"): printed on the building page
       };
@@ -31604,7 +31584,7 @@ function _a36DetDescriptionParas(g, ctx) {
   // A single air handler that says it is the only one in the system already states the count.
   if (body.length && !/is the only air handler in the building automation system/.test(body[0].text)) {
     var nUnits = g.units.length;
-    body.unshift({ fn: body[0].fn, text: (ctx.libName || 'The library') + ' has ' + _a36DetGroupCountPhrase(g) + '.' });
+    body.unshift({ fn: body[0].fn, text: ctx.libName + ' has ' + _a36DetGroupCountPhrase(g) + '.' });
   }
   // A domestic hot water pump with an Enable point has a command point: it is not "monitoring points only" (2026-12-09, A8).
   var dhwPumpEnable = g.category === 'dhw' && f.covered.keys.indexOf('dhwPumpEnable') > -1;
@@ -31813,7 +31793,7 @@ function _a36DetLibraryTokens(d, b, ctx, sectionNo) {
     tokens.push(
       _a36DetTok(
         '<p style="' + A36_DET_P + '">' +
-          'The audit recorded no opportunities at this library.' +
+          'The audit recorded no opportunities at this ' + _a36BuildingNouns(d).one + '.' +
           '</p>',
       ),
     );
@@ -32394,8 +32374,8 @@ function _a36AuditBuildingTokens(d, b, ctx, showBuildingInfra) {
           })
           .join('')
       : _a36NoFindingNamed(cat, namedUnits) > 0
-        ? _a36NoFindingText(cat, n, _a36NoFindingNamed(cat, namedUnits))
-        : '<span style="color:var(--rpt-green-dark);font-weight:700">&#10003;</span>&nbsp; ' + _a36NoFindingText(cat, n);
+        ? _a36NoFindingText(cat, n, _a36NoFindingNamed(cat, namedUnits), _a36BuildingNouns(d).one)
+        : '<span style="color:var(--rpt-green-dark);font-weight:700">&#10003;</span>&nbsp; ' + _a36NoFindingText(cat, n, 0, _a36BuildingNouns(d).one);
   };
   var TH = A36_AUDIT_TH;
   var row = function (cells, k) {
@@ -32520,7 +32500,7 @@ function _a36DetItemNo(f) {
 }
 
 // The Opportunities Summary prints one text line per row in the No., Library, System and Issue cells; the Effect cell may wrap to two lines (Matt 2026-11-22
-// 3f54bb50). The table is a dense table (rpt-mp-dense: 12 px text, 9 pt). The longest texts of the real project at 12 px need 13 / 103 / 127 / 250 / 221 px
+// 3f54bb50). The table has the 10 pt text of every client report. The longest texts of the real project at 12 px need 13 / 103 / 127 / 250 / 221 px
 // (No., Library, System, Issue with its asterisk, Effect) plus 17 px of cell padding and border; the text column is 720 px wide. Percent of the table width:
 var A36_SUM_COLS = [6.5, 17, 20.2, 37.4, 18.9];
 var A36_SUM_MIN_LAST_ROWS = 10; // the last page of the table holds at least this many rows (one third of a page of one-line rows)
@@ -32576,7 +32556,7 @@ function _a36DetSummaryTokens(ctx, sectionNo) {
       h: A36_DET_TITLE_H,
     };
     var sumToks = _a36DetTableToks(
-      _a36DetTableOpen(A36_SUM_COLS, ['No.', 'Library', 'System', 'Opportunity', 'Type'], { cls: RPT_MP_DENSE_ACTIVE ? 'rpt-mp-dense' : '', th: A36_SUM_TH }),
+      _a36DetTableOpen(A36_SUM_COLS, ['No.', 'Library', 'System', 'Opportunity', 'Type'], { th: A36_SUM_TH }),
       list.map(function (f) {
         // One line per row (Matt 2026-11-18): the library without the word "Library" (the column says it), the short issue name.
         return _a36DetRow([{ html: _a36DetItemNo(f), center: true }, _escHtml(String(f.lib).replace(/ Library$/, '')), _escHtml(_a36DetSummarySystem(f)), _escHtml(_a36DetSummaryIssue(f)), _escHtml(f.effect)], A36_SUM_TD);
@@ -32750,7 +32730,7 @@ function generateASHRAE36AuditHTML(data, selectedSections) {
   // Per-building pages of the audit: the photo of the library, the equipment audited by type and the findings of the building.
   if (buildingOn) {
     data.buildings.forEach(function (b) {
-      _a36DetPages(pageNum, data, _a36AuditBuildingTokens(data, b, detCtx || data._a36AuditCtx, showBuildingInfra), 'Per-Building Detail', _a36AuditBuildingBudget()).forEach(function (pg) {
+      _a36DetPages(pageNum, data, _a36AuditBuildingTokens(data, b, detCtx || data._a36AuditCtx, showBuildingInfra), 'Per-' + _a36BuildingNounsCap(data).one + ' Detail', _a36AuditBuildingBudget()).forEach(function (pg) {
         pages.push(_tagA36Section(pg, 'building'));
         pageNum++;
       });
@@ -33581,19 +33561,22 @@ function _a36RuleOfThumbHtml(data) {
   var th = function (txt) {
     return '<th style="padding:3px 8px;border:1px solid var(--s3);background:var(--s1);text-align:center;font-weight:600">' + txt + '</th>';
   };
+  var allLibs = [];
+  data.forEach(function (o) { allLibs = allLibs.concat(o.libs); });
+  var nouns = _a36BuildingNouns({ buildings: allLibs }); // the word for the buildings, from their names (one source)
   var rows1 = data
     .map(function (o) {
       if (o.price == null) return '<tr>' + lft(esc(o.label)) + '<td colspan="6" style="padding:3px 8px;border:1px solid var(--s3);text-align:center">No priced work</td></tr>';
       var areaOk = o.sqft > 0;
       // A priced item with no floor area (for example a site-wide system) stays in the price: the cell shows * and says so.
       var star = o.noArea.length ? ' *' : '';
-      var areaTip = o.noArea.length ? 'The price includes work at ' + o.noArea.join(', ') + ', which has no area. Area counts only the libraries with a floor area.' : '';
+      var areaTip = o.noArea.length ? 'The price includes work at ' + o.noArea.join(', ') + ', which has no area. Area counts only the ' + nouns.many + ' with a floor area.' : '';
       var hasH = o.hours != null && o.hours > 0;
       return (
         '<tr>' +
         lft(esc(o.label)) +
         rgt(whole(o.price), 'The printed option price') +
-        ctr(o.sqft > 0 ? rptCount(o.sqft) : 'No area', (o.sqft > 0 ? 'Sum of the floor area of ' + (o.libs.length - o.noArea.length) + ' libraries with priced work. ' : '') + areaTip) +
+        ctr(o.sqft > 0 ? rptCount(o.sqft) : 'No area', (o.sqft > 0 ? 'Sum of the floor area of ' + (o.libs.length - o.noArea.length) + ' ' + nouns.many + ' with priced work. ' : '') + areaTip) +
         (areaOk ? rgt(cents(o.price / o.sqft) + star, whole(o.price) + ' / ' + rptCount(o.sqft) + ' sq ft' + (areaTip ? '. ' + areaTip : '')) : ctr('No area', areaTip)) +
         ctr(hasH ? o.hours.toFixed(1) : 'No hours', hasH ? 'Install, programming and sensor-investigation hours of the pricing workbook' : 'The pricing workbook holds no hours for this option') +
         (hasH ? rgt(cents(o.price / o.hours), whole(o.price) + ' / ' + o.hours.toFixed(1) + ' hours') : ctr('No hours', '')) +
@@ -33621,8 +33604,8 @@ function _a36RuleOfThumbHtml(data) {
     th('Option') + th('Price') + th('Sq ft') + th('$ / sq ft') + th('Labor hours') + th('$ / hour') + th('Hours / 1,000 sq ft') +
     '</tr></thead><tbody>' + rows1 + '</tbody></table>' +
     (rows2
-      ? '<details open style="margin-top:8px"><summary style="cursor:pointer;font-size:11px">Each library, by option</summary><div style="max-height:200px;overflow-y:auto"><table id="a36RuleOfThumbLibs" style="border-collapse:collapse;width:100%;font-size:11px"><thead><tr>' +
-        th('Option') + th('Library') + th('Price') + th('Sq ft') + th('$ / sq ft') +
+      ? '<details open style="margin-top:8px"><summary style="cursor:pointer;font-size:11px">Each ' + nouns.one + ', by option</summary><div style="max-height:200px;overflow-y:auto"><table id="a36RuleOfThumbLibs" style="border-collapse:collapse;width:100%;font-size:11px"><thead><tr>' +
+        th('Option') + th(nouns.one.charAt(0).toUpperCase() + nouns.one.slice(1)) + th('Price') + th('Sq ft') + th('$ / sq ft') +
         '</tr></thead><tbody>' + rows2 + '</tbody></table></div></details>'
       : '') +
     '<div style="font-size:11px;margin-top:4px">Hover a value to see its formula. * = the price includes a site with no area. No benchmark range is shown.</div>'

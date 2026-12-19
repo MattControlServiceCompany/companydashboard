@@ -1,12 +1,14 @@
 // tools/test-a36-readiness-one-page.js - the Detailed Audit Report prints the Building Readiness table on ONE page when the measured rows, the head, the caption and the legend fit the page.
 // SYNTHETIC project (fake library names), headless bundled Chromium (never Edge). Run: CH_TMP_ROOT=<scratch> node tools/test-a36-readiness-one-page.js
-//   1. 13 libraries: one page, titled "Building Readiness" with no "(1 of N)", all 13 rows, the total row and the legend on it, nothing under the footer zone.
+//   1. 10 libraries: one page, titled "Building Readiness" with no "(1 of N)", all 10 rows, the total row and the legend on it, nothing under the footer zone.
 //   2. 40 libraries: the table splits into parts "(1 of N)" ... "(N of N)", every library once, the total row and the legend on the LAST part only, no row under the footer zone.
 'use strict';
 const path = require('path');
 const { pathToFileURL } = require('url');
 const ROOT = process.env.APP_ROOT || path.join(__dirname, '..');
 const { launchBrowser } = require(path.join(ROOT, 'tools', 'launch-browser.js'));
+// At the 10 pt text of every client report (Matt 2026-12-18) a page holds about 10 library rows; 13 rows run to a second page.
+const ONE_PAGE_COUNT = 10;
 let fails = 0;
 const ok = (c, m) => {
   console.log((c ? 'PASS ' : 'FAIL ') + m);
@@ -23,7 +25,7 @@ const ok = (c, m) => {
     await page.goto(pathToFileURL(path.join(ROOT, 'energy-department.html')).href);
     await page.waitForFunction(() => typeof generateASHRAE36AuditHTML === 'function' && window.DB && DB.isReady(), null, { timeout: 30000 });
 
-    for (const count of [13, 40]) {
+    for (const count of [ONE_PAGE_COUNT, 40]) {
       const res = await page.evaluate(async (count) => {
         const PID = 910000 + count;
         const full = { 'Supply Air Temp': '55.2 °F', 'Return Air Temp': '72.1 °F', 'Duct Static Pressure': '1.1 in H2O', 'Outside Air Temp': '61 °F' };
@@ -46,7 +48,7 @@ const ok = (c, m) => {
         const parts = [];
         document.querySelectorAll('#reportPages .rpt-page').forEach((p) => {
           const h = p.querySelector('h1');
-          if (!h || !/Building Readiness/.test(h.innerText)) return;
+          if (!h || !/(Building|Library) Readiness/.test(h.innerText)) return;
           const pr = p.getBoundingClientRect();
           const zoneTop = pr.top + pr.height - parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--rpt-ftr-h'));
           const trs = Array.from(p.querySelectorAll('tbody tr'));
@@ -64,15 +66,15 @@ const ok = (c, m) => {
         return { parts: parts, names: names };
       }, count);
       const libs = [].concat.apply([], res.parts.map((p) => p.names));
-      ok(res.parts.length > 0, count + ' libraries: Building Readiness page found');
+      ok(res.parts.length > 0, count + ' libraries: Readiness page found');
       ok(res.parts.every((p) => p.clearance >= 0), count + ' libraries: no row or legend line enters the footer zone (clearances ' + res.parts.map((p) => p.clearance).join(', ') + ' px)');
       ok(libs.length === count && new Set(libs).size === count, count + ' libraries: every library prints once (' + libs.length + ')');
       const last = res.parts[res.parts.length - 1];
       ok(res.parts.slice(0, -1).every((p) => !p.hasTotal && !p.hasLegend), count + ' libraries: the total row and the legend are on the last part only');
       ok(last.hasTotal && last.hasLegend, count + ' libraries: the last part has the total row and the legend');
-      if (count === 13) {
-        ok(res.parts.length === 1, '13 libraries: ONE page (' + res.parts.length + ')');
-        ok(!/\(\d+ of \d+\)/.test(res.parts[0].title), '13 libraries: the title has no "(N of M)" (' + res.parts[0].title + ')');
+      if (count === ONE_PAGE_COUNT) {
+        ok(res.parts.length === 1, ONE_PAGE_COUNT + ' libraries: ONE page (' + res.parts.length + ')');
+        ok(!/\(\d+ of \d+\)/.test(res.parts[0].title), ONE_PAGE_COUNT + ' libraries: the title has no "(N of M)" (' + res.parts[0].title + ')');
       } else {
         ok(res.parts.length > 1, count + ' libraries: the table splits (' + res.parts.length + ' parts)');
         ok(res.parts.every((p, i) => p.title.replace(/\s/g, ' ').endsWith('(' + (i + 1) + ' of ' + res.parts.length + ')')), count + ' libraries: parts are numbered 1 of N to N of N');

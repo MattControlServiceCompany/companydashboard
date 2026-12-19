@@ -119,11 +119,11 @@ async function main(srv) {
     await P(S).waitForSelector('#tg-charts canvas.tg-cv', { timeout: 20000 });
     let state = await P(S).evaluate(() => btGraphState());
     check(state.points.length === 2 && state.scope.projId === null, 'after the import the page shows the new data: ' + state.summary);
-    check(state.summary === 'Data: 2 points in 1 project, ' + mdy(a.first) + ' - ' + mdy(a.last), 'summary line: "' + state.summary + '"');
+    check(state.summary === 'Data: 2 points in 1 facility, 1 project, ' + mdy(a.first) + ' - ' + mdy(a.last), 'summary line: "' + state.summary + '"');
     await importFromMainPage(S, fileB, PID_B, 'project B');
     await P(S).waitForSelector('#tg-charts canvas.tg-cv');
     state = await P(S).evaluate(() => btGraphState());
-    const expSum = 'Data: 4 points in 2 projects, ' + mdy(a.first) + ' - ' + mdy(b.last);
+    const expSum = 'Data: 4 points in 2 facilities, 2 projects, ' + mdy(a.first) + ' - ' + mdy(b.last);
     check(state.summary === expSum, 'summary line with two projects: "' + state.summary + '"');
     check(new Set(state.points.map((p) => p.key)).size === 4, 'the 4 point keys are unique, although both projects have a unit AHU-1 with a "Supply Air Temperature"');
     check(state.points.every((p) => p.key.indexOf('trendgraph|' + p.projId + '|' + p.bldgId + '|') === 0), 'each key holds the project and the building');

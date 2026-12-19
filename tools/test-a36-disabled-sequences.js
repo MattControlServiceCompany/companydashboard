@@ -92,7 +92,7 @@ check(/No sensor or point opportunities; see the building-wide items below\./.te
 
 // 8, 9, 10, 11, 12. the words
 check(/Schedules, setpoints and lighting controls are not part of the score\./.test(RE), '12. the score note says schedules are not in the score');
-check(/the library pages also count its lighting control units/.test(RE), '8. the note says what Equipment counts');
+check(/' \+ _a36BuildingNouns\(d\)\.one \+ ' pages also count its lighting control units/.test(RE), '8. the note says what Equipment counts');
 check(/'scheduled heating and cooling unit'/.test(RE), '9. the scheduled units are heating and cooling units');
 check(/The Control Service Company standard is set for comfort\. The owner keeps control of the setpoints\./.test(RE), '10. the comfort sentence is in the Appendix A text');
 check(!/for three zone types/.test(RE) && /compares the average zone setpoints/.test(RE), '11. the Appendix A text has no zone-type split and says averages');

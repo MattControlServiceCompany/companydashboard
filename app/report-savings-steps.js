@@ -81,6 +81,13 @@ function _rptSavOptions(d, sd) {
   return out;
 }
 
+// The head of the second table of one appendix (the July to December half of Monthly Savings): a continuation, not a new appendix letter.
+function _rptSavContHead(title) {
+  return function (label) {
+    return '<div style="' + _RPT_A36_WORK_HEAD + '" data-rpt-cont="1">' + _escHtml(title + (label || '')) + '</div>';
+  };
+}
+
 // The head of a table token: the heading of the table.
 function _rptSavHead(title) {
   return function (label) {
@@ -437,7 +444,7 @@ function _rptSavMeasureToken(options) {
   return token;
 }
 
-// ── Monthly Savings of one option ──
+// ── Monthly Savings of one option: two tables (January to June, July to December with the year) ──
 // Baseline = the ONE baseline of the proposal: the use and the cost of ALL libraries with utility data in each month of the bill year (sd.baseline); the same rows in every option.
 // HVAC = the HVAC Load Estimate of the same libraries by month (svMonthlyHvacLoad). Saved = the saving of the option after the overlap rule (T.buildings kwh12, therms12, usd12, T.total).
 function _rptSavMonthlyToken(o, baseline) {
@@ -477,29 +484,39 @@ function _rptSavMonthlyToken(o, baseline) {
     { title: 'HVAC estimate', rows: [['kWh', 3], ['Therms', 4]] },
     { title: 'Saving', rows: [['kWh saved', 5], ['Therms saved', 6], ['Estimated savings ($)', 7]] },
   ];
-  var rightCols = [];
-  for (var k = 1; k <= 13; k++) rightCols.push(k);
-  var rows = [];
-  blocks.forEach(function (block) {
-    rows.push(_rptA36SubRow(block.title, 14));
-    block.rows.forEach(function (r) {
-      var col = cols[r[1]];
-      var cells = [r[0]].concat(months.map(function (i) { return col ? format(r[1], col[i]) : _RPT_A36_DASH; }));
-      cells.push(col ? format(r[1], _rptSavSum(col)) : _RPT_A36_DASH);
-      rows.push(_rptA36Row(cells, { right: rightCols }));
+  var pctOf = function (i) { return _rptSavPct(_rptSavShare(savedUsd[i], baseCost[i])); };
+  // At the 10 pt text of every client report the 12 months and the year do not fit the width of the page (the number "$69,278" is wider than a month column of 13
+  // columns), so the year is two tables: January to June, then July to December with the year (Matt 2026-12-18: no text under 10 pt).
+  var halves = [
+    { monthList: months.slice(0, 6), withYear: false, label: '' },
+    { monthList: months.slice(6), withYear: true, label: ', July to December and the year' },
+  ];
+  return halves.map(function (half) {
+    var colCount = 1 + half.monthList.length + (half.withYear ? 1 : 0);
+    var rightCols = [];
+    for (var k = 1; k < colCount; k++) rightCols.push(k);
+    var rows = [];
+    blocks.forEach(function (block) {
+      rows.push(_rptA36SubRow(block.title, colCount));
+      block.rows.forEach(function (r) {
+        var col = cols[r[1]];
+        var cells = [r[0]].concat(half.monthList.map(function (i) { return col ? format(r[1], col[i]) : _RPT_A36_DASH; }));
+        if (half.withYear) cells.push(col ? format(r[1], _rptSavSum(col)) : _RPT_A36_DASH);
+        rows.push(_rptA36Row(cells, { right: rightCols }));
+      });
     });
+    var pctCells = ['Estimated savings (%)'].concat(half.monthList.map(pctOf));
+    if (half.withYear) pctCells.push(_rptSavPct(_rptSavShare(_rptSavSum(savedUsd), _rptSavSum(baseCost))));
+    rows.push(_rptA36Row(pctCells, { right: rightCols }));
+    var heads = ['Month'].concat(half.monthList.map(function (i) { return RPT_SAV_MONTH_SHORT[i]; })).concat(half.withYear ? ['Year'] : []);
+    // the widths fit the longest number of a month ("$69,278", 7 characters) and of the year ("3,963,340") at 10 pt inside the cell padding: no number touches a cell border
+    var widths = half.withYear ? [16, 12, 12, 12, 12, 12, 12, 12] : [16, 14, 14, 14, 14, 14, 14];
+    var token = _rptA36WorkTableToken((half.withYear ? _rptSavContHead : _rptSavHead)('Monthly Savings: ' + o.name + half.label), widths, heads, rows); // one appendix per option: the second half continues it
+    if (half.withYear) token.heavyCols = [colCount - 1]; // the year is set apart from the months
+    token.compact = true;
+    token.keep = true; // a monthly table does not split across two pages when it fits one
+    return token;
   });
-  var pctCells = ['Estimated savings (%)'].concat(months.map(function (i) { return _rptSavPct(_rptSavShare(savedUsd[i], baseCost[i])); }));
-  pctCells.push(_rptSavPct(_rptSavShare(_rptSavSum(savedUsd), _rptSavSum(baseCost))));
-  rows.push(_rptA36Row(pctCells, { right: rightCols }));
-  var heads = ['Month'].concat(RPT_SAV_MONTH_SHORT).concat(['Year']);
-  var token = _rptA36WorkTableToken(_rptSavHead('Monthly Savings: ' + o.name), [9.6].concat(months.map(function () { return 6.83; })).concat([8.44]), heads, rows);
-  // the widths fit the longest number of a month ("$69,278", 7 characters) and of the year ("3,963,340") inside the cell padding: no number touches a cell border (Manager 2026-12-15)
-  token.heavyCols = [13]; // the year is set apart from the months
-  token.dense = true; // 14 columns: the 9 pt floor of the dense tables (RPT_MULTIPAGE_TABLE_MIN_PX)
-  token.compact = true;
-  token.keep = true; // a monthly table does not split across two pages when it fits one
-  return token;
 }
 
 // ── Savings by Library ──
@@ -547,14 +564,15 @@ function _rptSavLibraryToken(options, baseline, d) {
   });
   rows.push(_rptA36Row(total, { right: rightCols, bold: true }));
   var costHead = 'Utility cost' + _rptSavYearWord(baseline) + ' ($)';
-  var heads = ['Library', costHead];
-  var groups = [{ text: 'Library', alone: true }, { text: costHead, alone: true }];
+  var buildingNoun = _a36BuildingNounsCap(d).one; // Library only when every building is a library (_a36BuildingNouns)
+  var heads = [buildingNoun, costHead];
+  var groups = [{ text: buildingNoun, alone: true }, { text: costHead, alone: true }];
   var widths = withT.length === 1 ? [40, 20, 22, 18] : [25, 11].concat(withT.map(function () { return [12.7, 8.7]; }).reduce(function (x, y) { return x.concat(y); }, []));
   withT.forEach(function (o) {
     heads.push(_RPT_A36_HEAD_SAVINGS, 'Savings (%)');
     groups.push({ text: o.name, span: 2 });
   });
-  var token = _rptA36WorkTableToken(_rptSavHead('Savings by Library'), widths, heads, rows, groups);
+  var token = _rptA36WorkTableToken(_rptSavHead('Savings by ' + buildingNoun), widths, heads, rows, groups);
   token.keep = true;
   token.compact = true;
   return token;
@@ -580,7 +598,8 @@ function rptProposalSavingsTokens(d) {
   out.measure = _rptSavMeasureToken(options);
   if (d._a36ShowMonthly !== false) {
     options.forEach(function (o) {
-      out.monthly.push(_rptSavMonthlyToken(o, sd.baseline));
+      var halves = _rptSavMonthlyToken(o, sd.baseline);
+      if (halves) out.monthly = out.monthly.concat(halves);
     });
   }
   out.monthly = out.monthly.filter(Boolean);

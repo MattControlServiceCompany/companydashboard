@@ -23,9 +23,9 @@ sb._a36DetScheduleBlock = (b) => b;
 sb._a36DetEquipName = (n) => n;
 sb.emZoneScheduleDisplay = (row) => row.existingSchedule;
 
-const rowText = sb._a36NoFindingText('lighting', 9, 0);
+const rowText = sb._a36NoFindingText('lighting', 9, 0, 'library');
 ok(rowText === 'No opportunities: the lighting points of the units are listed in the chapter of the library', '1. lighting row: ' + rowText);
-ok(!/every/.test(rowText) && /unit are/.test(sb._a36NoFindingText('lighting', 1, 0)), '1. no "every point" claim, one unit reads "unit are"');
+ok(!/every/.test(rowText) && /unit are/.test(sb._a36NoFindingText('lighting', 1, 0, 'library')), '1. no "every point" claim, one unit reads "unit are"');
 
 const units = (list) => ({ units: list.map((x, i) => ({ id: 'u' + i, name: x[0] })), rows: Object.fromEntries(list.map((x, i) => ['u' + i, { existingSchedule: 'Occ ' + x[1] }])) });
 const u1 = units([['Closed Sign', '8:00 PM-9:00 AM'], ['A', '7:00 AM-8:15 PM'], ['B', '7:00 AM-8:15 PM'], ['C', '5:00 AM-10:00 PM']]);

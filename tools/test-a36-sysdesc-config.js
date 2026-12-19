@@ -100,7 +100,7 @@ const ok = (c, m) => {
           const nm = Object.keys(pts);
           return { id, name: 'Unit ' + (i + 1), compliance: { coveredPoints: keys.map(cp), missingPoints: (missing || []).map((k) => ({ categoryKey: k })), pumpDrive: emPumpDriveEvidence(nm) } };
         });
-        const paras = _a36DetDescriptionParas({ category: cat, label, units: eqs, names: eqs.map((e) => e.name), shown: [] }, shared || { rowsById, setpointAppendix: false }, 0);
+        const paras = _a36DetDescriptionParas({ category: cat, label, units: eqs, names: eqs.map((e) => e.name), shown: [] }, shared || { rowsById, setpointAppendix: false, libName: 'Test Library' }, 0);
         // a group of one sentence (a heater with no proven fact besides its enable) stays one sentence
         if (paras.length > 1 || _a36DetSentenceCount(paras[0] || '') > 1) paras.forEach((p) => lens.push(_a36DetSentenceCount(p)));
         lastParas = paras;
@@ -163,7 +163,7 @@ const ok = (c, m) => {
       // the variable frequency drive is explained once in a chapter (one shared context), and again in another chapter
       const VFDHW = names(['Boiler 1 Enable', 'Secondary Pump 1 VFD Speed', 'Secondary Pump 2 VFD Speed', 'System Differential Pressure']);
       const VFDAIR = names(['Supply Fan Enabled', 'Supply Fan VFD Speed', 'Supply Air Temperature']);
-      const chapter = { rowsById: {}, setpointAppendix: false, vfd: { done: false } };
+      const chapter = { rowsById: {}, setpointAppendix: false, libName: 'Test Library', vfd: { done: false } };
       out.vfdPlant = mk('hwp', 'Hot Water Plant', [VFDHW], HWKEYS, [], chapter);
       out.vfdAir = mk('ahu', 'Variable Air Volume Air Handling Unit', [VFDAIR], ['sfEnable', 'sat'], [], chapter);
       out.vfdAirAlone = mk('ahu', 'Variable Air Volume Air Handling Unit', [VFDAIR], ['sfEnable', 'sat']);
@@ -291,8 +291,8 @@ const ok = (c, m) => {
     ok(/The building automation system measures the airflow of the terminal unit\./.test(r.tTermMeasure) && (r.tTermMeasure.match(/airflow/g) || []).length === 1 && !/measures its airflow|airflow measurement/.test(r.tTermMeasure), 'the airflow is measured, stated once (no "measures its airflow", no "airflow measurement"): ' + r.tTermMeasure);
     // Matt 2026-12-09 #1 principle: point list, no inferred logic
     ok(!/\b[Ee]ach (terminal|unit|heater|exhaust fan)\b/.test(r.tTermOne + ' ' + r.tHeaterOne) && /commands the damper and measures the primary airflow of the terminal unit\./.test(r.tTermOne) && !/modulates/.test(r.tTermOne), 'a single unit group has no "each" wording: ' + r.tTermOne + ' || ' + r.tHeaterOne);
-    ok(/^The library has three variable air volume terminals\./.test(r.tCountTerm), 'a description starts with the count of the units of the type: ' + r.tCountTerm);
-    ok(/^The library has two heaters\./.test(r.tHeaterSched) && !/occupied schedule/.test(r.tHeaterSched), 'a heater description has no occupied schedule line: ' + r.tHeaterSched);
+    ok(/^Test Library has three variable air volume terminals\./.test(r.tCountTerm), 'a description starts with the count of the units of the type: ' + r.tCountTerm);
+    ok(/^Test Library has two heaters\./.test(r.tHeaterSched) && !/occupied schedule/.test(r.tHeaterSched), 'a heater description has no occupied schedule line: ' + r.tHeaterSched);
     ok(!/Without a differential pressure sensor/.test(r.tNoDp) && /no hot water differential pressure sensor/.test(r.tNoDp), 'a missing differential pressure sensor is stated as a fact, with no claim about what it means (rule 6, 2026-12-03): ' + r.tNoDp);
     ok(!/Without a differential pressure sensor/.test(r.tDp), 'a plant with a differential pressure sensor has no missing-sensor sentence: ' + r.tDp);
     // Matt 2026-12-09 #1 principle: point list, no inferred logic

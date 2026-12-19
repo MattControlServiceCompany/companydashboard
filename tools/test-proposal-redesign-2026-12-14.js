@@ -134,7 +134,14 @@ const ok = (c, m) => {
       };
       const on = parse(generateASHRAE36ProposalHTML(mkD(), sections(true)));
       const off = parse(generateASHRAE36ProposalHTML(mkD(), sections(false)));
-      const monthly = on.tables.filter((t) => /^Monthly Savings: /.test(t.head));
+      // At 10 pt each option has two Monthly Savings tables (January to June, then July to December with the Year); the checks below read one 14-column table of each option made from the two halves.
+      const monthlyHalves = on.tables.filter((t) => /^Monthly Savings: /.test(t.head));
+      const monthly = [];
+      for (let k = 0; k + 1 < monthlyHalves.length; k += 2) {
+        const a = monthlyHalves[k];
+        const b = monthlyHalves[k + 1];
+        monthly.push({ head: a.head.replace(/, January to June$/, ''), heads: a.heads.concat(b.heads.slice(1)), body: a.body.map((r, i) => r.concat(b.body[i].slice(1))), halves: [a.head, b.head] });
+      }
       // 7. svMonthlyHvacLoad
       const hvacMap = hvacOf(allNames);
       const h = svMonthlyHvacLoad(hvacMap, allNames);

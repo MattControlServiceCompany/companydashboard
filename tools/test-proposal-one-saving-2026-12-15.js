@@ -215,7 +215,7 @@ const ok = (c, m) => {
           lineSav: _rptA36ItemizedLines(dC, 'compliance').lines.map((l) => l.savings),
           itemizedHeads: [...new Set(itC.map((p) => p.title))].length,
           itemHeadCells: (() => { const t = rptPageASHRAE36ProposalPricing(1, dC, { itemized: true, tokens: true })[1]; return t.headers.slice(); })(),
-          monthlyHeads: (() => { try { return _rptSavMonthlyToken({ key: 'compliance', name: 'Compliance', est: compEst, T: { annual: { total: 200 }, buildings: [{ building: A, kwh12: new Array(12).fill(1), therms12: new Array(12).fill(0), usd12: new Array(12).fill(1) }], measures: [], total: new Array(12).fill(1) } }, { libraries: [{ building: A, label: '2025', kwh: new Array(12).fill(10), therms: new Array(12).fill(1), cost: new Array(12).fill(5) }] }).rowsHtml.map((r) => r.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim().split(' ')[0]); } catch (e) { return 'ERR ' + e.message; } })(),
+          monthlyHeads: (() => { try { return _rptSavMonthlyToken({ key: 'compliance', name: 'Compliance', est: compEst, T: { annual: { total: 200 }, buildings: [{ building: A, kwh12: new Array(12).fill(1), therms12: new Array(12).fill(0), usd12: new Array(12).fill(1) }], measures: [], total: new Array(12).fill(1) } }, { libraries: [{ building: A, label: '2025', kwh: new Array(12).fill(10), therms: new Array(12).fill(1), cost: new Array(12).fill(5) }] })[0].rowsHtml.map((r) => r.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim().split(' ')[0]); } catch (e) { return 'ERR ' + e.message; } })(),
           costSrc: String(_rptA36CostSummaryHTML) + String(_rptA36CostSummaryHTML),
           lineSrc: String(_rptA36ItemizedLines),
           tableSrc: String(rptPageASHRAE36ProposalPricing),
