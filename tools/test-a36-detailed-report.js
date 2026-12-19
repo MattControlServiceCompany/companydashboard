@@ -280,7 +280,7 @@ const ok = (c, m) => {
     const det = await makeDetailed(true);
     if (process.env.A36_DET_DUMP) fs.writeFileSync(process.env.A36_DET_DUMP, det.text + '\n=====LIB=====\n' + det.libText + '\n' + JSON.stringify(det.figs, null, 1));
     ok(det.shown, 'choosing Detailed shows the picture folder picker');
-    const s = det.sections;
+    const s = det.sections.filter((k) => k !== 'toc'); // the contents page (page 2, backlog 70ecb5c4) is no section of the report
     const firstLib = s.indexOf('detailedLibrary');
     // Matt 2026-11-18: the Building Readiness table (section key costEstimate) is the first page after the Executive Summary, before the library chapters; the scores and the Control Sequences stay at the back
     const lastExec = s.lastIndexOf('executive');
@@ -291,7 +291,7 @@ const ok = (c, m) => {
     ok(s.indexOf('pointInventory') < 0 && s.indexOf('detailedAppendixA') < 0 && !/Point Inventory|Points by Equipment Type|Glossary|Appendix B/.test(det.text), 'the Detailed report has no Point Inventory, no Points by Equipment Type, no Glossary and no Appendix B');
     ok(/Fan runs at night/.test(det.text), 'the deficiency of the Facility Audit tab is a finding');
     ok(!/Issues Log|Appendix A: Deficiency List|Appendix B|Appendix C/.test(det.text), 'N2: no Issues Log, no Appendix B, no Appendix C');
-    ok(s.indexOf('setpointReview') > s.lastIndexOf('detailedLibrary') && /Appendix A: Setpoint Programming Review/.test(det.text), 'Appendix A (the setpoint review) prints last when zone setpoint data exists (Detailed turns the review on by itself)');
+    ok(s.indexOf('setpointReview') > s.lastIndexOf('detailedLibrary') && /Appendix A\. Setpoint Programming Review/.test(det.text), 'Appendix A (the setpoint review) prints last when zone setpoint data exists (Detailed turns the review on by itself)');
     const t = det.libText;
     [/\d+\. Alpha Library/.exec(t) && /\d+\. Alpha Library/.exec(t)[0], /\d+\.1 System Overview/.exec(t) && /\d+\.1 System Overview/.exec(t)[0], /\d+\.2 System Descriptions/.exec(t) && /\d+\.2 System Descriptions/.exec(t)[0], /\d+\.3 Opportunities/.exec(t) && /\d+\.3 Opportunities/.exec(t)[0]].forEach((x) => ok(t.indexOf(x) >= 0, 'chapters contain "' + x + '"'));
     ok(/\.3 Opportunities\s*1\. [A-Z]/.test(t) && !/\d+\.\d+\.\d+ [A-Z]/.test(t) && !/Missing:/.test(t), 'chapter findings are numbered 1. 2. 3. under the N.3 heading, with no repeating Missing line (Matt 2026-11-18)');
@@ -339,7 +339,7 @@ const ok = (c, m) => {
     ok(!/Rather than|instead of the automatic adjustment|is not fixed:|rather than keeping|share the operating hours|which is how|use less energy|so that the pumps|locked out, which means|which is the boiler|relative humidity, which|freeze stat, which|which is the air pressure|which is the pressure difference|which is called/.test(dtext), 'no description uses a banned phrase (contrast framing, a reason for a standard practice, a definition of a common term)');
     ok(!/occupied schedule \((?!Figure)/.test(dtext) && !/occupied schedule is/i.test(dtext), 'no description prints an occupied schedule time or bracket (a unit follows the schedule; the times are settings of one day)');
     ok(!/24 hours|12:00 AM-12:00 AM/.test(dtext), 'D8: an all-day schedule prints no time and no "24 hours" in a description');
-    ok(/Beta Library[\s\S]{0,40}24 hours/.test(det.text.slice(det.text.indexOf('Appendix A: Setpoint Programming Review'))), 'D8: Appendix A prints the all-day schedule of Beta Library as "24 hours" (no weekday label over a one-day file)');
+    ok(/Beta Library[\s\S]{0,40}24 hours/.test(det.text.slice(det.text.indexOf('Appendix A. Setpoint Programming Review'))), 'D8: Appendix A prints the all-day schedule of Beta Library as "24 hours" (no weekday label over a one-day file)');
     ok(!/Demand Level|Air Source Mode|Outdoor Air Dewpoint/.test(t), 'a: points with no control meaning (Demand Level, Air Source Mode, Dewpoint) are not named in the body');
     const rv = await page.evaluate(() => ['Supply Air Temperature|55.2', 'Airflow Setpoint|580.0', 'Air Source Mode|2.0', 'Duct Static Pressure|1.1 in H2O', 'Fan Status|On', 'Zone Status|?'].map((x) => String(_a36DetReadingValue(x.split('|')[0], x.split('|')[1]))));
     ok(rv.join(' / ') === '55.2°F / null / null / 1.1 in. w.c. / On / null', 'reading rule: temperature gets °F; bare airflow set point and mode codes dropped; units and words kept (' + rv.join(' / ') + ')');
@@ -468,7 +468,7 @@ const ok = (c, m) => {
     const seqIdx = titles.findIndex((x) => /Control Sequences/.test(x));
     const sumIdx = titles.findIndex((x) => /Opportunities Summary/.test(x));
     ok(sumIdx > titles.indexOf(libTitles[1]) && /^5\. Opportunities Summary/.test(titles[sumIdx]) && seqIdx > sumIdx && /^6\. Control Sequences/.test(titles[seqIdx]) && !titles.some((x) => /ASHRAE 36 Readiness/.test(x)), 'item 1: the Opportunities Summary (5) follows the library sections; Control Sequences (6) follows it; no ASHRAE 36 Readiness page (Matt 2026-11-18) ('+ titles[sumIdx] + ' / ' + titles[seqIdx] + ')');
-    ok(titles.some((x) => /^Appendix A: Setpoint Programming Review/.test(x)) && !titles.some((x) => /^Appendix [B-Z]|Glossary|Points by Equipment Type|Point Inventory/.test(x)), 'item 1: the setpoint review is Appendix A with a large title; no Glossary, no other appendix (' + titles.filter((x) => /^Appendix/.test(x)).join(' / ') + ')');
+    ok(titles.some((x) => /^Appendix A\. Setpoint Programming Review/.test(x)) && !titles.some((x) => /^Appendix [B-Z]|Glossary|Points by Equipment Type|Point Inventory/.test(x)), 'item 1: the setpoint review is Appendix A with a large title; no Glossary, no other appendix (' + titles.filter((x) => /^Appendix/.test(x)).join(' / ') + ')');
     ok(lay.h1s.every((x) => x.first && x.size >= 21 && x.size <= 22), 'item 1: every section title, each library chapter included, is the first element of its page (Matt 2026-11-11) and 16 pt (21.34 px) (' + lay.h1s.filter((x) => !x.first || x.size < 21 || x.size > 22).map((x) => x.text + ' ' + x.size).join(', ') + ')');
     ok((t.match(/\d+\.1 System Overview/g) || []).length === 2 && (t.match(/\d+\.2 System Descriptions/g) || []).length === 2 && (t.match(/\d+\.3 Opportunities/g) || []).length === 2, 'item 1: every library has the same three sub-headings N.1 System Overview, N.2 System Descriptions, N.3 Opportunities');
     ok(lay.sumRows.length > 0 && lay.sumRows.every((r) => r.length === 5 && /^\d+$/.test(r[0]) && r[4] && !/^(Energy use|Equipment control)$/.test(r[4])), 'item 2: every Opportunities Summary row has No. (the item number of its library section, Matt 2026-11-18), Library, System, Issue, Effect; Effect is a short phrase, not Energy use or Equipment control (Matt 2026-11-22 3f54bb50)');
@@ -963,7 +963,7 @@ const ok = (c, m) => {
           return { title: h ? h.textContent.trim().replace(/\u00a0/g, ' ') : '', th: p.querySelectorAll('.rpt-body table th').length, rows: p.querySelectorAll('.rpt-body table tbody tr').length, span: !!(h && h.querySelector('span[style*="70%"]')) };
         });
       });
-      return { multi: multi, fit: fit, count: pages.length, sections: pages.map((p) => p.getAttribute('data-section')), spPages: sp.length, spHead: sp.length ? sp[0].textContent.indexOf('Appendix A: Setpoint Programming Review') >= 0 : null };
+      return { multi: multi, fit: fit, count: pages.length, sections: pages.map((p) => p.getAttribute('data-section')), spPages: sp.length, spHead: sp.length ? sp[0].textContent.indexOf('Appendix A. Setpoint Programming Review') >= 0 : null };
     });
     const bigBad = big.fit.filter((f) => f.gap < 0 || f.scrollOver > 1);
     ok(big.count > 35 && bigBad.length === 0, 'large project (' + big.count + ' pages): every page fits above the footer' + (bigBad.length ? ': ' + JSON.stringify(bigBad) : ''));

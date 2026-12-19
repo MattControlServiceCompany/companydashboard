@@ -101,6 +101,9 @@ const fns = [
   '_rptMeasuredTotal',
   '_rptMeasuredPct',
   '_rptPluralize',
+  '_rptOutlineFrozen', // the owner of the outline: a presented report keeps "Appendix C:" (backlog 70ecb5c4)
+  '_rptAppendixLabel',
+  '_rptAppendixTitle',
   
   '_rptResultOf',
   '_rptBuildingCounts',

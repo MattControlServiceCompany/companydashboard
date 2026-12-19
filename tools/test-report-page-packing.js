@@ -97,9 +97,9 @@ const ok = (c, m) => {
         if (mBlocks.length) {
           const pg = mBlocks[0].closest('.rpt-page');
           const t = (pg.querySelector('.rpt-pg-title') || {}).textContent || '';
-          const h = [...pg.querySelectorAll('h2')].find((x) => /^Meter Performance \(All Buildings\)/.test(x.textContent));
-          meterHeadOk = /^Meter Performance \(All Buildings\)/.test(t) || !!(h && h.compareDocumentPosition(mBlocks[0]) & Node.DOCUMENT_POSITION_FOLLOWING);
-          meterHeadCount = [...host.querySelectorAll('.rpt-pg-title')].filter((x) => /^Meter Performance \(All Buildings\)/.test(x.textContent)).length + allH2.filter((x) => /^Meter Performance \(All Buildings\)/.test(x.textContent) && !(x.closest('.rpt-page').querySelector('.rpt-pg-title') || {}).textContent.startsWith('Meter Performance (All')).length;
+          const h = [...pg.querySelectorAll('h2')].find((x) => /^(?:\d+\. )?Meter Performance \(All Buildings\)/.test(x.textContent));
+          meterHeadOk = /^(?:\d+\. )?Meter Performance \(All Buildings\)/.test(t) || !!(h && h.compareDocumentPosition(mBlocks[0]) & Node.DOCUMENT_POSITION_FOLLOWING);
+          meterHeadCount = [...host.querySelectorAll('.rpt-pg-title')].filter((x) => /^(?:\d+\. )?Meter Performance \(All Buildings\)/.test(x.textContent)).length + allH2.filter((x) => /^(?:\d+\. )?Meter Performance \(All Buildings\)/.test(x.textContent) && !(x.closest('.rpt-page').querySelector('.rpt-pg-title') || {}).textContent.replace(/^\d+\. /, '').startsWith('Meter Performance (All')).length;
         }
         // Header units never split: the billed kW headers of the electricity table hold "kW" on a line of its own.
         const elecH2 = allH2.find((h) => /^Electricity by Building/.test(h.textContent));

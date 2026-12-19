@@ -317,11 +317,11 @@ function _rebuildSidebar() {
   // REPORT_SECTIONS order. This mirrors what _nextAppLtr() did during generation so
   // the sidebar label matches the letter shown inside the page body.
   var _appLetterMap = {};
-  var _appCharCode = 65; // 'A'
+  var _appIndex = 0;
   for (var ai = 0; ai < REPORT_SECTIONS.length; ai++) {
     var _aSec = REPORT_SECTIONS[ai];
     if (_aSec.key.indexOf('appendix') === 0 && sectionPageMap[_aSec.key]) {
-      _appLetterMap[_aSec.key] = String.fromCharCode(_appCharCode++);
+      _appLetterMap[_aSec.key] = _rptAppendixLetter(_appIndex++); // the one owner of appendix letters (app/report-engine.js)
     }
   }
 
@@ -350,8 +350,8 @@ function _rebuildSidebar() {
     var secLabel = sec.label;
     if (sec.key.indexOf('appendix') === 0 && _appLetterMap[sec.key]) {
       var _appLtr = _appLetterMap[sec.key];
-      // Replace the letter portion of the label (e.g. "Appendix A:" → "Appendix X:")
-      secLabel = sec.label.replace(/^Appendix\s+[A-Z]:/, 'Appendix ' + _appLtr + ':');
+      // Replace the label portion (e.g. "Appendix A." → "Appendix X."): the same label the page heading prints (_rptAppendixLabel)
+      secLabel = sec.label.replace(/^Appendix\s+[A-Z]+[.:]/, _rptAppendixLabel(_appLtr, window._currentReportData));
     }
 
     if (isIncluded) {
@@ -480,6 +480,8 @@ function togglePreviewSection(idx, visible) {
 }
 
 function _updatePageNumbers() {
+  // The headings, the contents page and the page numbers follow the pages that are shown (the contents can never go stale).
+  if (typeof rptOutlineRefresh === 'function') rptOutlineRefresh(document.getElementById('rptPreviewPages'));
   var pages = document.querySelectorAll('#rptPreviewPages .rpt-preview-page');
   var visibleCount = 0;
   for (var i = 0; i < pages.length; i++) {

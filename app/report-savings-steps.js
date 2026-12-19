@@ -84,7 +84,7 @@ function _rptSavOptions(d, sd) {
 // The head of a table token: the heading of the table.
 function _rptSavHead(title) {
   return function (label) {
-    return '<div style="' + _RPT_A36_WORK_HEAD + '">' + _escHtml(title + label) + '</div>';
+    return _rptA36WorkHead(title, label, 'app'); // the savings tables are supplemental: an appendix (_rptFinishPages numbers it)
   };
 }
 

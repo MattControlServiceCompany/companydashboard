@@ -1379,7 +1379,8 @@ function wdRenderReport(projId, buildingId) {
   }
   data._woodland = true;
   window._currentReportData = data;
-  var html = _injectPageNumbers(generateWoodlandReportHTML(data));
+  // The page titles are the sections: they are numbered and the contents page is page 2 when the report has more than 5 pages (_rptFinishPages).
+  var html = _rptFinishPages(generateWoodlandReportHTML(data), { data: data, titleSections: true, tocPage: { data: { project: data.project }, letterhead: false } });
   showReportOverlay(html, data.building.name + ' — Baseline & BAS Savings Report');
   var xlsxBtn = document.getElementById('rptXlsxBtn');
   if (xlsxBtn) xlsxBtn.style.display = '';

@@ -119,7 +119,8 @@ const ok = (c, m) => {
         const host = document.createElement('div');
         host.innerHTML = html;
         const tables = [...host.querySelectorAll('table')].map((t) => {
-          const head = (t.closest('div') && t.previousElementSibling ? t.previousElementSibling.textContent : '').trim();
+          // the heading without its outline label ("3. Work by Library", "Appendix A. Savings by Measure": backlog 70ecb5c4)
+          const head = (t.closest('div') && t.previousElementSibling ? t.previousElementSibling.textContent : '').trim().replace(/^(?:Appendix [A-Z]+\.|\d+\.\d+|\d+\.)\s+/, '');
           // a grouped header has two rows: the cells that span both rows (rowspan) come first, then the cells of the last row
           const headRows = [...t.querySelectorAll('thead tr')];
           const stand = headRows.length > 1 ? [...headRows[0].querySelectorAll('th[rowspan]')].map((c) => c.textContent.trim()) : [];
@@ -128,7 +129,8 @@ const ok = (c, m) => {
           const pg = t.closest('.rpt-page');
           return { head, heads, body, page: pg ? [...host.querySelectorAll('.rpt-page')].indexOf(pg) : -1 };
         });
-        return { pages: host.querySelectorAll('.rpt-page').length, tables, text: host.textContent.replace(/\s+/g, ' ') };
+        // the contents page (page 2 of a report over 5 pages) is not counted in the 5 to 10 pages (Manager 2026-12-18, D1)
+        return { pages: [...host.querySelectorAll('.rpt-page')].filter((p) => p.getAttribute('data-section') !== 'toc').length, tables, text: host.textContent.replace(/\s+/g, ' ') };
       };
       const on = parse(generateASHRAE36ProposalHTML(mkD(), sections(true)));
       const off = parse(generateASHRAE36ProposalHTML(mkD(), sections(false)));
@@ -170,7 +172,7 @@ const ok = (c, m) => {
     ok(cells.length > 50 && badMoney.length === 0, '2. every money cell starts with "$" or "-$" (' + cells.length + ' cells): ' + JSON.stringify(badMoney.slice(0, 4)));
     const longCells = cells.filter((x) => x.c.split(/\s+/).filter(Boolean).length > 6);
     ok(longCells.length === 0, '3. no cell holds more than 6 words: ' + JSON.stringify(longCells.slice(0, 3)));
-    const banned = /Method|Assumption|Terms|Worked example|Step \d: |How the Savings|Month split|Appendix|overlap rule|weather model/i;
+    const banned = /Method|Assumption|Terms|Worked example|Step \d: |How the Savings|Month split|Appendix(?! [A-Z]\.)|overlap rule|weather model/i;
     const heads = out.on.tables.map((t) => t.head).join(' | ');
     ok(!banned.test(heads) && !banned.test(out.on.text.replace(/Step \d/g, '')), '4. no steps, assumptions, terms, worked example or month-split section: ' + heads);
     ok(out.on.tables.every((t) => !/^Cost Estimate/.test(t.head)), '4b. no Cost Estimate page or table (Matt 2026-12-14)');

@@ -3,7 +3,7 @@
 //   1. each option has ONE row for each distinct item of each library (compact invoice form, Manager 2026-12-15): Item | Quantity | Unit cost ($) | Estimated cost ($) | Estimated savings ($/yr), no Unit column;
 //      the quantity is the count of the item at the library (the sum of its priced rows);
 //   2. the items of each option add up to the option price (_rptA36TierCostData total) to the dollar, and the savings of the items add up to the line savings (_rptSavLineValues);
-//   3. the appendix pages: one section for each option, each on a new page, titled "Appendix <letter>: Itemized List, <Option>", a heading row and a subtotal row for each library and the option total row;
+//   3. the appendix pages: one section for each option, each on a new page, titled "Appendix <letter>. Itemized List, <Option>", a heading row and a subtotal row for each library and the option total row;
 //   4. the grouped tables are titled "Cost and Savings by Measure, <Option>" (no "Itemized Measures" title).
 // Run: CH_TMP_ROOT=<scratch> node tools/test-proposal-itemized-appendix-2026-12-15.js   (exit 0 = all pass)
 'use strict';
@@ -83,10 +83,13 @@ const ok = (c, m) => {
           items: list.map((r) => r.library + '|' + r.item + '|' + r.qty),
         };
       });
-      const pages = _rptA36AppendixPages(20, d);
+      // the letters are written by the owner of the outline (_rptFinishPages, backlog 70ecb5c4), in print order
+      const pages = _rptFinishPages(_rptA36AppendixPages(20, d).join('\n'), { data: d, toc: false }).split(/(?=<div class="rpt-pl">)/);
       res.pageCount = pages.length;
       res.pageText = pages.map((p) => (document.createElement('div'), p.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ')));
-      res.pageBreaks = pages.map((p) => /Appendix [A-D]: Itemized List, (Recommended|Compliance|Full Scope)/.exec(p)[1]);
+      const plain = (p) => p.replace(/<[^>]+>/g, ''); // the label is a span inside the heading
+      res.pageBreaks = pages.map((p) => /Appendix [A-D]\. Itemized List, (Recommended|Compliance|Full Scope)/.exec(plain(p))[1]);
+      res.pageLetters = pages.map((p) => /Appendix ([A-D])\. Itemized List/.exec(plain(p))[1]);
       const tok = rptPageASHRAE36ProposalPricing(1, d, { itemized: true });
       res.groupedTitles = (tok || []).map((p) => String(p).replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ')).join(' ');
       return res;
@@ -103,6 +106,7 @@ const ok = (c, m) => {
       ok(o.items.indexOf('Alpha Library|Economizer|2') >= 0 && o.items.indexOf('Alpha Library|Occupancy-based ventilation (zone terminals)|3') >= 0 && o.items.indexOf('Beta Library|Duct temperature sensor|3') >= 0, k + ': the items with their quantities: ' + o.items.join(', '));
     });
     ok(out.pageCount >= 3 && ['Compliance', 'Recommended', 'Full Scope'].every((n) => out.pageBreaks.indexOf(n) >= 0), 'the appendix has one section for each option, each on its own page: ' + out.pageBreaks.join(','));
+    ok(out.pageLetters.join('') === 'ABC', 'the appendices are lettered A, B, C in print order, with a period: ' + out.pageLetters.join(','));
     const allText = out.pageText.join(' ');
     ok(/Alpha Library subtotal/.test(allText) && !/Option total/.test(allText), 'the appendix has the library subtotal rows and no option total row (Matt 2026-12-15)');
     ok(/Item\s+Quantity\s+Unit cost \(\$\)\s+Estimated cost \(\$\)\s+Estimated savings \(\$\/yr\)/.test(allText) && !/\bUnit\s+Item\b/.test(allText) && !/No charge/.test(allText), 'the columns are Item | Quantity | Unit cost ($) | Estimated cost ($) | Estimated savings ($/yr); no Unit column');

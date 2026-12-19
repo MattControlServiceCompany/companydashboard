@@ -1936,6 +1936,275 @@ function _injectPageNumbers(html) {
   });
 }
 
+// =======================================================================
+// Report outline: the ONE owner of section numbers, appendix letters and the contents page (backlog 70ecb5c4, Matt 2026-12-18:
+// "in everything that has more than ~5 pages we need to have a table of contents/index page on page 2. All tables or savings calcs or
+// outputs that are like supplemental should be appendix and labeled A. B. C. ... proper section and numbering structures").
+//
+// The rules (decided once, never a second copy):
+//   section label      "1."   "2."          (_rptSectionLabel)
+//   subsection label   "2.1"  (never deeper than "2.1.3": the finding labels of the Detailed Audit)  (_rptSubLabel, _rptFindingLabel)
+//   appendix label     "Appendix A."  "Appendix B."  ... letters, a period  (_rptAppendixLabel; a presented report keeps "Appendix A:")
+//   contents page      page 2, only when the output has more than 5 pages (RPT_OUTLINE_TOC_FROM_PAGES), sections and appendices with the page
+//                      of each heading; built by _rptFinishPages from the headings that are in the pages, so it cannot go stale.
+// A builder marks a heading with data-rpt-h="1" (section), "2" (subsection) or "app" (appendix). The page title bar of an output that opts in
+// (titleSections) is a heading too. _rptFinishPages numbers the marked headings in print order, builds the contents page and bakes the
+// page numbers (_injectPageNumbers). The preview calls rptOutlineRefresh after a section is switched on or off.
+// An output with a presented record (d.printed) is frozen: no label, no contents page, no change (_rptOutlineFrozen).
+// =======================================================================
+var RPT_OUTLINE_TOC_FROM_PAGES = 6; // more than 5 pages: the contents page is page 2
+var RPT_OUTLINE_TOC_ROWS_PER_PAGE = 24; // one contents row is 26 px high; a page body holds about 28 rows
+var RPT_OUTLINE_CONT_RE = /\s*\((?:continued|cont\.)\)\s*$/;
+var RPT_OUTLINE_PART_RE = /[\s ]*\(\d+[\s ]of[\s ]\d+\)[\s ]*$/;
+
+// A presented report (a presented record exists) keeps its headings and its pages exactly as presented.
+function _rptOutlineFrozen(d) {
+  return !!(d && d.printed);
+}
+function _rptSectionLabel(n) {
+  return n + '.';
+}
+function _rptSubLabel(n, m) {
+  return n + '.' + m;
+}
+function _rptFindingLabel(n, m, k) {
+  return n + '.' + m + '.' + k;
+}
+// The letter of the appendix at index 0, 1, 2 ...: A, B, C ... Z, AA, AB ...
+function _rptAppendixLetter(index) {
+  var letters = '';
+  for (var n = index + 1; n > 0; n = Math.floor((n - 1) / 26)) letters = String.fromCharCode(65 + ((n - 1) % 26)) + letters;
+  return letters;
+}
+// The label of an appendix from its letter: "Appendix A." (a presented report, d.printed: "Appendix A:").
+function _rptAppendixLabel(letter, d) {
+  return 'Appendix ' + letter + (_rptOutlineFrozen(d) ? ':' : '.');
+}
+// The title of an appendix page: the label and the name, "Appendix C. Weather Data".
+function _rptAppendixTitle(letter, name, d) {
+  return _rptAppendixLabel(letter, d) + ' ' + name;
+}
+// The appendix letters of one report in print order: next() gives A, then B, then C ... Builders ask for a letter when they build the appendix.
+function _rptAppendixCounter() {
+  var index = 0;
+  return {
+    next: function () {
+      return _rptAppendixLetter(index++);
+    },
+    count: function () {
+      return index;
+    },
+  };
+}
+// The markup of a heading label and of a heading mark.
+function _rptOutlineNoHtml(label) {
+  return '<span class="rpt-no">' + label + '</span> ';
+}
+function _rptOutlineMark(kind) {
+  return ' data-rpt-h="' + kind + '"';
+}
+
+var _RPT_OUTLINE_NO_RE = /^<span class="rpt-no">[^<]*<\/span>\s?/;
+var _RPT_OUTLINE_APP_RE = /^Appendix\s+[A-Z]+[.:]\s*/;
+// The text of a heading without markup, label or part suffix: the title as the contents page prints it.
+function _rptOutlineTitleText(innerHtml) {
+  return innerHtml
+    .replace(_RPT_OUTLINE_NO_RE, '')
+    .replace(/<[^>]*>/g, '')
+    .replace(/&nbsp;/g, ' ')
+    .replace(/&amp;/g, '&')
+    .replace(/&lt;/g, '<')
+    .replace(/&gt;/g, '>')
+    .replace(_RPT_OUTLINE_APP_RE, '')
+    .replace(RPT_OUTLINE_PART_RE, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+// _rptOutlineNumberHeading(kind, counters, d): the label of the next heading of this kind, and the counters moved on. counters = { sec, sub, app }.
+function _rptOutlineNumberHeading(kind, counters, d) {
+  if (kind === '1') {
+    counters.sec++;
+    counters.sub = 0;
+    return _rptSectionLabel(counters.sec);
+  }
+  if (kind === '2') {
+    counters.sub++;
+    return _rptSubLabel(counters.sec, counters.sub);
+  }
+  var letter = _rptAppendixLetter(counters.app++);
+  return _rptAppendixLabel(letter, d);
+}
+
+// The label of a "(continued)" page: the label of the heading it continues, found by its title (the whole title, or the start of it: "Meter Performance" continues "Meter Performance (All Buildings)").
+function _rptOutlineLabelOfContinued(labelOfTitle, base) {
+  if (labelOfTitle[base]) return labelOfTitle[base];
+  var found = '';
+  Object.keys(labelOfTitle).forEach(function (title) {
+    if (title.indexOf(base) === 0) found = labelOfTitle[title];
+  });
+  return found;
+}
+
+// One contents row: the label and the title, the page number at the right. Word has no page number (the Word pages are not the PDF pages): the
+// page cell is removed from the Word file (class rpt-toc-pg, exportReportToDocx).
+function _rptOutlineTocRowHtml(entry) {
+  return (
+    '<tr data-rpt-toc-kind="' + entry.kind + '">' +
+    '<td style="padding:5px 0;border-bottom:1px dotted var(--rpt-page-text);font-size:14px;line-height:1.3;color:var(--rpt-page-text);' + (entry.kind === 'app' ? '' : 'font-weight:700;') + '">' +
+    '<span class="rpt-no">' + _escHtml(entry.label) + '</span> ' + _escHtml(entry.title) +
+    '</td>' +
+    '<td class="rpt-toc-pg" style="padding:5px 0;border-bottom:1px dotted var(--rpt-page-text);font-size:14px;line-height:1.3;color:var(--rpt-page-text);text-align:right;white-space:nowrap;width:8%">' +
+    entry.page +
+    '</td></tr>'
+  );
+}
+function _rptOutlineTocTableHtml(entries) {
+  return (
+    '<table class="rpt-toc-table" style="width:100%;border-collapse:collapse;table-layout:fixed"><colgroup><col style="width:92%"><col style="width:8%"></colgroup><tbody>' +
+    entries.map(_rptOutlineTocRowHtml).join('') +
+    '</tbody></table>'
+  );
+}
+// The pages of the contents (rptPage), one for each RPT_OUTLINE_TOC_ROWS_PER_PAGE rows. pageOpts = the rptPage options of the output (data, letterhead,
+// hideIntHdr ...): the contents page looks like the other pages of its report.
+function _rptOutlineTocPages(entries, pageOpts) {
+  var pages = [];
+  var count = Math.max(1, Math.ceil(entries.length / RPT_OUTLINE_TOC_ROWS_PER_PAGE));
+  var opts = pageOpts || {}; // skip-ok: no page options means the default contents page; no data is dropped
+  for (var p = 0; p < count; p++) {
+    var title = 'Contents' + (p ? ' (continued)' : '');
+    var head = opts.hideIntHdr ? '<div style="margin:0 0 14px 0;font-size:21.34px;line-height:1.2;font-weight:700;color:var(--rpt-blue)">' + title + '</div>' : '';
+    var body = '<div class="rpt-toc" data-rpt-toc="1" style="padding:8px 0 4px">' + head + _rptOutlineTocTableHtml(entries.slice(p * RPT_OUTLINE_TOC_ROWS_PER_PAGE, (p + 1) * RPT_OUTLINE_TOC_ROWS_PER_PAGE)) + '</div>';
+    var html = rptPage(2 + p, title, body, Object.assign({}, opts, { label: 'Page ' + (2 + p) + ' — Contents', unitsProtected: true }));
+    pages.push(html.replace(/<div class="rpt-page([^"]*)"/, '<div class="rpt-page$1" data-section="toc"'));
+  }
+  return pages;
+}
+
+/**
+ * _rptFinishPages(html, opts) - the last step of every page-based output: numbers the marked headings in print order, builds the contents page
+ * and bakes "Page N of M" (_injectPageNumbers). opts = { data: the report data (a presented record freezes the output), titleSections: the page
+ * title of each page is a section heading, toc: false for an output that has no contents page (1 to 2 pages, an agreement), tocPage: the rptPage
+ * options of the contents page }. Returns the html.
+ */
+function _rptFinishPages(html, opts) {
+  opts = opts || {}; // skip-ok: no options means the defaults; no data is dropped
+  if (_rptOutlineFrozen(opts.data) || opts.outline === false) return _injectPageNumbers(html);
+  var chunks = html.split(/(?=<div class="rpt-pl">)/);
+  var counters = { sec: 0, sub: 0, app: opts.appendixStart || 0 }; // appendixStart: an output that is one appendix of a larger report keeps its letter ("Appendix B.")
+  var entries = [];
+  var labelOfTitle = {};
+  var markRe = /<(h[1-6]|div|p|td)\b([^>]*?)\sdata-rpt-h="(1|2|app)"([^>]*)>([\s\S]*?)<\/\1>/g;
+  var pageIdx = -1;
+  chunks = chunks.map(function (chunk) {
+    if (chunk.indexOf('<div class="rpt-page') < 0) return chunk;
+    pageIdx++;
+    var here = pageIdx;
+    // The page title bar is a heading: an appendix always, a section when the output opts in. A "(continued)" page repeats the label of its first page.
+    chunk = chunk.replace(/<div class="rpt-pg-title">([\s\S]*?)<\/div>/, function (all, inner) {
+      var plain = inner.replace(_RPT_OUTLINE_NO_RE, '');
+      var isApp = _RPT_OUTLINE_APP_RE.test(plain.replace(/<[^>]*>/g, ''));
+      var cont = RPT_OUTLINE_CONT_RE.test(plain.replace(/<[^>]*>/g, ''));
+      if (cont) return '<div class="rpt-pg-title" data-rpt-cont="1">' + inner + '</div>';
+      if (isApp) return '<div class="rpt-pg-title" data-rpt-h="app">' + inner + '</div>';
+      if (opts.titleSections) return '<div class="rpt-pg-title" data-rpt-h="1">' + inner + '</div>';
+      return all;
+    });
+    chunk = chunk.replace(markRe, function (all, tag, before, kind, after, inner) {
+      var label = _rptOutlineNumberHeading(kind, counters, opts.data);
+      var title = _rptOutlineTitleText(inner);
+      var rest = inner.replace(_RPT_OUTLINE_NO_RE, '').replace(_RPT_OUTLINE_APP_RE, '');
+      if (kind !== '2') {
+        entries.push({ kind: kind, label: label, title: title, pageIdx: here });
+        labelOfTitle[title] = label;
+      }
+      return '<' + tag + before + ' data-rpt-h="' + kind + '"' + after + '>' + _rptOutlineNoHtml(label) + rest + '</' + tag + '>';
+    });
+    // A continued heading (a "(continued)" page title, a later part "(2 of 3)" of a table): the label of the heading it continues, found by its title.
+    chunk = chunk.replace(/<(h[1-6]|div|p|td)\b([^>]*?)\sdata-rpt-cont="1"([^>]*)>([\s\S]*?)<\/\1>/g, function (all, tag, before, after, inner) {
+      var base = _rptOutlineTitleText(inner).replace(RPT_OUTLINE_CONT_RE, '');
+      var label = _rptOutlineLabelOfContinued(labelOfTitle, base);
+      if (!label) return all;
+      return '<' + tag + before + ' data-rpt-cont="1"' + after + '>' + _rptOutlineNoHtml(label) + inner.replace(_RPT_OUTLINE_NO_RE, '').replace(_RPT_OUTLINE_APP_RE, '') + '</' + tag + '>';
+    });
+    return chunk;
+  });
+  var total = pageIdx + 1;
+  if (opts.toc !== false && total >= RPT_OUTLINE_TOC_FROM_PAGES && entries.length) {
+    var tocCount = Math.max(1, Math.ceil(entries.length / RPT_OUTLINE_TOC_ROWS_PER_PAGE));
+    var rows = entries.map(function (e) {
+      return { kind: e.kind, label: e.label, title: e.title, page: e.pageIdx + 1 + (e.pageIdx >= 1 ? tocCount : 0) };
+    });
+    var tocPages = _rptOutlineTocPages(rows, opts.tocPage);
+    var firstEnd = chunks.findIndex(function (c) { return c.indexOf('<div class="rpt-page') >= 0; });
+    chunks.splice(firstEnd + 1, 0, tocPages.join('\n') + '\n');
+  }
+  return _injectPageNumbers(chunks.join(''));
+}
+
+/**
+ * rptOutlineRefresh(root) - the contents of a report that is open in the page (the preview): numbers the headings that are shown, in order, writes the
+ * contents rows and the page of each heading, and hides the contents pages when the report shows 5 pages or fewer. Called after a section is switched
+ * on or off or a page is moved (_updatePageNumbers, app/report-preview.js), so the contents can never go stale. root = the element that holds the pages.
+ */
+function rptOutlineRefresh(root) {
+  if (!root) return; // skip-ok: no open preview to refresh; no data is dropped
+  var shown = function (el) {
+    for (var n = el; n && n !== root; n = n.parentNode) if (n.style && n.style.display === 'none') return false;
+    return true;
+  };
+  var allPages = Array.prototype.slice.call(root.querySelectorAll('.rpt-page'));
+  var isToc = function (p) {
+    return p.getAttribute('data-section') === 'toc';
+  };
+  var tocPages = allPages.filter(isToc);
+  var content = allPages.filter(function (p) {
+    return !isToc(p) && shown(p);
+  });
+  var data = window._currentReportData;
+  var counters = { sec: 0, sub: 0, app: 0 };
+  var entries = [];
+  var labelOfTitle = {};
+  var setLabel = function (el, label) {
+    var span = el.querySelector(':scope > .rpt-no');
+    if (span) span.textContent = label;
+  };
+  content.forEach(function (page, k) {
+    Array.prototype.forEach.call(page.querySelectorAll('[data-rpt-h],[data-rpt-cont]'), function (el) {
+      if (!shown(el)) return; // skip-ok: a heading of a hidden page (switched off in the preview) is not in the contents; the sidebar shows it as off
+      var inner = el.innerHTML;
+      var title = _rptOutlineTitleText(inner);
+      if (el.hasAttribute('data-rpt-cont')) {
+        var base = title.replace(RPT_OUTLINE_CONT_RE, '');
+        var contLabel = _rptOutlineLabelOfContinued(labelOfTitle, base);
+        if (contLabel) setLabel(el, contLabel);
+        return; // skip-ok: a continued heading takes the label of its first page; nothing is dropped
+      }
+      var kind = el.getAttribute('data-rpt-h');
+      var label = _rptOutlineNumberHeading(kind, counters, data);
+      setLabel(el, label);
+      if (kind !== '2') {
+        entries.push({ kind: kind, label: label, title: title, contentIdx: k });
+        labelOfTitle[title] = label;
+      }
+    });
+  });
+  var show = tocPages.length > 0 && content.length >= RPT_OUTLINE_TOC_FROM_PAGES && entries.length > 0;
+  var needed = show ? Math.max(1, Math.ceil(entries.length / RPT_OUTLINE_TOC_ROWS_PER_PAGE)) : 0;
+  needed = Math.min(needed, tocPages.length);
+  var rows = entries.map(function (e) {
+    return { kind: e.kind, label: e.label, title: e.title, page: e.contentIdx + 1 + (e.contentIdx >= 1 ? needed : 0) };
+  });
+  tocPages.forEach(function (page, p) {
+    var wrapper = page.closest('.rpt-preview-page') || page;
+    wrapper.style.display = p < needed ? '' : 'none';
+    var box = page.querySelector('.rpt-toc');
+    var table = box && box.querySelector('.rpt-toc-table');
+    if (table) table.outerHTML = _rptOutlineTocTableHtml(rows.slice(p * RPT_OUTLINE_TOC_ROWS_PER_PAGE, (p + 1) * RPT_OUTLINE_TOC_ROWS_PER_PAGE));
+  });
+}
+
 /**
  * _scopeMonthlyToPeriod — single source of truth for restricting a raw monthly array (elec/gas/
  * propane b.electric.monthly etc., which collectReportData deliberately builds for the WHOLE
@@ -2141,12 +2410,11 @@ function generateReportHTML(data, selectedSections) {
     pages.push(_tagSection(rptPageContractProjection(pageNum++, data), 'contractProjection'));
 
   // Appendices
-  var _appLtr = 'A';
+  var _appLetters = _rptAppendixCounter(); // the one owner of appendix letters (_rptAppendixLetter)
   var _appMap = {};
   function _nextAppLtr(key) {
-    var l = _appLtr;
+    var l = _appLetters.next();
     _appMap[key] = l;
-    _appLtr = String.fromCharCode(l.charCodeAt(0) + 1);
     return l;
   }
   // fix/report-content-pagination (2026-07-28): appendixA/B/D now return {html, pageCount}
@@ -2178,7 +2446,8 @@ function generateReportHTML(data, selectedSections) {
 
   // Rule 2.4 (Plan B): bake page numbers into the HTML at generation time so they
   // appear on ALL paths including Board Summary (which never calls _updateOverlayPageNumbers).
-  return _injectPageNumbers(pages.join('\n'));
+  // _rptFinishPages also numbers the sections and appendices and adds the contents page (a presented report, data.printed, stays as presented).
+  return _rptFinishPages(pages.join('\n'), { data: data, titleSections: true, tocPage: { data: data, letterhead: false } });
 }
 
 // =======================================================================
@@ -4430,7 +4699,7 @@ function _rptQAppendixDPages(n, d, f, letter) {
   var html = pages
     .map(function (body, i) {
       var num = n + i;
-      return rptPage(num, 'Appendix ' + letter + ': Utility Bills' + (i ? ' (continued)' : ''), body, { data: d, letterhead: false, label: 'Page ' + num + ' - Appendix ' + letter });
+      return rptPage(num, _rptAppendixTitle(letter, 'Utility Bills', d) + (i ? ' (continued)' : ''), body, { data: d, letterhead: false, label: 'Page ' + num + ' - Appendix ' + letter });
     })
     .join('\n');
   return { html: html, pageCount: pages.length };
@@ -4460,7 +4729,7 @@ function _rptQMethodPage(n, d, f, letter) {
       ? li([_rptContractPeriodText(d) ? 'Contract period: ' + _rptContractPeriodText(d) + '.' : '', _rptContractProgressText(d) ? 'Contract time elapsed: ' + _rptContractProgressText(d) + '.' : ''].filter(Boolean).join(' '))
       : '') +
     '</ul>';
-  var title = (letter ? 'Appendix ' + letter + ': ' : '') + 'How Savings Are Measured';
+  var title = letter ? _rptAppendixTitle(letter, 'How Savings Are Measured', d) : 'How Savings Are Measured';
   return rptPage(n, title, body, { data: d, letterhead: false, label: 'Page ' + n + ' - Method' });
 }
 
@@ -4665,7 +4934,7 @@ function _rptQuarterReportHTML(d, s) {
   // preview sidebar), or its empty-state text. A section row with no qRender (a row that shares the page of another row,
   // see sameAs) prints no page of its own. A row with flow: true is packed with the rows of its group (_rptQPackRun).
   var pages = [];
-  var c = { d: d, f: _rptQFacts(d), s: s, n: 1, letter: 'A', appMap: {} };
+  var c = { d: d, f: _rptQFacts(d), s: s, n: 1, appendixLetters: _rptAppendixCounter(), appMap: {} };
   var st = { total: 0, titles: {}, keys: {} };
   var run = null;
   var flush = function () {
@@ -4712,7 +4981,7 @@ function _rptQuarterReportHTML(d, s) {
   flush();
   // data-q-fit marks every page the quarterly packer laid out: _rptQMeasureH sized them at the CSS sizes, with no font floor, so
   // showReportOverlay (Report History open and re-export) must not run _rptApplyMinFontFloor on them (it makes the tables wrap and clip).
-  return _rptQThSameCase(_rptQNoBreakMinus(_injectPageNumbers(pages.join('\n')))).replace(/<div class="rpt-page([^"]*)"/g, '<div class="rpt-page$1" data-q-fit="1"');
+  return _rptQThSameCase(_rptQNoBreakMinus(_rptFinishPages(pages.join('\n'), { data: d, titleSections: true, tocPage: { data: d, letterhead: false } }))).replace(/<div class="rpt-page([^"]*)"/g, '<div class="rpt-page$1" data-q-fit="1"');
 }
 // _rptQThSameCase(html): every table header cell prints in the case it is written in, so all tables use one header case.
 function _rptQThSameCase(html) {
@@ -5169,7 +5438,7 @@ function _rptQAppendixBPages(n, d, f, letter) {
   });
   var pages = groups.map(function (g, gi) {
     var num = n + gi;
-    return rptPage(num, 'Appendix ' + letter + ': Baseline Calculation' + (gi ? ' (continued)' : ''), (gi === 0 ? intro0 : '') + g.map(function (x, i) { return unitHtml(x, i === 0); }).join(''), {
+    return rptPage(num, _rptAppendixTitle(letter, 'Baseline Calculation', d) + (gi ? ' (continued)' : ''), (gi === 0 ? intro0 : '') + g.map(function (x, i) { return unitHtml(x, i === 0); }).join(''), {
       data: d,
       letterhead: false,
       label: 'Page ' + num + ' - Appendix ' + letter,
@@ -5184,7 +5453,7 @@ function _rptQAppendixCPage(n, d, f, letter) {
     '<h2>Degree Days by Month</h2>' +
     _rptQWeatherTable(d, f) +
     _rptQDegreeDayNote(d);
-  return rptPage(n, 'Appendix ' + letter + ': Weather Data', body, { data: d, letterhead: false, label: 'Page ' + n + ' - Appendix ' + letter });
+  return rptPage(n, _rptAppendixTitle(letter, 'Weather Data', d), body, { data: d, letterhead: false, label: 'Page ' + n + ' - Appendix ' + letter });
 }
 
 // The text for a section with nothing to print in the quarter. Plain facts, named from the quarter label.
@@ -12051,7 +12320,7 @@ function rptPageAppendixNormalization(n, d, appLetter) {
 
   var resultPages = [];
   var currentPageNum = n;
-  var pageTitle = 'Appendix ' + appLetter + ': Normalization & Meter Baseline';
+  var pageTitle = _rptAppendixTitle(appLetter, 'Normalization & Meter Baseline', d);
 
   if (normChunks.length === 0) {
     var emptyBody =
@@ -12779,7 +13048,7 @@ function rptPageAppendixBaseline(n, d, appLetter, appMap) {
 
   var resultPages = [];
   var currentPageNum = n;
-  var pageTitle = 'Appendix ' + appLetter + ': Regression Model Methodology';
+  var pageTitle = _rptAppendixTitle(appLetter, 'Regression Model Methodology', d);
 
   if (blChunks.length === 0) {
     var emptyBody =
@@ -13051,12 +13320,12 @@ function rptPageAppendixWeather(n, d, appLetter) {
     '<div>Degree days are summed day by day, so a hot day and a cold day do not cancel. A 75&deg;F day (15 CDD) and a 45&deg;F day (15 HDD) average 60&deg;F, but together they need both cooling and heating. Two mild days of 59&deg;F and 61&deg;F add only 1 HDD and 1 CDD.</div>' +
     '</div>';
 
-  var page1 = rptPage(n, 'Appendix ' + appLetter + ': Weather Data', page1Body, {
+  var page1 = rptPage(n, _rptAppendixTitle(appLetter, 'Weather Data', d), page1Body, {
     data: d,
     letterhead: false,
     label: 'Page ' + n + ' — Appendix ' + appLetter,
   });
-  var page2 = rptPage(n + 1, 'Appendix ' + appLetter + ': Weather Data (cont.)', page2Body, {
+  var page2 = rptPage(n + 1, _rptAppendixTitle(appLetter, 'Weather Data', d) + ' (cont.)', page2Body, {
     data: d,
     letterhead: false,
     label: 'Page ' + (n + 1) + ' — Appendix ' + appLetter,
@@ -13333,7 +13602,7 @@ function rptPageAppendixBills(n, d, appLetter) {
 
   var resultPages = [];
   var currentPageNum = n;
-  var pageTitle = 'Appendix ' + appLetter + ': Utility Bills';
+  var pageTitle = _rptAppendixTitle(appLetter, 'Utility Bills', d);
 
   billsChunks.forEach(function (chunk, idx) {
     var isFirst = idx === 0;
@@ -14034,6 +14303,9 @@ async function exportReportToDocx() {
       '.rpt-small-hdr',
       '.csc-header-img',
       '.sc-export-bar',
+      // The page numbers of the contents page are the PDF pages. The Word pages are not the PDF pages (Word lays the text out again), so the Word
+      // contents lists the numbers and titles of the sections and no page number: never a wrong number.
+      '.rpt-toc-pg',
     ];
     const pageEls = [];
     pages.forEach((pageEl) => {
@@ -14478,7 +14750,7 @@ function rptPageBoardSummary(n, d) {
 const REPORT_SECTIONS = [
   // key, label, group: the picker and the preview sidebar. qRender(c) / qOn(s) / qEmpty(d): the quarterly
   // report layout (_rptQuarterReportHTML) reads the same rows in this order, so a checked key cannot be skipped there.
-  // c = { d, f, s, n (page number), letter (next appendix letter), appMap }. qRender returns a page string, or
+  // c = { d, f, s, n (page number), appendixLetters (_rptAppendixCounter: the next appendix letter), appMap }. qRender returns a page string, or
   // { html, pageCount, tagged } (tagged: the html already carries data-section on each page), or null for no page.
   // sameAs: the row has no page of its own; the preview sidebar shows the page of the named row.
   {
@@ -14654,11 +14926,10 @@ const REPORT_SECTIONS = [
   {
     key: 'appendixA',
     flow: true,
-    label: 'Appendix A: Normalization & Baseline',
+    label: 'Appendix A. Normalization & Baseline',
     group: 'Appendices',
     qRender: function (c) {
-      var l = c.letter;
-      c.letter = String.fromCharCode(l.charCodeAt(0) + 1);
+      var l = c.appendixLetters.next();
       return _rptQMethodPage(c.n, c.d, c.f, l);
     },
   },
@@ -14666,37 +14937,34 @@ const REPORT_SECTIONS = [
     key: 'appendixB',
     flow: true,
     ownPage: true, // its first unit starts a new page: Appendix B content never sits under the "Appendix A" page title
-    label: 'Appendix B: Regression Model Methodology',
+    label: 'Appendix B. Regression Model Methodology',
     group: 'Appendices',
     qRender: function (c) {
-      var l = c.letter;
+      var l = c.appendixLetters.next();
       c.appMap.regr = l;
-      c.letter = String.fromCharCode(l.charCodeAt(0) + 1);
       return _rptQAppendixBPages(c.n, c.d, c.f, l);
     },
   },
   {
     key: 'appendixC',
     flow: true,
-    label: 'Appendix C: Weather Data',
+    label: 'Appendix C. Weather Data',
     group: 'Appendices',
     qRender: function (c) {
-      var l = c.letter;
+      var l = c.appendixLetters.next();
       c.appMap.weather = l;
-      c.letter = String.fromCharCode(l.charCodeAt(0) + 1);
       return _rptQAppendixCPage(c.n, c.d, c.f, l);
     },
   },
   {
     key: 'appendixD',
     flow: true,
-    label: 'Appendix D: Utility Bills',
+    label: 'Appendix D. Utility Bills',
     group: 'Appendices',
     defaultOff: true,
     qRender: function (c) {
-      var l = c.letter;
+      var l = c.appendixLetters.next();
       c.appMap.bills = l;
-      c.letter = String.fromCharCode(l.charCodeAt(0) + 1);
       return _rptQAppendixDPages(c.n, c.d, c.f, l);
     },
   },
@@ -19546,7 +19814,7 @@ function rptPageASHRAE36Executive(n, d, detailedTitles, view) {
   // convention the Control Sequences / ASHRAE 36 Building Readiness captions already use.
   var execHeader = detailed
     ? _a36DetSectionTitle(detailedTitles.execNo, 'Executive Summary', '')
-    : '<div style="font-size:' + RPT_SECTION_HEAD_PX + 'px;font-weight:700;color:var(--rpt-blue);margin-bottom:8px">Executive Summary</div>';
+    : '<div style="font-size:' + RPT_SECTION_HEAD_PX + 'px;font-weight:700;color:var(--rpt-blue);margin-bottom:8px"' + _rptOutlineMark('1') + '>Executive Summary</div>';
   // Detailed: the Executive Summary is written as prose with a Key Findings list (built below, after the sequence counts are known).
   var A36_DET_EXEC_BODY_PX = 16;
   var A36_DET_EXEC_ITEM_GAP_PX = 12;
@@ -20074,7 +20342,7 @@ function rptPageASHRAE36Executive(n, d, detailedTitles, view) {
     // Renamed "Building ASHRAE 36 Readiness" -> "ASHRAE 36 Building Readiness" (Matt, 2026-08-03,
     // docx item 7).
     if (detailed) return _a36DetSectionTitle(detailedTitles.readinessNo, 'Building Readiness', part);
-    return '<div style="' + READINESS_CAPTION_STYLE + '">Building Readiness' + part + '</div>';
+    return '<div style="' + READINESS_CAPTION_STYLE + '"' + (chunkIndex === 0 ? _rptOutlineMark('1') : '') + '>Building Readiness' + part + '</div>';
   }
   // Destyle pass (fix/65ce578b, 2026-07-27): dropped the filled dark-blue header (color:#fff on
   // background:var(--rpt-blue)) to match the Proposal's plain/thin-bordered convention
@@ -21100,7 +21368,7 @@ function rptPageASHRAE36CostEstimate(n, d, detailedSectionNo) {
     return (
       '<div style="font-size:' +
       RPT_SECTION_HEAD_PX +
-      'px;font-weight:700;color:var(--rpt-blue);margin-bottom:8px">' +
+      'px;font-weight:700;color:var(--rpt-blue);margin-bottom:8px"' + (idx === 0 ? _rptOutlineMark('1') : '') + '>' +
       _escHtml(SEQ_SECTION_TITLE + _seqPartSuffix(idx, total)) +
       '</div>'
     );
@@ -21864,7 +22132,9 @@ function _a36SetpointNeedsChangeCount(buildingRows) {
  * @param {number} n - Page number
  * @param {object} d - Data from collectASHRAE36Data (equipResults must have spCompliance)
  */
-function rptPageASHRAE36SetpointReview(n, d, detailedTitle) {
+function rptPageASHRAE36SetpointReview(n, d, detailedTitle, simpleTitle) {
+  // simpleTitle (Simple style appendix): the same shape as detailedTitle ({ html, h }): the heading of the appendix on every page. It changes no wording of the review (_detailedReview reads detailedTitle only).
+  var headTitle = detailedTitle || simpleTitle;
   // detailedTitle (Detailed style only): { html: function (pageIndex, pageCount) -> html, h: px } = the large numbered title printed at the top of
   // every page of the review (the Detailed report prints this review as Appendix A). Simple (undefined) keeps its own continuation heading.
   // ISSUE 7 (2026-06-16): Rebuilt to show ONE row per building with AVERAGE setpoints.
@@ -21884,7 +22154,7 @@ function rptPageASHRAE36SetpointReview(n, d, detailedTitle) {
       'This project has no zone-level equipment with occupied heating and cooling setpoints to review against the standard default setpoints.' +
       '</div>';
     return [
-      rptPage(n, 'Audit Report: Setpoint Programming Review', emptyBody, {
+      rptPage(n, 'Audit Report: Setpoint Programming Review', (headTitle ? headTitle.html(0, 1) : '') + emptyBody, {
         hideIntHdr: true,
         data: fakeData,
         label: 'Page ' + n + ' — Setpoint Programming Review',
@@ -22292,7 +22562,7 @@ function rptPageASHRAE36SetpointReview(n, d, detailedTitle) {
       RPT_SECTION_HEAD_PX +
       'px;font-weight:600;margin-bottom:8px;padding-bottom:6px;border-bottom:1px solid">Setpoint Programming Review (2 of 3)</div>',
   );
-  var _contHdrH = detailedTitle ? detailedTitle.h : _contHdrM !== null ? _contHdrM : SETPOINT_CONT_HDR_H;
+  var _contHdrH = headTitle ? headTitle.h : _contHdrM !== null ? _contHdrM : SETPOINT_CONT_HDR_H;
   exclusionNote = ''; // Matt 2026-12-10: no notes about what the review covers; the rows say it
   var _tailM = _rptMeasureHtmlH(co2Note + exclusionNote);
   var _tailH = _tailM !== null ? _tailM : (co2Note ? 110 : 0) + (exclusionNote ? 110 : 0);
@@ -22300,7 +22570,7 @@ function rptPageASHRAE36SetpointReview(n, d, detailedTitle) {
   var _spBudgetCont = _rptContentBudget('flush') - _contHdrH - _theadH - (_theadM ? SETPOINT_MEASURED_SAFETY_H : SETPOINT_SAFETY_H);
 
   // extraTopH (optional): height of a heading the caller puts above this page's first page (Detailed Audit Report appendix).
-  var chunks = _rptPaginateWithTail(tokens, _spBudgetFirst - (detailedTitle ? detailedTitle.h : 0), _spBudgetCont, _tailH);
+  var chunks = _rptPaginateWithTail(tokens, _spBudgetFirst - (headTitle ? headTitle.h : 0), _spBudgetCont, _tailH);
   var numChunks = chunks.length;
   var resultPages = [];
 
@@ -22322,7 +22592,7 @@ function rptPageASHRAE36SetpointReview(n, d, detailedTitle) {
     var bodyHTML;
     if (chunkIndex === 0) {
       bodyHTML =
-        (detailedTitle ? detailedTitle.html(0, numChunks) : '') +
+        (headTitle ? headTitle.html(0, numChunks) : '') +
         preamble +
         totalsCallout +
         recNote +
@@ -22344,7 +22614,7 @@ function rptPageASHRAE36SetpointReview(n, d, detailedTitle) {
         numChunks +
         ')' +
         '</div>';
-      bodyHTML = (detailedTitle ? detailedTitle.html(chunkIndex, numChunks) : contHdr) + table + (chunkIndex === numChunks - 1 ? co2Note + exclusionNote : '');
+      bodyHTML = (headTitle ? headTitle.html(chunkIndex, numChunks) : contHdr) + table + (chunkIndex === numChunks - 1 ? co2Note + exclusionNote : '');
     }
 
     // 2026-07-29 fix (same "(1 of N) missing on page 1" asymmetry as Building ASHRAE 36
@@ -22587,8 +22857,8 @@ function _rptA36CountOrDash(n) {
   return n > 0 ? rptCount(n) : _RPT_A36_DASH;
 }
 // A heading with its table. widths = the column widths in percent.
-function _rptA36TableBlock(title, widths, heads, rows) {
-  return '<div style="' + _RPT_A36_WORK_HEAD + '">' + _escHtml(title) + '</div>' + _rptA36WorkTable(widths, heads, rows);
+function _rptA36TableBlock(title, widths, heads, rows, outlineKind) {
+  return '<div style="' + _RPT_A36_WORK_HEAD + '"' + (outlineKind ? _rptOutlineMark(outlineKind) : '') + '>' + _escHtml(title) + '</div>' + _rptA36WorkTable(widths, heads, rows);
 }
 // The savings of an option as the proposal tables print them: { usd: '$16,745', years: '5.4', share: 0.04 } or null when the option has no estimate or no saving
 // (the gate of _pricingOptionEstimateText: est.display). The values are the owner's (_pricingOptionSavingsEstimate total), never rounded to $100 here.
@@ -23679,6 +23949,12 @@ function _rptA36WorkTable(widths, headers, rowsHtml, groups, heavyCols) {
   );
 }
 var _RPT_A36_WORK_HEAD = 'font-size:' + RPT_SECTION_HEAD_PX + 'px;font-weight:700;color:var(--rpt-page-text);margin:14px 0 2px';
+// _rptA36WorkHead(title, label, kind): the heading of a table of the proposal, marked for the outline (_rptFinishPages): kind '1' = a section, 'app' = an appendix. A table that runs over
+// several pages repeats the heading with " (2 of 3)": the first part is the entry of the contents, a later part is marked as the continuation of it.
+function _rptA36WorkHead(title, label, kind) {
+  var later = !!label && !/^\s*\(1 of/.test(label);
+  return '<div style="' + _RPT_A36_WORK_HEAD + '"' + (later ? ' data-rpt-cont="1"' : _rptOutlineMark(kind)) + '>' + _escHtml(title + label) + '</div>';
+}
 
 // A heading with its table, as one page token that the page builder (rptPageASHRAE36ProposalWorkByType) may split between rows: head(partLabel, isFirstPart)
 // -> the heading html (the first part also holds the text under the heading); the column widths in percent, the column headers, the row html.
@@ -23803,7 +24079,7 @@ function _rptA36WorkByTypeTokens(d) {
   if (!model || !model.types.length || !model.details.recommended) return tokens;
   var heading = function (title) {
     return function (label) {
-      return '<div style="' + _RPT_A36_WORK_HEAD + '">' + _escHtml(title + label) + '</div>';
+      return _rptA36WorkHead(title, label, '1');
     };
   };
   var cost = _rptA36TierCostData(d);
@@ -24143,7 +24419,7 @@ function _rptA36VisionInnerHTML(d) {
   var data = _rptA36VisionPhases(d);
   // A phased table (Manager 2026-12-14) and at most two sentences of facts: no aim, no promise. The Implementation Plan section was removed 2026-12-13, the Expected Outcomes page
   // 2026-07-27 and the Disclaimer 2026-08-03.
-  if (!data) return '<div style="' + HEAD + '">Long-Term Vision</div>';
+  if (!data) return '<div style="' + HEAD + '"' + _rptOutlineMark('1') + '>Long-Term Vision</div>';
   var withSavings = data.rows.some(function (r) { return r.savings !== null; });
   var right = withSavings ? [2, 3, 4, 5, 6] : [2, 3];
   var rows = data.rows.map(function (r) {
@@ -24156,7 +24432,7 @@ function _rptA36VisionInnerHTML(d) {
   var heads = ['Phase', 'Work', _RPT_A36_HEAD_COST].concat(withSavings ? [_RPT_A36_HEAD_SAVINGS, _RPT_A36_HEAD_YEARS] : []).concat(['Cumulative ' + _RPT_A36_HEAD_COST.toLowerCase()]).concat(withSavings ? ['Cumulative ' + _RPT_A36_HEAD_SAVINGS.toLowerCase()] : []);
   var widths = withSavings ? [11, 25, 11, 12, 11, 15, 15] : [16, 40, 20, 24];
   var facts = data.facts ? '<div style="' + BODY + ';margin-top:6px">' + _escHtml(data.facts) + '</div>' : '';
-  return '<div style="' + HEAD + '">Long-Term Vision</div>' + _rptA36WorkTable(widths, heads, rows) + facts;
+  return '<div style="' + HEAD + '"' + _rptOutlineMark('1') + '>Long-Term Vision</div>' + _rptA36WorkTable(widths, heads, rows) + facts;
 }
 
 /**
@@ -24346,7 +24622,7 @@ function _rptA36ScopeOfWorkBlocks(d) {
   var counts = _a36CountRows(fullRows);
   var heading = function (title) {
     return function (label) {
-      return '<div style="' + _RPT_A36_WORK_HEAD + '">' + _escHtml(title + label) + '</div>';
+      return _rptA36WorkHead(title, label, '1');
     };
   };
   var scopeRow = function (name, scope, purpose, bold) {
@@ -25340,7 +25616,9 @@ function _rptA36AppendixTableParts(title, items, withSav, scopeOnly) {
       if ((itemsOf(headAt, endAt) <= 5 || before < 3 || after < 3) && headAt > at) lo = headAt - at;
       else if (after < 3 && headAt <= at && before - (3 - after) >= 3) lo -= 3 - after;
     }
-    parts.push(_rptA36WorkPartHTML(token, continued(at).concat(rowsHtml.slice(at, at + lo)), '', true));
+    var partHtml = _rptA36WorkPartHTML(token, continued(at).concat(rowsHtml.slice(at, at + lo)), '', true);
+    // a later page of the appendix repeats the heading unchanged: it continues the appendix, it is no new entry of the contents
+    parts.push(at > 0 ? partHtml.replace(' data-rpt-h="app"', ' data-rpt-cont="1"') : partHtml);
     at += lo;
   }
   return parts;
@@ -25354,10 +25632,9 @@ function _rptA36AppendixPages(startN, d) {
   if (!sd) return [];
   var fakeData = { project: { client: d.project.name }, period: { label: '', reportDate: d.rawDate } };
   var pages = [];
-  var appendixCount = 0;
-  // Each appendix has its letter, in the order printed (Matt 2026-12-15: "Appendix A:, B:, C:"); the pages of one appendix repeat its letter.
+  // Each appendix is an Itemized List of one option. The letter is written by the owner of the outline in print order (_rptFinishPages: "Appendix A.", "Appendix B." ...); the pages of one appendix repeat the heading.
   var appendixTitle = function (name) {
-    return 'Appendix ' + String.fromCharCode(65 + appendixCount++) + ': Itemized List, ' + name;
+    return 'Itemized List, ' + name;
   };
   var scopeOnly = _rptA36ScopeOnly(d);
   var listOnly = !!d._a36ListOnly; // the itemized list alone: no cover page, the pages of the Appendix only
@@ -25366,7 +25643,7 @@ function _rptA36AppendixPages(startN, d) {
     if (!rows) return;
     var est = _rptProposalShowSavings(d) && sd.option ? sd.option[key] : null;
     var withSav = !!(est && est.items && est.total && est.total.usd.likely > 0);
-    var title = listOnly ? 'Appendix B: Itemized List, Full Scope' : appendixTitle(RPT_SAV_OPTION_NAMES[key]); // the itemized list alone keeps the title of the full proposal (Matt 2026-12-15)
+    var title = appendixTitle(RPT_SAV_OPTION_NAMES[key]); // the itemized list alone is "Appendix B." (Matt 2026-12-15): generateASHRAE36ProposalHTML starts its letters at B
     _rptA36AppendixTableParts(title, rows, withSav, scopeOnly).forEach(function (html) {
       pages.push({ html: html, title: title });
     });
@@ -25561,7 +25838,7 @@ function _rptA36RecommendedTimelineHTML(d) {
   if (!data) {
     // Recommended holds no work (every item is over the payback limit): the table says so in two words.
     if (!_rptA36RecommendedNone(d)) return '';
-    return '<div style="margin-top:6px">' + _rptA36TableBlock('Recommended: Order of Work', [16, 84], ['Order', 'Work'], [_rptA36Row([_RPT_A36_DASH, 'None now'], {})]) + '</div>';
+    return '<div style="margin-top:6px">' + _rptA36TableBlock('Recommended: Order of Work', [16, 84], ['Order', 'Work'], [_rptA36Row([_RPT_A36_DASH, 'None now'], {})], '1') + '</div>';
   }
   var withSavings = data.total.savings !== null;
   var right = withSavings ? [2, 4, 5] : [2, 4];
@@ -25575,7 +25852,7 @@ function _rptA36RecommendedTimelineHTML(d) {
   rows.push(_rptA36Row(totalCells, { right: right, bold: true }));
   widths = withSavings ? [8, 26, 10, 31, 12.5, 12.5] : [10, 32, 12, 28, 18];
   heads = ['Step', 'Work', 'Libraries', 'Quantity', _RPT_A36_HEAD_COST].concat(withSavings ? [_RPT_A36_HEAD_SAVINGS] : []);
-  return '<div style="margin-top:6px">' + _rptA36TableBlock('Recommended: Order of Work', widths, heads, rows) + '</div>';
+  return '<div style="margin-top:6px">' + _rptA36TableBlock('Recommended: Order of Work', widths, heads, rows, '1') + '</div>';
 }
 
 // The name of one row of the monthly table: a sequence row takes the one name of that work (A36_SCOPE_PROGRAM, the name the install detail lines use), so the two
@@ -25810,7 +26087,7 @@ function rptPageASHRAE36ProposalPricing(n, d, opts) {
       var itTitle = scopeOnly ? 'Work by Measure, ' + c.label : 'Cost and Savings by Measure, ' + c.label; // the title names the option only (Matt 2026-12-14, no counter): a continued table repeats the title and the header row
       var tok = _rptA36WorkTableToken(
         function (label) {
-          return '<div style="' + _RPT_A36_WORK_HEAD + '">' + _escHtml(itTitle + label) + '</div>';
+          return _rptA36WorkHead(itTitle, label, 'app'); // the itemized tables are supplemental: an appendix
         },
         itWidths,
         itHeads,
@@ -25846,7 +26123,8 @@ function rptPageASHRAE36ProposalPricing(n, d, opts) {
  * @param {object} d - Data from collectASHRAE36Data()
  * @returns {string}
  */
-function rptPageASHRAE36PointInventory(n, d) {
+function rptPageASHRAE36PointInventory(n, d, appendixTitle) {
+  // appendixTitle (Simple style appendix): { html: function (pageIndex, pageCount), h: px }, the heading of the appendix on every page (_a36SimpleAppendixTitle).
   var fakeData = { project: { client: d.project.name }, period: { label: '', reportDate: d.rawDate } };
   var inv = d.pointInventory || { totalASHRAE: 0, totalOther: 0, totalAll: 0, byBuilding: [] };
 
@@ -26036,8 +26314,8 @@ function rptPageASHRAE36PointInventory(n, d) {
   // renders with hideIntHdr:true (no .rpt-int-hdr title bar), so both budgets use the 'flush'
   // variant — reclaims the 60px chrome bar's space for rows.
   var ROWS_BUDGET_FIRST =
-    _rptContentBudget('flush') - INV_SUMMARY_H - INV_NARRATIVE_H - INV_THEAD_H - INV_FOOTNOTE_H - INV_SAFETY_H;
-  var ROWS_BUDGET_CONT = _rptContentBudget('flush') - INV_CONT_HDR_H - INV_THEAD_H - INV_FOOTNOTE_H - INV_SAFETY_H;
+    _rptContentBudget('flush') - INV_SUMMARY_H - INV_NARRATIVE_H - INV_THEAD_H - INV_FOOTNOTE_H - INV_SAFETY_H - (appendixTitle ? appendixTitle.h : 0);
+  var ROWS_BUDGET_CONT = _rptContentBudget('flush') - (appendixTitle ? appendixTitle.h : INV_CONT_HDR_H) - INV_THEAD_H - INV_FOOTNOTE_H - INV_SAFETY_H;
 
   var tokens = inv.byBuilding.map(function (b) {
     return { type: 'row', estH: _invRowEstH(_a36DisplayName(b)), html: _buildInvRowHTML(b) };
@@ -26058,8 +26336,8 @@ function rptPageASHRAE36PointInventory(n, d) {
     );
     var _invFootM = _rptMeasureHtmlH(footnote);
     if (_invChromeM !== null && _invContM !== null && _invFootM !== null) {
-      ROWS_BUDGET_FIRST = _rptContentBudget('flush') - _invChromeM - _invTheadM - 8;
-      ROWS_BUDGET_CONT = _rptContentBudget('flush') - _invContM - _invTheadM - 8;
+      ROWS_BUDGET_FIRST = _rptContentBudget('flush') - _invChromeM - _invTheadM - 8 - (appendixTitle ? appendixTitle.h : 0);
+      ROWS_BUDGET_CONT = _rptContentBudget('flush') - (appendixTitle ? appendixTitle.h : _invContM) - _invTheadM - 8;
       INV_FOOTNOTE_H = _invFootM;
     }
   }
@@ -26078,7 +26356,7 @@ function rptPageASHRAE36PointInventory(n, d) {
     var pageN = n + chunkIndex;
     var bodyHTML;
     if (chunkIndex === 0) {
-      bodyHTML = summaryBlock + narrative + table + (chunkIndex === numChunks - 1 ? footnote : '');
+      bodyHTML = (appendixTitle ? appendixTitle.html(0, numChunks) : '') + summaryBlock + narrative + table + (chunkIndex === numChunks - 1 ? footnote : '');
     } else {
       var contHdr =
         // D-12 (2026-08-03): continuation heading -> 13pt section tier, same as the "(1 of N)"
@@ -26095,7 +26373,7 @@ function rptPageASHRAE36PointInventory(n, d) {
         numChunks +
         ')' +
         '</div>';
-      bodyHTML = contHdr + table + (chunkIndex === numChunks - 1 ? footnote : '');
+      bodyHTML = (appendixTitle ? appendixTitle.html(chunkIndex, numChunks) : contHdr) + table + (chunkIndex === numChunks - 1 ? footnote : '');
     }
 
     // 2026-07-29 fix (same "(1 of N) missing on page 1" asymmetry — see Building ASHRAE 36
@@ -26201,9 +26479,26 @@ var A36_DET_TITLE_STYLE = 'margin:0 0 14px 0;font-size:21.34px;line-height:1.2;f
 var A36_DET_PART_SIZE = '70%';
 var A36_DET_PART_STYLE = 'font-size:' + A36_DET_PART_SIZE + ';font-weight:400;color:var(--rpt-page-text)';
 function _a36DetSectionTitle(sectionNo, name, suffix) {
-  var no = typeof sectionNo === 'number' ? sectionNo + '.' : sectionNo;
+  // The label comes from the one owner of the outline (_rptSectionLabel); an appendix passes its label (_rptAppendixLabel). The heading is marked for the contents page
+  // (_rptFinishPages) on the first page of the section only: the later pages "(2 of 7)" repeat the label and are no new entry.
+  var isAppendix = typeof sectionNo !== 'number';
+  var no = isAppendix ? sectionNo : _rptSectionLabel(sectionNo);
   var part = suffix ? '<span style="' + A36_DET_PART_STYLE + '">' + _escHtml(String(suffix).replace(/(\d) of (\d)/, '$1\u00a0of\u00a0$2')) + '</span>' : '';
-  return '<h1 style="' + A36_DET_TITLE_STYLE + '">' + _escHtml(no + ' ' + name) + part + '</h1>';
+  var firstPart = !suffix || /^\s*\(1[\s\u00a0]of/.test(String(suffix));
+  return '<h1 style="' + A36_DET_TITLE_STYLE + '"' + (firstPart ? _rptOutlineMark(isAppendix ? 'app' : '1') : '') + '>' + _rptOutlineNoHtml(no) + _escHtml(name) + part + '</h1>';
+}
+// The title of an appendix of the Simple report: the 13 pt blue section heading of the Simple style, with "(N of M)" on every page of the appendix. Same shape as _a36DetAppendixTitle.
+function _a36SimpleAppendixTitle(appendixLabel, name) {
+  var html = function (pageIndex, pageCount) {
+    var firstPart = pageIndex === 0;
+    return (
+      '<div style="font-size:' + RPT_SECTION_HEAD_PX + 'px;font-weight:700;color:var(--rpt-blue);margin-bottom:8px"' + (firstPart ? _rptOutlineMark('app') : '') + '>' +
+      _rptOutlineNoHtml(appendixLabel) + _escHtml(name + _a36DetPartSuffix(pageIndex, pageCount)) +
+      '</div>'
+    );
+  };
+  var measured = _rptMeasureHtmlH(html(9, 10));
+  return { html: html, h: measured !== null ? measured + 4 : 34 };
 }
 // " (2 of 7)" when a section or table runs onto more than one page, else ''.
 function _a36DetPartSuffix(index, count) {
@@ -31466,7 +31761,7 @@ function _a36DetLibraryTokens(d, b, ctx, sectionNo) {
   if (photo) tokens.push(_a36DetTok(_a36DetPhotoHtml(photo, _a36DisplayName(b)), true));
 
   // N.1 System Overview: one paragraph (no table)
-  tokens.push(_a36DetTok('<h2 style="margin:0 0 6px 0">' + sectionNo + '.1 System Overview</h2>', true));
+  tokens.push(_a36DetTok('<h2 style="margin:0 0 6px 0"' + _rptOutlineMark('2') + '>' + _rptOutlineNoHtml(_rptSubLabel(sectionNo, 1)) + 'System Overview</h2>', true));
   // The monitoring-only zone units are in the inventory and in no opportunity (Matt 2026-12-18): the overview states the count once.
   var monitoringFact = _a36DetMonitoringFact(model.monitoringOnly ? model.monitoringOnly.length : 0);
   tokens.push(_a36DetTok('<p style="' + A36_DET_P + '">' + _escHtml(_a36DetOverviewText(_a36DisplayName(b), groups, b.lighting, b.vrfInfo) + (monitoringFact ? ' ' + monitoringFact : '')) + '</p>'));
@@ -31476,7 +31771,7 @@ function _a36DetLibraryTokens(d, b, ctx, sectionNo) {
   }
 
   // N.2 System Descriptions: prose per equipment group, its graphic directly under it
-  tokens.push(_a36DetTok('<h2 style="margin:10px 0 6px 0">' + sectionNo + '.2 System Descriptions</h2>', true));
+  tokens.push(_a36DetTok('<h2 style="margin:10px 0 6px 0"' + _rptOutlineMark('2') + '>' + _rptOutlineNoHtml(_rptSubLabel(sectionNo, 2)) + 'System Descriptions</h2>', true));
   ctx.libName = _a36DisplayName(b); // the library of the sequence rows (en_auditseq_)
   ctx.vfd = { done: false }; // a variable frequency drive is explained once in the chapter of a library
   ctx.libGroups = groups; // the descriptions read the other groups of the library (which air handlers a plant serves, the requests between units)
@@ -31513,7 +31808,7 @@ function _a36DetLibraryTokens(d, b, ctx, sectionNo) {
   }
 
   // N.3 Findings: one block per finding (the same list as the Findings Summary; each finding has its own Recommendation line)
-  tokens.push(_a36DetTok('<h2 style="margin:10px 0 6px 0">' + sectionNo + '.3 Opportunities</h2>', true));
+  tokens.push(_a36DetTok('<h2 style="margin:10px 0 6px 0"' + _rptOutlineMark('2') + '>' + _rptOutlineNoHtml(_rptSubLabel(sectionNo, 3)) + 'Opportunities</h2>', true));
   if (!model.findings.length) {
     tokens.push(
       _a36DetTok(
@@ -31525,7 +31820,7 @@ function _a36DetLibraryTokens(d, b, ctx, sectionNo) {
   }
   var impactSeen = {};
   model.findings.forEach(function (f, fi) {
-    f.num = sectionNo + '.3.' + (fi + 1); // the number of the finding is its place in this chapter (the Findings Summary prints the same number)
+    f.num = _rptFindingLabel(sectionNo, 3, fi + 1); // the number of the finding is its place in this chapter (the Findings Summary prints the same number)
     var ft = _a36DetFindingTok(f, impactSeen, ctx);
     tokens.push(ft);
     if (f.pic) {
@@ -31998,7 +32293,7 @@ function _a36AuditBuildingTokens(d, b, ctx, showBuildingInfra) {
     _a36DetTok(
       // One fill for the whole band (Matt 2026-11-18: the two cell fills showed a seam at the center of the page).
       '<table style="width:100%;border-collapse:collapse;border-spacing:0;margin:0 0 8px 0;background:var(--rpt-blue)"><tr>' +
-        '<td style="background:var(--rpt-blue);color:#ffffff;padding:8px 12px;font-size:21px;font-weight:700;border:none">' + _escHtml(name) + '</td>' +
+        '<td' + (d._a36Detailed ? '' : _rptOutlineMark('1')) + ' style="background:var(--rpt-blue);color:#ffffff;padding:8px 12px;font-size:21px;font-weight:700;border:none">' + _escHtml(name) + '</td>' +
         '<td style="background:var(--rpt-blue);color:#ffffff;padding:8px 12px;font-size:13.34px;text-align:right;white-space:nowrap;border:none">' +
         rptCount(_a36AuditUnitsOf(b)) + ' unit' + (_a36AuditUnitsOf(b) === 1 ? '' : 's') + ' &nbsp;|&nbsp; ' + _a36FindingsCount(nF) + '</td>' +
         '</tr></table>',
@@ -32403,6 +32698,7 @@ function generateASHRAE36AuditHTML(data, selectedSections) {
   // ASHRAE 36 Sequences section is selected), one section per library, Opportunities Summary, Control Sequences; then Appendix A (Setpoint Programming Review, only when zone setpoint data exists).
   var detailed = s.detailed === true;
   var sectionNo = 1;
+  var appendixLetters = _rptAppendixCounter(); // the appendices of the report in print order: A, B, ... (the one owner of the letters)
   // The Setpoint Programming Review prints as Appendix A when the project has zone setpoint data; the chapters point to it only then.
   var hasSetpointAppendix =
     detailed &&
@@ -32498,7 +32794,7 @@ function generateASHRAE36AuditHTML(data, selectedSections) {
   // Returns an Array (like executive section) — spread each page individually.
   // Detailed style prints it last, as Appendix A, and only when zone setpoint data exists.
   if (s.setpointReview !== false && !detailed) {
-    var spPages = rptPageASHRAE36SetpointReview(pageNum, data);
+    var spPages = rptPageASHRAE36SetpointReview(pageNum, data, undefined, _a36SimpleAppendixTitle(_rptAppendixLabel(appendixLetters.next(), data), 'Setpoint Programming Review'));
     spPages.forEach(function (pg) {
       pages.push(_tagA36Section(pg, 'setpointReview'));
       pageNum++;
@@ -32509,7 +32805,7 @@ function generateASHRAE36AuditHTML(data, selectedSections) {
   // Returns an Array (like setpointReview) — spread each page individually so pagination
   // (2026-06-30 fix) actually takes effect instead of collapsing back into one overflowing page.
   if (s.pointInventory !== false && !detailed) {
-    var invPages = rptPageASHRAE36PointInventory(pageNum, data);
+    var invPages = rptPageASHRAE36PointInventory(pageNum, data, _a36SimpleAppendixTitle(_rptAppendixLabel(appendixLetters.next(), data), 'Point Inventory Completeness'));
     invPages.forEach(function (pg) {
       pages.push(_tagA36Section(pg, 'pointInventory'));
       pageNum++;
@@ -32517,7 +32813,7 @@ function generateASHRAE36AuditHTML(data, selectedSections) {
   }
 
   if (hasSetpointAppendix) {
-    rptPageASHRAE36SetpointReview(pageNum, data, _a36DetAppendixTitle('Appendix A:', 'Setpoint Programming Review')).forEach(function (pg) {
+    rptPageASHRAE36SetpointReview(pageNum, data, _a36DetAppendixTitle(_rptAppendixLabel(appendixLetters.next(), data), 'Setpoint Programming Review')).forEach(function (pg) {
       pages.push(_tagA36Section(pg, 'setpointReview'));
       pageNum++;
     });
@@ -32525,7 +32821,8 @@ function generateASHRAE36AuditHTML(data, selectedSections) {
 
   // Rule 2.4 (Plan B): bake page numbers at generation time.
   var _allPages = pages.join('\n');
-  return _injectPageNumbers(detailed ? _a36DetNormalizeText(_allPages) : _allPages);
+  // The sections and appendices are numbered and the contents page is page 2 when the report has more than 5 pages (_rptFinishPages).
+  return _rptFinishPages(detailed ? _a36DetNormalizeText(_allPages) : _allPages, { data: data, tocPage: { hideIntHdr: true, data: { project: { client: data.project.name }, period: { label: '', reportDate: data.rawDate } } } });
 }
 
 // ─── generateASHRAE36ProposalHTML ────────────────────────────────────────
@@ -32559,7 +32856,8 @@ function generateASHRAE36ProposalHTML(data, selectedSections) {
   var _phaseTableOn = s.proposalPhaseTable !== false;
   if (data._a36ListOnly) {
     var _listPages = _rptA36AppendixPages(1, data).map(function (pg) { return _tagA36Section(pg, 'proposalItemizedOnly'); });
-    return _injectPageNumbers(_listPages.join('\n'));
+    // The one appendix of the itemized list alone is "Appendix B." (Matt 2026-12-15: "Have it say Appendix B instead").
+    return _rptFinishPages(_listPages.join('\n'), { data: data, toc: false, appendixStart: 1 });
   }
   var _leadHtml = '';
   if (data._a36ScopeOnly) {
@@ -32595,16 +32893,23 @@ function generateASHRAE36ProposalHTML(data, selectedSections) {
   var _flowTokens = [_scopeToken('type'), _scopeToken('typeNote'), data._a36ScopeOnly ? null : _scopeToken('kind'), _scopeToken('library')]; // no Devices by Kind in the scope list: Hardware and Sensors has the same devices // Devices by Kind shares the page after the long Work by Opportunity Type table
   _flowTokens.forEach(function (t) { if (t) t.sectionKey = 'proposalPhaseTable'; });
   [_savingsParts.measure, _savingsParts.library].forEach(function (t) { if (t) t.sectionKey = 'costEstimate'; });
-  _flow = _flow.concat([_flowTokens[0], _flowTokens[1], _flowTokens[2], _flowTokens[3], _savingsParts.measure, _scopeOf('hardware'), _savingsParts.library, _scopeOf('points')].filter(Boolean));
-  // Then the Itemized tables and the Monthly Savings tables, in the same run (Matt 2026-12-14: "5-10 pages at most"): a short table shares a page.
-  if (_costPagesOn && s.costEstimateItemized === true && !data._a36ScopeOnly) _flow = _flow.concat(rptPageASHRAE36ProposalPricing(pageNum, data, { itemized: true, tokens: true }));
-  _savingsParts.monthly.forEach(function (t) {
-    t.sectionKey = 'costEstimate';
-    _flow.push(t);
-  });
+  _flow = _flow.concat([_flowTokens[0], _flowTokens[1], _flowTokens[2], _flowTokens[3], _scopeOf('hardware'), _scopeOf('points')].filter(Boolean));
   var _flowPages = _flow.length ? _rptA36PagesFromTokens(pageNum, data, _flow, [], 'Scope of Work', _leadHtml) : [];
   _flowPages.forEach(function (pg, i) {
     pages.push(_tagA36Section(pg, _flowPages.sectionKeys[i] || 'proposalPhaseTable'));
+    pageNum++;
+  });
+  // The supplemental tables close the proposal as lettered appendices (Matt 2026-12-18: tables and savings calculations are appendices), in this order: Savings by Measure, Savings by Library, the Itemized
+  // tables, the Monthly Savings tables; they share pages in one run (Matt 2026-12-14: "5-10 pages at most"). The Itemized List appendices follow.
+  var _appendixFlow = [_savingsParts.measure, _savingsParts.library].filter(Boolean);
+  if (_costPagesOn && s.costEstimateItemized === true && !data._a36ScopeOnly) _appendixFlow = _appendixFlow.concat(rptPageASHRAE36ProposalPricing(pageNum, data, { itemized: true, tokens: true }));
+  _savingsParts.monthly.forEach(function (t) {
+    t.sectionKey = 'costEstimate';
+    _appendixFlow.push(t);
+  });
+  var _appendixTablePages = _appendixFlow.length ? _rptA36PagesFromTokens(pageNum, data, _appendixFlow, [], 'Appendices') : [];
+  _appendixTablePages.forEach(function (pg, i) {
+    pages.push(_tagA36Section(pg, _appendixTablePages.sectionKeys[i] || 'costEstimate'));
     pageNum++;
   });
   // The Appendix: Itemized List closes the proposal (Manager 2026-12-15): one row for each priced item, one section for each option, each on a new page. It is the Itemized sub-option of the Cost Estimate.
@@ -32614,7 +32919,8 @@ function generateASHRAE36ProposalHTML(data, selectedSections) {
       pageNum++;
     });
   }
-  return _injectPageNumbers(pages.join('\n'));
+  // The sections and appendices are numbered and the contents page is page 2 when the proposal has more than 5 pages (_rptFinishPages).
+  return _rptFinishPages(pages.join('\n'), { data: data, tocPage: { hideIntHdr: true, data: { project: { client: data.project.name }, period: { label: '', reportDate: data.rawDate } } } });
 }
 
 // ─── openASHRAE36ReportModal ──────────────────────────────────────────────
