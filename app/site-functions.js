@@ -2539,6 +2539,9 @@ async function siteResetAllMeterTableSettings() {
    site-ui.js delegates to this array and should NOT maintain its own copy.
 */
 var RELEASE_NOTES = [
+  { v: 'v2026.12.18.486', date: '2026-12-18', title: 'Trend graphs for every user',
+    items: [ { type: 'new', text: 'Trend data loaded by one user is now shared. Another user sees the same units, and the readings download only when that user opens a unit graph.' },
+      { type: 'new', text: 'A unit that could not be shared or downloaded shows the reason on the Trend Graphs page.' } ] },
   { v: 'v2026.12.18.485', date: '2026-12-18', title: 'Release checks',
     items: [ { type: 'changed', text: 'Code checks for the v484 changes. Nothing you see changed.' } ] },
   { v: 'v2026.12.18.484', date: '2026-12-18', title: 'Trend units go to the right building; Service Proposal tables',
