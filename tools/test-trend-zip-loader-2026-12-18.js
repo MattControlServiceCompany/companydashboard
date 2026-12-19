@@ -179,9 +179,9 @@ t('reader: never writes: the folder is the same after the requests', async () =>
 });
 
 t('button: only on localhost / 127.0.0.1; a non-local host gets no box and loses an old one', () => {
-  const sb = makeSandbox('cscdashboard.netlify.app');
+  const sb = makeSandbox('dashboard.example.net');
   ['localhost', '127.0.0.1'].forEach((h) => assert.strictEqual(sb.btTzLoaderAvailable(h), true));
-  ['cscdashboard.netlify.app', 'example.com', '127.0.0.1.evil.com', 'localhost.evil.com', '', undefined].forEach((h) => assert.strictEqual(sb.btTzLoaderAvailable(h === undefined ? 'x' : h), false));
+  ['dashboard.example.net', 'example.com', '127.0.0.1.evil.com', 'localhost.evil.com', '', undefined].forEach((h) => assert.strictEqual(sb.btTzLoaderAvailable(h === undefined ? 'x' : h), false));
   assert.strictEqual(sb.btTzLoaderAvailable(), false); // reads window.location.hostname = the non-local host
   let inserted = 0;
   let removed = 0;
