@@ -1257,7 +1257,7 @@ var RPT_MIN_TEXT_PX = Math.ceil((RPT_MIN_TEXT_PT / RPT_PRINT_PT_PER_PX) * 100) /
  * RPT_MIN_TEXT_PT floor for these tables (i.e. turns the reduction off).
  *
  * Scope: only the tables that carry the 'rpt-mp-dense' CSS class (the quarterly and annual
- * performance report tables and the Woodland report). The Service Proposal and the Audit Report
+ * performance report tables and the client-specific savings report). The Service Proposal and the Audit Report
  * never use it: Matt's rule of 2026-12-18 is that all text of a client report is at least 10 pt
  * (RPT_MIN_TEXT_PT), so their long tables flow to more pages instead. Every other table keeps the
  * normal RPT_MIN_TEXT_PX floor.
