@@ -7274,8 +7274,17 @@ function btShareAvailable() {
   return typeof pictureStoreAvailable === 'function' && pictureStoreAvailable() && typeof CompressionStream === 'function' && typeof DecompressionStream === 'function' && typeof _pdfUploadCommit === 'function' && btGraphStoreOk();
 }
 
+var BT_SHARE_MAX_RAW_BYTES = 512 * 1024 * 1024; // a decoded trend file larger than this is refused (largest real unit is far below it)
 function btShareStreamBytes(bytes, transform) {
-  return new Response(new Blob([bytes]).stream().pipeThrough(transform)).arrayBuffer().then(function (buf) {
+  var seen = 0;
+  var limit = new TransformStream({
+    transform: function (chunk, controller) {
+      seen += chunk.byteLength;
+      if (seen > BT_SHARE_MAX_RAW_BYTES) throw new Error('the shared file is larger than ' + BT_SHARE_MAX_RAW_BYTES / 1048576 + ' MB when unpacked');
+      controller.enqueue(chunk);
+    },
+  });
+  return new Response(new Blob([bytes]).stream().pipeThrough(transform).pipeThrough(limit)).arrayBuffer().then(function (buf) {
     return new Uint8Array(buf);
   });
 }
@@ -7328,6 +7337,10 @@ function btTrendBlobDecode(bytes) {
     var headLen = new DataView(buf).getUint32(4, true);
     var head = JSON.parse(new TextDecoder().decode(raw.subarray(8, 8 + headLen)));
     var off = 8 + Math.ceil(headLen / 4) * 4;
+    var dataBytes = (head.points || []).reduce(function (sum, hp) {
+      return sum + (Number.isInteger(hp.n) && hp.n >= 0 ? hp.n * 8 : NaN);
+    }, 0);
+    if (off + dataBytes !== raw.length) throw new Error('the shared file is damaged (its length does not match its header)');
     var points = head.points.map(function (hp) {
       var n = hp.n;
       var steps = new Int32Array(buf, off, n);
@@ -8144,9 +8157,9 @@ function btRenderTrendGraphIn(host, scope) {
             name: gp.name,
             t: null,
             y: null,
-            n: gp.n,
-            first: gp.first,
-            last: gp.last,
+            n: Number(gp.n) || 0, // synced meta is data from another browser: numbers only
+            first: Number(gp.first),
+            last: Number(gp.last),
             kind: btGraphKind(gp.name, []),
             gap: 0,
             remote: true,
