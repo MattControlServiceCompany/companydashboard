@@ -1,7 +1,7 @@
 // tools/test-proposal-labels-2026-12-18.js - labels and rows of the Service Proposal tables (2026-12-18, review of v478).
 // Guards: (1) the word for the buildings follows the project: "Library" only when every building is a library, else "Building" (_a36BuildingNounsCap, one source: _a36BuildingNouns);
 // (2) one measure = one row: the folded program of a root and the Audit type of the same measure with names that differ only by letter case are ONE row, counts added;
-// (3) the sensor readings are no row labels: ONE row "Sensor check (labor only)" under Other work, no footnote that mixes checks into Program changes, every column adds up to the Total;
+// (3) the sensor readings are no row labels: ONE row "Sensor check (labor only)" under Other work, the footnote names the checks that Program changes counts, every column adds up to the Total;
 // (4) a row with a dash in every column does not print, also "Control point not in the BAS point list"; (5) the price check names the optional sensor replacement once.
 // SYNTHETIC lines (the priced detail is stubbed); no client data. Run: CH_TMP_ROOT=<scratch> node tools/test-proposal-labels-2026-12-18.js   (exit 0 = all pass)
 'use strict';
@@ -98,7 +98,7 @@ const ok = (c, m) => {
     ok(checkRows.length === 1, '3: exactly one Sensor check (labor only) row');
     ok(labels(res.school).indexOf('Other work') >= 0 && labels(res.school).indexOf('Other work') < labels(res.school).indexOf('Sensor check (labor only)'), '3: the check row is under Other work');
     ok(checkRows[0] && checkRows[0][5] === '2' && checkRows[0][8] === '2', '3: the check row counts the 2 checks in Program changes: ' + JSON.stringify(checkRows[0]));
-    ok(!/sensor check|labor only/i.test(res.school.noteText), '3: the footnote does not mix checks into Program changes: ' + res.school.noteText);
+    ok(/sensor checks \(labor only\)/.test(res.school.noteText), '3: the footnote names the sensor checks that the Program changes column counts: ' + res.school.noteText);
     // 4. no empty row
     ok(!labels(res.school).some((l) => /control point/i.test(l)) && !labels(res.school).some((l) => /wire the thing/i.test(l)), '4: no row with a dash in every column (control point not in the BAS point list, an item with no count)');
     ok(res.school.typeRows.every((row) => row.slice(1).some((c) => c !== '—' && c !== '') || row.length === 1), '4: no printed row has a dash in every column');

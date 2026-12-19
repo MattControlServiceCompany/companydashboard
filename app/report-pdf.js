@@ -103,7 +103,7 @@ function _rptPdfCollectWords(page) {
       var t = _rptPdfSafeText(_rptPdfApplyTextTransform(m[0], cs.textTransform));
       if (!t) continue;
       // sp: the text of the page has a space after this word (inside the same text node): the text layer keeps that space.
-      words.push({ t: t, x: x, y: y, w: w, h: h, sp: m.index + m[0].length < text.length });
+      words.push({ t: t, x: x, y: y, w: w, h: h, fontPx: parseFloat(cs.fontSize), sp: m.index + m[0].length < text.length });
     }
   }
   return words;
@@ -395,7 +395,8 @@ async function downloadReportPdf() {
             var wd = words[wi];
             var cy = wd.y + wd.h / 2;
             if (cy < c0 || cy >= c1) continue;
-            var sizePt = Math.max(2, (wd.h / 1.15) * RPT_PDF_PT_PER_PX);
+            // The size of the text layer is the size of the text on the page (its CSS font size), so a PDF reader shows the real size of the text.
+            var sizePt = Math.max(2, wd.fontPx * RPT_PDF_PT_PER_PX);
             doc.setFontSize(sizePt);
             var natural = doc.getTextWidth(wd.t);
             var space = wd.t.length ? (wd.w * RPT_PDF_PT_PER_PX - natural) / wd.t.length : 0;

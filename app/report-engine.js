@@ -1256,11 +1256,11 @@ var RPT_MIN_TEXT_PX = Math.ceil((RPT_MIN_TEXT_PT / RPT_PRINT_PT_PER_PX) * 100) /
  * CHANGE THIS ONE NUMBER to change the reduction everywhere it applies; 0 restores the normal
  * RPT_MIN_TEXT_PT floor for these tables (i.e. turns the reduction off).
  *
- * Scope: only the specific tables that are marked with the 'rpt-mp-dense' CSS class are affected
- * (currently the Control Sequences table in rptPageASHRAE36CostEstimate and the Building ASHRAE
- * 36 Readiness table in rptPageASHRAE36Executive — both real multi-page tables on the Client D
- * portfolio, 4 printed pages each before this change). Every other table in the report keeps the
- * normal RPT_MIN_TEXT_PX floor untouched.
+ * Scope: only the tables that carry the 'rpt-mp-dense' CSS class (the quarterly and annual
+ * performance report tables and the Woodland report). The Service Proposal and the Audit Report
+ * never use it: Matt's rule of 2026-12-18 is that all text of a client report is at least 10 pt
+ * (RPT_MIN_TEXT_PT), so their long tables flow to more pages instead. Every other table keeps the
+ * normal RPT_MIN_TEXT_PX floor.
  *
  * Mechanism: _rptApplyMinFontFloor (below) floors text to RPT_MULTIPAGE_TABLE_MIN_PX instead of
  * RPT_MIN_TEXT_PX for any element inside a '.rpt-mp-dense' ancestor. This piggybacks on the same
@@ -1271,17 +1271,6 @@ var RPT_MIN_TEXT_PX = Math.ceil((RPT_MIN_TEXT_PT / RPT_PRINT_PT_PER_PX) * 100) /
 var RPT_MULTIPAGE_TABLE_FONT_REDUCTION_PT = 1;
 var RPT_MULTIPAGE_TABLE_MIN_PT = RPT_MIN_TEXT_PT - RPT_MULTIPAGE_TABLE_FONT_REDUCTION_PT; // 9pt
 var RPT_MULTIPAGE_TABLE_MIN_PX = Math.ceil((RPT_MULTIPAGE_TABLE_MIN_PT / RPT_PRINT_PT_PER_PX) * 100) / 100; // 12.00px
-// RPT_MP_DENSE_ACTIVE — single on/off switch every dense-table call site below reads. The two
-// tables' own row-height/chrome constants (EXEC_ROW_EST_H_DENSE, RATIONALE_THEAD_H, ROW_BOX_MIN_H,
-// the SEQ_*_CPL set, ...) are DOM-measured absolutes at the specific RPT_MULTIPAGE_TABLE_MIN_PX
-// this file ships with (12px/9pt) — they do not auto-rescale to an arbitrary reduction value, so
-// setting RPT_MULTIPAGE_TABLE_FONT_REDUCTION_PT to a value other than 0 or 1 changes the rendered
-// font size correctly (via _rptApplyMinFontFloor) but reuses the 1pt-fitted packing constants,
-// which stays SAFE (conservative estimates never under-count by much at nearby reduction values)
-// but is not re-measured for other magnitudes. 0 is the one value guaranteed byte-identical to
-// this file's pre-2026-08-03 behavior: every dense call site below falls back to the table's
-// original (pre-density-pass) constant and the 'rpt-mp-dense' class is omitted entirely.
-var RPT_MP_DENSE_ACTIVE = RPT_MULTIPAGE_TABLE_FONT_REDUCTION_PT > 0;
 
 /**
  * RPT_DOC_TITLE_PX / RPT_SECTION_HEAD_PX / RPT_BODY_PX — the report type hierarchy
@@ -16975,13 +16964,8 @@ var A36_SEQ_COL_SPEC_PCT = 16;
 // column rule. The extra point comes from the description column's implicit remainder (44 -> 43),
 // the column with the most wrap slack, same as the V-11 rebalance.
 var A36_SEQ_COL_QTY_PCT = 14;
-// Density pass (Matt's review, 2026-08-03): this row renders inside the Control Sequences
-// table's 'rpt-mp-dense' <table> (rptPageASHRAE36CostEstimate, _ratThead) when
-// RPT_MP_DENSE_ACTIVE, which floors to RPT_MULTIPAGE_TABLE_MIN_PX (12px) instead of
-// RPT_MIN_TEXT_PX (13.34px) — re-measured at the new floor. Gated so
-// RPT_MULTIPAGE_TABLE_FONT_REDUCTION_PT=0 keeps the original 80px measurement exactly.
 // Item 10 density pass (2026-08-03): cell padding 7px -> 4px shaved 6px off the row box.
-var SEQ_ROW_TOTALS_H = RPT_MP_DENSE_ACTIVE ? 66 : 74; // measured height of the totals row
+var SEQ_ROW_TOTALS_H = 74; // measured height of the totals row
 function _a36SeqDisplayLabel(sd) {
   if (!sd) return '';
   return A36_SEQ_LABEL_OVERRIDE[sd.key] || sd.label || '';
@@ -18912,6 +18896,12 @@ function _a36BuildingNounsCap(d) {
   return { one: nouns.one.charAt(0).toUpperCase() + nouns.one.slice(1), many: nouns.many.charAt(0).toUpperCase() + nouns.many.slice(1) };
 }
 
+// The buildings of a count in a sentence: "building" for one, "3 buildings" for more (the number is written by rptCount). The ONE source of this phrase (Matt 2026-12-18: no "1 building").
+function _a36BuildingCountPhrase(d, buildingCount) {
+  var nouns = _a36BuildingNouns(d);
+  return buildingCount === 1 ? nouns.one : rptCount(buildingCount) + ' ' + nouns.many;
+}
+
 // The equipment types of the whole report as "120 Variable Air Volume Terminals" strings, in plant-first order (A36_DET_CAT_ORDER). The ONE
 // source of the equipment-by-type line of the cover and of the Executive Summary (counts from the per-building counts of collectASHRAE36Data).
 function _a36AuditEquipTypes(d) {
@@ -19946,14 +19936,7 @@ function rptPageASHRAE36Executive(n, d, detailedTitles, view) {
   // drop a whole building row onto a fourth page and leave a one-row orphan.
   // Re-measure protocol if any of this content changes: headless render, emulateMedia('print'),
   // read getBoundingClientRect().height of each .rpt-body child on the Executive Summary pages.
-  var EXEC_THEAD_H = 46; // measured, normal (non-dense) floor
-  // Density pass (Matt's review, 2026-08-03): the table (see 'rpt-mp-dense' on tableOpenHead
-  // below) floors its own head/rows to RPT_MULTIPAGE_TABLE_MIN_PX (12px), not RPT_MIN_TEXT_PX
-  // (13.34px), so this table's own thead height needs its own dense variant. Headless print-media
-  // measurement (getBoundingClientRect on the real <thead>): 43px on every readiness-table page.
-  // Gated on RPT_MP_DENSE_ACTIVE so RPT_MULTIPAGE_TABLE_FONT_REDUCTION_PT=0 falls back to the
-  // table's original EXEC_THEAD_H exactly (see that constant's own header comment).
-  var EXEC_THEAD_H_DENSE = RPT_MP_DENSE_ACTIVE ? 44 : EXEC_THEAD_H; // measured 43; +1 for sub-pixel rounding
+  var EXEC_THEAD_H = 46; // measured at the 10pt floor
   var EXEC_FOOTNOTE_H = 100; // measured (readiness-band methodology footnote, wraps to ~5 lines at 10pt)
   var EXEC_SAFETY_H = 40; // single page-level margin. 40, not 20: at 20 this page measured only 13px
   // of clearance below the reserved footer zone, and page count is explicitly not a constraint.
@@ -19997,7 +19980,7 @@ function rptPageASHRAE36Executive(n, d, detailedTitles, view) {
   // and this is a deliberately conservative (safe-side) budget, not a tight fit.
   _firstChromeH += 105 * (topSeqTypes.length + _spSchParas); // same re-measured per-paragraph budget as dcvCallout above
   _firstChromeH += 32; // tableTitle — measured
-  _firstChromeH += EXEC_THEAD_H_DENSE; // table head is INSIDE the dense table — dense variant
+  _firstChromeH += EXEC_THEAD_H;
   _firstChromeH += EXEC_FOOTNOTE_H;
   // d5929df4 (2026-07-13): FIRST base trimmed 894 -> 862. Restoring CSC_FOOTER_B64 to the
   // full 1699x224 crop (app/csv-import.js, this same commit — the 2026-07-10 regression had
@@ -20042,7 +20025,7 @@ function rptPageASHRAE36Executive(n, d, detailedTitles, view) {
   // this number assumes "(continued, N of M)" stays on one line at the 13pt tier like "(N of M)"
   // does; re-measure if the Client D portfolio (most chunks) ever shows it wrapping.
   var EXEC_CONT_HEADER_H = detailed ? A36_DET_TITLE_H : 32; // measured — Building ASHRAE 36 Readiness caption at 13pt tier
-  var _contChromeH = EXEC_CONT_HEADER_H + EXEC_THEAD_H_DENSE + EXEC_FOOTNOTE_H;
+  var _contChromeH = EXEC_CONT_HEADER_H + EXEC_THEAD_H + EXEC_FOOTNOTE_H;
   // fix/report-remove-running-header-title (2026-08-03, Matt's fix #5): this page now always
   // renders with hideIntHdr:true (no .rpt-int-hdr title bar), so both budgets use the 'flush'
   // variant — reclaims the 60px chrome bar's space for rows.
@@ -20159,14 +20142,14 @@ function rptPageASHRAE36Executive(n, d, detailedTitles, view) {
   // header words are unbreakable and there is no smaller legal type to fall back to.
   // 2026-09-30 (fix/report-table-fit-one-page): Status widened 20 -> 34% so the sensor and
   // sequence counts share one line (row = 2 lines, not 3); the numeric columns give up the slack.
-  // Header words stay inside their cells at the dense 12px header floor (checked by overflow scan).
+  // Header words stay inside their cells at the 10 pt header floor (checked by overflow scan).
   var colWidths = {
     building: 18,
-    equipment: 12,
-    sensor: 11.5,
-    sequence: 11.5,
+    equipment: 12.4,
+    sensor: 12,
+    sequence: 12.2,
     score: 13,
-    status: 34,
+    status: 32.4,
   };
   var colgroup =
     '<colgroup>' +
@@ -20189,17 +20172,8 @@ function rptPageASHRAE36Executive(n, d, detailedTitles, view) {
     colWidths.status +
     '%">' +
     '</colgroup>';
-  // 'rpt-mp-dense' (Matt's review, 2026-08-03): this table is a real multi-page table on the
-  // Client D portfolio (measured 3-4 printed pages before this change) -- see
-  // RPT_MULTIPAGE_TABLE_FONT_REDUCTION_PT's header comment for the mechanism. Every element
-  // inside this <table> (head + rows) floors to RPT_MULTIPAGE_TABLE_MIN_PX instead of
-  // RPT_MIN_TEXT_PX; content OUTSIDE the table (the callouts, the caption, the legend) is
-  // unaffected and keeps the normal floor. Gated on RPT_MP_DENSE_ACTIVE so
-  // RPT_MULTIPAGE_TABLE_FONT_REDUCTION_PT=0 renders byte-identical to this table's pre-density-
-  // pass markup (no class at all, not just an inert one).
   var tableOpenHead =
     '<table' +
-    (RPT_MP_DENSE_ACTIVE ? ' class="rpt-mp-dense"' : '') +
     ' style="width:100%;border-collapse:collapse;margin-bottom:12px;table-layout:fixed">' +
     colgroup +
     '<thead><tr>' +
@@ -20281,14 +20255,7 @@ function rptPageASHRAE36Executive(n, d, detailedTitles, view) {
   // rows are now taller than it anyway, so raising it would change nothing except the rare
   // single-line row. What DID have to change is the estimate the paginator budgets with; see
   // EXEC_ROW_EST_H below.
-  // Density pass (Matt's review, 2026-08-03): when this table renders through the
-  // RPT_MULTIPAGE_TABLE_MIN_PX floor (see 'rpt-mp-dense' on tableOpenHead below), the MINIMUM is
-  // lowered to match — 28px still comfortably covers a 2-line building name at the 12px dense
-  // floor (2 lines * 14.4px line-height ≈ 28.8, rounded down) with the same "never truncate,
-  // 2-line names simply grow the row" behavior; only rows that were previously padded out to the
-  // old 34px minimum with no real content get shorter. Gated on RPT_MP_DENSE_ACTIVE so
-  // RPT_MULTIPAGE_TABLE_FONT_REDUCTION_PT=0 keeps the original 34px minimum exactly.
-  var ROW_BOX_MIN_H = RPT_MP_DENSE_ACTIVE ? 28 : 34;
+  var ROW_BOX_MIN_H = 34;
   var _rowBoxStyle = 'min-height:' + ROW_BOX_MIN_H + 'px;display:flex;align-items:center';
   // 2026-07-12 fix (item fb693f5c): row borders switched from the pale var(--rpt-rule)
   // (#d9dde3) to the darker var(--rpt-border) (#333333) to match the Per-Building Detail
@@ -20425,15 +20392,9 @@ function rptPageASHRAE36Executive(n, d, detailedTitles, view) {
   // — which is the arithmetic behind D-04's Audit p2/p3 footer collisions. Now stated as its own
   // measured constant rather than derived from an unrelated CSS minimum that no longer binds.
   var EXEC_ROW_EST_H = 66; // DOM-measured max 65px at the 10pt floor; +1 for sub-pixel rounding
-  // Density pass (Matt's review, 2026-08-03): when row content renders through the 'rpt-mp-dense'
-  // table (tableOpenHead below), it floors to RPT_MULTIPAGE_TABLE_MIN_PX (12px) instead of
-  // RPT_MIN_TEXT_PX (13.34px). Headless print-media measurement (getBoundingClientRect on every
-  // real rendered row, all 27 Client D buildings): max 59.6px. Gated on RPT_MP_DENSE_ACTIVE so
-  // RPT_MULTIPAGE_TABLE_FONT_REDUCTION_PT=0 falls back to the original EXEC_ROW_EST_H exactly.
-  var EXEC_ROW_EST_H_DENSE = RPT_MP_DENSE_ACTIVE ? 46 : EXEC_ROW_EST_H; // DOM-measured max 59.6px at the dense floor; +1
   var allBuildings = d.buildings;
   var tokens = allBuildings.map(function (b) {
-    return { type: 'row', estH: EXEC_ROW_EST_H_DENSE, html: _buildRowHTML(b) };
+    return { type: 'row', estH: EXEC_ROW_EST_H, html: _buildRowHTML(b) };
   });
   // Totals row (Matt 2026-12-07): the same sums a36PortfolioScores divides (d.portfolio.sums), so each cover percentage can be checked from the table.
   if (tokens.length > 0 && d.portfolio && d.portfolio.sums) {
@@ -20442,7 +20403,7 @@ function rptPageASHRAE36Executive(n, d, detailedTitles, view) {
     var _tpSeq = _tp.seqPct !== null ? _tp.seqPct + '% (' + rptCount(_tp.sums.seqMatched) + ' of ' + rptCount(_tp.sums.seqRequired) + ')' : 'None apply';
     tokens.push({
       type: 'row',
-      estH: EXEC_ROW_EST_H_DENSE,
+      estH: EXEC_ROW_EST_H,
       html:
         '<tr class="a36-readiness-total">' +
         '<td style="' + _tpCell + '"><div style="' + _rowBoxStyle + '">Total (all libraries)</div></td>' +
@@ -20954,31 +20915,12 @@ function rptPageASHRAE36CostEstimate(n, d, detailedSectionNo) {
       // lines). SEQ_DESC_CPL is scaled down proportionally to the narrower width (40 * 296.3/317.9,
       // floored) so a narrower description column doesn't make the estimate under-count lines.
       var SEQ_ROW_PAD_H = 8; // td padding 4px top + 4px bottom (item 10 density pass, 2026-08-03)
-      // Density pass (Matt's review, 2026-08-03): when this table's own <table> tag (_ratThead
-      // below) carries 'rpt-mp-dense' (RPT_MP_DENSE_ACTIVE), its text floors to
-      // RPT_MULTIPAGE_TABLE_MIN_PX (12px) instead of RPT_MIN_TEXT_PX (13.34px) — see
-      // RPT_MULTIPAGE_TABLE_FONT_REDUCTION_PT's header comment. A smaller font fits MORE
-      // characters per line, so every *_CPL constant below is scaled up by the same ratio
-      // (13.34/12 = 1.1117) and floored (never round up — the V-10/V-11 fitting method above is
-      // "the largest constant that never under-estimates a measured row"; flooring keeps that same
-      // conservative direction at the new size). Gated so RPT_MULTIPAGE_TABLE_FONT_REDUCTION_PT=0
-      // keeps the original V-10/V-11 constants (18/21/37) exactly.
-      // Item 10 density refit (2026-08-03): the previous font-ratio-scaled dense constants
-      // (20/23/41) over-estimated line counts enough to leave every Control Sequences page ~35%
-      // blank (7 rows on a page that really holds 8+) and hold the section at 3 pages. Re-fitted
-      // per the V-10 protocol — headless print-media measurement of ALL 15 real rows after the
-      // 4px-padding + un-bolded-name changes, then a grid search for the largest constants that
-      // never under-estimate a single measured row (total overshoot 103px across 15 rows). The
-      // un-bolded name column (item 9) fits more characters per line than the old bold fit
-      // assumed, which is part of why the old constants overshot. Non-dense fallbacks keep their
-      // original V-10/V-11 values.
-      var SEQ_NAME_CPL = RPT_MP_DENSE_ACTIVE ? 23 : 18;
-      var SEQ_REQ_CPL = RPT_MP_DENSE_ACTIVE ? 27 : 21;
-      var SEQ_DESC_CPL = RPT_MP_DENSE_ACTIVE ? 45 : 37;
+      var SEQ_NAME_CPL = 18;
+      var SEQ_REQ_CPL = 21;
+      var SEQ_DESC_CPL = 37;
       var SEQ_REQ_GAP = 3; // the sub-line's margin-top (fixed, not font-driven)
-      // One line height for all three columns, at the table's own floor (dense: 12px * 1.5 = 18;
-      // normal, same as before this pass: _rptTextLineH(1.5) = round(RPT_MIN_TEXT_PX * 1.5) = 20).
-      var _seqLineH = RPT_MP_DENSE_ACTIVE ? Math.round(RPT_MULTIPAGE_TABLE_MIN_PX * 1.5) : _rptTextLineH(1.5);
+      // One line height for all three columns: _rptTextLineH(1.5) = round(RPT_MIN_TEXT_PX * 1.5) = 20.
+      var _seqLineH = _rptTextLineH(1.5);
       var _reqText = sensorLine ? 'Requires: ' + sensorLine : '';
       var _nameH = Math.ceil((seqName || '').length / SEQ_NAME_CPL) * _seqLineH;
       var _reqH = _reqText ? SEQ_REQ_GAP + Math.ceil(_reqText.length / SEQ_REQ_CPL) * _seqLineH : 0;
@@ -21049,18 +20991,7 @@ function rptPageASHRAE36CostEstimate(n, d, detailedSectionNo) {
   // D-12 (2026-08-03): 28 -> 34, re-measured after the "ASHRAE 36 Sequences" title moved to the
   // 13pt section tier (26px box + its 8px margin-bottom).
   var RATIONALE_TITLE_H = detailed ? A36_DET_TITLE_H : 34; // measured, section title + its margin-bottom (OUTSIDE the table)
-  var RATIONALE_THEAD_H_NORMAL = 56; // measured 33 first page / 53 continuation; 56 covers both
-  // Density pass (Matt's review, 2026-08-03): when the table itself (_ratThead below) carries
-  // 'rpt-mp-dense' (RPT_MP_DENSE_ACTIVE), its head text floors to RPT_MULTIPAGE_TABLE_MIN_PX
-  // (12px) instead of RPT_MIN_TEXT_PX (13.34px). First estimate here was a simple font-ratio
-  // scale-down of RATIONALE_THEAD_H_NORMAL (51), which under-counted: the header line COUNT is
-  // set by whether "Number to Program" (3 words) wraps inside its narrow 13%-wide column, a
-  // discrete word-wrap outcome that does not scale linearly with font size the way a flowing
-  // body-text block does. Headless print-media measurement (getBoundingClientRect on the real
-  // <thead>) found 67px on every one of the table's pages (3 header lines x 18px dense line
-  // height + 12px padding = 66, +1 for sub-pixel rounding) -- corrected to the measured value.
-  // Gated so RPT_MULTIPAGE_TABLE_FONT_REDUCTION_PT=0 keeps RATIONALE_THEAD_H_NORMAL exactly.
-  var RATIONALE_THEAD_H = RPT_MP_DENSE_ACTIVE ? 68 : RATIONALE_THEAD_H_NORMAL; // measured 67; +1
+  var RATIONALE_THEAD_H = 56; // measured 33 first page / 53 continuation; 56 covers both
   var RATIONALE_SAFETY_H = 40; // single page-level margin, same convention as EXEC_SAFETY_H above
   // RATIONALE_INTRO_H removed (Matt, 2026-08-03, docx item 11): the V-10 intro sentence that sat
   // between the section title and the table is deleted, so the first page budgets like every
@@ -21123,17 +21054,8 @@ function rptPageASHRAE36CostEstimate(n, d, detailedSectionNo) {
   // V-10 (2026-08-03): fourth column added. "ASHRAE 36 Spec" also became "ASHRAE 36 Section" and
   // its cells read "Section 5.16.2" rather than "ASHRAE 36 §5.16.2" — "spec" is an abbreviation,
   // and the header already names the standard, so the cell no longer repeats it on every row.
-  // 'rpt-mp-dense' (Matt's review, 2026-08-03): the Control Sequences table is a real multi-page
-  // table on the Client D portfolio (measured 4 printed pages before this change) -- see
-  // RPT_MULTIPAGE_TABLE_FONT_REDUCTION_PT's header comment for the mechanism. Everything inside
-  // this <table> (head + rows + totals row) floors to RPT_MULTIPAGE_TABLE_MIN_PX instead of
-  // RPT_MIN_TEXT_PX; the section title (RATIONALE_TITLE_H) and the intro sentence
-  // (RATIONALE_INTRO_H), both OUTSIDE this <table>, are unaffected and keep the normal floor.
-  // Gated on RPT_MP_DENSE_ACTIVE so RPT_MULTIPAGE_TABLE_FONT_REDUCTION_PT=0 renders byte-identical
-  // to this table's pre-density-pass markup (no class at all, not just an inert one).
   var _ratThead =
     '<table' +
-    (RPT_MP_DENSE_ACTIVE ? ' class="rpt-mp-dense"' : '') +
     ' style="width:100%;border-collapse:collapse">' +
     '<thead><tr>' +
     '<th style="padding:6px 10px;font-size:10px;font-weight:700;text-transform:uppercase;' +
@@ -21160,7 +21082,7 @@ function rptPageASHRAE36CostEstimate(n, d, detailedSectionNo) {
   // (~100px across 15 rows) to strand the totals row alone on a third page while every page sat
   // ~35% empty. Measurement outranks a model: the full table is rendered once into a hidden
   // off-screen container at the report page's own type context (Arial via --rpt-font, 720px
-  // content width, the same _rptApplyMinFontFloor pass — including the .rpt-mp-dense lower floor —
+  // content width, the same _rptApplyMinFontFloor pass
   // that the visible report gets), each <tr>'s TRUE height is read back, and each token's estH
   // becomes that measured height +2px sub-pixel safety. The char model stays as the fallback for
   // any context where a DOM is unavailable or the measurement fails.
@@ -22055,7 +21977,7 @@ function rptPageASHRAE36SetpointReview(n, d, detailedTitle) {
     { w: _detailedReview ? 15 : 17, th: 'Occupied' + thSub + 'Existing average</span>', td: tdCenter, cell: function (r) { return _pairText(r.avgHeat, r.avgCool, _fmtAvg, r.heatOnly); } },
     { w: _detailedReview ? 15 : 17, th: 'Unoccupied' + thSub + 'Existing average</span>', td: tdCenter, cell: function (r) { return _pairText(r.avgUnoccHeat, r.avgUnoccCool, _fmtAvg, r.heatOnly); } },
     { w: 17, th: (_detailedReview ? 'Default<br>Setpoints' : 'ASHRAE 36<br>Default'), td: tdCenter, zoneOnly: true, cell: function (r) { return r.singleZone ? '—' : _refCellFor(r); }, uniformNote: function (h) { var p = h.split('<br>'); return '<strong>' + (_detailedReview ? 'Default setpoints' : 'ASHRAE 36 default') + ':</strong> ' + p[0].replace(/^Occupied/, 'occupied') + '; ' + p[1].replace(/^Unoccupied/, 'unoccupied'); } },
-    { w: _detailedReview ? 12 : 10, th: 'Deadband' + thSub + 'Existing average</span>', td: tdCenter, cell: function (r) { return r.heatOnly ? (_detailedReview ? 'No cooling' : '—') : _fmtDeadband(r); } },
+    { w: 13, th: 'Deadband' + thSub + 'Existing average</span>', td: tdCenter, cell: function (r) { return r.heatOnly ? (_detailedReview ? 'No cooling' : '—') : _fmtDeadband(r); } },
     { w: _detailedReview ? 17 : 14, th: 'Existing<br>Schedule' + thSub + (_detailedReview ? _eschSourceNote : 'as imported, Sat &amp; Sun') + '</span>', td: tdCenter, cell: _eschCellFor, uniformNote: function (h) { return h === 'Not part of this review' ? '' : '<strong>Existing schedule for every building:</strong> ' + h.replace(/<br>/g, '; '); }, dropIf: function (h) { return h === 'Not part of this review'; } },
     { w: _detailedReview ? 26 : 25, th: 'Status', td: tdBase, keep: true, cell: function (r) { return _statusLine(r); } } // Matt 2026-12-10: the status only,
   ];
@@ -22916,11 +22838,11 @@ function rptPageASHRAE36ProposalCover(n, d) {
   var roomCo2 = _rptA36TierCostData(d).roomCo2;
   var deviceParts = roomCo2 && complianceDevices > 0 && complianceDevices + roomCo2.qty === counts.sensors ? { compliance: complianceDevices, room: roomCo2.qty } : null;
   var summaryFirst =
-    'Control Service Company reviewed the building automation system at the ' + rptCount(nBld) + ' ' + (nBld === 1 ? bldNouns.one : bldNouns.many) + ' in this assessment.' +
+    'Control Service Company reviewed the building automation system at the ' + _a36BuildingCountPhrase(d, nBld) + ' in this assessment.' +
     (workTypes > 0 && auditInfo && workTypes === auditInfo.types ? ' This proposal covers the opportunities in the Audit Report.' : workTypes > 0 ? ' This proposal covers part of the opportunities in the Audit Report.' : '') + // no count of kinds or units (Manager 2026-12-15)
     ' This proposal gives the work and the estimated price of three options.';
   var summarySecond =
-    'The readiness score is <strong>' + p.composite + '%</strong>. To meet ASHRAE Guideline 36, the industry standard for how this equipment should be controlled, the buildings need <strong>' +
+    'The readiness score is <strong>' + p.composite + '%</strong>. To meet ASHRAE Guideline 36, the industry standard for how this equipment should be controlled, the ' + (nBld === 1 ? bldNouns.one + ' needs' : bldNouns.many + ' need') + ' <strong>' +
     rptCount(counts.sensors) + (counts.sensors === 1 ? ' device' : ' devices') + ' installed</strong> and <strong>' + rptCount(counts.sequences) + ' control ' +
     (counts.sequences === 1 ? 'sequence' : 'sequences') + ' programmed</strong>.' +
     (deviceParts
@@ -22930,8 +22852,8 @@ function rptPageASHRAE36ProposalCover(n, d) {
     ' A device is a sensor or an actuator. A control sequence is a set of rules that tells equipment how to run.';
   if (_rptA36ScopeOnly(d)) {
     // counts only, no price and no option other than Full Scope (Matt 2026-12-15)
-    summaryFirst = 'Control Service Company reviewed the building automation system at the ' + rptCount(nBld) + ' ' + (nBld === 1 ? bldNouns.one : bldNouns.many) + ' in this assessment. This proposal lists all the work of Full Scope for the opportunities in the Audit Report.';
-    summarySecond = 'The readiness score is <strong>' + p.composite + '%</strong>. Full Scope installs <strong>' + rptCount(fullScopeFacts.devices) + (fullScopeFacts.devices === 1 ? ' device' : ' devices') + '</strong> and programs <strong>' + rptCount(fullScopeFacts.sequences) + ' control ' + (fullScopeFacts.sequences === 1 ? 'sequence' : 'sequences') + '</strong> at the ' + rptCount(nBld) + ' ' + (nBld === 1 ? bldNouns.one : bldNouns.many) + '. A device is a sensor or an actuator. A control sequence is a set of rules that tells equipment how to run.';
+    summaryFirst = 'Control Service Company reviewed the building automation system at the ' + _a36BuildingCountPhrase(d, nBld) + ' in this assessment. This proposal lists all the work of Full Scope for the opportunities in the Audit Report.';
+    summarySecond = 'The readiness score is <strong>' + p.composite + '%</strong>. Full Scope installs <strong>' + rptCount(fullScopeFacts.devices) + (fullScopeFacts.devices === 1 ? ' device' : ' devices') + '</strong> and programs <strong>' + rptCount(fullScopeFacts.sequences) + ' control ' + (fullScopeFacts.sequences === 1 ? 'sequence' : 'sequences') + '</strong> at the ' + _a36BuildingCountPhrase(d, nBld) + '. A device is a sensor or an actuator. A control sequence is a set of rules that tells equipment how to run.';
   }
   var execSummary =
     '<div style="' + HEAD + '">Executive Summary</div>' +
@@ -23668,7 +23590,7 @@ function _rptA36WorkTable(widths, headers, rowsHtml, groups, heavyCols) {
         col++;
       } else {
         top += _rptA36WorkCell(_escHtml(g.text), { th: true, attrs: 'colspan="' + g.span + '"', extra: heavyStyle });
-        for (var i = 0; i < g.span; i++) bottom += _rptA36WorkCell(_escHtml(headers[col + i]), { th: true, extra: i === 0 ? heavyStyle : '' });
+        for (var i = 0; i < g.span; i++) bottom += _rptA36WorkCell(_escHtml(headers[col + i]), { th: true, extra: 'padding:2px 1px;' + (i === 0 ? heavyStyle : '') });
         col += g.span;
       }
     });
@@ -23693,12 +23615,7 @@ function _rptA36WorkTableToken(head, widths, headers, rowsHtml, groups) {
 // The html of one part of a table token: its heading, the column headers and the rows of the part.
 function _rptA36WorkPartHTML(tok, rows, label, first) {
   var html = tok.head(label, first) + _rptA36WorkTable(tok.widths, tok.headers, rows, tok.groups, tok.heavyCols);
-  // tok.compact (the monthly tables): one less pixel above and below the text of a cell, so two 13-row tables share a page.
-  if (tok.dense) {
-    // a table of 14 columns (the monthly tables): the dense 9 pt text of RPT_MULTIPAGE_TABLE_MIN_PX, narrow cell padding (the .rpt-mp-dense floor of _rptApplyMinFontFloor)
-    html = html.replace(/<table style=/g, '<table class="rpt-mp-dense" style=').replace(new RegExp('font-size:' + RPT_MIN_TEXT_PX + 'px', 'g'), 'font-size:' + RPT_MULTIPAGE_TABLE_MIN_PX + 'px').replace(/padding:2px 5px/g, 'padding:1px 2px');
-    return html;
-  }
+  // tok.compact (the monthly tables): one less pixel above and below the text of a cell.
   return tok.compact ? html.replace(/padding:2px 5px/g, 'padding:1px 5px') : html;
 }
 
@@ -23970,8 +23887,8 @@ function _rptA36WorkByTypeTokens(d) {
     });
     typeRows.push(_rptA36Row(replCells, { right: typeRight, kind: 'apart' }));
   }
-  // Each count column has the width of its header word at the dense 9 pt text of the monthly tables (RPT_MULTIPAGE_TABLE_MIN_PX); the name columns take the rest.
-  var headWidth = { Devices: 7.6, Sequences: 9.9, 'Program changes': 8.6 };
+  // Each count column has the width of its header word at the 10 pt text; the name columns take the rest.
+  var headWidth = { Devices: 8.2, Sequences: 10.4, 'Program changes': 8.4 }; // the widest header word (bold, 10 pt) inside a cell with 1 px of padding
   var countWidths = countHeads.map(function (h) { return headWidth[h]; });
   var countShare = countWidths.reduce(function (s, v) { return s + v; }, 0);
   var typeWidths = [100 - countShare].concat(countWidths);
@@ -23979,17 +23896,20 @@ function _rptA36WorkByTypeTokens(d) {
   typeToken.key = 'type';
   typeToken.keep = true;
   typeToken.compact = true;
-  typeToken.dense = true;
   tokens.push(typeToken);
   // The line under the table: what a Program changes cell counts. The kinds are the ones of the rows _a36CountRows counts as updates (phase 2 rows with no sequence), only the kinds that occur.
   var changeKinds = [];
+  var hasSensorCheck = false; // a Sensor check (labor only) row counts in the Program changes column, so the note names it
   var addKind = function (text) {
     if (changeKinds.indexOf(text) < 0) changeKinds.push(text);
   };
   _rptA36TierKeys(d).forEach(function (k) {
     _rptA36TierRowsOn(d, k).forEach(function (r) {
       if (r.phase !== 2 || r.seqKey || r.isFddAddon) return; // skip-ok: only phase-2 program rows are counted here; other rows count in their own kinds
-      if (r.isSensorCheck) return; // skip-ok: a check is no change of programming: it has its own row (Sensor check, labor only), the note names no check
+      if (r.isSensorCheck) {
+        hasSensorCheck = true;
+        return; // skip-ok: a check is no change of programming kind: it is named in the note as its own part (sensor checks, labor only)
+      }
       if (A36_SCOPE_OVERRIDE_PLAIN[r.oppKey]) addKind('overrides released');
       else if (r.oppKey === 'zoneSetpoints') addKind('zone setpoints');
       else if (r.oppKey === 'schedules') addKind('schedules');
@@ -24000,8 +23920,11 @@ function _rptA36WorkByTypeTokens(d) {
   });
   var kindOrder = ['zone setpoints', 'schedules', 'lighting schedules', 'terminal unit programs', 'overrides released', 'disabled sequences re-enabled', 'offline unit checks'];
   changeKinds.sort(function (x, y) { return kindOrder.indexOf(x) - kindOrder.indexOf(y); });
-  if (changeKinds.length) {
-    var noteText = 'Program changes: changes to existing programming (' + changeKinds.join(', ') + ').';
+  if (changeKinds.length || hasSensorCheck) {
+    var noteParts = [];
+    if (changeKinds.length) noteParts.push('changes to existing programming (' + changeKinds.join(', ') + ')');
+    if (hasSensorCheck) noteParts.push('sensor checks (labor only)');
+    var noteText = 'Program changes: ' + noteParts.join(' and ') + '.';
     var noteToken = _rptA36BlockToken('<div style="font-size:13px;color:var(--rpt-page-text);line-height:1.38">' + _escHtml(noteText) + '</div>', 'proposalScope');
     noteToken.key = 'typeNote';
     tokens.push(noteToken);
@@ -24035,7 +23958,6 @@ function _rptA36WorkByTypeTokens(d) {
   var libWidths = [100 - countShare].concat(countWidths);
   var libraryToken = _rptA36WorkTableToken(heading('Work by ' + buildingNouns.one), libWidths, [buildingNouns.one].concat(countHeads), libRows, countGroups(false));
   libraryToken.key = 'library';
-  libraryToken.dense = true;
   libraryToken.keep = true; // one table on one page when it fits
   libraryToken.compact = true; // the compact padding of the monthly tables, so the next table can follow on the page
   tokens.push(libraryToken);
@@ -25343,11 +25265,10 @@ function _rptA36AppendixTableParts(title, items, withSav, scopeOnly) {
   });
   closeLibrary();
   // no option total row (Matt 2026-12-15): the libraries have a subtotal; the option total is in the Cost Summary and the Cost and Savings by Measure tables
-  // The appendix is a long multi-page table: it takes the 9 pt text of the dense tables (RPT_MULTIPAGE_TABLE_MIN_PX, token.dense). The widths fit the longest item name on one line where the text allows.
+  // The appendix is a long multi-page table at the 10 pt text of every client report. The widths fit the longest item name on one line where the text allows.
   var widths = scopeOnly ? [82, 18] : withSav ? [38, 10, 14, 19, 19] : [47, 12, 18, 23];
   var heads = scopeOnly ? ['Item', 'Quantity'] : ['Item', 'Quantity', 'Unit cost ($)', _RPT_A36_HEAD_COST].concat(withSav ? [_RPT_A36_HEAD_SAVINGS] : []);
   var token = _rptA36WorkTableToken(_rptSavHead(title), widths, heads, rowsHtml, null);
-  token.dense = true;
   var budget = _rptContentBudget('flush') - 28;
   var continued = function (at) {
     return at > 0 && meta[at].lib !== null && !meta[at].head && meta[at - 1].lib === meta[at].lib ? [_rptA36SubRow(meta[at].lib + ' (continued)', width)] : [];
@@ -27716,12 +27637,11 @@ var A36_DET_TH =
 var A36_DET_TD = 'padding:4px 8px;font-size:13.34px;vertical-align:top;color:var(--rpt-page-text);border:1px solid var(--rpt-border)';
 
 // <table> opening + colgroup + header row. widths = percents; heads = header words.
-// opts (optional): { cls } the class of the table (rpt-mp-dense: the 12 px text floor of a dense table); { th } the header cell style.
+// opts (optional): { th } the header cell style.
 function _a36DetTableOpen(widths, heads, opts) {
   opts = opts || {};
   return (
     '<table' +
-    (opts.cls ? ' class="' + opts.cls + '"' : '') +
     ' style="width:100%;border-collapse:collapse;table-layout:fixed;margin:0 0 10px 0"><colgroup>' +
     widths
       .map(function (w) {
@@ -32277,7 +32197,7 @@ function _a36DetItemNo(f) {
 }
 
 // The Opportunities Summary prints one text line per row in the No., Library, System and Issue cells; the Effect cell may wrap to two lines (Matt 2026-11-22
-// 3f54bb50). The table is a dense table (rpt-mp-dense: 12 px text, 9 pt). The longest texts of the real project at 12 px need 13 / 103 / 127 / 250 / 221 px
+// 3f54bb50). The table has the 10 pt text of every client report. The longest texts of the real project at 12 px need 13 / 103 / 127 / 250 / 221 px
 // (No., Library, System, Issue with its asterisk, Effect) plus 17 px of cell padding and border; the text column is 720 px wide. Percent of the table width:
 var A36_SUM_COLS = [6.5, 17, 20.2, 37.4, 18.9];
 var A36_SUM_MIN_LAST_ROWS = 10; // the last page of the table holds at least this many rows (one third of a page of one-line rows)
@@ -32333,7 +32253,7 @@ function _a36DetSummaryTokens(ctx, sectionNo) {
       h: A36_DET_TITLE_H,
     };
     var sumToks = _a36DetTableToks(
-      _a36DetTableOpen(A36_SUM_COLS, ['No.', 'Library', 'System', 'Opportunity', 'Type'], { cls: RPT_MP_DENSE_ACTIVE ? 'rpt-mp-dense' : '', th: A36_SUM_TH }),
+      _a36DetTableOpen(A36_SUM_COLS, ['No.', 'Library', 'System', 'Opportunity', 'Type'], { th: A36_SUM_TH }),
       list.map(function (f) {
         // One line per row (Matt 2026-11-18): the library without the word "Library" (the column says it), the short issue name.
         return _a36DetRow([{ html: _a36DetItemNo(f), center: true }, _escHtml(String(f.lib).replace(/ Library$/, '')), _escHtml(_a36DetSummarySystem(f)), _escHtml(_a36DetSummaryIssue(f)), _escHtml(f.effect)], A36_SUM_TD);
