@@ -20,14 +20,14 @@ const zlib = require('zlib');
 const crypto = require('crypto');
 const ROOT = path.resolve(process.env.APP_ROOT || path.join(__dirname, '..'));
 const pw = require('playwright');
-const { profilePath } = require(path.join(__dirname, 'tmp-root.js'));
+const { profilePath, rmTmp } = require(path.join(__dirname, 'tmp-root.js'));
 let fails = 0;
 const ok = (c, m) => {
   console.log((c ? 'PASS ' : 'FAIL ') + m);
   if (!c) fails++;
 };
 const MIME = { '.html': 'text/html', '.js': 'text/javascript', '.mjs': 'text/javascript', '.css': 'text/css', '.json': 'application/json', '.png': 'image/png', '.ico': 'image/x-icon', '.svg': 'image/svg+xml' };
-const PID = 900101;
+const PID = 424242;
 const BLDG = 'b1';
 const sha256 = (buf) => crypto.createHash('sha256').update(buf).digest('hex');
 const CHUNK = 3 * 1024 * 1024;
@@ -150,7 +150,7 @@ async function openBrowser(label, srv) {
   const errs = [];
   page.on('pageerror', (e) => errs.push(e.message));
   await page.route(/supabase|netlify\.app/, (r) => r.abort());
-  return { ctx, page, errs, srv, label };
+  return { ctx, page, errs, srv, label, dir };
 }
 async function loadApp(b) {
   await b.page.goto('http://127.0.0.1:' + b.srv.port + '/energy-department.html');
@@ -170,17 +170,17 @@ async function loadApp(b) {
           tag: s.tag,
           series: s.series.map((p) => ({ name: p.name, header: p.header, bad: 0, t: Float64Array.from(p.t), y: Float64Array.from(p.y.map((v) => (v === null ? NaN : v))) })),
         }));
-        btImportTrendZipUnits(fix, 900101, { fromLoader: !!fromLoader, onComplete: resolve, onError: (m) => reject(new Error(m)) });
+        btImportTrendZipUnits(fix, 424242, { fromLoader: !!fromLoader, onComplete: resolve, onError: (m) => reject(new Error(m)) });
       });
     window.__pointer = (tag) => {
-      const eq = ((sget('en_bas_900101', { buildings: {} }).buildings || {}).b1 || { equipment: {} }).equipment[tag];
+      const eq = ((sget('en_bas_424242', { buildings: {} }).buildings || {}).b1 || { equipment: {} }).equipment[tag];
       return eq && eq.graph ? eq.graph : null;
     };
   });
 }
 async function seedProject(b) {
   await b.page.evaluate(async () => {
-    const proj = { id: 900101, name: 'Synthetic Project', client: 'Synthetic Client', type: 'K-12', start: '2025-01-01' };
+    const proj = { id: 424242, name: 'Synthetic Project', client: 'Synthetic Client', type: 'K-12', start: '2025-01-01' };
     projects.push(proj);
     await sset('en_projects', projects);
   });
@@ -244,7 +244,7 @@ async function main() {
     sameSamples(ahu1, parseBlob(b1), '1. the blob of AHU-1 decodes (own reader) to the same points: time to the second, float32 values, NaN kept');
     sameSamples(ahu2, parseBlob(srv.blobs.get(ptrs['AHU-2'].key)), '1. the blob of AHU-2 decodes to the same points');
     const aRec = await A.page.evaluate(async () => {
-      const r = await btGraphGet(btGraphKey(900101, 'b1', 'AHU-1'));
+      const r = await btGraphGet(btGraphKey(424242, 'b1', 'AHU-1'));
       return { blobSha: r.blobSha, n: r.points[0].t.length, notShared: r.notShared || '' };
     });
     ok(aRec.blobSha === ptrs['AHU-1'].sha256 && aRec.n === 600 && !aRec.notShared, '1. the local copy of A keeps the sha256 of the shared file and all 600 readings');
@@ -281,12 +281,12 @@ async function main() {
 
     // ================= 2. browser B: the same synced en_bas, empty IndexedDB =================
     console.log('[2. browser B]');
-    const synced = await A.page.evaluate(() => ({ projects: sget('en_projects', []), bas: sget('en_bas_900101', null) }));
+    const synced = await A.page.evaluate(() => ({ projects: sget('en_projects', []), bas: sget('en_bas_424242', null) }));
     B = await openBrowser('b', srv);
     await loadApp(B);
     await B.page.evaluate(async (s) => {
       await sset('en_projects', s.projects);
-      await sset('en_bas_900101', s.bas);
+      await sset('en_bas_424242', s.bas);
       projects.length = 0;
       s.projects.forEach((p) => projects.push(p));
     }, synced);
@@ -305,7 +305,7 @@ async function main() {
     ok(s1.selected.indexOf(keyA1) >= 0 && s1.points.filter((p) => p.unit === 'AHU-1').every((p) => !p.remote) && s1.points.filter((p) => p.unit !== 'AHU-1').every((p) => p.remote), '2. the 2 points of AHU-1 are loaded, the other units stay remote');
     ok(s1.panes.length >= 1 && s1.panes[0].series.length === 1, '2. the graph draws the selected point (' + s1.panes.length + ' pane)');
     const bRec = await B.page.evaluate(async () => {
-      const r = await btGraphGet(btGraphKey(900101, 'b1', 'AHU-1'));
+      const r = await btGraphGet(btGraphKey(424242, 'b1', 'AHU-1'));
       return { sha: r.blobSha, n: r.points[0].t.length };
     });
     ok(bRec.sha === ptrs['AHU-1'].sha256 && bRec.n === 600, '2. B stored the download locally with the shared sha256 (600 readings)');
@@ -341,7 +341,7 @@ async function main() {
     const chunkBefore = srv.stats.chunkGets;
     await selectPoint(B, 'BIG-1', 'Noise');
     const bigB = await B.page.evaluate(async () => {
-      const r = await btGraphGet(btGraphKey(900101, 'b1', 'BIG-1'));
+      const r = await btGraphGet(btGraphKey(424242, 'b1', 'BIG-1'));
       return { n: r.points[0].t.length, sha: r.blobSha };
     });
     ok(srv.stats.chunkGets - chunkBefore === Math.ceil(big.ptr.size / CHUNK) && bigB.n === bigN && bigB.sha === big.ptr.sha256, '4. B downloaded the big unit in ' + (srv.stats.chunkGets - chunkBefore) + ' chunk GETs, sha256 checked, ' + bigB.n + ' readings');
@@ -376,8 +376,8 @@ async function main() {
     const g4 = await B.page.evaluate(() => window.__pointer('AHU-4'));
     ok(g4 && !g4.blob, '6. AHU-4 has its point list and no pointer');
     const local6 = await B.page.evaluate(async () => {
-      const r3 = await btGraphGet(btGraphKey(900101, 'b1', 'AHU-3'));
-      const r4 = await btGraphGet(btGraphKey(900101, 'b1', 'AHU-4'));
+      const r3 = await btGraphGet(btGraphKey(424242, 'b1', 'AHU-3'));
+      const r4 = await btGraphGet(btGraphKey(424242, 'b1', 'AHU-4'));
       return { n3: r3.points.find((p) => p.name === 'Mixed Temp').t.length, n4: r4.points[0].t.length, why3: r3.notShared };
     });
     ok(local6.n3 === 450 && local6.n4 === 80 && /server error 500/.test(local6.why3), '6. the local data stays in this browser (AHU-3 450 readings, AHU-4 80)');
@@ -393,9 +393,9 @@ async function main() {
     console.log('[7. reload all zips]');
     const blobsBefore7 = srv.blobs.size;
     const key1 = ptrs['AHU-1'].key;
-    const purged = await A.page.evaluate(async () => btTzPurgeLoaderData({ zips: { z: { stored: [{ projId: 900101, bldgId: 'b1', tag: 'AHU-1' }] } } }));
+    const purged = await A.page.evaluate(async () => btTzPurgeLoaderData({ zips: { z: { stored: [{ projId: 424242, bldgId: 'b1', tag: 'AHU-1' }] } } }));
     ok(purged === 1 && srv.blobs.size === blobsBefore7 && srv.blobs.has(key1), '7. the purge removed 1 unit here and left every server blob (' + srv.blobs.size + ')');
-    const after7 = await A.page.evaluate(async () => ({ rec: await btGraphGet(btGraphKey(900101, 'b1', 'AHU-1')), ptr: window.__pointer('AHU-1') }));
+    const after7 = await A.page.evaluate(async () => ({ rec: await btGraphGet(btGraphKey(424242, 'b1', 'AHU-1')), ptr: window.__pointer('AHU-1') }));
     ok(after7.rec === null && after7.ptr === null, '7. the removed unit has no local copy and no pointer (consistent)');
     const res7 = await A.page.evaluate((s) => window.__import(s, true), [spec('AHU-1', ahu1)]);
     const ptr7 = (await A.page.evaluate(() => window.__pointer('AHU-1'))).blob;
@@ -403,7 +403,7 @@ async function main() {
 
     // ================= 8. the zip loader uploads at the END of the run =================
     console.log('[8. loader: end of run]');
-    const loaderZip = (tag, pts) => ({ projects: [{ projId: 900101, projName: 'Synthetic Project', matched: [Object.assign({ unitPath: 'Site / ' + tag }, spec(tag, pts))] }] });
+    const loaderZip = (tag, pts) => ({ projects: [{ projId: 424242, projName: 'Synthetic Project', matched: [Object.assign({ unitPath: 'Site / ' + tag }, spec(tag, pts))] }] });
     await A.page.evaluate(() => {
       window.__zip = (plan) =>
         new Promise((resolve, reject) => {
@@ -423,7 +423,7 @@ async function main() {
     ok(srv.blobs.size === blobs8 && srv.stats.puts === putsPre, '8. a unit touched by 3 zips uploads nothing while the run goes (' + (srv.stats.puts - putsPre) + ' PUT)');
     const mid = await A.page.evaluate(async () => {
       const g = window.__pointer('LOAD-1');
-      const rec = await btGraphGet(btGraphKey(900101, 'b1', 'LOAD-1'));
+      const rec = await btGraphGet(btGraphKey(424242, 'b1', 'LOAD-1'));
       return { blob: !!g.blob, why: rec.notShared, n: rec.points[0].t.length };
     });
     ok(!mid.blob && /waiting for the end/.test(mid.why) && mid.n === 300, '8. it waits locally with the flag "' + mid.why + '" and all 300 readings, no pointer');
@@ -433,15 +433,15 @@ async function main() {
     const p8 = (await A.page.evaluate(() => window.__pointer('LOAD-1'))).blob;
     const b8 = parseBlob(srv.blobs.get(p8.key));
     ok(p8 && b8.points[0].t.length === 300, '8. the pointer is saved and the blob holds the readings of all 3 zips (' + b8.points[0].t.length + ')');
-    const flag8 = await A.page.evaluate(async () => (await btGraphGet(btGraphKey(900101, 'b1', 'LOAD-1'))).notShared || '');
+    const flag8 = await A.page.evaluate(async () => (await btGraphGet(btGraphKey(424242, 'b1', 'LOAD-1'))).notShared || '');
     ok(flag8 === '', '8. the flag is gone after the upload');
     // 8b. a unit stored before sharing existed (local data, no pointer)
     await A.page.evaluate(async () => {
       const rec = { v: 1, tag: 'OLD-1', label: 'OLD-1', points: [{ name: 'Old Temp', header: 'Old Temp', t: Float64Array.from([1767000000000, 1767000300000]), y: Float64Array.from([1.5, 2.5]) }] };
-      await btGraphPut(btGraphKey(900101, 'b1', 'OLD-1'), rec);
-      const data = btGetData(900101);
+      await btGraphPut(btGraphKey(424242, 'b1', 'OLD-1'), rec);
+      const data = btGetData(424242);
       data.buildings.b1.equipment['OLD-1'] = { id: 'OLD-1', label: 'OLD-1', type: 'ahu', points: [], days: {}, dataRange: {}, graphOnly: true, graph: { points: rec.points.map(btGraphPointMeta), updatedAt: 'x' } };
-      btSaveData(900101, data);
+      btSaveData(424242, data);
     });
     const blobs8b = srv.blobs.size;
     const end2 = await A.page.evaluate(() => window.__step());
@@ -457,7 +457,7 @@ async function main() {
     srv.mode.failPut = false;
     const g8c = await A.page.evaluate(async () => {
       const g = window.__pointer('FAIL-1');
-      const rec = await btGraphGet(btGraphKey(900101, 'b1', 'FAIL-1'));
+      const rec = await btGraphGet(btGraphKey(424242, 'b1', 'FAIL-1'));
       return { blob: g.blob || null, why: rec.notShared, n: rec.points[0].t.length };
     });
     ok(end3.r.failed === 1 && end3.r.shared === 0 && srv.blobs.size === blobs8c && !g8c.blob && /upload failed: server error 500/.test(g8c.why) && g8c.n === 50, '8. an upload error at the end: ' + JSON.stringify(end3.r) + ', no pointer, flag "' + g8c.why + '", data kept');
@@ -481,6 +481,7 @@ async function main() {
     if (process.env.CH_SHOT) await B.page.screenshot({ path: process.env.CH_SHOT });
   } finally {
     for (const b of [A, B]) if (b) await b.ctx.close().catch(() => {});
+    for (const b of [A, B]) if (b) rmTmp(b.dir, { afterBrowser: true }); // the gate temp-leak guard: no profile folder left behind
     srv.server.close();
   }
   console.log(fails ? '\n' + fails + ' FAILED' : '\nALL PASSED');
