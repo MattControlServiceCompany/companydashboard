@@ -2539,6 +2539,9 @@ async function siteResetAllMeterTableSettings() {
    site-ui.js delegates to this array and should NOT maintain its own copy.
 */
 var RELEASE_NOTES = [
+  { v: 'v2026.12.19.488', date: '2026-12-19', title: 'Report contents page and numbering',
+    items: [ { type: 'new', text: 'A report longer than 5 pages has a contents page on page 2. Sections are numbered 1, 2, 3 and 1.1; appendices are lettered A, B, C.' },
+      { type: 'changed', text: 'Each option has one Monthly Savings appendix; its second table continues it.' } ] },
   { v: 'v2026.12.19.487', date: '2026-12-19', title: 'Report text size and wording',
     items: [ { type: 'changed', text: 'All text in the Service Proposal and the Audit Report is now 10 pt or larger. Some reports have more pages.' },
       { type: 'changed', text: 'Monthly Savings shows two tables per option: January to June, then July to December with the year.' },
