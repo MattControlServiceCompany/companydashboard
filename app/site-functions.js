@@ -2539,6 +2539,11 @@ async function siteResetAllMeterTableSettings() {
    site-ui.js delegates to this array and should NOT maintain its own copy.
 */
 var RELEASE_NOTES = [
+  { v: 'v2026.12.18.487', date: '2026-12-18', title: 'Report text size and wording',
+    items: [ { type: 'changed', text: 'All text in the Service Proposal and the Audit Report is now 10 pt or larger. Some reports have more pages.' },
+      { type: 'changed', text: 'Monthly Savings shows two tables per option: January to June, then July to December with the year.' },
+      { type: 'fixed', text: 'The Audit Report says library or libraries for a library client and building for other clients. One building reads "the building".' },
+      { type: 'fixed', text: 'Opportunity names in the proposal tables use one capital style. The setpoint table no longer shows import words.' } ] },
   { v: 'v2026.12.18.486', date: '2026-12-18', title: 'Trend graphs for every user',
     items: [ { type: 'new', text: 'Trend data loaded by one user is now shared. Another user sees the same units, and the readings download only when that user opens a unit graph.' },
       { type: 'new', text: 'A unit that could not be shared or downloaded shows the reason on the Trend Graphs page.' } ] },
