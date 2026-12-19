@@ -2539,7 +2539,7 @@ async function siteResetAllMeterTableSettings() {
    site-ui.js delegates to this array and should NOT maintain its own copy.
 */
 var RELEASE_NOTES = [
-  { v: 'v2026.12.18.487', date: '2026-12-18', title: 'Report text size and wording',
+  { v: 'v2026.12.19.487', date: '2026-12-19', title: 'Report text size and wording',
     items: [ { type: 'changed', text: 'All text in the Service Proposal and the Audit Report is now 10 pt or larger. Some reports have more pages.' },
       { type: 'changed', text: 'Monthly Savings shows two tables per option: January to June, then July to December with the year.' },
       { type: 'fixed', text: 'The Audit Report says library or libraries for a library client and building for other clients. One building reads "the building".' },
