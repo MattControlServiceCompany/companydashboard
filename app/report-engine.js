@@ -4445,7 +4445,8 @@ function _rptQMonthChartSVG(panels, colors) {
         }, []),
       ) || 1;
     var slot = pw / p.rows.length;
-    var bw = Math.min(42, slot / 2.6);
+    // A report with no presented record (_rptQFloorOn) prints the bar values at 10 pt: wider bars keep the two values of a month apart (Matt 2026-12-18).
+    var bw = _rptQFloorOn ? Math.min(52, slot / 2.2) : Math.min(42, slot / 2.6);
     var blTot = 0,
       curTot = 0;
     p.rows.forEach(function (r) {

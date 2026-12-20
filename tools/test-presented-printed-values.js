@@ -124,7 +124,7 @@ const utilFns = ['_fixISO', '_parseISO', 'calcDays'].map((f) => loadFn(REPO + '/
 vm.runInContext(
   [pre]
     .concat(utilFns)
-    .concat(["var _RPT_SHOWN_FUELS = [{ k: 'electric', com: 'Electric', series: { bl: ['kwhBl', 'bl'], cur: ['kwhCur', 'cur'], kwBl: ['kwBl', 'kwBl'], kwCur: ['kwCur', 'kwCur'] } }, { k: 'gas', com: 'Gas', series: { bl: ['thermsBl', 'bl'], cur: ['thermsCur', 'cur'] } }, { k: 'propane', com: 'Propane', series: { bl: ['galBl', 'bl'], cur: ['galCur', 'cur'] } }]; var _rptShownMemo = typeof WeakMap === 'function' ? new WeakMap() : null;"])
+    .concat(["var _RPT_SHOWN_FUELS = [{ k: 'electric', com: 'Electric', series: { bl: ['kwhBl', 'bl'], cur: ['kwhCur', 'cur'], kwBl: ['kwBl', 'kwBl'], kwCur: ['kwCur', 'kwCur'] } }, { k: 'gas', com: 'Gas', series: { bl: ['thermsBl', 'bl'], cur: ['thermsCur', 'cur'] } }, { k: 'propane', com: 'Propane', series: { bl: ['galBl', 'bl'], cur: ['galCur', 'cur'] } }]; var _rptShownMemo = typeof WeakMap === 'function' ? new WeakMap() : null; var _rptQFloorOn = false;"]) // _rptQFloorOn: the report-engine.js global (off outside a quarterly build)
     .concat(files.map(rd))
     .concat(fns.map((f) => loadFn(REP, f)))
     .join('\n\n'),
