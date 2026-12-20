@@ -609,10 +609,20 @@ async function scorecardDownload(btn, kind) {
   fixes.forEach(function (f) {
     f[0].style[f[1]] = 'black';
   });
+  // All text of the file is at least 10 pt (Matt 2026-12-18, the one floor _rptApplyMinFontFloor); the screen sizes come back when the file is built.
+  var sizes = [];
+  Array.prototype.forEach.call(root.querySelectorAll('*'), function (el) {
+    sizes.push([el, el.style.getPropertyValue('font-size'), el.style.getPropertyPriority('font-size')]);
+  });
+  _rptApplyMinFontFloor(root);
   try {
     if (kind === 'word') await exportReportToDocx();
     else await downloadReportPdf();
   } finally {
+    sizes.forEach(function (s) {
+      if (s[1]) s[0].style.setProperty('font-size', s[1], s[2]);
+      else s[0].style.removeProperty('font-size');
+    });
     window._currentReportData = prevReportData;
     window._scorecardBusy = false;
     fixes.forEach(function (f) {

@@ -4,13 +4,15 @@
 // export's own functions, and compares each Building table's <w:tblGrid> with the pinned values. The PDF widths
 // (tools/test-report-table-fit.js) are separate. The export sets data-dx-live-widths on every page, so the Word widths follow the widths the live page shows (data-dx-w), raised to the whole-word minimums.
 'use strict';
+// Re-pinned 2026-12-20 (Matt 2026-12-18: all text at least 10 pt, never shrunk to fit): a quarterly report with no presented record is set at 10 pt (the Word writer no longer
+// sets a table smaller to fit, _docxNoShrink), so the live widths changed. Checked on the real Q4 Word file converted to PDF: no column clips, no number wraps.
 const EXPECTED = {
- "Building|Area|||(ft²)|Baseline cost|||(2024 rates)|Target|||cost|Actual cost|||(2025 rates)|Q2 2025|||Savings measured|||(2025 rates)|Savings, %|||of baseline cost|Status": "2611,791,1121,882,1121,1121,1083,1350",
- "Quarter|Baseline|||kWh|Actual|||kWh|Baseline|||therms|Actual|||therms|Baseline|||gal|Actual|||gal|Baseline cost|||(2024 rates)|Actual cost|||(2025 rates)|Savings measured|||(2025 rates)": "886,986,956,986,964,986,953,1121,1121,1121",
- "Period|kWh|Actual |kW|||(sum of|||3 months)|Therms|Propane|||delivered|||(gal)|Cost|||(2024 / 2025 rates)|Site EUI, Q2 2025|||(kBtu/ft²)|Savings, %|||of baseline cost": "1793,1196,998,899,911,1496,1495,1292",
- "Building|Period|kWh|Actual |kW|||(sum of|||3 months)|Therms|Propane delivered (gal)|Cost|||(2024 / 2025 rates)|Site EUI, Q2 2025|||(kBtu/ft²)": "2461,1313,881,1179,771,911,1384,1180",
- "Month|Days|Baseline|||therms|Actual|||therms|Therms|||saved|Saved|||%|$/therm|Therm $|||saved": "1260,1260,1260,1260,1260,1260,1260,1260",
- "Month|Days|Baseline|||delivered|||gal|Actual|||delivered|||gal|gal|||saved|Saved|||%|$/gal|gal $|||saved": "1260,1260,1260,1260,1260,1260,1260,1260",
+ "Building|Area|||(ft²)|Baseline cost|||(2024 rates)|Target|||cost|Actual cost|||(2025 rates)|Q2 2025|||Savings measured|||(2025 rates)|Savings, %|||of baseline cost|Status": "2270,858,1232,890,1232,1232,1057,1309",
+ "Quarter|Baseline|||kWh|Actual|||kWh|Baseline|||therms|Actual|||therms|Baseline|||gal|Actual|||gal|Baseline cost|||(2024 rates)|Actual cost|||(2025 rates)|Savings measured|||(2025 rates)": "888,968,902,968,865,968,825,1232,1232,1232",
+ "Period|kWh|Actual |kW|||(sum of|||3 months)|Therms|Propane|||delivered|||(gal)|Cost|||(2024 / 2025 rates)|Site EUI, Q2 2025|||(kBtu/ft²)|Savings, %|||of baseline cost": "1780,1196,1005,906,1004,1498,1491,1200",
+ "Building|Period|kWh|Actual |kW|||(sum of|||3 months)|Therms|Propane delivered (gal)|Cost|||(2024 / 2025 rates)|Site EUI, Q2 2025|||(kBtu/ft²)": "2350,1711,780,988,849,1001,1382,1019",
+ "Month|Days|Baseline|||therms|Actual|||therms|Therms|||saved|Saved|||%|$/therm|Therm $|||saved": "1471,854,1385,1144,1231,1309,1370,1316",
+ "Month|Days|Baseline|||delivered|||gal|Actual|||delivered|||gal|gal|||saved|Saved|||%|$/gal|gal $|||saved": "1462,848,1462,1462,986,1474,1363,1023",
  "Month|Cooling degree days |(2024)|Baseline |kW|Actual |kW|Use change |kW": "2418,2218,1814,1814,1816"
 };
 const path = require('path');

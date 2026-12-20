@@ -2152,9 +2152,16 @@ function _docxReportCellHalfPt(cell) {
     // A table whose whole words do not fit its columns is set a little smaller (data-dx-fscale, see _docxTranslateTable).
     var tbl = cell.closest('table');
     var k = (tbl && parseFloat(tbl.getAttribute('data-dx-fscale'))) || 1;
-    return Math.max(13, Math.round(fsPx * 1.5 * k));
+    // A report with no presented record is never set under the 10 pt floor (Matt 2026-12-18); a presented one (data.printed) keeps its sizes.
+    return Math.max(_docxNoShrink() ? _DOCX_MIN_SIZE_HALFPT : 13, Math.round(fsPx * 1.5 * k));
   }
   return Math.max(_DOCX_REPORT_TABLE_HALFPT, Math.round(fsPx * 1.5));
+}
+
+/** True when the open report has no presented record: its table text is never set smaller than 10 pt. */
+function _docxNoShrink() {
+  var d = typeof window !== 'undefined' ? window._currentReportData : null;
+  return !!(d && d.period && d.period.type === 'quarterly' && !d.printed);
 }
 
 /** Text of an element with each <br> read as a space ("Baseline<br>Therms" is two words). */
@@ -2388,7 +2395,7 @@ function _docxTranslateTable(tableEl, ctx) {
       if (_sumOf(m) <= _total || level === 0) _mins = m;
     });
     // Quarterly report: whole words still too wide for the table: set the table text smaller, in steps, until they fit.
-    if (_sumOf(_mins) > _total && tableEl.closest('[data-dx-live-widths]')) {
+    if (_sumOf(_mins) > _total && tableEl.closest('[data-dx-live-widths]') && !_docxNoShrink()) {
       for (var _sc = 0.95; _sc >= 0.69; _sc -= 0.05) {
         tableEl.setAttribute('data-dx-fscale', String(_sc));
         var _m2 = _docxColumnMinWidths(_cellsByRow, colCount, _sidePad, _DOCX_REPORT_TABLE_HALFPT, 0);

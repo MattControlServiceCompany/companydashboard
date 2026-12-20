@@ -1319,10 +1319,12 @@ function _rptTextLineH(mult) {
   return Math.round(RPT_MIN_TEXT_PX * (mult || 1.5));
 }
 
-function _rptApplyMinFontFloor(root) {
+function _rptApplyMinFontFloor(root, opts) {
   if (!root || typeof getComputedStyle !== 'function') return 0;
   var MIN = RPT_MIN_TEXT_PX;
-  var DENSE_MIN = RPT_MULTIPAGE_TABLE_MIN_PX; // Matt's 1pt-smaller floor for '.rpt-mp-dense' tables
+  // Matt's 1pt-smaller floor for '.rpt-mp-dense' tables. opts.strict (2026-12-20, a report with no presented record: Matt's rule of
+  // 2026-12-18, all text at least 10 pt) floors those tables at the normal MIN too.
+  var DENSE_MIN = opts && opts.strict ? MIN : RPT_MULTIPAGE_TABLE_MIN_PX;
   var els = root.querySelectorAll('*');
   var orig = [];
   var i;
@@ -1559,12 +1561,13 @@ function _rptMeasureWithDom(html, readFn) {
     wrap.style.cssText =
       'position:absolute;left:-9999px;top:0;width:720px;visibility:hidden;' +
       'font-family:var(--rpt-font);font-size:14px;line-height:1.5';
-    wrap.innerHTML = html;
+    // A report with no presented record (_rptQFloorOn, _rptQuarterReportHTML) is measured as it prints: the strict 10 pt floor and the columns sized to the text.
+    wrap.innerHTML = _rptQFloorOn ? _rptQStrictTables(html) : html;
     // Append BEFORE the font-floor pass: getComputedStyle is empty on a detached tree.
     document.body.appendChild(wrap);
     var out;
     try {
-      if (typeof _rptApplyMinFontFloor === 'function') _rptApplyMinFontFloor(wrap);
+      if (typeof _rptApplyMinFontFloor === 'function') _rptApplyMinFontFloor(wrap, _rptQFloorOn ? { strict: true } : undefined);
       out = readFn(wrap);
     } finally {
       document.body.removeChild(wrap);
@@ -1577,7 +1580,8 @@ function _rptMeasureWithDom(html, readFn) {
 
 // Height (px, rounded up) of an arbitrary fragment incl. its own margins, or null.
 function _rptMeasureHtmlH(html) {
-  return _rptMeasureWithDom('<div>' + html + '</div>', function (wrap) {
+  // flow-root (a report with no presented record): the top margin of the first element counts in the height instead of collapsing out of the measured box.
+  return _rptMeasureWithDom('<div' + (_rptQFloorOn ? ' style="display:flow-root"' : '') + '>' + html + '</div>', function (wrap) {
     var el = wrap.firstChild;
     var cs = getComputedStyle(el);
     var last = el.lastElementChild;
@@ -2280,6 +2284,17 @@ function generateReportHTML(data, selectedSections) {
   // (_rptQuarterReportHTML). A presented one keeps the page list below: its printed figures are frozen.
   if (_rptUnpresentedQuarter(data)) return _rptQuarterReportHTML(data, s);
 
+  // An annual or custom report with no presented record prints all text at 10 pt or more (Matt 2026-12-18), the way the quarterly report does (_rptQFloorOn):
+  // measured with the strict floor, built, then the floor is written into the pages. A presented report (data.printed) is built as it was.
+  if (!data.printed && !_rptQFloorOn) {
+    _rptQFloorOn = true;
+    try {
+      return _rptQBakeFloor(generateReportHTML(data, selectedSections));
+    } finally {
+      _rptQFloorOn = false;
+    }
+  }
+
   // Helper: inject data-section="key" into the first .rpt-page div in an HTML string.
   // Uses a regex so it correctly handles rpt-cover and other extra classes on the div.
   function _tagSection(html, key) {
@@ -2436,7 +2451,58 @@ function generateReportHTML(data, selectedSections) {
   // Rule 2.4 (Plan B): bake page numbers into the HTML at generation time so they
   // appear on ALL paths including Board Summary (which never calls _updateOverlayPageNumbers).
   // _rptFinishPages also numbers the sections and appendices and adds the contents page (a presented report, data.printed, stays as presented).
-  return _rptFinishPages(pages.join('\n'), { data: data, titleSections: true, tocPage: { data: data, letterhead: false } });
+  return _rptFinishPages(_rptQFloorOn ? _rptQRepackPages(pages.join('\n'), data) : pages.join('\n'), { data: data, titleSections: true, tocPage: { data: data, letterhead: false } });
+}
+
+// _rptQRepackPages(html, d): a report with no presented record (_rptQFloorOn): a page whose body is taller than the page at the 10 pt floor is packed again by the
+// flow packer (_rptQPackRun): its units (heading with table, or text block) continue on the next page, "(continued)", and a table taller than a page splits
+// between row groups with the head row repeated. A page that fits is kept as it is. Text is never shrunk to fit.
+function _rptQRepackPages(html, d) {
+  return html
+    .split(/(?=<div class="rpt-pl">)/)
+    .map(function (chunk) {
+      var parts = _rptQPageParts(chunk);
+      if (!parts || (chunk.match(/<div class="rpt-page/g) || []).length !== 1 || _rptQBodyFits(parts.body)) return chunk; // skip-ok: a page that fits, or has more than one page, is kept as built; no data is dropped
+      var key = (/data-section="([^"]*)"/.exec(chunk) || [0, 'page'])[1];
+      // A body that is one wrapper div (a block of tables) is opened up, so its headings and tables are the units.
+      var elements = _rptQTopLevel(parts.body);
+      for (var depth = 0; depth < 4; depth++) {
+        var opened = false;
+        elements = elements.reduce(function (list, el) {
+          var wrapper = /^\s*<div(?:\s[^>]*)?>([\s\S]*)<\/div>\s*$/.exec(el);
+          if (wrapper && !_rptQBodyFits(el)) {
+            opened = true;
+            return list.concat(_rptQTopLevel(wrapper[1]));
+          }
+          return list.concat([el]);
+        }, []);
+        if (!opened) break;
+      }
+      // A unit is the elements up to and including a table (its heading and label ahead of it), and a note (p) right under the table.
+      var unitHtml = [];
+      var pending = [];
+      elements.forEach(function (el) {
+        var hasTable = /<table[\s>]/i.test(el);
+        if (!pending.length && !hasTable && unitHtml.length && /^\s*<p[\s>]/i.test(el)) {
+          unitHtml[unitHtml.length - 1] += el;
+        } else {
+          pending.push(el);
+          if (hasTable) {
+            unitHtml.push(pending.join(''));
+            pending = [];
+          }
+        }
+      });
+      if (pending.length) unitHtml.push(pending.join(''));
+      var units = unitHtml.map(function (h, i) {
+        var head = (/^\s*<(h[1-6])[\s>]/i.exec(h) || [0, ''])[1].toLowerCase();
+        return { html: h, lead: '', leadAlways: false, head: head, key: key, title: parts.packTitle || parts.title, first: parts.title, label: parts.label, newPage: i === 0 };
+      });
+      var out = [];
+      _rptQPackRun({ group: key, units: units }, d, { total: 1, titles: {}, keys: {} }, out);
+      return out.join('\n');
+    })
+    .join('');
 }
 
 // =======================================================================
@@ -3376,10 +3442,16 @@ function _rptQFacts(d) {
 }
 
 // A bar chart with a value on every bar. bars: [{ label, value, sub }]. A negative bar hangs below the zero line.
-function _rptQBarsSVG(w, h, bars, fmt) {
+function _rptQBarsSVG(w, h, bars, fmt, minPadB) {
   var padT = 22,
     padB = 44,
     padX = 14;
+  // A second line under the label (14 px each) needs its own room at the bottom; one line keeps the 44 px of the presented charts.
+  bars.forEach(function (b) {
+    // skip-ok: a bar with no sub label needs no extra room; no data is dropped
+    if ((b.sub || []).length > 1) padB = Math.max(padB, 44 + ((b.sub || []).length - 1) * 14);
+  });
+  if (minPadB) padB = Math.max(padB, minPadB); // two charts side by side keep the same axis height
   var vals = bars.map(function (b) {
     return b.value;
   });
@@ -4819,6 +4891,44 @@ function _rptQUnits(body) {
   });
 }
 
+// _rptQSplitTable(html): a unit with ONE table with a head and rows (no nested table) as { build(k) = the unit with the first k row groups, rest(k, heading) = the unit
+// with the row groups from k on and a heading text, groups: the number of row groups }, else null. A row group is a row and the rows its rowspan covers; a total row
+// (class rpt-tot) stays with the group before it. Used (a report with no presented record, _rptQFloorOn) to flow a table that is taller than one page onto more pages.
+function _rptQSplitTable(html) {
+  var m = /^([\s\S]*?)(<table[\s>][^>]*>)([\s\S]*?)(<thead[\s\S]*?<\/thead>)\s*<tbody[^>]*>([\s\S]*)<\/tbody>\s*<\/table>([\s\S]*)$/.exec(html);
+  if (!m || /<table[\s>]/i.test(m[1] + m[3] + m[4] + m[5] + m[6])) return null;
+  var rows = m[5].match(/<tr[\s>][\s\S]*?<\/tr>/g) || []; // skip-ok: a table body with no row is left whole; no data is dropped
+  if (rows.join('').replace(/\s/g, '') !== m[5].replace(/\s/g, '')) return null; // the body holds rows and nothing else
+  var groups = [];
+  var spanLeft = 0;
+  rows.forEach(function (tr) {
+    var span = /^<tr[^>]*>\s*<td[^>]*\browspan="(\d+)"/.exec(tr);
+    if (spanLeft > 0) {
+      groups[groups.length - 1].push(tr);
+      spanLeft--;
+    } else if (/^<tr[^>]*\bclass="[^"]*\brpt-tot\b/.test(tr) && groups.length) {
+      groups[groups.length - 1].push(tr);
+    } else {
+      groups.push([tr]);
+      if (span) spanLeft = parseInt(span[1], 10) - 1;
+    }
+  });
+  if (groups.length < 2) return null;
+  var open = m[2] + m[3] + m[4] + '<tbody>';
+  var join = function (from, to) {
+    return groups.slice(from, to).map(function (g) { return g.join(''); }).join('');
+  };
+  return {
+    groups: groups.length,
+    build: function (k) {
+      return m[1] + open + join(0, k) + '</tbody></table>';
+    },
+    rest: function (k, headText) {
+      return headText + open + join(k, groups.length) + '</tbody></table>' + m[6];
+    },
+  };
+}
+
 // _rptQSplitList(html): a unit that is only headings and ONE list (ul or ol, no table) as { head, open, items } (the
 // text before the list, the opening tag of the list, the list items), else null. Used to split a long list between items.
 function _rptQSplitList(html) {
@@ -4877,6 +4987,28 @@ function _rptQPackRun(run, d, st, out) {
         }
       }
     }
+    // A table taller than a page (a report with no presented record, 10 pt text): it flows onto more pages, the head row repeats, a row group never splits.
+    if (_rptQFloorOn && !u.keep && !_rptQSplitList(u.html) && !_rptQBodyFits(wrap(u.key, u.lead + u.html))) {
+      var tp = _rptQSplitTable(u.html);
+      if (tp) {
+        var tfit = 0;
+        for (var tk = 1; tk < tp.groups; tk++) {
+          if (_rptQBodyFits((cur ? cur.html : '') + wrap(u.key, u.lead + tp.build(tk)))) tfit = tk;
+          else break;
+        }
+        if (!tfit && cur) {
+          cur = null; // not one row group fits under the units already on the page: the table starts the next page
+          for (var tk2 = 1; tk2 < tp.groups; tk2++) {
+            if (_rptQBodyFits(wrap(u.key, u.lead + tp.build(tk2)))) tfit = tk2;
+            else break;
+          }
+        }
+        if (!tfit) tfit = 1; // one row group is taller than a page: it prints alone
+        var tHead = own ? '<h2>' + own + ' (continued)</h2>' : '';
+        queue.unshift({ html: tp.rest(tfit, tHead), lead: '', head: tHead ? 'h2' : '', key: u.key, title: u.title, first: u.first, label: u.label, leadAlways: false });
+        u = { html: tp.build(tfit), lead: u.lead, head: u.head, key: u.key, title: u.title, first: u.first, label: u.label, leadAlways: u.leadAlways, newPage: u.newPage };
+      }
+    }
     // lead: the heading of a unit that has none of its own (the page title of its source page). On the page it opens,
     // the page title says the same, so the heading is added only where the unit follows other units.
     if (cur && _rptQBodyFits(cur.html + wrap(u.key, u.lead + u.html))) {
@@ -4918,7 +5050,119 @@ function _rptQSub(key, html) {
   return '<div data-subsection="' + key + '">' + html + '</div>';
 }
 
+// _rptQFloorOn: true while _rptQuarterReportHTML builds a report that has no presented record (d.printed is empty). _rptQMeasureH then measures the
+// text at the 10 pt floor (_rptApplyMinFontFloor, strict), so the pages are packed with the size they print at (Matt 2026-12-18: all text of a client
+// report is at least 10 pt, never shrunk to fit; a table flows to more pages). A presented record is frozen: its pages are measured at the CSS sizes.
+var _rptQFloorOn = false;
+
+// _rptQSplitWideTables(html): a report with no presented record (_rptQFloorOn) never sets text under 10 pt, so a table of more than maxCols columns is two tables
+// (the first keepCols columns repeat in both; each value stays in its own cell). A body row with a merged cell is left as it is; grouped head cells (colspan, rowspan) are cut with the columns. No DOM: unchanged.
+function _rptQSplitWideTables(html, maxCols, keepCols) {
+  if (typeof DOMParser === 'undefined') return html;
+  var doc = new DOMParser().parseFromString('<div>' + html + '</div>', 'text/html');
+  var changed = false;
+  // The cell ranges [from, to) of the head rows, by colspan; a cell with rowspan holds its columns in the rows under it.
+  var headRangesOf = function (headRows, n) {
+    var occupied = [];
+    for (var c0 = 0; c0 < n; c0++) occupied.push(0);
+    return headRows.map(function (tr) {
+      var at = 0;
+      var ranges = Array.prototype.map.call(tr.children, function (cell) {
+        while (at < n && occupied[at] > 0) at++;
+        var span = parseInt(cell.getAttribute('colspan') || '1', 10) || 1;
+        var down = parseInt(cell.getAttribute('rowspan') || '1', 10) || 1;
+        var r = { from: at, to: at + span, down: down };
+        at += span;
+        return r;
+      });
+      for (var c1 = 0; c1 < n; c1++) if (occupied[c1] > 0) occupied[c1]--;
+      ranges.forEach(function (r) {
+        for (var c2 = r.from; c2 < r.to; c2++) occupied[c2] = Math.max(occupied[c2], r.down - 1);
+      });
+      return ranges;
+    });
+  };
+  Array.prototype.slice.call(doc.querySelectorAll('table')).forEach(function (tb) {
+    var bodyRows = Array.prototype.slice.call(tb.querySelectorAll('tbody tr'));
+    var headRows = Array.prototype.slice.call(tb.querySelectorAll('thead tr'));
+    if (!bodyRows.length) {
+      // no thead/tbody: the first row is the head
+      var all = Array.prototype.slice.call(tb.querySelectorAll('tr'));
+      headRows = all.slice(0, 1);
+      bodyRows = all.slice(1);
+    }
+    if (!headRows.length || !bodyRows.length) return; // skip-ok: a table with no head or no body row is left as it is; the table stays whole in the report
+    var n = bodyRows[0].children.length;
+    if (n <= maxCols) return; // skip-ok: a table that fits the page width is not split; it stays whole in the report
+    // The body rows are simple (one cell for each column); the head rows may group columns (colspan, rowspan).
+    var simple = bodyRows.every(function (tr) {
+      return tr.children.length === n && !Array.prototype.some.call(tr.children, function (c) { return c.hasAttribute('rowspan') || (c.hasAttribute('colspan') && c.getAttribute('colspan') !== '1'); });
+    });
+    var headRanges = simple ? headRangesOf(headRows, n) : [];
+    if (!simple || !headRanges.every(function (rr) { return rr.length > 0; }) || Math.max.apply(null, headRanges[0].map(function (r) { return r.to; })) !== n) return; // skip-ok: a table with merged cells is not split; it stays whole in the report
+    // The cut is the group boundary of the first head row nearest the middle (any column when the head has no groups).
+    var bounds = headRanges[0].map(function (r) { return r.to; }).filter(function (x) { return x > keepCols && x < n; });
+    if (!bounds.length) for (var x = keepCols + 1; x < n; x++) bounds.push(x);
+    var middle = keepCols + (n - keepCols) / 2;
+    var cut = bounds.reduce(function (best, x) { return Math.abs(x - middle) < Math.abs(best - middle) ? x : best; }, bounds[0]);
+    var second = tb.cloneNode(true);
+    var rebuild = function (table, keep) {
+      Array.prototype.forEach.call(table.querySelectorAll('colgroup'), function (g) { g.remove(); });
+      var rows = Array.prototype.slice.call(table.querySelectorAll('tr'));
+      rows.forEach(function (tr, ri) {
+        if (ri < headRows.length) {
+          Array.prototype.slice.call(tr.children).forEach(function (cell, ci) {
+            var r = headRanges[ri][ci];
+            var span = 0;
+            for (var col = r.from; col < r.to; col++) if (keep(col)) span++;
+            if (!span) cell.remove();
+            else if (r.to - r.from > 1) cell.setAttribute('colspan', String(span));
+          });
+        } else {
+          for (var i = n - 1; i >= 0; i--) if (!keep(i)) tr.removeChild(tr.children[i]);
+        }
+      });
+    };
+    rebuild(tb, function (col) { return col < cut; });
+    rebuild(second, function (col) { return col < keepCols || col >= cut; });
+    second.style.marginTop = '6px';
+    tb.parentNode.insertBefore(second, tb.nextSibling);
+    changed = true;
+  });
+  return changed ? doc.body.firstChild.innerHTML : html;
+}
+
+// _rptQStrictTables(html): at the 10 pt floor a column can need more than its authored percent, so the tables size their columns to the text
+// (table-layout auto; the authored widths stay as the wish) and no cell text is cut or printed over its neighbour.
+function _rptQStrictTables(html) {
+  // An annual or custom report: the cells of its tables wrap at a space (rpt-table-wrap), so a column is as narrow as its longest word.
+  return html.replace(/table-layout:\s*fixed/g, 'table-layout:auto').replace(/class="rpt-table(?=[" ])(?![^"]*rpt-table-wrap)/g, 'class="rpt-table rpt-table-wrap');
+}
+
+// _rptQBakeFloor(html): the report pages with the 10 pt floor written into the text (inline font-size, important), so every consumer (preview,
+// Report History, Download PDF, Download Word) reads the same sizes. Returns the html as it is when there is no DOM.
+function _rptQBakeFloor(html) {
+  try {
+    if (typeof document === 'undefined' || !document.body || typeof document.body.appendChild !== 'function') return html;
+    var host = document.createElement('div');
+    host.style.cssText = 'position:absolute;left:-9999px;top:0;width:' + _rptGeometry().pageW + 'px;visibility:hidden';
+    host.innerHTML = _rptQStrictTables(html);
+    document.body.appendChild(host);
+    try {
+      _rptApplyMinFontFloor(host, { strict: true });
+      return host.innerHTML;
+    } finally {
+      document.body.removeChild(host);
+    }
+  } catch (e) {
+    return html;
+  }
+}
+
 function _rptQuarterReportHTML(d, s) {
+  var prevFloorOn = _rptQFloorOn;
+  _rptQFloorOn = !d.printed; // a report with no presented record: 10 pt floor (see _rptQFloorOn)
+  try {
   // One section table (REPORT_SECTIONS): each checked section prints its page(s), in the order of the table (the order of the
   // preview sidebar), or its empty-state text. A section row with no qRender (a row that shares the page of another row,
   // see sameAs) prints no page of its own. A row with flow: true is packed with the rows of its group (_rptQPackRun).
@@ -4943,7 +5187,7 @@ function _rptQuarterReportHTML(d, s) {
     if (!r) return;
     if (typeof r === 'string') r = { html: r, pageCount: 1 };
     c.n += r.pageCount;
-    if (sec.flow) {
+    if (sec.flow || (_rptQFloorOn && sec.flowStrict)) {
       var chunks = r.html.split(/(?=<div class="rpt-pl">)/).filter(function (x) {
         return x.trim();
       });
@@ -4957,7 +5201,7 @@ function _rptQuarterReportHTML(d, s) {
             // leadTitle: the page title of the source page names the unit (a building summary has no other name).
             // leadFirst: the first block of the section carries the section heading, so a heading always precedes the first table.
             var lead = ui === 0 && (sec.leadTitle || (sec.leadFirst && pt.packFirst && !/ \(continued\)$/.test(pt.title)) || (!u.head && !u.keep)) ? '<h2' + (sec.leadTitle ? ' style="margin:4px 0 2px"' : '') + '>' + pt.title.replace(/ \(continued\)$/, '') + '</h2>' : '';
-            run.units.push({ html: u.html, lead: lead, leadAlways: !!sec.leadTitle, head: lead ? 'h2' : u.head, key: sec.key, title: base, first: pt.packFirst, label: pt.label, newPage: !!sec.ownPage && pi === 0 && ui === 0 });
+            run.units.push({ html: u.html, lead: lead, leadAlways: !!sec.leadTitle, head: lead ? 'h2' : u.head, key: sec.key, title: base, first: pt.packFirst, label: pt.label, newPage: !!(sec.ownPage || (_rptQFloorOn && sec.flowStrict)) && pi === 0 && ui === 0 });
           });
         });
         return;
@@ -4970,7 +5214,12 @@ function _rptQuarterReportHTML(d, s) {
   flush();
   // data-q-fit marks every page the quarterly packer laid out: _rptQMeasureH sized them at the CSS sizes, with no font floor, so
   // showReportOverlay (Report History open and re-export) must not run _rptApplyMinFontFloor on them (it makes the tables wrap and clip).
-  return _rptQThSameCase(_rptQNoBreakMinus(_rptFinishPages(pages.join('\n'), { data: d, titleSections: true, tocPage: { data: d, letterhead: false } }))).replace(/<div class="rpt-page([^"]*)"/g, '<div class="rpt-page$1" data-q-fit="1"');
+  var finished = _rptQThSameCase(_rptQNoBreakMinus(_rptFinishPages(pages.join('\n'), { data: d, titleSections: true, tocPage: { data: d, letterhead: false } })));
+  // A report with no presented record has the 10 pt floor written into its text; a presented one keeps the sizes it printed with.
+  return (_rptQFloorOn ? _rptQBakeFloor(finished) : finished).replace(/<div class="rpt-page([^"]*)"/g, '<div class="rpt-page$1" data-q-fit="1"');
+  } finally {
+    _rptQFloorOn = prevFloorOn;
+  }
 }
 // _rptQThSameCase(html): every table header cell prints in the case it is written in, so all tables use one header case.
 function _rptQThSameCase(html) {
@@ -5053,7 +5302,7 @@ function _rptMeterPerformancePages(d, n, withBaseline) {
   // The meter tables of every building come first, then the Building Baseline Data of every building.
   baselines.forEach(function (x) {
     out.push({
-      html: rptPage(num, _escHtml(x.b.name || 'Building') + ' — Baseline Data', '<div data-unit="keep">' + x.bl + '</div>', {
+      html: rptPage(num, _escHtml(x.b.name || 'Building') + ' — Baseline Data', _rptQFloorOn ? x.bl : '<div data-unit="keep">' + x.bl + '</div>', {
         data: d,
         letterhead: false,
         label: 'Page ' + num + ' — ' + (x.b.name || 'Building') + ' Baseline Data',
@@ -5146,7 +5395,7 @@ function rptBuildSiteBaselineData(b, d) {
       return ci === 0 ? 7 : (93 * w) / wsum;
     });
     return (
-      '<h2 style="font-size:15px;margin:8px 0 3px">' + title + '</h2>' +
+      '<h2 style="font-size:15px;margin:8px 0 3px">' + (_rptQFloorOn ? _escHtml(b.name || 'Building') + ': ' : '') + title + '</h2>' +
       _rptQTable(
         widths,
         cols.map(function (c) {
@@ -5173,8 +5422,15 @@ function rptBuildSiteBaselineData(b, d) {
       tail
     );
   };
-  if (firstOther < 0) return finish(sub(range(0, heads.length), 'Electricity, ' + blYr));
-  if (firstOther > 1) out += sub([0].concat(range(1, firstOther)), 'Electricity, ' + blYr);
+  // A report with no presented record prints this text at 10 pt or more (_rptQFloorOn): the 13 electric columns do not fit one row of 10 pt cells, so the
+  // table is two tables, each with the Month column (every value stays in its cell). A presented report keeps the one table it printed.
+  var elecTables = function (cols, title) {
+    if (!_rptQFloorOn || cols.length <= 9) return sub(cols, title);
+    var half = Math.ceil((cols.length - 1) / 2);
+    return sub([0].concat(cols.slice(1, 1 + half)), title + ' (1 of 2)') + sub([0].concat(cols.slice(1 + half)), title + ' (2 of 2)');
+  };
+  if (firstOther < 0) return finish(elecTables(range(0, heads.length), 'Electricity, ' + blYr));
+  if (firstOther > 1) out += elecTables([0].concat(range(1, firstOther)), 'Electricity, ' + blYr);
   var names = [];
   if (heads.indexOf('Normalized therms') >= 0) names.push('Natural Gas');
   if (heads.indexOf('Propane Gal') >= 0) names.push('Propane');
@@ -5251,10 +5507,11 @@ function _rptQMeasureH(html) {
     if (typeof document === 'undefined' || !document.body || typeof document.body.appendChild !== 'function') return null;
     var wrap = document.createElement('div');
     wrap.style.cssText = 'position:absolute;left:-9999px;top:0;width:' + (_rptGeometry().pageW - 2 * _rptGeometry().padX) + 'px;visibility:hidden;font-family:var(--rpt-font);font-size:14px;line-height:1.5';
-    wrap.innerHTML = '<div>' + html + '</div>';
+    wrap.innerHTML = '<div>' + (_rptQFloorOn ? _rptQStrictTables(html) : html) + '</div>';
     document.body.appendChild(wrap);
     var h;
     try {
+      if (_rptQFloorOn) _rptApplyMinFontFloor(wrap, { strict: true });
       var el = wrap.firstChild;
       var last = el.lastElementChild;
       h = Math.ceil(el.getBoundingClientRect().height + (last ? parseFloat(getComputedStyle(last).marginBottom) || 0 : 0));
@@ -5570,7 +5827,7 @@ function showReportOverlay(html, title) {
   // silent no-op.
   // A page the quarterly packer laid out (data-q-fit, _rptQuarterReportHTML) keeps its measured sizes: the real preview path
   // (_showPreview) never applies the floor to it, so a saved quarterly report reopens and exports as it prints.
-  if (!pagesEl.querySelector('.rpt-page[data-q-fit]')) _rptApplyMinFontFloor(pagesEl);
+  if (!pagesEl.querySelector('.rpt-page[data-q-fit]')) _rptApplyMinFontFloor(pagesEl, window._currentReportData && window._currentReportData._woodland ? { strict: true } : undefined);
   document.body.style.overflow = 'hidden';
 }
 
@@ -5817,9 +6074,11 @@ function _rptQHeroCharts(d, f) {
       label: _rptQuarterLabel(i + 1, f.year),
       value: acts[i] != null ? acts[i] : 0,
       target: qT[i] || 0,
-      sub: ['Target ' + _fmtUSD(qT[i] || 0, '$0')],
+      // A report with no presented record prints "Target" and the amount on two lines: at 10 pt one line is wider than its slot and runs into the next label.
+      sub: _rptQFloorOn ? ['Target', _fmtUSD(qT[i] || 0, '$0')] : ['Target ' + _fmtUSD(qT[i] || 0, '$0')],
     });
   }
+  var chartH = _rptQFloorOn ? 142 : 128;
   var mBars = f.months.map(function (m) {
     return { label: m.name, value: m.printed, sub: [] };
   });
@@ -5829,8 +6088,8 @@ function _rptQHeroCharts(d, f) {
   var head = 'font-size:11px;font-weight:700;color:var(--rpt-blue);text-transform:uppercase;letter-spacing:0.5px;margin-bottom:2px';
   return (
     '<div style="display:flex;gap:20px;margin-top:10px">' +
-    '<div style="flex:1"><div style="' + head + '">Savings billed by quarter, ' + f.year + '</div>' + _rptQBarsSVG(340, 128, qBars, fmt) + '</div>' +
-    '<div style="flex:1"><div style="' + head + '">' + f.qLabel + ' savings measured, by month</div>' + _rptQBarsSVG(340, 128, mBars, fmt) + '</div>' +
+    '<div style="flex:1"><div style="' + head + '">Savings billed by quarter, ' + f.year + '</div>' + _rptQBarsSVG(340, chartH, qBars, fmt) + '</div>' +
+    '<div style="flex:1"><div style="' + head + '">' + f.qLabel + ' savings measured, by month</div>' + _rptQBarsSVG(340, chartH, mBars, fmt, _rptQFloorOn ? 58 : 0) + '</div>' +
     '</div>'
   );
 }
@@ -6971,7 +7230,7 @@ function rptPageSavingsPerformance(n, d) {
   var annTableBody = blRow + curRow;
 
   const annTable =
-    '<table class="rpt-table" contenteditable="true" style="' + (_uq ? 'font-size:10px;' : '') + 'width:100%;table-layout:fixed">' +
+    '<table class="rpt-table' + (_rptQFloorOn ? ' rpt-table-wrap' : '') + '" contenteditable="true" style="' + (_uq ? 'font-size:10px;' : '') + 'width:100%;table-layout:fixed">' +
     '<thead><tr style="text-align:center;white-space:normal;word-wrap:normal;word-break:keep-all;overflow-wrap:normal;hyphens:none;line-height:1.2">' +
     '<th style="width:18%">Period</th>' +
     '<th class="rpt-n" style="width:12%">' +
@@ -10974,6 +11233,7 @@ function rptPageBuildingSummary(n, d, b, opts) {
         // The printed months of the building (one meter of this fuel = the building figure), so a month reads the same on every page.
         shownUse: _rptCommCounts[meter.commodity] === 1 ? _rptShownMeterUse(d, b, meter.commodity) : undefined,
       });
+      if (result.html && _rptQFloorOn) result.html = _rptQSplitWideTables(result.html, 10, 2);
       if (result.html) {
         var commLabel =
           meter.commodity === 'Electric'
@@ -11049,7 +11309,7 @@ function rptPageBuildingSummary(n, d, b, opts) {
   // overflow clipping in the html2canvas PDF export (bug 9ff83f06).
   if (blDataTable) {
     var blPageNum = n + 1;
-    var blPageResult = rptPage(blPageNum, _escHtml(b.name || 'Building') + ' — Baseline Data', blDataTable, {
+    var blPageResult = rptPage(blPageNum, _escHtml(b.name || 'Building') + ' — Baseline Data', _rptQFloorOn ? _rptQSplitWideTables(blDataTable, 10, 1) : blDataTable, {
       data: d,
       letterhead: false,
       label: 'Page ' + blPageNum + ' — ' + (b.name || 'Building') + ' Baseline Data',
@@ -14764,6 +15024,7 @@ const REPORT_SECTIONS = [
     key: 'financial',
     label: 'Financial Summary',
     group: 'Main',
+    flowStrict: true, // a report with no presented record packs its tables onto pages at the 10 pt floor (_rptQuarterReportHTML)
     qRender: function (c) {
       return rptPageFinancial(c.n, c.d);
     },
@@ -14772,6 +15033,7 @@ const REPORT_SECTIONS = [
     key: 'savingsPerformance',
     label: 'Savings Performance',
     group: 'Main',
+    flowStrict: true,
     qRender: function (c) {
       return rptPageSavingsPerformance(c.n, c.d);
     },

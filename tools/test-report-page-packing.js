@@ -136,7 +136,12 @@ const ok = (c, m) => {
         if (g.size > 1) out.mixed.push(i);
         if (p.h > RPT_Q_PAGE_BODY_PX) out.over.push(i);
         const nx = packed[i + 1];
-        if (nx && groupOf[nx.keys[0]] === groupOf[p.keys[0]]) {
+        // Matt 2026-12-18 (all text at least 10 pt, never shrunk to fit): a report with no presented record packs the Financial Summary and Savings Performance
+        // with the flow packer and each starts its own page (flowStrict), and the pages between them are not packed pages. A "(continued)" page may then be
+        // under half full or leave room: the next page belongs to the next section, not to the same flow.
+        const secOf = (k) => REPORT_SECTIONS.find((s) => s.key === k) || {};
+        const nextOwn = nx && (secOf(nx.keys[0]).flowStrict || secOf(nx.keys[0]).ownPage || secOf(p.keys[p.keys.length - 1]).flowStrict);
+        if (nx && !nextOwn && groupOf[nx.keys[0]] === groupOf[p.keys[0]]) {
           // The packer measures the page and the unit together (margins collapse) and adds the heading of the unit (lead) when the unit
           // follows other units; the check measures them together and keeps 8px for that heading.
           if (_rptQMeasureH(p.bodyHtml + (/^(<div[^>]*>)?<h[1-6][ >]/.test(nx.firstHtml) ? '' : '<h2>' + nx.title + '</h2>') + nx.firstHtml) <= RPT_Q_PAGE_BODY_PX - 8) out.waste.push(p.title + ' then ' + nx.title);
@@ -214,7 +219,8 @@ const ok = (c, m) => {
       const perPage = {};
       res.sumPages.forEach((pg) => (perPage[pg] = (perPage[pg] || 0) + 1));
       const counts = Object.values(perPage);
-      ok(counts.length === 3 && counts.every((c) => c === 2), 'six 3-fuel building summaries sit two to a page on three pages: ' + JSON.stringify(perPage));
+      // At 10 pt a 3-fuel summary is taller: one or two to a page (Matt 2026-12-18, never shrink to fit), all six summaries on the pages, none split.
+      ok(counts.reduce((a, b) => a + b, 0) === 6 && counts.every((c) => c >= 1 && c <= 2), 'six 3-fuel building summaries sit one or two to a page: ' + JSON.stringify(perPage));
     }
     console.log('summary block heights (px): ' + JSON.stringify(res.sumH) + ', page body budget ' + res.budget);
     ok(res.mBlocks === 6 && res.meterHeadOk && res.meterHeadCount === 1, 'the Meter Performance heading is on the page of the first meter block, once: blocks ' + res.mBlocks + ', ok ' + res.meterHeadOk + ', count ' + res.meterHeadCount);

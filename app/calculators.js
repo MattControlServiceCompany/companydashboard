@@ -3024,18 +3024,25 @@ function _hvlExportBodyHtml(data) {
   h += `</table>`;
 
   if (est.monthly) {
-    h += `<h2>Monthly Breakdown</h2><table class="hvl-x-tbl hvl-x-monthly"><tr><th>Category</th>${_HVL_MONTHS_FULL.map((m) => `<th>${m.slice(0, 3)}</th>`).join('')}<th>Annual</th></tr>`;
-    const addRow = (label, arr) =>
-      (h += `<tr><td>${_escHtml(label)}</td>${arr.map((v) => `<td>${fmt1(v)}</td>`).join('')}<td><strong>${fmt1(arr.reduce((s, v) => s + v, 0))}</strong></td></tr>`);
-    addRow('Cooling Electricity (kWh)', est.monthlyCoolKwh);
-    addRow('Heating Electricity (kWh)', est.monthlyHeatKwh);
-    addRow('Other Electricity (kWh)', est.monthlyNonHvacKwh);
-    addRow('Heating and Cooling Electric Demand (kW)', est.monthlyHvacKw);
-    addRow('Other Electric Demand (kW)', est.monthlyNonHvacKw);
-    addRow('Total Electric Demand (kW)', est.monthlyTotalKw);
-    addRow('Heating and Cooling Natural Gas (Therms)', est.monthlyHvacGas);
-    addRow('Other Natural Gas (Therms)', est.monthlyNonHvacGas);
-    h += `</table>`;
+    // All text is at least 10 pt (Matt 2026-12-18, never shrunk to fit): 14 columns do not fit one row, so the months are two tables, January to June and July to December with the annual total.
+    const monthlyRows = [
+      ['Cooling Electricity (kWh)', est.monthlyCoolKwh],
+      ['Heating Electricity (kWh)', est.monthlyHeatKwh],
+      ['Other Electricity (kWh)', est.monthlyNonHvacKwh],
+      ['Heating and Cooling Electric Demand (kW)', est.monthlyHvacKw],
+      ['Other Electric Demand (kW)', est.monthlyNonHvacKw],
+      ['Total Electric Demand (kW)', est.monthlyTotalKw],
+      ['Heating and Cooling Natural Gas (Therms)', est.monthlyHvacGas],
+      ['Other Natural Gas (Therms)', est.monthlyNonHvacGas],
+    ];
+    h += `<h2>Monthly Breakdown</h2>`;
+    [0, 6].forEach((from) => {
+      h += `<table class="hvl-x-tbl hvl-x-monthly"><tr><th>Category</th>${_HVL_MONTHS_FULL.slice(from, from + 6).map((m) => `<th>${m.slice(0, 3)}</th>`).join('')}${from ? '<th>Annual</th>' : ''}</tr>`;
+      monthlyRows.forEach(([label, arr]) => {
+        h += `<tr><td>${_escHtml(label)}</td>${arr.slice(from, from + 6).map((v) => `<td>${fmt1(v)}</td>`).join('')}${from ? `<td><strong>${fmt1(arr.reduce((s, v) => s + v, 0))}</strong></td>` : ''}</tr>`;
+      });
+      h += `</table>`;
+    });
   }
 
   if (data.billed) {
@@ -3049,15 +3056,16 @@ function _hvlExportBodyHtml(data) {
 }
 const _HVL_EXPORT_CSS = `
   body{font-family:Arial, sans-serif; color:#000000; margin:0; padding:24px;}
-  h1{font-size:20px;margin:0 0 12px 0;}
-  h2{font-size:14px;margin:20px 0 8px 0;}
-  table.hvl-x-meta td{padding:2px 8px 2px 0;font-size:12px;}
+  h1{font-size:24px;margin:0 0 12px 0;}
+  h2{font-size:17.34px;margin:20px 0 8px 0;}
+  p,ul,li{font-size:13.34px;}
+  table.hvl-x-meta td{padding:2px 8px 2px 0;font-size:13.34px;}
   table.hvl-x-meta td:first-child{font-weight:700;color:#000000;}
-  table.hvl-x-tbl{border-collapse:collapse;width:100%;font-size:11px;margin-bottom:8px;}
+  table.hvl-x-tbl{border-collapse:collapse;width:100%;font-size:13.34px;margin-bottom:8px;}
   table.hvl-x-tbl th, table.hvl-x-tbl td{border:1px solid #999;padding:4px 6px;text-align:right;}
   table.hvl-x-tbl th:first-child, table.hvl-x-tbl td:first-child{text-align:left;}
   table.hvl-x-tbl th{background:#eee;}
-  table.hvl-x-monthly th, table.hvl-x-monthly td{font-size:9px;padding:3px 4px;}
+  table.hvl-x-monthly th, table.hvl-x-monthly td{font-size:13.34px;padding:3px 4px;}
 `;
 
 /* ── Word export (.docx, the shared docx path: _docxTranslatePages + _docxAssemble in app/docx-writer.js) ── */
