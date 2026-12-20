@@ -5827,7 +5827,7 @@ function showReportOverlay(html, title) {
   // silent no-op.
   // A page the quarterly packer laid out (data-q-fit, _rptQuarterReportHTML) keeps its measured sizes: the real preview path
   // (_showPreview) never applies the floor to it, so a saved quarterly report reopens and exports as it prints.
-  if (!pagesEl.querySelector('.rpt-page[data-q-fit]')) _rptApplyMinFontFloor(pagesEl, window._currentReportData && window._currentReportData._woodland ? { strict: true } : undefined);
+  if (!pagesEl.querySelector('.rpt-page[data-q-fit]')) _rptApplyMinFontFloor(pagesEl, window._currentReportData && window._currentReportData.printed ? undefined : { strict: true }); // a presented report keeps its 9 pt dense tables; every other report floors them at 10 pt (Matt 2026-12-18)
   document.body.style.overflow = 'hidden';
 }
 

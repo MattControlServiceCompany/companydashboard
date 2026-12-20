@@ -2539,6 +2539,9 @@ async function siteResetAllMeterTableSettings() {
    site-ui.js delegates to this array and should NOT maintain its own copy.
 */
 var RELEASE_NOTES = [
+  { v: 'v2026.12.20.489', date: '2026-12-20', title: 'Report text 10 pt in every report',
+    items: [ { type: 'changed', text: 'The quarterly report, the annual report, the Board Summary, the HVAC Load export and the Building Scorecard now print all text at 10 pt or larger. Long tables continue on the next page with the column headings repeated, so some reports have more pages.' },
+      { type: 'changed', text: 'Reports already presented to a client print exactly as they were presented.' } ] },
   { v: 'v2026.12.19.488', date: '2026-12-19', title: 'Report contents page and numbering',
     items: [ { type: 'new', text: 'A report longer than 5 pages has a contents page on page 2. Sections are numbered 1, 2, 3 and 1.1; appendices are lettered A, B, C.' },
       { type: 'changed', text: 'Each option has one Monthly Savings appendix; its second table continues it.' } ] },

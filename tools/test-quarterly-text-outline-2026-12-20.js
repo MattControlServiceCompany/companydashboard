@@ -185,11 +185,11 @@ window.__measure = function (html) {
     });
     ok(Math.abs(floor.plain - floor.dense) < 0.01, '6. a dense cell floors at 9 pt without strict (' + floor.plain + ' px)');
     ok(Math.abs(floor.strict - floor.min) < 0.01 && Math.abs(floor.para - floor.min) < 0.01, '6. strict floors a dense cell and a paragraph at 10 pt (' + floor.strict + ' px)');
-    // ---- 7. the multi-building dense-table report: dense tables at 10 pt ----
+    // ---- 7. dense tables at 10 pt in every report with no presented record; a presented report keeps 9 pt ----
     const wood = await page.evaluate(() => {
       const html = '<div class="rpt-page"><table class="rpt-mp-dense"><tbody><tr><td id="w1" style="font-size:9px">x</td></tr></tbody></table></div>';
       const size = (strictOn) => {
-        window._currentReportData = strictOn ? { ['_wood' + 'land']: true, project: {} } : { project: {} };
+        window._currentReportData = strictOn ? { project: {} } : { project: {}, printed: { cells: {} } };
         showReportOverlay(html, 'x');
         const px = parseFloat(getComputedStyle(document.querySelector('#reportPages #w1')).fontSize);
         closeReportOverlay();
@@ -197,7 +197,7 @@ window.__measure = function (html) {
       };
       return { wood: size(true), other: size(false), min: RPT_MIN_TEXT_PX, dense: RPT_MULTIPAGE_TABLE_MIN_PX };
     });
-    ok(Math.abs(wood.wood - wood.min) < 0.01 && Math.abs(wood.other - wood.dense) < 0.01, '7. dense table cell of the multi-building report: ' + wood.wood + ' px (10 pt); other reports keep ' + wood.other + ' px');
+    ok(Math.abs(wood.wood - wood.min) < 0.01 && Math.abs(wood.other - wood.dense) < 0.01, '7. dense table cell, no presented record: ' + wood.wood + ' px (10 pt); a presented report keeps ' + wood.other + ' px');
     ok(errs.length === 0, 'no page error (' + errs.slice(0, 2).join(' | ') + ')');
   } finally {
     await ctx.close();
