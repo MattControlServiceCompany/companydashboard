@@ -7367,8 +7367,18 @@ function btShareBlobOf(projId, bldgId, tag) {
   return (eq && eq.graph && eq.graph.blob) || null;
 }
 
+/* Storage URL-decodes the object path and refuses a key with characters outside its own set: a WebCTRL tag such as
+   "Apparatus Bays 101| RTU-1" gave InvalidKey (server error 500). Each part keeps only letters, digits, "." and "-";
+   every other character becomes "_" and the hex of its UTF-8 bytes ("_" itself too), so two different tags never give
+   the same key. Pointers keep their full key, so files saved before stay readable. */
+function btShareKeyPart(s) {
+  return encodeURIComponent(String(s))
+    .replace(/[^A-Za-z0-9.%-]/g, function (ch) { return '%' + ch.charCodeAt(0).toString(16).toUpperCase(); })
+    .replace(/%/g, '_');
+}
+
 function btShareKey(projId, bldgId, tag, sha) {
-  return 'trend/' + [projId, bldgId, tag].map(function (s) { return encodeURIComponent(String(s)); }).join('/') + '/' + sha;
+  return 'trend/' + [projId, bldgId, tag].map(btShareKeyPart).join('/') + '/' + sha;
 }
 
 function btShareUploadReason(res) {

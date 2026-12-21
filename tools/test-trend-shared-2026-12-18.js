@@ -34,6 +34,8 @@ const CHUNK = 3 * 1024 * 1024;
 const SINGLE = 4 * 1024 * 1024;
 
 // ---- the local server: the repo files and a pdf-sync stand-in with the real chunk protocol ----
+// The object key characters Storage accepts (its own key check); anything else gives InvalidKey.
+const STORAGE_KEY_OK = /^(\w|\/|!|-|\.|\*|'|\(|\)| |&|\$|@|=|;|:|\+|,|\?)*$/;
 function startServer() {
   const blobs = new Map();
   const staging = new Map();
@@ -66,6 +68,12 @@ function startServer() {
         req.on('end', () => {
           if (mode.failPut) return send(500, { error: 'test failure' });
           const b = JSON.parse(Buffer.concat(parts).toString('utf8'));
+          // like Storage: pdf-sync puts the key in the object URL, Storage URL-decodes it and refuses other characters (pdf-sync answers 500)
+          if (b.key !== undefined) {
+            let decoded = null;
+            try { decoded = decodeURIComponent(b.key); } catch (e) { decoded = null; }
+            if (decoded === null || !STORAGE_KEY_OK.test(decoded)) { stats.badKeys = (stats.badKeys || 0) + 1; return send(500, { error: 'Internal error' }); }
+          }
           if (b.chunkBase64 !== undefined) {
             stats.chunkPuts++;
             const list = staging.get(b.uploadId) || [];
@@ -522,6 +530,19 @@ async function main() {
     await B.page.waitForFunction(() => { const e = document.getElementById('tg-sum'); return !!e && /Data: /.test(e.textContent) && !e.textContent.includes('90 units'); }, null, { timeout: 15000 });
     await B.page.evaluate(() => { btShareAvailable = window.__realAvail; btTzShareStep = window.__realStep; });
     ok(true, '9. the page is drawn again after the step (the flags come from the stored data)');
+
+    // ================= 10. a tag with "|" (WebCTRL "Room | Unit") is shared (backlog 6c55ba3a) =================
+    console.log('[10. tag with a bar]');
+    const blobs10 = srv.blobs.size;
+    const res10 = await A.page.evaluate((s) => window.__import(s), [
+      spec('Apparatus Bays 101| RTU-1', [series('Temp', 30, T0, 300000, (i) => 60 + i, true)]),
+      spec('Apparatus Bays 101_7C RTU-1', [series('Temp', 30, T0, 300000, (i) => 70 + i, true)]),
+    ]);
+    const p10 = await A.page.evaluate(() => [window.__pointer('Apparatus Bays 101| RTU-1').blob, window.__pointer('Apparatus Bays 101_7C RTU-1').blob]);
+    ok(res10.notShared.length === 0 && srv.blobs.size === blobs10 + 2 && !srv.stats.badKeys, '10. both units shared, no key refused (' + res10.notShared.length + ' not shared, ' + (srv.stats.badKeys || 0) + ' refused)');
+    ok(p10[0] && p10[1] && p10[0].key !== p10[1].key && /^[A-Za-z0-9._\/-]+$/.test(p10[0].key) && /^[A-Za-z0-9._\/-]+$/.test(p10[1].key), '10. the keys differ and hold only letters, digits, . - _ and /: ' + (p10[0] && p10[0].key));
+    const back10 = await B.page.evaluate(async (blob) => (await btShareFetch(blob)).points[0].y[0], p10[0]);
+    ok(back10 === 60, '10. browser B downloads the unit with the bar in its tag (first value ' + back10 + ')');
 
     ok(A.errs.length === 0 && B.errs.length === 0, 'no page error in either browser (' + A.errs.concat(B.errs).join(' | ') + ')');
     if (process.env.CH_SHOT) await B.page.screenshot({ path: process.env.CH_SHOT });
