@@ -2519,7 +2519,7 @@ function _pricingSetRoiOpen(projId, open) {
 }
 
 /* ── _pricingIsMonitoringOnlyZoneUnit(eq) ─────────────────────────────────────────────────────
-   2026-07-27 (Matt, repeated — see the buildCatalogRows/buildOptionalPointRows call sites for the
+   2026-07-27 (Matt, repeated — see the buildCatalogRows call sites for the
    "we talked about this already" investigation note): "The units not having Zone cooling/heating
    setpoint still makes no sense and should not be included, we talked about this already, those
    are most likely locally controlled units and it's monitoring only."
@@ -2538,7 +2538,7 @@ function _pricingSetRoiOpen(projId, open) {
    (vav_zone_temp, vav_reheat, vav_dcv, damper write-back) can legitimately be sold for it, and
    installing new zone sensors for it would price hardware nobody can act on. Excluding it happens
    ONE LEVEL UP from any single hardware/sequence key — the equipment is dropped entirely from
-   buildCatalogRows'/buildOptionalPointRows' per-building equipment list before any row is
+   buildCatalogRows' per-building equipment list before any row is
    generated, so this interacts cleanly with the CO2 remap fix (2026-07-27, same branch): a
    monitoring-only unit that also happens to be missing CO2 gets NEITHER a CO2 hardware row NOR DCV
    programming labor, rather than one fix pricing hardware the other fix would have excluded, or
@@ -2578,8 +2578,8 @@ function _pricingIsMonitoringOnlyZoneUnit(eq) {
 
 /* ── _pricingDetectZoneFeatures(eq) — fix/zone-sku-from-existing-points (2026-07-28) ─────────
    Reads eq.compliance.coveredPoints — the SAME already-computed point-match list
-   buildOptionalPointRows already trusts as its source of truth for "is this category present
-   on this equipment" (see that function's header comment) — and reports which zone-sensor
+   buildCatalogRows already trusts as its source of truth for "is this category present
+   on this equipment" (see the header comment of buildCatalogRows) — and reports which zone-sensor
    features the zone's EXISTING points reveal. This does NOT re-implement point matching; it
    only reads emComputeCompliance's output, which is now reachable here because
    EM_POINT_CATEGORIES.vav/fpb/ddvav were widened (equipment-matrix.js, same commit) to track
@@ -2713,7 +2713,7 @@ function _pricingNoteDenseRoom(holder, eq) {
    inside collectASHRAE36Data) for every caller, so the priced tiers and the reports count the same plants.
    ─────────────────────────────────────────────────────────────────────────── */
 // Deliverable E: physical install labor. The one price path for a hardware gap row (required rows in
-// buildCatalogRows and beyond-compliance rows in buildOptionalPointRows). Applies to every real
+// buildCatalogRows; no beyond-compliance point rows exist any more). Applies to every real
 // (non-ioOnly) hardware gap, including noSku/SKU-missing rows, which have no parts price yet but still
 // need a device installed once the user enters one (see _pricingComputeTotals's manual-price branch,
 // which adds installLaborTotal back in at that point). ioOnly rows are existing controller I/O points,
@@ -3777,8 +3777,8 @@ function _pricingIdArg(id) {
    Full Scope uses (buildCatalogRows), so Compliance prices and saves the same rows as Full Scope
    for the same units. A device that no sequence claims (a monitoring point) stays device-only.
    ─────────────────────────────────────────────────────────────────────────── */
-function _pricingComplianceRowsAll(projId) {
-  var catRows = buildCatalogRows(projId);
+function _pricingComplianceRowsAll(projId, catalogRows) {
+  var catRows = catalogRows || buildCatalogRows(projId);
   var pairedSeqIds = {};
   var buildings = [];
   catRows.forEach(function (row) {
@@ -3818,8 +3818,8 @@ function _pricingComplianceRowsAll(projId) {
 
    ONE rule decides what is optional: _pricingIsOptionalZoneCo2Row. Zone CO2 scope is
      - phase 1 hardware rows whose _pointKey is co2_zone or co2_zone_standalone (any zone
-       category: vav, fpb, ddvav, fcu, ...; both the required-gap rows from buildCatalogRows and the
-       beyond-compliance rows from buildOptionalPointRows), and
+       category: vav, fpb, ddvav, fcu, ...; the required-gap rows from buildCatalogRows; no beyond-compliance
+       point rows exist any more), and
      - phase 2 vav_dcv programming rows of the 'gap' group (zones that still need the sensor).
        The 'ready' group (zones that already have the sensor) is base scope: nothing there waits
        for a sensor the client has to buy.
@@ -3894,8 +3894,8 @@ function _pricingDenseOptionalRows(rows) {
 }
 // The base rows of Compliance only: the split of its own build (the optional room CO2 rows, read from the Recommended build in _pricingTierRowsSplit, are not needed here, so
 // building the Compliance rows never runs the Recommended build and its savings estimate).
-function buildComplianceRows(projId) {
-  return _pricingSplitOptionalZoneCo2(_pricingComplianceRowsAll(projId)).base;
+function buildComplianceRows(projId, catalogRows) {
+  return _pricingSplitOptionalZoneCo2(_pricingComplianceRowsAll(projId, catalogRows)).base;
 }
 function buildRecommendedRows(projId) {
   return _pricingTierRowsSplit(projId, 'recommended').base;
@@ -5648,14 +5648,44 @@ function _pricingEstimateBasisText(year, weatherCity, yearlyBills) {
   );
 }
 
+/* The price the membership rule reads (Matt 2026-12-21, backlog 58472441 part 3): the price the proposal prints. In workbook mode the prices of an item are made one price in every option
+   (_pricingOnePriceTierTotals: the highest over the options, to the next whole dollar), so an item can print at a longer payback than its Recommended-only price gives.
+   Returns a function(work) -> the Recommended totals of the rows `work` with the one price applied against the final rows of Compliance and Full Scope (their rows do not depend on the
+   Recommended rows), or null when the project does not price by the workbook (no one-price rule: the totals of the rows alone). The optional room CO2 section is left out: its rows are
+   the sensors of the vav_dcv unit (no payback rule, exempt) and share no unit price with an item the rule judges. */
+function _pricingOnePriceMembershipBasis(projId, estimate, built) {
+  if (!_pricingWorkbookSettings(projId)) return null;
+  // The two fixed options (rows and totals) are kept (_pricingKeep) for the same stored data and estimate: the Recommended build runs many times in one draw, their rows do not change between those runs.
+  // built = { catalogRows, programRows }: the priced catalog rows (buildCatalogRows) and the program rows (_pricingProgramRows) the caller already built: both options are cut from them, no second build.
+  var catalogRows = built && built.catalogRows;
+  var programRows = built && built.programRows;
+  var fixed = _pricingKeep('onePriceFixedOptions', projId, [estimate], function () {
+    var withOverrides = function (rows) {
+      return _pricingApplyQtyOverrides(projId, _pricingApplyLaborOverrides(projId, rows));
+    };
+    var rows = { compliance: withOverrides(buildComplianceRows(projId, catalogRows)), 'full-scope': withOverrides(_pricingFullScopeRowsAll(projId, catalogRows, programRows)) };
+    return {
+      rows: rows,
+      totals: {
+        compliance: _pricingComputeTotals(rows.compliance, estimate, projId),
+        'full-scope': _pricingComputeTotals(rows['full-scope'], estimate, projId),
+      },
+    };
+  });
+  return function (work) {
+    var perTier = { compliance: fixed.rows.compliance, recommended: work, 'full-scope': fixed.rows['full-scope'] };
+    return _pricingOnePriceTierTotals(projId, estimate, perTier, {}, fixed.totals).recommended;
+  };
+}
 /* The membership rule of Recommended (Matt 2026-11-19): a savings item stays only when its likely payback is
    PRICING_OPTION_SAVINGS_ESTIMATE.keepLimitYears or less. Items with no energy claim (minimum outdoor air, freeze protection,
-   the offline check, ...), a power meter with no billed kW, and items with no utility data always stay. recRows = the candidate rows of Recommended (ids are final). Workbook shares
+   the offline check, ...), a power meter with no billed kW, and items with no utility data always stay. recRows = the candidate rows of Recommended (ids are final), built = optional { catalogRows, programRows } the caller already built (see _pricingOnePriceMembershipBasis). Workbook shares
    depend on the set, so the rule runs again after every removal until nothing is left to remove. Returns { rows, notNow, scores }:
    rows = the kept rows (each item row carries _rankScore: the estimated payback ranking, 1000 for an item with no energy claim, else 100 /
    likely years), notNow = [{ building, key, label, years }] the removed items. */
-function _pricingApplyEstimateMembership(projId, recRows, estimate) {
+function _pricingApplyEstimateMembership(projId, recRows, estimate, built) {
   var ctx = {};
+  var printedTotals = _pricingOnePriceMembershipBasis(projId, estimate, built);
   var removed = [];
   var rows = recRows;
   var est = null;
@@ -5673,7 +5703,7 @@ function _pricingApplyEstimateMembership(projId, recRows, estimate) {
     var work = _pricingApplyQtyOverrides(projId, _pricingApplyLaborOverrides(projId, rows)).filter(function (r) {
       return !_pricingIsOptionalZoneCo2Row(r);
     });
-    est = _pricingOptionSavingsEstimate(projId, work, estimate, _pricingComputeTotals(work, estimate, projId), ctx);
+    est = _pricingOptionSavingsEstimate(projId, work, estimate, printedTotals ? printedTotals(work) : _pricingComputeTotals(work, estimate, projId), ctx);
     var out = est.items.filter(function (it) {
       return it.over;
     });
@@ -6631,11 +6661,12 @@ function _pricingRecommendedRowsAll(projId) {
   // trying to rescue the discarded clone. _pricingComputeRecommendedTimeline's existing "unclaimed
   // row" safety net (see that function's header comment) picks these up as their own single-row
   // units for phase scheduling, same as any other unbundled row.
-  recRows = recRows.concat(_pricingProgramRows(projId));
+  var programRows = _pricingProgramRows(projId);
+  recRows = recRows.concat(programRows);
 
   // Membership by estimated payback (Matt 2026-11-19): a savings item stays only when its likely simple payback is
   // PRICING_OPTION_SAVINGS_ESTIMATE.keepLimitYears or less; items with no energy claim always stay. The removed items stay in Full Scope.
-  var _member = _pricingApplyEstimateMembership(projId, recRows, estimate);
+  var _member = _pricingApplyEstimateMembership(projId, recRows, estimate, { catalogRows: catRows, programRows: programRows });
   recRows = _member.rows;
   _pricingNotRecommendedCache[projId] = _member.notNow;
 
@@ -6726,8 +6757,8 @@ function _pricingDriveIsPriced(eq, pointKey) {
    Ordering: Full Scope >= Compliance in every building (structural
    guarantee); Full Scope ⊇ Compliance and ⊇ Recommended's _baseId sets.
    ─────────────────────────────────────────────────────────────────────────── */
-function _pricingFullScopeRowsAll(projId) {
-  var catRows = buildCatalogRows(projId);
+function _pricingFullScopeRowsAll(projId, catalogRows, programRows) {
+  var catRows = catalogRows || buildCatalogRows(projId);
   if (!catRows.length) return _pricingProgramRows(projId); // no device or sequence gap: only the programming lines of the findings can remain
 
   var catalog = sget('en_pricing_catalog', null);
@@ -6745,7 +6776,7 @@ function _pricingFullScopeRowsAll(projId) {
     fsRows.push(fs);
   });
 
-  _pricingProgramRows(projId).forEach(function (row) {
+  (programRows || _pricingProgramRows(projId)).forEach(function (row) {
     fsRows.push(row); // the terminal unit upgrade and the priced override, lighting and power meter opportunities (Recommended and Full Scope, Matt 2026-11-18)
   });
 
@@ -12702,6 +12733,19 @@ function _pricingBuildTierTotals(projId, estimate) {
     });
   });
 }
+/* The totals of the three options with the one price per item applied: the totals of each option (_pricingComputeTotals), then the row pass and the item pass. The ONE
+   place that runs the one-price rule on the three options: the option totals (_pricingBuildTierTotalsUncached) and the Recommended membership (_pricingOnePriceMembershipBasis)
+   both call it. perTier = { compliance, recommended, 'full-scope' } base rows (overrides applied); optionalByTier mutated like _pricingOnePricePerItem.
+   keptTotals (optional) = { tier: totals } already computed for the rows of that option: the passes change the totals they get, so each pass works on its own copy of them. */
+function _pricingOnePriceTierTotals(projId, estimate, perTier, optionalByTier, keptTotals) {
+  var tierTotals = {};
+  ['compliance', 'recommended', 'full-scope'].forEach(function (key) {
+    tierTotals[key] = keptTotals && keptTotals[key] ? JSON.parse(JSON.stringify(keptTotals[key])) : _pricingComputeTotals(perTier[key], estimate, projId);
+  });
+  _pricingOnePricePerRow(tierTotals, perTier);
+  _pricingOnePricePerItem(projId, estimate, optionalByTier, tierTotals, perTier);
+  return tierTotals;
+}
 function _pricingBuildTierTotalsUncached(projId, estimate) {
   var tierDefs = [
     { key: 'compliance' },
@@ -12735,12 +12779,7 @@ function _pricingBuildTierTotalsUncached(projId, estimate) {
     });
   });
 
-  var tierTotals = {};
-  tierDefs.forEach(function (t) {
-    tierTotals[t.key] = _pricingComputeTotals(perTier[t.key], estimate, projId);
-  });
-  _pricingOnePricePerRow(tierTotals, perTier);
-  _pricingOnePricePerItem(projId, estimate, optionalByTier, tierTotals, perTier);
+  var tierTotals = _pricingOnePriceTierTotals(projId, estimate, perTier, optionalByTier);
   // The optional sensor replacement (Matt 2026-12-18) is in no option: its rows are not in perTier and its totals are not in tierTotals.
   return { perTier: perTier, optionalByTier: optionalByTier, tierTotals: tierTotals, bldgOrder: bldgOrder, optionalSensorReplacement: _pricingOptionalSensorReplacement(projId, estimate) };
 }

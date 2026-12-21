@@ -120,7 +120,7 @@ buildings = [
 ];
 store.en_pricing_catalog = { 'B209+TFRB-3-06-A': { list: 500, net: 300, contract: 200 } };
 const opt = pe.buildFullScopeRows('p');
-// The Full Scope option rows hold no beyond-compliance point row (Manager 2026-12-15; buildOptionalPointRows, the old owner of them, is removed 2026-12-17): the optional reheat valve is no row, for either box.
+// The Full Scope option rows hold no beyond-compliance point row (Manager 2026-12-15; their old row builder is removed 2026-12-17): the optional reheat valve is no row, for either box.
 check(qtyOf(opt, 'reheatValve') === 0, 'C1. Full Scope holds no optional reheat valve row (a beyond-compliance point is no opportunity), got ' + qtyOf(opt, 'reheatValve'));
 
 // C5

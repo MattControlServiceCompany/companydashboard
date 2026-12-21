@@ -16410,7 +16410,7 @@ function emIsDenseOccupancyRoom(equipName) {
    type exempts in EM_SPACE_TYPE_EXEMPT_CATS (v1: only 'hasCO2', via the 'co2' category).
    Returns null when the row doesn't classify or its space type carries no exemption.
    Used by emLoadEquipConfigFlags to make consumers that read config flags directly
-   (e.g. pricing-estimator.js's buildOptionalPointRows, for the fcu/fpb *optional*
+   (e.g. a pricing-estimator.js row builder, for the fcu/fpb *optional*
    co2 category — required:false, so emComputeCompliance's own required-category loop
    never reaches it) see the same effective exemption emComputeCompliance applies to
    required categories — one behavior, reached two ways, never two different answers. */
@@ -26709,7 +26709,7 @@ function emComputeCompliance(equipRow, configFlags, customMappings) {
         };
         // Re-derive independently of which branch set flagVal=false: emLoadEquipConfigFlags
         // may have already merged a derived hasCO2:false into `flags` upstream (so a
-        // consumer that reads config flags directly, e.g. buildOptionalPointRows, sees the
+        // consumer that reads config flags directly (a pricing row builder, for example) sees the
         // same exemption for required:false categories) — when that happens the check above
         // (`!(def.configFlag in flags)`) never fires here, but the NA is still attributable
         // to space type, so the reason/provenance must say so either way.
@@ -26798,8 +26798,8 @@ function emLoadEquipConfigFlags(projId, rowId) {
   // explicitly set that key themselves (stored is overlaid last, below, so a real edit
   // always wins in both directions). This is what makes consumers that read config
   // flags directly instead of going through emComputeCompliance's own classifier
-  // fallback — pricing-estimator.js's buildOptionalPointRows, for required:false
-  // categories like fcu/fpb's optional CO2 — see the same effective exemption.
+  // fallback (a pricing-estimator.js row builder, for required:false
+  // categories like fcu/fpb's optional CO2) — see the same effective exemption.
   var _row = _emRowByIdCache[projId] && _emRowByIdCache[projId][rowId];
   var _overrides = _row ? _emSpaceTypeConfigFlagOverrides(_row, stored) : null;
   if (!_overrides) return stored;

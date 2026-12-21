@@ -81,7 +81,7 @@ const ok = (c, m) => {
       const flow = c.model.findings.find((f) => f.key === 'discFlow' && /dual/i.test(f.groupLabel || ''));
       out.flowImpact = flow ? flow.impact : null;
       out.flowGroups = c.model.findings.map((f) => f.groupLabel + '/' + f.key);
-      // 3 and 6. the Full Scope rows (no beyond-compliance point rows: buildOptionalPointRows is removed)
+      // 3 and 6. the Full Scope rows (no beyond-compliance point rows: their old row builder is removed)
       const priced = buildFullScopeRows(PID);
       out.doasValves = priced.filter((p) => p.category === 'doas' && /Valve/.test(p.item || p._pointKey || '')).map((p) => p._pointKey);
       out.schwp = priced.filter((p) => /^schwp/.test(p._pointKey || '')).map((p) => p.building + ':' + p._pointKey);
