@@ -84,7 +84,6 @@ const fns = [
   '_rptShownCompute',
   '_rptShownUse',
   '_rptShownMonthUse',
-  '_rptShownPortfolio',
   '_rptShownMeterUse',
   '_rptShownMonthSum',
   '_rptShownCost',

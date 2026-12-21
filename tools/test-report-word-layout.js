@@ -132,7 +132,7 @@ function rest() {
   console.log('\n--- 6. Year to Date prints once ---');
   const eng = fs.readFileSync(path.join(REPO, 'app', 'report-engine.js'), 'utf8');
   assert(!/<h2>Year to Date<\/h2>/.test(eng), 'the Year to Date page body has no second heading');
-  assert(/rptPage\(n, 'Year to Date'/.test(eng), 'the Year to Date page keeps its title');
+  assert(/rptPage\(n, 'Year-to-Date Monthly Trend'/.test(eng), 'the Year to Date page (rptPageYearToDate) keeps its title');
 
   console.log('\n--- 7. report letterhead spacer ---');
   assert(sb._DOCX_LETTERHEAD_SPACER_COMPACT_TWIPS < sb._DOCX_LETTERHEAD_SPACER_TWIPS, 'compact spacer is shorter than the standard one');

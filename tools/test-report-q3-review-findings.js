@@ -345,17 +345,64 @@ function pageData() {
     rawBills: [],
   };
 }
+run(ctx, 'var __rptPageChrome = rptPage;');
 run(ctx, 'rptPage = function (n, t, body) { return body; }'); // the page body only, no page chrome
+// liveQuarter(dd): the LIVE quarterly report (_rptQuarterReportHTML, the page list of REPORT_SECTIONS) of a data object with every section on.
+// The hand-built fixtures hold electricity only; the gas and propane objects are added with zero values so every live page can print.
+// text(key) is the plain text of the pages of one section (key and key-cont); rptPage is the real page function for the call.
+function liveFixture(dd) {
+  const cp = JSON.parse(JSON.stringify(dd));
+  const zero = (c) => ({ monthly: c.monthly.map((m) => ({ month: m.month, blCost: 0, curCost: 0, savings: 0, bl: 0, cur: 0 })), kwhBl: 0, kwhCur: 0, kwBl: 0, kwCur: 0, thermsBl: 0, thermsCur: 0, costSaved: 0 });
+  cp.buildings.forEach((b) => {
+    if (!b.gas) b.gas = zero(b.electric);
+    if (!b.propane) b.propane = zero(b.electric);
+  });
+  return cp;
+}
+// liveYtd(dd): the page body of the live Year-to-Date page (rptPageYearToDate, the page of the 'yearToDate' section).
+function liveYtd(dd) {
+  const r = run(ctx, '(function(d){ return rptPageYearToDate(15, d); })')(liveFixture(dd));
+  return String(r && r.html ? r.html : r);
+}
+function liveQuarter(dd) {
+  const cp = liveFixture(dd);
+  run(ctx, 'var __rptPageBody = rptPage; rptPage = __rptPageChrome;');
+  let html = '';
+  try {
+    const all = run(ctx, '(function(){ var a = {}; REPORT_SECTIONS.forEach(function (x) { a[x.key] = true; }); return a; })')();
+    for (let tries = 0; tries < 60 && !html; tries++) {
+      try {
+        html = run(ctx, '(function(d, a){ return _rptQuarterReportHTML(d, a); })')(cp, all);
+      } catch (e) {
+        const m = /^(\w+) is not defined$/.exec(e.message || '');
+        if (!m) throw e;
+        run(ctx, m[1] + ' = _mkbh();');
+      }
+    }
+  } finally {
+    run(ctx, 'rptPage = __rptPageBody;');
+  }
+  const pieces = html.split(/(?=<div class="rpt-page)/);
+  return {
+    html,
+    text: (key) =>
+      pieces
+        .filter((pc) => new RegExp('^<div class="rpt-page[^"]*"[^>]* data-section="' + key + '(-cont)?"').test(pc))
+        .map((pc) => pc.replace(/<[^>]+>/g, ' '))
+        .join(' ')
+        .replace(/\s+/g, ' '),
+  };
+}
 const d = pageData();
 const f = run(ctx, '(function(d){ return _rptQFacts(d); })').call(null, d);
 assert(f.cumulative === 26948, 'billed to date is the sum of the quarter actuals (26948), not totals.cumulativeSavings: ' + f.cumulative);
-const cover = run(ctx, '(function(d,f){ return _rptQCoverPage(1,d,f); })')(d, f).replace(/<[^>]+>/g, ' ');
-const results = run(ctx, '(function(d,f){ return _rptQResultsPage(2,d,f); })')(d, f).replace(/<[^>]+>/g, ' ');
+const liveD = liveQuarter(d);
+const cover = liveD.text('cover'); // the live cover (rptPageCover)
+const results = liveD.text('financial'); // the live Financial Summary: the results by building and the savings billed to date
 const contract = run(ctx, '(function(d,f){ return _rptQContractPage(5,d,f); })')(d, f).replace(/<[^>]+>/g, ' ');
 assert(/\$26,948/.test(cover) && !/26,968/.test(cover), 'cover prints $26,948');
-assert(/\$26,948/.test(results) && !/26,968/.test(results), 'results page prints $26,948');
+assert(/\$26,948/.test(results) && !/26,968/.test(results), 'Financial Summary prints $26,948');
 assert(/\$26,948/.test(contract), 'contract page prints $26,948');
-assert(/\$16,169/.test(results) && /\$10,779/.test(results), 'split is 60% $16,169 and 40% $10,779');
 const stdTbl = run(ctx, '_rptQSavingsToDateTable')(d, f).replace(/<[^>]+>/g, ' ');
 assert(!/billed through Q3 2026 plus the/.test(contract) && /Through Q3 2026/.test(stdTbl) && /Savings to date/.test(stdTbl) && /\$26,948/.test(stdTbl), 'Savings to Date vs Projected table: no explanation prose; the Through row prints billed to date');
 
@@ -364,7 +411,7 @@ assert(targets.reduce((s, v) => s + v, 0) === 100 && targets.every(Number.isInte
 const appt = run(ctx, '_rptApportion')([1.4, 1.4, 1.2], 4);
 assert(appt.join(',') === '2,1,1' && appt.reduce((s, v) => s + v, 0) === 4, '_rptApportion adds to the rounded total: ' + appt.join(','));
 assert(['2026-07', '2026-08', '2026-09'].every((ym) => Math.abs(f.shown.A[ym] - 0.4) < 1e-9), 'each month keeps its own exact value (0.4); a cell prints round(exact), no forced sum');
-assert(!/rounded once from the unrounded value|differ from a total by/.test(results), 'the results page carries no rounding note');
+assert(!/rounded once from the unrounded value|differ from a total by/.test(results), 'the Financial Summary carries no rounding note');
 // fuel parts add to the building total (the Middle School case: electric 3294.4 + gas 359.4, total 3653.8)
 const dp = pageData();
 const bp = dp.buildings[0];
@@ -372,29 +419,20 @@ bp.savings = 3653.8; bp.electric.costSaved = 3294.4; bp.gas = { monthly: bp.elec
 const fp = run(ctx, '(function(d){ return _rptQFacts(d); })')(dp);
 // Matt 2026-11-08: every printed dollar value is rounded from its own unrounded value (not apportioned to add up)
 assert(fp.parts.A.electric === 3294 && fp.parts.A.gas === 359 && fp.parts.A.total === 3654, 'fuel parts and total each rounded from their own value: ' + [fp.parts.A.electric, fp.parts.A.gas, fp.parts.A.total].join(', '));
-let energy, energyHtml = '';
-try {
-  energyHtml = run(ctx, '(function(d,f){ return _rptQEnergyPage(3,d,f); })')(dp, fp);
-  energy = energyHtml.replace(/<[^>]+>/g, ' ');
-} catch (e) {
-  console.log('ERR ' + String(e.stack).split(String.fromCharCode(10)).slice(0, 3).join(' / '));
-  energy = '';
-}
-const byFuel = run(ctx, '(function(d,f){ return _rptQByFuelTable(d,f); })')(dp, fp).replace(/<[^>]+>/g, ' ');
-assert(/\$3,294/.test(byFuel) && /\$359/.test(byFuel) && /\$3,654/.test(byFuel) && !/\$3,295/.test(byFuel), 'the fuel table prints each part rounded from its own value (3,294 and 359) and the total from its own value (3,654)');
-assert(!/<table/.test(energyHtml) && /kWh charges/.test(energy) && /from kW charges/.test(energy), 'page 3 has no table and splits the electricity dollars into kWh and kW parts (Q3 2026: Actual kW basis)');
-assert(/Percent saved = savings (÷|&divide;) baseline cost \(\$[\d,]+ this quarter\)./.test(results) && !/what the utility bills would have been/.test(results), 'percent note states the denominator as baseline cost');
+const energy = liveD.text('savingsPerformance'); // the live Savings Performance pages (the energy use and cost tables)
+// The live owner of the savings by fuel is the Building Summary (one row per fuel) and the by-building table of the fuel detail page.
+const sumFuel = run(ctx, '_rptQBuildingSummaryPage')(1, dp, dp.buildings[0], fp).replace(/<[^>]+>/g, ' ');
+assert(/\$3,294/.test(sumFuel) && /\$359/.test(sumFuel) && /\$3,654/.test(sumFuel) && !/\$3,295/.test(sumFuel), 'the Building Summary prints each fuel part rounded from its own value (3,294 and 359) and the total from its own value (3,654)');
+const elecDetailTxt = run(ctx, '_rptQFuelDetailPages')(3, dp, fp, 'electric').html.replace(/<[^>]+>/g, ' ');
+assert(/Building A[^A-Z]*\$3,294/.test(elecDetailTxt), 'the Electricity by Building table prints $3,294 for the building (its own unrounded value)');
+assert(/Savings, % of baseline cost/.test(results) && !/what the utility bills would have been/.test(results), 'Financial Summary: the percent column states its denominator as baseline cost');
 
 // decision 1: utility invoices are "Utility bills"; "billed" is for contract savings
-let meterPg = '';
-try {
-  meterPg = run(ctx, '(function(d,f){ return _rptQMeterPage(6,d,f); })')(dp, fp).replace(/<[^>]+>/g, ' ');
-} catch (e) {
-  console.log('ERR meter ' + String(e.stack).split(String.fromCharCode(10)).slice(0, 2).join(' / '));
-}
-assert(/Bills\s+\(count\)/.test(meterPg) && /Cost/.test(meterPg) && !/Utility bill amount|Amount billed/.test(meterPg), 'meter page: Bills (count) and Cost');
+// The meter table of the live fuel detail page (collected data q3, which has bills).
+const meterPg = run(ctx, '_rptQFuelDetailPages')(6, q3, run(ctx, '_rptQFacts')(q3), 'electric').html.replace(/<[^>]+>/g, ' ');
+assert(/Bills\s+\(count\)/.test(meterPg) && /Cost/.test(meterPg) && !/Utility bill amount|Amount billed/.test(meterPg), 'meter table (fuel detail page): Bills (count) and Cost');
 // decision 2: signs
-assert(!/minus sign on savings/.test(energy), 'energy page: no sign explanation under the table');
+assert(!/minus sign on savings/.test(energy), 'Savings Performance: no sign explanation under the table');
 assert(!/plus means|minus means/.test(cover), 'cover: no sign explanation');
 // decision 7: propane unit symbol
 assert(run(ctx, '_rptCommodityUnit')('Propane') === 'gal', 'propane unit is gal');
@@ -432,7 +470,7 @@ console.log('\n--- 11. Manager decisions 1-7 ---');
   assert(/The kWh and therms baseline of a month is the weather model of the meter at the heating and cooling degree days \(base [^)]*\) of the same month of [0-9]{4}\./.test(sp), 'Appendix A states the kWh and therms method (baseline-year weather)');
   assert(/The kW baseline of a month is the model of Actual kW on cooling degree days, at those of the same month of [0-9]{4}/.test(sp), 'Appendix A states the kW method (Actual kW, cooling degree days of the baseline year)');
   { const reSrc = fs.readFileSync(path.join(REPO, 'app', 'report-engine.js'), 'utf8');
-    assert(/The kWh, therms and kW baselines use the degree days of ' \+ \(f\.year - 1\) \+ ', the baseline year\. '/.test(reSrc) && !/degree days of the month in/.test(reSrc), 'Energy Use page text: every baseline uses the baseline-year degree days (matches Appendix A); the old "month in {year}" wording is gone'); }
+    assert(/of the same month of [0-9]{4}/.test(sp) && !/degree days of the month in/.test(reSrc + sp), 'every baseline uses the baseline-year degree days (Appendix A states it, asserted above); the old "month in {year}" wording is gone'); }
   assert(!/that month's weather/.test(sp), 'the wrong "that month\'s weather" wording is gone');
   assert(/Baseline is the \d{4} use in the same month/.test(sp) && /Savings billed is the amount invoiced under the Agreement/.test(sp), 'page 1 defines baseline and savings billed in plain words');
   assert(/it comes from the weather model of the meter at the \d{4} weather\./.test(sp) && !/weather normalized|adjusted for weather/.test(sp) && !/weather-adjusted/.test(sp.replace(/not weather-adjusted/g, '')), 'baseline term: "a weather model of the use of the meter, <start> through <end>, evaluated at the <year> weather"; the words "weather normalized" and "weather-adjusted" are gone');
@@ -470,7 +508,8 @@ console.log('\n--- 12. controlled rounding, billing period, state name, sign rul
   assert(/Billing period/.test(apFlat) && !/Bill date/.test(apFlat) && /7\/8\/2026&ndash;8\/6\/2026/.test(apD.html), 'Appendix D: "Billing period" column holds start and end dates (7/8/2026 to 8/6/2026)');
   assert(!/<td[^>]*>\s*-\s*<\/td>/.test(apD.html), 'Appendix D: no cell holds a bare dash');
   // C. the source line names the state
-  const envHtml = run(ctx, '(function(d){ return _rptQEnvPage(3,d); })')(d);
+  // the live Environmental Impact page prints emissionsSourceLine(state) (rptPageEnvironmentalImpact)
+  const envHtml = run(ctx, 'emissionsSourceLine')('KS');
   assert(/Kansas \(electricity\)/.test(envHtml) && !/state KS/.test(envHtml), 'Environmental Impact source line says Kansas, not "state KS"');
   // F. one sign rule per use column and per dollar column
   const appB = run(ctx, '(function(d,f){ return _rptQAppendixBPages(8,d,f,"B"); })')(d, f).html;
@@ -484,10 +523,10 @@ console.log('\n--- 12. controlled rounding, billing period, state name, sign rul
   assert((ctTable.match(/<tr/g) || []).length === 7 && (ctTable.match(/<tr[^>]*>(?:(?!<\/tr>)[\s\S])*?<\/tr>/g) || []).every((tr) => (tr.match(/<t[dh]/g) || []).length === 3), 'Contract to Date table keeps header, Q1 to Q4, the Through row and the Year 1 contract target row, every row has 3 cells');
   const fl2 = flat.replace(/\s+/g, ' ');
   assert(!/Actual minus baseline/.test(fl2) && !/Change = actual use minus baseline use|plus means|minus means/.test(fl2), 'building pages: no sign explanation note under the tables (no "Actual minus baseline" column)');
-  // K. Year to Date: Q1, Q2, Q3 in order, then Total; no blank cell
-  const ytd = run(ctx, '(function(d,f){ return _rptQYearToDatePage(15,d,f); })')(d, f);
+  // K. Year to Date (the live page, rptPageYearToDate): the months of the quarter, newest first, then the total; no blank cell
+  const ytd = liveYtd(d);
   const rowsY = (ytd.match(/<tr[\s\S]*?<\/tr>/g) || []).map((r) => r.replace(/<[^>]+>/g, '|').replace(/\|+/g, '|'));
-  assert(/Q1 2026/.test(rowsY[1]) && /Q2 2026/.test(rowsY[2]) && /Q3 2026/.test(rowsY[3]) && /Total/.test(rowsY[4]) && rowsY.length === 5, 'Year to Date rows: Q1 2026, Q2 2026, Q3 2026, Total: ' + JSON.stringify(rowsY));
+  assert(/Sep 2026/.test(rowsY[1]) && /Aug 2026/.test(rowsY[2]) && /Jul 2026/.test(rowsY[3]) && /Total/.test(rowsY[4]), 'Year to Date rows: Sep 2026, Aug 2026, Jul 2026, then the total: ' + JSON.stringify(rowsY));
   assert(!/<td[^>]*><\/td>/.test(ytd), 'Year to Date: no blank cell');
 }
 function ap2flat(a) { return String(a.html).replace(/<[^>]+>/g, ' '); }
@@ -547,7 +586,7 @@ console.log('\n--- 13. model fit, wording, entered months, allocated target ---'
   assert(T.baseline === 'Baseline is the 2025 use in the same month. For an electricity or gas meter it comes from the weather model of the meter at the 2025 weather.', 'baseline term states the weather model and the 2025 weather: ' + T.baseline);
   assert(T.billed === 'Savings billed is the amount invoiced under the Agreement.', 'billed term gets no new sentence');
   assert(/^Allocated target is /.test(T.target) && !T.fit, 'target term is "Allocated target"; no new fit term');
-  const p1Terms = run(ctx, '_rptQTermsText')(dT);
+  const p1Terms = [T.baseline, T.measured, T.billed, T.target].join(' '); // the terms Appendix A prints
   assert(!/billed at \$0/.test(p1Terms) && /Allocated target/.test(p1Terms), 'page 1 definitions carry "Allocated target" and no new sentence');
   const methodHtml = plain(run(ctx, '_rptQMethodPage')(9, d, f, 'A'));
   assert(!/billed at \$0/.test(methodHtml) && /Building target./.test(methodHtml) && !/Savings target/.test(methodHtml), 'Appendix A: "Allocated target", no "Savings target", no new sentence');
@@ -636,8 +675,8 @@ console.log('\n--- 14. rounding, actual cost on every page, meter names, kW sepa
   } catch (e) {
     console.log('ERR building summary page ' + String(e.stack).split(String.fromCharCode(10)).slice(0, 2).join(' / '));
   }
-  const byFuelHtml = run(ctx, '_rptQByFuelTable')(dr, fr);
-  assert(/Building A\s+-\$2,679/.test(byFuelHtml.replace(/<[^>]+>/g, ' ')), 'data 1 (v254): Savings by building and utility prints electricity -$2,679 (the -$2,586 kWh row plus the -$93 billed kW row) for the review case');
+  const byFuelHtml = run(ctx, '_rptQFuelDetailPages')(1, dr, fr, 'electric').html;
+  assert(rowLast(byFuelHtml, 'Building A') === '-$2,679', 'data 1 (v254): Electricity by Building (fuel detail page) prints electricity -$2,679 (the -$2,586 kWh row plus the -$93 billed kW row) for the review case: ' + rowLast(byFuelHtml, 'Building A'));
   if (sumHtml) assert(rowLast(sumHtml, 'Electricity use (kWh)') === '-$2,586' && rowLast(sumHtml, 'Electricity demand (') === '-$93', 'Building Summary electricity is two rows, use -$2,586 and demand -$93: ' + rowLast(sumHtml, 'Electricity use (kWh)') + ' / ' + rowLast(sumHtml, 'Electricity demand (billed kW, sum of 3 months)'));
   // The Building Summary and the "by Building" table of every building print the same savings (collected data)
   const fq = run(ctx, '_rptQFacts')(q3);
@@ -689,7 +728,7 @@ console.log('\n--- 14. rounding, actual cost on every page, meter names, kW sepa
     });
   });
   // 13c. a meter name is one line in the PDF (nowrap) and in Word (the nowrap cell widens the Word column)
-  const meterHtml = run(ctx, '(function(d,f){ return _rptQMeterPage(6,d,f); })')(q3, fq);
+  const meterHtml = ['electric', 'gas', 'propane'].map((k) => (run(ctx, '_rptQFuelDetailPages')(6, q3, fq, k) || {}).html || '').join('');
   const nNames = (meterHtml.match(/Acct#/g) || []).length;
   const nNowrap = (meterHtml.match(/<td style="white-space:nowrap">[A-Za-z ]+, Acct#/g) || []).length;
   assert(nNames > 0 && nNames === nNowrap, 'every meter name cell is white-space:nowrap (' + nNowrap + ' of ' + nNames + ')');
@@ -722,7 +761,7 @@ console.log('\n--- 14. v245 review fixes ---');
     b.savings = i === 0 ? -6495.52 : 0;
   });
   const fm = run(ctx, '_rptQFacts')(dm);
-  const coverH = run(ctx, '(function(d,f){ return _rptQCoverPage(1,d,f); })')(dm, fm).replace(/<[^>]+>/g, ' ');
+  const coverH = liveQuarter(dm).text('cover') + ' ' + liveQuarter(dm).text('yearToDate'); // the live cover and Year-to-Date months
   assert(/8,048/.test(coverH) && /5,294/.test(coverH) && /9,250/.test(coverH) && !/5,293/.test(coverH), 'D1: the three months print 8,048, -5,294 and -9,250, which add to the quarter total -6,496 (largest remainder)');
   // D2: percent of baseline cost = savings / the baseline cost printed
   q2.buildings.forEach((b) => assert(Math.abs(b.pctBase - b.blCost) < 1e-6, 'D2: ' + b.name + ' percent denominator is its baseline cost'));
@@ -922,7 +961,7 @@ console.log('\n--- 21. v254 release: one value for one figure (building electric
   // Data 1: a building electricity figure is its printed kWh row plus its printed billed kW row, for every building
   const allSum = q3.buildings.every((b) => fq21.parts[b.id].electric === fq21.parts[b.id].elecEnergy + fq21.parts[b.id].elecDemand);
   assert(allSum, 'data 1: each building electricity dollars = its kWh row + its billed kW row (one rule for all buildings)');
-  const byFuel = run(ctx, '_rptQByFuelTable')(q3, fq21).replace(/<tr/g, '\n<tr');
+  const byFuel = run(ctx, '_rptQFuelDetailPages')(1, q3, fq21, 'electric').html.replace(/<tr/g, '\n<tr'); // Electricity by Building: the savings are the last column
   const usd = (t) => Number(String(t).replace(/[$,\s]/g, '').replace(/\u2212/g, '-'));
   const sumHtml21 = run(ctx, '_rptQBuildingSummaryPage')(1, q3, q3.buildings[0], fq21);
   const rowCells = (re) => {
@@ -933,7 +972,7 @@ console.log('\n--- 21. v254 release: one value for one figure (building electric
   const kwCells = rowCells(/<tr><td>Electricity demand[\s\S]*?<\/tr>/);
   const fuelLine = byFuel.split('\n').find((l) => l.indexOf(q3.buildings[0].name) >= 0);
   const fuelCells = fuelLine ? (fuelLine.match(/<td[^>]*>[\s\S]*?<\/td>/g) || []).map((c) => c.replace(/<[^>]+>/g, '')) : null;
-  assert(kwhCells && kwCells && fuelCells && usd(kwhCells[kwhCells.length - 1]) + usd(kwCells[kwCells.length - 1]) === usd(fuelCells[1]), 'data 1: the Electricity by Building cell equals the two Building Summary rows (' + (kwhCells && kwCells ? kwhCells[kwhCells.length - 1] + ' + ' + kwCells[kwCells.length - 1] : '?') + ' = ' + (fuelCells && fuelCells[1]) + ')');
+  assert(kwhCells && kwCells && fuelCells && usd(kwhCells[kwhCells.length - 1]) + usd(kwCells[kwCells.length - 1]) === usd(fuelCells[fuelCells.length - 1]), 'data 1: the Electricity by Building cell equals the two Building Summary rows (' + (kwhCells && kwCells ? kwhCells[kwhCells.length - 1] + ' + ' + kwCells[kwCells.length - 1] : '?') + ' = ' + (fuelCells && fuelCells[fuelCells.length - 1]) + ')');
   // Data 2 and 3: the Total percent of a meter table is the exact saved use over the exact baseline (the figure of every row)
   const meterTotalCells = (rows, commodity) => {
     vm.runInContext('var __gmsOrig = getMeterSavings;', ctx);

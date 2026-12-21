@@ -3,7 +3,7 @@
 // (no browser, no network). Checks that:
 //   1. _rptQuarterLabel(q, 2026) returns "Q1 2026" .. "Q4 2026".
 //   2. report-engine.js has no First/Second/Third/Fourth name arrays and no f.ordinal.
-//   3. The cover, results and contract pages for a synthetic Q3 2026 report show "Q3 2026"
+//   3. The cover, financial and contract pages for a synthetic Q3 2026 report show "Q3 2026"
 //      and contain no spelled-out quarter word.
 // Run: node tools/test-report-quarter-number-labels.js
 'use strict';
@@ -144,7 +144,7 @@ const d = {
 };
 sandbox.__d = d;
 const stubbed = [];
-['_rptQCoverPage', '_rptQResultsPage', '_rptQContractPage'].forEach((fn) => {
+['rptPageCover', 'rptPageFinancial', '_rptQContractPage'].forEach((fn) => {
   let html = '';
   try {
     sandbox.__args = [1, d, run('_rptQFacts(__d)')];
@@ -164,7 +164,7 @@ const stubbed = [];
   } catch (e) {
     assert(false, fn + ' render threw: ' + e.message);
   }
-  const text = String(html);
+  const text = String(html && html.html ? html.html : html);
   assert(/Q3 2026/.test(text), fn + ' shows "Q3 2026"');
   assert(!/\b(First|Second|Third|Fourth)\b/i.test(text), fn + ' has no spelled-out quarter word');
 });

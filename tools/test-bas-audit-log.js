@@ -329,13 +329,13 @@ ok(kept.baselineWeekday[0].text === 'typed hours' && kept.setPoints[0].text === 
     }
     const rowsOut = await page.evaluate(() => {
       const d = { project: { client: 'Test Client', name: 'Test Project' }, contract: {}, period: { quarter: 3, year: 2026, yearMonths: ['2026-07', '2026-08', '2026-09'] }, buildings: [{ name: 'Beta Hall' }], basScheduleHistory: DB.get('en_bas_schedhistory_9', null) };
-      return _rptBasScheduleRows(d);
+      return _rptQHoursRows(d);
     });
     const beta = rowsOut[0];
-    ok(beta && beta[4].length === 0, 'report rows: a cell with no source has no lines');
+    ok(beta && !beta.spQ, 'report rows (Operating Hours and Set Points): a cell with no source has no value');
     const html = await page.evaluate(() => {
       const d = { project: { client: 'Test Client', name: 'Test Project' }, contract: {}, period: { quarter: 3, year: 2026, yearMonths: ['2026-07', '2026-08', '2026-09'] }, buildings: [{ name: 'Beta Hall' }], basScheduleHistory: DB.get('en_bas_schedhistory_9', null) };
-      return _rptQSchedulePage(8, d);
+      return _rptQHoursPage(8, d);
     });
     ok(html.indexOf('&mdash;') >= 0 && !/not found|not determinable/i.test(html), 'report page prints a dash for a cell with no source and no internal wording');
     ok(errs.length === 0, 'no page errors' + (errs.length ? ': ' + errs[0] : ''));
