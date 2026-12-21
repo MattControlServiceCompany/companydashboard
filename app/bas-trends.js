@@ -8054,6 +8054,10 @@ function btGraphCss() {
     '.tg-row:hover{background:var(--s4);}',
     '.tg-row .tg-nm{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}',
     '.tg-sum{font-size:12px;color:var(--text2);}',
+    '.tg-flaggrp{margin-top:4px;}',
+    '.tg-flaggrp details{display:inline;}',
+    '.tg-flaggrp summary{display:inline;cursor:pointer;margin-left:8px;color:var(--text);}',
+    '.tg-flaglist{margin-top:4px;color:var(--text);}',
     '.tg-charts{position:relative;user-select:none;}',
     '.tg-card{background:var(--s3);border:1px solid var(--border);border-radius:8px;padding:6px 0 0;margin-bottom:8px;}',
     '.tg-title{text-align:center;font-size:13px;font-weight:600;color:var(--text);}',
@@ -8172,7 +8176,7 @@ function btRenderTrendGraphIn(host, scope) {
         return;
       }
       if (sharing && rec.notShared) unitFlags[unitKey] = { label: u.label, kind: 'Not shared', reason: rec.notShared };
-      else if (sharing && !u.blob) unitFlags[unitKey] = { label: u.label, kind: 'Not shared', reason: 'not uploaded yet (import the file again to share it)' };
+      else if (sharing && !u.blob) unitFlags[unitKey] = { label: u.label, kind: 'Not shared', reason: 'not uploaded yet' };
       rec.points.forEach(function (p) {
         var kind = btGraphKind(p.name, p.y);
         points.push({
@@ -9136,7 +9140,8 @@ function btTzOnEvent(e) {
 }
 var _btGraphToken = null;
 
-function btGraphSummaryText() {
+/** The Data line text (points, projects, dates) and the sentence for a flag-free state. Flags are grouped in btGraphSummaryGroups. */
+function btGraphSummaryBase() {
   var ext = btGraphExtent(null);
   var projCount = {};
   var facilityCount = {}; // facility = building of a project (Matt 2026-12-18: show the number of facilities)
@@ -9152,15 +9157,95 @@ function btGraphSummaryText() {
       ? ' in ' + facilityCount + (facilityCount === 1 ? ' facility, ' : ' facilities, ') + projCount + (projCount === 1 ? ' project' : ' projects')
       : '') +
     ', ' + btGMdy(ext.first) + ' - ' + btGMdy(ext.last);
-  if (_btG.missing && _btG.missing.length) {
-    txt += '. Not in this browser (import the CSV again here): ' + _btG.missing.join(', ');
-  }
-  Object.keys(_btG.unitFlags).forEach(function (k) {
-    var fl = _btG.unitFlags[k];
-    txt += '. ' + fl.kind + ': ' + fl.label + (fl.reason ? ' (' + fl.reason + ')' : '');
-  });
   if (Object.keys(_btG.remoteUnits).length && !_btG.points.some(function (p) { return !p.remote; })) txt += '. Select a point to load its unit';
   return txt;
+}
+
+/**
+ * The flags of the units, grouped by kind and reason (backlog 6c55ba3a: one sentence per group, the unit names in a closed list).
+ * Returns [{ kind, reason, labels: [...], sentence }] with the sentence "<kind>: <N> unit(s)[, <reason>]." (the reason without a final period).
+ */
+function btGraphSummaryGroups() {
+  var groups = [];
+  var byKey = {};
+  function add(kind, reason, label) {
+    var key = kind + '\u0000' + reason;
+    if (!byKey[key]) {
+      byKey[key] = { kind: kind, reason: reason, labels: [] };
+      groups.push(byKey[key]);
+    }
+    byKey[key].labels.push(label);
+  }
+  (_btG.missing || []).forEach(function (label) {
+    add('Not in this browser', 'import the CSV again here', label);
+  });
+  Object.keys(_btG.unitFlags).forEach(function (k) {
+    var fl = _btG.unitFlags[k];
+    add(fl.kind, fl.reason || '', fl.label);
+  });
+  groups.forEach(function (g) {
+    var reason = String(g.reason).replace(/\.+$/, '');
+    g.sentence = g.kind + ': ' + g.labels.length + (g.labels.length === 1 ? ' unit' : ' units') + (reason ? ', ' + reason : '') + '.';
+  });
+  return groups;
+}
+
+var _btGraphShareMsg = ''; // the result of the last "Share them" click ("N of M units shared, K not shared.")
+var _btGraphSharing = false;
+
+/** The one writer of #tg-sum: the Data line, then one sentence per flag group with a closed list of the units (all text escaped). */
+function btGraphRenderSummary() {
+  var el = document.getElementById('tg-sum');
+  if (!el || !_btG) return;
+  var groups = btGraphSummaryGroups();
+  var html = '<div>' + _escHtml(btGraphSummaryBase()) + '</div>';
+  var notShared = false;
+  groups.forEach(function (g) {
+    if (g.kind === 'Not shared') notShared = true;
+    html +=
+      '<div class="tg-flaggrp">' + _escHtml(g.sentence) +
+      '<details><summary>Show units</summary><div class="tg-flaglist">' +
+      g.labels.map(function (l) { return _escHtml(l); }).join(', ') +
+      '</div></details></div>';
+  });
+  if (notShared && btShareAvailable()) {
+    html +=
+      '<div class="tg-flaggrp"><button class="tg-btn" id="tg-share" type="button"' + (_btGraphSharing ? ' disabled' : '') + '>' +
+      (_btGraphSharing ? 'Sharing...' : 'Share them') + '</button>' +
+      (_btGraphShareMsg ? ' <span id="tg-share-msg">' + _escHtml(_btGraphShareMsg) + '</span>' : '') + '</div>';
+  }
+  el.innerHTML = html;
+  var btn = document.getElementById('tg-share');
+  if (btn) btn.addEventListener('click', btGraphShareClick);
+}
+
+/** "Share them": uploads every unit without a pointer with the loader's own step (btTzShareStep), then draws the page again so the flags update. */
+function btGraphShareClick() {
+  if (_btGraphSharing || !_btG) return;
+  var host = _btG.host;
+  var scope = _btG.scope;
+  _btGraphSharing = true;
+  _btGraphShareMsg = '';
+  btGraphRenderSummary();
+  var btn = document.getElementById('tg-share');
+  var progress = function (text) {
+    if (btn) btn.textContent = text;
+  };
+  var waitIdle = function () {
+    return btTzWaitNoPendingWrites(function (ms) {
+      return new Promise(function (resolve) { setTimeout(resolve, ms); });
+    });
+  };
+  var emit = function (e) {
+    if (e.type === 'sharing') progress('Sharing ' + e.total + (e.total === 1 ? ' unit' : ' units') + '...');
+    else if (e.type === 'shared') {
+      _btGraphShareMsg = e.shared + ' of ' + e.total + ' units shared' + (e.failed ? ', ' + e.failed + ' not shared' + (e.message ? ' (' + e.message + ')' : ' (the unit list shows the reason)') : '') + '.';
+    }
+  };
+  btTzShareStep(waitIdle, emit).then(function () {
+    _btGraphSharing = false;
+    btRenderTrendGraphIn(host, scope);
+  });
 }
 
 function btGraphRangeText() {
@@ -9284,7 +9369,7 @@ function btGraphBuild() {
     '<div class="tg-sum" id="tg-sum"></div>' +
     '<div class="tg-charts" id="tg-charts"></div>' +
     '</div>';
-  document.getElementById('tg-sum').textContent = btGraphSummaryText();
+  btGraphRenderSummary();
   document.getElementById('tg-list').innerHTML = btGraphPanelHtml('');
   btGraphWireToolbar();
   btGraphBuildCharts();
@@ -9292,7 +9377,7 @@ function btGraphBuild() {
 
 /** After a point was selected or cleared: summary, window, charts. */
 function btGraphSelectionChanged(keepWindow) {
-  document.getElementById('tg-sum').textContent = btGraphSummaryText();
+  btGraphRenderSummary();
   if (!btGraphExtentOfView()) return;
   if (keepWindow && _btG.t0 !== undefined) btGraphSetWindow(_btG.t0, _btG.t1);
   else btGraphResetWindow();
@@ -9303,7 +9388,7 @@ function btGraphSelectionChanged(keepWindow) {
 function btGraphRefreshPanel() {
   var search = document.getElementById('tg-search');
   document.getElementById('tg-list').innerHTML = btGraphPanelHtml(search ? search.value : '');
-  document.getElementById('tg-sum').textContent = btGraphSummaryText();
+  btGraphRenderSummary();
 }
 
 /**
@@ -9317,7 +9402,7 @@ function btGraphLoadUnit(unitKey) {
   if (!u) return Promise.resolve();
   if (ctx.loading[unitKey]) return ctx.loading[unitKey];
   ctx.unitFlags[unitKey] = { label: u.label, kind: 'Loading shared data', reason: '' };
-  document.getElementById('tg-sum').textContent = btGraphSummaryText();
+  btGraphRenderSummary();
   function fail(reason) {
     ctx.unitFlags[unitKey] = { label: u.label, kind: 'Shared data not available', reason: reason };
   }
@@ -10110,7 +10195,7 @@ function btGraphState() {
     period: _btG.period,
     preset: _btG.preset,
     scope: _btG.scope,
-    summary: btGraphSummaryText(),
+    summary: (document.getElementById('tg-sum') || { innerText: '' }).innerText,
     selected: Object.keys(_btG.selected),
     points: _btG.points.map(function (p) {
       return { key: p.key, name: p.name, unit: p.unit, projId: p.projId, bldgId: p.bldgId, n: p.n, first: p.first, last: p.last, kind: p.kind.id, remote: !!p.remote };

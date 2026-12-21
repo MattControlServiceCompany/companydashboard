@@ -325,7 +325,7 @@ async function main() {
     const getsBefore3 = srv.stats.getKeys.length;
     await selectPoint(B, 'AHU-2', 'Return Temp');
     const s3 = await summary(B);
-    ok(/Shared data not available: AHU-2/.test(s3) && /not on the server/.test(s3), '3. the unit is listed: "' + s3.slice(s3.indexOf('Shared data')) + '"');
+    ok(/Shared data not available: 1 unit, the shared file is not on the server\./.test(s3) && /AHU-2/.test(s3), '3. the unit is listed: "' + s3.slice(s3.indexOf('Shared data')) + '"');
     const panel3 = await B.page.evaluate(() => document.getElementById('tg-list').innerText);
     ok(/AHU-2 - Shared data not available/.test(panel3), '3. the flag is on the unit in the point list');
     const st3 = await state(B);
@@ -385,7 +385,7 @@ async function main() {
     await B.page.evaluate(() => btRenderTrendGraphsPage());
     await B.page.waitForFunction(() => document.getElementById('tg-sum') && /Not shared/.test(document.getElementById('tg-sum').textContent), null, { timeout: 15000 });
     const sum6 = await summary(B);
-    ok(/Not shared: AHU-3 \(upload failed: server error 500\)/.test(sum6) && /Not shared: AHU-4/.test(sum6), '6. the graph page shows the flags: "' + sum6.slice(sum6.indexOf('Not shared')) + '"');
+    ok(/Not shared: 2 units, upload failed: server error 500\./.test(sum6) && /AHU-3, AHU-4/.test(sum6) && sum6.indexOf('((') < 0, '6. the graph page shows the flags as one grouped sentence with the unit list: "' + sum6.slice(sum6.indexOf('Not shared')) + '"');
     const panel6 = await B.page.evaluate(() => document.getElementById('tg-list').innerText);
     ok(/AHU-4 - Not shared: /.test(panel6), '6. the flag is on the unit in the point list');
 
@@ -462,7 +462,7 @@ async function main() {
     });
     ok(end3.r.failed === 1 && end3.r.shared === 0 && srv.blobs.size === blobs8c && !g8c.blob && /upload failed: server error 500/.test(g8c.why) && g8c.n === 50, '8. an upload error at the end: ' + JSON.stringify(end3.r) + ', no pointer, flag "' + g8c.why + '", data kept');
     await A.page.evaluate(() => btRenderTrendGraphsPage());
-    await A.page.waitForFunction(() => document.getElementById('tg-sum') && /Not shared: FAIL-1/.test(document.getElementById('tg-sum').textContent), null, { timeout: 15000 });
+    await A.page.waitForFunction(() => document.getElementById('tg-sum') && /Not shared: 1 unit, upload failed/.test(document.getElementById('tg-sum').textContent) && /FAIL-1/.test(document.getElementById('tg-sum').textContent), null, { timeout: 15000 });
     ok(true, '8. the flag shows on the Trend Graphs page');
     const end4 = await A.page.evaluate(() => window.__step());
     ok(end4.r.shared === 1 && end4.r.failed === 0 && srv.blobs.size === blobs8c + 1, '8. the next run retries it and shares it: ' + JSON.stringify(end4.r));
@@ -476,6 +476,52 @@ async function main() {
       return { stopped: s.stopped, shared: s.shared, ev };
     });
     ok(run8.stopped === 'done' && run8.shared.shared === 1 && srv.blobs.size === blobs8d + 1 && run8.ev.indexOf('sharing') >= 0, '8. btTzRun ends with the sharing step: ' + JSON.stringify(run8.shared) + ' events ' + run8.ev.join());
+
+    // ================= 9. the grouped summary (backlog 6c55ba3a) =================
+    console.log('[9. grouped summary]');
+    await B.page.evaluate(() => btRenderTrendGraphsPage());
+    await B.page.waitForFunction(() => document.querySelector('#tg-sum') && /^Data: /.test(document.getElementById('tg-sum').textContent), null, { timeout: 15000 });
+    await B.page.evaluate(() => {
+      window.__realAvail = btShareAvailable;
+      window.__realStep = btTzShareStep;
+      window.__stepCalls = 0;
+      const flags = {};
+      for (let i = 1; i <= 90; i++) flags['k' + i] = { label: 'AHU-' + i + ' <b>', kind: 'Not shared', reason: 'not uploaded yet' };
+      flags.one = { label: 'ONE', kind: 'Not shared', reason: 'upload failed: server error 500.' };
+      flags.ld = { label: 'LD-1', kind: 'Loading shared data', reason: '' };
+      flags.na = { label: 'NA-1', kind: 'Shared data not available', reason: 'the file is missing' };
+      _btG.unitFlags = flags;
+      _btG.missing = ['M-1', 'M-2'];
+      btShareAvailable = () => false;
+      btGraphRenderSummary();
+    });
+    const g9 = await B.page.evaluate(() => {
+      const el = document.getElementById('tg-sum');
+      return { text: el.innerText, html: el.innerHTML, details: el.querySelectorAll('details').length, open: el.querySelectorAll('details[open]').length, btn: !!document.getElementById('tg-share'), state: btGraphState().summary, height: el.getBoundingClientRect().height };
+    });
+    ok(/Not shared: 90 units, not uploaded yet\./.test(g9.text), '9. 90 units give one count sentence: "' + g9.text.replace(/\n/g, ' | ') + '"');
+    ok(/Not shared: 1 unit, upload failed: server error 500\./.test(g9.text) && /Loading shared data: 1 unit\./.test(g9.text) && /Shared data not available: 1 unit, the file is missing\./.test(g9.text) && /Not in this browser: 2 units, import the CSV again here\./.test(g9.text), '9. every group reads as one sentence (1 unit singular; loading, not available, not in this browser)');
+    ok(g9.details === 5 && g9.open === 0 && /<details><summary>Show units<\/summary>/.test(g9.html), '9. each group has a closed details list (' + g9.details + ' lists, ' + g9.open + ' open)');
+    ok(g9.html.indexOf('AHU-1 &lt;b&gt;') > 0 && g9.html.indexOf('<b>') < 0 && /AHU-90/.test(await B.page.evaluate(() => document.getElementById('tg-sum').textContent)), '9. the unit names are in the list and escaped');
+    ok(g9.text.indexOf('((') < 0 && g9.text.indexOf('(') < 0 && g9.height < 220, '9. no parentheses and a short closed summary (' + Math.round(g9.height) + ' px high)');
+    ok(!g9.btn, '9. no Share them button when sharing is not available');
+    ok(/Not shared: 90 units/.test(g9.state), '9. btGraphState().summary reads the same line');
+    await B.page.evaluate(() => {
+      btShareAvailable = () => true;
+      btTzShareStep = (waitIdle, emit) => {
+        window.__stepCalls++;
+        emit({ type: 'sharing', total: 91 });
+        return Promise.resolve().then(() => { emit({ type: 'shared', total: 91, shared: 89, failed: 2 }); return { total: 91, shared: 89, failed: 2 }; });
+      };
+      btGraphRenderSummary();
+    });
+    ok((await B.page.locator('#tg-share').count()) === 1 && /Share them/.test(await B.page.locator('#tg-share').innerText()), '9. the Share them button shows when sharing is available');
+    await B.page.click('#tg-share');
+    await B.page.waitForFunction(() => window.__stepCalls === 1, null, { timeout: 10000 });
+    ok(true, '9. the button calls btTzShareStep (' + (await B.page.evaluate(() => window.__stepCalls)) + ' call)');
+    await B.page.waitForFunction(() => { const e = document.getElementById('tg-sum'); return !!e && /Data: /.test(e.textContent) && !e.textContent.includes('90 units'); }, null, { timeout: 15000 });
+    await B.page.evaluate(() => { btShareAvailable = window.__realAvail; btTzShareStep = window.__realStep; });
+    ok(true, '9. the page is drawn again after the step (the flags come from the stored data)');
 
     ok(A.errs.length === 0 && B.errs.length === 0, 'no page error in either browser (' + A.errs.concat(B.errs).join(' | ') + ')');
     if (process.env.CH_SHOT) await B.page.screenshot({ path: process.env.CH_SHOT });
