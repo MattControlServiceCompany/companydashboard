@@ -7368,7 +7368,7 @@ function btShareBlobOf(projId, bldgId, tag) {
 }
 
 /* Storage URL-decodes the object path and refuses a key with characters outside its own set: a WebCTRL tag such as
-   "Apparatus Bays 101| RTU-1" gave InvalidKey (server error 500). Each part keeps only letters, digits, "." and "-";
+   "Lobby 101| RTU-1" gave InvalidKey (server error 500). Each part keeps only letters, digits, "." and "-";
    every other character becomes "_" and the hex of its UTF-8 bytes ("_" itself too), so two different tags never give
    the same key. Pointers keep their full key, so files saved before stay readable. */
 function btShareKeyPart(s) {

@@ -535,10 +535,10 @@ async function main() {
     console.log('[10. tag with a bar]');
     const blobs10 = srv.blobs.size;
     const res10 = await A.page.evaluate((s) => window.__import(s), [
-      spec('Apparatus Bays 101| RTU-1', [series('Temp', 30, T0, 300000, (i) => 60 + i, true)]),
-      spec('Apparatus Bays 101_7C RTU-1', [series('Temp', 30, T0, 300000, (i) => 70 + i, true)]),
+      spec('Lobby 101| RTU-1', [series('Temp', 30, T0, 300000, (i) => 60 + i, true)]),
+      spec('Lobby 101_7C RTU-1', [series('Temp', 30, T0, 300000, (i) => 70 + i, true)]),
     ]);
-    const p10 = await A.page.evaluate(() => [window.__pointer('Apparatus Bays 101| RTU-1').blob, window.__pointer('Apparatus Bays 101_7C RTU-1').blob]);
+    const p10 = await A.page.evaluate(() => [window.__pointer('Lobby 101| RTU-1').blob, window.__pointer('Lobby 101_7C RTU-1').blob]);
     ok(res10.notShared.length === 0 && srv.blobs.size === blobs10 + 2 && !srv.stats.badKeys, '10. both units shared, no key refused (' + res10.notShared.length + ' not shared, ' + (srv.stats.badKeys || 0) + ' refused)');
     ok(p10[0] && p10[1] && p10[0].key !== p10[1].key && /^[A-Za-z0-9._\/-]+$/.test(p10[0].key) && /^[A-Za-z0-9._\/-]+$/.test(p10[1].key), '10. the keys differ and hold only letters, digits, . - _ and /: ' + (p10[0] && p10[0].key));
     const back10 = await B.page.evaluate(async (blob) => (await btShareFetch(blob)).points[0].y[0], p10[0]);
