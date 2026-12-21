@@ -84,7 +84,7 @@ const args = parseArgs(process.argv.slice(2));
 // smoke (sidebar views + one project), static gates without the slow ones. No reconciliation, no feature tests.
 // The full gate (no flag) stays the release gate.
 const FAST = !!args.fast;
-const SLOW_GATES = ['tools/gate-read-chain-correction.js', 'tools/gate-single-bill-flag-count.js', 'tools/gate-bill-flag-behavior.js'];
+const { STATIC_GATES, SLOW_GATES, listFeatureTests, syntaxErrors } = require('./gate-lists.js');
 
 function pinnedBackup(oracle) {
   const name = oracle._input && oracle._input.backupFile;
@@ -489,11 +489,7 @@ async function main() {
     const tracked = gitList('git ls-files "*.js"');
     const changed = FAST ? new Set(gitList('git diff --name-only origin/main -- "*.js"').concat(gitList('git ls-files --others --exclude-standard "*.js"'))) : null;
     const jsFiles = FAST ? tracked.filter((f) => changed.has(f)) : tracked;
-    const bad = [];
-    jsFiles.forEach((f) => {
-      const r = spawnSync(process.execPath, ['--check', path.join(REPO_ROOT, f)], { encoding: 'utf8' });
-      if (r.status !== 0) bad.push(f + ': ' + ((r.stderr || '').split(/\r?\n/).find((l) => /Error/.test(l)) || 'syntax error'));
-    });
+    const bad = syntaxErrors(REPO_ROOT, jsFiles);
     if (bad.length) {
       console.log('FAIL syntax-check: ' + bad.length + ' of ' + jsFiles.length + ' tracked .js files fail node --check');
       bad.forEach((b) => console.log('  ' + b));
@@ -835,7 +831,7 @@ async function main() {
   }
 
   // ---- static gates: tools/gate-*.js listed here run on every gate run (exit 0 = PASS); they run in the job pool below ----
-  const staticGates = ['tools/gate-single-number-parser.js', 'tools/gate-no-baselineinclude-token.js', 'tools/gate-project-scope-unchanged.js', 'tools/gate-single-day-count.js', 'tools/gate-utility-data-single-accessor.js', 'tools/gate-single-baseload-source.js', 'tools/gate-single-bill-flag-count.js', 'tools/gate-read-chain-correction.js', 'tools/gate-bill-change-history.js', 'tools/gate-single-change-rule.js', 'tools/gate-auto-repair.js', 'tools/gate-bill-display-and-hover.js', 'tools/gate-dup-compare.js', 'tools/gate-printed-read-mismatch.js', 'tools/gate-flag-badge-onclick-escape.js', 'tools/gate-single-physics.js', 'tools/gate-single-fan-model.js', 'tools/gate-single-month-rule.js', 'tools/gate-ecm-templates-no-dollars.js', 'tools/gate-single-payback.js', 'tools/gate-bill-ground-truth.js', 'tools/gate-correction-formulas.js', 'tools/gate-contract-rates-frozen.js', 'tools/gate-schema-grants.js', 'computations/bill-save-fields.gate.js', 'computations/gas-rate-save-paths.gate.js', 'computations/rates.cascade.gate.js', 'tools/gate-bill-flag-behavior.js', 'tools/gate-rate-write-guard.js', 'tools/gate-single-rate-source.js', 'computations/bill-sum-check.gate.js', 'computations/utility-e-sum-fixes.gate.js', 'tools/gate-no-silent-skip.js'].filter((g) => !(FAST && SLOW_GATES.includes(g)));
+  const staticGates = STATIC_GATES.filter((g) => !(FAST && SLOW_GATES.includes(g)));
 
   // ---- 3. existing report reconciliation harness (own browser; runs after ours is closed, in the job pool below) ----
   const reconcile = !(args['skip-reconcile'] || FAST);
@@ -845,13 +841,7 @@ async function main() {
   // Excluded = fails or hangs on main today (stale tests) or needs the internet. Each is listed with its reason
   // and shown as INFO so it is never invisible. Remove an entry when the test is fixed.
   const TEST_EXCLUDE = {};
-  const testFiles = [];
-  ['tools', '.'].forEach((d) => {
-    fs.readdirSync(path.join(REPO_ROOT, d))
-      .filter((f) => /^test-.*\.(js|mjs)$/.test(f))
-      .forEach((f) => testFiles.push(d === '.' ? f : d + '/' + f));
-  });
-  testFiles.sort();
+  const testFiles = listFeatureTests(REPO_ROOT);
   if (FAST) add('feature-tests', testFiles.length + ' feature tests', 'INFO', 'skipped (--fast); the full gate runs them');
   const toRun = FAST ? [] : testFiles.filter((f) => {
     if (TEST_EXCLUDE[f]) add('feature-tests', f, 'INFO', 'EXCLUDED: ' + TEST_EXCLUDE[f]);
@@ -934,60 +924,11 @@ async function main() {
     fs.rmdirSync(RUN_DIR);
   } catch (e) {}
 
-  // ---- repo leak ratchet (Matt, 2026-10-08): the repo must not tell a reader who the clients are, what data
-  // sources it reads, or internal infrastructure. The patterns live OUTSIDE the repo (private file, one ERE per line,
-  // label = P01.. by order). scripts/leak-ratchet.json holds only the counts per label. A count may go DOWN; UP = FAIL.
-  // Counts = matching lines in tracked file contents (git grep -IciE) + tracked file names. Update the ratchet with
-  // --update-leak-ratchet after a scrub lowers the counts. ----
+  // ---- repo leak ratchet (Matt, 2026-10-08): the code is in scripts/leak-ratchet.js (ONE implementation, also used by
+  // scripts/quick-checks.js). --update-leak-ratchet rewrites scripts/leak-ratchet.json with the current counts. ----
   {
-    const patFile = process.env.CH_LEAK_PATTERNS || CTX_DIR + '/reference/private/2026-10-08-repo-leak-patterns.txt';
-    const ratchetFile = path.join(REPO_ROOT, 'scripts', 'leak-ratchet.json');
-    if (!fs.existsSync(patFile)) {
-      add('leak-guard', 'repo leak ratchet', 'INFO', 'SKIPPED: private pattern file not found');
-    } else {
-      const pats = fs
-        .readFileSync(patFile, 'utf8')
-        .split(/\r?\n/)
-        .filter((l) => l.trim() && !l.startsWith('#'));
-      const names = execSync('git ls-files', { cwd: REPO_ROOT, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 })
-        .split(/\r?\n/)
-        .filter(Boolean);
-      const counts = {};
-      pats.forEach((p, i) => {
-        const label = 'P' + String(i + 1).padStart(2, '0');
-        const g = spawnSync('git', ['grep', '-IciE', '-e', p], { cwd: REPO_ROOT, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
-        let n = 0;
-        (g.stdout || '')
-          .split(/\r?\n/)
-          .filter(Boolean)
-          .forEach((l) => {
-            n += parseInt(l.slice(l.lastIndexOf(':') + 1), 10) || 0;
-          });
-        const re = new RegExp(p, 'i');
-        n += names.filter((x) => re.test(x)).length;
-        counts[label] = n;
-      });
-      if (args['update-leak-ratchet']) {
-        fs.writeFileSync(ratchetFile, JSON.stringify(counts, null, 2) + '\n');
-        add('leak-guard', 'repo leak ratchet', 'INFO', 'ratchet file rewritten with current counts');
-      } else if (!fs.existsSync(ratchetFile)) {
-        add('leak-guard', 'repo leak ratchet', 'INFO', 'no scripts/leak-ratchet.json; run with --update-leak-ratchet');
-      } else {
-        const ratchet = JSON.parse(fs.readFileSync(ratchetFile, 'utf8'));
-        const up = Object.keys(counts).filter((k) => counts[k] > (ratchet[k] === undefined ? 0 : ratchet[k]));
-        const down = Object.keys(counts).filter((k) => counts[k] < (ratchet[k] === undefined ? 0 : ratchet[k]));
-        add(
-          'leak-guard',
-          'repo leak ratchet (' + Object.keys(counts).length + ' patterns)',
-          up.length ? 'FAIL' : 'PASS',
-          up.length
-            ? 'count went UP for ' + up.map((k) => k + ' ' + ratchet[k] + '->' + counts[k]).join(', ')
-            : down.length
-              ? 'lower than ratchet for ' + down.join(', ') + ' (run --update-leak-ratchet)'
-              : '',
-        );
-      }
-    }
+    const lr = require('./leak-ratchet.js').runLeakRatchet({ repoRoot: REPO_ROOT, ctxDir: CTX_DIR, update: !!args['update-leak-ratchet'] });
+    add('leak-guard', lr.name, lr.status, lr.detail);
   }
 
   // ---- real-id gate: no real account or meter id in any tracked file. List path from env CH_REAL_IDS_FILE
