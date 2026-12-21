@@ -30,4 +30,19 @@ function syntaxErrors(repoRoot, files) {
   return bad;
 }
 
-module.exports = { STATIC_GATES, SLOW_GATES, listFeatureTests, syntaxErrors };
+// pinnedBackup(oracle, seedDir): the backup the oracle was built from (oracle._input.backupFile in seedDir). Never the newest file.
+function pinnedBackup(oracle, seedDir) {
+  const name = oracle._input && oracle._input.backupFile;
+  if (!name) throw new Error('oracle has no _input.backupFile; set it to the backup the oracle was built from, or pass --data');
+  const p = seedDir + '/' + name;
+  if (!fs.existsSync(p)) throw new Error('the backup the oracle was built from is missing: ' + p + ' (oracle._input.backupFile). Restore it or pass --data. The gate does not use the newest file.');
+  return p;
+}
+
+// defaultGateSeed(ctxDir): the gate seed (CH_GATE_DATA) of the default oracle, for scripts/quick-checks.js --affected.
+function defaultGateSeed(ctxDir) {
+  const oracle = JSON.parse(fs.readFileSync(ctxDir + '/reference/known-good-values/regression-oracle.json', 'utf8'));
+  return pinnedBackup(oracle, ctxDir + '/reference/known-good-values/regression-gate-seeds');
+}
+
+module.exports = { STATIC_GATES, SLOW_GATES, listFeatureTests, syntaxErrors, pinnedBackup, defaultGateSeed };

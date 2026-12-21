@@ -84,15 +84,8 @@ const args = parseArgs(process.argv.slice(2));
 // smoke (sidebar views + one project), static gates without the slow ones. No reconciliation, no feature tests.
 // The full gate (no flag) stays the release gate.
 const FAST = !!args.fast;
-const { STATIC_GATES, SLOW_GATES, listFeatureTests, syntaxErrors } = require('./gate-lists.js');
+const { STATIC_GATES, SLOW_GATES, listFeatureTests, syntaxErrors, pinnedBackup } = require('./gate-lists.js');
 
-function pinnedBackup(oracle) {
-  const name = oracle._input && oracle._input.backupFile;
-  if (!name) throw new Error('oracle has no _input.backupFile; set it to the backup the oracle was built from, or pass --data');
-  const p = SEED_DIR + '/' + name;
-  if (!fs.existsSync(p)) throw new Error('the backup the oracle was built from is missing: ' + p + ' (oracle._input.backupFile). Restore it or pass --data. The gate does not use the newest file.');
-  return p;
-}
 
 // ---- where each page's "main control" is. One simple selector per page. ----
 const OTHER_PAGES = [
@@ -500,7 +493,7 @@ async function main() {
   const oraclePath = args.oracle && args.oracle !== true ? args.oracle : DEFAULT_ORACLE;
   if (!fs.existsSync(oraclePath)) throw new Error('oracle not found: ' + oraclePath + ' (lives outside the repo)');
   const oracle = JSON.parse(fs.readFileSync(oraclePath, 'utf8'));
-  const dataSrc = args.data && args.data !== true ? args.data : pinnedBackup(oracle);
+  const dataSrc = args.data && args.data !== true ? args.data : pinnedBackup(oracle, SEED_DIR);
   if (!fs.existsSync(dataSrc)) throw new Error('backup not found: ' + dataSrc);
 
   // Temp-leak guard: the gate needs CH_TMP_ROOT (tools/tmp-root.js throws if it is not set). It makes ONE per-run

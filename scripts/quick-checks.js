@@ -25,7 +25,16 @@ const PW_MODULES = process.env.CH_PLAYWRIGHT_NODE_MODULES || CTX_DIR + '/tools/p
 function childEnv() {
   const day = new Date().toISOString().slice(0, 10);
   // short scratch path: a deep path gives false indexedDB failures
-  return { NODE_PATH: PW_MODULES, CH_TMP_ROOT: process.env.CH_TMP_ROOT || CTX_DIR + '/temp/' + day + '-q' };
+  // CH_GATE_DATA: the gate seed, as the gate passes it (tests that read a data file need it)
+  let seed = process.env.CH_GATE_DATA;
+  if (!seed) {
+    try {
+      seed = require('./gate-lists.js').defaultGateSeed(CTX_DIR);
+    } catch (e) {
+      seed = undefined;
+    }
+  }
+  return Object.assign({ NODE_PATH: PW_MODULES, CH_TMP_ROOT: process.env.CH_TMP_ROOT || CTX_DIR + '/temp/' + day + '-q' }, seed ? { CH_GATE_DATA: seed } : {});
 }
 const TEST_MS = 240000; // the gate's own limit for one feature test
 
