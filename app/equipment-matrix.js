@@ -4291,6 +4291,7 @@ function emSaveMatrix(projId, data) {
   if (!projId) return Promise.resolve();
   // Invalidate caches — data may have changed (edits, imports, deletions)
   _emComplianceCache = {};
+  _emTree.gen++; // the tree units follow the saved rows
   _emNormCache = new Map();
   // Milestone 1: _emPointNameCache is page-lifetime but cleared here to stay consistent
   // (edit path calls emSaveMatrix before re-render). _emPointsComputedCache is explicitly
@@ -4551,7 +4552,7 @@ var _emTypePriority = {
 };
 var _emSortCol = null;
 var _emSortDir = 1;
-var _emFilters = { building: '', type: '', search: '' };
+var _emFilters = { building: '', type: '', search: '', tree: null }; // tree: the Equipment Matrix tree selection below the building (area or unit), see emTreeMatches
 var _emDrillBuilding = null; // null = summary table; string = per-building detail view
 var _emHiddenGroups = {};
 var _emShowAllDynCols = false; // when false, limit dynamic point columns to top 20 by frequency
@@ -4849,7 +4850,10 @@ function emRenderMatrix(container, data, pid) {
   // A redraw that follows a remote update of this same project keeps the user's view, edit mode, sort and
   // column choices (see _emKeepViewOnce below). Any other render starts from the default view.
   var _emKeepView = _emTakeKeepView(pid);
-  _emFilters = { building: '', type: '', search: '' };
+  _emFilters = { building: '', type: '', search: '', tree: null };
+  if (_emTree.view) _emTree.view.destroy();
+  _emTree.view = null;
+  _emTree.drawnUnits = null;
   if (!_emKeepView) {
     _emSortCol = null;
     _emSortDir = 1;
@@ -4916,8 +4920,13 @@ function emRenderMatrix(container, data, pid) {
     toolbarHtml +
     '</div>' +
     '<div id="em-upload-inline" style="display:none;flex-shrink:0;border-bottom:1px solid var(--border);padding:16px 20px"></div>' +
+    // The tree (backlog 789041bb) stands left of the table and of the Find a room results; both keep their own scroll.
+    '<div style="display:flex;flex:1;min-height:0">' +
+    '<div id="em-tree" hidden style="flex:0 0 320px;width:320px;min-width:0;margin:8px 0 8px 16px"></div>' +
+    '<div style="display:flex;flex-direction:column;flex:1;min-width:0;min-height:0">' +
     '<div id="em-table-wrap" class="em-table-wrap" style="flex:1;min-height:0"></div>' +
     (window.RoomLocator ? window.RoomLocator.areaHtml() : '') +
+    '</div></div>' +
     '</div>';
 
   // 2026-09-23: wire the 3 toolbar buttons that need pid (Clear All Data, Export
@@ -5333,6 +5342,7 @@ function emRenderToolbar(data, pid, projBadge) {
   return (
     '<div style="display:flex;flex-direction:column">' +
     '<div style="display:flex;align-items:center;gap:8px;padding:8px 16px;flex-wrap:wrap">' +
+    '<button id="em-tree-toggle" class="btn btn-ghost btn-sm" type="button" onclick="emTreeToggle()" style="height:28px;font-size:11px">Hide tree</button>' +
     '<select data-ch-filter id="em-filter-bldg" onchange="emApplyFilters()" style="font-size:11px;padding:4px 8px;background:var(--s2);border:1px solid var(--border);color:var(--text);border-radius:4px;height:28px">' +
     bldgOpts +
     '</select>' +
@@ -8956,6 +8966,7 @@ function emRenderTable(data, filters) {
   // reliably cancels the stale one's IntersectionObserver instead of appending rows into a
   // table that's since been torn down and replaced.
   _emRenderGen++;
+  emTreeDraw(data, filters);
   // Route to audit renderer when in audit view mode
   if (_emViewMode === 'audit') {
     emRenderAuditTable(data, filters);
@@ -12827,10 +12838,117 @@ function emIsPhantomRow(row) {
   return false;
 }
 
+/* ── EQUIPMENT MATRIX TREE (backlog 789041bb) ───────────────────────────────────────────────
+   The tree on the left of the table is BasTree (the one tree): building (row.building) > area (BasDiff.areaParts of row.bacnetLocation) > unit (row.equipName).
+   A click on a building is the building filter. A click on an area or a unit sets _emFilters.tree, which emFilterRows reads (the one toolbar filter).
+   Audit View and Raw View show the tree; Summary, Counts and Sequence hide it and end the area or unit filter. Nothing is stored but the
+   Hide tree / Show tree choice and the open branches (localStorage, this browser). */
+var EM_TREE_KEY = 'ch_eqmatrix_tree';
+var EM_TREE_OPEN_KEY = 'ch_eqmatrix_tree_open_';
+var EM_TREE_NO_BUILDING = 'No building';
+// units: built once per data change and view (rows, raw flag, gen), not on a key press. byId: tree row id -> { building, area }.
+var _emTree = { view: null, rows: null, raw: false, gen: 0, genBuilt: -1, rowCount: -1, units: [], byId: {}, drawnUnits: null, drawnSel: '' };
+
+function emTreeUnits(rows) {
+  var raw = _emViewMode === 'raw'; // the phantom rows are in the tree only where the table shows them
+  if (_emTree.rows === rows && _emTree.raw === raw && _emTree.genBuilt === _emTree.gen && _emTree.rowCount === rows.length) return _emTree.units;
+  var units = [];
+  var byId = {};
+  rows.forEach(function (row) {
+    if (!raw && emIsPhantomRow(row)) return; // skip-ok: the Audit View table lists no phantom rows either; the Raw View lists them and so does its tree
+    var building = row.building || '';
+    var area = row.bacnetLocation ? BasDiff.areaParts(row.bacnetLocation) : [];
+    var parts = [building || EM_TREE_NO_BUILDING].concat(area);
+    parts.forEach(function (name, depth) {
+      byId['p:' + parts.slice(0, depth + 1).join('/')] = { building: building, area: area.slice(0, depth) };
+    });
+    byId['u:' + row.id] = { building: building, area: area };
+    units.push({ key: row.id, parts: parts, program: row.equipName || '(no name)', status: '' });
+  });
+  _emTree.rows = rows;
+  _emTree.raw = raw;
+  _emTree.genBuilt = _emTree.gen;
+  _emTree.rowCount = rows.length;
+  _emTree.units = units;
+  _emTree.byId = byId;
+  return units;
+}
+
+/** One row against the tree selection: the same building, and the area names start with the chosen area names (a list, never joined text), or the one row. */
+function emTreeMatches(row, tree) {
+  if ((row.building || '') !== tree.building) return false;
+  if (tree.rowId) return row.id === tree.rowId;
+  if (!tree.area.length) return true;
+  var area = row.bacnetLocation ? BasDiff.areaParts(row.bacnetLocation) : [];
+  return tree.area.every(function (name, index) {
+    return area[index] === name;
+  });
+}
+
+/** The tree row that stands for the filters now: the area or unit of the tree, else the building filter. */
+function emTreeSelectedId(filters) {
+  if (filters.tree) return filters.tree.id;
+  return filters.building ? 'p:' + filters.building : '';
+}
+
+/** A click on a tree row. The row that is selected already: the tree filter ends and all rows show again. */
+function emTreeSelect(node) {
+  var filters = _emFilters;
+  var entry = node.kind === 'unit' ? _emTree.byId['u:' + node.unitKey] : _emTree.byId[node.id];
+  if (!entry) return; // skip-ok: a tree row that is not in the units of this view cannot be clicked; nothing is filtered
+  if (node.id === emTreeSelectedId(filters)) {
+    filters.building = '';
+    filters.tree = null;
+  } else {
+    filters.building = entry.building;
+    filters.tree = node.kind === 'building' && entry.building ? null : { building: entry.building, area: node.kind === 'unit' ? [] : entry.area, rowId: node.kind === 'unit' ? node.unitKey : '', id: node.id };
+  }
+  var buildingSelect = document.getElementById('em-filter-bldg');
+  if (buildingSelect) buildingSelect.value = filters.building;
+  emRenderTable(emLoadMatrix(window._emActivePid), filters);
+}
+
+/** Show or hide the tree and its button for the view now; mount it once, then only update it, so the open branches, the search text and the scroll place stay. */
+function emTreeDraw(data, filters) {
+  var host = document.getElementById('em-tree');
+  if (!host || !data) return; // skip-ok: no matrix page is open, so there is no tree to draw
+  var inView = _emViewMode === 'audit' || _emViewMode === 'raw';
+  if (!inView || !BasTree.shown(EM_TREE_KEY)) filters.tree = null; // a part of the data never shows without its tree
+  var toggle = document.getElementById('em-tree-toggle');
+  if (toggle) {
+    toggle.style.display = inView ? '' : 'none';
+    toggle.textContent = BasTree.shown(EM_TREE_KEY) ? 'Hide tree' : 'Show tree';
+  }
+  var units = inView ? emTreeUnits(data.rows || []) : []; // skip-ok: a matrix with no rows has no tree rows; the table says so
+  var shown = inView && BasTree.shown(EM_TREE_KEY) && units.length > 0;
+  host.hidden = !shown;
+  if (!shown) return; // skip-ok: the tree is hidden; the table still shows every row of the filters
+  var selectedId = emTreeSelectedId(filters);
+  if (!_emTree.view) {
+    _emTree.view = BasTree.mount(host, { units: units, storageKey: EM_TREE_OPEN_KEY + window._emActivePid, order: 'natural', firstLevel: 'building', startClosed: true, onSelect: emTreeSelect });
+    _emTree.drawnUnits = units;
+    _emTree.drawnSel = '';
+  }
+  if (_emTree.drawnUnits !== units || _emTree.drawnSel !== selectedId) {
+    _emTree.view.update(units, selectedId);
+    _emTree.drawnUnits = units;
+    _emTree.drawnSel = selectedId;
+  }
+}
+
+function emTreeToggle() {
+  BasTree.toggleShown(EM_TREE_KEY);
+  var hadTreeFilter = !!_emFilters.tree;
+  var data = emLoadMatrix(window._emActivePid);
+  if (hadTreeFilter && !BasTree.shown(EM_TREE_KEY)) emRenderTable(data, _emFilters); // the area or unit filter ends with the tree
+  else emTreeDraw(data, _emFilters);
+}
+
 function emFilterRows(rows, filters) {
   var f = filters || {};
   return rows.filter(function (r) {
     if (f.building && r.building !== f.building) return false;
+    if (f.tree && !emTreeMatches(r, f.tree)) return false;
     if (f.type) {
       // 9018b1c6: handle subtype composite filter values (e.g. 'sz-rtu', 'vav-ahu', 'mtz-rtu')
       // After RTU split: rtu-subtype filters match category==='rtu'; ahu-subtype filters match category==='ahu'
@@ -12864,11 +12982,13 @@ function emApplyFilters() {
   var bldg = document.getElementById('em-filter-bldg');
   var type = document.getElementById('em-filter-type');
   var search = document.getElementById('em-filter-search');
+  var buildingValue = bldg ? bldg.value : '';
   _emFilters = {
-    building: bldg ? bldg.value : '',
+    building: buildingValue,
     type: type ? type.value : '',
     search: search ? search.value : '',
     cols: _emFilters.cols || {},
+    tree: buildingValue === _emFilters.building ? _emFilters.tree : null, // a hand-made building choice moves the tree to that building
   };
   var data = emLoadMatrix(window._emActivePid);
   emRenderTable(data, _emFilters);

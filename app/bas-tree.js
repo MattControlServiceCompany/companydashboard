@@ -5,9 +5,9 @@
 // selects it and opens a closed branch. One component for every page that needs to pick a room or a unit (VAV Check, Trend Graphs, Equipment Matrix).
 // It is a different thing from app/scope-tree.js: that one is the checkbox tree for report pickers (choose many, no status).
 //
-//   BasTree.build(units, { order })      -> nested nodes (pure)
+//   BasTree.build(units, { order, firstLevel }) -> nested nodes (pure). firstLevel 'building': the first name is a building (no site level); the Equipment Matrix tree.
 //   BasTree.html(nodes, state)           -> the tree as an HTML string (pure)
-//   BasTree.mount(host, { units, state, onSelect, storageKey, showStatus, order }) -> { update(units, selectedId), select(id), destroy() }
+//   BasTree.mount(host, { units, state, onSelect, storageKey, showStatus, order, firstLevel, startClosed }) -> { update(units, selectedId), select(id), destroy() }
 //   BasTree.shown(key) / BasTree.toggleShown(key): the Hide tree / Show tree choice of a page, kept in localStorage[key] (shown from MIN_WIDTH px).
 //
 // units: [{ key, location, parts, program, status }] in the caller's order. location = the WebCTRL path "/Site/Building/Area/...";
@@ -37,6 +37,7 @@
   // --- build -----------------------------------------------------------------------------------
   function build(units, options) {
     var order = (options && options.order) || 'given';
+    var buildingFirst = !!options && options.firstLevel === 'building';
     var roots = [];
     var byId = {};
     function folderIn(list, id, label, kind, path) {
@@ -54,7 +55,7 @@
       var folders = [];
       folderNames.forEach(function (name, depth) {
         names.push(name);
-        var kind = !parts.length ? 'area' : depth === 0 ? 'site' : depth === 1 ? 'building' : 'area';
+        var kind = !parts.length ? 'area' : buildingFirst ? (depth === 0 ? 'building' : 'area') : depth === 0 ? 'site' : depth === 1 ? 'building' : 'area';
         var folder = folderIn(list, 'p:' + names.join('/'), name, kind, names.join(' / '));
         folders.push(folder);
         list = folder.children;
@@ -240,12 +241,12 @@
     }
     function draw() {
       var shown = query ? units.filter(matches) : units;
-      nodes = build(shown, { order: opts.order });
+      nodes = build(shown, { order: opts.order, firstLevel: opts.firstLevel });
       byId = {};
       index(nodes);
       if (!restored && !opts.state) {
         restored = true;
-        openTop(nodes);
+        if (!opts.startClosed) openTop(nodes); // startClosed: only the top rows show (a long list of units stays out of the page)
       }
       var focusedId = scrollEl.contains(document.activeElement) && document.activeElement.getAttribute ? document.activeElement.getAttribute('data-id') : null;
       var top = scrollEl.scrollTop;

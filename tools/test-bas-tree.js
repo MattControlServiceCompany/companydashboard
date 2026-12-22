@@ -88,6 +88,20 @@ async function main() {
     assert(wingA.children.some((n) => n.label === 'Floor 2'), 'Floor 2 is in the first Wing A');
     assert.strictEqual(find(nodes, 'Room 10 - VAV-10').kind, 'unit');
   });
+  await t('build: firstLevel building: the first name is a building (no site level), the next names are areas; the default is unchanged', () => {
+    const units = [
+      { key: 'a', parts: ['North Hall', 'Wing 1', 'Room 2'], program: 'VAV-2' },
+      { key: 'b', parts: ['North Hall'], program: 'EF-1' },
+    ];
+    const nodes = Tree.build(units, { firstLevel: 'building' });
+    assert.strictEqual(nodes.length, 1);
+    assert.strictEqual(nodes[0].kind, 'building');
+    assert.strictEqual(find(nodes, 'Wing 1').kind, 'area');
+    assert.strictEqual(find(nodes, 'Room 2').kind, 'area');
+    assert.strictEqual(find(nodes, 'EF-1').kind, 'unit');
+    assert.strictEqual(find(nodes, 'North Hall').path, 'North Hall');
+    assert.strictEqual(Tree.build(units)[0].kind, 'site'); // no option: the same as before
+  });
   await t('build: counts of a parent are the sum of its units', () => {
     const nodes = Tree.build(UNITS);
     const alpha = find(nodes, 'Alpha Office').counts;
