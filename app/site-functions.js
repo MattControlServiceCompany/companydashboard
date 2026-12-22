@@ -922,7 +922,7 @@ function collectReferencedPdfKeys() {
     }
     // _pdfSharedKey is a bare id (in memory, before save) or a full key.
     if ((typeof v._pdfSharedKey === 'string' || typeof v._pdfSharedKey === 'number') && v._pdfSharedKey !== '') {
-      keys.add('en_pdf_shared_' + String(v._pdfSharedKey).replace(/^en_pdf_shared_/, ''));
+      keys.add(billPdfStorageKey(v._pdfSharedKey));
     }
     if (typeof v.pdfKey === 'string' && v.pdfKey) keys.add(v.pdfKey);
     else if (v.hasPDF && (v.pdfBillId || v.id)) keys.add('en_pdf_file_' + (v.pdfBillId || v.id));

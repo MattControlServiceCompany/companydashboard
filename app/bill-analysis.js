@@ -8024,7 +8024,7 @@ async function confirmAutoAssign() {
     let hasPDF = false;
     // Store PDF once under a shared key (not per-bill) to avoid duplication
     const sharedId = bills[0]?._pdfSharedKey || Date.now();
-    const pdfKey = 'en_pdf_shared_' + String(sharedId).replace(/^en_pdf_shared_/, '');
+    const pdfKey = billPdfStorageKey(sharedId);
     if (pdfB64 && saved === 0) {
       hasPDF = await pdfStore(pdfKey, pdfB64);
       // Mark all bills with shared key (store just the ID, not the full key)
@@ -8292,7 +8292,7 @@ async function _mbSaveOneBill(bi, action) {
   // just one bulk loop, still only store the underlying PDF once.
   if (!_mbSaveState.sharedId) {
     _mbSaveState.sharedId = bills[0]?._pdfSharedKey || Date.now();
-    _mbSaveState.pdfKey = 'en_pdf_shared_' + String(_mbSaveState.sharedId).replace(/^en_pdf_shared_/, '');
+    _mbSaveState.pdfKey = billPdfStorageKey(_mbSaveState.sharedId);
   }
   const pdfKey = _mbSaveState.pdfKey;
   let hasPDF = false;
@@ -19292,7 +19292,7 @@ async function _applyDupUpdate(billIdx, extracted, dup) {
       if (extracted._pageStart) existing.pdfPageStart = extracted._pageStart;
       if (extracted._pageEnd) existing.pdfPageEnd = extracted._pageEnd;
       if (extracted._pdfSharedKey) {
-        existing.pdfKey = 'en_pdf_shared_' + String(extracted._pdfSharedKey).replace(/^en_pdf_shared_/, '');
+        existing.pdfKey = billPdfStorageKey(extracted._pdfSharedKey);
         existing.hasPDF = true;
         // renderBillRow gates the 📄 button on (row.pdfBillId && row.hasPDF).
         // Some older bills were saved without a pdfBillId (either via a legacy
@@ -19338,7 +19338,7 @@ async function _applyDupUpdate(billIdx, extracted, dup) {
       if (!existing.pdfPageStart && extracted._pageStart) existing.pdfPageStart = extracted._pageStart;
       if (!existing.pdfPageEnd && extracted._pageEnd) existing.pdfPageEnd = extracted._pageEnd;
       if (!existing.pdfKey && extracted._pdfSharedKey) {
-        existing.pdfKey = 'en_pdf_shared_' + String(extracted._pdfSharedKey).replace(/^en_pdf_shared_/, '');
+        existing.pdfKey = billPdfStorageKey(extracted._pdfSharedKey);
         existing.hasPDF = true;
         if (!existing.pdfBillId) {
           existing.pdfBillId = 'pb' + Date.now() + '_' + Math.random().toString(36).slice(2, 7);
@@ -19368,7 +19368,7 @@ async function _applyDupUpdate(billIdx, extracted, dup) {
         if (extracted._pageStart) existing.pdfPageStart = extracted._pageStart;
         if (extracted._pageEnd) existing.pdfPageEnd = extracted._pageEnd;
         if (extracted._pdfSharedKey) {
-          existing.pdfKey = 'en_pdf_shared_' + String(extracted._pdfSharedKey).replace(/^en_pdf_shared_/, '');
+          existing.pdfKey = billPdfStorageKey(extracted._pdfSharedKey);
           existing.hasPDF = true;
           if (!existing.pdfBillId) {
             existing.pdfBillId = 'pb' + Date.now() + '_' + Math.random().toString(36).slice(2, 7);
@@ -19393,7 +19393,7 @@ async function _applyDupUpdate(billIdx, extracted, dup) {
       if (extracted._pageStart) sb.pdfPageStart = extracted._pageStart;
       if (extracted._pageEnd) sb.pdfPageEnd = extracted._pageEnd;
       if (extracted._pdfSharedKey) {
-        sb.pdfKey = 'en_pdf_shared_' + String(extracted._pdfSharedKey).replace(/^en_pdf_shared_/, '');
+        sb.pdfKey = billPdfStorageKey(extracted._pdfSharedKey);
         sb.hasPDF = true;
       }
     } else if (dup.action === 'merge') {
@@ -19407,7 +19407,7 @@ async function _applyDupUpdate(billIdx, extracted, dup) {
       if (!sb.pdfPageStart && extracted._pageStart) sb.pdfPageStart = extracted._pageStart;
       if (!sb.pdfPageEnd && extracted._pageEnd) sb.pdfPageEnd = extracted._pageEnd;
       if (!sb.pdfKey && extracted._pdfSharedKey) {
-        sb.pdfKey = 'en_pdf_shared_' + String(extracted._pdfSharedKey).replace(/^en_pdf_shared_/, '');
+        sb.pdfKey = billPdfStorageKey(extracted._pdfSharedKey);
         sb.hasPDF = true;
       }
     } else if (dup.action === 'field-select') {
@@ -19428,7 +19428,7 @@ async function _applyDupUpdate(billIdx, extracted, dup) {
         if (extracted._pageStart) sb.pdfPageStart = extracted._pageStart;
         if (extracted._pageEnd) sb.pdfPageEnd = extracted._pageEnd;
         if (extracted._pdfSharedKey) {
-          sb.pdfKey = 'en_pdf_shared_' + String(extracted._pdfSharedKey).replace(/^en_pdf_shared_/, '');
+          sb.pdfKey = billPdfStorageKey(extracted._pdfSharedKey);
           sb.hasPDF = true;
         }
         dup._attachStatus = 'attached';
@@ -22228,14 +22228,12 @@ async function _saveSinglePDFBillCore(extracted, projId) {
   const pdfBills = _allPdfBills.filter((b) => !b || (b.id !== billId && (!_priorHeldId || b.id !== _priorHeldId)));
   let hasPDF = false;
   let pdfKey = null;
+  // One stored file for one source PDF (_ensureBatchPdfStored, key = the file's hash): a bill saved alone links its PDF
+  // the same way as a batch, and the key goes on the record and on the meter row (RC7: a null key left View PDF dead).
+  if (!extracted._pdfSharedKey && pdfB64) await _ensureBatchPdfStored([extracted]);
   if (extracted._pdfSharedKey) {
-    // _ensureBatchPdfStored already stored ONE shared blob for this source PDF
-    // and tagged it on this bill — reference that key instead of writing a
-    // fresh en_pdf_file_ copy (d61ec667: per-meter PDF duplication).
     hasPDF = true;
-    pdfKey = extracted._pdfSharedKey;
-  } else if (pdfB64) {
-    hasPDF = await pdfStore('en_pdf_file_' + billId, pdfB64);
+    pdfKey = billPdfStorageKey(extracted._pdfSharedKey);
   }
   // The stamps are bookkeeping of this save, not bill data: keep them out of the record.
   const { _savedPdfBillId: _stampSaved, _pdfBillsRecordId: _stampHeld, ...extractedFields } = extracted;
