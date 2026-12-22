@@ -9,6 +9,8 @@
 // Start: node tools/trend-zip-reader.js
 //   GET /trend-zips/list              -> { files: [{ name, size, mtime }], skippedCopies: n }   (*CSV.zip in the folder, no sub folder)
 //   GET /trend-zips/file?name=<name>  -> the zip bytes (name must be in the list; no path parts)
+//   GET /point-lists/list             -> { files: [{ name, size, mtime }] }   (WebCTRL point list reports "report<13 digits>*.csv" in the folder, no sub folder; the VAV Check page reads them)
+//   GET /point-lists/file?name=<name> -> the CSV text (name must be in the list; no path parts)
 'use strict';
 const fs = require('fs');
 const os = require('os');
@@ -17,6 +19,7 @@ const http = require('http');
 
 const DEFAULT_PORT = 8899;
 const ZIP_PATTERN = /csv(\s*\(\d+\))?\.zip$/i; // "... CSV.zip" and the browser copy "... CSV (1).zip"
+const POINT_LIST_PATTERN = /^report\d{13}.*\.csv$/i; // "report1797959259706.csv": the WebCTRL point list report (not the *.audit.json files)
 const COPY_PATTERN = /^(.*?)\s*\(\d+\)(\.zip)$/i; // "name (1).zip": a copy made by the browser
 
 function isLocalAddress(address) {
@@ -65,6 +68,24 @@ function listZips(folder) {
   return { files: files, skippedCopies: skippedCopies };
 }
 
+/** The point list reports of the folder: { files: [{ name, size, mtime }] }. */
+function listPointLists(folder) {
+  const files = fs
+    .readdirSync(folder)
+    .filter((name) => POINT_LIST_PATTERN.test(name))
+    .map((name) => ({ name: name, stat: fs.statSync(path.join(folder, name)) }))
+    .filter((one) => one.stat.isFile())
+    .map((one) => ({ name: one.name, size: one.stat.size, mtime: Math.round(one.stat.mtimeMs) }))
+    .sort((a, b) => (a.name < b.name ? -1 : 1));
+  return { files: files };
+}
+
+// The two file kinds share one code path: the URL folder name, the list function and the content type.
+const KINDS = {
+  '/trend-zips/': { list: listZips, contentType: 'application/zip' },
+  '/point-lists/': { list: listPointLists, contentType: 'text/csv; charset=utf-8' },
+};
+
 function sendJson(res, status, body, corsOrigin) {
   const text = JSON.stringify(body);
   const headers = { 'Content-Type': 'application/json', 'Content-Length': Buffer.byteLength(text), 'Cache-Control': 'no-store' };
@@ -85,12 +106,15 @@ function createReaderServer(folder) {
     if (req.method !== 'GET') return sendJson(res, 405, { error: 'Read only: GET only.' }, origin);
     const url = new URL(req.url, 'http://127.0.0.1');
     try {
-      if (url.pathname === '/trend-zips/list') return sendJson(res, 200, listZips(folder), origin);
-      if (url.pathname === '/trend-zips/file') {
+      const kindPrefix = Object.keys(KINDS).filter((prefix) => url.pathname.indexOf(prefix) === 0)[0];
+      const kind = kindPrefix ? KINDS[kindPrefix] : null;
+      const action = kindPrefix ? url.pathname.slice(kindPrefix.length) : '';
+      if (kind && action === 'list') return sendJson(res, 200, kind.list(folder), origin);
+      if (kind && action === 'file') {
         const name = url.searchParams.get('name') || '';
-        const entry = listZips(folder).files.filter((f) => f.name === name)[0];
+        const entry = kind.list(folder).files.filter((f) => f.name === name)[0];
         if (!entry || path.basename(name) !== name) return sendJson(res, 404, { error: 'That name is not in the list.' }, origin);
-        const headers = { 'Content-Type': 'application/zip', 'Content-Length': entry.size, 'Cache-Control': 'no-store' };
+        const headers = { 'Content-Type': kind.contentType, 'Content-Length': entry.size, 'Cache-Control': 'no-store' };
         if (origin) headers['Access-Control-Allow-Origin'] = origin;
         res.writeHead(200, headers);
         const stream = fs.createReadStream(path.join(folder, name));
@@ -111,7 +135,7 @@ function readFolderSetting() {
   return String(JSON.parse(fs.readFileSync(configPath, 'utf8')).folder || '');
 }
 
-module.exports = { createReaderServer, listZips, isLocalRequest, isLocalAddress, isLocalHostHeader, isLocalOrigin, DEFAULT_PORT };
+module.exports = { createReaderServer, listZips, listPointLists, isLocalRequest, isLocalAddress, isLocalHostHeader, isLocalOrigin, DEFAULT_PORT };
 
 if (require.main === module) {
   const folder = readFolderSetting();

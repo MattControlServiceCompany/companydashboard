@@ -8900,6 +8900,21 @@ function btTzMakeReader(baseUrl) {
           return r.arrayBuffer();
         });
     },
+    // The WebCTRL point list reports of the same folder (the VAV Check page): [{ name, size, mtime }] and the bytes of one file.
+    pointLists: function () {
+      return fetch(baseUrl + '/point-lists/list')
+        .then(check)
+        .then(function (r) {
+          return r.json();
+        });
+    },
+    pointListFile: function (name) {
+      return fetch(baseUrl + '/point-lists/file?name=' + encodeURIComponent(name))
+        .then(check)
+        .then(function (r) {
+          return r.arrayBuffer();
+        });
+    },
   };
 }
 
