@@ -5272,7 +5272,24 @@ function _extractEvergy(t, acctOverride, addrOverride) {
     MeterNumber: null,
     _subtotal: subtotalAmount,
   };
-  if (_proposedTotal) result._proposed_TotalCurrentCharges = _proposedTotal;
+  if (_proposedTotal) {
+    result._proposed_TotalCurrentCharges = _proposedTotal;
+    // RC6 (backlog 2ec9cb32): the total is not stored and the bill is shown held. The reason names the pages: the bill
+    // prints "Page N of M", and the pages that carry the Subtotal, Current Charges and the meter table are not in the
+    // text of this bill. The sum of the read charges is named as worked out from the lines, not verified.
+    const _pageMarks = [...t.matchAll(/Page\s+(\d{1,2})\s+of\s+(\d{1,2})\b/gi)].map((m) => [parseInt(m[1], 10), parseInt(m[2], 10)]);
+    const _pagesOf = _pageMarks.length ? _pageMarks[0][1] : 0;
+    const _pagesHave = new Set(_pageMarks.map((m) => m[0]));
+    const _absent = [];
+    for (let p = 1; p <= _pagesOf; p++) if (!_pagesHave.has(p)) _absent.push(p);
+    if (_absent.length && !result._manualReview) {
+      const _of = _pagesOf;
+      const _absentText = _absent.length === 1 ? 'Page ' + _absent[0] + ' of ' + _of + ' is missing' : 'Pages ' + _absent.join(', ') + ' of ' + _of + ' are missing';
+      result._manualReview = true;
+      result._manualReviewLabel =
+        'No printed Subtotal or Current Charges on the pages read (' + _absentText + '). The charge lines add up to $' + _proposedTotal.value + ' (worked out from the lines, not verified)';
+    }
+  }
   // A cut end year ("to 09/02/20.") was completed from the start year: recorded in the one change history.
   if (_svc && _svc.endYearFilled) {
     result._auto_corrected_BillingPeriodEnd = {
@@ -8207,6 +8224,8 @@ function _evgApplyAutofix(bills) {
 // Therms of a KGS bill: Billed Mcf x 10 (1 Mcf = 1 Dth). Billed Mcf already includes the meter constant. The one place this is computed.
 function _kgsThermsOf(mcfText) {
   const mcf = parseBillNumber(mcfText);
+  // A printed 0.000 Mcf is a real zero (usage 0), not a blank (RC3, backlog 2ec9cb32); a blank or unreadable Mcf is null.
+  if (mcf === 0) return '0';
   return mcf > 0 ? String(Math.round(convertUnit(mcf, 'DTh', 'Therms') * 100) / 100) : null;
 }
 // KGS Mcf billed. Runs when a source contradicts the printed Mcf. Sources: (present - previous read) / 10 x meter
@@ -9006,6 +9025,37 @@ function _lbg_tokens(line) {
     .map((s) => (/^-?\d+-\d{2}$/.test(s) ? s.replace('-', '.') : s))
     .map((s) => parseFloat(s.replace(/,/g, '')))
     .filter((n) => !isNaN(n));
+}
+// Holds one bill for the user (_lbg_flagHeld): every save path stops until the user confirms it. An earlier review label stays shown with the new reason.
+function _holdBillForReview(bill, reason) {
+  const earlierLabel = bill._manualReviewLabel;
+  if (earlierLabel) _lbg_flagHeld([bill], earlierLabel, earlierLabel);
+  _lbg_flagHeld([bill], reason, reason);
+  if (earlierLabel) bill._manualReviewLabel = earlierLabel + '. ' + reason;
+}
+// A meter read that rolled over its dial (backlog 2ec9cb32, RC1): the current read is smaller than the previous
+// read, both have the same number of digits, and the printed usage is 10^digits - previous + current (within 1).
+// Only a printed usage that proves it counts; a read that merely goes backwards is not a rollover. digitsText = the
+// printed token of a read (a leading zero counts: "0238655" has 7 digits).
+function _lbg_meterRolledOver(current, previous, printedUsage, digitsText) {
+  if (![current, previous, printedUsage].every((n) => typeof n === 'number' && isFinite(n)) || current >= previous) return false;
+  const digits = String(digitsText || '').replace(/[^\d]/g, '').length || String(Math.trunc(previous)).length;
+  const dial = Math.pow(10, Math.max(digits, String(Math.trunc(previous)).length));
+  return Math.abs(dial - previous + current - printedUsage) <= 1;
+}
+// The last number of a line is a meter read or a usage cell, never a charge (RC1): two bare digit runs of 6 or more
+// digits and the same length (current and previous read), or a bare run equal to the difference of the two bare
+// runs before it (the Used cell). A charge always prints cents (_lbg_pickChargeToken). Returns true for such a line end.
+function _lbg_lineEndsInReadCell(rawTokens) {
+  const bare = (t) => /^\d{4,}$/.test(t || '');
+  const n = rawTokens.length;
+  if (n < 2 || !bare(rawTokens[n - 1])) return false;
+  const last = rawTokens[n - 1];
+  const before = rawTokens[n - 2];
+  if (last.length >= 6 && before.length === last.length && bare(before)) return true;
+  if (n >= 3 && bare(before) && bare(rawTokens[n - 3]))
+    return Math.abs(Math.abs(Number(rawTokens[n - 3]) - Number(before)) - Number(last)) <= 1;
+  return false;
 }
 // Customer-specific account → facility name map is user-populated via
 // DB key `en_client-a_facility_map` (JSON object {acct:"NAME"}).
@@ -11884,6 +11934,37 @@ const UTILITY_RULES = [
         // is a real, correctly-read billed amount; only the review FLAG is unified.
         const _mmbtuMissingWithCharge = !_mmbtuRateMismatch && blk.mmbtu == null && blk.dollar != null;
         const _needsManualReview = _mmbtuRateMismatch || _mmbtuMissingWithCharge || _mmbtuUnverified;
+        // RC2 (backlog 2ec9cb32): a printed volume always has 2 decimals, so a component volume that reads as a whole
+        // number of 1000 or more ("14137" for 141.37) lost its decimal point. It is corrected ONLY when the page's own
+        // arithmetic proves it: (volume + fuel) x rate does not give the printed charge, and (volume / 100 + fuel) x rate does.
+        // Else, when the whole number does not agree with a printed charge either, it stays as read and the bill is
+        // flagged (never changed on a guess).
+        let _componentDecimalDoubt = null;
+        for (const _key of ['index', 'trigger']) {
+          const _vol = blk[_key + 'MMbtu'];
+          // Only when the Sub-Total volume was not read: a Sub-Total that ships the usage already answers for the site.
+          if (_shipMmbtu != null || _vol == null || !Number.isInteger(_vol) || _vol < 1000) continue;
+          const _fuelVol = blk[_key + 'FuelMMbtu'] || 0;
+          const _rateNum = blk[_key + 'Rate'] != null ? parseFloat(blk[_key + 'Rate']) : null;
+          const _chargeNum = blk[_key + 'Charge'];
+          if (_rateNum != null && _chargeNum != null) {
+            if (!_wreRateMismatch(_vol + _fuelVol, _rateNum, _chargeNum)) continue; // the whole number agrees with the printed charge
+            if (!_wreRateMismatch(_vol / 100 + _fuelVol, _rateNum, _chargeNum)) {
+              blk[_key + 'MMbtu'] = _vol / 100;
+              blk._wreComponentDecimalRepaired = _key + 'MMbtu';
+              continue;
+            }
+          }
+          _componentDecimalDoubt =
+            'Volume ' + _vol + ' has no decimal point (printed volumes have 2 decimals) and no printed amount on the page proves it (site #' + (i + 1) + (blk.ServiceAddress ? ': ' + blk.ServiceAddress : '') + '; verify against the source PDF)';
+        }
+        // RC2/RC6: a site total the page does not print, worked out from its own lines, is marked so it is never shown as a
+        // printed value (_chargeRebuilt: (Mmbtu + Fuel) x the invoice rate; _dollarFromComponents: the charge rows added up).
+        const _workedOutNote = blk._chargeRebuilt
+          ? 'Total worked out from the lines: (Mmbtu + Fuel) x the printed rate; the page prints no amount for this site (site #' + (i + 1) + (blk.ServiceAddress ? ': ' + blk.ServiceAddress : '') + ')'
+          : blk._dollarFromComponents
+            ? 'Total worked out from the lines: the charge rows added up; the page prints no Sub-Total amount for this site (site #' + (i + 1) + (blk.ServiceAddress ? ': ' + blk.ServiceAddress : '') + ')'
+            : null;
 
         _wreNetRows.push({ blk, index: results.length });
         results.push({
@@ -11974,6 +12055,9 @@ const UTILITY_RULES = [
                 ' — the charge is billed and correctly extracted; verify usage manually against the source PDF'
               : undefined,
         });
+        // RC2/RC6 marks: held for review with the reason (shown, flagged by held_for_review, never silent); an earlier reason is kept.
+        const _extraNote = [_workedOutNote, _componentDecimalDoubt].filter(Boolean).join('. ');
+        if (_extraNote) _holdBillForReview(results[results.length - 1], _extraNote);
       }
 
       // Item 899011fd safety net: a usage that shipped without a review mark must be confirmed
@@ -11996,6 +12080,35 @@ const UTILITY_RULES = [
             res._mmbtuUnverified = true;
             res._manualReviewLabel =
               'Usage not confirmed — no charge and rate check passed and the site usages do not add up to the invoice total (verify against the source PDF)';
+          }
+        }
+      }
+
+      // RC2 (backlog 2ec9cb32): when exactly ONE site has no total and every other site total was read, the page's own
+      // arithmetic gives it: the invoice's Total Current Charges minus the other site totals, only when the page prints
+      // Total Fees and Total Tax as $0.00. The value is stored with the "worked out from the lines" mark (held for review).
+      {
+        const _blankSites = results.filter((r) => !r.parseError && r.TotalCurrentCharges == null);
+        const _invoiceTotal = parseBillNumber(summaryTotalCC);
+        const _feesM = t.match(/Total\s+Fees[\s:]*\$?\s*([\d,]*\.\d{2})/i);
+        const _taxM = t.match(/Total\s+Tax[\s:]*\$?\s*([\d,]*\.\d{2})/i);
+        if (
+          _blankSites.length === 1 &&
+          _invoiceTotal !== null &&
+          results.every((r) => r === _blankSites[0] || r.TotalCurrentCharges != null) &&
+          _feesM && _taxM && parseBillNumber(_feesM[1]) === 0 && parseBillNumber(_taxM[1]) === 0
+        ) {
+          const _othersSum = results.reduce((acc, r) => acc + parseBillNumberOrZero(r.TotalCurrentCharges), 0);
+          const _missing = Math.round((_invoiceTotal - _othersSum) * 100) / 100;
+          if (_missing > 0) {
+            const _site = _blankSites[0];
+            _site.TotalCurrentCharges = _missing;
+            _site.TotalAmountDue = _missing;
+            _site.GasCharge = _missing;
+            _holdBillForReview(
+              _site,
+              'Total worked out from the lines: the invoice total $' + _invoiceTotal.toFixed(2) + ' minus the other sites $' + _othersSum.toFixed(2) + '; the page prints no amount for this site',
+            );
           }
         }
       }
@@ -12571,6 +12684,12 @@ const UTILITY_RULES = [
           commodity: 'gas',
           _utilityName: 'Kansas Gas Service',
           ...(_kgsSuspects.length ? { _kgsSuspectLines: _kgsSuspects } : {}),
+          // RC4 (backlog 2ec9cb32): page 1 of a statement of 2 or more pages that prints no meter row and so no service
+          // period is the statement summary, not a bill (the meter table is on a later page). It is shown in the result list
+          // as held ("Summary page, not a bill") and is never saved; nothing is dropped silently.
+          ...(!meterRowM && /Page\s*1\s*of\s*(?:[2-9]|\d{2,})\b/i.test(t)
+            ? { _manualReview: true, _manualReviewLabel: 'Summary page, not a bill', _gateTripped: true, _gateReasons: ['Summary page, not a bill'], _notABill: true }
+            : {}),
         };
       }
       // ── end KGS path ───────────────────────────────────────────────────────
@@ -13125,19 +13244,43 @@ const UTILITY_RULES = [
         const nums = _lbg_tokens(line);
         if (!nums.length) return { usage: null, charge: null, prevRead: null, currRead: null };
         const rawTokens = [...line.matchAll(/-?\.\d+|-?[\d,]+(?:\.\d+|-\d{2})?/g)].map((m) => m[0]);
-        const charge = _lbg_cleanCents(rawTokens[rawTokens.length - 1]);
+        // RC1: a line that ends in a read cell prints no amount (handwriting over it): the charge is blank, never the read.
+        const lineEndsInRead = _lbg_lineEndsInReadCell(rawTokens);
+        const charge = lineEndsInRead ? null : _lbg_cleanCents(rawTokens[rawTokens.length - 1]);
         if (charge != null && charge > 0 && charge < 1 && rawTokens.length > 1) {
           console.warn('[Louisburg parseLine] Very low charge $' + charge + ' from line:', line);
         }
         let usage = 0,
           prevRead = null,
-          currRead = null;
-        if (nums.length >= 4) {
+          currRead = null,
+          rolledOver = false;
+        if (lineEndsInRead && nums.length >= 2) {
+          // [current, previous] or [current, previous, used]: no amount on this line
+          const cur = nums[0],
+            prv = nums[1];
+          const printedUsed = nums.length >= 3 ? nums[2] : null;
+          if (printedUsed !== null && _lbg_meterRolledOver(cur, prv, printedUsed, rawTokens[0])) {
+            rolledOver = true;
+            prevRead = prv;
+            currRead = cur;
+            usage = printedUsed;
+          } else {
+            prevRead = cur;
+            currRead = prv;
+            usage = printedUsed !== null ? printedUsed : null;
+          }
+        } else if (nums.length >= 4) {
           prevRead = nums[nums.length - 4] || nums[nums.length - 3];
           currRead = nums[nums.length - 3];
           const candidate = nums[nums.length - 2];
           if (candidate === currRead) {
             usage = 0;
+          } else if (_lbg_meterRolledOver(nums[nums.length - 4], nums[nums.length - 3], candidate, rawTokens[rawTokens.length - 4])) {
+            // RC1: the dial rolled over; the printed Used is 10^digits - previous + current
+            rolledOver = true;
+            usage = candidate;
+            prevRead = nums[nums.length - 3];
+            currRead = nums[nums.length - 4];
           } else if (candidate < 1000000 && candidate < prevRead) {
             usage = candidate;
             prevRead = nums[nums.length - 4];
@@ -13152,7 +13295,7 @@ const UTILITY_RULES = [
         // reading and EndRead = higher/current reading. The old format
         // column order can be Present then Previous (current first),
         // which would otherwise swap the reads.
-        if (prevRead != null && currRead != null && prevRead > currRead) {
+        if (!rolledOver && prevRead != null && currRead != null && prevRead > currRead) {
           const tmp = prevRead;
           prevRead = currRead;
           currRead = tmp;
@@ -13178,11 +13321,12 @@ const UTILITY_RULES = [
         }
       }
       signedFuelAdj = _lbg_fuelAdjSign(signedFuelAdj);
-      // Water and sewer share the same meter — usage should match.
-      if ((!water.usage || water.usage === 0) && water.charge) {
+      // Water and sewer share the same meter — usage should match. A line that prints its own usage keeps it (RC1);
+      // a usage is copied from the other line only when this line prints none (the page prints one usage for both).
+      if ((!water.usage || water.usage === 0) && (water.charge || (waterLines.length && water.charge == null))) {
         water.usage = sewer.usage || wpf.usage || 0;
       }
-      if (sewer.charge && (!sewer.usage || sewer.usage < 10) && water.usage > 0) {
+      if (sewer.charge && (!sewer.usage || sewer.usage < 10) && water.usage > 0 && sewer.prevRead == null && sewer.currRead == null) {
         sewer.usage = water.usage;
       }
 
@@ -13261,6 +13405,32 @@ const UTILITY_RULES = [
           TotalCurrentCharges: waterTotal,
           TotalAmountDue: waterTotal,
           ..._lbg_chargeLinesProp({ WaterCharge: water, WaterProtectionFee: wpf }),
+          ..._lbg_meterReadsProp(water),
+        });
+      }
+      // RC1: a WATER row whose amount cell is unreadable (handwriting over it) is SHOWN with no charge and held for
+      // review, never dropped and never given the previous read as its charge. The page total minus the other lines is
+      // named in the label as the value to confirm; it is not stored.
+      if (waterLines.length && water.charge == null && !water.held) {
+        const otherLines = [gas.charge, signedFuelAdj, storm.charge, sewer.charge, wpf.charge].reduce((sum, v) => sum + (v || 0), 0);
+        const pastDue = parseBillNumber(cleaned.match(/Past\s*due\s*balance:?\s*\$?\s*([\d,]*\.\d{2})/i)?.[1]);
+        const missing = TotalAmountDue != null && !pastDue ? Math.round((parseFloat(TotalAmountDue) - otherLines) * 100) / 100 : null;
+        bills.push({
+          ...shared,
+          Commodity: 'Water',
+          StartRead: water.prevRead || null,
+          WaterUsage: water.usage != null ? water.usage : null,
+          WaterCharge: null,
+          WaterProtectionFee: wpf.charge,
+          TotalCurrentCharges: null,
+          TotalAmountDue: null,
+          _gateTripped: true,
+          _gateReasons: ['The Water amount is not readable on the page'],
+          _manualReview: true,
+          _manualReviewLabel:
+            'Water charge is not readable on the page (handwriting over it) - held for manual confirmation' +
+            (missing != null && missing > 0 ? '. The page total minus the other lines is $' + missing.toFixed(2) : ''),
+          ..._lbg_chargeLinesProp({ WaterProtectionFee: wpf }),
           ..._lbg_meterReadsProp(water),
         });
       }

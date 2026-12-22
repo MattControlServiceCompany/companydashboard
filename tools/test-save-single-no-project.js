@@ -29,7 +29,7 @@ const ok = (c, l) => (c ? pass++ : failures.push(l));
         buildings: [
           {
             id: 'zb1', name: 'Synth Middle', addr: '505 East Test Street, Testville, KS 66000',
-            meters: [{ id: 'zm1', commodity: 'Electric', account: '9000000001', maddr: '505 E Test',
+            meters: [{ id: 'zm1', commodity: 'Electric', account: '123456789', maddr: '505 E Test',
               bills: [{ id: 'old1', start: '2026-07-29', end: '2026-08-27', kwh: '1000', totalCost: '100' }] }],
           },
         ],
@@ -41,8 +41,12 @@ const ok = (c, l) => (c ? pass++ : failures.push(l));
         kWhConsumed: '72026.28', TotalCurrentCharges: '6000.00', CustomerName: 'SYNTH USD',
       });
       const out = {};
-      out.matched = await _saveSinglePDFBill(bill('9000000001'), null);
+      pdfB64 = btoa('%PDF-1.4 synthetic one page file');
+      out.matched = await _saveSinglePDFBill(bill('123456789'), null);
       out.meterBills = utilityData['cust_990011'].buildings[0].meters[0].bills.length;
+      const landed = utilityData['cust_990011'].buildings[0].meters[0].bills.find((b) => b.id !== 'old1') || {};
+      const record = (await sget('en_pdf_bills', [])).find((b) => b.AccountNumber === '123456789') || {};
+      out.link = { row: landed.pdfKey, rowHas: landed.hasPDF, record: record.pdfKey, file: landed.pdfKey ? (await pdfLoad(landed.pdfKey)) === pdfB64 : false };
       out.matchedNeedsMeter = _saveResultNeedsMeter(out.matched);
       out.other = await _saveSinglePDFBill(bill('8000000002'), null);
       out.otherNeedsMeter = _saveResultNeedsMeter(out.other);
@@ -51,6 +55,8 @@ const ok = (c, l) => (c ? pass++ : failures.push(l));
     });
     ok(typeof r.matched === 'string' && /ZZ Synthetic District → Synth Middle → Electric/.test(r.matched), 'no project chosen: the bill lands on the meter of its account: ' + r.matched);
     ok(r.meterBills === 2, 'the meter has the new bill: ' + r.meterBills + ' bills');
+    ok(/^en_pdf_shared_[0-9a-f]{16}$/.test(r.link.row || '') && r.link.rowHas === true && r.link.file === true, 'the meter row links the stored PDF: ' + JSON.stringify(r.link));
+    ok(r.link.record === undefined || r.link.record === r.link.row, 'the Saved Bills record has the same PDF link: ' + JSON.stringify(r.link));
     ok(r.matchedNeedsMeter === false, 'a landed bill is not reported as needing a meter');
     ok(r.otherNeedsMeter === true, 'an account on no meter stays in Saved Bills: ' + r.other);
     ok(/saved in Saved Bills/.test(r.otherText) && /not on a meter yet/.test(r.otherText) && /choose its meter/.test(r.otherText) && !/Open the Saved Bills tab/.test(r.otherText), 'plain message: ' + r.otherText);

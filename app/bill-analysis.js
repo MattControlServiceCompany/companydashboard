@@ -8015,12 +8015,16 @@ async function confirmAutoAssign() {
     if (billDup && billDup.action === 'skip') {
       continue; // Skip this duplicate
     }
+    if (bill._notABill) {
+      showToast(BILL_SUMMARY_PAGE_TEXT);
+      continue;
+    }
     // Save PDF file and create bill record
     const billId = 'pb' + Date.now() + '_' + saved;
     let hasPDF = false;
     // Store PDF once under a shared key (not per-bill) to avoid duplication
     const sharedId = bills[0]?._pdfSharedKey || Date.now();
-    const pdfKey = 'en_pdf_shared_' + String(sharedId).replace(/^en_pdf_shared_/, '');
+    const pdfKey = billPdfStorageKey(sharedId);
     if (pdfB64 && saved === 0) {
       hasPDF = await pdfStore(pdfKey, pdfB64);
       // Mark all bills with shared key (store just the ID, not the full key)
@@ -8255,6 +8259,11 @@ async function _mbSaveOneBill(bi, action) {
   if (bill._mbSaved) {
     return { status: 'saved', destination: bill._mbSavedDest || '', alreadySaved: true, projId: null };
   }
+  if (bill._notABill) {
+    bill._mbHeld = true;
+    bill._mbHeldReason = BILL_SUMMARY_PAGE_TEXT;
+    return { status: 'held', reason: bill._mbHeldReason, projId: null };
+  }
 
   // GATE WIRING (fix/bill-review-gate-lifecycle, item 817dd434, SAFETY hole):
   // this multi-building/multi-account save path had NO connection to the
@@ -8283,7 +8292,7 @@ async function _mbSaveOneBill(bi, action) {
   // just one bulk loop, still only store the underlying PDF once.
   if (!_mbSaveState.sharedId) {
     _mbSaveState.sharedId = bills[0]?._pdfSharedKey || Date.now();
-    _mbSaveState.pdfKey = 'en_pdf_shared_' + String(_mbSaveState.sharedId).replace(/^en_pdf_shared_/, '');
+    _mbSaveState.pdfKey = billPdfStorageKey(_mbSaveState.sharedId);
   }
   const pdfKey = _mbSaveState.pdfKey;
   let hasPDF = false;
@@ -16358,13 +16367,19 @@ async function _pdfPriorExtraction(fileKey) {
   }
   if (!rec && !billRows.length) return null;
   const flags = await _pdfBillsSavedState(billRows);
-  const rows = billRows.map((r, i) => ({
-    account: r.account,
-    start: r.start,
-    end: r.end,
-    saved: r.savedKnown ? true : flags[i],
-  }));
-  return { name: rec ? rec.name : '', at: rec ? rec.at : null, rows };
+  const rows = billRows.map((r, i) => {
+    const saved = r.savedKnown ? true : flags[i];
+    return {
+      account: r.account,
+      start: r.start,
+      end: r.end,
+      saved,
+      // 'read' becomes 'saved' once the bill is on a meter or in Saved Bills; held, not a bill and failed stay as the reader gave them
+      result: r.result === 'read' && saved ? 'saved' : r.result || (saved ? 'saved' : ''),
+      reason: r.reason || '',
+    };
+  });
+  return { name: rec ? rec.name : '', at: rec ? rec.at : null, found: rec && rec.found != null ? rec.found : rows.length, rows };
 }
 async function _pdfNoteFileExtraction(fileKey, file) {
   if (!fileKey) return;
@@ -16376,19 +16391,41 @@ async function _pdfNoteFileExtraction(fileKey, file) {
     console.warn('[Extraction] Could not record the extraction time:', e && e.message);
   }
 }
-// The bills a file gave (account, period, commodity, meter). Called when extraction has the bills.
+// What the reader decided for one bill of a file, with the reason in plain words (backlog 2ec9cb32, item 8):
+//   'not a bill'  a summary page the reader recognized (b._notABill)
+//   'failed'      no account number and no billing period was read, or the reader gave a parse error
+//   'held'        shown for review, not ready to save (b._manualReview or b._gateTripped)
+//   'read'        no hold; it is 'saved' once it is on a meter or in Saved Bills (_pdfPriorExtraction)
+// The ONE decision; the extraction log and the repeat-file popup both use it.
+function _pdfExtractionResultOf(bill) {
+  if (!bill) return { result: 'failed', reason: 'The reader gave no bill for this page' };
+  if (bill._notABill) return { result: 'not a bill', reason: bill._manualReviewLabel || 'Summary page, not a bill' };
+  if (bill.parseError || (!bill.AccountNumber && !bill.BillingPeriodStart && !bill.DeliveryDate))
+    return { result: 'failed', reason: bill._manualReviewLabel || 'The reader found no account number and no billing period on this page' };
+  if (bill._manualReview || bill._gateTripped)
+    return { result: 'held', reason: bill._manualReviewLabel || (bill._gateReasons || []).join('; ') || 'Held for review' };
+  return { result: 'read', reason: '' };
+}
+// The bills a file gave (account, period, commodity, meter, result, reason) and how many bills the reader found. Called
+// when extraction has the bills. Every bill the reader found is kept, also one it could not read, so a failed or held
+// extraction can be seen afterwards.
 async function _pdfNoteExtractedBills(fileKey, bills) {
   const log = _pdfExtractLog();
   if (!fileKey || !log[fileKey]) return;
-  log[fileKey].bills = (bills || [])
-    .filter((b) => b && (b.AccountNumber || b.BillingPeriodStart))
-    .map((b) => ({
+  const found = (bills || []).filter(Boolean);
+  log[fileKey].found = found.length;
+  log[fileKey].bills = found.map((b) => {
+    const decision = _pdfExtractionResultOf(b);
+    return {
       account: b.AccountNumber || '',
       start: b.BillingPeriodStart || '',
       end: b.BillingPeriodEnd || '',
       commodity: b.Commodity || '',
       meter: b.MeterNumber || '',
-    }));
+      result: decision.result,
+      reason: decision.reason,
+    };
+  });
   try {
     await sset(PDF_EXTRACT_LOG_KEY, log);
   } catch (e) {
@@ -19255,7 +19292,7 @@ async function _applyDupUpdate(billIdx, extracted, dup) {
       if (extracted._pageStart) existing.pdfPageStart = extracted._pageStart;
       if (extracted._pageEnd) existing.pdfPageEnd = extracted._pageEnd;
       if (extracted._pdfSharedKey) {
-        existing.pdfKey = 'en_pdf_shared_' + String(extracted._pdfSharedKey).replace(/^en_pdf_shared_/, '');
+        existing.pdfKey = billPdfStorageKey(extracted._pdfSharedKey);
         existing.hasPDF = true;
         // renderBillRow gates the 📄 button on (row.pdfBillId && row.hasPDF).
         // Some older bills were saved without a pdfBillId (either via a legacy
@@ -19301,7 +19338,7 @@ async function _applyDupUpdate(billIdx, extracted, dup) {
       if (!existing.pdfPageStart && extracted._pageStart) existing.pdfPageStart = extracted._pageStart;
       if (!existing.pdfPageEnd && extracted._pageEnd) existing.pdfPageEnd = extracted._pageEnd;
       if (!existing.pdfKey && extracted._pdfSharedKey) {
-        existing.pdfKey = 'en_pdf_shared_' + String(extracted._pdfSharedKey).replace(/^en_pdf_shared_/, '');
+        existing.pdfKey = billPdfStorageKey(extracted._pdfSharedKey);
         existing.hasPDF = true;
         if (!existing.pdfBillId) {
           existing.pdfBillId = 'pb' + Date.now() + '_' + Math.random().toString(36).slice(2, 7);
@@ -19331,7 +19368,7 @@ async function _applyDupUpdate(billIdx, extracted, dup) {
         if (extracted._pageStart) existing.pdfPageStart = extracted._pageStart;
         if (extracted._pageEnd) existing.pdfPageEnd = extracted._pageEnd;
         if (extracted._pdfSharedKey) {
-          existing.pdfKey = 'en_pdf_shared_' + String(extracted._pdfSharedKey).replace(/^en_pdf_shared_/, '');
+          existing.pdfKey = billPdfStorageKey(extracted._pdfSharedKey);
           existing.hasPDF = true;
           if (!existing.pdfBillId) {
             existing.pdfBillId = 'pb' + Date.now() + '_' + Math.random().toString(36).slice(2, 7);
@@ -19356,7 +19393,7 @@ async function _applyDupUpdate(billIdx, extracted, dup) {
       if (extracted._pageStart) sb.pdfPageStart = extracted._pageStart;
       if (extracted._pageEnd) sb.pdfPageEnd = extracted._pageEnd;
       if (extracted._pdfSharedKey) {
-        sb.pdfKey = 'en_pdf_shared_' + String(extracted._pdfSharedKey).replace(/^en_pdf_shared_/, '');
+        sb.pdfKey = billPdfStorageKey(extracted._pdfSharedKey);
         sb.hasPDF = true;
       }
     } else if (dup.action === 'merge') {
@@ -19370,7 +19407,7 @@ async function _applyDupUpdate(billIdx, extracted, dup) {
       if (!sb.pdfPageStart && extracted._pageStart) sb.pdfPageStart = extracted._pageStart;
       if (!sb.pdfPageEnd && extracted._pageEnd) sb.pdfPageEnd = extracted._pageEnd;
       if (!sb.pdfKey && extracted._pdfSharedKey) {
-        sb.pdfKey = 'en_pdf_shared_' + String(extracted._pdfSharedKey).replace(/^en_pdf_shared_/, '');
+        sb.pdfKey = billPdfStorageKey(extracted._pdfSharedKey);
         sb.hasPDF = true;
       }
     } else if (dup.action === 'field-select') {
@@ -19391,7 +19428,7 @@ async function _applyDupUpdate(billIdx, extracted, dup) {
         if (extracted._pageStart) sb.pdfPageStart = extracted._pageStart;
         if (extracted._pageEnd) sb.pdfPageEnd = extracted._pageEnd;
         if (extracted._pdfSharedKey) {
-          sb.pdfKey = 'en_pdf_shared_' + String(extracted._pdfSharedKey).replace(/^en_pdf_shared_/, '');
+          sb.pdfKey = billPdfStorageKey(extracted._pdfSharedKey);
           sb.hasPDF = true;
         }
         dup._attachStatus = 'attached';
@@ -21763,9 +21800,12 @@ function mam_populatePeriods() {
     bills
       .map((b) => {
         const range = b.start && b.end ? b.start + ' → ' + b.end : b.start || '(no dates)';
-        const total = b.totalCost
-          ? ' — $' + parseFloat(b.totalCost).toLocaleString('en-US', { minimumFractionDigits: 2 })
-          : '';
+        // RC9: a stored total with a thousands comma ("1,234.56") is read by the one number parser, never parseFloat.
+        const totalCostNumber = parseBillNumber(b.totalCost);
+        const total =
+          totalCostNumber !== null
+            ? ' — $' + totalCostNumber.toLocaleString('en-US', { minimumFractionDigits: 2 })
+            : '';
         return `<option value="${b.id}">${range}${total}</option>`;
       })
       .join('');
@@ -21800,6 +21840,11 @@ function confirmManualAssign() {
   if (!extracted) {
     valEl.style.display = 'block';
     valEl.textContent = 'No extracted bill data found for this page.';
+    return;
+  }
+  if (extracted._notABill) {
+    valEl.style.display = 'block';
+    valEl.textContent = BILL_SUMMARY_PAGE_TEXT;
     return;
   }
 
@@ -22183,14 +22228,12 @@ async function _saveSinglePDFBillCore(extracted, projId) {
   const pdfBills = _allPdfBills.filter((b) => !b || (b.id !== billId && (!_priorHeldId || b.id !== _priorHeldId)));
   let hasPDF = false;
   let pdfKey = null;
+  // One stored file for one source PDF (_ensureBatchPdfStored, key = the file's hash): a bill saved alone links its PDF
+  // the same way as a batch, and the key goes on the record and on the meter row (RC7: a null key left View PDF dead).
+  if (!extracted._pdfSharedKey && pdfB64) await _ensureBatchPdfStored([extracted]);
   if (extracted._pdfSharedKey) {
-    // _ensureBatchPdfStored already stored ONE shared blob for this source PDF
-    // and tagged it on this bill — reference that key instead of writing a
-    // fresh en_pdf_file_ copy (d61ec667: per-meter PDF duplication).
     hasPDF = true;
-    pdfKey = extracted._pdfSharedKey;
-  } else if (pdfB64) {
-    hasPDF = await pdfStore('en_pdf_file_' + billId, pdfB64);
+    pdfKey = billPdfStorageKey(extracted._pdfSharedKey);
   }
   // The stamps are bookkeeping of this save, not bill data: keep them out of the record.
   const { _savedPdfBillId: _stampSaved, _pdfBillsRecordId: _stampHeld, ...extractedFields } = extracted;
@@ -22534,6 +22577,10 @@ function savePDFData() {
   const extracted = bills && bills[idx];
   if (!extracted || !extracted.UtilityCompany) {
     showToast('No extracted data to save');
+    return;
+  }
+  if (extracted._notABill) {
+    showToast(BILL_SUMMARY_PAGE_TEXT, 'error');
     return;
   }
   // GATE WIRING (18b33d9f): single-bill "Save" button — another independent save

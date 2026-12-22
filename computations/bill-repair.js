@@ -30,6 +30,9 @@
 
 // Read-family rules: they are not counted in the badges, but a bill with one of them has a read that may be wrong.
 const REPAIR_READ_RULES = ['read_continuity', 'read_rollback', 'read_usage_mismatch'];
+// Flags that are not counted but still mean "a value of this bill may be misread": the page is read again (backlog 2ec9cb32, RC1).
+// water_sewer_parity: water and sewer gallons of one month disagree (one of the two is misread).
+const REPAIR_REASON_RULES = ['water_sewer_parity'];
 
 // The ONE converter of a bill date text to "YYYY-MM-DD". Callers use it through toIsoDate (lib/date-helpers.js).
 // Contract (tools/test-date-owner-2026-12-03.js):
@@ -274,6 +277,17 @@ const REPAIR_CHECK_RULES = {
   usage_missing: (row, c) => repairUsageFields(c),
   usage_negative: (row, c) => repairUsageFields(c),
   read_rollback: () => ['startRead', 'endRead', 'readDifference'],
+  // RC1 (backlog 2ec9cb32): a charge or a usage that is far from the meter's usual rate, and water and sewer gallons that
+  // disagree, are reasons to read the page again. They only make the stored value "not passing"; the fresh value is
+  // written only when it passes every check that judges the field and is printed on the page (repairMayWrite).
+  charge_vs_usage: (row, c) => ['totalCost'].concat((_bfComponents(row, c) || { fields: [] }).fields, repairUsageFields(c)),
+  usage_charge_mismatch: (row, c) => (_bfComponents(row, c) || { fields: [] }).fields.concat(repairUsageFields(c)),
+  water_sewer_parity: (row, c) => repairUsageFields(c),
+  read_usage_mismatch: (row, c) => ['readDifference', 'meterMultiplier'].concat(repairUsageFields(c)),
+  meter_read_identity: () => [
+    'Meter1_StartRead', 'Meter1_EndRead', 'Meter1_ReadDiff', 'Meter1_Multiplier', 'Meter1_kWh',
+    'Meter2_StartRead', 'Meter2_EndRead', 'Meter2_ReadDiff', 'Meter2_Multiplier', 'Meter2_kWh',
+  ],
 };
 const REPAIR_READ_IDENTITY = {
   readDifference: { check: 'reads_identity', fields: ['startRead', 'endRead', 'readDifference'] },
@@ -487,7 +501,9 @@ function repairEligibleBills(meter, building, version) {
   ordered.forEach((b, i) => {
     if (b.estimated) return;
     const flags = (sum.perBill && sum.perBill[b.id]) || [];
-    const hit = flags.find((f) => BILL_COUNTED_FLAG_RULES.includes(f.rule) || REPAIR_READ_RULES.includes(f.rule));
+    const hit = flags.find(
+      (f) => BILL_COUNTED_FLAG_RULES.includes(f.rule) || REPAIR_READ_RULES.includes(f.rule) || REPAIR_REASON_RULES.includes(f.rule),
+    );
     let reason = hit ? hit.rule : '';
     if (!reason && meter.commodity === 'Electric') {
       if (!_brHas(b.startRead) || !_brHas(b.endRead)) reason = 'reads blank';

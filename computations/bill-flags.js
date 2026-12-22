@@ -30,6 +30,8 @@ const BILL_FLAG_THRESHOLDS = {
   READ_REL: 0.02, // read difference x multiplier vs kWh
   READ_ABS: 5,
   GAS_READ_RATIO_TOL: 0.1, // gas therms per read unit vs the meter's usual
+  METER_IDENTITY_ABS: 0.5, // one meter of a two-meter bill: end - start vs difference, difference x multiplier vs kWh
+  METER_IDENTITY_REL: 0.001,
   READ_CONTINUITY_REL: 0.001, // start read vs previous end read
   READ_CONTINUITY_ABS: 1,
   USAGE_MULT: 4, // same calendar month, 2 or more other years
@@ -106,6 +108,16 @@ const BILL_FLAG_RULES = {
     severity: 'warn',
     rule: "Flag when the PDF printed no kWh and the computed kWh rests on reads that disagree with the printed read difference.",
   },
+  meter_read_identity: {
+    label: 'Read Difference',
+    severity: 'warn',
+    rule: "Flag a two-meter electric bill when, for one meter, end read - start read is not the read difference, or read difference x multiplier is not the kWh of that meter, or the start and end read at the top of the bill do not come from one meter.",
+  },
+  held_for_review: {
+    label: 'Total Cost',
+    severity: 'warn',
+    rule: "Flag a saved bill that the reader held for review (_manualReview): a value is not printed on the page, was worked out from other lines, or could not be proven. The flag shows the reader's reason.",
+  },
   usage_missing: {
     label: 'Usage',
     severity: 'warn',
@@ -160,6 +172,8 @@ const BILL_COUNTED_FLAG_RULES = [
   'cost_missing',
   'charge_vs_usage',
   'usage_charge_mismatch',
+  'meter_read_identity',
+  'held_for_review',
 ];
 
 // The Bills table column that holds a commodity's usage (where the flag dot is drawn).
@@ -200,6 +214,34 @@ function _bfDate(d) {
 }
 function _bfPeriod(b) {
   return _bfDate(b.start) + ' to ' + _bfDate(b.end);
+}
+// The read identities of each meter of a two-meter bill (Meter1_, Meter2_ fields) and the top-level reads. Returns the
+// sentences of the identities that fail ([] when all hold or the bill has no per-meter reads). One owner: the flag
+// meter_read_identity and nothing else decides this.
+function _bfMeterIdentityProblems(b) {
+  const T = BILL_FLAG_THRESHOLDS;
+  const num = parseBillNumber;
+  const out = [];
+  const tol = (x) => Math.max(T.METER_IDENTITY_ABS, T.METER_IDENTITY_REL * Math.abs(x));
+  const pairs = [];
+  [1, 2].forEach((k) => {
+    const s = num(b['Meter' + k + '_StartRead']),
+      e = num(b['Meter' + k + '_EndRead']),
+      df = num(b['Meter' + k + '_ReadDiff']),
+      mu = num(b['Meter' + k + '_Multiplier']),
+      kwh = num(b['Meter' + k + '_kWh']);
+    if (s !== null && e !== null) pairs.push([s, e]);
+    if (s !== null && e !== null && df !== null && Math.abs(e - s - df) > tol(df))
+      out.push('Meter ' + k + ': end read ' + _bfFmt(e, 4) + ' minus start read ' + _bfFmt(s, 4) + ' is ' + _bfFmt(e - s, 4) + ', but the read difference is ' + _bfFmt(df, 4) + '.');
+    if (df !== null && mu !== null && kwh !== null && Math.abs(df * mu - kwh) > tol(kwh))
+      out.push('Meter ' + k + ': read difference ' + _bfFmt(df, 4) + ' x multiplier ' + _bfFmt(mu, 4) + ' is ' + _bfFmt(df * mu, 4) + ' kWh, but the meter shows ' + _bfFmt(kwh, 4) + ' kWh.');
+  });
+  const top = [num(b.startRead), num(b.endRead)];
+  if (pairs.length === 2 && top[0] !== null && top[1] !== null) {
+    const same = pairs.some((p) => Math.abs(p[0] - top[0]) <= 0.01 && Math.abs(p[1] - top[1]) <= 0.01);
+    if (!same) out.push('The start read and the end read at the top of the bill come from different meters.');
+  }
+  return out;
 }
 function _bfMedian(a) {
   const s = a.filter((v) => v !== null && isFinite(v)).sort((x, y) => x - y);
@@ -576,6 +618,13 @@ function _computeMeterFlagSummaryFresh(meter, building) {
     }
     const rd = num(b.readDifference),
       mult = num(b.meterMultiplier);
+    if (c === 'Electric') {
+      const problems = _bfMeterIdentityProblems(b);
+      if (problems.length) add(b, 'meter_read_identity', problems.join(' '), 'readDifference');
+    }
+    if (b._manualReview) {
+      add(b, 'held_for_review', b._manualReviewLabel || 'The reader held this bill for review', 'totalCost');
+    }
     if (c === 'Electric' && r.u !== null) {
       // multi-meter bills list each meter as Meter1_, Meter2_; the bill kWh is their sum
       let exp = null;
