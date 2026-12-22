@@ -100,6 +100,7 @@ const DB = (() => {
     'ch_toast_duration',
     'ch_last_seen_version',
     'ch_notifs',
+    'ch_notifs_dismissed',
   ];
   // ch_user is INTENTIONALLY EXCLUDED from the clear-on-identity-switch sweep
   // in _clearPerUserLocalState() below, even though it is read/written raw

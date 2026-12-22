@@ -1250,6 +1250,7 @@ var _RESTORE_LS_ONLY = [
   'ch_toast_duration',
   'ch_last_seen_version',
   'ch_notifs',
+  'ch_notifs_dismissed',
 ];
 function _restoreIsLsKey(k) {
   return _RESTORE_LS_ONLY.some(function (p) {
