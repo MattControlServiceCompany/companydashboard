@@ -341,6 +341,10 @@ function tableInPage(mid) {
     const order = await S.page.evaluate(() => [...document.querySelectorAll('#billsBodyTbl tr[data-bill-start]')].map((t) => t.dataset.billStart));
     check(order[0] === '2025-01-01' && order[order.length - 1] === '2026-02-01', 'sort toggle: oldest first on request (' + order[0] + ' ... ' + order[order.length - 1] + ')');
     await S.page.evaluate(() => toggleBillsTableSort(udActiveMid));
+    // The sort toggle writes the cache at once but commits to IndexedDB later (DB.set resolves at tx.oncomplete). A reload before the commit loses the write. Wait until a fresh read of the stored key (a read waits for the earlier writes of the same store) shows the toggled state, then check the stored state, not a sleep.
+    await S.page.waitForFunction((k) => new Promise((res) => { const r = indexedDB.open('companyhub_store'); r.onsuccess = () => { const g = r.result.transaction('kv').objectStore('kv').get(k); g.onsuccess = () => { r.result.close(); res(!!(g.result && g.result.sortAsc !== true)); }; g.onerror = () => res(false); }; r.onerror = () => res(false); }), 'bills_view_state_' + E.mid, { timeout: 15000 });
+    const vs1 = (await S.dump())['bills_view_state_' + E.mid];
+    check(vs1.sortAsc !== true && JSON.stringify(vs1.hidden.slice().sort()) === JSON.stringify(hideKeys.slice().sort()), 'sort toggled back: stored state is newest first with the two hidden keys (sortAsc ' + vs1.sortAsc + ', hidden ' + vs1.hidden.join(',') + ')');
     await S.reload();
     await C.enter(S);
     await S.page.evaluate(() => sv('utility', document.querySelector('.s-item[onclick*="\'utility\'"]')));
@@ -348,6 +352,8 @@ function tableInPage(mid) {
     await sleep(900);
     const h2 = await HEADS(S);
     if (JSON.stringify(h2) !== JSON.stringify(h1)) console.log('  info: headers differ: ' + h1.filter((h) => !h2.includes(h)).join(',') + ' | ' + h2.filter((h) => !h1.includes(h)).join(',') + ' | ' + h1.slice(0, 3) + ' vs ' + h2.slice(0, 3));
+    const vs2 = (await S.dump())['bills_view_state_' + E.mid];
+    check(JSON.stringify(vs2.hidden.slice().sort()) === JSON.stringify(hideKeys.slice().sort()) && vs2.sortAsc !== true, '5 RELOAD: the stored hidden keys and newest-first sort survive a reload (' + vs2.hidden.join(',') + '; sortAsc ' + vs2.sortAsc + ')');
     check(JSON.stringify(h2) === JSON.stringify(h1), '5 RELOAD: the hidden columns stay hidden after a reload (' + h2.length + ' columns)');
     await S.page.evaluate((m) => openBillsTableSettings(m), E.mid);
     await S.page.locator('#billsTableSettingsModal button:has-text("Condensed")').click();
