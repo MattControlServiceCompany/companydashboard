@@ -5276,7 +5276,7 @@ function _extractEvergy(t, acctOverride, addrOverride) {
     // RC6 (backlog 2ec9cb32): the total is not stored and the bill is shown held. The reason names the pages: the bill
     // prints "Page N of M", and the pages that carry the Subtotal, Current Charges and the meter table are not in the
     // text of this bill. The sum of the read charges is named as worked out from the lines, not verified.
-    const _pageMarks = [...t.matchAll(/Page\s+(\d+)\s+of\s+(\d+)/gi)].map((m) => [parseInt(m[1], 10), parseInt(m[2], 10)]);
+    const _pageMarks = [...t.matchAll(/Page\s+(\d{1,2})\s+of\s+(\d{1,2})\b/gi)].map((m) => [parseInt(m[1], 10), parseInt(m[2], 10)]);
     const _pagesOf = _pageMarks.length ? _pageMarks[0][1] : 0;
     const _pagesHave = new Set(_pageMarks.map((m) => m[0]));
     const _absent = [];
@@ -9025,6 +9025,13 @@ function _lbg_tokens(line) {
     .map((s) => parseFloat(s.replace(/,/g, '')))
     .filter((n) => !isNaN(n));
 }
+// Holds one bill for the user (_lbg_flagHeld): every save path stops until the user confirms it. An earlier review label stays shown with the new reason.
+function _holdBillForReview(bill, reason) {
+  const earlierLabel = bill._manualReviewLabel;
+  if (earlierLabel) _lbg_flagHeld([bill], earlierLabel, earlierLabel);
+  _lbg_flagHeld([bill], reason, reason);
+  if (earlierLabel) bill._manualReviewLabel = earlierLabel + '. ' + reason;
+}
 // A meter read that rolled over its dial (backlog 2ec9cb32, RC1): the current read is smaller than the previous
 // read, both have the same number of digits, and the printed usage is 10^digits - previous + current (within 1).
 // Only a printed usage that proves it counts; a read that merely goes backwards is not a rollover. digitsText = the
@@ -12049,11 +12056,7 @@ const UTILITY_RULES = [
         });
         // RC2/RC6 marks: held for review with the reason (shown, flagged by held_for_review, never silent); an earlier reason is kept.
         const _extraNote = [_workedOutNote, _componentDecimalDoubt].filter(Boolean).join('. ');
-        if (_extraNote) {
-          const _res = results[results.length - 1];
-          _res._manualReview = true;
-          _res._manualReviewLabel = _res._manualReviewLabel ? _res._manualReviewLabel + '. ' + _extraNote : _extraNote;
-        }
+        if (_extraNote) _holdBillForReview(results[results.length - 1], _extraNote);
       }
 
       // Item 899011fd safety net: a usage that shipped without a review mark must be confirmed
@@ -12101,10 +12104,10 @@ const UTILITY_RULES = [
             _site.TotalCurrentCharges = _missing;
             _site.TotalAmountDue = _missing;
             _site.GasCharge = _missing;
-            const _note =
-              'Total worked out from the lines: the invoice total $' + _invoiceTotal.toFixed(2) + ' minus the other sites $' + _othersSum.toFixed(2) + '; the page prints no amount for this site';
-            _site._manualReview = true;
-            _site._manualReviewLabel = _site._manualReviewLabel ? _site._manualReviewLabel + '. ' + _note : _note;
+            _holdBillForReview(
+              _site,
+              'Total worked out from the lines: the invoice total $' + _invoiceTotal.toFixed(2) + ' minus the other sites $' + _othersSum.toFixed(2) + '; the page prints no amount for this site',
+            );
           }
         }
       }
@@ -12684,7 +12687,7 @@ const UTILITY_RULES = [
           // period is the statement summary, not a bill (the meter table is on a later page). It is shown in the result list
           // as held ("Summary page, not a bill") and is never saved; nothing is dropped silently.
           ...(!meterRowM && /Page\s*1\s*of\s*(?:[2-9]|\d{2,})\b/i.test(t)
-            ? { _manualReview: true, _manualReviewLabel: 'Summary page, not a bill', _notABill: true }
+            ? { _manualReview: true, _manualReviewLabel: 'Summary page, not a bill', _gateTripped: true, _gateReasons: ['Summary page, not a bill'], _notABill: true }
             : {}),
         };
       }

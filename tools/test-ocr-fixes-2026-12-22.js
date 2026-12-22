@@ -192,6 +192,15 @@ if (on('rc4')) {
   const sum = found.find((b) => b.AccountNumber) || found[0];
   check('RC4 the summary page is shown in the result list', !!sum && !sum._skipRecord, J(found));
   check('RC4 it is held as "Summary page, not a bill"', !!sum && sum._manualReview === true && sum._manualReviewLabel === 'Summary page, not a bill', J(sum && [sum._manualReview, sum._manualReviewLabel]));
+  check('RC4 it is held in every save path', !!sum && sum._gateTripped === true && sum._gateReasons.join() === 'Summary page, not a bill', J(sum && sum._gateReasons));
+  let refused = '';
+  try {
+    vm.runInContext(fs.readFileSync(path.join(root, 'lib', 'bill-row.js'), 'utf8') + '\nthis.billRowFromExtracted = billRowFromExtracted;', kgsEnv);
+    kgsEnv.billRowFromExtracted(sum, null, {});
+  } catch (e) {
+    refused = e.message;
+  }
+  check('RC4 the one row builder refuses a summary page, also after "Save Anyway"', refused === 'This is a summary page, not a bill. It is not saved.', refused);
   const detail = [
     'Page 2 of 5',
     'DEMO CUSTOMER                               Account Number            100200300 900123 45',
@@ -233,12 +242,14 @@ if (on('rc2')) {
   check('RC2a the lost decimal is corrected when volume x rate = the printed charge (141.37)', s1 && s1._wreIndexMMbtu === '141.37', J(s1 && s1._wreIndexMMbtu));
   // (b) a total the page does not print, worked out from the lines: filled only with the mark (held for review) and the reason
   check('RC2b a total worked out from the lines carries the mark', s1 && s1._manualReview === true && /worked out from the lines/.test(s1._manualReviewLabel || ''), J(s1 && s1._manualReviewLabel));
+  check('RC2b every save path holds it until the user confirms (_gateTripped with the reason)', s1 && s1._gateTripped === true && s1._gateReasons.some((r) => /worked out from the lines/.test(r)), J(s1 && s1._gateReasons));
   check('RC2b the total is a number (461.52), not text', s1 && s1.TotalCurrentCharges === 461.52, J(s1 && s1.TotalCurrentCharges));
   // (c) exactly one blank total: the invoice total minus the other sites, with the mark
   const one = wre.extractAll(head + site(1, 'Index (FOM)   100.00   1.50   $3.2200   $326.83', 'Sub-Total:   100.00   1.50   $326.83') + site(2, 'Index (FOM)', 'Sub-Total:') + site(3, idx2, sub2) + tailOf('492.28'));
   const blank = byAcct(one, 'A0002');
   check('RC2c one blank site total = invoice total minus the others (100.00)', blank && blank.TotalCurrentCharges === 100, J(blank && blank.TotalCurrentCharges));
   check('RC2c it carries the mark and the reason', blank && blank._manualReview === true && /invoice total \$492\.28 minus the other sites \$392\.28/.test(blank._manualReviewLabel || ''), J(blank && blank._manualReviewLabel));
+  check('RC2c it is held in every save path', blank && blank._gateTripped === true && blank._gateReasons.some((r) => /minus the other sites/.test(r)), J(blank && blank._gateReasons));
   // two blank totals cannot be solved from the page: nothing is filled by this rule
   const two = wre.extractAll(head + site(1, 'Index (FOM)', 'Sub-Total:') + site(2, 'Index (FOM)', 'Sub-Total:') + site(3, idx2, sub2) + tailOf('492.28'));
   check('RC2c two blank totals are not guessed from the invoice total', two.filter((b) => b.TotalCurrentCharges == null || /invoice total/.test(b._manualReviewLabel || '') === false).length >= 2, J(two.map((b) => b.TotalCurrentCharges)));

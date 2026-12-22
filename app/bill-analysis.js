@@ -8015,6 +8015,10 @@ async function confirmAutoAssign() {
     if (billDup && billDup.action === 'skip') {
       continue; // Skip this duplicate
     }
+    if (bill._notABill) {
+      showToast(BILL_SUMMARY_PAGE_TEXT);
+      continue;
+    }
     // Save PDF file and create bill record
     const billId = 'pb' + Date.now() + '_' + saved;
     let hasPDF = false;
@@ -8254,6 +8258,11 @@ async function _mbSaveOneBill(bi, action) {
   }
   if (bill._mbSaved) {
     return { status: 'saved', destination: bill._mbSavedDest || '', alreadySaved: true, projId: null };
+  }
+  if (bill._notABill) {
+    bill._mbHeld = true;
+    bill._mbHeldReason = BILL_SUMMARY_PAGE_TEXT;
+    return { status: 'held', reason: bill._mbHeldReason, projId: null };
   }
 
   // GATE WIRING (fix/bill-review-gate-lifecycle, item 817dd434, SAFETY hole):
@@ -21833,6 +21842,11 @@ function confirmManualAssign() {
     valEl.textContent = 'No extracted bill data found for this page.';
     return;
   }
+  if (extracted._notABill) {
+    valEl.style.display = 'block';
+    valEl.textContent = BILL_SUMMARY_PAGE_TEXT;
+    return;
+  }
 
   // Determine dates — prefer user-entered dates if "new" mode, else use extracted
   let startDate, endDate;
@@ -22565,6 +22579,10 @@ function savePDFData() {
   const extracted = bills && bills[idx];
   if (!extracted || !extracted.UtilityCompany) {
     showToast('No extracted data to save');
+    return;
+  }
+  if (extracted._notABill) {
+    showToast(BILL_SUMMARY_PAGE_TEXT, 'error');
     return;
   }
   // GATE WIRING (18b33d9f): single-bill "Save" button — another independent save
