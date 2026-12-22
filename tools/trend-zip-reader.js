@@ -7,7 +7,7 @@
 //   2. a JSON file { "folder": "<folder>" } at env CH_TREND_ZIP_CONFIG, else at <home folder>/.companyhub-trend-zip-reader.json
 // Port: env CH_TREND_ZIP_PORT (default 8899).
 // Start: node tools/trend-zip-reader.js
-//   GET /trend-zips/list              -> { files: [{ name, size, mtime }], skippedCopies: n }   (*CSV.zip in the folder, no sub folder)
+//   GET /trend-zips/list              -> { files: [{ name, size, mtime }], skippedCopies: n }   (every .zip in the folder, no sub folder)
 //   GET /trend-zips/file?name=<name>  -> the zip bytes (name must be in the list; no path parts)
 //   GET /point-lists/list             -> { files: [{ name, size, mtime }] }   (WebCTRL point list reports "report<13 digits>*.csv" in the folder, no sub folder; the VAV Check page reads them)
 //   GET /point-lists/file?name=<name> -> the CSV text (name must be in the list; no path parts)
@@ -18,7 +18,7 @@ const path = require('path');
 const http = require('http');
 
 const DEFAULT_PORT = 8899;
-const ZIP_PATTERN = /csv(\s*\(\d+\))?\.zip$/i; // "... CSV.zip" and the browser copy "... CSV (1).zip"
+const ZIP_PATTERN = /\.zip$/i; // every zip: the content decides (a Cx graph zip ends in CSV.zip, a Trend Export zip has another name); the browser copy "... (1).zip" is named in COPY_PATTERN
 const POINT_LIST_PATTERN = /^report\d{13}.*\.csv$/i; // "report1797959259706.csv": the WebCTRL point list report (not the *.audit.json files)
 const COPY_PATTERN = /^(.*?)\s*\(\d+\)(\.zip)$/i; // "name (1).zip": a copy made by the browser
 

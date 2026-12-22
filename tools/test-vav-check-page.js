@@ -198,6 +198,30 @@ async function main(srv) {
       await P(S).setInputFiles('#vc-trend-file', zipFile);
       await P(S).waitForFunction(() => document.getElementById('vc-msg-details') && /not changed: the saved result of this box comes from Room 3 - VAV-3 - CxCSV\.zip/.test(document.getElementById('vc-msg-details').textContent));
       check((await P(S).innerText('#vc-msg')) === '1 zip read. Trend results saved for 0 boxes. 1 zip not used.', 'a zip that changes nothing is counted as not used in the line: ' + (await P(S).innerText('#vc-msg')));
+      // A WebCTRL Trend Export zip (INDEX.json + TrendData_<sourceId>.csv; backlog 33bbe381): read by the same button, a point with no sample is counted and named.
+      const exportZip = new JSZip();
+      const exportRows = [];
+      for (let m = 0; m <= 300; m += 5) exportRows.push('2026-12-22T' + String(8 + Math.floor(m / 60)).padStart(2, '0') + ':' + String(m % 60).padStart(2, '0') + ':00-06:00,0');
+      exportZip.file('INDEX.json', JSON.stringify({ indexEntries: [
+        { sourceId: 'D1', displayPath: unit + ' / Damper Position', displayName: 'Damper Position', error: '' },
+        { sourceId: 'T1', displayPath: unit + ' / Supply Temperature', displayName: 'Supply Temperature', error: '' },
+      ] }));
+      exportZip.file('TrendData_D1.csv', exportRows.join('\n'));
+      exportZip.file('TrendData_T1.csv', '');
+      const exportFile = path.join(dir, 'Export_hourly_SiteId_12-22-2026-10_00_00_AM_CST.zip');
+      fs.writeFileSync(exportFile, await exportZip.generateAsync({ type: 'nodebuffer' }));
+      await P(S).setInputFiles('#vc-trend-file', exportFile);
+      await P(S).waitForFunction(() => /with no sample/.test(document.getElementById('vc-msg').textContent));
+      check((await P(S).innerText('#vc-msg')) === '1 zip read. Trend results saved for 1 box. 1 point with no sample (not trended).', 'the Trend Export zip is read and the point with no sample is counted: ' + (await P(S).innerText('#vc-msg')));
+      const exportMsg = await P(S).evaluate(() => document.getElementById('vc-msg-details').textContent);
+      check(/saved the trend result of Room 3 - VAV-3/.test(exportMsg) && /1 point with no sample \(not trended, no fault of a box\): .*Supply Temperature \(The file is empty: the source has no sample\)/.test(exportMsg), 'the closed list names the point with no sample: ' + exportMsg);
+      const plainZip = new JSZip();
+      plainZip.file('readme.txt', 'not a trend zip');
+      const plainFile = path.join(dir, 'Photos.zip');
+      fs.writeFileSync(plainFile, await plainZip.generateAsync({ type: 'nodebuffer' }));
+      await P(S).setInputFiles('#vc-trend-file', plainFile);
+      await P(S).waitForFunction(() => /is not a trend zip/.test((document.getElementById('vc-msg-details') || {}).textContent || ''));
+      check((await P(S).innerText('#vc-msg')) === '1 zip read. Trend results saved for 0 boxes. 1 zip not used.', 'a zip that is no trend zip is one line and not used: ' + (await P(S).innerText('#vc-msg')));
     }
 
     console.log('[excel]');

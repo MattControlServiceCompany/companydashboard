@@ -693,6 +693,15 @@
     render();
   }
 
+  // A source with no sample is a point that was not trended: the line says so and names each one, and no box is marked.
+  function noSampleLine(notRead) {
+    return plural(notRead.length, 'point', 'points') + ' with no sample (not trended, no fault of a box): ' + notRead.map(function (one) { return one.path + ' (' + one.reason.replace(/\.$/, '') + ')'; }).join('; ') + '.';
+  }
+  function noSampleText(entries) {
+    var count = entries.reduce(function (sum, one) { return sum + (one.noSample || 0); }, 0);
+    return count ? ' ' + plural(count, 'point', 'points') + ' with no sample (not trended).' : '';
+  }
+
   // Reads the trend zips one at a time (one zip in memory), matches each unit of a zip to a box by building, area and program of the path,
   // works out the proofs and keeps only the results. One entry per zip: { name, used, lines, items, fromReader, unmatched }.
   // `unmatched` is true when a unit of the zip found no box (a later point list report may fit it).
@@ -716,6 +725,10 @@
       var file = files[i];
       try {
         var merged = await btReadTrendZip(await file.arrayBuffer());
+        if (merged.notRead && merged.notRead.length) {
+          entries[i].noSample = merged.notRead.length;
+          entries[i].lines.push(noSampleLine(merged.notRead));
+        }
         if (!merged.units || !merged.units.length) {
           entries[i].lines.push('the zip holds no one-point trend files with a path, so it cannot be matched to a box.');
           entries[i].unmatched = true;
@@ -726,13 +739,19 @@
           entries[i].lines.push('not matched: ' + one.reason + '.');
           entries[i].unmatched = true;
         });
-        plan.matched.forEach(function (one) {
+        for (var m = 0; m < plan.matched.length; m++) {
+          var one = plan.matched[m];
           var box = boxOf(one.target.building, one.target.key);
           var evidence = VavCheck.trendEvidence(one.series, { since: VavCheck.sinceOf(first, one.target.building), setpoints: box ? box.setpoints : null });
           entries[i].items.push({ target: one.target, record: VavCheck.trendRecord(file.name, Date.now(), evidence) });
-        });
+          await btYieldToBrowser(); // a zip of a whole building holds many boxes
+        }
       } catch (e) {
-        entries[i].lines.push('could not be read (' + (e && e.message ? e.message : e) + ').');
+        if (e && e.notRead) {
+          entries[i].noSample = e.notRead.length;
+          entries[i].lines.push('holds no sample. ' + noSampleLine(e.notRead));
+        } else if (e && e.notUsable) entries[i].lines.push('is not a trend zip (' + e.message.replace(/\.$/, '') + ').');
+        else entries[i].lines.push('could not be read (' + (e && e.message ? e.message : e) + ').');
         entries[i].fromReader = !!(e && e.fromReader);
       }
     }
@@ -787,7 +806,7 @@
     if (saved.lastBuilding) state.building = saved.lastBuilding;
     var notUsed = entries.filter(function (one) { return !one.used; }).length;
     setMessage(
-      plural(files.length, 'zip', 'zips') + ' read. Trend results saved for ' + plural(saved.savedCount, 'box', 'boxes') + '.' + (notUsed ? ' ' + plural(notUsed, 'zip', 'zips') + ' not used.' : ''),
+      plural(files.length, 'zip', 'zips') + ' read. Trend results saved for ' + plural(saved.savedCount, 'box', 'boxes') + '.' + (notUsed ? ' ' + plural(notUsed, 'zip', 'zips') + ' not used.' : '') + noSampleText(entries),
       entryLines(entries),
       'Show each zip',
     );
@@ -1062,6 +1081,7 @@
     if (savedCount) line += ' Results saved for ' + plural(savedCount, 'box', 'boxes') + '.';
     if (already) line += ' ' + plural(already, 'file is', 'files are') + ' already saved.';
     if (notUsed) line += ' ' + plural(notUsed, 'file', 'files') + ' not used.';
+    line += noSampleText(zipEntries);
     if (zipNote) line += ' ' + zipNote;
     var lines = entryLines(allEntries).concat(standing);
     if (!setFolderStatus(pid, line, lines)) return;

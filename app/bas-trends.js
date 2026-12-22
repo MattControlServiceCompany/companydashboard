@@ -392,6 +392,27 @@ function btParseTimestamp(dateStr, timeStr) {
   if (!dateStr) return null;
   var s = (dateStr + (timeStr ? ' ' + timeStr : '')).trim();
 
+  // ISO 8601 with an offset (WebCTRL Trend Export: "2016-09-12T16:55:24-04:00", or Z): the offset gives the moment, whatever the zone of this PC.
+  var isoOffset = s.match(/^(\d{4})-(\d{2})-(\d{2})[T ](\d{2}):(\d{2})(?::(\d{2})(?:\.(\d+))?)?(Z|[+-]\d{2}:?\d{2})$/i);
+  if (isoOffset) {
+    var offsetText = isoOffset[8].toUpperCase();
+    var offsetMinutes = 0;
+    if (offsetText !== 'Z') {
+      var offsetDigits = offsetText.replace(':', '');
+      offsetMinutes = (offsetDigits[0] === '-' ? -1 : 1) * (parseInt(offsetDigits.slice(1, 3), 10) * 60 + parseInt(offsetDigits.slice(3, 5), 10));
+    }
+    var wallMs = Date.UTC(
+      parseInt(isoOffset[1], 10),
+      parseInt(isoOffset[2], 10) - 1,
+      parseInt(isoOffset[3], 10),
+      parseInt(isoOffset[4], 10),
+      parseInt(isoOffset[5], 10),
+      parseInt(isoOffset[6] || '0', 10),
+      isoOffset[7] ? Math.round(parseFloat('0.' + isoOffset[7]) * 1000) : 0,
+    );
+    return new Date(wallMs - offsetMinutes * 60000);
+  }
+
   // ISO combined: YYYY-MM-DD HH:MM:SS or YYYY-MM-DDTHH:MM:SS
   var iso = s.match(/^(\d{4})-(\d{1,2})-(\d{1,2})[T ](\d{1,2}):(\d{2})(:(\d{2}))?/);
   if (iso) {
@@ -843,25 +864,39 @@ function btMergeTrendFiles(texts) {
     groups[unit].push(p);
   });
   if (!order.length) return null;
-  order.sort(function (a, b) {
-    return groups[b].length - groups[a].length;
+  var result = btTrendUnitsResult(
+    order.map(function (unit) {
+      return { unitPath: unit, series: groups[unit].map(btTrendFileSeries) };
+    }),
+  );
+  result.skipped = skipped;
+  return result;
+}
+
+/**
+ * The result of a trend zip from its units (the one shape of btMergeTrendFiles and of the Trend Export reader):
+ * the unit with the most points (the first one on a tie) gives the wide text, the others are named in otherUnits.
+ * units: [{ unitPath, series: [{ name, header, t, y, bad }] }] in file order. The wide text is built for that one unit only.
+ */
+function btTrendUnitsResult(units) {
+  var ordered = units.slice().sort(function (a, b) {
+    return b.series.length - a.series.length;
   });
-  var unitPath = order[0];
-  var files = groups[unitPath];
+  var top = ordered[0];
   var byTime = {};
-  files.forEach(function (p, fi) {
-    p.rows.forEach(function (r) {
-      var k = r.ts.getTime();
+  top.series.forEach(function (one, fi) {
+    for (var i = 0; i < one.t.length; i++) {
+      var k = one.t[i];
       if (!byTime[k]) byTime[k] = {};
-      byTime[k][fi] = r.values[p.meta.valueIndex];
-    });
+      byTime[k][fi] = one.y[i];
+    }
   });
-  var lines = [csvCell(unitPath, ',')];
+  var lines = [csvCell(top.unitPath, ',')];
   lines.push(
     ['Date']
       .concat(
-        files.map(function (p) {
-          return p.meta.pointName;
+        top.series.map(function (one) {
+          return one.name;
         }),
       )
       .map(function (c) {
@@ -882,23 +917,24 @@ function btMergeTrendFiles(texts) {
         })
         .join(':');
       var cells = [btDateKey(d) + ' ' + hms];
-      files.forEach(function (p, fi) {
+      top.series.forEach(function (one, fi) {
         var v = byTime[k][fi];
         cells.push(v === undefined ? '' : String(v));
       });
       lines.push(cells.join(','));
     });
-  var allUnits = order.map(function (unit) {
-    return { unitPath: unit, pointCount: groups[unit].length, series: groups[unit].map(btTrendFileSeries) };
-  });
   return {
     text: lines.join('\n'),
-    unitPath: unitPath,
-    pointCount: files.length,
-    otherUnits: order.slice(1),
-    skipped: skipped,
-    series: allUnits[0].series, // the same points as samples for the Trend Graph (btZipSeriesToPf)
-    units: allUnits, // EVERY unit path of the zip with its own series (the trend zip loader stores each matched unit)
+    unitPath: top.unitPath,
+    pointCount: top.series.length,
+    otherUnits: ordered.slice(1).map(function (u) {
+      return u.unitPath;
+    }),
+    skipped: 0,
+    series: top.series, // the same points as samples for the Trend Graph (btZipSeriesToPf)
+    units: ordered.map(function (u) {
+      return { unitPath: u.unitPath, pointCount: u.series.length, series: u.series }; // EVERY unit path of the zip (the trend zip loader stores each matched unit)
+    }),
   };
 }
 
@@ -923,10 +959,29 @@ function btTrendFileSeries(parsedPoint) {
 var BT_MAX_IMPORT_TEXT = 52428800; // 50 MB: the most text btImportCSV parses for the daily summary
 var BT_ZIP_PREVIEW_LINES = 200; // a zip over the cap shows this many lines in the preview
 
+/** An error for a zip that is no trend zip, or holds no sample: the loaders note it and go on with the next zip (notRead = the sources with no sample). */
+function btZipNotUsable(message, notRead) {
+  var err = new Error(message);
+  err.notUsable = true;
+  if (notRead) err.notRead = notRead;
+  return err;
+}
+
+/** Over the cap: no daily summary (it parses the whole text), the Trend Graph takes the points one by one (result.series). */
+function btCapTrendText(result) {
+  if (result.text.length > BT_MAX_IMPORT_TEXT) {
+    result.overCap = true;
+    result.text = result.text.split('\n', BT_ZIP_PREVIEW_LINES).join('\n');
+  }
+  return result;
+}
+
 /**
- * Read a WebCTRL trend zip (one CSV per point, plus a combined/ folder) into ONE CSV text.
- * The one-point files are merged (btMergeTrendFiles) because only they carry the full path; the combined file is
- * used only when no one-point file is there. Returns a Promise of { text, unitPath, pointCount, otherUnits, series, overCap }.
+ * Read a WebCTRL trend zip into ONE CSV text. Two kinds, both give the same result shape:
+ *  - a Trend Export (the zip holds INDEX.json): btReadTrendExport.
+ *  - a Cx graph export (one CSV per point, plus a combined/ folder): the one-point files are merged (btMergeTrendFiles) because only they
+ *    carry the full path; the combined file is used only when no one-point file is there.
+ * Returns a Promise of { text, unitPath, pointCount, otherUnits, skipped, series, units, overCap, notRead (Trend Export only) }.
  * overCap: the merged text is over BT_MAX_IMPORT_TEXT; text is then only a preview and the import is graph samples only.
  * The zip reader is JSZip, loaded on demand by chLoadLib (lib/lazy-libs.js), the same as the report download code.
  */
@@ -937,36 +992,196 @@ function btReadTrendZip(arrayBuffer) {
       return JSZipLib.loadAsync(arrayBuffer);
     })
     .then(function (zip) {
-      var entries = zip.file(/\.csv$/i).filter(function (e) {
-        return !/(^|\/)__MACOSX\//.test(e.name);
-      });
-      var singles = entries.filter(function (e) {
-        return !/(^|\/)combined\//i.test(e.name);
-      });
-      var combined = entries.filter(function (e) {
-        return /(^|\/)combined\//i.test(e.name);
-      });
-      return Promise.all(
-        singles.map(function (e) {
-          return e.async('string');
-        }),
-      ).then(function (texts) {
-        var merged = btMergeTrendFiles(texts);
-        if (merged) {
-          if (merged.text.length > BT_MAX_IMPORT_TEXT) {
-            // Over the cap: no daily summary (it parses the whole text), the Trend Graph takes the points one by one (merged.series).
-            merged.overCap = true;
-            merged.text = merged.text.split('\n', BT_ZIP_PREVIEW_LINES).join('\n');
-          }
-          return merged;
-        }
-        var rest = combined.length ? combined : singles;
-        if (!rest.length) throw new Error('The zip file holds no CSV file.');
-        return rest[0].async('string').then(function (t) {
-          return { text: t, unitPath: '', pointCount: 0, otherUnits: [], skipped: 0 };
-        });
+      var indexFiles = btZipTextFiles(zip, /(^|\/)INDEX\.json$/i);
+      if (!indexFiles.length) return btReadCxGraphZip(zip);
+      return indexFiles[0].async('string').then(function (indexText) {
+        var indexEntries = btParseTrendIndex(indexText);
+        return indexEntries ? btReadTrendExport(zip, indexEntries) : btReadCxGraphZip(zip);
       });
     });
+}
+
+/** The files of the zip whose name fits the pattern (a Mac copy folder left out). */
+function btZipTextFiles(zip, pattern) {
+  return zip.file(pattern).filter(function (e) {
+    return !/(^|\/)__MACOSX\//.test(e.name);
+  });
+}
+
+function btReadCxGraphZip(zip) {
+  var entries = btZipTextFiles(zip, /\.csv$/i);
+  var singles = entries.filter(function (e) {
+    return !/(^|\/)combined\//i.test(e.name);
+  });
+  var combined = entries.filter(function (e) {
+    return /(^|\/)combined\//i.test(e.name);
+  });
+  return Promise.all(
+    singles.map(function (e) {
+      return e.async('string');
+    }),
+  ).then(function (texts) {
+    var merged = btMergeTrendFiles(texts);
+    if (merged) return btCapTrendText(merged);
+    var rest = combined.length ? combined : singles;
+    if (!rest.length) throw btZipNotUsable('The zip file holds no CSV file.');
+    return rest[0].async('string').then(function (t) {
+      return { text: t, unitPath: '', pointCount: 0, otherUnits: [], skipped: 0 };
+    });
+  });
+}
+
+/* ── TREND EXPORT (WebCTRL "Trend Export" add-on: one zip for a whole building, INDEX.json + TrendData_<sourceId>.csv) ── */
+
+/** The indexEntries of an INDEX.json text, or null when the text is no Trend Export index. */
+function btParseTrendIndex(text) {
+  try {
+    var index = JSON.parse(String(text).replace(/^\uFEFF/, ''));
+    return index && Array.isArray(index.indexEntries) ? index.indexEntries : null;
+  } catch (e) {
+    return null;
+  }
+}
+
+/**
+ * Add the rows of one Trend Export CSV text to sample lists. A row is "sampleTime,sampleValue" (or "sourceId,sampleTime,sampleValue" when
+ * withSourceId). The header row is optional: a first row whose time cannot be read is the header. A later row with a time that cannot be read
+ * counts in bad, like a value that is no number (the same rule as btParseGeneric, parseFloat). sampleOf(sourceId) gives { t, y, bad }.
+ */
+function btReadTrendExportRows(text, withSourceId, sampleOf) {
+  var lines = text.split('\n');
+  var first = true;
+  for (var i = 0; i < lines.length; i++) {
+    var line = lines[i].trim();
+    if (!line) continue;
+    var cells = line.indexOf('"') >= 0 ? csvParseLine(line, ',', { trim: true }) : line.split(',');
+    var offset = withSourceId ? 1 : 0;
+    var sample = sampleOf(withSourceId ? String(cells[0]).trim().toLowerCase() : '');
+    var ts = btParseTimestamp(String(cells[offset]).trim());
+    var isHeader = first && !ts;
+    first = false;
+    if (isHeader) continue;
+    if (!ts) {
+      sample.bad++;
+      continue;
+    }
+    var v = parseFloat(cells[offset + 1]);
+    if (isNaN(v)) {
+      sample.bad++;
+      continue;
+    }
+    sample.t.push(ts.getTime());
+    sample.y.push(v);
+  }
+}
+
+var _btYieldAt = 0;
+/** A Promise that lets the browser draw when more than 30 ms went by since the last time (a big zip must not freeze the page). */
+function btYieldToBrowser() {
+  var now = Date.now();
+  if (now - _btYieldAt < 30 || typeof setTimeout !== 'function') return Promise.resolve();
+  return new Promise(function (resolve) {
+    setTimeout(function () {
+      _btYieldAt = Date.now();
+      resolve();
+    }, 0);
+  });
+}
+
+/**
+ * Read a Trend Export zip. indexEntries: [{ sourceId, displayPath, displayName, error }] of INDEX.json.
+ * Each source has its file TrendData_<sourceId>.csv (letter case ignored); a source with no file of its own is looked up in a combined CSV
+ * (sourceId,sampleTime,sampleValue), when the zip holds one. The unit path is displayPath without its last part, in the text form of btMergeTrendFiles.
+ * A source that gives no sample is named in notRead [{ path, reason }]: a missing file, an empty file, an error text of the export.
+ * Only the unit with the most points gets a wide text (btTrendUnitsResult).
+ */
+function btReadTrendExport(zip, indexEntries) {
+  var fileOfSource = {};
+  var combinedFiles = [];
+  btZipTextFiles(zip, /\.csv$/i).forEach(function (e) {
+    var named = e.name.split('/').pop().match(/^TrendData_(.+)\.csv$/i);
+    if (named) fileOfSource[named[1].toLowerCase()] = e;
+    else combinedFiles.push(e);
+  });
+  var notRead = [];
+  var unitByPath = {};
+  var unitList = [];
+  var combinedSamples = null; // sourceId -> { t, y, bad }, read once and only when a source has no file of its own
+  function combinedOf() {
+    if (combinedSamples) return Promise.resolve(combinedSamples);
+    combinedSamples = {};
+    var sampleOf = function (sourceId) {
+      return combinedSamples[sourceId] || (combinedSamples[sourceId] = { t: [], y: [], bad: 0 });
+    };
+    return Promise.all(
+      combinedFiles.map(function (e) {
+        return e.async('string');
+      }),
+    ).then(function (texts) {
+      texts.forEach(function (text) {
+        btReadTrendExportRows(text, true, sampleOf);
+      });
+      return combinedSamples;
+    });
+  }
+  function addSeries(entry, parts, sample) {
+    var path = entry.displayPath || entry.sourceId;
+    if (!sample.t.length) {
+      notRead.push({ path: path, reason: sample.bad ? 'No row holds a number (' + sample.bad + ' rows).' : 'The file holds no row.' });
+      return;
+    }
+    var unitPath = parts.slice(0, -1).join(' / ');
+    var name = String(entry.displayName || '').trim() || parts[parts.length - 1] || String(entry.sourceId);
+    var sorted = btGraphSortPair(sample.t, sample.y);
+    if (!unitByPath[unitPath]) {
+      unitByPath[unitPath] = { unitPath: unitPath, series: [] };
+      unitList.push(unitByPath[unitPath]);
+    }
+    unitByPath[unitPath].series.push({ name: name, header: name, t: sorted.t, y: sorted.y, bad: sample.bad });
+  }
+  var chain = Promise.resolve();
+  indexEntries.forEach(function (entry) {
+    chain = chain.then(function () {
+      var path = entry.displayPath || String(entry.sourceId);
+      var parts = btSplitTrendPath(entry.displayPath);
+      var sourceKey = String(entry.sourceId).toLowerCase();
+      if (entry.error) {
+        notRead.push({ path: path, reason: 'The export reports an error: ' + entry.error });
+        return;
+      }
+      var file = fileOfSource[sourceKey];
+      if (file) {
+        return file.async('string').then(function (text) {
+          if (!text.trim()) {
+            notRead.push({ path: path, reason: 'The file is empty: the source has no sample.' });
+            return;
+          }
+          var sample = { t: [], y: [], bad: 0 };
+          btReadTrendExportRows(text, false, function () {
+            return sample;
+          });
+          addSeries(entry, parts, sample);
+          return btYieldToBrowser();
+        });
+      }
+      if (!combinedFiles.length) {
+        notRead.push({ path: path, reason: 'The zip holds no file TrendData_' + entry.sourceId + '.csv.' });
+        return;
+      }
+      return combinedOf().then(function (bySource) {
+        if (bySource[sourceKey]) addSeries(entry, parts, bySource[sourceKey]);
+        else notRead.push({ path: path, reason: 'The zip holds no file for this source and the combined file holds no sample of it.' });
+      });
+    });
+  });
+  return chain.then(function () {
+    if (!unitList.length) {
+      throw btZipNotUsable('The trend export holds no sample (' + notRead.length + ' of ' + indexEntries.length + ' sources not read).', notRead);
+    }
+    var result = btTrendUnitsResult(unitList);
+    result.notRead = notRead;
+    return btCapTrendText(result);
+  });
 }
 
 /** File name without extension, "(1)" copies, and the words WebCTRL adds (combined, Summary, CSV, dates, times). */
@@ -2885,6 +3100,19 @@ function btApplyTrendIdentity(parsed, fileName, zipResult) {
         zipResult.otherUnits.length +
         ' other unit(s) that are not imported: ' +
         zipResult.otherUnits.join('; ') +
+        '.',
+    );
+  }
+  if (zipResult && zipResult.notRead && zipResult.notRead.length) {
+    notes.push(
+      'The zip holds ' +
+        zipResult.notRead.length +
+        ' point(s) with no sample (no trend data, no fault of the unit): ' +
+        zipResult.notRead
+          .map(function (n) {
+            return n.path + ' (' + n.reason.replace(/\.$/, '') + ')';
+          })
+          .join('; ') +
         '.',
     );
   }
@@ -8638,7 +8866,7 @@ function btTzStorePlan(plan, onProgress, fromLoader) {
 /** Read one zip and store its units, each in the project of its Equipment Matrix. Resolves the counts of the zip. */
 function btTzLoadZip(name, arrayBuffer) {
   return btReadTrendZip(arrayBuffer).then(function (read) {
-    if (!read.units) throw new Error('The zip holds no one-point trend files (only a combined file), so no unit can be named.');
+    if (!read.units) throw btZipNotUsable('The zip holds no one-point trend files (only a combined file), so no unit can be named.');
     var plan = btTzPlanUnits(read.units, btTzContexts());
     return btTzStorePlan(plan, null, true).then(function (stored) {
       return {
@@ -8653,9 +8881,19 @@ function btTzLoadZip(name, arrayBuffer) {
         storedKeys: stored.storedKeys,
         overCap: !!read.overCap,
         syncedBytes: stored.syncedBytes,
+        notRead: read.notRead || [],
       };
     });
   });
+}
+
+/** The result row of a zip that cannot be used (no trend zip, or no sample in it): it is noted and the run goes on with the next zip. */
+function btTzNotUsableResult(name, err) {
+  return {
+    name: name, units: 0, points: 0, samples: 0, badCells: 0, notShared: 0, unmatched: [], loaded: [], storedKeys: [], overCap: false, syncedBytes: 0,
+    notRead: err.notRead || [],
+    notUsable: err.notRead ? err.message : 'Not a trend zip: ' + err.message,
+  };
 }
 
 /**
@@ -8700,7 +8938,10 @@ function btTzRun(opts) {
         return opts.reader
           .file(entry.name)
           .then(function (buffer) {
-            return btTzLoadZip(entry.name, buffer);
+            return btTzLoadZip(entry.name, buffer).catch(function (e) {
+              if (!e || !e.notUsable) throw e;
+              return btTzNotUsableResult(entry.name, e);
+            });
           })
           .then(function (result) {
             ledger.zips[entry.name] = {
@@ -9034,7 +9275,7 @@ function btTzCount(count, word) {
 function btTzCountsText(result) {
   return (
     btTzCount(result.units, 'unit') + ', ' + btTzCount(result.points, 'point') + ', ' + btTzCount(result.samples, 'value') + ', ' +
-    btTzCount(result.badCells, 'row') + ' with no number, ' + btTzCount(result.unmatched.length, 'unmatched path') + ', ' + (result.syncedBytes / 1024).toFixed(1) + ' KB synced' + (result.overCap ? ', over 50 MB: graph only' : '') + (result.notShared ? ', ' + btTzCount(result.notShared, 'unit') + ' not shared' : '')
+    btTzCount(result.badCells, 'row') + ' with no number, ' + btTzCount(result.unmatched.length, 'unmatched path') + ', ' + (result.syncedBytes / 1024).toFixed(1) + ' KB synced' + (result.overCap ? ', over 50 MB: graph only' : '') + (result.notRead && result.notRead.length ? ', ' + btTzCount(result.notRead.length, 'point') + ' with no sample' : '') + (result.notShared ? ', ' + btTzCount(result.notShared, 'unit') + ' not shared' : '')
   );
 }
 
@@ -9154,6 +9395,10 @@ function btTzOnEvent(e) {
     });
     r.unmatched.forEach(function (u) {
       group.push({ zip: r.name, unit: u.unitPath, project: '', text: u.reason, flag: true });
+    });
+    if (r.notUsable) group.push({ zip: r.name, unit: '(whole zip)', project: '', text: 'Not read: ' + r.notUsable, flag: false });
+    (r.notRead || []).forEach(function (n) {
+      group.push({ zip: r.name, unit: n.path, project: '', text: 'No sample: ' + n.reason, flag: false }); // a point with no trend is no fault of the box
     });
     _btTz.rows = group.concat(_btTz.rows);
     if (r.loaded.length) btRenderTrendGraphsPage(); // the graph and its "Data: N points" line show every point loaded so far

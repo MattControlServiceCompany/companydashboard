@@ -321,6 +321,36 @@ t('error: the run stops at the first error, names the zip, and loads nothing aft
   }
 });
 
+t('Trend Export zip (name without CSV): read; a zip that is no trend zip is noted once, kept in the ledger and does not stop the run; points with no sample are named', async () => {
+  const sb = makeSandbox();
+  const other = path.join(ctx.folder, 'Acme A0 Other.zip');
+  const exported = path.join(ctx.folder, 'Acme_hourly_SiteId_01-05-2026-10_00_00_AM_CST.zip');
+  fs.writeFileSync(other, await zipBuffer({ 'readme.txt': 'not a trend zip' }));
+  fs.writeFileSync(
+    exported,
+    await zipBuffer({
+      'INDEX.json': JSON.stringify({ indexEntries: [{ sourceId: 'S1', displayPath: U1 + ' / Supply Air Temperature', displayName: 'Supply Air Temperature', error: '' }, { sourceId: 'S2', displayPath: U1 + ' / Fan Status', displayName: 'Fan Status', error: '' }] }),
+      'TrendData_S1.csv': '2026-01-05T07:00:00-06:00,70\n2026-01-05T07:05:00-06:00,71\n',
+    }),
+  );
+  try {
+    const s = await run(sb, fastRunOpts(sb, ctx.url));
+    assert.notStrictEqual(s.stopped, 'error', 'a zip that is no trend zip does not stop the run');
+    const none = s.loaded.filter((z) => z.name === 'Acme A0 Other.zip')[0];
+    assert.ok(none && /^Not a trend zip/.test(none.notUsable), 'the zip is noted: ' + JSON.stringify(none && none.notUsable));
+    const ex = s.loaded.filter((z) => z.name === path.basename(exported))[0];
+    assert.strictEqual(ex.units, 1);
+    assert.strictEqual(ex.notRead.length, 1);
+    assert.strictEqual(ex.notRead[0].path, U1 + ' / Fan Status');
+    assert.ok(/with no sample/.test(sb.btTzCountsText(ex)));
+    assert.ok(sb.__blobs['trendzipledger'].zips['Acme A0 Other.zip'], 'kept in the ledger');
+    assert.strictEqual((await run(sb, fastRunOpts(sb, ctx.url))).loaded.length, 0, 'not read again');
+  } finally {
+    fs.unlinkSync(other);
+    fs.unlinkSync(exported);
+  }
+});
+
 t('over-cap zip: same path, graph only (units stored, flagged overCap)', async () => {
   const sb = makeSandbox();
   sb.BT_MAX_IMPORT_TEXT = 50;
@@ -850,7 +880,6 @@ async function browserPart() {
   fs.writeFileSync(path.join(ctx.folder, 'Acme B2 CSV.zip'), await zipBuffer(zipLater()));
   fs.writeFileSync(path.join(ctx.folder, 'Acme C3 CSV.zip'), await zipBuffer(zipOnlyUnmatched()));
   fs.writeFileSync(path.join(ctx.folder, 'notes.txt'), 'not a zip');
-  fs.writeFileSync(path.join(ctx.folder, 'other.zip'), 'a zip whose name does not end with CSV.zip');
   ctx.namesAtStart = fs.readdirSync(ctx.folder).sort();
   ctx.mtimesAtStart = {};
   ctx.namesAtStart.forEach((n) => (ctx.mtimesAtStart[n] = fs.statSync(path.join(ctx.folder, n)).mtimeMs));
