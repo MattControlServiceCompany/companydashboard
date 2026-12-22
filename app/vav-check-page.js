@@ -267,12 +267,10 @@
   // --- the tree (BasTree): the buildings, areas and boxes of the project, as in WebCTRL -----------------------------------------------
   // A click on a building or an area shows its boxes in the table; a click on a box shows that box with its checks.
   var TREE_KEY = 'ch_vavcheck_tree'; // 'shown' or 'hidden', this browser only
-  var TREE_MIN_WIDTH = 1500; // on a smaller window the tree starts hidden: the 17 columns need the width
   var tree = { view: null, pid: '', units: [] };
 
   function treeShown() {
-    var saved = localStorage.getItem(TREE_KEY);
-    return saved ? saved === 'shown' : window.innerWidth >= TREE_MIN_WIDTH;
+    return BasTree.shown(TREE_KEY); // on a window under 1500 px the tree starts hidden: the 17 columns need the width
   }
   // The page has two parts that stay: the tree (keeps its open branches, search text and scroll place) and the content that render draws.
   function mainOf(host) {
@@ -536,7 +534,7 @@
       else if (act === 'import-trend') document.getElementById('vc-trend-file').click();
       else if (act === 'folder') loadFromFolder({});
       else if (act === 'tree') {
-        localStorage.setItem(TREE_KEY, treeShown() ? 'hidden' : 'shown');
+        BasTree.toggleShown(TREE_KEY);
         render();
       }
       else if (act === 'toggle') {

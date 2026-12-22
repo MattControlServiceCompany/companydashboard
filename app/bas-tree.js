@@ -8,9 +8,11 @@
 //   BasTree.build(units, { order })      -> nested nodes (pure)
 //   BasTree.html(nodes, state)           -> the tree as an HTML string (pure)
 //   BasTree.mount(host, { units, state, onSelect, storageKey, showStatus, order }) -> { update(units, selectedId), select(id), destroy() }
+//   BasTree.shown(key) / BasTree.toggleShown(key): the Hide tree / Show tree choice of a page, kept in localStorage[key] (shown from MIN_WIDTH px).
 //
-// units: [{ key, location, program, status }] in the caller's order. location = the WebCTRL path "/Site/Building/Area/...";
-// the path is cut by BasDiff.pathParts (the one reader of a WebCTRL path). program = the unit name as WebCTRL shows it.
+// units: [{ key, location, parts, program, status }] in the caller's order. location = the WebCTRL path "/Site/Building/Area/...";
+// the path is cut by BasDiff.pathParts (the one reader of a WebCTRL path). A caller that has the levels already (a name with a slash
+// in it must not make two levels) gives parts, a list of names, and no location. program = the unit name as WebCTRL shows it.
 // status: 'attention' | 'partial' | 'pass' or empty (no status).
 // node: { id, label, kind: 'site'|'building'|'area'|'unit', path, unitKey, counts: { attention, partial, pass, none }, children }
 // state: { open: { <node id>: true }, selected: <node id>, showStatus: true }
@@ -50,7 +52,7 @@
       return byId[id];
     }
     (units || []).forEach(function (unit) {
-      var parts = Diff.pathParts(unit.location);
+      var parts = unit.parts || Diff.pathParts(unit.location);
       var list = roots;
       var names = [];
       var folderNames = parts.length ? parts : [NO_LOCATION];
@@ -215,7 +217,8 @@
       });
     }
     function matches(unit) {
-      return (String(unit.program) + ' ' + String(unit.location || '')).toLowerCase().indexOf(query) >= 0;
+      var where = unit.parts ? unit.parts.join(' / ') : String(unit.location || '');
+      return (String(unit.program) + ' ' + where).toLowerCase().indexOf(query) >= 0;
     }
     function save() {
       if (!storageKey) return;
@@ -377,7 +380,17 @@
     };
   }
 
-  var api = { build: build, html: html, mount: mount, STYLE: STYLE, NO_LOCATION: NO_LOCATION };
+  // The Hide tree / Show tree choice. Until the user chooses, the tree is shown on a window MIN_WIDTH px wide or wider.
+  var MIN_WIDTH = 1500;
+  function shown(key) {
+    var saved = localStorage.getItem(key);
+    return saved ? saved === 'shown' : window.innerWidth >= MIN_WIDTH;
+  }
+  function toggleShown(key) {
+    localStorage.setItem(key, shown(key) ? 'hidden' : 'shown');
+  }
+
+  var api = { build: build, html: html, mount: mount, shown: shown, toggleShown: toggleShown, STYLE: STYLE, NO_LOCATION: NO_LOCATION };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.BasTree = api;
 })(typeof window !== 'undefined' ? window : this);

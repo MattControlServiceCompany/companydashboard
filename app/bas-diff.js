@@ -60,7 +60,11 @@
   // The area of a WebCTRL location "/District/Building/Floor/Area": every node after the building, joined with " / ".
   // "" when the path ends at the building (the program sits at building level). The ONE place that cuts the area from a path.
   function areaOf(location) {
-    return pathParts(location).slice(2).join(' / ');
+    return areaParts(location).join(' / ');
+  }
+  // The same nodes as areaOf, as a list (a caller that builds a tree needs the levels, not the joined text).
+  function areaParts(location) {
+    return pathParts(location).slice(2);
   }
   // "<location>|<program>" -> parts. A program name may hold '|'; a location does not.
   function splitKey(key) {
@@ -672,6 +676,7 @@
     pathParts: pathParts,
     buildingOf: buildingOf,
     areaOf: areaOf,
+    areaParts: areaParts,
     splitKey: splitKey,
     keyBuilding: keyBuilding,
     clock: clock,

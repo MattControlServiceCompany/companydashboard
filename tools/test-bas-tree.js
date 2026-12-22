@@ -150,6 +150,50 @@ async function main() {
     assert(!/#[0-9a-fA-F]{3,8}\b/.test(Tree.STYLE), Tree.STYLE.match(/#[0-9a-fA-F]{3,8}\b/));
   });
 
+  // --- parts: a caller that has the levels already ----------------------------------------------
+  const PART_UNITS = [
+    { key: 'p1|b1|AHU-1', parts: ['Project One', 'Station 5/West', 'Wing A'], program: 'Unit 1' },
+    { key: 'p1|b1|AHU-2', parts: ['Project One', 'Station 5/West'], program: 'Unit 2' },
+    { key: 'p1|b2|AHU-3', parts: ['Project One', 'Beta Hall', 'Wing A', 'Floor 2'], program: 'Unit 3' },
+  ];
+  await t('build: parts replace location; a slash in a name makes no level', () => {
+    const nodes = Tree.build(PART_UNITS, { order: 'natural' });
+    assert.deepStrictEqual(nodes.map((n) => n.label), ['Project One']);
+    assert.strictEqual(nodes[0].kind, 'site');
+    assert.deepStrictEqual(nodes[0].children.map((n) => n.label), ['Beta Hall', 'Station 5/West']);
+    const west = find(nodes, 'Station 5/West');
+    assert.strictEqual(west.kind, 'building');
+    assert.deepStrictEqual(west.children.map((n) => n.label), ['Wing A', 'Unit 2']);
+    assert.strictEqual(find(nodes, 'Floor 2').kind, 'area');
+    assert.strictEqual(find(nodes, 'Unit 3').unitKey, 'p1|b2|AHU-3');
+  });
+  await t('build: a unit with parts and no area sits directly under its building', () => {
+    const nodes = Tree.build(PART_UNITS);
+    const west = find(nodes, 'Station 5/West');
+    assert(west.children.some((n) => n.kind === 'unit' && n.label === 'Unit 2'));
+    assert.strictEqual(flat(nodes).filter((n) => n.kind === 'unit').length, 3);
+  });
+  await t('BasDiff.areaParts gives the levels that areaOf joins', () => {
+    assert.deepStrictEqual(Diff.areaParts('/Test County/Alpha Office/Floor 2/Wing A'), ['Floor 2', 'Wing A']);
+    assert.deepStrictEqual(Diff.areaParts('/Test County/Alpha Office'), []);
+    assert.deepStrictEqual(Diff.areaParts(''), []);
+  });
+  await t('shown and toggleShown: the width decides until the user chooses', () => {
+    const store = {};
+    global.localStorage = { getItem: (k) => (k in store ? store[k] : null), setItem: (k, v) => (store[k] = String(v)) };
+    global.window = { innerWidth: 1366 };
+    assert.strictEqual(Tree.shown('k'), false);
+    global.window.innerWidth = 1500;
+    assert.strictEqual(Tree.shown('k'), true);
+    Tree.toggleShown('k');
+    assert.strictEqual(store.k, 'hidden');
+    assert.strictEqual(Tree.shown('k'), false);
+    Tree.toggleShown('k');
+    assert.strictEqual(store.k, 'shown');
+    delete global.localStorage;
+    delete global.window;
+  });
+
   // --- headless Chromium ------------------------------------------------------------------
   const TMP = require('./tmp-root.js');
   const { launchBrowser } = require('./launch-browser.js');
@@ -236,6 +280,17 @@ async function main() {
       assert((await page.textContent('.bt-scroll')).includes('No unit matches.'));
       await page.fill('.bt-search', '');
       assert(!(await labels()).includes('Room 5 - VAV-5'));
+    });
+    await t('browser: the search also finds a unit given with parts', async () => {
+      await page.evaluate((units) => {
+        window.tree.destroy();
+        window.tree = BasTree.mount(document.getElementById('host'), { units, storageKey: 'bt-test-parts', order: 'natural' });
+      }, PART_UNITS);
+      await page.fill('.bt-search', 'station 5/west');
+      assert.deepStrictEqual(await labels(), ['Project One', 'Station 5/West', 'Wing A', 'Unit 1', 'Unit 2']);
+      await page.fill('.bt-search', 'floor 2');
+      assert.deepStrictEqual(await labels(), ['Project One', 'Beta Hall', 'Wing A', 'Floor 2', 'Unit 3']);
+      await page.fill('.bt-search', '');
     });
     await t('browser: 1000 units draw in under 200 ms', async () => {
       const ms = await page.evaluate(() => {

@@ -8486,6 +8486,7 @@ function btRenderTrendGraphIn(host, scope) {
         });
     btGraphResetWindow();
     btGraphBuild();
+    if (all) btTreeApply(); // the tree row that is selected stays true after a new render
   });
 }
 
@@ -8501,8 +8502,201 @@ function btRenderTrendGraph(projId) {
 
 /** The Trend Graphs page (sidebar): the trend data of every project in this browser. */
 function btRenderTrendGraphsPage() {
-  btRenderTrendGraphIn(document.getElementById('trendgraphs-host'), { projId: null, bldgId: null });
+  var host = document.getElementById('trendgraphs-host');
+  if (!host) return;
+  if (!document.getElementById('tgt-main')) {
+    host.innerHTML = BT_TREE_CSS + '<div class="tgt-split"><div class="tgt-tree" id="tgt-tree" hidden></div><div class="tgt-main" id="tgt-main"></div></div>';
+  }
+  if (!_btG || _btG.scope.projId !== null) btTreeClear(); // the graph was another one: no tree row stands for it
+  btTreeDraw();
+  btRenderTrendGraphIn(document.getElementById('tgt-main'), { projId: null, bldgId: null });
   btTzMountLoader();
+}
+
+/* ── TREND GRAPHS TREE (backlog 789041bb) ────────────────────────────────────────
+   The tree of the Trend Graphs page is BasTree (the one tree): project > building > area > unit. A click on a unit draws its points, a click
+   on an area or a building draws the zone temperatures of its units, 12 points at most (BT_GRAPH_MAX_SERIES). Nothing is stored but the
+   Hide tree / Show tree choice and the open branches (localStorage, this browser). A tick in the Select panel ends the tree selection. */
+var BT_TREE_KEY = 'ch_trendgraphs_tree';
+var BT_TREE_OPEN_KEY = 'ch_trendgraphs_tree_open';
+// The layout style stays in the host: the graph part is drawn again on every render, and a style in it would be gone for a moment (the tree would lose its place).
+var BT_TREE_CSS =
+  '<style>.tgt-split{display:flex;align-items:flex-start;}.tgt-main{flex:1;min-width:0;}' +
+  '.tgt-tree{flex:0 0 320px;width:320px;min-width:0;position:sticky;top:10px;height:calc(100vh - 175px);min-height:300px;margin:10px 0 0 20px;}' +
+  '.tgt-tree[hidden]{display:none;}</style>';
+var _btTree = { view: null, units: [], sel: null, note: null, token: null }; // sel: { id, label, kind, page }; note: { text, labels, pages }
+
+/** The units of the tree. The area comes from the Equipment Matrix row of the unit (building and name); no row, no path or two paths: the unit sits under its building. */
+function btTreeUnits() {
+  var rowsOfProject = {};
+  return btGraphScopeUnits({ projId: null, bldgId: null }).map(function (unit) {
+    if (!rowsOfProject[unit.projId]) {
+      var matrix = typeof emLoadMatrix === 'function' ? emLoadMatrix(unit.projId) : null;
+      rowsOfProject[unit.projId] = (matrix && matrix.rows) || [];
+    }
+    var paths = {};
+    rowsOfProject[unit.projId].forEach(function (row) {
+      if (row && row.equipName === unit.tag && row.bacnetLocation && btBuildingNamesMatch(row.building || '', unit.bldgName)) paths[row.bacnetLocation] = true;
+    });
+    var pathList = Object.keys(paths);
+    var area = pathList.length === 1 ? BasDiff.areaParts(pathList[0]) : [];
+    return { key: unit.projId + '|' + unit.bldgId + '|' + unit.tag, parts: [unit.projName, unit.bldgName].concat(area), program: unit.label, status: '' };
+  });
+}
+
+function btTreeClear() {
+  _btTree.sel = null;
+  _btTree.note = null;
+  _btTree.token = null; // a download still running ends without a change of the graph
+}
+
+/** The tree on the left of the graph: mounted once, then only updated, so the open branches, the search text and the scroll place stay. */
+function btTreeDraw() {
+  var host = document.getElementById('tgt-tree');
+  if (!host) return;
+  _btTree.units = btTreeUnits();
+  var shown = BasTree.shown(BT_TREE_KEY) && _btTree.units.length > 0;
+  host.hidden = !shown;
+  if (!shown) {
+    if (_btTree.view) _btTree.view.destroy();
+    _btTree.view = null;
+    return;
+  }
+  if (!_btTree.view) _btTree.view = BasTree.mount(host, { units: _btTree.units, storageKey: BT_TREE_OPEN_KEY, order: 'natural', onSelect: btTreeSelect });
+  _btTree.view.update(_btTree.units, _btTree.sel ? _btTree.sel.id : '');
+}
+
+function btTreeToggle() {
+  BasTree.toggleShown(BT_TREE_KEY);
+  btTreeDraw();
+  document.getElementById('tg-tree-toggle').textContent = BasTree.shown(BT_TREE_KEY) ? 'Hide tree' : 'Show tree';
+  btGraphBuildCharts(); // the graph is wider or narrower
+}
+
+/** The keys of the units under a tree row, in the order of the tree. */
+function btTreeUnitKeysUnder(rowId) {
+  var keys = [];
+  var found = false;
+  function walk(nodes, inside) {
+    nodes.forEach(function (node) {
+      var here = inside || node.id === rowId;
+      if (node.id === rowId) found = true;
+      if (here && node.kind === 'unit') keys.push(node.unitKey);
+      walk(node.children, here);
+    });
+  }
+  walk(BasTree.build(_btTree.units, { order: 'natural' }), false);
+  return found ? keys : null;
+}
+
+function btTreeSelect(node) {
+  var kept = _btTree.sel ? _btTree.sel.id : '';
+  if (node.kind === 'site') {
+    _btTree.view.update(_btTree.units, kept); // a project opens; the graph stays as it is
+    return;
+  }
+  _btTree.sel = { id: node.id, label: node.label, kind: node.kind, page: 0 };
+  btTreeApply();
+}
+
+/** A measured zone temperature. The name rule also gives 'zonetemp' for "Zone Temp Setpoint": a setpoint is not a temperature reading. */
+function btTreeIsZoneTemp(point) {
+  return btDetectPointType(point.name) === 'zonetemp' && !/\b(setpoint|sp)\b/.test(btNormalize(point.name));
+}
+
+/** The points a tree row stands for, and the line that says what is shown. { points, note }. */
+function btTreePick(sel, unitKeys) {
+  var pageSize = BT_GRAPH_MAX_SERIES;
+  if (sel.kind === 'unit') {
+    var own = _btG.points.filter(function (p) { return p.unitKey === unitKeys[0]; });
+    var isKnown = function (p) { return !!btDetectPointType(p.name); };
+    var ordered = own.filter(isKnown).concat(own.filter(function (p) { return !isKnown(p); }));
+    if (!ordered.length) return { points: [], note: { text: 'No points to show for ' + sel.label + '.' } };
+    return { points: ordered.slice(0, pageSize), note: ordered.length > pageSize ? { text: pageSize + ' of ' + ordered.length + ' points shown. Use Select for the others.' } : null };
+  }
+  var zones = [];
+  var withoutZone = [];
+  unitKeys.forEach(function (key) {
+    var found = _btG.points.filter(function (p) { return p.unitKey === key && btTreeIsZoneTemp(p); });
+    if (found.length) zones = zones.concat(found);
+    else withoutZone.push(key);
+  });
+  if (!zones.length) return { points: [], note: { text: 'No zone temperature in ' + sel.label + '.' } };
+  var pages = Math.ceil(zones.length / pageSize);
+  sel.page = Math.min(sel.page, pages - 1);
+  var from = sel.page * pageSize;
+  var shown = zones.slice(from, from + pageSize);
+  var labelOf = {};
+  _btTree.units.forEach(function (u) { labelOf[u.key] = u.program; });
+  var text = 'Zone temperatures ' + (from + 1) + ' to ' + (from + shown.length) + ' of ' + zones.length + '.';
+  if (withoutZone.length) text += ' ' + withoutZone.length + (withoutZone.length === 1 ? ' unit' : ' units') + ' with no zone temperature point.';
+  return { points: shown, note: { text: text, labels: withoutZone.map(function (key) { return labelOf[key]; }), pages: pages } };
+}
+
+/** Draw what the selected tree row stands for. A shared unit that is not here is downloaded first (only the units this click needs). */
+function btTreeApply() {
+  var sel = _btTree.sel;
+  if (!sel || !_btG || _btG.scope.projId !== null || !document.getElementById('tg-list')) return; // the graph is not drawn yet: its render calls this again
+  var unitKeys = btTreeUnitKeysUnder(sel.id);
+  if (!unitKeys) {
+    btTreeClear();
+    if (_btTree.view) _btTree.view.update(_btTree.units, '');
+    return;
+  }
+  var ctx = _btG;
+  var token = {};
+  _btTree.token = token;
+  var picked = btTreePick(sel, unitKeys);
+  var remoteKeys = [];
+  picked.points.forEach(function (p) {
+    if (p.remote && remoteKeys.indexOf(p.unitKey) < 0) remoteKeys.push(p.unitKey);
+  });
+  Promise.all(remoteKeys.map(btGraphLoadUnit)).then(function () {
+    if (_btTree.token !== token || _btG !== ctx) return; // a newer click, or a new render that applies the row again
+    _btTree.note = picked.note;
+    var loaded = picked.points.filter(function (p) { return !p.remote; });
+    if (!loaded.length) {
+      btGraphRefreshPanel(); // the note and the flags of the units that did not load
+      return;
+    }
+    ctx.selected = {};
+    loaded.forEach(function (p) { ctx.selected[p.key] = true; });
+    var sameWindow = ctx.t0 !== undefined && loaded.some(function (p) { return p.first <= ctx.t1 && p.last >= ctx.t0; });
+    btGraphRefreshPanel();
+    btGraphSelectionChanged(sameWindow);
+  });
+}
+
+/** The tree note in the line under the toolbar: the text, the units with no zone temperature, and the page buttons. */
+function btTreeNoteHtml() {
+  var note = _btTree.note;
+  if (!_btG || _btG.scope.projId !== null || !_btTree.sel || !note) return '';
+  var page = _btTree.sel.page;
+  var buttons = note.pages > 1
+    ? ' <button class="tg-btn" id="tg-tree-prev" type="button"' + (page === 0 ? ' disabled' : '') + '>Previous ' + BT_GRAPH_MAX_SERIES + '</button> ' +
+      '<button class="tg-btn" id="tg-tree-next" type="button"' + (page >= note.pages - 1 ? ' disabled' : '') + '>Next ' + BT_GRAPH_MAX_SERIES + '</button>'
+    : '';
+  var names = note.labels && note.labels.length
+    ? '<details><summary>Show units</summary><div class="tg-flaglist">' + note.labels.map(function (l) { return _escHtml(l); }).join(', ') + '</div></details>'
+    : '';
+  return '<div class="tg-flaggrp" id="tg-tree-note"><span id="tg-tree-text">' + _escHtml(note.text) + '</span>' + names + buttons + '</div>';
+}
+
+function btTreeWireNote() {
+  [['tg-tree-prev', -1], ['tg-tree-next', 1]].forEach(function (button) {
+    var el = document.getElementById(button[0]);
+    if (el) el.onclick = function () {
+      _btTree.sel.page += button[1];
+      btTreeApply();
+    };
+  });
+}
+
+/** The user ticked or cleared a point by hand: the tree row no longer stands for the graph. */
+function btTreeManualChange() {
+  if (!_btTree.sel) return;
+  btTreeClear();
+  if (_btTree.view) _btTree.view.update(_btTree.units, '');
 }
 
 /* ── TREND ZIP LOADER (backlog e3efd31d, step 2): localhost only ─────────────────────────────────────────────────────────
@@ -9472,7 +9666,7 @@ function btGraphRenderSummary() {
   var el = document.getElementById('tg-sum');
   if (!el || !_btG) return;
   var groups = btGraphSummaryGroups();
-  var html = '<div>' + _escHtml(btGraphSummaryBase()) + '</div>';
+  var html = '<div>' + _escHtml(btGraphSummaryBase()) + '</div>' + btTreeNoteHtml();
   var notShared = false;
   groups.forEach(function (g) {
     if (g.kind === 'Not shared') notShared = true;
@@ -9489,6 +9683,7 @@ function btGraphRenderSummary() {
       (_btGraphShareMsg ? ' <span id="tg-share-msg">' + _escHtml(_btGraphShareMsg) + '</span>' : '') + '</div>';
   }
   el.innerHTML = html;
+  btTreeWireNote();
   var btn = document.getElementById('tg-share');
   if (btn) btn.addEventListener('click', btGraphShareClick);
 }
@@ -9623,6 +9818,9 @@ function btGraphBuild() {
     btGraphCss() +
     '<div class="tg-root" id="bt-tg">' +
     '<div class="tg-bar" id="tg-bar">' +
+    (_btG.scope.projId === null
+      ? '<button class="tg-btn" id="tg-tree-toggle" type="button" title="The projects, buildings, areas and units as in the WebCTRL tree">' + (BasTree.shown(BT_TREE_KEY) ? 'Hide tree' : 'Show tree') + '</button><span class="tg-sep"></span>'
+      : '') +
     '<button class="tg-btn" id="tg-select" type="button" aria-haspopup="true" aria-expanded="false">Select \u25BE</button>' +
     '<div class="tg-panel" id="tg-panel" style="display:none;"><input type="text" id="tg-search" placeholder="Search points" /><div id="tg-list"></div></div>' +
     '<span class="tg-sep"></span>' +
@@ -9724,6 +9922,8 @@ function btGraphLoadUnit(unitKey) {
 function btGraphWireToolbar() {
   var panel = document.getElementById('tg-panel');
   var selBtn = document.getElementById('tg-select');
+  var treeBtn = document.getElementById('tg-tree-toggle');
+  if (treeBtn) treeBtn.onclick = btTreeToggle;
   function setOpen(open) {
     panel.style.display = open ? '' : 'none';
     selBtn.setAttribute('aria-expanded', open ? 'true' : 'false');
@@ -9768,6 +9968,7 @@ function btGraphWireToolbar() {
         // the user wants this point: download the file of its unit now (and only now), then select it
         var ctx = _btG;
         e.target.disabled = true;
+        btTreeManualChange();
         btGraphLoadUnit(pt.unitKey).then(function () {
           if (_btG !== ctx) return;
           var hadSelection = btGraphSelectedPoints().length > 0;
@@ -9781,6 +9982,7 @@ function btGraphWireToolbar() {
     } else {
       delete _btG.selected[key];
     }
+    btTreeManualChange();
     btGraphSelectionChanged(true);
   };
   document.getElementById('tg-period').onchange = function () {

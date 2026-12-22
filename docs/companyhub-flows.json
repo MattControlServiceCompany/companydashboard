@@ -350,6 +350,8 @@
             "btImportPulseForge(parsed, projId, bldgId, bldgName, cb)",
             "btRenderTrendGraph(projId)",
             "btRenderTrendGraphsPage()",
+            "btTreeUnits()",
+            "btTreeApply()",
             "btRenderTrendGraphIn(host, scope)",
             "btGraphScopeUnits(scope)",
             "btOpenImportModal(askProject)",
