@@ -85,15 +85,20 @@ function _auditCovNames(row) {
   return Object.keys(seen).sort();
 }
 
-// The items we need for one row, or null when the row is out of scope. names = _auditCovNames(row).
-function auditCoverageNeeds(row, rows, names) {
+// The category the rules below read. Filed as an air unit but the equipment name says it is a fan coil, box or fan: the name's category
+// (emParseEquipBaseName is the one name classifier).
+function _auditCovCategory(row) {
   var cat = row.category;
-  // Filed as an air unit but the equipment name says it is a fan coil, box or fan: use the name's category
-  // (emParseEquipBaseName is the one name classifier).
   if (AUDIT_COV_AIR[cat] && typeof emParseEquipBaseName === 'function') {
     var nameCat = emParseEquipBaseName(row.equipName || row.location || '');
     if (nameCat === 'fcu' || nameCat === 'vav' || nameCat === 'ef') cat = nameCat;
   }
+  return cat;
+}
+
+// The items we need for one row, or null when the row is out of scope. names = _auditCovNames(row).
+function auditCoverageNeeds(row, rows, names) {
+  var cat = _auditCovCategory(row);
   names = names || _auditCovNames(row);
   var has = function (re) {
     return names.some(function (k) {
@@ -134,6 +139,38 @@ function auditCoverageNeeds(row, rows, names) {
   return null;
 }
 
+// The ONE group key: units with the same system type, the same needs and the same BAS point names are one group (one full set of
+// screenshots covers it). names and needs are optional (read again when not given). An out of scope row (needs null) gets the need "-".
+function auditCoverageGroupKey(row, rows, names, needs) {
+  names = names || _auditCovNames(row);
+  if (needs === undefined) needs = auditCoverageNeeds(row, rows, names);
+  return (emFormatEquipTypeLabel(row) || row.category || '') + '|' + (needs ? needs.join(',') : '-') + '|' + names.join(',');
+}
+
+// Does this unit run on a schedule that a screenshot has to show? A serving unit (it runs on requests), a zone box and a plant do not
+// (Matt 2026-10-29/30). The air units that serve no one and the basic units (exhaust fan, heater, makeup air, furnace) and lighting do.
+function auditCoverageScheduleNeeded(row, rows) {
+  var needs = auditCoverageNeeds(row, rows);
+  if (needs && needs.indexOf('schedule') !== -1) return true;
+  var cat = _auditCovCategory(row);
+  return !!(AUDIT_COV_BASIC[cat] || AUDIT_COV_NONE[cat]);
+}
+
+// How many set points does this unit hold in its BAS points? Counted in the raw point names when the unit has them, else in the
+// normalized keys; a point counts when it passes the same set point test as the coverage rule (AUDIT_COV_ITEMS.setpoints).
+function auditCoverageSetpointCount(row) {
+  var def = AUDIT_COV_ITEMS.setpoints;
+  var isSetpoint = function (name) {
+    return def.re.test(name) && !(def.not && def.not.test(name));
+  };
+  var names = _auditCovNames(row);
+  var raw = names.filter(function (k) {
+    return k.indexOf('raw:') === 0;
+  });
+  var pool = raw.length ? raw : names;
+  return pool.filter(isSetpoint).length;
+}
+
 function _auditCovHasItem(row, names, item) {
   if (item === 'schedule' && row.existingSchedule && row.existingSchedule.rawText) return true;
   var def = AUDIT_COV_ITEMS[item];
@@ -162,7 +199,7 @@ function auditComputeCoverage(rows, evidence) {
     var needs = auditCoverageNeeds(row, rows, keys);
     if (!needs) return;
     var type = emFormatEquipTypeLabel(row) || row.category || '';
-    var gk = type + '|' + needs.join(',') + '|' + keys.join(',');
+    var gk = auditCoverageGroupKey(row, rows, keys, needs);
     var g = groups[gk];
     if (!g) g = groups[gk] = { type: type, needs: needs, members: [], haveAll: false, seen: keys.length > 0, missing: null, example: row.location || row.equipName || row.id };
     var miss = needs.filter(function (n) {

@@ -50,7 +50,7 @@ function emSetup() {
      var __data = { rows: [], edits: {} }; var __saves = 0;
      function emLoadMatrix() { return __data; }
      function emSaveMatrix(pid, d) { __saves++; __data = d; return Promise.resolve(); }
-     function emSetColFilter() {} function emSetScreenshot() {}
+     function emSetColFilter() {}
      ${src}\n${att}\n_emAttachNavDelegatedListeners();`,
     sb,
   );
