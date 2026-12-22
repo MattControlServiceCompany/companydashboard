@@ -2539,6 +2539,9 @@ async function siteResetAllMeterTableSettings() {
    site-ui.js delegates to this array and should NOT maintain its own copy.
 */
 var RELEASE_NOTES = [
+  { v: 'v2026.12.22.492', date: '2026-12-22', title: 'A WebCTRL style tree in the Equipment Matrix',
+    items: [ { type: 'new', text: 'Equipment Matrix: a tree on the left shows each building, area and unit. Click a building, an area or a unit to see only its rows. Click it again to see all rows.' },
+      { type: 'new', text: 'The Hide tree button gives the table the full width.' } ] },
   { v: 'v2026.12.22.491', date: '2026-12-22', title: 'A WebCTRL style tree in VAV Check and Trend Graphs',
     items: [ { type: 'new', text: 'VAV Check: a tree on the left shows the building, the areas and the boxes in the same order as WebCTRL. Click an area to see its boxes, click a box to see its checks.' },
       { type: 'new', text: 'Trend Graphs: a tree on the left shows each project, building and unit. Click a unit to see its points together. Click a building or an area to see all its zone temperatures, 12 on a page.' },
