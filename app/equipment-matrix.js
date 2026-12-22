@@ -425,6 +425,18 @@ function emSetRawView() {
   if (!data) return; // DB not ready yet — user will re-click after load
   emRenderTable(data, _emFilters);
 }
+/* ── emSetChecklistView ─────────────────────────────────────────────────────
+   The Checklist view (app/equipment-checklist.js): one row per unit, what we have and what is still to get.
+   Selects its own mode directly, like Audit View and Raw View. Nothing is written.                     */
+function emSetChecklistView() {
+  _emDrillBuilding = null;
+  _emViewMode = 'checklist';
+  emSyncViewModeControls();
+  emRefreshBldgFilterOptions();
+  var data = emLoadMatrix(window._emActivePid);
+  if (!data) return; // skip-ok: the database is not ready yet; the Checklist button draws the view at the next click
+  emRenderTable(data, _emFilters);
+}
 /* Legacy alias — kept in case any caller still uses emToggleViewMode()    */
 function emToggleViewMode() {
   if (_emViewMode === 'audit') {
@@ -502,6 +514,7 @@ function emSyncViewModeControls() {
   var rawBtn = document.getElementById('em-raw-btn');
   var sequenceBtn = document.getElementById('em-sequence-btn');
   var countsBtn = document.getElementById('em-counts-btn');
+  var checklistBtn = document.getElementById('em-checklist-btn');
 
   // Helper: set active accent style on a button
   function setActive(btn) {
@@ -521,8 +534,18 @@ function emSyncViewModeControls() {
   // The Counts button is active only in the Counts view (item 6715c224); the branches below set the other four.
   if (_emViewMode === 'counts') setActive(countsBtn);
   else setInactive(countsBtn);
+  if (_emViewMode === 'checklist') setActive(checklistBtn);
+  else setInactive(checklistBtn);
 
   if (_emViewMode === 'counts') {
+    if (rawToggles) rawToggles.style.display = 'none';
+    if (dynControls) dynControls.style.display = 'none';
+    if (auditInfo) auditInfo.style.display = 'none';
+    setInactive(auditBtn);
+    setInactive(rawBtn);
+    setInactive(summaryBtn);
+    setInactive(sequenceBtn);
+  } else if (_emViewMode === 'checklist') {
     if (rawToggles) rawToggles.style.display = 'none';
     if (dynControls) dynControls.style.display = 'none';
     if (auditInfo) auditInfo.style.display = 'none';
@@ -4557,7 +4580,7 @@ var _emDrillBuilding = null; // null = summary table; string = per-building deta
 var _emHiddenGroups = {};
 var _emShowAllDynCols = false; // when false, limit dynamic point columns to top 20 by frequency
 var EM_DYN_COL_LIMIT = 20; // max dynamic point columns shown by default
-var _emViewMode = 'audit'; // 'audit' = ASHRAE 36 compliance columns; 'raw' = raw point columns; 'summary' = aggregated card view; 'counts' = equipment counts by type and building (6715c224); 'sequence' = Sequence of Operations generator (SOO Phase 3, item 3f1415af)
+var _emViewMode = 'audit'; // 'audit' = ASHRAE 36 compliance columns; 'raw' = raw point columns; 'summary' = aggregated card view; 'counts' = equipment counts by type and building (6715c224); 'sequence' = Sequence of Operations generator (SOO Phase 3, item 3f1415af); 'checklist' = one row per unit, what we have and what is still to get (app/equipment-checklist.js)
 // Sequence view (Phase 3) state — module-level so it survives re-renders within the view, reset when the building/equipment-type scope changes (see emRenderSequenceView).
 var _emSeqUnchecked = new Set(); // rowIds explicitly excluded from the current building/type scope's default "all checked" selection
 var _emSeqLastKey = ''; // building+'|'+category, used to detect a scope change and reset _emSeqUnchecked
@@ -5360,6 +5383,7 @@ function emRenderToolbar(data, pid, projBadge) {
     '<span style="font-size:11px;color:var(--text3)">View:</span>' +
     '<button id="em-audit-btn" class="btn btn-sm" onclick="emSetAuditView()" style="height:28px;font-size:11px;background:var(--accent);color:#fff;border-color:transparent">Audit View</button>' +
     '<button id="em-raw-btn" class="btn btn-ghost btn-sm" onclick="emSetRawView()" style="height:28px;font-size:11px">Raw View</button>' +
+    '<button id="em-checklist-btn" class="btn btn-ghost btn-sm" onclick="emSetChecklistView()" title="One row for every unit: what pictures, set points, trends and sequences we have, and what is still to get" style="height:28px;font-size:11px;background:var(--s2);color:var(--text2);border-color:var(--border)">Checklist</button>' +
     '<button id="em-summary-btn" class="btn btn-ghost btn-sm" onclick="emSetSummaryView()" title="Aggregated stats grouped by building and equipment type" style="height:28px;font-size:11px;background:var(--s2);color:var(--text2);border-color:var(--border)">Summary</button>' +
     '<button id="em-counts-btn" class="btn btn-ghost btn-sm" onclick="emSetCountsView()" title="How many of each type of equipment there are, with motor speed, carbon dioxide and humidity sensors, and estimated motor size" style="height:28px;font-size:11px;background:var(--s2);color:var(--text2);border-color:var(--border)">Counts</button>' +
     '<button id="em-sequence-btn" class="btn btn-ghost btn-sm" onclick="emSetSequenceView()" title="Generate a Sequence of Operations document for selected equipment" style="height:28px;font-size:11px;background:var(--s2);color:var(--text2);border-color:var(--border)">Sequence</button>' +
@@ -5500,8 +5524,8 @@ function emGetColDefs(projId) {
     // Milestone 2: renamed from "Control Program" — shows classified equipment type
     { key: 'category', label: 'Equipment Type', group: 'id', width: 130, isCategory: true },
     // BAS review checklist (2026-10-23). Heating Type, Points and Review are computed per row by
-    // emRowCalc (one function each, shared with the CSV export); Screenshot is saved per row in
-    // data.edits like Notes. colFilter = gets a dropdown under its header (emFilterByCols).
+    // emRowCalc (one function each, shared with the CSV export). The Screenshot tick column is gone (2026-12-22): the
+    // Checklist view reads the picture list instead. colFilter = gets a dropdown under its header (emFilterByCols).
     {
       key: 'heatingType',
       label: 'Heating Type',
@@ -5519,15 +5543,6 @@ function emGetColDefs(projId) {
       width: 70,
       isComputed: true,
       hint: 'Every Building Automation System point imported for this unit, counted by point path. The Audit view shows fewer: it counts point types (ASHRAE Points plus Other). Hover for the point names. Click to open the full list.',
-    },
-    {
-      key: 'screenshot',
-      label: 'Screenshot',
-      group: 'id',
-      width: 100,
-      isScreenshot: true,
-      colFilter: true,
-      hint: 'Tick when you took the screenshot of this piece. Saved with the project.',
     },
     {
       key: 'review',
@@ -8335,20 +8350,44 @@ function _emHasNoControlProgram(row) {
   return !String(row.equipName || '').trim() || emRowPointCount(row) === 0;
 }
 
+// THE ONE tree order of units: the WebCTRL location path part by part (numbers in number order, "Area 2" before "Area 10"), then the control
+// program name (VAV-1-2 before VAV-1-10). A row with no location comes after the rows that have one, by its building name. The sample below, the Checklist view and its
+// Excel file all call emTreeOrderCompare. The path is cut by BasDiff.pathParts (the one path reader).
+var _emTreeCollator = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' });
+var _emTreeKeyCache = new WeakMap(); // row -> { location, building, parts, name }
+function emTreeOrderKey(row) {
+  var location = row.bacnetLocation || '';
+  var building = row.building || '';
+  var hit = _emTreeKeyCache.get(row);
+  if (hit && hit.location === location && hit.building === building) return hit;
+  hit = { location: location, building: building, parts: location ? BasDiff.pathParts(location) : [building], name: row.equipName || '' };
+  _emTreeKeyCache.set(row, hit);
+  return hit;
+}
+function emTreeOrderCompare(rowA, rowB) {
+  var a = emTreeOrderKey(rowA);
+  var b = emTreeOrderKey(rowB);
+  if (!!a.location !== !!b.location) return a.location ? -1 : 1; // a row with no location (nothing to place in the tree) comes after the rows that have one
+  var shared = Math.min(a.parts.length, b.parts.length);
+  for (var i = 0; i < shared; i++) {
+    var byPart = _emTreeCollator.compare(a.parts[i], b.parts[i]);
+    if (byPart) return byPart;
+  }
+  if (a.parts.length !== b.parts.length) return a.parts.length - b.parts.length; // the folder before the folders inside it
+  return _emTreeCollator.compare(a.name, b.name);
+}
+
 // First row of each (building, equipment type) in WebCTRL tree order (location, then control program).
 // Sub-component rows (VFD Integration, Supply/Return Duct) and rows with no control program are never the sample.
 function _emSampleMap(rowsInProject) {
   var hit = _emSampleCache.get(rowsInProject);
   if (hit && hit.n === rowsInProject.length) return hit.map;
   var best = {};
-  var order = function (r) {
-    return (r.bacnetLocation || '') + '\u0001' + (r.equipName || '');
-  };
   rowsInProject.forEach(function (r) {
     if (!r || emIsPhantomRow(r) || _emHasNoControlProgram(r)) return;
     var key = (r.building || '') + '\u0001' + emFormatEquipTypeLabel(r);
     var cur = best[key];
-    if (!cur || order(r).localeCompare(order(cur), undefined, { numeric: true, sensitivity: 'base' }) < 0) best[key] = r;
+    if (!cur || emTreeOrderCompare(r, cur) < 0) best[key] = r;
   });
   var map = new Map();
   Object.keys(best).forEach(function (k) {
@@ -8407,7 +8446,6 @@ function emRowCalc(row) {
 function emColFilterMatch(row, def, sel, edits) {
   var v = emGetCellValByDef(row, def, edits);
   var blank = v === null || v === undefined || v === '';
-  if (def.isScreenshot) return sel === 'Done' ? v === 'Y' : v !== 'Y';
   if (sel === EM_FILTER_NONBLANK) return !blank;
   if (sel === EM_FILTER_BLANK) return blank;
   if (def.key === 'review') return String(v).split('; ').indexOf(sel) !== -1;
@@ -8427,11 +8465,6 @@ function emFilterByCols(rows, defs, cols, edits) {
 }
 
 function emColFilterOptions(def, rows, edits) {
-  if (def.isScreenshot)
-    return [
-      { value: 'Done', label: 'Done' },
-      { value: 'Not done', label: 'Not done' },
-    ];
   var seen = {};
   var vals = [];
   rows.forEach(function (r) {
@@ -8495,18 +8528,6 @@ function emSetColFilter(key, value) {
   _emFilters.cols = cols;
   var data = emLoadMatrix(window._emActivePid);
   if (data) emRenderTable(data, _emFilters);
-}
-
-// Saves the Screenshot tick per row, the same way Notes are saved (data.edits through emSetAssetEdit).
-function emSetScreenshot(rowId, done) {
-  var p = emSetAssetEdit(window._emActivePid, rowId, 'screenshot', done ? 'Y' : '');
-  if (_emFilters.cols && _emFilters.cols.screenshot) {
-    p.then(function () {
-      var data = emLoadMatrix(window._emActivePid);
-      if (data) emRenderTable(data, _emFilters);
-    });
-  }
-  return p;
 }
 
 function emGetCellValByDef(row, def, edits) {
@@ -8901,9 +8922,7 @@ function _emAttachNavDelegatedListeners() {
   document.addEventListener('change', function (e) {
     var t = e.target;
     if (!t || !t.hasAttribute) return;
-    if (t.hasAttribute('data-em-shot')) {
-      emSetScreenshot(t.getAttribute('data-em-shot'), t.checked);
-    } else if (t.hasAttribute('data-em-colfilter')) {
+    if (t.hasAttribute('data-em-colfilter')) {
       emSetColFilter(t.getAttribute('data-em-colfilter'), t.value);
     }
   });
@@ -8986,6 +9005,11 @@ function emRenderTable(data, filters) {
   if (_emViewMode === 'sequence') {
     emRenderSequenceView(data, filters);
     return;
+  }
+  // Route to the Checklist view (app/equipment-checklist.js)
+  if (_emViewMode === 'checklist') {
+    ecRenderChecklist(data, filters);
+    return; // skip-ok: the Checklist view draws its own table, units and picture rows
   }
   emSyncViewModeControls();
 
@@ -9270,9 +9294,9 @@ function emRenderTable(data, filters) {
       var cellClass =
         (def.isLive || def.isDynPoint ? ' em-mono' : '') +
         (isEmpty ? ' em-cell-empty' : '') +
-        (isEdited && !def.isScreenshot ? ' em-cell-edited' : '');
+        (isEdited ? ' em-cell-edited' : '');
       var cellClassAttr = cellClass ? ' class="' + cellClass.slice(1) + '"' : '';
-      if (_emEditMode && !def.isComputed && !def.isScreenshot) {
+      if (_emEditMode && !def.isComputed) {
         cells +=
           '<td contenteditable="true" data-em-ek="' +
           _escHtml(def.key) +
@@ -11300,8 +11324,15 @@ function emRenderAuditTableBody(data, filters) {
 
   // Page Total row removed (2026-09-23) — pageRows === filtered now, so it was a duplicate
   // of the Total row. Total row kept.
-  var allTotals = emComputeAuditFooterTotals(filtered, defs, filters);
-  var tfootHtml = '<tfoot>' + buildAuditFooterRow(allTotals, defs, 'Total', true) + '</tfoot>';
+  // An area or unit chosen in the tree: the Total row still counts the whole building, and says so ("Building total").
+  var footerRows = filtered;
+  if (filters.tree) {
+    footerRows = emFilterRows(rows, Object.assign({}, filters, { tree: null })).filter(function (row) {
+      return !emIsPhantomRow(row);
+    });
+  }
+  var allTotals = emComputeAuditFooterTotals(footerRows, defs, filters);
+  var tfootHtml = '<tfoot>' + buildAuditFooterRow(allTotals, defs, filters.tree ? 'Building total' : 'Total', true) + '</tfoot>';
 
   // Write header skeleton immediately, same lazy row-append pattern as Raw View (see
   // emRenderTable's large-table branch comment, 2026-09-23, fix/em-render-performance) — an
@@ -12737,14 +12768,6 @@ function emTogglePointDrawer(rowId) {
 
 function emFormatCell(val, def, row) {
   // BAS review checklist columns (2026-10-23).
-  if (def.isScreenshot)
-    return (
-      '<input type="checkbox" data-em-shot="' +
-      _escHtml(row ? row.id : '') +
-      '"' +
-      (val === 'Y' ? ' checked' : '') +
-      ' aria-label="Screenshot taken" style="cursor:pointer">'
-    );
   if (def.key === 'review') {
     if (!val) return '';
     return (
@@ -12841,7 +12864,7 @@ function emIsPhantomRow(row) {
 /* ── EQUIPMENT MATRIX TREE (backlog 789041bb) ───────────────────────────────────────────────
    The tree on the left of the table is BasTree (the one tree): building (row.building) > area (BasDiff.areaParts of row.bacnetLocation) > unit (row.equipName).
    A click on a building is the building filter. A click on an area or a unit sets _emFilters.tree, which emFilterRows reads (the one toolbar filter).
-   Audit View and Raw View show the tree; Summary, Counts and Sequence hide it and end the area or unit filter. Nothing is stored but the
+   Audit View, Raw View and the Checklist view show the tree; Summary, Counts and Sequence hide it and end the area or unit filter. Nothing is stored but the
    Hide tree / Show tree choice and the open branches (localStorage, this browser). */
 var EM_TREE_KEY = 'ch_eqmatrix_tree';
 var EM_TREE_OPEN_KEY = 'ch_eqmatrix_tree_open_';
@@ -12912,7 +12935,7 @@ function emTreeSelect(node) {
 function emTreeDraw(data, filters) {
   var host = document.getElementById('em-tree');
   if (!host || !data) return; // skip-ok: no matrix page is open, so there is no tree to draw
-  var inView = _emViewMode === 'audit' || _emViewMode === 'raw';
+  var inView = _emViewMode === 'audit' || _emViewMode === 'raw' || _emViewMode === 'checklist';
   if (!inView || !BasTree.shown(EM_TREE_KEY)) filters.tree = null; // a part of the data never shows without its tree
   var toggle = document.getElementById('em-tree-toggle');
   if (toggle) {

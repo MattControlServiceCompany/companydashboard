@@ -8,7 +8,7 @@
 //              emLoadMatrix, emGetColDefs/emGetCellVal) evaluated in the page, and equal the counts made from the generating file.
 //   NO-EDIT    Edit then Save Edits with nothing changed: stored data byte-equal. Focus and leave a cell: no write. Every view, filter, sort, column
 //              group, drawer: no write.
-//   ONE EDIT   an import, a cell edit, Add Row, Add Column, Screenshot tick, Delete row: the diff is exactly that path in that key; the other keys
+//   ONE EDIT   an import, a cell edit, Add Row, Add Column, Delete row: the diff is exactly that path in that key; the other keys
 //              (en_projects, the other project) are byte-equal.
 //   RELOAD     the imported rows, the edits and the custom column are shown after a reload.
 //   OUTPUTS    "Export CSV" (parsed in node, every cell compared to emGetCellVal) and "Export Setpoints & Schedules" (xlsx unzipped, headers and rows).
@@ -240,12 +240,6 @@ async function main(srv) {
     const txt = async (rid, key) => (await cell(rid, key).textContent()).trim();
     check((await txt(HALL_VAV1, 'notes')) === NOTE && (await txt(HALL_VAV2, 'floor')) === '0' && (await txt(HALL_VAV2, 'existingScheduleText')) === 'Acme X', 'RELOAD: the three edited cells show the stored edits');
     check(await cell(HALL_VAV1, 'notes').evaluate((e) => e.classList.contains('em-cell-edited')), 'RELOAD: an edited cell carries the edited mark');
-    // Screenshot tick (a checkbox, saved like a note)
-    r = await actDump(S, async () => { await P.locator('tr[data-em-rid="' + HALL_VAV2 + '"] input[data-em-shot]').check(); await sleep(400); });
-    check(c.onlyKeys(r, [MX(PID)]) && r.changed[0].paths.join() === 'edits.' + HALL_VAV2 + '::screenshot' && pick(r.after, MX(PID)).edits[HALL_VAV2 + '::screenshot'] === 'Y', 'ONE EDIT: the Screenshot tick stores "Y" at edits.<row>::screenshot only (' + short(r) + ')');
-    r = await actDump(S, async () => { await P.locator('tr[data-em-rid="' + HALL_VAV2 + '"] input[data-em-shot]').uncheck(); await sleep(400); });
-    check(pick(r.after, MX(PID)).edits[HALL_VAV2 + '::screenshot'] === '' && r.changed[0].paths.length === 1, 'un-ticking stores an empty value at the same path');
-
     // ===================== ROW 6: + Add Row, + Column, Delete row =====================
     console.log('[row 6] Add Row, Add Column, Delete row');
     r = await actDump(S, async () => { await P.locator('#em-add-row-btn').click(); await sleep(500); });

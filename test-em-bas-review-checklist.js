@@ -1,6 +1,6 @@
 // test-em-bas-review-checklist.js
 // Unit tests for the BAS review checklist in the Equipment Matrix Raw view: Heating Type, Points,
-// Review and Screenshot columns, and the shared column dropdown filter.
+// Review columns (the Screenshot tick column is gone: the Checklist view replaces it), and the shared column dropdown filter.
 // Loads the REAL app/equipment-matrix.js into a Node vm sandbox - no reimplementation of any rule.
 // Fixtures are 100% SYNTHETIC (fake building and equipment names).
 // Run: node test-em-bas-review-checklist.js   (from the repo root)
@@ -50,6 +50,8 @@ function loadSandbox() {
   sandbox.window = sandbox;
   sandbox.DB = { isReady: () => true };
   vm.createContext(sandbox);
+  // The tree order of the sample (emTreeOrderCompare) reads the path with BasDiff, the one path reader.
+  vm.runInContext(fs.readFileSync(path.join(__dirname, 'app', 'bas-diff.js'), 'utf8'), sandbox, { filename: 'app/bas-diff.js' });
   vm.runInContext(src, sandbox, { filename: SRC_PATH });
   return sandbox;
 }
@@ -158,15 +160,12 @@ const cell = sb.emFormatCell(4, { key: 'pointCount' }, rows[1]);
 assertTrue(cell.indexOf('Air Flow') !== -1 && cell.indexOf('Air Source Minimum') !== -1, 'Points hover lists names');
 assertTrue(sb.emBuildAllPointsTableHtml(rows[1]).indexOf('All Building Automation System Points (4 captured)') !== -1, 'drawer uses the same list');
 
-// 9. Columns exist and Screenshot saves as an edit like Notes.
+// 9. Columns exist; the Screenshot tick column is gone (the Checklist view, app/equipment-checklist.js, replaces it).
 const defs = sb.emGetColDefs();
 const keys = defs.map((d) => d.key);
-['heatingType', 'pointCount', 'review', 'screenshot', 'notes'].forEach((k) => assertTrue(keys.indexOf(k) !== -1, 'column ' + k));
-const shotDef = defs.filter((d) => d.key === 'screenshot')[0];
-assertEqual(sb.emGetCellValByDef(rows[0], shotDef, {}), '', 'screenshot empty by default');
-assertEqual(sb.emGetCellValByDef(rows[0], shotDef, { [rows[0].id + '::screenshot']: 'Y' }), 'Y', 'screenshot read from edits');
-assertTrue(sb.emFormatCell('Y', shotDef, rows[0]).indexOf(' checked') !== -1, 'checkbox checked when Y');
-assertEqual(sb.emFormatCell('', shotDef, rows[0]).indexOf(' checked'), -1, 'checkbox clear when blank');
+['heatingType', 'pointCount', 'review', 'notes'].forEach((k) => assertTrue(keys.indexOf(k) !== -1, 'column ' + k));
+assertEqual(keys.indexOf('screenshot'), -1, 'no Screenshot column');
+assertEqual(typeof sb.emSetScreenshot, 'undefined', 'no Screenshot save function');
 
 // 10. Shared column dropdown filter.
 const revDef = defs.filter((d) => d.key === 'review')[0];
@@ -179,10 +178,6 @@ assertEqual(blank.length + nonBlank.length, rows.length, '(blank) is the complem
 assertEqual(sb.emFilterByCols(rows, defs, { review: 'No control program' }, {}).length, 1, 'one reason');
 const opts = sb.emColFilterOptions(revDef, rows, {}).map((o) => o.value);
 assertTrue(opts.indexOf('(non-blank)') !== -1 && opts.indexOf('No control program') !== -1, 'review options');
-assertEqual(sb.emColFilterOptions(shotDef, rows, {}).map((o) => o.value), ['Done', 'Not done'], 'screenshot options');
-const edits = { [rows[2].id + '::screenshot']: 'Y' };
-assertEqual(sb.emFilterByCols(rows, defs, { screenshot: 'Done' }, edits).length, 1, 'Done');
-assertEqual(sb.emFilterByCols(rows, defs, { screenshot: 'Not done' }, edits).length, rows.length - 1, 'Not done');
 assertEqual(sb.emFilterByCols(rows, defs, { heatingType: sb.emRowCalc(hp).heatingType }, {}).length, 0, 'heating type filter, none match');
 assertEqual(sb.emFilterByCols(rows, defs, {}, {}).length, rows.length, 'no filter keeps all rows');
 assertTrue(sb.emColFilterSelectHtml(revDef, rows, {}, '(non-blank)').indexOf('selected') !== -1, 'current choice stays selected');
@@ -192,33 +187,7 @@ const ci = defs.findIndex((d) => d.key === 'review');
 assertEqual(sb.emGetCellVal(rows[1], ci, {}), sb.emGetCellValByDef(rows[1], revDef, {}), 'export cell equals table cell');
 void htDef;
 
-// 12. Screenshot tick survives a reload: saved in data.edits, rebuilt from the store, read back.
-const PID = 'fake-proj-1';
-sb._emActivePid = PID;
-store['en_eqmatrix_' + PID] = JSON.stringify({ rows: rows, importedAt: null, buildings: [] });
-const shotRowId = rows[2].id;
-const shotKey = shotRowId + '::screenshot';
-const reloaded0 = sb.emLoadMatrix(PID);
-assertEqual(sb.emGetCellValByDef(reloaded0.rows.filter((r) => r.id === shotRowId)[0], shotDef, reloaded0.edits || {}), '', 'before tick: blank');
-let tickDone = false;
-sb.emSetScreenshot(shotRowId, true).then(() => {
-  tickDone = true;
-  const saved = JSON.parse(store['en_eqmatrix_' + PID]);
-  assertEqual(saved.edits[shotKey], 'Y', 'tick stored in data.edits');
-  const back = sb.emLoadMatrix(PID);
-  const backRow = back.rows.filter((r) => r.id === shotRowId)[0];
-  assertEqual(sb.emGetCellValByDef(backRow, shotDef, back.edits), 'Y', 'tick read back after reload');
-  assertEqual(sb.emFilterByCols(back.rows, defs, { screenshot: 'Done' }, back.edits).length, 1, 'Done filter finds the ticked row after reload');
-  return sb.emSetScreenshot(shotRowId, false).then(() => {
-    const cleared = sb.emLoadMatrix(PID);
-    assertEqual(sb.emGetCellValByDef(backRow, shotDef, cleared.edits), '', 'untick persists');
-    finish();
-  });
-}).catch((e) => {
-  fail++;
-  failures.push('screenshot reload test threw: ' + e);
-  finish();
-});
+finish();
 
 function finish() {
   console.log('em bas review checklist: pass ' + pass + ', fail ' + fail);
@@ -227,9 +196,3 @@ function finish() {
     process.exit(1);
   }
 }
-process.on('exit', () => {
-  if (!tickDone) {
-    console.log('FAIL screenshot reload test did not complete');
-    process.exitCode = 1;
-  }
-});

@@ -935,6 +935,29 @@
     sensorZero: ['flowSet', 'damper', 'flow'],
     co2: ['co2'],
   };
+  // The point names of the roles that the required proofs need and that this list of graph point names does not hold, as the names the
+  // check looks for ("Zone Airflow Set Point or Flow Set Point"). The checklist of the Equipment Matrix names them for a box.
+  function missingTrendRoles(pointNames) {
+    var have = {};
+    (pointNames || []).forEach(function (name) {
+      have[String(name || '').trim().toLowerCase()] = true;
+    });
+    var needed = {};
+    TREND_REQUIRED.forEach(function (proof) {
+      TREND_NEEDS[proof].forEach(function (role) {
+        needed[role] = true;
+      });
+    });
+    return Object.keys(TREND_ROLES)
+      .filter(function (role) {
+        return needed[role] && !TREND_ROLES[role].some(function (alias) {
+          return have[alias.toLowerCase()];
+        });
+      })
+      .map(function (role) {
+        return TREND_ROLES[role].join(' or ');
+      });
+  }
   var TREND_RULE_TEXT = {
     airflow:
       'While the airflow setpoint is above 0 and has not changed for ' + RULES.AIRFLOW_STABLE_MIN + ' minutes (and not in the first ' + RULES.AIRFLOW_SETTLE_MIN +
@@ -1589,6 +1612,7 @@
     TREND_REQUIRED: TREND_REQUIRED,
     TREND_RULE_TEXT: TREND_RULE_TEXT,
     TREND_ROLES: TREND_ROLES,
+    missingTrendRoles: missingTrendRoles,
     trendEvidence: trendEvidence,
     matchTrendUnit: matchTrendUnit,
     planTrendUnits: planTrendUnits,
