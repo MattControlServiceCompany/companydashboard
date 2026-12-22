@@ -15949,20 +15949,74 @@ function notifyBillsImported(projId, bldgId, meterId, addedBills) {
   if (!target) return;
   addNotif({ title: 'Bills Imported', ...billsImportedNotifText(target, addedBills), target });
 }
+// Open a project on one of its tabs (a notice or a badge that points to a tab).
+function openProjectTab(projId, tab) {
+  if (String(window._activeProjId) !== String(projId) || document.getElementById('projDetailView')?.style.display !== 'flex') openDetail(projId);
+  sPTab(tab, null);
+}
 function notifOpen(id) {
   const n = notifications.find((x) => x.id === id);
   if (!n || !n.target) return;
   const p = document.getElementById('notifPanel');
   if (p) p.style.display = 'none';
-  udGoToMeterBills(n.target.projId, n.target.bldgId, n.target.meterId, n.target.start);
+  if (n.target.tab) openProjectTab(n.target.projId, n.target.tab);
+  else udGoToMeterBills(n.target.projId, n.target.bldgId, n.target.meterId, n.target.start);
+}
+// A notice that follows the data (it has a `key`): a click on its X is kept in this browser, so the same key does not come back.
+// The dismissed keys: localStorage `ch_notifs_dismissed` = ["<key>", ...].
+function loadNotifDismissed() {
+  try {
+    const r = JSON.parse(localStorage.getItem('ch_notifs_dismissed'));
+    return Array.isArray(r) ? r : [];
+  } catch (e) {
+    return [];
+  }
+}
+function saveNotifDismissed(keys) {
+  try {
+    localStorage.setItem('ch_notifs_dismissed', JSON.stringify(keys));
+    // skip-ok: the browser refused to store the list; the notice then shows again at the next load, nothing is lost
+  } catch (e) {}
+}
+function dismissNotifKeys(list) {
+  const keys = list.map((n) => n.key).filter(Boolean);
+  if (keys.length) saveNotifDismissed(Array.from(new Set(loadNotifDismissed().concat(keys))));
+}
+// Make the notices whose key starts with `prefix` match `wanted` = [{ key, title, place, detail, target }]:
+// a notice whose key is not wanted any more goes away (done by someone else, covered, date passed); a wanted key that is not in the bell
+// and was not dismissed is added; one that is there keeps its time and gets the new text. Dismissed keys that are not wanted any more are dropped.
+function syncNotifs(prefix, wanted) {
+  const wantedKeys = new Set(wanted.map((w) => w.key));
+  const before = JSON.stringify(notifications);
+  notifications = notifications.filter((n) => !(n.key && n.key.startsWith(prefix) && !wantedKeys.has(n.key)));
+  const dismissed = loadNotifDismissed();
+  const stillDismissed = dismissed.filter((k) => !k.startsWith(prefix) || wantedKeys.has(k));
+  if (stillDismissed.length !== dismissed.length) saveNotifDismissed(stillDismissed);
+  let nextId = Date.now();
+  wanted.forEach((w) => {
+    const have = notifications.find((n) => n.key === w.key);
+    if (have) Object.assign(have, { title: w.title, place: w.place, detail: w.detail, target: w.target });
+    else if (!stillDismissed.includes(w.key)) {
+      while (notifications.some((n) => n.id === nextId)) nextId++;
+      notifications.unshift({ id: nextId++, time: new Date().toISOString(), ...w });
+    }
+  });
+  if (JSON.stringify(notifications) !== before) {
+    saveNotifs();
+    refreshNotifUI();
+    const panel = document.getElementById('notifPanel');
+    if (panel && panel.style.display === 'block') renderNotifList();
+  }
 }
 function clearNotif(id) {
+  dismissNotifKeys(notifications.filter((n) => n.id === id));
   notifications = notifications.filter((n) => n.id !== id);
   saveNotifs();
   refreshNotifUI();
   renderNotifList();
 }
 function clearAllNotifs() {
+  dismissNotifKeys(notifications);
   notifications = [];
   saveNotifs();
   refreshNotifUI();
@@ -15992,7 +16046,7 @@ function renderNotifList() {
   el.innerHTML = notifications
     .map((n) => {
       const when = notifWhen(new Date(n.time));
-      const link = n.target ? ` onclick="notifOpen(${n.id})" style="flex:1;min-width:0;cursor:pointer" title="Open this meter's Bills tab"` : ` style="flex:1;min-width:0"`;
+      const link = n.target ? ` onclick="notifOpen(${n.id})" style="flex:1;min-width:0;cursor:pointer" title="${n.target.tab ? 'Open the Calendar tab' : "Open this meter's Bills tab"}"` : ` style="flex:1;min-width:0"`;
       return `<div style="display:flex;gap:10px;padding:11px 16px;border-bottom:1px solid var(--border);align-items:flex-start">
             <div${link}>
               <div style="font-size:13px;font-weight:600;margin-bottom:2px">${_escHtml(n.title)}</div>
@@ -16029,6 +16083,7 @@ window.addEventListener('DOMContentLoaded', function () {
     loadNotifs();
     refreshNotifUI();
     init();
+    if (window.sactQueueRefresh) window.sactQueueRefresh(); // the calendar notices (app/sched-actions.js), when the browser is idle
     // Reset pending-write counter so init-time IDB writes (baseline inheritance,
     // migrations) do not trip the beforeunload guard.  Any user-initiated DB.set()
     // (bill save, import, settings change) happens on a later event-loop tick, so

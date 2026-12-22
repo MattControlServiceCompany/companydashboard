@@ -2640,6 +2640,7 @@ function renderSidebarFolders() {
             <span class="spfi-icon">${icon}</span>
             <span class="spfi-name" title="${_escHtml(p.name)}">${_escHtml(nm)}</span>
             ${flagBadge}
+            ${window.sactBadgeHtml ? window.sactBadgeHtml(p.id, 'sidebar') : ''}
             ${pt > 0 ? `<span class="spfi-badge" title="${pt} open task${pt === 1 ? '' : 's'}">${pt}</span>` : ''}
           </button>`;
     })

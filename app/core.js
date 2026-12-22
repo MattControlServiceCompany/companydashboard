@@ -3900,7 +3900,7 @@ function _getProjTabHTML() {
       if (PROJ_TABS_HIDDEN.has(id)) return '';
       const t = PROJ_TABS_DEFAULT.find((x) => x.id === id);
       if (!t) return '';
-      return `<button class="pdt${id === activeTab ? ' active' : ''}" role="tab" aria-selected="${id === activeTab}" draggable="true" data-tab="${id}" onclick="sPTab('${id}',this)"><span class="tab-lbl">${t.label}</span></button>`;
+      return `<button class="pdt${id === activeTab ? ' active' : ''}" role="tab" aria-selected="${id === activeTab}" draggable="true" data-tab="${id}" onclick="sPTab('${id}',this)"><span class="tab-lbl">${t.label}</span>${id === 'district' && window.sactBadgeHtml ? window.sactBadgeHtml(window._activeProjId, 'tab') : ''}</button>`;
     })
     .join('');
 }

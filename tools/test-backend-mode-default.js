@@ -1369,6 +1369,25 @@ const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
     );
   });
 
+  // The bell list and the keys of the dismissed notices belong to one person (2026-12-22): user 2 never gets them, user 1 gets them back.
+  await scenario('S2', async () => {
+    const mine = { ch_notifs: '[{"id":1790000000000,"title":"A-secret"}]', ch_notifs_dismissed: '["sact|1|A-secret|week"]' };
+    const b = await boot({ host: NETLIFY, signedIn: true, server: makeServer({ en_budget_s: { n: 1 } }), lsSeed: Object.assign({}, mine) });
+    const switchTo = async (uid) => {
+      const session = JSON.parse(b.ss.get('ch_sb_session'));
+      session.user_id = uid;
+      b.ss.set('ch_sb_session', JSON.stringify(session));
+      b.ctx.window.CH_AUTH.getUserId = () => uid;
+      b.ctx.window.dispatchEvent({ type: 'chAuthStateChanged' });
+      await tick(300);
+    };
+    const first = b.ctx.window.CH_AUTH.getUserId();
+    await switchTo('user-2');
+    Object.keys(mine).forEach((k) => check('S2 ' + k + ' of user 1 is not left for user 2', b.ls.get(k) === undefined, String(b.ls.get(k))));
+    await switchTo(first);
+    Object.keys(mine).forEach((k) => check('S2 ' + k + ' is back when user 1 signs in again', b.ls.get(k) === mine[k], String(b.ls.get(k))));
+  });
+
   await scenario('P1', async () => {
     const evil = JSON.parse('{"__proto__":{"polluted":1},"constructor":{"prototype":{"polluted":2}},"ok":{"t":5}}');
     const srv = makeServer({
