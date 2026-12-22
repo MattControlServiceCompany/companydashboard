@@ -985,6 +985,9 @@ function sv(id, btn) {
   if (id === 'trendgraphs' && typeof btRenderTrendGraphsPage === 'function') {
     btRenderTrendGraphsPage();
   }
+  if (id === 'vavcheck' && typeof vcRenderPage === 'function') {
+    vcRenderPage();
+  }
   if (id === 'eq-matrix' && typeof initEquipMatrix === 'function') {
     initEquipMatrix(emGetActiveProjId());
   }

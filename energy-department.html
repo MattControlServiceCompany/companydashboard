@@ -9771,6 +9771,15 @@
                 </button>
                 <button data-sb-icon="chart"
                   class="s-item"
+                  data-sidebar-id="vavcheck"
+                  data-fb="energy.sidebar.vavcheck"
+                  onclick="sv('vavcheck', this)"
+                  title="Check the VAV boxes of a building from a WebCTRL point list report"
+                >
+                  <span class="s-ico"></span>VAV Check
+                </button>
+                <button data-sb-icon="chart"
+                  class="s-item"
                   data-sidebar-id="ems"
                   data-fb="energy.sidebar.ems"
                   onclick="sv('ems', this)"
@@ -10745,6 +10754,19 @@
               </div>
             </div>
             <div id="trendgraphs-host" data-fb="energy.trendgraphs.host"></div>
+          </div>
+
+          <!-- VAV CHECK: the boxes of a building checked from WebCTRL point list reports (app/vav-check.js, app/vav-check-page.js) -->
+          <div id="view-vavcheck" class="view" data-fb="energy.vavcheck">
+            <div class="pg-hdr">
+              <div style="display: flex; align-items: baseline; gap: 6px 14px; flex-wrap: wrap">
+                <h1 class="pg-title">VAV <em>Check</em></h1>
+                <p style="font-size: 13px; color: var(--text2); margin: 0">
+                  What works, what looks wrong and what the samples do not show in each VAV box, from WebCTRL point list reports and trend zips
+                </p>
+              </div>
+            </div>
+            <div id="vavcheck-host" data-fb="energy.vavcheck.host"></div>
           </div>
 
           <!-- -------------------------------------------
@@ -17136,9 +17158,9 @@
     <script src="app/sync-classification.js?v=d43b86c6"></script>
     <script src="app/change-history.js?v=e2c294ee"></script>
     <script src="app/db.js?v=cdd95fe1"></script>
-    <script src="app/sync-ui.js?v=72b65f5e"></script>
+    <script src="app/sync-ui.js?v=7eef8947"></script>
     <script src="app/ems-leads-store.js?v=afd63b27"></script>
-    <script src="app/core.js?v=4f263b46"></script>
+    <script src="app/core.js?v=03fa3ed7"></script>
     <script src="app/energy-savings.js?v=4f5f2258"></script>
     <script src="app/bill-analysis.js?v=957bea55"></script>
     <script src="extraction/bill-validation.js?v=ce36eb70"></script>
@@ -17211,6 +17233,8 @@
     <script src="app/hours.js?v=4159b77b"></script>
     <script src="app/scorecard.js?v=38654452"></script>
     <script src="app/bas-trends.js?v=af9e7624"></script>
+    <script src="app/vav-check.js?v=99b1b6a0"></script>
+    <script src="app/vav-check-page.js?v=4763819d"></script>
     <script src="app/bas-alarms.js?v=1ecb501a"></script>
     <script src="app/audit-sequences.js?v=8cf31b52"></script>
     <script src="app/facility-audit.js?v=c7bed3d8"></script>

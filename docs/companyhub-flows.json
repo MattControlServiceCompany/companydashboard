@@ -368,6 +368,41 @@
           "formula": "display only: no calculation of savings, baseline or rate"
         },
         {
+          "id": "vav-check",
+          "name": "VAV Check: point list report, one result per box",
+          "description": "The user imports a WebCTRL point list report (CSV) of one building on the VAV Check sidebar page. csvParseText splits it, emDetectColMap reads the header, VavCheck.readReport finds the boxes (a program with Air Flow and Air Flow Set Point) and keeps only the points the checks read (name and type, never the name alone). The report is saved in en_bas_vavcheck_<projectId> with its time (the epoch in the file name, else the file modified time) and the same report twice is kept once. VavCheck.evaluate runs ten checks per box (PASS, FAIL, CHECK, NO DATA, NOT TESTED; a box is judged only while its air handler runs, VavCheck.airHandler reads Air Source Status) The page lists failing boxes first, filters by location and result, and downloads Excel. Round 3: the Box is the room and tag as WebCTRL has it, the table is grouped by area (VavCheck.evaluate owns the order), a new first check Room temperature, a valve in volts is NOT TESTED (VavCheck.valvePercent), and Import trend zips: btReadTrendZip reads each WebCTRL trend zip, VavCheck.planTrendUnits matches each unit to a box by the building, area and program of the path, VavCheck.trendEvidence works out seven proofs (airflow control, heating, no hot air without a call, room, damper, airflow sensor zero, CO2) from the samples since the Program updated on date and compares each proof with the samples before the update (also before, new since, not tested before, was FAIL or CHECK before); only the results are saved (buildings[b].trends). Round 4: movesAir (airflow setpoint above 0 and airflow above 25 cfm) decides when heating and no hot air are judged, supply air is judged from 30 minutes after the start of a no-call period, heating passes only when the supply air goes above 85 F in a call for heat, one reading of airflow or hot air is CHECK and a trend proof that is PASS at the time of the report settles it, the three snapshot modes are removed, the list shows five trend columns under a two-level header, the import message is one line with a closed list, and the last point list report can be deleted while the trend results and the update date stay. Opening the page writes nothing.",
+          "functions": [
+            "vcRenderPage()",
+            "VavCheck.readReport(rows2d, colMap)",
+            "VavCheck.finishReport(read, fileName, lastModifiedMs, importedBy, nowMs)",
+            "VavCheck.addReport(store, building, report)",
+            "VavCheck.removeReport(store, building, reportId)",
+            "VavCheck.evaluate(reports, options)",
+            "VavCheck.summaryLine(counts)",
+            "VavCheck.exportRows(evaluated)",
+            "VavCheck.exportTrendRows(evaluated)",
+            "VavCheck.trendEvidence(series, options)",
+            "VavCheck.planTrendUnits(units, targets)",
+            "VavCheck.matchTrendUnit(unitPath, targets)",
+            "VavCheck.addTrend(store, building, boxKey, record)",
+            "VavCheck.setProgramUpdated(store, building, at)",
+            "VavCheck.valvePercent(valveRead)",
+            "vcImportTrendZips(files)"
+          ],
+          "files": [
+            "app/vav-check.js",
+            "app/vav-check-page.js",
+            "app/core.js",
+            "app/sync-ui.js",
+            "energy-department.html",
+            "tools/test-vav-check.js",
+            "tools/test-vav-check-page.js",
+            "tools/vav-check-fixture.js"
+          ],
+          "storageKeys": ["en_bas_vavcheck_<pid>"],
+          "formula": "no savings, rate or baseline; trend proofs judge heating and no hot air only while the airflow setpoint is above 0 and the airflow above 25 cfm; air handler running and airflow off setpoint by more than the larger of 10 % or 25 cfm = FAIL (setpoint 0 or air handler not running = NOT TESTED; not running and airflow above 100 cfm = CHECK); heating discharge setpoint from the effective heating setpoint to +20 F; valve at 0 and supply air more than 10 F above the air source supply = FAIL"
+        },
+        {
           "id": "calc-templates-end-use",
           "name": "Calc Templates Read the Building's End-Use Baseline",
           "description": "Chain: Utility Data baseline (or quick annual entry) -> HVAC Load Estimate (per building, owns the end-use split) -> one calc template per replaced item takes its baseline from the load estimate -> monthly quantities to the Energy Savings matrix, priced at baseline-period rates. A template computes quantities only (no dollars, no payback, no rate or cost input). With monthly bills the end-use split is the measured 3-lowest-month baseload split (never a stored snapshot); Rules of Thumb only for annual-only data or a typed override; every number is labelled with its method. End-use inputs (RTU cooling kWh and heating Therms, the BAS Calc Section D baseline) are prefilled from the load estimate and labelled with its source; a typed value stays typed. Solar Production takes its months from the Solar calculator. Fans (phase 6) are modeled from the building's Equipment Matrix supply-fan rows: getEndUse(.., 'fans') sizes each unit from amps, volts and phase (else airflow x W per cfm, else horsepower), counts run hours from the BAS trend (else the matrix, else a stated default), caps the sum by the measured HVAC electric end use and labels every input with its data level (measured trend, Equipment Matrix value, default). Only rows with a fan point count as fans (duct, damper and sensor rows do not). The Fan Savings template reads it for the chosen units: drive on a constant-speed fan, drive in place of a two-speed motor, duct static pressure reset. A drive or two-speed replacement is COUNTED in the total only when the unit's drive status is known no drive (Has variable speed: No, or a speed trend that stays in one range); units of unknown drive status, and units sized by the national average that the user has not confirmed, show their potential on separate lines and stay out of the total and out of Add as Measure. The drive saving is the sourced range FAN_VFD_SAVINGS_RANGE (low 25, mid 35, high 45 percent; the mid is counted); a measured speed trend from BAS Trends (speed bins) wins over the range. The BAS Trends report calls the same fan rules (fanKwFromHp, fanDefaultRunHours, fanResetSavingsFraction). Lighting and plug loads are not modeled yet.",

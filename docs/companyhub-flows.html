@@ -351,6 +351,17 @@ var FLOWS = [
     ]
   },
   {
+    id: 'vav-check', name: 'VAV Check: point list report, one result per box', desc: 'The user imports a WebCTRL point list report (CSV) of one building on the VAV Check sidebar page. VavCheck (app/vav-check.js) finds the boxes, keeps only the points the checks read and runs ten checks per box (PASS, FAIL, CHECK, NO DATA, NOT TESTED). A box is judged only while its air handler runs (VavCheck.airHandler reads Air Source Status): Airflow and Valve are NOT TESTED while it is off. The newest report gives the checks of a box; the same report twice counts once. One snapshot never proves that a box works: the three snapshot modes were removed in round 4. Round 3: the Box is the room and tag, the table is grouped by area, a Room temperature check comes first, a valve in volts is NOT TESTED, and trend zips (Import trend zips) prove airflow control, heating, no hot air without a call, room, damper, airflow sensor zero and CO2 from the samples since the Program updated on date. Round 4: heating and no hot air are judged only while the box moves air (airflow setpoint above 0 and airflow above 25 cfm), supply air in a no-call period is judged from 30 minutes after its start, heating passes only when the supply air goes above 85 F in a call for heat, one reading of airflow or hot air is CHECK and a trend proof that is PASS at the time of the report settles it, the mark before the update is proved (also before, new since, not tested before, was FAIL or CHECK before), the list shows five trend columns under a two-level header, the import message is one line with a closed list per file, and the last point list report can be deleted while the trend results and the update date stay. No savings, rate or baseline is read or written.',
+    path: ['user','energy','ls'],
+    steps: [
+      { from:'user', to:'energy', label:'User picks one or more point list reports in Import point list report', detail:'app/vav-check-page.js importFiles: csvParseText (lib/csv-parser.js), emDetectColMap (app/equipment-matrix.js), VavCheck.readReport and finishReport. The report time is the epoch in the file name, else the file modified time (labelled).' },
+      { from:'energy', to:'ls', label:'VavCheck.addReport saves the report in en_bas_vavcheck_<projectId>', detail:'One object per project: buildings -> reports, newest first. The same report (same content) is kept once. Class SYNCED through the en_bas_ prefix. About 65 KB for a building report of about 80 boxes.' },
+      { from:'user', to:'energy', label:'User opens VAV Check, filters, opens a box or deletes a report', detail:'sv(vavcheck) -> vcRenderPage reads the saved key only (no write). VavCheck.evaluate returns one result per box: failing boxes first. Delete asks first, says what is kept, and the checks are worked out again from the other reports; the trend results and the update date stay, also after the last report.' },
+      { from:'user', to:'energy', label:'User picks WebCTRL trend zips in Import trend zips', detail:'app/vav-check-page.js importTrendZips: btReadTrendZip (app/bas-trends.js, the one zip reader), VavCheck.planTrendUnits matches each unit of a zip to a box by the building, area and program of the path in the file (never the file name; a zip with no box is listed with the reason), VavCheck.trendEvidence works out the seven proofs from the samples since the Program updated on date. The page shows one line ("16 zips read. Trend results saved for 13 boxes. 3 zips not used.") and, closed, one line per zip.' },
+      { from:'energy', to:'ls', label:'VavCheck.addTrend saves only the results in buildings[b].trends[box key]', detail:'States, values, times, sample counts and the zip name; no samples. A newer zip of the same box replaces the older result only when its last sample is newer. The date is saved as buildings[b].programUpdatedAt.' },
+    ]
+  },
+  {
     id: 'project-calendar-feed', name: 'Project page, Calendar tab: calendar feed and what changed', desc: 'The Calendar feed panel shows the saved copy of the district calendar feed and what changed since the last sync. Opening the page or tab makes no call. Only the Sync button calls the calendar-fetch function. A change is a different title, start, end, all-day flag or location; only events inside the overlap of the old and new sync windows count as added or removed.',
     path: ['user','energy','ls'],
     steps: [
@@ -383,7 +394,7 @@ var FLOWS = [
     path: ['user','energy','ls'],
     steps: [
       { from:'user', to:'energy', label:'User confirms or chooses the BAS program(s) for a calendar space, or marks it Off-site', detail:'app/space-map.js. Name suggestions come from BasCoverage.suggestPrograms; Import suggestions reads a CSV in the browser.' },
-      { from:'energy', to:'ls', label:'Map saved; each event is checked against that date's BAS schedule', detail:'computations/bas-coverage.js eventCoverage (the only copy). Writes en_space_map_<pid>; reads en_bas_snap_<pid> and en_cal_snap_<pid>.' },
+      { from:'energy', to:'ls', label:'Map saved; each event is checked against that date\'s BAS schedule', detail:'computations/bas-coverage.js eventCoverage (the only copy). Writes en_space_map_<pid>; reads en_bas_snap_<pid> and en_cal_snap_<pid>.' },
     ]
   },
   {
