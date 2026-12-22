@@ -2539,6 +2539,12 @@ async function siteResetAllMeterTableSettings() {
    site-ui.js delegates to this array and should NOT maintain its own copy.
 */
 var RELEASE_NOTES = [
+  { v: 'v2026.12.22.490', date: '2026-12-22', title: 'VAV Check page and clearer Trend Graphs',
+    items: [ { type: 'new', text: 'VAV Check (left menu, after Trend Graphs): import a WebCTRL point list report and the Cx graph trend zips of a building. The page lists every VAV box by area and room, shows what passes and what to look at, and downloads to Excel.' },
+      { type: 'new', text: 'VAV Check: enter the date of a program update. Each trend result then says if a fault is new since the update or was there before.' },
+      { type: 'changed', text: 'Trend Graphs: each on/off line on a graph has its own color, and the chart background is lighter.' },
+      { type: 'fixed', text: 'Trend Graphs: an on/off point that does not change for more than a day now shows as a line, not as a gap.' },
+      { type: 'changed', text: 'Trend Graphs: units that are not shared show as one sentence with a closed list and a Share them button.' } ] },
   { v: 'v2026.12.20.489', date: '2026-12-20', title: 'Report text 10 pt in every report',
     items: [ { type: 'changed', text: 'The quarterly report, the annual report, the Board Summary, the HVAC Load export and the Building Scorecard now print all text at 10 pt or larger. Long tables continue on the next page with the column headings repeated, so some reports have more pages.' },
       { type: 'changed', text: 'Reports already presented to a client print exactly as they were presented.' } ] },
