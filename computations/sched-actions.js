@@ -16,6 +16,7 @@
 //   setStatus(stored, id, status, who, now) -> { stored, changes }
 //   doneMarks(o) -> { eventId: { doneBy, doneAt, actionId } } events of the Done actions; eventStatus(row, id, ctx) -> the one status of an event for every view
 //   periodUnknown(o) -> events a group with no saved rooms may cover (not a to-do)
+//   dueSoon(o, options) -> { entries, copyAgeDays, uncheckedCount, days } the open actions that start within 7 days (the notice); dueNotes(due) -> plain sentences
 //   todoView(o)        o = periodView input + { stored, now } -> { todo, done, covered, optional, later, status }
 //   wasteFindings(o)   o = { events, map, snaps, groups, tz, today }          -> [finding]
 //   historyRecord(changes, at, by, id)  -> one en_bas_hist record (kind 'action')
@@ -186,7 +187,7 @@
   // that needs it. Events in one unit on one day merge: overlapping or touching uncovered spans become one span. Days with the
   // same merged spans join into one line.
   function computeActions(o) {
-    var ctx = { tz: o.tz, map: o.map, snaps: o.snaps, groups: o.groups, locations: o.locations, scheduleEdits: o.scheduleEdits };
+    var ctx = { tz: o.tz, map: o.map, snaps: o.snaps, groups: o.groups, locations: o.locations, scheduleEdits: o.scheduleEdits, effectCache: {} };
     var units = {};
     Object.keys(o.events || {}).forEach(function (id) {
       var row = o.events[id];
@@ -313,9 +314,10 @@
         return d >= o.from && d <= o.to;
       });
   }
-  function periodNeeds(o) {
+  // actions = optional computeActions(o) result the caller already has (dueSoon works the list out once for reconcile and periodNeeds).
+  function periodNeeds(o, actions) {
     var out = [];
-    computeActions(o).forEach(function (a) {
+    (actions || computeActions(o)).forEach(function (a) {
       var inP = a.dates.filter(function (d) { return d >= o.from && d <= o.to; });
       if (!inP.length) return;
       var rep = repeatOf(a.dates);
@@ -628,15 +630,21 @@
     return t;
   }
 
+  // Whole calendar days from day `from` to day `to` (YYYY-MM-DD, 0 when `to` is not later), counted with CD.addDays (no millisecond math;
+  // the day-count gate allows only calcDays). The ONE day count of this file.
+  function daysBetween(from, to) {
+    var age = 0;
+    for (var c = from; c < to && age < 3660; age++) c = CD.addDays(c, 1);
+    return age;
+  }
+
   // Which saved copies the list is built from, in plain words, so the reader knows how old the data is.
   // o = { snapFetchedAt (ISO or ''), snaps, tz, today, auditLastDay, scheduleEdits }. 'Saved calendar: Nov 3, 2026 (7 days old). Saved BAS schedules: Oct 29, 2026, Oct 30, 2026.'
   function copyNote(o) {
     var out = [];
     if (o.snapFetchedAt) {
       var d = CD.calendarDay(o.snapFetchedAt, o.tz);
-      // Whole calendar days from the copy day to today, counted with CD.addDays (no millisecond math; the day-count gate allows only calcDays).
-      var age = 0;
-      for (var c = d; c < o.today && age < 3660; age++) c = CD.addDays(c, 1);
+      var age = daysBetween(d, o.today);
       out.push('Saved calendar: ' + BD.dateText(d) + ' (' + (age <= 0 ? 'today' : age + (age === 1 ? ' day' : ' days') + ' old') + ').');
     } else out.push('No calendar saved.');
     var days = Object.keys(o.snaps || {}).filter(function (x) { return BD.isDate(x) && o.snaps[x] && o.snaps[x].rows; }).sort();
@@ -649,6 +657,60 @@
       out.push('Newest saved BAS schedule: ' + (newest ? BD.dateText(newest) : 'none') + '. Newest audit log day: ' + BD.dateText(o.auditLastDay) + '. Schedule edits in the audit log since that BAS schedule: ' + since + '.');
     }
     return out.join(' ');
+  }
+
+  // --- the notice: what is due soon ---------------------------------------------------------
+  var DUE_DAYS = 7; // an open action is "due soon" when its first date is today or at most this many days away
+  var COPY_OLD_DAYS = 14; // a saved BAS copy older than this many days is said to be old in every notice
+  // The open actions that start within options.days (default 7) days, one entry for each, for its first date that is today or later.
+  // o = buildInput result. Done and closed actions give nothing (reconcile decides), and so does an action added in WebCTRL (covered).
+  // -> { entries:[{ id, date, daysAway, stage:'week'|'tomorrow', action, todo }], copyAgeDays, uncheckedCount, days }
+  //   stage 'tomorrow' = daysAway 0 or 1 ; todo = the To do row of the card (items, doThis, more) for that action
+  //   copyAgeDays = days since the newest BAS import (null when none) ; uncheckedCount = events in the same days whose place is not
+  //   matched to a BAS space (the check cannot be made). Pure; reads only o.
+  function dueSoon(o, options) {
+    var days = (options && options.days) || DUE_DAYS;
+    var to = CD.addDays(o.today, days);
+    var win = Object.assign({}, o, { from: o.today, to: to });
+    // The full list is the slow step (about 1 s on a large calendar): it is worked out only when an event of these days needs a change.
+    var near = {};
+    Object.keys(o.events || {}).forEach(function (id) {
+      var row = o.events[id];
+      var day = row && row[1] ? CD.calendarDay(row[1], o.tz) : '';
+      if (day >= o.today && day <= to) near[id] = row;
+    });
+    var all = computeActions(Object.assign({}, o, { events: near })).length ? computeActions(o) : [];
+    var stored = reconcile(o, all).stored.actions;
+    var ctx = { tz: o.tz, map: o.map, snaps: o.snaps, groups: o.groups, locations: o.locations, scheduleEdits: o.scheduleEdits, effectCache: {} };
+    var entries = [];
+    periodNeeds(win, all).forEach(function (n) {
+      var s = stored[n.id];
+      if (n.webctrl || (s && s.status !== 'open')) return;
+      var date = n.action.dates.filter(function (d) { return d >= o.today; })[0];
+      if (!date || date > to) return;
+      var daysAway = daysBetween(o.today, date);
+      entries.push({ id: n.id, date: date, daysAway: daysAway, stage: daysAway <= 1 ? 'tomorrow' : 'week', action: n.action, todo: todoRow(win, n, ctx) });
+    });
+    entries.sort(function (a, b) { return a.date < b.date ? -1 : a.date > b.date ? 1 : a.id < b.id ? -1 : 1; });
+    var rows = CD.listView({ events: o.events, last: null, tz: o.tz, from: o.today, to: to, q: '', changesOnly: false }).items.map(function (x) { return x.row; });
+    var imported = latestImport(o.snaps);
+    return {
+      entries: entries,
+      copyAgeDays: imported ? daysBetween(CD.calendarDay(imported, o.tz), o.today) : null,
+      uncheckedCount: BC.checkStatus(rows, { tz: o.tz, map: o.map, snaps: o.snaps, groups: o.groups, locations: o.locations }).notmapped,
+      days: days,
+    };
+  }
+  // The plain sentences that go with a dueSoon result (every notice and the count tooltip say the same words): [] when nothing to say.
+  function dueNotes(due) {
+    var out = [];
+    if (due.copyAgeDays != null && due.copyAgeDays > COPY_OLD_DAYS) {
+      out.push("The site's copy of the WebCTRL schedules is " + due.copyAgeDays + ' days old. Import the schedules again to be sure.');
+    }
+    if (due.uncheckedCount) {
+      out.push(due.uncheckedCount + (due.uncheckedCount === 1 ? ' event' : ' events') + ' in the next ' + due.days + ' days ' + (due.uncheckedCount === 1 ? 'has' : 'have') + ' no equipment linked, so the site cannot check ' + (due.uncheckedCount === 1 ? 'it.' : 'them.'));
+    }
+    return out;
   }
 
   // --- status over time -----------------------------------------------------------------------
@@ -676,12 +738,13 @@
   //   A Done action whose event is still Not covered after a newer BAS import (o.latestImport, ISO; a calendar sync does not count)
   //   reopens with a note. A Done action whose events changed in the calendar (start, end or place) reopens with a note that says so. A closed action whose event is Not covered again reopens.
   // changes = what changed, one { id, text, what } each, for the history.
-  function reconcile(o) {
+  // actions = optional computeActions(o) result the caller already has (same input).
+  function reconcile(o, actions) {
     var now = o.now;
     var store = clone(o.stored);
     var changes = [];
     var cur = {};
-    computeActions(o).forEach(function (a) {
+    (actions || computeActions(o)).forEach(function (a) {
       cur[a.id] = a;
     });
     var ctx = { tz: o.tz, map: o.map, snaps: o.snaps, groups: o.groups, locations: o.locations };
@@ -949,6 +1012,9 @@
     historyRecord: historyRecord,
     groupFor: groupFor,
     latestImport: latestImport,
+    dueSoon: dueSoon,
+    dueNotes: dueNotes,
+    COPY_OLD_DAYS: COPY_OLD_DAYS,
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.SchedActions = api;

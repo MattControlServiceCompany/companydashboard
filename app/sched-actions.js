@@ -31,8 +31,9 @@
     return _escHtml(String(s == null ? '' : s));
   }
   // The page's io for SchedActions.buildInput (computations/sched-actions.js, the one copy of the input rules).
-  function input(pid) {
-    var mx = typeof emLoadMatrix === 'function' ? emLoadMatrix(pid) : null;
+  // lean = true: the Equipment Matrix rows are left out (a large copy); only the room lines of the To do card read them, the notice does not.
+  function input(pid, lean) {
+    var mx = !lean && typeof emLoadMatrix === 'function' ? emLoadMatrix(pid) : null;
     return SchedActions.buildInput(
       {
         get: function (key, fb) {
@@ -81,6 +82,11 @@
     return { text: 'Nothing to change in WebCTRL for ' + per.label + '. All ' + st.checked + ' ' + (st.checked === 1 ? 'event is' : 'events are') + ' covered.', ok: true };
   }
 
+  // A calendar exists when a feed address is set, a feed copy is saved, or manual events exist.
+  function hasCalendar(pid, inp) {
+    var cfg = DB.get('en_cal_cfg_' + pid, null);
+    return !!((cfg && cfg.icsUrl) || inp.snapFetchedAt || Object.keys(inp.events || {}).length);
+  }
   // The ONE reader of the list for the shown period (Calendar tab card and Dashboard tab card both call it): the input, the shown
   // period (window.pcalPeriod), SchedActions.todoView, the headline, and whether the project has a calendar at all.
   // Reads saved data only; writes nothing.
@@ -91,14 +97,12 @@
       return x.row;
     });
     var tv = SchedActions.todoView(Object.assign({}, inp, { from: per.from, to: per.to, rows: rows }));
-    var cfg = DB.get('en_cal_cfg_' + pid, null);
     return {
       inp: inp,
       per: per,
       tv: tv,
       hl: headline(tv.status, tv.todo.length, per, tv.done.length),
-      // A calendar exists when a feed address is set, a feed copy is saved, or manual events exist.
-      hasCalendar: !!((cfg && cfg.icsUrl) || inp.snapFetchedAt || Object.keys(inp.events || {}).length),
+      hasCalendar: hasCalendar(pid, inp),
     };
   }
   // The "Later" line under the list (events after the shown period); '' when none.
@@ -298,13 +302,117 @@
     if (window.pcalUi) window.pcalUi.ensureStyle();
   }
 
+  // --- the notice: events that start within 7 days and are not scheduled in WebCTRL ----------------------------------------
+  // SchedActions.dueSoon decides which lines are due; this part shows the result: one bell notice for each line (and stage), a count on the
+  // Calendar tab and on the project row of the sidebar. It reads the data the page holds in memory and writes nothing to the database.
+  // The notices follow the data: worked out once per data change (page load, calendar sync, BAS import, Done / Open again, data from another
+  // person) and on a new day, not on every draw.
+  var _due = {}; // per project: the SchedActions.dueSoon result of the last data change
+
+  // The one place that says what the count means (the tab badge, the sidebar badge, and their hover text).
+  function countText(due) {
+    var n = due.entries.length;
+    return plural(n, 'schedule', 'schedules') + ' to add in WebCTRL for calendar events in the next ' + due.days + ' days.' + SchedActions.dueNotes(due).map(function (t) { return ' ' + t; }).join('');
+  }
+  // The count badge: the amber chip of the bill count (udFlagBadgeHtml in app/utility-data.js), with a calendar mark. '' for zero.
+  // where = 'tab' (inside the Calendar tab button) or 'sidebar' (project row: a click opens the Calendar tab).
+  function badgeHtml(pid, where) {
+    var due = _due[pid];
+    if (!due || !due.entries.length) return '';
+    var click = where === 'sidebar' ? ' onclick="sactOpenCalendar(event,' + _escHtml(JSON.stringify(pid)) + ')"' : '';
+    return '<span class="sact-due-badge" style="font-size:10px;font-weight:700;color:var(--amber);background:rgba(245,158,11,.12);padding:1px 4px;border-radius:3px;margin-left:' + (where === 'tab' ? '6' : '2') + 'px;flex-shrink:0;white-space:nowrap' + (where === 'sidebar' ? ';cursor:pointer' : '') + '" title="' + esc(countText(due) + (where === 'sidebar' ? ' Click to open the Calendar tab.' : '')) + '"' + click + '>\uD83D\uDCC5 ' + due.entries.length + '</span>';
+  }
+  // The notices of one project: [{ key, title, place, detail, target }]. key = project + line + stage, so the day-before notice is a new one.
+  function noticesOf(pid, due) {
+    var proj = typeof projects !== 'undefined' ? projects.find(function (p) { return String(p.id) === String(pid); }) : null;
+    var notes = SchedActions.dueNotes(due);
+    return due.entries.map(function (e) {
+      var first = e.todo.items[0] || { name: '', when: '', place: '' };
+      var more = e.todo.eventIds.length > 1 ? ' and ' + (e.todo.eventIds.length - 1) + ' more' : '';
+      return {
+        key: 'sact|' + pid + '|' + e.id + '|' + e.stage,
+        title: e.stage === 'tomorrow' ? 'Schedule this event in WebCTRL today' : 'Schedule this event in WebCTRL',
+        place: [proj && proj.name, first.name + more + (first.place ? ' (' + first.place + ')' : '')].filter(Boolean).join(' \u00B7 '),
+        detail: [first.when + '.', e.todo.doThis].concat(notes).join(' '),
+        target: { projId: pid, tab: 'district' },
+      };
+    });
+  }
+  // The bell and the badges follow the data of one project. Reads only; the dismissed notices are kept in this browser (report-engine.js syncNotifs).
+  function updateDue(pid) {
+    var inp = input(pid, true);
+    if (hasCalendar(pid, inp)) _due[pid] = SchedActions.dueSoon(inp);
+    else delete _due[pid];
+    if (typeof syncNotifs === 'function') syncNotifs('sact|' + pid + '|', _due[pid] ? noticesOf(pid, _due[pid]) : []);
+  }
+  // Draws the two badges again from the last result.
+  function drawBadges() {
+    if (typeof renderSidebarFolders === 'function') renderSidebarFolders();
+    var bar = document.getElementById('pdTabBar');
+    if (bar && typeof _getProjTabHTML === 'function') bar.innerHTML = _getProjTabHTML();
+  }
+  function refreshDue(pid) {
+    updateDue(pid);
+    drawBadges();
+  }
+  // Every project of the site (each one that has a calendar gets notices).
+  function refreshAll() {
+    if (typeof projects === 'undefined') return;
+    _dueDay = new Date().toDateString();
+    projects.forEach(function (p) {
+      try {
+        updateDue(p.id);
+      } catch (e) {
+        if (window.chLog) window.chLog('sact-notify-error', { pid: p.id, error: String((e && e.message) || e) });
+      }
+    });
+    drawBadges();
+  }
+  // Refresh when the browser is idle, one time for all asks that wait. pids = project ids ; none = every project.
+  // Asked by the page start (report-engine.js) and by the three listeners below.
+  var _dueDay = ''; // the day of the last refreshAll
+  var _queued = null; // the asks that wait: { all, pids }
+  function queueRefresh(pids) {
+    if (!_queued) {
+      _queued = { all: false, pids: {} };
+      var run = function () {
+        var asked = _queued;
+        _queued = null;
+        if (asked.all) refreshAll();
+        else Object.keys(asked.pids).forEach(refreshDue);
+      };
+      if (typeof window.requestIdleCallback === 'function') window.requestIdleCallback(run, { timeout: 5000 });
+      else setTimeout(run, 0);
+    }
+    if (!pids) _queued.all = true;
+    else pids.forEach(function (pid) { _queued.pids[pid] = true; });
+  }
+  // 1. Another person changed the calendar, the BAS copy, a Done mark or a manual event (stored on the project).
+  var NOTICE_KEY = /^en_(?:cal_cfg|cal_snap|space_map|bas_snap|bas_groups|bas_auditevents|sched_actions)_(.+)$/;
+  window.addEventListener('dbRemoteApplied', function (e) {
+    var keys = (e.detail && e.detail.keys) || [];
+    var pids = keys.map(function (k) { return (NOTICE_KEY.exec(k) || [])[1]; }).filter(Boolean);
+    if (keys.indexOf('en_projects') >= 0) queueRefresh();
+    else if (pids.length) queueRefresh(pids);
+  });
+  // 2. The page-load pull brought newer data.
+  window.addEventListener('dbHydrated', function (e) {
+    if (e.detail && e.detail.applied > 0) queueRefresh();
+  });
+  // 3. A page that stayed open is looked at on a new day.
+  document.addEventListener('visibilitychange', function () {
+    if (document.visibilityState === 'visible' && _dueDay && _dueDay !== new Date().toDateString()) queueRefresh();
+  });
+
   // Saves what the check found now: new actions, closed actions, reopened actions. Called after a calendar sync and a BAS import.
   async function persist(pid) {
     var id = 'bash_' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
     var plan = SchedActions.persistPlan(input(pid), DB.get('en_bas_acthist_' + pid, []), id);
-    if (!plan) return;
-    await DB.set('en_sched_actions_' + pid, plan.stored);
-    await DB.set('en_bas_acthist_' + pid, plan.hist);
+    if (plan) {
+      await DB.set('en_sched_actions_' + pid, plan.stored);
+      await DB.set('en_bas_acthist_' + pid, plan.hist);
+    }
+    refreshDue(pid); // after a calendar sync, a BAS import or a change of the manual events
   }
   window.sactRender = render;
   window.sactRenderDash = renderDash;
@@ -314,6 +422,14 @@
     return SchedActions.doneMarks(input(pid));
   };
   window.sactPersist = persist;
+  window.sactRefreshDue = refreshDue;
+  window.sactQueueRefresh = queueRefresh;
+  window.sactBadgeHtml = badgeHtml;
+  // A click on the sidebar badge: the project's Calendar tab (the bell uses the same path: openProjectTab in report-engine.js).
+  window.sactOpenCalendar = function (evt, pid) {
+    if (evt) evt.stopPropagation();
+    openProjectTab(pid, 'district');
+  };
   window.sactSet = async function (pid, i, status, which) {
     var id = ((which === 'done' ? _doneIds : _ids)[pid] || [])[i];
     if (id == null) return;
@@ -327,5 +443,6 @@
     if (typeof window.pcalRenderList === 'function') window.pcalRenderList(pid); // the BAS column of the event rows follows the Done mark
     if (typeof window.distCalRefreshBas === 'function') window.distCalRefreshBas(pid); // and the manual events table
     render(pid);
+    refreshDue(pid); // the bell and the counts follow the Done mark
   };
 })();
