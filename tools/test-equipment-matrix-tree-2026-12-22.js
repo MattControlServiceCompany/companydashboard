@@ -290,14 +290,19 @@ async function main(srv) {
       const data = emLoadMatrix(window._emActivePid);
       const time = (fn) => { const a = performance.now(); fn(); return Math.round((performance.now() - a) * 10) / 10; };
       const out = {};
-      // cold: the units built again, and a new mount
-      _emTree.view.destroy();
-      _emTree.view = null;
-      _emTree.gen++;
-      out.coldBuildAndMount = time(() => emTreeDraw(data, _emFilters));
-      out.cachedSameSelection = time(() => emTreeDraw(data, _emFilters)); // a key press of the search box
-      _emFilters.building = 'Synth Building 3';
-      out.selectionChange = time(() => emTreeDraw(data, _emFilters));
+      // The best of 5 runs is the cost of the code: another program on the computer can only make a run longer, never shorter.
+      const best = (run) => Math.min(...[1, 2, 3, 4, 5].map(run));
+      out.coldBuildAndMount = best(() => { // the units built again, and a new mount
+        _emTree.view.destroy();
+        _emTree.view = null;
+        _emTree.gen++;
+        return time(() => emTreeDraw(data, _emFilters));
+      });
+      out.cachedSameSelection = best(() => time(() => emTreeDraw(data, _emFilters))); // a key press of the search box
+      out.selectionChange = best((run) => {
+        _emFilters.building = 'Synth Building ' + run;
+        return time(() => emTreeDraw(data, _emFilters));
+      });
       out.units = _emTree.units.length;
       return out;
     });

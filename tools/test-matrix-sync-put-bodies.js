@@ -249,7 +249,8 @@ const expireAction = async (page) => {
       await btn.click(); // draw the tab again after the click above
       await page.waitForTimeout(400);
     }
-    const stray = puts.slice(n);
+    // The site event log (app/site-events.js) saves its own month 30 s after an event: it is not a write of a click or a render.
+    const stray = puts.slice(n).filter((x) => !/^en_site_events_/.test(x.key));
     assert(stray.length === 0, 'no PUT from clicks and renders in any project tab' + (stray.length ? ': ' + stray.map((x) => x.key).join(', ') : ''));
     // 5. Offline Clear All Data, then back online: the queue empties with no 400 and no failed entry
     // 6. The manifest does not answer (timeout), then a retry: same result
