@@ -112,7 +112,7 @@ async function main(srv) {
     const noLoc = texts.find((r) => r[1] === '<i>VAV-X</i>');
     check(noLoc[0] === 'Synth Annex / No WebCTRL location', '1: a unit with no location says so (' + noLoc[0] + ')');
     check(texts.find((r) => r[1] === 'VAV-1-2')[5] === 'Same as VAV-1-10', '1: the program of VAV-1-2 is the same as VAV-1-10');
-    check(/Taken|None/.test(texts.find((r) => r[1] === 'VAV-1-10')[9]) || /points/.test(texts.find((r) => r[1] === 'VAV-1-10')[9]), '1: the trend of VAV-1-10 shows points and dates (' + texts.find((r) => r[1] === 'VAV-1-10')[9] + ')');
+    check(/^1 point, Jan 6, 2026 to Jan 18, 2026\. VAV Check needs: /.test(texts.find((r) => r[1] === 'VAV-1-10')[9]), '1: the trend of VAV-1-10 shows points and dates (' + texts.find((r) => r[1] === 'VAV-1-10')[9] + ')');
     const bandRows = await S.page.evaluate(() => [...document.querySelectorAll('#ec-table tr.ec-band')].map((r) => r.innerText.trim()));
     check(JSON.stringify(bandRows) === JSON.stringify(['On a picture, not in the points list', 'Building pictures']), '1: the picture groups below the units (' + bandRows.join(' | ') + ')');
     const lines = await summaryLines(S);
