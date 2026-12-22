@@ -16,7 +16,7 @@ const path = require('path');
 const { spawn, spawnSync } = require('child_process');
 const { runLeakRatchet } = require('./leak-ratchet.js');
 const { checkRealIds } = require('./gate-real-ids.js');
-const { STATIC_GATES, SLOW_GATES, listFeatureTests, syntaxErrors } = require('./gate-lists.js');
+const { STATIC_GATES, SLOW_GATES, SOURCE_SCAN_TESTS, listFeatureTests, syntaxErrors } = require('./gate-lists.js');
 const { readChanges, selectTests } = require('./affected-tests.js');
 
 const REPO_ROOT = path.resolve(__dirname, '..');
@@ -94,8 +94,8 @@ async function runQuick(staged) {
   const sv = await runChild('python', ['-I', 'scripts/stamp-version.py', '--check-refs'], 60000);
   report('stamp-version --check-refs', sv.code === 0 ? 'PASS' : 'FAIL', sv.code === 0 ? '' : failTail(sv.out));
 
-  // static gates the full gate runs (not the slow ones), 4 at a time
-  const queue = STATIC_GATES.filter((g) => !SLOW_GATES.includes(g));
+  // static gates the full gate runs (not the slow ones) and the source scans, 4 at a time
+  const queue = STATIC_GATES.filter((g) => !SLOW_GATES.includes(g)).concat(SOURCE_SCAN_TESTS);
   await Promise.all(Array.from({ length: 4 }, async () => {
     while (queue.length) {
       const g = queue.shift();

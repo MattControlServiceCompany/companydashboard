@@ -23,18 +23,13 @@
 (function (root) {
   'use strict';
 
-  var Diff = typeof module !== 'undefined' && module.exports ? require('./bas-diff.js') : root.BasDiff;
+  var isNode = typeof module !== 'undefined' && module.exports;
+  var Diff = isNode ? require('./bas-diff.js') : root.BasDiff;
+  var esc = isNode ? require('../lib/formatting.js')._escHtml : root._escHtml; // the one HTML escape of the site
   var NO_LOCATION = 'No WebCTRL location';
   var STATUS_TEXT = { attention: 'Needs attention', partial: 'Not fully tested', pass: 'Passed' };
   var STYLE_ID = 'bas-tree-style';
 
-  function esc(text) {
-    return String(text == null ? '' : text)
-      .replace(/&/g, '&amp;')
-      .replace(/</g, '&lt;')
-      .replace(/>/g, '&gt;')
-      .replace(/"/g, '&quot;');
-  }
   function emptyCounts() {
     return { attention: 0, partial: 0, pass: 0, none: 0 };
   }

@@ -9,6 +9,9 @@ const { spawnSync } = require('child_process');
 
 const STATIC_GATES = ['tools/gate-single-number-parser.js', 'tools/gate-no-baselineinclude-token.js', 'tools/gate-project-scope-unchanged.js', 'tools/gate-single-day-count.js', 'tools/gate-utility-data-single-accessor.js', 'tools/gate-single-baseload-source.js', 'tools/gate-single-bill-flag-count.js', 'tools/gate-read-chain-correction.js', 'tools/gate-bill-change-history.js', 'tools/gate-single-change-rule.js', 'tools/gate-auto-repair.js', 'tools/gate-bill-display-and-hover.js', 'tools/gate-dup-compare.js', 'tools/gate-printed-read-mismatch.js', 'tools/gate-flag-badge-onclick-escape.js', 'tools/gate-single-physics.js', 'tools/gate-single-fan-model.js', 'tools/gate-single-month-rule.js', 'tools/gate-ecm-templates-no-dollars.js', 'tools/gate-single-payback.js', 'tools/gate-bill-ground-truth.js', 'tools/gate-correction-formulas.js', 'tools/gate-contract-rates-frozen.js', 'tools/gate-schema-grants.js', 'computations/bill-save-fields.gate.js', 'computations/gas-rate-save-paths.gate.js', 'computations/rates.cascade.gate.js', 'tools/gate-bill-flag-behavior.js', 'tools/gate-rate-write-guard.js', 'tools/gate-single-rate-source.js', 'computations/bill-sum-check.gate.js', 'computations/utility-e-sum-fixes.gate.js', 'tools/gate-no-silent-skip.js'];
 const SLOW_GATES = ['tools/gate-read-chain-correction.js', 'tools/gate-single-bill-flag-count.js', 'tools/gate-bill-flag-behavior.js'];
+// SOURCE_SCAN_TESTS = feature tests that only read the source (no browser, no data, under 1 s each). The gate runs them with the
+// feature tests; scripts/quick-checks.js runs them on every commit, because --affected cannot select a scan of all files for a NEW file.
+const SOURCE_SCAN_TESTS = ['tools/test-single-html-escape.js', 'tools/test-no-raw-money-parse.js', 'tools/test-no-ui-abbreviations.js'];
 
 function listFeatureTests(repoRoot) {
   const testFiles = [];
@@ -45,4 +48,4 @@ function defaultGateSeed(ctxDir) {
   return pinnedBackup(oracle, ctxDir + '/reference/known-good-values/regression-gate-seeds');
 }
 
-module.exports = { STATIC_GATES, SLOW_GATES, listFeatureTests, syntaxErrors, pinnedBackup, defaultGateSeed };
+module.exports = { STATIC_GATES, SLOW_GATES, SOURCE_SCAN_TESTS, listFeatureTests, syntaxErrors, pinnedBackup, defaultGateSeed };

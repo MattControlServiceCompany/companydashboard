@@ -202,6 +202,7 @@ async function main() {
   fs.writeFileSync(
     pageFile,
     '<!doctype html><html><head><style>:root{--s1:#0c0f1a;--s2:#181d2e;--s3:#1e2438;--border:#2a3555;--accent:#3b82f6;--danger:#f43f5e;--danger-dim:rgba(244,63,94,.1);--warn:#f59e0b;--green:#22c55e;--em2:#38bdf8;--teal:#14b8a6;--text:#fff;--text2:#fff;--ink:#fff}body{background:#060810;margin:0;font-family:sans-serif}#host{width:320px;height:500px;margin:10px}</style></head><body><input id="other"><div id="host"></div>' +
+      '<script src="file:///' + path.join(ROOT, 'lib', 'formatting.js').replace(/\\/g, '/') + '"></script>' +
       '<script src="file:///' + path.join(ROOT, 'app', 'bas-diff.js').replace(/\\/g, '/') + '"></script>' +
       '<script src="file:///' + path.join(ROOT, 'app', 'bas-tree.js').replace(/\\/g, '/') + '"></script></body></html>',
   );
