@@ -7091,7 +7091,6 @@ var BT_GRAPH_MAX_SERIES = 12;
 var BT_GRAPH_GAP_MIN_MS = 3600000; // a gap is never shorter than 1 hour
 var BT_GRAPH_GAP_FACTOR = 3; // a gap is longer than this many median sample intervals
 var BT_GRAPH_DAY_MS = 86400000; // one day in ms for the trend graph's time windows, gaps and axis ticks (not a billing day count: that is calcDays)
-var BT_GRAPH_ONOFF_GAP_MIN_MS = BT_GRAPH_DAY_MS; // on/off points write only on a change: a held state is not a gap until 24 hours
 var BT_GRAPH_LEFT = 64;
 var BT_GRAPH_RIGHT = 16;
 var BT_GRAPH_WEEK_REF = new Date(2001, 0, 1).getTime(); // a Monday, local midnight: the x origin of the average week
@@ -7832,9 +7831,14 @@ function btGraphMedianInterval(t) {
   return gaps[Math.floor(gaps.length / 2)];
 }
 
-/** The longest span one sample is held before the line is a gap: 3 x the median interval, at least 1 h (24 h for on/off). */
+/**
+ * The longest span one sample is held before the line is a gap: 3 x the median interval, at least 1 h.
+ * On/off points (WebCTRL COV trends) write a row only on a change, so a state held for days is not a gap: the line holds
+ * the last state until the next row (2026-12-22: a gas stage off for 40 h drew nothing). It still stops at the last row.
+ */
 function btGraphGapLimit(t, binary) {
-  return Math.max(BT_GRAPH_GAP_FACTOR * btGraphMedianInterval(t), binary ? BT_GRAPH_ONOFF_GAP_MIN_MS : BT_GRAPH_GAP_MIN_MS);
+  if (binary) return Infinity;
+  return Math.max(BT_GRAPH_GAP_FACTOR * btGraphMedianInterval(t), BT_GRAPH_GAP_MIN_MS);
 }
 
 /** Index of the first element >= x (t sorted). */
@@ -8069,12 +8073,12 @@ function btGraphCss() {
     '.tg-flaggrp summary{display:inline;cursor:pointer;margin-left:8px;color:var(--text);}',
     '.tg-flaglist{margin-top:4px;color:var(--text);}',
     '.tg-charts{position:relative;user-select:none;}',
-    '.tg-card{background:var(--s3);border:1px solid var(--border);border-radius:8px;padding:6px 0 0;margin-bottom:8px;}',
+    '.tg-card{background:var(--tg-plot-bg);border:1px solid var(--border);border-radius:8px;padding:6px 0 0;margin-bottom:8px;}',
     '.tg-title{text-align:center;font-size:13px;font-weight:600;color:var(--text);}',
     '.tg-legend{display:flex;flex-wrap:wrap;justify-content:center;gap:4px 16px;padding:3px 10px 4px;font-size:11px;color:var(--text);}',
     '.tg-legend small{color:var(--text3);}',
-    ':root{--tg-series-1:#338ced;--tg-series-2:#e76624;--tg-series-3:#00a888;}',
-    "[data-theme='light']{--tg-series-1:#257de0;--tg-series-2:#f47230;--tg-series-3:#00b894;}",
+    ':root{--tg-series-1:#338ced;--tg-series-2:#e76624;--tg-series-3:#00a888;--tg-plot-bg:#2a3252;--tg-lane-4:#e8c23a;--tg-lane-5:#c47be0;--tg-lane-6:#ee7fae;--tg-lane-7:#9bd44e;--tg-lane-8:#4fd0e0;--tg-lane-9:#9a9cf5;--tg-lane-10:#d9a066;--tg-lane-11:#b8c4d6;--tg-lane-12:#5ad19a;}',
+    "[data-theme='light']{--tg-series-1:#257de0;--tg-series-2:#f47230;--tg-series-3:#00b894;--tg-plot-bg:#f5f7fc;--tg-lane-4:#a88400;--tg-lane-5:#a24bc4;--tg-lane-6:#d4487f;--tg-lane-7:#5f9a14;--tg-lane-8:#0894aa;--tg-lane-9:#5a5cdb;--tg-lane-10:#a8672a;--tg-lane-11:#5d6b82;--tg-lane-12:#0f9462;}",
     '.tg-sw{display:inline-block;margin-right:5px;vertical-align:middle;}',
     '.tg-cv{display:block;width:100%;cursor:grab;}',
     '.tg-cv.tg-drag{cursor:grabbing;}',
@@ -9556,6 +9560,7 @@ function btGraphWireToolbar() {
   };
 }
 
+var BT_GRAPH_LANE_EXTRA = 9; // on/off lanes never cross, so lanes 4-12 only need distinct, readable colors (--tg-lane-4..12)
 var BT_GRAPH_PANE_MAX = 3; // lines cross, so every pair must stay apart: only 3 colors pass the colorblind check for all pairs
 
 /** "Project / Building / Unit Point": the name of a line that shares a pane with lines of another project or building. */
@@ -9573,7 +9578,7 @@ function btGraphSwatch(p) {
  * in the selection: the start color is the point's rank among ALL points of its kind; a color already used in the pane
  * moves the point to the next free color.
  */
-function btGraphAssignColors(panes, palette) {
+function btGraphAssignColors(panes, palette, lanePalette) {
   var rankInKind = {};
   var kindCount = {};
   _btG.points.forEach(function (p) {
@@ -9583,11 +9588,12 @@ function btGraphAssignColors(panes, palette) {
   });
   panes.forEach(function (pane) {
     var used = {};
+    var pal = pane.kind.binary && lanePalette ? lanePalette : palette;
     pane.points.forEach(function (p) {
-      var idx = rankInKind[p.key] % palette.length;
-      for (var tries = 0; tries < palette.length && used[idx]; tries++) idx = (idx + 1) % palette.length;
+      var idx = rankInKind[p.key] % pal.length;
+      for (var tries = 0; tries < pal.length && used[idx]; tries++) idx = (idx + 1) % pal.length;
       used[idx] = true;
-      p.color = palette[idx];
+      p.color = pal[idx];
     });
   });
 }
@@ -9603,11 +9609,14 @@ function btGraphThemeColors(root) {
   var out = {
     text: res('var(--text)'),
     text3: res('var(--text3)'),
-    bg: res('var(--s3)'),
+    bg: res('var(--tg-plot-bg)'),
     border: res('var(--border2)'),
     // dataviz reference palette, slots 1-3: the only 3 that pass the colorblind check for every pair (BT_GRAPH_PANE_MAX)
     palette: ['var(--tg-series-1)', 'var(--tg-series-2)', 'var(--tg-series-3)'].map(res),
   };
+  // on/off lanes: the 3 series colors, then --tg-lane-4..12
+  out.lanePalette = out.palette.slice();
+  for (var n = 4; n < 4 + BT_GRAPH_LANE_EXTRA; n++) out.lanePalette.push(res('var(--tg-lane-' + n + ')'));
   root.removeChild(probe);
   return out;
 }
@@ -9652,7 +9661,7 @@ function btGraphBuildCharts() {
       });
     }
   });
-  btGraphAssignColors(_btG.panes, _btG.theme.palette);
+  btGraphAssignColors(_btG.panes, _btG.theme.palette, _btG.theme.lanePalette);
   _btG.panes.forEach(function (pane) {
     var places = {};
     pane.points.forEach(function (p) {
