@@ -33,7 +33,7 @@
   var RULES = {
     AIRFLOW_PERCENT: 10, // airflow may differ from its setpoint by this percent of the setpoint ...
     AIRFLOW_MIN_CFM: 25, // ... or by this many cfm, whichever is larger
-    DISCHARGE_SETPOINT_SPAN_F: 20, // the heating discharge setpoint may be this far above the effective heating setpoint
+    DISCHARGE_SETPOINT_SPAN_F: 20, // the heating loop moves the heating discharge setpoint from the occupied heating setpoint (loop 0) to this far above it (loop 100%)
     HOT_AIR_MARGIN_F: 10, // supply air more than this above the air source supply, with the valve closed, is hot air
     MIN_TESTED_CFM: 25, // under this airflow the valve and supply air test is not tested
     FAN_OFF_AIRFLOW_CFM: 100, // with the air handler off, an airflow reading above this is a sensor to look at
@@ -44,7 +44,9 @@
     AIRFLOW_STABLE_MIN: 15, // airflow control is judged when the airflow setpoint has not changed for this many minutes ...
     AIRFLOW_SETTLE_MIN: 30, // ... and this many minutes after it went from 0 to above 0
     AIRFLOW_SHARE: 0.9, // airflow control passes when at least this share of the samples is inside the airflow limits
-    HEAT_WARM_F: 85, // heating: supply air above this in a call for heat proves reheat (absolute: a Cx trend has no air handler supply temperature)
+    HEAT_WARM_F: 85, // heating: supply air above this in a call for heat proves reheat (absolute: a Cx trend has no air handler supply temperature); also the limit of a box with no occupied heating setpoint in the point list
+    HEAT_SETTLE_MIN: 60, // heating at 100%: supply air is judged from this many minutes after the start of each period with the heating loop at 100% (on a cold start the supply air still rose after 47 minutes)
+    HEAT_DISCHARGE_MARGIN_F: 2, // heating at 100%: the median supply air must reach the heating discharge air setpoint of 100% less this many degrees
     NO_CALL_HOT_F: 90, // no call for heat: supply air above this is hot air (absolute: a Cx trend has no air handler supply temperature)
     NO_CALL_SETTLE_MIN: 30, // no call for heat: heat that is left after a call is normal; supply air is judged from this many minutes after the start of the period
     OCCUPIED_SETTLE_H: 2, // the room is judged after this many hours of occupancy
@@ -63,6 +65,9 @@
     airflowSetpoint: { name: 'Air Flow Set Point', type: 'BAV' },
     supplyAir: { name: 'Supply Temperature', type: 'BAI' },
     sourceSupply: { name: 'Air Source Supply Temp', type: 'ANI' },
+    hotWater: { name: 'Heat Source Supply', type: 'ANI' },
+    occupiedHeat: { name: 'Setpoint / Heating Occupied Setpoint', type: 'BAV' }, // the box's own occupied heating setpoint
+    occupiedHeatInput: { name: 'Occupied Heat Setpoint', type: 'ANI' }, // the same value as the discharge setpoint reads it over the network (0 = not read)
     airStatus: { name: 'Air Source Status', type: 'BMSV' },
     valve: { name: 'Heating Valve', type: 'BAO' },
     dischargeSetpoint: { name: 'Heating Discharge Air Setpoint', type: 'BAV' },
@@ -117,9 +122,9 @@
       RULES.FAN_OFF_AIRFLOW_CFM +
       ' cfm (look at the zero of the airflow sensor).',
     discharge:
-      'The Heating Discharge Air Setpoint must be from the effective heating setpoint to that setpoint + ' +
+      'The Heating Discharge Air Setpoint must be from the occupied heating setpoint (heating loop at 0) to that setpoint + ' +
       RULES.DISCHARGE_SETPOINT_SPAN_F +
-      '\u00B0F.',
+      '\u00B0F (heating loop at 100%).',
     valve:
       'CHECK (hot air with the valve closed) when the Heating Valve is at 0 and the supply air is more than ' +
       RULES.HOT_AIR_MARGIN_F +
@@ -200,7 +205,7 @@
   function usedPoint(name, type) {
     if (type === ALARM_TYPE || NETWORK_INPUT_TYPES.indexOf(type) >= 0) return true;
     var every = [POINT.airflow, POINT.airflowSetpoint, POINT.supplyAir, POINT.sourceSupply, POINT.airStatus, POINT.valve, POINT.dischargeSetpoint,
-      POINT.heatLoop, POINT.coolLoop, POINT.co2].concat(POINT.effectiveHeat, POINT.effectiveCool, POINT.zoneTemp);
+      POINT.heatLoop, POINT.coolLoop, POINT.co2, POINT.occupiedHeat].concat(POINT.effectiveHeat, POINT.effectiveCool, POINT.zoneTemp);
     for (var i = 0; i < every.length; i++) if (every[i].name === name && every[i].type === type) return true;
     return false;
   }
@@ -551,18 +556,26 @@
     return result(STATE.PASS, text);
   }
 
+  // The setpoint that the heating discharge air setpoint starts from (heating loop at 0): the occupied heating setpoint of the box. A box or a saved
+  // report with no such value uses the effective heating setpoint (the same number while the zone is occupied). `name` says which one it is.
+  function dischargeBase(box) {
+    var occupied = read(box, POINT.occupiedHeat);
+    if (occupied.number !== undefined) return Object.assign(occupied, { name: 'occupied heating setpoint' });
+    var effective = firstPoint(box, POINT.effectiveHeat);
+    var got = effective ? read(box, effective) : { missing: true };
+    return got.number !== undefined ? Object.assign(got, { name: 'effective heating setpoint' }) : { missing: true, label: POINT.occupiedHeat.name + ' (or ' + POINT.effectiveHeat[0].name + ')', name: '' };
+  }
   function checkDischarge(box) {
-    var effectivePoint = firstPoint(box, POINT.effectiveHeat);
-    var effective = effectivePoint ? read(box, effectivePoint) : { missing: true, label: POINT.effectiveHeat[0].name + ' (or ' + POINT.effectiveHeat[1].name + ')' };
+    var base = dischargeBase(box);
     var discharge = read(box, POINT.dischargeSetpoint);
-    var lack = lacking([effective, discharge]);
+    var lack = lacking([base, discharge]);
     if (lack.length) return noData(lack);
-    var low = effective.number;
-    var high = effective.number + RULES.DISCHARGE_SETPOINT_SPAN_F;
+    var low = base.number;
+    var high = base.number + RULES.DISCHARGE_SETPOINT_SPAN_F;
     var inside = discharge.number >= low && discharge.number <= high;
     var text =
       'Heating Discharge Air Setpoint ' + shown(discharge.text, 'F') + '; allowed ' + round2(low) + '\u00B0F to ' + round2(high) +
-      '\u00B0F (effective heating setpoint ' + shown(effective.text, 'F') + ' + ' + RULES.DISCHARGE_SETPOINT_SPAN_F + '\u00B0F)';
+      '\u00B0F (' + base.name + ' ' + shown(base.text, 'F') + ' + ' + RULES.DISCHARGE_SETPOINT_SPAN_F + '\u00B0F)';
     return result(inside ? STATE.PASS : STATE.FAIL, text);
   }
 
@@ -741,9 +754,19 @@
         co2: checkCo2(box),
       };
       var room = roomReading(box);
-      out[key] = { box: box, checks: checks, setpoints: room.heat.number !== undefined && room.cool.number !== undefined ? { heat: room.heat.number, cool: room.cool.number } : null };
+      out[key] = { box: box, checks: checks, setpoints: room.heat.number !== undefined && room.cool.number !== undefined ? { heat: room.heat.number, cool: room.cool.number } : null, facts: heatingFacts(box) };
     });
     return out;
+  }
+
+  // The point list values that the heating proof uses (a number, or null when the point is missing or blank).
+  function heatingFacts(box) {
+    function number(point) {
+      var got = read(box, point);
+      return got.number === undefined ? null : got.number;
+    }
+    var base = dischargeBase(box);
+    return { base: base.number === undefined ? null : base.number, baseName: base.name, occupiedHeatInput: number(POINT.occupiedHeatInput), airSource: number(POINT.sourceSupply), hotWater: number(POINT.hotWater) };
   }
 
   // --- all reports of a building -> one result per box ------------------------------------------------------------------------
@@ -826,6 +849,7 @@
         flaggedLabels: flagged.map(function (name) { return CHECK_LABEL[name]; }).concat(trendFlagged.map(function (proof) { return 'Trend: ' + TREND_LABEL[proof]; })),
         trend: trend,
         setpoints: latest.one.setpoints,
+        facts: latest.one.facts,
         result: flagged.length || trendFlagged.length ? 'attention' : complete ? 'pass' : 'partial',
         latest: timeLabel(latest.report),
         reportCount: history.length,
@@ -914,6 +938,7 @@
     sensorZero: 'Airflow sensor zero',
     co2: 'CO2',
   };
+  var TREND_RULE_VERSION = 2; // a saved result of an older proof rule is not shown: the zip is imported again (2 = heating judged by the median at 100%)
   var TREND_REQUIRED = ['airflow', 'heating', 'noHotAir', 'room', 'damper']; // a box passes only when these proofs are PASS
   // The point name of each role in the graph (the last part of the path; the first name that exists is used).
   var TREND_ROLES = {
@@ -921,6 +946,7 @@
     supply: ['Supply Temperature'],
     zoneTemp: ['Zone Temp'],
     heatLoop: ['Heating Control Loop'],
+    dischargeSet: ['Discharge Air Heating Setpoint'], // not needed for a proof: names the cause when it is there
     damper: ['Damper Position'],
     flowSet: ['Zone Airflow Set Point', 'Flow Set Point'],
     flow: ['Flow Input', 'Airflow Input', 'Zone Airflow'],
@@ -941,9 +967,12 @@
       ' minutes after it went from 0 to above 0), PASS when at least ' + Math.round(RULES.AIRFLOW_SHARE * 100) + '% of the airflow samples are inside the airflow limits (the larger of ' +
       RULES.AIRFLOW_PERCENT + '% of the setpoint or ' + RULES.AIRFLOW_MIN_CFM + ' cfm); else FAIL. NOT SEEN when no sample qualifies.',
     heating:
-      'A box is judged only while it moves air: the airflow setpoint is above 0 and the airflow is above ' + RULES.MIN_TESTED_CFM + ' cfm. A call for heat is a period of at least ' + RULES.PERIOD_MIN +
-      ' minutes with the heating loop above 0. PASS when the supply air goes above ' + RULES.HEAT_WARM_F + '\u00B0F in the call (a fixed limit: a trend export has no air handler supply temperature). CHECK when it does not and the loop was at 100% for at least ' +
-      RULES.PERIOD_MIN + ' minutes: look at the heating valve, the hot water and the supply air. NOT SEEN when there is no such call.',
+      'A box is judged only while it moves air: the airflow setpoint is above 0 and the airflow is above ' + RULES.MIN_TESTED_CFM + ' cfm. (1) The heating loop stays at 100% for more than ' + RULES.HEAT_SETTLE_MIN +
+      ' minutes: the median of the supply air samples from minute ' + RULES.HEAT_SETTLE_MIN + ' on must reach the heating discharge air setpoint of a loop at 100% (occupied heating setpoint of the point list, else its effective heating setpoint, + ' + RULES.DISCHARGE_SETPOINT_SPAN_F +
+      '\u00B0F) less ' + RULES.HEAT_DISCHARGE_MARGIN_F + '\u00B0F: PASS at or above, else CHECK. One high sample does not pass the box. CHECK also when the program asked for less than that limit. A box with no such setpoint uses ' + RULES.HEAT_WARM_F +
+      '\u00B0F. (2) No such period: a call for heat is a period of at least ' + RULES.PERIOD_MIN + ' minutes with the heating loop above 0. PASS when the supply air goes above ' + RULES.HEAT_WARM_F +
+      '\u00B0F in the call (a fixed limit: a trend export has no air handler supply temperature). CHECK when it does not and the loop was at 100% for at least ' + RULES.PERIOD_MIN +
+      ' minutes: look at the heating valve, the hot water and the supply air. NOT SEEN when there is no such call.',
     noHotAir:
       'A box is judged only while it moves air: the airflow setpoint is above 0 and the airflow is above ' + RULES.MIN_TESTED_CFM + ' cfm. A period of at least ' + RULES.PERIOD_MIN +
       ' minutes with the heating loop at 0 while the box moves air. Heat that is left after a call is normal, so the supply air is judged from ' + RULES.NO_CALL_SETTLE_MIN +
@@ -1122,9 +1151,78 @@
     return trendEntry(STATE.FAIL, text + '; worst ' + Math.round(worst.flow) + ' cfm against setpoint ' + Math.round(worst.set) + ' cfm at ' + trendClock(worst.t), first, last, total);
   }
 
+  // The discharge air setpoint of a box with the heating loop at 100%: base (occupied heating setpoint) + DISCHARGE_SETPOINT_SPAN_F. The setpoint moves with
+  // the loop, so its value at the time of a point list report is not the one of 100%. Returns { limit, limitText, lowText }: limit = the supply air
+  // that must be reached; lowText = what the program asked for in the windows [{ from, to }] when that is under the limit (from the trend of the
+  // setpoint, else from its network input), else ''.
+  function heatingAim(data, windows, facts) {
+    var known = facts || {};
+    if (!(known.base > 0)) {
+      return { limit: RULES.HEAT_WARM_F, fixed: true, lowText: '', limitText: 'The point list has no heating setpoint for this box: the fixed limit of ' + RULES.HEAT_WARM_F + '\u00B0F is used.' };
+    }
+    var aim = known.base + RULES.DISCHARGE_SETPOINT_SPAN_F;
+    var limit = aim - RULES.HEAT_DISCHARGE_MARGIN_F;
+    var trend = data.dischargeSet;
+    var asks = [];
+    windows.forEach(function (window) {
+      if (trend) {
+        trend.t.forEach(function (time, k) {
+          if (time >= window.from && time < window.to && isFinite(trend.y[k])) asks.push(trend.y[k]);
+        });
+      }
+    });
+    var hasInput = typeof known.occupiedHeatInput === 'number';
+    var asked = asks.length ? median(asks) : hasInput ? known.occupiedHeatInput + RULES.DISCHARGE_SETPOINT_SPAN_F : null;
+    return {
+      limit: limit,
+      fixed: false,
+      limitText: 'Limit ' + numText(limit) + '\u00B0F: the heating discharge air setpoint at 100% is ' + numText(aim) + '\u00B0F (' + known.baseName + ' ' + numText(known.base) + '\u00B0F + ' + RULES.DISCHARGE_SETPOINT_SPAN_F +
+        '\u00B0F), less ' + RULES.HEAT_DISCHARGE_MARGIN_F + '\u00B0F.',
+      lowText:
+        asked === null || asked >= limit
+          ? ''
+          : 'The program asked for only ' + numText(asked) + '\u00B0F' + (asks.length ? ' (trend of the discharge air heating setpoint)' : '') +
+            (hasInput ? ': the network input Occupied Heat Setpoint reads ' + numText(known.occupiedHeatInput) : '') + '.',
+    };
+  }
+
+  // The heating loop at 100% (periods of at least PERIOD_MIN minutes while the box moves air): the MEDIAN of the supply air samples from HEAT_SETTLE_MIN
+  // minutes after the start of each period must reach the limit of heatingAim. Below it is CHECK, not FAIL: the program calls for heat, the box does
+  // not get enough. Returns null when no period has a supply air sample after that time (proofHeating then judges the call for heat).
+  function heatingAtFull(data, rows, full, facts) {
+    var known = facts || {};
+    var supplies = [];
+    var firstAt = null;
+    var lastAt = null;
+    var windows = full.map(function (period) {
+      return { a: period.a, b: period.b, from: period.from + RULES.HEAT_SETTLE_MIN * 60000, to: period.to };
+    });
+    windows.forEach(function (window) {
+      for (var n = window.a; n <= window.b; n++) {
+        if (!rows[n].own.supply || !isFinite(rows[n].v.supply) || rows[n].t < window.from) continue;
+        supplies.push(rows[n].v.supply);
+        if (firstAt === null || rows[n].t < firstAt) firstAt = rows[n].t;
+        if (lastAt === null || rows[n].t > lastAt) lastAt = rows[n].t;
+      }
+    });
+    if (!supplies.length) return null;
+    var aim = heatingAim(data, windows, known);
+    var mid = median(supplies);
+    var text =
+      'Heating loop at 100% for more than ' + RULES.HEAT_SETTLE_MIN + ' minutes: supply air median ' + degrees(mid) + ', highest ' + degrees(Math.max.apply(null, supplies)) + ' (' + supplies.length + (supplies.length === 1 ? ' sample' : ' samples') + '). ' +
+      aim.limitText + (aim.lowText ? ' ' + aim.lowText : '');
+    var supply = [];
+    if (typeof known.airSource === 'number') supply.push('air from the air handler ' + degrees(known.airSource));
+    if (typeof known.hotWater === 'number') supply.push('hot water ' + numText(known.hotWater) + '\u00B0F');
+    if (supply.length) text += ' Point list: ' + supply.join(', ') + '.';
+    // the fixed limit is "above it", as in a call for heat; the limit from the setpoint is reached at or above it
+    var reached = !aim.lowText && (aim.fixed ? mid > aim.limit : mid >= aim.limit);
+    return trendEntry(reached ? STATE.PASS : STATE.CHECK, text, firstAt, lastAt, supplies.length);
+  }
+
   // A call for heat = the heating loop above 0 while the box moves air. Only an absolute limit proves reheat: at the start of the day the air
   // of the air handler itself warms by more than 10 F, so a rise of the supply air alone does not prove that the reheat works.
-  function proofHeating(data, from, to) {
+  function proofHeating(data, from, to, options) {
     var rows = trendRows(data, ['heatLoop', 'flowSet', 'flow', 'supply'], from, to);
     var endTime = endOf(rows, to);
     function periodsAbove(limit) {
@@ -1137,6 +1235,8 @@
       );
     }
     var full = periodsAbove(100);
+    var atFull = heatingAtFull(data, rows, full, options && options.facts);
+    if (atFull && atFull.state !== STATE.PASS) return atFull;
     var warm = null;
     var cold = null;
     periodsAbove(0).forEach(function (call) {
@@ -1155,13 +1255,15 @@
       if (highest.supply > RULES.HEAT_WARM_F) warm = warm || { call: call, highest: highest };
       else if (longest) cold = cold || { call: call, highest: highest, longest: longest };
     });
+    if (atFull && !cold) return atFull; // a good long period does not hide a cold call on another day
     var pick = cold || warm;
     if (!pick) return trendNotSeen('no call for heat with supply air above ' + RULES.HEAT_WARM_F + '\u00B0F, and none with the heating loop at 100% for ' + RULES.PERIOD_MIN + ' minutes, while the box moves air (airflow setpoint above 0, airflow above ' + RULES.MIN_TESTED_CFM + ' cfm)');
     var samples = ownCount(rows, 'supply', pick.call.a, pick.call.b);
     var text = cold
       ? 'Call for heat, heating loop 100% for ' + minutes(cold.longest) + ' minutes from ' + trendClock(cold.longest.from) + ': supply air did not go above ' + RULES.HEAT_WARM_F + '\u00B0F (highest ' + degrees(cold.highest.supply) + ' at ' + trendClock(cold.highest.t) + ')'
       : 'Supply air reached ' + degrees(warm.highest.supply) + ' at ' + trendClock(warm.highest.t) + ' in a call for heat';
-    return trendEntry(cold ? STATE.CHECK : STATE.PASS, text, pick.call.from, pick.call.to, samples);
+    var lowText = cold ? heatingAim(data, [cold.longest], options && options.facts).lowText : '';
+    return trendEntry(cold ? STATE.CHECK : STATE.PASS, text + (lowText ? '. ' + lowText : ''), pick.call.from, pick.call.to, samples);
   }
 
   function proofNoHotAir(data, from, to) {
@@ -1469,7 +1571,7 @@
       var one = evidence.proofs[proof];
       proofs[proof] = { state: one.state, value: one.value, from: one.from, to: one.to, samples: one.samples, when: one.when };
     });
-    return { fileName: String(fileName || ''), importedAt: importedAt || 0, first: evidence.first, last: evidence.last, since: evidence.since || 0, hasBefore: !!evidence.hasBefore, proofs: proofs };
+    return { fileName: String(fileName || ''), importedAt: importedAt || 0, first: evidence.first, last: evidence.last, since: evidence.since || 0, hasBefore: !!evidence.hasBefore, rule: TREND_RULE_VERSION, proofs: proofs };
   }
   function entryOf(store, building) {
     return (store && store.buildings && store.buildings[building]) || { reports: [] };
@@ -1485,7 +1587,7 @@
     var entry = next.buildings[building] || { reports: [] };
     var old = entry.trends && entry.trends[boxKey];
     // The same zip again replaces a result worked out with another program update date (that result is old), never a result of the same date.
-    var recomputed = old && (Number(old.since) || 0) !== (Number(record.since) || 0) && record.last >= old.last;
+    var recomputed = old && ((Number(old.since) || 0) !== (Number(record.since) || 0) || (Number(old.rule) || 0) !== TREND_RULE_VERSION) && record.last >= old.last;
     if (old && !recomputed && !(record.last > old.last)) return { store: next, saved: false, why: 'the saved result of this box comes from ' + old.fileName + ', whose last sample is the same or newer' };
     entry.trends = entry.trends || {};
     entry.trends[boxKey] = record;
@@ -1508,7 +1610,7 @@
     var proven = TREND_ORDER.filter(function (proof) {
       return record.proofs[proof] && record.proofs[proof].state === STATE.PASS;
     }).length;
-    return { record: record, valid: (Number(record.since) || 0) === (Number(since) || 0), proven: proven, total: TREND_ORDER.length };
+    return { record: record, valid: (Number(record.since) || 0) === (Number(since) || 0) && (Number(record.rule) || 0) === TREND_RULE_VERSION, proven: proven, total: TREND_ORDER.length };
   }
 
   // --- the Excel rows (the page writes them with the site's XLSX helper) -------------------------------------------------------------
@@ -1585,6 +1687,7 @@
     airflowAllowed: airflowAllowed,
     valvePercent: valvePercent,
     TREND_ORDER: TREND_ORDER,
+    TREND_RULE_VERSION: TREND_RULE_VERSION,
     TREND_LABEL: TREND_LABEL,
     TREND_REQUIRED: TREND_REQUIRED,
     TREND_RULE_TEXT: TREND_RULE_TEXT,

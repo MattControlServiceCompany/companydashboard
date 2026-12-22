@@ -70,7 +70,7 @@ function family(extra) {
 function passRecord(since) {
   const proofs = {};
   Vav.TREND_ORDER.forEach((p) => (proofs[p] = { state: 'PASS', value: 'ok', from: 1, to: 2, samples: 3, when: '' }));
-  return { fileName: 'trend.zip', importedAt: 1, first: 1, last: 2, since: since || 0, hasBefore: false, proofs };
+  return { fileName: 'trend.zip', importedAt: 1, first: 1, last: 2, since: since || 0, hasBefore: false, rule: Vav.TREND_RULE_VERSION, proofs };
 }
 function withTrend(rep, record, since) {
   const key = Object.keys(rep.boxes)[0];
@@ -182,20 +182,25 @@ t('airflow: NO DATA names the missing or blank point', () => {
 });
 
 // --- check: heating discharge setpoint ------------------------------------------------------------------------------------------
-t('discharge setpoint: PASS from the effective heating setpoint to +20 F (edges pass); FAIL outside', () => {
-  const dis = (v) => run({ 'R1 - VAV-1': { over: { 'Heating Discharge Air Setpoint|BAV': v } } }).byTag['VAV-1'].checks.discharge;
+t('discharge setpoint: PASS from the occupied heating setpoint to +20 F (edges pass); FAIL outside; the effective setpoint of the night does not move the limits', () => {
+  const box = (over) => run({ 'R1 - VAV-1': { over: Object.assign({ 'Setpoint / Heating Occupied Setpoint|BAV': '70.0 F' }, over) } }).byTag['VAV-1'].checks.discharge;
+  const dis = (v) => box({ 'Heating Discharge Air Setpoint|BAV': v });
   assert.strictEqual(dis('70.0 ').state, S.PASS);
   assert.strictEqual(dis('90.0 ').state, S.PASS);
   assert.strictEqual(dis('90.1 ').state, S.FAIL);
   assert.strictEqual(dis('0.0 ').state, S.FAIL);
-  assert(/allowed 70\u00B0F to 90\u00B0F/.test(dis('0.0 ').value), dis('0.0 ').value);
+  assert(/allowed 70\u00B0F to 90\u00B0F \(occupied heating setpoint 70/.test(dis('0.0 ').value), dis('0.0 ').value);
+  const night = box({ 'Setpoint / Effective Heating Setpoint|BAV': '60.0 F', 'Heating Discharge Air Setpoint|BAV': '90.0 F' });
+  assert.strictEqual(night.state, S.PASS, 'the heating loop at 100% before occupancy asks for 90 F: ' + night.value);
 });
-t('discharge setpoint: the program\'s own spelling "Virtual Effecitve Heating Setpoint" is read; none of the two = NO DATA', () => {
+t('discharge setpoint: a box with no occupied heating setpoint uses the effective one (also in the program\'s own spelling "Virtual Effecitve Heating Setpoint") and says so; none = NO DATA', () => {
+  const eff = run({ 'R1 - VAV-1': { over: { 'Heating Discharge Air Setpoint|BAV': '0.0 ' } } }).byTag['VAV-1'].checks.discharge;
+  assert(/allowed 70\u00B0F to 90\u00B0F \(effective heating setpoint 70/.test(eff.value), eff.value);
   const alt = run({ 'R1 - VAV-1': { over: { 'Setpoint / Effective Heating Setpoint|BAV': null, 'Virtual Effecitve Heating Setpoint|BAV': '68.0 ', 'Heating Discharge Air Setpoint|BAV': '60.0 ' } } }).byTag['VAV-1'].checks.discharge;
   assert.strictEqual(alt.state, S.FAIL);
   const none = run({ 'R1 - VAV-1': { over: { 'Setpoint / Effective Heating Setpoint|BAV': null } } }).byTag['VAV-1'].checks.discharge;
   assert.strictEqual(none.state, S.NO_DATA);
-  assert(/^No data: Setpoint \/ Effective Heating Setpoint \(or Virtual Effecitve Heating Setpoint\)/.test(none.value), none.value);
+  assert(/^No data: Setpoint \/ Heating Occupied Setpoint \(or Setpoint \/ Effective Heating Setpoint\)/.test(none.value), none.value);
 });
 
 // --- check: valve and supply air ----------------------------------------------------------------------------------------------
@@ -522,7 +527,7 @@ t('I: the rules say why in plain words and the stored report keeps Air Source St
   assert(Object.keys(rep.boxes[sizeKey].v).some((i) => rep.names[i][0] === 'Air Source Status'), 'the value is stored');
 });
 t('every threshold is a named constant in one object', () => {
-  assert.deepStrictEqual(Object.keys(Vav.RULES).sort(), ['AIRFLOW_MIN_CFM', 'AIRFLOW_PERCENT', 'AIRFLOW_SETTLE_MIN', 'AIRFLOW_SHARE', 'AIRFLOW_STABLE_MIN', 'CO2_RESET_PPM', 'DISCHARGE_SETPOINT_SPAN_F', 'FAN_OFF_AIRFLOW_CFM', 'HEAT_WARM_F', 'HOT_AIR_MARGIN_F', 'MIN_TESTED_CFM', 'NO_CALL_HOT_F', 'NO_CALL_SETTLE_MIN', 'OCCUPIED_SETTLE_H', 'PERIOD_MIN', 'ROOM_MARGIN_F', 'ROOM_SHARE', 'SIBLING_MAJORITY']);
+  assert.deepStrictEqual(Object.keys(Vav.RULES).sort(), ['AIRFLOW_MIN_CFM', 'AIRFLOW_PERCENT', 'AIRFLOW_SETTLE_MIN', 'AIRFLOW_SHARE', 'AIRFLOW_STABLE_MIN', 'CO2_RESET_PPM', 'DISCHARGE_SETPOINT_SPAN_F', 'FAN_OFF_AIRFLOW_CFM', 'HEAT_DISCHARGE_MARGIN_F', 'HEAT_SETTLE_MIN', 'HEAT_WARM_F', 'HOT_AIR_MARGIN_F', 'MIN_TESTED_CFM', 'NO_CALL_HOT_F', 'NO_CALL_SETTLE_MIN', 'OCCUPIED_SETTLE_H', 'PERIOD_MIN', 'ROOM_MARGIN_F', 'ROOM_SHARE', 'SIBLING_MAJORITY']);
 });
 
 // =====================================================================================================================================
@@ -918,7 +923,7 @@ t('the stored report keeps the room points and the effective cooling setpoint; t
   const key = Object.keys(rep.boxes)[0];
   const stored = Object.keys(rep.boxes[key].v).map((i) => rep.names[i][0]);
   assert(stored.includes('Zone Temp / Zone Temp') && stored.includes('Setpoint / Effective Cooling Setpoint'), stored.join(', '));
-  assert.deepStrictEqual(Object.keys(Vav.TREND_ROLES).sort(), ['co2', 'damper', 'flow', 'flowSet', 'heatLoop', 'occupied', 'supply', 'zoneTemp']);
+  assert.deepStrictEqual(Object.keys(Vav.TREND_ROLES).sort(), ['co2', 'damper', 'dischargeSet', 'flow', 'flowSet', 'heatLoop', 'occupied', 'supply', 'zoneTemp']);
   assert.deepStrictEqual(Vav.evaluate([rep]).boxes[0].setpoints, { heat: 70, cool: 74 });
 });
 
@@ -982,6 +987,83 @@ t('R4-3 heating: a rise that the air handler can make alone is not a proof of re
   const part = ev1([cov('Heating Control Loop', [[0, 60], [100, 0]]), SP(500), flow, cov('Supply Temperature', [[0, 70], [50, 80]])]).proofs.heating;
   assert.strictEqual(part.state, S.NOT_SEEN, part.value);
 });
+// --- heating at 100% for more than an hour: the median of the supply air against the discharge setpoint that the program has at 100% --------------
+const fullLoop = cov('Heating Control Loop', [[0, 0], [60, 100], [300, 0]]);
+const FACTS = { base: 70, baseName: 'occupied heating setpoint', occupiedHeatInput: 70, airSource: 66, hotWater: 148 };
+const heatAt = (supply, facts, extra) => ev1([fullLoop, SP(500), cov('Flow Input', [[0, 500]]), supply].concat(extra || []), { facts: facts === undefined ? FACTS : facts }).proofs.heating;
+const spread = (name, values) => ({ name, t: values.map((v, n) => T0 + (60 + 60 + n * 5) * MIN), y: values }); // the first sample is 60 minutes after the start of the period
+const AT_FULL = 'Heating loop at 100% for more than 60 minutes: supply air median ';
+const LIMIT = 'Limit 88' + DEG + ': the heating discharge air setpoint at 100% is 90' + DEG + ' (occupied heating setpoint 70' + DEG + ' + 20' + DEG + '), less 2' + DEG + '.';
+t('heating at 100%: median under the discharge setpoint of 100% less 2 F is CHECK with the numbers; the median at or above it is PASS', () => {
+  assert.strictEqual(Vav.RULES.HEAT_SETTLE_MIN, 60);
+  assert.strictEqual(Vav.RULES.HEAT_DISCHARGE_MARGIN_F, 2);
+  const low = heatAt(spread('Supply Temperature', [85.2, 85.2, 85.2, 85.2, 89.2]));
+  assert.strictEqual(low.state, S.CHECK, low.value);
+  assert.strictEqual(low.value, AT_FULL + '85.2' + DEG + ', highest 89.2' + DEG + ' (5 samples). ' + LIMIT + ' Point list: air from the air handler 66.0' + DEG + ', hot water 148' + DEG + '.');
+  assert.strictEqual(low.samples, 5);
+  const edge = heatAt(spread('Supply Temperature', [88, 88, 88]));
+  assert.strictEqual(edge.state, S.PASS, 'exactly the limit passes: ' + edge.value);
+  assert.strictEqual(heatAt(spread('Supply Temperature', [89.5, 90.1, 91])).state, S.PASS);
+  assert(heatAt(spread('Supply Temperature', [86.5]), Object.assign({}, FACTS, { base: 68 })).state === S.PASS, 'a box with an occupied setpoint of 68 has the limit 86');
+});
+t('heating at 100%: one high sample must not pass the box; the first hour is not judged; a period of an hour or less uses the call-for-heat rule', () => {
+  const oneHigh = heatAt(spread('Supply Temperature', [80, 80, 80, 80, 95]));
+  assert.strictEqual(oneHigh.state, S.CHECK, oneHigh.value);
+  const early = heatAt({ name: 'Supply Temperature', t: [62, 100, 119, 120, 130, 140].map((m) => T0 + m * MIN), y: [99, 99, 99, 80, 80, 80] });
+  assert.strictEqual(early.state, S.CHECK, early.value);
+  assert(early.value.indexOf(AT_FULL + '80.0' + DEG + ', highest 80.0' + DEG + ' (3 samples)') === 0, early.value);
+  // a good long period does not hide a cold call on another day
+  const twoDays = ev1([cov('Heating Control Loop', [[0, 100], [120, 0], [200, 100], [250, 0]]), SP(500), cov('Flow Input', [[0, 500]]), cov('Supply Temperature', [[0, 70], [70, 90], [100, 90], [210, 66], [230, 70]])], { facts: FACTS }).proofs.heating;
+  assert.strictEqual(twoDays.state, S.CHECK, twoDays.value);
+  assert(twoDays.value.indexOf('Call for heat, heating loop 100% for 50 minutes') === 0, twoDays.value);
+  // a cold start: 84 F after 36 minutes, 86 F after 57 minutes, then the room is warm: the reheat works
+  const start = ev1([cov('Heating Control Loop', [[0, 0], [60, 100], [120, 50], [140, 0]]), SP(500), cov('Flow Input', [[0, 500]]), cov('Supply Temperature', [[0, 66], [80, 74], [96, 84], [117, 86], [130, 80]])], { facts: FACTS }).proofs.heating;
+  assert.strictEqual(start.state, S.PASS, start.value);
+  assert(start.value.indexOf('Supply air reached 86.0') === 0, start.value);
+});
+t('heating at 100%: the program asked for less than the limit = CHECK with the cause, also when hot air comes', () => {
+  const samples = ser('Discharge Air Heating Setpoint', (m) => (m >= 60 && m < 300 ? 20 : 0), 0, 320, 10);
+  const zero = Object.assign({}, FACTS, { occupiedHeatInput: 0 });
+  const cold = heatAt(spread('Supply Temperature', [75, 75]), zero, [samples]);
+  assert.strictEqual(cold.state, S.CHECK, cold.value);
+  assert(cold.value.indexOf(LIMIT + ' The program asked for only 20' + DEG + ' (trend of the discharge air heating setpoint): the network input Occupied Heat Setpoint reads 0. Point list:') > 0, cold.value);
+  const hot = heatAt(spread('Supply Temperature', [95, 95]), zero);
+  assert.strictEqual(hot.state, S.CHECK, 'heat that the program did not ask for is not a proof: ' + hot.value);
+  assert(hot.value.indexOf(' The program asked for only 20' + DEG + ': the network input Occupied Heat Setpoint reads 0.') > 0, hot.value);
+  const short = ev1([cov('Heating Control Loop', [[0, 0], [60, 100], [110, 0]]), SP(500), cov('Flow Input', [[0, 500]]), cov('Supply Temperature', [[0, 66], [90, 75.8]]), samples], { facts: zero }).proofs.heating;
+  assert.strictEqual(short.state, S.CHECK, short.value);
+  assert(/^Call for heat, heating loop 100% for 50 minutes .*\. The program asked for only 20\u00B0F \(trend of the discharge air heating setpoint\): the network input Occupied Heat Setpoint reads 0\.$/.test(short.value), short.value);
+  const right = heatAt(spread('Supply Temperature', [89, 89]), zero, [ser('Discharge Air Heating Setpoint', () => 90, 0, 320, 10)]);
+  assert.strictEqual(right.state, S.PASS, 'the trend of the setpoint is stronger than one reading of the input: ' + right.value);
+});
+t('heating at 100%: the fixed limit is used and named when the box has no heating setpoint; no fact is made up', () => {
+  const nothing = { base: null, baseName: '', occupiedHeatInput: null, airSource: null, hotWater: null };
+  const none = heatAt(spread('Supply Temperature', [84, 84, 84]), nothing);
+  assert.strictEqual(none.state, S.CHECK, none.value);
+  assert.strictEqual(none.value, AT_FULL + '84.0' + DEG + ', highest 84.0' + DEG + ' (3 samples). The point list has no heating setpoint for this box: the fixed limit of 85' + DEG + ' is used.');
+  assert.strictEqual(heatAt(spread('Supply Temperature', [86, 86, 86]), null).state, S.PASS, 'no facts at all: the fixed limit');
+  const part = heatAt(spread('Supply Temperature', [89]), Object.assign({}, FACTS, { airSource: null, hotWater: 150 }));
+  assert(part.value.indexOf('(1 sample). ' + LIMIT + ' Point list: hot water 150' + DEG + '.') > 0, part.value);
+});
+t('heating at 100%: the facts of a box come from its point list', () => {
+  const over = { 'Setpoint / Heating Occupied Setpoint|BAV': '68.0 F', 'Occupied Heat Setpoint|ANI': '0.0', 'Heat Source Supply|ANI': '139.5 ', 'Setpoint / Effective Heating Setpoint|BAV': '60.0 F' };
+  const facts = run({ 'R1 - VAV-1': { over } }).byTag['VAV-1'].facts;
+  assert.strictEqual(JSON.stringify([facts.base, facts.baseName, facts.occupiedHeatInput, facts.hotWater]), JSON.stringify([68, 'occupied heating setpoint', 0, 139.5]));
+});
+t('heating at 100%: no period at 100% keeps the call-for-heat rule; a box with no airflow is not judged; the saved result has the rule version', () => {
+  const callOnly = ev1([cov('Heating Control Loop', [[0, 60], [100, 0]]), SP(500), cov('Flow Input', [[0, 500]]), cov('Supply Temperature', [[0, 70], [50, 92]])], { facts: FACTS }).proofs.heating;
+  assert.strictEqual(callOnly.state, S.PASS, callOnly.value);
+  assert(callOnly.value.indexOf('Supply air reached 92.0') === 0, callOnly.value);
+  const noAir = ev1([fullLoop, SP(0), cov('Flow Input', [[0, 80]]), spread('Supply Temperature', [60, 60, 60])], { facts: FACTS }).proofs.heating;
+  assert.strictEqual(noAir.state, S.NOT_SEEN, noAir.value);
+  const rec = Vav.trendRecord('a.zip', 1, ev1([fullLoop, SP(500)], {}));
+  assert.strictEqual(rec.rule, Vav.TREND_RULE_VERSION);
+  const old = Object.assign({}, rec, { rule: undefined, since: 0 });
+  assert.strictEqual(Vav.addTrend({ buildings: { B: { reports: [], trends: { k: old } } } }, 'B', 'k', Object.assign({}, rec, { last: old.last })).saved, true, 'a result of an older rule is replaced by the same zip again');
+  const oldPass = Object.assign(passRecord(0), { rule: undefined });
+  assert.strictEqual(withTrend(report(boxRows(LOC_A, 'R1 - VAV-1')), oldPass).boxes[0].trend.valid, false, 'a saved result of an older rule is not valid: the zip is imported again');
+  assert.strictEqual(withTrend(report(boxRows(LOC_A, 'R1 - VAV-1')), passRecord(0)).boxes[0].trend.valid, true);
+});
 t('R4-4 before and after the update: the mark is proved or it says "not tested before the update"; a PASS now that was FAIL or CHECK before says so', () => {
   const since = T0 + 720 * MIN;
   const wave = (name, pairs) => {
@@ -1026,7 +1108,7 @@ t('R4-6 the sample count is the count of the point that is judged', () => {
   const flow = cov('Flow Input', [[0, 500], [75, 510], [95, 520]]);
   const supply = ser('Supply Temperature', (m) => (m < 60 ? 65 : 66 + (m - 60) / 2), 0, 300, 10);
   const heat = ev1([loop, SP(500), flow, supply]).proofs.heating;
-  assert.strictEqual(heat.samples, 12, 'supply samples at minutes 60 to 170: ' + heat.value);
+  assert.strictEqual(heat.samples, 6, 'supply samples at minutes 120 to 170 (from 60 minutes after the start of the period): ' + heat.value);
   const quiet = ev1([cov('Heating Control Loop', [[0, 0], [5, 0.5], [7, 0]]), SP(500), cov('Flow Input', [[0, 500], [11, 501], [13, 500]]), ser('Supply Temperature', () => 70, 0, 300, 10)]).proofs.noHotAir;
   assert.strictEqual(quiet.state, S.PASS);
   assert.strictEqual(quiet.samples, 27, 'the period starts at minute 7: supply samples at minutes 40 to 300, not the rows of three points: ' + quiet.samples);
