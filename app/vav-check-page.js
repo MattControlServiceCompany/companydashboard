@@ -18,7 +18,7 @@
   'use strict';
 
   var STORE_WARN_CHARS = 1048576; // the same 1 MB warning size as the audit log store (BasAuditLog); the size itself is BasAuditLog.storeSize
-  var state = { pid: '', building: '', location: '', result: '', message: '', lines: [], linesTitle: '', open: {} };
+  var state = { pid: '', building: '', location: '', unit: '', result: '', message: '', lines: [], linesTitle: '', open: {} };
   var lastShown = null; // { building, evaluated, shownBoxes } of the last draw, for the Excel export
   var wired = false;
 
@@ -54,6 +54,10 @@
     var style = document.createElement('style');
     style.id = 'vc-style';
     style.textContent = [
+      '.vc-split{display:flex;align-items:flex-start;}',
+      '.vc-main{flex:1;min-width:0;}',
+      '.vc-tree{flex:0 0 320px;width:320px;min-width:0;position:sticky;top:10px;height:calc(100vh - 150px);min-height:300px;margin:10px 0 0 20px;}',
+      '.vc-tree[hidden]{display:none;}',
       '.vc{padding:10px 20px 20px;color:var(--text);}',
       '.vc-bar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;}',
       '.vc-bar .fi{min-width:0;max-width:260px;}',
@@ -159,7 +163,8 @@
     if (buildings.indexOf(state.building) < 0) state.building = buildings[0] || '';
     var reports = state.building ? VavCheck.reportsOf(store, state.building) : [];
     var entry = state.building ? VavCheck.entryOf(store, state.building) : {};
-    var evaluated = reports.length ? VavCheck.evaluate(reports, { since: entry.programUpdatedAt, trends: entry.trends }) : null;
+    var evaluated = state.building ? evaluateBuilding(store, state.building) : null;
+    var main = mainOf(host);
 
     var projectOptions = projects
       .map(function (project) {
@@ -175,7 +180,7 @@
       '<div class="vc">' +
       '<div class="vc-bar">' +
       '<select class="fi" id="vc-project" aria-label="Project" data-vc-change="project">' + (projectOptions || '<option value="">No project</option>') + '</select>' +
-      (buildings.length ? '<select class="fi" id="vc-building" aria-label="Building" data-vc-change="building">' + buildingOptions + '</select>' : '') +
+      (buildings.length && !treeShown() ? '<select class="fi" id="vc-building" aria-label="Building" data-vc-change="building">' + buildingOptions + '</select>' : '') +
       '<button type="button" class="btn btn-sm" id="vc-import" data-vc-act="import" title="Pick one or more WebCTRL point list reports (CSV) of one building">Import point list report</button>' +
       (folderShown() ? '<button type="button" class="btn btn-sm" id="vc-folder-now" data-vc-act="folder" title="Read the new point list reports and trend zips of the folder on this computer now">Check folder now</button>' : '') +
       '<input type="file" id="vc-file" accept=".csv,text/csv" multiple style="display:none" data-vc-change="file">' +
@@ -201,17 +206,24 @@
             : 'There is no project yet. Create a project first.') +
           '</div></div>';
       }
-      host.innerHTML = html;
+      main.innerHTML = html;
       lastShown = null;
+      drawTree(store, null);
       return;
     }
     var areas = {};
     evaluated.boxes.forEach(function (box) {
       areas[box.area || 'Building level'] = true;
     });
-    if (state.location && !areas[state.location]) state.location = '';
+    if (!treeShown()) {
+      state.unit = ''; // a box, and an area that only holds other areas, are picked in the tree only
+      if (!areas[state.location]) state.location = '';
+    }
+    if (state.location && !evaluated.boxes.some(inSelectedArea)) state.location = '';
+    if (state.unit && !evaluated.boxes.some(isSelectedUnit)) state.unit = '';
     var shownBoxes = evaluated.boxes.filter(function (box) {
-      if (state.location && (box.area || 'Building level') !== state.location) return false;
+      if (state.unit) return isSelectedUnit(box);
+      if (state.location && !inSelectedArea(box)) return false;
       if (state.result && box.result !== state.result) return false;
       return true;
     });
@@ -224,14 +236,17 @@
       '</div>' +
       sinceBlock(entry, evaluated.boxes.filter(function (box) { return box.trend && !box.trend.valid; }).length) +
       '<div class="vc-bar" style="margin-top:10px">' +
-      '<select class="fi" id="vc-location" aria-label="Filter by area" data-vc-change="location"><option value="">All areas</option>' +
-      Object.keys(areas)
-        .sort()
-        .map(function (area) {
-          return '<option value="' + esc(area) + '"' + (area === state.location ? ' selected' : '') + '>' + esc(area) + '</option>';
-        })
-        .join('') +
-      '</select>' +
+      '<button type="button" class="btn btn-sm" id="vc-tree-toggle" data-vc-act="tree" title="The buildings, areas and boxes as in the WebCTRL tree">' + (treeShown() ? 'Hide tree' : 'Show tree') + '</button>' +
+      (treeShown()
+        ? ''
+        : '<select class="fi" id="vc-location" aria-label="Filter by area" data-vc-change="location"><option value="">All areas</option>' +
+          Object.keys(areas)
+            .sort()
+            .map(function (area) {
+              return '<option value="' + esc(area) + '"' + (area === state.location ? ' selected' : '') + '>' + esc(area) + '</option>';
+            })
+            .join('') +
+          '</select>') +
       '<select class="fi" id="vc-result" aria-label="Filter by result" data-vc-change="result">' +
       [['', 'All results'], ['attention', 'Needs attention'], ['partial', 'Not fully tested'], ['pass', 'Pass']]
         .map(function (option) {
@@ -245,7 +260,89 @@
       reportsBlock(reports, sizeChars) +
       rulesBlock() +
       '</div>';
-    host.innerHTML = html;
+    main.innerHTML = html;
+    drawTree(store, evaluated);
+  }
+
+  // --- the tree (BasTree): the buildings, areas and boxes of the project, as in WebCTRL -----------------------------------------------
+  // A click on a building or an area shows its boxes in the table; a click on a box shows that box with its checks.
+  var TREE_KEY = 'ch_vavcheck_tree'; // 'shown' or 'hidden', this browser only
+  var TREE_MIN_WIDTH = 1500; // on a smaller window the tree starts hidden: the 17 columns need the width
+  var tree = { view: null, pid: '', units: [] };
+
+  function treeShown() {
+    var saved = localStorage.getItem(TREE_KEY);
+    return saved ? saved === 'shown' : window.innerWidth >= TREE_MIN_WIDTH;
+  }
+  // The page has two parts that stay: the tree (keeps its open branches, search text and scroll place) and the content that render draws.
+  function mainOf(host) {
+    if (!document.getElementById('vc-main')) {
+      host.innerHTML = '<div class="vc-split"><div class="vc-tree" id="vc-tree" hidden></div><div class="vc-main" id="vc-main"></div></div>';
+    }
+    return document.getElementById('vc-main');
+  }
+  function evaluateBuilding(store, building) {
+    var reports = VavCheck.reportsOf(store, building);
+    var entry = VavCheck.entryOf(store, building);
+    return reports.length ? VavCheck.evaluate(reports, { since: entry.programUpdatedAt, trends: entry.trends }) : null;
+  }
+  // An area holds its own boxes and the boxes of the areas under it.
+  function inSelectedArea(box) {
+    var area = VavCheck.areaLabel(box);
+    return area === state.location || area.indexOf(state.location + ' / ') === 0;
+  }
+  function isSelectedUnit(box) {
+    return box.key === state.unit;
+  }
+  function selectedNode(evaluated) {
+    if (!evaluated || !evaluated.boxes.length) return '';
+    if (state.unit) return 'u:' + state.unit;
+    var selectedBox = evaluated.boxes.filter(inSelectedArea)[0];
+    var parts = BasDiff.pathParts((selectedBox || evaluated.boxes[0]).location);
+    var depth = selectedBox && selectedBox.area ? 2 + state.location.split(' / ').length : 2;
+    return 'p:' + parts.slice(0, depth).join('/');
+  }
+  function drawTree(store, evaluated) {
+    var host = document.getElementById('vc-tree');
+    var buildings = treeShown() ? buildingChoices(store) : [];
+    tree.units = [];
+    buildings.forEach(function (building) {
+      var one = building === state.building ? evaluated : evaluateBuilding(store, building);
+      if (!one) return;
+      one.boxes
+        .slice()
+        .sort(function (a, b) {
+          return a.fileOrder - b.fileOrder;
+        })
+        .forEach(function (box) {
+          tree.units.push({ key: box.key, location: box.location, program: box.program, status: box.result, building: building });
+        });
+    });
+    host.hidden = !tree.units.length;
+    if (tree.view && (host.hidden || tree.pid !== state.pid)) {
+      tree.view.destroy();
+      tree.view = null;
+    }
+    if (host.hidden) return;
+    if (!tree.view) {
+      tree.pid = state.pid;
+      tree.view = BasTree.mount(host, { units: tree.units, storageKey: TREE_KEY + '_open_' + state.pid, onSelect: onTreeSelect });
+    }
+    tree.view.update(tree.units, selectedNode(evaluated));
+  }
+  function onTreeSelect(node) {
+    state.unit = '';
+    state.location = '';
+    if (node.kind === 'unit') {
+      state.unit = node.unitKey;
+      state.building = tree.units.filter(function (unit) { return unit.key === node.unitKey; })[0].building;
+    } else if (node.kind !== 'site') {
+      var path = node.id.slice(2); // "p:Site/Building/Area"
+      state.building = BasDiff.buildingOf(path);
+      state.location = BasDiff.areaOf(path);
+    }
+    setMessage();
+    render();
   }
 
   // Box, Result, 10 point list checks, 5 trend proofs (17 columns; the area is the group header, so there is no Location column).
@@ -293,6 +390,10 @@
     }).join('');
   }
 
+  function isOpen(box) {
+    return !!state.open[box.key] || isSelectedUnit(box); // the box picked in the tree shows its checks
+  }
+
   function boxTable(boxes) {
     var checkHead = VavCheck.CHECK_ORDER.map(function (name) {
       return '<th title="' + esc(VavCheck.CHECK_LABEL[name] + ': ' + VavCheck.RULE_TEXT[name]) + '">' + esc(SHORT_HEAD[name]) + '</th>';
@@ -327,9 +428,9 @@
       });
       cells += trendCells(box);
       body +=
-        '<tr class="vc-row' + (inGroup % 2 ? ' vc-alt' : '') + '" data-vc-act="toggle" data-vc-key="' + esc(box.key) + '" aria-expanded="' + (state.open[box.key] ? 'true' : 'false') + '">' + cells + '</tr>';
+        '<tr class="vc-row' + (inGroup % 2 ? ' vc-alt' : '') + '" data-vc-act="toggle" data-vc-key="' + esc(box.key) + '" aria-expanded="' + (isOpen(box) ? 'true' : 'false') + '">' + cells + '</tr>';
       inGroup++;
-      body += state.open[box.key] ? detailRow(box) : '<tr class="vc-detail" hidden><td colspan="' + COLUMN_COUNT + '"></td></tr>';
+      body += isOpen(box) ? detailRow(box) : '<tr class="vc-detail" hidden><td colspan="' + COLUMN_COUNT + '"></td></tr>';
     });
     if (!boxes.length) body = '<tr><td colspan="' + COLUMN_COUNT + '" class="vc-left">No box matches the filters.</td></tr>';
     return (
@@ -434,6 +535,10 @@
       if (act === 'import') document.getElementById('vc-file').click();
       else if (act === 'import-trend') document.getElementById('vc-trend-file').click();
       else if (act === 'folder') loadFromFolder({});
+      else if (act === 'tree') {
+        localStorage.setItem(TREE_KEY, treeShown() ? 'hidden' : 'shown');
+        render();
+      }
       else if (act === 'toggle') {
         var key = target.getAttribute('data-vc-key');
         state.open[key] = !state.open[key];
@@ -449,6 +554,7 @@
         state.pid = target.value;
         state.building = '';
         state.location = '';
+        state.unit = '';
         setMessage();
         folderState.line = '';
         folderState.lines = [];
@@ -457,14 +563,17 @@
       } else if (what === 'building') {
         state.building = target.value;
         state.location = '';
+        state.unit = '';
         setMessage();
         render();
       } else if (what === 'location') {
         state.location = target.value;
+        state.unit = '';
         setMessage();
         render();
       } else if (what === 'result') {
         state.result = target.value;
+        state.unit = '';
         setMessage();
         render();
       } else if (what === 'file') importFiles(Array.prototype.slice.call(target.files || []), target);

@@ -42,27 +42,25 @@
   }
 
   // --- names -----------------------------------------------------------------------------------
-  // The building of a WebCTRL location "/District/Building/Area/...": the second part of the path.
-  function buildingOf(location) {
-    var parts = String(location || '')
+  // The nodes of a WebCTRL location "/Site/Building/Area/...", trimmed, empty parts left out. The ONE place that cuts a path.
+  function pathParts(location) {
+    return String(location || '')
       .split('/')
       .map(function (x) {
         return x.trim();
       })
       .filter(Boolean);
+  }
+  // The building of a WebCTRL location "/District/Building/Area/...": the second part of the path.
+  function buildingOf(location) {
+    var parts = pathParts(location);
     if (parts.length >= 2) return parts[1];
     return parts[0] || 'Unknown building';
   }
   // The area of a WebCTRL location "/District/Building/Floor/Area": every node after the building, joined with " / ".
   // "" when the path ends at the building (the program sits at building level). The ONE place that cuts the area from a path.
   function areaOf(location) {
-    var parts = String(location || '')
-      .split('/')
-      .map(function (x) {
-        return x.trim();
-      })
-      .filter(Boolean);
-    return parts.slice(2).join(' / ');
+    return pathParts(location).slice(2).join(' / ');
   }
   // "<location>|<program>" -> parts. A program name may hold '|'; a location does not.
   function splitKey(key) {
@@ -671,6 +669,7 @@
     isDate: isDate,
     dayType: dayType,
     dateText: dateText,
+    pathParts: pathParts,
     buildingOf: buildingOf,
     areaOf: areaOf,
     splitKey: splitKey,

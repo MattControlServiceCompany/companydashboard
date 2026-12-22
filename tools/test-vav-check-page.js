@@ -47,6 +47,7 @@ async function main(srv) {
     P(S).setDefaultTimeout(15000);
     await S.restore(seed.buildBackup());
     await c.enter(S);
+    await P(S).evaluate(() => localStorage.setItem('ch_vavcheck_tree', 'hidden')); // the area and building selects; the tree has its own part
     const cdp = await S.ctx.newCDPSession(P(S));
     await cdp.send('Emulation.setTimezoneOverride', { timezoneId: 'America/Chicago' });
     await P(S).setViewportSize({ width: 1920, height: 1080 });
@@ -259,6 +260,46 @@ async function main(srv) {
     const names4 = Object.keys(stored4.buildings).sort().join('|');
     check(names4 === 'Building One|Building Three|Building Two|Synced Building|Test Building', 'the synced change is kept and the new report is added: ' + names4);
 
+    console.log('[the tree]');
+    await P(S).evaluate(() => { localStorage.removeItem('ch_vavcheck_tree'); vcRenderPage(); });
+    const treeRows = () => P(S).evaluate(() => [...document.querySelectorAll('#vc-tree [role=treeitem]')].map((r) => r.querySelector('.bt-label').textContent));
+    const shownTags = () => P(S).evaluate(() => [...document.querySelectorAll('#vc-table tbody tr.vc-row .vc-tag')].map((t) => t.textContent));
+    const treeRow = (text) => P(S).locator('#vc-tree [role=treeitem]', { hasText: text }).first();
+    const treeStore = await P(S).evaluate((k) => DB.get(k, null), KEY);
+    const treeBuildings = Object.keys(treeStore.buildings).filter((b) => treeStore.buildings[b].reports.length).sort();
+    const isIn = (rows, name) => rows.indexOf(name) >= 0;
+    const rowsNow = await treeRows();
+    check(treeBuildings.length > 1 && treeBuildings.every((b) => isIn(rowsNow, b)), 'the tree shows every building with a report: ' + rowsNow.join(', '));
+    check((await P(S).$('#vc-location')) === null && (await P(S).$('#vc-building')) === null, 'with the tree the building and area selects are not shown twice');
+    const treeBuilding = treeBuildings[0];
+    await treeRow(treeBuilding).click();
+    const boxKeys = Object.entries(treeStore.buildings[treeBuilding].reports[0].boxes).sort((a, b) => a[1].n - b[1].n).map((e) => e[0]);
+    const areaName = boxKeys[0].split('|')[0].split('/').filter(Boolean).slice(2)[0];
+    const inArea = boxKeys.filter((k) => k.split('|')[0].split('/').filter(Boolean)[2] === areaName).map((k) => k.slice(k.indexOf('|') + 1));
+    await treeRow(areaName).click();
+    check((await shownTags()).sort().join() === inArea.slice().sort().join(), 'a click on an area shows only its boxes: ' + (await shownTags()).join(', '));
+    const rowsOpen = await treeRows();
+    check(inArea.every((name) => isIn(rowsOpen, name)) && rowsOpen.filter((r) => inArea.indexOf(r) >= 0).join() === inArea.join(), 'the click opens the area, and its boxes stand in the order of the file: ' + rowsOpen.join(', '));
+    await treeRow(inArea[1]).click();
+    check((await shownTags()).join() === inArea[1] && (await P(S).evaluate(() => document.querySelectorAll('#vc-table .vc-dtbl').length)) >= 1, 'a click on a box shows that box with its checks');
+    check((await P(S).evaluate(() => document.querySelector('#vc-tree [aria-selected=true] .bt-label').textContent)) === inArea[1], 'the box is the selected row of the tree');
+    await P(S).selectOption('#vc-result', 'partial');
+    check((await P(S).evaluate(() => document.querySelector('#vc-tree [aria-selected=true] .bt-label').textContent)) === treeBuilding, 'the result filter goes back to the whole building');
+    await P(S).selectOption('#vc-result', '');
+    await P(S).fill('#vc-tree .bt-search', inArea[1]);
+    check(isIn(await treeRows(), inArea[1]) && !isIn(await treeRows(), inArea[0]), 'the search shows only the rooms and units that match');
+    await P(S).fill('#vc-tree .bt-search', '');
+    await treeRow(inArea[1]).click();
+    await P(S).click('#vc-tree-toggle');
+    check((await P(S).evaluate(() => document.getElementById('vc-tree').hidden)) && (await P(S).$('#vc-location')) !== null && (await shownTags()).length === boxKeys.length, 'Hide tree gives the selects and all boxes of the building');
+    await P(S).evaluate(() => localStorage.removeItem('ch_vavcheck_tree'));
+    await P(S).setViewportSize({ width: 1366, height: 768 });
+    await P(S).evaluate(() => vcRenderPage());
+    check(await P(S).evaluate(() => document.getElementById('vc-tree').hidden), 'on a 1366 px window the tree starts hidden');
+    await P(S).setViewportSize({ width: 1920, height: 1080 });
+    await P(S).evaluate(() => vcRenderPage());
+    check(!(await P(S).evaluate(() => document.getElementById('vc-tree').hidden)), 'on a 1920 px window the tree starts shown');
+
     console.log('[widths]');
     for (const w of [1920, 1366]) {
       await P(S).setViewportSize({ width: w, height: 900 });
@@ -399,6 +440,7 @@ async function folderPhase(srv) {
     P(S).setDefaultTimeout(15000);
     await S.restore(seed.buildBackup());
     await c.enter(S);
+    await P(S).evaluate(() => localStorage.setItem('ch_vavcheck_tree', 'hidden')); // the area and building selects; the tree has its own part
     const cdp = await S.ctx.newCDPSession(P(S));
     await cdp.send('Emulation.setTimezoneOverride', { timezoneId: 'America/Chicago' });
     await P(S).setViewportSize({ width: 1920, height: 1080 });

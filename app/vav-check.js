@@ -325,6 +325,11 @@
   function finishReport(item, fileName, lastModifiedMs, importedBy, nowMs) {
     var when = reportTime(fileName, lastModifiedMs);
     var report = item.report;
+    // n = the place of the box in the file (the order of the WebCTRL tree). The database does not keep the order of the keys. Not part of the id.
+    var boxes = {};
+    Object.keys(report.boxes).forEach(function (key, index) {
+      boxes[key] = Object.assign({}, report.boxes[key], { n: index });
+    });
     return {
       id: 'vc_' + hashText(JSON.stringify([report.names, report.boxes])), // per building: a file of two buildings gives two reports
       at: when.at,
@@ -334,7 +339,7 @@
       importedBy: importedBy || '',
       lockedKnown: report.lockedKnown,
       names: report.names,
-      boxes: report.boxes,
+      boxes: boxes,
     };
   }
 
@@ -402,6 +407,7 @@
         values: values,
         range: stored.r || '',
         locked: locked,
+        fileOrder: stored.n || 0,
       };
     });
     return boxes;
@@ -813,6 +819,7 @@
         tag: box.tag,
         family: box.family,
         kind: box.kind,
+        fileOrder: box.fileOrder,
         checks: checks,
         flagged: flagged,
         trendFlagged: trendFlagged,

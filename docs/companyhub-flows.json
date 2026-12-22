@@ -387,11 +387,16 @@
             "VavCheck.addTrend(store, building, boxKey, record)",
             "VavCheck.setProgramUpdated(store, building, at)",
             "VavCheck.valvePercent(valveRead)",
-            "vcImportTrendZips(files)"
+            "vcImportTrendZips(files)",
+            "vcLoadFromFolder(options)",
+            "BasTree.mount(host, options)"
           ],
           "files": [
             "app/vav-check.js",
             "app/vav-check-page.js",
+            "app/bas-tree.js",
+            "tools/trend-zip-reader.js",
+            "tools/test-bas-tree.js",
             "app/core.js",
             "app/sync-ui.js",
             "energy-department.html",
