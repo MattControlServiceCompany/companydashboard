@@ -2539,6 +2539,11 @@ async function siteResetAllMeterTableSettings() {
    site-ui.js delegates to this array and should NOT maintain its own copy.
 */
 var RELEASE_NOTES = [
+  { v: 'v2026.12.22.491', date: '2026-12-22', title: 'A WebCTRL style tree in VAV Check and Trend Graphs',
+    items: [ { type: 'new', text: 'VAV Check: a tree on the left shows the building, the areas and the boxes in the same order as WebCTRL. Click an area to see its boxes, click a box to see its checks.' },
+      { type: 'new', text: 'Trend Graphs: a tree on the left shows each project, building and unit. Click a unit to see its points together. Click a building or an area to see all its zone temperatures, 12 on a page.' },
+      { type: 'new', text: 'VAV Check and Trend Graphs read the zip file of the WebCTRL Trend Export add-on, so one export can hold a whole building.' },
+      { type: 'new', text: 'VAV Check on the local site: new point list reports and trend zips in the project folder load by themselves when the page opens.' } ] },
   { v: 'v2026.12.22.490', date: '2026-12-22', title: 'VAV Check page and clearer Trend Graphs',
     items: [ { type: 'new', text: 'VAV Check (left menu, after Trend Graphs): import a WebCTRL point list report and the Cx graph trend zips of a building. The page lists every VAV box by area and room, shows what passes and what to look at, and downloads to Excel.' },
       { type: 'new', text: 'VAV Check: enter the date of a program update. Each trend result then says if a fault is new since the update or was there before.' },
