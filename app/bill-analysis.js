@@ -16358,13 +16358,19 @@ async function _pdfPriorExtraction(fileKey) {
   }
   if (!rec && !billRows.length) return null;
   const flags = await _pdfBillsSavedState(billRows);
-  const rows = billRows.map((r, i) => ({
-    account: r.account,
-    start: r.start,
-    end: r.end,
-    saved: r.savedKnown ? true : flags[i],
-  }));
-  return { name: rec ? rec.name : '', at: rec ? rec.at : null, rows };
+  const rows = billRows.map((r, i) => {
+    const saved = r.savedKnown ? true : flags[i];
+    return {
+      account: r.account,
+      start: r.start,
+      end: r.end,
+      saved,
+      // 'read' becomes 'saved' once the bill is on a meter or in Saved Bills; held, not a bill and failed stay as the reader gave them
+      result: r.result === 'read' && saved ? 'saved' : r.result || (saved ? 'saved' : ''),
+      reason: r.reason || '',
+    };
+  });
+  return { name: rec ? rec.name : '', at: rec ? rec.at : null, found: rec && rec.found != null ? rec.found : rows.length, rows };
 }
 async function _pdfNoteFileExtraction(fileKey, file) {
   if (!fileKey) return;
@@ -16376,19 +16382,41 @@ async function _pdfNoteFileExtraction(fileKey, file) {
     console.warn('[Extraction] Could not record the extraction time:', e && e.message);
   }
 }
-// The bills a file gave (account, period, commodity, meter). Called when extraction has the bills.
+// What the reader decided for one bill of a file, with the reason in plain words (backlog 2ec9cb32, item 8):
+//   'not a bill'  a summary page the reader recognized (b._notABill)
+//   'failed'      no account number and no billing period was read, or the reader gave a parse error
+//   'held'        shown for review, not ready to save (b._manualReview or b._gateTripped)
+//   'read'        no hold; it is 'saved' once it is on a meter or in Saved Bills (_pdfPriorExtraction)
+// The ONE decision; the extraction log and the repeat-file popup both use it.
+function _pdfExtractionResultOf(bill) {
+  if (!bill) return { result: 'failed', reason: 'The reader gave no bill for this page' };
+  if (bill._notABill) return { result: 'not a bill', reason: bill._manualReviewLabel || 'Summary page, not a bill' };
+  if (bill.parseError || (!bill.AccountNumber && !bill.BillingPeriodStart && !bill.DeliveryDate))
+    return { result: 'failed', reason: bill._manualReviewLabel || 'The reader found no account number and no billing period on this page' };
+  if (bill._manualReview || bill._gateTripped)
+    return { result: 'held', reason: bill._manualReviewLabel || (bill._gateReasons || []).join('; ') || 'Held for review' };
+  return { result: 'read', reason: '' };
+}
+// The bills a file gave (account, period, commodity, meter, result, reason) and how many bills the reader found. Called
+// when extraction has the bills. Every bill the reader found is kept, also one it could not read, so a failed or held
+// extraction can be seen afterwards.
 async function _pdfNoteExtractedBills(fileKey, bills) {
   const log = _pdfExtractLog();
   if (!fileKey || !log[fileKey]) return;
-  log[fileKey].bills = (bills || [])
-    .filter((b) => b && (b.AccountNumber || b.BillingPeriodStart))
-    .map((b) => ({
+  const found = (bills || []).filter(Boolean);
+  log[fileKey].found = found.length;
+  log[fileKey].bills = found.map((b) => {
+    const decision = _pdfExtractionResultOf(b);
+    return {
       account: b.AccountNumber || '',
       start: b.BillingPeriodStart || '',
       end: b.BillingPeriodEnd || '',
       commodity: b.Commodity || '',
       meter: b.MeterNumber || '',
-    }));
+      result: decision.result,
+      reason: decision.reason,
+    };
+  });
   try {
     await sset(PDF_EXTRACT_LOG_KEY, log);
   } catch (e) {
@@ -21763,9 +21791,12 @@ function mam_populatePeriods() {
     bills
       .map((b) => {
         const range = b.start && b.end ? b.start + ' → ' + b.end : b.start || '(no dates)';
-        const total = b.totalCost
-          ? ' — $' + parseFloat(b.totalCost).toLocaleString('en-US', { minimumFractionDigits: 2 })
-          : '';
+        // RC9: a stored total with a thousands comma ("1,234.56") is read by the one number parser, never parseFloat.
+        const totalCostNumber = parseBillNumber(b.totalCost);
+        const total =
+          totalCostNumber !== null
+            ? ' — $' + totalCostNumber.toLocaleString('en-US', { minimumFractionDigits: 2 })
+            : '';
         return `<option value="${b.id}">${range}${total}</option>`;
       })
       .join('');

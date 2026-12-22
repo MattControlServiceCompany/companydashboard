@@ -47,7 +47,8 @@ check('printed Mcf from reads and constant 1.0171', Math.abs(mcf1 - 42.718) < 0.
 check('constant 1.0171 gives 427.18 therms', fn('42.718', '1.0171') === '427.18', fn('42.718', '1.0171'));
 check('constant 1.0000 gives 427.18 therms', fn('42.718', '1.0000') === '427.18', fn('42.718', '1.0000'));
 check('Mcf 51.567 gives 515.67 therms', fn('51.567') === '515.67', fn('51.567'));
-check('zero Mcf gives null', fn('0') === null);
+check('printed zero Mcf is a real zero (RC3, 2ec9cb32)', fn('0') === '0' && fn('0.000') === '0', [fn('0'), fn('0.000')]);
+check('blank Mcf gives null', fn('') === null && fn(null) === null);
 check('_kgsThermsOf has one parameter', fn.length === 1, fn.length);
 
 const src = fs.readFileSync(path.join(ROOT, 'app/energy-savings.js'), 'utf8');
