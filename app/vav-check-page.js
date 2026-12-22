@@ -367,7 +367,7 @@
       '<input type="datetime-local" class="fi" id="vc-since" data-vc-change="since" value="' + esc(localInput(at)) + '" title="The trend proofs use the samples from this time on. A fault that is also in the samples before it is marked: also before the update.">' +
       '<span class="vc-sub" style="margin-top:0">' +
       esc(at ? 'Trend proofs use samples from ' + VavCheck.trendClock(at) + ' on.' : 'Set this before you import trend zips. Without it the proofs use all samples.') +
-      (staleCount ? ' ' + plural(staleCount, 'box has a trend result', 'boxes have a trend result') + ' worked out with another date: import those zips again.' : '') +
+      (staleCount ? ' ' + plural(staleCount, 'box has a trend result', 'boxes have a trend result') + ' worked out with another date or an older rule: import those zips again.' : '') +
       '</span></div>'
     );
   }
@@ -380,7 +380,7 @@
   function trendCells(box) {
     if (!box.trend) return '<td colspan="' + TREND_COLUMNS.length + '" class="vc-span">No trend zip</td>';
     if (!box.trend.valid) {
-      return '<td colspan="' + TREND_COLUMNS.length + '" class="vc-span" title="This result was worked out with another program update date.">Import the zip again</td>';
+      return '<td colspan="' + TREND_COLUMNS.length + '" class="vc-span" title="This result was worked out with another program update date or an older rule.">Import the zip again</td>';
     }
     return TREND_COLUMNS.map(function (proof) {
       var one = box.trend.record.proofs[proof];
@@ -740,7 +740,7 @@
         for (var m = 0; m < plan.matched.length; m++) {
           var one = plan.matched[m];
           var box = boxOf(one.target.building, one.target.key);
-          var evidence = VavCheck.trendEvidence(one.series, { since: VavCheck.sinceOf(first, one.target.building), setpoints: box ? box.setpoints : null });
+          var evidence = VavCheck.trendEvidence(one.series, { since: VavCheck.sinceOf(first, one.target.building), setpoints: box ? box.setpoints : null, facts: box ? box.facts : null });
           entries[i].items.push({ target: one.target, record: VavCheck.trendRecord(file.name, Date.now(), evidence) });
           await btYieldToBrowser(); // a zip of a whole building holds many boxes
         }
@@ -1001,7 +1001,7 @@
         return !least || dates[building] < least ? dates[building] : least;
       }, 0);
       var zipCandidates = [];
-      var datesKey = Object.keys(dates).sort().map(function (building) { return building + '=' + dates[building]; }).join(';');
+      var datesKey = 'rule ' + VavCheck.TREND_RULE_VERSION + ';' + Object.keys(dates).sort().map(function (building) { return building + '=' + dates[building]; }).join(';');
       var olderZips = earliest ? listed.zips.filter(function (file) { return file.mtime < earliest; }).length : 0;
       function zipsToRead(currentStore) {
         var listsKey = listsKeyOf(currentStore);
