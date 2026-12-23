@@ -341,9 +341,11 @@
   // The bell and the badges follow the data of one project. Reads only; the dismissed notices are kept in this browser (report-engine.js syncNotifs).
   function updateDue(pid) {
     var inp = input(pid, true);
-    if (hasCalendar(pid, inp)) _due[pid] = SchedActions.dueSoon(inp);
+    var calendarHere = hasCalendar(pid, inp);
+    if (calendarHere) _due[pid] = SchedActions.dueSoon(inp);
     else delete _due[pid];
-    if (typeof syncNotifs === 'function') syncNotifs('sact|' + pid + '|', _due[pid] ? noticesOf(pid, _due[pid]) : []);
+    // No calendar data in the browser yet (first load, before the data arrives): the notices go away, the dismissed ones stay dismissed.
+    if (typeof syncNotifs === 'function') syncNotifs('sact|' + pid + '|', _due[pid] ? noticesOf(pid, _due[pid]) : [], { keepDismissed: !calendarHere });
   }
   // Draws the two badges again from the last result.
   function drawBadges() {

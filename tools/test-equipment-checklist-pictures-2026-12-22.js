@@ -11,6 +11,7 @@
 //   7 Look at them: Right (Enter key), Wrong unit (search, move), the viewer buttons; the line above the table; Still to get
 //   8 the report list leaves out a picture that waits and the status line names the count
 //   9 layout at 1920 and 1366: no sideways scroll, one scroll box in a dialog
+//  10 two units of one building with one name: a picture with no location is a picture to check on both, the review lets the user choose the unit by its area, the entry then holds the location
 // Run: CH_TMP_ROOT=<short scratch dir> NODE_PATH=<playwright node_modules> node tools/test-equipment-checklist-pictures-2026-12-22.js   (CL_SHOT_DIR=<dir> saves the page pictures)
 'use strict';
 const path = require('path');
@@ -404,6 +405,40 @@ async function main(srv) {
     check(/site picture store is off/i.test(offText) && (await S.page.evaluate(() => document.getElementById('ec-pick-files').disabled)) === true, '9: backend off: the dialog says the store is off and the file button is off');
     await shot(S, 'store-off', 1366);
     await S.page.click('#ec-pick [data-ec-pick-close]');
+    await S.page.evaluate(() => { window.CH_AUTH.backendMode = () => 'on'; });
+    await S.page.setViewportSize({ width: 1920, height: 1080 });
+
+    // ---- 10: two units of one building with the same name (other areas)
+    const twins = [row(HALL, 'VAV-Z', 'Area 5'), row(HALL, 'VAV-Z', 'Area 6', POINTS)];
+    twins[1].id = HALL + '||VAV-Z||Area 6';
+    const twinLoc = (n) => BASE + HALL + '/Area ' + n;
+    await S.page.evaluate(async (a) => {
+      await sset(a.mx, a.matrix);
+      await sset('en_audit_' + a.pid, { findings: [], edits: {}, evidence: {}, pictureMap: [a.entry] });
+      emRenderTable(emLoadMatrix(a.pid), _emFilters);
+    }, { mx: MX(PID), pid: PID, matrix: matrixOf(twins), entry: pic('VAV-Z', 'graphic', 'v1.png', { source: 'claude', at: '2026-12-22T12:00:00.000Z' }) });
+    await sleep(500);
+    const twinCells = () => S.page.evaluate(() => [...document.querySelectorAll('#ec-table tbody tr')].filter((t) => t.children[1] && t.children[1].innerText.trim() === 'VAV-Z').map((t) => [...t.children].map((c) => c.innerText.trim())));
+    let twinRows = await twinCells();
+    check(twinRows.length === 2 && twinRows.every((cells) => cells[4] === 'Check (1): 2 units have this name'), '10: a picture with no location on a name of 2 units shows on both as "Check (1): 2 units have this name" (' + JSON.stringify(twinRows.map((c) => c[4])) + ')');
+    check(twinRows.every((cells) => /Graphic picture/.test(cells[11])), '10: the item stays open on both units');
+    check(/pictures? .*other units have too/.test(await S.page.evaluate(() => (document.getElementById('ec-waiting') || {}).innerText || '')), '10: the line above the table names the choice');
+    await S.page.click('#ec-review-btn');
+    await S.page.waitForFunction(() => document.querySelectorAll('#ec-review [data-ec-act="place"]:not([disabled])').length === 2, null, { timeout: 8000 });
+    const choiceText = await S.page.evaluate(() => document.getElementById('ec-review-body').innerText);
+    check(/2 units have this name/.test(choiceText) && /Area 5 \/ VAV-Z/.test(choiceText) && /Area 6 \/ VAV-Z/.test(choiceText) && (await S.page.locator('#ec-review [data-ec-act="right"]').count()) === 0, '10: the review names the units by area and has no Right button');
+    await shot(S, 'unit-choice', 1920);
+    L = await layout(S);
+    check(L.docScrollX <= 0 && L.dialogBoxes <= 1, '10: 1920: unit choice: no sideways scroll, at most one scroll box (' + JSON.stringify(L) + ')');
+    await S.page.click('#ec-review [data-ec-act="place"][data-ec-to="' + HALL + '||VAV-Z||Area 6"]');
+    await sleep(700);
+    rec = await readRecord(S);
+    check(rec.pictureMap.length === 1 && rec.pictureMap[0].location === twinLoc(6) && !rec.pictureMap[0].check, '10: the choice stores the location of Area 6 (' + JSON.stringify(rec.pictureMap[0]) + ')');
+    await S.page.click('#ec-review [data-ec-review-close]');
+    await sleep(400);
+    twinRows = await twinCells();
+    const byArea = Object.fromEntries(twinRows.map((cells) => [cells[0], cells[4]]));
+    check(byArea['Area 6'] === 'Taken (1)' && byArea['Area 5'] === 'Take', '10: only the chosen unit has the picture (' + JSON.stringify(byArea) + ')');
   } finally { await S.close(); }
 }
 const ecKind = (page) => (/graphic/i.test(page) ? 'graphic' : /schedule/i.test(page) ? 'schedule' : /control program|logic/i.test(page) ? 'program' : 'other');

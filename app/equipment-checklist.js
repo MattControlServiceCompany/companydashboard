@@ -97,35 +97,68 @@ function _ecTrendOf(row, index, buildingCache) {
   return { points: points.length, first: first, last: last, missing: EC_BOX_CATEGORIES[row.category] ? VavCheck.missingTrendRoles(names) : [] };
 }
 
-/** The pictures of each row, by the one picture to unit matcher. { byRow: Map row -> [picture], strays: [picture not matched to any row] }. */
+/**
+ * The pictures of each row, by the one picture to unit matcher. Units of one building can share a name (they are in other areas). An entry with a
+ * location belongs only to the row with that location. An entry with no location whose unit name is on more than one row is no proof for any of
+ * them: it is "unsure" on each of these rows until the user chooses the unit.
+ * { byRow: Map row -> [picture], unsureByRow: Map row -> [picture], unsure: Set of pictures, sameNameCount: {building|name -> rows}, strays: [picture matched to no row] }.
+ */
 function _ecMatchPictures(rows, pictureMap) {
   var byBuilding = {};
   pictureMap.forEach(function (picture) {
     var key = _a36DetNorm(picture.building);
     (byBuilding[key] = byBuilding[key] || []).push(picture);
   });
+  var sameNameCount = {};
+  rows.forEach(function (row) {
+    var unitKey = _a36DetNorm(row.building) + '|' + _a36DetNorm(row.equipName);
+    sameNameCount[unitKey] = (sameNameCount[unitKey] || 0) + 1;
+  });
   var matched = new Set();
+  var unsure = new Set();
   var byRow = new Map();
+  var unsureByRow = new Map();
   rows.forEach(function (row) {
     var list = byBuilding[_a36DetNorm(row.building)];
     if (!list || !row.equipName) return;
-    var found = _a36DetPickPictures(list, [row.building], [row.equipName], null, { limit: list.length });
-    if (!found.length) return;
-    byRow.set(row, found);
-    found.forEach(function (picture) {
+    var shared = sameNameCount[_a36DetNorm(row.building) + '|' + _a36DetNorm(row.equipName)] > 1;
+    var ofRow = list.filter(function (picture) {
+      return !picture.location || _a36DetNorm(picture.location) === _a36DetNorm(row.bacnetLocation);
+    });
+    var proof = shared
+      ? ofRow.filter(function (picture) {
+          return !!picture.location;
+        })
+      : ofRow;
+    var notProof = shared
+      ? ofRow.filter(function (picture) {
+          return !picture.location;
+        })
+      : [];
+    var found = proof.length ? _a36DetPickPictures(proof, [row.building], [row.equipName], null, { limit: proof.length }) : [];
+    var foundUnsure = notProof.length ? _a36DetPickPictures(notProof, [row.building], [row.equipName], null, { limit: notProof.length }) : [];
+    if (found.length) byRow.set(row, found);
+    if (foundUnsure.length) unsureByRow.set(row, foundUnsure);
+    found.concat(foundUnsure).forEach(function (picture) {
       matched.add(picture);
+    });
+    foundUnsure.forEach(function (picture) {
+      unsure.add(picture);
     });
   });
   // The matcher keeps one picture of a file in one call, so a file that two entries list is matched once; a picture of the list is a stray
-  // only when no row matched its building and unit name.
+  // only when no row matched its building, unit name and location.
+  var pictureFileKey = function (picture) {
+    return _a36DetNorm(picture.building) + '|' + _a36DetNorm(picture.equipName) + '|' + _a36DetNorm(picture.location) + '|' + picture.file;
+  };
   var matchedFiles = {};
   matched.forEach(function (picture) {
-    matchedFiles[_a36DetNorm(picture.building) + '|' + _a36DetNorm(picture.equipName) + '|' + picture.file] = true;
+    matchedFiles[pictureFileKey(picture)] = true;
   });
   var strays = pictureMap.filter(function (picture) {
-    return !matched.has(picture) && !matchedFiles[_a36DetNorm(picture.building) + '|' + _a36DetNorm(picture.equipName) + '|' + picture.file];
+    return !matched.has(picture) && !matchedFiles[pictureFileKey(picture)];
   });
-  return { byRow: byRow, strays: strays };
+  return { byRow: byRow, unsureByRow: unsureByRow, unsure: unsure, sameNameCount: sameNameCount, strays: strays };
 }
 
 function _ecSplitKinds(pictures) {
@@ -175,6 +208,8 @@ function ecBuild(input) {
   var groups = {};
   var entries = rows.map(function (row) {
     var kinds = _ecSplitKinds(matched.byRow.get(row) || []);
+    var unsureKinds = _ecSplitKinds(matched.unsureByRow.get(row) || []);
+    var sameNameCount = matched.sameNameCount[_a36DetNorm(row.building) + '|' + _a36DetNorm(row.equipName)] || 1;
     var location = row.bacnetLocation || '';
     var area = location ? BasDiff.areaParts(location).join(' / ') : '';
     var key = auditCoverageGroupKey(row, rows);
@@ -187,12 +222,14 @@ function ecBuild(input) {
       type: emFormatEquipTypeLabel(row) || '',
       pointCount: emRowPointCount(row),
       noReading: ecNoReadingCount(row),
-      graphic: { pictures: kinds.graphic },
-      program: { pictures: kinds.program, state: 'take', sameAs: '', groupSize: 1 },
-      schedule: { pictures: kinds.schedule, needed: auditCoverageScheduleNeeded(row, rows) },
-      other: { pictures: kinds.other },
+      sameNameCount: sameNameCount, // rows of this building with this unit name (more than 1: a picture of this unit holds the location)
+      // unsure = entries with no location whose unit name is on more than one row: shown as pictures to check, no proof for this unit
+      graphic: { pictures: kinds.graphic, unsure: unsureKinds.graphic },
+      program: { pictures: kinds.program, unsure: unsureKinds.program, state: 'take', sameAs: '', groupSize: 1 },
+      schedule: { pictures: kinds.schedule, unsure: unsureKinds.schedule, needed: auditCoverageScheduleNeeded(row, rows) },
+      other: { pictures: kinds.other, unsure: unsureKinds.other },
       notNeeded: { graphic: notNeededOf[row.id + '|graphic'] || null, program: notNeededOf[row.id + '|program'] || null, schedule: notNeededOf[row.id + '|schedule'] || null },
-      waiting: kinds.graphic.concat(kinds.program, kinds.schedule, kinds.other).filter(_ecWaits).length, // pictures that wait for a look (counted as taken)
+      waiting: kinds.graphic.concat(kinds.program, kinds.schedule, kinds.other).filter(_ecWaits).length + (matched.unsureByRow.get(row) || []).length, // pictures that wait for a look (counted as taken) and pictures to check
       setpoints: auditCoverageSetpointCount(row),
       airflowSetting: Object.keys(_ecPoints(row)).some(function (name) {
         return EC_AIRFLOW_SETTING_RE.test(name);
@@ -246,6 +283,7 @@ function ecBuild(input) {
       return group.isBuildingPicture;
     }),
     groups: groups,
+    unsure: matched.unsure,
   };
 }
 
@@ -283,6 +321,19 @@ function _ecTakenText(pictures) {
   return parts.join(', ');
 }
 
+/** The text of the pictures to check of a cell: no proof for this unit, its name is on more than one unit. */
+function _ecUnsureText(count, sameNameCount) {
+  return 'Check (' + count + '): ' + sameNameCount + ' units have this name';
+}
+
+/** One picture cell of a unit: the proof pictures text, then the pictures to check; the other text (proofText undefined) only when the cell has no picture at all. */
+function _ecPicturesCell(entry, kind, proofText, otherText) {
+  var unsure = entry[kind].unsure;
+  var unsureText = unsure.length ? _ecUnsureText(unsure.length, entry.sameNameCount) : '';
+  if (entry[kind].pictures.length) return [proofText, unsureText].filter(Boolean).join(', ');
+  return unsureText || otherText;
+}
+
 /** The text of the 12 cells of a unit row (the table shows it, the Excel file holds it). */
 function ecCellTexts(entry, showBuilding) {
   var trend = entry.trend
@@ -293,10 +344,10 @@ function ecCellTexts(entry, showBuilding) {
     entry.unit,
     entry.type,
     String(entry.pointCount) + (entry.noReading ? ' (' + entry.noReading + ' with no reading)' : ''),
-    entry.graphic.pictures.length ? _ecTakenText(entry.graphic.pictures) : entry.notNeeded.graphic ? 'Not needed' : 'Take',
-    entry.program.state === 'taken' ? _ecTakenText(entry.program.pictures) : entry.program.state === 'same' ? 'Same as ' + entry.program.sameAs : entry.program.state === 'notNeeded' ? 'Not needed' : 'Take',
-    { taken: _ecTakenText(entry.schedule.pictures), take: 'Take', notNeeded: 'Not needed' }[ecScheduleState(entry)],
-    entry.other.pictures.length ? _ecTakenText(entry.other.pictures) : 'None',
+    _ecPicturesCell(entry, 'graphic', _ecTakenText(entry.graphic.pictures), entry.notNeeded.graphic ? 'Not needed' : 'Take'),
+    _ecPicturesCell(entry, 'program', _ecTakenText(entry.program.pictures), entry.program.state === 'same' ? 'Same as ' + entry.program.sameAs : entry.program.state === 'notNeeded' ? 'Not needed' : 'Take'),
+    _ecPicturesCell(entry, 'schedule', _ecTakenText(entry.schedule.pictures), { take: 'Take', notNeeded: 'Not needed' }[ecScheduleState(entry)] || 'Not needed'),
+    _ecPicturesCell(entry, 'other', _ecTakenText(entry.other.pictures), 'None'),
     entry.setpoints ? String(entry.setpoints) : 'None in the points list',
     trend,
     entry.sequence ? 'Read' : 'Not read',
@@ -370,6 +421,9 @@ function ecView(data, filters, show) {
   return {
     built: built,
     waiting: pictureMap.filter(_ecWaits).length, // pictures of the whole list that wait for a look
+    unitChoice: pictureMap.filter(function (picture) {
+      return built.unsure.has(picture) && !_ecWaits(picture);
+    }).length, // pictures of the list with no location whose unit name is on more than one unit: the user chooses the unit
     scope: scope,
     units: units,
     strays: built.strayUnits.filter(pictureRowShown).filter(function () {
@@ -490,9 +544,9 @@ function _ecTakeLink(entry, kind, text, color, title) {
 
 /** The cell Graphic, Program, Schedule or Other pictures of a unit row. */
 function _ecKindCellHtml(entry, kind, text, name) {
-  var pictures = entry[kind].pictures;
+  var pictures = entry[kind].pictures.concat(entry[kind].unsure);
   var label = EC_KIND_LABEL[kind];
-  if (kind === 'program' && entry.program.state === 'same') return _escHtml(text);
+  if (kind === 'program' && entry.program.state === 'same' && !pictures.length) return _escHtml(text);
   if (pictures.length) {
     var link = ecPicCell(text, pictures, name + ': ' + label, { rowId: entry.row.id, kind: kind });
     return kind === 'other' ? link + ' ' + _ecTakeLink(entry, kind, 'Add', 'var(--accent)', 'Add pictures to ' + name) : link;
@@ -575,11 +629,14 @@ function _ecSummaryHtml(lines) {
 }
 
 /** The line above the table when pictures from a picture list wait for a look. */
-function _ecWaitingHtml(count) {
-  if (!count) return '';
+function _ecWaitingHtml(count, unitChoiceCount) {
+  if (!count && !unitChoiceCount) return '';
+  var choice = unitChoiceCount ? unitChoiceCount + (unitChoiceCount === 1 ? ' picture is on a unit name that other units have too' : ' pictures are on a unit name that other units have too') + ': choose the unit' : '';
   return (
     '<div id="ec-waiting" style="display:flex;align-items:center;gap:10px;padding:8px 12px;border-bottom:1px solid var(--border);color:var(--text)">' +
-    '<span style="color:var(--amber);font-weight:700">' + count + (count === 1 ? ' picture from Claude Code waits' : ' pictures from Claude Code wait') + ' for your look</span>' +
+    '<span style="color:var(--amber);font-weight:700">' +
+    [count ? count + (count === 1 ? ' picture from Claude Code waits' : ' pictures from Claude Code wait') + ' for your look' : '', choice].filter(Boolean).join('. ') +
+    '</span>' +
     '<button id="ec-review-btn" class="btn btn-ghost btn-sm" type="button" style="height:28px;font-size:11px">Look at them</button>' +
     '</div>'
   );
@@ -642,7 +699,7 @@ function ecRenderChecklist(data, filters) {
   // Audit View and Raw View freeze their first three columns with one style element (emUpdateStickyOffsets); this table freezes none.
   var stickyStyle = document.getElementById('em-sticky-col-style');
   if (stickyStyle) stickyStyle.textContent = '';
-  wrap.innerHTML = _ecSummaryHtml(lines) + _ecWaitingHtml(view.waiting) + _ecControlsHtml() + '<table id="ec-table">' + colgroup + head + '<tbody>' + body + '</tbody></table>';
+  wrap.innerHTML = _ecSummaryHtml(lines) + _ecWaitingHtml(view.waiting, view.unitChoice) + _ecControlsHtml() + '<table id="ec-table">' + colgroup + head + '<tbody>' + body + '</tbody></table>';
   var left = view.scope.filter(function (entry) { return entry.left.length > 0; }).length;
   var countEl = document.getElementById('em-row-count');
   if (countEl) countEl.textContent = view.scope.length.toLocaleString() + ' units. ' + left.toLocaleString() + ' with pictures still to get.';
@@ -728,6 +785,28 @@ function _ecEntryOf(rowId) {
   );
 }
 
+/** "Area C / Activity North": the unit with its area, as the user tells units of one name apart. */
+function ecAreaUnitName(entry) {
+  return ecAreaText(entry, false) + ' / ' + entry.unit;
+}
+
+/** The units (entries of the view drawn last) that carry the unit name of a picture in its building. */
+function ecSameNameUnits(picture) {
+  return (_ecLastView ? _ecLastView.built.entries : []).filter(function (entry) {
+    return _a36DetNorm(entry.building) === _a36DetNorm(picture.building) && _a36DetNorm(entry.row.equipName) === _a36DetNorm(picture.equipName);
+  });
+}
+
+/** True when a picture has no location and its unit name is on more than one unit: it is no proof for any of them until the user chooses. */
+function ecNeedsUnitChoice(picture) {
+  return !picture.location && ecSameNameUnits(picture).length > 1;
+}
+
+/** The part of a new entry that holds the location: only for a unit whose name is on more than one row of its building. */
+function ecLocationPart(entry) {
+  return entry.sameNameCount > 1 && entry.row.bacnetLocation ? { location: entry.row.bacnetLocation } : {};
+}
+
 /** "VAV-1-2, Area 2, Synth Hall": the unit with its area and building (the area says "No WebCTRL location" when the row has none). */
 function ecUnitLabel(entry) {
   return entry.unit + ', ' + ecAreaText(entry, false) + (entry.building ? ', ' + entry.building : '');
@@ -790,6 +869,11 @@ function _ecFillPicture(box, name, held, imageStyle, onShown) {
 function _ecRightReady(root) {
   var right = root && root.querySelector('[data-ec-act="right"]');
   if (right) right.disabled = false;
+  if (root) {
+    Array.prototype.forEach.call(root.querySelectorAll('[data-ec-act="place"]'), function (choice) {
+      choice.disabled = false;
+    });
+  }
   return right;
 }
 
@@ -801,13 +885,13 @@ function _ecHeldPictures(pid) {
   return held;
 }
 
-/** One change of one picture of the list: 'right' (confirm), 'remove' or 'unassign' (the entry goes, the file stays), 'move' (to the unit toRowId). */
+/** One change of one picture of the list: 'right' (confirm), 'remove' or 'unassign' (the entry goes, the file stays), 'move' (to the unit toRowId), 'place' (the unit toRowId of the units that share the name: the entry holds its location). */
 function ecPictureAction(act, key, toRowId) {
   var pid = window._emActivePid;
   var now = new Date().toISOString();
   var target = toRowId ? _ecEntryOf(toRowId) : null;
   var missing = false;
-  var needsPicture = act === 'right' || act === 'move';
+  var needsPicture = act === 'right' || act === 'move' || act === 'place';
   var notHeld = false;
   return faUpdate(pid, function (record) {
     var index = record.pictureMap.findIndex(function (entry) {
@@ -817,7 +901,8 @@ function ecPictureAction(act, key, toRowId) {
       missing = true;
       return false;
     }
-    if (act === 'move' && !target) return false;
+    if ((act === 'move' || act === 'place') && !target) return false;
+    if (act === 'place' && !target.row.bacnetLocation) return false;
     if (needsPicture && !pictureStoreIndex(pid).files[record.pictureMap[index].file]) {
       notHeld = true;
       return false;
@@ -832,8 +917,10 @@ function ecPictureAction(act, key, toRowId) {
     } else {
       list.splice(index, 1);
       removed[key] = { by: _faWho(), at: now }; // a later import does not put it back on this unit
-      if (act === 'move') {
+      if (act === 'move' || act === 'place') {
         var moved = Object.assign({}, entry, { building: target.building, equipName: target.row.equipName, source: 'user', at: now });
+        delete moved.location;
+        Object.assign(moved, ecLocationPart(target)); // 'place': the user chose one of the units that share the name, so the entry holds its location
         delete moved.check;
         var movedKey = faPictureKey(moved);
         delete removed[movedKey];
@@ -875,13 +962,27 @@ function ecSearchUnits(query) {
 /** The buttons under a picture: Right and Wrong unit for a picture that waits, Remove for a picture on a unit (cell = true). */
 function _ecActionsHtml(picture, cell) {
   var key = _escHtml(faPictureKey(picture));
-  var button = function (act, text, bold) {
-    return '<button type="button" class="btn btn-ghost btn-sm" data-ec-act="' + act + '" data-ec-key="' + key + '"' + (act === 'right' ? ' disabled' : '') + ' style="height:28px;font-size:11px;' + (bold ? 'font-weight:700' : '') + '">' + text + '</button> ';
+  var button = function (act, text, bold, toRowId) {
+    return '<button type="button" class="btn btn-ghost btn-sm" data-ec-act="' + act + '" data-ec-key="' + key + '"' + (toRowId ? ' data-ec-to="' + _escHtml(toRowId) + '"' : '') + (act === 'right' || act === 'place' ? ' disabled' : '') + ' style="height:28px;font-size:11px;' + (bold ? 'font-weight:700' : '') + '">' + text + '</button> ';
   };
   var html = '';
-  if (_ecWaits(picture)) html += '<div style="color:var(--amber);font-weight:700;margin:4px 0">Waits for your look</div>' + button('right', 'Right', true) + button('wrong', 'Wrong unit');
+  if (ecNeedsUnitChoice(picture)) html += _ecChoiceHtml(picture, button) + button('wrong', 'Wrong unit');
+  else if (_ecWaits(picture)) html += '<div style="color:var(--amber);font-weight:700;margin:4px 0">Waits for your look</div>' + button('right', 'Right', true) + button('wrong', 'Wrong unit');
   if (cell) html += button('remove', 'Remove from this unit');
   return html ? '<div style="margin-top:6px">' + html + '</div><div data-ec-wrong-box="' + key + '"></div>' : '';
+}
+
+/** The units that share the name of a picture, as buttons by area ("Area C / Activity North"). button = the button maker of _ecActionsHtml or the review. */
+function _ecChoiceHtml(picture, button) {
+  var units = ecSameNameUnits(picture);
+  return (
+    '<div data-ec-unit-choice style="color:var(--amber);font-weight:700;margin:4px 0">' + units.length + ' units have this name. Choose the unit this picture shows.</div>' +
+    units
+      .map(function (unit) {
+        return unit.row.bacnetLocation ? button('place', _escHtml(ecAreaUnitName(unit)), true, unit.row.id) : _escHtml(ecAreaUnitName(unit)) + ' (no WebCTRL location: it cannot be chosen) ';
+      })
+      .join('')
+  );
 }
 
 /** The search field of "Wrong unit": a text field with the matching units, and the way to put the picture back with no unit. key is already escaped. */
@@ -933,8 +1034,9 @@ function ecOpenPictures(index) {
 /** Opens the viewer of one cell of a unit, from the list drawn last. */
 function ecOpenCell(rowId, kind) {
   var entry = _ecEntryOf(rowId);
-  if (!entry || !entry[kind].pictures.length) return;
-  _ecPicLists.push({ title: entry.unit + ': ' + EC_KIND_LABEL[kind], pictures: entry[kind].pictures, rowId: rowId, kind: kind });
+  var pictures = entry ? entry[kind].pictures.concat(entry[kind].unsure) : [];
+  if (!pictures.length) return;
+  _ecPicLists.push({ title: entry.unit + ': ' + EC_KIND_LABEL[kind], pictures: pictures, rowId: rowId, kind: kind });
   ecOpenPictures(_ecPicLists.length - 1);
 }
 
@@ -1123,7 +1225,7 @@ function ecPickSave() {
   if (!names.length) return;
   var now = new Date().toISOString();
   var made = names.map(function (name) {
-    return { file: name, building: entry.building, equipName: entry.row.equipName, page: FA_PICTURE_PAGE[pick.kind], cited: false, source: 'user', at: now };
+    return Object.assign({ file: name, building: entry.building, equipName: entry.row.equipName, page: FA_PICTURE_PAGE[pick.kind], cited: false, source: 'user', at: now }, ecLocationPart(entry));
   });
   var storeKey = pick.rowId + '|' + pick.kind;
   faUpdate(pick.pid, function (record) {
@@ -1282,8 +1384,13 @@ function _ecLargeOpen(name) {
 
 /* ── Look at them: the pictures from Claude Code, one after the other ────────────────────────────────────────────────── */
 
+/** A picture the review step shows: it waits for a look, or the user has to choose its unit. */
+function _ecReviewNeeds(picture) {
+  return _ecWaits(picture) || ecNeedsUnitChoice(picture);
+}
+
 function ecReviewOpen() {
-  var keys = faLoad(window._emActivePid).pictureMap.filter(_ecWaits).map(faPictureKey);
+  var keys = faLoad(window._emActivePid).pictureMap.filter(_ecReviewNeeds).map(faPictureKey);
   if (!keys.length) return;
   _ecReview = { keys: keys, index: 0, skipped: 0 };
   var old = document.getElementById('ec-review');
@@ -1304,7 +1411,7 @@ function _ecReviewShow() {
   var pid = window._emActivePid;
   var waitingNow = {};
   faLoad(pid).pictureMap.forEach(function (picture) {
-    if (_ecWaits(picture)) waitingNow[faPictureKey(picture)] = picture;
+    if (_ecReviewNeeds(picture)) waitingNow[faPictureKey(picture)] = picture;
   });
   while (review.index < review.keys.length && !waitingNow[review.keys[review.index]]) review.index++;
   if (review.index >= review.keys.length) {
@@ -1316,16 +1423,22 @@ function _ecReviewShow() {
   }
   var picture = waitingNow[review.keys[review.index]];
   var key = _escHtml(faPictureKey(picture));
-  var unit = (_ecLastView ? _ecLastView.built.entries : []).filter(function (entry) {
-    return _a36DetNorm(entry.building) === _a36DetNorm(picture.building) && _a36DetNorm(entry.row.equipName) === _a36DetNorm(picture.equipName);
+  var choice = ecNeedsUnitChoice(picture);
+  var unit = ecSameNameUnits(picture).filter(function (entry) {
+    return !picture.location || _a36DetNorm(entry.row.bacnetLocation) === _a36DetNorm(picture.location);
   })[0];
   body.innerHTML =
     '<p style="margin:0 0 6px;font-weight:700">Picture ' + (review.index + 1) + ' of ' + review.keys.length + '</p>' +
-    '<p data-ec-review-unit style="margin:0 0 4px">Claude Code put it on: <b>' + _escHtml(unit ? ecUnitLabel(unit) : picture.equipName + ', ' + picture.building) + '</b>' +
-    (unit ? '' : ' <span style="color:var(--amber);font-weight:700">(this unit is not in the points list)</span>') + '</p>' +
+    '<p data-ec-review-unit style="margin:0 0 4px">' + (choice ? 'The picture list names the unit: ' : 'Claude Code put it on: ') + '<b>' + _escHtml(choice ? picture.equipName + ', ' + picture.building : unit ? ecUnitLabel(unit) : picture.equipName + ', ' + picture.building) + '</b>' +
+    (unit || choice ? '' : ' <span style="color:var(--amber);font-weight:700">(this unit is not in the points list)</span>') + '</p>' +
     '<p style="margin:0 0 8px">Picture ' + _escHtml(picture.file) + (picture.page ? ', page shown: ' + _escHtml(picture.page) : '') + '</p>' +
     '<div id="ec-review-pic" style="margin-bottom:10px">Loading the picture...</div>' +
-    '<div><button type="button" class="btn btn-ghost btn-sm" data-ec-act="right" data-ec-key="' + key + '" disabled style="font-weight:700">Right (Enter)</button> ' +
+    (choice
+      ? _ecChoiceHtml(picture, function (act, text, bold, toRowId) {
+          return '<button type="button" class="btn btn-ghost btn-sm" data-ec-act="' + act + '" data-ec-key="' + key + '" data-ec-to="' + _escHtml(toRowId) + '" disabled style="font-weight:700;margin:2px 4px 2px 0">' + text + '</button> ';
+        })
+      : '') +
+    '<div>' + (choice ? '' : '<button type="button" class="btn btn-ghost btn-sm" data-ec-act="right" data-ec-key="' + key + '" disabled style="font-weight:700">Right (Enter)</button> ') +
     '<button type="button" class="btn btn-ghost btn-sm" data-ec-act="wrong" data-ec-key="' + key + '">Wrong unit</button> ' +
     '<button type="button" class="btn btn-ghost btn-sm" data-ec-review-skip>Skip</button> ' +
     '<button type="button" class="btn btn-ghost btn-sm" data-ec-review-close>Close</button></div><div data-ec-wrong-box="' + key + '"></div>';

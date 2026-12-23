@@ -67,7 +67,7 @@
     sourceSupply: { name: 'Air Source Supply Temp', type: 'ANI' },
     hotWater: { name: 'Heat Source Supply', type: 'ANI' },
     occupiedHeat: { name: 'Setpoint / Heating Occupied Setpoint', type: 'BAV' }, // the box's own occupied heating setpoint
-    occupiedHeatInput: { name: 'Occupied Heat Setpoint', type: 'ANI' }, // the same value as the discharge setpoint reads it over the network (0 = not read)
+    occupiedHeatInput: { name: 'Occupied Heat Setpoint', type: 'ANI' }, // the same value as the discharge setpoint reads it over the network (0 is a value that the input reads, not "not read")
     airStatus: { name: 'Air Source Status', type: 'BMSV' },
     valve: { name: 'Heating Valve', type: 'BAO' },
     dischargeSetpoint: { name: 'Heating Discharge Air Setpoint', type: 'BAV' },
@@ -1201,11 +1201,14 @@
       fixed: false,
       limitText: 'Limit ' + numText(limit) + '\u00B0F: the heating discharge air setpoint at 100% is ' + numText(aim) + '\u00B0F (' + known.baseName + ' ' + numText(known.base) + '\u00B0F + ' + RULES.DISCHARGE_SETPOINT_SPAN_F +
         '\u00B0F), less ' + RULES.HEAT_DISCHARGE_MARGIN_F + '\u00B0F.',
+      // With no trend of the discharge setpoint the site does not know what the program asked for in the trend time: it knows the point list.
       lowText:
         asked === null || asked >= limit
           ? ''
-          : 'The program asked for only ' + numText(asked) + '\u00B0F' + (asks.length ? ' (trend of the discharge air heating setpoint)' : '') +
-            (hasInput ? ': the network input Occupied Heat Setpoint reads ' + numText(known.occupiedHeatInput) : '') + '.',
+          : asks.length
+            ? 'The program asked for only ' + numText(asked) + '\u00B0F (trend of the discharge air heating setpoint)' +
+              (hasInput ? ': the network input Occupied Heat Setpoint reads ' + numText(known.occupiedHeatInput) : '') + '.'
+            : 'The point list shows the network input Occupied Heat Setpoint at ' + numText(known.occupiedHeatInput) + ': with it the program asks for only ' + numText(asked) + '\u00B0F at a heating loop of 100%.',
     };
   }
 

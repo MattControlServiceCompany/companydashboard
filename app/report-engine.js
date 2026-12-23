@@ -15984,13 +15984,14 @@ function dismissNotifKeys(list) {
 }
 // Make the notices whose key starts with `prefix` match `wanted` = [{ key, title, place, detail, target }]:
 // a notice whose key is not wanted any more goes away (done by someone else, covered, date passed); a wanted key that is not in the bell
-// and was not dismissed is added; one that is there keeps its time and gets the new text. Dismissed keys that are not wanted any more are dropped.
-function syncNotifs(prefix, wanted) {
+// and was not dismissed is added; one that is there keeps its time and gets the new text. Dismissed keys that are not wanted any more are dropped,
+// except with options.keepDismissed (the source has no data yet, so "not wanted" says nothing: the dismissed keys all stay).
+function syncNotifs(prefix, wanted, options) {
   const wantedKeys = new Set(wanted.map((w) => w.key));
   const before = JSON.stringify(notifications);
   notifications = notifications.filter((n) => !(n.key && n.key.startsWith(prefix) && !wantedKeys.has(n.key)));
   const dismissed = loadNotifDismissed();
-  const stillDismissed = dismissed.filter((k) => !k.startsWith(prefix) || wantedKeys.has(k));
+  const stillDismissed = options && options.keepDismissed ? dismissed : dismissed.filter((k) => !k.startsWith(prefix) || wantedKeys.has(k));
   if (stillDismissed.length !== dismissed.length) saveNotifDismissed(stillDismissed);
   let nextId = Date.now();
   wanted.forEach((w) => {

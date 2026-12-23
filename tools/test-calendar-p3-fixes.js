@@ -51,10 +51,10 @@ eq(BC.isExteriorLighting('Parking Lot Lighting') && !BC.isExteriorLighting('Room
 const store = {
   en_bas_hist_1: Array.from({ length: 50 }, (_, i) => ({ id: 'bash_i' + i, kind: 'schedules', at: '2026-01-01T00:00:' + String(i).padStart(2, '0') + 'Z' })),
 };
-const win = {};
+const win = { addEventListener() {} };
 const sb = {
   window: win,
-  document: { getElementById: () => null },
+  document: { getElementById: () => null, addEventListener() {} },
   DB: { get: (k, d) => (store[k] === undefined ? d : store[k]), set: async (k, v) => { store[k] = v; } },
   CalendarDiff: CD,
   _escHtml: (x) => x,
