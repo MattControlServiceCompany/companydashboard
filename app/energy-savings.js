@@ -4508,7 +4508,7 @@ function _extractEvergy(t, acctOverride, addrOverride) {
     row._kwOriginal = row[9];
     row[9] = restored;
   }
-  const _meterGroup = _meterRows.length
+  const _meterGroupAll = _meterRows.length
     ? _meterRows.filter((row) => {
         if (row === _meterRows[0]) return true;
         if (row._addr && _meterRows[0]._addr) return _evgAddrKey(row._addr) === _evgAddrKey(_meterRows[0]._addr);
@@ -4517,7 +4517,24 @@ function _extractEvergy(t, acctOverride, addrOverride) {
         return rowMult === anchorMult;
       })
     : [];
-  const _meterGroupExcluded = _meterRows.filter((row) => !_meterGroup.includes(row));
+  // A row printed two times in the page text (same dates, reads, difference, multiplier, kWh and KW Used) is one row: it
+  // is not summed twice. Two different meters cannot print the same non-zero reads. Two equal rows whose reads are all
+  // zero or unreadable cannot be told from two meters that read zero: both stay and the bill is held (_meterRepeatsUnproven).
+  const _meterRowKey = (row) => [1, 2, 3, 4, 5, 6, 7, 8, 9].map((col) => (row[col] || '').replace(/,/g, '').trim()).join('|');
+  const _meterRepeats = [];
+  const _meterRepeatsUnproven = [];
+  const _meterGroup = _meterGroupAll.filter((row, rowIdx) => {
+    const firstEqual = _meterGroupAll.findIndex((other) => _meterRowKey(other) === _meterRowKey(row));
+    if (firstEqual === rowIdx) return true;
+    const readsProved = [row[4], row[5]].some((read) => parseBillNumber(read) !== null && parseBillNumber(read) !== 0);
+    if (readsProved) {
+      _meterRepeats.push(row);
+      return false;
+    }
+    _meterRepeatsUnproven.push(row);
+    return true;
+  });
+  const _meterGroupExcluded = _meterRows.filter((row) => !_meterGroup.includes(row) && !_meterRepeats.includes(row));
   // ── Read dates of one meter group (one owner, rows of one bill) ──
   // The rows of one account print one read date. When two rows differ by one day or less and the other
   // column agrees (start date + printed Days = end date) with exactly one of the two values, every row takes
@@ -5428,6 +5445,16 @@ function _extractEvergy(t, acctOverride, addrOverride) {
             result._auto_corrected_MeterReadStart = { original: row._readDateOriginal[key], corrected, reason };
         }
       });
+      if (_meterRepeatsUnproven.length) {
+        const repeatReason =
+          'Two meter rows print the same dates and reads, all zero or unreadable: the page does not show whether they are two meters or one row printed two times';
+        result._gateTripped = true;
+        result._gateReasons = (result._gateReasons || []).concat([repeatReason]);
+        if (!result._manualReview) {
+          result._manualReview = true;
+          result._manualReviewLabel = repeatReason;
+        }
+      }
       if (_meterDateConflicts.length) {
         const dateReason =
           'Meter read dates differ: ' + _meterDateConflicts.map((c) => c.field + ' ' + c.values.join(' / ')).join('; ');

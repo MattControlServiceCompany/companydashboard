@@ -11470,6 +11470,7 @@ async function saveQueuedBills() {
     updated = 0,
     skipped = 0,
     held = 0,
+    summaryPages = 0,
     failed = 0;
   const summaryEntries = [];
 
@@ -11504,6 +11505,13 @@ async function saveQueuedBills() {
       (row.bill.BillingPeriodStart || row.bill.DeliveryDate || '?') +
       ' → ' +
       (row.bill.BillingPeriodEnd || row.bill.DeliveryDate || '?');
+    if (row.bill._notABill) {
+      // A ticked summary page is not a bill: counted as skipped, never sent to a save function.
+      summaryPages++;
+      row._saved = true;
+      summaryEntries.push(_summaryPageEntry(row.bill));
+      continue;
+    }
     try {
       const projId =
         row.bill._projOverride || (row.bill._meterOverride && row.bill._meterOverride.projId) || q.batchProjId;
@@ -11710,9 +11718,10 @@ async function saveQueuedBills() {
   if (updated > 0) parts.push(updated + ' updated');
   if (skipped > 0) parts.push(skipped + ' skipped (duplicates)');
   if (held > 0) parts.push(held + ' need a meter');
+  if (summaryPages > 0) parts.push(summaryPages + ' summary page' + (summaryPages === 1 ? '' : 's') + ' not saved');
   if (failed > 0) parts.push(failed + ' failed');
   // Only claim a clean ✓ when every selected bill actually landed somewhere.
-  const _allLanded = skipped === 0 && held === 0 && failed === 0;
+  const _allLanded = skipped === 0 && held === 0 && summaryPages === 0 && failed === 0;
   showToast(
     'Batch save: ' + parts.join(', ') + (_allLanded ? ' ✓' : ' — see the summary'),
     _allLanded ? undefined : 'error',
@@ -12492,7 +12501,7 @@ async function _dupBulkAction(action) {
     const gatedIdx = [];
     for (let gi = 0; gi < bills.length; gi++) {
       if (commFilter && (bills[gi].Commodity || 'Other') !== commFilter) continue;
-      if (bills[gi]._gateTripped && !bills[gi]._gateOverrideConfirmed) gatedIdx.push(gi);
+      if (bills[gi]._gateTripped && !bills[gi]._gateOverrideConfirmed && !bills[gi]._notABill) gatedIdx.push(gi);
     }
     gatedIdx.forEach((gi) => gatedIdxSet.add(gi));
     if (gatedIdx.length > 0) {
@@ -12550,6 +12559,7 @@ async function _dupBulkAction(action) {
   const needsProjectIndices = [];
   for (let i = 0; i < bills.length; i++) {
     if (commFilter && (bills[i].Commodity || 'Other') !== commFilter) continue;
+    if (bills[i]._notABill) continue;
     const r = _resolveBillDestination(bills[i], dupMap[i], inferredPid);
     if (r.method === 'match' && !inferredPid) {
       inferredPid = r.match.projId;
@@ -12598,6 +12608,11 @@ async function _dupBulkAction(action) {
 
   for (let i = 0; i < bills.length; i++) {
     if (commFilter && (bills[i].Commodity || 'Other') !== commFilter) continue;
+    if (bills[i]._notABill) {
+      skipped++;
+      summaryEntries.push(_summaryPageEntry(bills[i]));
+      continue;
+    }
     if (gatedIdxSet.has(i)) {
       const period = _billPeriodLabel(bills[i]);
       summaryEntries.push({
@@ -12978,6 +12993,10 @@ async function overwriteDupBill() {
   // global window._pdfForceSaveGated stayed true for the rest of the file
   // after one confirmation, silently waiving the gate for every OTHER gated
   // bill on the next click, with zero confirmation shown for them.
+  if (bills[billIdx]._notABill) {
+    showToast(BILL_SUMMARY_PAGE_TEXT, 'error');
+    return;
+  }
   if (bills[billIdx]._gateTripped && !bills[billIdx]._gateOverrideConfirmed) {
     showToast(
       'Held for review — ' +
@@ -13019,6 +13038,10 @@ async function mergeDupBill() {
   // above — this button also fires immediately, no modal review required.
   // REVIEW FIX (18b33d9f round 3, BLOCKING 2): per-bill override, not global —
   // see overwriteDupBill's comment above for why.
+  if (bills[billIdx]._notABill) {
+    showToast(BILL_SUMMARY_PAGE_TEXT, 'error');
+    return;
+  }
   if (bills[billIdx]._gateTripped && !bills[billIdx]._gateOverrideConfirmed) {
     showToast(
       'Held for review — ' +
@@ -13056,6 +13079,10 @@ async function attachOnlyDupBill() {
   const dup = (window._pdfDupMap || {})[billIdx];
   const bills = window._pdfMultiBills;
   if (!dup || !bills || !bills[billIdx]) return;
+  if (bills[billIdx]._notABill) {
+    showToast(BILL_SUMMARY_PAGE_TEXT, 'error');
+    return;
+  }
   if (bills[billIdx]._gateTripped && !bills[billIdx]._gateOverrideConfirmed) {
     showToast(
       'Held for review — ' +
@@ -18911,7 +18938,8 @@ function _confirmGatedBillsForSave() {
   if (!bills || !bills.length) return;
   const confirmedIdx = [];
   bills.forEach((b, i) => {
-    if (b._gateTripped && !b._gateOverrideConfirmed) {
+    // A summary page (_notABill) is never confirmed: it is not a bill, so no click makes it saveable.
+    if (b._gateTripped && !b._gateOverrideConfirmed && !b._notABill) {
       b._gateOverrideConfirmed = true;
       confirmedIdx.push(i);
     }
@@ -18963,7 +18991,7 @@ async function savePDFAllBills(commodityFilter, onlyIndex) {
   // below) then re-invokes this function — it does not pre-authorize any
   // bill that becomes gated later.
   const gatedIdxSet = new Set(
-    billIndices.filter((i) => allBills[i]._gateTripped && !allBills[i]._gateOverrideConfirmed),
+    billIndices.filter((i) => allBills[i]._gateTripped && !allBills[i]._gateOverrideConfirmed && !allBills[i]._notABill),
   );
   if (gatedIdxSet.size > 0) {
     const reasons = [...new Set([...gatedIdxSet].flatMap((i) => allBills[i]._gateReasons || []))];
@@ -18989,7 +19017,7 @@ async function savePDFAllBills(commodityFilter, onlyIndex) {
   let inferredPid = selectedPid;
   const unassignedIdx = [];
   for (const i of billIndices) {
-    if (gatedIdxSet.has(i)) continue;
+    if (gatedIdxSet.has(i) || bills[i]._notABill) continue;
     if (dupMap[i] && dupMap[i].action === 'skip') continue;
     const r = _resolveBillDestination(bills[i], dupMap[i], inferredPid);
     if (r.method === 'match' && !inferredPid) {
@@ -19019,6 +19047,12 @@ async function savePDFAllBills(commodityFilter, onlyIndex) {
     held = 0;
   for (const i of billIndices) {
     const period = _billPeriodLabel(bills[i]);
+    if (bills[i]._notABill) {
+      // A summary page is not a bill: it is counted as skipped and never sent to a save function.
+      skipped++;
+      summaryEntries.push(_summaryPageEntry(bills[i]));
+      continue;
+    }
     if (gatedIdxSet.has(i)) {
       summaryEntries.push({
         period,
@@ -19212,6 +19246,7 @@ function _syncDupGasTherms(row, extracted) {
 }
 
 async function _applyDupUpdate(billIdx, extracted, dup) {
+  if (extracted._notABill) throw new Error(BILL_SUMMARY_PAGE_TEXT); // a summary page never updates a record
 
   if (dup.locationType === 'assigned') {
     // Update existing bill on meter
@@ -22188,15 +22223,29 @@ function _autoCreateMeterAndSaveBill(extracted, projId, billRow, preferBldgId, n
 //  - The first write stamps extracted._savedPdfBillId. Every later save of the SAME extracted bill
 //    replaces that en_pdf_bills record; it never appends another one.
 //  - A save that is still running for the bill is joined, not started twice (fast double click).
-//  - A record with the same content (account, period start/end, total, kWh) that is still
+//  - A record with the same content (account, period start/end, total, kWh, meter number, service address) that is still
 //    unassigned is reused instead of a new one being added.
 //  - If a step AFTER the record write throws before the bill reached a meter, the record is made
 //    visible in Saved Bills (it would otherwise hide behind its projId) and the error goes on to the caller.
 const _saveInFlightByBill = new WeakMap();
 const _billLandedOnMeter = new WeakSet();
+// The Save summary row of a summary page: skipped, with the one sentence of BILL_SUMMARY_PAGE_TEXT.
+function _summaryPageEntry(bill) {
+  return { period: _billPeriodLabel(bill), status: 'skipped', destination: BILL_SUMMARY_PAGE_TEXT, method: '' };
+}
 function _savedBillContentKey(b) {
   const t = (v) => (v === undefined || v === null ? '' : String(v).trim());
-  return [t(b.AccountNumber), t(b.BillingPeriodStart), t(b.BillingPeriodEnd), t(b.TotalCurrentCharges), t(b.kWhConsumed)];
+  // The meter number and the service address are in the key: two sites of one transport statement share the account,
+  // the period and the total, and are two bills.
+  return [
+    t(b.AccountNumber),
+    t(b.BillingPeriodStart),
+    t(b.BillingPeriodEnd),
+    t(b.TotalCurrentCharges),
+    t(b.kWhConsumed),
+    t(b.MeterNumber),
+    t(b.ServiceAddress),
+  ];
 }
 function _findIdenticalUnassignedSavedBill(list, extracted) {
   const k = _savedBillContentKey(extracted);
@@ -22214,6 +22263,8 @@ async function _exposeSavedBillRecord(billId) {
 }
 function _saveSinglePDFBill(extracted, projId) {
   if (!extracted || !extracted.UtilityCompany) return Promise.resolve(false);
+  // A summary page is never written, not even as a Saved Bills record (the row builder would throw after the write).
+  if (extracted._notABill) return Promise.reject(new Error(BILL_SUMMARY_PAGE_TEXT));
   const running = _saveInFlightByBill.get(extracted);
   if (running) return running;
   const job = (async () => {

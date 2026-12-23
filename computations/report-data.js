@@ -28,14 +28,16 @@
  *     commodities: {
  *       Electric: { kwh, cost }, Gas: { therms, cost }, Water: { cost }, Sewer: { cost },
  *       Stormwater: { cost }, Steam: { cost }, Propane: { gal, cost },
- *       // every commodity also carries meters (count of its meters in the building) and incomplete (one { months, missing:[YYYY-MM] }
- *       // for each meter whose yearly window has fewer than 12 months). Display only: no amount reads them.
+ *       // every commodity also carries meters (count of its meters in the building) and coverage (null with no meter, else
+ *       // { months, missing:[YYYY-MM], gaps:[{ meter, missing:[YYYY-MM], noBills }], older:[YYYY-MM] }: the months of the 12 that end at the newest row of
+ *       // the commodity, the months with no row of any meter, the meters that miss other months, and the months
+ *       // before the 12 that the amount holds, because it is made of the 12 newest rows of each meter). Display only: no amount reads them.
  *     },
  *     totalCost, kBtu, eui,                // eui: number | null (null when no sqft or no kBtu)
  *   }],
  *   campus: {
  *     totalSqft, totalCost, totalKBtu, campusEUI,   // campusEUI: number | null
- *     flags: { noSqft: [names], noMeter: [names], missingMonths: [names of buildings with a meter window under 12 months] },
+ *     flags: { noSqft: [names], noMeter: [names], missingMonths: [names of buildings with fewer than 12 months or a meter with gaps] },
  *   },
  * } or null if the project/buildings can't be found.
  */
@@ -65,22 +67,24 @@ function collectUtilityAuditData(projId, buildingIds) {
       Steam: { cost: 0 },
       Propane: { gal: 0, cost: 0 },
     };
-    // Which meters made each yearly amount, and which months a meter lacks (display only; no amount reads it).
-    // meters = every meter of the commodity in the building; incomplete = one entry per meter whose window has
-    // fewer than 12 months: { months, missing } (missing = the YYYY-MM with no row, from the first of the 12 months ending at the meter's last month (or of the rows, when they span more) to the last month).
+    // Which meters made each yearly amount, and which months have no bill (display only; no amount reads it).
+    // meters = every meter of the commodity in the building. meterRows = per meter { label, yms, amountYms }: the months with a row, and those the amount holds.
+    // coverage is made from them after the loop (see below).
     Object.keys(commodities).forEach((name) => {
       commodities[name].meters = 0;
-      commodities[name].incomplete = [];
+      commodities[name].coverage = null;
     });
+    const meterRows = {};
 
     meters.forEach((m) => {
       const bills = (m.bills || []).slice().sort((a, c) => _parseISO(a.start) - _parseISO(c.start));
       const c = commodities[m.commodity];
-      if (c) c.meters++;
-      if (!bills.length) {
-        if (c) c.incomplete.push({ months: 0, missing: [] });
-        return;
+      const ownRows = { label: m.meter || m.account || '', yms: new Set(), amountYms: [] };
+      if (c) {
+        c.meters++;
+        (meterRows[m.commodity] = meterRows[m.commodity] || []).push(ownRows);
       }
+      if (!bills.length) return;
       const incl = m.inclusive !== false;
       const allRows = getNormRows(m, bills, incl, null, projId);
       // Trailing 12 months — mirrors the shipped loop at app/utility-data.js:1815-1848.
@@ -88,17 +92,11 @@ function collectUtilityAuditData(projId, buildingIds) {
       // don't displace real months out of the window — same fix as the
       // Building Comparison radar's trailing-12 gather.
       const t12 = allRows.filter((r) => !r.zeroFill).slice(-12);
-      if (!t12.length) {
-        if (c) c.incomplete.push({ months: 0, missing: [] });
-        return;
-      }
+      if (!t12.length) return;
       hasMeter = true;
-      if (c && t12.length < 12) {
-        const have = new Set(t12.map((r) => r.ym));
-        const firstYm = t12[0].ym;
-        const lastYm = t12[t12.length - 1].ym;
-        const fromYm = addMonth(lastYm, -11) < firstYm ? addMonth(lastYm, -11) : firstYm; // the 12 months ending at the last row, or the longer span the rows cover
-        c.incomplete.push({ months: t12.length, missing: presentedMonthRange(fromYm, lastYm).filter((ym) => !have.has(ym)) });
+      if (c) {
+        allRows.forEach((r) => !r.zeroFill && ownRows.yms.add(r.ym));
+        ownRows.amountYms = t12.map((r) => r.ym);
       }
       t12.forEach((r) => {
         if (!earliestYm || r.ym < earliestYm) earliestYm = r.ym;
@@ -110,6 +108,34 @@ function collectUtilityAuditData(projId, buildingIds) {
         else if (m.commodity === 'Gas') c.therms += r.usage || 0;
         else if (m.commodity === 'Propane') c.gal += r.usage || 0;
       });
+    });
+
+    // Coverage per commodity: months = the months with a row of ANY meter, in the 12 that end at the newest row of the
+    // commodity; missing = the other months of the 12. A meter gap = a month between the meter's own first and last row
+    // (same 12 months) with no row of the meter and not in missing; a meter with no bills while another has bills is a gap.
+    // A meter that was replaced (one ends, the next begins) has no gap.
+    Object.keys(meterRows).forEach((name) => {
+      const list = meterRows[name];
+      const allYms = list.flatMap((mr) => [...mr.yms]);
+      if (!allYms.length) {
+        commodities[name].coverage = { months: 0, missing: [], gaps: [], older: [] };
+        return;
+      }
+      const newestYm = allYms.reduce((a, y) => (y > a ? y : a));
+      const windowYms = presentedMonthRange(addMonth(newestYm, -11), newestYm);
+      const inWindow = new Set(windowYms);
+      const have = new Set(allYms.filter((y) => inWindow.has(y)));
+      const missing = windowYms.filter((y) => !have.has(y));
+      const gaps = [];
+      list.forEach((mr) => {
+        if (!mr.yms.size) return gaps.push({ meter: mr.label, missing: [], noBills: true });
+        const own = [...mr.yms].filter((y) => inWindow.has(y)).sort();
+        if (!own.length) return;
+        const gapYms = presentedMonthRange(own[0], own[own.length - 1]).filter((y) => !mr.yms.has(y) && have.has(y));
+        if (gapYms.length) gaps.push({ meter: mr.label, missing: gapYms, noBills: false });
+      });
+      const older = [...new Set(list.flatMap((mr) => mr.amountYms))].filter((y) => y < windowYms[0]).sort();
+      commodities[name].coverage = { months: have.size, missing, gaps, older };
     });
 
     const totalCost = Object.values(commodities).reduce((s, c) => s + (c.cost || 0), 0);
@@ -144,7 +170,7 @@ function collectUtilityAuditData(projId, buildingIds) {
     if (b.hasSqft) campusSqft += b.sqft;
     else noSqft.push(b.name);
     if (!b.hasMeter) noMeter.push(b.name);
-    else if (Object.values(b.commodities).some((c) => c.incomplete.length)) missingMonths.push(b.name);
+    else if (Object.values(b.commodities).some((c) => c.coverage && (c.coverage.months < 12 || c.coverage.gaps.length))) missingMonths.push(b.name);
   });
 
   return {
