@@ -7292,7 +7292,7 @@ function rptPageAuditSpend(n, d) {
       ' of ' +
       d.buildings.length +
       ' buildings have no meter/bill data on file: ' +
-      noMeterList.join(', ') +
+      noMeterList.map(_escHtml).join(', ') +
       '</p>'
     : '';
 

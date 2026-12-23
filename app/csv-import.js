@@ -2987,6 +2987,7 @@ function saveBuilding() {
   const editId = document.getElementById('bm-edit-id').value;
   const aliases = _bmReadAliasesFromDOM();
   let _zipChanged = !editId;
+  let _zipFilled = false;
   if (editId) {
     const b = getUDBldg(udSelProjId, editId);
     if (b) {
@@ -3006,9 +3007,10 @@ function saveBuilding() {
       Object.keys(typed).forEach((k) => {
         if (changed(k)) b[k] = typed[k];
       });
+      if (fillEmptyZipFromAddress(b)) _zipFilled = _zipChanged = true; // an empty ZIP is filled from the address text, and its weather is fetched below
       if (changed('addrAliases')) b.addrAliases = aliases;
     }
-    showToast('Building updated ✓');
+    showToast(_zipFilled ? 'Building updated ✓ ZIP filled from the address' : 'Building updated ✓');
   } else {
     // Write-site fix: create on the CUSTOMER's building list (never a raw project-scoped
     // push — buildings are shared) and add the new id to the creating project's own
@@ -5067,12 +5069,11 @@ function parseBuildingListTable(table) {
           .replace(/[^0-9]/g, ''),
         10,
       ) || 0;
-    const zipMatch = addr.match(/\d{5}(?:-\d{4})?$/);
     const base = {
       name: name,
       sqft: sqft,
       addr: addr,
-      zip: zipMatch ? zipMatch[0] : '',
+      zip: zipFromAddressText(addr),
       _checked: true,
     };
     const meters = [];

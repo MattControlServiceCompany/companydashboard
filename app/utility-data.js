@@ -838,8 +838,26 @@ function forEachCustomerBuilding(projectsList, fn) {
 function addUDBldg(customerId, bldg) {
   const proj = getUDProj(customerId); // tolerant: customerId already resolves as-is
   proj.buildings = proj.buildings || [];
+  fillEmptyZipFromAddress(bldg);
   proj.buildings.push(bldg);
   return bldg;
+}
+
+// zipFromAddressText(text): the 5 digit ZIP at the end of an address text ("1 Main St, Town, KS 66001" or "... 66001-1234"), or ''.
+// A longer run of digits is not a ZIP. The ONE reader of a ZIP out of an address text.
+function zipFromAddressText(text) {
+  const found = String(text == null ? '' : text).trim().match(/[^\d](\d{5})(?:-\d{4})?$/);
+  return found ? found[1] : '';
+}
+// fillEmptyZipFromAddress(bldg): when the building has no ZIP and its address text ends in one, store it. A ZIP that is there is never
+// written over. Returns true when it filled the field. Every path that makes a building or saves its address calls it
+// (addUDBldg, saveBuilding); saved buildings are not changed until their next save.
+function fillEmptyZipFromAddress(bldg) {
+  if (!bldg || String(bldg.zip == null ? '' : bldg.zip).trim()) return false;
+  const zip = zipFromAddressText(bldg.addr);
+  if (!zip) return false;
+  bldg.zip = zip;
+  return true;
 }
 
 // Removes `bldgId` from `pid`'s OWN scope.buildingIds only ("unscope," not delete --
@@ -3192,6 +3210,23 @@ function renderBldgComparisonPanel(content, bldgs, projName, projId) {
   });
 }
 
+// _auditCoverage(b, names): what one yearly amount of the audit is made of, read from collectUtilityAuditData.
+// { noMeter: true } when the building has no meter of the one commodity named; otherwise { note, title }, both '' when every meter has 12 months.
+// note = the smallest "N of 12 months" of the meters; title = the missing months of each commodity (title text, escape it).
+function _auditCoverage(b, names) {
+  const label = { Electric: 'Electric', Gas: 'Gas', Propane: 'Propane', Water: 'Water', Sewer: 'Sewer', Stormwater: 'Stormwater', Steam: 'Steam' };
+  if (names.length === 1 && !b.commodities[names[0]].meters) return { noMeter: true, note: '', title: '' };
+  let fewestMonths = 12;
+  const parts = [];
+  names.forEach((name) => {
+    b.commodities[name].incomplete.forEach((meter) => {
+      fewestMonths = Math.min(fewestMonths, meter.months);
+      parts.push(label[name] + ': ' + (meter.missing.length ? 'missing ' + meter.missing.map(_presentedMonthLabel).join(', ') : 'no bill months'));
+    });
+  });
+  return { noMeter: false, note: parts.length ? fewestMonths + ' of 12 months' : '', title: parts.join('. ') };
+}
+
 // ── UTILITY AUDIT / EUI REPORT PANEL ─────────────────────────────────────────
 // v1 (2026-09-06): per-building annual spend-by-commodity + campus roll-up, and
 // per-building EUI where sq ft exists, from the app's own loaded utility data.
@@ -3223,6 +3258,7 @@ function renderUtilityAuditPanel(content, bldgs, projName, projId) {
 
   const noSqftList = data.campus.flags.noSqft;
   const noMeterList = data.campus.flags.noMeter;
+  const missingMonthsList = data.campus.flags.missingMonths;
 
   const rows = data.buildings
     .map((b) => {
@@ -3239,14 +3275,22 @@ function renderUtilityAuditPanel(content, bldgs, projName, projId) {
       const flags = [];
       if (!b.hasSqft) flags.push('No Sq Ft');
       if (noMeter) flags.push('No Meter Data');
+      // One amount cell: the value, or "No electric meter" when the building has none of that commodity, and under the
+      // value "N of 12 months" when the amount is made of fewer than 12 months (the title names the missing months).
+      const amountCell = (color, valueHtml, names, noMeterText, extraStyle) => {
+        if (noMeter) return `<td style="${tdS(color)}${extraStyle || ''}">— (no meter)</td>`;
+        const cov = _auditCoverage(b, names);
+        if (cov.noMeter) return `<td style="${tdS(color)}">${noMeterText}</td>`;
+        return `<td style="${tdS(color)}${extraStyle || ''}"${cov.title ? ` title="${_escHtml(cov.title)}"` : ''}>${valueHtml}${cov.note ? `<div style="font-size:10px;font-weight:600;color:var(--warn)">${cov.note}</div>` : ''}</td>`;
+      };
       return `<tr>
               <td style="padding:6px 10px;font-size:12px;font-weight:600;border:1px solid var(--border);background:var(--s2)">${_escHtml(b.name)}</td>
               <td style="${tdS()}">${b.hasSqft ? $n(b.sqft) : '— (no sqft)'}</td>
-              <td style="${tdS('var(--em2)')}">${noMeter ? '— (no meter)' : `${$n(e.kwh, 0)} / ${$f(e.cost, 0)}`}</td>
-              <td style="${tdS('var(--warn)')}">${noMeter ? '— (no meter)' : `${$n(g.therms, 0)} / ${$f(g.cost, 0)}`}</td>
-              <td style="${tdS()}">${noMeter ? '— (no meter)' : `${$n(pr.gal, 0)} / ${$f(pr.cost, 0)}`}</td>
-              <td style="${tdS()}">${noMeter ? '— (no meter)' : $f(wsss, 0)}</td>
-              <td style="${tdS('var(--em)')};font-weight:700">${noMeter ? '— (no meter)' : $f(b.totalCost, 0)}</td>
+              ${amountCell('var(--em2)', `${$n(e.kwh, 0)} / ${$f(e.cost, 0)}`, ['Electric'], 'No electric meter')}
+              ${amountCell('var(--warn)', `${$n(g.therms, 0)} / ${$f(g.cost, 0)}`, ['Gas'], 'No gas meter')}
+              ${amountCell('var(--text)', `${$n(pr.gal, 0)} / ${$f(pr.cost, 0)}`, ['Propane'], 'No propane meter')}
+              ${amountCell('var(--text)', $f(wsss, 0), ['Water', 'Sewer', 'Stormwater', 'Steam'], '')}
+              ${amountCell('var(--em)', $f(b.totalCost, 0), Object.keys(b.commodities), '', ';font-weight:700')}
               <td style="${tdS('var(--violet)')}">${euiCell}</td>
               <td style="padding:6px 10px;font-size:11px;border:1px solid var(--border);color:var(--text2)">${flags.join(', ')}</td>
             </tr>`;
@@ -3260,7 +3304,7 @@ function renderUtilityAuditPanel(content, bldgs, projName, projId) {
           <td style="${tdS()}"></td>
           <td style="${tdS()}"></td>
           <td style="${tdS()}"></td>
-          <td style="${tdS('var(--em)')};font-weight:700">${$f(data.campus.totalCost, 0)}</td>
+          <td style="${tdS('var(--em)')};font-weight:700"${missingMonthsList.length ? ` title="${_escHtml(missingMonthsList.join(', '))}"` : ''}>${$f(data.campus.totalCost, 0)}${missingMonthsList.length ? `<div style="font-size:10px;font-weight:600;color:var(--warn)">${missingMonthsList.length} building${missingMonthsList.length === 1 ? '' : 's'} with missing months</div>` : ''}</td>
           <td style="${tdS('var(--violet)')};font-weight:700">${data.campus.campusEUI != null ? $n(data.campus.campusEUI, 1) : '—'}</td>
           <td></td>
         </tr>`;
@@ -3268,18 +3312,18 @@ function renderUtilityAuditPanel(content, bldgs, projName, projId) {
   const footnotes = `
         ${
           noSqftList.length
-            ? `<div style="padding:8px 18px 0;font-size:11px;color:var(--text2)">⚠ ${noSqftList.length} of ${data.buildings.length} buildings excluded from campus EUI — no square footage on file: ${noSqftList.join(', ')}</div>`
+            ? `<div style="padding:8px 18px 0;font-size:11px;color:var(--text2)">⚠ ${noSqftList.length} of ${data.buildings.length} buildings excluded from campus EUI — no square footage on file: ${noSqftList.map(_escHtml).join(', ')}</div>`
             : ''
         }
         ${
           noMeterList.length
-            ? `<div style="padding:4px 18px 8px;font-size:11px;color:var(--text2)">⚠ ${noMeterList.length} of ${data.buildings.length} buildings have no meter/bill data on file: ${noMeterList.join(', ')}</div>`
+            ? `<div style="padding:4px 18px 8px;font-size:11px;color:var(--text2)">⚠ ${noMeterList.length} of ${data.buildings.length} buildings have no meter/bill data on file: ${noMeterList.map(_escHtml).join(', ')}</div>`
             : ''
         }`;
 
   content.innerHTML = `
         <div style="padding:14px 18px;background:var(--s2);border-bottom:1px solid var(--border)">
-          <div style="font-size:14px;font-weight:800;font-family:var(--head);color:var(--em);margin-bottom:10px">🧾 ${projName} — Utility Audit / Energy Use Intensity Report</div>
+          <div style="font-size:14px;font-weight:800;font-family:var(--head);color:var(--em);margin-bottom:10px">🧾 ${_escHtml(projName)} — Utility Audit / Energy Use Intensity Report</div>
           <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(120px,1fr));gap:8px">
             ${data.campus.totalSqft ? `<div style="background:var(--s1);border:1px solid var(--border);border-radius:7px;padding:8px 11px"><div style="font-size:10px;color:var(--text2);text-transform:uppercase;letter-spacing:.5px;margin-bottom:2px">Campus Sq Ft</div><div style="font-size:15px;font-weight:800">${$n(data.campus.totalSqft)}</div></div>` : ''}
             <div style="background:var(--s1);border:1px solid var(--border);border-radius:7px;padding:8px 11px"><div style="font-size:10px;color:var(--text2);text-transform:uppercase;letter-spacing:.5px;margin-bottom:2px">Total Annual Spend</div><div style="font-size:15px;font-weight:800;color:var(--em)">${$f(data.campus.totalCost)}</div></div>
