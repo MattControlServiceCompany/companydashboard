@@ -9,8 +9,9 @@
 // Screenshot evidence: en_audit_<pid>.evidence = { <auditCovLineKey>: { files:[...], note, who, when } }.
 // A Still-need line with evidence counts as covered (auditComputeCoverage gets it passed in). Same synced key.
 // Picture list for the Detailed Audit Report: en_audit_<pid>.pictureMap = [{ file, building, equipName, page, cited }], imported
-// from a CSV (columns file, library, equipment_or_program, page_shown, cited_in_audit, disposition). The picture files stay on disk;
-// the report picks them from a folder the user chooses when the report is made.
+// from a CSV (columns file, library, equipment_or_program, page_shown, cited_in_audit, disposition) and put on units in the Equipment Matrix
+// Checklist. An import MERGES (faMergePictureList): it adds new pictures marked check and never changes or removes an entry. The picture files
+// are in the site picture store (app/picture-folder.js); the report picks them from there or from a folder the user chooses.
 // Control sequences for the Detailed Audit Report System Descriptions: en_auditseq_<pid> (own key), imported from a CSV on this tab.
 // The mapping and the merge live in app/audit-sequences.js (AuditSequences); this file only picks the file, shows the preview and writes the record.
 // Cost and savings link through measureId to the existing measures; no energy math here.
@@ -234,6 +235,172 @@ function faParsePictureList(text) {
   return { map: map };
 }
 
+// ── Picture list: merge, never replace (backlog 1637eac4, part 2) ──────────────────────────────────────────────────────────
+// One entry = one picture on one unit: { file, building, equipName, page, cited } plus, for an entry made after part 2, source ('user' or
+// 'claude'), check (true while a person has not looked at it) and at (ISO time). An entry with no such field is as it was: confirmed.
+// en_audit_<pid>.checklist = { notNeeded: { "<row id>|<kind>": { reason, by, at } }, removed: { "<picture key>": { by, at } } } (written here and
+// by app/equipment-checklist.js). The key en_audit_<pid> is NOT a merged list in the sync (app/db.js): the later save wins for the whole record. So
+// every change reads the record again right before the save (faUpdate), changes only its own part and saves once.
+var FA_PICTURE_PAGE = { graphic: 'graphic', program: 'properties: control program tab', schedule: 'schedules: view', other: 'other picture' };
+
+function _faNorm(text) {
+  return String(text == null ? '' : text).replace(/\s+/g, ' ').trim().toLowerCase();
+}
+
+/** The identity of an entry: the picture file on one unit of one building (case and runs of spaces do not matter). */
+function faPictureKey(entry) {
+  return [entry.file, entry.building, entry.equipName].map(_faNorm).join('|');
+}
+
+/**
+ * The merge of a picture list into the stored list. existing stays exactly as it is (no entry is changed or removed). Each incoming entry
+ * is new (added with source 'claude', check true, at), already there (same picture on the same unit: nothing), or declined (the user removed
+ * that picture from that unit before: removedKeys). Returns { merged, added, known, declined }.
+ */
+function faMergePictureList(existing, incoming, removedKeys, nowIso) {
+  var have = {};
+  existing.forEach(function (entry) {
+    have[faPictureKey(entry)] = true;
+  });
+  var added = [];
+  var known = [];
+  var declined = [];
+  incoming.forEach(function (entry) {
+    var key = faPictureKey(entry);
+    if (have[key]) return known.push(entry);
+    have[key] = true; // a second line for the same picture and unit in the file is "already there"
+    if (removedKeys && removedKeys[key]) return declined.push(entry);
+    added.push(Object.assign({}, entry, { source: 'claude', check: true, at: nowIso }));
+  });
+  return { merged: existing.concat(added), added: added, known: known, declined: declined };
+}
+
+/** The pictures of a list that wait for a look, and the list the client report may read (no entry that waits). */
+function faReportPictureMap(pid) {
+  var map = faLoad(pid).pictureMap;
+  var waiting = map.filter(function (entry) {
+    return entry.check === true;
+  });
+  return { map: waiting.length ? map.filter(function (entry) { return entry.check !== true; }) : map, waiting: waiting.length };
+}
+
+/**
+ * One change of the audit record: reads the record now (a change of the other user since the page opened is in it), lets change(record) set
+ * its own part (it assigns a new array or object, it never changes one in place) and saves once. Resolves true when saved.
+ */
+function faUpdate(pid, change) {
+  var record = faLoad(pid);
+  if (change(record) === false) return Promise.resolve(false);
+  return Promise.resolve(faSave(pid, record)).then(function () {
+    return true;
+  });
+}
+
+/** What an import of this list would do now. { added, known, declined, unitMissing, notInStore, matrixLoaded, storeKnown }. */
+function faPlanPictureImport(pid, incoming, nowIso) {
+  var record = faLoad(pid);
+  var result = faMergePictureList(record.pictureMap, incoming, (record.checklist || {}).removed, nowIso);
+  var matrix = emLoadMatrix(pid);
+  var units = {};
+  ((matrix && matrix.rows) || []).forEach(function (row) {
+    if (!emIsPhantomRow(row)) units[_faNorm(row.building) + '|' + _faNorm(row.equipName)] = true;
+  });
+  result.matrixLoaded = !!matrix;
+  result.unitMissing = matrix
+    ? result.added.filter(function (entry) {
+        return !units[_faNorm(entry.building) + '|' + _faNorm(entry.equipName)];
+      })
+    : [];
+  var inStore = {};
+  pictureStoreNames(pid).forEach(function (name) {
+    inStore[name] = true;
+  });
+  result.storeKnown = pictureStoreAvailable();
+  result.notInStore = result.storeKnown
+    ? result.added.filter(function (entry) {
+        return !inStore[entry.file];
+      })
+    : [];
+  return result;
+}
+
+var _faPictureImport = null; // { pid, fileName, incoming, after } while the summary dialog is open
+
+function _faImportClose() {
+  var old = document.getElementById('fa-pic-import');
+  if (old) old.remove();
+  _faPictureImport = null;
+}
+
+function _faImportLines(entries, limit) {
+  return entries
+    .slice(0, limit)
+    .map(function (entry) {
+      return '<li>' + _escHtml(entry.file) + ' on ' + _escHtml(entry.equipName) + ' (' + _escHtml(entry.building) + ')</li>';
+    })
+    .join('');
+}
+
+/** The summary before anything is saved: new, already there, unit not found, not in the store yet. "Add N pictures" saves; "Cancel" saves nothing. */
+function _faImportDialog() {
+  var pending = _faPictureImport;
+  var old = document.getElementById('fa-pic-import');
+  if (old) old.remove();
+  var plan = faPlanPictureImport(pending.pid, pending.incoming, new Date().toISOString());
+  var count = plan.added.length;
+  var block = function (text) {
+    return '<p style="margin:0 0 8px;color:var(--text)">' + text + '</p>';
+  };
+  var body =
+    block('The file <b>' + _escHtml(pending.fileName) + '</b> lists ' + pending.incoming.length + (pending.incoming.length === 1 ? ' picture.' : ' pictures.')) +
+    block('<b>New: ' + count + '.</b> ' + (count ? 'They are added to the picture list and marked Check. They wait for your look and stay out of client reports until you confirm them. Nothing you made or confirmed is changed.' : 'Nothing new to add.')) +
+    block('<b>Already there: ' + plan.known.length + '.</b> These stay as they are.') +
+    (plan.declined.length ? block('<b>Removed by you before: ' + plan.declined.length + '.</b> They are not added again.') : '') +
+    (plan.unitMissing.length
+      ? block('<b>Unit not found in the points list: ' + plan.unitMissing.length + '.</b> They are added, marked Check, and show under "On a picture, not in the points list". Choose the right unit when you look at them.') +
+        '<ul data-fa-import-missing style="margin:0 0 8px 18px;color:var(--text)">' + _faImportLines(plan.unitMissing, plan.unitMissing.length) + '</ul>'
+      : '') +
+    (!plan.matrixLoaded ? block('The points list of this project is not loaded, so the units could not be checked.') : '') +
+    (plan.storeKnown
+      ? block('<b>Picture not in the site picture store yet: ' + plan.notInStore.length + '.</b>' + (plan.notInStore.length ? ' They are added. Add the picture files with "Choose from this computer" in the picture dialog or with the picture upload tool.' : ''))
+      : block('The site picture store is off (you are not signed in), so the picture files could not be checked.'));
+  document.body.insertAdjacentHTML(
+    'beforeend',
+    '<div id="fa-pic-import" class="modal-bg open" style="z-index:1200"><div class="modal" style="width:760px;max-width:95vw;max-height:90vh;overflow:hidden">' +
+      '<div class="modal-hdr"><div class="modal-title">Add pictures from the picture list</div></div>' +
+      '<div class="modal-body" style="padding:14px 20px;flex:1 1 auto;min-height:0;overflow:auto">' + body + '</div>' +
+      '<div style="display:flex;gap:8px;justify-content:flex-end;padding:12px 20px;border-top:1px solid var(--border)">' +
+      '<button type="button" class="btn btn-ghost btn-sm" data-fa-import-cancel>Cancel</button>' +
+      '<button type="button" class="btn btn-ghost btn-sm" data-fa-import-add' + (count ? '' : ' disabled') + ' style="font-weight:700">' + (count ? 'Add ' + count + (count === 1 ? ' picture' : ' pictures') : 'Nothing to add') + '</button>' +
+      '</div></div></div>'
+  );
+}
+
+function _faImportConfirm() {
+  var pending = _faPictureImport;
+  if (!pending) return;
+  var added = 0;
+  faUpdate(pending.pid, function (record) {
+    var result = faMergePictureList(record.pictureMap, pending.incoming, (record.checklist || {}).removed, new Date().toISOString());
+    added = result.added.length;
+    if (!added) return false;
+    record.pictureMap = result.merged;
+  }).then(
+    function () {
+      var after = pending.after;
+      var pid = pending.pid;
+      _faImportClose();
+      faRender(pid);
+      showToast(added ? added + (added === 1 ? ' picture added. It waits' : ' pictures added. They wait') + ' for your look.' : 'No new pictures to add.', added ? 'success' : 'info');
+      if (after) after();
+    },
+    function () {
+      showToast('The picture list could not be saved.', 'error');
+    }
+  );
+}
+
+/** Reads a picture list file (CSV), shows what the merge would do, and adds the new pictures only after a click on "Add". Never replaces the stored list. */
 function faImportPictureList(pid, input, after) {
   var file = input && input.files && input.files[0];
   if (!file) return;
@@ -242,15 +409,21 @@ function faImportPictureList(pid, input, after) {
   reader.onload = function () {
     var res = faParsePictureList(reader.result);
     if (res.error) return showToast(res.error, 'error');
-    var d = faLoad(pid);
-    d.pictureMap = res.map;
-    faSave(pid, d);
-    faRender(pid);
-    showToast(res.map.length + ' pictures in the list', 'success');
-    if (after) after();
+    _faPictureImport = { pid: pid, fileName: file.name || 'picture list', incoming: res.map, after: after };
+    _faImportDialog();
   };
   reader.readAsText(file);
 }
+
+(function () {
+  if (typeof document === 'undefined' || !document.addEventListener) return;
+  document.addEventListener('click', function (event) {
+    var target = event.target && event.target.closest ? event.target : null;
+    if (!target) return;
+    if (target.closest('[data-fa-import-cancel]')) _faImportClose();
+    else if (target.closest('[data-fa-import-add]')) _faImportConfirm();
+  });
+})();
 
 // Control sequence CSV: choose the file -> preview per library -> Import writes en_auditseq_<pid> (the one owner of the mapping is AuditSequences).
 function faSeqChooseFile(pid, input) {

@@ -140,7 +140,16 @@ const ok = (c, m) => {
       const dt = new DataTransfer(); dt.items.add(new File([csv], 'list.csv', { type: 'text/csv' }));
       q('a36PictureCsv').files = dt.files;
       q('a36PictureCsv').dispatchEvent(new Event('change'));
+      // The import MERGES (backlog 1637eac4): a summary opens first, "Add 4 pictures" saves; each new picture waits for a look and stays out of the report.
+      for (let i = 0; i < 50 && !document.getElementById('fa-pic-import'); i++) await new Promise((r) => setTimeout(r, 100));
+      out.summary = document.getElementById('fa-pic-import') ? document.getElementById('fa-pic-import').innerText.replace(/\s+/g, ' ') : '';
+      document.querySelector('#fa-pic-import [data-fa-import-add]').click();
       for (let i = 0; i < 50 && q('a36PictureStatus').textContent === ''; i++) await new Promise((r) => setTimeout(r, 100));
+      out.waitingStatus = q('a36PictureStatus').textContent;
+      out.reportListWhileWaiting = faReportPictureMap(PID).map.length;
+      // A person looks at them: the check mark goes (what the Checklist "Right" button does).
+      await faUpdate(PID, (rec) => { rec.pictureMap = rec.pictureMap.map((e) => { const c = Object.assign({}, e); delete c.check; return c; }); });
+      _a36PictureStatus();
       out.afterImport = q('a36PictureStatus').textContent;
       out.noteGone = q('a36PictureNoList').style.display === 'none';
       out.modalOpen = document.getElementById('ashrae36ReportModal').classList.contains('open');
@@ -157,6 +166,8 @@ const ok = (c, m) => {
     ok(panel.simpleHidden && panel.shownForDetailed && panel.hiddenAgain, 'picture panel: hidden for Simple, shown for Detailed, hidden again for Simple');
     ok(panel.title && panel.btn, 'picture panel: titled "Add pictures to the report", real button "Choose picture folder" for the folder input');
     ok(panel.emptyNote, 'empty list: panel says "No picture list yet." with an Import picture list (CSV) button');
+    ok(/New: 4\./.test(panel.summary) && /Add 4 pictures/.test(panel.summary), 'import from the panel: a summary first (' + panel.summary.slice(0, 120) + ')');
+    ok(/4 pictures wait for your look and are left out of the report/.test(panel.waitingStatus) && panel.reportListWhileWaiting === 0, 'import from the panel: the 4 new pictures wait for a look and are not in the report list (' + panel.waitingStatus + ')');
     ok(panel.afterImport === '4 pictures in the picture list' && panel.noteGone && panel.modalOpen, 'import from the panel: status "' + panel.afterImport + '", modal still open');
     ok(panel.found === '2 of 4 pictures found in the folder', 'folder chosen: "' + panel.found + '"');
     ok(panel.none === 'No listed pictures found in this folder', 'no match: "' + panel.none + '"');

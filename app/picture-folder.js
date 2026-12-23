@@ -706,6 +706,46 @@ function pictureStoreUpload(projectKey, files, onProgress) {
   return u.promise;
 }
 
+/**
+ * pictureStorePlanName - what the store does with one chosen picture, so that no picture replaces another one (backlog 1637eac4, part 2).
+ * The index key is the file name; the blob key is the content hash. pictureStoreUpload points a name that the index holds with other content
+ * at the new content (the old blob stays in the store but no name reaches it). So a chosen file is planned first:
+ *   files = the index files so far ({ name: { sha256 } }, the plan adds each planned name); name, sha256 = the chosen file.
+ *   'known'   the index holds this name with this content: nothing to send.
+ *   'same'    the index holds this content under another name: use that name, no second copy.
+ *   'new'     the name is free: send it as it is.
+ *   'renamed' the name holds other content: send it as "<name> (2)" (the first free number).
+ * Returns { name, action, was }. It changes nothing of the index.
+ */
+function pictureStorePlanName(files, name, sha256) {
+  var held = Object.keys(files).filter(function (heldName) {
+    return files[heldName].sha256 === sha256;
+  });
+  if (held.indexOf(name) !== -1) return { name: name, action: 'known', was: name };
+  if (held.length) return { name: held[0], action: 'same', was: name };
+  if (!files[name]) {
+    files[name] = { sha256: sha256 };
+    return { name: name, action: 'new', was: name };
+  }
+  var dot = name.lastIndexOf('.');
+  var stem = dot > 0 ? name.slice(0, dot) : name;
+  var extension = dot > 0 ? name.slice(dot) : '';
+  var number = 2;
+  while (files[stem + ' (' + number + ')' + extension]) number++;
+  var renamed = stem + ' (' + number + ')' + extension;
+  files[renamed] = { sha256: sha256 };
+  return { name: renamed, action: 'renamed', was: name };
+}
+
+// pictureStoreUpload returns the running upload when one runs, and the files of a second call are then not sent. This waits for the running one first.
+function pictureStoreUploadWhenFree(projectKey, files, onProgress) {
+  var running = _pictureStoreUploads[String(projectKey)];
+  var wait = running && running.running ? running.promise.then(null, function () {}) : Promise.resolve();
+  return wait.then(function () {
+    return pictureStoreUpload(projectKey, files, onProgress);
+  });
+}
+
 window.pictureFolderPickerSupported = pictureFolderPickerSupported;
 window.pictureFolderRestore = pictureFolderRestore;
 window.pictureFolderPick = pictureFolderPick;
@@ -722,4 +762,6 @@ window.pictureStoreHasPictures = pictureStoreHasPictures;
 window.pictureStoreMerge = pictureStoreMerge;
 window.pictureStoreProgress = pictureStoreProgress;
 window.pictureStoreUpload = pictureStoreUpload;
+window.pictureStoreUploadWhenFree = pictureStoreUploadWhenFree;
+window.pictureStorePlanName = pictureStorePlanName;
 window.pictureFileOpen = pictureFileOpen;

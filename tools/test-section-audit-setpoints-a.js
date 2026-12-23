@@ -305,10 +305,14 @@ async function main(srv) {
     // ---- picture list (CSV) ----
     const PL = csvText([['file', 'library', 'equipment_or_program', 'page_shown', 'cited_in_audit', 'disposition'],
       ['a.jpg', 'Synth Hall', 'AHU-1', '12', 'Yes', 'Used'], ['b.jpg', 'Synth Annex', 'RTU-1', '14', 'No', 'Used'], ['c.jpg', 'Synth Hall', 'EF-1', '', 'Yes', 'Not used: blurry'], ['', 'Synth Hall', 'x', '', '', '']]);
+    // The import MERGES (backlog 1637eac4): choosing the file only opens a summary; "Add 2 pictures" is the one edit. Each new entry waits for a look (check).
     r = await u.act(async () => { await fileInto(S, FA + ' input[data-action="picture-list"]', 'pictures.csv', PL); await sleep(500); });
+    u.expectNoChange('3 NO-EDIT choosing a picture list only opens the summary', r);
+    r = await u.act(async () => { await P.evaluate(() => document.querySelector('#fa-pic-import [data-fa-import-add]').click()); await sleep(500); });
     u.expectPaths('4 ONE EDIT faImportPictureList', r, [AUDIT + ' pictureMap[0]', AUDIT + ' pictureMap[1]']);
     st = await stored(S, AUDIT);
     check(st.pictureMap.length === 2 && st.pictureMap[0].file === 'a.jpg' && st.pictureMap[0].cited === true && st.pictureMap[1].cited === false && st.pictureMap[1].equipName === 'RTU-1', '4 the picture map holds the 2 used rows (a "Not used" row and a row with no file name are left out)');
+    check(st.pictureMap.every((e) => e.check === true && e.source === 'claude' && /^\d{4}-/.test(e.at)), '4 each new entry is marked claude, check, with the time');
     check(/2 pictures in the list/.test(await u.text(FA)), '4 the page says "2 pictures in the list"');
     r = await u.act(async () => { await fileInto(S, FA + ' input[data-action="picture-list"]', 'pictures.csv', csvText([['file', 'x'], ['a', 'b']])); await sleep(400); });
     u.expectNoChange('3 NO-EDIT picture list without the required columns is refused', r);
