@@ -19,14 +19,15 @@
 // reason is stored in en_audit_<pid>.checklist.notNeeded and read by ecBuild. Every change goes through faUpdate (the record is read again right
 // before the save, one save for each user action). The picture files are in the one site store (app/picture-folder.js).
 
-var EC_COLUMNS = ['Area', 'Unit', 'Type', 'Points', 'Graphic', 'Program', 'Schedule', 'Other pictures', 'Set points', 'Trends', 'Sequence', 'Still to get'];
-var EC_COLUMN_WIDTHS = [10, 10, 7, 6, 7, 11, 7, 7, 7, 10, 8, 10]; // percent of the table width (fixed layout: the table never scrolls sideways)
+var EC_COLUMNS = ['Area', 'Unit', 'Type', 'Points', 'Graphic', 'Program', 'Schedule', 'Other pictures', 'Set points', 'Trends', 'Sequence', 'Still to get', 'Air handler'];
+var EC_COLUMN_WIDTHS = [9, 9, 7, 6, 7, 9, 7, 6, 6, 9, 7, 9, 9]; // percent of the table width (fixed layout: the table never scrolls sideways)
 var EC_GROUP_STRAY = 'On a picture, not in the points list';
 var EC_GROUP_BUILDING = 'Building pictures';
 // A graphic of a building or a floor (it names no unit): overview, floor plan, zone map, site plan, roof or penthouse plan, lighting map.
 var EC_BUILDING_PAGE_RE = /overview|floor|\bplan\b|zone map|site|roof|penthouse|lighting map|\bmap\b|zone table|tables\)/i;
 // A point name that holds an airflow setting of a box or fan: a minimum or maximum airflow, or an airflow set point.
 var EC_AIRFLOW_SETTING_RE = /(min|max)(imum)?\W*(air\W*flow|cfm)|(air\W*flow|cfm)\W*(min|max)|air\W*flow\W*set\W*point|\bcfm\b.*set\W*point|set\W*point.*\bcfm\b/i;
+var EC_AIR_KEY = 'en_bas_airsource_'; // + project id: the confirmed air handler of each terminal unit (app/air-source.js)
 var EC_BOX_CATEGORIES = { vav: 1, fpb: 1 }; // the units VAV Check judges (a terminal box)
 
 var _ecShow = 'all'; // 'all' | 'left' | 'done' (the Show filter of the view; not stored)
@@ -240,6 +241,9 @@ function ecBuild(input) {
       }),
       hasSchedule: !!(row.existingSchedule && row.existingSchedule.rawText),
       trend: _ecTrendOf(row, trendIndex, trendBuildingCache),
+      // The air handler is a confirmed link (AirSource.airHandlerOf, the one owner). airRelevant: a terminal unit (a box, or any unit with Air Source points, or any unit with a link).
+      air: AirSource.airHandlerOf(row, input.airLinks),
+      airRelevant: !!EC_BOX_CATEGORIES[row.category] || AirSource.hasAirSourcePoints(row) || !!AirSource.airHandlerOf(row, input.airLinks),
       sequence: typeof _a36DetSequenceIds === 'function' && _a36DetSequenceIds(row.equipName, row.building, input.pid).length > 0,
       left: [],
       groupKey: key,
@@ -340,7 +344,7 @@ function _ecPicturesCell(entry, kind, proofText, otherText) {
   return unsureText || otherText;
 }
 
-/** The text of the 12 cells of a unit row (the table shows it, the Excel file holds it). */
+/** The text of the 13 cells of a unit row (the table shows it, the Excel file holds it). */
 function ecCellTexts(entry, showBuilding) {
   var trend = entry.trend
     ? entry.trend.points + (entry.trend.points === 1 ? ' point, ' : ' points, ') + ecDateText(entry.trend.first) + ' to ' + ecDateText(entry.trend.last) + (entry.trend.missing.length ? '. VAV Check needs: ' + entry.trend.missing.join(', ') : '')
@@ -358,10 +362,11 @@ function ecCellTexts(entry, showBuilding) {
     trend,
     entry.sequence ? 'Read' : 'Not read',
     entry.left.length ? entry.left.join(', ') : entry.waiting ? 'Check the picture' : 'Done',
+    entry.airRelevant ? (entry.air ? 'Fed by ' + entry.air.source : AirSource.NOT_KNOWN) : '-',
   ];
 }
 
-/** The text of the 12 cells of a picture row (a unit named on a picture only, or a building picture). */
+/** The text of the 13 cells of a picture row (a unit named on a picture only, or a building picture). */
 function ecStrayCellTexts(group, label) {
   var kinds = _ecSplitKinds(group.pictures);
   var cell = function (list) {
@@ -380,6 +385,7 @@ function ecStrayCellTexts(group, label) {
     '-',
     '-',
     label === EC_GROUP_STRAY ? 'Add this unit to the points list, or correct its name on the picture list' : 'Done',
+    '-',
   ];
 }
 
@@ -393,10 +399,11 @@ function ecView(data, filters, show) {
   var pictureMap = auditRecord.pictureMap;
   var notNeeded = (auditRecord.checklist && auditRecord.checklist.notNeeded) || null; // the same object until a "Not needed" change (the cache key)
   var trendBuildings = btGetData(pid).buildings;
-  var cacheKey = [pid, data.rows, pictureMap, trendBuildings, sget('en_auditseq_' + pid, null), notNeeded];
+  var airLinks = sget(EC_AIR_KEY + pid, null);
+  var cacheKey = [pid, data.rows, pictureMap, trendBuildings, sget('en_auditseq_' + pid, null), notNeeded, airLinks];
   var built = _ecCache && _ecCache.key.length === cacheKey.length && _ecCache.key.every(function (part, i) { return part === cacheKey[i]; }) ? _ecCache.built : null;
   if (!built) {
-    built = ecBuild({ pid: pid, rows: data.rows || [], pictureMap: pictureMap, trendBuildings: trendBuildings, notNeeded: notNeeded });
+    built = ecBuild({ pid: pid, rows: data.rows || [], pictureMap: pictureMap, trendBuildings: trendBuildings, notNeeded: notNeeded, airLinks: airLinks });
     _ecCache = { key: cacheKey, built: built };
   }
   var f = filters || {};
@@ -510,6 +517,12 @@ function ecSummary(view, importedAt, alarms) {
   var sequenceUnits = count(function (entry) {
     return entry.sequence;
   });
+  var airUnits = entries.filter(function (entry) {
+    return entry.airRelevant;
+  });
+  var airKnown = airUnits.filter(function (entry) {
+    return entry.air;
+  }).length;
   var buildings = {};
   entries.forEach(function (entry) {
     buildings[_a36DetNorm(entry.building)] = true;
@@ -529,6 +542,7 @@ function ecSummary(view, importedAt, alarms) {
     { label: 'Airflow settings', loaded: airflowUnits > 0, text: ofUnits(airflowUnits) },
     { label: 'Schedules', loaded: scheduleUnits > 0, text: ofUnits(scheduleUnits) },
     { label: 'Trends', loaded: trendEntries.length > 0, text: ofUnits(trendEntries.length) + (newestTrend !== null ? ', newest ' + ecDateText(newestTrend) : '') },
+    { label: 'Air handlers', loaded: airUnits.length > 0, text: 'Known for ' + airKnown + ' of ' + airUnits.length + ' terminal units. Not known for ' + (airUnits.length - airKnown) },
     { label: 'Sequences', loaded: sequenceUnits > 0, text: ofUnits(sequenceUnits) },
     { label: 'Alarms', loaded: alarmRows.length > 0, text: alarmRows.length.toLocaleString() + ' alarm records' + (newestAlarm !== null ? ', newest ' + ecDateText(newestAlarm) : '') },
   ];
@@ -590,8 +604,17 @@ function _ecUnitRowHtml(row) {
     td(_escHtml(cells[9])) +
     td(_escHtml(cells[10])) +
     td('<span style="color:' + leftColor + ';font-weight:600">' + _escHtml(cells[11]) + '</span>') +
+    td(_ecAirCellHtml(entry, cells[12])) +
     '</tr>'
   );
+}
+
+/** The Air handler cell of a unit: for a terminal unit the text is a link that opens the choice of the air handlers of the same building. */
+function _ecAirCellHtml(entry, text) {
+  if (!entry.airRelevant) return _escHtml(text);
+  var color = entry.air ? 'var(--accent)' : 'var(--amber)';
+  var title = (entry.air ? 'Confirmed' + (entry.air.by ? ' by ' + entry.air.by : '') + (entry.air.at ? ' on ' + ecDateText(new Date(entry.air.at).getTime()) : '') + (entry.air.from ? ' (' + entry.air.from + ')' : '') : 'The air handler of this unit is not known') + '. Click to choose or correct it.';
+  return '<a href="#" data-ec-air="' + _escHtml(entry.row.id) + '" title="' + _escHtml(title) + '" style="color:' + color + ';font-weight:600;text-decoration:underline">' + _escHtml(text) + '</a>';
 }
 
 function _ecPictureRowHtml(row) {
@@ -617,6 +640,7 @@ function _ecPictureRowHtml(row) {
     td(_escHtml(cells[9])) +
     td(_escHtml(cells[10])) +
     td(row.kind === 'stray' ? '<span style="color:var(--amber);font-weight:600">' + _escHtml(cells[11]) + '</span>' : '<span style="color:var(--green);font-weight:600">Done</span>') +
+    td(_escHtml(cells[12])) +
     '</tr>'
   );
 }
@@ -664,6 +688,7 @@ function _ecControlsHtml() {
     '</select>' +
     '<button id="ec-export" class="btn btn-ghost btn-sm" type="button" style="height:28px;font-size:11px">Export checklist (Excel)</button>' +
     '<label class="btn btn-ghost btn-sm" style="height:28px;font-size:11px;display:inline-flex;align-items:center;cursor:pointer" title="Add the pictures that Claude Code put on units. Nothing you made is changed.">Import picture list (CSV)<input type="file" id="ec-csv" accept=".csv" style="display:none"></label>' +
+    '<label class="btn btn-ghost btn-sm" style="height:28px;font-size:11px;display:inline-flex;align-items:center;cursor:pointer" title="Read the air handler of each unit from a CSV or Excel file. You see what changes first. Nothing is saved until you confirm.">Import air handlers<input type="file" id="ec-air-file" accept=".csv,.xlsx,.xls" style="display:none"></label>' +
     '</div>'
   );
 }
@@ -771,6 +796,195 @@ function ecExportExcel() {
     },
     function () {
       showToast('Excel library not loaded', 'error');
+    }
+  );
+}
+
+/* ── air handlers: choose or correct one, import a list ──────────────────────────────────────────────────────────────── */
+// The link of a unit is saved in en_bas_airsource_<pid> (AirSource.withLinks, one sset for each action, the store is read again right before the save).
+// Opening the page or a dialog saves nothing.
+
+var _ecAirImport = null; // { pid, fileName, lines }: the file read, waiting for the confirm
+var _ecAirChoice = null; // { pid, rowId }
+
+/** "Building / Area / Unit": a unit with its building, area and room (the unit name holds the room). */
+function _ecAirRowLabel(row) {
+  var area = row.bacnetLocation ? BasDiff.areaParts(row.bacnetLocation).join(' / ') : '';
+  return [row.building, area, row.equipName].filter(Boolean).join(' / ');
+}
+
+function _ecAirDialogHtml(id, title, body, foot) {
+  return (
+    '<div id="' + id + '" class="modal-bg open" style="z-index:1200"><div class="modal" style="width:760px;max-width:95vw;max-height:90vh;overflow:hidden">' +
+    '<div class="modal-hdr"><div class="modal-title">' + _escHtml(title) + '</div></div>' +
+    '<div class="modal-body" style="padding:14px 20px;flex:1 1 auto;min-height:0;overflow:auto">' + body + '</div>' +
+    '<div style="display:flex;gap:8px;justify-content:flex-end;padding:12px 20px;border-top:1px solid var(--border)">' + foot + '</div></div></div>'
+  );
+}
+
+function _ecAirShow(id, html) {
+  var old = document.getElementById(id);
+  if (old) old.remove();
+  document.body.insertAdjacentHTML('beforeend', html);
+}
+
+function ecAirCancel() {
+  _ecAirChoice = null;
+  _ecAirImport = null;
+  ['ec-air-dialog', 'ec-air-import'].forEach(function (id) {
+    var box = document.getElementById(id);
+    if (box) box.remove();
+  });
+}
+
+/** The choice of the air handler of one unit: the air handlers of the SAME building, and "Not known" (clears the link). */
+function ecAirChoiceOpen(rowId) {
+  var pid = window._emActivePid;
+  var matrix = emLoadMatrix(pid);
+  var rows = (matrix && matrix.rows) || [];
+  var row = rows.filter(function (candidate) {
+    return candidate.id === rowId;
+  })[0];
+  if (!row) return;
+  var link = AirSource.airHandlerOf(row, sget(EC_AIR_KEY + pid, null));
+  var building = AirSource.buildingOfRow(row);
+  var names = AirSource.airHandlerNames(rows, function (other) {
+    return AirSource.buildingOfRow(other) === building;
+  });
+  var outside = !!link && names.indexOf(link.source) < 0; // a saved air handler that is not an air handler of the points list of this building
+  if (outside) names.push(link.source);
+  _ecAirChoice = { pid: pid, rowId: rowId };
+  var option = function (value, label, selected) {
+    return '<option value="' + _escHtml(value) + '"' + (selected ? ' selected' : '') + '>' + _escHtml(label) + '</option>';
+  };
+  var now = link
+    ? 'Now: fed by ' + link.source + (link.by || link.at ? ', confirmed' + (link.by ? ' by ' + link.by : '') + (link.at ? ' on ' + ecDateText(new Date(link.at).getTime()) : '') : '') + (link.from ? ' (' + link.from + ')' : '') + '.'
+    : 'Now: the air handler is not known.';
+  var body =
+    '<p style="margin:0 0 8px;color:var(--text)"><b>' + _escHtml(_ecAirRowLabel(row)) + '</b></p>' +
+    '<p style="margin:0 0 8px;color:var(--text)">' + _escHtml(now) + '</p>' +
+    '<p style="margin:0 0 8px;color:var(--text)">Choose the air handler that the WebCTRL graphic of this unit shows. Only the air handlers of ' + _escHtml(building || 'this building') + ' are listed. "Not known" removes the link.</p>' +
+    '<select id="ec-air-select" aria-label="Air handler" style="font-size:12px;padding:4px 8px;background:var(--s2);border:1px solid var(--border);color:var(--text);border-radius:4px;max-width:100%">' +
+    option('', 'Not known', !link) +
+    names.map(function (name) { return option(name, name + (outside && name === link.source ? ' (not an air handler of this building in the points list)' : ''), !!link && link.source === name); }).join('') +
+    '</select>' +
+    (names.length ? '' : '<p style="margin:8px 0 0;color:var(--amber)">The points list has no air handler for this building.</p>');
+  _ecAirShow(
+    'ec-air-dialog',
+    _ecAirDialogHtml('ec-air-dialog', 'Air handler of the unit', body, '<button type="button" class="btn btn-ghost btn-sm" data-ec-air-cancel>Cancel</button><button type="button" class="btn btn-ghost btn-sm" data-ec-air-save style="font-weight:700">Save</button>')
+  );
+}
+
+function ecAirChoiceSave() {
+  var choice = _ecAirChoice;
+  var select = document.getElementById('ec-air-select');
+  if (!choice || !select) return;
+  var source = select.value;
+  var store = sget(EC_AIR_KEY + choice.pid, null); // read now: a change of the other user since the dialog opened is kept
+  var change = {};
+  change[choice.rowId] = source ? { source: source, from: 'Chosen in the Checklist' } : null;
+  var matrix = emLoadMatrix(choice.pid);
+  var row = ((matrix && matrix.rows) || []).filter(function (candidate) { return candidate.id === choice.rowId; })[0];
+  var before = row ? AirSource.airHandlerOf(row, store) : null;
+  if ((before ? before.source : '') === source) return ecAirCancel();
+  Promise.resolve(sset(EC_AIR_KEY + choice.pid, AirSource.withLinks(store, change, _faWho(), new Date().toISOString()))).then(
+    function () {
+      ecAirCancel();
+      _ecRefresh();
+      showToast(source ? 'Air handler saved: ' + source : 'Air handler cleared', 'success');
+    },
+    function () {
+      showToast('The air handler could not be saved', 'error');
+    }
+  );
+}
+
+/** Read the chosen CSV or Excel file and show what it would change. Nothing is saved here. */
+function ecAirImportChoose(input) {
+  var file = input && input.files && input.files[0];
+  if (!file) return;
+  input.value = '';
+  var pid = window._emActivePid;
+  var fileName = file.name || 'air handler list';
+  var isCsv = /\.csv$/i.test(fileName);
+  var reader = new FileReader();
+  reader.onload = async function () {
+    var table;
+    try {
+      if (isCsv) table = csvParseText(reader.result);
+      else {
+        await chLoadLib('xlsx');
+        var workbook = XLSX.read(reader.result, { type: 'array' });
+        table = XLSX.utils.sheet_to_json(workbook.Sheets[workbook.SheetNames[0]], { header: 1, defval: '' });
+      }
+    } catch (e) {
+      return showToast('The file could not be read', 'error');
+    }
+    var read = AirSource.readImportRows(table);
+    if (read.error) return showToast(read.error, 'error');
+    _ecAirImport = { pid: pid, fileName: fileName, lines: read.lines };
+    ecAirImportShow();
+  };
+  if (isCsv) reader.readAsText(file);
+  else reader.readAsArrayBuffer(file);
+}
+
+function _ecAirImportPlan(pending) {
+  var matrix = emLoadMatrix(pending.pid);
+  var project = (sget('en_projects', []) || []).filter(function (candidate) {
+    return String(candidate.id) === String(pending.pid);
+  })[0];
+  return AirSource.planImport((matrix && matrix.rows) || [], sget(EC_AIR_KEY + pending.pid, null), pending.lines, 'Import air handlers: ' + pending.fileName, project ? project.name : '');
+}
+
+function ecAirImportShow() {
+  var pending = _ecAirImport;
+  if (!pending) return;
+  var plan = _ecAirImportPlan(pending);
+  var block = function (text) {
+    return '<p style="margin:0 0 8px;color:var(--text)">' + text + '</p>';
+  };
+  var list = function (attribute, items) {
+    return items.length ? '<ul ' + attribute + ' style="margin:0 0 8px 18px;max-height:180px;overflow:auto;color:var(--text)">' + items.map(function (text) { return '<li>' + _escHtml(text) + '</li>'; }).join('') + '</ul>' : '';
+  };
+  var changeCount = plan.added.length + plan.changed.length;
+  var body =
+    block('The file <b>' + _escHtml(pending.fileName) + '</b> has ' + pending.lines.length + (pending.lines.length === 1 ? ' line.' : ' lines.')) +
+    block('<b>New: ' + plan.added.length + '.</b> A unit with no air handler saved yet gets one.') +
+    block('<b>Changed: ' + plan.changed.length + '.</b> ' + (plan.changed.length ? 'The air handler that is saved now is replaced. Old value, then new value:' : 'No saved air handler is replaced.')) +
+    list('data-ec-air-changed', plan.changed.map(function (item) { return _ecAirRowLabel(item.row) + ': ' + item.was + ' -> ' + item.source; })) +
+    block('<b>Equal: ' + plan.same.length + '.</b> These stay as they are.') +
+    block('<b>Matches no unit: ' + plan.unmatched.length + '.</b> ' + (plan.unmatched.length ? 'These lines are not saved:' : '')) +
+    list('data-ec-air-unmatched', plan.unmatched.map(function (item) { return [item.line.building, item.line.unit || item.line.rowId, item.line.source ? 'air handler ' + item.line.source : ''].filter(Boolean).join(' / ') + ': ' + item.reason; })) +
+    (plan.notInBuilding.length
+      ? block('<b>Air handler not in the points list of the building: ' + plan.notInBuilding.length + '.</b> These are saved as read. Check the name:') +
+        list('data-ec-air-notin', plan.notInBuilding.map(function (item) { return _ecAirRowLabel(item.row) + ': ' + item.source; }))
+      : '');
+  _ecAirShow(
+    'ec-air-import',
+    _ecAirDialogHtml(
+      'ec-air-import',
+      'Import air handlers',
+      body,
+      '<button type="button" class="btn btn-ghost btn-sm" data-ec-air-cancel>Cancel</button><button type="button" class="btn btn-ghost btn-sm" data-ec-air-import-save' + (changeCount ? '' : ' disabled') + ' style="font-weight:700">' + (changeCount ? 'Save ' + changeCount + (changeCount === 1 ? ' air handler' : ' air handlers') : 'Nothing to save') + '</button>'
+    )
+  );
+}
+
+function ecAirImportSave() {
+  var pending = _ecAirImport;
+  if (!pending) return;
+  var plan = _ecAirImportPlan(pending); // the saved links are read again: a change of the other user since the preview is part of the plan
+  var changeCount = plan.added.length + plan.changed.length;
+  if (!changeCount) return ecAirCancel();
+  Promise.resolve(sset(EC_AIR_KEY + pending.pid, AirSource.withLinks(sget(EC_AIR_KEY + pending.pid, null), plan.changes, _faWho(), new Date().toISOString()))).then(
+    function () {
+      ecAirCancel();
+      _ecRefresh();
+      showToast('Air handlers saved: ' + plan.added.length + ' new, ' + plan.changed.length + ' changed', 'success');
+    },
+    function () {
+      showToast('The air handlers could not be saved', 'error');
     }
   );
 }
@@ -1556,6 +1770,14 @@ function _ecHandleAction(button) {
     if (target.closest('[data-ec-review-close]') || target.id === 'ec-review') return _ecReviewClose();
     var close = target.closest('[data-ec-close]') || (target.id === 'ec-viewer' ? target : null);
     if (close) return _ecCloseViewer();
+    var airLink = target.closest('[data-ec-air]');
+    if (airLink) {
+      event.preventDefault();
+      return ecAirChoiceOpen(airLink.getAttribute('data-ec-air'));
+    }
+    if (target.closest('[data-ec-air-save]')) return ecAirChoiceSave();
+    if (target.closest('[data-ec-air-import-save]')) return ecAirImportSave();
+    if (target.closest('[data-ec-air-cancel]')) return ecAirCancel();
     if (target.closest('#ec-export')) ecExportExcel();
   });
   document.addEventListener('change', function (event) {
@@ -1566,6 +1788,7 @@ function _ecHandleAction(button) {
       var data = emLoadMatrix(window._emActivePid);
       if (data) emRenderTable(data, _emFilters);
     } else if (target.id === 'ec-csv') faImportPictureList(window._emActivePid, target, _ecRefresh);
+    else if (target.id === 'ec-air-file') ecAirImportChoose(target);
     else if (target.id === 'ec-pick-files') {
       var chosenFiles = Array.prototype.slice.call(target.files);
       target.value = '';

@@ -129,7 +129,7 @@ t('text: all cases in plain words', () => {
   assert.strictEqual(AS.text(a[key(byName('RTU-8 Gym'))]).text, 'Serves its space directly');
   assert.strictEqual(AS.text(a[key(byName('RTU-3'))]).text, 'Feeds 2 terminal units');
   assert.strictEqual(AS.text(a[key(byName('RTU-4'))]).text, 'Feeds terminal units (list not known)');
-  assert.strictEqual(AS.text(a[key(byName('Classroom 1 v301'))]).text, 'Fed by RTU-3');
+  assert.strictEqual(AS.text(a[key(byName('Classroom 1 v301'))]).text, 'Probably fed by RTU-3'); // the number rule guesses
   const nk = AS.text(a[key(byName('Room G02'))]);
   assert.strictEqual(nk.text, 'Not known');
   assert.strictEqual(nk.hint, 'The BAS data does not name its air handler');
@@ -138,7 +138,7 @@ t('text: all cases in plain words', () => {
 t('room locator: Air source column filled with context, empty without', () => {
   const find = (r) => r.groups.reduce((x, g) => x.concat(g.items), []);
   const withCtx = find(RL.search(rows, null, 'classroom 1', ctx));
-  assert.strictEqual(withCtx[0].airText, 'Fed by RTU-3');
+  assert.strictEqual(withCtx[0].airText, 'Probably fed by RTU-3');
   const without = find(RL.search(rows, null, 'classroom 1'));
   assert.strictEqual(without[0].airText, '');
 });

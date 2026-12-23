@@ -11,7 +11,10 @@
 //   en_eqmatrix_<pid>        { rows:[{ id, equipName, building, category, bacnetLocation, pointsRaw|points, pointPaths }] }
 //   en_bas_snap_<pid>        { "YYYY-MM-DD": { rows:{ "location|program": [...] } } }   the newest date is used
 //   en_bas_auditevents_<pid> { locs:[location,...] }   a location is in the list only when it has schedule or set point events
-//   en_bas_airsource_<pid>   { links:{ "<row id or location|program>": { source:"<unit name>", basis:"confirmed" } } }  read only here
+//   en_bas_airsource_<pid>   { v:1, savedAt, links:{ "<row id>": { source:"<unit name>", basis:"confirmed", from:"<where it was read>", by, at } } }
+//                            Written by the Checklist (choose, clear, Import air handlers) through withLinks / planImport below; read everywhere else.
+//                            The key is the ROW ID: rows with no bacnetLocation (a points list with no WebCTRL path) share one location|program key for the same tag in two buildings.
+//                            A "location|program" key is read for a row that has a bacnetLocation (older saved links).
 // Key rules: snapshot key = bacnetLocation + '|' + equipName. Audit location = bacnetLocation + '/' + equipName.
 // Building = BasDiff.buildingOf, date check = BasDiff.isDate (app/bas-diff.js). Not copied here.
 (function (root) {
@@ -125,6 +128,137 @@
     return BasDiff.buildingOf(row.bacnetLocation || row.building || '');
   }
 
+  // --- the confirmed air handler of a unit: the ONE owner of "which air handler feeds this unit" as a fact ---------------------------
+  // A confirmed link counts for any row (it needs no Air Source points). The number, space and name rules of analyze() are guesses: they
+  // are never returned here. store: the saved en_bas_airsource_<pid> value or null.
+  var CONFIRMED = 'confirmed';
+  function storedLinkOf(row, store) {
+    var links = (store && store.links) || {};
+    var link = links[row.id] || (row.bacnetLocation ? links[snapKey(row)] : null);
+    return link && link.source ? link : null;
+  }
+  // -> { source, basis:'confirmed', from, by, at } or null (not known)
+  function airHandlerOf(row, store) {
+    var link = row ? storedLinkOf(row, store) : null;
+    return link ? { source: link.source, basis: CONFIRMED, from: link.from || '', by: link.by || '', at: link.at || '' } : null;
+  }
+  // The air handler of the one row with this unit name that passes test(row) (the caller says which building). null when no row or more than one row fits.
+  function airHandlerOfUnit(rows, store, name, test) {
+    var own = (rows || []).filter(function (row) {
+      return row && row.equipName === name && test(row);
+    });
+    return own.length === 1 ? airHandlerOf(own[0], store) : null;
+  }
+  // The air handler names of the rows that pass test(row), sorted, each once.
+  function airHandlerNames(rows, test) {
+    var seen = {};
+    (rows || []).forEach(function (row) {
+      if (row && row.equipName && isAirHandler(row.category, row.equipName) && test(row)) seen[row.equipName] = true;
+    });
+    return Object.keys(seen).sort(function (a, b) {
+      return a.localeCompare(b, undefined, { numeric: true });
+    });
+  }
+  var NOT_KNOWN = 'Not known';
+  function airHandlerText(link) {
+    return link ? link.source : NOT_KNOWN;
+  }
+  // The store value with changes applied. changes: { "<row id>": { source, from } sets the link, null clears it }. who: the user name. nowIso: the time.
+  // -> a new store value; the old one is not changed.
+  function withLinks(store, changes, who, nowIso) {
+    var links = {};
+    Object.keys((store && store.links) || {}).forEach(function (key) {
+      links[key] = store.links[key];
+    });
+    Object.keys(changes).forEach(function (rowId) {
+      var change = changes[rowId];
+      if (change && change.source) links[rowId] = { source: change.source, basis: CONFIRMED, from: change.from || '', by: who || '', at: nowIso };
+      else delete links[rowId];
+    });
+    return { v: 1, savedAt: nowIso, links: links };
+  }
+  function normalName(text) {
+    return String(text || '').toLowerCase().replace(/\s+/g, ' ').trim();
+  }
+  // The rows of a table read from a CSV or Excel file (an array of arrays, the header row first) -> { lines:[{ project, rowId, building, unit, source }] } or { error }.
+  // Columns are found by name: row_id, building, unit, air_handler_site_name (the name the site holds) else air_handler.
+  function readImportRows(table) {
+    if (!table || !table.length) return { error: 'The file is empty.' };
+    var head = table[0].map(function (cell) {
+      return String(cell == null ? '' : cell).toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, '');
+    });
+    var at = function (name) {
+      return head.indexOf(name);
+    };
+    var rowIdAt = at('row_id');
+    var projectAt = at('project');
+    var buildingAt = at('building');
+    var unitAt = at('unit');
+    var siteAt = at('air_handler_site_name');
+    var airAt = at('air_handler');
+    if (siteAt < 0 && airAt < 0) return { error: 'The file needs a column "air_handler" (or "air_handler_site_name").' };
+    if (rowIdAt < 0 && (unitAt < 0 || buildingAt < 0)) return { error: 'The file needs a column "row_id", or the columns "building" and "unit".' };
+    var cellText = function (row, index) {
+      return index < 0 || row[index] == null ? '' : String(row[index]).trim();
+    };
+    var lines = [];
+    table.slice(1).forEach(function (row) {
+      if (!row || !row.some(function (cell) { return String(cell == null ? '' : cell).trim() !== ''; })) return;
+      lines.push({
+        project: cellText(row, projectAt),
+        rowId: cellText(row, rowIdAt),
+        building: cellText(row, buildingAt),
+        unit: cellText(row, unitAt),
+        source: cellText(row, siteAt) || cellText(row, airAt),
+      });
+    });
+    return { lines: lines };
+  }
+  // What an import of a list would do. rows: the Equipment Matrix rows. incoming: [{ rowId, building, unit, source }] (rowId may be '').
+  // A line with a project name that is another project than projectName is not applied (the file may hold the units of several projects).
+  // A line finds its unit by row id, else by building and unit name when that names exactly one row. -> { added, changed, same, unmatched, notInBuilding, changes }
+  //   added / changed / same: [{ row, source, was }]   unmatched: [{ line, reason }]   notInBuilding: lines whose air handler is not an air handler of that building
+  //   changes: { rowId: { source, from } } for added and changed lines, ready for withLinks.
+  function planImport(rows, store, incoming, fromText, projectName) {
+    var byId = {};
+    var byName = {};
+    (rows || []).forEach(function (row) {
+      if (!row) return;
+      byId[row.id] = row;
+      var key = normalName(row.building) + '|' + normalName(row.equipName);
+      (byName[key] = byName[key] || []).push(row);
+    });
+    var plan = { added: [], changed: [], same: [], unmatched: [], notInBuilding: [], changes: {} };
+    var firstOf = {};
+    (incoming || []).forEach(function (line) {
+      if (!line.source) return plan.unmatched.push({ line: line, reason: 'No air handler named in this line' });
+      if (line.project && projectName && normalName(line.project) !== normalName(projectName)) return plan.unmatched.push({ line: line, reason: 'This line is for the project ' + line.project });
+      var row = line.rowId ? byId[line.rowId] : null;
+      if (!row) {
+        var fit = byName[normalName(line.building) + '|' + normalName(line.unit)] || [];
+        if (fit.length === 1) row = fit[0];
+        else return plan.unmatched.push({ line: line, reason: fit.length ? 'More than one unit has this building and name' : 'No unit of the points list matches' });
+      }
+      if (row.equipName === line.source) return plan.unmatched.push({ line: line, reason: 'A unit is not its own air handler' });
+      if (firstOf[row.id] !== undefined) {
+        if (firstOf[row.id] !== line.source) plan.unmatched.push({ line: line, reason: 'The file names this unit twice with different air handlers' });
+        return;
+      }
+      firstOf[row.id] = line.source;
+      var old = storedLinkOf(row, store);
+      var item = { row: row, source: line.source, was: old ? old.source : '' };
+      if (!old) plan.added.push(item);
+      else if (old.source !== line.source) plan.changed.push(item);
+      else plan.same.push(item);
+      if (!old || old.source !== line.source) plan.changes[row.id] = { source: line.source, from: fromText || '' };
+      var names = airHandlerNames(rows, function (other) {
+        return buildingOfRow(other) === buildingOfRow(row);
+      });
+      if (names.indexOf(line.source) === -1) plan.notInBuilding.push(item);
+    });
+    return plan;
+  }
+
   // rows: Equipment Matrix rows. ctx: { snaps, audit, links } as read from DB (each may be null).
   // -> { byKey:{ "location|program": { kind, source, feeds, basis } }, counts:{ source, terminal, direct, linked, notLinked } }
   //   kind: classify() result. For a terminal: source = the unit name or '', basis = 'confirmed' | 'number' | ''.
@@ -133,7 +267,6 @@
     ctx = ctx || {};
     var sk = scheduledKeysOf(ctx.snaps);
     var al = auditLocsOf(ctx.audit);
-    var links = (ctx.links && ctx.links.links) || {};
     var info = {};
     var sources = [];
     var counts = { source: 0, terminal: 0, direct: 0, linked: 0, notLinked: 0 };
@@ -180,16 +313,16 @@
       if (info[key].kind !== 'terminal') return;
       counts.terminal++;
       var building = buildingOfRow(r);
-      var link = links[r.id] || links[key];
+      var link = storedLinkOf(r, ctx.links);
       var src = null;
       var basis = '';
-      if (link && link.source) {
+      if (link) {
         // A stored link wins over the number rule. It names the unit.
         src = { equipName: link.source };
         sources.forEach(function (s) {
           if (buildingOfRow(s) === building && s.equipName === link.source) src = s;
         });
-        basis = link.basis || 'confirmed';
+        basis = CONFIRMED;
       } else {
         var n = groupNumber(r);
         if (n !== null) {
@@ -285,8 +418,9 @@
       return { text: 'Feeds terminal units (list not known)', hint: '' };
     }
     if (inf.kind === 'terminal') {
-      if (inf.source) return { text: 'Fed by ' + inf.source, hint: BASIS_HINT[inf.basis] || '' };
-      return { text: 'Not known', hint: NOT_KNOWN_HINT };
+      // A confirmed link is a fact ("Fed by"); every other basis is a rule that guessed ("Probably fed by").
+      if (inf.source) return { text: (inf.basis === CONFIRMED ? 'Fed by ' : 'Probably fed by ') + inf.source, hint: BASIS_HINT[inf.basis] || '' };
+      return { text: NOT_KNOWN, hint: NOT_KNOWN_HINT };
     }
     return { text: '', hint: '' };
   }
@@ -310,6 +444,16 @@
       return i ? i.source : '';
     },
     text: text,
+    CONFIRMED: CONFIRMED,
+    NOT_KNOWN: NOT_KNOWN,
+    buildingOfRow: buildingOfRow,
+    airHandlerOf: airHandlerOf,
+    airHandlerOfUnit: airHandlerOfUnit,
+    airHandlerNames: airHandlerNames,
+    airHandlerText: airHandlerText,
+    withLinks: withLinks,
+    planImport: planImport,
+    readImportRows: readImportRows,
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.AirSource = api;
