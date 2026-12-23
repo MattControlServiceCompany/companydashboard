@@ -14,6 +14,7 @@
 // the path is cut by BasDiff.pathParts (the one reader of a WebCTRL path). A caller that has the levels already (a name with a slash
 // in it must not make two levels) gives parts, a list of names, and no location. program = the unit name as WebCTRL shows it.
 // status: 'attention' | 'partial' | 'pass' or empty (no status).
+// note, hint (both optional): note = a short text at the right of a unit row (for example the date of its last sample); hint = a line added to the row title (hover).
 // node: { id, label, kind: 'site'|'building'|'area'|'unit', path, unitKey, counts: { attention, partial, pass, none }, children }
 // state: { open: { <node id>: true }, selected: <node id>, showStatus: true }
 // Order of the children: 'given' = the order the units come in (the order of the WebCTRL point list report, which is also the
@@ -64,7 +65,7 @@
       var copy = 2;
       while (byId[id]) id = 'u:' + unit.key + ' #' + copy++; // two units with one key: both stay
       var status = STATUS_TEXT[unit.status] ? unit.status : 'none';
-      var node = { id: id, label: unit.program, kind: 'unit', path: names.concat(unit.program).join(' / '), unitKey: unit.key, status: status, counts: emptyCounts(), children: [] };
+      var node = { id: id, label: unit.program, kind: 'unit', path: names.concat(unit.program).join(' / '), unitKey: unit.key, status: status, note: unit.note || '', hint: unit.hint || '', counts: emptyCounts(), children: [] };
       node.counts[status] = 1;
       byId[id] = node;
       list.push(node);
@@ -123,14 +124,14 @@
         ' data-id="' + esc(node.id) + '" aria-level="' + level + '" aria-setsize="' + size + '" aria-posinset="' + position + '"' +
         ' aria-selected="' + (node.id === selected ? 'true' : 'false') + '"' +
         (branch ? ' aria-expanded="' + isOpen + '"' : '') +
-        ' tabindex="' + (firstRow ? '0' : '-1') + '" title="' + esc(node.path) + '"' +
+        ' tabindex="' + (firstRow ? '0' : '-1') + '" title="' + esc(node.hint ? node.path + '\n' + node.hint : node.path) + '"' +
         ' style="padding-left:' + (4 + (level - 1) * 16) + 'px"';
       firstRow = false;
-      var tail = '';
+      var tail = !branch && node.note ? '<span class="bt-note">' + esc(node.note) + '</span>' : '';
       if (branch && node.counts.attention > 0 && showStatus) {
-        tail = '<span class="bt-count" title="' + node.counts.attention + (node.counts.attention === 1 ? ' unit needs attention' : ' units need attention') + '">' + node.counts.attention + '</span>';
+        tail += '<span class="bt-count" title="' + node.counts.attention + (node.counts.attention === 1 ? ' unit needs attention' : ' units need attention') + '">' + node.counts.attention + '</span>';
       } else if (!branch && showStatus && MARK[node.status]) {
-        tail = '<span class="bt-mark bt-mark-' + node.status + '" title="' + STATUS_TEXT[node.status] + '">' + MARK[node.status] + '</span>';
+        tail += '<span class="bt-mark bt-mark-' + node.status + '" title="' + STATUS_TEXT[node.status] + '">' + MARK[node.status] + '</span>';
       }
       out +=
         '<div' + attrs + '>' +
@@ -165,6 +166,8 @@
     '.bt-unit .bt-icon{color:var(--teal)}' +
     '.bt-selected .bt-icon{color:var(--ink)}' +
     '.bt-label{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis}' +
+    '.bt-note{flex:none;font-size:12px;color:var(--text)}' +
+    '.bt-selected .bt-note{color:var(--ink)}' +
     '.bt-count{flex:none;min-width:18px;padding:0 5px;text-align:center;font-size:12px;line-height:16px;border-radius:8px;background:var(--danger-dim);border:1px solid var(--danger);color:var(--text)}' +
     '.bt-mark{flex:none;display:inline-flex;padding:1px;border-radius:3px}' +
     '.bt-mark-partial{opacity:.55}' +
