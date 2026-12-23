@@ -1,0 +1,2792 @@
+{
+ "project_id": 900201,
+ "answers": [
+  {
+   "id": "sav.mTpElec1.2026-01",
+   "what": "Savings of Test Building 1 Electric meter mTpElec1 in 2026-01",
+   "formula": "(Electric baseline use of calendar month 01 2025 - actual use of 2026-01) x rate of 2026-01",
+   "value": 103.6,
+   "unit": "USD",
+   "rounding": "cents",
+   "appears": [
+    "utility-meter-performance"
+   ],
+   "strings": [
+    "$103.60"
+   ],
+   "units": {
+    "kwh": 310.0,
+    "kw": 10.0
+   }
+  },
+  {
+   "id": "sav.mTpElec1.2026-02",
+   "what": "Savings of Test Building 1 Electric meter mTpElec1 in 2026-02",
+   "formula": "(Electric baseline use of calendar month 02 2025 - actual use of 2026-02) x rate of 2026-02",
+   "value": 101.8,
+   "unit": "USD",
+   "rounding": "cents",
+   "appears": [
+    "utility-meter-performance"
+   ],
+   "strings": [
+    "$101.80"
+   ],
+   "units": {
+    "kwh": 280.0,
+    "kw": 10.0
+   }
+  },
+  {
+   "id": "sav.mTpElec1.2026-03",
+   "what": "Savings of Test Building 1 Electric meter mTpElec1 in 2026-03",
+   "formula": "(Electric baseline use of calendar month 03 2025 - actual use of 2026-03) x rate of 2026-03",
+   "value": 104.2,
+   "unit": "USD",
+   "rounding": "cents",
+   "appears": [
+    "utility-meter-performance"
+   ],
+   "strings": [
+    "$104.20"
+   ],
+   "units": {
+    "kwh": 320.0,
+    "kw": 10.0
+   }
+  },
+  {
+   "id": "sav.mTpElec1.2026-04",
+   "what": "Savings of Test Building 1 Electric meter mTpElec1 in 2026-04",
+   "formula": "(Electric baseline use of calendar month 04 2025 - actual use of 2026-04) x rate of 2026-04",
+   "value": 106.6,
+   "unit": "USD",
+   "rounding": "cents",
+   "appears": [
+    "utility-meter-performance"
+   ],
+   "strings": [
+    "$106.60"
+   ],
+   "units": {
+    "kwh": 360.0,
+    "kw": 10.0
+   }
+  },
+  {
+   "id": "sav.mTpElec1.2026-05",
+   "what": "Savings of Test Building 1 Electric meter mTpElec1 in 2026-05",
+   "formula": "(Electric baseline use of calendar month 05 2025 - actual use of 2026-05) x rate of 2026-05",
+   "value": 118.0,
+   "unit": "USD",
+   "rounding": "cents",
+   "appears": [
+    "utility-meter-performance"
+   ],
+   "strings": [
+    "$118.00"
+   ],
+   "units": {
+    "kwh": 550.0,
+    "kw": 10.0
+   }
+  },
+  {
+   "id": "sav.mTpElec1.2026-06",
+   "what": "Savings of Test Building 1 Electric meter mTpElec1 in 2026-06",
+   "formula": "(Electric baseline use of calendar month 06 2025 - actual use of 2026-06) x rate of 2026-06",
+   "value": 136.6,
+   "unit": "USD",
+   "rounding": "cents",
+   "appears": [
+    "utility-meter-performance"
+   ],
+   "strings": [
+    "$136.60"
+   ],
+   "units": {
+    "kwh": 860.0,
+    "kw": 10.0
+   }
+  },
+  {
+   "id": "sav.mTpElec1.2026-07",
+   "what": "Savings of Test Building 1 Electric meter mTpElec1 in 2026-07",
+   "formula": "(Electric baseline use of calendar month 07 2025 - actual use of 2026-07) x rate of 2026-07",
+   "value": 155.62,
+   "unit": "USD",
+   "rounding": "cents",
+   "appears": [
+    "utility-meter-performance"
+   ],
+   "strings": [
+    "$155.62"
+   ],
+   "units": {
+    "kwh": 1070.0,
+    "kw": 10.0
+   }
+  },
+  {
+   "id": "sav.mTpElec1.2026-08",
+   "what": "Savings of Test Building 1 Electric meter mTpElec1 in 2026-08",
+   "formula": "(Electric baseline use of calendar month 08 2025 - actual use of 2026-08) x rate of 2026-08",
+   "value": -104.66000000000001,
+   "unit": "USD",
+   "rounding": "cents",
+   "appears": [
+    "utility-meter-performance"
+   ],
+   "strings": [
+    "-$104.66",
+    "\u2212$104.66",
+    "($104.66)"
+   ],
+   "units": {
+    "kwh": 990.0,
+    "kw": -20.0
+   }
+  },
+  {
+   "id": "sav.mTpElec1.2026-09",
+   "what": "Savings of Test Building 1 Electric meter mTpElec1 in 2026-09",
+   "formula": "(Electric baseline use of calendar month 09 2025 - actual use of 2026-09) x rate of 2026-09",
+   "value": -130.4,
+   "unit": "USD",
+   "rounding": "cents",
+   "appears": [
+    "utility-meter-performance"
+   ],
+   "strings": [
+    "-$130.40",
+    "\u2212$130.40",
+    "($130.40)"
+   ],
+   "units": {
+    "kwh": 600.0,
+    "kw": -20.0
+   }
+  },
+  {
+   "id": "sav.mTpElec1.2026-10",
+   "what": "Savings of Test Building 1 Electric meter mTpElec1 in 2026-10",
+   "formula": "(Electric baseline use of calendar month 10 2025 - actual use of 2026-10) x rate of 2026-10",
+   "value": -146.24,
+   "unit": "USD",
+   "rounding": "cents",
+   "appears": [
+    "utility-meter-performance"
+   ],
+   "strings": [
+    "-$146.24",
+    "\u2212$146.24",
+    "($146.24)"
+   ],
+   "units": {
+    "kwh": 360.0,
+    "kw": -20.0
+   }
+  },
+  {
+   "id": "sav.mTpElec1.2026-11",
+   "what": "Savings of Test Building 1 Electric meter mTpElec1 in 2026-11",
+   "formula": "(Electric baseline use of calendar month 11 2025 - actual use of 2026-11) x rate of 2026-11",
+   "value": -150.2,
+   "unit": "USD",
+   "rounding": "cents",
+   "appears": [
+    "utility-meter-performance"
+   ],
+   "strings": [
+    "-$150.20",
+    "\u2212$150.20",
+    "($150.20)"
+   ],
+   "units": {
+    "kwh": 300.0,
+    "kw": -20.0
+   }
+  },
+  {
+   "id": "sav.mTpElec1.2026-12",
+   "what": "Savings of Test Building 1 Electric meter mTpElec1 in 2026-12",
+   "formula": "(Electric baseline use of calendar month 12 2025 - actual use of 2026-12) x rate of 2026-12",
+   "value": -149.54,
+   "unit": "USD",
+   "rounding": "cents",
+   "appears": [
+    "utility-meter-performance"
+   ],
+   "strings": [
+    "-$149.54",
+    "\u2212$149.54",
+    "($149.54)"
+   ],
+   "units": {
+    "kwh": 310.0,
+    "kw": -20.0
+   }
+  },
+  {
+   "id": "sav.mTpGas1.2026-01",
+   "what": "Savings of Test Building 1 Gas meter mTpGas1 in 2026-01",
+   "formula": "(Gas baseline use of calendar month 01 2025 - actual use of 2026-01) x rate of 2026-01",
+   "value": 203.2,
+   "unit": "USD",
+   "rounding": "cents",
+   "appears": [
+    "utility-meter-performance"
+   ],
+   "strings": [
+    "$203.20"
+   ],
+   "units": {
+    "therms": 254.0
+   }
+  },
+  {
+   "id": "sav.mTpGas1.2026-02",
+   "what": "Savings of Test Building 1 Gas meter mTpGas1 in 2026-02",
+   "formula": "(Gas baseline use of calendar month 02 2025 - actual use of 2026-02) x rate of 2026-02",
+   "value": 169.6,
+   "unit": "USD",
+   "rounding": "cents",
+   "appears": [
+    "utility-meter-performance"
+   ],
+   "strings": [
+    "$169.60"
+   ],
+   "units": {
+    "therms": 212.0
+   }
+  },
+  {
+   "id": "sav.mTpGas1.2026-03",
+   "what": "Savings of Test Building 1 Gas meter mTpGas1 in 2026-03",
+   "formula": "(Gas baseline use of calendar month 03 2025 - actual use of 2026-03) x rate of 2026-03",
+   "value": 136.0,
+   "unit": "USD",
+   "rounding": "cents",
+   "appears": [
+    "utility-meter-performance"
+   ],
+   "strings": [
+    "$136.00"
+   ],
+   "units": {
+    "therms": 170.0
+   }
+  },
+  {
+   "id": "sav.mTpGas1.2026-04",
+   "what": "Savings of Test Building 1 Gas meter mTpGas1 in 2026-04",
+   "formula": "(Gas baseline use of calendar month 04 2025 - actual use of 2026-04) x rate of 2026-04",
+   "value": 86.4,
+   "unit": "USD",
+   "rounding": "cents",
+   "appears": [
+    "utility-meter-performance"
+   ],
+   "strings": [
+    "$86.40"
+   ],
+   "units": {
+    "therms": 108.0
+   }
+  },
+  {
+   "id": "sav.mTpGas1.2026-05",
+   "what": "Savings of Test Building 1 Gas meter mTpGas1 in 2026-05",
+   "formula": "(Gas baseline use of calendar month 05 2025 - actual use of 2026-05) x rate of 2026-05",
+   "value": 59.2,
+   "unit": "USD",
+   "rounding": "cents",
+   "appears": [
+    "utility-meter-performance"
+   ],
+   "strings": [
+    "$59.20"
+   ],
+   "units": {
+    "therms": 74.0
+   }
+  },
+  {
+   "id": "sav.mTpGas1.2026-06",
+   "what": "Savings of Test Building 1 Gas meter mTpGas1 in 2026-06",
+   "formula": "(Gas baseline use of calendar month 06 2025 - actual use of 2026-06) x rate of 2026-06",
+   "value": 48.0,
+   "unit": "USD",
+   "rounding": "cents",
+   "appears": [
+    "utility-meter-performance"
+   ],
+   "strings": [
+    "$48.00"
+   ],
+   "units": {
+    "therms": 60.0
+   }
+  },
+  {
+   "id": "sav.mTpGas1.2026-07",
+   "what": "Savings of Test Building 1 Gas meter mTpGas1 in 2026-07",
+   "formula": "(Gas baseline use of calendar month 07 2025 - actual use of 2026-07) x rate of 2026-07",
+   "value": 55.8,
+   "unit": "USD",
+   "rounding": "cents",
+   "appears": [
+    "utility-meter-performance"
+   ],
+   "strings": [
+    "$55.80"
+   ],
+   "units": {
+    "therms": 62.0
+   }
+  },
+  {
+   "id": "sav.mTpGas1.2026-08",
+   "what": "Savings of Test Building 1 Gas meter mTpGas1 in 2026-08",
+   "formula": "(Gas baseline use of calendar month 08 2025 - actual use of 2026-08) x rate of 2026-08",
+   "value": 55.8,
+   "unit": "USD",
+   "rounding": "cents",
+   "appears": [
+    "utility-meter-performance"
+   ],
+   "strings": [
+    "$55.80"
+   ],
+   "units": {
+    "therms": 62.0
+   }
+  },
+  {
+   "id": "sav.mTpGas1.2026-09",
+   "what": "Savings of Test Building 1 Gas meter mTpGas1 in 2026-09",
+   "formula": "(Gas baseline use of calendar month 09 2025 - actual use of 2026-09) x rate of 2026-09",
+   "value": 62.99999999999999,
+   "unit": "USD",
+   "rounding": "cents",
+   "appears": [
+    "utility-meter-performance"
+   ],
+   "strings": [
+    "$63.00"
+   ],
+   "units": {
+    "therms": 70.0
+   }
+  },
+  {
+   "id": "sav.mTpGas1.2026-10",
+   "what": "Savings of Test Building 1 Gas meter mTpGas1 in 2026-10",
+   "formula": "(Gas baseline use of calendar month 10 2025 - actual use of 2026-10) x rate of 2026-10",
+   "value": 103.5,
+   "unit": "USD",
+   "rounding": "cents",
+   "appears": [
+    "utility-meter-performance"
+   ],
+   "strings": [
+    "$103.50"
+   ],
+   "units": {
+    "therms": 115.0
+   }
+  },
+  {
+   "id": "sav.mTpGas1.2026-11",
+   "what": "Savings of Test Building 1 Gas meter mTpGas1 in 2026-11",
+   "formula": "(Gas baseline use of calendar month 11 2025 - actual use of 2026-11) x rate of 2026-11",
+   "value": 157.5,
+   "unit": "USD",
+   "rounding": "cents",
+   "appears": [
+    "utility-meter-performance"
+   ],
+   "strings": [
+    "$157.50"
+   ],
+   "units": {
+    "therms": 175.0
+   }
+  },
+  {
+   "id": "sav.mTpGas1.2026-12",
+   "what": "Savings of Test Building 1 Gas meter mTpGas1 in 2026-12",
+   "formula": "(Gas baseline use of calendar month 12 2025 - actual use of 2026-12) x rate of 2026-12",
+   "value": 211.5,
+   "unit": "USD",
+   "rounding": "cents",
+   "appears": [
+    "utility-meter-performance"
+   ],
+   "strings": [
+    "$211.50"
+   ],
+   "units": {
+    "therms": 235.0
+   }
+  },
+  {
+   "id": "sav.mTpProp1.2026-01",
+   "what": "Savings of Test Building 1 Propane meter mTpProp1 in 2026-01",
+   "formula": "(Propane baseline use of calendar month 01 2025 - actual use of 2026-01) x rate of 2026-01",
+   "value": 207.0,
+   "unit": "USD",
+   "rounding": "cents",
+   "appears": [
+    "utility-meter-performance"
+   ],
+   "strings": [
+    "$207.00"
+   ],
+   "units": {
+    "gallons": 115.0
+   }
+  },
+  {
+   "id": "sav.mTpProp1.2026-02",
+   "what": "Savings of Test Building 1 Propane meter mTpProp1 in 2026-02",
+   "formula": "(Propane baseline use of calendar month 02 2025 - actual use of 2026-02) x rate of 2026-02",
+   "value": 170.99999999999997,
+   "unit": "USD",
+   "rounding": "cents",
+   "appears": [
+    "utility-meter-performance"
+   ],
+   "strings": [
+    "$171.00"
+   ],
+   "units": {
+    "gallons": 95.0
+   }
+  },
+  {
+   "id": "sav.mTpProp1.2026-03",
+   "what": "Savings of Test Building 1 Propane meter mTpProp1 in 2026-03",
+   "formula": "(Propane baseline use of calendar month 03 2025 - actual use of 2026-03) x rate of 2026-03",
+   "value": 129.6,
+   "unit": "USD",
+   "rounding": "cents",
+   "appears": [
+    "utility-meter-performance"
+   ],
+   "strings": [
+    "$129.60"
+   ],
+   "units": {
+    "gallons": 72.0
+   }
+  },
+  {
+   "id": "sav.mTpProp1.2026-04",
+   "what": "Savings of Test Building 1 Propane meter mTpProp1 in 2026-04",
+   "formula": "(Propane baseline use of calendar month 04 2025 - actual use of 2026-04) x rate of 2026-04",
+   "value": 72.0,
+   "unit": "USD",
+   "rounding": "cents",
+   "appears": [
+    "utility-meter-performance"
+   ],
+   "strings": [
+    "$72.00"
+   ],
+   "units": {
+    "gallons": 40.0
+   }
+  },
+  {
+   "id": "sav.mTpProp1.2026-05",
+   "what": "Savings of Test Building 1 Propane meter mTpProp1 in 2026-05",
+   "formula": "(Propane baseline use of calendar month 05 2025 - actual use of 2026-05) x rate of 2026-05",
+   "value": 39.6,
+   "unit": "USD",
+   "rounding": "cents",
+   "appears": [
+    "utility-meter-performance"
+   ],
+   "strings": [
+    "$39.60"
+   ],
+   "units": {
+    "gallons": 22.0
+   }
+  },
+  {
+   "id": "sav.mTpProp1.2026-06",
+   "what": "Savings of Test Building 1 Propane meter mTpProp1 in 2026-06",
+   "formula": "(Propane baseline use of calendar month 06 2025 - actual use of 2026-06) x rate of 2026-06",
+   "value": 28.5,
+   "unit": "USD",
+   "rounding": "cents",
+   "appears": [
+    "utility-meter-performance"
+   ],
+   "strings": [
+    "$28.50"
+   ],
+   "units": {
+    "gallons": 15.0
+   }
+  },
+  {
+   "id": "sav.mTpProp1.2026-07",
+   "what": "Savings of Test Building 1 Propane meter mTpProp1 in 2026-07",
+   "formula": "(Propane baseline use of calendar month 07 2025 - actual use of 2026-07) x rate of 2026-07",
+   "value": 28.5,
+   "unit": "USD",
+   "rounding": "cents",
+   "appears": [
+    "utility-meter-performance"
+   ],
+   "strings": [
+    "$28.50"
+   ],
+   "units": {
+    "gallons": 15.0
+   }
+  },
+  {
+   "id": "sav.mTpProp1.2026-08",
+   "what": "Savings of Test Building 1 Propane meter mTpProp1 in 2026-08",
+   "formula": "(Propane baseline use of calendar month 08 2025 - actual use of 2026-08) x rate of 2026-08",
+   "value": 28.5,
+   "unit": "USD",
+   "rounding": "cents",
+   "appears": [
+    "utility-meter-performance"
+   ],
+   "strings": [
+    "$28.50"
+   ],
+   "units": {
+    "gallons": 15.0
+   }
+  },
+  {
+   "id": "sav.mTpProp1.2026-09",
+   "what": "Savings of Test Building 1 Propane meter mTpProp1 in 2026-09",
+   "formula": "(Propane baseline use of calendar month 09 2025 - actual use of 2026-09) x rate of 2026-09",
+   "value": 38.0,
+   "unit": "USD",
+   "rounding": "cents",
+   "appears": [
+    "utility-meter-performance"
+   ],
+   "strings": [
+    "$38.00"
+   ],
+   "units": {
+    "gallons": 20.0
+   }
+  },
+  {
+   "id": "sav.mTpProp1.2026-10",
+   "what": "Savings of Test Building 1 Propane meter mTpProp1 in 2026-10",
+   "formula": "(Propane baseline use of calendar month 10 2025 - actual use of 2026-10) x rate of 2026-10",
+   "value": 81.7,
+   "unit": "USD",
+   "rounding": "cents",
+   "appears": [
+    "utility-meter-performance"
+   ],
+   "strings": [
+    "$81.70"
+   ],
+   "units": {
+    "gallons": 43.0
+   }
+  },
+  {
+   "id": "sav.mTpProp1.2026-11",
+   "what": "Savings of Test Building 1 Propane meter mTpProp1 in 2026-11",
+   "formula": "(Propane baseline use of calendar month 11 2025 - actual use of 2026-11) x rate of 2026-11",
+   "value": 142.5,
+   "unit": "USD",
+   "rounding": "cents",
+   "appears": [
+    "utility-meter-performance"
+   ],
+   "strings": [
+    "$142.50"
+   ],
+   "units": {
+    "gallons": 75.0
+   }
+  },
+  {
+   "id": "sav.mTpElec2.2026-01",
+   "what": "Savings of Test Building 2 Electric meter mTpElec2 in 2026-01",
+   "formula": "(Electric baseline use of calendar month 01 2025 - actual use of 2026-01) x rate of 2026-01",
+   "value": 45.16,
+   "unit": "USD",
+   "rounding": "cents",
+   "appears": [
+    "utility-meter-performance"
+   ],
+   "strings": [
+    "$45.16"
+   ],
+   "units": {
+    "kwh": 186.0,
+    "kw": 4.0
+   }
+  },
+  {
+   "id": "sav.mTpElec2.2026-02",
+   "what": "Savings of Test Building 2 Electric meter mTpElec2 in 2026-02",
+   "formula": "(Electric baseline use of calendar month 02 2025 - actual use of 2026-02) x rate of 2026-02",
+   "value": 44.08,
+   "unit": "USD",
+   "rounding": "cents",
+   "appears": [
+    "utility-meter-performance"
+   ],
+   "strings": [
+    "$44.08"
+   ],
+   "units": {
+    "kwh": 168.0,
+    "kw": 4.0
+   }
+  },
+  {
+   "id": "sav.mTpElec2.2026-03",
+   "what": "Savings of Test Building 2 Electric meter mTpElec2 in 2026-03",
+   "formula": "(Electric baseline use of calendar month 03 2025 - actual use of 2026-03) x rate of 2026-03",
+   "value": 45.519999999999996,
+   "unit": "USD",
+   "rounding": "cents",
+   "appears": [
+    "utility-meter-performance"
+   ],
+   "strings": [
+    "$45.52"
+   ],
+   "units": {
+    "kwh": 192.0,
+    "kw": 4.0
+   }
+  },
+  {
+   "id": "sav.mTpElec2.2026-04",
+   "what": "Savings of Test Building 2 Electric meter mTpElec2 in 2026-04",
+   "formula": "(Electric baseline use of calendar month 04 2025 - actual use of 2026-04) x rate of 2026-04",
+   "value": 46.96,
+   "unit": "USD",
+   "rounding": "cents",
+   "appears": [
+    "utility-meter-performance"
+   ],
+   "strings": [
+    "$46.96"
+   ],
+   "units": {
+    "kwh": 216.0,
+    "kw": 4.0
+   }
+  },
+  {
+   "id": "sav.mTpElec2.2026-05",
+   "what": "Savings of Test Building 2 Electric meter mTpElec2 in 2026-05",
+   "formula": "(Electric baseline use of calendar month 05 2025 - actual use of 2026-05) x rate of 2026-05",
+   "value": 53.8,
+   "unit": "USD",
+   "rounding": "cents",
+   "appears": [
+    "utility-meter-performance"
+   ],
+   "strings": [
+    "$53.80"
+   ],
+   "units": {
+    "kwh": 330.0,
+    "kw": 4.0
+   }
+  },
+  {
+   "id": "sav.mTpElec2.2026-06",
+   "what": "Savings of Test Building 2 Electric meter mTpElec2 in 2026-06",
+   "formula": "(Electric baseline use of calendar month 06 2025 - actual use of 2026-06) x rate of 2026-06",
+   "value": 64.96,
+   "unit": "USD",
+   "rounding": "cents",
+   "appears": [
+    "utility-meter-performance"
+   ],
+   "strings": [
+    "$64.96"
+   ],
+   "units": {
+    "kwh": 516.0,
+    "kw": 4.0
+   }
+  },
+  {
+   "id": "sav.mTpElec2.2026-07",
+   "what": "Savings of Test Building 2 Electric meter mTpElec2 in 2026-07",
+   "formula": "(Electric baseline use of calendar month 07 2025 - actual use of 2026-07) x rate of 2026-07",
+   "value": 76.37235294117647,
+   "unit": "USD",
+   "rounding": "cents",
+   "appears": [
+    "utility-meter-performance"
+   ],
+   "strings": [
+    "$76.37"
+   ],
+   "units": {
+    "kwh": 642.0,
+    "kw": 4.0
+   }
+  },
+  {
+   "id": "sav.mTpElec2.2026-08",
+   "what": "Savings of Test Building 2 Electric meter mTpElec2 in 2026-08",
+   "formula": "(Electric baseline use of calendar month 08 2025 - actual use of 2026-08) x rate of 2026-08",
+   "value": -28.79529411764706,
+   "unit": "USD",
+   "rounding": "cents",
+   "appears": [
+    "utility-meter-performance"
+   ],
+   "strings": [
+    "-$28.80",
+    "\u2212$28.80",
+    "($28.80)"
+   ],
+   "units": {
+    "kwh": 594.0,
+    "kw": -8.0
+   }
+  },
+  {
+   "id": "sav.mTpElec2.2026-09",
+   "what": "Savings of Test Building 2 Electric meter mTpElec2 in 2026-09",
+   "formula": "(Electric baseline use of calendar month 09 2025 - actual use of 2026-09) x rate of 2026-09",
+   "value": -44.24000000000001,
+   "unit": "USD",
+   "rounding": "cents",
+   "appears": [
+    "utility-meter-performance"
+   ],
+   "strings": [
+    "-$44.24",
+    "\u2212$44.24",
+    "($44.24)"
+   ],
+   "units": {
+    "kwh": 360.0,
+    "kw": -8.0
+   }
+  },
+  {
+   "id": "sav.mTpElec2.2026-10",
+   "what": "Savings of Test Building 2 Electric meter mTpElec2 in 2026-10",
+   "formula": "(Electric baseline use of calendar month 10 2025 - actual use of 2026-10) x rate of 2026-10",
+   "value": -53.74470588235294,
+   "unit": "USD",
+   "rounding": "cents",
+   "appears": [
+    "utility-meter-performance"
+   ],
+   "strings": [
+    "-$53.74",
+    "\u2212$53.74",
+    "($53.74)"
+   ],
+   "units": {
+    "kwh": 216.0,
+    "kw": -8.0
+   }
+  },
+  {
+   "id": "sav.mTpElec2.2026-11",
+   "what": "Savings of Test Building 2 Electric meter mTpElec2 in 2026-11",
+   "formula": "(Electric baseline use of calendar month 11 2025 - actual use of 2026-11) x rate of 2026-11",
+   "value": -56.120000000000005,
+   "unit": "USD",
+   "rounding": "cents",
+   "appears": [
+    "utility-meter-performance"
+   ],
+   "strings": [
+    "-$56.12",
+    "\u2212$56.12",
+    "($56.12)"
+   ],
+   "units": {
+    "kwh": 180.0,
+    "kw": -8.0
+   }
+  },
+  {
+   "id": "sav.mTpElec2.2026-12",
+   "what": "Savings of Test Building 2 Electric meter mTpElec2 in 2026-12",
+   "formula": "(Electric baseline use of calendar month 12 2025 - actual use of 2026-12) x rate of 2026-12",
+   "value": -55.72470588235294,
+   "unit": "USD",
+   "rounding": "cents",
+   "appears": [
+    "utility-meter-performance"
+   ],
+   "strings": [
+    "-$55.72",
+    "\u2212$55.72",
+    "($55.72)"
+   ],
+   "units": {
+    "kwh": 186.0,
+    "kw": -8.0
+   }
+  },
+  {
+   "id": "sav.mTpGas2.2026-01",
+   "what": "Savings of Test Building 2 Gas meter mTpGas2 in 2026-01",
+   "formula": "(Gas baseline use of calendar month 01 2025 - actual use of 2026-01) x rate of 2026-01",
+   "value": 50.400000000000006,
+   "unit": "USD",
+   "rounding": "cents",
+   "appears": [
+    "utility-meter-performance"
+   ],
+   "strings": [
+    "$50.40"
+   ],
+   "units": {
+    "therms": 63.0
+   }
+  },
+  {
+   "id": "sav.mTpGas2.2026-02",
+   "what": "Savings of Test Building 2 Gas meter mTpGas2 in 2026-02",
+   "formula": "(Gas baseline use of calendar month 02 2025 - actual use of 2026-02) x rate of 2026-02",
+   "value": 42.400000000000006,
+   "unit": "USD",
+   "rounding": "cents",
+   "appears": [
+    "utility-meter-performance"
+   ],
+   "strings": [
+    "$42.40"
+   ],
+   "units": {
+    "therms": 53.0
+   }
+  },
+  {
+   "id": "sav.mTpGas2.2026-03",
+   "what": "Savings of Test Building 2 Gas meter mTpGas2 in 2026-03",
+   "formula": "(Gas baseline use of calendar month 03 2025 - actual use of 2026-03) x rate of 2026-03",
+   "value": 33.599999999999994,
+   "unit": "USD",
+   "rounding": "cents",
+   "appears": [
+    "utility-meter-performance"
+   ],
+   "strings": [
+    "$33.60"
+   ],
+   "units": {
+    "therms": 42.0
+   }
+  },
+  {
+   "id": "sav.mTpGas2.2026-04",
+   "what": "Savings of Test Building 2 Gas meter mTpGas2 in 2026-04",
+   "formula": "(Gas baseline use of calendar month 04 2025 - actual use of 2026-04) x rate of 2026-04",
+   "value": 21.6,
+   "unit": "USD",
+   "rounding": "cents",
+   "appears": [
+    "utility-meter-performance"
+   ],
+   "strings": [
+    "$21.60"
+   ],
+   "units": {
+    "therms": 27.0
+   }
+  },
+  {
+   "id": "sav.mTpGas2.2026-06",
+   "what": "Savings of Test Building 2 Gas meter mTpGas2 in 2026-06",
+   "formula": "(Gas baseline use of calendar month 06 2025 - actual use of 2026-06) x rate of 2026-06",
+   "value": 12.0,
+   "unit": "USD",
+   "rounding": "cents",
+   "appears": [
+    "utility-meter-performance"
+   ],
+   "strings": [
+    "$12.00"
+   ],
+   "units": {
+    "therms": 15.0
+   }
+  },
+  {
+   "id": "sav.mTpGas2.2026-07",
+   "what": "Savings of Test Building 2 Gas meter mTpGas2 in 2026-07",
+   "formula": "(Gas baseline use of calendar month 07 2025 - actual use of 2026-07) x rate of 2026-07",
+   "value": 13.5,
+   "unit": "USD",
+   "rounding": "cents",
+   "appears": [
+    "utility-meter-performance"
+   ],
+   "strings": [
+    "$13.50"
+   ],
+   "units": {
+    "therms": 15.0
+   }
+  },
+  {
+   "id": "sav.mTpGas2.2026-08",
+   "what": "Savings of Test Building 2 Gas meter mTpGas2 in 2026-08",
+   "formula": "(Gas baseline use of calendar month 08 2025 - actual use of 2026-08) x rate of 2026-08",
+   "value": 13.5,
+   "unit": "USD",
+   "rounding": "cents",
+   "appears": [
+    "utility-meter-performance"
+   ],
+   "strings": [
+    "$13.50"
+   ],
+   "units": {
+    "therms": 15.0
+   }
+  },
+  {
+   "id": "sav.mTpGas2.2026-09",
+   "what": "Savings of Test Building 2 Gas meter mTpGas2 in 2026-09",
+   "formula": "(Gas baseline use of calendar month 09 2025 - actual use of 2026-09) x rate of 2026-09",
+   "value": 15.3,
+   "unit": "USD",
+   "rounding": "cents",
+   "appears": [
+    "utility-meter-performance"
+   ],
+   "strings": [
+    "$15.30"
+   ],
+   "units": {
+    "therms": 17.0
+   }
+  },
+  {
+   "id": "sav.mTpGas2.2026-10",
+   "what": "Savings of Test Building 2 Gas meter mTpGas2 in 2026-10",
+   "formula": "(Gas baseline use of calendar month 10 2025 - actual use of 2026-10) x rate of 2026-10",
+   "value": 26.099999999999998,
+   "unit": "USD",
+   "rounding": "cents",
+   "appears": [
+    "utility-meter-performance"
+   ],
+   "strings": [
+    "$26.10"
+   ],
+   "units": {
+    "therms": 29.0
+   }
+  },
+  {
+   "id": "sav.mTpGas2.2026-11",
+   "what": "Savings of Test Building 2 Gas meter mTpGas2 in 2026-11",
+   "formula": "(Gas baseline use of calendar month 11 2025 - actual use of 2026-11) x rate of 2026-11",
+   "value": 39.6,
+   "unit": "USD",
+   "rounding": "cents",
+   "appears": [
+    "utility-meter-performance"
+   ],
+   "strings": [
+    "$39.60"
+   ],
+   "units": {
+    "therms": 44.0
+   }
+  },
+  {
+   "id": "sav.mTpGas2.2026-12",
+   "what": "Savings of Test Building 2 Gas meter mTpGas2 in 2026-12",
+   "formula": "(Gas baseline use of calendar month 12 2025 - actual use of 2026-12) x rate of 2026-12",
+   "value": 53.1,
+   "unit": "USD",
+   "rounding": "cents",
+   "appears": [
+    "utility-meter-performance"
+   ],
+   "strings": [
+    "$53.10"
+   ],
+   "units": {
+    "therms": 59.0
+   }
+  },
+  {
+   "id": "sav.Q1.Test Building 1",
+   "what": "Savings of Test Building 1 in Q1 2026 (net of its meters)",
+   "formula": "sum of the meter-month savings of the quarter",
+   "value": 1326.0,
+   "unit": "USD",
+   "rounding": "whole dollars",
+   "appears": [
+    "report-quarterly-pdf",
+    "report-quarterly-word",
+    "preview"
+   ],
+   "strings": [
+    "$1,326"
+   ]
+  },
+  {
+   "id": "sav.Q1.Test Building 2",
+   "what": "Savings of Test Building 2 in Q1 2026 (net of its meters)",
+   "formula": "sum of the meter-month savings of the quarter",
+   "value": 261.15999999999997,
+   "unit": "USD",
+   "rounding": "whole dollars",
+   "appears": [
+    "report-quarterly-pdf",
+    "report-quarterly-word",
+    "preview"
+   ],
+   "strings": [
+    "$261"
+   ]
+  },
+  {
+   "id": "sav.Q1.project",
+   "what": "Billed project savings Q1 2026",
+   "formula": "max(0, sum of the building savings of the quarter) = max(0, 1587.1600)",
+   "value": 1587.1599999999999,
+   "unit": "USD",
+   "rounding": "whole dollars",
+   "appears": [
+    "report-quarterly-pdf",
+    "report-quarterly-word",
+    "preview",
+    "home",
+    "scorecard"
+   ],
+   "strings": [
+    "$1,587"
+   ]
+  },
+  {
+   "id": "sav.Q1.Electric",
+   "what": "Savings of Electric meters in Q1 2026",
+   "formula": "sum of the meter-month savings",
+   "value": 444.36,
+   "unit": "USD",
+   "rounding": "whole dollars",
+   "appears": [
+    "report-quarterly-pdf"
+   ],
+   "strings": [
+    "$444"
+   ]
+  },
+  {
+   "id": "sav.Q1.Gas",
+   "what": "Savings of Gas meters in Q1 2026",
+   "formula": "sum of the meter-month savings",
+   "value": 635.2,
+   "unit": "USD",
+   "rounding": "whole dollars",
+   "appears": [
+    "report-quarterly-pdf"
+   ],
+   "strings": [
+    "$635"
+   ]
+  },
+  {
+   "id": "sav.Q1.Propane",
+   "what": "Savings of Propane meters in Q1 2026",
+   "formula": "sum of the meter-month savings",
+   "value": 507.59999999999997,
+   "unit": "USD",
+   "rounding": "whole dollars",
+   "appears": [
+    "report-quarterly-pdf"
+   ],
+   "strings": [
+    "$508"
+   ]
+  },
+  {
+   "id": "blocked.Q2",
+   "what": "Quarterly report Q2 2026 is blocked: a bill is missing",
+   "formula": "G2 gas bill of 2026-05 is not in the data (U11, M-NEG)",
+   "value": true,
+   "unit": "flag",
+   "rounding": "none",
+   "appears": [
+    "report-quarterly-q2"
+   ],
+   "strings": [
+    "No bills yet",
+    "missing",
+    "Missing"
+   ]
+  },
+  {
+   "id": "sav.Q3.Test Building 1",
+   "what": "Savings of Test Building 1 in Q3 2026 (net of its meters)",
+   "formula": "sum of the meter-month savings of the quarter",
+   "value": 190.15999999999997,
+   "unit": "USD",
+   "rounding": "whole dollars",
+   "appears": [
+    "report-quarterly-pdf",
+    "report-quarterly-word",
+    "preview"
+   ],
+   "strings": [
+    "$190"
+   ]
+  },
+  {
+   "id": "sav.Q3.Test Building 2",
+   "what": "Savings of Test Building 2 in Q3 2026 (net of its meters)",
+   "formula": "sum of the meter-month savings of the quarter",
+   "value": 45.6370588235294,
+   "unit": "USD",
+   "rounding": "whole dollars",
+   "appears": [
+    "report-quarterly-pdf",
+    "report-quarterly-word",
+    "preview"
+   ],
+   "strings": [
+    "$46"
+   ]
+  },
+  {
+   "id": "sav.Q3.project",
+   "what": "Billed project savings Q3 2026",
+   "formula": "max(0, sum of the building savings of the quarter) = max(0, 235.7971)",
+   "value": 235.79705882352937,
+   "unit": "USD",
+   "rounding": "whole dollars",
+   "appears": [
+    "report-quarterly-pdf",
+    "report-quarterly-word",
+    "preview",
+    "home",
+    "scorecard"
+   ],
+   "strings": [
+    "$236"
+   ]
+  },
+  {
+   "id": "sav.Q3.Electric",
+   "what": "Savings of Electric meters in Q3 2026",
+   "formula": "sum of the meter-month savings",
+   "value": -76.10294117647061,
+   "unit": "USD",
+   "rounding": "whole dollars",
+   "appears": [
+    "report-quarterly-pdf"
+   ],
+   "strings": [
+    "-$76",
+    "\u2212$76",
+    "($76)"
+   ]
+  },
+  {
+   "id": "sav.Q3.Gas",
+   "what": "Savings of Gas meters in Q3 2026",
+   "formula": "sum of the meter-month savings",
+   "value": 216.89999999999998,
+   "unit": "USD",
+   "rounding": "whole dollars",
+   "appears": [
+    "report-quarterly-pdf"
+   ],
+   "strings": [
+    "$217"
+   ]
+  },
+  {
+   "id": "sav.Q3.Propane",
+   "what": "Savings of Propane meters in Q3 2026",
+   "formula": "sum of the meter-month savings",
+   "value": 95.0,
+   "unit": "USD",
+   "rounding": "whole dollars",
+   "appears": [
+    "report-quarterly-pdf"
+   ],
+   "strings": [
+    "$95"
+   ]
+  },
+  {
+   "id": "sav.Q4.Test Building 1",
+   "what": "Savings of Test Building 1 in Q4 2026 (net of its meters)",
+   "formula": "sum of the meter-month savings of the quarter",
+   "value": 250.72000000000003,
+   "unit": "USD",
+   "rounding": "whole dollars",
+   "appears": [
+    "report-quarterly-pdf",
+    "report-quarterly-word",
+    "preview"
+   ],
+   "strings": [
+    "$251"
+   ]
+  },
+  {
+   "id": "sav.Q4.Test Building 2",
+   "what": "Savings of Test Building 2 in Q4 2026 (net of its meters)",
+   "formula": "sum of the meter-month savings of the quarter",
+   "value": -46.78941176470589,
+   "unit": "USD",
+   "rounding": "whole dollars",
+   "appears": [
+    "report-quarterly-pdf",
+    "report-quarterly-word",
+    "preview"
+   ],
+   "strings": [
+    "-$47",
+    "\u2212$47",
+    "($47)"
+   ]
+  },
+  {
+   "id": "sav.Q4.project",
+   "what": "Billed project savings Q4 2026",
+   "formula": "max(0, sum of the building savings of the quarter) = max(0, 203.9306)",
+   "value": 203.93058823529412,
+   "unit": "USD",
+   "rounding": "whole dollars",
+   "appears": [
+    "report-quarterly-pdf",
+    "report-quarterly-word",
+    "preview",
+    "home",
+    "scorecard"
+   ],
+   "strings": [
+    "$204"
+   ]
+  },
+  {
+   "id": "sav.Q4.Electric",
+   "what": "Savings of Electric meters in Q4 2026",
+   "formula": "sum of the meter-month savings",
+   "value": -611.5694117647058,
+   "unit": "USD",
+   "rounding": "whole dollars",
+   "appears": [
+    "report-quarterly-pdf"
+   ],
+   "strings": [
+    "-$612",
+    "\u2212$612",
+    "($612)"
+   ]
+  },
+  {
+   "id": "sav.Q4.Gas",
+   "what": "Savings of Gas meters in Q4 2026",
+   "formula": "sum of the meter-month savings",
+   "value": 591.3,
+   "unit": "USD",
+   "rounding": "whole dollars",
+   "appears": [
+    "report-quarterly-pdf"
+   ],
+   "strings": [
+    "$591"
+   ]
+  },
+  {
+   "id": "sav.Q4.Propane",
+   "what": "Savings of Propane meters in Q4 2026",
+   "formula": "sum of the meter-month savings",
+   "value": 224.2,
+   "unit": "USD",
+   "rounding": "whole dollars",
+   "appears": [
+    "report-quarterly-pdf"
+   ],
+   "strings": [
+    "$224"
+   ]
+  },
+  {
+   "id": "baseline.mTpElec1",
+   "what": "Baseline-year (2025) kWh of meter mTpElec1",
+   "formula": "sum of the 12 baseline months (propane: the 12 deliveries that pay for 2025)",
+   "value": 63100.0,
+   "unit": "kWh",
+   "rounding": "whole number",
+   "appears": [
+    "utility-baseline"
+   ],
+   "strings": [
+    "63,100"
+   ]
+  },
+  {
+   "id": "baseline.mTpGas1",
+   "what": "Baseline-year (2025) therms of meter mTpGas1",
+   "formula": "sum of the 12 baseline months (propane: the 12 deliveries that pay for 2025)",
+   "value": 7982.0,
+   "unit": "therms",
+   "rounding": "whole number",
+   "appears": [
+    "utility-baseline"
+   ],
+   "strings": [
+    "7,982"
+   ]
+  },
+  {
+   "id": "baseline.mTpProp1",
+   "what": "Baseline-year (2025) gallons of meter mTpProp1",
+   "formula": "sum of the 12 baseline months (propane: the 12 deliveries that pay for 2025)",
+   "value": 2535.0,
+   "unit": "gallons",
+   "rounding": "whole number",
+   "appears": [
+    "utility-baseline"
+   ],
+   "strings": [
+    "2,535"
+   ]
+  },
+  {
+   "id": "baseline.mTpWater1",
+   "what": "Baseline-year (2025) gallons of meter mTpWater1",
+   "formula": "sum of the 12 baseline months (propane: the 12 deliveries that pay for 2025)",
+   "value": 730000.0,
+   "unit": "gallons",
+   "rounding": "whole number",
+   "appears": [
+    "utility-baseline"
+   ],
+   "strings": [
+    "730,000"
+   ]
+  },
+  {
+   "id": "baseline.mTpElec2",
+   "what": "Baseline-year (2025) kWh of meter mTpElec2",
+   "formula": "sum of the 12 baseline months (propane: the 12 deliveries that pay for 2025)",
+   "value": 25240.0,
+   "unit": "kWh",
+   "rounding": "whole number",
+   "appears": [
+    "utility-baseline"
+   ],
+   "strings": [
+    "25,240"
+   ]
+  },
+  {
+   "id": "baseline.mTpGas2",
+   "what": "Baseline-year (2025) therms of meter mTpGas2",
+   "formula": "sum of the 12 baseline months (propane: the 12 deliveries that pay for 2025)",
+   "value": 3991.0,
+   "unit": "therms",
+   "rounding": "whole number",
+   "appears": [
+    "utility-baseline"
+   ],
+   "strings": [
+    "3,991"
+   ]
+  },
+  {
+   "id": "eui.baseline.bTpOne",
+   "what": "Baseline EUI of Test Building 1",
+   "formula": "(63,100 kWh x 3.412 + 7,982 therms x 100 + 2,535 gal x 91.452) / 50000 sq ft",
+   "value": 24.9065604,
+   "unit": "kBtu/sq ft",
+   "rounding": "1 decimal",
+   "appears": [
+    "utility-baseline",
+    "scorecard"
+   ],
+   "strings": [
+    "24.9"
+   ],
+   "kbtu": 1245328.02
+  },
+  {
+   "id": "eui.baseline.bTpTwo",
+   "what": "Baseline EUI of Test Building 2",
+   "formula": "(25,240 kWh x 3.412 + 3,991 therms x 100 + 0 gal x 91.452) / 20000 sq ft",
+   "value": 24.260944,
+   "unit": "kBtu/sq ft",
+   "rounding": "1 decimal",
+   "appears": [
+    "utility-baseline",
+    "scorecard"
+   ],
+   "strings": [
+    "24.3"
+   ],
+   "kbtu": 485218.88
+  },
+  {
+   "id": "eui.annualized.Q1.Test Building 1.baseline",
+   "what": "Annualized EUI of Test Building 1, baseline, January to end of Q1",
+   "formula": "(kBtu of 3 months 452,390 x 12 / 3) / 50000 sq ft",
+   "value": 36.1911968,
+   "unit": "kBtu/sq ft/yr",
+   "rounding": "2 decimals",
+   "appears": [
+    "report-quarterly-pdf",
+    "report-quarterly-word"
+   ],
+   "strings": [
+    "36.19"
+   ]
+  },
+  {
+   "id": "eui.annualized.Q1.Test Building 1.actual",
+   "what": "Annualized EUI of Test Building 1, actual, January to end of Q1",
+   "formula": "(kBtu of 3 months 359,896 x 12 / 3) / 50000 sq ft",
+   "value": 28.791646080000003,
+   "unit": "kBtu/sq ft/yr",
+   "rounding": "2 decimals",
+   "appears": [
+    "report-quarterly-pdf",
+    "report-quarterly-word"
+   ],
+   "strings": [
+    "28.79"
+   ]
+  },
+  {
+   "id": "eui.annualized.Q1.Test Building 2.baseline",
+   "what": "Annualized EUI of Test Building 2, baseline, January to end of Q1",
+   "formula": "(kBtu of 3 months 171,420 x 12 / 3) / 20000 sq ft",
+   "value": 34.283936,
+   "unit": "kBtu/sq ft/yr",
+   "rounding": "2 decimals",
+   "appears": [
+    "report-quarterly-pdf",
+    "report-quarterly-word"
+   ],
+   "strings": [
+    "34.28"
+   ]
+  },
+  {
+   "id": "eui.annualized.Q1.Test Building 2.actual",
+   "what": "Annualized EUI of Test Building 2, actual, January to end of Q1",
+   "formula": "(kBtu of 3 months 153,757 x 12 / 3) / 20000 sq ft",
+   "value": 30.7513456,
+   "unit": "kBtu/sq ft/yr",
+   "rounding": "2 decimals",
+   "appears": [
+    "report-quarterly-pdf",
+    "report-quarterly-word"
+   ],
+   "strings": [
+    "30.75"
+   ]
+  },
+  {
+   "id": "eui.annualized.Q3.Test Building 1.baseline",
+   "what": "Annualized EUI of Test Building 1, baseline, January to end of Q3",
+   "formula": "(kBtu of 9 months 868,074 x 12 / 9) / 50000 sq ft",
+   "value": 23.148627519999998,
+   "unit": "kBtu/sq ft/yr",
+   "rounding": "2 decimals",
+   "appears": [
+    "report-quarterly-pdf",
+    "report-quarterly-word"
+   ],
+   "strings": [
+    "23.15"
+   ]
+  },
+  {
+   "id": "eui.annualized.Q3.Test Building 1.actual",
+   "what": "Annualized EUI of Test Building 1, actual, January to end of Q3",
+   "formula": "(kBtu of 9 months 705,250 x 12 / 9) / 50000 sq ft",
+   "value": 18.806655573333337,
+   "unit": "kBtu/sq ft/yr",
+   "rounding": "2 decimals",
+   "appears": [
+    "report-quarterly-pdf",
+    "report-quarterly-word"
+   ],
+   "strings": [
+    "18.81"
+   ]
+  },
+  {
+   "id": "eui.annualized.Q3.Test Building 2.baseline",
+   "what": "Annualized EUI of Test Building 2, baseline, January to end of Q3",
+   "formula": "(kBtu of 9 months 322,280 x 12 / 9) / 20000 sq ft",
+   "value": 21.485354666666666,
+   "unit": "kBtu/sq ft/yr",
+   "rounding": "2 decimals",
+   "appears": [
+    "report-quarterly-pdf",
+    "report-quarterly-word"
+   ],
+   "strings": [
+    "21.49"
+   ]
+  },
+  {
+   "id": "eui.annualized.Q3.Test Building 2.actual",
+   "what": "Annualized EUI of Test Building 2, actual, January to end of Q3",
+   "formula": "(kBtu of 9 months 286,648 x 12 / 9) / 20000 sq ft",
+   "value": 19.1098848,
+   "unit": "kBtu/sq ft/yr",
+   "rounding": "2 decimals",
+   "appears": [
+    "report-quarterly-pdf",
+    "report-quarterly-word"
+   ],
+   "strings": [
+    "19.11"
+   ]
+  },
+  {
+   "id": "use.Q1.Test Building 1.baseline",
+   "what": "Baseline use of Test Building 1 in Q1 2026",
+   "formula": "sum of the three calendar months: kWh, therms, propane gallons; EUI = (kWh x 3.412 + therms x 100 + gal x 91.452) / sq ft",
+   "value": {
+    "kwh": 9100.0,
+    "therms": 3180.0,
+    "gallons": 1130.0
+   },
+   "unit": "kWh, therms, gal",
+   "rounding": "whole number",
+   "appears": [
+    "report-quarterly-pdf",
+    "report-quarterly-word"
+   ],
+   "strings": [
+    "9,100",
+    "3,180",
+    "1,130"
+   ],
+   "eui": 9.0477992,
+   "eui_strings": [
+    "9.05"
+   ]
+  },
+  {
+   "id": "use.Q1.Test Building 1.actual",
+   "what": "Actual use of Test Building 1 in Q1 2026",
+   "formula": "sum of the three calendar months: kWh, therms, propane gallons; EUI = (kWh x 3.412 + therms x 100 + gal x 91.452) / sq ft",
+   "value": {
+    "kwh": 8190.0,
+    "therms": 2544.0,
+    "gallons": 848.0
+   },
+   "unit": "kWh, therms, gal",
+   "rounding": "whole number",
+   "appears": [
+    "report-quarterly-pdf",
+    "report-quarterly-word"
+   ],
+   "strings": [
+    "8,190",
+    "2,544",
+    "848"
+   ],
+   "eui": 7.19791152,
+   "eui_strings": [
+    "7.20"
+   ]
+  },
+  {
+   "id": "use.Q1.Test Building 2.baseline",
+   "what": "Baseline use of Test Building 2 in Q1 2026",
+   "formula": "sum of the three calendar months: kWh, therms, propane gallons; EUI = (kWh x 3.412 + therms x 100 + gal x 91.452) / sq ft",
+   "value": {
+    "kwh": 3640.0,
+    "therms": 1590.0,
+    "gallons": 0.0
+   },
+   "unit": "kWh, therms, gal",
+   "rounding": "whole number",
+   "appears": [
+    "report-quarterly-pdf",
+    "report-quarterly-word"
+   ],
+   "strings": [
+    "3,640",
+    "1,590",
+    "0"
+   ],
+   "eui": 8.570984,
+   "eui_strings": [
+    "8.57"
+   ]
+  },
+  {
+   "id": "use.Q1.Test Building 2.actual",
+   "what": "Actual use of Test Building 2 in Q1 2026",
+   "formula": "sum of the three calendar months: kWh, therms, propane gallons; EUI = (kWh x 3.412 + therms x 100 + gal x 91.452) / sq ft",
+   "value": {
+    "kwh": 3094.0,
+    "therms": 1432.0,
+    "gallons": 0.0
+   },
+   "unit": "kWh, therms, gal",
+   "rounding": "whole number",
+   "appears": [
+    "report-quarterly-pdf",
+    "report-quarterly-word"
+   ],
+   "strings": [
+    "3,094",
+    "1,432",
+    "0"
+   ],
+   "eui": 7.6878364,
+   "eui_strings": [
+    "7.69"
+   ]
+  },
+  {
+   "id": "kw.Q1.project.baseline",
+   "what": "Sum of the three monthly Actual kW of all meters, baseline, Q1 2026",
+   "formula": "sum of demandKW of each electric meter-month",
+   "value": 632.8,
+   "unit": "kW",
+   "rounding": "whole number",
+   "appears": [
+    "report-quarterly-pdf"
+   ],
+   "strings": [
+    "633"
+   ]
+  },
+  {
+   "id": "kw.Q1.project.actual",
+   "what": "Sum of the three monthly Actual kW of all meters, actual, Q1 2026",
+   "formula": "sum of demandKW of each electric meter-month",
+   "value": 590.8,
+   "unit": "kW",
+   "rounding": "whole number",
+   "appears": [
+    "report-quarterly-pdf"
+   ],
+   "strings": [
+    "591"
+   ]
+  },
+  {
+   "id": "use.Q3.Test Building 1.baseline",
+   "what": "Baseline use of Test Building 1 in Q3 2026",
+   "formula": "sum of the three calendar months: kWh, therms, propane gallons; EUI = (kWh x 3.412 + therms x 100 + gal x 91.452) / sq ft",
+   "value": {
+    "kwh": 26600.0,
+    "therms": 968.0,
+    "gallons": 204.0
+   },
+   "unit": "kWh, therms, gal",
+   "rounding": "whole number",
+   "appears": [
+    "report-quarterly-pdf",
+    "report-quarterly-word"
+   ],
+   "strings": [
+    "26,600",
+    "968",
+    "204"
+   ],
+   "eui": 4.12430816,
+   "eui_strings": [
+    "4.12"
+   ]
+  },
+  {
+   "id": "use.Q3.Test Building 1.actual",
+   "what": "Actual use of Test Building 1 in Q3 2026",
+   "formula": "sum of the three calendar months: kWh, therms, propane gallons; EUI = (kWh x 3.412 + therms x 100 + gal x 91.452) / sq ft",
+   "value": {
+    "kwh": 23940.0,
+    "therms": 774.0,
+    "gallons": 154.0
+   },
+   "unit": "kWh, therms, gal",
+   "rounding": "whole number",
+   "appears": [
+    "report-quarterly-pdf",
+    "report-quarterly-word"
+   ],
+   "strings": [
+    "23,940",
+    "774",
+    "154"
+   ],
+   "eui": 3.46333776,
+   "eui_strings": [
+    "3.46"
+   ]
+  },
+  {
+   "id": "use.Q3.Test Building 2.baseline",
+   "what": "Baseline use of Test Building 2 in Q3 2026",
+   "formula": "sum of the three calendar months: kWh, therms, propane gallons; EUI = (kWh x 3.412 + therms x 100 + gal x 91.452) / sq ft",
+   "value": {
+    "kwh": 10640.0,
+    "therms": 484.0,
+    "gallons": 0.0
+   },
+   "unit": "kWh, therms, gal",
+   "rounding": "whole number",
+   "appears": [
+    "report-quarterly-pdf",
+    "report-quarterly-word"
+   ],
+   "strings": [
+    "10,640",
+    "484",
+    "0"
+   ],
+   "eui": 4.235183999999999,
+   "eui_strings": [
+    "4.24"
+   ]
+  },
+  {
+   "id": "use.Q3.Test Building 2.actual",
+   "what": "Actual use of Test Building 2 in Q3 2026",
+   "formula": "sum of the three calendar months: kWh, therms, propane gallons; EUI = (kWh x 3.412 + therms x 100 + gal x 91.452) / sq ft",
+   "value": {
+    "kwh": 9044.0,
+    "therms": 437.0,
+    "gallons": 0.0
+   },
+   "unit": "kWh, therms, gal",
+   "rounding": "whole number",
+   "appears": [
+    "report-quarterly-pdf",
+    "report-quarterly-word"
+   ],
+   "strings": [
+    "9,044",
+    "437",
+    "0"
+   ],
+   "eui": 3.7279063999999997,
+   "eui_strings": [
+    "3.73"
+   ]
+  },
+  {
+   "id": "kw.Q3.project.baseline",
+   "what": "Sum of the three monthly Actual kW of all meters, baseline, Q3 2026",
+   "formula": "sum of demandKW of each electric meter-month",
+   "value": 1117.2,
+   "unit": "kW",
+   "rounding": "whole number",
+   "appears": [
+    "report-quarterly-pdf"
+   ],
+   "strings": [
+    "1,117"
+   ]
+  },
+  {
+   "id": "kw.Q3.project.actual",
+   "what": "Sum of the three monthly Actual kW of all meters, actual, Q3 2026",
+   "formula": "sum of demandKW of each electric meter-month",
+   "value": 1159.2,
+   "unit": "kW",
+   "rounding": "whole number",
+   "appears": [
+    "report-quarterly-pdf"
+   ],
+   "strings": [
+    "1,159"
+   ]
+  },
+  {
+   "id": "sum.allrows",
+   "what": "Sum of all meter-month savings of 2026 (not floored, Q2 included)",
+   "formula": "sum of the 58 meter-months",
+   "value": 2921.1076470588237,
+   "unit": "USD",
+   "rounding": "cents",
+   "appears": [
+    "utility-meter-performance"
+   ],
+   "strings": [
+    "$2,921"
+   ]
+  },
+  {
+   "id": "sum.mTpElec1",
+   "what": "Total savings of meter mTpElec1 over 2026",
+   "formula": "sum of its meter-months (the Total row of the Meter Performance table)",
+   "value": 145.38,
+   "unit": "USD",
+   "rounding": "cents",
+   "appears": [
+    "utility-meter-performance"
+   ],
+   "strings": [
+    "$145.38"
+   ]
+  },
+  {
+   "id": "sum.mTpGas1",
+   "what": "Total savings of meter mTpGas1 over 2026",
+   "formula": "sum of its meter-months (the Total row of the Meter Performance table)",
+   "value": 1349.5,
+   "unit": "USD",
+   "rounding": "cents",
+   "appears": [
+    "utility-meter-performance"
+   ],
+   "strings": [
+    "$1,349.50"
+   ]
+  },
+  {
+   "id": "sum.mTpProp1",
+   "what": "Total savings of meter mTpProp1 over 2026",
+   "formula": "sum of its meter-months (the Total row of the Meter Performance table)",
+   "value": 966.9,
+   "unit": "USD",
+   "rounding": "cents",
+   "appears": [
+    "utility-meter-performance"
+   ],
+   "strings": [
+    "$966.90"
+   ]
+  },
+  {
+   "id": "sum.mTpWater1",
+   "what": "Total savings of meter mTpWater1 over 2026",
+   "formula": "sum of its meter-months (the Total row of the Meter Performance table)",
+   "value": 0,
+   "unit": "USD",
+   "rounding": "cents",
+   "appears": [
+    "utility-meter-performance"
+   ],
+   "strings": [
+    "$0.00"
+   ]
+  },
+  {
+   "id": "sum.mTpElec2",
+   "what": "Total savings of meter mTpElec2 over 2026",
+   "formula": "sum of its meter-months (the Total row of the Meter Performance table)",
+   "value": 138.2276470588235,
+   "unit": "USD",
+   "rounding": "cents",
+   "appears": [
+    "utility-meter-performance"
+   ],
+   "strings": [
+    "$138.23"
+   ]
+  },
+  {
+   "id": "sum.mTpGas2",
+   "what": "Total savings of meter mTpGas2 over 2026",
+   "formula": "sum of its meter-months (the Total row of the Meter Performance table)",
+   "value": 321.1,
+   "unit": "USD",
+   "rounding": "cents",
+   "appears": [
+    "utility-meter-performance"
+   ],
+   "strings": [
+    "$321.10"
+   ]
+  },
+  {
+   "id": "target.Q1",
+   "what": "Allocated target of Q1 2026 (measure dollars of its three months)",
+   "formula": "sum over months of kWh x seasonal kWh rate + therms x therm rate",
+   "value": 480.0,
+   "unit": "USD",
+   "rounding": "whole dollars",
+   "appears": [
+    "report-quarterly-pdf",
+    "report-quarterly-word"
+   ],
+   "strings": [
+    "$480"
+   ]
+  },
+  {
+   "id": "target.Q2",
+   "what": "Allocated target of Q2 2026 (measure dollars of its three months)",
+   "formula": "sum over months of kWh x seasonal kWh rate + therms x therm rate",
+   "value": 500.0,
+   "unit": "USD",
+   "rounding": "whole dollars",
+   "appears": [
+    "report-quarterly-pdf",
+    "report-quarterly-word"
+   ],
+   "strings": [
+    "$500"
+   ]
+  },
+  {
+   "id": "target.Q3",
+   "what": "Allocated target of Q3 2026 (measure dollars of its three months)",
+   "formula": "sum over months of kWh x seasonal kWh rate + therms x therm rate",
+   "value": 540.0,
+   "unit": "USD",
+   "rounding": "whole dollars",
+   "appears": [
+    "report-quarterly-pdf",
+    "report-quarterly-word"
+   ],
+   "strings": [
+    "$540"
+   ]
+  },
+  {
+   "id": "target.Q4",
+   "what": "Allocated target of Q4 2026 (measure dollars of its three months)",
+   "formula": "sum over months of kWh x seasonal kWh rate + therms x therm rate",
+   "value": 480.0,
+   "unit": "USD",
+   "rounding": "whole dollars",
+   "appears": [
+    "report-quarterly-pdf",
+    "report-quarterly-word"
+   ],
+   "strings": [
+    "$480"
+   ]
+  },
+  {
+   "id": "measures.annual",
+   "what": "Annual savings of the selected measure",
+   "formula": "sum of the 12 months",
+   "value": 2000.0,
+   "unit": "USD",
+   "rounding": "whole dollars",
+   "appears": [
+    "tab-savings"
+   ],
+   "strings": [
+    "$2,000"
+   ]
+  },
+  {
+   "id": "measures.payback",
+   "what": "Simple payback of the measure",
+   "formula": "net cost 12,000 / annual savings 2,000",
+   "value": 6.0,
+   "unit": "years",
+   "rounding": "2 decimals",
+   "appears": [
+    "tab-savings"
+   ],
+   "strings": [
+    "6.0",
+    "6.00"
+   ]
+  },
+  {
+   "id": "trend.AHU-1.afterHours",
+   "what": "Planted afterHours hours in the 14-day trend file of AHU-1",
+   "formula": "10 weekdays and 4 weekend days x the hours per day above",
+   "value": 90.0,
+   "unit": "hours",
+   "rounding": "whole hours",
+   "appears": [
+    "bas-trends-import-result",
+    "bas-trends-faults"
+   ],
+   "strings": [
+    "90"
+   ]
+  },
+  {
+   "id": "trend.AHU-1.shc",
+   "what": "Planted shc hours in the 14-day trend file of AHU-1",
+   "formula": "10 weekdays and 4 weekend days x the hours per day above",
+   "value": 28.0,
+   "unit": "hours",
+   "rounding": "whole hours",
+   "appears": [
+    "bas-trends-import-result",
+    "bas-trends-faults"
+   ],
+   "strings": [
+    "28"
+   ]
+  },
+  {
+   "id": "trend.AHU-1.economizer",
+   "what": "Planted economizer hours in the 14-day trend file of AHU-1",
+   "formula": "10 weekdays and 4 weekend days x the hours per day above",
+   "value": 20.0,
+   "unit": "hours",
+   "rounding": "whole hours",
+   "appears": [
+    "bas-trends-import-result",
+    "bas-trends-faults"
+   ],
+   "strings": [
+    "20"
+   ]
+  },
+  {
+   "id": "trend.AHU-1.setpointDeviation",
+   "what": "Planted setpointDeviation hours in the 14-day trend file of AHU-1",
+   "formula": "10 weekdays and 4 weekend days x the hours per day above",
+   "value": 10.0,
+   "unit": "hours",
+   "rounding": "whole hours",
+   "appears": [
+    "bas-trends-import-result",
+    "bas-trends-faults"
+   ],
+   "strings": [
+    "10"
+   ]
+  },
+  {
+   "id": "trend.AHU-1.days",
+   "what": "Days in the trend file",
+   "formula": "14 days of 96 rows",
+   "value": 14,
+   "unit": "days",
+   "rounding": "none",
+   "appears": [
+    "bas-trends-import-result"
+   ],
+   "strings": [
+    "14 days imported",
+    "1,344 rows"
+   ]
+  },
+  {
+   "id": "planted.estimated",
+   "what": "The bill of E2 in 2026-03 carries estimated = true (a utility estimated read); its use and rates count like any bill",
+   "formula": "sav.mTpElec2.2026-03 is computed from that bill like the others",
+   "value": true,
+   "unit": "flag",
+   "rounding": "none",
+   "appears": [
+    "utility-meter-performance"
+   ]
+  },
+  {
+   "id": "planted.missing",
+   "what": "The gas bill of G2 in 2026-05 is missing",
+   "formula": "no bill in the seed",
+   "value": true,
+   "unit": "flag",
+   "rounding": "none",
+   "appears": [
+    "utility-bills"
+   ]
+  },
+  {
+   "id": "planted.rate",
+   "what": "kWh rate steps from 0.060 to 0.066 at 2026-07",
+   "formula": "rate = kWh dollars / kWh",
+   "value": {
+    "before": 0.06,
+    "after": 0.066
+   },
+   "unit": "USD/kWh",
+   "rounding": "3 decimals",
+   "appears": [
+    "utility-meter-performance"
+   ],
+   "strings": [
+    "0.060",
+    "0.066"
+   ]
+  },
+  {
+   "id": "planted.demand",
+   "what": "E1 Actual kW steps up from 2026-08 (baseline kW + 20)",
+   "formula": "kW saving of 2026-08 = (baseline kW - actual kW) x 8.50",
+   "value": null,
+   "unit": "kW",
+   "rounding": "none",
+   "appears": [
+    "utility-meter-performance"
+   ]
+  }
+ ],
+ "rows": [
+  {
+   "meter": "mTpElec1",
+   "building": "Test Building 1",
+   "commodity": "Electric",
+   "ym": "2026-01",
+   "kwh_dollars": 18.6,
+   "kw_dollars": 85.0,
+   "dollars": 103.6,
+   "units": {
+    "kwh": 310.0,
+    "kw": 10.0
+   }
+  },
+  {
+   "meter": "mTpElec1",
+   "building": "Test Building 1",
+   "commodity": "Electric",
+   "ym": "2026-02",
+   "kwh_dollars": 16.8,
+   "kw_dollars": 85.0,
+   "dollars": 101.8,
+   "units": {
+    "kwh": 280.0,
+    "kw": 10.0
+   }
+  },
+  {
+   "meter": "mTpElec1",
+   "building": "Test Building 1",
+   "commodity": "Electric",
+   "ym": "2026-03",
+   "kwh_dollars": 19.200000000000003,
+   "kw_dollars": 85.0,
+   "dollars": 104.2,
+   "units": {
+    "kwh": 320.0,
+    "kw": 10.0
+   }
+  },
+  {
+   "meter": "mTpElec1",
+   "building": "Test Building 1",
+   "commodity": "Electric",
+   "ym": "2026-04",
+   "kwh_dollars": 21.6,
+   "kw_dollars": 85.0,
+   "dollars": 106.6,
+   "units": {
+    "kwh": 360.0,
+    "kw": 10.0
+   }
+  },
+  {
+   "meter": "mTpElec1",
+   "building": "Test Building 1",
+   "commodity": "Electric",
+   "ym": "2026-05",
+   "kwh_dollars": 33.0,
+   "kw_dollars": 85.0,
+   "dollars": 118.0,
+   "units": {
+    "kwh": 550.0,
+    "kw": 10.0
+   }
+  },
+  {
+   "meter": "mTpElec1",
+   "building": "Test Building 1",
+   "commodity": "Electric",
+   "ym": "2026-06",
+   "kwh_dollars": 51.6,
+   "kw_dollars": 85.0,
+   "dollars": 136.6,
+   "units": {
+    "kwh": 860.0,
+    "kw": 10.0
+   }
+  },
+  {
+   "meter": "mTpElec1",
+   "building": "Test Building 1",
+   "commodity": "Electric",
+   "ym": "2026-07",
+   "kwh_dollars": 70.62,
+   "kw_dollars": 85.0,
+   "dollars": 155.62,
+   "units": {
+    "kwh": 1070.0,
+    "kw": 10.0
+   }
+  },
+  {
+   "meter": "mTpElec1",
+   "building": "Test Building 1",
+   "commodity": "Electric",
+   "ym": "2026-08",
+   "kwh_dollars": 65.33999999999999,
+   "kw_dollars": -170.0,
+   "dollars": -104.66000000000001,
+   "units": {
+    "kwh": 990.0,
+    "kw": -20.0
+   }
+  },
+  {
+   "meter": "mTpElec1",
+   "building": "Test Building 1",
+   "commodity": "Electric",
+   "ym": "2026-09",
+   "kwh_dollars": 39.599999999999994,
+   "kw_dollars": -170.0,
+   "dollars": -130.4,
+   "units": {
+    "kwh": 600.0,
+    "kw": -20.0
+   }
+  },
+  {
+   "meter": "mTpElec1",
+   "building": "Test Building 1",
+   "commodity": "Electric",
+   "ym": "2026-10",
+   "kwh_dollars": 23.76,
+   "kw_dollars": -170.0,
+   "dollars": -146.24,
+   "units": {
+    "kwh": 360.0,
+    "kw": -20.0
+   }
+  },
+  {
+   "meter": "mTpElec1",
+   "building": "Test Building 1",
+   "commodity": "Electric",
+   "ym": "2026-11",
+   "kwh_dollars": 19.799999999999997,
+   "kw_dollars": -170.0,
+   "dollars": -150.2,
+   "units": {
+    "kwh": 300.0,
+    "kw": -20.0
+   }
+  },
+  {
+   "meter": "mTpElec1",
+   "building": "Test Building 1",
+   "commodity": "Electric",
+   "ym": "2026-12",
+   "kwh_dollars": 20.459999999999997,
+   "kw_dollars": -170.0,
+   "dollars": -149.54,
+   "units": {
+    "kwh": 310.0,
+    "kw": -20.0
+   }
+  },
+  {
+   "meter": "mTpGas1",
+   "building": "Test Building 1",
+   "commodity": "Gas",
+   "ym": "2026-01",
+   "dollars": 203.2,
+   "units": {
+    "therms": 254.0
+   }
+  },
+  {
+   "meter": "mTpGas1",
+   "building": "Test Building 1",
+   "commodity": "Gas",
+   "ym": "2026-02",
+   "dollars": 169.6,
+   "units": {
+    "therms": 212.0
+   }
+  },
+  {
+   "meter": "mTpGas1",
+   "building": "Test Building 1",
+   "commodity": "Gas",
+   "ym": "2026-03",
+   "dollars": 136.0,
+   "units": {
+    "therms": 170.0
+   }
+  },
+  {
+   "meter": "mTpGas1",
+   "building": "Test Building 1",
+   "commodity": "Gas",
+   "ym": "2026-04",
+   "dollars": 86.4,
+   "units": {
+    "therms": 108.0
+   }
+  },
+  {
+   "meter": "mTpGas1",
+   "building": "Test Building 1",
+   "commodity": "Gas",
+   "ym": "2026-05",
+   "dollars": 59.2,
+   "units": {
+    "therms": 74.0
+   }
+  },
+  {
+   "meter": "mTpGas1",
+   "building": "Test Building 1",
+   "commodity": "Gas",
+   "ym": "2026-06",
+   "dollars": 48.0,
+   "units": {
+    "therms": 60.0
+   }
+  },
+  {
+   "meter": "mTpGas1",
+   "building": "Test Building 1",
+   "commodity": "Gas",
+   "ym": "2026-07",
+   "dollars": 55.8,
+   "units": {
+    "therms": 62.0
+   }
+  },
+  {
+   "meter": "mTpGas1",
+   "building": "Test Building 1",
+   "commodity": "Gas",
+   "ym": "2026-08",
+   "dollars": 55.8,
+   "units": {
+    "therms": 62.0
+   }
+  },
+  {
+   "meter": "mTpGas1",
+   "building": "Test Building 1",
+   "commodity": "Gas",
+   "ym": "2026-09",
+   "dollars": 62.99999999999999,
+   "units": {
+    "therms": 70.0
+   }
+  },
+  {
+   "meter": "mTpGas1",
+   "building": "Test Building 1",
+   "commodity": "Gas",
+   "ym": "2026-10",
+   "dollars": 103.5,
+   "units": {
+    "therms": 115.0
+   }
+  },
+  {
+   "meter": "mTpGas1",
+   "building": "Test Building 1",
+   "commodity": "Gas",
+   "ym": "2026-11",
+   "dollars": 157.5,
+   "units": {
+    "therms": 175.0
+   }
+  },
+  {
+   "meter": "mTpGas1",
+   "building": "Test Building 1",
+   "commodity": "Gas",
+   "ym": "2026-12",
+   "dollars": 211.5,
+   "units": {
+    "therms": 235.0
+   }
+  },
+  {
+   "meter": "mTpProp1",
+   "building": "Test Building 1",
+   "commodity": "Propane",
+   "ym": "2026-01",
+   "dollars": 207.0,
+   "units": {
+    "gallons": 115.0
+   }
+  },
+  {
+   "meter": "mTpProp1",
+   "building": "Test Building 1",
+   "commodity": "Propane",
+   "ym": "2026-02",
+   "dollars": 170.99999999999997,
+   "units": {
+    "gallons": 95.0
+   }
+  },
+  {
+   "meter": "mTpProp1",
+   "building": "Test Building 1",
+   "commodity": "Propane",
+   "ym": "2026-03",
+   "dollars": 129.6,
+   "units": {
+    "gallons": 72.0
+   }
+  },
+  {
+   "meter": "mTpProp1",
+   "building": "Test Building 1",
+   "commodity": "Propane",
+   "ym": "2026-04",
+   "dollars": 72.0,
+   "units": {
+    "gallons": 40.0
+   }
+  },
+  {
+   "meter": "mTpProp1",
+   "building": "Test Building 1",
+   "commodity": "Propane",
+   "ym": "2026-05",
+   "dollars": 39.6,
+   "units": {
+    "gallons": 22.0
+   }
+  },
+  {
+   "meter": "mTpProp1",
+   "building": "Test Building 1",
+   "commodity": "Propane",
+   "ym": "2026-06",
+   "dollars": 28.5,
+   "units": {
+    "gallons": 15.0
+   }
+  },
+  {
+   "meter": "mTpProp1",
+   "building": "Test Building 1",
+   "commodity": "Propane",
+   "ym": "2026-07",
+   "dollars": 28.5,
+   "units": {
+    "gallons": 15.0
+   }
+  },
+  {
+   "meter": "mTpProp1",
+   "building": "Test Building 1",
+   "commodity": "Propane",
+   "ym": "2026-08",
+   "dollars": 28.5,
+   "units": {
+    "gallons": 15.0
+   }
+  },
+  {
+   "meter": "mTpProp1",
+   "building": "Test Building 1",
+   "commodity": "Propane",
+   "ym": "2026-09",
+   "dollars": 38.0,
+   "units": {
+    "gallons": 20.0
+   }
+  },
+  {
+   "meter": "mTpProp1",
+   "building": "Test Building 1",
+   "commodity": "Propane",
+   "ym": "2026-10",
+   "dollars": 81.7,
+   "units": {
+    "gallons": 43.0
+   }
+  },
+  {
+   "meter": "mTpProp1",
+   "building": "Test Building 1",
+   "commodity": "Propane",
+   "ym": "2026-11",
+   "dollars": 142.5,
+   "units": {
+    "gallons": 75.0
+   }
+  },
+  {
+   "meter": "mTpElec2",
+   "building": "Test Building 2",
+   "commodity": "Electric",
+   "ym": "2026-01",
+   "kwh_dollars": 11.16,
+   "kw_dollars": 34.0,
+   "dollars": 45.16,
+   "units": {
+    "kwh": 186.0,
+    "kw": 4.0
+   }
+  },
+  {
+   "meter": "mTpElec2",
+   "building": "Test Building 2",
+   "commodity": "Electric",
+   "ym": "2026-02",
+   "kwh_dollars": 10.08,
+   "kw_dollars": 34.0,
+   "dollars": 44.08,
+   "units": {
+    "kwh": 168.0,
+    "kw": 4.0
+   }
+  },
+  {
+   "meter": "mTpElec2",
+   "building": "Test Building 2",
+   "commodity": "Electric",
+   "ym": "2026-03",
+   "kwh_dollars": 11.52,
+   "kw_dollars": 34.0,
+   "dollars": 45.519999999999996,
+   "units": {
+    "kwh": 192.0,
+    "kw": 4.0
+   }
+  },
+  {
+   "meter": "mTpElec2",
+   "building": "Test Building 2",
+   "commodity": "Electric",
+   "ym": "2026-04",
+   "kwh_dollars": 12.959999999999999,
+   "kw_dollars": 34.0,
+   "dollars": 46.96,
+   "units": {
+    "kwh": 216.0,
+    "kw": 4.0
+   }
+  },
+  {
+   "meter": "mTpElec2",
+   "building": "Test Building 2",
+   "commodity": "Electric",
+   "ym": "2026-05",
+   "kwh_dollars": 19.8,
+   "kw_dollars": 34.0,
+   "dollars": 53.8,
+   "units": {
+    "kwh": 330.0,
+    "kw": 4.0
+   }
+  },
+  {
+   "meter": "mTpElec2",
+   "building": "Test Building 2",
+   "commodity": "Electric",
+   "ym": "2026-06",
+   "kwh_dollars": 30.959999999999997,
+   "kw_dollars": 34.0,
+   "dollars": 64.96,
+   "units": {
+    "kwh": 516.0,
+    "kw": 4.0
+   }
+  },
+  {
+   "meter": "mTpElec2",
+   "building": "Test Building 2",
+   "commodity": "Electric",
+   "ym": "2026-07",
+   "kwh_dollars": 42.37235294117647,
+   "kw_dollars": 34.0,
+   "dollars": 76.37235294117647,
+   "units": {
+    "kwh": 642.0,
+    "kw": 4.0
+   }
+  },
+  {
+   "meter": "mTpElec2",
+   "building": "Test Building 2",
+   "commodity": "Electric",
+   "ym": "2026-08",
+   "kwh_dollars": 39.20470588235294,
+   "kw_dollars": -68.0,
+   "dollars": -28.79529411764706,
+   "units": {
+    "kwh": 594.0,
+    "kw": -8.0
+   }
+  },
+  {
+   "meter": "mTpElec2",
+   "building": "Test Building 2",
+   "commodity": "Electric",
+   "ym": "2026-09",
+   "kwh_dollars": 23.759999999999994,
+   "kw_dollars": -68.0,
+   "dollars": -44.24000000000001,
+   "units": {
+    "kwh": 360.0,
+    "kw": -8.0
+   }
+  },
+  {
+   "meter": "mTpElec2",
+   "building": "Test Building 2",
+   "commodity": "Electric",
+   "ym": "2026-10",
+   "kwh_dollars": 14.255294117647061,
+   "kw_dollars": -68.0,
+   "dollars": -53.74470588235294,
+   "units": {
+    "kwh": 216.0,
+    "kw": -8.0
+   }
+  },
+  {
+   "meter": "mTpElec2",
+   "building": "Test Building 2",
+   "commodity": "Electric",
+   "ym": "2026-11",
+   "kwh_dollars": 11.879999999999997,
+   "kw_dollars": -68.0,
+   "dollars": -56.120000000000005,
+   "units": {
+    "kwh": 180.0,
+    "kw": -8.0
+   }
+  },
+  {
+   "meter": "mTpElec2",
+   "building": "Test Building 2",
+   "commodity": "Electric",
+   "ym": "2026-12",
+   "kwh_dollars": 12.275294117647059,
+   "kw_dollars": -68.0,
+   "dollars": -55.72470588235294,
+   "units": {
+    "kwh": 186.0,
+    "kw": -8.0
+   }
+  },
+  {
+   "meter": "mTpGas2",
+   "building": "Test Building 2",
+   "commodity": "Gas",
+   "ym": "2026-01",
+   "dollars": 50.400000000000006,
+   "units": {
+    "therms": 63.0
+   }
+  },
+  {
+   "meter": "mTpGas2",
+   "building": "Test Building 2",
+   "commodity": "Gas",
+   "ym": "2026-02",
+   "dollars": 42.400000000000006,
+   "units": {
+    "therms": 53.0
+   }
+  },
+  {
+   "meter": "mTpGas2",
+   "building": "Test Building 2",
+   "commodity": "Gas",
+   "ym": "2026-03",
+   "dollars": 33.599999999999994,
+   "units": {
+    "therms": 42.0
+   }
+  },
+  {
+   "meter": "mTpGas2",
+   "building": "Test Building 2",
+   "commodity": "Gas",
+   "ym": "2026-04",
+   "dollars": 21.6,
+   "units": {
+    "therms": 27.0
+   }
+  },
+  {
+   "meter": "mTpGas2",
+   "building": "Test Building 2",
+   "commodity": "Gas",
+   "ym": "2026-06",
+   "dollars": 12.0,
+   "units": {
+    "therms": 15.0
+   }
+  },
+  {
+   "meter": "mTpGas2",
+   "building": "Test Building 2",
+   "commodity": "Gas",
+   "ym": "2026-07",
+   "dollars": 13.5,
+   "units": {
+    "therms": 15.0
+   }
+  },
+  {
+   "meter": "mTpGas2",
+   "building": "Test Building 2",
+   "commodity": "Gas",
+   "ym": "2026-08",
+   "dollars": 13.5,
+   "units": {
+    "therms": 15.0
+   }
+  },
+  {
+   "meter": "mTpGas2",
+   "building": "Test Building 2",
+   "commodity": "Gas",
+   "ym": "2026-09",
+   "dollars": 15.3,
+   "units": {
+    "therms": 17.0
+   }
+  },
+  {
+   "meter": "mTpGas2",
+   "building": "Test Building 2",
+   "commodity": "Gas",
+   "ym": "2026-10",
+   "dollars": 26.099999999999998,
+   "units": {
+    "therms": 29.0
+   }
+  },
+  {
+   "meter": "mTpGas2",
+   "building": "Test Building 2",
+   "commodity": "Gas",
+   "ym": "2026-11",
+   "dollars": 39.6,
+   "units": {
+    "therms": 44.0
+   }
+  },
+  {
+   "meter": "mTpGas2",
+   "building": "Test Building 2",
+   "commodity": "Gas",
+   "ym": "2026-12",
+   "dollars": 53.1,
+   "units": {
+    "therms": 59.0
+   }
+  }
+ ]
+}
