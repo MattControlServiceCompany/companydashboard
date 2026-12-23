@@ -4704,7 +4704,10 @@ function _rptQuarterReportHTML(d, s) {
           _rptQUnits(pt.body).forEach(function (u, ui) {
             // leadTitle: the page title of the source page names the unit (a building summary has no other name).
             // leadFirst: the first block of the section carries the section heading, so a heading always precedes the first table.
-            var lead = ui === 0 && (sec.leadTitle || (sec.leadFirst && pt.packFirst && !/ \(continued\)$/.test(pt.title)) || (!u.head && !u.keep)) ? '<h2' + (sec.leadTitle ? ' style="margin:4px 0 2px"' : '') + '>' + pt.title.replace(/ \(continued\)$/, '') + '</h2>' : '';
+            // leadNumbered: a section that starts below the section before it prints its own numbered heading and is in the contents (2026-12-23: the
+            // natural gas chart printed under "Electricity Use Detail"). A presented report is built as it was.
+            var numbered = _rptQFloorOn && sec.leadNumbered && pi === 0 && ui === 0;
+            var lead = numbered ? '<h2' + _rptOutlineMark('1') + '>' + base + '</h2>' : ui === 0 && (sec.leadTitle || (sec.leadFirst && pt.packFirst && !/ \(continued\)$/.test(pt.title)) || (!u.head && !u.keep)) ? '<h2' + (sec.leadTitle ? ' style="margin:4px 0 2px"' : '') + '>' + pt.title.replace(/ \(continued\)$/, '') + '</h2>' : '';
             run.units.push({ html: u.html, lead: lead, leadAlways: !!sec.leadTitle, head: lead ? 'h2' : u.head, key: sec.key, title: base, first: pt.packFirst, label: pt.label, newPage: !!(sec.ownPage || (_rptQFloorOn && sec.flowStrict)) && pi === 0 && ui === 0 });
           });
         });
@@ -14596,6 +14599,7 @@ const REPORT_SECTIONS = [
   {
     key: 'electricDetail',
     flow: true,
+    leadNumbered: true,
     label: 'Electricity Use Detail',
     group: 'Commodity',
     leaveOutWhenEmpty: true,
@@ -14607,6 +14611,7 @@ const REPORT_SECTIONS = [
   {
     key: 'gasDetail',
     flow: true,
+    leadNumbered: true,
     label: 'Natural Gas Use Detail',
     group: 'Commodity',
     leaveOutWhenEmpty: true,
@@ -14618,6 +14623,7 @@ const REPORT_SECTIONS = [
   {
     key: 'propaneDetail',
     flow: true,
+    leadNumbered: true,
     label: 'Propane Use Detail',
     group: 'Commodity',
     leaveOutWhenEmpty: true,

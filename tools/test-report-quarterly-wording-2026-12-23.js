@@ -90,6 +90,14 @@ const flat = (pages) => pages.join('\n').replace(/\s+/g, ' ');
     check('C: the Contract to Date table has the Savings billed column', /Contract year 2 Savings billed/.test(text), hits(/Contract year 2.{60}/g));
     check('C: each building result says what it is (Saved), not a target word', /Saved/.test(text));
 
+    console.log('--- F: each fuel section has its own numbered heading above its first chart or table, and a contents row ---');
+    for (const [sectionTitle, firstText] of [['Natural Gas Use Detail', 'Natural gas use by month'], ['Propane Use Detail', 'Propane by Building']]) {
+      const heads = text.match(new RegExp('\\d+\\. ' + sectionTitle, 'g')) || [];
+      check('F: "' + sectionTitle + '" is a contents row and a heading with the same number', heads.length >= 2 && heads.every((head) => head === heads[0]), heads.join(' | '));
+      const firstHeadingAt = text.indexOf(sectionTitle, text.indexOf(sectionTitle) + 1); // the first one is the contents row
+      check('F: "' + firstText + '" comes after the heading', firstHeadingAt > 0 && firstHeadingAt < text.indexOf(firstText), firstHeadingAt + ' / ' + text.indexOf(firstText));
+    }
+
     console.log('--- D: a school district client name ---');
     for (const name of ['Test Valley USD', 'Test School District']) {
       const seed = build.buildTestProject({ fillMissingBill: true });
