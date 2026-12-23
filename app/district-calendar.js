@@ -1044,9 +1044,10 @@ function _dcParseSequentialList(text, monthMap, detectType, yearForMonth, isVali
   );
   // Description separator can be an explicit dash/colon ("15 – No School")
   // or just a wide gap of 2+ spaces left over from a merged PDF column
-  // ("November 24-27     No Classes - Thanksgiving Break").
+  // ("November 24-27     No Classes - Thanksgiving Break"), or one space before a
+  // letter, as in a pasted list ("September 7 Labor Day").
   const dateInlineRe = new RegExp(
-    '^(' + DC_MONTH_RE_ALL + ')\\.?\\s+(\\d{1,2})(?:\\s*[-–]\\s*(\\d{1,2}))?(?:\\s*[-–:]\\s+|\\s{2,})(\\S.+)$',
+    '^(' + DC_MONTH_RE_ALL + ')\\.?\\s+(\\d{1,2})(?:\\s*[-–]\\s*(\\d{1,2}))?(?:\\s*[-–:]\\s+|\\s{2,}|\\s(?=[A-Za-z]|\\d+(?:st|nd|rd|th)\\b))(\\S.+)$',
     'i',
   );
   const gridTitleRe = new RegExp('^(' + DC_MONTH_RE_ALL + ')\\.?\\s+\\d{4}\\b', 'i');
@@ -1267,10 +1268,9 @@ function dcExtractCalendarEvents(text) {
   // 21-" / "January 1") followed by one or more description lines, repeated
   // top to bottom — distinct from a day-number grid. Try this first; it
   // also tolerates a date and its description landing on the same line.
-  {
-    const seqEvents = _dcParseSequentialList(text, monthMap, detectType, yearForMonth, isValidSchoolDate);
-    if (seqEvents.length > 3) return seqEvents;
-  }
+  // With 1 to 3 events the other parsers run too, and the one that finds more events wins (a short pasted list).
+  const seqEvents = _dcParseSequentialList(text, monthMap, detectType, yearForMonth, isValidSchoolDate);
+  if (seqEvents.length > 3) return seqEvents;
 
   const monthYearMap = {};
   // Match "August - 2025", "August – 25", "August 2025", "August-25"
@@ -1312,7 +1312,7 @@ function dcExtractCalendarEvents(text) {
       break;
     }
   }
-  if (eventsStartIdx < 0) return events;
+  if (eventsStartIdx < 0) return seqEvents;
   const eventLines = rawLines.slice(eventsStartIdx);
 
   // Detect multi-column layout: find a line with 2+ month headers.
@@ -1507,7 +1507,7 @@ function dcExtractCalendarEvents(text) {
       }
     }
   }
-  return events;
+  return seqEvents.length >= events.length ? seqEvents : events;
 }
 
 function _parseMonthEvents(text, month, year, events, detectType, dateValidator, seen) {

@@ -219,6 +219,31 @@ const EXPECTED = [
   { date: '2027-06-04', name: 'Certified Off Duty' },
 ];
 
+// A list pasted as text: every line is one event, for a list of 1 to 5 lines and for each separator between the date and the name (2026-12-23).
+const PASTED = [
+  ['September 7', 'Labor Day', 1],
+  ['October 16', '1st Day of Conferences', 1],
+  ['November 25-27', 'Thanksgiving Break', 3],
+  ['December 21', 'Winter Break Begins', 1],
+  ['May 20', 'Last Day of School', 1],
+];
+function pastedListFailures() {
+  const { dcExtractCalendarEvents } = loadModule(jsPath);
+  const failures = [];
+  [' ', ' - ', ': ', '   ', '\n'].forEach((separator) => {
+    for (let lines = 1; lines <= PASTED.length; lines++) {
+      const used = PASTED.slice(0, lines);
+      const events = dcExtractCalendarEvents('2026-2027 School Year\n' + used.map((row) => row[0] + separator + row[1]).join('\n'));
+      const days = used.reduce((sum, row) => sum + row[2], 0);
+      const names = [...new Set(events.map((event) => event.name))].join('|');
+      if (events.length !== days || names !== used.map((row) => row[1]).join('|')) {
+        failures.push(lines + ' lines, separator ' + JSON.stringify(separator) + ': ' + events.length + ' of ' + days + ' days, names ' + names);
+      }
+    }
+  });
+  return failures;
+}
+
 run()
   .then(({ text, events }) => {
     const key = (e) => e.date + '|' + e.name;
@@ -237,7 +262,11 @@ run()
     extra.forEach((e) => console.log('  EXTRA  ', e.date, e.name));
     console.log('No grid-number gluing in extracted text:', noGlue);
 
-    const pass = missing.length === 0 && extra.length === 0 && noGlue;
+    const pasted = pastedListFailures();
+    pasted.forEach((failure) => console.log('  PASTED LIST', failure));
+    console.log('Pasted lists read complete:', pasted.length === 0);
+
+    const pass = missing.length === 0 && extra.length === 0 && noGlue && pasted.length === 0;
     console.log(pass ? 'PASS' : 'FAIL');
     process.exit(pass ? 0 : 1);
   })
