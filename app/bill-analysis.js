@@ -21189,10 +21189,10 @@ function renderSavedBills() {
           : '';
         return `<div data-bill-id="${b.id}" style="background:var(--s2);border:1px solid var(--border);border-radius:9px;padding:13px 15px;margin-bottom:8px;display:grid;grid-template-columns:1fr auto;gap:10px;align-items:center;transition:opacity .25s,transform .25s,max-height .3s;max-height:200px;overflow:hidden">
             <div>
-              <div style="font-size:13px;font-weight:600;margin-bottom:3px">${b.CustomerName || b.AccountNumber || 'Unknown'} <span style="font-family:var(--mono);font-size:11px;color:var(--text2)">#${b.AccountNumber || '—'}</span></div>
+              <div style="font-size:13px;font-weight:600;margin-bottom:3px">${_escHtml(b.CustomerName || b.AccountNumber || 'Unknown')} <span style="font-family:var(--mono);font-size:11px;color:var(--text2)">#${_escHtml(b.AccountNumber || '—')}</span></div>
               <div style="font-size:11px;color:var(--text2);display:flex;gap:12px;flex-wrap:wrap">
-                ${period ? `<span>${period}</span>` : ''}
-                ${b.ServiceAddress ? `<span>${b.ServiceAddress}</span>` : ''}
+                ${period ? `<span>${_escHtml(period)}</span>` : ''}
+                ${b.ServiceAddress ? `<span>${_escHtml(b.ServiceAddress)}</span>` : ''}
                 ${total ? `<span style="color:var(--text)">${total}</span>` : ''}
                 <span>Saved ${date}</span>
               </div>
@@ -21228,14 +21228,11 @@ function renderSavedBills() {
             : '';
           const srcFile = b._sourceFile || '';
           const srcBadge = srcFile
-            ? `<span title="${srcFile}" style="font-size:9px;background:var(--s3);color:var(--text2);border-radius:3px;padding:1px 4px;margin-left:4px;cursor:default">${srcFile
-                .split(/[/\\]/)
-                .pop()
-                .replace(/\.pdf$/i, '')}</span>`
+            ? `<span title="${_escHtml(srcFile)}" style="font-size:9px;background:var(--s3);color:var(--text2);border-radius:3px;padding:1px 4px;margin-left:4px;cursor:default">${_escHtml(srcFile.split(/[/\\]/).pop().replace(/\.pdf$/i, ''))}</span>`
             : '';
           return `<div data-bill-id="${b.id}" style="display:flex;align-items:center;justify-content:space-between;padding:7px 10px;border-top:1px solid var(--border);gap:8px;flex-wrap:wrap;transition:opacity .25s,transform .25s,max-height .3s;max-height:80px;overflow:hidden">
               <div style="font-size:11px;color:var(--text2);display:flex;gap:10px;flex-wrap:wrap;align-items:center">
-                <span style="font-family:var(--mono);color:var(--text)">${period}</span>${srcBadge}
+                <span style="font-family:var(--mono);color:var(--text)">${_escHtml(period)}</span>${srcBadge}
                 ${total ? `<span style="color:var(--text)">${total}</span>` : ''}
                 <span>Saved ${date}</span>
               </div>
@@ -21251,9 +21248,9 @@ function renderSavedBills() {
 
       return `<div style="background:var(--s2);border:1px solid var(--border);border-radius:9px;margin-bottom:8px;overflow:hidden">
           <div style="padding:11px 15px;display:flex;align-items:center;gap:8px;flex-wrap:wrap">
-            <span style="font-size:13px;font-weight:600">${grp.displayLabel}</span>
-            ${acctDisplay ? `<span style="font-family:var(--mono);font-size:11px;color:var(--text2)">#${acctDisplay}</span>` : ''}
-            ${commodity ? `<span style="font-size:11px;color:var(--text2)">${commodity}${provider ? ' · ' + provider : ''}</span>` : ''}
+            <span style="font-size:13px;font-weight:600">${_escHtml(grp.displayLabel)}</span>
+            ${acctDisplay ? `<span style="font-family:var(--mono);font-size:11px;color:var(--text2)">#${_escHtml(acctDisplay)}</span>` : ''}
+            ${commodity ? `<span style="font-size:11px;color:var(--text2)">${_escHtml(commodity + (provider ? ' · ' + provider : ''))}</span>` : ''}
             <span style="background:var(--accent);color:#fff;font-size:10px;border-radius:10px;padding:1px 7px;font-weight:600">${grp.bills.length} period${grp.bills.length !== 1 ? 's' : ''}</span>
           </div>
           ${periodItems}

@@ -4633,7 +4633,7 @@ function renderProjSavedBills(projId) {
       .join('');
     return `<div style="display:flex;gap:3px;align-items:center;flex-wrap:nowrap">
       <select class="fi" id="sb-bldg-${b.id}" style="padding:1px 3px;font-size:10px;height:22px"
-        onchange="(function(s){var mo=document.getElementById('sb-meter-${b.id}');if(mo){var pid=${JSON.stringify(projId)};var bid=s.value;var bld=(getUDBldgs(pid)||[]).find(function(x){return x.id===bid});mo.innerHTML=(bld?.meters||[]).map(function(m){return '<option value=\"'+m.id+'\">'+(m.provider||m.commodity||'Meter')+(m.account?' · '+m.account:'')+'</option>'}).join('')}})(this)">${bldgOpts}</select>
+        onchange="(function(s){var mo=document.getElementById('sb-meter-${b.id}');if(mo){var pid=${JSON.stringify(projId)};var bid=s.value;var bld=(getUDBldgs(pid)||[]).find(function(x){return x.id===bid});mo.innerHTML=(bld?.meters||[]).map(function(m){return '<option value=\"'+m.id+'\">'+_escHtml((m.provider||m.commodity||'Meter')+(m.account?' · '+m.account:''))+'</option>'}).join('')}})(this)">${bldgOpts}</select>
       <select class="fi" id="sb-meter-${b.id}" style="padding:1px 3px;font-size:10px;height:22px">${meterOpts}</select>
       <button class="btn btn-em btn-sm" style="font-size:10px;padding:1px 6px" onclick="assignSavedBillFromProj('${b.id}',${JSON.stringify(projId)})">Assign</button>
     </div>`;
@@ -4674,13 +4674,10 @@ function renderProjSavedBills(projId) {
             const end = b.BillingPeriodEnd || b.end || '';
             const srcFile = b._sourceFile || '';
             const srcBadge = srcFile
-              ? `<span title="${srcFile}&#10;Saved: ${b.savedAt || ''}" style="font-size:9px;background:var(--s3);color:var(--text2);border-radius:3px;padding:1px 4px;margin-left:4px;cursor:default;max-width:120px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;display:inline-block;vertical-align:middle">${srcFile
-                  .split(/[/\\]/)
-                  .pop()
-                  .replace(/\.pdf$/i, '')}</span>`
+              ? `<span title="${_escHtml(srcFile)}&#10;Saved: ${b.savedAt || ''}" style="font-size:9px;background:var(--s3);color:var(--text2);border-radius:3px;padding:1px 4px;margin-left:4px;cursor:default;max-width:120px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;display:inline-block;vertical-align:middle">${_escHtml(srcFile.split(/[/\\]/).pop().replace(/\.pdf$/i, ''))}</span>`
               : '';
             return `<tr style="font-size:11px">
-              <td style="padding:3px 6px;font-family:var(--mono);font-size:10px">${start ? start + ' → ' + end : '—'}${srcBadge}</td>
+              <td style="padding:3px 6px;font-family:var(--mono);font-size:10px">${start ? _escHtml(start + ' → ' + end) : '—'}${srcBadge}</td>
               <td style="padding:3px 6px;font-family:var(--mono)">${fmtTotal(b.TotalCurrentCharges || b.totalCost)}</td>
               <td style="padding:3px 6px;color:var(--text3);font-size:10px">${fmtSaved(b.savedAt)}</td>
               <td style="padding:3px 6px">${buildAssignCell(b)}</td>
@@ -4697,9 +4694,9 @@ function renderProjSavedBills(projId) {
 
         return `<div style="margin-bottom:10px;border:1px solid var(--border);border-radius:6px;overflow:hidden">
           <div style="background:var(--s3);padding:7px 10px;display:flex;align-items:center;gap:8px;flex-wrap:wrap">
-            <span style="font-weight:600;font-size:12px">${labelDisplay}</span>
-            ${acctDisplay ? `<span style="font-family:var(--mono);font-size:10px;color:var(--text2)">#${acctDisplay}</span>` : ''}
-            <span style="font-size:10px;color:var(--text2)">${commodity}${provider ? ' · ' + provider : ''}</span>
+            <span style="font-weight:600;font-size:12px">${_escHtml(labelDisplay)}</span>
+            ${acctDisplay ? `<span style="font-family:var(--mono);font-size:10px;color:var(--text2)">#${_escHtml(acctDisplay)}</span>` : ''}
+            <span style="font-size:10px;color:var(--text2)">${_escHtml(commodity + (provider ? ' · ' + provider : ''))}</span>
             <span style="background:var(--accent);color:#fff;font-size:10px;border-radius:10px;padding:1px 7px;font-weight:600">${grp.bills.length} period${grp.bills.length !== 1 ? 's' : ''}</span>
             ${assignAllBtn}
           </div>
@@ -4736,10 +4733,10 @@ function renderProjSavedBills(projId) {
         const start = b.BillingPeriodStart || b.start || '';
         const end = b.BillingPeriodEnd || b.end || '';
         return `<tr style="font-size:11px">
-          <td style="padding:3px 6px">${commodity}</td>
-          <td style="padding:3px 6px;color:var(--text2)">${provider}</td>
-          <td style="padding:3px 6px;font-family:var(--mono);font-size:10px">${acct || '—'}</td>
-          <td style="padding:3px 6px;font-family:var(--mono);font-size:10px">${start ? start + ' → ' + end : '—'}</td>
+          <td style="padding:3px 6px">${_escHtml(commodity)}</td>
+          <td style="padding:3px 6px;color:var(--text2)">${_escHtml(provider)}</td>
+          <td style="padding:3px 6px;font-family:var(--mono);font-size:10px">${_escHtml(acct || '—')}</td>
+          <td style="padding:3px 6px;font-family:var(--mono);font-size:10px">${start ? _escHtml(start + ' → ' + end) : '—'}</td>
           <td style="padding:3px 6px;font-family:var(--mono)">${fmtTotal(b.TotalCurrentCharges || b.totalCost)}</td>
           <td style="padding:3px 6px;color:var(--text3)">${fmtSaved(b.savedAt)}</td>
           <td style="padding:3px 6px">${buildAssignCell(b)}</td>
