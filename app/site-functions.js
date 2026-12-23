@@ -2555,6 +2555,8 @@ var RELEASE_NOTES = [
       { type: 'new', text: 'Trend Graphs: new ranges Last 6 hours and Since the update. A dashed line shows when the program was updated. The tree shows the areas from the trend file, and the date of the last sample for a unit that ends more than a day early.' },
       { type: 'new', text: 'Bill reader: a Kansas Gas Service transport statement with many sites gives one bill for each site. The cover page is not saved, and a site that does not add up is held with the reason. Two sites with the same dates and total stay two bills.' },
       { type: 'fixed', text: 'Bill reader: a City water bill with a usage that does not match the meter reads is held, a gas bill with an unreadable fuel line is held, and a City meter with a credit is not flagged.' },
+      { type: 'new', text: 'Tasks: each project shows four setup steps (add buildings, utility data, BAS points and set points). Each step ticks itself from the project data and shows the count. A project with no BAS can mark the last two Not needed.' },
+      { type: 'changed', text: 'Point check and Price check: the units stand under their building and area, and the list no longer scrolls inside the window. The Point check link opens that one unit. Each Price check item has a link to its row in the Cost Estimate.' },
       { type: 'fixed', text: 'Saved Bills: text that was read from a PDF always shows as plain text.' } ] },
   { v: 'v2026.12.22.492', date: '2026-12-22', title: 'A WebCTRL style tree in the Equipment Matrix',
     items: [ { type: 'new', text: 'Equipment Matrix: a tree on the left shows each building, area and unit. Click a building, an area or a unit to see only its rows. Click it again to see all rows.' },

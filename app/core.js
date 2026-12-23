@@ -1565,7 +1565,7 @@ function renderDetail(p) {
                         <span class="card-title">✅ Tasks</span>
                         <button class="btn btn-em btn-sm" onclick="openTaskModal(${p.id})">+ Add Task</button>
                       </div>
-                      <div id="dash-tasks-list-${p.id}" style="padding:12px">${tasksHTML}</div>
+                      <div id="dash-tasks-list-${p.id}" style="padding:12px">${ssHTML(p)}${tasksHTML}</div>
                     </div>
                   </div>
                 </div>
@@ -1604,7 +1604,7 @@ function renderDetail(p) {
               <div style="display:flex;justify-content:flex-end;margin-bottom:10px">
                 <button class="btn btn-em btn-sm" onclick="openTaskModal(${p.id})">+ Add Task</button>
               </div>
-              <div id="ptab-tasks-list">${tasksHTML}</div>
+              <div id="ptab-tasks-list">${ssHTML(p)}${tasksHTML}</div>
             </div>
             <div id="ptab-utility" class="ptab" style="padding:0">
               <!-- Full Utility Data layout embedded, scoped to this project -->
