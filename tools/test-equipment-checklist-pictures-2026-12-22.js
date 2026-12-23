@@ -438,7 +438,7 @@ async function main(srv) {
     await sleep(400);
     twinRows = await twinCells();
     const byArea = Object.fromEntries(twinRows.map((cells) => [cells[0], cells[4]]));
-    check(byArea['Area 6'] === 'Taken (1)' && byArea['Area 5'] === 'Take', '10: only the chosen unit has the picture (' + JSON.stringify(byArea) + ')');
+    check(byArea['Synth Hall / Area 6'] === 'Taken (1)' && byArea['Synth Hall / Area 5'] === 'Take', '10: only the chosen unit has the picture (' + JSON.stringify(byArea) + ')');
   } finally { await S.close(); }
 }
 const ecKind = (page) => (/graphic/i.test(page) ? 'graphic' : /schedule/i.test(page) ? 'schedule' : /control program|logic/i.test(page) ? 'program' : 'other');
