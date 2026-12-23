@@ -7316,7 +7316,22 @@ function _btDaysBetween(start, end) {
 var BT_GRAPH_KEY_PREFIX = 'trendgraph|';
 var BT_PF_HEAD = 'timestamp_utc,timestamp_local,epoch_ms';
 var BT_PF_SEP = '_\u2014_'; // "_" + em dash + "_" between the equipment and the point in a PulseForge column name
-var BT_GRAPH_MAX_SERIES = 12;
+var BT_GRAPH_REMOTE_ASK_UNITS = 12; // more shared units than this that are not in this browser: the user is asked before the download (server traffic)
+var BT_GRAPH_LINE_STYLES = [
+  { id: 'solid', dash: [], css: '' },
+  { id: 'dashed', dash: [9, 4], css: '9 4' },
+  { id: 'dotted', dash: [1.5, 3.5], css: '1.5 3.5' },
+]; // 12 colors x 3 styles = 36 different lines: 12 solid first, then dashed, then dotted, then it repeats
+var BT_GRAPH_TIP_ROWS = 14; // several units: the tooltip lists at most this many lines (the nearest to the pointer first); one unit: all that fit the window
+var BT_GRAPH_LEGEND_MAX_H = 150; // px: a longer legend scrolls inside this height
+var BT_GRAPH_HOT_WIDTH = 3.5; // px: the line of the legend entry under the pointer
+var BT_GRAPH_CHART_MIN_H = 280; // px: the least height of the lines part of the one chart; it uses the free height of the window ...
+var BT_GRAPH_CHART_MAX_H = 760; // px: ... up to this height
+var BT_GRAPH_ZONE_MIN_H = 90; // px: the plot of one zone in the template "one chart for each zone"
+var BT_GRAPH_ZONE_MAX_H = 300;
+var BT_GRAPH_LANE_H = 26; // px: the lane of one on/off point under the lines
+var BT_GRAPH_LANE_GAP = 8; // px between the lines part and the lanes
+var BT_GRAPH_DIM_ALPHA = 0.18; // the other lines while one is highlighted
 var BT_GRAPH_GAP_MIN_MS = 3600000; // a gap is never shorter than 1 hour
 var BT_GRAPH_GAP_FACTOR = 3; // a gap is longer than this many median sample intervals
 var BT_GRAPH_CHANGE_ONLY_GAP_MS = 90000000; // 25 h: WebCTRL writes at least one row every 24 h for a trend that is recorded on a change only
@@ -7324,8 +7339,9 @@ var BT_GRAPH_CHANGE_ONLY_MIN_SHARE = 0.01; // recorded on a change: the quiet sp
 var BT_GRAPH_CHANGE_ONLY_MIN_COUNT = 3; // ... and there are at least this many of them, or the rows are uneven:
 var BT_GRAPH_CHANGE_ONLY_UNEVEN_SHARE = 0.1; // more than this share of the intervals is under half or over 1.5 x the median interval
 var BT_GRAPH_DAY_MS = 86400000; // one day in ms for the trend graph's time windows, gaps and axis ticks (not a billing day count: that is calcDays)
-var BT_GRAPH_LEFT = 64;
-var BT_GRAPH_RIGHT = 16;
+var BT_GRAPH_AXIS_W = 58; // px: the numbers and the name of one Y axis
+var BT_GRAPH_SIDE_W = 6; // px outside the axes
+var BT_GRAPH_NO_AXIS_W = 16; // px: the right side of a chart with no axis there
 var BT_GRAPH_WEEK_REF = new Date(2001, 0, 1).getTime(); // a Monday, local midnight: the x origin of the average week
 
 /* ---- parse ---- */
@@ -8022,33 +8038,31 @@ function btImportPulseForge(parsed, projId, bldgId, bldgName, cb) {
     });
 }
 
-/* ---- point kinds: what a line is, for the panes of the Trend Graph (the file holds no units, so no unit symbol is claimed) ----
-   The ONE name rule is emClassifyPoint (app/equipment-matrix.js): { measure, subject }. A pane holds one physical quantity, and a set point sits in the
-   pane of the reading it belongs to (a zone set point with the zone temperature, a discharge set point with the supply air temperature, an airflow set
-   point with the airflow). btDetectPointType is NOT used here: it belongs to the daily CSV import (Health Score, Faults, savings estimate). */
-var BT_PANE_LABELS = {
-  zone: 'Zone temperature',
-  supply: 'Supply air temperature',
-  static: 'Static pressure',
-  speed: 'Fan and pump speed',
-  airtemp: 'Other air temperatures',
-  tempsp: 'Temperature set points',
-  percent: 'Dampers, valves and loops (Percent)',
-  flow: 'Airflow',
-  pressure: 'Differential pressure',
-  water: 'Water temperature',
-  waterflow: 'Water flow',
-  humidity: 'Humidity',
-  co2: 'CO2',
-  power: 'Power',
-  efficiency: 'Plant efficiency',
-  amps: 'Amps',
-  enthalpy: 'Enthalpy',
-  request: 'Requests',
-  other: 'Other points',
-  onoff: 'On / Off',
-};
-// The fixed order of the panes. A unit that has a zone temperature (a box) and any other unit (an air handler, a plant) each have one order.
+/* ---- point kinds: what a line is, for the Trend Graph (the file holds no units, so no unit symbol is claimed) ----
+   The ONE name rule is emClassifyPoint (app/equipment-matrix.js): { measure, subject }. The graph is ONE chart for all points of a unit. The kind of a point
+   gives its Y scale: the points of one scale share one Y axis, so all temperatures compare with each other and a run time does not flatten an amperage.
+   btDetectPointType is NOT used here: it belongs to the daily CSV import (Health Score, Faults, savings estimate). */
+var BT_KIND_SCALE = {
+  zone: { id: 'temperature', name: 'Temperature' },
+  supply: { id: 'temperature', name: 'Temperature' },
+  airtemp: { id: 'temperature', name: 'Temperature' },
+  tempsp: { id: 'temperature', name: 'Temperature' },
+  water: { id: 'water', name: 'Water temperature' },
+  static: { id: 'static', name: 'Static pressure' },
+  pressure: { id: 'pressure', name: 'Pressure' },
+  percent: { id: 'percent', name: 'Percent' },
+  speed: { id: 'percent', name: 'Speed' }, // with the percent points when its values fit 0 to 100, else a scale of its own (btGraphScaleOf)
+  humidity: { id: 'percent', name: 'Humidity' }, // the same rule
+  flow: { id: 'flow', name: 'Airflow' },
+  waterflow: { id: 'waterflow', name: 'Water flow' },
+  co2: { id: 'co2', name: 'CO2' },
+  power: { id: 'power', name: 'Power' },
+  efficiency: { id: 'efficiency', name: 'Plant efficiency' },
+  amps: { id: 'amps', name: 'Amps' },
+  enthalpy: { id: 'enthalpy', name: 'Enthalpy' },
+  request: { id: 'request', name: 'Requests' },
+}; // a kind that is not here ("other": the name does not say what it measures) has a scale of its own for each point, named as the point; "onoff" is a lane
+// The fixed order of the lines. A unit that has a zone temperature (a box) and any other unit (an air handler, a plant) each have one order.
 var BT_PANE_ORDER = {
   box: ['zone', 'supply', 'flow', 'percent', 'airtemp', 'tempsp', 'static', 'speed', 'pressure', 'water', 'waterflow', 'humidity', 'co2', 'power', 'efficiency', 'amps', 'enthalpy', 'request', 'other', 'onoff'],
   air: ['supply', 'static', 'speed', 'airtemp', 'tempsp', 'percent', 'flow', 'zone', 'pressure', 'water', 'waterflow', 'humidity', 'co2', 'power', 'efficiency', 'amps', 'enthalpy', 'request', 'other', 'onoff'],
@@ -8057,8 +8071,8 @@ var BT_PANE_ORDER = {
 var BT_ANALOG_MEASURES = { temperature: 1, setpoint: 1, pressure: 1, flow: 1, position: 1, speed: 1, humidity: 1, co2: 1, electrical: 1, amps: 1, enthalpy: 1 };
 
 /**
- * The pane kind of a point: { id, label, group, setpoint, binary }. group: the readings and set points of one thing ("zone", "main", "oa", "exh") stay
- * in one pane, never split. The steps before the pane choice name what emClassifyPoint does not type (each with its reason).
+ * The kind of a point: { id, group, setpoint, binary }. group: the readings and set points of one thing ("zone", "main", "oa", "exh") stay
+ * next to each other. The steps before the choice of the kind name what emClassifyPoint does not type (each with its reason).
  */
 function btGraphKind(name, y) {
   var words = String(name || '').replace(/_+/g, ' '); // a PulseForge name has underscores ("Supply_Air_Temperature")
@@ -8130,12 +8144,12 @@ function btGraphKind(name, y) {
   else if (isFanOrPump && /\bvfd\b/i.test(words)) id = 'speed'; // a drive status that is not on/off is the speed feedback
   else if (isDamper) id = 'percent'; // "Rel Air Damper Status" that is not on/off is a position
   // measure, subject and words: what the classifier said about the point; the templates (app/trend-templates.js) read them, they do not read the name again
-  var kind = { id: id, label: BT_PANE_LABELS[id], group: group, setpoint: isSetpoint, measure: measure, subject: subject, words: words.toLowerCase() };
+  var kind = { id: id, group: group, setpoint: isSetpoint, measure: measure, subject: subject, words: words.toLowerCase() };
   if (id === 'onoff') kind.binary = true;
   return kind;
 }
 
-/** A unit with a zone temperature reading is a box: its panes start with the zone. */
+/** A unit with a zone temperature reading is a box: its lines start with the zone. */
 function btGraphUnitIsBox(unitKey) {
   return _btG.points.some(function (p) {
     return p.unitKey === unitKey && p.kind.id === 'zone' && !p.kind.setpoint;
@@ -8143,8 +8157,8 @@ function btGraphUnitIsBox(unitKey) {
 }
 
 /**
- * The points in the fixed order of the panes, in blocks that stay together: one block = the readings and the set points of one thing in one pane
- * (readings first). A block is never split between two panes or two pages. A point with no set point is a block of its own. [{ id, kind, group, points }]
+ * The points in the fixed order of the lines, in blocks that stay together: one block = the readings and the set points of one thing (readings first).
+ * A point with no set point is a block of its own. [{ id, group, points }]
  */
 function btGraphArrange(points, isBox) {
   var order = BT_PANE_ORDER[isBox ? 'box' : 'air'];
@@ -8153,7 +8167,7 @@ function btGraphArrange(points, isBox) {
   points.forEach(function (p) {
     var key = p.kind.id + '|' + p.kind.group;
     if (!byKey[key]) {
-      byKey[key] = { id: p.kind.id, kind: p.kind, group: p.kind.group, points: [] };
+      byKey[key] = { id: p.kind.id, group: p.kind.group, points: [] };
       blocks.push(byKey[key]);
     }
     byKey[key].points.push(p);
@@ -8161,17 +8175,14 @@ function btGraphArrange(points, isBox) {
   // a block with a set point stays together (reading first); a block with no set point has no pair to keep: one line each
   blocks = [].concat.apply([], blocks.map(function (block) {
     if (!block.points.some(function (p) { return p.kind.setpoint; })) {
-      return block.points.map(function (p) { return { id: block.id, kind: block.kind, group: block.group, points: [p] }; });
+      return block.points.map(function (p) { return { id: block.id, group: block.group, points: [p] }; });
     }
     block.points = block.points.filter(function (p) { return !p.kind.setpoint; }).concat(block.points.filter(function (p) { return p.kind.setpoint; }));
     return [block];
   }));
   // a zone set point with no zone temperature reading in the shown points: the name does not say what it sets (a coil of an air handler has one too)
   blocks.forEach(function (block) {
-    if (block.id === 'zone' && !block.points.some(function (p) { return !p.kind.setpoint; })) {
-      block.id = 'tempsp';
-      block.kind = { id: 'tempsp', label: BT_PANE_LABELS.tempsp, group: block.group, setpoint: true };
-    }
+    if (block.id === 'zone' && !block.points.some(function (p) { return !p.kind.setpoint; })) block.id = 'tempsp';
   });
   function rank(block) {
     var at = order.indexOf(block.id);
@@ -8525,7 +8536,9 @@ function btGraphCss() {
     '.tg-row{display:flex;align-items:center;gap:8px;padding:3px 4px 3px 14px;font-size:12px;color:var(--text);cursor:pointer;}',
     '.tg-row:hover{background:var(--s4);}',
     '.tg-row .tg-nm{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}',
-    '.tg-sum{font-size:12px;color:var(--text2);}',
+    '.tg-sum{font-size:12px;color:var(--text2);display:flex;flex-wrap:wrap;align-items:center;gap:2px 18px;}',
+    '.tg-sum .tg-flaggrp{margin-top:0;}',
+    '.tg-sum .tg-flaggrp:has(details[open]){flex-basis:100%;}',
     '.tg-tplpanel{width:400px;max-height:75vh;}',
     '.tg-tplhead{padding:6px 4px 2px;font-size:12px;font-weight:600;color:var(--text);}',
     '.tg-tplhead + .tg-tplunit, .tg-tplhead + .tg-tplhint{margin-top:2px;}',
@@ -8553,11 +8566,17 @@ function btGraphCss() {
     '.tg-unitline.tg-airnote{font-weight:400;font-size:12px;padding-top:0;}',
     '.tg-chk{display:inline-flex;align-items:center;gap:4px;font-size:12px;color:var(--text);cursor:pointer;margin-left:6px;}',
     '.tg-title{text-align:center;font-size:13px;font-weight:600;color:var(--text);}',
-    '.tg-legend{display:flex;flex-wrap:wrap;justify-content:center;gap:4px 16px;padding:3px 10px 4px;font-size:11px;color:var(--text);}',
-    '.tg-legend small{color:var(--text3);}',
-    ':root{--tg-series-1:#338ced;--tg-series-2:#e76624;--tg-series-3:#00a888;--tg-plot-bg:#2a3252;--tg-lane-4:#e8c23a;--tg-lane-5:#c47be0;--tg-lane-6:#ee7fae;--tg-lane-7:#9bd44e;--tg-lane-8:#4fd0e0;--tg-lane-9:#9a9cf5;--tg-lane-10:#d9a066;--tg-lane-11:#b8c4d6;--tg-lane-12:#5ad19a;}',
-    "[data-theme='light']{--tg-series-1:#257de0;--tg-series-2:#f47230;--tg-series-3:#00b894;--tg-plot-bg:#f5f7fc;--tg-lane-4:#a88400;--tg-lane-5:#a24bc4;--tg-lane-6:#d4487f;--tg-lane-7:#5f9a14;--tg-lane-8:#0894aa;--tg-lane-9:#5a5cdb;--tg-lane-10:#a8672a;--tg-lane-11:#5d6b82;--tg-lane-12:#0f9462;}",
-    '.tg-sw{display:inline-block;margin-right:5px;vertical-align:middle;}',
+    '.tg-legend{display:grid;gap:1px 14px;padding:3px 10px 4px;font-size:11px;color:var(--text);max-height:' + BT_GRAPH_LEGEND_MAX_H + 'px;overflow-y:auto;}',
+    '.tg-leg{display:flex;align-items:center;min-width:0;cursor:pointer;border-radius:4px;padding:0 3px;white-space:nowrap;}',
+    '.tg-leg:hover,.tg-leg.tg-leg-on{background:var(--s4);}',
+    '.tg-leg.tg-leg-off{opacity:.45;}',
+    '.tg-leg.tg-leg-off .tg-legname{text-decoration:line-through;}',
+    '.tg-showall{font-size:11px;color:var(--text);background:none;border:1px solid var(--border2);border-radius:4px;cursor:pointer;padding:0 6px;justify-self:start;}',
+    '.tg-legname{overflow:hidden;text-overflow:ellipsis;min-width:0;}',
+    '.tg-leg small,.tg-title small,.tg-unitline small{color:var(--text3);font-weight:400;margin-left:4px;flex-shrink:0;}',
+    ':root{--tg-series-1:#338ced;--tg-series-2:#e76624;--tg-series-3:#00a888;--tg-plot-bg:#2a3252;--tg-lane-4:#c47be0;--tg-lane-5:#5ad19a;--tg-lane-6:#9a9cf5;--tg-lane-7:#d9a066;--tg-lane-8:#4fd0e0;--tg-lane-9:#9bd44e;--tg-lane-10:#b8c4d6;--tg-lane-11:#e8c23a;--tg-lane-12:#ee7fae;}',
+    "[data-theme='light']{--tg-series-1:#257de0;--tg-series-2:#f47230;--tg-series-3:#00b894;--tg-plot-bg:#f5f7fc;--tg-lane-4:#a24bc4;--tg-lane-5:#0f9462;--tg-lane-6:#5a5cdb;--tg-lane-7:#a8672a;--tg-lane-8:#0894aa;--tg-lane-9:#5f9a14;--tg-lane-10:#5d6b82;--tg-lane-11:#a88400;--tg-lane-12:#d4487f;}",
+    '.tg-sw{display:inline-block;margin-right:5px;vertical-align:middle;flex-shrink:0;}',
     '.tg-cv{display:block;width:100%;cursor:grab;}',
     '.tg-cv.tg-drag{cursor:grabbing;}',
     '.tg-axis{display:block;width:100%;}',
@@ -8852,7 +8871,7 @@ function btGraphRefreshUnits() {
 
 /* ── TREND GRAPHS TREE (backlog 789041bb) ────────────────────────────────────────
    The tree of the Trend Graphs page is BasTree (the one tree): project > building > area > unit. A click on a unit draws its points, a click
-   on an area or a building draws the zone temperatures of its units, 12 points at most (BT_GRAPH_MAX_SERIES). Nothing is stored but the
+   on an area or a building draws the zone temperatures of its units, all of them. Nothing is stored but the
    Hide tree / Show tree choice and the open branches (localStorage, this browser). A tick in the Select panel ends the tree selection. */
 var BT_TREE_KEY = 'ch_trendgraphs_tree';
 var BT_TREE_OPEN_KEY = 'ch_trendgraphs_tree_open';
@@ -8989,7 +9008,7 @@ function btTreeSelect(node) {
     _btTree.view.update(_btTree.units, kept); // a project opens; the graph stays as it is
     return;
   }
-  _btTree.sel = { id: node.id, label: node.label, kind: node.kind, page: 0 };
+  _btTree.sel = { id: node.id, label: node.label, kind: node.kind };
   _btTemplate.scopeId = ''; // the tree row is the scope of the menu again (one chosen in the menu list earlier is forgotten)
   if (!_btTemplate.id) _btTemplate.unitKey = ''; // the unit of the tree row is the unit of the menu; one chosen in the menu earlier is forgotten
   if (typeof btTcTreeChanged === 'function' && btTcTreeChanged()) return; // the list of faults and energy follows the row; no graph is drawn and nothing downloads
@@ -9007,7 +9026,7 @@ function btTreeSelectNewest() {
     return nodes.some(function (node) {
       if (node.kind !== 'unit') return find(node.children);
       if (node.unitKey !== newest.unitKey) return false;
-      _btTree.sel = { id: node.id, label: node.label, kind: node.kind, page: 0, auto: true }; // auto: the page chose it, not the user (the Faults and energy list then shows all units)
+      _btTree.sel = { id: node.id, label: node.label, kind: node.kind, auto: true }; // auto: the page chose it, not the user (the Faults and energy list then shows all units)
       return true;
     });
   })(BasTree.build(_btTree.units, { order: 'natural' }));
@@ -9023,27 +9042,11 @@ function btTreeIsZoneTemp(point) {
 
 /** The points a tree row stands for, and the line that says what is shown. { points, note }. */
 function btTreePick(sel, unitKeys) {
-  var pageSize = BT_GRAPH_MAX_SERIES;
   if (sel.kind === 'unit') {
     var own = _btG.points.filter(function (p) { return p.unitKey === unitKeys[0]; });
     if (!own.length) return { points: [], note: { text: 'No points to show for ' + sel.label + '.' } };
-    // the most useful first, a reading never apart from its set point; a unit of more than one page shows the rest page by page
-    var pages = btGraphChunkBlocks(btGraphArrange(own, btGraphUnitIsBox(unitKeys[0])), pageSize);
-    sel.page = Math.min(sel.page, pages.length - 1);
-    if (pages.length === 1) return { points: pages[0], note: null };
-    var before = 0;
-    for (var pg = 0; pg < sel.page; pg++) before += pages[pg].length;
-    var onPage = pages[sel.page];
-    return {
-      points: onPage,
-      note: {
-        text: sel.page === 0
-          ? onPage.length + ' of ' + own.length + ' points are shown, the most useful first: each reading with its set point.'
-          : 'Points ' + (before + 1) + ' to ' + (before + onPage.length) + ' of ' + own.length + '.',
-        pages: pages.length,
-        more: own.length - pages[0].length,
-      },
-    };
+    // all points of the unit, the most useful first, a reading never apart from its set point
+    return { points: btGraphFlattenBlocks(btGraphArrange(own, btGraphUnitIsBox(unitKeys[0]))), note: null };
   }
   var zones = [];
   var withoutZone = [];
@@ -9053,15 +9056,11 @@ function btTreePick(sel, unitKeys) {
     else withoutZone.push(key);
   });
   if (!zones.length) return { points: [], note: { text: 'No zone temperature in ' + sel.label + '.' } };
-  var pages = Math.ceil(zones.length / pageSize);
-  sel.page = Math.min(sel.page, pages - 1);
-  var from = sel.page * pageSize;
-  var shown = zones.slice(from, from + pageSize);
   var labelOf = {};
   _btTree.units.forEach(function (u) { labelOf[u.key] = u.program; });
-  var text = 'Zone temperatures ' + (from + 1) + ' to ' + (from + shown.length) + ' of ' + zones.length + '.';
+  var text = 'Zone temperatures: ' + zones.length + '.';
   if (withoutZone.length) text += ' ' + withoutZone.length + (withoutZone.length === 1 ? ' unit' : ' units') + ' with no zone temperature point.';
-  return { points: shown, note: { text: text, labels: withoutZone.map(function (key) { return labelOf[key]; }), pages: pages } };
+  return { points: zones, note: { text: text, labels: withoutZone.map(function (key) { return labelOf[key]; }) } };
 }
 
 /** Draw what the selected tree row stands for. A shared unit that is not here is downloaded first (only the units this click needs). */
@@ -9082,15 +9081,19 @@ function btTreeApply() {
   btTreePick(sel, unitKeys).points.forEach(function (p) {
     if (p.remote && remoteKeys.indexOf(p.unitKey) < 0) remoteKeys.push(p.unitKey);
   });
-  Promise.all(remoteKeys.map(btGraphLoadUnit)).then(function () {
+  // more than BT_GRAPH_REMOTE_ASK_UNITS units of the row are not in this browser: draw the units that are here, and a button loads the others
+  var waiting = remoteKeys.length > BT_GRAPH_REMOTE_ASK_UNITS && !sel.loadAll;
+  Promise.all(waiting ? [] : remoteKeys.map(btGraphLoadUnit)).then(function () {
     if (_btTree.token !== token || _btG !== ctx) return; // a newer click, or a new render that applies the row again
     var picked = btTreePick(sel, unitKeys); // again: a downloaded unit has its samples now (a lane that is on/off is known only then)
     _btTree.note = picked.note;
+    if (waiting) _btTree.note = Object.assign({}, picked.note, { loadCount: remoteKeys.length, text: picked.note.text + ' ' + remoteKeys.length + ' units are not in this browser.' });
     var loaded = picked.points.filter(function (p) { return !p.remote; });
-    if (!picked.points.length) ctx.selected = {}; // nothing to show for this row: the graph of an earlier row must not stand under its name
+    var nothingToDraw = !picked.points.length || (waiting && !loaded.length);
+    if (nothingToDraw) ctx.selected = {}; // nothing to show for this row: the graph of an earlier row must not stand under its name
     if (!loaded.length) {
       btGraphRefreshPanel(); // the note and the flags of the units that did not load
-      if (!picked.points.length) btGraphBuildCharts();
+      if (nothingToDraw) btGraphBuildCharts();
       return;
     }
     ctx.commonScale = sel.kind !== 'unit'; // the zones of an area or a building are drawn on one scale, to compare them
@@ -9102,33 +9105,22 @@ function btTreeApply() {
   });
 }
 
-/** The tree note in the line under the toolbar: the text, the units with no zone temperature, and the page buttons. */
+/** The tree note in the line under the toolbar: the text and the units with no zone temperature. */
 function btTreeNoteHtml() {
   var note = _btTree.note;
   if (!_btG || _btG.scope.projId !== null || !_btTree.sel || !note) return '';
-  var page = _btTree.sel.page;
-  var buttons = '';
-  if (note.pages > 1 && note.more !== undefined && page === 0) {
-    buttons = ' <button class="tg-btn" id="tg-tree-next" type="button">Show the other ' + note.more + (note.more === 1 ? ' point' : ' points') + '</button>';
-  } else if (note.pages > 1) {
-    var step = note.more !== undefined ? '' : ' ' + BT_GRAPH_MAX_SERIES; // the zone pages hold 12 each; the pages of a unit hold what fits together
-    buttons = ' <button class="tg-btn" id="tg-tree-prev" type="button"' + (page === 0 ? ' disabled' : '') + '>Previous' + step + '</button> ' +
-      '<button class="tg-btn" id="tg-tree-next" type="button"' + (page >= note.pages - 1 ? ' disabled' : '') + '>Next' + step + '</button>';
-  }
   var names = note.labels && note.labels.length
     ? '<details><summary>Show units</summary><div class="tg-flaglist">' + note.labels.map(function (l) { return _escHtml(l); }).join(', ') + '</div></details>'
     : '';
-  return '<div class="tg-flaggrp" id="tg-tree-note"><span id="tg-tree-text">' + _escHtml(note.text) + '</span>' + names + buttons + '</div>';
+  var load = note.loadCount ? ' <button class="tg-btn" id="tg-tree-load" type="button" onclick="btTreeLoadAll()">Load these ' + note.loadCount + ' units</button>' : '';
+  return '<div class="tg-flaggrp" id="tg-tree-note"><span id="tg-tree-text">' + _escHtml(note.text) + '</span>' + names + load + '</div>';
 }
 
-function btTreeWireNote() {
-  [['tg-tree-prev', -1], ['tg-tree-next', 1]].forEach(function (button) {
-    var el = document.getElementById(button[0]);
-    if (el) el.onclick = function () {
-      _btTree.sel.page += button[1];
-      btTreeApply();
-    };
-  });
+/** The button "Load these units" of the tree note: the user wants the download of every unit of this row. */
+function btTreeLoadAll() {
+  if (!_btTree.sel) return;
+  _btTree.sel.loadAll = true;
+  btTreeApply();
 }
 
 /** The user ticked or cleared a point by hand: the tree row no longer stands for the graph. */
@@ -9143,13 +9135,11 @@ function btTreeManualChange() {
 /* ── TREND GRAPH TEMPLATES (backlog 5e6f2da2) ────────────────────────────────────────────────────────────────────────────
    The Templates menu next to Select. A template (app/trend-templates.js, the slot list as data) fills the same selected-point list as the tree and Select:
    ONE UNIT = the points of the chosen unit that fit the slots; MANY UNITS = the points of a scope (a building or an area of the tree) that fit the slot.
-   The chosen template stays when another unit is clicked in the tree. Nothing is stored (the state is in memory only). Pages of BT_GRAPH_MAX_SERIES lines
-   come from btGraphChunkBlocks, as the tree pages do; a unit that is not in this browser is downloaded with btGraphLoadUnit, only for the page shown. */
-var _btTemplate = { id: '', unitKey: '', scopeId: '', page: 0, confirmed: {}, unitSearch: '', note: null, token: null, scopeKey: '' };
+   The chosen template stays when another unit is clicked in the tree. Nothing is stored (the state is in memory only). All points are drawn (no pages); a unit that is not in this browser is downloaded with btGraphLoadUnit. */
+var _btTemplate = { id: '', unitKey: '', scopeId: '', confirmed: {}, unitSearch: '', note: null, token: null, scopeKey: '' };
 
 function btTemplateClear() {
   _btTemplate.id = '';
-  _btTemplate.page = 0;
   _btTemplate.confirmed = {};
   _btTemplate.note = null;
   _btTemplate.token = null;
@@ -9254,53 +9244,35 @@ function btTemplateMenuModel() {
   return model;
 }
 
-/** The points a template shows on its page, and the line that says what is shown: { points, note: { text, pages, labels, pageKey } }. */
+/** The points a template shows, and the line that says what is shown: { points, note: { text, labels, remoteTotal, confirmKey } }. */
 function btTemplatePick(template) {
   var state = _btTemplate;
-  var pageSize = BT_GRAPH_MAX_SERIES;
   if (template.group === 'unit') {
     var unitPoints = btTemplateUnitPoints(state.unitKey);
     if (!unitPoints.length) return { points: [], note: { text: 'Choose a unit first.' } };
     var picked = TrendTemplates.pickUnit(template, unitPoints);
     if (!picked.enabled) return { points: [], note: { text: template.label + ': ' + picked.reason + '.' } };
-    var unitPages = btGraphChunkBlocks(btGraphArrange(picked.points, btGraphUnitIsBox(state.unitKey)), pageSize);
-    state.page = Math.min(state.page, unitPages.length - 1);
     return {
-      points: unitPages[state.page],
-      note: { text: TrendTemplates.unitSummary(template, picked) + (unitPages.length > 1 ? ' Page ' + (state.page + 1) + ' of ' + unitPages.length + '.' : ''), pages: unitPages.length, step: '', remoteTotal: 0, confirmKey: template.id + '|' + state.unitKey },
+      points: btGraphFlattenBlocks(btGraphArrange(picked.points, btGraphUnitIsBox(state.unitKey))),
+      note: { text: TrendTemplates.unitSummary(template, picked), remoteTotal: 0, confirmKey: template.id + '|' + state.unitKey },
     };
   }
   var scopes = btTemplateScopes();
   var scope = btTemplateScopeOf(scopes);
   var pickedMany = TrendTemplates.pickMany(template, btTemplateScopeUnits(scope));
   if (!pickedMany.points.length) return { points: [], note: { text: template.label + ': ' + TrendTemplates.manyAvailability(template, pickedMany, scope.label).reason + '.' } };
-  // one zone with its set points is one block (a pane): never split between two pages
-  var blocks = template.layout === 'perUnit'
-    ? pickedMany.units.map(function (unit) { return { points: unit.points }; })
-    : pickedMany.points.map(function (p) { return { points: [p] }; });
-  var pages = btGraphChunkBlocks(blocks, pageSize);
-  state.page = Math.min(state.page, pages.length - 1);
   function remoteUnitCount(points) {
     var seen = {};
     points.forEach(function (p) { if (p.remote) seen[p.unitKey] = true; });
     return Object.keys(seen).length;
   }
-  function count(points) {
-    if (template.layout !== 'perUnit') return points.length;
-    var seen = {};
-    points.forEach(function (p) { seen[p.unitKey] = true; });
-    return Object.keys(seen).length;
-  }
-  var before = 0;
-  for (var pg = 0; pg < state.page; pg++) before += count(pages[pg]);
-  var shown = count(pages[state.page]);
+  // a template of one pane for each zone: the points of every unit, in the order of the units
+  var points = template.layout === 'perUnit' ? [].concat.apply([], pickedMany.units.map(function (unit) { return unit.points; })) : pickedMany.points;
   var total = template.layout === 'perUnit' ? pickedMany.units.length : pickedMany.points.length;
   return {
-    points: pages[state.page],
+    points: points,
     note: {
-      text: TrendTemplates.manySummary(template, pickedMany, scope.label, before + 1, before + shown, total),
-      pages: pages.length,
-      step: template.layout === 'perUnit' ? '' : ' ' + pageSize, // a page of zone panes holds fewer zones than lines
+      text: TrendTemplates.manySummary(template, pickedMany, scope.label, total),
       labels: pickedMany.withoutLabels,
       remoteTotal: remoteUnitCount(pickedMany.points),
       confirmKey: template.id + '|' + scope.id,
@@ -9308,7 +9280,7 @@ function btTemplatePick(template) {
   };
 }
 
-/** Select what pickFn gives and draw it. A shared unit that is not here is downloaded first (the units of this page only); more than 12 of them wait for a click. */
+/** Select what pickFn gives and draw it. A shared unit that is not here is downloaded first; more than BT_GRAPH_REMOTE_ASK_UNITS of them wait for a click. */
 function btTemplateShow(pickFn, options) {
   var ctx = _btG;
   var state = _btTemplate;
@@ -9322,8 +9294,8 @@ function btTemplateShow(pickFn, options) {
   });
   state.note = first.note;
   _btTree.note = null;
-  // more than 12 units of the scope are not in this browser: the count and a button first (the click loads the units of the page shown; the next pages follow by themselves)
-  if (options.gate && remoteKeys.length && first.note.remoteTotal > BT_GRAPH_MAX_SERIES && !state.confirmed[first.note.confirmKey]) {
+  // more than BT_GRAPH_REMOTE_ASK_UNITS units of the scope are not in this browser: the count and a button first (the click loads them all)
+  if (options.gate && remoteKeys.length && first.note.remoteTotal > BT_GRAPH_REMOTE_ASK_UNITS && !state.confirmed[first.note.confirmKey]) {
     state.note = Object.assign({}, first.note, { loadCount: remoteKeys.length, text: first.note.text + ' ' + first.note.remoteTotal + ' units of this scope are not in this browser.' });
     btGraphRenderSummary();
     return;
@@ -9371,7 +9343,6 @@ function btTemplateChoose(id) {
   if (!template || !_btG) return;
   var state = _btTemplate;
   state.id = id;
-  state.page = 0;
   state.confirmed = {};
   state.scopeKey = _btG.scope.projId + '|' + _btG.scope.bldgId;
   if (template.group === 'unit') state.unitKey = btTemplateCurrentUnitKey();
@@ -9393,13 +9364,13 @@ function btTemplateOverview() {
       });
     })(BasTree.build(_btTree.units, { order: 'natural' }));
     if (found) {
-      _btTree.sel = { id: found.id, label: found.label, kind: 'unit', page: 0 };
+      _btTree.sel = { id: found.id, label: found.label, kind: 'unit' };
       if (_btTree.view) _btTree.view.update(_btTree.units, found.id);
       btTreeApply();
       return;
     }
   }
-  var fakeSel = { kind: 'unit', label: btGraphUnitName(btTemplateUnitPoints(unitKey)[0]), page: 0 };
+  var fakeSel = { kind: 'unit', label: btGraphUnitName(btTemplateUnitPoints(unitKey)[0]) };
   btTemplateShow(function () { return btTreePick(fakeSel, [unitKey]); }, { gate: false, commonScale: false, paneLayout: '' });
 }
 
@@ -9420,7 +9391,6 @@ function btTemplateTreeClick(sel, unitKeys) {
     }
     if (state.unitKey !== unitKeys[0]) {
       state.unitKey = unitKeys[0];
-      state.page = 0;
       state.confirmed = {};
     }
   } else {
@@ -9430,7 +9400,6 @@ function btTemplateTreeClick(sel, unitKeys) {
     }
     if (state.scopeId !== sel.id) {
       state.scopeId = sel.id;
-      state.page = 0;
       state.confirmed = {};
     }
   }
@@ -9450,7 +9419,7 @@ function btTemplateClose() {
   else btGraphRenderSummary();
 }
 
-/** The line of the template under the toolbar: the text, the units with no point, the page buttons, the load button and the way back. */
+/** The line of the template under the toolbar: the text, the units with no point, the load button and the way back. */
 function btTemplateNoteHtml() {
   var state = _btTemplate;
   var note = state.note;
@@ -9463,10 +9432,6 @@ function btTemplateNoteHtml() {
   if (note.loadCount) {
     html += ' <button class="tg-btn" id="tg-tpl-load" type="button">Load these ' + note.loadCount + ' units</button>';
   }
-  if (note.pages > 1) {
-    html += ' <button class="tg-btn" id="tg-tpl-prev" type="button"' + (state.page === 0 ? ' disabled' : '') + '>Previous' + note.step + '</button> ' +
-      '<button class="tg-btn" id="tg-tpl-next" type="button"' + (state.page >= note.pages - 1 ? ' disabled' : '') + '>Next' + note.step + '</button>';
-  }
   html += ' <button class="tg-btn" id="tg-tpl-clear" type="button" title="' + (template && template.group === 'many' ? 'Close the template' : 'Back to the unit overview') + '">\u00D7 ' +
     (template && template.group === 'many' ? 'Close template' : 'Unit overview') + '</button></div>';
   return html;
@@ -9477,8 +9442,6 @@ function btTemplateWireNote() {
     var el = document.getElementById(id);
     if (el) el.onclick = handler;
   }
-  on('tg-tpl-prev', function () { _btTemplate.page--; btTemplateApply(); });
-  on('tg-tpl-next', function () { _btTemplate.page++; btTemplateApply(); });
   on('tg-tpl-load', function () {
     _btTemplate.confirmed[_btTemplate.note.confirmKey] = true;
     btTemplateApply();
@@ -9515,7 +9478,7 @@ function btTemplatePanes(points) {
   }
   return order.map(function (unitKey) {
     var own = byUnit[unitKey].slice().sort(function (a, b) { return rank(a) - rank(b); });
-    return { kind: own[0].kind, label: btGraphUnitName(own[0]), points: own, perUnit: true };
+    return { label: btGraphUnitName(own[0]), points: own, perUnit: true };
   });
 }
 
@@ -10636,11 +10599,13 @@ function btTzMakeReader(baseUrl) {
   };
 }
 
-/** Put the loader box above the graph on the Trend Graphs page. Only on localhost; on any other host the box is removed. */
+/** Put the loader box above the graph on the Trend Graphs page, and its button beside "Import Trend Data". Only on localhost; on any other host both are removed. */
 function btTzMountLoader() {
   var host = document.getElementById('trendgraphs-host');
   if (!host || !host.parentNode) return;
   var box = document.getElementById('tz-loader');
+  var buttonPlace = document.getElementById('tz-button'); // in the top row of the page (app/trend-checks-page.js)
+  if (buttonPlace) buttonPlace.innerHTML = btTzLoaderAvailable() ? '<button class="tg-btn" id="tz-open" type="button" onclick="btTzTogglePanel()">Trend zip folder</button>' : '';
   if (!btTzLoaderAvailable()) {
     if (box) box.parentNode.removeChild(box);
     return;
@@ -10799,7 +10764,7 @@ function btTzRenderLoader() {
   var box = document.getElementById('tz-loader');
   if (!box) return;
   var css =
-    '<style>#tz-loader{padding:6px 20px 0;display:flex;flex-direction:column;gap:6px;}' +
+    '<style>#tz-loader{padding:4px 20px 0;display:flex;flex-direction:column;gap:6px;}' +
     '#tz-loader .tz-bar{display:flex;align-items:center;gap:8px;flex-wrap:wrap;font-size:12px;color:var(--text);}' +
     '#tz-loader input[type=number]{width:64px;background:var(--s3);border:1px solid var(--border);border-radius:6px;color:var(--text);padding:5px 6px;font-size:12px;}' +
     '#tz-loader .tz-out{border:1px solid var(--border);border-radius:6px;overflow:hidden;}' +
@@ -10816,7 +10781,6 @@ function btTzRenderLoader() {
   var busy = _btFolder.running ? ' disabled' : '';
   var groups = btTzProblemGroups(_btTz.problems.concat(_btTz.transient));
   var html = css;
-  html += '<div class="tz-line" id="tz-line" role="status">' + _escHtml(btFolderLineText()) + '</div>';
   if (groups.length) {
     html +=
       '<details id="tz-problems"' + (wasOpen ? ' open' : '') + '><summary>' + btTzAttentionText(groups.length) + '</summary><ul>' +
@@ -10833,7 +10797,7 @@ function btTzRenderLoader() {
         .join('') +
       '</ul>' + btTzChoiceHtml(_btTz.choose, 'loader') + '</details>';
   }
-  html += '<div class="tz-bar"><button class="tg-btn" id="tz-open" type="button" onclick="btTzTogglePanel()">Trend zip folder</button></div>';
+  html += '<div class="tz-bar"><span class="tz-line" id="tz-line" role="status">' + _escHtml(btFolderLineText()) + '</span></div>';
   if (_btTz.open) {
     html +=
       '<div class="tz-bar"><span>Each unit is stored in the project whose Equipment Matrix holds it. New zips load by themselves.</span>' +
@@ -11215,7 +11179,7 @@ function btGraphRenderSummary() {
   var el = document.getElementById('tg-sum');
   if (!el || !_btG) return;
   var groups = btGraphSummaryGroups();
-  var html = '<div>' + _escHtml(btGraphSummaryBase()) + '</div>' + (_btG.limitMsg ? '<div class="tg-flaggrp">' + _escHtml(_btG.limitMsg) + '</div>' : '') + btTemplateNoteHtml() + btTreeNoteHtml();
+  var html = '<div>' + _escHtml(btGraphSummaryBase()) + '</div>' + btTemplateNoteHtml() + btTreeNoteHtml();
   var notShared = false;
   groups.forEach(function (g) {
     if (g.kind === 'Not shared') notShared = true;
@@ -11232,7 +11196,6 @@ function btGraphRenderSummary() {
       (_btGraphShareMsg ? ' <span id="tg-share-msg">' + _escHtml(_btGraphShareMsg) + '</span>' : '') + '</div>';
   }
   el.innerHTML = html;
-  btTreeWireNote();
   btTemplateWireNote();
   var btn = document.getElementById('tg-share');
   if (btn) btn.addEventListener('click', btGraphShareClick);
@@ -11403,9 +11366,6 @@ function btGraphBuild() {
     '<button class="tg-btn" id="tg-zout" type="button">Zoom out</button>' +
     '<button class="tg-btn" id="tg-reset" type="button">Reset</button>' +
     '<label class="tg-chk" title="A box is shown with the supply air temperature and the supply fan of its air handler, when the site knows its air handler"><input type="checkbox" id="tg-air"' + (btGraphAirShown() ? ' checked' : '') + ' /> Show its air handler</label>' +
-    (_btG.scope.projId === null
-      ? '<button class="tg-btn" id="tg-import" type="button" style="margin-left:auto" onclick="btOpenImportModal(true)">Import Trend Data</button>'
-      : '') +
     '</div>' +
     '<div class="tg-sum" id="tg-sum"></div>' +
     '<div class="tg-charts" id="tg-charts"></div>' +
@@ -11418,7 +11378,6 @@ function btGraphBuild() {
 
 /** After a point was selected or cleared: summary, window, charts. */
 function btGraphSelectionChanged(keepWindow) {
-  _btG.limitMsg = '';
   btGraphRenderSummary();
   if (!btGraphExtentOfView()) return;
   if (keepWindow && _btG.t0 !== undefined) btGraphSetWindow(_btG.t0, _btG.t1);
@@ -11590,12 +11549,6 @@ function btGraphWireToolbar() {
     if (!row) return;
     var key = row.getAttribute('data-key');
     if (e.target.checked) {
-      if (btGraphSelectedPoints().length >= BT_GRAPH_MAX_SERIES) {
-        e.target.checked = false;
-        _btG.limitMsg = 'Up to ' + BT_GRAPH_MAX_SERIES + ' points at once. Clear one first.';
-        btGraphRenderSummary();
-        return;
-      }
       var pt = _btG.points.filter(function (p) {
         return p.key === key;
       })[0];
@@ -11662,7 +11615,6 @@ function btGraphWireToolbar() {
 }
 
 var BT_GRAPH_LANE_EXTRA = 9; // on/off lanes never cross, so lanes 4-12 only need distinct, readable colors (--tg-lane-4..12)
-var BT_GRAPH_PANE_MAX = 3; // lines cross, so every pair must stay apart: only 3 colors pass the colorblind check for all pairs
 
 /** "Project / Building / Unit Point": the name of a line that shares a pane with lines of another project or building. */
 function btGraphLineLabel(p) {
@@ -11743,22 +11695,9 @@ function btGraphAirPlan(points, box, source) {
   return { state: 'ready', name: source, unitKey: unitKey, sat: (named[0] || temps[0]) || null, fan: fans[0] || null };
 }
 
-/** Put the air handler lines in the panes of the box: its supply air temperature in the pane of the box supply air temperature (a pane of its own when that is full or absent), its fan lane in the on/off pane. */
+/** Put the air handler lines on the chart of the box: its supply air temperature with the lines, its supply fan as one more lane. */
 function btGraphAirPanes(panes, plan) {
-  if (plan.sat) {
-    var host = panes.filter(function (pane) { return !pane.kind.binary && pane.kind.id === 'supply' && pane.points.length < BT_GRAPH_PANE_MAX; })[0];
-    if (host) host.points.push(plan.sat);
-    else {
-      var after = 0;
-      panes.forEach(function (pane, at) { if (!pane.kind.binary) after = at + 1; });
-      panes.splice(after, 0, { kind: plan.sat.kind, label: 'Air handler supply air temperature', points: [plan.sat] });
-    }
-  }
-  if (plan.fan) {
-    var lane = panes.filter(function (pane) { return pane.kind.binary; })[0];
-    if (lane) lane.points.push(plan.fan);
-    else panes.push({ kind: plan.fan.kind, label: plan.fan.kind.label, points: [plan.fan] });
-  }
+  [plan.sat, plan.fan].forEach(function (p) { if (p) panes[0].points.push(p); });
 }
 
 /** The times a fan status point is off: [[from, to], ...] ms. Only between two samples that are no farther apart than the gap limit of the point (an unknown stretch is not shaded). */
@@ -11824,21 +11763,9 @@ function btGraphLineName(pane, p) {
   return pane.mixed ? btGraphLineLabel(p) : (_btG.showUnit && !pane.perUnit ? btGraphUnitName(p) + ' ' : '') + p.name; // a zone pane names its zone in the title
 }
 
-/** Blocks (btGraphArrange) in chunks of at most size lines; a block is never split between two chunks (only a block longer than size is). */
-function btGraphChunkBlocks(blocks, size) {
-  var chunks = [[]];
-  blocks.forEach(function (block) {
-    var rest = block.points.slice();
-    while (rest.length) {
-      var current = chunks[chunks.length - 1];
-      if (current.length + rest.length <= size) {
-        current.push.apply(current, rest);
-        rest = [];
-      } else if (!current.length) current.push.apply(current, rest.splice(0, size));
-      else chunks.push([]);
-    }
-  });
-  return chunks;
+/** The points of the blocks of btGraphArrange, in their order (a reading stays next to its set point). */
+function btGraphFlattenBlocks(blocks) {
+  return [].concat.apply([], blocks.map(function (block) { return block.points; }));
 }
 
 /**
@@ -11875,34 +11802,152 @@ function btGraphCommonScale(points) {
   return scale;
 }
 
-/** Swatch (short line) in the point's color, for the legend and the tooltip. */
+/** Swatch (short line) in the point's color and line style, for the legend and the tooltip. */
 function btGraphSwatch(p) {
-  return '<svg class="tg-sw" width="18" height="8" aria-hidden="true"><line x1="1" y1="4" x2="17" y2="4" stroke="' + p.color + '" stroke-width="2.5"/></svg>';
+  return '<svg class="tg-sw" width="24" height="8" aria-hidden="true"><line x1="1" y1="4" x2="23" y2="4" stroke="' + p.color + '" stroke-width="2.5"' +
+    (p.dashCss ? ' stroke-dasharray="' + p.dashCss + '"' : '') + '/></svg>';
+}
+
+/** The look of line number index of a pane: 12 colors x 3 styles (BT_GRAPH_LINE_STYLES), the 12 solid first, then dashed, then dotted; after the last it repeats. */
+function btGraphLineLook(index, palette) {
+  var slot = index % (palette.length * BT_GRAPH_LINE_STYLES.length);
+  var style = BT_GRAPH_LINE_STYLES[Math.floor(slot / palette.length)];
+  return { color: palette[slot % palette.length], dash: style.dash, dashCss: style.css };
 }
 
 /**
- * One color per line in a pane (a pane holds at most BT_GRAPH_PANE_MAX lines). The color follows the point, not its place
- * in the selection: the start color is the point's rank among ALL points of its kind; a color already used in the pane
- * moves the point to the next free color.
+ * One color and line style per line of a chart. The look follows the point, not its place in the selection. A chart of one unit: the place of the point among
+ * ALL points of that unit (the 12 solid looks first). A chart of several units: the rank of the point among all points of its kind. A chart of up to 36 lines
+ * moves a point whose look is already used to the next free one (every line is different); a chart of more lines keeps the look of each point (the looks repeat,
+ * and no look changes when a point comes or goes). The lines of the air handler of a box come last, so they never change a look of the box.
+ * An on/off lane is solid and takes a color that no line has while there is one; when every color is in use it takes the first free look (dashed).
  */
-function btGraphAssignColors(panes, palette, lanePalette) {
-  var rankInKind = {};
-  var kindCount = {};
-  _btG.points.forEach(function (p) {
-    var k = p.kind.id;
-    kindCount[k] = kindCount[k] || 0;
-    rankInKind[p.key] = kindCount[k]++;
-  });
+function btGraphAssignColors(panes, lanePalette) {
+  var airKeys = (_btG.air && _btG.air.keys) || {};
   panes.forEach(function (pane) {
-    var used = {};
-    var pal = pane.kind.binary && lanePalette ? lanePalette : palette;
-    pane.points.forEach(function (p) {
-      var idx = rankInKind[p.key] % pal.length;
-      for (var tries = 0; tries < pal.length && used[idx]; tries++) idx = (idx + 1) % pal.length;
-      used[idx] = true;
-      p.color = pal[idx];
+    var own = pane.points.filter(function (p) { return !airKeys[p.key]; });
+    var startOf = btGraphLookRanks(own);
+    var used = {}; // look -> true
+    var usedColor = {};
+    var lines = pane.points.filter(function (p) { return !p.kind.binary; });
+    var slots = lanePalette.length * BT_GRAPH_LINE_STYLES.length;
+    own.concat(pane.points.filter(function (p) { return airKeys[p.key]; })).forEach(function (p) {
+      var idx = startOf[p.key] || 0;
+      var tries;
+      if (p.kind.binary) {
+        idx = idx % lanePalette.length;
+        for (tries = 0; tries < lanePalette.length && usedColor[idx]; tries++) idx = (idx + 1) % lanePalette.length;
+        if (used[idx]) { // every color is in use and a line has this solid look: the lane takes the first look that is free (dashed), so no two lines have the same color and style
+          for (tries = 0; tries < slots && used[tries]; tries++);
+          if (tries < slots) idx = tries;
+        }
+        used[idx] = true;
+      } else {
+        idx = idx % slots;
+        if (lines.length <= slots) {
+          for (tries = 0; tries < slots && used[idx]; tries++) idx = (idx + 1) % slots;
+          used[idx] = true;
+        }
+      }
+      usedColor[idx % lanePalette.length] = true;
+      var look = btGraphLineLook(idx, lanePalette);
+      p.color = look.color;
+      p.dash = look.dash;
+      p.dashCss = look.dashCss;
     });
   });
+}
+
+/** The first look of each point: { point key: number }. One unit: its place in the unit; several units: its rank among all points of its kind. */
+function btGraphLookRanks(points) {
+  var ranks = {};
+  var unitKey = points.length && points.every(function (p) { return p.unitKey === points[0].unitKey; }) ? points[0].unitKey : '';
+  if (unitKey) {
+    var whole = _btG.points.filter(function (p) { return p.unitKey === unitKey; });
+    btGraphFlattenBlocks(btGraphArrange(whole, btGraphUnitIsBox(unitKey))).forEach(function (p, at) { ranks[p.key] = at; });
+    return ranks;
+  }
+  var countOfKind = {};
+  _btG.points.forEach(function (p) {
+    countOfKind[p.kind.id] = countOfKind[p.kind.id] || 0;
+    ranks[p.key] = countOfKind[p.kind.id]++;
+  });
+  return ranks;
+}
+
+/* ---- the scales of a chart ---- */
+
+/** The lowest and highest value of a point (kept with the point until its samples change). */
+function btGraphValueRange(p) {
+  if (p.rangeOf !== p.y) {
+    var low = Infinity;
+    var high = -Infinity;
+    for (var i = 0; i < p.y.length; i++) {
+      if (p.y[i] < low) low = p.y[i];
+      if (p.y[i] > high) high = p.y[i];
+    }
+    p.rangeOf = p.y;
+    p.valueRange = [low, high];
+  }
+  return p.valueRange;
+}
+
+/** The Y scale of a point: { id, name } (BT_KIND_SCALE). A speed or a humidity that does not fit 0 to 100, and a point of no known kind, has a scale of its own. */
+function btGraphScaleOf(p) {
+  var scale = BT_KIND_SCALE[p.kind.id];
+  if (!scale) return { id: 'point ' + p.key, name: p.name };
+  if (scale.id === 'percent' && p.kind.id !== 'percent') {
+    var range = btGraphValueRange(p);
+    if (range[0] < -0.5 || range[1] > 100.5) return { id: p.kind.id, name: scale.name };
+  }
+  return scale;
+}
+
+/** The points of a chart that are drawn (a click on a legend entry hides its line). */
+function btGraphShownPoints(pane) {
+  return pane.points.filter(function (p) { return !_btG.hidden[p.key]; });
+}
+
+/** The scales of the drawn lines, in the order of the lines: [{ id, name, points, common }]. The lanes have none. */
+function btGraphScales(pane) {
+  var scales = [];
+  var byId = {};
+  btGraphShownPoints(pane).forEach(function (p) {
+    if (p.kind.binary) return;
+    var own = btGraphScaleOf(p);
+    var scale = byId[own.id];
+    if (!scale) {
+      scale = byId[own.id] = { id: own.id, names: [], points: [], common: !!pane.common };
+      scales.push(scale);
+    }
+    if (scale.names.indexOf(own.name) < 0) scale.names.push(own.name);
+    scale.points.push(p);
+  });
+  scales.forEach(function (scale) { scale.name = scale.names.join(', '); });
+  return scales;
+}
+
+/** The number of Y axes that fit a chart of this width. The other scales keep their lines; their values are under the pointer, and the axis comes with the pointer on the legend entry. */
+function btGraphMaxAxes(width) {
+  return width >= 1100 ? 4 : width >= 700 ? 3 : 2;
+}
+
+/** The sides of the plot (all charts of the page and the time axis share them): room for the axes that are shown. */
+function btGraphSetSides() {
+  var most = _btG.panes.reduce(function (max, pane) { return Math.max(max, pane.scales.length); }, 1);
+  _btG.axisCount = Math.min(most, btGraphMaxAxes(_btG.width));
+  var onLeft = Math.ceil(_btG.axisCount / 2);
+  var onRight = Math.floor(_btG.axisCount / 2);
+  _btG.plotLeft = BT_GRAPH_SIDE_W + BT_GRAPH_AXIS_W * onLeft;
+  _btG.plotRight = onRight ? BT_GRAPH_SIDE_W + BT_GRAPH_AXIS_W * onRight : BT_GRAPH_NO_AXIS_W;
+}
+
+/** The scales that have an axis: the first ones; the scale of the highlighted line takes the first place when it is not among them. */
+function btGraphAxisScales(pane, hotKey) {
+  var shown = pane.scales.slice(0, _btG.axisCount);
+  var hot = pane.scales.filter(function (scale) { return scale.points.some(function (p) { return p.key === hotKey; }); })[0];
+  if (hot && shown.indexOf(hot) < 0) shown[0] = hot;
+  return shown;
 }
 
 function btGraphThemeColors(root) {
@@ -11918,17 +11963,39 @@ function btGraphThemeColors(root) {
     text3: res('var(--text3)'),
     bg: res('var(--tg-plot-bg)'),
     border: res('var(--border2)'),
-    // dataviz reference palette, slots 1-3: the only 3 that pass the colorblind check for every pair (BT_GRAPH_PANE_MAX)
-    palette: ['var(--tg-series-1)', 'var(--tg-series-2)', 'var(--tg-series-3)'].map(res),
   };
-  // on/off lanes: the 3 series colors, then --tg-lane-4..12
-  out.lanePalette = out.palette.slice();
+  // the 12 line colors: the 3 series colors, then --tg-lane-4..12
+  out.lanePalette = ['var(--tg-series-1)', 'var(--tg-series-2)', 'var(--tg-series-3)'].map(res);
   for (var n = 4; n < 4 + BT_GRAPH_LANE_EXTRA; n++) out.lanePalette.push(res('var(--tg-lane-' + n + ')'));
   root.removeChild(probe);
   return out;
 }
 
-/** Build the pane cards (structure) for the selected points, then draw. */
+/** The distance from the top of the page to the top of an element, whatever the page is scrolled to. */
+function btGraphTopOnPage(el) {
+  var top = el.getBoundingClientRect().top;
+  for (var parent = el.parentElement; parent; parent = parent.parentElement) top += parent.scrollTop;
+  return top;
+}
+
+/** The height of each canvas: the one chart fills the free height of the window; the charts of the template "one chart for each zone" share it. */
+function btGraphSetHeights(host) {
+  var canvases = host.querySelectorAll('canvas.tg-cv');
+  if (!canvases.length) return;
+  var free = window.innerHeight - btGraphTopOnPage(canvases[0]) - 26 - 32; // the time axis and the space under it
+  _btG.panes.forEach(function (pane, at) {
+    var laneCount = pane.points.filter(function (p) { return p.kind.binary; }).length;
+    var lanesH = laneCount ? laneCount * BT_GRAPH_LANE_H + BT_GRAPH_LANE_GAP : 0;
+    var linesH = 0;
+    if (pane.points.length > laneCount) {
+      if (_btG.panes.length === 1) linesH = Math.min(BT_GRAPH_CHART_MAX_H, Math.max(BT_GRAPH_CHART_MIN_H, free - lanesH));
+      else linesH = Math.min(BT_GRAPH_ZONE_MAX_H, Math.max(BT_GRAPH_ZONE_MIN_H, Math.floor(free / _btG.panes.length) - 62)); // 62: the name and the legend of the zone
+    }
+    canvases[at].style.height = linesH + lanesH + 12 + 'px';
+  });
+}
+
+/** Build the chart (structure) of the selected points, then draw. */
 function btGraphBuildCharts() {
   var host = document.getElementById('tg-charts');
   if (!host) return;
@@ -11942,30 +12009,10 @@ function btGraphBuildCharts() {
   var unitKeys = Object.keys(multiUnit);
   var showUnit = unitKeys.length > 1;
   _btG.showUnit = showUnit;
-  // the panes in their fixed order (a box starts with the zone, an air handler with the supply air); a reading and its set point stay in one pane;
-  // a pane holds BT_GRAPH_PANE_MAX lines, a kind with more lines gets more panes (on/off lanes stay in one pane)
-  var blocksOf = {};
-  var paneIds = [];
-  btGraphArrange(sel, unitKeys.length > 0 && unitKeys.every(btGraphUnitIsBox)).forEach(function (block) {
-    if (!blocksOf[block.id]) {
-      blocksOf[block.id] = [];
-      paneIds.push(block.id);
-    }
-    blocksOf[block.id].push(block);
-  });
-  _btG.panes = [];
-  paneIds.forEach(function (id) {
-    var kind = blocksOf[id][0].kind;
-    if (kind.binary) {
-      _btG.panes.push({ kind: kind, label: kind.label, points: [].concat.apply([], blocksOf[id].map(function (block) { return block.points; })) });
-      return;
-    }
-    var chunks = btGraphChunkBlocks(blocksOf[id], BT_GRAPH_PANE_MAX);
-    chunks.forEach(function (chunk, part) {
-      _btG.panes.push({ kind: kind, label: kind.label + (chunks.length > 1 ? ' (' + (part + 1) + ' of ' + chunks.length + ')' : ''), points: chunk });
-    });
-  });
-  if (_btG.paneLayout === 'perUnit') _btG.panes = btTemplatePanes(sel); // a template of one pane for each zone
+  // ONE chart for all lines (Matt 2026-12-23), in their fixed order: a box starts with the zone, an air handler with the supply air; the on/off points are lanes under the lines
+  var isBox = unitKeys.length > 0 && unitKeys.every(btGraphUnitIsBox);
+  _btG.panes = [{ label: '', points: btGraphFlattenBlocks(btGraphArrange(sel, isBox)) }];
+  if (_btG.paneLayout === 'perUnit') _btG.panes = btTemplatePanes(sel); // the template of one chart for each zone
   // the zones of an area or a building share one scale, to compare them
   var hadCommon = !!_btG.common;
   _btG.common = null;
@@ -11984,12 +12031,17 @@ function btGraphBuildCharts() {
   });
   var wholePage = {};
   _btG.points.forEach(function (p) { wholePage[p.projId + '|' + p.bldgId] = true; });
+  // the dates of all lines together stand once beside the name of the unit; the dates of one line are in the tooltip of its legend entry
+  var drawn = [].concat.apply([], _btG.panes.map(function (pane) { return pane.points; }));
+  var firstOfAll = drawn.reduce(function (first, p) { return Math.min(first, p.first); }, Infinity);
+  var lastOfAll = drawn.reduce(function (last, p) { return Math.max(last, p.last); }, -Infinity);
   var unitLine =
-    '<div class="tg-unitline" id="tg-unitline">' + _escHtml(btGraphNameLine(firstPoints.map(btGraphUnitEntry), Object.keys(wholePage).length > 1)) + '</div>' +
+    '<div class="tg-unitline" id="tg-unitline">' + _escHtml(btGraphNameLine(firstPoints.map(btGraphUnitEntry), Object.keys(wholePage).length > 1)) +
+    (drawn.length ? ' <small>' + btGMdy(firstOfAll) + ' - ' + btGMdy(lastOfAll) + '</small>' : '') + '</div>' +
     (airNote ? '<div class="tg-unitline tg-airnote" id="tg-airnote">' + _escHtml(airNote) + '</div>' : '');
-  btGraphAssignColors(_btG.panes, _btG.theme.palette, _btG.theme.lanePalette);
+  btGraphAssignColors(_btG.panes, _btG.theme.lanePalette);
   _btG.panes.forEach(function (pane) {
-    if (pane.perUnit) pane.points.forEach(function (p, at) { p.color = _btG.theme.palette[at % _btG.theme.palette.length]; }); // the same line has the same color in every zone pane
+    if (pane.perUnit) pane.points.forEach(function (p, at) { var look = btGraphLineLook(at, _btG.theme.lanePalette); p.color = look.color; p.dash = look.dash; p.dashCss = look.dashCss; }); // the same line has the same look in the chart of every zone
     var places = {};
     pane.points.forEach(function (p) {
       places[p.projId + '|' + p.bldgId] = true;
@@ -12004,34 +12056,30 @@ function btGraphBuildCharts() {
     btGraphUpdateBar();
     return;
   }
-  var avail = Math.max(360, window.innerHeight - host.getBoundingClientRect().top - 66);
-  var onoffCount = _btG.panes.reduce(function (sum, pane) { return sum + (pane.kind.binary ? pane.points.length : 0); }, 0);
-  var analog = _btG.panes.filter(function (p) {
-    return !p.kind.binary;
-  });
-  var onoffH = onoffCount ? 26 * onoffCount + 20 : 0;
-  var chrome = 62; // card title + legend + padding
-  var plotH = analog.length ? Math.max(90, Math.floor((avail - onoffH - chrome * _btG.panes.length - 30) / analog.length)) : 0;
-  plotH = Math.min(plotH, 300);
+  // a line that the user hid stays hidden while it is on the chart; when it comes back later it is shown again
+  var stillHidden = {};
+  drawn.forEach(function (p) { if (_btG.hidden && _btG.hidden[p.key]) stillHidden[p.key] = true; });
+  _btG.hidden = stillHidden;
   var html = unitLine + _btG.panes
     .map(function (pane, pi) {
+      var names = pane.points.map(function (p) { return btGraphLineName(pane, p); });
+      var columnW = Math.min(420, Math.max(170, names.reduce(function (most, name) { return Math.max(most, name.length); }, 0) * 6 + 40)); // px: the longest name fits its column
       var legend = pane.points
-        .map(function (p) {
+        .map(function (p, at) {
           return (
-            '<span class="tg-leg">' + btGraphSwatch(p) +
-            _escHtml(btGraphLineName(pane, p)) +
-            ' <small>' + btGMdy(p.first) + ' - ' + btGMdy(p.last) + '</small></span>'
+            '<span class="tg-leg" data-key="' + _escHtml(p.key) + '" title="' + _escHtml(names[at]) + ', ' + btGMdy(p.first) + ' - ' + btGMdy(p.last) + ' (click: hide or show this line)">' + btGraphSwatch(p) +
+            '<span class="tg-legname">' + _escHtml(names[at]) + '</span><small class="tg-novalues" hidden>no values here</small></span>'
           );
         })
         .join('') +
         (_btG.air && _btG.air.spans
           ? '<span class="tg-leg"><svg class="tg-sw" width="18" height="10" aria-hidden="true"><rect x="1" y="0" width="16" height="10" fill="currentColor" fill-opacity="0.3"/></svg>' + _escHtml(_btG.air.name) + ' fan off</span>'
-          : '');
-      pane.height = pane.kind.binary ? onoffH : plotH;
+          : '') +
+        '<button class="tg-showall" type="button" hidden>Show all lines</button>';
       return (
-        '<div class="tg-card" data-pane="' + pi + '"><div class="tg-title"' + (showUnit ? '' : ' title="' + _escHtml(btGraphUnitName(pane.points[0])) + '"') + '>' + _escHtml(pane.label) + '</div>' +
-        '<div class="tg-legend">' + legend + '</div>' +
-        '<canvas class="tg-cv" data-pane="' + pi + '" style="height:' + pane.height + 'px"></canvas></div>'
+        '<div class="tg-card" data-pane="' + pi + '">' + (pane.perUnit ? '<div class="tg-title">' + _escHtml(pane.label) + '</div>' : '') +
+        '<div class="tg-legend" style="grid-template-columns:repeat(auto-fill,minmax(min(' + columnW + 'px,100%),1fr))">' + legend + '</div>' +
+        '<canvas class="tg-cv" data-pane="' + pi + '" style="height:0"></canvas></div>'
       );
     })
     .join('');
@@ -12039,6 +12087,7 @@ function btGraphBuildCharts() {
     '<canvas class="tg-axis" id="tg-axis" style="height:26px"></canvas>' +
     '<div class="tg-cross" id="tg-cross"></div><div class="tg-selbox" id="tg-selbox"></div><div class="tg-tip" id="tg-tip"></div>';
   host.innerHTML = html;
+  btGraphSetHeights(host);
   var dpr = window.devicePixelRatio || 1;
   var cw = host.clientWidth - 2; // the card border is 1 px each side; the axis canvas gets the same width and a 1 px margin
   Array.prototype.forEach.call(host.querySelectorAll('canvas'), function (cv) {
@@ -12145,11 +12194,11 @@ function btGraphWeekTicks() {
 
 /* ---- drawing ---- */
 
-function btGraphYRange(pane, period, w0, w1, v0, v1) {
+function btGraphYRange(scale, period, w0, w1, v0, v1) {
   var mn = Infinity;
   var mx = -Infinity;
-  var common = pane.common ? _btG.common : null; // the zones of an area or a building: the lines of all panes set one range, off-scale values left out
-  (common ? common.points : pane.points).forEach(function (p) {
+  var common = scale.common ? _btG.common : null; // the zones of an area or a building: the lines of all charts set one range, off-scale values left out
+  (common ? common.points : scale.points).forEach(function (p) {
     var s = btGraphSeriesFor(p, period, w0, w1);
     var lo = Math.max(0, btGraphLowerBound(s.t, v0) - 1);
     var hi = Math.min(s.t.length, btGraphLowerBound(s.t, v1 + 1) + 1);
@@ -12161,14 +12210,14 @@ function btGraphYRange(pane, period, w0, w1, v0, v1) {
     }
   });
   if (mn > mx) return [0, 1];
-  if (pane.kind.id === 'percent' && mn >= -0.5 && mx <= 100.5) return [Math.min(0, mn), Math.max(100, mx)];
+  if (scale.id === 'percent' && mn >= -0.5 && mx <= 100.5) return [Math.min(0, mn), Math.max(100, mx)];
   if (mx === mn) return [mn - 1, mx + 1];
   var pad = (mx - mn) * 0.08;
   return [mn - pad, mx + pad];
 }
 
 /** One series as a step line: per pixel column the first, lowest, highest and last value; held between real samples; a gap is not drawn. */
-function btGraphDrawSeries(ctx, s, v0, v1, x0, plotW, yMap, color, span) {
+function btGraphDrawSeries(ctx, s, v0, v1, x0, plotW, yMap, look, span) {
   var t = s.t;
   var y = s.y;
   var n = t.length;
@@ -12181,9 +12230,11 @@ function btGraphDrawSeries(ctx, s, v0, v1, x0, plotW, yMap, color, span) {
   var hi = btGraphLowerBound(t, v1 + 1); // first sample after the window
   var preIdx = lo > 0 ? lo - 1 : -1;
   var preY = preIdx >= 0 ? yMap(y[preIdx]) : null;
-  ctx.strokeStyle = color;
-  ctx.fillStyle = color;
-  ctx.lineWidth = 1.5;
+  ctx.strokeStyle = look.color;
+  ctx.fillStyle = look.color;
+  ctx.lineWidth = look.width;
+  ctx.globalAlpha = look.alpha;
+  ctx.setLineDash(look.dash);
   ctx.lineJoin = 'round';
   ctx.beginPath();
   var pen = false;
@@ -12268,19 +12319,70 @@ function btGraphDrawSeries(ctx, s, v0, v1, x0, plotW, yMap, color, span) {
   endSub();
   ctx.stroke();
   for (var d = 0; d < dots.length; d++) ctx.fillRect(dots[d][0] - 1.5, dots[d][1] - 1.5, 3, 3);
+  ctx.setLineDash([]);
+  ctx.globalAlpha = 1;
 }
 
-function btGraphDrawPane(cv, pane, ticks, w0, w1, v0, v1, frozen) {
+/** The line to highlight: the one of the legend entry under the pointer; '' when none. */
+function btGraphHighlightKey() {
+  return (_btG && _btG.hoverKey) || '';
+}
+
+/** Text that fits a length: cut with an ellipsis. */
+function btGraphFitText(ctx, text, room) {
+  if (ctx.measureText(text).width <= room) return text;
+  var cut = text;
+  while (cut.length > 1 && ctx.measureText(cut + '\u2026').width > room) cut = cut.slice(0, -1);
+  return cut + '\u2026';
+}
+
+/**
+ * One Y axis: its line, its numbers and its name (turned, outside the numbers). place 0 = left of the plot, 1 = right, 2 = outer left, 3 = outer right.
+ * The axis of a scale with one line has the color of that line.
+ */
+function btGraphDrawYAxis(ctx, scale, place, yOf, top, bot, plotW, hot) {
+  var onLeft = place % 2 === 0;
+  var out = Math.floor(place / 2) * BT_GRAPH_AXIS_W;
+  var x = onLeft ? _btG.plotLeft - out : _btG.plotLeft + plotW + out;
+  var toOutside = onLeft ? -1 : 1;
+  ctx.globalAlpha = scale.points.length === 1 || hot ? 1 : 0.4;
+  ctx.strokeStyle = scale.points.length === 1 ? scale.points[0].color : _btG.theme.text;
+  ctx.lineWidth = scale.points.length === 1 ? 2 : 1;
+  ctx.beginPath();
+  ctx.moveTo(x, top);
+  ctx.lineTo(x, bot);
+  ctx.stroke();
+  ctx.lineWidth = 1;
+  ctx.globalAlpha = 1;
+  ctx.fillStyle = hot ? _btG.theme.text : _btG.theme.text3;
+  ctx.textAlign = onLeft ? 'right' : 'left';
+  btNiceTicks(scale.yr[0], scale.yr[1], Math.max(3, Math.min(9, Math.round((bot - top) / 45)))).forEach(function (value) {
+    ctx.fillText(btGVal(value), x + toOutside * 6, Math.round(yOf(value)) + 0.5);
+  });
+  ctx.save();
+  ctx.translate(x + toOutside * (BT_GRAPH_AXIS_W - 7), (top + bot) / 2);
+  ctx.rotate(-Math.PI / 2);
+  ctx.textAlign = 'center';
+  ctx.fillText(btGraphFitText(ctx, scale.name, bot - top), 0, 0);
+  ctx.restore();
+}
+
+function btGraphDrawPane(cv, pane, ticks, w0, w1, v0, v1) {
   var ctx = cv.getContext('2d');
   var dpr = window.devicePixelRatio || 1;
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   var W = cv.width / dpr;
   var H = cv.height / dpr;
-  var L = BT_GRAPH_LEFT;
-  var plotW = W - L - BT_GRAPH_RIGHT;
+  var L = _btG.plotLeft;
+  var plotW = W - L - _btG.plotRight;
   var top = 6;
   var bot = H - 6;
   var th = _btG.theme;
+  var shown = btGraphShownPoints(pane);
+  var lanes = shown.filter(function (p) { return p.kind.binary; });
+  var lanesTop = pane.scales.length ? bot - lanes.length * BT_GRAPH_LANE_H : top; // the lanes stand under the lines
+  var linesBot = lanes.length ? lanesTop - BT_GRAPH_LANE_GAP : bot;
+  var hotKey = btGraphHighlightKey();
   ctx.clearRect(0, 0, W, H);
   ctx.fillStyle = th.bg;
   ctx.fillRect(0, 0, W, H);
@@ -12302,64 +12404,80 @@ function btGraphDrawPane(cv, pane, ticks, w0, w1, v0, v1, frozen) {
   });
   var spans = {};
   var yMaps = {};
-  if (pane.kind.binary) {
-    var K = pane.points.length;
-    var laneH = (bot - top) / K;
-    for (var j = 0; j < K; j++) {
-      var laneTop = top + j * laneH;
+  if (lanes.length) {
+    var laneH = pane.scales.length ? BT_GRAPH_LANE_H : Math.min(60, (bot - lanesTop) / lanes.length);
+    lanes.forEach(function (p, at) {
+      var laneTop = lanesTop + at * laneH;
+      ctx.globalAlpha = at === 0 && pane.scales.length ? 0.3 : 0.12;
       ctx.beginPath();
-      ctx.moveTo(L, Math.round(laneTop + laneH) + 0.5);
-      ctx.lineTo(L + plotW, Math.round(laneTop + laneH) + 0.5);
-      ctx.stroke();
-    }
-    ctx.globalAlpha = 1;
-    ctx.fillStyle = th.text3;
-    ctx.textAlign = 'right';
-    pane.points.forEach(function (p, j2) {
-      var lt = top + j2 * laneH;
-      ctx.fillText('on', L - 6, lt + 8);
-      ctx.fillText('off', L - 6, lt + laneH - 6);
-      yMaps[p.key] = function (v) {
-        return lt + laneH - 5 - v * (laneH - 10);
-      };
-    });
-    pane.yr = [0, 1];
-  } else {
-    if (!frozen || !pane.yr) pane.yr = btGraphYRange(pane, _btG.period, w0, w1, v0, v1);
-    var yr = pane.yr;
-    var ticksY = btNiceTicks(yr[0], yr[1], 6);
-    function Y(v) {
-      return bot - ((v - yr[0]) / (yr[1] - yr[0])) * (bot - top);
-    }
-    ticksY.forEach(function (tv) {
-      var gy = Math.round(Y(tv)) + 0.5;
-      ctx.globalAlpha = 0.12;
-      ctx.beginPath();
-      ctx.moveTo(L, gy);
-      ctx.lineTo(L + plotW, gy);
+      ctx.moveTo(L, Math.round(laneTop) + 0.5);
+      ctx.lineTo(L + plotW, Math.round(laneTop) + 0.5);
       ctx.stroke();
       ctx.globalAlpha = 1;
       ctx.fillStyle = th.text3;
       ctx.textAlign = 'right';
-      ctx.fillText(btGVal(tv), L - 6, gy);
-    });
-    pane.points.forEach(function (p) {
-      yMaps[p.key] = Y;
+      ctx.fillText('on', L - 6, laneTop + 6);
+      ctx.fillText('off', L - 6, laneTop + laneH - 6);
+      yMaps[p.key] = function (v) {
+        return laneTop + laneH - 5 - v * (laneH - 10);
+      };
     });
   }
+  var axisScales = btGraphAxisScales(pane, hotKey);
+  pane.scales.forEach(function (scale) {
+    var yOf = function (v) {
+      return linesBot - ((v - scale.yr[0]) / (scale.yr[1] - scale.yr[0])) * (linesBot - top);
+    };
+    scale.points.forEach(function (p) {
+      yMaps[p.key] = yOf;
+    });
+    var place = axisScales.indexOf(scale);
+    if (place < 0) return;
+    var hot = scale.points.some(function (p) { return p.key === hotKey; });
+    btGraphDrawYAxis(ctx, scale, place, yOf, top, linesBot, plotW, hot);
+    if (!(hot || (place === 0 && !axisScales.some(function (other) { return other !== scale && other.points.some(function (p) { return p.key === hotKey; }); })))) return;
+    // the horizontal grid is the one of the first axis, or of the highlighted line
+    ctx.strokeStyle = th.text;
+    ctx.globalAlpha = 0.12;
+    btNiceTicks(scale.yr[0], scale.yr[1], Math.max(3, Math.min(9, Math.round((linesBot - top) / 45)))).forEach(function (value) {
+      var gy = Math.round(yOf(value)) + 0.5;
+      ctx.beginPath();
+      ctx.moveTo(L, gy);
+      ctx.lineTo(L + plotW, gy);
+      ctx.stroke();
+    });
+    ctx.globalAlpha = 1;
+  });
   ctx.globalAlpha = 1;
   if (_btG.air && _btG.air.spans && _btG.period !== 'week') btGraphDrawFanOff(ctx, _btG.air.spans, v0, v1, L, plotW, top, bot, th.text); // the time the air handler fan is off, behind the lines
   ctx.save();
   ctx.beginPath();
   ctx.rect(L, top - 2, plotW, bot - top + 4);
   ctx.clip();
-  pane.points.forEach(function (p) {
+  // a highlighted line (legend entry under the pointer) is thick and drawn last; the others are dim
+  var inPane = hotKey && shown.some(function (p) { return p.key === hotKey; });
+  var drawOrder = inPane ? shown.filter(function (p) { return p.key !== hotKey; }).concat(shown.filter(function (p) { return p.key === hotKey; })) : shown;
+  drawOrder.forEach(function (p) {
     var s = btGraphSeriesFor(p, _btG.period, w0, w1);
     var span = { min: Infinity, max: -Infinity };
-    btGraphDrawSeries(ctx, s, v0, v1, L, plotW, yMaps[p.key], p.color, span);
+    var hot = inPane && p.key === hotKey;
+    btGraphDrawSeries(ctx, s, v0, v1, L, plotW, yMaps[p.key], { color: p.color, dash: p.dash || [], width: hot ? BT_GRAPH_HOT_WIDTH : 1.5, alpha: inPane && !hot ? BT_GRAPH_DIM_ALPHA : 1 }, span);
     spans[p.key] = span;
   });
   ctx.restore();
+  // each lane has its name in the lane, between "on" and "off"
+  ctx.textAlign = 'left';
+  lanes.forEach(function (p) {
+    var middle = (yMaps[p.key](0) + yMaps[p.key](1)) / 2;
+    var laneName = btGraphFitText(ctx, btGraphLineName(pane, p), plotW / 2);
+    ctx.globalAlpha = 0.75;
+    ctx.fillStyle = th.bg;
+    ctx.fillRect(L + 4, middle - 6, ctx.measureText(laneName).width + 6, 12);
+    ctx.globalAlpha = inPane && p.key !== hotKey ? BT_GRAPH_DIM_ALPHA * 2 : 1;
+    ctx.fillStyle = th.text;
+    ctx.fillText(laneName, L + 7, middle);
+  });
+  ctx.globalAlpha = 1;
   pane.updateMarks = [];
   (_btG.period === 'week' ? [] : _btG.updateTimes || []).forEach(function (at) {
     if (at < v0 || at > v1) return; // only when the update is inside the window
@@ -12394,6 +12512,7 @@ function btGraphDrawPane(cv, pane, ticks, w0, w1, v0, v1, frozen) {
   ctx.strokeRect(L + 0.5, top + 0.5, plotW, bot - top);
   ctx.globalAlpha = 1;
   pane.spans = spans;
+  pane.yMaps = yMaps;
 }
 
 function btGraphDrawAxis(ticks, v0, v1) {
@@ -12404,7 +12523,7 @@ function btGraphDrawAxis(ticks, v0, v1) {
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   var W = cv.width / dpr;
   var H = cv.height / dpr;
-  var plotW = W - BT_GRAPH_LEFT - BT_GRAPH_RIGHT;
+  var plotW = W - _btG.plotLeft - _btG.plotRight;
   ctx.clearRect(0, 0, W, H);
   ctx.font = '10px sans-serif';
   ctx.textBaseline = 'middle';
@@ -12413,7 +12532,7 @@ function btGraphDrawAxis(ticks, v0, v1) {
   var lastRight = -1e9;
   ticks.forEach(function (tk) {
     if (!tk.label) return;
-    var x = BT_GRAPH_LEFT + ((tk.t - v0) / (v1 - v0)) * plotW;
+    var x = _btG.plotLeft + ((tk.t - v0) / (v1 - v0)) * plotW;
     var w = ctx.measureText(tk.label).width;
     if (x - w / 2 < lastRight + 6) return;
     ctx.fillText(tk.label, x, H / 2);
@@ -12421,7 +12540,7 @@ function btGraphDrawAxis(ticks, v0, v1) {
   });
 }
 
-/** Redraw every pane and the time axis. frozen: keep the y ranges (a drag in progress). Records the time of the draw. */
+/** Redraw the chart and the time axis. frozen: keep the scales (a drag or a highlight). Records the time of the draw. */
 function btGraphDraw(frozen) {
   var host = document.getElementById('tg-charts');
   if (!host || !_btG || !_btG.panes) return;
@@ -12431,14 +12550,21 @@ function btGraphDraw(frozen) {
   var v1 = weekly ? BT_GRAPH_WEEK_REF + 168 * BT_G_HOUR : _btG.t1;
   _btG.v0 = v0;
   _btG.v1 = v1;
-  var plotW = _btG.width - BT_GRAPH_LEFT - BT_GRAPH_RIGHT;
+  _btG.panes.forEach(function (pane) {
+    if (frozen && pane.scales) return;
+    pane.scales = btGraphScales(pane);
+    pane.scales.forEach(function (scale) { scale.yr = btGraphYRange(scale, _btG.period, _btG.t0, _btG.t1, v0, v1); });
+  });
+  btGraphSetSides();
+  var plotW = _btG.width - _btG.plotLeft - _btG.plotRight;
   var ticks = weekly ? btGraphWeekTicks() : btGraphTimeTicks(v0, v1, Math.max(2, Math.floor(plotW / 90)));
   _btG.ticks = ticks;
   Array.prototype.forEach.call(host.querySelectorAll('canvas.tg-cv'), function (cv) {
     var pane = _btG.panes[parseInt(cv.getAttribute('data-pane'), 10)];
-    btGraphDrawPane(cv, pane, ticks, _btG.t0, _btG.t1, v0, v1, frozen);
+    btGraphDrawPane(cv, pane, ticks, _btG.t0, _btG.t1, v0, v1);
   });
   btGraphDrawAxis(ticks, v0, v1);
+  btGraphSyncLegend(host);
   btGraphUpdateBar();
   _btG.lastDrawMs = performance.now() - started;
 }
@@ -12457,8 +12583,8 @@ function btGraphValueAt(s, tt, tol) {
 function btGraphXToTime(clientX) {
   var cv = document.querySelector('#tg-charts canvas.tg-cv, #tg-axis');
   var r = cv.getBoundingClientRect();
-  var plotW = r.width - BT_GRAPH_LEFT - BT_GRAPH_RIGHT;
-  return { t: _btG.v0 + ((clientX - r.left - BT_GRAPH_LEFT) / plotW) * (_btG.v1 - _btG.v0), plotW: plotW, left: r.left };
+  var plotW = r.width - _btG.plotLeft - _btG.plotRight;
+  return { t: _btG.v0 + ((clientX - r.left - _btG.plotLeft) / plotW) * (_btG.v1 - _btG.v0), plotW: plotW, left: r.left };
 }
 
 function btGraphShowCross(host, e) {
@@ -12466,8 +12592,8 @@ function btGraphShowCross(host, e) {
   var tip = document.getElementById('tg-tip');
   var q = btGraphXToTime(e.clientX);
   var hr = host.getBoundingClientRect();
-  var xr = e.clientX - q.left - BT_GRAPH_LEFT;
-  if (xr < 0 || xr > q.plotW || _btG.drag) {
+  var xr = e.clientX - q.left - _btG.plotLeft;
+  if (xr < 0 || xr > q.plotW || _btG.drag || e.target.closest('.tg-legend')) {
     cross.style.display = 'none';
     tip.style.display = 'none';
     return;
@@ -12478,29 +12604,90 @@ function btGraphShowCross(host, e) {
   var tol = ((_btG.v1 - _btG.v0) / q.plotW) * 3;
   var head = weekly ? BT_G_DAY[new Date(q.t).getDay()] + ' ' + btGHm(q.t) : btGFull(q.t);
   var rows = [];
-  _btG.panes.forEach(function (pane) {
-    pane.points.forEach(function (p) {
+  _btG.panes.forEach(function (pane, paneIndex) {
+    var cvPane = host.querySelector('canvas.tg-cv[data-pane="' + paneIndex + '"]');
+    var box = cvPane ? cvPane.getBoundingClientRect() : null;
+    var inside = box && e.clientY >= box.top && e.clientY <= box.bottom;
+    btGraphShownPoints(pane).forEach(function (p) {
       var s = btGraphSeriesFor(p, _btG.period, _btG.t0, _btG.t1);
       var v = btGraphValueAt(s, q.t, tol);
-      rows.push(
-        '<div>' + btGraphSwatch(p) + _escHtml(btGraphLineName(pane, p)) + ': <b>' + btGVal(v) + '</b></div>',
-      );
+      // distance of the line to the pointer in px: in the chart under the pointer the vertical distance; else far (by the distance of the chart)
+      var distance = 1e6 + (box ? Math.min(Math.abs(e.clientY - box.top), Math.abs(e.clientY - box.bottom)) : 0);
+      if (inside && v !== null) distance = Math.abs(pane.yMaps[p.key](v) - (e.clientY - box.top));
+      if (v === null) distance += 1e9;
+      rows.push({ distance: distance, order: rows.length, html: '<div>' + btGraphSwatch(p) + _escHtml(btGraphLineName(pane, p)) + ': <b>' + btGVal(v) + '</b></div>' });
     });
   });
-  tip.innerHTML = '<div style="margin-bottom:3px;color:var(--text3);">' + head + '</div>' + rows.join('');
+  // one unit: all its lines that fit the window; several units: the nearest lines
+  var most = _btG.showUnit ? BT_GRAPH_TIP_ROWS : Math.max(BT_GRAPH_TIP_ROWS, Math.floor((window.innerHeight - 60) / 17));
+  var hidden = Math.max(0, rows.length - most);
+  if (hidden) rows = rows.sort(function (a, b2) { return a.distance - b2.distance || a.order - b2.order; }).slice(0, most);
+  tip.innerHTML = '<div style="margin-bottom:3px;color:var(--text3);">' + head + '</div>' + rows.map(function (row) { return row.html; }).join('') +
+    (hidden ? '<div style="color:var(--text3);">and ' + hidden + ' more</div>' : '');
   tip.style.display = 'block';
   var tw = tip.offsetWidth;
+  var th = tip.offsetHeight;
   var left = e.clientX - hr.left + 14;
   if (left + tw > hr.width) left = e.clientX - hr.left - tw - 14;
   tip.style.left = Math.max(0, left) + 'px';
-  tip.style.top = Math.max(0, e.clientY - hr.top + 14) + 'px';
+  // never out of the window: below the pointer when it fits, else above it, else pinned to the bottom edge
+  var viewTop = e.clientY + 14;
+  if (viewTop + th > window.innerHeight - 6) viewTop = e.clientY - th - 14;
+  viewTop = Math.max(6, Math.min(viewTop, window.innerHeight - th - 6));
+  tip.style.top = viewTop - hr.top + 'px';
+}
+
+/** The legend entries: the pointer on one highlights its line; a click hides the line, and the next click shows it again. */
+function btGraphWireLegend(host) {
+  host.onmouseover = function (e) {
+    var entry = e.target.closest ? e.target.closest('.tg-leg') : null;
+    var key = (entry && entry.getAttribute('data-key')) || '';
+    if ((_btG.hoverKey || '') === key) return;
+    _btG.hoverKey = key;
+    btGraphDraw(true);
+  };
+  host.onclick = function (e) {
+    if (!e.target.closest) return;
+    var entry = e.target.closest('.tg-leg[data-key]');
+    if (entry) {
+      var key = entry.getAttribute('data-key');
+      if (_btG.hidden[key]) delete _btG.hidden[key];
+      else _btG.hidden[key] = true;
+    } else if (e.target.closest('.tg-showall')) _btG.hidden = {};
+    else return;
+    btGraphDraw(false); // the scales follow the lines that are shown
+  };
+  _btG.hoverKey = '';
+}
+
+/**
+ * The state of the legend entries after a draw: tg-leg-on = the highlighted line, tg-leg-off = a hidden line, "no values here" = a line with no sample in the
+ * window that is shown. "Show all lines" stands there while a line is hidden.
+ */
+function btGraphSyncLegend(host) {
+  var spans = {};
+  _btG.panes.forEach(function (pane) { Object.assign(spans, pane.spans); });
+  Array.prototype.forEach.call(host.querySelectorAll('.tg-leg[data-key]'), function (entry) {
+    var key = entry.getAttribute('data-key');
+    entry.classList.toggle('tg-leg-on', key === btGraphHighlightKey());
+    entry.classList.toggle('tg-leg-off', !!_btG.hidden[key]);
+    entry.querySelector('.tg-novalues').hidden = !spans[key] || isFinite(spans[key].min);
+  });
+  Array.prototype.forEach.call(host.querySelectorAll('.tg-showall'), function (button) {
+    button.hidden = !Object.keys(_btG.hidden).length;
+  });
 }
 
 function btGraphWireCharts(host) {
+  btGraphWireLegend(host);
   host.onmousemove = function (e) {
     if (!_btG.drag) btGraphShowCross(host, e);
   };
   host.onmouseleave = function () {
+    if (_btG.hoverKey) {
+      _btG.hoverKey = ''; // the pointer left the charts and the legend: the highlight of a legend entry ends
+      btGraphDraw(true);
+    }
     if (_btG.drag) return;
     document.getElementById('tg-cross').style.display = 'none';
     document.getElementById('tg-tip').style.display = 'none';
@@ -12565,8 +12752,8 @@ function btGraphDragEnd(e) {
   if (d.mode === 'zoom') {
     var xe = e.clientX;
     if (Math.abs(xe - d.x) >= 5) {
-      var q0 = (Math.min(d.x, xe) - d.left - BT_GRAPH_LEFT) / d.plotW;
-      var q1 = (Math.max(d.x, xe) - d.left - BT_GRAPH_LEFT) / d.plotW;
+      var q0 = (Math.min(d.x, xe) - d.left - _btG.plotLeft) / d.plotW;
+      var q1 = (Math.max(d.x, xe) - d.left - _btG.plotLeft) / d.plotW;
       var w = _btG.t1 - _btG.t0;
       btGraphSetWindow(_btG.t0 + Math.max(0, q0) * w, _btG.t0 + Math.min(1, q1) * w);
     }
@@ -12593,18 +12780,18 @@ function btGraphState() {
     }),
     panes: (_btG.panes || []).map(function (pn) {
       return {
-        kind: pn.kind.id,
         label: pn.label,
         common: !!pn.common,
         mixed: !!pn.mixed,
-        yr: pn.yr,
+        scales: (pn.scales || []).map(function (scale) { return { id: scale.id, name: scale.name, yr: scale.yr, keys: scale.points.map(function (p) { return p.key; }) }; }),
         series: pn.points.map(function (p) {
           var sp = (pn.spans || {})[p.key] || {};
-          return { key: p.key, xMin: sp.min, xMax: sp.max, color: p.color };
+          return { key: p.key, xMin: sp.min, xMax: sp.max, color: p.color, dash: p.dashCss || '', lane: !!p.kind.binary, hidden: !!_btG.hidden[p.key] };
         }),
       };
     }),
-    plot: cv ? { left: BT_GRAPH_LEFT, width: cv.getBoundingClientRect().width - BT_GRAPH_LEFT - BT_GRAPH_RIGHT } : null,
+    axes: _btG.axisCount,
+    plot: cv ? { left: _btG.plotLeft, width: cv.getBoundingClientRect().width - _btG.plotLeft - _btG.plotRight } : null,
     lastDrawMs: _btG.lastDrawMs,
     frames: _btG.frames.slice(),
     loadMs: _btG.loadMs,

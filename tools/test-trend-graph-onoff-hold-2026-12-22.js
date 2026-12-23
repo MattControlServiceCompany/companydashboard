@@ -51,9 +51,9 @@ function drawSegs(series) {
   const ctx = {
     moveTo(x, yy) { cur = [x, yy]; },
     lineTo(x, yy) { segs.push([cur[0], cur[1], x, yy]); cur = [x, yy]; },
-    beginPath() {}, stroke() {}, fillRect() {},
+    beginPath() {}, stroke() {}, fillRect() {}, setLineDash() {},
   };
-  api.draw(ctx, series, v0, v1, 0, W, (v) => (1 - v) * 10, '#fff', {});
+  api.draw(ctx, series, v0, v1, 0, W, (v) => (1 - v) * 10, { color: '#fff', width: 2, alpha: 1, dash: [] }, {});
   return segs;
 }
 function longestFlatOff(segs) {

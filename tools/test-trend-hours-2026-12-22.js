@@ -127,10 +127,10 @@ async function main(srv) {
     w = await win();
     check(w[0] === UPDATE && w[1] === lastSample && (await page.evaluate(() => _btG.preset)) === 'update', 'Since the update starts at the program update time and ends on the last sample');
     let marks = await page.evaluate(() => _btG.panes.map((p) => p.updateMarks));
-    check(marks.length >= 1 && marks.every((m) => m.length === 1 && m[0].at === UPDATE), 'the line is on every pane (' + marks.length + ' panes)');
+    check(marks.length >= 1 && marks.every((m) => m.length === 1 && m[0].at === UPDATE), 'the line is on the one chart (' + marks.length + ' chart)');
     check(/^Program updated 11\/28\/2026 14:00$/.test(marks[0][0].label), 'the label: "' + marks[0][0].label + '"');
     await choose('week');
-    marks = await page.evaluate(() => ({ marks: _btG.panes.map((p) => p.updateMarks), v0: _btG.v0, v1: _btG.v1, left: BT_GRAPH_LEFT, right: BT_GRAPH_RIGHT, w: _btG.width }));
+    marks = await page.evaluate(() => ({ marks: _btG.panes.map((p) => p.updateMarks), v0: _btG.v0, v1: _btG.v1, left: _btG.plotLeft, right: _btG.plotRight, w: _btG.width }));
     const plotW = marks.w - marks.left - marks.right;
     const expectX = Math.round(marks.left + ((UPDATE - marks.v0) / (marks.v1 - marks.v0)) * plotW) + 0.5;
     check(marks.marks.every((m) => m.length === 1 && Math.abs(m[0].x - expectX) < 0.01), 'the line stands at the time of the update on the time axis (x ' + marks.marks[0][0].x + ', expected ' + expectX + ')');
@@ -172,8 +172,8 @@ async function main(srv) {
     const legend = await page.evaluate(() => [...document.querySelectorAll('#tg-charts .tg-leg')].map((e) => e.textContent.replace(/\s+/g, ' ').trim()));
     check(legend.some((l) => l.indexOf('Wing A / Room 101 / BOX-1 Zone Temp') === 0) && legend.some((l) => l.indexOf('Wing B / BOX-2 Zone Temp') === 0), 'the line names keep area and room with the unit name: ' + legend.slice(0, 3).join(' | '));
     await clickRow('BOX-1');
-    const title = await page.evaluate(() => document.querySelector('#tg-charts .tg-title').getAttribute('title'));
-    check(title === 'Wing A / Room 101 / BOX-1', 'the graph title has the unit with area and room: "' + title + '"');
+    const unitText = await page.evaluate(() => ({ line: document.getElementById('tg-unitline').firstChild.textContent.trim(), titles: document.querySelectorAll('#tg-charts .tg-title').length }));
+    check(/(^|\/ )Wing A \/ Room 101 \/ BOX-1$/.test(unitText.line) && unitText.titles === 0, 'the name line above the chart has the unit with area and room, and the chart has no title: "' + unitText.line + '"');
 
     // ---- D: the zip store writes the path, a store with no path keeps it ----
     console.log('[store]');

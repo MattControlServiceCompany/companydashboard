@@ -89,7 +89,7 @@ async function main(srv) {
     const noTrend = await P(S).evaluate(() => [...document.querySelectorAll('#vc-table tbody tr.vc-row')].every((r) => { const c = r.lastElementChild; return c.colSpan === 5 && c.textContent.trim() === 'No trend zip'; }));
     check(noTrend, 'a box without a trend zip has one cell over the five trend columns: No trend zip');
     check((await P(S).evaluate(() => document.querySelector('#vc-location option').textContent)) === 'All areas', 'the area filter says All areas');
-    check(/trend zips/.test(await P(S).innerText('#view-vavcheck .pg-hdr')), 'the page subtitle names both sources');
+    check(/trend zips/.test(await P(S).innerText('#vavCheckPageHdr')), 'the page subtitle names both sources');
     check(/^Set this before you import trend zips\. Without it the proofs use all samples\.$/.test(await P(S).innerText('.vc-since .vc-sub')), 'the empty update date says what to do: ' + (await P(S).innerText('.vc-since .vc-sub')));
     const rowCount = await P(S).evaluate(() => document.querySelectorAll('#vc-table tbody tr.vc-row').length);
     check(rowCount === 6, 'one row per box, none dropped: ' + rowCount);

@@ -108,23 +108,15 @@ check(A.plan([box].concat(ahuPoints), Object.assign({}, box, { bldgId: 'other' }
 // ---- D. the panes ----
 const boxSupply = pt('p|b|VAV-02-01', 'VAV-02-01', 'Supply Temperature', 'supply');
 const lane = pt('p|b|VAV-02-01', 'VAV-02-01', 'Heating Stage 1', 'onoff', { kind: { id: 'onoff', binary: true } });
-let panes = [
-  { kind: { id: 'zone' }, label: 'Zone temperature', points: [box] },
-  { kind: { id: 'supply' }, label: 'Supply air temperature', points: [boxSupply] },
-  { kind: { id: 'onoff', binary: true }, label: 'On / Off', points: [lane] },
-];
+let panes = [{ label: '', points: [box, boxSupply, lane] }];
 A.panes(panes, plan);
-check(panes[1].points.length === 2 && panes[1].points[1] === plan.sat, 'the air handler supply air temperature is in the pane of the box supply air temperature (same scale)');
-check(panes[2].points.length === 2 && panes[2].points[1] === plan.fan, 'the fan status is in the on/off pane');
-panes = [
-  { kind: { id: 'supply' }, label: 'Supply air temperature', points: [boxSupply, boxSupply, boxSupply] },
-  { kind: { id: 'onoff', binary: true }, label: 'On / Off', points: [lane] },
-];
+check(panes.length === 1 && panes[0].points.length === 5 && panes[0].points[3] === plan.sat && panes[0].points[4] === plan.fan, 'the air handler supply air temperature and its fan status are two more lines of the one chart (after the lines of the box)');
+panes = [{ label: '', points: [boxSupply, boxSupply, boxSupply] }];
 A.panes(panes, plan);
-check(panes.length === 3 && panes[1].points[0] === plan.sat && panes[1].label === 'Air handler supply air temperature', 'a full pane: the air handler temperature gets a pane of its own before the lanes');
-panes = [{ kind: { id: 'zone' }, label: 'Zone temperature', points: [box] }];
-A.panes(panes, plan);
-check(panes.length === 3 && panes[2].kind.binary && panes[2].points[0] === plan.fan, 'no on/off pane: the fan lane gets one');
+check(panes.length === 1 && panes[0].points.length === 5, 'a chart of any number of lines takes both: no limit, no second chart');
+panes = [{ label: '', points: [box] }];
+A.panes(panes, Object.assign({}, plan, { fan: null }));
+check(panes.length === 1 && panes[0].points.length === 2 && panes[0].points[1] === plan.sat, 'a plan with no fan adds the temperature only');
 graph.air = { name: 'AHU-2', keys: {} };
 graph.air.keys[plan.sat.key] = true;
 check(A.lineName({ mixed: false }, plan.sat) === 'AHU-2 Supply Air Temperature', 'the line name starts with the air handler name');

@@ -21,7 +21,6 @@ function loadClassifier(root) {
     cut(matrixText, 'var EM_REPEAT_SUFFIX_RE', 'function emRepeatedPointStoredName'),
     cut(matrixText, '// The name without the BACnet object type', '// A pressure point is the loop differential'),
     cut(matrixText, 'var EM_MEASURE_RULES', '// What an audit key needs, in parts'),
-    cut(trendText, 'var BT_PANE_LABELS', '// The fixed order of the panes'),
     cut(trendText, 'var BT_ANALOG_MEASURES', '/**' + '\n'.repeat(0) + ''),
     cut(trendText, 'function btGraphKind', '/** A unit with a zone temperature reading'),
     'this.emClassifyPoint = emClassifyPoint; this.btGraphKind = btGraphKind;',

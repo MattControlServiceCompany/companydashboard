@@ -262,9 +262,9 @@
   }
 
   /** The line above the graph for a many-unit template: what is shown, and the units that have no point. */
-  function manySummary(template, picked, scopeLabel, from, to, total) {
+  function manySummary(template, picked, scopeLabel, total) {
     var text = template.label + ' in ' + scopeLabel + ': ';
-    if (total > to - from + 1 || from > 1) text += (template.layout === 'perUnit' ? 'zones ' : 'points ') + from + ' to ' + to + ' of ' + total + '. ';
+    if (template.layout === 'perUnit') text += total + (total === 1 ? ' zone. ' : ' zones. ');
     else text += total + (total === 1 ? ' point. ' : ' points. ');
     text += picked.unitCount + (picked.unitCount === 1 ? ' unit' : ' units') + ', ' + picked.withCount + ' with this point.';
     return text;
