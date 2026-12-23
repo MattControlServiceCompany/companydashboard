@@ -2540,6 +2540,10 @@ async function siteResetAllMeterTableSettings() {
    site-ui.js delegates to this array and should NOT maintain its own copy.
 */
 var RELEASE_NOTES = [
+  { v: 'v2026.12.23.497', date: '2026-12-23', title: 'Trend Graphs: one chart for a unit',
+    items: [ { type: 'changed', text: 'Trend Graphs: all points of a unit are on one chart, with no limit of lines and no chart titles. Each kind of value has its own scale at the side: temperature, percent, airflow, pressure and so on. On and off points are lanes at the bottom.' },
+      { type: 'new', text: 'Trend Graphs: put the pointer on a name above the chart to highlight its line and scale. Click the name to hide the line, click again to show it. The pointer on the chart lists the values of all lines at that time.' },
+      { type: 'changed', text: 'Trend Graphs: the page title is in the top bar, the chart fills the window, and the Trend zip folder and Import Trend Data buttons share one row with Graph and Faults and energy.' } ] },
   { v: 'v2026.12.23.496', date: '2026-12-23', title: 'Faults and energy in Trend Graphs',
     items: [ { type: 'new', text: 'Trend Graphs: a Faults and energy list next to the graph. The site checks each unit for wasted energy and faults, such as heating and cooling at the same time, a fan that runs with no request, too much outside air, set points that do not reset, short cycles and sensors that do not move. Click a line to see the graph, how the number is worked out and the limit that is used.' },
       { type: 'new', text: 'Trend Graphs, VAV Check and the Checklist show the air handler of each box. Import the list with Equipment Matrix, Checklist, Import air handlers. A box is judged only while its air handler runs.' },
