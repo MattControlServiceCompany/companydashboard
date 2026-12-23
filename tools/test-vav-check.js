@@ -1029,7 +1029,8 @@ t('heating at 100%: the program asked for less than the limit = CHECK with the c
   assert(cold.value.indexOf(LIMIT + ' The program asked for only 20' + DEG + ' (trend of the discharge air heating setpoint): the network input Occupied Heat Setpoint reads 0. Point list:') > 0, cold.value);
   const hot = heatAt(spread('Supply Temperature', [95, 95]), zero);
   assert.strictEqual(hot.state, S.CHECK, 'heat that the program did not ask for is not a proof: ' + hot.value);
-  assert(hot.value.indexOf(' The program asked for only 20' + DEG + ': the network input Occupied Heat Setpoint reads 0.') > 0, hot.value);
+  assert(hot.value.indexOf(' The point list shows the network input Occupied Heat Setpoint at 0: with it the program asks for only 20' + DEG + ' at a heating loop of 100%.') > 0, hot.value);
+  assert(hot.value.indexOf('The program asked for') < 0, 'with no trend of the discharge setpoint the site does not say what the program asked for: ' + hot.value);
   const short = ev1([cov('Heating Control Loop', [[0, 0], [60, 100], [110, 0]]), SP(500), cov('Flow Input', [[0, 500]]), cov('Supply Temperature', [[0, 66], [90, 75.8]]), samples], { facts: zero }).proofs.heating;
   assert.strictEqual(short.state, S.CHECK, short.value);
   assert(/^Call for heat, heating loop 100% for 50 minutes .*\. The program asked for only 20\u00B0F \(trend of the discharge air heating setpoint\): the network input Occupied Heat Setpoint reads 0\.$/.test(short.value), short.value);

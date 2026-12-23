@@ -85,10 +85,38 @@ console.log('[A4] the BAS copy age and the events that cannot be checked');
   eq(r.uncheckedCount, 1, 'one event in the next 7 days has a place that is not linked (the one 12 days out is not counted)');
   eq(SA.dueNotes(r), ["The site's copy of the WebCTRL schedules is 20 days old. Import the schedules again to be sure.", '1 event in the next 7 days has no equipment linked, so the site cannot check it.'], 'the two sentences, with the real number');
   const fresh = SA.dueSoon(inputOf({ a: ev.a }, ['Alpha'], { snaps: copyOf(['Alpha'], at(plus(-10), 0)) }));
-  eq([fresh.copyAgeDays, fresh.uncheckedCount, SA.dueNotes(fresh)], [10, 0, []], 'a copy 10 days old and nothing unlinked: no sentence');
-  eq(SA.dueNotes({ copyAgeDays: 14, uncheckedCount: 0, days: 7 }), [], 'exactly 14 days is not old');
+  eq([fresh.copyAgeDays, fresh.uncheckedCount, SA.dueNotes(fresh)], [10, 0, ["The site's copy of the WebCTRL schedules is 10 days old."]], 'a copy 10 days old: every notice says the age, no import advice');
+  eq(SA.dueNotes({ copyAgeDays: 14, uncheckedCount: 0, days: 7 }), ["The site's copy of the WebCTRL schedules is 14 days old."], 'exactly 14 days is not old: age only');
+  eq(SA.dueNotes({ copyAgeDays: 0, uncheckedCount: 0, days: 7 }), ["The site's copy of the WebCTRL schedules is from today."], 'imported today: "from today"');
+  eq(SA.dueNotes({ copyAgeDays: 1, uncheckedCount: 0, days: 7 }), ["The site's copy of the WebCTRL schedules is 1 day old."], 'one day: "1 day old"');
+  eq(SA.dueNotes({ copyAgeDays: null, uncheckedCount: 0, days: 7 }), ['The site has no copy of the WebCTRL schedules yet. Import the schedules to be sure.'], 'never imported: its own sentence');
   eq(SA.dueNotes({ copyAgeDays: 15, uncheckedCount: 2, days: 7 }).length, 2, '15 days is old; 2 unlinked events: "2 events ... have no equipment linked"');
-  eq(SA.dueNotes({ copyAgeDays: null, uncheckedCount: 2, days: 7 })[0], '2 events in the next 7 days have no equipment linked, so the site cannot check them.', 'the plural sentence');
+  eq(SA.dueNotes({ copyAgeDays: null, uncheckedCount: 2, days: 7 })[1], '2 events in the next 7 days have no equipment linked, so the site cannot check them.', 'the plural sentence');
+}
+
+console.log('[A5] syncNotifs keeps the dismissed keys while the project has no calendar data (report-engine.js, the real source)');
+{
+  const fs = require('fs');
+  const vm = require('vm');
+  const src = fs.readFileSync(path.join(__dirname, '..', 'app', 'report-engine.js'), 'utf8');
+  const part = src.slice(src.indexOf('function loadNotifDismissed()'), src.indexOf('function clearNotif(id)'));
+  const store = {};
+  const box = { notifications: [], JSON, Date, Set, Array, localStorage: { getItem: (k) => (k in store ? store[k] : null), setItem: (k, v) => { store[k] = v; } }, saveNotifs() {}, refreshNotifUI() {}, renderNotifList() {}, document: { getElementById: () => null } };
+  vm.createContext(box);
+  vm.runInContext(part, box);
+  const notice = (k) => ({ key: 'sact|p1|' + k, title: 't', place: 'p', detail: 'd', target: {} });
+  const dismissed = () => JSON.parse(store.ch_notifs_dismissed || '[]');
+  box.syncNotifs('sact|p1|', [notice('a|week')]);
+  eq(box.notifications.length, 1, 'the notice is in the bell');
+  box.clearNotif = undefined;
+  vm.runInContext('dismissNotifKeys(notifications); notifications = [];', box);
+  eq(dismissed(), ['sact|p1|a|week'], 'dismissed');
+  box.syncNotifs('sact|p1|', [], { keepDismissed: true }); // reload: no calendar data yet
+  eq(dismissed(), ['sact|p1|a|week'], 'no calendar data: the dismissed key stays');
+  box.syncNotifs('sact|p1|', [notice('a|week')]); // the data arrives
+  eq(box.notifications.length, 0, 'data arrives: the dismissed notice stays away');
+  box.syncNotifs('sact|p1|', []); // the calendar is there and the event is not wanted any more
+  eq(dismissed(), [], 'calendar there and the event not wanted any more: the key is dropped, as before');
 }
 
 // ---------- Part B ----------
@@ -190,7 +218,7 @@ async function partB() {
     r = await S.page.evaluate(readPage, PID);
     eq([r.tabBadge, r.sideBadge], ['\uD83D\uDCC5 2', '\uD83D\uDCC5 2'], 'with the project open the Calendar tab and the sidebar project row show the count 2 (and the bell badge 2)');
     check(/^2 schedules to add in WebCTRL for calendar events in the next 7 days\./.test(r.sideTip), 'count hover text: "' + r.sideTip + '"');
-    check(!/days old/.test(wk.detail || ''), 'the BAS copy is new: no age sentence');
+    check(/The site's copy of the WebCTRL schedules is (from today|\d+ days? old)\./.test(wk.detail || '') && !/Import the schedules again/.test(wk.detail || ''), 'the BAS copy is new: the notice says its age, no import advice: "' + wk.detail + '"');
     const writesAtLoad = (await S.takeWrites()).data.filter((w) => /en_sched_actions_|en_bas_acthist_|en_cal_|en_space_map_|en_bas_snap_/.test(w.k));
     check(writesAtLoad.length === 0, 'no calendar or action data written by the page load or the notices (' + writesAtLoad.length + ')');
 

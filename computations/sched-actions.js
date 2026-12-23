@@ -661,7 +661,7 @@
 
   // --- the notice: what is due soon ---------------------------------------------------------
   var DUE_DAYS = 7; // an open action is "due soon" when its first date is today or at most this many days away
-  var COPY_OLD_DAYS = 14; // a saved BAS copy older than this many days is said to be old in every notice
+  var COPY_OLD_DAYS = 14; // a saved BAS copy older than this many days is told to be imported again in every notice
   // The open actions that start within options.days (default 7) days, one entry for each, for its first date that is today or later.
   // o = buildInput result. Done and closed actions give nothing (reconcile decides), and so does an action added in WebCTRL (covered).
   // -> { entries:[{ id, date, daysAway, stage:'week'|'tomorrow', action, todo }], copyAgeDays, uncheckedCount, days }
@@ -704,8 +704,13 @@
   // The plain sentences that go with a dueSoon result (every notice and the count tooltip say the same words): [] when nothing to say.
   function dueNotes(due) {
     var out = [];
-    if (due.copyAgeDays != null && due.copyAgeDays > COPY_OLD_DAYS) {
-      out.push("The site's copy of the WebCTRL schedules is " + due.copyAgeDays + ' days old. Import the schedules again to be sure.');
+    // A notice says "Schedule this event in WebCTRL" from a copy of the schedules, so every notice says how old the copy is.
+    if (due.copyAgeDays == null) {
+      out.push('The site has no copy of the WebCTRL schedules yet. Import the schedules to be sure.');
+    } else if (due.copyAgeDays <= 0) {
+      out.push("The site's copy of the WebCTRL schedules is from today.");
+    } else {
+      out.push("The site's copy of the WebCTRL schedules is " + due.copyAgeDays + (due.copyAgeDays === 1 ? ' day old.' : ' days old.') + (due.copyAgeDays > COPY_OLD_DAYS ? ' Import the schedules again to be sure.' : ''));
     }
     if (due.uncheckedCount) {
       out.push(due.uncheckedCount + (due.uncheckedCount === 1 ? ' event' : ' events') + ' in the next ' + due.days + ' days ' + (due.uncheckedCount === 1 ? 'has' : 'have') + ' no equipment linked, so the site cannot check ' + (due.uncheckedCount === 1 ? 'it.' : 'them.'));

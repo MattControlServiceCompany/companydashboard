@@ -210,7 +210,7 @@ function faParsePictureList(text) {
     return String(h || '').trim().toLowerCase();
   });
   var pos = {};
-  ['file', 'library', 'equipment_or_program', 'page_shown', 'cited_in_audit', 'disposition'].forEach(function (c) {
+  ['file', 'library', 'equipment_or_program', 'page_shown', 'cited_in_audit', 'disposition', 'location'].forEach(function (c) {
     pos[c] = head.indexOf(c);
   });
   if (pos.file < 0 || pos.library < 0 || pos.equipment_or_program < 0) {
@@ -224,19 +224,23 @@ function faParsePictureList(text) {
     var r = rows[i];
     if (!cell(r, 'file')) continue;
     if (/^not used/i.test(cell(r, 'disposition'))) continue;
-    map.push({
+    var entry = {
       file: cell(r, 'file'),
       building: cell(r, 'library'),
       equipName: cell(r, 'equipment_or_program'),
       page: cell(r, 'page_shown'),
       cited: /^y/i.test(cell(r, 'cited_in_audit')),
-    });
+    };
+    // The optional column location = the WebCTRL location of the unit (Equipment Matrix, column Location): it parts units that share one name.
+    if (cell(r, 'location')) entry.location = cell(r, 'location');
+    map.push(entry);
   }
   return { map: map };
 }
 
 // ── Picture list: merge, never replace (backlog 1637eac4, part 2) ──────────────────────────────────────────────────────────
-// One entry = one picture on one unit: { file, building, equipName, page, cited } plus, for an entry made after part 2, source ('user' or
+// One entry = one picture on one unit: { file, building, equipName, page, cited } plus an optional location (the WebCTRL location of the unit; it
+// is stored when the unit name is on more than one row of the building, and only the row with that location owns the entry) plus, for an entry made after part 2, source ('user' or
 // 'claude'), check (true while a person has not looked at it) and at (ISO time). An entry with no such field is as it was: confirmed.
 // en_audit_<pid>.checklist = { notNeeded: { "<row id>|<kind>": { reason, by, at } }, removed: { "<picture key>": { by, at } } } (written here and
 // by app/equipment-checklist.js). The key en_audit_<pid> is NOT a merged list in the sync (app/db.js): the later save wins for the whole record. So
@@ -247,9 +251,14 @@ function _faNorm(text) {
   return String(text == null ? '' : text).replace(/\s+/g, ' ').trim().toLowerCase();
 }
 
-/** The identity of an entry: the picture file on one unit of one building (case and runs of spaces do not matter). */
+/**
+ * The identity of an entry: the picture file on one unit of one building (case and runs of spaces do not matter). An entry with a location
+ * (units that share a name) holds it too; an entry without one keeps the key it always had.
+ */
 function faPictureKey(entry) {
-  return [entry.file, entry.building, entry.equipName].map(_faNorm).join('|');
+  var parts = [entry.file, entry.building, entry.equipName];
+  if (entry.location) parts.push(entry.location);
+  return parts.map(_faNorm).join('|');
 }
 
 /**
@@ -336,7 +345,8 @@ function _faImportLines(entries, limit) {
   return entries
     .slice(0, limit)
     .map(function (entry) {
-      return '<li>' + _escHtml(entry.file) + ' on ' + _escHtml(entry.equipName) + ' (' + _escHtml(entry.building) + ')</li>';
+      var area = entry.location ? BasDiff.areaParts(entry.location).join(' / ') : '';
+      return '<li>' + _escHtml(entry.file) + ' on ' + _escHtml((area ? area + ' / ' : '') + entry.equipName) + ' (' + _escHtml(entry.building) + ')</li>';
     })
     .join('');
 }

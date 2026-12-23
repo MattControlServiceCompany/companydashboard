@@ -230,7 +230,7 @@ const CAL_KEYS = ['en_cal_hist_', 'en_cal_snap_', 'en_sched_actions_', 'en_bas_a
     const ctx = {
       window: win, CalendarDiff: CD, CalendarSync: CS, SchedActions: SA, BasAuditLog: BAL, console, Date, Math, JSON, Object, Array, Promise, Intl, isNaN, Number, String, parseInt, parseFloat, setTimeout,
       _escHtml: (x) => String(x),
-      document: { getElementById: (id) => (els[id] = els[id] || { innerHTML: '', textContent: '', value: '', style: {} }), createElement: () => ({ style: {}, setAttribute() {} }), head: { appendChild() {} }, querySelector: () => null },
+      document: { getElementById: (id) => (els[id] = els[id] || { innerHTML: '', textContent: '', value: '', style: {} }), createElement: () => ({ style: {}, setAttribute() {} }), head: { appendChild() {} }, querySelector: () => null, addEventListener() {} },
       DB: { get: (k, d) => (store[k] === undefined || store[k] === null ? d : store[k]), set: async (k, v) => { store[k] = JSON.parse(JSON.stringify(v)); } },
       fetch: async () => ({ ok: true, status: 200, json: async () => ({ ok: true, snapshot: snapNew }) }),
     };
