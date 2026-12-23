@@ -326,20 +326,34 @@ async function main(srv) {
     // ---- 9: no sideways scroll at 1366 and 1920, screenshots ----
     console.log('[layout]');
     await page.click('#tc-seg-faults');
-    for (const [w, h] of [[1920, 1080], [1366, 768]]) {
+    for (const [w, h] of [[1920, 1080], [963, 918], [1366, 768]]) {
       await page.setViewportSize({ width: w, height: h });
-      await page.evaluate(() => { _btTree.sel = null; _btTree.view.update(_btTree.units, ''); btTcSetMode('graph'); btTcSetMode('faults'); });
+      await page.evaluate(() => { _btTree.sel = null; if (_btTree.view) _btTree.view.update(_btTree.units, ''); btTcSetMode('graph'); btTcSetMode('faults'); }); // a small window has no tree
       await page.waitForFunction(() => !document.getElementById('tc-progress'), null, { timeout: 20000 });
       await sleep(400);
       const over = await page.evaluate(() => {
         const panel = document.getElementById('tc-panel');
         const table = document.getElementById('tc-table').getBoundingClientRect();
-        const cells = [...document.querySelectorAll('#tc-table td, #tc-table th')].filter((td) => td.scrollWidth > td.clientWidth + 1 && !td.classList.contains('tc-what')).length;
+        const cells = [...document.querySelectorAll('#tc-table td, #tc-table th')].filter((td) => td.scrollWidth > td.clientWidth + 1).length;
         return { doc: document.documentElement.scrollWidth - window.innerWidth, panel: panel.scrollWidth - panel.clientWidth, tableRight: table.right, win: window.innerWidth, clipped: cells };
       });
       check(over.doc <= 1 && over.panel <= 1 && over.tableRight <= over.win, w + ' px: no sideways scroll (doc ' + over.doc + ', panel ' + over.panel + ', table right ' + Math.round(over.tableRight) + ')');
+      check(over.clipped === 0, w + ' px: no text of the table is cut off: ' + over.clipped);
       if (SHOT_DIR) await page.screenshot({ path: path.join(SHOT_DIR, '2026-12-23-checks-list-' + w + '.png'), fullPage: true });
     }
+
+    // a period that starts in the year before names both years
+    const period = await page.evaluate(() => {
+      const first = document.querySelector('#tc-table tr.tc-row');
+      const result = btTcState().cache[first.getAttribute('data-tc-key')].results[Number(first.getAttribute('data-tc-index'))];
+      const start = result.periodStart;
+      result.periodStart = new Date(2025, 11, 19).getTime();
+      document.querySelector('[data-tc-filter="all"]').click();
+      const text = document.querySelector('#tc-table tr.tc-row .tc-how').innerText;
+      result.periodStart = start;
+      return text;
+    });
+    check(/Dec 19, 2025 to Nov 20, 2026/.test(period), 'a period over two years names both years: ' + period.replace(/\n/g, ' '));
 
     // ---- 10: a box is judged only while its CONFIRMED air handler runs; a link that is saved later judges the box again ----
     console.log('[air handler of a box]');

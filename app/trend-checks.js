@@ -1282,7 +1282,7 @@
         var chatter = lengths.filter(function (l) {
           return l < limit('chatterRunSec') * 1000;
         });
-        // one result per point: half of the runs or more under a minute = many short runs; else short cycles
+        // one kind per point: half of the runs or more under a minute = many short runs; else short cycles
         var isChatter = chatter.length >= limit('chatterMinRuns') && chatter.length >= limit('chatterShare') * runs.length;
         var isCycle = !isChatter && minutes <= limit('cycleMedianMin') && perDay >= limit('cycleStartsPerDay') && runs.length >= limit('cycleMinStarts');
         if (!isChatter && !isCycle) return;
@@ -1298,7 +1298,7 @@
           return busiest[b] - busiest[a];
         })[0];
         var year = span >= 300 ? ' (Estimated about ' + num((runs.length / span) * 365) + ' starts a year at this rate)' : '';
-        var cycleNumbers = makeNumbers([['Starts', num(runs.length), ''], ['Starts a day', num(perDay, 1), ''], ['Median run', num(minutes, 1), 'min'], ['Runs under 1 minute', num(chatter.length), '']]);
+        var cycleNumbers = makeNumbers([['Starts of ' + point.name, num(runs.length), ''], ['Starts a day', num(perDay, 1), ''], ['Median run', num(minutes, 1), 'min'], ['Runs under 1 minute', num(chatter.length), '']]);
         var cycleFormula = 'Runs from the raw change samples of ' + point.name + ': ' + num(runs.length) + ' starts / ' + num(span, 1) + ' days = ' + num(perDay, 1) + ' a day; median run ' + num(minutes, 1) + ' min';
         var onHours = lengths.reduce(function (a, b) {
           return a + b;
@@ -1314,7 +1314,32 @@
             Object.assign({}, shared, { showFrom: Math.max(from, bestDay * DAY - DAY / 2), showTo: Math.min(to, bestDay * DAY + 1.5 * DAY), limitText: limitText(keys) })));
       });
     });
-    return out;
+    return onePerUnit(out);
+  }
+  /** One result per check for a unit: a fan that starts with its cooling stage is one thing to look at, not two. The point with the most run hours is first; each point keeps its sentence and numbers. */
+  function onePerUnit(list) {
+    var byId = {};
+    list.forEach(function (one) {
+      (byId[one.id] = byId[one.id] || []).push(one);
+    });
+    return Object.keys(byId).map(function (id) {
+      var all = byId[id].sort(function (a, b) {
+        return b.hours - a.hours;
+      });
+      function each(field) {
+        return all.map(function (one) {
+          return one[field];
+        });
+      }
+      return Object.assign({}, all[0], {
+        sentence: each('sentence').join(' '),
+        formula: each('formula').join('. '),
+        numbers: [].concat.apply([], each('numbers')),
+        pointNames: [].concat.apply([], each('pointNames')),
+        periodStart: Math.min.apply(null, each('periodStart')),
+        periodEnd: Math.max.apply(null, each('periodEnd')),
+      });
+    });
   }
 
   function ruleLowDeltaT(ctx) {

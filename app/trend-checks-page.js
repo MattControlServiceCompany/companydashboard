@@ -291,12 +291,20 @@
     var from = new Date(result.periodStart);
     var to = new Date(result.periodEnd);
     var names = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
-    return names[from.getMonth()] + ' ' + from.getDate() + ' to ' + names[to.getMonth()] + ' ' + to.getDate() + ', ' + to.getFullYear();
+    return names[from.getMonth()] + ' ' + from.getDate() + (from.getFullYear() === to.getFullYear() ? '' : ', ' + from.getFullYear()) + ' to ' + names[to.getMonth()] + ' ' + to.getDate() + ', ' + to.getFullYear();
   }
   function howMuch(result) {
     var first = result.numbers && result.numbers[0];
     if (!first) return '';
     return first.value + (first.unit ? ' ' + first.unit : '');
+  }
+  /** A name as html that does not break inside "SS-2" or "VAV-20b". */
+  function nameHtml(name) {
+    return _escHtml(name).replace(/[^\s-]{1,12}-[^\s-]{1,12}(?=\s|$)/g, '<span class="tc-nb">$&</span>');
+  }
+  /** The order of the list: opportunities, then checks; in each, starts of equipment last (their hours are run hours of the equipment, not hours of waste). */
+  function rankOf(result) {
+    return (result.state === 'opportunity' ? 0 : 2) + (result.id === 'short-cycles' || result.id === 'chatter' ? 1 : 0);
   }
   function stateText(state) {
     return state === 'opportunity' ? 'Opportunity' : state === 'check' ? 'Check' : state;
@@ -327,11 +335,9 @@
       } else if (judgedAny) model.nothing.push(unit);
       else model.notJudged.push({ unit: unit, why: found.filter(function (r) { return r.state === 'no-point'; }).map(function (r) { return r.sentence; }).slice(0, 3).join('; ') || (found[0] ? found[0].sentence : 'No points') });
     });
-    // opportunities first, then checks, each by hours (largest first)
+    // by rank, then by hours (largest first)
     model.rows.sort(function (a, b) {
-      var rankA = a.result.state === 'opportunity' ? 0 : 1;
-      var rankB = b.result.state === 'opportunity' ? 0 : 1;
-      return rankA - rankB || (b.result.hours || 0) - (a.result.hours || 0);
+      return rankOf(a.result) - rankOf(b.result) || (b.result.hours || 0) - (a.result.hours || 0);
     });
     return model;
   }
@@ -354,14 +360,14 @@
     '.tc-search{background:var(--s3);border:1px solid var(--border);border-radius:6px;color:var(--text);padding:5px 8px;font-size:12px;min-width:220px;font-family:var(--font);}' +
     '.tc-outer{border:1px solid var(--border);border-radius:6px;overflow:hidden;}' +
     '.tc-tbl{width:100%;border-collapse:separate;border-spacing:0;table-layout:fixed;font-size:12px;color:var(--text);}' +
-    '.tc-tbl th,.tc-tbl td{border-right:1px solid var(--border);border-bottom:1px solid var(--border);padding:7px 10px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;text-align:left;}' +
+    '.tc-tbl th,.tc-tbl td{border-right:1px solid var(--border);border-bottom:1px solid var(--border);padding:7px 10px;overflow-wrap:break-word;text-align:left;}' +
     '.tc-tbl th:last-child,.tc-tbl td:last-child{border-right:none;}.tc-tbl tbody tr:last-child td{border-bottom:none;}' +
     '.tc-tbl thead th{background:var(--s1);color:var(--text2);font-size:10px;font-weight:700;text-transform:uppercase;letter-spacing:.5px;border-bottom:1px solid var(--border2);}' +
     '.tc-tbl tbody tr:nth-child(even) td{background:var(--s3);}' +
     '.tc-tbl tbody tr.tc-row{cursor:pointer;}.tc-tbl tbody tr.tc-row:hover td{background:var(--s4);}' +
     '.tc-tbl tbody tr.tc-row:focus{outline:2px solid var(--accent);outline-offset:-2px;}' +
-    '.tc-what{white-space:normal!important;word-break:break-word;}' +
-    '.tc-how{font-variant-numeric:tabular-nums;}.tc-how small{display:block;color:var(--text3);overflow:hidden;text-overflow:ellipsis;}' +
+    '.tc-nb{white-space:nowrap;}' +
+    '.tc-how{font-variant-numeric:tabular-nums;}.tc-how small{display:block;color:var(--text3);}' +
     '.tc-state{display:inline-block;padding:1px 8px;border-radius:10px;border:1px solid var(--border2);font-size:11px;font-weight:600;}' +
     '.tc-state-opportunity{background:var(--accent-dim);border-color:var(--accent);}.tc-state-check{background:var(--s4);}' +
     '.tc-more{font-size:12px;color:var(--text);}.tc-more summary{cursor:pointer;color:var(--text);}.tc-more div{margin-top:4px;color:var(--text);}' +
@@ -487,16 +493,16 @@
       }).join('') +
       '<input type="text" class="tc-search" id="tc-search" placeholder="Search building, room, unit or check" aria-label="Search the list" value="' + _escHtml(_btTc.text) + '" /></div>';
     var table =
-      '<div class="tc-outer"><table class="tc-tbl" id="tc-table"><thead><tr><th style="width:12%">Building</th><th style="width:16%">Area and room</th><th style="width:15%">Unit</th><th style="width:27%">What</th><th style="width:18%">How much</th><th style="width:12%">State</th></tr></thead><tbody>' +
+      '<div class="tc-outer"><table class="tc-tbl" id="tc-table"><thead><tr><th style="width:15%">Building</th><th style="width:14%">Area and room</th><th style="width:19%">Unit</th><th style="width:21%">What</th><th>How much</th><th style="width:112px">State</th></tr></thead><tbody>' +
       (rows.length
         ? rows.map(function (row) {
             var result = row.result;
             return (
               '<tr class="tc-row" tabindex="0" role="button" data-tc-key="' + _escHtml(row.key) + '" data-tc-index="' + row.index + '" title="' + _escHtml(result.sentence) + '">' +
-              '<td title="' + _escHtml(row.unit.parts[1]) + '">' + _escHtml(row.unit.parts[1]) + '</td>' +
-              '<td title="' + _escHtml(areaText(row.unit)) + '">' + _escHtml(areaText(row.unit)) + '</td>' +
-              '<td title="' + _escHtml(row.unit.program) + '">' + _escHtml(row.unit.program) + '</td>' +
-              '<td class="tc-what"><strong>' + _escHtml(result.title) + '</strong></td>' +
+              '<td>' + _escHtml(row.unit.parts[1]) + '</td>' +
+              '<td>' + nameHtml(areaText(row.unit)) + '</td>' +
+              '<td>' + nameHtml(row.unit.program) + '</td>' +
+              '<td><strong>' + _escHtml(result.title) + '</strong></td>' +
               '<td class="tc-how"' + (result.numbers && result.numbers[0] ? ' title="' + _escHtml(result.numbers[0].label) + '"' : '') + '>' + _escHtml(howMuch(result)) + '<small>' + _escHtml(result.numbers && result.numbers[0] ? result.numbers[0].label : '') + '</small><small>' + _escHtml(periodText(result)) + '</small></td>' +
               '<td><span class="tc-state tc-state-' + result.state + '">' + stateText(result.state) + '</span></td></tr>'
             );

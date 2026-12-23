@@ -216,6 +216,11 @@ console.log('[short-cycles]');
   const cycling = pt('Boiler 1 Status', 40, (h, ms) => (Math.floor((ms - START) / 300000) % 2 === 0 ? 1 : 0), 5, true);
   let r = find(run(unit('Boiler Plant', [cycling])), 'short-cycles');
   check(r && r.state === 'opportunity' && /5 minutes/.test(r.sentence), 'a boiler with 5 minute runs: ' + (r && r.sentence));
+  // two points of one unit that cycle: ONE result, the point with the most run hours first, both named
+  const shorter = pt('Boiler 2 Status', 20, (h, ms) => (Math.floor((ms - START) / 300000) % 2 === 0 ? 1 : 0), 5, true);
+  const two = run(unit('Boiler Plant', [shorter, cycling])).filter((x) => x.id === 'short-cycles');
+  check(two.length === 1 && two[0].pointNames.join() === 'Boiler 1 Status,Boiler 2 Status' && two[0].numbers[0].label === 'Starts of Boiler 1 Status', 'two boilers that cycle are one result, the one with the most run hours first: ' + two.map((x) => x.pointNames.join('+') + ' ' + x.numbers[0].label).join(' | '));
+  check(/Boiler 1 Status started/.test(two[0].sentence) && /Boiler 2 Status started/.test(two[0].sentence) && two[0].hours === r.hours, 'both sentences are in it, the hours are of the first point (not added): ' + two[0].hours);
   const slow = pt('Boiler 1 Status', 40, (h, ms) => (Math.floor((ms - START) / (6 * HOUR)) % 2 === 0 ? 1 : 0), 5, true);
   r = find(run(unit('Boiler Plant', [slow])), 'short-cycles');
   check(!r, 'a boiler with 6 hour runs is not a result');
