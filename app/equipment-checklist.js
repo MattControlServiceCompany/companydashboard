@@ -714,8 +714,9 @@ var _ecPick = null; // the Take dialog: { pid, rowId, kind, order (row ids in th
 var _ecReview = null; // the review of the pictures that wait: { keys, index }
 var _ecViewerCell = null; // { rowId, kind } of the viewer that is open (it opens again after a change)
 var _ecDirty = false; // a change was saved while the review was open: the table is drawn again when it closes
-var _ecThumbUrls = {}; // picture name -> object URL of the picture shown small or large
-var _ecSessionFiles = {}; // picture name -> File chosen on this page (shown with no download)
+// Both are keyed by the content hash of the store index, never by the name: two projects can have a picture with the same name.
+var _ecThumbUrls = {}; // sha256 -> object URL of the picture shown small or large
+var _ecSessionFiles = {}; // sha256 -> File chosen on this page (shown with no download)
 var EC_PICK_PAGE = 60; // pictures drawn in the dialog at one time
 
 function _ecEntryOf(rowId) {
@@ -762,22 +763,34 @@ function _ecDateTime(milliseconds) {
 }
 
 /** Shows a picture of the store (or of this page) in a box. A picture that the store does not hold is named, never hidden. */
-function _ecFillPicture(box, name, held, imageStyle) {
+function _ecFillPicture(box, name, held, imageStyle, onShown) {
   if (!box) return;
-  var show = function (file) {
-    if (!_ecThumbUrls[name]) _ecThumbUrls[name] = URL.createObjectURL(file);
-    box.innerHTML = '<img alt="' + _escHtml(name) + '" style="' + imageStyle + '" src="' + _ecThumbUrls[name] + '">';
-  };
-  if (_ecThumbUrls[name]) return show(null);
-  if (_ecSessionFiles[name]) return show(_ecSessionFiles[name]);
-  if (!held[name]) {
+  var picture = held[name];
+  if (!picture) {
     box.textContent = 'This picture is not in the site picture store: ' + name;
     return;
   }
-  pictureFileOpen(held[name]).then(function (file) {
+  var content = picture.sha256;
+  var show = function (file) {
+    if (!_ecThumbUrls[content]) _ecThumbUrls[content] = URL.createObjectURL(file);
+    box.innerHTML = '<img alt="' + _escHtml(name) + '" style="' + imageStyle + '">';
+    var image = box.firstChild;
+    if (onShown) image.addEventListener('load', onShown, { once: true });
+    image.src = _ecThumbUrls[content];
+  };
+  if (_ecThumbUrls[content]) return show(null);
+  if (_ecSessionFiles[content]) return show(_ecSessionFiles[content]);
+  pictureFileOpen(picture).then(function (file) {
     if (!file) box.textContent = 'This picture could not be read from the site picture store: ' + name;
     else show(file);
   });
+}
+
+/** Right is a confirmation of what is on the screen: the button works only when its picture shows. */
+function _ecRightReady(root) {
+  var right = root && root.querySelector('[data-ec-act="right"]');
+  if (right) right.disabled = false;
+  return right;
 }
 
 function _ecHeldPictures(pid) {
@@ -794,6 +807,8 @@ function ecPictureAction(act, key, toRowId) {
   var now = new Date().toISOString();
   var target = toRowId ? _ecEntryOf(toRowId) : null;
   var missing = false;
+  var needsPicture = act === 'right' || act === 'move';
+  var notHeld = false;
   return faUpdate(pid, function (record) {
     var index = record.pictureMap.findIndex(function (entry) {
       return faPictureKey(entry) === key;
@@ -803,6 +818,10 @@ function ecPictureAction(act, key, toRowId) {
       return false;
     }
     if (act === 'move' && !target) return false;
+    if (needsPicture && !pictureStoreIndex(pid).files[record.pictureMap[index].file]) {
+      notHeld = true;
+      return false;
+    }
     var list = record.pictureMap.slice();
     var removed = Object.assign({}, (record.checklist || {}).removed);
     var entry = list[index];
@@ -829,6 +848,7 @@ function ecPictureAction(act, key, toRowId) {
   }).then(
     function (saved) {
       if (missing) showToast('This picture is not in the list any more. Someone else changed it.', 'info');
+      if (notHeld) showToast('This picture is not in the site picture store, so it cannot be confirmed.', 'info');
       return saved;
     },
     function () {
@@ -856,7 +876,7 @@ function ecSearchUnits(query) {
 function _ecActionsHtml(picture, cell) {
   var key = _escHtml(faPictureKey(picture));
   var button = function (act, text, bold) {
-    return '<button type="button" class="btn btn-ghost btn-sm" data-ec-act="' + act + '" data-ec-key="' + key + '" style="height:28px;font-size:11px;' + (bold ? 'font-weight:700' : '') + '">' + text + '</button> ';
+    return '<button type="button" class="btn btn-ghost btn-sm" data-ec-act="' + act + '" data-ec-key="' + key + '"' + (act === 'right' ? ' disabled' : '') + ' style="height:28px;font-size:11px;' + (bold ? 'font-weight:700' : '') + '">' + text + '</button> ';
   };
   var html = '';
   if (_ecWaits(picture)) html += '<div style="color:var(--amber);font-weight:700;margin:4px 0">Waits for your look</div>' + button('right', 'Right', true) + button('wrong', 'Wrong unit');
@@ -888,7 +908,7 @@ function ecOpenPictures(index) {
     .map(function (picture, i) {
       return (
         '<figure style="margin:0 0 14px"><div id="ec-pic-' + i + '" style="color:var(--text)">' +
-        (held[picture.file] || _ecSessionFiles[picture.file] ? 'Loading the picture...' : 'This picture is not in the site picture store: ' + _escHtml(picture.file)) +
+        (held[picture.file] ? 'Loading the picture...' : 'This picture is not in the site picture store: ' + _escHtml(picture.file)) +
         '</div><figcaption style="color:var(--text);margin-top:4px">' + _escHtml(picture.file) + (picture.page ? ' (' + _escHtml(picture.page) + ')' : '') + '</figcaption>' +
         _ecActionsHtml(picture, !!item.rowId) + '</figure>'
       );
@@ -902,7 +922,11 @@ function ecOpenPictures(index) {
   );
   item.pictures.forEach(function (picture, i) {
     var box = document.getElementById('ec-pic-' + i);
-    if (box && (held[picture.file] || _ecSessionFiles[picture.file])) _ecFillPicture(box, picture.file, held, 'max-width:100%');
+    if (box && held[picture.file]) {
+      _ecFillPicture(box, picture.file, held, 'max-width:100%', function () {
+        _ecRightReady(box.closest('figure'));
+      });
+    }
   });
 }
 
@@ -1201,11 +1225,12 @@ async function ecPickChooseFiles(fileList) {
       continue;
     }
     var bytes = new Uint8Array(await file.arrayBuffer());
-    var plan = pictureStorePlanName(planned, file.name, await _pdfSha256HexFromBytes(bytes));
+    var contentHash = await _pdfSha256HexFromBytes(bytes);
+    var plan = pictureStorePlanName(planned, file.name, contentHash);
     chosen.push(plan.name);
     if (plan.action === 'new' || plan.action === 'renamed') {
       var sendFile = plan.action === 'renamed' ? new File([bytes], plan.name, { type: file.type, lastModified: file.lastModified }) : file;
-      _ecSessionFiles[plan.name] = sendFile;
+      _ecSessionFiles[contentHash] = sendFile;
       toSend.push(sendFile);
     }
     if (plan.action === 'renamed') notes.push(file.name + ' is another picture than the one with the same name in the store. It was added as ' + plan.name + '. The first picture is not changed.');
@@ -1260,7 +1285,7 @@ function _ecLargeOpen(name) {
 function ecReviewOpen() {
   var keys = faLoad(window._emActivePid).pictureMap.filter(_ecWaits).map(faPictureKey);
   if (!keys.length) return;
-  _ecReview = { keys: keys, index: 0 };
+  _ecReview = { keys: keys, index: 0, skipped: 0 };
   var old = document.getElementById('ec-review');
   if (old) old.remove();
   document.body.insertAdjacentHTML(
@@ -1283,7 +1308,10 @@ function _ecReviewShow() {
   });
   while (review.index < review.keys.length && !waitingNow[review.keys[review.index]]) review.index++;
   if (review.index >= review.keys.length) {
-    body.innerHTML = '<p data-ec-review-end style="font-weight:700;color:var(--green)">All pictures are looked at.</p><button type="button" class="btn btn-ghost btn-sm" data-ec-review-close>Close</button>';
+    body.innerHTML = (review.skipped
+        ? '<p data-ec-review-end style="font-weight:700;color:var(--amber)">' + review.skipped + (review.skipped === 1 ? ' picture still waits' : ' pictures still wait') + ' for your look.</p>'
+        : '<p data-ec-review-end style="font-weight:700;color:var(--green)">All pictures are looked at.</p>') +
+      '<button type="button" class="btn btn-ghost btn-sm" data-ec-review-close>Close</button>';
     return;
   }
   var picture = waitingNow[review.keys[review.index]];
@@ -1297,12 +1325,15 @@ function _ecReviewShow() {
     (unit ? '' : ' <span style="color:var(--amber);font-weight:700">(this unit is not in the points list)</span>') + '</p>' +
     '<p style="margin:0 0 8px">Picture ' + _escHtml(picture.file) + (picture.page ? ', page shown: ' + _escHtml(picture.page) : '') + '</p>' +
     '<div id="ec-review-pic" style="margin-bottom:10px">Loading the picture...</div>' +
-    '<div><button type="button" class="btn btn-ghost btn-sm" data-ec-act="right" data-ec-key="' + key + '" style="font-weight:700">Right (Enter)</button> ' +
+    '<div><button type="button" class="btn btn-ghost btn-sm" data-ec-act="right" data-ec-key="' + key + '" disabled style="font-weight:700">Right (Enter)</button> ' +
     '<button type="button" class="btn btn-ghost btn-sm" data-ec-act="wrong" data-ec-key="' + key + '">Wrong unit</button> ' +
+    '<button type="button" class="btn btn-ghost btn-sm" data-ec-review-skip>Skip</button> ' +
     '<button type="button" class="btn btn-ghost btn-sm" data-ec-review-close>Close</button></div><div data-ec-wrong-box="' + key + '"></div>';
-  _ecFillPicture(document.getElementById('ec-review-pic'), picture.file, _ecHeldPictures(pid), 'max-width:100%;max-height:58vh');
-  var rightButton = body.querySelector('[data-ec-act="right"]');
-  if (rightButton) rightButton.focus(); // Enter then presses Right, also right after the review opened
+  _ecFillPicture(document.getElementById('ec-review-pic'), picture.file, _ecHeldPictures(pid), 'max-width:100%;max-height:58vh', function () {
+    if (_ecReview !== review || review.keys[review.index] !== faPictureKey(picture)) return;
+    var rightButton = _ecRightReady(body);
+    if (rightButton && !body.querySelector('[data-ec-wrong-input]')) rightButton.focus(); // Enter then presses Right
+  });
 }
 
 function _ecReviewClose() {
@@ -1334,7 +1365,7 @@ function _ecHandleAction(button) {
   ecPictureAction(act, key, button.getAttribute('data-ec-to')).then(function (saved) {
     if (inReview) {
       _ecDirty = _ecDirty || !!saved;
-      if (_ecReview) _ecReview.index++;
+      if (_ecReview && saved) _ecReview.index++; // a change that was not saved stays on the screen
       _ecReviewShow();
     } else if (saved) _ecViewerChanged();
   });
@@ -1393,6 +1424,11 @@ function _ecHandleAction(button) {
       return;
     }
     if (target.closest('#ec-review-btn')) return ecReviewOpen();
+    if (target.closest('[data-ec-review-skip]')) {
+      _ecReview.skipped++;
+      _ecReview.index++;
+      return _ecReviewShow();
+    }
     if (target.closest('[data-ec-review-close]') || target.id === 'ec-review') return _ecReviewClose();
     var close = target.closest('[data-ec-close]') || (target.id === 'ec-viewer' ? target : null);
     if (close) return _ecCloseViewer();
@@ -1434,10 +1470,11 @@ function _ecHandleAction(button) {
   });
   document.addEventListener('keydown', function (event) {
     if (event.key !== 'Enter' || !_ecReview) return;
+    if (event.repeat) return event.preventDefault(); // a held Enter key confirms one picture, not the whole list
     var tag = event.target && event.target.tagName;
     if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || tag === 'BUTTON') return;
     var right = document.querySelector('#ec-review [data-ec-act="right"]');
-    if (right) {
+    if (right && !right.disabled) {
       event.preventDefault();
       _ecHandleAction(right);
     }

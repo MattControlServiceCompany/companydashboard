@@ -280,9 +280,38 @@ async function main(srv) {
     await S.page.click('#fa-pic-import [data-fa-import-cancel]');
     check(JSON.stringify(await readRecord(S)) === recAfterFirst, '6: the record is the same after the second import');
 
+    // ---- 7: a picture that does not show cannot be confirmed
+    const reviewText = () => S.page.evaluate(() => document.getElementById('ec-review-body').innerText);
+    const rightOff = () => S.page.evaluate(() => document.querySelector('#ec-review [data-ec-act="right"]').disabled);
+    await S.page.click('#ec-review-btn');
+    await sleep(500);
+    check(/not in the site picture store: c1\.png/.test(await reviewText()) && (await rightOff()) === true, '7: c1.png is not in the store: the review says so and Right is off');
+    r = await actDump(S, async () => { await S.page.keyboard.press('Enter'); await sleep(400); });
+    check(auditWrites(r) === 0 && /Picture 1 of 3/.test(await reviewText()), '7: Enter confirms nothing while the picture does not show');
+    r = await actDump(S, async () => { await S.page.evaluate(() => ecPictureAction('right', document.querySelector('#ec-review [data-ec-act="right"]').getAttribute('data-ec-key'))); await sleep(300); });
+    check(auditWrites(r) === 0 && /cannot be confirmed/.test(await S.page.evaluate(() => window.__toasts.join('|'))), '7: the save itself also refuses a picture that the store does not hold');
+    r = await actDump(S, async () => { for (let i = 0; i < 3; i++) { await S.page.click('#ec-review [data-ec-review-skip]'); await sleep(200); } });
+    check(auditWrites(r) === 0 && /3 pictures still wait for your look/.test(await reviewText()), '7: Skip saves nothing; the end says that 3 pictures still wait');
+    await S.page.click('#ec-review [data-ec-review-close]');
+    // the missing files come into the store; another project has a picture with the same name and other content
+    await S.page.evaluate(async (pid) => {
+      const file = async (name, seedValue) => new File([await window.__png(seedValue)], name, { type: 'image/png', lastModified: 1767225600000 });
+      await pictureStoreUpload(pid, [await file('c1.png', 21), await file('v1.png', 22)]);
+      await pictureStoreUpload('synth-other-project', [await file('c1.png', 23)]);
+    }, PID);
+    const shownBytes = await S.page.evaluate(async (pid) => {
+      const read = async (projectId) => {
+        const box = document.createElement('div');
+        await new Promise((resolve) => _ecFillPicture(box, 'c1.png', _ecHeldPictures(projectId), '', resolve));
+        return _pdfSha256HexFromBytes(new Uint8Array(await (await fetch(box.querySelector('img').src)).arrayBuffer()));
+      };
+      return [await read(pid), await read('synth-other-project'), pictureStoreIndex(pid).files['c1.png'].sha256, pictureStoreIndex('synth-other-project').files['c1.png'].sha256];
+    }, PID);
+    check(shownBytes[0] === shownBytes[2] && shownBytes[1] === shownBytes[3] && shownBytes[0] !== shownBytes[1], '7: two projects with the same picture name: each one shows its own picture');
+
     // ---- 7: Look at them
     await S.page.click('#ec-review-btn');
-    await sleep(600);
+    await S.page.waitForFunction(() => !document.querySelector('#ec-review [data-ec-act="right"]').disabled, null, { timeout: 8000 });
     check((await S.page.locator('#ec-review').count()) === 1 && /Picture 1 of 3/.test(await S.page.evaluate(() => document.getElementById('ec-review-body').innerText)), '7: Look at them opens the review: Picture 1 of 3');
     check(/Claude Code put it on: .*, Area 3, Synth Hall|Claude Code put it on: .*Ghost Unit/.test(await S.page.evaluate(() => document.getElementById('ec-review-body').innerText)), '7: the unit is named with its area and building');
     await shot(S, 'review', 1920);
@@ -328,6 +357,7 @@ async function main(srv) {
     await S.page.click('#ec-table tr:has(a[data-em-detail-row="' + HALL + '||VAV-D"]) td:nth-child(7) a[data-ec-pics]');
     await sleep(500);
     check((await S.page.locator('#ec-viewer [data-ec-act="right"]').count()) === 1 && (await S.page.locator('#ec-viewer [data-ec-act="wrong"]').count()) === 1 && /Waits for your look/.test(await S.page.evaluate(() => document.getElementById('ec-viewer').innerText)), '7: the viewer shows a picture that waits with Right and Wrong unit');
+    await S.page.waitForFunction(() => !document.querySelector('#ec-viewer [data-ec-act="right"]').disabled, null, { timeout: 8000 });
     r = await actDump(S, async () => { await S.page.click('#ec-viewer [data-ec-act="right"]'); await sleep(700); });
     check(auditWrites(r) === 1 && (await unitCells(S, 'VAV-D'))[6] === 'Taken (1)', '7: Right in the viewer: one save, the cell says Taken (1)');
     await S.page.click('#ec-viewer [data-ec-close]');
