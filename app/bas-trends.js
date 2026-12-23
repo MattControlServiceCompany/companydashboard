@@ -7995,22 +7995,163 @@ function btImportPulseForge(parsed, projId, bldgId, bldgName, cb) {
     });
 }
 
-/* ---- point kinds (grouping only; the file holds no units, so no unit symbol is claimed) ---- */
+/* ---- point kinds: what a line is, for the panes of the Trend Graph (the file holds no units, so no unit symbol is claimed) ----
+   The ONE name rule is emClassifyPoint (app/equipment-matrix.js): { measure, subject }. A pane holds one physical quantity, and a set point sits in the
+   pane of the reading it belongs to (a zone set point with the zone temperature, a discharge set point with the supply air temperature, an airflow set
+   point with the airflow). btDetectPointType is NOT used here: it belongs to the daily CSV import (Health Score, Faults, savings estimate). */
+var BT_PANE_LABELS = {
+  zone: 'Zone temperature',
+  supply: 'Supply air temperature',
+  static: 'Static pressure',
+  speed: 'Fan and pump speed',
+  airtemp: 'Other air temperatures',
+  tempsp: 'Temperature set points',
+  percent: 'Dampers, valves and loops (Percent)',
+  flow: 'Airflow',
+  pressure: 'Differential pressure',
+  water: 'Water temperature',
+  waterflow: 'Water flow',
+  humidity: 'Humidity',
+  co2: 'CO2',
+  power: 'Power',
+  efficiency: 'Plant efficiency',
+  amps: 'Amps',
+  enthalpy: 'Enthalpy',
+  request: 'Requests',
+  other: 'Other points',
+  onoff: 'On / Off',
+};
+// The fixed order of the panes. A unit that has a zone temperature (a box) and any other unit (an air handler, a plant) each have one order.
+var BT_PANE_ORDER = {
+  box: ['zone', 'supply', 'flow', 'percent', 'airtemp', 'tempsp', 'static', 'speed', 'pressure', 'water', 'waterflow', 'humidity', 'co2', 'power', 'efficiency', 'amps', 'enthalpy', 'request', 'other', 'onoff'],
+  air: ['supply', 'static', 'speed', 'airtemp', 'tempsp', 'percent', 'flow', 'zone', 'pressure', 'water', 'waterflow', 'humidity', 'co2', 'power', 'efficiency', 'amps', 'enthalpy', 'request', 'other', 'onoff'],
+};
+// A point with one of these measures is a reading or a set point, never an on/off lane, even when its samples are only 0 and 1.
+var BT_ANALOG_MEASURES = { temperature: 1, setpoint: 1, pressure: 1, flow: 1, position: 1, speed: 1, humidity: 1, co2: 1, electrical: 1, amps: 1, enthalpy: 1 };
 
+/**
+ * The pane kind of a point: { id, label, group, setpoint, binary }. group: the readings and set points of one thing ("zone", "main", "oa", "exh") stay
+ * in one pane, never split. The steps before the pane choice name what emClassifyPoint does not type (each with its reason).
+ */
 function btGraphKind(name, y) {
-  var n = String(name || '').toLowerCase();
-  var binary = y.length > 0;
-  for (var i = 0; i < y.length && binary; i++) if (y[i] !== 0 && y[i] !== 1) binary = false;
-  if (binary && !/(temp|setpoint|set point|pressure|position|percent|loop|valve|speed|%|cfm|flow|humid|\bkw\b|co2)/.test(n)) return { id: 'onoff', label: 'On / Off', binary: true, order: 99 };
-  if (/(static|pressure|\bdsp\b)/.test(n)) return { id: 'pressure', label: 'Pressure', order: 3 };
-  if (/(\bamps?\b|amperage|\bcurrent\b)/.test(n)) return { id: 'amps', label: 'Amps', order: 9 }; // before Percent: "VFD Amps" is a current, not a percent
-  if (/(loop|valve|damper|position|speed|percent|%|\bpct\b|clgper|htgper|vfd)/.test(n)) return { id: 'percent', label: 'Percent', order: 2 };
-  if (/(cfm|airflow|air flow)/.test(n)) return { id: 'flow', label: 'Air flow', order: 4 };
-  if (/(\bkw\b|power|demand)/.test(n)) return { id: 'power', label: 'Power', order: 5 };
-  if (/(humid|\brh\b)/.test(n)) return { id: 'humidity', label: 'Humidity', order: 6 };
-  if (/(co2|ppm)/.test(n)) return { id: 'co2', label: 'CO2', order: 7 };
-  if (/(temp|setpoint|set point|\bsat\b|\boat\b|\brat\b|\bmat\b|\bdat\b)/.test(n)) return { id: 'temp', label: 'Temperature', order: 1 };
-  return { id: 'other', label: 'Other', order: 8 };
+  var words = String(name || '').replace(/_+/g, ' '); // a PulseForge name has underscores ("Supply_Air_Temperature")
+  if (!/\s/.test(words)) words = words.replace(/([a-z])([A-Z])/g, '$1 $2'); // one word of joined parts ("SupFanSpeedRequest") is read as words; "kW" stays
+  var parts = emClassifyPoint(words);
+  var measure = parts.measure;
+  var subject = parts.subject || '';
+  if (/\b(?:sp|stpt)\b/i.test(words) && /^(?:temperature|pressure|flow|position|speed)$/.test(measure)) measure = 'setpoint'; // "Room Temp SP": the classifier has no "SP" word
+  else if (/\bloop\b/i.test(words) && (measure === 'mode' || measure === 'unclassified')) measure = 'position'; // "Heating Control Loop" is a percent output; the word "control" typed it as a mode
+  else if (measure === 'unclassified' && /\bpsi\b/i.test(words)) measure = 'pressure';
+  else if (measure === 'unclassified' && /\b(?:heat|cool)\w* source supply\b/i.test(words)) measure = 'temperature'; // the plant water temperature to the unit
+  var analog = !!BT_ANALOG_MEASURES[measure];
+  if (measure === 'position' && !/\b(?:position|valve|loop|percent)\b/i.test(words)) analog = false; // a damper that is only open or closed (0 and 1) is a lane
+  if (measure === 'command' && /\bvalve\b/i.test(words)) analog = true; // a valve signal stays a percent point even when its samples are only 0 and 1
+  var samples = y || [];
+  var binary = samples.length > 0;
+  for (var i = 0; i < samples.length && binary; i++) if (samples[i] !== 0 && samples[i] !== 1) binary = false;
+  var isFanOrPump = /(?:fan|pump)$/i.test(subject);
+  var isDamper = /damper$/i.test(subject);
+  var isSetpoint = measure === 'setpoint';
+  var quantity = measure;
+  if (isSetpoint) {
+    // a set point belongs to the quantity it sets
+    if (/\b(?:static|pressure|dp|psi|differential)\b/i.test(words)) quantity = 'pressure';
+    else if (/\b(?:cfm|flow|airflow)\b/i.test(words)) quantity = 'flow';
+    else if (/\b(?:speed|hz|rpm)\b/i.test(words)) quantity = 'speed';
+    else quantity = 'temperature';
+  }
+  var id = 'other';
+  var group = 'main';
+  if (binary && !analog) {
+    id = 'onoff';
+    group = String(name); // a lane is alone: no pair
+  } else if (quantity === 'temperature') {
+    if (/\b(?:water|chw|hw|hws|chws|secondary|source supply)\b/i.test(words) || /^(?:chw|hw)(?:Supply|Return)$/.test(subject)) id = 'water';
+    else if (/pre-?heat/i.test(words)) id = 'airtemp';
+    else if (subject === 'supplyAir') id = 'supply';
+    else if (subject === 'zone' || (isSetpoint && (subject === 'coolingCoil' || subject === 'heatingCoil'))) {
+      id = 'zone';
+      group = 'zone';
+    } else {
+      id = 'airtemp';
+      if (/econom/i.test(words)) group = 'econ';
+    }
+  } else if (quantity === 'pressure') {
+    if (subject === 'ductStatic' || /\bstatic\b/i.test(words)) {
+      id = 'static';
+      group = /exhaust/i.test(words) ? 'exh' : /building/i.test(words) ? 'bldg' : 'sup';
+    } else id = 'pressure';
+  } else if (quantity === 'flow') {
+    if (/\bgpm\b/i.test(words)) id = 'waterflow';
+    else {
+      id = 'flow';
+      group = /outside|ventilation|\boa\b/i.test(words) ? 'oa' : /exhaust/i.test(words) ? 'exh' : /supply fan/i.test(words) ? 'sf' : 'main';
+    }
+  } else if (quantity === 'speed') {
+    id = 'speed';
+    group = /exhaust|\bef\b/i.test(words) ? 'exh' : 'main';
+  } else if (quantity === 'position') id = 'percent';
+  else if (quantity === 'amps') id = 'amps';
+  else if (quantity === 'electrical') id = /per ton/i.test(words) ? 'efficiency' : 'power';
+  else if (quantity === 'humidity') id = 'humidity';
+  else if (quantity === 'co2') id = 'co2';
+  else if (quantity === 'enthalpy') id = 'enthalpy';
+  else if (quantity === 'request') id = 'request';
+  else if (quantity === 'command' && isFanOrPump) id = 'speed';
+  else if (quantity === 'command' && /\b(?:valve|damper)\b/i.test(words)) id = 'percent';
+  else if (isFanOrPump && /\bvfd\b/i.test(words)) id = 'speed'; // a drive status that is not on/off is the speed feedback
+  else if (isDamper) id = 'percent'; // "Rel Air Damper Status" that is not on/off is a position
+  var kind = { id: id, label: BT_PANE_LABELS[id], group: group, setpoint: isSetpoint };
+  if (id === 'onoff') kind.binary = true;
+  return kind;
+}
+
+/** A unit with a zone temperature reading is a box: its panes start with the zone. */
+function btGraphUnitIsBox(unitKey) {
+  return _btG.points.some(function (p) {
+    return p.unitKey === unitKey && p.kind.id === 'zone' && !p.kind.setpoint;
+  });
+}
+
+/**
+ * The points in the fixed order of the panes, in blocks that stay together: one block = the readings and the set points of one thing in one pane
+ * (readings first). A block is never split between two panes or two pages. A point with no set point is a block of its own. [{ id, kind, group, points }]
+ */
+function btGraphArrange(points, isBox) {
+  var order = BT_PANE_ORDER[isBox ? 'box' : 'air'];
+  var blocks = [];
+  var byKey = {};
+  points.forEach(function (p) {
+    var key = p.kind.id + '|' + p.kind.group;
+    if (!byKey[key]) {
+      byKey[key] = { id: p.kind.id, kind: p.kind, group: p.kind.group, points: [] };
+      blocks.push(byKey[key]);
+    }
+    byKey[key].points.push(p);
+  });
+  // a block with a set point stays together (reading first); a block with no set point has no pair to keep: one line each
+  blocks = [].concat.apply([], blocks.map(function (block) {
+    if (!block.points.some(function (p) { return p.kind.setpoint; })) {
+      return block.points.map(function (p) { return { id: block.id, kind: block.kind, group: block.group, points: [p] }; });
+    }
+    block.points = block.points.filter(function (p) { return !p.kind.setpoint; }).concat(block.points.filter(function (p) { return p.kind.setpoint; }));
+    return [block];
+  }));
+  // a zone set point with no zone temperature reading in the shown points: the name does not say what it sets (a coil of an air handler has one too)
+  blocks.forEach(function (block) {
+    if (block.id === 'zone' && !block.points.some(function (p) { return !p.kind.setpoint; })) {
+      block.id = 'tempsp';
+      block.kind = { id: 'tempsp', label: BT_PANE_LABELS.tempsp, group: block.group, setpoint: true };
+    }
+  });
+  function rank(block) {
+    var at = order.indexOf(block.id);
+    return at < 0 ? order.length : at;
+  }
+  return blocks
+    .map(function (block, at) { return { block: block, at: at }; })
+    .sort(function (a, b) { return rank(a.block) - rank(b.block) || a.at - b.at; })
+    .map(function (entry) { return entry.block; });
 }
 
 /* ---- formats ---- */
@@ -8024,17 +8165,13 @@ function btGMdy(ms) {
   var d = new Date(ms);
   return _btgPad(d.getMonth() + 1) + '/' + _btgPad(d.getDate()) + '/' + d.getFullYear();
 }
-function btGDmy(ms) {
-  var d = new Date(ms);
-  return _btgPad(d.getDate()) + '-' + BT_G_MON[d.getMonth()] + '-' + d.getFullYear();
-}
 function btGHm(ms) {
   var d = new Date(ms);
   return _btgPad(d.getHours()) + ':' + _btgPad(d.getMinutes());
 }
 function btGFull(ms) {
   var d = new Date(ms);
-  return btGDmy(ms) + ' ' + btGHm(ms) + ':' + _btgPad(d.getSeconds());
+  return btGMdy(ms) + ' ' + btGHm(ms) + ':' + _btgPad(d.getSeconds());
 }
 function btGVal(v) {
   if (v === null || v === undefined || isNaN(v)) return '—';
@@ -8426,7 +8563,7 @@ function btRenderTrendGraphIn(host, scope) {
     host.innerHTML =
       '<div style="padding:40px;text-align:center;color:var(--text3);font-size:13px;">' +
       (all
-        ? 'No trend data yet. Import a PulseForge trend CSV.'
+        ? 'No trend data yet. On a PC that holds the trend zips they load by themselves when this page opens. Or use Import Trend Data.'
         : 'No trend graph data for this building. Use Import Trend Data with a PulseForge trend CSV.') +
       importBtn + '</div>' + (all ? btGraphCss() : '');
     _btG = null;
@@ -8674,9 +8811,9 @@ function btTreeSelect(node) {
   btTreeApply();
 }
 
-/** A measured zone temperature. The name rule also gives 'zonetemp' for "Zone Temp Setpoint": a setpoint is not a temperature reading. */
+/** A measured zone temperature (the pane kind of the point: the zone pane, and not a set point). */
 function btTreeIsZoneTemp(point) {
-  return btDetectPointType(point.name) === 'zonetemp' && !/\b(setpoint|sp)\b/.test(btNormalize(point.name));
+  return point.kind.id === 'zone' && !point.kind.setpoint;
 }
 
 /** The points a tree row stands for, and the line that says what is shown. { points, note }. */
@@ -8684,10 +8821,24 @@ function btTreePick(sel, unitKeys) {
   var pageSize = BT_GRAPH_MAX_SERIES;
   if (sel.kind === 'unit') {
     var own = _btG.points.filter(function (p) { return p.unitKey === unitKeys[0]; });
-    var isKnown = function (p) { return !!btDetectPointType(p.name); };
-    var ordered = own.filter(isKnown).concat(own.filter(function (p) { return !isKnown(p); }));
-    if (!ordered.length) return { points: [], note: { text: 'No points to show for ' + sel.label + '.' } };
-    return { points: ordered.slice(0, pageSize), note: ordered.length > pageSize ? { text: pageSize + ' of ' + ordered.length + ' points shown. Use Select for the others.' } : null };
+    if (!own.length) return { points: [], note: { text: 'No points to show for ' + sel.label + '.' } };
+    // the most useful first, a reading never apart from its set point; a unit of more than one page shows the rest page by page
+    var pages = btGraphChunkBlocks(btGraphArrange(own, btGraphUnitIsBox(unitKeys[0])), pageSize);
+    sel.page = Math.min(sel.page, pages.length - 1);
+    if (pages.length === 1) return { points: pages[0], note: null };
+    var before = 0;
+    for (var pg = 0; pg < sel.page; pg++) before += pages[pg].length;
+    var onPage = pages[sel.page];
+    return {
+      points: onPage,
+      note: {
+        text: sel.page === 0
+          ? onPage.length + ' of ' + own.length + ' points are shown, the most useful first: each reading with its set point.'
+          : 'Points ' + (before + 1) + ' to ' + (before + onPage.length) + ' of ' + own.length + '.',
+        pages: pages.length,
+        more: own.length - pages[0].length,
+      },
+    };
   }
   var zones = [];
   var withoutZone = [];
@@ -8721,19 +8872,20 @@ function btTreeApply() {
   var ctx = _btG;
   var token = {};
   _btTree.token = token;
-  var picked = btTreePick(sel, unitKeys);
   var remoteKeys = [];
-  picked.points.forEach(function (p) {
+  btTreePick(sel, unitKeys).points.forEach(function (p) {
     if (p.remote && remoteKeys.indexOf(p.unitKey) < 0) remoteKeys.push(p.unitKey);
   });
   Promise.all(remoteKeys.map(btGraphLoadUnit)).then(function () {
     if (_btTree.token !== token || _btG !== ctx) return; // a newer click, or a new render that applies the row again
+    var picked = btTreePick(sel, unitKeys); // again: a downloaded unit has its samples now (a lane that is on/off is known only then)
     _btTree.note = picked.note;
     var loaded = picked.points.filter(function (p) { return !p.remote; });
     if (!loaded.length) {
       btGraphRefreshPanel(); // the note and the flags of the units that did not load
       return;
     }
+    ctx.commonScale = sel.kind !== 'unit'; // the zones of an area or a building are drawn on one scale, to compare them
     ctx.selected = {};
     loaded.forEach(function (p) { ctx.selected[p.key] = true; });
     var sameWindow = ctx.t0 !== undefined && loaded.some(function (p) { return p.first <= ctx.t1 && p.last >= ctx.t0; });
@@ -8747,10 +8899,14 @@ function btTreeNoteHtml() {
   var note = _btTree.note;
   if (!_btG || _btG.scope.projId !== null || !_btTree.sel || !note) return '';
   var page = _btTree.sel.page;
-  var buttons = note.pages > 1
-    ? ' <button class="tg-btn" id="tg-tree-prev" type="button"' + (page === 0 ? ' disabled' : '') + '>Previous ' + BT_GRAPH_MAX_SERIES + '</button> ' +
-      '<button class="tg-btn" id="tg-tree-next" type="button"' + (page >= note.pages - 1 ? ' disabled' : '') + '>Next ' + BT_GRAPH_MAX_SERIES + '</button>'
-    : '';
+  var buttons = '';
+  if (note.pages > 1 && note.more !== undefined && page === 0) {
+    buttons = ' <button class="tg-btn" id="tg-tree-next" type="button">Show the other ' + note.more + (note.more === 1 ? ' point' : ' points') + '</button>';
+  } else if (note.pages > 1) {
+    var step = note.more !== undefined ? '' : ' ' + BT_GRAPH_MAX_SERIES; // the zone pages hold 12 each; the pages of a unit hold what fits together
+    buttons = ' <button class="tg-btn" id="tg-tree-prev" type="button"' + (page === 0 ? ' disabled' : '') + '>Previous' + step + '</button> ' +
+      '<button class="tg-btn" id="tg-tree-next" type="button"' + (page >= note.pages - 1 ? ' disabled' : '') + '>Next' + step + '</button>';
+  }
   var names = note.labels && note.labels.length
     ? '<details><summary>Show units</summary><div class="tg-flaglist">' + note.labels.map(function (l) { return _escHtml(l); }).join(', ') + '</div></details>'
     : '';
@@ -8770,6 +8926,7 @@ function btTreeWireNote() {
 /** The user ticked or cleared a point by hand: the tree row no longer stands for the graph. */
 function btTreeManualChange() {
   if (!_btTree.sel) return;
+  if (_btG) _btG.commonScale = false;
   btTreeClear();
   if (_btTree.view) _btTree.view.update(_btTree.units, '');
 }
@@ -10223,6 +10380,12 @@ function btGraphSummaryGroups() {
     var fl = _btG.unitFlags[k];
     add(fl.kind, fl.reason || '', fl.label);
   });
+  // zones on one scale: a zone with values far from the others is named here; its values stay in the data and show under the cursor
+  if (_btG.common) {
+    _btG.common.flagged.forEach(function (f) {
+      add('Off the common scale', 'the scale ignores values far from the other zones, the real value shows under the cursor', f.text);
+    });
+  }
   groups.forEach(function (g) {
     var reason = String(g.reason).replace(/\.+$/, '');
     g.sentence = g.kind + ': ' + g.labels.length + (g.labels.length === 1 ? ' unit' : ' units') + (reason ? ', ' + reason : '') + '.';
@@ -10238,7 +10401,7 @@ function btGraphRenderSummary() {
   var el = document.getElementById('tg-sum');
   if (!el || !_btG) return;
   var groups = btGraphSummaryGroups();
-  var html = '<div>' + _escHtml(btGraphSummaryBase()) + '</div>' + btTreeNoteHtml();
+  var html = '<div>' + _escHtml(btGraphSummaryBase()) + '</div>' + (_btG.limitMsg ? '<div class="tg-flaggrp">' + _escHtml(_btG.limitMsg) + '</div>' : '') + btTreeNoteHtml();
   var notShared = false;
   groups.forEach(function (g) {
     if (g.kind === 'Not shared') notShared = true;
@@ -10290,9 +10453,9 @@ function btGraphShareClick() {
 }
 
 function btGraphRangeText() {
-  if (_btG.period === 'week') return 'Average week of ' + btGDmy(_btG.t0) + '..' + btGDmy(_btG.t1);
-  if (_btG.t1 - _btG.t0 <= 3 * BT_GRAPH_DAY_MS) return btGDmy(_btG.t0) + ' ' + btGHm(_btG.t0) + '..' + btGDmy(_btG.t1) + ' ' + btGHm(_btG.t1);
-  return btGDmy(_btG.t0) + '..' + btGDmy(_btG.t1);
+  if (_btG.period === 'week') return 'Average week of ' + btGMdy(_btG.t0) + ' - ' + btGMdy(_btG.t1);
+  if (_btG.t1 - _btG.t0 <= 3 * BT_GRAPH_DAY_MS) return btGMdy(_btG.t0) + ' ' + btGHm(_btG.t0) + ' - ' + btGMdy(_btG.t1) + ' ' + btGHm(_btG.t1);
+  return btGMdy(_btG.t0) + ' - ' + btGMdy(_btG.t1);
 }
 
 /** One group line (project, building or unit) with its point count and first-last date. depth moves it to the right. */
@@ -10421,6 +10584,7 @@ function btGraphBuild() {
 
 /** After a point was selected or cleared: summary, window, charts. */
 function btGraphSelectionChanged(keepWindow) {
+  _btG.limitMsg = '';
   btGraphRenderSummary();
   if (!btGraphExtentOfView()) return;
   if (keepWindow && _btG.t0 !== undefined) btGraphSetWindow(_btG.t0, _btG.t1);
@@ -10530,7 +10694,8 @@ function btGraphWireToolbar() {
     if (e.target.checked) {
       if (btGraphSelectedPoints().length >= BT_GRAPH_MAX_SERIES) {
         e.target.checked = false;
-        document.getElementById('tg-sum').textContent = 'Up to ' + BT_GRAPH_MAX_SERIES + ' points at once. Clear one first.';
+        _btG.limitMsg = 'Up to ' + BT_GRAPH_MAX_SERIES + ' points at once. Clear one first.';
+        btGraphRenderSummary();
         return;
       }
       var pt = _btG.points.filter(function (p) {
@@ -10602,6 +10767,62 @@ function btGraphLineLabel(p) {
   return p.projName + ' / ' + p.bldgName + ' / ' + p.unitLabel + ' ' + p.name;
 }
 
+/** The name of a line in the legend and under the cursor: the unit is named when the graph holds more than one unit. */
+function btGraphLineName(pane, p) {
+  return pane.mixed ? btGraphLineLabel(p) : (_btG.showUnit ? p.unitLabel + ' ' : '') + p.name;
+}
+
+/** Blocks (btGraphArrange) in chunks of at most size lines; a block is never split between two chunks (only a block longer than size is). */
+function btGraphChunkBlocks(blocks, size) {
+  var chunks = [[]];
+  blocks.forEach(function (block) {
+    var rest = block.points.slice();
+    while (rest.length) {
+      var current = chunks[chunks.length - 1];
+      if (current.length + rest.length <= size) {
+        current.push.apply(current, rest);
+        rest = [];
+      } else if (!current.length) current.push.apply(current, rest.splice(0, size));
+      else chunks.push([]);
+    }
+  });
+  return chunks;
+}
+
+/**
+ * The one scale of the zones of an area or a building. The range comes from the samples of all shown zones. A value farther from the middle value
+ * than half of the middle value (or 5 times the spread of the middle half of the values, if that is more) is OFF the scale: it does not set the
+ * range, so a 0 or 999 of one zone does not flatten the others. It is flagged (flagged: [{ text }]) and stays in the data and under the cursor.
+ */
+function btGraphCommonScale(points) {
+  var total = points.reduce(function (sum, p) { return sum + p.y.length; }, 0);
+  var stride = Math.max(1, Math.ceil(total / 20000));
+  var pooled = [];
+  points.forEach(function (p) {
+    for (var i = 0; i < p.y.length; i += stride) if (typeof p.y[i] === 'number' && isFinite(p.y[i])) pooled.push(p.y[i]);
+  });
+  pooled.sort(function (a, b) { return a - b; });
+  function at(share) {
+    return pooled.length ? pooled[Math.min(pooled.length - 1, Math.floor(share * pooled.length))] : 0;
+  }
+  var middle = at(0.5);
+  var half = Math.max(5 * (at(0.75) - at(0.25)), 0.5 * Math.abs(middle));
+  var scale = { points: points, lo: middle - half, hi: middle + half, flagged: [] };
+  points.forEach(function (p) {
+    var count = 0;
+    var low = Infinity;
+    var high = -Infinity;
+    p.y.forEach(function (v) {
+      if (typeof v !== 'number' || !isFinite(v) || (v >= scale.lo && v <= scale.hi)) return;
+      count++;
+      if (v < low) low = v;
+      if (v > high) high = v;
+    });
+    if (count) scale.flagged.push({ text: p.unitLabel + ': ' + count + (count === 1 ? ' sample ' : ' samples ') + (low === high ? 'at ' + btGVal(low) : 'from ' + btGVal(low) + ' to ' + btGVal(high)) });
+  });
+  return scale;
+}
+
 /** Swatch (short line) in the point's color, for the legend and the tooltip. */
 function btGraphSwatch(p) {
   return '<svg class="tg-sw" width="18" height="8" aria-hidden="true"><line x1="1" y1="4" x2="17" y2="4" stroke="' + p.color + '" stroke-width="2.5"/></svg>';
@@ -10665,36 +10886,42 @@ function btGraphBuildCharts() {
   sel.forEach(function (p) {
     multiUnit[p.unitKey] = true;
   });
-  var showUnit = Object.keys(multiUnit).length > 1;
-  var groups = {};
-  var order = [];
-  sel.forEach(function (p) {
-    if (!groups[p.kind.id]) {
-      groups[p.kind.id] = { kind: p.kind, points: [] };
-      order.push(p.kind.id);
+  var unitKeys = Object.keys(multiUnit);
+  var showUnit = unitKeys.length > 1;
+  _btG.showUnit = showUnit;
+  // the panes in their fixed order (a box starts with the zone, an air handler with the supply air); a reading and its set point stay in one pane;
+  // a pane holds BT_GRAPH_PANE_MAX lines, a kind with more lines gets more panes (on/off lanes stay in one pane)
+  var blocksOf = {};
+  var paneIds = [];
+  btGraphArrange(sel, unitKeys.length > 0 && unitKeys.every(btGraphUnitIsBox)).forEach(function (block) {
+    if (!blocksOf[block.id]) {
+      blocksOf[block.id] = [];
+      paneIds.push(block.id);
     }
-    groups[p.kind.id].points.push(p);
+    blocksOf[block.id].push(block);
   });
-  order.sort(function (a, b) {
-    return groups[a].kind.order - groups[b].kind.order;
-  });
-  // a kind with more lines than BT_GRAPH_PANE_MAX gets more panes of the same kind (on/off lanes stay in one pane)
   _btG.panes = [];
-  order.forEach(function (id) {
-    var g = groups[id];
-    if (g.kind.binary || g.points.length <= BT_GRAPH_PANE_MAX) {
-      _btG.panes.push({ kind: g.kind, label: g.kind.label, points: g.points });
+  paneIds.forEach(function (id) {
+    var kind = blocksOf[id][0].kind;
+    if (kind.binary) {
+      _btG.panes.push({ kind: kind, label: kind.label, points: [].concat.apply([], blocksOf[id].map(function (block) { return block.points; })) });
       return;
     }
-    var nParts = Math.ceil(g.points.length / BT_GRAPH_PANE_MAX);
-    for (var part = 0; part < nParts; part++) {
-      _btG.panes.push({
-        kind: g.kind,
-        label: g.kind.label + ' (' + (part + 1) + ' of ' + nParts + ')',
-        points: g.points.slice(part * BT_GRAPH_PANE_MAX, (part + 1) * BT_GRAPH_PANE_MAX),
-      });
-    }
+    var chunks = btGraphChunkBlocks(blocksOf[id], BT_GRAPH_PANE_MAX);
+    chunks.forEach(function (chunk, part) {
+      _btG.panes.push({ kind: kind, label: kind.label + (chunks.length > 1 ? ' (' + (part + 1) + ' of ' + chunks.length + ')' : ''), points: chunk });
+    });
   });
+  // the zones of an area or a building share one scale, to compare them
+  var hadCommon = !!_btG.common;
+  _btG.common = null;
+  if (_btG.commonScale && sel.length && sel.every(btTreeIsZoneTemp)) {
+    _btG.common = btGraphCommonScale(sel);
+    _btG.panes.forEach(function (pane) {
+      pane.common = true;
+    });
+  }
+  if (hadCommon || _btG.common) btGraphRenderSummary(); // the flag of a zone off the scale comes and goes with the scale
   btGraphAssignColors(_btG.panes, _btG.theme.palette, _btG.theme.lanePalette);
   _btG.panes.forEach(function (pane) {
     var places = {};
@@ -10704,12 +10931,15 @@ function btGraphBuildCharts() {
     pane.mixed = Object.keys(places).length > 1; // lines of different projects or buildings: every line names its project and building
   });
   if (!sel.length) {
-    host.innerHTML = '<div style="padding:40px;text-align:center;color:var(--text3);font-size:13px;">Choose points with Select.</div>';
+    host.innerHTML =
+      '<div style="padding:40px;text-align:center;color:var(--text3);font-size:13px;">' +
+      (_btG.scope.projId === null && _btTree.view ? 'Click a unit in the tree, or choose points with Select.' : 'Choose points with Select.') +
+      '</div>';
     btGraphUpdateBar();
     return;
   }
   var avail = Math.max(360, window.innerHeight - host.getBoundingClientRect().top - 40);
-  var onoffCount = groups.onoff ? groups.onoff.points.length : 0;
+  var onoffCount = sel.filter(function (p) { return p.kind.binary; }).length;
   var analog = _btG.panes.filter(function (p) {
     return !p.kind.binary;
   });
@@ -10723,7 +10953,7 @@ function btGraphBuildCharts() {
         .map(function (p) {
           return (
             '<span class="tg-leg">' + btGraphSwatch(p) +
-            _escHtml(pane.mixed ? btGraphLineLabel(p) : (showUnit ? p.unitLabel + ' ' : '') + p.name) +
+            _escHtml(btGraphLineName(pane, p)) +
             ' <small>' + btGMdy(p.first) + ' - ' + btGMdy(p.last) + '</small></span>'
           );
         })
@@ -10791,7 +11021,7 @@ function btGraphTimeTicks(v0, v1, maxTicks) {
       while (d.getTime() <= v1 && guard++ < 4000) {
         for (var k = 0; k * mins[i] < 1440; k++) {
           var tt = new Date(d.getFullYear(), d.getMonth(), d.getDate(), 0, k * mins[i]).getTime();
-          if (tt >= v0 && tt <= v1) out.push({ t: tt, label: k === 0 ? btGDmy(tt).slice(0, 6) : btGHm(tt), major: k === 0 });
+          if (tt >= v0 && tt <= v1) out.push({ t: tt, label: k === 0 ? btGMdy(tt).slice(0, 5) : btGHm(tt), major: k === 0 });
         }
         d.setDate(d.getDate() + 1);
       }
@@ -10804,7 +11034,7 @@ function btGraphTimeTicks(v0, v1, maxTicks) {
       var dd = new Date(v0);
       dd.setHours(0, 0, 0, 0);
       while (dd.getTime() <= v1 && guard++ < 8000) {
-        if (dd.getTime() >= v0) out.push({ t: dd.getTime(), label: btGDmy(dd.getTime()).slice(0, 6), major: dd.getDate() === 1 });
+        if (dd.getTime() >= v0) out.push({ t: dd.getTime(), label: btGMdy(dd.getTime()).slice(0, 5), major: dd.getDate() === 1 });
         dd.setDate(dd.getDate() + days[i]);
       }
       return out;
@@ -10842,12 +11072,14 @@ function btGraphWeekTicks() {
 function btGraphYRange(pane, period, w0, w1, v0, v1) {
   var mn = Infinity;
   var mx = -Infinity;
-  pane.points.forEach(function (p) {
+  var common = pane.common ? _btG.common : null; // the zones of an area or a building: the lines of all panes set one range, off-scale values left out
+  (common ? common.points : pane.points).forEach(function (p) {
     var s = btGraphSeriesFor(p, period, w0, w1);
     var lo = Math.max(0, btGraphLowerBound(s.t, v0) - 1);
     var hi = Math.min(s.t.length, btGraphLowerBound(s.t, v1 + 1) + 1);
     for (var i = lo; i < hi; i++) {
       var v = s.y[i];
+      if (common && (v < common.lo || v > common.hi)) continue;
       if (v < mn) mn = v;
       if (v > mx) mx = v;
     }
@@ -11145,7 +11377,7 @@ function btGraphShowCross(host, e) {
       var s = btGraphSeriesFor(p, _btG.period, _btG.t0, _btG.t1);
       var v = btGraphValueAt(s, q.t, tol);
       rows.push(
-        '<div>' + btGraphSwatch(p) + _escHtml(pane.mixed ? btGraphLineLabel(p) : p.name) + ': <b>' + btGVal(v) + '</b></div>',
+        '<div>' + btGraphSwatch(p) + _escHtml(btGraphLineName(pane, p)) + ': <b>' + btGVal(v) + '</b></div>',
       );
     });
   });
@@ -11251,11 +11483,13 @@ function btGraphState() {
     summary: (document.getElementById('tg-sum') || { innerText: '' }).innerText,
     selected: Object.keys(_btG.selected),
     points: _btG.points.map(function (p) {
-      return { key: p.key, name: p.name, unit: p.unit, projId: p.projId, bldgId: p.bldgId, n: p.n, first: p.first, last: p.last, kind: p.kind.id, remote: !!p.remote };
+      return { key: p.key, name: p.name, unit: p.unit, projId: p.projId, bldgId: p.bldgId, n: p.n, first: p.first, last: p.last, kind: p.kind.id, group: p.kind.group, setpoint: !!p.kind.setpoint, remote: !!p.remote };
     }),
     panes: (_btG.panes || []).map(function (pn) {
       return {
         kind: pn.kind.id,
+        label: pn.label,
+        common: !!pn.common,
         mixed: !!pn.mixed,
         yr: pn.yr,
         series: pn.points.map(function (p) {
