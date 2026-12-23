@@ -6615,8 +6615,12 @@ function emAgreedPointLabel(rawName, equipCategory, sampleValue) {
 // The result depends only on the four arguments and on the static name rules and agreed table, so one result is kept for each distinct set of the four
 // (the rows of one project repeat the same few hundred point names thousands of times). The kept results end with _emPointNameCache: every place that
 // resets the name cache puts a new Map there, and this memo is then dropped with it.
+// Two levels (the name, then the short key of the three other arguments): a long joined key is rebuilt and hashed again on every call.
 var _emMapColMemo = new Map();
 var _emMapColMemoOwner = null;
+function _emMapColArgPart(argument) {
+  return argument === undefined ? 'u' : argument === null ? 'n' : typeof argument + String(argument); // undefined, null and '' are different arguments: the agreed-table key reads String(v)
+}
 function emMapPointToColumn(pointName, pointType, equipCategory, labelCategory) {
   pointName = emPointBaseName(pointName);
   if (typeof pointName !== 'string') return emMapPointToColumnUncached(pointName, pointType, equipCategory, labelCategory);
@@ -6624,13 +6628,15 @@ function emMapPointToColumn(pointName, pointType, equipCategory, labelCategory) 
     _emMapColMemo = new Map();
     _emMapColMemoOwner = _emPointNameCache;
   }
-  var part = function (v) {
-    return v === undefined ? 'u' : v === null ? 'n' : typeof v + String(v); // undefined, null and '' are different arguments: the agreed-table key reads String(v)
-  };
-  var memoKey = pointName + '' + part(pointType) + '' + part(equipCategory) + '' + part(labelCategory);
-  if (_emMapColMemo.has(memoKey)) return _emMapColMemo.get(memoKey);
+  var byArguments = _emMapColMemo.get(pointName);
+  if (byArguments === undefined) {
+    byArguments = new Map();
+    _emMapColMemo.set(pointName, byArguments);
+  }
+  var argumentKey = _emMapColArgPart(pointType) + '\u0001' + _emMapColArgPart(equipCategory) + '\u0001' + _emMapColArgPart(labelCategory);
+  if (byArguments.has(argumentKey)) return byArguments.get(argumentKey);
   var column = emMapPointToColumnUncached(pointName, pointType, equipCategory, labelCategory);
-  _emMapColMemo.set(memoKey, column);
+  byArguments.set(argumentKey, column);
   return column;
 }
 function emMapPointToColumnUncached(pointName, pointType, equipCategory, labelCategory) {
@@ -7322,7 +7328,24 @@ function emCorrectPointLabel(rawName, equipCategory, currentLabel, isNumeric) {
   if (!isNumeric && emLabelIsNameCopy(raw, currentLabel, equipCategory) && !/(Alarm|Status|Command|Flag)$/.test(currentLabel)) return emSpecificPointLabelRaw(rawName, equipCategory, currentLabel, isNumeric);
   return null;
 }
+// The result reads only the name, the row type, the current label and whether the value is a number (fixed rules), so a name repeated on many rows is judged once.
+var _emSpecificLabelMemo = new Map();
 function emSpecificPointLabel(rawName, equipCategory, currentLabel, sampleValue) {
+  var numericValue = emValueClass(sampleValue) === 'numeric';
+  var byName = _emSpecificLabelMemo.get(rawName);
+  if (byName === undefined) {
+    byName = new Map();
+    _emSpecificLabelMemo.set(rawName, byName);
+  }
+  var memoKey = String(equipCategory) + '\u0001' + String(currentLabel) + '\u0001' + numericValue;
+  var label = byName.get(memoKey);
+  if (label === undefined) {
+    label = _emSpecificPointLabelCompute(rawName, equipCategory, currentLabel, sampleValue);
+    byName.set(memoKey, label);
+  }
+  return label;
+}
+function _emSpecificPointLabelCompute(rawName, equipCategory, currentLabel, sampleValue) {
   if (!_emGeneralLabelSet) {
     _emGeneralLabelSet = {};
     EM_GENERAL_POINT_LABELS.forEach(function (generalLabel) {
@@ -8289,10 +8312,13 @@ function emGetNormalizedPoints(row) {
     Object.keys(_humRaw).forEach(function (humName) {
       var humVal = _humRaw[humName];
       if (humVal == null || humVal === '') return;
-      if (emMapPointToColumn(humName, null, undefined, row.category) === 'zoneRelativeHumidity') return;
-      if (!emIsPhysicalHumiditySensorPoint(humName, emPointPanelInfo(humName, row.category, humVal).label, row.category)) return;
+      // The reading is judged first (a value test only); a reading that is fine needs no typing of the point name.
       var humVerdict = _emRHVerdict(humVal);
       if (humVerdict.status === 'ok') return;
+      if (emMapPointToColumn(humName, null, undefined, row.category) === 'zoneRelativeHumidity') return;
+      // The label of a point in the agreed table is that agreed label (emPointPanelInfo sets it first and never changes it): the table lookup needs no typing of the name.
+      var humAgreedLabel = emAgreedPointLabel(humName, row.category, humVal);
+      if (!emIsPhysicalHumiditySensorPoint(humName, humAgreedLabel !== null ? humAgreedLabel : emPointPanelInfo(humName, row.category, humVal).label, row.category)) return;
       if (!result._excludedSensors) {
         Object.defineProperty(result, '_excludedSensors', { value: [], enumerable: false, writable: true, configurable: true });
       }
@@ -23510,11 +23536,17 @@ function emNormalizePoint(rawName, equipCategory, sampleValue) {
   // ── Memoization ───────────────────────────────────────────────────────
   // The sample value only separates an alarm flag (state text) from an alarm limit (number) in the words rules, so the key holds its class.
   var _valueClass = sampleValue === undefined || sampleValue === null || sampleValue === '' ? '' : /^[-+]?\d/.test(String(sampleValue).trim()) ? 'n' : String(sampleValue).trim().toLowerCase().slice(0, 16);
-  var _normCacheKey = rawName + '\0' + (equipCategory || '') + '\0' + _valueClass;
-  if (_emNormCache.has(_normCacheKey)) return _emNormCache.get(_normCacheKey);
+  // Two levels (the name, then the row type with the value class): a long joined key is rebuilt and hashed again on every call.
+  var _normByName = _emNormCache.get(rawName);
+  if (_normByName === undefined) {
+    _normByName = new Map();
+    _emNormCache.set(rawName, _normByName);
+  }
+  var _normCacheKey = (equipCategory || '') + '\0' + _valueClass;
+  if (_normByName.has(_normCacheKey)) return _normByName.get(_normCacheKey);
 
   var _normResult = emNormalizePointInner(rawName, equipCategory, sampleValue);
-  _emNormCache.set(_normCacheKey, _normResult);
+  _normByName.set(_normCacheKey, _normResult);
   return _normResult;
 }
 
@@ -23743,7 +23775,18 @@ function _emFbNear(a, b) {
   return false;
 }
 // The words of a name: lower case, camel case split, units kept whole (kVARh), BACnet object suffix and trailing numbers removed, typos of key words repaired.
+// The words of a name depend on the name alone (fixed word lists), so each distinct name is cut once.
+var _emFbWordsMemo = new Map();
 function emFbWords(rawName) {
+  var memoKey = String(rawName || '');
+  var memoHit = _emFbWordsMemo.get(memoKey);
+  if (memoHit === undefined) {
+    memoHit = _emFbWordsCut(memoKey);
+    _emFbWordsMemo.set(memoKey, memoHit);
+  }
+  return memoHit;
+}
+function _emFbWordsCut(rawName) {
   var s = String(rawName || '')
     .replace(/\b(k|M)(VARh|VAh|VAR|VA|Wh|W)\b/g, function (m) {
       return m.toLowerCase();
@@ -23763,8 +23806,15 @@ function emFbWords(rawName) {
   });
   return ' ' + tokens.join(' ') + ' ';
 }
+// Each word list (alt) is a fixed string of the rule lists: its pattern is built once.
+var _emFbHasPatterns = new Map();
 function _emFbHas(words, alt) {
-  return new RegExp(' (?:' + alt + ') ').test(words);
+  var pattern = _emFbHasPatterns.get(alt);
+  if (pattern === undefined) {
+    pattern = new RegExp(' (?:' + alt + ') ');
+    _emFbHasPatterns.set(alt, pattern);
+  }
+  return pattern.test(words);
 }
 // True when the name names a subject (a medium, an object or a quantity): the older rules use it so a name with no subject is not typed.
 function emFbHasSubject(rawName) {
@@ -24879,6 +24929,28 @@ function emNormalizePointInner(rawName, equipCategory, sampleValue) {
   }
   return _res;
 }
+// The names a category is matched with, cut once: the canonical name, each alias, the words of each alias and the alias without digits.
+// The category lists are fixed after this file loads, so one entry per category never goes stale.
+var _emCatNameForms = new WeakMap();
+function _emCatForms(cat) {
+  var forms = _emCatNameForms.get(cat);
+  if (forms === undefined) {
+    var aliasList = cat.aliases || [];
+    forms = { canon: emNormalizePointName(cat.ashrae36Name || cat.label), aliasNorm: [], aliasTokens: [], aliasStripped: [] };
+    for (var formIndex = 0; formIndex < aliasList.length; formIndex++) {
+      var aliasNormForm = emNormalizePointName(aliasList[formIndex]);
+      forms.aliasNorm.push(aliasNormForm);
+      forms.aliasTokens.push(
+        aliasNormForm.split(' ').filter(function (t) {
+          return t.length > 0;
+        })
+      );
+      forms.aliasStripped.push(emNormalizePointNameStrip(aliasList[formIndex]));
+    }
+    _emCatNameForms.set(cat, forms);
+  }
+  return forms;
+}
 function emNormalizePointInnerRaw(rawName, equipCategory, sampleValue) {
   // ── Phase D compliance firewall ───────────────────────────────────────
   // auto_-prefixed keys are generated by emAutoColKey for unmatched BAS points.
@@ -24937,9 +25009,11 @@ function emNormalizePointInnerRaw(rawName, equipCategory, sampleValue) {
 
   var normDisplay = emNormalizePointName(rawName);
   var normStripped = emNormalizePointNameStrip(rawName);
+  var nameTokens = null; // the words of the name, cut once on the first alias that needs them
 
   for (var ci = 0; ci < cats.length; ci++) {
     var cat = cats[ci];
+    var catForms = _emCatForms(cat);
 
     // ── negativeGuards check (M6 6B) ─────────────────────────────────
     // Applied before EVERY return in this loop. If rawName matches any guard
@@ -24984,8 +25058,7 @@ function emNormalizePointInnerRaw(rawName, equipCategory, sampleValue) {
     if (/Supply Fan Status$/.test(cat.label || '') && _EM_NOT_SUPPLY_FAN.test(rawName)) continue;
 
     // ── Tier 1: Exact canonical name match (case-insensitive) ────────
-    var canonNorm = emNormalizePointName(cat.ashrae36Name || cat.label);
-    if (normDisplay === canonNorm) {
+    if (normDisplay === catForms.canon) {
       return {
         categoryKey: cat.key,
         categoryLabel: cat.label,
@@ -25003,9 +25076,8 @@ function emNormalizePointInnerRaw(rawName, equipCategory, sampleValue) {
     // ── Tier 2: Alias matching ───────────────────────────────────────
     // Skipped entirely when equipCategory is unknown (Option A, M6 6C).
     if (!_skipTier2) {
-      var aliases = cat.aliases || [];
-      for (var ai = 0; ai < aliases.length; ai++) {
-        var aliasNorm = emNormalizePointName(aliases[ai]);
+      for (var ai = 0; ai < catForms.aliasNorm.length; ai++) {
+        var aliasNorm = catForms.aliasNorm[ai];
         // Tier 2a: exact alias match
         if (normDisplay === aliasNorm) {
           return {
@@ -25030,12 +25102,12 @@ function emNormalizePointInnerRaw(rawName, equipCategory, sampleValue) {
         // gating the new tokenized mechanism instead of the removed substring one.
         if (aliasNorm.length < 4) continue;
         // Step 1: tokenize
-        var aliasTokens = aliasNorm.split(' ').filter(function (t) {
-          return t.length > 0;
-        });
-        var nameTokens = normDisplay.split(' ').filter(function (t) {
-          return t.length > 0;
-        });
+        var aliasTokens = catForms.aliasTokens[ai];
+        if (nameTokens === null) {
+          nameTokens = normDisplay.split(' ').filter(function (t) {
+            return t.length > 0;
+          });
+        }
         // Step 2: all alias tokens must be present in name tokens
         var allPresent = aliasTokens.every(function (tok) {
           return nameTokens.indexOf(tok) !== -1;
@@ -25103,9 +25175,8 @@ function emNormalizePointInnerRaw(rawName, equipCategory, sampleValue) {
     // variant of alias matching and must not fire when equipment context is unknown.
     if (_skipTier2) continue;
     // Note: aliases array may be undefined if _skipTier2 path skipped the var declaration above.
-    var aliases3b = cat.aliases || [];
-    for (var ai2 = 0; ai2 < aliases3b.length; ai2++) {
-      var aliasStripped = emNormalizePointNameStrip(aliases3b[ai2]);
+    for (var ai2 = 0; ai2 < catForms.aliasStripped.length; ai2++) {
+      var aliasStripped = catForms.aliasStripped[ai2];
       if (aliasStripped.length >= 4 && normStripped === aliasStripped) {
         return {
           categoryKey: cat.key,
