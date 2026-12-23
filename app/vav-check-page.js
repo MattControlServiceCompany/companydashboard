@@ -1346,6 +1346,18 @@
     if (typeof showToast === 'function') showToast('Exported ' + fileName, 'success');
   }
 
+  // The program update times of a project, read as the page reads them: [{ building (WebCTRL name), at (epoch ms) }], only the buildings that have one.
+  // Trend Graphs draws the update line from it; it keeps no copy.
+  window.vcProgramUpdates = function (pid) {
+    var store = storeOf(pid);
+    return Object.keys(store.buildings)
+      .map(function (building) {
+        return { building: building, at: VavCheck.sinceOf(store, building) };
+      })
+      .filter(function (entry) {
+        return entry.at > 0;
+      });
+  };
   window.vcRenderPage = render;
   window.vcOpenPage = openPage;
   window.vcLoadFromFolder = loadFromFolder;

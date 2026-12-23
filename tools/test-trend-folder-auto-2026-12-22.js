@@ -108,6 +108,11 @@ const csvOf = (programs) => {
     await P.evaluate(() => { const rows = [...document.querySelectorAll('#tgt-tree [role="treeitem"], #tgt-tree .bt-row, #tgt-tree li')]; window.__rows = rows.length; });
     const labels = await P.evaluate(() => _btTree.units.map((u) => u.parts.join(' > ') + ' > ' + u.program));
     check(labels.length === 1 && /AHU-9$/.test(labels[0]), 'the tree shows the unit without a click: ' + labels.join(' | '));
+    // the unit stands under its area (the path in the zip): open the closed branches down to it, as a user does
+    for (let level = 0; level < 5; level++) {
+      const closed = await P.evaluate(() => { const arrow = document.querySelector('#tgt-tree [aria-expanded="false"] [data-act=toggle]'); if (arrow) arrow.click(); return !!arrow; });
+      if (!closed) break;
+    }
     await P.evaluate(() => { const el = [...document.querySelectorAll('#tgt-tree *')].find((e) => e.children.length === 0 && /AHU-9/.test(e.textContent)); if (el) el.click(); });
     await sleep(600);
     const before = await P.evaluate(() => {

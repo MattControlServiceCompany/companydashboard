@@ -7870,6 +7870,7 @@ function btImportTrendZipUnits(unitSpecs, projId, cb) {
     one.pf.units.forEach(function (u) {
       u.bldgId = spec.bldgId;
       u.bldgName = spec.bldgName;
+      u.path = spec.unitPath || ''; // the WebCTRL path of the unit in the zip: saved with the graph meta (graph.path), the Trend Graphs tree reads it
       zipParsed.pf.units.push(u);
     });
     zipParsed.pf.badCells += one.pf.badCells;
@@ -7953,7 +7954,9 @@ function btImportPulseForge(parsed, projId, bldgId, bldgName, cb) {
             graphOnly: true, // no daily summary: Health Score and Faults have nothing to show for this unit
           };
         }
+        var oldGraphPath = (eq[u.tag].graph && eq[u.tag].graph.path) || ''; // a store with no path (the import window) keeps the path the unit has
         eq[u.tag].graph = { points: meta.points, updatedAt: new Date().toISOString() };
+        if (u.path || oldGraphPath) eq[u.tag].graph.path = u.path || oldGraphPath;
         if (meta.blob) eq[u.tag].graph.blob = meta.blob; // the pointer of the shared file (the upload came first)
         meta.points.forEach(function (m) {
           pointCount++;
@@ -8359,6 +8362,7 @@ function btGraphExtentOfView() {
 }
 
 var BT_G_PRESETS = [
+  { id: 'hours6', label: 'Last 6 hours', ms: 6 * BT_G_HOUR },
   { id: 'day', label: 'Last day', ms: BT_GRAPH_DAY_MS },
   { id: 'week', label: 'Last week', ms: 7 * BT_GRAPH_DAY_MS },
   { id: 'month', label: 'Last month', ms: 30 * BT_GRAPH_DAY_MS },
@@ -8371,6 +8375,51 @@ var BT_G_PERIODS = [
   { id: 'day', label: 'Daily Average' },
   { id: 'week', label: 'Weekly Average' },
 ];
+
+/** The ranges of the Range list: the fixed ones, and "Since the update" when the shown units have ONE program update time that is not after the last sample. */
+function btGraphPresetList(ext) {
+  var list = BT_G_PRESETS.slice();
+  var times = (_btG && _btG.updateTimes) || [];
+  if (ext && times.length === 1 && times[0] <= ext.last) list.splice(1, 0, { id: 'update', label: 'Since the update', ms: ext.last - times[0] });
+  return list;
+}
+
+/**
+ * The program update time of the building of a unit, epoch ms, 0 = none. VAV Check keeps it (en_bas_vavcheck_<project>, read by vcProgramUpdates), under the WebCTRL
+ * building name; that name is matched to the building of the unit as the zip loader matches a path building (btTzOwnedBuilding: the name, then the saved alias).
+ * No match, or two different times for the building: 0 (no line, never a guess).
+ */
+function btGraphProgramUpdatedAt(projId, bldgId) {
+  if (typeof vcProgramUpdates !== 'function') return 0;
+  var ctx = btTzProjectContext(projId);
+  if (!ctx) return 0;
+  var times = {};
+  vcProgramUpdates(projId).forEach(function (entry) {
+    var own = btTzOwnedBuilding(entry.building, ctx);
+    if (own && own.id === bldgId) times[entry.at] = true;
+  });
+  var found = Object.keys(times);
+  return found.length === 1 ? Number(found[0]) : 0;
+}
+
+/** The distinct program update times of the buildings of these points, oldest first. */
+function btGraphUpdateTimes(points) {
+  var seen = {};
+  var times = {};
+  points.forEach(function (p) {
+    var group = p.projId + '|' + p.bldgId;
+    if (seen[group]) return;
+    seen[group] = true;
+    var at = btGraphProgramUpdatedAt(p.projId, p.bldgId);
+    if (at) times[at] = true;
+  });
+  return Object.keys(times).map(Number).sort(function (a, b) { return a - b; });
+}
+
+/** "Program updated 12/22/2026 02:26": the date and clock form of the range text and the time axis. */
+function btGraphUpdateText(at) {
+  return 'Program updated ' + btGMdy(at) + ' ' + btGHm(at);
+}
 
 /** Set the window, kept inside the data of the selected points (never before the first or after the last sample). */
 function btGraphSetWindow(t0, t1) {
@@ -8393,7 +8442,7 @@ function btGraphSetWindow(t0, t1) {
   _btG.t0 = t0;
   _btG.t1 = t1;
   _btG.preset = 'custom';
-  BT_G_PRESETS.forEach(function (p) {
+  btGraphPresetList(ext).forEach(function (p) {
     var w = p.ms === Infinity ? ext.last - ext.first : Math.min(p.ms, ext.last - ext.first);
     if (Math.abs(t1 - ext.last) < 1000 && Math.abs(t1 - t0 - w) < 1000) _btG.preset = p.id;
   });
@@ -8401,7 +8450,7 @@ function btGraphSetWindow(t0, t1) {
 function btGraphApplyPreset(id) {
   var ext = btGraphExtentOfView();
   if (!ext) return;
-  var pr = BT_G_PRESETS.filter(function (p) {
+  var pr = btGraphPresetList(ext).filter(function (p) {
     return p.id === id;
   })[0];
   if (!pr) return;
@@ -8479,6 +8528,7 @@ function btGraphScopeUnits(scope) {
           tag: tag,
           label: equipment[tag].label || tag,
           blob: equipment[tag].graph.blob || null,
+          path: equipment[tag].graph.path || '', // "Site / Building / Area / Unit" of the zip (btImportTrendZipUnits), '' when the unit came another way
           graphPoints: equipment[tag].graph.points || [],
           updatedAt: equipment[tag].graph.updatedAt || '', // changes when a load stores the unit again (btGraphRefreshUnits)
         });
@@ -8736,23 +8786,75 @@ var BT_TREE_CSS =
   '<style>.tgt-split{display:flex;align-items:flex-start;}.tgt-main{flex:1;min-width:0;}' +
   '.tgt-tree{flex:0 0 320px;width:320px;min-width:0;position:sticky;top:10px;height:calc(100vh - 175px);min-height:300px;margin:10px 0 0 20px;}' +
   '.tgt-tree[hidden]{display:none;}</style>';
-var _btTree = { view: null, units: [], sel: null, note: null, token: null }; // sel: { id, label, kind, page }; note: { text, labels, pages }
+var _btTree = { view: null, units: [], byKey: {}, sel: null, note: null, token: null }; // sel: { id, label, kind, page }; note: { text, labels, pages }
 
-/** The units of the tree. The area comes from the Equipment Matrix row of the unit (building and name); no row, no path or two paths: the unit sits under its building. */
+/** "Site / Building / Area / Unit" of a zip as a list, or null when the path has no building and unit (fewer than 3 parts). BasDiff.pathParts is the one reader of a path. */
+function btTreePathParts(path) {
+  var parts = BasDiff.pathParts(path);
+  return parts.length >= 3 ? parts : null;
+}
+
+/**
+ * The units of the tree: site, building, area, unit.
+ * Names: the WebCTRL path of the zip (graph.path) first; a project's units share the site name of its first path, a building (project and building id) shares
+ * the building name of its first path, so one building is ONE node whether or not each of its units has a path. A unit with no path: the project name and the
+ * building name of the project (as before), and its area from the Equipment Matrix row with the same building and name (no row, no path or two paths: no area).
+ * Last sample: the unit row shows its date when it is more than a day older than the newest unit of the same building; the row title gives the first and last sample.
+ */
 function btTreeUnits() {
+  var scopeUnits = btGraphScopeUnits({ projId: null, bldgId: null });
   var rowsOfProject = {};
-  return btGraphScopeUnits({ projId: null, bldgId: null }).map(function (unit) {
-    if (!rowsOfProject[unit.projId]) {
-      var matrix = typeof emLoadMatrix === 'function' ? emLoadMatrix(unit.projId) : null;
-      rowsOfProject[unit.projId] = (matrix && matrix.rows) || [];
+  var siteOfProject = {};
+  var buildingOfGroup = {};
+  var newestOfGroup = {};
+  var spans = {};
+  scopeUnits.forEach(function (unit) {
+    var group = unit.projId + '|' + unit.bldgId;
+    var pathParts = btTreePathParts(unit.path);
+    if (pathParts) {
+      if (!siteOfProject[unit.projId]) siteOfProject[unit.projId] = pathParts[0];
+      if (!buildingOfGroup[group]) buildingOfGroup[group] = pathParts[1];
     }
-    var paths = {};
-    rowsOfProject[unit.projId].forEach(function (row) {
-      if (row && row.equipName === unit.tag && row.bacnetLocation && btBuildingNamesMatch(row.building || '', unit.bldgName)) paths[row.bacnetLocation] = true;
+    var firsts = [];
+    var lasts = [];
+    unit.graphPoints.forEach(function (gp) {
+      if (isFinite(gp.first) && gp.first > 0) firsts.push(Number(gp.first));
+      if (isFinite(gp.last) && gp.last > 0) lasts.push(Number(gp.last));
     });
-    var pathList = Object.keys(paths);
-    var area = pathList.length === 1 ? BasDiff.areaParts(pathList[0]) : [];
-    return { key: unit.projId + '|' + unit.bldgId + '|' + unit.tag, parts: [unit.projName, unit.bldgName].concat(area), program: unit.label, status: '' };
+    spans[unit.projId + '|' + unit.bldgId + '|' + unit.tag] = { first: firsts.length ? Math.min.apply(null, firsts) : 0, last: lasts.length ? Math.max.apply(null, lasts) : 0 };
+    var spanLast = spans[unit.projId + '|' + unit.bldgId + '|' + unit.tag].last;
+    if (spanLast > (newestOfGroup[group] || 0)) newestOfGroup[group] = spanLast;
+  });
+  return scopeUnits.map(function (unit) {
+    var group = unit.projId + '|' + unit.bldgId;
+    var key = unit.projId + '|' + unit.bldgId + '|' + unit.tag;
+    var area;
+    var pathParts = btTreePathParts(unit.path);
+    if (pathParts) {
+      area = pathParts.slice(2, -1);
+    } else {
+      if (!rowsOfProject[unit.projId]) {
+        var matrix = typeof emLoadMatrix === 'function' ? emLoadMatrix(unit.projId) : null;
+        rowsOfProject[unit.projId] = (matrix && matrix.rows) || [];
+      }
+      var paths = {};
+      rowsOfProject[unit.projId].forEach(function (row) {
+        if (row && row.equipName === unit.tag && row.bacnetLocation && btBuildingNamesMatch(row.building || '', unit.bldgName)) paths[row.bacnetLocation] = true;
+      });
+      var pathList = Object.keys(paths);
+      area = pathList.length === 1 ? BasDiff.areaParts(pathList[0]) : [];
+    }
+    var span = spans[key];
+    var note = span.last && newestOfGroup[group] - span.last > BT_GRAPH_DAY_MS ? btGMdy(span.last) : '';
+    var hint = span.last ? 'First sample ' + btGMdy(span.first) + ' ' + btGHm(span.first) + ', last sample ' + btGMdy(span.last) + ' ' + btGHm(span.last) : '';
+    return {
+      key: key,
+      parts: [siteOfProject[unit.projId] || unit.projName, buildingOfGroup[group] || unit.bldgName].concat(area),
+      program: unit.label,
+      status: '',
+      note: note,
+      hint: hint,
+    };
   });
 }
 
@@ -8767,6 +8869,10 @@ function btTreeDraw() {
   var host = document.getElementById('tgt-tree');
   if (!host) return;
   _btTree.units = btTreeUnits();
+  _btTree.byKey = {};
+  _btTree.units.forEach(function (unit) {
+    _btTree.byKey[unit.key] = unit;
+  });
   var shown = BasTree.shown(BT_TREE_KEY) && _btTree.units.length > 0;
   host.hidden = !shown;
   if (!shown) {
@@ -10538,6 +10644,12 @@ function btGraphPanelHtml(filter) {
     .join('');
 }
 
+function btGraphPresetOptionsHtml() {
+  return btGraphPresetList(btGraphExtentOfView()).map(function (p) {
+    return '<option value="' + p.id + '"' + (p.id === _btG.preset ? ' selected' : '') + '>' + p.label + '</option>';
+  }).join('') + '<option value="custom"' + (_btG.preset === 'custom' ? ' selected' : '') + '>Custom range</option>';
+}
+
 function btGraphBuild() {
   if (!_btG) return;
   var body = _btG.host;
@@ -10545,10 +10657,7 @@ function btGraphBuild() {
   var periodOpts = BT_G_PERIODS.map(function (p) {
     return '<option value="' + p.id + '"' + (p.id === _btG.period ? ' selected' : '') + '>' + p.label + '</option>';
   }).join('');
-  var presetOpts =
-    BT_G_PRESETS.map(function (p) {
-      return '<option value="' + p.id + '"' + (p.id === _btG.preset ? ' selected' : '') + '>' + p.label + '</option>';
-    }).join('') + '<option value="custom"' + (_btG.preset === 'custom' ? ' selected' : '') + '>Custom range</option>';
+  var presetOpts = btGraphPresetOptionsHtml();
   body.innerHTML =
     btGraphCss() +
     '<div class="tg-root" id="bt-tg">' +
@@ -10764,12 +10873,19 @@ var BT_GRAPH_PANE_MAX = 3; // lines cross, so every pair must stay apart: only 3
 
 /** "Project / Building / Unit Point": the name of a line that shares a pane with lines of another project or building. */
 function btGraphLineLabel(p) {
-  return p.projName + ' / ' + p.bldgName + ' / ' + p.unitLabel + ' ' + p.name;
+  return p.projName + ' / ' + p.bldgName + ' / ' + btGraphUnitName(p) + ' ' + p.name;
+}
+
+/** The unit with its area and room as the tree shows them ("Area / Room / Unit"); the bare unit name when the tree has no area for it. */
+function btGraphUnitName(p) {
+  var treeUnit = _btTree.byKey[p.unitKey];
+  var area = treeUnit ? treeUnit.parts.slice(2) : [];
+  return (area.length ? area.join(' / ') + ' / ' : '') + p.unitLabel;
 }
 
 /** The name of a line in the legend and under the cursor: the unit is named when the graph holds more than one unit. */
 function btGraphLineName(pane, p) {
-  return pane.mixed ? btGraphLineLabel(p) : (_btG.showUnit ? p.unitLabel + ' ' : '') + p.name;
+  return pane.mixed ? btGraphLineLabel(p) : (_btG.showUnit ? btGraphUnitName(p) + ' ' : '') + p.name;
 }
 
 /** Blocks (btGraphArrange) in chunks of at most size lines; a block is never split between two chunks (only a block longer than size is). */
@@ -10881,6 +10997,7 @@ function btGraphBuildCharts() {
   var host = document.getElementById('tg-charts');
   if (!host) return;
   var sel = btGraphSelectedPoints();
+  _btG.updateTimes = btGraphUpdateTimes(sel);
   _btG.theme = btGraphThemeColors(host);
   var multiUnit = {};
   sel.forEach(function (p) {
@@ -10960,7 +11077,7 @@ function btGraphBuildCharts() {
         .join('');
       pane.height = pane.kind.binary ? onoffH : plotH;
       return (
-        '<div class="tg-card" data-pane="' + pi + '"><div class="tg-title">' + _escHtml(pane.label) + '</div>' +
+        '<div class="tg-card" data-pane="' + pi + '"><div class="tg-title"' + (showUnit ? '' : ' title="' + _escHtml(btGraphUnitName(pane.points[0])) + '"') + '>' + _escHtml(pane.label) + '</div>' +
         '<div class="tg-legend">' + legend + '</div>' +
         '<canvas class="tg-cv" data-pane="' + pi + '" style="height:' + pane.height + 'px"></canvas></div>'
       );
@@ -10989,7 +11106,14 @@ function btGraphUpdateBar() {
   if (!r || !_btG) return;
   r.textContent = btGraphRangeText();
   var preset = document.getElementById('tg-preset');
-  if (preset) preset.value = _btG.preset;
+  if (preset) {
+    var presetOpts = btGraphPresetOptionsHtml(); // "Since the update" comes and goes with the shown units
+    if (preset.getAttribute('data-opts') !== presetOpts) {
+      preset.innerHTML = presetOpts;
+      preset.setAttribute('data-opts', presetOpts);
+    }
+    preset.value = _btG.preset;
+  }
   var weekly = _btG.period === 'week';
   ['tg-prev', 'tg-next', 'tg-zin', 'tg-zout'].forEach(function (id) {
     var b = document.getElementById(id);
@@ -11283,6 +11407,35 @@ function btGraphDrawPane(cv, pane, ticks, w0, w1, v0, v1, frozen) {
     spans[p.key] = span;
   });
   ctx.restore();
+  pane.updateMarks = [];
+  (_btG.period === 'week' ? [] : _btG.updateTimes || []).forEach(function (at) {
+    if (at < v0 || at > v1) return; // only when the update is inside the window
+    var markX = Math.round(X(at)) + 0.5;
+    var label = btGraphUpdateText(at);
+    ctx.strokeStyle = th.text;
+    ctx.lineWidth = 1;
+    ctx.setLineDash([4, 3]);
+    ctx.beginPath();
+    ctx.moveTo(markX, top);
+    ctx.lineTo(markX, bot);
+    ctx.stroke();
+    ctx.setLineDash([]);
+    ctx.font = '11px sans-serif';
+    var labelW = ctx.measureText(label).width;
+    var onLeft = markX + 4 + labelW > L + plotW; // no room on the right: the label stands left of the line
+    var labelX = onLeft ? markX - 4 : markX + 4;
+    ctx.textAlign = onLeft ? 'right' : 'left';
+    ctx.textBaseline = 'top';
+    ctx.globalAlpha = 0.85;
+    ctx.fillStyle = th.bg;
+    ctx.fillRect(onLeft ? labelX - labelW - 2 : labelX - 2, top + 1, labelW + 4, 15);
+    ctx.globalAlpha = 1;
+    ctx.fillStyle = th.text;
+    ctx.fillText(label, labelX, top + 3);
+    ctx.textBaseline = 'middle';
+    ctx.font = '10px sans-serif';
+    pane.updateMarks.push({ at: at, x: markX, label: label });
+  });
   ctx.globalAlpha = 0.3;
   ctx.strokeStyle = th.text;
   ctx.strokeRect(L + 0.5, top + 0.5, plotW, bot - top);
