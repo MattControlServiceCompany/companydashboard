@@ -8488,6 +8488,7 @@ function btGraphCss() {
     '.tg-flaglist{margin-top:4px;color:var(--text);}',
     '.tg-charts{position:relative;user-select:none;}',
     '.tg-card{background:var(--tg-plot-bg);border:1px solid var(--border);border-radius:8px;padding:6px 0 0;margin-bottom:8px;}',
+    '.tg-unitline{font-size:13px;font-weight:600;color:var(--text);padding:2px 2px 6px;}',
     '.tg-title{text-align:center;font-size:13px;font-weight:600;color:var(--text);}',
     '.tg-legend{display:flex;flex-wrap:wrap;justify-content:center;gap:4px 16px;padding:3px 10px 4px;font-size:11px;color:var(--text);}',
     '.tg-legend small{color:var(--text3);}',
@@ -10876,11 +10877,40 @@ function btGraphLineLabel(p) {
   return p.projName + ' / ' + p.bldgName + ' / ' + btGraphUnitName(p) + ' ' + p.name;
 }
 
+/** The building, the area and the label of the unit of a point, as the tree shows them ({ building, area: [...], label }); no tree row: the building of the point and no area. */
+function btGraphUnitEntry(p) {
+  var treeUnit = _btTree.byKey[p.unitKey];
+  return { building: treeUnit ? treeUnit.parts[1] : p.bldgName, area: treeUnit ? treeUnit.parts.slice(2) : [], label: p.unitLabel };
+}
+
 /** The unit with its area and room as the tree shows them ("Area / Room / Unit"); the bare unit name when the tree has no area for it. */
 function btGraphUnitName(p) {
-  var treeUnit = _btTree.byKey[p.unitKey];
-  var area = treeUnit ? treeUnit.parts.slice(2) : [];
-  return (area.length ? area.join(' / ') + ' / ' : '') + p.unitLabel;
+  var entry = btGraphUnitEntry(p);
+  return (entry.area.length ? entry.area.join(' / ') + ' / ' : '') + entry.label;
+}
+
+/**
+ * The line above the first pane. entries: [{ building, area: [...], label }] of the shown units. One unit: "Area / Room / Unit" (the building first when the page
+ * holds more than one building). Several units: their number and the building and area they all share (their number of buildings when they share none).
+ */
+function btGraphNameLine(entries, multiBuilding) {
+  if (!entries.length) return '';
+  if (entries.length === 1) return (multiBuilding ? [entries[0].building] : []).concat(entries[0].area, [entries[0].label]).join(' / ');
+  var shared = null;
+  var buildings = {};
+  entries.forEach(function (entry) {
+    var path = [entry.building].concat(entry.area);
+    buildings[entry.building] = true;
+    if (shared === null) {
+      shared = path;
+      return;
+    }
+    var n = 0;
+    while (n < shared.length && n < path.length && shared[n] === path[n]) n++;
+    shared = shared.slice(0, n);
+  });
+  var count = Object.keys(buildings).length;
+  return entries.length + ' units' + (shared.length ? ': ' + shared.join(' / ') : count > 1 ? ' in ' + count + ' buildings' : '');
 }
 
 /** The name of a line in the legend and under the cursor: the unit is named when the graph holds more than one unit. */
@@ -11039,6 +11069,13 @@ function btGraphBuildCharts() {
     });
   }
   if (hadCommon || _btG.common) btGraphRenderSummary(); // the flag of a zone off the scale comes and goes with the scale
+  var firstPoints = unitKeys.map(function (key) {
+    return sel.filter(function (p) { return p.unitKey === key; })[0];
+  });
+  var wholePage = {};
+  _btG.points.forEach(function (p) { wholePage[p.projId + '|' + p.bldgId] = true; });
+  var unitLine =
+    '<div class="tg-unitline" id="tg-unitline">' + _escHtml(btGraphNameLine(firstPoints.map(btGraphUnitEntry), Object.keys(wholePage).length > 1)) + '</div>';
   btGraphAssignColors(_btG.panes, _btG.theme.palette, _btG.theme.lanePalette);
   _btG.panes.forEach(function (pane) {
     var places = {};
@@ -11055,7 +11092,7 @@ function btGraphBuildCharts() {
     btGraphUpdateBar();
     return;
   }
-  var avail = Math.max(360, window.innerHeight - host.getBoundingClientRect().top - 40);
+  var avail = Math.max(360, window.innerHeight - host.getBoundingClientRect().top - 66);
   var onoffCount = sel.filter(function (p) { return p.kind.binary; }).length;
   var analog = _btG.panes.filter(function (p) {
     return !p.kind.binary;
@@ -11064,7 +11101,7 @@ function btGraphBuildCharts() {
   var chrome = 62; // card title + legend + padding
   var plotH = analog.length ? Math.max(90, Math.floor((avail - onoffH - chrome * _btG.panes.length - 30) / analog.length)) : 0;
   plotH = Math.min(plotH, 300);
-  var html = _btG.panes
+  var html = unitLine + _btG.panes
     .map(function (pane, pi) {
       var legend = pane.points
         .map(function (p) {
