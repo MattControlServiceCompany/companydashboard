@@ -2540,6 +2540,15 @@ async function siteResetAllMeterTableSettings() {
    site-ui.js delegates to this array and should NOT maintain its own copy.
 */
 var RELEASE_NOTES = [
+  { v: 'v2026.12.22.493', date: '2026-12-22', title: 'Checklist of every unit, calendar notices, trends that load by themselves',
+    items: [ { type: 'new', text: 'Calendar: the bell, the Calendar tab and the project row show when an event in the next 7 days needs a schedule in WebCTRL. The notice says how old the saved WebCTRL schedules are when they are more than 14 days old.' },
+      { type: 'new', text: 'Equipment Matrix: a Checklist view lists every unit with what we have (points, pictures, set points, trends, sequences) and what is still to get. The Show filter and an Excel export are included.' },
+      { type: 'new', text: 'Checklist: click Take or Add to put pictures on a unit from the site or from this computer, or mark a unit Not needed with a reason. Pictures from the picture list import wait with the mark Check until you confirm the unit. A picture that waits is not in client reports.' },
+      { type: 'new', text: 'Trend zips load by themselves into Trend Graphs and VAV Check on the local site. One line shows the progress. What cannot load is listed one time for each cause, with what to do.' },
+      { type: 'changed', text: 'VAV Check: Heating passes only when the box reaches its heating discharge air set point after an hour at 100% heating. When the program asks for too little heat, the text says why.' },
+      { type: 'fixed', text: 'Bill reader: bills with two meters, split periods or two sewer meters read the correct totals. City water bills with a dial rollover or a handwritten charge read correctly or are held for you. Values the page cannot prove are held with a plain reason.' },
+      { type: 'fixed', text: 'Bill reader: a summary page shows as Summary page, not a bill. A bill that you save alone keeps its PDF.' },
+      { type: 'changed', text: 'Equipment Matrix: the Screenshot tick column in the Raw view is removed. The Checklist shows the pictures of each unit.' } ] },
   { v: 'v2026.12.22.492', date: '2026-12-22', title: 'A WebCTRL style tree in the Equipment Matrix',
     items: [ { type: 'new', text: 'Equipment Matrix: a tree on the left shows each building, area and unit. Click a building, an area or a unit to see only its rows. Click it again to see all rows.' },
       { type: 'new', text: 'The Hide tree button gives the table the full width.' } ] },
