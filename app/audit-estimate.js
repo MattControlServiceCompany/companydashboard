@@ -355,7 +355,7 @@ function auditEstGetEquipmentSummary(projId) {
       // a group in matrix order is its representative: one per group is sampled.
       var g = auditEstPointSetSignature(r, projId, cat);
       if (!byCat[cat].groups[g.sig]) {
-        byCat[cat].groups[g.sig] = { concepts: g.concepts, count: 0, rep: r.name || r.id || '', repBuilding: bName };
+        byCat[cat].groups[g.sig] = { concepts: g.concepts, count: 0, rep: r.equipName || '', repBuilding: bName };
         byCat[cat].groupOrder.push(g.sig);
       }
       byCat[cat].groups[g.sig].count++;

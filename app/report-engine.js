@@ -19540,7 +19540,7 @@ function rptPageASHRAE36Cover(n, d, perBuildingIncluded, detailed) {
     '</tr></table>' +
     '<div style="font-size:13.34px;color:var(--rpt-page-text);text-align:center;margin:0 0 18px 0">Each percentage shows how much of the sensors and control sequences the audit checks is already in place: 100% means nothing is missing.</div>';
   var finding =
-    'Across <strong>' + rptCount(p.totalBuildings) + ' ' + (p.totalBuildings === 1 ? nouns.one : nouns.many) + '</strong> and <strong>' + rptCount(p.totalEquip) + ' pieces of heating and cooling equipment</strong>' +
+    'Across <strong>' + rptCount(p.totalBuildings) + ' ' + (p.totalBuildings === 1 ? nouns.one : nouns.many) + '</strong> and <strong>' + rptCount(p.totalEquip) + (p.totalEquip === 1 ? ' piece' : ' pieces') + ' of heating and cooling equipment</strong>' +
     (p.totalLighting ? ' and <strong>' + rptCount(p.totalLighting) + ' lighting control ' + (p.totalLighting === 1 ? 'unit' : 'units') + '</strong>' : '') +
     (pts ? ' with <strong>' + rptCount(pts) + ' BAS points</strong>' : '') + ', the audit of <strong>' + _escHtml(d.project.name) + '</strong> recorded <strong>' +
     (info ? _a36OpportunityTypesCount(info.types) : 'no opportunities') + '</strong>' +
@@ -19715,7 +19715,7 @@ function rptPageASHRAE36Executive(n, d, detailedTitles, view) {
           // also?"): dropped "across the portfolio" (already implied — this is a portfolio-wide
           // summary) and "this sequence" -> "this" (the heading directly above already names the
           // sequence). Same fact, fewer words.
-          ' pieces of equipment still need this programmed. ' +
+          (s.qty === 1 ? ' piece of equipment still needs' : ' pieces of equipment still need') + ' this programmed. ' +
           _escHtml(s.plain) +
           '</div>' +
           '</div>'
