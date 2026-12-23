@@ -2540,6 +2540,11 @@ async function siteResetAllMeterTableSettings() {
    site-ui.js delegates to this array and should NOT maintain its own copy.
 */
 var RELEASE_NOTES = [
+  { v: 'v2026.12.23.495', date: '2026-12-23', title: 'Trend Graphs finds the building of each trend',
+    items: [ { type: 'changed', text: 'Trend Graphs: the site finds the building of a WebCTRL trend by the names of its units. It asks you only when the units do not show which building it is. The Trend zip folder button lists each building it found and how many units agree.' },
+      { type: 'changed', text: 'Trend Graphs: everything that needs your attention is one closed line above the graphs. Click it to open the list.' },
+      { type: 'fixed', text: 'Trend Graphs: a set point, a damper or an on and off trend that WebCTRL records only when it changes shows its line between two changes.' },
+      { type: 'fixed', text: 'Trend Graphs: a template finds a damper that stayed closed, and a template with no reading for the unit no longer leaves the graph of the unit before it.' } ] },
   { v: 'v2026.12.23.494', date: '2026-12-23', title: 'Templates in Trend Graphs',
     items: [ { type: 'new', text: 'Trend Graphs: a Templates button. Pick an overview of one unit (VAV box, air handler, rooftop unit, hot water plant and more) or one reading for many units, such as all zone temperatures of a building or an area. Click another unit in the tree and the template draws that unit.' },
       { type: 'new', text: 'Trend Graphs: a template that does not fit the unit is gray and says why. A reading that the trend does not have is named below the toolbar.' },

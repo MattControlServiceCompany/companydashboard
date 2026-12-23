@@ -3195,6 +3195,7 @@ function btImportRouteSetup(parsed, zipResult) {
   }
   var contexts;
   try {
+    btTzLearnUnits(found.units);
     contexts = btTzContexts();
   } catch (e) {
     _btRoute = { error: e.message };
@@ -9640,7 +9641,7 @@ function btTzProjectContext(projId) {
   });
   var matrix = typeof emLoadMatrix === 'function' ? emLoadMatrix(projId) : null;
   if (matrix === null) return null;
-  return { buildings: buildings, matrixRows: (matrix && matrix.rows) || [], aliases: btGetData(projId).buildingAliases || {} };
+  return { projId: projId, buildings: buildings, matrixRows: (matrix && matrix.rows) || [], aliases: btGetData(projId).buildingAliases || {} };
 }
 
 /** The context of EVERY project (its buildings and Equipment Matrix rows, plus projId and projName). Throws while the matrices are loading. */
@@ -9649,11 +9650,123 @@ function btTzContexts() {
   sget('en_projects', []).forEach(function (proj) {
     var ctx = btTzProjectContext(proj.id);
     if (ctx === null) throw new Error('The Equipment Matrix is not loaded yet. Try again in a moment.');
-    ctx.projId = proj.id;
     ctx.projName = proj.name || String(proj.id);
     contexts.push(ctx);
   });
+  _btTzFound = btTzFindBuildings(_btTzPathUnits, contexts);
   return contexts;
+}
+
+/* ---- the building of a WebCTRL path, found by the site (Matt 2026-12-23: 17 "choose a building" questions covered the graphs) ----
+ * WebCTRL and the project name a building differently ("Annex North Offices", "Northside Annex"). The names of its units are the same in the trend
+ * files and in the Equipment Matrix, so the units say which building it is. Nothing is saved in the project: the answer is worked out from the
+ * unit paths of the folder (kept in the local ledger, ledger.pathUnits) and the matrices, so it stays right when a matrix changes. */
+var _btTzPathUnits = {}; // { normalized path building: { name, units: { unit path: 1 } } }: every unit path the loader or the import window has read
+var _btTzFound = {}; // { normalized path building: { projId, projName, id, name, matched, total } } (btTzFindBuildings, renewed by btTzContexts)
+var BT_TZ_FOUND_SHARE = 0.75; // this part of the units of the path building must be in the building
+
+/** Note the unit paths of a read zip (or file). Returns true when a path is new. */
+function btTzLearnUnits(units) {
+  var learned = false;
+  (units || []).forEach(function (unit) {
+    var name = btPathBuildingName(btSplitTrendPath(unit.unitPath));
+    var key = btNormalize(name);
+    if (!key) return;
+    var entry = (_btTzPathUnits[key] = _btTzPathUnits[key] || { name: name, units: {} });
+    if (entry.units[unit.unitPath]) return;
+    entry.units[unit.unitPath] = 1;
+    learned = true;
+  });
+  return learned;
+}
+
+/** The words of a building name: "Office Center #1" -> office, center, 1. */
+function btTzNameWords(name) {
+  return btNormalize(name).replace(/[^a-z0-9 ]/g, ' ').split(/\s+/).filter(Boolean);
+}
+
+/**
+ * Do the two building names agree? Yes when they share a word (4 letters or 3 digits and more) that no other building has, or when one name holds
+ * the short form of the other: "Muc 1" is "Multi Use Center #1".
+ */
+function btTzNamesAgree(pathBuilding, building, allBuildings) {
+  var pathWords = btTzNameWords(pathBuilding);
+  var ownWords = btTzNameWords(building.name);
+  var shared = ownWords.some(function (word) {
+    if (word.length < (/^\d+$/.test(word) ? 3 : 4) || pathWords.indexOf(word) === -1) return false;
+    return allBuildings.filter(function (other) { return btTzNameWords(other.name).indexOf(word) !== -1; }).length === 1;
+  });
+  function holdsShortForm(words, longWords) {
+    var initials = longWords.map(function (word) { return /^\d+$/.test(word) ? word : word[0]; }).join('');
+    return words.some(function (word, i) {
+      var number = /^\d+$/.test(words[i + 1] || '') ? words[i + 1] : '';
+      return /^[a-z]{3,}$/.test(word) && initials.indexOf(word + number) !== -1;
+    });
+  }
+  return shared || holdsShortForm(pathWords, ownWords) || holdsShortForm(ownWords, pathWords);
+}
+
+/**
+ * The building of each path building that no building name and no saved alias covers. ALL of these must be true, else the user is asked:
+ *  - one building holds more units of the path than every other building (a tie: the only one whose name agrees, btTzNamesAgree);
+ *  - it holds at least BT_TZ_FOUND_SHARE of the units;
+ *  - proof: the names agree, or two units with a full name (3 words or more, "Meeting 100 RTU-5", not a bare tag "RTU-5") exist in no other building.
+ */
+function btTzFindBuildings(pathUnits, contexts) {
+  var found = {};
+  var open = Object.keys(pathUnits).filter(function (key) {
+    return !contexts.some(function (ctx) { return btTzNamedBuilding(pathUnits[key].name, ctx); });
+  });
+  if (!open.length) return found;
+  var all = [];
+  var holders = {}; // unit name -> { building index: true }
+  contexts.forEach(function (ctx) {
+    var indexOf = {};
+    ctx.buildings.forEach(function (b) {
+      if (b.id === '_manual') return;
+      indexOf[b.id] = all.length;
+      all.push({ projId: ctx.projId, projName: ctx.projName, id: b.id, name: b.name });
+    });
+    var ofRow = {}; // the building of each matrix building name
+    ctx.matrixRows.forEach(function (row) {
+      if (!row || !row.equipName || !row.building) return;
+      if (ofRow[row.building] === undefined) ofRow[row.building] = indexOf[btMatchBuildingName(row.building, ctx.buildings)];
+      if (ofRow[row.building] === undefined) return;
+      var words = btEquipWords(row.equipName);
+      (holders[words] = holders[words] || {})[ofRow[row.building]] = true;
+    });
+  });
+  open.forEach(function (key) {
+    var paths = Object.keys(pathUnits[key].units);
+    var units = paths.filter(function (path) {
+      return !paths.some(function (other) { return path.indexOf(other + ' / ') === 0; }); // a sub folder is the same unit (btTzJoinSubFolders)
+    });
+    var score = {}; // building index -> { matched, only }
+    units.forEach(function (path) {
+      var hit = {};
+      btSplitTrendPath(path).slice(2).forEach(function (part) {
+        var words = btEquipWords(part);
+        var where = Object.keys(holders[words] || {});
+        where.forEach(function (index) {
+          hit[index] = hit[index] || (where.length === 1 && words.trim().split(' ').length >= 3);
+        });
+      });
+      Object.keys(hit).forEach(function (index) {
+        score[index] = score[index] || { matched: 0, only: 0 };
+        score[index].matched++;
+        if (hit[index]) score[index].only++;
+      });
+    });
+    var most = Object.keys(score).reduce(function (max, index) { return Math.max(max, score[index].matched); }, 0);
+    var agrees = function (index) { return btTzNamesAgree(pathUnits[key].name, all[index], all); };
+    var best = Object.keys(score).filter(function (index) { return score[index].matched === most; });
+    if (best.length > 1) best = best.filter(agrees);
+    if (best.length !== 1 || most / units.length < BT_TZ_FOUND_SHARE) return;
+    if (score[best[0]].only < 2 && !agrees(best[0])) return;
+    var building = all[best[0]];
+    found[key] = { pathBuilding: pathUnits[key].name, projId: building.projId, projName: building.projName, id: building.id, name: building.name, matched: most, total: units.length };
+  });
+  return found;
 }
 
 /** "A", "A and B", "A, B and C". */
@@ -9662,21 +9775,28 @@ function btTzNameList(names) {
 }
 
 /** The building of this project that a WebCTRL path building names: by name (btMatchBuildingName), else by the alias the user saved. { id, name } or null. */
-function btTzOwnedBuilding(pathBuilding, ctx) {
-  var byName = btMatchBuildingName(pathBuilding, ctx.buildings);
-  var aliasId = byName || (ctx.aliases || {})[btNormalize(pathBuilding)];
-  var found = ctx.buildings.filter(function (b) {
-    return b.id === aliasId;
+function btTzNamedBuilding(pathBuilding, ctx) {
+  var buildingId = btMatchBuildingName(pathBuilding, ctx.buildings) || (ctx.aliases || {})[btNormalize(pathBuilding)];
+  var building = ctx.buildings.filter(function (b) {
+    return b.id === buildingId;
   })[0];
-  return found ? { id: found.id, name: found.name } : null;
+  return building ? { id: building.id, name: building.name } : null;
+}
+
+/** The building of this project that a WebCTRL path building is: by name or saved alias, else the one its units prove (btTzFindBuildings). { id, name } or null. */
+function btTzOwnedBuilding(pathBuilding, ctx) {
+  var named = btTzNamedBuilding(pathBuilding, ctx);
+  if (named) return named;
+  var found = _btTzFound[btNormalize(pathBuilding)];
+  return found && String(found.projId) === String(ctx.projId) ? { id: found.id, name: found.name } : null;
 }
 
 /**
  * THE ONE ROUTING RULE for trend units (the loader and the Import Trend Data window of the Trend Graphs page both call it):
  * a unit belongs to the project whose Equipment Matrix holds it, in the building its WebCTRL path names ("Site / Building / ...").
  * The user never picks a project. units: [{ unitPath, series }]. contexts: btTzContexts(). The identity rule is btDeriveTrendIdentity.
- * A unit never goes to a building its path does not name: the path building is the building of a project by name (btMatchBuildingName)
- * or by a building alias saved once (btTzSaveBuildingAlias), and the matrix row must be in that building.
+ * A unit never goes to a building its path does not name: the path building is the building of a project by name (btMatchBuildingName),
+ * by a building alias saved once (btTzSaveBuildingAlias) or by its units (btTzFindBuildings), and the matrix row must be in that building.
  *  - One project matches: the unit is stored there, in that building. Several projects match: "Matches projects A and B: not loaded". No guess.
  *  - The path building is a building of no project: "Building 'X' is not a building of any project: choose it" (entry.pathBuilding set).
  *  - The path building is a building of a project, but its matrix has no row for the unit in it: "No Equipment Matrix row for <unit> in <building> (<project>): not loaded".
@@ -9856,7 +9976,7 @@ function btTzHash(text) {
 }
 
 /**
- * What decides where a unit goes: the building aliases, the buildings and the Equipment Matrix rows of every project. A zip with units that were not
+ * What decides where a unit goes: the building aliases, the buildings, the buildings found by their units and the Equipment Matrix rows of every project. A zip with units that were not
  * stored is read again when this signature changes (the cause is gone). '' while the matrices are loading: no zip is judged then.
  */
 function btTzContextKey() {
@@ -9868,6 +9988,7 @@ function btTzContextKey() {
         ctx.buildings.map(function (b) { return b.id + ':' + b.name; }).join(',') + '|' +
         ctx.matrixRows.map(function (r) { return [r.equipName, r.building, r.bacnetLocation].join('~'); }).join(';') + '\n';
     });
+    text += Object.keys(_btTzFound).sort().map(function (key) { return key + '=' + _btTzFound[key].id; }).join(',');
   } catch (e) {
     return '';
   }
@@ -10037,6 +10158,7 @@ function btTzRun(opts) {
             }, Promise.resolve())
             .then(function () {
               if (!item.samples) return null;
+              btTzLearnUnits(read.units);
               var plan = btTzPlanUnits(read.units, btTzContexts());
               if (item.retry) {
                 var done = {};
@@ -10189,6 +10311,10 @@ function btTzRun(opts) {
     .then(function (pair) {
       var files = pair[0].files || [];
       ledger = pair[1];
+      _btTzPathUnits = ledger.pathUnits = ledger.pathUnits || {};
+      Object.keys(ledger.zips).forEach(function (name) {
+        btTzLearnUnits(ledger.zips[name].unmatched);
+      });
       summary.files = files;
       files.forEach(function (file) {
         byName[file.name] = file;
@@ -10555,7 +10681,7 @@ function btTzReload() {
     .then(function (count) {
       _btTz.rows.unshift({ zip: '(reload)', unit: '', project: '', text: 'Removed ' + btTzCount(count, 'unit') + ' the zip loader stored; they load again with the current rule.', flag: false });
       return btTzLedgerGet().then(function (ledger) {
-        return btGraphPut(BT_TZ_LEDGER_KEY, { v: 1, zips: {}, adopted: ledger.adopted });
+        return btGraphPut(BT_TZ_LEDGER_KEY, { v: 1, zips: {}, adopted: ledger.adopted, pathUnits: ledger.pathUnits });
       });
     })
     .then(
@@ -10606,9 +10732,8 @@ function btTzRenderLoader() {
           );
         })
         .join('') +
-      '</ul></details>';
+      '</ul>' + btTzChoiceHtml(_btTz.choose, 'loader') + '</details>';
   }
-  html += btTzChoiceHtml(_btTz.choose, 'loader');
   html += '<div class="tz-bar"><button class="tg-btn" id="tz-open" type="button" onclick="btTzTogglePanel()">Trend zip folder</button></div>';
   if (_btTz.open) {
     html +=
@@ -10616,7 +10741,7 @@ function btTzRenderLoader() {
       '<label>Pause between zips (seconds) <input type="number" id="tz-gap" min="0" value="' + btTzGapSeconds() + '" onchange="btTzSetGap(this.value)"' + busy + ' /></label>' +
       '<button class="tg-btn" id="tz-reload" type="button" onclick="btTzReload()"' + busy + '>Reload all zips</button>' +
       '</div>' +
-      '<div class="tz-bar" id="tz-progress" style="font-weight:600;">' + _escHtml(_btTz.progress) + '</div>';
+      '<div class="tz-bar" id="tz-progress" style="font-weight:600;">' + _escHtml(_btTz.progress) + '</div>' + btTzFoundHtml();
     if (_btTz.rows.length) {
       html +=
         '<div class="tz-out"><table id="tz-table"><thead><tr><th>Zip</th><th>Unit path</th><th>Project</th><th>Result</th></tr></thead><tbody>' +
@@ -10630,6 +10755,22 @@ function btTzRenderLoader() {
     }
   }
   box.innerHTML = html;
+}
+
+/** The buildings the site found by their units, with the proof (in the folder panel): "'Annex North' is Northside Annex (Project A): 5 of 5 units." */
+function btTzFoundHtml() {
+  var keys = Object.keys(_btTzFound).sort();
+  if (!keys.length) return '';
+  return (
+    '<details id="tz-found"><summary>' + btTzCount(keys.length, 'building') + ' found by the names of the units</summary><ul>' +
+    keys
+      .map(function (key) {
+        var one = _btTzFound[key];
+        return '<li>' + _escHtml("'" + one.pathBuilding + "' is " + one.name + ' (' + one.projName + '): ' + one.matched + ' of ' + btTzCount(one.total, 'unit') + '.') + '</li>';
+      })
+      .join('') +
+    '</ul></details>'
+  );
 }
 
 /** Only the line changes (a new number, a pause): the box is not drawn again, so the focus and the open lists stay. */
@@ -10745,7 +10886,7 @@ function btTzSecondsText(ms) {
 
 /** What to do about a unit that was not stored (the reason says why). */
 function btTzActionFor(unit) {
-  if (unit.pathBuilding) return 'Choose the building below. The zip loads again at the next check.';
+  if (unit.pathBuilding) return 'Its units do not show which building it is. Choose it in the list below. The zip loads again at the next check.';
   if (/Matches projects/.test(unit.reason)) return 'Keep the unit in the Equipment Matrix of one project only. The zip loads again at the next check.';
   return 'Add the unit to the Equipment Matrix, or fix its building name. The zip loads again at the next check.';
 }
@@ -10854,9 +10995,17 @@ function btFolderRunOnce(options) {
     waitIdle: options.waitIdle,
     onEvent: btTzOnEvent,
   }).then(function (summary) {
-    return btGraphRefreshUnits().then(function () {
-      return btTzFinish(summary);
-    });
+    return btGraphRefreshUnits()
+      .then(function () {
+        return btTzFinish(summary);
+      })
+      .then(btTzLedgerGet)
+      .then(function (ledger) {
+        // a building that the units of this run proved: its zips that were read before the proof load now
+        var key = btTzContextKey();
+        var retry = !summary.error && btTzPendingZips(summary.files, ledger, [], key).some(function (item) { return item.retry; });
+        if (retry) _btFolder.again = _btFolder.again || options;
+      });
   });
 }
 
@@ -10880,8 +11029,6 @@ function btTzFinish(summary) {
   _btTz.base = '';
   _btTz.detail = '';
   return btTzLoadStatus(summary).then(function () {
-    var count = btTzProblemGroups(_btTz.problems.concat(_btTz.transient)).length;
-    if (count) parts.push(btTzAttentionText(count) + ' (see below).');
     _btTz.line = parts.join(' ');
     btTzRenderLoader();
     btFolderTell({ type: 'finished', summary: summary });
