@@ -51,6 +51,11 @@
   function search(rows, spaceMap, query, airCtx) {
     var ws = words(query);
     var air = airCtx ? AirSource.analyze(rows, airCtx).byKey : {};
+    // A confirmed link of the row (by row id, with or without Air Source points) is read from AirSource.airHandlerOf; the rule guesses stay in `air`.
+    function airOf(row) {
+      var confirmed = airCtx ? AirSource.airHandlerOf(row, airCtx.links) : null;
+      return confirmed ? { kind: 'terminal', source: confirmed.source, feeds: 0, basis: confirmed.basis } : air[AirSource.snapKey(row)];
+    }
     var out = [];
     var seen = {};
     function add(it) {
@@ -63,7 +68,7 @@
       (rows || []).forEach(function (r) {
         var path = r.bacnetLocation || '';
         var building = path ? BasDiff.buildingOf(path) : r.building || 'Unknown building';
-        var it = item(building, path, r.equipName || '', r.category, '', air[AirSource.snapKey(r)]);
+        var it = item(building, path, r.equipName || '', r.category, '', airOf(r));
         if (matches(it.name + ' ' + it.building + ' ' + (path ? it.area : ''), ws)) add(it);
       });
       var spaces = (spaceMap && spaceMap.spaces) || {};
@@ -114,7 +119,7 @@
         );
     });
     if (res.total > res.shown) html += '<div style="margin-top:8px;font-size:12px;color:var(--text)">Showing the first ' + res.shown + ' of ' + res.total + ' matches. Type more of the name to narrow the list.</div>';
-    if (res.hasAirHandler) html += '<div style="margin-top:8px;font-size:12px;color:var(--text)">Air source links come from the unit number in the program name or the Area in the air handler name. Hover a link to see which.</div>';
+    if (res.hasAirHandler) html += '<div style="margin-top:8px;font-size:12px;color:var(--text)">"Fed by" is a confirmed air handler. "Probably fed by" is a guess from the unit number in the program name or the Area in the air handler name: hover it to see which.</div>';
     return html + '</div>';
   }
   // Called by the search box (oninput). Shows the results in place of the equipment table while there is text.

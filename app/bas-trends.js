@@ -11424,23 +11424,18 @@ function btGraphNameLine(entries, multiBuilding) {
 }
 
 /**
- * The air handler of a box when the site KNOWS it. AirSource.analyze is the one owner of the box to air handler link. Only a link that rests on a stored,
- * confirmed override (basis 'confirmed') counts: the number, the space, the name and the leftover rules are rules, not a printed source, so they are not
- * shown as a fact. AirSource holds no other source: the BAS data does not name the air handler of a box. -> { known, source }
- * rows: Equipment Matrix rows; airCtx: { snaps, audit, links }; buildingNames: the names the building of the unit has on this page.
+ * The air handler of a box when the site KNOWS it. AirSource.airHandlerOfUnit is the one owner of the box to air handler link: only a stored, confirmed link
+ * counts (by row id, with or without Air Source points). The number, the space, the name and the leftover rules are guesses, not shown as a fact.
+ * -> { known, source }. rows: Equipment Matrix rows; airCtx: { links } (the saved en_bas_airsource_<pid>); buildingNames: the names the building of the unit has on this page.
  */
 function btAirLinkOf(rows, airCtx, tag, buildingNames) {
-  var own = (rows || []).filter(function (row) {
-    if (!row || row.equipName !== tag) return false;
+  var link = AirSource.airHandlerOfUnit(rows, airCtx && airCtx.links, tag, function (row) {
     var names = [row.building || '', row.bacnetLocation ? BasDiff.buildingOf(row.bacnetLocation) : ''];
     return names.some(function (rowName) {
       return rowName && buildingNames.some(function (name) { return name && btBuildingNamesMatch(rowName, name); });
     });
   });
-  if (own.length !== 1) return { known: false, source: '' };
-  var info = AirSource.analyze(rows, airCtx).byKey[AirSource.snapKey(own[0])];
-  if (info && info.kind === 'terminal' && info.basis === 'confirmed' && info.source) return { known: true, source: info.source };
-  return { known: false, source: '' };
+  return link ? { known: true, source: link.source } : { known: false, source: '' };
 }
 
 /**
@@ -11512,11 +11507,7 @@ function btGraphAirApply(boxKey) {
   var treeUnit = _btTree.byKey[boxKey];
   var pid = box.projId;
   var matrix = typeof emLoadMatrix === 'function' ? emLoadMatrix(pid) : null;
-  var link = btAirLinkOf((matrix && matrix.rows) || [], {
-    snaps: sget('en_bas_snap_' + pid, null),
-    audit: sget('en_bas_auditevents_' + pid, null),
-    links: sget('en_bas_airsource_' + pid, null),
-  }, box.unit, [box.bldgName, treeUnit ? treeUnit.parts[1] : '']);
+  var link = btAirLinkOf((matrix && matrix.rows) || [], { links: sget('en_bas_airsource_' + pid, null) }, box.unit, [box.bldgName, treeUnit ? treeUnit.parts[1] : '']);
   if (!link.known) return 'Air handler not known.';
   var plan = btGraphAirPlan(_btG.points, box, link.source);
   if (plan.state === 'notrend') return plan.name + ': no trend loaded.';

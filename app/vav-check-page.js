@@ -18,7 +18,7 @@
   'use strict';
 
   var STORE_WARN_CHARS = 1048576; // the same 1 MB warning size as the audit log store (BasAuditLog); the size itself is BasAuditLog.storeSize
-  var state = { pid: '', building: '', location: '', unit: '', result: '', message: '', lines: [], linesTitle: '', open: {} };
+  var state = { pid: '', building: '', location: '', unit: '', result: '', air: '', message: '', lines: [], linesTitle: '', open: {} };
   var lastShown = null; // { building, evaluated, shownBoxes } of the last draw, for the Excel export
   var wired = false;
 
@@ -107,6 +107,49 @@
     document.head.appendChild(style);
   }
 
+  // --- the air handler of each box (AirSource.airHandlerOfUnit, the one owner; the Checklist of the Equipment Matrix saves it) -------------
+  var AIR_NOT_KNOWN = '__none'; // the value of the "Not known" choice of the air handler filter
+  function rowInBuilding(row, building) {
+    var name = row.bacnetLocation ? BasDiff.buildingOf(row.bacnetLocation) : row.building || '';
+    return String(name).toLowerCase() === String(building).toLowerCase();
+  }
+  function pathText(location) {
+    return BasDiff.pathParts(location).join('/').toLowerCase();
+  }
+  // Sets box.airHandler (the name or "Not known") and box.airKnown on each box. -> the air handler names of the building, for the filter.
+  function addAirHandlers(evaluated, pid, building) {
+    var matrix = typeof emLoadMatrix === 'function' ? emLoadMatrix(pid) : null;
+    var rows = (matrix && matrix.rows) || [];
+    var links = sget('en_bas_airsource_' + pid, null);
+    var names = {};
+    AirSource.airHandlerNames(rows, function (row) {
+      return rowInBuilding(row, building);
+    }).forEach(function (name) {
+      names[name] = true;
+    });
+    evaluated.boxes.forEach(function (box) {
+      var fitsBuilding = function (row) {
+        return rowInBuilding(row, building) && (!row.bacnetLocation || !box.location || pathText(row.bacnetLocation) === pathText(box.location));
+      };
+      var link = AirSource.airHandlerOfUnit(rows, links, box.program, fitsBuilding);
+      // A points list with no WebCTRL path holds the building name of the project ("North Offices"), the report holds the WebCTRL name ("FAC North Offices").
+      // When no row of this building has the name, the one row with no path that has it in the whole project is the unit; two such rows: not known.
+      if (!link && !rows.some(function (row) { return row.equipName === box.program && fitsBuilding(row); })) {
+        link = AirSource.airHandlerOfUnit(rows, links, box.program, function (row) {
+          return !row.bacnetLocation;
+        });
+      }
+      box.airKnown = !!link;
+      box.airHandler = AirSource.airHandlerText(link);
+      if (link) names[link.source] = true;
+    });
+    return Object.keys(names).sort(function (a, b) {
+      return a.localeCompare(b, undefined, { numeric: true });
+    });
+  }
+  function airLine(box) {
+    return box.airKnown ? 'Fed by ' + box.airHandler : 'Air handler not known';
+  }
   function pill(stateName) {
     var cls = { PASS: 'vc-pass', FAIL: 'vc-fail', CHECK: 'vc-check', 'NO DATA': 'vc-nodata', 'NOT TESTED': 'vc-nottested', 'NOT SEEN': 'vc-nottested', '-': 'vc-none' }[stateName] || 'vc-nottested';
     return '<span class="vc-pill ' + cls + '">' + esc(stateName) + '</span>';
@@ -164,6 +207,8 @@
     var reports = state.building ? VavCheck.reportsOf(store, state.building) : [];
     var entry = state.building ? VavCheck.entryOf(store, state.building) : {};
     var evaluated = state.building ? evaluateBuilding(store, state.building) : null;
+    var airNames = evaluated ? addAirHandlers(evaluated, state.pid, state.building) : [];
+    if (state.air !== AIR_NOT_KNOWN && airNames.indexOf(state.air) < 0) state.air = '';
     var main = mainOf(host);
 
     var projectOptions = projects
@@ -225,6 +270,7 @@
       if (state.unit) return isSelectedUnit(box);
       if (state.location && !inSelectedArea(box)) return false;
       if (state.result && box.result !== state.result) return false;
+      if (state.air === AIR_NOT_KNOWN ? box.airKnown : state.air && box.airHandler !== state.air) return false;
       return true;
     });
     lastShown = { building: state.building, evaluated: evaluated, shownBoxes: shownBoxes, reports: reports };
@@ -254,6 +300,13 @@
         })
         .join('') +
       '</select>' +
+      '<select class="fi" id="vc-air" aria-label="Filter by air handler" data-vc-change="air"><option value="">All air handlers</option>' +
+      airNames
+        .map(function (name) {
+          return '<option value="' + esc(name) + '"' + (name === state.air ? ' selected' : '') + '>' + esc(name) + '</option>';
+        })
+        .join('') +
+      '<option value="' + AIR_NOT_KNOWN + '"' + (state.air === AIR_NOT_KNOWN ? ' selected' : '') + '>Not known</option></select>' +
       '<span class="vc-sub" id="vc-shown">Showing ' + shownBoxes.length + ' of ' + evaluated.counts.total + ' boxes</span>' +
       '</div>' +
       boxTable(shownBoxes) +
@@ -419,7 +472,7 @@
         body += '<tr class="vc-group"><td colspan="' + COLUMN_COUNT + '">' + esc(VavCheck.groupLine(area, same)) + '</td></tr>';
       }
       var cells =
-        '<td class="vc-left"><div class="vc-tag">' + esc(box.program) + '</div>' + (box.flaggedLabels.length ? '<div class="vc-why">' + esc('Look at: ' + box.flaggedLabels.join(', ')) + '</div>' : '') + '</td>' +
+        '<td class="vc-left"><div class="vc-tag">' + esc(box.program) + '</div>' + '<div class="vc-why vc-air">' + esc(airLine(box)) + '</div>' + (box.flaggedLabels.length ? '<div class="vc-why">' + esc('Look at: ' + box.flaggedLabels.join(', ')) + '</div>' : '') + '</td>' +
         '<td>' + resultPill(box.result) + '</td>';
       VavCheck.CHECK_ORDER.forEach(function (name) {
         cells += '<td title="' + esc(box.checks[name].label + ': ' + box.checks[name].value) + '">' + pill(box.checks[name].state) + '</td>';
@@ -475,7 +528,7 @@
     }
     return (
       '<tr class="vc-detail"><td colspan="' + COLUMN_COUNT + '">' +
-      '<div style="font-size:12px;margin-bottom:6px">' + esc(box.program + ' in ' + VavCheck.areaLabel(box) + '.') + '</div>' +
+      '<div style="font-size:12px;margin-bottom:6px">' + esc(box.program + ' in ' + VavCheck.areaLabel(box) + '. ' + airLine(box) + '.') + '</div>' +
       '<div class="vc-dtitle">Trends</div>' +
       '<div style="font-size:12px;margin-bottom:6px">' + esc(trendNote) + '</div>' +
       (trendRows
@@ -566,6 +619,11 @@
         render();
       } else if (what === 'location') {
         state.location = target.value;
+        state.unit = '';
+        setMessage();
+        render();
+      } else if (what === 'air') {
+        state.air = target.value;
         state.unit = '';
         setMessage();
         render();
