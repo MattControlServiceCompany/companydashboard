@@ -3211,20 +3211,39 @@ function renderBldgComparisonPanel(content, bldgs, projName, projId) {
 }
 
 // _auditCoverage(b, names): what one yearly amount of the audit is made of, read from collectUtilityAuditData.
-// { noMeter: true } when the building has no meter of the one commodity named; otherwise { note, title }, both '' when every meter has 12 months.
-// note = the smallest "N of 12 months" of the meters; title = the missing months of each commodity (title text, escape it).
+// { noMeter: true } when the building has no meter of the one commodity named; otherwise { note, title }, both '' when nothing is missing.
+// note = the smallest "N of 12 months" of the commodities (months with a bill of any meter); with 12 months, "Gap in X of Y meters"
+// when meters miss months of their own; else "Holds older months" when the amount reaches back before the 12 months; title = the missing months of
+// each commodity, the meters that miss months and the older months in the amount (title text, escape it).
 function _auditCoverage(b, names) {
   const label = { Electric: 'Electric', Gas: 'Gas', Propane: 'Propane', Water: 'Water', Sewer: 'Sewer', Stormwater: 'Stormwater', Steam: 'Steam' };
   if (names.length === 1 && !b.commodities[names[0]].meters) return { noMeter: true, note: '', title: '' };
-  let fewestMonths = 12;
+  let fewestMonths = 12,
+    gapMeters = 0,
+    allMeters = 0,
+    holdsOlder = false;
   const parts = [];
+  const monthsText = (list) => list.map(_presentedMonthLabel).join(', ');
   names.forEach((name) => {
-    b.commodities[name].incomplete.forEach((meter) => {
-      fewestMonths = Math.min(fewestMonths, meter.months);
-      parts.push(label[name] + ': ' + (meter.missing.length ? 'missing ' + meter.missing.map(_presentedMonthLabel).join(', ') : 'no bill months'));
+    const cov = b.commodities[name].coverage;
+    if (!cov) return;
+    allMeters += b.commodities[name].meters;
+    if (cov.months < 12) {
+      fewestMonths = Math.min(fewestMonths, cov.months);
+      parts.push(label[name] + ': ' + (cov.missing.length ? 'missing ' + monthsText(cov.missing) : 'no bill months'));
+    }
+    cov.gaps.forEach((gap) => {
+      gapMeters++;
+      const onMeter = gap.meter ? ' on meter ' + gap.meter : ' on one meter';
+      parts.push(label[name] + ': ' + (gap.noBills ? 'no bills' : 'missing ' + monthsText(gap.missing)) + onMeter);
     });
+    if (cov.older.length) {
+      holdsOlder = true;
+      parts.push(label[name] + ': the amount also holds ' + monthsText(cov.older));
+    }
   });
-  return { noMeter: false, note: parts.length ? fewestMonths + ' of 12 months' : '', title: parts.join('. ') };
+  const note = fewestMonths < 12 ? fewestMonths + ' of 12 months' : gapMeters ? 'Gap in ' + gapMeters + ' of ' + allMeters + ' meters' : holdsOlder ? 'Holds older months' : '';
+  return { noMeter: false, note, title: parts.join('. ') };
 }
 
 // ── UTILITY AUDIT / EUI REPORT PANEL ─────────────────────────────────────────
@@ -3276,7 +3295,7 @@ function renderUtilityAuditPanel(content, bldgs, projName, projId) {
       if (!b.hasSqft) flags.push('No Sq Ft');
       if (noMeter) flags.push('No Meter Data');
       // One amount cell: the value, or "No electric meter" when the building has none of that commodity, and under the
-      // value "N of 12 months" when the amount is made of fewer than 12 months (the title names the missing months).
+      // value "N of 12 months" when months are missing, or the gap or older months note of _auditCoverage (the title names the months).
       const amountCell = (color, valueHtml, names, noMeterText, extraStyle) => {
         if (noMeter) return `<td style="${tdS(color)}${extraStyle || ''}">— (no meter)</td>`;
         const cov = _auditCoverage(b, names);

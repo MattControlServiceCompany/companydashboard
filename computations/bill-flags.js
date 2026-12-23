@@ -238,8 +238,15 @@ function _bfMeterIdentityProblems(b) {
   });
   const top = [num(b.startRead), num(b.endRead)];
   if (pairs.length === 2 && top[0] !== null && top[1] !== null) {
-    const same = pairs.some((p) => Math.abs(p[0] - top[0]) <= 0.01 && Math.abs(p[1] - top[1]) <= 0.01);
-    if (!same) out.push('The start read and the end read at the top of the bill come from different meters.');
+    const near = (x, y) => Math.abs(x - y) <= 0.01;
+    const same = pairs.some((p) => near(p[0], top[0]) && near(p[1], top[1]));
+    // Two meters that run one after the other (a meter change or a split period): the end read of one is the start
+    // read of the other, so the top reads are the first start and the last end.
+    const chain = [
+      [pairs[0], pairs[1]],
+      [pairs[1], pairs[0]],
+    ].some(([first, second]) => near(first[1], second[0]) && near(first[0], top[0]) && near(second[1], top[1]));
+    if (!same && !chain) out.push('The start read and the end read at the top of the bill come from different meters.');
   }
   return out;
 }

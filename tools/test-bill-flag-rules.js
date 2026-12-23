@@ -853,5 +853,20 @@ console.log('=== 12. supplier bill, read unit, partner meter ===');
   assert(parityOn(bld.meters[1], bld), 'one sewer meter is the pair as before: the mark stays');
 }
 
+// meter_read_identity: two meters that run one after the other make a top pair of first start and last end
+{
+  const two = (m1, m2, top) => ({
+    Meter1_StartRead: String(m1[0]), Meter1_EndRead: String(m1[1]),
+    Meter2_StartRead: String(m2[0]), Meter2_EndRead: String(m2[1]),
+    startRead: String(top[0]), endRead: String(top[1]),
+  });
+  const problems = (b) => ctx._bfMeterIdentityProblems(b).filter((t) => /top of the bill/.test(t)).length;
+  assert(problems(two([100, 150], [150, 220], [100, 220])) === 0, 'meter change, meter 1 first: top = first start and last end, no flag');
+  assert(problems(two([150, 220], [100, 150], [100, 220])) === 0, 'meter change, meter 2 first: no flag');
+  assert(problems(two([100, 150], [150, 220], [100, 150])) === 0, 'top pair equals one meter pair: no flag (as before)');
+  assert(problems(two([100, 150], [150, 220], [100, 300])) === 1, 'top end read that is no meter end read: flag stays');
+  assert(problems(two([100, 150], [400, 450], [100, 450])) === 0 + 1, 'two meters that do not run one after the other: flag stays');
+}
+
 console.log('test-bill-flag-rules: ' + passed + ' passed, ' + failed + ' failed');
 process.exit(failed ? 1 : 0);
