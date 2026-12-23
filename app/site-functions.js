@@ -2557,6 +2557,7 @@ var RELEASE_NOTES = [
       { type: 'fixed', text: 'Bill reader: a City water bill with a usage that does not match the meter reads is held, a gas bill with an unreadable fuel line is held, and a City meter with a credit is not flagged.' },
       { type: 'new', text: 'Tasks: each project shows four setup steps (add buildings, utility data, BAS points and set points). Each step ticks itself from the project data and shows the count. A project with no BAS can mark the last two Not needed.' },
       { type: 'changed', text: 'Point check and Price check: the units stand under their building and area, and the list no longer scrolls inside the window. The Point check link opens that one unit. Each Price check item has a link to its row in the Cost Estimate.' },
+      { type: 'changed', text: 'The Energy Savings tab opens faster on projects with thousands of equipment rows.' },
       { type: 'fixed', text: 'Saved Bills: text that was read from a PDF always shows as plain text.' } ] },
   { v: 'v2026.12.22.492', date: '2026-12-22', title: 'A WebCTRL style tree in the Equipment Matrix',
     items: [ { type: 'new', text: 'Equipment Matrix: a tree on the left shows each building, area and unit. Click a building, an area or a unit to see only its rows. Click it again to see all rows.' },

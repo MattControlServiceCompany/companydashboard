@@ -5047,7 +5047,13 @@ function _pricingEstimateBuilding(projId, name, ctx) {
   var ab = ctx.byName[name];
   var out = null;
   if (rt && ab && rt.use.kwh > 0) {
-    out = { use: rt.use, unitCost: { elec: rt.elec, gas: rt.gas || 0 }, m: _pricingMeasureBuilding(projId, name, rt.use, ab) };
+    out = {
+      use: rt.use,
+      unitCost: { elec: rt.elec, gas: rt.gas || 0 },
+      m: _pricingWithHvacMemos(function () {
+        return _pricingMeasureBuilding(projId, name, rt.use, ab);
+      }),
+    };
     out.m.zoneConditioning = _pricingZoneConditioning(ctx, name);
   }
   ctx.bld[name] = out;
@@ -5306,6 +5312,11 @@ function _pricingOptionSavingsEstimate(projId, rows, estimate, totals, ctx) {
   });
 }
 function _pricingOptionSavingsEstimateUncached(projId, rows, estimate, totals, ctx) {
+  return _pricingWithHvacMemos(function () {
+    return _pricingOptionSavingsEstimateBody(projId, rows, estimate, totals, ctx);
+  });
+}
+function _pricingOptionSavingsEstimateBody(projId, rows, estimate, totals, ctx) {
   var K = PRICING_OPTION_SAVINGS_ESTIMATE;
   ctx = ctx || {};
   var toggles = (estimate && estimate.rowToggles) || {};
@@ -12746,7 +12757,15 @@ function _pricingComputeSummaryData(projId, estimate) {
 }
 // One pass of the summary or of the owner totals reads the audit data (collectASHRAE36Data) once per distinct input, not once per option and per section (app/report-engine.js a36WithCollectMemo).
 function _pricingWithCollectMemo(projId, fn) {
-  return typeof a36WithCollectMemo === 'function' ? a36WithCollectMemo(projId, fn) : fn();
+  return _pricingWithHvacMemos(function () {
+    return typeof a36WithCollectMemo === 'function' ? a36WithCollectMemo(projId, fn) : fn();
+  });
+}
+// One pass of the savings estimate reads the HVAC load of each building (resolveHvacLoadData, app/calculators.js) and the fan rows of each building (fanReadUnits, computations/fan-savings.js) about
+// 15 and 14 times. The two pass memos keep each answer for the length of this one synchronous pass (backlog 789041bb); a nested pass uses the outer ones.
+function _pricingWithHvacMemos(fn) {
+  var run = typeof fanWithReadMemo === 'function' ? function () { return fanWithReadMemo(fn); } : fn;
+  return typeof hvlWithLoadMemo === 'function' ? hvlWithLoadMemo(run) : run();
 }
 function _pricingComputeSummaryDataUncached(projId, estimate) {
   // Every option reads the ASHRAE 36 compliance of the same rows: one memo for the whole summary (equipment-matrix.js emWithComplianceMemo).

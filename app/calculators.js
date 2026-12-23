@@ -547,6 +547,33 @@ function resolveHvacLoadData(projId, b) {
   }
   return out;
 }
+// One pass memo of resolveHvacLoadData (backlog 789041bb). The Service Proposal estimate of a project reads the HVAC load of each building about 15 times (every end use, the
+// Rules of Thumb start values and the gas heat share each ask again) and every ask reads and normalizes all the bills of the building. hvlWithLoadMemo(fn) keeps each building's
+// answer for the length of ONE such pass (fn runs synchronously; nothing is kept after it). An answer is reused only for the same project, the same building object, the same
+// active project and the same DB.dataVersion (any stored change, so a bill, basis, weather or baseline edit, gives a new answer). Callers read it; none may change it. A nested
+// pass uses the outer memo. The values are the ones the function above returns; only the repeat is skipped. The function above stays the one owner (the tests read it as it is).
+let _hvlLoadMemo = null;
+function hvlWithLoadMemo(fn) {
+  if (_hvlLoadMemo) return fn();
+  _hvlLoadMemo = new Map();
+  try {
+    return fn();
+  } finally {
+    _hvlLoadMemo = null;
+  }
+}
+const _hvlResolveLoadData = resolveHvacLoadData;
+// eslint-disable-next-line no-func-assign
+resolveHvacLoadData = function (projId, b) {
+  const dataVer = _hvlLoadMemo && window.DB && typeof window.DB.dataVersion === 'function' ? window.DB.dataVersion() : null;
+  if (dataVer === null) return _hvlResolveLoadData(projId, b);
+  const key = dataVer + '|' + String(window._emActivePid || '') + '|' + String(projId) + '|' + String(b && b.id);
+  const hit = _hvlLoadMemo.get(key);
+  if (hit && hit.b === b) return hit.out;
+  const out = _hvlResolveLoadData(projId, b);
+  if (window.DB.dataVersion() === dataVer) _hvlLoadMemo.set(key, { b, out }); // a build that wrote data is not kept
+  return out;
+};
 
 // Company-standard "Space Heating % of Total Gas" default for the Rules-of-Thumb method's
 // gasPct input (hvl-t-gasPct) — ONE place, shared by _hvlRenderTraditional's shown default/hint

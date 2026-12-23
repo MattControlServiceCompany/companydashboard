@@ -330,12 +330,37 @@ function fanEstimateHp(f) {
   return null;
 }
 
+// One pass memo of fanReadUnits (Matt 2026-12-22, backlog 789041bb). Sizing the fans of one building reads the fan rows of every OTHER building of the project (the project
+// median of a size class), so a project of B buildings reads each building about B times and every read joins all Equipment Matrix rows by building name. fanWithReadMemo(fn)
+// keeps each building's rows for the length of ONE such pass (fn runs synchronously; nothing is kept after it). A read is reused only for the same project, building, active
+// project and DB.dataVersion (any stored change gives a new read). Callers read it; none may change it. A nested pass uses the outer memo.
+var _fanReadMemo = null;
+function fanWithReadMemo(fn) {
+  if (_fanReadMemo) return fn();
+  _fanReadMemo = {};
+  try {
+    return fn();
+  } finally {
+    _fanReadMemo = null;
+  }
+}
+function fanReadUnits(projId, bldgId) {
+  var dataVer = _fanReadMemo && typeof window !== 'undefined' && window.DB && typeof window.DB.dataVersion === 'function' ? window.DB.dataVersion() : null;
+  if (dataVer === null) return fanReadUnitsBuild(projId, bldgId);
+  var key = dataVer + '|' + String(window._emActivePid || '') + '|' + String(projId) + '|' + String(bldgId);
+  if (!Object.prototype.hasOwnProperty.call(_fanReadMemo, key)) {
+    var built = fanReadUnitsBuild(projId, bldgId);
+    if (window.DB.dataVersion() !== dataVer) return built; // a read that wrote data is not kept
+    _fanReadMemo[key] = built;
+  }
+  return _fanReadMemo[key];
+}
 /**
  * The supply-fan rows of one building, as raw facts (no math). Equipment Matrix rows of the fan equipment types (AHU, RTU, DOAS,
  * MAU, fan) that have a fan point, joined to the BAS Trends equipment with the same tag (building + equipment name).
  * @returns {{units:Array<Object>, note:string}}
  */
-function fanReadUnits(projId, bldgId) {
+function fanReadUnitsBuild(projId, bldgId) {
   var out = { units: [], note: '' };
   if (typeof emLoadMatrix !== 'function' || typeof emGetNormalizedPoints !== 'function') {
     out.note = 'The Equipment Matrix is not loaded';
