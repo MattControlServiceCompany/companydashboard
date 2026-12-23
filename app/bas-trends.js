@@ -7318,6 +7318,10 @@ var BT_PF_SEP = '_\u2014_'; // "_" + em dash + "_" between the equipment and the
 var BT_GRAPH_MAX_SERIES = 12;
 var BT_GRAPH_GAP_MIN_MS = 3600000; // a gap is never shorter than 1 hour
 var BT_GRAPH_GAP_FACTOR = 3; // a gap is longer than this many median sample intervals
+var BT_GRAPH_CHANGE_ONLY_GAP_MS = 90000000; // 25 h: WebCTRL writes at least one row every 24 h for a trend that is recorded on a change only
+var BT_GRAPH_CHANGE_ONLY_MIN_SHARE = 0.01; // recorded on a change: the quiet spans (longer than a gap, not longer than 25 h) are more than this share of the time (server outages of a 5-minute trend: 0.6 % or less in the real trend files) ...
+var BT_GRAPH_CHANGE_ONLY_MIN_COUNT = 3; // ... and there are at least this many of them, or the rows are uneven:
+var BT_GRAPH_CHANGE_ONLY_UNEVEN_SHARE = 0.1; // more than this share of the intervals is under half or over 1.5 x the median interval
 var BT_GRAPH_DAY_MS = 86400000; // one day in ms for the trend graph's time windows, gaps and axis ticks (not a billing day count: that is calcDays)
 var BT_GRAPH_LEFT = 64;
 var BT_GRAPH_RIGHT = 16;
@@ -8205,10 +8209,28 @@ function btGraphMedianInterval(t) {
  * The longest span one sample is held before the line is a gap: 3 x the median interval, at least 1 h.
  * On/off points (WebCTRL COV trends) write a row only on a change, so a state held for days is not a gap: the line holds
  * the last state until the next row (2026-12-22: a gas stage off for 40 h drew nothing). It still stops at the last row.
+ * A set point, a damper or a temperature can be recorded on a change too (many quiet spans of hours, one row at least every 24 h):
+ * its line holds 25 h (2026-12-23: the set points of a VAV box were blank for 97 % of the time). Longer than that is missing data.
  */
 function btGraphGapLimit(t, binary) {
   if (binary) return Infinity;
-  return Math.max(BT_GRAPH_GAP_FACTOR * btGraphMedianInterval(t), BT_GRAPH_GAP_MIN_MS);
+  var median = btGraphMedianInterval(t);
+  var limit = Math.max(BT_GRAPH_GAP_FACTOR * median, BT_GRAPH_GAP_MIN_MS);
+  if (limit >= BT_GRAPH_CHANGE_ONLY_GAP_MS || t.length < 3) return limit;
+  var quietCount = 0;
+  var quietTime = 0;
+  var unevenCount = 0;
+  for (var i = 1; i < t.length; i++) {
+    var interval = t[i] - t[i - 1];
+    if (interval < 0.5 * median || interval > 1.5 * median) unevenCount++;
+    if (interval > limit && interval <= BT_GRAPH_CHANGE_ONLY_GAP_MS) {
+      quietCount++;
+      quietTime += interval;
+    }
+  }
+  var uneven = unevenCount > BT_GRAPH_CHANGE_ONLY_UNEVEN_SHARE * (t.length - 1);
+  var changeOnly = quietTime > BT_GRAPH_CHANGE_ONLY_MIN_SHARE * (t[t.length - 1] - t[0]) && (quietCount >= BT_GRAPH_CHANGE_ONLY_MIN_COUNT || uneven);
+  return changeOnly ? BT_GRAPH_CHANGE_ONLY_GAP_MS : limit;
 }
 
 /** Index of the first element >= x (t sorted). */
@@ -9282,8 +9304,10 @@ function btTemplateShow(pickFn, options) {
     state.note = picked.note;
     _btTree.note = null;
     var loaded = picked.points.filter(function (p) { return !p.remote; });
+    if (!picked.points.length) ctx.selected = {}; // nothing to show: the graph of an earlier unit must not stand under this unit (as in btTreeApply)
     if (!loaded.length) {
       btGraphRefreshPanel(); // the note and the flags of the units that did not load
+      if (!picked.points.length) btGraphBuildCharts();
       return;
     }
     ctx.commonScale = !!options.commonScale;

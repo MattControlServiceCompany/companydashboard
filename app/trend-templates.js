@@ -25,7 +25,8 @@
     supplySp: { label: 'supply air set point', tests: [{ kind: ['supply'], setpoint: true }] },
     airflow: { label: 'airflow', tests: [{ kind: ['flow'], setpoint: false, group: ['main', 'sf'] }] },
     airflowSp: { label: 'airflow set point', tests: [{ kind: ['flow'], setpoint: true, group: ['main', 'sf'] }] },
-    damper: { label: 'damper', tests: [{ kind: ['percent'], subject: ['damper'] }] },
+    // a damper that stays at 0 (or is only open and closed) is an on/off lane on the graph: it is still the damper of the unit
+    damper: { label: 'damper', tests: [{ kind: ['percent', 'onoff'], subject: ['damper'] }] },
     heatValve: {
       label: 'heating valve',
       tests: [
@@ -52,7 +53,7 @@
     coolLoop: { label: 'cooling loop', tests: [{ subject: ['coolingCoil'], words: /\bloop\b/ }] },
     co2: { label: 'CO2', tests: [{ kind: ['co2'], setpoint: false }] },
     co2Sp: { label: 'CO2 set point', tests: [{ kind: ['co2'], setpoint: true }] },
-    oaDamper: { label: 'outside air damper', tests: [{ kind: ['percent'], subject: ['oaDamper'], notMeasure: ['enable'] }] },
+    oaDamper: { label: 'outside air damper', tests: [{ kind: ['percent', 'onoff'], subject: ['oaDamper'], notMeasure: ['enable'] }] },
     oaFlow: { label: 'outside airflow', tests: [{ kind: ['flow'], setpoint: false, group: ['oa'] }] },
     oaTemp: { label: 'outside air temperature', tests: [{ measure: ['temperature'], setpoint: false, subject: ['outdoorAir'] }] },
     returnTemp: { label: 'return air temperature', tests: [{ kind: ['airtemp'], measure: ['temperature'], subject: ['returnAir'] }] },
@@ -63,7 +64,7 @@
     anyFanStatus: { label: 'fan status', tests: [{ subject: ['supplyFan', 'returnFan', 'exhaustFan', 'reliefFan'], measure: ['status'] }] },
     fanEnable: { label: 'fan enable', tests: [{ subject: ['supplyFan'], measure: ['enable'] }] },
     fanSpeed: { label: 'fan speed', tests: [{ subject: ['supplyFan'], kind: ['speed'], measure: ['speed', 'command'] }] },
-    zoneRequests: { label: 'zone requests', tests: [{ kind: ['request'] }] },
+    zoneRequests: { label: 'zone requests', tests: [{ measure: ['request'] }] },
     waterSupply: {
       label: 'supply temperature',
       tests: [

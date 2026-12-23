@@ -44,6 +44,13 @@ check(same(found(econ), ['Outside Air Temperature', 'Return Air Temperature', 'M
 const econRtu = TT.pickUnit(template('economizer'), RTU.points);
 check(found(econRtu).includes('Cooling Stage 1') && found(econRtu).includes('Cooling Stage 2') && !found(econRtu).includes('Heating Stage 1'), 'economizer on an RTU: the cooling stages are the cooling actuator, the heating stage is not');
 check(found(econRtu).includes('Economizer Damper'), 'an economizer damper is the outside air damper');
+// A damper whose samples are all 0 is drawn as an on/off lane: the templates must still find it (v494 said "No economizer point in this unit").
+const point = (name, samples) => ({ key: 'q|' + name, name, kind: btGraphKind(name, samples) });
+const closedRtu = [point('Economizer Damper', [0, 0, 0]), point('Supply Air Temperature', [55, 56]), point('Supply Fan Enable', [0, 1])];
+check(closedRtu[0].kind.id === 'onoff' && TT.pickUnit(template('economizer'), closedRtu).enabled && found(TT.pickUnit(template('economizer'), closedRtu)).includes('Economizer Damper'), 'an economizer damper that stays at 0 is still found');
+check(found(TT.pickUnit(template('cooling-check'), [point('Damper Position', [0, 0]), point('Damper Command', [0, 1])])).length === 2, 'a box damper that is only 0 and 1 is still the damper');
+check(!TT.pickUnit(template('economizer'), [point('Economizer Enable', [0, 1])]).enabled, 'an economizer enable signal is not a damper');
+check(found(TT.pickUnit(template('fan-static'), [point('Supply Fan Status', [0, 1]), point('Zone Heating Requests', [0, 1, 0])])).includes('Zone Heating Requests'), 'zone requests that are only 0 and 1 are still requests');
 const fan = TT.pickUnit(template('fan-static'), AHU.points);
 check(same(found(fan), ['Supply Fan Status', 'Supply Fan Enable', 'Supply Fan VFD Speed', 'Supply Duct Static Pressure', 'Supply Duct Static Set Point', 'Zone Supply Air Requests']), 'fan and static pressure: ' + found(fan).join(', '));
 const plant = TT.pickUnit(template('plant'), PLANT.points);

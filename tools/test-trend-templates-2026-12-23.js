@@ -176,6 +176,7 @@ async function main(srv) {
     check(same(await lines(), ['Supply Duct Static Pressure', 'Supply Duct Static Set Point', 'Supply Fan Enable', 'Supply Fan Status', 'Supply Fan VFD Speed']), 'fan and static pressure: ' + (await lines()).join(', ') + ' / ' + (await noteText()));
     await clickRow('HWS-1');
     check((await templateId()) === 'fan-static' && (await noteText()) === 'Fan and static pressure: No fan or static pressure point in this unit.', 'the fan template on the plant: no point, the line gives the reason: "' + (await noteText()) + '"');
+    check((await lines()).length === 0, 'no graph of the earlier unit stands under the plant: ' + (await lines()).join(', '));
     await choose('plant');
     check(same(await lines(), ['Boiler 1 Status', 'Hot Water Pump 1 Speed', 'Hot Water Pump 1 Status', 'Hot Water Return Temperature', 'Hot Water Supply Temperature', 'Hot Water Supply Temperature Setpoint Trend', 'Loop Differential Pressure Setpoint Trend', 'Loop Dp']), 'plant: ' + (await lines()).join(', '));
 
@@ -211,6 +212,7 @@ async function main(srv) {
     check(/zones 5 to 8 of 15/.test(await noteText()) && (await panes()).length === 4, 'page 2 of 4: zones 5 to 8');
     await clickRow('Area 6');
     check((await templateId()) === 'zone-with-setpoints' && /^Zone temperature with set points, one pane per zone: No zone temperature point in Synth Hall \/ Area 6\.$/.test(await noteText()), 'another area: the many-unit template follows the tree row: "' + (await noteText()) + '"');
+    check((await lines()).length === 0, 'no graph of the earlier area stands under this area: ' + (await lines()).join(', '));
     await clickRow('VAV-4');
     check((await templateId()) === '' && (await panes())[0].title === 'Zone temperature', 'a click on a unit ends a many-unit template');
     await clickRow('Synth Hall');
