@@ -33,6 +33,15 @@ const py = spawnSync('python', ['-I', path.join(__dirname, 'test-project', 'answ
 if (py.status !== 0) { console.error(py.stderr || py.stdout); process.exit(2); }
 const known = JSON.parse(fs.readFileSync(answersFile, 'utf8'));
 const answer = (id) => { const a = known.answers.find((x) => x.id === id); if (!a) throw new Error('no answer ' + id); return a; };
+// The Q3 report adds the Q2 figure to its "Savings billed to date", so the planted missing bill (G2 May 2026) blocks Q3 too (reportMissingInputs, earlier
+// quarters). The Q3 CONTENT is therefore checked on the second small case: the same project with that one bill present. Its answers come from answers.py on that seed.
+const backupComplete = build.buildTestProject({ fillMissingBill: true });
+const seedCompleteFile = path.join(OUT, '2026-12-23-seed-complete.json');
+const answersCompleteFile = path.join(OUT, '2026-12-23-answers-complete.json');
+fs.writeFileSync(seedCompleteFile, JSON.stringify(backupComplete));
+const pyComplete = spawnSync('python', ['-I', path.join(__dirname, 'test-project', 'answers.py'), seedCompleteFile, answersCompleteFile], { encoding: 'utf8' });
+if (pyComplete.status !== 0) { console.error(pyComplete.stderr || pyComplete.stdout); process.exit(2); }
+const knownComplete = JSON.parse(fs.readFileSync(answersCompleteFile, 'utf8'));
 const committed = path.join(__dirname, 'test-project', 'answers.json');
 const answersFresh = fs.existsSync(committed) && JSON.stringify(JSON.parse(fs.readFileSync(committed, 'utf8'))) === JSON.stringify(known);
 
@@ -162,7 +171,32 @@ async function partSavings(S, srv) {
   // ---- Quarterly reports: Q1 (full), Q3 (full), Q2 (blocked) ----
   const R = c13.rpt(S, { check() {} });
   await R.openMeetings(PID);
+  const blockedBy = async (quarter) => {
+    await R.openBuilder(PID);
+    await R.pickPeriod(2026, quarter);
+    await P.click('#reportGenModal button:has-text("Generate Preview")');
+    await P.waitForTimeout(1500);
+    const msg = await P.evaluate(() => { const e = document.getElementById('rptV2BlockedMsg'); return e && e.style.display !== 'none' ? e.innerText : ''; });
+    const open = await P.evaluate(() => { const e = document.getElementById('reportPreviewContainer'); return !!e && getComputedStyle(e).display !== 'none' && e.offsetParent !== null; });
+    const warn = await P.evaluate(() => { const e = document.getElementById('rptV2CoverageWarning'); return e ? e.innerText : ''; });
+    return { msg, open, warn };
+  };
   for (const q of ['Q1', 'Q3']) {
+    if (q === 'Q3') {
+      // Q2 is blocked by its own missing bill; Q3 is blocked because its "Savings billed to date" counts Q2 (the earlier quarter).
+      const q2 = await blockedBy(2);
+      rec('report.quarterly-q2.blocked', !q2.open && /bill/i.test(q2.msg), q2.open ? 'a report was built although the G2 bill of May 2026 is missing' : 'blocked: "' + q2.msg.replace(/\s+/g, ' ').slice(0, 90) + '"');
+      await P.evaluate(() => document.getElementById('reportGenModal').classList.remove('open'));
+      const q3 = await blockedBy(3);
+      rec('report.quarterly-q3.blocked-by-earlier-quarter', !q3.open && /Gas Test Building 2 May 2026/.test(q3.msg) && /earlier quarters/.test(q3.msg), q3.open ? 'Q3 was built although the Q2 bill of G2 (May 2026) is missing' : 'blocked: "' + q3.msg.replace(/\s+/g, ' ').slice(0, 160) + '"');
+      rec('report.quarterly-q3.dialog-names-gap', /Gas Test Building 2 May 2026/.test(q3.warn + ' ' + q3.msg), 'the dialog line names the bill: "' + (q3.warn || q3.msg).replace(/\s+/g, ' ').slice(0, 160) + '"');
+      await P.evaluate(() => document.getElementById('reportGenModal').classList.remove('open'));
+      // the second small case: the one missing bill is present, so Q3 can be made and its content checked against the answers of that seed
+      await S.restore(backupComplete);
+      await S.takeWrites();
+      await R.openMeetings(PID);
+    }
+    const knownNow = q === 'Q3' ? knownComplete : known;
     await R.openBuilder(PID);
     await R.pickPeriod(2026, +q[1]);
     await R.generate();
@@ -178,7 +212,7 @@ async function partSavings(S, srv) {
     fs.writeFileSync(path.join(OUT, '2026-12-23-quarterly-' + q + '-word.txt'), wt);
     fs.writeFileSync(path.join(OUT, '2026-12-23-quarterly-' + q + '-pdf.txt'), pt);
     const outputs = { preview, word: wt, pdf: pt };
-    const want = known.answers.filter((a) => a.id.startsWith('sav.' + q + '.') || a.id.startsWith('use.' + q + '.') || a.id.startsWith('kw.' + q + '.') || a.id === 'target.' + q || a.id.startsWith('eui.annualized.' + q + '.'));
+    const want = knownNow.answers.filter((a) => a.id.startsWith('sav.' + q + '.') || a.id.startsWith('use.' + q + '.') || a.id.startsWith('kw.' + q + '.') || a.id === 'target.' + q || a.id.startsWith('eui.annualized.' + q + '.'));
     for (const [kind, text] of Object.entries(outputs)) {
       const miss = [];
       want.forEach((a) => {
@@ -192,13 +226,13 @@ async function partSavings(S, srv) {
       rec('report.quarterly-' + q.toLowerCase() + '.' + kind, miss.length === 0, miss.length ? miss.length + ' known numbers missing: ' + miss.slice(0, 5).join(' ; ') : want.length + ' known answers found');
     }
     if (q === 'Q1') {
-      const base = known.answers.filter((a) => /^(baseline\.|eui\.baseline\.)/.test(a.id) && !/Water/.test(a.id) && a.id !== 'baseline.mTpWater1');
+      const base = knownNow.answers.filter((a) => /^(baseline\.|eui\.baseline\.)/.test(a.id) && !/Water/.test(a.id) && a.id !== 'baseline.mTpWater1');
       ['word', 'pdf'].forEach((kind) => {
         const text = kind === 'word' ? wt : pt;
         const miss = base.filter((a) => !hasAny(text, a.strings)).map((a) => a.id + ' ' + a.strings[0]);
         rec('report.quarterly-q1.baseline-eui', miss.length === 0, kind + ': ' + (miss.length ? miss.length + ' missing: ' + miss.slice(0, 4).join(' ; ') : base.length + ' baseline use and EUI answers found'));
       });
-      const ann = known.answers.filter((a) => a.id.startsWith('eui.annualized.Q1.'));
+      const ann = knownNow.answers.filter((a) => a.id.startsWith('eui.annualized.Q1.'));
       const missA = ann.filter((a) => !hasAny(wt, a.strings) || !hasAny(pt, a.strings)).map((a) => a.id + ' ' + a.strings[0]);
       rec('report.quarterly-q1.annualized-eui', missA.length === 0, missA.length ? missA.length + ' missing: ' + missA.join(' ; ') : ann.length + ' annualized EUI answers found in Word and PDF');
     }
@@ -208,16 +242,6 @@ async function partSavings(S, srv) {
     await R.closePreview();
     await R.openMeetings(PID);
   }
-  // Q2: a bill is missing, the dialog must block
-  await R.openBuilder(PID);
-  await R.pickPeriod(2026, 2);
-  await P.click('#reportGenModal button:has-text("Generate Preview")');
-  await P.waitForTimeout(1500);
-  const blockedMsg = await P.evaluate(() => { const e = document.getElementById('rptV2BlockedMsg'); return e && e.style.display !== 'none' ? e.innerText : ''; });
-  const previewOpen = await P.evaluate(() => { const e = document.getElementById('reportPreviewContainer'); return !!e && getComputedStyle(e).display !== 'none' && e.offsetParent !== null; });
-  rec('report.quarterly-q2.blocked', !previewOpen && /bill/i.test(blockedMsg), previewOpen ? 'a report was built although the G2 bill of May 2026 is missing' : 'blocked: "' + blockedMsg.replace(/\s+/g, ' ').slice(0, 90) + '"');
-  await P.evaluate(() => { try { closeReportModal && closeReportModal(); } catch (e) {} });
-
   rec('rule.answers-file-current', answersFresh, answersFresh ? 'tools/test-project/answers.json equals the fresh answers' : 'tools/test-project/answers.json is OLD: run python -I tools/test-project/answers.py <seed> to renew it');
   return { opens: S.results.length };
 }

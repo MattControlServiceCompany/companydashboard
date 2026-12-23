@@ -1272,6 +1272,26 @@
    "why": "part \"other\" is not built yet: no check is written"
   },
   {
+   "id": "report.quarterly-q3.blocked-by-earlier-quarter",
+   "part": "savings",
+   "what": "Quarterly Q3 2026 is blocked while the Q2 bill is missing (its Savings billed to date counts Q2); the dialog names the meter and month",
+   "opened_by": "Generate Report Q3",
+   "must_show_answers": "blocked.Q2",
+   "check": "tools/verify-test-project.js part savings",
+   "state": "not covered",
+   "why": "part \"savings\" is not built yet: no check is written"
+  },
+  {
+   "id": "report.quarterly-q3.dialog-names-gap",
+   "part": "savings",
+   "what": "Generate Report names the earlier quarter's missing bill (Gas Test Building 2, May 2026) in plain words",
+   "opened_by": "Generate Report Q3",
+   "must_show_answers": "blocked.Q2",
+   "check": "tools/verify-test-project.js part savings",
+   "state": "not covered",
+   "why": "part \"savings\" is not built yet: no check is written"
+  },
+  {
    "id": "report.quarterly-q1.baseline-eui",
    "part": "savings",
    "what": "Quarterly Q1 Word and PDF: baseline-year use of every meter and baseline EUI per building",

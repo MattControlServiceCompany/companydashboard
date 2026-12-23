@@ -62,6 +62,7 @@ const RE = 'app/report-engine.js';
   '_rptBuildingCounts',
   '_rptResultOf',
   '_rptUnpresentedQuarter',
+  '_rptNoTarget',
   '_rptResultKind',
   '_rptBuildingTarget',
 ].forEach((n) => {

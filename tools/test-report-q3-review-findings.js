@@ -87,7 +87,7 @@ const mB1 = meter('mB1', 'Electric', 8000);
 mB1.bills.forEach((b) => (b.billedKW = 60));
 const fixture = {
   en_projects: [
-    { id: PROJ, name: 'Synthetic District', client: 'Synthetic District', type: 'K-12', start: '2025-01-01' },
+    { id: PROJ, name: 'Synthetic District', client: 'Synthetic School District', type: 'K-12', start: '2025-01-01' },
   ],
   ['en_utility_' + PROJ]: {
     buildings: [
@@ -336,7 +336,7 @@ function pageData() {
   });
   return {
     period: { type: 'quarterly', quarter: 3, year: 2026, label: 'July 2026 through September 2026', yearMonths: ['2026-07', '2026-08', '2026-09'] },
-    project: { client: 'Test Client', name: 'Test Project', sqft: 30000 },
+    project: { client: 'Test School District', name: 'Test Project', sqft: 30000 },
     contract: { quarterlyTargets: [100, 100, 100, 100], quarterlyActuals: [9056, 17892, 0], currentYear: 1, years: 3, hasCsc: true, cscPct: 60, clientPct: 40, escalation: 3.5, annualTarget: 400, actualsThroughQuarter: 3 },
     // cumulativeSavings is the OLD wrong value: the pages must not print it
     totals: { euiBaselineQ: 10, euiCurrentQ: 11, savings: 0, shortfallNotBilled: 0, blCost: 3000, pctBase: 3600, curCost: 3600, kwhBl: 900, kwhCur: 900, thermsBl: 0, thermsCur: 0, peakKwBl: 90, peakKwCur: 90, euiBaseline: 50, euiCurrent: 48, euiPeriodLabel: 'Jan 2026 to Sep 2026 annualized, all fuels', cumulativeSavings: 26968, weatherWaiting: [] },
@@ -693,7 +693,7 @@ console.log('\n--- 14. rounding, actual cost on every page, meter names, kW sepa
       } catch (e) {
         console.log('ERR summary/detail ' + kind + ' ' + String(e.stack).split(String.fromCharCode(10)).slice(0, 2).join(' / '));
       }
-      const label = ['Electricity use (kWh)', 'Natural gas (therms)', 'Propane delivered (gal)'][ki];
+      const label = ['Electricity use (kWh)', 'Natural gas (therms)', 'Propane used (gal)'][ki];
       if (dh && sh && kind !== 'electric') assert(rowLast(sh, label) === rowLast(dh, b.name), b.name + ' ' + kind + ': Building Summary ' + rowLast(sh, label) + ' = detail table ' + rowLast(dh, b.name));
     });
   });
@@ -897,7 +897,7 @@ console.log('\n--- 19. v252 release: Q3 2026 report fixes ---');
   assert(/^Baseline cost<br>\(2025&nbsp;rates\)$/.test(ch.bl) && /^Actual cost<br>\(2026&nbsp;rates\)$/.test(ch.cur) && /^Savings measured<br>\(2026&nbsp;rates\)$/.test(ch.sav), 'cost headers name the rate year, from one function');
   assert((re19.match(/_rptCostHeads\(d\)/g) || []).length >= 8, 'pages 3, 4, 5, 21, 22 and 23 take their cost headers from _rptCostHeads');
   // Labels
-  assert(/Propane delivered \(gal\)/.test(re19) && /Propane Gal\(lons\)\?/.test(re19), 'propane headers read "Propane delivered (gal)"');
+  assert(/'Propane ' \+ _rptPropaneUseWord\(d\) \+ ' \(gal\)'/.test(re19) && /return d && d\.printed \? 'delivered' : 'used'/.test(re19) && /Propane Gal\(lons\)\?/.test(re19), 'propane headers read "Propane used (gal)", and "Propane delivered (gal)" in a presented report (one word function)');
   assert(/<h2>Site EUI, annualized<\/h2>/.test(re19) && /National median<br>\(12-month,<br>kBtu\/ft&sup2;\/yr\)/.test(re19), 'p23 EUI table labels');
   assert(/white-space:nowrap">' \+ shortMo\(first\)/.test(re19), 'p23 EUI header month range does not break at the dash');
   assert(/'Electricity demand \(Actual&nbsp;kW, sum of /.test(re19) && /H_BIL_KW = presentedCols \? 'BLD' \+ NB \+ 'KW' : rpt \? 'Actual' \+ NB \+ 'kW'/.test(pt19), 'kW row and meter table labels');

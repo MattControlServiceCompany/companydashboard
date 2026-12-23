@@ -38,7 +38,7 @@ const ok = (c, m) => {
       });
       const d = {
         period: { type: 'quarterly', quarter: 3, year: 2026, label: 'Q3 2026', yearMonths: yms, start: '2026-07', end: '2026-09' },
-        project: { id: 'p1', client: 'Test Client', name: 'Test Project', sqft: 200000, blStart: '2025-01', blEnd: '2025-12' },
+        project: { id: 'p1', client: 'Test School District', name: 'Test Project', sqft: 200000, blStart: '2025-01', blEnd: '2025-12' },
         contract: { quarterlyTargets: [1111, 1111, 1111, 1111], quarterlyActuals: [1111, 1111, 1111], currentYear: 1, years: 3, hasCsc: true, cscPct: 60, clientPct: 40, escalation: 3, actualsThroughQuarter: 3 },
         totals: { savings: 99, blCost: 16200, curCost: 14400, kwhBl: 6000, kwhCur: 6600, thermsBl: 6000, thermsCur: 6600, propaneBl: 6000, propaneCur: 6600, euiBaseline: 41.1, euiCurrent: 31.1, euiBaselineQ: 10, euiCurrentQ: 11, euiPeriodLabel: 'Jan 2026 to Sep 2026', weatherWaiting: [] },
         buildings: ['Building A', 'Building B', 'Building C', 'Building D', 'Building E', 'Building F'].map(bld),

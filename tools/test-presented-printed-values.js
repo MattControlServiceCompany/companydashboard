@@ -97,6 +97,7 @@ const fns = [
   '_rptBuildingTarget',
   '_rptResultKind',
   '_rptUnpresentedQuarter',
+  '_rptNoTarget',
   '_rptMeasuredTotal',
   '_rptMeasuredPct',
   '_rptPluralize',
