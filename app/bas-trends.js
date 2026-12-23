@@ -8489,6 +8489,8 @@ function btGraphCss() {
     '.tg-charts{position:relative;user-select:none;}',
     '.tg-card{background:var(--tg-plot-bg);border:1px solid var(--border);border-radius:8px;padding:6px 0 0;margin-bottom:8px;}',
     '.tg-unitline{font-size:13px;font-weight:600;color:var(--text);padding:2px 2px 6px;}',
+    '.tg-unitline.tg-airnote{font-weight:400;font-size:12px;padding-top:0;}',
+    '.tg-chk{display:inline-flex;align-items:center;gap:4px;font-size:12px;color:var(--text);cursor:pointer;margin-left:6px;}',
     '.tg-title{text-align:center;font-size:13px;font-weight:600;color:var(--text);}',
     '.tg-legend{display:flex;flex-wrap:wrap;justify-content:center;gap:4px 16px;padding:3px 10px 4px;font-size:11px;color:var(--text);}',
     '.tg-legend small{color:var(--text3);}',
@@ -10679,6 +10681,7 @@ function btGraphBuild() {
     '<button class="tg-btn" id="tg-zin" type="button">Zoom in</button>' +
     '<button class="tg-btn" id="tg-zout" type="button">Zoom out</button>' +
     '<button class="tg-btn" id="tg-reset" type="button">Reset</button>' +
+    '<label class="tg-chk" title="A box is shown with the supply air temperature and the supply fan of its air handler, when the site knows its air handler"><input type="checkbox" id="tg-air"' + (btGraphAirShown() ? ' checked' : '') + ' /> Show its air handler</label>' +
     (_btG.scope.projId === null
       ? '<button class="tg-btn" id="tg-import" type="button" style="margin-left:auto" onclick="btOpenImportModal(true)">Import Trend Data</button>'
       : '') +
@@ -10867,6 +10870,10 @@ function btGraphWireToolbar() {
     btGraphResetWindow();
     btGraphDraw();
   };
+  document.getElementById('tg-air').onchange = function () {
+    localStorage.setItem(BT_AIR_KEY, this.checked ? 'on' : 'off');
+    btGraphBuildCharts();
+  };
 }
 
 var BT_GRAPH_LANE_EXTRA = 9; // on/off lanes never cross, so lanes 4-12 only need distinct, readable colors (--tg-lane-4..12)
@@ -10887,6 +10894,13 @@ function btGraphUnitEntry(p) {
 function btGraphUnitName(p) {
   var entry = btGraphUnitEntry(p);
   return (entry.area.length ? entry.area.join(' / ') + ' / ' : '') + entry.label;
+}
+
+/* ---- the unit line and the box beside its air handler (backlog 313fcb3d, build 3c) ---- */
+var BT_AIR_KEY = 'ch_trendgraphs_air'; // the "Show its air handler" choice of this browser (localStorage): 'off', or unset = shown
+
+function btGraphAirShown() {
+  return localStorage.getItem(BT_AIR_KEY) !== 'off';
 }
 
 /**
@@ -10913,8 +10927,124 @@ function btGraphNameLine(entries, multiBuilding) {
   return entries.length + ' units' + (shared.length ? ': ' + shared.join(' / ') : count > 1 ? ' in ' + count + ' buildings' : '');
 }
 
+/**
+ * The air handler of a box when the site KNOWS it. AirSource.analyze is the one owner of the box to air handler link. Only a link that rests on a stored,
+ * confirmed override (basis 'confirmed') counts: the number, the space, the name and the leftover rules are rules, not a printed source, so they are not
+ * shown as a fact. AirSource holds no other source: the BAS data does not name the air handler of a box. -> { known, source }
+ * rows: Equipment Matrix rows; airCtx: { snaps, audit, links }; buildingNames: the names the building of the unit has on this page.
+ */
+function btAirLinkOf(rows, airCtx, tag, buildingNames) {
+  var own = (rows || []).filter(function (row) {
+    if (!row || row.equipName !== tag) return false;
+    var names = [row.building || '', row.bacnetLocation ? BasDiff.buildingOf(row.bacnetLocation) : ''];
+    return names.some(function (rowName) {
+      return rowName && buildingNames.some(function (name) { return name && btBuildingNamesMatch(rowName, name); });
+    });
+  });
+  if (own.length !== 1) return { known: false, source: '' };
+  var info = AirSource.analyze(rows, airCtx).byKey[AirSource.snapKey(own[0])];
+  if (info && info.kind === 'terminal' && info.basis === 'confirmed' && info.source) return { known: true, source: info.source };
+  return { known: false, source: '' };
+}
+
+/**
+ * What of the air handler the graph can show. points: every point of the page (_btG.points); the air handler is the unit of the same project and building
+ * of the box with the name of the link. -> { state: 'notrend' | 'loading' | 'ready', name, unitKey, sat, fan }. sat: its supply air temperature; fan: its
+ * supply fan status (an on/off point with "supply fan" and "status" in its name). A unit that is not downloaded yet is 'loading'.
+ */
+function btGraphAirPlan(points, box, source) {
+  var unitKey = box.projId + '|' + box.bldgId + '|' + source;
+  var own = points.filter(function (p) { return p.unitKey === unitKey; });
+  if (!own.length) return { state: 'notrend', name: source, unitKey: unitKey };
+  if (own.some(function (p) { return p.remote; })) return { state: 'loading', name: source, unitKey: unitKey };
+  var temps = own.filter(function (p) { return p.kind.id === 'supply' && !p.kind.setpoint && !p.kind.binary; });
+  var fans = own.filter(function (p) { return p.kind.binary && /\bsupply fan\b/i.test(p.name) && /\bstatus\b/i.test(p.name); });
+  var named = temps.filter(function (p) { return /^supply air temp/i.test(p.name); });
+  return { state: 'ready', name: source, unitKey: unitKey, sat: (named[0] || temps[0]) || null, fan: fans[0] || null };
+}
+
+/** Put the air handler lines in the panes of the box: its supply air temperature in the pane of the box supply air temperature (a pane of its own when that is full or absent), its fan lane in the on/off pane. */
+function btGraphAirPanes(panes, plan) {
+  if (plan.sat) {
+    var host = panes.filter(function (pane) { return !pane.kind.binary && pane.kind.id === 'supply' && pane.points.length < BT_GRAPH_PANE_MAX; })[0];
+    if (host) host.points.push(plan.sat);
+    else {
+      var after = 0;
+      panes.forEach(function (pane, at) { if (!pane.kind.binary) after = at + 1; });
+      panes.splice(after, 0, { kind: plan.sat.kind, label: 'Air handler supply air temperature', points: [plan.sat] });
+    }
+  }
+  if (plan.fan) {
+    var lane = panes.filter(function (pane) { return pane.kind.binary; })[0];
+    if (lane) lane.points.push(plan.fan);
+    else panes.push({ kind: plan.fan.kind, label: plan.fan.kind.label, points: [plan.fan] });
+  }
+}
+
+/** The times a fan status point is off: [[from, to], ...] ms. Only between two samples that are no farther apart than the gap limit of the point (an unknown stretch is not shaded). */
+function btGraphFanOffSpans(point) {
+  var spans = [];
+  for (var i = 0; i < point.t.length - 1; i++) {
+    if (point.y[i] !== 0 || point.t[i + 1] - point.t[i] > point.gap) continue;
+    var last = spans[spans.length - 1];
+    if (last && last[1] === point.t[i]) last[1] = point.t[i + 1];
+    else spans.push([point.t[i], point.t[i + 1]]);
+  }
+  return spans;
+}
+
+/** Shade the fan off times of the window behind the lines of a pane. */
+function btGraphDrawFanOff(ctx, spans, v0, v1, x0, plotW, top, bot, color) {
+  ctx.save();
+  ctx.globalAlpha = 0.14;
+  ctx.fillStyle = color;
+  spans.forEach(function (span) {
+    if (span[1] <= v0 || span[0] >= v1) return;
+    var left = x0 + ((Math.max(span[0], v0) - v0) / (v1 - v0)) * plotW;
+    var right = x0 + ((Math.min(span[1], v1) - v0) / (v1 - v0)) * plotW;
+    ctx.fillRect(left, top, Math.max(1, right - left), bot - top);
+  });
+  ctx.restore();
+}
+
+/**
+ * The box shown beside its air handler (the tick "Show its air handler"). Sets _btG.air and puts the air handler lines in _btG.panes; returns the one short line
+ * for the unit line: the air handler, or why there is none. A link that is not known: no reading, no shade.
+ */
+function btGraphAirApply(boxKey) {
+  var box = _btG.points.filter(function (p) { return p.unitKey === boxKey; })[0];
+  var treeUnit = _btTree.byKey[boxKey];
+  var pid = box.projId;
+  var matrix = typeof emLoadMatrix === 'function' ? emLoadMatrix(pid) : null;
+  var link = btAirLinkOf((matrix && matrix.rows) || [], {
+    snaps: sget('en_bas_snap_' + pid, null),
+    audit: sget('en_bas_auditevents_' + pid, null),
+    links: sget('en_bas_airsource_' + pid, null),
+  }, box.unit, [box.bldgName, treeUnit ? treeUnit.parts[1] : '']);
+  if (!link.known) return 'Air handler not known.';
+  var plan = btGraphAirPlan(_btG.points, box, link.source);
+  if (plan.state === 'notrend') return plan.name + ': no trend loaded.';
+  if (plan.state === 'loading') {
+    var ctx = _btG;
+    ctx.airTried = ctx.airTried || {};
+    if (ctx.airTried[plan.unitKey]) return plan.name + ': its trend could not be loaded.';
+    ctx.airTried[plan.unitKey] = true; // one download per air handler and graph: a failed download is not tried again in a loop
+    btGraphLoadUnit(plan.unitKey).then(function () {
+      if (_btG === ctx) btGraphBuildCharts();
+    });
+    return 'Loading ' + plan.name + '.';
+  }
+  if (!plan.sat && !plan.fan) return plan.name + ': no supply air temperature or supply fan status in its trend.';
+  _btG.air = { name: plan.name, fan: plan.fan, spans: plan.fan ? btGraphFanOffSpans(plan.fan) : null, keys: {} };
+  [plan.sat, plan.fan].forEach(function (p) { if (p) _btG.air.keys[p.key] = true; });
+  btGraphAirPanes(_btG.panes, plan);
+  var missing = (plan.sat ? '' : ' No supply air temperature in its trend.') + (plan.fan ? '' : ' No supply fan status in its trend.');
+  return 'Air handler: ' + plan.name + ' (confirmed link).' + missing;
+}
+
 /** The name of a line in the legend and under the cursor: the unit is named when the graph holds more than one unit. */
 function btGraphLineName(pane, p) {
+  if (_btG.air && _btG.air.keys[p.key]) return _btG.air.name + ' ' + p.name; // a line of the air handler starts with its name
   return pane.mixed ? btGraphLineLabel(p) : (_btG.showUnit ? btGraphUnitName(p) + ' ' : '') + p.name;
 }
 
@@ -11069,13 +11199,17 @@ function btGraphBuildCharts() {
     });
   }
   if (hadCommon || _btG.common) btGraphRenderSummary(); // the flag of a zone off the scale comes and goes with the scale
+  _btG.air = null;
+  var airNote = '';
+  if (btGraphAirShown() && unitKeys.length === 1 && btGraphUnitIsBox(unitKeys[0])) airNote = btGraphAirApply(unitKeys[0]);
   var firstPoints = unitKeys.map(function (key) {
     return sel.filter(function (p) { return p.unitKey === key; })[0];
   });
   var wholePage = {};
   _btG.points.forEach(function (p) { wholePage[p.projId + '|' + p.bldgId] = true; });
   var unitLine =
-    '<div class="tg-unitline" id="tg-unitline">' + _escHtml(btGraphNameLine(firstPoints.map(btGraphUnitEntry), Object.keys(wholePage).length > 1)) + '</div>';
+    '<div class="tg-unitline" id="tg-unitline">' + _escHtml(btGraphNameLine(firstPoints.map(btGraphUnitEntry), Object.keys(wholePage).length > 1)) + '</div>' +
+    (airNote ? '<div class="tg-unitline tg-airnote" id="tg-airnote">' + _escHtml(airNote) + '</div>' : '');
   btGraphAssignColors(_btG.panes, _btG.theme.palette, _btG.theme.lanePalette);
   _btG.panes.forEach(function (pane) {
     var places = {};
@@ -11093,7 +11227,7 @@ function btGraphBuildCharts() {
     return;
   }
   var avail = Math.max(360, window.innerHeight - host.getBoundingClientRect().top - 66);
-  var onoffCount = sel.filter(function (p) { return p.kind.binary; }).length;
+  var onoffCount = _btG.panes.reduce(function (sum, pane) { return sum + (pane.kind.binary ? pane.points.length : 0); }, 0);
   var analog = _btG.panes.filter(function (p) {
     return !p.kind.binary;
   });
@@ -11111,7 +11245,10 @@ function btGraphBuildCharts() {
             ' <small>' + btGMdy(p.first) + ' - ' + btGMdy(p.last) + '</small></span>'
           );
         })
-        .join('');
+        .join('') +
+        (_btG.air && _btG.air.spans
+          ? '<span class="tg-leg"><svg class="tg-sw" width="18" height="10" aria-hidden="true"><rect x="1" y="0" width="16" height="10" fill="currentColor" fill-opacity="0.3"/></svg>' + _escHtml(_btG.air.name) + ' fan off</span>'
+          : '');
       pane.height = pane.kind.binary ? onoffH : plotH;
       return (
         '<div class="tg-card" data-pane="' + pi + '"><div class="tg-title"' + (showUnit ? '' : ' title="' + _escHtml(btGraphUnitName(pane.points[0])) + '"') + '>' + _escHtml(pane.label) + '</div>' +
@@ -11433,6 +11570,7 @@ function btGraphDrawPane(cv, pane, ticks, w0, w1, v0, v1, frozen) {
     });
   }
   ctx.globalAlpha = 1;
+  if (_btG.air && _btG.air.spans && _btG.period !== 'week') btGraphDrawFanOff(ctx, _btG.air.spans, v0, v1, L, plotW, top, bot, th.text); // the time the air handler fan is off, behind the lines
   ctx.save();
   ctx.beginPath();
   ctx.rect(L, top - 2, plotW, bot - top + 4);
