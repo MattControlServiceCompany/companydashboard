@@ -83,7 +83,7 @@
       '.vc-tbl tbody tr.vc-row:hover td{background:var(--s4);}',
       '.vc-tbl tbody tr:last-child td{border-bottom:none;}',
       '.vc-tag{font-weight:700;}',
-      '.vc-why{font-size:11px;margin-top:2px;}',
+      '.vc-why,.vc-air{font-size:11px;margin-top:2px;}',
       '.vc-pill{display:inline-block;font-size:10px;font-weight:700;padding:2px 5px;border:1px solid var(--text);border-radius:3px;color:var(--text);line-height:1.25;}',
       '.vc-pass{background:color-mix(in srgb,var(--green) 40%,var(--s1));border-color:var(--green);}',
       '.vc-fail{background:color-mix(in srgb,var(--red) 40%,var(--s1));border-color:var(--red);}',
@@ -109,9 +109,12 @@
 
   // --- the air handler of each box (AirSource.airHandlerOfUnit, the one owner; the Checklist of the Equipment Matrix saves it) -------------
   var AIR_NOT_KNOWN = '__none'; // the value of the "Not known" choice of the air handler filter
-  function rowInBuilding(row, building) {
+  // A row with a WebCTRL path names the building as the report does. A row of a points list with no path holds the building name of the project
+  // ("North Offices" for "FAC North Offices"): projectBuilding (btTzBuildingOfUnits: the name, the saved alias, else the units of the report) says which one it is.
+  function rowInBuilding(row, building, projectBuilding) {
     var name = row.bacnetLocation ? BasDiff.buildingOf(row.bacnetLocation) : row.building || '';
-    return String(name).toLowerCase() === String(building).toLowerCase();
+    if (String(name).toLowerCase() === String(building).toLowerCase()) return true;
+    return !row.bacnetLocation && !!projectBuilding && projectBuilding.holds(row);
   }
   function pathText(location) {
     return BasDiff.pathParts(location).join('/').toLowerCase();
@@ -122,23 +125,20 @@
     var rows = (matrix && matrix.rows) || [];
     var links = sget('en_bas_airsource_' + pid, null);
     var names = {};
+    var unitPaths = evaluated.boxes.map(function (box) {
+      return BasDiff.pathParts(box.location).concat(box.program).join(' / ');
+    });
+    var projectBuilding = btTzBuildingOfUnits(building, unitPaths, pid);
     AirSource.airHandlerNames(rows, function (row) {
-      return rowInBuilding(row, building);
+      return rowInBuilding(row, building, projectBuilding);
     }).forEach(function (name) {
       names[name] = true;
     });
     evaluated.boxes.forEach(function (box) {
       var fitsBuilding = function (row) {
-        return rowInBuilding(row, building) && (!row.bacnetLocation || !box.location || pathText(row.bacnetLocation) === pathText(box.location));
+        return rowInBuilding(row, building, projectBuilding) && (!row.bacnetLocation || !box.location || pathText(row.bacnetLocation) === pathText(box.location));
       };
       var link = AirSource.airHandlerOfUnit(rows, links, box.program, fitsBuilding);
-      // A points list with no WebCTRL path holds the building name of the project ("North Offices"), the report holds the WebCTRL name ("FAC North Offices").
-      // When no row of this building has the name, the one row with no path that has it in the whole project is the unit; two such rows: not known.
-      if (!link && !rows.some(function (row) { return row.equipName === box.program && fitsBuilding(row); })) {
-        link = AirSource.airHandlerOfUnit(rows, links, box.program, function (row) {
-          return !row.bacnetLocation;
-        });
-      }
       box.airKnown = !!link;
       box.airHandler = AirSource.airHandlerText(link);
       if (link) names[link.source] = true;
@@ -472,7 +472,7 @@
         body += '<tr class="vc-group"><td colspan="' + COLUMN_COUNT + '">' + esc(VavCheck.groupLine(area, same)) + '</td></tr>';
       }
       var cells =
-        '<td class="vc-left"><div class="vc-tag">' + esc(box.program) + '</div>' + '<div class="vc-why vc-air">' + esc(airLine(box)) + '</div>' + (box.flaggedLabels.length ? '<div class="vc-why">' + esc('Look at: ' + box.flaggedLabels.join(', ')) + '</div>' : '') + '</td>' +
+        '<td class="vc-left"><div class="vc-tag">' + esc(box.program) + '</div>' + '<div class="vc-air">' + esc(airLine(box)) + '</div>' + (box.flaggedLabels.length ? '<div class="vc-why">' + esc('Look at: ' + box.flaggedLabels.join(', ')) + '</div>' : '') + '</td>' +
         '<td>' + resultPill(box.result) + '</td>';
       VavCheck.CHECK_ORDER.forEach(function (name) {
         cells += '<td title="' + esc(box.checks[name].label + ': ' + box.checks[name].value) + '">' + pill(box.checks[name].state) + '</td>';

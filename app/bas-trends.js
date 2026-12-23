@@ -9794,6 +9794,38 @@ function btTzOwnedBuilding(pathBuilding, ctx) {
 }
 
 /**
+ * The building of one project that a building name of WebCTRL is, with the units that a report names in it as the proof (VAV Check; the loader has its own
+ * unit paths). The same rule as btTzOwnedBuilding; nothing is noted or saved. -> { id, name, holds(matrix row) } or null (not known, or a matrix is still loading).
+ */
+function btTzBuildingOfUnits(pathBuilding, unitPaths, projId) {
+  var contexts;
+  try {
+    contexts = btTzContexts();
+  } catch (e) {
+    return null; // an Equipment Matrix is still loading: not known yet
+  }
+  var ctx = contexts.filter(function (one) { return String(one.projId) === String(projId); })[0];
+  if (!ctx) return null;
+  var building = btTzOwnedBuilding(pathBuilding, ctx);
+  if (!building) {
+    var key = btNormalize(pathBuilding);
+    var pathUnits = {};
+    pathUnits[key] = { name: pathBuilding, units: {} };
+    unitPaths.forEach(function (path) { pathUnits[key].units[path] = 1; });
+    var found = btTzFindBuildings(pathUnits, contexts)[key];
+    if (!found || String(found.projId) !== String(projId)) return null;
+    building = { id: found.id, name: found.name };
+  }
+  var idOfName = {};
+  building.holds = function (row) {
+    var name = row.building || '';
+    if (idOfName[name] === undefined) idOfName[name] = btMatchBuildingName(name, ctx.buildings);
+    return idOfName[name] === building.id;
+  };
+  return building;
+}
+
+/**
  * THE ONE ROUTING RULE for trend units (the loader and the Import Trend Data window of the Trend Graphs page both call it):
  * a unit belongs to the project whose Equipment Matrix holds it, in the building its WebCTRL path names ("Site / Building / ...").
  * The user never picks a project. units: [{ unitPath, series }]. contexts: btTzContexts(). The identity rule is btDeriveTrendIdentity.
