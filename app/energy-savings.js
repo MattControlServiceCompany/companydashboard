@@ -4484,6 +4484,30 @@ function _extractEvergy(t, acctOverride, addrOverride) {
     return m ? _evgAddrNorm(m[1]) : null;
   };
   for (const row of _meterRows) row._addr = _meterRowAddr(row);
+  // A meter table whose header has a KW Used column and no RKVA Used column (a bill of a meter that is not read for
+  // reactive power) has no RKVA value: a number after KW Used is text of the page that follows the table, not a reading.
+  // The whole bill is searched for RKVA: a misread header alone never drops a reading of a bill that prints an RkVA charge.
+  if (_meterRows.length) {
+    const beforeTable = t.slice(Math.max(0, _meterRows[0].index - 500), _meterRows[0].index);
+    const headerStart = beforeTable.search(/Read\s+Dat/i); // the first column title of the table
+    const headerText = headerStart >= 0 ? beforeTable.slice(headerStart) : '';
+    if (/K\s*W\.?\s*Used/i.test(headerText) && !/R\s*K\s*V\s*A/i.test(t)) for (const row of _meterRows) row[10] = undefined;
+  }
+  // KW Used is always printed with 4 decimals ("5.2345"). A KW Used that has digits only ("52345") lost its decimal
+  // point in the scan: the point goes back before the last 4 digits when the result is a demand the meter's own kWh can
+  // carry (not below the average demand kWh / hours of the read period). Any other value stays as read, and the bill
+  // checks (the Demand Chg line, the clamp to the billed kW) judge it.
+  for (const row of _meterRows) {
+    const printedKw = (row[9] || '').replace(/,/g, '');
+    if (!/^\d{5,}$/.test(printedKw)) continue;
+    const restored = printedKw.slice(0, -4) + '.' + printedKw.slice(-4);
+    const rowDays = /^\d{1,3}$/.test(String(row[3] || '').trim()) ? parseInt(row[3], 10) : null;
+    const rowKwh = parseBillNumber(row[8]);
+    const averageKw = rowDays && rowKwh > 0 ? rowKwh / (rowDays * 24) : 0;
+    if (parseFloat(restored) < averageKw) continue;
+    row._kwOriginal = row[9];
+    row[9] = restored;
+  }
   const _meterGroup = _meterRows.length
     ? _meterRows.filter((row) => {
         if (row === _meterRows[0]) return true;
@@ -4572,13 +4596,23 @@ function _extractEvergy(t, acctOverride, addrOverride) {
       last = _meterGroup[_meterGroup.length - 1];
     let totalKwh = 0,
       totalDiff = 0,
-      maxKw = 0,
       maxRkva = 0,
       hasRkva = false;
+    // KW Used (one rule): rows that print the SAME read dates are meters that run side by side on one account, and the
+    // utility bills the SUM of their KW Used (one Demand Chg line). Rows one after the other (a meter change, the two
+    // parts of a split period) never ran together: the larger KW Used counts.
+    const kwByDates = new Map();
     for (const r of _meterGroup) {
       totalKwh += _rowKwhUsed(r);
       totalDiff += parseBillNumber(r._fixedDifference || r[6]);
-      maxKw = Math.max(maxKw, parseBillNumber(r[9]));
+      const kwUsed = parseBillNumber(r[9]);
+      if (kwUsed !== null) {
+        const sameDates = r[1] + '|' + r[2];
+        const part = kwByDates.get(sameDates) || { sum: 0, rows: 0 };
+        part.sum += kwUsed;
+        part.rows++;
+        kwByDates.set(sameDates, part);
+      }
       if (r[10] != null && String(r[10]).trim() !== '') {
         hasRkva = true;
         maxRkva = Math.max(maxRkva, parseBillNumber(r[10]));
@@ -4595,7 +4629,8 @@ function _extractEvergy(t, acctOverride, addrOverride) {
       multiplier: first[7]?.replace(/,/g, ''),
       kwh: parseFloat(totalKwh.toFixed(4)),
       kwhRowDerived: _meterGroup.some(_rowKwhRepaired),
-      kw: maxKw.toFixed(4),
+      kw: Math.max(0, ...[...kwByDates.values()].map((part) => part.sum)).toFixed(4),
+      kwSummed: [...kwByDates.values()].some((part) => part.rows > 1),
       // Only emit an RKVA figure when at least one meter row actually printed
       // one — an MGA-schedule bill with no RKVA column on any row is a
       // genuinely absent field, not a real 0.0000 reading (Client A acct
@@ -4777,15 +4812,11 @@ function _extractEvergy(t, acctOverride, addrOverride) {
 
   // ── Charges ── (the label patterns C, SEP and _EVG_KW are defined above NEXT_CHG_LINE)
   const custChg = xChg(_EVG_KW.CustomerCharge, null, 'CustomerCharge');
-  const facKW =
-    tc
-      .match(new RegExp(_EVG_KW.FacilitiesCharge + '[ \\t\\n\\r]+([0-9,.]+)[ \\t\\n\\r]*[kK][Ww]', 'i'))?.[1]
-      ?.replace(/,/g, '') || null;
+  // A split period (a rate or meter change inside the bill) prints one Facilities Chg and one Demand Chg line for each
+  // part of the period. The kW of the bill is the highest printed line, not the first (_evgHighestLineKw).
+  const facKW = _evgHighestLineKw(tc, _EVG_KW.FacilitiesCharge);
   const facChg = xChg(_EVG_KW.FacilitiesCharge, null, 'FacilitiesCharge');
-  const demKW =
-    tc
-      .match(new RegExp(_EVG_KW.BilledKWCharge + '[ \\t\\n\\r]+([0-9,.]+)[ \\t\\n\\r]*[kK][Ww]', 'i'))?.[1]
-      ?.replace(/,/g, '') || null;
+  const demKW = _evgHighestLineKw(tc, _EVG_KW.BilledKWCharge);
   const demChg = xChg(_EVG_KW.BilledKWCharge, null, 'BilledKWCharge');
   // ── Energy charges: date-aware On/Off Peak vs 3-tier ──
   // Kansas Utility E switched from 3-tier to On/Off Peak on 12/21/2023.
@@ -5026,6 +5057,7 @@ function _extractEvergy(t, acctOverride, addrOverride) {
   // Position mode: the reason the printed Current Charges box gave no total (the engine's held line, or
   // the box was not read at all). The total is then null; never the Subtotal, never a sum.
   let _heldTotalReason = null;
+  let _totalIsSubtotal = false; // the total is the printed Subtotal: no Current Charges line is on the pages read
   const totalDue = (() => {
     // Prefer "Current Charges" in the billing detail section (page 2/3, near Subtotal)
     // Page 1 "Current Charges" may be a summary total that differs from the utility detail total.
@@ -5105,7 +5137,10 @@ function _extractEvergy(t, acctOverride, addrOverride) {
       if (_bdLastCharIdx >= 0 && _stM.index < _bdLastCharIdx) continue;
       _stLastM = _stM;
     }
-    if (_stLastM) return _stLastM[1].replace(/,/g, '');
+    if (_stLastM) {
+      _totalIsSubtotal = true;
+      return _stLastM[1].replace(/,/g, '');
+    }
     // No printed Subtotal or Current Charges on the page: the sum of the read charges is NOT the printed
     // total, so it is not stored. It goes to _proposed_TotalCurrentCharges (with the fields that were not
     // read) and the bill is held for review.
@@ -5277,17 +5312,22 @@ function _extractEvergy(t, acctOverride, addrOverride) {
     // RC6 (backlog 2ec9cb32): the total is not stored and the bill is shown held. The reason names the pages: the bill
     // prints "Page N of M", and the pages that carry the Subtotal, Current Charges and the meter table are not in the
     // text of this bill. The sum of the read charges is named as worked out from the lines, not verified.
-    const _pageMarks = [...t.matchAll(/Page\s+(\d{1,2})\s+of\s+(\d{1,2})\b/gi)].map((m) => [parseInt(m[1], 10), parseInt(m[2], 10)]);
-    const _pagesOf = _pageMarks.length ? _pageMarks[0][1] : 0;
-    const _pagesHave = new Set(_pageMarks.map((m) => m[0]));
-    const _absent = [];
-    for (let p = 1; p <= _pagesOf; p++) if (!_pagesHave.has(p)) _absent.push(p);
+    const { absent: _absent, pagesOf: _of, text: _absentText } = _evgAbsentPages(t);
     if (_absent.length && !result._manualReview) {
-      const _of = _pagesOf;
-      const _absentText = _absent.length === 1 ? 'Page ' + _absent[0] + ' of ' + _of + ' is missing' : 'Pages ' + _absent.join(', ') + ' of ' + _of + ' are missing';
       result._manualReview = true;
       result._manualReviewLabel =
         'No printed Subtotal or Current Charges on the pages read (' + _absentText + '). The charge lines add up to $' + _proposedTotal.value + ' (worked out from the lines, not verified)';
+    }
+  }
+  // The total is the printed Subtotal, but the bill prints "Page N of M" and a later page is not in the text: the franchise
+  // fee and the Current Charges box stand on that page, so the Subtotal is not proved to be the total. Held, named.
+  if (_totalIsSubtotal && !_proposedTotal && !result._manualReview) {
+    const lastPageRead = Math.max(0, ...[...t.matchAll(/Page\s+(\d{1,2})\s+of\s+(\d{1,2})\b/gi)].map((m) => parseInt(m[1], 10)));
+    const missing = _evgAbsentPages(t);
+    if (missing.absent.some((page) => page > lastPageRead)) {
+      result._manualReview = true;
+      result._manualReviewLabel =
+        'The total is the printed Subtotal of $' + result.TotalCurrentCharges + '. The Current Charges and any franchise fee are on a later page (' + missing.text + '), so the total is not verified';
     }
   }
   // A cut end year ("to 09/02/20.") was completed from the start year: recorded in the one change history.
@@ -5372,7 +5412,7 @@ function _extractEvergy(t, acctOverride, addrOverride) {
   if (_meterCombined) {
     result._meterInfo = { type: _meterCombined.type, rows: _meterCombined.rows };
     if (_meterCombined.type === 'meter_change') {
-      result._meterInfo.note = 'Meter change: ' + _meterCombined.rows + ' meter lines summed for kWh, max KW/RKVA used';
+      result._meterInfo.note = 'Meter change: ' + _meterCombined.rows + ' meter lines summed for kWh, ' + (_meterCombined.kwSummed ? 'KW of meters with the same read dates added, ' : '') + 'max KW/RKVA used';
       if (_meterCombined.kwhRowDerived) result._meterInfo.kwhRowDerived = true;
       // Read dates settled or in conflict (_settleMeterReadDates): history for the changed dates, a review flag
       // when the rows disagree and nothing settles it.
@@ -5396,6 +5436,19 @@ function _extractEvergy(t, acctOverride, addrOverride) {
         if (!result._manualReview) {
           result._manualReview = true;
           result._manualReviewLabel = dateReason;
+        }
+      }
+      // The added KW Used of side-by-side meters can never be above the billed demand (the Demand Chg line is the
+      // larger of the metered demand and a minimum). Above it: the rows or the line are misread, so the bill is held.
+      const _kwSum = parseBillNumber(_meterCombined.kw);
+      const _kwBilled = parseBillNumber(demKW);
+      if (_meterCombined.kwSummed && _kwSum !== null && _kwBilled !== null && _kwSum > _kwBilled + 0.0005) {
+        const kwReason = 'KW Used of the meter rows adds to ' + _kwSum.toFixed(4) + ', above the Demand Chg line ' + _kwBilled.toFixed(4);
+        result._gateTripped = true;
+        result._gateReasons = (result._gateReasons || []).concat([kwReason]);
+        if (!result._manualReview) {
+          result._manualReview = true;
+          result._manualReviewLabel = kwReason;
         }
       }
       const _mrClean = (s) => (s || '').replace(/,/g, '');
@@ -6047,6 +6100,15 @@ function _extractEvergy(t, acctOverride, addrOverride) {
           // Clear the mismatch flags — the correction resolves them
           delete result['_rate_mismatch_' + chargeField];
           delete result['_part_mismatches_' + chargeField];
+        } else if (!_prorated && Math.abs(_pr.qty * _pr.rate - chargeVal) > 0.05 + _pr.qty * 0.00001) {
+          // One line, no proration: quantity x printed rate must give the printed charge (within the rounding of a 5
+          // digit rate). It does not, no one-digit repair is proved, and the rate is within 5% of charge / quantity, so
+          // the quantity, the rate or the charge is misread and the page cannot say which. Held, never guessed.
+          const lineReason =
+            chargeField + ': ' + _pr.qty + ' ' + (_pr.unit || '') + ' x $' + _pr.rate + ' gives $' + (_pr.qty * _pr.rate).toFixed(2) + ' but the printed charge is $' + chargeVal.toFixed(2) + '. Check the PDF.';
+          result._gateTripped = true;
+          result._gateReasons = (result._gateReasons || []).concat([lineReason]);
+          result._gateReasonFields = (result._gateReasons || []).map((r, i) => (result._gateReasonFields && result._gateReasonFields[i]) || null);
         }
       } else if (parts.length > 1 && badParts.length > 0 && _evgChargesReconcile(result)) {
         // 2026-10-15: MULTI-PART one-digit rate repair (ECA split at a rate change: 2 kWh lines). Each bad
@@ -6821,6 +6883,30 @@ function _extractEvergy(t, acctOverride, addrOverride) {
   // Current Charges (one rule: checkElectricPrintedTotals). TotalCurrentCharges stays the printed amount.
   result._printedTotalCheck = checkElectricPrintedTotals(result);
   return result;
+}
+
+// The pages of an electric bill text that its own "Page N of M" marks say exist and that are not in the text:
+// { absent: [page numbers], pagesOf: M, text: 'Page 3 of 4 is missing' }. No mark: nothing is absent.
+function _evgAbsentPages(text) {
+  const marks = [...text.matchAll(/Page\s+(\d{1,2})\s+of\s+(\d{1,2})\b/gi)].map((m) => [parseInt(m[1], 10), parseInt(m[2], 10)]);
+  const pagesOf = marks.length ? marks[0][1] : 0;
+  const have = new Set(marks.map((m) => m[0]));
+  const absent = [];
+  for (let page = 1; page <= pagesOf; page++) if (!have.has(page)) absent.push(page);
+  const wording = absent.length === 1 ? 'Page ' + absent[0] + ' of ' + pagesOf + ' is missing' : 'Pages ' + absent.join(', ') + ' of ' + pagesOf + ' are missing';
+  return { absent, pagesOf, text: wording };
+}
+
+// The kW of a "Facilities Chg" or "Demand Chg" line, as printed. A bill with a split period prints one such line for
+// each part of the period: the highest quantity is the kW of the bill. No line: null. Text without thousands commas.
+function _evgHighestLineKw(text, labelPattern) {
+  const re = new RegExp(labelPattern + '[ \\t\\n\\r]+([0-9,.]+)[ \\t\\n\\r]*[kK][Ww]', 'gi');
+  let best = null;
+  for (const m of text.matchAll(re)) {
+    const value = parseBillNumber(m[1]);
+    if (value !== null && (best === null || value > best.value)) best = { value, text: m[1].replace(/,/g, '') };
+  }
+  return best ? best.text : null;
 }
 
 // OCR-tolerant patterns for Utility E bills
@@ -13222,7 +13308,7 @@ const UTILITY_RULES = [
       const lines = cleaned.split(/\r?\n/);
       let gasLine = null,
         stormLine = null,
-        sewerLine = null,
+        sewerLines = [],
         waterLines = [],
         wpfLines = [],
         fuelAdjLine = null;
@@ -13234,7 +13320,7 @@ const UTILITY_RULES = [
           fuelAdjLine = trim;
         else if (/\bG[A4]S\b/i.test(trim) && !/[FE][UO][EL]|ADJ/i.test(trim) && !gasLine) gasLine = trim;
         else if (/\bSTORM\s*W[A4]TER\b/i.test(trim) && !stormLine) stormLine = trim;
-        else if (/\bS[E3]W[E3]R\b/i.test(trim) && !sewerLine) sewerLine = trim;
+        else if (/\bS[E3]W[E3]R\b/i.test(trim)) sewerLines.push(trim);
         else if (/\bW[A4]TER\s*PROT[E3]CTION\s*F[E3][E3]\b/i.test(trim)) wpfLines.push(trim);
         else if (/\bW[A4]TER\b/i.test(trim) && !/PROTECTION|STORM/i.test(trim)) waterLines.push(trim);
       }
@@ -13305,9 +13391,23 @@ const UTILITY_RULES = [
 
       const gas = parseLine(gasLine);
       const storm = parseLine(stormLine);
-      const sewer = parseLine(sewerLine);
       const _sumLines = (lns) =>
         lns.reduce((acc, ln) => _lbg_mergeMetered(acc, parseLine(ln)), null) || parseLine(null);
+      // Sewer: one line per water meter (a second meter prints a second SEWER line); usage and charge are added, as for
+      // WATER. A line that ends on the same current read as an earlier one is the same meter (two meters never share a
+      // read), so it is not added. A line whose printed Used is not its current read minus its previous read (no dial
+      // rollover) is a misread: with more than one line the bill is held, the total is never guessed.
+      const sewerCounted = sewerLines.filter((ln, i) => {
+        const cur = parseLine(ln).currRead;
+        return cur == null || !sewerLines.slice(0, i).some((earlier) => parseLine(earlier).currRead === cur);
+      });
+      const sewer = _sumLines(sewerCounted);
+      const sewerReadsDisagree =
+        sewerCounted.length > 1 &&
+        sewerCounted.some((ln) => {
+          const one = parseLine(ln);
+          return one.prevRead != null && one.currRead != null && one.usage != null && one.currRead - one.prevRead !== one.usage && !_lbg_meterRolledOver(one.currRead, one.prevRead, one.usage, null);
+        });
       const water = _sumLines(waterLines);
       const wpf = _sumLines(wpfLines);
       const fuelAdj = parseLine(fuelAdjLine);
@@ -13436,14 +13536,19 @@ const UTILITY_RULES = [
       }
       if (sewer.charge != null && sewer.charge !== 0) {
         const sewerTotal = sewer.charge.toFixed(2);
-        bills.push({
+        const sewerBill = {
           ...shared,
           Commodity: 'Sewer',
           SewerUsage: sewer.usage != null ? sewer.usage : null,
           SewerCharge: sewer.charge,
           TotalCurrentCharges: sewerTotal,
           TotalAmountDue: sewerTotal,
-        });
+          ..._lbg_chargeLinesProp({ SewerCharge: sewer }),
+          ..._lbg_meterReadsProp(sewer),
+        };
+        if (sewerReadsDisagree)
+          _lbg_flagHeld([sewerBill], 'A SEWER line prints a Used that is not its current read minus its previous read', 'Sewer usage of two meters is not proved by the reads - held for manual confirmation');
+        bills.push(sewerBill);
       }
       if (storm.charge != null && storm.charge !== 0) {
         const stormTotal = storm.charge.toFixed(2);
