@@ -454,6 +454,7 @@
     withLinks: withLinks,
     planImport: planImport,
     readImportRows: readImportRows,
+    normalName: normalName,
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.AirSource = api;

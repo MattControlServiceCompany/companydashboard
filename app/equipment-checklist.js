@@ -243,6 +243,7 @@ function ecBuild(input) {
       trend: _ecTrendOf(row, trendIndex, trendBuildingCache),
       // The air handler is a confirmed link (AirSource.airHandlerOf, the one owner). airRelevant: a terminal unit (a box, or any unit with Air Source points, or any unit with a link).
       air: AirSource.airHandlerOf(row, input.airLinks),
+      backup: BasBackup.factsOf(input.backup, row.id), // the WebCTRL backup facts of this row (app/bas-backup.js): null when no backup holds it
       airRelevant: !!EC_BOX_CATEGORIES[row.category] || AirSource.hasAirSourcePoints(row) || !!AirSource.airHandlerOf(row, input.airLinks),
       sequence: typeof _a36DetSequenceIds === 'function' && _a36DetSequenceIds(row.equipName, row.building, input.pid).length > 0,
       left: [],
@@ -256,7 +257,7 @@ function ecBuild(input) {
   Object.keys(groups).forEach(function (key) {
     var members = groups[key];
     var withPictures = members.filter(function (entry) {
-      return entry.program.pictures.length > 0;
+      return entry.program.pictures.length > 0 || (entry.backup && entry.backup.logic > 0);
     })[0];
     var cover =
       withPictures ||
@@ -267,6 +268,7 @@ function ecBuild(input) {
     members.forEach(function (entry) {
       entry.program.groupSize = members.length;
       if (entry.program.pictures.length) entry.program.state = 'taken';
+      else if (entry.backup && entry.backup.logic > 0) entry.program.state = 'backup'; // a logic picture of the WebCTRL backup: the program picture is not still to get
       else if (entry.notNeeded.program) entry.program.state = 'notNeeded';
       else if (entry === cover) entry.program.state = 'take';
       else {
@@ -344,6 +346,24 @@ function _ecPicturesCell(entry, kind, proofText, otherText) {
   return unsureText || otherText;
 }
 
+/** The text of the backup pictures of a cell: "Backup (3)". '' when the backup holds none. A graphic of the backup has no live values, so it never removes "Graphic picture" from "Still to get". */
+function _ecBackupText(entry, kind) {
+  var count = entry.backup ? (kind === 'graphic' ? entry.backup.graphics : entry.backup.logic) : 0;
+  return count ? 'Backup (' + count + ')' : '';
+}
+
+/** The text of the Graphic or Program cell without the backup pictures. */
+function _ecMainCellText(entry, kind) {
+  if (kind === 'graphic') return _ecPicturesCell(entry, 'graphic', _ecTakenText(entry.graphic.pictures), entry.notNeeded.graphic ? 'Not needed' : 'Take');
+  if (entry.program.state === 'backup' && !entry.program.pictures.length) return _ecPicturesCell(entry, 'program', '', '');
+  return _ecPicturesCell(entry, 'program', _ecTakenText(entry.program.pictures), entry.program.state === 'same' ? 'Same as ' + entry.program.sameAs : entry.program.state === 'notNeeded' ? 'Not needed' : 'Take');
+}
+
+/** The main text and the backup text of a cell as one text (the table links the two parts apart; the Excel file holds this text). */
+function _ecJoinBackup(entry, kind) {
+  return [_ecMainCellText(entry, kind), _ecBackupText(entry, kind)].filter(Boolean).join(', ');
+}
+
 /** The text of the 13 cells of a unit row (the table shows it, the Excel file holds it). */
 function ecCellTexts(entry, showBuilding) {
   var trend = entry.trend
@@ -354,8 +374,8 @@ function ecCellTexts(entry, showBuilding) {
     entry.unit,
     entry.type,
     String(entry.pointCount) + (entry.noReading ? ' (' + entry.noReading + ' with no reading)' : ''),
-    _ecPicturesCell(entry, 'graphic', _ecTakenText(entry.graphic.pictures), entry.notNeeded.graphic ? 'Not needed' : 'Take'),
-    _ecPicturesCell(entry, 'program', _ecTakenText(entry.program.pictures), entry.program.state === 'same' ? 'Same as ' + entry.program.sameAs : entry.program.state === 'notNeeded' ? 'Not needed' : 'Take'),
+    _ecJoinBackup(entry, 'graphic'),
+    _ecJoinBackup(entry, 'program'),
     _ecPicturesCell(entry, 'schedule', _ecTakenText(entry.schedule.pictures), { take: 'Take', notNeeded: 'Not needed' }[ecScheduleState(entry)] || 'Not needed'),
     _ecPicturesCell(entry, 'other', _ecTakenText(entry.other.pictures), 'None'),
     entry.setpoints ? String(entry.setpoints) : 'None in the points list',
@@ -400,10 +420,11 @@ function ecView(data, filters, show) {
   var notNeeded = (auditRecord.checklist && auditRecord.checklist.notNeeded) || null; // the same object until a "Not needed" change (the cache key)
   var trendBuildings = btGetData(pid).buildings;
   var airLinks = sget(EC_AIR_KEY + pid, null);
-  var cacheKey = [pid, data.rows, pictureMap, trendBuildings, sget('en_auditseq_' + pid, null), notNeeded, airLinks];
+  var backup = sget(BasBackup.KEY_PREFIX + pid, null);
+  var cacheKey = [pid, data.rows, pictureMap, trendBuildings, sget('en_auditseq_' + pid, null), notNeeded, airLinks, backup];
   var built = _ecCache && _ecCache.key.length === cacheKey.length && _ecCache.key.every(function (part, i) { return part === cacheKey[i]; }) ? _ecCache.built : null;
   if (!built) {
-    built = ecBuild({ pid: pid, rows: data.rows || [], pictureMap: pictureMap, trendBuildings: trendBuildings, notNeeded: notNeeded, airLinks: airLinks });
+    built = ecBuild({ pid: pid, rows: data.rows || [], pictureMap: pictureMap, trendBuildings: trendBuildings, notNeeded: notNeeded, airLinks: airLinks, backup: backup });
     _ecCache = { key: cacheKey, built: built };
   }
   var f = filters || {};
@@ -582,6 +603,27 @@ function _ecKindCellHtml(entry, kind, text, name) {
   return _escHtml(text); // "Not needed" by the type of the unit (no schedule)
 }
 
+/** The link of the backup pictures of a cell: "Backup (3)". It opens the pictures from the reader of this PC; on another computer it says where they open. */
+function _ecBackupLinkHtml(entry, kind, name) {
+  var text = _ecBackupText(entry, kind);
+  if (!text) return '';
+  var title = 'WebCTRL backup of ' + entry.backup.dateText + (kind === 'graphic' ? ': a picture of the page, no live values' : ': the control program of the unit');
+  return (
+    (_ecMainCellText(entry, kind) ? ', ' : '') +
+    '<a href="#" data-bk-pictures="' + _escHtml(entry.row.id) + '" data-bk-kind="' + kind + '" data-bk-unit="' + _escHtml(name) + '" title="' + _escHtml(title) + '" style="color:var(--accent);font-weight:600;text-decoration:underline">' + _escHtml(text) + '</a>'
+  );
+}
+
+/** Under the unit name: the control program and the occupancy sensor units of the WebCTRL backup, with its date in the title. */
+function _ecBackupFactsHtml(entry) {
+  if (!entry.backup) return '';
+  var lines = [];
+  if (entry.backup.program) lines.push('Program ' + entry.backup.program);
+  if (entry.backup.occupancy.length) lines.push('Occupancy sensor units: ' + entry.backup.occupancy.length);
+  if (!lines.length) return '';
+  return '<div title="WebCTRL backup, ' + _escHtml(entry.backup.dateText) + '" style="font-size:10px;color:var(--text3);font-weight:400">' + lines.map(_escHtml).join('<br>') + '</div>';
+}
+
 function _ecUnitRowHtml(row) {
   var entry = row.entry;
   var cells = row.cells;
@@ -593,11 +635,11 @@ function _ecUnitRowHtml(row) {
   return (
     '<tr style="content-visibility:auto;contain-intrinsic-size:auto 34px">' +
     td(_escHtml(cells[0])) +
-    td('<a href="#" data-em-detail-row="' + _escHtml(entry.row.id) + '" title="Open the equipment details" style="color:var(--accent);text-decoration:none;font-weight:600">' + _escHtml(name) + '</a>') +
+    td('<a href="#" data-em-detail-row="' + _escHtml(entry.row.id) + '" title="Open the equipment details" style="color:var(--accent);text-decoration:none;font-weight:600">' + _escHtml(name) + '</a>' + _ecBackupFactsHtml(entry)) +
     td(_escHtml(cells[2])) +
     td(_escHtml(cells[3])) +
-    td(_ecKindCellHtml(entry, 'graphic', cells[4], name)) +
-    td(_ecKindCellHtml(entry, 'program', cells[5], name)) +
+    td(_ecKindCellHtml(entry, 'graphic', _ecMainCellText(entry, 'graphic'), name) + _ecBackupLinkHtml(entry, 'graphic', name)) +
+    td(_ecKindCellHtml(entry, 'program', _ecMainCellText(entry, 'program'), name) + _ecBackupLinkHtml(entry, 'program', name)) +
     td(_ecKindCellHtml(entry, 'schedule', cells[6], name)) +
     td(_ecKindCellHtml(entry, 'other', cells[7], name)) +
     td(_escHtml(cells[8])) +
@@ -719,6 +761,8 @@ function ecRenderChecklist(data, filters) {
   _ecPicLists = [];
   var alarmData = sget('en_alarms_' + pid, null);
   var lines = ecSummary(view, data.importedAt, alarmData && Array.isArray(alarmData.rows) ? alarmData.rows : []);
+  var backupLine = BasBackup.summaryLine(pid, view.scope.map(function (entry) { return entry.row; }));
+  if (backupLine.loaded) lines.push({ label: 'WebCTRL backup', loaded: true, text: backupLine.text });
   var rows = ecRowsOf(view);
   var colgroup = '<colgroup>' + EC_COLUMN_WIDTHS.map(function (percent) { return '<col style="width:' + percent + '%">'; }).join('') + '</colgroup>';
   var head = '<thead><tr>' + EC_COLUMNS.map(function (label) { return '<th>' + _escHtml(label) + '</th>'; }).join('') + '</tr></thead>';
@@ -1226,11 +1270,13 @@ function ecOpenPictures(index) {
   var item = _ecPicLists[index];
   if (!item) return;
   var pid = window._emActivePid;
-  var held = _ecHeldPictures(pid);
+  var held = item.backup ? {} : _ecHeldPictures(pid); // a picture of the WebCTRL backup is not in the site store: it comes from the reader
   var old = document.getElementById('ec-viewer');
   if (old) old.remove();
   _ecViewerCell = item.rowId ? { rowId: item.rowId, kind: item.kind } : null;
-  var figures = item.pictures
+  var figures = item.backup
+    ? BasBackup.figuresHtml(item)
+    : item.pictures
     .map(function (picture, i) {
       return (
         '<figure style="margin:0 0 14px"><div id="ec-pic-' + i + '" style="color:var(--text)">' +
@@ -1246,6 +1292,7 @@ function ecOpenPictures(index) {
     '<div id="ec-viewer" class="modal-bg open"><div class="modal" style="width:900px;max-width:95vw;max-height:92vh;overflow:hidden"><div class="modal-hdr"><div class="modal-title">' + _escHtml(item.title) +
       '</div><button class="modal-x" type="button" data-ec-close aria-label="Close">&#10005;</button></div><div class="modal-body" style="flex:1 1 auto;min-height:0;overflow:auto;padding:14px 20px">' + addMore + figures + '</div></div></div>'
   );
+  if (item.backup) return BasBackup.fillFigures(item);
   item.pictures.forEach(function (picture, i) {
     var box = document.getElementById('ec-pic-' + i);
     if (box && held[picture.file]) {
@@ -1254,6 +1301,12 @@ function ecOpenPictures(index) {
       });
     }
   });
+}
+
+/** Opens the viewer for pictures of the WebCTRL backup. item = { title, pictures: [{ file, page }], backup: { file } }. Nothing is stored; no Remove, no Add more. */
+function ecOpenBackupPictures(item) {
+  _ecPicLists.push(Object.assign({ rowId: null, kind: null }, item));
+  ecOpenPictures(_ecPicLists.length - 1);
 }
 
 /** Opens the viewer of one cell of a unit, from the list drawn last. */

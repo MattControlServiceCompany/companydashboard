@@ -35,7 +35,7 @@ sandbox.CH_AUTH = { backendMode: () => 'on' };
 sandbox.addEventListener = () => {};
 sandbox.removeEventListener = () => {};
 vm.createContext(sandbox);
-['lib/formatting.js', 'lib/csv-parser.js', 'app/bas-diff.js', 'app/equipment-matrix.js', 'computations/audit-rules.js', 'computations/audit-coverage.js', 'app/bas-trends.js', 'app/vav-check.js', 'app/report-engine.js', 'app/picture-folder.js', 'app/facility-audit.js', 'app/air-source.js', 'app/equipment-checklist.js'].forEach((f) => {
+['lib/formatting.js', 'lib/csv-parser.js', 'app/bas-diff.js', 'app/equipment-matrix.js', 'computations/audit-rules.js', 'computations/audit-coverage.js', 'app/bas-trends.js', 'app/vav-check.js', 'app/report-engine.js', 'app/picture-folder.js', 'app/facility-audit.js', 'app/air-source.js', 'app/bas-backup.js', 'app/equipment-checklist.js'].forEach((f) => {
   vm.runInContext(fs.readFileSync(path.join(ROOT, f), 'utf8'), sandbox, { filename: f });
 });
 const sb = sandbox;

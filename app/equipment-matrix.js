@@ -4970,6 +4970,7 @@ function emRenderMatrix(container, data, pid) {
     _emAddRowBtn.addEventListener('click', function () {
       emAddManualRow(pid);
     });
+  if (typeof BasBackup !== 'undefined') BasBackup.mountButton(pid);
   var _emSchedLink = document.getElementById('em-schedules-link');
   if (_emSchedLink)
     _emSchedLink.addEventListener('click', function () {
@@ -5413,6 +5414,7 @@ function emRenderToolbar(data, pid, projBadge) {
         pid +
         '\')" title="Import newer WebCTRL CSV exports. Existing equipment is kept and duplicates are skipped; nothing is removed." style="height:28px;font-size:11px">Re-Import CSVs</button>'
       : '') +
+    '<span id="em-backup-slot" style="display:inline-flex;align-items:center"></span>' + // the button "WebCTRL backup" and its line (app/bas-backup.js, this PC only)
     (data.rows && data.rows.length > 0
       ? '<button class="btn btn-ghost btn-sm" onclick="emOpenManageMappings(\'' +
         pid +
@@ -12484,6 +12486,7 @@ function emShowComplianceDetail(rowId) {
     covHtml +
     cfHtml +
     spHtml +
+    (typeof BasBackup !== 'undefined' ? BasBackup.detailHtml(pid, row) : '') +
     allPtsHtml +
     '</div>' +
     '</div>';
