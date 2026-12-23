@@ -243,11 +243,15 @@ def rewrite_html_tags() -> dict:
 
 
 def verify_tags() -> list:
-    """Return (file, line_num, line) for every ?v= that is not its file's hash."""
+    """Return (file, line_num, line) for every ?v= that is not its file's hash, and for every file that a page loads two times.
+
+    A script that loads two times runs two times: its top-level state starts again, and what another file put in it is lost.
+    """
     failures = []
     for html_file in HTML_FILES:
         if not html_file.exists():
             continue
+        seen = set()
         for line_num, line in enumerate(
             html_file.read_text(encoding="utf-8").splitlines(), start=1
         ):
@@ -256,8 +260,9 @@ def verify_tags() -> list:
                     want = expected_ref(html_file, m.group("path"))
                 except FileNotFoundError:
                     want = None
-                if m.group("ver") != want:
+                if m.group("ver") != want or m.group("path") in seen:
                     failures.append((html_file.name, line_num, line.strip()))
+                seen.add(m.group("path"))
     return failures
 
 
@@ -300,7 +305,7 @@ def main() -> None:
     if args.check_refs:
         failures = verify_tags()
         for fname, line_num, line in failures:
-            print(f"  {fname}:{line_num}: wrong ?v=: {line}", file=sys.stderr)
+            print(f"  {fname}:{line_num}: wrong ?v= or loaded two times: {line}", file=sys.stderr)
         if failures:
             sys.exit(1)
         print("[stamp-version] all ?v= hashes match their files")
@@ -308,6 +313,8 @@ def main() -> None:
     if args.refs_only:
         totals = rewrite_html_tags()
         failures = verify_tags()
+        for fname, line_num, line in failures:
+            print(f"  {fname}:{line_num}: wrong ?v= or loaded two times: {line}", file=sys.stderr)
         if failures:
             sys.exit(1)
         print(f"[stamp-version] refs rewritten: {totals}")

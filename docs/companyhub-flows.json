@@ -370,6 +370,32 @@
           "formula": "display only: no calculation of savings, baseline or rate"
         },
         {
+          "id": "trend-checks",
+          "name": "Trend Graphs: Faults and energy list",
+          "description": "The Trend Graphs page has a switch Graph | Faults and energy. The list reads the samples already in this browser, runs the rules of app/trend-checks.js (pure; one table of limits) in small slices (app/trend-checks-page.js) and lists energy Opportunities and Checks for the units under the tree choice. A row opens the graph with the points and the time window of the result, the sentence and the formula. Nothing is stored or synced: results live in memory with the sample version of each unit. Units not in this browser are counted and downloaded only by the button Load these units. No dollar value, no savings, rate or baseline.",
+          "functions": [
+            "TrendChecks.runUnit(unit)",
+            "TrendChecks.steps(unit)",
+            "TrendChecks.roleOf(name)",
+            "TrendChecks.peerSummary(unit)",
+            "VavCheck.trendEvidence(series, opts)",
+            "btAirLinkOf(rows, airCtx, tag, buildingNames)",
+            "btTcMount()",
+            "btTcTreeChanged()",
+            "btTcUnitStatus(key)",
+            "btGraphLoadUnit(key)"
+          ],
+          "files": [
+            "app/trend-checks.js",
+            "app/trend-checks-page.js",
+            "app/bas-trends.js",
+            "energy-department.html",
+            "tools/test-trend-checks-2026-12-23.js",
+            "tools/test-trend-checks-page-2026-12-23.js"
+          ],
+          "formula": "display only: hours = cells of the grid where the condition holds x the grid step; no dollar value, no savings, baseline or rate"
+        },
+        {
           "id": "vav-check",
           "name": "VAV Check: point list report, one result per box",
           "description": "The user imports a WebCTRL point list report (CSV) of one building on the VAV Check sidebar page. csvParseText splits it, emDetectColMap reads the header, VavCheck.readReport finds the boxes (a program with Air Flow and Air Flow Set Point) and keeps only the points the checks read (name and type, never the name alone). The report is saved in en_bas_vavcheck_<projectId> with its time (the epoch in the file name, else the file modified time) and the same report twice is kept once. VavCheck.evaluate runs ten checks per box (PASS, FAIL, CHECK, NO DATA, NOT TESTED; a box is judged only while its air handler runs, VavCheck.airHandler reads Air Source Status) The page lists failing boxes first, filters by location and result, and downloads Excel. Round 3: the Box is the room and tag as WebCTRL has it, the table is grouped by area (VavCheck.evaluate owns the order), a new first check Room temperature, a valve in volts is NOT TESTED (VavCheck.valvePercent), and Import trend zips: btReadTrendZip reads each WebCTRL trend zip, VavCheck.planTrendUnits matches each unit to a box by the building, area and program of the path, VavCheck.trendEvidence works out seven proofs (airflow control, heating, no hot air without a call, room, damper, airflow sensor zero, CO2) from the samples since the Program updated on date and compares each proof with the samples before the update (also before, new since, not tested before, was FAIL or CHECK before); only the results are saved (buildings[b].trends). Round 4: movesAir (airflow setpoint above 0 and airflow above 25 cfm) decides when heating and no hot air are judged, supply air is judged from 30 minutes after the start of a no-call period, heating passes only when the supply air goes above 85 F in a call for heat, one reading of airflow or hot air is CHECK and a trend proof that is PASS at the time of the report settles it, the three snapshot modes are removed, the list shows five trend columns under a two-level header, the import message is one line with a closed list, and the last point list report can be deleted while the trend results and the update date stay. Opening the page writes nothing.",

@@ -8778,7 +8778,8 @@ function btRenderTrendGraphsPage() {
   }
   if (!_btG || _btG.scope.projId !== null) btTreeClear(); // the graph was another one: no tree row stands for it
   btTreeDraw();
-  btRenderTrendGraphIn(document.getElementById('tgt-main'), { projId: null, bldgId: null });
+  if (typeof btTcMount === 'function') btTcMount(); // the switch "Graph | Faults and energy" above the graph (app/trend-checks-page.js)
+  btRenderTrendGraphIn(typeof btTcGraphHost === 'function' && btTcGraphHost() ? btTcGraphHost() : document.getElementById('tgt-main'), { projId: null, bldgId: null });
   btTzMountLoader();
 }
 
@@ -8926,7 +8927,7 @@ function btTreeUnits() {
       key: key,
       parts: [siteOfProject[unit.projId] || unit.projName, buildingOfGroup[group] || unit.bldgName].concat(area),
       program: unit.label,
-      status: '',
+      status: typeof btTcUnitStatus === 'function' ? btTcUnitStatus(key) : '', // a mark on the units that the faults and energy checks found something in (app/trend-checks-page.js)
       note: note,
       hint: hint,
     };
@@ -8991,6 +8992,7 @@ function btTreeSelect(node) {
   _btTree.sel = { id: node.id, label: node.label, kind: node.kind, page: 0 };
   _btTemplate.scopeId = ''; // the tree row is the scope of the menu again (one chosen in the menu list earlier is forgotten)
   if (!_btTemplate.id) _btTemplate.unitKey = ''; // the unit of the tree row is the unit of the menu; one chosen in the menu earlier is forgotten
+  if (typeof btTcTreeChanged === 'function' && btTcTreeChanged()) return; // the list of faults and energy follows the row; no graph is drawn and nothing downloads
   btTreeApply();
 }
 
@@ -9005,7 +9007,7 @@ function btTreeSelectNewest() {
     return nodes.some(function (node) {
       if (node.kind !== 'unit') return find(node.children);
       if (node.unitKey !== newest.unitKey) return false;
-      _btTree.sel = { id: node.id, label: node.label, kind: node.kind, page: 0 };
+      _btTree.sel = { id: node.id, label: node.label, kind: node.kind, page: 0, auto: true }; // auto: the page chose it, not the user (the Faults and energy list then shows all units)
       return true;
     });
   })(BasTree.build(_btTree.units, { order: 'natural' }));

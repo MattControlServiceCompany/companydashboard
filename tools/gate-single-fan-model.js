@@ -110,7 +110,8 @@ function check(files) {
       const c = line.match(FAN_CONSTANTS);
       if (c) bad.push(at + 'uses ' + c[0] + ' outside its owner (' + FAN + ' / ' + PHYSICS + ')');
       // Exempt: the Trend Graph axis grouping (app/bas-trends.js btGraphKind, return { id: 'percent' ...) only picks a chart axis; it never decides a drive.
-      if (rel !== MATRIX && !(rel === 'app/bas-trends.js' && /return \{ id: 'percent'/.test(line)) && /(?:^|[(,=:!&|[\s])\/(?![\/*])(?=[^\/\n]*vfd)(?=[^\/\n]*speed)[^\/\n]*\/[a-z]*/i.test(line))
+      // Exempt: the point role table of the trend checks (app/trend-checks.js ROLE_TABLE 'fanSpeed') names the series of a trend graph; it never decides a drive.
+      if (rel !== MATRIX && !(rel === 'app/bas-trends.js' && /return \{ id: 'percent'/.test(line)) && !(rel === 'app/trend-checks.js' && /^\s*\['fanSpeed', /.test(line)) && /(?:^|[(,=:!&|[\s])\/(?![\/*])(?=[^\/\n]*vfd)(?=[^\/\n]*speed)[^\/\n]*\/[a-z]*/i.test(line))
         bad.push(at + 'its own drive-name regex (vfd and speed): call fanDrivePointName in ' + FAN);
       if (/fan/i.test(line) && /\bhpToKw\s*\(/.test(line))
         bad.push(at + 'fan kW from HP of its own (hpToKw): call fanKwFromHp in ' + FAN);

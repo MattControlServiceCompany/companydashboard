@@ -50,6 +50,7 @@ const ALLOWED = [
     "var ym = cur.getFullYear() + '-' + String(cur.getMonth() + 1)",
     'trend sample timestamps, not a bill',
   ],
+  ['app/trend-checks-page.js', "return names[from.getMonth()]", 'the dates of a trend result (trend sample timestamps), not a bill'],
   ['app/report-engine.js', "parseInt(d.period.end.split('-')[1], 10) - 1", 'report period end, not a bill date'],
   [
     'app/report-preview.js',
