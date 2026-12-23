@@ -2540,6 +2540,10 @@ async function siteResetAllMeterTableSettings() {
    site-ui.js delegates to this array and should NOT maintain its own copy.
 */
 var RELEASE_NOTES = [
+  { v: 'v2026.12.23.499', date: '2026-12-23', title: 'Calendar paste, unknown bill layouts, proposal unit names',
+    items: [ { type: 'fixed', text: 'Calendar, Paste Text: a short pasted list (1 to 5 lines) and lines with one space between the date and the event give all their events. Some lines were left out before.' },
+      { type: 'fixed', text: 'PDF / OCR: a bill of a company that the site does not know gets its commodity and its cost from the page. When one of them is not certain, the bill is held for review with the reason. It was saved with no commodity and $0.00 before.' },
+      { type: 'fixed', text: 'Service Proposal and Audit cost page: the equipment list shows the name of the unit. It showed the building and the unit in one code before.' } ] },
   { v: 'v2026.12.23.498', date: '2026-12-23', title: 'Quarterly report wording and sections',
     items: [ { type: 'fixed', text: 'Quarterly report: a report stops when a bill is missing in an earlier quarter of the year, because Savings billed to date counts that quarter. The dialog names the building, the utility and the month.' },
       { type: 'changed', text: 'Quarterly report: natural gas and propane each have their own numbered section and a line in the contents. A section with no data is left out, and the page says which one above the preview. A project with no savings target prints no target column or sentence. Reports that are already presented do not change.' },

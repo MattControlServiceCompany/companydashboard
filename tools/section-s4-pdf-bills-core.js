@@ -13,7 +13,8 @@ const SYN_ACCT = '1000001'; // account on the synthetic PDF and on the S4 meter
 const S4 = { bldg: 'bS4Hall', elec: 'mS4Elec', otherBldg: 'bS4Other', otherElec: 'mS4ElecOther' };
 
 // One PDF page per entry; each entry is an array of text lines (same maker as tools/test-pdf-view-after-reload.js).
-function makePdf(pageLines) {
+// fontSize: a real bill never prints outside the page, and the reader leaves out text that is off the page; long lines need a smaller size.
+function makePdf(pageLines, fontSize = 14) {
   const n = pageLines.length;
   const objs = [];
   objs[1] = '<< /Type /Catalog /Pages 2 0 R >>';
@@ -21,7 +22,7 @@ function makePdf(pageLines) {
   for (let i = 0; i < n; i++) kids.push(3 + i * 2 + ' 0 R');
   objs[2] = '<< /Type /Pages /Kids [' + kids.join(' ') + '] /Count ' + n + ' >>';
   for (let i = 0; i < n; i++) {
-    let ops = 'BT /F1 14 Tf 40 740 Td 18 TL\n';
+    let ops = 'BT /F1 ' + fontSize + ' Tf 40 740 Td 18 TL\n';
     pageLines[i].forEach((l) => (ops += '(' + l + ') Tj T*\n'));
     ops += 'ET';
     objs[3 + i * 2] = '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents ' + (4 + i * 2) + ' 0 R /Resources << /Font << /F1 ' + (3 + n * 2) + ' 0 R >> >> >>';

@@ -912,16 +912,6 @@
    "why": "part \"audit\" is not built yet: no check is written"
   },
   {
-   "id": "pricing.price-list-export",
-   "part": "audit",
-   "what": "Price list export",
-   "opened_by": "Cost Estimate / Facility Audit / Reports",
-   "must_show_answers": "",
-   "check": "tools/verify-test-project.js part audit",
-   "state": "not covered",
-   "why": "part \"audit\" is not built yet: no check is written"
-  },
-  {
    "id": "audit.checklist-excel",
    "part": "audit",
    "what": "Equipment checklist Excel (ecExportExcel)",
