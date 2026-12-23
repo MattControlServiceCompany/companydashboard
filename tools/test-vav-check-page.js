@@ -679,7 +679,7 @@ async function folderPhase(srv) {
     check((await log()).length === 0 && (await status()) === 'The folder check starts when the shared data is loaded.', 'no file is read before the shared data is loaded: ' + (await status()));
 
     console.log('[the triggers on the local site]');
-    await P(S).evaluate(() => { window.vcFolderAutoAllowed = () => true; window.btTzMakeReader = () => window.testReader; });
+    await P(S).evaluate(() => { window.btFolderAutoAllowed = () => true; window.btTzMakeReader = () => window.testReader; });
     await P(S).evaluate(() => { DB.hasFullPull = window.__fullPull; window.dispatchEvent(new CustomEvent('dbFullPull')); });
     await P(S).waitForFunction(() => /^Folder checked/.test((document.getElementById('vc-folder-msg') || {}).textContent || ''));
     check(true, 'the folder check starts when the shared data is loaded');

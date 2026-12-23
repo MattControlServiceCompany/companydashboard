@@ -982,8 +982,8 @@ function sv(id, btn) {
   if (id === 'ems' && typeof emsRenderAll === 'function') {
     emsRenderAll();
   }
-  if (id === 'trendgraphs' && typeof btRenderTrendGraphsPage === 'function') {
-    btRenderTrendGraphsPage();
+  if (id === 'trendgraphs' && typeof btOpenTrendGraphsPage === 'function') {
+    btOpenTrendGraphsPage();
   }
   if (id === 'vavcheck' && typeof vcOpenPage === 'function') {
     vcOpenPage();
