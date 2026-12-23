@@ -585,6 +585,7 @@ function _faBindChange(body) {
     var t = ev.target && ev.target.closest ? ev.target.closest('[data-action]') : null;
     if (!t || !t.dataset) return;
     if (t.dataset.action === 'view') faSetView(t.dataset.pid, t.dataset.view);
+    else if (t.dataset.action === 'open-checklist') faOpenChecklist();
     else if (t.dataset.action === 'add') faAdd(t.dataset.pid);
     else if (t.dataset.action === 'seq-import') faSeqImport(t.dataset.pid);
     else if (t.dataset.action === 'seq-cancel') faSeqCancel(t.dataset.pid);
@@ -744,6 +745,12 @@ function _faCovTally(list, total, label) {
   return _faCovTable([[label], ['Covered', 1], ['%', 1]], h, t);
 }
 
+// The Checklist (app/equipment-checklist.js) is the one list by unit; the Coverage view never lists units one by one (Matt 2026-10-29).
+function faOpenChecklist() {
+  sPTab('matrix');
+  setTimeout(emSetChecklistView, 150); // the tab draws first, as in a36PointCheckJump
+}
+
 // Coverage view: render only. Every number comes from auditComputeCoverage.
 function _faCoverageView(pid) {
   var m = emLoadMatrix(pid);
@@ -787,7 +794,9 @@ function _faCoverageView(pid) {
     '<div class="fa-sub">Still need (' + c.stillNeed.length + ')</div>' +
     (need
       ? _faCovTable([['System type'], ['Units', 1], ['Buildings'], ['Example'], ['Why']], need, '', 'fa-need')
-      : '<div class="fa-empty">Nothing else needed.</div>') +
+      : '<div class="fa-empty">No BAS points needed.</div>') +
+    '<div class="fa-sub" style="margin-top:6px">This page checks the BAS points only. The Checklist in the Equipment Matrix shows the pictures, programs and schedules still to get for each unit. ' +
+    '<button class="fa-btn" data-action="open-checklist">Open the Checklist</button></div>' +
     (shots
       ? '<details style="margin-top:12px"><summary class="fa-sub">Covered by screenshot (' + c.screenshotCovered.length + ')</summary>' +
         _faCovTable([['System type'], ['Units', 1], ['Buildings'], ['Screenshot'], ['Note'], ['Who'], ['When'], ['']], shots) + '</details>'
