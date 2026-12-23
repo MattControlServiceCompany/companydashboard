@@ -367,7 +367,7 @@
       '<input type="datetime-local" class="fi" id="vc-since" data-vc-change="since" value="' + esc(localInput(at)) + '" title="The trend proofs use the samples from this time on. A fault that is also in the samples before it is marked: also before the update.">' +
       '<span class="vc-sub" style="margin-top:0">' +
       esc(at ? 'Trend proofs use samples from ' + VavCheck.trendClock(at) + ' on.' : 'Set this before you import trend zips. Without it the proofs use all samples.') +
-      (staleCount ? ' ' + plural(staleCount, 'box has a trend result', 'boxes have a trend result') + ' worked out with another date or an older rule: import those zips again.' : '') +
+      (staleCount ? ' ' + plural(staleCount, 'box has a trend result', 'boxes have a trend result') + ' worked out with another date or an older rule. The computer that holds the trend zips reads them again by itself while this page is open; on another computer use Import trend zips.' : '') +
       '</span></div>'
     );
   }
@@ -380,7 +380,7 @@
   function trendCells(box) {
     if (!box.trend) return '<td colspan="' + TREND_COLUMNS.length + '" class="vc-span">No trend zip</td>';
     if (!box.trend.valid) {
-      return '<td colspan="' + TREND_COLUMNS.length + '" class="vc-span" title="This result was worked out with another program update date or an older rule.">Import the zip again</td>';
+      return '<td colspan="' + TREND_COLUMNS.length + '" class="vc-span" title="This result was worked out with another program update date or an older rule. The computer that holds the trend zips reads the zip again by itself while this page is open.">Waits for a new read of the zip</td>';
     }
     return TREND_COLUMNS.map(function (proof) {
       var one = box.trend.record.proofs[proof];
@@ -462,7 +462,7 @@
       trendNote =
         'Trend file ' + record.fileName + ', samples from ' + (record.first ? VavCheck.trendClock(record.first) : '-') + ' to ' + (record.last ? VavCheck.trendClock(record.last) : '-') +
         (record.since ? '. Proofs use samples from ' + VavCheck.trendClock(record.since) + ' on (program update)' : '. No program update date was set: all samples are used') +
-        (box.trend.valid ? '.' : '. The program update date of the building is now different: import the zip again.');
+        (box.trend.valid ? '.' : '. The program update date of the building or the rule is now different: this result waits for a new read of the zip.');
       if (box.trend.valid) {
         VavCheck.TREND_ORDER.forEach(function (proof) {
           var one = record.proofs[proof];

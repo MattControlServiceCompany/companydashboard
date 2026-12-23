@@ -197,6 +197,7 @@ async function main() {
     global.localStorage = { getItem: (k) => (k in store ? store[k] : null), setItem: (k, v) => (store[k] = String(v)) };
     global.window = { innerWidth: 1366 };
     assert.strictEqual(Tree.shown('k'), false);
+    assert.strictEqual(Tree.shown('k', 1100), true); // a page that needs less width gives its own
     global.window.innerWidth = 1500;
     assert.strictEqual(Tree.shown('k'), true);
     Tree.toggleShown('k');

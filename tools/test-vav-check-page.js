@@ -191,7 +191,7 @@ async function main(srv) {
       check(/Damper at 0% while airflow is called for/.test(dtxt) && /Trend file Room 3 - VAV-3 - CxCSV\.zip/.test(dtxt), 'the detail lists the trend proofs with the file');
       await P(S).evaluate(() => { document.getElementById('vc-since').value = '2026-12-22T01:00'; document.getElementById('vc-since').dispatchEvent(new Event('change', { bubbles: true })); });
       await P(S).waitForFunction(() => /worked out with another date/.test(document.querySelector('.vc-since').textContent));
-      check(/Import the zip again/.test(await P(S).evaluate(() => document.querySelector('#vc-table tbody tr.vc-row.vc-alt, #vc-table tbody tr.vc-row').parentElement.textContent)), 'a result worked out with another update date is one cell: Import the zip again');
+      check(/Waits for a new read of the zip/.test(await P(S).evaluate(() => document.querySelector('#vc-table tbody tr.vc-row.vc-alt, #vc-table tbody tr.vc-row').parentElement.textContent)), 'a result worked out with another update date is one cell: Import the zip again');
       await P(S).setInputFiles('#vc-trend-file', zipFile);
       await P(S).waitForFunction(() => document.getElementById('vc-msg-details') && /saved the trend result of Room 3 - VAV-3/.test(document.getElementById('vc-msg-details').textContent));
       check(!/worked out with another date/.test(await P(S).innerText('.vc-since')), 'the same zip again, with the new date, replaces the old result');

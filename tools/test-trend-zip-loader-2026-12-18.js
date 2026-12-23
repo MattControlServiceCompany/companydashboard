@@ -89,6 +89,7 @@ function makeSandbox(hostname) {
 }
 
 // a fast fake clock: sleeps are recorded, not waited
+const ONE_TIME = new Date(2026, 0, 5, 8, 0, 0); // one file time for the zips of the folder: the run then reads them in the order of their names (the newest first)
 function fastRunOpts(sb, folderUrl, extra) {
   const sleeps = [];
   const base = {
@@ -242,6 +243,13 @@ t('full run: one en_bas_<proj> write per zip that stores units; a zip with only 
   console.log('    synced bytes of en_bas_projA after each write: ' + writesOf(sb, 'en_bas_projA').map((w) => w.bytes).join(', '));
 });
 
+t('list: the newest zip is read first; zips of one time keep the order of the list', async () => {
+  const sb = makeSandbox();
+  const files = [['a', 5], ['b', 9], ['c', 5], ['d', 7]].map((one) => ({ name: one[0] + ' CSV.zip', size: 1, mtime: one[1] }));
+  const order = sb.btTzPendingZips(files, { v: 1, zips: {} }, [], '').map((item) => item.file.name[0]).join('');
+  assert.strictEqual(order, 'bdac');
+});
+
 t('ledger: a second run loads nothing; a changed zip (size and mtime) is loaded again; samples merge without doubles', async () => {
   const sb = makeSandbox();
   await run(sb, fastRunOpts(sb, ctx.url));
@@ -257,8 +265,8 @@ t('ledger: a second run loads nothing; a changed zip (size and mtime) is loaded 
   assert.strictEqual(writesOf(sb, 'en_bas_projA').length, writesBefore + 1);
   const sat = sb.__blobs['trendgraph|projA|bldgA|AHU-1'].points.filter((p) => p.name === 'Supply Air Temperature')[0];
   assert.strictEqual(sat.t.length, 4 + 3, 'A1(2) 4 values + changed B2 3 values (no doubles; B2 had 2)');
-  fs.writeFileSync(file, await zipBuffer(zipLater())); // back to the first content for the next tests
-  fs.utimesSync(file, new Date(), new Date(Date.now() + 9000));
+  fs.writeFileSync(file, await zipBuffer(zipLater())); // back to the first content and file time for the next tests
+  fs.utimesSync(file, ONE_TIME, ONE_TIME);
 });
 
 t('pacing: each zip that stores units is followed by a wait until no write is pending, then the gap; the reads do not wait for the gap', async () => {
@@ -298,6 +306,7 @@ t('pacing: the idle check really waits for DB.hasPendingWrites and DB.getQueueDe
 t('a zip that cannot be read does not stop the run: the others load, the bad one is noted in the ledger with its reason and is not read again', async () => {
   const sb = makeSandbox();
   fs.writeFileSync(path.join(ctx.folder, 'Acme A0 CSV.zip'), Buffer.from('this is not a zip'));
+  fs.utimesSync(path.join(ctx.folder, 'Acme A0 CSV.zip'), ONE_TIME, ONE_TIME);
   try {
     const s = await run(sb, fastRunOpts(sb, ctx.url));
     assert.strictEqual(s.stopped, 'done', JSON.stringify(s.error));
@@ -998,6 +1007,7 @@ async function browserPart() {
   fs.writeFileSync(path.join(ctx.folder, 'Acme C3 CSV.zip'), await zipBuffer(zipOnlyUnmatched()));
   fs.writeFileSync(path.join(ctx.folder, 'notes.txt'), 'not a zip');
   ctx.namesAtStart = fs.readdirSync(ctx.folder).sort();
+  ctx.namesAtStart.forEach((n) => fs.utimesSync(path.join(ctx.folder, n), ONE_TIME, ONE_TIME));
   ctx.mtimesAtStart = {};
   ctx.namesAtStart.forEach((n) => (ctx.mtimesAtStart[n] = fs.statSync(path.join(ctx.folder, n)).mtimeMs));
   ctx.server = reader.createReaderServer(ctx.folder);

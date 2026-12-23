@@ -143,15 +143,16 @@ async function treeTests(S) {
   await page.evaluate(() => { window.btShareAvailable = () => true; }); // this headless browser has no upload store: the shared-unit part is stubbed here
   await page.evaluate(() => { localStorage.removeItem('ch_trendgraphs_tree'); localStorage.removeItem('ch_trendgraphs_tree_open'); });
 
-  // ---- 10: the page opens as before (the first 6 points), no tree row selected ----
+  // ---- 10: the page opens with the unit of this browser that has the newest sample, and its tree row is selected ----
   console.log('[tree: open]');
   await page.setViewportSize({ width: 1920, height: 1080 });
   await page.evaluate(() => { _btG = null; btRenderTrendGraphsPage(); });
   await page.waitForSelector('#tgt-tree .bt-row');
   await page.waitForSelector('#tg-charts canvas.tg-cv');
   let sel = await selected();
-  check(sel.length === 6 && sel.slice(0, 6).join() === ['VAV-01|Zone Temp', 'VAV-01|Damper Position', 'VAV-02|Zone Temp', 'VAV-02|Damper Position', 'VAV-03|Zone Temp', 'VAV-03|Damper Position'].join(), 'the page opens with the first 6 points: ' + sel.join(', '));
-  check((await selRows()).length === 0 && (await note()) === '', 'no tree row is selected and no tree line shows');
+  check(sel.length === 2 && sel.indexOf('VAV-01|Zone Temp') >= 0 && sel.indexOf('VAV-01|Damper Position') >= 0, 'the page opens with the points of one unit: ' + sel.join(', '));
+  check((await selRows()).join() === 'VAV-01', 'the tree row of that unit is selected: ' + (await selRows()).join(', '));
+  check((await page.evaluate(() => window.__fetched.length)) === 0, 'no shared unit is downloaded for the first view');
 
   // ---- 1: layout, Hide tree / Show tree ----
   console.log('[tree: layout]');
@@ -178,7 +179,13 @@ async function treeTests(S) {
   await page.waitForSelector('#tg-charts canvas.tg-cv');
   await sleep(500);
   g = await geo();
-  check(g.treeHidden && g.btn === 'Show tree' && !g.docOver, '1366 px, no saved choice: the tree starts hidden (like VAV Check)');
+  check(!g.treeHidden && g.btn === 'Hide tree' && !g.docOver, '1366 px, no saved choice: the tree shows and the page has no sideways scroll');
+  await page.setViewportSize({ width: 1000, height: 768 });
+  await page.evaluate(() => btRenderTrendGraphsPage());
+  await page.waitForSelector('#tg-charts canvas.tg-cv');
+  await sleep(500);
+  g = await geo();
+  check(g.treeHidden && g.btn === 'Show tree', '1000 px, no saved choice: the tree starts hidden');
   await page.setViewportSize({ width: 1920, height: 1080 });
   await page.evaluate(() => { localStorage.removeItem('ch_trendgraphs_tree'); btRenderTrendGraphsPage(); });
   await page.waitForSelector('#tgt-tree .bt-row');
@@ -266,7 +273,8 @@ async function treeTests(S) {
   await clickRow('Gamma <b>1</b>');
   await sleep(500);
   check((await note()) === 'No zone temperature in Gamma <b>1</b>.' && (await page.evaluate(() => !document.querySelector('#tg-tree-note b'))), 'no zone temperature: the line says so, the name is shown as text: "' + (await note()) + '"');
-  check((await selected()).join() === before.join() && (await rows()).find((r) => r.t === 'Gamma <b>1</b>').open === 'true', 'the graph stays and the branch opens');
+  check(before.length > 0 && (await selected()).length === 0 && (await rows()).find((r) => r.t === 'Gamma <b>1</b>').open === 'true', 'the graph of the earlier row goes away and the branch opens');
+  check(await page.evaluate(() => !document.querySelector('#tg-charts canvas') && /Click a unit in the tree/.test(document.getElementById('tg-charts').textContent)), 'the empty graph says what to do');
 
   // ---- 5: project click ----
   console.log('[tree: project click]');

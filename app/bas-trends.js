@@ -8683,6 +8683,7 @@ function btRenderTrendGraphIn(host, scope) {
         });
     btGraphResetWindow();
     btGraphBuild();
+    if (all && !any && !_btTree.sel) btTreeSelectNewest(); // nothing chosen yet: the unit with the newest data, not six loose points
     if (all) btTreeApply(); // the tree row that is selected stays true after a new render
   });
 }
@@ -8782,6 +8783,7 @@ function btGraphRefreshUnits() {
    Hide tree / Show tree choice and the open branches (localStorage, this browser). A tick in the Select panel ends the tree selection. */
 var BT_TREE_KEY = 'ch_trendgraphs_tree';
 var BT_TREE_OPEN_KEY = 'ch_trendgraphs_tree_open';
+var BT_TREE_MIN_WIDTH = 1100; // px: from this window width the tree shows until the user hides it
 // The layout style stays in the host: the graph part is drawn again on every render, and a style in it would be gone for a moment (the tree would lose its place).
 var BT_TREE_CSS =
   '<style>.tgt-split{display:flex;align-items:flex-start;}.tgt-main{flex:1;min-width:0;}' +
@@ -8874,7 +8876,7 @@ function btTreeDraw() {
   _btTree.units.forEach(function (unit) {
     _btTree.byKey[unit.key] = unit;
   });
-  var shown = BasTree.shown(BT_TREE_KEY) && _btTree.units.length > 0;
+  var shown = BasTree.shown(BT_TREE_KEY, BT_TREE_MIN_WIDTH) && _btTree.units.length > 0;
   host.hidden = !shown;
   if (!shown) {
     if (_btTree.view) _btTree.view.destroy();
@@ -8886,9 +8888,9 @@ function btTreeDraw() {
 }
 
 function btTreeToggle() {
-  BasTree.toggleShown(BT_TREE_KEY);
+  BasTree.toggleShown(BT_TREE_KEY, BT_TREE_MIN_WIDTH);
   btTreeDraw();
-  document.getElementById('tg-tree-toggle').textContent = BasTree.shown(BT_TREE_KEY) ? 'Hide tree' : 'Show tree';
+  document.getElementById('tg-tree-toggle').textContent = BasTree.shown(BT_TREE_KEY, BT_TREE_MIN_WIDTH) ? 'Hide tree' : 'Show tree';
   btGraphBuildCharts(); // the graph is wider or narrower
 }
 
@@ -8916,6 +8918,26 @@ function btTreeSelect(node) {
   }
   _btTree.sel = { id: node.id, label: node.label, kind: node.kind, page: 0 };
   btTreeApply();
+}
+
+/** The first view of the page: the unit of this browser with the newest sample is selected in the tree. A shared unit is not downloaded for it. */
+function btTreeSelectNewest() {
+  var newest = null;
+  _btG.points.forEach(function (point) {
+    if (!point.remote && (!newest || point.last > newest.last)) newest = point;
+  });
+  if (!newest) return;
+  (function find(nodes) {
+    return nodes.some(function (node) {
+      if (node.kind !== 'unit') return find(node.children);
+      if (node.unitKey !== newest.unitKey) return false;
+      _btTree.sel = { id: node.id, label: node.label, kind: node.kind, page: 0 };
+      return true;
+    });
+  })(BasTree.build(_btTree.units, { order: 'natural' }));
+  if (!_btTree.sel || !_btTree.view) return;
+  _btTree.view.update(_btTree.units, _btTree.sel.id);
+  _btTree.view.reveal(_btTree.sel.id);
 }
 
 /** A measured zone temperature (the pane kind of the point: the zone pane, and not a set point). */
@@ -8988,8 +9010,10 @@ function btTreeApply() {
     var picked = btTreePick(sel, unitKeys); // again: a downloaded unit has its samples now (a lane that is on/off is known only then)
     _btTree.note = picked.note;
     var loaded = picked.points.filter(function (p) { return !p.remote; });
+    if (!picked.points.length) ctx.selected = {}; // nothing to show for this row: the graph of an earlier row must not stand under its name
     if (!loaded.length) {
       btGraphRefreshPanel(); // the note and the flags of the units that did not load
+      if (!picked.points.length) btGraphBuildCharts();
       return;
     }
     ctx.commonScale = sel.kind !== 'unit'; // the zones of an area or a building are drawn on one scale, to compare them
@@ -9442,7 +9466,9 @@ function btTzPendingZips(files, ledger, consumers, contextKey) {
     });
     if (samples || retry || wanting.length) todo.push({ file: file, samples: samples || retry, retry: retry, consumers: wanting });
   });
-  return todo;
+  return todo.sort(function (first, second) {
+    return second.file.mtime - first.file.mtime; // the newest zip first: a long run shows the data that the user just exported at once
+  });
 }
 
 /** The result row of a zip that cannot be used (no trend zip, no sample in it, or it could not be read): it is noted and the run goes on with the next zip. */
@@ -10664,7 +10690,7 @@ function btGraphBuild() {
     '<div class="tg-root" id="bt-tg">' +
     '<div class="tg-bar" id="tg-bar">' +
     (_btG.scope.projId === null
-      ? '<button class="tg-btn" id="tg-tree-toggle" type="button" title="The projects, buildings, areas and units as in the WebCTRL tree">' + (BasTree.shown(BT_TREE_KEY) ? 'Hide tree' : 'Show tree') + '</button><span class="tg-sep"></span>'
+      ? '<button class="tg-btn" id="tg-tree-toggle" type="button" title="The projects, buildings, areas and units as in the WebCTRL tree">' + (BasTree.shown(BT_TREE_KEY, BT_TREE_MIN_WIDTH) ? 'Hide tree' : 'Show tree') + '</button><span class="tg-sep"></span>'
       : '') +
     '<button class="tg-btn" id="tg-select" type="button" aria-haspopup="true" aria-expanded="false">Select \u25BE</button>' +
     '<div class="tg-panel" id="tg-panel" style="display:none;"><input type="text" id="tg-search" placeholder="Search points" /><div id="tg-list"></div></div>' +

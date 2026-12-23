@@ -7,8 +7,8 @@
 //
 //   BasTree.build(units, { order, firstLevel }) -> nested nodes (pure). firstLevel 'building': the first name is a building (no site level); the Equipment Matrix tree.
 //   BasTree.html(nodes, state)           -> the tree as an HTML string (pure)
-//   BasTree.mount(host, { units, state, onSelect, storageKey, showStatus, order, firstLevel, startClosed }) -> { update(units, selectedId), select(id), destroy() }
-//   BasTree.shown(key) / BasTree.toggleShown(key): the Hide tree / Show tree choice of a page, kept in localStorage[key] (shown from MIN_WIDTH px).
+//   BasTree.mount(host, { units, state, onSelect, storageKey, showStatus, order, firstLevel, startClosed }) -> { update(units, selectedId), reveal(id), select(id), destroy() }
+//   BasTree.shown(key, minWidth) / BasTree.toggleShown(key, minWidth): the Hide tree / Show tree choice of a page, kept in localStorage[key] (shown from minWidth px, MIN_WIDTH when not given).
 //
 // units: [{ key, location, parts, program, status }] in the caller's order. location = the WebCTRL path "/Site/Building/Area/...";
 // the path is cut by BasDiff.pathParts (the one reader of a WebCTRL path). A caller that has the levels already (a name with a slash
@@ -369,6 +369,19 @@
         if (selectedId !== undefined) state.selected = selectedId;
         draw();
       },
+      // Opens the branches above a row and scrolls the tree to it. The open branches are not saved: the user did not open them.
+      reveal: function (id) {
+        (function openAbove(list) {
+          return list.some(function (node) {
+            var holds = node.id === id || openAbove(node.children || []);
+            if (holds && node.id !== id) state.open[node.id] = true;
+            return holds;
+          });
+        })(nodes);
+        draw();
+        var row = rowEl(id);
+        if (row) scrollEl.scrollTop = Math.max(0, row.offsetTop - scrollEl.clientHeight / 2);
+      },
       select: select,
       destroy: function () {
         scrollEl.removeEventListener('click', onClick);
@@ -379,14 +392,15 @@
     };
   }
 
-  // The Hide tree / Show tree choice. Until the user chooses, the tree is shown on a window MIN_WIDTH px wide or wider.
+  // The Hide tree / Show tree choice. Until the user chooses, the tree is shown on a window minWidth px wide or wider (MIN_WIDTH when the page
+  // gives none: a table of many columns needs that width; a graph fits beside the tree on a smaller window).
   var MIN_WIDTH = 1500;
-  function shown(key) {
+  function shown(key, minWidth) {
     var saved = localStorage.getItem(key);
-    return saved ? saved === 'shown' : window.innerWidth >= MIN_WIDTH;
+    return saved ? saved === 'shown' : window.innerWidth >= (minWidth || MIN_WIDTH);
   }
-  function toggleShown(key) {
-    localStorage.setItem(key, shown(key) ? 'hidden' : 'shown');
+  function toggleShown(key, minWidth) {
+    localStorage.setItem(key, shown(key, minWidth) ? 'hidden' : 'shown');
   }
 
   var api = { build: build, html: html, mount: mount, shown: shown, toggleShown: toggleShown, STYLE: STYLE, NO_LOCATION: NO_LOCATION };

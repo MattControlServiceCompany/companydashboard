@@ -188,7 +188,7 @@ function _ecGroupStrays(strays) {
 /**
  * The checklist of a project. input = { pid, rows, pictureMap, trendBuildings }.
  * Returns { entries (one per unit, tree order), phantomRows (sub programs, not rows), strayUnits, buildingPictures, groups }.
- * Entry: { row, building, area, hasLocation, unit, type, pointCount, noReading, graphic, program, schedule, other (each { pictures }, program also
+ * Entry: { row, building, area, hasLocation, locationMissing (this unit has no WebCTRL path and others of the project have one), unit, type, pointCount, noReading, graphic, program, schedule, other (each { pictures }, program also
  * { state, sameAs, groupSize }, schedule also { needed }), setpoints, airflowSetting, hasSchedule, trend, sequence, left }.
  */
 function ecBuild(input) {
@@ -206,6 +206,9 @@ function ecBuild(input) {
   var trendIndex = _ecTrendIndex(input.trendBuildings);
   var trendBuildingCache = {};
   var groups = {};
+  var projectHasLocations = rows.some(function (row) {
+    return !!row.bacnetLocation;
+  });
   var entries = rows.map(function (row) {
     var kinds = _ecSplitKinds(matched.byRow.get(row) || []);
     var unsureKinds = _ecSplitKinds(matched.unsureByRow.get(row) || []);
@@ -218,6 +221,7 @@ function ecBuild(input) {
       building: row.building || '',
       area: area,
       hasLocation: !!location,
+      locationMissing: !location && projectHasLocations,
       unit: row.equipName || row.id || '',
       type: emFormatEquipTypeLabel(row) || '',
       pointCount: emRowPointCount(row),
@@ -307,7 +311,9 @@ function ecDateText(milliseconds) {
     : new Date(milliseconds).toLocaleDateString('en-US', { year: 'numeric', month: 'short', day: 'numeric' });
 }
 
+/** The area of a unit, with its building when showBuilding. A project with no WebCTRL path at all shows the building only: the "What we have" block says it once. */
 function ecAreaText(entry, showBuilding) {
+  if (!entry.hasLocation && !entry.locationMissing) return entry.building;
   var area = entry.hasLocation ? entry.area || 'Building level' : 'No WebCTRL location';
   return showBuilding && entry.building ? entry.building + ' / ' + area : area;
 }
@@ -483,6 +489,9 @@ function ecSummary(view, importedAt, alarms) {
   var ofUnits = function (n) {
     return n + ' of ' + unitCount + ' units';
   };
+  var areaUnits = count(function (entry) {
+    return entry.hasLocation;
+  });
   var setpointUnits = count(function (entry) {
     return entry.setpoints > 0;
   });
@@ -514,6 +523,7 @@ function ecSummary(view, importedAt, alarms) {
   }, null);
   return [
     { label: 'Points list', loaded: unitCount > 0, text: unitCount + ' units, ' + pointTotal.toLocaleString() + ' points' + (importedAt ? ', imported ' + ecDateText(new Date(importedAt).getTime()) : '') + (view.phantomCount ? '. ' + view.phantomCount + (view.phantomCount === 1 ? ' sub program (fan drive or duct) belongs' : ' sub programs (fan drive or duct) belong') + ' to another unit and ' + (view.phantomCount === 1 ? 'is' : 'are') + ' not listed' : '') },
+    { label: 'WebCTRL areas', loaded: areaUnits > 0, text: ofUnits(areaUnits) },
     { label: 'Pictures', loaded: pictureCount > 0, text: 'Graphic for ' + ofUnits(graphicUnits) + '. Program for ' + groupCovered + ' of ' + groupCount + ' program groups' },
     { label: 'Set points', loaded: setpointUnits > 0, text: ofUnits(setpointUnits) },
     { label: 'Airflow settings', loaded: airflowUnits > 0, text: ofUnits(airflowUnits) },
@@ -809,7 +819,8 @@ function ecLocationPart(entry) {
 
 /** "VAV-1-2, Area 2, Synth Hall": the unit with its area and building (the area says "No WebCTRL location" when the row has none). */
 function ecUnitLabel(entry) {
-  return entry.unit + ', ' + ecAreaText(entry, false) + (entry.building ? ', ' + entry.building : '');
+  var area = ecAreaText(entry, false);
+  return [entry.unit, area, area === entry.building ? '' : entry.building].filter(Boolean).join(', ');
 }
 
 function _ecRefresh() {
