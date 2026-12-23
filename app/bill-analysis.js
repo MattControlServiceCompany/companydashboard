@@ -4183,12 +4183,24 @@ async function _postExtractionVerify(bills, utilityName, rawText) {
           _fBil % 1 !== 0 &&
           Math.abs(_fAct - _fBil) > 0.00005
         ) {
-          b['_auto_corrected_ActualKW'] = {
-            original: b.ActualKW,
-            corrected: _fBil.toFixed(4),
-            reason: 'BilledKW (' + _fBil.toFixed(4) + ') == TDCkW (' + _fTdc.toFixed(4) + ') — ActualKW aligned',
-          };
-          b.ActualKW = _fBil.toFixed(4);
+          // A metered demand BELOW the billed kW can be real (a minimum or a ratchet sets the billed kW). The printed
+          // value is replaced by the billed kW only when it is a misread of it: one digit away, or within half a percent.
+          // Any larger gap keeps the printed value and holds the bill: the page cannot say which one is right.
+          const _misreadOfBilled = _kwDigitsDiffering(b.ActualKW, _fBil) <= 1 || Math.abs(_fAct - _fBil) <= _fBil * 0.005;
+          if (_misreadOfBilled || _fAct > _fBil) {
+            b['_auto_corrected_ActualKW'] = {
+              original: b.ActualKW,
+              corrected: _fBil.toFixed(4),
+              reason: 'BilledKW (' + _fBil.toFixed(4) + ') == TDCkW (' + _fTdc.toFixed(4) + ') — ActualKW aligned',
+            };
+            b.ActualKW = _fBil.toFixed(4);
+          } else {
+            _pushGateReason(
+              b,
+              'KW Used (' + _fAct.toFixed(4) + ') is below the billed kW (' + _fBil.toFixed(4) + '). A minimum or a ratchet can do this; check the PDF.',
+              ['ActualKW'],
+            );
+          }
         }
       }
     }
@@ -10003,6 +10015,20 @@ async function _runExtractionFrom(startIdx) {
     renderQueueResults();
     _saveExtractionState();
   }, 600);
+}
+
+// How many digit positions of the printed kW text differ from the billed kW written with the same decimals. A metered
+// demand can be lower than the billed kW (a minimum or a ratchet applies), so the printed meter-table value is replaced
+// by the billed kW only when it is one digit away (a misread digit). Infinity: the digit counts differ.
+function _kwDigitsDiffering(printedText, billedValue) {
+  const printed = String(printedText == null ? '' : printedText).replace(/,/g, '');
+  if (!printed || !isFinite(billedValue)) return Infinity;
+  const dot = printed.indexOf('.');
+  const target = dot === -1 ? String(Math.round(billedValue)) : billedValue.toFixed(printed.length - dot - 1);
+  if (target.length !== printed.length) return Infinity;
+  let differing = 0;
+  for (let i = 0; i < printed.length; i++) if (printed[i] !== target[i]) differing++;
+  return differing;
 }
 
 // ONE extraction pipeline (2026-10-15, auto-repair): extracted text -> bills. Used by the upload queue
