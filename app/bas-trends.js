@@ -7498,7 +7498,7 @@ function btGraphGet(key) {
    (rec.blobSha); it downloads again only when the pointer names another sha256. ONE encode and ONE decode function: btTrendBlobEncode/Decode. */
 
 var BT_SHARE_MAGIC = 'CHT1';
-var BT_SHARE_WAITING = 'waiting for the end of the zip run';
+var BT_SHARE_WAITING = 'waiting for the end of the zip run'; // a flag value in the unit records of the browsers, not a text on the page: a unit with it uploads in the next step (btTzShareStep)
 
 /** Sharing works only with the backend on (the gate of the picture store) and a browser that can gzip. */
 function btShareAvailable() {
@@ -7701,7 +7701,7 @@ function btShareStoreUnit(projId, bldgId, key, rec, base) {
 }
 
 /**
- * The zip loader stores a zip locally only: the unit waits (rec.notShared, a local flag) for the end of the run, where btTzShareStep uploads it ONCE.
+ * The zip loader stores a zip locally only: the unit waits (rec.notShared, a local flag) for the next upload step of the run (btTzShareStep: the start, a batch every BT_TZ_SHARE_BATCH_MS, the end).
  * blobSha stays what the local copy had, so the upload step still fetches a pointed file this browser never merged.
  */
 function btShareDeferUnit(key, rec, local, blob) {
@@ -7727,22 +7727,38 @@ function btShareSavePointers(projId, entries) {
 }
 
 /**
- * The end of a zip run (done, limit or error): upload every local unit that is not shared yet, ONCE each: the units this run touched (flag
+ * The upload step of the zip loader: upload every local unit that is not shared yet, ONCE each: the units the run touched (flag
  * BT_SHARE_WAITING), units kept from an earlier failure, and units stored before sharing existed (local data, no pointer). Each is merge-safe
  * (btShareBase). waitIdle runs between uploads (the pace of the loader); the pointers are saved at the end, ONE en_bas write per project.
- * Resolves { total, shared, failed }; a failure keeps the "Not shared" flag and saves no pointer. Never rejects.
+ * only: nothing = every unit of every project (the start and the end of a run, "Share them"); { <btGraphKey>: true } = just these units (a batch
+ * during a run: no read of the other unit records). Steps run one after the other (two callers never upload at once).
+ * Resolves { total, shared, failed, sharedKeys }; a failure keeps the "Not shared" reason on the unit and saves no pointer (the next step tries
+ * again). Never rejects.
  */
-function btTzShareStep(waitIdle, emit) {
-  var result = { total: 0, shared: 0, failed: 0 };
+var _btShareStepChain = Promise.resolve();
+function btTzShareStep(waitIdle, emit, only) {
+  var step = _btShareStepChain.then(function () {
+    return btTzShareStepNow(waitIdle, emit, only);
+  });
+  _btShareStepChain = step;
+  return step;
+}
+
+function btTzShareStepNow(waitIdle, emit, only) {
+  var result = { total: 0, shared: 0, failed: 0, sharedKeys: [] };
   if (!btShareAvailable()) return Promise.resolve(result);
   var todo = [];
   var byProject = {};
   return Promise.all(
-    btGraphScopeUnits({ projId: null, bldgId: null }).map(function (u) {
-      return btGraphGet(btGraphKey(u.projId, u.bldgId, u.tag)).then(function (rec) {
-        if (rec && (rec.notShared || !u.blob)) todo.push({ u: u, rec: rec });
-      });
-    }),
+    btGraphScopeUnits({ projId: null, bldgId: null })
+      .filter(function (u) {
+        return !only || only[btGraphKey(u.projId, u.bldgId, u.tag)];
+      })
+      .map(function (u) {
+        return btGraphGet(btGraphKey(u.projId, u.bldgId, u.tag)).then(function (rec) {
+          if (rec && (rec.notShared || !u.blob)) todo.push({ u: u, rec: rec });
+        });
+      }),
   )
     .then(function () {
       result.total = todo.length;
@@ -7758,7 +7774,10 @@ function btTzShareStep(waitIdle, emit) {
               return btShareStoreUnit(u.projId, u.bldgId, key, rec, base).then(function (pointer) {
                 (byProject[u.projId] = byProject[u.projId] || []).push({ bldgId: u.bldgId, tag: u.tag, rec: rec, pointer: pointer });
                 if (rec.notShared) result.failed++;
-                else result.shared++;
+                else {
+                  result.shared++;
+                  result.sharedKeys.push(key);
+                }
               });
             })
             .then(waitIdle);
@@ -8581,7 +8600,7 @@ function btGraphScopeUnits(scope) {
 }
 
 /**
- * The points of ONE unit of the Trend Graphs, added to a graph state { points, missing, unitFlags, remoteUnits } (the one place that makes them:
+ * The points of ONE unit of the Trend Graphs, added to a graph state { points, missing, unitFlags, remoteUnits, waiting } (the one place that makes them:
  * the full draw and the refresh while the loader works both call it). rec: the samples of this browser (null = none here).
  */
 function btGraphAddUnit(state, u, rec, sharing, all) {
@@ -8616,8 +8635,10 @@ function btGraphAddUnit(state, u, rec, sharing, all) {
     state.missing.push(all ? u.projName + ' / ' + u.bldgName + ' / ' + u.label : u.label);
     return;
   }
-  if (sharing && rec.notShared) state.unitFlags[unitKey] = { label: u.label, kind: 'Not shared', reason: rec.notShared };
-  else if (sharing && !u.blob) state.unitFlags[unitKey] = { label: u.label, kind: 'Not shared', reason: 'not uploaded yet' };
+  // "Not shared" is a real problem (the upload failed, sharing is off, the file could not be read). A unit that waits for an upload step is no fault:
+  // it is counted in state.waiting; the loader says it, and the page uploads it by itself when no run is active (btGraphAutoShare).
+  if (sharing && rec.notShared && rec.notShared !== BT_SHARE_WAITING) state.unitFlags[unitKey] = { label: u.label, kind: 'Not shared', reason: rec.notShared };
+  else if (sharing && (rec.notShared === BT_SHARE_WAITING || !u.blob)) state.waiting[unitKey] = true;
   rec.points.forEach(function (p) {
     var kind = btGraphKind(p.name, p.y);
     state.points.push({
@@ -8675,8 +8696,9 @@ function btRenderTrendGraphIn(host, scope) {
     var missing = []; // units whose samples are nowhere (not here, not shared): named in the summary line, never skipped without a word
     var unitFlags = {}; // unit key -> { label, kind, reason }: shown on the unit and in the summary line
     var remoteUnits = {}; // unit key -> unit: shared, not in this browser (or an older copy): downloaded only when one of its points is selected
+    var waiting = {}; // unit key -> true: local data that waits for an upload step (not a fault)
     recs.forEach(function (rec, ri) {
-      btGraphAddUnit({ points: points, missing: missing, unitFlags: unitFlags, remoteUnits: remoteUnits }, units[ri], rec, sharing, all);
+      btGraphAddUnit({ points: points, missing: missing, unitFlags: unitFlags, remoteUnits: remoteUnits, waiting: waiting }, units[ri], rec, sharing, all);
     });
     if (!points.length) {
       host.innerHTML =
@@ -8700,6 +8722,7 @@ function btRenderTrendGraphIn(host, scope) {
       missing: missing,
       unitFlags: unitFlags,
       remoteUnits: remoteUnits,
+      waiting: waiting,
       loading: {},
       stamps: btGraphStamps(units),
       loadMs: Date.now() - t0,
@@ -8724,6 +8747,7 @@ function btRenderTrendGraphIn(host, scope) {
         });
     btGraphResetWindow();
     btGraphBuild();
+    btGraphAutoShare();
     if (_btTemplate.id && !(all && _btTree.sel)) btTemplateApply(); // a chosen template stays true after a new render
     else if (all) {
       if (!any && !_btTree.sel) btTreeSelectNewest(); // nothing chosen yet: the unit with the newest data, not six loose points
@@ -8812,6 +8836,7 @@ function btGraphRefreshUnits() {
       });
       delete ctx.unitFlags[unitKey];
       delete ctx.remoteUnits[unitKey];
+      delete ctx.waiting[unitKey];
       btGraphAddUnit(ctx, u, recs[i], sharing, true);
       ctx.stamps[unitKey] = u.updatedAt;
     });
@@ -9495,6 +9520,7 @@ function btTemplatePanes(points) {
  * and btImportTrendZipUnits (one store, ONE en_bas_<projId> write per project of the zip).
  * Samples stay in this browser (IndexedDB); only the small en_bas_<projId> key syncs. The ledger is local too. */
 var BT_TZ_READER_URL = 'http://127.0.0.1:8899'; // the reader of this PC (tools/trend-zip-reader.js); the page CSP (connect-src) names this address
+var BT_TZ_SHARE_BATCH_MS = 5 * 60 * 1000; // the loader uploads the units it stored at most this often during a run (every upload is a new server file and one more download of the nightly backup)
 var BT_TZ_DEFAULT_GAP_S = 60; // seconds to wait between two zips (a visible setting on the page)
 var BT_TZ_IDLE_TIMEOUT_MS = 600000; // the sync queue must empty within 10 minutes, else the run stops
 var BT_TZ_NO_MATCH = 'No Equipment Matrix match in any project: not loaded';
@@ -9926,7 +9952,9 @@ function btTzUnionStored(first, second) {
  * flush() -> { zipName: ledger part }, end(summary) }. It gets the parsed zip at once and saves its own results (flush) without waiting for the pace.
  * Two lanes: the READ lane reads and parses each zip once (disk, parse, consumers), at once, one zip in memory plus the queue; the STORE lane stores the
  * samples of the zips one after the other (btTzStorePlan, local) with the pace of the shared database: after each zip the ledger row is written, then
- * waitIdle (no pending write), then the gap. The unit files are uploaded at the end (btTzShareStep, waitIdle between uploads).
+ * waitIdle (no pending write), then the upload batch when due (btTzShareStep: the units this run stored, at most every BT_TZ_SHARE_BATCH_MS), then the gap.
+ * The upload steps: at the START (units that wait from an earlier run: a closed page), a batch between two zips, and at the END (every unit that waits).
+ * opts.shareBatchMs and opts.now (a test sets them).
  * A zip that cannot be read, a unit that cannot be stored and a consumer error are noted (the ledger row, the events) and the other zips go on.
  * Resolves { loaded: [result], failed: [{ zip, reason }], stopped: 'done' | 'error', error: { zip, message }, newest, shared }.
  */
@@ -9944,6 +9972,8 @@ function btTzRun(opts) {
       return btTzWaitNoPendingWrites(sleep);
     };
   var gapMs = opts.gapMs === undefined ? BT_TZ_DEFAULT_GAP_S * 1000 : opts.gapMs;
+  var shareBatchMs = opts.shareBatchMs === undefined ? BT_TZ_SHARE_BATCH_MS : opts.shareBatchMs;
+  var now = opts.now || Date.now;
   var emit = opts.onEvent || function () {};
   var consumers = opts.consumers || [];
   var summary = { loaded: [], failed: [], stopped: 'done', error: null, newest: 0, shared: null, files: [], total: 0, consumerOnly: 0 };
@@ -9960,6 +9990,10 @@ function btTzRun(opts) {
   var storeDead = false;
   var saving = Promise.resolve();
   var dirty = false;
+  var shareKeys = {}; // the units this run stored that wait for an upload: { btGraphKey: true } (a batch reads only these records)
+  var lastShareAt = 0;
+  var startShare = null; // the result of the upload step at the start (the full check of every unit)
+  var storedAny = false;
 
   function wait(name) {
     return new Promise(function (resolve) {
@@ -10152,6 +10186,19 @@ function btTzRun(opts) {
     );
   }
 
+  /** The batch: upload the units this run stored, when BT_TZ_SHARE_BATCH_MS passed since the last step. A failed unit stays in the set (the next batch tries again). */
+  function shareBatch() {
+    var keys = Object.keys(shareKeys);
+    if (!keys.length || now() - lastShareAt < shareBatchMs) return Promise.resolve();
+    return btTzShareStep(waitIdle, emit, shareKeys).then(function (result) {
+      lastShareAt = now();
+      result.sharedKeys.forEach(function (key) {
+        delete shareKeys[key];
+      });
+      emit({ type: 'share-waiting', count: Object.keys(shareKeys).length });
+    });
+  }
+
   function storeLane() {
     function next() {
       if (!queue.length) {
@@ -10165,6 +10212,13 @@ function btTzRun(opts) {
       return storeJob(job)
         .then(function (result) {
           storedUnits = result.units;
+          if (btShareAvailable()) {
+            (result.storedKeys || []).forEach(function (stored) {
+              shareKeys[btGraphKey(stored.projId, stored.bldgId, stored.tag)] = true;
+              storedAny = true;
+            });
+            emit({ type: 'share-waiting', count: Object.keys(shareKeys).length });
+          }
           sampleJobsLeft--;
           handled++;
           if (result.failedStore) fail(job.file, result.notUsable);
@@ -10176,13 +10230,19 @@ function btTzRun(opts) {
           emit({ type: 'waiting-writes' });
           return waitIdle();
         })
+        .then(shareBatch)
         .then(function () {
           if (sampleJobsLeft <= 0 || !storedUnits) return next(); // no pause after a zip that stored nothing: no write was made
           emit({ type: 'waiting-gap', ms: gapMs });
           return sleep(gapMs).then(next);
         });
     }
-    return next();
+    // the start: units that wait from an earlier run (a page closed in the middle of it) are uploaded before the first new zip is stored
+    return btTzShareStep(waitIdle, emit).then(function (result) {
+      startShare = result;
+      lastShareAt = now();
+      return next();
+    });
   }
 
   return Promise.all([opts.reader.list(), btTzLedgerGet()])
@@ -10239,7 +10299,10 @@ function btTzRun(opts) {
       },
     )
     .then(function () {
-      return btTzShareStep(waitIdle, emit).then(function (shared) {
+      // the end: every unit that waits. When the start step ran and this run stored nothing, that step was the full check already.
+      var end = startShare && !storedAny ? Promise.resolve(startShare) : btTzShareStep(waitIdle, emit);
+      return end.then(function (shared) {
+        emit({ type: 'share-waiting', count: 0 });
         summary.shared = shared;
         return Promise.all(
           consumers.map(function (consumer) {
@@ -10254,7 +10317,7 @@ function btTzRun(opts) {
 
 /* ---- page: the button, the run list ---- */
 
-var _btTz = { line: '', base: '', detail: '', rows: [], open: false, progress: '', choose: [], problems: [], transient: [], shareText: '', wired: false };
+var _btTz = { line: '', base: '', detail: '', rows: [], open: false, progress: '', choose: [], problems: [], transient: [], shareText: '', shareWaiting: 0, wired: false };
 var BT_TZ_ROWS_SHOWN = 60; // the run list shows the newest rows (the problem list above it holds every open item)
 var _btTzChoice = { loader: [], window: [] }; // the path buildings of the choice lists on screen (btTzChoiceHtml), by index
 
@@ -10677,6 +10740,7 @@ function btTzOnEvent(e) {
     paintOnly = false;
   } else if (e.type === 'waiting-writes') _btTz.detail = 'Waiting for the saved data to sync.';
   else if (e.type === 'waiting-gap') _btTz.detail = 'Pause of ' + btTzSecondsText(e.ms) + ' before the next zip.';
+  else if (e.type === 'share-waiting') _btTz.shareWaiting = e.count;
   else if (e.type === 'sharing') _btTz.detail = 'Sharing ' + e.total + (e.total === 1 ? ' unit' : ' units') + '.';
   else if (e.type === 'shared') {
     _btTz.shareText = e.shared + ' of ' + e.total + ' units shared' + (e.failed ? ', ' + e.failed + ' not shared' + (e.message ? ' (' + e.message + ')' : ' (the unit list shows the reason)') : '') + '.';
@@ -10692,7 +10756,12 @@ function btTzOnEvent(e) {
 
 /** The one line of the run: what the loader does now, or the result of the last run. Both pages show it. */
 function btFolderLineText() {
-  return _btTz.base ? _btTz.base + (_btTz.detail ? ' ' + _btTz.detail : '') : _btTz.line;
+  return _btTz.base ? _btTz.base + (_btTz.detail ? ' ' + _btTz.detail : '') + (_btTz.shareWaiting ? ' ' + btTzShareWaitingText(_btTz.shareWaiting) : '') : _btTz.line;
+}
+
+/** A unit that waits for the next upload step of a live run is no fault: the line says it in plain words. */
+function btTzShareWaitingText(count) {
+  return count + (count === 1 ? ' unit uploads' : ' units upload') + ' in the next step.';
 }
 /* ---- the folder run of both pages (Trend Graphs and VAV Check): ONE run, one read of each zip, one ledger ---- */
 
@@ -10844,6 +10913,7 @@ function btFolderRunOnce(options) {
   }
   _btTz.base = 'Reading the list of zips...';
   _btTz.detail = '';
+  _btTz.shareWaiting = 0;
   _btTz.transient = [];
   btTzRenderLoader();
   return btTzRun({
@@ -10879,6 +10949,7 @@ function btTzFinish(summary) {
   });
   _btTz.base = '';
   _btTz.detail = '';
+  _btTz.shareWaiting = 0;
   return btTzLoadStatus(summary).then(function () {
     var count = btTzProblemGroups(_btTz.problems.concat(_btTz.transient)).length;
     if (count) parts.push(btTzAttentionText(count) + ' (see below).');
@@ -10984,7 +11055,18 @@ function btGraphRenderSummary() {
   if (btn) btn.addEventListener('click', btGraphShareClick);
 }
 
-/** "Share them": uploads every unit without a pointer with the loader's own step (btTzShareStep), then draws the page again so the flags update. */
+var _btGraphAutoTried = ''; // the waiting units the page already started an upload for (no endless loop when an upload step ends early)
+
+/** Units wait for an upload and no zip run is active: the page starts the upload by itself (the same step as "Share them"). The button stays for failures. */
+function btGraphAutoShare() {
+  if (!_btG || !_btG.waiting || _btGraphSharing || _btFolder.running || !btShareAvailable()) return;
+  var waitingKeys = Object.keys(_btG.waiting).sort().join(',');
+  if (!waitingKeys || waitingKeys === _btGraphAutoTried) return;
+  _btGraphAutoTried = waitingKeys;
+  btGraphShareClick();
+}
+
+/** "Share them" (a failed upload): uploads every unit without a pointer with the loader's own step (btTzShareStep), then updates the flags of the page. */
 function btGraphShareClick() {
   if (_btGraphSharing || !_btG) return;
   var host = _btG.host;
@@ -11009,7 +11091,9 @@ function btGraphShareClick() {
   };
   btTzShareStep(waitIdle, emit).then(function () {
     _btGraphSharing = false;
-    btRenderTrendGraphIn(host, scope);
+    if (scope.projId !== null) return btRenderTrendGraphIn(host, scope);
+    // the page of all units: only the flags change; the graph, the zoom and the tree row stay (the upload can start by itself while a person looks at the graph)
+    return btGraphRefreshUnits().then(btGraphRenderSummary);
   });
 }
 

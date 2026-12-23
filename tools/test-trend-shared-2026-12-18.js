@@ -412,7 +412,7 @@ async function main() {
     const ptr7 = (await A.page.evaluate(() => window.__pointer('AHU-1'))).blob;
     ok(res7.notShared.length === 0 && ptr7.key === key1 && srv.blobs.size === blobsBefore7, '7. loading the same data again gives the same key, no new blob (' + srv.blobs.size + ')');
 
-    // ================= 8. the zip loader uploads at the END of the run =================
+    // ================= 8. the zip loader uploads in steps of the run =================
     console.log('[8. loader: end of run]');
     const loaderZip = (tag, pts) => ({ projects: [{ projId: 424242, projName: 'Synthetic Project', matched: [Object.assign({ unitPath: 'Site / ' + tag }, spec(tag, pts))] }] });
     await A.page.evaluate(() => {
@@ -488,6 +488,33 @@ async function main() {
     });
     ok(run8.stopped === 'done' && run8.shared.shared === 1 && srv.blobs.size === blobs8d + 1 && run8.ev.indexOf('sharing') >= 0, '8. btTzRun ends with the sharing step: ' + JSON.stringify(run8.shared) + ' events ' + run8.ev.join());
 
+    // 8e. the page opens while a unit waits and no run is active: it uploads by itself, without a "Not shared" line; the zoom and the selection stay
+    await A.page.evaluate((p) => window.__zip(p), loaderZip('WAIT-1', [series('Temp', 40, T0, 300000, (i) => 40 + (i % 5), true)]));
+    const blobs8e = srv.blobs.size;
+    const auto8 = await A.page.evaluate(async () => {
+      const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+      const realStep = btTzShareStep;
+      let open;
+      const gate = new Promise((r) => (open = r));
+      let calls = 0;
+      btTzShareStep = function (idle, emit, only) { calls++; return gate.then(() => realStep(idle, emit, only)); }; // the upload waits until the view is zoomed
+      btRenderTrendGraphsPage();
+      for (let i = 0; i < 100 && !calls; i++) await wait(100);
+      const summary = document.getElementById('tg-sum').innerText;
+      const drawn = _btG;
+      const middle = (_btG.t0 + _btG.t1) / 2;
+      btGraphSetWindow(middle, _btG.t1);
+      const before = { t0: _btG.t0, t1: _btG.t1, selected: Object.keys(_btG.selected).sort().join() };
+      open();
+      for (let i = 0; i < 100 && !(window.__pointer('WAIT-1') || {}).blob; i++) await wait(100);
+      await wait(500);
+      btTzShareStep = realStep;
+      return { calls, summary, button: !!document.getElementById('tg-share'), sameDraw: _btG === drawn, before, after: { t0: _btG.t0, t1: _btG.t1, selected: Object.keys(_btG.selected).sort().join() }, waiting: Object.keys(_btG.waiting).length, blob: !!window.__pointer('WAIT-1').blob };
+    });
+    ok(auto8.calls === 1 && auto8.blob && srv.blobs.size === blobs8e + 1 && auto8.waiting === 0, '8e. a waiting unit uploads by itself when the page opens: ' + JSON.stringify({ calls: auto8.calls, blob: auto8.blob, waiting: auto8.waiting }));
+    ok(!/Not shared/.test(auto8.summary) && !auto8.button, '8e. a unit that waits is not called "Not shared" and has no button: "' + auto8.summary.replace(/\n/g, ' | ') + '"');
+    ok(auto8.sameDraw && JSON.stringify(auto8.before) === JSON.stringify(auto8.after), '8e. the zoom and the selected points stay after the upload');
+
     // ================= 9. the grouped summary (backlog 6c55ba3a) =================
     console.log('[9. grouped summary]');
     await B.page.evaluate(() => btRenderTrendGraphsPage());
@@ -530,9 +557,11 @@ async function main() {
     await B.page.click('#tg-share');
     await B.page.waitForFunction(() => window.__stepCalls === 1, null, { timeout: 10000 });
     ok(true, '9. the button calls btTzShareStep (' + (await B.page.evaluate(() => window.__stepCalls)) + ' call)');
+    await B.page.waitForFunction(() => { const b = document.getElementById('tg-share'); return !!b && !b.disabled && /Share them/.test(b.textContent); }, null, { timeout: 15000 });
+    ok(/89 of 91 units shared, 2 not shared/.test(await B.page.locator('#tg-share-msg').innerText()), '9. after the step the button works again and the line gives the result: ' + (await B.page.locator('#tg-share-msg').innerText()));
+    await B.page.evaluate(() => { btShareAvailable = window.__realAvail; btTzShareStep = window.__realStep; btRenderTrendGraphsPage(); });
     await B.page.waitForFunction(() => { const e = document.getElementById('tg-sum'); return !!e && /Data: /.test(e.textContent) && !e.textContent.includes('90 units'); }, null, { timeout: 15000 });
-    await B.page.evaluate(() => { btShareAvailable = window.__realAvail; btTzShareStep = window.__realStep; });
-    ok(true, '9. the page is drawn again after the step (the flags come from the stored data)');
+    ok(true, '9. a new draw of the page takes the flags from the stored data');
 
     // ================= 10. a tag with "|" (WebCTRL "Room | Unit") is shared (backlog 6c55ba3a) =================
     console.log('[10. tag with a bar]');
