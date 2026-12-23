@@ -700,13 +700,11 @@
     return count ? ' ' + plural(count, 'point', 'points') + ' with no sample (not trended).' : '';
   }
 
-  // Reads the trend zips one at a time (one zip in memory), matches each unit of a zip to a box by building, area and program of the path,
-  // works out the proofs and keeps only the results. One entry per zip: { name, used, lines, items, fromReader, unmatched }.
+  // Matches the units of a parsed zip (btReadTrendZip) to the boxes of one project by building, area and program of the path, works out the proofs
+  // and keeps only the results. The import buttons (readTrendFiles) and the shared folder run (vavFolderConsumer) both use it: ONE matcher.
+  // fill(entry, name, merged) puts the items and the lines of the zip into the entry { name, used, lines, items, fromReader, unmatched };
   // `unmatched` is true when a unit of the zip found no box (a later point list report may fit it).
-  async function readTrendFiles(pid, files) {
-    var entries = files.map(function (file) {
-      return { name: file.name, used: false, lines: [], items: [], fromReader: false, unmatched: false };
-    });
+  function trendMatcher(pid) {
     var first = storeOf(pid);
     var targets = VavCheck.trendTargets(first);
     var boxInfo = {}; // building -> { key -> evaluated box } (the setpoints of the newest report)
@@ -719,38 +717,57 @@
       }
       return boxInfo[building][key];
     }
-    for (var i = 0; i < files.length; i++) {
-      var file = files[i];
-      try {
-        var merged = await btReadTrendZip(await file.arrayBuffer());
+    return {
+      fill: async function (entry, name, merged) {
         if (merged.notRead && merged.notRead.length) {
-          entries[i].noSample = merged.notRead.length;
-          entries[i].lines.push(noSampleLine(merged.notRead));
+          entry.noSample = merged.notRead.length;
+          entry.lines.push(noSampleLine(merged.notRead));
         }
         if (!merged.units || !merged.units.length) {
-          entries[i].lines.push('the zip holds no one-point trend files with a path, so it cannot be matched to a box.');
-          entries[i].unmatched = true;
-          continue;
+          entry.lines.push('the zip holds no one-point trend files with a path, so it cannot be matched to a box.');
+          entry.unmatched = true;
+          return;
         }
         var plan = VavCheck.planTrendUnits(merged.units, targets);
         plan.unmatched.forEach(function (one) {
-          entries[i].lines.push('not matched: ' + one.reason + '.');
-          entries[i].unmatched = true;
+          entry.lines.push('not matched: ' + one.reason + '.');
+          entry.unmatched = true;
         });
         for (var m = 0; m < plan.matched.length; m++) {
           var one = plan.matched[m];
           var box = boxOf(one.target.building, one.target.key);
           var evidence = VavCheck.trendEvidence(one.series, { since: VavCheck.sinceOf(first, one.target.building), setpoints: box ? box.setpoints : null, facts: box ? box.facts : null });
-          entries[i].items.push({ target: one.target, record: VavCheck.trendRecord(file.name, Date.now(), evidence) });
+          entry.items.push({ target: one.target, record: VavCheck.trendRecord(name, Date.now(), evidence) });
           await btYieldToBrowser(); // a zip of a whole building holds many boxes
         }
+      },
+    };
+  }
+  function trendEntry(name) {
+    return { name: name, used: false, lines: [], items: [], fromReader: false, unmatched: false };
+  }
+  // A zip that could not be read or is no trend zip: the line says why.
+  function trendFailure(entry, e) {
+    if (e && e.notRead) {
+      entry.noSample = e.notRead.length;
+      entry.lines.push('holds no sample. ' + noSampleLine(e.notRead));
+    } else if (e && e.notUsable) entry.lines.push('is not a trend zip (' + e.message.replace(/\.$/, '') + ').');
+    else entry.lines.push('could not be read (' + (e && e.message ? e.message : e) + ').');
+    entry.fromReader = !!(e && e.fromReader);
+  }
+
+  // Reads the trend zips of the import buttons one at a time (one zip in memory). One entry per zip.
+  async function readTrendFiles(pid, files) {
+    var entries = files.map(function (file) {
+      return trendEntry(file.name);
+    });
+    var matcher = trendMatcher(pid);
+    for (var i = 0; i < files.length; i++) {
+      var file = files[i];
+      try {
+        await matcher.fill(entries[i], file.name, await btReadTrendZip(await file.arrayBuffer()));
       } catch (e) {
-        if (e && e.notRead) {
-          entries[i].noSample = e.notRead.length;
-          entries[i].lines.push('holds no sample. ' + noSampleLine(e.notRead));
-        } else if (e && e.notUsable) entries[i].lines.push('is not a trend zip (' + e.message.replace(/\.$/, '') + ').');
-        else entries[i].lines.push('could not be read (' + (e && e.message ? e.message : e) + ').');
-        entries[i].fromReader = !!(e && e.fromReader);
+        trendFailure(entries[i], e);
       }
     }
     return entries;
@@ -822,12 +839,8 @@
   var FOLDER_LOOKBACK = 10; // with no saved report: the newest owned point list among the newest 10 files
   var folderState = { running: false, again: null, promise: null, line: '', lines: [], title: '', redrawWaiting: false };
 
-  // True on the local site only. A test page on another port never reads the folder by itself (a refused connection also logs an error).
-  window.vcFolderAutoAllowed = function (hostname, port) {
-    return btTzLoaderAvailable(hostname) && String(port) === '8888';
-  };
   function folderShown() {
-    return window.vcFolderAutoAllowed(window.location.hostname, window.location.port) || !!folderState.line;
+    return btFolderAutoAllowed(window.location.hostname, window.location.port) || !!folderState.line;
   }
   function folderLedgerKey(pid) {
     return 'vavcheckfolder|' + pid;
@@ -932,7 +945,193 @@
     return ids.sort().join(';');
   }
 
-  // One run for the selected project. Returns nothing; the result is the status line (and the saved data).
+  // --- the VAV Check as a user of the shared folder run -------------------------------------------------------------------------
+  // The zips of the folder are read ONCE by the shared run (bas-trends.js btFolderLoad / btTzRun): it hands each parsed zip to this consumer, which
+  // matches the units to the boxes of every project that has VAV Check data and saves the trend results (not the samples, those go to the Trend Graphs).
+  // The ledger is the one of the shared run (the zip row, part "vav": { "<projectId>": { datesKey, listsKey, unmatched } }).
+  // A zip is used for a project only when its file time is not before the program update date of the project's buildings. It is used again when
+  // that date changed (datesKey) or, when a unit found no box, when the saved point list reports changed (listsKey).
+  var vavFolder = { ledger: null, files: {}, projects: [], runAt: 0 };
+
+  // The zips an older version of this page handled (the local record "vavcheckfolder|<projectId>") count as handled here: they are taken over once.
+  async function vavAdoptOldRows(ledger) {
+    if (ledger.adopted && ledger.adopted.vav) return false;
+    var projects = projectsList();
+    for (var i = 0; i < projects.length; i++) {
+      var pid = projects[i].id;
+      var old = await folderLedgerGet(pid);
+      Object.keys(old.zips).forEach(function (name) {
+        var oldRow = old.zips[name];
+        if (!/\.zip$/i.test(name) || oldRow.deleted || !oldRow.datesKey) return;
+        var row = ledger.zips[name];
+        if (row && (row.size !== oldRow.size || row.mtime !== oldRow.mtime)) return; // the file changed since: nothing to take over
+        row = ledger.zips[name] = row || { size: oldRow.size, mtime: oldRow.mtime };
+        row.vav = row.vav || {};
+        if (!row.vav[pid]) row.vav[pid] = { datesKey: oldRow.datesKey, listsKey: oldRow.listsKey, unmatched: !!oldRow.unmatched };
+      });
+    }
+    ledger.adopted = Object.assign({}, ledger.adopted, { vav: true });
+    return true;
+  }
+
+  function vavProjectOf(pid) {
+    var store = storeOf(pid);
+    var dates = updateDates(store);
+    var earliest = Object.keys(dates).reduce(function (least, building) {
+      return !least || dates[building] < least ? dates[building] : least;
+    }, 0);
+    return {
+      pid: pid,
+      store: store,
+      earliest: earliest,
+      datesKey: 'rule ' + VavCheck.TREND_RULE_VERSION + ';' + Object.keys(dates).sort().map(function (building) { return building + '=' + dates[building]; }).join(';'),
+      listsKey: listsKeyOf(store),
+      matcher: earliest ? trendMatcher(pid) : null,
+      entries: [], // read, not saved yet
+      all: [], // every entry of this run (the lines of the status)
+      boxKeys: {},
+      parts: {}, // zip name -> the ledger part
+      olderZips: 0,
+      zipsListed: 0,
+    };
+  }
+  // Does the project use this zip? (a file time before the program update date: no; a part with the same dates and lists: no)
+  function vavWants(project, file, row) {
+    if (!project.earliest || file.mtime < project.earliest) return false;
+    var part = row && row.vav && row.vav[project.pid];
+    return !part || part.datesKey !== project.datesKey || (!!part.unmatched && part.listsKey !== project.listsKey);
+  }
+
+  var vavConsumer = {
+    id: 'vav',
+    begin: async function (files, ledger) {
+      vavFolder.ledger = ledger;
+      vavFolder.files = {};
+      files.forEach(function (file) {
+        vavFolder.files[file.name] = file;
+      });
+      var changed = await vavAdoptOldRows(ledger);
+      vavFolder.projects = projectsList()
+        .filter(function (project) {
+          return Object.keys(storeOf(project.id).buildings).length;
+        })
+        .map(function (project) {
+          var one = vavProjectOf(String(project.id));
+          var before = vavFolder.projects.filter(function (prev) { return prev.pid === one.pid; })[0];
+          if (before) { // what the last run did and no status line has shown yet
+            one.all = before.all;
+            one.boxKeys = before.boxKeys;
+          }
+          one.zipsListed = files.length;
+          one.olderZips = one.earliest ? files.filter(function (file) { return file.mtime < one.earliest; }).length : 0;
+          return one;
+        });
+      return changed;
+    },
+    wants: function (file, row) {
+      return vavFolder.projects.some(function (project) {
+        return vavWants(project, file, row);
+      });
+    },
+    use: async function (file, read) {
+      var row = vavFolder.ledger.zips[file.name];
+      var current = row && row.size === file.size && row.mtime === file.mtime ? row : null;
+      for (var i = 0; i < vavFolder.projects.length; i++) {
+        var project = vavFolder.projects[i];
+        if (!vavWants(project, file, current)) continue;
+        var entry = trendEntry(file.name);
+        await project.matcher.fill(entry, file.name, read);
+        project.entries.push(entry);
+        project.all.push(entry);
+      }
+    },
+    fail: async function (file, why, error) {
+      var row = vavFolder.ledger.zips[file.name];
+      var current = row && row.size === file.size && row.mtime === file.mtime ? row : null;
+      vavFolder.projects.forEach(function (project) {
+        if (!vavWants(project, file, current)) return;
+        var entry = trendEntry(file.name);
+        trendFailure(entry, error);
+        project.entries.push(entry);
+        project.all.push(entry);
+      });
+    },
+    // Saves the results of the zips read so far (one write for each project); the ledger parts of these zips are returned.
+    flush: async function () {
+      var parts = {};
+      for (var i = 0; i < vavFolder.projects.length; i++) {
+        var project = vavFolder.projects[i];
+        if (!project.entries.length) continue;
+        var saved = await saveTrends(project.pid, project.entries, FOLDER_CAUSE);
+        saved.boxKeys.forEach(function (key) { project.boxKeys[key] = true; });
+        var listsKey = listsKeyOf(storeOf(project.pid));
+        project.entries.forEach(function (entry) {
+          var row = vavFolder.ledger.zips[entry.name];
+          var file = vavFolder.files[entry.name];
+          var kept = row && file && row.size === file.size && row.mtime === file.mtime && row.vav ? row.vav : {};
+          parts[entry.name] = Object.assign({}, kept, parts[entry.name] || {});
+          parts[entry.name][project.pid] = { datesKey: project.datesKey, listsKey: listsKey, unmatched: entry.unmatched };
+        });
+        project.entries = [];
+        if (saved.savedCount && state.pid === project.pid && pageVisible()) redrawWhenSafe();
+      }
+      return parts;
+    },
+  };
+  btFolderRegister(vavConsumer);
+
+  // The status of the zips of the last run for the project of the page: the words that follow the point list part of the line.
+  function zipStatus(pid) {
+    var project = vavFolder.projects.filter(function (one) { return one.pid === String(pid); })[0];
+    if (!project) return { entries: [], savedCount: 0, standing: [], note: '' };
+    var standing = [];
+    if (project.olderZips) standing.push(plural(project.olderZips, 'older zip', 'older zips') + ' not read: saved before the program update.');
+    var note = !project.earliest && project.zipsListed ? 'Set the program update date to load the trend zips.' : '';
+    return { entries: project.all, savedCount: Object.keys(project.boxKeys).length, standing: standing, note: note };
+  }
+
+  // The line of the folder check: the point list reports (lead) and the trend zips of the last shared run. Shown for the project of the page.
+  function composeFolderLine(pid, lead) {
+    lead = lead || { plEntries: [], standing: [], boxKeys: {} };
+    var zips = zipStatus(pid);
+    var parts = [];
+    if (lead.plEntries.length) parts.push(plural(lead.plEntries.length, 'report', 'reports'));
+    if (zips.entries.length) parts.push(plural(zips.entries.length, 'trend zip', 'trend zips'));
+    var allEntries = lead.plEntries.concat(zips.entries);
+    var already = allEntries.filter(function (one) { return !one.used && one.alreadySaved; }).length;
+    var notUsed = allEntries.filter(function (one) { return !one.used && !one.alreadySaved; }).length;
+    var savedKeys = Object.assign({}, lead.boxKeys);
+    var savedCount = Object.keys(savedKeys).length + zips.savedCount;
+    var line = 'Folder checked ' + folderClock() + ': ' + (parts.length ? parts.join(' and ') + ' read.' : 'no new files.');
+    if (savedCount) line += ' Results saved for ' + plural(savedCount, 'box', 'boxes') + '.';
+    if (already) line += ' ' + plural(already, 'file is', 'files are') + ' already saved.';
+    if (notUsed) line += ' ' + plural(notUsed, 'file', 'files') + ' not used.';
+    line += noSampleText(zips.entries);
+    if (zips.note) line += ' ' + zips.note;
+    vavFolder.projects.forEach(function (project) {
+      if (project.pid === String(pid)) {
+        project.all = [];
+        project.boxKeys = {};
+      }
+    });
+    if (!setFolderStatus(pid, line, entryLines(allEntries).concat(lead.standing, zips.standing))) return;
+    if (savedCount && pageVisible()) redrawWhenSafe();
+    else if (pageVisible()) paintFolder();
+  }
+
+  // The shared run tells what it does: the line of this page says so while it runs, and gives the result when it has ended (a run that the Trend
+  // Graphs page started has no point list part).
+  btFolderSubscribe(function (event) {
+    if (!state.pid || !pageVisible() || !folderShown()) return;
+    if (event.type === 'finished') {
+      if (!folderState.running) composeFolderLine(state.pid, null);
+    } else if (folderState.running || event.type === 'list') {
+      if (setFolderStatus(state.pid, btFolderLineText(), [])) paintFolder();
+    }
+  });
+
+  // One run for the selected project: the point list reports of the folder, then the zips through the shared run. Returns nothing; the result is the
+  // status line (and the saved data).
   async function runFolder(options) {
     var pid = state.pid;
     if (!pid) return;
@@ -942,9 +1141,9 @@
       return;
     }
     var reader = options.reader || btTzMakeReader(BT_TZ_READER_URL);
-    var listed;
+    var pointLists;
     try {
-      listed = { pointLists: (await reader.pointLists()).files || [], zips: (await reader.list()).files || [] };
+      pointLists = (await reader.pointLists()).files || [];
     } catch (e) {
       if (setFolderStatus(pid, 'The folder reader of this PC does not answer. Use the import buttons.', [])) paintFolder();
       return;
@@ -964,15 +1163,11 @@
       if (ctx === null) throw new Error('The project data is still loading.');
       return !!btTzOwnedBuilding(building, ctx);
     }
-    var standing = []; // lines that stay in the list while they are true
-    var plEntries = [];
-    var zipEntries = [];
-    var savedBoxKeys = {};
-    var zipNote = '';
+    var lead = { plEntries: [], standing: [], boxKeys: {} };
     try {
       // 1. Point lists.
       var newestAt = newestReportAt(store);
-      var stamped = listed.pointLists
+      var stamped = pointLists
         .filter(function (file) {
           return !(rows[file.name] && rows[file.name].deleted);
         })
@@ -986,7 +1181,7 @@
         var row = rows[item.file.name];
         if (!row || !row.foreign || row.size !== item.file.size || row.mtime !== item.file.mtime) return;
         if (row.foreign.some(owns)) delete rows[item.file.name]; // a building of the file is owned now: read the file again
-        else row.foreign.forEach(function (building) { standing.push(item.file.name + ': ' + building + ' is not a building of this project: not loaded.'); });
+        else row.foreign.forEach(function (building) { lead.standing.push(item.file.name + ': ' + building + ' is not a building of this project: not loaded.'); });
       });
       var pendingNames = {};
       btTzPending(stamped.map(function (item) { return item.file; }), { zips: rows }).forEach(function (file) {
@@ -995,27 +1190,9 @@
       var candidates = (newestAt ? stamped.filter(function (item) { return item.at > newestAt; }) : stamped.slice(0, FOLDER_LOOKBACK)).filter(function (item) {
         return pendingNames[item.file.name];
       });
-      // 2. Trend zips: only after the program update date (the samples before it are not used).
-      var dates = updateDates(store);
-      var earliest = Object.keys(dates).reduce(function (least, building) {
-        return !least || dates[building] < least ? dates[building] : least;
-      }, 0);
-      var zipCandidates = [];
-      var datesKey = 'rule ' + VavCheck.TREND_RULE_VERSION + ';' + Object.keys(dates).sort().map(function (building) { return building + '=' + dates[building]; }).join(';');
-      var olderZips = earliest ? listed.zips.filter(function (file) { return file.mtime < earliest; }).length : 0;
-      function zipsToRead(currentStore) {
-        var listsKey = listsKeyOf(currentStore);
-        listed.zips.forEach(function (file) {
-          var row = rows[file.name];
-          if (row && !row.deleted && (row.datesKey !== datesKey || (row.unmatched && row.listsKey !== listsKey))) delete rows[file.name]; // read again
-        });
-        return btTzPending(listed.zips.filter(function (file) { return file.mtime >= earliest; }), { zips: rows });
-      }
-      if (earliest) zipCandidates = zipsToRead(store);
-      var total = candidates.length + zipCandidates.length;
-      if (total && setFolderStatus(pid, 'Reading ' + plural(total, 'new file', 'new files') + ' from the folder.', [])) paintFolder();
+      if (candidates.length && setFolderStatus(pid, 'Reading ' + plural(candidates.length, 'new report', 'new reports') + ' from the folder.', [])) paintFolder();
 
-      // 3. Read and save the point lists.
+      // 2. Read and save the point lists.
       for (var i = 0; i < candidates.length; i++) {
         var one = candidates[i].file;
         var entry = (await readReportFiles([folderFile(one.name, one.mtime, reader.pointListFile)]))[0];
@@ -1028,63 +1205,29 @@
           return false;
         });
         entry.foreign = foreign;
-        plEntries.push(entry);
+        lead.plEntries.push(entry);
         if (!newestAt && entry.items.length) break; // no saved report yet: the newest owned file only
       }
-      var savedReports = await saveReports(pid, plEntries, FOLDER_CAUSE);
-      savedReports.boxKeys.forEach(function (key) { savedBoxKeys[key] = true; });
+      var savedReports = await saveReports(pid, lead.plEntries, FOLDER_CAUSE);
+      savedReports.boxKeys.forEach(function (key) { lead.boxKeys[key] = true; });
 
-      // 4. The zips (the point lists just saved may now match more of them).
-      store = storeOf(pid);
-      if (!earliest && listed.zips.length && Object.keys(store.buildings).length) zipNote = 'Set the program update date to load the trend zips.';
-      if (earliest) {
-        zipCandidates = zipsToRead(store);
-        if (zipCandidates.length && typeof btReadTrendZip !== 'function') {
-          zipNote = 'The trend zip reader is not loaded.';
-        } else if (zipCandidates.length) {
-          zipEntries = await readTrendFiles(pid, zipCandidates.map(function (file) { return folderFile(file.name, file.mtime, reader.file); }));
-          zipEntries.forEach(function (zipEntry, index) { zipEntry.file = zipCandidates[index]; });
-          var savedTrends = await saveTrends(pid, zipEntries, FOLDER_CAUSE);
-          savedTrends.boxKeys.forEach(function (key) { savedBoxKeys[key] = true; });
-        }
-        if (olderZips) standing.push(plural(olderZips, 'older zip', 'older zips') + ' not read: saved before the program update.');
-      }
-
-      // 5. Remember what was handled (a file that could not be fetched is tried again next time).
+      // 3. Remember what was handled (a file that could not be fetched is tried again next time).
       var ledgerNow = await folderLedgerGet(pid);
       var readAt = Date.now();
-      plEntries.forEach(function (plEntry) {
+      lead.plEntries.forEach(function (plEntry) {
         if (plEntry.fromReader) return;
         ledgerNow.zips[plEntry.file.name] = { size: plEntry.file.size, mtime: plEntry.file.mtime, readAt: readAt, foreign: plEntry.foreign };
         if (!plEntry.foreign.length) delete ledgerNow.zips[plEntry.file.name].foreign;
       });
-      var listsKeyNow = listsKeyOf(storeOf(pid));
-      zipEntries.forEach(function (zipEntry) {
-        if (zipEntry.fromReader) return;
-        ledgerNow.zips[zipEntry.file.name] = { size: zipEntry.file.size, mtime: zipEntry.file.mtime, readAt: readAt, datesKey: datesKey, listsKey: listsKeyNow, unmatched: zipEntry.unmatched };
-      });
-      if (plEntries.length || zipEntries.length) await btGraphPut(folderLedgerKey(pid), ledgerNow);
+      if (lead.plEntries.length) await btGraphPut(folderLedgerKey(pid), ledgerNow);
+
+      // 4. The zips: one shared run for both pages (the point lists just saved may now match more of them).
+      await btFolderLoad({ reader: options.reader, gapMs: options.gapMs, sleep: options.sleep, waitIdle: options.waitIdle });
     } catch (e) {
       if (setFolderStatus(pid, 'Folder check stopped: ' + (e && e.message ? e.message : e), [])) paintFolder();
       return;
     }
-    var parts = [];
-    if (plEntries.length) parts.push(plural(plEntries.length, 'report', 'reports'));
-    if (zipEntries.length) parts.push(plural(zipEntries.length, 'trend zip', 'trend zips'));
-    var allEntries = plEntries.concat(zipEntries);
-    var already = allEntries.filter(function (one) { return !one.used && one.alreadySaved; }).length;
-    var notUsed = allEntries.filter(function (one) { return !one.used && !one.alreadySaved; }).length;
-    var savedCount = Object.keys(savedBoxKeys).length;
-    var line = 'Folder checked ' + folderClock() + ': ' + (parts.length ? parts.join(' and ') + ' read.' : 'no new files.');
-    if (savedCount) line += ' Results saved for ' + plural(savedCount, 'box', 'boxes') + '.';
-    if (already) line += ' ' + plural(already, 'file is', 'files are') + ' already saved.';
-    if (notUsed) line += ' ' + plural(notUsed, 'file', 'files') + ' not used.';
-    line += noSampleText(zipEntries);
-    if (zipNote) line += ' ' + zipNote;
-    var lines = entryLines(allEntries).concat(standing);
-    if (!setFolderStatus(pid, line, lines)) return;
-    if (savedCount) redrawWhenSafe();
-    else paintFolder();
+    composeFolderLine(pid, lead);
   }
 
   // One run at a time. A call during a run asks for one more run after it. The promise ends when the last run has ended.
@@ -1112,7 +1255,7 @@
   }
   // The automatic triggers run on the local site only.
   function autoFolderLoad() {
-    if (!window.vcFolderAutoAllowed(window.location.hostname, window.location.port)) return Promise.resolve();
+    if (!btFolderAutoAllowed(window.location.hostname, window.location.port)) return Promise.resolve();
     return loadFromFolder({ auto: true });
   }
   function pageVisible() {

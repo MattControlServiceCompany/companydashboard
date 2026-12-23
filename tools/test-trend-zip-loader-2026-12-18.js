@@ -200,26 +200,14 @@ t('button: only on localhost / 127.0.0.1; a non-local host gets no box and loses
   assert.strictEqual(made, 1, 'the box is inserted on localhost');
 });
 
-t('first run: loads exactly 1 zip, shows the counts, stops with "limit" and the rest waiting', async () => {
-  const sb = makeSandbox();
-  const opts = fastRunOpts(sb, ctx.url, { limit: 1 });
-  const seen = [];
-  opts.onEvent = (e) => seen.push(e.type);
-  const s = await run(sb, opts);
-  assert.strictEqual(s.stopped, 'limit', JSON.stringify(s.error));
-  assert.strictEqual(s.loaded.length, 1);
-  assert.strictEqual(s.remaining, 3);
-  const z = s.loaded[0];
-  assert.strictEqual(z.name, 'Acme A1 CSV (2).zip'); // the first name of the list; it holds the same data as the others of its kind
-  console.log('    counts of the first zip: ' + sb.btTzCountsText(z));
-  ctx.firstCounts = z;
-  deepEq(seen.filter((x) => x === 'zip-start').length, 1);
-});
-
 t('multi-unit zip: every matched unit is stored (own key), the unmatched path is listed and not stored, no building is created, ONE write', async () => {
   const sb = makeSandbox();
-  const s = await run(sb, fastRunOpts(sb, ctx.url, { limit: 1 }));
+  const opts = fastRunOpts(sb, ctx.url);
+  const realList = opts.reader.list;
+  opts.reader = { list: () => realList().then((l) => ({ files: l.files.slice(0, 1) })), file: opts.reader.file }; // the first zip only
+  const s = await run(sb, opts);
   const z = s.loaded[0];
+  assert.strictEqual(z.name, 'Acme A1 CSV (2).zip');
   assert.strictEqual(z.units, 2);
   assert.strictEqual(z.points, 3); // Fan, SAT, DAT
   assert.strictEqual(z.samples, 3 + 4 + 2); // Fan 3 numbers, SAT 4, DAT 2
@@ -273,20 +261,21 @@ t('ledger: a second run loads nothing; a changed zip (size and mtime) is loaded 
   fs.utimesSync(file, new Date(), new Date(Date.now() + 9000));
 });
 
-t('pacing: after each zip it waits until no write is pending, then the gap, then the next zip', async () => {
+t('pacing: each zip that stores units is followed by a wait until no write is pending, then the gap; the reads do not wait for the gap', async () => {
   const sb = makeSandbox();
   const opts = fastRunOpts(sb, ctx.url, { gapMs: 12345 });
-  const pendingAtFile = [];
   const realFile = opts.reader.file;
-  opts.reader = { list: opts.reader.list, file: (n) => { pendingAtFile.push(sb.pendingWrites); sb.__events.push('file:' + n); return realFile(n); } };
+  let requested = 0;
+  let allRequested;
+  const everyZipRequested = new Promise((resolve) => (allRequested = resolve));
+  opts.reader = { list: opts.reader.list, file: (n) => { sb.__events.push('file:' + n); if (++requested === 4) allRequested(); return realFile(n); } };
+  const fastSleep = opts.sleep;
+  opts.sleep = (ms) => (ms === 12345 ? everyZipRequested.then(() => fastSleep(ms)) : fastSleep(ms)); // the gap lasts until the last zip was requested: a read that waited for the gap would never come
   await run(sb, opts);
-  const seq = sb.__events.filter((e) => e.indexOf('file:') === 0 || e.indexOf('write:en_bas') === 0 || e === 'sleep:12345');
-  // zip 1: file, write, gap, zip 2: file, write, gap, zip 3 ...
-  deepEq(seq.slice(0, 6), ['file:Acme A1 CSV (2).zip', 'write:en_bas_projA', 'sleep:12345', 'file:Acme A1 CSV.zip', 'write:en_bas_projA', 'sleep:12345']);
-  assert.ok(pendingAtFile.every((n) => n === 0), 'no write pending when a zip is requested: ' + pendingAtFile.join());
-  assert.strictEqual(seq.filter((e) => e === 'sleep:12345').length, 3, 'a gap before each of the 3 later zips, none after the last');
-  // the idle polls sit between the write and the gap
   const ev = sb.__events;
+  const seq = ev.filter((e) => e.indexOf('write:en_bas') === 0 || e === 'sleep:12345');
+  deepEq(seq, ['write:en_bas_projA', 'sleep:12345', 'write:en_bas_projA', 'sleep:12345', 'write:en_bas_projA', 'sleep:12345'], 'write, gap, write, gap, write, gap (the last zip stores nothing: no write, no gap)');
+  assert.strictEqual(ev.filter((e) => e.indexOf('file:') === 0).length, 4, 'every zip is read once');
   const w1 = ev.indexOf('write:en_bas_projA');
   const g1 = ev.indexOf('sleep:12345');
   assert.ok(ev.slice(w1, g1).filter((e) => e === 'sleep:500').length >= 3, 'idle polls between the write and the gap');
@@ -306,19 +295,155 @@ t('pacing: the idle check really waits for DB.hasPendingWrites and DB.getQueueDe
   assert.ok(/did not empty/.test(msg));
 });
 
-t('error: the run stops at the first error, names the zip, and loads nothing after it', async () => {
+t('a zip that cannot be read does not stop the run: the others load, the bad one is noted in the ledger with its reason and is not read again', async () => {
   const sb = makeSandbox();
   fs.writeFileSync(path.join(ctx.folder, 'Acme A0 CSV.zip'), Buffer.from('this is not a zip'));
   try {
     const s = await run(sb, fastRunOpts(sb, ctx.url));
-    assert.strictEqual(s.stopped, 'error');
-    assert.strictEqual(s.error.zip, 'Acme A0 CSV.zip');
-    assert.strictEqual(s.loaded.length, 0, 'it is the first of the list: nothing after it is loaded');
-    assert.strictEqual(writesOf(sb, 'en_bas_projA').length, 0);
-    assert.ok(!sb.__blobs['trendzipledger'], 'no ledger row for the failed zip');
+    assert.strictEqual(s.stopped, 'done', JSON.stringify(s.error));
+    deepEq(s.loaded.map((z) => z.name), ['Acme A0 CSV.zip', 'Acme A1 CSV (2).zip', 'Acme A1 CSV.zip', 'Acme B2 CSV.zip', 'Acme C3 CSV.zip']);
+    assert.ok(/^Could not be read: /.test(s.loaded[0].notUsable) || /^Not a trend zip/.test(s.loaded[0].notUsable), s.loaded[0].notUsable);
+    assert.strictEqual(writesOf(sb, 'en_bas_projA').length, 3, 'the other zips stored their units');
+    assert.ok(sb.__blobs['trendzipledger'].zips['Acme A0 CSV.zip'].notUsable, 'the ledger row says why');
+    const requested = [];
+    const opts = fastRunOpts(sb, ctx.url);
+    const realFile = opts.reader.file;
+    opts.reader = { list: opts.reader.list, file: (n) => (requested.push(n), realFile(n)) };
+    const again = await run(sb, opts);
+    assert.strictEqual(again.loaded.length, 0);
+    assert.strictEqual(requested.length, 0, 'no zip is read again');
+    deepEq(sb.btTzProblems((await opts.reader.list()).files, sb.__blobs['trendzipledger']).map((p) => p.zip).sort(), ['Acme A0 CSV.zip', 'Acme A1 CSV (2).zip', 'Acme A1 CSV.zip', 'Acme C3 CSV.zip']);
   } finally {
     fs.unlinkSync(path.join(ctx.folder, 'Acme A0 CSV.zip'));
   }
+});
+
+t('a zip the reader cannot give is listed, writes no ledger row, does not stop the others and is tried again at the next run', async () => {
+  const sb = makeSandbox();
+  const opts = fastRunOpts(sb, ctx.url);
+  const realFile = opts.reader.file;
+  let broken = true;
+  opts.reader = { list: opts.reader.list, file: (n) => (broken && n === 'Acme A1 CSV.zip' ? Promise.reject(new Error('Failed to fetch')) : realFile(n)) };
+  const s = await run(sb, opts);
+  assert.strictEqual(s.stopped, 'done');
+  deepEq(s.failed.map((f) => f.zip), ['Acme A1 CSV.zip']);
+  assert.ok(/Failed to fetch/.test(s.failed[0].reason));
+  deepEq(s.loaded.map((z) => z.name), ['Acme A1 CSV (2).zip', 'Acme B2 CSV.zip', 'Acme C3 CSV.zip']);
+  assert.ok(!sb.__blobs['trendzipledger'].zips['Acme A1 CSV.zip'], 'no ledger row: the zip is pending');
+  broken = false;
+  const again = await run(sb, opts);
+  deepEq(again.loaded.map((z) => z.name), ['Acme A1 CSV.zip']);
+});
+
+t('two lanes: a consumer gets each parsed zip once, at once (before the pause), and saves without waiting for the pace', async () => {
+  const sb = makeSandbox();
+  const log = [];
+  const parts = {};
+  const consumer = {
+    id: 'probe',
+    begin: async () => false,
+    wants: (file, row) => !(row && row.probe),
+    use: async (file, read) => {
+      log.push('use:' + file.name + ':' + read.units.length);
+    },
+    fail: async () => {},
+    flush: async () => {
+      log.push('flush');
+      const out = {};
+      Object.keys(parts).forEach((n) => (out[n] = parts[n]));
+      return out;
+    },
+  };
+  const realUse = consumer.use;
+  consumer.use = async (file, read) => {
+    await realUse(file, read);
+    parts[file.name] = { done: true };
+  };
+  const opts = fastRunOpts(sb, ctx.url, { consumers: [consumer], gapMs: 77777 });
+  const s = await run(sb, opts);
+  assert.strictEqual(s.stopped, 'done');
+  const uses = log.filter((x) => x.indexOf('use:') === 0);
+  assert.strictEqual(uses.length, 4, 'each zip once: ' + uses.join());
+  const firstGap = sb.__events.indexOf('sleep:77777');
+  const lastUseIndex = sb.__events.length; // events hold the writes and sleeps; the uses are in log
+  assert.ok(firstGap >= 0);
+  assert.ok(log.indexOf('flush') > 3, 'the consumer is flushed after the zips were read');
+  Object.keys(sb.__blobs['trendzipledger'].zips).forEach((n) => assert.ok(sb.__blobs['trendzipledger'].zips[n].probe && sb.__blobs['trendzipledger'].zips[n].loadedAt, 'both parts are in the one row of ' + n));
+  // a second run: the consumer does not want them, the samples are stored: nothing is read
+  const read2 = [];
+  const opts2 = fastRunOpts(sb, ctx.url, { consumers: [consumer] });
+  const rf = opts2.reader.file;
+  opts2.reader = { list: opts2.reader.list, file: (n) => (read2.push(n), rf(n)) };
+  await run(sb, opts2);
+  assert.strictEqual(read2.length, 0, 'a second run reads 0 zips');
+});
+
+t('the store lane empties the full queue while a consumer still saves: the read lane goes on (no missed wake-up)', async () => {
+  const sb = makeSandbox();
+  const names = Array.from({ length: 24 }, (_, i) => 'Bad ' + String(i).padStart(2, '0') + ' CSV.zip');
+  const garbage = Buffer.from('this is not a zip');
+  const handled = () => Object.values((sb.__blobs['trendzipledger'] || { zips: {} }).zips).filter((row) => row.loadedAt).length;
+  let flushes = 0;
+  const consumer = {
+    id: 'slow',
+    begin: async () => false,
+    wants: () => false,
+    use: async () => {},
+    fail: async () => {},
+    flush: async () => {
+      if (++flushes > 1) return {};
+      while (handled() < 20) await new Promise((resolve) => setImmediate(resolve)); // the save lasts until the store lane has emptied the queue
+      for (let i = 0; i < 50; i++) await new Promise((resolve) => setImmediate(resolve));
+      return {};
+    },
+  };
+  const opts = fastRunOpts(sb, ctx.url, { consumers: [consumer] });
+  opts.waitIdle = async () => {
+    while (!flushes) await new Promise((resolve) => setImmediate(resolve)); // the store lane stands still until the queue is full and the save starts
+  };
+  opts.reader = {
+    list: async () => ({ files: names.map((name) => ({ name, size: 17, mtime: 1 })) }),
+    file: async () => garbage.buffer.slice(garbage.byteOffset, garbage.byteOffset + garbage.length),
+  };
+  let timer;
+  const stuck = new Promise((resolve, reject) => (timer = setTimeout(() => reject(new Error('the run never ends; zips handled: ' + handled())), 20000)));
+  const s = await Promise.race([run(sb, opts), stuck]);
+  clearTimeout(timer);
+  assert.strictEqual(s.stopped, 'done');
+  assert.strictEqual(handled(), 24);
+});
+
+t('one cause that holds back many zips is ONE item for the person, with every zip in it', async () => {
+  const sb = makeSandbox();
+  const cause = { reason: "Building 'Annex' is not a building of any project: choose it", action: 'Choose the building below.' };
+  const groups = sb.btTzProblemGroups([
+    { zip: 'A.zip', unit: 'Annex / VAV-1', ...cause },
+    { zip: 'B.zip', unit: '', reason: 'Not a trend zip', action: 'Export it again.' },
+    { zip: 'C.zip', unit: 'Annex / VAV-2', ...cause },
+  ]);
+  deepEq(groups.map((g) => g.where), [['A.zip: Annex / VAV-1', 'C.zip: Annex / VAV-2'], ['B.zip']]);
+  assert.strictEqual(sb.btTzAttentionText(groups.length), '2 items need your attention');
+});
+
+t('a unit that found no home is read again when the cause is gone (alias or matrix row), and only that unit is stored then', async () => {
+  const sb = makeSandbox();
+  const first = await run(sb, fastRunOpts(sb, ctx.url));
+  assert.strictEqual(first.loaded.length, 4);
+  const requested = [];
+  const opts = fastRunOpts(sb, ctx.url);
+  const rf = opts.reader.file;
+  opts.reader = { list: opts.reader.list, file: (n) => (requested.push(n), rf(n)) };
+  await run(sb, opts);
+  assert.strictEqual(requested.length, 0, 'nothing changed: nothing is read');
+  sb.__kv.en_eqmatrix_projA.rows.push({ building: 'Building A', equipName: 'Mystery-9' }); // the cause is gone
+  const writesBefore = writesOf(sb, 'en_bas_projA').length;
+  const retry = await run(sb, opts);
+  deepEq(requested.slice().sort(), ['Acme A1 CSV (2).zip', 'Acme A1 CSV.zip', 'Acme C3 CSV.zip']);
+  assert.ok(sb.__blobs['trendgraph|projA|bldgA|Mystery-9'], 'the unit is stored now');
+  assert.strictEqual(retry.loaded.reduce((n, z) => n + z.units, 0), 3, 'only the unit that was held is stored again, one per zip that holds it');
+  assert.strictEqual(sb.__blobs['trendzipledger'].zips['Acme C3 CSV.zip'].unmatched.length, 0);
+  deepEq(sb.btTzProblems((await opts.reader.list()).files, sb.__blobs['trendzipledger']), []);
+  assert.ok(writesOf(sb, 'en_bas_projA').length > writesBefore);
 });
 
 t('Trend Export zip (name without CSV): read; a zip that is no trend zip is noted once, kept in the ledger and does not stop the run; points with no sample are named', async () => {
@@ -456,7 +581,7 @@ t('one zip with units of two projects: each unit is stored in ITS project, ONE e
     // ONE ledger: a second run loads nothing; Reload empties it and loads the zip again with no doubles
     assert.strictEqual((await run(sb, fastRunOpts(sb, folder.url))).loaded.length, 0);
     deepEq(Object.keys(sb.__blobs).filter((k) => k.indexOf('trendzipledger') === 0), ['trendzipledger']);
-    sb.btTzStart = () => {};
+    sb.btFolderLoad = () => {};
     const realReader = sb.btTzMakeReader;
     sb.btTzMakeReader = () => ({ list: () => Promise.resolve({ files: [] }) });
     await sb.btTzReload();
@@ -534,19 +659,19 @@ t('a path building that is a building of no project is listed with the choose-bu
   deepEq(sb.btTzChoiceNames(plan.unmatched), ['Annex North Wing'], 'listed ONCE per path building');
 });
 
-t('building alias: Save maps the path building to a building of one project (one place), clears only the ledger rows that listed it, the unit then loads into that building', async () => {
+t('building alias: Save maps the path building to a building of one project (one place), changes the signature that makes the zips read again, the unit then loads into that building', async () => {
   const sb = makeSandbox();
   twoBuildingProjects(sb);
   const unit = BUILD_PATH('Annex North Wing', 'AHU-1');
   sb.__blobs['trendzipledger'] = { v: 1, zips: { 'z1 CSV.zip': { size: 1, mtime: 1, unmatched: [{ unitPath: unit, reason: 'x', pathBuilding: 'Annex North Wing' }] }, 'z2 CSV.zip': { size: 2, mtime: 2, unmatched: [{ unitPath: BUILD_PATH('Building A', 'Z-9'), reason: 'y' }] } } };
+  const keyBefore = sb.btTzContextKey();
   sb.btTzSaveBuildingAlias('Annex North Wing', 'projB', 'bldgB');
   deepEq(sb.__kv.en_bas_projB.buildingAliases, { 'annex north wing': 'bldgB' });
   sb.btTzSaveBuildingAlias('Annex North Wing', 'projA', 'bldgA2'); // moved: one building per path name
   deepEq(sb.__kv.en_bas_projA.buildingAliases, { 'annex north wing': 'bldgA2' });
   assert.ok(!sb.__kv.en_bas_projB.buildingAliases['annex north wing'], 'the old alias is gone');
   assert.throws(() => sb.btTzSaveBuildingAlias('Annex North Wing', 'projA', 'bldgB'), /not a building of the project/);
-  await sb.btTzClearLedgerForBuilding('annex north wing');
-  deepEq(Object.keys(sb.__blobs['trendzipledger'].zips), ['z2 CSV.zip']);
+  assert.notStrictEqual(sb.btTzContextKey(), keyBefore, 'the signature of the aliases and the matrices changed: the zips that listed the building are read again by themselves');
   const plan = planOf(sb, [unit]);
   deepEq(plan.unmatched, []);
   deepEq(storedOf(plan), ['projA/bldgA2/AHU-1']);
@@ -586,7 +711,7 @@ t('btDeriveTrendIdentity (the import window pre-fill): a tag in another building
 
 t('reload removes ONLY the units the ledger lists as loaded by the loader; a unit a person imported stays; one en_bas write per project', async () => {
   const sb = makeSandbox();
-  sb.btTzStart = () => {};
+  sb.btFolderLoad = () => {};
   await run(sb, fastRunOpts(sb, ctx.url, { limit: 1 })); // the loader stores AHU-1 and AHU-2 (ledger lists both)
   sb.btTzMakeReader = () => ({ list: () => Promise.resolve({ files: [] }) });
   const k1 = 'trendgraph|projA|bldgA|AHU-1';
@@ -614,7 +739,7 @@ t('reload removes ONLY the units the ledger lists as loaded by the loader; a uni
 t('reload with the reader down removes nothing', async () => {
   const sb = makeSandbox();
   sb.btTzMakeReader = () => ({ list: () => Promise.reject(new Error('down')) });
-  sb.btTzStart = () => {};
+  sb.btFolderLoad = () => {};
   sb.btTzRenderLoader = () => {};
   sb.__blobs['trendzipledger'] = { v: 1, zips: { 'a CSV.zip': { size: 1, mtime: 1, stored: [{ projId: 'projA', bldgId: 'bldgA', tag: 'AHU-1' }] } } };
   sb.__blobs['trendgraph|projA|bldgA|AHU-1'] = { v: 1, tag: 'AHU-1', label: 'AHU-1', points: [] };
@@ -623,10 +748,10 @@ t('reload with the reader down removes nothing', async () => {
   assert.strictEqual(Object.keys(sb.__blobs['trendzipledger'].zips).length, 1);
 });
 
-t('page refresh: the Trend Graphs page is redrawn after every zip that stored units (not after one that stored none)', () => {
+t('page refresh: the tree and the point list are refreshed after every zip that stored units (not after one that stored none)', () => {
   const sb = makeSandbox();
   let draws = 0;
-  sb.btRenderTrendGraphsPage = () => draws++;
+  sb.btGraphRefreshUnits = () => draws++;
   sb.btTzOnEvent({ type: 'zip-done', result: { name: 'a', units: 1, points: 2, samples: 3, badCells: 0, unmatched: [], loaded: [{ unitPath: ROOM, projId: 'projA', projName: 'Project A' }], syncedBytes: 10 } });
   sb.btTzOnEvent({ type: 'zip-done', result: { name: 'b', units: 0, points: 0, samples: 0, badCells: 0, unmatched: [{ unitPath: UX, reason: 'x' }], loaded: [], syncedBytes: 0 } });
   assert.strictEqual(draws, 1);
@@ -637,7 +762,7 @@ t('reload: "Reload all zips" empties the ONE ledger and starts a run; stored sam
   sb.__blobs['trendzipledger'] = { v: 1, zips: { 'Acme A1 CSV.zip': { size: 1, mtime: 1 } } };
   sb.__blobs['trendgraph|projA|bldgA|AHU-1'] = { v: 1, tag: 'AHU-1', label: 'AHU-1', points: [] };
   let started = 0;
-  sb.btTzStart = () => started++;
+  sb.btFolderLoad = () => started++;
   sb.btTzMakeReader = () => ({ list: () => Promise.resolve({ files: [] }) });
   await sb.btTzReload();
   await new Promise((r) => setTimeout(r, 20));
@@ -651,7 +776,7 @@ t('reload after old loads (rows with units and no stored list): Cancel removes n
     const sb = makeSandbox();
     sb.btTzMakeReader = () => ({ list: () => Promise.resolve({ files: [] }) });
     let started = 0;
-    sb.btTzStart = () => started++;
+    sb.btFolderLoad = () => started++;
     sb.btTzRenderLoader = () => {};
     let asked = '';
     sb.window.confirm = (msg) => ((asked = msg), answer);
@@ -716,29 +841,28 @@ async function browserPart() {
     fs.writeFileSync(path.join(siteFolder, 'Acme P2 CSV.zip'), await zipBuffer({ 'a.csv': mkFile('AHU-1', 'Supply Air Temperature', SAT) }));
     fs.writeFileSync(path.join(siteFolder, 'Acme P3 CSV.zip'), await zipBuffer({ 'a.csv': mkFile('AHU-2', 'Fan Status', FAN) }));
 
-    console.log('[button]');
+    console.log('[automatic load]');
+    await P.evaluate(() => { window.btFolderAutoAllowed = () => true; }); // the test page is not on port 8888: the seam of the automatic run
     await P.click('[data-sidebar-id="trendgraphs"]');
-    await sleep(500);
-    check((await P.locator('#tz-open').count()) === 1, 'on 127.0.0.1 the page has the "Load trend zips from this PC" button');
-    check((await P.locator('#tz-open').innerText()) === 'Load trend zips from this PC', 'button text');
-    await P.click('#tz-open');
-    check((await P.locator('#tz-proj').count()) === 0, 'the loader has no project select');
-    check((await P.inputValue('#tz-gap')) === '0', 'the gap setting is visible (set to 0 for this test)');
-
-    console.log('[first run]');
-    await P.click('#tz-start');
-    await P.waitForSelector('#tz-continue', { timeout: 30000 }).catch(async (e) => {
-      console.log('    status: ' + (await P.innerText('#tz-status')) + ' | rows: ' + JSON.stringify(await P.evaluate(() => _btTz.rows)));
+    await P.waitForFunction(() => /new zips? loaded/.test((document.getElementById('tz-line') || {}).innerText || ''), null, { timeout: 30000 }).catch(async (e) => {
+      console.log('    line: ' + (await P.innerText('#tz-line')) + ' | rows: ' + JSON.stringify(await P.evaluate(() => _btTz.rows)));
       throw e;
     });
-    const status1 = await P.innerText('#tz-status');
-    check(/First zip loaded/.test(status1) && /other 2 zips/.test(status1), 'the first run stops after 1 zip: "' + status1 + '"');
+    check((await P.locator('#tz-open').count()) === 1, 'on 127.0.0.1 the page has the folder button');
+    check((await P.locator('#tz-start').count()) === 0 && (await P.locator('#tz-continue').count()) === 0, 'no "Load new zips" and no "Continue" button: the zips load by themselves');
+    const line1 = await P.innerText('#tz-line');
+    check(/^3 new zips loaded\. Newest sample [A-Z][a-z]{2} \d{1,2}, \d{1,2}:\d{2} [AP]M\./.test(line1), 'the line says what was loaded: "' + line1 + '"');
+    await P.click('#tz-open');
+    check((await P.locator('#tz-proj').count()) === 0, 'the loader has no project select');
+    check((await P.inputValue('#tz-gap')) === '0', 'the pause setting is visible (set to 0 for this test)');
     const rows1 = await P.evaluate(() => [...document.querySelectorAll('#tz-table tbody tr')].map((r) => [...r.cells].map((c) => c.innerText)));
-    console.log('    run list after the first zip: ' + JSON.stringify(rows1));
+    console.log('    run list: ' + JSON.stringify(rows1));
     check(rows1.some((r) => /Mystery-9$/.test(r[1]) && r[3] === 'No Equipment Matrix row for Mystery-9 in Synth Hall (SYNTH Contracted): not loaded'), 'the unmatched path is listed with the zip name and the label');
     const countsRow = rows1.filter((r) => r[1] === '(whole zip)')[0];
-    check(!!countsRow && /^2 units, 2 points, 5 values, 1 row with no number, 1 unmatched path, [\d.]+ KB synced$/.test(countsRow[3]), 'counts of the first zip: ' + (countsRow && countsRow[3]));
+    check(!!countsRow && /^\d units?, \d points?, \d+ values?, \d+ rows? with no number, \d unmatched paths?, [\d.]+ KB synced$/.test(countsRow[3]), 'counts of a zip: ' + (countsRow && countsRow[3]));
     check(rows1.some((r) => /AHU-1$/.test(r[1]) && r[2] === window_projName && r[3] === 'Loaded'), 'a loaded unit shows its project (' + window_projName + ')');
+    const problems = await P.evaluate(() => (document.getElementById('tz-problems') || { textContent: '' }).textContent);
+    check(/items? needs? your attention/.test(problems) && /Mystery-9/.test(problems) && /Add the unit to the Equipment Matrix/.test(problems), 'the held unit is listed with its reason and what to do: ' + problems.slice(0, 160));
     const counts = await P.evaluate((pid) => {
       const bas = sget('en_bas_' + pid, { buildings: {} });
       const out = [];
@@ -747,13 +871,6 @@ async function browserPart() {
     }, PID);
     check(counts.length >= 2 && counts.every((x) => /:\d+$/.test(x)), 'units stored in the BAS data: ' + counts.join(', '));
     if (SHOT_DIR) await P.screenshot({ path: path.join(SHOT_DIR, '2026-12-18-trend-zip-loader-first-1920.png') });
-
-    console.log('[continue]');
-    await P.click('#tz-continue');
-    await P.waitForFunction(() => /Done\./.test(document.getElementById('tz-status').innerText), null, { timeout: 30000 });
-    const status2 = await P.innerText('#tz-status');
-    check(/Done\. 2 zips loaded/.test(status2), 'Continue loads the other 2 zips: "' + status2 + '"');
-    check((await P.locator('#tz-continue').count()) === 0, 'no Continue button after the rest is loaded');
     const led = await P.evaluate((pid) => btGraphGet('trendzipledger').then((r) => Object.keys(r.zips).sort()));
     check(led.join() === 'Acme P1 CSV.zip,Acme P2 CSV.zip,Acme P3 CSV.zip', 'the ledger holds the 3 zips: ' + led.join());
     await P.waitForSelector('#tg-charts canvas.tg-cv', { timeout: 20000 });
@@ -766,11 +883,11 @@ async function browserPart() {
       return n;
     }, PID);
     check(new RegExp('^Data: ' + storedPoints + ' points').test(sumTxt) && storedPoints >= 3, 'the page summary counts every loaded point (' + storedPoints + '): "' + sumTxt + '"');
-    // a second click loads nothing new
-    await P.click('#tz-start');
-    await P.waitForFunction(() => /Nothing new/.test(document.getElementById('tz-status').innerText), null, { timeout: 20000 });
-    check(true, 'a second run says "Nothing new to load"');
-    // Matt 2026-12-18: "I can't tell if it imported all of the files": the progress line counts the folder against the ledger
+    // a second open loads nothing new
+    await P.evaluate(() => { window.__zipRequests = 0; const real = window.fetch; window.fetch = function (u) { if (/trend-zips\/file/.test(String(u))) window.__zipRequests++; return real.apply(this, arguments); }; });
+    await P.evaluate(() => btFolderLoad({}));
+    check((await P.evaluate(() => window.__zipRequests)) === 0, 'a second run reads 0 zips');
+    check(/^No new zips\./.test(await P.innerText('#tz-line')), 'a second run says "No new zips": "' + (await P.innerText('#tz-line')) + '"');
     await P.waitForFunction(() => /Every zip of the folder is loaded/.test((document.getElementById('tz-progress') || {}).innerText || ''), null, { timeout: 20000 }).catch(() => {});
     const progTxt = await P.evaluate(() => (document.getElementById('tz-progress') || {}).innerText || '');
     check(/^Folder: \d+ zips?\. Loaded: \d+\. Not loaded yet: 0\./.test(progTxt) && /Every zip of the folder is loaded/.test(progTxt), 'the progress line says every zip is loaded: "' + progTxt + '"');
