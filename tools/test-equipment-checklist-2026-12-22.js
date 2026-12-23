@@ -105,7 +105,7 @@ async function main(srv) {
     check(JSON.stringify(names) === JSON.stringify(['VAV-9', 'AHU-1', 'EF-1', 'VAV-1-2', 'VAV-1-10', 'VAV-1-3', '<i>VAV-X</i>']), '1: WebCTRL order: Synth Annex first, then Synth Hall (building level, Area 1, Area 2, Area 10), VAV-1-2 before VAV-1-10, no location last (' + names.join(', ') + ')');
     check((await S.page.evaluate(() => document.querySelectorAll('#ec-table i').length)) === 0, '1: a unit name with HTML characters shows as text');
     const headers = await S.page.evaluate(() => [...document.querySelectorAll('#ec-table thead th')].map((t) => t.innerText.trim()));
-    check(JSON.stringify(headers) === JSON.stringify(['Area', 'Unit', 'Type', 'Points', 'Graphic', 'Program', 'Schedule', 'Other pictures', 'Set points', 'Trends', 'Sequence', 'Still to get']), '1: the 12 columns (' + headers.join(', ') + ')');
+    check(JSON.stringify(headers) === JSON.stringify(['Area', 'Unit', 'Type', 'Points', 'Graphic', 'Program', 'Schedule', 'Other pictures', 'Set points', 'Trends', 'Sequence', 'Still to get', 'Air handler']), '1: the 13 columns (' + headers.join(', ') + ')');
     const texts = await tableTexts(S);
     const vav10 = texts.find((r) => r[1] === 'VAV-1-10');
     check(vav10[0] === 'Synth Hall / Area 2' && vav10[4] === 'Taken (2)' && vav10[5] === 'Taken (1)' && vav10[6] === 'Not needed' && vav10[11] === 'Done', '1: VAV-1-10 row (' + vav10.join(' | ') + ')');
@@ -116,7 +116,7 @@ async function main(srv) {
     const bandRows = await S.page.evaluate(() => [...document.querySelectorAll('#ec-table tr.ec-band')].map((r) => r.innerText.trim()));
     check(JSON.stringify(bandRows) === JSON.stringify(['On a picture, not in the points list', 'Building pictures']), '1: the picture groups below the units (' + bandRows.join(' | ') + ')');
     const lines = await summaryLines(S);
-    check(lines.length === 9 && lines[0].indexOf('Points list: 7 units') === 0, '1: the block has 9 lines, the first counts 7 units (' + lines[0] + ')');
+    check(lines.length === 10 && lines[0].indexOf('Points list: 7 units') === 0, '1: the block has 10 lines, the first counts 7 units (' + lines[0] + ')');
     check(lines.some((l) => /^Schedules: Not loaded/.test(l)), '1: a type with nothing says Not loaded in the open (' + lines.join(' | ') + ')');
     check(await S.page.evaluate(() => { const e = [...document.querySelectorAll('#ec-summary span')].find((s) => s.textContent === 'Not loaded'); return !!e && /amber/.test(e.getAttribute('style')); }), '1: Not loaded is in the warning color');
     check(/^7 units\. \d+ with pictures still to get\.$/.test(await countLine(S)), '1: the line above the table (' + (await countLine(S)) + ')');
@@ -218,7 +218,7 @@ async function main(srv) {
       sheet.eachRow((r, n) => { if (n > 1) fileRows.push(r.values.slice(1).map((v) => String(v == null ? '' : v))); });
       // Part 2: the Other pictures cell of the table carries an "Add" link after its text; the file holds the text only.
       const tableNow = (await tableTexts(S)).map((cells) => cells.map((text, i) => (i === 7 ? text.replace(/ Add$/, '') : text)));
-      check(sheet.getRow(1).values.slice(1).join('|') === 'Area|Unit|Type|Points|Graphic|Program|Schedule|Other pictures|Set points|Trends|Sequence|Still to get', '8: the file header is the table header');
+      check(sheet.getRow(1).values.slice(1).join('|') === 'Area|Unit|Type|Points|Graphic|Program|Schedule|Other pictures|Set points|Trends|Sequence|Still to get|Air handler', '8: the file header is the table header');
       check(JSON.stringify(fileRows.slice(0, tableNow.length)) === JSON.stringify(tableNow), '8: the file rows are the table rows, same cells, same order (' + tableNow.length + ' unit rows, ' + fileRows.length + ' rows with the picture rows)');
       check(sheet.views[0].state === 'frozen' && sheet.views[0].ySplit === 1 && !!sheet.autoFilter, '8: the header row is frozen and the filter arrows are on');
     }
