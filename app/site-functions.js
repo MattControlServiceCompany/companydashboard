@@ -2540,6 +2540,8 @@ async function siteResetAllMeterTableSettings() {
    site-ui.js delegates to this array and should NOT maintain its own copy.
 */
 var RELEASE_NOTES = [
+  { v: 'v2026.12.23.500', date: '2026-12-23', title: 'Equipment Matrix reads a WebCTRL full backup',
+    items: [ { type: 'new', text: 'Equipment Matrix, WebCTRL backup button (on the computer that has the backup file): the site reads the newest full backup and shows what it can fill. Nothing is saved until you press Import. Import fills the empty WebCTRL areas, adds the air handler of each box, and shows the control program and the backup pictures of each unit in the Checklist and in the unit details, with the date of the backup.' } ] },
   { v: 'v2026.12.23.499', date: '2026-12-23', title: 'Calendar paste, unknown bill layouts, proposal unit names',
     items: [ { type: 'fixed', text: 'Calendar, Paste Text: a short pasted list (1 to 5 lines) and lines with one space between the date and the event give all their events. Some lines were left out before.' },
       { type: 'fixed', text: 'PDF / OCR: a bill of a company that the site does not know gets its commodity and its cost from the page. When one of them is not certain, the bill is held for review with the reason. It was saved with no commodity and $0.00 before.' },

@@ -98,7 +98,7 @@ const SyncClassification = (() => {
     {
       pattern: 'en_bas_',
       prefix: true,
-      note: 'bas-trends.js: en_bas_<pid>, en_bas_raw_<bldgKey>_<equipTag>, en_bas_faultstatus_<pid> — bas-schedules.js: en_bas_snap_<pid> (schedule copies by date), en_bas_hist_<pid> (import history, merged by id), en_bas_acthist_<pid> (schedule action history, own list, merged by id), en_bas_groups_<pid> (scheduling groups), report-engine.js: en_bas_schedhistory_<pid> (the BAS schedule history record the quarterly report prints), bas-audit-log.js: en_bas_auditevents_<pid> (the schedule and set point events read from audit logs, kept once each; the history is rebuilt from them) — all sub-families share this one prefix',
+      note: 'bas-trends.js: en_bas_<pid>, en_bas_raw_<bldgKey>_<equipTag>, en_bas_faultstatus_<pid> — bas-schedules.js: en_bas_snap_<pid> (schedule copies by date), en_bas_hist_<pid> (import history, merged by id), en_bas_acthist_<pid> (schedule action history, own list, merged by id), en_bas_groups_<pid> (scheduling groups), report-engine.js: en_bas_schedhistory_<pid> (the BAS schedule history record the quarterly report prints), bas-audit-log.js: en_bas_auditevents_<pid> (the schedule and set point events read from audit logs, kept once each; the history is rebuilt from them), bas-backup.js: en_bas_backup_<pid> (the facts of the WebCTRL full backup of each server, with its date; the air handler links of the import are in en_bas_airsource_<pid>) — all sub-families share this one prefix',
     },
     { pattern: 'en_alarms_', prefix: true, note: 'bas-alarms.js: en_alarms_<pid>' },
     {
