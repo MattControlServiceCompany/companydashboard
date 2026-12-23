@@ -94,7 +94,7 @@ async function main(srv) {
       ], { remote: true });
       sset('en_bas_' + sp.pid, data[sp.pid]);
       sset('en_bas_' + sp.pidB, data[sp.pidB]);
-      const row = (building, equipName, bacnetLocation) => ({ building, equipName, bacnetLocation });
+      const row = (building, equipName, bacnetLocation) => ({ id: building + '||' + equipName, building, equipName, bacnetLocation });
       sset('en_eqmatrix_' + sp.pid, {
         importedAt: Date.now(),
         buildings: [],
@@ -208,22 +208,27 @@ async function main(srv) {
     rows = await rowsOf();
     line = await count();
     check(rows.length >= 1 && rows.every((r) => r[0] === 'Synth Annex'), 'tree row Synth Annex: the list shows only that building: ' + rows.length + ' rows');
-    check(/^4 units checked, \d+ with results, 0 units not in this browser/.test(line), 'the top line follows the tree: ' + line);
+    check(/^Synth Annex: 4 units checked, \d+ with results, 0 units not in this browser/.test(line), 'the top line follows the tree: ' + line);
     check(await page.evaluate(() => document.getElementById('tc-panel').hidden === false && document.getElementById('tgc-graph').hidden === true), 'a tree click in this view draws no graph');
     check((await page.evaluate(() => window.__fetched.length)) === 0, 'a tree click downloads nothing');
+    check(/^Synth Annex: /.test(line), 'the line names the tree row that the list follows');
+    await page.click('#tc-all');
+    await sleep(500);
+    check(/^7 units checked/.test(await count()) && !(await page.$('#tc-all')) && (await rowsOf()).some((r) => r[0] === 'Synth Hall'), 'Show all units: the list has all units again: ' + (await count()));
+    check(await page.evaluate(() => !document.querySelector('#tgt-tree [aria-selected="true"]')), 'and no tree row is marked');
 
     // ---- 5: the units that are not in this browser ----
     console.log('[load]');
     await treeRow('Synth Wing');
     line = await count();
-    check(/^0 units checked, 0 with results, 2 units not in this browser/.test(line) && /Load these 2 units/.test(line), 'tree row Synth Wing: the two shared units are counted: ' + line);
+    check(/^Synth Wing: 0 units checked, 0 with results, 2 units not in this browser/.test(line) && /Load these 2 units/.test(line), 'tree row Synth Wing: the two shared units are counted: ' + line);
     check((await page.evaluate(() => window.__fetched.length)) === 0, 'still nothing downloaded');
     await page.click('#tc-load');
-    await page.waitForFunction(() => /^2 units checked/.test(document.getElementById('tc-count').innerText), null, { timeout: 20000 });
+    await page.waitForFunction(() => !document.getElementById('tc-load'), null, { timeout: 20000 }).catch(() => {}); // the check below prints the line
     await page.waitForFunction(() => !document.getElementById('tc-progress'), null, { timeout: 20000 });
     await sleep(300);
     line = await count();
-    check(/^2 units checked, 1 with results, 0 units not in this browser/.test(line) && !/Load these/.test(line), 'after the click: ' + line);
+    check(/^Synth Wing: 2 units checked, 1 with results, 0 units not in this browser/.test(line) && !/Load these/.test(line), 'after the click: ' + line);
     check((await page.evaluate(() => window.__fetched.length)) === 2, 'the click downloaded the two units, one after the other: ' + (await page.evaluate(() => window.__fetched.join(','))));
     rows = await rowsOf();
     check(rows.some((r) => /AHU-R1/.test(r[2]) && /Heating and cooling/.test(r[3])), 'the loaded unit AHU-R1 is listed');
@@ -280,6 +285,18 @@ async function main(srv) {
     await page.click('#tc-seg-graph');
     await sleep(500);
     check(await page.evaluate(() => document.getElementById('tgc-graph').hidden === false && document.getElementById('tc-panel').hidden === true && document.querySelectorAll('#tg-charts canvas.tg-cv').length > 0), 'Graph: the graph shows again');
+    // the unit that the page chose by itself does not limit the list, and it is marked again in the Graph view
+    const auto = await page.evaluate(async () => {
+      const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+      _btTree.sel = null; btTreeSelectNewest(); btTreeApply();
+      const marked = () => { const r = document.querySelector('#tgt-tree [aria-selected="true"] .bt-label'); return r ? r.textContent : ''; };
+      const before = marked();
+      btTcSetMode('faults'); await wait(600);
+      const list = { line: document.getElementById('tc-count').innerText, marked: marked() };
+      btTcSetMode('graph'); await wait(300);
+      return { before, list, after: marked(), charts: document.querySelectorAll('#tg-charts canvas.tg-cv').length };
+    });
+    check(auto.before && !auto.list.marked && /^9 units checked/.test(auto.list.line) && auto.after === auto.before && auto.charts > 0, 'the unit opened by the page: the list shows all units, the Graph view marks the unit again: ' + JSON.stringify(auto));
 
     // ---- 7b: the list is drawn at most every 400 ms while the run goes on ----
     console.log('[draw rate]');
@@ -323,6 +340,21 @@ async function main(srv) {
       check(over.doc <= 1 && over.panel <= 1 && over.tableRight <= over.win, w + ' px: no sideways scroll (doc ' + over.doc + ', panel ' + over.panel + ', table right ' + Math.round(over.tableRight) + ')');
       if (SHOT_DIR) await page.screenshot({ path: path.join(SHOT_DIR, '2026-12-23-checks-list-' + w + '.png'), fullPage: true });
     }
+
+    // ---- 10: a box is judged only while its CONFIRMED air handler runs; a link that is saved later judges the box again ----
+    console.log('[air handler of a box]');
+    const boxFormula = async () => page.evaluate(async () => {
+      btTcSetMode('graph');
+      btTcSetMode('faults');
+      await new Promise((r) => setTimeout(r, 1500));
+      const cache = btTcState().cache;
+      const key = Object.keys(cache).filter((k) => /VAV-1$/.test(k))[0];
+      return cache[key].results.filter((r) => r.id.indexOf('vav-') === 0).map((r) => r.formula || '').join(' ');
+    });
+    const noLink = await boxFormula();
+    check(/VAV Check proof/.test(noLink) && !/while the air handler runs/.test(noLink), '10: no confirmed air handler: every hour of the box is judged');
+    await page.evaluate((pid) => sset('en_bas_airsource_' + pid, { v: 1, savedAt: '2026-12-23T12:00:00.000Z', links: { 'Synth Hall||Room 103 - VAV-1': { source: 'Room 101 - AHU-A', basis: 'confirmed', from: 'Test list', by: 'Tester', at: '2026-12-23T12:00:00.000Z' } } }), PID);
+    check(/while the air handler runs/.test(await boxFormula()), '10: after the link is saved the box is judged only while its air handler runs');
     check(S.pageErrors.length === 0 && S.errors.length === 0, 'no console or page error (' + S.pageErrors.concat(S.errors).slice(0, 3).join(' | ') + ')');
   } finally {
     await S.close();

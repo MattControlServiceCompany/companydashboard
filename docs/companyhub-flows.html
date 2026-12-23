@@ -356,7 +356,7 @@ var FLOWS = [
     steps: [
       { from:'user', to:'energy', label:'User switches to Faults and energy (or picks a tree row while it shows)', detail:'app/trend-checks-page.js setMode / treeChanged: the list follows the tree choice; no graph is drawn and nothing downloads.' },
       { from:'idb', to:'energy', label:'The samples of the loaded units are read from the page state', detail:'_btG.points (app/bas-trends.js); units that are not in this browser are counted only.' },
-      { from:'energy', to:'energy', label:'The rules run in small slices and the results stay in memory', detail:'app/trend-checks.js TrendChecks.steps / runUnit (pure rules, one table of limits); VavCheck.trendEvidence for the boxes; AirSource.analyze for the air handler of a box.' },
+      { from:'energy', to:'energy', label:'The rules run in small slices and the results stay in memory', detail:'app/trend-checks.js TrendChecks.steps / runUnit (pure rules, one table of limits); VavCheck.trendEvidence for the boxes; btAirLinkOf for the air handler of a box.' },
       { from:'user', to:'energy', label:'User clicks a row', detail:'openResult: the points and the time window of the result are drawn with the sentence and the formula; Back to the list returns.' }
     ]
   },

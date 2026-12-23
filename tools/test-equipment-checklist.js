@@ -24,7 +24,7 @@ sandbox.window = sandbox;
 sandbox.addEventListener = () => {};
 sandbox.removeEventListener = () => {};
 vm.createContext(sandbox);
-['lib/formatting.js', 'lib/csv-parser.js', 'app/bas-diff.js', 'app/equipment-matrix.js', 'computations/audit-rules.js', 'computations/audit-coverage.js', 'app/bas-trends.js', 'app/vav-check.js', 'app/report-engine.js', 'app/facility-audit.js', 'app/equipment-checklist.js'].forEach((f) => {
+['lib/formatting.js', 'lib/csv-parser.js', 'app/bas-diff.js', 'app/air-source.js', 'app/equipment-matrix.js', 'computations/audit-rules.js', 'computations/audit-coverage.js', 'app/bas-trends.js', 'app/vav-check.js', 'app/report-engine.js', 'app/facility-audit.js', 'app/equipment-checklist.js'].forEach((f) => {
   vm.runInContext(fs.readFileSync(path.join(ROOT, f), 'utf8'), sandbox, { filename: f });
 });
 const sb = sandbox;
@@ -181,7 +181,7 @@ t.eq(treeView.units.map((e) => e.unit), ['VAV-1-2', 'VAV-1-10'], 'a tree area cl
 t.eq(treeView.strays.length + treeView.buildingPictures.length, 0, 'an area choice hides picture rows of the building');
 const lines = sb.ecSummary(allView, data.importedAt, store['en_alarms_' + PID].rows);
 const lineOf = (label) => lines.filter((l) => l.label === label)[0];
-t.eq(lines.map((l) => l.label), ['Points list', 'WebCTRL areas', 'Pictures', 'Set points', 'Airflow settings', 'Schedules', 'Trends', 'Sequences', 'Alarms'], 'the block has one line for each data type');
+t.eq(lines.map((l) => l.label), ['Points list', 'WebCTRL areas', 'Pictures', 'Set points', 'Airflow settings', 'Schedules', 'Trends', 'Air handlers', 'Sequences', 'Alarms'], 'the block has one line for each data type');
 t.ok(/^6 units, 26 points, imported [A-Z][a-z]{2} \d+, 2026\. 1 sub program \(fan drive or duct\) belongs to another unit and is not listed$/.test(lineOf('Points list').text), 'Points list: units, points, the import date and the sub programs that are not rows (' + lineOf('Points list').text + ')');
 t.eq(lineOf('WebCTRL areas').text, '5 of 6 units', 'WebCTRL areas: the units with a path');
 t.eq(allView.phantomCount, 1, 'the view counts the sub program rows');
@@ -231,7 +231,7 @@ if (ExcelJS) {
   t.eq(fromSheet, sb.ecRowsOf(leftView).map((r) => r.cells), 'Excel data rows = table rows (same cells, same order, same filters)');
   t.eq(sheet.getRow(1).values.slice(1), sb.EC_COLUMNS, 'Excel header = table header');
   t.eq(sheet.views[0].state + ':' + sheet.views[0].ySplit, 'frozen:1', 'header row frozen');
-  t.eq(sheet.autoFilter.to.column, 12, 'filter arrows on over the 12 columns');
+  t.eq(sheet.autoFilter.to.column, 13, 'filter arrows on over the 13 columns');
   t.eq(workbook.worksheets.length, 1, 'one sheet');
 }
 

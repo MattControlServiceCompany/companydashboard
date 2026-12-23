@@ -379,7 +379,7 @@
             "TrendChecks.roleOf(name)",
             "TrendChecks.peerSummary(unit)",
             "VavCheck.trendEvidence(series, opts)",
-            "AirSource.analyze(rows, opts)",
+            "btAirLinkOf(rows, airCtx, tag, buildingNames)",
             "btTcMount()",
             "btTcTreeChanged()",
             "btTcUnitStatus(key)",

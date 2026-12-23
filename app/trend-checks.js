@@ -7,7 +7,7 @@
 //   name, isBox (optional),
 //   points: [{ name, kind: { id, setpoint, binary } (from btGraphKind; optional), t: [epoch ms], y: [number] }],
 //   outdoor: { t, y, from: 'text that says which point' } | null   the outdoor air of the building when the unit has no own point,
-//   link: { name, fan: { t, y } | null } | null                      the air handler of a VAV box (AirSource.analyze); null = not linked,
+//   link: { name, fan: { t, y } | null } | null                      the confirmed air handler of a VAV box (btAirLinkOf); null = not known,
 //   peers: [{ name, family, fanShare, occupiedHoursPerWeek }]         the other units of the building (peerSummary), optional
 // }
 // Output: a list of results { id, group: 'fault' | 'energy', state: 'opportunity' | 'check' | 'ok' | 'no-point' | 'too-short', title, sentence,

@@ -15,9 +15,9 @@
     mode: 'graph', // 'graph' | 'faults'
     cache: {}, // unit key -> { version, results, ms }
     peers: {}, // unit key -> { version, summary }
-    air: {}, // project id -> AirSource.analyze result
     filter: 'all', // 'all' | 'energy' | 'fault'
     text: '',
+    graphRow: null, // the tree row of the graph that the page chose by itself; it comes back with the Graph view
     opened: null, // { key, result } while the graph shows a result
     run: null, // the running analysis
     loading: null, // { done, total } while the button loads units
@@ -36,10 +36,18 @@
   }
 
   // ---- which units the list shows: the tree choice (unit, area, building) or all ------------------------------------------------------------
+  function selectRow(row) {
+    _btTree.sel = row;
+    if (_btTree.view) _btTree.view.update(_btTree.units, row ? row.id : '');
+  }
+  function showAllUnits() {
+    selectRow(null);
+    start();
+  }
   function scopeUnits() {
     if (!_btG || !_btTree || !_btTree.units) return [];
     var keys = null;
-    if (_btTree.sel && !_btTc.opened) keys = typeof btTreeUnitKeysUnder === 'function' ? btTreeUnitKeysUnder(_btTree.sel.id) : null;
+    if (_btTree.sel && !_btTc.opened) keys = btTreeUnitKeysUnder(_btTree.sel.id);
     if (_btTree.sel && _btTc.opened && _btTc.scopeKeys) keys = _btTc.scopeKeys;
     var list = _btTree.units;
     if (keys) {
@@ -152,44 +160,23 @@
     if (unit.isBox) unit.link = linkOf(key);
     return unit;
   }
-  /** The air handler of a box (AirSource.analyze is the one owner of the link): { name, fan: { t, y } | null } or null (not linked). */
+  /** The confirmed air handler of a box (btAirLinkOf, as on the graph) and its fan status: { name, fan: { t, y } | null }, or null when it is not known. */
   function linkOf(key) {
-    var parts = key.split('|');
-    var projId = parts[0];
     var self = treeUnit(key);
-    if (!self || typeof emLoadMatrix !== 'function' || typeof AirSource === 'undefined') return null;
-    var matrix = emLoadMatrix(projId);
-    var rows = (matrix && matrix.rows) || [];
-    var scope = _btG.points.filter(function (point) { return point.unitKey === key; })[0];
-    var row = rows.filter(function (r) {
-      return r && r.equipName === self.program && scope && btBuildingNamesMatch(r.building || '', scope.bldgName);
-    })[0];
-    if (!row) return null;
-    if (!_btTc.air[projId]) {
-      var db = root.DB || {};
-      _btTc.air[projId] = AirSource.analyze(rows, {
-        snaps: db.get ? db.get('en_bas_snap_' + projId, {}) : {},
-        audit: db.get ? db.get('en_bas_auditevents_' + projId, null) : null,
-        links: db.get ? db.get('en_bas_airsource_' + projId, null) : null,
-      });
-    }
-    var info = _btTc.air[projId].byKey[AirSource.snapKey(row)];
-    if (!info || !info.source) return null;
-    var handler = _btTree.units.filter(function (unit) {
-      return buildingOf(unit.key) === buildingOf(key) && String(unit.program).toLowerCase() === String(info.source).toLowerCase();
-    })[0];
-    var fan = null;
-    if (handler && unitState(handler.key) === 'loaded') {
-      var fanPoint = pointsOf(handler.key).filter(function (point) { return TrendChecks.roleOf(point.name) === 'fanStatus'; })[0];
-      if (fanPoint) fan = { t: fanPoint.t, y: fanPoint.y };
-    }
-    return { name: info.source, fan: fan };
+    var box = pointsOf(key)[0];
+    if (!self || !box || typeof emLoadMatrix !== 'function') return null;
+    var matrix = emLoadMatrix(box.projId);
+    var link = btAirLinkOf((matrix && matrix.rows) || [], { links: sget('en_bas_airsource_' + box.projId, null) }, box.unit, [box.bldgName, self.parts[1]]);
+    if (!link.known) return null;
+    var fan = btGraphAirPlan(_btG.points, box, link.source).fan;
+    return { name: link.source, fan: fan ? { t: fan.t, y: fan.y } : null };
   }
   function versionOf(key) {
     var pts = pointsOf(key);
     var total = 0;
     pts.forEach(function (point) { total += point.t.length; });
-    return (_btG.stamps && _btG.stamps[key]) + '|' + pts.length + '|' + total + '|' + siblingKeys(key).length;
+    var links = sget('en_bas_airsource_' + key.split('|')[0], null); // a new air handler link: the box is judged again
+    return (_btG.stamps && _btG.stamps[key]) + '|' + pts.length + '|' + total + '|' + siblingKeys(key).length + '|' + ((links && links.savedAt) || '');
   }
 
   // ---- the run in small slices -----------------------------------------------------------------------------------------------------------------------
@@ -428,10 +415,15 @@
     if (mode === 'faults') {
       _btTc.opened = null;
       _btTc.scopeKeys = null;
+      // the unit that the page opened by itself is no choice of the user: the list starts with all units
+      _btTc.graphRow = _btTree && _btTree.sel && _btTree.sel.auto ? _btTree.sel : null;
+      if (_btTc.graphRow) selectRow(null);
       syncShell();
       start();
     } else {
       _btTc.run = null;
+      if (_btTc.graphRow && !_btTree.sel && !_btTc.opened) selectRow(_btTc.graphRow);
+      _btTc.graphRow = null;
       syncShell();
       var host = graphHost();
       if (host) host.hidden = false;
@@ -480,11 +472,13 @@
     var load = _btTc.loading;
     var line =
       '<div class="tc-line" id="tc-count">' +
+      (_btTree.sel ? '<strong>' + _escHtml(_btTree.sel.label) + ':</strong> ' : '') +
       _escHtml(plural(model.checked, 'unit', 'units') + ' checked, ' + model.withResults + ' with results, ' + (model.remote.length + model.missing.length) + (model.remote.length + model.missing.length === 1 ? ' unit' : ' units') + ' not in this browser') +
       (progress ? ' <span id="tc-progress">Checking ' + progress.done + ' of ' + progress.total + ' units...</span>' : '') +
       (model.remote.length
         ? ' <button type="button" class="tc-btn" id="tc-load"' + (load ? ' disabled' : '') + '>' + (load ? 'Loading ' + load.done + ' of ' + load.total + '...' : 'Load these ' + model.remote.length + (model.remote.length === 1 ? ' unit' : ' units')) + '</button>'
         : '') +
+      (_btTree.sel ? ' <button type="button" class="tc-btn" id="tc-all">Show all units</button>' : '') +
       '</div>';
     var tools =
       '<div class="tc-tools" role="group" aria-label="Filter the list">' +
@@ -556,6 +550,8 @@
       });
     var load = document.getElementById('tc-load');
     if (load) load.addEventListener('click', loadUnits);
+    var all = document.getElementById('tc-all');
+    if (all) all.addEventListener('click', showAllUnits);
     panel.querySelectorAll('tr.tc-row').forEach(function (row) {
       function open() {
         openResult(row.getAttribute('data-tc-key'), Number(row.getAttribute('data-tc-index')));

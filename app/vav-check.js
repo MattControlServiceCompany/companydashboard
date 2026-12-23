@@ -1646,6 +1646,10 @@
       headers.push(CHECK_LABEL[name], CHECK_LABEL[name] + ' (values)');
     });
     headers.push('Trends');
+    var withAir = evaluated.boxes.some(function (box) {
+      return typeof box.airHandler === 'string'; // the page sets it (AirSource): one more column, last
+    });
+    if (withAir) headers.push('Air handler');
     var resultText = { attention: 'Needs attention', partial: 'Not fully tested', pass: 'Pass' };
     var rows = evaluated.boxes.map(function (box) {
       var row = [areaLabel(box), box.program, resultText[box.result]];
@@ -1653,6 +1657,7 @@
         row.push(box.checks[name].state, box.checks[name].value);
       });
       row.push(trendSummary(box));
+      if (withAir) row.push(box.airHandler);
       return row;
     });
     var widths = [22, 40, 16];
@@ -1660,6 +1665,7 @@
       widths.push(12, 70);
     });
     widths.push(30);
+    if (withAir) widths.push(26);
     return { headers: headers, rows: rows, widths: widths };
   }
   // "4 of 7 proven", "none imported", "result is for another program update date: import the zip again".

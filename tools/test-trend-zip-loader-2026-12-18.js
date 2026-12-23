@@ -752,6 +752,19 @@ t('NOT found (the user is asked): bare tags, a building the site does not have, 
   assert.strictEqual(foundOf(sb, 'Lake Depot', ['Lobby 100 - VAV-1', 'Office 101 - VAV-2', 'Room 5 - VAV-77', 'Room 6 - VAV-78']), null, 'half of the units is not enough');
 });
 
+t('the building of a VAV Check report: its units are the proof, only the rows of that building count, nothing is noted', () => {
+  const sb = makeSandbox();
+  namedBuildings(sb);
+  const paths = ['Lobby 100 - VAV-1', 'Office 101 - VAV-2'].map((name) => 'Acme Campus / FAC East Wing / First Floor / ' + name);
+  const building = sb.btTzBuildingOfUnits('FAC East Wing', paths, 'projA');
+  assert.strictEqual(building.id, 'b2');
+  deepEq([building.holds({ building: 'Northgate Offices' }), building.holds({ building: 'Acme Multi Use Center' }), building.holds({ building: '' })], [true, false, false]);
+  assert.strictEqual(sb.btTzBuildingOfUnits('FAC East Wing', paths, 'projB'), null, 'another project does not hold the building');
+  assert.strictEqual(sb.btTzBuildingOfUnits('FAC East Wing', paths.slice(0, 1), 'projA'), null, 'one unit is no proof');
+  assert.strictEqual(sb.btTzBuildingOfUnits('Northgate Offices', [], 'projA').id, 'b2', 'the same name needs no unit');
+  deepEq(vm.runInContext('_btTzPathUnits', sb), {});
+});
+
 t('a saved alias wins over the units, and more units change the signature that makes the held zips load', () => {
   const sb = makeSandbox();
   namedBuildings(sb);
