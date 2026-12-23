@@ -5958,27 +5958,38 @@
       #pdfBody[data-queue-busy] #pdfBillSection {
         display: none !important;
       }
-      /* PDF / OCR page title sits in the top bar row (same row as the user chip and bell); other views hide it. */
-      #pdfPageHdr {
+      /* Page title in the top bar row (same row as the user chip and bell): PDF / OCR, Trend Graphs and VAV Check.
+         One class (.top-page-hdr); each page shows its own title only while its view is active. */
+      .top-page-hdr {
         display: none;
         flex: 1 1 0;
         min-width: 0;
         padding: 6px 8px;
       }
-      .app-col:has(#view-pdf.active) #pdfPageHdr {
+      .app-col:has(#view-pdf.active) #pdfPageHdr,
+      .app-col:has(#view-trendgraphs.active) #trendGraphsPageHdr,
+      .app-col:has(#view-vavcheck.active) #vavCheckPageHdr {
         display: block;
       }
-      #pdfPageHdr .pg-hdr {
+      .top-page-hdr .pg-hdr {
         margin-bottom: 0;
       }
-      /* PDF / OCR page header: View PDF and Saved Bills stay top-right at every width; the subtitle wraps instead. */
-      #pdfPageHdr .pg-hdr {
+      /* Page header in the top bar: the actions stay top-right at every width; the subtitle wraps instead. */
+      .top-page-hdr .pg-hdr {
         flex-wrap: nowrap;
       }
-      #pdfPageHdr .pg-hdr > div:first-child {
+      .top-page-hdr .pg-hdr > div:first-child {
         min-width: 0;
       }
-      #pdfPageHdr .hdr-actions {
+      /* Pages with no actions: the subtitle is one line with an ellipsis, so the top bar keeps one height. */
+      .top-page-hdr .top-page-sub {
+        flex: 1 1 0;
+        min-width: 0;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
+      .top-page-hdr .hdr-actions {
         flex-wrap: nowrap;
         flex-shrink: 0;
       }
@@ -9817,7 +9828,24 @@
         <header class="topbar" data-fb="energy.topbar">
           <div class="hdr-projbar" id="hdrProjBar" style="display: none"></div>
             <!-- PDF / OCR page title: lives in the top bar row; shown only while the PDF / OCR view is active (CSS below). -->
-            <div id="pdfPageHdr">
+            <!-- Trend Graphs and VAV Check titles: same top bar row, shown only while their view is active. -->
+            <div id="trendGraphsPageHdr" class="top-page-hdr">
+              <div class="pg-hdr">
+                <div style="display: flex; align-items: baseline; gap: 6px 14px; flex-wrap: nowrap">
+                  <h1 class="pg-title" style="white-space: nowrap">Trend <em>Graphs</em></h1>
+                  <p class="top-page-sub" style="font-size: 13px; color: var(--text2); margin: 0">Trend data of every project</p>
+                </div>
+              </div>
+            </div>
+            <div id="vavCheckPageHdr" class="top-page-hdr">
+              <div class="pg-hdr">
+                <div style="display: flex; align-items: baseline; gap: 6px 14px; flex-wrap: nowrap">
+                  <h1 class="pg-title" style="white-space: nowrap">VAV <em>Check</em></h1>
+                  <p class="top-page-sub" style="font-size: 13px; color: var(--text2); margin: 0">VAV boxes checked from point list reports and trend zips</p>
+                </div>
+              </div>
+            </div>
+            <div id="pdfPageHdr" class="top-page-hdr">
               <div class="pg-hdr">
                 <div style="display: flex; align-items: baseline; gap: 6px 14px; flex-wrap: wrap">
                   <h1 class="pg-title">PDF <em>/ OCR</em></h1>
@@ -10745,27 +10773,11 @@
 
           <!-- TREND GRAPHS: the PulseForge trend graph of every project (app/bas-trends.js btRenderTrendGraphsPage) -->
           <div id="view-trendgraphs" class="view" data-fb="energy.trendgraphs">
-            <div class="pg-hdr">
-              <div style="display: flex; align-items: baseline; gap: 6px 14px; flex-wrap: wrap">
-                <h1 class="pg-title">Trend <em>Graphs</em></h1>
-                <p style="font-size: 13px; color: var(--text2); margin: 0">
-                  Trend data of every project, from the PulseForge trend files and WebCTRL trend zips loaded in this browser
-                </p>
-              </div>
-            </div>
             <div id="trendgraphs-host" data-fb="energy.trendgraphs.host"></div>
           </div>
 
           <!-- VAV CHECK: the boxes of a building checked from WebCTRL point list reports (app/vav-check.js, app/vav-check-page.js) -->
           <div id="view-vavcheck" class="view" data-fb="energy.vavcheck">
-            <div class="pg-hdr">
-              <div style="display: flex; align-items: baseline; gap: 6px 14px; flex-wrap: wrap">
-                <h1 class="pg-title">VAV <em>Check</em></h1>
-                <p style="font-size: 13px; color: var(--text2); margin: 0">
-                  What works, what looks wrong and what the samples do not show in each VAV box, from WebCTRL point list reports and trend zips
-                </p>
-              </div>
-            </div>
             <div id="vavcheck-host" data-fb="energy.vavcheck.host"></div>
           </div>
 
@@ -17235,8 +17247,8 @@
     <script src="app/budget.js?v=6be9312a"></script>
     <script src="app/hours.js?v=4159b77b"></script>
     <script src="app/scorecard.js?v=38654452"></script>
-    <script src="app/trend-templates.js?v=2caf480e"></script>
-    <script src="app/bas-trends.js?v=24b1cafd"></script>
+    <script src="app/trend-templates.js?v=a718fc12"></script>
+    <script src="app/bas-trends.js?v=6e59dd7e"></script>
     <script src="app/vav-check.js?v=039d8006"></script>
     <script src="app/vav-check-page.js?v=23798914"></script>
     <script src="app/bas-alarms.js?v=1ecb501a"></script>

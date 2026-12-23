@@ -85,7 +85,7 @@ check(many.withCount === 1 && many.points.length === 2 && many.points.some((p) =
 check(TT.pickMany(template('all-co2'), units).withCount === 1 && TT.pickMany(template('all-dampers'), units).withCount === 1 && TT.pickMany(template('all-airflows'), units).withCount === 1 && TT.pickMany(template('all-heating-valves'), units).withCount === 1, 'CO2, dampers, airflows and heating valves are each found once');
 const none = TT.pickMany(template('all-co2'), [AHU, PLANT]);
 check(!TT.manyAvailability(template('all-co2'), none, 'Synth Hall').enabled && TT.manyAvailability(template('all-co2'), none, 'Synth Hall').reason === 'No CO2 point in Synth Hall', 'grey: "' + TT.manyAvailability(template('all-co2'), none, 'Synth Hall').reason + '"');
-check(TT.manySummary(template('all-zone-temps'), TT.pickMany(template('all-zone-temps'), units), 'Synth Hall', 1, 3, 3) === 'All zone temperatures in Synth Hall: 3 points. 5 units, 3 with this point.', 'the summary line: "' + TT.manySummary(template('all-zone-temps'), TT.pickMany(template('all-zone-temps'), units), 'Synth Hall', 1, 3, 3) + '"');
+check(TT.manySummary(template('all-zone-temps'), TT.pickMany(template('all-zone-temps'), units), 'Synth Hall', 3) === 'All zone temperatures in Synth Hall: 3 points. 5 units, 3 with this point.', 'the summary line: "' + TT.manySummary(template('all-zone-temps'), TT.pickMany(template('all-zone-temps'), units), 'Synth Hall', 3) + '"');
 
 console.log('[menu text]');
 const html = TT.menuHtml({

@@ -214,8 +214,8 @@ async function main(srv) {
     // ================= LINE STYLES =================
     console.log('[line styles]');
     const looks = (st) => st.panes.map((p) => p.series.map((x) => x.color));
-    check(looks(s).every((l) => new Set(l).size === l.length), 'no two lines in one pane have the same color: ' + JSON.stringify(looks(s)));
-    check(s.panes.every((p) => p.kind === 'onoff' || p.series.length <= 3), 'no pane holds more than 3 lines: ' + s.panes.map((p) => p.kind + ' ' + p.series.length).join(', '));
+    check(s.panes.every((pn) => new Set(pn.series.map((x) => x.color + '|' + x.dash)).size === pn.series.length), 'no two lines in one pane have the same color and line style: ' + JSON.stringify(looks(s)));
+    check(s.panes.every((p) => /\(\d of \d\)/.test(p.label) === false), 'no pane is split into "(1 of 2)": ' + s.panes.map((p) => p.kind + ' ' + p.series.length).join(', '));
     const styleOf = (st, key) => { for (const p of st.panes) for (const x of p.series) if (x.key === key) return x.color; return null; };
     const keep = s.panes.find((p) => p.series.length > 1).series[1].key;
     const keepBefore = styleOf(s, keep);

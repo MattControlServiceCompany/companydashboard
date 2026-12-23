@@ -212,7 +212,7 @@ async function treeTests(S) {
 
   // ---- 4: area click = zone temperatures ----
   console.log('[tree: area click]');
-  check((await note()) === 'Zone temperatures 1 to 2 of 2.', 'area "Wing A": zone temperatures of its units (VAV-B1 and, below it, VAV-B2): "' + (await note()) + '"');
+  check((await note()) === 'Zone temperatures: 2.', 'area "Wing A": zone temperatures of its units (VAV-B1 and, below it, VAV-B2): "' + (await note()) + '"');
   check((await selected()).join() === 'VAV-B2|Space Temp,VAV-B1|Zone Temp', 'the points are the zone temperature points, in tree order (the area Floor 2 first): ' + (await selected()).join());
   check((await selRows()).join() === 'Wing A', 'the clicked row is selected');
 
@@ -226,11 +226,11 @@ async function treeTests(S) {
   await sleep(600);
   sel = await selected();
   const knownNames = ['Supply Air Temperature', 'Static Pressure', 'Return Air Temperature', 'Outside Air Temperature', 'Heating Valve'];
-  check(sel.length === 12, 'a unit with 20 points: 12 shown (' + sel.length + ')');
+  check(sel.length === 20, 'a unit with 20 points: all 20 shown (' + sel.length + ')');
   check(knownNames.every((n) => sel.indexOf('AHU-20|' + n) >= 0), 'the points the name rule knows come first (' + knownNames.length + ' of them, all shown)');
-  check(sel.indexOf('AHU-20|Mystery 7') >= 0 && sel.indexOf('AHU-20|Mystery 8') < 0, 'the others follow in file order (Mystery 1 to 7 shown, 8 not)');
-  check((await note()) === '12 of 20 points are shown, the most useful first: each reading with its set point.', 'the line: "' + (await note()) + '"');
-  check(await page.evaluate(() => !document.getElementById('tg-tree-prev') && document.getElementById('tg-tree-next').textContent === 'Show the other 8 points'), 'a unit with more than 12 points has the button "Show the other 8 points" and no Previous button');
+  check(sel.indexOf('AHU-20|Mystery 7') >= 0 && sel.indexOf('AHU-20|Mystery 8') >= 0 && sel.indexOf('AHU-20|Mystery 7') < sel.indexOf('AHU-20|Mystery 8'), 'the others follow in file order (Mystery 1 to 8, all shown)');
+  check((await note()) === '', 'no "points are shown" line: "' + (await note()) + '"');
+  check(await page.evaluate(() => !document.getElementById('tg-tree-prev') && !document.getElementById('tg-tree-next')), 'a unit with 20 points has no page buttons');
 
   // ---- 7: time window ----
   console.log('[tree: window]');
@@ -246,24 +246,13 @@ async function treeTests(S) {
   console.log('[tree: building click]');
   await clickRow('Station 5/West');
   await sleep(600);
-  check((await note()) === 'Zone temperatures 1 to 12 of 26.', 'building with 26 zone units: "' + (await note()) + '"');
+  check((await note()) === 'Zone temperatures: 26.', 'building with 26 zone units: "' + (await note()) + '"');
   sel = await selected();
-  check(sel.length === 12 && sel[0] === 'VAV-01|Zone Temp' && sel[11] === 'VAV-12|Zone Temp' && sel.every((k) => /Zone Temp$/.test(k)), 'page 1 = VAV-01 to VAV-12 zone temperatures');
-  check(await page.evaluate(() => document.getElementById('tg-tree-prev').disabled && !document.getElementById('tg-tree-next').disabled && document.getElementById('tg-tree-prev').textContent === 'Previous 12' && document.getElementById('tg-tree-next').textContent === 'Next 12'), 'buttons "Previous 12" (off) and "Next 12"');
-  await page.click('#tg-tree-next');
-  await sleep(500);
-  sel = await selected();
-  check((await note()) === 'Zone temperatures 13 to 24 of 26.' && sel[0] === 'VAV-13|Zone Temp' && sel[11] === 'VAV-24|Zone Temp', 'Next 12: "' + (await note()) + '"');
-  await page.click('#tg-tree-next');
-  await sleep(500);
-  sel = await selected();
-  check((await note()) === 'Zone temperatures 25 to 26 of 26.' && sel.length === 2 && (await page.evaluate(() => document.getElementById('tg-tree-next').disabled)), 'last page: 25 to 26 of 26, 2 points, "Next 12" off');
-  await page.click('#tg-tree-prev');
-  await sleep(500);
-  check((await note()) === 'Zone temperatures 13 to 24 of 26.' && (await selRows()).join() === 'Station 5/West', 'Previous 12 goes back; the row stays selected');
+  check(sel.length === 26 && sel[0] === 'VAV-01|Zone Temp' && sel[25] === 'VAV-26|Zone Temp' && sel.every((k) => /Zone Temp$/.test(k)), 'all 26 zone temperatures: VAV-01 to VAV-26');
+  check(await page.evaluate(() => !document.getElementById('tg-tree-prev') && !document.getElementById('tg-tree-next')), 'no page buttons');
   await clickRow('Beta Hall');
   await sleep(600);
-  check((await note()) === 'Zone temperatures 1 to 3 of 3. 2 units with no zone temperature point.', 'units with no zone temperature are counted: "' + (await note()) + '"');
+  check((await note()) === 'Zone temperatures: 3. 2 units with no zone temperature point.', 'units with no zone temperature are counted: "' + (await note()) + '"');
   check((await selected()).join() === 'VAV-B2|Space Temp,VAV-B1|Zone Temp,VAV-B3|Room Temp', 'Beta Hall: the three zone temperatures (areas first, then units)');
   const listed = await page.evaluate(() => document.querySelector('#tg-tree-note .tg-flaglist').textContent);
   check(listed === 'AHU-20, NOZ-1', 'the units with no zone temperature can be listed: ' + listed);
@@ -301,17 +290,17 @@ async function treeTests(S) {
   console.log('[tree: hand tick]');
   await clickRow('Station 5/West');
   await sleep(600);
-  check(await page.evaluate(() => !!document.getElementById('tg-tree-next')), 'before the tick: page buttons show');
+  check(await page.evaluate(() => !!document.getElementById('tg-tree-note')), 'before the tick: the tree line shows');
   await page.click('#tg-select');
   await page.evaluate(() => { [...document.querySelectorAll('#tg-list .tg-row input')].filter((i) => !i.checked)[0].click(); });
   await sleep(400);
-  check((await selRows()).length === 1 && (await page.evaluate(() => /Up to 12 points/.test(document.getElementById('tg-sum').innerText))), 'a tick that the limit of 12 refuses changes nothing: the row stays selected');
+  check((await selRows()).length === 0 && (await selected()).length === 27 && (await page.evaluate(() => !/Up to \d+ points/.test(document.getElementById('tg-sum').innerText))), 'a tick is not refused (no limit): 27 points, no limit message; the tree row is released');
   await page.evaluate(() => { [...document.querySelectorAll('#tg-list .tg-row input')].filter((i) => i.checked)[0].click(); });
   await sleep(400);
-  check((await selRows()).length === 0 && (await note()) === '' && (await page.evaluate(() => !document.getElementById('tg-tree-prev'))), 'after a point is cleared in Select: no tree row selected, no line, no page buttons');
+  check((await selRows()).length === 0 && (await note()) === '' && (await page.evaluate(() => !document.getElementById('tg-tree-prev'))), 'after a point is cleared in Select: no tree row selected, no line');
   await page.evaluate(() => { [...document.querySelectorAll('#tg-list .tg-row input')].filter((i) => !i.checked)[0].click(); });
   await sleep(300);
-  check((await selRows()).length === 0 && (await selected()).length === 12, 'a point ticked by hand: the tree row stays unselected');
+  check((await selRows()).length === 0 && (await selected()).length === 27, 'a point ticked by hand: the tree row stays unselected');
   await page.keyboard.press('Escape');
 
   // ---- 9: a new render keeps the tree ----
@@ -461,7 +450,7 @@ async function main(srv) {
     const legend = await P(S).evaluate(() => [...document.querySelectorAll('.tg-legend')].map((l) => l.innerText.replace(/\s+/g, ' ').trim()));
     const wantA = names[PID] + ' / ';
     check(legend.some((l) => l.indexOf(wantA) >= 0 && l.indexOf(' / AHU-1 Supply Air Temperature') >= 0 && l.indexOf(names[PID_B] + ' / ') >= 0), 'the legend shows "Project / Building / Unit Point": ' + legend.join(' || ').slice(0, 220));
-    check(state.panes.every((p) => new Set(p.series.map((x) => x.color)).size === p.series.length && (p.kind === 'onoff' || p.series.length <= 3)), 'max 3 lines a pane, no colour twice in a pane');
+    check(state.panes.every((p) => new Set(p.series.map((x) => x.color + '|' + x.dash)).size === p.series.length), 'no colour + line style twice in a pane');
     const colorOf = (s2, key) => { for (const p of s2.panes) for (const x of p.series) if (x.key === key) return x.color; return null; };
     const keyA = state.points.find((p) => p.projId === PID && /Supply/.test(p.name)).key;
     const colBefore = colorOf(state, keyA);

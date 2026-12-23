@@ -100,7 +100,7 @@ async function main(srv) {
       const nameOf = {};
       s.points.forEach((p) => (nameOf[p.key] = p.name));
       return s.panes.map((p, i) => ({
-        title: document.querySelectorAll('#tg-charts .tg-title')[i].textContent,
+        title: document.querySelectorAll('#tg-charts .tg-title')[i].firstChild.textContent.trim(),
         lines: p.series.map((x) => nameOf[x.key]),
         yr: p.yr,
         common: p.common,
@@ -121,8 +121,8 @@ async function main(srv) {
     check(same(sortedLines(2), ['Flow Input', 'Zone Airflow Set Point']), 'box: the airflow with its airflow set point: ' + p[2].lines.join(', '));
     check(same(sortedLines(3), ['Cooling Control Loop', 'Damper Position', 'Heating Control Loop']), 'box: the damper and the two loops are in the percent pane: ' + p[3].lines.join(', '));
     check(same(p[4].lines, ['Zone Run Requests']) && same(p[5].lines, ['Heating Stage 1']), 'box: the requests, then the on/off lane last');
-    check(p.every((x) => x.lines.length <= 3 && new Set(x.colors).size === x.colors.length), 'box: at most 3 lines in a pane, no color twice in a pane');
-    check((await noteText()) === '', 'box: 12 points fit: no limit line');
+    check(p.every((x) => new Set(x.colors).size === x.colors.length), 'box: no color twice in a pane');
+    check((await noteText()) === '', 'box: no limit line');
 
     // ---- A: an air handler ----
     console.log('[air handler]');
@@ -143,30 +143,21 @@ async function main(srv) {
     await clickRow('BIG-1');
     let shown = await page.evaluate(() => btGraphState().selected.map((k) => k.split('|').slice(3).join('|')));
     const text1 = await noteText();
-    check(shown.length === 12 && /^\d+ of 20 points are shown, the most useful first/.test(text1), 'the first page names what it shows: "' + text1 + '" (' + shown.length + ' points)');
+    check(shown.length === 20 && text1 === '', 'a unit of 20 points shows ALL 20 points and no "points are shown" line (' + shown.length + ' points, line "' + text1 + '")');
+    check(await page.evaluate(() => !document.getElementById('tg-tree-next') && !document.getElementById('tg-tree-prev')), 'no page button');
+    check((await page.evaluate(() => [...document.querySelectorAll('#tgt-tree [role=treeitem][aria-selected=true]')].map((r) => r.querySelector('.bt-label').textContent)))[0] === 'BIG-1', 'the tree row stays selected');
     const spMissing = shown.filter((n) => /Set ?point|Set Point/i.test(n)).filter((n) => {
       const reading = n.replace(/ Set Point| Setpoint/, '').replace('Static', 'Static Pressure').replace('Ventilation CFM', 'Outside Air CFM');
       return shown.indexOf(reading) < 0 && shown.indexOf(n.replace(/ Set Point| Setpoint/, '')) < 0;
     });
-    check(spMissing.length === 0, 'no set point is on the page without its reading (' + spMissing.join(', ') + ')');
-    const button = await page.evaluate(() => { const b = document.getElementById('tg-tree-next'); return b ? b.textContent : ''; });
-    check(button === 'Show the other ' + (20 - shown.length) + ' points' && (await page.evaluate(() => !document.getElementById('tg-tree-prev'))), 'a button names the rest: "' + button + '"');
-    check((await page.evaluate(() => document.getElementById('tg-tree-note').closest('#tg-sum') !== null)) && (await page.evaluate(() => [...document.querySelectorAll('#tgt-tree [role=treeitem][aria-selected=true]')].map((r) => r.querySelector('.bt-label').textContent)))[0] === 'BIG-1', 'the tree row stays selected');
-    await page.click('#tg-tree-next');
-    await sleep(700);
-    const shown2 = await page.evaluate(() => btGraphState().selected.map((k) => k.split('|').slice(3).join('|')));
-    check(shown.concat(shown2).length === 20 && new Set(shown.concat(shown2)).size === 20, 'the other points follow: all 20 points were shown on the two pages, none twice (' + shown2.length + ' on page 2)');
-    check((await noteText()) === 'Points ' + (shown.length + 1) + ' to 20 of 20.' && (await page.evaluate(() => document.getElementById('tg-tree-prev').textContent === 'Previous' && document.getElementById('tg-tree-next').disabled)), 'page 2: "' + (await noteText()) + '", Previous and Next like the zone pages');
-    await page.click('#tg-tree-prev');
-    await sleep(600);
-    check((await noteText()) === text1, 'Previous returns to the first page');
+    check(spMissing.length === 0, 'every set point has its reading (' + spMissing.join(', ') + ')');
 
     // ---- C: a building click, one scale, the zone with 999 ----
     console.log('[building with 14 zones]');
     await clickRow('Wide Hall');
     p = await panes();
     const t14 = await noteText();
-    check(/^Zone temperatures 1 to 12 of 14\./.test(t14) && p.length === 4 && p.every((x) => /^Zone temperature \(\d of 4\)$/.test(x.title)), 'a building click: 12 zones on a page in 4 panes named "Zone temperature (n of 4)": ' + p.map((x) => x.title).join(' | '));
+    check(t14 === 'Zone temperatures: 14.' && p.length === 1 && p[0].title === 'Zone temperature', 'a building click: all 14 zones in ONE pane "Zone temperature": ' + p.map((x) => x.title).join(' | ') + ' / "' + t14 + '"');
     check(p.every((x) => same(x.yr, p[0].yr)) && p.every((x) => x.common), 'all panes have one common Y scale (' + p[0].yr.map((v) => v.toFixed(1)).join(' to ') + ')');
     check(p[0].yr[1] < 90 && p[0].yr[0] > 60, 'the zone with 999 does not flatten the others (the range is not near 999)');
     const flag = await page.evaluate(() => document.getElementById('tg-sum').textContent.replace(/\s+/g, ' '));
@@ -174,10 +165,6 @@ async function main(srv) {
     const real999 = await page.evaluate(() => _btG.points.filter((pt) => pt.unit === 'ZN-07')[0].y.filter((v) => v === 999).length);
     check(real999 === 10, 'the value 999 is still in the data (' + real999 + ' samples)');
     check(await page.evaluate(() => document.getElementById('tg-tree-note') !== null), 'the tree line stays with the flag');
-    await page.click('#tg-tree-next');
-    await sleep(700);
-    p = await panes();
-    check((await noteText()).indexOf('Zone temperatures 13 to 14 of 14') === 0 && p.length === 1 && p[0].common, 'page 2: the 2 other zones, still on the common scale');
     await clickRow('BOX-1');
     check(!(await page.evaluate(() => /Off the common scale/.test(document.getElementById('tg-sum').innerText))) && (await panes()).every((x) => !x.common), 'a unit click ends the common scale and its flag');
 
@@ -199,19 +186,19 @@ async function main(srv) {
     const dates = await page.evaluate(() => ({
       range: document.getElementById('tg-range').textContent,
       sum: document.getElementById('tg-sum').innerText,
-      leg: document.querySelector('#tg-charts .tg-leg small').textContent,
+      leg: document.querySelector('#tg-charts .tg-title small').textContent,
     }));
     const mdy = /\d\d\/\d\d\/\d{4}/;
     check(mdy.test(dates.range) && mdy.test(dates.sum) && mdy.test(dates.leg) && !/\d\d-[A-Z][a-z]{2}-\d{4}/.test(dates.range + dates.sum + dates.leg), 'the graph header, the Data line and the legend use one date form (month/day/year): "' + dates.range + '" | "' + dates.leg + '"');
 
-    // ---- F: the limit message keeps the tree line and the flag ----
-    console.log('[limit message]');
+    // ---- F: no limit message: a tick in Select is never refused ----
+    console.log('[no limit message]');
     await clickRow('Wide Hall');
     await page.click('#tg-select');
     await page.evaluate(() => { [...document.querySelectorAll('#tg-list .tg-row input')].filter((i) => !i.checked)[0].click(); });
     await sleep(400);
-    const afterLimit = await page.evaluate(() => ({ text: document.getElementById('tg-sum').innerText, note: !!document.getElementById('tg-tree-note'), data: /^Data:/.test(document.getElementById('tg-sum').innerText) }));
-    check(/Up to 12 points at once/.test(afterLimit.text) && afterLimit.note && afterLimit.data && /Off the common scale/.test(afterLimit.text), 'the 12 point message is added; the Data line, the tree line and the flag stay');
+    const afterTick = await page.evaluate(() => ({ text: document.getElementById('tg-sum').innerText, n: btGraphState().selected.length, data: /^Data:/.test(document.getElementById('tg-sum').innerText) }));
+    check(afterTick.n === 15 && !/Up to \d+ points/.test(afterTick.text) && afterTick.data, 'a tick over 12 points is accepted: 15 selected, no limit message, the Data line stays');
     await page.keyboard.press('Escape');
 
     if (SHOT_DIR) {

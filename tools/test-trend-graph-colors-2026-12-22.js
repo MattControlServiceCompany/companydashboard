@@ -84,13 +84,13 @@ async function main(srv) {
     s = await select({ lanes: 4, analog: 4 });
     check(s.panes.every((p) => new Set(p.series.map((x) => x.color)).size === p.series.length), 'no color twice in any pane (' + s.panes.map((p) => p.kind + ' ' + p.series.length).join(', ') + ')');
     const analogPanes = s.panes.filter((p) => p.kind !== 'onoff');
-    check(analogPanes.length === 2 && analogPanes.every((p) => p.series.length <= 3), 'analog panes hold at most 3 lines (' + analogPanes.map((p) => p.series.length).join(',') + ')');
+    check(analogPanes.length === 2 && analogPanes.every((p) => new Set(p.series.map((x) => x.color + '|' + x.dash)).size === p.series.length), 'analog panes: no color + line style twice (' + analogPanes.map((p) => p.series.length).join(',') + ')');
 
     console.log('[colors follow the point, analog unchanged]');
-    const theme = await P(S).evaluate(() => ({ palette: _btG.theme.palette, lane: _btG.theme.lanePalette, bg: _btG.theme.bg }));
+    const theme = await P(S).evaluate(() => ({ lane: _btG.theme.lanePalette, bg: _btG.theme.bg }));
     const first3 = analogPanes.find((p) => p.series.length === 3).series.map((x) => x.color); // the pane of 3 lines (the three other air temperatures); the supply air temperature has its own pane
-    check(first3.join() === theme.palette.join(), 'an analog pane keeps the 3 series colors in order: ' + first3.join(' '));
-    check(theme.lane.slice(0, 3).join() === theme.palette.join() && theme.lane.length === 12 && new Set(theme.lane).size === 12, 'the lane palette = the 3 series colors + 9 more, all different');
+    check(first3.join() === theme.lane.slice(0, 3).join(), 'an analog pane takes the first colors of the 12 in order: ' + first3.join(' '));
+    check(theme.lane.length === 12 && new Set(theme.lane).size === 12, 'the line palette = the 3 series colors + 9 more, 12 different colors');
     const colorOf = (st2, key) => { for (const p of st2.panes) for (const x of p.series) if (x.key === key) return x.color; return null; };
     const lane3 = s.panes.find((p) => p.kind === 'onoff').series[3].key;
     const before = colorOf(s, lane3);

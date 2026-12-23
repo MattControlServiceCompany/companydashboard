@@ -93,7 +93,7 @@ async function main(srv) {
       const s = btGraphState();
       const nameOf = {};
       s.points.forEach((p) => (nameOf[p.key] = p.name));
-      return s.panes.map((p, i) => ({ title: document.querySelectorAll('#tg-charts .tg-title')[i].textContent, lines: p.series.map((x) => nameOf[x.key]), colors: p.series.map((x) => x.color), common: p.common }));
+      return s.panes.map((p, i) => ({ title: document.querySelectorAll('#tg-charts .tg-title')[i].firstChild.textContent.trim(), lines: p.series.map((x) => nameOf[x.key]), colors: p.series.map((x) => x.color), common: p.common }));
     });
     const lines = async () => (await panes()).reduce((all, p) => all.concat(p.lines), []).sort();
     const noteText = () => page.evaluate(() => { const e = document.getElementById('tg-tpl-text'); return e ? e.innerText.replace(/\s+/g, ' ').trim() : ''; });
@@ -136,7 +136,7 @@ async function main(srv) {
     let p = await panes();
     check(same(await lines(), ['Discharge Air Heating Setpoint', 'Effective Heating Setpoint', 'Flow Input', 'Heating Control Loop', 'Heating Stage 1', 'Supply Temperature', 'Zone Temp']), 'heating check draws its points: ' + (await lines()).join(', '));
     check((await noteText()) === 'Heating check: 7 of 7 points.' && (await page.evaluate(() => !!document.getElementById('tg-tpl-clear'))), 'one line says what is shown: "' + (await noteText()) + '"');
-    check(p.every((x) => x.lines.length <= 3 && new Set(x.colors).size === x.colors.length), 'at most 3 lines in a pane, no color twice in a pane');
+    check(p.every((x) => new Set(x.colors).size === x.colors.length), 'no color twice in a pane');
     await choose('zone-control');
     check((await lines()).length === 11 && (await noteText()) === 'Zone temperature control: 11 of 11 points.', 'zone temperature control: ' + (await noteText()));
     await choose('cooling-check');
@@ -159,7 +159,7 @@ async function main(srv) {
     check((await page.evaluate(() => !document.getElementById('tg-tpl-note'))) && (await panes())[0].title === 'Zone temperature' && (await templateId()) === '', 'the "Unit overview" button on the line goes back to the unit overview');
     await choose('heating-check');
     await clickRow('Area 5');
-    check((await templateId()) === '' && /^Zone temperatures 1 to 12 of 15\./.test(await page.evaluate(() => document.getElementById('tg-tree-text').innerText)), 'a click on an area ends a template of one unit; the tree draws its zone temperatures');
+    check((await templateId()) === '' && /^Zone temperatures: 15\./.test(await page.evaluate(() => document.getElementById('tg-tree-text').innerText)), 'a click on an area ends a template of one unit; the tree draws its zone temperatures');
 
     // ---- an air handler and a plant ----
     console.log('[air handler and plant]');
@@ -192,24 +192,13 @@ async function main(srv) {
     await page.keyboard.press('Escape');
     await choose('all-zone-temps');
     p = await panes();
-    check(p.length === 4 && p.every((x) => x.common) && (await noteText()) === 'All zone temperatures in Synth Hall / Area 5: points 1 to 12 of 15. 15 units, 15 with this point.', '15 zones = 2 pages; page 1: 12 zones in 4 panes on one scale: "' + (await noteText()) + '"');
-    const buttons = await page.evaluate(() => ({ prev: document.getElementById('tg-tpl-prev').textContent, next: document.getElementById('tg-tpl-next').textContent, prevOff: document.getElementById('tg-tpl-prev').disabled }));
-    check(buttons.prev === 'Previous 12' && buttons.next === 'Next 12' && buttons.prevOff, 'Previous 12 and Next 12 as the tree pages: ' + JSON.stringify(buttons));
+    check(p.length === 1 && p[0].lines.length === 15 && p[0].common && (await noteText()) === 'All zone temperatures in Synth Hall / Area 5: 15 points. 15 units, 15 with this point.', '15 zones: ALL on one chart on one scale, no pages: "' + (await noteText()) + '"');
+    check(await page.evaluate(() => !document.getElementById('tg-tpl-prev') && !document.getElementById('tg-tpl-next')), 'no Previous and Next buttons');
     if (SHOT_DIR) await page.screenshot({ path: path.join(SHOT_DIR, '2026-12-23-templates-many-zone-temps-1920.png'), fullPage: true });
-    await page.click('#tg-tpl-next');
-    await sleep(700);
-    p = await panes();
-    check(p.length === 1 && p[0].lines.length === 3 && /points 13 to 15 of 15/.test(await noteText()), 'page 2: the 3 other zones: "' + (await noteText()) + '"');
-    await page.click('#tg-tpl-prev');
-    await sleep(600);
-    check(/points 1 to 12 of 15/.test(await noteText()), 'Previous 12 returns to page 1');
     await choose('zone-with-setpoints');
     p = await panes();
-    check(p.length === 4 && p.every((x) => x.lines.length === 3) && p.every((x) => /^Area 5 \/ VAV-\d+$/.test(x.title)) && same(p[0].lines, ['Zone Temp', 'Effective Heating Setpoint', 'Effective Cooling Setpoint']), 'one pane per zone: reading, heating, cooling set point: ' + p.map((x) => x.title).join(' | '));
-    check(p.every((x) => same(x.colors, p[0].colors)) && /^Zone temperature with set points, one pane per zone in Synth Hall \/ Area 5: zones 1 to 4 of 15\./.test(await noteText()), 'a line has one color in every zone pane; the line counts zones: "' + (await noteText()) + '"');
-    await page.click('#tg-tpl-next');
-    await sleep(600);
-    check(/zones 5 to 8 of 15/.test(await noteText()) && (await panes()).length === 4, 'page 2 of 4: zones 5 to 8');
+    check(p.length === 15 && p.every((x) => x.lines.length === 3) && p.every((x) => /^Area 5 \/ VAV-\d+$/.test(x.title)) && same(p[0].lines, ['Zone Temp', 'Effective Heating Setpoint', 'Effective Cooling Setpoint']), 'one pane per zone: reading, heating, cooling set point: ' + p.map((x) => x.title).join(' | '));
+    check(p.every((x) => same(x.colors, p[0].colors)) && /^Zone temperature with set points, one pane per zone in Synth Hall \/ Area 5: 15 zones\./.test(await noteText()), 'a line has one color in every zone pane; the line counts zones: "' + (await noteText()) + '"');
     await clickRow('Area 6');
     check((await templateId()) === 'zone-with-setpoints' && /^Zone temperature with set points, one pane per zone: No zone temperature point in Synth Hall \/ Area 6\.$/.test(await noteText()), 'another area: the many-unit template follows the tree row: "' + (await noteText()) + '"');
     check((await lines()).length === 0, 'no graph of the earlier area stands under this area: ' + (await lines()).join(', '));
@@ -217,9 +206,9 @@ async function main(srv) {
     check((await templateId()) === '' && (await panes())[0].title === 'Zone temperature', 'a click on a unit ends a many-unit template');
     await clickRow('Synth Hall');
     await choose('all-airflows');
-    check(/^All airflows in Synth Hall: points 1 to 12 of 15\. 17 units, 15 with this point\.$/.test(await noteText()), 'all airflows in the building: "' + (await noteText()) + '"');
+    check(/^All airflows in Synth Hall: 15 points\. 17 units, 15 with this point\.$/.test(await noteText()), 'all airflows in the building: "' + (await noteText()) + '"');
     await choose('all-dampers');
-    check(/^All dampers in Synth Hall: points 1 to 12 of 15\./.test(await noteText()), 'all dampers: "' + (await noteText()) + '"');
+    check(/^All dampers in Synth Hall: 15 points\./.test(await noteText()), 'all dampers: "' + (await noteText()) + '"');
     await choose('all-co2');
     check((await lines()).join() === 'Zone CO2' && (await noteText()) === 'All CO2 in Synth Hall: 1 point. 17 units, 1 with this point.', 'all CO2: "' + (await noteText()) + '"');
     await choose('all-supply-temps');
@@ -228,7 +217,7 @@ async function main(srv) {
     check((await lines()).join() === 'Heating Valve', 'all heating valves: ' + (await lines()).join());
     await page.click('#tg-tpl-clear');
     await sleep(700);
-    check((await templateId()) === '' && (await page.evaluate(() => !document.getElementById('tg-tpl-note'))) && /^Zone temperatures 1 to 12 of 15\./.test(await page.evaluate(() => document.getElementById('tg-tree-text').innerText)), 'the Close template button ends it; the tree row draws again');
+    check((await templateId()) === '' && (await page.evaluate(() => !document.getElementById('tg-tpl-note'))) && /^Zone temperatures: 15\./.test(await page.evaluate(() => document.getElementById('tg-tree-text').innerText)), 'the Close template button ends it; the tree row draws again');
 
     // ---- no tree row: the unit list with a search box ----
     console.log('[no tree row: the unit list]');
@@ -262,13 +251,10 @@ async function main(srv) {
     });
     await choose('all-zone-temps');
     const gate = await page.evaluate(() => ({ text: document.getElementById('tg-tpl-text').innerText, load: (document.getElementById('tg-tpl-load') || { textContent: '' }).textContent, loaded: window.__loaded.length }));
-    check(gate.loaded === 0 && gate.load === 'Load these 12 units' && /15 units of this scope are not in this browser\./.test(gate.text), 'before more than 12 units are downloaded: the count and a button, nothing loaded yet: "' + gate.text + '" / "' + gate.load + '"');
+    check(gate.loaded === 0 && gate.load === 'Load these 15 units' && /15 units of this scope are not in this browser\./.test(gate.text), 'before more than 12 units are downloaded: the count and a button, nothing loaded yet: "' + gate.text + '" / "' + gate.load + '"');
     await page.click('#tg-tpl-load');
     await sleep(900);
-    check((await page.evaluate(() => window.__loaded.length)) === 12 && (await panes()).length === 4, 'the button loads the 12 units of the page shown only (' + (await page.evaluate(() => window.__loaded.length)) + ' loaded), the graph is drawn');
-    await page.click('#tg-tpl-next');
-    await sleep(800);
-    check((await page.evaluate(() => window.__loaded.length)) === 15 && !(await page.evaluate(() => document.getElementById('tg-tpl-load'))) && (await panes()).length === 1, 'page 2 loads its 3 units by itself, no second question');
+    check((await page.evaluate(() => window.__loaded.length)) === 15 && !(await page.evaluate(() => document.getElementById('tg-tpl-load'))) && (await panes()).length === 1, 'the button loads all 15 units (' + (await page.evaluate(() => window.__loaded.length)) + ' loaded), the graph is drawn, no second question');
     await page.evaluate(() => { window.btGraphLoadUnit = window.__realLoad; });
 
     // ---- no sideways scroll, screenshots at both widths ----
