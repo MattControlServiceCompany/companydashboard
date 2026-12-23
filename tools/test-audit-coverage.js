@@ -176,4 +176,24 @@ const fs = require('fs');
 const faSrc = fs.readFileSync(require('path').join(__dirname, '..', 'app/facility-audit.js'), 'utf8');
 t.ok(/auditComputeCoverage\(/.test(faSrc) && !/AUDIT_COV_ITEMS|auditCoverageNeeds/.test(faSrc), 'the tab calls the one coverage function and has no coverage rules of its own');
 t.ok(/class="[^"]*fa-need|'fa-need'/.test(faSrc) && /@media \(max-width:700px\)\{\.fa-need\{table-layout:fixed\}\.fa-need td\{min-width:0\}/.test(faSrc), 'Still-need table drops min widths and fixes layout at 700px and narrower (640px fit; browser check separate)');
+// The Coverage view names the Checklist for the pictures still to get, and its button opens it (backlog eb244493).
+{
+  const calls = [];
+  const ctx = {
+    window: {}, document: { addEventListener() {} }, console,
+    _escHtml: (v) => String(v), emLoadMatrix: () => ({ rows: [{}] }), kvGetJSON: () => null,
+    auditComputeCoverage: () => ({ stillNeed: [], screenshotCovered: [], groups: [], buildings: [], types: [], covered: 1, total: 1, pct: 100 }),
+    sPTab: (tab) => calls.push(tab), emSetChecklistView: () => calls.push('checklist'), setTimeout: (run) => run(),
+  };
+  require('vm').createContext(ctx);
+  require('vm').runInContext(faSrc, ctx);
+  ctx.faLoad = () => ({ evidence: {}, pictureMap: [] });
+  const html = ctx._faCoverageView('1000001');
+  t.ok(/checks the BAS points only/.test(html) && !/Nothing else needed/.test(html), 'the Coverage view never says that nothing else is needed: it checks the BAS points only');
+  const handlers = {};
+  ctx._faBindChange({ addEventListener: (type, run) => { handlers[type] = run; } });
+  const action = (html.match(/data-action="(open-checklist)"/) || [])[1];
+  handlers.click({ target: { closest: () => ({ dataset: { action } }) } });
+  t.eq(calls, ['matrix', 'checklist'], 'the button opens the Equipment Matrix, then the Checklist');
+}
 t.done('test-audit-coverage');
