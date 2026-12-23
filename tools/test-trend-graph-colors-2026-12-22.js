@@ -88,7 +88,7 @@ async function main(srv) {
 
     console.log('[colors follow the point, analog unchanged]');
     const theme = await P(S).evaluate(() => ({ palette: _btG.theme.palette, lane: _btG.theme.lanePalette, bg: _btG.theme.bg }));
-    const first3 = analogPanes[0].series.map((x) => x.color);
+    const first3 = analogPanes.find((p) => p.series.length === 3).series.map((x) => x.color); // the pane of 3 lines (the three other air temperatures); the supply air temperature has its own pane
     check(first3.join() === theme.palette.join(), 'an analog pane keeps the 3 series colors in order: ' + first3.join(' '));
     check(theme.lane.slice(0, 3).join() === theme.palette.join() && theme.lane.length === 12 && new Set(theme.lane).size === 12, 'the lane palette = the 3 series colors + 9 more, all different');
     const colorOf = (st2, key) => { for (const p of st2.panes) for (const x of p.series) if (x.key === key) return x.color; return null; };

@@ -159,7 +159,7 @@ async function main(srv) {
     check(s.t1 === END, 'the opening view ends at the last sample (' + new Date(s.t1).toISOString() + '), not today');
     check(Math.abs(s.t1 - s.t0 - 7 * 86400000) < 1000, 'the opening view is the last 7 days of the data');
     check(Math.abs(s.t1 - now) > 86400000, 'today (' + new Date(now).toISOString().slice(0, 10) + ') is not used for the view');
-    check(/30-Nov-2026/.test(s.rangeText) , 'date text: ' + s.rangeText);
+    check(/11\/30\/2026/.test(s.rangeText) , 'date text: ' + s.rangeText);
     const sumTxt = await P(S).evaluate(() => document.getElementById('tg-sum').innerText);
     check(sumTxt === 'Data: 9 points, ' + mdy(START) + ' - ' + mdy(END), 'data summary line: "' + sumTxt + '"');
 
@@ -233,7 +233,7 @@ async function main(srv) {
     await P(S).selectOption('#tg-preset', 'all');
     s = await state(S);
     check(s.t0 === START && s.t1 === END, 'All of the data = first to last sample of the selected points');
-    check(/22-Jun-2025\.\.30-Nov-2026/.test(s.rangeText), 'range text "' + s.rangeText + '"');
+    check(/06\/22\/2025 - 11\/30\/2026/.test(s.rangeText), 'range text "' + s.rangeText + '"');
     const xOf = (st2, t) => st2.plot.left + ((t - st2.v0) / (st2.v1 - st2.v0)) * st2.plot.width;
     const spanOf = (st2, key) => st2.panes.reduce((a, p) => a || p.series.find((x) => x.key === key), null);
     const mix = spanOf(s, PKEY('AHU-2', 'Mixed Air Temperature'));

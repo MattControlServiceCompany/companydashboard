@@ -218,12 +218,12 @@ async function treeTests(S) {
   await clickRow('AHU-20');
   await sleep(600);
   sel = await selected();
-  const knownNames = await page.evaluate(() => btGraphState().points.filter((p) => p.unit === 'AHU-20' && btDetectPointType(p.name)).map((p) => p.name));
+  const knownNames = ['Supply Air Temperature', 'Static Pressure', 'Return Air Temperature', 'Outside Air Temperature', 'Heating Valve'];
   check(sel.length === 12, 'a unit with 20 points: 12 shown (' + sel.length + ')');
-  check(knownNames.length === 6 && knownNames.every((n) => sel.indexOf('AHU-20|' + n) >= 0), 'the points the name rule knows come first (' + knownNames.length + ' of them, all shown)');
-  check(sel.indexOf('AHU-20|Mystery 6') >= 0 && sel.indexOf('AHU-20|Mystery 7') < 0, 'the others follow in file order (Mystery 1 to 6 shown, 7 not)');
-  check((await note()) === '12 of 20 points shown. Use Select for the others.', 'the line: "' + (await note()) + '"');
-  check(await page.evaluate(() => !document.getElementById('tg-tree-prev')), 'a unit has no page buttons');
+  check(knownNames.every((n) => sel.indexOf('AHU-20|' + n) >= 0), 'the points the name rule knows come first (' + knownNames.length + ' of them, all shown)');
+  check(sel.indexOf('AHU-20|Mystery 7') >= 0 && sel.indexOf('AHU-20|Mystery 8') < 0, 'the others follow in file order (Mystery 1 to 7 shown, 8 not)');
+  check((await note()) === '12 of 20 points are shown, the most useful first: each reading with its set point.', 'the line: "' + (await note()) + '"');
+  check(await page.evaluate(() => !document.getElementById('tg-tree-prev') && document.getElementById('tg-tree-next').textContent === 'Show the other 8 points'), 'a unit with more than 12 points has the button "Show the other 8 points" and no Previous button');
 
   // ---- 7: time window ----
   console.log('[tree: window]');
@@ -407,7 +407,7 @@ async function main(srv) {
     // ================= EMPTY STATE =================
     console.log('[empty]');
     const emptyTxt = await P(S).evaluate(() => document.getElementById('trendgraphs-host').innerText.replace(/\s+/g, ' ').trim());
-    check(emptyTxt === 'No trend data yet. Import a PulseForge trend CSV. Import Trend Data', 'empty state: "' + emptyTxt + '"');
+    check(emptyTxt === 'No trend data yet. On a PC that holds the trend zips they load by themselves when this page opens. Or use Import Trend Data. Import Trend Data', 'empty state: "' + emptyTxt + '"');
 
     // ================= IMPORT FROM THE MAIN PAGE =================
     console.log('[import]');
