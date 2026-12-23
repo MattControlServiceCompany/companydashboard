@@ -33188,7 +33188,61 @@ function a36PointCheckForProject(projId, fresh) {
 }
 window.a36PointCheckForProject = a36PointCheckForProject;
 
-// The HTML of the list: used by the report dialog and by the Equipment Matrix (one owner). review = a36PointCheckReview result.
+// The words "Building / Area" of a unit for the Point check and the Price check lists (backlog eb244493): the ONE owner. row = an Equipment Matrix row. The area is the WebCTRL location without
+// district and building (BasDiff.areaParts, the one cutter). A row with no WebCTRL location is "No WebCTRL location" (shown, never dropped). withBuilding false = only the area (one building).
+var A36_NO_WEBCTRL_LOCATION = 'No WebCTRL location';
+function a36CheckAreaWords(row, withBuilding) {
+  var location = row.bacnetLocation || '';
+  var area = location ? BasDiff.areaParts(location).join(' / ') : '';
+  var tail = !location ? A36_NO_WEBCTRL_LOCATION : area || 'Building level';
+  return withBuilding ? (row.building || 'No building') + ' / ' + tail : tail;
+}
+window.a36CheckAreaWords = a36CheckAreaWords;
+
+// The Equipment Matrix rows of a project by row id. {} when the matrix is not loaded.
+function _a36CheckRowsById(projId) {
+  var matrix = typeof emLoadMatrix === 'function' ? emLoadMatrix(projId) : null;
+  var byId = {};
+  ((matrix && matrix.rows) || []).forEach(function (row) { byId[String(row.id)] = row; });
+  return byId;
+}
+
+// The items of the point check in groups "Building / Area" in WebCTRL tree order (emTreeOrderCompare): by building, the rows with a location in tree order, then the rows with no location.
+// An item whose row is not found stays in the list in the no-location group of its building. Returns [{ heading, items }].
+function a36PointCheckGroups(projId, items) {
+  var byId = _a36CheckRowsById(projId);
+  var buildings = {};
+  items.forEach(function (item) { buildings[item.building || ''] = true; });
+  var withBuilding = Object.keys(buildings).length > 1;
+  var collator = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' });
+  var entries = items.map(function (item, index) {
+    var found = byId[String(item.rowId)];
+    return { item: item, index: index, row: { id: item.rowId, building: item.building || '', bacnetLocation: (found && found.bacnetLocation) || '', equipName: item.equipName || (found && found.equipName) || '' } };
+  });
+  entries.sort(function (a, b) {
+    return collator.compare(a.row.building, b.row.building) || emTreeOrderCompare(a.row, b.row) || a.index - b.index;
+  });
+  var groups = [];
+  entries.forEach(function (entry) {
+    var heading = a36CheckAreaWords(entry.row, withBuilding);
+    var last = groups[groups.length - 1];
+    if (last && last.heading === heading) last.items.push(entry.item);
+    else groups.push({ heading: heading, items: [entry.item] });
+  });
+  return groups;
+}
+window.a36PointCheckGroups = a36PointCheckGroups;
+
+var A36_CHECK_LIST_LIMIT = 20; // more items than this: the first 20 show, a button shows the rest (no scroll box in the dialog)
+// "Show all N items": shows the hidden items and groups of its list, then the button goes. No value in the call.
+function a36CheckShowAll(button) {
+  var host = button.parentNode;
+  host.querySelectorAll('[hidden]').forEach(function (el) { el.removeAttribute('hidden'); });
+  button.remove();
+}
+window.a36CheckShowAll = a36CheckShowAll;
+
+// The HTML of the list: used by the report dialog and by the Equipment Matrix (one owner). review = a36PointCheckReview result. Items stand in groups "Building / Area".
 function a36PointCheckListHtml(projId, review) {
   var esc = typeof _escHtml === 'function' ? _escHtml : String;
   var link = function (item) {
@@ -33196,34 +33250,54 @@ function a36PointCheckListHtml(projId, review) {
       ? ' <a href="#" data-pid="' + esc(String(projId)) + '" data-id="' + esc(String(item.rowId)) + '" onclick="a36PointCheckJump(this.dataset.pid,this.dataset.id);return false" style="color:var(--em)">Show in the Equipment Matrix</a>'
       : '';
   };
-  var li = function (item) {
-    return '<li style="margin-bottom:3px">' + esc(item.text) + (item.reason ? ' <i>' + esc(item.reason) + '</i>' : '') + link(item) + '</li>';
+  var li = function (item, hidden) {
+    return '<li' + (hidden ? ' hidden' : '') + ' style="margin-bottom:3px">' + esc(item.text) + (item.reason ? ' <i>' + esc(item.reason) + '</i>' : '') + link(item) + '</li>';
+  };
+  var listHtml = function (items, className) {
+    var shown = 0;
+    var body = a36PointCheckGroups(projId, items).map(function (group) {
+      var groupHidden = shown >= A36_CHECK_LIST_LIMIT;
+      var lis = group.items.map(function (item) { return li(item, shown++ >= A36_CHECK_LIST_LIMIT); }).join('');
+      return '<div class="a36-pc-group"' + (groupHidden ? ' hidden' : '') + '><div class="a36-pc-area" style="font-weight:600;margin-top:4px">' + esc(group.heading) + '</div><ul style="margin:2px 0 4px 18px;padding:0">' + lis + '</ul></div>';
+    }).join('');
+    var more = items.length > A36_CHECK_LIST_LIMIT
+      ? '<button type="button" class="a36-pc-showall" onclick="a36CheckShowAll(this)" style="margin:2px 0 4px 0;cursor:pointer">Show all ' + items.length + ' items</button>'
+      : '';
+    return '<div class="' + className + '">' + body + more + '</div>';
   };
   var html = '';
-  if (review.open.length) html += '<ul class="a36-pc-open" style="margin:4px 0 4px 18px;padding:0;max-height:170px;overflow:auto">' + review.open.map(li).join('') + '</ul>';
+  if (review.open.length) html += listHtml(review.open, 'a36-pc-open');
   if (review.decided.length) {
-    html += '<details class="a36-pc-decided"><summary style="cursor:pointer">' + esc(review.decidedText) + '</summary><ul style="margin:4px 0 4px 18px;padding:0;max-height:170px;overflow:auto">' + review.decided.map(li).join('') + '</ul></details>';
+    html += '<details class="a36-pc-decided"><summary style="cursor:pointer">' + esc(review.decidedText) + '</summary>' + listHtml(review.decided, 'a36-pc-decided-list') + '</details>';
   }
   return html;
 }
 window.a36PointCheckListHtml = a36PointCheckListHtml;
 
-// Jump from an item to its unit in the Equipment Matrix: close the report dialog, open the Equipment Matrix tab, filter to the building and the unit name.
+// Jump from an item to its one unit in the Equipment Matrix: close the report dialog, open the Equipment Matrix tab, clear the other filters, then select the unit in the matrix tree
+// (emTreeSelect, the area or unit filter of the tree). The table shows that row only, also when another unit of the building has the same name; the tree marks the unit and the Building filter shows its building.
+// The Audit View, Raw View or Checklist view must be on and the tree shown, or the tree filter does not hold: the jump sets them (a unit with no program shows in the Raw View).
 function a36PointCheckJump(projId, rowId) {
   var modal = document.getElementById('ashrae36ReportModal');
   if (modal) modal.classList.remove('open');
-  var matData = typeof emLoadMatrix === 'function' ? emLoadMatrix(projId) : null;
-  var row = matData && matData.rows ? matData.rows.filter(function (r) { return String(r.id) === String(rowId); })[0] : null;
   if (typeof sPTab === 'function') sPTab('matrix');
   setTimeout(function () {
-    var bldg = document.getElementById('em-filter-bldg');
-    var type = document.getElementById('em-filter-type');
-    var search = document.getElementById('em-filter-search');
-    if (!row || !search) return;
-    if (type) type.value = '';
-    if (bldg) bldg.value = row.building || '';
-    search.value = row.equipName || '';
-    if (typeof emApplyFilters === 'function') emApplyFilters();
+    var matData = typeof emLoadMatrix === 'function' ? emLoadMatrix(projId) : null;
+    var row = matData && matData.rows ? matData.rows.filter(function (r) { return String(r.id) === String(rowId); })[0] : null;
+    if (!row) return; // skip-ok: the unit is no longer in the matrix; the matrix stays as it is
+    ['em-filter-type', 'em-filter-search'].forEach(function (id) {
+      var field = document.getElementById(id);
+      if (field) field.value = '';
+    });
+    _emFilters = { building: '', type: '', search: '', tree: null }; // the column filters too: one of them could hide the unit
+    if (_emViewMode !== 'audit' && _emViewMode !== 'raw' && _emViewMode !== 'checklist') emSetAuditView();
+    if (!BasTree.shown(EM_TREE_KEY)) BasTree.toggleShown(EM_TREE_KEY);
+    emTreeUnits(matData.rows);
+    if (!_emTree.byId['u:' + row.id] && _emViewMode !== 'raw') {
+      emSetRawView();
+      emTreeUnits(matData.rows);
+    }
+    emTreeSelect({ id: 'u:' + row.id, kind: 'unit', unitKey: row.id });
   }, 150);
 }
 window.a36PointCheckJump = a36PointCheckJump;
@@ -33376,6 +33450,32 @@ function a36PriceCheckItems(projId) {
   if (typeof _pricingUnpricedItems !== 'function') return [];
   return _pricingUnpricedItems(projId);
 }
+// The place of a Price check item: the "Building / Area" words of its units. The unit names of the item (its text, separated by ", ") are looked up in the Equipment Matrix rows of the same building.
+// A name that two rows of the building share is left out (no guess); an item whose units are not found has no place. Returns '' or the distinct places, at most 3 then "and N more".
+function a36PriceCheckPlace(item, rows) {
+  var names = String(item.unit || '').split(', ').filter(Boolean);
+  var buildingRows = rows.filter(function (row) { return (row.building || '') === item.building; });
+  var withBuilding = false; // the item line already says the building
+  var places = [];
+  names.forEach(function (name) {
+    var matches = buildingRows.filter(function (row) { return row.equipName === name; });
+    if (matches.length !== 1) return; // skip-ok: no row, or two rows with this name: the area is not told, never guessed
+    var words = a36CheckAreaWords(matches[0], withBuilding);
+    if (places.indexOf(words) < 0) places.push(words);
+  });
+  if (!places.length) return '';
+  return places.slice(0, 3).join('; ') + (places.length > 3 ? ' and ' + (places.length - 3) + ' more' : '');
+}
+window.a36PriceCheckPlace = a36PriceCheckPlace;
+
+// The link of a Price check item: closes the dialog and shows the item in the Cost Estimate (_pricingShowItem). ids in data- attributes only.
+function a36PriceCheckJump(projId, itemId, optionLabel) {
+  var modal = document.getElementById('ashrae36ReportModal');
+  if (modal) modal.classList.remove('open');
+  if (typeof _pricingShowItem === 'function') _pricingShowItem(projId, itemId, optionLabel);
+}
+window.a36PriceCheckJump = a36PriceCheckJump;
+
 function a36PriceCheckFill(projId) {
   var box = document.getElementById('a36PriceCheckBox');
   var btn = document.getElementById('a36GenerateBtn');
@@ -33390,10 +33490,19 @@ function a36PriceCheckFill(projId) {
     return null;
   }
   var esc = typeof _escHtml === 'function' ? _escHtml : function (v) { return String(v); };
+  var rowsById = _a36CheckRowsById(projId);
+  var matrixRows = Object.keys(rowsById).map(function (id) { return rowsById[id]; });
+  var li = function (it) {
+    var place = a36PriceCheckPlace(it, matrixRows);
+    var linkText = it.id === 'no-price-catalog' ? 'Open the Cost Estimate to import the price catalog' : 'Show in the Cost Estimate';
+    return '<li style="margin-bottom:3px">' + esc(it.item + ', ' + it.building + (it.unit ? ', ' + it.unit : '') + ' (' + it.options.join(', ') + ')') +
+      (place ? ' <span class="a36-pc-place">Area: ' + esc(place) + '.</span>' : '') +
+      ' <a href="#" data-pid="' + esc(String(projId)) + '" data-id="' + esc(String(it.id)) + '" data-option="' + esc(String(it.options[0] || '')) + '" onclick="a36PriceCheckJump(this.dataset.pid,this.dataset.id,this.dataset.option);return false" style="color:var(--em)">' + linkText + '</a></li>';
+  };
   box.style.borderColor = items.length ? 'var(--warn)' : 'var(--s3)';
   box.innerHTML = items.length
     ? '<b>Fix before you generate</b><div id="a36PriceCheckSummary" style="margin:3px 0">' + items.length + (items.length === 1 ? ' item has' : ' items have') + ' no price. Price each in the Cost Estimate, or turn it off.</div><ul id="a36PriceCheckList" style="margin:4px 0 0 18px;padding:0">' +
-      items.map(function (it) { return '<li>' + esc(it.item + ', ' + it.building + (it.unit ? ', ' + it.unit : '') + ' (' + it.options.join(', ') + ')') + '</li>'; }).join('') + '</ul>'
+      items.map(li).join('') + '</ul>'
     : '<b>Price check</b><div id="a36PriceCheckSummary">Every item has a price.</div>';
   if (btn) btn.disabled = items.length > 0;
   return items;

@@ -3635,6 +3635,37 @@ function _pricingUnpricedItems(projId) {
   return out;
 }
 
+/* ── _pricingShowItem(projId, itemId, optionLabel) ── the "Show in the Cost Estimate" link of the Price check (backlog eb244493). Opens the Cost Estimate, clears the Building filter,
+   switches to the option that holds the item, opens any closed group around the row, scrolls the row into view and marks it for two seconds. itemId is the id of an item of _pricingUnpricedItems
+   (the row's toggle key). An item that is not a table row (no price catalog, the optional sections) brings the section into view instead. Returns the row, the section or null. */
+function _pricingShowItem(projId, itemId, optionLabel) {
+  var label = String(optionLabel || '');
+  var tierKey = /Full Scope/.test(label) ? 'full-scope' : /Recommended/.test(label) ? 'recommended' : /Compliance/.test(label) ? 'compliance' : '';
+  var estimate = _pricingGetEstimate(projId);
+  var holdsOption = !tierKey || estimate.tier === tierKey || (estimate.tier === 'both' && (tierKey === 'compliance' || tierKey === 'recommended'));
+  _pricingBldgFilter[projId] = ''; // a Building filter hides the other buildings' rows
+  if (typeof sPTab === 'function') sPTab('cost-estimate', null, 'estimate');
+  if (holdsOption) initCostEstimateTab(projId);
+  else _pricingSetTier(projId, tierKey); // the same call as a click on the option button; it draws the tab
+  var body = document.getElementById('ptab-cost-estimate-body-' + projId) || document;
+  var target = null;
+  body.querySelectorAll('tr[data-pricing-keys]').forEach(function (tr) {
+    if (!target && JSON.parse(tr.getAttribute('data-pricing-keys')).indexOf(itemId) >= 0) target = tr;
+  });
+  var section = !target && /^Optional room CO2/.test(label) ? 'pricing-optional-zone-co2-' + projId : !target && /^not in an option/.test(label) ? 'pricing-optional-sensor-replacement-' + projId : '';
+  if (!target && section) target = document.getElementById(section);
+  if (!target) return null; // skip-ok: an item that is no row (no price catalog): the Cost Estimate is open, where the catalog is imported
+  for (var node = target.parentElement; node; node = node.parentElement) {
+    if (node.tagName === 'DETAILS') node.open = true;
+  }
+  target.scrollIntoView({ block: 'center' });
+  var before = target.style.outline;
+  target.style.outline = '3px solid var(--warn)';
+  setTimeout(function () { target.style.outline = before; }, 2000);
+  return target;
+}
+window._pricingShowItem = _pricingShowItem;
+
 /* ── _pricingOptionalSensorReplacementHTML(projId, section) ── the section of the Cost Estimate tab under the options (not in the totals above). '' when it has no rows. */
 function _pricingOptionalSensorReplacementHTML(projId, section) {
   var sec = section || _pricingComputeSummaryData(projId, _pricingGetEstimate(projId)).optionalSensorReplacement; // the kept summary: no second audit build per draw
@@ -11411,7 +11442,7 @@ initCostEstimateTab = function initCostEstimateTab(projId) {
     }
 
     var trClass = row.ioOnly ? ' class="ch-tbl-row-io"' : '';
-    return '<tr' + trClass + ' style="' + rowStyle + '">' + tds + '</tr>';
+    return '<tr' + trClass + ' data-pricing-keys="' + _escHtml(JSON.stringify([toggleKey])) + '" style="' + rowStyle + '">' + tds + '</tr>'; // data-pricing-keys: the row's toggle keys, read by _pricingShowItem (the Price check link)
   }
 
   // b771dec6 Batch 5 (Finding 7): renderMergedRow — combines a phase-1 hardware (sensor) row
@@ -11792,7 +11823,9 @@ initCostEstimateTab = function initCostEstimateTab(projId) {
     }
 
     return (
-      '<tr class="ch-tbl-row-merged" data-merged-hw="' +
+      '<tr class="ch-tbl-row-merged" data-pricing-keys="' +
+      _escHtml(JSON.stringify([hwToggleKey, seqToggleKey])) +
+      '" data-merged-hw="' +
       _escHtml(hwRow.id) +
       '" data-merged-seq="' +
       _escHtml(seqRow.id) +
