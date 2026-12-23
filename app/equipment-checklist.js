@@ -13,8 +13,11 @@
 //   sequence              _a36DetSequenceIds (app/report-engine.js), sequences from en_auditseq_<pid>
 //   filters               emFilterRows (the one toolbar and tree filter), applied to the rows of the list
 // The draw function ecRenderChecklist and the Excel file read the same result (ecView), so the table, the "What we have" block and the
-// file count the same rows. Part 2 (choose pictures by hand, import from Claude Code, "Not needed" with a reason) comes later: the
-// picture cell is built by ecPicCell so a part 2 button can sit beside the link.
+// file count the same rows.
+// Part 2 (backlog 1637eac4): pictures go on units by hand (a dialog that lists the pictures of the site store that are on no unit) and by Claude Code
+// (a picture list CSV, merged by faImportPictureList in app/facility-audit.js; each new entry waits for a look: check true). "Not needed" with a short
+// reason is stored in en_audit_<pid>.checklist.notNeeded and read by ecBuild. Every change goes through faUpdate (the record is read again right
+// before the save, one save for each user action). The picture files are in the one site store (app/picture-folder.js).
 
 var EC_COLUMNS = ['Area', 'Unit', 'Type', 'Points', 'Graphic', 'Program', 'Schedule', 'Other pictures', 'Set points', 'Trends', 'Sequence', 'Still to get'];
 var EC_COLUMN_WIDTHS = [10, 10, 7, 6, 7, 11, 7, 7, 7, 10, 8, 10]; // percent of the table width (fixed layout: the table never scrolls sideways)
@@ -38,6 +41,11 @@ function ecPictureKind(page) {
   if (/schedule/i.test(text)) return 'schedule';
   if (/control program|logic/i.test(text)) return 'program';
   return 'other';
+}
+
+/** True when a picture of the list waits for a person's look (an import from a picture list marks it check: true). */
+function _ecWaits(picture) {
+  return picture.check === true;
 }
 
 function _ecPoints(row) {
@@ -161,6 +169,7 @@ function ecBuild(input) {
     })
     .sort(emTreeOrderCompare);
   var matched = _ecMatchPictures(rows, input.pictureMap || []);
+  var notNeededOf = input.notNeeded || {}; // { "<row id>|<kind>": { reason, by, at } }, stored by the user in the Take dialog
   var trendIndex = _ecTrendIndex(input.trendBuildings);
   var trendBuildingCache = {};
   var groups = {};
@@ -182,6 +191,8 @@ function ecBuild(input) {
       program: { pictures: kinds.program, state: 'take', sameAs: '', groupSize: 1 },
       schedule: { pictures: kinds.schedule, needed: auditCoverageScheduleNeeded(row, rows) },
       other: { pictures: kinds.other },
+      notNeeded: { graphic: notNeededOf[row.id + '|graphic'] || null, program: notNeededOf[row.id + '|program'] || null, schedule: notNeededOf[row.id + '|schedule'] || null },
+      waiting: kinds.graphic.concat(kinds.program, kinds.schedule, kinds.other).filter(_ecWaits).length, // pictures that wait for a look (counted as taken)
       setpoints: auditCoverageSetpointCount(row),
       airflowSetting: Object.keys(_ecPoints(row)).some(function (name) {
         return EC_AIRFLOW_SETTING_RE.test(name);
@@ -202,10 +213,16 @@ function ecBuild(input) {
     var withPictures = members.filter(function (entry) {
       return entry.program.pictures.length > 0;
     })[0];
-    var cover = withPictures || members[0];
+    var cover =
+      withPictures ||
+      members.filter(function (entry) {
+        return !entry.notNeeded.program;
+      })[0] ||
+      members[0];
     members.forEach(function (entry) {
       entry.program.groupSize = members.length;
       if (entry.program.pictures.length) entry.program.state = 'taken';
+      else if (entry.notNeeded.program) entry.program.state = 'notNeeded';
       else if (entry === cover) entry.program.state = 'take';
       else {
         entry.program.state = 'same';
@@ -214,9 +231,9 @@ function ecBuild(input) {
     });
   });
   entries.forEach(function (entry) {
-    if (!entry.graphic.pictures.length) entry.left.push('Graphic picture');
+    if (!entry.graphic.pictures.length && !entry.notNeeded.graphic) entry.left.push('Graphic picture');
     if (entry.program.state === 'take') entry.left.push(entry.program.groupSize > 1 ? 'Program picture (covers ' + entry.program.groupSize + ' units)' : 'Program picture');
-    if (entry.schedule.needed && !entry.schedule.pictures.length) entry.left.push('Schedule picture');
+    if (entry.schedule.needed && !entry.schedule.pictures.length && !entry.notNeeded.schedule) entry.left.push('Schedule picture');
   });
   var strayGroups = _ecGroupStrays(matched.strays);
   return {
@@ -242,6 +259,7 @@ function ecUnitWithPlace(unitEntry, shownEntry) {
 /** The Schedule cell state of an entry: 'taken', 'take' or 'notNeeded'. */
 function ecScheduleState(entry) {
   if (entry.schedule.pictures.length) return 'taken';
+  if (entry.notNeeded.schedule) return 'notNeeded';
   return entry.schedule.needed ? 'take' : 'notNeeded';
 }
 
@@ -256,8 +274,13 @@ function ecAreaText(entry, showBuilding) {
   return showBuilding && entry.building ? entry.building + ' / ' + area : area;
 }
 
-function _ecTakenText(count) {
-  return 'Taken (' + count + ')';
+/** The text of a picture cell: "Taken (2)", and "Check (1)" for the pictures that wait for a look ("Taken (2), Check (1)" when both). */
+function _ecTakenText(pictures) {
+  var waiting = pictures.filter(_ecWaits).length;
+  var parts = [];
+  if (pictures.length - waiting) parts.push('Taken (' + (pictures.length - waiting) + ')');
+  if (waiting) parts.push('Check (' + waiting + ')');
+  return parts.join(', ');
 }
 
 /** The text of the 12 cells of a unit row (the table shows it, the Excel file holds it). */
@@ -270,14 +293,14 @@ function ecCellTexts(entry, showBuilding) {
     entry.unit,
     entry.type,
     String(entry.pointCount) + (entry.noReading ? ' (' + entry.noReading + ' with no reading)' : ''),
-    entry.graphic.pictures.length ? _ecTakenText(entry.graphic.pictures.length) : 'Take',
-    entry.program.state === 'taken' ? _ecTakenText(entry.program.pictures.length) : entry.program.state === 'same' ? 'Same as ' + entry.program.sameAs : 'Take',
-    { taken: _ecTakenText(entry.schedule.pictures.length), take: 'Take', notNeeded: 'Not needed' }[ecScheduleState(entry)],
-    entry.other.pictures.length ? _ecTakenText(entry.other.pictures.length) : 'None',
+    entry.graphic.pictures.length ? _ecTakenText(entry.graphic.pictures) : entry.notNeeded.graphic ? 'Not needed' : 'Take',
+    entry.program.state === 'taken' ? _ecTakenText(entry.program.pictures) : entry.program.state === 'same' ? 'Same as ' + entry.program.sameAs : entry.program.state === 'notNeeded' ? 'Not needed' : 'Take',
+    { taken: _ecTakenText(entry.schedule.pictures), take: 'Take', notNeeded: 'Not needed' }[ecScheduleState(entry)],
+    entry.other.pictures.length ? _ecTakenText(entry.other.pictures) : 'None',
     entry.setpoints ? String(entry.setpoints) : 'None in the points list',
     trend,
     entry.sequence ? 'Read' : 'Not read',
-    entry.left.length ? entry.left.join(', ') : 'Done',
+    entry.left.length ? entry.left.join(', ') : entry.waiting ? 'Check the picture' : 'Done',
   ];
 }
 
@@ -285,7 +308,7 @@ function ecCellTexts(entry, showBuilding) {
 function ecStrayCellTexts(group, label) {
   var kinds = _ecSplitKinds(group.pictures);
   var cell = function (list) {
-    return list.length ? _ecTakenText(list.length) : '-';
+    return list.length ? _ecTakenText(list) : '-';
   };
   return [
     group.building,
@@ -309,12 +332,14 @@ function ecStrayCellTexts(group, label) {
  */
 function ecView(data, filters, show) {
   var pid = window._emActivePid;
-  var pictureMap = faLoad(pid).pictureMap;
+  var auditRecord = faLoad(pid);
+  var pictureMap = auditRecord.pictureMap;
+  var notNeeded = (auditRecord.checklist && auditRecord.checklist.notNeeded) || null; // the same object until a "Not needed" change (the cache key)
   var trendBuildings = btGetData(pid).buildings;
-  var cacheKey = [pid, data.rows, pictureMap, trendBuildings, sget('en_auditseq_' + pid, null)];
+  var cacheKey = [pid, data.rows, pictureMap, trendBuildings, sget('en_auditseq_' + pid, null), notNeeded];
   var built = _ecCache && _ecCache.key.length === cacheKey.length && _ecCache.key.every(function (part, i) { return part === cacheKey[i]; }) ? _ecCache.built : null;
   if (!built) {
-    built = ecBuild({ pid: pid, rows: data.rows || [], pictureMap: pictureMap, trendBuildings: trendBuildings });
+    built = ecBuild({ pid: pid, rows: data.rows || [], pictureMap: pictureMap, trendBuildings: trendBuildings, notNeeded: notNeeded });
     _ecCache = { key: cacheKey, built: built };
   }
   var f = filters || {};
@@ -344,6 +369,7 @@ function ecView(data, filters, show) {
   };
   return {
     built: built,
+    waiting: pictureMap.filter(_ecWaits).length, // pictures of the whole list that wait for a look
     scope: scope,
     units: units,
     strays: built.strayUnits.filter(pictureRowShown).filter(function () {
@@ -446,17 +472,36 @@ function ecSummary(view, importedAt, alarms) {
 
 /* ── draw ─────────────────────────────────────────────────────────────────────────────────────────────────────────────── */
 
-/** A picture cell: the text, as a link that opens the pictures when there are some. Part 2 puts its "Add" button beside this link. */
-function ecPicCell(text, pictures, title) {
+var EC_KIND_LABEL = { graphic: 'Graphic', program: 'Program', schedule: 'Schedule', other: 'Other picture' };
+var EC_LINK_STYLE = 'font-weight:600;text-decoration:underline';
+
+/** A picture cell: the text, as a link that opens the pictures (the viewer). context = { rowId, kind } for the cell of a unit (the viewer then offers Remove and Add more). Amber when a picture waits for a look. */
+function ecPicCell(text, pictures, title, context) {
   if (!pictures.length) return _escHtml(text);
-  _ecPicLists.push({ title: title, pictures: pictures });
-  return '<a href="#" data-ec-pics="' + (_ecPicLists.length - 1) + '" title="Open the pictures" style="color:var(--green);font-weight:600">' + _escHtml(text) + '</a>';
+  _ecPicLists.push({ title: title, pictures: pictures, rowId: context ? context.rowId : null, kind: context ? context.kind : null });
+  var color = pictures.some(_ecWaits) ? 'var(--amber)' : 'var(--green)';
+  return '<a href="#" data-ec-pics="' + (_ecPicLists.length - 1) + '" title="Open the pictures" style="color:' + color + ';font-weight:600">' + _escHtml(text) + '</a>';
 }
 
-function _ecStateHtml(text, pictures, title) {
-  var take = text === 'Take';
-  if (take) return '<span style="color:var(--amber);font-weight:600">Take</span>';
-  return ecPicCell(text, pictures, title);
+/** The link that opens the Take dialog of one cell of a unit. */
+function _ecTakeLink(entry, kind, text, color, title) {
+  return '<a href="#" data-ec-take="' + _escHtml(entry.row.id) + '" data-ec-kind="' + kind + '" title="' + _escHtml(title) + '" style="color:' + color + ';' + EC_LINK_STYLE + '">' + _escHtml(text) + '</a>';
+}
+
+/** The cell Graphic, Program, Schedule or Other pictures of a unit row. */
+function _ecKindCellHtml(entry, kind, text, name) {
+  var pictures = entry[kind].pictures;
+  var label = EC_KIND_LABEL[kind];
+  if (kind === 'program' && entry.program.state === 'same') return _escHtml(text);
+  if (pictures.length) {
+    var link = ecPicCell(text, pictures, name + ': ' + label, { rowId: entry.row.id, kind: kind });
+    return kind === 'other' ? link + ' ' + _ecTakeLink(entry, kind, 'Add', 'var(--accent)', 'Add pictures to ' + name) : link;
+  }
+  if (kind === 'other') return _escHtml(text) + ' ' + _ecTakeLink(entry, kind, 'Add', 'var(--accent)', 'Add pictures to ' + name);
+  var notNeeded = entry.notNeeded[kind];
+  if (notNeeded) return _ecTakeLink(entry, kind, 'Not needed', 'var(--text)', 'Not needed: ' + notNeeded.reason + '. Click to change.');
+  if (text === 'Take') return _ecTakeLink(entry, kind, 'Take', 'var(--amber)', 'Choose the ' + label.toLowerCase() + ' picture for ' + name);
+  return _escHtml(text); // "Not needed" by the type of the unit (no schedule)
 }
 
 function _ecUnitRowHtml(row) {
@@ -466,21 +511,21 @@ function _ecUnitRowHtml(row) {
   var td = function (html) {
     return '<td>' + html + '</td>';
   };
-  var scheduleText = cells[6];
+  var leftColor = entry.left.length || entry.waiting ? 'var(--amber)' : 'var(--green)';
   return (
     '<tr style="content-visibility:auto;contain-intrinsic-size:auto 34px">' +
     td(_escHtml(cells[0])) +
     td('<a href="#" data-em-detail-row="' + _escHtml(entry.row.id) + '" title="Open the equipment details" style="color:var(--accent);text-decoration:none;font-weight:600">' + _escHtml(name) + '</a>') +
     td(_escHtml(cells[2])) +
     td(_escHtml(cells[3])) +
-    td(_ecStateHtml(cells[4], entry.graphic.pictures, name + ': Graphic')) +
-    td(entry.program.state === 'taken' ? ecPicCell(cells[5], entry.program.pictures, name + ': Program') : _ecStateHtml(cells[5], [], '')) +
-    td(scheduleText === 'Take' ? _ecStateHtml('Take', [], '') : ecPicCell(scheduleText, entry.schedule.pictures, name + ': Schedule')) +
-    td(ecPicCell(cells[7], entry.other.pictures, name + ': Other pictures')) +
+    td(_ecKindCellHtml(entry, 'graphic', cells[4], name)) +
+    td(_ecKindCellHtml(entry, 'program', cells[5], name)) +
+    td(_ecKindCellHtml(entry, 'schedule', cells[6], name)) +
+    td(_ecKindCellHtml(entry, 'other', cells[7], name)) +
     td(_escHtml(cells[8])) +
     td(_escHtml(cells[9])) +
     td(_escHtml(cells[10])) +
-    td(entry.left.length ? '<span style="color:var(--amber);font-weight:600">' + _escHtml(cells[11]) + '</span>' : '<span style="color:var(--green);font-weight:600">Done</span>') +
+    td('<span style="color:' + leftColor + ';font-weight:600">' + _escHtml(cells[11]) + '</span>') +
     '</tr>'
   );
 }
@@ -529,6 +574,17 @@ function _ecSummaryHtml(lines) {
   );
 }
 
+/** The line above the table when pictures from a picture list wait for a look. */
+function _ecWaitingHtml(count) {
+  if (!count) return '';
+  return (
+    '<div id="ec-waiting" style="display:flex;align-items:center;gap:10px;padding:8px 12px;border-bottom:1px solid var(--border);color:var(--text)">' +
+    '<span style="color:var(--amber);font-weight:700">' + count + (count === 1 ? ' picture from Claude Code waits' : ' pictures from Claude Code wait') + ' for your look</span>' +
+    '<button id="ec-review-btn" class="btn btn-ghost btn-sm" type="button" style="height:28px;font-size:11px">Look at them</button>' +
+    '</div>'
+  );
+}
+
 function _ecControlsHtml() {
   var option = function (value, label) {
     return '<option value="' + value + '"' + (_ecShow === value ? ' selected' : '') + '>' + label + '</option>';
@@ -540,6 +596,7 @@ function _ecControlsHtml() {
     option('all', 'All') + option('left', 'Still to get') + option('done', 'Done') +
     '</select>' +
     '<button id="ec-export" class="btn btn-ghost btn-sm" type="button" style="height:28px;font-size:11px">Export checklist (Excel)</button>' +
+    '<label class="btn btn-ghost btn-sm" style="height:28px;font-size:11px;display:inline-flex;align-items:center;cursor:pointer" title="Add the pictures that Claude Code put on units. Nothing you made is changed.">Import picture list (CSV)<input type="file" id="ec-csv" accept=".csv" style="display:none"></label>' +
     '</div>'
   );
 }
@@ -585,7 +642,7 @@ function ecRenderChecklist(data, filters) {
   // Audit View and Raw View freeze their first three columns with one style element (emUpdateStickyOffsets); this table freezes none.
   var stickyStyle = document.getElementById('em-sticky-col-style');
   if (stickyStyle) stickyStyle.textContent = '';
-  wrap.innerHTML = _ecSummaryHtml(lines) + _ecControlsHtml() + '<table id="ec-table">' + colgroup + head + '<tbody>' + body + '</tbody></table>';
+  wrap.innerHTML = _ecSummaryHtml(lines) + _ecWaitingHtml(view.waiting) + _ecControlsHtml() + '<table id="ec-table">' + colgroup + head + '<tbody>' + body + '</tbody></table>';
   var left = view.scope.filter(function (entry) { return entry.left.length > 0; }).length;
   var countEl = document.getElementById('em-row-count');
   if (countEl) countEl.textContent = view.scope.length.toLocaleString() + ' units. ' + left.toLocaleString() + ' with pictures still to get.';
@@ -604,7 +661,15 @@ function ecBuildWorkbook(ExcelJSLib, view) {
   var sheet = workbook.addWorksheet('Checklist', { views: [{ state: 'frozen', ySplit: 1 }] });
   sheet.addRow(EC_COLUMNS);
   ecRowsOf(view).forEach(function (row) {
-    sheet.addRow(row.cells);
+    // A "Not needed" that the user chose says its reason in the file (the table shows it as hover text).
+    var cells = row.cells.slice();
+    if (row.kind === 'unit') {
+      [['graphic', 4], ['program', 5], ['schedule', 6]].forEach(function (pair) {
+        var info = row.entry.notNeeded[pair[0]];
+        if (info && cells[pair[1]] === 'Not needed') cells[pair[1]] = 'Not needed: ' + info.reason;
+      });
+    }
+    sheet.addRow(cells);
   });
   sheet.getRow(1).font = { bold: true };
   EC_COLUMNS.forEach(function (label, index) {
@@ -643,45 +708,635 @@ function ecExportExcel() {
   );
 }
 
-/* ── picture viewer ───────────────────────────────────────────────────────────────────────────────────────────────────── */
+/* ── pictures: viewer, Take dialog, look-at-them review (part 2) ──────────────────────────────────────────────────────── */
+
+var _ecPick = null; // the Take dialog: { pid, rowId, kind, order (row ids in the table order), ticked, chosen (names chosen from the computer), shown, names (the list drawn), saved, uploadText, notes }
+var _ecReview = null; // the review of the pictures that wait: { keys, index }
+var _ecViewerCell = null; // { rowId, kind } of the viewer that is open (it opens again after a change)
+var _ecDirty = false; // a change was saved while the review was open: the table is drawn again when it closes
+var _ecThumbUrls = {}; // picture name -> object URL of the picture shown small or large
+var _ecSessionFiles = {}; // picture name -> File chosen on this page (shown with no download)
+var EC_PICK_PAGE = 60; // pictures drawn in the dialog at one time
+
+function _ecEntryOf(rowId) {
+  var entries = _ecLastView ? _ecLastView.built.entries : [];
+  return (
+    entries.filter(function (entry) {
+      return entry.row.id === rowId;
+    })[0] || null
+  );
+}
+
+/** "VAV-1-2, Area 2, Synth Hall": the unit with its area and building (the area says "No WebCTRL location" when the row has none). */
+function ecUnitLabel(entry) {
+  return entry.unit + ', ' + ecAreaText(entry, false) + (entry.building ? ', ' + entry.building : '');
+}
+
+function _ecRefresh() {
+  if (typeof _emViewMode === 'undefined' || _emViewMode !== 'checklist' || !document.getElementById('em-table-wrap')) return;
+  var data = emLoadMatrix(window._emActivePid);
+  if (data) emRenderTable(data, _emFilters);
+}
+
+/** The pictures of the site store that are on no unit (no entry of the picture list names them), newest first. keep = names that stay in the list although a unit has them (the user chose them from the computer in the dialog). */
+function ecFreePictures(pid, keep) {
+  var used = {};
+  faLoad(pid).pictureMap.forEach(function (entry) {
+    used[entry.file] = true;
+  });
+  var files = pictureStoreIndex(pid).files;
+  return Object.keys(files)
+    .filter(function (name) {
+      return !used[name] || (keep && keep[name]);
+    })
+    .map(function (name) {
+      return { name: name, mtime: files[name].mtime || 0, size: files[name].size || 0 };
+    })
+    .sort(function (a, b) {
+      return b.mtime - a.mtime || (a.name < b.name ? -1 : a.name > b.name ? 1 : 0);
+    });
+}
+
+function _ecDateTime(milliseconds) {
+  return milliseconds ? new Date(milliseconds).toLocaleString('en-US', { year: 'numeric', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) : 'No date';
+}
+
+/** Shows a picture of the store (or of this page) in a box. A picture that the store does not hold is named, never hidden. */
+function _ecFillPicture(box, name, held, imageStyle) {
+  if (!box) return;
+  var show = function (file) {
+    if (!_ecThumbUrls[name]) _ecThumbUrls[name] = URL.createObjectURL(file);
+    box.innerHTML = '<img alt="' + _escHtml(name) + '" style="' + imageStyle + '" src="' + _ecThumbUrls[name] + '">';
+  };
+  if (_ecThumbUrls[name]) return show(null);
+  if (_ecSessionFiles[name]) return show(_ecSessionFiles[name]);
+  if (!held[name]) {
+    box.textContent = 'This picture is not in the site picture store: ' + name;
+    return;
+  }
+  pictureFileOpen(held[name]).then(function (file) {
+    if (!file) box.textContent = 'This picture could not be read from the site picture store: ' + name;
+    else show(file);
+  });
+}
+
+function _ecHeldPictures(pid) {
+  var held = {};
+  (typeof pictureStoreMerge === 'function' ? pictureStoreMerge(pid, []) : []).forEach(function (picture) {
+    held[picture.name] = picture;
+  });
+  return held;
+}
+
+/** One change of one picture of the list: 'right' (confirm), 'remove' or 'unassign' (the entry goes, the file stays), 'move' (to the unit toRowId). */
+function ecPictureAction(act, key, toRowId) {
+  var pid = window._emActivePid;
+  var now = new Date().toISOString();
+  var target = toRowId ? _ecEntryOf(toRowId) : null;
+  var missing = false;
+  return faUpdate(pid, function (record) {
+    var index = record.pictureMap.findIndex(function (entry) {
+      return faPictureKey(entry) === key;
+    });
+    if (index < 0) {
+      missing = true;
+      return false;
+    }
+    if (act === 'move' && !target) return false;
+    var list = record.pictureMap.slice();
+    var removed = Object.assign({}, (record.checklist || {}).removed);
+    var entry = list[index];
+    if (act === 'right') {
+      var confirmed = Object.assign({}, entry);
+      delete confirmed.check;
+      list[index] = confirmed;
+    } else {
+      list.splice(index, 1);
+      removed[key] = { by: _faWho(), at: now }; // a later import does not put it back on this unit
+      if (act === 'move') {
+        var moved = Object.assign({}, entry, { building: target.building, equipName: target.row.equipName, source: 'user', at: now });
+        delete moved.check;
+        var movedKey = faPictureKey(moved);
+        delete removed[movedKey];
+        var already = list.some(function (other) {
+          return faPictureKey(other) === movedKey;
+        });
+        if (!already) list.splice(index, 0, moved);
+      }
+    }
+    record.pictureMap = list;
+    record.checklist = Object.assign({}, record.checklist, { removed: removed });
+  }).then(
+    function (saved) {
+      if (missing) showToast('This picture is not in the list any more. Someone else changed it.', 'info');
+      return saved;
+    },
+    function () {
+      showToast('The change could not be saved.', 'error');
+      return false;
+    }
+  );
+}
+
+/** Units that match a search text (name, area or building), for the "Wrong unit" field. */
+function ecSearchUnits(query) {
+  var words = String(query || '').toLowerCase().split(/\s+/).filter(Boolean);
+  if (!words.length || !_ecLastView) return [];
+  return _ecLastView.built.entries
+    .filter(function (entry) {
+      var text = ecUnitLabel(entry).toLowerCase();
+      return words.every(function (word) {
+        return text.indexOf(word) !== -1;
+      });
+    })
+    .slice(0, 8);
+}
+
+/** The buttons under a picture: Right and Wrong unit for a picture that waits, Remove for a picture on a unit (cell = true). */
+function _ecActionsHtml(picture, cell) {
+  var key = _escHtml(faPictureKey(picture));
+  var button = function (act, text, bold) {
+    return '<button type="button" class="btn btn-ghost btn-sm" data-ec-act="' + act + '" data-ec-key="' + key + '" style="height:28px;font-size:11px;' + (bold ? 'font-weight:700' : '') + '">' + text + '</button> ';
+  };
+  var html = '';
+  if (_ecWaits(picture)) html += '<div style="color:var(--amber);font-weight:700;margin:4px 0">Waits for your look</div>' + button('right', 'Right', true) + button('wrong', 'Wrong unit');
+  if (cell) html += button('remove', 'Remove from this unit');
+  return html ? '<div style="margin-top:6px">' + html + '</div><div data-ec-wrong-box="' + key + '"></div>' : '';
+}
+
+/** The search field of "Wrong unit": a text field with the matching units, and the way to put the picture back with no unit. key is already escaped. */
+function _ecWrongHtml(key) {
+  return (
+    '<div style="margin-top:6px;padding:8px;border:1px solid var(--border);border-radius:6px;color:var(--text)">' +
+    '<label style="font-weight:600">Right unit <input type="search" data-ec-wrong-input="' + key + '" placeholder="Type a unit name, an area or a building" style="width:70%;margin-left:6px;background:var(--s1);border:1px solid var(--border);color:var(--text);border-radius:4px;padding:3px 6px"></label>' +
+    '<div data-ec-wrong-results="' + key + '" style="margin-top:6px"></div>' +
+    '<button type="button" class="btn btn-ghost btn-sm" data-ec-act="unassign" data-ec-key="' + key + '" style="height:28px;font-size:11px;margin-top:6px">Put back with the pictures that have no unit</button>' +
+    '</div>'
+  );
+}
 
 /** Shows the pictures of one cell. The files come from the site picture store (app/picture-folder.js); a picture it does not hold is named, never hidden. */
 function ecOpenPictures(index) {
   var item = _ecPicLists[index];
   if (!item) return;
   var pid = window._emActivePid;
-  var held = {};
-  (typeof pictureStoreMerge === 'function' ? pictureStoreMerge(pid, []) : []).forEach(function (picture) {
-    held[picture.name] = picture;
-  });
+  var held = _ecHeldPictures(pid);
   var old = document.getElementById('ec-viewer');
   if (old) old.remove();
+  _ecViewerCell = item.rowId ? { rowId: item.rowId, kind: item.kind } : null;
   var figures = item.pictures
     .map(function (picture, i) {
       return (
         '<figure style="margin:0 0 14px"><div id="ec-pic-' + i + '" style="color:var(--text)">' +
-        (held[picture.file] ? 'Loading the picture...' : 'This picture is not in the site picture store: ' + _escHtml(picture.file)) +
-        '</div><figcaption style="color:var(--text);margin-top:4px">' + _escHtml(picture.file) + (picture.page ? ' (' + _escHtml(picture.page) + ')' : '') + '</figcaption></figure>'
+        (held[picture.file] || _ecSessionFiles[picture.file] ? 'Loading the picture...' : 'This picture is not in the site picture store: ' + _escHtml(picture.file)) +
+        '</div><figcaption style="color:var(--text);margin-top:4px">' + _escHtml(picture.file) + (picture.page ? ' (' + _escHtml(picture.page) + ')' : '') + '</figcaption>' +
+        _ecActionsHtml(picture, !!item.rowId) + '</figure>'
       );
     })
     .join('');
+  var addMore = item.rowId ? '<div style="margin-bottom:10px"><button type="button" class="btn btn-ghost btn-sm" data-ec-addmore style="height:28px;font-size:11px;font-weight:700">Add more</button></div>' : '';
   document.body.insertAdjacentHTML(
     'beforeend',
-    '<div id="ec-viewer" class="modal-bg open"><div class="modal" style="width:900px;max-width:95vw"><div class="modal-hdr"><div class="modal-title">' + _escHtml(item.title) +
-      '</div><button class="modal-x" type="button" data-ec-close aria-label="Close">&#10005;</button></div><div class="modal-body" style="max-height:80vh;overflow:auto">' + figures + '</div></div></div>'
+    '<div id="ec-viewer" class="modal-bg open"><div class="modal" style="width:900px;max-width:95vw;max-height:92vh;overflow:hidden"><div class="modal-hdr"><div class="modal-title">' + _escHtml(item.title) +
+      '</div><button class="modal-x" type="button" data-ec-close aria-label="Close">&#10005;</button></div><div class="modal-body" style="flex:1 1 auto;min-height:0;overflow:auto;padding:14px 20px">' + addMore + figures + '</div></div></div>'
   );
   item.pictures.forEach(function (picture, i) {
-    if (!held[picture.file]) return;
-    pictureFileOpen(held[picture.file]).then(function (file) {
-      var box = document.getElementById('ec-pic-' + i);
-      if (!box) return;
-      if (!file) {
-        box.textContent = 'This picture could not be read from the site picture store: ' + picture.file;
-        return;
-      }
-      var url = URL.createObjectURL(file);
-      box.innerHTML = '<img alt="' + _escHtml(picture.file) + '" style="max-width:100%" src="' + url + '">';
+    var box = document.getElementById('ec-pic-' + i);
+    if (box && (held[picture.file] || _ecSessionFiles[picture.file])) _ecFillPicture(box, picture.file, held, 'max-width:100%');
+  });
+}
+
+/** Opens the viewer of one cell of a unit, from the list drawn last. */
+function ecOpenCell(rowId, kind) {
+  var entry = _ecEntryOf(rowId);
+  if (!entry || !entry[kind].pictures.length) return;
+  _ecPicLists.push({ title: entry.unit + ': ' + EC_KIND_LABEL[kind], pictures: entry[kind].pictures, rowId: rowId, kind: kind });
+  ecOpenPictures(_ecPicLists.length - 1);
+}
+
+function _ecCloseViewer() {
+  var viewer = document.getElementById('ec-viewer');
+  if (viewer) viewer.remove();
+  _ecViewerCell = null;
+}
+
+/** After a change in the viewer: the table is drawn again and the viewer shows the cell again (it stays closed when the cell has no picture left). */
+function _ecViewerChanged() {
+  var cell = _ecViewerCell;
+  _ecCloseViewer();
+  _ecRefresh();
+  if (cell) ecOpenCell(cell.rowId, cell.kind);
+}
+
+/* ── the Take dialog ───────────────────────────────────────────────────────────────────────────────────────────────────── */
+
+/** Does this unit still need a picture of this kind? (The Next unit button uses the same rule as the Still to get column.) */
+function ecNeedsKind(entry, kind) {
+  if (kind === 'graphic') return !entry.graphic.pictures.length && !entry.notNeeded.graphic;
+  if (kind === 'program') return entry.program.state === 'take';
+  if (kind === 'schedule') return ecScheduleState(entry) === 'take';
+  return false;
+}
+
+/** The unit after rowId, in the table order that was shown when the dialog opened, that still needs this kind. */
+function ecNextUnit(rowId, kind, order) {
+  for (var i = order.indexOf(rowId) + 1; i < order.length; i++) {
+    var entry = _ecEntryOf(order[i]);
+    if (entry && ecNeedsKind(entry, kind)) return entry;
+  }
+  return null;
+}
+
+function ecPickOpen(rowId, kind, order) {
+  var entry = _ecEntryOf(rowId);
+  if (!entry) return;
+  _ecCloseViewer();
+  var tableOrder =
+    order ||
+    (_ecLastView ? _ecLastView.units : []).map(function (unit) {
+      return unit.row.id;
     });
+  _ecPick = { pid: window._emActivePid, rowId: rowId, kind: kind, order: tableOrder, ticked: {}, chosen: {}, shown: EC_PICK_PAGE, names: [], saved: null, uploadText: '', notes: [] };
+  var old = document.getElementById('ec-pick');
+  if (old) old.remove();
+  document.body.insertAdjacentHTML(
+    'beforeend',
+    '<div id="ec-pick" class="modal-bg open"><div class="modal" style="width:980px;max-width:96vw;max-height:92vh;overflow:hidden"><div class="modal-hdr"><div class="modal-title" id="ec-pick-title"></div>' +
+      '<button class="modal-x" type="button" data-ec-pick-close aria-label="Close">&#10005;</button></div>' +
+      '<div class="modal-body" id="ec-pick-body" style="flex:1 1 auto;min-height:0;overflow:auto;padding:14px 20px;color:var(--text)"></div>' +
+      '<div id="ec-pick-foot" style="padding:10px 20px;border-top:1px solid var(--border);color:var(--text)"></div></div></div>'
+  );
+  _ecPickRender();
+}
+
+function ecPickClose() {
+  var dialog = document.getElementById('ec-pick');
+  if (dialog) dialog.remove();
+  var large = document.getElementById('ec-large');
+  if (large) large.remove();
+  Object.keys(_ecThumbUrls).forEach(function (name) {
+    URL.revokeObjectURL(_ecThumbUrls[name]);
+  });
+  _ecThumbUrls = {};
+  _ecPick = null;
+}
+
+function _ecPickRender() {
+  var pick = _ecPick;
+  var entry = pick && _ecEntryOf(pick.rowId);
+  if (!pick || !entry) return;
+  var pid = pick.pid;
+  var kindName = EC_KIND_LABEL[pick.kind];
+  document.getElementById('ec-pick-title').textContent = kindName + ' for ' + ecUnitLabel(entry);
+  var body = document.getElementById('ec-pick-body');
+  var foot = document.getElementById('ec-pick-foot');
+  var line = function (text) {
+    return '<p style="margin:0 0 8px;color:var(--text)">' + text + '</p>';
+  };
+  if (pick.saved) {
+    var next = pick.saved.next;
+    body.innerHTML =
+      '<p data-ec-saved style="margin:0 0 10px;color:var(--green);font-weight:700">' + _escHtml(pick.saved.text) + '</p>' +
+      (pick.kind === 'other'
+        ? ''
+        : next
+          ? line('Next unit that needs a ' + kindName.toLowerCase() + ' picture: <b>' + _escHtml(ecUnitLabel(next)) + '</b>')
+          : line('No other unit in this table needs a ' + kindName.toLowerCase() + ' picture.'));
+    foot.innerHTML =
+      '<div style="display:flex;gap:8px;justify-content:flex-end">' +
+      (next ? '<button type="button" class="btn btn-ghost btn-sm" data-ec-next style="font-weight:700">Next unit</button>' : '') +
+      '<button type="button" class="btn btn-ghost btn-sm" data-ec-pick-close>Close</button></div>';
+    return;
+  }
+  var storeOn = pictureStoreAvailable();
+  var free = ecFreePictures(pid, pick.chosen);
+  pick.names = free.map(function (picture) {
+    return picture.name;
+  });
+  var shownList = free.slice(0, pick.shown);
+  var tiles = shownList
+    .map(function (picture) {
+      return (
+        '<div style="width:170px;border:1px solid var(--border);border-radius:6px;padding:6px;background:var(--s1)">' +
+        '<label style="display:flex;align-items:center;gap:6px;font-weight:600;cursor:pointer"><input type="checkbox" data-ec-tick="' + _escHtml(picture.name) + '"' + (pick.ticked[picture.name] ? ' checked' : '') + '> Choose</label>' +
+        '<button type="button" data-ec-large="' + _escHtml(picture.name) + '" title="Show large" style="display:flex;align-items:center;justify-content:center;width:100%;height:110px;margin:4px 0;padding:0;border:1px solid var(--border);background:var(--s2);cursor:zoom-in;color:var(--text)"><span data-ec-thumb="' + _escHtml(picture.name) + '">Loading...</span></button>' +
+        '<div style="word-break:break-all;font-size:11px">' + _escHtml(picture.name) + '</div><div style="font-size:11px">' + _escHtml(_ecDateTime(picture.mtime)) + '</div></div>'
+      );
+    })
+    .join('');
+  var notNeeded = pick.kind === 'other' ? null : entry.notNeeded[pick.kind];
+  body.innerHTML =
+    (storeOn ? '' : line('<span style="color:var(--amber);font-weight:700">The site picture store is off.</span> You are not signed in, so picture files cannot be added or opened now. Sign in to choose pictures. Nothing is lost.')) +
+    (notNeeded ? line('<b>Not needed.</b> Reason: ' + _escHtml(notNeeded.reason) + (notNeeded.by ? ' (' + _escHtml(notNeeded.by) + ')' : '')) : '') +
+    '<div style="display:flex;align-items:center;gap:10px;margin-bottom:8px;flex-wrap:wrap"><label class="btn btn-ghost btn-sm" style="' + (storeOn ? 'cursor:pointer' : 'opacity:.5') + '">Choose from this computer<input type="file" id="ec-pick-files" multiple accept=".png,.jpg,.jpeg,image/png,image/jpeg" style="display:none"' + (storeOn ? '' : ' disabled') + '></label>' +
+    '<span id="ec-pick-upload">' + _escHtml(pick.uploadText) + '</span></div>' +
+    pick.notes.map(function (note) {
+      return line(_escHtml(note));
+    }).join('') +
+    (free.length
+      ? line('These pictures are on no unit yet. Newest first: ' + free.length + (free.length === 1 ? ' picture.' : ' pictures.') + ' Tick one or more, then Save. A click on a picture shows it large.') +
+        '<div style="display:flex;flex-wrap:wrap;gap:8px">' + tiles + '</div>' +
+        (free.length > shownList.length ? '<div style="margin-top:8px"><button type="button" class="btn btn-ghost btn-sm" data-ec-more>Show ' + Math.min(EC_PICK_PAGE, free.length - shownList.length) + ' more</button></div>' : '')
+      : line('No picture is waiting without a unit. Use "Choose from this computer" to add pictures.'));
+  _ecPickFoot();
+  var fill = function (box, held) {
+    _ecFillPicture(box, box.getAttribute('data-ec-thumb'), held, 'max-width:100%;max-height:108px');
+  };
+  var observer =
+    typeof IntersectionObserver === 'function'
+      ? new IntersectionObserver(function (changes) {
+          changes.forEach(function (change) {
+            if (!change.isIntersecting) return;
+            observer.unobserve(change.target);
+            fill(change.target, _ecHeldPictures(pid));
+          });
+        })
+      : null;
+  var heldNow = observer ? null : _ecHeldPictures(pid);
+  body.querySelectorAll('[data-ec-thumb]').forEach(function (box) {
+    if (observer) observer.observe(box);
+    else fill(box, heldNow);
+  });
+}
+
+/** The buttons at the bottom of the dialog: the count, Not needed (or Needed again), Close, Save. */
+function _ecPickFoot() {
+  var pick = _ecPick;
+  var entry = pick && _ecEntryOf(pick.rowId);
+  if (!pick || !entry || pick.saved) return;
+  var ticked = Object.keys(pick.ticked).length;
+  var notNeeded = pick.kind === 'other' ? null : entry.notNeeded[pick.kind];
+  var needRow = '';
+  if (pick.kind !== 'other') {
+    needRow = notNeeded
+      ? '<button type="button" class="btn btn-ghost btn-sm" data-ec-needed-again>Needed again</button>'
+      : '<input type="text" id="ec-pick-reason" maxlength="200" placeholder="Short reason, for example: no screen for this unit" style="width:320px;background:var(--s1);border:1px solid var(--border);color:var(--text);border-radius:4px;padding:3px 6px"> ' +
+        '<button type="button" class="btn btn-ghost btn-sm" data-ec-not-needed>Not needed</button>';
+  }
+  document.getElementById('ec-pick-foot').innerHTML =
+    '<div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap"><span id="ec-pick-count" style="font-weight:600">' + ticked + (ticked === 1 ? ' picture ticked' : ' pictures ticked') + '</span>' + needRow +
+    '<span style="flex:1"></span><button type="button" class="btn btn-ghost btn-sm" data-ec-pick-close>Close</button>' +
+    '<button type="button" class="btn btn-ghost btn-sm" data-ec-save' + (ticked ? '' : ' disabled') + ' style="font-weight:700">Save</button></div>';
+}
+
+/** After a saved change: the table is drawn again, and the dialog says what was saved and offers the next unit. */
+function _ecPickDone(text) {
+  var pick = _ecPick;
+  if (!pick) return;
+  _ecRefresh();
+  pick.saved = { text: text, next: pick.kind === 'other' ? null : ecNextUnit(pick.rowId, pick.kind, pick.order) };
+  _ecPickRender();
+}
+
+/** Save: the ticked pictures go on this unit as this kind of picture. One read of the record, one save. */
+function ecPickSave() {
+  var pick = _ecPick;
+  var entry = pick && _ecEntryOf(pick.rowId);
+  if (!pick || !entry) return;
+  var names = pick.names.filter(function (name) {
+    return pick.ticked[name];
+  });
+  if (!names.length) return;
+  var now = new Date().toISOString();
+  var made = names.map(function (name) {
+    return { file: name, building: entry.building, equipName: entry.row.equipName, page: FA_PICTURE_PAGE[pick.kind], cited: false, source: 'user', at: now };
+  });
+  var storeKey = pick.rowId + '|' + pick.kind;
+  faUpdate(pick.pid, function (record) {
+    var have = {};
+    record.pictureMap.forEach(function (existing) {
+      have[faPictureKey(existing)] = true;
+    });
+    var checklist = Object.assign({}, record.checklist);
+    var removed = Object.assign({}, checklist.removed);
+    made.forEach(function (picture) {
+      delete removed[faPictureKey(picture)];
+    });
+    checklist.removed = removed;
+    if (checklist.notNeeded && checklist.notNeeded[storeKey]) {
+      checklist.notNeeded = Object.assign({}, checklist.notNeeded);
+      delete checklist.notNeeded[storeKey]; // it has a picture now
+    }
+    record.pictureMap = record.pictureMap.concat(
+      made.filter(function (picture) {
+        return !have[faPictureKey(picture)];
+      })
+    );
+    record.checklist = checklist;
+  }).then(
+    function () {
+      _ecPickDone('Saved. ' + names.length + (names.length === 1 ? ' picture is' : ' pictures are') + ' on ' + entry.unit + '.');
+    },
+    function () {
+      showToast('The pictures could not be saved.', 'error');
+    }
+  );
+}
+
+/** Not needed: a short reason is needed. It counts as done. */
+function ecPickNotNeeded() {
+  var pick = _ecPick;
+  var entry = pick && _ecEntryOf(pick.rowId);
+  if (!pick || !entry) return;
+  var field = document.getElementById('ec-pick-reason');
+  var reason = field ? field.value.trim() : '';
+  if (!reason) {
+    showToast('Write a short reason first.', 'info');
+    if (field) field.focus();
+    return;
+  }
+  var storeKey = pick.rowId + '|' + pick.kind;
+  faUpdate(pick.pid, function (record) {
+    var notNeeded = Object.assign({}, (record.checklist || {}).notNeeded);
+    notNeeded[storeKey] = { reason: reason, by: _faWho(), at: new Date().toISOString() };
+    record.checklist = Object.assign({}, record.checklist, { notNeeded: notNeeded });
+  }).then(
+    function () {
+      _ecPickDone('Saved. ' + EC_KIND_LABEL[pick.kind] + ' is not needed for ' + entry.unit + '.');
+    },
+    function () {
+      showToast('The change could not be saved.', 'error');
+    }
+  );
+}
+
+function ecPickNeededAgain() {
+  var pick = _ecPick;
+  var entry = pick && _ecEntryOf(pick.rowId);
+  if (!pick || !entry) return;
+  var storeKey = pick.rowId + '|' + pick.kind;
+  faUpdate(pick.pid, function (record) {
+    var notNeeded = Object.assign({}, (record.checklist || {}).notNeeded);
+    delete notNeeded[storeKey];
+    record.checklist = Object.assign({}, record.checklist, { notNeeded: notNeeded });
+  }).then(
+    function () {
+      _ecRefresh();
+      _ecPickRender();
+    },
+    function () {
+      showToast('The change could not be saved.', 'error');
+    }
+  );
+}
+
+/** "Choose from this computer": plans each file against the store (no picture replaces another one), sends the new ones, ticks them. */
+async function ecPickChooseFiles(fileList) {
+  var pick = _ecPick;
+  if (!pick || !pictureStoreAvailable()) return;
+  var pid = pick.pid;
+  var notes = [];
+  var toSend = [];
+  var chosen = [];
+  var planned = {};
+  var held = pictureStoreIndex(pid).files;
+  Object.keys(held).forEach(function (name) {
+    planned[name] = { sha256: held[name].sha256 };
+  });
+  var files = Array.prototype.slice.call(fileList || []);
+  for (var i = 0; i < files.length; i++) {
+    var file = files[i];
+    if (!PICTURE_STORE_IMAGE_RE.test(file.name)) {
+      notes.push(file.name + ' is not a png or jpg picture. It was not added.');
+      continue;
+    }
+    var bytes = new Uint8Array(await file.arrayBuffer());
+    var plan = pictureStorePlanName(planned, file.name, await _pdfSha256HexFromBytes(bytes));
+    chosen.push(plan.name);
+    if (plan.action === 'new' || plan.action === 'renamed') {
+      var sendFile = plan.action === 'renamed' ? new File([bytes], plan.name, { type: file.type, lastModified: file.lastModified }) : file;
+      _ecSessionFiles[plan.name] = sendFile;
+      toSend.push(sendFile);
+    }
+    if (plan.action === 'renamed') notes.push(file.name + ' is another picture than the one with the same name in the store. It was added as ' + plan.name + '. The first picture is not changed.');
+    if (plan.action === 'same') notes.push(file.name + ' is the same picture as ' + plan.name + ', which the store has. No second copy was made.');
+  }
+  if (_ecPick !== pick) return;
+  pick.notes = notes;
+  var finish = function (failedNames) {
+    if (_ecPick !== pick) return;
+    chosen.forEach(function (name) {
+      if (failedNames.indexOf(name) === -1) {
+        pick.ticked[name] = true;
+        pick.chosen[name] = true;
+      }
+    });
+    if (failedNames.length) pick.notes.push('These pictures did not upload and are not in the list: ' + failedNames.join(', ') + '. Choose them again.');
+    pick.uploadText = '';
+    _ecPickRender();
+  };
+  if (!toSend.length) return finish([]);
+  pick.uploadText = 'Uploading ' + toSend.length + (toSend.length === 1 ? ' picture...' : ' pictures...');
+  _ecPickRender();
+  try {
+    await pictureStoreUploadWhenFree(pid, toSend, function () {
+      var status = document.getElementById('ec-pick-upload');
+      if (status && _ecPick === pick) status.textContent = (pictureStoreProgress(pid) || pick.uploadText).trim();
+    });
+  } catch (error) {
+    notes.push('The upload stopped: ' + (error && error.message ? error.message : error));
+  }
+  var stored = pictureStoreIndex(pid).files;
+  finish(
+    chosen.filter(function (name) {
+      return !stored[name];
+    })
+  );
+}
+
+function _ecLargeOpen(name) {
+  var old = document.getElementById('ec-large');
+  if (old) old.remove();
+  document.body.insertAdjacentHTML(
+    'beforeend',
+    '<div id="ec-large" class="modal-bg open" style="z-index:1150;cursor:zoom-out"><div style="max-width:94vw;max-height:92vh;overflow:hidden;color:var(--text);background:var(--s2);padding:10px;border-radius:8px"><div style="font-weight:600;margin-bottom:6px">' +
+      _escHtml(name) + '</div><div id="ec-large-pic">Loading the picture...</div></div></div>'
+  );
+  _ecFillPicture(document.getElementById('ec-large-pic'), name, _ecHeldPictures(window._emActivePid), 'max-width:90vw;max-height:80vh');
+}
+
+/* ── Look at them: the pictures from Claude Code, one after the other ────────────────────────────────────────────────── */
+
+function ecReviewOpen() {
+  var keys = faLoad(window._emActivePid).pictureMap.filter(_ecWaits).map(faPictureKey);
+  if (!keys.length) return;
+  _ecReview = { keys: keys, index: 0 };
+  var old = document.getElementById('ec-review');
+  if (old) old.remove();
+  document.body.insertAdjacentHTML(
+    'beforeend',
+    '<div id="ec-review" class="modal-bg open"><div class="modal" style="width:1100px;max-width:96vw;max-height:94vh;overflow:hidden"><div class="modal-hdr"><div class="modal-title">Look at the pictures from Claude Code</div>' +
+      '<button class="modal-x" type="button" data-ec-review-close aria-label="Close">&#10005;</button></div>' +
+      '<div class="modal-body" id="ec-review-body" style="flex:1 1 auto;min-height:0;overflow:auto;padding:14px 20px;color:var(--text)"></div></div></div>'
+  );
+  _ecReviewShow();
+}
+
+function _ecReviewShow() {
+  var review = _ecReview;
+  var body = document.getElementById('ec-review-body');
+  if (!review || !body) return;
+  var pid = window._emActivePid;
+  var waitingNow = {};
+  faLoad(pid).pictureMap.forEach(function (picture) {
+    if (_ecWaits(picture)) waitingNow[faPictureKey(picture)] = picture;
+  });
+  while (review.index < review.keys.length && !waitingNow[review.keys[review.index]]) review.index++;
+  if (review.index >= review.keys.length) {
+    body.innerHTML = '<p data-ec-review-end style="font-weight:700;color:var(--green)">All pictures are looked at.</p><button type="button" class="btn btn-ghost btn-sm" data-ec-review-close>Close</button>';
+    return;
+  }
+  var picture = waitingNow[review.keys[review.index]];
+  var key = _escHtml(faPictureKey(picture));
+  var unit = (_ecLastView ? _ecLastView.built.entries : []).filter(function (entry) {
+    return _a36DetNorm(entry.building) === _a36DetNorm(picture.building) && _a36DetNorm(entry.row.equipName) === _a36DetNorm(picture.equipName);
+  })[0];
+  body.innerHTML =
+    '<p style="margin:0 0 6px;font-weight:700">Picture ' + (review.index + 1) + ' of ' + review.keys.length + '</p>' +
+    '<p data-ec-review-unit style="margin:0 0 4px">Claude Code put it on: <b>' + _escHtml(unit ? ecUnitLabel(unit) : picture.equipName + ', ' + picture.building) + '</b>' +
+    (unit ? '' : ' <span style="color:var(--amber);font-weight:700">(this unit is not in the points list)</span>') + '</p>' +
+    '<p style="margin:0 0 8px">Picture ' + _escHtml(picture.file) + (picture.page ? ', page shown: ' + _escHtml(picture.page) : '') + '</p>' +
+    '<div id="ec-review-pic" style="margin-bottom:10px">Loading the picture...</div>' +
+    '<div><button type="button" class="btn btn-ghost btn-sm" data-ec-act="right" data-ec-key="' + key + '" style="font-weight:700">Right (Enter)</button> ' +
+    '<button type="button" class="btn btn-ghost btn-sm" data-ec-act="wrong" data-ec-key="' + key + '">Wrong unit</button> ' +
+    '<button type="button" class="btn btn-ghost btn-sm" data-ec-review-close>Close</button></div><div data-ec-wrong-box="' + key + '"></div>';
+  _ecFillPicture(document.getElementById('ec-review-pic'), picture.file, _ecHeldPictures(pid), 'max-width:100%;max-height:58vh');
+  var rightButton = body.querySelector('[data-ec-act="right"]');
+  if (rightButton) rightButton.focus(); // Enter then presses Right, also right after the review opened
+}
+
+function _ecReviewClose() {
+  var review = document.getElementById('ec-review');
+  if (review) review.remove();
+  _ecReview = null;
+  if (_ecDirty) {
+    _ecDirty = false;
+    _ecRefresh();
+  }
+}
+
+/** A click on Right, Wrong unit, Remove, Put back, or a unit of the search list (the viewer and the review share them). */
+function _ecHandleAction(button) {
+  var act = button.getAttribute('data-ec-act');
+  var key = button.getAttribute('data-ec-key');
+  var inReview = !!button.closest('#ec-review');
+  if (act === 'wrong') {
+    var box = Array.prototype.filter.call(document.querySelectorAll('[data-ec-wrong-box]'), function (candidate) {
+      return candidate.getAttribute('data-ec-wrong-box') === key;
+    })[0];
+    if (box && !box.innerHTML) {
+      box.innerHTML = _ecWrongHtml(_escHtml(key));
+      var field = box.querySelector('input');
+      if (field) field.focus();
+    }
+    return;
+  }
+  ecPictureAction(act, key, button.getAttribute('data-ec-to')).then(function (saved) {
+    if (inReview) {
+      _ecDirty = _ecDirty || !!saved;
+      if (_ecReview) _ecReview.index++;
+      _ecReviewShow();
+    } else if (saved) _ecViewerChanged();
   });
 }
 
@@ -696,19 +1351,95 @@ function ecOpenPictures(index) {
       ecOpenPictures(Number(link.getAttribute('data-ec-pics')));
       return;
     }
-    var close = target.closest('[data-ec-close]') || (target.id === 'ec-viewer' ? target : null);
-    if (close) {
-      var viewer = document.getElementById('ec-viewer');
-      if (viewer) viewer.remove();
+    var take = target.closest('[data-ec-take]');
+    if (take) {
+      event.preventDefault();
+      ecPickOpen(take.getAttribute('data-ec-take'), take.getAttribute('data-ec-kind'));
       return;
     }
+    var action = target.closest('[data-ec-act]');
+    if (action) return _ecHandleAction(action);
+    if (target.closest('[data-ec-addmore]')) {
+      if (_ecViewerCell) ecPickOpen(_ecViewerCell.rowId, _ecViewerCell.kind);
+      return;
+    }
+    if (target.closest('[data-ec-pick-close]')) return ecPickClose();
+    if (target.closest('[data-ec-save]')) return ecPickSave();
+    if (target.closest('[data-ec-not-needed]')) return ecPickNotNeeded();
+    if (target.closest('[data-ec-needed-again]')) return ecPickNeededAgain();
+    if (target.closest('[data-ec-next]')) {
+      var pick = _ecPick;
+      var next = pick && pick.saved && pick.saved.next;
+      if (next) {
+        var order = pick.order;
+        var kind = pick.kind;
+        ecPickClose();
+        ecPickOpen(next.row.id, kind, order);
+      }
+      return;
+    }
+    if (target.closest('[data-ec-more]')) {
+      if (_ecPick) {
+        _ecPick.shown += EC_PICK_PAGE;
+        _ecPickRender();
+      }
+      return;
+    }
+    var large = target.closest('[data-ec-large]');
+    if (large) return _ecLargeOpen(large.getAttribute('data-ec-large'));
+    if (target.closest('#ec-large')) {
+      var largeBox = document.getElementById('ec-large');
+      if (largeBox) largeBox.remove();
+      return;
+    }
+    if (target.closest('#ec-review-btn')) return ecReviewOpen();
+    if (target.closest('[data-ec-review-close]') || target.id === 'ec-review') return _ecReviewClose();
+    var close = target.closest('[data-ec-close]') || (target.id === 'ec-viewer' ? target : null);
+    if (close) return _ecCloseViewer();
     if (target.closest('#ec-export')) ecExportExcel();
   });
   document.addEventListener('change', function (event) {
     var target = event.target;
-    if (!target || target.id !== 'ec-show') return;
-    _ecShow = target.value;
-    var data = emLoadMatrix(window._emActivePid);
-    if (data) emRenderTable(data, _emFilters);
+    if (!target) return;
+    if (target.id === 'ec-show') {
+      _ecShow = target.value;
+      var data = emLoadMatrix(window._emActivePid);
+      if (data) emRenderTable(data, _emFilters);
+    } else if (target.id === 'ec-csv') faImportPictureList(window._emActivePid, target, _ecRefresh);
+    else if (target.id === 'ec-pick-files') {
+      var chosenFiles = Array.prototype.slice.call(target.files);
+      target.value = '';
+      ecPickChooseFiles(chosenFiles);
+    } else if (target.getAttribute && target.getAttribute('data-ec-tick') !== null) {
+      if (!_ecPick) return;
+      var name = target.getAttribute('data-ec-tick');
+      if (target.checked) _ecPick.ticked[name] = true;
+      else delete _ecPick.ticked[name];
+      _ecPickFoot();
+    }
+  });
+  document.addEventListener('input', function (event) {
+    var target = event.target;
+    var key = target && target.getAttribute ? target.getAttribute('data-ec-wrong-input') : null;
+    if (key === null || key === undefined) return;
+    var results = Array.prototype.filter.call(document.querySelectorAll('[data-ec-wrong-results]'), function (candidate) {
+      return candidate.getAttribute('data-ec-wrong-results') === key;
+    })[0];
+    if (!results) return;
+    results.innerHTML = ecSearchUnits(target.value)
+      .map(function (entry) {
+        return '<div><button type="button" class="btn btn-ghost btn-sm" data-ec-act="move" data-ec-key="' + _escHtml(key) + '" data-ec-to="' + _escHtml(entry.row.id) + '" style="height:28px;font-size:11px;margin:2px 0">' + _escHtml(ecUnitLabel(entry)) + '</button></div>';
+      })
+      .join('');
+  });
+  document.addEventListener('keydown', function (event) {
+    if (event.key !== 'Enter' || !_ecReview) return;
+    var tag = event.target && event.target.tagName;
+    if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || tag === 'BUTTON') return;
+    var right = document.querySelector('#ec-review [data-ec-act="right"]');
+    if (right) {
+      event.preventDefault();
+      _ecHandleAction(right);
+    }
   });
 })();

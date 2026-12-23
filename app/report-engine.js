@@ -32882,10 +32882,13 @@ window._a36StyleChanged = _a36StyleChanged;
 function _a36PictureStatus() {
   var st = document.getElementById('a36PictureStatus');
   if (!st) return;
-  var map = typeof faLoad === 'function' ? faLoad(window._a36PicPid).pictureMap || [] : [];
+  var picList = typeof faReportPictureMap === 'function' ? faReportPictureMap(window._a36PicPid) : { map: [], waiting: 0 };
+  var map = picList.map;
   var dir = document.getElementById('a36PictureDir');
   var inputFiles = dir && dir.files ? dir.files : [];
   var suffix = typeof pictureStoreProgress === 'function' ? pictureStoreProgress(window._a36PicPid) : ''; // upload progress, when one runs
+  // A picture from a picture list import that no person has looked at yet is not in the report (Equipment Matrix Checklist: Look at them).
+  if (picList.waiting) suffix += ' ' + picList.waiting + (picList.waiting === 1 ? ' picture waits' : ' pictures wait') + ' for your look and ' + (picList.waiting === 1 ? 'is' : 'are') + ' left out of the report.';
   // Files on the input win over the remembered folder (app/picture-folder.js).
   var remembered = typeof pictureFolderCurrent === 'function' ? pictureFolderCurrent(window._a36PicPid) : { name: '', permission: 'none', files: [], saved: [] };
   var useInput = inputFiles.length > 0;
@@ -33482,7 +33485,8 @@ function generateASHRAE36Preview() {
   }
 
   if (detailed) {
-    var picMap = typeof faLoad === 'function' ? faLoad(projId).pictureMap : [];
+    // A picture that waits for a person's look (check: true, from a picture list import) is left out of the report (backlog 1637eac4, part 2).
+    var picMap = typeof faReportPictureMap === 'function' ? faReportPictureMap(projId).map : [];
     data._a36PictureMap = picMap;
     var dirEl = document.getElementById('a36PictureDir');
     if (typeof pictureFolderHasChoice === 'function' && pictureFolderHasChoice(projId, dirEl)) {

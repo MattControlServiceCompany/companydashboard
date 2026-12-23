@@ -216,7 +216,8 @@ async function main(srv) {
       const sheet = book.worksheets[0];
       const fileRows = [];
       sheet.eachRow((r, n) => { if (n > 1) fileRows.push(r.values.slice(1).map((v) => String(v == null ? '' : v))); });
-      const tableNow = await tableTexts(S);
+      // Part 2: the Other pictures cell of the table carries an "Add" link after its text; the file holds the text only.
+      const tableNow = (await tableTexts(S)).map((cells) => cells.map((text, i) => (i === 7 ? text.replace(/ Add$/, '') : text)));
       check(sheet.getRow(1).values.slice(1).join('|') === 'Area|Unit|Type|Points|Graphic|Program|Schedule|Other pictures|Set points|Trends|Sequence|Still to get', '8: the file header is the table header');
       check(JSON.stringify(fileRows.slice(0, tableNow.length)) === JSON.stringify(tableNow), '8: the file rows are the table rows, same cells, same order (' + tableNow.length + ' unit rows, ' + fileRows.length + ' rows with the picture rows)');
       check(sheet.views[0].state === 'frozen' && sheet.views[0].ySplit === 1 && !!sheet.autoFilter, '8: the header row is frozen and the filter arrows are on');
