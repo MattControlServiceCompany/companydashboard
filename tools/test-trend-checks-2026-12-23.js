@@ -348,10 +348,13 @@ console.log('[time rules]');
   const results = run(unit('AHU-10', [fanOnce, pt('Heating Valve', 8, () => 50, 5), pt('Cooling Valve', 8, () => 50, 5)]));
   const r = find(results, 'heat-cool-same-time');
   check(r.state === 'opportunity' && r.hours > 180, 'an on/off point holds its last state for 8 days: ' + r.state + ' ' + r.hours);
-  // an analog point is not held longer than 2 days: a valve with samples only on day 0 gives no data after day 2
+  // another point is held as long as the line of the graph (point.gap): a valve with one sample on day 0 gives no data after that
   const lone = { name: 'Heating Valve', kind: { id: 'percent' }, t: [START], y: [50] };
   const r2 = find(run(unit('AHU-10', [pt('Supply Fan Status', 8, ON, 5, true), lone, pt('Cooling Valve', 8, () => 50, 5)])), 'heat-cool-same-time');
-  check(r2.hours < 49 && r2.hours > 0, 'an analog point is held at most 2 days: ' + r2.hours);
+  check(r2.state === 'too-short', 'a point with no gap is held 25 hours, less than the 36 hours the check needs: ' + r2.state);
+  lone.gap = 40 * HOUR;
+  const r3 = find(run(unit('AHU-10', [pt('Supply Fan Status', 8, ON, 5, true), lone, pt('Cooling Valve', 8, () => 50, 5)])), 'heat-cool-same-time');
+  check(r3.hours > 39.9 && r3.hours < 40.3, 'a point is held as long as the graph holds it (gap 40 hours): ' + r3.hours);
   // a trend that ends is not "off": the hours after its last sample are "hours with no data"
   const noData = find(run(unit('AHU-11', [pt('Supply Fan Status', 4, ON, 5, true), pt('Zone Heating Requests', 10, () => 0, 5), pt('Scheduled Occupied', 10, () => 0, 60, true)])), 'fan-no-request');
   const nd = noData.numbers.filter((x) => /no data/.test(x.label))[0];
@@ -522,6 +525,12 @@ const zoneOk = (days) => [pt('Zone Temp', days, () => 72, 5), pt('Effective Heat
   for (let d = 0; d < 20; d++) for (let h = 0; h < 24; h++) quarter.push([START + d * DAY + h * HOUR, 45]);
   r = find(run(unit('AHU-4', [enable, runsPoint('Supply Fan Status', 20, quarter)])), 'fan-status-enable');
   check(r.state === 'ok', '9: the status follows the enable except for 15 minutes after each start: ' + r.state + ' ' + r.hours);
+  // the fan starts every 15 minutes on the clock and the status comes one minute after the enable (and goes one minute after it): never one hour of difference
+  const starts = [];
+  for (let m = 0; m < 20 * 24 * 4; m++) starts.push(START + m * 15 * 60000);
+  const flips = (delay) => ({ kind: { id: 'onoff', binary: true }, t: [].concat(...starts.map((s) => [s + delay, s + delay + 5 * 60000])), y: [].concat(...starts.map(() => [1, 0])) });
+  r = find(run(unit('AHU-4', [Object.assign({ name: 'Supply Fan Enable' }, flips(0)), Object.assign({ name: 'Supply Fan Status' }, flips(60000))])), 'fan-status-enable');
+  check(r.state === 'ok' && r.hours === 0, '9: a status one minute after the enable at every start is no difference: ' + r.state + ' ' + r.hours);
   const longOff = [];
   for (let d = 0; d < 20; d++) longOff.push([START + d * DAY + 8 * HOUR, 12 * 60]);
   r = find(run(unit('AHU-4', [enable, runsPoint('Supply Fan Status', 20, longOff)])), 'fan-status-enable');

@@ -116,7 +116,7 @@ async function main(srv) {
     const bandRows = await S.page.evaluate(() => [...document.querySelectorAll('#ec-table tr.ec-band')].map((r) => r.innerText.trim()));
     check(JSON.stringify(bandRows) === JSON.stringify(['On a picture, not in the points list', 'Building pictures']), '1: the picture groups below the units (' + bandRows.join(' | ') + ')');
     const lines = await summaryLines(S);
-    check(lines.length === 8 && lines[0].indexOf('Points list: 7 units') === 0, '1: the block has 8 lines, the first counts 7 units (' + lines[0] + ')');
+    check(lines.length === 9 && lines[0].indexOf('Points list: 7 units') === 0, '1: the block has 9 lines, the first counts 7 units (' + lines[0] + ')');
     check(lines.some((l) => /^Schedules: Not loaded/.test(l)), '1: a type with nothing says Not loaded in the open (' + lines.join(' | ') + ')');
     check(await S.page.evaluate(() => { const e = [...document.querySelectorAll('#ec-summary span')].find((s) => s.textContent === 'Not loaded'); return !!e && /amber/.test(e.getAttribute('style')); }), '1: Not loaded is in the warning color');
     check(/^7 units\. \d+ with pictures still to get\.$/.test(await countLine(S)), '1: the line above the table (' + (await countLine(S)) + ')');

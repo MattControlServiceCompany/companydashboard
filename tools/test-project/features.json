@@ -1,0 +1,1325 @@
+{
+ "note": "Every page, tab, section and output of CompanyHub. state is \"not covered\" here; the runner moves a feature to proven or fails when its check runs (result file). why = the reason it has no check.",
+ "features": [
+  {
+   "id": "page.home",
+   "part": "savings",
+   "what": "Home opens with no error and no write",
+   "opened_by": "sidebar Home",
+   "must_show_answers": "",
+   "check": "tools/verify-test-project.js part savings",
+   "state": "not covered",
+   "why": "part \"savings\" is not built yet: no check is written"
+  },
+  {
+   "id": "page.projects",
+   "part": "savings",
+   "what": "Projects list opens with no error and no write",
+   "opened_by": "sidebar Projects",
+   "must_show_answers": "",
+   "check": "tools/verify-test-project.js part savings",
+   "state": "not covered",
+   "why": "part \"savings\" is not built yet: no check is written"
+  },
+  {
+   "id": "page.utility-data",
+   "part": "savings",
+   "what": "Utility Data workspace opens with no error and no write",
+   "opened_by": "sidebar Utility Data",
+   "must_show_answers": "",
+   "check": "tools/verify-test-project.js part savings",
+   "state": "not covered",
+   "why": "part \"savings\" is not built yet: no check is written"
+  },
+  {
+   "id": "page.pdf-bills",
+   "part": "savings",
+   "what": "PDF Bills opens with no error and no write",
+   "opened_by": "sidebar PDF Bills",
+   "must_show_answers": "",
+   "check": "tools/verify-test-project.js part savings",
+   "state": "not covered",
+   "why": "part \"savings\" is not built yet: no check is written"
+  },
+  {
+   "id": "page.drawings",
+   "part": "savings",
+   "what": "Drawings opens with no error and no write",
+   "opened_by": "sidebar Drawings",
+   "must_show_answers": "",
+   "check": "tools/verify-test-project.js part savings",
+   "state": "not covered",
+   "why": "part \"savings\" is not built yet: no check is written"
+  },
+  {
+   "id": "page.specs",
+   "part": "savings",
+   "what": "Specs opens with no error and no write",
+   "opened_by": "sidebar Specs",
+   "must_show_answers": "",
+   "check": "tools/verify-test-project.js part savings",
+   "state": "not covered",
+   "why": "part \"savings\" is not built yet: no check is written"
+  },
+  {
+   "id": "page.webctrl",
+   "part": "savings",
+   "what": "WebCTRL opens with no error and no write",
+   "opened_by": "sidebar WebCTRL",
+   "must_show_answers": "",
+   "check": "tools/verify-test-project.js part savings",
+   "state": "not covered",
+   "why": "part \"savings\" is not built yet: no check is written"
+  },
+  {
+   "id": "page.trend-graphs",
+   "part": "savings",
+   "what": "Trend Graphs opens with no error and no write",
+   "opened_by": "sidebar Trend Graphs",
+   "must_show_answers": "",
+   "check": "tools/verify-test-project.js part savings",
+   "state": "not covered",
+   "why": "part \"savings\" is not built yet: no check is written"
+  },
+  {
+   "id": "page.vav-check",
+   "part": "savings",
+   "what": "VAV Check opens with no error and no write",
+   "opened_by": "sidebar VAV Check",
+   "must_show_answers": "",
+   "check": "tools/verify-test-project.js part savings",
+   "state": "not covered",
+   "why": "part \"savings\" is not built yet: no check is written"
+  },
+  {
+   "id": "page.ems-leads",
+   "part": "savings",
+   "what": "EMS Leads (inside the app) opens with no error and no write",
+   "opened_by": "sidebar EMS",
+   "must_show_answers": "",
+   "check": "tools/verify-test-project.js part savings",
+   "state": "not covered",
+   "why": "part \"savings\" is not built yet: no check is written"
+  },
+  {
+   "id": "page.ems-leads-standalone",
+   "part": "other",
+   "what": "ems-leads.html (stand-alone page)",
+   "opened_by": "open ems-leads.html",
+   "must_show_answers": "",
+   "check": "tools/verify-test-project.js part other",
+   "state": "not covered",
+   "why": "part \"other\" is not built yet: no check is written"
+  },
+  {
+   "id": "page.login",
+   "part": "other",
+   "what": "index.html login page",
+   "opened_by": "open index.html",
+   "must_show_answers": "",
+   "check": "tools/verify-test-project.js part other",
+   "state": "not covered",
+   "why": "part \"other\" is not built yet: no check is written"
+  },
+  {
+   "id": "tab.dashboard",
+   "part": "savings",
+   "what": "Project tab Dashboard opens with no error and no write",
+   "opened_by": "project tab bar",
+   "must_show_answers": "",
+   "check": "tools/verify-test-project.js part savings",
+   "state": "not covered",
+   "why": "part \"savings\" is not built yet: no check is written"
+  },
+  {
+   "id": "tab.utility",
+   "part": "savings",
+   "what": "Project tab Utility Data opens with no error and no write",
+   "opened_by": "project tab bar",
+   "must_show_answers": "",
+   "check": "tools/verify-test-project.js part savings",
+   "state": "not covered",
+   "why": "part \"savings\" is not built yet: no check is written"
+  },
+  {
+   "id": "tab.eq-matrix",
+   "part": "savings",
+   "what": "Project tab Equipment Matrix opens with no error and no write",
+   "opened_by": "project tab bar",
+   "must_show_answers": "",
+   "check": "tools/verify-test-project.js part savings",
+   "state": "not covered",
+   "why": "part \"savings\" is not built yet: no check is written"
+  },
+  {
+   "id": "tab.hvacload",
+   "part": "savings",
+   "what": "Project tab HVAC Load opens with no error and no write",
+   "opened_by": "project tab bar",
+   "must_show_answers": "",
+   "check": "tools/verify-test-project.js part savings",
+   "state": "not covered",
+   "why": "part \"savings\" is not built yet: no check is written"
+  },
+  {
+   "id": "tab.savings",
+   "part": "savings",
+   "what": "Project tab Energy Savings opens with no error and no write",
+   "opened_by": "project tab bar",
+   "must_show_answers": "",
+   "check": "tools/verify-test-project.js part savings",
+   "state": "not covered",
+   "why": "part \"savings\" is not built yet: no check is written"
+  },
+  {
+   "id": "tab.energygfx",
+   "part": "savings",
+   "what": "Project tab Energy Graphics opens with no error and no write",
+   "opened_by": "project tab bar",
+   "must_show_answers": "",
+   "check": "tools/verify-test-project.js part savings",
+   "state": "not covered",
+   "why": "part \"savings\" is not built yet: no check is written"
+  },
+  {
+   "id": "tab.calendar",
+   "part": "savings",
+   "what": "Project tab Calendar (district) opens with no error and no write",
+   "opened_by": "project tab bar",
+   "must_show_answers": "",
+   "check": "tools/verify-test-project.js part savings",
+   "state": "not covered",
+   "why": "part \"savings\" is not built yet: no check is written"
+  },
+  {
+   "id": "tab.cost-estimate",
+   "part": "savings",
+   "what": "Project tab Cost Estimate opens with no error and no write",
+   "opened_by": "project tab bar",
+   "must_show_answers": "",
+   "check": "tools/verify-test-project.js part savings",
+   "state": "not covered",
+   "why": "part \"savings\" is not built yet: no check is written"
+  },
+  {
+   "id": "tab.settings",
+   "part": "savings",
+   "what": "Project tab Project Settings opens with no error and no write",
+   "opened_by": "project tab bar",
+   "must_show_answers": "",
+   "check": "tools/verify-test-project.js part savings",
+   "state": "not covered",
+   "why": "part \"savings\" is not built yet: no check is written"
+  },
+  {
+   "id": "tab.notes-tasks-savedbills",
+   "part": "other",
+   "what": "Hidden merged tabs notes, tasks, saved bills",
+   "opened_by": "project tab bar (hidden tabs)",
+   "must_show_answers": "",
+   "check": "tools/verify-test-project.js part other",
+   "state": "not covered",
+   "why": "part \"other\" is not built yet: no check is written"
+  },
+  {
+   "id": "section.matrix",
+   "part": "savings",
+   "what": "Section pill Equipment Matrix opens with no error and no write",
+   "opened_by": "project section pill",
+   "must_show_answers": "",
+   "check": "tools/verify-test-project.js part savings",
+   "state": "not covered",
+   "why": "part \"savings\" is not built yet: no check is written"
+  },
+  {
+   "id": "section.facility-audit",
+   "part": "savings",
+   "what": "Section pill Facility Audit opens with no error and no write",
+   "opened_by": "project section pill",
+   "must_show_answers": "",
+   "check": "tools/verify-test-project.js part savings",
+   "state": "not covered",
+   "why": "part \"savings\" is not built yet: no check is written"
+  },
+  {
+   "id": "section.setpoints",
+   "part": "savings",
+   "what": "Section pill Set Points opens with no error and no write",
+   "opened_by": "project section pill",
+   "must_show_answers": "",
+   "check": "tools/verify-test-project.js part savings",
+   "state": "not covered",
+   "why": "part \"savings\" is not built yet: no check is written"
+  },
+  {
+   "id": "section.bas-trends",
+   "part": "savings",
+   "what": "Section pill BAS Trends opens with no error and no write",
+   "opened_by": "project section pill",
+   "must_show_answers": "",
+   "check": "tools/verify-test-project.js part savings",
+   "state": "not covered",
+   "why": "part \"savings\" is not built yet: no check is written"
+  },
+  {
+   "id": "section.bas-alarms",
+   "part": "savings",
+   "what": "Section pill BAS Alarms opens with no error and no write",
+   "opened_by": "project section pill",
+   "must_show_answers": "",
+   "check": "tools/verify-test-project.js part savings",
+   "state": "not covered",
+   "why": "part \"savings\" is not built yet: no check is written"
+  },
+  {
+   "id": "section.overview",
+   "part": "savings",
+   "what": "Section pill Overview opens with no error and no write",
+   "opened_by": "project section pill",
+   "must_show_answers": "",
+   "check": "tools/verify-test-project.js part savings",
+   "state": "not covered",
+   "why": "part \"savings\" is not built yet: no check is written"
+  },
+  {
+   "id": "section.contacts",
+   "part": "savings",
+   "what": "Section pill Contacts opens with no error and no write",
+   "opened_by": "project section pill",
+   "must_show_answers": "",
+   "check": "tools/verify-test-project.js part savings",
+   "state": "not covered",
+   "why": "part \"savings\" is not built yet: no check is written"
+  },
+  {
+   "id": "section.hours",
+   "part": "savings",
+   "what": "Section pill Hours opens with no error and no write",
+   "opened_by": "project section pill",
+   "must_show_answers": "",
+   "check": "tools/verify-test-project.js part savings",
+   "state": "not covered",
+   "why": "part \"savings\" is not built yet: no check is written"
+  },
+  {
+   "id": "section.documents",
+   "part": "savings",
+   "what": "Section pill Documents opens with no error and no write",
+   "opened_by": "project section pill",
+   "must_show_answers": "",
+   "check": "tools/verify-test-project.js part savings",
+   "state": "not covered",
+   "why": "part \"savings\" is not built yet: no check is written"
+  },
+  {
+   "id": "section.estimate",
+   "part": "savings",
+   "what": "Section pill Estimate opens with no error and no write",
+   "opened_by": "project section pill",
+   "must_show_answers": "",
+   "check": "tools/verify-test-project.js part savings",
+   "state": "not covered",
+   "why": "part \"savings\" is not built yet: no check is written"
+  },
+  {
+   "id": "section.budget",
+   "part": "savings",
+   "what": "Section pill Budget opens with no error and no write",
+   "opened_by": "project section pill",
+   "must_show_answers": "",
+   "check": "tools/verify-test-project.js part savings",
+   "state": "not covered",
+   "why": "part \"savings\" is not built yet: no check is written"
+  },
+  {
+   "id": "utility.meter-tab.bills",
+   "part": "savings",
+   "what": "Utility Data meter tab \"bills\" opens for every meter, no error, no write",
+   "opened_by": "maSetTab",
+   "must_show_answers": "",
+   "check": "tools/verify-test-project.js part savings",
+   "state": "not covered",
+   "why": "part \"savings\" is not built yet: no check is written"
+  },
+  {
+   "id": "utility.meter-tab.norm",
+   "part": "savings",
+   "what": "Utility Data meter tab \"norm\" opens for every meter, no error, no write",
+   "opened_by": "maSetTab",
+   "must_show_answers": "",
+   "check": "tools/verify-test-project.js part savings",
+   "state": "not covered",
+   "why": "part \"savings\" is not built yet: no check is written"
+  },
+  {
+   "id": "utility.meter-tab.baseline",
+   "part": "savings",
+   "what": "Utility Data meter tab \"baseline\" opens for every meter, no error, no write",
+   "opened_by": "maSetTab",
+   "must_show_answers": "",
+   "check": "tools/verify-test-project.js part savings",
+   "state": "not covered",
+   "why": "part \"savings\" is not built yet: no check is written"
+  },
+  {
+   "id": "utility.meter-tab.stats",
+   "part": "savings",
+   "what": "Utility Data meter tab \"stats\" opens for every meter, no error, no write",
+   "opened_by": "maSetTab",
+   "must_show_answers": "",
+   "check": "tools/verify-test-project.js part savings",
+   "state": "not covered",
+   "why": "part \"savings\" is not built yet: no check is written"
+  },
+  {
+   "id": "utility.meter-tab.perf",
+   "part": "savings",
+   "what": "Utility Data meter tab \"perf\" opens for every meter, no error, no write",
+   "opened_by": "maSetTab",
+   "must_show_answers": "",
+   "check": "tools/verify-test-project.js part savings",
+   "state": "not covered",
+   "why": "part \"savings\" is not built yet: no check is written"
+  },
+  {
+   "id": "utility.meter-tab.pipeline",
+   "part": "savings",
+   "what": "Utility Data meter tab \"pipeline\" opens for every meter, no error, no write",
+   "opened_by": "maSetTab",
+   "must_show_answers": "",
+   "check": "tools/verify-test-project.js part savings",
+   "state": "not covered",
+   "why": "part \"savings\" is not built yet: no check is written"
+  },
+  {
+   "id": "rule.open-writes-nothing",
+   "part": "savings",
+   "what": "Opening a page writes no client data",
+   "opened_by": "S.open write recorder",
+   "must_show_answers": "",
+   "check": "tools/verify-test-project.js part savings",
+   "state": "not covered",
+   "why": "part \"savings\" is not built yet: no check is written"
+  },
+  {
+   "id": "boot.load",
+   "part": "savings",
+   "what": "The page loads with no console or page error",
+   "opened_by": "restore + settle",
+   "must_show_answers": "",
+   "check": "tools/verify-test-project.js part savings",
+   "state": "not covered",
+   "why": "part \"savings\" is not built yet: no check is written"
+  },
+  {
+   "id": "utility.meter-performance",
+   "part": "savings",
+   "what": "Meter Performance table: every meter-month savings and every total equals the known answer",
+   "opened_by": "Utility Data > meter > Perf",
+   "must_show_answers": "sav.<meter>.<month>, sum.<meter>",
+   "check": "tools/verify-test-project.js part savings",
+   "state": "not covered",
+   "why": "part \"savings\" is not built yet: no check is written"
+  },
+  {
+   "id": "planted.rate-change",
+   "part": "savings",
+   "what": "Rate change (kWh 0.060 -> 0.066 at 2026-07) shows in the table",
+   "opened_by": "Meter Performance",
+   "must_show_answers": "planted.rate",
+   "check": "tools/verify-test-project.js part savings",
+   "state": "not covered",
+   "why": "part \"savings\" is not built yet: no check is written"
+  },
+  {
+   "id": "planted.demand-change",
+   "part": "savings",
+   "what": "Demand change (E1 Actual kW +20 from 2026-08) gives a negative kW saving",
+   "opened_by": "Meter Performance",
+   "must_show_answers": "planted.demand",
+   "check": "tools/verify-test-project.js part savings",
+   "state": "not covered",
+   "why": "part \"savings\" is not built yet: no check is written"
+  },
+  {
+   "id": "planted.missing-bill",
+   "part": "savings",
+   "what": "Missing month (G2 2026-05) has no bill and no savings",
+   "opened_by": "Meter Performance",
+   "must_show_answers": "planted.missing",
+   "check": "tools/verify-test-project.js part savings",
+   "state": "not covered",
+   "why": "part \"savings\" is not built yet: no check is written"
+  },
+  {
+   "id": "planted.estimated-bill",
+   "part": "savings",
+   "what": "Estimated bill (E2 2026-03) is computed like the others",
+   "opened_by": "Meter Performance",
+   "must_show_answers": "planted.estimated",
+   "check": "tools/verify-test-project.js part savings",
+   "state": "not covered",
+   "why": "part \"savings\" is not built yet: no check is written"
+  },
+  {
+   "id": "home.savings-to-date",
+   "part": "savings",
+   "what": "Home: Savings to Date equals the sum of all meter-months",
+   "opened_by": "Home",
+   "must_show_answers": "sum.allrows",
+   "check": "tools/verify-test-project.js part savings",
+   "state": "not covered",
+   "why": "part \"savings\" is not built yet: no check is written"
+  },
+  {
+   "id": "report.quarterly-q1.preview",
+   "part": "savings",
+   "what": "Quarterly report Q1 2026, preview: savings (building, project, commodity), use per building, quarter EUI, kW sums equal the known answers",
+   "opened_by": "Documents > Meetings > Generate Report > Preview",
+   "must_show_answers": "sav.Q1.*, use.Q1.*, kw.Q1.*",
+   "check": "tools/verify-test-project.js part savings",
+   "state": "not covered",
+   "why": "part \"savings\" is not built yet: no check is written"
+  },
+  {
+   "id": "report.quarterly-q1.word",
+   "part": "savings",
+   "what": "Quarterly report Q1 2026, word: savings (building, project, commodity), use per building, quarter EUI, kW sums equal the known answers",
+   "opened_by": "Documents > Meetings > Generate Report > Download WORD",
+   "must_show_answers": "sav.Q1.*, use.Q1.*, kw.Q1.*",
+   "check": "tools/verify-test-project.js part savings",
+   "state": "not covered",
+   "why": "part \"savings\" is not built yet: no check is written"
+  },
+  {
+   "id": "report.quarterly-q1.pdf",
+   "part": "savings",
+   "what": "Quarterly report Q1 2026, pdf: savings (building, project, commodity), use per building, quarter EUI, kW sums equal the known answers",
+   "opened_by": "Documents > Meetings > Generate Report > Download PDF",
+   "must_show_answers": "sav.Q1.*, use.Q1.*, kw.Q1.*",
+   "check": "tools/verify-test-project.js part savings",
+   "state": "not covered",
+   "why": "part \"savings\" is not built yet: no check is written"
+  },
+  {
+   "id": "rule.client-file-clean.quarterly-q1",
+   "part": "savings",
+   "what": "Quarterly Q1 PDF and Word text hold no Price needed, TBD, NaN, undefined, lorem, [object], or $0 amount",
+   "opened_by": "text of the downloaded files",
+   "must_show_answers": "",
+   "check": "tools/verify-test-project.js part savings",
+   "state": "not covered",
+   "why": "part \"savings\" is not built yet: no check is written"
+  },
+  {
+   "id": "report.quarterly-q3.preview",
+   "part": "savings",
+   "what": "Quarterly report Q3 2026, preview: savings (building, project, commodity), use per building, quarter EUI, kW sums equal the known answers",
+   "opened_by": "Documents > Meetings > Generate Report > Preview",
+   "must_show_answers": "sav.Q3.*, use.Q3.*, kw.Q3.*",
+   "check": "tools/verify-test-project.js part savings",
+   "state": "not covered",
+   "why": "part \"savings\" is not built yet: no check is written"
+  },
+  {
+   "id": "report.quarterly-q3.word",
+   "part": "savings",
+   "what": "Quarterly report Q3 2026, word: savings (building, project, commodity), use per building, quarter EUI, kW sums equal the known answers",
+   "opened_by": "Documents > Meetings > Generate Report > Download WORD",
+   "must_show_answers": "sav.Q3.*, use.Q3.*, kw.Q3.*",
+   "check": "tools/verify-test-project.js part savings",
+   "state": "not covered",
+   "why": "part \"savings\" is not built yet: no check is written"
+  },
+  {
+   "id": "report.quarterly-q3.pdf",
+   "part": "savings",
+   "what": "Quarterly report Q3 2026, pdf: savings (building, project, commodity), use per building, quarter EUI, kW sums equal the known answers",
+   "opened_by": "Documents > Meetings > Generate Report > Download PDF",
+   "must_show_answers": "sav.Q3.*, use.Q3.*, kw.Q3.*",
+   "check": "tools/verify-test-project.js part savings",
+   "state": "not covered",
+   "why": "part \"savings\" is not built yet: no check is written"
+  },
+  {
+   "id": "rule.client-file-clean.quarterly-q3",
+   "part": "savings",
+   "what": "Quarterly Q3 PDF and Word text hold no Price needed, TBD, NaN, undefined, lorem, [object], or $0 amount",
+   "opened_by": "text of the downloaded files",
+   "must_show_answers": "",
+   "check": "tools/verify-test-project.js part savings",
+   "state": "not covered",
+   "why": "part \"savings\" is not built yet: no check is written"
+  },
+  {
+   "id": "report.quarterly-q2.blocked",
+   "part": "savings",
+   "what": "Quarterly Q2 2026 is blocked (a bill is missing)",
+   "opened_by": "Generate Report Q2",
+   "must_show_answers": "blocked.Q2",
+   "check": "tools/verify-test-project.js part savings",
+   "state": "not covered",
+   "why": "part \"savings\" is not built yet: no check is written"
+  },
+  {
+   "id": "utility.frozen-baseline",
+   "part": "savings",
+   "what": "Frozen baseline is written once and not changed",
+   "opened_by": "restore twice",
+   "must_show_answers": "",
+   "check": "tools/verify-test-project.js part savings",
+   "state": "not covered",
+   "why": "not written: needs a second restore and a compare of baseline.contractFrozen"
+  },
+  {
+   "id": "scorecard.pdf",
+   "part": "savings",
+   "what": "Building Scorecard (Download PDF, Word)",
+   "opened_by": "Project Utility > Scorecard > scorecardDownload",
+   "must_show_answers": "",
+   "check": "tools/verify-test-project.js part savings",
+   "state": "not covered",
+   "why": "scorecard answers (EUI, savings per building) not wired in a check yet"
+  },
+  {
+   "id": "report.annual",
+   "part": "savings",
+   "what": "Annual report 2026 (blocked by the missing G2 bill: expected blocked)",
+   "opened_by": "Generate Report type",
+   "must_show_answers": "",
+   "check": "tools/verify-test-project.js part savings",
+   "state": "not covered",
+   "why": "not written: only the quarterly type is checked in part savings"
+  },
+  {
+   "id": "report.cumulative",
+   "part": "savings",
+   "what": "Cumulative report",
+   "opened_by": "Generate Report type",
+   "must_show_answers": "",
+   "check": "tools/verify-test-project.js part savings",
+   "state": "not covered",
+   "why": "not written: only the quarterly type is checked in part savings"
+  },
+  {
+   "id": "report.current",
+   "part": "savings",
+   "what": "Current-period report",
+   "opened_by": "Generate Report type",
+   "must_show_answers": "",
+   "check": "tools/verify-test-project.js part savings",
+   "state": "not covered",
+   "why": "not written: only the quarterly type is checked in part savings"
+  },
+  {
+   "id": "report.custom",
+   "part": "savings",
+   "what": "Custom-period report",
+   "opened_by": "Generate Report type",
+   "must_show_answers": "",
+   "check": "tools/verify-test-project.js part savings",
+   "state": "not covered",
+   "why": "not written: only the quarterly type is checked in part savings"
+  },
+  {
+   "id": "report.mark-presented",
+   "part": "savings",
+   "what": "Mark as presented to client (frozen figures)",
+   "opened_by": "Report preview > Mark as presented",
+   "must_show_answers": "",
+   "check": "tools/verify-test-project.js part savings",
+   "state": "not covered",
+   "why": "not written"
+  },
+  {
+   "id": "report.history",
+   "part": "savings",
+   "what": "Report History: save, open, re-export (reexportReport), delete",
+   "opened_by": "Documents > Meetings",
+   "must_show_answers": "",
+   "check": "tools/verify-test-project.js part savings",
+   "state": "not covered",
+   "why": "not written"
+  },
+  {
+   "id": "report.board-summary",
+   "part": "savings",
+   "what": "Board summary print (printBoardSummary)",
+   "opened_by": "Report menu",
+   "must_show_answers": "",
+   "check": "tools/verify-test-project.js part savings",
+   "state": "not covered",
+   "why": "not written"
+  },
+  {
+   "id": "report.utility-audit",
+   "part": "savings",
+   "what": "Utility Audit print and download (printUtilityAudit, downloadUtilityAudit)",
+   "opened_by": "Report menu",
+   "must_show_answers": "",
+   "check": "tools/verify-test-project.js part savings",
+   "state": "not covered",
+   "why": "not written"
+  },
+  {
+   "id": "report.baseline-savings",
+   "part": "savings",
+   "what": "Baseline + Savings Report (building panel)",
+   "opened_by": "Utility Data > building",
+   "must_show_answers": "",
+   "check": "tools/verify-test-project.js part savings",
+   "state": "not covered",
+   "why": "not written"
+  },
+  {
+   "id": "report.projected-savings-xlsx",
+   "part": "savings",
+   "what": "Projected-savings report workbook (the Excel button of a projected-savings project)",
+   "opened_by": "project of the projected-savings type only",
+   "must_show_answers": "",
+   "check": "tools/verify-test-project.js part savings",
+   "state": "not covered",
+   "why": "the Test Project is a contract (60 percent) project; the projected-savings type needs a second fake project (seed project B)"
+  },
+  {
+   "id": "export.utility-bills-csv",
+   "part": "savings",
+   "what": "Utility Data Export modal: bills CSV/Excel",
+   "opened_by": "_doExport",
+   "must_show_answers": "",
+   "check": "tools/verify-test-project.js part savings",
+   "state": "not covered",
+   "why": "not written: the answers exist (bills, savings) but the file is not read yet"
+  },
+  {
+   "id": "export.all-buildings-csv",
+   "part": "savings",
+   "what": "Export Buildings (CSV)",
+   "opened_by": "exportAllBuildingsCSV",
+   "must_show_answers": "",
+   "check": "tools/verify-test-project.js part savings",
+   "state": "not covered",
+   "why": "not written: the answers exist (bills, savings) but the file is not read yet"
+  },
+  {
+   "id": "export.all-meters-csv",
+   "part": "savings",
+   "what": "Export Meters (CSV)",
+   "opened_by": "exportAllMetersCSV",
+   "must_show_answers": "",
+   "check": "tools/verify-test-project.js part savings",
+   "state": "not covered",
+   "why": "not written: the answers exist (bills, savings) but the file is not read yet"
+  },
+  {
+   "id": "export.regression-csv",
+   "part": "savings",
+   "what": "Regression CSV",
+   "opened_by": "exportRegrCSV",
+   "must_show_answers": "",
+   "check": "tools/verify-test-project.js part savings",
+   "state": "not covered",
+   "why": "not written: the answers exist (bills, savings) but the file is not read yet"
+  },
+  {
+   "id": "export.bill-json",
+   "part": "savings",
+   "what": "Bill JSON (current bill, meter bills)",
+   "opened_by": "exportCurrentBillJSON, exportMeterBillsJSON",
+   "must_show_answers": "",
+   "check": "tools/verify-test-project.js part savings",
+   "state": "not covered",
+   "why": "not written: the answers exist (bills, savings) but the file is not read yet"
+  },
+  {
+   "id": "export.monthly-savings-xlsx",
+   "part": "savings",
+   "what": "Monthly savings workbook",
+   "opened_by": "svDownloadMonthlySavings, exportMonthlySavings",
+   "must_show_answers": "",
+   "check": "tools/verify-test-project.js part savings",
+   "state": "not covered",
+   "why": "not written: the answers exist (bills, savings) but the file is not read yet"
+  },
+  {
+   "id": "export.savings-workbook",
+   "part": "savings",
+   "what": "Estimate workbook (sets)",
+   "opened_by": "exportWorkbook, exportWorkbookSets",
+   "must_show_answers": "",
+   "check": "tools/verify-test-project.js part savings",
+   "state": "not covered",
+   "why": "not written: the answers exist (bills, savings) but the file is not read yet"
+  },
+  {
+   "id": "export.project-contract-docx",
+   "part": "savings",
+   "what": "Project contract generator (generateProjContract)",
+   "opened_by": "Energy Savings",
+   "must_show_answers": "",
+   "check": "tools/verify-test-project.js part savings",
+   "state": "not covered",
+   "why": "not written"
+  },
+  {
+   "id": "energy-savings.measures",
+   "part": "savings",
+   "what": "Energy Savings (projected measures) totals and payback",
+   "opened_by": "Energy Savings tab",
+   "must_show_answers": "",
+   "check": "tools/verify-test-project.js part savings",
+   "state": "not covered",
+   "why": "the Test Project has no measures list; project B of the seed has 3 measures: layer not added"
+  },
+  {
+   "id": "calculators.hvac-load",
+   "part": "savings",
+   "what": "HVAC Load calculator export (xlsx, Word, PDF)",
+   "opened_by": "HVAC Load tab",
+   "must_show_answers": "",
+   "check": "tools/verify-test-project.js part savings",
+   "state": "not covered",
+   "why": "not written"
+  },
+  {
+   "id": "audit.facility-audit-marks",
+   "part": "audit",
+   "what": "Facility Audit page with marks",
+   "opened_by": "Cost Estimate / Facility Audit / Reports",
+   "must_show_answers": "",
+   "check": "tools/verify-test-project.js part audit",
+   "state": "not covered",
+   "why": "part \"audit\" is not built yet: no check is written"
+  },
+  {
+   "id": "audit.audit-report-pdf",
+   "part": "audit",
+   "what": "Audit Report (ASHRAE 36 audit) PDF",
+   "opened_by": "Cost Estimate / Facility Audit / Reports",
+   "must_show_answers": "",
+   "check": "tools/verify-test-project.js part audit",
+   "state": "not covered",
+   "why": "part \"audit\" is not built yet: no check is written"
+  },
+  {
+   "id": "audit.audit-report-word",
+   "part": "audit",
+   "what": "Audit Report Word",
+   "opened_by": "Cost Estimate / Facility Audit / Reports",
+   "must_show_answers": "",
+   "check": "tools/verify-test-project.js part audit",
+   "state": "not covered",
+   "why": "part \"audit\" is not built yet: no check is written"
+  },
+  {
+   "id": "audit.audit-report-preview",
+   "part": "audit",
+   "what": "Audit Report preview",
+   "opened_by": "Cost Estimate / Facility Audit / Reports",
+   "must_show_answers": "",
+   "check": "tools/verify-test-project.js part audit",
+   "state": "not covered",
+   "why": "part \"audit\" is not built yet: no check is written"
+  },
+  {
+   "id": "audit.service-proposal-pdf",
+   "part": "audit",
+   "what": "Service Proposal PDF",
+   "opened_by": "Cost Estimate / Facility Audit / Reports",
+   "must_show_answers": "",
+   "check": "tools/verify-test-project.js part audit",
+   "state": "not covered",
+   "why": "part \"audit\" is not built yet: no check is written"
+  },
+  {
+   "id": "audit.service-proposal-word",
+   "part": "audit",
+   "what": "Service Proposal Word",
+   "opened_by": "Cost Estimate / Facility Audit / Reports",
+   "must_show_answers": "",
+   "check": "tools/verify-test-project.js part audit",
+   "state": "not covered",
+   "why": "part \"audit\" is not built yet: no check is written"
+  },
+  {
+   "id": "audit.audit-proposal",
+   "part": "audit",
+   "what": "Audit Proposal HTML/preview",
+   "opened_by": "Cost Estimate / Facility Audit / Reports",
+   "must_show_answers": "",
+   "check": "tools/verify-test-project.js part audit",
+   "state": "not covered",
+   "why": "part \"audit\" is not built yet: no check is written"
+  },
+  {
+   "id": "estimate.cost-estimate-page",
+   "part": "audit",
+   "what": "Cost Estimate page: labor, material, overhead, profit totals",
+   "opened_by": "Cost Estimate / Facility Audit / Reports",
+   "must_show_answers": "",
+   "check": "tools/verify-test-project.js part audit",
+   "state": "not covered",
+   "why": "part \"audit\" is not built yet: no check is written"
+  },
+  {
+   "id": "estimate.export-excel",
+   "part": "audit",
+   "what": "Estimate Excel (pricingExportExcel, _pricingExportSets)",
+   "opened_by": "Cost Estimate / Facility Audit / Reports",
+   "must_show_answers": "",
+   "check": "tools/verify-test-project.js part audit",
+   "state": "not covered",
+   "why": "part \"audit\" is not built yet: no check is written"
+  },
+  {
+   "id": "estimate.audit-estimate-excel",
+   "part": "audit",
+   "what": "Audit Estimate Excel (auditEstExportExcel)",
+   "opened_by": "Cost Estimate / Facility Audit / Reports",
+   "must_show_answers": "",
+   "check": "tools/verify-test-project.js part audit",
+   "state": "not covered",
+   "why": "part \"audit\" is not built yet: no check is written"
+  },
+  {
+   "id": "estimate.proposal-generate",
+   "part": "audit",
+   "what": "Generate proposal from estimate (auditEstGenerateProposal)",
+   "opened_by": "Cost Estimate / Facility Audit / Reports",
+   "must_show_answers": "",
+   "check": "tools/verify-test-project.js part audit",
+   "state": "not covered",
+   "why": "part \"audit\" is not built yet: no check is written"
+  },
+  {
+   "id": "estimate.fit-to-budget",
+   "part": "audit",
+   "what": "Fit to budget",
+   "opened_by": "Cost Estimate / Facility Audit / Reports",
+   "must_show_answers": "",
+   "check": "tools/verify-test-project.js part audit",
+   "state": "not covered",
+   "why": "part \"audit\" is not built yet: no check is written"
+  },
+  {
+   "id": "pricing.price-list-page",
+   "part": "audit",
+   "what": "Price list page (catalog import, net, list, contract price)",
+   "opened_by": "Cost Estimate / Facility Audit / Reports",
+   "must_show_answers": "",
+   "check": "tools/verify-test-project.js part audit",
+   "state": "not covered",
+   "why": "part \"audit\" is not built yet: no check is written"
+  },
+  {
+   "id": "pricing.price-list-export",
+   "part": "audit",
+   "what": "Price list export",
+   "opened_by": "Cost Estimate / Facility Audit / Reports",
+   "must_show_answers": "",
+   "check": "tools/verify-test-project.js part audit",
+   "state": "not covered",
+   "why": "part \"audit\" is not built yet: no check is written"
+  },
+  {
+   "id": "audit.checklist-excel",
+   "part": "audit",
+   "what": "Equipment checklist Excel (ecExportExcel)",
+   "opened_by": "Cost Estimate / Facility Audit / Reports",
+   "must_show_answers": "",
+   "check": "tools/verify-test-project.js part audit",
+   "state": "not covered",
+   "why": "part \"audit\" is not built yet: no check is written"
+  },
+  {
+   "id": "audit.soo-docx",
+   "part": "audit",
+   "what": "System Description / sequence docx (sooExportToDocx, sooGenerateForRow)",
+   "opened_by": "Cost Estimate / Facility Audit / Reports",
+   "must_show_answers": "",
+   "check": "tools/verify-test-project.js part audit",
+   "state": "not covered",
+   "why": "part \"audit\" is not built yet: no check is written"
+  },
+  {
+   "id": "bas.schedules-page",
+   "part": "bas",
+   "what": "WebCTRL schedules page",
+   "opened_by": "BAS pages",
+   "must_show_answers": "",
+   "check": "tools/verify-test-project.js part bas",
+   "state": "not covered",
+   "why": "part \"bas\" is not built yet: no check is written"
+  },
+  {
+   "id": "bas.setpoints-page",
+   "part": "bas",
+   "what": "Set Points page and setpoint review",
+   "opened_by": "BAS pages",
+   "must_show_answers": "",
+   "check": "tools/verify-test-project.js part bas",
+   "state": "not covered",
+   "why": "part \"bas\" is not built yet: no check is written"
+  },
+  {
+   "id": "bas.setpoint-schedule-export",
+   "part": "bas",
+   "what": "Setpoint schedule export (emExportSetpointSchedule)",
+   "opened_by": "BAS pages",
+   "must_show_answers": "",
+   "check": "tools/verify-test-project.js part bas",
+   "state": "not covered",
+   "why": "part \"bas\" is not built yet: no check is written"
+  },
+  {
+   "id": "bas.alarms-page",
+   "part": "bas",
+   "what": "BAS Alarms page",
+   "opened_by": "BAS pages",
+   "must_show_answers": "",
+   "check": "tools/verify-test-project.js part bas",
+   "state": "not covered",
+   "why": "part \"bas\" is not built yet: no check is written"
+  },
+  {
+   "id": "bas.alarms-csv",
+   "part": "bas",
+   "what": "Alarms CSV (baDownloadFilteredCSV)",
+   "opened_by": "BAS pages",
+   "must_show_answers": "",
+   "check": "tools/verify-test-project.js part bas",
+   "state": "not covered",
+   "why": "part \"bas\" is not built yet: no check is written"
+  },
+  {
+   "id": "bas.trend-graphs-page",
+   "part": "bas",
+   "what": "Trend Graphs page: planted heating+cooling hours, fan-no-request hours, hot water no-reset",
+   "opened_by": "BAS pages",
+   "must_show_answers": "",
+   "check": "tools/verify-test-project.js part bas",
+   "state": "not covered",
+   "why": "the Trend Graphs sidebar page (graphs of the imported trends) is opened by part savings (page.trend-graphs); its graph content is not read"
+  },
+  {
+   "id": "bas.trend-export",
+   "part": "bas",
+   "what": "Trend export read (btReadTrendExport)",
+   "opened_by": "BAS pages",
+   "must_show_answers": "",
+   "check": "tools/verify-test-project.js part bas",
+   "state": "not covered",
+   "why": "part \"bas\" is not built yet: no check is written"
+  },
+  {
+   "id": "bas.trends-savings",
+   "part": "bas",
+   "what": "BAS Trends savings estimate (btEstimateSavings)",
+   "opened_by": "BAS pages",
+   "must_show_answers": "",
+   "check": "tools/verify-test-project.js part bas",
+   "state": "not covered",
+   "why": "part \"bas\" is not built yet: no check is written"
+  },
+  {
+   "id": "bas.vav-check-page",
+   "part": "bas",
+   "what": "VAV Check page: box to air handler link, planted problems",
+   "opened_by": "BAS pages",
+   "must_show_answers": "",
+   "check": "tools/verify-test-project.js part bas",
+   "state": "not covered",
+   "why": "the box-to-air-handler link and the planted VAV box and hot-water-plant trend problems are NOT built in build.js (only the AHU trend file of tools/section-s10-common.js is planted); tools/vav-check-fixture.js has a point list, not a trend"
+  },
+  {
+   "id": "bas.vav-check-excel",
+   "part": "bas",
+   "what": "VAV Check Excel and rows (exportExcel, exportRows, exportTrendRows)",
+   "opened_by": "BAS pages",
+   "must_show_answers": "",
+   "check": "tools/verify-test-project.js part bas",
+   "state": "not covered",
+   "why": "the box-to-air-handler link and the planted VAV box and hot-water-plant trend problems are NOT built in build.js (only the AHU trend file of tools/section-s10-common.js is planted); tools/vav-check-fixture.js has a point list, not a trend"
+  },
+  {
+   "id": "bas.matrix-csv",
+   "part": "bas",
+   "what": "Equipment Matrix CSV (emHandleExportCSV)",
+   "opened_by": "BAS pages",
+   "must_show_answers": "",
+   "check": "tools/verify-test-project.js part bas",
+   "state": "not covered",
+   "why": "part \"bas\" is not built yet: no check is written"
+  },
+  {
+   "id": "bas.matrix-pictures",
+   "part": "bas",
+   "what": "Equipment pictures in the matrix",
+   "opened_by": "BAS pages",
+   "must_show_answers": "",
+   "check": "tools/verify-test-project.js part bas",
+   "state": "not covered",
+   "why": "part \"bas\" is not built yet: no check is written"
+  },
+  {
+   "id": "bas.checklist",
+   "part": "bas",
+   "what": "Checklist",
+   "opened_by": "BAS pages",
+   "must_show_answers": "",
+   "check": "tools/verify-test-project.js part bas",
+   "state": "not covered",
+   "why": "part \"bas\" is not built yet: no check is written"
+  },
+  {
+   "id": "bas.calendar-sched-actions",
+   "part": "bas",
+   "what": "Calendar events needing a WebCTRL change (sched-actions)",
+   "opened_by": "BAS pages",
+   "must_show_answers": "",
+   "check": "tools/verify-test-project.js part bas",
+   "state": "not covered",
+   "why": "part \"bas\" is not built yet: no check is written"
+  },
+  {
+   "id": "bas.energy-graphics-export",
+   "part": "bas",
+   "what": "Energy Graphics export (egfxExport)",
+   "opened_by": "BAS pages",
+   "must_show_answers": "",
+   "check": "tools/verify-test-project.js part bas",
+   "state": "not covered",
+   "why": "part \"bas\" is not built yet: no check is written"
+  },
+  {
+   "id": "pdf.bill-reader-per-provider",
+   "part": "pdf",
+   "what": "PDF bill reader: one fake bill PDF per provider form the reader knows: extracted values equal the printed values",
+   "opened_by": "PDF Bills page",
+   "must_show_answers": "",
+   "check": "tools/verify-test-project.js part pdf",
+   "state": "not covered",
+   "why": "part \"pdf\" is not built yet; synthetic bill pages exist in tools/synthetic-pages and are not yet wired in build.js"
+  },
+  {
+   "id": "pdf.bill-save-to-meter",
+   "part": "pdf",
+   "what": "Saved extraction lands on the right meter and month",
+   "opened_by": "PDF Bills page",
+   "must_show_answers": "",
+   "check": "tools/verify-test-project.js part pdf",
+   "state": "not covered",
+   "why": "part \"pdf\" is not built yet; synthetic bill pages exist in tools/synthetic-pages and are not yet wired in build.js"
+  },
+  {
+   "id": "pdf.bills-export",
+   "part": "pdf",
+   "what": "Saved PDF bills export (sitePdfExport, _pdfExportDownloadBatch)",
+   "opened_by": "PDF Bills page",
+   "must_show_answers": "",
+   "check": "tools/verify-test-project.js part pdf",
+   "state": "not covered",
+   "why": "part \"pdf\" is not built yet; synthetic bill pages exist in tools/synthetic-pages and are not yet wired in build.js"
+  },
+  {
+   "id": "pdf.corrections-review",
+   "part": "pdf",
+   "what": "Bill corrections review",
+   "opened_by": "PDF Bills page",
+   "must_show_answers": "",
+   "check": "tools/verify-test-project.js part pdf",
+   "state": "not covered",
+   "why": "part \"pdf\" is not built yet; synthetic bill pages exist in tools/synthetic-pages and are not yet wired in build.js"
+  },
+  {
+   "id": "other.calendar-page",
+   "part": "other",
+   "what": "Project Calendar (district) page",
+   "opened_by": "page",
+   "must_show_answers": "",
+   "check": "tools/verify-test-project.js part other",
+   "state": "not covered",
+   "why": "part \"other\" is not built yet: no check is written"
+  },
+  {
+   "id": "other.home-calendar-tasks",
+   "part": "other",
+   "what": "Home calendar and tasks",
+   "opened_by": "page",
+   "must_show_answers": "",
+   "check": "tools/verify-test-project.js part other",
+   "state": "not covered",
+   "why": "part \"other\" is not built yet: no check is written"
+  },
+  {
+   "id": "other.hours-page",
+   "part": "other",
+   "what": "Hours page and totals",
+   "opened_by": "page",
+   "must_show_answers": "",
+   "check": "tools/verify-test-project.js part other",
+   "state": "not covered",
+   "why": "part \"other\" is not built yet: no check is written"
+  },
+  {
+   "id": "other.budget-page",
+   "part": "other",
+   "what": "Budget page and CSV (_budgetExportCSV)",
+   "opened_by": "page",
+   "must_show_answers": "",
+   "check": "tools/verify-test-project.js part other",
+   "state": "not covered",
+   "why": "part \"other\" is not built yet: no check is written"
+  },
+  {
+   "id": "other.documents-page",
+   "part": "other",
+   "what": "Documents: meetings, agreement, approved changes",
+   "opened_by": "page",
+   "must_show_answers": "",
+   "check": "tools/verify-test-project.js part other",
+   "state": "not covered",
+   "why": "part \"other\" is not built yet: no check is written"
+  },
+  {
+   "id": "other.meeting-docx",
+   "part": "other",
+   "what": "Meeting agenda and minutes Word (downloadMeetingDocx, generateMeetingFile)",
+   "opened_by": "page",
+   "must_show_answers": "",
+   "check": "tools/verify-test-project.js part other",
+   "state": "not covered",
+   "why": "part \"other\" is not built yet: no check is written"
+  },
+  {
+   "id": "other.agreement-preview",
+   "part": "other",
+   "what": "Agreement preview (generateAgreementPreview)",
+   "opened_by": "page",
+   "must_show_answers": "",
+   "check": "tools/verify-test-project.js part other",
+   "state": "not covered",
+   "why": "part \"other\" is not built yet: no check is written"
+  },
+  {
+   "id": "other.contacts",
+   "part": "other",
+   "what": "Contacts page",
+   "opened_by": "page",
+   "must_show_answers": "",
+   "check": "tools/verify-test-project.js part other",
+   "state": "not covered",
+   "why": "part \"other\" is not built yet: no check is written"
+  },
+  {
+   "id": "other.settings",
+   "part": "other",
+   "what": "Project settings and Site settings",
+   "opened_by": "page",
+   "must_show_answers": "",
+   "check": "tools/verify-test-project.js part other",
+   "state": "not covered",
+   "why": "part \"other\" is not built yet: no check is written"
+  },
+  {
+   "id": "other.backup-download",
+   "part": "other",
+   "what": "Site Data backup download (getAllForExport, _downloadJson)",
+   "opened_by": "page",
+   "must_show_answers": "",
+   "check": "tools/verify-test-project.js part other",
+   "state": "not covered",
+   "why": "part \"other\" is not built yet: no check is written"
+  },
+  {
+   "id": "other.restore-roundtrip",
+   "part": "other",
+   "what": "Restore of a backup returns the same data",
+   "opened_by": "page",
+   "must_show_answers": "",
+   "check": "tools/verify-test-project.js part other",
+   "state": "not covered",
+   "why": "part \"other\" is not built yet: no check is written"
+  },
+  {
+   "id": "other.ems-leads-flow",
+   "part": "other",
+   "what": "EMS Leads add and edit",
+   "opened_by": "page",
+   "must_show_answers": "",
+   "check": "tools/verify-test-project.js part other",
+   "state": "not covered",
+   "why": "part \"other\" is not built yet: no check is written"
+  },
+  {
+   "id": "other.sync",
+   "part": "other",
+   "what": "Sync UI (sync-ui.js): runs against a mock server only",
+   "opened_by": "page",
+   "must_show_answers": "",
+   "check": "tools/verify-test-project.js part other",
+   "state": "not covered",
+   "why": "part \"other\" is not built yet: no check is written"
+  },
+  {
+   "id": "other.alarms-ack",
+   "part": "other",
+   "what": "Alarm acknowledge",
+   "opened_by": "page",
+   "must_show_answers": "",
+   "check": "tools/verify-test-project.js part other",
+   "state": "not covered",
+   "why": "part \"other\" is not built yet: no check is written"
+  },
+  {
+   "id": "report.quarterly-q1.baseline-eui",
+   "part": "savings",
+   "what": "Quarterly Q1 Word and PDF: baseline-year use of every meter and baseline EUI per building",
+   "opened_by": "Download Word / PDF",
+   "must_show_answers": "baseline.*, eui.baseline.*",
+   "check": "tools/verify-test-project.js part savings",
+   "state": "not covered",
+   "why": "no check yet"
+  },
+  {
+   "id": "report.quarterly-q1.annualized-eui",
+   "part": "savings",
+   "what": "Quarterly Q1 Word and PDF: annualized EUI per building, baseline and actual",
+   "opened_by": "Download Word / PDF",
+   "must_show_answers": "eui.annualized.Q1.*",
+   "check": "tools/verify-test-project.js part savings",
+   "state": "not covered",
+   "why": "no check yet"
+  },
+  {
+   "id": "bas.trends-import",
+   "part": "bas",
+   "what": "BAS Trends: import of a 14-day AHU trend file through the real import window: days, rows and planted fault hours in the result",
+   "opened_by": "BAS Trends > Import Trend Data",
+   "must_show_answers": "trend.AHU-1.*",
+   "check": "tools/verify-test-project.js part bas",
+   "state": "not covered",
+   "why": "no check yet"
+  },
+  {
+   "id": "bas.trends-faults",
+   "part": "bas",
+   "what": "BAS Trends Faults tab: hours per fault type equal the planted hours",
+   "opened_by": "BAS Trends > Faults",
+   "must_show_answers": "trend.AHU-1.*",
+   "check": "tools/verify-test-project.js part bas",
+   "state": "not covered",
+   "why": "no check yet"
+  },
+  {
+   "id": "rule.answers-file-current",
+   "part": "savings",
+   "what": "answers.json in the repo equals the answers made fresh by answers.py from the seed",
+   "opened_by": "file compare",
+   "must_show_answers": "",
+   "check": "tools/verify-test-project.js part savings",
+   "state": "not covered",
+   "why": "no check yet"
+  }
+ ]
+}

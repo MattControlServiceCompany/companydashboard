@@ -140,7 +140,7 @@ const csvOf = (programs) => {
         const text = (document.getElementById('tz-line') || {}).innerText || '';
         if (text && lines[lines.length - 1] !== text) lines.push(text);
         sameGraph.push(document.querySelector('#tg-charts canvas.tg-cv') === window.__marker && Object.keys(_btG.selected).sort().join() === window.__sel0);
-        if (/new zips? loaded/.test(text) && /need/.test(text)) { clearInterval(timer); resolve({ lines, sameGraph }); }
+        if (/3 new zips loaded/.test(text)) { clearInterval(timer); resolve({ lines, sameGraph }); }
       }, 100);
       window.__sel0 = Object.keys(_btG.selected).sort().join();
     }));
@@ -153,7 +153,7 @@ const csvOf = (programs) => {
     seenLines.push(...watch.lines);
     check(watch.lines.some((l) => /^Loading [1-6] of 6 new zips/.test(l)), 'one line says what happens while it loads: ' + watch.lines.slice(0, 3).join(' | '));
     const finalLine = watch.lines[watch.lines.length - 1];
-    check(/^3 new zips loaded\. Newest sample [A-Z][a-z]{2} \d{1,2}, \d{1,2}:\d{2} [AP]M\. 3 items need your attention \(see below\)\.$/.test(finalLine), 'the last line: "' + finalLine + '"');
+    check(/^3 new zips loaded\. Newest sample [A-Z][a-z]{2} \d{1,2}, \d{1,2}:\d{2} [AP]M\.$/.test(finalLine), 'the last line: "' + finalLine + '"');
     check(watch.sameGraph.length > 5 && watch.sameGraph.every(Boolean), 'during the load the graph canvas and the selected points never changed (' + watch.sameGraph.length + ' looks)');
     const reads = await zipLog();
     check(reads.length === 6 && new Set(reads).size === 6 && reads.indexOf('AHU-9 - OverviewCSV.zip') < 0, 'each new zip is requested once, the loaded one not again: ' + reads.join(' | '));
@@ -183,9 +183,13 @@ const csvOf = (programs) => {
     const problemText = await P.evaluate(() => document.getElementById('tz-problems').textContent);
     console.log('    problems: ' + problemText);
     check(/Broken - CxCSV\.zip: .*(Could not be read|Not a trend zip)/.test(problemText), 'the broken zip is listed with its reason: ' + problemText.slice(0, 200));
-    check(/Building 'Annex North Wing' is not a building of any project: choose it\. Choose the building below/.test(problemText), 'the unit with no building is listed with what to do');
+    check(/Building 'Annex North Wing' is not a building of any project: choose it\. Its units do not show which building it is\. Choose it in the list below/.test(problemText), 'the unit with no building is listed with what to do');
     check(/No Equipment Matrix row for Room 8 - VAV-8 in Synth Hall \(.*\): not loaded\. Add the unit to the Equipment Matrix/.test(problemText), 'the unit with no matrix row is listed with what to do');
-    check((await P.locator('[id^="tz-choice-loader-"]').count()) === 1, 'a choose-the-building list is on the page without a click');
+    check((await P.locator('select[id^="tz-choice-loader-"]').count()) === 1, 'the list has one building to choose');
+    check(!(await P.locator('#tz-choice-loader-0').isVisible()) && (await P.innerText('#tz-problems summary >> nth=0')) === '3 items need your attention', 'the questions are ONE closed line: they never push the graphs down');
+    await P.click('#tz-problems > summary');
+    check(await P.locator('#tz-choice-loader-0').isVisible(), 'one click opens the list with the building to choose');
+    await P.click('#tz-problems > summary');
     if (SHOT_DIR) await P.screenshot({ path: path.join(SHOT_DIR, '2026-12-22-trend-folder-2-after-1920.png'), fullPage: true });
     if (SHOT_DIR) { await P.setViewportSize({ width: 1366, height: 900 }); await P.screenshot({ path: path.join(SHOT_DIR, '2026-12-22-trend-folder-2b-after-1366.png'), fullPage: true }); await P.setViewportSize({ width: 1920, height: 1080 }); }
 
@@ -205,7 +209,7 @@ const csvOf = (programs) => {
     await P.waitForFunction(() => /new zips? loaded/.test((document.getElementById('tz-line') || {}).innerText || '') && !_btFolder.running);
     const retried = await zipLog();
     check(retried.slice().sort().join('|') === 'Annex - VAV-4 - CxCSV.zip|Room 8 - VAV-8 - CxCSV.zip', 'the zips that were held are read again, no other: ' + retried.join(' | '));
-    check(/^2 new zips loaded\./.test(await line()) && /1 item needs your attention/.test(await line()), 'the line after the retry: "' + (await line()) + '"');
+    check(/^2 new zips loaded\./.test(await line()) && (await P.innerText('#tz-problems summary >> nth=0')) === '1 item needs your attention', 'the line after the retry: "' + (await line()) + '"');
     const treeAfter = await P.evaluate(() => _btTree.units.map((u) => u.program).sort().join(' | '));
     check(/VAV-4/.test(treeAfter) && /VAV-8/.test(treeAfter), 'the tree has the units that were held: ' + treeAfter);
 

@@ -103,7 +103,7 @@
         }
       });
     });
-    cached[buildingKey] = best ? { t: best.t, y: best.y, from: 'the building: ' + best.unitLabel + ', ' + best.name } : null;
+    cached[buildingKey] = best ? { t: best.t, y: best.y, gap: best.gap, from: 'the building: ' + best.unitLabel + ', ' + best.name } : null;
     return cached[buildingKey];
   }
   function peerVersion(key) {
@@ -126,11 +126,13 @@
       return unit && unit.parts.join('/') === area;
     });
   }
+  /** One graph point as the rules read it; gap = how long the graph holds one sample (btGraphGapLimit, the one owner). */
+  function ruleInput(point) {
+    return { name: point.name, kind: point.kind, t: point.t, y: point.y, gap: point.gap };
+  }
   function inputOf(key) {
     var self = treeUnit(key);
-    var points = pointsOf(key).map(function (point) {
-      return { name: point.name, kind: point.kind, t: point.t, y: point.y };
-    });
+    var points = pointsOf(key).map(ruleInput);
     var hasOwnOutdoor = points.some(function (point) { return TrendChecks.roleOf(point.name) === 'outdoor'; });
     var unit = {
       name: self ? self.program : key,
@@ -143,7 +145,7 @@
       areaUnits: /\b(mua|make-?up)\b/i.test(self ? self.program : '') ? areaParentKeys(key).filter(function (other) {
         return /hood|exhaust|\bef\b/i.test((treeUnit(other) || {}).program || '');
       }).map(function (other) {
-        return { name: treeUnit(other).program, points: pointsOf(other).map(function (point) { return { name: point.name, kind: point.kind, t: point.t, y: point.y }; }) };
+        return { name: treeUnit(other).program, points: pointsOf(other).map(ruleInput) };
       }) : [],
     };
     unit.isBox = TrendChecks.isBoxUnit(unit);

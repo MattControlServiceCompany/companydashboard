@@ -227,7 +227,7 @@ async function main() {
     const editBtn = (id) => '#dash-tasks-list-' + ID.A + ' button[onclick*="openTaskEdit(' + id + ',"]';
     {
       // the Dashboard task list shows the tasks of this project
-      const shown = await P.evaluate((pid) => [...document.querySelectorAll('#dash-tasks-list-' + pid + ' .task-item .t-text')].map((e) => e.textContent.replace('● HIGH', '').trim()), ID.A);
+      const shown = await P.evaluate((pid) => [...document.querySelectorAll('#dash-tasks-list-' + pid + ' .task-item:not([data-setup-step]) .t-text')].map((e) => e.textContent.replace('● HIGH', '').trim()), ID.A);
       const want = (await S.dump()).en_tasks.filter((t) => t.projId === ID.A).map((t) => t.text);
       check(shown.length === want.length && want.every((t) => shown.indexOf(t) >= 0), 'NUMBERS Dashboard Tasks card lists the ' + want.length + ' tasks of the project');
       await P.click(editBtn(900311));

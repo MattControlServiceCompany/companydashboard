@@ -96,6 +96,10 @@ t.eq(sb.ecAreaText(entry('VAV-1-2'), false), 'Area 2', 'area text');
 t.eq(sb.ecAreaText(entry('VAV-1-2'), true), 'Synth Hall / Area 2', 'the building name comes first when all buildings show');
 t.eq(sb.ecAreaText(entry('AHU-1'), false), 'Building level', 'a path that ends at the building');
 t.eq(sb.ecAreaText(entry('VAV-9'), false), 'No WebCTRL location', 'a unit with no location is said in the open');
+const noPathRows = rows.map((r) => Object.assign({}, r, { bacnetLocation: '' }));
+const noPathEntry = sb.ecBuild({ pid: PID, rows: noPathRows, pictureMap, trendBuildings: {} }).entries.filter((e) => e.unit === 'VAV-1-2')[0];
+t.eq(sb.ecAreaText(noPathEntry, true), 'Synth Hall', 'a project with no WebCTRL path at all: the building only, not a missing-location text on every row');
+t.eq(sb.ecUnitLabel(noPathEntry), 'VAV-1-2, Synth Hall', 'the building is named one time');
 t.eq(sb.ecCellTexts(entry('VAV-9'), false)[3], '5 (2 with no reading)', 'points that read ? or offline are counted with the points');
 t.eq(sb.ecCellTexts(entry('VAV-1-2'), false)[3], '5', 'points count');
 
@@ -177,8 +181,9 @@ t.eq(treeView.units.map((e) => e.unit), ['VAV-1-2', 'VAV-1-10'], 'a tree area cl
 t.eq(treeView.strays.length + treeView.buildingPictures.length, 0, 'an area choice hides picture rows of the building');
 const lines = sb.ecSummary(allView, data.importedAt, store['en_alarms_' + PID].rows);
 const lineOf = (label) => lines.filter((l) => l.label === label)[0];
-t.eq(lines.map((l) => l.label), ['Points list', 'Pictures', 'Set points', 'Airflow settings', 'Schedules', 'Trends', 'Sequences', 'Alarms'], 'the block has one line for each data type');
+t.eq(lines.map((l) => l.label), ['Points list', 'WebCTRL areas', 'Pictures', 'Set points', 'Airflow settings', 'Schedules', 'Trends', 'Sequences', 'Alarms'], 'the block has one line for each data type');
 t.ok(/^6 units, 26 points, imported [A-Z][a-z]{2} \d+, 2026\. 1 sub program \(fan drive or duct\) belongs to another unit and is not listed$/.test(lineOf('Points list').text), 'Points list: units, points, the import date and the sub programs that are not rows (' + lineOf('Points list').text + ')');
+t.eq(lineOf('WebCTRL areas').text, '5 of 6 units', 'WebCTRL areas: the units with a path');
 t.eq(allView.phantomCount, 1, 'the view counts the sub program rows');
 t.ok(lineOf('Pictures').text.indexOf('Graphic for 4 of 6 units') === 0, 'Pictures: graphic for 4 of 6 units (' + lineOf('Pictures').text + ')');
 t.ok(/Program for 1 of 5 program groups/.test(lineOf('Pictures').text), 'Pictures: program groups (' + lineOf('Pictures').text + ')');

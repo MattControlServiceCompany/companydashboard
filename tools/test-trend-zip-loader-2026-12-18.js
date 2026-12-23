@@ -89,6 +89,7 @@ function makeSandbox(hostname) {
 }
 
 // a fast fake clock: sleeps are recorded, not waited
+const ONE_TIME = new Date(2026, 0, 5, 8, 0, 0); // one file time for the zips of the folder: the run then reads them in the order of their names (the newest first)
 function fastRunOpts(sb, folderUrl, extra) {
   const sleeps = [];
   const base = {
@@ -242,6 +243,13 @@ t('full run: one en_bas_<proj> write per zip that stores units; a zip with only 
   console.log('    synced bytes of en_bas_projA after each write: ' + writesOf(sb, 'en_bas_projA').map((w) => w.bytes).join(', '));
 });
 
+t('list: the newest zip is read first; zips of one time keep the order of the list', async () => {
+  const sb = makeSandbox();
+  const files = [['a', 5], ['b', 9], ['c', 5], ['d', 7]].map((one) => ({ name: one[0] + ' CSV.zip', size: 1, mtime: one[1] }));
+  const order = sb.btTzPendingZips(files, { v: 1, zips: {} }, [], '').map((item) => item.file.name[0]).join('');
+  assert.strictEqual(order, 'bdac');
+});
+
 t('ledger: a second run loads nothing; a changed zip (size and mtime) is loaded again; samples merge without doubles', async () => {
   const sb = makeSandbox();
   await run(sb, fastRunOpts(sb, ctx.url));
@@ -257,8 +265,8 @@ t('ledger: a second run loads nothing; a changed zip (size and mtime) is loaded 
   assert.strictEqual(writesOf(sb, 'en_bas_projA').length, writesBefore + 1);
   const sat = sb.__blobs['trendgraph|projA|bldgA|AHU-1'].points.filter((p) => p.name === 'Supply Air Temperature')[0];
   assert.strictEqual(sat.t.length, 4 + 3, 'A1(2) 4 values + changed B2 3 values (no doubles; B2 had 2)');
-  fs.writeFileSync(file, await zipBuffer(zipLater())); // back to the first content for the next tests
-  fs.utimesSync(file, new Date(), new Date(Date.now() + 9000));
+  fs.writeFileSync(file, await zipBuffer(zipLater())); // back to the first content and file time for the next tests
+  fs.utimesSync(file, ONE_TIME, ONE_TIME);
 });
 
 t('pacing: each zip that stores units is followed by a wait until no write is pending, then the gap; the reads do not wait for the gap', async () => {
@@ -298,6 +306,7 @@ t('pacing: the idle check really waits for DB.hasPendingWrites and DB.getQueueDe
 t('a zip that cannot be read does not stop the run: the others load, the bad one is noted in the ledger with its reason and is not read again', async () => {
   const sb = makeSandbox();
   fs.writeFileSync(path.join(ctx.folder, 'Acme A0 CSV.zip'), Buffer.from('this is not a zip'));
+  fs.utimesSync(path.join(ctx.folder, 'Acme A0 CSV.zip'), ONE_TIME, ONE_TIME);
   try {
     const s = await run(sb, fastRunOpts(sb, ctx.url));
     assert.strictEqual(s.stopped, 'done', JSON.stringify(s.error));
@@ -686,6 +695,95 @@ t('alias to a building that has no matrix row for the unit: listed "No Equipment
   deepEq(plan.unmatched.map((u) => u.reason), ['No Equipment Matrix row for Z-77 in Building B (Project B): not loaded']);
 });
 
+// ---------------------------------------------------------------- the building found by its units (Matt 2026-12-23: 17 questions covered the graphs)
+function namedBuildings(sb) {
+  sb.__kv.en_projects = [
+    { id: 'projA', name: 'Project A', buildings: [{ id: 'b1', name: 'Acme Multi Use Center' }, { id: 'b2', name: 'Northgate Offices' }, { id: 'b3', name: 'Station 2207 Marigold' }, { id: 'b4', name: 'Acme Arc 1' }] },
+    { id: 'projB', name: 'Project B', buildings: [{ id: 'b5', name: 'Riverside Clinic' }] },
+  ];
+  const rows = (building, names) => names.map((equipName) => ({ building, equipName }));
+  sb.__kv.en_eqmatrix_projA = {
+    rows: rows('Acme Multi Use Center', ['Break Room 104 | VAV-19', 'Life Skills 216 | VAV-8', 'AHU-1', 'Hot Water System - MUC']).concat(
+      rows('Northgate Offices', ['AHU-1', 'AHU-2', 'Lobby 100 - VAV-1', 'Office 101 - VAV-2', 'Office 102 - VAV-3']),
+      rows('Station 2207 Marigold', ['DOAS-1']),
+      rows('Acme Arc 1', ['DOAS-1', 'Boiler System - ARC1']),
+    ),
+    importedAt: null,
+    buildings: [],
+  };
+  sb.__kv.en_eqmatrix_projB = { rows: rows('Riverside Clinic', ['AHU-1', 'RTU-9', 'RTU-10']), importedAt: null, buildings: [] };
+}
+const foundOf = (sb, building, units) => {
+  sb.btTzLearnUnits(units.map((name) => ({ unitPath: 'Acme Campus / ' + building + ' / First Floor / ' + name })));
+  sb.btTzContexts();
+  const one = vm.runInContext('_btTzFound', sb)[sb.btNormalize(building)];
+  return one ? one.id : null;
+};
+
+t('found by its units: two full unit names that exist in one building only; the units load there, nothing is asked, nothing is saved in the project', () => {
+  const sb = makeSandbox();
+  namedBuildings(sb);
+  assert.strictEqual(foundOf(sb, 'FAC East Wing', ['Lobby 100 - VAV-1', 'Office 101 - VAV-2', 'AHU-1']), 'b2');
+  const plan = planOf(sb, ['Acme Campus / FAC East Wing / First Floor / Lobby 100 - VAV-1', 'Acme Campus / FAC East Wing / First Floor / AHU-1']);
+  deepEq(plan.unmatched, []);
+  deepEq(storedOf(plan), ['projA/b2/Lobby 100 - VAV-1,b2/AHU-1']);
+  assert.strictEqual(sb.__ssetLog.length, 0, 'no write to the shared data');
+});
+
+t('found: the short form of a name (MUC = Multi Use Center, Arc 1 = Annex Research Center #1) with one unit', () => {
+  const sb = makeSandbox();
+  namedBuildings(sb);
+  assert.strictEqual(foundOf(sb, 'FAC North MUC', ['Hot Water System - MUC']), 'b1');
+  assert.strictEqual(foundOf(sb, 'ADM Annex Research Center #1', ['Boiler System - ARC1']), 'b4');
+});
+
+t('found: a unit name of two buildings goes to the only one whose name agrees', () => {
+  const sb = makeSandbox();
+  namedBuildings(sb);
+  assert.strictEqual(foundOf(sb, 'Marigold Fire House', ['DOAS-1']), 'b3');
+});
+
+t('NOT found (the user is asked): bare tags, a building the site does not have, a tie, too few units in the building', () => {
+  const sb = makeSandbox();
+  namedBuildings(sb);
+  assert.strictEqual(foundOf(sb, 'Old Mill House', ['RTU-9', 'RTU-10']), null, 'bare tags prove nothing, also when only one building has them');
+  assert.strictEqual(foundOf(sb, 'Quarry Shed', ['Room 5 - VAV-77', 'Room 6 - VAV-78']), null, 'no unit is in the site');
+  assert.strictEqual(foundOf(sb, 'Harbor Hall', ['AHU-1']), null, 'a unit of three buildings and no name that agrees');
+  assert.strictEqual(foundOf(sb, 'Lake Depot', ['Lobby 100 - VAV-1', 'Office 101 - VAV-2', 'Room 5 - VAV-77', 'Room 6 - VAV-78']), null, 'half of the units is not enough');
+});
+
+t('a saved alias wins over the units, and more units change the signature that makes the held zips load', () => {
+  const sb = makeSandbox();
+  namedBuildings(sb);
+  const before = sb.btTzContextKey();
+  assert.strictEqual(foundOf(sb, 'FAC East Wing', ['Lobby 100 - VAV-1']), null, 'one unit is no proof yet');
+  assert.strictEqual(sb.btTzContextKey(), before);
+  assert.strictEqual(foundOf(sb, 'FAC East Wing', ['Office 101 - VAV-2']), 'b2');
+  assert.notStrictEqual(sb.btTzContextKey(), before, 'the zips read before the proof are read again');
+  sb.btTzSaveBuildingAlias('FAC East Wing', 'projA', 'b1');
+  const plan = planOf(sb, ['Acme Campus / FAC East Wing / First Floor / AHU-1']);
+  deepEq(storedOf(plan), ['projA/b1/AHU-1']);
+});
+
+t('one check of the folder: the zip that was read before the proof loads in the same check, and the check ends', async () => {
+  const sb = makeSandbox();
+  namedBuildings(sb);
+  const zips = {
+    'z1 CSV.zip': await zipBuffer({ 'a.csv': pointFile('Acme Campus / FAC East Wing / First Floor / Lobby 100 - VAV-1', 'Zone Temp', SAT) }),
+    'z2 CSV.zip': await zipBuffer({ 'a.csv': pointFile('Acme Campus / FAC East Wing / First Floor / Office 101 - VAV-2', 'Zone Temp', SAT) }),
+  };
+  const reads = [];
+  const files = Object.keys(zips).map((name, i) => ({ name, size: zips[name].length, mtime: 2000 - i }));
+  const reader = { list: () => Promise.resolve({ files }), file: (name) => { reads.push(name); return Promise.resolve(zips[name]); } };
+  sb.btFolderDataReady = () => true;
+  sb.btGraphRefreshUnits = () => Promise.resolve();
+  await sb.btFolderLoad(fastRunOpts(sb, ctx.url, { reader }));
+  deepEq(reads, ['z1 CSV.zip', 'z2 CSV.zip', 'z1 CSV.zip'], 'z1 is read again once, after z2 gave the proof');
+  const ledger = sb.__blobs['trendzipledger'];
+  deepEq(Object.keys(ledger.zips).map((name) => ledger.zips[name].unmatched.length), [0, 0]);
+  assert.strictEqual(Object.keys(sb.__kv.en_bas_projA.buildings.b2.equipment).length, 2);
+});
+
 t('a path with no building part: the tag-only rule only when exactly ONE row fits; the same tag in two buildings is not loaded', () => {
   const sb = makeSandbox();
   twoBuildingProjects(sb);
@@ -998,6 +1096,7 @@ async function browserPart() {
   fs.writeFileSync(path.join(ctx.folder, 'Acme C3 CSV.zip'), await zipBuffer(zipOnlyUnmatched()));
   fs.writeFileSync(path.join(ctx.folder, 'notes.txt'), 'not a zip');
   ctx.namesAtStart = fs.readdirSync(ctx.folder).sort();
+  ctx.namesAtStart.forEach((n) => fs.utimesSync(path.join(ctx.folder, n), ONE_TIME, ONE_TIME));
   ctx.mtimesAtStart = {};
   ctx.namesAtStart.forEach((n) => (ctx.mtimesAtStart[n] = fs.statSync(path.join(ctx.folder, n)).mtimeMs));
   ctx.server = reader.createReaderServer(ctx.folder);

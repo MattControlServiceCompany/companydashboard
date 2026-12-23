@@ -1,6 +1,7 @@
 // tools/test-trend-graph-onoff-hold-2026-12-22.js
 // Backlog 085e14b5: an on/off point (WebCTRL COV trend) writes a row only on a change. A stage that stays off for 40 h
 // has no rows in that time; the Trend Graph must hold the off line until the next row, not draw nothing.
+// 2026-12-23: a set point or a damper that is recorded on a change holds its line up to 25 h; an outage of a sampled trend stays a gap.
 // Node only: the real btGraphGapLimit / btGraphDrawSeries from app/bas-trends.js with a recording canvas. Synthetic data.
 'use strict';
 const fs = require('fs');
@@ -18,7 +19,7 @@ function grab(name) {
   }
   return src.slice(i, k + 1);
 }
-const consts = ['BT_GRAPH_GAP_MIN_MS', 'BT_GRAPH_GAP_FACTOR', 'BT_GRAPH_DAY_MS']
+const consts = ['BT_GRAPH_GAP_MIN_MS', 'BT_GRAPH_GAP_FACTOR', 'BT_GRAPH_DAY_MS', 'BT_GRAPH_CHANGE_ONLY_GAP_MS', 'BT_GRAPH_CHANGE_ONLY_MIN_COUNT', 'BT_GRAPH_CHANGE_ONLY_MIN_SHARE', 'BT_GRAPH_CHANGE_ONLY_UNEVEN_SHARE']
   .map((n) => src.match(new RegExp('var ' + n + ' = [^;]+;'))[0])
   .join('\n');
 const api = new Function(
@@ -74,6 +75,34 @@ check(v0 + lastX * per <= T0 + 44 * H + per, 'the line stops at the last row (no
 
 const analog = drawSegs({ t, y, gap: analogLimit });
 check(longestFlatOff(analog) < 39 * H, 'the same rows as an analog point still break over the 40 h gap');
+
+// A set point that WebCTRL records on a change: a few rows in the morning, then nothing until the evening, one row at midnight.
+const MIN = 60000;
+const setPointTimes = [];
+for (let day = 0; day < 5; day++) {
+  const midnight = T0 + day * 24 * H;
+  setPointTimes.push(midnight, midnight + 5 * H, midnight + 5 * H + 8 * MIN, midnight + 5 * H + 16 * MIN, midnight + 5 * H + 24 * MIN, midnight + 17 * H, midnight + 17 * H + 8 * MIN);
+}
+check(api.gapLimit(Float64Array.from(setPointTimes), false) === 25 * H, 'set point recorded on a change: the line holds up to 25 h');
+const withOutage = setPointTimes.concat(setPointTimes.map((time) => time + 8 * 24 * H));
+const outageLimit = api.gapLimit(Float64Array.from(withOutage), false);
+check(outageLimit === 25 * H, 'the same set point with 3 days of no rows: those 3 days stay a gap (limit ' + outageLimit / H + ' h)');
+
+// A 5-minute trend of one year with server outages (real trend files: at most 6 outages, 0.6 % of the time): every outage stays a gap.
+const sampledTimes = [];
+const outages = [[40, 23], [120, 9], [200, 13], [260, 3], [300, 77]]; // day of the year, hours
+for (let time = T0; time < T0 + 360 * 24 * H; time += 5 * MIN) {
+  if (!outages.some(([day, hours]) => time > T0 + day * 24 * H && time < T0 + (day * 24 + hours) * H)) sampledTimes.push(time);
+}
+check(api.gapLimit(Float64Array.from(sampledTimes), false) === H, '5-minute trend with 5 server outages in a year: the outages stay gaps (limit 1 h)');
+// One week of a 5-minute trend with one outage of 6 h (3.6 % of the time, but only one quiet span).
+const weekTimes = [];
+for (let time = T0; time < T0 + 7 * 24 * H; time += 5 * MIN) if (time < T0 + 30 * H || time > T0 + 36 * H) weekTimes.push(time);
+check(api.gapLimit(Float64Array.from(weekTimes), false) === H, 'one week of a 5-minute trend with one outage of 6 h: the outage stays a gap');
+
+// One morning of a VAV box: the set point changes a few times, then no change for 5 h.
+const morningTimes = [0, 3, 6, 15, 23, 32, 40, 340, 350].map((minutes) => T0 + minutes * MIN);
+check(api.gapLimit(Float64Array.from(morningTimes), false) === 25 * H, 'one morning of set point changes with one quiet span of 5 h: the line holds');
 
 console.log('\n' + pass + ' passed, ' + fail + ' failed');
 process.exit(fail ? 1 : 0);

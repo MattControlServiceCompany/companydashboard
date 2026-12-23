@@ -16,8 +16,9 @@
 // The words: "Opportunity" for energy, "Check" for a fault that needs a look. A cause is never stated. No dollar number. No kWh number unless a kW point
 // is in the data (then hours x measured kW, labeled "Measured kW"). A serving unit (air handler, rooftop unit, plant) has no schedule: it runs on requests.
 //
-// Time rules: on/off points and set points hold the last value until the next sample; other points hold at most 2 days or 3 times their median step,
-// whichever is longer; a time with no data is not counted and is shown as "N hours with no data".
+// Time rules: an on/off point, a status, a stage and an enable hold the last value until the next sample. Another point holds one sample as long as the line
+// of the graph does (point.gap, worked out by btGraphGapLimit in app/bas-trends.js; 25 hours when the caller gives no gap). A time with no data is not
+// counted and is shown as "N hours with no data".
 // Every limit is in LIMITS below (one table). A limit that exists in app/bas-trends.js (BT_*) is read from there when the page has it.
 (function (root) {
   'use strict';
@@ -197,12 +198,11 @@
     });
     return steps[steps.length >> 1];
   }
-  // 'hold': Infinity = until the next sample (on/off points and set points); a number = the longest span one sample is held.
+  // How long one sample is held: Infinity = until the next sample (on/off points); a number of ms = the graph draws no line after it, so there is no data.
   function holdOf(point, role) {
     var onOff = point.kind && point.kind.binary;
-    var setPoint = point.kind && point.kind.setpoint;
-    if (onOff || setPoint || /Status$|Stage$|Enable$|^occupied$|^compressor$|Sp$/.test(role || '')) return Infinity;
-    return Math.max(2 * DAY, 3 * medianStep(point.t));
+    if (onOff || /Status$|Stage$|Enable$|^occupied$|^compressor$/.test(role || '')) return Infinity;
+    return point.gap || 25 * HOUR;
   }
   function gridOf(point, role, t0, step, cells) {
     var t = point.t;
@@ -355,7 +355,7 @@
     var found = null;
     if (ctxHas(ctx, 'outdoor')) found = { grid: ctxGrid(ctx, 'outdoor'), from: 'this unit: ' + ctxPoint(ctx, 'outdoor').name, names: [ctxPoint(ctx, 'outdoor').name] };
     else if (ctx.unit.outdoor && ctx.unit.outdoor.t && ctx.unit.outdoor.t.length) {
-      var point = { name: 'outdoor', t: ctx.unit.outdoor.t, y: ctx.unit.outdoor.y };
+      var point = { name: 'outdoor', t: ctx.unit.outdoor.t, y: ctx.unit.outdoor.y, gap: ctx.unit.outdoor.gap };
       found = { grid: gridOf(point, 'outdoor', ctx.t0, ctx.step, ctx.cells), from: ctx.unit.outdoor.from || 'the building', names: [] };
     }
     ctx.cache.outdoor = found;
@@ -468,6 +468,51 @@
     }
     close();
     return { flags: out, hours: hoursOf(ctx, total), count: count };
+  }
+  // The spans of minMs or more where one role is on and the other is off, from the exact times of the samples. No grid: a status that follows its enable one
+  // minute later, on a unit that starts every 15 minutes, is read in that one minute again and again (2026-12-23: 51 hours on the grid, 0 real).
+  // A role is on when one of its points is on; a point counts from its first to its last sample. -> { onlyFirst, onlySecond: hours; flagsFirst, flagsSecond: cells }
+  function stateDifference(ctx, firstRole, secondRole, minMs) {
+    var series = ctx.byRole[firstRole].concat(ctx.byRole[secondRole]);
+    var firstCount = ctx.byRole[firstRole].length;
+    var next = series.map(function () { return 0; });
+    var state = series.map(function () { return NaN; });
+    var out = { onlyFirst: 0, onlySecond: 0, flagsFirst: new Float64Array(ctx.cells), flagsSecond: new Float64Array(ctx.cells) };
+    var kind = 0; // 1 = only the first role is on, 2 = only the second
+    var since = 0;
+    function roleOn(from, to) {
+      var on = NaN;
+      for (var s = from; s < to; s++) {
+        if (state[s] === 1) return 1;
+        if (state[s] === 0) on = 0;
+      }
+      return on;
+    }
+    function close(at) {
+      if (!kind || at - since < minMs) return;
+      out[kind === 1 ? 'onlyFirst' : 'onlySecond'] += (at - since) / HOUR;
+      var flags = kind === 1 ? out.flagsFirst : out.flagsSecond;
+      var lastCell = Math.min(ctx.cells - 1, Math.floor((at - ctx.t0) / ctx.step));
+      for (var c = Math.max(0, Math.floor((since - ctx.t0) / ctx.step)); c <= lastCell; c++) flags[c] = 1;
+    }
+    for (;;) {
+      var at = Infinity;
+      for (var s = 0; s < series.length; s++) if (next[s] < series[s].t.length) at = Math.min(at, series[s].t[next[s]]);
+      if (at === Infinity) return out;
+      for (var p = 0; p < series.length; p++) {
+        while (next[p] < series[p].t.length && series[p].t[next[p]] <= at) {
+          var value = series[p].y[next[p]++];
+          state[p] = next[p] === series[p].t.length || !isFinite(value) ? NaN : value > limit('stageOn') ? 1 : 0;
+        }
+      }
+      var first = roleOn(0, firstCount);
+      var second = roleOn(firstCount, series.length);
+      var now = first === 1 && second === 0 ? 1 : first === 0 && second === 1 ? 2 : 0;
+      if (now === kind) continue;
+      close(at);
+      kind = now;
+      since = at;
+    }
   }
   function noDataHours(ctx, grid) {
     var count = 0;
@@ -1573,26 +1618,19 @@
     var enable = ctxAnyOn(ctx, ['fanEnable'], limit('stageOn'));
     var j = judged(ctx, [status, enable]);
     if (j.hours < limit('minDays') * 24 * 0.5) return result(ctx, id, 'fault', 'too-short', title, 'Too little data with fan status and enable together (' + num(j.hours) + ' hours).', { limitText: limitText(keys) });
-    var offFlags = new Float64Array(ctx.cells);
-    var onFlags2 = new Float64Array(ctx.cells);
-    for (var i = 0; i < ctx.cells; i++) {
-      if (!isFinite(status[i]) || !isFinite(enable[i])) continue;
-      if (enable[i] === 1 && status[i] === 0) offFlags[i] = 1;
-      if (enable[i] === 0 && status[i] === 1) onFlags2[i] = 1;
-    }
-    var off = episodeFlags(ctx, offFlags, limit('runMinHours') * HOUR, 0);
-    var on = episodeFlags(ctx, onFlags2, limit('runMinHours') * HOUR, 0);
-    var total = off.hours + on.hours;
+    var difference = stateDifference(ctx, 'fanStatus', 'fanEnable', limit('runMinHours') * HOUR);
+    var statusOff = difference.onlySecond; // the enable is on, the status is off
+    var statusOn = difference.onlyFirst;
+    var total = statusOff + statusOn;
     var state = total >= limit('enableMismatchHours') ? 'check' : 'ok';
-    var main = off.hours >= on.hours ? off : on;
-    var window = worstWindow(ctx, main.flags);
+    var window = worstWindow(ctx, statusOff >= statusOn ? difference.flagsSecond : difference.flagsFirst);
     return result(ctx, id, 'fault', state, title,
       state === 'ok'
         ? 'Fan status followed fan enable (' + num(total, 1) + ' hours of difference).'
-        : 'Fan status was off while the enable was on for ' + num(off.hours) + ' hours, and on while the enable was off for ' + num(on.hours) + ' hours.',
+        : 'Fan status was off while the enable was on for ' + num(statusOff) + ' hours, and on while the enable was off for ' + num(statusOn) + ' hours.',
       {
-        numbers: makeNumbers([['Status off, enable on', num(off.hours), 'h'], ['Status on, enable off', num(on.hours), 'h']]),
-        formula: 'Hours = cells of ' + ctx.stepMin + ' minutes where the status and the enable disagree, in periods of ' + limit('runMinHours') + ' hour or more: ' + num(off.hours, 1) + ' + ' + num(on.hours, 1) + ' h',
+        numbers: makeNumbers([['Status off, enable on', num(statusOff), 'h'], ['Status on, enable off', num(statusOn), 'h']]),
+        formula: 'Hours = the time between the samples where the status and the enable disagree, in periods of ' + limit('runMinHours') + ' hour or more: ' + num(statusOff, 1) + ' + ' + num(statusOn, 1) + ' h',
         hours: total,
         periodStart: cellTime(ctx, j.from),
         periodEnd: cellTime(ctx, j.to),
@@ -1717,7 +1755,7 @@
           if (worst === null || Math.abs(v) > Math.abs(worst)) worst = v;
           if (from === null) from = point.t[i];
           to = point.t[i];
-          heldMs += Math.min(i + 1 < point.t.length ? point.t[i + 1] - point.t[i] : ctx.step, 2 * DAY);
+          heldMs += Math.min(i + 1 < point.t.length ? point.t[i + 1] - point.t[i] : ctx.step, holdOf(point, ctx.roleOf[point.name]));
         }
       }
       if (count >= 3) bad.push({ point: point, count: count, worst: worst, from: from, to: to, rule: rule, hours: heldMs / HOUR });

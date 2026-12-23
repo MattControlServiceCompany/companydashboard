@@ -157,6 +157,9 @@ async function openBrowser(label, srv) {
   const page = await ctx.newPage();
   const errs = [];
   page.on('pageerror', (e) => errs.push(e.message));
+  await page.addInitScript(() => { // the What's New window opens 0.8 s after the load and would cover the page
+    if (!localStorage.getItem('ch_settings')) localStorage.setItem('ch_settings', JSON.stringify({ rnShowMode: 'never' }));
+  });
   await page.route(/supabase|netlify\.app/, (r) => r.abort());
   return { ctx, page, errs, srv, label, dir };
 }

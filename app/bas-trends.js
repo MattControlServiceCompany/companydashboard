@@ -3195,6 +3195,7 @@ function btImportRouteSetup(parsed, zipResult) {
   }
   var contexts;
   try {
+    btTzLearnUnits(found.units);
     contexts = btTzContexts();
   } catch (e) {
     _btRoute = { error: e.message };
@@ -7318,6 +7319,10 @@ var BT_PF_SEP = '_\u2014_'; // "_" + em dash + "_" between the equipment and the
 var BT_GRAPH_MAX_SERIES = 12;
 var BT_GRAPH_GAP_MIN_MS = 3600000; // a gap is never shorter than 1 hour
 var BT_GRAPH_GAP_FACTOR = 3; // a gap is longer than this many median sample intervals
+var BT_GRAPH_CHANGE_ONLY_GAP_MS = 90000000; // 25 h: WebCTRL writes at least one row every 24 h for a trend that is recorded on a change only
+var BT_GRAPH_CHANGE_ONLY_MIN_SHARE = 0.01; // recorded on a change: the quiet spans (longer than a gap, not longer than 25 h) are more than this share of the time (server outages of a 5-minute trend: 0.6 % or less in the real trend files) ...
+var BT_GRAPH_CHANGE_ONLY_MIN_COUNT = 3; // ... and there are at least this many of them, or the rows are uneven:
+var BT_GRAPH_CHANGE_ONLY_UNEVEN_SHARE = 0.1; // more than this share of the intervals is under half or over 1.5 x the median interval
 var BT_GRAPH_DAY_MS = 86400000; // one day in ms for the trend graph's time windows, gaps and axis ticks (not a billing day count: that is calcDays)
 var BT_GRAPH_LEFT = 64;
 var BT_GRAPH_RIGHT = 16;
@@ -8046,6 +8051,7 @@ function btGraphKind(name, y) {
   else if (/\bloop\b/i.test(words) && (measure === 'mode' || measure === 'unclassified')) measure = 'position'; // "Heating Control Loop" is a percent output; the word "control" typed it as a mode
   else if (measure === 'unclassified' && /\bpsi\b/i.test(words)) measure = 'pressure';
   else if (measure === 'unclassified' && /\b(?:heat|cool)\w* source supply\b/i.test(words)) measure = 'temperature'; // the plant water temperature to the unit
+  if (!subject && /\bdischarge\b.*\btemp/i.test(words)) subject = 'supplyAir'; // "Active Discharge Temp Setpoint Trend": the subject rule knows "discharge air" only
   var analog = !!BT_ANALOG_MEASURES[measure];
   if (measure === 'position' && !/\b(?:position|valve|loop|percent)\b/i.test(words)) analog = false; // a damper that is only open or closed (0 and 1) is a lane
   if (measure === 'command' && /\bvalve\b/i.test(words)) analog = true; // a valve signal stays a percent point even when its samples are only 0 and 1
@@ -8104,7 +8110,8 @@ function btGraphKind(name, y) {
   else if (quantity === 'command' && /\b(?:valve|damper)\b/i.test(words)) id = 'percent';
   else if (isFanOrPump && /\bvfd\b/i.test(words)) id = 'speed'; // a drive status that is not on/off is the speed feedback
   else if (isDamper) id = 'percent'; // "Rel Air Damper Status" that is not on/off is a position
-  var kind = { id: id, label: BT_PANE_LABELS[id], group: group, setpoint: isSetpoint };
+  // measure, subject and words: what the classifier said about the point; the templates (app/trend-templates.js) read them, they do not read the name again
+  var kind = { id: id, label: BT_PANE_LABELS[id], group: group, setpoint: isSetpoint, measure: measure, subject: subject, words: words.toLowerCase() };
   if (id === 'onoff') kind.binary = true;
   return kind;
 }
@@ -8203,10 +8210,28 @@ function btGraphMedianInterval(t) {
  * The longest span one sample is held before the line is a gap: 3 x the median interval, at least 1 h.
  * On/off points (WebCTRL COV trends) write a row only on a change, so a state held for days is not a gap: the line holds
  * the last state until the next row (2026-12-22: a gas stage off for 40 h drew nothing). It still stops at the last row.
+ * A set point, a damper or a temperature can be recorded on a change too (many quiet spans of hours, one row at least every 24 h):
+ * its line holds 25 h (2026-12-23: the set points of a VAV box were blank for 97 % of the time). Longer than that is missing data.
  */
 function btGraphGapLimit(t, binary) {
   if (binary) return Infinity;
-  return Math.max(BT_GRAPH_GAP_FACTOR * btGraphMedianInterval(t), BT_GRAPH_GAP_MIN_MS);
+  var median = btGraphMedianInterval(t);
+  var limit = Math.max(BT_GRAPH_GAP_FACTOR * median, BT_GRAPH_GAP_MIN_MS);
+  if (limit >= BT_GRAPH_CHANGE_ONLY_GAP_MS || t.length < 3) return limit;
+  var quietCount = 0;
+  var quietTime = 0;
+  var unevenCount = 0;
+  for (var i = 1; i < t.length; i++) {
+    var interval = t[i] - t[i - 1];
+    if (interval < 0.5 * median || interval > 1.5 * median) unevenCount++;
+    if (interval > limit && interval <= BT_GRAPH_CHANGE_ONLY_GAP_MS) {
+      quietCount++;
+      quietTime += interval;
+    }
+  }
+  var uneven = unevenCount > BT_GRAPH_CHANGE_ONLY_UNEVEN_SHARE * (t.length - 1);
+  var changeOnly = quietTime > BT_GRAPH_CHANGE_ONLY_MIN_SHARE * (t[t.length - 1] - t[0]) && (quietCount >= BT_GRAPH_CHANGE_ONLY_MIN_COUNT || uneven);
+  return changeOnly ? BT_GRAPH_CHANGE_ONLY_GAP_MS : limit;
 }
 
 /** Index of the first element >= x (t sorted). */
@@ -8482,6 +8507,23 @@ function btGraphCss() {
     '.tg-row:hover{background:var(--s4);}',
     '.tg-row .tg-nm{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}',
     '.tg-sum{font-size:12px;color:var(--text2);}',
+    '.tg-tplpanel{width:400px;max-height:75vh;}',
+    '.tg-tplhead{padding:6px 4px 2px;font-size:12px;font-weight:600;color:var(--text);}',
+    '.tg-tplhead + .tg-tplunit, .tg-tplhead + .tg-tplhint{margin-top:2px;}',
+    '.tg-tplhead:not(:first-child){border-top:1px solid var(--border);margin-top:6px;padding-top:8px;}',
+    '.tg-tplunit{display:flex;align-items:center;gap:8px;padding:2px 4px 4px;font-size:12px;color:var(--text);}',
+    '.tg-tplunit span{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}',
+    '.tg-tplhint{padding:2px 4px 6px;font-size:12px;color:var(--text2);}',
+    '.tg-tplscope{display:flex;align-items:center;gap:6px;padding:2px 4px 4px;font-size:12px;color:var(--text);}',
+    '.tg-tplscope select{flex:1;min-width:0;}',
+    '.tg-tplitem{display:flex;flex-direction:column;align-items:flex-start;gap:1px;width:100%;box-sizing:border-box;text-align:left;background:transparent;border:0;border-radius:6px;color:var(--text);padding:5px 8px;cursor:pointer;font-size:12px;font-family:var(--font);}',
+    '.tg-tplitem:hover,.tg-tplitem:focus-visible{background:var(--s4);}',
+    '.tg-tplitem:focus-visible,.tg-btn:focus-visible,.tg-tplscope select:focus-visible{outline:2px solid var(--accent);outline-offset:-1px;}',
+    '.tg-tplitem.tg-tpl-on{background:var(--accent-dim);}',
+    '.tg-tplitem.tg-tpl-off{opacity:.55;cursor:default;}',
+    '.tg-tplitem.tg-tpl-off:hover{background:transparent;}',
+    '.tg-tpl-note{color:var(--text3);font-size:11px;}',
+    '#tg-tpl-units{max-height:34vh;overflow:auto;}',
     '.tg-flaggrp{margin-top:4px;}',
     '.tg-flaggrp details{display:inline;}',
     '.tg-flaggrp summary{display:inline;cursor:pointer;margin-left:8px;color:var(--text);}',
@@ -8683,7 +8725,11 @@ function btRenderTrendGraphIn(host, scope) {
         });
     btGraphResetWindow();
     btGraphBuild();
-    if (all) btTreeApply(); // the tree row that is selected stays true after a new render
+    if (_btTemplate.id && !(all && _btTree.sel)) btTemplateApply(); // a chosen template stays true after a new render
+    else if (all) {
+      if (!any && !_btTree.sel) btTreeSelectNewest(); // nothing chosen yet: the unit with the newest data, not six loose points
+      btTreeApply(); // the tree row that is selected stays true after a new render
+    }
   });
 }
 
@@ -8783,6 +8829,7 @@ function btGraphRefreshUnits() {
    Hide tree / Show tree choice and the open branches (localStorage, this browser). A tick in the Select panel ends the tree selection. */
 var BT_TREE_KEY = 'ch_trendgraphs_tree';
 var BT_TREE_OPEN_KEY = 'ch_trendgraphs_tree_open';
+var BT_TREE_MIN_WIDTH = 1100; // px: from this window width the tree shows until the user hides it
 // The layout style stays in the host: the graph part is drawn again on every render, and a style in it would be gone for a moment (the tree would lose its place).
 var BT_TREE_CSS =
   '<style>.tgt-split{display:flex;align-items:flex-start;}.tgt-main{flex:1;min-width:0;}' +
@@ -8875,7 +8922,7 @@ function btTreeDraw() {
   _btTree.units.forEach(function (unit) {
     _btTree.byKey[unit.key] = unit;
   });
-  var shown = BasTree.shown(BT_TREE_KEY) && _btTree.units.length > 0;
+  var shown = BasTree.shown(BT_TREE_KEY, BT_TREE_MIN_WIDTH) && _btTree.units.length > 0;
   host.hidden = !shown;
   if (!shown) {
     if (_btTree.view) _btTree.view.destroy();
@@ -8887,9 +8934,9 @@ function btTreeDraw() {
 }
 
 function btTreeToggle() {
-  BasTree.toggleShown(BT_TREE_KEY);
+  BasTree.toggleShown(BT_TREE_KEY, BT_TREE_MIN_WIDTH);
   btTreeDraw();
-  document.getElementById('tg-tree-toggle').textContent = BasTree.shown(BT_TREE_KEY) ? 'Hide tree' : 'Show tree';
+  document.getElementById('tg-tree-toggle').textContent = BasTree.shown(BT_TREE_KEY, BT_TREE_MIN_WIDTH) ? 'Hide tree' : 'Show tree';
   btGraphBuildCharts(); // the graph is wider or narrower
 }
 
@@ -8916,8 +8963,30 @@ function btTreeSelect(node) {
     return;
   }
   _btTree.sel = { id: node.id, label: node.label, kind: node.kind, page: 0 };
+  _btTemplate.scopeId = ''; // the tree row is the scope of the menu again (one chosen in the menu list earlier is forgotten)
+  if (!_btTemplate.id) _btTemplate.unitKey = ''; // the unit of the tree row is the unit of the menu; one chosen in the menu earlier is forgotten
   if (typeof btTcTreeChanged === 'function' && btTcTreeChanged()) return; // the list of faults and energy follows the row; no graph is drawn and nothing downloads
   btTreeApply();
+}
+
+/** The first view of the page: the unit of this browser with the newest sample is selected in the tree. A shared unit is not downloaded for it. */
+function btTreeSelectNewest() {
+  var newest = null;
+  _btG.points.forEach(function (point) {
+    if (!point.remote && (!newest || point.last > newest.last)) newest = point;
+  });
+  if (!newest) return;
+  (function find(nodes) {
+    return nodes.some(function (node) {
+      if (node.kind !== 'unit') return find(node.children);
+      if (node.unitKey !== newest.unitKey) return false;
+      _btTree.sel = { id: node.id, label: node.label, kind: node.kind, page: 0 };
+      return true;
+    });
+  })(BasTree.build(_btTree.units, { order: 'natural' }));
+  if (!_btTree.sel || !_btTree.view) return;
+  _btTree.view.update(_btTree.units, _btTree.sel.id);
+  _btTree.view.reveal(_btTree.sel.id);
 }
 
 /** A measured zone temperature (the pane kind of the point: the zone pane, and not a set point). */
@@ -8978,6 +9047,7 @@ function btTreeApply() {
     if (_btTree.view) _btTree.view.update(_btTree.units, '');
     return;
   }
+  if (btTemplateTreeClick(sel, unitKeys)) return; // a template is chosen: it draws this row
   var ctx = _btG;
   var token = {};
   _btTree.token = token;
@@ -8990,8 +9060,10 @@ function btTreeApply() {
     var picked = btTreePick(sel, unitKeys); // again: a downloaded unit has its samples now (a lane that is on/off is known only then)
     _btTree.note = picked.note;
     var loaded = picked.points.filter(function (p) { return !p.remote; });
+    if (!picked.points.length) ctx.selected = {}; // nothing to show for this row: the graph of an earlier row must not stand under its name
     if (!loaded.length) {
       btGraphRefreshPanel(); // the note and the flags of the units that did not load
+      if (!picked.points.length) btGraphBuildCharts();
       return;
     }
     ctx.commonScale = sel.kind !== 'unit'; // the zones of an area or a building are drawn on one scale, to compare them
@@ -9034,10 +9106,390 @@ function btTreeWireNote() {
 
 /** The user ticked or cleared a point by hand: the tree row no longer stands for the graph. */
 function btTreeManualChange() {
+  btTemplateClear(); // a template no longer stands for the graph
   if (!_btTree.sel) return;
   if (_btG) _btG.commonScale = false;
   btTreeClear();
   if (_btTree.view) _btTree.view.update(_btTree.units, '');
+}
+
+/* ── TREND GRAPH TEMPLATES (backlog 5e6f2da2) ────────────────────────────────────────────────────────────────────────────
+   The Templates menu next to Select. A template (app/trend-templates.js, the slot list as data) fills the same selected-point list as the tree and Select:
+   ONE UNIT = the points of the chosen unit that fit the slots; MANY UNITS = the points of a scope (a building or an area of the tree) that fit the slot.
+   The chosen template stays when another unit is clicked in the tree. Nothing is stored (the state is in memory only). Pages of BT_GRAPH_MAX_SERIES lines
+   come from btGraphChunkBlocks, as the tree pages do; a unit that is not in this browser is downloaded with btGraphLoadUnit, only for the page shown. */
+var _btTemplate = { id: '', unitKey: '', scopeId: '', page: 0, confirmed: {}, unitSearch: '', note: null, token: null, scopeKey: '' };
+
+function btTemplateClear() {
+  _btTemplate.id = '';
+  _btTemplate.page = 0;
+  _btTemplate.confirmed = {};
+  _btTemplate.note = null;
+  _btTemplate.token = null;
+  if (_btG) _btG.paneLayout = '';
+}
+
+function btTemplateUnitPoints(unitKey) {
+  return _btG.points.filter(function (p) { return p.unitKey === unitKey; });
+}
+
+/** The unit of the one-unit templates: the unit of the tree row when a unit is selected there, else the unit chosen in the menu, else ''. */
+function btTemplateTreeUnitKey() {
+  var sel = _btTree.sel;
+  if (!_btG || _btG.scope.projId !== null || !sel || sel.kind !== 'unit') return '';
+  var keys = btTreeUnitKeysUnder(sel.id);
+  return keys && keys[0] ? keys[0] : '';
+}
+function btTemplateCurrentUnitKey() {
+  var fromTree = btTemplateTreeUnitKey();
+  if (fromTree) return fromTree;
+  return _btTemplate.unitKey && btTemplateUnitPoints(_btTemplate.unitKey).length ? _btTemplate.unitKey : '';
+}
+
+/** The scopes of the many-unit templates: [{ id, label, keys }], the buildings and the areas of the tree (the whole building on the project's tab). */
+function btTemplateScopes() {
+  if (_btG.scope.projId !== null || !_btTree.units.length) {
+    var all = [];
+    _btG.points.forEach(function (p) { if (all.indexOf(p.unitKey) < 0) all.push(p.unitKey); });
+    return [{ id: 'all', label: 'this building', keys: all }];
+  }
+  var scopes = [];
+  function walk(nodes) {
+    var keys = [];
+    nodes.forEach(function (node) {
+      var inside = node.kind === 'unit' ? [node.unitKey] : walk(node.children);
+      if (node.kind === 'building' || node.kind === 'area') scopes.push({ id: node.id, label: node.path.split(' / ').slice(1).join(' / ') || node.label, keys: inside });
+      keys = keys.concat(inside);
+    });
+    return keys;
+  }
+  walk(BasTree.build(_btTree.units, { order: 'natural' }));
+  return scopes;
+}
+function btTemplateScopeOf(scopes) {
+  var byId = {};
+  scopes.forEach(function (scope) { byId[scope.id] = scope; });
+  if (byId[_btTemplate.scopeId]) return byId[_btTemplate.scopeId];
+  if (_btTree.sel && byId[_btTree.sel.id]) return byId[_btTree.sel.id]; // the tree row is the scope when it is a building or an area
+  var unitKey = btTemplateCurrentUnitKey();
+  var smallest = null;
+  scopes.forEach(function (scope) {
+    if (unitKey && scope.keys.indexOf(unitKey) >= 0 && (!smallest || scope.keys.length < smallest.keys.length)) smallest = scope;
+  });
+  return smallest || scopes[0];
+}
+function btTemplateScopeUnits(scope) {
+  var labelOf = {};
+  _btTree.units.forEach(function (unit) { labelOf[unit.key] = unit.program; });
+  var byUnit = {};
+  _btG.points.forEach(function (p) { (byUnit[p.unitKey] = byUnit[p.unitKey] || []).push(p); });
+  return scope.keys.filter(function (key) { return byUnit[key]; }).map(function (key) {
+    return { unitKey: key, label: labelOf[key] || byUnit[key][0].unitLabel, points: byUnit[key] };
+  });
+}
+
+function btTemplateMenuModel() {
+  var model = { activeId: _btTemplate.id || (btTemplateTreeUnitKey() ? 'unit-overview' : ''), unit: null, units: [], unitSearch: _btTemplate.unitSearch, many: null };
+  var unitKey = btTemplateCurrentUnitKey();
+  if (unitKey) {
+    var points = btTemplateUnitPoints(unitKey);
+    var items = [{ id: 'unit-overview', label: 'Unit overview', enabled: true, note: 'All points, the most useful first', reason: '' }];
+    TrendTemplates.UNIT_TEMPLATES.forEach(function (template) {
+      var picked = TrendTemplates.pickUnit(template, points);
+      items.push({ id: template.id, label: template.label, enabled: picked.enabled, reason: picked.reason, note: picked.enabled ? picked.foundCount + ' of ' + picked.slotCount + ' points' : '' });
+    });
+    model.unit = { name: btGraphUnitName(points[0]), items: items, canChange: !btTemplateTreeUnitKey() };
+  } else {
+    var search = String(_btTemplate.unitSearch || '').toLowerCase();
+    var seen = {};
+    _btG.points.forEach(function (p) {
+      if (seen[p.unitKey]) return;
+      var name = btGraphUnitName(p);
+      if (!search || name.toLowerCase().indexOf(search) >= 0) seen[p.unitKey] = { key: p.unitKey, name: name };
+      else seen[p.unitKey] = false;
+    });
+    model.units = Object.keys(seen).filter(function (key) { return seen[key]; }).map(function (key) { return seen[key]; });
+  }
+  var scopes = btTemplateScopes();
+  if (scopes.length) {
+    var scope = btTemplateScopeOf(scopes);
+    var units = btTemplateScopeUnits(scope);
+    model.many = {
+      scopes: scopes,
+      scopeId: scope.id,
+      items: TrendTemplates.MANY_TEMPLATES.map(function (template) {
+        var picked = TrendTemplates.pickMany(template, units);
+        var availability = TrendTemplates.manyAvailability(template, picked, scope.label);
+        return { id: template.id, label: template.label, enabled: availability.enabled, note: availability.note, reason: availability.reason };
+      }),
+    };
+  }
+  return model;
+}
+
+/** The points a template shows on its page, and the line that says what is shown: { points, note: { text, pages, labels, pageKey } }. */
+function btTemplatePick(template) {
+  var state = _btTemplate;
+  var pageSize = BT_GRAPH_MAX_SERIES;
+  if (template.group === 'unit') {
+    var unitPoints = btTemplateUnitPoints(state.unitKey);
+    if (!unitPoints.length) return { points: [], note: { text: 'Choose a unit first.' } };
+    var picked = TrendTemplates.pickUnit(template, unitPoints);
+    if (!picked.enabled) return { points: [], note: { text: template.label + ': ' + picked.reason + '.' } };
+    var unitPages = btGraphChunkBlocks(btGraphArrange(picked.points, btGraphUnitIsBox(state.unitKey)), pageSize);
+    state.page = Math.min(state.page, unitPages.length - 1);
+    return {
+      points: unitPages[state.page],
+      note: { text: TrendTemplates.unitSummary(template, picked) + (unitPages.length > 1 ? ' Page ' + (state.page + 1) + ' of ' + unitPages.length + '.' : ''), pages: unitPages.length, step: '', remoteTotal: 0, confirmKey: template.id + '|' + state.unitKey },
+    };
+  }
+  var scopes = btTemplateScopes();
+  var scope = btTemplateScopeOf(scopes);
+  var pickedMany = TrendTemplates.pickMany(template, btTemplateScopeUnits(scope));
+  if (!pickedMany.points.length) return { points: [], note: { text: template.label + ': ' + TrendTemplates.manyAvailability(template, pickedMany, scope.label).reason + '.' } };
+  // one zone with its set points is one block (a pane): never split between two pages
+  var blocks = template.layout === 'perUnit'
+    ? pickedMany.units.map(function (unit) { return { points: unit.points }; })
+    : pickedMany.points.map(function (p) { return { points: [p] }; });
+  var pages = btGraphChunkBlocks(blocks, pageSize);
+  state.page = Math.min(state.page, pages.length - 1);
+  function remoteUnitCount(points) {
+    var seen = {};
+    points.forEach(function (p) { if (p.remote) seen[p.unitKey] = true; });
+    return Object.keys(seen).length;
+  }
+  function count(points) {
+    if (template.layout !== 'perUnit') return points.length;
+    var seen = {};
+    points.forEach(function (p) { seen[p.unitKey] = true; });
+    return Object.keys(seen).length;
+  }
+  var before = 0;
+  for (var pg = 0; pg < state.page; pg++) before += count(pages[pg]);
+  var shown = count(pages[state.page]);
+  var total = template.layout === 'perUnit' ? pickedMany.units.length : pickedMany.points.length;
+  return {
+    points: pages[state.page],
+    note: {
+      text: TrendTemplates.manySummary(template, pickedMany, scope.label, before + 1, before + shown, total),
+      pages: pages.length,
+      step: template.layout === 'perUnit' ? '' : ' ' + pageSize, // a page of zone panes holds fewer zones than lines
+      labels: pickedMany.withoutLabels,
+      remoteTotal: remoteUnitCount(pickedMany.points),
+      confirmKey: template.id + '|' + scope.id,
+    },
+  };
+}
+
+/** Select what pickFn gives and draw it. A shared unit that is not here is downloaded first (the units of this page only); more than 12 of them wait for a click. */
+function btTemplateShow(pickFn, options) {
+  var ctx = _btG;
+  var state = _btTemplate;
+  var token = {};
+  state.token = token;
+  _btTree.token = null; // a tree download that is still running ends without a change of the graph
+  var first = pickFn();
+  var remoteKeys = [];
+  first.points.forEach(function (p) {
+    if (p.remote && remoteKeys.indexOf(p.unitKey) < 0) remoteKeys.push(p.unitKey);
+  });
+  state.note = first.note;
+  _btTree.note = null;
+  // more than 12 units of the scope are not in this browser: the count and a button first (the click loads the units of the page shown; the next pages follow by themselves)
+  if (options.gate && remoteKeys.length && first.note.remoteTotal > BT_GRAPH_MAX_SERIES && !state.confirmed[first.note.confirmKey]) {
+    state.note = Object.assign({}, first.note, { loadCount: remoteKeys.length, text: first.note.text + ' ' + first.note.remoteTotal + ' units of this scope are not in this browser.' });
+    btGraphRenderSummary();
+    return;
+  }
+  Promise.all(remoteKeys.map(btGraphLoadUnit)).then(function () {
+    if (state.token !== token || _btG !== ctx) return; // a newer click, or a new render that applies the template again
+    var picked = pickFn(); // again: a downloaded unit has its samples now (a lane that is on/off is known only then)
+    state.note = picked.note;
+    _btTree.note = null;
+    var loaded = picked.points.filter(function (p) { return !p.remote; });
+    if (!picked.points.length) ctx.selected = {}; // nothing to show: the graph of an earlier unit must not stand under this unit (as in btTreeApply)
+    if (!loaded.length) {
+      btGraphRefreshPanel(); // the note and the flags of the units that did not load
+      if (!picked.points.length) btGraphBuildCharts();
+      return;
+    }
+    ctx.commonScale = !!options.commonScale;
+    ctx.paneLayout = options.paneLayout || '';
+    ctx.selected = {};
+    loaded.forEach(function (p) { ctx.selected[p.key] = true; });
+    var sameWindow = ctx.t0 !== undefined && loaded.some(function (p) { return p.first <= ctx.t1 && p.last >= ctx.t0; });
+    btGraphRefreshPanel();
+    btGraphSelectionChanged(sameWindow);
+  });
+}
+
+function btTemplateApply() {
+  var state = _btTemplate;
+  if (!state.id || !_btG) return;
+  var template = TrendTemplates.findTemplate(state.id);
+  if (!template || state.scopeKey !== _btG.scope.projId + '|' + _btG.scope.bldgId) {
+    btTemplateClear();
+    return;
+  }
+  btTemplateShow(function () { return btTemplatePick(template); }, { gate: true, commonScale: !!template.commonScale, paneLayout: template.layout || '' });
+}
+
+/** A menu click on a template (the menu closes first). */
+function btTemplateChoose(id) {
+  if (id === 'unit-overview') {
+    btTemplateOverview();
+    return;
+  }
+  var template = TrendTemplates.findTemplate(id);
+  if (!template || !_btG) return;
+  var state = _btTemplate;
+  state.id = id;
+  state.page = 0;
+  state.confirmed = {};
+  state.scopeKey = _btG.scope.projId + '|' + _btG.scope.bldgId;
+  if (template.group === 'unit') state.unitKey = btTemplateCurrentUnitKey();
+  else state.scopeId = btTemplateScopeOf(btTemplateScopes()).id;
+  btTemplateApply();
+}
+
+/** The present unit view of the unit: the tree row of the unit is selected and drawn as a click draws it (no tree: the first page of the unit). */
+function btTemplateOverview() {
+  var unitKey = _btTemplate.id ? _btTemplate.unitKey : btTemplateCurrentUnitKey();
+  btTemplateClear();
+  if (!unitKey || !_btG) return;
+  if (_btG.scope.projId === null && _btTree.units.length) {
+    var found = null;
+    (function walk(nodes) {
+      nodes.forEach(function (node) {
+        if (node.kind === 'unit' && node.unitKey === unitKey) found = node;
+        walk(node.children);
+      });
+    })(BasTree.build(_btTree.units, { order: 'natural' }));
+    if (found) {
+      _btTree.sel = { id: found.id, label: found.label, kind: 'unit', page: 0 };
+      if (_btTree.view) _btTree.view.update(_btTree.units, found.id);
+      btTreeApply();
+      return;
+    }
+  }
+  var fakeSel = { kind: 'unit', label: btGraphUnitName(btTemplateUnitPoints(unitKey)[0]), page: 0 };
+  btTemplateShow(function () { return btTreePick(fakeSel, [unitKey]); }, { gate: false, commonScale: false, paneLayout: '' });
+}
+
+/** The tree row was clicked while a template is chosen. true: the template drew it. false: the tree draws it (a template of one unit ends on an area, a template of many units on a unit). */
+function btTemplateTreeClick(sel, unitKeys) {
+  var state = _btTemplate;
+  if (!state.id) return false;
+  var template = TrendTemplates.findTemplate(state.id);
+  if (!template) {
+    btTemplateClear();
+    return false;
+  }
+  if (template.group === 'unit') {
+    if (sel.kind !== 'unit') {
+      btTemplateClear();
+      state.unitKey = '';
+      return false;
+    }
+    if (state.unitKey !== unitKeys[0]) {
+      state.unitKey = unitKeys[0];
+      state.page = 0;
+      state.confirmed = {};
+    }
+  } else {
+    if (sel.kind === 'unit') {
+      btTemplateClear();
+      return false;
+    }
+    if (state.scopeId !== sel.id) {
+      state.scopeId = sel.id;
+      state.page = 0;
+      state.confirmed = {};
+    }
+  }
+  btTemplateApply();
+  return true;
+}
+
+/** The "x" of the template line: back to the unit overview (a template of one unit), or to what the tree row shows. */
+function btTemplateClose() {
+  var template = TrendTemplates.findTemplate(_btTemplate.id);
+  if (template && template.group === 'unit') {
+    btTemplateOverview();
+    return;
+  }
+  btTemplateClear();
+  if (_btTree.sel) btTreeApply();
+  else btGraphRenderSummary();
+}
+
+/** The line of the template under the toolbar: the text, the units with no point, the page buttons, the load button and the way back. */
+function btTemplateNoteHtml() {
+  var state = _btTemplate;
+  var note = state.note;
+  if (!_btG || !state.id || !note) return '';
+  var template = TrendTemplates.findTemplate(state.id);
+  var html = '<div class="tg-flaggrp" id="tg-tpl-note"><span id="tg-tpl-text">' + _escHtml(note.text) + '</span>';
+  if (note.labels && note.labels.length) {
+    html += '<details><summary>Show units with no point</summary><div class="tg-flaglist">' + note.labels.map(function (label) { return _escHtml(label); }).join(', ') + '</div></details>';
+  }
+  if (note.loadCount) {
+    html += ' <button class="tg-btn" id="tg-tpl-load" type="button">Load these ' + note.loadCount + ' units</button>';
+  }
+  if (note.pages > 1) {
+    html += ' <button class="tg-btn" id="tg-tpl-prev" type="button"' + (state.page === 0 ? ' disabled' : '') + '>Previous' + note.step + '</button> ' +
+      '<button class="tg-btn" id="tg-tpl-next" type="button"' + (state.page >= note.pages - 1 ? ' disabled' : '') + '>Next' + note.step + '</button>';
+  }
+  html += ' <button class="tg-btn" id="tg-tpl-clear" type="button" title="' + (template && template.group === 'many' ? 'Close the template' : 'Back to the unit overview') + '">\u00D7 ' +
+    (template && template.group === 'many' ? 'Close template' : 'Unit overview') + '</button></div>';
+  return html;
+}
+
+function btTemplateWireNote() {
+  function on(id, handler) {
+    var el = document.getElementById(id);
+    if (el) el.onclick = handler;
+  }
+  on('tg-tpl-prev', function () { _btTemplate.page--; btTemplateApply(); });
+  on('tg-tpl-next', function () { _btTemplate.page++; btTemplateApply(); });
+  on('tg-tpl-load', function () {
+    _btTemplate.confirmed[_btTemplate.note.confirmKey] = true;
+    btTemplateApply();
+  });
+  on('tg-tpl-clear', btTemplateClose);
+}
+
+/** The menu of the Templates button: drawn again on every change inside it (the focus stays on the search box or the scope list). */
+function btTemplateRenderMenu() {
+  var panel = document.getElementById('tg-tpl-panel');
+  if (!panel || !_btG) return;
+  var focused = document.activeElement && document.activeElement.id;
+  panel.innerHTML = TrendTemplates.menuHtml(btTemplateMenuModel());
+  var again = focused && document.getElementById(focused);
+  if (again) {
+    again.focus();
+    if (again.setSelectionRange && again.value) again.setSelectionRange(again.value.length, again.value.length);
+  }
+}
+
+/** The panes of a template of one zone per pane: one pane for each unit, the reading first, then the heating and the cooling set point. */
+function btTemplatePanes(points) {
+  var order = [];
+  var byUnit = {};
+  points.forEach(function (p) {
+    if (!byUnit[p.unitKey]) {
+      byUnit[p.unitKey] = [];
+      order.push(p.unitKey);
+    }
+    byUnit[p.unitKey].push(p);
+  });
+  function rank(p) {
+    return p.kind.setpoint ? (p.kind.subject === 'heatingCoil' ? 1 : 2) : 0;
+  }
+  return order.map(function (unitKey) {
+    var own = byUnit[unitKey].slice().sort(function (a, b) { return rank(a) - rank(b); });
+    return { kind: own[0].kind, label: btGraphUnitName(own[0]), points: own, perUnit: true };
+  });
 }
 
 /* ── TREND ZIP LOADER (backlog e3efd31d, step 2): localhost only ─────────────────────────────────────────────────────────
@@ -9191,7 +9643,7 @@ function btTzProjectContext(projId) {
   });
   var matrix = typeof emLoadMatrix === 'function' ? emLoadMatrix(projId) : null;
   if (matrix === null) return null;
-  return { buildings: buildings, matrixRows: (matrix && matrix.rows) || [], aliases: btGetData(projId).buildingAliases || {} };
+  return { projId: projId, buildings: buildings, matrixRows: (matrix && matrix.rows) || [], aliases: btGetData(projId).buildingAliases || {} };
 }
 
 /** The context of EVERY project (its buildings and Equipment Matrix rows, plus projId and projName). Throws while the matrices are loading. */
@@ -9200,11 +9652,123 @@ function btTzContexts() {
   sget('en_projects', []).forEach(function (proj) {
     var ctx = btTzProjectContext(proj.id);
     if (ctx === null) throw new Error('The Equipment Matrix is not loaded yet. Try again in a moment.');
-    ctx.projId = proj.id;
     ctx.projName = proj.name || String(proj.id);
     contexts.push(ctx);
   });
+  _btTzFound = btTzFindBuildings(_btTzPathUnits, contexts);
   return contexts;
+}
+
+/* ---- the building of a WebCTRL path, found by the site (Matt 2026-12-23: 17 "choose a building" questions covered the graphs) ----
+ * WebCTRL and the project name a building differently ("Annex North Offices", "Northside Annex"). The names of its units are the same in the trend
+ * files and in the Equipment Matrix, so the units say which building it is. Nothing is saved in the project: the answer is worked out from the
+ * unit paths of the folder (kept in the local ledger, ledger.pathUnits) and the matrices, so it stays right when a matrix changes. */
+var _btTzPathUnits = {}; // { normalized path building: { name, units: { unit path: 1 } } }: every unit path the loader or the import window has read
+var _btTzFound = {}; // { normalized path building: { projId, projName, id, name, matched, total } } (btTzFindBuildings, renewed by btTzContexts)
+var BT_TZ_FOUND_SHARE = 0.75; // this part of the units of the path building must be in the building
+
+/** Note the unit paths of a read zip (or file). Returns true when a path is new. */
+function btTzLearnUnits(units) {
+  var learned = false;
+  (units || []).forEach(function (unit) {
+    var name = btPathBuildingName(btSplitTrendPath(unit.unitPath));
+    var key = btNormalize(name);
+    if (!key) return;
+    var entry = (_btTzPathUnits[key] = _btTzPathUnits[key] || { name: name, units: {} });
+    if (entry.units[unit.unitPath]) return;
+    entry.units[unit.unitPath] = 1;
+    learned = true;
+  });
+  return learned;
+}
+
+/** The words of a building name: "Office Center #1" -> office, center, 1. */
+function btTzNameWords(name) {
+  return btNormalize(name).replace(/[^a-z0-9 ]/g, ' ').split(/\s+/).filter(Boolean);
+}
+
+/**
+ * Do the two building names agree? Yes when they share a word (4 letters or 3 digits and more) that no other building has, or when one name holds
+ * the short form of the other: "Muc 1" is "Multi Use Center #1".
+ */
+function btTzNamesAgree(pathBuilding, building, allBuildings) {
+  var pathWords = btTzNameWords(pathBuilding);
+  var ownWords = btTzNameWords(building.name);
+  var shared = ownWords.some(function (word) {
+    if (word.length < (/^\d+$/.test(word) ? 3 : 4) || pathWords.indexOf(word) === -1) return false;
+    return allBuildings.filter(function (other) { return btTzNameWords(other.name).indexOf(word) !== -1; }).length === 1;
+  });
+  function holdsShortForm(words, longWords) {
+    var initials = longWords.map(function (word) { return /^\d+$/.test(word) ? word : word[0]; }).join('');
+    return words.some(function (word, i) {
+      var number = /^\d+$/.test(words[i + 1] || '') ? words[i + 1] : '';
+      return /^[a-z]{3,}$/.test(word) && initials.indexOf(word + number) !== -1;
+    });
+  }
+  return shared || holdsShortForm(pathWords, ownWords) || holdsShortForm(ownWords, pathWords);
+}
+
+/**
+ * The building of each path building that no building name and no saved alias covers. ALL of these must be true, else the user is asked:
+ *  - one building holds more units of the path than every other building (a tie: the only one whose name agrees, btTzNamesAgree);
+ *  - it holds at least BT_TZ_FOUND_SHARE of the units;
+ *  - proof: the names agree, or two units with a full name (3 words or more, "Meeting 100 RTU-5", not a bare tag "RTU-5") exist in no other building.
+ */
+function btTzFindBuildings(pathUnits, contexts) {
+  var found = {};
+  var open = Object.keys(pathUnits).filter(function (key) {
+    return !contexts.some(function (ctx) { return btTzNamedBuilding(pathUnits[key].name, ctx); });
+  });
+  if (!open.length) return found;
+  var all = [];
+  var holders = {}; // unit name -> { building index: true }
+  contexts.forEach(function (ctx) {
+    var indexOf = {};
+    ctx.buildings.forEach(function (b) {
+      if (b.id === '_manual') return;
+      indexOf[b.id] = all.length;
+      all.push({ projId: ctx.projId, projName: ctx.projName, id: b.id, name: b.name });
+    });
+    var ofRow = {}; // the building of each matrix building name
+    ctx.matrixRows.forEach(function (row) {
+      if (!row || !row.equipName || !row.building) return;
+      if (ofRow[row.building] === undefined) ofRow[row.building] = indexOf[btMatchBuildingName(row.building, ctx.buildings)];
+      if (ofRow[row.building] === undefined) return;
+      var words = btEquipWords(row.equipName);
+      (holders[words] = holders[words] || {})[ofRow[row.building]] = true;
+    });
+  });
+  open.forEach(function (key) {
+    var paths = Object.keys(pathUnits[key].units);
+    var units = paths.filter(function (path) {
+      return !paths.some(function (other) { return path.indexOf(other + ' / ') === 0; }); // a sub folder is the same unit (btTzJoinSubFolders)
+    });
+    var score = {}; // building index -> { matched, only }
+    units.forEach(function (path) {
+      var hit = {};
+      btSplitTrendPath(path).slice(2).forEach(function (part) {
+        var words = btEquipWords(part);
+        var where = Object.keys(holders[words] || {});
+        where.forEach(function (index) {
+          hit[index] = hit[index] || (where.length === 1 && words.trim().split(' ').length >= 3);
+        });
+      });
+      Object.keys(hit).forEach(function (index) {
+        score[index] = score[index] || { matched: 0, only: 0 };
+        score[index].matched++;
+        if (hit[index]) score[index].only++;
+      });
+    });
+    var most = Object.keys(score).reduce(function (max, index) { return Math.max(max, score[index].matched); }, 0);
+    var agrees = function (index) { return btTzNamesAgree(pathUnits[key].name, all[index], all); };
+    var best = Object.keys(score).filter(function (index) { return score[index].matched === most; });
+    if (best.length > 1) best = best.filter(agrees);
+    if (best.length !== 1 || most / units.length < BT_TZ_FOUND_SHARE) return;
+    if (score[best[0]].only < 2 && !agrees(best[0])) return;
+    var building = all[best[0]];
+    found[key] = { pathBuilding: pathUnits[key].name, projId: building.projId, projName: building.projName, id: building.id, name: building.name, matched: most, total: units.length };
+  });
+  return found;
 }
 
 /** "A", "A and B", "A, B and C". */
@@ -9213,21 +9777,28 @@ function btTzNameList(names) {
 }
 
 /** The building of this project that a WebCTRL path building names: by name (btMatchBuildingName), else by the alias the user saved. { id, name } or null. */
-function btTzOwnedBuilding(pathBuilding, ctx) {
-  var byName = btMatchBuildingName(pathBuilding, ctx.buildings);
-  var aliasId = byName || (ctx.aliases || {})[btNormalize(pathBuilding)];
-  var found = ctx.buildings.filter(function (b) {
-    return b.id === aliasId;
+function btTzNamedBuilding(pathBuilding, ctx) {
+  var buildingId = btMatchBuildingName(pathBuilding, ctx.buildings) || (ctx.aliases || {})[btNormalize(pathBuilding)];
+  var building = ctx.buildings.filter(function (b) {
+    return b.id === buildingId;
   })[0];
-  return found ? { id: found.id, name: found.name } : null;
+  return building ? { id: building.id, name: building.name } : null;
+}
+
+/** The building of this project that a WebCTRL path building is: by name or saved alias, else the one its units prove (btTzFindBuildings). { id, name } or null. */
+function btTzOwnedBuilding(pathBuilding, ctx) {
+  var named = btTzNamedBuilding(pathBuilding, ctx);
+  if (named) return named;
+  var found = _btTzFound[btNormalize(pathBuilding)];
+  return found && String(found.projId) === String(ctx.projId) ? { id: found.id, name: found.name } : null;
 }
 
 /**
  * THE ONE ROUTING RULE for trend units (the loader and the Import Trend Data window of the Trend Graphs page both call it):
  * a unit belongs to the project whose Equipment Matrix holds it, in the building its WebCTRL path names ("Site / Building / ...").
  * The user never picks a project. units: [{ unitPath, series }]. contexts: btTzContexts(). The identity rule is btDeriveTrendIdentity.
- * A unit never goes to a building its path does not name: the path building is the building of a project by name (btMatchBuildingName)
- * or by a building alias saved once (btTzSaveBuildingAlias), and the matrix row must be in that building.
+ * A unit never goes to a building its path does not name: the path building is the building of a project by name (btMatchBuildingName),
+ * by a building alias saved once (btTzSaveBuildingAlias) or by its units (btTzFindBuildings), and the matrix row must be in that building.
  *  - One project matches: the unit is stored there, in that building. Several projects match: "Matches projects A and B: not loaded". No guess.
  *  - The path building is a building of no project: "Building 'X' is not a building of any project: choose it" (entry.pathBuilding set).
  *  - The path building is a building of a project, but its matrix has no row for the unit in it: "No Equipment Matrix row for <unit> in <building> (<project>): not loaded".
@@ -9407,7 +9978,7 @@ function btTzHash(text) {
 }
 
 /**
- * What decides where a unit goes: the building aliases, the buildings and the Equipment Matrix rows of every project. A zip with units that were not
+ * What decides where a unit goes: the building aliases, the buildings, the buildings found by their units and the Equipment Matrix rows of every project. A zip with units that were not
  * stored is read again when this signature changes (the cause is gone). '' while the matrices are loading: no zip is judged then.
  */
 function btTzContextKey() {
@@ -9419,6 +9990,7 @@ function btTzContextKey() {
         ctx.buildings.map(function (b) { return b.id + ':' + b.name; }).join(',') + '|' +
         ctx.matrixRows.map(function (r) { return [r.equipName, r.building, r.bacnetLocation].join('~'); }).join(';') + '\n';
     });
+    text += Object.keys(_btTzFound).sort().map(function (key) { return key + '=' + _btTzFound[key].id; }).join(',');
   } catch (e) {
     return '';
   }
@@ -9444,7 +10016,9 @@ function btTzPendingZips(files, ledger, consumers, contextKey) {
     });
     if (samples || retry || wanting.length) todo.push({ file: file, samples: samples || retry, retry: retry, consumers: wanting });
   });
-  return todo;
+  return todo.sort(function (first, second) {
+    return second.file.mtime - first.file.mtime; // the newest zip first: a long run shows the data that the user just exported at once
+  });
 }
 
 /** The result row of a zip that cannot be used (no trend zip, no sample in it, or it could not be read): it is noted and the run goes on with the next zip. */
@@ -9586,6 +10160,7 @@ function btTzRun(opts) {
             }, Promise.resolve())
             .then(function () {
               if (!item.samples) return null;
+              btTzLearnUnits(read.units);
               var plan = btTzPlanUnits(read.units, btTzContexts());
               if (item.retry) {
                 var done = {};
@@ -9738,6 +10313,10 @@ function btTzRun(opts) {
     .then(function (pair) {
       var files = pair[0].files || [];
       ledger = pair[1];
+      _btTzPathUnits = ledger.pathUnits = ledger.pathUnits || {};
+      Object.keys(ledger.zips).forEach(function (name) {
+        btTzLearnUnits(ledger.zips[name].unmatched);
+      });
       summary.files = files;
       files.forEach(function (file) {
         byName[file.name] = file;
@@ -10104,7 +10683,7 @@ function btTzReload() {
     .then(function (count) {
       _btTz.rows.unshift({ zip: '(reload)', unit: '', project: '', text: 'Removed ' + btTzCount(count, 'unit') + ' the zip loader stored; they load again with the current rule.', flag: false });
       return btTzLedgerGet().then(function (ledger) {
-        return btGraphPut(BT_TZ_LEDGER_KEY, { v: 1, zips: {}, adopted: ledger.adopted });
+        return btGraphPut(BT_TZ_LEDGER_KEY, { v: 1, zips: {}, adopted: ledger.adopted, pathUnits: ledger.pathUnits });
       });
     })
     .then(
@@ -10155,9 +10734,8 @@ function btTzRenderLoader() {
           );
         })
         .join('') +
-      '</ul></details>';
+      '</ul>' + btTzChoiceHtml(_btTz.choose, 'loader') + '</details>';
   }
-  html += btTzChoiceHtml(_btTz.choose, 'loader');
   html += '<div class="tz-bar"><button class="tg-btn" id="tz-open" type="button" onclick="btTzTogglePanel()">Trend zip folder</button></div>';
   if (_btTz.open) {
     html +=
@@ -10165,7 +10743,7 @@ function btTzRenderLoader() {
       '<label>Pause between zips (seconds) <input type="number" id="tz-gap" min="0" value="' + btTzGapSeconds() + '" onchange="btTzSetGap(this.value)"' + busy + ' /></label>' +
       '<button class="tg-btn" id="tz-reload" type="button" onclick="btTzReload()"' + busy + '>Reload all zips</button>' +
       '</div>' +
-      '<div class="tz-bar" id="tz-progress" style="font-weight:600;">' + _escHtml(_btTz.progress) + '</div>';
+      '<div class="tz-bar" id="tz-progress" style="font-weight:600;">' + _escHtml(_btTz.progress) + '</div>' + btTzFoundHtml();
     if (_btTz.rows.length) {
       html +=
         '<div class="tz-out"><table id="tz-table"><thead><tr><th>Zip</th><th>Unit path</th><th>Project</th><th>Result</th></tr></thead><tbody>' +
@@ -10179,6 +10757,22 @@ function btTzRenderLoader() {
     }
   }
   box.innerHTML = html;
+}
+
+/** The buildings the site found by their units, with the proof (in the folder panel): "'Annex North' is Northside Annex (Project A): 5 of 5 units." */
+function btTzFoundHtml() {
+  var keys = Object.keys(_btTzFound).sort();
+  if (!keys.length) return '';
+  return (
+    '<details id="tz-found"><summary>' + btTzCount(keys.length, 'building') + ' found by the names of the units</summary><ul>' +
+    keys
+      .map(function (key) {
+        var one = _btTzFound[key];
+        return '<li>' + _escHtml("'" + one.pathBuilding + "' is " + one.name + ' (' + one.projName + '): ' + one.matched + ' of ' + btTzCount(one.total, 'unit') + '.') + '</li>';
+      })
+      .join('') +
+    '</ul></details>'
+  );
 }
 
 /** Only the line changes (a new number, a pause): the box is not drawn again, so the focus and the open lists stay. */
@@ -10294,7 +10888,7 @@ function btTzSecondsText(ms) {
 
 /** What to do about a unit that was not stored (the reason says why). */
 function btTzActionFor(unit) {
-  if (unit.pathBuilding) return 'Choose the building below. The zip loads again at the next check.';
+  if (unit.pathBuilding) return 'Its units do not show which building it is. Choose it in the list below. The zip loads again at the next check.';
   if (/Matches projects/.test(unit.reason)) return 'Keep the unit in the Equipment Matrix of one project only. The zip loads again at the next check.';
   return 'Add the unit to the Equipment Matrix, or fix its building name. The zip loads again at the next check.';
 }
@@ -10403,9 +10997,17 @@ function btFolderRunOnce(options) {
     waitIdle: options.waitIdle,
     onEvent: btTzOnEvent,
   }).then(function (summary) {
-    return btGraphRefreshUnits().then(function () {
-      return btTzFinish(summary);
-    });
+    return btGraphRefreshUnits()
+      .then(function () {
+        return btTzFinish(summary);
+      })
+      .then(btTzLedgerGet)
+      .then(function (ledger) {
+        // a building that the units of this run proved: its zips that were read before the proof load now
+        var key = btTzContextKey();
+        var retry = !summary.error && btTzPendingZips(summary.files, ledger, [], key).some(function (item) { return item.retry; });
+        if (retry) _btFolder.again = _btFolder.again || options;
+      });
   });
 }
 
@@ -10429,8 +11031,6 @@ function btTzFinish(summary) {
   _btTz.base = '';
   _btTz.detail = '';
   return btTzLoadStatus(summary).then(function () {
-    var count = btTzProblemGroups(_btTz.problems.concat(_btTz.transient)).length;
-    if (count) parts.push(btTzAttentionText(count) + ' (see below).');
     _btTz.line = parts.join(' ');
     btTzRenderLoader();
     btFolderTell({ type: 'finished', summary: summary });
@@ -10510,7 +11110,7 @@ function btGraphRenderSummary() {
   var el = document.getElementById('tg-sum');
   if (!el || !_btG) return;
   var groups = btGraphSummaryGroups();
-  var html = '<div>' + _escHtml(btGraphSummaryBase()) + '</div>' + (_btG.limitMsg ? '<div class="tg-flaggrp">' + _escHtml(_btG.limitMsg) + '</div>' : '') + btTreeNoteHtml();
+  var html = '<div>' + _escHtml(btGraphSummaryBase()) + '</div>' + (_btG.limitMsg ? '<div class="tg-flaggrp">' + _escHtml(_btG.limitMsg) + '</div>' : '') + btTemplateNoteHtml() + btTreeNoteHtml();
   var notShared = false;
   groups.forEach(function (g) {
     if (g.kind === 'Not shared') notShared = true;
@@ -10528,6 +11128,7 @@ function btGraphRenderSummary() {
   }
   el.innerHTML = html;
   btTreeWireNote();
+  btTemplateWireNote();
   var btn = document.getElementById('tg-share');
   if (btn) btn.addEventListener('click', btGraphShareClick);
 }
@@ -10666,10 +11267,12 @@ function btGraphBuild() {
     '<div class="tg-root" id="bt-tg">' +
     '<div class="tg-bar" id="tg-bar">' +
     (_btG.scope.projId === null
-      ? '<button class="tg-btn" id="tg-tree-toggle" type="button" title="The projects, buildings, areas and units as in the WebCTRL tree">' + (BasTree.shown(BT_TREE_KEY) ? 'Hide tree' : 'Show tree') + '</button><span class="tg-sep"></span>'
+      ? '<button class="tg-btn" id="tg-tree-toggle" type="button" title="The projects, buildings, areas and units as in the WebCTRL tree">' + (BasTree.shown(BT_TREE_KEY, BT_TREE_MIN_WIDTH) ? 'Hide tree' : 'Show tree') + '</button><span class="tg-sep"></span>'
       : '') +
     '<button class="tg-btn" id="tg-select" type="button" aria-haspopup="true" aria-expanded="false">Select \u25BE</button>' +
     '<div class="tg-panel" id="tg-panel" style="display:none;"><input type="text" id="tg-search" placeholder="Search points" /><div id="tg-list"></div></div>' +
+    '<button class="tg-btn" id="tg-templates" type="button" aria-haspopup="menu" aria-expanded="false" aria-controls="tg-tpl-panel">Templates \u25BE</button>' +
+    '<div class="tg-panel tg-tplpanel" id="tg-tpl-panel" role="menu" aria-label="Templates" style="display:none;"></div>' +
     '<span class="tg-sep"></span>' +
     '<button class="tg-btn" id="tg-prev" type="button" title="Earlier">&lt;</button>' +
     '<span class="tg-range" id="tg-range"></span>' +
@@ -10776,8 +11379,69 @@ function btGraphWireToolbar() {
     panel.style.display = open ? '' : 'none';
     selBtn.setAttribute('aria-expanded', open ? 'true' : 'false');
   }
+  var tplPanel = document.getElementById('tg-tpl-panel');
+  var tplBtn = document.getElementById('tg-templates');
+  function setTplOpen(open, returnFocus) {
+    if (open) {
+      tplPanel.style.display = ''; // shown first, so the panel has its width when it is placed
+      btTemplateRenderMenu();
+      tplPanel.style.left = Math.max(0, Math.min(tplBtn.offsetLeft, tplBtn.parentNode.clientWidth - tplPanel.offsetWidth - 8)) + 'px';
+      setOpen(false);
+    } else tplPanel.style.display = 'none';
+    tplBtn.setAttribute('aria-expanded', open ? 'true' : 'false');
+    if (!open && returnFocus) tplBtn.focus();
+  }
+  tplBtn.onclick = function (e) {
+    e.stopPropagation();
+    var opening = tplPanel.style.display === 'none';
+    setTplOpen(opening, false);
+    if (opening) {
+      var firstItem = tplPanel.querySelector('.tg-tplitem, input');
+      if (firstItem) firstItem.focus();
+    }
+  };
+  tplPanel.onclick = function (e) {
+    var unitBtn = e.target.closest('[data-tplunit]');
+    var item = e.target.closest('[data-tpl]');
+    if (unitBtn) {
+      _btTemplate.unitKey = unitBtn.getAttribute('data-tplunit');
+      btTemplateRenderMenu();
+      var next = tplPanel.querySelector('.tg-tplitem');
+      if (next) next.focus();
+    } else if (item) {
+      if (item.getAttribute('aria-disabled') === 'true') return; // the reason stays in the menu
+      setTplOpen(false, true);
+      btTemplateChoose(item.getAttribute('data-tpl'));
+    } else if (e.target.id === 'tg-tpl-change') {
+      _btTemplate.unitKey = '';
+      btTemplateRenderMenu();
+      var search = document.getElementById('tg-tpl-unitsearch');
+      if (search) search.focus();
+    }
+  };
+  tplPanel.onchange = function (e) {
+    if (e.target.id !== 'tg-tpl-scope') return;
+    _btTemplate.scopeId = e.target.value;
+    btTemplateRenderMenu();
+  };
+  tplPanel.oninput = function (e) {
+    if (e.target.id !== 'tg-tpl-unitsearch') return;
+    _btTemplate.unitSearch = e.target.value;
+    btTemplateRenderMenu();
+  };
+  tplPanel.onkeydown = function (e) {
+    if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;
+    var focusable = [].slice.call(tplPanel.querySelectorAll('.tg-tplitem, #tg-tpl-unitsearch, #tg-tpl-scope, #tg-tpl-change'));
+    var at = focusable.indexOf(document.activeElement);
+    var to = focusable[at + (e.key === 'ArrowDown' ? 1 : -1)];
+    if (to) {
+      e.preventDefault();
+      to.focus();
+    }
+  };
   selBtn.onclick = function (e) {
     e.stopPropagation();
+    if (tplPanel.style.display !== 'none') setTplOpen(false, false);
     setOpen(panel.style.display === 'none');
     if (panel.style.display !== 'none') document.getElementById('tg-search').focus();
   };
@@ -10790,9 +11454,12 @@ function btGraphWireToolbar() {
       return;
     }
     if (p.style.display !== 'none' && !p.contains(e.target) && e.target !== document.getElementById('tg-select')) setOpen(false);
+    if (tplPanel.style.display !== 'none' && !tplPanel.contains(e.target) && e.target !== tplBtn) setTplOpen(false, false);
   };
   _btG.keyHandler = function (e) {
-    if (e.key === 'Escape') setOpen(false);
+    if (e.key !== 'Escape') return;
+    setOpen(false);
+    if (tplPanel.style.display !== 'none') setTplOpen(false, true); // the focus returns to the Templates button
   };
   document.addEventListener('mousedown', _btG.outsideHandler, true);
   document.addEventListener('keydown', _btG.keyHandler, true);
@@ -10917,7 +11584,7 @@ function btGraphNameLine(entries, multiBuilding) {
 
 /** The name of a line in the legend and under the cursor: the unit is named when the graph holds more than one unit. */
 function btGraphLineName(pane, p) {
-  return pane.mixed ? btGraphLineLabel(p) : (_btG.showUnit ? btGraphUnitName(p) + ' ' : '') + p.name;
+  return pane.mixed ? btGraphLineLabel(p) : (_btG.showUnit && !pane.perUnit ? btGraphUnitName(p) + ' ' : '') + p.name; // a zone pane names its zone in the title
 }
 
 /** Blocks (btGraphArrange) in chunks of at most size lines; a block is never split between two chunks (only a block longer than size is). */
@@ -11061,6 +11728,7 @@ function btGraphBuildCharts() {
       _btG.panes.push({ kind: kind, label: kind.label + (chunks.length > 1 ? ' (' + (part + 1) + ' of ' + chunks.length + ')' : ''), points: chunk });
     });
   });
+  if (_btG.paneLayout === 'perUnit') _btG.panes = btTemplatePanes(sel); // a template of one pane for each zone
   // the zones of an area or a building share one scale, to compare them
   var hadCommon = !!_btG.common;
   _btG.common = null;
@@ -11080,6 +11748,7 @@ function btGraphBuildCharts() {
     '<div class="tg-unitline" id="tg-unitline">' + _escHtml(btGraphNameLine(firstPoints.map(btGraphUnitEntry), Object.keys(wholePage).length > 1)) + '</div>';
   btGraphAssignColors(_btG.panes, _btG.theme.palette, _btG.theme.lanePalette);
   _btG.panes.forEach(function (pane) {
+    if (pane.perUnit) pane.points.forEach(function (p, at) { p.color = _btG.theme.palette[at % _btG.theme.palette.length]; }); // the same line has the same color in every zone pane
     var places = {};
     pane.points.forEach(function (p) {
       places[p.projId + '|' + p.bldgId] = true;
