@@ -17097,8 +17097,8 @@ const UTILITY_RULES = [
   {
     name: 'Generic Utility',
     detect: () => true,
-    extract: (t) => ({
-      UtilityCompany: t.match(/^([A-Z][A-Za-z &]+(?:Electric|Gas|Energy|Utilities?|Power))/m)?.[1]?.trim() || null,
+    extract: (t) => _genericCostAndCommodity(t, {
+      UtilityCompany: t.match(/^([A-Z][A-Za-z &]+(?:Electric|Gas|Energy|Utilities?|Power)(?: (?:Cooperative|Company|Association|Corporation))?)/m)?.[1]?.trim() || null,
       AccountNumber: t.match(/account\s*(?:number|#|no\.?)[\s:]*([0-9\-]{6,20})/i)?.[1] || null,
       ServiceAddress: t.match(/(?:service|billing)\s*address[\s:\n]+([^\n]{10,60})/i)?.[1]?.trim() || null,
       BillingPeriodStart:
@@ -17115,6 +17115,27 @@ const UTILITY_RULES = [
     }),
   },
 ];
+/**
+ * The commodity and the cost of a bill with a layout that no rule knows. Commodity: the one usage that the bill prints (kWh or therms). Cost: the
+ * printed current charges, else the amount due when the page names no balance from before. When one of them is not certain, the bill is held for
+ * review with the reason: it is never saved with an empty commodity or a cost of $0.00. A page with no usage (a cover page, an unreadable page)
+ * stays as it was read: the callers handle it.
+ */
+function _genericCostAndCommodity(text, bill) {
+  if (!bill.kWhConsumed && !bill.NaturalGasTherms) return bill;
+  const missing = [];
+  if (bill.kWhConsumed && bill.NaturalGasTherms) missing.push('the commodity (the page prints kWh and therms)');
+  else bill.Commodity = bill.kWhConsumed ? 'Electric' : 'Gas';
+  const currentCharges = text.match(/\bcurrent\s+charges\b[^\d$\n]{0,40}\$?\s*([0-9,]+\.[0-9]{2})\b/i)?.[1] || null;
+  const carriedBalance = /previous\s+balance|balance\s+forward|past\s+due/i.test(text);
+  bill.TotalCurrentCharges = currentCharges || (carriedBalance ? null : bill.TotalAmountDue);
+  if (!bill.TotalCurrentCharges) missing.push('the current charges');
+  if (missing.length) {
+    bill._manualReview = true;
+    bill._manualReviewLabel = 'Unknown bill layout: ' + missing.join(' and ') + ' could not be read. Type the value from the bill.';
+  }
+  return bill;
+}
 // ── One file-level rule pick and one page-level provider split (backlog 7c0cde2a) ──
 // The rule that owns a whole file: a rule marked `fileFirst` (the city rule; its bills often sit in a PDF
 // next to Utility E bills), then the first rule whose detect() accepts the text.
