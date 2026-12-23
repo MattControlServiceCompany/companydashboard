@@ -320,9 +320,27 @@ function _bfComponents(b, c) {
 function _bfCostBasis(b, cost) {
   return cost !== null && parseBillNumber(b.solarCredit) < 0 ? cost - parseBillNumber(b.solarCredit) : cost;
 }
+// A gas supplier bill: the gas itself billed apart from the utility. It has no start read, no end read and no customer
+// charge (the reads and the fixed charge are on the utility's bill), and its read difference is blank or a stored 0 (not
+// a read). Such a bill is not judged by reads, and it never proves a zero use.
+function _bfIsGasSupplierBill(b, c) {
+  if (c !== 'Gas') return false;
+  const rd = parseBillNumber(b.readDifference);
+  return (
+    parseBillNumber(b.startRead) === null &&
+    parseBillNumber(b.endRead) === null &&
+    parseBillNumber(b.customerCharge) === null &&
+    (rd === null || rd === 0)
+  );
+}
+// The read unit of a gas bill: 'MCF' when the reads are printed in MCF (one read unit is 10 therms), else 'other' (therms or CCF).
+function _bfGasReadUnit(b) {
+  return b._readsInMcf === true || /^mcf$/i.test(String(b.meteredUnit || b.MeteredUnit || '')) ? 'MCF' : 'other';
+}
 // A blank usage is a real zero (not missing) when the bill itself proves it: the meter read did not move,
 // or only the fixed customer charge was billed. Never flag these as "usage missing".
 function _bfProvenZeroUsage(b, c, total) {
+  if (_bfIsGasSupplierBill(b, c)) return false; // a supplier bill has no reads and no fixed charge: nothing on it proves a zero
   const rd = parseBillNumber(b.readDifference);
   if (rd === 0) return true;
   const sr = parseBillNumber(b.startRead),
@@ -342,15 +360,36 @@ function _bfProvenZeroUsage(b, c, total) {
 // fresh one, and no bill write path needs to clear it. Callers must not change the returned object.
 const _bfSummaryCache = new WeakMap();
 function _bfMeterSignature(meter, building) {
-  let sig = JSON.stringify([meter.commodity, meter.inclusive, meter.bills || []]);
+  let sig = JSON.stringify([meter.commodity, meter.inclusive, meter.account, meter.bills || []]);
   if ((meter.commodity === 'Water' || meter.commodity === 'Sewer') && building) {
     (building.meters || []).forEach((x) => {
       if (x !== meter && (x.commodity === 'Water' || x.commodity === 'Sewer')) {
-        sig += '|' + JSON.stringify([x.commodity, x.inclusive, x.bills || []]);
+        sig += '|' + JSON.stringify([x.commodity, x.inclusive, x.account, x.bills || []]);
       }
     });
   }
   return sig;
+}
+// The water or sewer meter that pairs with `meter`, out of `candidates` (the building's meters of the other commodity with
+// bills). One candidate is the pair. With several, the pair is the one with the same account number; if that is not one
+// meter, the one with the same start date and the same reads on a bill; if that is not one meter either, none (no mark).
+function _bfPartnerMeter(meter, candidates) {
+  if (candidates.length <= 1) return candidates[0] || null;
+  const acct = (x) => String(x.account == null ? '' : x.account).trim().toLowerCase();
+  let pool = candidates;
+  if (acct(meter)) {
+    const same = pool.filter((x) => acct(x) === acct(meter));
+    if (same.length) pool = same;
+  }
+  if (pool.length === 1 && acct(meter) && acct(pool[0]) === acct(meter)) return pool[0];
+  const readKey = (b) => {
+    const sr = parseBillNumber(b.startRead),
+      er = parseBillNumber(b.endRead);
+    return b.start && sr !== null && er !== null ? b.start + '|' + sr + '|' + er : null;
+  };
+  const mine = new Set((meter.bills || []).map(readKey).filter(Boolean));
+  const sameReads = pool.filter((x) => (x.bills || []).some((b) => mine.has(readKey(b))));
+  return sameReads.length === 1 ? sameReads[0] : null;
 }
 function computeMeterFlagSummary(meter, building) {
   if (!meter || typeof meter !== 'object') return _computeMeterFlagSummaryFresh(meter, building);
@@ -434,12 +473,18 @@ function _computeMeterFlagSummaryFresh(meter, building) {
   }
   const medOwnRate = ownRates.size >= T.RATE_MIN_BILLS ? _bfMedian([...ownRates.values()]) : null;
   const medRateTot = rateTot.length >= T.RATE_MIN_BILLS ? _bfMedian(rateTot) : null;
-  const gasRatio =
-    c === 'Gas'
-      ? _bfMedian(
-          rows.filter((r) => r.u > 0 && num(r.b.readDifference)).map((r) => r.u / Math.abs(num(r.b.readDifference))),
-        )
-      : null;
+  // The usual therms per read unit, one per read unit (MCF or therms/CCF): a median over both would hold the bills of
+  // one unit to the ratio of the other. A bill is judged only against bills that read in its own unit.
+  const gasRatios = {};
+  if (c === 'Gas') {
+    ['MCF', 'other'].forEach((unit) => {
+      gasRatios[unit] = _bfMedian(
+        rows
+          .filter((r) => _bfGasReadUnit(r.b) === unit && r.u > 0 && num(r.b.readDifference))
+          .map((r) => r.u / Math.abs(num(r.b.readDifference))),
+      );
+    });
+  }
   // usual minimum bill = smallest total among bills with little usage (needs 2 such bills)
   const minCharge = (() => {
     const t = rows
@@ -453,7 +498,10 @@ function _computeMeterFlagSummaryFresh(meter, building) {
   const parity = {};
   if ((c === 'Water' || c === 'Sewer') && building) {
     const other = c === 'Water' ? 'Sewer' : 'Water';
-    const pm = (building.meters || []).find((x) => x.commodity === other && x !== meter && (x.bills || []).length);
+    const pm = _bfPartnerMeter(
+      meter,
+      (building.meters || []).filter((x) => x.commodity === other && x !== meter && (x.bills || []).length),
+    );
     if (pm) {
       const pAll = _bfSortByStart(pm.bills);
       const pIncl = pm.inclusive !== false;
@@ -646,7 +694,8 @@ function _computeMeterFlagSummaryFresh(meter, building) {
           'kwh',
         );
     }
-    if (c === 'Gas' && rd !== null && r.u !== null && gasRatio) {
+    const gasRatio = c === 'Gas' ? gasRatios[_bfGasReadUnit(b)] : null;
+    if (c === 'Gas' && rd !== null && r.u !== null && gasRatio && !_bfIsGasSupplierBill(b, c)) {
       const exp = Math.abs(rd);
       if (exp > 0 && r.u > 0) {
         const ratio = r.u / exp;

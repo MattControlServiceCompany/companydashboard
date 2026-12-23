@@ -28,12 +28,14 @@
  *     commodities: {
  *       Electric: { kwh, cost }, Gas: { therms, cost }, Water: { cost }, Sewer: { cost },
  *       Stormwater: { cost }, Steam: { cost }, Propane: { gal, cost },
+ *       // every commodity also carries meters (count of its meters in the building) and incomplete (one { months, missing:[YYYY-MM] }
+ *       // for each meter whose yearly window has fewer than 12 months). Display only: no amount reads them.
  *     },
  *     totalCost, kBtu, eui,                // eui: number | null (null when no sqft or no kBtu)
  *   }],
  *   campus: {
  *     totalSqft, totalCost, totalKBtu, campusEUI,   // campusEUI: number | null
- *     flags: { noSqft: [names], noMeter: [names] },
+ *     flags: { noSqft: [names], noMeter: [names], missingMonths: [names of buildings with a meter window under 12 months] },
  *   },
  * } or null if the project/buildings can't be found.
  */
@@ -63,10 +65,22 @@ function collectUtilityAuditData(projId, buildingIds) {
       Steam: { cost: 0 },
       Propane: { gal: 0, cost: 0 },
     };
+    // Which meters made each yearly amount, and which months a meter lacks (display only; no amount reads it).
+    // meters = every meter of the commodity in the building; incomplete = one entry per meter whose window has
+    // fewer than 12 months: { months, missing } (missing = the YYYY-MM with no row, from the first of the 12 months ending at the meter's last month (or of the rows, when they span more) to the last month).
+    Object.keys(commodities).forEach((name) => {
+      commodities[name].meters = 0;
+      commodities[name].incomplete = [];
+    });
 
     meters.forEach((m) => {
       const bills = (m.bills || []).slice().sort((a, c) => _parseISO(a.start) - _parseISO(c.start));
-      if (!bills.length) return;
+      const c = commodities[m.commodity];
+      if (c) c.meters++;
+      if (!bills.length) {
+        if (c) c.incomplete.push({ months: 0, missing: [] });
+        return;
+      }
       const incl = m.inclusive !== false;
       const allRows = getNormRows(m, bills, incl, null, projId);
       // Trailing 12 months — mirrors the shipped loop at app/utility-data.js:1815-1848.
@@ -74,10 +88,18 @@ function collectUtilityAuditData(projId, buildingIds) {
       // don't displace real months out of the window — same fix as the
       // Building Comparison radar's trailing-12 gather.
       const t12 = allRows.filter((r) => !r.zeroFill).slice(-12);
-      if (!t12.length) return;
+      if (!t12.length) {
+        if (c) c.incomplete.push({ months: 0, missing: [] });
+        return;
+      }
       hasMeter = true;
-
-      const c = commodities[m.commodity];
+      if (c && t12.length < 12) {
+        const have = new Set(t12.map((r) => r.ym));
+        const firstYm = t12[0].ym;
+        const lastYm = t12[t12.length - 1].ym;
+        const fromYm = addMonth(lastYm, -11) < firstYm ? addMonth(lastYm, -11) : firstYm; // the 12 months ending at the last row, or the longer span the rows cover
+        c.incomplete.push({ months: t12.length, missing: presentedMonthRange(fromYm, lastYm).filter((ym) => !have.has(ym)) });
+      }
       t12.forEach((r) => {
         if (!earliestYm || r.ym < earliestYm) earliestYm = r.ym;
         if (!latestYm || r.ym > latestYm) latestYm = r.ym;
@@ -114,13 +136,15 @@ function collectUtilityAuditData(projId, buildingIds) {
     campusCost = 0,
     campusSqft = 0;
   const noSqft = [],
-    noMeter = [];
+    noMeter = [],
+    missingMonths = [];
   outBuildings.forEach((b) => {
     campusKBtu += b.kBtu;
     campusCost += b.totalCost;
     if (b.hasSqft) campusSqft += b.sqft;
     else noSqft.push(b.name);
     if (!b.hasMeter) noMeter.push(b.name);
+    else if (Object.values(b.commodities).some((c) => c.incomplete.length)) missingMonths.push(b.name);
   });
 
   return {
@@ -132,7 +156,7 @@ function collectUtilityAuditData(projId, buildingIds) {
       totalCost: campusCost,
       totalKBtu: campusKBtu,
       campusEUI: campusSqft > 0 ? campusKBtu / campusSqft : null,
-      flags: { noSqft, noMeter },
+      flags: { noSqft, noMeter, missingMonths },
     },
   };
 }

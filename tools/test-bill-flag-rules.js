@@ -774,5 +774,84 @@ console.log('=== 11. plausibility holds ===');
   assert(plaus({ Commodity: 'Gas', BillingPeriodStart: '7/1/2026', BillingPeriodEnd: '7/28/2026', NaturalGasTherms: 250, GasCharge: 250, TotalCurrentCharges: '273.33' }, season).length === 0, 'a July gas bill is judged against July, not the yearly median');
 }
 
+// -- 12 gas supplier bills, the gas read unit, the water-sewer pair (2026-12-22) --
+console.log('=== 12. supplier bill, read unit, partner meter ===');
+{
+  const supplierRow = (id, over) => ({
+    id,
+    start: d(2027, 1, 1),
+    end: d(2027, 2, 1),
+    gasCharge: '300.00',
+    totalCost: '300.00',
+    ...over,
+  });
+  // a supplier bill (no reads, no customer charge) with a stored read difference of 0 and a real usage is not "read difference 0"
+  const sup = gasMeter([2025, 2026], (bills) => bills.push(supplierRow('sup1', { therms: '450', readDifference: '0.0000' })));
+  assert(!has(run(sup), 'sup1', 'read_usage_mismatch'), 'supplier bill with a stored read difference 0 and usage 450: no read mismatch');
+  // the same numbers on a utility bill (it has reads and a customer charge) still flag
+  const util = gasMeter([2025, 2026], (bills) =>
+    bills.push(supplierRow('ut1', { therms: '450', readDifference: '0.0000', startRead: '5000', endRead: '5000', customerCharge: '23.33' })),
+  );
+  assert(has(run(util), 'ut1', 'read_usage_mismatch'), 'a utility bill with reads that did not move and usage 450 still flags');
+  // a supplier bill with a gas charge, no usage and a stored 0 difference: the 0 proves nothing, usage is missing
+  const supBlank = gasMeter([2025, 2026], (bills) => bills.push(supplierRow('sup2', { readDifference: '0.0000', totalCost: '400.00', gasCharge: '400.00' })));
+  assert(has(run(supBlank), 'sup2', 'usage_missing'), 'supplier bill with a $400 gas charge, no usage, stored read difference 0: usage missing');
+  // a utility bill whose reads did not move still proves its zero
+  const zeroUtil = gasMeter([2025, 2026], (bills) =>
+    bills.push(supplierRow('ut2', { readDifference: '0.0000', startRead: '5000', endRead: '5000', customerCharge: '23.33', totalCost: '23.33', gasCharge: '' })),
+  );
+  assert(!has(run(zeroUtil), 'ut2', 'usage_missing'), 'a utility bill with unmoved reads proves a zero use: not missing');
+
+  // gas read unit: 6 bills read in MCF (10 therms a read unit), 6 read in therms; each is judged against its own unit
+  const mixed = gasMeter([2025], (bills) =>
+    bills.forEach((b, i) => {
+      if (i < 6) {
+        b._readsInMcf = true;
+        b.readDifference = String(+b.therms / 10);
+      }
+    }),
+  );
+  const mixedSum = run(mixed);
+  assert(!anyRule(mixedSum, 'read_usage_mismatch'), 'MCF and therms bills on one meter: no read mismatch: ' + JSON.stringify(mixedSum.perBill));
+  // a real error still shows inside its own unit
+  const wrong = gasMeter([2025], (bills) =>
+    bills.forEach((b, i) => {
+      if (i < 6) {
+        b._readsInMcf = true;
+        b.readDifference = String(+b.therms / 10);
+      }
+      if (i === 8) b.readDifference = '5'; // therms bill: 40 therms against 5 read units
+    }),
+  );
+  assert(has(run(wrong), 'g2025-9', 'read_usage_mismatch'), 'a therms bill 8x off its own unit still flags');
+
+  // water against sewer: the pair is the sewer meter of the same account, not the first sewer meter of the building
+  const wBills = [];
+  const sBillsA = [];
+  const sBillsB = [];
+  for (let i = 0; i < 6; i++) {
+    const m = i + 1;
+    const gal = 100000 + i * 1300;
+    const dates = { start: d(2025, m, 1), end: d(2025, m + 1, 1) };
+    wBills.push({ id: 'w' + i, ...dates, waterUsage: String(gal), waterCharge: (gal * 0.01).toFixed(2), totalCost: (gal * 0.01).toFixed(2) });
+    sBillsA.push({ id: 'sa' + i, ...dates, sewerUsage: String(gal * 8), sewerCharge: (gal * 0.08).toFixed(2), totalCost: (gal * 0.08).toFixed(2) });
+    sBillsB.push({ id: 'sb' + i, ...dates, sewerUsage: String(gal), sewerCharge: (gal * 0.01).toFixed(2), totalCost: (gal * 0.01).toFixed(2) });
+  }
+  const water = (acct) => ({ id: 'mw', commodity: 'Water', account: acct, bills: wBills });
+  const sewerA = (acct) => ({ id: 'msa', commodity: 'Sewer', account: acct, bills: sBillsA });
+  const sewerB = (acct) => ({ id: 'msb', commodity: 'Sewer', account: acct, bills: sBillsB });
+  const parityOn = (meter, building) => anyRule(ctx.computeMeterFlagSummary(meter, building), 'water_sewer_parity');
+  let bld = { meters: [sewerA('1000001'), sewerB('1000002'), water('1000002')] };
+  assert(!parityOn(bld.meters[2], bld), 'water pairs with the sewer meter of its own account (second in the list): no mark');
+  bld = { meters: [sewerA('1000001'), water('1000001'), sewerB('1000002')] };
+  assert(parityOn(bld.meters[1], bld), 'water of the same account as a sewer meter that reads 8x: the mark stays');
+  bld = { meters: [sewerA('1000001'), sewerB('1000002'), water('1000003')] };
+  assert(!parityOn(bld.meters[2], bld), 'two sewer meters and no pair of the water meter: no mark');
+  bld = { meters: [sewerA(''), sewerB(''), water('')] };
+  assert(!parityOn(bld.meters[2], bld), 'two sewer meters with no account numbers and no same reads: no mark');
+  bld = { meters: [sewerA('1000001'), water('1000001')] };
+  assert(parityOn(bld.meters[1], bld), 'one sewer meter is the pair as before: the mark stays');
+}
+
 console.log('test-bill-flag-rules: ' + passed + ' passed, ' + failed + ' failed');
 process.exit(failed ? 1 : 0);
