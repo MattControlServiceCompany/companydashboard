@@ -1703,11 +1703,14 @@ function computeBillPlausibility(bill, history) {
       if (m.start === null || m.end === null || m.usage === null) return;
       const diff = m.end - m.start;
       if (comm === 'Water' || comm === 'Sewer') {
-        if (diff < 0 || Math.abs(m.usage - diff) > Math.max(P.READ_ABS, P.READ_REL * Math.abs(diff)))
+        // A reading that went down is a credit when the usage is negative and equals that difference (the City prints it so); any other usage on a falling read stays flagged.
+        if (Math.abs(m.usage - diff) > Math.max(P.READ_ABS, P.READ_REL * Math.abs(diff)))
           add('reads', usageField, who + 'usage ' + fmtN(m.usage) + ' gal does not equal end read ' + fmtN(m.end) + ' - start read ' + fmtN(m.start) + ' = ' + fmtN(diff) + ' gal');
       } else if (comm === 'Gas') {
-        if (diff > 0 && !bill._meterRollover && (m.usage / diff < P.GAS_READ_FACTOR_LO || m.usage / diff > P.GAS_READ_FACTOR_HI))
-          add('reads', usageField, who + 'usage ' + fmtN(m.usage) + ' therms is ' + (m.usage / diff).toFixed(2) + 'x the read difference ' + fmtN(diff) + ' (end ' + fmtN(m.end) + ' - start ' + fmtN(m.start) + ')');
+        // A meter that reads in MCF (a transport statement prints the unit): one read unit is 10 therms.
+        const perReadUnit = bill._readsInMcf ? 10 : 1;
+        if (diff > 0 && !bill._meterRollover && (m.usage / (diff * perReadUnit) < P.GAS_READ_FACTOR_LO || m.usage / (diff * perReadUnit) > P.GAS_READ_FACTOR_HI))
+          add('reads', usageField, who + 'usage ' + fmtN(m.usage) + ' therms is ' + (m.usage / (diff * perReadUnit)).toFixed(2) + 'x the read difference ' + fmtN(diff * perReadUnit) + ' therms' + ' (end ' + fmtN(m.end) + ' - start ' + fmtN(m.start) + ')');
       } else {
         const mult = parseBillNumber(bill.MeterMultiplier);
         if (mult > 0 && !multi && !bill._meterRollover && !(bill._electricMeterCount > 1) && diff >= 0) {
