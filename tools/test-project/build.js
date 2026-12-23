@@ -90,12 +90,12 @@ function meter(id, commodity, unit, provider, bills) {
 
 const PLANTED = { estimatedMeter: 'mTpElec2', estimatedYm: '2026-03', missingMeter: 'mTpGas2', missingYm: '2026-05', rateChangeYm: '2026-07', demandChangeYm: '2026-08' };
 
-function utilityLayer(out) {
+function utilityLayer(out, opts) {
   const bills = {
     e1: MONTHS.map((ym) => electricBill('e1', ym, 1)),
     e2: MONTHS.map((ym) => electricBill('e2', ym, 0.4, { estimated: PLANTED.estimatedYm })).map((b) => (b.start.slice(0, 7) === PLANTED.estimatedYm ? Object.assign(b, { estimated: true }) : b)),
     g1: MONTHS.map((ym) => gasBill('g1', ym, 1)),
-    g2: MONTHS.filter((ym) => ym !== PLANTED.missingYm).map((ym) => gasBill('g2', ym, 0.5)),
+    g2: MONTHS.filter((ym) => (opts && opts.fillMissingBill) || ym !== PLANTED.missingYm).map((ym) => gasBill('g2', ym, 0.5)),
     p1: ["2024-12"].concat(MONTHS).map(propaneBill), // 2024-12-01 is the orphan first delivery (the site spreads a first delivery backwards)
     w1: MONTHS.map(waterBill),
   };
@@ -128,11 +128,11 @@ function buildTestProject(opts) {
   Object.assign(proj, { name: 'Test Project', client: 'Test Client', addr: '1 Test Street, Testville, TS 66000', zip: ZIP, customerId: CUSTOMER_ID,
     contacts: [{ name: 'Test Contact', role: 'Owner', email: 'contact@example.test', phone: '555-0100' }],
     scope: { buildingIds: ['bTpOne', 'bTpTwo'], meterExcludeIds: [] }, calcCommodities: ['Electric', 'Gas', 'Propane'], shownCommodities: ['Electric', 'Gas', 'Propane', 'Water'] });
-  measuresLayer(proj);
+  if (!opts.noMeasures) measuresLayer(proj); // noMeasures: a project with no Energy Savings measure has no target
   out.en_projects = [proj];
   out.en_customers = [{ id: CUSTOMER_ID, name: 'Test Client' }];
   ['en_utility_' + seed.CUST.B, 'en_utility_' + seed.CUST.C].forEach((k) => delete out[k]);
-  utilityLayer(out);
+  utilityLayer(out, opts); // opts.fillMissingBill: the planted missing bill (G2 2026-05) is present, so every quarter can be made
   return out;
 }
 

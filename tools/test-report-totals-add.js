@@ -416,7 +416,7 @@ const costByFuel = {};
   const heads = rows[0] || [];
   const ci = heads.findIndex((h) => /^Baseline cost/i.test(h));
   if (ci < 0 || heads[0] !== 'Building') return;
-  const isFuel = heads.some((h) => /^(Baseline|Actual) (kWh|therms|delivered)/i.test(h));
+  const isFuel = heads.some((h) => /^(Baseline|Actual) (kWh|therms|delivered|used)/i.test(h));
   rows.slice(1).forEach((r) => {
     if (bnames.indexOf(r[0]) < 0) return;
     const nv = numOf(r[ci] || '');

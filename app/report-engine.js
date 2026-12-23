@@ -2734,7 +2734,9 @@ function _rptMeterTd(commodity, account) {
 // _rptResultOf(b, d) - the ONE wording and colour for how a building did. The colour follows the sign of
 // the saving: a positive saving is never red. A result inside 1% of baseline is "On baseline".
 // A presented report (d.printed) keeps the earlier wording.
-function _rptResultKind(sav, pct, target) {
+function _rptResultKind(sav, pct, target, noTarget) {
+  // A project with no target has no "On Track" or "Below Target": the result is the sign of the saving (_rptNoTarget).
+  if (noTarget) return sav >= 0 && !(pct < 0) ? { key: 'met', word: 'Saved', cls: 'rpt-g', arrow: '&#9650;' } : { key: 'over', word: 'Cost above baseline', cls: 'rpt-r', arrow: '&#9660;' };
   // The two states of the presented Q1 and Q2 reports: green On Track, red Below Target.
   if (sav >= target && !(pct < 0)) return { key: 'met', word: 'On Track', cls: 'rpt-g', arrow: '&#9650;' };
   return { key: pct < 0 ? 'over' : 'short', word: 'Below Target', cls: 'rpt-r', arrow: '&#9660;' };
@@ -2749,7 +2751,7 @@ function _rptResultOf(b, d) {
     };
     return legacy[b.status] || { key: 'over', word: 'Below Target', cls: 'rpt-r' };
   }
-  return _rptResultKind(b.savings, b.savingsPct || 0, _rptBuildingTarget(d, b));
+  return _rptResultKind(b.savings, b.savingsPct || 0, _rptBuildingTarget(d, b), _rptNoTarget(d));
 }
 
 // _rptBuildingCounts(d) - the ONE count of "buildings on track of buildings" (Matt 2026-12-01): every page that prints it (the cover,
@@ -3207,6 +3209,7 @@ function _rptQTerms(d) {
   // A presented record in this layout (Q3 2026) printed the shorter cost terms (the Final of 2026-11-09, Appendix A page 21).
   // That printed look is kept: the same layout test as _rptPresentedNoticeOf, no second test. A report with no record keeps the full terms.
   var printedCostTerms = !!(d && d.printed && _rptUnpresentedQuarter(d));
+  var noTarget = _rptNoTarget(d); // no allocated target: the target terms are left out
   var yBase = (d.period && d.period.year ? d.period.year : 0) - 1;
   var yAct = d.period && d.period.year ? d.period.year : 0;
   return {
@@ -3215,34 +3218,63 @@ function _rptQTerms(d) {
       ' weather.',
     measured: 'Savings measured is the baseline use minus the actual use, times the rate of the month, plus the baseline kW minus the Actual kW, times the kW rate, added over the months.',
     billed: 'Savings billed is the amount invoiced under the Agreement.',
-    savTarget: 'Savings vs target is the savings measured as a percent of the allocated target.',
-    target: 'Allocated target is the projected savings of the selected energy conservation measures for the quarter' + "'" + 's months.',
+    savTarget: noTarget ? '' : 'Savings vs target is the savings measured as a percent of the allocated target.',
+    target: noTarget ? '' : 'Allocated target is the projected savings of the selected energy conservation measures for the quarter' + "'" + 's months.',
     degreeDays: 'Heating and cooling degree days measure how cold and how hot the weather is, against ' + WX_DD_BASE_F + '&deg;F.',
     billedKw: 'Billed kW is the demand, in kW, that the utility bills for the month.',
     facilitiesKw: 'Facilities kW is the demand, in kW, on which the facilities charge is billed.',
     normalized: 'Normalized use is the use that the weather model of the meter gives for the month, not the billed use.',
     loadFactor: 'Load factor is the normalized kWh divided by the highest demand measured in the month, in kW, times the hours of the month.',
     eui: 'Energy use intensity (EUI) is the energy use in kBtu per square foot. A quarterly EUI covers only the quarter and is not annualized. For Site EUI, the baseline uses the weather-model use at the ' + ((d.period && d.period.year ? d.period.year : 0) - 1) + ' weather and the actual uses the billed use.',
-    units: 'The unit kWh is electricity use, kW is electricity demand, a therm is 100,000 Btu of natural gas, and gal is a gallon of propane delivered. kBtu/ft&sup2; is a thousand Btu for each square foot of floor area.',
+    units: 'The unit kWh is electricity use, kW is electricity demand, a therm is 100,000 Btu of natural gas, and gal is a gallon of propane' + (d.printed ? ' delivered' : '') + '. kBtu/ft&sup2; is a thousand Btu for each square foot of floor area.',
+    propane: d.printed || !_rptQHasCom(d, 'propane') ? '' : 'Propane used is the gallons of each delivery spread over the days since the previous delivery, in proportion to the heating degree days of those days. Propane delivered is the gallons of the deliveries dated in the period.',
     setPoint: 'A set point is the temperature the control system holds in a space. Acct# is the account number of the utility meter on the bill.',
     baselineCost: printedCostTerms ? 'Baseline cost is the sum of the energy charges billed for the same months of ' + yBase + '.' : 'Baseline cost is the baseline use and kW at the rates of the same months of ' + ((d.period && d.period.year ? d.period.year : 0) - 1) + '. Cost counts ' + (d.costBasis === 'billed' ? 'every charge on the bill, franchise fee and adjustment lines included (as billed).' : 'energy, kW and fixed charges; the franchise fee and solar or fuel adjustment lines are left out.'),
     actualCost: printedCostTerms ? 'Actual cost is the same sum for ' + yAct + '.' : 'Actual cost is the same sum for ' + (d.period && d.period.year ? d.period.year : 0) + ', on the same charges (' + getCostBasisLabel(d.costBasis) + ').',
-    targetCost: 'Target cost is baseline cost less the allocated target.',
-    belowTarget: 'Below Target means the savings measured are below the allocated target.',
+    targetCost: noTarget ? '' : 'Target cost is baseline cost less the allocated target.',
+    belowTarget: noTarget ? '' : 'Below Target means the savings measured are below the allocated target.',
     negative: 'A negative value means the actual use cost more than the baseline use, both at the rates of the month reported.',
     sign: 'Use change is actual minus baseline use: a plus is more use. Saved is baseline minus actual use: a plus is less use.',
     actualKw: 'Actual kW is the highest demand the meter measured in the month.',
     kwCost: '$/kW (meter pages) is the kW rate of the month: demand charge over Billed kW, plus TDC charge over TDC kW, plus facilities charge over Facilities kW.',
     totalUtility: 'Total utility is electric plus gas or propane cost.',
     occupied: 'Occupied hours are the hours each week that the building is scheduled for use.',
-    share: _rptHasValue(d.contract && d.contract.cscPct) && _rptHasValue(d.contract && d.contract.clientPct) ? 'Control Service Company (' + _escHtml(d.contract.cscPct) + '%) and District share (' + _escHtml(d.contract.clientPct) + '%) split it.' : '',
+    share: _rptHasValue(d.contract && d.contract.cscPct) && _rptHasValue(d.contract && d.contract.clientPct) ? 'Control Service Company (' + _escHtml(d.contract.cscPct) + '%) and ' + _rptClientShareName(d) + ' share (' + _escHtml(d.contract.clientPct) + '%) split it.' : '',
     baseCols: 'Billed kWh and billed therms are the amounts on the ' + ((d.period && d.period.year ? d.period.year : 0) - 1) + ' bills. kW cost, facilities kW cost, kWh cost, electric cost and gas cost are the charges on them. Average $/therm is gas cost over therms. Savings, % of baseline cost is savings measured over baseline cost.',
   };
 }
+// _rptClientShareName(d): the word the report uses for the client's share of the savings. "District" only when the client is certainly a
+// school district, by the client name the project holds: "USD" (unified school district) or "School District". The project
+// type is not used (a library project is typed "K-12 School" in the live data). Every other client is "Client" (rule of 2026-12-07: no "District" unless the client is certainly a school district).
+// A presented report (d.printed) keeps "District": it was presented with that word.
+function _rptClientShareName(d) {
+  if (d && d.printed) return 'District';
+  var name = (d && d.project && d.project.client) || '';
+  return /\bUSD\b|\bSchool District\b/i.test(name) ? 'District' : 'Client';
+}
+
+// _rptPropaneUseWord(d): the word for the propane gallons that the report prints per month and per quarter. Those gallons are the USE:
+// each delivery is spread over the days since the previous delivery, weighted by heating degree days (normalizePropaneDeliveries). They are
+// not the gallons of the deliveries dated in the period (the Propane Meters table, "Delivered"). A presented report (d.printed) keeps the
+// word it printed ("delivered"). One function, so a column, a row and the terms say the same (2026-12-23).
+function _rptPropaneUseWord(d) {
+  return d && d.printed ? 'delivered' : 'used';
+}
+
 // _rptHasValue(v): true when a project value is present (not null, undefined, blank or the dash that stands for no value).
 // The ONE check of Appendix A: a sentence or bullet whose value is missing is left out (no blanks printed).
 function _rptHasValue(v) {
   return !(v === null || v === undefined || v === '' || v === '—' || (typeof v === 'number' && isNaN(v)));
+}
+// _rptNoTarget(d): a quarterly report with no presented record for a project that has no allocated target (no selected Energy Savings measure,
+// so every quarterly target is $0). Such a report prints no target column, row, sentence, status word or target term (2026-12-23); a "$0" target
+// would claim a target of zero. A presented report (d.printed) is built as it was.
+function _rptNoTarget(d) {
+  if (!d || !d.contract || d.printed || !_rptUnpresentedQuarter(d)) return false;
+  var targets = d.contract.quarterlyTargets || [];
+  return !(d.contract.annualTarget > 0) && !targets.some(function (v) {
+    return v > 0;
+  });
 }
 // _rptYear1Target(d): the Year 1 contract target = the sum of the four quarterly allocated targets (one value for the
 // Contract to Date table and Appendix A).
@@ -3596,10 +3628,11 @@ function _rptQContractBody(d, f) {
   var tT = 0;
   var tB = f.cumulative; // billed to date: the same value the cover and the compensation table print
   // The quarters to date, then the total that adds from them, then the quarters still to come below the total.
+  var noTarget = _rptNoTarget(d); // no allocated target: the table has the Savings billed column only, and no quarter still to come
   var qRow = function (i, done) {
     var billed = done ? (acts[i] != null ? acts[i] : 0) : null;
     return (
-      '<tr><td>' + _rptQuarterLabel(i + 1, f.year) + '</td><td class="rpt-n">' + _fmtUSD(qT[i] || 0, '$0') + '</td>' +
+      '<tr><td>' + _rptQuarterLabel(i + 1, f.year) + '</td>' + (noTarget ? '' : '<td class="rpt-n">' + _fmtUSD(qT[i] || 0, '$0') + '</td>') +
       '<td class="rpt-n">' + (done ? _fmtUSD(billed, '$0') : '') + '</td></tr>'
     );
   };
@@ -3608,10 +3641,12 @@ function _rptQContractBody(d, f) {
     qRows += qRow(i, true);
   }
   qRows +=
-    '<tr class="rpt-tot"><td>Through ' + _rptQuarterLabel(f.q, f.year) + '</td><td class="rpt-n">' + _fmtUSD(tT, '$0') + '</td><td class="rpt-n">' + _fmtUSD(tB, '$0') + '</td></tr>';
-  for (var i2 = f.q; i2 < 4; i2++) qRows += qRow(i2, false);
-  qRows += '<tr><td>Year ' + d.contract.currentYear + ' contract target</td><td class="rpt-n">' + _fmtUSD(_rptYear1Target(d), '$0') + '</td><td class="rpt-n"></td></tr>';
-  var t1 = _rptQTable([58, 21, 21], ['Contract year ' + d.contract.currentYear, 'Allocated target', 'Savings billed'], qRows);
+    '<tr class="rpt-tot"><td>Through ' + _rptQuarterLabel(f.q, f.year) + '</td>' + (noTarget ? '' : '<td class="rpt-n">' + _fmtUSD(tT, '$0') + '</td>') + '<td class="rpt-n">' + _fmtUSD(tB, '$0') + '</td></tr>';
+  if (!noTarget) {
+    for (var i2 = f.q; i2 < 4; i2++) qRows += qRow(i2, false);
+    qRows += '<tr><td>Year ' + d.contract.currentYear + ' contract target</td><td class="rpt-n">' + _fmtUSD(_rptYear1Target(d), '$0') + '</td><td class="rpt-n"></td></tr>';
+  }
+  var t1 = noTarget ? _rptQTable([70, 30], ['Contract year ' + d.contract.currentYear, 'Savings billed'], qRows) : _rptQTable([58, 21, 21], ['Contract year ' + d.contract.currentYear, 'Allocated target', 'Savings billed'], qRows);
 
   var body =
     '<h2>Contract to Date</h2>' +
@@ -4020,7 +4055,7 @@ function _rptQFuelDetailPages(n, d, f, kind) {
     '<tr class="rpt-tot"><td>' + totLabel + '</td><td class="rpt-n">' + _rptQN(t.bl) + '</td><td class="rpt-n">' + _rptQN(t.cur) + '</td>' + totCh +
     (kind === 'electric' ? '<td class="rpt-n">' + _rptQN(t.kwBl) + '</td><td class="rpt-n">' + _rptQN(t.kwCur) + '</td>' : '') +
     '<td class="rpt-n">' + _fmtUSD(t.cBl, '$0') + '</td><td class="rpt-n">' + _fmtUSD(t.cCur, '$0') + '</td>' + _rptQSavTd(t.sav) + '</tr>';
-  var uh = kind === 'propane' ? 'delivered (gal)' : K.unit;
+  var uh = kind === 'propane' ? _rptPropaneUseWord(d) + ' (gal)' : K.unit;
   var heads = ['Building', 'Baseline<br>' + uh, 'Actual<br>' + uh, 'Use change<br>(%)'].concat(kind === 'electric' ? ['Baseline<br>Actual&nbsp;kW', 'Actual&nbsp;kW'] : [], [_rptCostHeads(d).bl, _rptCostHeads(d).cur, _rptCostHeads(d).sav]);
   var widths = kind === 'electric' ? _RPT_Q_W_FUEL_ELEC : _RPT_Q_W_FUEL;
   var names = blds.map(function (b) {
@@ -4246,14 +4281,14 @@ function _rptQMethodPage(n, d, f, letter) {
     (_rptHasValue(d.project.blStart) && _rptHasValue(d.project.blEnd) ? li('<strong>Baseline model.</strong> A weather model is fitted to the use of each electricity and gas meter from ' + _escHtml(d.project.blStart) + ' through ' + _escHtml(d.project.blEnd) + '. Operating hours and set points are not adjusted.') : '') +
     li('<strong>Weather.</strong> ' + _rptQWeatherMethod(d, f)) +
     li('<strong>Savings.</strong> ' + _rptQSavingsFormula(d)) +
-    li('<strong>Building target.</strong> A building' + apos + 's target is its share of the allocated target, in proportion to its baseline cost.') +
+    (_rptNoTarget(d) ? '' : li('<strong>Building target.</strong> A building' + apos + 's target is its share of the allocated target, in proportion to its baseline cost.')) +
     (_rptYear1Target(d) > 0 ? li('<strong>Contract totals.</strong> Year ' + d.contract.currentYear + ' is savings billed to date plus the remaining targets. The Year ' + d.contract.currentYear + ' contract target, ' + _fmtUSD(_rptYear1Target(d), '$0') + ', is the sum of the four quarterly allocated targets' + (_rptHasValue(d.contract.escalation) ? '; later years escalate it ' + _escHtml(d.contract.escalation) + '% a year, as the Agreement states' : '') + '.') : '') +
     li('<strong>Site EUI, annualized.</strong> Annualized use is the use of the months reported to date &times; 12 &divide; the number of those months. The baseline covers the same calendar months of ' + (d.period.year - 1) + '.') +
     (_rptQMedianText(d) ? li('<strong>National median.</strong> ' + _rptQMedianText(d).replace(/National median, ([^:]*): /g, 'The national median for $1 is ')) : '') +
     '</ul>' +
     '<h2>Terms</h2>' +
     '<ul style="margin:2px 0 4px 20px;padding:0;font-size:13px;line-height:1.3">' +
-    [t.baseline, [t.measured, t.negative, t.sign].join(' '), [t.target, t.baselineCost, t.actualCost, t.targetCost, t.belowTarget].join(' '), [t.billed, t.share, t.savTarget].filter(Boolean).join(' '), t.degreeDays, [t.billedKw, t.actualKw, t.facilitiesKw].join(' '), [t.kwCost, t.totalUtility, t.normalized, t.loadFactor].join(' '), t.eui, [t.units, t.baseCols, t.setPoint, t.occupied].join(' ')].map(li).join('') +
+    [t.baseline, [t.measured, t.negative, t.sign].join(' '), [t.target, t.baselineCost, t.actualCost, t.targetCost, t.belowTarget].filter(Boolean).join(' '), [t.billed, t.share, t.savTarget].filter(Boolean).join(' '), t.degreeDays, [t.billedKw, t.actualKw, t.facilitiesKw].join(' '), [t.kwCost, t.totalUtility, t.normalized, t.loadFactor].join(' '), t.eui, [t.units, t.propane, t.baseCols, t.setPoint, t.occupied].filter(Boolean).join(' ')].map(li).join('') +
     (_rptContractPeriodText(d) || _rptContractProgressText(d)
       ? li([_rptContractPeriodText(d) ? 'Contract period: ' + _rptContractPeriodText(d) + '.' : '', _rptContractProgressText(d) ? 'Contract time elapsed: ' + _rptContractProgressText(d) + '.' : ''].filter(Boolean).join(' '))
       : '') +
@@ -4633,6 +4668,7 @@ function _rptQuarterReportHTML(d, s) {
   var c = { d: d, f: _rptQFacts(d), s: s, n: 1, appendixLetters: _rptAppendixCounter(), appMap: {} };
   var st = { total: 0, titles: {}, keys: {} };
   var run = null;
+  d.leftOutSections = [];
   var flush = function () {
     if (run) _rptQPackRun(run, d, st, pages);
     run = null;
@@ -4643,10 +4679,15 @@ function _rptQuarterReportHTML(d, s) {
     var emptyPage = function (text) {
       return { html: rptPage(c.n, sec.label, _rptQNote(_escHtml(text)), { data: d, letterhead: false, label: 'Page ' + c.n + ' - ' + sec.label }), pageCount: 1 };
     };
+    // leaveOutWhenEmpty: a section whose only content would be "No ... data in <quarter>" is left out of a report with no presented record (a
+    // client file holds no empty section, 2026-12-23); the contents page lists only the pages that exist. The site names the section above the
+    // preview (d.leftOutSections, _showPreview). A presented report is built as it was.
+    var leaveOut = !!sec.leaveOutWhenEmpty && !d.printed;
     var empty = sec.qEmpty ? sec.qEmpty(d) : null;
-    var r = empty ? emptyPage(empty) : sec.qRender(c);
+    var r = empty ? (leaveOut ? null : emptyPage(empty)) : sec.qRender(c);
     // A checked section with nothing to print still prints its page, with the plain statement of the row (qNone).
-    if (!r && sec.qNone) r = emptyPage(sec.qNone(d));
+    if (!r && sec.qNone && !leaveOut) r = emptyPage(sec.qNone(d));
+    if (!r && leaveOut) d.leftOutSections.push(sec.label);
     if (!r) return;
     if (typeof r === 'string') r = { html: r, pageCount: 1 };
     c.n += r.pageCount;
@@ -4663,7 +4704,10 @@ function _rptQuarterReportHTML(d, s) {
           _rptQUnits(pt.body).forEach(function (u, ui) {
             // leadTitle: the page title of the source page names the unit (a building summary has no other name).
             // leadFirst: the first block of the section carries the section heading, so a heading always precedes the first table.
-            var lead = ui === 0 && (sec.leadTitle || (sec.leadFirst && pt.packFirst && !/ \(continued\)$/.test(pt.title)) || (!u.head && !u.keep)) ? '<h2' + (sec.leadTitle ? ' style="margin:4px 0 2px"' : '') + '>' + pt.title.replace(/ \(continued\)$/, '') + '</h2>' : '';
+            // leadNumbered: a section that starts below the section before it prints its own numbered heading and is in the contents (2026-12-23: the
+            // natural gas chart printed under "Electricity Use Detail"). A presented report is built as it was.
+            var numbered = _rptQFloorOn && sec.leadNumbered && pi === 0 && ui === 0;
+            var lead = numbered ? '<h2' + _rptOutlineMark('1') + '>' + base + '</h2>' : ui === 0 && (sec.leadTitle || (sec.leadFirst && pt.packFirst && !/ \(continued\)$/.test(pt.title)) || (!u.head && !u.keep)) ? '<h2' + (sec.leadTitle ? ' style="margin:4px 0 2px"' : '') + '>' + pt.title.replace(/ \(continued\)$/, '') + '</h2>' : '';
             run.units.push({ html: u.html, lead: lead, leadAlways: !!sec.leadTitle, head: lead ? 'h2' : u.head, key: sec.key, title: base, first: pt.packFirst, label: pt.label, newPage: !!(sec.ownPage || (_rptQFloorOn && sec.flowStrict)) && pi === 0 && ui === 0 });
           });
         });
@@ -4677,22 +4721,23 @@ function _rptQuarterReportHTML(d, s) {
   flush();
   // data-q-fit marks every page the quarterly packer laid out: _rptQMeasureH sized them at the CSS sizes, with no font floor, so
   // showReportOverlay (Report History open and re-export) must not run _rptApplyMinFontFloor on them (it makes the tables wrap and clip).
-  var finished = _rptQThSameCase(_rptQNoBreakMinus(_rptFinishPages(pages.join('\n'), { data: d, titleSections: true, tocPage: { data: d, letterhead: false } })));
+  var finished = _rptQThSameCase(_rptQNoBreakMinus(_rptFinishPages(pages.join('\n'), { data: d, titleSections: true, tocPage: { data: d, letterhead: false } })), _rptPropaneUseWord(d));
   // A report with no presented record has the 10 pt floor written into its text; a presented one keeps the sizes it printed with.
   return (_rptQFloorOn ? _rptQBakeFloor(finished) : finished).replace(/<div class="rpt-page([^"]*)"/g, '<div class="rpt-page$1" data-q-fit="1"');
   } finally {
     _rptQFloorOn = prevFloorOn;
   }
 }
-// _rptQThSameCase(html): every table header cell prints in the case it is written in, so all tables use one header case.
-function _rptQThSameCase(html) {
+// _rptQThSameCase(html, propaneWord): every table header cell prints in the case it is written in, so all tables use one header case.
+// propaneWord ('used' or 'delivered', _rptPropaneUseWord) is the word of the propane gallons column.
+function _rptQThSameCase(html, propaneWord) {
   // Sentence case: a word of this list is written in lower case unless it starts the header; "Gal" and "Gallon" are "gal".
   var lowerWords = /^(Cost|Therms?|Feet|Measured|Utility|Factor|Baseline|Actual|Electric|Gas|Propane|Saved)$/;
   return html.replace(/<th(\s[^>]*)?>([\s\S]*?)<\/th>/g, function (m, attrs, inner) {
     attrs = attrs || '';
     var started = false;
     // Propane is a delivery, not a use: the column that holds gallons says so (Matt, 2026-11-08).
-    if (/^\s*Propane Gal(lons)?\s*$/.test(inner)) inner = 'Propane delivered (gal)';
+    if (/^\s*Propane Gal(lons)?\s*$/.test(inner)) inner = 'Propane ' + (propaneWord || 'delivered') + ' (gal)';
     inner = inner
       .split(/(<[^>]*>)/)
       .map(function (seg) {
@@ -5167,7 +5212,7 @@ function _rptQAppendixCPage(n, d, f, letter) {
 
 // The text for a section with nothing to print in the quarter. Plain facts, named from the quarter label.
 function _rptQHasCom(d, com) {
-  return d.buildings.some(function (b) {
+  return (d.buildings || []).some(function (b) {
     return b[com] && b[com].monthly && b[com].monthly.length > 0;
   });
 }
@@ -5538,7 +5583,7 @@ function _rptQHeroCharts(d, f) {
       value: acts[i] != null ? acts[i] : 0,
       target: qT[i] || 0,
       // A report with no presented record prints "Target" and the amount on two lines: at 10 pt one line is wider than its slot and runs into the next label.
-      sub: _rptQFloorOn ? ['Target', _fmtUSD(qT[i] || 0, '$0')] : ['Target ' + _fmtUSD(qT[i] || 0, '$0')],
+      sub: _rptNoTarget(d) ? [] : _rptQFloorOn ? ['Target', _fmtUSD(qT[i] || 0, '$0')] : ['Target ' + _fmtUSD(qT[i] || 0, '$0')],
     });
   }
   var chartH = _rptQFloorOn ? 142 : 128;
@@ -5571,6 +5616,7 @@ function rptPageCover(n, d) {
   const _uq = _rptUnpresentedQuarter(d);
   const _qf = _uq ? _rptQFacts(d) : null;
   const _sav = _uq ? _qf.rowsMeasured : d.totals.savings;
+  const _noTarget = _rptNoTarget(d); // no allocated target: no target sentence, box, gauge or finding
   // A quarterly report compares with the quarter target; an annual report with the annual target.
   const _isQRpt = d.period.type === 'quarterly';
   const _vsWord = _isQRpt ? 'Q' + q : d.period.year || '';
@@ -5615,7 +5661,7 @@ function rptPageCover(n, d) {
   const contractYrLabel = 'Year ' + d.contract.currentYear + ' of ' + d.contract.years;
   const perfWord = pctOfTarget >= 100 ? 'exceeding' : pctOfTarget >= 80 ? 'approaching' : 'below';
   const narrative = _uq
-    ? 'This report covers the energy performance of <strong>' + _escHtml(d.project.client) + '</strong> for ' + _escHtml(d.period.label) + '. This is ' + contractYrLabel + ' of the savings contract. Across all ' + _nBldgs + ' buildings, savings measured were <strong>' + _fmtUSD(_sav, '$0') + '</strong> against the allocated target of <strong>' + _fmtUSD(target, '$0') + '</strong>. ' + _rptQMonthStory(_qf)
+    ? 'This report covers the energy performance of <strong>' + _escHtml(d.project.client) + '</strong> for ' + _escHtml(d.period.label) + '. This is ' + contractYrLabel + ' of the savings contract. Across all ' + _nBldgs + ' buildings, savings measured were <strong>' + _fmtUSD(_sav, '$0') + '</strong>' + (_noTarget ? '' : ' against the allocated target of <strong>' + _fmtUSD(target, '$0') + '</strong>') + '. ' + _rptQMonthStory(_qf)
     :
     'This report covers energy performance for <strong>' +
     _escHtml(d.project.client) +
@@ -5711,7 +5757,7 @@ function rptPageCover(n, d) {
           return k === 'over' || k === 'short';
         });
   const _belowN = _belowPrinted !== null ? _belowPrinted : below.length;
-  if (_belowN) {
+  if (_belowN && !_noTarget) {
     findings.push({
       icon: 'rpt-fi-warn',
       text:
@@ -5748,7 +5794,7 @@ function rptPageCover(n, d) {
         '.',
     });
   }
-  if (findings.length < 3) {
+  if (findings.length < 3 && !_noTarget) {
     findings.push({
       icon: 'rpt-fi-up',
       text:
@@ -5979,7 +6025,8 @@ function rptPageCover(n, d) {
     // Presented-to-client line (WP-04a): filled by _rptRefreshPresentedUI() when the period is marked.
     // A presented cover printed no such line.
     (_rptPresentedLook(d) ? '' : _rptPresentedLineHTML(_rptPresentedNoticeOf(d, d.period.yearMonths || []))) +
-    // Target vs Actual + progress bar
+    // Target vs Actual + progress bar (a project with no target has neither: the big figure above is the result)
+    (_noTarget ? '' :
     '<div class="rpt-vs-box">' +
     '<div class="rpt-vs-side">' +
     '<div class="rpt-vs-val" style="color:' +
@@ -6001,9 +6048,9 @@ function rptPageCover(n, d) {
     (_isQRpt ? (_uq ? ' Allocated Target' : ' Target') : ' Annual Target') +
     '</div>' +
     '</div>' +
-    '</div>' +
+    '</div>') +
     // A bar with no fill (savings at or below $0) is an empty gray box, so it is left out.
-    (_uq && pctOfTarget <= 0
+    (_uq && (pctOfTarget <= 0 || _noTarget)
       ? ''
       : '<div class="rpt-progress-bar">' +
         '<div class="rpt-progress-fill ' +
@@ -6020,7 +6067,7 @@ function rptPageCover(n, d) {
     '<div style="margin-top:6px">' +
     '<div style="font-size:11px;font-weight:700;color:var(--rpt-blue);text-transform:uppercase;letter-spacing:0.5px;margin-bottom:4px;">Portfolio Metrics</div>' +
     '<div class="rpt-gauge-row">' +
-    gaugeSVG(pctOfTarget, 'var(--rpt-green)', _uq ? 'Savings vs Target' : 'vs Target', pctOfTarget + '%') +
+    (_noTarget ? '' : gaugeSVG(pctOfTarget, 'var(--rpt-green)', _uq ? 'Savings vs Target' : 'vs Target', pctOfTarget + '%')) +
     (_uq
       ? gaugeSVG(Math.abs(_energyChg), _energyChg > 0 ? 'var(--rpt-red)' : 'var(--rpt-green)', 'Electricity Use Change', _signedPct(_energyChg)) +
         gaugeSVG(Math.abs(_euiChg), _euiChg > 0 ? 'var(--rpt-red)' : 'var(--rpt-green)', 'Q' + _qf.q + ' Site EUI Change', _signedPct(_euiChg))
@@ -6122,6 +6169,7 @@ function rptPageFinancial(n, d) {
   const _uq = _rptUnpresentedQuarter(d);
   const _meas = _uq ? _rptMeasuredTotal(d) : d.totals.savings;
   const _measPct = _uq ? _rptMeasuredPct(d) : d.totals.savingsPct;
+  const _noTgt = _rptNoTarget(d); // no allocated target: no Target cost column, no "billed + targets" columns, no Savings to Date vs Projected table
   const pw = _rptPeriodWords(d);
   const qLabel = d.period.type === 'quarterly' ? _rptQuarterLabel(q, d.period.year) : d.period.year || '';
   // Both figures below come from the ONE shared projection (_rptContractProjection ->
@@ -6197,9 +6245,7 @@ function rptPageFinancial(n, d) {
         '<td class="rpt-n" contenteditable="true">' +
         _fmtUSD(_rptBldgCostShown(d, b, 'blCost'), '$0') +
         '</td>' +
-        '<td class="rpt-n" contenteditable="true">' +
-        _fmtUSD(bldgProjCost, '$0') +
-        '</td>' +
+        (_noTgt ? '' : '<td class="rpt-n" contenteditable="true">' + _fmtUSD(bldgProjCost, '$0') + '</td>') +
         '<td class="rpt-n" contenteditable="true">' +
         _fmtUSD(_rptBldgCostShown(d, b, 'curCost'), '$0') +
         '</td>' +
@@ -6262,9 +6308,7 @@ function rptPageFinancial(n, d) {
     '<td class="rpt-n" contenteditable="true">' +
     _fmtUSD(d.totals.blCost, '$0') +
     '</td>' +
-    '<td class="rpt-n" contenteditable="true">' +
-    _fmtUSD(totProjCost, '$0') +
-    '</td>' +
+    (_noTgt ? '' : '<td class="rpt-n" contenteditable="true">' + _fmtUSD(totProjCost, '$0') + '</td>') +
     '<td class="rpt-n" contenteditable="true">' +
     _fmtUSD(d.totals.curCost, '$0') +
     '</td>' +
@@ -6284,10 +6328,10 @@ function rptPageFinancial(n, d) {
   const bldgTable =
     '<table class="rpt-table rpt-table-wrap" contenteditable="false" style="font-size:10px;width:100%;table-layout:fixed">' +
     '<thead><tr style="text-align:center;white-space:normal;word-wrap:normal;word-break:keep-all;overflow-wrap:normal;hyphens:none;line-height:1.2">' +
-    '<th style="width:' + (_manyBldgs ? 22 : _uq ? 27 : 22) + '%">Building</th>' +
+    '<th style="width:' + ((_manyBldgs ? 22 : _uq ? 27 : 22) + (_noTgt ? 9 : 0)) + '%">Building</th>' +
     '<th class="rpt-n" style="width:' + (_uq ? 8 : 9) + '%">' + (_uq ? 'Area<br>(ft&sup2;)' : _rptPresentedLook(d) ? 'Sq Ft' : 'Square<br>Feet') + '</th>' +
     '<th class="rpt-n" style="width:10%">' + (_uq ? _rptCostHeads(d).bl : 'Baseline<br>Cost') + '</th>' +
-    '<th class="rpt-n" style="width:' + (_uq ? 9 : 11) + '%">' + (_uq ? 'Target<br>cost' : 'Projected<br>Cost') + '</th>' +
+    (_noTgt ? '' : '<th class="rpt-n" style="width:' + (_uq ? 9 : 11) + '%">' + (_uq ? 'Target<br>cost' : 'Projected<br>Cost') + '</th>') +
     '<th class="rpt-n" style="width:10%">' + (_uq ? _rptCostHeads(d).cur : 'Actual<br>Cost') + '</th>' +
     '<th class="rpt-n" style="width:' + (_uq ? 11 : 12) + '%">' +
     qLabel +
@@ -6309,17 +6353,17 @@ function rptPageFinancial(n, d) {
   // -- CSC Compensation table --
   const cscTable = !d.contract.hasCsc
     ? ''
-    : '<table class="rpt-table' + (_uq && !pw.isAnnual ? ' rpt-table-wrap' : '') + '" contenteditable="false"' + (_uq && !pw.isAnnual ? ' style="font-size:10px;width:100%;table-layout:fixed" data-dx-widths="34,22,22,22"' : '') + '>' +
-    (_uq && !pw.isAnnual ? '<colgroup><col style="width:34%"><col style="width:22%"><col style="width:22%"><col style="width:22%"></colgroup>' : '') +
+    : '<table class="rpt-table' + (_uq && !pw.isAnnual ? ' rpt-table-wrap' : '') + '" contenteditable="false"' + (_uq && !pw.isAnnual ? ' style="font-size:10px;width:100%;table-layout:fixed" data-dx-widths="' + (_noTgt ? '60,40' : '34,22,22,22') + '"' : '') + '>' +
+    (_uq && !pw.isAnnual ? (_noTgt ? '<colgroup><col style="width:60%"><col style="width:40%"></colgroup>' : '<colgroup><col style="width:34%"><col style="width:22%"><col style="width:22%"><col style="width:22%"></colgroup>') : '') +
     '<thead><tr>' +
     '<th>' + (_uq ? 'Item' : '') + '</th>' +
     '<th class="rpt-n">' +
     (_uq ? qLabel + ' billed' : pw.unit) +
     '</th>' +
-    (pw.isAnnual ? '' : '<th class="rpt-n">' + (_uq ? 'Year ' + (d.contract.currentYear || 1) + ' (billed + targets)' : 'Annualized') + '</th>') +
-    '<th class="rpt-n">' +
+    (pw.isAnnual || _noTgt ? '' : '<th class="rpt-n">' + (_uq ? 'Year ' + (d.contract.currentYear || 1) + ' (billed + targets)' : 'Annualized') + '</th>') +
+    (_noTgt ? '' : '<th class="rpt-n">' +
     contractYrs +
-    (_uq ? '-Year total (billed + targets)' : '-Year Total') + '</th>' +
+    (_uq ? '-Year total (billed + targets)' : '-Year Total') + '</th>') +
     '</tr></thead>' +
     '<tbody>' +
     '<tr>' +
@@ -6329,10 +6373,8 @@ function rptPageFinancial(n, d) {
     '<td class="rpt-n ' + (_uq ? _rptQSavCls(d.totals.savings) : 'rpt-g') + '" contenteditable="true">' +
     _fmtUSD(d.totals.savings, '$0') +
     '</td>' +
-    (pw.isAnnual ? '' : '<td class="rpt-n" contenteditable="true">' + _fmtUSD(annSavings, '$0') + '</td>') +
-    '<td class="rpt-n" contenteditable="true">' +
-    _fmtUSD(yrTotalSavings, '$0') +
-    '</td>' +
+    (pw.isAnnual || _noTgt ? '' : '<td class="rpt-n" contenteditable="true">' + _fmtUSD(annSavings, '$0') + '</td>') +
+    (_noTgt ? '' : '<td class="rpt-n" contenteditable="true">' + _fmtUSD(yrTotalSavings, '$0') + '</td>') +
     '</tr>' +
     '<tr>' +
     '<td contenteditable="true">' + (_rptPresentedLook(d) ? 'CSC' : 'Control Service Company') + ' (' +
@@ -6341,22 +6383,18 @@ function rptPageFinancial(n, d) {
     '<td class="rpt-n" contenteditable="true">' +
     _fmtUSD(cscAmt, '$0') +
     '</td>' +
-    (pw.isAnnual ? '' : '<td class="rpt-n" contenteditable="true">' + _fmtUSD(cscAnnAmt, '$0') + '</td>') +
-    '<td class="rpt-n" contenteditable="true">' +
-    _fmtUSD(yrTotalCsc, '$0') +
-    '</td>' +
+    (pw.isAnnual || _noTgt ? '' : '<td class="rpt-n" contenteditable="true">' + _fmtUSD(cscAnnAmt, '$0') + '</td>') +
+    (_noTgt ? '' : '<td class="rpt-n" contenteditable="true">' + _fmtUSD(yrTotalCsc, '$0') + '</td>') +
     '</tr>' +
     '<tr' + (_uq ? '' : ' class="rpt-tot"') + '>' +
-    '<td contenteditable="true">' + (_uq ? 'District share (' : 'Client Net (') +
+    '<td contenteditable="true">' + (_uq ? _rptClientShareName(d) + ' share (' : 'Client Net (') +
     _escHtml(d.contract.clientPct) +
     '%)</td>' +
     '<td class="rpt-n ' + (_uq ? _rptQSavCls(clientAmt) : 'rpt-g') + '" contenteditable="true">' +
     _fmtUSD(clientAmt, '$0') +
     '</td>' +
-    (pw.isAnnual ? '' : '<td class="rpt-n" contenteditable="true">' + _fmtUSD(clientAnnAmt, '$0') + '</td>') +
-    '<td class="rpt-n" contenteditable="true">' +
-    _fmtUSD(yrTotalClient, '$0') +
-    '</td>' +
+    (pw.isAnnual || _noTgt ? '' : '<td class="rpt-n" contenteditable="true">' + _fmtUSD(clientAnnAmt, '$0') + '</td>') +
+    (_noTgt ? '' : '<td class="rpt-n" contenteditable="true">' + _fmtUSD(yrTotalClient, '$0') + '</td>') +
     '</tr>' +
     '</tbody>' +
     '</table>';
@@ -6447,7 +6485,7 @@ function rptPageFinancial(n, d) {
   const bodyHTML =
     (_uq
       ? '<p contenteditable="true" style="font-size:14px;color:var(--rpt-page-text);line-height:1.6;margin:0 0 8px">' +
-        qLabel + ' savings measured were <strong>' + _fmtUSD(_meas, '$0') + '</strong> against the allocated target of <strong>' + _fmtUSD(qTarget, '$0') + '</strong>. Savings billed this quarter were <strong>' + _fmtUSD(d.totals.savings, '$0') + '</strong>. Savings billed to date are <strong>' + _fmtUSD(_rptBilledToDate(d.contract, q), '$0') + '</strong>.</p>'
+        qLabel + ' savings measured were <strong>' + _fmtUSD(_meas, '$0') + '</strong>' + (_noTgt ? '' : ' against the allocated target of <strong>' + _fmtUSD(qTarget, '$0') + '</strong>') + '. Savings billed this quarter were <strong>' + _fmtUSD(d.totals.savings, '$0') + '</strong>. Savings billed to date are <strong>' + _fmtUSD(_rptBilledToDate(d.contract, q), '$0') + '</strong>.</p>'
       : '<p contenteditable="true" style="font-size:14px;color:var(--rpt-page-text);line-height:1.6;margin:0 0 8px">This page summarizes the financial performance of each building in the portfolio for the reporting period. Baseline costs represent the expected energy spend based on historical consumption adjusted for weather. Projected costs reflect the target spend based on the contracted savings percentage. Current costs are the actual utility charges during the period. The difference between baseline and current represents verified cost avoidance.</p>') +
     '<h2>Building Performance</h2>' +
     bldgTable +
@@ -6458,7 +6496,7 @@ function rptPageFinancial(n, d) {
     qtrTable +
     (d.contract.hasCsc ? '<h2>' + (_rptPresentedLook(d) ? 'CSC Compensation' : 'Control Service Company Compensation') + '</h2>' : '') +
     cscTable +
-    (_uq && !pw.isAnnual ? '<h2>Savings to Date vs Projected</h2>' + _rptQSavingsToDateTable(d, _rptQFacts(d)) : '') +
+    (_uq && !pw.isAnnual && !_noTgt ? '<h2>Savings to Date vs Projected</h2>' + _rptQSavingsToDateTable(d, _rptQFacts(d)) : '') +
     '';
   // fix/report-quarterly-restructure (2026-09-09), Part B item 1: the "Monthly Cost Breakdown"
   // table that used to render here read every b[com].monthly entry (the RAW full-post-baseline-
@@ -6703,7 +6741,7 @@ function rptPageSavingsPerformance(n, d) {
     (_uq ? 'Actual kW<br>(sum of<br>3 months)' : _rptUnit('kW')) +
     '</th>' +
     '<th class="rpt-n" style="width:9%">Therms</th>' +
-    '<th class="rpt-n" style="width:9%">' + (_uq ? 'Propane<br>delivered<br>(gal)' : 'Propane<br>Gallons') + '</th>' +
+    '<th class="rpt-n" style="width:9%">' + (_uq ? 'Propane<br>' + _rptPropaneUseWord(d) + '<br>(gal)' : 'Propane<br>Gallons') + '</th>' +
     '<th class="rpt-n" style="width:15%">' + (_uq ? _rptCostHeads(d).both : 'Cost') + '</th>' +
     '<th class="rpt-n" style="width:15%">' + (_uq ? 'Site EUI, ' + _rptQuarterLabel(d.period.quarter, d.period.year).replace(' ', '&nbsp;') + '<br>(kBtu/ft&sup2;)' : 'Site Energy<br>Use Intensity') + '</th>' +
     '<th class="rpt-n" style="width:13%">' + (_uq ? 'Savings, %<br>of baseline cost' : 'vs<br>Baseline') + '</th>' +
@@ -6813,7 +6851,7 @@ function rptPageSavingsPerformance(n, d) {
     '</th>' +
     '<th class="rpt-n">' + (_uq ? 'Actual kW<br>(sum of<br>3 months)' : 'kW') + '</th>' +
     '<th class="rpt-n">Therms</th>' +
-    '<th class="rpt-n">' + (_uq ? 'Propane delivered (gal)' : 'Propane Gallons') + '</th>' +
+    '<th class="rpt-n">' + (_uq ? 'Propane ' + _rptPropaneUseWord(d) + ' (gal)' : 'Propane Gallons') + '</th>' +
     '<th class="rpt-n">' + (_uq ? _rptCostHeads(d).both : 'Cost') + '</th>' +
     '<th class="rpt-n">' + (_uq ? 'Site EUI, ' + _rptQuarterLabel(d.period.quarter, d.period.year).replace(' ', '&nbsp;') + '<br>(kBtu/ft&sup2;)' : 'Site Energy Use Intensity') + '</th>' +
     '</tr></thead>' +
@@ -7592,7 +7630,7 @@ function rptPageObservations(n, d) {
   const summaryPara = _pSummary
     ? '<p contenteditable="true">' + _escHtml(_pSummary) + '</p>'
     : _uq
-    ? '<p contenteditable="true">During ' + periodLabel + ', ' + clientName + ' measured savings of ' + _fmtUSD(_qf.rowsMeasured, '$0') + ' against the period target of ' + _fmtUSD(_qf.target, '$0') + '. ' + _rptCountWord(_qf.saved.length) + ' of ' + totalBldgs + ' building' + (totalBldgs !== 1 ? 's' : '') + ' saved against baseline.</p>'
+    ? '<p contenteditable="true">During ' + periodLabel + ', ' + clientName + ' measured savings of ' + _fmtUSD(_qf.rowsMeasured, '$0') + (_rptNoTarget(d) ? '' : ' against the period target of ' + _fmtUSD(_qf.target, '$0')) + '. ' + _rptCountWord(_qf.saved.length) + ' of ' + totalBldgs + ' building' + (totalBldgs !== 1 ? 's' : '') + ' saved against baseline.</p>'
     :
     '<p contenteditable="true">' +
       'During ' +
@@ -8759,7 +8797,7 @@ function rptPageYearToDate(n, d) {
       _rows += _totalRow('Total measured, ' + _rangeText, _rowsRounded);
       // The billed figure is printed once (v253), on the last row.
       if (_diff) _rows += _lineRow('Difference (measured minus billed), ' + _qsText, _diff);
-      _rows += '<tr class="rpt-tot"><td colspan="3">Savings billed to date' + (_diff ? ' (' + _qsText + ', presented to the District)' : '') + '</td>' + _rptQSavTd(_tSav) + '</tr>';
+      _rows += '<tr class="rpt-tot"><td colspan="3">Savings billed to date' + (_diff ? ' (' + _qsText + ', presented to the ' + _rptClientShareName(d).replace('Client', 'client') + ')' : '') + '</td>' + _rptQSavTd(_tSav) + '</tr>';
     }
     trendTable =
       '<table class="rpt-table" style="font-size:10px"><thead><tr><th>Month</th><th class="rpt-n">' + (_rptPresentedLook(d) ? 'Baseline Cost' : _rptCostHeads(d).bl) + '</th><th class="rpt-n">' + (_rptPresentedLook(d) ? 'Actual Cost' : _rptCostHeads(d).cur) + '</th>' + (_dropSav ? '' : '<th class="rpt-n">' + (_rptPresentedLook(d) ? 'Savings $' : _rptCostHeads(d).sav) + '</th>') + '</tr></thead><tbody>' +
@@ -9800,7 +9838,7 @@ function _rptQBuildingSummaryPage(n, d, b, f) {
   if (b.gas && b.gas.monthly && b.gas.monthly.length)
     fuels.push({ k: 'gas', name: 'Natural gas (therms)', o: b.gas, bl: _rptShownUse(d, b, 'gas', 'bl'), cur: _rptShownUse(d, b, 'gas', 'cur'), xbl: b.gas.thermsBl, xcur: b.gas.thermsCur, usd: parts.gas });
   if (b.propane && b.propane.monthly && b.propane.monthly.length)
-    fuels.push({ k: 'propane', name: 'Propane delivered (gal)', o: b.propane, bl: _rptShownUse(d, b, 'propane', 'bl'), cur: _rptShownUse(d, b, 'propane', 'cur'), xbl: b.propane.galBl, xcur: b.propane.galCur, usd: parts.propane });
+    fuels.push({ k: 'propane', name: 'Propane ' + _rptPropaneUseWord(d) + ' (gal)', o: b.propane, bl: _rptShownUse(d, b, 'propane', 'bl'), cur: _rptShownUse(d, b, 'propane', 'cur'), xbl: b.propane.galBl, xcur: b.propane.galCur, usd: parts.propane });
   var totUsd = parts.total || 0;
   // Electricity is two rows: the use (kWh) and the demand (billed kW), each with its own change and savings.
   var sumRows = fuels.slice();
@@ -9818,7 +9856,7 @@ function _rptQBuildingSummaryPage(n, d, b, f) {
   var heads = ['Month'];
   var widths = [12];
   fuels.forEach(function (x) {
-    var nm = x.name.split(' (')[0].replace(' use', '');
+    var nm = x.name.split(' (')[0].replace(/ use$/, ''); // the end only: "Propane used" keeps its word
     var un = (x.name.match(/\(([^)]*)\)$/) || ['', ''])[1];
     heads.push(nm + ' baseline (' + un + ')', nm + ' actual (' + un + ')');
   });
@@ -10668,6 +10706,7 @@ function rptPageBuildingSummary(n, d, b, opts) {
         printed: _rptCommCounts[meter.commodity] === 1 ? rptPrintedMeterCells(d, b.id, meter.commodity) : undefined,
         // The earlier presented look prints the columns of the presented table (lib/perf-table.js presentedLook).
         presentedLook: _rptPresentedLook(d),
+        propaneWord: _rptPropaneUseWord(d), // the propane use column: "used" (spread over the days since the previous delivery) or, in a presented report, "delivered"
         // The printed months of the building (one meter of this fuel = the building figure), so a month reads the same on every page.
         shownUse: _rptCommCounts[meter.commodity] === 1 ? _rptShownMeterUse(d, b, meter.commodity) : undefined,
       });
@@ -14440,6 +14479,8 @@ const REPORT_SECTIONS = [
   // c = { d, f, s, n (page number), appendixLetters (_rptAppendixCounter: the next appendix letter), appMap }. qRender returns a page string, or
   // { html, pageCount, tagged } (tagged: the html already carries data-section on each page), or null for no page.
   // sameAs: the row has no page of its own; the preview sidebar shows the page of the named row.
+  // leaveOutWhenEmpty: with nothing to print (qEmpty text or no page) the row prints nothing in a report with no presented record, not a
+  // "No ... data" page. A row without it (Approved Changes: a true statement) prints its statement.
   {
     key: 'cover',
     label: 'Cover Page',
@@ -14509,6 +14550,7 @@ const REPORT_SECTIONS = [
     flow: true,
     label: 'BAS Set Points & Schedules',
     group: 'Main',
+    leaveOutWhenEmpty: true,
     qNone: function (d) {
       return 'No set point or schedule data in ' + _rptQuarterLabel(d.period.quarter, d.period.year) + '.';
     },
@@ -14536,6 +14578,7 @@ const REPORT_SECTIONS = [
     leadFirst: true,
     label: 'Per-Building Meter Performance',
     group: 'Buildings',
+    leaveOutWhenEmpty: true,
     qNone: function (d) {
       return 'No meter data in ' + _rptQuarterLabel(d.period.quarter, d.period.year) + '.';
     },
@@ -14556,8 +14599,10 @@ const REPORT_SECTIONS = [
   {
     key: 'electricDetail',
     flow: true,
+    leadNumbered: true,
     label: 'Electricity Use Detail',
     group: 'Commodity',
+    leaveOutWhenEmpty: true,
     qEmpty: _rptQNoCom('electric', 'electricity'),
     qRender: function (c) {
       return _rptQFuelDetailPages(c.n, c.d, c.f, 'electric');
@@ -14566,8 +14611,10 @@ const REPORT_SECTIONS = [
   {
     key: 'gasDetail',
     flow: true,
+    leadNumbered: true,
     label: 'Natural Gas Use Detail',
     group: 'Commodity',
+    leaveOutWhenEmpty: true,
     qEmpty: _rptQNoCom('gas', 'gas'),
     qRender: function (c) {
       return _rptQFuelDetailPages(c.n, c.d, c.f, 'gas');
@@ -14576,8 +14623,10 @@ const REPORT_SECTIONS = [
   {
     key: 'propaneDetail',
     flow: true,
+    leadNumbered: true,
     label: 'Propane Use Detail',
     group: 'Commodity',
+    leaveOutWhenEmpty: true,
     qEmpty: _rptQNoCom('propane', 'propane'),
     qRender: function (c) {
       return _rptQFuelDetailPages(c.n, c.d, c.f, 'propane');
@@ -14728,6 +14777,9 @@ function _rptV2RefreshCoverageWarning() {
   var req = reportRequestRange(_rptSelectedPeriod(cfg)) || {};
   var cov = getReportCoverage(_rptV2ProjId, cfg.meterIds, req.startYm, req.endYm, cfg.buildingIds);
   var n = _rptV2CoverageNote(cov);
+  // The to-date figure of a quarterly report sums the earlier quarters of the year: a bill missing there also makes the report not ready.
+  var earlier = reportEarlierQuarterGaps(_rptV2ProjId, cfg.meterIds, cfg.buildingIds, req.startYm, req.endYm);
+  if (earlier.length) n = { text: (n ? n.text + '. ' : '') + earlierQuarterGapsText(earlier), warn: true };
   if (!n) return;
   warnEl.style.display = '';
   warnEl.innerHTML =

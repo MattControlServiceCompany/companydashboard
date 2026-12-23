@@ -204,7 +204,10 @@ function _showPreview(config, pagesHTML) {
     config.clientName + ' — ' + typeLabel + ' Report' + (_titleLabel ? ' (' + _titleLabel + ')' : '');
 
   var notesEl = document.getElementById('rptPreviewNotes');
-  if (notesEl) notesEl.textContent = (window._rptPreviewNoteList || []).join(' ');
+  // The sections with no data in the period are not in the report: name them here, never in the report itself.
+  var leftOut = (window._currentReportData && window._currentReportData.leftOutSections) || [];
+  var leftOutNote = leftOut.length ? ['Not in the report, no data in this period: ' + leftOut.join(', ') + '.'] : [];
+  if (notesEl) notesEl.textContent = (window._rptPreviewNoteList || []).concat(leftOutNote).join(' ');
 
   // Parse the HTML into individual pages
   // The report engine wraps each page in a div with class "rpt-page"

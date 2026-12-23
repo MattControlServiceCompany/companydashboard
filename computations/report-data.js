@@ -354,9 +354,39 @@ function reportWeatherGaps(projId, meterIds, buildingIds, yms) {
   return { reporting: Object.keys(reporting).sort(), baseline: Object.keys(baseline).sort() };
 }
 
+// reportEarlierQuarterGaps(projId, meterIds, buildingIds, reqStartYm, reqEndYm) - the bills missing in the EARLIER quarters of the same
+// calendar year, when the request is one calendar quarter after Q1 (a quarterly report). The report prints "Savings billed to date", the sum
+// of the quarters from Q1 through the quarter reported, so a quarter before it with a missing bill makes that figure incomplete (2026-12-23:
+// the Q3 report used the Q2 figure although a Q2 bill was missing). The rule is getReportCoverage (the one owner of "which bills are
+// missing"), asked for each earlier quarter. A quarter with a presented record is settled and never gaps (the same test as
+// quarterMissingBills); a quarter before the first bill has no data and never gaps (the same test as the period itself). [] = none.
+// Returns the getReportCoverage().missing items: { commodity, building, meter, ym }.
+function reportEarlierQuarterGaps(projId, meterIds, buildingIds, reqStartYm, reqEndYm) {
+  const out = [];
+  if (!reqStartYm || !reqEndYm) return out;
+  const year = reqStartYm.slice(0, 4);
+  const startMonth = Number(reqStartYm.slice(5, 7));
+  const pad = (n) => String(n).padStart(2, '0');
+  if (startMonth === 1 || (startMonth - 1) % 3 !== 0 || reqEndYm !== year + '-' + pad(startMonth + 2)) return out;
+  for (let quarter = 1; quarter < (startMonth + 2) / 3; quarter++) {
+    const yms = [1, 2, 3].map((k) => year + '-' + pad((quarter - 1) * 3 + k));
+    if (_presentedApplied(projId, yms).some((a) => a.months.length === 3)) continue;
+    const cov = getReportCoverage(projId, meterIds, yms[0], yms[2], buildingIds);
+    if (cov.hasData) cov.missing.forEach((gap) => out.push(gap));
+  }
+  return out;
+}
+
+// earlierQuarterGapsText(gaps) - the plain sentence for reportEarlierQuarterGaps(): which bill of which earlier month is missing.
+function earlierQuarterGapsText(gaps) {
+  const names = gaps.map((x) => x.commodity + ' ' + x.building + ' ' + weatherWaitingLabel([x.ym]));
+  return 'Savings billed to date also counts the earlier quarters of the year. These bills are missing: ' + names.join(', ') + '.';
+}
+
 // reportMissingInputs(projId, meterIds, buildingIds, reqStartYm, reqEndYm) - the ONE gate before a quarterly or
 // annual report is built (Matt 2026-11-03). A report is generated only when every input is there:
-//   bills   = getReportCoverage().missing (a monthly meter with no bill for a month of the range)
+//   bills   = getReportCoverage().missing (a monthly meter with no bill for a month of the range), and the bills missing in the earlier
+//             quarters of the year (reportEarlierQuarterGaps: "Savings billed to date" sums them)
 //   weather = reportWeatherGaps() (the reporting months' CDD and the baseline months' HDD and CDD, tested directly)
 // Returns { ok, bills:[line], weather:[ym], baselineWeather:[ym], lines:[text] }. `lines` is the internal message the site shows
 // inline in the Generate Report dialog. Nothing from this result is ever printed in a report page.
@@ -379,10 +409,12 @@ function reportMissingInputs(projId, meterIds, buildingIds, reqStartYm, reqEndYm
   const wg = cov.hasData ? reportWeatherGaps(projId, meterIds, buildingIds, yms) : { reporting: [], baseline: [] };
   const weather = wg.reporting;
   const lines = [];
+  const earlier = reportEarlierQuarterGaps(projId, meterIds, buildingIds, reqStartYm, reqEndYm);
   if (bills.length) lines.push('Bills missing: ' + bills.join(', ') + '.');
+  if (earlier.length) lines.push(earlierQuarterGapsText(earlier));
   if (weather.length) lines.push('Weather data missing: ' + weatherWaitingLabel(weather) + '.');
   if (wg.baseline.length) lines.push('Baseline weather data missing: ' + weatherWaitingLabel(wg.baseline) + '.');
-  return { ok: !lines.length, bills: bills, weather: weather, baselineWeather: wg.baseline, lines: lines };
+  return { ok: !lines.length, bills: bills, earlierBills: earlier, weather: weather, baselineWeather: wg.baseline, lines: lines };
 }
 
 // The first and last month a report request asks for: a quarter picked -> its 3 months; a custom

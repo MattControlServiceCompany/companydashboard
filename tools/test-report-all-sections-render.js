@@ -71,7 +71,7 @@ const ok = (c, m) => {
       });
       const pageCount = (html.match(/<div class="rpt-page/g) || []).length;
       return {
-        rows: REPORT_SECTIONS.map((s) => ({ key: s.key, defaultOff: !!s.defaultOff, sameAs: s.sameAs || '' })),
+        rows: REPORT_SECTIONS.map((s) => ({ key: s.key, defaultOff: !!s.defaultOff, sameAs: s.sameAs || '', leaveOut: !!s.leaveOutWhenEmpty })),
         keys, off, pageCount,
         fuelText: html.replace(/<[^>]+>/g, ' '),
       };
@@ -79,11 +79,14 @@ const ok = (c, m) => {
     ok(!res.error, 'report builds with every section on' + (res.error ? ': ' + res.error : ''));
     if (!res.error) {
       const order = res.rows.filter((r) => !r.sameAs && !r.defaultOff).map((r) => r.key);
-      order.forEach((k) => ok(res.keys.indexOf(k) >= 0, 'section "' + k + '" prints a page'));
+      // A section with nothing to print (here: no set point data, no meters) is left out of a report with no presented record (2026-12-23): no page and no "No ... data" line.
+      const leaveOut = res.rows.filter((r) => r.leaveOut).map((r) => r.key);
+      order.forEach((k) => ok(res.keys.indexOf(k) >= 0 || leaveOut.indexOf(k) >= 0, 'section "' + k + '" prints a page' + (leaveOut.indexOf(k) >= 0 ? ' or is left out when empty' : '')));
+      ok(!/No (set point or schedule|meter) data in/.test(res.fuelText), 'an empty section leaves out its "No ... data" statement');
       res.rows.filter((r) => r.sameAs).forEach((r) => ok(res.keys.indexOf(r.sameAs) >= 0, 'row "' + r.key + '" shows the page of "' + r.sameAs + '"'));
       ok(res.rows.filter((r) => r.defaultOff).every((r) => res.keys.indexOf(r.key) < 0), 'a section that is off by default prints no page');
-      const first = order.map((k) => res.keys.indexOf(k));
-      ok(first.every((v, i) => i === 0 || v > first[i - 1]), 'pages follow the order of the section table: ' + order.map((k, i) => k + '@' + first[i]).join(' '));
+      const first = order.map((k) => res.keys.indexOf(k)).filter((v) => v >= 0);
+      ok(first.every((v, i) => i === 0 || v > first[i - 1]), 'pages follow the order of the section table: ' + first.join(' '));
       Object.keys(res.off).forEach((k) => ok(res.off[k] === false, 'with "' + k + '" unchecked its page is gone'));
       ok(!/Baseline cost is the actual cost plus savings/.test(res.fuelText), 'no page says the baseline cost is the actual cost plus savings');
       ok(new RegExp('Electricity, Acct' + String.fromCharCode(35) + ' ZZ9').test(res.fuelText), 'a Use Detail meter is named Electricity, Acct# <account>');

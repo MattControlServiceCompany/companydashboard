@@ -52,9 +52,9 @@ assert(src.split('data-q-fit').length - 1 === 4, 'data-q-fit appears in report-e
 
 // 2. the Appendix A cost terms
 const ctx = vm.createContext({ WX_DD_BASE_F: 65, getCostBasisLabel: (b) => 'label-' + b, _escHtml: (s) => String(s), _rptKwActual: () => true });
-vm.runInContext(fn('_rptUnpresentedQuarter') + fn('_rptHasValue') + fn('_rptQTerms'), ctx);
+vm.runInContext(fn('_rptUnpresentedQuarter') + fn('_rptHasValue') + fn('_rptNoTarget') + fn('_rptClientShareName') + fn('_rptPropaneUseWord') + fn('_rptQHasCom') + fn('_rptQTerms'), ctx);
 const T = (d) => vm.runInContext('_rptQTerms', ctx)(d);
-const base = { period: { type: 'quarterly', year: 2026 }, contract: { cscPct: 60, clientPct: 40 }, costBasis: 'energy' };
+const base = { project: { client: 'Test School District' }, period: { type: 'quarterly', year: 2026 }, contract: { cscPct: 60, clientPct: 40, annualTarget: 2000 }, costBasis: 'energy' };
 const rec = Object.assign({}, base, { printed: { x: 1 }, printedLayout: 'quarterly-2026-11' });
 const t1 = T(rec);
 assert(t1.baselineCost === 'Baseline cost is the sum of the energy charges billed for the same months of 2025.', 'record in the layout: baseline cost term as the Final printed it');
@@ -64,7 +64,8 @@ assert(/^Baseline cost is the baseline use and kW at the rates of the same month
 assert(/^Actual cost is the same sum for 2026, on the same charges \(label-energy\)\.$/.test(t2.actualCost), 'no record: full actual cost term kept');
 const t3 = T(Object.assign({}, base, { printed: { x: 1 }, printedLayout: null }));
 assert(/on the same charges/.test(t3.actualCost) && /Cost counts/.test(t3.baselineCost), 'a record with no layout (Q1, Q2) is not read by the layout switch: terms unchanged');
-const keys = Object.keys(t1).filter((k) => k !== 'baselineCost' && k !== 'actualCost');
+// units: a presented report says "propane delivered", an unpresented one "propane" (2026-12-23, the propane words).
+const keys = Object.keys(t1).filter((k) => k !== 'baselineCost' && k !== 'actualCost' && k !== 'units');
 assert(keys.every((k) => t1[k] === t2[k]), 'every other term is equal with and without a record (' + keys.length + ' terms)');
 assert(/printedCostTerms = !!\(d && d\.printed && _rptUnpresentedQuarter\(d\)\)/.test(fn('_rptQTerms')), 'the record test reuses _rptUnpresentedQuarter (no second layout test)');
 

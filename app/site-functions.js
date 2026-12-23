@@ -2540,6 +2540,10 @@ async function siteResetAllMeterTableSettings() {
    site-ui.js delegates to this array and should NOT maintain its own copy.
 */
 var RELEASE_NOTES = [
+  { v: 'v2026.12.23.498', date: '2026-12-23', title: 'Quarterly report wording and sections',
+    items: [ { type: 'fixed', text: 'Quarterly report: a report stops when a bill is missing in an earlier quarter of the year, because Savings billed to date counts that quarter. The dialog names the building, the utility and the month.' },
+      { type: 'changed', text: 'Quarterly report: natural gas and propane each have their own numbered section and a line in the contents. A section with no data is left out, and the page says which one above the preview. A project with no savings target prints no target column or sentence. Reports that are already presented do not change.' },
+      { type: 'fixed', text: 'Equipment Matrix: a fan powered box that also starts an exhaust fan is now listed as fan powered. It was listed as a VAV box.' } ] },
   { v: 'v2026.12.23.497', date: '2026-12-23', title: 'Trend Graphs: one chart for a unit',
     items: [ { type: 'changed', text: 'Trend Graphs: all points of a unit are on one chart, with no limit of lines and no chart titles. Each kind of value has its own scale at the side: temperature, percent, airflow, pressure and so on. On and off points are lanes at the bottom.' },
       { type: 'new', text: 'Trend Graphs: put the pointer on a name above the chart to highlight its line and scale. Click the name to hide the line, click again to show it. The pointer on the chart lists the values of all lines at that time.' },

@@ -9,10 +9,10 @@
 const EXPECTED = {
  "Building|Area|||(ft²)|Baseline cost|||(2024 rates)|Target|||cost|Actual cost|||(2025 rates)|Q2 2025|||Savings measured|||(2025 rates)|Savings, %|||of baseline cost|Status": "2270,858,1232,890,1232,1232,1057,1309",
  "Quarter|Baseline|||kWh|Actual|||kWh|Baseline|||therms|Actual|||therms|Baseline|||gal|Actual|||gal|Baseline cost|||(2024 rates)|Actual cost|||(2025 rates)|Savings measured|||(2025 rates)": "888,968,902,968,865,968,825,1232,1232,1232",
- "Period|kWh|Actual |kW|||(sum of|||3 months)|Therms|Propane|||delivered|||(gal)|Cost|||(2024 / 2025 rates)|Site EUI, Q2 2025|||(kBtu/ft²)|Savings, %|||of baseline cost": "1780,1196,1005,906,1004,1498,1491,1200",
- "Building|Period|kWh|Actual |kW|||(sum of|||3 months)|Therms|Propane delivered (gal)|Cost|||(2024 / 2025 rates)|Site EUI, Q2 2025|||(kBtu/ft²)": "2350,1711,780,988,849,1001,1382,1019",
+ "Period|kWh|Actual |kW|||(sum of|||3 months)|Therms|Propane|||used|||(gal)|Cost|||(2024 / 2025 rates)|Site EUI, Q2 2025|||(kBtu/ft²)|Savings, %|||of baseline cost": "1806,1206,1007,907,931,1509,1507,1207",
+ "Building|Period|kWh|Actual |kW|||(sum of|||3 months)|Therms|Propane used (gal)|Cost|||(2024 / 2025 rates)|Site EUI, Q2 2025|||(kBtu/ft²)": "2350,1711,798,1018,851,926,1382,1044",
  "Month|Days|Baseline|||therms|Actual|||therms|Therms|||saved|Saved|||%|$/therm|Therm $|||saved": "1471,854,1385,1144,1231,1309,1370,1316",
- "Month|Days|Baseline|||delivered|||gal|Actual|||delivered|||gal|gal|||saved|Saved|||%|$/gal|gal $|||saved": "1462,848,1462,1462,986,1474,1363,1023",
+ "Month|Days|Baseline|||used|||gal|Actual|||used|||gal|gal|||saved|Saved|||%|$/gal|gal $|||saved": "1538,893,1448,1108,1036,1549,1433,1075",
  "Month|Cooling degree days |(2024)|Baseline |kW|Actual |kW|Use change |kW": "2418,2218,1814,1814,1816"
 };
 const path = require('path');
@@ -26,7 +26,7 @@ const BL = []; for (let m = 1; m <= 12; m++) BL.push('2024-' + String(m).padStar
 const meter = (id, c, base, x) => Object.assign({ id, commodity: c, account: 'A-' + id, meter: 'M-' + id, bills: bills(base, c === 'Electric'), baseline: { months: BL.slice() }, inclusive: false }, x || {});
 const names = ['Sample Valley Elementary School', 'Test Ridge High School', 'Demo Meadow Grove Elementary', 'Example Field House'];
 const blds = names.map((n, i) => ({ id: 'b' + i, name: n, sqft: 40000 + i * 5000, meters: [meter('e' + i, 'Electric', 10000 + i * 900), meter('g' + i, 'Gas', 1000 + i * 70), meter('p' + i, 'Propane', 100, { bills: prop() })] }));
-const fixture = { en_projects: [{ id: PROJ, name: 'Synthetic District', client: 'Synthetic District', type: 'K-12', start: '2025-01-01', customerId: 'cust_' + PROJ, scope: { buildingIds: blds.map((b) => b.id), meterExcludeIds: [] } }], en_customers: [{ id: 'cust_' + PROJ, name: 'Synthetic District' }], ['en_utility_cust_' + PROJ]: { buildings: blds }, ['en_eqmatrix_' + PROJ]: { rows: [], importedAt: null, buildings: names } };
+const fixture = { en_projects: [{ id: PROJ, name: 'Synthetic District', client: 'Synthetic School District', type: 'K-12', start: '2025-01-01', customerId: 'cust_' + PROJ, scope: { buildingIds: blds.map((b) => b.id), meterExcludeIds: [] } }], en_customers: [{ id: 'cust_' + PROJ, name: 'Synthetic District' }], ['en_utility_cust_' + PROJ]: { buildings: blds }, ['en_eqmatrix_' + PROJ]: { rows: [], importedAt: null, buildings: names } };
 (async () => {
   const ctx = await launchBrowser('word-table-widths');
   try {
@@ -37,6 +37,8 @@ const fixture = { en_projects: [{ id: PROJ, name: 'Synthetic District', client: 
     await page.waitForFunction(() => typeof generateReportHTML === 'function' && typeof _docxTranslatePages === 'function' && typeof collectReportData === 'function', null, { timeout: 30000 });
     const res = await page.evaluate(async ([PROJ, fx]) => {
       let data = null;
+      // A planted measure saving (100 a month) gives the project an allocated target: a report with no target prints no Target column (2026-12-23), and this test pins that column.
+      window.getBldgMeasureSavingsByMo = () => Array(12).fill(100);
       for (let i = 0; i < 50 && !data; i++) {
         for (const k in fx) localStorage.setItem(k, JSON.stringify(fx[k]));
         projects = JSON.parse(localStorage.getItem('en_projects')) || [];
