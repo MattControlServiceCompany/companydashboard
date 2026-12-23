@@ -62,6 +62,14 @@ const ddPair2 = verify({ category: 'vav', equipName: 'SYN VAV-3', pointValues: {
 check(ddPair2.category === 'ddvav', 'cold + hot deck "Air Flow" names are ddvav (got ' + ddPair2.category + ')');
 const ddOne = verify({ category: 'vav', equipName: 'SYN VAV-4', pointValues: { 'Cold Deck Air Flow': '100', 'Zone Temp': '72' } });
 check(ddOne.rule !== '6b' && ddOne.category !== 'ddvav', 'one deck flow point alone is not ddvav (got ' + ddOne.category + ', rule ' + ddOne.rule + ')');
+// Rule 7 (backlog 08a8e979): a fan powered box that also starts an exhaust fan of its room keeps its type; an exhaust fan point alone is not a box fan. SYNTHETIC.
+const boxPoints = { 'Air Flow': '320', 'Zone Temp': '73', 'Zone Damper Position': '40', 'Air Source Mode': '2', 'Heating Valve': '0.0 V' };
+const fanBox = verify({ category: 'vav', equipName: 'SYN Room 101 - VAV-6/EF-1', pointValues: Object.assign({ Fan: 'On', 'Exhaust Fan Enable': 'On' }, boxPoints) });
+check(fanBox.category === 'fpb' && fanBox.rule === '7', 'a box with its own Fan point and an exhaust fan point is fan powered (got ' + fanBox.category + ', rule ' + fanBox.rule + ')');
+const exhaustOnly = verify({ category: 'vav', equipName: 'SYN Room 102 - VAV-7', pointValues: Object.assign({ 'Exhaust Fan Enable': 'On' }, boxPoints) });
+check(exhaustOnly.category === 'vav' && exhaustOnly.rule === '8', 'a box with only an exhaust fan point is a VAV box (got ' + exhaustOnly.category + ', rule ' + exhaustOnly.rule + ')');
+const airHandler = verify({ category: 'ahu', equipName: 'SYN AHU-8', pointValues: Object.assign({ 'Supply Fan Status': 'On', 'Exhaust Fan Status': 'On' }, boxPoints) });
+check(airHandler.category !== 'fpb', 'an air handler with a supply fan and an exhaust fan is not a fan powered box (got ' + airHandler.category + ', rule ' + airHandler.rule + ')');
 const ddTemps = verify({
   category: 'vav',
   equipName: 'SYN VAV-5',

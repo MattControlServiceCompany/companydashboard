@@ -2987,7 +2987,9 @@ function emVerifyTypeByPoints(group) {
   // 9018b1c6 Fix 1: hasAirFlow uses ptsNonDiag to prevent "Diagnostic: … Air Flow …" false-positives
   // affecting Rules 7/8 (FPB/VAV by airflow).
   var hasAirFlow = hasPointNonDiag(/air.?flow|flow control|flow input|\bcfm\b/);
-  var hasTermFan = hasPoint(/\bfan\b/) && !hasPoint(/supply fan|exhaust fan|return fan/);
+  // The fan of a terminal box: a fan point that is not an exhaust fan point, on a unit with no supply or return fan. A fan powered box can also start an
+  // exhaust fan of its room ("Fan" and "Exhaust Fan Enable"): that point does not hide its own fan (2026-12-23, backlog 08a8e979).
+  var hasTermFan = hasPoint(/^(?!.*\bexhaust fan\b).*\bfan\b/) && !hasPoint(/supply fan|return fan/);
   // fix/point-evidence-all-rows: DX/refrigerant-circuit signal. A real VAV/FPB/dual-duct zone
   // TERMINAL box is a passive air device (damper + optional reheat coil/fan) — it never has a
   // compressor or refrigerant circuit. When a unit's points show condenser/evaporator pressure,
