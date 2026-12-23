@@ -2433,6 +2433,8 @@ async function _postExtractionVerify(bills, utilityName, rawText) {
       };
       const _addrGroups = {};
       for (const b of bills) {
+        // A transport statement block is one site of an account that holds many sites: its address is its own and is never voted on with the others.
+        if (b._transportSite) continue;
         const addr = _addrNorm(b.ServiceAddress);
         if (!_addrGroups[addr]) _addrGroups[addr] = [];
         _addrGroups[addr].push(b);
@@ -10058,13 +10060,16 @@ async function extractBillsFromText(text, opts) {
   // period from the PDF — even ones the parser couldn't understand.
   const _hasKeyField = _billHasKeyField;
   let validBills = bills.filter((b) => _hasKeyField(b));
-  const _droppedBills = bills.filter((b) => !_hasKeyField(b) && !b._manualReview);
+  // A bill that is already held for review and has no key field (a transport site block whose meter row was lost) stays in the list with its own reason.
+  const _droppedBills = bills.filter((b) => !_hasKeyField(b));
   _droppedBills.forEach((b) => {
     b.parseError = true;
-    b._manualReview = true;
     const _pg = b._pageStart != null ? b._pageStart : b._pageIndex != null ? b._pageIndex : null;
     const _pageLabel = _pg != null ? 'p.' + _pg : '?';
-    b._manualReviewLabel = 'Parse error — billing period unreadable (' + _pageLabel + ')';
+    if (!b._manualReview) {
+      b._manualReview = true;
+      b._manualReviewLabel = 'Parse error — billing period unreadable (' + _pageLabel + ')';
+    }
     b.UtilityCompany = b.UtilityCompany || (rule && rule.name) || 'Unknown';
   });
 

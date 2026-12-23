@@ -7200,6 +7200,9 @@ function _lbg_mergeMetered(acc, p) {
     currRead: acc.currRead != null ? acc.currRead : p.currRead,
     lines: _lbg_lineAmounts(acc).concat(_lbg_lineAmounts(p)),
     meters: _lbg_meterReadsOf(acc).concat(_lbg_meterReadsOf(p)),
+    // A line whose reads do not prove its usage keeps its hold when a second line of the same commodity is added to it.
+    readsUnproved: acc.readsUnproved || p.readsUnproved || null,
+    readsBand: acc.readsBand || p.readsBand || null,
   };
 }
 // The reads and usage of each meter line behind one merged commodity: [{ start, end, usage }]. The merge adds
@@ -8426,6 +8429,350 @@ function _kgsAutofixFranchise(b) {
   Object.assign(b, _kgsFranchiseTotals(b.FranchiseFeeItems));
   b._auto_corrected_FranchiseFee = { original, corrected: fix.value.toFixed(2), reason: fix.reason };
 }
+// ── Kansas Gas Service transport statement (backlog 2ec9cb32, round 4) ─────────────────────────────────────────────
+// A transport statement is a cover page (the summary: Statement Date, one line per charge group, Total Current Charges)
+// and detail pages of up to five site blocks. A block prints: the site name, the rate, the meter number, Service From
+// and To, days, previous and present read, METERED (CCF or MCF), the billing constant, MCF BILLED, then the charge
+// lines and Current Charges (printed twice). Each block is one gas bill. The cover is never a bill (_notABill).
+// Nothing is made up: a value is kept only when a second printed number proves it, else the block is held with the reason.
+const _KGS_TRANSPORT_RATE_LINE = /\bRate\b[^\n]{0,8}Small\s*Transpo\w*\s+[A-Z0-9]{3,5}\b/i;
+function _kgsIsTransportText(t) {
+  return _KGS_TRANSPORT_RATE_LINE.test(t);
+}
+const _kgsMoney = (s) => {
+  const n = parseBillNumber(s);
+  return n === null ? null : Math.round(n * 100) / 100;
+};
+const _kgsFmtMoney = (n) => '$' + n.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+// A printed date MM-DD-YY; the scan can lose a hyphen ("0501-25"), which is put back.
+const _kgsDateText = (s) => {
+  const m = /^(\d\d)-?(\d\d)-?(\d\d)$/.exec(s || '');
+  return m ? m[1] + '-' + m[2] + '-' + m[3] : null;
+};
+
+// The cover page of one statement: { date, account, total, lines: [{ label, mcf, amount }] }. A cover has "Page 1 of N" and Total Current Charges.
+function _kgsTransportCover(pageText) {
+  // The cover has Total Current Charges and Balance Forward and no site rate line ("Page" can lose its first letter in the scan).
+  if (!/Total\s+Current\s+Charges/i.test(pageText) || !/Balance\s+Forward/i.test(pageText) || _KGS_TRANSPORT_RATE_LINE.test(pageText)) return null;
+  const date = (/Statement\s+Dat\w*\s+(\d\d-\d\d-\d\d)/i.exec(pageText) || [])[1] || null;
+  const account = ((/Account\s+Number[\s:]*([0-9 ]{10,30})/i.exec(pageText) || [])[1] || '').replace(/\s+/g, ' ').trim() || null;
+  const totalM = /Total\s+Current\s+Charges[^\n\d]*([\d,]+\.\d\d)/i.exec(pageText);
+  const lines = [];
+  const body = pageText.split(/Balance\s+Forward[^\n]*\n/i)[1] || '';
+  for (const ln of body.split('\n')) {
+    if (/Total\s+Current\s+Charges/i.test(ln)) break;
+    const m = /^\s*([A-Za-z][A-Za-z .\/&-]{3,60}?)\s{2,}(?:(\d[\d,]*)\s*([A-Za-z]{3})\s+)?\$?(-?[\d,]*\d\.\d\d)\s*(CR)?\s*$/.exec(ln);
+    if (m) lines.push({ label: m[1].trim(), mcf: m[2] ? parseBillNumber(m[2]) : null, amount: _kgsMoney(m[4]) * (m[5] ? -1 : 1) });
+  }
+  return { date, account, total: totalM ? _kgsMoney(totalM[1]) : null, lines };
+}
+// The site blocks of one detail page. A block starts at the line above its "Rate: Small Transport" line (the site name).
+function _kgsTransportPageBlocks(pageText) {
+  const lines = pageText.split('\n');
+  const starts = [];
+  lines.forEach((ln, i) => {
+    if (!_KGS_TRANSPORT_RATE_LINE.test(ln)) return;
+    let j = i - 1;
+    while (j > 0 && !lines[j].trim()) j--;
+    starts.push({ rateLine: i, nameLine: Math.max(j, 0) });
+  });
+  return starts.map((s, k) => {
+    const end = k + 1 < starts.length ? starts[k + 1].nameLine : lines.length;
+    const name = lines[s.nameLine]
+      .replace(/^[^A-Za-z0-9]+/, '')
+      .split(/\s{3,}|\|/)[0]
+      .replace(/\s*Per\s*MCF.*$/i, '')
+      .replace(/[\s)|]+$/, '')
+      .replace(/\s+/g, ' ')
+      .trim();
+    return { name, text: lines.slice(s.nameLine, end).join('\n') };
+  });
+}
+// One block -> the values the page prints (read only; the verdict is the statement pass below).
+function _kgsTransportReadBlock(block) {
+  const text = block.text;
+  const read = { name: block.name, problems: [], text };
+  // The meter row: meter number, Service From, Service To, days (may be lost), previous read, present read. A row with the same
+  // From and To is a closed earlier line of the same meter (0 days) and is not the period.
+  const rows = [...text.matchAll(/\b([0-9]{4}[0-9A-Z][0-9]{5})\b[^\d\n]{0,40}?(\d\d-?\d\d-?\d\d)[^\d\n]{0,40}?(\d\d-?\d\d-?\d\d)([^\n]*)/g)].filter((m) => m[2] !== m[3]);
+  if (rows.length !== 1) read.problems.push(rows.length ? 'The block prints more than one meter row' : 'The meter row (meter number, service dates, reads) was not read');
+  else {
+    const m = rows[0];
+    read.meter = m[1];
+    read.from = _kgsDateText(m[2]);
+    read.to = _kgsDateText(m[3]);
+    const nums = [...m[4].matchAll(/\d[\d,]*/g)].map((x) => parseBillNumber(x[0]));
+    const span = calcDays(read.from, read.to, false); // the one day count (app/utility-data.js), read to read
+    if (nums.length >= 3) {
+      read.days = nums[0];
+      read.prev = nums[1];
+      read.present = nums[2];
+      if (read.days !== span) read.problems.push('The printed ' + read.days + ' days do not match the service dates (' + span + ' days)');
+    } else if (nums.length === 2) {
+      read.days = span; // the printed days were not read; the service dates give them
+      read.prev = nums[0];
+      read.present = nums[1];
+    } else read.problems.push('The previous and present read were not read from the meter row');
+  }
+  // METERED unit (when its header was read), metered use, billing constant, MCF BILLED.
+  const unitM = /METERED\s+(CCF|MCF)/i.exec(text);
+  if (unitM) read.unit = unitM[1].toUpperCase();
+  const useM = /(?:^|[ \t|\[(])(\d[\d,]*)[ \t|]+(\d[.,]\d{4})[ \t|]+(\d{1,3}(?:,\d{3})*[.,]\d{3})(?!\d)/m.exec(text);
+  // The metered number can be lost while the constant and the MCF billed are read: the judge then proves it from the reads (MCF meters).
+  const constantBilledM = useM ? null : /(?:^|[ \t|\[(])(\d[.,]\d{4})[ \t|]+(\d{1,3}(?:,\d{3})*[.,]\d{3})(?!\d)/m.exec(text);
+  if (!useM && constantBilledM) {
+    read.constantText = constantBilledM[1].replace(',', '.');
+    read.billedText = constantBilledM[2].replace(/,(\d{3})$/, '.$1');
+    read.billed = parseBillNumber(read.billedText);
+    read.metered = null;
+  } else if (!useM) read.problems.push('The metered use, the billing constant and the MCF billed were not read');
+  else {
+    read.metered = parseBillNumber(useM[1]);
+    read.constantText = useM[2].replace(',', '.');
+    read.billedText = useM[3].replace(/,(\d{3})$/, '.$1');
+    read.billed = parseBillNumber(read.billedText);
+  }
+  // Rates and amounts that print on the charge lines. Each can be lost by the scan; none is trusted alone.
+  const delM = /Delivery\s*Charge[^\d\n]*(\d\.?\d{4})\b[^\d\n]*?\$?\s*([\d,]+\.\d\d)/i.exec(text);
+  const delRate = /Delivery\s*Charge[^\d\n]*(\d)\.?(\d{4})\b/i.exec(text);
+  if (delRate) read.rateDelivery = parseFloat(delRate[1] + '.' + delRate[2]);
+  if (delM) read.deliveryPrinted = _kgsMoney(delM[2]);
+  const wnaRate = /Normali\w*[^\d\n]*?(?<![\d.])\.?(\d{4})(?!\d)/i.exec(text);
+  if (wnaRate) read.rateWeather = parseFloat('0.' + wnaRate[1]);
+  const wnaM = /Normali\w*[^\d\n]*?\.?\d{4}\s+(-?)\$?\s*([\d,]+\.\d\d)\s*(CR)?/i.exec(text);
+  if (wnaM) read.weatherPrinted = _kgsMoney(wnaM[2]) * (wnaM[1] || wnaM[3] ? -1 : 1);
+  const adRate = /Jurisdiction:?\s*\d{4}[^\n]*?(?<![\d.])\.?(\d{4})(?!\d)/i.exec(text);
+  if (adRate) read.rateAdValorem = parseFloat('0.' + adRate[1]);
+  // Current Charges prints twice (block and stub). All amounts that can be it: those on its line, and any dollar amount of the block.
+  const curLine = /Current\s*Charges[^\n]*/i.exec(text);
+  read.currentLine = curLine ? [...new Set([...curLine[0].matchAll(/(\d[\d,]*\.\d\d)/g)].map((x) => _kgsMoney(x[1])))] : [];
+  read.currentAny = [...new Set([...text.matchAll(/\$\s?(\d[\d,]*\.\d\d)/g)].map((x) => _kgsMoney(x[1])))];
+  return read;
+}
+const _kgsModeOf = (values) => {
+  const counts = {};
+  values.forEach((v) => v != null && (counts[v] = (counts[v] || 0) + 1));
+  const top = Object.keys(counts).sort((a, b) => counts[b] - counts[a])[0];
+  return top !== undefined && counts[top] >= 2 ? top : null; // the value that two or more blocks print, as text
+};
+const _kgsModeNumber = (values) => {
+  const top = _kgsModeOf(values);
+  return top === null ? null : parseFloat(top);
+};
+const _kgsCents = (n) => Math.round(n * 100);
+// The verdict for the blocks of one statement. A block is proved when ALL of these hold: the reads give the metered use, the metered use
+// and the constant give the MCF billed, the lines that print are billed MCF x the printed rate, and the Current Charges that prints
+// equals delivery + ad valorem + weather normalization (each billed MCF x the rate printed on the statement) + the fixed lines that
+// the other sites of the statement print in the same amount. Lines the scan lost are then worked out from billed MCF x rate and marked.
+function _kgsTransportJudge(reads, statement) {
+  const rateD = _kgsModeNumber(reads.map((r) => r.rateDelivery));
+  const rateW = _kgsModeNumber(reads.map((r) => r.rateWeather));
+  const rateA = _kgsModeNumber(reads.map((r) => r.rateAdValorem));
+  // Every site of a statement has the same service period; the dates most sites agree on prove each block's own dates.
+  const periodFrom = _kgsModeOf(reads.map((r) => r.from));
+  const periodTo = _kgsModeOf(reads.map((r) => r.to));
+  const rest = (r, current) =>
+    r.billed != null && rateD != null && rateA != null && rateW != null
+      ? _kgsCents(current) - _kgsCents(r.billed * rateD) - _kgsCents(r.billed * rateA) - _kgsCents(r.billed * rateW)
+      : null;
+  // The fixed part (service charge and the other fixed lines) that two or more blocks print in the same amount.
+  const fixedCounts = {};
+  reads.forEach((r) => {
+    if (r.currentLine.length === 1) {
+      const f = rest(r, r.currentLine[0]);
+      if (f != null) fixedCounts[f] = (fixedCounts[f] || 0) + 1;
+    }
+  });
+  const agreed = (f) => fixedCounts[f] >= 2;
+  for (const r of reads) {
+    const problems = r.problems;
+    if (rateD == null || rateA == null || rateW == null) problems.push('The rates of the statement (delivery, ad valorem, weather normalization) were not read from two or more sites');
+    if (r.from && periodFrom !== null && r.from !== periodFrom) problems.push('The service from date ' + r.from + ' differs from ' + periodFrom + ' on the other sites of the statement');
+    if (r.to && periodTo !== null && r.to !== periodTo) problems.push('The service to date ' + r.to + ' differs from ' + periodTo + ' on the other sites of the statement');
+    if (r.billed != null && r.metered == null && r.prev != null && r.present != null) {
+      // The metered number was lost by the scan. On an MCF meter the MCF billed is the read difference x the constant to the last
+      // printed decimal; two numbers that the page prints agree exactly, which the scan cannot do by accident.
+      const diffRead = r.present - r.prev;
+      if (r.unit !== 'CCF' && Math.abs(diffRead * parseFloat(r.constantText) - r.billed) < 0.0006) {
+        r.metered = diffRead;
+        r.unit = 'MCF';
+        r.meteredDerived = true;
+      } else problems.push('The metered use was not read and the reads ' + r.prev + ' and ' + r.present + ' do not give the MCF billed ' + r.billedText + ' exactly');
+    }
+    if (r.billed != null && r.metered != null) {
+      const constant = parseFloat(r.constantText);
+      const ccfOk = Math.abs((r.metered * constant) / 10 - r.billed) <= 1;
+      const mcfOk = Math.abs(r.metered * constant - r.billed) <= 1;
+      if (r.unit && !(r.unit === 'CCF' ? ccfOk : mcfOk)) problems.push('The metered use ' + r.metered + ' ' + r.unit + ' x the constant ' + r.constantText + ' does not give the MCF billed ' + r.billedText);
+      else if (!r.unit) {
+        if (ccfOk && !mcfOk) r.unit = 'CCF';
+        else if (mcfOk && !ccfOk) r.unit = 'MCF';
+        else if (!(r.metered === 0 && r.billed === 0)) problems.push('The unit of the metered use (CCF or MCF) was not read and the numbers do not show it');
+      }
+      if (r.prev != null && r.present != null) {
+        const diff = r.present - r.prev;
+        const digits = String(r.prev).length;
+        if (diff !== r.metered) {
+          if (diff < 0 && r.metered === diff + Math.pow(10, digits) && r.prev >= 0.9 * Math.pow(10, digits)) r.rollover = true; // the dial passed its last digit: the previous read is in the top tenth of the dial, a lost leading digit of the present read is not a rollover
+          else problems.push('The reads ' + r.prev + ' and ' + r.present + ' give ' + diff + ' but the page prints the metered use ' + r.metered);
+        }
+      }
+    }
+    if (r.billed != null && rateD != null) {
+      if (r.deliveryPrinted != null && Math.abs(r.billed * rateD - r.deliveryPrinted) > 0.0051) problems.push('The Delivery Charge ' + _kgsFmtMoney(r.deliveryPrinted) + ' is not the MCF billed ' + r.billedText + ' x the rate ' + rateD);
+      if (r.weatherPrinted != null && rateW != null && Math.abs(r.billed * rateW - Math.abs(r.weatherPrinted)) > 0.0051) problems.push('The Weather Normalization ' + _kgsFmtMoney(r.weatherPrinted) + ' is not the MCF billed ' + r.billedText + ' x the rate ' + rateW);
+    }
+    // Current Charges: the printed value must be the one that fits delivery + ad valorem + weather + an agreed fixed part.
+    if (!problems.length) {
+      const fits = (list) => [...new Set(list)].filter((c) => agreed(rest(r, c)));
+      let candidates = fits(r.currentLine);
+      if (r.currentLine.length === 1 && candidates.length === 1) r.current = r.currentLine[0];
+      else {
+        if (!candidates.length) candidates = fits(r.currentAny.concat(r.currentLine));
+        if (candidates.length === 1) r.current = candidates[0];
+        else problems.push(candidates.length ? 'Current Charges has more than one amount that fits the lines' : 'No printed amount of the block equals the delivery, ad valorem, weather normalization and the fixed lines of the other sites');
+      }
+    }
+  }
+  reads.forEach((r) => Object.assign(r, { rateD, rateW, rateA }));
+}
+// All bills of a transport file: per statement one cover row (never saved) and one row per site block.
+function _kgsTransportExtract(t) {
+  const pages = t.split(/(?=%%PAGE_\d+%%)/).filter((p) => /%%PAGE_\d+%%/.test(p)).map((p) => ({ n: parseInt(/%%PAGE_(\d+)%%/.exec(p)[1], 10), text: p }));
+  const statements = [];
+  for (const page of pages) {
+    const cover = _kgsTransportCover(page.text);
+    if (cover) statements.push({ ...cover, pages: [page], coverPage: page.n });
+    else if (statements.length) statements[statements.length - 1].pages.push(page);
+    else statements.push({ date: null, account: null, total: null, lines: [], pages: [page], coverPage: null });
+  }
+  const result = [];
+  for (const st of statements) {
+    const reads = [];
+    const unreadPages = [];
+    for (const page of st.pages) {
+      if (page.n === st.coverPage) continue;
+      if (!st.date) st.date = (/Bill\s*Detail\s+(\d\d-\d\d-\d\d)/i.exec(page.text) || [])[1] || null;
+      if (!st.account) st.account = ((/Account\s+([0-9 ]{10,30})/i.exec(page.text) || [])[1] || '').replace(/\s+/g, ' ').trim() || null;
+      const blocks = _kgsTransportPageBlocks(page.text);
+      if (!blocks.length && !/DAILY\s+ACCOUNT\s+SUMMARY|MONTHLY\s+USAGE\s+HISTORY/i.test(page.text)) unreadPages.push({ n: page.n, reason: 'No site block was read from this page of the statement' }); // the daily summary and the EFM meter history are information pages of the statement
+      // Every site block prints a "Rate Jurisdiction" line. More of them than blocks read means a block lost its rate line.
+      const lostBlocks = (page.text.match(/Rate\s*Jurisdiction/gi) || []).length - blocks.length;
+      if (blocks.length && lostBlocks > 0) unreadPages.push({ n: page.n, reason: lostBlocks + ' site block' + (lostBlocks === 1 ? '' : 's') + ' of this page could not be read (the rate line of the block is lost)' });
+      for (const block of blocks) {
+        const read = _kgsTransportReadBlock(block);
+        read.page = page.n;
+        reads.push(read);
+      }
+    }
+    _kgsTransportJudge(reads, st);
+    const blockBills = reads.map((r) => {
+      const bill = {
+        UtilityCompany: 'Kansas Gas Service',
+        Commodity: 'Gas',
+        commodity: 'gas',
+        _utilityName: 'Kansas Gas Service',
+        AccountNumber: st.account,
+        StatementDate: st.date,
+        ServiceAddress: r.name || null,
+        RateSchedule: 'Small Transport',
+        _transportSite: true, // one site block of a many-site account (the address vote of the file skips it)
+        MeterNumber: r.meter || null,
+        BillingPeriodStart: r.from || null,
+        BillingPeriodEnd: r.to || null,
+        NumberOfDays: r.days != null ? String(r.days) : null,
+        _pageStart: r.page,
+        _pageEnd: r.page,
+      };
+      if (r.prev != null && r.present != null) {
+        bill.MeterReadPrevious = String(r.prev);
+        bill.MeterReadCurrent = String(r.present);
+        bill.StartRead = String(r.prev);
+        bill.EndRead = String(r.present);
+        bill.ReadDifference = String(r.metered != null && r.rollover ? r.metered : r.present - r.prev);
+      }
+      if (r.rollover) bill._meterRollover = true;
+      if (r.unit === 'MCF') bill._readsInMcf = true; // the reads are printed in MCF: one read unit is 10 therms
+      if (r.billed != null) {
+        bill.MeterMultiplier = r.constantText;
+        bill.McfBilled = r.billedText;
+        bill.NaturalGasTherms = _kgsThermsOf(r.billedText);
+        bill.MeteredUnit = r.unit || null;
+        bill.MeteredUse = String(r.metered);
+        bill.NaturalGasCCF = r.unit === 'CCF' ? String(r.metered) : null;
+      }
+      if (r.current != null) {
+        // The values are the printed ones where the scan kept them; a line the scan lost is worked out as billed MCF x the printed rate.
+        // The Current Charges equals their sum plus the fixed part, so each is proved; the worked-out lines say so in their review note.
+        const delivery = r.billed > 0 ? _kgsCents(r.billed * r.rateD) / 100 : 0;
+        const adValorem = r.billed > 0 ? _kgsCents(r.billed * r.rateA) / 100 : 0;
+        const weather = r.billed > 0 ? _kgsCents(r.billed * r.rateW) / 100 : 0;
+        const fixedPart = (_kgsCents(r.current) - _kgsCents(delivery) - _kgsCents(adValorem) - _kgsCents(weather)) / 100;
+        bill.TotalCurrentCharges = r.current.toFixed(2);
+        const worked = (field, value, what) => {
+          bill[field] = value.toFixed(2);
+          return { original: null, corrected: value.toFixed(2), reason: what + ' Confirmed: the lines add up to the printed Current Charges ' + _kgsFmtMoney(r.current) + '.' };
+        };
+        if (r.billed > 0) {
+          const d = worked('DeliveryCharge', delivery, 'MCF billed ' + r.billedText + ' x the printed rate ' + r.rateD + '.');
+          const w = worked('WeatherNormalization', weather, 'MCF billed ' + r.billedText + ' x the printed rate ' + r.rateW + '.');
+          if (r.deliveryPrinted == null) bill._auto_corrected_DeliveryCharge = d;
+          if (r.weatherPrinted == null) bill._auto_corrected_WeatherNormalization = w;
+        }
+        const o = worked('MiscellaneousCharge', adValorem + fixedPart, 'Ad valorem surcharge (MCF billed x ' + r.rateA + '), service charge and the other fixed lines of the page; not read line by line.');
+        bill._auto_corrected_MiscellaneousCharge = o;
+      }
+      if (r.problems.length) {
+        bill._gateTripped = true;
+        bill._gateReasons = r.problems.slice();
+        bill._manualReview = true;
+        bill._manualReviewLabel = 'Transport statement site not proved - held for manual confirmation';
+      }
+      return bill;
+    });
+    // The cover: a summary, never saved. It tells the user when the sites do not add to its total (for example an equipment charge).
+    const coverBill = {
+      UtilityCompany: 'Kansas Gas Service',
+      Commodity: 'Gas',
+      commodity: 'gas',
+      _utilityName: 'Kansas Gas Service',
+      AccountNumber: st.account,
+      StatementDate: st.date,
+      TotalCurrentCharges: st.total != null ? st.total.toFixed(2) : null,
+      TotalAmountDue: st.total != null ? st.total.toFixed(2) : null,
+      _manualReview: true,
+      _manualReviewLabel: 'Summary page, not a bill',
+      _gateTripped: true,
+      _gateReasons: ['Summary page, not a bill'],
+      _notABill: true,
+      _transportSite: true,
+    };
+    if (st.coverPage != null) {
+      coverBill._pageStart = st.coverPage;
+      coverBill._pageEnd = st.coverPage;
+      const allCurrent = reads.length > 0 && reads.every((r) => r.current != null);
+      const blockSum = reads.reduce((sum, r) => sum + (r.current || 0), 0);
+      // A charge line of the cover that is not a transport line (for example an equipment charge) is in no site block.
+      const extraLines = st.lines.filter((l) => !/Transport/i.test(l.label));
+      extraLines.forEach((l) => coverBill._gateReasons.push('The cover prints ' + l.label + ' ' + _kgsFmtMoney(l.amount) + '. This charge is in no site block and is not saved as a bill.'));
+      if (st.total != null && allCurrent && Math.abs(blockSum - st.total) > 0.005) {
+        const unplaced = Math.round((st.total - blockSum) * 100) / 100;
+        coverBill._gateReasons.push(
+          'The sites of the statement add up to ' + _kgsFmtMoney(blockSum) + '. The statement prints Total Current Charges ' + _kgsFmtMoney(st.total) + '. ' + _kgsFmtMoney(unplaced) + ' is in no site block' + (extraLines.length && Math.abs(unplaced - extraLines.reduce((sum, l) => sum + l.amount, 0)) < 0.005 ? ' (the cover line above)' : '') + '.',
+        );
+      } else if (st.total != null && !allCurrent) coverBill._gateReasons.push('Not every site of the statement is proved, so the sites are not checked against the total ' + _kgsFmtMoney(st.total) + '.');
+      const coverMcf = st.lines.filter((l) => /Transport/i.test(l.label) && l.mcf != null).reduce((sum, l) => sum + l.mcf, 0);
+      const billedSum = reads.reduce((sum, r) => sum + (r.billed || 0), 0);
+      if (coverMcf && reads.every((r) => r.billed != null) && Math.abs(coverMcf - billedSum) > 1 + reads.length * 0.5)
+        coverBill._gateReasons.push('The sites print ' + billedSum + ' MCF billed in total. The statement prints ' + coverMcf + ' MCF.');
+      result.push(coverBill);
+    }
+    unreadPages.forEach((u) => result.push({ UtilityCompany: 'Kansas Gas Service', Commodity: 'Gas', _utilityName: 'Kansas Gas Service', AccountNumber: st.account, StatementDate: st.date, _transportSite: true, _pageStart: u.n, _pageEnd: u.n, _gateTripped: true, _gateReasons: [u.reason], _manualReview: true, _manualReviewLabel: 'Page not read - held for manual confirmation' }));
+    result.push(...blockBills);
+  }
+  return result;
+}
+// ── end Kansas Gas Service transport statement ──────────────────────────────────────────────────────────────────────
 function _kgsApplyIdentities(bills) {
   for (const b of bills) {
     if (!b || b._skipRecord || b.UtilityCompany !== 'Kansas Gas Service') continue;
@@ -12348,6 +12695,7 @@ const UTILITY_RULES = [
       // phase-shifted sections where the Account Number anchor (top of page) and the meter row
       // holding BillingPeriodStart/End (bottom of same page) land in different sections.
       // Fall back to Statement Date split only for single-page or legacy PDFs without page markers.
+      if (_kgsIsTransportText(t)) return _kgsTransportExtract(t); // a transport statement: one bill per site block, the cover is a summary
       const isKGS = /kansas\s+gas\s+service/i.test(t);
       let splitRe;
       if (isKGS) {
@@ -13579,7 +13927,13 @@ const UTILITY_RULES = [
       }
       // A fuel word is on the page but no FUEL ADJUSTMENT amount was read from it (the label or the amount is garbled):
       // the gas total leaves the adjustment out. Held, never saved short. A page with no fuel word prints none.
-      if (signedFuelAdj == null && /F[uU][eE][lL1]/.test(cleaned))
+      // The line under the GAS line that has words, no commodity label and no amount is that fuel line with its label lost
+      // in the scan ("rueaowstvent 143.0%"): the same hold applies.
+      const _cleanedLines = cleaned.split('\n');
+      const _gasLineIdx = _cleanedLines.findIndex((l) => /\bG[A4]S\b/i.test(l) && /\d{3}/.test(l));
+      const _lineAfterGas = _gasLineIdx >= 0 ? _cleanedLines.slice(_gasLineIdx + 1).find((l) => l.trim()) || '' : '';
+      const _fuelLabelLost = /[A-Za-z]{5,}/.test(_lineAfterGas) && !/STORM|SEWER|W[A4]TER|PAST|AMOUNT|GAS|DUE|BALANCE|PENALT|NOTE|PAY/i.test(_lineAfterGas) && !/\d+\.\d{2}\s*-?\s*$/.test(_lineAfterGas.trim());
+      if (signedFuelAdj == null && (/F[uU][eE][lL1]/.test(cleaned) || _fuelLabelLost))
         _lbg_flagHeld(
           bills.filter((b) => b.Commodity === 'Gas' && !b._manualReview),
           'The FUEL ADJUSTMENT amount of the gas bill is not readable on the page, so the gas total is not proved. Check the PDF.',
@@ -13913,6 +14267,7 @@ const UTILITY_RULES = [
         // `usage === integerTokens[last]`, which broke the moment Case A
         // started preferring the cross-validated diff over the raw token.
         let usedThirdTokenAsUsage = false;
+        let readsBand = null; // set by Case A below when the printed usage and the read difference differ by 3 or more
         // Case A: 3+ integer tokens with the last one equal to the diff
         // of the two preceding — the line printed "prev curr usage" and
         // the third int IS the explicit usage column. Water bills look
@@ -13941,6 +14296,11 @@ const UTILITY_RULES = [
             // 3-token lines — that's Case B, decimals, below).
             usage = diffAB;
             usedThirdTokenAsUsage = true;
+            // The printed usage and the read difference differ by more than the 2 of a one-digit misread (up to 5 percent):
+            // one of the three numbers is misread and the page does not always say which. The line is held, never read
+            // silently with the difference (the sewer line of the same meter can prove it, see the water bill below).
+            if (!allowDecimalUsage && c !== diffAB && Math.abs(c - diffAB) > 2)
+              readsBand = { printed: c, difference: diffAB, startRead: a, endRead: b };
           } else if (allowDecimalUsage && diffAB > 0 && c >= 1000 && Math.abs(c / 1000 - diffAB) < diffAB * 0.3) {
             // FIX (2026-08-25, gas-app-extraction batch, backlog TBD): OCR
             // fully dropped the decimal point (not just miscoded it as a
@@ -14071,6 +14431,9 @@ const UTILITY_RULES = [
         // difference of the first two: one of the reads is misread. The usage computed from the last two numbers is then
         // not a printed value, and the page cannot say which number is wrong. The bill is held, never computed from them.
         let readsUnproved = null;
+        if (readsBand)
+          readsUnproved =
+            'Reads ' + readsBand.startRead.toLocaleString('en-US') + ' and ' + readsBand.endRead.toLocaleString('en-US') + ' give ' + readsBand.difference.toLocaleString('en-US') + ' but the page prints the usage ' + readsBand.printed.toLocaleString('en-US') + '. One of the three numbers is misread. Check the PDF.';
         if (!allowDecimalUsage && integerTokens.length >= 3 && !usedThirdTokenAsUsage) {
           const _a = integerTokens[integerTokens.length - 3];
           const _b = integerTokens[integerTokens.length - 2];
@@ -14084,6 +14447,7 @@ const UTILITY_RULES = [
           prevRead,
           currRead,
           readsUnproved,
+          readsBand,
           usageLeadGarble,
           thousandsCandidates: charge == null ? _lbg_brokenThousandsCandidates(afterToks) : [],
         };
@@ -14224,6 +14588,10 @@ const UTILITY_RULES = [
       }
       water = water || { usage: null, charge: null };
       sewer = sewer || { usage: null, charge: null };
+      // Second fact for a water line whose printed usage and read difference differ by 3 or more (readsBand): the SEWER
+      // line of the same meter prints its own usage. When that equals the read difference, the printed water usage is the
+      // misread number and the difference is proved. Any other value leaves the hold.
+      if (water.readsBand && sewer.usage >= 10 && !sewer.readsBand && sewer.usage === water.readsBand.difference) water.readsUnproved = null;
       storm = storm || { usage: null, charge: null };
       wpf = wpf || { usage: null, charge: null };
       if (sewer.charge && (!sewer.usage || sewer.usage < 10) && water.usage > 0) {
