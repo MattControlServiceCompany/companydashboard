@@ -76,13 +76,23 @@ function _auditCovNames(row) {
   Object.keys(pts).forEach(function (k) {
     if (pts[k] !== '' && pts[k] !== null && pts[k] !== undefined) seen[k] = true;
   });
-  var raw = row.pointsRaw;
-  if (raw && !Array.isArray(raw)) {
-    Object.keys(raw).forEach(function (k) {
-      if (raw[k] !== '' && raw[k] !== null && raw[k] !== undefined) seen['raw:' + k] = true;
-    });
-  }
+  _auditCovRawNames(row).forEach(function (k) {
+    seen[k] = true;
+  });
   return Object.keys(seen).sort();
+}
+
+// The BAS point names of a row that hold a value, each as "raw:<name>".
+function _auditCovRawNames(row) {
+  var raw = row.pointsRaw;
+  if (!raw || Array.isArray(raw)) return [];
+  return Object.keys(raw)
+    .filter(function (k) {
+      return raw[k] !== '' && raw[k] !== null && raw[k] !== undefined;
+    })
+    .map(function (k) {
+      return 'raw:' + k;
+    });
 }
 
 // The category the rules below read. Filed as an air unit but the equipment name says it is a fan coil, box or fan: the name's category
@@ -163,12 +173,8 @@ function auditCoverageSetpointCount(row) {
   var isSetpoint = function (name) {
     return def.re.test(name) && !(def.not && def.not.test(name));
   };
-  var names = _auditCovNames(row);
-  var raw = names.filter(function (k) {
-    return k.indexOf('raw:') === 0;
-  });
-  var pool = raw.length ? raw : names;
-  return pool.filter(isSetpoint).length;
+  var raw = _auditCovRawNames(row); // read first: the normalized names are slow to make and are not needed when the unit has BAS names
+  return (raw.length ? raw : _auditCovNames(row)).filter(isSetpoint).length;
 }
 
 function _auditCovHasItem(row, names, item) {
