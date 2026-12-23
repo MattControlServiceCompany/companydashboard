@@ -10,7 +10,6 @@
 
   var SLICE_BUDGET_MS = 20; // a slice of work ends after this time (one step of a rule is the smallest piece)
   var LOAD_PAUSE_MS = 150; // between two downloads of "Load these units"
-  var MAX_SERIES = 12;
   var _btTc = {
     mode: 'graph', // 'graph' | 'faults'
     cache: {}, // unit key -> { version, results, ms }
@@ -345,13 +344,14 @@
   // ---- the panel ---------------------------------------------------------------------------------------------------------------------------------------
   var CSS =
     '<style id="tc-style">' +
-    '.tc-switch{display:flex;gap:0;margin:10px 20px 0;}' +
+    '.tc-top{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:6px 12px;margin:4px 20px 0;}.tc-load{display:flex;gap:8px;margin-left:auto;}' +
+    '.tc-switch{display:flex;gap:0;}' +
     '.tc-seg{background:var(--s3);border:1px solid var(--border);color:var(--text);padding:6px 14px;font-size:12px;font-family:var(--font);cursor:pointer;}' +
     '.tc-seg:first-child{border-radius:6px 0 0 6px;}.tc-seg:last-child{border-radius:0 6px 6px 0;border-left:none;}' +
     '.tc-seg:hover{background:var(--s4);}' +
     '.tc-seg[aria-pressed=true]{background:var(--accent-dim);border-color:var(--accent);color:var(--text);font-weight:600;}' +
     '.tc-panel{padding:10px 20px 14px;display:flex;flex-direction:column;gap:8px;min-width:0;}.tc-panel-inner{display:flex;flex-direction:column;gap:8px;min-width:0;}' +
-    '.tc-switch[hidden],.tc-panel[hidden],.tc-graph[hidden],.tc-opened[hidden]{display:none;}' +
+    '.tc-switch[hidden],.tc-load [hidden],.tc-panel[hidden],.tc-graph[hidden],.tc-opened[hidden]{display:none;}' +
     '.tc-line{font-size:12px;color:var(--text);display:flex;flex-wrap:wrap;align-items:center;gap:8px;}' +
     '.tc-tools{display:flex;flex-wrap:wrap;align-items:center;gap:6px;}' +
     '.tc-btn{background:var(--s3);border:1px solid var(--border);color:var(--text);padding:5px 10px;border-radius:6px;cursor:pointer;font-size:12px;font-family:var(--font);}' +
@@ -383,9 +383,10 @@
     if (!document.getElementById('tc-switch')) {
       main.innerHTML =
         CSS +
-        '<div class="tc-switch" id="tc-switch" role="group" aria-label="View of the Trend Graphs page">' +
+        '<div class="tc-top"><div class="tc-switch" id="tc-switch" role="group" aria-label="View of the Trend Graphs page">' +
         '<button type="button" class="tc-seg" id="tc-seg-graph" data-tc-mode="graph" aria-pressed="true">Graph</button>' +
         '<button type="button" class="tc-seg" id="tc-seg-faults" data-tc-mode="faults" aria-pressed="false">Faults and energy</button></div>' +
+        '<div class="tc-load"><span id="tz-button"></span><button class="tg-btn" id="tg-import" type="button" onclick="btOpenImportModal(true)">Import Trend Data</button></div></div>' +
         '<div class="tc-opened" id="tc-opened" hidden></div>' +
         '<div class="tc-panel" id="tc-panel" hidden></div>' +
         '<div class="tc-graph" id="tgc-graph"></div>';
@@ -606,7 +607,6 @@
     (result.pointNames || []).forEach(function (name) { wanted[name] = true; });
     var chosen = own.filter(function (point) { return wanted[point.name]; });
     if (!chosen.length) chosen = own.slice(0, 6);
-    chosen = chosen.slice(0, MAX_SERIES);
     _btTc.scopeKeys = scopeUnits().map(function (unit) { return unit.key; });
     _btTc.opened = { key: key, index: index, result: result };
     _btTc.mode = 'graph';
@@ -664,7 +664,10 @@
     ensureShell();
     var hasUnits = !!(_btTree && _btTree.units && _btTree.units.length);
     var sw = document.getElementById('tc-switch');
-    if (sw) sw.hidden = !hasUnits; // no trend data: the page shows only its own empty message
+    // no trend data: the page shows only its own empty message, which has an import button
+    if (sw) sw.hidden = !hasUnits;
+    var importButton = document.getElementById('tg-import');
+    if (importButton) importButton.hidden = !hasUnits;
     if (!hasUnits) _btTc.mode = 'graph';
     syncShell();
     if (_btTc.mode === 'faults') start();

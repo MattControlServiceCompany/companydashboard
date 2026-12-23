@@ -94,17 +94,19 @@ async function main(srv) {
       await page.click('#tgt-tree [data-id="' + found.id.replace(/"/g, '\\"') + '"] .bt-label');
       await sleep(700);
     };
-    // the panes as the user reads them: [{ title, lines: [point names] }]
+    // the chart as the user reads it: [{ title, titleCount, lines: [point names], scales: [{ id, lines }], lanes: [point names], yr, common, colors }]
     const panes = () => page.evaluate(() => {
       const s = btGraphState();
       const nameOf = {};
       s.points.forEach((p) => (nameOf[p.key] = p.name));
-      return s.panes.map((p, i) => ({
-        title: document.querySelectorAll('#tg-charts .tg-title')[i].firstChild.textContent.trim(),
+      return s.panes.map((p) => ({
+        title: p.label,
+        titleCount: document.querySelectorAll('#tg-charts .tg-title').length,
         lines: p.series.map((x) => nameOf[x.key]),
-        yr: p.yr,
+        scales: p.scales.map((sc) => ({ id: sc.id, yr: sc.yr, lines: sc.keys.map((k) => nameOf[k]) })),
+        lanes: p.series.filter((x) => x.lane).map((x) => nameOf[x.key]),
         common: p.common,
-        colors: p.series.map((x) => x.color),
+        colors: p.series.map((x) => x.color + '|' + x.dash),
       }));
     });
     const noteText = () => page.evaluate(() => { const e = document.getElementById('tg-tree-text'); return e ? e.innerText.replace(/\s+/g, ' ').trim() : ''; });
@@ -114,29 +116,36 @@ async function main(srv) {
     console.log('[box]');
     await clickRow('BOX-1');
     let p = await panes();
-    check(same(p.map((x) => x.title), ['Zone temperature', 'Supply air temperature', 'Airflow', 'Dampers, valves and loops (Percent)', 'Requests', 'On / Off']), 'box: the panes in the fixed order, named by what they hold: ' + p.map((x) => x.title).join(' | '));
-    const sortedLines = (i) => p[i].lines.slice().sort();
-    check(same(sortedLines(0), ['Effective Cooling Setpoint', 'Effective Heating Setpoint', 'Zone Temp']), 'box: the zone temperature with its heating and cooling set point in one pane: ' + p[0].lines.join(', '));
-    check(same(sortedLines(1), ['Discharge Air Heating Setpoint', 'Supply Temperature']), 'box: the supply temperature with its discharge set point: ' + p[1].lines.join(', '));
-    check(same(sortedLines(2), ['Flow Input', 'Zone Airflow Set Point']), 'box: the airflow with its airflow set point: ' + p[2].lines.join(', '));
-    check(same(sortedLines(3), ['Cooling Control Loop', 'Damper Position', 'Heating Control Loop']), 'box: the damper and the two loops are in the percent pane: ' + p[3].lines.join(', '));
-    check(same(p[4].lines, ['Zone Run Requests']) && same(p[5].lines, ['Heating Stage 1']), 'box: the requests, then the on/off lane last');
-    check(p.every((x) => new Set(x.colors).size === x.colors.length), 'box: no color twice in a pane');
+    check(p.length === 1 && p[0].title === '' && p[0].titleCount === 0 && !(await page.evaluate(() => /Other points/.test(document.getElementById('tg-charts').innerText))), 'box: ONE chart, no chart title, no "Other points": ' + p.length + ' chart');
+    check(p[0].lines.length === 12, 'box: all 12 points are on the chart (' + p[0].lines.length + ')');
+    check(same(p[0].scales.map((sc) => sc.id), ['temperature', 'flow', 'percent', 'request']), 'box: one value scale for each kind, in the fixed order: ' + p[0].scales.map((sc) => sc.id).join(' | '));
+    const sortedScale = (i) => p[0].scales[i].lines.slice().sort();
+    check(same(sortedScale(0), ['Discharge Air Heating Setpoint', 'Effective Cooling Setpoint', 'Effective Heating Setpoint', 'Supply Temperature', 'Zone Temp']), 'box: all temperatures and their set points on one temperature scale: ' + p[0].scales[0].lines.join(', '));
+    check(same(sortedScale(1), ['Flow Input', 'Zone Airflow Set Point']), 'box: the airflow with its airflow set point on the airflow scale: ' + p[0].scales[1].lines.join(', '));
+    check(same(sortedScale(2), ['Cooling Control Loop', 'Damper Position', 'Heating Control Loop']), 'box: the damper and the two loops on the percent scale: ' + p[0].scales[2].lines.join(', '));
+    check(same(p[0].scales[3].lines, ['Zone Run Requests']) && same(p[0].lanes, ['Heating Stage 1']) && p[0].lines[p[0].lines.length - 1] === 'Heating Stage 1', 'box: the requests have their own scale, the on/off point is the lane, last');
+    check(new Set(p[0].colors).size === p[0].colors.length, 'box: no color + line style twice on the chart');
+    check(p[0].lines.indexOf('Zone Temp') < p[0].lines.indexOf('Effective Heating Setpoint') && p[0].lines.indexOf('Zone Temp') < p[0].lines.indexOf('Supply Temperature'), 'box: the zone temperature comes first');
     check((await noteText()) === '', 'box: no limit line');
 
     // ---- A: an air handler ----
     console.log('[air handler]');
     await clickRow('AHU-A');
     p = await panes();
-    check(same(p.map((x) => x.title), ['Supply air temperature', 'Static pressure', 'Fan and pump speed', 'Other air temperatures', 'Dampers, valves and loops (Percent)', 'On / Off']), 'air handler: the panes in the fixed order: ' + p.map((x) => x.title).join(' | '));
-    check(same(sortedLines(0), ['Supply Air Temperature', 'Supply Air Temperature Set Point']) && same(sortedLines(1), ['Supply Duct Static Pressure', 'Supply Duct Static Set Point']), 'air handler: the supply temperature and the static pressure, each with its set point: ' + p[0].lines.join(', ') + ' / ' + p[1].lines.join(', '));
-    check(same(sortedLines(3), ['Mixed Air Temperature', 'Outside Air Temperature', 'Return Air Temperature']) && same(sortedLines(4), ['Cooling Valve', 'Heating Valve', 'Outside Air Damper']), 'air handler: the other air temperatures and the percent points in their own panes');
-    check(p[0].yr[1] < 80, 'air handler: the supply temperature is not on a scale of another range (' + p[0].yr.map((v) => v.toFixed(1)).join(' to ') + ')');
+    check(p.length === 1 && p[0].titleCount === 0 && p[0].lines.length === 12, 'air handler: ONE chart with all 12 points, no chart title (' + p.length + ' chart, ' + p[0].lines.length + ' lines)');
+    const idsOf = p[0].scales.map((sc) => sc.id);
+    check(same(idsOf.slice(0, 2), ['temperature', 'static']) && idsOf.indexOf('percent') > 1 && same(p[0].lanes, ['Supply Fan Status']), 'air handler: the scales start with the supply air (temperature), then static pressure; the fan status is the lane: ' + idsOf.join(' | '));
+    const sortedAhu = (id) => p[0].scales.find((sc) => sc.id === id).lines.slice().sort();
+    check(same(sortedAhu('temperature'), ['Mixed Air Temperature', 'Outside Air Temperature', 'Return Air Temperature', 'Supply Air Temperature', 'Supply Air Temperature Set Point']) && same(sortedAhu('static'), ['Supply Duct Static Pressure', 'Supply Duct Static Set Point']), 'air handler: all air temperatures on one scale; the static pressure with its set point on its own scale');
+    check(['Cooling Valve', 'Heating Valve', 'Outside Air Damper'].every((n) => sortedAhu('percent').indexOf(n) >= 0), 'air handler: the valves and the damper are on the percent scale: ' + sortedAhu('percent').join(', '));
+    const tempScale = p[0].scales.find((sc) => sc.id === 'temperature');
+    const staticScale = p[0].scales.find((sc) => sc.id === 'static');
+    check(tempScale.yr[1] < 80 && staticScale.yr[1] < 5, 'air handler: the supply temperature is not on a scale of another range (temperature ' + tempScale.yr.map((v) => v.toFixed(1)).join(' to ') + ', static pressure ' + staticScale.yr.map((v) => v.toFixed(1)).join(' to ') + ')');
 
     // ---- a set point of a coil with no zone temperature in the unit is not called a zone temperature ----
     await clickRow('COIL-1');
     p = await panes();
-    check(same(p.map((x) => x.title), ['Supply air temperature', 'Temperature set points']) && same(p[1].lines, ['Cooling Set Point']), 'a coil set point with no zone temperature has its own pane "Temperature set points": ' + p.map((x) => x.title).join(' | '));
+    check(p.length === 1 && same(p[0].lines.slice().sort(), ['Cooling Set Point', 'Supply Air Temperature']) && p[0].scales.length === 1 && p[0].scales[0].id === 'temperature', 'a coil set point with no zone temperature is a temperature line on the one chart, not a zone temperature: ' + p[0].lines.join(' | '));
 
     // ---- B: a unit with more than 12 points ----
     console.log('[unit with 20 points]');
@@ -145,6 +154,8 @@ async function main(srv) {
     const text1 = await noteText();
     check(shown.length === 20 && text1 === '', 'a unit of 20 points shows ALL 20 points and no "points are shown" line (' + shown.length + ' points, line "' + text1 + '")');
     check(await page.evaluate(() => !document.getElementById('tg-tree-next') && !document.getElementById('tg-tree-prev')), 'no page button');
+    p = await panes();
+    check(p.length === 1 && p[0].lines.length === 20 && p[0].lanes.length === 5, 'all 20 points are drawn on ONE chart: 15 lines and 5 on/off lanes (' + p[0].lines.length + ' lines, ' + p[0].lanes.length + ' lanes)');
     check((await page.evaluate(() => [...document.querySelectorAll('#tgt-tree [role=treeitem][aria-selected=true]')].map((r) => r.querySelector('.bt-label').textContent)))[0] === 'BIG-1', 'the tree row stays selected');
     const spMissing = shown.filter((n) => /Set ?point|Set Point/i.test(n)).filter((n) => {
       const reading = n.replace(/ Set Point| Setpoint/, '').replace('Static', 'Static Pressure').replace('Ventilation CFM', 'Outside Air CFM');
@@ -157,9 +168,9 @@ async function main(srv) {
     await clickRow('Wide Hall');
     p = await panes();
     const t14 = await noteText();
-    check(t14 === 'Zone temperatures: 14.' && p.length === 1 && p[0].title === 'Zone temperature', 'a building click: all 14 zones in ONE pane "Zone temperature": ' + p.map((x) => x.title).join(' | ') + ' / "' + t14 + '"');
-    check(p.every((x) => same(x.yr, p[0].yr)) && p.every((x) => x.common), 'all panes have one common Y scale (' + p[0].yr.map((v) => v.toFixed(1)).join(' to ') + ')');
-    check(p[0].yr[1] < 90 && p[0].yr[0] > 60, 'the zone with 999 does not flatten the others (the range is not near 999)');
+    check(t14 === 'Zone temperatures: 14.' && p.length === 1 && p[0].lines.length === 14 && p[0].titleCount === 0, 'a building click: all 14 zones on ONE chart with no title: ' + p[0].lines.length + ' lines / "' + t14 + '"');
+    check(p[0].scales.length === 1 && p[0].common, 'the zones have one common Y scale (' + p[0].scales[0].yr.map((v) => v.toFixed(1)).join(' to ') + ')');
+    check(p[0].scales[0].yr[1] < 90 && p[0].scales[0].yr[0] > 60, 'the zone with 999 does not flatten the others (the range is not near 999)');
     const flag = await page.evaluate(() => document.getElementById('tg-sum').textContent.replace(/\s+/g, ' '));
     check(/Off the common scale: 1 unit/.test(flag) && flag.indexOf('ZN-07: 10 samples at 999') >= 0, 'the zone off the scale is flagged with its value: "' + flag.slice(flag.indexOf('Off the common')) + '"');
     const real999 = await page.evaluate(() => _btG.points.filter((pt) => pt.unit === 'ZN-07')[0].y.filter((v) => v === 999).length);
@@ -186,7 +197,7 @@ async function main(srv) {
     const dates = await page.evaluate(() => ({
       range: document.getElementById('tg-range').textContent,
       sum: document.getElementById('tg-sum').innerText,
-      leg: document.querySelector('#tg-charts .tg-title small').textContent,
+      leg: document.querySelector('#tg-unitline small').textContent,
     }));
     const mdy = /\d\d\/\d\d\/\d{4}/;
     check(mdy.test(dates.range) && mdy.test(dates.sum) && mdy.test(dates.leg) && !/\d\d-[A-Z][a-z]{2}-\d{4}/.test(dates.range + dates.sum + dates.leg), 'the graph header, the Data line and the legend use one date form (month/day/year): "' + dates.range + '" | "' + dates.leg + '"');

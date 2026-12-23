@@ -197,7 +197,7 @@ async function main(srv) {
     const before = (await state(S)).selected.length;
     await P(S).locator('.tg-row:has-text("OA Damper Command") input').click();
     s = await state(S);
-    check(s.selected.length === before + 1 && s.panes.some((p) => p.kind === 'onoff' && p.series.length === 2), 'a checkbox adds a point (' + before + ' -> ' + s.selected.length + ') in the On / Off pane');
+    check(s.selected.length === before + 1 && s.panes.length === 1 && s.panes[0].series.filter((x) => x.lane).length === 2, 'a checkbox adds a point (' + before + ' -> ' + s.selected.length + ') as a second lane on the one chart');
     check(!!(await P(S).evaluate(() => document.getElementById('tg-panel').offsetParent)), 'the panel stays open while points are toggled');
     await P(S).mouse.click(900, 700);
     check(!(await P(S).evaluate(() => document.getElementById('tg-panel').offsetParent)), 'a click outside closes the panel');
@@ -214,8 +214,10 @@ async function main(srv) {
     // ================= LINE STYLES =================
     console.log('[line styles]');
     const looks = (st) => st.panes.map((p) => p.series.map((x) => x.color));
-    check(s.panes.every((pn) => new Set(pn.series.map((x) => x.color + '|' + x.dash)).size === pn.series.length), 'no two lines in one pane have the same color and line style: ' + JSON.stringify(looks(s)));
-    check(s.panes.every((p) => /\(\d of \d\)/.test(p.label) === false), 'no pane is split into "(1 of 2)": ' + s.panes.map((p) => p.kind + ' ' + p.series.length).join(', '));
+    check(s.panes.length === 1 && s.panes[0].series.length === s.selected.length, 'one chart holds every selected point (no limit): ' + s.panes.length + ' chart, ' + s.panes[0].series.length + ' of ' + s.selected.length + ' points');
+    check(s.panes.every((pn) => new Set(pn.series.map((x) => x.color + '|' + x.dash)).size === pn.series.length), 'no two lines on the chart have the same color and line style: ' + JSON.stringify(looks(s)));
+    const pageText = await P(S).evaluate(() => document.getElementById('tg-charts').innerText);
+    check(!/Other points|\d+ of \d+ points/i.test(pageText) && !(await P(S).evaluate(() => document.querySelector('#tg-charts .tg-title'))) && s.panes[0].label === '', 'no chart title, no "Other points", no "n of m points" text');
     const styleOf = (st, key) => { for (const p of st.panes) for (const x of p.series) if (x.key === key) return x.color; return null; };
     const keep = s.panes.find((p) => p.series.length > 1).series[1].key;
     const keepBefore = styleOf(s, keep);
@@ -244,7 +246,7 @@ async function main(srv) {
     check(dst.xMin >= xOf(s, D_STATIC_START) - 1.01, 'duct static: no line before its first sample, 07/17/2025 (x ' + dst.xMin.toFixed(1) + ' >= ' + xOf(s, D_STATIC_START).toFixed(1) + ')');
     // pixels: nothing of the damper colour after its last sample
     const pix = await P(S).evaluate((a) => {
-      const pane = btGraphState().panes.findIndex((p) => p.kind === 'onoff');
+      const pane = 0; // the one chart: the damper is a lane on it
       const cv = document.querySelectorAll('#tg-charts canvas.tg-cv')[pane];
       const ctx = cv.getContext('2d');
       const dpr = window.devicePixelRatio || 1;
@@ -300,7 +302,7 @@ async function main(srv) {
       const t1 = Date.now();
       await P(S).selectOption('#tg-period', id);
       s = await state(S);
-      check(s.period === id && s.panes.every((p) => p.series.every((x) => isFinite(x.xMax))), lbl + ' period draws every pane (' + (Date.now() - t1) + ' ms)');
+      check(s.period === id && s.panes.every((p) => p.series.every((x) => isFinite(x.xMax))), lbl + ' period draws every line of the chart ('+ (Date.now() - t1) + ' ms)');
       if (id === 'week') {
         const ax = s.v1 - s.v0;
         check(Math.abs(ax - 168 * 3600000) < 3700000 && /Average week/.test(s.rangeText), 'Weekly Avg is one week on the time axis: ' + s.rangeText);
@@ -325,7 +327,7 @@ async function main(srv) {
     const dxPx = 200;
     const expectDt = (-dxPx * (s0.t1 - s0.t0)) / s0.plot.width;
     check(Math.abs(mid.t0 - (s0.t0 + expectDt)) < (s0.t1 - s0.t0) / s0.plot.width * 1.5, 'drag pan is 1:1: window moved ' + ((mid.t0 - s0.t0) / 3600000).toFixed(2) + ' h for 200 px (expected ' + (expectDt / 3600000).toFixed(2) + ' h)');
-    check(JSON.stringify(mid.panes.map((p) => p.yr)) === JSON.stringify(s0.panes.map((p) => p.yr)), 'y axes are unchanged during the drag');
+    check(JSON.stringify(mid.panes.map((p) => p.scales.map((sc) => sc.yr))) === JSON.stringify(s0.panes.map((p) => p.scales.map((sc) => sc.yr))), 'y axes are unchanged during the drag');
     check(mid.frames.length - frames0 >= 5, 'pan frames were drawn: ' + (mid.frames.length - frames0));
     await P(S).mouse.up();
     await sleep(200);

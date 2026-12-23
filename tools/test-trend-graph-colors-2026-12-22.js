@@ -73,26 +73,26 @@ async function main(srv) {
 
     console.log('[distinct colors]');
     let s = await select({ lanes: 12, analog: 4 });
-    const onoff = s.panes.filter((p) => p.kind === 'onoff');
-    check(onoff.length === 1 && onoff[0].series.length === 12, 'all 12 on/off lanes sit in one pane (' + (onoff[0] ? onoff[0].series.length : 0) + ')');
-    check(new Set(onoff[0].series.map((x) => x.color)).size === 12, 'the 12 on/off lanes have 12 different colors: ' + onoff[0].series.map((x) => x.color).join(' '));
+    const lanesOf = (st2) => st2.panes[0].series.filter((x) => x.lane);
+    check(s.panes.length === 1 && lanesOf(s).length === 12 && s.panes[0].series.length === 16, 'one chart holds all 12 on/off lanes and the 4 lines (' + s.panes[0].series.length + ' series)');
+    check(new Set(lanesOf(s).map((x) => x.color)).size === 12, 'the 12 on/off lanes have 12 different colors: ' + lanesOf(s).map((x) => x.color).join(' '));
     for (const k of [4, 5, 8, 12]) {
       s = await select({ lanes: k, analog: 0 });
-      const p = s.panes.find((q) => q.kind === 'onoff');
-      check(p.series.length === k && new Set(p.series.map((x) => x.color)).size === k, k + ' on/off lanes: ' + k + ' different colors');
+      const p = s.panes[0];
+      check(p.series.length === k && lanesOf(s).length === k && new Set(p.series.map((x) => x.color)).size === k, k + ' on/off lanes: ' + k + ' different colors');
     }
     s = await select({ lanes: 4, analog: 4 });
-    check(s.panes.every((p) => new Set(p.series.map((x) => x.color)).size === p.series.length), 'no color twice in any pane (' + s.panes.map((p) => p.kind + ' ' + p.series.length).join(', ') + ')');
-    const analogPanes = s.panes.filter((p) => p.kind !== 'onoff');
-    check(analogPanes.length === 2 && analogPanes.every((p) => new Set(p.series.map((x) => x.color + '|' + x.dash)).size === p.series.length), 'analog panes: no color + line style twice (' + analogPanes.map((p) => p.series.length).join(',') + ')');
+    check(s.panes.length === 1 && new Set(lanesOf(s).map((x) => x.color)).size === 4, 'four lanes and four lines on one chart: the 4 lanes have 4 different colors');
+    const analogPanes = [{ series: s.panes[0].series.filter((x) => !x.lane) }];
+    check(analogPanes[0].series.length === 4 && new Set(analogPanes[0].series.map((x) => x.color + '|' + x.dash)).size === 4, 'the lines of the chart: no color + line style twice (' + analogPanes[0].series.length + ')');
 
     console.log('[colors follow the point, analog unchanged]');
     const theme = await P(S).evaluate(() => ({ lane: _btG.theme.lanePalette, bg: _btG.theme.bg }));
-    const first3 = analogPanes.find((p) => p.series.length === 3).series.map((x) => x.color); // the pane of 3 lines (the three other air temperatures); the supply air temperature has its own pane
-    check(first3.join() === theme.lane.slice(0, 3).join(), 'an analog pane takes the first colors of the 12 in order: ' + first3.join(' '));
+    const first4 = analogPanes[0].series.map((x) => x.color);
+    check(first4.join() === theme.lane.slice(0, 4).join(), 'the lines of the chart take the first colors of the 12 in order: ' + first4.join(' '));
     check(theme.lane.length === 12 && new Set(theme.lane).size === 12, 'the line palette = the 3 series colors + 9 more, 12 different colors');
     const colorOf = (st2, key) => { for (const p of st2.panes) for (const x of p.series) if (x.key === key) return x.color; return null; };
-    const lane3 = s.panes.find((p) => p.kind === 'onoff').series[3].key;
+    const lane3 = lanesOf(s)[3].key;
     const before = colorOf(s, lane3);
     await P(S).evaluate((k) => { delete _btG.selected[_btG.points.filter((p) => p.kind.binary)[0].key]; btGraphBuildCharts(); }, {});
     s = await P(S).evaluate(() => btGraphState());

@@ -403,7 +403,7 @@ async function main(srv) {
 
     // ================= EMPTY STATE =================
     console.log('[empty]');
-    const emptyTxt = await P(S).evaluate(() => document.getElementById('trendgraphs-host').innerText.replace(/\s+/g, ' ').trim());
+    const emptyTxt = await P(S).evaluate(() => document.getElementById('tgc-graph').innerText.replace(/\s+/g, ' ').trim());
     check(emptyTxt === 'No trend data yet. On a PC that holds the trend zips they load by themselves when this page opens. Or use Import Trend Data. Import Trend Data', 'empty state: "' + emptyTxt + '"');
 
     // ================= IMPORT FROM THE MAIN PAGE =================
@@ -483,7 +483,7 @@ async function main(srv) {
     state = await P(S).evaluate(() => btGraphState());
     check(state.scope.projId === PID && state.points.length === 2 && state.points.every((p) => p.projId === PID), 'the project tab shows only its own project (' + state.points.length + ' points)');
     check(/^Data: 2 points, /.test(state.summary) && state.summary.indexOf('project') < 0, 'its summary line is unchanged: "' + state.summary + '"');
-    check(await P(S).evaluate(() => document.querySelectorAll('#tg-charts').length === 1 && !document.getElementById('tg-import')), 'one graph on the page, and the project tab has no import button of the main page');
+    check(await P(S).evaluate(() => document.querySelectorAll('#tg-charts').length === 1 && !document.querySelector('#ptab-bas-trends #tg-import')), 'one graph on the page, and the project tab has no import button of the main page');
     await P(S).click('[data-sidebar-id="trendgraphs"]');
     await P(S).waitForSelector('#trendgraphs-host #tg-charts canvas.tg-cv');
     state = await P(S).evaluate(() => btGraphState());
