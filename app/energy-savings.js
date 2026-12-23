@@ -13319,7 +13319,7 @@ const UTILITY_RULES = [
         if (_LBG_FUEL_ADJ_LABEL.test(trim) && !fuelAdjLine)
           fuelAdjLine = trim;
         else if (/\bG[A4]S\b/i.test(trim) && !/[FE][UO][EL]|ADJ/i.test(trim) && !gasLine) gasLine = trim;
-        else if (/\bSTORM\s*W[A4]TER\b/i.test(trim) && !stormLine) stormLine = trim;
+        else if (/STORM\s*W[A4]TER\b/i.test(trim) && !stormLine) stormLine = trim;
         else if (/\bS[E3]W[E3]R\b/i.test(trim)) sewerLines.push(trim);
         else if (/\bW[A4]TER\s*PROT[E3]CTION\s*F[E3][E3]\b/i.test(trim)) wpfLines.push(trim);
         else if (/\bW[A4]TER\b/i.test(trim) && !/PROTECTION|STORM/i.test(trim)) waterLines.push(trim);
@@ -13396,14 +13396,13 @@ const UTILITY_RULES = [
       // Sewer: one line per water meter (a second meter prints a second SEWER line); usage and charge are added, as for
       // WATER. A line that ends on the same current read as an earlier one is the same meter (two meters never share a
       // read), so it is not added. A line whose printed Used is not its current read minus its previous read (no dial
-      // rollover) is a misread: with more than one line the bill is held, the total is never guessed.
+      // rollover) is a misread: the bill is held, the usage is never guessed.
       const sewerCounted = sewerLines.filter((ln, i) => {
         const cur = parseLine(ln).currRead;
         return cur == null || !sewerLines.slice(0, i).some((earlier) => parseLine(earlier).currRead === cur);
       });
       const sewer = _sumLines(sewerCounted);
       const sewerReadsDisagree =
-        sewerCounted.length > 1 &&
         sewerCounted.some((ln) => {
           const one = parseLine(ln);
           return one.prevRead != null && one.currRead != null && one.usage != null && one.currRead - one.prevRead !== one.usage && !_lbg_meterRolledOver(one.currRead, one.prevRead, one.usage, null);
@@ -13559,6 +13558,49 @@ const UTILITY_RULES = [
           TotalCurrentCharges: stormTotal,
           TotalAmountDue: stormTotal,
         });
+      }
+      // A SEWER line is on the page but its amount cannot be read (a stamp or a mark over it): the bill is SHOWN with no
+      // charge and held, never dropped. The usage is kept only when the two printed reads prove it.
+      if (sewerLines.length && sewer.charge == null && !bills.some((b) => b.Commodity === 'Sewer')) {
+        const sewerReadsDiff = sewer.prevRead != null && sewer.currRead != null ? sewer.currRead - sewer.prevRead : null;
+        bills.push({
+          ...shared,
+          Commodity: 'Sewer',
+          SewerUsage: sewerReadsDiff > 0 ? sewerReadsDiff : null,
+          SewerCharge: null,
+          TotalCurrentCharges: null,
+          TotalAmountDue: null,
+          _gateTripped: true,
+          _gateReasons: ['The Sewer amount is not readable on the page'],
+          _manualReview: true,
+          _manualReviewLabel: 'Sewer charge is not readable on the page - held for manual confirmation',
+          ..._lbg_meterReadsProp(sewer),
+        });
+      }
+      // A fuel word is on the page but no FUEL ADJUSTMENT amount was read from it (the label or the amount is garbled):
+      // the gas total leaves the adjustment out. Held, never saved short. A page with no fuel word prints none.
+      if (signedFuelAdj == null && /F[uU][eE][lL1]/.test(cleaned))
+        _lbg_flagHeld(
+          bills.filter((b) => b.Commodity === 'Gas' && !b._manualReview),
+          'The FUEL ADJUSTMENT amount of the gas bill is not readable on the page, so the gas total is not proved. Check the PDF.',
+          'Fuel adjustment not readable - held for manual confirmation',
+        );
+      // The page prints one Amount due. With no past due balance it is the sum of the printed lines (gas with its fuel
+      // adjustment, water with its protection fee, sewer, storm water). A page whose bills do not add up to it has a
+      // misread or a missing line; the page cannot say which. The Water bill of the page is held (the amount a stamp or
+      // a scan mark changes most); the Sewer line has its own reads check, the Storm water line is a fixed $4 and the
+      // Gas line has its own checks. Holding every bill of the page held right bills with it (measured: 28 of 36).
+      const _oldPastDue = parseBillNumber(cleaned.match(/Past\s*due\s*balance:?\s*\$?\s*([\d,]*\.\d{2})/i)?.[1]);
+      if (TotalAmountDue != null && !_oldPastDue && bills.length && !bills.some((b) => b.Commodity === 'Other')) {
+        const _printedDue = parseFloat(TotalAmountDue);
+        const _lineSum = bills.reduce((sum, b) => sum + (parseBillNumber(b.TotalCurrentCharges) || 0), 0);
+        if (isFinite(_printedDue) && Math.abs(_lineSum - _printedDue) > 0.05) {
+          _lbg_flagHeld(
+            bills.filter((b) => b.Commodity === 'Water'),
+            'The bills of the page add to $' + _lineSum.toFixed(2) + ' but the printed Amount due is $' + _printedDue.toFixed(2) + '. A line is misread or missing. Check the PDF.',
+            'Page lines do not add up to the printed Amount due - held for manual confirmation',
+          );
+        }
       }
       if (bills.length === 0 && TotalAmountDue) {
         bills.push({ ...shared, Commodity: 'Other', TotalCurrentCharges: TotalAmountDue, TotalAmountDue });
@@ -14015,12 +14057,33 @@ const UTILITY_RULES = [
           }
           prevRead = Math.min(r1, r2);
           currRead = Math.max(r1, r2);
+          // A meter whose reading went DOWN (a credit): the printed Current is below the printed Previous, the usage is
+          // the size of that fall and the line's charge is a credit. The page proves a negative usage; the sign is kept
+          // (the minus mark is often lost in the scan), and the reads stay as printed. Without a credit charge the
+          // line is a column mix-up and stays as before (reads put in order).
+          if (!allowDecimalUsage && r1 > r2 && usage > 0 && usage === r1 - r2 && charge != null && charge < 0) {
+            prevRead = r1;
+            currRead = r2;
+            usage = -usage;
+          }
+        }
+        // Three numbers on a water line, the last one small against the second ("prev curr used"), and the used is not the
+        // difference of the first two: one of the reads is misread. The usage computed from the last two numbers is then
+        // not a printed value, and the page cannot say which number is wrong. The bill is held, never computed from them.
+        let readsUnproved = null;
+        if (!allowDecimalUsage && integerTokens.length >= 3 && !usedThirdTokenAsUsage) {
+          const _a = integerTokens[integerTokens.length - 3];
+          const _b = integerTokens[integerTokens.length - 2];
+          const _c = integerTokens[integerTokens.length - 1];
+          if (_c > 0 && _c < _b / 5 && Math.abs(_c - Math.abs(_b - _a)) > Math.max(2, Math.abs(_b - _a) * 0.05))
+            readsUnproved = 'Reads ' + _a.toLocaleString('en-US') + ' and ' + _b.toLocaleString('en-US') + ' do not give the printed usage ' + _c.toLocaleString('en-US') + '. One of the numbers is misread. Check the PDF.';
         }
         return {
           usage,
           charge,
           prevRead,
           currRead,
+          readsUnproved,
           usageLeadGarble,
           thousandsCandidates: charge == null ? _lbg_brokenThousandsCandidates(afterToks) : [],
         };
@@ -14165,6 +14228,10 @@ const UTILITY_RULES = [
       wpf = wpf || { usage: null, charge: null };
       if (sewer.charge && (!sewer.usage || sewer.usage < 10) && water.usage > 0) {
         sewer.usage = water.usage;
+      } else if (sewer.charge && (!sewer.usage || sewer.usage < 10) && water.usage < 0) {
+        // The page prints no sewer usage and its water usage is a credit (a meter that went down): the sewer usage is
+        // not the water usage, and the page does not print it. Held, never copied.
+        sewer.readsUnproved = 'The sewer line has no printed usage and the water usage of the page is a credit (' + water.usage.toLocaleString('en-US') + ' gal). The sewer usage is not proved. Check the PDF.';
       }
       // STORMWATER OCR DECIMAL-DROP FIX — moved earlier than the mirrored
       // post-process pass in bill-analysis.js. City of Client A stormwater
@@ -14602,6 +14669,7 @@ const UTILITY_RULES = [
           ..._lbg_chargeLinesProp({ WaterCharge: water, WaterProtectionFee: wpf }),
           ..._lbg_meterReadsProp(water),
         };
+        if (water.readsUnproved) _lbg_flagHeld([waterBill], water.readsUnproved, 'Water usage not proved by the reads - held for manual confirmation');
         if (wpf._signCorrected)
           waterBill._auto_corrected_WaterProtectionFee = {
             reason:
@@ -14667,6 +14735,7 @@ const UTILITY_RULES = [
           TotalCurrentCharges: sewerTotal,
           TotalAmountDue: sewerTotal,
         };
+        if (sewer.readsUnproved) _lbg_flagHeld([sewerBill], sewer.readsUnproved, 'Sewer usage not proved by the reads - held for manual confirmation');
         if (_lbgCropRecoveredFields.includes('Sewer')) {
           sewerBill._auto_recovered_via_crop = _lbgCropNote(['Sewer']);
         }
@@ -14783,7 +14852,8 @@ const UTILITY_RULES = [
       console.log('[BillingDetail] Raw text (600):', page.slice(0, 600));
       const acct = page.match(/Account\s*(?:Number|#)\s*:?\s*(\d{4,8})/i)?.[1] || null;
       const _dt = /(\d{1,2}[\/-]\d{1,2}[\/-]\d{2,4})/;
-      const _dtMerged = /(\d{3,4})\s*-\s*(\d{4})/;
+      // A date whose slashes the scan lost: "501-2025", "5012025", "315.2025" (month and day run together, then the year).
+      const _dtMerged = /(\d{3,4})\s*[-.]?\s*(\d{4})/;
       const fixDate = (d) => (d ? d.replace(/-/g, '/') : null);
       const _splitMerged = (s) => {
         const m = s.match(/^(\d{3,4})\s*-\s*(\d{4})$/);
@@ -14867,6 +14937,7 @@ const UTILITY_RULES = [
           shared.BillingPeriodEnd = serviceTo;
         }
       }
+      const meterLines = [];
       for (const ln of lines) {
         const m = ln.match(/(?:BILL\s+)?(GS|LGS|FA|ST|SW|WP|WT)\b\s+([-\d$].*)/i);
         if (!m) continue;
@@ -14877,6 +14948,8 @@ const UTILITY_RULES = [
         // Previous, Multiplier, Consumption, Amount). The heuristic
         // find() was picking up the Multiplier (e.g. 1.05100) as usage.
         const consumption = nums.length >= 4 ? nums[nums.length - 2] : null;
+        if ((code === 'WT' || code === 'SW' || code === 'WP') && nums.length >= 4 && nums[0] >= 1000 && nums[1] >= 1000)
+          meterLines.push({ code, present: nums[0], previous: nums[1], consumption });
         if (code === 'GS' || code === 'LGS') {
           gasAmt = amt;
           if (consumption && consumption > 0 && consumption < 1000000) gasUsage = consumption;
@@ -14916,6 +14989,20 @@ const UTILITY_RULES = [
       }
       // Water/Sewer: if charge < $1 for usage > 1000, OCR likely
       // mangled the charge. Null it so downstream doesn't save garbage.
+      // The water, sewer and water protection lines of one meter print the same reads and the same usage. When their
+      // usages differ, a line whose own reads give its usage (present - previous = consumption) and that another line
+      // agrees with proves the usage; a line that disagrees with it is a misread. Without that proof the bill is held.
+      let meterUsageHeld = null;
+      if (meterLines.filter((l) => l.code === 'WT').length <= 1 && meterLines.filter((l) => l.code === 'SW').length <= 1 && new Set(meterLines.map((l) => l.consumption)).size > 1) {
+        const selfProved = [...new Set(meterLines.filter((l) => l.present - l.previous === l.consumption).map((l) => l.consumption))];
+        if (selfProved.length === 1 && meterLines.filter((l) => l.consumption === selfProved[0]).length >= 2) {
+          waterUsage = selfProved[0];
+          sewerUsage = selfProved[0];
+        } else {
+          meterUsageHeld =
+            'The water, sewer and protection fee lines print different usages (' + [...new Set(meterLines.map((l) => l.consumption))].join(', ') + ') and the reads do not prove one. Check the PDF.';
+        }
+      }
       if (sewerAmt != null && sewerAmt < 1 && sewerUsage > 1000) sewerAmt = null;
       if (waterAmt != null && waterAmt < 1 && waterUsage > 1000) waterAmt = null;
       // Sewer charge sanity: typical sewer rate is $0.005-$0.05/gallon.
@@ -14994,6 +15081,19 @@ const UTILITY_RULES = [
           TotalAmountDue: stormAmt.toFixed(2),
         });
       }
+      // The water protection fee is a small part of the water charge (under 1 percent on every saved bill). A fee above a
+      // tenth of the water charge is another number of the line (the usage, a read) taken as the amount.
+      if (wpfAmt != null && waterAmt > 0 && wpfAmt > waterAmt * 0.1)
+        _lbg_flagHeld(
+          bills.filter((b) => b.Commodity === 'Water'),
+          'The water protection fee $' + wpfAmt.toFixed(2) + ' is more than a tenth of the water charge $' + waterAmt.toFixed(2) + '. The fee is misread. Check the PDF.',
+          'Water protection fee not proved - held for manual confirmation',
+        );
+      if (meterUsageHeld) _lbg_flagHeld(bills.filter((b) => b.Commodity === 'Water' || b.Commodity === 'Sewer'), meterUsageHeld, 'Water usage differs between the lines of the page - held for manual confirmation');
+      // The period is the Service From and Service To of the page. A date that could not be read is never taken from
+      // the neighbouring bills: every bill of the page is held.
+      if (!serviceFrom || !serviceTo)
+        _lbg_flagHeld(bills, 'Service From or Service To could not be read from the page. Check the PDF.', 'Billing period not readable - held for manual confirmation');
       return bills.length ? bills : null;
     },
     _extractLGSDetail: function (page) {
@@ -15189,6 +15289,13 @@ const UTILITY_RULES = [
           TotalAmountDue: amounts.ST.toFixed(2),
         });
       }
+      // The balance screen prints the amounts per service, the due date and the balance. It prints NO billing period and
+      // no usage: the period above is a guess from the due date. Every bill of the page is held for that reason.
+      _lbg_flagHeld(
+        bills,
+        'This page is a billing-system balance screen. It prints no billing period; the period was estimated from the due date. Check the PDF.',
+        'Balance screen without a billing period - held for manual confirmation',
+      );
       return bills.length ? bills : null;
     },
   },
