@@ -607,14 +607,22 @@ function getMeterBaselineMap(m, map, basis) {
 }
 
 // sumMeterMonthMaps(maps, mapKey) - the months of ONE fuel over every meter of a building: the summable fields of the buildMoMap or
-// getMeterBaselineMap results added by calendar month (0-11). Fields that cannot be added (normDays, rates, degree days) keep the first
-// meter's value. Every table of a building uses it, so no table shows only the first or the last meter of a fuel.
+// getMeterBaselineMap results added by calendar month (0-11). A rate is the average of the meters weighted by the use it is charged on
+// (the month-rate rule of getMonthBillRate, over the meters); a meter with no rate in a month is not in it. normDays and degree days keep
+// the first meter's value. Every table of a building uses it, so no table shows only the first or the last meter of a fuel.
 function sumMeterMonthMaps(maps, mapKey) {
   const sumFields = {
     elecByMo: ['kwh', 'kwhPredicted', 'demandKW', 'billedKW', 'facKW', 'kwCost', 'facKWCost', 'energyCost', 'totalCost', 'totalCostPredicted', 'commodityCost', 'otherCost', 'otherCostAsBilled'],
     gasByMo: ['therms', 'thermsPredicted', 'cost', 'energyCost', 'otherCost', 'otherCostAsBilled'],
     propaneByMo: ['gallons', 'cost'],
     waterByMo: ['kgal', 'kgalDate', 'cost'],
+  }[mapKey];
+  // each rate and the quantity it is charged on
+  const rateQuantity = {
+    elecByMo: { kwhRate: 'kwh', kwRate: 'billedKW', kwRateTotal: 'demandKW' },
+    gasByMo: { rate: 'therms' },
+    propaneByMo: { rate: 'gallons', rateYear: 'gallons' },
+    waterByMo: {},
   }[mapKey];
   const out = {};
   maps.forEach((meterMap) => {
@@ -627,6 +635,16 @@ function sumMeterMonthMaps(maps, mapKey) {
       sumFields.forEach((field) => {
         out[mo][field] = (out[mo][field] || 0) + (months[mo][field] || 0);
       });
+    });
+  });
+  Object.keys(out).forEach((mo) => {
+    const meterMonths = maps.map((meterMap) => meterMap && meterMap[mapKey] && meterMap[mapKey][mo]).filter(Boolean);
+    if (meterMonths.length < 2) return; // one meter: its own rates
+    Object.entries(rateQuantity).forEach(([rateField, quantityField]) => {
+      const charged = meterMonths.filter((month) => month[rateField] > 0 && month[quantityField] > 0);
+      const quantity = charged.reduce((sum, month) => sum + month[quantityField], 0);
+      if (quantity > 0) out[mo][rateField] = charged.reduce((sum, month) => sum + month[rateField] * month[quantityField], 0) / quantity;
+      else out[mo][rateField] = (meterMonths.find((month) => month[rateField] > 0) || meterMonths[0])[rateField];
     });
   });
   return out;
