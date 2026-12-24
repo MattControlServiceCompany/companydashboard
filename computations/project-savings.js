@@ -134,7 +134,7 @@ function psBuildingSlices(b) {
      lines      one per measure and building: { label, building, annualKwh, annualTherms, kwh12, therms12, usd12, total, rate }  (each measure alone); a demand limiting line has
                 0 kWh and 0 therms and also demand = { kw12, charge12, share }: usd12 = charge12 x share (msPowerMeter)
      measures   one per measure label (all buildings added): { label, usd12, total }
-     buildings  one per building with a saving: { building, useKwh12, useTherms12, thermsFrom (text when the building has no gas meter and takes the gas months of the other buildings), monthsFrom (text 'annual bills, monthly share by weather' or 'annual bills split by days' when a bill of over 62 days is shared over its months; null otherwise), cost12, rate, annualKwh, annualTherms (after the overlap rule), kwh12, therms12, usd12, total, label }
+     buildings  one per building with a saving (or a net cost): { building, useKwh12, useTherms12, thermsFrom (text when the building has no gas meter and takes the gas months of the other buildings), monthsFrom (text 'annual bills, monthly share by weather' or 'annual bills split by days' when a bill of over 62 days is shared over its months; null otherwise), cost12, rate, annualKwh, annualTherms (after the overlap rule), kwh12, therms12, usd12, total, label }
      overlap    12 values: the total minus the measures (the end uses that more than one measure saves count once)
      total      12 values of the option total, one building at a time (after the overlap rule); cost = the utility cost of those buildings; projected = cost - total
      share      the 12 values of total / cost;  annual = { total (sum of the 12 months), estimate (psRollUp total of the option), cost, projected, share }
@@ -229,7 +229,7 @@ function psMonthlyTable(est, useOf) {
   var total = zero12();
   var cost = zero12();
   (est.buildings || []).forEach(function (b) {
-    if (!b.hasData || !(b.usd.likely > 0)) return;
+    if (!b.hasData || b.usd.likely === 0) return; // a building with a net cost (setpoints that cost heating) counts: it is in the yearly total
     var u = useForTherms(use(b.building), b.therms.likely);
     var rate = rateOf[b.building];
     if (!u || !rate) return bad('no bill months or no rate for ' + b.building);
@@ -286,11 +286,12 @@ function psExternalUse(m, ecmMap) {
 }
 
 /* psRollUp(items, o): the total of a list of items. An item = { key, building, price, claimed, exempt, hasData, bldOk, ms, unitCost, useLabel }
-   (a savings item of the Service Proposal estimate) or { co2: true, building, hasData, kwh, therms, usd } (the room CO2 line of a building:
+   and gap (the words why the building has no estimate, null when it has one) (a savings item of the Service Proposal estimate) or { co2: true, building, hasData, kwh, therms, usd, gap } (the room CO2 line of a building:
    quantities per case and, for the overlap, byUse = { case: { end use: qty } }, baseByUse = { end use: base } and monthly = { end use: { hours, what } }: the room CO2
    sensors take their share of the same base as the measures, 2026-12-14 review round 2). o = { totalPrice (the option price from the workbook, or null = the sum), external: [{ building
    (name), byUse }] (hand-entered measures of the same building: they act first on the end uses) }.
-   Returns { claims, complete, year, buildings: [{ building, price, hasClaim, hasData, kwh, therms, usd, years }],
+   Returns { claims, complete, year, missing: [{ building, reason }] (the buildings that keep the option without an estimate; psMissingText prints them),
+             buildings: [{ building, price, hasClaim, hasData, kwh, therms, usd, years }],
              total: { price, kwh, therms, usd, years } (each { likely }: the Estimated value; no Low and High, Matt 2026-12-08), display: { likely, years } | null }. */
 function psRollUp(items, o) {
   o = o || {};
@@ -339,7 +340,12 @@ function psRollUp(items, o) {
     });
     out.hasData = (out.hasClaim ? B : true) && (!cb || !!cb.hasData);
     if (cb) out.hasClaim = true;
-    if (!out.hasData) return out;
+    if (!out.hasData) {
+      mine.concat(cb ? [cb] : []).forEach(function (it) {
+        if (!out.gap && it.gap) out.gap = it.gap;
+      });
+      return out;
+    }
     // An override and its own sequence in the set count once.
     var keys = {};
     mine.forEach(function (it) {
@@ -464,6 +470,7 @@ function psRollUp(items, o) {
   return {
     claims: claims,
     complete: complete,
+    missing: buildings.filter(function (b) { return b.hasClaim && !b.hasData; }).map(function (b) { return { building: b.building, reason: b.gap || 'no estimate data' }; }),
     year: labels.length === 1 ? labels[0] : null,
     buildings: buildings,
     total: total,
@@ -474,6 +481,23 @@ function psRollUp(items, o) {
         }
       : null,
   };
+}
+
+// psMissingText(missing): the ONE sentence that says why an option has no estimate, from psRollUp .missing: the buildings of each reason. '' when nothing is missing.
+function psMissingText(missing) {
+  var reasons = [];
+  var names = {};
+  (missing || []).forEach(function (x) {
+    if (!names[x.reason]) {
+      names[x.reason] = [];
+      reasons.push(x.reason);
+    }
+    names[x.reason].push(x.building);
+  });
+  return reasons.map(function (reason) {
+    var n = names[reason].length;
+    return n + (n === 1 ? ' building has ' : ' buildings have ') + reason + ': ' + names[reason].join(', ') + '.';
+  }).join(' ');
 }
 
 /* The roll-up items of ONE option of a derived list (derived = { measures, optionPrice, external }; see _pricingDerivedMeasures).

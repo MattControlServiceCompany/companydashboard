@@ -188,10 +188,15 @@ const est = { rowToggles: {} };
   const noSqft = make({ 'Test Hall': Object.assign({}, gasUse, { sqft: 0 }) }, eqs)._pricingZoneCo2SavingsEstimate('p', rows, est, { grand: 1200 });
   assert.strictEqual(noSqft.complete, false);
   const noSched = make({ 'Test Hall': gasUse }, eqs.map((e) => Object.assign({}, e, { existingSchedule: null })))._pricingZoneCo2SavingsEstimate('p', rows, est, { grand: 1200 });
-  assert.strictEqual(noSched.complete, false, 'no BAS schedule, no estimate');
+  // no BAS schedule: the default window (8 to 18, MS_DEFAULT_WINDOW), the same rule as every other measure (2026-12-24): equal to a building whose schedule is 8:00 to 18:00
+  const sched818 = make({ 'Test Hall': gasUse }, eqs.map((e) => Object.assign({}, e, { existingSchedule: { startMin: 480, stopMin: 1080 } })))._pricingZoneCo2SavingsEstimate('p', rows, est, { grand: 1200 });
+  assert.strictEqual(noSched.complete, true, 'no BAS schedule: the default window, not an empty estimate');
+  assert.ok(noSched.total.usd.likely > 0 && noSched.total.usd.likely === sched818.total.usd.likely, 'the default window gives the estimate of an 8:00 to 18:00 schedule');
+  assert.strictEqual(none.missing[0].reason, 'no building with this name in Utility Data');
+  assert.strictEqual(noSqft.missing[0].reason, 'no floor area in Utility Data');
   assert.strictEqual(make({}, eqs)._pricingZoneCo2SavingsEstimate('p', [], est, null), null, 'no rooms, no estimate');
   assert.strictEqual(make({}, eqs)._pricingZoneCo2EstimateText(none, true).savings, '');
-  ok('no utility data, no floor area or no schedule: no estimate and no savings sentence');
+  ok('no utility data or no floor area: no estimate, with the reason, and no savings sentence; no schedule: the default window');
 }
 // 6. a toggled-off row is not counted
 {

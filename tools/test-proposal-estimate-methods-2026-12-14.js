@@ -223,7 +223,7 @@ function cut(src, name) {
 const pe = read('app/pricing-estimator.js');
 const em = read('app/equipment-matrix.js');
 void em;
-vm.runInContext(['PRICING_OPTION_SAVINGS_ESTIMATE', 'PRICING_ZONE_CO2_ESTIMATE', '_pricingHeatFuel', 'PRICING_YEARLY_BILLS_WORDS', '_pricingEndUseBase', '_pricingEndUseSourceLabel', '_pricingReheatFuel', '_pricingMeasureBuilding'].map((nm) => cut(pe, nm)).join('\n'), sb, { filename: 'pricing-estimator.js (cut)' });
+vm.runInContext(['PRICING_OPTION_SAVINGS_ESTIMATE', 'PRICING_ZONE_CO2_ESTIMATE', '_pricingHeatFuel', 'PRICING_YEARLY_BILLS_WORDS', '_pricingEndUseBase', '_pricingEndUseSourceLabel', '_pricingReheatFuel', '_pricingOccupiedWindowInfo', '_pricingMeasureBuilding'].map((nm) => cut(pe, nm)).join('\n'), sb, { filename: 'pricing-estimator.js (cut)' });
 vm.runInContext(
   `
   var EM_SPACE_TYPE_ZONE_TERMINAL_CATS = { vav: true };

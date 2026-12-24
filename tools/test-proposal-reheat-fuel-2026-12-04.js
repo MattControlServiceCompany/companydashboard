@@ -56,7 +56,7 @@ vm.createContext(sb);
   vm.runInContext(read(f), sb, { filename: f }),
 );
 const pe = read('app/pricing-estimator.js');
-const pieces = ['PRICING_OPTION_SAVINGS_ESTIMATE', 'PRICING_ZONE_CO2_ESTIMATE', '_pricingHeatFuel', '_pricingEndUseBase', '_pricingMeasureBuilding']
+const pieces = ['PRICING_OPTION_SAVINGS_ESTIMATE', 'PRICING_ZONE_CO2_ESTIMATE', '_pricingHeatFuel', '_pricingEndUseBase', '_pricingOccupiedWindowInfo', '_pricingMeasureBuilding']
   .concat(pe.includes('function _pricingReheatFuel(') ? ['_pricingReheatFuel'] : [])
   .map((nm) => cut(pe, nm));
 vm.runInContext(pieces.join('\n'), sb, { filename: 'pricing-estimator.js (cut)' });

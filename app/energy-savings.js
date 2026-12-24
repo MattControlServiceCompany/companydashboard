@@ -1314,7 +1314,7 @@ function svOptionTrace(r, label) {
   const trace = { label: 'How the ' + label + ' total is estimated', notes: [], blocks: [] };
   const B = trace.blocks;
   if (!r.complete) {
-    trace.notes.push('No estimate for this option: an estimate needs utility data and equipment data for every building that has a saving.');
+    trace.notes.push('No estimate for this option: an estimate needs utility data and equipment data for every building that has a saving. ' + psMissingText(r.missing));
     return trace;
   }
   const members = r.members || [];
@@ -1377,13 +1377,16 @@ function svOptionTrace(r, label) {
 // ONE function builds it (svMonthlyEstimatedSavings -> psMonthlyTable); the Energy Savings tab, the Service Proposal pages (Download PDF and Word) and the
 // Excel export (EstimateWorkbookExport.exportMonthlySavings) all read its result. svMonthlyGrid makes the rows of text every view prints. ──
 const SV_MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
-// svMonthlyEstimatedSavings(projId, est): est = the option estimate (summaryData.option[tier], the _pricingOptionSavingsEstimate result). null with no estimate.
-function svMonthlyEstimatedSavings(projId, est) {
-  if (!est || !est.items) return null;
-  const T = psMonthlyTable(est, (name) => {
+// svMonthlyEstimatedSavings(projId, est): est = the option estimate (summaryData.option[tier], the _pricingOptionSavingsEstimate result). null with no estimate
+// (svMonthlyEstimate(projId, est) returns the table with its .complete and .reason, so the card can say why).
+function svMonthlyEstimate(projId, est) {
+  return psMonthlyTable(est, (name) => {
     const id = _pricingUtilityBuildingId(projId, name);
     return id ? buildingAnnualMonths(projId, id) : null;
   });
+}
+function svMonthlyEstimatedSavings(projId, est) {
+  const T = svMonthlyEstimate(projId, est);
   return T.complete ? T : null;
 }
 // svMonthlyHvacLoad(hvac, names): the HVAC load of the named libraries by calendar month: { kwh12, therms12 }. hvac = the HVAC load of each library (the baseline of the Service Proposal,
@@ -1524,9 +1527,10 @@ function svMonthlyTableHtml(T, title, formulaId) {
 async function svDownloadMonthlySavings(projId, tier) {
   try {
     const sd = _pricingComputeSummaryData(projId, _pricingGetEstimate(projId));
-    const T = svMonthlyEstimatedSavings(projId, sd.option && sd.option[tier]);
-    if (!T) {
-      showToast('No monthly estimate for this option', 'error');
+    const optionEstimate = sd.option && sd.option[tier];
+    const T = svMonthlyEstimatedSavings(projId, optionEstimate);
+    if (!T || !optionEstimate.complete) {
+      showToast(('No file: this option has no complete estimate. ' + psMissingText(optionEstimate && optionEstimate.missing)).trim(), 'error'); // never a file with a part of the buildings
       return;
     }
     await chLoadLib('exceljs');
@@ -1591,11 +1595,20 @@ function _svProposalMeasuresHtml(projId) {
       const id = `sv-fv-opt-${projId}-${i}`;
       return `<tr ${head(id, 'sv-fv-head')}><td style="${td}"><span class="sv-fv-mark" style="display:inline-block;width:14px;color:var(--text2)">\u25B8</span>${names[o]}</td>
           <td style="${td};${right}">${r.complete ? num(t.kwh.likely) : '—'}</td><td style="${td};${right}">${r.complete ? num(t.therms.likely) : '—'}</td>
-          <td style="${td};${right};font-weight:700">${r.complete ? usd(r.display.likely) : '$0'}</td>
+          <td style="${td};${right};font-weight:700">${r.complete ? usd(r.display.likely) : '—'}</td>
           <td style="${td};${right}">${cost}</td>
           <td style="${td};${right}">${r.complete && r.display.years ? r.display.years + (r.display.years === 1 ? ' yr' : ' yrs') : '—'}</td></tr>
           <tr id="${id}" style="display:none">${fvCell(6, calcTraceHtml(svOptionTrace(r, names[o])))}</tr>`;
     })
+    .join('');
+  // Why an option has no estimate: one line for the options with the same missing buildings.
+  const missingOf = {};
+  Object.keys(S.options).forEach((o) => {
+    const text = S.options[o].complete ? '' : psMissingText(S.options[o].missing);
+    if (text) (missingOf[text] = missingOf[text] || []).push(names[o]);
+  });
+  const missingHtml = Object.keys(missingOf)
+    .map((text) => `<div style="margin-bottom:8px;font-size:12px;line-height:1.4;color:var(--text2)"><b style="color:var(--amber)">No estimate yet: ${_escHtml(missingOf[text].join(', '))}.</b> ${_escHtml(text)}</div>`)
     .join('');
   const flag = (m, o) => (m.options[o] ? '✓' : '');
   const measureRows = shown
@@ -1618,12 +1631,15 @@ function _svProposalMeasuresHtml(projId) {
   const sdMonthly = S.derived.summaryData || null;
   const monthlyHtml = [['recommended', 'Recommended'], ['full-scope', 'Full Scope']]
     .map(([tier, name], i) => {
-      const T = sdMonthly && sdMonthly.option ? svMonthlyEstimatedSavings(projId, sdMonthly.option[tier]) : null;
-      if (!T) return '';
+      const optionEstimate = sdMonthly && sdMonthly.option ? sdMonthly.option[tier] : null;
+      if (!optionEstimate || !optionEstimate.claims) return '';
+      const T = svMonthlyEstimate(projId, optionEstimate);
+      const partOf = optionEstimate.complete ? '' : ` (${T.buildings.length} of ${T.buildings.length + optionEstimate.missing.length} buildings)`;
+      if (!T.complete) return T.reason ? `<div style="margin-bottom:12px;font-size:12px;color:var(--text2)"><b>Monthly Estimated Savings: ${name}.</b> No table: ${_escHtml(T.reason)}.</div>` : '';
       const id = `sv-fv-mon-${projId}-${i}`;
-      return `<div style="margin-bottom:12px">${svMonthlyTableHtml(T, 'Monthly Estimated Savings: ' + name, id)}
+      return `<div style="margin-bottom:12px">${svMonthlyTableHtml(T, 'Monthly Estimated Savings: ' + name + partOf, id)}
           <div style="margin-top:4px"><span ${head(id, 'sv-fv-head')}><span class="sv-fv-mark" style="display:inline-block;width:14px;color:var(--text2)">▸</span>How the monthly values are made</span>
-          <button class="btn btn-sm" style="margin-left:14px" onclick="svDownloadMonthlySavings('${projId}','${tier}')">Download Monthly Estimated Savings (Excel)</button></div>
+          ${optionEstimate.complete ? `<button class="btn btn-sm" style="margin-left:14px" onclick="svDownloadMonthlySavings('${projId}','${tier}')">Download Monthly Estimated Savings (Excel)</button>` : ''}</div>
           <div id="${id}" style="display:none;background:var(--s3);padding:4px 14px 6px;font-size:12px;border:1px solid var(--border);border-radius:6px;margin-top:4px">${svMonthlyFormulaHtml(T)}</div></div>`;
     })
     .join('');
@@ -1639,6 +1655,7 @@ function _svProposalMeasuresHtml(projId) {
               <table class="dtbl" id="sv-proposal-options-${projId}"><thead><tr>${hdr('Option')}${hdr('kWh / yr', right)}${hdr('Therms / yr', right)}${hdr('$ Estimated / yr', right)}${hdr('Cost', right)}${hdr('Payback', right)}</tr></thead>
               <tbody>${optRows}</tbody></table>
             </div>
+            ${missingHtml}
             ${monthlyHtml}
             <div class="ch-tbl-outer" style="border:1px solid var(--border);border-radius:6px;overflow:hidden">
               <table class="dtbl" id="sv-proposal-list-${projId}"><thead><tr>${hdr('Measure')}${hdr('Building')}${hdr('Compl.', 'text-align:center')}${hdr('Rec.', 'text-align:center')}${hdr('Full', 'text-align:center')}${hdr('Opt.', 'text-align:center')}${hdr('kWh / yr', right)}${hdr('Therms / yr', right)}${hdr('$ Estimated / yr', right)}</tr></thead>

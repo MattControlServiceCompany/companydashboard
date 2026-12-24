@@ -713,7 +713,7 @@ function _pricingTopSavingsHTML(projId) {
         ' <span style="color:var(--text3)">|</span> <strong>Compliance:</strong> ' + traced(compEst, _pricingOptionTopLineText(compEst, 'compliance') || none, 'compliance', 'Compliance');
     } else {
       var oneEst = estOf(rows, all, _pricingTierKeyOf(tier));
-      text = traced(oneEst, _pricingOptionTopLineText(oneEst, tier) || 'No savings estimate yet.', tier, tier === 'full-scope' ? 'Full Scope' : tier === 'compliance' ? 'Compliance' : 'Recommended');
+      text = traced(oneEst, _pricingOptionTopLineText(oneEst, tier) || ('No savings estimate yet. ' + psMissingText(oneEst && oneEst.missing)).trim(), tier, tier === 'full-scope' ? 'Full Scope' : tier === 'compliance' ? 'Compliance' : 'Recommended');
     }
   }
   return (
@@ -4802,7 +4802,7 @@ function _pricingOptionalZoneCo2Summary(projId, estimate, rows, remainderRows) {
      floor area      the building floor area (buildingAnnualUse .sqft) split over ALL zone units of the building by room use class
                      (emRoomUseClass) with the area weights below
      outdoor air     ASHRAE 62.1 style: area x (Ra + Rp x people per 1,000 ft2 / 1,000); only the per-person share can follow occupancy
-     occupied window the mean BAS schedule of the building zones (existingSchedule), whole hours
+     occupied window the mean BAS schedule of the building zones (existingSchedule), whole hours; else the default window (_pricingOccupiedWindowInfo)
      weather         typical year of the weather city (app/data/bas-weather-bins.js): heating below the balance point to the heating target,
                      cooling above the cooling target, in the occupied window only
      physics         dcvHourlySavings (app/ecm-calculators.js): the workbook hourly outdoor air model of the demand controlled ventilation template, on the
@@ -4849,6 +4849,27 @@ function _pricingBuildingOccupiedWindow(equipResults) {
   var stop = Math.round(mean(stops) / 60);
   return stop > start ? { start: start, stop: Math.min(24, stop) } : null;
 }
+// _pricingOccupiedWindowInfo(equipResults): the ONE occupied window of every estimate of a building (the measures and the room CO2 sensors): the schedules of the zone terminals, else of
+// every unit, else the default window (70 hours a week, MS_DEFAULT_WINDOW; Matt 2026-12-09): an estimate is never left empty for a missing schedule.
+function _pricingOccupiedWindowInfo(equipResults) {
+  var zones = equipResults.filter(function (eq) {
+    return typeof EM_SPACE_TYPE_ZONE_TERMINAL_CATS !== 'undefined' && EM_SPACE_TYPE_ZONE_TERMINAL_CATS[eq.category];
+  });
+  var win = _pricingBuildingOccupiedWindow(zones) || _pricingBuildingOccupiedWindow(equipResults);
+  return win
+    ? { start: win.start, stop: win.stop, level: 'matrix', source: 'the mean start and stop of the BAS schedules of the building' }
+    : { start: MS_DEFAULT_WINDOW.start, stop: MS_DEFAULT_WINDOW.stop, level: 'default', source: 'default: 70 hours a week (3,640 h a year) = 10 hours a day, every day; the building has no BAS schedule' };
+}
+// _pricingEstimateGap(projId, name): the words why a building has no savings estimate ("3 buildings have <words>", psMissingText); null when its bills give a use and a rate.
+function _pricingEstimateGap(projId, name) {
+  var utilityBuildingId = _pricingUtilityBuildingId(projId, name);
+  if (!utilityBuildingId) return 'no building with this name in Utility Data';
+  var use = psBuildingUse(projId, name);
+  var monthUse = use ? null : buildingMonthUse(projId, utilityBuildingId);
+  if (!use) return monthUse && Object.keys(monthUse.byYM).length ? 'no 12 months in a row of utility bills' : 'no utility bills in the site';
+  if (!(use.kwh > 0) || !(use.electricCost > 0)) return 'no electric use or no electric cost on the bills';
+  return null;
+}
 // _pricingWeatherCityName(): the name of the city of the typical weather year of every estimate (MS_WEATHER_CITY), without the state; null without the bins.
 function _pricingWeatherCityName() {
   var city = typeof BAS_WEATHER_BINS !== 'undefined' ? BAS_WEATHER_BINS.cities[MS_WEATHER_CITY] : null;
@@ -4893,14 +4914,18 @@ function _pricingZoneCo2SavingsEstimate(projId, optionalRows, estimate, totals) 
           return typeof EM_SPACE_TYPE_ZONE_TERMINAL_CATS !== 'undefined' && EM_SPACE_TYPE_ZONE_TERMINAL_CATS[eq.category];
         })
       : [];
-    var win = ab ? _pricingBuildingOccupiedWindow(zones) : null;
+    var win = _pricingOccupiedWindowInfo(ab ? ab.equipResults : []);
     var weatherBins = typeof BAS_WEATHER_BINS !== 'undefined' ? BAS_WEATHER_BINS : null;
     var elecRate = rt ? rt.elec : null;
     var gasRate = rt ? rt.gas : null;
     var wsum = zones.reduce(function (s, eq) {
       return s + (K.areaWeight[emRoomUseClass(eq.name)] || 0);
     }, 0);
-    if (!use || !(use.sqft > 0) || !win || !oaCityBinWeather(weatherBins, MS_WEATHER_CITY) || !elecRate || !gasRate || !(wsum > 0)) return out; // no data, no estimate
+    if (!use || !(use.sqft > 0) || !oaCityBinWeather(weatherBins, MS_WEATHER_CITY) || !elecRate || !gasRate || !(wsum > 0)) {
+      // no data, no estimate: the words say what is missing
+      out.gap = _pricingEstimateGap(projId, name) || (!(use.sqft > 0) ? 'no floor area in Utility Data' : !gasRate ? 'no gas rate in the project' : 'no zone units in the Equipment Matrix');
+      return out;
+    }
     // Matt 2026-12-13 (C-2026-12-13-1): the heating saving follows the heating fuel of the library, as in the other measures (msEstimate).
     var heatFuelRule = _pricingHeatFuel(projId, _pricingUtilityBuildingId(projId, name), use);
     out.heatFuel = heatFuelRule.fuel;
@@ -4950,7 +4975,7 @@ function _pricingZoneCo2SavingsEstimate(projId, optionalRows, estimate, totals) 
   // (totals.grand) or the sum of the building prices.
   var rolled = psRollUp(
     buildings.map(function (b) {
-      return { co2: true, building: b.building, hasData: !!b.usd, kwh: b.kwh, therms: b.therms, usd: b.usd, heatFuel: b.heatFuel, heatFuelText: b.heatFuelText, useLabel: b.year || null, byUse: b.byUse || null, monthly: b.monthly || null };
+      return { co2: true, building: b.building, hasData: !!b.usd, gap: b.gap || null, kwh: b.kwh, therms: b.therms, usd: b.usd, heatFuel: b.heatFuel, heatFuelText: b.heatFuelText, useLabel: b.year || null, byUse: b.byUse || null, monthly: b.monthly || null };
     }),
     {
       totalPrice:
@@ -4967,6 +4992,7 @@ function _pricingZoneCo2SavingsEstimate(projId, optionalRows, estimate, totals) 
   }, 0);
   return {
     complete: rolled.complete,
+    missing: rolled.missing,
     year: rolled.year,
     weatherCity: _pricingWeatherCityName(),
     yearlyBills: _pricingYearlyBillCounts(projId, buildings.map(function (b) { return b.building; })),
@@ -5256,8 +5282,6 @@ function _pricingMeasureBuilding(projId, name, use, ab) {
   // A reheat fuel other than the building heat fuel (a gas-heated building with electric reheat) needs the end-use base of its own fuel: the same Rules of
   // Thumb with that fuel (base.heatEl or base.heatGas below), so the reheat saving is capped by a base of its own fuel.
   var euReheat = reheat.fuel === heatFuel ? eu : hvacRuleOfThumbEnduse(projId, bid, use.kwh, use.therms || 0, reheat.fuel === 'electric') || { coolKwh: 0, heatKwh: 0, heatGasTherms: 0 };
-  // the schedules of the zone terminals; a building with air handler schedules only takes those
-  var win = _pricingBuildingOccupiedWindow(zones) || _pricingBuildingOccupiedWindow(ab.equipResults);
   var reheatEquipment = zones.length
     ? { terminals: zones.length, withReheat: zones.filter(function (zone) { return zone.heatingType && zone.heatingType.known && zone.category !== 'ddvav'; }).length }
     : null;
@@ -5277,11 +5301,7 @@ function _pricingMeasureBuilding(projId, name, use, ab) {
   var fanSpeed = speedReading
     ? { share: speedReading.share, units: speedReading.units, source: 'Equipment Matrix: the supply fan speed reading of ' + speedReading.units + (speedReading.units === 1 ? ' air unit' : ' air units') + ', one stored snapshot' }
     : null;
-  // No BAS schedule: the default window (70 hours a week, MS_DEFAULT_WINDOW); the estimate is never left empty for a missing schedule
-  var windowInfo = win
-    ? { start: win.start, stop: win.stop, level: 'matrix', source: 'the mean start and stop of the BAS schedules of the building' }
-    : { start: MS_DEFAULT_WINDOW.start, stop: MS_DEFAULT_WINDOW.stop, level: 'default', source: 'default: 70 hours a week (3,640 h a year) = 10 hours a day, every day; the building has no BAS schedule' };
-  win = { start: windowInfo.start, stop: windowInfo.stop };
+  var win = _pricingOccupiedWindowInfo(ab.equipResults);
   return {
     sqft: use.sqft || 0,
     heatFuel: heatFuel,
@@ -5307,7 +5327,7 @@ function _pricingMeasureBuilding(projId, name, use, ab) {
       heatEl: _pricingEndUseBase(endUse.heatEl, reheat.fuel === 'electric' ? euReheat.heatKwh : eu.heatKwh, hasEstimate),
       heatGas: _pricingEndUseBase(endUse.heatGas, reheat.fuel === 'gas' ? euReheat.heatGasTherms : eu.heatGasTherms, hasEstimate),
     },
-    window: windowInfo,
+    window: win,
     demand: typeof buildingMonthDemand === 'function' ? buildingMonthDemand(projId, bid) : null, // the billed kW of the 12 months (the power meter: demand limiting)
     bins: msOccupiedBins(BAS_WEATHER_BINS, MS_WEATHER_CITY, win.start, win.stop),
     binsByMonth: msOccupiedBinsByMonth(BAS_WEATHER_BINS, MS_WEATHER_CITY, win.start, win.stop),
@@ -5436,14 +5456,14 @@ function _pricingOptionSavingsEstimateBody(projId, rows, estimate, totals, ctx) 
     var bb = bldOf(it.building);
     return {
       key: it.key, building: it.building, price: it.price, claimed: it.claimed, exempt: it.exempt, hasData: it.hasData, ms: it.ms,
-      bldOk: !!bb, unitCost: bb ? bb.unitCost : null, useLabel: bb ? bb.use.label : null,
+      bldOk: !!bb, unitCost: bb ? bb.unitCost : null, useLabel: bb ? bb.use.label : null, gap: bb ? null : _pricingEstimateGap(projId, it.building) || 'no equipment data',
     };
   });
   ((co2 && co2.buildings) || []).forEach(function (cb) {
     // The saving of the room CO2 sensors goes through the overlap rule with the other measures of the building (Manager, review round 2, M1): its end-use parts (byUse),
     // the base of each end use (the same base as the measures: _pricingMeasureBuilding .base) and its months (monthly).
     var coBld = bldOf(cb.building);
-    rollItems.push({ co2: true, building: cb.building, hasData: !!cb.usd, kwh: cb.kwh, therms: cb.therms, usd: cb.usd, rooms: cb.rooms, heatFuel: cb.heatFuel, heatFuelText: cb.heatFuelText, useLabel: cb.year || null, byUse: cb.byUse || null, baseByUse: coBld ? coBld.m.base : null, monthly: cb.monthly || null });
+    rollItems.push({ co2: true, building: cb.building, hasData: !!cb.usd, gap: cb.gap || null, kwh: cb.kwh, therms: cb.therms, usd: cb.usd, rooms: cb.rooms, heatFuel: cb.heatFuel, heatFuelText: cb.heatFuelText, useLabel: cb.year || null, byUse: cb.byUse || null, baseByUse: coBld ? coBld.m.base : null, monthly: cb.monthly || null });
   });
   var names = [];
   rollItems.forEach(function (it) {
@@ -5456,15 +5476,16 @@ function _pricingOptionSavingsEstimateBody(projId, rows, estimate, totals, ctx) 
   return {
     claims: rolled.claims,
     complete: rolled.complete,
+    missing: rolled.missing,
     year: rolled.year,
-    items: items.map(function (it) {
+    items: items.map(function (it, i) {
       return {
         key: it.key, building: it.building, label: it.label, qty: it.qty, price: it.price, claimed: it.claimed, exempt: it.exempt,
         unit: it.unit, hasData: it.hasData, years: it.years, over: it.over, kwh: it.kwh, therms: it.therms, usd: it.usd, rowIds: it.rowIds,
         inputs: it.inputs || null, steps: it.steps || null, reason: it.reason || null,
         // for the derived measure list (_pricingDerivedMeasures): what psRollUp needs
         ms: it.ms || null, bldOk: !!bldOf(it.building), unitCost: bldOf(it.building) ? bldOf(it.building).unitCost : null,
-        useLabel: bldOf(it.building) ? bldOf(it.building).use.label : null, hwGroup: it.hwGroup || null,
+        useLabel: bldOf(it.building) ? bldOf(it.building).use.label : null, hwGroup: it.hwGroup || null, gap: rollItems[i].gap,
       };
     }),
     co2: rollItems.filter(function (it) {
@@ -12946,7 +12967,7 @@ function _pricingDerivedMeasures(projId) {
         m = byId[id] = {
           id: id, source: 'proposal:' + it.key, key: it.key, building: it.building, label: it.label, qty: it.qty, claimed: it.claimed,
           exempt: it.exempt, hasData: it.hasData, reason: it.reason, kwh: it.kwh, therms: it.therms, usd: it.usd, ms: it.ms, bldOk: it.bldOk,
-          unitCost: it.unitCost, useLabel: it.useLabel, options: {}, prices: {},
+          unitCost: it.unitCost, useLabel: it.useLabel, gap: it.gap, options: {}, prices: {},
         };
         measures.push(m);
       }
@@ -12959,7 +12980,7 @@ function _pricingDerivedMeasures(projId) {
       measures.push({
         id: cid, source: 'proposal:vav_dcv', key: 'vav_dcv', co2: true, building: c.building,
         label: _pricingZoneCo2Label(c.rooms), qty: c.rooms, claimed: true,
-        exempt: false, hasData: c.hasData, kwh: c.kwh || { low: 0, likely: 0, high: 0 }, therms: c.therms || { low: 0, likely: 0, high: 0 },
+        exempt: false, hasData: c.hasData, gap: c.gap, kwh: c.kwh || { low: 0, likely: 0, high: 0 }, therms: c.therms || { low: 0, likely: 0, high: 0 },
         usd: c.usd || { low: 0, likely: 0, high: 0 }, bldOk: true, useLabel: c.useLabel, options: (function () { var o = {}; o[opt] = true; return o; })(), prices: {},
         byUse: c.byUse || null, baseByUse: c.baseByUse || null, monthly: c.monthly || null, // the overlap parts and months of the room CO2 line (psRollUp)
       });
@@ -12982,7 +13003,7 @@ function _pricingDerivedMeasures(projId) {
       measures.push({
         id: 'proposal:vav_dcv|' + b.building + '|zone-co2|' + key, source: 'proposal:vav_dcv', key: 'vav_dcv', co2: true, building: b.building,
         label: _pricingZoneCo2Label(b.rooms), qty: b.rooms, claimed: true,
-        exempt: false, hasData: !!b.usd, kwh: b.kwh || { low: 0, likely: 0, high: 0 }, therms: b.therms || { low: 0, likely: 0, high: 0 },
+        exempt: false, hasData: !!b.usd, gap: b.gap || null, kwh: b.kwh || { low: 0, likely: 0, high: 0 }, therms: b.therms || { low: 0, likely: 0, high: 0 },
         usd: b.usd || { low: 0, likely: 0, high: 0 }, bldOk: true, useLabel: b.year || null, options: flags, prices: prices, optionalTier: t,
       });
     });

@@ -129,6 +129,18 @@ const T2 = J(run('psMonthlyTable(_est, function (name) { return _use2[name]; })'
 assert.strictEqual(T2.complete, false);
 assert.ok(/Beta Hall/.test(T2.reason));
 ok('a building with no bill months: no table (complete false), the reason names the building');
+// a building with a net cost (setpoints that cost heating) is in the yearly total, so it is in the 12 months too (2026-12-24)
+//   Beta Hall with -600 kWh a year at $0.20 = -$120; year 3,980 + (-1,800) + (-120) = 2,060; both buildings stay in the utility cost (12 x 1,500 = 18,000).
+const estN = J(est);
+estN.items[2] = it('Measure One', 'Beta Hall', -600, 0);
+estN.buildings[1] = { building: 'Beta Hall', hasData: true, kwh: { likely: -600 }, therms: { likely: 0 }, usd: { likely: -120 } };
+estN.total.usd.likely = 2060;
+sb._estN = estN;
+const TN = J(run('psMonthlyTable(_estN, function (name) { return _use[name]; })'));
+assert.ok(TN.complete, 'complete: ' + TN.reason);
+near(TN.annual.total, 2060, 'the 12 months hold the net cost', 1e-6);
+near(TN.annual.cost, 18000, 'the utility cost holds both buildings', 1e-6);
+ok('a building with a net cost counts in the 12 months: 2,180 - 120 = 2,060');
 // a yearly estimate that does not match the 12 months is not shown
 const estBad = J(est);
 estBad.total.usd.likely = 5000;
