@@ -2540,6 +2540,14 @@ async function siteResetAllMeterTableSettings() {
    site-ui.js delegates to this array and should NOT maintain its own copy.
 */
 var RELEASE_NOTES = [
+  { v: 'v2026.12.23.503', date: '2026-12-23', title: 'Settings and operator changes of each unit from the WebCTRL backup',
+    items: [
+      { type: 'feature', text: 'Equipment Matrix, unit details: "Show the settings" gives the airflow setup, the set points and every other changed setting of the unit beside the values of its program.' },
+      { type: 'feature', text: 'Equipment Matrix, unit details: "Show the changes" gives the operator changes of the unit from the WebCTRL log, newest first.' },
+      { type: 'feature', text: 'WebCTRL backup: "Compare the settings" lists each unit that differs from most units of the same building and program, with an Excel download.' },
+      { type: 'fix', text: 'BAS Trends of a project opens on the Trend Graph when the project has trend files only.' },
+      { type: 'fix', text: 'EMS Leads: the page title is in the top bar, as on the other pages.' },
+    ] },
   { v: 'v2026.12.23.502', date: '2026-12-23', title: 'Reports and Excel files checked with the Test Project; contractor quotes; trend points from the backup',
     items: [
       { type: 'fix', text: 'Generate Report: every report type waits while a utility bill or the weather of a month is missing, and names the meter and the month. The annual report has a year list.' },
