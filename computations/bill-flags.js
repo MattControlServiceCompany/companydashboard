@@ -318,8 +318,8 @@ function _bfComponents(b, c) {
     return parts('kW cost + kWh cost + other + tax + facilities + solar credit', 'kwCost', 'kwhCost', 'otherCost', 'taxCost', 'facKWCost', 'solarCredit');
   if (c === 'Gas' && num(b.gasCharge) !== null && num(b.customerCharge) !== null && num(b.fuelAdjustment) !== null)
     return parts('customer charge + gas charge + fuel adjustment', 'customerCharge', 'gasCharge', 'fuelAdjustment');
-  if (c === 'Water' && num(b.waterCharge) !== null) return parts('water charge + protection fee', 'waterCharge', 'waterProtectionFee');
-  if (c === 'Sewer' && num(b.sewerCharge) !== null) return parts('sewer charge', 'sewerCharge');
+  if (c === 'Water' && num(b.waterCharge) !== null) return parts('water charge + protection fee + debt payment + franchise fee', 'waterCharge', 'waterProtectionFee', 'waterDebtPayment', 'waterFranchiseFee');
+  if (c === 'Sewer' && num(b.sewerCharge) !== null) return parts('sewer charge + franchise fee', 'sewerCharge', 'sewerFranchiseFee');
   if (c === 'Stormwater' && num(b.stormWaterCharge) !== null) return parts('stormwater charge', 'stormWaterCharge');
   return null;
 }

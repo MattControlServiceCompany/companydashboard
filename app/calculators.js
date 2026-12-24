@@ -2851,7 +2851,8 @@ function _hvlBuildExportData(projId) {
     const el = document.getElementById(`${prefix}${f}-${projId}`);
     // A list prints the words of the chosen item (Natural Gas), not its stored code (gas).
     const chosen = el && el.selectedOptions && el.selectedOptions[0];
-    const val = chosen ? chosen.textContent.trim() : el ? el.value : (savedInputs[f] ?? '');
+    const typed = String(chosen ? chosen.textContent.trim() : el ? el.value : (savedInputs[f] ?? ''));
+    const val = /^\d{4,}(\.\d+)?$/.test(typed) ? Number(typed).toLocaleString('en-US', { maximumFractionDigits: 10 }) : typed;
     return { label: _HVL_FIELD_LABELS[f] || f, value: val, source: 'HVAC Load Estimation — ' + methodLabel + ' tab' };
   });
 

@@ -200,9 +200,9 @@ assert(
 activeBldgs = bldgs;
 const est2 = has('btEstimateSavings') ? ctx.btEstimateSavings('P', 'B1', { fanHpPerAhu: 5 }) : [];
 const ah2 = est2.find((e) => e.type === 'afterHours');
-// 2 days in window (max per equipment): scale = 365/2; hrs = 5 * 182.5 = 912.5 -> detail "913 hrs/yr"
+// 2 days in window (max per equipment): scale = 365/2; hrs = 5 * 182.5 = 912.5 -> detail "913 hours per year"
 assert(
-  ah2 && /^913 hrs\/yr/.test(ah2.detail),
+  ah2 && /^913 hours per year/.test(ah2.detail),
   'annualized by 365/totalDays even under 14 days, got ' + (ah2 && ah2.detail),
 );
 

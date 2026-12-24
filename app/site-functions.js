@@ -2540,6 +2540,12 @@ async function siteResetAllMeterTableSettings() {
    site-ui.js delegates to this array and should NOT maintain its own copy.
 */
 var RELEASE_NOTES = [
+  { v: 'v2026.12.23.505', date: '2026-12-23', title: 'Every charge line of a water and sewer bill is saved',
+    items: [
+      { type: 'fix', text: 'Utility Data: a water bill keeps its debt payment and franchise fee, and a sewer bill keeps its franchise fee. The saved lines now add up to the bill total.' },
+      { type: 'fix', text: 'Reports: a regression equation shows one sign for each term, and the setpoint report workbook shows the degree day term of a model with one slope.' },
+      { type: 'improved', text: 'BAS Trends: labels are written in full (Outside Air Chart, Simultaneous Heating and Cooling, hours per month).' },
+    ] },
   { v: 'v2026.12.23.504', date: '2026-12-23', title: 'Fewer false bill warnings',
     items: [
       { type: 'fix', text: 'Utility Data: a bill with a printed customer charge gets no "Charge is higher or lower than usage implies" warning when the customer charge explains the difference (small summer gas bills, delivery-only gas bills).' },

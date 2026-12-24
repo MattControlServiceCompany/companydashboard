@@ -545,7 +545,7 @@ async function run(context) {
     else {
       if (!afterRow[1].includes(after.kwh.toLocaleString('en-US') + ' kWh')) problems.push('after-hours energy "' + afterRow[1] + '" expected ' + after.kwh.toLocaleString('en-US') + ' kWh');
       if (Math.abs(dollars(afterRow[2]) - after.dollars) > 1) problems.push('after-hours dollars "' + afterRow[2] + '" expected $' + after.dollars);
-      if (!panel.text.includes(after.annualHours + ' hrs/yr of fan operation outside scheduled occupied hours')) problems.push('after-hours basis lacks ' + after.annualHours + ' hrs/yr');
+      if (!panel.text.includes(after.annualHours + ' hours per year of fan operation outside scheduled occupied hours')) problems.push('after-hours basis lacks ' + after.annualHours + ' hrs/yr');
     }
     if (!shcRow) problems.push('no SHC row');
     else {

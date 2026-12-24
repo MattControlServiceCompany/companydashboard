@@ -193,9 +193,12 @@ const WATER = {
   BillingPeriodEnd: '08/31/2026',
   WaterUsage: '5000',
   WaterCharge: '60.00',
+  WaterDebtPayment: '5.00',
+  WaterFranchiseFee: '3.90',
   SewerUsage: '5000',
   SewerCharge: '40.00',
-  TotalCurrentCharges: '100.00',
+  SewerFranchiseFee: '2.40',
+  TotalCurrentCharges: '111.30',
 };
 
 // Row keys that belong to the path, not to the bill.
@@ -366,6 +369,20 @@ async function main() {
   const gr = await compareCommodity('gas', GAS, 'Gas');
   check('gas: rate is charge / therms (0.8)', gr && Math.abs(gr.gasRate - 0.8) < 1e-9, JSON.stringify(gr));
   await compareCommodity('water', WATER, 'Water');
+  // Every charge line that the bill reader gives for water and sewer has a place on the saved row, in the form and in the compare.
+  {
+    const sb = makeSandbox();
+    vm.runInContext('__schema = BILL_SCHEMA; __layouts = BILL_MODAL_LAYOUTS; __water = CHARGE_FIELDS_WATER; __sewer = CHARGE_FIELDS_SEWER; __labels = _DUP_FIELD_LABELS;', sb);
+    [['Water', sb.__water], ['Sewer', sb.__sewer]].forEach(([commodity, fields]) => {
+      const inForm = sb.__schema[commodity].map((entry) => entry.pdfKey);
+      const inLayout = JSON.stringify(sb.__layouts[commodity.toLowerCase()] || '');
+      const missing = fields.filter((field) => {
+        const row = sb.billRowFromExtracted({ ...WATER, Commodity: commodity, [field]: '7.77' });
+        return !Object.values(row).some((value) => Number(value) === 7.77) || !inForm.includes(field) || !inLayout.includes(field) || !sb.__labels[field];
+      });
+      check(commodity + ': every charge line of the reader is saved, in the form and in the compare', fields.length > 1 && missing.length === 0, missing.join());
+    });
+  }
 
   // 3. The Edit Billing Period form: fields keyed by BILL_SCHEMA names go through billRowFromFields.
   {

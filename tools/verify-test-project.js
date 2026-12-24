@@ -276,7 +276,7 @@ async function partBas(S, srv) {
   await P.waitForSelector('#bt-import-result div', { timeout: 30000 });
   const res = squash(await P.evaluate(() => document.getElementById('bt-import-result').innerText));
   fs.writeFileSync(path.join(OUT, '2026-12-23-trend-import-result.txt'), res);
-  const miss = known.answers.filter((a) => a.id.startsWith('trend.AHU-1.') && a.id !== 'trend.AHU-1.days').filter((a) => ({ afterHours: !res.includes(a.strings[0] + ' hrs after-hours'), shc: !res.includes(a.strings[0] + ' hrs simultaneous'), economizer: !res.includes(a.strings[0] + ' hrs economizer'), setpointDeviation: false })[a.id.split('.')[2]]).map((a) => a.id + ' ' + a.strings[0]);
+  const miss = known.answers.filter((a) => a.id.startsWith('trend.AHU-1.') && a.id !== 'trend.AHU-1.days').filter((a) => ({ afterHours: !res.includes(a.strings[0] + ' hours after-hours'), shc: !res.includes(a.strings[0] + ' hours simultaneous'), economizer: !res.includes(a.strings[0] + ' hours economizer'), setpointDeviation: false })[a.id.split('.')[2]]).map((a) => a.id + ' ' + a.strings[0]);
   const daysOk = known.answers.find((a) => a.id === 'trend.AHU-1.days').strings.every((x) => res.includes(x));
   rec('bas.trends-import', miss.length === 0 && daysOk, miss.length || !daysOk ? 'result text "' + res.slice(0, 160) + '" lacks: ' + miss.join(' ; ') : 'result: ' + res.slice(0, 120));
   
@@ -288,7 +288,7 @@ async function partBas(S, srv) {
   fs.writeFileSync(path.join(OUT, '2026-12-23-trend-faults-table.json'), JSON.stringify(table, null, 1));
   const iHours = table.heads.findIndex((h) => /hour|hrs/i.test(h));
   const iType = table.heads.findIndex((h) => /type|fault/i.test(h));
-  const TYPE_KEY = { 'After-Hours Operation': 'afterHours', 'Simultaneous H+C': 'shc', 'Economizer Miss': 'economizer', 'Setpoint Deviation': 'setpointDeviation' };
+  const TYPE_KEY = { 'After-Hours Operation': 'afterHours', 'Simultaneous Heating and Cooling': 'shc', 'Economizer Miss': 'economizer', 'Setpoint Deviation': 'setpointDeviation' };
   const got = { afterHours: 0, shc: 0, economizer: 0, setpointDeviation: 0 };
   table.rows.forEach((r) => { const k = TYPE_KEY[r[iType]]; if (k) got[k] += parseFloat(r[iHours]) || 0; });
   const bad = Object.keys(got).filter((k) => Math.abs(got[k] - answer('trend.AHU-1.' + k).value) > 0.05).map((k) => k + ' page ' + got[k] + ' expected ' + answer('trend.AHU-1.' + k).value);

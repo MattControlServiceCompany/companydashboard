@@ -31,6 +31,12 @@ function _rptCommodityUnit(commodity, value) {
   return commodity === 'Electric' ? 'kWh' : commodity === 'Gas' ? (value != null && Math.round(value) === 1 ? 'therm' : 'therms') : 'gal';
 }
 
+// One term of a printed equation with its sign: 1.2 gives " + 1.20", -24.28 gives " − 24.28".
+function rptSignedTerm(value, decimals) {
+  const rounded = Number(value.toFixed(decimals));
+  return (rounded < 0 ? ' − ' : ' + ') + Math.abs(rounded).toFixed(decimals);
+}
+
 function _rptUnit(s) {
   return '<span style="text-transform:none">' + s + '</span>';
 }
@@ -10139,6 +10145,8 @@ function rptPageBuildingSummary(n, d, b, opts) {
     return MO_ABBR[parseInt(parts[1], 10) - 1] + ' ' + parts[0];
   }
   var periodEndLabel = moFullLabel(d && d.period && d.period.end);
+  // "November 2026" stays on one line. The presented reports keep their cell.
+  var throughCell = '<td class="rpt-n"' + (_rptQFloorOn ? ' style="white-space:nowrap"' : '') + ' contenteditable="true">';
 
   // -- Full-year monthly builder: 12 calendar months with baseline + current --
   var _bm = b.baselineMaps || { elecByMo: {}, gasByMo: {}, propaneByMo: {}, waterByMo: {} };
@@ -10552,7 +10560,7 @@ function rptPageBuildingSummary(n, d, b, opts) {
     tableRows +=
       '<tr>' +
       '<td contenteditable="true">Electric Energy</td>' +
-      '<td class="rpt-n" contenteditable="true">' +
+      throughCell +
       periodEndLabel +
       '</td>' +
       '<td class="rpt-n" contenteditable="true">' +
@@ -10576,7 +10584,7 @@ function rptPageBuildingSummary(n, d, b, opts) {
     tableRows +=
       '<tr>' +
       '<td contenteditable="true">Electric Demand</td>' +
-      '<td class="rpt-n" contenteditable="true">' +
+      throughCell +
       periodEndLabel +
       '</td>' +
       '<td class="rpt-n" contenteditable="true">' +
@@ -10600,7 +10608,7 @@ function rptPageBuildingSummary(n, d, b, opts) {
     tableRows +=
       '<tr>' +
       '<td contenteditable="true">Gas</td>' +
-      '<td class="rpt-n" contenteditable="true">' +
+      throughCell +
       periodEndLabel +
       '</td>' +
       '<td class="rpt-n" contenteditable="true">' +
@@ -10624,7 +10632,7 @@ function rptPageBuildingSummary(n, d, b, opts) {
     tableRows +=
       '<tr>' +
       '<td contenteditable="true">Propane</td>' +
-      '<td class="rpt-n" contenteditable="true">' +
+      throughCell +
       periodEndLabel +
       '</td>' +
       '<td class="rpt-n" contenteditable="true">' +
@@ -12479,6 +12487,8 @@ function rptPageAppendixBaseline(n, d, appLetter, appMap) {
       '</div>';
     var isFirstBlockForBuilding = true;
 
+    // The presented reports keep the text they were given with ("+ -24.28").
+    var signedTerm = _rptQFloorOn ? rptSignedTerm : (value, decimals) => ' + ' + value.toFixed(decimals);
     metersWithCoeffs.forEach(function (md) {
       var rc = md.regrCoeffs;
       // 2026-09-24 (fix/report-headers-and-empty-period, task 5b, problem 2): 'Gal' -> 'Gallons'
@@ -12491,11 +12501,11 @@ function rptPageAppendixBaseline(n, d, appLetter, appMap) {
       // Regression equation display
       var eqn = 'Usage = ' + rc.intercept.toFixed(4) + ' × Days';
       if (rc.type === 'dual') {
-        eqn += ' + ' + rc.slopeHDD.toFixed(4) + ' × HDD + ' + rc.slopeCDD.toFixed(4) + ' × CDD';
+        eqn += signedTerm(rc.slopeHDD, 4) + ' × HDD' + signedTerm(rc.slopeCDD, 4) + ' × CDD';
       } else if (rc.type === 'hdd') {
-        eqn += ' + ' + rc.slope.toFixed(4) + ' × HDD';
+        eqn += signedTerm(rc.slope, 4) + ' × HDD';
       } else {
-        eqn += ' + ' + rc.slope.toFixed(4) + ' × CDD';
+        eqn += signedTerm(rc.slope, 4) + ' × CDD';
       }
 
       var meterBlockHTML =
@@ -12625,19 +12635,11 @@ function rptPageAppendixBaseline(n, d, appLetter, appMap) {
         // Show formula breakdown
         var formulaParts = rc.intercept.toFixed(2) + '×' + days;
         if (rc.type === 'dual') {
-          formulaParts +=
-            ' + ' +
-            rc.slopeHDD.toFixed(2) +
-            '×' +
-            Math.round(hdd) +
-            ' + ' +
-            rc.slopeCDD.toFixed(2) +
-            '×' +
-            Math.round(cdd);
+          formulaParts += signedTerm(rc.slopeHDD, 2) + '×' + Math.round(hdd) + signedTerm(rc.slopeCDD, 2) + '×' + Math.round(cdd);
         } else if (rc.type === 'hdd') {
-          formulaParts += ' + ' + rc.slope.toFixed(2) + '×' + Math.round(hdd);
+          formulaParts += signedTerm(rc.slope, 2) + '×' + Math.round(hdd);
         } else {
-          formulaParts += ' + ' + rc.slope.toFixed(2) + '×' + Math.round(cdd);
+          formulaParts += signedTerm(rc.slope, 2) + '×' + Math.round(cdd);
         }
 
         var rowHTML;

@@ -1987,17 +1987,17 @@ function btRunBehavioralChecks(summaries) {
     if (shcPct > 5) {
       checks.shc = {
         verdict: 'FAIL',
-        detail: 'Simultaneous H+C in ' + btRound(shcPct, 1) + '% of occupied time (>5% threshold).',
+        detail: 'Simultaneous heating and cooling in ' + btRound(shcPct, 1) + '% of occupied time (>5% threshold).',
       };
     } else if (shcPct > 1) {
       checks.shc = {
         verdict: 'WARN',
-        detail: 'Simultaneous H+C in ' + btRound(shcPct, 1) + '% of occupied time. Check sequencing deadband.',
+        detail: 'Simultaneous heating and cooling in ' + btRound(shcPct, 1) + '% of occupied time. Check sequencing deadband.',
       };
     } else {
       checks.shc = {
         verdict: 'PASS',
-        detail: 'Simultaneous H+C in only ' + btRound(shcPct, 1) + '% of occupied time.',
+        detail: 'Simultaneous heating and cooling in only ' + btRound(shcPct, 1) + '% of occupied time.',
       };
     }
     checks.shc.percent = btRound(shcPct, 1);
@@ -2017,17 +2017,17 @@ function btRunBehavioralChecks(summaries) {
   } else if (ahAvgPerDay > 2) {
     checks.afterHours = {
       verdict: 'FAIL',
-      detail: 'After-hours operation avg ' + btRound(ahAvgPerDay, 1) + ' hrs/day (>2 hr threshold).',
+      detail: 'After-hours operation averages ' + btRound(ahAvgPerDay, 1) + ' hours per day (over the limit of 2 hours).',
     };
   } else if (ahAvgPerDay > 0.5) {
     checks.afterHours = {
       verdict: 'WARN',
-      detail: 'After-hours operation avg ' + btRound(ahAvgPerDay, 1) + ' hrs/day. Some unscheduled runtime detected.',
+      detail: 'After-hours operation averages ' + btRound(ahAvgPerDay, 1) + ' hours per day. Some unscheduled runtime detected.',
     };
   } else {
     checks.afterHours = {
       verdict: 'PASS',
-      detail: 'After-hours operation avg ' + btRound(ahAvgPerDay, 1) + ' hrs/day — within acceptable range.',
+      detail: 'After-hours operation averages ' + btRound(ahAvgPerDay, 1) + ' hours per day, within the acceptable range.',
     };
   }
   checks.afterHours.avgHrsPerDay = btRound(ahAvgPerDay, 1);
@@ -2075,12 +2075,12 @@ function btRunBehavioralChecks(summaries) {
   } else if (huntAvg > 1) {
     checks.hunting = {
       verdict: 'FAIL',
-      detail: 'Valve hunting detected avg ' + btRound(huntAvg, 1) + ' hrs/day. Control loop instability.',
+      detail: 'Valve hunting detected, average ' + btRound(huntAvg, 1) + ' hours per day. Control loop instability.',
     };
   } else {
     checks.hunting = {
       verdict: 'WARN',
-      detail: 'Valve hunting detected (' + btRound(huntTotal, 1) + ' total hrs). Intermittent instability.',
+      detail: 'Valve hunting detected (' + btRound(huntTotal, 1) + ' total hours). Intermittent instability.',
     };
   }
   checks.hunting.totalHours = btRound(huntTotal, 1);
@@ -2205,9 +2205,9 @@ function btComputeHealthScore(month, allSummaries) {
     afterHours: {
       score: afterHoursScore,
       weight: 0.25,
-      detail: btRound(ahAvg, 1) + ' avg hrs/day after-hours operation',
+      detail: btRound(ahAvg, 1) + ' hours per day of after-hours operation (average)',
     },
-    shc: { score: shcScore, weight: 0.25, detail: btRound(shcAvg, 1) + ' avg hrs/day simultaneous heat+cool' },
+    shc: { score: shcScore, weight: 0.25, detail: btRound(shcAvg, 1) + ' hours per day of simultaneous heating and cooling (average)' },
     economizer: {
       score: econScore,
       weight: 0.2,
@@ -2226,7 +2226,7 @@ function btComputeHealthScore(month, allSummaries) {
       weight: 0.1,
       detail: sensorFlatDays === 0 ? 'No sensor faults detected' : sensorFlatDays + ' day(s) with sensor flat-line',
     },
-    overrideRate: { score: overrideScore, weight: 0.05, detail: btRound(overrideAvg, 1) + ' avg override-hrs/day' },
+    overrideRate: { score: overrideScore, weight: 0.05, detail: btRound(overrideAvg, 1) + ' override hours per day (average)' },
   };
 
   for (var ck in components) {
@@ -3563,11 +3563,11 @@ function btRunImport() {
         resultEl.style.display = '';
         var faultSummary = [];
         if (result.faultsDetected.afterHours > 0.5)
-          faultSummary.push(btRound(result.faultsDetected.afterHours, 1) + ' hrs after-hours');
+          faultSummary.push(btRound(result.faultsDetected.afterHours, 1) + ' hours after-hours operation');
         if (result.faultsDetected.shc > 0.5)
-          faultSummary.push(btRound(result.faultsDetected.shc, 1) + ' hrs simultaneous H+C');
+          faultSummary.push(btRound(result.faultsDetected.shc, 1) + ' hours simultaneous heating and cooling');
         if (result.faultsDetected.economizer > 0.5)
-          faultSummary.push(btRound(result.faultsDetected.economizer, 1) + ' hrs economizer fault');
+          faultSummary.push(btRound(result.faultsDetected.economizer, 1) + ' hours economizer fault');
 
         resultEl.innerHTML = [
           '<div style="background:var(--s1);border:1px solid var(--border);border-radius:8px;padding:16px;">',
@@ -3737,7 +3737,7 @@ function btRenderView(projId) {
     { id: 'health', label: 'Health Score' },
     { id: 'faults', label: 'Faults' },
     { id: 'timeline', label: 'Timeline' },
-    { id: 'oat', label: 'OAT Chart' },
+    { id: 'oat', label: 'Outside Air Chart' },
     { id: 'savings', label: 'Savings' },
     { id: 'graph', label: 'Trend Graph' },
   ];
@@ -3923,7 +3923,7 @@ function btBuildHealthScoreHTML(bldg, projId) {
     },
     {
       key: 'shc',
-      label: 'Simultaneous Heating/Cooling',
+      label: 'Simultaneous Heating and Cooling',
       weight: '25%',
       tip: 'Both heating and cooling valves open at the same time. This is direct energy waste caused by poor sequence control.',
     },
@@ -3931,7 +3931,7 @@ function btBuildHealthScoreHTML(bldg, projId) {
       key: 'economizer',
       label: 'Economizer Utilization',
       weight: '20%',
-      tip: 'Percentage of eligible hours (OAT < 75F) when the outside air damper was actually open for free cooling.',
+      tip: 'Percentage of eligible hours (outside air below 75°F) when the outside air damper was actually open for free cooling.',
     },
     {
       key: 'setpointAdherence',
@@ -3961,7 +3961,7 @@ function btBuildHealthScoreHTML(bldg, projId) {
       '<div style="color:var(--text3);margin-bottom:3px;">Unit scores (weighted by occupied hours)</div>' +
       latest.units
         .map(function (u) {
-          return '<div>' + _escHtml(u.equip) + ': <strong>' + u.score + '</strong> ' + _escHtml(u.grade) + ', ' + u.occupiedHours + ' occupied hrs</div>';
+          return '<div>' + _escHtml(u.equip) + ': <strong>' + u.score + '</strong> ' + _escHtml(u.grade) + ', ' + u.occupiedHours + ' occupied hours</div>';
         })
         .join('') +
       '</div>';
@@ -4295,7 +4295,7 @@ function btGatherFaultRows(bldg, projId) {
         rows.push({
           date: dateKey,
           equip: equipId,
-          type: 'Simultaneous H+C',
+          type: 'Simultaneous Heating and Cooling',
           typeKey: 'shc',
           hours: faults.shc,
           estKwh: shcKwh,
@@ -4637,14 +4637,14 @@ function btBuildFaultLogHTML(bldg, projId) {
       tip: 'Average hours per month with the fan running outside scheduled occupied hours.',
     },
     {
-      label: 'Sim. H+C',
+      label: 'Simultaneous Heating and Cooling',
       hrs: hrsPerMonth(shcHrs),
       tip: 'Average hours per month with both heating and cooling valves open simultaneously.',
     },
     {
       label: 'Economizer Miss',
       hrs: hrsPerMonth(econHrs),
-      tip: 'Average hours per month when economizer was inactive during eligible conditions (OAT < 75F).',
+      tip: 'Average hours per month when the economizer was inactive in eligible conditions (outside air below 75°F).',
     },
     {
       label: 'Setpoint Deviation',
@@ -4659,7 +4659,7 @@ function btBuildFaultLogHTML(bldg, projId) {
           m.tip +
           '">',
         '<div style="font-size:22px;font-weight:700;color:' + clr + ';">' + m.hrs + '</div>',
-        '<div style="font-size:10px;color:var(--text3);margin-top:3px;">hrs/month</div>',
+        '<div style="font-size:10px;color:var(--text3);margin-top:3px;">hours per month</div>',
         '<div style="font-size:11px;color:var(--text2);margin-top:4px;font-weight:500;">' + m.label + '</div>',
         '</div>',
       ].join('');
@@ -4670,7 +4670,7 @@ function btBuildFaultLogHTML(bldg, projId) {
   var typeOptions = [
     { val: '', label: 'All Types' },
     { val: 'afterHours', label: 'After-Hours Operation' },
-    { val: 'shc', label: 'Simultaneous H+C' },
+    { val: 'shc', label: 'Simultaneous Heating and Cooling' },
     { val: 'economizer', label: 'Economizer Miss' },
     { val: 'setpointDeviation', label: 'Setpoint Deviation' },
     { val: 'override', label: 'Override Active' },
@@ -5309,10 +5309,10 @@ var BT_MONTH_COLORS = [
 
 // OAT chart metric selector options
 var BT_OAT_METRICS = [
-  { key: 'fanRuntime', label: 'Fan Runtime (hrs/day)', unit: 'hrs' },
+  { key: 'fanRuntime', label: 'Fan Runtime (hours per day)', unit: 'hours' },
   { key: 'coolAvg', label: 'Cooling Valve Average %', unit: '%' },
   { key: 'heatAvg', label: 'Heating Valve Average %', unit: '%' },
-  { key: 'faultTotal', label: 'Total Fault Hours', unit: 'hrs' },
+  { key: 'faultTotal', label: 'Total Fault Hours', unit: 'hours' },
 ];
 
 /**
@@ -5369,7 +5369,7 @@ function btRenderOATChart() {
 
   if (!projId || !bldgId || !equipTag) {
     body.innerHTML =
-      '<div style="padding:32px;text-align:center;color:var(--text3);">Select equipment in the sidebar to view the OAT chart.</div>';
+      '<div style="padding:32px;text-align:center;color:var(--text3);">Select equipment in the sidebar to view the outside air chart.</div>';
     return;
   }
 
@@ -5392,7 +5392,7 @@ function btRenderOATChart() {
   var allPts = btBuildOATPoints(equip.days);
   if (allPts.length < 3) {
     body.innerHTML =
-      '<div style="padding:32px;text-align:center;color:var(--text3);">Need at least 3 days with OAT data to render the scatter chart.</div>';
+      '<div style="padding:32px;text-align:center;color:var(--text3);">Need at least 3 days with outside air temperature data to render the scatter chart.</div>';
     return;
   }
 
@@ -5427,7 +5427,7 @@ function btRenderOATChart() {
     svgHtml = btBuildOATSvg(validPts, activeMetric, metricDef);
   } else {
     svgHtml =
-      '<div style="padding:32px;text-align:center;color:var(--text3);">Not enough data points with OAT + ' +
+      '<div style="padding:32px;text-align:center;color:var(--text3);">Not enough data points with outside air temperature + ' +
       metricDef.label +
       ' to plot.</div>';
   }
@@ -5580,7 +5580,7 @@ function btBuildOATSvg(pts, metricKey, metricDef) {
     var color = BT_MONTH_COLORS[p.month];
     var tipText =
       p.date +
-      ' | OAT ' +
+      ' | Outside air ' +
       btRound(p.oat, 1) +
       'F | ' +
       metricDef.label +
@@ -5668,7 +5668,7 @@ function btBuildOATSvg(pts, metricKey, metricDef) {
     (pl + cw / 2) +
     '" y="' +
     (H - 4) +
-    '" text-anchor="middle" font-size="11" fill="var(--text3)">Daily Avg OAT (°F)</text>';
+    '" text-anchor="middle" font-size="11" fill="var(--text3)">Daily average outside air temperature (°F)</text>';
   var yLabel =
     '<text x="12" y="' +
     (pt + ch / 2) +
@@ -6092,7 +6092,7 @@ function btEstimateSavings(projId, bldgId, opts) {
       annualDollars: aftDollars === null ? null : Math.round(aftDollars),
       detail:
         Math.round(annualAftHrs) +
-        ' hrs/yr of fan operation outside scheduled occupied hours across ' +
+        ' hours per year of fan operation outside scheduled occupied hours across ' +
         equipCount +
         ' equipment',
       basis: 'Measured after-hours runtime × estimated HVAC kW (' + btRound(hvacKwPerAhu, 1) + ' kW/AHU)',
@@ -6118,7 +6118,7 @@ function btEstimateSavings(projId, bldgId, opts) {
       annualTherms: Math.round(shcTherms),
       annualDollars: shcDollars === null ? null : Math.round(shcDollars),
       detail:
-        Math.round(annualShcHrs) + ' hrs/yr of simultaneous heating + cooling across ' + equipCount + ' equipment',
+        Math.round(annualShcHrs) + ' hours per year of simultaneous heating and cooling across ' + equipCount + ' equipment',
       basis: '40% of max heating coil capacity wasted during SHC intervals',
       assumption: btAssumeText(null, cfmPerAhu),
     });
@@ -6969,10 +6969,10 @@ function btBuildRuntimeCard(period, prior) {
   var rows = '';
   for (var i = 0; i < metrics.length; i++) {
     var m = metrics[i];
-    var valFmt = btRound(m.val, 1).toLocaleString('en-US', { maximumFractionDigits: 1 }) + ' hrs';
+    var valFmt = btRound(m.val, 1).toLocaleString('en-US', { maximumFractionDigits: 1 }) + ' hours';
     var prevFmt =
       m.prev !== null && m.prev !== undefined
-        ? btRound(m.prev, 1).toLocaleString('en-US', { maximumFractionDigits: 1 }) + ' hrs'
+        ? btRound(m.prev, 1).toLocaleString('en-US', { maximumFractionDigits: 1 }) + ' hours'
         : '—';
     rows += [
       '<tr>',
@@ -7079,7 +7079,7 @@ function btBuildFaultCard(period, prior, blendedRate) {
         ';margin-left:4px;" title="vs. prior period">' +
         (delta > 0 ? '+' : '') +
         delta +
-        ' hrs</span>';
+        ' hours</span>';
     }
 
     var costCell =
@@ -7094,7 +7094,7 @@ function btBuildFaultCard(period, prior, blendedRate) {
       '<td style="padding:5px 8px;font-size:12px;color:var(--text2);" title="' + d.tip + '">' + d.label + '</td>',
       '<td style="padding:5px 8px;font-size:12px;font-weight:600;color:var(--red);text-align:right;">' +
         btRound(hrs, 1).toLocaleString('en-US', { maximumFractionDigits: 1 }) +
-        ' hrs' +
+        (btRound(hrs, 1) === 1 ? ' hour' : ' hours') +
         deltaHtml +
         '</td>',
       '<td style="padding:5px 8px;font-size:11px;color:var(--text3);text-align:right;">' +

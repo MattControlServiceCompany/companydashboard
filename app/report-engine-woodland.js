@@ -1699,9 +1699,9 @@ function rptPageWoodlandBaseline(n, d) {
       slope: rc.slope != null ? _wdRoundHalfUp(rc.slope, 4) : null,
     };
     var eqn = 'Electric kWh = ' + rc4.intercept.toFixed(4) + ' × Days';
-    if (rc4.type === 'dual') eqn += ' + ' + rc4.slopeHDD.toFixed(4) + ' × HDD + ' + rc4.slopeCDD.toFixed(4) + ' × CDD';
-    else if (rc4.type === 'hdd') eqn += ' + ' + rc4.slope.toFixed(4) + ' × HDD';
-    else eqn += ' + ' + rc4.slope.toFixed(4) + ' × CDD';
+    if (rc4.type === 'dual') eqn += rptSignedTerm(rc4.slopeHDD, 4) + ' × HDD' + rptSignedTerm(rc4.slopeCDD, 4) + ' × CDD';
+    else if (rc4.type === 'hdd') eqn += rptSignedTerm(rc4.slope, 4) + ' × HDD';
+    else eqn += rptSignedTerm(rc4.slope, 4) + ' × CDD';
 
     body +=
       '<h2>Electric Use Regression Model (' +
@@ -1744,13 +1744,13 @@ function rptPageWoodlandBaseline(n, d) {
       var calc = rc4.intercept.toFixed(4) + '×' + days;
       if (rc4.type === 'dual') {
         predicted += rc4.slopeHDD * hddR + rc4.slopeCDD * cddR;
-        calc += ' + ' + rc4.slopeHDD.toFixed(4) + '×' + hddR + ' + ' + rc4.slopeCDD.toFixed(4) + '×' + cddR;
+        calc += rptSignedTerm(rc4.slopeHDD, 4) + '×' + hddR + rptSignedTerm(rc4.slopeCDD, 4) + '×' + cddR;
       } else if (rc4.type === 'hdd') {
         predicted += rc4.slope * hddR;
-        calc += ' + ' + rc4.slope.toFixed(4) + '×' + hddR;
+        calc += rptSignedTerm(rc4.slope, 4) + '×' + hddR;
       } else {
         predicted += rc4.slope * cddR;
-        calc += ' + ' + rc4.slope.toFixed(4) + '×' + cddR;
+        calc += rptSignedTerm(rc4.slope, 4) + '×' + cddR;
       }
       predicted = _wdRoundHalfUp(Math.max(0, predicted), 0);
       var row = bl.rows.find(function (r) {
@@ -2888,11 +2888,11 @@ async function exportWoodlandReportToXlsx(data) {
       slopeCDD: rc.slopeCDD != null ? _wdRoundHalfUp(rc.slopeCDD, 4) : null,
       slope: rc.slope != null ? _wdRoundHalfUp(rc.slope, 4) : null,
     };
-    var eqnParts = ['Electric kWh = ' + rc4x.intercept.toFixed(4) + ' x Days'];
-    if (rc4x.type === 'dual')
-      eqnParts.push('+ ' + rc4x.slopeHDD.toFixed(4) + ' x HDD + ' + rc4x.slopeCDD.toFixed(4) + ' x CDD');
+    var equation = 'Electric kWh = ' + rc4x.intercept.toFixed(4) + ' x Days';
+    if (rc4x.type === 'dual') equation += rptSignedTerm(rc4x.slopeHDD, 4) + ' x HDD' + rptSignedTerm(rc4x.slopeCDD, 4) + ' x CDD';
+    else equation += rptSignedTerm(rc4x.slope, 4) + (rc4x.type === 'hdd' ? ' x HDD' : ' x CDD');
     ws2.addRow(['Regression (' + data.elecBL.regrType + ', R2=' + data.elecBL.r2.toFixed(3) + ')']);
-    ws2.addRow([eqnParts.join(' ')]);
+    ws2.addRow([equation]);
     ws2.addRow([]);
     var hRow3 = ws2.addRow(['Month', 'Calendar Days', 'HDD', 'CDD', 'Calculation', 'Predicted kWh', 'Actual kWh']);
     styleHeaderRow(hRow3);
@@ -2906,13 +2906,13 @@ async function exportWoodlandReportToXlsx(data) {
       var calc = rc4x.intercept.toFixed(4) + 'x' + days;
       if (rc4x.type === 'dual') {
         predicted += rc4x.slopeHDD * hddR + rc4x.slopeCDD * cddR;
-        calc += ' + ' + rc4x.slopeHDD.toFixed(4) + 'x' + hddR + ' + ' + rc4x.slopeCDD.toFixed(4) + 'x' + cddR;
+        calc += rptSignedTerm(rc4x.slopeHDD, 4) + 'x' + hddR + rptSignedTerm(rc4x.slopeCDD, 4) + 'x' + cddR;
       } else if (rc4x.type === 'hdd') {
         predicted += rc4x.slope * hddR;
-        calc += ' + ' + rc4x.slope.toFixed(4) + 'x' + hddR;
+        calc += rptSignedTerm(rc4x.slope, 4) + 'x' + hddR;
       } else if (rc4x.type === 'cdd') {
         predicted += rc4x.slope * cddR;
-        calc += ' + ' + rc4x.slope.toFixed(4) + 'x' + cddR;
+        calc += rptSignedTerm(rc4x.slope, 4) + 'x' + cddR;
       }
       predicted = _wdRoundHalfUp(Math.max(0, predicted), 0);
       var row = data.elecBL.rows.find(function (r) {

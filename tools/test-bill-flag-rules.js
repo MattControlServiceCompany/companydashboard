@@ -388,6 +388,11 @@ console.log('=== 6. billing errors ===');
     );
   assert(!anyRule(cs(0.1), 'charge_sum_mismatch'), 'parts differ from total by $0.10: no flag');
   assert(has(cs(0.5), 'g2024-2', 'charge_sum_mismatch'), 'parts differ from total by $0.50: flag');
+  // a water or sewer bill adds up with the debt payment and the franchise fee it prints
+  const lineSum = (bill, commodity) => ctx._bfComponents(bill, commodity).sum;
+  assert(Math.abs(lineSum({ waterCharge: '100.00', waterProtectionFee: '0.50', waterDebtPayment: '5.00', waterFranchiseFee: '6.30' }, 'Water') - 111.8) < 1e-9, 'water: charge + protection fee + debt payment + franchise fee');
+  assert(Math.abs(lineSum({ sewerCharge: '50.00', sewerFranchiseFee: '3.00' }, 'Sewer') - 53) < 1e-9, 'sewer: charge + franchise fee');
+  assert(lineSum({ waterCharge: '100.00' }, 'Water') === 100, 'water with no fee lines: the charge only');
   // gas cost column: $16,716.39 vs parts giving $4,104.33
   const cc = run(
     gasMeter([2023, 2024], (bills) => {

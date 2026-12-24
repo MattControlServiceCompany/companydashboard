@@ -52,6 +52,8 @@ const BANNED_WORDS = [
   'SAT',
   'SUN',
   'HR',
+  'HRS', // -> "hours" (2026-12-24, backlog 69e794b0: the BAS Trends page)
+  'OAT', // -> "Outside Air" (same)
   'TMY',
   'Est',
   'Temp',

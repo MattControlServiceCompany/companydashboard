@@ -35,7 +35,7 @@ const FEB = daysFrom('2026-02-02', 14);
 const MAR = daysFrom('2026-03-02', 14);
 const FEB_FILE = trendCsv(FEB, { overrideDay: '2026-02-04' });
 const MAR_FILE = trendCsv(MAR);
-const TYPES = [['afterHours', 'After-Hours Operation'], ['shc', 'Simultaneous H+C'], ['economizer', 'Economizer Miss'], ['setpointDeviation', 'Setpoint Deviation'], ['override', 'Override Active']];
+const TYPES = [['afterHours', 'After-Hours Operation'], ['shc', 'Simultaneous Heating and Cooling'], ['economizer', 'Economizer Miss'], ['setpointDeviation', 'Setpoint Deviation'], ['override', 'Override Active']];
 const sum = (xs) => xs.reduce((a, b) => a + b, 0);
 const r1 = (x) => Math.round(x * 10) / 10;
 
@@ -59,7 +59,7 @@ function designHealth(days, expectMap, month) {
   const sSp = Math.max(0, Math.round((1 - sp / occ) * 100));
   const sOv = Math.max(0, Math.round(100 - (ov / n / 8) * 100));
   const score = Math.round(sAh * 0.25 + sShc * 0.25 + sEc * 0.2 + sSp * 0.15 + 100 * 0.1 + sOv * 0.05);
-  return { score, n, comps: { afterHours: sAh, shc: sShc, economizer: sEc, setpointAdherence: sSp, sensorHealth: 100, overrideRate: sOv }, details: { afterHours: r1(ah / n) + ' avg hrs/day after-hours operation', shc: r1(shc / n) + ' avg hrs/day simultaneous heat+cool', economizer: r1((1 - ec / occ) * 100) + '% of eligible hours economizer active', setpointAdherence: r1((1 - sp / occ) * 100) + '% of zone-hours within tolerance', sensorHealth: 'No sensor faults detected', overrideRate: r1(ov / n) + ' avg override-hrs/day' } };
+  return { score, n, comps: { afterHours: sAh, shc: sShc, economizer: sEc, setpointAdherence: sSp, sensorHealth: 100, overrideRate: sOv }, details: { afterHours: r1(ah / n) + ' hours per day of after-hours operation (average)', shc: r1(shc / n) + ' hours per day of simultaneous heating and cooling (average)', economizer: r1((1 - ec / occ) * 100) + '% of eligible hours economizer active', setpointAdherence: r1((1 - sp / occ) * 100) + '% of zone-hours within tolerance', sensorHealth: 'No sensor faults detected', overrideRate: r1(ov / n) + ' override hours per day (average)' } };
 }
 const grade = (s) => (s >= 90 ? 'Excellent' : s >= 70 ? 'Good' : s >= 50 ? 'Fair' : 'Poor');
 
@@ -94,7 +94,7 @@ async function faultTable(S) {
 }
 async function faultHeads(S) { return P(S).evaluate(() => [...document.querySelectorAll('#bt-fault-table-wrap thead th')].map((t) => t.innerText.trim())); }
 async function cards(S) {
-  return P(S).evaluate(() => [...document.querySelectorAll('#bt-subtab-body div[title]')].filter((d) => /hrs\/month/.test(d.innerText)).map((d) => d.innerText.replace(/\s+/g, ' ').trim()));
+  return P(S).evaluate(() => [...document.querySelectorAll('#bt-subtab-body div[title]')].filter((d) => /hours per month/.test(d.innerText)).map((d) => d.innerText.replace(/\s+/g, ' ').trim()));
 }
 async function ownerFacts(S, rows) {
   return P(S).evaluate(({ rows, pid, bldg }) => {
@@ -156,7 +156,7 @@ async function main(srv) {
     const doneProbe = {};
     r = await actDump(S, async () => { res = await importFile(S, { name: 'synth-ahu-1.csv', text: FEB_FILE.text }, { bldg: BLDG, tag: 'ahu 1', doneProbe }); }, 700);
     check(doneProbe.closed === true, 'the Done button of the import window closes the window (after the click the window is ' + (doneProbe.closed ? 'closed' : 'still open: Done runs btRunImport again') + ')');
-    check(/14 days imported \(1,344 rows, generic format\)/.test(res) && /2026-02-02 to 2026-02-15/.test(res) && /90 hrs after-hours, 28 hrs simultaneous H\+C, 20 hrs economizer/.test(res), 'the result lists 14 days, 1,344 rows, the date range and the fault hours of the design (' + res.replace(/\s+/g, ' ') + ')');
+    check(/14 days imported \(1,344 rows, generic format\)/.test(res) && /2026-02-02 to 2026-02-15/.test(res) && /90 hours after-hours operation, 28 hours simultaneous heating and cooling, 20 hours economizer/.test(res), 'the result lists 14 days, 1,344 rows, the date range and the fault hours of the design (' + res.replace(/\s+/g, ' ') + ')');
     check(JSON.stringify(keysOf(r)) === JSON.stringify([BAS_KEY(PID), RAW_KEY(BLDG, 'AHU-1')].sort()), 'the import changes only ' + BAS_KEY(PID) + ' and ' + RAW_KEY(BLDG, 'AHU-1') + ' (' + keysOf(r).join(', ') + ')');
     check(r.writes.every((w) => [BAS_KEY(PID), RAW_KEY(BLDG, 'AHU-1')].includes(bare(w.k))), 'every data write of the import is to those two keys');
     const bas = c.pick(r.after, BAS_KEY(PID));
@@ -210,7 +210,7 @@ async function main(srv) {
     const cd = await cards(S);
     const hrsOf = (k) => sum(FEB.map((d) => FEB_FILE.expect[d][k]));
     const wantCards = [hrsOf('afterHours'), hrsOf('shc'), hrsOf('economizer'), hrsOf('setpointDeviation')].map((h) => r1(h / monthsOwner));
-    check(cd.length === 4 && wantCards.every((v, i) => cd[i].startsWith(v + ' hrs/month')), 'the 4 metric cards equal design hours over months covered: ' + wantCards.join(', ') + ' hrs/month (' + cd.map((x) => x.slice(0, 14)).join(' | ') + ')');
+    check(cd.length === 4 && wantCards.every((v, i) => cd[i].startsWith(v + ' hours per month')), 'the 4 metric cards equal design hours over months covered: ' + wantCards.join(', ') + ' hours per month (' + cd.map((x) => x.slice(0, 14)).join(' | ') + ')');
     let tbl = await faultTable(S);
     const cnt = await P(S).evaluate(() => document.getElementById('bt-fault-count').textContent);
     check(cnt === design.length + ' of ' + design.length + ' faults' && design.length === 49, 'count label "49 of 49 faults" (' + cnt + ')');
@@ -234,7 +234,7 @@ async function main(srv) {
     r = await actDump(S, async () => {
       const pickRows = (pred) => design.filter(pred).length;
       const t = async (id, v, n, label) => { await P(S).selectOption('#' + id, v); await sleep(250); const c2 = await P(S).evaluate(() => document.getElementById('bt-fault-count').textContent); check(c2 === n + ' of 49 faults', label + ': count ' + n + ' of 49 (' + c2 + ')'); };
-      await t('bt-fl-type', 'shc', pickRows((d) => d.typeKey === 'shc'), 'type Simultaneous H+C');
+      await t('bt-fl-type', 'shc', pickRows((d) => d.typeKey === 'shc'), 'type Simultaneous Heating and Cooling');
       await t('bt-fl-type', 'override', 1, 'type Override Active');
       await t('bt-fl-type', 'setpointDeviation', pickRows((d) => d.typeKey === 'setpointDeviation'), 'type Setpoint Deviation');
       await L(S, '#ptab-bas-trends button:has-text("Clear")').first().click(); await sleep(350);
@@ -313,7 +313,7 @@ async function main(srv) {
     const dayKwh = FEB.map((d) => 8 * FEB_FILE.expect[d].afterHours + 4 * FEB_FILE.expect[d].shc + 3 * FEB_FILE.expect[d].economizer);
     const wasteWant = Math.round(sum(dayKwh.map((k) => Math.round(k * rateFault * 1000) / 1000)) * 100) / 100;
     check(per.estWasteDollars === wasteWant && bc.includes('$' + wasteWant.toLocaleString('en-US', { minimumFractionDigits: 2 })), 'Estimated Waste = sum of the day kWh (after hours x8, H+C x4, economizer x3 = ' + sum(dayKwh) + ' kWh) x the Feb 2026 kWh rate = $' + wasteWant.toFixed(2) + ' (' + per.estWasteDollars + ')');
-    check(/Fault Activity/.test(bc) && /Setpoint Deviation 10 hrs/.test(bc) && /BAS Overrides 1 hrs/.test(bc) && /After-Hours Operation 90 hrs 720 kWh/.test(bc), 'Fault Activity lists 90 h / 720 kWh after hours, 10 h setpoint deviation, 1 h override');
+    check(/Fault Activity/.test(bc) && /Setpoint Deviation 10 hours/.test(bc) && /BAS Overrides 1 hour\b/.test(bc) && /After-Hours Operation 90 hours 720 kWh/.test(bc), 'Fault Activity lists 90 h / 720 kWh after hours, 10 h setpoint deviation, 1 h override');
     check(r.writes.length === 0, 'selecting a bill writes nothing');
 
     // ================= ROW 9: reload =================
@@ -345,10 +345,10 @@ async function main(srv) {
     const importers = await P(S).evaluate(() => [...document.querySelectorAll('#ptab-bas-trends button')].filter((b) => /import/i.test(b.innerText)).map((b) => b.innerText.trim()));
     check(importers.length > 0, 'with trend data stored the BAS Trends page offers a way to import more data (buttons with "import": ' + (importers.join(', ') || 'none') + ')');
     const tabNames = await P(S).evaluate(() => ({ bar: !!document.getElementById('bt-subtab-bar'), tabs: [...document.querySelectorAll('#ptab-bas-trends .bt-stab')].map((b) => b.innerText.trim()) }));
-    check(tabNames.bar && JSON.stringify(tabNames.tabs) === JSON.stringify(['Health Score', 'Faults', 'Timeline', 'OAT Chart', 'Savings', 'Trend Graph', 'Bill Correlation']), 'the tab bar (#bt-subtab-bar) has Health Score, Faults, Timeline, OAT Chart, Savings, Trend Graph, Bill Correlation (' + tabNames.tabs.join(', ') + ')');
+    check(tabNames.bar && JSON.stringify(tabNames.tabs) === JSON.stringify(['Health Score', 'Faults', 'Timeline', 'Outside Air Chart', 'Savings', 'Trend Graph', 'Bill Correlation']), 'the tab bar (#bt-subtab-bar) has Health Score, Faults, Timeline, Outside Air Chart, Savings, Trend Graph, Bill Correlation (' + tabNames.tabs.join(', ') + ')');
 
     // ---- Timeline (btRenderTimeline, btBuildHourBuckets)
-    console.log('[row 11b] Timeline, OAT Chart, Savings tabs');
+    console.log('[row 11b] Timeline, Outside Air Chart, Savings tabs');
     r = await actDump(S, async () => { await subtab(S, 'timeline'); });
     check(r.writes.length === 0 && r.changed.length === 0, 'opening Timeline writes nothing (' + short(r) + ')');
     const tl = await P(S).evaluate(() => {
@@ -373,18 +373,18 @@ async function main(srv) {
     check(tl2.sel === '2026-02-03' && /Fan Status: On$/.test(tl2.fan), 'choosing 2026-02-03 (a Tuesday, raw rows kept for the last 7 days only) shows that day: fan On at 8:00 (' + tl2.fan.slice(-30) + ')');
     check(r.writes.length === 0 && r.changed.length === 0, 'choosing a date writes nothing (' + short(r) + ')');
 
-    // ---- OAT Chart (btRenderOATChart, btBuildOATPoints)
+    // ---- Outside Air Chart (btRenderOATChart, btBuildOATPoints)
     r = await actDump(S, async () => { await subtab(S, 'oat'); });
     const oat = await P(S).evaluate(() => { const eq = DB.get('en_bas_900201').buildings.bSynA.equipment['AHU-1']; const pts = btBuildOATPoints(eq.days); return { owner: pts.length, circles: document.querySelectorAll('#bt-oat-svg-wrap circle').length, label: document.querySelector('#bt-analysis-body').innerText.match(/(\d+) days plotted/), metrics: [...document.querySelectorAll('#bt-oat-metric option')].map((o) => o.text) }; });
-    check(oat.owner === 14 && oat.circles === 14 && oat.label && +oat.label[1] === 14, 'OAT Chart draws one point per day with outside temperature: 14 points = btBuildOATPoints (' + oat.circles + ', label ' + (oat.label && oat.label[1]) + ')');
-    check(JSON.stringify(oat.metrics) === JSON.stringify(['Fan Runtime (hrs/day)', 'Cooling Valve Average %', 'Heating Valve Average %', 'Total Fault Hours']), 'the Y axis list is the four metrics (' + oat.metrics.join(' | ') + ')');
+    check(oat.owner === 14 && oat.circles === 14 && oat.label && +oat.label[1] === 14, 'Outside Air Chart draws one point per day with outside temperature: 14 points = btBuildOATPoints (' + oat.circles + ', label ' + (oat.label && oat.label[1]) + ')');
+    check(JSON.stringify(oat.metrics) === JSON.stringify(['Fan Runtime (hours per day)', 'Cooling Valve Average %', 'Heating Valve Average %', 'Total Fault Hours']), 'the Y axis list is the four metrics (' + oat.metrics.join(' | ') + ')');
     const ys = await P(S).evaluate(() => { const eq = DB.get('en_bas_900201').buildings.bSynA.equipment['AHU-1']; return btBuildOATPoints(eq.days).map((p) => [p.date, p.fanRuntime, p.faultTotal, eq.days[p.date].fanstatus.runtimeHours]); });
     check(ys.length === 14 && ys.every((y) => y[1] === y[3] && y[1] > 0), 'every plotted fan runtime equals the stored daily runtime (' + ys.slice(0, 3).map((y) => y[1]).join(',') + ')');
     const faultWant = ys.map((y) => y[2]);
     check(faultWant.length === 14 && faultWant.filter((v) => v > 0).length >= 10, 'plotted fault totals are the stored daily fault hours (' + faultWant.slice(0, 7).join(',') + ')');
     await P(S).selectOption('#bt-oat-metric', 'faultTotal'); await sleep(400);
     check(await P(S).evaluate(() => document.querySelectorAll('#bt-oat-svg-wrap circle').length) === 14 && /Fault Hours/.test(await P(S).evaluate(() => document.getElementById('bt-analysis-body').innerText)), 'choosing Total Fault Hours redraws 14 points');
-    check(r.writes.length === 0 && r.changed.length === 0, 'opening OAT Chart and choosing a metric writes nothing (' + short(r) + ')');
+    check(r.writes.length === 0 && r.changed.length === 0, 'opening Outside Air Chart and choosing a metric writes nothing (' + short(r) + ')');
 
     // ---- Savings (btRenderSavingsPanel, btEstimateSavings)
     r = await actDump(S, async () => { await subtab(S, 'savings'); });
@@ -396,7 +396,7 @@ async function main(srv) {
     const totalWant = sv.est.reduce((a, e) => a + e.usd, 0);
     check(sv.text.includes('Total estimated savings: $' + totalWant.toLocaleString('en-US') + '/yr'), 'the total is the sum of the rows: $' + totalWant.toLocaleString('en-US') + '/yr');
     const hrsYr = Math.round((90 / 14) * 365);
-    check(sv.text.includes(hrsYr + ' hrs/yr of fan operation outside scheduled occupied hours'), 'After-Hours basis: ' + hrsYr + ' hrs/yr = 90 h over 14 days x 365 (design)');
+    check(sv.text.includes(hrsYr + ' hours per year of fan operation outside scheduled occupied hours'), 'After-Hours basis: ' + hrsYr + ' hrs/yr = 90 h over 14 days x 365 (design)');
     check(sv.text.includes('at the baseline rate of $' + sv.rate.toFixed(3) + '/kWh and $' + sv.gas.toFixed(3) + '/therm'), 'the panel says the dollars are an annual estimate "at the baseline rate of $' + sv.rate.toFixed(3) + '/kWh and $' + sv.gas.toFixed(3) + '/therm" (btBldgRate)');
     check(r.writes.length === 0 && r.changed.length === 0, 'opening Savings writes nothing (' + short(r) + ')');
     check(S.loadErrors.length === 0 && S.pageErrors.length === 0, 'no console or page error on the three new tabs (' + [...S.loadErrors, ...S.pageErrors].slice(0, 1).join('') + ')');
