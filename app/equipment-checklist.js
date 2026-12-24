@@ -690,7 +690,7 @@ function _ecPictureRowHtml(row) {
 function _ecSummaryHtml(lines) {
   return (
     '<div id="ec-summary" style="padding:8px 12px;border-bottom:1px solid var(--border);color:var(--text)">' +
-    '<div style="font-weight:700;margin-bottom:4px">What we have</div>' +
+    '<div style="font-weight:700;margin-bottom:4px">What we have</div><div class="ec-lines">' +
     lines
       .map(function (line) {
         return (
@@ -700,7 +700,7 @@ function _ecSummaryHtml(lines) {
         );
       })
       .join('') +
-    '</div>'
+    '</div></div>'
   );
 }
 
@@ -745,7 +745,9 @@ function _ecAddStyle() {
     '#ec-table th,#ec-table td{padding:3px 5px;text-align:left;vertical-align:top;overflow-wrap:anywhere;word-break:break-word;white-space:normal}' +
     '#ec-table thead th{position:sticky;top:0;background:var(--s1);font-weight:600;z-index:11}' +
     '#ec-table tr.ec-band th{background:var(--s2);font-weight:700;position:static}' +
-    '#ec-summary{font-size:12px;line-height:1.45}';
+    '#ec-summary{font-size:12px;line-height:1.45}' +
+    '#ec-summary .ec-lines{columns:3 330px;column-gap:24px}' +
+    '#ec-summary .ec-lines>div{break-inside:avoid}';
   document.head.appendChild(style);
 }
 

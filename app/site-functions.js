@@ -2540,6 +2540,8 @@ async function siteResetAllMeterTableSettings() {
    site-ui.js delegates to this array and should NOT maintain its own copy.
 */
 var RELEASE_NOTES = [
+  { v: 'v2026.12.23.501', date: '2026-12-23', title: 'VAV Check and Checklist on a small screen',
+    items: [ { type: 'fix', text: 'VAV Check: on a small screen the words in the table are no longer cut, and the tree is narrower.' }, { type: 'fix', text: 'Equipment Matrix, Checklist: "What we have" uses the full width, so the table starts higher on the page.' }, { type: 'fix', text: 'Equipment Matrix, Export CSV: the Equipment Type column shows the type in words, as on the page.' } ] },
   { v: 'v2026.12.23.500', date: '2026-12-23', title: 'Equipment Matrix reads a WebCTRL full backup',
     items: [ { type: 'new', text: 'Equipment Matrix, WebCTRL backup button (on the computer that has the backup file): the site reads the newest full backup and shows what it can fill. Nothing is saved until you press Import. Import fills the empty WebCTRL areas, adds the air handler of each box, and shows the control program and the backup pictures of each unit in the Checklist and in the unit details, with the date of the backup.' } ] },
   { v: 'v2026.12.23.499', date: '2026-12-23', title: 'Calendar paste, unknown bill layouts, proposal unit names',

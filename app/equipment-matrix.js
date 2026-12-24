@@ -13121,7 +13121,7 @@ function emHandleExportCSV() {
   for (var i = 0; i < rows.length; i++) {
     var row = rows[i];
     var cells = defs.map(function (def) {
-      return csvCell(emGetCellValByDef(row, def, data.edits));
+      return csvCell(def.isCategory ? emFormatEquipTypeLabel(row) : emGetCellValByDef(row, def, data.edits)); // the type in words, as the table shows it
     });
     lines.push(cells.join(','));
   }

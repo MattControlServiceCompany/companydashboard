@@ -58,6 +58,10 @@
       '.vc-main{flex:1;min-width:0;}',
       '.vc-tree{flex:0 0 320px;width:320px;min-width:0;position:sticky;top:10px;height:calc(100vh - 150px);min-height:300px;margin:10px 0 0 20px;}',
       '.vc-tree[hidden]{display:none;}',
+      // column widths: a word of a result ("attention", "TESTED") is never cut in the middle at 1366 pixels
+      '.vc-col-box{width:14.4%;}.vc-col-result{width:6.8%;}.vc-col-check{width:5.4%;}.vc-col-trend{width:4.96%;}',
+      '@media (max-width:1500px){.vc-tree{flex-basis:220px;width:220px;}.vc-col-box{width:11%;}.vc-col-result{width:7.6%;}.vc-col-check{width:5.7%;}.vc-col-trend{width:4.88%;}.vc-tbl .vc-pill{padding:2px;}.vc-tbl thead tr+tr th{padding:8px 0;}}',
+      '@media (max-width:1100px){.vc-split{display:block;}.vc-tree{width:auto;position:static;height:240px;min-height:0;margin-right:20px;}}',
       '.vc{padding:10px 20px 20px;color:var(--text);}',
       '.vc-bar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;}',
       '.vc-bar .fi{min-width:0;max-width:260px;}',
@@ -70,7 +74,7 @@
       '.vc-sub{font-size:12px;margin-top:4px;}',
       '.vc-outer{border:1px solid var(--border);border-radius:6px;overflow:hidden;margin-top:10px;}',
       '.vc-tbl{width:100%;border-collapse:separate;border-spacing:0;table-layout:fixed;}',
-      '.vc-tbl th{background:var(--s1);color:var(--text);font-size:10px;font-weight:700;letter-spacing:0;padding:8px 3px;text-align:center;border-bottom:1px solid var(--border2);border-right:1px solid var(--border);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}',
+      '.vc-tbl th{background:var(--s1);color:var(--text);font-size:10px;font-weight:700;letter-spacing:0;padding:8px 3px;text-align:center;border-bottom:1px solid var(--border2);border-right:1px solid var(--border);overflow:hidden;}',
       '.vc-tbl th.vc-left,.vc-tbl td.vc-left{text-align:left;}',
       '.vc-tbl td.vc-left{padding:6px;}',
       '.vc-tbl td{font-size:12px;padding:6px 2px;border-bottom:1px solid var(--border);border-right:1px solid var(--border);text-align:center;vertical-align:middle;overflow:hidden;word-break:break-word;}',
@@ -398,7 +402,6 @@
 
   // Box, Result, 10 point list checks, 5 trend proofs (17 columns; the area is the group header, so there is no Location column).
   var COLUMN_COUNT = 17;
-  var COLUMN_WIDTH = ['14.4%', '6.8%', '5.4%', '5.4%', '5.4%', '5.4%', '5.4%', '5.4%', '5.4%', '5.4%', '5.4%', '5.4%', '4.6%', '4.6%', '4.6%', '4.6%', '4.6%'];
   var SHORT_HEAD = { room: 'Room', points: 'Points', network: 'Network', airflow: 'Airflow', discharge: 'Discharge', valve: 'Valve', range: 'Range', loops: 'Loops', alarms: 'Alarms', co2: 'CO2' };
   // The five trend proofs a Pass needs (VavCheck.TREND_REQUIRED) are the five trend columns; sensor zero and CO2 are in the box detail.
   var TREND_HEAD = { airflow: 'Airflow', heating: 'Heating', noHotAir: 'Hot air', room: 'Room', damper: 'Damper' };
@@ -486,9 +489,9 @@
     if (!boxes.length) body = '<tr><td colspan="' + COLUMN_COUNT + '" class="vc-left">No box matches the filters.</td></tr>';
     return (
       '<div class="vc-outer"><table class="vc-tbl" id="vc-table"><colgroup>' +
-      COLUMN_WIDTH.map(function (width) {
-        return '<col style="width:' + width + '">';
-      }).join('') +
+      '<col class="vc-col-box"><col class="vc-col-result">' +
+      '<col class="vc-col-check">'.repeat(VavCheck.CHECK_ORDER.length) +
+      '<col class="vc-col-trend">'.repeat(TREND_COLUMNS.length) +
       '</colgroup><thead>' + head + '</thead><tbody>' + body + '</tbody></table></div>'
     );
   }
