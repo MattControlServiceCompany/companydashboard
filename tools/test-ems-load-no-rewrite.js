@@ -41,6 +41,7 @@ function sandbox() {
   sb.window = sb;
   sb.__dom = dom;
   vm.createContext(sb);
+  vm.runInContext(fs.readFileSync(path.join(root, 'lib/date-helpers.js'), 'utf8'), sb);
   vm.runInContext(
     `var emsLeads = [], __saves = 0, emsSortCol = null, emsSortAsc = true, emsStageFilter = '', emsPriFilter = '',
      emsCsvHeaders = [], emsCsvRows = [], __modal = null;

@@ -103,6 +103,7 @@ const sandbox = {
 };
 vm.createContext(sandbox);
 vm.runInContext(fs.readFileSync(path.join(REPO, 'lib/csv-parser.js'), 'utf8'), sandbox, { filename: 'lib/csv-parser.js' });
+vm.runInContext(fs.readFileSync(path.join(REPO, 'lib/date-helpers.js'), 'utf8'), sandbox, { filename: 'lib/date-helpers.js' });
 vm.runInContext(src, sandbox, { filename: 'app/equipment-matrix.js' });
 
 // ── Real Client B-shaped CSV text (synthetic building/equipment names) ──────────────────────
