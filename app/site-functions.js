@@ -2540,6 +2540,10 @@ async function siteResetAllMeterTableSettings() {
    site-ui.js delegates to this array and should NOT maintain its own copy.
 */
 var RELEASE_NOTES = [
+  { v: 'v2026.12.23.504', date: '2026-12-23', title: 'Fewer false bill warnings',
+    items: [
+      { type: 'fix', text: 'Utility Data: a bill with a printed customer charge gets no "Charge is higher or lower than usage implies" warning when the customer charge explains the difference (small summer gas bills, delivery-only gas bills).' },
+    ] },
   { v: 'v2026.12.23.503', date: '2026-12-23', title: 'Settings and operator changes of each unit from the WebCTRL backup',
     items: [
       { type: 'feature', text: 'Equipment Matrix, unit details: "Show the settings" gives the airflow setup, the set points and every other changed setting of the unit beside the values of its program.' },
