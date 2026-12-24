@@ -877,17 +877,14 @@ function collectReportData(projId, buildingIds, reportDateStr, reportType, selec
     // (first match in the sorted list) — cosmetic label only, never affects the averaged
     // baselineMaps figures themselves.
     const _blMonthsSet = new Set();
+    const meterMaps = []; // the baseline months of each meter; added per fuel below
     bMeters.forEach(({ m, bl, allRows, bills, incl }) => {
       if (!bl || !bl.months || bl.months.length < 3) return;
       bl.months.forEach((ym) => _blMonthsSet.add(ym));
       const blR = allRows.filter((r) => bl.months.includes(r.ym));
       // The Baseline Data table prints the baseline: getMeterBaselineMap puts the baseline use, kW and cost (baselineMonthValues) in the
       // fields the table reads.
-      const maps = getMeterBaselineMap(m, buildMoMap(m, blR, bills, incl), costBasis);
-      if (m.commodity === 'Electric') Object.assign(bd.baselineMaps.elecByMo, maps.elecByMo);
-      else if (m.commodity === 'Gas') Object.assign(bd.baselineMaps.gasByMo, maps.gasByMo);
-      else if (m.commodity === 'Propane') Object.assign(bd.baselineMaps.propaneByMo, maps.propaneByMo);
-      else if (m.commodity === 'Water') Object.assign(bd.baselineMaps.waterByMo, maps.waterByMo);
+      meterMaps.push(getMeterBaselineMap(m, buildMoMap(m, blR, bills, incl), costBasis));
       blR.forEach((r) => {
         const typed = bills.some((bl2) => billMonth(bl2, bills) === r.ym && !billHasPdf(bl2));
         if (!typed) return;
@@ -896,6 +893,7 @@ function collectReportData(projId, buildingIds, reportDateStr, reportType, selec
         if (fuels.indexOf(m.commodity) < 0) fuels.push(m.commodity);
       });
     });
+    Object.keys(bd.baselineMaps).forEach((mapKey) => (bd.baselineMaps[mapKey] = sumMeterMonthMaps(meterMaps, mapKey)));
     bd.blMonths = Array.from(_blMonthsSet).sort();
     bMeters.forEach(({ m, bl, allRows }) => {
       const reg = m._reg || (bl && bl.reg) || null;

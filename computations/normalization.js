@@ -176,6 +176,9 @@ function getCostBasisLabel(basis) {
 // period or one longer than 400 days is not a real bill: it returns null and warns, so the caller
 // leaves it out instead of looping or inventing months.
 const _NM_MAX_PERIOD_DAYS = 400;
+// A bill of more days than this covers several months (an annual bill); the longest normal cycle is two months. Read by buildingMonthUse and the
+// Baseline Data panel of a building (app/utility-data.js).
+const LONG_BILL_DAYS = 62;
 function _nmMonthDays(startStr, endStr) {
   const s = _parseISO(startStr),
     e = _parseISO(endStr);
@@ -600,6 +603,32 @@ function getMeterBaselineMap(m, map, basis) {
     else if (map.propaneByMo && map.propaneByMo[mo]) out.propaneByMo[mo] = Object.assign({}, map.propaneByMo[mo], { gallons: v.use, cost: v.cost });
     else if (map.waterByMo && map.waterByMo[mo]) out.waterByMo[mo] = Object.assign({}, map.waterByMo[mo], { kgal: v.use, cost: v.cost });
   }
+  return out;
+}
+
+// sumMeterMonthMaps(maps, mapKey) - the months of ONE fuel over every meter of a building: the summable fields of the buildMoMap or
+// getMeterBaselineMap results added by calendar month (0-11). Fields that cannot be added (normDays, rates, degree days) keep the first
+// meter's value. Every table of a building uses it, so no table shows only the first or the last meter of a fuel.
+function sumMeterMonthMaps(maps, mapKey) {
+  const sumFields = {
+    elecByMo: ['kwh', 'kwhPredicted', 'demandKW', 'billedKW', 'facKW', 'kwCost', 'facKWCost', 'energyCost', 'totalCost', 'totalCostPredicted', 'commodityCost', 'otherCost', 'otherCostAsBilled'],
+    gasByMo: ['therms', 'thermsPredicted', 'cost', 'energyCost', 'otherCost', 'otherCostAsBilled'],
+    propaneByMo: ['gallons', 'cost'],
+    waterByMo: ['kgal', 'kgalDate', 'cost'],
+  }[mapKey];
+  const out = {};
+  maps.forEach((meterMap) => {
+    const months = (meterMap && meterMap[mapKey]) || {};
+    Object.keys(months).forEach((mo) => {
+      if (!out[mo]) {
+        out[mo] = Object.assign({}, months[mo]);
+        return;
+      }
+      sumFields.forEach((field) => {
+        out[mo][field] = (out[mo][field] || 0) + (months[mo][field] || 0);
+      });
+    });
+  });
   return out;
 }
 

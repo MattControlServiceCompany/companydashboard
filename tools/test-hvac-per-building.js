@@ -73,7 +73,7 @@ const code = [
   fnSource(CALC, '_hvlKey'),
   fnSource(CALC, '_hvlMeterMoMap'),
   require('./month-rule-src.js')(),
-  fnSource(CALC, '_hvlMergeMoMaps'),
+  fnSource(read('computations/normalization.js'), 'sumMeterMonthMaps'),
   fnSource(CALC, '_hvlMonthlyBaseline'),
   fnSource(CALC, 'getHvacQuickAnnual'),
   fnSource(WD, '_wdHvacFullYear'),

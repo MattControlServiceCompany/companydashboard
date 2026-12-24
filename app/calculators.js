@@ -351,42 +351,6 @@ function _hvlMeterMoMap(meter, wxByYm, projId) {
   return out;
 }
 
-// Add the summable fields of several meters' month maps into one map (same commodity, one building).
-// Non-additive fields (normDays, rate, degree days) keep the first meter's value.
-function _hvlMergeMoMaps(perMeter, mapKey) {
-  const sumFields = {
-    elecByMo: [
-      'kwh',
-      'kwhPredicted',
-      'demandKW',
-      'billedKW',
-      'facKW',
-      'kwCost',
-      'facKWCost',
-      'energyCost',
-      'totalCost',
-      'totalCostPredicted',
-      'commodityCost',
-    ],
-    gasByMo: ['therms', 'thermsPredicted', 'cost'],
-    propaneByMo: ['gallons', 'cost'],
-  }[mapKey];
-  const out = {};
-  perMeter.forEach((pm) => {
-    const m = pm.map[mapKey] || {};
-    Object.keys(m).forEach((mo) => {
-      if (!out[mo]) {
-        out[mo] = Object.assign({}, m[mo]);
-        return;
-      }
-      sumFields.forEach((f) => {
-        out[mo][f] = (out[mo][f] || 0) + (m[mo][f] || 0);
-      });
-    });
-  });
-  return out;
-}
-
 // _hvlMonthlyBaseline — the building's per-month baseline data, summed over EVERY meter of a commodity that
 // the project's baseline includes (isBaselineExcluded, by m.id); an excluded meter adds nothing. Wraps
 // getNormRows + buildMoMap, the same helpers getMeterBaselineTotals uses. Only resolveHvacLoadData and the
@@ -408,9 +372,9 @@ function _hvlMonthlyBaseline(projId, b) {
     elecM: of('Electric')[0],
     gasM: of('Gas')[0],
     propaneM: of('Propane')[0],
-    eByMo: _hvlMergeMoMaps(elecPer, 'elecByMo'),
-    gByMo: _hvlMergeMoMaps(gasPer, 'gasByMo'),
-    pByMo: _hvlMergeMoMaps(propPer, 'propaneByMo'),
+    eByMo: sumMeterMonthMaps(elecPer.map((pm) => pm.map), 'elecByMo'),
+    gByMo: sumMeterMonthMaps(gasPer.map((pm) => pm.map), 'gasByMo'),
+    pByMo: sumMeterMonthMaps(propPer.map((pm) => pm.map), 'propaneByMo'),
     elecBillMo: anyMo(elecPer),
     gasBillMo: anyMo(gasPer),
     kwRecords: elecPer.reduce((acc, pm) => acc.concat(pm.kwRecords), []),

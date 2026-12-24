@@ -1029,8 +1029,8 @@ function _udComputeMonthUse(pid, b, meters) {
         const billUse = m.commodity === 'Gas' ? resolveGasUsageTherms(bill) : parseBillNumberOrZero(bill.kwh) || parseBillNumberOrZero(bill.usage);
         const key = String(m.id) + '|' + bill.start + '|' + bill.end;
         Object.entries(monthDays).forEach(([ym, d]) => {
-          if (spanned > 62) longBillYm[ym] = true;
-          (billPartsOf[ym] = billPartsOf[ym] || []).push({ key: key, long: spanned > 62, days: d, use: (billUse * d) / spanned, cost: (amount * d) / spanned });
+          if (spanned > LONG_BILL_DAYS) longBillYm[ym] = true;
+          (billPartsOf[ym] = billPartsOf[ym] || []).push({ key: key, long: spanned > LONG_BILL_DAYS, days: d, use: (billUse * d) / spanned, cost: (amount * d) / spanned });
         });
         Object.entries(monthDays).forEach(([ym, d]) => (costByYm[ym] = (costByYm[ym] || 0) + (amount * d) / spanned));
       });
@@ -8522,56 +8522,71 @@ function renderBuildingStatsPane(pane, b) {
     return;
   }
 
-  const meters = (b.meters || []).filter((m) => isShownCommodity(udSelProjId, m.commodity));
-  const { byYm: weatherByYm } = getWeatherForBuilding();
+  // The meters of the table: every shown meter of the building, except the ones marked "Not in baseline" (the rule of the project
+  // Baseline panel). When every meter is marked, the table shows them all and says so.
+  const shownMeters = (b.meters || []).filter((m) => isShownCommodity(udSelProjId, m.commodity));
+  const inBaseline = shownMeters.filter((m) => !isBaselineExcluded(udSelProjId, m.id));
+  const meters = inBaseline.length ? inBaseline : shownMeters;
+  const withBills = shownMeters.filter((m) => (m.bills || []).length);
+  const leftOut = withBills.filter((m) => !meters.includes(m));
+  const noColumn = withBills.filter((m) => meters.includes(m) && !['Electric', 'Gas', 'Water', 'Propane'].includes(m.commodity)); // sewer and others
+  const { byYm: weatherByYm } = getWeatherForBuilding(udSelProjId, b.id); // the building weather, the same rows every reader gets
   const sqft = parseInt(b.sqft) || 0;
   const MONTHS_SHORT = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+  const costBasis = getProjectCostBasis(udSelProjId);
+  const noOwnMonths = []; // the meters with bills and no baseline months
+  const noBillMonth = []; // the meters whose bills cover several months each (an annual bill): use, but no cost of one month
 
-  // ── Helpers ──
-
-  // ── Pull baseline months for a meter ──
-  function getBlRows(m) {
-    const bills = (m.bills || []).slice().sort((a, c) => _parseISO(a.start) - _parseISO(c.start));
-    const incl = m.inclusive !== false;
-    const allRows = bills.length ? getNormRows(m, bills, incl, weatherByYm, udSelProjId) : [];
-    const bl = m.baseline || null;
-    const blMonths = bl && bl.months ? bl.months : [];
-    return { allRows, blRows: allRows.filter((r) => blMonths.includes(r.ym)), blMonths, bills, incl };
+  // One fuel of the building: its meters, the rows of their baseline months, and the baseline (use, kW, cost) of all of them added by
+  // calendar month (getMeterBaselineMap and sumMeterMonthMaps, computations/normalization.js).
+  function fuelMonths(commodity, mapKey) {
+    const list = meters.filter((m) => m.commodity === commodity);
+    const rows = [];
+    const maps = list.map((m) => {
+      const bills = (m.bills || []).slice().sort((a, c) => _parseISO(a.start) - _parseISO(c.start));
+      const incl = m.inclusive !== false;
+      const allRows = bills.length ? getNormRows(m, bills, incl, weatherByYm, udSelProjId) : [];
+      const blMonths = (m.baseline && m.baseline.months) || [];
+      let meterRows = allRows.filter((r) => blMonths.includes(r.ym));
+      if (meterRows.length < 3 && allRows.length) {
+        // No baseline of its own yet: the last 12 months. Not the filled-in months of a delivery fuel (zeroFill).
+        meterRows = allRows.filter((r) => !r.zeroFill).slice(-12);
+        noOwnMonths.push(m);
+      }
+      rows.push(...meterRows);
+      if (!meterRows.length) return {};
+      const map = getMeterBaselineMap(m, buildMoMap(m, meterRows, bills, incl), costBasis);
+      const shownYms = new Set(meterRows.map((r) => r.ym));
+      const reaching = bills.filter((x) => x.start && x.end && Object.keys(_nmMonthDays(x.start, x.end) || {}).some((ym) => shownYms.has(ym)));
+      if (reaching.length && reaching.every((x) => calcDays(x.start, x.end, incl) > LONG_BILL_DAYS)) {
+        // buildMoMap puts a whole bill in ONE month, so the cost of an annual bill is in no month or in the wrong one: leave it out and say so
+        noBillMonth.push(m);
+        Object.values(map[mapKey] || {}).forEach((month) => Object.assign(month, { kwCost: 0, facKWCost: 0, energyCost: 0, totalCost: 0, cost: 0 }));
+      }
+      return map;
+    });
+    rows.sort((a, c) => (a.ym < c.ym ? -1 : a.ym > c.ym ? 1 : 0));
+    // hasCost = false: no meter of this fuel has a cost for a month. The table then shows a dash, never $0.00.
+    return { list, rows, byMo: sumMeterMonthMaps(maps, mapKey), hasCost: list.some((m) => !noBillMonth.includes(m)) };
   }
-
-  // ── Find primary electric, gas, water & propane meters ──
-  const elecM = meters.find((m) => m.commodity === 'Electric');
-  const gasM = meters.find((m) => m.commodity === 'Gas');
-  const waterM = meters.find((m) => m.commodity === 'Water');
-  const propaneM = meters.find((m) => m.commodity === 'Propane');
-
-  const elec = elecM ? getBlRows(elecM) : null;
-  const gas = gasM ? getBlRows(gasM) : null;
-  const water = waterM ? getBlRows(waterM) : null;
-  const propane = propaneM ? getBlRows(propaneM) : null;
-
-  const eBlRows = elec ? (elec.blRows.length >= 3 ? elec.blRows : elec.allRows.slice(-12)) : [];
-  const gBlRows = gas ? (gas.blRows.length >= 3 ? gas.blRows : gas.allRows.slice(-12)) : [];
-  const wBlRows = water ? (water.blRows.length >= 3 ? water.blRows : water.allRows.slice(-12)) : [];
-  // 2026-09-10 (zero-fill guard): when this meter has no real baseline yet,
-  // the trailing-12 fallback must skip propane's explicit zero-fill rows —
-  // same fix as the Building Comparison radar's trailing-12 gather.
-  const pBlRows = propane
-    ? propane.blRows.length >= 3
-      ? propane.blRows
-      : propane.allRows.filter((r) => !r.zeroFill).slice(-12)
-    : [];
-
-  // Baseline span label
-
-  // ── Build month-keyed data maps (shared helper — same as Meter Data table) ──
-  // getMeterBaselineMap: the baseline (use, kW, cost; computations/normalization.js) in the fields the table reads
-  const { elecByMo } = elecM && eBlRows.length ? getMeterBaselineMap(elecM, buildMoMap(elecM, eBlRows, elec.bills, elec.incl), getProjectCostBasis(udSelProjId)) : { elecByMo: {} };
-  const { gasByMo } = gasM && gBlRows.length ? getMeterBaselineMap(gasM, buildMoMap(gasM, gBlRows, gas.bills, gas.incl), getProjectCostBasis(udSelProjId)) : { gasByMo: {} };
-  const { waterByMo } =
-    waterM && wBlRows.length ? getMeterBaselineMap(waterM, buildMoMap(waterM, wBlRows, water.bills, water.incl), getProjectCostBasis(udSelProjId)) : { waterByMo: {} };
-  const { propaneByMo } =
-    propaneM && pBlRows.length ? getMeterBaselineMap(propaneM, buildMoMap(propaneM, pBlRows, propane.bills, propane.incl), getProjectCostBasis(udSelProjId)) : { propaneByMo: {} };
+  const elec = fuelMonths('Electric', 'elecByMo');
+  const gas = fuelMonths('Gas', 'gasByMo');
+  const water = fuelMonths('Water', 'waterByMo');
+  const propane = fuelMonths('Propane', 'propaneByMo');
+  const hasElec = elec.list.length > 0, hasGas = gas.list.length > 0, hasWater = water.list.length > 0, hasPropane = propane.list.length > 0;
+  const elecByMo = elec.byMo, gasByMo = gas.byMo, waterByMo = water.byMo, propaneByMo = propane.byMo;
+  const providersOf = (fuel) => _escHtml([...new Set(fuel.list.map((m) => m.provider || m.name || '—'))].join(', ')) + (fuel.list.length > 1 ? ' (' + fuel.list.length + ' meters)' : '');
+  const meterNames = (list) => list.map((m) => { const name = m.name || m.account || m.meter || ''; return name.includes(m.commodity) ? name : (m.commodity + ' ' + name).trim(); }).join(', ');
+  const inTable = withBills.filter((m) => meters.includes(m));
+  const isAll = (list) => list.length > 1 && inTable.every((m) => list.includes(m) || noColumn.includes(m));
+  const nameOrCount = (list) => (list.length > 4 ? list.length + ' meters' : meterNames(list));
+  const meterNote = [
+    inBaseline.length ? '' : 'No meter of this building is in the savings baseline. The table shows all its meters.',
+    leftOut.length ? 'Not in the baseline, not in this table: ' + meterNames(leftOut) + '.' : '',
+    noOwnMonths.length ? (isAll(noOwnMonths) ? 'No meter has baseline months' : 'No baseline months are set for ' + nameOrCount(noOwnMonths)) + ': the table shows the last 12 months.' : '',
+    noBillMonth.length ? 'One bill covers several months for ' + (isAll(noBillMonth) ? 'each meter' : nameOrCount(noBillMonth)) + ': the table shows the use of each month, but no cost.' : '',
+    noColumn.length ? 'No column in this table: ' + meterNames(noColumn) + '.' : '',
+  ].filter(Boolean).join(' ');
 
   // ── All 12 months present in baseline (use sorted unique months across all commodities) ──
   const allMoKeys = Array.from(
@@ -8657,15 +8672,16 @@ function renderBuildingStatsPane(pane, b) {
   totP.costPerGal = totP.gallons > 0 ? totP.cost / totP.gallons : 0;
 
   const totUtility = totE.totalCost + totG.cost + totW.cost + totP.cost;
+  const hasAnyCost = [elec, gas, water, propane].some((fuel) => fuel.list.length && fuel.hasCost);
 
   // ── Summary bar computations ──
   const kwhPerSf = sqft > 0 ? totE.kwh / sqft : null;
-  const utilityCostPerSf = sqft > 0 ? totUtility / sqft : null;
+  const utilityCostPerSf = sqft > 0 && hasAnyCost ? totUtility / sqft : null;
   const avgWattsPerSf = sqft > 0 && totE.avgDemandKW > 0 ? (totE.avgDemandKW * 1000) / sqft : null;
   const elecDolPerSf = sqft > 0 && totE.energyCost > 0 ? totE.energyCost / sqft : null;
   const thermPerSf = sqft > 0 && totG.therms > 0 ? totG.therms / sqft : null;
   const totalKbtuPerSf = sqft > 0 ? computeKBtu(totE.kwh, totG.therms, totP.gallons) / sqft : null;
-  const utilityCostPerYear = totUtility;
+  const utilityCostPerYear = hasAnyCost ? totUtility : null;
 
   // Seasonal rates: the ONE owner (computeSeasonalBldgRates: baseline-period bills, Jun-Sep summer, Oct-May winter)
   const _seasonRates = computeSeasonalBldgRates(udSelProjId, b.id);
@@ -8673,7 +8689,7 @@ function renderBuildingStatsPane(pane, b) {
   const winKwhRate = _seasonRates.kwhWinter || null;
   const sumKwRate = _seasonRates.kwSummer || null;
   const winKwRate = _seasonRates.kwWinter || null;
-  const gasPerTherm = totG.therms > 0 ? totG.cost / totG.therms : null;
+  const gasPerTherm = totG.therms > 0 && gas.hasCost ? totG.cost / totG.therms : null;
 
   // Hours operated (from building field or blank)
   const hoursOperated = parseInt(b.hoursOperated) || null;
@@ -8757,6 +8773,7 @@ function renderBuildingStatsPane(pane, b) {
     const e = elecByMo[mo] || {};
     const g = gasByMo[mo] || {};
     const w = waterByMo[mo] || {};
+    const costOf = (fuel, total, month) => (!fuel.hasCost ? null : isTotal ? total : month != null ? month : null);
     const moLabel = isTotal ? 'TOTAL' : MONTHS_SHORT[mo];
 
     // #,##0 — whole number
@@ -8767,11 +8784,11 @@ function renderBuildingStatsPane(pane, b) {
     const demKW = isTotal ? totE.demandKW : e.demandKW != null ? e.demandKW : null;
     const bilKW = isTotal ? totE.billedKW : e.billedKW != null ? e.billedKW : null;
     const facKW = isTotal ? totE.facKW : e.facKW != null ? e.facKW : null;
-    const kwCost = isTotal ? totE.kwCost : e.kwCost != null ? e.kwCost : null;
-    const facKWCost = isTotal ? totE.facKWCost : e.facKWCost != null ? e.facKWCost : null;
+    const kwCost = costOf(elec, totE.kwCost, e.kwCost);
+    const facKWCost = costOf(elec, totE.facKWCost, e.facKWCost);
     const totKWCost = kwCost != null || facKWCost != null ? (kwCost || 0) + (facKWCost || 0) : null;
-    const engCost = isTotal ? totE.energyCost : e.energyCost != null ? e.energyCost : null;
-    const eCost = isTotal ? totE.totalCost : e.totalCost != null ? e.totalCost : null;
+    const engCost = costOf(elec, totE.energyCost, e.energyCost);
+    const eCost = costOf(elec, totE.totalCost, e.totalCost);
     const normDays = isTotal ? null : e.normDays || null;
 
     // Rates
@@ -8806,24 +8823,24 @@ function renderBuildingStatsPane(pane, b) {
         : null;
 
     const therms = isTotal ? totG.therms : g.therms != null ? g.therms : null;
-    const gCost = isTotal ? totG.cost : g.cost != null ? g.cost : null;
+    const gCost = costOf(gas, totG.cost, g.cost);
     const cPerTherm = therms != null && therms > 0 && gCost != null ? gCost / therms : null;
 
     const kgal = isTotal ? totW.kgal : w.kgal != null ? w.kgal : null;
-    const wCost = isTotal ? totW.cost : w.cost != null ? w.cost : null;
+    const wCost = costOf(water, totW.cost, w.cost);
     const cPerKgal = kgal != null && kgal > 0 && wCost != null ? wCost / kgal : null;
 
     const pp = propaneByMo[mo] || {};
     const pGal = isTotal ? totP.gallons : pp.gallons != null ? pp.gallons : null;
-    const pCost = isTotal ? totP.cost : pp.cost != null ? pp.cost : null;
+    const pCost = costOf(propane, totP.cost, pp.cost);
     const cPerGal = pGal != null && pGal > 0 && pCost != null ? pCost / pGal : null;
 
-    const totalUtil = (eCost || 0) + (gCost || 0) + (wCost || 0) + (pCost || 0);
+    const totalUtil = hasAnyCost ? (eCost || 0) + (gCost || 0) + (wCost || 0) + (pCost || 0) : null;
 
     return `<tr${isTotal ? ' class="total-row"' : ''}>
             ${_udTd(moLabel, 'mo')}
             ${
-              elecM
+              hasElec
                 ? `
               ${_udTd(_udFmtNumber4(kwh))} ${_udTd(_udFmtNumber4(demKW))} ${_udTd(_udFmtNumber4(bilKW))} ${_udTd(_udFmtNumber4(facKW))}
               ${_udTd(_udFmtCostCell(kwCost))} ${_udTd(_udFmtCostCell(facKWCost))} ${_udTd(_udFmtCostCell(totKWCost))} ${_udTd(_udFmtCostCell(engCost))} ${_udTd(_udFmtCostCell(eCost))}
@@ -8832,15 +8849,15 @@ function renderBuildingStatsPane(pane, b) {
             `
                 : ''
             }
-            ${gasM ? `${_udTd(_udFmtNumber4(therms))} ${_udTd(_udFmtCostCell(gCost))} ${_udTd(_udFmtRate5(cPerTherm))}` : ''}
-            ${waterM ? `${_udTd(_udFmtNumber4(kgal))} ${_udTd(_udFmtCostCell(wCost))} ${_udTd(_udFmtRate5(cPerKgal))}` : ''}
-            ${propaneM ? `${_udTd(_udFmtNumber4(pGal))} ${_udTd(_udFmtCostCell(pCost))} ${_udTd(_udFmtRate5(cPerGal))}` : ''}
+            ${hasGas ? `${_udTd(_udFmtNumber4(therms))} ${_udTd(_udFmtCostCell(gCost))} ${_udTd(_udFmtRate5(cPerTherm))}` : ''}
+            ${hasWater ? `${_udTd(_udFmtNumber4(kgal))} ${_udTd(_udFmtCostCell(wCost))} ${_udTd(_udFmtRate5(cPerKgal))}` : ''}
+            ${hasPropane ? `${_udTd(_udFmtNumber4(pGal))} ${_udTd(_udFmtCostCell(pCost))} ${_udTd(_udFmtRate5(cPerGal))}` : ''}
             ${_udTd(_udFmtCostCell(totalUtil), 'total-util')}</tr>`;
   }
   const moRows = moList.map((mo) => moRow(mo, false)).join('');
 
   // ── No data state ──
-  if (!elecM && !gasM && !waterM && !propaneM) {
+  if (!hasElec && !hasGas && !hasWater && !hasPropane) {
     pane.innerHTML =
       '<div class="ud-empty"><div class="ud-empty-ico">📊</div><div>No meter data yet.<br>Add bills to meters to see baseline data.</div></div>';
     return;
@@ -8852,37 +8869,42 @@ function renderBuildingStatsPane(pane, b) {
             <div class="bbd-title">Baseline Data</div>
 
             <!-- Meta row: baseline years + providers + units -->
-            <div style="display:grid;grid-template-columns:auto 1fr auto;gap:12px 28px;margin-bottom:14px;align-items:start;background:var(--s3);border:1px solid var(--border);border-radius:9px;padding:14px 18px">
+            <div style="display:flex;flex-wrap:wrap;gap:12px 28px;margin-bottom:14px;align-items:start;background:var(--s3);border:1px solid var(--border);border-radius:9px;padding:14px 18px">
               <!-- Baseline Years -->
-              <div>
+              <div style="max-width:100%;overflow-x:auto">
                 <div style="font-size:10px;font-weight:700;color:var(--text2);text-transform:uppercase;letter-spacing:.6px;margin-bottom:6px">Data Baseline Years</div>
                 <table class="bbd-bl-tbl">
                   <tr>
-                    ${elecM ? '<th>Electricity</th>' : ''}
-                    ${gasM ? '<th>Heating Fuel</th>' : ''}
-                    ${waterM ? '<th>Water</th>' : ''}
+                    ${hasElec ? '<th>Electricity</th>' : ''}
+                    ${hasGas ? '<th>Heating Fuel</th>' : ''}
+                    ${hasWater ? '<th>Water</th>' : ''}
+                    ${hasPropane ? '<th>Propane</th>' : ''}
                   </tr>
                   <tr>
-                    ${elecM ? `<td class="bl-green">${_udBaselineSpan(eBlRows)}</td>` : ''}
-                    ${gasM ? `<td class="bl-green">${_udBaselineSpan(gBlRows)}</td>` : ''}
-                    ${waterM ? `<td class="bl-green">${_udBaselineSpan(wBlRows)}</td>` : ''}
+                    ${hasElec ? `<td class="bl-green">${_udBaselineSpan(elec.rows)}</td>` : ''}
+                    ${hasGas ? `<td class="bl-green">${_udBaselineSpan(gas.rows)}</td>` : ''}
+                    ${hasWater ? `<td class="bl-green">${_udBaselineSpan(water.rows)}</td>` : ''}
+                    ${hasPropane ? `<td class="bl-green">${_udBaselineSpan(propane.rows)}</td>` : ''}
                   </tr>
                 </table>
               </div>
               <!-- Providers -->
-              <div>
+              <div style="flex:1 1 240px">
                 <div style="font-size:10px;font-weight:700;color:var(--text2);text-transform:uppercase;letter-spacing:.6px;margin-bottom:6px">Utility Providers</div>
-                ${elecM ? `<div style="font-size:11.5px;margin-bottom:3px;color:var(--text2)">Electric Company: <span style="color:var(--text);font-weight:700">${_escHtml(elecM.provider || elecM.name || '—')}</span></div>` : ''}
-                ${gasM ? `<div style="font-size:11.5px;margin-bottom:3px;color:var(--text2)">Heating Fuel Company: <span style="color:var(--text);font-weight:700">${_escHtml(gasM.provider || gasM.name || '—')}</span></div>` : ''}
-                ${waterM ? `<div style="font-size:11.5px;color:var(--text2)">Water Company: <span style="color:var(--text);font-weight:700">${_escHtml(waterM.provider || waterM.name || '—')}</span></div>` : ''}
+                ${hasElec ? `<div style="font-size:11.5px;margin-bottom:3px;color:var(--text2)">Electric Company: <span style="color:var(--text);font-weight:700">${providersOf(elec)}</span></div>` : ''}
+                ${hasGas ? `<div style="font-size:11.5px;margin-bottom:3px;color:var(--text2)">Heating Fuel Company: <span style="color:var(--text);font-weight:700">${providersOf(gas)}</span></div>` : ''}
+                ${hasWater ? `<div style="font-size:11.5px;margin-bottom:3px;color:var(--text2)">Water Company: <span style="color:var(--text);font-weight:700">${providersOf(water)}</span></div>` : ''}
+                ${hasPropane ? `<div style="font-size:11.5px;color:var(--text2)">Propane Company: <span style="color:var(--text);font-weight:700">${providersOf(propane)}</span></div>` : ''}
               </div>
               <!-- Units -->
               <div>
                 <div style="font-size:10px;font-weight:700;color:var(--text2);text-transform:uppercase;letter-spacing:.6px;margin-bottom:6px">Utility Units</div>
-                ${elecM ? `<div style="font-size:11.5px;margin-bottom:3px;color:var(--text2)">Electricity <span style="color:#7dd8ff;font-weight:800;margin-left:8px;font-size:12px">kWh</span></div>` : ''}
-                ${gasM ? `<div style="font-size:11.5px;margin-bottom:3px;color:var(--text2)">Heating Fuel <span style="color:#ffb040;font-weight:800;margin-left:8px;font-size:12px">Therm</span></div>` : ''}
-                ${waterM ? `<div style="font-size:11.5px;color:var(--text2)">Water <span style="color:#40e8a0;font-weight:800;margin-left:8px;font-size:12px">kGal</span></div>` : ''}
+                ${hasElec ? `<div style="font-size:11.5px;margin-bottom:3px;color:var(--text2)">Electricity <span style="color:#7dd8ff;font-weight:800;margin-left:8px;font-size:12px">kWh</span></div>` : ''}
+                ${hasGas ? `<div style="font-size:11.5px;margin-bottom:3px;color:var(--text2)">Heating Fuel <span style="color:#ffb040;font-weight:800;margin-left:8px;font-size:12px">Therm</span></div>` : ''}
+                ${hasWater ? `<div style="font-size:11.5px;margin-bottom:3px;color:var(--text2)">Water <span style="color:#40e8a0;font-weight:800;margin-left:8px;font-size:12px">kGal</span></div>` : ''}
+                ${hasPropane ? `<div style="font-size:11.5px;color:var(--text2)">Propane <span style="color:#ffb040;font-weight:800;margin-left:8px;font-size:12px">Gallon</span></div>` : ''}
               </div>
+              ${meterNote ? `<div class="bbd-meter-note" style="flex:1 0 100%;font-size:12px;color:var(--text)">${_escHtml(meterNote)}</div>` : ''}
             </div>
 
             <!-- Summary bar -->
@@ -8909,7 +8931,7 @@ function renderBuildingStatsPane(pane, b) {
               ${thermPerSf != null ? `<div class="bbd-sum-cell"><div class="bbd-sum-lbl">Therm / sf</div><div class="bbd-sum-val c-orange">${thermPerSf.toFixed(3)}</div></div>` : ''}
               ${gasPerTherm != null ? `<div class="bbd-sum-cell"><div class="bbd-sum-lbl">Gas $ / Therm</div><div class="bbd-sum-val c-orange">${_udFmtCurrency(gasPerTherm)}</div></div>` : ''}
               ${totalKbtuPerSf != null ? `<div class="bbd-sum-cell"><div class="bbd-sum-lbl">Total kBtu / sf</div><div class="bbd-sum-val c-violet">${totalKbtuPerSf.toFixed(2)}</div></div>` : ''}
-              <div class="bbd-sum-cell"><div class="bbd-sum-lbl">Utility Costs / Year</div><div class="bbd-sum-val c-green">${_udFmtCurrency(utilityCostPerYear, 0)}</div></div>
+              <div class="bbd-sum-cell"><div class="bbd-sum-lbl">Utility Costs / Year</div><div class="bbd-sum-val c-green">${utilityCostPerYear == null ? '—' : _udFmtCurrency(utilityCostPerYear, 0)}</div></div>
             </div>
 
             <!-- Main data table -->
@@ -8918,15 +8940,15 @@ function renderBuildingStatsPane(pane, b) {
                 <thead>
                   <tr>
                     <th rowspan="2" class="mo-hdr" style="vertical-align:middle;min-width:52px">Month</th>
-                    ${elecM ? `<th colspan="15" class="e-hdr" style="font-size:12px;padding:7px 8px;letter-spacing:.8px">ELECTRICITY</th>` : ''}
-                    ${gasM ? `<th colspan="3" class="g-hdr" style="font-size:12px;padding:7px 8px;letter-spacing:.8px">HEATING FUEL</th>` : ''}
-                    ${waterM ? `<th colspan="3" class="w-hdr" style="font-size:12px;padding:7px 8px;letter-spacing:.8px">WATER</th>` : ''}
-                    ${propaneM ? `<th colspan="3" class="g-hdr" style="font-size:12px;padding:7px 8px;letter-spacing:.8px;background:#2a1508">PROPANE</th>` : ''}
+                    ${hasElec ? `<th colspan="15" class="e-hdr" style="font-size:12px;padding:7px 8px;letter-spacing:.8px">ELECTRICITY</th>` : ''}
+                    ${hasGas ? `<th colspan="3" class="g-hdr" style="font-size:12px;padding:7px 8px;letter-spacing:.8px">HEATING FUEL</th>` : ''}
+                    ${hasWater ? `<th colspan="3" class="w-hdr" style="font-size:12px;padding:7px 8px;letter-spacing:.8px">WATER</th>` : ''}
+                    ${hasPropane ? `<th colspan="3" class="g-hdr" style="font-size:12px;padding:7px 8px;letter-spacing:.8px;background:#2a1508">PROPANE</th>` : ''}
                     <th rowspan="2" class="u-hdr" style="vertical-align:middle;min-width:96px;font-size:10px;line-height:1.5;padding:6px 8px">Total<br>Utility<br>Costs</th>
                   </tr>
                   <tr>
                     ${
-                      elecM
+                      hasElec
                         ? `
                       <th class="e-hdr" title="Normalized Baseline kWh — regression-predicted usage for this calendar month">Normalized kWh</th>
                       <th class="e-hdr">Actual kW</th>
@@ -8947,7 +8969,7 @@ function renderBuildingStatsPane(pane, b) {
                         : ''
                     }
                     ${
-                      gasM
+                      hasGas
                         ? `
                       <th class="g-hdr" title="Normalized Baseline Therms — regression-predicted usage for this calendar month">Normalized Therms</th>
                       <th class="g-hdr">Gas Cost</th>
@@ -8956,7 +8978,7 @@ function renderBuildingStatsPane(pane, b) {
                         : ''
                     }
                     ${
-                      waterM
+                      hasWater
                         ? `
                       <th class="w-hdr" title="Normalized Baseline kGal — regression-predicted usage for this calendar month">Normalized kGal</th>
                       <th class="w-hdr">Water<br>Cost</th>
@@ -8965,7 +8987,7 @@ function renderBuildingStatsPane(pane, b) {
                         : ''
                     }
                     ${
-                      propaneM
+                      hasPropane
                         ? `
                       <th class="g-hdr" style="background:#2a1508" title="Normalized Baseline Gallons">Gallons</th>
                       <th class="g-hdr" style="background:#2a1508">Propane<br>Cost</th>
@@ -8985,10 +9007,10 @@ function renderBuildingStatsPane(pane, b) {
             </div>
 
             <!-- Monthly Cost Chart -->
-            <div style="margin-top:18px;background:var(--s3);border:1px solid var(--border);border-radius:9px;padding:16px 18px">
+            ${hasAnyCost ? `<div style="margin-top:18px;background:var(--s3);border:1px solid var(--border);border-radius:9px;padding:16px 18px">
               <div style="font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:.7px;color:var(--text2);margin-bottom:12px;text-align:center">Dollars Spent Monthly By Utility Type</div>
               <div style="position:relative;height:320px"><canvas id="bbdCostChart"></canvas></div>
-            </div>
+            </div>` : ''}
 
           </div>`;
 
@@ -9005,7 +9027,7 @@ function renderBuildingStatsPane(pane, b) {
     const datasets = [];
 
     // kWh Energy Cost (electric energy charge — no demand)
-    if (elecM) {
+    if (hasElec) {
       datasets.push({
         label: 'kWh Electric Cost',
         data: moList.map((mo) => +(elecByMo[mo]?.energyCost || 0).toFixed(2)),
@@ -9024,7 +9046,7 @@ function renderBuildingStatsPane(pane, b) {
         stack: 'cost',
       });
     }
-    if (gasM) {
+    if (hasGas) {
       datasets.push({
         label: 'Gas Cost',
         data: moList.map((mo) => +(gasByMo[mo]?.cost || 0).toFixed(2)),
@@ -9034,7 +9056,7 @@ function renderBuildingStatsPane(pane, b) {
         stack: 'cost',
       });
     }
-    if (waterM) {
+    if (hasWater) {
       datasets.push({
         label: 'Water Cost',
         data: moList.map((mo) => +(waterByMo[mo]?.cost || 0).toFixed(2)),
@@ -9044,7 +9066,16 @@ function renderBuildingStatsPane(pane, b) {
         stack: 'cost',
       });
     }
-
+    if (hasPropane) {
+      datasets.push({
+        label: 'Propane Cost',
+        data: moList.map((mo) => +(propaneByMo[mo]?.cost || 0).toFixed(2)),
+        backgroundColor: 'rgba(190,140,255,0.85)',
+        borderColor: 'rgba(190,140,255,1)',
+        borderWidth: 0,
+        stack: 'cost',
+      });
+    }
 
     _maCharts['bbdCostChart'] = new Chart(canvas, {
       type: 'bar',

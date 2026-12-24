@@ -121,7 +121,7 @@ const src = [
   loadFn(CALC, '_hvlMonthlyBaseline'),
   loadFn(CALC, '_hvlMeterMoMap'),
   require('./month-rule-src.js')(),
-  loadFn(CALC, '_hvlMergeMoMaps'),
+  loadFn(path.join(REPO, 'computations', 'normalization.js'), 'sumMeterMonthMaps'),
   loadFn(CALC, 'getHvacQuickAnnual'),
   loadFn(CALC, 'resolveHvacLoadData'),
   loadFn(CALC, '_hvlBuildingHeatingSignals'),
