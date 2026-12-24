@@ -1272,9 +1272,13 @@ console.log('\n--- 13. Annual kWh column width grows only for 7+ digit annual to
 // ---- The letter of a setpoint option goes into the report pages: one letter A to Z, any other stored text is dropped ----
 {
   const ctxLetter = buildCtx({ en_projects: [] });
-  ctxLetter.__p = { savingsData: { basSetpoint: { b1: { options: [{ letter: '<img src=x>', heatSP: 68 }, { letter: 'b' }, { letter: 'AB' }] } } } };
+  ctxLetter.__p = { savingsData: { basSetpoint: { b1: { curOccHeat: '70<b>', curOccCool: 74, options: [{ letter: '<img src=x>', heatSP: 68, coolSP: '<b>74' }, { letter: 'b' }, { letter: 'AB' }] } } } };
   const letters = run(ctxLetter, 'JSON.stringify(_wdGetCfg(__p, "b1").options.map(function (o) { return o.letter; }))');
   assert(letters === '["","B",""]', 'stored option letters are cleaned when the inputs are read: ' + letters);
+  const setpoints = run(ctxLetter, 'JSON.stringify(_wdGetCfg(__p, "b1").options.map(function (o) { return [o.heatSP, o.coolSP]; }))');
+  assert(setpoints === '[[68,null],[null,null],[null,null]]', 'a stored setpoint that is not a number is read as empty: ' + setpoints);
+  const inputs = run(ctxLetter, '(function (c) { return JSON.stringify([c.curOccHeat, c.curOccCool, "zonesTotal" in c]); })(_wdGetCfg(__p, "b1"))');
+  assert(inputs === '[70,74,false]', 'the stored inputs are read as numbers, no field is added: ' + inputs);
   const metaLetter = run(ctxLetter, '_wdOptionMeta({ basOption: { letter: "<b>", heatSP: 68, coolSP: 72 } }).letter');
   assert(metaLetter === '', 'the option letter of a stored measure is cleaned too');
   assert(ctxLetter.__p.savingsData.basSetpoint.b1.options[0].letter === '<img src=x>', 'reading does not change the stored record');

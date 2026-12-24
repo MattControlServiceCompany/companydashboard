@@ -339,14 +339,20 @@ function _wdGetCfg(p, bldgId) {
   // READ: never attaches an empty savingsData / basSetpoint to the project (191c5db9). _wdSaveCfg is the write path (_wdCfgStore).
   var store = p.savingsData && p.savingsData.basSetpoint;
   var saved = (store && store[bldgId]) || null;
-  if (!saved || !Array.isArray(saved.options)) return saved;
-  return Object.assign({}, saved, {
+  if (!saved) return null;
+  // Every number of the inputs is read as a number: the values go into the pages. (The rates are only priced, and the input form escapes them.)
+  var clean = Object.assign({}, saved);
+  WD_CFG_FIELDS.forEach(function (f) {
+    if (f.key in clean) clean[f.key] = _wdNumOrNull(clean[f.key]);
+  });
+  if (!Array.isArray(saved.options)) return clean;
+  return Object.assign(clean, {
     options: saved.options.map(function (o) {
-      return Object.assign({}, o, { letter: _wdOptionLetter(o.letter) });
+      return Object.assign({}, o, { letter: _wdOptionLetter(o.letter), heatSP: _wdNumOrNull(o.heatSP), coolSP: _wdNumOrNull(o.coolSP) });
     }),
   });
 }
-// The letter of a setpoint option: one letter A to Z, else empty (then the input check names it). It goes into the report pages, so no other text gets through.
+// The letter of a setpoint option: one letter A to Z, else empty (then the input check names it). The letter and the setpoints go into the page, so no other text gets through.
 function _wdOptionLetter(value) {
   var letter = String(value == null ? '' : value).trim().toUpperCase();
   return /^[A-Z]$/.test(letter) ? letter : '';
