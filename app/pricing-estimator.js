@@ -758,7 +758,18 @@ function _pricingMeasureCostRollupHTML(projId) {
   var yrsCell = function (v) {
     return v === null ? '—' : v.toFixed(1) + ' yrs';
   };
-  var heads = ['Measure', 'Building', 'Third-party price', 'Internal labor', 'Parts', 'Total cost', 'Incentive / rebate', 'Net cost', 'Matrix savings per year'].concat(withIncentive ? ['Payback before incentives', 'Payback after incentives'] : ['Payback']);
+  var heads = ['Measure', 'Building', 'Third-party price', 'Internal labor', 'Parts', 'Total cost', 'Incentive / rebate', 'Net cost', 'Matrix savings per year'].concat(withIncentive ? ['Payback before incentives', 'Payback after incentives'] : ['Payback'], ['Contractor quote']);
+  // Contractor quote column: "Complete", or the number of open items with the sentences under it. Read from projQuoteItems; no money here.
+  var quoteItems = projQuoteItems(projId);
+  var quoteCell = function (m) {
+    var mine = quoteItems.filter(function (q) { return q.measureId === m.id; });
+    if (!mine.length) return '<td style="' + lbl + 'text-align:center">—</td>';
+    var problems = [];
+    mine.forEach(function (q) { problems = problems.concat(q.problems); });
+    if (!problems.length) return '<td style="' + lbl + 'text-align:center">Complete</td>';
+    var text = problems.join('. ') + '.';
+    return '<td style="' + lbl + 'border-right:none" title="' + _escHtml(text) + '"><div style="font-weight:700;color:var(--warn)">' + problems.length + (problems.length === 1 ? ' item missing' : ' items missing') + '</div><div style="font-size:10px;color:var(--warn)">' + _escHtml(text) + '</div></td>';
+  };
   var rows = msrs
     .map(function (m) {
       var c = msrCostSummary(projId, m);
@@ -777,7 +788,7 @@ function _pricingMeasureCostRollupHTML(projId) {
         '<td style="' + num + '">' + (c.gross > 0 ? _pricingFmt(c.net) : '—') + '</td>' +
         '<td style="' + num + '">' + money(c.annual) + '</td>' +
         (withIncentive ? '<td style="' + num + '">' + yrsCell(c.yearsBeforeIncentive) + '</td>' : '') +
-        '<td style="' + num + '">' + yrsCell(c.years) + '</td></tr>'
+        '<td style="' + num + '">' + yrsCell(c.years) + '</td>' + quoteCell(m) + '</tr>'
       );
     })
     .join('');
@@ -799,7 +810,8 @@ function _pricingMeasureCostRollupHTML(projId) {
     '<td style="' + tf + '">' + (t.gross > 0 ? _pricingFmt(t.net) : '—') + '</td>' +
     '<td style="' + tf + '">' + money(t.annualAll) + '</td>' +
     (withIncentive ? '<td style="' + tf + '">' + yrsCell(t.yearsBeforeIncentive) + '</td>' : '') +
-    '<td style="' + tf + 'border-right:none">' + yrsCell(t.years) + '</td>' +
+    '<td style="' + tf + '">' + yrsCell(t.years) + '</td>' +
+    '<td style="' + tf + 'border-right:none"></td>' +
     '</tr></tfoot></table></div></div>' +
     '<div style="font-size:10px;color:var(--text3);margin-top:4px">' + _pricingCostNote(t.costedCount, msrs.length) + '</div></div>'
   );

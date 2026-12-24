@@ -3,7 +3,9 @@
 //
 // A measure of the Energy Savings matrix holds its cost in m.costLines (app data en_projects, savingsData.measures).
 // A cost line: { id, kind, label, vendor, hours, amount, note }
-//   kind 'thirdParty'  price from a third party (vendor name optional)       amount in $
+//   kind 'thirdParty'  price from a third party (a contractor quote)         amount in $
+//                      also quoteNumber, quoteDate, validUntil (ISO yyyy-mm-dd), lifeYears, scope (a few words);
+//                      source 'solarCalculator' marks a line the Solar calculator made (an estimate, not a quote)
 //   kind 'labor'       internal labor                                         hours x the shared hourly rate
 //   kind 'parts'       parts bought by us                                     amount in $
 //   kind 'incentive'   incentive or rebate (taken off the cost)               amount in $
@@ -34,18 +36,43 @@ function _costNum(v) {
 }
 
 function newCostLine(kind, fields) {
-  return Object.assign(
-    {
-      id: 'cl' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6),
-      kind: kind,
-      label: '',
-      vendor: '',
-      hours: null,
-      amount: null,
-      note: '',
-    },
-    fields || {},
-  );
+  const line = {
+    id: 'cl' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6),
+    kind: kind,
+    label: '',
+    vendor: '',
+    hours: null,
+    amount: null,
+    note: '',
+  };
+  if (kind === 'thirdParty') Object.assign(line, { quoteNumber: '', quoteDate: '', validUntil: '', lifeYears: null, scope: '' });
+  return Object.assign(line, fields || {});
+}
+
+// An ISO date text yyyy-mm-dd that is a real calendar day. Anything else counts as not entered.
+function _isRealIsoDate(text) {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(text == null ? '' : text).trim());
+  if (!m) return false;
+  const d = new Date(Date.UTC(+m[1], +m[2] - 1, +m[3]));
+  return d.getUTCFullYear() === +m[1] && d.getUTCMonth() === +m[2] - 1 && d.getUTCDate() === +m[3];
+}
+
+// What is missing on a contractor quote line (kind 'thirdParty'): a list of short sentences, in this order. An empty list = complete.
+// todayIso is yyyy-mm-dd; the last valid day (validUntil = today) is still valid. A line the Solar calculator made is an estimate, not a quote.
+// A line made before the quote fields existed has them empty and gets the same sentences. No money is calculated here.
+function quoteLineProblems(line, todayIso) {
+  if (!line || line.kind !== 'thirdParty') return [];
+  if (line.source === 'solarCalculator') return ['Estimate from the Solar calculator, not a quote'];
+  const problems = [];
+  const text = (v) => String(v == null ? '' : v).trim();
+  if (!(costLineAmount(line, 0) > 0)) problems.push('No price');
+  if (!text(line.vendor)) problems.push('No contractor name');
+  if (!text(line.quoteNumber)) problems.push('No quote number');
+  if (!_isRealIsoDate(line.quoteDate)) problems.push('No quote date');
+  if (!_isRealIsoDate(line.validUntil)) problems.push('No valid until date');
+  else if (_isRealIsoDate(todayIso) && text(line.validUntil) < text(todayIso)) problems.push('Quote ended ' + text(line.validUntil));
+  if (!(_costNum(line.lifeYears) > 0)) problems.push('No expected life');
+  return problems;
 }
 
 function defaultCostLinesFor(templateId) {
@@ -129,6 +156,7 @@ if (typeof module !== 'undefined' && module.exports) {
     moveOldCostFieldsToLines,
     COST_LINE_KINDS,
     newCostLine,
+    quoteLineProblems,
     defaultCostLinesFor,
     costLineAmount,
     measureCostTotals,

@@ -596,6 +596,24 @@ function projCostSummary(projId, measures) {
   return Object.assign({}, t, simplePayback(t.gross, t.incentive, annual), { annualAll, costedCount: costed.length });
 }
 
+// projQuoteItems(projId) - every contractor quote line (kind thirdParty) of the hand-entered measures of the project, with what is missing on it.
+// The one reader the reports call: [{ measureId, measureName, bldgId, line, problems }]. quoteLineProblems (computations/cost-lines.js) owns the rules.
+function _msrTodayIso() {
+  const now = new Date();
+  return now.getFullYear() + '-' + String(now.getMonth() + 1).padStart(2, '0') + '-' + String(now.getDate()).padStart(2, '0');
+}
+function projQuoteItems(projId, todayIso) {
+  const today = todayIso || _msrTodayIso();
+  const items = [];
+  getProjMeasures(projId).handEntered.forEach((m) => {
+    (m.costLines || []).forEach((line) => {
+      if (line.kind !== 'thirdParty') return;
+      items.push({ measureId: m.id, measureName: m.desc || 'Measure ' + (m.msrNum || ''), bldgId: m.bldgId, line, problems: quoteLineProblems(line, today) });
+    });
+  });
+  return items;
+}
+
 function _clMoney(n) {
   return n > 0 ? '$' + Math.round(n).toLocaleString() : '—';
 }
@@ -627,6 +645,11 @@ function _msrFinancialsInner(projId, m) {
         </tr>`;
     })
     .join('');
+  // The quote inputs of each contractor line and what is missing, in rows under the cost lines (a separate body: the cost line rows stay as they were).
+  const quoteRows = (m.costLines || [])
+    .filter((l) => l.kind === 'thirdParty')
+    .map((l) => _msrQuoteRowHtml(l, call))
+    .join('');
   const addBtns = COST_LINE_KINDS.map(
     (k) =>
       `<button class="btn btn-ghost btn-sm" style="font-size:11px" onclick="msrCostLineAdd(this,'${k.key}')">+ ${_escHtml(k.label)}</button>`,
@@ -643,8 +666,9 @@ function _msrFinancialsInner(projId, m) {
   return `<div style="font-size:11px;font-weight:700;color:var(--text3);text-transform:uppercase;letter-spacing:.5px;margin-bottom:8px">Financials: cost lines</div>
     <div class="ch-tbl-outer" style="border:1px solid var(--border);border-radius:6px;overflow:hidden"><div class="sv-cl-scroll">
       <table class="sv-cl-tbl">
-        <thead><tr><th>Type</th><th>Description</th><th>Vendor</th><th>Hours</th><th>Amount</th><th>Note</th><th></th></tr></thead>
+        <thead><tr><th>Type</th><th>Description</th><th>Contractor or vendor</th><th>Hours</th><th>Amount</th><th>Note</th><th></th></tr></thead>
         <tbody>${rows || '<tr><td colspan="7" style="text-align:center;color:var(--text3)">No cost lines yet. Add one below.</td></tr>'}</tbody>
+        ${quoteRows ? `<tbody class="sv-quote-body">${quoteRows}</tbody>` : ''}
         <tfoot><tr><td colspan="4">Total cost</td><td class="sv-cl-num">${_clMoney(s.gross)}</td><td colspan="2"></td></tr></tfoot>
       </table>
     </div></div>
@@ -656,6 +680,25 @@ function _msrFinancialsInner(projId, m) {
       ${stat('Matrix savings per year', _clMoney(s.annual), 'green')}
       ${yearsStats}
     </div>`;
+}
+
+// The quote inputs of a contractor line and its problems (warning color). Edits go through msrCostLineSet (the row carries data-quote-line).
+function _msrQuoteRowHtml(l, call) {
+  const field = (label, input) => `<label style="display:flex;flex-direction:column;gap:2px;font-size:10px;font-weight:700;color:var(--text2)">${label}${input}</label>`;
+  const problems = quoteLineProblems(l, _msrTodayIso());
+  const problemHtml = problems.length
+    ? `<div class="sv-quote-problems" style="color:var(--warn);font-size:11px;margin-top:6px">${problems.map((p) => _escHtml(p)).join('. ')}.</div>`
+    : '<div class="sv-quote-problems" style="color:var(--text3);font-size:11px;margin-top:6px">Contractor quote complete.</div>';
+  const title = l.label || l.vendor || 'Contractor line';
+  return `<tr data-quote-line="${_escHtml(l.id)}" class="sv-quote-row"><td colspan="7" style="background:var(--s1)">
+      <div style="font-size:11px;font-weight:700;color:var(--text2);margin-bottom:6px">Contractor quote: ${_escHtml(title)}</div>
+      <div style="display:flex;flex-wrap:wrap;gap:10px;align-items:flex-end">
+        ${field('Quote number', `<input class="fi" type="text" style="width:130px;min-width:130px" value="${_escHtml(l.quoteNumber || '')}" onchange="${call('quoteNumber')}">`)}
+        ${field('Quote date', `<input class="fi" type="date" style="width:140px;min-width:140px" value="${_escHtml(l.quoteDate || '')}" onchange="${call('quoteDate')}">`)}
+        ${field('Valid until', `<input class="fi" type="date" style="width:140px;min-width:140px" value="${_escHtml(l.validUntil || '')}" onchange="${call('validUntil')}">`)}
+        ${field('Expected life (years)', `<input class="fi" type="number" min="0" step="1" style="width:100px;min-width:100px" value="${_escHtml(l.lifeYears == null ? '' : l.lifeYears)}" onchange="${call('lifeYears')}">`)}
+        ${field('Scope of work', `<input class="fi" type="text" style="width:300px;min-width:200px" value="${_escHtml(l.scope || '')}" onchange="${call('scope')}">`)}
+      </div>${problemHtml}</td></tr>`;
 }
 
 // Net cost and simple payback of the selected measures: two items of the Selected Measures card.
@@ -693,7 +736,7 @@ function _msrCostCtx(el) {
   const projId = host.dataset.proj;
   const m = getProjSavingsData(projId).measures.find((x) => x.id === host.dataset.msr);
   const row = el.closest('tr');
-  return { projId, m, lineId: row ? row.dataset.line : null };
+  return { projId, m, lineId: row ? row.dataset.line || row.dataset.quoteLine : null };
 }
 
 function msrCostLineAdd(el, kind) {
@@ -709,7 +752,7 @@ function msrCostLineSet(el, field) {
   const c = _msrCostCtx(el);
   const line = c.m && (c.m.costLines || []).find((l) => l.id === c.lineId);
   if (!line) return;
-  if (field === 'hours' || field === 'amount') {
+  if (field === 'hours' || field === 'amount' || field === 'lifeYears') {
     const n = parseFloat(el.value);
     line[field] = Number.isFinite(n) && n >= 0 ? n : null;
   } else {
