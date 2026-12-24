@@ -334,7 +334,7 @@
         title: e.stage === 'tomorrow' ? 'Schedule this event in WebCTRL today' : 'Schedule this event in WebCTRL',
         place: [proj && proj.name, first.name + more + (first.place ? ' (' + first.place + ')' : '')].filter(Boolean).join(' \u00B7 '),
         detail: [first.when + '.', e.todo.doThis].concat(notes).join(' '),
-        target: { projId: pid, tab: 'district' },
+        target: { projId: pid, tab: 'district', day: e.date },
       };
     });
   }

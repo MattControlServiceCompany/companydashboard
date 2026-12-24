@@ -2545,6 +2545,7 @@ var RELEASE_NOTES = [
       { type: 'fix', text: 'Utility Data: a water bill keeps its debt payment and franchise fee, and a sewer bill keeps its franchise fee. The saved lines now add up to the bill total.' },
       { type: 'fix', text: 'Reports: a regression equation shows one sign for each term, and the setpoint report workbook shows the degree day term of a model with one slope.' },
       { type: 'fix', text: 'PDF/OCR: the Duplicate Bill window shows text that was read from a PDF as plain text only.' },
+      { type: 'fix', text: 'Calendar notices: a click on a notice opens the week of its event. Before, it opened the current week, also for an event of the next week.' },
       { type: 'improved', text: 'BAS Trends: labels are written in full (Outside Air Chart, Simultaneous Heating and Cooling, hours per month).' },
     ] },
   { v: 'v2026.12.23.504', date: '2026-12-23', title: 'Fewer false bill warnings',

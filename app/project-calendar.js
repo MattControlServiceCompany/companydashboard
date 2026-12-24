@@ -817,7 +817,14 @@
     s.anchor = anchor;
     s.q = '';
     s.limit = PAGE_ROWS;
+    var q = document.getElementById('pcal-q-' + pid);
+    if (q) q.value = '';
     refresh(pid);
+  };
+  // Show the week of one day (a click on a notice of the bell). The current week is the default period: it starts today.
+  window.pcalShowWeekOf = function (pid, day) {
+    var currentWeek = CalendarDiff.periodRange('week', todayOf(tzOf(pid)), '');
+    window.pcalGo(pid, 'week', day >= currentWeek.from && day <= currentWeek.to ? null : day);
   };
   window.pcalChangesOnly = function (pid) {
     var s = state(pid);

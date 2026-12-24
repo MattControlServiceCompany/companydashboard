@@ -5,6 +5,7 @@
 //   a dismissed notice stays gone after a reload, the day-before stage comes one time, a click opens the Calendar tab, no stored data written.
 // SYNTHETIC data only (made-up district, buildings, rooms and events).
 // Run (part B needs the browser lock): CH_TMP_ROOT=<scratch dir> NODE_PATH=<playwright node_modules> node tools/test-calendar-notify-2026-12-22.js
+//   The expected values follow the day of the week. CH_NOTIFY_DAY=<YYYY-MM-DD> runs part B as if that day is today.
 //   CH_NOTIFY_NODE_ONLY=1 runs part A only. CH_NOTIFY_SHOTS=<folder> saves the pictures of part B.
 'use strict';
 const path = require('path');
@@ -125,7 +126,8 @@ const seed = lib ? require('./section-seed.js') : null;
 const REPO = process.env.APP_ROOT || path.join(__dirname, '..');
 const SHOTS = process.env.CH_NOTIFY_SHOTS || '';
 
-const chicagoToday = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Chicago', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
+const PINNED_DAY = process.env.CH_NOTIFY_DAY || '';
+const chicagoToday = () => PINNED_DAY || new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Chicago', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
 // the local Chicago time h:00 on a day, as an ISO string (winter or summer time)
 function chicagoIso(day, h) {
   for (const off of ['-05:00', '-06:00']) {
@@ -201,6 +203,7 @@ async function partB() {
   const stage = (r, name) => r.notices.filter((n) => n.key.endsWith('|' + name));
   try {
     S = await lib.openApp('calendar-notify', REPO, srv.base);
+    if (PINNED_DAY) await S.page.clock.setFixedTime(new Date(chicagoIso(PINNED_DAY, 10)));
     await S.restore(Object.assign(seed.buildBackup(), calendarKeys(PID, today)));
     console.log('[B1] the notices after the page has loaded (today ' + today + ')');
     await badgeReady();
@@ -212,7 +215,7 @@ async function partB() {
     eq([wk.title, tm.title], ['Schedule this event in WebCTRL', 'Schedule this event in WebCTRL today'], 'titles (the day-before title says today)');
     check(/Game - Alpha Room/.test(wk.place || '') && /Alpha Room/.test(wk.place || ''), 'place line: the event name and place as the card shows them: "' + wk.place + '"');
     check(/Do this: in WebCTRL/.test(wk.detail || '') && /18|6:00/.test(wk.detail || ''), 'detail: the day and time, then the "Do this" text of the card: "' + wk.detail + '"');
-    eq(wk.target, { projId: PID, tab: 'district' }, 'the notice points to the project and its Calendar tab');
+    eq(wk.target, { projId: PID, tab: 'district', day: CD.addDays(today, 4) }, 'the notice points to the project, its Calendar tab and the day of its event');
     eq([r.tabBadge, r.sideBadge, r.bellBadge], ['', '\uD83D\uDCC5 2', '2'], 'before a project is open only the sidebar row shows the count (the tab bar belongs to an open project); the bell badge is 2');
     await S.page.evaluate((pid) => { openDetail(pid); sPTab('district'); }, PID);
     r = await S.page.evaluate(readPage, PID);
@@ -243,6 +246,9 @@ async function partB() {
     check(rec.ok, 'the click writes nothing and shows no error' + (rec.ok ? '' : ' (' + lib.describe(rec) + ')'));
     const where = await S.page.evaluate((pid) => ({ tab: document.getElementById('ptab-district').classList.contains('active'), proj: String(window._activeProjId) === String(pid), panel: document.getElementById('notifPanel').style.display }), PID);
     eq(where, { tab: true, proj: true, panel: 'none' }, 'the Calendar tab of the project is open and the panel closed');
+    const cardLines = () => S.page.evaluate((pid) => [...document.querySelectorAll('#sact-panel-' + pid + ' table')][0].querySelectorAll('tbody tr').length, PID);
+    const cardText = () => S.page.evaluate((pid) => document.getElementById('sact-panel-' + pid).textContent, PID);
+    check(/Game - Alpha Room/.test(await cardText()), 'the calendar shows the week of the event of the notice: its to-do line is on the page');
     await S.page.evaluate((pid) => { openDetail(pid); sPTab('dashboard'); }, PID);
     const sideClick = await S.open('click the sidebar badge', (pid) => { document.querySelector('.spfi[data-pid="' + pid + '"] .sact-due-badge').click(); }, PID);
     const where2 = await S.page.evaluate(() => document.getElementById('ptab-district').classList.contains('active'));
@@ -259,10 +265,16 @@ async function partB() {
     }
 
     console.log('[B4] Done removes the notice and the count; Open again brings them back');
+    await S.page.evaluate((pid) => pcalToday(pid), PID);
+    const weekEnd = CD.periodRange('week', today, '').to;
+    const linesThisWeek = [1, 4].filter((n) => CD.addDays(today, n) <= weekEnd).length;
+    const laterThisWeek = /Later: /.test(await cardText());
+    check(laterThisWeek, 'the current week: the events after it are the line "Later"');
+    if (linesThisWeek) eq(await cardLines(), linesThisWeek, 'the current week (to ' + weekEnd + ') lists ' + linesThisWeek + ' of the 2 lines');
+    await S.page.evaluate((a) => pcalShowWeekOf(a.pid, a.day), { pid: PID, day: CD.addDays(today, 4) });
     await S.page.setViewportSize({ width: 1920, height: 1200 });
     await S.page.waitForSelector('#sact-panel-' + PID + ' button.btn-em');
-    const doneRows = await S.page.evaluate((pid) => [...document.querySelectorAll('#sact-panel-' + pid + ' table')][0].querySelectorAll('tbody tr').length, PID);
-    eq(doneRows, 2, 'the To do card lists 2 lines (the third event is 20 days out: Later)');
+    eq(await cardLines(), CD.periodRange('week', CD.addDays(today, 4), '').from <= CD.addDays(today, 1) ? 2 : 1, 'the week of the Alpha event lists each change of that week (the event 20 days out is not in it)');
     const alphaIdx = await S.page.evaluate((pid) => [...document.querySelectorAll('#sact-panel-' + pid + ' table')][0] && [...[...document.querySelectorAll('#sact-panel-' + pid + ' table')][0].querySelectorAll('tbody tr')].findIndex((tr) => /Alpha Room/.test(tr.textContent)), PID);
     await S.takeWrites();
     await S.page.evaluate((i) => document.querySelectorAll('#sact-panel-900201 button.btn-em')[i].click(), alphaIdx);

@@ -16124,8 +16124,10 @@ function notifOpen(id) {
   if (!n || !n.target) return;
   const p = document.getElementById('notifPanel');
   if (p) p.style.display = 'none';
-  if (n.target.tab) openProjectTab(n.target.projId, n.target.tab);
-  else udGoToMeterBills(n.target.projId, n.target.bldgId, n.target.meterId, n.target.start);
+  if (n.target.tab) {
+    openProjectTab(n.target.projId, n.target.tab);
+    if (n.target.day) pcalShowWeekOf(n.target.projId, n.target.day); // a calendar notice: the week of its event, where the to-do line is
+  } else udGoToMeterBills(n.target.projId, n.target.bldgId, n.target.meterId, n.target.start);
 }
 // A notice that follows the data (it has a `key`): a click on its X is kept in this browser, so the same key does not come back.
 // The dismissed keys: localStorage `ch_notifs_dismissed` = ["<key>", ...].
