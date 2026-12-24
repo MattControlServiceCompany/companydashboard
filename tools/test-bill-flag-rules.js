@@ -197,6 +197,35 @@ console.log('=== 3. charge vs usage ===');
     }),
   );
   assert(!has(run(z), 'g2024-7', 'charge_vs_usage'), 'zero-use bill at the usual minimum charge: no flag');
+  // Fixed charge $59.00 plus $0.23 per therm (a delivery-only gas bill): the middle $ per therm of the whole bill is
+  // far from the winter and the summer bills, but every charge is right.
+  const therms = [730, 240, 70, 20, 20, 20, 20, 20, 70, 230, 550, 750];
+  const fixedCharge = (change) =>
+    gasMeter([2024], (bills) => {
+      bills.forEach((b, i) => {
+        b.therms = String(therms[i]);
+        b.customerCharge = '59.00';
+        b.gasCharge = (therms[i] * 0.23).toFixed(2);
+        b.totalCost = (59 + therms[i] * 0.23).toFixed(2);
+        b.thermCost = b.totalCost;
+      });
+      if (change) change(bills);
+    });
+  assert(!anyRule(run(fixedCharge()), 'charge_vs_usage'), 'a fixed charge plus a price per therm: no flag on any bill');
+  const withoutPrintedFixed = fixedCharge((bills) => bills.forEach((b) => (b.customerCharge = '')));
+  assert(anyRule(run(withoutPrintedFixed), 'charge_vs_usage'), 'the same totals with no printed fixed charge still flag');
+  const setTotal = (id, total, customerCharge) =>
+    fixedCharge((bills) => {
+      const b = find({ bills }, id);
+      b.totalCost = b.thermCost = total;
+      if (customerCharge) b.customerCharge = customerCharge;
+    });
+  assert(has(run(setTotal('g2024-1', '2285.20')), 'g2024-1', 'charge_vs_usage'), 'a decimal point lost in a winter total flags');
+  assert(has(run(setTotal('g2024-6', '636.40')), 'g2024-6', 'charge_vs_usage'), 'a decimal point lost in a summer total flags');
+  assert(
+    has(run(setTotal('g2024-6', '594.60', '590.00')), 'g2024-6', 'charge_vs_usage'),
+    'a customer charge that was read ten times too high does not explain its own total',
+  );
 }
 
 // ── 4 same calendar month ──

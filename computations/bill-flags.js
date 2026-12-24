@@ -136,7 +136,7 @@ const BILL_FLAG_RULES = {
   charge_vs_usage: {
     label: 'Total Cost',
     severity: 'warn',
-    rule: "Flag when the charge is RATE_MULT x or more away from usage x the meter's usual rate (or its smallest usual bill).",
+    rule: "Flag when the charge is RATE_MULT x or more away from the meter's usual fixed charge plus usage x its usual rate (or its smallest usual bill).",
   },
   usage_charge_mismatch: {
     label: 'Usage',
@@ -449,9 +449,13 @@ function _computeMeterFlagSummaryFresh(meter, building) {
     .map((r) => r.u / r.days)
     .sort((a, b) => a - b);
   const p90UperDay = perDay.length ? perDay[Math.min(perDay.length - 1, Math.floor(0.9 * perDay.length))] : 0;
+  // The meter's usual fixed charge (the middle printed customer charge; 0 when none is printed) is not a price per unit.
+  // A small summer gas bill is nearly all fixed charge, and a delivery-only bill has a low $ per therm in winter: both
+  // are right. The middle value, not the bill's own one: a customer charge that was read wrong cannot explain its total.
+  const usualFixedCharge = _bfMedian(rows.map((r) => num(r.b.customerCharge)).filter((v) => v > 0)) || 0;
   const rateTot = rows
     .filter((r) => r.u > 0 && r.cost > 0 && r.u >= T.RATE_MIN_USAGE_FRAC * (medU || 0))
-    .map((r) => _bfCostBasis(r.b, r.cost) / r.u);
+    .map((r) => (_bfCostBasis(r.b, r.cost) - usualFixedCharge) / r.u);
   // Each bill's own $ per unit = its usage charge / its usage, from the one rate function (getStoredRate,
   // computations/rates.js). Never the stored totalWaterRate / totalSewerRate: those can be stale.
   // Water and sewer only: their usage charge is a clean $ per gallon. (Electric and gas bills carry demand, fixed and
@@ -855,8 +859,8 @@ function _computeMeterFlagSummaryFresh(meter, building) {
         );
     });
 
-    if (medRateTot && r.u !== null && r.u >= 0 && r.cost !== null && r.cost > 0) {
-      const expected = Math.max(r.u * medRateTot, minCharge);
+    if (medRateTot > 0 && r.u !== null && r.u >= 0 && r.cost !== null && r.cost > 0) {
+      const expected = Math.max(usualFixedCharge + r.u * medRateTot, minCharge);
       const ratio = _bfCostBasis(b, r.cost) / expected;
       if (ratio >= T.RATE_MULT || ratio <= 1 / T.RATE_MULT)
         add(
@@ -979,8 +983,8 @@ function computeProjectFlagSummary(buildings, isExcluded) {
   });
   return out;
 }
-// The flag rules that say a bill's usage and its charge do not belong together (charge_vs_usage: total vs usage x the
-// meter's usual rate; usage_charge_mismatch: water and sewer usage charge vs usage). A bill carrying one of them (not
+// The flag rules that say a bill's usage and its charge do not belong together (charge_vs_usage: total vs the
+// meter's usual fixed charge plus usage x its usual rate; usage_charge_mismatch: water and sewer usage charge vs usage). A bill carrying one of them (not
 // dismissed) gives a $/unit that is not a price, so the baseline rates leave it out. Thresholds stay in
 // BILL_FLAG_THRESHOLDS (RATE_MULT, USAGE_CHARGE_MULT); nothing is copied from them.
 const BILL_RATE_EXCLUDE_RULES = ['charge_vs_usage', 'usage_charge_mismatch'];
