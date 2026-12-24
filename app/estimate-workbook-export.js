@@ -1,12 +1,12 @@
 /* Estimate workbook Excel export (UMD: browser + node). No DOM or storage access.
    Loads app/assets/estimate-template.xlsx (macro-free copy of the CSC change-order workbook with
    every input blank), writes ONLY input cells, keeps every formula, sets each formula cell's cached
-   result from EstimateWorkbook.compute(), and asks Excel for a full recalculation on load.
+   result from EstimateWorkbook.compute() (the other cells: lib/xlsx-formulas.js), and asks Excel for a full recalculation on load.
    Browser: needs the ExcelJS global (CDN, already loaded by the app). Node: requires 'exceljs'. */
 (function (root, factory) {
-  if (typeof module === 'object' && module.exports) module.exports = factory(require('./estimate-workbook.js'));
-  else root.EstimateWorkbookExport = factory(root.EstimateWorkbook);
-})(typeof self !== 'undefined' ? self : this, function (EW) {
+  if (typeof module === 'object' && module.exports) module.exports = factory(require('./estimate-workbook.js'), require('../lib/xlsx-formulas.js').fillFormulaResults);
+  else root.EstimateWorkbookExport = factory(root.EstimateWorkbook, root.fillFormulaResults);
+})(typeof self !== 'undefined' ? self : this, function (EW, fillFormulaResults) {
   'use strict';
 
   var TEMPLATE_URL = 'app/assets/estimate-template.xlsx';
@@ -305,6 +305,7 @@
   }
 
   function finishWorkbook(wb, meta, date) {
+    fillFormulaResults(wb); // the template cells that writeCachedResults does not set (labor rate columns)
     wb.calcProperties = { fullCalcOnLoad: true };
     wb.creator = 'Control Service Company';
     wb.lastModifiedBy = meta.preparedBy || 'Control Service Company';
@@ -462,6 +463,7 @@
          pattern       = the weights msMonthlyQty splits the yearly saving by, part by part: the hours of the typical year in which a part of a measure that follows the weather works,
                          else the use of the building in the month (Inputs sheet, "Monthly pattern" rows; the sum of the parts of the measure or the building)
          monthly $     = monthly kWh x $ per kWh + monthly therms x $ per therm
+         a demand limiting line (power meter) has no kWh or therms: monthly $ = demand cost of the month x share saved (Inputs sheet, "Demand savings" rows)
        Each formula carries its result (from T) so a viewer that does not recalculate shows the numbers; Excel recalculates on load. */
   function exportMonthlySavings(T, meta, opts) {
     var m = meta || {};
@@ -514,7 +516,7 @@
       put(inS, r, 2, l.building);
       put(inS, r, 3, l.annualKwh, { fmt: N2 });
       put(inS, r, 4, l.annualTherms, { fmt: N2 });
-      put(inS, r, 5, 'Estimated case of the measure formula of the Service Proposal');
+      put(inS, r, 5, l.demand ? 'Demand saving in dollars: see the Demand savings rows below' : 'Estimated case of the measure formula of the Service Proposal');
       lineRow.push(r++);
     });
     r++;
@@ -544,6 +546,9 @@
     put(inS, r, 16, 'Where it comes from', bold);
     r++;
     var useRow = {};
+    var billsNoteOf = function (b) {
+      return 'Utility bills, ' + (b.label || 'newest 12 complete months') + (b.monthsFrom ? ' (' + b.monthsFrom + ')' : '');
+    };
     T.buildings.forEach(function (b) {
       var rows = {};
       [
@@ -557,11 +562,46 @@
           put(inS, r, 3 + i, v, { fmt: N2 });
         });
         put(inS, r, 15, F('SUM(C' + r + ':N' + r + ')', sumA(it[2])), { fmt: N2 });
-        put(inS, r, 16, it[0] === 'therms' && b.thermsFrom ? 'Not a bill: ' + b.thermsFrom : 'Utility bills, ' + (b.label || 'newest 12 complete months') + (b.monthsFrom ? ' (' + b.monthsFrom + ')' : ''));
+        put(inS, r, 16, it[0] === 'therms' && b.thermsFrom ? 'Not a bill: ' + b.thermsFrom : billsNoteOf(b));
         rows[it[0]] = r++;
       });
       useRow[b.building] = rows;
     });
+    // The demand limiting lines (msPowerMeter): the Actual kW and the demand cost of each month and the share saved. Without them the formulas of these lines would give $0.
+    var demandLines = T.lines.map(function (l, i) { return { line: l, index: i }; }).filter(function (d) { return d.line.demand; });
+    var demandRow = {};
+    if (demandLines.length) {
+      r++;
+      put(inS, r++, 1, 'Demand savings: demand and demand cost of each month', bold);
+      put(inS, r, 1, 'Measure and building', bold);
+      put(inS, r, 2, 'Item', bold);
+      MON.forEach(function (mn, i) {
+        put(inS, r, 3 + i, mn, bold);
+      });
+      put(inS, r, 15, 'Year', bold);
+      put(inS, r, 16, 'Where it comes from', bold);
+      r++;
+      demandLines.forEach(function (d) {
+        var rows = {};
+        var billsNote = billsNoteOf(T.buildings.find(function (b) { return b.building === d.line.building; }));
+        [['kw', 'Actual kW', d.line.demand.kw12], ['charge', 'Demand cost, $', d.line.demand.charge12]].forEach(function (it) {
+          put(inS, r, 1, d.line.label + ', ' + d.line.building);
+          put(inS, r, 2, it[1]);
+          it[2].forEach(function (v, i) {
+            put(inS, r, 3 + i, v, { fmt: N2 });
+          });
+          put(inS, r, 15, F('SUM(C' + r + ':N' + r + ')', sumA(it[2])), { fmt: N2 });
+          put(inS, r, 16, billsNote + (it[0] === 'kw' ? '' : ': Actual kW x the demand rate of the month'));
+          rows[it[0]] = r++;
+        });
+        put(inS, r, 1, d.line.label + ', ' + d.line.building);
+        put(inS, r, 2, 'Share saved');
+        put(inS, r, 3, d.line.demand.share, { fmt: '0.0%' });
+        put(inS, r, 16, 'LBNL-3643E (2010): commercial buildings reduce peak demand 5 to 15 percent; the low end');
+        rows.share = r++;
+        demandRow[d.index] = rows;
+      });
+    }
     // The monthly pattern of each measure line and of each building after the overlap (2026-12-14): the sum over its parts of the part quantity split by its own weights, as kWh and therms
     // of each month (T.lines[].kwh12, therms12; T.buildings[].kwh12, therms12). The yearly saving x pattern of the month / SUM(pattern) is the saving of the month.
     r++;
@@ -578,6 +618,7 @@
     var patBld = {};
     var patWords = 'each part of the measure by the hours of the typical year in which it works (a part that follows the weather) or by the use of the building in the month (any other part)';
     T.lines.forEach(function (l, i) {
+      if (l.demand) return; // dollars of demand, no kWh or therms to split
       var rows = {};
       [['kwh', 'kWh pattern', l.kwh12], ['therms', 'Therms pattern', l.therms12]].forEach(function (it) {
         put(inS, r, 1, l.label + ', ' + l.building);
@@ -701,22 +742,23 @@
     // detail blocks
     put(sv, rDet, 1, 'Detail 1: kWh saved by month = yearly kWh x pattern of the month / pattern of the year (each measure alone; the pattern is on the Inputs sheet)', bold);
     T.lines.forEach(function (l, i) {
-      var u = patLine[i].kwh;
+      var u = l.demand ? 0 : patLine[i].kwh;
       monthRow(rKwh + i, l.label, l.building, function (c) {
-        return 'IF(SUM(Inputs!$C$' + u + ':$N$' + u + ')=0,0,Inputs!$C$' + lineRow[i] + '*Inputs!' + c + '$' + u + '/SUM(Inputs!$C$' + u + ':$N$' + u + '))';
+        return l.demand ? 'Inputs!$C$' + lineRow[i] + '/12' : 'IF(SUM(Inputs!$C$' + u + ':$N$' + u + ')=0,0,Inputs!$C$' + lineRow[i] + '*Inputs!' + c + '$' + u + '/SUM(Inputs!$C$' + u + ':$N$' + u + '))';
       }, l.kwh12, { fmt: N2 });
     });
     put(sv, rTh - 1, 1, 'Detail 2: therms saved by month = yearly therms x pattern of the month / pattern of the year', bold);
     T.lines.forEach(function (l, i) {
-      var u = patLine[i].therms;
+      var u = l.demand ? 0 : patLine[i].therms;
       monthRow(rTh + i, l.label, l.building, function (c) {
-        return 'IF(SUM(Inputs!$C$' + u + ':$N$' + u + ')=0,0,Inputs!$D$' + lineRow[i] + '*Inputs!' + c + '$' + u + '/SUM(Inputs!$C$' + u + ':$N$' + u + '))';
+        return l.demand ? 'Inputs!$D$' + lineRow[i] + '/12' : 'IF(SUM(Inputs!$C$' + u + ':$N$' + u + ')=0,0,Inputs!$D$' + lineRow[i] + '*Inputs!' + c + '$' + u + '/SUM(Inputs!$C$' + u + ':$N$' + u + '))';
       }, l.therms12, { fmt: N2 });
     });
-    put(sv, rUsd - 1, 1, 'Detail 3: dollars saved by month = kWh saved x $ per kWh + therms saved x $ per therm (each measure alone)', bold);
+    put(sv, rUsd - 1, 1, 'Detail 3: dollars saved by month = kWh saved x $ per kWh + therms saved x $ per therm (each measure alone)' + (demandLines.length ? '; a demand saving = demand cost of the month x share saved' : ''), bold);
     T.lines.forEach(function (l, i) {
       var b = bldRow[l.building];
       monthRow(rUsd + i, l.label, l.building, function (c) {
+        if (l.demand) return 'Inputs!' + c + demandRow[i].charge + '*Inputs!$C$' + demandRow[i].share;
         return c + (rKwh + i) + '*Inputs!$D$' + b + '+' + c + (rTh + i) + '*Inputs!$E$' + b;
       }, l.usd12, { fmt: N2 });
     });
@@ -734,11 +776,12 @@
         return 'IF(SUM(Inputs!$C$' + u + ':$N$' + u + ')=0,0,Inputs!$C$' + bldRow[b.building] + '*Inputs!' + c + '$' + u + '/SUM(Inputs!$C$' + u + ':$N$' + u + '))';
       }, b.therms12, { fmt: N2 });
     });
-    put(sv, rBUsd - 1, 1, 'Detail 4c: dollars saved by month, each building after the overlap rule (the Total Estimated Savings row adds these)', bold);
+    put(sv, rBUsd - 1, 1, 'Detail 4c: dollars saved by month, each building after the overlap rule' + (demandLines.length ? ', with its demand savings of Detail 3' : '') + ' (the Total Estimated Savings row adds these)', bold);
     T.buildings.forEach(function (b, i) {
       var rr = bldRow[b.building];
       monthRow(rBUsd + i, b.building, b.building, function (c) {
-        return c + (rBKwh + i) + '*Inputs!$D$' + rr + '+' + c + (rBTh + i) + '*Inputs!$E$' + rr;
+        var demandCells = demandLines.filter(function (d) { return d.line.building === b.building; }).map(function (d) { return '+' + c + (rUsd + d.index); }).join('');
+        return c + (rBKwh + i) + '*Inputs!$D$' + rr + '+' + c + (rBTh + i) + '*Inputs!$E$' + rr + demandCells;
       }, b.usd12, { fmt: N2 });
     });
     sv.getColumn(1).width = 52;

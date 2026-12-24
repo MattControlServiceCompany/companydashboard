@@ -858,8 +858,8 @@ function msHotWaterReset() {
 
 /* msPowerMeter(B): the building power meter lets the building automation system limit the peak electric demand (demand limiting). Estimated saving per year (Manager 2026-12-15, Matt: "Building
    Power Meters gives us the ability to do demand limiting ... how is that not a savings?"):
-     for each month of the baseline year: billed demand kW (getMonthSavingsKw) x 0.05 x demand rate of the month (getMonthKwRate), added over the 12 months.
-   B.demand = { months: 12 x { kw (the billed kW of the month), charge (kW x $/kW of the month, added over the meters) } } (app/utility-data.js buildingMonthDemand), or null with no billed kW or no
+     for each of the newest 12 complete bill months: Actual kW (getMonthSavingsKw, the kW of every saving) x 0.05 x demand rate of the month (getMonthKwRate), added over the 12 months.
+   B.demand = { months: 12 x { kw (the Actual kW of the month), charge (kW x $/kW of the month, added over the meters) } } (app/utility-data.js buildingMonthDemand), or null with no billed kW or no
    demand rate: then no estimate is claimed (the line stays a dash under Other work).
    Source of the 5 percent: Kiliccote S, Piette MA, Mathieu JL, Parrish K, "Findings from Seven Years of Field Performance Data for Automated Demand Response in Commercial Buildings",
    Lawrence Berkeley National Laboratory, LBNL-3643E, 2010: commercial buildings reduce their peak demand by 5 to 15 percent (average 13 percent). The low end is used because the study measured
@@ -871,19 +871,20 @@ function msPowerMeter(B) {
   var d = B && B.demand && B.demand.months ? B.demand.months : null;
   var usd12 = d ? d.map(function (mo) { return (mo.charge || 0) * MS_DEMAND_LIMIT_SHARE; }) : null;
   var total = usd12 ? usd12.reduce(function (s, v) { return s + v; }, 0) : 0;
-  if (!(total > 0)) return { none: true, reason: 'The bills of the building hold no billed demand (kW) or no demand rate. The demand limiting saving of a power meter cannot be calculated, so no saving is claimed.' };
-  var billedKw = d.reduce(function (s, mo) { return s + (mo.kw || 0); }, 0);
+  if (!(total > 0)) return { none: true, reason: 'The bills of the building hold no demand (kW) or no demand rate. The demand limiting saving of a power meter cannot be calculated, so no saving is claimed.' };
+  var actualKw = d.reduce(function (s, mo) { return s + (mo.kw || 0); }, 0);
   var charge = d.reduce(function (s, mo) { return s + (mo.charge || 0); }, 0);
   return _msEach(function (i) {
     var inputs = [
-      _msIn('Billed demand, 12 months added', billedKw, 'kW', 'trend', 'the electric bills of the building: the billed kW of each month of the baseline year'),
-      _msIn('Demand charge at the full kW, 12 months', charge, '$', 'trend', 'the electric bills of the building: billed kW x the demand rate of each month'),
-      _msIn('Share of the billed demand cut', MS_DEMAND_LIMIT_SHARE, 'share', 'default', 'LBNL-3643E (Kiliccote, Piette, Mathieu, Parrish, 2010): commercial buildings reduce peak demand 5 to 15 percent; the low end, because the study measured events, not a monthly limit'),
+      _msIn('Actual kW, 12 months added', actualKw, 'kW', 'trend', 'the electric bills of the building: the Actual kW of each of the newest 12 bill months'),
+      _msIn('Demand cost at the full kW, 12 months', charge, '$', 'trend', 'the electric bills of the building: Actual kW x the demand rate of each month'),
+      _msIn('Share of the demand cut', MS_DEMAND_LIMIT_SHARE, 'share', 'default', 'LBNL-3643E (Kiliccote, Piette, Mathieu, Parrish, 2010): commercial buildings reduce peak demand 5 to 15 percent; the low end, because the study measured events, not a monthly limit'),
     ];
-    var steps = [calcStep('Demand limiting saving', 'sum over the 12 months of (billed kW x demand rate) x share cut', total, '$ / yr', calcNum(charge) + ' x ' + calcNum(MS_DEMAND_LIMIT_SHARE) + ' = ' + calcNum(total))];
+    var steps = [calcStep('Demand limiting saving', 'sum over the 12 months of (Actual kW x demand rate) x share cut', total, '$ / yr', calcNum(charge) + ' x ' + calcNum(MS_DEMAND_LIMIT_SHARE) + ' = ' + calcNum(total))];
     var out = _msCase({}, {}, 0, inputs, steps, {});
     out.demandUsd = total;
     out.demandUsd12 = usd12.slice();
+    out.demandInputs = { kw12: d.map(function (mo) { return mo.kw || 0; }), charge12: d.map(function (mo) { return mo.charge || 0; }), share: MS_DEMAND_LIMIT_SHARE }; // what demandUsd12 is made from (the Excel file and the formula view show it)
     return out;
   });
 }

@@ -162,6 +162,7 @@ try {
 }
 (async () => {
   if (ExcelJS) {
+    const { checkWorkbook } = require('./xlsx-formula-check.js');
     const EW = require(path.join(ROOT, 'app', 'estimate-workbook-export.js'));
     const buf = await EW.exportMonthlySavings(T, { title: 'Monthly Estimated Savings', project: 'Synthetic', option: 'Recommended' }, { ExcelJS });
     const wb = new ExcelJS.Workbook();
@@ -190,6 +191,34 @@ try {
     near(sv.getRow(totRow).getCell(3).value.result, T.total[0], 'the result kept in the Jan total cell');
     near(sv.getRow(totRow).getCell(15).value.result, 3980, 'the result kept in the year total cell', 1e-9);
     ok('Excel: layout Estimated | Building | Jan to Dec | Total | Savings % | Q1 to Q4; Total Estimated Savings Jan and year results = the table');
+    const again = await checkWorkbook(buf);
+    assert.deepStrictEqual(again.wrong, []);
+    ok('Excel: each of the ' + again.checked + ' formulas, calculated again, gives the result kept in the file');
+
+    // A demand limiting line (building power meter): no kWh, dollars only = 5 percent of the demand cost of each month. Alpha Hall, 100 kW in Jan to Jun and 200 kW in Jul to Dec at $8.50 per kW:
+    //   Jan 100 x 8.50 x 0.05 = $42.50, Jul $85.00, year 6 x 42.50 + 6 x 85.00 = $765.00. Option total 3,980 + 765 = $4,745; total Jan 459.3333 + 42.50 = $501.8333.
+    const kw12 = [100, 100, 100, 100, 100, 100, 200, 200, 200, 200, 200, 200];
+    const charge12 = kw12.map((kw) => kw * 8.5);
+    const demandUsd12 = charge12.map((charge) => charge * 0.05);
+    const estD = J(est);
+    estD.items.push(Object.assign(it('Building power meter', 'Alpha Hall', 0, 0), { ms: { likely: { demandUsd12, demandInputs: { kw12, charge12, share: 0.05 } } } }));
+    estD.buildings[0].demandUsd12 = demandUsd12;
+    estD.buildings[0].usd.likely = 2180 + 765;
+    estD.total.usd.likely = 4745;
+    sb._estD = estD;
+    const TD = J(run('psMonthlyTable(_estD, function (name) { return _use[name]; })'));
+    assert.ok(TD.complete, 'complete with a demand line: ' + TD.reason);
+    near(TD.total[0], 501.8333333, 'total Jan with the demand line', 1e-6);
+    near(TD.annual.total, 4745, 'total year with the demand line', 1e-9);
+    const demandFile = await EW.exportMonthlySavings(TD, { title: 'Monthly Estimated Savings', project: 'Synthetic', option: 'Recommended' }, { ExcelJS });
+    const demandBook = new ExcelJS.Workbook();
+    await demandBook.xlsx.load(demandFile);
+    const demandCheck = await checkWorkbook(demandFile);
+    assert.deepStrictEqual(demandCheck.wrong, []);
+    const cellsOf = (label) => { let found = null; demandBook.getWorksheet('Savings').eachRow((row) => { if (!found && row.getCell(1).value === label) found = [3, 9, 15].map((c) => row.getCell(c).value.result); }); return found; };
+    cellsOf('Building power meter').forEach((value, i) => near(value, [42.5, 85, 765][i], 'the power meter row', 1e-9));
+    near(cellsOf('Total Estimated Savings')[2], 4745, 'the year total cell with the demand line', 1e-9);
+    ok('Excel: a building power meter (dollars of demand, no kWh) shows $42.50 in Jan, $85.00 in Jul and $765.00 a year, and each of the ' + demandCheck.checked + ' formulas gives the result kept in the file');
   }
   console.log('\nALL PASS (' + n + ' checks)');
 })().catch((e) => {

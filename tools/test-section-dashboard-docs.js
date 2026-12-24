@@ -77,7 +77,11 @@ async function main() {
       const r = await u.act(async () => { await P.click('#tmplStatus-' + ID.A + ' button[onclick^="loadDefaultTemplatForProj"]'); });
       const st = await u.text('#tmplStatus-' + ID.A);
       check(!/No template loaded/.test(st) && await u.visible('#contractVarsCard-' + ID.A), 'Use Generic Template: the template status changes and the Contract Variables card shows (' + st.replace(/\s+/g, ' ').trim().slice(0, 60) + ')');
-      note('Use Generic Template changed ' + JSON.stringify(r.paths) + ' (Generate Contract uses an AI call and is not run)');
+      note('Use Generic Template changed ' + JSON.stringify(r.paths));
+      await P.fill('#cv-proj-' + ID.A + '-CLIENT_NAME', 'Test Client');
+      await P.click('#contractVarsCard-' + ID.A + ' button[onclick^="generateProjContract"]');
+      const contract = await u.text('#contractOut-' + ID.A);
+      check(/\("Contractor"\) and Test Client \("Client"\)/.test(contract) && !/\[CLIENT_NAME\]/.test(contract), 'Generate Contract: the typed client name is in the contract text');
     }
 
     // ======================================================================= APPROVED CHANGES

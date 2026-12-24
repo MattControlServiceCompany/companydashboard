@@ -1435,6 +1435,19 @@ function svMonthlyFormulaHtml(T) {
     useRows.push([_escHtml(b.building) + ': utility cost, $'].concat(b.cost12.map(n0), [n0(y(b.cost12)), '']));
   });
   h += _calcTable(useHead, useRows, [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13]);
+  const demandLines = T.lines.filter((l) => l.demand);
+  if (demandLines.length) {
+    const demandRows = [];
+    const yearOf = (a) => a.reduce((x, z) => x + z, 0);
+    demandLines.forEach((l) => {
+      const name = _escHtml(l.label + ', ' + l.building);
+      demandRows.push([name + ': Actual kW'].concat(l.demand.kw12.map(n0), [n0(yearOf(l.demand.kw12))]));
+      demandRows.push([name + ': demand cost, $'].concat(l.demand.charge12.map(n0), [n0(yearOf(l.demand.charge12))]));
+      demandRows.push([name + ': saving, $ (demand cost x ' + _svNum(l.demand.share * 100) + '%)'].concat(l.usd12.map(n0), [n0(l.total)]));
+    });
+    h += `<div style="${CALC_TRACE_HEAD}">Demand savings by month (no kWh or therms): demand cost of the month (Actual kW x demand rate, utility bills) x share saved</div>`;
+    h += _calcTable(['Demand saving'].concat(SV_MONTHS, ['Year']), demandRows, [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13]);
+  }
   const l0 = T.lines.find((l) => svMonthlyWorkedSlice(l)) || T.lines.find((l) => l.annualKwh > 0);
   const b0 = l0 ? T.buildings.find((b) => b.building === l0.building) : null;
   if (l0 && b0) {
@@ -1748,38 +1761,32 @@ function renderContractVarsForProj(projId, vars, p) {
     PROJECT_NAME: p?.name || '',
     PROJECT_ADDRESS: p?.addr || '',
     PM_NAME: p?.pm || '',
-    CONTRACT_VALUE: p?.contract ? '$' + Number(p.contract).toLocaleString() : '',
+    CONTRACT_VALUE: p?.contract ? Number(p.contract).toLocaleString() : '', // the template prints the dollar sign
   };
   el.innerHTML = vars
     .map(
       (v) => `
           <div class="cv-row">
             <div class="cv-key">[${v}]</div>
-            <input class="cv-inp" id="cv-proj-${projId}-${v}" placeholder="Enter ${v.replace(/_/g, ' ').toLowerCase()}..." value="${prefill[v] || ''}">
+            <input class="cv-inp" id="cv-proj-${projId}-${v}" placeholder="Enter ${v.replace(/_/g, ' ').toLowerCase()}..." value="${_escHtml(prefill[v] || '')}">
           </div>`,
     )
     .join('');
 }
-async function generateProjContract(projId) {
+// Fills the contract template with the values of the Contract Variables card. A variable with no value keeps its [NAME] in the text, and the message names it.
+function generateProjContract(projId) {
   const out = document.getElementById('contractOut-' + projId);
   if (!out) return;
-  out.innerHTML =
-    '<div class="ai-thinking"><div class="tdots"><span></span><span></span><span></span></div> Generating contract...</div>';
-  const tmpl = _projContractTemplate[projId] || DEFAULT_CONTRACT;
-  const vars = {};
-  document.querySelectorAll(`[id^="cv-proj-${projId}-"]`).forEach((inp) => {
-    const k = inp.id.replace(`cv-proj-${projId}-`, '');
-    vars[k] = inp.value || `[${k}]`;
+  const empty = [];
+  out.textContent = (_projContractTemplate[projId] || DEFAULT_CONTRACT).replace(/\[([A-Z_]+)\]/g, (placeholder, name) => {
+    const input = document.getElementById('cv-proj-' + projId + '-' + name);
+    let value = input ? input.value.trim() : '';
+    if (name === 'CONTRACT_VALUE') value = value.replace(/^\$\s*/, '');
+    if (value) return value;
+    empty.push(name.replace(/_/g, ' ').toLowerCase());
+    return placeholder;
   });
-  const varList = Object.entries(vars)
-    .map(([k, v]) => `${k}: ${v}`)
-    .join('\n');
-  const result = await claude(
-    `Generate a complete professional client contract using this template and variables.\nTEMPLATE:\n${tmpl}\nVARIABLES:\n${varList}\nReplace all placeholders with the provided values. Make it complete and client-ready.`,
-    'You are a contracts specialist for building automation and energy services companies.',
-  );
-  out.textContent = result;
-  showToast('Contract generated ✓');
+  showToast(empty.length ? 'Contract made. Still empty: ' + empty.join(', ') : 'Contract generated ✓', empty.length ? 'info' : undefined);
 }
 
 function _projTabAfter(tab) {

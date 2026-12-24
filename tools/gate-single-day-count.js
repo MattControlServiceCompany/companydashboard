@@ -29,6 +29,7 @@ const ALLOWED = [
     'Date.UTC(1899, 11, 30)) / 86400000',
     'Excel date serial, not a billing day count',
   ],
+  ['lib/xlsx-formulas.js', 'v.getTime() / 86400000 + 25569', 'Excel date serial, not a billing day count'],
   ['app/bas-alarms.js', "parseInt(_baTimelineRange, 10) * 86400000", 'time-window filter on alarm timestamps'],
   ['app/bas-trends.js', 'var BT_GRAPH_DAY_MS = 86400000;', 'trend graph time windows and axis ticks'],
   ['app/trend-checks.js', 'var DAY = 86400000;', 'trend sample time windows of the fault checks, not a bill'],

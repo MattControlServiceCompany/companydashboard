@@ -424,6 +424,7 @@ function makeLeadSandbox(page) {
   sandbox.window = sandbox;
   sandbox.__dom = dom;
   vm.createContext(sandbox);
+  vm.runInContext(read('lib/date-helpers.js'), sandbox);
   vm.runInContext(read('app/ems-leads-store.js').replace(/^const EmsLeadsStore/m, 'var EmsLeadsStore'), sandbox);
   if (page === 'ems-leads') {
     const src = read('ems-leads.html');

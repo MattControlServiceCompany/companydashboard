@@ -1128,8 +1128,8 @@ function buildingAnnualMonths(pid, bid) {
   _udReshapeLongBills(pid, bid, mu, w.win, out);
   return out;
 }
-// buildingMonthDemand(pid, bid): the billed demand of each CALENDAR month (January to December) inside the window of buildingAnnualMonths: { months: 12 x { kw, charge } } or null when no month holds
-// a billed kW with a demand rate. kw = the kW of the month, getMonthSavingsKw (computations/rates.js); charge = kW x the $/kW of the month, getMonthKwRate, added over the electric meters of the
+// buildingMonthDemand(pid, bid): the demand of each CALENDAR month (January to December) inside the window of buildingAnnualMonths: { months: 12 x { kw, charge } } or null when no month holds
+// a kW with a demand rate. kw = the Actual kW of the month, getMonthSavingsKw (computations/rates.js); charge = kW x the $/kW of the month, getMonthKwRate, added over the electric meters of the
 // building. The demand limiting estimate (computations/measure-savings.js msPowerMeter) reads it. No bill holds a kW in some libraries (annual totals): null, so no saving is claimed.
 function buildingMonthDemand(pid, bid) {
   const mu = buildingMonthUse(pid, bid);
