@@ -409,6 +409,11 @@ async function main(srv) {
     });
     check(firstTab.tab === 'graph' && firstTab.samplesOnly === 'graph' && firstTab.daily === 'health', 'a building with trend samples only opens on Trend Graph, one with daily summaries on Health Score (' + JSON.stringify(firstTab) + ')');
     await P(S).waitForSelector('#tg-charts canvas.tg-cv');
+    const noDaily = await P(S).evaluate(() => {
+      const samplesOnly = { equipment: { 'VAV-1': { graphOnly: true, days: {} } } };
+      return [btBuildFaultLogHTML(samplesOnly, window._activeProjId), btBuildHealthScoreHTML(samplesOnly, window._activeProjId)].map((html) => html.replace(/<[^>]+>/g, ' ').trim());
+    });
+    check(/^No fault check for this building/.test(noDaily[0]) && !/hrs\/month/.test(noDaily[0]) && /^No health score for this building/.test(noDaily[1]), 'with samples only, Faults shows no hours of 0 (nothing was measured): ' + noDaily[0].slice(0, 60));
 
     // ================= REIMPORT: NO DUPLICATES; STORED SAMPLES SURVIVE =================
     console.log('[reimport]');

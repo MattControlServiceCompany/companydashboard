@@ -3783,10 +3783,10 @@ function btRenderView(projId) {
   // Render skeleton: tab bar + selector + content area
   body.innerHTML = [
     // Subtab bar
-    '<div style="display:flex;align-items:center;justify-content:space-between;padding:0 20px;border-bottom:1px solid var(--border);flex-shrink:0;">',
-    '<div id="bt-subtab-bar" style="display:flex;gap:2px;padding:10px 0 0;">' + tabHtml + '</div>',
+    '<div style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:0 12px;padding:0 20px;border-bottom:1px solid var(--border);flex-shrink:0;">',
+    '<div id="bt-subtab-bar" style="display:flex;flex-shrink:0;gap:2px;padding:10px 0 0;">' + tabHtml + '</div>',
     // Building/equipment selector in same row as tabs
-    '<div style="display:flex;gap:8px;align-items:center;padding-bottom:6px;">',
+    '<div style="display:flex;gap:8px;align-items:center;padding:6px 0;min-width:0;">',
     '<button onclick="btOpenImportModal()" style="background:var(--s3);border:1px solid var(--border);color:var(--text);padding:4px 10px;border-radius:6px;cursor:pointer;font-size:12px;">Import Trend Data</button>',
     equipIds.length > 1
       ? '<select id="bt-sel-equip" onchange="btChangeEquip(this.value)" style="background:var(--s3);border:1px solid var(--border);border-radius:6px;color:var(--text);padding:4px 8px;font-size:12px;">' +
@@ -3885,6 +3885,15 @@ function btGradeLabel(score) {
   return 'POOR';
 }
 
+/** The text of Health Score and Faults when no unit in scope has daily summaries (the trend files of the folder hold samples only): never a score or an hour count of 0 that nothing measured. */
+function btNoDailySummaryHTML(what) {
+  return (
+    '<div style="padding:40px;text-align:center;"><div style="font-size:13px;color:var(--text3);">' +
+    what +
+    ' for this building. It needs the daily summaries of an imported CSV file. Trend files of the folder are on the Trend Graph tab.</div></div>'
+  );
+}
+
 /**
  * Build the Health Score subtab HTML for a building.
  * Uses bldg.healthHistory[month] from btComputeHealthScore (Phase 1).
@@ -3894,11 +3903,7 @@ function btBuildHealthScoreHTML(bldg, projId) {
   var months = Object.keys(healthHistory).sort();
 
   if (months.length === 0) {
-    return [
-      '<div style="padding:40px;text-align:center;">',
-      '<div style="font-size:13px;color:var(--text3);">No health score for this building. It needs the daily summaries of an imported CSV file. Trend files of the folder are on the Trend Graph tab.</div>',
-      '</div>',
-    ].join('');
+    return btNoDailySummaryHTML('No health score');
   }
 
   // Most recent month
@@ -4613,7 +4618,8 @@ function btBuildFaultLogHTML(bldg, projId) {
     }
   }
   var uniqueDays = Object.keys(allDays).length;
-  var monthsCount = uniqueDays > 0 ? btMonthsCovered(Object.keys(allDays)) : 1;
+  if (!uniqueDays) return btNoDailySummaryHTML('No fault check');
+  var monthsCount = btMonthsCovered(Object.keys(allDays));
 
   function hrsPerMonth(h) {
     return btRound(h / monthsCount, 1);
