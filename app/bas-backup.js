@@ -18,6 +18,7 @@
 
   var AirSource = typeof require === 'function' && typeof module !== 'undefined' && module.exports ? require('./air-source.js') : root.AirSource;
   var BasDiff = typeof require === 'function' && typeof module !== 'undefined' && module.exports ? require('./bas-diff.js') : root.BasDiff;
+  var AuditLog = typeof require === 'function' && typeof module !== 'undefined' && module.exports ? require('./bas-audit-log.js') : root.BasAuditLog;
   var KEY_PREFIX = 'en_bas_backup_';
   var NO_BUILDING = '(directly under the site)';
 
@@ -228,11 +229,315 @@
 
   /* ── the match and the review ───────────────────────────────────────────────────────────────────────────── */
 
+  /** A WebCTRL location in its compared form (the one rule of sameLocation and of the log of a unit). */
+  function locationKey(text) {
+    return BasDiff.pathParts(text).map(normal).join('/');
+  }
+
   function sameLocation(a, b) {
-    var cut = function (text) {
-      return BasDiff.pathParts(text).map(normal).join('/');
+    return locationKey(a) === locationKey(b);
+  }
+
+  /* ── the settings of a unit (settings-small.jsonl, program-defaults.jsonl), the compare list and the operator changes (audit-log.csv) ──────────────── */
+  // The pack holds, for each unit, ONLY the values that someone changed on the unit ("saved"). A value that is not there is the value of the program ("default").
+  // The reader answers one unit at a time (tools/webctrl-backup-reader.js): the browser never loads program-defaults.jsonl or audit-log.csv.
+  // The block names differ from program to program: a setting is known by its last name and the name of its block (airflow: flow_tab, set points: setpoints).
+  // The words for the airflow fields are those of the Airflow Configuration screen of a WebCTRL box; the set point words are the field names with spaces.
+  var SETTING_GROUPS = [
+    { id: 'airflow', title: 'Airflow setup', block: 'flow_tab', unit: 'CFM', fields: [['max_cool', 'Cooling maximum'], ['max_heat', 'Heating maximum'], ['occ_min', 'Occupied minimum'], ['unocc_min', 'Unoccupied minimum']] },
+    { id: 'temperature', title: 'Temperature set points', block: 'setpoints', unit: '\u00B0F', fields: [['occupied_cooling', 'Occupied cooling'], ['occupied_heating', 'Occupied heating'], ['unoccupied_cooling', 'Unoccupied cooling'], ['unoccupied_heating', 'Unoccupied heating']] },
+  ];
+  var COMPARE_MIN_UNITS = 5;
+
+  /** The group and the field of a key such as "airflow/flow_tab/max_cool", or null when the key is not one of the airflow or set point settings. */
+  function settingOfKey(key) {
+    var parts = String(key).split('/');
+    if (parts.length < 2) return null;
+    var field = parts[parts.length - 1];
+    var block = parts[parts.length - 2];
+    for (var i = 0; i < SETTING_GROUPS.length; i++) {
+      var group = SETTING_GROUPS[i];
+      if (group.block !== block) continue;
+      for (var j = 0; j < group.fields.length; j++) {
+        if (group.fields[j][0] === field) return { group: group.id, field: field, label: group.fields[j][1], unit: group.unit, title: group.title };
+      }
+    }
+    return null;
+  }
+
+  /** { key, value } of one setting in a map of keys to values (the keys of the programs differ in their first name), else null. */
+  function findSetting(values, groupId, field) {
+    var keys = Object.keys(values || {});
+    for (var i = 0; i < keys.length; i++) {
+      var one = settingOfKey(keys[i]);
+      if (one && one.group === groupId && one.field === field) return { key: keys[i], value: values[keys[i]] };
+    }
+    return null;
+  }
+
+  /** The table of the settings of one unit. info = { saved, default } as the reader answers. -> { groups: [{ title, unit, rows: [{ label, key, value, changed, programValue }] }], other: [{ key, value, programValue }] }. */
+  function settingsTable(info) {
+    var saved = info.saved || {};
+    var program = info.default || {};
+    var used = {};
+    var groups = SETTING_GROUPS.map(function (group) {
+      var rows = [];
+      group.fields.forEach(function (pair) {
+        var own = findSetting(saved, group.id, pair[0]);
+        var base = findSetting(program, group.id, pair[0]);
+        var found = own || base;
+        if (!found) return;
+        used[found.key] = true;
+        rows.push({ label: pair[1], key: found.key, value: found.value, changed: !!own, programValue: base ? base.value : null });
+      });
+      return { title: group.title, unit: group.unit, rows: rows };
+    });
+    var other = Object.keys(saved)
+      .filter(function (key) { return !used[key]; })
+      .sort()
+      .map(function (key) { return { key: key, value: saved[key], programValue: Object.prototype.hasOwnProperty.call(program, key) ? program[key] : null }; });
+    return { groups: groups, other: other };
+  }
+
+  /** A number as people read it ("74.00" -> "74", "77.99999999999999" -> "78", "1570" -> "1,570"); any other text stays as it is. The backup holds converted values with rounding noise: 2 decimals are enough for CFM and \u00B0F. */
+  function numberText(value) {
+    var text = String(value).trim();
+    return text !== '' && isFinite(Number(text)) ? Number(text).toLocaleString('en-US', { maximumFractionDigits: 2 }) : text;
+  }
+
+  /** The table of the settings of one unit as HTML (the one owner of its look; the test counts its rows). */
+  function settingsHtml(table, programName) {
+    var cell = 'padding:2px 12px 2px 0;vertical-align:top;color:var(--text)';
+    var headCell = 'padding:2px 12px 2px 0;text-align:left;color:var(--text3)';
+    var withUnit = function (value, unit) {
+      return value === null || value === undefined || value === '' ? 'None' : unit ? _escHtml(numberText(value)) + ' ' + _escHtml(unit) : _escHtml(value);
     };
-    return cut(a) === cut(b);
+    var head = '<thead><tr><th style="' + headCell + '">Setting</th><th style="' + headCell + '">This unit</th><th style="' + headCell + '">Program value</th></tr></thead>';
+    var groupHtml = table.groups
+      .map(function (group) {
+        var body = group.rows.length
+          ? group.rows
+              .map(function (row) {
+                return (
+                  '<tr data-bk-setting-row><td style="' + cell + '" title="' + _escHtml(row.key) + '">' + _escHtml(row.label) + '</td><td style="' + cell + '">' + withUnit(row.value, group.unit) + (row.changed ? '' : ' (program value)') +
+                  '</td><td style="' + cell + '">' + withUnit(row.programValue, group.unit) + '</td></tr>'
+                );
+              })
+              .join('')
+          : '<tr><td colspan="3" style="' + cell + '">The program ' + _escHtml(programName || '') + ' has no setting of this group, and none is saved on this unit.</td></tr>';
+        return '<div style="font-weight:600;margin:8px 0 2px;color:var(--text)">' + _escHtml(group.title) + '</div><table style="border-collapse:collapse;font-size:12px;width:100%">' + head + '<tbody>' + body + '</tbody></table>';
+      })
+      .join('');
+    var otherHtml = table.other.length
+      ? '<details style="margin-top:8px"><summary style="cursor:pointer;color:var(--accent);font-weight:600">Other changed settings (' + table.other.length.toLocaleString() + ')</summary>' +
+        '<table style="border-collapse:collapse;font-size:12px;width:100%;margin-top:4px">' + head + '<tbody>' +
+        table.other
+          .map(function (row) {
+            return '<tr data-bk-setting-row><td style="' + cell + ';word-break:break-all">' + _escHtml(row.key) + '</td><td style="' + cell + ';word-break:break-all">' + withUnit(row.value, '') + '</td><td style="' + cell + ';word-break:break-all">' + withUnit(row.programValue, '') + '</td></tr>';
+          })
+          .join('') +
+        '</tbody></table></details>'
+      : '<div style="margin-top:8px;color:var(--text)">No other setting is changed on this unit.</div>';
+    return groupHtml + otherHtml;
+  }
+
+  /** "12/22/2025 6:54:04 AM" (as the log writes it) -> "Dec 22, 2025, 6:54 AM", from the iso text that the log parser makes. */
+  function logTimeText(iso) {
+    var m = /^(\d{4})-(\d\d)-(\d\d)T(\d\d):(\d\d)/.exec(String(iso));
+    if (!m) return String(iso);
+    var months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+    var hour = +m[4] % 12 || 12;
+    return months[+m[2] - 1] + ' ' + +m[3] + ', ' + m[1] + ', ' + hour + ':' + m[5] + ' ' + (+m[4] < 12 ? 'AM' : 'PM');
+  }
+
+  /** The log writes a line end, a tab and the narrow space of a time as codes (\\000d\\000a, \\0009, \\202f). Those four codes only: no other code is in the log. */
+  function plainLogText(text) {
+    return String(text === null || text === undefined ? '' : text)
+      .replace(/\\000d\\000a/gi, '\n')
+      .replace(/\\000[da]/gi, '\n')
+      .replace(/\\0009|\\202f/gi, ' ');
+  }
+  /** A record of an alarm that an operator acknowledged or deleted: it changes nothing on the unit. */
+  var ALARM_RECORD = /^(Acknowledged|Deleted) "[^"]*" alarm\b/;
+
+  /** The operator changes of one unit, newest first, and apart from them the alarm records. result = the answer of the reader { location, shared, rows }. -> { shared, events: [{ iso, when, what, details, operator }], alarms: [same], unread } */
+  function changeListOf(result) {
+    var head = ['Date', 'Description', 'Details', 'Location', 'Operator'];
+    var parsed = AuditLog.parseRows([head].concat(result.rows || []));
+    var events = (parsed.events || [])
+      .map(function (event, order) { return { iso: event.iso, when: logTimeText(event.iso), what: plainLogText(event.desc), details: plainLogText(event.details), operator: event.op, order: order }; })
+      .sort(function (a, b) { return a.iso < b.iso ? 1 : a.iso > b.iso ? -1 : b.order - a.order; });
+    var isAlarm = function (event) { return ALARM_RECORD.test(event.what); };
+    return {
+      location: result.location,
+      shared: result.shared || 0,
+      events: events.filter(function (event) { return !isAlarm(event); }),
+      alarms: events.filter(isAlarm),
+      unread: (result.rows || []).length - events.length,
+    };
+  }
+
+  function changeListHtml(list) {
+    if (list.shared > 1) return '<div style="color:var(--text);margin-top:4px">' + list.shared.toLocaleString() + ' units of the backup have the exact location ' + _escHtml(list.location) + '. The log cannot say which unit a record belongs to, so no list is shown.</div>';
+    if (!list.events.length && !list.alarms.length && !list.unread) return '<div style="color:var(--text);margin-top:4px">The log of the backup holds no record for the exact location ' + _escHtml(list.location) + '.</div>';
+    var cell = 'padding:2px 12px 2px 0;vertical-align:top;color:var(--text)';
+    var headCell = 'padding:2px 12px 2px 0;text-align:left;color:var(--text3)';
+    var tableOf = function (events) {
+      return (
+        '<table style="border-collapse:collapse;font-size:12px;width:100%;margin-top:4px"><thead><tr><th style="' + headCell + '">Date and time</th><th style="' + headCell + '">What changed</th><th style="' + headCell + '">Operator</th></tr></thead><tbody>' +
+        events
+          .map(function (event) {
+            return (
+              '<tr data-bk-change-row><td style="' + cell + ';white-space:nowrap">' + _escHtml(event.when) + '</td><td style="' + cell + ';word-break:break-word"><b style="white-space:pre-line">' + _escHtml(event.what) + '</b>' +
+              (event.details ? '<div style="white-space:pre-wrap">' + _escHtml(event.details) + '</div>' : '') + '</td><td style="' + cell + '">' + _escHtml(event.operator) + '</td></tr>'
+            );
+          })
+          .join('') +
+        '</tbody></table>'
+      );
+    };
+    return (
+      '<div style="color:var(--text);margin-top:4px" data-bk-change-count>' + (list.events.length ? plural(list.events.length, 'record', 'records') + ', newest first.' : 'No operator change is in the log for this unit.') + (list.unread ? ' ' + list.unread.toLocaleString() + ' more records have a date that could not be read and are not shown.' : '') + '</div>' +
+      (list.events.length ? tableOf(list.events) : '') +
+      (list.alarms.length
+        ? '<details style="margin-top:8px" data-bk-change-alarms><summary style="cursor:pointer;color:var(--accent);font-weight:600">Alarms acknowledged or deleted (' + list.alarms.length.toLocaleString() + ')</summary>' + tableOf(list.alarms) + '</details>'
+        : '')
+    );
+  }
+
+  // The compare list. Units of one building and one program (5 units or more) are compared with each other; a unit that differs from most of them gets a line.
+  function effectiveSetting(entry, programValues, groupId, field) {
+    var own = findSetting(entry.saved, groupId, field);
+    if (own) return own.value;
+    var base = findSetting((programValues || {})[entry.program], groupId, field);
+    return base ? base.value : null;
+  }
+  /** The heating maximum against the cooling maximum, on the values as they are shown: 'Above', 'Equal' or 'Below'. */
+  function airflowRelation(heat, cool) {
+    if (numberText(heat) === numberText(cool)) return 'Equal';
+    return Number(heat) > Number(cool) ? 'Above' : 'Below';
+  }
+  /** The value that more than half of the entries share: { key, count } or null. entries = [{ key }]. */
+  function majorityOf(entries) {
+    var counts = {};
+    entries.forEach(function (entry) { counts[entry.key] = (counts[entry.key] || 0) + 1; });
+    var best = null;
+    Object.keys(counts).forEach(function (key) {
+      if (!best || counts[key] > best.count) best = { key: key, count: counts[key] };
+    });
+    return best && best.count * 2 > entries.length ? best : null;
+  }
+  /** The compare list. units = the lines of units.jsonl; records = { ref: { program, saved } } (settings-small.jsonl); programValues = { program: { key: value } } (the reader). -> { lines, groups: [{ building, program, units }], missing } */
+  function compareSettings(units, records, programValues) {
+    var out = { lines: [], groups: [], missing: 0 };
+    var groups = {};
+    units.forEach(function (unit) {
+      var record = records[unit.ref];
+      if (!record) {
+        out.missing++;
+        return;
+      }
+      var key = (unit.building || '') + '\n' + (record.program || '');
+      (groups[key] = groups[key] || []).push({ unit: unit, program: record.program, saved: record.saved || {} });
+    });
+    Object.keys(groups).forEach(function (key) {
+      var members = groups[key];
+      if (members.length < COMPARE_MIN_UNITS) return;
+      var building = members[0].unit.building || NO_BUILDING;
+      var program = members[0].program || '';
+      out.groups.push({ building: building, program: program, units: members.length });
+      var add = function (member, order, setting, thisUnit, majority, total, mostText) {
+        out.lines.push({ building: building, program: program, unitRef: member.unit.ref, unit: unitLabel(member.unit), order: order, setting: setting, thisUnit: thisUnit, most: majority.count.toLocaleString() + ' of ' + total.toLocaleString() + ' units: ' + mostText });
+      };
+      var order = 0;
+      // Airflow setup: only the relation of the heating maximum to the cooling maximum, and an occupied minimum of 0 or empty.
+      var hasAirflow = members.filter(function (member) {
+        return SETTING_GROUPS[0].fields.some(function (pair) { return effectiveSetting(member, programValues, 'airflow', pair[0]) !== null; });
+      });
+      var relation = hasAirflow
+        .map(function (member) {
+          var heat = effectiveSetting(member, programValues, 'airflow', 'max_heat');
+          var cool = effectiveSetting(member, programValues, 'airflow', 'max_cool');
+          if (heat === null || cool === null || !isFinite(Number(heat)) || !isFinite(Number(cool)) || String(heat).trim() === '' || String(cool).trim() === '') return null;
+          var word = airflowRelation(heat, cool);
+          return { member: member, key: word, heat: numberText(heat), cool: numberText(cool) };
+        })
+        .filter(Boolean);
+      var relationMost = majorityOf(relation);
+      if (relationMost) {
+        relation.filter(function (entry) { return entry.key !== relationMost.key; }).forEach(function (entry) {
+          add(entry.member, order, 'Heating maximum against cooling maximum', entry.key + ' (' + entry.heat + ' CFM against ' + entry.cool + ' CFM)', relationMost, relation.length, relationMost.key);
+        });
+      }
+      order++;
+      var minimum = hasAirflow.map(function (member) {
+        var value = effectiveSetting(member, programValues, 'airflow', 'occ_min');
+        var empty = value === null || String(value).trim() === '' || Number(value) === 0;
+        return { member: member, key: empty ? '0 or empty' : 'More than 0', shown: empty ? (value === null || String(value).trim() === '' ? 'Empty' : '0 CFM') : numberText(value) + ' CFM' };
+      });
+      var minimumMost = majorityOf(minimum);
+      if (minimumMost) {
+        minimum.filter(function (entry) { return entry.key !== minimumMost.key; }).forEach(function (entry) {
+          add(entry.member, order, 'Occupied minimum', entry.shown, minimumMost, minimum.length, minimumMost.key);
+        });
+      }
+      order++;
+      // Temperature set points: the value of the unit against the value of most units.
+      SETTING_GROUPS[1].fields.forEach(function (pair) {
+        var entries = members
+          .map(function (member) {
+            var value = effectiveSetting(member, programValues, 'temperature', pair[0]);
+            return value === null || String(value).trim() === '' ? null : { member: member, key: numberText(value) };
+          })
+          .filter(Boolean);
+        var most = majorityOf(entries);
+        if (most) {
+          entries.filter(function (entry) { return entry.key !== most.key; }).forEach(function (entry) {
+            add(entry.member, order, pair[1], entry.key + ' ' + SETTING_GROUPS[1].unit, most, entries.length, most.key + ' ' + SETTING_GROUPS[1].unit);
+          });
+        }
+        order++;
+      });
+    });
+    var natural = function (a, b) { return a.localeCompare(b, 'en', { numeric: true }); };
+    out.lines.sort(function (a, b) { return natural(a.building, b.building) || natural(a.unit, b.unit) || a.order - b.order; });
+    out.groups.sort(function (a, b) { return natural(a.building, b.building) || natural(a.program, b.program); });
+    return out;
+  }
+
+  /** The relation of the heating maximum to the cooling maximum for the units of one building (the numbers the review of the airflow shows): { withCooling, above, equal, below }. */
+  function airflowRelationCounts(units, records, programValues, building) {
+    var out = { withCooling: 0, above: 0, equal: 0, below: 0 };
+    units.forEach(function (unit) {
+      var record = records[unit.ref];
+      if (!record || unit.building !== building) return;
+      var cool = effectiveSetting({ program: record.program, saved: record.saved || {} }, programValues, 'airflow', 'max_cool');
+      var heat = effectiveSetting({ program: record.program, saved: record.saved || {} }, programValues, 'airflow', 'max_heat');
+      if (cool === null || String(cool).trim() === '' || !isFinite(Number(cool))) return;
+      out.withCooling++;
+      if (heat === null || String(heat).trim() === '' || !isFinite(Number(heat))) return;
+      out[airflowRelation(heat, cool).toLowerCase()]++;
+    });
+    return out;
+  }
+
+  var COMPARE_COLUMNS = ['Building', 'Program', 'Area and room', 'Setting', 'This unit', 'Most units'];
+
+  /** The sheet of the compare list: the same lines and columns as the window. ExcelJS is passed in (as in ecBuildWorkbook of the Checklist). */
+  function compareWorkbook(ExcelJSLib, lines) {
+    var workbook = new ExcelJSLib.Workbook();
+    var sheet = workbook.addWorksheet('Compare settings', { views: [{ state: 'frozen', ySplit: 1 }] });
+    sheet.addRow(COMPARE_COLUMNS);
+    lines.forEach(function (line) {
+      sheet.addRow([line.building, line.program, line.unit, line.setting, line.thisUnit, line.most]);
+    });
+    sheet.getRow(1).font = { bold: true };
+    [28, 26, 40, 34, 36, 30].forEach(function (width, index) {
+      sheet.getColumn(index + 1).width = width;
+      sheet.getColumn(index + 1).alignment = { vertical: 'top', wrapText: true };
+    });
+    sheet.autoFilter = { from: { row: 1, column: 1 }, to: { row: Math.max(1, sheet.rowCount), column: COMPARE_COLUMNS.length } };
+    return workbook;
   }
 
   /** Units of one name against the rows of one name (one building). Area settles a shared name only when exactly one unit and one row have that area. */
@@ -757,7 +1062,7 @@
     dialog(
       'WebCTRL backup of ' + dateText(header.backupDate),
       body,
-      '<button type="button" class="btn btn-ghost btn-sm" data-bk-cancel>Cancel</button><button type="button" class="btn btn-ghost btn-sm" data-bk-import' + (nothing ? ' disabled' : '') + ' style="font-weight:700">' + (!review.matched.length ? 'Nothing matched' : nothing ? 'Nothing to import' : 'Import') + '</button>'
+      '<button type="button" class="btn btn-ghost btn-sm" data-bk-compare title="Units of the same building and program whose settings differ from most units. Nothing is saved.">Compare the settings</button><button type="button" class="btn btn-ghost btn-sm" data-bk-cancel>Cancel</button><button type="button" class="btn btn-ghost btn-sm" data-bk-import' + (nothing ? ' disabled' : '') + ' style="font-weight:700">' + (!review.matched.length ? 'Nothing matched' : nothing ? 'Nothing to import' : 'Import') + '</button>'
     );
   }
 
@@ -830,6 +1135,18 @@
     );
   }
 
+  /** Runs read(file) with the ready pack of the backup that holds the unit (facts.file); a toast says why when it cannot. */
+  function withReadyPack(facts, read) {
+    return listBackups().then(function (list) {
+      var file = (list.files || []).filter(function (one) { return one.name === facts.file; })[0];
+      if (!file || !file.pack || file.pack.state !== 'ready') {
+        showToast('The pack of this backup is not on this computer. Open "WebCTRL backup" in the Equipment Matrix to read it.', 'info');
+        return;
+      }
+      return read(file);
+    });
+  }
+
   /** Opens the list of the trend points of one unit under its line. The list is read from the reader now; it is not stored. */
   function openTrendList(pid, rowId, box) {
     var facts = factsOf(sget(KEY_PREFIX + pid, null), rowId);
@@ -842,12 +1159,7 @@
       showToast('The list of trend points opens on the computer that has the WebCTRL backup and the reader.', 'info');
       return Promise.resolve();
     }
-    return listBackups().then(function (list) {
-      var file = (list.files || []).filter(function (one) { return one.name === facts.file; })[0];
-      if (!file || !file.pack || file.pack.state !== 'ready') {
-        showToast('The pack of this backup is not on this computer. Open "WebCTRL backup" in the Equipment Matrix to read it.', 'info');
-        return;
-      }
+    return withReadyPack(facts, function (file) {
       return readerFetch('/backup/pack?name=' + encodeURIComponent(file.name) + '&file=trend-points.csv')
         .then(function (response) { return response.text(); })
         .then(function (text) {
@@ -857,6 +1169,134 @@
           showToast('The list of trend points could not be read from the reader.', 'error');
         });
     });
+  }
+
+  /** The line "Settings in WebCTRL" or "Changes by operators" of the unit details, with the link that opens it (nothing is stored). kind: 'settings' | 'changes'. */
+  function readLine(rowId, facts, kind) {
+    var settings = kind === 'settings';
+    return (
+      '<div style="font-size:12px;padding:2px 0"><span style="color:var(--text3)">' + (settings ? 'Settings in WebCTRL' : 'Changes by operators') + ' (backup of ' + _escHtml(facts.dateText) + '):</span> ' +
+      '<a href="#" data-bk-' + kind + '="' + _escHtml(rowId) + '" style="color:var(--accent);font-weight:600">' + (settings ? 'Show the settings' : 'Show the changes') + '</a><div data-bk-' + kind + '-list></div></div>'
+    );
+  }
+
+  /** Opens (or closes) the list of one unit under its line. read(file, facts) -> Promise of the HTML. The answer of the reader is shown now and not stored. */
+  function openReadList(pid, rowId, box, what, read) {
+    var facts = factsOf(sget(KEY_PREFIX + pid, null), rowId);
+    if (!facts || !box) return Promise.resolve();
+    if (box.firstChild) {
+      box.innerHTML = '';
+      return Promise.resolve();
+    }
+    if (!readerAvailable()) {
+      showToast('The ' + what + ' open on the computer that has the WebCTRL backup and the reader.', 'info');
+      return Promise.resolve();
+    }
+    return withReadyPack(facts, function (file) {
+      return read(file, facts).then(
+        function (html) { box.innerHTML = html; },
+        function () { showToast('The ' + what + ' could not be read from the reader.', 'error'); }
+      );
+    });
+  }
+  function openSettings(pid, rowId, box) {
+    return openReadList(pid, rowId, box, 'settings', function (file, facts) {
+      return readerFetch('/backup/unit-settings?name=' + encodeURIComponent(file.name) + '&ref=' + encodeURIComponent(facts.ref))
+        .then(function (response) { return response.json(); })
+        .then(function (info) { return settingsHtml(settingsTable(info), info.program); });
+    });
+  }
+  function openChanges(pid, rowId, box) {
+    return openReadList(pid, rowId, box, 'changes', function (file, facts) {
+      return readerFetch('/backup/unit-changes?name=' + encodeURIComponent(file.name) + '&ref=' + encodeURIComponent(facts.ref))
+        .then(function (response) { return response.json(); })
+        .then(function (result) { return changeListHtml(changeListOf(result)); });
+    });
+  }
+
+  /* ── the compare window (the window of the WebCTRL backup) ──────────────────────────────────────────────── */
+  var COMPARE_ID = 'bk-compare';
+
+  function compareHtml(compare) {
+    var buildings = compare.result.groups.map(function (group) { return group.building; }).filter(function (name, i, all) { return all.indexOf(name) === i; });
+    var shown = compare.result.lines.filter(function (line) { return !compare.filter || line.building === compare.filter; });
+    var cell = 'padding:2px 12px 2px 0;vertical-align:top;color:var(--text)';
+    var headCell = 'padding:2px 12px 2px 0;text-align:left;color:var(--text3)';
+    var shownGroups = compare.result.groups.filter(function (group) { return !compare.filter || group.building === compare.filter; });
+    var groupCount = shownGroups.length;
+    var unitCount = shownGroups.reduce(function (sum, group) { return sum + group.units; }, 0);
+    return (
+      para('Groups of ' + COMPARE_MIN_UNITS + ' units or more in the same building with the same program: <b>' + plural(groupCount, 'group', 'groups') + '</b>, <b>' + plural(unitCount, 'unit', 'units') + '</b>. A line is a unit that differs from most units of its group. The airflow lines give only the relation of the heating maximum to the cooling maximum, and an occupied minimum of 0 or empty. State of the server on ' + _escHtml(compare.dateText) + '.') +
+      '<label style="display:block;margin:0 0 8px;color:var(--text)">Building <select data-bk-compare-building aria-label="Building" style="font-size:12px;padding:3px 6px;background:var(--s2);border:1px solid var(--border);color:var(--text);border-radius:4px;max-width:100%">' +
+      '<option value="">All buildings</option>' +
+      buildings.map(function (name) { return '<option value="' + _escHtml(name) + '"' + (name === compare.filter ? ' selected' : '') + '>' + _escHtml(name) + '</option>'; }).join('') +
+      '</select></label>' +
+      para('<b data-bk-compare-count>' + shown.length.toLocaleString() + '</b> ' + (shown.length === 1 ? 'line.' : 'lines.') + (compare.result.missing ? ' ' + compare.result.missing.toLocaleString() + ' units have no settings record in the backup and are not compared.' : '')) +
+      (shown.length
+        ? '<table data-bk-compare-table style="border-collapse:collapse;font-size:12px;width:100%"><thead><tr>' + COMPARE_COLUMNS.map(function (name) { return '<th style="' + headCell + '">' + _escHtml(name) + '</th>'; }).join('') + '</tr></thead><tbody>' +
+          shown.map(function (line) {
+            return '<tr data-bk-compare-row>' + [line.building, line.program, line.unit, line.setting, line.thisUnit, line.most].map(function (text) { return '<td style="' + cell + ';word-break:break-word">' + _escHtml(text) + '</td>'; }).join('') + '</tr>';
+          }).join('') + '</tbody></table>'
+        : para('No unit differs from most units of its group.'))
+    );
+  }
+
+  function renderCompare() {
+    var compare = _bk.session && _bk.session.compare;
+    if (!compare) return;
+    var shown = compare.result.lines.filter(function (line) { return !compare.filter || line.building === compare.filter; });
+    _ecAirShow(COMPARE_ID, _ecAirDialogHtml(COMPARE_ID, 'Compare the settings, backup of ' + compare.dateText,
+      compareHtml(compare),
+      '<button type="button" class="btn btn-ghost btn-sm" data-bk-compare-close>Close</button><button type="button" class="btn btn-ghost btn-sm" data-bk-compare-xlsx' + (shown.length ? '' : ' disabled') + ' style="font-weight:700">Download Excel</button>'));
+  }
+
+  /** Reads the settings of all units of the pack and compares them. Nothing is stored. The program values come from the reader (it holds the 29 MB file of the programs). */
+  function openCompare() {
+    var session = _bk.session;
+    if (!session || session.stage !== 'review') return Promise.resolve();
+    var file = session.pack.file;
+    var read = function (url, asText) {
+      return readerFetch(url).then(function (response) { return asText ? response.text() : response.json(); });
+    };
+    showToast('Reading the settings of the units...', 'info');
+    return Promise.all([
+      read('/backup/pack?name=' + encodeURIComponent(file.name) + '&file=settings-small.jsonl', true),
+      read('/backup/program-values?name=' + encodeURIComponent(file.name), false),
+    ]).then(
+      function (answers) {
+        var records = {};
+        parseJsonl(answers[0]).records.forEach(function (one) { records[one.ref] = { program: one.program, saved: one.saved || {} }; });
+        session.compare = { filter: '', dateText: dateText(session.pack.info._header.backupDate), result: compareSettings(session.pack.units, records, answers[1].programs) };
+        renderCompare();
+      },
+      function () {
+        showToast('The settings could not be read from the reader. The pack may be an older one: open the backup again.', 'error');
+      }
+    );
+  }
+
+  function exportCompare() {
+    var compare = _bk.session && _bk.session.compare;
+    if (!compare) return Promise.resolve();
+    var shown = compare.result.lines.filter(function (line) { return !compare.filter || line.building === compare.filter; });
+    return chLoadLib('exceljs').then(
+      function () {
+        return compareWorkbook(ExcelJS, shown).xlsx.writeBuffer().then(function (buffer) {
+          var url = URL.createObjectURL(new Blob([buffer], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }));
+          var link = document.createElement('a');
+          link.href = url;
+          link.download = 'webctrl-backup-compare-settings-' + _bk.session.pid + '.xlsx';
+          document.body.appendChild(link);
+          link.click();
+          document.body.removeChild(link);
+          URL.revokeObjectURL(url);
+          showToast('Exported ' + shown.length.toLocaleString() + ' lines');
+        });
+      },
+      function () {
+        showToast('Excel library not loaded', 'error');
+      }
+    );
   }
 
   /** The block of the unit details (Equipment Matrix) with the backup facts of one row, with the backup date. '' when no backup holds the row. */
@@ -873,6 +1313,8 @@
       line('Area', row.bacnetLocation ? BasDiff.areaParts(row.bacnetLocation).join(' / ') || 'Building level' : 'Not set') +
       (facts.trendPoints === null ? '' : trendLine(row.id, facts)) +
       line('Control program', facts.program || 'Not in the backup') +
+      readLine(row.id, facts, 'settings') +
+      readLine(row.id, facts, 'changes') +
       line('Air handler', air ? air.source : 'Not known') +
       line('Occupancy sensor units', facts.occupancy.length ? facts.occupancy.join(', ') : 'None') +
       line('Notes', facts.notes || 'None') +
@@ -899,12 +1341,7 @@
       showToast('The backup pictures open on the computer that has the WebCTRL backup and the reader.', 'info');
       return Promise.resolve();
     }
-    return listBackups().then(function (list) {
-      var file = (list.files || []).filter(function (one) { return one.name === facts.file; })[0];
-      if (!file || !file.pack || file.pack.state !== 'ready') {
-        showToast('The pack of this backup is not on this computer. Open "WebCTRL backup" in the Equipment Matrix to read it.', 'info');
-        return;
-      }
+    return withReadyPack(facts, function (file) {
       return loadPack(file).then(function (pack) {
         var pictures = pack.pictures.filter(function (picture) { return picture.ref === facts.ref && picture.kind === kind; });
         if (!pictures.length) return showToast('The backup holds no picture of this kind for this unit.', 'info');
@@ -960,6 +1397,23 @@
         event.preventDefault();
         return openTrendList(window._emActivePid, trends.getAttribute('data-bk-trends'), trends.parentNode.querySelector('[data-bk-trend-list]'));
       }
+      var settings = target.closest('[data-bk-settings]');
+      if (settings) {
+        event.preventDefault();
+        return openSettings(window._emActivePid, settings.getAttribute('data-bk-settings'), settings.parentNode.querySelector('[data-bk-settings-list]'));
+      }
+      var changes = target.closest('[data-bk-changes]');
+      if (changes) {
+        event.preventDefault();
+        return openChanges(window._emActivePid, changes.getAttribute('data-bk-changes'), changes.parentNode.querySelector('[data-bk-changes-list]'));
+      }
+      if (target.closest('[data-bk-compare]')) return openCompare();
+      if (target.closest('[data-bk-compare-close]')) {
+        var compareBox = document.getElementById(COMPARE_ID);
+        if (compareBox) compareBox.remove();
+        return;
+      }
+      if (target.closest('[data-bk-compare-xlsx]')) return exportCompare();
       var picture = target.closest('[data-bk-pictures]');
       if (picture) {
         event.preventDefault();
@@ -969,6 +1423,10 @@
     document.addEventListener('change', function (event) {
       var target = event.target;
       if (!target || !target.getAttribute || !_bk.session || _bk.session.stage !== 'review') return;
+      if (target.hasAttribute('data-bk-compare-building')) {
+        if (_bk.session.compare) _bk.session.compare.filter = target.value;
+        return renderCompare();
+      }
       var building = target.getAttribute('data-bk-building');
       if (building !== null) {
         _bk.session.map[building] = target.value;
@@ -995,6 +1453,18 @@
     dateText: dateText,
     dateOfFileName: dateOfFileName,
     unitLocation: unitLocation,
+    locationKey: locationKey,
+    SETTING_GROUPS: SETTING_GROUPS,
+    settingOfKey: settingOfKey,
+    settingsTable: settingsTable,
+    settingsHtml: settingsHtml,
+    changeListOf: changeListOf,
+    changeListHtml: changeListHtml,
+    compareSettings: compareSettings,
+    airflowRelationCounts: airflowRelationCounts,
+    compareWorkbook: compareWorkbook,
+    openSettings: openSettings,
+    openChanges: openChanges,
     unitArea: unitArea,
     unitLabel: unitLabel,
     proposeBuildingMap: proposeBuildingMap,

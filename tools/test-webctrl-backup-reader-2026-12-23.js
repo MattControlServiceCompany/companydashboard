@@ -157,6 +157,47 @@ async function main() {
   check(pictureText.status === 404, 'E6 a file that is not a PNG is not served as a picture (status ' + pictureText.status + ')');
   const noPack = await request(port, 'GET', '/backup/pack?name=' + encodeURIComponent('test_site_20260201_0500_full.zip') + '&file=units.jsonl');
   check(noPack.status === 404, 'E7 a backup with no pack serves nothing (status ' + noPack.status + ')');
+  // G: the unit routes (settings, program values, operator changes). SYNTHETIC files written into the pack folder by the test.
+  const packDir = path.join(packFolder, folders[0]);
+  const jsonl = (records) => '{"_header":{}}\n' + records.map((one) => JSON.stringify(one)).join('\n') + '\n';
+  const unitOf = (ref, name, area) => ({ ref: ref, name: name, path: ['Test Site', 'Test Building 1', area], program: 'prog_a', building: 'Test Building 1' });
+  fs.writeFileSync(path.join(packDir, 'units.jsonl'), jsonl([unitOf('#room_1', 'Room 101 - VAV-1', 'First Floor'), unitOf('#room_2', 'Room 102 - VAV-2', 'First Floor'), unitOf('#twin_a', 'Room 103 - VAV-3', 'Second Floor'), unitOf('#twin_b', 'Room 103 - VAV-3', 'Second Floor')]));
+  fs.writeFileSync(path.join(packDir, 'settings-small.jsonl'), jsonl([
+    { ref: '#room_1', program: 'prog_a', saved: { 'airflow/flow_tab/max_cool': '1600', 'airflow/flow_tab/max_heat': '1700', 'other/changed': '8', 'program/par_stamp': '1' } },
+    { ref: '#room_2', program: 'prog_a', saved: {} },
+  ]));
+  fs.writeFileSync(path.join(packDir, 'program-defaults.jsonl'), jsonl([
+    { program: 'prog_b', units: 0, default: { 'airflow/flow_tab/max_cool': '1' } },
+    { program: 'prog_a', units: 2, default: { 'airflow/flow_tab/max_cool': '1500', 'airflow/flow_tab/max_heat': '900', 'airflow/flow_tab/occ_min': '300', 'setpoint/setpoints/occupied_cooling': '74', 'other/changed': '7', 'other/not_changed': '6' } },
+  ]));
+  fs.writeFileSync(
+    path.join(packDir, 'audit-log.csv'),
+    'Date,Description,Details,Location,Operator\n' +
+      '12/22/2025 6:54:04 AM,Edited Graphics,"setpoint/setpoints/occupied_heating changed from ""69"" to ""70""\nairflow/flow_tab/max_cool changed from ""1500"" to ""1600""",/Test Site/Test Building 1/First Floor/Room 101 - VAV-1,Test Operator (top)\n' +
+      '12/20/2025 3:00:00 AM,Deleted all expired schedules,,-,System\n' +
+      '1/5/2026 8:00:00 AM,Download Request,,/test site/TEST building 1/First Floor/room 101 - vav-1 ,Test Operator (top)\n' +
+      '1/6/2026 8:00:00 AM,Edited Properties,x changed to "1",/Test Site/Test Building 1/Second Floor/Room 103 - VAV-3,Test Operator (top)\n'
+  );
+  const unit1 = await request(port, 'GET', '/backup/unit-settings?name=' + first_zip + '&ref=' + encodeURIComponent('#room_1'));
+  check(unit1.status === 200 && unit1.json.program === 'prog_a' && unit1.json.saved['airflow/flow_tab/max_cool'] === '1600', 'G1 unit-settings gives the program and the saved values of one unit');
+  check(JSON.stringify(Object.keys(unit1.json.default).sort()) === JSON.stringify(['airflow/flow_tab/max_cool', 'airflow/flow_tab/max_heat', 'airflow/flow_tab/occ_min', 'other/changed', 'setpoint/setpoints/occupied_cooling']), 'G2 the program values are only the airflow and set point settings and the keys that the unit saved: ' + Object.keys(unit1.json.default).join(', '));
+  const noRef = await request(port, 'GET', '/backup/unit-settings?name=' + first_zip + '&ref=' + encodeURIComponent('../units.jsonl'));
+  check(noRef.status === 404, 'G3 a ref that is not a unit of the pack (a path) is refused (status ' + noRef.status + ')');
+  const noBackup = await request(port, 'GET', '/backup/unit-settings?name=' + encodeURIComponent('test_site_20260201_0500_full.zip') + '&ref=%23room_1');
+  check(noBackup.status === 404, 'G4 a backup with no pack answers 404 (status ' + noBackup.status + ')');
+  const values = await request(port, 'GET', '/backup/program-values?name=' + first_zip);
+  check(values.status === 200 && Object.keys(values.json.programs).sort().join() === 'prog_a,prog_b' && Object.keys(values.json.programs.prog_a).length === 4 && values.json.programs.prog_a['airflow/flow_tab/occ_min'] === '300', 'G5 program-values gives the 4 airflow and set point values of each program (not the other keys)');
+  const changes1 = await request(port, 'GET', '/backup/unit-changes?name=' + first_zip + '&ref=%23room_1');
+  check(changes1.status === 200 && changes1.json.shared === 1 && changes1.json.rows.length === 2 && changes1.json.location === '/Test Site/Test Building 1/First Floor/Room 101 - VAV-1', 'G6 unit-changes: the records with exactly the location of the unit (2, the second one with another letter case and a space): ' + JSON.stringify(changes1.json && changes1.json.rows.length));
+  check(changes1.json.rows.some((row) => row[2].split('\n').length === 2), 'G7 a Details text with a line break stays one record with both lines');
+  const changesTwin = await request(port, 'GET', '/backup/unit-changes?name=' + first_zip + '&ref=%23twin_a');
+  check(changesTwin.status === 200 && changesTwin.json.shared === 2 && changesTwin.json.rows.length === 0, 'G8 two units with the same location: shared 2 and no records (the log cannot tell them apart)');
+  const changesNone = await request(port, 'GET', '/backup/unit-changes?name=' + first_zip + '&ref=%23room_2');
+  check(changesNone.status === 200 && changesNone.json.shared === 1 && changesNone.json.rows.length === 0, 'G9 a unit with no record in the log: shared 1 and no records');
+  const changesBadRef = await request(port, 'GET', '/backup/unit-changes?name=' + first_zip + '&ref=nothing');
+  check(changesBadRef.status === 404, 'G10 unit-changes with a ref that is not in the pack is refused (status ' + changesBadRef.status + ')');
+  const postUnit = await request(port, 'POST', '/backup/unit-settings?name=' + first_zip + '&ref=%23room_1', LOCAL);
+  check(postUnit.status === 405, 'G11 POST on the unit routes is refused (status ' + postUnit.status + ')');
   // D9: a changed zip is a new pack
   const future = new Date(Date.now() + 60000);
   fs.utimesSync(path.join(backupFolder, 'test_site_20260101_0500_full.zip'), future, future);

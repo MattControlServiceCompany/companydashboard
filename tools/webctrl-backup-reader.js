@@ -5,18 +5,163 @@
 //   POST /backup/build?name=<zip name> -> starts the build (one at a time). The request needs a local Origin header.
 //   GET  /backup/pack?name=<zip>&file=<one of PACK_FILES>
 //   GET  /backup/picture?name=<zip>&file=<a PNG of the pictures folder of the pack>
+//   GET  /backup/unit-settings?name=<zip>&ref=<unit ref>  -> { program, saved, default } of ONE unit (default = the values of its program for the keys of "saved" and of the airflow and set point settings)
+//   GET  /backup/program-values?name=<zip>                -> { programs: { <program>: { <key>: <value> } } } the airflow and set point values of every program (for the compare list)
+//   GET  /backup/unit-changes?name=<zip>&ref=<unit ref>   -> { location, shared, rows: [[Date, Description, Details, Location, Operator]] } the records of audit-log.csv whose Location is exactly the location of ONE unit
+// The three routes read program-defaults.jsonl and audit-log.csv inside the reader (29 MB and 24 MB): the browser never loads them. No name or path from the request reaches the file system.
 // Folders: env CH_BACKUP_DIR / CH_BACKUP_PACK_DIR, else "backupFolder" / "backupPackFolder" of the reader config file. A missing folder answers "not set".
 // Test hooks: env CH_BACKUP_SCRIPT (the script to run instead of tools/webctrl-backup-pack.py), CH_BACKUP_PYTHON (the python program).
 'use strict';
 const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
+const vm = require('vm');
 const { spawn } = require('child_process');
+const BasBackup = require('../app/bas-backup.js'); // the owner of the setting groups and of the location key
 
 const ZIP_PATTERN = /_full\.zip$/i;
 const PACK_FILES = ['units.jsonl', 'air-handlers.csv', 'picture-list.csv', 'settings-small.jsonl', 'schedules.jsonl', 'audit-log.csv', 'trend-points.csv', 'pack-info.json'];
 const PICTURE_PATTERN = /^[A-Za-z0-9._-]+\.png$/;
 const DEFAULT_SCRIPT = path.join(__dirname, 'webctrl-backup-pack.py');
+const LOG_HEAD = ['Date', 'Description', 'Details', 'Location', 'Operator'];
+
+/** The one CSV reader of the site (lib/csv-parser.js has no module export: it is run in its own context, as the tests do). */
+function loadCsvParser() {
+  const sandbox = {};
+  vm.runInNewContext(fs.readFileSync(path.join(__dirname, '..', 'lib', 'csv-parser.js'), 'utf8'), sandbox);
+  return sandbox.csvParseText;
+}
+
+function readJsonlRecords(file) {
+  return fs
+    .readFileSync(file, 'utf8')
+    .split(/\r?\n/)
+    .filter((line) => line.trim())
+    .map((line) => JSON.parse(line))
+    .filter((one) => !one._header);
+}
+
+/** The line of every program in program-defaults.jsonl as { program: [start, length] } (bytes). The 29 MB are read once to find the lines, then only one line at a time. */
+function indexDefaults(file) {
+  const buffer = fs.readFileSync(file);
+  const index = {};
+  let start = 0;
+  while (start < buffer.length) {
+    let end = buffer.indexOf(10, start);
+    if (end < 0) end = buffer.length;
+    const head = buffer.toString('utf8', start, Math.min(end, start + 400));
+    const found = /^\{"program":("(?:[^"\\]|\\.)*")/.exec(head);
+    if (found) index[JSON.parse(found[1])] = [start, end - start];
+    start = end + 1;
+  }
+  return index;
+}
+
+function readLine(file, span) {
+  const fd = fs.openSync(file, 'r');
+  try {
+    const buffer = Buffer.alloc(span[1]);
+    fs.readSync(fd, buffer, 0, span[1], span[0]);
+    return JSON.parse(buffer.toString('utf8'));
+  } finally {
+    fs.closeSync(fd);
+  }
+}
+
+/** What the three unit routes read from ONE pack folder (each part is read when it is first asked for and kept while the reader runs). */
+function createPackReader(folder) {
+  const parts = {};
+  const once = (key, make) => (parts[key] = parts[key] || make());
+  const file = (name) => path.join(folder, name);
+  const settings = () => once('settings', () => {
+    const map = new Map();
+    readJsonlRecords(file('settings-small.jsonl')).forEach((one) => map.set(one.ref, { program: one.program, saved: one.saved || {} }));
+    return map;
+  });
+  const units = () => once('units', () => {
+    const map = new Map();
+    const shared = new Map(); // location key -> number of units with that exact location
+    readJsonlRecords(file('units.jsonl')).forEach((unit) => {
+      map.set(unit.ref, unit);
+      const key = BasBackup.locationKey(BasBackup.unitLocation(unit) + '/' + unit.name);
+      shared.set(key, (shared.get(key) || 0) + 1);
+    });
+    return { map: map, shared: shared };
+  });
+  const defaultsIndex = () => once('defaultsIndex', () => indexDefaults(file('program-defaults.jsonl')));
+  const defaultsOf = (program) => {
+    const span = defaultsIndex()[program];
+    return span ? readLine(file('program-defaults.jsonl'), span).default || {} : null;
+  };
+  const programValues = () => once('programValues', () => {
+    const out = {};
+    Object.keys(defaultsIndex()).forEach((program) => {
+      const values = {};
+      const all = defaultsOf(program);
+      Object.keys(all).forEach((key) => {
+        if (BasBackup.settingOfKey(key)) values[key] = all[key];
+      });
+      out[program] = values;
+    });
+    return out;
+  });
+  const log = () => once('log', () => {
+    const parse = loadCsvParser();
+    const text = fs.readFileSync(file('audit-log.csv')); // bytes: the new line (10) and the quote mark (34) are single bytes in UTF-8
+    const byLocation = new Map();
+    // The file is read in pieces of about 100 KB that end at the end of a record (an even number of quote marks), so that the reader never holds all 110,000 records at once.
+    let from = 0;
+    let first = true;
+    while (from < text.length) {
+      let to = Math.min(text.length, from + 100000);
+      while (to < text.length) {
+        const lineEnd = text.indexOf(10, to);
+        to = lineEnd < 0 ? text.length : lineEnd + 1;
+        let quotes = 0;
+        for (let at = text.indexOf(34, from); at >= 0 && at < to; at = text.indexOf(34, at + 1)) quotes++;
+        if (quotes % 2 === 0) break;
+      }
+      const rows = parse(text.toString('utf8', from, to));
+      from = to;
+      if (first) {
+        first = false;
+        if (rows[0].map((cell) => String(cell).trim()).join('|') !== LOG_HEAD.join('|')) throw new Error('The audit log has other columns than expected.');
+        rows.shift();
+      }
+      rows.forEach((row) => {
+        if (row.length < 5 || !row[3] || row[3] === '-') return;
+        const key = BasBackup.locationKey(row[3]);
+        if (!byLocation.has(key)) byLocation.set(key, []);
+        byLocation.get(key).push(JSON.stringify(row.slice(0, 5))); // kept as flat text: the cells of the parser are chains of one-letter pieces that use many times their size
+      });
+    }
+    return byLocation;
+  });
+  return {
+    unitSettings(ref) {
+      const one = settings().get(ref);
+      if (!one) return null;
+      const all = defaultsOf(one.program);
+      const wanted = {};
+      if (all) {
+        Object.keys(all).forEach((key) => {
+          if (Object.prototype.hasOwnProperty.call(one.saved, key) || BasBackup.settingOfKey(key)) wanted[key] = all[key];
+        });
+      }
+      return { program: one.program, saved: one.saved, default: wanted, programKnown: !!all };
+    },
+    programValues() {
+      return { programs: programValues() };
+    },
+    unitChanges(ref) {
+      const unit = units().map.get(ref);
+      if (!unit) return null;
+      const key = BasBackup.locationKey(BasBackup.unitLocation(unit) + '/' + unit.name);
+      const shared = units().shared.get(key) || 0;
+      return { location: BasBackup.unitLocation(unit) + '/' + unit.name, shared: shared, rows: shared > 1 ? [] : (log().get(key) || []).map((text) => JSON.parse(text)) };
+    },
+  };
+}
 
 function contentTypeOf(file) {
   if (file.endsWith('.json') || file.endsWith('.jsonl')) return 'application/json; charset=utf-8';
@@ -32,6 +177,7 @@ function createBackupService(options) {
   const isLocalOrigin = options.isLocalOrigin;
   let running = null; // { name, startedAt, message }
   const failed = {}; // pack folder name -> message of the last failed build (this run of the reader only)
+  const packReaders = {}; // pack folder name -> createPackReader
 
   const isSet = () => !!backupFolder && !!packFolder && fs.existsSync(backupFolder) && fs.statSync(backupFolder).isDirectory();
 
@@ -134,6 +280,20 @@ function createBackupService(options) {
       startBuild(entry);
       return send(202, { pack: packState(entry) }), true;
     }
+    if ((action === 'unit-settings' || action === 'program-values' || action === 'unit-changes') && req.method === 'GET') {
+      const entry = path.basename(name) === name ? entryOf(name) : null;
+      if (!entry || packState(entry).state !== 'ready') return send(404, { error: 'That name has no pack.' }), true;
+      const folder = packName(entry);
+      const reader = (packReaders[folder] = packReaders[folder] || createPackReader(path.join(packFolder, folder)));
+      try {
+        const ref = url.searchParams.get('ref') || '';
+        const answer = action === 'program-values' ? reader.programValues() : action === 'unit-settings' ? reader.unitSettings(ref) : reader.unitChanges(ref);
+        if (!answer) return send(404, { error: 'That unit is not in the pack.' }), true;
+        return send(200, answer), true;
+      } catch (e) {
+        return send(404, { error: 'The pack does not hold what this needs: ' + e.message }), true;
+      }
+    }
     if ((action === 'pack' || action === 'picture') && req.method === 'GET') {
       const entry = path.basename(name) === name ? entryOf(name) : null;
       if (!entry || packState(entry).state !== 'ready') return send(404, { error: 'That name has no pack.' }), true;
@@ -154,4 +314,4 @@ function createBackupService(options) {
   return { handle: handle, list: list, isSet: isSet, packName: packName };
 }
 
-module.exports = { createBackupService, PACK_FILES };
+module.exports = { createBackupService, createPackReader, PACK_FILES };
