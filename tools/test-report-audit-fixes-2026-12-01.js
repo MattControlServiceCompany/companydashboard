@@ -110,7 +110,7 @@ store.en_presented_savings = [
 const ytd = (quarter) => {
   const d = {
     project: { id: 7 },
-    period: { type: 'quarterly', quarter, year: 2026, yearMonths: quarter === 1 ? ['2026-01', '2026-02', '2026-03'] : ['2026-04', '2026-05', '2026-06'] },
+    period: { type: 'quarterly', quarter, year: 2026, yearMonths: quarter === 1 ? ['2026-01', '2026-02', '2026-03'] : ['2026-04', '2026-05', '2026-06'], lastYm: quarter === 1 ? '2026-03' : '2026-06' },
     buildings: [{ id: 'b1' }],
     printed: null,
   };

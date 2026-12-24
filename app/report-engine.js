@@ -227,12 +227,17 @@ function collectReportData(projId, buildingIds, reportDateStr, reportType, selec
   const periodMonths = reportYMs.length;
   const reportStart = reportYMs[0] || '';
   const reportEnd = reportYMs[reportYMs.length - 1] || '';
-  // The last month a quarterly report covers (its quarter end); '' for any other report type.
-  // EUI months after it are not in the report (their weather and bills are partial) and never enter the EUI.
-  const reportEndYM =
-    reportType === 'quarterly' && reportYMs._qStartMo
-      ? reportYMs._qYear + '-' + String(reportYMs._qStartMo + 2).padStart(2, '0')
-      : '';
+  // The last month a report covers: the end of its quarter, of its year or of the chosen period; '' for a report to date.
+  // A month after it is not in the report: it never enters the EUI or the cumulative savings, so a report of a past period
+  // does not change when later bills arrive.
+  let reportEndYM = '';
+  if (reportType === 'quarterly' && reportYMs._qStartMo) {
+    reportEndYM = reportYMs._qYear + '-' + String(reportYMs._qStartMo + 2).padStart(2, '0');
+  } else if (reportType === 'annual' && reportEnd && reportStart.slice(0, 4) === reportEnd.slice(0, 4)) {
+    reportEndYM = reportEnd.slice(0, 4) + '-12';
+  } else if (reportType === 'custom' && selectedPeriod && selectedPeriod.endYm) {
+    reportEndYM = selectedPeriod.endYm;
+  }
 
   // Build period label
   let periodLabel = '';
@@ -700,12 +705,12 @@ function collectReportData(projId, buildingIds, reportDateStr, reportType, selec
   // it is left out of the period total and of the cumulative, and named here for the page to say so.
   const _periodBill = billableSavingsWithPresented(projId, _reportYMsSorted, perBldgSavByYM);
   totSavings = _periodBill.total;
-  // A quarterly report's cumulative stops at its own quarter end: a month after it (for example an October gas
-  // bill read in a Q3 report) belongs to a quarter not billed yet and must not enter the billed-to-date figure.
+  // The cumulative stops at the end of the report (reportEndYM): a month after it (for example an October gas bill read in
+  // a Q3 report) belongs to a period not billed yet and must not enter the billed-to-date figure.
   const _cumBill = billableSavingsWithPresented(
     projId,
     Array.from(new Set(Object.values(perBldgSavByYM).flatMap((m2) => Object.keys(m2))))
-      .filter((ym) => reportType !== 'quarterly' || !reportEndYM || ym <= reportEndYM)
+      .filter((ym) => !reportEndYM || ym <= reportEndYM)
       .sort(),
     perBldgSavByYM,
   );
@@ -1074,6 +1079,7 @@ function collectReportData(projId, buildingIds, reportDateStr, reportType, selec
       label: periodLabel,
       reportDate: reportDateStr || '',
       yearMonths: reportYMs.slice(),
+      lastYm: reportEndYM, // the last month of the report ('' = a report to date)
     },
     buildings: buildingsData,
     totals: {
@@ -8665,9 +8671,9 @@ function rptPageYearToDate(n, d) {
     var map = _rptBuildingMonthMap(b);
     Object.keys(map).forEach(function (ym) {
       if (String(periodYear) !== ym.slice(0, 4)) return;
-      // A quarterly report stops at the end of its quarter (months billed after it are not part of this report).
+      // The table stops at the last month of the report (months billed after it are not part of it).
       // A presented report stops there too: a Q1 report shows January to March only, a Q2 report January to June.
-      if (d.period.type === 'quarterly' && ym > periodYear + '-' + String((d.period.quarter || 4) * 3).padStart(2, '0')) return;
+      if (d.period.lastYm && ym > d.period.lastYm) return;
       if (!_moData[ym]) _moData[ym] = { bl: 0, cur: 0, sav: 0, trueSav: 0 };
       _moData[ym].bl += map[ym].bl;
       _moData[ym].cur += map[ym].cur;
@@ -10152,6 +10158,7 @@ function rptPageBuildingSummary(n, d, b, opts) {
   function buildFullYear(monthlyArr, blMap, blField) {
     var curByCalMo = {};
     (monthlyArr || []).forEach(function (mo) {
+      if (mo.month.slice(0, 4) !== _chartYear) return; // the list holds every month with a bill: January of the next year is not January of this chart
       var cm = parseInt(mo.month.split('-')[1]) - 1;
       curByCalMo[cm] = mo;
     });
@@ -11008,15 +11015,14 @@ function rptPageElectric(n, d) {
     var blMap = (b.baselineMaps && b.baselineMaps.elecByMo) || {};
     var curByMo = {};
     _scopeMonthlyToPeriod(b.electric.monthly, _elecPeriodYMs).forEach(function (mo) {
-      var idx = parseInt(mo.month.split('-')[1], 10) - 1;
-      curByMo[idx] = mo;
+      curByMo[mo.month] = mo;
     });
     _elecPeriodYMs.forEach(function (_ym) {
       var _mi = parseInt(_ym.split('-')[1], 10) - 1;
       var blKwh = (blMap[_mi] && blMap[_mi].kwh) || 0;
       var blKw =
         (blMap[_mi] && (getBillSavingsKw(blMap[_mi]) || blMap[_mi].kw || blMap[_mi].kwPeak)) || 0;
-      var curMo = curByMo[_mi];
+      var curMo = curByMo[_ym];
       if (curMo) {
         // Reporting-period month: prefer the stored bl from the monthly entry
         blKwh = curMo.bl || blKwh;
@@ -11345,13 +11351,12 @@ function rptPageGas(n, d) {
     var blMap = (b.baselineMaps && b.baselineMaps.gasByMo) || {};
     var curByMo = {};
     _scopeMonthlyToPeriod(b.gas.monthly, _gasPeriodYMs).forEach(function (mo) {
-      var idx = parseInt(mo.month.split('-')[1], 10) - 1;
-      curByMo[idx] = mo;
+      curByMo[mo.month] = mo;
     });
     _gasPeriodYMs.forEach(function (_ym) {
       var _mi = parseInt(_ym.split('-')[1], 10) - 1;
       var blTherms = blMap[_mi]?.therms ?? 0;
-      var curMo = curByMo[_mi];
+      var curMo = curByMo[_ym];
       if (curMo) blTherms = curMo.bl || blTherms;
       thermsByMonth[_ym].bl += blTherms;
       thermsByMonth[_ym].cur += curMo ? curMo.cur || 0 : 0;
@@ -11612,13 +11617,12 @@ function rptPagePropane(n, d) {
     var blMap = (b.baselineMaps && b.baselineMaps.propaneByMo) || {};
     var curByMo = {};
     _scopeMonthlyToPeriod(b.propane.monthly, _propPeriodYMs).forEach(function (mo) {
-      var idx = parseInt(mo.month.split('-')[1], 10) - 1;
-      curByMo[idx] = mo;
+      curByMo[mo.month] = mo;
     });
     _propPeriodYMs.forEach(function (_pym2) {
       var _pmi = parseInt(_pym2.split('-')[1], 10) - 1;
       var blGal = blMap[_pmi]?.gallons ?? 0;
-      var curMo = curByMo[_pmi];
+      var curMo = curByMo[_pym2];
       if (curMo) blGal = curMo.bl || blGal;
       galByMonth[_pym2].bl += blGal;
       galByMonth[_pym2].cur += curMo ? curMo.cur || 0 : 0;

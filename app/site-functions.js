@@ -2540,6 +2540,12 @@ async function siteResetAllMeterTableSettings() {
    site-ui.js delegates to this array and should NOT maintain its own copy.
 */
 var RELEASE_NOTES = [
+  { v: 'v2026.12.24.507', date: '2026-12-24', title: 'Baseline table of a building adds every meter',
+    items: [
+      { type: 'fix', text: 'Utility Data, Baseline Data of a building: the table, the rates and the chart add every meter of a fuel. Before, they showed only the first electric, gas, water or propane meter. A meter that is marked "Not in baseline" is left out and named above the table, as in the project Baseline panel.' },
+      { type: 'fix', text: 'Baseline Data of a building: when one bill covers several months (an annual bill), the cost cells show a dash and the reason. Before, they showed $0.00. The panel also says when a meter has no baseline months and the table shows the last 12 months.' },
+      { type: 'fix', text: 'Reports for dates that you choose, and annual reports: bills after the last month of the report do not change its pages. The energy use intensity, the savings to date and the year-to-date table stop at that month. Quarterly reports did this already.' },
+    ] },
   { v: 'v2026.12.24.506', date: '2026-12-24', title: 'Savings tables show one year and one baseline',
     items: [
       { type: 'feature', text: 'Energy Graphics (Performance Verification) and Utility Data (Performance of a project and of a building): from the second year with savings on, a "Savings year" list selects the year of the month table. Without it, January of two years would add up beside one baseline January.' },
