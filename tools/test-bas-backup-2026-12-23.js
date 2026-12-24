@@ -212,5 +212,35 @@ eq(BasBackup.factsOf(both, 'no such row'), null, 'a row that no backup holds has
 eq(BasBackup.dateOfFileName('test_x_20261201_0500_full.zip'), '2026-12-01', 'the date of a backup file name');
 check(BasBackup.isImported(both, 'test_site_20261201_0500_full.zip') && !BasBackup.isImported(both, 'test_site_20270101_0500_full.zip'), 'a backup file is "imported" only when the record holds it');
 
+console.log('[I. the trend points of WebCTRL]');
+// trend-points.csv as the reader serves it, split into a table (the site reads it with csvParseText). SYNTHETIC points.
+const trendTable = [
+  ['tid', 'unit_ref', 'point_path', 'source_property', 'oldest_sample', 'newest_sample', 'record_count'],
+  ['1', '#room_101_vav_1', 'zone_temp/trend_log', '', '2026-10-01 00:00:00.00', '2026-11-01 08:00:00.00', '1200'],
+  ['2', '#room_101_vav_1', 'airflow/trend_log', '', '2026-10-01 00:00:00.00', '2026-10-20 12:00:00.00', '300'],
+  ['3', '#room_101_vav_1', 'occupancy_sensor_trend', '', '2026-10-31 00:00:00.00', '2026-10-31 00:00:00.00', '1'],
+  ['4', '#room_102_vav_2', 'zone_temp/trend_log', '', '2026-11-01 00:00:00.00', '2026-12-01 00:00:00.00', '40'],
+  ['5', '#nobody', 'x/trend_log', '', '2026-11-01 00:00:00.00', '2026-12-01 00:00:00.00', '2'],
+].filter((cells, i) => !(PLANT && i === 3));
+const trendPoints = BasBackup.parseTrendPoints(trendTable);
+eq(trendPoints.length, 5, 'every row of trend-points.csv is read (internal trends too)');
+const trendCounts = BasBackup.trendCountsOf(trendPoints);
+eq([trendCounts['#room_101_vav_1'], trendCounts['#room_102_vav_2'], trendCounts['#nobody']], [3, 1, 1], 'the count of trend points of each unit');
+const withTrends = BasBackup.withBackup(null, Object.assign({}, args, { trendCounts }));
+const trendUnits = withTrends.servers.test_server_one.units;
+eq([trendUnits[M1 + '||Room 101 - VAV-1'].trendPoints, trendUnits[M1 + '||Room 102 - VAV-2'].trendPoints, trendUnits[M1 + '||AHU-1'].trendPoints], [3, 1, 0], 'the record holds the count of each matched unit (0 when the backup has none); the list is not in it');
+check(JSON.stringify(withTrends).indexOf('zone_temp') === -1, 'no name of a trend point is saved in the record');
+eq(BasBackup.factsOf(withTrends, M1 + '||Room 101 - VAV-1').trendPoints, 3, 'facts: the count of trend points');
+eq(BasBackup.factsOf(record, M1 + '||Room 101 - VAV-1').trendPoints, null, 'a record imported before the counts has no count (null, not 0)');
+check(!BasBackup.sameFacts(record, withTrends), 'the same backup imported again with the counts is not the same record (Import is offered)');
+check(BasBackup.sameFacts(withTrends, BasBackup.withBackup(withTrends, Object.assign({}, args, { trendCounts, now: '2027-01-01T00:00:00.000Z' }))), 'then the counts are equal and nothing is offered');
+const list = BasBackup.trendListOf(trendPoints, '#room_101_vav_1', '2026-12-01');
+eq(list.map((one) => one.name), ['airflow/trend_log', 'occupancy_sensor_trend', 'zone_temp/trend_log'], 'the list is sorted by name and holds the internal trend too');
+eq(list.map((one) => one.staleSince), ['2026-10-20', '2026-10-31', ''], 'a point with no sample for more than 30 days before the backup date is marked (31 days: marked; 30 days: not)');
+global._escHtml = (text) => String(text).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;'); // the page's escape function
+const html = BasBackup.trendListHtml(list);
+eq([html.match(/data-bk-trend-row/g).length, /No new sample since October 20, 2026/.test(html), /No new sample since October 31, 2026/.test(html)], [3, true, true], 'the list shows one line for each point and the mark');
+check(/data-bk-trends/.test(BasBackup.trendLine('r1', { dateText: 'December 1, 2026', trendPoints: 3 })) && !/data-bk-trends/.test(BasBackup.trendLine('r1', { dateText: 'December 1, 2026', trendPoints: 0 })), 'the link "Show the list" is there only when the unit has points');
+
 console.log('\n' + pass + ' passed, ' + fail + ' failed');
 process.exit(fail ? 1 : 0);

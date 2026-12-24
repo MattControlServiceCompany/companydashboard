@@ -11,7 +11,8 @@
 //
 // Record en_bas_backup_<pid>:
 //   { v:1, servers: { "<server>": { backupDate:"YYYY-MM-DD", backupLocal, file, importedAt, by, buildingMap:{ "<backup building>": "<matrix building>" | "" },
-//       programs:[name], controllers:[ref], units:{ "<row id>": { ref, program:index, controller:index, occupancy:[unit name], notes, graphics:n, logic:n } } } } }
+//       programs:[name], controllers:[ref], units:{ "<row id>": { ref, program:index, controller:index, occupancy:[unit name], notes, graphics:n, logic:n, trendPoints:n } } } } }
+//   trendPoints = the number of trend points that WebCTRL holds for the unit (trend-points.csv of the pack). The list itself is never saved: the viewer reads it from the reader.
 (function (root) {
   'use strict';
 
@@ -61,6 +62,73 @@
         var page = cells[cols.page] || '';
         return { file: cells[cols.file], building: cells[cols.building] || '', name: cells[cols.name] || '', page: page, location: cells[cols.location] || '', ref: cells[cols.ref], kind: kindOf(page) };
       });
+  }
+
+  /** The rows of trend-points.csv (a table, header row first) -> [{ ref, path, first, last, records }]. Every row is kept, internal trends too. */
+  function parseTrendPoints(table) {
+    if (!table || !table.length) return [];
+    var head = table[0].map(function (cell) {
+      return String(cell || '').trim().toLowerCase();
+    });
+    var cols = { ref: head.indexOf('unit_ref'), path: head.indexOf('point_path'), first: head.indexOf('oldest_sample'), last: head.indexOf('newest_sample'), records: head.indexOf('record_count') };
+    if (cols.ref < 0 || cols.path < 0) return [];
+    return table
+      .slice(1)
+      .filter(function (cells) {
+        return cells && cells[cols.ref] && cells[cols.path];
+      })
+      .map(function (cells) {
+        return { ref: cells[cols.ref], path: cells[cols.path], first: cells[cols.first] || '', last: cells[cols.last] || '', records: Number(cells[cols.records]) || 0 };
+      });
+  }
+
+  /** The number of trend points of each unit: { "<unit ref>": n }. */
+  function trendCountsOf(points) {
+    var counts = {};
+    points.forEach(function (point) {
+      counts[point.ref] = (counts[point.ref] || 0) + 1;
+    });
+    return counts;
+  }
+
+  var STALE_DAYS = 30;
+
+  /** The list of one unit, sorted by name: [{ name, first, last, records, staleSince }]. staleSince = the date of the newest sample when it is more than 30 days older than the backup date, else ''. */
+  function trendListOf(points, ref, backupDate) {
+    var backupTime = new Date(String(backupDate) + 'T00:00:00Z').getTime();
+    return points
+      .filter(function (point) {
+        return point.ref === ref;
+      })
+      .sort(function (a, b) {
+        return a.path < b.path ? -1 : a.path > b.path ? 1 : 0;
+      })
+      .map(function (point) {
+        var lastDay = String(point.last).slice(0, 10);
+        var lastTime = new Date(lastDay + 'T00:00:00Z').getTime();
+        var stale = !isNaN(backupTime) && !isNaN(lastTime) && backupTime - lastTime > STALE_DAYS * 86400000;
+        return { name: point.path, first: String(point.first).slice(0, 10), last: lastDay, records: point.records, staleSince: stale ? lastDay : '' };
+      });
+  }
+
+  /** The table of the list of one unit (the one owner of its look; the test counts its rows). */
+  function trendListHtml(list) {
+    var cell = 'padding:2px 8px 2px 0;vertical-align:top;color:var(--text)';
+    var day = function (ymd) {
+      return ymd ? _escHtml(dateText(ymd)) : 'None';
+    };
+    var rows = list
+      .map(function (one) {
+        return (
+          '<tr data-bk-trend-row><td style="' + cell + ';word-break:break-all">' + _escHtml(one.name) + '</td><td style="' + cell + '">' + day(one.first) + '</td><td style="' + cell + '">' + day(one.last) +
+          (one.staleSince ? '<div style="color:var(--amber);font-weight:600">No new sample since ' + _escHtml(dateText(one.staleSince)) + '</div>' : '') + '</td><td style="' + cell + ';text-align:right">' + one.records.toLocaleString() + '</td></tr>'
+        );
+      })
+      .join('');
+    return (
+      '<div style="max-height:240px;overflow:auto;margin-top:6px"><table style="border-collapse:collapse;font-size:12px;width:100%"><thead><tr style="color:var(--text3);text-align:left"><th style="padding:2px 8px 2px 0">Name</th><th style="padding:2px 8px 2px 0">First sample</th><th style="padding:2px 8px 2px 0">Last sample</th><th style="padding:2px 0;text-align:right">Records</th></tr></thead><tbody>' +
+      rows + '</tbody></table></div>'
+    );
   }
 
   /** "2026-12-01" -> "December 1, 2026". */
@@ -312,7 +380,7 @@
 
   /**
    * The record with this backup added (the record of another server is kept as it is). args = { header (pack-info _header), file, now (ISO), by, buildingMap,
-   * review (plan result), unitNames: { ref: name }, pictureCounts: { ref: { graphic, program } } }.
+   * review (plan result), unitNames: { ref: name }, pictureCounts: { ref: { graphic, program } }, trendCounts: { ref: n } (trendCountsOf; absent when the pack has no trend-points.csv) }.
    */
   function withBackup(record, args) {
     var servers = {};
@@ -341,6 +409,7 @@
       if (unit.notes) one.notes = unit.notes;
       if (counts.graphic) one.graphics = counts.graphic;
       if (counts.program) one.logic = counts.program;
+      if (args.trendCounts) one.trendPoints = args.trendCounts[unit.ref] || 0;
       units[pair.row.id] = one;
     });
     var map = {};
@@ -394,6 +463,7 @@
       notes: unit.notes || '',
       graphics: unit.graphics || 0,
       logic: unit.logic || 0,
+      trendPoints: unit.trendPoints === undefined ? null : unit.trendPoints, // null: the record was imported before the counts existed
     };
   }
 
@@ -529,11 +599,13 @@
     var text = function (name) {
       return readerFetch('/backup/pack?name=' + encodeURIComponent(file.name) + '&file=' + encodeURIComponent(name)).then(function (response) { return response.text(); });
     };
-    return Promise.all([text('pack-info.json'), text('units.jsonl'), text('picture-list.csv')]).then(function (texts) {
+    // An older pack may hold no trend-points.csv: the counts are then missing (null), never made up.
+    var trendText = text('trend-points.csv').catch(function () { return null; });
+    return Promise.all([text('pack-info.json'), text('units.jsonl'), text('picture-list.csv'), trendText]).then(function (texts) {
       var units = parseJsonl(texts[1]).records;
       var unitNames = {};
       units.forEach(function (unit) { unitNames[unit.ref] = unit.name; });
-      var pack = { file: file, info: JSON.parse(texts[0]), units: units, unitNames: unitNames, pictures: parsePictures(csvParseText(texts[2]), ecPictureKind) };
+      var pack = { file: file, info: JSON.parse(texts[0]), units: units, unitNames: unitNames, pictures: parsePictures(csvParseText(texts[2]), ecPictureKind), trendCounts: texts[3] === null ? null : trendCountsOf(parseTrendPoints(csvParseText(texts[3]))) };
       _bk.packs[key] = pack;
       return pack;
     });
@@ -709,6 +781,7 @@
       review: review,
       unitNames: session.pack.unitNames,
       pictureCounts: pictureCountsOf(session.pack),
+      trendCounts: session.pack.trendCounts,
     });
   }
 
@@ -748,6 +821,43 @@
 
   /* ── the facts of a unit, and the pictures ──────────────────────────────────────────────────────────────── */
 
+  /** The line "Trend points in WebCTRL" of the unit details, with the link that opens the list (nothing of the list is saved). */
+  function trendLine(rowId, facts) {
+    return (
+      '<div style="font-size:12px;padding:2px 0"><span style="color:var(--text3)">Trend points in WebCTRL (backup of ' + _escHtml(facts.dateText) + '):</span> ' + facts.trendPoints.toLocaleString() +
+      (facts.trendPoints ? ' <a href="#" data-bk-trends="' + _escHtml(rowId) + '" style="color:var(--accent);font-weight:600">Show the list</a>' : '') + '<div data-bk-trend-list></div></div>'
+    );
+  }
+
+  /** Opens the list of the trend points of one unit under its line. The list is read from the reader now; it is not stored. */
+  function openTrendList(pid, rowId, box) {
+    var facts = factsOf(sget(KEY_PREFIX + pid, null), rowId);
+    if (!facts || !box) return Promise.resolve();
+    if (box.firstChild) {
+      box.innerHTML = '';
+      return Promise.resolve();
+    }
+    if (!readerAvailable()) {
+      showToast('The list of trend points opens on the computer that has the WebCTRL backup and the reader.', 'info');
+      return Promise.resolve();
+    }
+    return listBackups().then(function (list) {
+      var file = (list.files || []).filter(function (one) { return one.name === facts.file; })[0];
+      if (!file || !file.pack || file.pack.state !== 'ready') {
+        showToast('The pack of this backup is not on this computer. Open "WebCTRL backup" in the Equipment Matrix to read it.', 'info');
+        return;
+      }
+      return readerFetch('/backup/pack?name=' + encodeURIComponent(file.name) + '&file=trend-points.csv')
+        .then(function (response) { return response.text(); })
+        .then(function (text) {
+          box.innerHTML = trendListHtml(trendListOf(parseTrendPoints(csvParseText(text)), facts.ref, facts.backupDate));
+        })
+        .catch(function () {
+          showToast('The list of trend points could not be read from the reader.', 'error');
+        });
+    });
+  }
+
   /** The block of the unit details (Equipment Matrix) with the backup facts of one row, with the backup date. '' when no backup holds the row. */
   function detailHtml(pid, row) {
     var facts = factsOf(sget(KEY_PREFIX + pid, null), row.id);
@@ -760,6 +870,7 @@
       '<div data-bk-facts style="margin-bottom:16px"><div style="font-weight:600;font-size:12px;color:var(--text2);text-transform:uppercase;letter-spacing:0.05em;margin-bottom:8px">WebCTRL backup, ' + _escHtml(facts.dateText) + '</div>' +
       line('Server', facts.server) +
       line('Area', row.bacnetLocation ? BasDiff.areaParts(row.bacnetLocation).join(' / ') || 'Building level' : 'Not set') +
+      (facts.trendPoints === null ? '' : trendLine(row.id, facts)) +
       line('Control program', facts.program || 'Not in the backup') +
       line('Air handler', air ? air.source : 'Not known') +
       line('Occupancy sensor units', facts.occupancy.length ? facts.occupancy.join(', ') : 'None') +
@@ -843,6 +954,11 @@
       var rebuild = target.closest('[data-bk-build]');
       if (rebuild && _bk.session) return step(_bk.session.pid, { name: rebuild.getAttribute('data-bk-build'), pack: { state: 'none' } });
       if (target.closest('[data-bk-import]')) return importNow();
+      var trends = target.closest('[data-bk-trends]');
+      if (trends) {
+        event.preventDefault();
+        return openTrendList(window._emActivePid, trends.getAttribute('data-bk-trends'), trends.parentNode.querySelector('[data-bk-trend-list]'));
+      }
       var picture = target.closest('[data-bk-pictures]');
       if (picture) {
         event.preventDefault();
@@ -871,6 +987,10 @@
     NO_BUILDING: NO_BUILDING,
     parseJsonl: parseJsonl,
     parsePictures: parsePictures,
+    parseTrendPoints: parseTrendPoints,
+    trendCountsOf: trendCountsOf,
+    trendListOf: trendListOf,
+    trendListHtml: trendListHtml,
     dateText: dateText,
     dateOfFileName: dateOfFileName,
     unitLocation: unitLocation,
@@ -887,6 +1007,8 @@
     mountButton: mountButton,
     open: open,
     detailHtml: detailHtml,
+    trendLine: trendLine,
+    openTrendList: openTrendList,
     summaryLine: summaryLine,
     viewerTitle: viewerTitle,
     figuresHtml: figuresHtml,

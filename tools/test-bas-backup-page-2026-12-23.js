@@ -58,10 +58,20 @@ function makeReader(work) {
   fs.writeFileSync(path.join(pack, 'pack-info.json'), JSON.stringify({ _header: header, zip: ZIP, units: units.length }));
   fs.writeFileSync(path.join(pack, 'units.jsonl'), [JSON.stringify({ _header: header })].concat(units.map((u) => JSON.stringify(u))).join('\n') + '\n');
   fs.writeFileSync(path.join(pack, 'picture-list.csv'), ['file,library,equipment_or_program,page_shown,cited_in_audit,disposition,location,unit_ref'].concat(pictureRows.map((r) => r.join(','))).join('\n') + '\n');
+  fs.writeFileSync(path.join(pack, 'trend-points.csv'), ['tid,unit_ref,point_path,source_property,oldest_sample,newest_sample,record_count'].concat(trendRows.map((r) => r.join(','))).join('\n') + '\n');
   ['logic-prog_a.png', 'graphic-page-one.png', 'graphic-page-two.png'].forEach((name) => fs.writeFileSync(path.join(pack, 'pictures', name), PNG));
   return createReaderServer(path.join(work, 'trend'), { backupFolder, packFolder });
 }
 
+// trend-points.csv of the pack (SYNTHETIC): 3 points on #vav_1, 1 on #vav_2, 2 on a unit that is not in the matrix; PLANT drops one point of #vav_1.
+const trendRows = [
+  ['1', '#vav_1', 'zone_temp/trend_log', '', '2026-10-01 00:00:00.00', '2026-11-30 23:45:00.00', '1200'],
+  ['2', '#vav_1', 'airflow/trend_log', '', '2026-10-01 00:00:00.00', '2026-10-20 12:00:00.00', '300'],
+  ['3', '#vav_1', 'occupancy_sensor_trend', '', '2026-11-01 00:00:00.00', '2026-11-01 00:00:00.00', '1'],
+  ['4', '#vav_2', 'zone_temp/trend_log', '', '2026-11-01 00:00:00.00', '2026-12-01 00:00:00.00', '40'],
+  ['5', '#vav_9', 'zone_temp/trend_log', '', '2026-11-01 00:00:00.00', '2026-12-01 00:00:00.00', '2'],
+  ['6', '#vav_9', 'airflow/trend_log', '', '2026-11-01 00:00:00.00', '2026-12-01 00:00:00.00', '2'],
+].filter((cells, i) => !(PLANT && i === 2));
 const layout = (S) => S.page.evaluate(() => ({ docX: document.documentElement.scrollWidth - document.documentElement.clientWidth, bodyX: document.body.scrollWidth - window.innerWidth }));
 const dialogBox = (S) => S.page.evaluate(() => { const body = document.querySelector('#bk-dialog .modal-body'); const modal = document.querySelector('#bk-dialog .modal'); return body ? { bodyX: body.scrollWidth - body.clientWidth, modalW: Math.round(modal.getBoundingClientRect().width), vw: window.innerWidth } : null; });
 const cells = (S, name) => S.page.evaluate((n) => { const r = [...document.querySelectorAll('#ec-table tbody tr')].find((x) => x.children[1] && x.children[1].innerText.split('\n')[0].trim() === n); return r ? [...r.children].map((t) => t.innerText.replace(/\s+/g, ' ').trim()) : null; }, name);
@@ -159,6 +169,20 @@ async function main(srv, readerPort, work) {
   check(second.writes.length === 0, '4: the second review writes nothing');
   await S.page.click('[data-bk-cancel]');
 
+  console.log('[4b a record imported before the counts]');
+  const counted = await S.page.evaluate((pid) => { const rec = sget('en_bas_backup_' + pid, null); return Object.keys(rec.servers.test_server_one.units).map((id) => rec.servers.test_server_one.units[id].trendPoints); }, PID);
+  check(JSON.stringify(counted.slice().sort()) === JSON.stringify([0, 0, 0, 1, 3]), '4b: the counts are 3, 1 and three units with none (' + counted.join(', ') + ')');
+  await S.page.evaluate(async (pid) => { const rec = JSON.parse(JSON.stringify(sget('en_bas_backup_' + pid, null))); Object.values(rec.servers.test_server_one.units).forEach((one) => { delete one.trendPoints; }); await sset('en_bas_backup_' + pid, rec); }, PID);
+  await S.page.click('#em-backup-btn');
+  await S.page.waitForFunction(() => BasBackup._state.session && BasBackup._state.session.stage === 'review', null, { timeout: 30000 });
+  await sleep(400);
+  const old = await S.page.evaluate(() => ({ button: document.querySelector('[data-bk-import]').textContent, off: document.querySelector('[data-bk-import]').disabled, counts: BasBackup.reviewCounts(BasBackup._state.session.review) }));
+  check(!old.off && old.button === 'Import' && old.counts.fill === 0 && old.counts.airChanged === 1, '4b: a record with no counts: Import is offered although no path or air handler is new (' + JSON.stringify(old) + ')');
+  await S.page.click('[data-bk-import]');
+  await sleep(900);
+  const again = await S.page.evaluate((pid) => { const rec = sget('en_bas_backup_' + pid, null); return Object.keys(rec.servers.test_server_one.units).map((id) => rec.servers.test_server_one.units[id].trendPoints).sort(); }, PID);
+  check(JSON.stringify(again) === JSON.stringify([0, 0, 0, 1, 3]), '4b: after Import the counts are in the record (' + again.join(', ') + ')');
+
   console.log('[5 the Checklist]');
   await S.page.click('#em-checklist-btn');
   await sleep(1200);
@@ -176,6 +200,12 @@ async function main(srv, readerPort, work) {
   check(u101air === 'Fed by AHU-1', '5: the air handler cell shows the link of the backup (' + u101air + ')');
   const summary = await S.page.evaluate(() => [...document.querySelectorAll('#ec-summary [data-ec-line]')].map((e) => e.innerText.trim()));
   check(summary.some((l) => /^WebCTRL backup: 5 of 8 units\. Backup of December 1, 2026, server test_server_one/.test(l)), '5: the block "What we have" says the backup date and server (' + summary.filter((l) => /backup/i.test(l)).join(' | ') + ')');
+  check(u101 && u101[9] === 'None. 3 in WebCTRL', '5: the Trends cell adds the count of WebCTRL (' + (u101 && u101[9]) + ')');
+  const noPoints = await cells(S, 'AHU-1');
+  check(noPoints && noPoints[9] === 'None. 0 in WebCTRL', '5: a unit with no trend point in the backup says 0 (' + (noPoints && noPoints[9]) + ')');
+  const noBackup = await cells(S, 'Room 300 - VAV-30');
+  check(noBackup && noBackup[9] === 'None', '5: a unit with no backup record keeps the present text (' + (noBackup && noBackup[9]) + ')');
+  check(summary.some((l) => /^Trends: .*\. WebCTRL has trend points on 2 of 8 units \(backup of December 1, 2026\)$/.test(l)), '5: the Trends line says how many units have trend points in WebCTRL (' + summary.filter((l) => /^Trends/.test(l)).join(' | ') + ')');
   check(summary.some((l) => /^WebCTRL areas: 5 of 8 units/.test(l)), '5: "WebCTRL areas" counts the 5 filled paths');
 
   console.log('[6 the viewer]');
@@ -207,6 +237,21 @@ async function main(srv, readerPort, work) {
   await sleep(700);
   const detail = await S.page.evaluate(() => (document.querySelector('[data-bk-facts]') || {}).innerText || '');
   check(/WebCTRL backup, December 1, 2026/i.test(detail) && /test_server_one/.test(detail) && /prog_a/.test(detail) && /AHU-1/.test(detail) && /First Floor/.test(detail), '7: the unit details hold the backup block with its date (' + detail.replace(/\s+/g, ' ') + ')');
+  check(/Trend points in WebCTRL \(backup of December 1, 2026\): 3/.test(detail), '7: the unit details say how many trend points WebCTRL has (' + detail.replace(/\s+/g, ' ') + ')');
+  const listWrites = await actDump(S, async () => {
+    await S.page.click('[data-bk-facts] [data-bk-trends]');
+    await S.page.waitForSelector('[data-bk-facts] [data-bk-trend-row]', { timeout: 20000 });
+  });
+  const listed = await S.page.evaluate(() => [...document.querySelectorAll('[data-bk-facts] [data-bk-trend-row]')].map((r) => r.innerText.replace(/\s+/g, ' ').trim()));
+  check(listed.length === 3 && /^airflow\/trend_log/.test(listed[0]) && /No new sample since October 20, 2026/.test(listed[0]) && /^zone_temp\/trend_log/.test(listed[2]), '7: the list has as many lines as the count, sorted by name, with the mark (' + listed.join(' | ') + ')');
+  check(listWrites.writes.length === 0, '7: opening the list writes nothing');
+  await S.page.click('[data-bk-facts] [data-bk-trends]');
+  check((await S.page.evaluate(() => document.querySelectorAll('[data-bk-facts] [data-bk-trend-row]').length)) === 0, '7: the link closes the list again');
+  readerUp = false;
+  await S.page.click('[data-bk-facts] [data-bk-trends]');
+  await sleep(800);
+  check(/opens on the computer that has|not on this computer/.test(await S.page.evaluate(() => document.getElementById('toastMsg').textContent)) && (await S.page.evaluate(() => document.querySelectorAll('[data-bk-trend-row]').length)) === 0, '7: with no reader the list does not open and the text says where it opens');
+  readerUp = true;
   await S.page.evaluate(() => emCloseComplianceDetail());
 
   console.log('[8 the tree and the layout]');

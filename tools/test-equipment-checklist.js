@@ -235,6 +235,19 @@ if (ExcelJS) {
   t.eq(workbook.worksheets.length, 1, 'one sheet');
 }
 
+// 11b. The WebCTRL backup count (synthetic record): added to the Trends cell and the Trends line; a unit with no backup record keeps its text.
+const backupRecord = { v: 1, servers: { test_server_one: { backupDate: '2026-12-01', file: 'x_20261201_0500_full.zip', programs: [], controllers: [], units: { 'Synth Hall||VAV-1-10': { ref: '#a', trendPoints: 46 }, 'Synth Hall||VAV-1-2': { ref: '#b', trendPoints: 0 }, 'Synth Hall||AHU-1': { ref: '#c' } } } } };
+store['en_bas_backup_' + PID] = backupRecord;
+const backedView = sb.ecView(data, {}, 'all');
+const backedEntry = (name) => backedView.built.entries.filter((e) => e.unit === name)[0];
+t.ok(/^3 points, .*\. 46 in WebCTRL$/.test(sb.ecCellTexts(backedEntry('VAV-1-10'), true)[9]) || /^3 points, .*46 in WebCTRL$/.test(sb.ecCellTexts(backedEntry('VAV-1-10'), true)[9]), 'a unit with a trend and a count: the count follows the present text (' + sb.ecCellTexts(backedEntry('VAV-1-10'), true)[9] + ')');
+t.eq(sb.ecCellTexts(backedEntry('VAV-1-2'), true)[9], 'None. 0 in WebCTRL', 'no trend, count 0: None. 0 in WebCTRL');
+t.eq(sb.ecCellTexts(backedEntry('EF-1'), true)[9], 'None', 'a unit with no backup record keeps the present text');
+t.ok(!/WebCTRL/.test(sb.ecCellTexts(backedEntry('AHU-1'), true)[9]), 'a record from before the counts adds nothing to the cell');
+const backedLines = sb.ecSummary(backedView, data.importedAt, []);
+t.eq(backedLines.filter((l) => l.label === 'Trends')[0].text.replace(/^.*?\. WebCTRL/, 'WebCTRL'), 'WebCTRL has trend points on 1 of 6 units (backup of December 1, 2026)', 'the Trends line says on how many units WebCTRL has trend points');
+delete store['en_bas_backup_' + PID];
+
 // 12. Nothing is written: the calculation and the view never call sset.
 let writes = 0;
 sb.sset = () => {

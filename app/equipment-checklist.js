@@ -369,6 +369,7 @@ function ecCellTexts(entry, showBuilding) {
   var trend = entry.trend
     ? entry.trend.points + (entry.trend.points === 1 ? ' point, ' : ' points, ') + ecDateText(entry.trend.first) + ' to ' + ecDateText(entry.trend.last) + (entry.trend.missing.length ? '. VAV Check needs: ' + entry.trend.missing.join(', ') : '')
     : 'None';
+  if (entry.backup && entry.backup.trendPoints !== null) trend += '. ' + entry.backup.trendPoints.toLocaleString() + ' in WebCTRL'; // the count of the WebCTRL backup (app/bas-backup.js); the date is in the summary line
   return [
     ecAreaText(entry, showBuilding),
     entry.unit,
@@ -535,6 +536,9 @@ function ecSummary(view, importedAt, alarms) {
   var newestTrend = trendEntries.reduce(function (newest, entry) {
     return entry.trend.last !== null && (newest === null || entry.trend.last > newest) ? entry.trend.last : newest;
   }, null);
+  var backupTrendUnits = entries.filter(function (entry) {
+    return entry.backup && entry.backup.trendPoints !== null;
+  });
   var sequenceUnits = count(function (entry) {
     return entry.sequence;
   });
@@ -562,7 +566,7 @@ function ecSummary(view, importedAt, alarms) {
     { label: 'Set points', loaded: setpointUnits > 0, text: ofUnits(setpointUnits) },
     { label: 'Airflow settings', loaded: airflowUnits > 0, text: ofUnits(airflowUnits) },
     { label: 'Schedules', loaded: scheduleUnits > 0, text: ofUnits(scheduleUnits) },
-    { label: 'Trends', loaded: trendEntries.length > 0, text: ofUnits(trendEntries.length) + (newestTrend !== null ? ', newest ' + ecDateText(newestTrend) : '') },
+    { label: 'Trends', loaded: trendEntries.length > 0 || backupTrendUnits.length > 0, text: ofUnits(trendEntries.length) + (newestTrend !== null ? ', newest ' + ecDateText(newestTrend) : '') + (backupTrendUnits.length ? '. WebCTRL has trend points on ' + ofUnits(backupTrendUnits.filter(function (entry) { return entry.backup.trendPoints > 0; }).length) + ' (backup of ' + backupTrendUnits.reduce(function (newest, entry) { return newest === null || entry.backup.backupDate > newest.backupDate ? entry.backup : newest; }, null).dateText + ')' : '') },
     { label: 'Air handlers', loaded: airUnits.length > 0, text: 'Known for ' + airKnown + ' of ' + airUnits.length + ' terminal units. Not known for ' + (airUnits.length - airKnown) },
     { label: 'Sequences', loaded: sequenceUnits > 0, text: ofUnits(sequenceUnits) },
     { label: 'Alarms', loaded: alarmRows.length > 0, text: alarmRows.length.toLocaleString() + ' alarm records' + (newestAlarm !== null ? ', newest ' + ecDateText(newestAlarm) : '') },
