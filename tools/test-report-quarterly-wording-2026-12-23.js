@@ -87,7 +87,8 @@ const flat = (pages) => pages.join('\n').replace(/\s+/g, ' ');
     check('C: no "(billed + targets)" column', !/billed \+ targets/.test(text));
     check('C: no "$0" amount without a digit after it', !/(^|[^\d.,$])\$0(?![\d.,])/.test(text), hits(/.{25}(^|[^\d.,$])\$0(?![\d.,]).{15}/g));
     check('C: the savings still print (Q3 measured $236)', /\$236/.test(text));
-    check('C: the Contract to Date table has the Savings billed column', /Contract year 2 Savings billed/.test(text), hits(/Contract year 2.{60}/g));
+    // the contract of the Test Project starts on 2025-12-17: Q3 2026 is contract year 1 on every day the test runs
+    check('C: the Contract to Date table has the Savings billed column', /Contract year 1 Savings billed/.test(text), hits(/Contract year \d.{60}/g));
     check('C: each building result says what it is (Saved), not a target word', /Saved/.test(text));
 
     console.log('--- F: each fuel section has its own numbered heading above its first chart or table, and a contents row ---');

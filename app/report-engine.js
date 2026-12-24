@@ -2774,12 +2774,12 @@ function _rptPeriodTarget(d) {
 // _rptHasContract(d): false only for a project with no contract (type 'none' or not set): its report has no contract period, contract year
 // or contract page. A presented report prints what it printed.
 function _rptHasContract(d) {
-  return !!d.printed || d.contract.hasContract !== false;
+  return !!d.printed || !d.contract || d.contract.hasContract !== false;
 }
 // _rptSavingsContract(d): true for a shared savings contract. A project with no contract, or with a fixed cost, has no "Year 1 of 3 of
 // the savings contract". A presented report prints what it printed.
 function _rptSavingsContract(d) {
-  return !!d.printed || d.contract.type === 'sharedSavings';
+  return !!d.printed || (!!d.contract && d.contract.type === 'sharedSavings');
 }
 
 // _rptEnergyUseLine(d): the change of energy use against baseline, in words. A project with no contract has no calculated savings (they are
@@ -6078,8 +6078,7 @@ function rptPageCover(n, d) {
     periodTitle +
     ' Results</h1>' +
     '<div class="rpt-hero-period" contenteditable="true">' +
-    (contractYrLabel ? contractYrLabel + (d.period.label === periodTitle ? '' : ' &nbsp;•&nbsp; ') : '') +
-    (d.period.label === periodTitle ? '' : _escHtml(d.period.label)) +
+    [contractYrLabel, d.printed || d.period.label !== periodTitle ? _escHtml(d.period.label) : ''].filter(Boolean).join(' &nbsp;•&nbsp; ') +
     '</div>' +
     '</div>' +
     '<div class="rpt-big-number">' +
@@ -7843,7 +7842,7 @@ function rptPageObservations(n, d) {
       // met / short / over / on_baseline: the heading is the _rptResultOf word. No standard
       // recommendation text is added; a result is stated, not advised on.
       subtitle = _escHtml(_res.word);
-      const _heads = _rptCostHeads(d), _rates = function (head) { return head.split('<br>')[1] ? ' ' + head.split('<br>')[1] : ''; };
+      const _heads = _rptCostHeads(d), _rates = function (head) { return head.split('<br>')[1] ? ' ' + head.split('<br>')[1].replace('&nbsp;', ' ') : ''; };
       narrative =
         _uq || _up
           ? _escHtml(b.name) +
