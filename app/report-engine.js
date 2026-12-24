@@ -33408,18 +33408,23 @@ function a36PointCheckListHtml(projId, review) {
       ? ' <a href="#" data-pid="' + esc(String(projId)) + '" data-id="' + esc(String(item.rowId)) + '" onclick="a36PointCheckJump(this.dataset.pid,this.dataset.id);return false" style="color:var(--em)">Show in the Equipment Matrix</a>'
       : '';
   };
-  var li = function (item, hidden) {
-    return '<li' + (hidden ? ' hidden' : '') + ' style="margin-bottom:3px">' + esc(item.text) + (item.reason ? ' <i>' + esc(item.reason) + '</i>' : '') + link(item) + '</li>';
+  // The heading of the group names the building already: the line starts with the unit.
+  var textOf = function (item, heading) {
+    var building = (item.building || '') + ' | ';
+    return building.length > 3 && heading.indexOf(item.building) === 0 && item.text.indexOf(building) === 0 ? item.text.slice(building.length) : item.text;
+  };
+  var li = function (item, hidden, heading) {
+    return '<li' + (hidden ? ' hidden' : '') + ' style="margin-bottom:3px">' + esc(textOf(item, heading)) + (item.reason ? ' <i>' + esc(item.reason) + '</i>' : '') + link(item) + '</li>';
   };
   var listHtml = function (items, className) {
     var shown = 0;
     var body = a36PointCheckGroups(projId, items).map(function (group) {
       var groupHidden = shown >= A36_CHECK_LIST_LIMIT;
-      var lis = group.items.map(function (item) { return li(item, shown++ >= A36_CHECK_LIST_LIMIT); }).join('');
+      var lis = group.items.map(function (item) { return li(item, shown++ >= A36_CHECK_LIST_LIMIT, group.heading); }).join('');
       return '<div class="a36-pc-group"' + (groupHidden ? ' hidden' : '') + '><div class="a36-pc-area" style="font-weight:600;margin-top:4px">' + esc(group.heading) + '</div><ul style="margin:2px 0 4px 18px;padding:0">' + lis + '</ul></div>';
     }).join('');
     var more = items.length > A36_CHECK_LIST_LIMIT
-      ? '<button type="button" class="a36-pc-showall" onclick="a36CheckShowAll(this)" style="margin:2px 0 4px 0;cursor:pointer">Show all ' + items.length + ' items</button>'
+      ? '<button type="button" class="a36-pc-showall btn btn-ghost btn-sm" onclick="a36CheckShowAll(this)" style="margin:2px 0 4px 0">Show all ' + items.length + ' items</button>'
       : '';
     return '<div class="' + className + '">' + body + more + '</div>';
   };

@@ -2559,9 +2559,9 @@ function initDashboardTab(projId) {
             <div style="padding:20px;display:flex;gap:24px;align-items:stretch;flex-wrap:wrap">
               <div style="flex:1;min-width:320px;align-self:center;background:rgba(147,51,234,0.15);border:1px solid rgba(147,51,234,0.3);border-radius:8px;padding:16px">
                 <div style="display:flex;align-items:flex-start;gap:16px;flex-wrap:wrap">
-                  <div style="flex:1">
+                  <div class="dash-quarters">
                     <div style="font-size:10px;color:var(--violet-label);text-transform:uppercase;letter-spacing:.6px;margin-bottom:8px;font-weight:600">Projected Savings</div>
-                    <div style="display:flex;gap:8px;margin-bottom:10px">
+                    <div class="dash-quarter-tiles" style="margin-bottom:10px">
                       ${projectedByQtr
                         .map(
                           (
@@ -2575,7 +2575,7 @@ function initDashboardTab(projId) {
                         .join('')}
                     </div>
                     <div style="font-size:10px;color:var(--green);text-transform:uppercase;letter-spacing:.6px;margin-bottom:8px;font-weight:600">Actual Savings</div>
-                    <div style="display:flex;gap:8px">
+                    <div class="dash-quarter-tiles">
                       ${actualByQtr
                         .map(
                           (

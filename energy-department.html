@@ -5025,6 +5025,22 @@
         min-width: 0;
         max-width: 100%;
       }
+      /* The four quarters of the project dashboard: one row, two rows of two in a narrow card. */
+      .dash-quarters {
+        flex: 1;
+        min-width: 260px;
+        container-type: inline-size;
+      }
+      .dash-quarter-tiles {
+        display: grid;
+        grid-template-columns: repeat(4, 1fr);
+        gap: 8px;
+      }
+      @container (max-width: 360px) {
+        .dash-quarter-tiles {
+          grid-template-columns: repeat(2, 1fr);
+        }
+      }
       /* A narrow values pane: the file name and counts take the first line, the controls the next. */
       @container (max-width: 560px) {
         .pdf-top-file {
@@ -17173,7 +17189,7 @@
     <script src="app/db.js?v=9b70d610"></script>
     <script src="app/sync-ui.js?v=fbc2c5fb"></script>
     <script src="app/ems-leads-store.js?v=afd63b27"></script>
-    <script src="app/core.js?v=445c05f0"></script>
+    <script src="app/core.js?v=eb4b68e4"></script>
     <script src="app/energy-savings.js?v=25d91b34"></script>
     <script src="app/bill-analysis.js?v=00f4a15a"></script>
     <script src="extraction/bill-validation.js?v=ce36eb70"></script>
@@ -17219,7 +17235,7 @@
     <script src="app/picture-folder.js?v=4a145770"></script>
     <script src="app/version-push.js?v=5e196e96"></script>
     <script src="app/site-events.js?v=56b9d96b"></script>
-    <script src="app/report-engine.js?v=3e5daed0"></script>
+    <script src="app/report-engine.js?v=0f7d62a0"></script>
     <script src="app/report-savings-steps.js?v=7f2b0d62"></script>
     <script src="app/report-printed.js?v=204a93f5"></script>
     <script src="app/report-engine-woodland.js?v=91de3d97"></script>

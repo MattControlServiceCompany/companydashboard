@@ -103,6 +103,10 @@ const item = (rowId, building, unit, extra) => Object.assign({ kind: 'untyped', 
   ok((h25.match(/<li hidden/g) || []).length === 5 && /Show all 25 items<\/button>/.test(h25), '3: 25 items: 20 show, 5 hidden, button "Show all 25 items"');
   const h20 = sb.a36PointCheckListHtml(1, { open: many(20), decided: [], decidedText: '' });
   ok(!/hidden|Show all/.test(h20), '3: 20 items: all show, no button');
+  const two = sb.a36PointCheckListHtml(1, { open: [item('r1', 'Alpha Hall', 'VAV-1', { text: 'Alpha Hall | VAV-1: no type fits X.' }), item('r9', 'Beta Hall', 'VAV-9', { text: 'Beta Hall | VAV-9: no type fits Y.' })], decided: [], decidedText: '' });
+  ok(!/Alpha Hall \| |Beta Hall \| /.test(two) && />VAV-1: no type fits X\./.test(two) && />VAV-9: no type fits Y\./.test(two) && /Alpha Hall/.test(two), '3: two buildings: the heading names the building, the line starts with the unit');
+  const one = sb.a36PointCheckListHtml(1, { open: [item('r1', 'Alpha Hall', 'VAV-1', { text: 'Alpha Hall | VAV-1: no type fits X.' })], decided: [], decidedText: '' });
+  ok(/Alpha Hall \| VAV-1: no type fits X\./.test(one), '3: one building: no heading names it, so the line keeps the building');
   const removed = [];
   const btn = { parentNode: { querySelectorAll: () => [{ removeAttribute: (n) => removed.push(n) }, { removeAttribute: (n) => removed.push(n) }] }, remove: () => removed.push('button') };
   sb.a36CheckShowAll(btn);

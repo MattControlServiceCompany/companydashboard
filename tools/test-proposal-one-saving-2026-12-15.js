@@ -245,7 +245,7 @@ const ok = (c, m) => {
           reasons: _rptSavLineReasons({ option: { x: Object.assign({}, est, { items: [est.items[0], Object.assign({ reason: 'No billed demand.' }, est.items[1])] }) } }, 'x', lines),
           reasonsNoOption: _rptSavLineReasons({ option: {} }, 'x', lines),
           dashCells: _rptA36ItemizedSavingsCells(null),
-          src: String(_pricingOptionSavingsEstimateUncached) + '\n' + String(_pricingApplyEstimateMembership) + '\n' + String(buildOpportunityLaborRows),
+          src: String(_pricingOptionSavingsEstimateBody) + '\n' + String(_pricingApplyEstimateMembership) + '\n' + String(buildOpportunityLaborRows),
           itemSrc: String(rptPageASHRAE36ProposalPricing) + String(_rptA36OrderOfWorkSteps) + String(_rptA36ItemizedLines),
           libSrc: String(_rptSavLibraryToken),
           overrideNames: ['supply air temperature', 'duct static pressure', 'hot water differential pressure', 'chilled water differential pressure', 'hot water supply'].map((p) => _rptA36MeasureShortName('Remove the manual override on the ' + p + ' setpoint')),
