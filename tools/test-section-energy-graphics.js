@@ -21,6 +21,7 @@ const A = seed.IDS.A, B1 = seed.BLDG.A1, B2 = seed.BLDG.A2;
 const YEARS = { [B1]: [[2022, 900000, 40000, 70000, 5000, 95], [2023, 880000, 38000, 69000, 4900, 92], [2024, 860000, 36500, 68000, 4800, 90]], [B2]: [[2023, 300000, 9000, 24000, 1500, 70], [2024, 290000, 8500, 23000, 1450, 68]] };
 const bench = (id, sq) => YEARS[id].map(([year, elecKwh, gasCcf, elecCost, gasCost, euiSite]) => ({ year, elecKwh, gasCcf, elecCost, gasCost, euiSite, sqft: sq }));
 const near = (a, b, d) => Math.abs(a - b) <= (d == null ? 0.0051 : d);
+const isAnnual = (row) => /^Annual( \d{4})?$/.test(row[0]); // the year is named from the second year with savings on
 const money = (t) => Number(String(t).replace(/\u2212/g, '-').replace(/[$,%\s+]/g, '')); // the table prints a true minus sign (U+2212)
 
 // backup: plain seed (no measures) or seed + measures on project A building 1 + a yearly trend on both buildings
@@ -73,7 +74,7 @@ function factsInPage(pid) {
   eligible.forEach(({ m, b }) => { if (m.commodity === 'Water') return; blNoWater += getMeterBaselineTotals(m, (m.bills || []).slice().sort((a, x) => (a.start || '').localeCompare(x.start || '')), m.inclusive !== false, getProjectCostBasis(pid), getWeatherForBuilding(pid, b.id).byYm).cost; });
   const cards = {}; [...document.querySelectorAll('#egfx-commodity-savings-' + pid + ' .card')].forEach((e) => (cards[e.children[0].textContent.trim()] = [e.children[1].textContent.trim(), e.children[2].textContent.trim()]));
   return { shown: { blEui: T('blEui'), curEui: T('curEui'), curEuiSub: T('curEuiSub'), estar: T('estarScore'), projSav: T('projSav'), projSub: T('projSavSub'), curSav: T('curSav'), curSub: T('curSavSub'), detail: T('eui-detail'), cards },
-    own: { bldg: bl.map((b) => ({ id: b.id, name: b.name, base: getProjectBaselineTotals(pid, b.id).cost, sav: Object.values(getBuildingSavingsByYM(b, pid)).reduce((a, v) => a + v, 0) })), order, blEui: base.eui, blCost: base.cost, blNoWater, cur12, l12: l12.length, score, billTotal: bill.total, billMeasured: bill.measured, s2All, s2Year, unitsYr, dolYr, proj, projHas, byBldgYm, perMeter: per, yms } };
+    own: { bldg: bl.map((b) => ({ id: b.id, name: b.name, base: getProjectBaselineTotals(pid, b.id).cost, sav: Object.entries(getBuildingSavingsByYM(b, pid)).reduce((a, [ym, v]) => a + (ym.startsWith(yr) ? v : 0), 0) })), order, blEui: base.eui, blCost: base.cost, blNoWater, cur12, l12: l12.length, score, billTotal: bill.total, billMeasured: bill.measured, s2All, s2Year, unitsYr, dolYr, proj, projHas, byBldgYm, perMeter: per, yms } };
 }
 const fmtN = (v) => (Math.round(v) < 0 ? '−' : '') + Math.round(Math.abs(v)).toLocaleString('en-US'); // a loss has its minus sign
 const fmtD = (v) => '$' + Math.round(Math.abs(v)).toLocaleString('en-US');
@@ -128,8 +129,8 @@ async function main(base) {
       return out;
     }, A);
     const meterTabs = pv.filter((t) => /Meter Performance$/.test(t.lab));
-    const projTab = pv.find((t) => t.rows[0] && t.rows[0].some((x) => /^total savings/i.test(x)) && t.rows.some((r) => r[0] === 'Annual'));
-    const bldTabs = pv.filter((t) => t.rows[0] && t.rows[0].some((x) => /^actual savings/i.test(x)) && t.rows.some((r) => r[0] === 'Annual'));
+    const projTab = pv.find((t) => t.rows[0] && t.rows[0].some((x) => /^total savings/i.test(x)) && t.rows.some(isAnnual));
+    const bldTabs = pv.filter((t) => t.rows[0] && t.rows[0].some((x) => /^actual savings/i.test(x)) && t.rows.some(isAnnual));
     const meters = await P.evaluate((pid) => { const o = []; getUDBldgs(pid).forEach((b) => b.meters.forEach((m) => o.push({ id: m.id, name: m.name || 'Meter', comm: m.commodity }))); return o; }, A);
     let mism = [], tables = 0;
     meterTabs.forEach((t, ti) => {
@@ -147,12 +148,12 @@ async function main(base) {
     });
     check(tables >= 5 && mism.length === 0, 'Meter Performance tables (' + tables + ' meters): each month and each Total equals the S1 row savings of getMeterSavings' + (mism.length ? ' MISMATCH ' + mism.slice(0, 3).join(' | ') : ''));
     const ph = projTab ? projTab.rows[0].map((x) => x.toUpperCase()) : [], ci = (n) => ph.findIndex((x) => x.startsWith(n));
-    const aRow = projTab && projTab.rows.find((r) => r[0] === 'Annual'); 
+    const aRow = projTab && projTab.rows.find(isAnnual); 
     const annual = aRow ? [aRow[0], aRow[ci('BASELINE')], aRow[ci('TOTAL SAVINGS')], aRow[ci('%')]] : null;
-    check(!!annual && near(money(annual[2]), own.s2All) && sh.curSav === fmtD(money(annual[2])), 'Project Performance Total, Annual savings ' + (annual && annual[2]) + ' = getProjectSavingsByYM total ' + own.s2All.toFixed(2) + ' = Current Savings card');
+    check(!!annual && near(money(annual[2]), own.s2Year) && sh.curSav === fmtD(money(annual[2])), 'Project Performance Total, Annual savings ' + (annual && annual[2]) + ' = getProjectSavingsByYM of the year of the cards ' + own.s2Year.toFixed(2) + ' = Current Savings card');
     const bcol = (t, n) => t.rows[0].findIndex((x) => x.toUpperCase().startsWith(n));
-    const bm = bldTabs.map((t, i) => { const a = t.rows.find((r) => r[0] === 'Annual'); return { sav: money(a[bcol(t, 'ACTUAL')]), base: money(a[bcol(t, 'BASELINE')]), o: own.bldg[i] }; });
-    check(bm.length === 2 && bm.every((x) => near(x.sav, x.o.sav)), 'Building Performance tables: Annual actual savings equal getBuildingSavingsByYM per building (' + bm.map((x) => x.sav + ' / ' + x.o.sav.toFixed(2)).join(', ') + ')');
+    const bm = bldTabs.map((t, i) => { const a = t.rows.find(isAnnual); return { sav: money(a[bcol(t, 'ACTUAL')]), base: money(a[bcol(t, 'BASELINE')]), o: own.bldg[i] }; });
+    check(bm.length === 2 && bm.every((x) => near(x.sav || 0, x.o.sav)), 'Building Performance tables: Annual actual savings equal getBuildingSavingsByYM per building (' + bm.map((x) => x.sav + ' / ' + x.o.sav.toFixed(2)).join(', ') + ')');
     check(bm.length === 2 && bm.every((x) => near(x.base, x.o.base)) && !!annual && near(bm.reduce((q, x) => q + x.base, 0), money(annual[1])), 'Building Performance tables: Annual baseline cost equals getProjectBaselineTotals(pid, bldg).cost per building (' + bm.map((x) => x.base + ' / ' + x.o.base.toFixed(2)).join(', ') + ') and the building tables add up to the Project Performance Total baseline cost ' + (annual && annual[1]));
     check(near(bm.reduce((q, x) => q + x.o.base, 0), own.blCost) && !!annual && near(money(annual[1]), own.blCost), 'Project Performance Total baseline cost ' + (annual && annual[1]) + ' = getProjectBaselineTotals().cost ' + own.blCost.toFixed(2) + ' = sum of the owner values of the buildings')
     if (annual) console.log('  INFO: percent on two screens. Current Savings card ' + sh.curSub.split(' ')[0] + ' uses baseline cost ' + own.blNoWater.toFixed(2) + ' (Electric, Gas, Propane); Performance Total table ' + annual[3] + ' uses baseline cost ' + annual[1] + ' (all meters with a baseline, water too). Reported, not changed (S14 denominators, registry C12).');
@@ -224,17 +225,19 @@ async function main(base) {
     check(await P.evaluate(() => !document.querySelector('#scHost .sc-root').classList.contains('sc-export') && !window._scorecardBusy), 'scorecard: export look removed and the busy flag cleared after both downloads');
     // YEAR CHANGE: in a year with no month with savings yet, the cards and the chart keep the newest year with savings and name it (before: a dash, "no post-baseline data yet", $0 cards, no chart)
     console.log('YEAR CHANGE');
+    const setClock = (year, month, day) => P.evaluate((d) => { // the clock of the page (the reload below sets it back)
+      const RealDate = (window.RealDate = window.RealDate || Date);
+      const ahead = new RealDate(d[0], d[1] - 1, d[2], 10).getTime() - RealDate.now();
+      window.Date = class extends RealDate { constructor(...a) { if (a.length) super(...a); else super(RealDate.now() + ahead); } static now() { return RealDate.now() + ahead; } };
+    }, [year, month, day]);
+    await setClock(await P.evaluate((pid) => Number(getUDBldgs(pid).flatMap((b) => b.meters.filter((m) => m.commodity === 'Electric').flatMap((m) => m.bills.map((x) => x.end || ''))).sort().pop().slice(0, 4)), A), 12, 28); // the year of the newest electric bill
     // a year with more electricity than the baseline (three times the billed kWh, in memory only; the reload below sets it back): the card shows the minus sign
     await P.evaluate((a) => { getUDBldgs(a.p).forEach((b) => b.meters.filter((m) => m.commodity === 'Electric').forEach((m) => m.bills.forEach((x) => { if ((x.start || '').slice(0, 7) > m.baseline.months.slice().sort().pop()) x.kwh = Number(x.kwh) * 3; }))); getUDBldgs(a.p).forEach((b) => b.meters.forEach((m) => DB.DERIVED_METER_FIELDS.forEach((field) => delete m[field]))); /* as a save does */ egfxRefresh(a.p); }, { p: A });
     await sleep(2500);
     const loss = await P.evaluate(factsInPage, A);
     check(loss.own.unitsYr.kwh < -1 && loss.shown.cards['kWh Saved'][0] === fmtN(loss.own.unitsYr.kwh) && loss.shown.cards['kWh Saved'][0].startsWith('−'), 'more kWh than the baseline: the card shows ' + loss.shown.cards['kWh Saved'][0] + ' = ' + fmtN(loss.own.unitsYr.kwh) + ' with its minus sign');
     const newestYear = await P.evaluate((pid) => Object.keys(getProjectSavingsByYM(pid)).sort().pop().slice(0, 4), A);
-    await P.evaluate((year) => { // the clock of the page: January 2 of the year after the newest savings (the reload below sets it back)
-      const RealDate = Date;
-      const ahead = new RealDate(year, 0, 2, 10).getTime() - RealDate.now();
-      window.Date = class extends RealDate { constructor(...a) { if (a.length) super(...a); else super(RealDate.now() + ahead); } static now() { return RealDate.now() + ahead; } };
-    }, +newestYear + 1);
+    await setClock(+newestYear + 1, 1, 2); // January 2 of the year after the newest savings
     await P.evaluate((pid) => egfxRefresh(pid), A); await sleep(2500);
     const january = await P.evaluate(factsInPage, A); // the owner values of the same day (the finished December has its propane credit then)
     const januaryPage = await P.evaluate((pid) => {

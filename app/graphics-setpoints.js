@@ -111,7 +111,7 @@ function _pvToggleBldg(projId, bldgId) {
   if (!body) return;
   var open = body.style.display === 'block';
   body.style.display = open ? 'none' : 'block';
-  if (chev) chev.textContent = open ? '▼' : '▶';
+  if (chev) chev.textContent = open ? '▶' : '▼';
 }
 
 function _pvRenderMeterPerf(m, bills, incl, projId, bldgId) {
@@ -134,7 +134,11 @@ function _pvRenderMeterPerf(m, bills, incl, projId, bldgId) {
   );
 }
 
-function _pvRenderBldgPerf(b, projId) {
+// savYear = monthsOfOneYear of the project (egfxRenderPerfVerify): the year of the savings columns. The titles name it when there is more than one.
+function _pvYearWord(savYear) {
+  return savYear.years.length > 1 ? ' ' + savYear.year : '';
+}
+function _pvRenderBldgPerf(b, projId, savYear) {
   if (!b) return '';
   var MN = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
   // Baseline cost per calendar month: aggBaseMoMapForBldgs (utility-data.js), the same owner call as the Project Performance table
@@ -155,13 +159,12 @@ function _pvRenderBldgPerf(b, projId) {
       return _parseISO(a.start) - _parseISO(c.start);
     });
     var mincl = m.inclusive !== false;
-    var mSavResult = getMeterSavings(m, mbills, mincl, projId, b.id);
-    var mSav = mSavResult.byCalMo;
-    Object.keys(mSav).forEach(function (mo) {
-      actualSavByCalMo[mo] = (actualSavByCalMo[mo] || 0) + mSav[mo];
-    });
-    Object.keys(mSavResult.byYM).forEach(function (ym) {
-      actualSavByYM[ym] = (actualSavByYM[ym] || 0) + mSavResult.byYM[ym];
+    var mSavByYM = getMeterSavings(m, mbills, mincl, projId, b.id).byYM;
+    Object.keys(mSavByYM).forEach(function (ym) {
+      if (ym.slice(0, 4) !== savYear.year) return;
+      var mo = Number(ym.slice(5, 7)) - 1;
+      actualSavByCalMo[mo] = (actualSavByCalMo[mo] || 0) + mSavByYM[ym];
+      actualSavByYM[ym] = (actualSavByYM[ym] || 0) + mSavByYM[ym];
     });
   });
   var hasActual = Object.keys(actualSavByCalMo).length > 0;
@@ -240,7 +243,9 @@ function _pvRenderBldgPerf(b, projId) {
     '<div style="margin-top:8px;margin-bottom:4px">' +
     '<div style="font-size:11px;font-weight:700;color:var(--text2);margin-bottom:4px">' +
     _escHtml(b.name) +
-    ' — Building Performance</div>' +
+    ' — Building Performance' +
+    _pvYearWord(savYear) +
+    '</div>' +
     '<div style="overflow-x:auto;border:1px solid var(--border);border-radius:8px">' +
     '<table style="border-collapse:collapse;width:100%;font-size:12px"><thead><tr style="background:var(--s1)">' +
     '<th style="' +
@@ -258,7 +263,9 @@ function _pvRenderBldgPerf(b, projId) {
     rows +
     '</tbody>' +
     '<tfoot><tr style="background:var(--s1);font-weight:700">' +
-    '<td style="padding:6px 10px;font-size:12px;font-weight:700;border:1px solid var(--border)">Annual</td>' +
+    '<td style="padding:6px 10px;font-size:12px;font-weight:700;border:1px solid var(--border)">Annual' +
+    _pvYearWord(savYear) +
+    '</td>' +
     '<td style="' +
     tdS() +
     '">' +
@@ -297,7 +304,7 @@ function _pvRenderBldgPerf(b, projId) {
   );
 }
 
-function _pvRenderProjPerf(bldgs, projId) {
+function _pvRenderProjPerf(bldgs, projId, savYear) {
   if (!bldgs || !bldgs.length) return '';
   var MN = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
   var moBase = aggBaseMoMapForBldgs(bldgs, getProjectCostBasis(projId), projId);
@@ -315,14 +322,13 @@ function _pvRenderProjPerf(bldgs, projId) {
         return _parseISO(a.start) - _parseISO(c.start);
       });
       var incl = m.inclusive !== false;
-      var savResult = getMeterSavings(m, bills, incl, projId, b.id);
-      var sav = savResult.byCalMo;
-      Object.keys(sav).forEach(function (mo) {
-        actSavByMo[mo] = (actSavByMo[mo] || 0) + sav[mo];
-      });
+      var savByYM = getMeterSavings(m, bills, incl, projId, b.id).byYM;
       var bY = (actSavByBldgYM[b.id] = actSavByBldgYM[b.id] || {});
-      Object.keys(savResult.byYM).forEach(function (ym) {
-        bY[ym] = (bY[ym] || 0) + savResult.byYM[ym];
+      Object.keys(savByYM).forEach(function (ym) {
+        if (ym.slice(0, 4) !== savYear.year) return;
+        var mo = Number(ym.slice(5, 7)) - 1;
+        actSavByMo[mo] = (actSavByMo[mo] || 0) + savByYM[ym];
+        bY[ym] = (bY[ym] || 0) + savByYM[ym];
       });
     });
   });
@@ -407,14 +413,16 @@ function _pvRenderProjPerf(bldgs, projId) {
       ? savingsFlooredShown(annPctMeas, annPct, 1, function (n) { return n.toFixed(1) + '%'; }, 'var(--em)', 'var(--danger)', 'var(--text)')
       : null;
   var projMeta = projects.find(function (p) {
-    return p.id === projId;
+    return String(p.id) === String(projId);
   });
   var projName = (projMeta && projMeta.name) || 'Project';
   return (
     '<div style="margin-top:16px;padding-top:12px;border-top:2px solid var(--border)">' +
     '<div style="font-size:13px;font-weight:800;font-family:var(--head);color:var(--em);margin-bottom:6px">💡 ' +
     _escHtml(projName) +
-    ' — Project Performance Total</div>' +
+    ' — Project Performance Total' +
+    _pvYearWord(savYear) +
+    '</div>' +
     '<div style="overflow-x:auto;border:1px solid var(--border);border-radius:8px">' +
     '<table style="border-collapse:collapse;width:100%;font-size:12px"><thead><tr style="background:var(--s1)">' +
     '<th style="' +
@@ -430,7 +438,9 @@ function _pvRenderProjPerf(bldgs, projId) {
     rows +
     '</tbody>' +
     '<tfoot><tr style="background:var(--s1);font-weight:700">' +
-    '<td style="padding:6px 10px;font-size:12px;font-weight:700;border:1px solid var(--border)">Annual</td>' +
+    '<td style="padding:6px 10px;font-size:12px;font-weight:700;border:1px solid var(--border)">Annual' +
+    _pvYearWord(savYear) +
+    '</td>' +
     '<td style="' +
     tdS() +
     '">' +
@@ -456,6 +466,21 @@ function _pvRenderProjPerf(bldgs, projId) {
   );
 }
 
+// The year of the savings tables of each project (the list "Savings year", shown from the second year with savings on). Empty = the year of the savings cards.
+var _pvYearByProj = {};
+function _pvSetYear(projId, year) {
+  _pvYearByProj[projId] = year;
+  var openBodies = Array.from(document.querySelectorAll('[id^="pv-bldg-body-' + projId + '-"]')).filter(function (el) {
+    return el.style.display !== 'none';
+  });
+  var openIds = openBodies.map(function (el) {
+    return el.id.slice(('pv-bldg-body-' + projId + '-').length);
+  });
+  egfxRenderPerfVerify(projId);
+  openIds.forEach(function (bldgId) {
+    _pvToggleBldg(projId, bldgId);
+  });
+}
 function egfxRenderPerfVerify(projId) {
   var content = document.getElementById('egfx-perfverify-content-' + projId);
   if (!content) return;
@@ -464,7 +489,24 @@ function egfxRenderPerfVerify(projId) {
     content.innerHTML = '<div style="color:var(--text3);font-size:12px">No buildings in this project.</div>';
     return;
   }
+  var savYear = monthsOfOneYear(Object.keys(getProjectSavingsByYM(projId)), _pvYearByProj[projId] || new Date().getFullYear());
   var html = '';
+  if (savYear.years.length > 1) {
+    html +=
+      '<div style="display:flex;align-items:center;gap:10px;margin-bottom:12px"><label for="pv-year-' +
+      projId +
+      '" style="font-size:12px;font-weight:700;color:var(--text)">Savings year</label><select id="pv-year-' +
+      projId +
+      '" onchange="_pvSetYear(\'' +
+      projId +
+      '\', this.value)" style="font-family:var(--mono);font-size:12px;color:var(--text);background:var(--s3);border:1px solid var(--border);border-radius:6px;padding:4px 8px">' +
+      savYear.years
+        .map(function (year) {
+          return '<option value="' + year + '"' + (year === savYear.year ? ' selected' : '') + '>' + year + '</option>';
+        })
+        .join('') +
+      '</select></div>';
+  }
   bldgs.forEach(function (b) {
     var meterHtml = '';
     var _commOrder = ['Electric', 'Gas', 'Propane', 'Water', 'Sewer', 'Stormwater'];
@@ -482,7 +524,7 @@ function egfxRenderPerfVerify(projId) {
       var incl = m.inclusive !== false;
       meterHtml += _pvRenderMeterPerf(m, bills, incl, projId, b.id);
     });
-    var bldgPerfHtml = _pvRenderBldgPerf(b, projId);
+    var bldgPerfHtml = _pvRenderBldgPerf(b, projId, savYear);
     if (!meterHtml && !bldgPerfHtml) return;
     html +=
       '<div style="margin-bottom:12px">' +
@@ -509,7 +551,7 @@ function egfxRenderPerfVerify(projId) {
       bldgPerfHtml +
       '</div></div>';
   });
-  html += _pvRenderProjPerf(bldgs, projId);
+  html += _pvRenderProjPerf(bldgs, projId, savYear);
   content.innerHTML = html || '<div style="color:var(--text3);font-size:12px">No baseline data available.</div>';
 }
 
@@ -1197,8 +1239,7 @@ function egfxRefresh(projId) {
   // The year of the savings cards and the savings chart: this year. Before this year has its first month with savings (January, until the
   // first bill), the newest year that has one, and the cards name that year.
   const thisYear = String(new Date().getFullYear());
-  const _savYears = egfxMeterSavings.flatMap((x) => Object.keys(x.savResult.byYM)).map((ym) => ym.slice(0, 4)).sort();
-  const curYear = !_savYears.length || _savYears.includes(thisYear) ? thisYear : _savYears[_savYears.length - 1];
+  const curYear = monthsOfOneYear(egfxMeterSavings.flatMap((x) => Object.keys(x.savResult.byYM)), thisYear).year;
   const egfxSavByMo = {};
   const egfxSavByYm = {};
   const egfxSavByBldgYm = {}; // current savings by building and month, for billableSavingsWithPresented()

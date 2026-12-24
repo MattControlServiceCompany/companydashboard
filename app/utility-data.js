@@ -1852,6 +1852,7 @@ function renderUDProjList() {
 }
 
 let _udProjPanel = null; // 'baseline'|'savproj'|'perf'|null
+const _ppYearByProj = {}; // the year of the project Performance panel (the list "Savings year", shown from the second year with savings on); empty = the newest year
 
 function udSelectProj(pid) {
   udSelProjId = pid;
@@ -2642,8 +2643,7 @@ function renderUDProjAggPanel(content) {
     });
     const annProjSav = _perfProjSavByMo.reduce((s, v) => s + v, 0);
     const avgSavPct = annBase > 0 ? annProjSav / annBase : 0;
-    const actSavByMo = {};
-    const _ppSavByBldgYM = {}; // current savings by building and month, for the annual total keeper
+    const _ppSavByBldgYM = {}; // current savings by building and month
     // a67db8ce: same rate-incomplete rollup as the Building Performance pane — see the
     // matching comment in renderBldgPerfPane above for the byYM===0 "false zero" gate.
     const _ppIncomplete = [];
@@ -2651,9 +2651,6 @@ function renderUDProjAggPanel(content) {
       const bl = m.baseline;
       if (!bl || !bl.months || bl.months.length < 3) return;
       const _ppSavResult = getMeterSavings(m, bills, incl, udSelProjId, bldg.id);
-      Object.entries(_ppSavResult.byCalMo).forEach(([mo, v]) => {
-        actSavByMo[mo] = (actSavByMo[mo] || 0) + v;
-      });
       const _ppB = (_ppSavByBldgYM[bldg.id] = _ppSavByBldgYM[bldg.id] || {});
       Object.entries(_ppSavResult.byYM).forEach(([ym, v]) => {
         _ppB[ym] = (_ppB[ym] || 0) + v;
@@ -2676,22 +2673,33 @@ function renderUDProjAggPanel(content) {
           .join('') +
         '</ul></div>'
       : '';
-    const hasActual = Object.keys(actSavByMo).length > 0;
-    // A period presented to the client uses the presented figure (computations/savings.js).
     const _ppAllYms = Array.from(new Set(Object.values(_ppSavByBldgYM).flatMap((o) => Object.keys(o)))).sort();
-    const _ppAnnB = hasActual ? billableSavingsWithPresented(udSelProjId, _ppAllYms, _ppSavByBldgYM) : null;
+    const hasActual = _ppAllYms.length > 0;
+    // The cards, the month table and the chart show one year (monthsOfOneYear); the quarter list below has every year.
+    const _ppYear = monthsOfOneYear(_ppAllYms, _ppYearByProj[udSelProjId]);
+    const _ppYearWord = _ppYear.years.length > 1 ? ' ' + _ppYear.year : '';
+    const actSavByMo = {};
+    Object.values(_ppSavByBldgYM).forEach((savByYm) => {
+      _ppYear.yms.forEach((ym) => {
+        const mo = Number(ym.slice(5, 7)) - 1;
+        if (savByYm[ym] != null) actSavByMo[mo] = (actSavByMo[mo] || 0) + savByYm[ym];
+      });
+    });
+    // A period presented to the client uses the presented figure (computations/savings.js).
+    const _ppAnnB = hasActual ? billableSavingsWithPresented(udSelProjId, _ppYear.yms, _ppSavByBldgYM) : null;
     const annActSav = _ppAnnB ? _ppAnnB.total : null;
     const annActMeas = _ppAnnB ? _ppAnnB.measured : null; // before the $0 floor
     // A quarter with a month that has no weather yet has no savings figure, so every month of that quarter
     // is shown as waiting (weatherWaitingQuarters, computations/savings.js). The annual total leaves the quarter out.
     const _ppWaitQ = hasActual ? weatherWaitingQuarters(udSelProjId, _ppAllYms) : {};
-    const _ppWaitYms = _ppAllYms.filter((y) => _ppWaitQ[quarterKeyOfYM(y)]);
+    const _ppWaitYms = _ppYear.yms.filter((y) => _ppWaitQ[quarterKeyOfYM(y)]);
     const _ppWaitMo = new Set(_ppWaitYms.map((y) => Number(y.slice(5, 7)) - 1));
-    const _ppWaitNote = Object.keys(_ppWaitQ).length
-      ? `<div style="font-size:11px;color:var(--text2);margin-top:2px">Does not include ${Object.keys(_ppWaitQ)
+    const _ppWaitQtrs = Array.from(new Set(_ppWaitYms.map(quarterKeyOfYM)));
+    const _ppWaitNote = _ppWaitQtrs.length
+      ? `<div style="font-size:11px;color:var(--text2);margin-top:2px">Does not include ${_ppWaitQtrs
           .sort()
           .map((q) => _escHtml(q.slice(5) + ' ' + q.slice(0, 4)))
-          .join(', ')}: waiting for weather data (${_escHtml(weatherWaitingLabel(weatherWaitingMonths(udSelProjId, _ppAllYms)))})</div>`
+          .join(', ')}: waiting for weather data (${_escHtml(weatherWaitingLabel(weatherWaitingMonths(udSelProjId, _ppYear.yms)))})</div>`
       : '';
     const actPct = annBase > 0 && annActSav != null ? (annActSav / annBase) * 100 : null;
     const actPctMeas = annBase > 0 && annActMeas != null ? (annActMeas / annBase) * 100 : null; // before the $0 floor
@@ -2730,17 +2738,19 @@ function renderUDProjAggPanel(content) {
               ${_ppIncompleteHTML}
               <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:8px">
                 <div style="background:var(--s1);border:1px solid var(--border);border-radius:7px;padding:8px 11px"><div style="font-size:10px;color:var(--text2);text-transform:uppercase;letter-spacing:.5px;margin-bottom:2px">Annual Baseline</div><div style="font-size:15px;font-weight:800">${$f(annBase)}</div></div>
-                ${hasActual ? `<div style="background:var(--s1);border:1px solid var(--border);border-radius:7px;padding:8px 11px"><div style="font-size:10px;color:var(--text2);text-transform:uppercase;letter-spacing:.5px;margin-bottom:2px">Current Savings</div><div style="font-size:15px;font-weight:800;color:${_ppAnnShown.color}">${_ppAnnShown.text}</div>${_ppWaitNote}${actPct != null ? `<div style="font-size:11px;color:var(--text2);margin-top:2px">${_ppPctShown.text}</div>` : ''}</div>` : ''}
+                ${hasActual ? `<div style="background:var(--s1);border:1px solid var(--border);border-radius:7px;padding:8px 11px"><div style="font-size:10px;color:var(--text2);text-transform:uppercase;letter-spacing:.5px;margin-bottom:2px">Current Savings${_ppYearWord}</div><div style="font-size:15px;font-weight:800;color:${_ppAnnShown.color}">${_ppAnnShown.text}</div>${_ppWaitNote}${actPct != null ? `<div style="font-size:11px;color:var(--text2);margin-top:2px">${_ppPctShown.text}</div>` : ''}</div>` : ''}
                 <div style="background:var(--s1);border:1px solid var(--border);border-radius:7px;padding:8px 11px"><div style="font-size:10px;color:var(--text3);text-transform:uppercase;letter-spacing:.5px;margin-bottom:2px">Projected Savings</div><div style="font-size:13px;font-weight:600;color:var(--text2)">${$f(annProjSav)}</div><div style="font-size:10px;color:var(--text3);margin-top:2px">${(avgSavPct * 100).toFixed(1)}%</div></div>
-                ${hasActual && ytdDiff != null ? `<div style="background:var(--s1);border:1px solid var(--border);border-radius:7px;padding:8px 11px"><div style="font-size:10px;color:var(--text2);text-transform:uppercase;letter-spacing:.5px;margin-bottom:2px">vs Projected (${actMonths.length}mo YTD)</div><div style="font-size:15px;font-weight:800;color:${savingsSignColor(ytdDiff, 0, 'var(--em)', 'var(--danger)', 'var(--text)')}">${savingsSign(ytdDiff, 0)}${$f(Math.abs(ytdDiff))}</div><div style="font-size:11px;color:var(--text2);margin-top:2px">${ytdDiff >= 0 ? '▲ Above' : '▼ Below'} target</div></div>` : ''}
+                ${hasActual && ytdDiff != null ? `<div style="background:var(--s1);border:1px solid var(--border);border-radius:7px;padding:8px 11px"><div style="font-size:10px;color:var(--text2);text-transform:uppercase;letter-spacing:.5px;margin-bottom:2px">vs Projected${_ppYearWord} (${actMonths.length}mo YTD)</div><div style="font-size:15px;font-weight:800;color:${savingsSignColor(ytdDiff, 0, 'var(--em)', 'var(--danger)', 'var(--text)')}">${savingsSign(ytdDiff, 0)}${$f(Math.abs(ytdDiff))}</div><div style="font-size:11px;color:var(--text2);margin-top:2px">${ytdDiff >= 0 ? '▲ Above' : '▼ Below'} target</div></div>` : ''}
               </div>
             </div>
+            <div style="padding:12px 18px;font-size:12px;font-weight:700;color:var(--text2);text-transform:uppercase;letter-spacing:.5px;display:${_ppYearWord ? 'flex' : 'none'};gap:10px;align-items:center">Savings year
+              <select id="pp-year-sel" style="font-family:var(--mono);font-size:12px;color:var(--text);background:var(--s3);border:1px solid var(--border);border-radius:6px;padding:4px 8px">${_ppYear.years.map((year) => `<option value="${year}"${year === _ppYear.year ? ' selected' : ''}>${year}</option>`).join('')}</select></div>
             <div style="overflow-x:auto"><table style="border-collapse:collapse;width:100%;font-size:12px">
               <thead><tr style="background:var(--s1)"><th style="${thS};text-align:left">Month</th>
                 <th style="${thS}">Current Savings $</th><th style="${thS}">% of Baseline</th></tr></thead>
               <tbody>${rows}</tbody>
               <tfoot><tr style="background:var(--s1)">
-                <td style="padding:6px 10px;font-size:12px;font-weight:700;border:1px solid var(--border)">Annual</td>
+                <td style="padding:6px 10px;font-size:12px;font-weight:700;border:1px solid var(--border)">Annual${_ppYearWord}</td>
                 ${tdV(hasActual ? annActSav : null, null, annActMeas)}
                 <td style="padding:6px 10px;text-align:right;font-family:var(--mono);font-size:12px;color:${_ppPctShown ? _ppPctShown.color : 'var(--text3)'};font-weight:700;border:1px solid var(--border)">${_ppPctShown ? _ppPctShown.text : '—'}</td>
               </tr></tfoot>
@@ -2748,7 +2758,7 @@ function renderUDProjAggPanel(content) {
             <div style="padding:16px 18px 10px;font-size:12px;font-weight:700;color:var(--text2);text-transform:uppercase;letter-spacing:.5px;display:${_ppQtrs.length ? 'flex' : 'none'};gap:10px;align-items:center">Quarter Savings by Building
               <select id="pp-qtr-sel" style="font-family:var(--mono);font-size:12px;color:var(--text);background:var(--s3);border:1px solid var(--border);border-radius:6px;padding:4px 8px">${_ppQtrs.map((q) => `<option value="${q}">${_escHtml(q.slice(5) + ' ' + q.slice(0, 4))}</option>`).join('')}</select></div>
             <div id="pp-qtr-body" style="overflow-x:auto;padding:0 18px 10px"></div>
-            <div style="padding:16px 18px 10px;font-size:12px;font-weight:700;color:var(--text2);text-transform:uppercase;letter-spacing:.5px">Monthly Savings: Projected vs Current</div>
+            <div style="padding:16px 18px 10px;font-size:12px;font-weight:700;color:var(--text2);text-transform:uppercase;letter-spacing:.5px">Monthly Savings${_ppYearWord}: Projected vs Current</div>
             <div style="padding:0 18px 20px;height:280px;position:relative"><canvas id="projPerfChart"></canvas></div>
             ${savingsMethodsHtml(udSelProjId)}`;
     // Quarter section: one row per building (its savings for the quarter, the sum of the monthly values above), the
@@ -2773,6 +2783,11 @@ function renderUDProjAggPanel(content) {
         .join('')}</tbody><tfoot><tr style="background:var(--s1)"><td style="${lbl}">Total (billable, not below $0)</td>${cell(tot, true, _qB.measured)}</tr><tr id="pp-qtr-pos-row" style="background:var(--s1)"><td style="${lbl}">Total of positive savings only</td>${cell(sumPositiveSavings(bRows.map((r) => r.v)), true)}</tr></tfoot></table>`;
     };
     document.getElementById('pp-qtr-sel')?.addEventListener('change', _ppRenderQtr);
+    const _ppProjId = udSelProjId;
+    document.getElementById('pp-year-sel')?.addEventListener('change', (e) => {
+      _ppYearByProj[_ppProjId] = e.target.value;
+      renderUDProjAggPanel(content);
+    });
     _ppRenderQtr();
     requestAnimationFrame(() => {
       const projVals = MN.map((_, mo) => _perfProjSavByMo[mo]);
@@ -9841,16 +9856,16 @@ function renderMeterDataPane(pane, m, bills, incl) {
          same data pipeline as the meter Performance tab
       ══════════════════════════════════════════════ */
 let _bpBaselineByCalMo = null;
-let _bpActualSavingsByCalMo = null;
-let _bpActualSavingsByYM = null; // {YYYY-MM: savings} used for quarterly view to avoid cross-year key collisions
+let _bpActualSavingsByYM = null; // {YYYY-MM: savings} of the pane's building
+let _bpYear = ''; // the year of the monthly view (the list "Savings year", shown from the second year with savings on); '' = the newest year
 let _bpBldgId = null;
 // Actual savings for a set of months: a period presented to the client uses the presented figure
 // (totalSavingsWithPresented, computations/savings.js); every other month is the current value.
 function _bpActSavFor(yms) {
   const byYM = _bpActualSavingsByYM || {};
-  return billableSavingsWithPresented(udSelProjId, yms, { [_bpBldgId]: byYM }).byBldg[_bpBldgId];
+  return billableSavingsWithPresented(_bpPane.projId, yms, { [_bpBldgId]: byYM }).byBldg[_bpBldgId];
 }
-let _bpPostBaselineStartYM = null; // earliest post-baseline YYYY-MM across all meters
+let _bpFirstSavingsYearStart = null; // January of the first year with savings: Year 1 Q1 of the quarterly view is January to March, like its baseline months
 let _bpMsrSavByMo = null; // measure-based monthly savings for Building Performance (null = use savPct fallback)
 let _bspBaselineByCalMo = null;
 let _bspMsrSavByMo = null; // measure-based monthly savings for Building Savings Projection (null = use savPct fallback)
@@ -9858,6 +9873,30 @@ let _bspMsrSavByMo = null; // measure-based monthly savings for Building Savings
 // right after render, so the input handlers (bpSave, bspSave, recalc) must not read those globals.
 let _bpPane = null; // { b, projId } of the Building Performance pane
 let _bspPane = null; // { b, projId } of the Savings Projection pane
+
+// The baseline cost per calendar month (0-11) of one building for its two panels (Building Performance, Building Savings Projection): the
+// ONE owner (aggBaseMoMapForBldgs), the same figures as Energy Graphics and the project panels (Matt 2026-12-01: no other figure is a baseline).
+function _bldgBaselineByCalMo(b, projId) {
+  const byMo = aggBaseMoMapForBldgs([b], getProjectCostBasis(projId), projId);
+  return Array.from({ length: 12 }, (_, mo) => byMo[mo] || 0);
+}
+// The text of a building whose baseline is $0. A building can have baseline months and no meter in the savings baseline: the text says which.
+function _bldgNoBaselineHtml(b, lastStep) {
+  const leftOut = (b.meters || []).some((m) => m.baseline && (m.baseline.months || []).length >= 3);
+  const title = leftOut ? 'No meter of this building is in the savings baseline' : 'No baseline data yet';
+  const text = leftOut
+    ? 'Its meters are marked "Not in baseline", or the project does not calculate savings for their utility. The Baseline Data panel shows their use and cost.'
+    : `To see results, you need to:<br>
+              1. Add utility bills to at least one meter (Utility Data tab)<br>
+              2. Set baseline months on each meter (click a meter, then the Baseline tab)${lastStep ? '<br>' + lastStep : ''}`;
+  return `
+          <div style="background:var(--s2);border:1px solid var(--border);border-radius:9px;padding:16px 20px;margin-bottom:18px">
+            <div style="font-size:13px;font-weight:700;color:var(--em);margin-bottom:6px">${title}</div>
+            <div style="font-size:12px;color:var(--text2);line-height:1.6">
+              ${text}
+            </div>
+          </div>`;
+}
 
 function renderBldgPerfPane(pane, b) {
   _bpPane = { b, projId: udSelProjId };
@@ -9869,22 +9908,7 @@ function renderBldgPerfPane(pane, b) {
   const MONTH_NAMES = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 
   // ── Baseline spend per calendar month ──
-  const baselineByCalMo = {};
-  (b.meters || []).forEach((m) => {
-    const bl = m.baseline;
-    if (!bl || !(bl.months || []).length) return;
-    const bills = (m.bills || []).slice().sort((a, c) => _parseISO(a.start) - _parseISO(c.start));
-    const incl = m.inclusive !== false;
-    const allRows = bills.length ? getNormRows(m, bills, incl, null, _bpPane.projId) : [];
-    allRows
-      .filter((r) => bl.months.includes(r.ym))
-      .forEach((r) => {
-        const mo = parseInt(r.ym.split('-')[1]) - 1;
-        baselineByCalMo[mo] = (baselineByCalMo[mo] || 0) + r.cost;
-      });
-  });
-  _bpBaselineByCalMo = Array.from({ length: 12 }, (_, i) => baselineByCalMo[i] || 0);
-  _bpActualSavingsByCalMo = null; // reset, will be computed below
+  _bpBaselineByCalMo = _bldgBaselineByCalMo(b, _bpPane.projId);
 
   // ── Projected spend per calendar month — from BSP saved config ──
   const savPct = getBspCfg(b).savingsPct / 100; // one reader
@@ -9892,8 +9916,7 @@ function renderBldgPerfPane(pane, b) {
 
   // ── Actual savings per calendar month ──
   // Sum Total Cost Savings from each meter's Performance tab (same values shown there)
-  const actualSavingsByCalMo = {};
-  const actualSavingsByYM = {}; // keyed by YYYY-MM for quarterly view (avoids cross-year collisions)
+  const actualSavingsByYM = {}; // keyed by YYYY-MM: a calendar month of two years never adds up
   // a67db8ce (2026-09-09 savings-integrity investigation): months where a meter's displayed
   // savings is a false $0 because the rate could not be resolved — collected here so the
   // Building Performance pane can show one visible warning naming every affected meter/month
@@ -9907,9 +9930,6 @@ function renderBldgPerfPane(pane, b) {
     const mbills = (m.bills || []).slice().sort((a, c) => _parseISO(a.start) - _parseISO(c.start));
     const mincl = m.inclusive !== false;
     const _mSavResult = getMeterSavings(m, mbills, mincl, udSelProjId, b.id);
-    Object.entries(_mSavResult.byCalMo).forEach(([mo, v]) => {
-      actualSavingsByCalMo[mo] = (actualSavingsByCalMo[mo] || 0) + v;
-    });
     Object.entries(_mSavResult.byYM).forEach(([ym, v]) => {
       actualSavingsByYM[ym] = (actualSavingsByYM[ym] || 0) + v;
     });
@@ -9928,13 +9948,12 @@ function renderBldgPerfPane(pane, b) {
       _bpIncomplete.map((x) => '<li>' + _escHtml(x.meter) + ' — ' + _escHtml(x.ym) + ' (' + _escHtml(x.reason) + ')</li>').join('') +
       '</ul></div>'
     : '';
-  const hasActual = Object.keys(actualSavingsByCalMo).length > 0;
-  _bpActualSavingsByCalMo = actualSavingsByCalMo;
   _bpActualSavingsByYM = actualSavingsByYM;
   _bpBldgId = b.id;
-  // Determine the earliest post-baseline YYYY-MM for quarterly Year 1 anchoring
   const _ymKeys = Object.keys(actualSavingsByYM).sort();
-  _bpPostBaselineStartYM = _ymKeys.length > 0 ? _ymKeys[0] : null;
+  _bpFirstSavingsYearStart = _ymKeys.length > 0 ? _ymKeys[0].slice(0, 4) + '-01' : null;
+  _bpYear = '';
+  const _bpYears = monthsOfOneYear(_ymKeys, _bpYear);
 
   // ── Saved settings ──
   const storeKey = 'bldgperf_cfg_' + (b.id || b.name);
@@ -9970,7 +9989,7 @@ function renderBldgPerfPane(pane, b) {
   pane.innerHTML = `
           <div style="margin-bottom:14px">
             <div style="font-size:16px;font-weight:800;font-family:var(--head);letter-spacing:-.01em">💡 ${_escHtml(b.name)} — Building Performance</div>
-            <div style="font-size:12px;color:var(--text2);margin-top:3px">Baseline from Meter Data · projected values from Building Savings Projection settings</div>
+            <div style="font-size:12px;color:var(--text2);margin-top:3px">Baseline of the meters in the savings baseline · projected values from Building Savings Projection settings</div>
             ${_bpSourceLabel}
           </div>
           ${_bpIncompleteHTML}
@@ -10021,6 +10040,13 @@ function renderBldgPerfPane(pane, b) {
                 <button id="bp-v-quarterly" onclick="bpSetView('quarterly')"
                   style="font-family:var(--font);font-size:11px;font-weight:600;padding:5px 10px;border-radius:5px;border:1px solid var(--border);cursor:pointer;background:${defView === 'quarterly' ? 'var(--em)' : 'transparent'};color:${defView === 'quarterly' ? '#05080f' : 'var(--text2)'}">Quarterly</button>
               </div>
+            </div>
+            <!-- Savings year (monthly view, from the second year with savings on) -->
+            <div id="bp-year-wrap" style="display:none;flex-direction:column;gap:4px">
+              <label for="bp-year" style="font-size:10px;font-weight:700;color:var(--text2);text-transform:uppercase;letter-spacing:.6px">Savings year</label>
+              <select id="bp-year" onchange="_bpYear = this.value; bpRecalc()" style="font-family:var(--mono);font-size:13px;color:var(--text);background:var(--s3);border:1px solid var(--border);border-radius:6px;padding:5px 8px">
+                ${_bpYears.years.map((year) => `<option value="${year}"${year === _bpYears.year ? ' selected' : ''}>${year}</option>`).join('')}
+              </select>
             </div>
             <button onclick="bpApplyToAllBuildings()" style="font-family:var(--font);font-size:11px;font-weight:600;padding:7px 12px;border-radius:7px;border:1px solid var(--border);cursor:pointer;background:var(--s3);color:var(--text2);align-self:flex-end" title="Apply these settings to all buildings in this project">📋 Apply to All Buildings</button>
           </div>
@@ -10142,10 +10168,17 @@ function bpRecalc() {
   // getMeterSavings/getBldgMeasureSavingsByMo — no contract means no projected savings.
   const _hasContract = projHasContract(_projId);
 
-  // Actual savings per calendar month (re-computed from stored data if available, or from b)
-  // We re-use _bpActualSavingsByCalMo if set, else re-derive
-  const actByMo = _bpActualSavingsByCalMo || {};
-  const hasActual = Object.keys(actByMo).length > 0;
+  // Current savings: the monthly view shows one year (monthsOfOneYear), the quarterly view every year with savings.
+  const allYms = Object.keys(_bpActualSavingsByYM || {}).sort();
+  const hasActual = allYms.length > 0;
+  const savYear = monthsOfOneYear(allYms, _bpYear);
+  const shownYms = view === 'monthly' ? savYear.yms : allYms;
+  const shownYears = view === 'monthly' ? 1 : Math.max(1, savYear.years.length);
+  const yearWord = view === 'monthly' && savYear.years.length > 1 ? ' ' + savYear.year : '';
+  const actByMo = {};
+  savYear.yms.forEach((ym) => (actByMo[Number(ym.slice(5, 7)) - 1] = _bpActualSavingsByYM[ym]));
+  const yearWrap = document.getElementById('bp-year-wrap');
+  if (yearWrap) yearWrap.style.display = yearWord ? 'flex' : 'none';
 
   const MONTH_NAMES = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
   const $f = (v) =>
@@ -10164,29 +10197,15 @@ function bpRecalc() {
     for (let mo = 0; mo < 12; mo++) cols.push({ label: MONTH_NAMES[mo], mo });
     cols.push({ label: 'Total', isTotal: true });
   } else {
-    // For quarterly view, anchor quarters to actual post-baseline billing months so
-    // Year 2 Q1 refers to a different set of YYYY-MM strings than Year 1 Q1.
-    // This prevents values from repeating across years and prevents future quarters
-    // from showing data from earlier years that happen to share the same calendar month.
-    const actByYM = _bpActualSavingsByYM || {};
-    const postStartYM = _bpPostBaselineStartYM; // earliest post-baseline YYYY-MM
-    // Helper: add N months to a YYYY-MM string, returns YYYY-MM
-    const addMonths = (ym, n) => {
-      if (!ym) return null;
-      let yr2 = parseInt(ym.slice(0, 4));
-      let mo2 = parseInt(ym.slice(5, 7)) - 1 + n;
-      yr2 += Math.floor(mo2 / 12);
-      mo2 = ((mo2 % 12) + 12) % 12;
-      return yr2 + '-' + String(mo2 + 1).padStart(2, '0');
-    };
+    // Quarterly view: Year 1 is the calendar year of the first savings, so each quarter holds the same three calendar months as its
+    // baseline, and Year 2 Q1 holds other months than Year 1 Q1.
+    const firstYm = _bpFirstSavingsYearStart;
     for (let yr = 0; yr < years; yr++) {
       for (let q = 0; q < 4; q++) {
         const calMos = [q * 3, q * 3 + 1, q * 3 + 2]; // calendar month indices (for baseline)
         const offset = yr * 12 + q * 3;
         // Compute the actual YYYY-MM strings this quarter represents
-        const yms = postStartYM
-          ? [addMonths(postStartYM, offset), addMonths(postStartYM, offset + 1), addMonths(postStartYM, offset + 2)]
-          : null;
+        const yms = firstYm ? [addMonth(firstYm, offset), addMonth(firstYm, offset + 1), addMonth(firstYm, offset + 2)] : null;
         cols.push({ label: `Y${yr + 1} Q${q + 1}`, mos: calMos, yms, yr });
       }
     }
@@ -10219,11 +10238,11 @@ function bpRecalc() {
     return _hasContract ? getBase(col) * savPct : 0;
   };
   // Months with no weather yet block their quarter: no savings figure (weatherWaitingMonths, computations/savings.js).
-  const _bpWaitYms = hasActual ? weatherWaitingMonths(udSelProjId, Object.keys(_bpActualSavingsByYM || {}).sort()) : [];
+  const _bpWaitYms = hasActual ? weatherWaitingMonths(_projId, shownYms) : [];
   const _bpWaitMo = new Set(_bpWaitYms.map((y) => Number(y.slice(5, 7)) - 1));
   function colWaiting(col) {
     if (!hasActual || col.isTotal) return false;
-    if (col.yms) return weatherWaitingMonths(udSelProjId, col.yms.filter(Boolean)).length > 0;
+    if (col.yms) return weatherWaitingMonths(_projId, col.yms.filter(Boolean)).length > 0;
     return col.mo !== undefined && _bpWaitMo.has(col.mo);
   }
   const _bpWaitCell = (isLast) =>
@@ -10232,8 +10251,7 @@ function bpRecalc() {
     if (!hasActual) return null;
     if (colWaiting(col)) return null;
     if (col.isTotal) {
-      // Sum all actual YM savings we have data for
-      return _bpActSavFor(Object.keys(_bpActualSavingsByYM || {}).sort());
+      return _bpActSavFor(shownYms);
     }
     if (col.yms) {
       // Quarterly view: use YYYY-MM keyed data so Year 2 Q1 != Year 1 Q1
@@ -10267,10 +10285,10 @@ function bpRecalc() {
   }
 
   // Row definitions
-  const annActSav = hasActual ? _bpActSavFor(Object.keys(_bpActualSavingsByYM || {}).sort()) : null;
+  const annActSav = hasActual ? _bpActSavFor(shownYms) : null;
   const annProjSav = _useMeasures ? _msrSavByMo.reduce((s, v) => s + v, 0) : _hasContract ? annBase * savPct : 0;
   const projPct = annBase > 0 ? ((annProjSav / annBase) * 100).toFixed(0) + '%' : null;
-  const actPct = hasActual && annBase > 0 ? ((annActSav / annBase) * 100).toFixed(1) + '%' : null;
+  const actPct = hasActual && annBase > 0 ? ((annActSav / (annBase * shownYears)) * 100).toFixed(1) + '%' : null;
 
   const thS =
     'padding:7px 10px;text-align:right;font-size:10px;font-weight:700;text-transform:uppercase;letter-spacing:.4px;color:var(--text2);background:var(--s1);border:1px solid var(--border2);white-space:nowrap';
@@ -10422,7 +10440,7 @@ function bpRecalc() {
               hasActual
                 ? `
             <div style="background:var(--s2);border:1px solid var(--border);border-radius:9px;padding:12px 14px;cursor:pointer" onclick="showFormula(_fml('Current Savings','Sum of (Baseline − Actual) × Rate for each meter per month','${$f(annActSav)}','<div style=\\'font-size:11px;color:var(--text2)\\'>Source: each meter\\'s Performance tab calculates monthly savings from regression baseline vs actual bills</div>'),event)">
-              <div style="font-size:10px;color:var(--text2);text-transform:uppercase;letter-spacing:.6px;font-weight:700;margin-bottom:4px">Current Savings <span style="font-size:9px;color:var(--em)">ℹ️</span></div>
+              <div style="font-size:10px;color:var(--text2);text-transform:uppercase;letter-spacing:.6px;font-weight:700;margin-bottom:4px">Current Savings${yearWord} <span style="font-size:9px;color:var(--em)">ℹ️</span></div>
               <div style="font-size:18px;font-weight:800;font-family:var(--head);color:${savingsSignColor(annActSav, 2, 'var(--em)', 'var(--danger)', 'var(--text)')}">${savingsSign(annActSav, 2, true)}${$f(annActSav)}</div>
               <div style="font-size:11px;color:var(--text2);margin-top:2px">${actPct || ''} of baseline</div>
               ${_bpWaitYms.length ? `<div style="font-size:11px;color:var(--text2);margin-top:2px">Does not include ${_escHtml(weatherWaitingLabel(_bpWaitYms))}: waiting for weather data</div>` : ''}
@@ -10443,16 +10461,7 @@ function bpRecalc() {
 
           ${
             annBase === 0
-              ? `
-          <div style="background:var(--s2);border:1px solid var(--border);border-radius:9px;padding:16px 20px;margin-bottom:18px">
-            <div style="font-size:13px;font-weight:700;color:var(--em);margin-bottom:6px">No baseline data yet</div>
-            <div style="font-size:12px;color:var(--text2);line-height:1.6">
-              To see performance results, you need to:<br>
-              1. Add utility bills to at least one meter (Utility Data tab)<br>
-              2. Set baseline months on each meter (click a meter, then the Baseline tab)<br>
-              3. Add post-baseline bills so actual savings can be calculated
-            </div>
-          </div>`
+              ? _bldgNoBaselineHtml(b, '3. Add post-baseline bills so actual savings can be calculated')
               : !hasActual
                 ? `
           <div style="background:var(--s2);border:1px solid var(--border);border-radius:9px;padding:16px 20px;margin-bottom:18px">
@@ -10560,23 +10569,6 @@ function renderBldgSavProjPane(pane, b) {
   const MONTH_NAMES = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
   const $f = (v) => '$' + Math.abs(v).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
-  // ── Pull baseline spend per calendar month from all meters ──
-  // Same meterDataByMo logic as renderPerfPane, summed across all meters
-  const baselineByCalMo = {}; // 0-11 => total energyCost across all meters
-  (b.meters || []).forEach((m) => {
-    const bl = m.baseline;
-    if (!bl || !(bl.months || []).length) return;
-    const bills = (m.bills || []).slice().sort((a, c) => _parseISO(a.start) - _parseISO(c.start));
-    const incl = m.inclusive !== false;
-    const allRows = bills.length ? getNormRows(m, bills, incl, null, _bspPane.projId) : [];
-    const blRows = allRows.filter((r) => bl.months.includes(r.ym));
-    blRows.forEach((r) => {
-      const mo = parseInt(r.ym.split('-')[1]) - 1;
-      // Use r.cost = total bill cost, matching "Total Utility Costs" column in Baseline Data tab
-      baselineByCalMo[mo] = (baselineByCalMo[mo] || 0) + r.cost;
-    });
-  });
-
   // ── Saved settings ──
   const projMeta2 = projects.find((p) => p.id === udSelProjId);
   const cfg = getBspCfg(b, projMeta2); // stored values with the defaults filled in (one reader)
@@ -10593,7 +10585,7 @@ function renderBldgSavProjPane(pane, b) {
   _bspView = defView;
 
   // Store for use by bspRecalc (called outside this function)
-  _bspBaselineByCalMo = Array.from({ length: 12 }, (_, i) => baselineByCalMo[i] || 0);
+  _bspBaselineByCalMo = _bldgBaselineByCalMo(b, _bspPane.projId);
   _bspMsrSavByMo = getBldgMeasureSavingsByMo(udSelProjId, b.id);
   const moBase = _bspBaselineByCalMo;
 
@@ -10616,7 +10608,7 @@ function renderBldgSavProjPane(pane, b) {
           <div style="margin-bottom:16px;display:flex;align-items:flex-start;justify-content:space-between;flex-wrap:wrap;gap:12px">
             <div>
               <div style="font-size:16px;font-weight:800;font-family:var(--head);letter-spacing:-.01em">📈 ${_escHtml(b.name)} — Building Savings Projection</div>
-              <div style="font-size:12px;color:var(--text2);margin-top:3px">Baseline from Meter Data · adjust percentages and years below</div>
+              <div style="font-size:12px;color:var(--text2);margin-top:3px">Baseline of the meters in the savings baseline · adjust percentages and years below</div>
               ${_bspSourceLabel}
             </div>
           </div>
@@ -10933,6 +10925,7 @@ function bspRecalc() {
             </div>
             ` : ''}
           </div>
+          ${annBase === 0 ? _bldgNoBaselineHtml(b) : ''}
 
           <!-- Data table -->
           <div style="overflow-x:auto;margin-bottom:20px;border:1px solid var(--border);border-radius:8px">

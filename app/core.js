@@ -876,7 +876,7 @@ function updateHomeStats() {
   document.getElementById('h-base').textContent = baselineCount;
   const _hbMeta = document.getElementById('h-base-meta');
   if (_hbMeta) _hbMeta.textContent = 'of ' + projects.length + ' project' + (projects.length !== 1 ? 's' : '');
-  // Sum estimated savings/yr by computing from meter-level savings (byCalMo).
+  // Sum of the savings of each project (getProjectSavingsTotal).
   // Bug fix: old code read p.savings from the project object which is always 0.
   // Actual savings are computed by getMeterSavings() and never written back to p.savings.
   let totalSav = 0;

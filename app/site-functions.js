@@ -2540,6 +2540,14 @@ async function siteResetAllMeterTableSettings() {
    site-ui.js delegates to this array and should NOT maintain its own copy.
 */
 var RELEASE_NOTES = [
+  { v: 'v2026.12.24.506', date: '2026-12-24', title: 'Savings tables show one year and one baseline',
+    items: [
+      { type: 'feature', text: 'Energy Graphics (Performance Verification) and Utility Data (Performance of a project and of a building): from the second year with savings on, a "Savings year" list selects the year of the month table. Without it, January of two years would add up beside one baseline January.' },
+      { type: 'fix', text: 'Utility Data, Building Performance and Savings Projection of a building: the baseline is the same baseline as on Energy Graphics and the project panels (the meters in the savings baseline, normalized). Before, these two panels added the billed cost of every meter, water and sewer too, so the baseline was higher and the percent was lower.' },
+      { type: 'fix', text: 'Utility Data, Building Performance in a project: a change of a setting keeps the savings figure of a quarter that was presented to the client.' },
+      { type: 'fix', text: 'Building Performance, quarterly view: Year 1 starts in January of the first year with savings, so each quarter stands beside the baseline of the same three months.' },
+      { type: 'fix', text: 'Energy Graphics: the arrow of an open building points down. Before, it was reversed.' },
+    ] },
   { v: 'v2026.12.23.505', date: '2026-12-23', title: 'Every charge line of a water and sewer bill is saved',
     items: [
       { type: 'fix', text: 'Utility Data: a water bill keeps its debt payment and franchise fee, and a sewer bill keeps its franchise fee. The saved lines now add up to the bill total.' },

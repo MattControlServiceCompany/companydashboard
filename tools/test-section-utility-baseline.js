@@ -491,7 +491,7 @@ async function syntheticRun(srv) {
     const dumpP0 = await S.dump();
     // NUMBERS: the Actual Utility Savings row = getMeterSavings summed by calendar month; Total = getBuildingSavingsByYM summed
     const bpNumbers = async (label) => {
-      const owner = await P.evaluate((a) => { const b = getUDBldg(a.pid, a.bid); const r = getBuildingSavingsByYM(b, a.pid); const byMo = {}; Object.keys(r).forEach((ym) => { const mo = parseInt(ym.slice(5, 7)) - 1; byMo[mo] = (byMo[mo] || 0) + r[ym]; }); let tot = 0; Object.keys(r).forEach((ym) => (tot += r[ym])); return { byMo, tot }; }, { pid: PID, bid: seed.BLDG.A1 });
+      const owner = await P.evaluate((a) => { const b = getUDBldg(a.pid, a.bid); const all = getBuildingSavingsByYM(b, a.pid); const r = {}; monthsOfOneYear(Object.keys(all)).yms.forEach((ym) => (r[ym] = all[ym])); const byMo = {}; Object.keys(r).forEach((ym) => { const mo = parseInt(ym.slice(5, 7)) - 1; byMo[mo] = (byMo[mo] || 0) + r[ym]; }); let tot = 0; Object.keys(r).forEach((ym) => (tot += r[ym])); return { byMo, tot }; }, { pid: PID, bid: seed.BLDG.A1 });
       const row = await P.evaluate(() => { const tr = [...document.querySelectorAll('#bp-results tr')].find((r) => /^Actual Utility Savings \$$/.test((r.children[0] || {}).textContent.trim())); return tr ? [...tr.children].map((c) => c.textContent.trim()) : null; });
       let ok = !!row;
       const bad = [];
@@ -500,7 +500,7 @@ async function syntheticRun(srv) {
         for (let mo = 0; mo < 12; mo++) { const cell = row[mo + 1]; if (owner.byMo[mo] === undefined) { if (!/—|^$/.test(cell)) { ok = false; bad.push('mo' + mo + ' ' + cell); } } else if (cell !== fmt(Math.round(owner.byMo[mo] * 100) / 100)) { ok = false; bad.push('mo' + mo + ' ' + cell + '/' + fmt(owner.byMo[mo])); } }
         if (row[13] !== fmt(Math.round(owner.tot * 100) / 100)) { ok = false; bad.push('total ' + row[13] + '/' + fmt(owner.tot)); }
       }
-      check(ok, 'P4 NUMBERS ' + label + ': Building Performance "Actual Utility Savings" row (12 months and Total) equals getBuildingSavingsByYM (by calendar month, total ' + (row && row[13]) + ')' + (bad.length ? ' DIFF ' + bad.slice(0, 2).join('; ') : ''));
+      check(ok, 'P4 NUMBERS ' + label + ': Building Performance "Actual Utility Savings" row (12 months and Total) equals getBuildingSavingsByYM (the newest year, by calendar month, total ' + (row && row[13]) + ')' + (bad.length ? ' DIFF ' + bad.slice(0, 2).join('; ') : ''));
     };
     await bpNumbers('after Update baseline');
     // ONE EDIT through bpChanged: type 4.2 into the escalation field
