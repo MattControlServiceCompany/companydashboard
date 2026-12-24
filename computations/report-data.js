@@ -383,12 +383,13 @@ function earlierQuarterGapsText(gaps) {
   return 'Savings billed to date also counts the earlier quarters of the year. These bills are missing: ' + names.join(', ') + '.';
 }
 
-// reportMissingInputs(projId, meterIds, buildingIds, reqStartYm, reqEndYm) - the ONE gate before a quarterly or
-// annual report is built (Matt 2026-11-03). A report is generated only when every input is there:
+// reportMissingInputs(projId, meterIds, buildingIds, reqStartYm, reqEndYm) - the ONE gate before a report of any type is built
+// (Matt 2026-11-03, 2026-12-18). A report is generated only when every input is there. No range (cumulative, current): the months with bills.
 //   bills   = getReportCoverage().missing (a monthly meter with no bill for a month of the range), and the bills missing in the earlier
 //             quarters of the year (reportEarlierQuarterGaps: "Savings billed to date" sums them)
 //   weather = reportWeatherGaps() (the reporting months' CDD and the baseline months' HDD and CDD, tested directly)
-// Returns { ok, bills:[line], weather:[ym], baselineWeather:[ym], lines:[text] }. `lines` is the internal message the site shows
+// Returns { ok, bills:[line], weather:[ym], baselineWeather:[ym], completeThrough, lines:[text] }. completeThrough = the last month before
+// the first month with a missing bill or missing weather ('' when the first month is the open one). `lines` is the internal message the site shows
 // inline in the Generate Report dialog. Nothing from this result is ever printed in a report page.
 function reportMissingInputs(projId, meterIds, buildingIds, reqStartYm, reqEndYm) {
   const cov = getReportCoverage(projId, meterIds, reqStartYm, reqEndYm, buildingIds);
@@ -410,15 +411,18 @@ function reportMissingInputs(projId, meterIds, buildingIds, reqStartYm, reqEndYm
   const weather = wg.reporting;
   const lines = [];
   const earlier = reportEarlierQuarterGaps(projId, meterIds, buildingIds, reqStartYm, reqEndYm);
+  if (!cov.hasData) lines.push('No bill after the baseline in this period.');
   if (bills.length) lines.push('Bills missing: ' + bills.join(', ') + '.');
   if (earlier.length) lines.push(earlierQuarterGapsText(earlier));
   if (weather.length) lines.push('Weather data missing: ' + weatherWaitingLabel(weather) + '.');
   if (wg.baseline.length) lines.push('Baseline weather data missing: ' + weatherWaitingLabel(wg.baseline) + '.');
-  return { ok: !lines.length, bills: bills, earlierBills: earlier, weather: weather, baselineWeather: wg.baseline, lines: lines };
+  const openYms = (bills.length ? cov.missing.map((x) => x.ym) : []).concat(weather).sort();
+  const completeThrough = openYms.length ? cov.yms.filter((ym) => ym < openYms[0]).pop() || '' : '';
+  return { ok: !lines.length, bills: bills, earlierBills: earlier, weather: weather, baselineWeather: wg.baseline, completeThrough: completeThrough, lines: lines };
 }
 
 // The first and last month a report request asks for: a quarter picked -> its 3 months; a custom
-// range -> the two months typed; anything else -> null (the months with bills decide). Used with
+// range or a year -> its first and last month; anything else -> null (the months with bills decide). Used with
 // getReportCoverage by collectReportData and by the Generate Report dialog.
 function reportRequestRange(selectedPeriod) {
   const sp = selectedPeriod;

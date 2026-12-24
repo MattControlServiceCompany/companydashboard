@@ -204,9 +204,10 @@ function collectReportData(projId, buildingIds, reportDateStr, reportType, selec
     // (an explicitly chosen quarter with no bills keeps its label and has no months)
     if (!reportYMs.length && !reportYMs._qStartMo) reportYMs = allPostYMs.slice(-3);
   } else {
-    // Annual report: filter to the target year from reportDateStr (YYYY-MM-DD).
-    // Fall back to the most recent 12 months if no date or no data for that year.
-    var _annualYear = reportDateStr ? parseInt(reportDateStr.split('-')[0]) : null;
+    // Annual report: filter to the year the user picked, else the year of reportDateStr (YYYY-MM-DD).
+    // Fall back to every month with a bill if no year or no data for that year.
+    var _annualYear =
+      selectedPeriod && selectedPeriod.year ? parseInt(selectedPeriod.year) : reportDateStr ? parseInt(reportDateStr.split('-')[0]) : null;
     if (_annualYear) {
       var _yearFiltered = allPostYMs.filter(function (ym) {
         return parseInt(ym.split('-')[0]) === _annualYear;

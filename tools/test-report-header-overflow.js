@@ -334,21 +334,14 @@ async function scanHeaders(page, containerSel, label, results) {
     await page.waitForTimeout(4000);
     await page.waitForLoadState('networkidle', { timeout: 20000 }).catch(() => {});
     await page.waitForTimeout(1500);
-    const emptyBodyText = await page
-      .locator('#rptPreviewPages')
-      .innerText()
-      .catch(() => '');
-    assert(
-      /No bills for this period/.test(emptyBodyText),
-      'empty-quarter report states "No bills for this period" for buildings with no bills',
-    );
-    // The literal false claim this task fixes: a building status cell reading "On Track" while
-    // every $ figure on that SAME row is $0. Since Client C's real bill history ends well
-    // before Q3 2026, if "On Track" appears anywhere near "$0" rows in the Building Performance
-    // table, the no-data override did not apply — check no "On Track" text is present in a
-    // report whose entire period has no bills for any building.
-    const hasOnTrackInEmptyReport = /On Track/.test(emptyBodyText);
-    assert(!hasOnTrackInEmptyReport, 'no building in the fully-empty Q3 2026 report claims "On Track"');
+    // A client file is complete or it is not made (Matt 2026-12-18): a quarter with no bills builds no report, and the dialog says why.
+    const emptyBodyText = await page.locator('#rptPreviewPages').evaluate((el) => el.textContent).catch(() => '');
+    const blockedText = await page.evaluate(() => {
+      const el = document.getElementById('rptV2BlockedMsg');
+      return el && el.style.display !== 'none' ? el.textContent : '';
+    });
+    assert(/^Report not generated\./.test(blockedText), 'a quarter with no bills builds no report and the dialog gives the reason: ' + blockedText);
+    assert(emptyBodyText.trim() === '', 'no report page is on the screen for the quarter with no bills');
 
     await context.close();
     server.close();

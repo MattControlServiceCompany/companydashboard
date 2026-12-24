@@ -8,15 +8,15 @@ var _reportConfig = null;
 var _reportData = null;
 var _rptInspectActive = false;
 
-// generateReportPreview(opts) - the Generate Preview button. A quarterly or annual report needs weather for every
+// generateReportPreview(opts) - the Generate Preview button. A report needs weather for every
 // month it reports: months missing from the stored weather are fetched first and the report waits for the fetch
-// (wxEnsureMonths, computations/weather-refresh.js). If the fetch fails the report is still built and the preview
-// states the reason. Nothing is cached besides the stored weather itself (the savings cache key holds the weather).
+// (wxEnsureMonths, computations/weather-refresh.js). If the fetch fails and a month of weather is missing, no report is built and the
+// dialog states the reason (_rptNotReadyReason). Nothing is cached besides the stored weather itself (the savings cache key holds the weather).
 async function generateReportPreview(opts) {
   var wx = { added: [], errors: [] };
   try {
     var cfg = _rptV2ReadConfig();
-    if ((cfg.reportType === 'quarterly' || cfg.reportType === 'annual') && typeof wxEnsureMonths === 'function') {
+    if (typeof wxEnsureMonths === 'function') {
       var req = reportRequestRange(_rptSelectedPeriod(cfg)) || {};
       var yms = [];
       if (req.startYm && req.endYm) {
@@ -29,6 +29,8 @@ async function generateReportPreview(opts) {
             y++;
           }
         }
+      } else {
+        yms = getReportCoverage(cfg.projId, cfg.meterIds, req.startYm, req.endYm, cfg.buildingIds).yms; // no fixed period: the months with bills
       }
       var proj = projects.find(function (p) {
         return String(p.id) === String(cfg.projId);
@@ -57,6 +59,23 @@ function _rptPreviewNotes(data, wx) {
   return notes;
 }
 
+// _rptNotReadyReason(config, wx) - why this report cannot be made now, in plain words; '' = every input is there. No report of any type
+// is built while a bill or a month of weather is missing (a client file is complete or it is not made). The reason is an internal message
+// (the Generate Report dialog, or the message of Refresh Report), never part of the report. A report without a fixed period can end
+// earlier: the reason names the last complete month.
+function _rptNotReadyReason(config, wx) {
+  var range = reportRequestRange(_rptSelectedPeriod(config)) || {};
+  var missing = reportMissingInputs(config.projId, config.meterIds, config.buildingIds, range.startYm, range.endYm);
+  if (missing.ok) return '';
+  var loadError = wx && wx.errors && wx.errors.length ? ' Weather load error: ' + wx.errors.map(function (e) { return e.message; }).join('; ') + '.' : '';
+  var fixedPeriod = config.reportType === 'quarterly' || config.reportType === 'annual';
+  var shorter =
+    !fixedPeriod && missing.completeThrough
+      ? ' For a report without the open months, choose Custom Date Range and end in ' + weatherWaitingLabel([missing.completeThrough]) + '.'
+      : '';
+  return missing.lines.join(' ') + loadError + shorter;
+}
+
 function _rptGeneratePreviewNow(opts, wx) {
   // Clear any pages from a prior report before generating a new one.
   // This prevents DOM accumulation when the user generates multiple reports
@@ -82,27 +101,21 @@ function _rptGeneratePreviewNow(opts, wx) {
     return;
   }
 
-  // A quarterly or annual report is not built while a bill or a month of weather is missing. The reason is
-  // shown inline in the Generate Report dialog (an internal message, never part of the report).
-  if (config.reportType === 'quarterly' || config.reportType === 'annual') {
-    var _rq = reportRequestRange(_rptSelectedPeriod(config)) || {};
-    var _miss = reportMissingInputs(config.projId, config.meterIds, config.buildingIds, _rq.startYm, _rq.endYm);
-    var _blk = document.getElementById('rptV2BlockedMsg');
-    if (!_miss.ok) {
-      var _why = wx && wx.errors && wx.errors.length ? ' Weather load error: ' + wx.errors.map(function (e) { return e.message; }).join('; ') + '.' : '';
-      if (_blk) {
-        _blk.style.display = '';
-        _blk.textContent = 'Report not generated. ' + _miss.lines.join(' ') + _why;
-        // The box carries the reason; the coverage line above it said the same, so it hides until the next change.
-        var _covWarn = document.getElementById('rptV2CoverageWarning');
-        if (_covWarn) _covWarn.style.display = 'none';
-      }
-      return;
-    }
+  var _reason = _rptNotReadyReason(config, wx);
+  var _blk = document.getElementById('rptV2BlockedMsg');
+  if (_reason) {
     if (_blk) {
-      _blk.style.display = 'none';
-      _blk.textContent = '';
+      _blk.style.display = '';
+      _blk.textContent = 'Report not generated. ' + _reason;
+      // The box carries the reason; the coverage line above it said the same, so it hides until the next change.
+      var _covWarn = document.getElementById('rptV2CoverageWarning');
+      if (_covWarn) _covWarn.style.display = 'none';
     }
+    return;
+  }
+  if (_blk) {
+    _blk.style.display = 'none';
+    _blk.textContent = '';
   }
   if (!config.sections.length) {
     showToast('Select at least one section', 'warning');
@@ -682,10 +695,17 @@ function saveReportTemplate() {
 // Called manually via the "Refresh Report" toolbar button, or automatically when
 // the storage event fires because the popup window saved changes to en_projects.
 // The period arguments collectReportData takes, from a report config. Quarterly: the quarter picked.
+// Annual: the year picked; the running year has no last month yet (the months with bills decide).
 // Custom: the first and last month the user chose (the engine clamps them to the months with bills).
 function _rptSelectedPeriod(config) {
   if (config.reportType === 'quarterly' && config.quarter && config.year)
     return { quarter: config.quarter, year: config.year };
+  if (config.reportType === 'annual' && config.year)
+    return {
+      year: config.year,
+      startYm: config.year + '-01',
+      endYm: Number(config.year) < new Date().getFullYear() ? config.year + '-12' : '',
+    };
   if (config.reportType === 'custom')
     return {
       startYm: config.startDate ? String(config.startDate).slice(0, 7) : '',
@@ -696,6 +716,11 @@ function _rptSelectedPeriod(config) {
 
 function refreshReportPreview() {
   if (!_reportConfig) return;
+  var _reason = _rptNotReadyReason(_reportConfig, null);
+  if (_reason) {
+    showToast('Report not refreshed. ' + _reason, 'error');
+    return;
+  }
   // Same period arguments generateReportPreview() used, so a refresh keeps the quarter / year on screen
   // (before this, a refresh fell back to the newest quarter and swapped the report to another period).
   var _rType = _reportConfig.reportType;

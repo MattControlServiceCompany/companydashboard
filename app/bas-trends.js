@@ -8699,7 +8699,7 @@ function btRenderTrendGraphIn(host, scope) {
       '<div style="padding:40px;text-align:center;color:var(--text3);font-size:13px;">' +
       (all
         ? 'No trend data yet. On a PC that holds the trend zips they load by themselves when this page opens. Or use Import Trend Data.'
-        : 'No trend graph data for this building. Use Import Trend Data with a PulseForge trend CSV.') +
+        : 'No trend graph data for this building. Use Import Trend Data with a WebCTRL Trend Export zip or a PulseForge trend CSV.') +
       importBtn + '</div>' + (all ? btGraphCss() : '');
     _btG = null;
     return;
@@ -8724,7 +8724,7 @@ function btRenderTrendGraphIn(host, scope) {
     });
     if (!points.length) {
       host.innerHTML =
-        '<div style="padding:40px;text-align:center;color:var(--text3);font-size:13px;">The trend samples are not stored in this browser. Import the PulseForge trend CSV again here.' +
+        '<div style="padding:40px;text-align:center;color:var(--text3);font-size:13px;">The trend samples are not stored in this browser. Import the trend file again here (WebCTRL Trend Export zip or PulseForge trend CSV).' +
         (missing.length && all ? '<br />Not in this browser: ' + _escHtml(missing.join(', ')) : '') +
         importBtn + '</div>' + (all ? btGraphCss() : '');
       _btG = null;
