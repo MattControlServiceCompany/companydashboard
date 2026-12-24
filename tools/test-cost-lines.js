@@ -143,6 +143,7 @@ const sb = {
   sset() {},
   projects: [proj],
   getProjSavingsData: () => proj.savingsData,
+  getProjMeasures: () => ({ handEntered: proj.savingsData.measures.filter((m) => m.selected !== false), derived: [] }),
   ensureProjSavingsData: () => proj.savingsData,
   calcMeasureDollars: () => ({ total: 4000, kwh: 4000, kw: 0, gas: 0, propane: 0, monthly: Array.from({ length: 12 }, () => ({ total: 4000 / 12 })) }),
   measureRatesNow: () => ({}),
@@ -151,6 +152,7 @@ const sb = {
   _pricingFmt: (n) => "$" + Math.round(n).toLocaleString(),
 };
 vm.createContext(sb);
+vm.runInContext(fs.readFileSync(path.join(REPO, 'lib', 'date-helpers.js'), 'utf8'), sb);
 vm.runInContext(
   fs.readFileSync(path.join(REPO, "lib", "formatting.js"), "utf8"),
   sb,

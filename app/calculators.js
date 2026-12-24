@@ -4720,6 +4720,7 @@ function solarCostLines(arrayKw, costPerWatt, taxCreditPct) {
     newCostLine('thirdParty', {
       label: `Solar PV array, ${arrayKw} kW at $${costPerWatt}/W`,
       amount: cost,
+      source: 'solarCalculator',
       note: `System cost = ${arrayKw} kW x 1,000 x $${costPerWatt} per Watt`,
     }),
   ];

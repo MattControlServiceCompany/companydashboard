@@ -2540,6 +2540,18 @@ async function siteResetAllMeterTableSettings() {
    site-ui.js delegates to this array and should NOT maintain its own copy.
 */
 var RELEASE_NOTES = [
+  { v: 'v2026.12.23.502', date: '2026-12-23', title: 'Reports and Excel files checked with the Test Project; contractor quotes; trend points from the backup',
+    items: [
+      { type: 'fix', text: 'Generate Report: every report type waits while a utility bill or the weather of a month is missing, and names the meter and the month. The annual report has a year list.' },
+      { type: 'fix', text: 'Annual and custom reports: no table goes past the page, no text is cut or printed on other text, a table that continues names its building again, and the charts compare only months that have a bill.' },
+      { type: 'fix', text: 'Utility Audit: one cost column for each fuel, "No meter" where a building has none, and a total for each column.' },
+      { type: 'fix', text: 'Excel files: every formula keeps its result, so Protected View no longer shows 0. The monthly savings file includes the demand saving of a building power meter.' },
+      { type: 'fix', text: 'HVAC Load Estimate: Download PDF and Word have the same look as the other reports, and the labels say natural gas or propane, as the meters do.' },
+      { type: 'fix', text: 'Generate Contract fills the template with the typed values.' },
+      { type: 'feature', text: 'Energy Savings: a cost line can hold a contractor quote (contractor or vendor, date, end date) and shows what is missing or out of date.' },
+      { type: 'feature', text: 'Equipment Matrix, Checklist: the WebCTRL backup shows how many trend points WebCTRL holds for each unit.' },
+      { type: 'fix', text: 'A date that the site writes for today is the local date, also after 6 PM.' },
+    ] },
   { v: 'v2026.12.23.501', date: '2026-12-23', title: 'VAV Check and Checklist on a small screen',
     items: [ { type: 'fix', text: 'VAV Check: on a small screen the words in the table are no longer cut, and the tree is narrower.' }, { type: 'fix', text: 'Equipment Matrix, Checklist: "What we have" uses the full width, so the table starts higher on the page.' }, { type: 'fix', text: 'Equipment Matrix, Export CSV: the Equipment Type column shows the type in words, as on the page.' } ] },
   { v: 'v2026.12.23.500', date: '2026-12-23', title: 'Equipment Matrix reads a WebCTRL full backup',

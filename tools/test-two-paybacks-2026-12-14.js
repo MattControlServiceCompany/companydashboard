@@ -45,6 +45,7 @@ const sb = {
   sset() {},
   projects: [proj],
   getProjSavingsData: () => proj.savingsData,
+  getProjMeasures: () => ({ handEntered: proj.savingsData.measures.filter((m) => m.selected !== false), derived: [] }),
   ensureProjSavingsData: () => proj.savingsData,
   calcMeasureDollars: () => ({ total: 4000, kwh: 4000, kw: 0, gas: 0, propane: 0, monthly: Array.from({ length: 12 }, () => ({ total: 4000 / 12 })) }),
   measureRatesNow: () => ({}),
@@ -54,6 +55,7 @@ const sb = {
   _pricingOptionEstimateText: () => 'Estimate.',
 };
 vm.createContext(sb);
+vm.runInContext(fs.readFileSync(path.join(REPO, 'lib', 'date-helpers.js'), 'utf8'), sb);
 vm.runInContext(fs.readFileSync(path.join(REPO, 'lib', 'formatting.js'), 'utf8'), sb);
 vm.runInContext(fs.readFileSync(path.join(REPO, 'computations', 'cost-lines.js'), 'utf8'), sb);
 vm.runInContext(cut('app/energy-savings.js', '// ── Cost lines and payback (Phase 7', 'function msrCostRefresh'), sb);
@@ -86,14 +88,14 @@ for (const withInc of [true, false]) {
     ok(items.includes('Payback before incentives') && items.includes('Payback after incentives') && items.includes('>5.0<') && items.includes('>3.8<'), tag + 'Selected Measures card has both items with values');
     ok(items.includes('Net cost (total cost - incentive) / yearly savings = $15,000 / $4,000'), tag + 'Selected Measures hover shows the net formula');
     ok(line.includes('payback before incentives 5.0 years') && line.includes('payback after incentives 3.8 years'), tag + 'Cost Estimate footer line has both');
-    ok(roll.includes('Payback before incentives') && roll.includes('Payback after incentives') && count(roll, /<th /g) === 11, tag + 'roll-up table has the extra column (11 heads)');
+    ok(roll.includes('Payback before incentives') && roll.includes('Payback after incentives') && count(roll, /<th /g) === 12, tag + 'roll-up table has the extra column (12 heads: one is the Contractor quote column)');
     ok(count(roll, /5\.0 yrs/g) === 2 && count(roll, /3\.8 yrs/g) === 2, tag + 'roll-up: row and total show 5.0 and 3.8');
   } else {
     ok(!/before incentives|after incentives/i.test(all), tag + 'no two-payback labels');
     ok(fin.includes('>Payback<') && fin.includes('5.0 yrs'), tag + 'Financials shows one "Payback" 5.0');
     ok(items.includes('>Payback<') && items.includes('>5.0<') && count(items, /bl-lbl">Payback/g) === 1, tag + 'Selected Measures card shows one Payback');
     ok(line.includes('payback 5.0 years') && !line.includes('before'), tag + 'footer line shows one payback');
-    ok(roll.includes('>Payback<') && count(roll, /<th /g) === 10 && count(roll, /5\.0 yrs/g) === 2, tag + 'roll-up has one Payback column (10 heads)');
+    ok(roll.includes('>Payback<') && count(roll, /<th /g) === 11 && count(roll, /5\.0 yrs/g) === 2, tag + 'roll-up has one Payback column (11 heads: one is the Contractor quote column)');
   }
 }
 console.log('\n' + passes + ' passed, ' + fails + ' failed');
