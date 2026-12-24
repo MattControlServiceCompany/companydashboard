@@ -58,6 +58,7 @@ function layer(b) {
 const fs = require('fs');
 const path = require('path');
 const answersOf = require('./answers-audit.js');
+const { WRONG_ANSWERS, knownValue } = require('./known-value.js');
 
 const FEATURES = ['audit.facility-audit-marks', 'audit.audit-report-pdf', 'audit.audit-report-word', 'audit.audit-report-preview', 'audit.service-proposal-pdf', 'audit.service-proposal-word', 'audit.audit-proposal',
   'estimate.cost-estimate-page', 'estimate.export-excel', 'estimate.audit-estimate-excel', 'estimate.proposal-generate', 'estimate.fit-to-budget', 'pricing.price-list-page', 'audit.checklist-excel', 'audit.soo-docx'];
@@ -97,7 +98,7 @@ async function run(ctx) {
   };
   const uniqueOppLabels = Array.from(new Set(answers.opportunities.map((o) => o.label)));
   const dollars = (n) => String(n).replace(/\B(?=(\d{3})+(?!\d))/g, ',');
-  const planted = process.env.TP_AUDIT_PLANT ? 1 : 0; // negative control: one wrong value in the known answers must fail the part
+  const planted = WRONG_ANSWERS ? 1 : 0;
 
   // ======================================================================= 1. Facility Audit page and its marks
   await stage('facility-audit', ['audit.facility-audit-marks'], async () => {
@@ -107,7 +108,7 @@ async function run(ctx) {
     const viewText = async (view) => { await page.evaluate(([b, v]) => { const el = document.querySelector(b + ' .fa-pill[data-view="' + v + '"]'); if (el) el.click(); }, [body, view]); await page.waitForTimeout(500); return squash(await page.evaluate((b) => document.querySelector(b).innerText, body)); };
     const coverage = await viewText('coverage');
     dump('fa-coverage.txt', coverage);
-    check(id, /12 of 12 units/.test(coverage), 'Coverage view counts all ' + answers.units + ' units ("12 of 12 units")');
+    check(id, coverage.includes(knownValue(12) + ' of 12 units'), 'Coverage view counts all ' + answers.units + ' units ("12 of 12 units")');
     check(id, /3 pictures in the list/.test(coverage), 'the picture list holds the 3 planted pictures');
     const all = await viewText('findings');
     dump('fa-findings.txt', all);
@@ -272,8 +273,8 @@ async function run(ctx) {
     dump('audit-proposal.txt', proposalText);
     const bas = answers.audit.bas;
     check(idP, overlayVisible, 'the Audit Proposal opens in the report overlay');
-    check(idP, proposalText.includes(dollars(bas.total)), 'the Audit Proposal shows the BAS Audit price ' + money(bas.total));
-    check(idG, proposalText.includes(dollars(bas.total)), 'the generated proposal price equals the estimate price ' + money(bas.total));
+    check(idP, proposalText.includes(dollars(bas.total + planted)), 'the Audit Proposal shows the BAS Audit price ' + money(bas.total));
+    check(idG, proposalText.includes(dollars(bas.total + planted)), 'the generated proposal price equals the estimate price ' + money(bas.total));
     check(idP, proposalText.includes('Test Building 1') && proposalText.includes('Test Building 2'), 'the Audit Proposal names both buildings');
     const typeLabel = { ahu: 'Air Handling Unit', rtu: 'Rooftop Unit', vav: 'Variable Air Volume Terminal', hwp: 'Hot Water Plant', ef: 'Exhaust Fan', fcu: 'Fan Coil Unit' };
     bas.rows.forEach((r) => { check(idP, proposalText.includes(typeLabel[r.category] + ' ' + r.count + ' ' + r.reviewed), 'the sample table says ' + typeLabel[r.category] + ': ' + r.count + ' units, ' + r.reviewed + ' sampled (known answer from the control concepts)'); });
@@ -315,7 +316,9 @@ async function run(ctx) {
       if (!id) return;
       check(id, text.length > 800, label + ' has text (' + text.length + ' characters)');
       check(id, text.includes('Test Building 1') && text.includes('Test Building 2'), label + ' names both buildings');
-      check(id, text.includes((comp + planted) + '%'), label + ' shows the overall score ' + (comp + planted) + '% (known answer from the points and sequences of the Test Project)');
+      // the score with the words beside it: other percents of the page can hold the same number
+      const scoreText = kind === 'audit' ? (comp + planted) + '% (' + (answers.ptsMatched + answers.seqMatched) + ' of ' + (answers.ptsRequired + answers.seqRequired) + ')' : 'readiness score is ' + (comp + planted) + '%';
+      check(id, text.includes(scoreText), label + ' shows the overall score "' + scoreText + '" (known answer from the points and sequences of the Test Project)');
       hygiene(label + ' of ' + kind, text).forEach((b) => check(id, false, label + ' hygiene: ' + b));
       check(id, !/\b1 pieces\b/.test(text), label + ' says "1 pieces": the count word must agree with the number');
       check(id, !/\|\|/.test(text), label + ' has no internal key with "||"');
@@ -381,7 +384,7 @@ async function run(ctx) {
     const all = JSON.stringify(sheet);
     dump('checklist-cells.json', sheet);
     ['AHU-1', 'RTU-1', 'AHU-2', 'EF-1', 'FCU-1', 'VAV-1', 'VAV-2', 'VAV-3', 'VAV-4', 'VAV-5', 'VAV-6', 'Boiler Plant'].forEach((n) => { check(id, all.includes(n), 'the unit ' + n + ' is a row of the file'); });
-    check(id, all.includes('Not needed: Test: no graphic page'), 'the reason of the planted "Not needed" mark is in the file');
+    check(id, all.includes(knownValue('Not needed: Test: no graphic page')), 'the reason of the planted "Not needed" mark is in the file');
     check(id, !/undefined|NaN|\[object/.test(all), 'no undefined, NaN or object text in a cell');
   });
 
@@ -400,7 +403,7 @@ async function run(ctx) {
     const t = squash((await c13.docxText(buf)).text);
     dump('soo-word.txt', t);
     check(id, /Sequence of Operations/.test(dl.suggestedFilename()) && /\.docx$/.test(dl.suggestedFilename()) && buf.slice(0, 2).toString() === 'PK', 'a real Word file downloaded (' + dl.suggestedFilename() + ')');
-    check(id, t.includes('VAV-1') && t.length > 500, 'the file names the unit VAV-1 and has text (' + t.length + ' characters)');
+    check(id, t.includes(knownValue('VAV-1')) && t.length > 500, 'the file names the unit VAV-1 and has text (' + t.length + ' characters)');
     hygiene('SOO Word', t).forEach((b) => check(id, false, 'SOO hygiene: ' + b));
   });
 

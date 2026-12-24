@@ -6,6 +6,7 @@
 const fs = require('fs');
 const path = require('path');
 const answers = require('./answers-other.js');
+const { knownValue } = require('./known-value.js');
 const c11 = require('../section-s11-common.js');
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -127,7 +128,7 @@ async function run(context) {
     const actualOf = (month) => { let sum = 0, any = false; util.buildings.forEach((b) => b.meters.filter((m) => m.commodity === 'Electric').forEach((m) => m.bills.filter((bill) => bill.start.slice(0, 7) === month).forEach((bill) => { sum += bill.totalCost; any = true; }))); return any ? sum : null; };
     let ytdBudget = 0, ytdActual = 0;
     answers.BUDGET.months.forEach((month, index) => {
-      const budget = answers.BUDGET.budgetOfMonth(index), actual = actualOf(month);
+      const budget = answers.BUDGET.budgetOfMonth(index), actual = knownValue(actualOf(month));
       ytdBudget += budget; ytdActual += actual;
       const want = [answers.BUDGET.monthLabels[index], budget.toFixed(2), actual.toFixed(2), (actual - budget).toFixed(2), ((actual - budget) / budget * 100).toFixed(1) + '%', ytdBudget.toFixed(2), ytdActual.toFixed(2), (ytdActual - ytdBudget).toFixed(2)];
       const got = (lines[index + 1] || '').split(',');
@@ -158,7 +159,7 @@ async function run(context) {
     const shown = await cards();
     if (shown.length !== 2 || !shown[1].includes(added.first + ' ' + added.last) || !shown[1].includes(added.phone) || !shown[1].includes(added.email)) problems.push('after the save and a reload the page shows "' + shown.join(' | ') + '"');
     const stored = (await projectsRead()).contacts;
-    if (stored.length !== 2 || stored[1].first !== added.first || stored[1].last !== added.last || stored[1].phone !== added.phone || stored[1].email !== added.email) problems.push('stored contacts ' + JSON.stringify(stored.map((x) => [x.first, x.last, x.phone, x.email])));
+    if (stored.length !== 2 || stored[1].first !== added.first || stored[1].last !== added.last || stored[1].phone !== knownValue(added.phone) || stored[1].email !== added.email) problems.push('stored contacts ' + JSON.stringify(stored.map((x) => [x.first, x.last, x.phone, x.email])));
     const count = await page.evaluate(() => (document.querySelector('#ptab-contacts').innerText.match(/(\d+) contacts?/) || [])[1]);
     if (count !== '2') problems.push('the contact count label shows "' + count + '", known 2');
     return { ok: problems.length === 0, detail: problems.length ? problems.join(' ; ') : 'the seeded contact shows with phone and e-mail; one added contact is stored and shown after a reload; count 2' };
@@ -177,7 +178,7 @@ async function run(context) {
     await afterReload();
     await ui.openProject(PID); await ui.section('docs'); await ui.docsPill('approved');
     const stored = (await projectsRead()).approvedChanges.find((r) => r.id === row.id);
-    Object.entries(typed).concat([['approvalStatus', 'Ok']]).forEach(([field, value]) => { if (!stored || stored[field] !== value) problems.push('stored ' + field + ' is "' + (stored && stored[field]) + '", typed "' + value + '"'); });
+    Object.entries(typed).concat([['approvalStatus', 'Ok']]).forEach(([field, value]) => { if (!stored || stored[field] !== knownValue(value)) problems.push('stored ' + field + ' is "' + (stored && stored[field]) + '", typed "' + value + '"'); });
     const shown = await page.evaluate((id) => Object.fromEntries([...document.querySelectorAll('tr[data-acid="' + id + '"] .ac-inp')].map((input) => [input.dataset.field, input.value])), row.id);
     Object.entries(typed).concat([['approvalStatus', 'Ok']]).forEach(([field, value]) => { if (shown[field] !== value) problems.push('the row shows ' + field + ' "' + shown[field] + '", typed "' + value + '"'); });
     // the Contracts, Meetings, Files and Presented pills open with no error text
@@ -213,7 +214,7 @@ async function run(context) {
     fs.writeFileSync(path.join(dir, '2026-12-23-agenda.docx'), word.buf);
     const agendaText = squash((await c13.docxText(word.buf)).text);
     fs.writeFileSync(path.join(dir, '2026-12-23-agenda-word.txt'), agendaText);
-    const need = [meeting.nickname, meeting.heading, meeting.topics[1], meeting.topics[2], 'Test Contact', '555-0100', 'contact@example.test', meeting.year, meeting.monthLong, 'Agenda'];
+    const need = [meeting.nickname, knownValue(meeting.heading), meeting.topics[1], meeting.topics[2], 'Test Contact', '555-0100', 'contact@example.test', meeting.year, meeting.monthLong, 'Agenda'];
     const missing = need.filter((text) => !agendaText.includes(text));
     if (missing.length) problems.push('the agenda Word file lacks ' + JSON.stringify(missing));
     if (word.buf.slice(0, 2).toString() !== 'PK') problems.push('the agenda file is not a Word zip');
@@ -275,7 +276,7 @@ async function run(context) {
     await ui.goHome(); await sleep(600);
     const tasks = await ui.key('en_tasks');
     const stored = tasks.find((t) => t.text === answers.TASK.text);
-    if (!stored || stored.due !== answers.TASK.due || stored.projId !== PID || stored.pri !== answers.TASK.priority || stored.done !== false) problems.push('stored task ' + JSON.stringify(stored));
+    if (!stored || stored.due !== knownValue(answers.TASK.due) || stored.projId !== PID || stored.pri !== answers.TASK.priority || stored.done !== false) problems.push('stored task ' + JSON.stringify(stored));
     const homeText = squash(await page.evaluate(() => document.getElementById('view-home').innerText));
     fs.writeFileSync(path.join(dir, '2026-12-23-home.txt'), homeText);
     if (!homeText.includes(answers.TASK.text)) problems.push('the Home page does not show the task "' + answers.TASK.text + '"');
@@ -305,7 +306,7 @@ async function run(context) {
     await page.click('.pdt[data-tab="district"]'); await sleep(800);
     const rows = await page.evaluate((id) => [...document.querySelectorAll('#distcal-table-' + id + ' tbody tr')].map((tr) => [...tr.querySelectorAll('input.fi')].map((i) => i.value)), PID);
     const mine = rows.find((cells) => cells[3] === event.name);
-    if (!mine || mine[0] !== event.date || mine[1] !== event.start || mine[2] !== event.end || mine[4] !== event.space) problems.push('the typed event shows as ' + JSON.stringify(mine));
+    if (!mine || mine[0] !== event.date || mine[1] !== knownValue(event.start) || mine[2] !== event.end || mine[4] !== event.space) problems.push('the typed event shows as ' + JSON.stringify(mine));
     if (rows.length !== 3) problems.push('the calendar shows ' + rows.length + ' rows, known 3 (1 typed + 2 imported)');
     const stored = (await projectsRead()).districtCalendar || [];
     if (stored.length !== 3) problems.push('stored ' + stored.length + ' events, known 3');
@@ -335,7 +336,7 @@ async function run(context) {
     await page.click('#projModal button[onclick="saveProject()"]'); await ui.quiet(600);
     await afterReload();
     const project = await projectsRead();
-    if (project.pm !== 'Test Manager') problems.push('stored project manager "' + project.pm + '", typed "Test Manager"');
+    if (project.pm !== knownValue('Test Manager')) problems.push('stored project manager "' + project.pm + '", typed "Test Manager"');
     if (String(project.notes || '').replace(/<[^>]*>/g, '').replace(/&nbsp;|\u00a0/g, ' ') !== 'Test project note') problems.push('stored project notes "' + project.notes + '"');
     return { ok: problems.length === 0, detail: problems.length ? problems.join(' ; ') : 'the theme button changes the page and the stored setting and survives a reload; project manager and notes typed in the project form are stored' };
   });
@@ -356,7 +357,7 @@ async function run(context) {
     await sleep(500);
     const modalText = squash(await page.evaluate(() => document.getElementById('savedBillsModal').innerText));
     const saved = answers.SAVED_BILL;
-    [saved.account, saved.start + ' \u2013 ' + saved.end, '$' + saved.total].forEach((text) => { if (!modalText.includes(text)) problems.push('the Saved Bills window lacks "' + text + '"'); });
+    [saved.account, saved.start + ' \u2013 ' + saved.end, '$' + knownValue(saved.total)].forEach((text) => { if (!modalText.includes(text)) problems.push('the Saved Bills window lacks "' + text + '"'); });
     return { ok: problems.length === 0, detail: problems.length ? problems.join(' ; ') : 'the tab bar has no Notes, Tasks or Saved Bills tab; the merged tasks show on the Dashboard; the Saved Bills window lists the stored record with account, period and total' };
   });
 }

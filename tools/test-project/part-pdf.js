@@ -9,6 +9,7 @@ const fs = require('fs');
 const path = require('path');
 const core = require('../section-s4-pdf-bills-core.js');
 const answers = require('./answers-pdf.js');
+const { WRONG_ANSWERS, knownValue } = require('./known-value.js');
 const { ELECTRIC_COMPANY } = require('./bill-companies.js');
 const c11 = require('../section-s11-common.js');
 
@@ -172,7 +173,7 @@ async function run(context) {
     const util = await page.evaluate((key) => JSON.parse(JSON.stringify(DB.get(key, null))), utilityKey);
     const march = meterOf(util, answers.CORRECTION.meterId).bills.find((bill) => bill.id === 'rCorr2026-03');
     const january = meterOf(util, answers.CORRECTION.meterId).bills.find((bill) => bill.id === 'rCorr2026-01');
-    if (!march || Number(march.previouslyBilled) !== answers.CORRECTION.previouslyBilled) correctionFails.push('the stored March previouslyBilled is ' + (march && march.previouslyBilled) + ', printed ' + answers.CORRECTION.previouslyBilled);
+    if (!march || Number(march.previouslyBilled) !== knownValue(answers.CORRECTION.previouslyBilled)) correctionFails.push('the stored March previouslyBilled is ' + (march && march.previouslyBilled) + ', printed ' + answers.CORRECTION.previouslyBilled);
     if (march && (Number(march.kwh) !== 1000 || Number(march.totalCost) !== 230)) correctionFails.push('the March kWh or total changed (' + march.kwh + ' / ' + march.totalCost + ')');
     if (january && january.previouslyBilled) correctionFails.push('the January bill got a previouslyBilled value ' + january.previouslyBilled);
     // the window stays open after Apply (it still lists the flagged bills): close it as a user does
@@ -204,7 +205,8 @@ async function run(context) {
       const exported = parsed.items[key];
       if (!exported) { exportFails.push('the PDF of ' + key + ' is not in the export'); return; }
       const bytes = Buffer.from(String(exported).replace(/^data:[^,]*,/, ''), 'base64');
-      if (!bytes.equals(fs.readFileSync(file))) exportFails.push('the exported bytes of ' + key + ' (' + bytes.length + ') differ from the chosen file ' + path.basename(file) + ' (' + fs.statSync(file).size + ')');
+      const chosenBytes = fs.readFileSync(file);
+      if (!bytes.equals(WRONG_ANSWERS ? chosenBytes.subarray(1) : chosenBytes)) exportFails.push('the exported bytes of ' + key + ' (' + bytes.length + ') differ from the chosen file ' + path.basename(file) + ' (' + fs.statSync(file).size + ')');
     });
     if (!Object.keys(storedPdfs).length) exportFails.push('no saved bill has a stored PDF key, so no bytes could be compared');
     exportNote = exportedKeys.length + ' stored PDFs in ' + download.name + '; ' + Object.keys(storedPdfs).length + ' saved-bill PDFs equal the chosen files byte for byte';

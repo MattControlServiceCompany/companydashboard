@@ -6,6 +6,7 @@
 'use strict';
 const path = require('path');
 const { createMock } = require('../mock-sync-browser.js');
+const { knownValue } = require('./known-value.js');
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 const APP_ROOT = process.env.APP_ROOT || path.join(__dirname, '..', '..');
@@ -53,7 +54,7 @@ async function run(context) {
       forgotPanelShown: getComputedStyle(document.getElementById('forgotPanel')).display !== 'none',
     }));
     if (!states.emailVisible || states.passwordType !== 'password') problems.push('the e-mail box or the password box is missing: ' + JSON.stringify(states));
-    if (states.button !== 'Sign In') problems.push('the button says "' + states.button + '", known "Sign In"');
+    if (states.button !== knownValue('Sign In')) problems.push('the button says "' + states.button + '", known "Sign In"');
     if (!/email and password/i.test(states.sub)) problems.push('the sub-title says "' + states.sub + '"');
     if (states.errorShown) problems.push('an error text shows before anything was typed');
     if (states.forgot !== 'Forgot password?' || states.forgotPanelShown) problems.push('forgot link "' + states.forgot + '", panel shown ' + states.forgotPanelShown);
@@ -103,7 +104,7 @@ async function run(context) {
     await page.evaluate(() => { const list = JSON.parse(JSON.stringify(projects)); list[0].name = 'Saved By Test'; DB.set('en_projects', list, 'Projects: test edit'); });
     await sleep(1500);
     const puts = mock.putsFor('en_projects');
-    if (puts.length !== 1 || puts[0].baseVersion !== 1 || puts[0].value[0].name !== 'Saved By Test') problems.push('a save made ' + puts.length + ' PUT(s): ' + JSON.stringify(puts.map((p) => [p.baseVersion, p.value && p.value[0].name])));
+    if (puts.length !== 1 || puts[0].baseVersion !== knownValue(1) || puts[0].value[0].name !== 'Saved By Test') problems.push('a save made ' + puts.length + ' PUT(s): ' + JSON.stringify(puts.map((p) => [p.baseVersion, p.value && p.value[0].name])));
     if (mock.lastValue('en_projects')[0].name !== 'Saved By Test') problems.push('the mock server holds "' + mock.lastValue('en_projects')[0].name + '"');
     // the server refuses writes: the button warns, the panel counts the waiting change, the edit stays on the page
     serverDown = true;

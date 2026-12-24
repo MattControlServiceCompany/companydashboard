@@ -242,8 +242,9 @@ function monthlySavings(backup) {
 
 module.exports = { setpointOptions, monthlySavings, num, round, withCommas, parts, meterUuid, BUILDINGS_HEADER, buildingRows, METERS_HEADER, meterRows, billsOf, regression, kBtuOf, utilityAudit, scorecardUse, hvacNameplate, HVAC_INPUTS, baselineByMonth, PROPANE_THERMS_PER_GALLON, PRESENTED };
 
-// NEGATIVE CONTROL: with TP_BREAK set, the meter UUID rule is planted wrong (one character of the namespace name). The run must then FAIL.
+// NEGATIVE CONTROL: with TP_BREAK set, the meter UUID rule is planted wrong (one character of the namespace name) and one typed presented figure is wrong. The run must then FAIL.
 if (process.env.TP_BREAK) {
+  PRESENTED.buildings['Test Building 1'] = 1235;
   module.exports.meterUuid = (meterId) => uuidV5(meterId, uuidV5('companyhub:meterX', NAMESPACE_URL));
   module.exports.meterRows = (backup) => meterRows(backup).map((row) => Object.assign({}, row, { uuid: module.exports.meterUuid(row.id) }));
 }

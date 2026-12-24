@@ -37,15 +37,17 @@ async function runFeatures(context, partName) {
   const ui = c13.ui(S, { check() {} });
   const R = c13.rpt(S, { check() {} });
   const { util } = answers.parts(backup);
+  const answerBackup = context.answerSeed(backup); // the known answers are made from this one
   const B1 = 'Test Building 1', B2 = 'Test Building 2';
   const usdStrings = (value) => { const body = '$' + answers.withCommas(Math.abs(value), 0); return value < 0 ? ['-' + body, '\u2212' + body, '(' + body + ')'] : [body]; };
 
   // ---- the second small case: the same project with the one missing bill present, so the year and every quarter can be made. Its known answers: answers.py on that seed. ----
   const completeBackup = build.buildTestProject({ fillMissingBill: true });
   layer(completeBackup);
+  const answerComplete = context.answerSeed(completeBackup);
   const seedCompleteFile = path.join(dir, 'seed-complete.json');
   const answersCompleteFile = path.join(dir, 'answers-complete.json');
-  fs.writeFileSync(seedCompleteFile, JSON.stringify(completeBackup));
+  fs.writeFileSync(seedCompleteFile, JSON.stringify(answerComplete));
   const py = spawnSync('python', ['-I', path.join(__dirname, 'answers.py'), seedCompleteFile, answersCompleteFile], { encoding: 'utf8' });
   if (py.status !== 0) throw new Error('answers.py failed on the complete seed: ' + (py.stderr || py.stdout).slice(0, 200));
   const knownComplete = JSON.parse(fs.readFileSync(answersCompleteFile, 'utf8'));
@@ -301,8 +303,8 @@ async function runFeatures(context, partName) {
     const files = [];
     for (let i = 0; i < count; i++) { const got = await downloadsOf(page, () => buttons.nth(i).click(), 1500); if (got[0]) files.push(got[0]); }
     const results = [];
-    const seedParts = answers.parts(completeBackup);
-    const knownMonthly = answers.monthlySavings(completeBackup);
+    const seedParts = answers.parts(answerComplete);
+    const knownMonthly = answers.monthlySavings(answerComplete);
     const pageText = squash(await page.evaluate(() => document.getElementById('projDetailContent').innerText));
     const seedUse = (buildingName, commodity) => {
       const found = seedParts.meters.find((entry) => entry.building.name === buildingName && entry.meter.commodity === commodity);
@@ -372,9 +374,9 @@ async function runFeatures(context, partName) {
     await sleep(1000);
     const resultsText = squash(await page.evaluate((pid) => document.getElementById('hvl-results-' + pid).innerText, PID));
     dump('hvac-results.txt', resultsText);
-    const kwhBilled = Object.values(answers.baselineByMonth(backup, 'mTpElec1')).reduce((s, v) => s + v, 0);
+    const kwhBilled = Object.values(answers.baselineByMonth(answerBackup, 'mTpElec1')).reduce((s, v) => s + v, 0);
     // the gas total holds the natural gas and the propane of the building in therms, and the labels name both
-    const sumOf = (meterId) => Object.values(answers.baselineByMonth(backup, meterId)).reduce((s, v) => s + v, 0);
+    const sumOf = (meterId) => Object.values(answers.baselineByMonth(answerBackup, meterId)).reduce((s, v) => s + v, 0);
     const thermsBilled = sumOf('mTpGas1') + sumOf('mTpProp1') * answers.PROPANE_THERMS_PER_GALLON;
     const want = answers.hvacNameplate(inputs, kwhBilled, thermsBilled);
     dump('hvac-known.json', want);
@@ -434,11 +436,11 @@ async function runFeatures(context, partName) {
   // ======================= report.baseline-savings and report.projected-savings-xlsx (Baseline + Savings Report of Test Building 1) =======================
   // Known answers: the baseline-year bills of the meters (seed): the monthly use of electric and gas and their totals; the quantities and dollars of each setpoint option
   // (answers-outputs.js setpointOptions, the method that the report prints).
-  const baselineKwh = answers.baselineByMonth(backup, 'mTpElec1'), baselineTherms = answers.baselineByMonth(backup, 'mTpGas1');
+  const baselineKwh = answers.baselineByMonth(answerBackup, 'mTpElec1'), baselineTherms = answers.baselineByMonth(answerBackup, 'mTpGas1');
   const reportBasisInputs = { curOccHeat: 70, curOccCool: 74, pctPerDegF: 4, occHeatSharePct: 38, occCoolSharePct: 90, zonesTotal: 10, zonesActive: 8, unoccNetTherms: 500, demandFloorKw: 0, clientSharePct: 70 };
   const reportRates = { kwhSummer: 0.06, kwhWinter: 0.06, kwSummer: 8.5, kwWinter: 8.5, gasSummer: 0.8, gasWinter: 0.8 };
   const reportOptions = [{ letter: 'A', heatSP: 68, coolSP: 76 }, { letter: 'B', heatSP: 66, coolSP: 78 }, { letter: 'C', heatSP: 65, coolSP: 79 }];
-  const knownOptions = answers.setpointOptions(backup, reportBasisInputs, reportRates, reportOptions).options;
+  const knownOptions = answers.setpointOptions(answerBackup, reportBasisInputs, reportRates, reportOptions).options;
   let reportTexts = null;
   await step(context, 'report.baseline-savings', async () => {
     const problems = [];

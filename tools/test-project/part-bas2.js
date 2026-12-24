@@ -9,6 +9,7 @@
 const fs = require('fs');
 const path = require('path');
 const answers = require('./answers-bas2.js');
+const { knownValue } = require('./known-value.js');
 const s10 = require('../section-s10-common.js');
 const s9 = require('../section-s9-common.js');
 const seedLib = require('../section-seed.js');
@@ -115,7 +116,7 @@ async function run(context) {
       head.forEach((h, index) => { const at = screen.heads.findIndex((sh) => sh === h || sh.startsWith(h)); if (at < 0) return; compared++; const csvCell = String(line[index] || '').replace(/\s+/g, ' ').trim(); if (csvCell !== shown[at] && !shown[at].startsWith(csvCell)) problems.push(line[nameAt] + ' column ' + h + ': file "' + csvCell + '" screen "' + shown[at] + '"'); });
     });
     // the known values: the set points typed in the seed rows (VAV-1 68 / 72 / 60 / 85, VAV-2 66 / 74 / 58 / 86, VAV-3 70 / 75)
-    const known = { 'VAV-1': { 'Zone Heating Setpoint': '68', 'Zone Cooling Setpoint': '72', 'Unoccupied Heating Setpoint': '60', 'Unoccupied Cooling Setpoint': '85' }, 'VAV-2': { 'Zone Heating Setpoint': '66', 'Zone Cooling Setpoint': '74', 'Unoccupied Heating Setpoint': '58', 'Unoccupied Cooling Setpoint': '86' }, 'VAV-3': { 'Zone Heating Setpoint': '70', 'Zone Cooling Setpoint': '75' } };
+    const known = { 'VAV-1': { 'Zone Heating Setpoint': knownValue('68'), 'Zone Cooling Setpoint': '72', 'Unoccupied Heating Setpoint': '60', 'Unoccupied Cooling Setpoint': '85' }, 'VAV-2': { 'Zone Heating Setpoint': '66', 'Zone Cooling Setpoint': '74', 'Unoccupied Heating Setpoint': '58', 'Unoccupied Cooling Setpoint': '86' }, 'VAV-3': { 'Zone Heating Setpoint': '70', 'Zone Cooling Setpoint': '75' } };
     let valuesChecked = 0;
     Object.keys(known).forEach((unit) => {
       const line = rows.find((l) => l[nameAt] === unit);
@@ -172,7 +173,7 @@ async function run(context) {
     if (table.rows.length !== wantUnits.length) problems.push(table.rows.length + ' rows, expected 4 (one per unit)');
     // Rule (dashboardlogic 2026-12-22 Checklist, part 1): Still to get = Graphic, Program and Schedule only; a unit with a picture of a kind is "Taken (n)".
     // Program is needed once per program group: VAV-1 and VAV-2 have the same type and points, so VAV-1 says "Same as VAV-2" and its list is Done; VAV-3 is in another building (own group).
-    const want = { 'VAV-1': { Graphic: /^Taken \(1\)/, Program: /^Same as VAV-2/, left: /^Done$/ }, 'VAV-2': { Program: /^Taken \(1\)/, Schedule: /^Taken \(1\)/, left: /^Graphic picture$/ }, 'VAV-3': { Graphic: /^Take/, left: /^Graphic picture, Program picture$/ }, 'AHU-1': { Graphic: /^Take/, left: /^Graphic picture, Program picture$/ } };
+    const want = { 'VAV-1': { Graphic: new RegExp('^Taken \\(' + knownValue(1) + '\\)'), Program: /^Same as VAV-2/, left: /^Done$/ }, 'VAV-2': { Program: /^Taken \(1\)/, Schedule: /^Taken \(1\)/, left: /^Graphic picture$/ }, 'VAV-3': { Graphic: /^Take/, left: /^Graphic picture, Program picture$/ }, 'AHU-1': { Graphic: /^Take/, left: /^Graphic picture, Program picture$/ } };
     Object.keys(want).forEach((unit) => {
       const cells = unitRow(unit);
       if (!cells) return;
@@ -199,7 +200,7 @@ async function run(context) {
     if (!checklist.rows.length) throw new Error('the checklist was not read');
     const col = (name) => checklist.headers.indexOf(name);
     const cellOf = (unit, name) => { const cells = checklist.rows.find((row) => row[col('Unit')] === unit || row[col('Unit')].endsWith(unit)); return cells ? cells[col(name)] : null; };
-    const wanted = [['VAV-1', 'Graphic', /Taken \(1\)/], ['VAV-1', 'Program', /^(Take|Not needed|Same as)/], ['VAV-2', 'Program', /Taken \(1\)/], ['VAV-2', 'Schedule', /Taken \(1\)/], ['VAV-2', 'Graphic', /^Take/], ['AHU-1', 'Graphic', /^Take/], ['VAV-3', 'Graphic', /^Take/]];
+    const wanted = [['VAV-1', 'Graphic', new RegExp('Taken \\(' + knownValue(1) + '\\)')], ['VAV-1', 'Program', /^(Take|Not needed|Same as)/], ['VAV-2', 'Program', /Taken \(1\)/], ['VAV-2', 'Schedule', /Taken \(1\)/], ['VAV-2', 'Graphic', /^Take/], ['AHU-1', 'Graphic', /^Take/], ['VAV-3', 'Graphic', /^Take/]];
     wanted.forEach(([unit, kind, pattern]) => { const value = cellOf(unit, kind); if (!pattern.test(value || '')) problems.push(unit + ' ' + kind + ' shows "' + value + '"'); });
     // the viewer of a taken picture opens and names the file
     await fresh();
@@ -234,7 +235,7 @@ async function run(context) {
     const wantAverage = answers.SETPOINT_AVERAGE;
     const line = average[0] || [];
     const numbers = [line[1], line[2], line[3], line[4]].map(Number);
-    if (JSON.stringify(numbers) !== JSON.stringify([wantAverage.occHeat, wantAverage.occCool, wantAverage.unoccHeat, wantAverage.unoccCool]) || line[5] !== wantAverage.schedule) problems.push('building average shows ' + JSON.stringify(line) + ' expected ' + JSON.stringify(wantAverage));
+    if (JSON.stringify(numbers) !== JSON.stringify([knownValue(wantAverage.occHeat), wantAverage.occCool, wantAverage.unoccHeat, wantAverage.unoccCool]) || line[5] !== wantAverage.schedule) problems.push('building average shows ' + JSON.stringify(line) + ' expected ' + JSON.stringify(wantAverage));
     const pageText = await page.evaluate((selector) => document.querySelector(selector).innerText, body);
     const bad = hygiene('set points page', pageText);
     if (bad.length) problems.push('hygiene ' + bad.slice(0, 2).join(';'));
@@ -286,7 +287,7 @@ async function run(context) {
     await page.selectOption('#ba-flt-ackd', 'Acknowledged');
     await sleep(300);
     const ackText = await page.evaluate(() => [...document.getElementById('ba-subtab-body').querySelectorAll('div')].map((d) => d.textContent).find((t) => /\d+ of \d+ records/.test(t) && t.length < 60) || '');
-    const wantAck = answers.count(alarmRows, (row) => row.acknowledged);
+    const wantAck = knownValue(answers.count(alarmRows, (row) => row.acknowledged));
     if (ackText.trim() !== wantAck + ' of ' + alarmRows.length + ' records (filtered)') problems.push('acknowledged filter shows "' + ackText.trim() + '" expected ' + wantAck);
     await page.selectOption('#ba-flt-ackd', '');
     save('alarms-page.json', JSON.stringify(log, null, 1));
@@ -333,7 +334,7 @@ async function run(context) {
     await sleep(300);
     const everything = await download(() => page.locator('#ba-subtab-body button:has-text("CSV")').first().click());
     const all = s10.parseCsv(everything.buf.toString('utf8')).filter((line) => line.length > 1 || line[0] !== '');
-    const wantAll = alarmRows.length + (process.env.TP_BREAK ? 1 : 0); // NEGATIVE CONTROL: one planted wrong count
+    const wantAll = knownValue(alarmRows.length);
     if (all.length - 1 !== wantAll) problems.push('without a filter ' + (all.length - 1) + ' lines, expected ' + wantAll);
     const quoted = all.find((line) => line[11] && line[11].startsWith('<img'));
     if (!quoted || quoted[11] !== alarmRows[7].description) problems.push('the description with a comma, quotes and a line break is not one intact cell');
@@ -389,7 +390,7 @@ async function run(context) {
     await sleep(900);
     const history = await page.evaluate(([id]) => DB.get('en_bas_hist_' + id, null), [pid]);
     const counts = history && history[0] && history[0].counts;
-    if (!counts || counts.added !== answers.SCHEDULE.day2Counts.added || counts.removed !== answers.SCHEDULE.day2Counts.removed || counts.changed !== answers.SCHEDULE.day2Counts.changed) problems.push('day 2 differences ' + JSON.stringify(counts) + ' expected ' + JSON.stringify(answers.SCHEDULE.day2Counts));
+    if (!counts || counts.added !== knownValue(answers.SCHEDULE.day2Counts.added) || counts.removed !== answers.SCHEDULE.day2Counts.removed || counts.changed !== answers.SCHEDULE.day2Counts.changed) problems.push('day 2 differences ' + JSON.stringify(counts) + ' expected ' + JSON.stringify(answers.SCHEDULE.day2Counts));
     const finalText = await text();
     save('schedules-card.txt', finalText);
     await shot('schedules');
@@ -419,7 +420,7 @@ async function run(context) {
     await shot('sched-actions');
     // Rule source: the made calendar (seed): 4 events 6 PM to 9 PM in rooms whose WebCTRL schedule ends at 6 PM = 4 changes; 1 event inside the schedule = no change.
     if (!card.has) problems.push('no "what needs to change" card on the Dashboard');
-    if (!/^4 changes to make in WebCTRL/.test(card.headline)) problems.push('headline "' + card.headline + '" expected "4 changes to make in WebCTRL"');
+    if (!card.headline.startsWith(knownValue(4) + ' changes to make in WebCTRL')) problems.push('headline "' + card.headline + '" expected "4 changes to make in WebCTRL"');
     if (card.lines.length !== 3 || !/^And 1 more/.test(card.more)) problems.push(card.lines.length + ' lines and "' + card.more + '", expected 3 lines and "And 1 more" (the card lists 3 at most)');
     const rooms = ['Alpha', 'Beta', 'Gamma', 'Delta'];
     const allText = card.lines.map((line) => line.head + ' ' + line.what).join(' ');
@@ -456,7 +457,7 @@ async function run(context) {
     const summary = await page.innerText('#vc-summary');
     const wantAttention = answers.VAV_BOXES.filter((box) => box.result === 'Needs attention').length;
     const wantPartial = answers.VAV_BOXES.filter((box) => box.result === 'Not fully tested').length;
-    const wantSummary = '5 boxes: 0 pass, ' + wantAttention + ' need attention, ' + wantPartial + ' not fully tested';
+    const wantSummary = knownValue(5) + ' boxes: 0 pass, ' + wantAttention + ' need attention, ' + wantPartial + ' not fully tested';
     if (summary !== wantSummary) problems.push('summary "' + summary + '" expected "' + wantSummary + '"');
     const table = await page.evaluate(() => ({ heads: [...document.querySelectorAll('#vc-table thead tr:nth-child(2) th')].map((th) => th.textContent.trim()), rows: [...document.querySelectorAll('#vc-table tbody tr.vc-row')].map((tr) => ({ box: tr.querySelector('.vc-tag').textContent, cells: [...tr.querySelectorAll('td')].map((td) => td.textContent.replace(/\s+/g, ' ').trim()) })) }));
     save('vav-table.json', JSON.stringify(table, null, 1));
@@ -498,7 +499,7 @@ async function run(context) {
       const line = lines.find((n) => sheet['B' + n] === want.program);
       if (!line) { problems.push('no line for ' + want.program); return; }
       if (sheet['A' + line] !== 'Wing A') problems.push(want.program + ' area "' + sheet['A' + line] + '"');
-      if (sheet['C' + line] !== want.result) problems.push(want.program + ' result "' + sheet['C' + line] + '" expected "' + want.result + '"');
+      if (sheet['C' + line] !== knownValue(want.result)) problems.push(want.program + ' result "' + sheet['C' + line] + '" expected "' + want.result + '"');
       const stateOf = (name) => { const at = headers.indexOf(name === 'Room' ? 'Room temperature' : name); return at < 0 ? null : sheet[columnLetter(at) + line]; };
       if (want.airflow && stateOf('Airflow') !== want.airflow) problems.push(want.program + ' Airflow state "' + stateOf('Airflow') + '" expected ' + want.airflow);
       if (want.room && stateOf('Room') !== want.room) problems.push(want.program + ' Room state "' + stateOf('Room') + '" expected ' + want.room);
@@ -536,7 +537,7 @@ async function run(context) {
     save('trend-savings.json', JSON.stringify(panel, null, 1));
     await shot('trend-savings');
     // the made file: 14 days, after hours 90 h, simultaneous heating and cooling 28 h (answers.json trend.AHU-1)
-    const after = answers.afterHoursEstimate(90, 14);
+    const after = answers.afterHoursEstimate(knownValue(90), 14);
     const shc = answers.shcEstimate(28, 14);
     const dollars = (cell) => Number(String(cell).replace(/[^\d]/g, ''));
     const afterRow = panel.rows.find((r) => /After-Hours/.test(r[0]));
@@ -599,7 +600,7 @@ async function run(context) {
     await page.waitForSelector('#bt-import-result div', { timeout: 30000 });
     const result = squashText(await page.evaluate(() => document.getElementById('bt-import-result').innerText));
     save('trend-export-result.txt', result);
-    if (!/\(8 rows/.test(result)) problems.push('import result lacks "(8 rows": ' + result.slice(0, 120));
+    if (!result.includes('(' + knownValue(answers.TREND_ZIP.samples) + ' rows')) problems.push('import result lacks "(8 rows": ' + result.slice(0, 120));
     const bad = hygiene('trend export', result + ' ' + shown.note);
     if (bad.length) problems.push('hygiene ' + bad.slice(0, 2).join(';'));
     return { ok: problems.length === 0, detail: problems.length ? problems.slice(0, 6).join(' ; ') : 'zip of 4 sources: 2 points merged, columns Supply Fan Status and Supply Air Temp, the broken source and the missing file are named as points with no sample; import result "' + result.slice(0, 90) + '"' };

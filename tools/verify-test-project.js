@@ -15,6 +15,7 @@ const { spawnSync } = require('child_process');
 const lib = require('./section-test-lib.js');
 const c13 = require('./section-s13-common.js');
 const build = require('./test-project/build.js');
+const { WRONG_ANSWERS, knownValue, answerSeed } = require('./test-project/known-value.js');
 
 const REPO = process.env.APP_ROOT || path.join(__dirname, '..');
 const TMP = require('./tmp-root.js');
@@ -29,9 +30,8 @@ const argOnly = (() => { const i = process.argv.indexOf('--only'); return i > 0 
 const seedFile = path.join(OUT, '2026-12-23-seed.json');
 const answersFile = path.join(OUT, '2026-12-23-answers.json');
 const backup = build.buildTestProject();
-// TP_BREAK=1: the ANSWERS are made from a seed with one planted wrong value (E1 January 2026 kWh +100); the site still gets the true seed. The run must then FAIL (proof that the checks have teeth).
-const answerSeed = process.env.TP_BREAK ? (() => { const b = JSON.parse(JSON.stringify(backup)); const bill = b['en_utility_' + build.CUSTOMER_ID].buildings[0].meters[0].bills.find((x) => x.start === '2026-01-01'); bill.kwh += 100; return b; })() : backup;
-fs.writeFileSync(seedFile, JSON.stringify(answerSeed));
+// The known answers are made from answerSeed(seed), the site gets the seed itself. With TP_BREAK=1 the two differ: every check must then FAIL (tools/test-project/known-value.js).
+fs.writeFileSync(seedFile, JSON.stringify(answerSeed(backup)));
 const py = spawnSync('python', ['-I', path.join(__dirname, 'test-project', 'answers.py'), seedFile, answersFile], { encoding: 'utf8' });
 if (py.status !== 0) { console.error(py.stderr || py.stdout); process.exit(2); }
 const known = JSON.parse(fs.readFileSync(answersFile, 'utf8'));
@@ -41,7 +41,7 @@ const answer = (id) => { const a = known.answers.find((x) => x.id === id); if (!
 const backupComplete = build.buildTestProject({ fillMissingBill: true });
 const seedCompleteFile = path.join(OUT, '2026-12-23-seed-complete.json');
 const answersCompleteFile = path.join(OUT, '2026-12-23-answers-complete.json');
-fs.writeFileSync(seedCompleteFile, JSON.stringify(backupComplete));
+fs.writeFileSync(seedCompleteFile, JSON.stringify(answerSeed(backupComplete)));
 const pyComplete = spawnSync('python', ['-I', path.join(__dirname, 'test-project', 'answers.py'), seedCompleteFile, answersCompleteFile], { encoding: 'utf8' });
 if (pyComplete.status !== 0) { console.error(pyComplete.stderr || pyComplete.stdout); process.exit(2); }
 const knownComplete = JSON.parse(fs.readFileSync(answersCompleteFile, 'utf8'));
@@ -81,6 +81,7 @@ async function partSavings(S, srv) {
   await S.restore(backup);
   await S.takeWrites();
   S.results.length = 0;
+  if (WRONG_ANSWERS) S.loadErrors.push('planted load error');
   const u = c13.ui(S, { check() {} });
   await u.init();
   await u.showApp();
@@ -91,6 +92,8 @@ async function partSavings(S, srv) {
   const SECTIONS = ['matrix', 'facility-audit', 'setpoints', 'bas-trends', 'bas-alarms', 'overview', 'contacts', 'hours', 'docs', 'estimate', 'budget'];
   const METER_TABS = ['bills', 'norm', 'baseline', 'stats', 'perf', 'pipeline'];
   const opens = [];
+  // planted: the page logs an error and writes data all the time while the views open
+  if (WRONG_ANSWERS) await P.evaluate(() => { window.__plantedFault = setInterval(() => { console.error('planted page error'); DB.set('en_planted_write', Date.now()); }, 40); });
   for (const v of VIEWS) opens.push(await S.open('view:' + v, (id) => sv(id, document.querySelector(`.s-item[onclick*="'${id}'"]`)), v));
   const viewRec = {};
   VIEWS.forEach((v, i) => { viewRec[v] = opens[i]; });
@@ -116,6 +119,7 @@ async function partSavings(S, srv) {
       }
     }
   }
+  if (WRONG_ANSWERS) await P.evaluate(() => clearInterval(window.__plantedFault));
   const okOf = (r) => r.ok;
   const failsOf = (map) => Object.entries(map).filter(([, r]) => !r.ok).map(([k, r]) => lib.describe(r)).slice(0, 3).join(' ; ');
   const FEAT_VIEW = { home: 'page.home', projects: 'page.projects', utility: 'page.utility-data', pdf: 'page.pdf-bills', drawings: 'page.drawings', specs: 'page.specs', webctrl: 'page.webctrl', trendgraphs: 'page.trend-graphs', vavcheck: 'page.vav-check', ems: 'page.ems-leads' };
@@ -159,9 +163,10 @@ async function partSavings(S, srv) {
   }
   fs.writeFileSync(path.join(OUT, '2026-12-23-perf-cells.json'), JSON.stringify(perfByMeter, null, 1));
   rec('utility.meter-performance', wrongCells.length === 0, wrongCells.length ? wrongCells.slice(0, 6).join(' ; ') : cellsChecked + ' cells (58 meter-months + totals) equal the known savings');
-  rec('planted.rate-change', (() => { const r = perfByMeter.mTpElec1.find((c) => c[0] === 'Jul 2026'); const q = perfByMeter.mTpElec1.find((c) => c[0] === 'Jun 2026'); return !!(r && q && r[6] === '$0.06600' && q[6] === '$0.06000'); })(), 'E1 kWh rate shows 0.06000 in Jun and 0.06600 in Jul');
-  rec('planted.demand-change', (() => { const r = perfByMeter.mTpElec1.find((c) => c[0] === 'Aug 2026'); return !!(r && parseMoney(r[12]) === -170); })(), 'E1 kW saving of Aug 2026 is -$170.00 = (286 - 306) x 8.50');
-  rec('planted.missing-bill', !(perfByMeter.mTpGas2.find((c) => c[0] === 'May 2026') && parseMoney(perfByMeter.mTpGas2.find((c) => c[0] === 'May 2026').slice(-1)[0]) !== 0), 'G2 May 2026 has no bill and no savings');
+  rec('planted.rate-change', (() => { const r = perfByMeter.mTpElec1.find((c) => c[0] === 'Jul 2026'); const q = perfByMeter.mTpElec1.find((c) => c[0] === 'Jun 2026'); return !!(r && q && r[6] === knownValue('$0.06600') && q[6] === '$0.06000'); })(), 'E1 kWh rate shows 0.06000 in Jun and 0.06600 in Jul');
+  rec('planted.demand-change', (() => { const r = perfByMeter.mTpElec1.find((c) => c[0] === 'Aug 2026'); return !!(r && parseMoney(r[12]) === knownValue(-170)); })(), 'E1 kW saving of Aug 2026 is -$170.00 = (286 - 306) x 8.50');
+  const rowWithNoBill = perfByMeter.mTpGas2.find((c) => c[0] === (WRONG_ANSWERS ? 'Apr 2026' : 'May 2026'));
+  rec('planted.missing-bill', !(rowWithNoBill && parseMoney(rowWithNoBill.slice(-1)[0]) !== 0), 'G2 May 2026 has no bill and no savings');
   rec('planted.estimated-bill', !wrongCells.some((w) => w.startsWith('mTpElec2 2026-03')), 'E2 March 2026 (estimated = true) is computed from its values like the other months');
 
   // ---- Home page: Savings to Date ----
@@ -178,19 +183,23 @@ async function partSavings(S, srv) {
     await R.openBuilder(PID);
     await R.pickPeriod(2026, quarter);
     await P.click('#reportGenModal button:has-text("Generate Preview")');
-    await P.waitForTimeout(1500);
+    // the answer of the site: the blocked message or the open report
+    await P.waitForFunction(() => { const message = document.getElementById('rptV2BlockedMsg'), report = document.getElementById('reportPreviewContainer'); return (message && message.style.display !== 'none' && message.innerText.trim()) || (report && getComputedStyle(report).display !== 'none'); }, null, { timeout: 60000 });
     const msg = await P.evaluate(() => { const e = document.getElementById('rptV2BlockedMsg'); return e && e.style.display !== 'none' ? e.innerText : ''; });
-    const open = await P.evaluate(() => { const e = document.getElementById('reportPreviewContainer'); return !!e && getComputedStyle(e).display !== 'none' && e.offsetParent !== null; });
+    const open = await P.evaluate(() => { const e = document.getElementById('reportPreviewContainer'); return !!e && getComputedStyle(e).display !== 'none'; });
     const warn = await P.evaluate(() => { const e = document.getElementById('rptV2CoverageWarning'); return e ? e.innerText : ''; });
     return { msg, open, warn };
   };
   for (const q of ['Q1', 'Q3']) {
     if (q === 'Q3') {
       // Q2 is blocked by its own missing bill; Q3 is blocked because its "Savings billed to date" counts Q2 (the earlier quarter).
+      if (WRONG_ANSWERS) { await S.restore(backupComplete); await S.takeWrites(); await R.openMeetings(PID); } // planted: no bill is missing, so nothing blocks the reports
       const q2 = await blockedBy(2);
+      if (q2.open) { await R.closePreview(); await R.openMeetings(PID); }
       rec('report.quarterly-q2.blocked', !q2.open && /bill/i.test(q2.msg), q2.open ? 'a report was built although the G2 bill of May 2026 is missing' : 'blocked: "' + q2.msg.replace(/\s+/g, ' ').slice(0, 90) + '"');
       await P.evaluate(() => document.getElementById('reportGenModal').classList.remove('open'));
       const q3 = await blockedBy(3);
+      if (q3.open) { await R.closePreview(); await R.openMeetings(PID); }
       rec('report.quarterly-q3.blocked-by-earlier-quarter', !q3.open && /Gas Test Building 2 May 2026/.test(q3.msg) && /earlier quarters/.test(q3.msg), q3.open ? 'Q3 was built although the Q2 bill of G2 (May 2026) is missing' : 'blocked: "' + q3.msg.replace(/\s+/g, ' ').slice(0, 160) + '"');
       rec('report.quarterly-q3.dialog-names-gap', /Gas Test Building 2 May 2026/.test(q3.warn + ' ' + q3.msg), 'the dialog line names the bill: "' + (q3.warn || q3.msg).replace(/\s+/g, ' ').slice(0, 160) + '"');
       await P.evaluate(() => document.getElementById('reportGenModal').classList.remove('open'));
@@ -240,7 +249,7 @@ async function partSavings(S, srv) {
       const missA = ann.filter((a) => !hasAny(wt, a.strings) || !hasAny(pt, a.strings)).map((a) => a.id + ' ' + a.strings[0]);
       rec('report.quarterly-q1.annualized-eui', missA.length === 0, missA.length ? missA.length + ' missing: ' + missA.join(' ; ') : ann.length + ' annualized EUI answers found in Word and PDF');
     }
-    const bad = c13.pageNumberProblems(pdfRead).concat(hygiene(q, pt), hygiene(q, wt).map((x) => 'word: ' + x));
+    const bad = c13.pageNumberProblems(pdfRead).concat(hygiene(q, WRONG_ANSWERS ? pt + ' TBD ' : pt), hygiene(q, wt).map((x) => 'word: ' + x));
     rec('rule.client-file-clean.quarterly-' + q.toLowerCase(), bad.length === 0, bad.length ? bad.slice(0, 3).join(' ; ') : 'no blank-word, TBD, NaN, undefined, $0');
     if (bad.length) defects.push('Quarterly ' + q + ' client file text: ' + bad.join(' ; '));
     await R.closePreview();
@@ -258,6 +267,7 @@ async function partBas(S, srv) {
   await S.takeWrites();
   S.results.length = 0;
   await c13.ui(S, { check() {} }).showApp();
+  if (WRONG_ANSWERS) known.answers.filter((a) => a.id.startsWith('trend.AHU-1.')).forEach((a) => { a.value = knownValue(a.value); a.strings = a.strings.map(() => String(a.value)); });
   const days = s10.daysFrom('2026-02-02', 14);
   const file = s10.trendCsv(days, {});
   fs.writeFileSync(path.join(OUT, '2026-12-23-trend-ahu-1.csv'), file.text);
@@ -304,7 +314,7 @@ function runPartFile(file) {
     const part = require(file);
     const partBackup = JSON.parse(JSON.stringify(backup));
     if (part.layer) part.layer(partBackup);
-    await part.run({ S, page: S.page, srv, backup: partBackup, known, answer, rec, defects, lib, c13, build, PID, OUT, squash, parseMoney, hasAny, hygiene });
+    await part.run({ S, page: S.page, srv, backup: partBackup, answerSeed, known, answer, rec, defects, lib, c13, build, PID, OUT, squash, parseMoney, hasAny, hygiene });
   };
 }
 fs.readdirSync(path.join(__dirname, 'test-project')).filter((name) => /^part-[a-z0-9-]+\.js$/.test(name)).forEach((name) => {
@@ -317,6 +327,7 @@ fs.readdirSync(path.join(__dirname, 'test-project')).filter((name) => /^part-[a-
   const t0 = Date.now();
   const stop = async () => { try { await S.close(); } catch (e) {} srv.close(); dropOutput(); process.exit(1); };
   process.on('SIGTERM', stop);
+  let stopped = '';
   try {
     for (const n of names) {
       if (!PARTS[n]) { console.log('part ' + n + ' is not built yet (features.json lists its features as not covered)'); continue; }
@@ -324,9 +335,14 @@ fs.readdirSync(path.join(__dirname, 'test-project')).filter((name) => /^part-[a-
       await PARTS[n](S, srv);
     }
   } catch (e) {
+    stopped = String(e && e.message || e).split('\n')[0];
     console.log('PART ERROR: ' + (e && e.stack || e));
     rec('boot.load', false, 'a part threw: ' + String(e && e.message).slice(0, 200));
   } finally { await S.close(); srv.close(); }
+  if (WRONG_ANSWERS) {
+    const blind = features.filter((f) => results[f.id] && results[f.id].ok).map((f) => f.id);
+    console.log(stopped ? 'CONTROL FAIL: the run stopped before the last check: ' + stopped : blind.length ? 'CONTROL FAIL: ' + blind.length + ' check(s) pass with a wrong known answer: ' + blind.join(', ') : 'CONTROL PASS: every check of the run fails with a wrong known answer');
+  }
   const summary = { seconds: Math.round((Date.now() - t0) / 1000), answersFileEqualsCommitted: answersFresh, parts: names, proven: [], fails: [], notCovered: [], defects };
   features.forEach((f) => {
     const r = results[f.id];

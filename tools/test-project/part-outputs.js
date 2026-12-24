@@ -7,6 +7,7 @@
 const fs = require('fs');
 const path = require('path');
 const answers = require('./answers-outputs.js');
+const { knownValue } = require('./known-value.js');
 const { layoutProblems } = require('../report-layout-check.js');
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -92,6 +93,7 @@ async function run(context) {
   await ui.showApp();
   const R = c13.rpt(S, { check() {} });
   const { project, util, meters } = answers.parts(backup);
+  const answerBackup = context.answerSeed(backup); // the known answers are made from this one
   const BLD1 = util.buildings[0].id, BLD2 = util.buildings[1].id;
   const E1 = 'mTpElec1';
 
@@ -128,7 +130,7 @@ async function run(context) {
     });
     dump('frozen-before.json', Object.fromEntries(Object.keys(before).map((k) => [k, frozenOf(first, k)])));
     // the frozen kWh per calendar month are the baseline-year kWh of the seed bills (known answer)
-    const wantKwh = answers.baselineByMonth(backup, E1);
+    const wantKwh = answers.baselineByMonth(answerBackup, E1);
     const frozenText = before.mTpElec1 ? before.mTpElec1.text : '';
     Object.keys(wantKwh).forEach((month) => { if (!frozenText.includes(String(wantKwh[month]))) problems.push('frozen E1 baseline of month ' + month + ' lacks the seed value ' + wantKwh[month]); });
     const totalKwh = Object.values(wantKwh).reduce((s, v) => s + v, 0);
@@ -179,7 +181,7 @@ async function run(context) {
     const table = parseCsv(csvFile.buf.toString('utf8'));
     const header = table[0];
     const col = (name) => header.indexOf(name);
-    const allMeters = answers.parts(backup).meters;
+    const allMeters = answers.parts(answerBackup).meters;
     const wantCount = allMeters.reduce((s, m) => s + m.meter.bills.length, 0);
     if (table.length - 1 !== wantCount) problems.push('the CSV has ' + (table.length - 1) + ' bill rows, known ' + wantCount);
     const FIELD = { Electric: ['kwh', 'totalCost', 'demandKW', 'billedKW'], Gas: ['therms', 'totalCost'], Propane: ['gallonsDelivered', 'totalCost'], Water: ['waterUsage', 'totalCost'] };
@@ -221,7 +223,7 @@ async function run(context) {
     dump('export-buildings.csv', file.buf);
     const table = parseCsv(file.buf.toString('utf8'));
     if (table[0].join(',') !== answers.BUILDINGS_HEADER) problems.push('header "' + table[0].join(',') + '", known "' + answers.BUILDINGS_HEADER + '"');
-    const want = answers.buildingRows(backup);
+    const want = answers.buildingRows(answerBackup);
     if (table.length - 1 !== want.length) problems.push('rows ' + (table.length - 1) + ', known ' + want.length);
     want.forEach((row, index) => {
       const cells = table[index + 1] || [];
@@ -237,7 +239,7 @@ async function run(context) {
     dump('export-meters.csv', file.buf);
     const table = parseCsv(file.buf.toString('utf8'));
     if (table[0].join(',') !== answers.METERS_HEADER) problems.push('header "' + table[0].join(',') + '", known "' + answers.METERS_HEADER + '"');
-    const want = answers.meterRows(backup);
+    const want = answers.meterRows(answerBackup);
     if (table.length - 1 !== want.length) problems.push('rows ' + (table.length - 1) + ', known ' + want.length);
     want.forEach((row) => {
       const cells = table.find((c) => c[8] === row.uuid);
@@ -268,7 +270,7 @@ async function run(context) {
     dump('export-regression.csv', file.buf);
     const table = parseCsv(file.buf.toString('utf8'));
     const header = table[0];
-    const fit = answers.regression(backup, E1);
+    const fit = answers.regression(answerBackup, E1);
     const col = (name) => header.findIndex((h) => h === name);
     const usageCol = 2, ddCol = 3, perDayCol = 4, ddDayCol = 5, slopeCol = header.indexOf('Slope'), rawCol = header.indexOf('Raw Intercept');
     const dataRows = table.slice(1).filter((r) => r[0] !== 'TOTALS');
@@ -297,7 +299,7 @@ async function run(context) {
     if (!files.length) return { ok: false, detail: 'Ctrl+Shift+E on the meter page gave no file' };
     dump('export-meter-bills.json', files[0].buf);
     const bills = JSON.parse(files[0].buf.toString('utf8'));
-    const want = answers.billsOf(backup, E1);
+    const want = answers.billsOf(answerBackup, E1);
     if (bills.length !== want.length) problems.push('meter bills JSON holds ' + bills.length + ' bills, known ' + want.length);
     want.forEach((bill) => { const got = bills.find((b) => b.id === bill.id); if (!got || got.kwh !== bill.kwh || got.totalCost !== bill.totalCost || got.start !== bill.start) problems.push('bill ' + bill.id + ' differs'); });
     if (!/^Test_Power_Co-bills-.*\.json$/.test(files[0].name)) problems.push('file name "' + files[0].name + '"');
@@ -333,7 +335,7 @@ async function run(context) {
     dump('scorecard-bld1-owner.json', await page.evaluate(([pid, id]) => buildingAnnualUse(pid, id), [PID, BLD1]));
     const screen1 = squash(await page.evaluate(() => document.querySelector('.sc-root').innerText));
     dump('scorecard-bld1-screen.txt', screen1);
-    const use = answers.scorecardUse(backup, BLD1, '2026');
+    const use = answers.scorecardUse(answerBackup, BLD1, '2026');
     const rows = context.known.rows.filter((r) => r.building === 'Test Building 1');
     const savings = rows.reduce((s, r) => s + r.dollars, 0);
     if (!use.complete) problems.push('seed building 1 is not complete in 2026 (test error)');
@@ -364,7 +366,7 @@ async function run(context) {
   });
 
   // ======================= report.utility-audit: page, Download PDF, Download Word =======================
-  const audit = answers.utilityAudit(backup);
+  const audit = answers.utilityAudit(answerBackup);
   const auditFigures = (row) => [answers.withCommas(row.electric.kwh), '$' + answers.withCommas(row.electric.cost), answers.withCommas(row.gas.therms), '$' + answers.withCommas(row.gas.cost), answers.withCommas(row.propane.gal), '$' + answers.withCommas(row.propane.cost), '$' + answers.withCommas(row.total), answers.withCommas(row.eui, 1), answers.withCommas(row.sqft)];
   let auditPdfText = '', auditWordText = '', auditOverlayText = '';
   await feature(context, 'report.utility-audit', async () => {
@@ -417,7 +419,7 @@ async function run(context) {
     const readContract = async () => { await page.click('#contractVarsCard-' + PID + ' button:has-text("Generate Contract")'); await sleep(300); return page.evaluate((pid) => document.getElementById('contractOut-' + pid).textContent, PID); };
     const text = await readContract();
     dump('project-contract.txt', text);
-    ['This agreement is entered between Test Contractor ("Contractor") and Test Client ("Client").', 'Project: Test Project', 'Address: 1 Test Street', 'Contract Value: $12,500', 'Start Date: January 1, 2026', 'End Date: December 31, 2026', 'SCOPE OF WORK:\nControls work in 2 buildings', 'PAYMENT TERMS:\n30 days', 'Contractor warrants all work for one year from completion.'].forEach((line) => { if (!text.includes(line)) problems.push('the contract lacks "' + line.replace(/\n/g, ' / ') + '"'); });
+    ['This agreement is entered between Test Contractor ("Contractor") and Test Client ("Client").', 'Project: Test Project', 'Address: 1 Test Street', knownValue('Contract Value: $12,500'), 'Start Date: January 1, 2026', 'End Date: December 31, 2026', 'SCOPE OF WORK:\nControls work in 2 buildings', 'PAYMENT TERMS:\n30 days', 'Contractor warrants all work for one year from completion.'].forEach((line) => { if (!text.includes(line)) problems.push('the contract lacks "' + line.replace(/\n/g, ' / ') + '"'); });
     if (/\[[A-Z_]+\]/.test(text)) problems.push('a placeholder stays although every value is typed: ' + /\[[A-Z_]+\]/.exec(text)[0]);
     await page.fill('#cv-proj-' + PID + '-PAYMENT_TERMS', '');
     const withEmpty = await readContract();
@@ -440,7 +442,7 @@ async function run(context) {
       await sleep(300);
     }
     const stored = await ui.key('en_report_history');
-    if (!stored || stored.length !== 2) problems.push('saved ' + (stored ? stored.length : 0) + ' entries, known 2');
+    if (!stored || stored.length !== knownValue(2)) problems.push('saved ' + (stored ? stored.length : 0) + ' entries, known 2');
     await R.openMeetings(PID);
     await page.click('#ptab-docs-body-' + PID + ' button:has-text("Report History")');
     await page.waitForSelector('#reportHistoryModal', { state: 'visible', timeout: 10000 });

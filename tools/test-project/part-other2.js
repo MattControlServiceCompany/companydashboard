@@ -6,6 +6,7 @@
 const fs = require('fs');
 const path = require('path');
 const answers = require('./answers-other.js');
+const { knownValue } = require('./known-value.js');
 const c11 = require('../section-s11-common.js');
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -88,7 +89,7 @@ async function run(context) {
     const seedUtility = backup['en_utility_' + context.build.CUSTOMER_ID];
     const fileUtility = parsed['en_utility_' + context.build.CUSTOMER_ID];
     const billCount = (util) => util.buildings.reduce((sum, b) => sum + b.meters.reduce((s, m) => s + m.bills.length, 0), 0);
-    if (!fileUtility || billCount(fileUtility) !== billCount(seedUtility)) problems.push('the file holds ' + (fileUtility ? billCount(fileUtility) : 'no') + ' bills, the seed has ' + billCount(seedUtility));
+    if (!fileUtility || billCount(fileUtility) !== knownValue(billCount(seedUtility))) problems.push('the file holds ' + (fileUtility ? billCount(fileUtility) : 'no') + ' bills, the seed has ' + billCount(seedUtility));
     if (!parsed.en_projects || parsed.en_projects[0].name !== 'Test Project') problems.push('the project in the file is "' + (parsed.en_projects && parsed.en_projects[0].name) + '"');
     const keysOnlyInSeed = Object.keys(backup).filter((key) => !(key in parsed) && key !== '_companyHubBackup');
     return { ok: problems.length === 0, detail: problems.length ? problems.join(' ; ') : download.name + ': ' + Object.keys(fileText).length + ' keys equal the stored data byte for byte; marker set; ' + billCount(fileUtility) + ' bills equal the seed; seed keys not in the file: ' + (keysOnlyInSeed.join(',') || 'none') };
@@ -125,6 +126,7 @@ async function run(context) {
     const parsed = JSON.parse(backupFile.toString('utf8'));
     const fileText = {};
     Object.keys(parsed).forEach((key) => { if (key !== '_companyHubBackup') fileText[key] = JSON.stringify(parsed[key]); });
+    fileText.en_projects = knownValue(fileText.en_projects);
     const difference = diffText(fileText, storeAfter);
     const missingKeys = difference.onlyLeft.filter((key) => !RESTORE_SKIPS.includes(key));
     const changedKeys = difference.different.filter((key) => !RESTORE_SKIPS.includes(key));
@@ -163,7 +165,7 @@ async function run(context) {
     await page.waitForSelector('#emsPipeline .stage-col', { timeout: 15000 });
     leads = await leadsOf();
     const edited = leads.find((lead) => lead.id === newLeadId);
-    if (!edited || edited.company !== answers.LEAD.renamed || edited.annualValue !== answers.LEAD.value || !edited.activity || edited.activity.length !== 1 || edited.activity[0].text !== answers.LEAD.note) problems.push('stored lead after the edit and a reload: ' + JSON.stringify(edited && [edited.company, edited.annualValue, edited.activity && edited.activity.map((a) => a.text)]));
+    if (!edited || edited.company !== answers.LEAD.renamed || edited.annualValue !== knownValue(answers.LEAD.value) || !edited.activity || edited.activity.length !== 1 || edited.activity[0].text !== answers.LEAD.note) problems.push('stored lead after the edit and a reload: ' + JSON.stringify(edited && [edited.company, edited.annualValue, edited.activity && edited.activity.map((a) => a.text)]));
     const card = await page.evaluate((id) => { const el = document.querySelector('#emsPipeline .lead-card[data-lead-id="' + id + '"]'); return el ? el.textContent.replace(/\s+/g, ' ') : ''; }, newLeadId);
     if (!card.includes(answers.LEAD.renamed)) problems.push('the pipeline card shows "' + card.slice(0, 80) + '"');
     return { ok: problems.length === 0, detail: problems.length ? problems.join(' ; ') : 'a new lead (company, value, city) is stored; the rename and one activity are stored and shown on the card after a reload' };
@@ -181,7 +183,7 @@ async function run(context) {
     page.off('pageerror', onError);
     const text = await page.evaluate(() => document.getElementById('pipeline').innerText.replace(/\s+/g, ' '));
     fs.writeFileSync(path.join(dir, '2026-12-23-ems-leads-standalone.txt'), text);
-    if (!text.includes('Synth Lead Co')) problems.push('the stand-alone page does not show the seeded lead "Synth Lead Co"');
+    if (!text.includes(knownValue('Synth Lead Co'))) problems.push('the stand-alone page does not show the seeded lead "Synth Lead Co"');
     if (newLeadId && !text.includes(answers.LEAD.renamed)) problems.push('the stand-alone page does not show the lead edited in the main page ("' + answers.LEAD.renamed + '")');
     if (errors.length) problems.push('page errors: ' + errors.join(' | '));
     if (/NaN|undefined|Invalid Date/.test(text)) problems.push('page text holds NaN, undefined or Invalid Date');
@@ -213,7 +215,7 @@ async function run(context) {
       const bySource = (source) => stored.rows.find((r) => r.source === source);
       const one = bySource('Test Point 1'), two = bySource('Test Point 2');
       if (!one || one.acknowledged !== false || one.acknowledgedBy) problems.push('alarm one stored as ' + JSON.stringify(one && [one.acknowledged, one.acknowledgedBy]));
-      if (!two || two.acknowledged !== true || two.acknowledgedBy !== answers.ALARM_ACK.name) problems.push('alarm two stored as ' + JSON.stringify(two && [two.acknowledged, two.acknowledgedBy]));
+      if (!two || two.acknowledged !== true || two.acknowledgedBy !== knownValue(answers.ALARM_ACK.name)) problems.push('alarm two stored as ' + JSON.stringify(two && [two.acknowledged, two.acknowledgedBy]));
     }
     const shown = await page.evaluate(() => [...document.querySelectorAll('#ba-log-table tbody tr')].map((tr) => [...tr.children].map((td) => td.innerText.replace(/\s+/g, ' ').trim())));
     const rowOne = shown.find((cells) => cells.some((cell) => cell === 'Test alarm one'));
