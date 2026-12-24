@@ -22,6 +22,8 @@ const ZIP = 'test_site_20261201_0500_full.zip';
 const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==', 'base64');
 const BUILDING = 'Test Building 1';
 const BACKUP_BUILDING = 'TST Test Building 1';
+const SHOTS = process.env.CH_SHOTS || ''; // a folder for the pictures of the look; no pictures when it is not set
+const eq = (actual, expected, msg) => check(JSON.stringify(actual) === JSON.stringify(expected), msg + ' -> ' + JSON.stringify(actual));
 
 const unit = (ref, name, area, extra) => Object.assign({ id: 1, ref, name, area: name.split(' - ')[0], tag: name.split(' - ')[1], path: ['Test Site', BACKUP_BUILDING].concat(area ? [area] : []), program: 'prog_a', site: 'Test Site', building: BACKUP_BUILDING, device: 'l1', notes: '', controller: '#ctl_1', airHandlers: [], airHandlerAgree: true, occupancySources: [], ownCount: 5 }, extra || {});
 const units = [
@@ -59,6 +61,12 @@ function makeReader(work) {
   fs.writeFileSync(path.join(pack, 'units.jsonl'), [JSON.stringify({ _header: header })].concat(units.map((u) => JSON.stringify(u))).join('\n') + '\n');
   fs.writeFileSync(path.join(pack, 'picture-list.csv'), ['file,library,equipment_or_program,page_shown,cited_in_audit,disposition,location,unit_ref'].concat(pictureRows.map((r) => r.join(','))).join('\n') + '\n');
   fs.writeFileSync(path.join(pack, 'trend-points.csv'), ['tid,unit_ref,point_path,source_property,oldest_sample,newest_sample,record_count'].concat(trendRows.map((r) => r.join(','))).join('\n') + '\n');
+  // settings-small.jsonl, program-defaults.jsonl and audit-log.csv (SYNTHETIC): Room 101 changed 4 settings, the others nothing; the program prog_a has the defaults.
+  fs.writeFileSync(path.join(pack, 'settings-small.jsonl'), [JSON.stringify({ _header: header })].concat(units.map((u) => JSON.stringify({ ref: u.ref, program: u.program, saved: u.ref === '#vav_1' ? { 'airflow/flow_tab/max_cool': '1600', 'airflow/flow_tab/max_heat': '1700', 'setpoint/setpoints/occupied_cooling': PLANT ? '74' : '72', 'zz/other': '5' } : {} }))).join('\n') + '\n');
+  fs.writeFileSync(path.join(pack, 'program-defaults.jsonl'), [JSON.stringify({ _header: header }), JSON.stringify({ program: 'prog_a', units: 6, default: { 'airflow/flow_tab/max_cool': '1500', 'airflow/flow_tab/max_heat': '900', 'airflow/flow_tab/occ_min': '300', 'setpoint/setpoints/occupied_cooling': '74', 'zz/other': '4' } }), JSON.stringify({ program: 'prog_b', units: 1, default: {} })].join('\n') + '\n');
+  const csvLine = (cells) => cells.map((cell) => '"' + String(cell).replace(/"/g, '""') + '"').join(',');
+  const logLocation = (name) => '/Test Site/' + BACKUP_BUILDING + '/First Floor/' + name;
+  fs.writeFileSync(path.join(pack, 'audit-log.csv'), [['Date', 'Description', 'Details', 'Location', 'Operator'], ['12/22/2025 6:54:04 AM', 'Edited Graphics', 'setpoint/setpoints/occupied_cooling changed from "74" to "72"\nzz/other changed to "5"', logLocation('Room 101 - VAV-1'), 'Test Operator (top)'], ['1/5/2026 8:00:00 AM', 'Download Request', '', logLocation('Room 101 - VAV-1'), 'Test Operator (top)'], ['1/6/2026 8:00:00 AM', 'Download Request', '', logLocation('Room 102 - VAV-2'), 'Test Operator (top)']].map(csvLine).join('\n') + '\n');
   ['logic-prog_a.png', 'graphic-page-one.png', 'graphic-page-two.png'].forEach((name) => fs.writeFileSync(path.join(pack, 'pictures', name), PNG));
   return createReaderServer(path.join(work, 'trend'), { backupFolder, packFolder });
 }
@@ -252,7 +260,72 @@ async function main(srv, readerPort, work) {
   await sleep(800);
   check(/opens on the computer that has|not on this computer/.test(await S.page.evaluate(() => document.getElementById('toastMsg').textContent)) && (await S.page.evaluate(() => document.querySelectorAll('[data-bk-trend-row]').length)) === 0, '7: with no reader the list does not open and the text says where it opens');
   readerUp = true;
+
+  console.log('[7b the settings and the changes of a unit]');
+  check(/Settings in WebCTRL \(backup of December 1, 2026\)/.test(detail) && /Changes by operators \(backup of December 1, 2026\)/.test(detail) && /Show the settings/.test(detail) && /Show the changes/.test(detail), '7b: the unit details have the lines "Settings in WebCTRL" and "Changes by operators" with their links');
+  const settingsWrites = await actDump(S, async () => {
+    await S.page.click('[data-bk-facts] [data-bk-settings]');
+    await S.page.waitForSelector('[data-bk-facts] [data-bk-setting-row]', { timeout: 20000 });
+  });
+  const settingRows = await S.page.evaluate(() => [...document.querySelectorAll('[data-bk-facts] [data-bk-setting-row]')].map((r) => [...r.children].map((cell) => cell.textContent.trim())));
+  eq(settingRows, [
+    ['Cooling maximum', '1,600 CFM', '1,500 CFM'], ['Heating maximum', '1,700 CFM', '900 CFM'], ['Occupied minimum', '300 CFM (program value)', '300 CFM'], ['Occupied cooling', '72 \u00B0F', '74 \u00B0F'], ['zz/other', '5', '4'],
+  ], '7b: the settings: value of the unit, program value, unit; an unchanged value says "program value"');
+  check(settingsWrites.writes.length === 0, '7b: opening the settings writes nothing');
+  if (SHOTS) await S.page.screenshot({ path: path.join(SHOTS, '2026-12-23-unit-settings-detail-1920.png') });
+  await S.page.click('[data-bk-facts] [data-bk-changes]');
+  await S.page.waitForSelector('[data-bk-facts] [data-bk-change-row]', { timeout: 20000 });
+  const changeRows = await S.page.evaluate(() => [...document.querySelectorAll('[data-bk-facts] [data-bk-change-row]')].map((r) => r.textContent.replace(/\s+/g, ' ').trim()));
+  check(changeRows.length === 2 && /^Jan 5, 2026, 8:00 AM\s*Download Request/.test(changeRows[0]) && /^Dec 22, 2025, 6:54 AM\s*Edited Graphics\s*setpoint\/setpoints\/occupied_cooling changed from "74" to "72"\s*zz\/other changed to "5"\s*Test Operator/.test(changeRows[1]), '7b: the changes of Room 101: 2 records (the log holds 3 with a location; one is Room 102), newest first (' + changeRows.join(' | ') + ')');
+  for (const [w, h] of [[1920, 1080], [1366, 768], [963, 800]]) {
+    await S.page.setViewportSize({ width: w, height: h });
+    await sleep(400);
+    const L = await layout(S);
+    check(L.docX <= 0 && L.bodyX <= 0, '7b: ' + w + ': the unit details with both lists open have no sideways scroll (' + JSON.stringify(L) + ')');
+    if (SHOTS) await S.page.screenshot({ path: path.join(SHOTS, '2026-12-23-unit-settings-changes-' + w + '.png') });
+  }
+  await S.page.setViewportSize({ width: 1920, height: 1080 });
+  await S.page.click('[data-bk-facts] [data-bk-settings]');
+  await S.page.click('[data-bk-facts] [data-bk-changes]');
+  check((await S.page.evaluate(() => document.querySelectorAll('[data-bk-setting-row], [data-bk-change-row]').length)) === 0, '7b: both links close their lists again');
+  readerUp = false;
+  await S.page.click('[data-bk-facts] [data-bk-settings]');
+  await sleep(600);
+  check(/open on the computer that has|not on this computer/.test(await S.page.evaluate(() => document.getElementById('toastMsg').textContent)), '7b: with no reader the settings do not open and the text says where they open');
+  readerUp = true;
   await S.page.evaluate(() => emCloseComplianceDetail());
+
+  console.log('[7c compare the settings]');
+  const compareOpen = await actDump(S, async () => {
+    await S.page.click('#em-backup-btn');
+    await S.page.waitForFunction(() => BasBackup._state.session && BasBackup._state.session.stage === 'review', null, { timeout: 30000 });
+    await sleep(400);
+    await S.page.click('[data-bk-compare]');
+    await S.page.waitForSelector('#bk-compare [data-bk-compare-row]', { timeout: 30000 });
+  });
+  const compareLines = await S.page.evaluate(() => [...document.querySelectorAll('#bk-compare [data-bk-compare-row]')].map((r) => [...r.children].map((cell) => cell.textContent.trim())));
+  eq(compareLines, [
+    [BACKUP_BUILDING, 'prog_a', 'First Floor > Room 101 - VAV-1', 'Heating maximum against cooling maximum', 'Above (1,700 CFM against 1,600 CFM)', '4 of 5 units: Below'],
+    [BACKUP_BUILDING, 'prog_a', 'First Floor > Room 101 - VAV-1', 'Occupied cooling', '72 \u00B0F', '4 of 5 units: 74 \u00B0F'],
+  ], '7c: the compare list: Room 101 against the 4 other units of its building and program (the building with 1 unit is not compared)');
+  check(compareOpen.writes.length === 0, '7c: opening the compare list writes nothing');
+  check((await S.page.evaluate(() => document.querySelector('[data-bk-compare-count]').textContent)) === '2' && (await S.page.evaluate(() => !document.querySelector('[data-bk-compare-xlsx]').disabled)), '7c: the count of lines and the button "Download Excel"');
+  await S.page.selectOption('[data-bk-compare-building]', { label: 'All buildings' });
+  check((await S.page.evaluate(() => [...document.querySelectorAll('[data-bk-compare-building] option')].map((o) => o.textContent).join('|'))) === 'All buildings|' + BACKUP_BUILDING, '7c: the filter lists the buildings that have a compared group');
+  const download = S.page.waitForEvent('download', { timeout: 30000 });
+  await S.page.click('[data-bk-compare-xlsx]');
+  const file = await download;
+  check(/^webctrl-backup-compare-settings-.*\.xlsx$/.test(file.suggestedFilename()), '7c: the Excel download has a name (' + file.suggestedFilename() + ')');
+  for (const [w, h] of [[1920, 1080], [1366, 768], [963, 800]]) {
+    await S.page.setViewportSize({ width: w, height: h });
+    await sleep(400);
+    const L = await S.page.evaluate(() => { const body = document.querySelector('#bk-compare .modal-body'); return { docX: document.documentElement.scrollWidth - document.documentElement.clientWidth, bodyX: body.scrollWidth - body.clientWidth }; });
+    check(L.docX <= 0 && L.bodyX <= 0, '7c: ' + w + ': the compare window has no sideways scroll (' + JSON.stringify(L) + ')');
+    if (SHOTS) await S.page.screenshot({ path: path.join(SHOTS, '2026-12-23-unit-settings-compare-' + w + '.png') });
+  }
+  await S.page.setViewportSize({ width: 1920, height: 1080 });
+  await S.page.click('[data-bk-compare-close]');
+  await S.page.click('[data-bk-cancel]');
 
   console.log('[8 the tree and the layout]');
   await S.page.click('#em-audit-btn');

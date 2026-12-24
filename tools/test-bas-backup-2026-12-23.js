@@ -246,5 +246,71 @@ const html = BasBackup.trendListHtml(list);
 eq([html.match(/data-bk-trend-row/g).length, /No new sample since October 20, 2026/.test(html), /No new sample since October 31, 2026/.test(html)], [3, true, true], 'the list shows one line for each point and the mark');
 check(/data-bk-trends/.test(BasBackup.trendLine('r1', { dateText: 'December 1, 2026', trendPoints: 3 })) && !/data-bk-trends/.test(BasBackup.trendLine('r1', { dateText: 'December 1, 2026', trendPoints: 0 })), 'the link "Show the list" is there only when the unit has points');
 
+console.log('[J. the settings, the compare list and the operator changes]');
+// SYNTHETIC settings. The pack holds only the values that someone changed on the unit ("saved"); the rest is the value of the program ("default").
+eq([BasBackup.settingOfKey('airflow/flow_tab/max_cool').group, BasBackup.settingOfKey('setpt/setpoints/occupied_heating').group, BasBackup.settingOfKey('x/other/max_cool'), BasBackup.settingOfKey('max_cool')], ['airflow', 'temperature', null, null], 'a setting is known by its last name and its block name, not by the first name of the key');
+const settingsInfo = {
+  saved: { 'airflow/flow_tab/max_cool': '1600', 'program/par_stamp': '1', 'zz/other': '5<b>', 'airflow/flow_tab/max_heat': '900' },
+  default: { 'airflow/flow_tab/max_cool': '1500', 'airflow/flow_tab/max_heat': '900', 'airflow/flow_tab/occ_min': '300', 'setpoint/setpoints/occupied_cooling': '74', 'zz/other': '4' },
+};
+const table = BasBackup.settingsTable(settingsInfo);
+eq(table.groups[0].rows.map((one) => [one.label, one.value, one.changed, one.programValue]), [['Cooling maximum', '1600', true, '1500'], ['Heating maximum', '900', true, '900'], ['Occupied minimum', '300', false, '300']], 'airflow rows: words of the Airflow Configuration screen; a value that is not saved is the program value; a field that neither has is left out');
+eq(table.groups[1].rows.map((one) => [one.label, one.value, one.changed]), [['Occupied cooling', '74', false]], 'set point rows');
+eq(table.other.map((one) => [one.key, one.value, one.programValue]), [['program/par_stamp', '1', null], ['zz/other', '5<b>', '4']], 'every other saved entry is listed under its reference name, none is left out');
+const settingsPage = BasBackup.settingsHtml(table, 'prog_a');
+eq([settingsPage.match(/data-bk-setting-row/g).length, /300 CFM \(program value\)/.test(settingsPage), /74 \u00B0F \(program value\)/.test(settingsPage), /5&lt;b&gt;/.test(settingsPage) && !/5<b>/.test(settingsPage)], [6, true, true, true], 'the page shows one line for each setting, the words "program value" and the unit; a value is escaped');
+check(/has no setting of this group/.test(BasBackup.settingsHtml(BasBackup.settingsTable({ saved: {}, default: {} }), 'prog_x')), 'a unit with no setting of a group says so (nothing is left out silently)');
+
+const logHead = ['Date', 'Description', 'Details', 'Location', 'Operator'];
+const changes = BasBackup.changeListOf({
+  location: '/Test Site/Test Building 1/First Floor/Room 101 - VAV-1',
+  shared: 1,
+  rows: [
+    ['12/22/2025 6:54:04 AM', 'Edited Graphics', 'a changed from "1" to "2"\nb changed to "3"', '/x', 'Test Operator (top)'],
+    ['1/5/2026 8:00:00 AM', 'Download Request', '', '/x', 'Test Operator (top)'],
+    ['not a date', 'Edited Graphics', '', '/x', 'Test Operator (top)'],
+    ['1/6/2026 9:00:00 AM', 'Acknowledged "NORMAL" alarm  from "Test Alarm"\\000d\\000a     Generation Time "Jan 5, 2026, 1:29:41\\202fPM"', '', '/x', 'Test Operator (top)'],
+  ],
+});
+eq(changes.alarms.map((one) => one.what), ['Acknowledged "NORMAL" alarm  from "Test Alarm"\n     Generation Time "Jan 5, 2026, 1:29:41 PM"'], 'an acknowledged alarm is not in the list of changes; the codes of the log (line end, narrow space) are shown as a line end and a space');
+eq([changes.events.map((one) => one.what), changes.events[1].when, changes.unread], [['Download Request', 'Edited Graphics'], 'Dec 22, 2025, 6:54 AM', 1], 'the changes are newest first, the date is in words, a row with an unreadable date is counted');
+const changesPage = BasBackup.changeListHtml(changes);
+check(/Alarms acknowledged or deleted \(1\)/.test(changesPage), 'the alarm records are under their own closed line with their count');
+eq([changesPage.match(/data-bk-change-row/g).length, /2 records, newest first/.test(changesPage), /1 more records have a date that could not be read/.test(changesPage), /a changed from &quot;1&quot; to &quot;2&quot;\nb changed/.test(changesPage)], [3, true, true, true], 'the page shows a line for each record (2 changes, 1 alarm), their count, and the Details with the line break');
+check(/2 units of the backup have the exact location/.test(BasBackup.changeListHtml({ location: '/x', shared: 2, events: [], alarms: [], unread: 0 })) && !/data-bk-change-row/.test(BasBackup.changeListHtml({ location: '/x', shared: 2, events: [], alarms: [], unread: 0 })), 'a location that two units share gives the reason and no list');
+check(/holds no record/.test(BasBackup.changeListHtml({ location: '/x', shared: 1, events: [], alarms: [], unread: 0 })), 'a unit with no record says so');
+eq(BasBackup.locationKey('/Test Site/Test Building 1/First Floor/Room 101 - VAV-1'), BasBackup.locationKey(' /test site/TEST building 1/First Floor/room 101 - vav-1 '), 'the key of a location ignores letter case, spaces at the ends and the form of the path (the rule of sameLocation)');
+
+// The compare list: building 1 has 6 units of program prog_a; building 2 has 4 units (too few); building 3 has 5 units that are all equal.
+const compareUnit = (building, number) => unit(building, 'First Floor', 'Room ' + (100 + number) + ' - VAV-' + number, { ref: '#c_' + building.slice(-1) + '_' + number });
+const cb1 = [1, 2, 3, 4, 5, 6].map((n) => compareUnit('TST Test Building 1', n));
+const cb2 = [1, 2, 3, 4].map((n) => compareUnit('TST Test Building 2', n));
+const cb3 = [1, 2, 3, 4, 5].map((n) => compareUnit('TST Test Building 3', n));
+const compareRecords = {};
+const savedOf = (heat, cool, min, occCool) => ({ 'airflow/flow_tab/max_heat': String(heat), 'airflow/flow_tab/max_cool': String(cool), 'airflow/flow_tab/occ_min': String(min), 'setpoint/setpoints/occupied_cooling': String(occCool) });
+cb1.forEach((one, i) => { compareRecords[one.ref] = { program: 'prog_a', saved: savedOf(900, 1000, 300, 74) }; });
+compareRecords['#c_1_1'].saved = savedOf(1200, 1000, 0, PLANT ? 74 : 72); // heating above cooling, minimum 0, cooling 72 F
+compareRecords['#c_1_2'].saved = savedOf(1000, 1000, 300, 74); // heating equal to cooling
+compareRecords['#c_1_4'].saved = savedOf(900, 1000, 300, '73.99999999999999'); // rounding noise of the backup: 74, no line
+compareRecords['#c_1_5'].saved = savedOf(900, '1000.0000000001', 300, '74.00');
+compareRecords['#c_1_3'].saved = {}; // nothing saved: all values come from the program
+cb2.forEach((one) => { compareRecords[one.ref] = { program: 'prog_a', saved: savedOf(2000, 1000, 0, 60) }; });
+cb3.forEach((one) => { compareRecords[one.ref] = { program: 'prog_a', saved: savedOf(900, 1000, 300, 74) }; });
+const programValues = { prog_a: { 'airflow/flow_tab/max_heat': '800', 'airflow/flow_tab/max_cool': '1000', 'airflow/flow_tab/occ_min': '300', 'setpoint/setpoints/occupied_cooling': '74' } };
+const compare = BasBackup.compareSettings(cb1.concat(cb2, cb3), compareRecords, programValues);
+eq(compare.groups.map((one) => [one.building, one.program, one.units]), [['TST Test Building 1', 'prog_a', 6], ['TST Test Building 3', 'prog_a', 5]], 'only a building and program with 5 units or more is compared (4 units: not)');
+eq(compare.lines.map((one) => [one.unit, one.setting, one.thisUnit, one.most]), [
+  ['First Floor > Room 101 - VAV-1', 'Heating maximum against cooling maximum', 'Above (1,200 CFM against 1,000 CFM)', '4 of 6 units: Below'],
+  ['First Floor > Room 101 - VAV-1', 'Occupied minimum', '0 CFM', '5 of 6 units: More than 0'],
+  ['First Floor > Room 101 - VAV-1', 'Occupied cooling', '72 \u00B0F', '5 of 6 units: 74 \u00B0F'],
+  ['First Floor > Room 102 - VAV-2', 'Heating maximum against cooling maximum', 'Equal (1,000 CFM against 1,000 CFM)', '4 of 6 units: Below'],
+], 'the lines: the value of the unit and the value of most units, with the count of units (the unit with nothing saved takes the values of its program: it is one of the units that agree)');
+check(compare.lines.every((one) => !/fault|wrong|error/i.test(one.setting + one.thisUnit + one.most)), 'the lines state facts only: no word like fault, wrong or error');
+eq(BasBackup.airflowRelationCounts(cb1, compareRecords, programValues, 'TST Test Building 1'), { withCooling: 6, above: 1, equal: 1, below: 4 }, 'the relation counts of one building (the unit with nothing saved: heating maximum 800 of the program is below)');
+const fakeSheet = { rows: [], addRow(cells) { this.rows.push(cells); }, getRow() { return { font: null }; }, getColumn() { return {}; }, rowCount: 3 };
+const fakeLib = { Workbook: function () { this.addWorksheet = () => fakeSheet; } };
+BasBackup.compareWorkbook(fakeLib, compare.lines);
+eq([fakeSheet.rows.length, fakeSheet.rows[0], fakeSheet.rows[1][2], fakeSheet.rows[1][4]], [5, ['Building', 'Program', 'Area and room', 'Setting', 'This unit', 'Most units'], 'First Floor > Room 101 - VAV-1', 'Above (1,200 CFM against 1,000 CFM)'], 'the Excel sheet has the same lines and columns as the window');
+
 console.log('\n' + pass + ' passed, ' + fail + ' failed');
 process.exit(fail ? 1 : 0);
