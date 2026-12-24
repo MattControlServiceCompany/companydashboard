@@ -5807,7 +5807,7 @@ function rptPageCover(n, d) {
         ' in the top ' + (_rptPresentedLook(d) && typeof _rptPV(d, 'key findings', 'Portfolio', '', '', 'quartile_term', undefined) === 'string' ? _escHtml(_rptPV(d, 'key findings', 'Portfolio', '', '', 'quartile_term', '')) : 'Energy Use Intensity') + ' quartile for their building type — <strong>ENERGY STAR eligible</strong>: ' +
         esStar
           .map(function (b) {
-            return b.name;
+            return _escHtml(b.name);
           })
           .join(', ') +
         '.',
@@ -7589,7 +7589,7 @@ function rptPageEnvironmentalImpact(n, d) {
     // independently-measured annual figure.
     '<div style="font-size:12px;color:var(--rpt-page-text);margin-bottom:10px;text-align:center">' +
     (_added ? 'Emission changes from energy use compared with baseline during ' : 'Emission reductions from energy savings achieved during ') +
-    ((d.period && d.period.label) || 'the reporting period') +
+    _escHtml((d.period && d.period.label) || 'the reporting period') +
     (d.period && d.period.type === 'quarterly'
       ? _annualize
         ? '&nbsp;— quarterly savings, annualized (×4) to estimate a full-year impact.'
@@ -7991,19 +7991,19 @@ function rptPageApprovedChanges(n, d) {
       changesRows +=
         '<tr>' +
         '<td contenteditable="true">' +
-        (c.completedDate || '').slice(0, 10) +
+        _escHtml((c.completedDate || '').slice(0, 10)) +
         '</td>' +
         '<td contenteditable="true">' +
-        (c.building || '') +
+        _escHtml(c.building || '') +
         '</td>' +
         '<td contenteditable="true">' +
-        (c.proposedChange || '') +
+        _escHtml(c.proposedChange || '') +
         '</td>' +
         '<td contenteditable="true">' +
-        (c.approvedBy || '') +
+        _escHtml(c.approvedBy || '') +
         '</td>' +
         '<td contenteditable="true">' +
-        (c.source || 'Change Order') +
+        _escHtml(c.source || 'Change Order') +
         '</td>' +
         '</tr>';
     });
@@ -9005,9 +9005,9 @@ function rptPageSetPoints(n, d) {
         var rowHTML =
           '<tr>' +
           '<td contenteditable="true">' +
-          bldgName +
+          _escHtml(bldgName) +
           '</td>' +
-          (allAvgMode ? '' : '<td contenteditable="true">' + (avg.name || 'Average') + '</td>') +
+          (allAvgMode ? '' : '<td contenteditable="true">' + _escHtml(avg.name || 'Average') + '</td>') +
           '<td class="rpt-n" contenteditable="true">' +
           (avg.occHeat != null ? avg.occHeat + '°F' : '—') +
           '</td>' +
@@ -9039,9 +9039,9 @@ function rptPageSetPoints(n, d) {
         var rowHTML =
           '<tr>' +
           '<td contenteditable="true">' +
-          bldgName +
+          _escHtml(bldgName) +
           '</td>' +
-          (allAvgMode ? '' : '<td contenteditable="true">' + (z.name || '—') + '</td>') +
+          (allAvgMode ? '' : '<td contenteditable="true">' + _escHtml(z.name || '—') + '</td>') +
           '<td class="rpt-n" contenteditable="true">' +
           (z.occHeat != null ? z.occHeat + '°F' : '—') +
           '</td>' +
@@ -10288,7 +10288,7 @@ function rptPageBuildingSummary(n, d, b, opts) {
     '</div>';
 
   // Address + sqft
-  var addr = b.address || (d && d.project && d.project.addr) || '';
+  var addr = _escHtml(b.address || (d && d.project && d.project.addr) || '');
   var sqftStr = b.sqft ? b.sqft.toLocaleString() + ' sq ft' : '';
   leftHTML +=
     '<div contenteditable="true" style="font-size:11px;color:var(--rpt-page-text);margin-bottom:10px;line-height:1.5">' +
@@ -10473,7 +10473,7 @@ function rptPageBuildingSummary(n, d, b, opts) {
     '<div style="display:flex;justify-content:space-between;align-items:baseline;margin-bottom:8px">' +
     '<div style="font-size:14px;font-weight:700;color:var(--rpt-blue)">Goals and Progression</div>' +
     '<div style="font-size:11px;color:var(--rpt-page-text)">Period: ' +
-    ((d && d.period && d.period.label) || '') +
+    _escHtml((d && d.period && d.period.label) || '') +
     '</div>' +
     '</div>';
 
@@ -10827,7 +10827,7 @@ function rptPageBuildingSummary(n, d, b, opts) {
       '<div style="margin-top:8px">' +
       (opts && opts.noMeterHeading
         ? ''
-        : '<div style="font-size:12px;font-weight:600;color:var(--rpt-blue);margin-bottom:3px">Meter Performance — ' + ((d && d.period && d.period.label) || '') + '</div>') +
+        : '<div style="font-size:12px;font-weight:600;color:var(--rpt-blue);margin-bottom:3px">Meter Performance — ' + _escHtml((d && d.period && d.period.label) || '') + '</div>') +
       _rptPresentedLineHTML(_rptPresentedNoticeOf(d, _rptFilterYMs || []), '0') +
       meterPerfHTML +
       '</div>';
@@ -10950,7 +10950,7 @@ function rptPageElectric(n, d) {
     return (
       '<div class="rpt-chart-box">' +
       '<div style="font-size:10px;font-weight:600;color:var(--rpt-page-text);margin-bottom:3px">' +
-      title +
+      _escHtml(title) +
       '</div>' +
       '<div style="display:flex;align-items:flex-end;gap:2px;height:' +
       (maxH + 16) +
@@ -11102,7 +11102,7 @@ function rptPageElectric(n, d) {
     tableRows +=
       '<tr>' +
       '<td contenteditable="true">' +
-      (b.name || '—') +
+      _escHtml(b.name || '—') +
       '</td>' +
       '<td class="rpt-n" contenteditable="true">' +
       $n(blKwh) +
@@ -11221,12 +11221,12 @@ function rptPageElectric(n, d) {
   var bodyHTML =
     '<p contenteditable="true" style="font-size:14px;color:var(--rpt-page-text);line-height:1.6;margin:0 0 8px">' + (_rptPresentedLook(d) ? 'This page details electricity consumption across all buildings for the reporting period. The charts compare weather-normalized baseline usage against actual consumption by month. The table below breaks down kWh usage, peak demand (kW), and costs by building to identify where the greatest savings and opportunities exist.' : 'The charts compare the baseline, a weather model of the baseline period, with actual electricity use by month. The table gives kWh, peak demand (kW) and cost by building.') + '</p>' +
     '<div style="margin-bottom:6px;font-size:11px;color:var(--rpt-page-text)">Period: ' +
-    periodLabel +
+    _escHtml(periodLabel) +
     '</div>' +
     kwhChart +
     kwChart +
     '<h2 style="font-size:12px;font-weight:700;color:var(--rpt-blue);margin:10px 0 4px">Electric by Building — ' +
-    periodLabel +
+    _escHtml(periodLabel) +
     '</h2>' +
     bldgTable;
 
@@ -11297,7 +11297,7 @@ function rptPageGas(n, d) {
     return (
       '<div class="rpt-chart-box">' +
       '<div style="font-size:10px;font-weight:600;color:var(--rpt-page-text);margin-bottom:3px">' +
-      title +
+      _escHtml(title) +
       '</div>' +
       '<div style="display:flex;align-items:flex-end;gap:2px;height:' +
       (maxH + 16) +
@@ -11401,7 +11401,7 @@ function rptPageGas(n, d) {
     tableRows +=
       '<tr>' +
       '<td contenteditable="true">' +
-      (b.name || '—') +
+      _escHtml(b.name || '—') +
       '</td>' +
       '<td class="rpt-n" contenteditable="true">' +
       $n(blT) +
@@ -11482,11 +11482,11 @@ function rptPageGas(n, d) {
   var bodyHTML =
     '<p contenteditable="true" style="font-size:14px;color:var(--rpt-page-text);line-height:1.6;margin:0 0 8px">' + (_rptPresentedLook(d) ? 'This page details natural gas consumption across all buildings for the reporting period. Gas usage is measured in therms and is primarily driven by heating loads. The chart compares baseline consumption against actual usage by month, while the per-building table identifies where gas savings or overages are occurring.' : 'The chart compares the baseline with actual gas use, in therms, by month. The table gives the use and cost by building.') + '</p>' +
     '<div style="margin-bottom:6px;font-size:11px;color:var(--rpt-page-text)">Period: ' +
-    periodLabel +
+    _escHtml(periodLabel) +
     '</div>' +
     thermsChart +
     '<h2 style="font-size:12px;font-weight:700;color:var(--rpt-gas-head);margin:10px 0 4px">Natural Gas by Building — ' +
-    periodLabel +
+    _escHtml(periodLabel) +
     '</h2>' +
     bldgTable;
 
@@ -11558,7 +11558,7 @@ function rptPagePropane(n, d) {
     return (
       '<div class="rpt-chart-box">' +
       '<div style="font-size:10px;font-weight:600;color:var(--rpt-page-text);margin-bottom:3px">' +
-      title +
+      _escHtml(title) +
       '</div>' +
       '<div style="display:flex;align-items:flex-end;gap:2px;height:' +
       (maxH + 16) +
@@ -11668,7 +11668,7 @@ function rptPagePropane(n, d) {
     tableRows +=
       '<tr>' +
       '<td contenteditable="true">' +
-      (b.name || '—') +
+      _escHtml(b.name || '—') +
       '</td>' +
       '<td class="rpt-n" contenteditable="true">' +
       $n(blG) +
@@ -11757,11 +11757,11 @@ function rptPagePropane(n, d) {
   var periodLabel = (d.period && d.period.label) || '';
   var bodyHTML =
     '<div style="margin-bottom:6px;font-size:11px;color:var(--rpt-page-text)">Period: ' +
-    periodLabel +
+    _escHtml(periodLabel) +
     '</div>' +
     galChart +
     '<h2 style="font-size:12px;font-weight:700;color:var(--rpt-prop-head);margin:10px 0 4px">Propane by Building — ' +
-    periodLabel +
+    _escHtml(periodLabel) +
     '</h2>' +
     bldgTable +
     '<div style="margin-top:8px;font-size:10px;color:var(--rpt-page-text);font-style:italic;border-top:1px solid var(--rpt-divider);padding-top:6px" contenteditable="true">' +
@@ -11821,7 +11821,7 @@ function rptPageGasPropane(n, d) {
     });
     return (
       '<div class="rpt-chart-box" style="margin-bottom:6px"><div style="font-size:10px;font-weight:600;color:var(--rpt-page-text);margin-bottom:3px">' +
-      title +
+      _escHtml(title) +
       '</div><div style="display:flex;align-items:flex-end;gap:2px;height:' +
       (maxH + (_rptQFloorOn ? 22 : 14)) +
       'px">' +
@@ -11866,7 +11866,7 @@ function rptPageGasPropane(n, d) {
       totSavC += savC;
       rows +=
         '<tr><td contenteditable="true">' +
-        (b.name || '—') +
+        _escHtml(b.name || '—') +
         '</td><td class="rpt-n" contenteditable="true">' +
         $n(bl) +
         '</td><td class="rpt-n" contenteditable="true">' +
@@ -12106,7 +12106,7 @@ function rptPageAppendixNormalization(n, d, appLetter) {
       .join('');
     var blockHTML =
       '<div style="font-size:11px;font-weight:700;color:var(--rpt-blue);margin:10px 0 4px">' +
-      (b.name || 'Building') +
+      _escHtml(b.name || 'Building') +
       '</div>' +
       // report-pass2 fix (2026-09-10): 'rpt-mp-dense' opts this multi-page table into the lower
       // 12px _rptApplyMinFontFloor ceiling — see the identical fix/comment on Appendix B's table.
@@ -12483,7 +12483,7 @@ function rptPageAppendixBaseline(n, d, appLetter, appMap) {
 
     var bldgHeaderHTML =
       '<div style="font-size:12px;font-weight:700;color:var(--rpt-blue);margin:10px 0 4px">' +
-      (b.name || 'Building') +
+      _escHtml(b.name || 'Building') +
       '</div>';
     var isFirstBlockForBuilding = true;
 
@@ -14510,10 +14510,10 @@ function rptPageBoardSummary(n, d) {
     // Headline
     '<div style="text-align:center;margin-bottom:14px">' +
     '<div style="font-size:18px;font-weight:800;color:var(--rpt-blue);letter-spacing:0.01em">' +
-    (d.project ? d.project.client : '') +
+    _escHtml(d.project ? d.project.client : '') +
     '</div>' +
     '<div style="font-size:12px;color:var(--rpt-page-text);margin-top:2px">' +
-    (d.period ? d.period.label : '') +
+    _escHtml(d.period ? d.period.label : '') +
     '</div>' +
     '</div>' +
     // Two-column KPI row

@@ -395,17 +395,20 @@ async function main(srv) {
     // ---- 8: space above the first chart ----
     console.log('[space above the first chart]');
     await page.setViewportSize({ width: 963, height: 1030 });
-    await page.evaluate(() => { window.btShareAvailable = () => true; sv('trendgraphs'); _btTz.base = 'Loading 30 of 123 new zips.'; _btTz.detail = 'Pause of 10 seconds before the next zip.'; btTzRenderLoader(); });
+    // The state of the screenshot is an active zip run. In that state the page starts no upload of its own; without it the upload of the test page
+    // fails after a moment (the test server has none) and adds a line above the chart, before or after the measurement.
+    await page.evaluate(() => { _btFolder.running = true; window.btShareAvailable = () => true; sv('trendgraphs'); _btTz.base = 'Loading 30 of 123 new zips.'; _btTz.detail = 'Pause of 10 seconds before the next zip.'; btTzRenderLoader(); });
     await clickRow('PLANT-1').catch(() => {});
     await page.evaluate(() => {
       _btG.unitFlags['x|y|z'] = { kind: 'Not shared', reason: 'waiting for the end of the zip run', label: 'Unit 1' };
       btGraphRenderSummary();
     });
-    await sleep(300);
+    await sleep(2500); // longer than a failed upload takes: a second line would be on the page now
     const top963 = await page.evaluate(() => Math.round(document.querySelector('#tg-charts .tg-card').getBoundingClientRect().top));
     console.log('   963 px: the first chart card starts at y=' + top963 + ' (Matt screenshot: about 500 with the title in the body)');
     check(top963 <= 278, 'the first chart starts at least 110 px higher than before (y=' + top963 + ' in the window; Matt screenshot: 500 in the window of the browser with 112 px of browser bar = 388 in the page; limit 278)');
     proof('y=388 is not high enough', 388 <= 278);
+    await page.evaluate(() => { _btFolder.running = false; });
 
     // ---- pictures ----
     if (SHOT_DIR) {
