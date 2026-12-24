@@ -598,12 +598,8 @@ function projCostSummary(projId, measures) {
 
 // projQuoteItems(projId) - every contractor quote line (kind thirdParty) of the hand-entered measures of the project, with what is missing on it.
 // The one reader the reports call: [{ measureId, measureName, bldgId, line, problems }]. quoteLineProblems (computations/cost-lines.js) owns the rules.
-function _msrTodayIso() {
-  const now = new Date();
-  return now.getFullYear() + '-' + String(now.getMonth() + 1).padStart(2, '0') + '-' + String(now.getDate()).padStart(2, '0');
-}
 function projQuoteItems(projId, todayIso) {
-  const today = todayIso || _msrTodayIso();
+  const today = todayIso || localISODate();
   const items = [];
   getProjMeasures(projId).handEntered.forEach((m) => {
     (m.costLines || []).forEach((line) => {
@@ -685,7 +681,7 @@ function _msrFinancialsInner(projId, m) {
 // The quote inputs of a contractor line and its problems (warning color). Edits go through msrCostLineSet (the row carries data-quote-line).
 function _msrQuoteRowHtml(l, call) {
   const field = (label, input) => `<label style="display:flex;flex-direction:column;gap:2px;font-size:10px;font-weight:700;color:var(--text2)">${label}${input}</label>`;
-  const problems = quoteLineProblems(l, _msrTodayIso());
+  const problems = quoteLineProblems(l, localISODate());
   const problemHtml = problems.length
     ? `<div class="sv-quote-problems" style="color:var(--warn);font-size:11px;margin-top:6px">${problems.map((p) => _escHtml(p)).join('. ')}.</div>`
     : '<div class="sv-quote-problems" style="color:var(--text3);font-size:11px;margin-top:6px">Contractor quote complete.</div>';

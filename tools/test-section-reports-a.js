@@ -81,14 +81,22 @@ async function main() {
     await P.click('#reportGenModalBody button[onclick*="_rptV2SelectAll(\'bldg\',true)"]');
     const meters = await nMeters();
     check(meters.all >= 6, 'buildings All: the tree lists ' + meters.all + ' checkboxes (2 buildings, 6 meters)');
-    // a quarter with no bill at all (Q4 2026): the dialog warns before Generate (the report still builds, all $0: reported as an observation)
+    // a quarter with no bill at all (Q4 2026): the dialog warns before Generate, and no report is built (a client file is complete or it is not made)
     await R.pickPeriod(2026, 4);
     const cov4 = await P.evaluate(() => { const e = document.getElementById('rptV2CoverageWarning'); return e.style.display !== 'none' ? e.innerText : ''; });
     check(/No bills yet/.test(cov4) && /October, November and December are missing/.test(cov4), 'Q4 2026 (no bills): the dialog warns "' + cov4.slice(0, 70) + '"');
-    r = await u.act(async () => { await P.click('#reportGenModal button:has-text("Generate Preview")'); await P.waitForSelector('#reportPreviewContainer', { state: 'visible', timeout: 60000 }); await P.waitForTimeout(800); });
+    r = await u.act(async () => { await P.click('#reportGenModal button:has-text("Generate Preview")'); await P.waitForFunction(() => document.getElementById('rptV2BlockedMsg').style.display !== 'none', null, { timeout: 60000 }); });
+    const blocked4 = await u.text('#rptV2BlockedMsg');
+    check(!(await u.visible('#reportPreviewContainer')) && /^Report not generated\. No bill after the baseline in this period\./.test(blocked4), 'Generate Q4 2026 (no bills): no preview; the dialog says "' + blocked4.slice(0, 80) + '"');
     u.expectNoChange('Generate Q4 2026 (no bills)', r);
-    note('a quarter with no bill at all still builds a report (all $0) after the warning; the Missing-bill block applies only when some bill of the period exists');
-    await R.closePreview();
+    // the annual report takes the year picked: a year with no bill builds no report
+    await P.selectOption('#rptV2Type', 'annual');
+    await P.selectOption('#rptV2Year', '2025');
+    r = await u.act(async () => { await P.click('#reportGenModal button:has-text("Generate Preview")'); await P.waitForFunction(() => document.getElementById('rptV2BlockedMsg').style.display !== 'none', null, { timeout: 60000 }); });
+    const blockedYear = await u.text('#rptV2BlockedMsg');
+    check(!(await u.visible('#reportPreviewContainer')) && /No bill after the baseline in this period\./.test(blockedYear), 'Annual 2025 (no bill after the baseline): no preview; the dialog says "' + blockedYear.slice(0, 80) + '"');
+    u.expectNoChange('Generate Annual 2025', r);
+    await P.evaluate(() => document.getElementById('reportGenModal').classList.remove('open'));
     await R.openMeetings(pid);
     // the dialog opens again from the Energy Graphics tab (second entry point)
     await u.openProject(pid);

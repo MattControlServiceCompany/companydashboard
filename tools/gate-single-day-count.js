@@ -32,6 +32,7 @@ const ALLOWED = [
   ['app/bas-alarms.js', "parseInt(_baTimelineRange, 10) * 86400000", 'time-window filter on alarm timestamps'],
   ['app/bas-trends.js', 'var BT_GRAPH_DAY_MS = 86400000;', 'trend graph time windows and axis ticks'],
   ['app/trend-checks.js', 'var DAY = 86400000;', 'trend sample time windows of the fault checks, not a bill'],
+  ['app/bas-backup.js', 'STALE_DAYS * 86400000', 'age of the newest trend sample at the backup date, not a bill'],
   ['app/bill-analysis.js', 'Date.now() + 86400000 * 60', 'future-date sanity window'],
   ['app/bill-analysis.js', 'toDate(prevEnd)) / 86400000', 'gap between two bills (tolerance)'],
   ['app/core.js', 'new Date(_now.getFullYear(), _now.getMonth(), _now.getDate(), 12)) / (1000 * 60 * 60 * 24)', 'countdown to a due date from today (whole days)'],

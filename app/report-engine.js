@@ -204,9 +204,10 @@ function collectReportData(projId, buildingIds, reportDateStr, reportType, selec
     // (an explicitly chosen quarter with no bills keeps its label and has no months)
     if (!reportYMs.length && !reportYMs._qStartMo) reportYMs = allPostYMs.slice(-3);
   } else {
-    // Annual report: filter to the target year from reportDateStr (YYYY-MM-DD).
-    // Fall back to the most recent 12 months if no date or no data for that year.
-    var _annualYear = reportDateStr ? parseInt(reportDateStr.split('-')[0]) : null;
+    // Annual report: filter to the year the user picked, else the year of reportDateStr (YYYY-MM-DD).
+    // Fall back to every month with a bill if no year or no data for that year.
+    var _annualYear =
+      selectedPeriod && selectedPeriod.year ? parseInt(selectedPeriod.year) : reportDateStr ? parseInt(reportDateStr.split('-')[0]) : null;
     if (_annualYear) {
       var _yearFiltered = allPostYMs.filter(function (ym) {
         return parseInt(ym.split('-')[0]) === _annualYear;
@@ -2245,7 +2246,7 @@ function _rptYtdKicker() {
  *
  * Reads the SAME instant and the SAME calendar day the export filename is built from
  * (printReportToPDF / the .docx path all use
- * `new Date().toISOString().slice(0, 10)`), so the date on the page and the date in the file
+ * `localISODate()`), so the date on the page and the date in the file
  * name can never disagree. Formatted for a client to read out loud ("August 3, 2026"), never as
  * a numeric code.
  * @returns {string} e.g. "August 3, 2026"
@@ -2265,7 +2266,7 @@ var _RPT_DOC_MONTHS = [
   'December',
 ];
 function _rptDocumentDateLong() {
-  var iso = new Date().toISOString().slice(0, 10).split('-');
+  var iso = localISODate().split('-');
   return _RPT_DOC_MONTHS[Number(iso[1]) - 1] + ' ' + Number(iso[2]) + ', ' + iso[0];
 }
 
@@ -14747,7 +14748,7 @@ function _rptV2QuarterYMs(year, quarter) {
 // disagree about which quarter has data — one source of truth, not two.
 function _rptV2LatestCompleteQuarter(projId, curYear, curQ) {
   try {
-    var todayStr = new Date().toISOString().slice(0, 10);
+    var todayStr = localISODate();
     var data = collectReportData(projId, null, todayStr, 'quarterly', null, null);
     if (data && data.period && data.period.quarter && data.period.year) {
       return { year: data.period.year, quarter: data.period.quarter };
@@ -18523,12 +18524,7 @@ function collectASHRAE36DataBuild(projId, reportDate, buildingNames) {
 
   // rawDate: ISO YYYY-MM-DD string for use in rptPage fakeData (period.reportDate).
   // rptPage() parses reportDate as ISO format; date is the human-readable display string.
-  var rawDate =
-    dateObj.getFullYear() +
-    '-' +
-    String(dateObj.getMonth() + 1).padStart(2, '0') +
-    '-' +
-    String(dateObj.getDate()).padStart(2, '0');
+  var rawDate = localISODate(dateObj);
 
   // ── Phase D-3: Point inventory totals ──────────────────────────────────────
   // Count ASHRAE-mapped and auto_ (other) BAS points across ALL rows — read-path
@@ -33744,7 +33740,7 @@ function collectAuditProposalData(projId, auditType) {
 
   return {
     project: { id: projId, client: projName, name: projName },
-    period: { reportDate: dateObj.toISOString().slice(0, 10), label: '' },
+    period: { reportDate: localISODate(dateObj), label: '' },
     rawDate: dateStr,
     auditType: auditType, // 'bas' | 'full'
     buildingRows: buildingRows,

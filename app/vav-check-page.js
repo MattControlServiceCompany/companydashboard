@@ -409,12 +409,7 @@
 
   // "since" text: the date the program was updated and what it does.
   function localInput(at) {
-    if (!at) return '';
-    var d = new Date(at);
-    var two = function (number) {
-      return (number < 10 ? '0' : '') + number;
-    };
-    return localDate(d) + 'T' + two(d.getHours()) + ':' + two(d.getMinutes());
+    return at ? localISODateTime(new Date(at)) : '';
   }
   function sinceBlock(entry, staleCount) {
     var at = Number(entry.programUpdatedAt) || 0;
@@ -1359,14 +1354,6 @@
     render();
   }
 
-  // YYYY-MM-DD of the local day (not the UTC day).
-  function localDate(date) {
-    var two = function (number) {
-      return (number < 10 ? '0' : '') + number;
-    };
-    return date.getFullYear() + '-' + two(date.getMonth() + 1) + '-' + two(date.getDate());
-  }
-
   async function exportExcel() {
     if (!lastShown || !lastShown.shownBoxes.length) {
       if (typeof showToast === 'function') showToast('No boxes to export', 'error');
@@ -1402,7 +1389,7 @@
       XLSX.utils.book_append_sheet(workbook, trendSheet, 'Trends');
     }
     var safe = String(lastShown.building).replace(/[^a-z0-9]+/gi, '-').replace(/^-+|-+$/g, '').toLowerCase() || 'building';
-    var fileName = 'vav-check-' + safe + '-' + localDate(new Date()) + '.xlsx';
+    var fileName = 'vav-check-' + safe + '-' + localISODate() + '.xlsx';
     XLSX.writeFile(workbook, fileName);
     if (typeof showToast === 'function') showToast('Exported ' + fileName, 'success');
   }

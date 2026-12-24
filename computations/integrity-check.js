@@ -325,7 +325,7 @@ function _icProjectChecks(projId, rows, notes, meterQuarterOwner) {
     if (!hasReport) return;
     var ownerQ = getProjectSavingsTotal(projId, yms);
     if (ownerQ.weatherWaiting && ownerQ.weatherWaiting[qk]) return; // no figure for a quarter that waits for weather
-    var rpt = collectReportData(projId, null, new Date().toISOString().slice(0, 10), 'quarterly', { quarter: Number(qk.slice(6)), year: Number(qk.slice(0, 4)) });
+    var rpt = collectReportData(projId, null, localISODate(), 'quarterly', { quarter: Number(qk.slice(6)), year: Number(qk.slice(0, 4)) });
     if (!rpt || !rpt.totals) {
       notes.push('The report data of ' + label + ' could not be built, so its report rows were not run.');
       return;
@@ -403,7 +403,7 @@ function _icPresentedChecks(projId, rows, notes, perBldg, rollup, hasReport) {
         note: differs ? 'Presented (frozen). The figure given to the client is kept; the bills now give another figure. This is not an error.' : '',
       });
       if (qk && hasReport) {
-        var rpt = collectReportData(projId, null, new Date().toISOString().slice(0, 10), 'quarterly', { quarter: Number(qk.slice(6)), year: Number(qk.slice(0, 4)) });
+        var rpt = collectReportData(projId, null, localISODate(), 'quarterly', { quarter: Number(qk.slice(6)), year: Number(qk.slice(0, 4)) });
         if (rpt && rpt.totals) {
           _icAdd(rows, 'presented', {
             label: 'Presented ' + label + ', report',

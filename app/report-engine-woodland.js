@@ -3392,7 +3392,7 @@ async function exportWoodlandReportToXlsx(data) {
   var url = URL.createObjectURL(blob);
   var a = document.createElement('a');
   var client = (data.building && data.building.name) || data.project.client || data.project.name || 'Report';
-  var dateStr = new Date().toISOString().slice(0, 10).replace(/-/g, '.');
+  var dateStr = localISODate().replace(/-/g, '.');
   a.href = url;
   a.download = client + ' - Baseline & BAS Savings Report ' + dateStr + '.xlsx';
   document.body.appendChild(a);

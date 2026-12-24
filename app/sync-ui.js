@@ -279,7 +279,7 @@
       var blob = new Blob([JSON.stringify(entries, null, 2)], { type: 'application/json' });
       var a = document.createElement('a');
       a.href = URL.createObjectURL(blob);
-      a.download = new Date().toISOString().slice(0, 10) + '-conflict-history.json';
+      a.download = localISODate() + '-conflict-history.json';
       document.body.appendChild(a);
       a.click();
       document.body.removeChild(a);

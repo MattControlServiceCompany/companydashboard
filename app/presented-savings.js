@@ -239,7 +239,7 @@ function _rptOpenPresentedForm(ctx) {
   document.querySelector('#presentedModal .modal').style.width = '900px';
   _ppSetFooter(true);
   var d = ctx.data;
-  var today = new Date().toISOString().slice(0, 10);
+  var today = localISODate();
   var cellCss = 'border:1px solid var(--border);padding:4px 8px;';
   var inCss =
     'width:100%;box-sizing:border-box;padding:4px 6px;border:1px solid var(--border);border-radius:4px;background:var(--s1);color:var(--text);font-size:12px;text-align:right';
@@ -474,7 +474,7 @@ async function _rptConfirmPresentedForm() {
     projectId: ctx.projId,
     periodStart: ctx.yms[0],
     periodEnd: ctx.yms[ctx.yms.length - 1],
-    presentedAt: new Date((dateVal || new Date().toISOString().slice(0, 10)) + 'T12:00:00').toISOString(),
+    presentedAt: new Date((dateVal || localISODate()) + 'T12:00:00').toISOString(),
     documentName: document.getElementById('pfDocName').value.trim(),
     totalDollars: total == null ? null : total,
     buildings: buildings,

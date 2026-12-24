@@ -152,6 +152,7 @@ const sb = {
   _pricingFmt: (n) => "$" + Math.round(n).toLocaleString(),
 };
 vm.createContext(sb);
+vm.runInContext(fs.readFileSync(path.join(REPO, 'lib', 'date-helpers.js'), 'utf8'), sb);
 vm.runInContext(
   fs.readFileSync(path.join(REPO, "lib", "formatting.js"), "utf8"),
   sb,

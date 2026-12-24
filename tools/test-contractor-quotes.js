@@ -132,6 +132,7 @@ const sb = {
   _pricingFmt: (n) => '$' + Math.round(n).toLocaleString(),
 };
 vm.createContext(sb);
+vm.runInContext(fs.readFileSync(path.join(REPO, 'lib', 'date-helpers.js'), 'utf8'), sb);
 vm.runInContext(fs.readFileSync(path.join(REPO, 'lib', 'formatting.js'), 'utf8'), sb);
 vm.runInContext(fs.readFileSync(path.join(REPO, 'computations', 'cost-lines.js'), 'utf8'), sb);
 vm.runInContext(cut('app/energy-savings.js', '// ── Cost lines and payback (Phase 7', 'function msrCostRefresh'), sb);

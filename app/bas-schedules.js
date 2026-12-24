@@ -51,13 +51,6 @@
   function groupsOf(pid) {
     return DB.get('en_bas_groups_' + pid, null);
   }
-  // Today as YYYY-MM-DD in local time: the default for "Date this export covers".
-  function todayIso() {
-    var d = new Date();
-    var m = d.getMonth() + 1;
-    var day = d.getDate();
-    return d.getFullYear() + '-' + (m < 10 ? '0' : '') + m + '-' + (day < 10 ? '0' : '') + day;
-  }
   function whoName() {
     try {
       return (typeof currentUser !== 'undefined' && currentUser && (currentUser.name || currentUser.email)) || '';
@@ -419,7 +412,7 @@
       });
       var s = state(pid);
       s.gpending = null;
-      s.pending = { files: infos, parsed: parsed, date: todayIso() };
+      s.pending = { files: infos, parsed: parsed, date: localISODate() };
       s.msg = '';
       s.dateErr = '';
       render(pid);

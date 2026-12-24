@@ -311,7 +311,7 @@ function collectAgreementData(projId, templateType, opts) {
     minimumSpendConfirmed: cfg.minimumSpendConfirmed,
     cscPct: getProjectContract(proj).cscPct,
     clientPct: getProjectContract(proj).clientPct,
-    rawDate: new Date().toISOString().slice(0, 10),
+    rawDate: localISODate(),
   };
 }
 
@@ -1135,7 +1135,7 @@ function openAgreementReportModal(projId) {
     '<div style="margin-bottom:14px">' +
     '<div style="font-size:13px;font-weight:600;color:var(--text);margin-bottom:4px">Effective Date</div>' +
     '<input type="date" id="agrEffectiveDate" value="' +
-    new Date().toISOString().slice(0, 10) +
+    localISODate() +
     '" style="padding:6px 10px;border:1px solid var(--s3);border-radius:6px;background:var(--s1);color:var(--text);font-size:13px;width:180px">' +
     '</div>' +
     '<div style="margin-bottom:14px">' +
