@@ -400,6 +400,16 @@ async function main(srv) {
     }
     check(S.pageErrors.length === 0, 'opening Health Score, Faults, Timeline, OAT, Savings and back raises no page error (' + S.pageErrors.slice(0, 2).join(' | ') + ')');
 
+    // ================= FIRST TAB: the first one with data =================
+    const firstTab = await P(S).evaluate(() => {
+      _btSubtab = null; // as after a page load: the user chose no tab yet
+      btRenderView(window._activeProjId);
+      const active = document.querySelector('#ptab-bas-trends .bt-stab-active');
+      return { tab: active && active.dataset.tab, daily: btActiveSubtab({ equipment: { 'AHU-1': { days: { '2026-02-15': {} } } } }), samplesOnly: btActiveSubtab({ equipment: { 'VAV-1': { graphOnly: true, days: {} } } }) };
+    });
+    check(firstTab.tab === 'graph' && firstTab.samplesOnly === 'graph' && firstTab.daily === 'health', 'a building with trend samples only opens on Trend Graph, one with daily summaries on Health Score (' + JSON.stringify(firstTab) + ')');
+    await P(S).waitForSelector('#tg-charts canvas.tg-cv');
+
     // ================= REIMPORT: NO DUPLICATES; STORED SAMPLES SURVIVE =================
     console.log('[reimport]');
     await P(S).evaluate(() => { _btGraphMem = {}; btRenderView(window._activeProjId); });

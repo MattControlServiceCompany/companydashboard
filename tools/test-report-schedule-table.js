@@ -86,8 +86,15 @@ const ok = (c, m) => {
                   ],
       };
       const opts = { appendixD: false, environmentalImpact: false, approvedChanges: false, buildingSummaries: false, electricDetail: false, gasDetail: false, propaneDetail: false, yearToDate: false, appendixB: false, appendixC: false };
-      const withHtml = _rptQuarterReportHTML(mk(hist), opts);
-      const noHist = _rptQuarterReportHTML(mk(null), opts);
+      const withData = mk(hist);
+      const withHtml = _rptQuarterReportHTML(withData, opts);
+      const noHistData = mk(null);
+      const noHist = _rptQuarterReportHTML(noHistData, opts);
+      const sectionsOf = (html) => {
+        const div = document.createElement('div');
+        div.innerHTML = html;
+        return [...div.querySelectorAll('.rpt-page')].map((p) => p.getAttribute('data-section') || '');
+      };
       const emptyHist = _rptQuarterReportHTML(mk({ version: 1, buildings: [{ building: 'Nobody Else', baselineWeekday: [{ text: 'x' }] }] }), opts);
       const pageOf = (html) => {
         const div = document.createElement('div');
@@ -107,7 +114,7 @@ const ok = (c, m) => {
         sharedP, sharedBeforeTable, heads, rows, hasPage: !!pg, noHistPage: !!pageOf(noHist), emptyPage: !!pageOf(emptyHist),
         generic: [withHtml, noHist].map((h) => /meter data and trend logs for anomalies|Confirm BAS setpoints/i.test(h)),
         loadedOk: !!(loaded && loaded.buildings && loaded.buildings.length === 3), otherNull: other == null,
-        pageCountWith: (withHtml.match(/class="rpt-page/g) || []).length, pageCountNo: (noHist.match(/class="rpt-page/g) || []).length,
+        sectionsWith: sectionsOf(withHtml), sectionsNo: sectionsOf(noHist), leftOut: noHistData.leftOutSections.filter((label) => !withData.leftOutSections.includes(label)),
       };
     });
     ok(out.hasPage, '1 table page renders when the project has a BAS schedule history');
@@ -125,7 +132,9 @@ const ok = (c, m) => {
     ok(out.sharedP.length === 0, '6 no shared paragraph above the table');
     ok(!out.noHistPage, '2 no record -> no table page');
     ok(!out.emptyPage, '2 record with no matching building -> no table page');
-    ok(out.pageCountNo === out.pageCountWith, '2 no record: the checked section still prints its page, with the no-data sentence and no table, and no other page changes (' + out.pageCountNo + ' vs ' + out.pageCountWith + ')');
+    // A client file holds no empty section (leaveOutWhenEmpty, 2026-12-23): the section is left out and the site names it above the preview.
+    ok(out.sectionsWith.includes('setpoints') && out.sectionsNo.join() === out.sectionsWith.filter((key) => key !== 'setpoints').join(), '2 no record: only the set points section is left out, every other page stays (' + out.sectionsNo.length + ' of ' + out.sectionsWith.length + ' pages)');
+    ok(out.leftOut.length === 1 && /set ?points/i.test(out.leftOut[0]), '2 no record: the left out section is named for the site (' + out.leftOut.join(', ') + ')');
     ok(!out.generic[0] && !out.generic[1], '3 generic recommendation text does not appear');
     ok(out.loadedOk && out.otherNull, '4 record loads from en_bas_schedhistory_<projectId>; another project gets none');
     ok(errs.length === 0, 'no page errors ' + errs.join('|'));

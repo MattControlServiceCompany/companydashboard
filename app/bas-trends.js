@@ -3651,9 +3651,8 @@ function btRunImport() {
 
 /* ── BAS TRENDS VIEW — Phase 2 ────────────────────────────────────────────────── */
 
-// Active subtab: 'health' | 'faults'
-// Phase 3 will add 'timeline' | 'oat'
-var _btSubtab = 'health';
+// The tab the user chose: 'health' | 'faults' | 'timeline' | 'oat' | 'savings' | 'graph' | 'billcorr'. null = none yet: btActiveSubtab gives the first tab with data.
+var _btSubtab = null;
 
 // Active building/equipment selection for analytics views
 var _btSelBldg = null;
@@ -3682,6 +3681,13 @@ function btSwitchSubtab(tab) {
   if (!projId) return;
   var basData = btGetData(projId);
   btRenderSubtabContent(tab, basData, projId);
+}
+
+/** The tab to show: the one the user chose, else Health Score when a unit of the building has daily summaries (CSV import), else Trend Graph (the trend files of the folder hold samples only). */
+function btActiveSubtab(bldg) {
+  if (_btSubtab) return _btSubtab;
+  var units = Object.values((bldg && bldg.equipment) || {});
+  return units.some(function (unit) { return Object.keys(unit.days || {}).length > 0; }) ? 'health' : 'graph';
 }
 
 /** Render the BAS Trends main view */
@@ -3726,6 +3732,7 @@ function btRenderView(projId) {
   if (_btSelEquip && !bldg.equipment[_btSelEquip]) _btSelEquip = null; // null = all units of the building
 
   // Build subtab bar
+  var activeTab = btActiveSubtab(bldg);
   var tabs = [
     { id: 'health', label: 'Health Score' },
     { id: 'faults', label: 'Faults' },
@@ -3736,7 +3743,7 @@ function btRenderView(projId) {
   ];
   var tabHtml = tabs
     .map(function (t) {
-      var isActive = _btSubtab === t.id;
+      var isActive = activeTab === t.id;
       return (
         '<button class="bt-stab' +
         (isActive ? ' bt-stab-active' : '') +
@@ -3803,7 +3810,7 @@ function btRenderView(projId) {
     '<div id="bt-subtab-body" style="flex:1;overflow-y:auto;min-height:0;"></div>',
   ].join('');
 
-  btRenderSubtabContent(_btSubtab, basData, projId);
+  btRenderSubtabContent(activeTab, basData, projId);
 }
 
 // The unit ids the Health Score and Faults tabs show: the unit chosen in the header, else every unit of the building.
@@ -3837,7 +3844,8 @@ function btChangeEquip(equipId) {
   _btSelEquip = equipId || null;
   var projId = window._activeProjId || null;
   if (!projId) return;
-  btRenderSubtabContent(_btSubtab, btGetData(projId), projId);
+  var basData = btGetData(projId);
+  btRenderSubtabContent(btActiveSubtab(((basData && basData.buildings) || {})[_btSelBldg]), basData, projId);
 }
 
 /** Dispatch to the correct subtab renderer */
@@ -3888,7 +3896,7 @@ function btBuildHealthScoreHTML(bldg, projId) {
   if (months.length === 0) {
     return [
       '<div style="padding:40px;text-align:center;">',
-      '<div style="font-size:13px;color:var(--text3);">No health score data available. Import trend data to compute health scores.</div>',
+      '<div style="font-size:13px;color:var(--text3);">No health score for this building. It needs the daily summaries of an imported CSV file. Trend files of the folder are on the Trend Graph tab.</div>',
       '</div>',
     ].join('');
   }

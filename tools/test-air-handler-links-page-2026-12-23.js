@@ -224,7 +224,10 @@ async function vavCheckPart(srv, dir) {
   } catch (e) {
     st.failed++;
     console.log('  FAIL: test crashed: ' + (e && e.stack ? e.stack : e));
-  } finally { srv.close(); }
+  } finally {
+    srv.close();
+    TMP.rmTmp(dir);
+  }
   console.log('[air handler links page] ' + st.passed + ' passed, ' + st.failed + ' failed, ' + Math.round((Date.now() - T0) / 1000) + ' s');
   process.exit(st.failed ? 1 : 0);
 })();

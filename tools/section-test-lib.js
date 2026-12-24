@@ -11,6 +11,7 @@
 //     S.diffSnapshots(a, b)      [{key, paths:[...]}] changed JSON paths between two snapshots (allow-listed keys dropped)
 //     S.takeWrites()             writes since the last call: {data:[...], allowed:[...]}  (a data write = not ch_* and not en_site_events_*)
 //     S.blockedRequests          requests to any host except the local server (and the CDN cache) were aborted and counted
+//     S.readerRequests           requests to the folder reader of this PC (127.0.0.1:8899): aborted too (the page then sees no reader), listed here
 //     S.close()                  closes the browser (the launcher deletes the profile)
 //   isAllowedKey(key), jsonDiff(a, b), report(results)
 // Write recording: DB.set, DB.remove, DB.clear and Storage.setItem are wrapped by an init script BEFORE the app scripts run, so writes
@@ -158,7 +159,7 @@ function jsonDiff(a, b, p, out) {
 const NAV_TIMEOUT_MS = 120000;
 async function openApp(task, repo, base) {
   const ctx = await launchBrowser(task);
-  const S = { ctx, results: [], blockedRequests: [], fetchTrace: [], errors: [], pageErrors: [], loadErrors: [], t0: Date.now(), phase: 'open' };
+  const S = { ctx, results: [], blockedRequests: [], readerRequests: [], fetchTrace: [], errors: [], pageErrors: [], loadErrors: [], t0: Date.now(), phase: 'open' };
   const page = await ctx.newPage();
   S.page = page;
   await page.addInitScript(pageHooks);
@@ -193,6 +194,10 @@ async function openApp(task, repo, base) {
     const url = route.request().url();
     if (url.startsWith(base) || url.startsWith('data:') || url.startsWith('blob:')) return route.fallback();
     if (CDN_RE.test(url)) return route.fallback();
+    if (url.startsWith('http://127.0.0.1:8899/')) {
+      S.readerRequests.push(url.slice(0, 300));
+      return route.abort();
+    }
     // Full URL, time since the page opened and the load phase: a blocked request can then be traced to its cause (backlog e14dbf08).
     S.blockedRequests.push(url.slice(0, 300) + ' @' + (Date.now() - S.t0) + 'ms phase=' + (S.phase || 'open'));
     return route.abort();

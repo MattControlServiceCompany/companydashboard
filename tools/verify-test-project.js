@@ -4,7 +4,7 @@
 // A part file exports { layer(backup) (optional: adds its fake data to a copy of the seed), run(context) }; context = everything a part needs (see runPartFile).
 // Needs CH_TMP_ROOT (tools/tmp-root.js) and NODE_PATH (playwright runtime), like every browser test. Run under the shared lock:
 //   WT=<tree> bash <swarm>/run-v493-tests.sh test-project-savings
-// Output folder (TP_OUT, default <CH_TMP_ROOT>/test-project-output): every PDF, Word, text dump, plus 2026-12-23-result.json and -result.txt
+// Output folder (TP_OUT, default <CH_TMP_ROOT>/test-project-output; in the full gate an own folder for each part, deleted at the end): every PDF, Word, text dump, plus 2026-12-23-result.json and -result.txt
 //   with "N of M features proven", the features that fail and the features not covered (each with its reason).
 // Each part is under 240 s. A part is a function below; it reports a feature id with rec(id, ok, detail). A feature that no part reports keeps its
 // state "not covered" from features.json (with the reason written there): no feature is left out in silence.
@@ -17,7 +17,10 @@ const c13 = require('./section-s13-common.js');
 const build = require('./test-project/build.js');
 
 const REPO = process.env.APP_ROOT || path.join(__dirname, '..');
-const OUT = process.env.TP_OUT || path.join(require('./tmp-root.js').tmpRoot(), 'test-project-output');
+const TMP = require('./tmp-root.js');
+const IN_GATE = !!process.env.CH_GATE_TAG && !process.env.TP_OUT; // parts run at the same time there, and nothing may stay
+const OUT = process.env.TP_OUT || (IN_GATE ? TMP.mkTmpDir('test-project-') : path.join(TMP.tmpRoot(), 'test-project-output'));
+const dropOutput = () => { if (IN_GATE) TMP.rmTmp(OUT); };
 fs.mkdirSync(OUT, { recursive: true });
 const PID = build.PROJECT_ID;
 const argOnly = (() => { const i = process.argv.indexOf('--only'); return i > 0 ? process.argv[i + 1].split(',') : (process.env.TP_PART ? process.env.TP_PART.split(',') : null); })();
@@ -312,7 +315,7 @@ fs.readdirSync(path.join(__dirname, 'test-project')).filter((name) => /^part-[a-
   const srv = await lib.startServer(REPO);
   const S = await lib.openApp('tp-' + names.join('-'), REPO, srv.base);
   const t0 = Date.now();
-  const stop = async () => { try { await S.close(); } catch (e) {} srv.close(); process.exit(1); };
+  const stop = async () => { try { await S.close(); } catch (e) {} srv.close(); dropOutput(); process.exit(1); };
   process.on('SIGTERM', stop);
   try {
     for (const n of names) {
@@ -334,5 +337,6 @@ fs.readdirSync(path.join(__dirname, 'test-project')).filter((name) => /^part-[a-
   fs.writeFileSync(path.join(OUT, '2026-12-23-result.json'), JSON.stringify(summary, null, 1));
   fs.writeFileSync(path.join(OUT, '2026-12-23-result.txt'), [line, 'answers.json equals the fresh answers: ' + answersFresh, '', 'FAILS (' + summary.fails.length + ')', ...summary.fails.map((f) => '  ' + f.id + ' - ' + f.detail), '', 'NOT COVERED (' + summary.notCovered.length + ')', ...summary.notCovered.map((f) => '  ' + f.id + ' - ' + f.why)].join('\n'));
   console.log(line + '; ' + summary.fails.length + ' fail; ' + summary.notCovered.length + ' not covered; output ' + OUT);
+  dropOutput();
   process.exit(summary.fails.length ? 1 : 0);
 })();

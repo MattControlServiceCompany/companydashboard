@@ -4,7 +4,7 @@
  *   - Energy Savings > measure > Financials: type a quote in the real inputs; the problems go away one by one.
  *   - Reload: the same values. The totals, net cost and payback of the measure stay the same before and after the quote fields.
  *   - Cost Estimate tab: the column "Contractor quote" shows the open items, then "Complete".
- *   - Pictures at 1920 and 1366 in CH_QUOTE_PICS (default: the CH_TMP_ROOT folder). No sideways scroll of the page.
+ *   - No sideways scroll of the page at 1920 and 1366. Pictures of both widths when CH_QUOTE_PICS names a folder.
  * Run: CH_TMP_ROOT=<scratch dir> NODE_PATH=<playwright node_modules> node tools/test-contractor-quotes-page.js
  */
 'use strict';
@@ -13,7 +13,8 @@ const lib = require('./section-test-lib.js');
 const seed = require('./section-seed.js');
 
 const REPO = process.env.APP_ROOT || path.join(__dirname, '..');
-const PICS = process.env.CH_QUOTE_PICS || process.env.CH_TMP_ROOT || '.';
+const PICS = process.env.CH_QUOTE_PICS || ''; // empty: no pictures
+const picture = (S, name) => (PICS ? S.page.screenshot({ path: path.join(PICS, name) }) : null);
 let passed = 0;
 let failed = 0;
 const check = (cond, msg) => {
@@ -130,11 +131,11 @@ async function run() {
       await S.page.waitForTimeout(400);
       await openFinancials(S);
       await S.page.locator(quoteRow).first().scrollIntoViewIfNeeded();
-      await S.page.screenshot({ path: path.join(PICS, '2026-12-23-quote-financials-' + width + '-open.png') });
+      await picture(S, '2026-12-23-quote-financials-' + width + '-open.png');
       await noSideScroll(S, width + ' Financials');
       await openTab(S, 'cost-estimate');
       await S.page.locator('#pricing-measure-cost-' + PID).scrollIntoViewIfNeeded();
-      await S.page.screenshot({ path: path.join(PICS, '2026-12-23-quote-estimate-' + width + '-open.png') });
+      await picture(S, '2026-12-23-quote-estimate-' + width + '-open.png');
       await noSideScroll(S, width + ' Cost Estimate');
     }
     check(S.pageErrors.length === 0, 'no page error' + (S.pageErrors.length ? ': ' + S.pageErrors.join('; ') : ''));

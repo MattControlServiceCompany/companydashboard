@@ -1,8 +1,9 @@
-// tools/test-project/part-outputs2.js: part "outputs2" of tools/verify-test-project.js. Generate Report types (annual, cumulative, current period, custom range) with their
+// tools/test-project/part-outputs2.js: parts "outputs2", "outputs3" and "outputs4" of tools/verify-test-project.js. Generate Report types (annual, cumulative, current period, custom range) with their
 // Word and PDF files, Mark as presented (frozen figures), the Cost Estimate workbook (all options), the Monthly Estimated Savings workbook, the HVAC Load Estimate
 // (page, Excel, Word, PDF), the Energy Savings measures page, and the Baseline + Savings Report (page, PDF, Word, Excel).
 // Every output is made through the real buttons of the page; the real file is read back and compared with the known answers (answers.json made by answers.py from the seed,
 // and tools/test-project/answers-outputs.js). This file does not read app/, computations/ or lib/ files. The first half is tools/test-project/part-outputs.js.
+// One gate test may run 240 s, so the features are in three parts: "outputs2" (this file), "outputs3" and "outputs4" (part-outputs3.js and part-outputs4.js call runFeatures).
 'use strict';
 const fs = require('fs');
 const path = require('path');
@@ -17,9 +18,20 @@ function layer(backup) {
   require('./part-audit.js').layer(backup);
 }
 
-async function run(context) {
+const FEATURES_OF_PART = {
+  outputs2: ['report.annual', 'report.board-summary', 'report.custom'],
+  outputs3: ['report.cumulative', 'report.current', 'report.mark-presented'],
+  outputs4: ['export.savings-workbook', 'export.monthly-savings-xlsx', 'calculators.hvac-load', 'energy-savings.measures', 'report.baseline-savings', 'report.projected-savings-xlsx'],
+};
+
+async function runFeatures(context, partName) {
+  const wanted = FEATURES_OF_PART[partName];
+  const step = async (stepContext, id, check) => {
+    if (!Object.values(FEATURES_OF_PART).flat().includes(id)) throw new Error(id + ' is in no part of FEATURES_OF_PART');
+    if (wanted.includes(id)) await feature(stepContext, id, check);
+  };
   const { S, page, backup, c13, PID, OUT, squash, hygiene, build, answer, known, hasAny } = context;
-  const dir = path.join(OUT, '2026-12-23-outputs2');
+  const dir = path.join(OUT, '2026-12-23-' + partName);
   fs.mkdirSync(dir, { recursive: true });
   const dump = (name, data) => fs.writeFileSync(path.join(dir, name), Buffer.isBuffer(data) ? data : typeof data === 'string' ? data : JSON.stringify(data, null, 1));
   const ui = c13.ui(S, { check() {} });
@@ -31,8 +43,8 @@ async function run(context) {
   // ---- the second small case: the same project with the one missing bill present, so the year and every quarter can be made. Its known answers: answers.py on that seed. ----
   const completeBackup = build.buildTestProject({ fillMissingBill: true });
   layer(completeBackup);
-  const seedCompleteFile = path.join(OUT, '2026-12-23-outputs-seed-complete.json');
-  const answersCompleteFile = path.join(OUT, '2026-12-23-outputs-answers-complete.json');
+  const seedCompleteFile = path.join(dir, 'seed-complete.json');
+  const answersCompleteFile = path.join(dir, 'answers-complete.json');
   fs.writeFileSync(seedCompleteFile, JSON.stringify(completeBackup));
   const py = spawnSync('python', ['-I', path.join(__dirname, 'answers.py'), seedCompleteFile, answersCompleteFile], { encoding: 'utf8' });
   if (py.status !== 0) throw new Error('answers.py failed on the complete seed: ' + (py.stderr || py.stdout).slice(0, 200));
@@ -100,13 +112,14 @@ async function run(context) {
 
   // ======================= the blocked reports (the planted missing bill of May 2026) =======================
   const blockedProblems = [];
-  const annualBlocked = await makeReport('annual-blocked', 'annual', () => page.selectOption('#rptV2Year', '2026'), { noFiles: true });
-  if (annualBlocked.open || !/bill/i.test(annualBlocked.blocked)) blockedProblems.push('the annual report 2026 was built although the G2 bill of May 2026 is missing (message: "' + annualBlocked.blocked + '")');
-  else if (!/Gas Test Building 2 2026-05/.test(annualBlocked.blocked)) blockedProblems.push('the annual blocked message does not name the bill: "' + annualBlocked.blocked.slice(0, 160) + '"');
-  const customBlocked = await makeReport('custom-blocked', 'custom', async () => { await setDate('#rptV2StartDate', '2026-01-01'); await setDate('#rptV2EndDate', '2026-06-30'); }, { noFiles: true });
-  if (customBlocked.open || !/bill/i.test(customBlocked.blocked)) blockedProblems.push('the custom report January to June 2026 was built although a bill is missing (message: "' + customBlocked.blocked + '")');
-  const cumulativeBlocked = await makeReport('cumulative-blocked', 'cumulative', null, { noFiles: true });
-  const currentBlocked = await makeReport('current-blocked', 'current', null, { noFiles: true });
+  const blockedReport = (id, label, type, setup) => (wanted.includes(id) ? makeReport(label, type, setup, { noFiles: true }) : null); // null: another part makes this report
+  const annualBlocked = await blockedReport('report.annual', 'annual-blocked', 'annual', () => page.selectOption('#rptV2Year', '2026'));
+  if (annualBlocked && (annualBlocked.open || !/bill/i.test(annualBlocked.blocked))) blockedProblems.push('the annual report 2026 was built although the G2 bill of May 2026 is missing (message: "' + annualBlocked.blocked + '")');
+  else if (annualBlocked && !/Gas Test Building 2 2026-05/.test(annualBlocked.blocked)) blockedProblems.push('the annual blocked message does not name the bill: "' + annualBlocked.blocked.slice(0, 160) + '"');
+  const customBlocked = await blockedReport('report.custom', 'custom-blocked', 'custom', async () => { await setDate('#rptV2StartDate', '2026-01-01'); await setDate('#rptV2EndDate', '2026-06-30'); });
+  if (customBlocked && (customBlocked.open || !/bill/i.test(customBlocked.blocked))) blockedProblems.push('the custom report January to June 2026 was built although a bill is missing (message: "' + customBlocked.blocked + '")');
+  const cumulativeBlocked = await blockedReport('report.cumulative', 'cumulative-blocked', 'cumulative', null);
+  const currentBlocked = await blockedReport('report.current', 'current-blocked', 'current', null);
   dump('blocked-messages.json', { annual: annualBlocked, custom: customBlocked, cumulative: cumulativeBlocked, current: currentBlocked });
 
   // ---- switch to the second small case ----
@@ -117,7 +130,7 @@ async function run(context) {
 
   // ======================= report.annual =======================
   let annualMade = null; // read again by report.board-summary
-  await feature(context, 'report.annual', async () => {
+  await step(context, 'report.annual', async () => {
     const problems = blockedProblems.filter((p) => /annual/i.test(p));
     const made = await makeReport('annual-2026', 'annual', () => page.selectOption('#rptV2Year', '2026'), { layoutControl: true });
     annualMade = made;
@@ -133,7 +146,7 @@ async function run(context) {
 
   // ======================= report.board-summary: the first page of the annual report =======================
   // Rule (REG S3b): the period savings of an annual report = the sum of the billed (floored) quarters. The target = the annual savings of the one selected measure (answer measures.annual).
-  await feature(context, 'report.board-summary', async () => {
+  await step(context, 'report.board-summary', async () => {
     const problems = [];
     const target = context.answer('measures.annual').strings[0];
     [['preview', annualMade && annualMade.preview], ['PDF', annualMade && annualMade.pdf]].forEach(([kind, text]) => {
@@ -150,7 +163,7 @@ async function run(context) {
   // Rule (CODE-NOTE app/report-engine.js collectReportData: a report type other than quarterly with no report date keeps every post-baseline month with a bill): "Cumulative (Post-Baseline)"
   // and "Current Period" cover every month after the baseline that has a bill: here January to December 2026, the same figures as the year.
   for (const [id, type, labelWord] of [['report.cumulative', 'cumulative', 'Cumulative'], ['report.current', 'current', 'Current Period']]) {
-    await feature(context, id, async () => {
+    await step(context, id, async () => {
       const problems = blockedProblems.filter((p) => new RegExp(type, 'i').test(p));
       const base = type === 'cumulative' ? cumulativeBlocked : currentBlocked;
       if (base.open || !/bill/i.test(base.blocked)) problems.push(type + ' report on the base seed was built although a bill is missing (message "' + base.blocked + '")');
@@ -166,7 +179,7 @@ async function run(context) {
   }
 
   // ======================= report.custom: January to March 2026 = the same months as Q1 =======================
-  await feature(context, 'report.custom', async () => {
+  await step(context, 'report.custom', async () => {
     const problems = blockedProblems.filter((p) => /custom/i.test(p));
     const made = await makeReport('custom-q1', 'custom', async () => { await setDate('#rptV2StartDate', '2026-01-01'); await setDate('#rptV2EndDate', '2026-03-31'); });
     if (!made.open) return { ok: false, detail: 'custom January to March 2026 did not open: "' + made.blocked + '" ; ' + problems.join(' ; ') };
@@ -178,7 +191,7 @@ async function run(context) {
   });
 
   // ======================= report.mark-presented =======================
-  await feature(context, 'report.mark-presented', async () => {
+  await step(context, 'report.mark-presented', async () => {
     const problems = [];
     await R.openMeetings(PID);
     await R.openBuilder(PID);
@@ -248,7 +261,7 @@ async function run(context) {
   });
 
   // ======================= export.savings-workbook (Cost Estimate workbook, three options) =======================
-  await feature(context, 'export.savings-workbook', async () => {
+  await step(context, 'export.savings-workbook', async () => {
     const problems = [];
     const auditAnswers = require('./answers-audit.js').compute(completeBackup, PID);
     await page.evaluate((id) => { openDetail(id); }, PID);
@@ -272,7 +285,7 @@ async function run(context) {
   });
 
   // ======================= export.monthly-savings-xlsx (Energy Savings tab) =======================
-  await feature(context, 'export.monthly-savings-xlsx', async () => {
+  await step(context, 'export.monthly-savings-xlsx', async () => {
     const problems = [];
     await page.evaluate((id) => { openDetail(id); }, PID);
     await sleep(500);
@@ -340,7 +353,7 @@ async function run(context) {
   });
 
   // ======================= calculators.hvac-load =======================
-  await feature(context, 'calculators.hvac-load', async () => {
+  await step(context, 'calculators.hvac-load', async () => {
     const problems = [];
     const inputs = answers.HVAC_INPUTS;
     await page.evaluate((id) => { openDetail(id); }, PID);
@@ -403,7 +416,7 @@ async function run(context) {
   });
 
   // ======================= energy-savings.measures =======================
-  await feature(context, 'energy-savings.measures', async () => {
+  await step(context, 'energy-savings.measures', async () => {
     const problems = [];
     await page.evaluate((id) => { openDetail(id); }, PID);
     await sleep(500);
@@ -427,7 +440,7 @@ async function run(context) {
   const reportOptions = [{ letter: 'A', heatSP: 68, coolSP: 76 }, { letter: 'B', heatSP: 66, coolSP: 78 }, { letter: 'C', heatSP: 65, coolSP: 79 }];
   const knownOptions = answers.setpointOptions(backup, reportBasisInputs, reportRates, reportOptions).options;
   let reportTexts = null;
-  await feature(context, 'report.baseline-savings', async () => {
+  await step(context, 'report.baseline-savings', async () => {
     const problems = [];
     await page.evaluate(() => sv('utility', document.querySelector('.s-item[onclick*="\'utility\'"]')));
     await sleep(500);
@@ -509,7 +522,7 @@ async function run(context) {
     });
     return { ok: problems.length === 0, detail: problems.length ? problems.slice(0, 5).join(' ; ') : 'preview, Word and PDF: the baseline bills by month, the 9 yearly figures of each of the 3 setpoint options (total ' + knownOptions.map((option) => usd(option.year.total)).join(', ') + ') and the monthly grid of Option A equal the known answers' };
   });
-  await feature(context, 'report.projected-savings-xlsx', async () => {
+  await step(context, 'report.projected-savings-xlsx', async () => {
     const problems = [];
     if (!reportTexts) return { ok: false, detail: 'the Baseline + Savings Report did not open, so its Excel button was not reached' };
     const files = await downloadsOf(page, () => page.click('#rptXlsxBtn'), 3000);
@@ -534,4 +547,4 @@ async function run(context) {
   });
 }
 
-module.exports = { layer, run };
+module.exports = { layer, run: (context) => runFeatures(context, 'outputs2'), runFeatures };
