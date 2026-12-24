@@ -2546,6 +2546,8 @@ var RELEASE_NOTES = [
       { type: 'fix', text: 'Reports: a regression equation shows one sign for each term, and the setpoint report workbook shows the degree day term of a model with one slope.' },
       { type: 'fix', text: 'PDF/OCR: the Duplicate Bill window shows text that was read from a PDF as plain text only.' },
       { type: 'fix', text: 'Reports: client, building, room and address names show as plain text on every page, also when a name holds characters such as < or &.' },
+      { type: 'fix', text: 'Energy Graphics: in January, before the first bill of the new year, the savings cards and the savings chart keep the last year and name it. Before, they showed "no post-baseline data yet" and $0.' },
+      { type: 'fix', text: 'Energy Graphics: a card with more use than the baseline shows a minus sign (kWh, kW, therms and gallons). Before, only the red color showed it.' },
       { type: 'fix', text: 'Calendar notices: a click on a notice opens the week of its event. Before, it opened the current week, also for an event of the next week.' },
       { type: 'improved', text: 'BAS Trends: labels are written in full (Outside Air Chart, Simultaneous Heating and Cooling, hours per month).' },
     ] },

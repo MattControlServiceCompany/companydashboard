@@ -36,7 +36,10 @@ function backup(extra) {
 }
 // runs in the page: what the tab shows, next to the owner values
 function factsInPage(pid) {
-  const yr = String(new Date().getFullYear());
+  // The year of the savings cards: this year, or the newest year with savings when this year has none yet (January).
+  const savYears = [...new Set(Object.keys(getProjectSavingsByYM(pid)).map((ym) => ym.slice(0, 4)))].sort();
+  const thisYear = String(new Date().getFullYear());
+  const yr = !savYears.length || savYears.includes(thisYear) ? thisYear : savYears[savYears.length - 1];
   const T = (id) => { const e = document.getElementById('egfx-' + id + '-' + pid); return e ? e.textContent.trim().replace(/\s+/g, ' ') : null; };
   const bl = getUDBldgs(pid);
   const sqft = bl.reduce((s, b) => s + parseInt(b.sqft || 0), 0);
@@ -55,6 +58,7 @@ function factsInPage(pid) {
   const bill = billableSavingsWithPresented(pid, yms, byBldgYm);
   const s2 = getProjectSavingsByYM(pid); // S2 roll-up of the same rows
   const s2All = Object.values(s2).reduce((s, v) => s + v, 0);
+  const s2Year = Object.entries(s2).reduce((s, [ym, v]) => s + (ym.startsWith(yr) ? v : 0), 0); // the months of the savings cards
   // rolling 12: the newest 12 complete bill months of each building, a multi-month bill split by days (buildingAnnualUse via bldgsAnnualUse, the one reader the card, the scorecard and the table share), kBtu by computeKBtu, EUI by computeRolling12EUI
   const l12 = bldgsAnnualUse(pid, bl.filter((b) => parseInt(b.sqft || 0) > 0)); const s = l12 ? { kwh: l12.kwh, th: l12.therms, gal: l12.gal } : { kwh: 0, th: 0, gal: 0 };
   const cur12 = l12 ? computeRolling12EUI(computeKBtu(s.kwh, s.th, s.gal), 12, l12.sqft) : 0;
@@ -69,9 +73,9 @@ function factsInPage(pid) {
   eligible.forEach(({ m, b }) => { if (m.commodity === 'Water') return; blNoWater += getMeterBaselineTotals(m, (m.bills || []).slice().sort((a, x) => (a.start || '').localeCompare(x.start || '')), m.inclusive !== false, getProjectCostBasis(pid), getWeatherForBuilding(pid, b.id).byYm).cost; });
   const cards = {}; [...document.querySelectorAll('#egfx-commodity-savings-' + pid + ' .card')].forEach((e) => (cards[e.children[0].textContent.trim()] = [e.children[1].textContent.trim(), e.children[2].textContent.trim()]));
   return { shown: { blEui: T('blEui'), curEui: T('curEui'), curEuiSub: T('curEuiSub'), estar: T('estarScore'), projSav: T('projSav'), projSub: T('projSavSub'), curSav: T('curSav'), curSub: T('curSavSub'), detail: T('eui-detail'), cards },
-    own: { bldg: bl.map((b) => ({ id: b.id, name: b.name, base: getProjectBaselineTotals(pid, b.id).cost, sav: Object.values(getBuildingSavingsByYM(b, pid)).reduce((a, v) => a + v, 0) })), order, blEui: base.eui, blCost: base.cost, blNoWater, cur12, l12: l12.length, score, billTotal: bill.total, billMeasured: bill.measured, s2All, unitsYr, dolYr, proj, projHas, byBldgYm, perMeter: per, yms } };
+    own: { bldg: bl.map((b) => ({ id: b.id, name: b.name, base: getProjectBaselineTotals(pid, b.id).cost, sav: Object.values(getBuildingSavingsByYM(b, pid)).reduce((a, v) => a + v, 0) })), order, blEui: base.eui, blCost: base.cost, blNoWater, cur12, l12: l12.length, score, billTotal: bill.total, billMeasured: bill.measured, s2All, s2Year, unitsYr, dolYr, proj, projHas, byBldgYm, perMeter: per, yms } };
 }
-const fmtN = (v) => Math.round(Math.abs(v)).toLocaleString('en-US');
+const fmtN = (v) => (Math.round(v) < 0 ? '−' : '') + Math.round(Math.abs(v)).toLocaleString('en-US'); // a loss has its minus sign
 const fmtD = (v) => '$' + Math.round(Math.abs(v)).toLocaleString('en-US');
 
 async function openTab(S, pid) {
@@ -103,9 +107,9 @@ async function main(base) {
     check(sh.estar === '~' + own.score + ' source Energy Use Intensity'.slice(0, 0) || sh.estar.startsWith('~' + own.score), 'ENERGY STAR card ' + sh.estar.slice(0, 6) + ' = estimateEnergyStarScore(computeSourceEUI) ~' + own.score);
     check(new RegExp('12-Month: ' + own.cur12.toFixed(1) + ' kBtu/ft²').test(sh.detail) && new RegExp('vs BL ' + own.blEui.toFixed(1)).test(sh.detail), 'EUI detail row: 12-Month value and its baseline equal the two cards (' + sh.detail.slice(0, 160) + ')');
     check(own.projHas && sh.projSav === fmtD(own.proj) && sh.projSub === (own.proj / own.blNoWater * 100).toFixed(1) + '% projected', 'Projected Savings card ' + sh.projSav + ' = sum of getBldgMeasureSavingsByMo ' + fmtD(own.proj) + '; label ' + sh.projSub + ' = measures / baseline cost of the Electric, Gas, Propane meters ' + own.blNoWater.toFixed(2));
-    check(sh.curSav === (own.billTotal < 0 ? '-' : '') + fmtD(own.billTotal) && near(own.billTotal, own.s2All, 0.01), 'Current Savings card ' + sh.curSav + ' = billableSavingsWithPresented ' + own.billTotal.toFixed(2) + ' = getProjectSavingsByYM total ' + own.s2All.toFixed(2));
+    check(sh.curSav === (own.billTotal < 0 ? '-' : '') + fmtD(own.billTotal) && near(own.billTotal, own.s2Year, 0.01), 'Current Savings card ' + sh.curSav + ' = billableSavingsWithPresented ' + own.billTotal.toFixed(2) + ' = getProjectSavingsByYM of ' + own.yms.length + ' months ' + own.s2Year.toFixed(2));
     const pct = (own.billTotal / own.blNoWater * 100).toFixed(1);
-    check(sh.curSub.startsWith(pct + '% actual savings'), 'Current Savings percent ' + sh.curSub.slice(0, 30) + ' = savings / baseline cost of the Electric, Gas, Propane meters (getMeterBaselineTotals) = ' + pct + '%');
+    check(sh.curSub.replace(/^\d{4} \(\d{4} has no month with savings yet\): /, '').startsWith(pct + '% actual savings'), 'Current Savings percent ' + sh.curSub.slice(0, 30) + ' = savings / baseline cost of the Electric, Gas, Propane meters (getMeterBaselineTotals) = ' + pct + '%');
     const ce = sh.cards;
     check(ce['kWh Saved'] && ce['kWh Saved'][0] === fmtN(own.unitsYr.kwh) && ce['kWh Saved'][1] === fmtD(own.dolYr.Electric) && ce['Therms Saved'][0] === fmtN(own.unitsYr.therms) && ce['Therms Saved'][1] === fmtD(own.dolYr.Gas)
       && ce['Gallons Saved'][0] === fmtN(own.unitsYr.gallons) && ce['Gallons Saved'][1] === fmtD(own.dolYr.Propane) && ce['Peak kW Reduced'][0] === fmtN(own.unitsYr.kw),
@@ -198,7 +202,7 @@ async function main(base) {
       const tot = billableSavingsWithPresented(a.p, yms.slice(-12), { [b.id]: sav }).byBldg[b.id]; // S2 owner of the building total
       return { txt, tot, n: yms.length, name: b.name };
     }, { p: A, b: B1 });
-    const m = /Savings, months to date \(this building\): (\$[\d,]+)/.exec(sc.txt);
+    const m = new RegExp('Savings, ' + (sc.n >= 12 ? 'last 12 months' : 'months to date') + ' \\(this building\\): (\\$[\\d,]+)').exec(sc.txt);
     check(!!m && m[1] === fmtD(sc.tot) && /\$\d+k Savings/.test(sc.txt), 'scorecard savings ' + (m && m[1]) + ' = billableSavingsWithPresented over getBuildingSavingsByYM ' + fmtD(sc.tot) + ' (' + sc.n + ' months)');
     const dl = async (label, ext) => { const [d] = await Promise.all([P.waitForEvent('download', { timeout: 90000 }), P.locator('#scHost button', { hasText: label }).click()]); const f = path.join(tmp, 'sc.' + ext); await d.saveAs(f); await P.waitForFunction(() => !window._scorecardBusy && !window._rptPdfBusy); return { f, name: d.suggestedFilename() }; };
     const w = await dl('Download Word', 'docx');
@@ -218,6 +222,28 @@ async function main(base) {
     check(!!tok.eui && tok.eui[1] === String(Math.round(ownEui.eui)), 'scorecard EUI on screen ' + (tok.eui && tok.eui[1]) + ' = computeRolling12EUI of the newest ' + ownEui.months + ' complete bill months ' + ownEui.eui.toFixed(2) + ' (the savings months are ' + ownEui.savMonths + '; the Energy Graphics project card shows ' + sh.curEui + ')');
     if (HAS_PDFTOTEXT) check(pdfTxt.includes(String(Math.round(ownEui.eui))) && !!tok.eui && pdfTxt.includes(tok.eui[1] + ' ') , 'scorecard Download PDF text holds the owner EUI ' + Math.round(ownEui.eui) + ' (Download Word draws the same on-screen gauge in a picture: the number is not readable as text, so it is checked by the screen value)');
     check(await P.evaluate(() => !document.querySelector('#scHost .sc-root').classList.contains('sc-export') && !window._scorecardBusy), 'scorecard: export look removed and the busy flag cleared after both downloads');
+    // YEAR CHANGE: in a year with no month with savings yet, the cards and the chart keep the newest year with savings and name it (before: a dash, "no post-baseline data yet", $0 cards, no chart)
+    console.log('YEAR CHANGE');
+    // a year with more electricity than the baseline (three times the billed kWh, in memory only; the reload below sets it back): the card shows the minus sign
+    await P.evaluate((a) => { getUDBldgs(a.p).forEach((b) => b.meters.filter((m) => m.commodity === 'Electric').forEach((m) => m.bills.forEach((x) => { if ((x.start || '').slice(0, 7) > m.baseline.months.slice().sort().pop()) x.kwh = Number(x.kwh) * 3; }))); getUDBldgs(a.p).forEach((b) => b.meters.forEach((m) => DB.DERIVED_METER_FIELDS.forEach((field) => delete m[field]))); /* as a save does */ egfxRefresh(a.p); }, { p: A });
+    await sleep(2500);
+    const loss = await P.evaluate(factsInPage, A);
+    check(loss.own.unitsYr.kwh < -1 && loss.shown.cards['kWh Saved'][0] === fmtN(loss.own.unitsYr.kwh) && loss.shown.cards['kWh Saved'][0].startsWith('−'), 'more kWh than the baseline: the card shows ' + loss.shown.cards['kWh Saved'][0] + ' = ' + fmtN(loss.own.unitsYr.kwh) + ' with its minus sign');
+    const newestYear = await P.evaluate((pid) => Object.keys(getProjectSavingsByYM(pid)).sort().pop().slice(0, 4), A);
+    await P.evaluate((year) => { // the clock of the page: January 2 of the year after the newest savings (the reload below sets it back)
+      const RealDate = Date;
+      const ahead = new RealDate(year, 0, 2, 10).getTime() - RealDate.now();
+      window.Date = class extends RealDate { constructor(...a) { if (a.length) super(...a); else super(RealDate.now() + ahead); } static now() { return RealDate.now() + ahead; } };
+    }, +newestYear + 1);
+    await P.evaluate((pid) => egfxRefresh(pid), A); await sleep(2500);
+    const january = await P.evaluate(factsInPage, A); // the owner values of the same day (the finished December has its propane credit then)
+    const januaryPage = await P.evaluate((pid) => {
+      const el = document.getElementById('egfx-savChart-' + pid); const c = el && Chart.getChart(el);
+      return { note: document.getElementById('egfx-commodity-savings-' + pid).lastElementChild.textContent, legend: c ? c.data.datasets[1].label : 'no chart', bars: c ? c.data.datasets[1].data.reduce((t, v) => t + (v || 0), 0) : 0 };
+    }, A);
+    check(january.own.billTotal > 0 && january.shown.curSav === fmtD(january.own.billTotal) && january.shown.cards['kWh Saved'][1] === fmtD(january.own.dolYr.Electric), 'January ' + (+newestYear + 1) + ': Current Savings ' + january.shown.curSav + ' = billableSavingsWithPresented of ' + newestYear + ' ' + january.own.billTotal.toFixed(2));
+    check(january.shown.curSub.startsWith(newestYear + ' (' + (+newestYear + 1) + ' has no month with savings yet): ') && januaryPage.note.startsWith('Commodity cards (' + newestYear + '):') && januaryPage.legend === 'Current Savings $ (' + newestYear + ')', 'January: the card, the note and the chart legend name the year (' + january.shown.curSub.slice(0, 48) + ')');
+    check(near(januaryPage.bars, january.own.s2Year, 0.01), 'January: the savings chart has the bars of ' + newestYear + ' (sum ' + januaryPage.bars.toFixed(2) + ')');
     // RELOAD (check 5): after a page reload the same numbers show
     await S.reload(); await enter(S); await openTab(S, A);
     const f2 = (await P.evaluate(factsInPage, A)).shown;

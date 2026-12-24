@@ -1182,7 +1182,23 @@ function egfxRefresh(projId) {
   // Compute actual savings from meter performance (single source of truth)
   const blCostAvg = _blCostFromMap;
   const totalBlCost = blCostAvg.reduce((a, b) => a + b, 0);
-  const curYear = String(new Date().getFullYear());
+  // The savings of each meter with a baseline (one calculation, read by everything below).
+  const egfxMeterSavings = [];
+  bldgs.forEach((b) => {
+    (b.meters || []).forEach((m) => {
+      if (isBaselineExcluded(projId, m.id)) return;
+      if (!isCalcCommodity(projId, m.commodity)) return;
+      const bl = m.baseline;
+      if (!bl || !bl.months || bl.months.length < 3) return;
+      const mBills = (m.bills || []).slice().sort((a, c) => _parseISO(a.start) - _parseISO(c.start));
+      egfxMeterSavings.push({ b, m, savResult: getMeterSavings(m, mBills, m.inclusive !== false, projId, b.id) });
+    });
+  });
+  // The year of the savings cards and the savings chart: this year. Before this year has its first month with savings (January, until the
+  // first bill), the newest year that has one, and the cards name that year.
+  const thisYear = String(new Date().getFullYear());
+  const _savYears = egfxMeterSavings.flatMap((x) => Object.keys(x.savResult.byYM)).map((ym) => ym.slice(0, 4)).sort();
+  const curYear = !_savYears.length || _savYears.includes(thisYear) ? thisYear : _savYears[_savYears.length - 1];
   const egfxSavByMo = {};
   const egfxSavByYm = {};
   const egfxSavByBldgYm = {}; // current savings by building and month, for billableSavingsWithPresented()
@@ -1191,45 +1207,36 @@ function egfxRefresh(projId) {
   const egfxCommByBldgYm = {}; // current-year cost saved by building, month, commodity
   const egfxUnitsByBldgYm = {}; // current-year units by building and month, for totalUnitsWithPresented()
   const egfxCostSavedByCommodity = { Electric: 0, Gas: 0, Propane: 0 };
-  bldgs.forEach((b) => {
-    (b.meters || []).forEach((m) => {
-      if (isBaselineExcluded(projId, m.id)) return;
-      if (!isCalcCommodity(projId, m.commodity)) return;
-      const bl = m.baseline;
-      if (!bl || !bl.months || bl.months.length < 3) return;
-      const mBills = (m.bills || []).slice().sort((a, c) => _parseISO(a.start) - _parseISO(c.start));
-      const mIncl = m.inclusive !== false;
-      const savResult = getMeterSavings(m, mBills, mIncl, projId, b.id);
-      let meterCostSav = 0;
-      Object.entries(savResult.byYM).forEach(([ym, v]) => {
-        egfxSavByYm[ym] = (egfxSavByYm[ym] || 0) + v;
-        const _bY = (egfxSavByBldgYm[b.id] = egfxSavByBldgYm[b.id] || {});
-        _bY[ym] = (_bY[ym] || 0) + v;
-        if (ym.startsWith(curYear)) {
-          egfxSavByMo[ym] = (egfxSavByMo[ym] || 0) + v;
-          meterCostSav += v;
-        }
-      });
-      if (egfxCostSavedByCommodity[m.commodity] !== undefined) {
-        egfxCostSavedByCommodity[m.commodity] += meterCostSav;
-        // Same figure by building, month and commodity, for totalCommodityDollarsWithPresented().
-        const _cK = m.commodity.toLowerCase();
-        const _bC = (egfxCommByBldgYm[b.id] = egfxCommByBldgYm[b.id] || {});
-        Object.entries(savResult.byYM).forEach(([ym, v]) => {
-          if (!ym.startsWith(curYear)) return;
-          const _c2 = (_bC[ym] = _bC[ym] || { electric: 0, gas: 0, propane: 0 });
-          _c2[_cK] += v;
-        });
+  egfxMeterSavings.forEach(({ b, m, savResult }) => {
+    let meterCostSav = 0;
+    Object.entries(savResult.byYM).forEach(([ym, v]) => {
+      egfxSavByYm[ym] = (egfxSavByYm[ym] || 0) + v;
+      const _bY = (egfxSavByBldgYm[b.id] = egfxSavByBldgYm[b.id] || {});
+      _bY[ym] = (_bY[ym] || 0) + v;
+      if (ym.startsWith(curYear)) {
+        egfxSavByMo[ym] = (egfxSavByMo[ym] || 0) + v;
+        meterCostSav += v;
       }
-      Object.entries(savResult.unitsByYM).forEach(([ym, u]) => {
+    });
+    if (egfxCostSavedByCommodity[m.commodity] !== undefined) {
+      egfxCostSavedByCommodity[m.commodity] += meterCostSav;
+      // Same figure by building, month and commodity, for totalCommodityDollarsWithPresented().
+      const _cK = m.commodity.toLowerCase();
+      const _bC = (egfxCommByBldgYm[b.id] = egfxCommByBldgYm[b.id] || {});
+      Object.entries(savResult.byYM).forEach(([ym, v]) => {
         if (!ym.startsWith(curYear)) return;
-        const _bU = (egfxUnitsByBldgYm[b.id] = egfxUnitsByBldgYm[b.id] || {});
-        const _c = (_bU[ym] = _bU[ym] || { kwh: 0, therms: 0, gallons: 0 });
-        _c.kwh += u.kwh || 0;
-        _c.therms += u.therms || 0;
-        _c.gallons += u.gallons || 0;
-        egfxUnitsSaved.kw += u.kw || 0; // kW is not a printed figure, stays current
+        const _c2 = (_bC[ym] = _bC[ym] || { electric: 0, gas: 0, propane: 0 });
+        _c2[_cK] += v;
       });
+    }
+    Object.entries(savResult.unitsByYM).forEach(([ym, u]) => {
+      if (!ym.startsWith(curYear)) return;
+      const _bU = (egfxUnitsByBldgYm[b.id] = egfxUnitsByBldgYm[b.id] || {});
+      const _c = (_bU[ym] = _bU[ym] || { kwh: 0, therms: 0, gallons: 0 });
+      _c.kwh += u.kwh || 0;
+      _c.therms += u.therms || 0;
+      _c.gallons += u.gallons || 0;
+      egfxUnitsSaved.kw += u.kw || 0; // kW is not a printed figure, stays current
     });
   });
   // Unit totals: a period presented to the client uses the printed unit figures (the keeper).
@@ -1313,7 +1320,8 @@ function egfxRefresh(projId) {
       curSavEl.style.color = _curShown.color;
       // Two bases are on this page and the card says which one it is (the commodity cards below are the other one).
       const _egfxBasis = (_egfxBill.applied && _egfxBill.applied.length ? 'a presented quarter at its presented figure, ' : '') + 'each quarter at $0 or more';
-      if (curSavSubEl) curSavSubEl.textContent = _pctShown.text + ' actual savings, billed basis: ' + _egfxBasis;
+      const _yearWords = curYear === thisYear ? '' : curYear + ' (' + thisYear + ' has no month with savings yet): ';
+      if (curSavSubEl) curSavSubEl.textContent = _yearWords + _pctShown.text + ' actual savings, billed basis: ' + _egfxBasis;
       if (curSavSubEl && egfxWaitYms.length)
         curSavSubEl.textContent += '. Does not include ' + weatherWaitingLabel(egfxWaitYms) + ': waiting for weather data';
     } else {
@@ -1327,7 +1335,7 @@ function egfxRefresh(projId) {
   const commSavContainer = document.getElementById(`egfx-commodity-savings-${projId}`);
   if (commSavContainer) {
     const _$f = (v) => savingsSign(v, 0, true) + '$' + Math.abs(Math.round(v)).toLocaleString();
-    const _$n = (v) => Math.round(Math.abs(v)).toLocaleString();
+    const _$n = (v) => savingsSign(v, 0, true) + Math.round(Math.abs(v)).toLocaleString(); // more use than the baseline shows its minus sign, not only the color
     const _clr = (v) => savingsSignColor(v, 0, 'var(--green)', 'var(--danger)', 'var(--text)');
     let cards = '';
     if (totalBlKwh > 0) {
@@ -1382,7 +1390,7 @@ function egfxRefresh(projId) {
     }
     commSavContainer.innerHTML = cards
       ? cards +
-        '<div style="grid-column:1/-1;font-size:11px;color:var(--text3)">Commodity cards: the savings of each commodity, month by month, as calculated now. A presented quarter is not replaced by its presented figure and a quarter below $0 is not raised to $0, so they can differ from Current Savings above.</div>'
+        '<div style="grid-column:1/-1;font-size:11px;color:var(--text3)">Commodity cards' + (curYear === thisYear ? '' : ' (' + curYear + ')') + ': the savings of each commodity, month by month, as calculated now. A presented quarter is not replaced by its presented figure and a quarter below $0 is not raised to $0, so they can differ from Current Savings above.</div>'
       : cards;
   }
 
@@ -2525,7 +2533,7 @@ function egfxRefresh(projId) {
             },
             {
               // Bug 7849b7b7 fix: one consistent color regardless of positive/negative value
-              label: 'Current Savings $',
+              label: 'Current Savings $' + (curYear === thisYear ? '' : ' (' + curYear + ')'),
               data: actVals,
               backgroundColor: 'rgba(59,130,246,.75)',
               borderColor: 'rgba(59,130,246,1)',

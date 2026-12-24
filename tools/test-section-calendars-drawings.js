@@ -88,6 +88,7 @@ async function main(base) {
     check(only(r, 0, /^districtCalendar\[1\]/, SACT) && evOf(r.after, 0).length === 1 && evOf(r.after, 0)[0].name === 'Manual Game - Omega Room', 'Remove: the new blank row is removed; the first event is byte-equal');
     // ---- import ----
     console.log('IMPORT');
+    const thisYear = new Date().getFullYear(); // a date without a year gets the current year
     const TXT = 'August 5-7\nNew Teachers on Duty\nAugust 10\nNo Classes - Staff Day\nOctober 9\nEarly Release - Test Day\n';
     await P.locator('button[onclick^="distCalShowImport"]').click();
     await P.locator('#distcal-import-' + A + ' button:has-text("Paste Text")').click();
@@ -107,12 +108,12 @@ async function main(base) {
     list = evOf(r.after, 0);
     const added = list.filter((e) => e.name !== 'Manual Game - Omega Room');
     const first = list.find((e) => e.name === 'Manual Game - Omega Room');
-    check(onlyProj(r, 0) && keptEqual(r, 0, 4) && added.length === 4 && added.some((e) => e.name === 'No Classes - Staff Day (edited)' && e.date === '2026-08-10') && !added.some((e) => e.name === 'New Teachers on Duty' && e.date === '2026-08-05') && JSON.stringify(first) === JSON.stringify(evOf(r.before, 0)[0]) && /4 events imported/.test(await toast(S)), 'UNDO SCOPE: Approve adds exactly the 4 kept events (edited name kept, deleted row absent); the first event is byte-equal (' + short(r) + ', ' + list.length + ' stored, toast ' + await toast(S) + ')');
+    check(onlyProj(r, 0) && keptEqual(r, 0, 4) && added.length === 4 && added.some((e) => e.name === 'No Classes - Staff Day (edited)' && e.date === thisYear + '-08-10') && !added.some((e) => e.name === 'New Teachers on Duty' && e.date === thisYear + '-08-05') && JSON.stringify(first) === JSON.stringify(evOf(r.before, 0)[0]) && /4 events imported/.test(await toast(S)), 'UNDO SCOPE: Approve adds exactly the 4 kept events (edited name kept, deleted row absent); the first event is byte-equal (' + short(r) + ', ' + list.length + ' stored, toast ' + await toast(S) + ')');
     await P.locator('button[onclick^="distCalShowImport"]').click();
     await P.locator('button[onclick^="distCalRunParse"]').click(); await sleep(200);
     r = await actDump(S, async () => { await P.locator('#distcal-preview-' + A + ' button:has-text("Approve")').click(); });
     list = evOf(r.after, 0);
-    check(onlyProj(r, 0) && keptEqual(r, 0, 2) && list.length === 7 && list.some((e) => e.date === '2026-08-05' && e.name === 'New Teachers on Duty') && /2 events imported/.test(await toast(S)), 'import again: events with the same date and name are skipped; only the 2 new events (the deleted row and the original name of the edited one) are added (' + short(r) + ', ' + list.length + ' stored, toast ' + await toast(S) + ')');
+    check(onlyProj(r, 0) && keptEqual(r, 0, 2) && list.length === 7 && list.some((e) => e.date === thisYear + '-08-05' && e.name === 'New Teachers on Duty') && /2 events imported/.test(await toast(S)), 'import again: events with the same date and name are skipped; only the 2 new events (the deleted row and the original name of the edited one) are added (' + short(r) + ', ' + list.length + ' stored, toast ' + await toast(S) + ')');
     await P.locator('button[onclick^="distCalShowImport"]').click();
     await P.locator('#distcal-import-' + A + ' button:has-text("URL")').click();
     const urlTry = async (v) => { await clearToast(S); await P.fill('#distcal-url-' + A, v); const b = S.blockedRequests.length; r = await actDump(S, async () => { await P.locator('button[onclick^="distCalLoadURL"]').click(); await sleep(400); }); return { t: await toast(S), blocked: S.blockedRequests.length - b }; };
