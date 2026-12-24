@@ -223,7 +223,7 @@ const ok = (c, m) => {
     await page.evaluate(() => {
       window._hvlExportGuard = () => ({ buildingName: 'Test Building' });
       window._hvlExportBodyHtml = () =>
-        '<h1>HVAC Load Estimation</h1><table class="hvl-x-meta"><tr><td>Building</td><td>Test Building</td></tr></table><h2>Summary</h2><table class="hvl-x-tbl"><tr><th>Annual Total</th><th>Total</th></tr><tr><td>Electricity (kWh)</td><td>1,111</td></tr></table>';
+        '<table class="rpt-table"><tr><td>Building</td><td>Test Building</td></tr></table><h2>Summary</h2><table class="rpt-table"><tr><th>Annual Total</th><th>Total</th></tr><tr><td>Electricity (kWh)</td><td>1,111</td></tr></table>';
     });
     const hw = await download(() => page.evaluate(() => hvacLoadExportWord(1)), 'hvac');
     ok(hw.head.startsWith('PK') && hw.name === 'HVAC Load Estimation - Test Building.docx', 'hvac: Word saves ' + hw.name + ' (.docx, not .doc)');

@@ -54,6 +54,37 @@ var WOODLAND_MO_FULL = [
 ];
 var WOODLAND_MO_ABBR = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 
+// The names of setpoint options in a sentence: "Option B and Option C", or short "Options B and C".
+function _wdOptionNames(options, short) {
+  var names = options.map(function (o) { return short ? o.letter : 'Option ' + o.letter; });
+  var list = names.length > 1 ? names.slice(0, -1).join(', ') + ' and ' + names[names.length - 1] : names[0];
+  return short ? (names.length > 1 ? 'Options ' : 'Option ') + list : list;
+}
+// Why the options of the comparison page differ. The words follow the typed setpoints: from the first option to the last the occupied heating setpoint goes up (fewer Therms saved)
+// or down (more Therms saved), and the occupied cooling setpoint goes up (more cooling saved) or down (less). Setpoints with no one direction get the general rule.
+function _wdOptionsDifference(options) {
+  if (options.length < 2) return '';
+  var direction = function (field) {
+    var signs = options.slice(1).map(function (o, i) { return Math.sign(o[field] - options[i][field]); });
+    return signs.every(function (sign) { return sign === signs[0]; }) ? signs[0] : null;
+  };
+  var heat = direction('heatSP'), cool = direction('coolSP');
+  var heatText = {
+    '1': 'Each option that raises the occupied heating setpoint further adds more occupied-hours heating energy, which is subtracted from the fixed annual unoccupied setback savings and reduces the net heating Therms saved; ',
+    '-1': 'Each option that lowers the occupied heating setpoint further saves more occupied-hours heating energy, which is added to the fixed annual unoccupied setback savings and increases the net heating Therms saved; ',
+    '0': 'The occupied heating setpoint is the same in every option, so the net heating Therms saved are the same; ',
+  }[heat] || 'A higher occupied heating setpoint adds occupied-hours heating energy and reduces the net heating Therms saved, and a lower one increases them; ';
+  var coolText = {
+    '1': 'each option that raises the occupied cooling setpoint further increases cooling energy and demand savings. ',
+    '-1': 'each option that lowers the occupied cooling setpoint further reduces cooling energy and demand savings. ',
+    '0': 'the occupied cooling setpoint is the same in every option, so the cooling energy and demand savings are the same. ',
+  }[cool] || 'a higher occupied cooling setpoint increases cooling energy and demand savings, and a lower one reduces them. ';
+  var others = _wdOptionNames(options.slice(1)), save = options.length > 2 ? ' below save ' : ' below saves ';
+  var why = heat && cool
+    ? 'That is why ' + others + save + (heat > 0 ? 'fewer' : 'more') + ' heating Therms than Option ' + options[0].letter + ' while saving ' + (cool > 0 ? 'more cooling kWh and more demand kW. ' : 'less cooling kWh and less demand kW. ')
+    : '';
+  return heatText + coolText + why;
+}
 // -----------------------------------------------------------------------
 // WD_TEXT — the ONE source of every narrative sentence in this report (2026-09-22). The HTML
 // pages AND the client-B xlsx exporter() both read from here, so the client sees identical
@@ -213,7 +244,10 @@ var WD_TEXT = {
       _wdN(cfg.clientSharePct, 0) +
       '% to the client and ' +
       _wdN(100 - cfg.clientSharePct, 0) +
-      '% to CSC of the annual dollars saved. Each option that raises the occupied heating setpoint further adds more occupied-hours heating energy, which is subtracted from the fixed annual unoccupied setback savings and reduces the net heating Therms saved; each option that raises the occupied cooling setpoint further increases cooling energy and demand savings. That is why Option B and Option C below save fewer heating Therms than Option A while saving more cooling kWh and more demand kW. Demand kW Saved is the sum of the summer months’ billed-demand reductions (see the sample calculations below each row), representing total demand-charge impact across the summer billing months rather than a single peak kW value. Option A’s full month-by-month calculation, with the method spelled out for every line, is shown on the preceding page; Options B and C follow the same method with their own setpoints and rates.'
+      '% to CSC of the annual dollars saved. ' +
+      _wdOptionsDifference(cfg.options) +
+      'Demand kW Saved is the sum of the summer months’ billed-demand reductions (see the sample calculations below each row), representing total demand-charge impact across the summer billing months rather than a single peak kW value. Option A’s full month-by-month calculation, with the method spelled out for every line, is shown on the preceding page' +
+      (cfg.options.length > 1 ? '; ' + _wdOptionNames(cfg.options.slice(1), true) + ' follow' + (cfg.options.length === 2 ? 's' : '') + ' the same method with ' + (cfg.options.length === 2 ? 'its' : 'their') + ' own setpoints and rates.' : '.')
     );
   },
   chartsIntro: function (cfg) {
@@ -1380,7 +1414,10 @@ function wdRenderReport(projId, buildingId) {
   data._woodland = true;
   window._currentReportData = data;
   // The page titles are the sections: they are numbered and the contents page is page 2 when the report has more than 5 pages (_rptFinishPages).
-  var html = _rptFinishPages(generateWoodlandReportHTML(data), { data: data, titleSections: true, tocPage: { data: { project: data.project }, letterhead: false } });
+  // All text is 10 pt or more: a page that is too tall at that size continues on the next page (_rptQRepackPages).
+  var html = _rptQBuildAtFloor(function () {
+    return _rptFinishPages(_rptQRepackPages(generateWoodlandReportHTML(data), { project: data.project }), { data: data, titleSections: true, tocPage: { data: { project: data.project }, letterhead: false } });
+  });
   showReportOverlay(html, data.building.name + ' — Baseline & BAS Savings Report');
   var xlsxBtn = document.getElementById('rptXlsxBtn');
   if (xlsxBtn) xlsxBtn.style.display = '';
@@ -1559,13 +1596,16 @@ function rptPageWoodlandBills(n, d) {
     // Average Billing Days = mean over the rows that have days (Total / daysRowCount), not / 12.
     sums[0].avgSum = daysRowCount ? (sums[0].sum * (bl.rows.length || 1)) / daysRowCount : 0;
     var totAvg = _rptTotalAvgRow(sums, 'TOTAL (Annual)', bl.rows.length || 1);
-    return (
+    // The 10 columns of the electric bills do not fit one page width at 10 pt: two tables, the month in both.
+    return _rptQSplitWideTables(
       '<table class="rpt-table rpt-table-compact rpt-mp-dense"><thead>' +
-      head +
-      '</thead><tbody>' +
-      rowsHtml +
-      totAvg +
-      '</tbody></table>'
+        head +
+        '</thead><tbody>' +
+        rowsHtml +
+        totAvg +
+        '</tbody></table>',
+      8,
+      1,
     );
   }
   var _elecReconciliation = null;
@@ -1791,7 +1831,7 @@ function rptPageWoodlandSummary(n, d) {
   var tbl = d.siteBuilding
     ? rptBuildBaselineDataTable(d.siteBuilding, { project: d.project, reportOptions: null }, { has: d.baselineHas })
     : '';
-  body += tbl || '<div class="rpt-su">No baseline month data is available for this building.</div>';
+  body += tbl ? _rptQSplitWideTables(tbl, 10, 1) : '<div class="rpt-su">No baseline month data is available for this building.</div>';
   if (tbl) {
     body +=
       '<div class="rpt-su" style="font-size:10px">' +
@@ -2306,11 +2346,14 @@ function _woodlandGroupedBarSVG(options, series, title, unitFmt) {
     });
   });
   if (maxVal === 0) maxVal = 1;
+  var axisStep = _rptAxisStep(maxVal, 5);
+  var axisSteps = Math.ceil(maxVal / axisStep - 1e-9);
+  maxVal = axisStep * axisSteps;
 
   var gridLines = '',
     yLabels = '';
-  for (var gi = 0; gi <= 4; gi++) {
-    var gv = (maxVal / 4) * gi;
+  for (var gi = 0; gi <= axisSteps; gi++) {
+    var gv = axisStep * gi;
     var gy = padT + chartH - (gv / maxVal) * chartH;
     gridLines +=
       '<line x1="' +
@@ -3387,6 +3430,7 @@ async function exportWoodlandReportToXlsx(data) {
     }
   }
 
+  fillFormulaResults(wb); // lib/xlsx-formulas.js
   var buf = await wb.xlsx.writeBuffer();
   var blob = new Blob([buf], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
   var url = URL.createObjectURL(blob);

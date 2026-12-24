@@ -43,12 +43,23 @@ async function pdfText(buf) {
   const pdfjs = await import('file:///' + path.join(NODE_LIBS, 'pdfjs-dist', 'legacy', 'build', 'pdf.mjs').split(path.sep).join('/'));
   const doc = await pdfjs.getDocument({ data: new Uint8Array(buf), useSystemFonts: true, verbosity: 0 }).promise;
   let out = '';
+  const pageTexts = [];
   for (let i = 1; i <= doc.numPages; i++) {
     const pg = await doc.getPage(i);
     const tc = await pg.getTextContent();
-    out += tc.items.map((x) => x.str).join(' ') + '\n';
+    pageTexts.push(tc.items.map((x) => x.str).join(' '));
+    out += pageTexts[i - 1] + '\n';
   }
-  return { text: out, pages: doc.numPages };
+  return { text: out, pages: doc.numPages, pageTexts };
+}
+// pageNumberProblems(pdf): pdf = the result of pdfText. Every page of a report prints its own number once: page 3 of 12 says "Page 3 of 12". Two numbers on a page = two pages printed
+// on top of each other; no number, or a wrong total = a page printed twice or lost.
+function pageNumberProblems(pdf) {
+  return pdf.pageTexts.map((text, i) => {
+    const printed = (text.replace(/\s+/g, ' ').match(/Page \d+ of \d+/g) || []).join(' and ');
+    const known = 'Page ' + (i + 1) + ' of ' + pdf.pages;
+    return printed === known ? '' : 'PDF page ' + (i + 1) + ' prints "' + (printed || 'no page number') + '", known "' + known + '"';
+  }).filter(Boolean);
 }
 
 // The figures of a text: dollar amounts, numbers with a thousands comma or a decimal point, percents. Sign and "$" are kept off, so a minus sign
@@ -148,4 +159,4 @@ function rpt(S, h) {
   return r;
 }
 
-module.exports = { REPO, ID, lib, seed, NODE_LIBS, harness: c11.harness, ui: c11.ui, makeBackup, docxText, pdfText, figures, missingFigures, pageTextInPage, rpt, ymd: c11.ymd, stripUid: c11.stripUid };
+module.exports = { REPO, ID, lib, seed, NODE_LIBS, harness: c11.harness, ui: c11.ui, makeBackup, docxText, pdfText, pageNumberProblems, figures, missingFigures, pageTextInPage, rpt, ymd: c11.ymd, stripUid: c11.stripUid };

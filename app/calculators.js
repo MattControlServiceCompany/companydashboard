@@ -469,6 +469,7 @@ function resolveHvacLoadData(projId, b) {
     gasArr: nulls(),
     billRates: { kwh: Array(12).fill(0), kw: Array(12).fill(0), gas: Array(12).fill(0) },
     billTherms: 0,
+    propaneTherms: 0, // the part of therms that is propane: the gas labels name it (hvlGasName)
     enduse: computeHvacEnduse(nulls(), nulls(), nulls()),
     demand: computeHvacDemand(nulls(), nulls(), []),
   };
@@ -481,7 +482,7 @@ function resolveHvacLoadData(projId, b) {
     (b.meters || []).some((m) => m.commodity === 'Electric' || m.commodity === 'Gas' || m.commodity === 'Propane')
   )
     out.label = 'All electric and gas meters of this building are excluded from the baseline';
-  const bills = { kwh: 0, kw: 0, therms: 0, elecByMo: {}, gasByMo: {}, kwByMo: {} };
+  const bills = { kwh: 0, kw: 0, therms: 0, propaneTherms: 0, elecByMo: {}, gasByMo: {}, kwByMo: {} };
   for (let mo = 0; mo < 12; mo++) {
     const eb = eByMo[mo];
     if (eb && elecBillMo[mo]) {
@@ -516,6 +517,7 @@ function resolveHvacLoadData(projId, b) {
       // gallons -> therms (THERMS_PER_GAL_PROPANE) so propane rolls up into the same gas total
       const thermsEq = (pb.gallons || 0) * THERMS_PER_GAL_PROPANE;
       bills.therms += thermsEq;
+      bills.propaneTherms += thermsEq;
       bills.gasByMo[mo] = (bills.gasByMo[mo] || 0) + thermsEq;
       out.gasArr[mo] = (out.gasArr[mo] || 0) + thermsEq;
     }
@@ -541,7 +543,8 @@ function resolveHvacLoadData(projId, b) {
     out.source = 'annual';
     out.kwh = out.quick.kwh;
     out.kw = out.quick.peakKw;
-    out.therms = out.quick.therms + out.quick.propaneGal * THERMS_PER_GAL_PROPANE;
+    out.propaneTherms = out.quick.propaneGal * THERMS_PER_GAL_PROPANE;
+    out.therms = out.quick.therms + out.propaneTherms;
     out.quickUsed = true;
     out.label = 'From annual totals you entered' + (out.quick.year ? ' (' + out.quick.year + ')' : '');
   }
@@ -2105,6 +2108,40 @@ function hvacLoadBenchFill(projId) {
           </div>`;
 }
 
+// _hvlFitMonths - the monthly split of the annual parts (cooling, heating, other) that agrees with both totals: the parts of a month add up to the
+// bill of that month, and the 12 months of a part add up to its annual total, so the monthly table and the summary never show two different
+// numbers for the same part. parts = one array of 12 per part, already shaped over the year; the LAST part is "other": it takes a month that no
+// shape fills. It scales the parts to their totals and the months to their bills in turn until both agree. When both cannot agree (more heating
+// than the bills of the heating months hold), the months still equal the bills.
+function _hvlFitMonths(parts, billByMonth) {
+  const partTotals = parts.map((part) => part.reduce((sum, v) => sum + v, 0));
+  const billTotal = billByMonth.reduce((sum, v) => sum + v, 0);
+  const allParts = partTotals.reduce((sum, v) => sum + v, 0);
+  const fitted = parts.map((part) => part.slice());
+  const other = fitted[fitted.length - 1];
+  for (let pass = 0; pass < 500; pass++) {
+    fitted.forEach((part, p) => {
+      const now = part.reduce((sum, v) => sum + v, 0);
+      const want = allParts > 0 ? (partTotals[p] * billTotal) / allParts : 0;
+      if (now > 0) part.forEach((v, mo) => (part[mo] = (v * want) / now));
+    });
+    let worst = 0;
+    billByMonth.forEach((bill, mo) => {
+      const now = fitted.reduce((sum, part) => sum + part[mo], 0);
+      worst = Math.max(worst, Math.abs(now - bill));
+      if (now > 0) fitted.forEach((part) => (part[mo] = (part[mo] * bill) / now));
+      else other[mo] = bill;
+    });
+    if (worst < 1e-6) break;
+  }
+  return fitted;
+}
+
+// hvlGasName - the name of the gas total: propane is named when a part of the therms is propane.
+function hvlGasName(est) {
+  return est.propaneTherms > 0 ? 'Natural Gas and Propane' : 'Natural Gas';
+}
+
 // computeHvacLoadEstimate — the ONE calculation of a building's HVAC Load Estimate. Pure: the data comes from
 // resolveHvacLoadData (resolved), the method inputs from `inputs` (field name -> value, the same fields
 // _hvlFieldsFor lists; the tab passes what is on screen, the one-time migration passes saved or default
@@ -2181,9 +2218,12 @@ function computeHvacLoadEstimate(method, resolved, inputs, sqft) {
     if (estimatedTotalKwh > 0) {
       hvacKwhPct = ((coolKwh + heatKwhElec) / estimatedTotalKwh) * 100;
     } else hvacKwhPct = 0;
+    // The connected cooling kW against the kW of one month: the highest billed month, or the peak that was entered. totalKw of bills is the
+    // SUM of the monthly kW (12 demand charges), so it is never the base of this share.
+    const peakMonthKw = isAnnual ? totalKw : Math.max(0, ...Object.values(_hvlKwByMo));
     hvacKwPct =
       coolTons > 0
-        ? Math.min(70, ((coolTons * coolKwTon) / Math.max(estimatedTotalKw || 1, estimatedTotalKwh / 2000)) * 100)
+        ? Math.min(70, ((coolTons * coolKwTon) / Math.max(peakMonthKw || 1, estimatedTotalKwh / 2000)) * 100)
         : 50;
     if (estimatedTotalGas > 0) {
       hvacGasPct = (heatGas / estimatedTotalGas) * 100;
@@ -2259,18 +2299,7 @@ function computeHvacLoadEstimate(method, resolved, inputs, sqft) {
     monthlyNonHvacKwh = _rawNonH.slice();
     const hasBaselineKwh = Object.keys(_hvlElecByMo).length >= 3;
     if (hasBaselineKwh) {
-      for (let i = 0; i < 12; i++) {
-        const actual = _hvlElecByMo[i] || 0;
-        const shaped = _rawCool[i] + _rawHeat[i] + _rawNonH[i];
-        if (shaped > 0 && actual > 0) {
-          const scale = actual / shaped;
-          monthlyCoolKwh[i] = _rawCool[i] * scale;
-          monthlyHeatKwh[i] = _rawHeat[i] * scale;
-          monthlyNonHvacKwh[i] = _rawNonH[i] * scale;
-        } else if (actual > 0) {
-          monthlyNonHvacKwh[i] = actual;
-        }
-      }
+      [monthlyCoolKwh, monthlyHeatKwh, monthlyNonHvacKwh] = _hvlFitMonths([_rawCool, _rawHeat, _rawNonH], months.map((_, i) => _hvlElecByMo[i] || 0));
     }
     if (measuredElec) {
       // Measured months: HVAC kWh of a month = the bill above the baseload, so the 12 months add up to the annual
@@ -2305,17 +2334,7 @@ function computeHvacLoadEstimate(method, resolved, inputs, sqft) {
     monthlyNonHvacGas = _rawGasNon.slice();
     const hasBaselineGas = Object.keys(_hvlGasByMo).length >= 3;
     if (hasBaselineGas) {
-      for (let i = 0; i < 12; i++) {
-        const actual = _hvlGasByMo[i] || 0;
-        const shaped = _rawGasHvac[i] + _rawGasNon[i];
-        if (shaped > 0 && actual > 0) {
-          const scale = actual / shaped;
-          monthlyHvacGas[i] = _rawGasHvac[i] * scale;
-          monthlyNonHvacGas[i] = _rawGasNon[i] * scale;
-        } else if (actual > 0) {
-          monthlyNonHvacGas[i] = actual;
-        }
-      }
+      [monthlyHvacGas, monthlyNonHvacGas] = _hvlFitMonths([_rawGasHvac, _rawGasNon], months.map((_, i) => _hvlGasByMo[i] || 0));
     }
     if (measuredGas) {
       for (let i = 0; i < 12; i++) {
@@ -2354,6 +2373,7 @@ function computeHvacLoadEstimate(method, resolved, inputs, sqft) {
     totalKwh: estimatedTotalKwh,
     totalKw: estimatedTotalKw,
     totalGas: estimatedTotalGas,
+    propaneTherms: resolved.propaneTherms || 0,
     monthlyCoolKwh,
     monthlyHeatKwh,
     monthlyNonHvacKwh,
@@ -2463,7 +2483,7 @@ function hvacLoadCalc(projId) {
                   <div class="hvl-basis" data-basis="hvacKw" style="font-size:11px;color:var(--text3);margin-top:6px">${_escHtml(hvlBasisLabel(est.basis.hvacKw))}</div>
                 </div>
                 <div class="card" style="background:var(--s1);padding:14px;text-align:center">
-                  <div style="font-size:11px;color:var(--text3);text-transform:uppercase;letter-spacing:.6px">Gas Therms/yr</div>
+                  <div style="font-size:11px;color:var(--text3);text-transform:uppercase;letter-spacing:.6px">${hvlGasName(est)} Therms/yr</div>
                   <div style="font-size:22px;font-weight:800;font-family:var(--mono);color:var(--text);margin:4px 0">${fmt(estimatedTotalGas)}</div>
                   <div style="display:flex;justify-content:center;gap:12px;margin-top:6px">
                     <div><span style="display:inline-block;width:8px;height:8px;border-radius:2px;background:var(--accent);margin-right:4px"></span><span style="font-size:11px;color:var(--text2)">HVAC ${pct(hvacGasPct)}</span></div>
@@ -2489,9 +2509,9 @@ function hvacLoadCalc(projId) {
                     <tr><td style="font-weight:600;color:var(--teal)">Non-HVAC kW</td>${monthlyNonHvacKw.map((v) => `<td style="text-align:right;font-family:var(--mono);font-size:11px">${fmt(v)}</td>`).join('')}<td style="text-align:right;font-weight:700;font-family:var(--mono)">${fmt(monthlyNonHvacKw.reduce((s, v) => s + v, 0))}</td></tr>
                     <tr style="border-top:2px solid var(--border2)"><td style="font-weight:800">Total kW</td>${monthlyTotalKw.map((v) => `<td style="text-align:right;font-family:var(--mono);font-size:11px;font-weight:700">${fmt(v)}</td>`).join('')}<td style="text-align:right;font-weight:800;font-family:var(--mono);color:var(--em)">${fmt(monthlyTotalKw.reduce((s, v) => s + v, 0))}</td></tr>
                     <tr><td colspan="${months.length + 2}" style="height:8px;border:none"></td></tr>
-                    <tr style="background:rgba(244,63,94,0.05)"><td style="font-weight:600">HVAC Gas Therms</td>${monthlyHvacGas.map((v) => `<td style="text-align:right;font-family:var(--mono);font-size:11px">${fmt(v)}</td>`).join('')}<td style="text-align:right;font-weight:700;font-family:var(--mono)">${fmt(monthlyHvacGas.reduce((s, v) => s + v, 0))}</td></tr>
-                    <tr><td style="font-weight:600;color:var(--teal)">Non-HVAC Gas Therms</td>${monthlyNonHvacGas.map((v) => `<td style="text-align:right;font-family:var(--mono);font-size:11px">${fmt(v)}</td>`).join('')}<td style="text-align:right;font-weight:700;font-family:var(--mono)">${fmt(monthlyNonHvacGas.reduce((s, v) => s + v, 0))}</td></tr>
-                    <tr style="border-top:2px solid var(--border2)"><td style="font-weight:800">Total Gas Therms</td>${months.map((_, i) => `<td style="text-align:right;font-family:var(--mono);font-size:11px;font-weight:700">${fmt(monthlyHvacGas[i] + monthlyNonHvacGas[i])}</td>`).join('')}<td style="text-align:right;font-weight:800;font-family:var(--mono);color:var(--em)">${fmt(estimatedTotalGas)}</td></tr>
+                    <tr style="background:rgba(244,63,94,0.05)"><td style="font-weight:600">HVAC ${hvlGasName(est)} Therms</td>${monthlyHvacGas.map((v) => `<td style="text-align:right;font-family:var(--mono);font-size:11px">${fmt(v)}</td>`).join('')}<td style="text-align:right;font-weight:700;font-family:var(--mono)">${fmt(monthlyHvacGas.reduce((s, v) => s + v, 0))}</td></tr>
+                    <tr><td style="font-weight:600;color:var(--teal)">Non-HVAC ${hvlGasName(est)} Therms</td>${monthlyNonHvacGas.map((v) => `<td style="text-align:right;font-family:var(--mono);font-size:11px">${fmt(v)}</td>`).join('')}<td style="text-align:right;font-weight:700;font-family:var(--mono)">${fmt(monthlyNonHvacGas.reduce((s, v) => s + v, 0))}</td></tr>
+                    <tr style="border-top:2px solid var(--border2)"><td style="font-weight:800">Total ${hvlGasName(est)} Therms</td>${months.map((_, i) => `<td style="text-align:right;font-family:var(--mono);font-size:11px;font-weight:700">${fmt(monthlyHvacGas[i] + monthlyNonHvacGas[i])}</td>`).join('')}<td style="text-align:right;font-weight:800;font-family:var(--mono);color:var(--em)">${fmt(estimatedTotalGas)}</td></tr>
                   </tbody>
                 </table>
               </div>`}
@@ -2829,7 +2849,9 @@ function _hvlBuildExportData(projId) {
   const savedInputs = (stored && stored.inputs && stored.inputs[est.method]) || {};
   const inputs = _hvlFieldsFor(est.method).map((f) => {
     const el = document.getElementById(`${prefix}${f}-${projId}`);
-    const val = el ? el.value : (savedInputs[f] ?? '');
+    // A list prints the words of the chosen item (Natural Gas), not its stored code (gas).
+    const chosen = el && el.selectedOptions && el.selectedOptions[0];
+    const val = chosen ? chosen.textContent.trim() : el ? el.value : (savedInputs[f] ?? '');
     return { label: _HVL_FIELD_LABELS[f] || f, value: val, source: 'HVAC Load Estimation — ' + methodLabel + ' tab' };
   });
 
@@ -2924,7 +2946,7 @@ async function hvacLoadExportXlsx(projId) {
       Math.round(est.nonHvacKw * 10) / 10,
       Math.round(est.totalKw * 10) / 10,
     ],
-    ['Natural Gas (Therms)', Math.round(est.hvacGasT), Math.round(est.nonHvacGas), Math.round(est.totalGas)],
+    [hvlGasName(est) + ' (Therms)', Math.round(est.hvacGasT), Math.round(est.nonHvacGas), Math.round(est.totalGas)],
   ];
   if (data.options.length) {
     summaryRows.push(
@@ -2935,7 +2957,7 @@ async function hvacLoadExportXlsx(projId) {
         'Occupied Cooling (°F)',
         'Electricity Saved (kWh/yr)',
         'Electric Demand Saved (kW)',
-        'Natural Gas Saved (Therms/yr)',
+        hvlGasName(est) + ' Saved (Therms/yr)',
         'Cost Saved ($/yr)',
       ],
     );
@@ -2974,8 +2996,8 @@ async function hvacLoadExportXlsx(projId) {
     addRow('Heating and Cooling Electric Demand (kW)', est.monthlyHvacKw);
     addRow('Other Electric Demand (kW)', est.monthlyNonHvacKw);
     addRow('Total Electric Demand (kW)', est.monthlyTotalKw);
-    addRow('Heating and Cooling Natural Gas (Therms)', est.monthlyHvacGas);
-    addRow('Other Natural Gas (Therms)', est.monthlyNonHvacGas);
+    addRow('Heating and Cooling ' + hvlGasName(est) + ' (Therms)', est.monthlyHvacGas);
+    addRow('Other ' + hvlGasName(est) + ' (Therms)', est.monthlyNonHvacGas);
     XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(monthlyRows), 'Monthly Breakdown');
   }
 
@@ -2994,7 +3016,7 @@ async function hvacLoadExportXlsx(projId) {
       Math.round((est.totalKw - data.billed.kw) * 10) / 10,
     ],
     [
-      'Natural Gas (Therms)',
+      hvlGasName(est) + ' (Therms)',
       Math.round(est.totalGas),
       Math.round(data.billed.gas),
       Math.round(est.totalGas - data.billed.gas),
@@ -3002,53 +3024,66 @@ async function hvacLoadExportXlsx(projId) {
   ];
   if (data.billed) XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(reconRows), 'Reconciliation');
 
-  const fname = 'HVAC Load Estimation - ' + data.buildingName.replace(/[\\/:*?"<>|]/g, '') + '.xlsx';
-  XLSX.writeFile(wb, fname);
+  XLSX.writeFile(wb, hvacFileName(data.buildingName, '.xlsx'));
   showToast('Exported to Excel ✓');
 }
 
-/* ── Shared HTML content used by both the Word and PDF exports ── */
+/* ── Shared HTML content used by both the Word and PDF exports: the headings and tables under the title, in the table style of every report (.rpt-table) ── */
 function _hvlExportBodyHtml(data) {
   const est = data.est;
   const fmt = (n) => Math.round(n).toLocaleString();
   const fmt1 = (n) => (Math.round(n * 10) / 10).toLocaleString();
   const money = (n) =>
     '$' + (Math.round(n * 100) / 100).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-  let h = '';
-  h += `<h1>HVAC Load Estimation</h1>`;
-  h += `<table class="hvl-x-meta"><tr><td>Building</td><td>${_escHtml(data.buildingName)}</td></tr>`;
-  h += `<tr><td>Method</td><td>${_escHtml(data.method)}</td></tr>`;
-  h += `<tr><td>Where the numbers come from</td><td>${_escHtml(data.sourceLabel)}</td></tr>`;
-  h += `<tr><td>How heating and cooling electricity was found</td><td>${_escHtml(data.basisLabel.kwh)}</td></tr>`;
-  h += `<tr><td>How heating and cooling demand was found</td><td>${_escHtml(data.basisLabel.kw)}</td></tr>`;
-  h += `<tr><td>How heating gas was found</td><td>${_escHtml(data.basisLabel.gas)}</td></tr>`;
-  h += `<tr><td>Generated</td><td>${_escHtml(data.generatedAt.toLocaleString())}</td></tr>`;
-  h += `<tr><td>Last Saved</td><td>${_escHtml(data.savedAt ? data.savedAt.toLocaleString() : 'Not saved yet')}</td></tr></table>`;
+  // One table: heads = the head texts, rows = arrays of cell texts; the columns from firstNumber on are numbers (right aligned).
+  const table = (heads, rows, firstNumber = 1) => {
+    const cell = (tag, text, i) => `<${tag}${i >= firstNumber ? ' class="rpt-n"' : ''}>${_escHtml(text)}</${tag}>`;
+    return `<table class="rpt-table rpt-table-wrap"><thead><tr>${heads.map((t, i) => cell('th', t, i)).join('')}</tr></thead><tbody>${rows.map((r) => `<tr>${r.map((t, i) => cell('td', t, i)).join('')}</tr>`).join('')}</tbody></table>`;
+  };
+  const gasName = hvlGasName(est);
+  let h = table(
+    ['Item', 'Value'],
+    [
+      ['Building', data.buildingName],
+      ['Method', data.method],
+      ['Where the numbers come from', data.sourceLabel],
+      ['How heating and cooling electricity was found', data.basisLabel.kwh],
+      ['How heating and cooling demand was found', data.basisLabel.kw],
+      ['How heating gas was found', data.basisLabel.gas],
+      ['Generated', data.generatedAt.toLocaleString()],
+      ['Last Saved', data.savedAt ? data.savedAt.toLocaleString() : 'Not saved yet'],
+    ],
+    2,
+  );
 
   h += `<h2>Summary</h2>`;
-  h += `<table class="hvl-x-tbl"><tr><th>Annual Total</th><th>Heating and Cooling</th><th>Other</th><th>Total</th></tr>`;
-  h += `<tr><td>Electricity (kWh)</td><td>${fmt(est.hvacKwh)}</td><td>${fmt(est.nonHvacKwh)}</td><td>${fmt(est.totalKwh)}</td></tr>`;
-  h += `<tr><td>Electric Demand (kW)</td><td>${fmt1(est.hvacKw)}</td><td>${fmt1(est.nonHvacKw)}</td><td>${fmt1(est.totalKw)}</td></tr>`;
-  h += `<tr><td>Natural Gas (Therms)</td><td>${fmt(est.hvacGasT)}</td><td>${fmt(est.nonHvacGas)}</td><td>${fmt(est.totalGas)}</td></tr></table>`;
+  h += table(
+    ['Annual Total', 'Heating and Cooling', 'Other', 'Total'],
+    [
+      ['Electricity (kWh)', fmt(est.hvacKwh), fmt(est.nonHvacKwh), fmt(est.totalKwh)],
+      ['Electric Demand (kW)', fmt1(est.hvacKw), fmt1(est.nonHvacKw), fmt1(est.totalKw)],
+      [gasName + ' (Therms)', fmt(est.hvacGasT), fmt(est.nonHvacGas), fmt(est.totalGas)],
+    ],
+  );
 
   if (data.options.length) {
     h += `<h2>Setpoint Savings Options</h2>`;
-    h += `<table class="hvl-x-tbl"><tr><th>Option</th><th>Occupied Heating</th><th>Occupied Cooling</th><th>Electricity Saved</th><th>Electric Demand Saved</th><th>Natural Gas Saved</th><th>Cost Saved</th></tr>`;
-    data.options.forEach((o) => {
-      h += `<tr><td>Option ${_escHtml(o.letter)}</td><td>${_escHtml(o.heatSP)}°F</td><td>${_escHtml(o.coolSP)}°F</td><td>${fmt(o.annualKwh)} kWh/yr</td><td>${fmt1(o.annualKw)} kW</td><td>${fmt(o.annualGas)} Therms/yr</td><td>${money(o.dollar)}/yr</td></tr>`;
-    });
-    h += `</table>`;
+    h += table(
+      ['Option', 'Occupied Heating', 'Occupied Cooling', 'Electricity Saved', 'Electric Demand Saved', gasName + ' Saved', 'Cost Saved'],
+      data.options.map((o) => ['Option ' + o.letter, o.heatSP + '°F', o.coolSP + '°F', fmt(o.annualKwh) + ' kWh/yr', fmt1(o.annualKw) + ' kW', fmt(o.annualGas) + ' Therms/yr', money(o.dollar) + '/yr']),
+    );
   } else if (data.optionsMissing.length) {
     h += `<h2>Setpoint Savings Options</h2><p>The following inputs are needed before savings options can be shown:</p><ul>`;
     data.optionsMissing.forEach((m) => (h += `<li>${_escHtml(m.label)}</li>`));
     h += `</ul>`;
   }
 
-  h += `<h2>Inputs</h2><table class="hvl-x-tbl"><tr><th>Input</th><th>Value</th><th>Source</th></tr>`;
-  data.inputs.forEach(
-    (i) => (h += `<tr><td>${_escHtml(i.label)}</td><td>${_escHtml(i.value)}</td><td>${_escHtml(i.source)}</td></tr>`),
+  h += `<h2>Inputs</h2>`;
+  h += table(
+    ['Input', 'Value', 'Source'],
+    data.inputs.map((i) => [i.label, i.value, i.source]),
+    3,
   );
-  h += `</table>`;
 
   if (est.monthly) {
     // All text is at least 10 pt (Matt 2026-12-18, never shrunk to fit): 14 columns do not fit one row, so the months are two tables, January to June and July to December with the annual total.
@@ -3059,116 +3094,59 @@ function _hvlExportBodyHtml(data) {
       ['Heating and Cooling Electric Demand (kW)', est.monthlyHvacKw],
       ['Other Electric Demand (kW)', est.monthlyNonHvacKw],
       ['Total Electric Demand (kW)', est.monthlyTotalKw],
-      ['Heating and Cooling Natural Gas (Therms)', est.monthlyHvacGas],
-      ['Other Natural Gas (Therms)', est.monthlyNonHvacGas],
+      ['Heating and Cooling ' + gasName + ' (Therms)', est.monthlyHvacGas],
+      ['Other ' + gasName + ' (Therms)', est.monthlyNonHvacGas],
     ];
-    h += `<h2>Monthly Breakdown</h2>`;
     [0, 6].forEach((from) => {
-      h += `<table class="hvl-x-tbl hvl-x-monthly"><tr><th>Category</th>${_HVL_MONTHS_FULL.slice(from, from + 6).map((m) => `<th>${m.slice(0, 3)}</th>`).join('')}${from ? '<th>Annual</th>' : ''}</tr>`;
-      monthlyRows.forEach(([label, arr]) => {
-        h += `<tr><td>${_escHtml(label)}</td>${arr.slice(from, from + 6).map((v) => `<td>${fmt1(v)}</td>`).join('')}${from ? `<td><strong>${fmt1(arr.reduce((s, v) => s + v, 0))}</strong></td>` : ''}</tr>`;
-      });
-      h += `</table>`;
+      h += `<h2>Monthly Breakdown: ${from ? 'July to December' : 'January to June'}</h2>`; // a heading between the tables: Word joins two tables that touch
+      h += table(
+        ['Category', ..._HVL_MONTHS_FULL.slice(from, from + 6).map((m) => m.slice(0, 3)), ...(from ? ['Annual'] : [])],
+        monthlyRows.map(([label, arr]) => [label, ...arr.slice(from, from + 6).map(fmt1), ...(from ? [fmt1(arr.reduce((s, v) => s + v, 0))] : [])]),
+      );
     });
   }
 
   if (data.billed) {
-      h += `<h2>Reconciliation to Billed Baseline</h2><table class="hvl-x-tbl"><tr><th></th><th>Estimate</th><th>Billed Baseline</th><th>Difference</th></tr>`;
-      h += `<tr><td>Electricity (kWh)</td><td>${fmt(est.totalKwh)}</td><td>${fmt(data.billed.kwh)}</td><td>${fmt(est.totalKwh - data.billed.kwh)}</td></tr>`;
-      h += `<tr><td>Electric Demand (kW)</td><td>${fmt1(est.totalKw)}</td><td>${fmt1(data.billed.kw)}</td><td>${fmt1(est.totalKw - data.billed.kw)}</td></tr>`;
-      h += `<tr><td>Natural Gas (Therms)</td><td>${fmt(est.totalGas)}</td><td>${fmt(data.billed.gas)}</td><td>${fmt(est.totalGas - data.billed.gas)}</td></tr>`;
-      h += `</table>`;
+    h += `<h2>Reconciliation to Billed Baseline</h2>`;
+    h += table(
+      ['Annual Total', 'Estimate', 'Billed Baseline', 'Difference'],
+      [
+        ['Electricity (kWh)', fmt(est.totalKwh), fmt(data.billed.kwh), fmt(est.totalKwh - data.billed.kwh)],
+        ['Electric Demand (kW)', fmt1(est.totalKw), fmt1(data.billed.kw), fmt1(est.totalKw - data.billed.kw)],
+        [gasName + ' (Therms)', fmt(est.totalGas), fmt(data.billed.gas), fmt(est.totalGas - data.billed.gas)],
+      ],
+    );
   }
   return h;
 }
-const _HVL_EXPORT_CSS = `
-  body{font-family:Arial, sans-serif; color:#000000; margin:0; padding:24px;}
-  h1{font-size:24px;margin:0 0 12px 0;}
-  h2{font-size:17.34px;margin:20px 0 8px 0;}
-  p,ul,li{font-size:13.34px;}
-  table.hvl-x-meta td{padding:2px 8px 2px 0;font-size:13.34px;}
-  table.hvl-x-meta td:first-child{font-weight:700;color:#000000;}
-  table.hvl-x-tbl{border-collapse:collapse;width:100%;font-size:13.34px;margin-bottom:8px;}
-  table.hvl-x-tbl th, table.hvl-x-tbl td{border:1px solid #999;padding:4px 6px;text-align:right;}
-  table.hvl-x-tbl th:first-child, table.hvl-x-tbl td:first-child{text-align:left;}
-  table.hvl-x-tbl th{background:#eee;}
-  table.hvl-x-monthly th, table.hvl-x-monthly td{font-size:13.34px;padding:3px 4px;}
-`;
 
-/* ── Word export (.docx, the shared docx path: _docxTranslatePages + _docxAssemble in app/docx-writer.js) ── */
-async function hvacLoadExportWord(projId) {
+/* ── Word and PDF export: report pages (rptPage, packed at the 10 pt floor) in their own element, saved by the shared report exports ── */
+// save = exportReportToDocx (app/report-engine.js) or downloadReportPdf (app/report-pdf.js); both read window._currentReportData.
+async function _hvlExportReportPages(projId, save) {
   const data = _hvlExportGuard(projId);
   if (!data) return;
-  if (typeof _docxTranslatePages !== 'function' || typeof _docxAssemble !== 'function') {
-    showToast('Word export is unavailable: docx-writer.js did not load', 'error');
-    return;
-  }
+  const project = { client: data.buildingName };
   const holder = document.createElement('div');
-  holder.style.cssText = 'position:fixed;left:-10000px;top:0;width:816px;background:#fff;';
-  holder.innerHTML = `<div class="rpt-page">${_hvlExportBodyHtml(data)}</div>`;
+  holder.id = 'hvlExportPages';
+  holder.style.cssText = 'position:absolute;left:-10000px;top:0;width:816px;background:#fff;';
+  holder.innerHTML = _rptQBuildAtFloor(() =>
+    _injectPageNumbers(_rptQRepackPages(rptPage(1, 'HVAC Load Estimation', _hvlExportBodyHtml(data), { data: { project }, letterhead: false }), { project })),
+  );
   document.body.appendChild(holder);
+  const openReport = window._currentReportData;
+  window._currentReportData = { project, _hvacLoad: { rootId: holder.id } };
   try {
-    showToast('Generating Word document...');
-    const translated = _docxTranslatePages([holder.firstChild]);
-    await _docxAssemble(translated.xml, {
-      filename: hvacFileName(data.buildingName, '.docx'),
-      images: translated.images,
-      numIds: translated.numIds,
-    });
-    showToast('Exported to Word ✓');
-  } catch (err) {
-    console.error('HVAC Load Est Word export failed:', err);
-    showToast('Word export failed: ' + (err && err.message ? err.message : err), 'error');
+    await save();
   } finally {
-    document.body.removeChild(holder);
+    window._currentReportData = openReport;
+    holder.remove();
   }
 }
-
-/* ── PDF export (print-to-PDF, 8.5x11 — html2canvas + jsPDF, already loaded site-wide) ── */
-async function hvacLoadExportPdf(projId) {
-  const data = _hvlExportGuard(projId);
-  if (!data) return;
-  try {
-    await chLoadLibs(['html2canvas', 'jspdf']); // Matt 2026-11-19 d184cc83: load on first use
-  } catch (e) {
-    showToast('PDF export is unavailable — the PDF library did not load', 'error');
-    return;
-  }
-  const bodyHtml = _hvlExportBodyHtml(data);
-  const holder = document.createElement('div');
-  holder.style.cssText = 'position:fixed;left:-10000px;top:0;width:816px;background:#fff;';
-  holder.innerHTML = `<style>${_HVL_EXPORT_CSS}</style><div style="width:816px">${bodyHtml}</div>`;
-  document.body.appendChild(holder);
-  showToast('Generating PDF...');
-  html2canvas(holder, { scale: 2, backgroundColor: '#ffffff' })
-    .then((canvas) => {
-      const { jsPDF } = window.jspdf;
-      const doc = new jsPDF({ unit: 'in', format: 'letter', orientation: 'portrait' });
-      const pageW = 8.5,
-        pageH = 11;
-      const imgW = pageW;
-      const imgH = (canvas.height * imgW) / canvas.width;
-      let heightLeft = imgH;
-      let position = 0;
-      const imgData = canvas.toDataURL('image/png');
-      doc.addImage(imgData, 'PNG', 0, position, imgW, imgH);
-      heightLeft -= pageH;
-      while (heightLeft > 0) {
-        position = heightLeft - imgH;
-        doc.addPage();
-        doc.addImage(imgData, 'PNG', 0, position, imgW, imgH);
-        heightLeft -= pageH;
-      }
-      doc.save(hvacFileName(data.buildingName, '.pdf'));
-      showToast('Exported to PDF ✓');
-    })
-    .catch((err) => {
-      console.error('HVAC Load Est PDF export failed:', err);
-      showToast('PDF export failed: ' + (err.message || 'Unknown error'), 'error');
-    })
-    .finally(() => {
-      document.body.removeChild(holder);
-    });
+function hvacLoadExportWord(projId) {
+  return _hvlExportReportPages(projId, exportReportToDocx);
+}
+function hvacLoadExportPdf(projId) {
+  return _hvlExportReportPages(projId, downloadReportPdf);
 }
 
 /* ══════════════════════════════════════════════════════

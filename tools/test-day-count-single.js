@@ -179,6 +179,7 @@ const dayFns = ['_fixISO', '_parseISO', 'calcDays']
     'var WD_TEXT = { billsIntro: function(){return "";}, demandFloorNote: function(){return "";} };',
     'function rptPage(n, t, body){ return body; }',
     'function getBillFacKWCost(){ return 0; }',
+    'function _rptQSplitWideTables(html){ return html; }',
     'function resolveGasUsageTherms(b){ return parseFloat(b.therms)||0; }',
     ...[
       '_wdRoundHalfUp',

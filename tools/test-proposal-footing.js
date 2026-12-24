@@ -49,6 +49,7 @@ const sb = { console };
 sb.window = sb;
 vm.createContext(sb);
 const pre = [
+  'var _rptQFloorOn = false;', // the 10 pt floor switch of app/report-engine.js: off, as for a page that is built alone
   'function _escHtml(s){ return String(s == null ? "" : s); }',
   'function rptPage(n, title, body){ return { html: body }; }',
   'function _rptPresentedLineHTML(){ return ""; }',

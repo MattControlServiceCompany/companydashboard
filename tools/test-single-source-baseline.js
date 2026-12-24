@@ -244,14 +244,11 @@ assert(
 // REAL the client-B options page builder() HTML with that computed value — proving computation and rendering
 // both land on the sum, end to end, not just via source-text pattern matching.
 const wdOptionFns = [
+  'var _rptQFloorOn = false;', // the 10 pt floor switch of app/report-engine.js: off, as for a page that is built alone
   loadFn(REPO + '/lib/formatting.js', '_escHtml'),
   loadFn(REPO + '/app/report-engine.js', '_rptProtectHeaderUnits'),
   loadFn(REPO + '/app/report-engine.js', 'rptPage'),
-  loadFn(REPO + '/app/report-engine-woodland.js', '_wdRoundHalfUp'),
-  loadFn(REPO + '/app/report-engine-woodland.js', '_wdN'),
-  loadFn(REPO + '/app/report-engine-woodland.js', '_wdC'),
-  loadFn(REPO + '/app/report-engine-woodland.js', '_rptTotalAvgRow'),
-  loadFn(REPO + '/app/report-engine-woodland.js', 'rptPageWoodlandOptions'),
+  ...['_wdRoundHalfUp', '_wdOptionNames', '_wdOptionsDifference', '_wdN', '_wdC', '_rptTotalAvgRow', 'rptPageWoodlandOptions'].map((name) => loadFn(REPO + '/app/report-engine-woodland.js', name)),
 ];
 function loadVarBlock(file, varName) {
   const src = fs.readFileSync(file, 'utf8');
@@ -332,7 +329,7 @@ const wdOption = {
     return arr;
   })(),
 };
-const wdD = { cfg: { clientSharePct: 70 }, options: [wdOption], project: { client: 'Test Building' } };
+const wdD = { cfg: { clientSharePct: 70, options: [wdOption] }, options: [wdOption], project: { client: 'Test Building' } };
 const optionsHTML = sandbox.rptPageWoodlandOptions(6, wdD);
 assert(
   !/peak/i.test((optionsHTML.match(/<th[^>]*>[^<]*<\/th>/g) || []).join('')),

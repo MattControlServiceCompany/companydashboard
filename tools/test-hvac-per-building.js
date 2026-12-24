@@ -77,6 +77,8 @@ const code = [
   fnSource(CALC, '_hvlMonthlyBaseline'),
   fnSource(CALC, 'getHvacQuickAnnual'),
   fnSource(WD, '_wdHvacFullYear'),
+  fnSource(CALC, '_hvlFitMonths'),
+  fnSource(CALC, 'hvlGasName'),
   fnSource(CALC, 'resolveHvacLoadData'),
   fnSource(CALC, 'computeHvacLoadEstimate'),
   fnSource(CALC, 'hvacLoadStoredFor'),

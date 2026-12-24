@@ -1889,7 +1889,7 @@ function rptPage(pageNum, title, bodyHTML, options = {}) {
         '<div class="rpt-pg-title">' +
         title +
         '</div>' +
-        '<div class="rpt-info">' +
+        '<div class="rpt-info"' + (_rptQFloorOn ? ' style="padding-left:16px"' : '') + '>' + // a long title never touches the client name
         (data ? _escHtml(data.project.client) : '') +
         (interiorRangeHtml ? '<br>' + interiorRangeHtml : '') +
         '</div>' +
@@ -2287,14 +2287,7 @@ function generateReportHTML(data, selectedSections) {
 
   // An annual or custom report with no presented record prints all text at 10 pt or more (Matt 2026-12-18), the way the quarterly report does (_rptQFloorOn):
   // measured with the strict floor, built, then the floor is written into the pages. A presented report (data.printed) is built as it was.
-  if (!data.printed && !_rptQFloorOn) {
-    _rptQFloorOn = true;
-    try {
-      return _rptQBakeFloor(generateReportHTML(data, selectedSections));
-    } finally {
-      _rptQFloorOn = false;
-    }
-  }
+  if (!data.printed && !_rptQFloorOn) return _rptQBuildAtFloor(function () { return generateReportHTML(data, selectedSections); });
 
   // Helper: inject data-section="key" into the first .rpt-page div in an HTML string.
   // Uses a regex so it correctly handles rpt-cover and other extra classes on the div.
@@ -2455,55 +2448,97 @@ function generateReportHTML(data, selectedSections) {
   return _rptFinishPages(_rptQFloorOn ? _rptQRepackPages(pages.join('\n'), data) : pages.join('\n'), { data: data, titleSections: true, tocPage: { data: data, letterhead: false } });
 }
 
-// _rptQRepackPages(html, d): a report with no presented record (_rptQFloorOn): a page whose body is taller than the page at the 10 pt floor is packed again by the
-// flow packer (_rptQPackRun): its units (heading with table, or text block) continue on the next page, "(continued)", and a table taller than a page splits
-// between row groups with the head row repeated. A page that fits is kept as it is. Text is never shrunk to fit.
+// _rptQRepackPages(html, d): a report with no presented record (_rptQFloorOn): when a page of a section is taller than the page at the 10 pt floor, the pages of
+// that section (one after the other, the same title) are packed again by the flow packer (_rptQPackRun): their units (heading with table, or text block) flow
+// onto the next page, "(continued)", and a table taller than a page splits between row groups with the head row repeated. A section whose pages all fit is kept
+// as built. Text is never shrunk to fit.
 function _rptQRepackPages(html, d) {
-  return html
-    .split(/(?=<div class="rpt-pl">)/)
-    .map(function (chunk) {
-      var parts = _rptQPageParts(chunk);
-      if (!parts || (chunk.match(/<div class="rpt-page/g) || []).length !== 1 || _rptQBodyFits(parts.body)) return chunk; // skip-ok: a page that fits, or has more than one page, is kept as built; no data is dropped
-      var key = (/data-section="([^"]*)"/.exec(chunk) || [0, 'page'])[1];
-      // A body that is one wrapper div (a block of tables) is opened up, so its headings and tables are the units.
-      var elements = _rptQTopLevel(parts.body);
-      for (var depth = 0; depth < 4; depth++) {
-        var opened = false;
-        elements = elements.reduce(function (list, el) {
-          var wrapper = /^\s*<div(?:\s[^>]*)?>([\s\S]*)<\/div>\s*$/.exec(el);
-          if (wrapper && !_rptQBodyFits(el)) {
-            opened = true;
-            return list.concat(_rptQTopLevel(wrapper[1]));
-          }
-          return list.concat([el]);
-        }, []);
-        if (!opened) break;
-      }
-      // A unit is the elements up to and including a table (its heading and label ahead of it), and a note (p) right under the table.
-      var unitHtml = [];
-      var pending = [];
-      elements.forEach(function (el) {
-        var hasTable = /<table[\s>]/i.test(el);
-        if (!pending.length && !hasTable && unitHtml.length && /^\s*<p[\s>]/i.test(el)) {
-          unitHtml[unitHtml.length - 1] += el;
-        } else {
-          pending.push(el);
-          if (hasTable) {
-            unitHtml.push(pending.join(''));
-            pending = [];
-          }
+  var out = [];
+  var run = [];
+  var flush = function () {
+    if (!run.length) return;
+    if (run.every(function (page) { return _rptQBodyFits(page.parts.body); })) {
+      run.forEach(function (page) { out.push(page.chunk); });
+    } else {
+      var title = run[0].title;
+      var units = [];
+      run.forEach(function (page) {
+        _rptQFlowUnits(page.parts.body).forEach(function (unit) {
+          units.push({ html: unit, lead: '', leadAlways: false, head: (/^\s*<(h[1-6])[\s>]/i.exec(unit) || [0, ''])[1].toLowerCase(), key: run[0].key, title: title, first: title, label: run[0].parts.label, newPage: units.length === 0 });
+        });
+      });
+      var packed = [];
+      _rptQPackRun({ group: run[0].key, units: units }, d, { total: 1, titles: {}, keys: {} }, packed);
+      out.push(packed.join('\n'));
+    }
+    run = [];
+  };
+  html.split(/(?=<div class="rpt-pl">)/).forEach(function (chunk) {
+    var parts = (chunk.match(/<div class="rpt-page/g) || []).length === 1 ? _rptQPageParts(chunk) : null;
+    if (!parts) {
+      flush();
+      out.push(chunk); // a cover, or text with no page: kept as built
+      return;
+    }
+    var title = parts.title.replace(RPT_OUTLINE_CONT_RE, '');
+    if (run.length && run[0].title !== title) flush();
+    run.push({ chunk: chunk, parts: parts, title: title, key: (/data-section="([^"]*)"/.exec(chunk) || [0, 'page'])[1] });
+  });
+  flush();
+  return out.join('');
+}
+
+// _rptQFlowUnits(body): the units of a page body that the packer may move to the next page. A unit is the elements up to and including a table (its heading and
+// label ahead of it) and a note (p) right under the table. A heading after a chart or a text block starts a new unit.
+function _rptQFlowUnits(body) {
+  // A body that is one wrapper div (a block of tables) is opened up, so its headings and tables are the units.
+  var wrapperOf = function (el) {
+    return /^\s*<div(?:\s[^>]*)?>([\s\S]*)<\/div>\s*$/.exec(el);
+  };
+  var isHeading = function (el) {
+    return /^\s*<h[1-6][\s>]/i.test(el);
+  };
+  var elements = _rptQTopLevel(body);
+  for (var depth = 0; depth < 4; depth++) {
+    var opened = false;
+    elements = elements.reduce(function (list, el) {
+      var wrapper = wrapperOf(el);
+      if (wrapper && !_rptQBodyFits(el)) {
+        opened = true;
+        var children = _rptQTopLevel(wrapper[1]);
+        // The columns of a two-column body come apart here. A column with a table and more is opened too: a table can only flow to the next page when no open tag is ahead of it.
+        if (/^\s*<div[^>]*display:\s*flex/.test(el)) {
+          children = children.reduce(function (kept, child) {
+            var column = /<table[\s>]/i.test(child) ? wrapperOf(child) : null;
+            return kept.concat(column ? _rptQTopLevel(column[1]) : [child]);
+          }, []);
         }
-      });
-      if (pending.length) unitHtml.push(pending.join(''));
-      var units = unitHtml.map(function (h, i) {
-        var head = (/^\s*<(h[1-6])[\s>]/i.exec(h) || [0, ''])[1].toLowerCase();
-        return { html: h, lead: '', leadAlways: false, head: head, key: key, title: parts.packTitle || parts.title, first: parts.title, label: parts.label, newPage: i === 0 };
-      });
-      var out = [];
-      _rptQPackRun({ group: key, units: units }, d, { total: 1, titles: {}, keys: {} }, out);
-      return out.join('\n');
-    })
-    .join('');
+        return list.concat(children);
+      }
+      return list.concat([el]);
+    }, []);
+    if (!opened) break;
+  }
+  var units = [];
+  var pending = [];
+  elements.forEach(function (el) {
+    var hasTable = /<table[\s>]/i.test(el);
+    if (!pending.length && !hasTable && units.length && /^\s*<p[\s>]/i.test(el)) {
+      units[units.length - 1] += el;
+      return;
+    }
+    if (isHeading(el) && pending.some(function (before) { return !isHeading(before); })) {
+      units.push(pending.join(''));
+      pending = [];
+    }
+    pending.push(el);
+    if (hasTable) {
+      units.push(pending.join(''));
+      pending = [];
+    }
+  });
+  if (pending.length) units.push(pending.join(''));
+  return units;
 }
 
 // =======================================================================
@@ -4401,6 +4436,7 @@ function _rptQUnits(body) {
 function _rptQSplitTable(html) {
   var m = /^([\s\S]*?)(<table[\s>][^>]*>)([\s\S]*?)(<thead[\s\S]*?<\/thead>)\s*<tbody[^>]*>([\s\S]*)<\/tbody>\s*<\/table>([\s\S]*)$/.exec(html);
   if (!m || /<table[\s>]/i.test(m[1] + m[3] + m[4] + m[5] + m[6])) return null;
+  if (m[1].split(/<div[\s>]/).length !== m[1].split('</div>').length) return null; // the table is inside a wrapper that is still open: the first part would leave it open and swallow the next page
   var rows = m[5].match(/<tr[\s>][\s\S]*?<\/tr>/g) || []; // skip-ok: a table body with no row is left whole; no data is dropped
   if (rows.join('').replace(/\s/g, '') !== m[5].replace(/\s/g, '')) return null; // the body holds rows and nothing else
   var groups = [];
@@ -4508,6 +4544,8 @@ function _rptQPackRun(run, d, st, out) {
           }
         }
         if (!tfit) tfit = 1; // one row group is taller than a page: it prints alone
+        // The last part of a table has three row groups or more: one row alone on a page does not read as a table.
+        if (tp.groups - tfit < 3 && tfit > 3) tfit = Math.max(3, tp.groups - 3);
         var tHead = own ? '<h2>' + own + ' (continued)</h2>' : '';
         queue.unshift({ html: tp.rest(tfit, tHead), lead: '', head: tHead ? 'h2' : '', key: u.key, title: u.title, first: u.first, label: u.label, leadAlways: false });
         u = { html: tp.build(tfit), lead: u.lead, head: u.head, key: u.key, title: u.title, first: u.first, label: u.label, leadAlways: u.leadAlways, newPage: u.newPage };
@@ -4554,9 +4592,20 @@ function _rptQPackRun(run, d, st, out) {
 // report is at least 10 pt, never shrunk to fit; a table flows to more pages). A presented record is frozen: its pages are measured at the CSS sizes.
 var _rptQFloorOn = false;
 
+// _rptQBuildAtFloor(build): the pages of a report with no presented record: build() runs with the 10 pt floor on (the pages are measured and packed at the
+// size they print at), then the floor is written into the pages.
+function _rptQBuildAtFloor(build) {
+  _rptQFloorOn = true;
+  try {
+    return _rptQBakeFloor(build());
+  } finally {
+    _rptQFloorOn = false;
+  }
+}
+
 // _rptQSplitWideTables(html): a report with no presented record (_rptQFloorOn) never sets text under 10 pt, so a table of more than maxCols columns is two tables
-// (the first keepCols columns repeat in both; each value stays in its own cell). A body row with a merged cell is left as it is; grouped head cells (colspan, rowspan) are cut with the columns. No DOM: unchanged.
-function _rptQSplitWideTables(html, maxCols, keepCols) {
+// (the first keepCols columns repeat in both; each value stays in its own cell). secondHeading (html, optional) is printed above the second table, so a page never starts with a table without a name. A body row with a merged cell is left as it is; grouped head cells (colspan, rowspan) are cut with the columns. No DOM: unchanged.
+function _rptQSplitWideTables(html, maxCols, keepCols, secondHeading) {
   if (typeof DOMParser === 'undefined') return html;
   var doc = new DOMParser().parseFromString('<div>' + html + '</div>', 'text/html');
   var changed = false;
@@ -4626,6 +4675,7 @@ function _rptQSplitWideTables(html, maxCols, keepCols) {
     rebuild(second, function (col) { return col < keepCols || col >= cut; });
     second.style.marginTop = '6px';
     tb.parentNode.insertBefore(second, tb.nextSibling);
+    if (secondHeading) second.insertAdjacentHTML('beforebegin', secondHeading);
     changed = true;
   });
   return changed ? doc.body.firstChild.innerHTML : html;
@@ -4636,6 +4686,21 @@ function _rptQSplitWideTables(html, maxCols, keepCols) {
 function _rptQStrictTables(html) {
   // An annual or custom report: the cells of its tables wrap at a space (rpt-table-wrap), so a column is as narrow as its longest word.
   return html.replace(/table-layout:\s*fixed/g, 'table-layout:auto').replace(/class="rpt-table(?=[" ])(?![^"]*rpt-table-wrap)/g, 'class="rpt-table rpt-table-wrap');
+}
+
+// _rptQFitWideTables(host): a table whose words need more than the page width at the 10 pt floor gets narrower cell margins (never smaller text), so it ends at the page margin.
+function _rptQFitWideTables(host) {
+  Array.prototype.forEach.call(host.querySelectorAll('.rpt-body table'), function (table) {
+    var around = getComputedStyle(table.parentNode);
+    var room = table.parentNode.clientWidth - parseFloat(around.paddingLeft) - parseFloat(around.paddingRight);
+    [5, 3].forEach(function (margin) {
+      if (table.offsetWidth <= room + 1) return; // skip-ok: the table fits the page; it stays as it is in the report
+      Array.prototype.forEach.call(table.querySelectorAll('th,td'), function (cell) {
+        cell.style.paddingLeft = margin + 'px';
+        cell.style.paddingRight = margin + 'px';
+      });
+    });
+  });
 }
 
 // _rptQBakeFloor(html): the report pages with the 10 pt floor written into the text (inline font-size, important), so every consumer (preview,
@@ -4649,6 +4714,7 @@ function _rptQBakeFloor(html) {
     document.body.appendChild(host);
     try {
       _rptApplyMinFontFloor(host, { strict: true });
+      _rptQFitWideTables(host);
       return host.innerHTML;
     } finally {
       document.body.removeChild(host);
@@ -5376,65 +5442,9 @@ function closeReportOverlay() {
 }
 
 /**
- * printBoardSummary — generates and displays a single-page board executive summary
- * for the given project in the report preview overlay.
- * @param {number} projId - Project ID
- */
-function printBoardSummary(projId) {
-  const p = projects.find((x) => x.id === projId);
-  if (!p) {
-    showToast('Project not found', 'error');
-    return;
-  }
-  const bldgs = getUDBldgs(projId);
-  if (!bldgs.length) {
-    showToast('No utility data — add buildings and bill data first', 'error');
-    return;
-  }
-  try {
-    const data = collectReportData(projId, null, null, 'annual');
-    if (!data) {
-      showToast('Could not build report data for this project', 'error');
-      return;
-    }
-    const html = generateReportHTML(data, {
-      boardSummary: true,
-      cover: false,
-      financial: false,
-      savingsPerformance: false,
-      euiBenchmarking: false,
-      environmentalImpact: false,
-      observations: false,
-      approvedChanges: false,
-      yearToDate: false,
-      contractProjection: false,
-      setpoints: false,
-      buildingSummaries: false,
-      meterPerformance: false,
-      electricDetail: false,
-      gasDetail: false,
-      propaneDetail: false,
-      appendixA: false,
-      appendixB: false,
-      appendixC: false,
-      appendixD: false,
-    });
-    // The exporters (Word, PDF, file name) and Report History Save read the open report from here.
-    data._boardSummary = true;
-    window._currentReportData = data;
-    showReportOverlay(html, (p.client || p.name || 'Project') + ' — Board Executive Summary');
-  } catch (e) {
-    showToast('Error generating board summary: ' + e.message, 'error');
-    console.error('printBoardSummary error:', e);
-  }
-}
-window.printBoardSummary = printBoardSummary;
-
-/**
  * printUtilityAudit — Utility Audit / EUI Report v1 (2026-09-06). Generates and displays
  * a 2-page report (annual spend by commodity + campus roll-up, then per-building EUI
- * ranking + campus blended EUI) in the report preview overlay. Mirrors printBoardSummary
- * above: same validation, same _injectPageNumbers/showReportOverlay pipeline. Data comes
+ * ranking + campus blended EUI) in the report preview overlay. Data comes
  * from collectUtilityAuditData() (computations/report-data.js) — baseline-free, trailing
  * 12-month window, reused as-is.
  * @param {number} projId - Project ID
@@ -5456,7 +5466,9 @@ function printUtilityAudit(projId) {
       showToast('Could not build report data for this project', 'error');
       return;
     }
-    const html = _injectPageNumbers([rptPageAuditSpend(1, data), rptPageAuditEUI(2, data)].join('\n'));
+    const html = _rptQBuildAtFloor(function () {
+      return _injectPageNumbers(_rptQRepackPages([rptPageAuditSpend(1, data), rptPageAuditEUI(2, data)].join('\n'), _auditRptHdrData(data)));
+    });
     // The exporters (Word, PDF, file name) read the open report from here.
     window._currentReportData = { project: p, _utilityAudit: true };
     showReportOverlay(html, (p.client || p.name || 'Project') + ' — Utility Audit / Energy Use Intensity Report');
@@ -5652,7 +5664,7 @@ function rptPageCover(n, d) {
       ? onTrack + ' of ' + _nBldgs + _rptPluralize(_nBldgs, ' building{s}') + ' exceeding expectations'
       : pctOfTarget >= 90
         ? onTrack + ' of ' + _nBldgs + _rptPluralize(_nBldgs, ' building{s}') + ' on track'
-        : onTrack + ' of ' + _nBldgs + _rptPluralize(_nBldgs, ' building{s}') + ' need attention';
+        : (d.printed ? onTrack : _nBldgs - onTrack) + ' of ' + _nBldgs + _rptPluralize(_nBldgs, ' building{s}') + ' need attention';
 
   // The line under the big figure.
   const heroSub = _uq
@@ -7084,7 +7096,9 @@ function rptPageEUI(n, d) {
       const barColor = cur <= cbecs ? 'var(--rpt-chart-green)' : 'var(--rpt-chart-orange)';
       return (
         '<div style="display:flex;align-items:center;gap:6px;margin-bottom:4px">' +
-        '<div style="width:175px;text-align:right;font-size:10px;color:var(--rpt-page-text);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex-shrink:0">' + // fits a long school name on one line
+        (_rptQFloorOn
+          ? '<div style="width:200px;text-align:right;font-size:10px;color:var(--rpt-page-text);flex-shrink:0">' // a longer name takes two lines, never cut
+          : '<div style="width:175px;text-align:right;font-size:10px;color:var(--rpt-page-text);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex-shrink:0">') +
         _escHtml(b.name || '—') +
         '</div>' +
         '<div style="flex:1;height:18px;background:var(--rpt-progress-bg);border-radius:3px;position:relative">' +
@@ -7237,7 +7251,7 @@ function _auditRptHdrData(d) {
   return {
     project: { client: d.project.name, name: d.project.name, id: d.project.id },
     period: {
-      label: d.period.startYm && d.period.endYm ? d.period.startYm + ' to ' + d.period.endYm : 'Trailing 12 Months',
+      label: d.period.startYm && d.period.endYm ? _rptQMonthYear(d.period.startYm) + ' to ' + _rptQMonthYear(d.period.endYm) : 'Trailing 12 Months',
       reportDate: '',
     },
   };
@@ -7255,68 +7269,70 @@ function rptPageAuditSpend(n, d) {
   const $n = function (v) {
     return Math.round(v || 0).toLocaleString();
   };
+  // One cost column per group of commodities. A commodity that no building has a meter for is not in the table; a building with no meter of the group shows "No meter".
+  const hasMeterOf = function (b, commodity) {
+    return b.commodities[commodity].meters > 0;
+  };
+  const columns = [['Electric'], ['Gas'], ['Propane'], ['Water', 'Sewer', 'Steam', 'Stormwater']]
+    .map(function (group) {
+      return group.filter(function (commodity) {
+        return d.buildings.some(function (b) { return hasMeterOf(b, commodity); });
+      });
+    })
+    .filter(function (group) {
+      return group.length > 0;
+    });
+  const costOf = function (b, group) {
+    return group.reduce(function (sum, commodity) {
+      return sum + (b.commodities[commodity].cost || 0);
+    }, 0);
+  };
+  const cell = function (text) {
+    return '<td class="rpt-n" contenteditable="true">' + text + '</td>';
+  };
 
   const rows = d.buildings
     .map(function (b) {
-      const wsss =
-        (b.commodities.Water.cost || 0) +
-        (b.commodities.Sewer.cost || 0) +
-        (b.commodities.Stormwater.cost || 0) +
-        (b.commodities.Steam.cost || 0);
-      const noMeter = !b.hasMeter;
       return (
-        '<tr>' +
-        '<td contenteditable="true">' +
+        '<tr><td contenteditable="true">' +
         _escHtml(b.name || '—') +
         '</td>' +
-        '<td class="rpt-n" contenteditable="true">' +
-        (b.hasSqft ? $n(b.sqft) : '—') +
-        '</td>' +
-        '<td class="rpt-n" contenteditable="true">' +
-        (noMeter ? '—' : _fmtUSD(b.commodities.Electric.cost, '$0')) +
-        '</td>' +
-        '<td class="rpt-n" contenteditable="true">' +
-        (noMeter ? '—' : _fmtUSD(b.commodities.Gas.cost, '$0')) +
-        '</td>' +
-        '<td class="rpt-n" contenteditable="true">' +
-        (noMeter ? '—' : _fmtUSD(b.commodities.Propane.cost, '$0')) +
-        '</td>' +
-        '<td class="rpt-n" contenteditable="true">' +
-        (noMeter ? '—' : _fmtUSD(wsss, '$0')) +
-        '</td>' +
-        '<td class="rpt-n" contenteditable="true">' +
-        (noMeter ? '—' : _fmtUSD(b.totalCost, '$0')) +
-        '</td>' +
+        cell(b.hasSqft ? $n(b.sqft) : '—') +
+        columns
+          .map(function (group) {
+            if (!b.hasMeter) return cell('—');
+            return cell(group.some(function (commodity) { return hasMeterOf(b, commodity); }) ? _fmtUSD(costOf(b, group), '$0') : 'No meter');
+          })
+          .join('') +
+        cell(b.hasMeter ? _fmtUSD(b.totalCost, '$0') : '—') +
         '</tr>'
       );
     })
     .join('');
 
+  // The campus total of a column = the sum of the building values above it.
   const totRow =
-    '<tr class="rpt-tot">' +
-    '<td contenteditable="true">Campus Total</td>' +
-    '<td class="rpt-n" contenteditable="true">' +
-    $n(d.campus.totalSqft) +
-    '</td>' +
-    '<td class="rpt-n" contenteditable="true"></td>' +
-    '<td class="rpt-n" contenteditable="true"></td>' +
-    '<td class="rpt-n" contenteditable="true"></td>' +
-    '<td class="rpt-n" contenteditable="true"></td>' +
-    '<td class="rpt-n" contenteditable="true">' +
-    _fmtUSD(d.campus.totalCost, '$0') +
-    '</td>' +
+    '<tr class="rpt-tot"><td contenteditable="true">Campus Total</td>' +
+    cell($n(d.campus.totalSqft)) +
+    columns
+      .map(function (group) {
+        return cell(_fmtUSD(d.buildings.reduce(function (sum, b) { return sum + (b.hasMeter ? costOf(b, group) : 0); }, 0), '$0'));
+      })
+      .join('') +
+    cell(_fmtUSD(d.campus.totalCost, '$0')) +
     '</tr>';
 
   const table =
     '<table class="rpt-table rpt-table-wrap" contenteditable="false" style="font-size:10px;width:100%;table-layout:fixed">' +
     '<thead><tr style="text-align:center;white-space:normal;word-wrap:normal;word-break:keep-all;overflow-wrap:normal;hyphens:none;line-height:1.2">' +
     '<th style="width:20%">Building</th>' +
-    '<th class="rpt-n" style="width:12%">Square<br>Feet</th>' +
-    '<th class="rpt-n" style="width:14%">Electric $</th>' +
-    '<th class="rpt-n" style="width:14%">Gas $</th>' +
-    '<th class="rpt-n" style="width:14%">Propane $</th>' +
-    '<th class="rpt-n" style="width:14%">Water/Sewer/<br>Steam/Storm $</th>' +
-    '<th class="rpt-n" style="width:12%">Total Spend</th>' +
+    '<th class="rpt-n" style="width:11%">Square Feet</th>' +
+    columns
+      .map(function (group) {
+        return '<th class="rpt-n" style="width:' + (group.length > 1 ? 18 : 13) + '%">' + group.join(', ') + ' $</th>';
+      })
+      .join('') +
+    '<th class="rpt-n" style="width:13%">Total Spend</th>' +
     '</tr></thead>' +
     '<tbody>' +
     rows +
@@ -7436,7 +7452,8 @@ function rptPageAuditEUI(n, d) {
 
   const campusEUICell = d.campus.campusEUI != null ? d.campus.campusEUI.toFixed(1) : '—';
   const campusBlock =
-    '<div class="rpt-chart-box">' +
+    // not a .rpt-chart-box: the Word file prints that as a picture, and these are words and a number
+    '<div style="padding:8px 0;margin:4px 0">' +
     '<div class="rpt-chart-title">Campus Blended Site Energy Use Intensity</div>' +
     '<div style="font-size:22px;font-weight:800;color:var(--rpt-eui-purple)">' +
     campusEUICell +
@@ -8269,7 +8286,7 @@ function rptPageContractProjection(n, d) {
       // The current year = savings billed so far (quarters 1..q, each floored at $0) + the targets of the
       // quarters still to come: the row computeContractProjection returns, the same one the Financial Summary
       // page prints. q = the last reported quarter.
-      periodNote = ' (thru Q' + (d.contract.actualsThroughQuarter || q) + ')';
+      periodNote = (_rptQFloorOn ? ' (through Q' : ' (thru Q') + (d.contract.actualsThroughQuarter || q) + ')';
       displayProj = _rptPVn(d, 'three year projection', _yk, '', '', 'projected', _row.savings);
       displayCsc = _rptPVn(d, 'three year projection', _yk, '', '', 'csc', _row.csc);
       displayClient = _rptPVn(d, 'three year projection', _yk, '', '', 'client', _row.client);
@@ -8492,6 +8509,23 @@ function rptPageContractProjection(n, d) {
       '</text>';
   }
 
+  // The line above the chart names the bars and the green line. A presented report also has the small legend in the plot that it was printed with.
+  var plotLegend = _rptQFloorOn
+    ? ''
+    : '<rect x="' +
+      (padL + cW - 120) +
+      '" y="4" width="8" height="6" fill="var(--rpt-blue-btn)" opacity="0.6" rx="1"/>' +
+      '<text x="' +
+      (padL + cW - 108) +
+      '" y="10" font-size="8" fill="var(--rpt-page-text)">Projected/Qtr</text>' +
+      '<line x1="' +
+      (padL + cW - 50) +
+      '" y1="7" x2="' +
+      (padL + cW - 38) +
+      '" y2="7" stroke="var(--rpt-chart-green)" stroke-width="2.5"/>' +
+      '<text x="' +
+      (padL + cW - 34) +
+      '" y="10" font-size="8" fill="var(--rpt-page-text)">Actual</text>';
   var svgChart =
     '<div style="margin:8px 0">' +
     '<div style="font-size:11px;color:var(--rpt-page-text);margin-bottom:3px">Projected Quarterly Savings (bars) vs Actual Cumulative (green line)</div>' +
@@ -8527,20 +8561,7 @@ function rptPageContractProjection(n, d) {
     _actLabel +
     _yLabels +
     xLabelsHTML +
-    '<rect x="' +
-    (padL + cW - 120) +
-    '" y="4" width="8" height="6" fill="var(--rpt-blue-btn)" opacity="0.6" rx="1"/>' +
-    '<text x="' +
-    (padL + cW - 108) +
-    '" y="10" font-size="8" fill="var(--rpt-page-text)">Projected/Qtr</text>' +
-    '<line x1="' +
-    (padL + cW - 50) +
-    '" y1="7" x2="' +
-    (padL + cW - 38) +
-    '" y2="7" stroke="var(--rpt-chart-green)" stroke-width="2.5"/>' +
-    '<text x="' +
-    (padL + cW - 34) +
-    '" y="10" font-size="8" fill="var(--rpt-page-text)">Actual</text>' +
+    plotLegend +
     '</svg></div>';
 
   const bodyHTML =
@@ -8585,7 +8606,7 @@ function _rptPresentedFact(notice, d) {
     .split(/(?<=slightly\.) /)
     .map(function (t) {
       var m = /^Includes figures presented to client on (.+?) for (.+?) through (.+?)\. Those figures are locked;/.exec(t);
-      return m ? 'The figures for ' + m[2] + ' through ' + m[3] + ' are the figures presented to the district on ' + m[1] + '.' : t;
+      return m ? 'The figures for ' + m[2] + ' through ' + m[3] + ' are the figures presented to the client on ' + m[1] + '.' : t;
     })
     .join(' ');
 }
@@ -10029,7 +10050,52 @@ function _rptQBaselineDataBody(b, d) {
   var blNote = fixed ? 'A month with cost and no use is a fixed charge.' : '';
   return _rptQPara(sentence.join(' ')) + _rptQTable(widths, heads, rows) + (blNote ? _rptQNote(blNote) : '');
 }
+// Bar heights (px) of the use charts of the Building Summary page, highest first. The page takes the first one at which it fits.
+var RPT_BUILDING_BAR_HEIGHTS = [80, 64, 48, 36];
+// _rptMonthlyEuiChart(months, moLabel): the monthly site energy use intensity of a building page with no presented record: two bars for each month
+// ({ month, bl, cur }) from one zero line, an axis of three values, the month under its bars. More than six months: narrow bars and the first letter
+// of each month, so a full year fits the column.
+function _rptMonthlyEuiChart(months, moLabel) {
+  var top = Math.max.apply(null, months.map(function (mo) { return Math.max(mo.bl, mo.cur); })) || 1;
+  var chartHeight = 80;
+  var manyMonths = months.length > 6;
+  var bar = function (value, color) {
+    return '<div style="width:' + (manyMonths ? 6 : 15) + 'px;height:' + Math.max(1, Math.round((value / top) * chartHeight)) + 'px;background:' + color + ';border-radius:1px 1px 0 0"></div>';
+  };
+  var axisValue = function (value, bottom) {
+    return '<span style="position:absolute;right:0;bottom:' + (bottom - 8) + 'px;line-height:16px">' + value + '</span>';
+  };
+  var key = function (color, name) {
+    return '<span style="display:inline-block;width:6px;height:6px;background:' + color + ';border-radius:1px;margin-right:2px"></span>' + name;
+  };
+  return (
+    '<div style="font-size:10px;font-weight:600;color:var(--rpt-page-text);margin:8px 0 8px">Monthly Site Energy Use Intensity (kBtu/ft²)</div>' +
+    '<div style="position:relative;padding-left:36px">' +
+    '<div style="position:absolute;left:0;top:0;height:' + chartHeight + 'px;width:30px;font-size:9px;color:var(--rpt-page-text)">' +
+    axisValue(top.toFixed(1), chartHeight) + axisValue((top / 2).toFixed(1), chartHeight / 2) + axisValue('0', 0) +
+    '</div>' +
+    '<div style="position:absolute;left:36px;right:0;top:' + chartHeight / 2 + 'px;border-top:1px dashed var(--rpt-divider)"></div>' +
+    '<div style="display:flex;gap:1px">' +
+    months
+      .map(function (mo) {
+        return (
+          '<div style="flex:1;min-width:0">' +
+          '<div style="display:flex;align-items:flex-end;justify-content:center;gap:1px;height:' + chartHeight + 'px">' +
+          bar(mo.bl, 'var(--rpt-orange)') + bar(mo.cur, 'var(--rpt-green-dark)') +
+          '</div>' +
+          '<div style="font-size:9px;color:var(--rpt-page-text);text-align:center">' + (manyMonths ? moLabel(mo.month).charAt(0) : moLabel(mo.month)) + '</div>' +
+          '</div>'
+        );
+      })
+      .join('') +
+    '</div>' +
+    '</div>' +
+    '<div style="font-size:9px;color:var(--rpt-page-text);margin-top:2px">' + key('var(--rpt-orange)', 'Baseline ') + key('var(--rpt-green-dark)', 'Current') + '</div>'
+  );
+}
+
 function rptPageBuildingSummary(n, d, b, opts) {
+  var chartBarHeight = (opts && opts.chartBarHeight) || RPT_BUILDING_BAR_HEIGHTS[0];
   const $n = function (v) {
     return Math.round(v || 0).toLocaleString();
   };
@@ -10088,7 +10154,7 @@ function rptPageBuildingSummary(n, d, b, opts) {
       var ym = _chartYear + '-' + String(i + 1).padStart(2, '0');
       var blVal = 0;
       if (blMap && blMap[i]) blVal = blMap[i][blField] || 0;
-      var curVal = 0;
+      var curVal = _rptQFloorOn ? null : 0; // a month with no actual use on file draws no bar (a presented page keeps the bar it was printed with)
       if (curByCalMo[i]) {
         curVal = curByCalMo[i].cur || 0;
         if (curByCalMo[i].bl) blVal = curByCalMo[i].bl;
@@ -10113,16 +10179,19 @@ function rptPageBuildingSummary(n, d, b, opts) {
       allVals.push(mo.bl || 0, mo.cur || 0);
     });
     var maxVal = Math.max.apply(null, allVals) || 1;
-    var maxH = 80; // px — maximum bar height
+    var maxH = chartBarHeight; // px — maximum bar height
 
     var blTot = 0,
       curTot = 0;
+    var comparedMonths = [];
     var bars = '';
     monthly.forEach(function (mo) {
       var blH = Math.max(2, Math.round((mo.bl / maxVal) * maxH));
       var hasCur = mo.cur !== null && mo.cur !== undefined; // null = month after the last bill: no actual bar
       var curH = hasCur ? Math.max(2, Math.round((mo.cur / maxVal) * maxH)) : 0;
-      blTot += mo.bl || 0;
+      // The legend compares the same months: the baseline of a month with no actual is drawn, and is not in the total.
+      if (hasCur || !_rptQFloorOn) blTot += mo.bl || 0;
+      if (hasCur) comparedMonths.push(moLabel(mo.month));
       curTot += mo.cur || 0;
       bars +=
         '<div style="display:flex;flex-direction:column;align-items:center;gap:1px;min-width:18px">' +
@@ -10172,13 +10241,17 @@ function rptPageBuildingSummary(n, d, b, opts) {
       ' ' +
       unit +
       '</span>' +
+      (_rptQFloorOn && comparedMonths.length && comparedMonths.length < monthly.length
+        ? '<span>' + comparedMonths[0] + (comparedMonths.length > 1 ? ' to ' + comparedMonths[comparedMonths.length - 1] : '') + '</span>'
+        : '') +
       '</div>';
 
     // D7 fix (2026-09-09): was writing-mode:vertical-rl PLUS transform:rotate(180deg) — the
     // extra 180deg flip left the unit text upside down (rendered/confirmed via headless
     // render). vertical-rl alone already reads correctly top-to-bottom for a left-side axis
     // label; dropping the added rotate is the fix.
-    var yAxisLabel =
+    // A page with no presented record has no axis label: the unit is in the legend, and the PDF prints vertical text across the bars.
+    var yAxisLabel = _rptQFloorOn ? '' :
       '<div style="writing-mode:vertical-rl;font-size:9px;color:var(--rpt-page-text);text-align:center;white-space:nowrap;padding-right:2px">' +
       unit +
       '</div>';
@@ -10279,7 +10352,9 @@ function rptPageBuildingSummary(n, d, b, opts) {
       if (_euiPeriodYMs && _euiPeriodYMs.length) return _euiPeriodYMs.indexOf(mo.month) !== -1;
       return true;
     });
-    if (euiMonthly.length > 1) {
+    if (euiMonthly.length > 1 && _rptQFloorOn) {
+      leftHTML += _rptMonthlyEuiChart(euiMonthly, moLabel);
+    } else if (euiMonthly.length > 1) {
       var euiMax =
         Math.max.apply(
           null,
@@ -10711,7 +10786,6 @@ function rptPageBuildingSummary(n, d, b, opts) {
         // The printed months of the building (one meter of this fuel = the building figure), so a month reads the same on every page.
         shownUse: _rptCommCounts[meter.commodity] === 1 ? _rptShownMeterUse(d, b, meter.commodity) : undefined,
       });
-      if (result.html && _rptQFloorOn) result.html = _rptQSplitWideTables(result.html, 10, 2);
       if (result.html) {
         var commLabel =
           meter.commodity === 'Electric'
@@ -10730,13 +10804,13 @@ function rptPageBuildingSummary(n, d, b, opts) {
             : meter.commodity === 'Gas'
               ? 'var(--rpt-gas-head)'
               : 'var(--rpt-prop-head)';
-        meterPerfHTML +=
-          '<div style="font-size:10px;font-weight:600;color:' +
-          commColor +
-          ';margin:6px 0 2px">' +
-          commLabel +
-          ' Performance</div>' +
-          result.html;
+        var perfHeading = function (words) {
+          return '<div style="font-size:10px;font-weight:600;color:' + commColor + ';margin:6px 0 2px">' + words + '</div>';
+        };
+        // At the 10 pt floor the wide table is two tables. The second one names its building and meter again.
+        if (_rptQFloorOn)
+          result.html = _rptQSplitWideTables(result.html, 10, 2, perfHeading(_escHtml(b.name || 'Building') + ': ' + commLabel + ' Performance (continued)'));
+        meterPerfHTML += perfHeading(commLabel + ' Performance') + result.html;
       }
     });
   }
@@ -10761,7 +10835,10 @@ function rptPageBuildingSummary(n, d, b, opts) {
         '<div>3. The Baseline Site Energy Use Intensity values are normalized for weather and square footage when applicable. Site Energy Use Intensity measures energy at the utility meter (kBtu/ft²/yr).</div>'
       : '<div>1. Achieved % = (baseline use &minus; actual use) &divide; baseline use, for the months in this report.</div>' +
         '<div>2. Achieved $ = (baseline use &minus; actual use) &times; that month' + "'" + 's rate, for each month, including demand (kW) charges.</div>' +
-        '<div>3. Site energy use intensity = the energy used at the meter in a year, in kBtu, &divide; the building area in ft&sup2;. The baseline is adjusted for weather.</div>') +
+        '<div>3. Site energy use intensity = the energy used at the meter in a year, in kBtu, &divide; the building area in ft&sup2;. The baseline is adjusted for weather.</div>' +
+        (_rptQFloorOn && _rptPresentedNoticeOf(d, (d && d.period && d.period.yearMonths) || [])
+          ? '<div>4. Total Saved includes the figures presented to the client. The Achieved $ amounts are calculated from the current bills, so their sum can differ from Total Saved.</div>'
+          : '')) +
     '</div>';
 
   // -------------------------------------------------------------------
@@ -10776,6 +10853,9 @@ function rptPageBuildingSummary(n, d, b, opts) {
     rightHTML +
     '</div>' +
     '</div>';
+  // Electric, gas and propane: three charts. At the 10 pt floor they are taller than the page, so the bars (never the text) are made lower until the page fits.
+  var lowerBars = RPT_BUILDING_BAR_HEIGHTS[RPT_BUILDING_BAR_HEIGHTS.indexOf(chartBarHeight) + 1];
+  if (_rptQFloorOn && lowerBars && !_rptQBodyFits(bodyHTML)) return rptPageBuildingSummary(n, d, b, Object.assign({}, opts, { chartBarHeight: lowerBars }));
 
   var result = rptPage(n, _escHtml(b.name || 'Building') + ' — Building Summary', bodyHTML, {
     data: d,
@@ -11706,7 +11786,7 @@ function rptPageGasPropane(n, d) {
       allVals.push(mo.bl || 0, mo.cur || 0);
     });
     var maxVal = Math.max.apply(null, allVals) || 1;
-    var maxH = 50;
+    var maxH = _rptQFloorOn ? 90 : 50;
     var blTot = 0,
       curTot = 0;
     var bars = '';
@@ -11735,18 +11815,18 @@ function rptPageGasPropane(n, d) {
       '<div class="rpt-chart-box" style="margin-bottom:6px"><div style="font-size:10px;font-weight:600;color:var(--rpt-page-text);margin-bottom:3px">' +
       title +
       '</div><div style="display:flex;align-items:flex-end;gap:2px;height:' +
-      (maxH + 14) +
+      (maxH + (_rptQFloorOn ? 22 : 14)) +
       'px">' +
       bars +
       '</div><div style="display:flex;gap:8px;margin-top:2px;justify-content:center;font-size:10px;color:var(--rpt-page-text)"><span><span style="display:inline-block;width:7px;height:7px;background:' +
       blColor +
-      ';border-radius:1px;margin-right:2px"></span>BL ' +
+      ';border-radius:1px;margin-right:2px"></span>' + (_rptQFloorOn ? 'Baseline ' : 'BL ') +
       $n(blTot) +
       ' ' +
       unit +
       '</span><span><span style="display:inline-block;width:7px;height:7px;background:' +
       curColor +
-      ';border-radius:1px;margin-right:2px"></span>Cur ' +
+      ';border-radius:1px;margin-right:2px"></span>' + (_rptQFloorOn ? 'Actual ' : 'Cur ') +
       $n(curTot) +
       ' ' +
       unit +
@@ -12280,7 +12360,10 @@ function rptPageAppendixBaseline(n, d, appLetter, appMap) {
 
   var regressionExplainer =
     '<div contenteditable="true" style="padding:10px 14px;font-size:11px;line-height:1.7;color:var(--rpt-page-text);margin-bottom:12px">' +
-    'Weather-normalized savings use an OLS regression model: <span style="font-family:var(--rpt-mono);background:var(--rpt-page-bg);border:1px solid var(--rpt-divider);padding:1px 4px;border-radius:2px">Usage = c0 — Days + —1 — HDD + —2 — CDD</span><br>' +
+    'Weather-normalized savings use an OLS regression model: <span style="font-family:var(--rpt-mono);background:var(--rpt-page-bg);border:1px solid var(--rpt-divider);padding:1px 4px;border-radius:2px">' +
+    // A presented report keeps the text that it was printed with.
+    (_rptQFloorOn ? 'Usage = β0 × Days + β1 × HDD + β2 × CDD' : 'Usage = c0 — Days + —1 — HDD + —2 — CDD') +
+    '</span><br>' +
     'Where β0 = base load per day, β1 = heating coefficient, β2 = cooling coefficient. ' +
     'The model is fit to baseline period data and applied to current weather to predict what consumption <em>would have been</em> without efficiency improvements. ' +
     'R² values above 0.75 indicate a strong fit.' +
@@ -12288,6 +12371,8 @@ function rptPageAppendixBaseline(n, d, appLetter, appMap) {
     '' +
     '</div>';
 
+  var calculationWrap = _rptQFloorOn ? 'white-space:normal' : 'overflow-wrap:break-word;word-break:break-all'; // a term of the calculation is never cut in two
+  var monthCell = _rptQFloorOn ? '<td style="white-space:nowrap">' : '<td>'; // the month and its BL mark stay on one line
   // Build weather lookup by YYYY-MM
   var wxByYm = {};
   ((d.weather && d.weather.monthly) || []).forEach(function (w) {
@@ -12464,7 +12549,7 @@ function rptPageAppendixBaseline(n, d, appLetter, appMap) {
       var THEAD_HTML =
         '<thead><tr>' +
         '<th>Month</th><th class="rpt-n">Days</th><th class="rpt-n">HDD</th><th class="rpt-n">CDD</th>' +
-        '<th style="width:180px">Calculation</th>' +
+        '<th style="width:' + (_rptQFloorOn ? 250 : 180) + 'px">Calculation</th>' +
         '<th class="rpt-n">Predicted<br>Baseline ' +
         unitHdr +
         '</th><th class="rpt-n">Actual<br>' +
@@ -12481,8 +12566,14 @@ function rptPageAppendixBaseline(n, d, appLetter, appMap) {
       // table's font-size:9px up to 13.34px at render time, making every row far taller than any
       // pagination estimate assumed and reliably overflowing 300+ px onto near-blank continuation
       // pages (measured, print-media, on Client A USD #416's real regression data).
+      // A report with no presented record prints the building and the fuel in one heading, so a table that continues on the next page repeats both.
+      if (_rptQFloorOn) {
+        meterBlockHTML =
+          '<h2>' + _escHtml((b.name || 'Building') + ' — ' + md.commodity) + ' (' + _escHtml(md.regrType) + ', R² = ' + _escHtml(md.r2) + ')</h2>' +
+          '<div style="font-family:var(--rpt-mono);font-size:10px;background:var(--rpt-code-bg);border:1px solid var(--rpt-code-border);border-radius:3px;padding:4px 8px;margin:2px 0 6px;color:var(--rpt-code-text)">' + eqn + '</div>';
+      }
       apbMeterMeta[groupKey] = {
-        labelHTML: (isFirstBlockForBuilding ? bldgHeaderHTML : '') + meterBlockHTML,
+        labelHTML: (isFirstBlockForBuilding && !_rptQFloorOn ? bldgHeaderHTML : '') + meterBlockHTML,
         theadHTML: THEAD_HTML,
       };
       isFirstBlockForBuilding = false;
@@ -12567,10 +12658,11 @@ function rptPageAppendixBaseline(n, d, appLetter, appMap) {
             '</tr>';
         } else if (entry.isBaseline) {
           // Baseline reference row — show predicted only, mark Actual/Saved as BL reference
-          totBl += predicted;
+          // The Total row is predicted - actual = saved of the months of the report. The presented reports print the total of the reference rows.
+          if (!_rptQFloorOn) totBl += predicted;
           rowHTML =
             '<tr style="background:var(--rpt-chart-bg);color:var(--rpt-page-text)">' +
-            '<td>' +
+            monthCell +
             moName +
             ' <span style="font-size:8px;font-weight:700;color:var(--rpt-page-text);background:var(--rpt-progress-bg);border-radius:2px;padding:0 3px">BL</span>' +
             '</td>' +
@@ -12583,7 +12675,7 @@ function rptPageAppendixBaseline(n, d, appLetter, appMap) {
             '<td class="rpt-n" style="color:var(--rpt-page-text)">' +
             Math.round(cdd).toLocaleString() +
             '</td>' +
-            '<td style="font-family:monospace;font-size:9px;color:var(--rpt-page-text);overflow-wrap:break-word;word-break:break-all">' +
+            '<td style="font-family:monospace;font-size:9px;color:var(--rpt-page-text);' + calculationWrap + '">' +
             formulaParts +
             '</td>' +
             '<td class="rpt-n" style="color:var(--rpt-page-text)">' +
@@ -12595,12 +12687,13 @@ function rptPageAppendixBaseline(n, d, appLetter, appMap) {
         } else {
           var actual = (entry.moData && entry.moData.cur) || 0;
           var saved = predicted - actual;
+          if (_rptQFloorOn) totBl += predicted;
           totCur += actual;
           totSav += saved;
 
           rowHTML =
             '<tr>' +
-            '<td>' +
+            monthCell +
             moName +
             '</td>' +
             '<td class="rpt-n">' +
@@ -12612,7 +12705,7 @@ function rptPageAppendixBaseline(n, d, appLetter, appMap) {
             '<td class="rpt-n">' +
             Math.round(cdd).toLocaleString() +
             '</td>' +
-            '<td style="font-family:monospace;font-size:9px;color:var(--rpt-page-text);overflow-wrap:break-word;word-break:break-all">' +
+            '<td style="font-family:monospace;font-size:9px;color:var(--rpt-page-text);' + calculationWrap + '">' +
             formulaParts +
             '</td>' +
             '<td class="rpt-n" style="font-weight:600">' +
@@ -12755,7 +12848,7 @@ function rptPageAppendixBaseline(n, d, appLetter, appMap) {
   var baselineHeadHTML =
     '<div style="font-size:11px;color:var(--rpt-page-text);margin-bottom:8px">Weather-normalized baseline calculations per building and commodity</div>' +
     regressionExplainer +
-    '<h3 style="font-size:12px;font-weight:700;color:var(--rpt-page-text);margin:8px 0 4px;text-transform:uppercase;letter-spacing:.04em">Monthly Baseline Calculations</h3>';
+    (_rptQFloorOn ? '' : '<h3 style="font-size:12px;font-weight:700;color:var(--rpt-page-text);margin:8px 0 4px;text-transform:uppercase;letter-spacing:.04em">Monthly Baseline Calculations</h3>');
   var baselineContHeadHTML =
     '<h3 style="font-size:12px;font-weight:700;color:var(--rpt-page-text);margin:8px 0 4px;text-transform:uppercase;letter-spacing:.04em">Monthly Baseline Calculations (cont.)</h3>';
 
@@ -12769,7 +12862,8 @@ function rptPageAppendixBaseline(n, d, appLetter, appMap) {
   // OWN per-row estH could ever be budgeted for it (see the identical Setpoints/Bills pattern).
   var BL_FIRST_CHROME = 220;
   var BL_CONT_CHROME = 58 + 140;
-  var _blBudgetFirst = _rptContentBudget('standard') - BL_FIRST_CHROME;
+  // A report with no presented record: all tables on one tall page, which _rptQRepackPages splits at the measured heights.
+  var _blBudgetFirst = _rptQFloorOn ? Infinity : _rptContentBudget('standard') - BL_FIRST_CHROME;
   var _blBudgetCont = _rptContentBudget('standard') - BL_CONT_CHROME;
   var blChunks = _rptPaginateTokens(meterTokens, _blBudgetFirst, _blBudgetCont);
 
@@ -13379,7 +13473,7 @@ function _rptHistoryNameData(data) {
   ['_agreement', '_ashrae', '_auditProposal'].forEach((k) => {
     if (data[k]) keep[k] = { type: data[k].type, title: data[k].title };
   });
-  // Report-type flags (a key that starts with _ and is true, e.g. _utilityAudit, _boardSummary) take the same export
+  // Report-type flags (a key that starts with _ and is true, e.g. _utilityAudit) take the same export
   // branches as the real path. A single-building report names its file after the building.
   Object.keys(data).forEach((k) => {
     if (k.charAt(0) === '_' && data[k] === true) keep[k] = true;
@@ -13451,8 +13545,6 @@ function saveReportToHistory() {
 // Single label for a saved-report entry. Audit/proposal titles already name the document, so no suffix.
 const REPORT_HISTORY_TYPE_SUFFIX = { quarterly: 'Quarterly', annual: 'Annual', audit: '', proposal: '' };
 function reportHistoryLabel(entry) {
-  // A Board Executive Summary is built from annual data; its row names the document.
-  if (entry.nameData && entry.nameData._boardSummary) return entry.period + ' Board Executive Summary';
   // A Utility Audit entry holds no period and no type: its row names the document.
   if (entry.nameData && entry.nameData._utilityAudit) return (entry.period ? entry.period + ' ' : '') + 'Utility Audit';
   const suffix = REPORT_HISTORY_TYPE_SUFFIX[entry.type];
@@ -13558,6 +13650,11 @@ function _rptReportExportPages(data) {
   if (data && data._scorecard) {
     const root = document.getElementById(data._scorecard.rootId);
     return { pagesRoot: '#' + data._scorecard.rootId, pages: root ? [root] : [] };
+  }
+  // The HVAC load estimation (app/calculators.js) builds its pages in its own element.
+  if (data && data._hvacLoad) {
+    const pagesRoot = '#' + data._hvacLoad.rootId;
+    return { pagesRoot: pagesRoot, pages: Array.from(document.querySelectorAll(pagesRoot + ' .rpt-page')) };
   }
   const v2Container = document.getElementById('reportPreviewContainer');
   const isV2Preview = !!(v2Container && v2Container.style.display !== 'none');
@@ -14137,9 +14234,10 @@ window.exportReportToDocx = exportReportToDocx;
 /**
  * boardSummaryBarChartSVG — builds an inline SVG bar chart showing monthly savings dollars.
  * @param {Array} monthData - Array of {label, value} (12 months)
+ * @param {boolean} presented - true for a report that was presented to the client: its axis stays as it printed (quarters of the largest value)
  * @returns {string} SVG markup string
  */
-function boardSummaryBarChartSVG(monthData) {
+function boardSummaryBarChartSVG(monthData, presented) {
   var W = 560,
     H = 150,
     padL = 48,
@@ -14158,14 +14256,26 @@ function boardSummaryBarChartSVG(monthData) {
   if (maxVal === 0) maxVal = 1;
 
   var barW = Math.floor(chartW / n) - 2;
-  var zeroY = padT + chartH; // baseline at bottom (all-positive chart)
 
-  // Y-axis grid lines (4 levels)
+  // The axis: round dollar steps from zero (or from under the lowest month) to over the highest month.
+  var step = presented ? maxVal / 4 : _rptAxisStep(maxVal, 4);
+  var axisMax = presented ? maxVal : Math.ceil(Math.max.apply(null, vals.concat([0])) / step - 1e-9) * step;
+  var axisMin = presented ? 0 : Math.floor(Math.min.apply(null, vals.concat([0])) / step + 1e-9) * step;
+  var yOf = function (value) {
+    return padT + chartH - ((value - axisMin) / (axisMax - axisMin)) * chartH;
+  };
+  var zeroY = yOf(0);
+  var axisText = function (value) {
+    if (presented) return value >= 1000 ? '$' + (value / 1000).toFixed(0) + 'k' : '$' + value.toFixed(0);
+    return (value < 0 ? '-$' : '$') + Math.abs(Math.round(value)).toLocaleString();
+  };
+
+  // Y-axis grid lines
   var gridLines = '';
   var yLabels = '';
-  for (var gi = 0; gi <= 4; gi++) {
-    var gv = (maxVal / 4) * gi;
-    var gy = padT + chartH - (gv / maxVal) * chartH;
+  for (var gi = 0; gi <= Math.round((axisMax - axisMin) / step); gi++) {
+    var gv = axisMin + step * gi;
+    var gy = yOf(gv);
     gridLines +=
       '<line x1="' +
       padL +
@@ -14176,7 +14286,7 @@ function boardSummaryBarChartSVG(monthData) {
       '" y2="' +
       gy.toFixed(1) +
       '" stroke="var(--rpt-progress-bg)" stroke-width="0.5"/>';
-    var labelText = gv >= 1000 ? '$' + (gv / 1000).toFixed(0) + 'k' : '$' + gv.toFixed(0);
+    var labelText = axisText(gv);
     yLabels +=
       '<text x="' +
       (padL - 3) +
@@ -14192,9 +14302,9 @@ function boardSummaryBarChartSVG(monthData) {
   for (var i = 0; i < n; i++) {
     var v = vals[i];
     var barColor = v >= 0 ? 'var(--rpt-green)' : 'var(--rpt-orange)';
-    var barH = Math.max(1, (Math.abs(v) / maxVal) * chartH);
+    var barH = Math.max(1, (Math.abs(v) / (axisMax - axisMin)) * chartH);
     var bx = padL + i * (chartW / n) + 1;
-    var by = v >= 0 ? padT + chartH - barH : padT + chartH;
+    var by = v >= 0 ? zeroY - barH : zeroY;
     bars +=
       '<rect x="' +
       bx.toFixed(1) +
@@ -14244,11 +14354,11 @@ function boardSummaryBarChartSVG(monthData) {
     '<line x1="' +
     padL +
     '" y1="' +
-    (padT + chartH) +
+    zeroY +
     '" x2="' +
     (W - padR) +
     '" y2="' +
-    (padT + chartH) +
+    zeroY +
     '" stroke="var(--rpt-page-text)" stroke-width="0.5"/>' +
     '</svg>'
   );
@@ -14390,7 +14500,7 @@ function rptPageBoardSummary(n, d) {
 
   var chartSVG =
     chartData.length > 0
-      ? boardSummaryBarChartSVG(chartData)
+      ? boardSummaryBarChartSVG(chartData, !!d.printed)
       : '<div style="font-size:10px;color:var(--rpt-page-text);font-style:italic;text-align:center;padding:16px">No monthly savings data available.</div>';
 
   var bodyHTML =
@@ -31832,10 +31942,10 @@ function _a36UtilityAcrossData(d) {
   });
   return { year: year, rows: rows, median: median, years: years };
 }
-function _a36UANiceStep(max) {
-  var steps = [5, 10, 20, 25, 50, 100, 200, 500];
-  for (var i = 0; i < steps.length; i++) if (max / steps[i] <= 6) return steps[i];
-  return 1000;
+// _rptAxisStep(max, atMost): the round step (1, 2, 2.5 or 5 times a power of ten) that gives an axis from zero to max at most atMost steps.
+function _rptAxisStep(max, atMost) {
+  var power = Math.pow(10, Math.floor(Math.log(max / atMost) / Math.LN10 + 1e-9));
+  return [1, 2, 2.5, 5, 10].map(function (m) { return m * power; }).find(function (step) { return max / step <= atMost + 1e-9; });
 }
 // The ranking picture: one bar per building, highest first, the value at the end of each bar, a dashed line at the median. The axis starts at zero.
 // A building with no gas meter has a lighter bar with an outline and the words "electric only" after its value (it reads in grayscale).
@@ -31850,7 +31960,7 @@ function _a36UARankSVG(rows, median) {
       return r.eui;
     }),
   );
-  var step = _a36UANiceStep(maxV);
+  var step = Math.max(5, _rptAxisStep(maxV, 6));
   var axisMax = Math.ceil(maxV / step) * step;
   var plotW = A36_UA_W - left - right;
   var xOf = function (v) {

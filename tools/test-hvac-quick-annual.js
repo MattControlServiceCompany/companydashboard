@@ -64,6 +64,8 @@ const code = [
   require('./month-rule-src.js')(),
   fnSource(CALC_SRC, '_hvlMergeMoMaps'),
   fnSource(CALC_SRC, 'getHvacQuickAnnual'),
+  fnSource(CALC_SRC, '_hvlFitMonths'),
+  fnSource(CALC_SRC, 'hvlGasName'),
   fnSource(CALC_SRC, 'resolveHvacLoadData'),
   fnSource(CALC_SRC, 'computeHvacLoadEstimate'),
   'var MO_SHORT = ["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"];',
