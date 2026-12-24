@@ -12870,7 +12870,7 @@ function _renderDupModal(billIdx) {
   } else {
     period = '? to ?';
   }
-  document.getElementById('dupModalTitle').innerHTML = '&#9888; Duplicate Bill &mdash; ' + period;
+  document.getElementById('dupModalTitle').innerHTML = '&#9888; Duplicate Bill &mdash; ' + _escHtml(period);
 
   // Nav
   const dupIndices = Object.keys(dupMap)
@@ -12898,7 +12898,7 @@ function _renderDupModal(billIdx) {
     : 'No PDF stored';
   document.getElementById('dupModalInfo').innerHTML =
     '<div>' +
-    dup.location +
+    _escHtml(dup.location) +
     '</div>' +
     '<div>Match basis: ' +
     matchParts.join(' + ') +
@@ -12931,8 +12931,8 @@ function _renderDupModal(billIdx) {
     const selNew = useNew ? 'border-left:3px solid #22c55e;opacity:1' : 'font-style:italic';
     tableHtml += `<tr style="background:rgba(245,158,11,.06)">
         <td style="padding:6px 12px;font-weight:600;color:var(--amber)">${LABELS[d.key] || d.key}</td>
-        <td style="padding:6px 12px;cursor:pointer;${selExist}" onclick="_toggleDupField(${billIdx},'${d.key}',false)">${d.existVal || '(empty)'}</td>
-        <td style="padding:6px 12px;cursor:pointer;${selNew}" onclick="_toggleDupField(${billIdx},'${d.key}',true)">${d.newVal || '(empty)'}</td>
+        <td style="padding:6px 12px;cursor:pointer;${selExist}" onclick="_toggleDupField(${billIdx},'${d.key}',false)">${_escHtml(d.existVal || '(empty)')}</td>
+        <td style="padding:6px 12px;cursor:pointer;${selNew}" onclick="_toggleDupField(${billIdx},'${d.key}',true)">${_escHtml(d.newVal || '(empty)')}</td>
       </tr>`;
   }
 
@@ -12941,7 +12941,7 @@ function _renderDupModal(billIdx) {
     if (diffKeys.has(key)) continue;
     const val = ext[key];
     if (val === null || val === undefined || val === '') continue;
-    tableHtml += `<tr><td style="padding:6px 12px;color:var(--text3)">${LABELS[key] || key}</td><td style="padding:6px 12px;color:var(--text3)">${val}</td><td style="padding:6px 12px;color:var(--text3)">${val}</td></tr>`;
+    tableHtml += `<tr><td style="padding:6px 12px;color:var(--text3)">${LABELS[key] || key}</td><td style="padding:6px 12px;color:var(--text3)">${_escHtml(val)}</td><td style="padding:6px 12px;color:var(--text3)">${_escHtml(val)}</td></tr>`;
   }
 
   tableHtml += '</tbody>';

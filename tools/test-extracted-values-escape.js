@@ -2,7 +2,7 @@
  * test-extracted-values-escape.js
  *
  * Extracted Values grid (renderPDFFields): OCR text, labels, hover reasons and Data analysis bar links are
- * HTML-escaped (_escHtml). SYNTHETIC hostile values only. Fails when an injected <img onerror> becomes an element,
+ * HTML-escaped (_escHtml). The compare window of a duplicate bill (_renderDupModal) too. SYNTHETIC hostile values only. Fails when an injected <img onerror> becomes an element,
  * when the handler runs, or when a hostile value does not round-trip through the input.
  *
  * Usage: node tools/test-extracted-values-escape.js [repo-root]
@@ -86,6 +86,21 @@ const WARNINGS = [
     if (r.nameValue !== EVIL) problems.push('hostile value did not round-trip: ' + r.nameValue);
     if (!r.hasEvilKey) problems.push('hostile field key not kept as an attribute value');
     if (!r.tooltips) problems.push('setup: no hover box drawn');
+    // The compare window of a duplicate bill: title, place, both values of a differing field, a matching field.
+    const compare = await page.evaluate((evil) => {
+      window.__xss = 0;
+      window._pdfMultiBills = [{ Commodity: 'Water', BillingPeriodStart: evil, BillingPeriodEnd: evil, CustomerName: evil, WaterFranchiseFee: evil }];
+      window._pdfDupMap = { 0: { location: evil, matchFields: { account: true }, fieldSelections: {}, diffFields: [{ key: 'WaterFranchiseFee', existVal: evil, newVal: evil }] } };
+      _renderDupModal(0);
+      const parts = ['dupModalTitle', 'dupModalInfo', 'dupCompareTable'].map((id) => document.getElementById(id));
+      return {
+        elements: parts.reduce((n, part) => n + part.querySelectorAll('img, [onerror]').length, 0),
+        shown: parts.map((part) => part.textContent.split(evil).length - 1),
+      };
+    }, EVIL);
+    await page.waitForTimeout(300);
+    if (compare.elements || (await page.evaluate(() => window.__xss === 1))) problems.push('compare window: injected element ' + compare.elements);
+    if (compare.shown[0] !== 2 || compare.shown[1] !== 1 || compare.shown[2] < 4) problems.push('compare window: a value is not shown as text: ' + compare.shown.join(', '));
   } finally {
     await ctx.close();
     srv.close();
