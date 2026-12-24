@@ -143,7 +143,7 @@ const printedFn = (obj) => 'function(k,c){return (' + JSON.stringify(obj) + ')[c
   assert(/' Review recommended\.'/.test(eng) && /_belowPrinted !== null \? ' Review recommended\.'/.test(eng), '3: the printed below-target sentence ends with Review recommended.');
   assert(/_rankTrend/.test(eng) && /'<th style="font-size:12px">Trend<\/th>'/.test(eng), '3: the presented rankings table has a Trend column');
   assert(/_obsPrinted/.test(eng) && /'recommendation'/.test(eng) && /'lead'/.test(eng) && /'summary'/.test(eng), '3: the presented observations page reads summary, lead and recommendation cells');
-  assert(/\(_uq \|\| _obsPrinted \? '' : _rptQNote\(_rptPctBasisText\(d, 'period'\)\)\)/.test(eng), '3: the presented observations page prints no percent-basis line');
+  assert(/_obsBasis = _uq \|\| _obsPrinted \|\| !_rptHasContract\(d\) \? '' : _rptQNote\(_rptPctBasisText\(d, 'period'\)\)/.test(eng), '3: the presented observations page prints no percent-basis line');
   assert(!/current costs at|performing at/.test(eng), '3: no presented sentence is a literal in the engine (the words come from record cells)');
 })();
 

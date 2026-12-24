@@ -2540,6 +2540,14 @@ async function siteResetAllMeterTableSettings() {
    site-ui.js delegates to this array and should NOT maintain its own copy.
 */
 var RELEASE_NOTES = [
+  { v: 'v2026.12.24.508', date: '2026-12-24', title: 'Reports name their own months, target and contract year',
+    items: [
+      { type: 'fix', text: 'All reports: the contract year follows the last month of the report, not the date of today. After December 17, 2026 a report for a 2026 quarter showed "Year 2 of 3"; it shows "Year 1 of 3" again. Download such a report again.' },
+      { type: 'fix', text: 'Annual reports, reports for dates that you choose, and reports to date: the savings are compared with the target of the months in the report, not with the target of the full year. The headings name these months. A quarter with months still to come keeps its target in the contract projection.' },
+      { type: 'fix', text: 'The same reports: the cost chart, the cost columns and the change of electricity use and energy use intensity are named for what they show, with the savings formula. Text that the bills do not prove is removed.' },
+      { type: 'fix', text: 'Report of a project with no Service Agreement: it shows the energy cost and the change of use against baseline, not savings of $0, and it has no contract year or contract page.' },
+      { type: 'fix', text: 'HVAC Load from bills: the month rate of a building uses every electric and gas meter, weighted by use. Before, it used the rate of one meter.' },
+    ] },
   { v: 'v2026.12.24.507', date: '2026-12-24', title: 'Baseline table of a building adds every meter',
     items: [
       { type: 'fix', text: 'Utility Data, Baseline Data of a building: the table, the rates and the chart add every meter of a fuel. Before, they showed only the first electric, gas, water or propane meter. A meter that is marked "Not in baseline" is left out and named above the table, as in the project Baseline panel.' },

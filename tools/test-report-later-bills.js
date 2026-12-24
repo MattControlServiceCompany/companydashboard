@@ -13,21 +13,6 @@ const { lib, seed, makeChecker, enter } = c;
 const REPO = process.env.APP_ROOT || path.join(__dirname, '..');
 const { st, check } = makeChecker();
 const A = seed.IDS.A;
-const pad = (n) => String(n).padStart(2, '0');
-
-// Bills of one meter for the months [first, last] of a year, made from the bills of 2025 with another use. All parts of the bill change together.
-function addMonths(meter, year, months, factor) {
-  const usage = ['kwh', 'therms', 'gallonsDelivered', 'waterUsage', 'kwhCharge', 'gasCharge', 'waterCharge', 'totalCost', 'facKW', 'demandKW', 'billedKW', 'demandCharge', 'facilitiesCharge'];
-  months.forEach((mo) => {
-    const ym = year + '-' + pad(mo);
-    if (meter.bills.some((b) => b.end.startsWith(ym))) return;
-    const like = meter.bills.find((b) => b.end.startsWith('2025-' + pad(mo)));
-    const last = new Date(Date.UTC(year, mo, 0)).getUTCDate();
-    const bill = Object.assign({}, like, { id: 'r' + meter.id + ym, start: ym + '-01', end: ym + '-' + last, numberOfDays: String(last) });
-    usage.forEach((f) => { if (bill[f] != null) bill[f] = typeof like[f] === 'string' ? (Number(like[f]) * factor).toFixed(4) : Math.round(like[f] * factor * 100) / 100; });
-    meter.bills.push(bill);
-  });
-}
 const allMonths = (n) => Array.from({ length: n }, (x, i) => i + 1);
 
 // In the page: the reports of the project as text, with a line break for each cell and block, and the values that charts keep in a title.
@@ -64,7 +49,7 @@ async function run(srv) {
       const backup = seed.buildBackup();
       const key = Object.keys(backup).find((k) => k.startsWith('en_utility_') && JSON.stringify(backup[k]).includes(seed.BLDG.A1));
       const buildings = backup[key].buildings || backup[key];
-      buildings.forEach((b) => b.meters.forEach((m) => { addMonths(m, 2026, allMonths(12), 0.9); if (later && m.commodity !== 'Propane') addMonths(m, 2027, [1, 2], 1.7); }));
+      buildings.forEach((b) => b.meters.forEach((m) => { seed.addBillMonths(m, 2026, allMonths(12), 0.9); if (later && m.commodity !== 'Propane') seed.addBillMonths(m, 2027, [1, 2], 1.7); }));
       const wx = backup.en_wdd_66000;
       ['2026-12', '2027-01', '2027-02'].forEach((ym) => { if (!wx.some((r) => r.ym === ym)) wx.push(Object.assign({}, wx.find((r) => r.ym === '2025-' + ym.slice(5)), { ym })); });
       return backup;

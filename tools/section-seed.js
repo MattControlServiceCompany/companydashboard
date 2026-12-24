@@ -175,5 +175,19 @@ function buildBackup(opts) {
   return out;
 }
 
+// addBillMonths(meter, year, months, factor): bills of one meter for more months of a year (months 1 to 12), made from the bills of 2025 with
+// another use. All parts of a bill change together. A month that has a bill is left as it is.
+function addBillMonths(meter, year, months, factor) {
+  const usage = ['kwh', 'therms', 'gallonsDelivered', 'waterUsage', 'kwhCharge', 'gasCharge', 'waterCharge', 'totalCost', 'facKW', 'demandKW', 'billedKW', 'demandCharge', 'facilitiesCharge'];
+  months.forEach((mo) => {
+    const ym = year + '-' + String(mo).padStart(2, '0');
+    if (meter.bills.some((b) => b.end.startsWith(ym))) return;
+    const like = meter.bills.find((b) => b.end.startsWith('2025-' + String(mo).padStart(2, '0')));
+    const last = new Date(Date.UTC(year, mo, 0)).getUTCDate();
+    const bill = Object.assign({}, like, { id: 'r' + meter.id + ym, start: ym + '-01', end: ym + '-' + last, numberOfDays: String(last) });
+    usage.forEach((f) => { if (bill[f] != null) bill[f] = typeof like[f] === 'string' ? (Number(like[f]) * factor).toFixed(4) : Math.round(like[f] * factor * 100) / 100; });
+    meter.bills.push(bill);
+  });
+}
 
-module.exports = { buildBackup, IDS, CUST, BLDG, METER, MONTHS, BASELINE_MONTHS };
+module.exports = { buildBackup, addBillMonths, IDS, CUST, BLDG, METER, MONTHS, BASELINE_MONTHS };

@@ -65,6 +65,19 @@ const RE = 'app/report-engine.js';
   '_rptNoTarget',
   '_rptResultKind',
   '_rptBuildingTarget',
+  '_rptUnpresentedPeriod',
+  '_rptFullYear',
+  '_rptPeriodName',
+  '_rptPeriodTarget',
+  '_rptSavingsContract',
+  '_rptHasContract',
+  '_rptNotBilled',
+  '_rptCostWords',
+  '_rptNoContractCost',
+  '_rptEnergyUseLine',
+  '_rptQSavingsFormula',
+  '_rptQMonthYear',
+  '_rptQMonthName',
 ].forEach((n) => {
   try {
     vm.runInContext(fnSource(RE, n), ctx);
@@ -197,7 +210,7 @@ const gfx = read('app/graphics-setpoints.js');
 check(/billed basis: /.test(gfx) && /Commodity cards/.test(gfx) && /: the savings of each commodity, month by month/.test(gfx), '6: Energy Graphics names both bases');
 const prev = read('app/report-preview.js');
 check(/withBaselineMeters === 0/.test(prev) && /rptV2BlockedMsg/.test(prev.slice(prev.indexOf('config.buildingIds.length'), prev.indexOf('config.buildingIds.length') + 900)), '6: Generate Preview with no building shows the reason in the dialog');
-check(/function _rptNoApprovedText/.test(eng) && /!changes\.length && d && d\.period && d\.period\.type === 'quarterly'/.test(eng), '6: a quarterly report with no approved change prints the statement, not empty tables');
+check(/function _rptNoApprovedText/.test(eng) && /!changes\.length && d && d\.period && \(d\.period\.type === 'quarterly' \|\| !d\.printed\)/.test(eng), '6: a report with no approved change prints the statement, not empty tables');
 check(/_manyBldgs/.test(eng), '6: many-building Financial Summary keeps the status on one line');
 
 console.log(fails ? '\nFAILED: ' + fails : '\nALL PASSED');

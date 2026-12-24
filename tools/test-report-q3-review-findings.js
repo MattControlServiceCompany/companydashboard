@@ -87,7 +87,7 @@ const mB1 = meter('mB1', 'Electric', 8000);
 mB1.bills.forEach((b) => (b.billedKW = 60));
 const fixture = {
   en_projects: [
-    { id: PROJ, name: 'Synthetic District', client: 'Synthetic School District', type: 'K-12', start: '2025-01-01' },
+    { id: PROJ, name: 'Synthetic District', client: 'Synthetic School District', type: 'K-12', start: '2025-01-01', contractType: 'sharedSavings', cscCompensation: 60 },
   ],
   ['en_utility_' + PROJ]: {
     buildings: [
@@ -337,7 +337,7 @@ function pageData() {
   return {
     period: { type: 'quarterly', quarter: 3, year: 2026, label: 'July 2026 through September 2026', yearMonths: ['2026-07', '2026-08', '2026-09'] },
     project: { client: 'Test School District', name: 'Test Project', sqft: 30000 },
-    contract: { quarterlyTargets: [100, 100, 100, 100], quarterlyActuals: [9056, 17892, 0], currentYear: 1, years: 3, hasCsc: true, cscPct: 60, clientPct: 40, escalation: 3.5, annualTarget: 400, actualsThroughQuarter: 3 },
+    contract: { quarterlyTargets: [100, 100, 100, 100], quarterlyActuals: [9056, 17892, 0], currentYear: 1, years: 3, type: 'sharedSavings', hasContract: true, hasCsc: true, cscPct: 60, clientPct: 40, escalation: 3.5, annualTarget: 400, actualsThroughQuarter: 3 },
     // cumulativeSavings is the OLD wrong value: the pages must not print it
     totals: { euiBaselineQ: 10, euiCurrentQ: 11, savings: 0, shortfallNotBilled: 0, blCost: 3000, pctBase: 3600, curCost: 3600, kwhBl: 900, kwhCur: 900, thermsBl: 0, thermsCur: 0, peakKwBl: 90, peakKwCur: 90, euiBaseline: 50, euiCurrent: 48, euiPeriodLabel: 'Jan 2026 to Sep 2026 annualized, all fuels', cumulativeSavings: 26968, weatherWaiting: [] },
     buildings: [bld('A'), bld('B'), bld('C')],
@@ -738,6 +738,8 @@ console.log('\n--- 14. rounding, actual cost on every page, meter names, kW sepa
   assert(wM.reduce((s, v) => s + v, 0) === 100 && wM[0] >= 30 && wM[1] >= 28, 'the building column is at least 30% and the meter name column 28% of the meter table: ' + wM.join(','));
   // 13d. Baseline Data kW cells use thousands separators (a total of 3,600.0 kW, not 3600.0)
   run(ctx, "getUDBldg(" + PROJ + ", 'bB').meters[0].bills.forEach(function (b) { b.billedKW = 300; b.demandKW = 300; })");
+  // the contract baseline of the meter was frozen with the bills before the change
+  run(ctx, "delete getUDBldg(" + PROJ + ", 'bB').meters[0].baseline.contractFrozen");
   const blHtml = run(ctx, '(function(){ return _buildBaselineDataHtml(getUDBldg(' + PROJ + ", 'bB'), " + PROJ + '); })')();
   assert(/>3,600\.0</.test(blHtml) && !/>3600\.0</.test(blHtml), 'Baseline Data: the kW total prints 3,600.0');
   // 13e. a propane baseline month with gallons and no cost is priced at the all-in $/gal of the baseline-year deliveries

@@ -22,20 +22,20 @@ const same = (a, b, m) => check(JSON.stringify(a) === JSON.stringify(b), m + ' (
 const ctx = makeContext();
 ['eui', 'regression', 'physics'].forEach((f) => vm.runInContext(read('computations/' + f + '.js'), ctx));
 vm.runInContext(['_rptApportion', 'allocateTargetByBaselineCost'].map((n) => fnSource('lib/formatting.js', n)).join('\n'), ctx);
-vm.runInContext(fnSource('app/report-engine.js', '_rptBuildingTarget'), ctx);
+['_rptPeriodTarget', '_rptBuildingTarget'].forEach((n) => vm.runInContext(fnSource('app/report-engine.js', n), ctx));
 
 // ---- D03: known values (worked by hand: share = target x building baseline cost / project baseline cost, whole dollars adding to the target) ----
 same(vm.runInContext('allocateTargetByBaselineCost(10000, [3000, 1000, 1000])', ctx), [6000, 2000, 2000], 'target 10,000 over costs 3,000/1,000/1,000');
 same(vm.runInContext('allocateTargetByBaselineCost(1000, [1, 1, 1])', ctx), [334, 333, 333], 'target 1,000 over three equal costs: whole dollars that add to 1,000');
 same(vm.runInContext('allocateTargetByBaselineCost(5000, [2000, 0, 6000])', ctx), [1250, 0, 3750], 'a building with no baseline cost has a target of 0');
 same(vm.runInContext('allocateTargetByBaselineCost(0, [100, 200])', ctx), [0, 0], 'no target set: every building 0');
-const d = { period: { type: 'quarterly', quarter: 3 }, contract: { quarterlyTargets: [0, 0, 1000, 0], annualTarget: 4000 },
+const d = { period: { type: 'quarterly', quarter: 3 }, contract: { quarterlyTargets: [0, 0, 1000, 0], annualTarget: 4000, periodTarget: 4000 },
   buildings: [{ blCost: 1 }, { blCost: 1 }, { blCost: 1 }] };
 ctx.d = d;
 same(vm.runInContext('d.buildings.map(b => _rptBuildingTarget(d, b))', ctx), [334, 333, 333], 'report per-building target = the same figures (quarter)');
 d.period.type = 'annual';
 same(vm.runInContext('d.buildings.map(b => _rptBuildingTarget(d, b))', ctx), [1334, 1333, 1333], 'report per-building target = the same figures (annual 4,000)');
-d.contract.annualTarget = 0;
+d.contract.annualTarget = d.contract.periodTarget = 0;
 same(vm.runInContext('d.buildings.map(b => _rptBuildingTarget(d, b))', ctx), [0, 0, 0], 'report: no target gives 0');
 
 const core = read('app/core.js');
