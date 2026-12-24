@@ -182,7 +182,7 @@ async function hvacRun(S) {
   // ---- 2 NUMBERS
   let o = await page.evaluate(hvacOwnerInPage, { pid: PA, bid: HALL });
   check(o.method === 'thumb' && o.big.length === 3 && o.big[0] === o.exp.kwh && o.big[1] === o.exp.kw && o.big[2] === o.exp.gas, '2 NUMBERS Rules of Thumb cards ' + JSON.stringify(o.big) + ' = owner computeHvacLoadEstimate ' + JSON.stringify([o.exp.kwh, o.exp.kw, o.exp.gas]));
-  check(o.rows['Total kWh'] === o.exp.tKwh && o.rows['Total Gas Therms'] === o.exp.tGas, '2 NUMBERS monthly table annual column Total kWh ' + o.rows['Total kWh'] + ' / Total Gas ' + o.rows['Total Gas Therms'] + ' = owner');
+  check(o.rows['Total kWh'] === o.exp.tKwh && o.rows['Total Natural Gas and Propane Therms'] === o.exp.tGas, '2 NUMBERS monthly table annual column Total kWh ' + o.rows['Total kWh'] + ' / Total Natural Gas and Propane ' + o.rows['Total Natural Gas and Propane Therms'] + ' = owner');
   check(near(o.resolved.kwh, sumOf(hallElec, 'kwh'), 0.01) && o.resolved.source === 'bills', '2 NUMBERS baseline kWh of the building ' + Math.round(o.resolved.kwh) + ' = sum of the 12 seed bills ' + Math.round(sumOf(hallElec, 'kwh')) + ' (source ' + o.resolved.source + ')');
   const gasSum = sumOf(hallGas, 'therms'), propGal = sumOf(hallProp, 'gallonsDelivered');
   const propTherms = o.resolved.therms - gasSum;
@@ -343,7 +343,7 @@ async function hvacRun(S) {
   const sumRows = await sheetRows(sheetNames.indexOf('Summary'));
   const rowOf = (rows, label) => rows.find((r2) => r2[0] === label) || [];
   const rnd = Math.round;
-  const eKwh = rowOf(sumRows, 'Electricity (kWh)'), eKw = rowOf(sumRows, 'Electric Demand (kW)'), eGas = rowOf(sumRows, 'Natural Gas (Therms)');
+  const eKwh = rowOf(sumRows, 'Electricity (kWh)'), eKw = rowOf(sumRows, 'Electric Demand (kW)'), eGas = rowOf(sumRows, 'Natural Gas and Propane (Therms)'); // the building has a gas meter and a propane meter
   check(eKwh[1] === rnd(lv.hvacKwh) && eKwh[2] === rnd(lv.nonHvacKwh) && eKwh[3] === rnd(lv.totalKwh), '6 OUTPUTS Excel Summary kWh row ' + JSON.stringify(eKwh.slice(1)) + ' = owner estimate ' + JSON.stringify([rnd(lv.hvacKwh), rnd(lv.nonHvacKwh), rnd(lv.totalKwh)]));
   check(eKw[3] === rnd(lv.totalKw * 10) / 10 && eKw[1] === rnd(lv.hvacKw * 10) / 10, '6 OUTPUTS Excel Summary kW row ' + JSON.stringify(eKw.slice(1)) + ' = owner (total ' + rnd(lv.totalKw * 10) / 10 + ')');
   check(eGas[1] === rnd(lv.hvacGasT) && eGas[3] === rnd(lv.totalGas), '6 OUTPUTS Excel Summary gas row ' + JSON.stringify(eGas.slice(1)) + ' = owner');
@@ -366,7 +366,7 @@ async function hvacRun(S) {
   const f0 = (n) => Math.round(n).toLocaleString(), f1 = (n) => (Math.round(n * 10) / 10).toLocaleString();
   check(/^HVAC Load Estimation - Synth Hall.*\.docx$/.test(wd.name) || /\.docx$/.test(wd.name), '6 OUTPUTS Word file "' + wd.name + '"');
   check(JSON.stringify(rowAfter('Electricity (kWh)', 3)) === JSON.stringify([f0(lv.hvacKwh), f0(lv.nonHvacKwh), f0(lv.totalKwh)]), '6 OUTPUTS Word kWh row ' + JSON.stringify(rowAfter('Electricity (kWh)', 3)) + ' = owner ' + JSON.stringify([f0(lv.hvacKwh), f0(lv.nonHvacKwh), f0(lv.totalKwh)]));
-  check(JSON.stringify(rowAfter('Electric Demand (kW)', 3)) === JSON.stringify([f1(lv.hvacKw), f1(lv.nonHvacKw), f1(lv.totalKw)]) && JSON.stringify(rowAfter('Natural Gas (Therms)', 3)) === JSON.stringify([f0(lv.hvacGasT), f0(lv.nonHvacGas), f0(lv.totalGas)]), '6 OUTPUTS Word kW row and gas row = owner');
+  check(JSON.stringify(rowAfter('Electric Demand (kW)', 3)) === JSON.stringify([f1(lv.hvacKw), f1(lv.nonHvacKw), f1(lv.totalKw)]) && JSON.stringify(rowAfter('Natural Gas and Propane (Therms)', 3)) === JSON.stringify([f0(lv.hvacGasT), f0(lv.nonHvacGas), f0(lv.totalGas)]), '6 OUTPUTS Word kW row and gas row = owner');
   check(f0(lv.totalKwh).replace(/\D/g, '') === o.big[0].replace(/\D/g, ''), '6 OUTPUTS Word total kWh ' + f0(lv.totalKwh) + ' = the screen card ' + o.big[0]);
   const wRecon = rowAfter('Electricity (kWh)', 3);
   check(cellsText.includes('Billed Baseline') && cellsText.includes(f0(lv.billed.kwh)), '6 OUTPUTS Word Reconciliation holds the billed kWh ' + f0(lv.billed.kwh) + (wRecon.length ? '' : ''));

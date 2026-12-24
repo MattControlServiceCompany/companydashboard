@@ -2373,7 +2373,7 @@ function computeHvacLoadEstimate(method, resolved, inputs, sqft) {
     totalKwh: estimatedTotalKwh,
     totalKw: estimatedTotalKw,
     totalGas: estimatedTotalGas,
-    propaneTherms: resolved.propaneTherms || 0,
+    ...(resolved.propaneTherms > 0 ? { propaneTherms: resolved.propaneTherms } : {}), // only a building with propane has the field
     monthlyCoolKwh,
     monthlyHeatKwh,
     monthlyNonHvacKwh,

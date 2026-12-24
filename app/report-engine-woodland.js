@@ -338,7 +338,18 @@ function _wdCfgStore(p) {
 function _wdGetCfg(p, bldgId) {
   // READ: never attaches an empty savingsData / basSetpoint to the project (191c5db9). _wdSaveCfg is the write path (_wdCfgStore).
   var store = p.savingsData && p.savingsData.basSetpoint;
-  return (store && store[bldgId]) || null;
+  var saved = (store && store[bldgId]) || null;
+  if (!saved || !Array.isArray(saved.options)) return saved;
+  return Object.assign({}, saved, {
+    options: saved.options.map(function (o) {
+      return Object.assign({}, o, { letter: _wdOptionLetter(o.letter) });
+    }),
+  });
+}
+// The letter of a setpoint option: one letter A to Z, else empty (then the input check names it). It goes into the report pages, so no other text gets through.
+function _wdOptionLetter(value) {
+  var letter = String(value == null ? '' : value).trim().toUpperCase();
+  return /^[A-Z]$/.test(letter) ? letter : '';
 }
 // Form prefill for a building with no saved inputs yet — planning defaults for the basis
 // fields, the building's own billed rates for the rate fields, and detection of a repeated
@@ -423,7 +434,7 @@ function _wdOptionMeta(m) {
   if (!m) return null;
   if (m.basOption && m.basOption.letter) {
     return {
-      letter: String(m.basOption.letter).toUpperCase(),
+      letter: _wdOptionLetter(m.basOption.letter),
       heatSP: m.basOption.heatSP != null ? parseFloat(m.basOption.heatSP) : null,
       coolSP: m.basOption.coolSP != null ? parseFloat(m.basOption.coolSP) : null,
     };
@@ -1153,9 +1164,7 @@ function wdInputsSetOpt(i, key, val) {
   if (!_wdInputsCtx || !_wdInputsCtx.cfg.options[i]) return;
   _wdInputsCtx.cfg.options[i][key] =
     key === 'letter'
-      ? String(val || '')
-          .trim()
-          .toUpperCase()
+      ? _wdOptionLetter(val)
       : _wdNumOrNull(val);
 }
 function wdInputsAddOpt() {
