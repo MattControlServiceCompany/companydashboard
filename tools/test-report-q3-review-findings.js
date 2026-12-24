@@ -901,8 +901,8 @@ console.log('\n--- 19. v252 release: Q3 2026 report fixes ---');
   // Labels
   assert(/'Propane ' \+ _rptPropaneUseWord\(d\) \+ ' \(gal\)'/.test(re19) && /return d && d\.printed \? 'delivered' : 'used'/.test(re19) && /Propane Gal\(lons\)\?/.test(re19), 'propane headers read "Propane used (gal)", and "Propane delivered (gal)" in a presented report (one word function)');
   assert(/<h2>Site EUI, annualized<\/h2>/.test(re19) && /National median<br>\(12-month,<br>kBtu\/ft&sup2;\/yr\)/.test(re19), 'p23 EUI table labels');
-  assert(/white-space:nowrap">' \+ shortMo\(first\)/.test(re19), 'p23 EUI header month range does not break at the dash');
-  assert(/'Electricity demand \(Actual&nbsp;kW, sum of /.test(re19) && /H_BIL_KW = presentedCols \? 'BLD' \+ NB \+ 'KW' : rpt \? 'Actual' \+ NB \+ 'kW'/.test(pt19), 'kW row and meter table labels');
+  assert(/white-space:nowrap">' \+ _rptQMonthSpan\(shortMo\(first\), shortMo\(last\), '&ndash;'\)/.test(re19), 'p23 EUI header month range does not break at the dash');
+  assert(/'Electricity demand \(Actual&nbsp;kW' \+ _rptSumOfMonths\(/.test(re19) && /H_BIL_KW = presentedCols \? 'BLD' \+ NB \+ 'KW' : rpt \? 'Actual' \+ NB \+ 'kW'/.test(pt19), 'kW row and meter table labels');
   const T19 = run(ctx, '_rptQTerms')({ project: { blStart: 'January 2025', blEnd: 'December 2025' }, period: { year: 2026 } });
   assert(/The unit kWh is electricity use/.test(T19.units) && /kW is electricity demand/.test(T19.units) && !/kilowatt/i.test(T19.units) && /therm is/i.test(T19.units) && /gal is a gallon/.test(T19.units) && /kBtu\/ft/.test(T19.units) && /set point/i.test(T19.setPoint) && /Acct#/.test(T19.setPoint) && /Site EUI/.test(T19.eui), 'Appendix A defines kWh, kW, therm, gal, kBtu/ft2, set point, Acct# and Site EUI');
   assert(/replace\(\/National median, \(\[\^:\]\*\): \/g, 'The national median for \$1 is '\)/.test(re19), 'Appendix A National median label is not repeated in its text');

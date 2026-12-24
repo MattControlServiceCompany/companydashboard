@@ -2540,6 +2540,12 @@ async function siteResetAllMeterTableSettings() {
    site-ui.js delegates to this array and should NOT maintain its own copy.
 */
 var RELEASE_NOTES = [
+  { v: 'v2026.12.24.509', date: '2026-12-24', title: 'Reports of contract year 2 are ready for 2027',
+    items: [
+      { type: 'fix', text: 'Reports of 2027 and later: the contract projection shows the savings billed in each past contract year, not the target of that year. The chart adds the past years.' },
+      { type: 'fix', text: 'Reports of 2027 and later: the text and tables name the real year of the baseline (2025), not the year before the report. "Savings billed to date" names its contract year.' },
+      { type: 'fix', text: 'Quarterly report of a project with no Service Agreement: savings that are not calculated show a dash, not $0, and the empty Environmental Impact page is left out.' },
+    ] },
   { v: 'v2026.12.24.508', date: '2026-12-24', title: 'Reports name their own months, target and contract year',
     items: [
       { type: 'fix', text: 'All reports: the contract year follows the last month of the report, not the date of today. After December 17, 2026 a report for a 2026 quarter showed "Year 2 of 3"; it shows "Year 1 of 3" again. Download such a report again.' },

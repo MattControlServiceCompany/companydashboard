@@ -105,6 +105,8 @@ const fns = [
   '_rptHasContract',
   '_rptNotBilled',
   '_rptCostHeads',
+  '_rptBaselineYear',
+  '_rptBilledToDateWords',
   '_rptCostWords',
   '_rptNoContractCost',
   '_rptEnergyUseLine',

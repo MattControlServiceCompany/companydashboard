@@ -52,7 +52,7 @@ assert(src.split('data-q-fit').length - 1 === 4, 'data-q-fit appears in report-e
 
 // 2. the Appendix A cost terms
 const ctx = vm.createContext({ WX_DD_BASE_F: 65, getCostBasisLabel: (b) => 'label-' + b, _escHtml: (s) => String(s), _rptKwActual: () => true });
-vm.runInContext(fn('_rptUnpresentedQuarter') + fn('_rptHasValue') + fn('_rptNoTarget') + fn('_rptClientShareName') + fn('_rptPropaneUseWord') + fn('_rptQHasCom') + fn('_rptQTerms'), ctx);
+vm.runInContext(fn('_rptUnpresentedQuarter') + fn('_rptHasValue') + fn('_rptNoTarget') + fn('_rptClientShareName') + fn('_rptPropaneUseWord') + fn('_rptQHasCom') + fn('_rptBaselineYear') + fn('_rptQTerms'), ctx);
 const T = (d) => vm.runInContext('_rptQTerms', ctx)(d);
 const base = { project: { client: 'Test School District' }, period: { type: 'quarterly', year: 2026 }, contract: { cscPct: 60, clientPct: 40, annualTarget: 2000 }, costBasis: 'energy' };
 const rec = Object.assign({}, base, { printed: { x: 1 }, printedLayout: 'quarterly-2026-11' });

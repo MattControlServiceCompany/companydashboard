@@ -91,14 +91,15 @@ function contractYearOfPeriod(contractStart, contractYears, firstYm, lastYm) {
 
 // computeContractProjection - the ONE contract-total projection that every report page prints (Financial
 // Summary "3-Year Total", Contract Projection "Total", Annualized). It is the expected value:
-// the current contract year = savings actually billed so far (quarterlyActuals, already floored at $0 per
-// quarter by billableSavingsWithPresented) + the targets of the quarters still to come; every other year =
-// that year's escalated target (computeMultiYearCscTotals). Each row is rounded to whole dollars and each
+// a contract year before the current one = the savings billed in it (pastYearActuals); the current contract year = savings
+// actually billed so far (quarterlyActuals, already floored at $0 per quarter by billableSavingsWithPresented) + the targets
+// of the quarters still to come; every later year = that year's escalated target (computeMultiYearCscTotals). Each row is rounded to whole dollars and each
 // total is the sum of the printed rows, so the columns foot. When no actuals are given it is the pure
 // target projection. Matt 2026-10-28: "We should never show values that are higher than the expected value."
 //   o = { annualTarget, escalationPct, contractYears, cscPct, clientPct, currentYear, quarter (last reported
-//         quarter, 1-4), quarterlyActuals ([q1..q4] or null), quarterlyTargets ([q1..q4]) }
-// Returns { years: [{ year, savings, csc, client, annual, blended }], totalSavings, totalCsc, totalClient,
+//         quarter, 1-4), quarterlyActuals ([q1..q4] or null), quarterlyTargets ([q1..q4]),
+//         pastYearActuals ([year 1, year 2, ...], one for each contract year before the current one) }
+// Returns { years: [{ year, savings, csc, client, annual, blended, past }], totalSavings, totalCsc, totalClient,
 //           targetOnly: computeMultiYearCscTotals(...) }  (annual = the year's full-year target)
 function computeContractProjection(o) {
   var base = computeMultiYearCscTotals(o.annualTarget, o.escalationPct, o.contractYears, o.cscPct, o.clientPct);
@@ -107,6 +108,7 @@ function computeContractProjection(o) {
   var q = o.quarter || 0;
   var acts = o.quarterlyActuals || null;
   var tgts = o.quarterlyTargets || [0, 0, 0, 0];
+  var pastYears = o.pastYearActuals || [];
   var years = [];
   var totalSavings = 0,
     totalCsc = 0,
@@ -116,11 +118,12 @@ function computeContractProjection(o) {
     var savings = y.savings,
       csc = y.csc,
       client = y.client;
-    if (blended) {
-      var done = 0,
+    var past = y.year < o.currentYear && pastYears[y.year - 1] != null;
+    if (blended || past) {
+      var done = past ? pastYears[y.year - 1] : 0,
         left = 0;
-      for (var i = 0; i < q; i++) done += acts[i] != null ? acts[i] : 0;
-      for (var j = q; j < 4; j++) left += tgts[j] || 0;
+      for (var i = 0; blended && i < q; i++) done += acts[i] != null ? acts[i] : 0;
+      for (var j = q; blended && j < 4; j++) left += tgts[j] || 0;
       savings = done + left;
       csc = (savings * cscPct) / 100;
       client = (savings * clientPct) / 100;
@@ -132,6 +135,7 @@ function computeContractProjection(o) {
       client: Math.round(client),
       annual: Math.round(y.savings),
       blended: blended,
+      past: past,
     };
     years.push(row);
     totalSavings += row.savings;
