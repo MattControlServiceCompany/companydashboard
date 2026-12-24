@@ -461,9 +461,10 @@
       controller: unit.controller !== undefined ? server.controllers[unit.controller] : '',
       occupancy: unit.occupancy || [],
       notes: unit.notes || '',
-      graphics: unit.graphics || 0,
-      logic: unit.logic || 0,
-      trendPoints: unit.trendPoints === undefined ? null : unit.trendPoints, // null: the record was imported before the counts existed
+      // The counts are numbers: a text in a shared record can never reach the page as HTML.
+      graphics: Number(unit.graphics) || 0,
+      logic: Number(unit.logic) || 0,
+      trendPoints: unit.trendPoints === undefined ? null : Number(unit.trendPoints) || 0, // null: the record was imported before the counts existed
     };
   }
 

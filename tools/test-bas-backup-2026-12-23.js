@@ -232,6 +232,10 @@ eq([trendUnits[M1 + '||Room 101 - VAV-1'].trendPoints, trendUnits[M1 + '||Room 1
 check(JSON.stringify(withTrends).indexOf('zone_temp') === -1, 'no name of a trend point is saved in the record');
 eq(BasBackup.factsOf(withTrends, M1 + '||Room 101 - VAV-1').trendPoints, 3, 'facts: the count of trend points');
 eq(BasBackup.factsOf(record, M1 + '||Room 101 - VAV-1').trendPoints, null, 'a record imported before the counts has no count (null, not 0)');
+const textCounts = JSON.parse(JSON.stringify(withTrends));
+Object.values(textCounts.servers).forEach((server) => Object.values(server.units).forEach((unit) => Object.assign(unit, { trendPoints: '<img src=x>', graphics: '<img src=x>', logic: '<img src=x>' })));
+const textFacts = BasBackup.factsOf(textCounts, M1 + '||Room 101 - VAV-1');
+eq([textFacts.trendPoints, textFacts.graphics, textFacts.logic], [0, 0, 0], 'a text in place of a count never reaches the page (the counts are numbers)');
 check(!BasBackup.sameFacts(record, withTrends), 'the same backup imported again with the counts is not the same record (Import is offered)');
 check(BasBackup.sameFacts(withTrends, BasBackup.withBackup(withTrends, Object.assign({}, args, { trendCounts, now: '2027-01-01T00:00:00.000Z' }))), 'then the counts are equal and nothing is offered');
 const list = BasBackup.trendListOf(trendPoints, '#room_101_vav_1', '2026-12-01');
