@@ -19,7 +19,7 @@ function make(rows, cfg) {
   return ctx;
 }
 const P = (...k) => { const o = {}; k.forEach((x) => (o[x] = 1)); return o; };
-const mk = (cat, n, pts, b) => Array.from({ length: n }, (_, i) => ({ building: b || 'B', category: cat, name: cat + i, pts }));
+const mk = (cat, n, pts, b) => Array.from({ length: n }, (_, i) => ({ building: b || 'B', category: cat, equipName: cat + i, pts }));
 const row = (rows, cat) => make(rows).auditEstComputeBreakdown('p', 'bas').rows.find((r) => r.category === cat);
 
 // VAV with / without reheat never merge; noise keys (supply temp, duct static, auto_ alarms) do not split

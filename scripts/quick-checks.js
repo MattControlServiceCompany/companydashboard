@@ -37,6 +37,7 @@ function childEnv() {
   return Object.assign({ NODE_PATH: PW_MODULES, CH_TMP_ROOT: process.env.CH_TMP_ROOT || CTX_DIR + '/temp/' + day + '-q' }, seed ? { CH_GATE_DATA: seed } : {});
 }
 const TEST_MS = 240000; // the gate's own limit for one feature test
+const NUMBER_CODE_RE = /^(app|computations|lib)\/.*\.js$/; // the code that can move a protected number
 
 function parseArgs(argv) {
   const out = {};
@@ -121,9 +122,17 @@ function selection(base) {
 async function runAffected(base, listOnly) {
   const { ch, sel } = selection(base);
   console.log('base ' + base + ': ' + ch.files.length + ' changed files, ' + ch.funcs.length + ' changed functions, ' + sel.length + ' of ' + listFeatureTests(REPO_ROOT).length + ' feature tests selected');
+  // The protected numbers of every project (the fast mode of the full gate, about 2 minutes): a rule that moves a count or a price shows here, not after 20 minutes of the long gate.
+  const numbersMove = ch.files.some((f) => NUMBER_CODE_RE.test(f));
+  if (numbersMove) console.log('  scripts/regression-gate.js --fast <- the protected numbers: site code changed');
   sel.forEach((s) => console.log('  ' + s.test + ' <- ' + s.reasons.slice(0, 4).join('; ') + (s.reasons.length > 4 ? ' (+' + (s.reasons.length - 4) + ')' : '')));
   if (listOnly) return;
   fs.mkdirSync(childEnv().CH_TMP_ROOT, { recursive: true });
+  if (numbersMove) {
+    const t0 = Date.now();
+    const r = await runChild(process.execPath, ['scripts/regression-gate.js', '--fast'], TEST_MS, childEnv());
+    report('protected numbers', r.code === 0 ? 'PASS' : 'FAIL', (Math.round((Date.now() - t0) / 100) / 10) + ' s' + (r.code === 0 ? '' : ' :: ' + failTail(r.out)));
+  }
   for (const s of sel) {
     const t0 = Date.now();
     const r = await runChild(process.execPath, [s.test], TEST_MS, childEnv());

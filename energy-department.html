@@ -5974,7 +5974,7 @@
       #pdfBody[data-queue-busy] #pdfBillSection {
         display: none !important;
       }
-      /* Page title in the top bar row (same row as the user chip and bell): PDF / OCR, Trend Graphs and VAV Check.
+      /* Page title in the top bar row (same row as the user chip and bell): PDF / OCR, Trend Graphs, VAV Check and EMS Leads.
          One class (.top-page-hdr); each page shows its own title only while its view is active. */
       .top-page-hdr {
         display: none;
@@ -5984,7 +5984,8 @@
       }
       .app-col:has(#view-pdf.active) #pdfPageHdr,
       .app-col:has(#view-trendgraphs.active) #trendGraphsPageHdr,
-      .app-col:has(#view-vavcheck.active) #vavCheckPageHdr {
+      .app-col:has(#view-vavcheck.active) #vavCheckPageHdr,
+      .app-col:has(#view-ems.active) #emsPageHdr {
         display: block;
       }
       .top-page-hdr .pg-hdr {
@@ -9844,7 +9845,7 @@
         <header class="topbar" data-fb="energy.topbar">
           <div class="hdr-projbar" id="hdrProjBar" style="display: none"></div>
             <!-- PDF / OCR page title: lives in the top bar row; shown only while the PDF / OCR view is active (CSS below). -->
-            <!-- Trend Graphs and VAV Check titles: same top bar row, shown only while their view is active. -->
+            <!-- Trend Graphs, VAV Check and EMS Leads titles: same top bar row, shown only while their view is active. -->
             <div id="trendGraphsPageHdr" class="top-page-hdr">
               <div class="pg-hdr">
                 <div style="display: flex; align-items: baseline; gap: 6px 14px; flex-wrap: nowrap">
@@ -9858,6 +9859,14 @@
                 <div style="display: flex; align-items: baseline; gap: 6px 14px; flex-wrap: nowrap">
                   <h1 class="pg-title" style="white-space: nowrap">VAV <em>Check</em></h1>
                   <p class="top-page-sub" style="font-size: 13px; color: var(--text2); margin: 0">VAV boxes checked from point list reports and trend zips</p>
+                </div>
+              </div>
+            </div>
+            <div id="emsPageHdr" class="top-page-hdr">
+              <div class="pg-hdr">
+                <div style="display: flex; align-items: baseline; gap: 6px 14px; flex-wrap: nowrap">
+                  <h1 class="pg-title" style="white-space: nowrap">EMS <em>Leads</em></h1>
+                  <p class="top-page-sub" style="font-size: 13px; color: var(--text2); margin: 0">Energy Management Services prospects and opportunities</p>
                 </div>
               </div>
             </div>
@@ -12042,11 +12051,7 @@
                 <!-- Pipeline View -->
                 <div class="ems-view active" id="eview-pipeline">
                   <div class="pg-hdr">
-                    <div>
-                      <div class="pg-title">EMS <em>Lead Pipeline</em></div>
-                      <div class="pg-sub">Energy Management Services prospects &amp; opportunities</div>
-                    </div>
-                    <div class="hdr-actions">
+                    <div class="hdr-actions" style="margin-left: auto">
                       <div class="filter-bar" style="margin: 0">
                         <div class="search-box">
                           <span style="color: var(--text2); font-size: 13px">🔍</span
@@ -17268,7 +17273,7 @@
     <script src="app/trend-templates.js?v=a718fc12"></script>
     <script src="app/bas-trends.js?v=9ed01d9b"></script>
     <script src="app/trend-checks.js?v=7383181b"></script>
-    <script src="app/trend-checks-page.js?v=eb9fab59"></script>
+    <script src="app/trend-checks-page.js?v=729acb38"></script>
     <script src="app/vav-check.js?v=9c985cca"></script>
     <script src="app/vav-check-page.js?v=bd94a000"></script>
     <script src="app/bas-alarms.js?v=1ecb501a"></script>

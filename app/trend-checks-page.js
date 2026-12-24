@@ -501,7 +501,7 @@
             return (
               '<tr class="tc-row" tabindex="0" role="button" data-tc-key="' + _escHtml(row.key) + '" data-tc-index="' + row.index + '" title="' + _escHtml(result.sentence) + '">' +
               '<td>' + _escHtml(row.unit.parts[1]) + '</td>' +
-              '<td>' + nameHtml(areaText(row.unit)) + '</td>' +
+              '<td>' + nameHtml(areaText(row.unit) || 'Building level') + '</td>' +
               '<td>' + nameHtml(row.unit.program) + '</td>' +
               '<td><strong>' + _escHtml(result.title) + '</strong></td>' +
               '<td class="tc-how"' + (result.numbers && result.numbers[0] ? ' title="' + _escHtml(result.numbers[0].label) + '"' : '') + '>' + _escHtml(howMuch(result)) + '<small>' + _escHtml(result.numbers && result.numbers[0] ? result.numbers[0].label : '') + '</small><small>' + _escHtml(periodText(result)) + '</small></td>' +
