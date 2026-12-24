@@ -301,13 +301,16 @@ async function run(ctx) {
     dump(kind + '.docx', word.buf);
     dump(kind + '.pdf', pdf.buf);
     const wordText = squash((await c13.docxText(word.buf)).text);
-    const pdfText = squash((await c13.pdfText(pdf.buf)).text);
+    const pdfRead = await c13.pdfText(pdf.buf);
+    const pdfText = squash(pdfRead.text);
     dump(kind + '-word.txt', wordText);
     dump(kind + '-pdf.txt', pdfText);
     reportTexts[kind] = { preview, wordText, pdfText, data };
     await page.evaluate(() => closeReportOverlay());
     await page.waitForTimeout(400);
     const comp = answers.composite;
+    const pageProblems = c13.pageNumberProblems(pdfRead);
+    if (idPdf) check(idPdf, !pageProblems.length, 'PDF page numbers' + (pageProblems.length ? ': ' + pageProblems.slice(0, 3).join(' ; ') : ' run from 1 to ' + pdfRead.pages));
     [[idPreview, 'preview', preview], [idPdf, 'PDF', pdfText], [idWord, 'Word', wordText]].forEach(([id, label, text]) => {
       if (!id) return;
       check(id, text.length > 800, label + ' has text (' + text.length + ' characters)');

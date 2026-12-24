@@ -207,7 +207,8 @@ async function partSavings(S, srv) {
     fs.writeFileSync(path.join(OUT, '2026-12-23-quarterly-' + q + '.docx'), word.buf);
     fs.writeFileSync(path.join(OUT, '2026-12-23-quarterly-' + q + '.pdf'), pdf.buf);
     const wt = squash((await c13.docxText(word.buf)).text);
-    const pt = squash((await c13.pdfText(pdf.buf)).text);
+    const pdfRead = await c13.pdfText(pdf.buf);
+    const pt = squash(pdfRead.text);
     fs.writeFileSync(path.join(OUT, '2026-12-23-quarterly-' + q + '-preview.txt'), preview);
     fs.writeFileSync(path.join(OUT, '2026-12-23-quarterly-' + q + '-word.txt'), wt);
     fs.writeFileSync(path.join(OUT, '2026-12-23-quarterly-' + q + '-pdf.txt'), pt);
@@ -236,7 +237,7 @@ async function partSavings(S, srv) {
       const missA = ann.filter((a) => !hasAny(wt, a.strings) || !hasAny(pt, a.strings)).map((a) => a.id + ' ' + a.strings[0]);
       rec('report.quarterly-q1.annualized-eui', missA.length === 0, missA.length ? missA.length + ' missing: ' + missA.join(' ; ') : ann.length + ' annualized EUI answers found in Word and PDF');
     }
-    const bad = hygiene(q, pt).concat(hygiene(q, wt).map((x) => 'word: ' + x));
+    const bad = c13.pageNumberProblems(pdfRead).concat(hygiene(q, pt), hygiene(q, wt).map((x) => 'word: ' + x));
     rec('rule.client-file-clean.quarterly-' + q.toLowerCase(), bad.length === 0, bad.length ? bad.slice(0, 3).join(' ; ') : 'no blank-word, TBD, NaN, undefined, $0');
     if (bad.length) defects.push('Quarterly ' + q + ' client file text: ' + bad.join(' ; '));
     await R.closePreview();

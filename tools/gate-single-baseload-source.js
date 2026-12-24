@@ -44,9 +44,12 @@ const SKIP_DIR_NAMES = new Set(['node_modules', '.git', '.claude']);
 // Files that are EXPECTED to independently hand-recompute the formula as a
 // test oracle (per repo convention: tools/test-*.js, root test-*.js/.mjs,
 // computations/*.gate.js) — these are verification code, not a second
-// production source of the calculation, so they are exempt.
+// production source of the calculation, so they are exempt. The Test Project
+// (tools/test-project/) holds the same kind of code: known answers that are
+// worked out without the site code and compared with what the site prints.
 function isExemptTestFile(relPath) {
   const base = path.basename(relPath);
+  if (relPath.split(path.sep).join('/').startsWith('tools/test-project/')) return true;
   return /^test-/i.test(base) || /\.test\.(js|mjs)$/i.test(base) || /\.gate\.js$/i.test(base);
 }
 

@@ -644,7 +644,7 @@
   {
    "id": "report.board-summary",
    "part": "savings",
-   "what": "Board summary print (printBoardSummary)",
+   "what": "Board Executive Summary: page 1 of the annual report",
    "opened_by": "Report menu",
    "must_show_answers": "",
    "check": "tools/verify-test-project.js part savings",
@@ -752,9 +752,9 @@
    "why": "not written: the answers exist (bills, savings) but the file is not read yet"
   },
   {
-   "id": "export.project-contract-docx",
+   "id": "documents.project-contract",
    "part": "savings",
-   "what": "Project contract generator (generateProjContract)",
+   "what": "Documents > Contracts: the generic template filled with the typed values (generateProjContract)",
    "opened_by": "Energy Savings",
    "must_show_answers": "",
    "check": "tools/verify-test-project.js part savings",
