@@ -266,13 +266,8 @@ function collectReportData(projId, buildingIds, reportDateStr, reportType, selec
   const escalation = parseFloat(p.escalation) || 0;
   const cscComp = _contract.cscPct; // null unless shared savings
   const clientPct = _contract.clientPct;
-  const contractStart = p.start ? new Date(p.start + 'T00:00:00') : null;
-
-  let contractYearNum = 1;
-  if (contractStart) {
-    const msElapsed = now - contractStart;
-    contractYearNum = Math.max(1, Math.min(contractYears, Math.ceil(msElapsed / (365.25 * 86400000))));
-  }
+  const contractFirstYm = reportYMs._qStartMo ? reportYMs._qYear + '-' + String(reportYMs._qStartMo).padStart(2, '0') : reportStart;
+  const contractYearNum = contractYearOfPeriod(p.start, contractYears, contractFirstYm, reportEndYM || reportEnd);
 
   // --- Baseline costs from single source of truth ---
   const baselineMoMap = aggBaseMoMapForBldgs(bldgs, costBasis, projId);

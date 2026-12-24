@@ -1,6 +1,8 @@
-// tools/test-report-later-bills.js: a report of a past period does not change when bills of later months arrive (backlog 17107fd3).
+// tools/test-report-later-bills.js: a report of a past period does not change when bills of later months arrive (backlog 17107fd3)
+// or when the page is opened on a later day (backlog 1d5f9f5a: the contract year came from today's date).
 // Real page, synthetic data (tools/section-seed.js), the clock of the page on March 5, 2027. Building A has bills for all of 2026. The same
-// reports are built two times: without and with bills of January and February 2027 (much higher use). Every page must be the same text.
+// reports are built without and with bills of January and February 2027 (much higher use), and again on January 10, 2028, after the next
+// anniversary of the contract (December 17). Every page must be the same text. All months of 2026 are contract year 1.
 // A period of 14 months must show each January with its own use. Propane has no later bill: a delivery fills the tank for the days before
 // it, so the method itself gives a part of a January delivery to December.
 // Run: CH_TMP_ROOT=<short scratch dir> NODE_PATH=<playwright node_modules> node tools/test-report-later-bills.js
@@ -52,11 +54,12 @@ async function run(srv) {
   const S = await lib.openApp('report-later-bills', REPO, srv.base);
   try {
     const P = S.page;
-    await P.addInitScript((day) => { // the clock of the page
+    const setClock = (day) => P.addInitScript((day) => { // the clock of the page; the last call wins
       const RealDate = (window.RealDate = window.RealDate || Date);
       const ahead = new RealDate(day + 'T10:00:00').getTime() - RealDate.now();
       window.Date = class extends RealDate { constructor(...a) { if (a.length) super(...a); else super(RealDate.now() + ahead); } static now() { return RealDate.now() + ahead; } };
-    }, '2027-03-05');
+    }, day);
+    await setClock('2027-03-05');
     const makeBackup = (later) => {
       const backup = seed.buildBackup();
       const key = Object.keys(backup).find((k) => k.startsWith('en_utility_') && JSON.stringify(backup[k]).includes(seed.BLDG.A1));
@@ -73,19 +76,24 @@ async function run(srv) {
     const before = await P.evaluate(buildReports, [A, requests]);
     await S.restore(makeBackup(true)); await S.reload(); await enter(S);
     const after = await P.evaluate(buildReports, [A, requests]);
-    requests.forEach(([name]) => {
+    const nextYear = await P.evaluate(buildReports, [A, [['January to February 2027', 'custom', { startDate: '2027-01-01', endDate: '2027-02-28' }]]]);
+    const contractYears = (report) => [...new Set(report.pages.map((pg) => pg.text).join(' ').match(/Year \d of \d/g))].join();
+    check(contractYears(nextYear['January to February 2027']) === 'Year 2 of 3', 'a report of January and February 2027 is contract year 2 (' + contractYears(nextYear['January to February 2027']) + ')');
+    const compare = (after, when) => requests.forEach(([name]) => {
       const b = before[name], a = after[name];
       check(!!b && b.pages.length > 3, name + ': the report has pages (' + (b && b.pages.length) + ', months ' + (b && b.months) + ')');
       if (!b || !a) return;
-      check(a.months === b.months && a.pages.length === b.pages.length, name + ': the same months and page count after the later bills (' + a.pages.length + ')');
+      check(contractYears(a) === 'Year 1 of 3', name + ': contract year 1 ' + when + ' (' + contractYears(a) + ')');
+      check(a.months === b.months && a.pages.length === b.pages.length, name + ': the same months and page count ' + when + ' (' + a.pages.length + ')');
       const changed = [];
       b.pages.forEach((pg, i) => {
         const other = a.pages[i]; if (!other || other.text === pg.text) return;
         let k = 0; while (pg.text[k] === other.text[k]) k++;
         changed.push('page ' + (i + 1) + ' "' + pg.title + '": "' + pg.text.slice(Math.max(0, k - 50), k + 40) + '" became "' + other.text.slice(Math.max(0, k - 50), k + 40) + '"');
       });
-      check(changed.length === 0, name + ': no page changes when the bills of January and February 2027 arrive' + (changed.length ? ' ' + changed.length + ' CHANGED ' + changed.slice(0, 3).join(' | ') : ''));
+      check(changed.length === 0, name + ': no page changes ' + when + (changed.length ? ' ' + changed.length + ' CHANGED ' + changed.slice(0, 3).join(' | ') : ''));
     });
+    compare(after, 'with the bills of January and February 2027');
 
     // 14 months: the charts of the Electric and the Natural Gas pages hold each month with its own use
     const long = await P.evaluate((pid) => {
@@ -101,6 +109,8 @@ async function run(srv) {
     check(long.electric[0] !== long.electric[12], 'the two Januaries have different use in the test data (' + long.electric[0] + ', ' + long.electric[12] + ')');
     check(long.electric.join() === long.shownElectric.join(), 'Electric page, 14 months: each bar is the use of its own month (' + long.shownElectric.join(' ') + ' / owner ' + long.electric.join(' ') + ')');
     check(long.gas.join() === long.shownGas.join(), 'Natural Gas page, 14 months: each bar is the use of its own month (' + long.shownGas.join(' ') + ' / owner ' + long.gas.join(' ') + ')');
+    await setClock('2028-01-10'); await S.restore(makeBackup(false)); await S.reload(); await enter(S);
+    compare(await P.evaluate(buildReports, [A, requests]), 'on January 10, 2028');
     const errs = S.loadErrors.concat(S.errors, S.pageErrors).filter((e) => !/Content Security Policy|Fetch API cannot load/.test(e));
     check(errs.length === 0, 'no console or page error in the run (' + errs.slice(0, 2).join(' | ') + ')');
   } finally { await S.close(); }

@@ -76,6 +76,19 @@ function computeMultiYearCscTotals(annualTarget, escalationPct, contractYears, c
   return { totalSavings: totalSavings, totalCsc: totalCsc, totalClient: totalClient, years: years };
 }
 
+// contractYearOfPeriod(contractStart 'YYYY-MM-DD', contractYears, firstYm, lastYm) - the contract year (1 to contractYears) of a report
+// that covers the months firstYm to lastYm. It follows the months of the report, never today's date: a report of the past must not
+// change when the contract passes an anniversary. The quarterly actuals of a report cover the calendar year of its last month, so the
+// year is counted at the first month of the report that is in that calendar year. 1 when the start or the months are not known.
+function contractYearOfPeriod(contractStart, contractYears, firstYm, lastYm) {
+  if (!contractStart || !lastYm) return 1;
+  var januaryYm = lastYm.slice(0, 4) + '-01';
+  var countedAt = (firstYm && firstYm > januaryYm ? firstYm : januaryYm) + '-01';
+  var fullYears = parseInt(countedAt.slice(0, 4), 10) - parseInt(contractStart.slice(0, 4), 10);
+  if (countedAt.slice(5) < contractStart.slice(5, 10)) fullYears--; // the anniversary of that year is still to come
+  return Math.max(1, Math.min(contractYears, fullYears + 1));
+}
+
 // computeContractProjection - the ONE contract-total projection that every report page prints (Financial
 // Summary "3-Year Total", Contract Projection "Total", Annualized). It is the expected value:
 // the current contract year = savings actually billed so far (quarterlyActuals, already floored at $0 per

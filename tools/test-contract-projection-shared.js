@@ -23,6 +23,16 @@ assert(mix.years[0].savings === 37000 && mix.years[0].blended && mix.years[0].an
 assert(mix.totalSavings === 37000 + 60000 + 60000, 'total = sum of printed rows');
 assert(mix.totalSavings <= tgt.totalSavings, 'never above the expected value');
 assert(mix.totalCsc === mix.years.reduce((s, y) => s + y.csc, 0), 'CSC column foots');
+// The contract year of a report follows its months, never today's date. Contract start December 17, 2025, 3 years.
+const yearOf = vm.runInContext('contractYearOfPeriod', sb);
+[['2026-01', '2026-03', 1, 'first quarter of 2026'], ['2026-10', '2026-12', 1, 'last quarter of 2026: the anniversary is on December 17'], ['2026-01', '2026-12', 1, 'the year 2026'],
+  ['2027-01', '2027-03', 2, 'first quarter of 2027'], ['2026-01', '2027-06', 2, 'report to date that ends in June 2027'], ['2028-10', '2028-12', 3, 'last quarter of 2028'],
+  ['2029-01', '2029-03', 3, 'after the contract: the last year'], ['2025-01', '2025-12', 1, 'before the contract: the first year']].forEach((c) => {
+  const got = yearOf('2025-12-17', 3, c[0], c[1]);
+  assert(got === c[2], 'contract year of ' + c[3] + ': ' + got + ', expected ' + c[2]);
+});
+assert(yearOf('2026-07-01', 3, '2027-04', '2027-06') === 1 && yearOf('2026-07-01', 3, '2027-07', '2027-09') === 2, 'a start on July 1: the anniversary quarter begins year 2');
+assert(yearOf(null, 3, '2026-01', '2026-03') === 1 && yearOf('', 3, '2026-01', '2026-03') === 1 && yearOf('2025-12-17', 3, '', '') === 1, 'no start or no months: year 1');
 const src = fs.readFileSync(REPO + '/app/report-engine.js', 'utf8');
 const fin = src.slice(src.indexOf('function rptPageFinancial('), src.indexOf('function rptPageFinancial(') + 9000);
 const cp = src.slice(src.indexOf('function rptPageContractProjection('));
