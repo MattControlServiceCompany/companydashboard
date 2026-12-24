@@ -2621,7 +2621,7 @@ function egfxExport(projId) {
 
   const p = projects.find((x) => String(x.id) === String(projId));
   const projLabel = (p && p.name ? p.name : String(projId)).trim().replace(/\s+/g, '-');
-  const dateStr = new Date().toISOString().slice(0, 10);
+  const dateStr = localISODate();
   const filename = `energy-graphics-${projLabel}-${dateStr}.csv`;
 
   _exportTriggerDownload(new Blob([lines.join('\r\n')], { type: 'text/csv' }), filename);
@@ -3059,7 +3059,7 @@ function spShowSaveAsMenu(evt, projId, bldgId) {
     old.remove();
     return;
   }
-  var today = new Date().toISOString().slice(0, 10);
+  var today = localISODate();
   var menu = document.createElement('div');
   menu.id = 'sp-save-menu';
   menu.style.cssText =

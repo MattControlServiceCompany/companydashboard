@@ -13395,7 +13395,7 @@
                 if (!d) return '';
                 const dt = emsParseRawDate(d);
                 if (!dt || isNaN(dt)) return '';
-                return dt.toISOString().split('T')[0];
+                return localISODate(dt);
               }
               function emsOverdue(d) {
                 if (!d) return false;
@@ -14525,7 +14525,7 @@
                 if (!lead) return;
                 if (!lead.activity) lead.activity = [];
                 lead.activity.push({ text, time: new Date().toLocaleString(), color: 'var(--em)' });
-                lead.lastContact = new Date().toISOString().split('T')[0];
+                lead.lastContact = localISODate();
                 lead.updatedAt = new Date().toISOString();
                 inp.value = '';
                 emsSave();
@@ -15072,7 +15072,7 @@
                 const csv = [headers.join(','), ...rows.map((r) => r.join(','))].join('\n');
                 const a = document.createElement('a');
                 a.href = 'data:text/csv;charset=utf-8,' + encodeURIComponent(csv);
-                a.download = 'EMS-Leads-' + new Date().toISOString().split('T')[0] + '.csv';
+                a.download = 'EMS-Leads-' + localISODate() + '.csv';
                 a.click();
                 showToast('Exported ?');
               };
@@ -17131,7 +17131,7 @@
          stay as tags. -->
     <script src="lib/lazy-libs.js?v=49ff21ee"></script>
     <!-- CompanyHub computation modules -->
-    <script src="lib/date-helpers.js?v=2a43c85f"></script>
+    <script src="lib/date-helpers.js?v=8e3f3558"></script>
     <script src="lib/formatting.js?v=5560d547"></script>
     <script src="lib/report-file-name.js?v=04b63a87"></script>
     <script src="lib/unit-conversion.js?v=8787cfe2"></script>
@@ -17170,7 +17170,7 @@
     <script src="app/sync-classification.js?v=7cbc9db2"></script>
     <script src="app/change-history.js?v=e2c294ee"></script>
     <script src="app/db.js?v=9b70d610"></script>
-    <script src="app/sync-ui.js?v=7eef8947"></script>
+    <script src="app/sync-ui.js?v=fbc2c5fb"></script>
     <script src="app/ems-leads-store.js?v=afd63b27"></script>
     <script src="app/core.js?v=445c05f0"></script>
     <script src="app/energy-savings.js?v=74bb8ccc"></script>
@@ -17183,7 +17183,7 @@
     <script src="app/bas-tree.js?v=339605bb"></script>
     <script src="app/bas-audit-log.js?v=ff32effa"></script>
     <script src="app/bas-baseline.js?v=5c26e7df"></script>
-    <script src="app/bas-schedules.js?v=619f8458"></script>
+    <script src="app/bas-schedules.js?v=805be0ae"></script>
     <script src="computations/bas-coverage.js?v=6500953a"></script>
     <script src="app/space-map.js?v=77ebcca8"></script>
     <script src="app/air-source.js?v=dd86506f"></script>
@@ -17195,7 +17195,7 @@
     <script src="app/utility-data.js?v=894abfa4"></script>
     <script src="app/baseline-calc-view.js?v=30620917"></script>
     <script src="app/savings-methods.js?v=33f54c84"></script>
-    <script src="computations/integrity-check.js?v=5a3b9a5f"></script>
+    <script src="computations/integrity-check.js?v=909f8337"></script>
     <script src="app/integrity-check-view.js?v=2f16fe3d"></script>
     <script src="app/pipeline-diagram.js?v=2e1c309a"></script>
     <script src="app/csv-import.js?v=8782121d"></script>
@@ -17218,13 +17218,13 @@
     <script src="app/picture-folder.js?v=4a145770"></script>
     <script src="app/version-push.js?v=5e196e96"></script>
     <script src="app/site-events.js?v=56b9d96b"></script>
-    <script src="app/report-engine.js?v=67150d8c"></script>
+    <script src="app/report-engine.js?v=d3d2704b"></script>
     <script src="app/report-savings-steps.js?v=7f2b0d62"></script>
     <script src="app/report-printed.js?v=204a93f5"></script>
-    <script src="app/report-engine-woodland.js?v=57b15fae"></script>
-    <script src="app/report-preview.js?v=5cb6e221"></script>
+    <script src="app/report-engine-woodland.js?v=0a47cf84"></script>
+    <script src="app/report-preview.js?v=b57189a7"></script>
     <script src="app/report-pdf.js?v=15e99f61"></script>
-    <script src="app/presented-savings.js?v=1f10bce1"></script>
+    <script src="app/presented-savings.js?v=709be1b0"></script>
     <script src="app/data/bas-weather-bins.js?v=44a36437"></script>
     <script src="app/calc-autofill.js?v=7e902f22"></script>
     <script src="app/calculators.js?v=1dfbc7cd"></script>
@@ -17232,7 +17232,7 @@
     <script src="app/data/water-heater-workbook-bins.js?v=5bdcefe3"></script>
     <script src="app/ecm-calculators.js?v=bc1a432f"></script>
     <script src="app/data/point-types-agreed.js"></script>
-    <script src="app/equipment-matrix.js?v=1ca8fcdb"></script>
+    <script src="app/equipment-matrix.js?v=d4ac3726"></script>
     <script src="app/equipment-checklist.js?v=38d850d2"></script>
     <script src="app/bas-backup.js?v=6c87f77b"></script>
     <script src="app/setup-steps.js?v=ce3010c7"></script>
@@ -17244,7 +17244,7 @@
          master-doc-derived skeleton its own Word export splices into. -->
     <script src="app/soo-docx-skeleton.js?v=8bdaaf04"></script>
     <script src="app/soo-generator.js?v=c165b4d3"></script>
-    <script src="app/graphics-setpoints.js?v=0fa179ef"></script>
+    <script src="app/graphics-setpoints.js?v=2a2afb64"></script>
     <script src="app/budget.js?v=6be9312a"></script>
     <script src="app/hours.js?v=4159b77b"></script>
     <script src="app/scorecard.js?v=38654452"></script>
@@ -17253,7 +17253,7 @@
     <script src="app/trend-checks.js?v=7383181b"></script>
     <script src="app/trend-checks-page.js?v=eb9fab59"></script>
     <script src="app/vav-check.js?v=9c985cca"></script>
-    <script src="app/vav-check-page.js?v=57c47e10"></script>
+    <script src="app/vav-check-page.js?v=bd94a000"></script>
     <script src="app/bas-alarms.js?v=1ecb501a"></script>
     <script src="app/audit-sequences.js?v=8cf31b52"></script>
     <script src="app/facility-audit.js?v=ac8da993"></script>
@@ -17261,7 +17261,7 @@
     <script src="app/estimate-workbook.js?v=dd94e0ae"></script>
     <script src="app/estimate-workbook-export.js?v=28b1347b"></script>
     <script src="app/audit-estimate.js?v=6c73395b"></script>
-    <script src="app/agreement-engine.js?v=5589d907"></script>
+    <script src="app/agreement-engine.js?v=160f0777"></script>
 
     <script src="app/restore-merge.js?v=8194edd5"></script>
     <script src="app/site-functions.js?v=416dfd5d"></script>

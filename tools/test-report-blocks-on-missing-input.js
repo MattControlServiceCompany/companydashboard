@@ -29,6 +29,7 @@ function sandbox(state) {
     collectReportData: () => { sb.collected++; return null; },
   };
   vm.createContext(sb);
+  vm.runInContext(fs.readFileSync(path.join(REPO, 'lib/date-helpers.js'), 'utf8'), sb);
   vm.runInContext(fs.readFileSync(path.join(REPO, 'computations/report-data.js'), 'utf8'), sb);
   vm.runInContext('getReportCoverage = function () { return state.cov; }', sb); // the stub replaces the real coverage rule
   vm.runInContext('reportRequestRange = function () { return state.type ? null : { startYm: "2026-07", endYm: "2026-09" }; }', sb); // no fixed period for the other types

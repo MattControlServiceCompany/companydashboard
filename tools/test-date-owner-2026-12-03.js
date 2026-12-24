@@ -4,10 +4,12 @@
 // Loads the REAL files, never a copy.
 //   C1  contract of toIsoDate (lib/date-helpers.js), which calls extractedDateToISO (computations/bill-repair.js)
 //   C2  the values the three old copies (toISO, _bcrToISO, toDate) returned for real bill text are unchanged
+//   T   "today" is the local day (localISODate), never the UTC day, which is tomorrow after 6 PM in US Central time
 //   G   gate: the copies are gone from the bill files; the dead functions are gone from the tree
 const fs = require('fs');
 const path = require('path');
 const vm = require('vm');
+const { spawnSync } = require('child_process');
 const REPO = path.join(__dirname, '..');
 const read = (f) => fs.readFileSync(path.join(REPO, f), 'utf8');
 let passed = 0,
@@ -61,6 +63,24 @@ liveRows.forEach(([input, expected]) => assertEqual(toIsoDate(input), expected, 
 const noonLocal = new Date(toIsoDate('1/19/26') + 'T12:00:00');
 assertEqual(noonLocal.getFullYear() * 10000 + (noonLocal.getMonth() + 1) * 100 + noonLocal.getDate(), 20260119, 'C2 toDate day');
 assertEqual(noonLocal.getHours(), 12, 'C2 toDate hour');
+
+// T today: 9:30 PM on December 23 in US Central time is already December 24 in UTC. The page must show December 23.
+const lateEvening = "const helpers = require('fs').readFileSync(process.argv[1], 'utf8'); const lateEvening = new Date('2026-12-24T03:30:00Z'); process.stdout.write(new Function(helpers + '; return localISODate;')()(lateEvening) + ' ' + lateEvening.toISOString().slice(0, 10));";
+const child = spawnSync(process.execPath, ['-e', lateEvening, path.join(REPO, 'lib/date-helpers.js')], { encoding: 'utf8', env: Object.assign({}, process.env, { TZ: 'America/Chicago' }) });
+assertEqual(child.stdout, '2026-12-23 2026-12-24', 'T the local day of a late evening, beside the UTC day');
+const pageSources = ['app', 'computations', 'lib'].reduce((list, dir) => list.concat(fs.readdirSync(path.join(REPO, dir)).filter((f) => /\.js$/.test(f)).map((f) => dir + '/' + f)), ['site-ui.js']).concat(fs.readdirSync(REPO).filter((f) => /\.html$/.test(f)));
+const utcToday = /new Date\(\)\s*\.toISOString\(\)\s*\.(slice\(0, *10\)|substring\(0, *10\)|split\(['"]T['"]\)\[0\])/;
+pageSources.forEach((file) => {
+  const lines = read(file).split('\n').map((text, i) => (utcToday.test(text) ? i + 1 : 0)).filter(Boolean);
+  assertEqual(lines.join(','), '', 'T ' + file + ' takes "today" from localISODate(), not from the UTC date (lines)');
+});
+
+const helperUsers = pageSources.filter((file) => /\.js$/.test(file) && file !== 'lib/date-helpers.js' && /\blocalISODate(Time)?\(/.test(read(file)));
+pageSources.filter((file) => /\.html$/.test(file)).forEach((page) => {
+  const html = read(page);
+  const needs = /\blocalISODate\(/.test(html) || helperUsers.some((file) => html.includes('src="' + file + '?'));
+  if (needs) assertTrue(html.includes('src="lib/date-helpers.js?'), 'T ' + page + ' loads lib/date-helpers.js (a file on this page uses localISODate)');
+});
 
 // G gate
 const billFiles = ['app/bill-analysis.js', 'app/bill-corrections-review.js', 'computations/bill-flags.js'];

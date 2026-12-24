@@ -126,7 +126,7 @@ function _rptGeneratePreviewNow(opts, wx) {
   var reportDateStr = null;
   var reportType = config.reportType;
   if (reportType === 'quarterly' || reportType === 'annual') {
-    reportDateStr = new Date().toISOString().slice(0, 10);
+    reportDateStr = localISODate();
   }
 
   // For quarterly reports, pass the user's explicit quarter/year selection so
@@ -727,7 +727,7 @@ function refreshReportPreview() {
   var data = collectReportData(
     _reportConfig.projId,
     _reportConfig.buildingIds,
-    _rType === 'quarterly' || _rType === 'annual' ? new Date().toISOString().slice(0, 10) : null,
+    _rType === 'quarterly' || _rType === 'annual' ? localISODate() : null,
     _rType,
     _rptSelectedPeriod(_reportConfig),
     _reportConfig.meterIds,

@@ -13485,7 +13485,7 @@ function emAttachParsedSchedules(pid, parsed, fileName) {
     if (!lookup[key]) lookup[key] = [];
     lookup[key].push(r);
   }
-  var importDate = new Date().toISOString().slice(0, 10);
+  var importDate = localISODate();
   var unmatched = [];
   var matchedRowIds = {};
   for (var j = 0; j < parsed.length; j++) {

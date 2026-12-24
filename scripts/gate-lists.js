@@ -11,7 +11,7 @@ const STATIC_GATES = ['tools/gate-single-number-parser.js', 'tools/gate-no-basel
 const SLOW_GATES = ['tools/gate-read-chain-correction.js', 'tools/gate-single-bill-flag-count.js', 'tools/gate-bill-flag-behavior.js'];
 // SOURCE_SCAN_TESTS = feature tests that only read the source (no browser, no data, under 1 s each). The gate runs them with the
 // feature tests; scripts/quick-checks.js runs them on every commit, because --affected cannot select a scan of all files for a NEW file.
-const SOURCE_SCAN_TESTS = ['tools/test-single-html-escape.js', 'tools/test-no-raw-money-parse.js', 'tools/test-no-ui-abbreviations.js'];
+const SOURCE_SCAN_TESTS = ['tools/test-single-html-escape.js', 'tools/test-no-raw-money-parse.js', 'tools/test-no-ui-abbreviations.js', 'tools/test-date-owner-2026-12-03.js'];
 
 function listFeatureTests(repoRoot) {
   const testFiles = [];

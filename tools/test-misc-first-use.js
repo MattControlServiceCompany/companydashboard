@@ -38,6 +38,7 @@ win.pcalUi = {
 };
 ctx.window = win;
 vm.createContext(ctx);
+vm.runInContext(rd('lib/date-helpers.js'), ctx);
 vm.runInContext(rd('app/bas-schedules.js'), ctx);
 
 // #7 date defaults to today and the message sits by the date field
