@@ -93,12 +93,9 @@ const NAMED_OK = {
   parseBillCsvText: 'app/csv-import.js',
   emParseEffectiveSchedulesCSV: 'app/equipment-matrix.js',
   parsePricingCSV: 'app/pricing-estimator.js',
-  // Out of scope of batch B1, still own their reading (listed in the audit as N-H1; later batch):
   wddParseCSV: 'app/utility-data.js',
   parsePresentedCsv: 'computations/savings.js',
 };
-// Files that still hold a hand-written quote-state loop (inQ / inQuote). Only out-of-scope foundation files.
-const QUOTE_LOOP_OK = ['computations/savings.js'];
 t('ratchet: no function named like a CSV splitter or parser outside the allow-list', () => {
   const bad = [];
   files.forEach((f) => {
@@ -112,11 +109,11 @@ t('ratchet: no function named like a CSV splitter or parser outside the allow-li
   });
   assert.deepStrictEqual(bad, []);
 });
-t('ratchet: no hand-written quote-state loop (inQ / inQuote) outside the owner and the allow-list', () => {
+t('ratchet: no hand-written quote-state loop (inQ / inQuote) outside the owner', () => {
   const bad = [];
   files.forEach((f) => {
     const r = rel(f);
-    if (r === 'lib/csv-parser.js' || QUOTE_LOOP_OK.indexOf(r) >= 0) return;
+    if (r === 'lib/csv-parser.js') return;
     if (/\binQ(?:uote)?\b/.test(fs.readFileSync(f, 'utf8'))) bad.push(r);
   });
   assert.deepStrictEqual(bad, []);

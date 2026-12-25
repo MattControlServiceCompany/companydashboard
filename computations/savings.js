@@ -1802,21 +1802,7 @@ function parsePresentedCsv(text, bldgs) {
     .split(/\r?\n/)
     .forEach((line) => {
       if (!line.trim()) return;
-      const cells = [];
-      let cur = '';
-      let inQ = false;
-      for (let i = 0; i < line.length; i++) {
-        const ch = line[i];
-        if (ch === '"' && inQ && line[i + 1] === '"') {
-          cur += '"';
-          i++;
-        } else if (ch === '"') inQ = !inQ;
-        else if (ch === ',' && !inQ) {
-          cells.push(cur.trim());
-          cur = '';
-        } else cur += ch;
-      }
-      cells.push(cur.trim());
+      const cells = csvParseLine(line, ',').map((cell) => cell.trim());
       if (cells.length < 3) return void out.bad.push(line);
       const [name, fig, val] = cells;
       if (norm(fig) === "figure") return;

@@ -61,6 +61,7 @@ sb.window = sb;
 vm.createContext(sb);
 const files = [
   'lib/formatting.js',
+  'lib/csv-parser.js',
   'lib/date-helpers.js',
   'computations/regression.js',
   'computations/physics.js', 'computations/rates.js',
