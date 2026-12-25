@@ -36,7 +36,7 @@
  *     totalCost, kBtu, eui,                // eui: number | null (null when no sqft or no kBtu)
  *   }],
  *   campus: {
- *     totalSqft, totalCost, totalKBtu, campusEUI,   // campusEUI: number | null
+ *     totalSqft, totalCost, totalKBtu, campusEUI,   // totalKBtu: the buildings with square footage; campusEUI: number | null (no square footage or no energy)
  *     flags: { noSqft: [names], noMeter: [names], missingMonths: [names of buildings with fewer than 12 months or a meter with gaps] },
  *   },
  * } or null if the project/buildings can't be found.
@@ -158,6 +158,8 @@ function collectUtilityAuditData(projId, buildingIds) {
   // Campus roll-up — mirrors the shipped math at app/utility-data.js:1397-1398. The shared/
   // central-plant meter case is handled implicitly: that meter simply lives under whichever
   // building record owns it, and its kBtu/cost roll into campusKBtu/campusCost like any other.
+  // Energy use intensity: a building with no square footage enters neither part (its energy would add to the numerator with
+  // nothing in the denominator). The campus cost holds every building.
   let campusKBtu = 0,
     campusCost = 0,
     campusSqft = 0;
@@ -165,10 +167,11 @@ function collectUtilityAuditData(projId, buildingIds) {
     noMeter = [],
     missingMonths = [];
   outBuildings.forEach((b) => {
-    campusKBtu += b.kBtu;
     campusCost += b.totalCost;
-    if (b.hasSqft) campusSqft += b.sqft;
-    else noSqft.push(b.name);
+    if (b.hasSqft) {
+      campusKBtu += b.kBtu;
+      campusSqft += b.sqft;
+    } else noSqft.push(b.name);
     if (!b.hasMeter) noMeter.push(b.name);
     else if (Object.values(b.commodities).some((c) => c.coverage && (c.coverage.months < 12 || c.coverage.gaps.length))) missingMonths.push(b.name);
   });
@@ -181,7 +184,7 @@ function collectUtilityAuditData(projId, buildingIds) {
       totalSqft: campusSqft,
       totalCost: campusCost,
       totalKBtu: campusKBtu,
-      campusEUI: campusSqft > 0 ? campusKBtu / campusSqft : null,
+      campusEUI: campusSqft > 0 && campusKBtu > 0 ? campusKBtu / campusSqft : null,
       flags: { noSqft, noMeter, missingMonths },
     },
   };

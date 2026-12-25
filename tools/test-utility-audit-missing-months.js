@@ -130,6 +130,21 @@ assert(Math.round(B.commodities.Gas.therms) === 600, 'Beta gas 600 therms');
 assert(Math.round(D.commodities.Gas.therms) === 120, 'Delta gas: the 12 newest rows, 120 therms');
 assert(data.buildings.length === 9 && data.campus.flags.noMeter.join() === 'Gamma & Co', 'one building has no meter');
 
+// 1b energy use intensity of the campus: a building with no square footage enters neither the energy nor the area
+{
+  const all = data.campus.campusEUI;
+  const energyOf = (rows) => rows.reduce((sum, b) => sum + b.kBtu, 0);
+  assert(Math.abs(all - energyOf(data.buildings) / data.campus.totalSqft) < 1e-9, 'every building with energy has an area: total energy / total area');
+  vm.runInContext("utilityData.c1.buildings.find((b) => b.id === 'b8').sqft = 0;", ctx);
+  const without = ctx.collectUtilityAuditData('p1', null);
+  const withArea = without.buildings.filter((b) => b.hasSqft);
+  assert(withArea.length === 7 && without.campus.flags.noSqft.join() === 'Gamma & Co,Theta' && without.buildings.find((b) => b.name === 'Theta').kBtu > 0, 'Theta has energy and no area');
+  assert(Math.abs(without.campus.campusEUI - energyOf(withArea) / without.campus.totalSqft) < 1e-9, 'campus value of the 7 buildings with an area only: ' + without.campus.campusEUI);
+  assert(without.campus.totalCost === data.campus.totalCost, 'the campus cost still holds every building');
+  assert(ctx.collectUtilityAuditData('p1', ['b8']).campus.campusEUI === null, 'no building with an area: a dash, never 0');
+  vm.runInContext("utilityData.c1.buildings.find((b) => b.id === 'b8').sqft = 1000;", ctx);
+}
+
 // 2 months in the window
 assert(A.commodities.Electric.coverage.months === 12 && !A.commodities.Electric.coverage.gaps.length, 'Alpha electric has 12 months');
 assert(A.commodities.Gas.coverage.months === 7, 'Alpha gas has 7 months');
