@@ -1163,12 +1163,35 @@ function setMeterIncl(mid, val) {
   renderMeterWorkspace();
 }
 
+// The saved-bill source records of deleted bills lose their project, so they do not become orphans (invisible to all filters and
+// unreachable by any delete path).
+function _releaseSavedBillRecords(deletedBills) {
+  const sourceIds = new Set(deletedBills.map((bill) => bill.pdfBillId).filter(Boolean));
+  if (!sourceIds.size) return;
+  const savedBills = sget('en_pdf_bills', []) || [];
+  const linked = savedBills.filter((record) => sourceIds.has(record.id) && record.projId != null);
+  if (!linked.length) return;
+  linked.forEach((record) => (record.projId = null));
+  sset('en_pdf_bills', savedBills);
+}
+
 async function deleteMeter(mid, pid, bid) {
   if (pid) udSelProjId = pid;
   if (bid) udSelBldgId = bid;
-  if (!(await confirmAsync('Delete this meter and all its billing data?'))) return;
   const b = getUDBldg(udSelProjId, udSelBldgId);
-  if (b) b.meters = b.meters.filter((m) => m.id !== mid);
+  const m = b?.meters?.find((x) => x.id === mid);
+  if (!m) {
+    showToast('Could not find meter — try reselecting it', 'error');
+    return;
+  }
+  const billCount = (m.bills || []).length;
+  const removed =
+    billCount + ' billing period' + (billCount !== 1 ? 's' : '') + (m.baseline && m.baseline.contractFrozen ? ' and the frozen contract baseline of this meter' : '');
+  if (!(await confirmAsync('Delete the meter "' + meterLabel(m) + '" of ' + b.name + '? This deletes ' + removed + '. This cannot be undone.'))) return;
+  logUtilityAudit({ action: 'delete_meter', ..._auditCtxFromIds(udSelProjId, udSelBldgId, mid), note: 'Deleted with ' + removed, source: 'manual' });
+  const current = getUDBldg(udSelProjId, udSelBldgId); // read again: a change of another user can arrive while the question is open
+  current.meters = current.meters.filter((x) => x.id !== mid);
+  _releaseSavedBillRecords(m.bills || []);
   if (udActiveMid === mid) udActiveMid = null;
   saveUtilityData();
   const isEmbed = window._udActiveWrap && window._udActiveWrap !== document.getElementById('udDetailWrap');
@@ -1207,6 +1230,7 @@ async function deleteAllBills(mid, pid, bid) {
     return;
   const _actx = _auditCtxFromIds(udSelProjId, udSelBldgId, mid);
   logUtilityAudit({ action: 'delete_all', ..._actx, note: count + ' bills deleted', source: 'manual' });
+  _releaseSavedBillRecords(m.bills);
   m.bills = [];
   // A contracted meter's frozen contract baseline is the contract record (foundation rule 2): clearing bills keeps it.
   const keepFrozen = !!(m.baseline && m.baseline.contractFrozen && typeof projHasContract === 'function' && projHasContract(udSelProjId));
@@ -1467,16 +1491,7 @@ async function deleteBillRow(mid, rowId) {
   }
   m.bills = m.bills.filter((r) => r.id !== rowId);
   saveUtilityData();
-  // If the deleted meter-bill was linked to a saved-bill source record, clear its projId
-  // so it doesn't become an orphan (invisible to all UI filters and unreachable by any delete path).
-  if (_delRow && _delRow.pdfBillId) {
-    const _pdfBills = sget('en_pdf_bills', []) || [];
-    const _srcRec = _pdfBills.find((b) => b.id === _delRow.pdfBillId);
-    if (_srcRec && _srcRec.projId != null) {
-      _srcRec.projId = null;
-      sset('en_pdf_bills', _pdfBills);
-    }
-  }
+  if (_delRow) _releaseSavedBillRecords([_delRow]);
   // Immediately remove the row from the visible table so the UI updates instantly
   const tbody = document.getElementById('billsBodyTbl');
   if (tbody) {

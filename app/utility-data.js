@@ -686,6 +686,7 @@ function openAuditLogModal() {
       edit: '✏️ Edited',
       delete: '🗑️ Deleted',
       delete_all: '🗑️ Cleared All',
+      delete_meter: '🗑️ Meter Deleted',
       extract: '📄 Extracted',
       move: '↗️ Moved',
       correction: '✏️ Corrected',

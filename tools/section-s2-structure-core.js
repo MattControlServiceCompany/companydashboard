@@ -683,8 +683,10 @@ async function syntheticRun(srv, part) {
     expectedAfter.buildings.forEach((b) => (b.meters = b.meters.filter((m) => m.id !== M.water)));
     const stripDerived = (u) => JSON.stringify(u).replace(/"_(reg|savingsCache)":\{[^}]*\},?/g, '');
     check(JSON.stringify(r.ua) === JSON.stringify(expectedAfter) || lib.jsonDiff(expectedAfter, r.ua).filter((p) => !derivedRe.test(p)).length === 0, 'E7 deleteMeter: the store is the same without that one meter and its bills (' + lib.jsonDiff(expectedAfter, r.ua).filter((p) => !derivedRe.test(p)).slice(0, 3).join('; ') + ')');
-    const eOther = Object.keys(r.c).filter((k) => k !== UK);
-    check(eOther.length === 0, 'E7 no other stored key changed (' + eOther.join(', ') + ')');
+    const eOther = Object.keys(r.c).filter((k) => k !== UK && k !== 'en_utility_audit_log');
+    const eNew = (r.after.en_utility_audit_log || [])[0] || {};
+    const eAdded = (r.after.en_utility_audit_log || []).length - (r.before.en_utility_audit_log || []).length;
+    check(eOther.length === 0 && eAdded === 1 && eNew.action === 'delete_meter' && eNew.meterId === M.water, 'E7 the only other stored key is the history: one "delete_meter" entry (+' + eAdded + '; other keys: ' + eOther.join(', ') + ')');
     await S.reload();
     await enter(S);
     await gotoUtility(S, 'Synth Hall');

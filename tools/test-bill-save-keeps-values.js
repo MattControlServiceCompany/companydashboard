@@ -420,6 +420,28 @@ for (const [field, stored, corrected, therms] of [['naturalGasTherms', { natural
   t.sb.submitValueCorrection('mT', 'r1', 'solarCredit', 0, '');
   check('14: a blank value corrected to 0 is in the history and marked', t.sb.__log.length === 1 && t.sb.__log[0].changes[0].to === 0 && !!t.meter.bills.find((r) => r.id === 'r1')._userCorrected.solarCredit, JSON.stringify(t.sb.__log));
 }
-
-console.log('\n' + passes + ' passed, ' + failures + ' failed');
-process.exit(failures ? 1 : 0);
+// 15. Delete a meter: the question names the meter, the number of bills and a frozen contract baseline; one history entry; the saved-bill records are free.
+async function deleteChecks() {
+  for (const answer of [false, true]) {
+    const t = setup(storedRow(), SHOWN);
+    t.meter.baseline = { contractFrozen: true };
+    t.sb.__store.en_pdf_bills = [{ id: 'b_1', projId: 1 }, { id: 'b_2', projId: 1 }];
+    t.sb.__asked = [];
+    t.sb.__answer = answer;
+    vm.runInContext('confirmAsync = function (text) { __asked.push(text); return Promise.resolve(__answer); }; renderSidebarFolders = function () {}; var udActiveMid = null;', t.sb);
+    await t.sb.deleteMeter('mT', 1, 'bT');
+    const question = t.sb.__asked[0] || '';
+    check('15: the question names the meter, the building, 2 billing periods and the frozen baseline', /"Electric" of Test Building/.test(question) && /2 billing periods and the frozen contract baseline/.test(question), question);
+    const left = t.sb.__fx.bldg.meters.length;
+    const projects = t.sb.__store.en_pdf_bills.map((record) => record.projId);
+    if (!answer) check('15: Cancel deletes nothing and writes no history entry', left === 1 && t.sb.__log.length === 0 && projects.join() === '1,1');
+    else {
+      check('15: one history entry "delete_meter" with the number of bills', left === 0 && t.sb.__log.length === 1 && t.sb.__log[0].action === 'delete_meter' && /2 billing periods/.test(t.sb.__log[0].note), JSON.stringify(t.sb.__log));
+      check('15: only the saved-bill record of a deleted bill is free', projects[0] === null && projects[1] === 1, JSON.stringify(projects));
+    }
+  }
+}
+deleteChecks().then(() => {
+  console.log('\n' + passes + ' passed, ' + failures + ' failed');
+  process.exit(failures ? 1 : 0);
+});
