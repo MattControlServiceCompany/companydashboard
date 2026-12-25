@@ -5536,7 +5536,14 @@ function _rptContractProjection(d) {
     quarterlyActuals: c.quarterlyActuals || null,
     quarterlyTargets: qT,
     pastYearActuals: c.pastYearActuals,
+    sharesAdd: !(d && d.printed),
   });
+}
+// _rptCscSplit(d, savings) - the CSC share and the client share of an amount as this report prints them: they add to the printed savings.
+// A presented report (d.printed) keeps the exact shares, each rounded where it is printed.
+function _rptCscSplit(d, savings) {
+  var split = computeCscSplit(savings, d.contract.cscPct, 'pct');
+  return d.printed ? split : wholeDollarShares(split.csc, split.client, split.csc + split.client);
 }
 
 // _rptQHeroCharts(d, f): the two charts under the Portfolio Metrics on the cover: the savings billed in each quarter of
@@ -6152,20 +6159,16 @@ function rptPageFinancial(n, d) {
   // (each quarter floored at $0) + the targets still to come. Annual reports: d.totals.savings already IS
   // the full-year actual, so Annualized = that figure with no adjustment.
   var _proj = _rptContractProjection(d);
-  var annSavings;
-  if (d.period.type === 'quarterly' && d.contract.quarterlyActuals) {
-    annSavings = _proj.years[(d.contract.currentYear || 1) - 1].savings;
-  } else {
-    annSavings = d.totals.savings;
-  }
+  var _yearRow = d.period.type === 'quarterly' && d.contract.quarterlyActuals ? _proj.years[(d.contract.currentYear || 1) - 1] : null;
+  var annSavings = _yearRow ? _yearRow.savings : d.totals.savings;
   const contractYrs = d.contract.years || 3;
   annSavings = _rptPVn(d, 'csc table', 'actual', '', '', 'annualized', annSavings);
-  var _split = computeCscSplit(d.totals.savings, d.contract.cscPct, 'pct');
+  var _split = _rptCscSplit(d, d.totals.savings);
   var cscAmt = _rptPVn(d, 'csc table', 'csc', '', '', 'quarter', _split.csc);
   var clientAmt = _rptPVn(d, 'csc table', 'client', '', '', 'quarter', _split.client);
-  // CSC/Client split of the corrected Annualized figure (same cscPct/clientPct applied to
-  // annSavings, replacing the old cscAmt*annFactor / clientAmt*annFactor naive-x4 math).
-  var _annSplit = computeCscSplit(annSavings, d.contract.cscPct, 'pct');
+  // The shares of the year: the row of the shared projection (the Contract Projection page prints the same row). A presented report
+  // keeps the split of its printed Annualized amount.
+  var _annSplit = _yearRow && !d.printed ? _yearRow : _rptCscSplit(d, annSavings);
   var cscAnnAmt = _rptPVn(d, 'csc table', 'csc', '', '', 'annualized', _annSplit.csc);
   var clientAnnAmt = _rptPVn(d, 'csc table', 'client', '', '', 'annualized', _annSplit.client);
   // 3-Year Total (Matt 2026-10-28, never show a value above the expected value): the SAME projection
@@ -8389,9 +8392,11 @@ function rptPageContractProjection(n, d) {
     var _qIdx = (qi - 1) % 4;
     _qtrVals.push((qTargets[_qIdx] || 0) * escFactor);
   }
-  var _maxBarVal = Math.max.apply(null, _qtrVals) * 1.3 || 1;
   var curQtr = (currentYear - 1) * 4 + q;
   var actCumVal = Math.abs(actCumSavings);
+  // The axis fits the largest quarter bar and the savings billed to date, so the point is at its true height. A presented report keeps
+  // the axis it printed (bars only).
+  var _maxBarVal = Math.max.apply(null, d.printed ? _qtrVals : _qtrVals.concat(actCumVal)) * 1.3 || 1;
   function _barY(v) {
     return padT + cH - (Math.min(v, _maxBarVal) / _maxBarVal) * cH;
   }

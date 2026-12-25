@@ -132,6 +132,7 @@ const fns = [
   'rptPageObservations',
   'rptPageEUI',
   '_rptContractProjection',
+  '_rptCscSplit',
   'rptPageContractProjection',
   'rptPageAppendixWeather',
 ];

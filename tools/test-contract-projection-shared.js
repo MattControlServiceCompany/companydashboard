@@ -11,7 +11,7 @@ const assert = (c, m) => (c ? passed++ : (failed++, console.log('  FAIL: ' + m))
 const sb = {};
 vm.createContext(sb);
 vm.runInContext(
-  'function floorQuarterSavings(x){return Math.max(0,x||0);}' + fs.readFileSync(REPO + '/computations/csc.js', 'utf8'),
+  'function floorQuarterSavings(x){return Math.max(0,x||0);}' + fs.readFileSync(REPO + '/lib/formatting.js', 'utf8') + fs.readFileSync(REPO + '/computations/csc.js', 'utf8'),
   sb,
 );
 const base = { annualTarget: 60000, escalationPct: 0, contractYears: 3, cscPct: 60, clientPct: 40, currentYear: 1, quarter: 3,
@@ -30,6 +30,20 @@ assert(second.years[1].savings === 8000 + 10000 + 30000 + 10000 && second.years[
 assert(second.years[2].savings === 60000 && !second.years[2].past && second.totalSavings === 41000 + 58000 + 60000, 'year 3 = target; total = sum of the rows');
 const noList = vm.runInContext('computeContractProjection', sb)(Object.assign({}, base, { currentYear: 2, quarter: 1, quarterlyActuals: [8000, null, null, null] }));
 assert(noList.years[0].savings === 60000 && !noList.years[0].past, 'no list of earlier years: year 1 keeps its target');
+// CSC share + client share = savings, in each row and in the total row. A presented report keeps its printed amounts (each rounded).
+const project = vm.runInContext('computeContractProjection', sb);
+const uneven = { annualTarget: 59091, escalationPct: 3.5, contractYears: 3, cscPct: 60, clientPct: 40, currentYear: 1, quarter: 2, quarterlyTargets: [9811, 12424, 28414, 8442], quarterlyActuals: [9055.6, 17892.4, null, null] };
+const rowGap = (p) => p.years.concat({ savings: p.totalSavings, csc: p.totalCsc, client: p.totalClient }).map((r) => r.csc + r.client - r.savings);
+const each = project(uneven), added = project(Object.assign({ sharesAdd: true }, uneven));
+assert(rowGap(each).some((g) => g !== 0), 'each amount rounded by itself: a row is $1 off (the case of this test)');
+assert(rowGap(added).every((g) => g === 0), 'sharesAdd: each row and the total add across: ' + rowGap(added));
+assert(added.years.every((y, i) => y.savings === each.years[i].savings && Math.abs(y.csc - each.years[i].csc) <= 1 && Math.abs(y.client - each.years[i].client) <= 1) && added.totalSavings === each.totalSavings, 'the savings stay; a share moves by $1 at most');
+let gaps = 0;
+for (let target = 1000; target < 1400; target++) for (const pct of [50, 60, 65, 72.5, 100]) gaps += rowGap(project(Object.assign({}, uneven, { annualTarget: target + 0.37, cscPct: pct, clientPct: 100 - pct, sharesAdd: true }))).filter((g) => g !== 0).length;
+assert(gaps === 0, '400 targets and 5 shares: every row adds across (' + gaps + ' gaps)');
+const shares = vm.runInContext('wholeDollarShares', sb);
+assert(JSON.stringify(shares(0, 0, 0)) === '{"csc":0,"client":0}' && JSON.stringify(shares(60.3, 40.2, 100.5)) === '{"csc":61,"client":40}', 'no savings: no shares; 100.50 prints 101 = 61 + 40');
+assert(JSON.stringify(shares(500, 40, 100.5)) === '{"csc":500,"client":40}', 'two amounts that are not the parts of the savings are only rounded');
 // The contract year of a report follows its months, never today's date. Contract start December 17, 2025, 3 years.
 const yearOf = vm.runInContext('contractYearOfPeriod', sb);
 [['2026-01', '2026-03', 1, 'first quarter of 2026'], ['2026-10', '2026-12', 1, 'last quarter of 2026: the anniversary is on December 17'], ['2026-01', '2026-12', 1, 'the year 2026'],
@@ -44,6 +58,9 @@ const src = fs.readFileSync(REPO + '/app/report-engine.js', 'utf8');
 const fin = src.slice(src.indexOf('function rptPageFinancial('), src.indexOf('function rptPageFinancial(') + 9000);
 const cp = src.slice(src.indexOf('function rptPageContractProjection('));
 assert(/_rptContractProjection\(d\)/.test(fin) && /_rptContractProjection\(d\)/.test(cp), 'both pages call the shared projection');
+assert(/sharesAdd: !\(d && d\.printed\)/.test(src) && !/computeCscSplit\(/.test(fin), 'the report passes sharesAdd only when it has no presented record; the Financial Summary splits through _rptCscSplit');
+// The chart axis fits the savings billed to date; a presented report keeps the axis of its bars.
+assert(/_maxBarVal = Math\.max\.apply\(null, d\.printed \? _qtrVals : _qtrVals\.concat\(actCumVal\)\)/.test(cp), 'contract chart: the axis fits the bars and the savings to date');
 assert(!/computeMultiYearCscTotals\(/.test(fin) && !/computeMultiYearCscTotals\(/.test(cp.slice(0, 20000)), 'neither page builds its own multi-year total');
 // The year of the baseline comes from the baseline months, never from "the year before the report".
 const from = src.indexOf('function _rptBaselineYear(');

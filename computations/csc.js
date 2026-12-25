@@ -44,6 +44,15 @@ function computeCscSplit(savings, cscCompensation, mode, fixedAmount, nMonths) {
   return { csc: csc, client: client, cscPct: cscPct, clientPct: 1 - cscPct };
 }
 
+// wholeDollarShares(csc, client, savings) - the two shares in whole dollars, so that CSC share + client share = the rounded savings
+// (_rptApportion, lib/formatting.js: the one rounding rule for amounts that must add to a total). Shares that are not the two parts of
+// the savings (their exact sum differs) are each rounded.
+function wholeDollarShares(csc, client, savings) {
+  if (Math.abs(csc + client - savings) > 0.005) return { csc: Math.round(csc), client: Math.round(client) };
+  var shares = _rptApportion([csc, client], savings);
+  return { csc: shares[0], client: shares[1] };
+}
+
 // computeMultiYearCscTotals — escalation-aware multi-year total for the contract's
 // annual savings target, split into CSC/client shares. Sums each contract year's
 // annualTarget compounded at `escalationPct`/yr (yearN = annualTarget * (1+esc/100)^(yr-1)),
@@ -98,7 +107,9 @@ function contractYearOfPeriod(contractStart, contractYears, firstYm, lastYm) {
 // target projection. Matt 2026-10-28: "We should never show values that are higher than the expected value."
 //   o = { annualTarget, escalationPct, contractYears, cscPct, clientPct, currentYear, quarter (last reported
 //         quarter, 1-4), quarterlyActuals ([q1..q4] or null), quarterlyTargets ([q1..q4]),
-//         pastYearActuals ([year 1, year 2, ...], one for each contract year before the current one) }
+//         pastYearActuals ([year 1, year 2, ...], one for each contract year before the current one),
+//         sharesAdd (true: the two shares of a row add to its savings, wholeDollarShares; a presented report does not pass it,
+//         because its printed amounts were each rounded and stay as they are) }
 // Returns { years: [{ year, savings, csc, client, annual, blended, past }], totalSavings, totalCsc, totalClient,
 //           targetOnly: computeMultiYearCscTotals(...) }  (annual = the year's full-year target)
 function computeContractProjection(o) {
@@ -128,11 +139,12 @@ function computeContractProjection(o) {
       csc = (savings * cscPct) / 100;
       client = (savings * clientPct) / 100;
     }
+    var shares = o.sharesAdd ? wholeDollarShares(csc, client, savings) : { csc: Math.round(csc), client: Math.round(client) };
     var row = {
       year: y.year,
       savings: Math.round(savings),
-      csc: Math.round(csc),
-      client: Math.round(client),
+      csc: shares.csc,
+      client: shares.client,
       annual: Math.round(y.savings),
       blended: blended,
       past: past,
