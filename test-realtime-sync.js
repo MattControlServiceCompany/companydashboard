@@ -196,8 +196,10 @@ const getKey = (k) => handler({ httpMethod: 'GET', headers: { authorization: 'Be
       addEventListener: (n, f) => (listeners[n] = listeners[n] || []).push(f),
     };
     const fetchCalls = [];
+    const clock = { now: 1800000000000 };
     const sandbox = {
       window: win,
+      Date: { now: () => clock.now },
       location: { host: 'localhost:8888', protocol: 'http:' },
       WebSocket: FakeWS,
       setInterval: (f, ms) => (intervals.push({ f, ms }), intervals.length),
@@ -209,7 +211,7 @@ const getKey = (k) => handler({ httpMethod: 'GET', headers: { authorization: 'Be
     };
     vm.createContext(sandbox);
     vm.runInContext(fs.readFileSync(path.join(__dirname, 'app', 'version-push.js'), 'utf8'), sandbox);
-    return { push: win.chVersionPush, sockets, state, listeners, intervals, timers, fetchCalls, win };
+    return { push: win.chVersionPush, sockets, state, listeners, intervals, timers, fetchCalls, win, clock };
   }
   const dataJoins = (ws) => ws.sent.filter((m) => m.topic === 'realtime:ch-data' && m.event === 'phx_join');
   const replyOk = (ws, join) => ws.deliver({ topic: 'realtime:ch-data', event: 'phx_reply', payload: { status: 'ok', response: {} }, ref: join.ref });
@@ -277,16 +279,18 @@ const getKey = (k) => handler({ httpMethod: 'GET', headers: { authorization: 'Be
     const js = dataJoins(ws);
     assert.strictEqual(js[js.length - 1].payload.access_token, 'fake-jwt-3');
   });
-  await t('B3 socket: a refused join is silent and not repeated with the same token; a new token tries again; a refreshed token is sent on the heartbeat', async () => {
+  await t('B3 socket: a refused join is told as "off" and not repeated with the same token; a new token tries again; a refreshed token is sent on the heartbeat', async () => {
     const L = loadPush();
     L.push.start(() => {});
     let n = 0;
-    L.push.subscribeData({ onNotice: () => n++, onJoined: () => n++ });
+    const states = [];
+    L.push.subscribeData({ onNotice: () => n++, onJoined: () => n++, onState: (state) => states.push(state) });
     const ws = L.sockets[0];
     ws.open();
     const j = dataJoins(ws)[0];
     ws.deliver({ topic: 'realtime:ch-data', event: 'phx_reply', payload: { status: 'error', response: { reason: 'not allowed' } }, ref: j.ref });
-    assert.strictEqual(n, 0, 'owner is not told of a refused join');
+    assert.strictEqual(n, 0, 'a refused join is not a join');
+    assert.deepStrictEqual(states, ['off'], 'the owner is told at once that the live updates are off');
     for (let i = 0; i < 5; i++) L.intervals[0].f();
     assert.strictEqual(dataJoins(ws).length, 1, 'no retry loop with the same token');
     L.state.token = fakeJwt('new');
@@ -294,6 +298,7 @@ const getKey = (k) => handler({ httpMethod: 'GET', headers: { authorization: 'Be
     assert.strictEqual(dataJoins(ws).length, 2, 'a new token tries once more');
     replyOk(ws, dataJoins(ws)[1]);
     assert.strictEqual(n, 1);
+    assert.deepStrictEqual(states, ['off', 'on'], 'on again after the join');
     L.state.token = fakeJwt('refreshed');
     L.intervals[0].f();
     const at = ws.sent.filter((m) => m.topic === 'realtime:ch-data' && m.event === 'access_token');
@@ -301,6 +306,40 @@ const getKey = (k) => handler({ httpMethod: 'GET', headers: { authorization: 'Be
     assert.strictEqual(at[0].payload.access_token, 'fake-jwt-refreshed', 'the refreshed token is sent to the channel');
     L.intervals[0].f();
     assert.strictEqual(ws.sent.filter((m) => m.event === 'access_token').length, 1, 'same token: nothing more is sent');
+  });
+  await t('B3b socket: a network that blocks WebSocket is told as "off" after 60 s, a short break is not; signed out or no sync: no state', async () => {
+    const L = loadPush();
+    const states = [];
+    L.push.start(() => {});
+    L.push.subscribeData({ onNotice: () => {}, onJoined: () => {}, onState: (state) => states.push(state) });
+    L.sockets[0].open();
+    replyOk(L.sockets[0], dataJoins(L.sockets[0])[0]);
+    assert.deepStrictEqual(states, ['on']);
+    L.sockets[0].close(); // a break
+    L.timers[0].f();
+    L.clock.now += 5000;
+    L.sockets[1].open();
+    replyOk(L.sockets[1], dataJoins(L.sockets[1])[0]);
+    assert.deepStrictEqual(states, ['on'], 'a break of 5 s is not told');
+    L.sockets[1].close();
+    for (let i = 1; i < 8; i++) { // each connect attempt fails; the waits are the real back-off times
+      const wait = L.timers[i];
+      L.clock.now += wait.ms;
+      wait.f();
+      L.sockets[L.sockets.length - 1].close();
+      if (states.length === 2) break;
+    }
+    assert.deepStrictEqual(states, ['on', 'off'], 'blocked: told as off');
+    const offAt = L.timers.slice(1).reduce((sum, x, i, all) => (i < all.length - 1 ? sum + x.ms : sum), 0);
+    assert.ok(offAt >= 60000 && offAt <= 130000, 'told after 60 s to about 2 minutes (' + offAt + ' ms)');
+    const M = loadPush({ token: null, mode: 'off' });
+    const none = [];
+    M.push.start(() => {});
+    M.push.subscribeData({ onNotice: () => {}, onJoined: () => {}, onState: (state) => none.push(state) });
+    M.sockets[0].open();
+    M.clock.now += 200000;
+    M.intervals[0].f();
+    assert.deepStrictEqual(none, [], 'no sync on this page: no state');
   });
   await t('B4 socket: the connection drops: a new socket joins again and the owner is told again (to check what was missed)', async () => {
     const L = loadPush();

@@ -72,7 +72,7 @@
       'border-bottom:1px solid var(--border,#333);}' +
       '.ch-sync-status-headline{font-size:14px;font-weight:700;margin-bottom:4px;}' +
       '.ch-sync-status-headline.ch-sync-ok{color:var(--accent,#2563eb);}' +
-      '.ch-sync-status-headline.ch-sync-warn{color:var(--warn,#b45309);}' +
+      '.ch-sync-status-headline.ch-sync-warn,.ch-sync-status-queue.ch-sync-warn{color:var(--warn,#b45309);}' +
       '.ch-sync-status-key{background:var(--s3,#1e2438);border:1px solid var(--border,#333);' +
       'border-radius:6px;padding:8px 10px;margin-bottom:8px;}' +
       '.ch-sync-status-key-name{font-size:13px;font-weight:600;color:var(--text,#fff);margin-bottom:2px;}' +
@@ -820,8 +820,8 @@
   }
 
   function _modeLabel(mode) {
-    if (mode === 'off') return 'Off (no syncing)';
-    if (mode === 'on') return 'On (fully syncing)';
+    if (mode === 'off') return 'off. Changes stay in this browser.';
+    if (mode === 'on') return 'on. Your changes go to all users.';
     return String(mode);
   }
 
@@ -837,8 +837,8 @@
 
   function _keyStateLabel(state) {
     if (state === 'in-sync') return 'in sync';
-    if (state === 'diverged') return 'diverged (local≠server)';
-    return 'pending';
+    if (state === 'diverged') return 'different from the server copy';
+    return 'not in this browser yet';
   }
 
   // The Sync status button sits in the sidebar, on the version line ("v... · Sync status").
@@ -879,10 +879,27 @@
     row.className = 'ch-sync-status-mode-row';
     var label = document.createElement('div');
     label.className = 'ch-sync-status-label';
-    label.textContent = 'Backend mode: ' + _modeLabel(currentMode);
+    label.textContent = 'Shared data: ' + _modeLabel(currentMode);
     row.appendChild(label);
     container.appendChild(row);
   }
+
+  // Whether the changes of other users arrive by themselves (DB.getLiveUpdates). The line is not shown while this is not known.
+  function _renderLiveUpdates(row) {
+    var state = window.DB && window.DB.getLiveUpdates ? window.DB.getLiveUpdates() : '';
+    row.style.display = state ? '' : 'none';
+    row.classList.toggle('ch-sync-warn', state === 'off');
+    row.textContent =
+      state === 'off'
+        ? 'Live updates: off. Changes of other users do not arrive by themselves on this computer. This page looks for them each time you come back to it.'
+        : 'Live updates: on. Changes of other users arrive by themselves.';
+  }
+  window.addEventListener('dbLiveUpdates', function (e) {
+    // Site event log: the one sign that a user works without live updates (the email is not in the list of the database, or the network blocks them).
+    if (window.chLog && e.detail.state) window.chLog('live-updates', { state: e.detail.state });
+    var row = document.getElementById('ch-sync-status-live');
+    if (row && _statusPanelOpen) _renderLiveUpdates(row);
+  });
 
   function _renderQueueDepth(container, depth) {
     var row = document.createElement('div');
@@ -1057,8 +1074,8 @@
       headline.classList.add('ch-sync-ok');
     } else {
       var parts = [];
-      if (counts.pending) parts.push(counts.pending + ' key' + (counts.pending === 1 ? '' : 's') + ' pending');
-      if (counts.diverged) parts.push(counts.diverged + ' diverged');
+      if (counts.pending) parts.push(counts.pending + ' not in this browser yet');
+      if (counts.diverged) parts.push(counts.diverged + ' different from the server copy');
       headline.textContent = parts.join(' / ');
       headline.classList.add('ch-sync-warn');
     }
@@ -1125,6 +1142,11 @@
 
     var currentMode = _currentBackendMode();
     _renderModeControl(body, currentMode);
+    var liveRow = document.createElement('div');
+    liveRow.id = 'ch-sync-status-live';
+    liveRow.className = 'ch-sync-status-queue';
+    body.appendChild(liveRow);
+    _renderLiveUpdates(liveRow);
     _renderQueueDepth(body, window.DB && typeof window.DB.getQueueDepth === 'function' ? window.DB.getQueueDepth() : 0);
     var localOnlyRow = document.createElement('div');
     localOnlyRow.id = 'ch-sync-status-local-only';

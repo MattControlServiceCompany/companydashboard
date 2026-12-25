@@ -29,9 +29,11 @@ const DB = (() => {
   // Netlify credit cost (Matt 2026-12-01): NO timer asks the server whether data changed. Other users' changes arrive as a
   // Realtime notice (app/version-push.js, private channel 'ch-data'; kv-sync.js sends it after each stored write). The server is
   // asked for the manifest only on page load (_hydrate), when that channel (re)joins, and when the browser comes back online,
-  // and never closer than REMOTE_CHECK_MIN_MS after the last manifest GET. The retry queue drains on load, 'online', after a
-  // write, and on a back-off timer only while sendable items are queued.
+  // and never closer than REMOTE_CHECK_MIN_MS after the last manifest GET. A tab that cannot get the notices (_liveUpdates 'off')
+  // also asks when the user comes back to it, never closer than LIVE_OFF_CHECK_MIN_MS. The retry queue drains on load, 'online',
+  // after a write, and on a back-off timer only while sendable items are queued.
   const REMOTE_CHECK_MIN_MS = 5 * 1000; // a flapping socket or repeated 'online' events cannot flood the server
+  const LIVE_OFF_CHECK_MIN_MS = 60 * 1000;
   const DRAIN_BACKOFF_MIN_MS = 15000;
   const DRAIN_BACKOFF_MAX_MS = 5 * 60 * 1000;
 
@@ -3129,10 +3131,21 @@ const DB = (() => {
   //   2. ONE manifest check (_remoteCheckIfDue) when the channel (re)joins (a notice may have been missed while the socket
   //      was down) and when the browser comes back online (never closer than REMOTE_CHECK_MIN_MS after the last manifest GET).
   //   3. The page-load pull (_hydrate).
-  // The old 60 s poll, and the checks on tab visible and window focus, are gone.
-  function _remoteCheckIfDue() {
-    if (Date.now() - _lastManifestAt < REMOTE_CHECK_MIN_MS) return Promise.resolve();
+  //   4. ONLY while this tab cannot get the notices (_liveUpdates 'off': the join was refused, or the network blocks WebSocket):
+  //      one manifest check when the user comes back to the tab (_onReturnToTab).
+  // The old 60 s poll is gone; a tab that gets the notices makes no check on tab visible and window focus.
+  function _remoteCheckIfDue(minGapMs) {
+    if (Date.now() - _lastManifestAt < (minGapMs || REMOTE_CHECK_MIN_MS)) return Promise.resolve();
     return _checkForRemoteChanges();
+  }
+  let _liveUpdates = ''; // 'on' | 'off' | '' (sync off, or not known yet); told by app/version-push.js
+  function _onLiveUpdatesState(state) {
+    _liveUpdates = state;
+    if (typeof window !== 'undefined') window.dispatchEvent(new CustomEvent('dbLiveUpdates', { detail: { state } }));
+  }
+  function _onReturnToTab() {
+    if (_liveUpdates !== 'off' || (typeof document !== 'undefined' && document.hidden)) return;
+    _remoteCheckIfDue(LIVE_OFF_CHECK_MIN_MS).catch((e) => console.warn('[DB] Check on return to the tab failed:', e));
   }
   async function _checkForRemoteChanges() {
     if (_backendMode() !== 'on') return;
@@ -3283,7 +3296,7 @@ const DB = (() => {
     if (_realtimeAttached || typeof window === 'undefined') return;
     if (!window.chVersionPush || typeof window.chVersionPush.subscribeData !== 'function') return;
     _realtimeAttached = true;
-    window.chVersionPush.subscribeData({ onNotice: _onRemoteNotice, onJoined: _onRealtimeJoined });
+    window.chVersionPush.subscribeData({ onNotice: _onRemoteNotice, onJoined: _onRealtimeJoined, onState: _onLiveUpdatesState });
   }
 
   // --- Per-user-settings-sync (2026-07-20 fix) — shared-browser identity
@@ -3510,7 +3523,9 @@ const DB = (() => {
       else if (_backendMode() === 'on') _remoteCheckIfDue().catch((e) => console.warn('[DB] Check on reconnect failed:', e)); // changes made while offline
       _drainQueueOnce();
     });
-    // Other users' changes arrive as notices on the private Realtime channel (no timer, no check on focus or visible).
+    window.addEventListener('focus', _onReturnToTab);
+    if (typeof document !== 'undefined') document.addEventListener('visibilitychange', _onReturnToTab);
+    // Other users' changes arrive as notices on the private Realtime channel (no timer; _onReturnToTab asks only while they are off).
     // (app/version-push.js also calls DB.attachRealtime when it loads, so either script order works.)
     _attachRealtime();
     // Attempt an immediate drain in case the queue has leftover entries from
@@ -4093,6 +4108,7 @@ const DB = (() => {
     isLoadFailed,
     hasPendingWrites,
     attachRealtime: _attachRealtime, // app/version-push.js: register for change notices (private channel 'ch-data')
+    getLiveUpdates: () => _liveUpdates,
     resetPendingWrites,
     getSyncStatus,
     getUploadProgress,

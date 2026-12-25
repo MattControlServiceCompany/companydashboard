@@ -4044,11 +4044,57 @@ await t(
   },
 );
 await t(
-  "CREDIT3d no timer polls the sync Function: db.js has no poll constant, no check on visible/focus, and no timer calls a manifest or key GET",
+  "CREDIT3g live updates off (join refused, WebSocket blocked): the return to the tab checks the server, at most once in 60 s; a hidden tab and a tab with live updates never do",
+  async () => {
+    const env = makeEnv();
+    const rows = [kvRow("en_budget_a", { n: 1 }, 1)];
+    const S = countingServer(rows);
+    let hook = null;
+    const L = load({ mode: "on", syncHost: true, classify: true, fetchImpl: S.fetchImpl, env, push: { subscribeData: (o) => (hook = o) } });
+    await L.DB.warmCache();
+    await L.DB.__t._hydrate();
+    L.DB.__t._startBackgroundSync();
+    await tick(30);
+    assert.strictEqual(L.DB.getLiveUpdates(), "", "not known before the channel answers");
+    const base = S.urls.length;
+    const checks = () => countManifest(S.urls.slice(base));
+    hook.onState("on");
+    await env.advance(10 * 60 * 1000);
+    env.fire("window", "focus");
+    env.setHidden(true);
+    env.setHidden(false);
+    await tick(40);
+    assert.strictEqual(checks(), 0, "live updates on: no check on return");
+    hook.onState("off");
+    assert.strictEqual(L.DB.getLiveUpdates(), "off");
+    rows[0] = kvRow("en_budget_a", { n: 2 }, 2); // the other user saved; no notice arrives
+    env.setHidden(true);
+    env.fire("window", "focus");
+    await tick(40);
+    assert.strictEqual(checks(), 0, "a hidden tab does not ask");
+    env.setHidden(false); // visible and focus come together: one check
+    env.fire("window", "focus");
+    await tick(80);
+    assert.strictEqual(checks(), 1, "one check on return");
+    assert.deepStrictEqual(L.DB.get("en_budget_a"), { n: 2 }, "the change of the other user is applied");
+    env.fire("window", "focus");
+    await tick(40);
+    assert.strictEqual(checks(), 1, "none again inside 60 s");
+    await env.advance(61 * 1000);
+    assert.strictEqual(checks(), 1, "no timer asks");
+    env.fire("window", "focus");
+    await tick(40);
+    assert.strictEqual(checks(), 2, "again after 60 s");
+  },
+);
+await t(
+  "CREDIT3d no timer polls the sync Function: db.js has no poll constant, one check on visible/focus only while the live updates are off, and no timer calls a manifest or key GET",
   async () => {
     const src = fs.readFileSync(path.join(__dirname, "app", "db.js"), "utf8").split(String.fromCharCode(13)).join("");
     assert.ok(!/REMOTE_POLL_MS|_armRemotePoll|_disarmRemotePoll|_remotePollTimer/.test(src), "the poll is gone");
-    assert.ok(!/addEventListener\('visibilitychange'|addEventListener\('focus'/.test(src), "no check on visible or focus");
+    const returnListeners = src.match(/addEventListener\('(visibilitychange|focus)', *[^)]*\)/g) || [];
+    assert.deepStrictEqual(returnListeners, ["addEventListener('focus', _onReturnToTab)", "addEventListener('visibilitychange', _onReturnToTab)"], "the one check on visible or focus is _onReturnToTab");
+    assert.ok(/function _onReturnToTab\(\) \{\n    if \(_liveUpdates !== 'off' /.test(src), "it asks the server only while the live updates are off");
     assert.ok(!/setInterval\(/.test(src), "db.js starts no interval");
     const fetchers = /_checkForRemoteChanges|_remoteCheckIfDue|_fetchManifestWithTimeout|_batchGet|_hydrate\(|KV_SYNC_URL|fetch\(/;
     const re = /setTimeout\(/g;

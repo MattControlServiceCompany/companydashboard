@@ -373,7 +373,7 @@ async function handleCopyGet(key, versionText) {
 // After a write has landed (insert, update, tombstone) ONE notice {key, version, deleted} goes to the PRIVATE channel
 // 'ch-data'. It carries no value and no content. Other open tabs fetch that one key when the version is newer than theirs,
 // so no tab polls this Function. Who may receive it is set in the database (realtime.messages policy, see
-// _context/temp/2026-12-01-rt-scratch/2026-12-01-realtime-private-channel.sql): only a signed-in user whose email is on the
+// netlify/db/2026-12-01-realtime-private-channel.sql): only a signed-in user whose email is on the
 // authorized list. The write is already stored: a failed or slow broadcast is logged and never fails the PUT. The call is
 // awaited (a Function may stop when it returns) but capped at BROADCAST_TIMEOUT_MS.
 const BROADCAST_TOPIC = 'ch-data';

@@ -4,7 +4,8 @@
  * Gate: every `create table` in schema "public" in netlify/db/*.sql needs, in the same folder:
  *   1. `enable row level security` for that table.
  *   2. a `grant ... to service_role` that names that table.
- * And no grant may target anon (or authenticated or public).
+ * And no grant may target anon (or authenticated or public). The one exception is ALLOWED_GRANTS: a function that a policy calls
+ * runs with the rights of the signed-in user, so that user needs execute on it. It returns true or false, never a row of a table.
  *
  * Usage: node tools/gate-schema-grants.js [sql-dir]
  */
@@ -12,6 +13,7 @@ const fs = require('fs');
 const path = require('path');
 
 const DIR = process.argv[2] ? path.resolve(process.argv[2]) : path.join(__dirname, '..', 'netlify', 'db');
+const ALLOWED_GRANTS = ['grant execute on function public.ch_is_authorized() to authenticated'];
 const fails = [];
 const files = fs.existsSync(DIR) ? fs.readdirSync(DIR).filter((f) => /\.sql$/i.test(f)) : [];
 if (!files.length) fails.push('no .sql files in ' + DIR);
@@ -37,7 +39,7 @@ files.forEach((f) => {
     if (!gr) fails.push(f + ': table public.' + t + ' has no grant ... to service_role');
   });
   stmts.forEach((st) => {
-    if (/^grant /i.test(st) && /\bto\b[^]*\b(anon|authenticated|public)\b/i.test(st.replace(/^.*?\bto\b/i, 'to'))) fails.push(f + ': grant targets anon/authenticated/public: ' + st.slice(0, 80));
+    if (ALLOWED_GRANTS.indexOf(st.toLowerCase()) < 0 && /^grant /i.test(st) && /\bto\b[^]*\b(anon|authenticated|public)\b/i.test(st.replace(/^.*?\bto\b/i, 'to'))) fails.push(f + ': grant targets anon/authenticated/public: ' + st.slice(0, 80));
   });
 });
 

@@ -504,7 +504,7 @@ async function syncHalf() {
     check(pl.text === 'Sync status' && pl.level === 'ok', 'Sync status button: "Sync status", level ok when nothing waits: ' + JSON.stringify(pl));
     await page.click('#ch-sync-status-btn'); await sleep(600);
     const panel = await page.evaluate(() => { const p = document.getElementById('ch-sync-status-panel'); return { open: p && p.classList.contains('ch-open'), text: p ? p.innerText.replace(/\s+/g, ' ') : '' }; });
-    check(panel.open && /Sync status/.test(panel.text) && /On \(fully syncing\)/.test(panel.text) && /No changes waiting to sync/.test(panel.text), 'Sync status panel: opens; shows "On (fully syncing)" and "No changes waiting to sync"');
+    check(panel.open && /Sync status/.test(panel.text) && /Shared data: on\./.test(panel.text) && /No changes waiting to sync/.test(panel.text), 'Sync status panel: opens; shows "Shared data: on." and "No changes waiting to sync"');
     await page.evaluate(() => document.querySelector('#ch-sync-status-panel .ch-archive-close').click());
     // ---- a save sends one PUT with the rule baseVersion ----
     mock.clearPuts();

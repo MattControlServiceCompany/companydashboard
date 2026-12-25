@@ -97,7 +97,7 @@ async function run(context) {
     if (state.text !== 'Sync status' || state.level !== 'ok') problems.push('the sync button at rest: ' + JSON.stringify(state));
     await page.click('#ch-sync-status-btn'); await sleep(600);
     const panel = await page.evaluate(() => { const el = document.getElementById('ch-sync-status-panel'); return { open: !!el && el.classList.contains('ch-open'), text: el ? el.innerText.replace(/\s+/g, ' ') : '' }; });
-    if (!panel.open || !/On \(fully syncing\)/.test(panel.text) || !/No changes waiting to sync/.test(panel.text)) problems.push('the sync panel text: "' + panel.text.slice(0, 120) + '"');
+    if (!panel.open || !/Shared data: on\./.test(panel.text) || !/No changes waiting to sync/.test(panel.text)) problems.push('the sync panel text: "' + panel.text.slice(0, 120) + '"');
     await page.evaluate(() => document.querySelector('#ch-sync-status-panel .ch-archive-close').click());
     // a save sends one PUT with the known base version
     mock.clearPuts();

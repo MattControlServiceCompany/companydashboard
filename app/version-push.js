@@ -7,7 +7,9 @@
    2. 'ch-data' (PRIVATE, only when app/db.js asks with subscribeData). netlify/functions/kv-sync.js sends {key, version,
       deleted} after every stored write (no value). The tab joins with the signed-in user's access token; the database
       policy on realtime.messages lets only an authorized signed-in user receive it. A public (anon) join is refused by the
-      server. A refused or failed join is silent: the tab then updates at page load and when the browser comes back online.
+      server. A join that is refused, or that is not there after LIVE_OFF_AFTER_MS (a network that blocks WebSocket), is told
+      to app/db.js (dataOpts.onState): the tab then looks for changes when the user comes back to it, and the Sync status panel
+      says that the live updates are off.
    Nothing here calls a Netlify Function. The socket sends a Phoenix heartbeat every 25 s (keepalive only, no server data)
    and reconnects with backoff. After each (re)join of a channel the owner is told (onJoined / dataOpts.onJoined), so it
    can ask once for what it missed while the socket was down. */
@@ -17,17 +19,40 @@
   var BACKOFF_MIN_MS = 2000;
   var BACKOFF_MAX_MS = 60 * 1000;
   var DATA_TOPIC = 'realtime:ch-data';
+  var LIVE_OFF_AFTER_MS = 60 * 1000;
   var started = false;
   var ws = null;
   var ref = 0;
   var onVersionCb = null;
   var onVersionJoinedCb = null;
   var versionTopic = '';
-  // The private data channel: { onNotice(payload), onJoined() } registered by app/db.js.
+  // The private data channel: { onNotice(payload), onJoined(), onState(state) } registered by app/db.js.
   var dataOpts = null;
   var dataState = 'off'; // 'off' | 'joining' | 'joined' | 'refused'
   var dataJoinRef = null; // the ref of the join message: only its reply counts (a leave also gets a reply)
   var dataToken = null; // the access token the channel was joined (or last refreshed) with
+  var notJoinedSince = 0; // the time from which this tab wants the channel and does not have it (0 = it has it, or does not want it)
+  var liveState = ''; // the last state told to app/db.js: 'on' | 'off' | '' (not wanted, or not known yet)
+
+  // The ONE place that decides whether the live updates of this tab work. Called after each change of the channel, on each
+  // heartbeat and on each connect attempt (at most 60 s apart).
+  function reportLiveState() {
+    if (!dataOpts) return;
+    var state = liveState;
+    if (!wantedToken()) {
+      notJoinedSince = 0;
+      state = '';
+    } else if (dataState === 'joined') {
+      notJoinedSince = 0;
+      state = 'on';
+    } else {
+      if (!notJoinedSince) notJoinedSince = Date.now();
+      if (dataState === 'refused' || Date.now() - notJoinedSince >= LIVE_OFF_AFTER_MS) state = 'off';
+    }
+    if (state === liveState) return;
+    liveState = state;
+    if (typeof dataOpts.onState === 'function') dataOpts.onState(state);
+  }
 
   function send(t, event, payload) {
     // only on an open socket: a send while it closes (a heartbeat between close and onclose) logs a console error and sends nothing
@@ -59,12 +84,14 @@
   // The ONE place the data channel is joined, refreshed or left. Called on open, on every heartbeat (local only), on a
   // sign-in or sign-out, and when app/db.js registers.
   function syncData() {
-    if (!dataOpts || !socketOpen()) return;
+    if (!dataOpts) return;
+    if (!socketOpen()) return reportLiveState();
     var token = wantedToken();
     if (!token) {
       if (dataState === 'joining' || dataState === 'joined') send(DATA_TOPIC, 'phx_leave', {});
       dataState = 'off';
       dataToken = null;
+      reportLiveState();
       return;
     }
     if (dataState === 'off' || (dataState === 'refused' && token !== dataToken)) {
@@ -75,6 +102,7 @@
       dataToken = token; // the session refreshed its token: tell the channel (Realtime ends a private channel when the token expires)
       send(DATA_TOPIC, 'access_token', { access_token: token });
     }
+    reportLiveState();
   }
 
   function start(onVersion, onJoined) {
@@ -91,6 +119,7 @@
 
     function connect() {
       retry = null;
+      reportLiveState();
       try {
         ws = new WebSocket(url);
       } catch (e) {
@@ -132,11 +161,13 @@
           if (dataState !== 'joining' || d.ref !== dataJoinRef) return; // the reply of an access_token or leave message
           if (d.payload.status === 'ok') {
             dataState = 'joined';
+            reportLiveState();
             try {
               if (dataOpts.onJoined) dataOpts.onJoined();
             } catch (e) {}
           } else {
-            dataState = 'refused'; // not allowed (or the policy is not applied yet): silent, tried again only with a new token
+            dataState = 'refused'; // the email is not in public.ch_authorized_users (netlify/db): tried again only with a new token
+            reportLiveState();
           }
         } else if ((d.event === 'phx_error' || d.event === 'phx_close') && dataState === 'joined') {
           dataState = 'off'; // the next heartbeat joins again
@@ -162,7 +193,7 @@
     connect();
   }
 
-  // app/db.js: listen for change notices of the shared data (private channel). opts = { onNotice(payload), onJoined() }.
+  // app/db.js: listen for change notices of the shared data (private channel). opts = { onNotice(payload), onJoined(), onState(state) }.
   function subscribeData(opts) {
     if (!opts || typeof opts.onNotice !== 'function') return;
     dataOpts = opts;
