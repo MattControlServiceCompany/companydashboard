@@ -37,6 +37,7 @@ const ctx = {
   _saveBillToMatchedMeter: () => (calls.saveMeter++, 'dest'),
   _saveResultNeedsMeter: () => false,
   _saveResultDest: () => '',
+  _handValuesKeptText: () => '',
   _isWeakDup: () => false,
   findMeterMatch: () => null,
   projects: [],

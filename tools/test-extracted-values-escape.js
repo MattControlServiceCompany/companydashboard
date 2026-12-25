@@ -90,7 +90,7 @@ const WARNINGS = [
     const compare = await page.evaluate((evil) => {
       window.__xss = 0;
       window._pdfMultiBills = [{ Commodity: 'Water', BillingPeriodStart: evil, BillingPeriodEnd: evil, CustomerName: evil, WaterFranchiseFee: evil }];
-      window._pdfDupMap = { 0: { location: evil, matchFields: { account: true }, fieldSelections: {}, diffFields: [{ key: 'WaterFranchiseFee', existVal: evil, newVal: evil }] } };
+      window._pdfDupMap = { 0: { location: evil, locationType: 'assigned', existing: { id: 'r1', customerName: evil }, matchFields: { account: true }, fieldSelections: {}, diffFields: [{ key: 'WaterFranchiseFee', existVal: evil, newVal: evil }] } };
       _renderDupModal(0);
       const parts = ['dupModalTitle', 'dupModalInfo', 'dupCompareTable'].map((id) => document.getElementById(id));
       return {

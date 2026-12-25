@@ -100,7 +100,7 @@ ok(keys({ WaterCharge: '11.00' }) === 'WaterCharge', 'a changed water charge is 
 ok(keys({ SewerCharge: '6.00', StormWaterCharge: '5.00' }) === 'SewerCharge,StormWaterCharge', 'sewer and stormwater charges are compared');
 ok(keys({ GasCharge: '21.00', FuelAdjustment: '2.00' }) === 'GasCharge,FuelAdjustment', 'gas charge and fuel adjustment are compared');
 ok(keys({ WaterUsage: '4000', SewerUsage: '4000', WaterProtectionFee: '0.75' }) === 'WaterUsage,WaterProtectionFee,SewerUsage', 'usage and protection fee are compared: ' + keys({ WaterUsage: '4000', SewerUsage: '4000', WaterProtectionFee: '0.75' }));
-const labels = sb.get('_DUP_FIELD_LABELS');
+const labels = sb.get('BILL_LABEL_OF_READ_NAME');
 ok(['WaterCharge', 'WaterUsage', 'SewerCharge', 'SewerUsage', 'StormWaterCharge', 'WaterProtectionFee', 'GasCharge', 'FuelAdjustment'].every((k) => labels[k]), 'every added field has a label');
 
 // ---- 6. the Save All confirm says what happens

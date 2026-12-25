@@ -514,17 +514,17 @@ function _isEraseCell(raw) {
 
 // Copies the CSV row onto the stored bill. Blank cells keep the stored value; only the typed
 // ERASE marker clears a field. The stored bill id is kept.
-// Item c-b6665a0f: a value the user corrected by hand (bill._userCorrected[field])
-// is kept when the CSV carries a different value for it. Only the typed ERASE
-// marker clears such a value. Returns how many hand-corrected values were kept.
+// Item c-b6665a0f: a value the user corrected by hand (billFieldUserOwned) is kept when
+// the CSV carries a different value for it. Only the typed ERASE marker clears such a
+// value. Returns how many hand-corrected values were kept.
 function _mergeCsvRowIntoBill(bill, r) {
   let keptCorrected = 0;
   Object.keys(r).forEach((k) => {
     if (k === 'id' || k === '_erase') return;
     const v = r[k];
-    if (v === null || v === undefined || v === '') return;
-    if (bill._userCorrected && bill._userCorrected[k] && String(bill[k]) !== String(v)) {
-      keptCorrected++;
+    if (!billHasValue(v)) return;
+    if (billFieldUserOwned(bill, k)) {
+      if (!sameBillValue(bill[k], v)) keptCorrected++;
       return;
     }
     bill[k] = v;

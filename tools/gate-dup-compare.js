@@ -1,64 +1,20 @@
 /**
  * gate-dup-compare.js
  * 1. A blank new value is not a difference (_buildDiffFields); only blanks differing -> 0 fields differ.
- * 2. Overwrite, Merge and Apply Selected (_applyDupUpdate), and the save-row copy (_dupApplyRow), never replace a
- *    saved value with a blank.
+ * 2. Overwrite, Merge and Apply Selected (_applyDupUpdate), and the write of a read bill on a meter (_storeReadBill),
+ *    never replace a saved value with a blank.
  * 3. The duplicate row text (_dupDiffSummaryText) names the differing fields with both values; 2 named + "+N more".
  * 4. A gas bill compares and labels usage as Therms, not kWh Consumed.
- * Synthetic data only. Usage: node tools/gate-dup-compare.js [repo-root]
+ * Synthetic data only. Usage: node tools/gate-dup-compare.js
  */
-const fs = require('fs');
-const path = require('path');
+const { makeSandbox } = require('./lib/bill-save-sandbox.js');
 const vm = require('vm');
-const REPO = process.argv[2] ? path.resolve(process.argv[2]) : path.join(__dirname, '..');
-const read = (f) => fs.readFileSync(path.join(REPO, f), 'utf8');
 const problems = [];
 const check = (ok, msg) => {
   if (!ok) problems.push(msg);
 };
 
-const src = read('app/bill-analysis.js');
-function grab(startMarker) {
-  const a = src.indexOf(startMarker);
-  if (a < 0) throw new Error('not found: ' + startMarker);
-  let i = src.indexOf('{', a);
-  let depth = 0;
-  for (; i < src.length; i++) {
-    if (src[i] === '{') depth++;
-    else if (src[i] === '}' && --depth === 0) break;
-  }
-  return src.slice(a, i + 1) + (startMarker.startsWith('const') ? ';' : '');
-}
-let savedBills = [];
-const ctx = vm.createContext({
-  console,
-  sget: async () => savedBills,
-  sset: async (k, v) => {
-    savedBills = v;
-  },
-  saveUtilityData: () => {},
-  findMeterMatch: () => null,
-  convertUnit: (v) => v,
-  UNIT_TO_BASE: { CCF: { factor: 1.037 } },
-});
-vm.runInContext(read('lib/formatting.js'), ctx);
-vm.runInContext(read('computations/savings.js'), ctx);
-// toIsoDate (lib/date-helpers.js) calls the owner extractedDateToISO (computations/bill-repair.js).
-vm.runInContext(read('computations/bill-repair.js'), ctx);
-vm.runInContext(read('lib/date-helpers.js'), ctx);
-// The one KGS saved-field table (the merge map in _applyDupUpdate reads it).
-vm.runInContext(src.slice(src.indexOf('const KGS_GAS_SAVED_FIELDS = ['), src.indexOf('function kgsGasSavedEntries')), ctx);
-[
-  'function _dupHasValue',
-  'function _dupApplyRow',
-  'const _DUP_FIELD_LABELS',
-  'function _dupDiffSummaryText',
-  'function _buildDiffFields',
-  'function _syncDupGasTherms',
-  'async function _applyDupUpdate',
-].forEach((m) => {
-  vm.runInContext(grab(m), ctx);
-});
+const ctx = makeSandbox();
 const run = (code) => vm.runInContext(code, ctx);
 const diffs = (ext, ex) => {
   ctx._e = ext;
@@ -66,17 +22,25 @@ const diffs = (ext, ex) => {
   return run('_buildDiffFields(_e, _x)');
 };
 
-// 1. blank new value is not a difference (saved-style bill: same raw keys)
+// 1. blank new value is not a difference
 const savedElec = {
+  start: '2026-07-15',
+  end: '2026-08-15',
+  accountNumber: 'SAMPLE-ACCT',
+  commodity: 'Electric',
+  kwh: 68139,
+  totalCost: '100.00',
+};
+const newBlank = {
+  Commodity: 'Electric',
   BillingPeriodStart: '07/15/2026',
   BillingPeriodEnd: '08/15/2026',
   AccountNumber: 'SAMPLE-ACCT',
-  kWhConsumed: '68139',
-  TotalCurrentCharges: '100.00',
+  kWhConsumed: '',
+  TotalCurrentCharges: '$100.00',
 };
-const newBlank = Object.assign({}, savedElec, { kWhConsumed: '' });
-check(diffs(newBlank, savedElec).length === 0, '1: a blank new value counted as a difference');
-const newOther = Object.assign({}, savedElec, { kWhConsumed: '70200' });
+check(diffs(newBlank, savedElec).length === 0, '1: a blank new value counted as a difference: ' + JSON.stringify(diffs(newBlank, savedElec)));
+const newOther = Object.assign({}, newBlank, { kWhConsumed: '70200' });
 check(diffs(newOther, savedElec).length === 1, '1: a real difference was not counted');
 
 // 4. gas bill: therms compared and labelled Therms; an empty kWh is not a row
@@ -93,7 +57,7 @@ check(
   gd.length === 1 && gd[0].key === 'NaturalGasTherms',
   '4: gas usage difference not keyed on therms: ' + JSON.stringify(gd),
 );
-check(run('_DUP_FIELD_LABELS.NaturalGasTherms') === 'Therms', '4: gas label is not Therms');
+check(run('BILL_LABEL_OF_READ_NAME.NaturalGasTherms') === 'Therms', '4: gas label is not Therms');
 check(!JSON.stringify(gd).includes('kWhConsumed'), '4: gas bill shows a kWh row');
 check(diffs(Object.assign({}, gasNew, { NaturalGasTherms: '68.139' }), gasSaved).length === 0, '4: equal therms counted');
 check(diffs(Object.assign({}, gasNew, { NaturalGasTherms: '' }), gasSaved).length === 0, '4: blank therms counted');
@@ -127,36 +91,41 @@ const newRow = {
   CustomerName: 'New Name',
 };
 async function apply(action, locationType) {
-  const base =
+  const stored =
     locationType === 'saved'
       ? {
           id: 's1',
+          Commodity: 'Gas',
           NaturalGasTherms: '68.139',
           TotalCurrentCharges: '100.00',
           AccountNumber: 'SAMPLE-ACCT',
           CustomerName: 'Old Name',
         }
       : {
+          id: 's1',
+          commodity: 'Gas',
           therms: 68.139,
           naturalGasTherms: '68.139',
           totalCost: '100.00',
           accountNumber: 'SAMPLE-ACCT',
           customerName: 'Old Name',
         };
-  const existing = JSON.parse(JSON.stringify(base));
-  savedBills = [existing];
-  ctx._ext = JSON.parse(JSON.stringify(newRow));
+  const meter = { id: 'm1', commodity: 'Gas', bills: locationType === 'saved' ? [] : [stored] };
+  ctx._ext = Object.assign({}, newRow);
+  ctx._fixture = { meter, saved: locationType === 'saved' ? [stored] : [] };
+  run("__store.en_pdf_bills = _fixture.saved; __cust = { c1: [{ id: 'b1', meters: [_fixture.meter] }] }; projects = [{ id: 1, customerId: 'c1' }];");
   ctx._dup = {
     locationType,
     action,
-    existing,
+    existing: stored,
+    meter,
     savedBillId: 's1',
-    projId: 'SAMPLE-PROJ',
+    projId: 1,
     diffFields: [{ key: 'NaturalGasTherms' }, { key: 'TotalCurrentCharges' }, { key: 'CustomerName' }],
     fieldSelections: {},
   };
   await run('_applyDupUpdate(0, _ext, _dup)');
-  return locationType === 'saved' ? savedBills[0] : ctx._dup.existing;
+  return stored;
 }
 (async () => {
   for (const loc of ['assigned', 'saved']) {
@@ -170,19 +139,21 @@ async function apply(action, locationType) {
   }
   const ow = await apply('overwrite', 'saved');
   check(ow.CustomerName === 'New Name', '2: overwrite did not copy a non-blank new value');
-  ctx._t = { a: 'keep', b: '', c: 'old' };
-  run("_dupApplyRow(_t, { a: '', b: 'fill', c: 'new', d: null }, 'overwrite')");
+  const store = (how) => {
+    ctx._m = { id: 'm2', bills: [{ id: 'r1', start: '2026-07-15', end: '2026-08-15', totalCost: '100.00', customerName: '', meterNumber: 'OLD' }] };
+    run("_storeReadBill(_m, { id: 'r2', start: '2026-07-15', end: '2026-08-15', totalCost: '', customerName: 'Fill', meterNumber: 'NEW' }, '" + how + "')");
+    return ctx._m.bills;
+  };
+  const overwritten = store('overwrite');
   check(
-    ctx._t.a === 'keep' && ctx._t.b === 'fill' && ctx._t.c === 'new' && !('d' in ctx._t),
-    '2: _dupApplyRow overwrite: ' + JSON.stringify(ctx._t),
+    overwritten.length === 1 && overwritten[0].id === 'r1' && overwritten[0].totalCost === '100.00' && overwritten[0].customerName === 'Fill' && overwritten[0].meterNumber === 'NEW',
+    '2: _storeReadBill overwrite: ' + JSON.stringify(overwritten),
   );
-  ctx._t = { a: 'keep', b: '', c: 'old' };
-  run("_dupApplyRow(_t, { a: '', b: 'fill', c: 'new' }, 'merge')");
+  const merged = store('merge');
   check(
-    ctx._t.a === 'keep' && ctx._t.b === 'fill' && ctx._t.c === 'old',
-    '2: _dupApplyRow merge: ' + JSON.stringify(ctx._t),
+    merged.length === 1 && merged[0].id === 'r1' && merged[0].totalCost === '100.00' && merged[0].customerName === 'Fill' && merged[0].meterNumber === 'OLD',
+    '2: _storeReadBill merge: ' + JSON.stringify(merged),
   );
-  check(!/Object\.assign\(dup, billRow\)/.test(src), '2: a second overwrite copy remains in the save-row path');
   if (problems.length) {
     console.log('FAIL gate-dup-compare');
     problems.forEach((p) => console.log(' - ' + p));

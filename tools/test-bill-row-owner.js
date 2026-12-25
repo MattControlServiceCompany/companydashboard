@@ -17,9 +17,8 @@
 const fs = require('fs');
 const vm = require('vm');
 const path = require('path');
-const assert = require('assert');
 
-const { makeSandbox } = require('./lib/bill-save-sandbox.js');
+const { makeSandbox, savePath } = require('./lib/bill-save-sandbox.js');
 
 const root = path.join(__dirname, '..');
 
@@ -110,75 +109,6 @@ const PATHS = [
   'assignSavedBillFromProj',
 ];
 
-// Saves one extracted bill through one path onto a fresh meter and returns { row, meter }.
-async function savePath(pathName, extractedSrc, commodity) {
-  const sb = makeSandbox();
-  const meter = { id: 'mT', commodity, account: extractedSrc.AccountNumber, maddr: '1 Sample Rd', bills: [] };
-  const bldg = { id: 'bT', name: 'Test Building', addr: '1 Sample Rd', addrAliases: [], meters: [meter] };
-  const proj = { id: 1, name: 'Example Project', customerId: 'cust_1', scope: { buildingIds: ['bT'] } };
-  sb.__fx = { meter, bldg, proj, bill: JSON.parse(JSON.stringify(extractedSrc)) };
-  vm.runInContext('__cust = { cust_1: [__fx.bldg] }; projects = [__fx.proj];', sb);
-  const run = (code) => vm.runInContext(code, sb);
-  const match = {
-    matchType: 'identity',
-    proj,
-    bldg,
-    meter,
-    projId: 1,
-    bldgId: 'bT',
-    meterId: 'mT',
-    customerId: 'cust_1',
-  };
-  sb.__match = match;
-  const bill = sb.__fx.bill;
-  if (pathName === 'billRowFromExtracted') {
-    return { row: sb.billRowFromExtracted(bill, meter, { pdf: { pdfBillId: 'x', hasPDF: false, pdfKey: null } }), meter };
-  }
-  if (pathName === '_saveBillToMatchedMeter') {
-    const out = sb._saveBillToMatchedMeter(bill, match);
-    assert.ok(out, 'save returned null');
-  } else if (pathName === '_saveSinglePDFBill') {
-    await sb._saveSinglePDFBill(bill, 1);
-  } else if (pathName === 'confirmAutoAssign') {
-    sb.__bills = [bill];
-    run('window._pdfMultiBills = __bills; _autoAssignTarget = __match;');
-    await sb.confirmAutoAssign();
-  } else if (pathName === '_mbSaveOneBill') {
-    sb.__bills = [bill];
-    run('window._pdfMultiBills = __bills; _mbRowTargets[0] = __match;');
-    const r = await sb._mbSaveOneBill(0, 'save');
-    assert.ok(r && r.status === 'saved', 'mb save status ' + (r && r.status + ' ' + r.reason));
-  } else if (pathName === 'confirmAssignBill') {
-    sb.__store.en_pdf_bills = [bill];
-    run(
-      "_assignBillId = 'sbE'; _assignBillId = __fx.bill.id;" +
-        "__dom = { 'abm-proj': { value: '1' }, 'abm-bldg': { value: 'bT' }, 'abm-meter': { value: 'mT' }," +
-        " 'abm-new-acct': { value: '' }, 'abm-new-meterno': { value: '' }, 'abm-validation': { style: {} } };",
-    );
-    sb.confirmAssignBill();
-  } else if (pathName === 'confirmManualAssign') {
-    sb.__bills = [bill];
-    run(
-      'window._pdfMultiBills = __bills; _mamBillIdx = 0;' +
-        "__dom = { 'mam-proj': { value: '1' }, 'mam-bldg': { value: 'bT' }, 'mam-meter': { value: 'mT' }," +
-        " 'mam-mode-new': { checked: true }, 'mam-validation': { style: {} }," +
-        " 'mam-start': { value: '2026-08-01' }, 'mam-end': { value: '2026-08-31' } };",
-    );
-    sb.confirmManualAssign();
-  } else if (pathName === 'autoAssignAllSavedBills') {
-    sb.__store.en_pdf_bills = [bill];
-    await sb.autoAssignAllSavedBills(1);
-  } else if (pathName === 'assignSavedBillFromProj') {
-    sb.__store.en_pdf_bills = [bill];
-    run(
-      "__dom = { ['sb-bldg-' + __fx.bill.id]: { value: 'bT' }, ['sb-meter-' + __fx.bill.id]: { value: 'mT' } };",
-    );
-    await sb.assignSavedBillFromProj(bill.id, 1);
-  }
-  assert.strictEqual(meter.bills.length, 1, pathName + ' saved ' + meter.bills.length + ' rows');
-  return { row: meter.bills[0], meter, sb };
-}
-
 // The numbers the savings read from a saved bill.
 function rates(sb, row) {
   const bills = [row];
@@ -261,7 +191,7 @@ async function main() {
   // Every charge line that the bill reader gives for water and sewer has a place on the saved row, in the form and in the compare.
   {
     const sb = makeSandbox();
-    vm.runInContext('__schema = BILL_SCHEMA; __layouts = BILL_MODAL_LAYOUTS; __water = CHARGE_FIELDS_WATER; __sewer = CHARGE_FIELDS_SEWER; __labels = _DUP_FIELD_LABELS;', sb);
+    vm.runInContext('__schema = BILL_SCHEMA; __layouts = BILL_MODAL_LAYOUTS; __water = CHARGE_FIELDS_WATER; __sewer = CHARGE_FIELDS_SEWER; __labels = BILL_LABEL_OF_READ_NAME;', sb);
     [['Water', sb.__water], ['Sewer', sb.__sewer]].forEach(([commodity, fields]) => {
       const inForm = sb.__schema[commodity].map((entry) => entry.pdfKey);
       const inLayout = JSON.stringify(sb.__layouts[commodity.toLowerCase()] || '');
@@ -336,7 +266,8 @@ async function main() {
       (fs.readFileSync(path.join(root, name), 'utf8').match(/billRowFrom(Extracted|Fields)\(/g) || []).length;
     check('app/core.js calls the owner twice', calls('app/core.js') === 2, String(calls('app/core.js')));
     check('app/csv-import.js calls the owner once', calls('app/csv-import.js') === 1, String(calls('app/csv-import.js')));
-    check('app/bill-analysis.js calls the owner 6 times', calls('app/bill-analysis.js') === 6, String(calls('app/bill-analysis.js')));
+    // 6 save paths, the update of a stored bill (_applyDupUpdate) and the compare of a read bill with a stored one (2)
+    check('app/bill-analysis.js calls the owner 9 times', calls('app/bill-analysis.js') === 9, String(calls('app/bill-analysis.js')));
   }
 
   console.log(failures ? '\n' + failures + ' FAILED' : '\nALL PASS');

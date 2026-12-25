@@ -17,10 +17,9 @@ const CHARGE_FIELDS_ELECTRIC_SUM = [...UTILITY_E_COMPONENT_CHARGE_FIELDS, 'Elect
 // Gas: the list lives in computations/rates.js (KGS_COMPONENT_CHARGE_FIELDS) with its one sum, sumKgsComponentCharges.
 const CHARGE_FIELDS_GAS = KGS_COMPONENT_CHARGE_FIELDS;
 // The one table of KGS / Constellation gas fields a saved bill row carries next to the
-// Bills-table columns. Every save path and the duplicate-merge map build from it, and the
-// save-field gate (computations/bill-save-fields.gate.js) reads its saved keys from it.
-// KGS_GAS_SAVED_FIELDS: saved by all three paths. KGS_GAS_STATEMENT_FIELDS: also saved and
-// merged by _saveBillToMatchedMeter and _applyDupUpdate (statementDate is converted to ISO).
+// Bills-table columns. The row builder (lib/bill-row.js) builds from it, and the save-field gate
+// (computations/bill-save-fields.gate.js) reads its saved keys from it. KGS_GAS_STATEMENT_FIELDS:
+// facts of the statement (statementDate is converted to ISO).
 const KGS_GAS_SAVED_FIELDS = [
   { extractedKey: 'McfBilled', savedKey: 'mcfBilled' },
   { extractedKey: 'DeliveryCharge', savedKey: 'deliveryCharge' },
@@ -5820,12 +5819,6 @@ let _mbRowTargets = {}; // keyed by _pdfMultiBills index -> match obj or null
 // gate-wiring pattern. keyed by _pdfMultiBills index -> {checked, skipped}.
 let _mbRowState = {};
 let _mbRowOrder = {}; // bill index -> its row number in the review table (sorted by building, utility, period)
-// Shared PDF-store bookkeeping across per-row Save clicks AND the bulk Save
-// All loop, so the underlying PDF blob is stored at most once per panel
-// (mirrors the pdfStored/sharedId locals confirmMultiBuildingSave used to
-// keep purely local before per-bill save required this to persist across
-// separate _mbSaveOneBill() invocations).
-let _mbSaveState = { pdfStored: false, pdfKey: null, sharedId: null };
 // Re-entrancy guard for confirmMultiBuildingSave — the Save All loop awaits
 // _mbSaveOneBill per row while the panel is still visible; without this a
 // double-click (or programmatic re-dispatch) could run the loop twice.
@@ -7152,7 +7145,6 @@ function _mbInitReview() {
   _mbInitFor = bills;
   _mbRowTargets = {};
   _mbRowState = {};
-  _mbSaveState = { pdfStored: false, pdfKey: null, sharedId: null };
   bills.forEach(function (bill, i) {
     delete bill._mbSaved;
     delete bill._mbSavedDest;
@@ -7857,7 +7849,12 @@ async function _mbSaveRowClick(i, action) {
     saveUtilityData(result.projId ? [result.projId] : []);
     window._pdfBillsSaved = true;
     _inheritBaselinesForProject(udSelProjId);
-    showToast((action === 'overwrite' ? 'Saved bill updated: ' : 'Bill saved to ') + (result.destination || 'matched meter') + ' ✓');
+    showToast(
+      (action === 'overwrite' ? 'Saved bill updated: ' : 'Bill saved to ') +
+        (result.destination || 'matched meter') +
+        _handValuesKeptText() +
+        ' ✓',
+    );
     if (udSelProjId && udSelBldgId) {
       renderUDDetail();
       renderUDProjList();
@@ -8021,6 +8018,9 @@ async function confirmAutoAssign() {
   // dependency on dupMap[i].action being non-null — only an explicit
   // dup.action === 'skip' (set via the dup modal) is still honored below.
   const dupMap = window._pdfDupMap || {};
+  // One stored file for one source PDF: every bill of the file links to it. No key: the file is not stored.
+  const pdfKey = billPdfStorageKey(await _ensureBatchPdfStored(bills));
+  const hasPDF = !!pdfKey;
   let saved = 0;
   for (let _bi = 0; _bi < bills.length; _bi++) {
     const bill = bills[_bi];
@@ -8033,19 +8033,7 @@ async function confirmAutoAssign() {
       showToast(BILL_SUMMARY_PAGE_TEXT);
       continue;
     }
-    // Save PDF file and create bill record
     const billId = 'pb' + Date.now() + '_' + saved;
-    let hasPDF = false;
-    // Store PDF once under a shared key (not per-bill) to avoid duplication
-    const sharedId = bills[0]?._pdfSharedKey || Date.now();
-    const pdfKey = billPdfStorageKey(sharedId);
-    if (pdfB64 && saved === 0) {
-      hasPDF = await pdfStore(pdfKey, pdfB64);
-      // Mark all bills with shared key (store just the ID, not the full key)
-      bills.forEach((b) => (b._pdfSharedKey = String(sharedId).replace(/^en_pdf_shared_/, '')));
-    } else if (pdfB64) {
-      hasPDF = true; // Already stored on first bill
-    }
     // Bills go directly to meter.bills — no need to also store in en_pdf_bills
     // (Saved Bills is for unassigned bills only)
     // The ONE row builder (lib/bill-row.js). This path keeps only its own id and PDF link.
@@ -8217,14 +8205,7 @@ async function confirmAutoAssign() {
     if ((bill._utilityName || '').toLowerCase().includes('wood river') && !targetMeter.billUnit) {
       targetMeter.billUnit = 'MMBtu';
     }
-    targetMeter.bills = targetMeter.bills || [];
-    const dup = targetMeter.bills.find((r) => r.start === billRow.start && r.end === billRow.end);
-    if (dup) {
-      _dupApplyRow(dup, billRow, 'overwrite');
-    } else {
-      targetMeter.bills.push(billRow);
-      targetMeter.bills.sort((a, b) => _parseISO(a.start) - _parseISO(b.start));
-    }
+    _storeReadBill(targetMeter, billRow, 'overwrite');
     saved++;
   }
   saveUtilityData(projId); // confirmAutoAssign targets exactly one project (_autoAssignTarget)
@@ -8236,6 +8217,7 @@ async function confirmAutoAssign() {
       ' bill' +
       (saved !== 1 ? 's' : '') +
       ' saved to matched meters' +
+      _handValuesKeptText() +
       (_blInherited ? ' · ' + _blInherited + ' baseline' + (_blInherited !== 1 ? 's' : '') + ' inherited' : '') +
       ' ✓',
   );
@@ -8300,25 +8282,9 @@ async function _mbSaveOneBill(bi, action) {
     return { status: 'unresolved', reason: 'no destination assigned' };
   }
 
-  // Store PDF once under a shared key, shared across EVERY per-bill save in
-  // this panel via the module-level _mbSaveState (not a local — see its
-  // declaration near _mbRowTargets) so repeated individual Save clicks, not
-  // just one bulk loop, still only store the underlying PDF once.
-  if (!_mbSaveState.sharedId) {
-    _mbSaveState.sharedId = bills[0]?._pdfSharedKey || Date.now();
-    _mbSaveState.pdfKey = billPdfStorageKey(_mbSaveState.sharedId);
-  }
-  const pdfKey = _mbSaveState.pdfKey;
-  let hasPDF = false;
-  if (pdfB64 && !_mbSaveState.pdfStored) {
-    hasPDF = await pdfStore(pdfKey, pdfB64);
-    bills.forEach(function (b) {
-      b._pdfSharedKey = String(_mbSaveState.sharedId).replace(/^en_pdf_shared_/, '');
-    });
-    _mbSaveState.pdfStored = true;
-  } else if (pdfB64) {
-    hasPDF = true;
-  }
+  // One stored file for one source PDF: every bill of the file links to it. No key: the file is not stored.
+  const pdfKey = billPdfStorageKey(await _ensureBatchPdfStored(bills));
+  const hasPDF = !!pdfKey;
 
   const billId = 'pb' + Date.now() + '_' + bi;
   // The ONE row builder (lib/bill-row.js). This path keeps only its own id and PDF link.
@@ -8593,42 +8559,13 @@ async function _mbSaveOneBill(bi, action) {
   if ((bill._utilityName || '').toLowerCase().includes('wood river') && !targetMeter.billUnit) {
     targetMeter.billUnit = 'MMBtu';
   }
-  targetMeter.bills = targetMeter.bills || [];
-  const dup = targetMeter.bills.find(function (r) {
-    return r.start === billRow.start && r.end === billRow.end;
-  });
-  if (dup) {
-    if (action === 'attach-pdf-only') {
-      // Attach PDFs only mode: touch ONLY the PDF link + page-range fields on
-      // the already-existing period. Every other field on `dup` (including
-      // ones that are currently empty) is left exactly as-is — this is
-      // intentionally narrower than 'merge', which fills any blank field.
-      if (dup.pdfKey) {
-        bill._mbAttachStatus = 'already-had-pdf';
-      } else {
-        if (billRow.pdfPageStart) dup.pdfPageStart = billRow.pdfPageStart;
-        if (billRow.pdfPageEnd) dup.pdfPageEnd = billRow.pdfPageEnd;
-        if (billRow.pdfKey) {
-          dup.pdfKey = billRow.pdfKey;
-          dup.hasPDF = true;
-          if (!dup.pdfBillId) dup.pdfBillId = billRow.pdfBillId;
-        }
-        bill._mbAttachStatus = 'attached';
-      }
-    } else {
-      // 'overwrite' copies every non-blank new value; 'save' (default) and 'merge' fill only blank
-      // saved fields. A blank new value never changes a saved value (_dupApplyRow, 0 counts as a value).
-      _dupApplyRow(dup, billRow, action === 'overwrite' ? 'overwrite' : 'merge');
-    }
-  } else if (action === 'attach-pdf-only') {
-    // No existing period on this meter to attach to — never create a new
-    // bill in this mode.
-    bill._mbAttachStatus = 'unmatched';
+  if (action === 'attach-pdf-only') {
+    // This mode never makes a bill and changes no value: only the PDF link of the stored period.
+    const stored = (targetMeter.bills || []).find((r) => _sameBillPeriod(r, billRow));
+    bill._mbAttachStatus = stored ? linkBillPdf(stored, billRow, 'fill') : 'unmatched';
   } else {
-    targetMeter.bills.push(billRow);
-    targetMeter.bills.sort(function (a, b) {
-      return _parseISO(a.start) - _parseISO(b.start);
-    });
+    // 'overwrite' replaces the stored values; 'save' (default) and 'merge' fill only its blank values.
+    _storeReadBill(targetMeter, billRow, action === 'overwrite' ? 'overwrite' : 'merge');
   }
   if (action === 'attach-pdf-only') {
     const _destAttach =
@@ -8638,7 +8575,7 @@ async function _mbSaveOneBill(bi, action) {
       ' → ' +
       (targetMeter.commodity || targetMeter.account || targetMeter.id || 'meter');
     // A bill with no period to attach to stays a new bill: Save All can still store it.
-    if (bill._mbAttachStatus !== 'unmatched') {
+    if (bill._mbAttachStatus === 'attached' || bill._mbAttachStatus === 'already-had-pdf') {
       bill._mbSaved = true;
       bill._batchSaved = true;
     }
@@ -8678,7 +8615,10 @@ function _mbCountSavedChanges(toSave, dupView) {
 function _mbOverwriteWords(n, action) {
   const head = n + ' saved bill' + (n === 1 ? '' : 's') + (n === 1 ? ' has' : ' have') + ' different values from this file. ';
   if (action === 'overwrite') {
-    return head + 'Overwrite all replaces the saved values with the values of this file. A blank new value keeps the saved value. Continue?';
+    return (
+      head +
+      'Overwrite all replaces the saved values with the values of this file. A blank new value keeps the saved value. A value corrected by hand stays. Continue?'
+    );
   }
   return (
     head +
@@ -8766,7 +8706,7 @@ async function confirmMultiBuildingSave(action) {
   let flaggedForReview = 0;
   // Attach PDFs only mode tracks its own three-way outcome per bill instead
   // of the saved/held pair above — see _mbSaveOneBill's attach-pdf-only branch.
-  const attachResults = { attached: [], unmatched: [], alreadyHadPdf: [] };
+  const attachResults = { attached: [], unmatched: [], alreadyHadPdf: [], notStored: [] };
   const touchedPids = new Set(); // rows in this batch can target different projects/buildings
   try {
     for (const _bi of toSave) {
@@ -8778,6 +8718,8 @@ async function confirmMultiBuildingSave(action) {
           if (result.projId) touchedPids.add(result.projId);
         } else if (result.attachStatus === 'already-had-pdf') {
           attachResults.alreadyHadPdf.push(label);
+        } else if (result.attachStatus === 'no-pdf') {
+          attachResults.notStored.push(label);
         } else {
           attachResults.unmatched.push(label);
         }
@@ -8814,6 +8756,7 @@ async function confirmMultiBuildingSave(action) {
           _verb +
           (flaggedForReview ? ', ' + flaggedForReview + ' flagged for review (account mismatch)' : '') +
           (userSkipped ? ', ' + userSkipped + ' skipped by you' : '') +
+          _handValuesKeptText() +
           ' ✓',
       );
     }
@@ -8828,11 +8771,8 @@ async function confirmMultiBuildingSave(action) {
 window.confirmMultiBuildingSave = confirmMultiBuildingSave;
 
 // ── Attach PDFs only — summary modal (2026-09-23) ───────────────────────────
-// Shared by confirmMultiBuildingSave('attach-pdf-only') and
-// _dupBulkAction('attach-pdf-only') — both hand it the same
-// { attached: [label,...], unmatched: [...], alreadyHadPdf: [...] } shape so
-// there is exactly one place that renders the "which bills, which category"
-// summary the Attach PDFs Only mode promises the user.
+// confirmMultiBuildingSave('attach-pdf-only') hands it the labels of the bills by
+// result: { attached, unmatched, alreadyHadPdf, notStored }.
 function _showAttachOnlySummary(results) {
   const list = (arr) =>
     arr.length
@@ -8870,6 +8810,13 @@ function _showAttachOnlySummary(results) {
     list(results.unmatched) +
     (results.unmatched.length
       ? '<div style="color:var(--text2);margin-top:6px">These bills are not stored yet. Save All stores them.</div>'
+      : '') +
+    (results.notStored.length
+      ? '<div style="font-weight:700;margin-top:14px">PDF file not stored, nothing attached (' +
+        results.notStored.length +
+        ')</div>' +
+        list(results.notStored) +
+        '<div style="color:var(--text2);margin-top:6px">Try Attach PDFs only again.</div>'
       : '') +
     '<div style="margin-top:18px;text-align:right">' +
     '<button class="btn btn-primary btn-sm" onclick="document.getElementById(\'attachOnlySummaryModal\').style.display=\'none\'">Close</button>' +
@@ -9206,7 +9153,7 @@ async function _pdfBillsSelfHealMissingKeys() {
 
 // Store the current extraction's source PDF once per session and tag every bill
 // in the batch with a shared key, so downstream save paths (_saveBillToMatchedMeter,
-// _applyDupUpdate's _copyPageRange, _saveSinglePDFBill) all reference the SAME
+// _applyDupUpdate, _saveSinglePDFBill) all reference the SAME
 // stored PDF via `_pdfSharedKey`. Without this, bulk saves silently drop the PDF
 // (new bills end up with pdfKey=null, and dup overwrites write new page ranges
 // against OLD stored PDFs producing blank slices).
@@ -9412,14 +9359,7 @@ function _saveBillToMatchedMeter(extracted, match) {
   if ((extracted._utilityName || '').toLowerCase().includes('wood river') && !liveMeter.billUnit) {
     liveMeter.billUnit = 'MMBtu';
   }
-  liveMeter.bills = liveMeter.bills || [];
-  const existing = liveMeter.bills.find((r) => r.start === billRow.start && r.end === billRow.end);
-  if (existing) {
-    Object.assign(existing, billRow);
-  } else {
-    liveMeter.bills.push(billRow);
-    liveMeter.bills.sort((a, b) => _parseISO(a.start) - _parseISO(b.start));
-  }
+  _storeReadBill(liveMeter, billRow, 'overwrite');
   // Fix 4: auto-populate meter account number on first save
   if (extracted.AccountNumber && !liveMeter.account) {
     liveMeter.account = extracted.AccountNumber;
@@ -9704,7 +9644,6 @@ function clearPDFOCR() {
   _pdfRenderTopBar();
   _mbRowTargets = {};
   _mbRowState = {};
-  _mbSaveState = { pdfStored: false, pdfKey: null, sharedId: null };
   // Cleanup (review, 2026-09-15): also reset the Save-All re-entrancy guard —
   // if the user clicks Clear mid-Save-All, this stayed true and would block
   // a future Save-All on the next extraction. Matches its declared initial
@@ -11729,7 +11668,7 @@ async function saveQueuedBills() {
   // Only claim a clean ✓ when every selected bill actually landed somewhere.
   const _allLanded = skipped === 0 && held === 0 && summaryPages === 0 && failed === 0;
   showToast(
-    'Batch save: ' + parts.join(', ') + (_allLanded ? ' ✓' : ' — see the summary'),
+    'Batch save: ' + parts.join(', ') + _handValuesKeptText() + (_allLanded ? ' ✓' : ' — see the summary'),
     _allLanded ? undefined : 'error',
   );
   if (summaryEntries.length > 0) _showSaveSummary(summaryEntries);
@@ -11930,84 +11869,45 @@ function _clearExtractionState() {
   _removeSavedWorkKeys();
 }
 
-// The ONE blank test for duplicate handling: a blank new value is never a difference and never
-// replaces a saved value (Matt 2026-10-20). 0 is a real value. Used by _buildDiffFields,
-// _applyDupUpdate and _dupApplyRow.
-function _dupHasValue(v) {
-  return v !== undefined && v !== null && String(v).trim() !== '';
+// Two bill rows of the same billing period (same start and same end).
+function _sameBillPeriod(rowA, rowB) {
+  return rowA.start === rowB.start && rowA.end === rowB.end;
 }
-
-// The ONE write rule for a duplicate bill row: 'overwrite' copies every non-blank new value, 'merge'
-// copies a non-blank new value only where the saved value is blank. A blank new value never
-// changes a saved value in either mode.
-function _dupApplyRow(target, src, mode) {
-  for (const k of Object.keys(src)) {
-    const v = src[k];
-    if (!_dupHasValue(v)) continue;
-    if (mode === 'overwrite' || !_dupHasValue(target[k])) target[k] = v;
+// How many hand values the saves since the last message kept (mergeBillRow, lib/bill-row.js). Every save message of a
+// read bill ends with _handValuesKeptText(), which gives the words and starts the count again.
+let _handValuesKept = 0;
+function _handValuesKeptText() {
+  const kept = _handValuesKept;
+  _handValuesKept = 0;
+  return kept ? ' · ' + kept + (kept === 1 ? ' value' : ' values') + ' corrected by hand kept' : '';
+}
+// Write a read bill over a stored bill of this meter. The bills stay in date order: the period can change too.
+function _updateStoredBill(meter, storedRow, readRow, how) {
+  _handValuesKept += mergeBillRow(storedRow, readRow, how).keptByHand.length;
+  _sortBills(meter);
+}
+// The ONE write of a read bill on a meter, for every save path: a stored period is updated (how: 'overwrite' or 'merge',
+// see mergeBillRow), a new period is added. true when the period was stored before.
+function _storeReadBill(meter, readRow, how) {
+  meter.bills = meter.bills || [];
+  const storedRow = meter.bills.find((row) => _sameBillPeriod(row, readRow));
+  if (storedRow) _updateStoredBill(meter, storedRow, readRow, how);
+  else {
+    meter.bills.push(readRow);
+    _sortBills(meter);
   }
+  return !!storedRow;
 }
-
-// Labels for the duplicate compare modal and the main-page strip (one list).
-const _DUP_FIELD_LABELS = {
-  AccountNumber: 'Account Number',
-  MeterNumber: 'Meter Number',
-  CustomerName: 'Customer Name',
-  ServiceAddress: 'Service Address',
-  RateSchedule: 'Rate Schedule',
-  BillingPeriodStart: 'Billing Period Start',
-  BillingPeriodEnd: 'Billing Period End',
-  NumberOfDays: 'Number of Days',
-  MeterReadStart: 'Meter Read Start',
-  MeterReadEnd: 'Meter Read End',
-  StartRead: 'Start Read',
-  EndRead: 'End Read',
-  kWhConsumed: 'kWh Consumed',
-  NaturalGasTherms: 'Therms',
-  ActualKW: 'Actual kW',
-  BilledKW: 'Billed kW',
-  FacilitiesKW: 'Facilities kW',
-  CustomerCharge: 'Customer Charge',
-  FacilitiesCharge: 'Facilities Charge',
-  BilledKWCharge: 'Billed kW Charge',
-  EnergyOnPeakCharge: 'On-Peak Charge',
-  EnergyOffPeakCharge: 'Off-Peak Charge',
-  ECACharge: 'ECA Charge',
-  EERCharge: 'EER Charge',
-  PTSCharge: 'PTS Charge',
-  TDCCharge: 'TDC Charge',
-  TaxExemptDelivery: 'Tax Exempt Delivery',
-  BillOffset: 'Bill Offset',
-  FranchiseFee: 'Franchise Fee',
-  TotalCurrentCharges: 'Total Current Charges',
-  // Propane (backlog 9a686660) — mirrors renderPDFFields LABELS (~13178-13184)
-  InvoiceNumber: 'Invoice Number',
-  SaleNumber: 'Sale Number',
-  DeliveryDate: 'Delivery Date',
-  FuelType: 'Fuel Type',
-  GallonsDelivered: 'Gallons Delivered',
-  UnitPrice: '$/gal',
-  Subtotal: 'Subtotal',
-  Tax: 'Tax',
-  WaterCharge: 'Water Charge',
-  WaterUsage: 'Water Usage',
-  WaterProtectionFee: 'Water Protection Fee',
-  WaterDebtPayment: 'Water Debt Payment',
-  WaterFranchiseFee: 'Water Franchise Fee',
-  SewerCharge: 'Sewer Charge',
-  SewerFranchiseFee: 'Sewer Franchise Fee',
-  SewerUsage: 'Sewer Usage',
-  StormWaterCharge: 'Stormwater Charge',
-  GasCharge: 'Gas Charge',
-  FuelAdjustment: 'Fuel Adjustment',
-};
+function _sortBills(meter) {
+  meter.bills.sort((x, y) => _parseISO(x.start) - _parseISO(y.start));
+}
 
 // Short text for the main-page duplicate strip: names the first 2 differing fields with both values.
 function _dupDiffSummaryText(diffs) {
   const list = Array.isArray(diffs) ? diffs : [];
   if (!list.length) return 'identical';
-  const label = (d) => _DUP_FIELD_LABELS[d.key] || d.key;
-  const vals = (d) => 'saved ' + (d.existVal === '' ? '(empty)' : d.existVal) + ', new ' + d.newVal;
+  const label = (d) => BILL_LABEL_OF_READ_NAME[d.key];
+  const vals = (d) => 'saved ' + (d.existVal === '' ? '(empty)' : d.existVal) + (d.byHand ? ' (corrected by hand)' : '') + ', new ' + d.newVal;
   const more = list.length > 2 ? ' +' + (list.length - 2) + ' more' : '';
   if (list.length === 1) return label(list[0]) + ' ' + vals(list[0]);
   return list
@@ -12016,203 +11916,49 @@ function _dupDiffSummaryText(diffs) {
     .join(', ') + more + ' differ';
 }
 
-function _buildDiffFields(extracted, existing) {
-  // Compare extracted fields to existing bill record
-  // extracted uses raw field names (AccountNumber, BillingPeriodStart, etc.)
-  // existing assigned bills use billRow format (start, end, kwh, etc.)
-  // We need to map between them
-  const FIELD_MAP = {
-    // extracted key → existing billRow key
-    BillingPeriodStart: 'start',
-    BillingPeriodEnd: 'end',
-    // Metadata (Update 84 — now compared so diff-count is accurate)
-    UtilityCompany: 'utilityCompany',
-    CustomerName: 'customerName',
-    ServiceAddress: 'serviceAddress',
-    AccountNumber: 'accountNumber',
-    MeterNumber: 'meterNumber',
-    NumberOfDays: 'numberOfDays',
-    MeterReadStart: 'meterReadStart',
-    MeterReadEnd: 'meterReadEnd',
-    StartRead: 'startRead',
-    EndRead: 'endRead',
-    kWhConsumed: 'kwh',
-    ActualKW: 'demandKW',
-    BilledKW: 'billedKW',
-    FacilitiesKW: 'facKW',
-    FacilitiesCharge: 'facilitiesCharge',
-    TotalCurrentCharges: 'totalCost',
-    RateSchedule: 'rateSchedule',
-    CustomerCharge: 'customerCharge',
-    BilledKWCharge: 'demandCharge',
-    EnergyOnPeakCharge: 'onPeakCost',
-    EnergyOffPeakCharge: 'offPeakCost',
-    ECACharge: 'ecaCharge',
-    EERCharge: 'eerCharge',
-    PTSCharge: 'ptsCharge',
-    TDCCharge: 'tdcCharge',
-    TDCkW: 'tdcKW',
-    RkVACharge: 'rkvaCharge',
-    FranchiseFee: 'franchiseFee',
-    TaxExemptDelivery: 'taxExemptDelivery',
-    BillOffset: 'billOffset',
-    MiscellaneousCharge: 'miscellaneousCharge',
-    OnPeakRate: 'onPeakRate',
-    OffPeakRate: 'offPeakRate',
-    OnPeakKWh: 'onPeakKwh',
-    OffPeakKWh: 'offPeakKwh',
-    ReadDifference: 'readDifference',
-    MeterMultiplier: 'meterMultiplier',
-    // Propane (backlog 9a686660) — field names match the billRow keys used
-    // everywhere else in this file (_applyDupUpdate FIELD_MAP ~12862, billRow
-    // builders ~5657-5662/6000-6005/6540-6545).
-    InvoiceNumber: 'invoiceNumber',
-    SaleNumber: 'saleNumber',
-    DeliveryDate: 'deliveryDate',
-    FuelType: 'fuelType',
-    GallonsDelivered: 'gallonsDelivered',
-    UnitPrice: 'unitPrice',
-    Subtotal: 'subtotal',
-    Tax: 'tax',
-    // Water, sewer, stormwater and gas line charges and usage: stored under these billRow keys (billRow builders).
-    WaterCharge: 'waterCharge',
-    WaterUsage: 'waterUsage',
-    WaterProtectionFee: 'waterProtectionFee',
-    WaterDebtPayment: 'waterDebtPayment',
-    WaterFranchiseFee: 'waterFranchiseFee',
-    SewerCharge: 'sewerCharge',
-    SewerFranchiseFee: 'sewerFranchiseFee',
-    SewerUsage: 'sewerUsage',
-    StormWaterCharge: 'stormWaterCharge',
-    GasCharge: 'gasCharge',
-    FuelAdjustment: 'fuelAdjustment',
-  };
-  // Propane/fuel-oil bills report usage as GallonsDelivered, not kWhConsumed.
-  // Detection mirrors the existing isPropaneBill check at ~line 266.
-  const isPropaneBill =
-    (extracted.Commodity || '').toLowerCase() === 'propane' || !!extracted.FuelType || !!extracted.GallonsDelivered;
-  const isGasBill = !isPropaneBill && /gas/i.test(extracted.Commodity || '');
-  // For saved (unassigned) bills, fields map 1:1 (same raw keys)
-  const isSaved = !existing.start && existing.BillingPeriodStart !== undefined;
-  const normVal = (v) => {
-    if (v === null || v === undefined || v === '') return '';
-    return String(v)
-      .replace(/[$,\s]/g, '')
-      .toLowerCase();
-  };
-
-  const diffs = [];
-  const COMPARE_KEYS = [
-    'AccountNumber',
-    'MeterNumber',
-    'CustomerName',
-    'ServiceAddress',
-    'RateSchedule',
-    'BillingPeriodStart',
-    'BillingPeriodEnd',
-    'MeterReadStart',
-    'MeterReadEnd',
-    'StartRead',
-    'EndRead',
-    'kWhConsumed',
-    'ActualKW',
-    'BilledKW',
-    'FacilitiesKW',
-    'CustomerCharge',
-    'FacilitiesCharge',
-    'BilledKWCharge',
-    'EnergyOnPeakCharge',
-    'EnergyOffPeakCharge',
-    'ECACharge',
-    'EERCharge',
-    'PTSCharge',
-    'TDCCharge',
-    'TaxExemptDelivery',
-    'BillOffset',
-    'FranchiseFee',
-    'TotalCurrentCharges',
-    'NumberOfDays',
-    'TotalKWhRate',
-    'TotalKWRate',
-    'OnPeakRate',
-    'OffPeakRate',
-    'OnPeakKWh',
-    'OffPeakKWh',
-    'ReadDifference',
-    'MeterMultiplier',
-    'TDCkW',
-    'RkVACharge',
-    'InvoiceNumber',
-    'SaleNumber',
-    'DeliveryDate',
-    'FuelType',
-    'GallonsDelivered',
-    'UnitPrice',
-    'Subtotal',
-    'Tax',
-    'WaterCharge',
-    'WaterUsage',
-    'WaterProtectionFee',
-    'WaterDebtPayment',
-    'WaterFranchiseFee',
-    'SewerCharge',
-    'SewerFranchiseFee',
-    'SewerUsage',
-    'StormWaterCharge',
-    'GasCharge',
-    'FuelAdjustment',
-  ];
-
-  for (const key of COMPARE_KEYS) {
-    // Propane bills never populate kWhConsumed — but billRow.kwh (existing) DOES
-    // hold the gallons value via the intentional cross-commodity superset in
-    // _extractedToBillRowCosts (~5448-5455, DO NOT TOUCH). Without this skip the
-    // dialog would show the same gallons number twice: once correctly labeled
-    // "Gallons Delivered" and once mislabeled "kWh Consumed" (backlog 9a686660).
-    if (key === 'kWhConsumed' && isPropaneBill) continue;
-    // Gas bills carry usage as therms (gasBillSaveTherms / resolveGasUsageThermsOrNull), never kWh:
-    // compare the therms, label it "Therms", and skip the empty kWh row.
-    if (key === 'kWhConsumed' && isGasBill) {
-      const gNew = gasBillSaveTherms(extracted);
-      // Old gas bills keep their therms in `kwh` (see _extractedToBillRowCosts); read that when no therms field exists.
-      let gOld = resolveGasUsageThermsOrNull(existing);
-      if (gOld === null && !isSaved) gOld = parseBillNumber(existing.kwh);
-      if (!_dupHasValue(gNew)) continue;
-      const gOldTxt = gOld === null ? '' : gOld;
-      if (parseBillNumber(gNew) === parseBillNumber(gOldTxt)) continue;
-      diffs.push({ key: 'NaturalGasTherms', newVal: String(gNew), existVal: String(gOldTxt) });
-      continue;
+// A read bill beside the stored row of the same bill, one line for each value that was read, in the order of
+// BILL_READ_FIELDS: [{ key: name of the reader, newVal, existVal, byHand, differs }]. A blank new value has no line: it
+// never replaces a stored value. byHand: the user corrected the stored value, so an Overwrite keeps it.
+function _compareReadBill(extracted, storedRow) {
+  const readRow = billRowFromExtracted(Object.assign({}, extracted, { _notABill: false }), null, { id: 'compare' });
+  const isPropane = /propane/i.test(readRow.commodity) || !!readRow.fuelType || billHasValue(readRow.gallonsDelivered);
+  const isGas = !isPropane && /gas/i.test(readRow.commodity);
+  const text = (value) => (billHasValue(value) ? String(value) : '');
+  const lines = [];
+  for (const { read, field, detail } of BILL_READ_FIELDS) {
+    // The use of a gas or propane bill has its own line. Its kWh is blank or a copy of the gallons.
+    if (field === 'kwh' && (isGas || isPropane)) continue;
+    // A propane bill has a delivery date and no billing period.
+    if ((field === 'start' || field === 'end') && !billHasValue(extracted[read])) continue;
+    let newValue = readRow[field];
+    let storedValue = storedRow[field];
+    let newText = text(extracted[read]) || text(newValue);
+    let byHand = billFieldUserOwned(storedRow, field);
+    if (field === 'naturalGasTherms' && isGas) {
+      newValue = readRow.therms;
+      newText = text(newValue);
+      storedValue = resolveGasUsageThermsOrNull(storedRow);
+      if (storedValue === null) storedValue = parseBillNumber(storedRow.kwh); // old gas bills keep their therms in `kwh`
+      byHand = byHand || billFieldUserOwned(storedRow, 'therms');
     }
-    const newVal = extracted[key] ?? '';
-    // A blank new value is not a difference: it never replaces a saved value.
-    if (!_dupHasValue(newVal)) continue;
-    let existVal = '';
-    if (isSaved) {
-      existVal = existing[key] ?? '';
-    } else {
-      // Assigned bill — map to billRow format
-      const mapped = FIELD_MAP[key];
-      if (mapped === null) continue; // Aggregated field, skip
-      if (mapped === undefined) continue; // Not stored in billRow
-      existVal = existing[mapped] ?? '';
-      // Convert dates: extracted is MM/DD/YYYY, billRow is YYYY-MM-DD
-      if (key === 'BillingPeriodStart' || key === 'BillingPeriodEnd') {
-        existVal = existVal; // already ISO
-        const newISO = toIsoDate(String(newVal));
-        if (normVal(newISO) === normVal(existVal)) continue;
-        diffs.push({ key, newVal, existVal, newNorm: newISO, existNorm: existVal });
-        continue;
-      }
-    }
-    // Numeric comparison: treat 445.0560 and 445.056 as equal
-    const newNum = parseBillNumber(newVal);
-    const exNum = parseBillNumber(existVal);
-    if (newNum !== null && exNum !== null && newNum === exNum) continue;
-    if (normVal(newVal) !== normVal(existVal)) {
-      diffs.push({ key, newVal: String(newVal), existVal: String(existVal) });
-    }
+    if (!billHasValue(newValue)) continue;
+    const differs = !sameBillValue(newValue, storedValue) && (billHasValue(storedValue) || !detail);
+    lines.push({ key: read, newVal: newText, existVal: text(storedValue), byHand, differs });
   }
-  return diffs;
+  return lines;
+}
+function _buildDiffFields(extracted, storedRow) {
+  return _compareReadBill(extracted, storedRow).filter((line) => line.differs);
+}
+// The stored copy of a duplicate as a bill row: a bill in Saved Bills keeps the names of the reader.
+function _dupStoredRow(locationType, stored) {
+  return locationType === 'saved' ? billRowFromExtracted(stored, null, { id: stored.id }) : stored;
+}
+// The choice of the user for one differing field on the compare screen. No choice yet: the new value, except over a value
+// that the user corrected by hand.
+function _dupUsesNewValue(dup, diff) {
+  const choice = dup.fieldSelections[diff.key];
+  return choice === undefined ? !diff.byHand : choice;
 }
 
 async function _checkDuplicates(bills, statusCb) {
@@ -12393,7 +12139,7 @@ async function _checkDuplicates(bills, statusCb) {
       const periodMatch = extStart && sbStart === extStart && extEnd && sbEnd === extEnd;
       const fuzzyPeriod = !periodMatch && periodClose(extStart, extEnd, sbStart, sbEnd);
       if ((acctMatch || meterMatch) && (periodMatch || fuzzyPeriod) && commMatch) {
-        const diffFields = _buildDiffFields(ext, sb);
+        const diffFields = _buildDiffFields(ext, _dupStoredRow('saved', sb));
         dupMap[i] = {
           existing: sb,
           location: 'Saved Bills' + (sb.projName ? ' (' + sb.projName + ')' : ''),
@@ -12832,7 +12578,7 @@ async function _dupBulkAction(action) {
   const blMsg3 = _blInherited3
     ? ' · ' + _blInherited3 + ' baseline' + (_blInherited3 !== 1 ? 's' : '') + ' inherited'
     : '';
-  const summary = parts.join(', ') + ' (' + bills.length + ' total)' + blMsg3;
+  const summary = parts.join(', ') + ' (' + bills.length + ' total)' + _handValuesKeptText() + blMsg3;
   console.log('[_dupBulkAction] done —', summary);
   _bulkProgressDone(summary);
   await _mbRebuildDupMap();
@@ -12920,50 +12666,39 @@ function _renderDupModal(billIdx) {
     '</div>';
 
   // Comparison table
-  const LABELS = _DUP_FIELD_LABELS;
+  const LABELS = BILL_LABEL_OF_READ_NAME;
 
-  // Build rows: differing fields first, then matching
+  // Build rows: differing fields first, then the other fields of this bill
   const diffs = dup.diffFields || [];
   const diffKeys = new Set(diffs.map((d) => d.key));
-  const allKeys = Object.keys(LABELS);
-
-  // Initialize field selections: new values selected by default for differing fields
-  for (const d of diffs) {
-    if (dup.fieldSelections[d.key] === undefined) {
-      dup.fieldSelections[d.key] = true; // true = use new
-    }
-  }
+  const otherLines = _compareReadBill(ext, _dupStoredRow(dup.locationType, dup.existing)).filter((line) => !diffKeys.has(line.key));
 
   let tableHtml =
     '<thead><tr style="border-bottom:2px solid var(--border)"><th style="padding:6px 12px;text-align:left;color:var(--text2);font-weight:600">Field</th><th style="padding:6px 12px;text-align:left;color:var(--text2);font-weight:600">Existing</th><th style="padding:6px 12px;text-align:left;color:var(--text2);font-weight:600">New (extracted)</th></tr></thead><tbody>';
 
   // Differing fields first
   for (const d of diffs) {
-    const useNew = dup.fieldSelections[d.key] !== false;
+    const useNew = _dupUsesNewValue(dup, d);
     const selExist = !useNew ? 'border-left:3px solid #22c55e;opacity:1' : 'font-style:italic';
     const selNew = useNew ? 'border-left:3px solid #22c55e;opacity:1' : 'font-style:italic';
     tableHtml += `<tr style="background:rgba(245,158,11,.06)">
         <td style="padding:6px 12px;font-weight:600;color:var(--amber)">${LABELS[d.key] || d.key}</td>
-        <td style="padding:6px 12px;cursor:pointer;${selExist}" onclick="_toggleDupField(${billIdx},'${d.key}',false)">${_escHtml(d.existVal || '(empty)')}</td>
+        <td style="padding:6px 12px;cursor:pointer;${selExist}" onclick="_toggleDupField(${billIdx},'${d.key}',false)">${_escHtml(d.existVal || '(empty)')}${d.byHand ? ' <span style="color:var(--text2)">(corrected by hand)</span>' : ''}</td>
         <td style="padding:6px 12px;cursor:pointer;${selNew}" onclick="_toggleDupField(${billIdx},'${d.key}',true)">${_escHtml(d.newVal || '(empty)')}</td>
       </tr>`;
   }
 
-  // Matching fields (muted)
-  for (const key of allKeys) {
-    if (diffKeys.has(key)) continue;
-    const val = ext[key];
-    if (val === null || val === undefined || val === '') continue;
-    tableHtml += `<tr><td style="padding:6px 12px;color:var(--text3)">${LABELS[key] || key}</td><td style="padding:6px 12px;color:var(--text3)">${_escHtml(val)}</td><td style="padding:6px 12px;color:var(--text3)">${_escHtml(val)}</td></tr>`;
+  // Fields with the same value, and details that the saved bill does not have (muted)
+  for (const line of otherLines) {
+    tableHtml += `<tr><td style="padding:6px 12px;color:var(--text3)">${LABELS[line.key]}</td><td style="padding:6px 12px;color:var(--text3)">${_escHtml(line.existVal || '(empty)')}</td><td style="padding:6px 12px;color:var(--text3)">${_escHtml(line.newVal)}</td></tr>`;
   }
 
   tableHtml += '</tbody>';
   document.getElementById('dupCompareTable').innerHTML = tableHtml;
 
   // Footer
-  const totalFields = allKeys.filter((k) => ext[k] !== null && ext[k] !== undefined && ext[k] !== '').length;
   document.getElementById('dupModalFooter').innerHTML =
-    diffs.length + ' of ' + totalFields + ' fields differ' + (diffs.length > 0 ? ' &mdash; possible rebill' : '');
+    diffs.length + ' of ' + (diffs.length + otherLines.length) + ' fields differ' + (diffs.length > 0 ? ' &mdash; possible rebill' : '');
 }
 
 function _toggleDupField(billIdx, fieldKey, useNew) {
@@ -12996,145 +12731,60 @@ function skipDupBill() {
   showToast('Bill will be skipped on save');
 }
 
-// Per-bill Overwrite / Merge — execute immediately against the single bill the
-// user is viewing, mirror of the "All" buttons but scoped to one dup. On success
-// the dup is tagged `action: 'processed'` so Save All won't re-apply it.
-async function overwriteDupBill() {
+// The Overwrite, Merge and Attach Only buttons of the compare window: they act at once on the bill in the window. A bill
+// that the checks hold shows its reason first; the next click on the same bill confirms it (the flag is on that bill
+// only). After a success the entry is 'processed', so Save All does not apply it again.
+async function _runDupModalAction(action, words) {
   const billIdx = window._dupModalIdx;
   const dup = (window._pdfDupMap || {})[billIdx];
   const bills = window._pdfMultiBills;
   if (!dup || !bills || !bills[billIdx]) return;
-  // REVIEW FIX (18b33d9f round 2, CRITICAL 3): this button fires immediately
-  // against the single bill being viewed (see comment above) — it is NOT
-  // gated behind the "Compare" modal the way the bulk _dupBulkAction() guard
-  // assumed reachability required. A gate-tripped + duplicate bill could be
-  // silently overwritten with no Save Anyway prompt and no gate reason shown.
-  // Same hard-stop pattern as _dupBulkAction.
-  // REVIEW FIX (18b33d9f round 3, BLOCKING 2): the override is stamped on
-  // THIS bill object only (_gateOverrideConfirmed), not a global flag — a
-  // global window._pdfForceSaveGated stayed true for the rest of the file
-  // after one confirmation, silently waiving the gate for every OTHER gated
-  // bill on the next click, with zero confirmation shown for them.
-  if (bills[billIdx]._notABill) {
+  const bill = bills[billIdx];
+  if (bill._notABill) {
     showToast(BILL_SUMMARY_PAGE_TEXT, 'error');
     return;
   }
-  if (bills[billIdx]._gateTripped && !bills[billIdx]._gateOverrideConfirmed) {
+  if (bill._gateTripped && !bill._gateOverrideConfirmed) {
     showToast(
       'Held for review — ' +
-        (bills[billIdx]._gateReasons || []).join(' · ') +
-        '. Verify against the source PDF, then click Overwrite again to confirm.',
+        (bill._gateReasons || []).join(' · ') +
+        '. Verify against the source PDF, then click ' +
+        words.button +
+        ' again to confirm.',
     );
-    bills[billIdx]._gateOverrideConfirmed = true; // next click on THIS bill only proceeds
+    bill._gateOverrideConfirmed = true;
     return;
   }
-  dup.action = 'overwrite';
+  dup.action = action;
   closeDupModal();
-  // FIX (fix/bill-review-gate-lifecycle, item b072a752): _dupBulkAction already
-  // stores the shared PDF before its save loop, but this per-bill Overwrite
-  // button called _applyDupUpdate directly — the PDF blob never stored, so
-  // hasPDF/pdfKey/pdfBillId were never set and the Bills table showed "no PDF
-  // available" forever. _ensureBatchPdfStored is idempotent (no-ops once
-  // bills[0]._pdfSharedKey is set), so this is safe to call unconditionally.
+  // The PDF is stored first (nothing happens when it is stored already): the update links the bill to it.
   await _ensureBatchPdfStored(bills);
-  let ok = false;
+  let failText = '';
   try {
-    ok = await _applyDupUpdate(billIdx, bills[billIdx], dup);
+    await _applyDupUpdate(billIdx, bill, dup);
+    dup.action = 'processed';
   } catch (e) {
-    ok = false;
+    failText = (e && e.message) || String(e);
   }
-  if (ok) dup.action = 'processed';
   renderMultiBillUI(bills);
   const i = window._pdfMultiIdx || 0;
   const billWarnings = (window._pdfBillWarnings || [])[i]?.warnings || [];
   if (bills[i]) renderPDFFields(bills[i], billWarnings);
-  showToast(ok ? 'Bill overwritten' : 'Overwrite failed — try again');
+  if (failText) showToast(words.failed + ': ' + failText, 'error');
+  else showToast((dup._attachStatus === 'already-had-pdf' ? 'This bill already had a PDF — left unchanged' : words.done) + _handValuesKeptText());
 }
-
-async function mergeDupBill() {
-  const billIdx = window._dupModalIdx;
-  const dup = (window._pdfDupMap || {})[billIdx];
-  const bills = window._pdfMultiBills;
-  if (!dup || !bills || !bills[billIdx]) return;
-  // REVIEW FIX (18b33d9f round 2, CRITICAL 3): same hard-stop as overwriteDupBill
-  // above — this button also fires immediately, no modal review required.
-  // REVIEW FIX (18b33d9f round 3, BLOCKING 2): per-bill override, not global —
-  // see overwriteDupBill's comment above for why.
-  if (bills[billIdx]._notABill) {
-    showToast(BILL_SUMMARY_PAGE_TEXT, 'error');
-    return;
-  }
-  if (bills[billIdx]._gateTripped && !bills[billIdx]._gateOverrideConfirmed) {
-    showToast(
-      'Held for review — ' +
-        (bills[billIdx]._gateReasons || []).join(' · ') +
-        '. Verify against the source PDF, then click Merge again to confirm.',
-    );
-    bills[billIdx]._gateOverrideConfirmed = true; // next click on THIS bill only proceeds
-    return;
-  }
-  dup.action = 'merge';
-  closeDupModal();
-  // FIX (fix/bill-review-gate-lifecycle, item b072a752): same PDF-storage gap
-  // as overwriteDupBill above — see its comment for why this is needed and why
-  // it's safe to call unconditionally.
-  await _ensureBatchPdfStored(bills);
-  let ok = false;
-  try {
-    ok = await _applyDupUpdate(billIdx, bills[billIdx], dup);
-  } catch (e) {
-    ok = false;
-  }
-  if (ok) dup.action = 'processed';
-  renderMultiBillUI(bills);
-  const i = window._pdfMultiIdx || 0;
-  const billWarnings = (window._pdfBillWarnings || [])[i]?.warnings || [];
-  if (bills[i]) renderPDFFields(bills[i], billWarnings);
-  showToast(ok ? 'Bill merged' : 'Merge failed — try again');
+function overwriteDupBill() {
+  return _runDupModalAction('overwrite', { button: 'Overwrite', done: 'Bill overwritten', failed: 'Overwrite failed' });
 }
-
-async function attachOnlyDupBill() {
-  // Mirrors mergeDupBill/overwriteDupBill exactly, but drives _applyDupUpdate's
-  // 'attach-pdf-only' branch — PDF link + page range only, nothing else on the
-  // existing record is touched.
-  const billIdx = window._dupModalIdx;
-  const dup = (window._pdfDupMap || {})[billIdx];
-  const bills = window._pdfMultiBills;
-  if (!dup || !bills || !bills[billIdx]) return;
-  if (bills[billIdx]._notABill) {
-    showToast(BILL_SUMMARY_PAGE_TEXT, 'error');
-    return;
-  }
-  if (bills[billIdx]._gateTripped && !bills[billIdx]._gateOverrideConfirmed) {
-    showToast(
-      'Held for review — ' +
-        (bills[billIdx]._gateReasons || []).join(' · ') +
-        '. Verify against the source PDF, then click Attach Only again to confirm.',
-    );
-    bills[billIdx]._gateOverrideConfirmed = true;
-    return;
-  }
-  dup.action = 'attach-pdf-only';
-  closeDupModal();
-  await _ensureBatchPdfStored(bills);
-  let ok = false;
-  try {
-    ok = await _applyDupUpdate(billIdx, bills[billIdx], dup);
-  } catch (e) {
-    ok = false;
-  }
-  if (ok) dup.action = 'processed';
-  renderMultiBillUI(bills);
-  const i = window._pdfMultiIdx || 0;
-  const billWarnings = (window._pdfBillWarnings || [])[i]?.warnings || [];
-  if (bills[i]) renderPDFFields(bills[i], billWarnings);
-  showToast(
-    ok
-      ? dup._attachStatus === 'already-had-pdf'
-        ? 'This bill already had a PDF — left unchanged'
-        : 'PDF attached — no other field changed'
-      : 'Attach failed — try again',
-  );
+function mergeDupBill() {
+  return _runDupModalAction('merge', { button: 'Merge', done: 'Bill merged', failed: 'Merge failed' });
+}
+function attachOnlyDupBill() {
+  return _runDupModalAction('attach-pdf-only', {
+    button: 'Attach Only',
+    done: 'PDF attached — no other field changed',
+    failed: 'Attach failed',
+  });
 }
 
 async function _viewDupPDF(billIdx) {
@@ -18029,7 +17679,7 @@ function _pdfBillIssueItems(bill, bw) {
   bw.filter((w) => w.level === 'warn').forEach((w) => add({ kind: 'values', level: 'warn', text: firstLine(w.message), field: fieldOf(w) }));
   if (is.hasGap) add({ kind: 'values', level: 'warn', text: 'Billing period gap before this bill' });
   is.lineMismatch.forEach((f) =>
-    add({ kind: 'values', level: 'warn', text: (_DUP_FIELD_LABELS[f] || f) + ': quantity x rate does not match the charge', field: f }),
+    add({ kind: 'values', level: 'warn', text: (BILL_LABEL_OF_READ_NAME[f] || f) + ': quantity x rate does not match the charge', field: f }),
   );
   if (!out.length) add({ kind: 'values', level: 'warn', text: 'Check this bill' });
   return out;
@@ -18384,7 +18034,7 @@ function _pdfSaveControl(kind) {
       html: '',
       menuHtml:
         '<div class="pdf-pop-title">Other ways to save (the bills checked in Save All, and bills already saved)</div>' +
-        _pdfMenuRow('Overwrite all', "confirmMultiBuildingSave('overwrite')", 'A bill already saved gets the new values. A blank new value keeps the saved value.', off) +
+        _pdfMenuRow('Overwrite all', "confirmMultiBuildingSave('overwrite')", 'A bill already saved gets the new values. A blank new value keeps the saved value. A value corrected by hand stays.', off) +
         _pdfMenuRow('Merge all', "confirmMultiBuildingSave('merge')", 'A bill already saved only gets values for its empty fields.', off) +
         _pdfMenuRow('Attach PDFs only', "confirmMultiBuildingSave('attach-pdf-only')", 'Add this PDF to bills that are already saved. No other value changes. No new bill is made.', off) +
         (heldN
@@ -18409,7 +18059,7 @@ function _pdfSaveControl(kind) {
       ? _pdfMenuRow(
           'Overwrite all',
           "resolveAllQueueDups('overwrite')",
-          'For bills already saved, replace everything on the saved copy, including blank fields.',
+          'For bills already saved, replace the saved values. A blank new value keeps the saved value. A value corrected by hand stays.',
         ) +
         _pdfMenuRow(
           'Merge all',
@@ -18645,12 +18295,13 @@ function _pdfDupChip(nav) {
     const where = d.locationType === 'saved' ? 'Saved Bills' : d.location || 'meter bill data';
     const rowsHtml = diffs
       .map((x) => {
-        const lbl = (typeof _DUP_FIELD_LABELS !== 'undefined' && _DUP_FIELD_LABELS[x.key]) || x.key;
+        const lbl = BILL_LABEL_OF_READ_NAME[x.key];
         return (
           '<tr><td>' +
           _escHtml(lbl) +
           '</td><td>' +
           _escHtml(x.existVal === '' || x.existVal == null ? '(empty)' : x.existVal) +
+          (x.byHand ? ' (corrected by hand)' : '') +
           '</td><td>' +
           _escHtml(x.newVal == null ? '' : x.newVal) +
           '</td></tr>'
@@ -18665,7 +18316,7 @@ function _pdfDupChip(nav) {
       '</tbody></table>';
     const chosen = !d.action ? '' : d.action === 'processed' ? ' (done)' : ' (' + (actLabels[d.action] || d.action) + ' chosen)';
     const actions =
-      _pdfPopBtn('Overwrite', "_dupBannerAction(" + i + ",'overwrite')", false, 'Replace the saved values with the new values. A blank new value keeps the saved value.') +
+      _pdfPopBtn('Overwrite', "_dupBannerAction(" + i + ",'overwrite')", false, 'Replace the saved values with the new values. A blank new value keeps the saved value. A value corrected by hand stays.') +
       _pdfPopBtn('Merge', "_dupBannerAction(" + i + ",'merge')", false, 'Fill only the empty saved fields. Saved values stay.') +
       _pdfPopBtn('Attach PDF only', "_dupBannerAction(" + i + ",'attach')", false, 'Add the PDF to the saved bill. No value changes.') +
       _pdfPopBtn('Skip', "_dupBannerAction(" + i + ",'skip')", false, 'Do not save this bill.');
@@ -19246,7 +18897,7 @@ async function savePDFAllBills(commodityFilter, onlyIndex) {
     ? ' · ' + _blInherited2 + ' baseline' + (_blInherited2 !== 1 ? 's' : '') + ' inherited'
     : '';
   await _mbRebuildDupMap();
-  showToast(parts.join(', ') + ' (' + billIndices.length + filterLabel + ' total)' + blMsg);
+  showToast(parts.join(', ') + ' (' + billIndices.length + filterLabel + ' total)' + _handValuesKeptText() + blMsg);
   _showSaveSummary(summaryEntries);
   // FIX (86669b5f, blocking regression): see matching comment in _dupBulkAction.
   // Only mark saved when nothing was held — otherwise the beforeunload warning
@@ -19260,276 +18911,63 @@ async function savePDFAllBills(commodityFilter, onlyIndex) {
   renderMultiBillUI(bills);
 }
 
-// A gas bill's stored `therms` outranks naturalGasTherms (resolveGasUsageThermsOrNull), so a new
-// non-blank therms value is written to both. Blank new therms changes nothing.
-function _syncDupGasTherms(row, extracted) {
-  const t = gasBillSaveTherms(extracted);
-  if (_dupHasValue(t)) row.therms = t;
+// The stored bill of an 'assigned' duplicate, found again by its id: the list can be from before a reload or a change by
+// another user. Returns { meter, row }, or null when the bill is gone.
+function _dupStoredBill(dup) {
+  let found = null;
+  forEachCustomerBuilding(projects, (building) => {
+    (building.meters || []).forEach((meter) => {
+      if (found || !dup.meter || meter.id !== dup.meter.id) return;
+      const row = (meter.bills || []).find((stored) => stored.id === dup.existing.id);
+      if (row) found = { meter, row };
+    });
+  });
+  return found;
 }
+const _DUP_GONE_TEXT = 'The saved bill is not there any more. Read the file again.';
 
+// Writes a read bill over its stored copy the way the user chose (dup.action: 'overwrite', 'merge', 'field-select' or
+// 'attach-pdf-only'). The rule is mergeBillRow (lib/bill-row.js). Returns true, or throws with the reason.
 async function _applyDupUpdate(billIdx, extracted, dup) {
   if (extracted._notABill) throw new Error(BILL_SUMMARY_PAGE_TEXT); // a summary page never updates a record
+  const readRow = billRowFromExtracted(extracted, null, {
+    pdf: {
+      pdfBillId: 'pb' + Date.now() + '_' + Math.random().toString(36).slice(2, 7),
+      hasPDF: !!extracted._pdfSharedKey,
+      pdfKey: extracted._pdfSharedKey || null,
+    },
+  });
+  const how =
+    dup.action === 'field-select'
+      ? { fields: dup.diffFields.filter((diff) => _dupUsesNewValue(dup, diff)).map((diff) => BILL_FIELD_OF_READ_NAME[diff.key]) }
+      : dup.action;
+  const attachOnly = (stored) => {
+    dup._attachStatus = linkBillPdf(stored, readRow, 'fill');
+    if (dup._attachStatus === 'no-pdf') throw new Error('The PDF file could not be stored. Try again.');
+  };
 
   if (dup.locationType === 'assigned') {
-    // Update existing bill on meter
-    const existing = dup.existing;
-    // Keep this list complete — any extracted field that the Edit Billing Period
-    // modal renders MUST have a row here, otherwise re-extracting a bill can't
-    // backfill a missing value (merge/overwrite skip anything not in the map).
-    const FIELD_MAP = {
-      // Metadata (Update 84 — previously dropped on overwrite/merge)
-      UtilityCompany: 'utilityCompany',
-      CustomerName: 'customerName',
-      ServiceAddress: 'serviceAddress',
-      AccountNumber: 'accountNumber',
-      MeterNumber: 'meterNumber',
-      NumberOfDays: 'numberOfDays',
-      MeterReadStart: 'meterReadStart',
-      MeterReadEnd: 'meterReadEnd',
-      StartRead: 'startRead',
-      EndRead: 'endRead',
-      ReadDifference: 'readDifference',
-      MeterMultiplier: 'meterMultiplier',
-      BillDate: 'billDate',
-      Commodity: 'commodity',
-      // Electric usage + charges
-      kWhConsumed: 'kwh',
-      ActualKW: 'demandKW',
-      ActualRKVA: 'actualRKVA',
-      BilledKW: 'billedKW',
-      FacilitiesKW: 'facKW',
-      FacilitiesCharge: 'facilitiesCharge',
-      TotalCurrentCharges: 'totalCost',
-      RateSchedule: 'rateSchedule',
-      OnPeakKWh: 'onPeakKwh',
-      EnergyOnPeakKWh: 'onPeakKwh',
-      OffPeakKWh: 'offPeakKwh',
-      EnergyOffPeakKWh: 'offPeakKwh',
-      CustomerCharge: 'customerCharge',
-      BilledKWCharge: 'demandCharge',
-      EnergyOnPeakCharge: 'onPeakCost',
-      EnergyOffPeakCharge: 'offPeakCost',
-      ECACharge: 'ecaCharge',
-      EERCharge: 'eerCharge',
-      PTSCharge: 'ptsCharge',
-      TDCkW: 'tdcKW',
-      TDCCharge: 'tdcCharge',
-      RkVACharge: 'rkvaCharge',
-      TaxExemptDelivery: 'taxExemptDelivery',
-      BillOffset: 'billOffset',
-      MiscellaneousCharge: 'miscellaneousCharge',
-      RenewableCharge: 'renewableCharge',
-      SolarCredit: 'solarCredit',
-      FranchiseFee: 'franchiseFee',
-      // Per-unit rates from charge lines
-      FacilitiesRate: 'facilitiesRate',
-      DemandRate: 'demandRate',
-      TDCRate: 'tdcRate',
-      RkVARate: 'rkvaRate',
-      OnPeakRate: 'onPeakRate',
-      OffPeakRate: 'offPeakRate',
-      ECARate: 'ecaRate',
-      EERRate: 'eerRate',
-      PTSRate: 'ptsRate',
-      // Gas
-      NaturalGasCCF: 'naturalGasCCF',
-      NaturalGasTherms: 'naturalGasTherms',
-      NaturalGasMMbtu: 'naturalGasMMbtu',
-      GasCharge: 'gasCharge',
-      FuelAdjustment: 'fuelAdjustment',
-      // Water / Sewer / Stormwater
-      WaterUsage: 'waterUsage',
-      WaterCharge: 'waterCharge',
-      WaterProtectionFee: 'waterProtectionFee',
-      WaterDebtPayment: 'waterDebtPayment',
-      WaterFranchiseFee: 'waterFranchiseFee',
-      SewerUsage: 'sewerUsage',
-      SewerCharge: 'sewerCharge',
-      SewerFranchiseFee: 'sewerFranchiseFee',
-      StormWaterCharge: 'stormWaterCharge',
-      // Propane
-      InvoiceNumber: 'invoiceNumber',
-      SaleNumber: 'saleNumber',
-      DeliveryDate: 'deliveryDate',
-      FuelType: 'fuelType',
-      GallonsDelivered: 'gallonsDelivered',
-      UnitPrice: 'unitPrice',
-      Subtotal: 'subtotal',
-      Tax: 'tax',
-      // KGS-specific fields (Fix 3)
-      ...Object.fromEntries([...KGS_GAS_SAVED_FIELDS, ...KGS_GAS_STATEMENT_FIELDS].map((f) => [f.extractedKey, f.savedKey])),
-    };
-    // Facilities is also stored in the newer `facilitiesCharge` key; keep both
-    // synced when extraction provides a value, so the modal's Demand Charges
-    // section and the legacy facKWCost field stay in agreement.
-    if (extracted.FacilitiesCharge) existing.facilitiesCharge = extracted.FacilitiesCharge;
-
-    // Page-range metadata lives on the extracted bill as _pageStart / _pageEnd
-    // (from the %%PAGE_N%% markers inserted by extractPDFText). Any overwrite or
-    // merge that lands a fresh extraction should pull those values through so the
-    // Saved Bills PDF viewer slices to the correct pages. Without this copy the
-    // old record keeps its stale (or null) page range and always opens the full PDF.
-    const _copyPageRange = () => {
-      console.log(
-        '[_copyPageRange] billIdx',
-        billIdx,
-        'extracted pages',
-        extracted._pageStart,
-        '→',
-        extracted._pageEnd,
-        'shared key',
-        extracted._pdfSharedKey,
-      );
-      if (extracted._pageStart) existing.pdfPageStart = extracted._pageStart;
-      if (extracted._pageEnd) existing.pdfPageEnd = extracted._pageEnd;
-      if (extracted._pdfSharedKey) {
-        existing.pdfKey = billPdfStorageKey(extracted._pdfSharedKey);
-        existing.hasPDF = true;
-        // renderBillRow gates the 📄 button on (row.pdfBillId && row.hasPDF).
-        // Some older bills were saved without a pdfBillId (either via a legacy
-        // code path or with the field cleared), so even after we set hasPDF=true
-        // the gate still fails and the button stays hidden. Backfill it here.
-        if (!existing.pdfBillId) {
-          existing.pdfBillId = 'pb' + Date.now() + '_' + Math.random().toString(36).slice(2, 7);
-        }
-      }
-      console.log(
-        '[_copyPageRange] after — existing pages',
-        existing.pdfPageStart,
-        '→',
-        existing.pdfPageEnd,
-        'pdfKey',
-        existing.pdfKey,
-      );
-    };
-    // The roll-ups kwCost / kwhCost / otherCost / taxCost are not stored any more (2026-10-05
-    // duplicate-bill-fields audit step 6): every reader calls getBillKwCost / getBillKwhCost /
-    // getBillOtherCost / getBillTaxCost (computations/rates.js) over the component fields the
-    // FIELD_MAP writes above, so there is nothing to recalculate here.
-    if (dup.action === 'overwrite') {
-      // Replace all mapped fields with extracted value when non-blank (a blank never replaces a saved value)
-      for (const [extKey, billKey] of Object.entries(FIELD_MAP)) {
-        if (_dupHasValue(extracted[extKey])) existing[billKey] = extracted[extKey];
-      }
-      _syncDupGasTherms(existing, extracted);
-      // Apply ISO conversion to date fields written via FIELD_MAP
-      if (existing.statementDate) existing.statementDate = toIsoDate(existing.statementDate) || existing.statementDate;
-      _copyPageRange();
-    } else if (dup.action === 'merge') {
-      // Fill only empty fields
-      for (const [extKey, billKey] of Object.entries(FIELD_MAP)) {
-        if (!_dupHasValue(existing[billKey]) && _dupHasValue(extracted[extKey])) {
-          existing[billKey] = extracted[extKey];
-        }
-      }
-      if (!_dupHasValue(existing.therms)) _syncDupGasTherms(existing, extracted);
-      // Apply ISO conversion to date fields written via FIELD_MAP
-      if (existing.statementDate) existing.statementDate = toIsoDate(existing.statementDate) || existing.statementDate;
-      // Page range: only fill if missing, never overwrite a valid existing range
-      if (!existing.pdfPageStart && extracted._pageStart) existing.pdfPageStart = extracted._pageStart;
-      if (!existing.pdfPageEnd && extracted._pageEnd) existing.pdfPageEnd = extracted._pageEnd;
-      if (!existing.pdfKey && extracted._pdfSharedKey) {
-        existing.pdfKey = billPdfStorageKey(extracted._pdfSharedKey);
-        existing.hasPDF = true;
-        if (!existing.pdfBillId) {
-          existing.pdfBillId = 'pb' + Date.now() + '_' + Math.random().toString(36).slice(2, 7);
-        }
-      }
-    } else if (dup.action === 'field-select') {
-      // Apply per-field selections — #118: never write null/undefined over an existing value
-      for (const d of dup.diffFields) {
-        const useNew = dup.fieldSelections[d.key] !== false;
-        if (useNew && FIELD_MAP[d.key]) {
-          const newVal = extracted[d.key];
-          if (_dupHasValue(newVal)) {
-            existing[FIELD_MAP[d.key]] = newVal;
-            if (d.key === 'NaturalGasTherms') _syncDupGasTherms(existing, extracted);
-          }
-          // If extracted is null/undefined, preserve the existing value unchanged
-        }
-      }
-      _copyPageRange();
-    } else if (dup.action === 'attach-pdf-only') {
-      // Attach PDFs only mode: touch ONLY the PDF link + page-range fields.
-      // Every other field on `existing` is left exactly as-is, including
-      // fields that are currently empty (this is narrower than 'merge').
-      if (existing.pdfKey) {
-        dup._attachStatus = 'already-had-pdf';
-      } else {
-        if (extracted._pageStart) existing.pdfPageStart = extracted._pageStart;
-        if (extracted._pageEnd) existing.pdfPageEnd = extracted._pageEnd;
-        if (extracted._pdfSharedKey) {
-          existing.pdfKey = billPdfStorageKey(extracted._pdfSharedKey);
-          existing.hasPDF = true;
-          if (!existing.pdfBillId) {
-            existing.pdfBillId = 'pb' + Date.now() + '_' + Math.random().toString(36).slice(2, 7);
-          }
-        }
-        dup._attachStatus = 'attached';
-      }
-    }
+    const stored = _dupStoredBill(dup);
+    if (!stored) throw new Error(_DUP_GONE_TEXT);
+    if (how === 'attach-pdf-only') attachOnly(stored.row);
+    else _updateStoredBill(stored.meter, stored.row, readRow, how);
     saveUtilityData(dup.projId);
     return true;
   } else if (dup.locationType === 'saved') {
     // Update existing saved bill record
     const pdfBills = (await sget('en_pdf_bills', [])) || [];
     const sb = pdfBills.find((b) => b.id === dup.savedBillId);
-    if (!sb) return false;
-    if (dup.action === 'overwrite') {
-      const COMPARE_KEYS = Object.keys(extracted).filter((k) => !k.startsWith('_'));
-      for (const key of COMPARE_KEYS) {
-        if (_dupHasValue(extracted[key])) sb[key] = extracted[key];
-      }
-      // Copy fresh page range on overwrite so the PDF viewer slices correctly
-      if (extracted._pageStart) sb.pdfPageStart = extracted._pageStart;
-      if (extracted._pageEnd) sb.pdfPageEnd = extracted._pageEnd;
-      if (extracted._pdfSharedKey) {
-        sb.pdfKey = billPdfStorageKey(extracted._pdfSharedKey);
-        sb.hasPDF = true;
-      }
-    } else if (dup.action === 'merge') {
-      const COMPARE_KEYS = Object.keys(extracted).filter((k) => !k.startsWith('_'));
-      for (const key of COMPARE_KEYS) {
-        if (!_dupHasValue(sb[key]) && _dupHasValue(extracted[key])) {
-          sb[key] = extracted[key];
-        }
-      }
-      // Fill missing page range without overwriting a valid existing one
-      if (!sb.pdfPageStart && extracted._pageStart) sb.pdfPageStart = extracted._pageStart;
-      if (!sb.pdfPageEnd && extracted._pageEnd) sb.pdfPageEnd = extracted._pageEnd;
-      if (!sb.pdfKey && extracted._pdfSharedKey) {
-        sb.pdfKey = billPdfStorageKey(extracted._pdfSharedKey);
-        sb.hasPDF = true;
-      }
-    } else if (dup.action === 'field-select') {
-      // #118: never write null/undefined over an existing value
-      for (const d of dup.diffFields) {
-        const useNew = dup.fieldSelections[d.key] !== false;
-        if (useNew && _dupHasValue(extracted[d.key])) {
-          sb[d.key] = extracted[d.key];
-        }
-      }
-      if (extracted._pageStart) sb.pdfPageStart = extracted._pageStart;
-      if (extracted._pageEnd) sb.pdfPageEnd = extracted._pageEnd;
-    } else if (dup.action === 'attach-pdf-only') {
-      // Attach PDFs only mode — PDF link + page range only, nothing else.
-      if (sb.pdfKey) {
-        dup._attachStatus = 'already-had-pdf';
-      } else {
-        if (extracted._pageStart) sb.pdfPageStart = extracted._pageStart;
-        if (extracted._pageEnd) sb.pdfPageEnd = extracted._pageEnd;
-        if (extracted._pdfSharedKey) {
-          sb.pdfKey = billPdfStorageKey(extracted._pdfSharedKey);
-          sb.hasPDF = true;
-        }
-        dup._attachStatus = 'attached';
-      }
+    if (!sb) throw new Error(_DUP_GONE_TEXT);
+    if (how === 'attach-pdf-only') attachOnly(sb);
+    else {
+      _handValuesKept += mergeBillRecord(sb, extracted, how).keptByHand.length;
+      linkBillPdf(sb, readRow, how === 'merge' ? 'fill' : 'replace');
     }
     sb.savedAt = new Date().toISOString();
-    // Promote from Saved Bills to meter if a match exists
-    if (sb.pdfPageStart && !sb._pageStart) sb._pageStart = sb.pdfPageStart;
-    if (sb.pdfPageEnd && !sb._pageEnd) sb._pageEnd = sb.pdfPageEnd;
-    if (sb.pdfKey && !sb._pdfSharedKey) sb._pdfSharedKey = sb.pdfKey;
+    // Promote from Saved Bills to meter if a match exists. The save of a read bill takes the PDF from these names.
+    sb._pageStart = sb.pdfPageStart || null;
+    sb._pageEnd = sb.pdfPageEnd || null;
+    sb._pdfSharedKey = sb.pdfKey || null;
     const meterMatch = findMeterMatch(sb);
     // Gate (fix 11e47d64/9de73981, mirrors the saveQueuedBills b-46a984a0 identity
     // gate): only promote a Saved Bills record onto a meter when the match is
@@ -19560,7 +18998,7 @@ async function _applyDupUpdate(billIdx, extracted, dup) {
     await sset('en_pdf_bills', pdfBills);
     return true;
   }
-  return false;
+  throw new Error('Unknown place of the saved bill: ' + dup.locationType);
 }
 // A key the reader keeps for its own use (version and format flags, rates it worked out, debug values): never a value
 // on the screen. The data keeps it.
@@ -21727,7 +21165,7 @@ function confirmAssignBill() {
   // (_autoCreateMeterAndSaveBill) on the chosen building. It saves the bill and
   // never removes or replaces an existing meter. If a meter with this account
   // already exists in the project it saves the bill there instead.
-  let dup = null;
+  let updated = false;
   if (createNew) {
     const created = _autoCreateMeterAndSaveBill(
       Object.assign({}, bill, { AccountNumber: newAcct, MeterNumber: newMeterNo }),
@@ -21741,35 +21179,7 @@ function confirmAssignBill() {
     }
     meter = created.meter;
   } else {
-    // Check for duplicate — merge new data with existing if found
-    meter.bills = meter.bills || [];
-    dup = meter.bills.find((r) => r.start === billRow.start && r.end === billRow.end);
-    if (dup) {
-      // Same period already on the meter: the saved row takes the new bill's values (a fresh extraction replaces
-      // what differs); a row keeps its own id, and fields the new bill leaves empty stay as they are.
-      for (const [key, val] of Object.entries(billRow)) {
-        if (key === 'id') continue; // keep existing ID
-        const existing = dup[key];
-        const newVal = val;
-        // Update if existing is empty/null but new has data
-        if (
-          (!existing || existing === '' || existing === '0' || existing === '0.00') &&
-          newVal &&
-          newVal !== '' &&
-          newVal !== '0' &&
-          newVal !== '0.00'
-        ) {
-          dup[key] = newVal;
-        }
-        // Also update if new value is different: this row comes from a fresh OCR extraction.
-        if (newVal && newVal !== '' && existing !== newVal) {
-          dup[key] = newVal;
-        }
-      }
-    } else {
-      meter.bills.push(billRow);
-      meter.bills.sort((a, b) => _parseISO(a.start) - _parseISO(b.start));
-    }
+    updated = _storeReadBill(meter, billRow, 'overwrite');
   }
   // Remove from Saved Bills after assignment — it's now in Utility Data
   const updatedBills = bills.filter((b) => b.id !== _assignBillId);
@@ -21781,7 +21191,7 @@ function confirmAssignBill() {
   closeAssignModal();
   renderSavedBills();
   showToast(
-    (dup ? 'Bill merged with existing → ' : 'Bill assigned to ') + proj.name + ' → ' + meterLabel(meter) + ' ✓',
+    (updated ? 'Saved bill updated → ' : 'Bill assigned to ') + proj.name + ' → ' + meterLabel(meter) + _handValuesKeptText() + ' ✓',
   );
 }
 
@@ -21962,35 +21372,22 @@ function confirmManualAssign() {
   // The ONE row builder (lib/bill-row.js). No PDF link: a merge into an existing period keeps its own.
   const newBillRow = billRowFromExtracted(extracted, meter, { start: startDate, end: endDate });
 
-  meter.bills = meter.bills || [];
-
-  if (!isNew) {
-    // Overwrite an existing billing period
+  if (isNew) {
+    _storeReadBill(meter, newBillRow, 'overwrite');
+  } else {
     const periodId = document.getElementById('mam-period').value;
     if (!periodId) {
       valEl.style.display = 'block';
       valEl.textContent = 'Please select a billing period to overwrite, or switch to "Create new".';
       return;
     }
-    const existingIdx = meter.bills.findIndex((b) => b.id === periodId);
-    if (existingIdx >= 0) {
-      // Preserve the existing row's ID and merge in new values
-      newBillRow.id = periodId;
-      meter.bills[existingIdx] = Object.assign({}, meter.bills[existingIdx], newBillRow);
-    } else {
-      meter.bills.push(newBillRow);
+    const chosenBill = (meter.bills || []).find((b) => b.id === periodId);
+    if (!chosenBill) {
+      valEl.style.display = 'block';
+      valEl.textContent = 'This billing period is not on the meter any more. Close this window and open it again.';
+      return;
     }
-  } else {
-    // Check if a period with the same start/end already exists
-    const dup = meter.bills.find((b) => b.start === startDate && b.end === endDate);
-    if (dup) {
-      // Merge instead of creating a duplicate
-      Object.assign(dup, newBillRow);
-      newBillRow.id = dup.id;
-    } else {
-      meter.bills.push(newBillRow);
-    }
-    meter.bills.sort((a, b) => _parseISO(a.start) - _parseISO(b.start));
+    _updateStoredBill(meter, chosenBill, newBillRow, 'overwrite');
   }
 
   saveUtilityData(pid);
@@ -22013,7 +21410,7 @@ function confirmManualAssign() {
   const mLbl = [meter.commodity, meter.provider, meter.account ? '#' + meter.account : '', meter.maddr]
     .filter(Boolean)
     .join(' ');
-  showToast('Assigned to ' + proj.name + ' → ' + mLbl + ' ✓');
+  showToast('Assigned to ' + proj.name + ' → ' + mLbl + _handValuesKeptText() + ' ✓');
 }
 
 // Does this bill name this meter: same account (fuzzy) or same meter number, and the same utility. The ONE rule
@@ -22072,14 +21469,7 @@ function _autoCreateMeterAndSaveBill(extracted, projId, billRow, preferBldgId, n
     const mComm = (m.commodity || '').toLowerCase();
     if (!mComm && billComm) m.commodity = extracted.Commodity || billComm; // adopt, label going forward
     // Already exists — save bill to the existing meter instead of creating a duplicate
-    m.bills = m.bills || [];
-    const dup = m.bills.find((r) => r.start === billRow.start && r.end === billRow.end);
-    if (dup) {
-      _dupApplyRow(dup, billRow, 'overwrite');
-    } else {
-      m.bills.push(billRow);
-      m.bills.sort((a, b) => _parseISO(a.start) - _parseISO(b.start));
-    }
+    _storeReadBill(m, billRow, 'overwrite');
     saveUtilityData(projId);
     const bldgLabel = b.name || b.addr || b.id;
     showToast('Bill saved to existing meter ' + (acctNum || meterNum) + ' on ' + bldgLabel);
@@ -22207,14 +21597,7 @@ function _autoCreateMeterAndSaveBill(extracted, projId, billRow, preferBldgId, n
     const m = _hit3.meter;
     const mComm = (m.commodity || '').toLowerCase();
     if (!mComm && billComm) m.commodity = extracted.Commodity || billComm; // adopt, label going forward
-    m.bills = m.bills || [];
-    const dup = m.bills.find((r) => r.start === billRow.start && r.end === billRow.end);
-    if (dup) {
-      _dupApplyRow(dup, billRow, 'overwrite');
-    } else {
-      m.bills.push(billRow);
-      m.bills.sort((a, b) => _parseISO(a.start) - _parseISO(b.start));
-    }
+    _storeReadBill(m, billRow, 'overwrite');
     saveUtilityData(projId);
     const bldgLabel = targetBldg.name || targetBldg.addr || targetBldg.id;
     showToast('Bill saved to existing meter ' + (acctNum || meterNum) + ' on ' + bldgLabel);
@@ -22510,14 +21893,7 @@ async function _saveSinglePDFBillCore(extracted, projId) {
         }
       }
       if (matched && targetMeter) {
-        targetMeter.bills = targetMeter.bills || [];
-        const dup = targetMeter.bills.find((r) => r.start === billRow.start && r.end === billRow.end);
-        if (dup) {
-          _dupApplyRow(dup, billRow, 'overwrite');
-        } else {
-          targetMeter.bills.push(billRow);
-          targetMeter.bills.sort((a, b) => _parseISO(a.start) - _parseISO(b.start));
-        }
+        _storeReadBill(targetMeter, billRow, 'overwrite');
         _landedDest =
           proj.name +
           ' → ' +
@@ -22545,14 +21921,7 @@ async function _saveSinglePDFBillCore(extracted, projId) {
         );
         if (typeMeters.length === 1) {
           const { b, m } = typeMeters[0];
-          m.bills = m.bills || [];
-          const dup = m.bills.find((r) => r.start === billRow.start && r.end === billRow.end);
-          if (dup) {
-            _dupApplyRow(dup, billRow, 'overwrite');
-          } else {
-            m.bills.push(billRow);
-            m.bills.sort((a, b) => _parseISO(a.start) - _parseISO(b.start));
-          }
+          _storeReadBill(m, billRow, 'overwrite');
           matched = true;
           _landedDest =
             proj.name + ' → ' + (b.name || '') + ' → ' + (m.commodity || 'meter') + ' · Account ' + (m.account || '—');
@@ -22734,7 +22103,8 @@ function savePDFData() {
       if (document.getElementById('savedBillsModal').classList.contains('open')) renderSavedBills();
     } else if (ok) {
       window._pdfBillsSaved = true;
-      showToast(typeof ok === 'string' ? 'Saved to ' + ok + ' ✓' : proj ? 'Saved to ' + proj.name + ' ✓' : 'Saved to general database ✓');
+      const where = typeof ok === 'string' ? ok : proj ? proj.name : 'general database';
+      showToast('Saved to ' + where + _handValuesKeptText() + ' ✓');
       if (document.getElementById('savedBillsModal').classList.contains('open')) renderSavedBills();
     }
   }).catch((err) => {

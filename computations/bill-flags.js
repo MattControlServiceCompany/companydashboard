@@ -1370,6 +1370,18 @@ function _rcIsAutoRecord(rec) {
 function billFieldUserOwned(bill, field) {
   if (!bill || !field) return false;
   if (bill._userCorrected && bill._userCorrected[field]) return true;
+  if (_billHandMarkKeys(bill, field).length) return true;
+  const rec = bill['_auto_corrected_' + field];
+  return _rcIsAutoRecord(rec) && _rcText(rec.corrected) !== _rcText(bill[field]);
+}
+// The user chose another value for this field on the compare screen: every mark that kept the old hand value goes.
+function releaseBillHandValue(bill, field) {
+  if (bill._userCorrected) delete bill._userCorrected[field];
+  _billHandMarkKeys(bill, field).forEach((key) => delete bill[key]);
+  delete bill['_auto_corrected_' + field];
+}
+// The marks of the extraction screen on this field: _userCorrected_<Field> and _userCorrected__chg_<Field>_<line>.
+function _billHandMarkKeys(bill, field) {
   const names = [field];
   if (typeof _billSchemaFor === 'function') {
     (_billSchemaFor(bill.commodity || '') || []).forEach((e) => {
@@ -1378,14 +1390,11 @@ function billFieldUserOwned(bill, field) {
     });
   }
   const lower = names.map((n) => String(n).toLowerCase());
-  const stamped = Object.keys(bill).some((k) => {
+  return Object.keys(bill).filter((k) => {
     if (k.indexOf('_userCorrected_') !== 0 || !bill[k]) return false;
     const x = k.slice('_userCorrected_'.length);
     return lower.includes(x.toLowerCase()) || names.some((n) => x.indexOf('_chg_' + n + '_') === 0);
   });
-  if (stamped) return true;
-  const rec = bill['_auto_corrected_' + field];
-  return _rcIsAutoRecord(rec) && _rcText(rec.corrected) !== _rcText(bill[field]);
 }
 // True when the user owns a read field of this bill (billFieldUserOwned on the start read, end read or read
 // difference). User wins: the rule leaves the whole bill alone.
