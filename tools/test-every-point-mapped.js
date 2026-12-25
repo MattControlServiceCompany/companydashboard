@@ -94,6 +94,12 @@ const RULES = [
   ['Not Used', 'ef', 'Off', 'Spare / Unassigned'],
   ['Effective Occupancy', 'rtu', '1.0', 'Effective Occupancy Status / State'],
   ['Meter Input Scaling', 'meter', 'scf', 'Meter Scaling Setting'],
+  // the reason why an air handler runs; it had a type on a fan coil row only, and the page makes some fan coil rows an air handler from their points
+  ['AirRunSource', 'ahu', 'Air Source Requested To Run', 'Air Handler Run Source Status / State'],
+  // the same for an outdoor unit (stored as a fan coil), a smoke damper unit (stored as an air handler) and a chiller plant (stored as other)
+  ['Electric Power ANI', 'vrf', '0.7', 'Electric Power'],
+  ['SZ3 Dmprs OK BV', 'fire', 'Off', 'Smoke Damper Status / State'],
+  ['Tower Makeup Water Valve', 'chwp', 'Off', 'Makeup Water Valve Command'],
 ];
 RULES.forEach(([name, cat, val, label]) => {
   const n = vm.runInContext('emNormalizePoint', sandbox)(name, cat, val === null ? undefined : val);
@@ -132,7 +138,13 @@ if (REAL) {
     .forEach((k) => {
       let matrix = data[k];
       if (typeof matrix === 'string') matrix = JSON.parse(matrix);
-      const rows = (matrix && matrix.rows) || [];
+      // The rows as the page shows them: emLoadMatrix can give a row another equipment type than the stored one (it reads the name and the points).
+      const projId = k.replace(/^.*en_eqmatrix_/, '');
+      sandbox.sget = (key, fallback) => (key === 'en_eqmatrix_' + projId ? matrix : fallback);
+      const rows = vm.runInContext('emLoadMatrix', sandbox)(projId).rows || [];
+      const stored = (matrix && matrix.rows) || [];
+      const moved = rows.filter((row, index) => stored[index] && row.category !== stored[index].category).length;
+      check(rows.length === stored.length, `4: matrix ${order + 1} is read with the load step of the page (${rows.length} rows, ${moved} with another equipment type than the stored one)`);
       order++;
       let points = 0;
       let unmapped = 0;

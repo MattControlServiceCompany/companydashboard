@@ -2503,6 +2503,10 @@ async function siteResetAllMeterTableSettings() {
    site-ui.js delegates to this array and should NOT maintain its own copy.
 */
 var RELEASE_NOTES = [
+  { v: 'v2026.12.25.514', date: '2026-12-25', title: 'The last points with no type have a type',
+    items: [
+      { type: 'fix', text: 'Equipment Matrix: 30 points that still showed as "Other" have a type now, for example the electric power of outdoor units, the smoke damper status and the run source of an air handler.' },
+    ] },
   { v: 'v2026.12.25.513', date: '2026-12-25', title: 'Every imported point has a type; economizer limit of our climate zone',
     items: [
       { type: 'fix', text: 'Equipment Matrix: every imported point has a type again. Before, 212 different point names had none. The point check line above the table counts the same types.' },
