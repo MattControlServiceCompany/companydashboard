@@ -2503,6 +2503,20 @@ async function siteResetAllMeterTableSettings() {
    site-ui.js delegates to this array and should NOT maintain its own copy.
 */
 var RELEASE_NOTES = [
+  { v: 'v2026.12.25.512', date: '2026-12-25', title: 'Annual bills in their own year; reports stop when a value is missing',
+    items: [
+      { type: 'fix', text: 'Budget and Energy Graphics: an annual bill counts in its own year and is shared over its months by days. Before, the annual bills of several years were added in one year, and the other years were almost empty.' },
+      { type: 'fix', text: 'Reports: a report is not made when the contract length or the yearly escalation of a savings contract is missing, or when two selected buildings have the same name. The message says what to enter.' },
+      { type: 'fix', text: 'Reports: a building with no energy use intensity shows a dash, not 0.0. The two shares of each contract year add to its savings.' },
+      { type: 'fix', text: 'Emission figures: the state comes from the address or the ZIP code of the buildings. When it is not known, the page says so.' },
+      { type: 'fix', text: 'Service Proposal savings: a measure that you type for a building lowers the use that the option estimate starts from, so the same use is not saved two times.' },
+      { type: 'fix', text: 'EMS Leads: import and export keep every value. The export has one row for each building. The import window names a column with no field and a row with no company. A follow-up is overdue on the day after its date. The win rate shows one decimal, so it is not 100% when a lead is lost.' },
+      { type: 'fix', text: 'Import of bill CSV files: a date that is not in the calendar and a value that is not a number give a warning with the row number. The preview of many files shows the full warnings of each file.' },
+      { type: 'fix', text: 'Approved Changes: a CSV file keeps its dates and its 0 values. The state "OK" of a file shows as Ok, not as Pending, and a completed text that is not a date stays.' },
+      { type: 'fix', text: 'CSV files of the site: Excel does not run a text as a formula.' },
+      { type: 'fix', text: 'Download Word: the last message says when a chart could not be put in the file. Save to Report History names an older report that it removes (the 3 newest stay).' },
+      { type: 'fix', text: 'Scores: the anomaly and data quality scores read water and sewer use.' },
+    ] },
   { v: 'v2026.12.25.511', date: '2026-12-25', title: 'WebCTRL backup data for every user; two users can work on the same project',
     items: [
       { type: 'feature', text: 'Equipment Matrix, WebCTRL backup: every signed-in user on any computer can read the data of an imported backup (settings, operator changes, trend points, schedules, alarms, network links, pictures). The import sends the data to the shared file store one time.' },
