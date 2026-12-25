@@ -43,6 +43,7 @@ global.fetch = async (url, opts = {}) => {
     if (q('order') === 'replaced_at.desc') out = out.slice().sort((a, b) => b.replaced_at.localeCompare(a.replaced_at));
     if (q('offset')) out = out.slice(Number(q('offset')));
     out = out.slice(0, Math.min(ROW_LIMIT, Number(q('limit') || ROW_LIMIT)));
+    if (q('select') && q('select') !== '*') out = out.map((r) => Object.fromEntries(q('select').split(',').map((c) => [c, r[c]]))); // like PostgREST: only the selected columns
     return jr(200, JSON.parse(JSON.stringify(out)), /count=exact/.test((opts.headers || {}).Prefer) ? '0-' + (out.length - 1) + '/' + total : '');
   }
   if (m === 'POST') {
@@ -480,6 +481,17 @@ const hist = (k) => db.kv_history.filter((r) => r.key === k);
   const copyNoAuth = await handler({ httpMethod: 'GET', headers: {}, queryStringParameters: { copy: 'en_eqmatrix_900', version: '1' } });
   assert.strictEqual(copyNoAuth.statusCode, 401, 'no token: refused before any read');
   console.log('PASS H14 GET ?copy=<key>&version=<n> gives the replaced value; refuses a bad version (400) and a request with no token (401)');
+
+  {
+    // GET ?keys= : the page writes "who saved the value that was replaced" from this answer (app/db.js, a save that waited)
+    currentEmail = 'userb@example.invalid';
+    await put({ key: 'en_batch_writer', value: { n: 1 }, baseVersion: null, cause: 'Test: edit' });
+    currentEmail = 'tester@example.invalid';
+    const [row] = JSON.parse((await handler({ httpMethod: 'GET', headers: { authorization: 'Bearer fake' }, queryStringParameters: { keys: 'en_batch_writer' } })).body);
+    assert.deepStrictEqual([row.value, row.version, row.deleted, row.updatedBy], [{ n: 1 }, 1, false, 'userb@example.invalid']);
+    assert.ok(Date.parse(row.updatedAt) > 0, 'the time of the save');
+    console.log('PASS H15 GET ?keys= gives the account and the time of the last save of each value');
+  }
 
   console.log('PASS H13b the history route refuses an untracked key (400), a missing record (400) and a request with no token (401)');
 

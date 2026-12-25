@@ -251,6 +251,27 @@ async function syncedBrowser(srv) {
     assert.ok(arch.some((e) => e.archivedAt === new Date(1700000000000).toISOString()), 'the time of the held entry is kept');
   });
 
+  await t('a save that waited replaces a newer value of another user -> the history names that user and the time', async () => {
+    const KEY = 'en_budget_waited';
+    const srv = makeServer({ [KEY]: { n: 'THEIRS' } });
+    Object.assign(srv.rows[KEY], { version: 5, updatedBy: 'other@example.invalid', updatedAt: '2030-01-02T03:04:05.000Z' });
+    const store = {};
+    store[KEY] = JSON.stringify({ n: 'MINE' });
+    store.ch_sync_queue = JSON.stringify([
+      { id: 'q1', key: KEY, owner: { id: 'u1', email: 'u1@example.invalid' }, value: { n: 'MINE' }, deleted: false, cause: 'Test: edit', baseVersion: 2, ts: 1700000000000 },
+    ]);
+    const B = browser(srv, store);
+    await B.DB.warmCache();
+    await B.DB.__t._hydrate();
+    await B.DB.__t._drainQueueOnce();
+    await tick(80);
+    const replaced = B.DB.getConflictArchive().filter((e) => e.key === KEY && e.losingSide === 'server');
+    assert.strictEqual(replaced.length, 1, 'one entry for the replaced value');
+    assert.deepStrictEqual(clone(replaced[0].losingValue), { n: 'THEIRS' });
+    assert.strictEqual(replaced[0].owner.email, 'other@example.invalid', 'the user who saved the replaced value');
+    assert.ok(JSON.stringify(replaced[0]).includes('2030-01-02T03:04:05.000Z'), 'the time of that save');
+  });
+
   await t('conflict history text: server row deleted -> says another user deleted it', async () => {
     const ui = fs.readFileSync(path.join(ROOT, 'app', 'sync-ui.js'), 'utf8');
     const m = ui.match(/entry\.winningSide === 'local' && entry\.losingSide === 'server' && entry\.losingDeleted\) \{\s*text = (.+)/);

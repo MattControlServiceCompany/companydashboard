@@ -522,7 +522,7 @@ async function handleBatchGet(keysParam) {
     .filter(Boolean);
   if (!keys.length) return respond(400, { error: 'Empty ?keys=' });
   const quoted = keys.map((k) => encodeURIComponent(`"${k.replace(/["\\]/g, '\\$&')}"`)).join(',');
-  const res = await fetch(`${SUPABASE_URL}/rest/v1/kv?key=in.(${quoted})&select=key,value,version,deleted`, {
+  const res = await fetch(`${SUPABASE_URL}/rest/v1/kv?key=in.(${quoted})&select=key,value,version,deleted,updated_by,updated_at`, {
     headers: pgHeaders(),
   });
   if (!res.ok) {
@@ -532,7 +532,7 @@ async function handleBatchGet(keysParam) {
   const rows = await res.json();
   return respond(
     200,
-    rows.map((r) => ({ key: r.key, value: r.value, version: r.version, deleted: !!r.deleted })),
+    rows.map((r) => ({ key: r.key, value: r.value, version: r.version, deleted: !!r.deleted, updatedBy: splitWriter(r.updated_by).account, updatedAt: r.updated_at })),
   );
 }
 

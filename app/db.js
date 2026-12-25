@@ -3006,8 +3006,8 @@ const DB = (() => {
           version: row.version,
           hash: row.hash || m.hash || null,
           deleted: false,
-          updatedBy: row.updatedBy || row.updated_by,
-          updatedAt: row.updatedAt || row.updated_at,
+          updatedBy: row.updatedBy,
+          updatedAt: row.updatedAt,
         };
       }
       if (!_syncQueue.some((e) => e.id === entry.id)) continue; // sent or replaced meanwhile
