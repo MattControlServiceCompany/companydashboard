@@ -1241,8 +1241,7 @@ const ok = (body) => ({ ok: true, status: 200, json: async () => body });
         .split('\r')
         .join('');
       assert.ok(
-        /_pdfWithAuthRetry\(\(\) => _pdfUploadCommit/.test(core) &&
-          /_pdfWithAuthRetry\(\(\) => _pdfDeleteCommit/.test(core),
+        /_pdfWithAuthRetry\(\(\) => _pdfUploadCommit/.test(core),
         'pdf drain wrapped',
       );
       await L.DB.__t._checkForRemoteChanges();
@@ -2132,7 +2131,6 @@ const ok = (body) => ({ ok: true, status: 200, json: async () => body });
       '_pdfQueueLoad',
       '_pdfQueueSave',
       '_pdfReadLocal',
-      '_pdfDeleteCommit',
       '_pdfUploadCommit',
       '_pdfWithAuthRetry',
       'console',
@@ -2144,11 +2142,6 @@ const ok = (body) => ({ ok: true, status: 200, json: async () => body });
         queue = q;
       },
       (opts && opts.readLocal) || (async () => 'base64'),
-      async (k) => {
-        sent.push('delete ' + k + ' as ' + user.tag);
-        await onSend(k, user);
-        return { status: 'ok' };
-      },
       async (k) => {
         sent.push('upload ' + k + ' as ' + user.tag);
         await onSend(k, user);
@@ -2165,7 +2158,7 @@ const ok = (body) => ({ ok: true, status: 200, json: async () => body });
     assert.strictEqual(SC.classifyKey('ch_pdf_sync_queue'), 'local-only');
   });
   await t('PDF drain: a failed read of the file store keeps the entry; a file that is gone is written to the event log', async () => {
-    const own = (id, key) => ({ id, type: 'upload', key, owner: { id: 'A' } });
+    const own = (id, key) => ({ id, key, owner: { id: 'A' } });
     const r = await runPdfDrain('A', [own(1, 'pdf-unreadable'), own(2, 'pdf-gone'), own(3, 'pdf-here')], {
       readLocal: async (key) => {
         if (key === 'pdf-unreadable') throw new Error('store closed');
@@ -2180,10 +2173,10 @@ const ok = (body) => ({ ok: true, status: 200, json: async () => body });
     "fix 9: PDF drain claims no-owner and own-hint entries for the verified user; skips every other user's entry",
     async () => {
       const r = await runPdfDrain('u1', [
-        { id: 'p1', type: 'upload', key: 'pdf-a' }, // older build: no owner tag
-        { id: 'p2', type: 'upload', key: 'pdf-b', owner: { id: null, hintId: 'u1' } }, // queued signed out, u1 was last here
-        { id: 'p3', type: 'delete', key: 'pdf-c', owner: { id: 'u2' } }, // another user's
-        { id: 'p4', type: 'upload', key: 'pdf-d', owner: { id: null, hintId: 'u2' } }, // another user's hint
+        { id: 'p1', key: 'pdf-a' }, // older build: no owner tag
+        { id: 'p2', key: 'pdf-b', owner: { id: null, hintId: 'u1' } }, // queued signed out, u1 was last here
+        { id: 'p3', key: 'pdf-c', owner: { id: 'u2' } }, // another user's
+        { id: 'p4', key: 'pdf-d', owner: { id: null, hintId: 'u2' } }, // another user's hint
       ]);
       assert.deepStrictEqual(r.sent, ['upload pdf-a', 'upload pdf-b']);
       assert.deepStrictEqual(
@@ -2197,8 +2190,8 @@ const ok = (body) => ({ ok: true, status: 200, json: async () => body });
   );
   await t('fix 9: PDF drain with no verified user sends nothing and changes nothing', async () => {
     const entries = [
-      { id: 'p1', type: 'upload', key: 'pdf-a' },
-      { id: 'p2', type: 'upload', key: 'pdf-b', owner: { id: 'u1' } },
+      { id: 'p1', key: 'pdf-a' },
+      { id: 'p2', key: 'pdf-b', owner: { id: 'u1' } },
     ];
     const r = await runPdfDrain(null, entries);
     assert.deepStrictEqual(r.sent, []);
@@ -2209,9 +2202,9 @@ const ok = (body) => ({ ok: true, status: 200, json: async () => body });
     "7b: user switches A -> B during the first send: the rest of A's entries are never sent with B's token",
     async () => {
       const entries = [
-        { id: 1, type: 'delete', key: 'pdf-1', owner: { id: 'A' } },
-        { id: 2, type: 'delete', key: 'pdf-2', owner: { id: 'A' } },
-        { id: 3, type: 'upload', key: 'pdf-3', owner: { id: 'A' } },
+        { id: 1, key: 'pdf-1', owner: { id: 'A' } },
+        { id: 2, key: 'pdf-2', owner: { id: 'A' } },
+        { id: 3, key: 'pdf-3', owner: { id: 'A' } },
       ];
       const r = await runPdfDrain('A', entries, {
         onSend: async (k, user) => {
@@ -2222,7 +2215,7 @@ const ok = (body) => ({ ok: true, status: 200, json: async () => body });
           }
         },
       });
-      assert.deepStrictEqual(r.sentAs, ['delete pdf-1 as tok-A'], 'only the send that started as A');
+      assert.deepStrictEqual(r.sentAs, ['upload pdf-1 as tok-A'], 'only the send that started as A');
       assert.ok(!r.sentAs.some((s) => / as tok-B$/.test(s)), "nothing sent with B's token");
       assert.deepStrictEqual(
         r.queue.map((e) => e.id),
@@ -2237,7 +2230,7 @@ const ok = (body) => ({ ok: true, status: 200, json: async () => body });
     },
   );
   await t('7b: user switches during the local PDF read (before the upload): the upload is not sent', async () => {
-    let queue = [{ id: 1, type: 'upload', key: 'pdf-1', owner: { id: 'A' } }];
+    let queue = [{ id: 1, key: 'pdf-1', owner: { id: 'A' } }];
     const sent = [];
     const user = { id: 'A' };
     const { DB } = load({ mode: 'on', syncHost: true, fetchImpl: async () => ok([]) });
@@ -2246,7 +2239,6 @@ const ok = (body) => ({ ok: true, status: 200, json: async () => body });
       '_pdfQueueLoad',
       '_pdfQueueSave',
       '_pdfReadLocal',
-      '_pdfDeleteCommit',
       '_pdfUploadCommit',
       '_pdfWithAuthRetry',
       'console',
@@ -2262,10 +2254,6 @@ const ok = (body) => ({ ok: true, status: 200, json: async () => body });
         return 'base64';
       }, // the switch lands while the blob is read
       async (k) => {
-        sent.push('delete ' + k);
-        return { status: 'ok' };
-      },
-      async (k) => {
         sent.push('upload ' + k);
         return { status: 'ok' };
       },
@@ -2278,10 +2266,10 @@ const ok = (body) => ({ ok: true, status: 200, json: async () => body });
   });
   await t('7b: same user throughout: every own entry is sent and removed (no regression)', async () => {
     const r = await runPdfDrain('A', [
-      { id: 1, type: 'delete', key: 'pdf-1', owner: { id: 'A' } },
-      { id: 2, type: 'upload', key: 'pdf-2', owner: { id: 'A' } },
+      { id: 1, key: 'pdf-1', owner: { id: 'A' } },
+      { id: 2, key: 'pdf-2', owner: { id: 'A' } },
     ]);
-    assert.deepStrictEqual(r.sent, ['delete pdf-1', 'upload pdf-2']);
+    assert.deepStrictEqual(r.sent, ['upload pdf-1', 'upload pdf-2']);
     assert.deepStrictEqual(r.queue, []);
   });
   await t(

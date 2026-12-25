@@ -46,7 +46,7 @@ const ok = (c, m) => {
       const w = syncOn ? 'sync ON' : 'sync OFF';
       const r = await page.evaluate(async (on) => {
         window.__enq = [];
-        window._pdfEnqueue = (t, k) => window.__enq.push(t + ':' + k);
+        window._pdfEnqueue = (k) => window.__enq.push(k);
         window.CH_AUTH.isSyncHost = () => on;
         window.CH_AUTH.backendMode = () => (on ? 'on' : 'off');
         const realNow = Date.now;

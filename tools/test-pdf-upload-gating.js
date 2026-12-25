@@ -86,7 +86,7 @@ const ok = (c, m) => {
 const stub = (page, syncOn) =>
   page.evaluate((on) => {
     window.__enq = [];
-    window._pdfEnqueue = (t, k) => window.__enq.push(t + ':' + k);
+    window._pdfEnqueue = (k) => window.__enq.push(k);
     window.CH_AUTH.isSyncHost = () => on;
     window.CH_AUTH.backendMode = () => (on ? 'on' : 'off');
   }, syncOn);
@@ -154,7 +154,7 @@ async function extractOnly(page, url, files, syncOn) {
       // Save: the shared store used by every save path
       const key = await page.evaluate(() => _ensureBatchPdfStored(window._pdfMultiBills));
       e = await enq(page);
-      ok(e.length === one && (!syncOn || e[0] === 'upload:' + key), w + ': single save enqueues ' + one + ' upload for its key (' + e.join(',') + ')');
+      ok(e.length === one && (!syncOn || e[0] === key), w + ': single save enqueues ' + one + ' upload for its key (' + e.join(',') + ')');
       await page.evaluate(() => _ensureBatchPdfStored(window._pdfMultiBills));
       ok((await enq(page)).length === one, w + ': saving again adds no upload (' + (await enq(page)).length + ')');
       await reset(page);
@@ -196,7 +196,7 @@ async function extractOnly(page, url, files, syncOn) {
         return out;
       });
       e = await enq(page);
-      ok(e.length === one * 2 && (!syncOn || keys.every((k) => e.includes('upload:' + k))), w + ': batch save enqueues ' + one + ' upload per saved bill file (' + e.join(',') + ')');
+      ok(e.length === one * 2 && (!syncOn || keys.every((k) => e.includes(k))), w + ': batch save enqueues ' + one + ' upload per saved bill file (' + e.join(',') + ')');
     }
   } finally {
     await ctx.close();

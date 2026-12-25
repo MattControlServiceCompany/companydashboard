@@ -77,8 +77,7 @@ function _openPdfDB() {
    addressed-ish, immutable, no versions/CAS... pdfStore() gains the same
    gated write-through tail as DB.set: local IDB first, then queued upload
    with the same retry queue + unsynced pill. pdfLoad() miss -> pdf-sync GET
-   -> cache locally -> return. pdfDelete -> server delete when the bill is
-   deleted.") and pdf-sync.js's file header (this branch), which documents
+   -> cache locally -> return.") and pdf-sync.js's file header (this branch), which documents
    the exact GET/PUT single-shot-vs-chunked protocol implemented below.
 
    REUSE NOTE (flagged, not silently built as a silent fork): app/db.js's kv
@@ -103,7 +102,7 @@ function _openPdfDB() {
    shared array was not possible without editing db.js.
 */
 const PDF_SYNC_URL = '/.netlify/functions/pdf-sync';
-const PDF_QUEUE_KEY = 'ch_pdf_sync_queue'; // local-only (app/sync-classification.js) — durable retry queue for PDF uploads/deletes
+const PDF_QUEUE_KEY = 'ch_pdf_sync_queue'; // local-only (app/sync-classification.js) — durable retry queue for file uploads
 // MUST mirror netlify/functions/pdf-sync.js's SINGLE_SHOT_LIMIT_BYTES/CHUNK_SIZE
 // exactly (its file header: "4MB raw -> ~5.33MB base64, safely under Netlify's
 // ~6MB synchronous-Function body cap"; "3MB raw -> ~4MB base64 per chunk").
@@ -170,18 +169,17 @@ function _pdfQueueSave(queue) {
 function _pdfQueueGenId() {
   return Date.now() + '-' + Math.random().toString(36).slice(2, 8);
 }
-// Number of PDF actions not yet sent (read by app/sync-ui.js before a reload).
+// Number of files not yet sent (read by app/sync-ui.js before a reload).
 window.pdfQueueDepth = () => _pdfQueueLoad().length;
 // Coalesce to the latest pending action per key — same reasoning as db.js's
 // _enqueueWrite (whole-value/whole-blob replace pattern; replaying a stale
 // queued action after a newer one exists for the same key would regress
-// state on reconnect). PDFs are write-once, so in practice a key only ever
-// has one meaningful action queued at a time (upload, or later a delete).
-function _pdfEnqueue(type, key) {
+// state on reconnect).
+function _pdfEnqueue(key) {
   const queue = _pdfQueueLoad().filter((e) => e.key !== key);
   // Owner tag: the SAME rule as the kv queue (db.js _queueOwner: verified id, or the
   // last verified user as a hint when signed out). Another user never sends it.
-  queue.push({ id: _pdfQueueGenId(), type, key, ts: Date.now(), owner: window.DB.queueOwner() });
+  queue.push({ id: _pdfQueueGenId(), key, ts: Date.now(), owner: window.DB.queueOwner() });
   _pdfQueueSave(queue);
   _pdfKickDrain();
 }
@@ -285,39 +283,6 @@ async function _pdfDownload(key) {
   return _pdfBytesToBase64(combined);
 }
 
-// Attempts a server-side delete. KNOWN GAP (flagged, not guessed): on this
-// branch netlify/functions/pdf-sync.js's exports.handler implements ONLY GET
-// and PUT — any other httpMethod (including DELETE) returns 405 (see its
-// final `return respond(405, ...)` fallthrough). There is no server-side
-// delete route yet, and building one is out of scope here (touching
-// pdf-sync.js was explicitly excluded from this task). A 405 is therefore
-// treated as TERMINAL (dropped from the queue, loudly logged) rather than
-// retried forever — the PDF blob remains orphaned server-side (harmless:
-// PDFs are write-once/content-addressed, so an orphan is inert dead weight,
-// not a correctness bug) until pdf-sync.js grows a delete endpoint.
-async function _pdfDeleteCommit(key) {
-  let res;
-  try {
-    res = await fetch(PDF_SYNC_URL, {
-      method: 'DELETE',
-      headers: Object.assign({ 'content-type': 'application/json' }, _pdfAuthHeaders()),
-      body: JSON.stringify({ key }),
-    });
-  } catch (e) {
-    return { status: 'network-error', error: e };
-  }
-  if (res.status === 200) return { status: 'ok' };
-  if (res.status === 404) return { status: 'terminal' };
-  if (res.status === 405) {
-    console.warn(
-      '[pdfSync] Server delete not supported by pdf-sync.js on this branch (405) — key left orphaned server-side, dropping from local retry queue:',
-      key,
-    );
-    return { status: 'terminal', unsupported: true };
-  }
-  return { status: 'error', httpStatus: res.status };
-}
-
 // Local-only cache write for a value that just came FROM the server (pdfLoad
 // fallback) — deliberately bypasses pdfStore()'s enqueue step (nothing new
 // to upload; re-queuing it would just re-upload identical content back to
@@ -357,23 +322,19 @@ async function _pdfDrainQueueLocked() {
     if (!window.DB.entryBelongsTo(entry, me)) continue; // another user's entry: never sent
     let result;
     try {
-      if (entry.type === 'delete') {
-        result = await _pdfWithAuthRetry(() => _pdfDeleteCommit(entry.key));
+      // Re-read the local IDB copy at drain time (the durable source of
+      // truth already written by pdfStore's local-first write) rather than
+      // duplicating the blob into the queue entry itself.
+      // A read that fails throws: the entry waits for the next drain.
+      const base64 = await _pdfReadLocal(entry.key);
+      if (_pdfUserChanged(me)) return;
+      if (!base64) {
+        // The file is not in this browser any more, so it can never be sent from here.
+        console.warn('[pdfSync] The file is not in this browser, nothing to send:', entry.key);
+        if (window.chLog) window.chLog('file-not-sent', { key: entry.key });
+        result = { status: 'ok' };
       } else {
-        // Re-read the local IDB copy at drain time (the durable source of
-        // truth already written by pdfStore's local-first write) rather than
-        // duplicating the blob into the queue entry itself.
-        // A read that fails throws: the entry waits for the next drain.
-        const base64 = await _pdfReadLocal(entry.key);
-        if (_pdfUserChanged(me)) return;
-        if (!base64) {
-          // The file is not in this browser any more, so it can never be sent from here.
-          console.warn('[pdfSync] The file is not in this browser, nothing to send:', entry.key);
-          if (window.chLog) window.chLog('file-not-sent', { key: entry.key });
-          result = { status: 'ok' };
-        } else {
-          result = await _pdfWithAuthRetry(() => _pdfUploadCommit(entry.key, base64));
-        }
+        result = await _pdfWithAuthRetry(() => _pdfUploadCommit(entry.key, base64));
       }
     } catch (e) {
       result = { status: 'network-error', error: e };
@@ -421,8 +382,8 @@ async function _pdfDrainQueueOnce() {
   }
 }
 function _pdfKickDrain() {
-  // Fire-and-forget — never block the caller (pdfStore/pdfDelete already
-  // returned their local-write result before this runs).
+  // Fire-and-forget — never block the caller (pdfStore already
+  // returned its local-write result before this runs).
   _pdfDrainQueueOnce().catch((e) => console.warn('[pdfSync] Queue drain error:', e));
 }
 if (typeof window !== 'undefined') {
@@ -465,7 +426,7 @@ function _pdfLocalOnlySet(key, on) {
 function pdfEnsureUploaded(key) {
   if (!key || !_pdfLocalOnlyKeys().includes(key)) return false;
   _pdfLocalOnlySet(key, false);
-  if (_pdfShouldQueueUpload()) _pdfEnqueue('upload', key);
+  if (_pdfShouldQueueUpload()) _pdfEnqueue(key);
   return true;
 }
 // opts.localOnly: keep the blob on this browser, no server upload (extraction preview). A save calls pdfEnsureUploaded.
@@ -497,7 +458,7 @@ async function pdfStore(id, base64, opts) {
   if (_pdfLocalOnlyKeys().includes(id)) _pdfLocalOnlySet(id, false);
   if (_pdfShouldQueueUpload()) {
     try {
-      _pdfEnqueue('upload', id);
+      _pdfEnqueue(id);
     } catch (e) {
       console.warn('[pdfSync] pdfStore enqueue failed:', id, e);
     }
@@ -538,6 +499,8 @@ async function pdfLoad(id) {
     return null;
   }
 }
+// Removes the copy in this browser. The shared copy stays: more than one record can point at one stored file, so a delete from one
+// place cannot know that no other record uses it.
 async function pdfDelete(id) {
   let ok;
   try {
@@ -551,16 +514,9 @@ async function pdfDelete(id) {
   } catch (e) {
     return false;
   }
-  // --- Phase 2c: propagate delete to the server (see _pdfDeleteCommit's
-  // KNOWN GAP note — pdf-sync.js has no DELETE route on this branch yet). ---
-  const mode = window.CH_AUTH.backendMode();
-  if (mode === 'on') {
-    try {
-      _pdfEnqueue('delete', id);
-    } catch (e) {
-      console.warn('[pdfSync] pdfDelete enqueue failed:', id, e);
-    }
-  }
+  // An upload of this file that still waits has nothing to send any more.
+  const waiting = _pdfQueueLoad();
+  if (waiting.some((entry) => entry.key === id)) _pdfQueueSave(waiting.filter((entry) => entry.key !== id));
   return ok;
 }
 window.addEventListener('pagehide', function () {

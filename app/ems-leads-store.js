@@ -13,12 +13,8 @@
 // list db.js uses; shown in the Sync status panel).
 //
 // Concurrent edits: the leads list is ONE shared record (ems_leads_v1). db.js
-// writes it with a version check. If two users save from the same base version,
-// the second save gets a 409 and db.js shows its conflict modal. The losing
-// version is archived first, so nothing is lost silently. db.js has no
-// per-record merge entry (UNION_KEY_CONFIG) for ems_leads_v1 yet, so the modal
-// has no "Keep both" button for two added leads. See the report for the one
-// db.js entry that would add it.
+// writes it with a version check and merges two saves by lead id
+// (UNION_KEY_CONFIG), so two users can change different leads at the same time.
 
 const EmsLeadsStore = (() => {
   const KEYS = { leads: 'ems_leads_v1', fields: 'ems_field_defs', types: 'ems_client_types' };
