@@ -7523,17 +7523,7 @@
           top: 2px;
           left: 50%;
         }
-        /* .ma-meter-bar's 2nd child (History/Edit/Clear Bills/delete buttons, fixed-size,
-           flex-shrink:0, no class) never actually wraps to its own line even though the
-           bar has flex-wrap:wrap -- .ma-meter-pills is flex:1 with min-width:0, so the
-           browser satisfies the single line by shrinking pills toward 0 instead of
-           wrapping the fixed-size button group away. Force pills to claim the full row
-           (flex-basis 100%) so the button group can no longer fit beside it and wraps to
-           its own row below; give the button group its own wrap too in case 4 buttons
-           still don't all fit one line at 390px. */
-        .ma-meter-pills {
-          flex: 1 1 100%;
-        }
+        /* the buttons of the meter line (on their own line here) go to a second line when they do not fit */
         .ma-meter-bar > div:not(.ma-meter-pills) {
           flex-wrap: wrap;
           width: 100%;
@@ -8373,7 +8363,7 @@
         display: flex;
         flex-wrap: wrap;
         gap: 6px;
-        flex: 1;
+        flex: 1 1 340px; /* wider than one meter: with less room the buttons go to the next line, the meters are not cut */
         min-width: 0;
         /* Task 5b follow-up: at phone width (390px reference) the buildings nav column
            leaves this row only ~94-130px, narrower than a single meter pill's own
@@ -17218,7 +17208,7 @@
     <script src="computations/integrity-check.js?v=909f8337"></script>
     <script src="app/integrity-check-view.js?v=2f16fe3d"></script>
     <script src="app/pipeline-diagram.js?v=1bf026ea"></script>
-    <script src="app/csv-import.js?v=6a54c2af"></script>
+    <script src="app/csv-import.js?v=c210bae6"></script>
     <script src="app/bill-pdf-attach.js?v=0f1f86bd"></script>
     <script src="app/meter-autocreate.js?v=b907fd30"></script>
     <script src="app/bill-corrections-review.js?v=cf9c545d"></script>
@@ -17244,7 +17234,7 @@
     <script src="app/report-engine-woodland.js?v=22a6e497"></script>
     <script src="app/report-preview.js?v=f225499b"></script>
     <script src="app/report-pdf.js?v=15e99f61"></script>
-    <script src="app/presented-savings.js?v=660dd42f"></script>
+    <script src="app/presented-savings.js?v=0fdcdfc5"></script>
     <script src="app/data/bas-weather-bins.js?v=44a36437"></script>
     <script src="app/calc-autofill.js?v=7e902f22"></script>
     <script src="app/calculators.js?v=b09324d0"></script>
@@ -17253,8 +17243,8 @@
     <script src="app/ecm-calculators.js?v=6c691360"></script>
     <script src="app/data/point-types-agreed.js"></script>
     <script src="app/equipment-matrix.js?v=44f7baf4"></script>
-    <script src="app/equipment-checklist.js?v=817d68fe"></script>
-    <script src="app/bas-backup.js?v=5d37b6cc"></script>
+    <script src="app/equipment-checklist.js?v=dab3c48d"></script>
+    <script src="app/bas-backup.js?v=489452c4"></script>
     <script src="app/setup-steps.js?v=ce3010c7"></script>
     <!-- soo-generator.js (SOO Phase 1, item 3f1415af): reads points/config flags via the
          EXISTING emGetNormalizedPoints/emComputeCompliance/emLoadEquipConfigFlags (equipment-

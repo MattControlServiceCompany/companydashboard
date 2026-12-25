@@ -2206,7 +2206,7 @@ function showBillSplitPanel(mid, billId, evt) {
   for (const e of _billSchemaFor(m.commodity)) {
     if (e.section) {
       if (curSection) formHtml += '</div>';
-      formHtml += `<div style="font-size:11px;font-weight:700;color:var(--text3);text-transform:uppercase;letter-spacing:.6px;margin-top:8px;border-bottom:1px solid var(--border);padding-bottom:4px">${e.section}</div><div style="display:grid;grid-template-columns:1fr 1fr;gap:6px 12px">`;
+      formHtml += `<div style="font-size:11px;font-weight:700;color:var(--text3);text-transform:uppercase;letter-spacing:.6px;margin-top:8px;border-bottom:1px solid var(--border);padding-bottom:4px">${e.section}</div><div style="display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:6px 12px">`;
       curSection = e.section;
       continue;
     }
@@ -2221,7 +2221,7 @@ function showBillSplitPanel(mid, billId, evt) {
   if (curSection) formHtml += '</div>';
   formHtml += '</div>';
 
-  const splitHtml = `
+  const splitHtml = `<div style="padding:0 14px">
           <div style="display:flex;align-items:center;gap:8px;padding:10px 0;border-bottom:1px solid var(--border);margin-bottom:10px">
             <button class="btn btn-ghost btn-sm" onclick="renderMeterWorkspace()">← Back to Bills</button>
             <span style="font-size:13px;font-weight:700">${m.commodity || 'Meter'} · ${period}</span>
@@ -2244,7 +2244,7 @@ function showBillSplitPanel(mid, billId, evt) {
                   : `<div style="flex:1;display:flex;align-items:center;justify-content:center;border:1px solid var(--border);border-radius:6px;background:var(--s2);color:var(--text3);font-size:13px">No source PDF available for this bill</div>`
               }
             </div>
-          </div>`;
+          </div></div>`;
   pane.innerHTML = splitHtml;
   _billPanelInitial = {};
   for (const e of schema) {
