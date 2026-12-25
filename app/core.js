@@ -92,9 +92,9 @@ function _openPdfDB() {
    actual PUBLIC, already-shared persistence surface — `sset`/`sget` above
    (== `window.DB.get`/`window.DB.set` once ready, the same IndexedDB
    durability db.js's own queue is built on) — for a second, PDF-shaped
-   queue at the local-only key `ch_pdf_sync_queue` (the blanket `ch_` rule in
-   app/sync-classification.js already excludes any `ch_*` key from kv
-   replication, so this needed zero changes there), and reuses the SAME auth
+   queue at the local-only key `ch_pdf_sync_queue` (listed in
+   PER_USER_CH_ENGINE_EXCLUSIONS, app/sync-classification.js: the files are only
+   in the browser that queued them), and reuses the SAME auth
    seam `window.CH_AUTH` (app/ch-auth.js) that db.js's `_authHeaders()`
    reads, via an equivalent header-builder below. Web-Locks single-owner
    draining and coalesce-by-key semantics are reproduced from db.js's design
@@ -103,7 +103,7 @@ function _openPdfDB() {
    shared array was not possible without editing db.js.
 */
 const PDF_SYNC_URL = '/.netlify/functions/pdf-sync';
-const PDF_QUEUE_KEY = 'ch_pdf_sync_queue'; // local-only (blanket ch_ rule) — durable retry queue for PDF uploads/deletes
+const PDF_QUEUE_KEY = 'ch_pdf_sync_queue'; // local-only (app/sync-classification.js) — durable retry queue for PDF uploads/deletes
 // MUST mirror netlify/functions/pdf-sync.js's SINGLE_SHOT_LIMIT_BYTES/CHUNK_SIZE
 // exactly (its file header: "4MB raw -> ~5.33MB base64, safely under Netlify's
 // ~6MB synchronous-Function body cap"; "3MB raw -> ~4MB base64 per chunk").
@@ -363,10 +363,14 @@ async function _pdfDrainQueueLocked() {
         // Re-read the local IDB copy at drain time (the durable source of
         // truth already written by pdfStore's local-first write) rather than
         // duplicating the blob into the queue entry itself.
-        const base64 = await pdfLoad(entry.key);
+        // A read that fails throws: the entry waits for the next drain.
+        const base64 = await _pdfReadLocal(entry.key);
         if (_pdfUserChanged(me)) return;
         if (!base64) {
-          result = { status: 'ok' }; // nothing local left to upload — drop silently
+          // The file is not in this browser any more, so it can never be sent from here.
+          console.warn('[pdfSync] The file is not in this browser, nothing to send:', entry.key);
+          if (window.chLog) window.chLog('file-not-sent', { key: entry.key });
+          result = { status: 'ok' };
         } else {
           result = await _pdfWithAuthRetry(() => _pdfUploadCommit(entry.key, base64));
         }
@@ -500,17 +504,21 @@ async function pdfStore(id, base64, opts) {
   }
   return ok;
 }
+// The file in this browser, or null when this browser does not have it. Throws when the store cannot be read.
+async function _pdfReadLocal(id) {
+  const db = await _openPdfDB();
+  return await new Promise((resolve, reject) => {
+    const tx = db.transaction(_pdfDB.STORE, 'readonly');
+    const req = tx.objectStore(_pdfDB.STORE).get(id);
+    req.onsuccess = () => resolve(req.result || null);
+    req.onerror = () => reject(req.error);
+  });
+}
 async function pdfLoad(id) {
   let local = null;
   let localFailed = false;
   try {
-    const db = await _openPdfDB();
-    local = await new Promise((resolve, reject) => {
-      const tx = db.transaction(_pdfDB.STORE, 'readonly');
-      const req = tx.objectStore(_pdfDB.STORE).get(id);
-      req.onsuccess = () => resolve(req.result || null);
-      req.onerror = () => reject(req.error);
-    });
+    local = await _pdfReadLocal(id);
   } catch (e) {
     console.warn('pdfLoad failed:', e);
     localFailed = true;

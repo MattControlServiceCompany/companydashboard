@@ -2121,15 +2121,17 @@ const ok = (body) => ({ ok: true, status: 200, json: async () => body });
     const user = { id: me, tag: 'tok-' + me };
     const onSend = (opts && opts.onSend) || (() => {});
     const { DB } = load({ mode: 'on', syncHost: true, fetchImpl: async () => ok([]) });
+    const logged = [];
     const win = {
       CH_AUTH: { getUserId: () => user.id, backendMode: () => 'on' },
       DB: { entryBelongsTo: DB.entryBelongsTo },
+      chLog: (kind, detail) => logged.push(kind + ' ' + detail.key),
     };
     const drain = new Function(
       'window',
       '_pdfQueueLoad',
       '_pdfQueueSave',
-      'pdfLoad',
+      '_pdfReadLocal',
       '_pdfDeleteCommit',
       '_pdfUploadCommit',
       '_pdfWithAuthRetry',
@@ -2141,7 +2143,7 @@ const ok = (body) => ({ ok: true, status: 200, json: async () => body });
       (q) => {
         queue = q;
       },
-      async () => 'base64',
+      (opts && opts.readLocal) || (async () => 'base64'),
       async (k) => {
         sent.push('delete ' + k + ' as ' + user.tag);
         await onSend(k, user);
@@ -2156,8 +2158,24 @@ const ok = (body) => ({ ok: true, status: 200, json: async () => body });
       { warn() {} },
     );
     await drain();
-    return { queue, sent: sent.map((s) => s.replace(/ as tok-\w+$/, '')), sentAs: sent };
+    return { queue, sent: sent.map((s) => s.replace(/ as tok-\w+$/, '')), sentAs: sent, logged };
   };
+  await t('the list of files to send stays in the browser that holds the files', async () => {
+    const SC = require('./app/sync-classification.js');
+    assert.strictEqual(SC.classifyKey('ch_pdf_sync_queue'), 'local-only');
+  });
+  await t('PDF drain: a failed read of the file store keeps the entry; a file that is gone is written to the event log', async () => {
+    const own = (id, key) => ({ id, type: 'upload', key, owner: { id: 'A' } });
+    const r = await runPdfDrain('A', [own(1, 'pdf-unreadable'), own(2, 'pdf-gone'), own(3, 'pdf-here')], {
+      readLocal: async (key) => {
+        if (key === 'pdf-unreadable') throw new Error('store closed');
+        return key === 'pdf-gone' ? null : 'base64';
+      },
+    });
+    assert.deepStrictEqual(r.sent, ['upload pdf-here']);
+    assert.deepStrictEqual(r.queue.map((e) => e.key), ['pdf-unreadable'], 'the entry that could not be read waits');
+    assert.deepStrictEqual(r.logged, ['file-not-sent pdf-gone']);
+  });
   await t(
     "fix 9: PDF drain claims no-owner and own-hint entries for the verified user; skips every other user's entry",
     async () => {
@@ -2227,7 +2245,7 @@ const ok = (body) => ({ ok: true, status: 200, json: async () => body });
       'window',
       '_pdfQueueLoad',
       '_pdfQueueSave',
-      'pdfLoad',
+      '_pdfReadLocal',
       '_pdfDeleteCommit',
       '_pdfUploadCommit',
       '_pdfWithAuthRetry',

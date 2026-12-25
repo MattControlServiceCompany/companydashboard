@@ -265,6 +265,11 @@ const SyncClassification = (() => {
       note: 'db.js SYNC_QUEUE_KEY — durable offline-write retry queue (write-through via _rawSet, bypasses replication entirely). Engine-internal, must never sync at all.',
     },
     {
+      pattern: 'ch_pdf_sync_queue',
+      prefix: false,
+      note: 'app/core.js PDF_QUEUE_KEY — the bill PDFs, pictures and trend files that wait to be sent. Only the browser that queued a file holds the file, so the list stays in that browser: a second browser of the same user would find no file and drop the entry for both.',
+    },
+    {
       pattern: 'ch_backend_mode',
       prefix: false,
       note: 'db.js _backendMode()/setBackendMode() — the off|shadow|on kill switch itself. Read/written directly via localStorage today (never through sset/DB.set), excluded here as defense-in-depth so it can never accidentally sync per-user if that ever changes.',
