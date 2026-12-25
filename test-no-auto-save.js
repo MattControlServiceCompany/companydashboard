@@ -13,7 +13,7 @@ const vm = require('vm');
 const read = (f) => fs.readFileSync(path.join(__dirname, f), 'utf8').split('\r').join('');
 const DB_SRC = read('app/db.js').replace(
   '  return {\n    warmCache,',
-  '  return {\n    __t: { _hydrate, _queue: () => _syncQueue },\n    warmCache,',
+  '  return {\n    __t: { _hydrate, _handleAuthIdentityChange, _queue: () => _syncQueue },\n    warmCache,',
 );
 const ok = (body) => ({ ok: true, status: 200, json: async () => body });
 const clone = (v) => JSON.parse(JSON.stringify(v));
@@ -155,8 +155,11 @@ function session(srv, o) {
       await this.DB.warmCache();
       await this.DB.__t._hydrate();
     },
+    identityChanged: () => sandbox.DB.__t._handleAuthIdentityChange(),
   };
 }
+// The stored values of a session, as the `local` option of the next session in the same browser.
+const parsed = (store) => Object.fromEntries(Object.entries(store).map(([k, v]) => [k, JSON.parse(v)]));
 const settle = () => new Promise((r) => setTimeout(r, 60));
 
 let pass = 0;
@@ -472,6 +475,63 @@ const seed = () => ({
     assert.strictEqual(srv.rows['en_sched_actions_1'].value.actions.late, 1);
     assert.strictEqual(srv.rows['en_sched_actions_1'].cause, 'Sync status: Send to all users');
     assert.strictEqual(A.DB.getLocalOnlyKeys().length, 0);
+  });
+
+  await t('A save that stayed in this browser is still listed after a page load, for its author only: another user never sees it or sends it', async () => {
+    const srv = makeServer(Object.assign(seed(), { en_bas_1: { v: 0 } }));
+    const A = session(srv);
+    await A.start();
+    await A.DB.set('en_bas_1', { v: 'late' });
+    await settle();
+    assert.strictEqual(A.store['en_bas_1'], JSON.stringify({ v: 'late' }));
+    // The same person loads the page again.
+    const A2 = session(srv, { local: parsed(A.store) });
+    await A2.start();
+    assert.deepStrictEqual(Array.from(A2.DB.getLocalOnlyKeys()), ['en_bas_1']);
+    assert.strictEqual(A2.DB.get('en_bas_1').v, 'late');
+    // A different person signs in on this browser.
+    const putsBefore = srv.puts.length;
+    const B = session(srv, { local: parsed(A2.store), uid: 'u2', email: 'other@example.invalid' });
+    await B.start();
+    await settle();
+    assert.strictEqual(B.DB.get('en_bas_1').v, 0, 'the other user gets the server copy');
+    assert.strictEqual(B.DB.getLocalOnlyKeys().length, 0);
+    await B.DB.sendLocalOnly();
+    await settle();
+    assert.strictEqual(srv.puts.slice(putsBefore).filter((p) => p.key === 'en_bas_1').length, 0, 'nothing goes out under the wrong name');
+    const kept = B.DB.getConflictArchive().filter((e) => e.key === 'en_bas_1');
+    assert.strictEqual(kept.length, 1);
+    assert.strictEqual(kept[0].reason, 'local-only-other-user');
+    assert.strictEqual(kept[0].losingValue.v, 'late');
+    assert.strictEqual(kept[0].owner.id, 'u1');
+    // The first person loads the page and sends it: the mark is gone from the store too.
+    await A2.DB.sendLocalOnly();
+    await settle();
+    assert.strictEqual(srv.rows['en_bas_1'].value.v, 'late');
+    const A3 = session(srv, { local: parsed(A2.store) });
+    await A3.start();
+    assert.strictEqual(A3.DB.getLocalOnlyKeys().length, 0);
+  });
+
+  await t('A different user signs in on the open page: the click and the running work of the first user cause no save of the second', async () => {
+    const srv = makeServer(seed());
+    const who = { uid: 'u1', email: 'mmiller@example.invalid' };
+    const A = session(srv, who);
+    await A.start();
+    let endWork;
+    const work = A.DB.userWork('Bills: save all selected bills', () => new Promise((resolve) => (endWork = resolve)))();
+    A.later(5 * MINUTE);
+    who.uid = 'u2';
+    who.email = 'other@example.invalid';
+    await A.identityChanged();
+    await settle();
+    const putsBefore = srv.puts.length;
+    endWork();
+    await work;
+    await A.DB.set('en_sched_actions_1', { actions: { a: 1 } });
+    await settle();
+    assert.strictEqual(srv.puts.slice(putsBefore).filter((p) => p.key === 'en_sched_actions_1').length, 0);
+    assert.deepStrictEqual(Array.from(A.DB.getLocalOnlyKeys()), ['en_sched_actions_1']);
   });
 
   await t('Each name in app/user-works.js is a function of the site, and the page loads that file after the file that holds it', () => {

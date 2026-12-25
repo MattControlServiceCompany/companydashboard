@@ -544,7 +544,7 @@
   // over from a prior offline session.
   window.addEventListener('dbReady', function () {
     if (window.DB && typeof window.DB.getQueueDepth === 'function') {
-      setSyncState({ depth: window.DB.getQueueDepth() });
+      setSyncState({ depth: window.DB.getQueueDepth(), localOnly: window.DB.getLocalOnlyKeys().length });
     }
     renderArchiveFullBanner();
   });
@@ -711,6 +711,9 @@
     } else if (r === 'queue-entry-no-owner') {
       text = who + ': an edit that was not sent yet could not be matched to a user, so it was not applied. Download it to see it.';
       button = 'Download the edit';
+    } else if (r === 'local-only-other-user') {
+      text = who + ': a save of ' + ((entry.owner && entry.owner.email) || 'another user') + ' was only in this browser. It was set aside when a different user signed in here. Download it to see it.';
+      button = 'Download the save';
     } else if (entry.winningSide === 'local' && entry.losingSide === 'server' && entry.losingDeleted) {
       text = who + ': another user deleted this on ' + when + '. Your later save was kept.';
       button = 'Download your version';
