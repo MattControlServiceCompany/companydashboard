@@ -2805,7 +2805,7 @@ const ok = (body) => ({ ok: true, status: 200, json: async () => body });
     const els = {};
     const docHandlers = {};
     const doc = {
-      querySelector: () => null,
+      querySelector: (q) => (q === '.sb-version' ? st.versionLine || null : null), // the sidebar version line holds the Sync status button
       querySelectorAll: (q) => (/modal|dialog|conflict/.test(q) ? (st.dialog ? [{ getClientRects: () => [1] }] : []) : []),
       getElementById: (id) => els[id] || null,
       createElement: () => mkEl(),
@@ -2832,7 +2832,8 @@ const ok = (body) => ({ ok: true, status: 200, json: async () => body });
       dispatchEvent: (ev) => {
         if (ev.type === 'chRefreshFromStore') (ev.detail.draw === false ? st.listLoads : st.refreshes).push(Array.from(ev.detail.keys));
       },
-      DB: { getQueueDepth: () => st.queue || 0 },
+      DB: { getQueueDepth: () => st.queue || 0, getLocalOnlyKeys: () => st.localOnly || [] },
+      CH_AUTH: { backendMode: () => st.mode || 'on' },
       pdfQueueDepth: () => 0,
       scrollX: 0,
       scrollY: 0,
@@ -3702,6 +3703,21 @@ await t("8l: a load with no edit sends 0 PUT (reload and reopen)", async () => {
     );
     const ui = fs.readFileSync(path.join(__dirname, 'app', 'sync-ui.js'), 'utf8');
     assert.ok(/describeFailure/.test(ui), 'Sync status uses the same describeFailure');
+  });
+  await t('Sync status: the count of saves that only this browser has shows when the sync is on, not with the sync off (nothing can be sent there)', () => {
+    const textAfterStart = (mode) => {
+      const line = { children: [], appendChild(c) { line.children.push(c); } };
+      const st = { mode, localOnly: ['en_bas_1', 'en_bas_2'], versionLine: line };
+      const ui = loadSyncUi(st);
+      ui.fire('dbReady');
+      const texts = [line.children[line.children.length - 1].textContent];
+      st.localOnly = ['en_bas_1'];
+      ui.fire('localOnlyChanged', { keys: st.localOnly });
+      texts.push(line.children[line.children.length - 1].textContent);
+      return JSON.stringify(texts);
+    };
+    assert.strictEqual(textAfterStart('on'), JSON.stringify(['Sync status (2 not sent)', 'Sync status (1 not sent)']));
+    assert.strictEqual(textAfterStart('off'), JSON.stringify(['Sync status', 'Sync status']));
   });
   await t('migration D1: a queued write that keeps failing is listed by key with its HTTP status (413 = permanent)', async () => {
     let code = 500;

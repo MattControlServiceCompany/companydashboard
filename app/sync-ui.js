@@ -537,14 +537,14 @@
     renderOfflineBanner(false);
     var rej = document.getElementById('ch-sync-auth-rejected-banner');
     if (rej) rej.style.display = 'none';
-    setSyncState({ offline: false, refused: false });
+    setSyncState({ offline: false, refused: false, localOnly: _localOnlyKeys().length });
   });
 
   // Initial paint once DB is ready, in case a queue already had entries left
   // over from a prior offline session.
   window.addEventListener('dbReady', function () {
     if (window.DB && typeof window.DB.getQueueDepth === 'function') {
-      setSyncState({ depth: window.DB.getQueueDepth(), localOnly: window.DB.getLocalOnlyKeys().length });
+      setSyncState({ depth: window.DB.getQueueDepth(), localOnly: _localOnlyKeys().length });
     }
     renderArchiveFullBanner();
   });
@@ -814,6 +814,11 @@
     return window.CH_AUTH.backendMode();
   }
 
+  // The saves that only this browser has. With the sync off (GitHub site, demo) nothing can be sent: the list is not shown there.
+  function _localOnlyKeys() {
+    return window.DB && window.DB.getLocalOnlyKeys && _currentBackendMode() === 'on' ? window.DB.getLocalOnlyKeys() : [];
+  }
+
   function _modeLabel(mode) {
     if (mode === 'off') return 'Off (no syncing)';
     if (mode === 'on') return 'On (fully syncing)';
@@ -900,7 +905,7 @@
   // Saves that db.js kept in this browser because no user action was behind them (DB.getLocalOnlyKeys): named here, with a
   // button that sends them. Normally there are none, and the row is not shown.
   function _renderLocalOnly(row) {
-    var keys = window.DB && window.DB.getLocalOnlyKeys ? window.DB.getLocalOnlyKeys() : [];
+    var keys = _localOnlyKeys();
     row.innerHTML = '';
     row.style.display = keys.length ? '' : 'none';
     if (!keys.length) return;
@@ -921,8 +926,8 @@
     row.appendChild(line);
     row.appendChild(button);
   }
-  window.addEventListener('localOnlyChanged', function (e) {
-    setSyncState({ localOnly: e.detail.keys.length });
+  window.addEventListener('localOnlyChanged', function () {
+    setSyncState({ localOnly: _localOnlyKeys().length });
     var row = document.getElementById('ch-sync-status-local-only');
     if (row && _statusPanelOpen) _renderLocalOnly(row);
   });
