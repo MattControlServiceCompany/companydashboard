@@ -234,7 +234,7 @@ function chCalcAutofillFields(projId, bldgId) {
 
       // Existing occupied schedule (Mon-Fri) — columns 9/10 only carry real values when an
       // Effective Schedules CSV has been imported and matched onto these rows (see
-      // emAttachEffectiveSchedules); otherwise they are '?' and must stay '?' here too — no
+      // emAttachParsedSchedules); otherwise they are '?' and must stay '?' here too — no
       // schedule is ever invented.
       const startVals = rows.map((r) => _chParseClockHM(r[9])).filter((v) => v != null);
       const stopVals = rows.map((r) => _chParseClockHM(r[10])).filter((v) => v != null);

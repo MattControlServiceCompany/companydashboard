@@ -15,7 +15,6 @@
    spacingAfter/spacingBefore explicitly per paragraph type:
      - Body paragraphs:      w:after=240 (12pt)              -- _docxParagraph default
      - Headings/titles:      w:before=240, w:after=120 (12pt/6pt)
-     - List items:           w:after=40 (~2pt)                -- _docxListItem default
      - Table cell paragraphs: w:after=0                       -- _docxTableCell default
 
    Every builder that accepts text XML-escapes it (_docxEscapeXml). Report
@@ -208,50 +207,6 @@ function _docxParagraph(opts) {
   return '<w:p>' + pPr + runsXml + '</w:p>';
 }
 
-/**
- * Heading/title paragraph shorthand -- spec §4d (Arial, NOT bold by default)
- * and Part E heading spacing (before=240, after=120).
- * opts: text, sizeHalfPt (default 36 = 18pt), align, bold (default false), font
- */
-function _docxHeading(text, opts) {
-  opts = opts || {};
-  return _docxParagraph({
-    text: text,
-    sizeHalfPt: opts.sizeHalfPt != null ? opts.sizeHalfPt : 36,
-    bold: !!opts.bold,
-    align: opts.align,
-    font: opts.font,
-    spacingBefore: 240,
-    spacingAfter: 120,
-    // U5, 2026-08-02: a heading always keeps with what it introduces, so it can
-    // never be left stranded alone at the bottom of a page when Word flows the
-    // body (the forced page break between source pages is now budgeted, not
-    // unconditional -- see _docxTranslatePages). This is Word's own Heading1
-    // style behaviour (styles.xml Heading1 carries keepNext/keepLines); these
-    // paragraphs are direct-formatted rather than styled, so they need it stated.
-    keepNext: opts.keepNext !== false,
-  });
-}
-
-/**
- * List item paragraph -- Part E list-item spacing (w:after=40), 'ListParagraph'
- * style, numPr referencing the skeleton's numbering.xml.
- * numId: 6 = bullet (abstractNum 2, Symbol glyph, ind left=720/hanging=360, spec §6)
- *        4 = decimal (abstractNum 5, ind left=720/hanging=360)
- * opts: ilvl, sizeHalfPt, spacingAfter (default 40)
- */
-function _docxListItem(text, numId, opts) {
-  opts = opts || {};
-  return _docxParagraph({
-    text: text,
-    pStyle: 'ListParagraph',
-    numId: numId,
-    ilvl: opts.ilvl || 0,
-    sizeHalfPt: opts.sizeHalfPt,
-    spacingAfter: opts.spacingAfter != null ? opts.spacingAfter : 40,
-  });
-}
-
 /* ── Table builders ───────────────────────────────────────────────────────── */
 
 /**
@@ -340,56 +295,6 @@ function _docxTableRow(cellsXml, opts) {
   opts = opts || {};
   var trPr = '<w:trPr><w:cantSplit/>' + (opts.header ? '<w:tblHeader/>' : '') + '</w:trPr>';
   return '<w:tr>' + trPr + cellsXml.join('') + '</w:tr>';
-}
-
-/**
- * Build a full <w:tbl>, styled TableGrid (spec §5b -- uniform 0.5pt borders,
- * no per-cell tcBorders needed since TableGrid supplies them).
- * opts:
- *   colWidthsTwips  array<number>  -- required, one per column
- *   rows            array<array<string|cellOpts>>  -- each row is an array of
- *                   cells; a cell may be a plain string (shorthand text) or a
- *                   _docxTableCell-style opts object
- *   headerRow       bool -- if true, row 0 is bold+centered+w:tblHeader
- *   tblStyle        string -- default 'TableGrid'
- */
-function _docxTable(opts) {
-  opts = opts || {};
-  var colWidths = opts.colWidthsTwips || [];
-  var grid =
-    '<w:tblGrid>' +
-    colWidths
-      .map(function (w) {
-        return '<w:gridCol w:w="' + w + '"/>';
-      })
-      .join('') +
-    '</w:tblGrid>';
-
-  var tblPr =
-    '<w:tblPr><w:tblStyle w:val="' +
-    _docxEscapeXml(opts.tblStyle || 'TableGrid') +
-    '"/>' +
-    '<w:tblW w:w="0" w:type="auto"/>' +
-    '<w:tblLook w:val="04A0" w:firstRow="1" w:lastRow="0" w:firstColumn="1" w:lastColumn="0" w:noHBand="0" w:noVBand="1"/>' +
-    '</w:tblPr>';
-
-  var rowsXml = (opts.rows || [])
-    .map(function (row, rIdx) {
-      var isHeader = rIdx === 0 && opts.headerRow;
-      var cellsXml = row.map(function (cell, cIdx) {
-        var cellOpts = typeof cell === 'string' ? { text: cell } : Object.assign({}, cell);
-        if (cellOpts.widthTwips == null) cellOpts.widthTwips = colWidths[cIdx];
-        if (isHeader) {
-          if (cellOpts.bold == null) cellOpts.bold = true;
-          if (cellOpts.align == null) cellOpts.align = 'center';
-        }
-        return _docxTableCell(cellOpts);
-      });
-      return _docxTableRow(cellsXml, { header: isHeader });
-    })
-    .join('');
-
-  return '<w:tbl>' + tblPr + grid + rowsXml + '</w:tbl>';
 }
 
 /* ── Image builder ────────────────────────────────────────────────────────── */
@@ -718,7 +623,6 @@ async function _docxApplyPageNumberFooters(zip, pageCount, label) {
 var _DOCX_USABLE_HEIGHT_PT = (15840 - 639 - 1872) / 20; // 666.45
 var _DOCX_CONTENT_WIDTH_TWIPS = 12240 - 990 - 1170; // 10080 (= 504pt)
 var _DOCX_TOP_MARGIN_PT = 639 / 20; // 31.95
-var _DOCX_LETTERHEAD_INK_BOTTOM_PT = 145; // measured, CSC Letterhead.pdf @72dpi
 var _DOCX_FIRST_CONTENT_TOP_PT = 180; // Client A-measured title y0 179.93, rounded up
 /* Height of the single page-1 spacer paragraph, in twips. */
 var _DOCX_LETTERHEAD_SPACER_TWIPS = Math.round((_DOCX_FIRST_CONTENT_TOP_PT - _DOCX_TOP_MARGIN_PT) * 20); // 2961
@@ -1229,8 +1133,7 @@ async function _docxAssemble(documentXml, opts) {
    Spacing policy (Part E, line 359-365) is enforced by which _docx* builder
    each shape below calls, not re-stated per call: body paragraphs
    w:after=240 (_docxParagraph default), headings w:before=240/w:after=120
-   (set explicitly here), list items w:after=40 (_docxListItem-style
-   default), table-cell paragraphs w:after=0 (_docxTableCell default).
+   (set explicitly here), list items w:after=40, table-cell paragraphs w:after=0 (_docxTableCell default).
 
    <ul> -> a freshly allocated w:numId per list instance, referencing the
    skeleton's abstractNumId 2 (bullet, Symbol glyph, ind left=720/

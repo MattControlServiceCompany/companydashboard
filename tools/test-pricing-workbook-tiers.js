@@ -283,10 +283,7 @@ const noPending = (x) => { const c = plain(x); delete c.pendingRows; return c; }
       .concat(
         [
           '_rptHasTierTotal',
-          '_rptTierTotal',
           '_rptFootTier',
-          '_rptItemizedLine',
-          '_rptItemizedLineText',
           '_rptRoundingDelta',
           '_rptA36PlainName',
           '_rptA36ScopeFirstUpper',
@@ -307,8 +304,6 @@ const noPending = (x) => { const c = plain(x); delete c.pendingRows; return c; }
   const ev = (e) => vm.runInContext(e, rsb);
   rsb.__fmt = (v) => '$' + Math.round(v).toLocaleString('en-US');
   // grand 5489
-  assert.strictEqual(ev("_rptTierTotal({ grand: 5489, method: 'workbook' })"), 5489);
-  assert.strictEqual(ev('_rptTierTotal({ grand: 5489 })'), 5500);
   assert.deepStrictEqual(plain(ev('_rptFootTier(5489, 4303, 1186, true)')), { totalR: 5489, p1r: 4303, p2r: 1186 });
   assert.strictEqual(ev('_rptFootTier(5489, 4303, 1186).totalR'), 5500);
   ok('proposal: workbook grand 5489 prints 5489; Hourly still rounds up to 5500');

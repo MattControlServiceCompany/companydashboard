@@ -437,14 +437,6 @@ function emSetChecklistView() {
   if (!data) return; // skip-ok: the database is not ready yet; the Checklist button draws the view at the next click
   emRenderTable(data, _emFilters);
 }
-/* Legacy alias — kept in case any caller still uses emToggleViewMode()    */
-function emToggleViewMode() {
-  if (_emViewMode === 'audit') {
-    emSetRawView();
-  } else {
-    emSetAuditView();
-  }
-}
 
 /* ── emSetSummaryView ───────────────────────────────────────────────────────
    Activates the Summary view mode. Separate button (not part of the
@@ -4065,7 +4057,7 @@ function emLoadMatrix(projId) {
   // Callers must check for null and treat it as "loading", not "empty".
   // emRenderMatrix's Fix 1 guard handles this via DB.isReady() directly,
   // so null never reaches the empty-state branch there. Other callers
-  // (emToggleEditMode, emToggleViewMode, etc.) have explicit null guards below.
+  // (emToggleEditMode, etc.) have explicit null guards below.
   if (window.DB && !window.DB.isReady()) return null;
   var _emStored = sget('en_eqmatrix_' + projId, { rows: [], importedAt: null, buildings: [] });
   // 2026-12-06 (191c5db9): opening a page never changes stored data. The category / subtype / point-evidence fixes below run on a VIEW:
@@ -4845,7 +4837,7 @@ function emRenderMatrix(container, data, pid) {
 
   // ── Guard: if DB not ready, show loading state instead of empty state ──────
   // This closes the gap for all call sites that bypass initEquipMatrix
-  // (emToggleEditMode, emToggleViewMode, emSetSummaryView, emDrillBuilding,
+  // (emToggleEditMode, emSetSummaryView, emDrillBuilding,
   // emExitDrillBuilding, import-success render). When warmCache is still
   // running, emLoadMatrix returns null and sget falls back to {rows:[]}.
   // Without this guard, those cold reads render "Import CSVs" incorrectly.
@@ -5559,7 +5551,7 @@ function emGetColDefs(projId) {
       hint: 'Why this piece is suggested for a look in WebCTRL. Blank = no reason found.',
     },
     // 2026-09-23 (item 5ar): the imported Effective Schedules CSV's occupied period for this
-    // row, when one was attached — see emAttachEffectiveSchedules / existingScheduleText.
+    // row, when one was attached — see emAttachParsedSchedules / existingScheduleText.
     {
       key: 'existingScheduleText',
       label: 'Effective schedule (one day, from WebCTRL export)',
@@ -7843,7 +7835,6 @@ var _emColKeyAliases = {
 
 /* ── Phase D: auto-key helpers (item 21eb08f8 Decision 3) ──────────────────
    emAutoColKey(rawName)  — deterministic camelCase col key prefixed "auto_".
-   emAutoColLabel(rawName) — human-readable label (digits stripped same way).
 
    Algorithm (must match auto-key-count.js toAutoColKey exactly):
      1. Lowercase
@@ -7878,15 +7869,6 @@ function emAutoColKey(rawName) {
     })
     .join('');
   return 'auto_' + camel;
-}
-
-function emAutoColLabel(rawName) {
-  // Human-readable label: same digit-token strip, preserve original casing.
-  var s = rawName.replace(/(^|\s)\d+(\s|$)/g, function (m, pre, post) {
-    return pre + ' ' + post;
-  });
-  s = s.replace(/#/g, '').replace(/\s+/g, ' ').trim();
-  return s || rawName;
 }
 
 // Lazily-built single regex for EM_EXCLUSION_PATTERNS (avoid 57 regex tests per name;
@@ -9567,8 +9549,7 @@ function emGetSensorDeficiencies(row) {
   return pts._excludedSensors || [];
 }
 
-// Human-readable category labels for the 4 guarded colKeys, used by
-// emComputeSensorDeficiencyInventory's category breakdown. Matches the plain-English
+// Human-readable category labels for the 4 guarded colKeys. Matches the plain-English
 // categories Matt asked for ("carbon dioxide, temperature, humidity, airflow"), not the
 // internal colKey names.
 var EM_SENSOR_DEFICIENCY_CATEGORY_LABELS = {
@@ -9577,63 +9558,6 @@ var EM_SENSOR_DEFICIENCY_CATEGORY_LABELS = {
   zoneAirTemp: 'Zone Air Temperature',
   dischargeAirflow: 'Discharge Airflow',
 };
-
-/* ── emComputeSensorDeficiencyInventory ──────────────────────────────────────
-   Portfolio-wide rollup of emGetSensorDeficiencies() across a set of rows — built for this
-   task's reporting requirement and for reuse by whichever agent builds the Cost Estimate
-   replacement line / non-ASHRAE-36 audit mode (branching from this branch), so that work
-   doesn't need to re-sweep the portfolio itself.
-   Returns: {
-     total: number,                    // all deficiency records (failed + suspicious)
-     totalFailed: number,
-     totalSuspicious: number,
-     byCategory: { <label>: { failed, suspicious } },
-     byEquipType: { <row.category>: { failed, suspicious } },
-     rows: [{ id, building, equipName, category, col, categoryLabel, raw, status, reason }]
-   }                                                                          */
-function emComputeSensorDeficiencyInventory(rows) {
-  var out = {
-    total: 0,
-    totalFailed: 0,
-    totalSuspicious: 0,
-    byCategory: {},
-    byEquipType: {},
-    rows: [],
-  };
-  if (!rows) return out;
-  for (var i = 0; i < rows.length; i++) {
-    var row = rows[i];
-    if (!row) continue;
-    var deficiencies = emGetSensorDeficiencies(row);
-    for (var j = 0; j < deficiencies.length; j++) {
-      var d = deficiencies[j];
-      var label = EM_SENSOR_DEFICIENCY_CATEGORY_LABELS[d.col] || d.col;
-      out.total++;
-      if (d.status === 'failed') out.totalFailed++;
-      else out.totalSuspicious++;
-
-      if (!out.byCategory[label]) out.byCategory[label] = { failed: 0, suspicious: 0 };
-      out.byCategory[label][d.status === 'failed' ? 'failed' : 'suspicious']++;
-
-      var eqType = row.category || '(uncategorized)';
-      if (!out.byEquipType[eqType]) out.byEquipType[eqType] = { failed: 0, suspicious: 0 };
-      out.byEquipType[eqType][d.status === 'failed' ? 'failed' : 'suspicious']++;
-
-      out.rows.push({
-        id: row.id,
-        building: row.building,
-        equipName: row.equipName,
-        category: row.category,
-        col: d.col,
-        categoryLabel: label,
-        raw: d.raw,
-        status: d.status,
-        reason: d.reason,
-      });
-    }
-  }
-  return out;
-}
 
 /* ── emComputeBuildingZoneStats ─────────────────────────────────────────────
    Aggregates zone air temp, heating setpoint, cooling setpoint, CO2, and
@@ -12778,12 +12702,6 @@ function emClearAllData(pid) {
   showToast('All Equipment Matrix data cleared');
 }
 
-function emGetCellVal(row, colIdx, edits) {
-  var def = emGetColDefs()[colIdx];
-  if (!def) return '';
-  return emGetCellValByDef(row, def, edits); // the one cell reader (BAS review columns included)
-}
-
 /* M4 Part 2: Toggle the "All Points" inline drawer for a single equipment row.
    Keyed by row.id in the module-level _emOpenDrawers Set.
    Survives sort/filter/page-toggle because state is in the Set, not the DOM.  */
@@ -13337,7 +13255,7 @@ function _emNormBldgNameForJoin(name) {
    used for the BAS Points CSV import (emParseBACnetBuilding), joined to each
    Equipment Matrix row's full Control Program string (row.equipName) by a
    normalized (case/whitespace) exact match. Rows that cannot be matched are
-   NEVER silently dropped — emAttachEffectiveSchedules returns them so the
+   NEVER silently dropped — emAttachParsedSchedules returns them so the
    caller can show them on screen (memory: report unmatched rows in the UI).
    Matched data is written onto the row itself (existingSchedule /
    existingScheduleText / existingScheduleImportedAt / existingScheduleFileName)
@@ -13459,10 +13377,6 @@ function emZoneScheduleDisplay(row) {
   while ((m = re.exec(es.rawText || ''))) parts.push(m[1].toUpperCase() + '-' + m[2].toUpperCase());
   if (parts.length) return 'Occ ' + parts.join('; ');
   return 'No occupied period in file';
-}
-
-function emAttachEffectiveSchedules(pid, csvText, fileName) {
-  return emAttachParsedSchedules(pid, emParseEffectiveSchedulesCSV(csvText), fileName);
 }
 
 // The one place that writes imported WebCTRL schedules onto Equipment Matrix rows. The District
@@ -13677,7 +13591,7 @@ function emBuildSetpointExportRows(pid, bldgIdFilter, optionLetter) {
 
     // 2026-09-23 (item 5ar): Existing Occupied Time/Start/Stop/Sat & Sun come from an
     // imported Effective Schedules CSV when one was attached to this row (see
-    // emAttachEffectiveSchedules) — otherwise they stay '?' (never invented).
+    // emAttachParsedSchedules) — otherwise they stay '?' (never invented).
     var esch = row.existingSchedule;
     var eschHasTimes = !!(esch && esch.startStr && esch.stopStr);
 
@@ -28013,7 +27927,7 @@ var EM_SEQUENCE_DEFS = [
     key: 'demandCtrl',
     // Plain-language rewrite (no-abbreviations pass, 2026-07-31): was 'Demand-Controlled
     // Ventilation (AHU)' -- DCV/AHU are opaque acronyms to a non-technical reader. This `label`
-    // is a DISPLAY value only; `key: 'demandCtrl'` (matched elsewhere via _RPT_A36_DCV_SEQ,
+    // is a DISPLAY value only; `key: 'demandCtrl'` (matched elsewhere,
     // SEQUENCE_SAVINGS_IMPACT, etc.) is unchanged.
     label: 'Occupancy-Based Ventilation (Air Handling Units)',
     ashrae36: '§5.16.3',
@@ -28431,16 +28345,6 @@ function emRenderSequenceCell(seqName, readiness) {
    Updated: 2026-05-27 — show all points (matched + unmatched), merge save,
                           functional dropdown grouping, guidance text
    ═══════════════════════════════════════════════════════════════════════════ */
-
-/* ── emGetUnmatchedPoints ───────────────────────────────────────────────────
-   Preserved for backward compatibility. Delegates to emGetAllPoints and
-   returns only the unmatched subset.                                        */
-function emGetUnmatchedPoints(rows) {
-  var all = emGetAllPoints(rows);
-  return all.filter(function (p) {
-    return p.status === 'unmatched';
-  });
-}
 
 /* ── emGetAllPoints ─────────────────────────────────────────────────────────
    Scans all equipment rows and collects every raw BAS point name, classifying

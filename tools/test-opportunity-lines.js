@@ -183,7 +183,9 @@ const near = (a, b) => Math.abs(a - b) < 0.006;
 
       // ---- the count sentence ----
       const d2 = collectASHRAE36Data(PID, '2026-11-18', null);
-      const counts = _rptA36OppCounts(d2);
+      const summary = _rptA36ProposalSummaryData(d2);
+      const costLines = (tier) => _rptA36OppDetail(summary, _pricingGetEstimate(PID), tier, null).lines.length;
+      const counts = { total: _a36OpportunityList(d2).length, recommended: costLines('recommended'), fullScope: costLines('full-scope') };
       const html = generateASHRAE36AuditHTML(d2, { cover: true, executive: true, costEstimate: true, building: true, setpointReview: true, pointInventory: true });
       const text = new DOMParser().parseFromString('<div>' + html + '</div>', 'text/html').body.textContent.replace(/\s+/g, ' ');
       res.counts = counts;
@@ -261,7 +263,7 @@ const near = (a, b) => Math.abs(a - b) < 0.006;
     ok(out.lab.inComp === 0, '5. none of them is in Compliance');
 
     // ---- 6. the count sentence ----
-    ok(out.counts.total === out.opps.length, '6. the opportunity count of the report equals the model list (' + out.counts.total + ')');
+    ok(out.counts.total === out.opps.length, '6. the opportunity count of the second collect equals the model list (' + out.counts.total + ')');
     ok(out.counts.fullScope === out.opps.length - out.noPriceOpps, '6. Full Scope has a line for every opportunity except the lighting schedule ones (' + out.counts.fullScope + ' of ' + out.opps.length + ', ' + out.noPriceOpps + ' without a line)');
     ok(out.counts.recommended > 0 && out.counts.recommended <= out.counts.total, '6. Recommended covers ' + out.counts.recommended + ' of ' + out.counts.total);
     // Matt 2026-12-10: "just get rid of this line": the Audit Report no longer says how many opportunities the Service Proposal covers (the proposal overview table says it).

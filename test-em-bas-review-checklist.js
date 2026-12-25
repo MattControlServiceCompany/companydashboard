@@ -182,9 +182,6 @@ assertEqual(sb.emFilterByCols(rows, defs, { heatingType: sb.emRowCalc(hp).heatin
 assertEqual(sb.emFilterByCols(rows, defs, {}, {}).length, rows.length, 'no filter keeps all rows');
 assertTrue(sb.emColFilterSelectHtml(revDef, rows, {}, '(non-blank)').indexOf('selected') !== -1, 'current choice stays selected');
 
-// 11. CSV export reads the same cells (emGetCellVal delegates to emGetCellValByDef).
-const ci = defs.findIndex((d) => d.key === 'review');
-assertEqual(sb.emGetCellVal(rows[1], ci, {}), sb.emGetCellValByDef(rows[1], revDef, {}), 'export cell equals table cell');
 void htDef;
 
 finish();

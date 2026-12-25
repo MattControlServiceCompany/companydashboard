@@ -85,12 +85,12 @@ const proposalFns = [
   '_rptA36VisionInnerHTML',
   '_rptA36TypeWorkModel',
   '_rptA36WorkByTypeTokens',
-  'rptPageASHRAE36ProposalWorkByType',
+  '_rptA36PagesFromTokens',
 ];
 proposalFns.forEach((f) => {
   const s = fnSrc(RE, f).replace(/^[ 	]*\/\/.*$/gm, '').replace(/[ 	]\/\/ .*$/gm, '');
   assert(!/Available upon request/i.test(s), f + ': no "Available upon request"');
-  assert(!/Monthly Allowance|monthly service allowance|_rptMonthlyAllowance/i.test(s), f + ': no monthly allowance');
+  assert(!/Monthly Allowance|monthly service allowance/i.test(s), f + ': no monthly allowance');
   assert(!/\b(January|February|March|April|June|July|August|September|October|November|December)\b/.test(s.replace(/\/\/.*$/gm, '')), f + ': no calendar month names');
   assert(!/Hardware & Installation|M&V/.test(s), f + ': no jargon heading (the name of the standard, Guideline 36, is allowed in the one sentence that says what it is: Matt 2026-12-14 kept the two Executive Summary paragraphs)');
 });

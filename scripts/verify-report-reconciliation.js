@@ -69,7 +69,7 @@
 // restore engine, programmatic entry without the preview dialog), then calls the REAL production
 // functions in-page (buildCatalogRows, collectASHRAE36Data, generateASHRAE36AuditHTML,
 // generateASHRAE36ProposalHTML, _pricingComputeSummaryData, _pricingProposalTermAndFuture,
-// _rptA36PhaseSeqCategoryNames, ...) -- nothing in this file reimplements any report or pricing
+// ...) -- nothing in this file reimplements any report or pricing
 // logic. The generated HTML is injected into a real (detached) DOM node on the live page so
 // figures are extracted from an actual rendered DOM, not a string napkin-match.
 //
@@ -427,14 +427,7 @@ async function gatherPageData(page, projId) {
       out.futurePhaseCount = futurePhases.length;
       out.tlPhaseCount = termFuture && termFuture.tl ? termFuture.tl.phases.length : null;
 
-      let termCatNames = [];
-      termPhases.forEach((p) => {
-        termCatNames = termCatNames.concat(_rptA36PhaseSeqCategoryNames(p.rows || []));
-      });
       const futureAllRows = futurePhases.reduce((acc, p) => acc.concat(p.rows || []), []);
-      const futureCatNames = _rptA36PhaseSeqCategoryNames(futureAllRows);
-      out.termCatNames = Array.from(new Set(termCatNames));
-      out.futureCatNames = Array.from(new Set(futureCatNames));
 
       // key-level union (avoids any label-collision ambiguity in the (b) coverage check)
       const namedKeys = {};

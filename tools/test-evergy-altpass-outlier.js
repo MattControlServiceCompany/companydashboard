@@ -318,7 +318,7 @@ function check(name, ok, detail) {
   sb._pdfRawText = '%%PAGE_1%%\nline one\n%%POSITION_READ%% layout 1\nGAS 77.33\n%%POSITION_READ_END%%\n%%POSITION_HELD%% GAS:: reason\nline two\n';
   sb._pdfMultiIdx = 0;
   sb._pdfMultiBills = [{}];
-  run('_pdfSelectedBillPage = function () { return 1; }');
+  run('_pdfSelectedBillPages = function () { return { first: 1, last: 1 }; }');
   const shownText = run('_pdfOcrTextForSelectedBill()').text;
   check('ocr tab: no %% marker line is shown', !/%%/.test(shownText), JSON.stringify(shownText));
   check('ocr tab: the page lines are kept', /line one/.test(shownText) && /GAS 77\.33/.test(shownText) && /line two/.test(shownText));

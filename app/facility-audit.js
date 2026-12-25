@@ -17,7 +17,6 @@
 // Cost and savings link through measureId to the existing measures; no energy math here.
 
 var FA_STATUSES = ['Open', 'Planned', 'Done', 'Dismissed'];
-var FA_ISSUE_TYPES = ['Energy Services', 'Optimization', 'Deficiency'];
 var FA_EDIT_FIELDS = ['status', 'notes', 'cost', 'hours', 'picture', 'pictureLink', 'how', 'change', 'measureId'];
 var _faView = 'coverage';
 var _faSeqPending = null; // { pid, fileName, csvRows } of the control sequence file chosen and not imported yet

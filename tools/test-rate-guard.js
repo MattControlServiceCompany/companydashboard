@@ -105,7 +105,6 @@ const code = [
     'rateGuardLog',
     '_rateGuardToastText',
     'rateGuardAccept',
-    'rateGuardAcceptAll',
     'measureRatesFrozen',
     'writeMeasureTotal',
     'writeRateSet',

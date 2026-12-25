@@ -181,16 +181,13 @@ function updateMsrSel(projId, msrId, checked) {
   m.selected = checked;
   sset('en_projects', projects);
 }
-function autoSaveMsr(projId) {
-  sset('en_projects', projects);
-}
 
 // ── Rate write paths: the ONE place a rate is written (rate guard) ─────────────────────────────
 // Every write of a $/kWh, $/kW, $/therm or $/gallon rate to a measure, a Baseline Rates row or a
 // report config goes through writeRateSet / writeRateField below. Both rely on the ONE check,
 // rateGuardCheck (computations/rates.js): the building's baseline rate from computeSeasonalBldgRates
 // and fixed plausibility bounds.
-//   - A user types or accepts a rate: rateGuardAccept / rateGuardAcceptAll ask first (confirm popup),
+//   - A user types or accepts a rate: rateGuardAccept asks first (confirm popup),
 //     then writeRateField / writeRateSet(..., accepted = true) save only after the user said yes.
 //   - A program writes a rate (calculator apply, add measure, reset, one-time refresh): writeRateSet
 //     checks it; an out-of-range rate is NOT saved. It is logged (console + window._rateGuardLog)
@@ -267,15 +264,6 @@ async function rateGuardAccept(field, value, projId, bldgId) {
   return fails.length ? confirmAsync(fails[0].message) : true;
 }
 
-// Several rates (a Baseline Rates row). Asks once per rate that fails; one "no" stops the save.
-async function rateGuardAcceptAll(rates, projId, bldgId) {
-  const fails = rateGuardCheckSet(rates, projId, bldgId);
-  for (const f of fails) {
-    if (!(await confirmAsync(f.message))) return false;
-  }
-  return true;
-}
-
 // measureRatesFrozen(projId, m) - THE contract freeze rule for a measure. Under a signed contract (projHasContract,
 // computations/savings.js) a measure that already carries projected dollars (totalDollar not 0) never changes its
 // rates, rateSource, rateFlag or totalDollar by any path. A measure with totalDollar 0 is a NEW measure (every add
@@ -293,7 +281,7 @@ function writeMeasureTotal(projId, m, total) {
 }
 
 // writeRateSet(holder, prop, rates, projId, bldgId, source, accepted) - holder[prop] = the rate fields of
-// `rates`. accepted = true only after rateGuardAccept / rateGuardAcceptAll said yes. Otherwise the rates are
+// `rates`. accepted = true only after rateGuardAccept said yes. Otherwise the rates are
 // owner rates (the program took them from the bills): only the fixed bounds apply. A rate outside them is
 // not saved; holder[prop] stays as it was and (for a measure) holder.rateFlag names the rate. The flag is
 // logged and toasted ONCE: the same blocked rate on a later call is silent. Returns true when written.
@@ -800,10 +788,6 @@ function initSavingsTab(projId) {
   const wrap = document.getElementById('ptab-savings');
   if (!wrap) return;
   _renderSavingsContent(wrap, projId);
-}
-
-async function calcProjSavings(projId) {
-  initSavingsTab(projId);
 }
 
 // ══════════════════════════════════════════════════════
@@ -1688,13 +1672,6 @@ function _svRecalcFrom(pid) {
   else renderSvDetail();
 }
 
-function svAddMeasure() {
-  if (!svSelProjId) return;
-  addSavingsMeasure(svSelProjId);
-  renderSvProjNav();
-  renderSvDetail();
-}
-
 function svRemoveMeasure(projId, msrId) {
   const pid = projId || svSelProjId;
   if (!pid) return;
@@ -1772,31 +1749,6 @@ function svResetMsrRates(msrId) {
   showToast('Rates reset to building defaults ✓');
 }
 
-function svRecalc() {
-  if (!svSelProjId) return;
-  const sd = getProjSavingsData(svSelProjId);
-  // Flush DOM values into data model
-  sd.measures.forEach((m) => {
-    const row = document.getElementById('sv-pg-msr-row-' + m.id);
-    if (!row) return;
-    ['kwh-col', 'kw-col', 'gas-col', 'propane-col'].forEach((cls, ti) => {
-      const type = ['kwh', 'kw', 'gas', 'propane'][ti];
-      if (!m[type]) m[type] = Array(12).fill(0);
-      row.querySelectorAll('input.' + cls).forEach((inp, i) => {
-        m[type][i] = parseFloat(inp.value) || 0;
-      });
-    });
-  });
-  // Recalculate dollar totals using baseline rates
-  if (!projHasContract(svSelProjId)) // contract projected dollars are frozen
-    sd.measures.forEach((m) => {
-      m.totalDollar = calcMeasureDollars(m, measureRatesNow(svSelProjId, m, (sd.blRates || {})[m.bldgId])).total;
-    });
-  sset('en_projects', projects);
-  renderSvDetail();
-  showToast('Savings recalculated ✓');
-}
-
 // ── Contracts per project ──
 let _projContractTemplate = {};
 function loadDefaultTemplatForProj(projId) {
@@ -1848,10 +1800,6 @@ function generateProjContract(projId) {
   showToast(empty.length ? 'Contract made. Still empty: ' + empty.join(', ') : 'Contract generated ✓', empty.length ? 'info' : undefined);
 }
 
-function _projTabAfter(tab) {
-  window._activeProjTab = tab;
-  saveProjSession();
-}
 function autoSaveNotes(id, valOverride) {
   const p = projects.find((p) => p.id === id);
   if (p) {
@@ -2758,21 +2706,6 @@ function refreshProjDropdowns() {
 // 13. Subtotal
 // 14. Tax / Fee (Franchise Fee)
 // 15. Current Charges — always last line
-const _EVG_CHARGE_ORDER = [
-  'CustomerCharge',
-  'FacilitiesCharge',
-  'BilledKWCharge',
-  'EnergyOnPeakCharge',
-  'EnergyOffPeakCharge',
-  'RkVACharge',
-  'TaxExemptDelivery',
-  'ECACharge',
-  'EERCharge',
-  'PTSCharge',
-  'TDCCharge',
-  'BillOffset',
-  'FranchiseFee',
-];
 // Utility E OCR repair: a reading whose decimal point was dropped ("475.5360" -> "4755360").
 // Works on the extractor result in place. Values that still show printed decimals are never changed.
 function _evergyRepairDroppedDecimals(result) {
@@ -5945,7 +5878,7 @@ function _extractEvergy(t, acctOverride, addrOverride) {
     result.BillOffset = '-' + teAbs.toFixed(2);
   }
 
-  // ── STRUCTURAL POSITION FALLBACK: use _EVG_CHARGE_ORDER to recover missing values ──
+  // ── STRUCTURAL POSITION FALLBACK: use the printed order of the charges to recover missing values ──
   // See charge ordering constant defined above _extractUtility E.
   if (!result.CustomerCharge) {
     // Customer Charge is always the FIRST dollar amount after "Billing Details - service from"
@@ -7164,7 +7097,6 @@ function _evgRecheckPositionHolds(result) {
     }),
   );
 }
-const _EVG_CHG = /Ch[gaq9][.:]?/i; // matches Chg, Cha, Chq, Ch9, Chg.
 // FIX (2026-08-24, Client A visual audit bug #6): `\s+` -> `\s*` between
 // "Account" and "Number" — real OCR glues them into one token on some pages
 // ("AccountNumber", no space) even though the printed digits are legible.
@@ -17284,7 +17216,4 @@ function _extractFileBillsRaw(text, rule) {
     }
   }
   return readAll(rule, text);
-}
-function scoreExtraction(d) {
-  return Object.values(d).filter((v) => v !== null && v !== '').length;
 }

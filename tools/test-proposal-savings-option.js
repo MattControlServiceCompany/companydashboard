@@ -8,8 +8,7 @@
 //   4. OFF: every price and total is identical to ON (the dollar figures of ON minus the savings figures = the dollar figures of OFF).
 //   5. OFF: no Cost Estimate page and no not-now sentence; ON: the Cost Estimate page and the not-now sentence on the work pages.
 //   7. Itemized Measures tables (costEstimateItemized): ON adds the columns "Estimated Savings per Year" and "Payback (Years)" for Recommended and Full Scope (not
-//      Compliance), each line from _pricingLineSavingsText (blank where the line has no estimate) and an option total row = the option estimate
-//      (_pricingOptionTotalCells); OFF has none of it and the same prices.
+//      Compliance), a dash where the line has no estimate, and an option total row = the option estimate; OFF has none of it and the same prices.
 //   6. The Cost Estimate tab text (_pricingRecommendedNoneText() with no argument, _pricingOptionEstimateText) is unchanged: it still shows the payback.
 // Run: CH_TMP_ROOT=<scratch> node tools/test-proposal-savings-option.js   (exit 0 = all pass)
 'use strict';
@@ -112,11 +111,6 @@ const ok = (c, m) => {
         compOn: pick(itOn, 'Compliance'), fullOn: pick(itOn, 'Full Scope'),
         recPriceSum: (() => { const m = pick(itOn, 'Recommended').match(/ (?:[123] )?Sequence K\d \d \d \$([\d,]+) /g) || []; return m.reduce((t, x) => t + parseInt(x.match(/\$([\d,]+)/)[1].replace(/,/g, ''), 10), 0); })(),
         recTotalPrice: parseInt((pick(itOn, 'Recommended').match(/Option total \$([\d,]+)/) || [0, '-1'])[1].replace(/,/g, ''), 10),
-        line: _pricingLineSavingsText(optEst, itemRows),
-        line2: _pricingLineSavingsText(optEst, [itemRows[1]]),
-        line1: _pricingLineSavingsText(optEst, [itemRows[0]]),
-        total: _pricingOptionTotalCells(optEst),
-        totalNone: _pricingOptionTotalCells({ display: null }),
       };
       return res;
     });
@@ -142,12 +136,10 @@ const ok = (c, m) => {
     ok(/Sequence K1 1 2 \$[\d,]+ \$300 \d+\.\d /.test(out.it.recOn) && /Other work\s*Sequence K2 1 1 \$500 \u2014 \u2014\s*Sequence K3 1 1 \$250 \u2014 \u2014/.test(out.it.recOn), 'ITEMIZED ON: the row with an estimate shows $300 and its years; the rows without one are listed under Other work with a dash for savings and payback (Manager 2026-12-15): ' + out.it.recOn.slice(150, 400));
     ok(!/subtotal|Rounding/.test(out.it.recOn), 'ITEMIZED ON: no library subtotal rows and no Rounding row');
     ok(out.it.recPriceSum === out.it.recTotalPrice, 'ITEMIZED ON: the row prices add up to the Option total price (' + out.it.recPriceSum + ' vs ' + out.it.recTotalPrice + ')');
-    ok(out.it.line1 && out.it.line1.savings === '$300' && out.it.line1.years === '3' && out.it.line2 === null, 'line estimate = its items (rounded to $100, payback = price / savings); a line without an estimate is null');
-    ok(/Option total \$[\d,]+ \$4,400 6\.0/.test(out.it.recOn) && /Option total \$[\d,]+ \$4,400 6\.0/.test(out.it.fullOn), 'ITEMIZED ON: the total row of Recommended and Full Scope = the option price, then the option estimate $4,400 / 6.0 years (' + JSON.stringify(out.it.total) + ')');
+    ok(/Option total \$[\d,]+ \$4,400 6\.0/.test(out.it.recOn) && /Option total \$[\d,]+ \$4,400 6\.0/.test(out.it.fullOn), 'ITEMIZED ON: the total row of Recommended and Full Scope = the option price, then the option estimate $4,400 / 6.0 years');
     ok(!/Savings \(\$\/yr\)|Payback \(years\)/.test(out.it.compOn) && /Option total \$[\d,]+/.test(out.it.compOn), 'ITEMIZED ON: Compliance has no savings columns; its total row holds the option price (Manager 2026-12-14)');
     ok(!/Savings \(\$\/yr\)|Payback \(years\)|savings|payback/i.test(out.it.recOff.replace(/^Cost and Savings by Measure, Recommended/, '')) && /Option total \$[\d,]+ /.test(out.it.recOff), 'ITEMIZED OFF: no savings columns; the total row holds the option price (Manager 2026-12-14)');
     ok(JSON.stringify(money2(out.it.recOn).filter((x) => ['$300', '$4,400', '$0'].indexOf(x) < 0)) === JSON.stringify(money2(out.it.recOff)), 'ITEMIZED: every price is identical ON and OFF');
-    ok(out.it.totalNone === null, 'no option estimate: no total cells');
     ok(errs.length === 0, 'no page errors ' + errs.join('|'));
   } finally {
     await ctx.close();

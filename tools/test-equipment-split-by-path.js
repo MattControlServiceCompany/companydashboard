@@ -170,7 +170,7 @@ const schedCsv =
   NL +
   '"' + P1 + '","UH-4","Occupied from 6:00 AM to 6:00 PM"' +
   NL;
-const sres = sandbox.emAttachEffectiveSchedules('fx-split', schedCsv, 'fx.csv');
+const sres = sandbox.emAttachParsedSchedules('fx-split', sandbox.emParseEffectiveSchedulesCSV(schedCsv), 'fx.csv');
 const after = kvStore['en_eqmatrix_fx-split'].rows;
 assert(sres.matchedCount === 1, 'schedule attaches to one row, got ' + sres.matchedCount);
 assert(

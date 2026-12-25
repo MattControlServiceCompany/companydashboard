@@ -16533,21 +16533,6 @@
         </div>
       </div>
 
-      <!-- Recurring Meeting Modal -->
-      <div class="modal-bg" id="recurringModal">
-        <div class="modal" style="width: 560px">
-          <div class="modal-hdr">
-            <span class="modal-title">Recurring Meeting Schedule</span>
-            <button class="modal-x" onclick="closeRecurringModal()">✕</button>
-          </div>
-          <div class="modal-body" id="recurringModalBody"></div>
-          <div class="modal-ftr">
-            <button class="btn btn-ghost" onclick="closeRecurringModal()">Cancel</button>
-            <button class="btn btn-em" onclick="saveRecurring()">Save Schedule</button>
-          </div>
-        </div>
-      </div>
-
       <!-- Meeting History Modal -->
       <div
         class="modal-bg"
@@ -16566,30 +16551,6 @@
       </div>
 
       <!-- Meeting Template Settings Modal -->
-      <div
-        class="modal-bg"
-        id="mtgTemplateModal"
-        onclick="if (event.target === this) document.getElementById('mtgTemplateModal').classList.remove('open');"
-      >
-        <div class="modal" style="width: 600px">
-          <div class="modal-hdr">
-            <span class="modal-title">Meeting Template Settings</span>
-            <button class="modal-x" onclick="document.getElementById('mtgTemplateModal').classList.remove('open')">
-              ✕
-            </button>
-          </div>
-          <div class="modal-body" id="mtgTemplateBody"></div>
-          <div class="modal-ftr">
-            <button
-              class="btn btn-ghost"
-              onclick="document.getElementById('mtgTemplateModal').classList.remove('open')"
-            >
-              Cancel
-            </button>
-            <button class="btn btn-em" onclick="saveMeetingTemplate()">Save Template</button>
-          </div>
-        </div>
-      </div>
       <!-- REPORT HISTORY MODAL -->
       <div
         id="reportHistoryModal"
@@ -16937,11 +16898,11 @@
     <script src="lib/bill-row.js?v=e16548db"></script>
     <script src="computations/physics.js?v=df5a746e"></script>
     <script src="computations/fan-savings.js?v=7b0d8ae0"></script>
-    <script src="computations/measure-savings.js?v=98552a55"></script>
+    <script src="computations/measure-savings.js?v=b904dd28"></script>
     <script src="computations/equipment-features.js?v=d4fd98c4"></script>
     <script src="computations/cost-lines.js?v=9b848eb9"></script>
     <script src="computations/project-savings.js?v=e073b3ef"></script>
-    <script src="computations/rates.js?v=fd878aab"></script>
+    <script src="computations/rates.js?v=c9400b59"></script>
     <script src="computations/regression.js?v=6d53d69d"></script>
     <script src="computations/normalization.js?v=0000d70e"></script>
     <script src="computations/weather-refresh.js?v=d5c94aeb"></script>
@@ -16955,14 +16916,14 @@
     <script src="computations/audit-rules.js?v=38de8f52"></script>
     <script src="computations/audit-coverage.js?v=7d26e84a"></script>
     <script src="computations/audit-import.js?v=3b5c4743"></script>
-    <script src="computations/bill-flags.js?v=700042f7"></script>
+    <script src="computations/bill-flags.js?v=2e7f7625"></script>
     <script src="computations/bill-layout.js?v=93cf78c4"></script>
     <script src="computations/bill-repair.js?v=611026a1"></script>
-    <script src="computations/anomaly-detection.js?v=0d0d9f3d"></script>
+    <script src="computations/anomaly-detection.js?v=2fd0112b"></script>
     <script src="lib/perf-table.js?v=b5b8d1c7"></script>
     <script src="lib/shared-charts.js?v=ef8c9ae7"></script>
     <script src="computations/report-data.js?v=2af1cc76"></script>
-    <script src="computations/data-quality.js?v=0961efb3"></script>
+    <script src="computations/data-quality.js?v=b26ecf06"></script>
     <script src="extraction/pdf-engine.js?v=761630e7"></script>
     <script src="app/sync-classification.js?v=667faf3c"></script>
     <script src="app/change-history.js?v=e2c294ee"></script>
@@ -16970,11 +16931,11 @@
     <script src="app/sync-ui.js?v=c2fe50eb"></script>
     <script src="app/ems-leads-csv.js?v=7f4d5a43"></script>
     <script src="app/ems-leads-store.js?v=cfbeb0b3"></script>
-    <script src="app/core.js?v=a6703c85"></script>
-    <script src="app/energy-savings.js?v=0b8240d2"></script>
-    <script src="app/bill-analysis.js?v=b907b530"></script>
+    <script src="app/core.js?v=3122afda"></script>
+    <script src="app/energy-savings.js?v=17f27970"></script>
+    <script src="app/bill-analysis.js?v=bf4c0dda"></script>
     <script src="extraction/bill-validation.js?v=ce36eb70"></script>
-    <script src="app/district-calendar.js?v=3475a738"></script>
+    <script src="app/district-calendar.js?v=9fb25c0a"></script>
     <script src="app/calendar-diff.js?v=f3d736ce"></script>
     <script src="app/project-calendar.js?v=a9bfdd26"></script>
     <script src="app/bas-diff.js?v=8abcf9cd"></script>
@@ -16990,13 +16951,13 @@
     <script src="computations/calendar-sync.js?v=2d1602c3"></script>
     <script src="app/sched-actions.js?v=37c57d14"></script>
     <script src="app/scope-tree.js?v=5c5f3725"></script>
-    <script src="app/utility-data.js?v=f216ef48"></script>
+    <script src="app/utility-data.js?v=cefdefee"></script>
     <script src="app/baseline-calc-view.js?v=30620917"></script>
     <script src="app/savings-methods.js?v=33f54c84"></script>
     <script src="computations/integrity-check.js?v=909f8337"></script>
     <script src="app/integrity-check-view.js?v=2f16fe3d"></script>
     <script src="app/pipeline-diagram.js?v=1bf026ea"></script>
-    <script src="app/csv-import.js?v=330208da"></script>
+    <script src="app/csv-import.js?v=d237c684"></script>
     <script src="app/bill-pdf-attach.js?v=0f1f86bd"></script>
     <script src="app/meter-autocreate.js?v=b907fd30"></script>
     <script src="app/bill-corrections-review.js?v=cf9c545d"></script>
@@ -17011,26 +16972,26 @@
          tags are the load-order prerequisite that step (and every step since 6) actually needs
          to function through the live app at all, not new report content. -->
     <script src="app/docx-skeleton.js?v=939b4e69"></script>
-    <script src="app/docx-writer.js?v=a4aac159"></script>
+    <script src="app/docx-writer.js?v=6daaeef3"></script>
     <script src="app/meeting-export.js?v=2c6b41e9"></script>
     <script src="app/picture-folder.js?v=4124f951"></script>
     <script src="app/version-push.js?v=934eb20e"></script>
     <script src="app/site-events.js?v=56b9d96b"></script>
-    <script src="app/report-engine.js?v=19d4924d"></script>
-    <script src="app/report-savings-steps.js?v=7f2b0d62"></script>
+    <script src="app/report-engine.js?v=435dcf44"></script>
+    <script src="app/report-savings-steps.js?v=86c03a1a"></script>
     <script src="app/report-printed.js?v=204a93f5"></script>
     <script src="app/report-engine-woodland.js?v=22a6e497"></script>
     <script src="app/report-preview.js?v=f225499b"></script>
     <script src="app/report-pdf.js?v=15e99f61"></script>
     <script src="app/presented-savings.js?v=0fdcdfc5"></script>
     <script src="app/data/bas-weather-bins.js?v=44a36437"></script>
-    <script src="app/calc-autofill.js?v=7e902f22"></script>
-    <script src="app/calculators.js?v=b09324d0"></script>
+    <script src="app/calc-autofill.js?v=d48e4a3f"></script>
+    <script src="app/calculators.js?v=0715841e"></script>
     <script src="app/data/oa-workbook-weather.js?v=873bdaf8"></script>
     <script src="app/data/water-heater-workbook-bins.js?v=5bdcefe3"></script>
     <script src="app/ecm-calculators.js?v=6c691360"></script>
     <script src="app/data/point-types-agreed.js?v=05909f11"></script>
-    <script src="app/equipment-matrix.js?v=44f7baf4"></script>
+    <script src="app/equipment-matrix.js?v=19818df1"></script>
     <script src="app/equipment-checklist.js?v=dab3c48d"></script>
     <script src="app/bas-backup.js?v=dd3db586"></script>
     <script src="app/setup-steps.js?v=ce3010c7"></script>
@@ -17042,27 +17003,27 @@
          master-doc-derived skeleton its own Word export splices into. -->
     <script src="app/soo-docx-skeleton.js?v=8bdaaf04"></script>
     <script src="app/soo-generator.js?v=c165b4d3"></script>
-    <script src="app/graphics-setpoints.js?v=26e2b988"></script>
+    <script src="app/graphics-setpoints.js?v=fa26fd77"></script>
     <script src="app/budget.js?v=6be9312a"></script>
     <script src="app/hours.js?v=4159b77b"></script>
     <script src="app/scorecard.js?v=6b966a46"></script>
     <script src="app/trend-templates.js?v=a718fc12"></script>
-    <script src="app/bas-trends.js?v=481151d5"></script>
+    <script src="app/bas-trends.js?v=ae60f646"></script>
     <script src="app/trend-checks.js?v=7383181b"></script>
     <script src="app/trend-checks-page.js?v=729acb38"></script>
     <script src="app/vav-check.js?v=9c985cca"></script>
     <script src="app/vav-check-page.js?v=695af886"></script>
     <script src="app/bas-alarms.js?v=316ba28a"></script>
     <script src="app/audit-sequences.js?v=8cf31b52"></script>
-    <script src="app/facility-audit.js?v=ac8da993"></script>
-    <script src="app/pricing-estimator.js?v=555b47a8"></script>
+    <script src="app/facility-audit.js?v=64b3700d"></script>
+    <script src="app/pricing-estimator.js?v=e019053f"></script>
     <script src="app/estimate-workbook.js?v=c929ff0d"></script>
     <script src="app/estimate-workbook-export.js?v=76a6307a"></script>
     <script src="app/audit-estimate.js?v=652e595f"></script>
     <script src="app/agreement-engine.js?v=160f0777"></script>
 
     <script src="app/restore-merge.js?v=f8725c48"></script>
-    <script src="app/site-functions.js?v=f001e63d"></script>
+    <script src="app/site-functions.js?v=05ae26af"></script>
     <script src="app/user-works.js?v=0aca72c6"></script>
     <script>
       /* -- DRAG-TO-RESIZE PANELS -- */

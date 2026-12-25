@@ -16,7 +16,8 @@ const gs = read('app/graphics-setpoints.js');
 // The 12-month EUI card reads the owner bldgsAnnualUse (app/utility-data.js; its eui is computePeriodEUI over the summed kBtu and area), 2026-12-09 one month-use owner.
 ok('graphics-setpoints: 12-month EUI reads bldgsAnnualUse (computePeriodEUI) and month EUI computeMonthlyEUI', !/\* 12\) \/ sqft/.test(gs) && /bldgsAnnualUse\(/.test(gs) && /sum\.eui = sum\.sqft > 0 \? computePeriodEUI\(sum\.kBtu, 12, sum\.sqft\)/.test(ud) && /computeMonthlyEUI\(moKbtu/.test(gs));
 ok('utility-data: radar EUI reads computePeriodEUI', /computePeriodEUI\(siteKBtu, 12, sqft\)/.test(ud));
-['app/pipeline-diagram.js', 'app/utility-data.js', 'computations/anomaly-detection.js'].forEach((f) =>
+ok('anomaly-detection: the use of a bill reads getBillUsageOrNull', /getBillUsageOrNull\(b, m\.commodity\)/.test(read('computations/anomaly-detection.js')));
+['app/pipeline-diagram.js', 'app/utility-data.js'].forEach((f) =>
   ok(f + ': gas usage reads resolveGasUsageTherms', /m\.commodity === 'Gas' \? resolveGasUsageTherms\(b\)/.test(read(f))),
 );
 const core = read('app/core.js');

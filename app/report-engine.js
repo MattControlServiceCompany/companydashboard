@@ -861,9 +861,6 @@ function collectReportData(projId, buildingIds, reportDateStr, reportType, selec
     bd.meterDetails = [];
     // Store full baseline month maps for Building Baseline Data table
     bd.baselineMaps = { elecByMo: {}, gasByMo: {}, propaneByMo: {}, waterByMo: {} };
-    // bd.baselineEntered: calendar-month index (0-11) -> fuels whose baseline bill was typed in (no bill file attached,
-    // billHasPdf false). The month rule is billMonth, the same one buildMoMap uses. The Baseline Data table prints "entered".
-    bd.baselineEntered = {};
     // bd.blMonths (2026-09-22): sorted, deduped union of every meter's actual baseline
     // YYYY-MM months for this building — the only place a calendar-month index (0-11, as used
     // by baselineMaps) can be mapped back to an actual calendar YEAR. rptBuildBaselineDataTable
@@ -882,13 +879,6 @@ function collectReportData(projId, buildingIds, reportDateStr, reportType, selec
       // The Baseline Data table prints the baseline: getMeterBaselineMap puts the baseline use, kW and cost (baselineMonthValues) in the
       // fields the table reads.
       meterMaps.push(getMeterBaselineMap(m, buildMoMap(m, blR, bills, incl), costBasis));
-      blR.forEach((r) => {
-        const typed = bills.some((bl2) => billMonth(bl2, bills) === r.ym && !billHasPdf(bl2));
-        if (!typed) return;
-        const mo = parseInt(r.ym.split('-')[1], 10) - 1;
-        const fuels = bd.baselineEntered[mo] || (bd.baselineEntered[mo] = []);
-        if (fuels.indexOf(m.commodity) < 0) fuels.push(m.commodity);
-      });
     });
     Object.keys(bd.baselineMaps).forEach((mapKey) => (bd.baselineMaps[mapKey] = sumMeterMonthMaps(meterMaps, mapKey)));
     bd.blMonths = Array.from(_blMonthsSet).sort();
@@ -2250,35 +2240,6 @@ function _rptYtdKicker() {
 }
 
 /**
- * _rptDocumentDateLong — the one date every generated client document prints on its cover.
- *
- * Reads the SAME instant and the SAME calendar day the export filename is built from
- * (printReportToPDF / the .docx path all use
- * `localISODate()`), so the date on the page and the date in the file
- * name can never disagree. Formatted for a client to read out loud ("August 3, 2026"), never as
- * a numeric code.
- * @returns {string} e.g. "August 3, 2026"
- */
-var _RPT_DOC_MONTHS = [
-  'January',
-  'February',
-  'March',
-  'April',
-  'May',
-  'June',
-  'July',
-  'August',
-  'September',
-  'October',
-  'November',
-  'December',
-];
-function _rptDocumentDateLong() {
-  var iso = localISODate().split('-');
-  return _RPT_DOC_MONTHS[Number(iso[1]) - 1] + ' ' + Number(iso[2]) + ', ' + iso[0];
-}
-
-/**
  * generateReportHTML — assembles all selected report pages into HTML.
  * @param {object} data - Output from collectReportData()
  * @param {object} selectedSections - Which sections to include (all default true)
@@ -3000,10 +2961,6 @@ function _rptQChangePctTd(pct) {
   var r = Number(Math.abs(pct).toFixed(1));
   return '<td class="rpt-n ' + (r > 0 ? (pct > 0 ? 'rpt-r' : 'rpt-g') : '') + '">' + _rptQPct(pct) + '</td>';
 }
-// A saved-use cell (kWh, therms, gal): a plain number, green when saved and red when over baseline.
-function _rptQUnitSavTd(v) {
-  return '<td class="rpt-n ' + _rptQSavCls(v) + '">' + _rptQN(v) + '</td>';
-}
 // Column widths (percent) of the quarterly tables whose cells hold long dates and numbers. A number or a date never
 // wraps (see .rpt-q-dense td.rpt-n); a building name wraps inside its own cell. tools/test-report-table-fit.js checks them.
 // Meter tables (Utility Bills and Use Detail, the meters under each fuel): the meter name column is wide enough for the longest
@@ -3220,13 +3177,6 @@ function _rptShownCost(d, b, c, fuel) {
   var rec = _rptShown(d).cost[c][b.id];
   return rec ? rec[fuel || 'total'] : 0;
 }
-// The sum of the printed building figures of one fuel cost column (the Total row of the fuel page).
-function _rptShownCostColumn(d, c, fuel) {
-  var col = _rptShown(d).cost[c];
-  return Object.keys(col).reduce(function (t, id) {
-    return t + col[id][fuel];
-  }, 0);
-}
 
 // _rptBldgCostShown(d, b, key) - the whole dollars printed for the baseline cost (key 'blCost') or the actual cost ('curCost')
 // of building b: the building share of the portfolio total (_rptShown). The ONE value of a building cost on every page.
@@ -3315,28 +3265,6 @@ function _rptPctBasisText(d, word) {
 function _rptQDegreeDayNote(d) {
   var z = (d.weatherZips || []).join(', ');
   return _rptQNote('Degree days, base ' + WX_DD_BASE_F + '&deg;F, ' + WX_SOURCE_NAME + (z ? ', ZIP ' + _escHtml(z) : '') + '.');
-}
-
-// _rptQElecEnergyDollars(b, f) - the dollars of a building's electricity energy use against baseline: the electricity
-// savings less the demand part, both unrounded, rounded once (f.parts[id].elecEnergy). Positive = saved.
-function _rptQElecEnergyDollars(b, f) {
-  return f.parts[b.id].elecEnergy;
-}
-
-// _rptQFlatText(b) - the facts for a building inside 1% of baseline in cost: the dollars, and, when electricity use
-// differs from baseline, that use with the demand offset when billed kW is lower than baseline. Pages 1 and 4.
-function _rptQFlatText(b) {
-  var e = b.electric;
-  var sav = Math.round(b.savings || 0);
-  var out = _fmtUSD(Math.abs(sav), '$0') + (sav >= 0 ? ' less than' : ' more than') + ' baseline in cost.';
-  if (e && e.kwhBl > 0) {
-    var pc = ((e.kwhCur - e.kwhBl) / e.kwhBl) * 100;
-    if (Math.abs(pc) >= 1) {
-      out += ' Electricity use was ' + Math.abs(pc).toFixed(1) + '% ' + (pc > 0 ? 'more than' : 'less than') + ' baseline';
-      out += (pc > 0 && e.kwCur < e.kwBl) || (pc < 0 && e.kwCur > e.kwBl) ? '; ' + (pc > 0 ? 'lower' : 'higher') + ' demand offset it.' : '.';
-    }
-  }
-  return out;
 }
 
 // _rptQTerms(d) - the ONE short plain definition of each term the report uses. Page 1 prints the first four where
@@ -3669,97 +3597,6 @@ function _rptQBarsSVG(w, h, bars, fmt, minPadB) {
 }
 
 // ---- Page 4: findings -----------------------------------------
-function _rptQFinding(d, f, x) {
-  var b = x.b,
-    r = x.r;
-  var yms = f.yms;
-  var scoped = function (com) {
-    return _scopeMonthlyToPeriod((b[com] && b[com].monthly) || [], yms);
-  };
-  var overMonths = function (com) {
-    return scoped(com)
-      .filter(function (m) {
-        return (m.savings || 0) < -0.5;
-      })
-      .map(function (m) {
-        return _rptQMonthName(m.month);
-      });
-  };
-  var e = b.electric,
-    g = b.gas,
-    p = b.propane;
-  var money = function (v) {
-    return _fmtUSD(Math.abs(v), '$0');
-  };
-  var line = '';
-  var head =
-    '<strong>' + _escHtml(b.name) + '</strong> <span class="' + r.cls + '">' +
-    (r.key === 'on_baseline' ? 'within 1% of baseline in cost' : r.word.toLowerCase()) + '</span> (' + _fmtUSD(b.savings, '$0') + ', ' + _rptQPct(b.savingsPct) + ')';
-  if (r.key === 'over') {
-    var eMonths = overMonths('electric');
-    var kwhPct = e.kwhBl > 0 ? ((e.kwhCur - e.kwhBl) / e.kwhBl) * 100 : 0;
-    if (f.parts[b.id].electric < 0)
-      line +=
-        'Electricity use was ' +
-        _rptQN(Math.abs(_rptUseChange(_rptShownUse(d, b, 'electric', 'bl'), _rptShownUse(d, b, 'electric', 'cur')))) +
-        ' kWh ' +
-        (e.kwhCur > e.kwhBl ? 'more than' : 'less than') +
-        ' baseline (' +
-        _rptQPct(kwhPct) +
-        '), worth ' +
-        money(_rptQElecEnergyDollars(b, f)) +
-        '. Electricity cost more than baseline in ' +
-        _rptQList(eMonths.length ? eMonths : ['no single month']) +
-        '. ';
-    if (g && f.parts[b.id].gas < -50)
-      line += 'Natural gas use was ' + _rptQN(_rptShownUse(d, b, 'gas', 'cur')) + ' therms against a baseline of ' + _rptQN(_rptShownUse(d, b, 'gas', 'bl')) + ', worth ' + money(f.parts[b.id].gas) + '. ';
-    if (p && f.parts[b.id].propane > 0 && p.galBl > 0 && p.galCur === 0)
-      line += 'Propane: baseline ' + _rptQN(_rptShownUse(d, b, 'propane', 'bl')) + ' gal, actual 0 gal, savings ' + money(f.parts[b.id].propane) + '. ';
-  } else if (r.key === 'short') {
-    var tgt = _rptBuildingTarget(d, b);
-    line += 'Saved ' + money(b.savings) + ', which is ' + _fmtUSD(tgt - b.savings, '$0') + ' less than its allocated target of ' + _fmtUSD(tgt, '$0') + '. ';
-    var emSum = scoped('electric')
-      .filter(function (m) {
-        return (m.savings || 0) < 0;
-      })
-      .reduce(function (s0, m) {
-        return s0 + m.savings;
-      }, 0);
-    var em = overMonths('electric');
-    if (em.length) line += 'Electricity cost ' + _fmtUSD(Math.abs(emSum), '$0') + ' more than baseline in ' + _rptQList(em) + '.';
-  } else if (r.key === 'on_baseline') {
-    line += _rptQFlatText(b);
-  } else if (r.key === 'met') {
-    line += 'Saved ' + money(b.savings) + ', at or above its allocated target of ' + _fmtUSD(_rptBuildingTarget(d, b), '$0') + '.';
-  }
-  return { head: head, line: line };
-}
-
-function _rptQFindingsBody(d, f) {
-  // One standard building order (the order of d.buildings), the same as every table.
-  var order = d.buildings.map(function (b) {
-    return f.saved.concat(f.over, f.flat).filter(function (x) {
-      return x.b.id === b.id;
-    })[0];
-  }).filter(Boolean);
-  var blocks = order
-    .map(function (x) {
-      var fd = _rptQFinding(d, f, x);
-      return (
-        '<div style="margin:0 0 6px;page-break-inside:avoid">' +
-        '<div style="font-size:14px;line-height:1.35">' +
-        fd.head +
-        '</div>' +
-        '<div style="font-size:14px;line-height:1.35;margin-top:1px">' +
-        fd.line +
-        '</div>' +
-        '</div>'
-      );
-    })
-    .join('');
-  var body = '<h2>Building Findings</h2>' + blocks;
-  return body;
-}
 
 // ---- Page 5: contract position -----------------------------------------------
 function _rptQContractBody(d, f) {
@@ -4059,15 +3896,6 @@ function _rptQBillGroups(d, f) {
     return s0 + groups[k].shown;
   }, 0);
   return { order: order, groups: groups, total: total };
-}
-
-// The amount of the bills of one building and commodity ('Electric', 'Gas', 'Propane'): the exact sum of its meters' amounts
-// (a table prints it rounded once, with _fmtUSD).
-function _rptQBilledOf(bg, building, commodity) {
-  return bg.order.reduce(function (s, k) {
-    var g = bg.groups[k];
-    return g.building === building && g.commodity === commodity ? s + g.amount : s;
-  }, 0);
 }
 
 // Month series of one fuel across the buildings that have it: [{ ym, bl, cur, kwBl, kwCur }], from the building monthly rows.
@@ -10158,117 +9986,6 @@ function _rptQBuildingSummaryPage(n, d, b, f) {
     label: 'Page ' + n + ' - ' + (b.name || 'Building'),
   });
 }
-function _rptQBaselineDataBody(b, d) {
-  var bm = b.baselineMaps || { elecByMo: {}, gasByMo: {}, propaneByMo: {} };
-  var MO = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
-  var yr = {};
-  (b.blMonths || [])
-    .slice()
-    .sort()
-    .forEach(function (ym) {
-      var i = parseInt(ym.split('-')[1], 10) - 1;
-      if (yr[i] == null) yr[i] = ym.split('-')[0];
-    });
-  var anyOf = function (map, field) {
-    return Object.keys(map || {}).some(function (k) {
-      return map[k] && map[k][field] > 0;
-    });
-  };
-  var hasE = anyOf(bm.elecByMo, 'kwh'),
-    hasG = anyOf(bm.gasByMo, 'therms'),
-    hasP = anyOf(bm.propaneByMo, 'gallons');
-  if (!hasE && !hasG && !hasP) return '';
-  var heads = ['Month', 'Heating degree days', 'Cooling degree days'];
-  if (hasE) heads.push('Electricity (kWh)', 'Billed kW', 'Electricity cost');
-  if (hasG) heads.push('Natural gas (therms)', 'Natural gas cost');
-  if (hasP) heads.push('Propane (gal)', 'Propane cost');
-  heads.push('Total cost');
-  var nCols = heads.length;
-  // The Month column is wider when a month says "entered", so the word does not wrap the row.
-  var firstW = Object.keys(b.baselineEntered || {}).length ? 26 : 18;
-  var widths = [firstW, 8, 8];
-  var rest = Math.floor((100 - firstW - 16) / (nCols - 3));
-  for (var i = 3; i < nCols; i++) widths.push(rest);
-  widths[nCols - 1] += 100 - widths.reduce(function (a, c) { return a + c; }, 0);
-  // One object per month; each column is shown as whole numbers that add to the Year row (_rptApportion).
-  var mrows = [];
-  for (var mi = 0; mi < 12; mi++) {
-    var e = bm.elecByMo[mi],
-      g = bm.gasByMo[mi],
-      p = bm.propaneByMo[mi];
-    if (!e && !g && !p) continue;
-    e = e || {};
-    g = g || {};
-    p = p || {};
-    mrows.push({
-      mi: mi,
-      hdd: e.hdd != null ? e.hdd : g.hdd,
-      cdd: e.cdd != null ? e.cdd : g.cdd,
-      kwh: e.kwh || 0,
-      kw: getBillSavingsKw(e),
-      ec: e.totalCost || 0,
-      th: g.therms || 0,
-      gc: g.cost || 0,
-      gal: p.gallons || 0,
-      pc: p.cost || 0,
-      tc: (e.totalCost || 0) + (g.cost || 0) + (p.cost || 0),
-    });
-  }
-  // A month whose bill was typed in (no bill file attached) says so next to the month: "entered" and the fuel.
-  var FUEL_WORD = { Electric: 'electricity', Gas: 'gas', Propane: 'propane' };
-  var enteredTag = function (mi3) {
-    var fl = (b.baselineEntered || {})[mi3];
-    if (!fl || !fl.length) return '';
-    return ', ' + fl.map(function (c) { return FUEL_WORD[c] || c.toLowerCase(); }).join(' and ') + ' entered';
-  };
-  var keys = ['hdd', 'cdd', 'kwh', 'kw', 'ec', 'th', 'gc', 'gal', 'pc', 'tc'];
-  var T = {};
-  keys.forEach(function (k) {
-    var vals = mrows.map(function (r) {
-      return r[k] || 0;
-    });
-    T[k] = vals.reduce(function (s0, v) {
-      return s0 + v;
-    }, 0);
-    var shown = _rptApportion(vals, T[k]);
-    mrows.forEach(function (r, i) {
-      r['s_' + k] = shown[i];
-    });
-  });
-  // The total cost cell adds the fuel cost cells, in every row and in the Year row.
-  mrows.forEach(function (r) {
-    r.s_tc = r.s_ec + r.s_gc + r.s_pc;
-  });
-  var tcShown = Math.round(T.ec) + Math.round(T.gc) + Math.round(T.pc);
-  var rows = mrows
-    .map(function (r) {
-      var mi2 = r.mi;
-      return (
-        '<tr><td>' + MO[mi2] + (yr[mi2] ? ' ' + yr[mi2] : '') + enteredTag(mi2) + '</td><td class="rpt-n">' + (r.hdd != null ? _rptQN(r.s_hdd) : '-') + '</td><td class="rpt-n">' + (r.cdd != null ? _rptQN(r.s_cdd) : '-') + '</td>' +
-        (hasE ? '<td class="rpt-n">' + _rptQN(r.s_kwh) + '</td><td class="rpt-n">' + (r.kw ? _rptQN(r.s_kw) : '-') + '</td><td class="rpt-n">' + _fmtUSD(r.s_ec, '$0') + '</td>' : '') +
-        (hasG ? '<td class="rpt-n">' + _rptQN(r.s_th) + '</td><td class="rpt-n">' + _fmtUSD(r.s_gc, '$0') + '</td>' : '') +
-        (hasP ? '<td class="rpt-n">' + _rptQN(r.s_gal) + '</td><td class="rpt-n">' + _fmtUSD(r.s_pc, '$0') + '</td>' : '') +
-        '<td class="rpt-n">' + _fmtUSD(r.s_tc, '$0') + '</td></tr>'
-      );
-    })
-    .join('');
-  rows +=
-    '<tr class="rpt-tot"><td>Year</td><td class="rpt-n">' + _rptQN(T.hdd) + '</td><td class="rpt-n">' + _rptQN(T.cdd) + '</td>' +
-    (hasE ? '<td class="rpt-n">' + _rptQN(T.kwh) + '</td><td class="rpt-n">' + _rptQN(T.kw) + '</td><td class="rpt-n">' + _fmtUSD(T.ec, '$0') + '</td>' : '') +
-    (hasG ? '<td class="rpt-n">' + _rptQN(T.th) + '</td><td class="rpt-n">' + _fmtUSD(T.gc, '$0') + '</td>' : '') +
-    (hasP ? '<td class="rpt-n">' + _rptQN(T.gal) + '</td><td class="rpt-n">' + _fmtUSD(T.pc, '$0') + '</td>' : '') +
-    '<td class="rpt-n">' + _fmtUSD(tcShown, '$0') + '</td></tr>';
-  var bl = (b.blMonths || []).slice().sort();
-  var span = bl.length ? _rptQMonthName(bl[0]) + ' ' + bl[0].slice(0, 4) + ' through ' + _rptQMonthName(bl[bl.length - 1]) + ' ' + bl[bl.length - 1].slice(0, 4) : '';
-  var sentence = [];
-  if (span) sentence.push('Actual use of the baseline period, ' + span + '; the Year row adds the 12 months' + (hasE ? ', billed kW included' : '') + '.');
-  if (b.sqft > 0 && T.tc > 0) sentence.push('Utility cost per ft&sup2; of the baseline period: $' + (T.tc / b.sqft).toFixed(2) + '.');
-  var fixed = mrows.some(function (r) {
-    return (hasE && !r.kwh && r.ec > 0) || (hasG && !r.th && r.gc > 0) || (hasP && !r.gal && r.pc > 0);
-  });
-  var blNote = fixed ? 'A month with cost and no use is a fixed charge.' : '';
-  return _rptQPara(sentence.join(' ')) + _rptQTable(widths, heads, rows) + (blNote ? _rptQNote(blNote) : '');
-}
 // Bar heights (px) of the use charts of the Building Summary page, highest first. The page takes the first one at which it fits.
 var RPT_BUILDING_BAR_HEIGHTS = [80, 64, 48, 36];
 // _rptMonthlyEuiChart(months, moLabel): the monthly site energy use intensity of a building page with no presented record: two bars for each month
@@ -15052,14 +14769,6 @@ const REPORT_SECTIONS = [
 
 var _rptV2ProjId = null;
 
-// Returns the 3 YYYY-MM strings for a given calendar quarter.
-function _rptV2QuarterYMs(year, quarter) {
-  var startMo = (quarter - 1) * 3 + 1;
-  return [0, 1, 2].map(function (i) {
-    return year + '-' + String(startMo + i).padStart(2, '0');
-  });
-}
-
 // _rptV2LatestCompleteQuarter — problem 3 (2026-09-24): the Generate Report modal used to
 // always default Year/Quarter to TODAY's calendar quarter, regardless of whether any bill had
 // been entered for it yet — on a project whose most recent bills are months old (the normal
@@ -15545,13 +15254,6 @@ function _loadReportTemplate(projId, name) {
   return null;
 }
 
-function _deleteReportTemplate(projId, name) {
-  var templates = _getReportTemplates(projId).filter(function (t) {
-    return t.name !== name;
-  });
-  sset('en_report_templates_' + projId, templates);
-}
-
 /* -- SESSION PERSISTENCE -- */
 
 // -- Projects page --
@@ -15573,25 +15275,6 @@ function saveProjSession() {
       }),
     );
   } catch (e) {}
-}
-
-function restoreProjSession() {
-  try {
-    const s = JSON.parse(sessionStorage.getItem('ch_proj') || '{}');
-    if (s.view === 'detail' && s.projId != null) {
-      // projId may be string after JSON parse — coerce to match project id type
-      const p = projects.find((p) => p.id == s.projId);
-      if (p) {
-        openDetail(p.id);
-        if (s.tab && s.tab !== 'notes') {
-          const btn = document.querySelector(`#pdTabBar button[data-tab="${s.tab}"]`);
-          if (btn) btn.click();
-        }
-      }
-    }
-  } catch (e) {
-    console.warn('restoreProjSession error', e);
-  }
 }
 
 // -- Utility Data --
@@ -16091,11 +15774,6 @@ function saveContactRow() {
   renderModalContacts();
 }
 
-/* kept for backward compat — old HTML called addContactRow */
-function addContactRow() {
-  saveContactRow();
-}
-
 function startEditContact(idx) {
   const ct = _modalContacts[idx];
   if (!ct) return;
@@ -16503,8 +16181,7 @@ window.addEventListener('resize', () => {
 // Plain-language rewrite (no-abbreviations pass, 2026-07-31): `short`/`impact`/`plain` are the
 // three DISPLAY fields client documents actually render (Executive Summary top-gap callout,
 // Audit Report Sequences table "Requires:" sub-line fallback, Recommendations page). Object KEYS
-// (sat/rat/mat/.../ahu_sat_reset/vav_zone_temp/...) are matched elsewhere (e.g.
-// _RPT_A36_DCV_SEQ/_RPT_A36_FAN_SEQ above, EM_SEQUENCE_DEFS/EM_POINT_CATEGORIES in
+// (sat/rat/mat/.../ahu_sat_reset/vav_zone_temp/...) are matched elsewhere (EM_SEQUENCE_DEFS/EM_POINT_CATEGORIES in
 // equipment-matrix.js) and are UNCHANGED.
 var ASHRAE36_GAP_DESCRIPTIONS = {
   sat: {
@@ -17416,8 +17093,6 @@ var ASHRAE36_SECTIONS = {
     // Details already covers the same findings with real ASHRAE 36 spec citations that
     // Recommendations lacked — removing the page eliminates the "what's the difference
     // between these two sections" complaint by removing one of the two sections.
-    // rptPageASHRAE36Recommendations() itself is left defined (no other callers) — only its
-    // inclusion in the Audit section list / generation pipeline is removed.
     { key: 'setpointReview', label: 'Setpoint Programming Review', group: 'Report', defaultOn: false },
     // Phase D-3: Point inventory completeness — informational only, never affects Coverage %
     { key: 'pointInventory', label: 'Point Inventory Completeness', group: 'Report', defaultOn: false },
@@ -18612,7 +18287,7 @@ function collectASHRAE36DataBuild(projId, reportDate, buildingNames) {
         spDiff: _spDiff, // { judged, occ, unocc, any }: the setpoints against the recommended setpoints (emSetpointsDifferFromStandard)
         heatingType: _spHeatType, // { key, known } from _emDeriveHeatingType (the one heating-type owner); the Service Proposal reads the reheat fuel from it
         // Existing schedule — imported Effective Schedules CSV block for this exact row
-        // (see equipment-matrix.js emAttachEffectiveSchedules); null when never imported.
+        // (see equipment-matrix.js emAttachParsedSchedules); null when never imported.
         existingSchedule: row.existingSchedule || null,
         existingScheduleImportedAt: row.existingScheduleImportedAt || '',
         // Recommended (company standard / Report Inputs) setpoints for this zone.
@@ -21570,127 +21245,6 @@ function rptPageASHRAE36CostEstimate(n, d, detailedSectionNo) {
   return resultPages;
 }
 
-// ─── rptPageASHRAE36Recommendations ──────────────────────────────────────
-/**
- * Recommendations page: ranked gaps by impact, plain descriptions, next step.
- */
-function rptPageASHRAE36Recommendations(n, d) {
-  var p = d.portfolio;
-  // Rule 2.3: reportDate drives the footer date; label is empty (no period range for ASHRAE reports).
-  var fakeData = { project: { client: d.project.name }, period: { label: '', reportDate: d.rawDate } };
-
-  var recRows = p.topGaps
-    .map(function (gap, idx) {
-      var desc = gap.desc || {};
-      var affectedList = d.buildings
-        .filter(function (b) {
-          return b.allGapKeys.indexOf(gap.key) !== -1;
-        })
-        .map(function (b) {
-          return _a36DisplayName(b);
-        });
-      var affectedStr =
-        affectedList.length > 3
-          ? affectedList.slice(0, 3).join(', ') + ' + ' + (affectedList.length - 3) + ' more'
-          : affectedList.join(', ');
-      return (
-        '<tr>' +
-        '<td style="padding:6px 8px;font-size:11px;font-weight:700;color:var(--rpt-blue);border:1px solid var(--rpt-border);vertical-align:top;text-align:right">' +
-        (idx + 1) +
-        '</td>' +
-        '<td style="padding:6px 8px;border:1px solid var(--rpt-border);vertical-align:top">' +
-        '<div style="font-size:11px;font-weight:600;color:var(--rpt-page-text);margin-bottom:2px">' +
-        (desc.short || gap.key) +
-        '</div>' +
-        '<div style="font-size:10px;color:var(--rpt-page-text);line-height:1.5">' +
-        (desc.plain || '') +
-        '</div>' +
-        '</td>' +
-        '<td style="padding:6px 8px;font-size:10px;color:var(--rpt-orange);font-weight:600;border:1px solid var(--rpt-border);vertical-align:top;white-space:nowrap">' +
-        (desc.impact || '—') +
-        '</td>' +
-        '<td style="padding:6px 8px;font-size:10px;color:var(--rpt-page-text);border:1px solid var(--rpt-border);vertical-align:top">' +
-        gap.count +
-        ' units' +
-        // Batch 3 item 4: opacity:0.7 grey text removed (grey text on a client deliverable is
-        // banned) — full black, matching the design-language pass elsewhere on this branch.
-        (affectedStr ? '<br><span style="color:var(--rpt-page-text)">' + affectedStr + '</span>' : '') +
-        '</td>' +
-        '</tr>'
-      );
-    })
-    .join('');
-
-  // DCV row: always include if any AHUs or zones are missing CO2 sensors
-  var dcv = p.dcv || {};
-  var dcvMissing = (dcv.ahuMissingCO2 || 0) + (dcv.zonesMissingCO2 || 0);
-  var dcvRow = '';
-  if (dcvMissing > 0) {
-    var dcvUnitParts = [];
-    if ((dcv.ahuMissingCO2 || 0) > 0)
-      dcvUnitParts.push(dcv.ahuMissingCO2 + ' air handler' + (dcv.ahuMissingCO2 > 1 ? 's' : ''));
-    if ((dcv.zonesMissingCO2 || 0) > 0)
-      dcvUnitParts.push(dcv.zonesMissingCO2 + ' zone' + (dcv.zonesMissingCO2 > 1 ? 's' : ''));
-    var dcvUnitStr = dcvUnitParts.join(', ');
-    var dcvDesc = ASHRAE36_GAP_DESCRIPTIONS['co2'] || {};
-    var recCount = p.topGaps.length; // DCV row gets the next sequential number
-    dcvRow =
-      '<tr>' +
-      '<td style="padding:6px 8px;font-size:11px;font-weight:700;color:var(--rpt-blue);border:1px solid var(--rpt-border);vertical-align:top;text-align:right">' +
-      (recCount + 1) +
-      '</td>' +
-      '<td style="padding:6px 8px;border:1px solid var(--rpt-border);vertical-align:top">' +
-      '<div style="font-size:11px;font-weight:600;color:var(--rpt-page-text);margin-bottom:2px">Add carbon dioxide sensors — enable ventilation that adjusts to occupancy</div>' +
-      '<div style="font-size:10px;color:var(--rpt-page-text);line-height:1.5">' +
-      (dcvDesc.plain ||
-        'Carbon dioxide sensors measure occupancy indirectly and allow the building automation system to reduce outdoor air intake when spaces are unoccupied. Without them, these units ventilate at their fixed minimum rate whether or not the space is occupied.') +
-      '</div>' +
-      '</td>' +
-      '<td style="padding:6px 8px;font-size:10px;color:var(--rpt-orange);font-weight:600;border:1px solid var(--rpt-border);vertical-align:top;white-space:nowrap">' +
-      (dcvDesc.impact || 'Avoids conditioning air for empty rooms') +
-      '</td>' +
-      '<td style="padding:6px 8px;font-size:10px;color:var(--rpt-page-text);border:1px solid var(--rpt-border);vertical-align:top">' +
-      dcvUnitStr +
-      '</td>' +
-      '</tr>';
-  }
-
-  // Destyle pass (fix/65ce578b, 2026-07-27): dropped the filled dark-blue header (color:#fff on
-  // background:var(--rpt-blue)); added the same thin border every data cell in this table
-  // already carries (var(--rpt-border)) since removing the fill left the header with no
-  // border at all. Matches the Proposal's plain/thin-bordered convention. Styling only.
-  var thStyle =
-    'padding:6px 8px;font-size:10px;font-weight:700;text-transform:uppercase;letter-spacing:0.04em;color:var(--rpt-page-text);text-align:center;border:1px solid var(--rpt-border)';
-  var table =
-    '<table style="width:100%;border-collapse:collapse;margin-bottom:12px">' +
-    '<thead><tr>' +
-    '<th style="' +
-    thStyle +
-    ';width:24px">#</th>' +
-    '<th style="' +
-    thStyle +
-    '">Recommendation</th>' +
-    '<th style="' +
-    thStyle +
-    '">Typical Savings</th>' +
-    '<th style="' +
-    thStyle +
-    '">Affected Units</th>' +
-    '</tr></thead>' +
-    '<tbody>' +
-    recRows +
-    dcvRow +
-    '</tbody>' +
-    '</table>';
-
-  var bodyHTML = table;
-  return rptPage(n, 'Audit Report — Recommendations', bodyHTML, {
-    hideIntHdr: true,
-    data: fakeData,
-    label: 'Page ' + n + ' — Recommendations',
-  });
-}
-
 // ─── _a36SetpointBuildingRows ────────────────────────────────────────────────
 // The ONE place that decides, for each building, how many zones to reprogram for Appendix A (Setpoint Programming Review): deviatorCount,
 // out of totalZones. The Audit Report page (rptPageASHRAE36SetpointReview) prints it; the cost estimate does not price it. Returns { buildingRows, anyCO2InExport, leftOut, zoneTotals }; buildingRows is
@@ -22708,10 +22262,6 @@ function rptPageASHRAE36SetpointReview(n, d, detailedTitle, simpleTitle) {
 }
 
 // ─── Service Proposal shared values ──────────────────────────────────────────
-// Heading style for every Service Proposal page, the cost pages included (one style, Manager 2026-11-14).
-var _RPT_A36_HEAD_STYLE =
-  'font-size:' + RPT_SECTION_HEAD_PX + 'px;font-weight:700;color:var(--rpt-page-text);margin:5px 0 6px';
-
 // One short phrase per option: what it includes (Matt 2026-12-14: a word or a short phrase in a cell, never a sentence). The Cost Summary table and the Cost Estimate page read it.
 var _RPT_A36_TIER_PLAIN = {
   recommended: 'Energy-saving sequences and their devices',
@@ -23281,93 +22831,6 @@ function rptPageASHRAE36ProposalCover(n, d) {
   });
 }
 
-/**
- * _rptA36PhaseImprovementsText — "Included Improvements" bucket categorization (live-derived from
- * a phase's own priced rows — never hardcoded per-phase text). Buckets mirror the same measure
- * families the Executive Summary/Recommended-Program bullets already name (DCV, supply air
- * temperature optimization, fan energy optimization, sensor infrastructure, BAS programming).
- * Extracted 2026-07-27 (Matt's monthly-framing correction) so BOTH the Phase Table page
- * (rptPageASHRAE36ProposalPhaseTable) and the Cost Estimate page's phase timeline
- * (_rptA36RecommendedTimelineHTML) describe each phase's work with the SAME derivation — no
- * separate hardcoded copy that could drift between the two tables.
- * STALE as of 2026-08-02 (fix/costest-wording-and-rounding): neither caller uses this function's
- * OUTPUT for its primary text anymore — the Phase Table page was rebuilt 2026-07-31 to name literal
- * per-unit sequences (_rptA36PhaseTableDerive's unitRows) and _rptA36RecommendedTimelineHTML was
- * switched the same day as this comment to _rptA36PhaseSeqCategoryNames (also literal sequence
- * names) after the two tables were found to describe the identical priced rows in two unrelated
- * vocabularies (bucketed generic phrases here vs. literal names there) — see that call site's
- * comment. This function is left intact, unremoved, as a defensive fallback only (a phase with rows
- * but no phase===2 seqKey row, which should not occur for real term data). Do not add a new caller
- * expecting it to match either table's live wording — it no longer does.
- */
-// Plain-language rewrite (no-abbreviations pass, 2026-07-31): dcv/bas VALUES were 'DCV
-// sensors and programming'/'BAS programming' -- both opaque acronyms. Object property NAMES
-// (dcv/sat/sensor/fan/bas) are matched by _rptA36PhaseImprovementsText below and are UNCHANGED.
-var _RPT_A36_PHASE_VERBS = [
-  {
-    dcv: 'occupancy-based ventilation sensors and programming',
-    sat: 'supply air temperature optimization',
-    sensor: 'supporting sensor infrastructure upgrades',
-    fan: 'fan energy optimization',
-    bas: 'building automation system programming',
-  },
-  {
-    dcv: 'expanded occupancy-based ventilation deployments',
-    sat: 'expanded supply air temperature optimization',
-    sensor: 'additional sensor deployments',
-    fan: 'fan energy optimization',
-    bas: 'building automation system programming',
-  },
-  {
-    dcv: 'final occupancy-based ventilation sensor deployment',
-    sat: 'remaining supply air temperature optimization',
-    sensor: 'remaining sensor deployment',
-    fan: 'remaining fan optimization',
-    bas: 'ongoing building automation system programming',
-  },
-];
-var _RPT_A36_DCV_SEQ = { demandCtrl: true, vav_dcv: true };
-var _RPT_A36_FAN_SEQ = { ahu_dsp_reset: true, ahu_rf_control: true };
-
-function _rptA36PhaseImprovementsText(rows, idx) {
-  rows = rows || [];
-  var verbs = _RPT_A36_PHASE_VERBS[idx] || _RPT_A36_PHASE_VERBS[0];
-  var hasDCV = false,
-    hasSAT = false,
-    hasFan = false,
-    hasSensor = false,
-    hasBAS = false;
-  rows.forEach(function (r) {
-    if (r.phase === 1) {
-      hasSensor = true;
-      if (/^co2_/.test(r._pointKey || '')) hasDCV = true; // co2_zone, co2_zone_standalone, co2_ahu (pricing row keys)
-    } else if (r.phase === 2) {
-      hasBAS = true;
-      if (r.seqKey && _RPT_A36_DCV_SEQ[r.seqKey]) hasDCV = true;
-      else if (r.seqKey === 'ahu_sat_reset') hasSAT = true;
-      else if (r.seqKey && _RPT_A36_FAN_SEQ[r.seqKey]) hasFan = true;
-    }
-  });
-  var parts = [];
-  if (hasDCV) parts.push(verbs.dcv);
-  if (hasSAT) parts.push(verbs.sat);
-  if (hasSensor) parts.push(verbs.sensor);
-  if (hasFan) parts.push(verbs.fan);
-  if (hasBAS) parts.push(verbs.bas);
-  if (!parts.length) return 'Continued optimization of previously implemented measures.';
-  var sentence = parts.join('; ') + '.';
-  // Capitalization fix (fix/65ce578b, 2026-07-27): _RPT_A36_PHASE_VERBS' Phase 2/3 entries are
-  // lowercase mid-sentence fragments (e.g. 'expanded DCV deployments', 'final DCV sensor
-  // deployment') meant to be joined with others, but whichever bucket flag fires FIRST (in the
-  // fixed dcv/sat/sensor/fan/bas check order above) becomes the sentence's actual first word --
-  // for Client D's real data that's almost always the dcv bucket, rendering "expanded DCV..."/"final
-  // DCV..." lowercase at the start of the Phase 2/3 "Included Improvements" cell. Capitalizing
-  // here (on the assembled sentence, not a hardcoded bucket string) fixes the first word
-  // regardless of which bucket ends up first, so it can never regress if the bucket order above
-  // changes later.
-  return sentence.charAt(0).toUpperCase() + sentence.slice(1);
-}
-
 // PRICING_PROPOSAL_TERM_PHASE_COUNT (2026-07-29, replacing PRICING_PROPOSAL_MAX_PHASES=3):
 // _pricingComputeRecommendedTimeline's schedule is indefinite (today: 19 calendar phases, Aug
 // 2026 -> Dec 2044). The OLD PRICING_PROPOSAL_MAX_PHASES=3 constant was independently re-applied
@@ -23395,7 +22858,7 @@ var PRICING_PROPOSAL_TERM_PHASE_COUNT = 1;
  * 2044). futurePhases carries the SAME row objects as the internal Cost Estimate tab's indefinite
  * timeline — including dollar fields (measuresTotal, allowanceTotal, ...) — this function does NOT
  * strip them; every Future Work render site must read ONLY category names
- * (_rptA36PhaseSeqCategoryNames) from futurePhases[i].rows, never a dollar field, to hold the
+ * from futurePhases[i].rows, never a dollar field, to hold the
  * "Future Work carries zero dollars" rule.
  */
 function _pricingProposalTermAndFuture(projId) {
@@ -23413,40 +22876,6 @@ function _pricingProposalTermAndFuture(projId) {
   };
 }
 
-/**
- * _pricingProposalTermMonthLabels(termPhases) — derives calendar month labels (e.g. "Aug 2026")
- * for the current term, from `_pricingPhaseDateRangeAt` + `_PRICING_MONTH_ABBR`
- * (pricing-estimator.js's own existing config/constants — read here, never re-typed as a new date
- * literal in this file, per the de-anchor spec's "no hardcoded calendar dates" rule).
- * KNOWN TENSION (flagged, not silently resolved — see this change's dashboardlogic.md entry): the
- * 2026-07-29 de-anchor pass (fix/proposal-remove-fixed-anchors, Matt: "We do not want to anchor a
- * fixed total cost or timeline at all to them anywhere") deliberately removed calendar-date
- * columns from these same render sites. Matt's later, more specific months instruction
- * reintroduces a timeline reference (named calendar months for the current 5-month term only —
- * still no dollar figure and no date beyond the term itself). Implemented as asked because it is
- * the later, more specific instruction; flagged here so it can be swapped for unanchored
- * "Month 1..N" labels with a one-line change (replace this function's return value) if Matt
- * prefers that instead.
- */
-function _pricingProposalTermMonthLabels(termPhases) {
-  var labels = [];
-  if (typeof _pricingPhaseDateRangeAt !== 'function' || typeof _PRICING_MONTH_ABBR === 'undefined') return labels;
-  (termPhases || []).forEach(function (p, idx) {
-    var def = _pricingPhaseDateRangeAt(idx);
-    if (!def || !def.start) return;
-    var sy = def.start[0],
-      sm = def.start[1];
-    var count = p.months || 0;
-    for (var i = 0; i < count; i++) {
-      var totalM = sm - 1 + i;
-      var yy = sy + Math.floor(totalM / 12);
-      var mm = totalM % 12;
-      labels.push(_PRICING_MONTH_ABBR[mm] + ' ' + yy);
-    }
-  });
-  return labels;
-}
-
 
 // _rptA36FutureWorkInnerHTML DELETED (Matt, 2026-08-03: no Future Work shown in the Client D Service
 // Proposal). The whole Future Work render path is gone — the standalone section, the inline
@@ -23455,111 +22884,14 @@ function _pricingProposalTermMonthLabels(termPhases) {
 // internal timeline table (_rptA36RecommendedTimelineHTML).
 
 
-/**
- * _rptA36PhaseSeqCategoryNames — client-readable names of every distinct priced sequence category
- * (ASHRAE 36 "measure family") actually assigned to a given phase's rows. Added 2026-07-29 (Matt,
- * verbatim: "Name the categories in the phase table. But make it look good.") — measured problem:
- * the Cost Estimate prices 14 distinct sequence categories across the full scope ($336,572 total),
- * but the Phase table's "Included Improvements" row previously only ever named DCV explicitly
- * (via the row.label ' (CO2/DCV Programming)' suffix elsewhere in pricing-estimator.js); every
- * other priced category was invisible to the client behind the generic PHASE_IMPROVEMENTS
- * narrative below.
- * Source of truth: EM_SEQUENCE_DEFS[*].label (equipment-matrix.js) — NEVER a hardcoded name list,
- * so a future sequence def addition/rename is picked up automatically here with zero changes.
- * Names are emitted in EM_SEQUENCE_DEFS' own declared order (AHU -> VAV -> HWP -> CHWP -> DCV),
- * which reads as a natural "system family" grouping rather than row/discovery order.
- * Collision fix: hwp_supply_reset/chwp_supply_reset, hwp_pump_dp_reset/chwp_pump_dp_reset, and
- * hwp_staging/chwp_staging each share an IDENTICAL label in EM_SEQUENCE_DEFS (e.g. both say
- * "Supply Temperature Reset") because the def only names the sequence, not which plant loop it
- * belongs to. Disambiguated by deriving the loop from the seqKey's own hwp_/chwp_ prefix (matching
- * the existing "Hot Water Plant"/"Chilled Water Plant" naming convention already used elsewhere in
- * this file, e.g. CAT_LABELS above) — NOT a hardcoded per-key lookup, so it can never drift out of
- * sync with EM_SEQUENCE_DEFS if a def's label wording changes later.
- * rows param: a phase's own tl.phases[i].rows (see _pricingComputeRecommendedTimeline) — filters
- * to r.phase === 2 (the PRICED-ROW "sequence/programming" sub-type, distinct from the table's own
- * Phase 1/2/3 columns) && r.seqKey, per the row-classification convention documented throughout
- * pricing-estimator.js (row.phase 1 = hardware, row.phase 2 = sequence programming).
- */
-function _rptA36PhaseSeqCategoryNames(rows) {
-  rows = rows || [];
-  var seen = {};
-  rows.forEach(function (r) {
-    if (r.phase === 2 && r.seqKey) seen[r.seqKey] = true;
-  });
-  var names = [];
-  if (typeof EM_SEQUENCE_DEFS !== 'undefined') {
-    // Occupancy-Based Ventilation canonicalization (Matt, 2026-08-03, docx item 13; standing
-    // count-OBV-once rule): demandCtrl and vav_dcv collapse to ONE "Occupancy-Based Ventilation"
-    // entry in every category list this function feeds (Expected Results, Future Work lists,
-    // the Cost Estimate page's phase timeline) — never "(Air Handling Units)" and
-    // "(Zone Terminals)" as two items.
-    var _obvNamed = false;
-    EM_SEQUENCE_DEFS.forEach(function (sd) {
-      if (!seen[sd.key]) return;
-      if (sd.key === 'demandCtrl' || sd.key === 'vav_dcv') {
-        if (!_obvNamed) {
-          _obvNamed = true;
-          names.push('Occupancy-Based Ventilation');
-        }
-        return;
-      }
-      // Hot Water/Chilled Water/Boiler/Chiller disambiguation used to be added HERE (prepending
-      // 'Hot Water '/'Chilled Water ' by key prefix) because hwp_*/chwp_* pairs shared identical
-      // bare labels ('Supply Temperature Reset', 'Staging', ...) in EM_SEQUENCE_DEFS. Removed
-      // 2026-07-31 (months-table content fix): the disambiguation is now baked directly into
-      // sd.label at the source (equipment-matrix.js) -- 'Hot Water Supply Temperature Reset',
-      // 'Boiler Staging', etc. -- so EVERY consumer of EM_SEQUENCE_DEFS gets it, not just this
-      // function. Re-adding a prefix here would double it (e.g. 'Hot Water Boiler Staging').
-      // V-11 (2026-08-03): through _a36SeqDisplayLabel so a sequence renamed for the client in one
-      // client document is renamed in every one of them.
-      names.push(_rptA36PlainName(_a36SeqDisplayLabel(sd)));
-    });
-  }
-  return names;
-}
 
 /**
- * _rptA36PhaseSeqCategoryDetails(rows) — SAME distinct-category derivation as
- * _rptA36PhaseSeqCategoryNames (same filter, same EM_SEQUENCE_DEFS order) but returns
- * {label, plain} pairs instead of bare label strings, pulling the plain-English one-line
- * description from `ASHRAE36_SEQUENCE_PLAIN` (existing, vetted, jargon-free copy already used by
- * the Audit's ASHRAE 36 Sequences glossary page — see that object's own header comment). Added
- * 2026-07-29 to give the term's Included Improvements cell real per-category detail (what each
- * sequence actually does) instead of a bare name list, per Matt's coordinator-relayed direction:
- * "expanding what each entails is real content, not padding." `plain` is '' (never
- * omitted/undefined) if a key has no entry in ASHRAE36_SEQUENCE_PLAIN, so callers can render the
- * label alone rather than crash.
- * hwp_/chwp_ disambiguation prefix REMOVED here 2026-07-31 (months-table content fix) — see
- * _rptA36PhaseSeqCategoryNames' comment immediately above; sd.label already carries it at the
- * source, so this function just reads it straight through.
- */
-function _rptA36PhaseSeqCategoryDetails(rows) {
-  rows = rows || [];
-  var seen = {};
-  rows.forEach(function (r) {
-    if (r.phase === 2 && r.seqKey) seen[r.seqKey] = true;
-  });
-  var details = [];
-  if (typeof EM_SEQUENCE_DEFS !== 'undefined') {
-    EM_SEQUENCE_DEFS.forEach(function (sd) {
-      if (!seen[sd.key]) return;
-      var plain = (typeof ASHRAE36_SEQUENCE_PLAIN !== 'undefined' && ASHRAE36_SEQUENCE_PLAIN[sd.key]) || '';
-      details.push({ label: _rptA36PlainName(_a36SeqDisplayLabel(sd)), plain: plain }); // V-11: one client-facing name everywhere
-    });
-  }
-  return details;
-}
-
-
-/**
- * _rptA36MonthSequenceGroups(items) — real sequence-programming rows for one calendar month of the
- * term (from _pricingComputeTermMonthlyAllocation's monthBuckets[mi].items), grouped by SEQUENCE
- * TYPE (seqKey, same EM_SEQUENCE_DEFS-ordered dedup _rptA36PhaseSeqCategoryNames already uses)
+ * _rptA36MonthSequenceGroups(items) — real sequence-programming rows ({ rows, building } items), grouped by SEQUENCE
+ * TYPE (seqKey, in the order of EM_SEQUENCE_DEFS)
  * across every building scheduled that month — never one row/sentence per building (Matt,
  * 2026-08-03: "NEVER one near-identical sentence per building"). Returns
  * [{label, buildings:[name,...]}, ...] in EM_SEQUENCE_DEFS order, then any defensive fold-in items
- * with no seqKey (enabler/safety/null-impact rows — see _pricingComputeTermMonthlyAllocation's own
- * header comment on this safety net).
+ * with no seqKey (enabler/safety/null-impact rows).
  */
 function _rptA36MonthSequenceGroups(items) {
   items = items || [];
@@ -23751,7 +23083,7 @@ function _rptA36MeasureContentH(html) {
   }
 }
 
-// Plain-words helpers of the work by type (rptPageASHRAE36ProposalWorkByType) and of the Order of Work.
+// Plain-words helpers of the work by type (_rptA36WorkByTypeTokens) and of the Order of Work.
 // A label in lower case, except words that are not plain capitalized words (CO2, AHU-1, VAV).
 function _rptA36LowerWords(s) {
   return String(s == null ? '' : s).replace(/\b[A-Z][a-z]+\b/g, function (w) {
@@ -24031,7 +23363,7 @@ function _rptA36WorkHead(title, label, kind) {
   return '<div style="' + _RPT_A36_WORK_HEAD + '"' + (later ? ' data-rpt-cont="1"' : _rptOutlineMark(kind)) + '>' + _escHtml(title + label) + '</div>';
 }
 
-// A heading with its table, as one page token that the page builder (rptPageASHRAE36ProposalWorkByType) may split between rows: head(partLabel, isFirstPart)
+// A heading with its table, as one page token that the page builder (_rptA36PagesFromTokens) may split between rows: head(partLabel, isFirstPart)
 // -> the heading html (the first part also holds the text under the heading); the column widths in percent, the column headers, the row html.
 function _rptA36WorkTableToken(head, widths, headers, rowsHtml, groups) {
   return { type: 'table', head: head, widths: widths, headers: headers, rowsHtml: rowsHtml, groups: groups || null, heavyCols: null };
@@ -24390,15 +23722,6 @@ function _rptA36WorkByTypeTokens(d) {
 }
 
 /**
- * rptPageASHRAE36ProposalWorkByType - the scope of the three options (Matt 2026-12-14): the tables of _rptA36WorkByTypeTokens, then the closing blocks the caller
- * passes (the Order of Work and the Long-Term Vision when there is no Cost Estimate page). Returns an ARRAY of page HTML strings. A table stays whole when it fits
- * the page; when it does not fit the room left on the page, it moves to the next page, unless that would leave more than a third of the page empty:
- * then its first rows fill the page and the rest follows (heading and column headers repeat with "(1 of 2)"; a part holds two rows at least).
- */
-function rptPageASHRAE36ProposalWorkByType(startN, d, closingBlocks) {
-  return _rptA36PagesFromTokens(startN, d, _rptA36WorkByTypeTokens(d), closingBlocks, 'Scope of Work');
-}
-/**
  * _rptA36PagesFromTokens - the one page builder of the plain tables of the Service Proposal (the scope pages and the savings pages): tokens = table tokens
  * (_rptA36WorkTableToken) and blocks ({ type: 'block', estH, html }) in document order, closingBlocks = html blocks that follow the last token; labelText = the page label.
  */
@@ -24615,21 +23938,6 @@ function _rptA36VisionBlocks(d) {
 }
 
 /**
- * rptPageASHRAE36ProposalVision - standalone Long-Term Vision page.
- */
-function rptPageASHRAE36ProposalVision(n, d) {
-  var fakeData = { project: { client: d.project.name }, period: { label: '', reportDate: d.rawDate } };
-  var bodyHTML = '<div style="padding:8px 0 4px">' + _rptA36VisionInnerHTML(d) + '</div>'; // 2026-12-03: .rpt-body already pads the sides
-
-  return rptPage(n, 'ASHRAE 36 Proposal', bodyHTML, {
-    hero: false,
-    hideIntHdr: true,
-    data: fakeData,
-    label: 'Page ' + n + ' — Long-Term Vision',
-  });
-}
-
-/**
  * _rptA36TierScopeFacts - the work of ONE option in numbers, from the priced rows of that option
  * (_rptA36ProposalSummaryData, the same rows the Cost Estimate lists and prices): devices to install and control sequences to
  * program (_a36CountRows), the largest device groups, the existing points that need programming only, and the programming lines.
@@ -24809,47 +24117,6 @@ function _rptA36ScopeOfWorkBlocks(d) {
   return tokens;
 }
 
-// ─── rptPageASHRAE36ProposalPricing ──────────────────────────────────────────
-/**
- * Cost Estimate page for the Service Proposal (opt-in, default OFF — item ebfca114).
- *
- * Renders a three-column Recommended / Compliance / Full Scope comparison with the final
- * client-facing dollar total for each scope. The numbers come from the SAME call chain the
- * interactive Cost Estimate tab's Summary sub-tab uses:
- *   _pricingGetEstimate(projId)  ->  _pricingComputeSummaryData(projId, estimate)
- * (mirrors pricing-estimator.js _pricingRenderSummaryTab, which does the identical two calls),
- * so a byte-identical estimate produces byte-identical totals. NO new pricing math here.
- *
- * SAFETY (client PDF): prints ONLY the three final tier grand totals ($). It never prints any
- * internal cost build-up — no hourly labor rate, no contract/net multiplier, no savingsRationale,
- * no impact-tier tags. The three totals are INDEPENDENT numbers; no ordering between them is
- * asserted (Recommended is NOT guaranteed <= Compliance in the underlying code). The M&V /
- * savings disclaimer is attached wherever these estimates appear.
- *
- * Returns an ARRAY (always length 1 — 3 tiers x 1 total cannot overflow one 8.5x11 sheet) so the
- * call site can spread it the same way the Audit's page functions are spread.
- * @param {number} n - Page number
- * @param {object} d - Data from collectASHRAE36Data()
- * @returns {Array<string>} single-element array of rptPage() HTML
- */
-/**
- * _rptMonthlyAllowance - the ONE monthly service allowance every Service Proposal page prints
- * ("$6,250 per Month"). It normalizes the budget's denomination through
- * _pricingMonthlyAllowanceAmount (annual 75000 -> 6250); a lump budget or no budget gives null,
- * so no "per Month" text prints (WP-21, math-05 M2).
- */
-function _rptMonthlyAllowance(projId) {
-  if (typeof _pricingGetBudget !== 'function' || typeof _pricingMonthlyAllowanceAmount !== 'function') return null;
-  try {
-    return _pricingMonthlyAllowanceAmount(_pricingGetBudget(projId));
-  } catch (e) {
-    return null;
-  }
-}
-function _rptMonthlyAllowanceFmt(projId) {
-  var v = _rptMonthlyAllowance(projId);
-  return v ? _fmtUSD(v) : null;
-}
 
 /**
  * Proposal price rounding (WP-21, D-12). ONE rule for every dollar figure a Service Proposal page
@@ -24857,22 +24124,12 @@ function _rptMonthlyAllowanceFmt(projId) {
  *  - a tier total rounds UP to the next $100 (auditEstRoundProposalPrice, app/audit-estimate.js: the ONE rounding function);
  *  - Hardware and Programming parts are whole multiples of $100 that add up to that total exactly,
  *    by the largest-remainder method (_rptFootTier) - page 7 and the detail page both call it;
- *  - a priced line prints "qty x unit = total" with a whole-dollar unit and total = qty x unit
- *    (_rptItemizedLine), so the multiplication is always true;
  *  - the difference between a section's printed subtotal and its printed lines is shown as one
  *    visible "Rounding" line (_rptRoundingDelta) so the section still adds up.
  */
 // _rptHasTierTotal(v): true when a tier has a total to print (no total prints nothing, never a $0 price).
 function _rptHasTierTotal(v) {
   return !(v === null || v === undefined || v === '') && isFinite(Number(v));
-}
-
-// Workbook mode (tier totals carry method 'workbook'): the tier total is already a whole-dollar
-// workbook price and prints as is - no round-up to $100.
-function _rptTierTotal(t) {
-  if (!t) return null;
-  if (t.method === 'workbook') return t.grand === null || t.grand === undefined ? null : Math.round(t.grand);
-  return _rptHasTierTotal(t.grand) ? auditEstRoundProposalPrice(t.grand) : null;
 }
 
 function _rptFootTier(grand, phase1, phase2, wb) {
@@ -24903,24 +24160,6 @@ function _rptFootTier(grand, phase1, phase2, wb) {
   return { totalR: totalR, p1r: out[0] * 100, p2r: out[1] * 100 };
 }
 
-function _rptItemizedLine(qty, lineTotal, wb) {
-  if (wb) return { qty: qty, unit: null, total: Math.round(lineTotal) };
-  var unit = qty > 1 ? Math.round(lineTotal / qty) : 0;
-  if (qty > 1 && unit >= 1) return { qty: qty, unit: unit, total: qty * unit };
-  return { qty: qty, unit: null, total: Math.round(lineTotal) };
-}
-
-// Text after the item name for one priced line, plus the dollar figure that line prints (for the
-// section's Rounding line).
-function _rptItemizedLineText(qty, lineTotal, fmtUSD, wb) {
-  var ln = _rptItemizedLine(qty, lineTotal, wb);
-  var text =
-    ln.unit !== null
-      ? ': ' + ln.qty + ' \u00d7 ' + fmtUSD(ln.unit) + ' = ' + fmtUSD(ln.total)
-      : ': ' + fmtUSD(ln.total);
-  return { text: text, total: ln.total };
-}
-
 // Printed subtotal minus the sum of the printed line totals; null when the lines already add up.
 function _rptRoundingDelta(subtotalR, printedTotals) {
   var sum = printedTotals.reduce(function (s, v) {
@@ -24935,8 +24174,6 @@ function _rptRoundingDelta(subtotalR, printedTotals) {
  * across every building carrying that same item. Mirrors the aggregation
  * rptPageASHRAE36ProposalPricing's own _buildItemizedTokens() already uses (same dedupe-by-item,
  * same rowToggles respect) — NO new pricing math, this only reshapes the SAME rows.
- * The printed unit price and line total come from _rptItemizedLine (whole-dollar unit, total =
- * qty x unit), never from a separate unitPrice field (WP-21).
  */
 function _rptA36TierDetailAggByPhase(rows, phaseNum, toggles) {
   var included = rows.filter(function (r) {
@@ -25795,26 +25032,10 @@ function _rptA36AppendixPages(startN, d) {
 }
 
 // The savings and payback cells of one cost line of the Itemized pages (Manager 2026-12-14): whole dollars and one decimal of years (the basis of _rptA36OptionSavingsCells). The value is
-// _pricingLineSavings. A line with no estimate prints a dash in both columns; a line with an estimate of no saving prints $0 and a dash; a line that costs energy prints its negative saving and a dash.
+// line.savings (_rptSavLineValues). A line with no estimate prints a dash in both columns; a line with an estimate of no saving prints $0 and a dash; a line that costs energy prints its negative saving and a dash.
 function _rptA36ItemizedSavingsCells(line) {
   if (!line) return { savings: _RPT_A36_DASH, years: _RPT_A36_DASH }; // no estimate: a dash, never $0 (Manager 2026-12-15)
   return { savings: _fmtUSD(line.usd), years: line.usd > 0 && line.years !== null && line.years !== undefined ? line.years.toFixed(1) : _RPT_A36_DASH };
-}
-
-// _rptA36OppCounts(d) - the number of opportunities of the audit, and how many of them have a cost line in the Recommended option and in Full
-// Scope (the same lines the Service Proposal prints). The optional room carbon dioxide scope is not in the Recommended total, so an opportunity
-// that only it prices has no line there. Cached on d.
-function _rptA36OppCounts(d) {
-  if (d._a36OppCounts) return d._a36OppCounts;
-  var sd = _rptA36ProposalSummaryData(d);
-  var out = { total: _a36OpportunityList(d).length, recommended: 0, fullScope: 0 };
-  if (sd && sd.perTier) {
-    var est = typeof _pricingGetEstimate === 'function' ? _pricingGetEstimate(d.project.id) : null;
-    out.recommended = _rptA36OppDetail(sd, est, 'recommended', null).lines.length;
-    out.fullScope = _rptA36OppDetail(sd, est, 'full-scope', null).lines.length;
-  }
-  d._a36OppCounts = out;
-  return out;
 }
 
 /**
@@ -25830,20 +25051,7 @@ function _rptA36OppCounts(d) {
  * the Recommended Energy Management Services paragraph. This rebuild follows that: a plain schedule of
  * WORK (Phase / Sequence / Included Improvements) — no boxes/cards, no dollars, no footer total.
  * ("Date Range" and "Facilities Included" were both later removed — see the dated notes below.)
- * "Included Improvements" originally reused the SAME _rptA36PhaseImprovementsText helper the
- * Phase Table page used, on the theory that sharing a helper would keep the two tables from
- * disagreeing. STALE as of 2026-08-02 (fix/costest-wording-and-rounding): by then the Phase Table
- * page (_rptA36PhaseTableDerive) had been rebuilt (2026-07-31 rows-as-term-units matrix rebuild)
- * to name literal per-unit sequence+building+equipment text instead of calling that helper at all,
- * so "sharing a helper" no longer meant "saying the same thing" — this table kept the old bucketed
- * generic phrasing ("fan energy optimization", "building automation system programming") while
- * page 2 named specific sequences ("Duct Static Pressure Reset", "Reheat Valve Control"), a real
- * client-visible mismatch (Matt's investigation finding: "it feels like what is in there does not
- * match the Cost Estimate at all"). Fixed by switching this cell to _rptA36PhaseSeqCategoryNames
- * (see that call site's own comment below) — the literal-name helper the Future Work row on THIS
- * SAME table already used, so all three (page 2, this term row, this table's own Future Work row)
- * now share one literal-name source. _rptA36PhaseImprovementsText itself is unchanged, kept only
- * as this call site's defensive fallback. Reuses _pricingComputeRecommendedTimeline
+ * Reuses _pricingComputeRecommendedTimeline
  * (app/pricing-estimator.js) — the SAME computation the interactive Cost Estimate tab's Recommended
  * view renders via _pricingRecommendedTimelineHTML (which is UNCHANGED — that tab is Matt's
  * internal planning tool and keeps its phase envelope/measures-total/labor breakdown columns).
@@ -26626,7 +25834,6 @@ function _a36SimpleAppendixTitle(appendixLabel, name) {
 function _a36DetPartSuffix(index, count) {
   return count > 1 ? ' (' + (index + 1) + '\u00a0of\u00a0' + count + ')' : ''; // no-break spaces: a title that wraps keeps "(N of M)" whole
 }
-var A36_DET_NAMES_MAX = 8; // equipment names listed before "and N more"
 var A36_DET_PICTURE_MAX_W = 1200; // px, widest stored picture (the cropped graphic pane)
 var A36_DET_PICTURE_QUALITY = 0.8; // JPEG quality
 var A36_DET_FIG_SHOW_W = 624; // px, every figure prints this wide: 6.5 in, the text width of an 8.5 x 11 in page (Matt, 2026-11-11: figures must be readable)
@@ -26727,12 +25934,6 @@ function _a36DetGraphicKind(page) {
   if (/\b(table|zones?\s+list|vav\s+list|terminal\s+units?)\b/i.test(t)) return 'list';
   if (/\b(floor\s+plan|site\s+plan|roof\s+plan|overview|zone\s+map|map|tree)\b/i.test(t)) return 'plan';
   return 'unit';
-}
-
-function _a36DetNames(names, max) {
-  max = max || A36_DET_NAMES_MAX;
-  if (names.length <= max) return names.join(', ');
-  return names.slice(0, max).join(', ') + ' and ' + (names.length - max) + ' more';
 }
 
 // The carbon dioxide findings (the CO2 sensor point and the occupancy-based ventilation sequence) count against the units the audit checks for a CO2
@@ -29817,7 +29018,7 @@ function _a36DetParamNumber(n, unit) {
 }
 
 // One text for the values of one parameter on several units: the value when all agree ("70°F"), else "65°F to 68°F". Used for the
-// parameters of plants and air handling units (a few units); the zone setpoints of many zones use _a36DetSpAgreement.
+// parameters of plants and air handling units (a few units).
 function _a36DetParamText(values) {
   var nums = [];
   var unit = '';
@@ -29833,25 +29034,6 @@ function _a36DetParamText(values) {
     return a - c;
   });
   return nums.length === 1 ? _a36DetParamNumber(nums[0], unit) : _a36DetParamNumber(nums[0], unit) + ' to ' + _a36DetParamNumber(nums[nums.length - 1], unit);
-}
-
-// How the zones of a group agree on one zone setpoint (nums = one number per zone, null when the zone has none):
-// { kind: 'none' | 'same' | 'most' | 'vary', value: '70°F' }. same = every zone that has a value has the same one; most = more than half of
-// those zones have the most common value (a tie goes to the lower value); vary = no value reaches half. An odd value of one zone is
-// never printed as the end of a range.
-function _a36DetSpAgreement(nums) {
-  var vals = (nums || []).filter(function (x) {
-    return x !== null && x !== undefined && isFinite(x);
-  });
-  if (!vals.length) return { kind: 'none', value: '' };
-  var count = {};
-  var best = null;
-  vals.forEach(function (x) {
-    count[x] = (count[x] || 0) + 1;
-    if (best === null || count[x] > count[best] || (count[x] === count[best] && x < best)) best = x;
-  });
-  var kind = Object.keys(count).length === 1 ? 'same' : count[best] * 2 > vals.length ? 'most' : 'vary';
-  return { kind: kind, value: kind === 'vary' ? '' : _a36DetParamNumber(best, '°F') };
 }
 
 // The parameters of a group: { key: text } for the plant, air handler and heater setpoints the units of the group have (the stored value of
@@ -31409,12 +30591,6 @@ function _a36DetControlSentences(g, f, params, proof) {
   }
   if (!out.length) lowValue.forEach(function (x) { out.push(x); });
   return out;
-}
-
-// "One of the two units" / "Two of the three units": the subject of a sentence about some units of a group.
-function _a36DetSomeUnits(n, total) {
-  var lead = _a36DetCountWord(n);
-  return lead.charAt(0).toUpperCase() + lead.slice(1) + ' of the ' + _a36DetCountWord(total) + ' units';
 }
 
 // A count as a word for 1 to 9 ("three"), else the number.

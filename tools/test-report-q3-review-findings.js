@@ -625,14 +625,6 @@ console.log('\n--- 13. model fit, wording, entered months, allocated target ---'
   const benchO = plain(run(ctx, '_rptQMethodPage')(10, dC, f, 'A'));
   assert(!/2012/.test(benchO) && /\(CBECS\)/.test(benchO), 'no survey year is printed for a value whose edition is not confirmed');
 
-  // Entered months (point 20): a baseline month whose bill has no bill file says "entered"
-  const bData = { name: 'Alpha Building', sqft: 10000, blMonths: ['2025-03', '2025-04'], baselineEntered: { 3: ['Gas'] },
-    baselineMaps: { elecByMo: {}, propaneByMo: {}, gasByMo: { 2: { therms: 300, cost: 240, hdd: 200, cdd: 0 }, 3: { therms: 200, cost: 160, hdd: 100, cdd: 5 } } } };
-  const blTxt = plain(run(ctx, '_rptQBaselineDataBody')(bData, d));
-  assert(/April 2025, gas entered/.test(blTxt) && !/March 2025, /.test(blTxt) && !/Entered:/.test(blTxt), 'Baseline Data: "April 2025, gas entered", no note; March (bill file attached) is not marked');
-  bData.baselineEntered = {};
-  assert(!/entered/i.test(plain(run(ctx, '_rptQBaselineDataBody')(bData, d))), 'Baseline Data: nothing is marked when every bill has a bill file');
-
   // Old wording is gone from the whole quarterly report text (all sections) and from the report source (release notes keep their history)
   assert(!/weather[- ](adjusted|normali[sz]ed)/i.test(flat.replace(/not weather-adjusted/g, '')), 'the quarterly report, all sections, has no "weather-adjusted" or "weather normalized"');
   const reSrc = fs.readFileSync(path.join(REPO, 'app/report-engine.js'), 'utf8');

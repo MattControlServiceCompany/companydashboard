@@ -71,7 +71,7 @@ const ok = (c, m) => {
       const strip = (h) => String(h).replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ');
       [['A', dA], ['B', dB]].forEach(function (p) {
         const d = p[1];
-        const work = rptPageASHRAE36ProposalWorkByType(1, d, []);
+        const work = _rptA36PagesFromTokens(1, d, _rptA36WorkByTypeTokens(d), [], 'Scope of Work');
         const pricing = rptPageASHRAE36ProposalPricing(1, d, {});
         res[p[0]] = {
           summary: strip(_rptA36CostSummaryHTML(d, HEAD, BODY)),

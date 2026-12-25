@@ -90,8 +90,6 @@ billFiles.forEach((file) => {
   assertTrue(!/\b_bcrToISO\b/.test(src), 'G ' + file + ' has no _bcrToISO');
   assertTrue(!/\bconst iso\s*=\s*extractedDateToISO/.test(src), 'G ' + file + ' has no alias of the owner');
 });
-const calendarSrc = read('app/district-calendar.js');
-assertTrue(/function toISO\(y, m, d\)/.test(calendarSrc), 'G district-calendar toISO(y,m,d) is the (year, 0-based month, day) writer, a different contract, kept');
 const deadFunctions = {
   'app/district-calendar.js': ['dcTab', 'dcLoadURL', 'dcDrop', 'dcFileChosen', 'dcNav', 'dcFilterEvents', 'dcClear', 'dcExport', 'distCalParse', 'parseDistCal', 'loadDefaultTemplate', 'loadTemplate', 'generateContract'],
   'app/bill-analysis.js': ['updateQueueBatchProj', 'setQueueRowProject', 'queueDrillIn', 'dumpCurrentBill', 'exitQueueDrillIn'],

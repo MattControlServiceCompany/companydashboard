@@ -151,7 +151,7 @@ for (const method of ['hourly', 'workbook']) {
   const all = {};
   for (const t of TIERS) {
     const base = builderOf(sb, t)('p');
-    const opt = sb.buildOptionalZoneCo2Rows('p', t);
+    const opt = sb._pricingTierRowsSplit('p', t).optional;
 
     // 2. Recommended and Compliance: zone CO2 rows are out of the base and in the optional section.
     //    Full Scope (Matt 2026-11-18): the zone CO2 rows are base rows and there is no optional section.
@@ -337,7 +337,7 @@ for (const method of ['hourly', 'workbook']) {
   const store = { en_pricing_catalog: catalog, en_pricing_workbook_p: { method: 'hourly' } };
   const sb = make(store);
   const base = sb.buildRecommendedRows('p');
-  const opt = sb.buildOptionalZoneCo2Rows('p', 'recommended');
+  const opt = sb._pricingTierRowsSplit('p', 'recommended').optional;
   assert.ok(opt.some(isZoneCo2Hw) && opt.some(isGapDcv), 'optional section lists the zone CO2 unit');
   assert.ok(base.some((r) => r._pointKey === 'dsp'), 'non-CO2 hardware unit is in the base');
   assert.strictEqual(base.filter((r) => sb._pricingIsOptionalZoneCo2Row(r)).length, 0);

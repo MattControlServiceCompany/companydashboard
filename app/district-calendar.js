@@ -5,15 +5,6 @@ let dcEvents = [],
   dcViewYear = new Date().getFullYear(),
   dcViewMonth = new Date().getMonth();
 
-async function dcReadFile(file) {
-  document.getElementById('dcDropLabel').textContent = 'Loading: ' + file.name;
-  dcShowProg('Reading PDF...');
-  const buf = await file.arrayBuffer();
-  dcShowProg('Extracting text from PDF...');
-  const text = await dcExtractPDFText(buf);
-  dcParseAndRender(text, file.name);
-}
-
 // ── PDF text extraction via PDF.js ──
 // Month name fragments shared by the column-repair pass below and by
 // dcExtractCalendarEvents' list-style parser.
@@ -224,249 +215,6 @@ async function dcExtractPDFText(arrayBuffer) {
   return fullText;
 }
 
-// ── Text paste parse ──
-function dcParseText() {
-  const text = document.getElementById('dist-cal').value.trim();
-  if (!text) {
-    showToast('Paste calendar text first');
-    return;
-  }
-  dcParseAndRender(text, 'pasted text');
-}
-
-// ── Core parser: text → events ──
-function dcParseAndRender(text, sourceName) {
-  dcHideProg();
-  let events = dcExtractCalendarEvents(text);
-  if (events.length <= 3) events = dcExtractEvents(text);
-  if (!events.length) {
-    showToast('No dates found in ' + sourceName + '. Try pasting text instead.');
-    document.getElementById('dcEmpty').style.display = 'block';
-    return;
-  }
-  dcEvents = events;
-  // Set view to first event month
-  const first = new Date(events[0].date + 'T12:00:00');
-  dcViewYear = first.getFullYear();
-  dcViewMonth = first.getMonth();
-  dcRenderAll();
-  sset('en_dc_events', { events: dcEvents, viewYear: dcViewYear, viewMonth: dcViewMonth });
-  showToast('Loaded ' + events.length + ' events from ' + sourceName + ' ✓');
-}
-
-// ── Event extraction: regex-based date+keyword detection ──
-function dcExtractEvents(text) {
-  const events = [];
-  const seen = new Set();
-
-  // Keyword → type mapping (ordered: most specific first)
-  const KEYWORDS = [
-    { re: /early\s*(release|dismissal|out|close)|half[\s-]day/i, type: 'early', label: 'Early Release' },
-    {
-      re: /professional\s*dev|prof\.?\s*dev|inservice|in[\s-]service|teacher\s*(work|inst)|pd\s*day/i,
-      type: 'pd',
-      label: 'Prof Dev',
-    },
-    {
-      re: /no\s*school|school\s*(closed?|not\s*in\s*session|holiday)|classes?\s*(cancel|suspend)/i,
-      type: 'noschool',
-      label: 'No School',
-    },
-    { re: /thanksgiving/i, type: 'holiday', label: 'Thanksgiving' },
-    { re: /christmas|winter\s*break|holiday\s*break|winter\s*recess/i, type: 'break', label: 'Winter Break' },
-    { re: /spring\s*break|spring\s*recess/i, type: 'break', label: 'Spring Break' },
-    { re: /fall\s*break|autumn\s*break/i, type: 'break', label: 'Fall Break' },
-    { re: /summer\s*break|last\s*day|end\s*of\s*school/i, type: 'break', label: 'Summer Break' },
-    { re: /martin\s*luther\s*king|mlk/i, type: 'holiday', label: 'MLK Day' },
-    { re: /president'?s?[\s-]*day|presidents?[\s-]*day/i, type: 'holiday', label: "Presidents' Day" },
-    { re: /memorial\s*day/i, type: 'holiday', label: 'Memorial Day' },
-    { re: /labor\s*day/i, type: 'holiday', label: 'Labor Day' },
-    { re: /veterans?[\s-]*day/i, type: 'holiday', label: "Veterans' Day" },
-    { re: /independence\s*day|july\s*4th|4th\s*of\s*july/i, type: 'holiday', label: 'Independence Day' },
-    { re: /new\s*year/i, type: 'holiday', label: "New Year's" },
-    { re: /columbus\s*day|indigenous\s*peoples/i, type: 'holiday', label: 'Columbus Day' },
-    { re: /holiday/i, type: 'holiday', label: 'Holiday' },
-    { re: /first\s*day|school\s*start|school\s*begin|back\s*to\s*school/i, type: 'event', label: 'First Day' },
-    { re: /graduation|commencement/i, type: 'event', label: 'Graduation' },
-    { re: /snow\s*day|weather|inclement/i, type: 'noschool', label: 'No School' },
-  ];
-
-  const MONTHS_LONG = 'January|February|March|April|May|June|July|August|September|October|November|December';
-  const MONTHS_SHORT = 'Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec';
-
-  // Date patterns to try (order: most specific first)
-  const DATE_PATS = [
-    // MM/DD/YYYY or MM-DD-YYYY
-    /\b(\d{1,2})[\/\-](\d{1,2})[\/\-](\d{4})\b/g,
-    // Month DD, YYYY  or  Month DD YYYY
-    new RegExp(`\\b(${MONTHS_LONG}|${MONTHS_SHORT})\\.?[ \\t\\n\\r]+([0-9]{1,2}),?[ \\t\\n\\r]+([0-9]{4})\\b`, 'gi'),
-    // Month DD (no year — will use guessed year)
-    new RegExp(
-      `\\b(${MONTHS_LONG}|${MONTHS_SHORT})\\.?[ \\t\\n\\r]+([0-9]{1,2})\\b(?![ \\t\\n\\r]*,?[ \\t\\n\\r]*[0-9]{4})`,
-      'gi',
-    ),
-    // YYYY-MM-DD
-    /\b(\d{4})-(\d{2})-(\d{2})\b/g,
-  ];
-
-  const MONTH_MAP = {
-    january: 0,
-    february: 1,
-    march: 2,
-    april: 3,
-    may: 4,
-    june: 5,
-    july: 6,
-    august: 7,
-    september: 8,
-    october: 9,
-    november: 10,
-    december: 11,
-    jan: 0,
-    feb: 1,
-    mar: 2,
-    apr: 3,
-    jun: 5,
-    jul: 6,
-    aug: 7,
-    sep: 8,
-    oct: 9,
-    nov: 10,
-    dec: 11,
-  };
-
-  // Split into lines for context-window keyword matching
-  const lines = text.split(/\n/);
-
-  function addEvent(dateStr, name, type) {
-    if (!_isValidDate(dateStr)) return;
-    const key = dateStr + '|' + name;
-    if (seen.has(key)) return;
-    seen.add(key);
-    events.push({ date: dateStr, name, type });
-  }
-
-  function guessType(context) {
-    for (const kw of KEYWORDS) {
-      if (kw.re.test(context)) return { type: kw.type, label: kw.label };
-    }
-    return null;
-  }
-
-  function toISO(y, m, d) {
-    return `${y}-${String(m + 1).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
-  }
-
-  // Guess the school year from text (e.g. "2025-2026" → start=2025)
-  let guessYear = new Date().getFullYear();
-  const syMatch = text.match(/\b(20\d\d)[–\-\/](20\d\d)\b/);
-  if (syMatch) guessYear = parseInt(syMatch[1]);
-  const yearInText = text.match(/\b(20\d\d)\b/);
-  if (!syMatch && yearInText) guessYear = parseInt(yearInText[1]);
-  const _endYear = syMatch ? parseInt(syMatch[2]) : guessYear + 1;
-  const _earliest = new Date(guessYear, 6, 1);
-  const _latest = new Date(_endYear, 6, 31);
-  function _isValidDate(isoStr) {
-    const d = new Date(isoStr + 'T12:00:00');
-    return !isNaN(d) && d >= _earliest && d <= _latest;
-  }
-
-  // Process each line
-  lines.forEach((line) => {
-    const kw = guessType(line);
-    if (!kw) return; // only process lines that have a keyword
-
-    // Try each date pattern on this line
-    let found = false;
-
-    // Pattern 1: MM/DD/YYYY
-    let m;
-    const p1 = new RegExp(/\b(\d{1,2})[\/\-](\d{1,2})[\/\-](\d{4})\b/, 'g');
-    while ((m = p1.exec(line)) !== null) {
-      const mo = parseInt(m[1]) - 1,
-        d = parseInt(m[2]);
-      let y = parseInt(m[3]);
-      if (y < guessYear - 1 || y > _endYear + 1) y = mo >= 7 ? guessYear : _endYear;
-      if (mo >= 0 && mo < 12 && d >= 1 && d <= 31) {
-        addEvent(toISO(y, mo, d), kw.label, kw.type);
-        found = true;
-      }
-    }
-
-    // Pattern 2: Month DD, YYYY
-    const p2 = new RegExp(
-      `\\b(${MONTHS_LONG}|${MONTHS_SHORT})\\.?[ \\t\\n\\r]+([0-9]{1,2}),?[ \\t\\n\\r]+([0-9]{4})\\b`,
-      'gi',
-    );
-    while ((m = p2.exec(line)) !== null) {
-      const mo = MONTH_MAP[m[1].toLowerCase()];
-      const d = parseInt(m[2]);
-      let y = parseInt(m[3]);
-      if (y < guessYear - 1 || y > _endYear + 1) y = mo >= 7 ? guessYear : _endYear;
-      if (mo !== undefined && d >= 1 && d <= 31) {
-        addEvent(toISO(y, mo, d), kw.label, kw.type);
-        found = true;
-      }
-    }
-
-    // Pattern 3: Month DD (no year)
-    if (!found) {
-      const p3 = new RegExp(`\\b(${MONTHS_LONG}|${MONTHS_SHORT})\\.?[ \\t\\n\\r]+([0-9]{1,2})\\b`, 'gi');
-      while ((m = p3.exec(line)) !== null) {
-        const mo = MONTH_MAP[m[1].toLowerCase()];
-        const d = parseInt(m[2]);
-        if (mo === undefined || d < 1 || d > 31) continue;
-        // Pick year: if month is Aug–Dec use guessYear, else guessYear+1
-        const y = mo >= 7 ? guessYear : guessYear + 1;
-        addEvent(toISO(y, mo, d), kw.label, kw.type);
-        found = true;
-      }
-    }
-
-    // Pattern 4: YYYY-MM-DD
-    const p4 = /\b(\d{4})-(\d{2})-(\d{2})\b/g;
-    while ((m = p4.exec(line)) !== null) {
-      let y = parseInt(m[1]);
-      const mo = parseInt(m[2]) - 1,
-        d = parseInt(m[3]);
-      if (y < guessYear - 1 || y > _endYear + 1) y = mo >= 7 ? guessYear : _endYear;
-      if (mo >= 0 && mo < 12 && d >= 1 && d <= 31) {
-        addEvent(toISO(y, mo, d), kw.label, kw.type);
-        found = true;
-      }
-    }
-  });
-
-  // Also scan for date ranges (e.g. "Dec 22 – Jan 3") and expand them
-  const rangeRe = new RegExp(
-    `(${MONTHS_LONG}|${MONTHS_SHORT})\\.?\\s+(\\d{1,2})\\s*[–\\-—]+\\s*(${MONTHS_LONG}|${MONTHS_SHORT})?\\.?\\s*(\\d{1,2})`,
-    'gi',
-  );
-  let rCtx = text;
-  while ((m = rangeRe.exec(rCtx)) !== null) {
-    const context = rCtx.substring(Math.max(0, m.index - 80), m.index + m[0].length + 80);
-    const kw = guessType(context) || { type: 'noschool', label: 'No School' };
-    const mo1 = MONTH_MAP[m[1].toLowerCase()];
-    const d1 = parseInt(m[2]);
-    const mo2 = m[3] ? MONTH_MAP[m[3].toLowerCase()] : mo1;
-    const d2 = parseInt(m[4]);
-    if (mo1 === undefined || mo2 === undefined) continue;
-    const y1 = mo1 >= 7 ? guessYear : guessYear + 1;
-    const y2 = mo2 >= 7 ? guessYear : guessYear + 1;
-    // Expand range day by day (cap at 60)
-    let cur = new Date(y1, mo1, d1);
-    const end = new Date(y2, mo2, d2);
-    let cnt = 0;
-    while (cur <= end && cnt < 60) {
-      addEvent(toISO(cur.getFullYear(), cur.getMonth(), cur.getDate()), kw.label, kw.type);
-      cur.setDate(cur.getDate() + 1);
-      cnt++;
-    }
-  }
-
-  return events.sort((a, b) => a.date.localeCompare(b.date));
-}
-
 // ── Render everything ──
 function dcRenderAll() {
   const dist = document.getElementById('dist-name').value || 'Calendar';
@@ -592,14 +340,6 @@ function dcRenderEventList(filter = '') {
         })
         .join('')
     : '<div style="font-size:12px;color:var(--text2);padding:6px">No events match.</div>';
-}
-// ── Helpers ──
-function dcShowProg(msg) {
-  document.getElementById('dcProgressMsg').textContent = msg;
-  document.getElementById('dcProgress').classList.add('show');
-}
-function dcHideProg() {
-  document.getElementById('dcProgress').classList.remove('show');
 }
 // ── District Calendar CRUD + Parse (new flow) ──
 const DIST_CAL_TYPES = ['Holiday', 'Break', 'Early Release', 'Teacher Day', 'First Day', 'Last Day', 'Other'];
@@ -1634,38 +1374,6 @@ function _parseMonthEvents(text, month, year, events, detectType, dateValidator,
   }
 }
 
-async function parseProjDistCal(projId) {
-  const cal = document.getElementById('dist-cal-' + projId)?.value || '';
-  if (!cal) {
-    showToast('Paste calendar text first');
-    return;
-  }
-  const box = document.getElementById('dist-box-' + projId);
-  const events = dcExtractEvents(cal);
-  if (!events.length) {
-    box.textContent =
-      'No dates found. Make sure the calendar text includes dates and keywords like "no school", "holiday", "early release", etc.';
-    return;
-  }
-  const os = document.getElementById('dist-occ-s-' + projId)?.value || '7:00 AM';
-  const oe = document.getElementById('dist-occ-e-' + projId)?.value || '5:00 PM';
-  const sh = document.getElementById('dist-sh-' + projId)?.value || 60;
-  const sc = document.getElementById('dist-sc-' + projId)?.value || 85;
-  const dist = document.getElementById('dist-name-' + projId)?.value || 'Calendar';
-  const lines = events.map((ev) => {
-    const d = new Date(ev.date + 'T12:00:00').toLocaleDateString('en-US', {
-      month: '2-digit',
-      day: '2-digit',
-      year: 'numeric',
-    });
-    return `${d} | ${ev.name.substring(0, 22).padEnd(22)} | Unoccupied | Heat:${sh}°F Cool:${sc}°F`;
-  });
-  box.textContent =
-    `${dist} — WebCTRL Exception Schedule\nOccupied: ${os}–${oe}\n${'─'.repeat(60)}\n` +
-    lines.join('\n') +
-    `\n\nTotal events: ${events.length}`;
-}
-
 /* ── DRAWINGS ── */
 async function handleDrawingUpload(e) {
   const file = e.target.files[0];
@@ -1704,7 +1412,6 @@ async function writeSpec() {
 }
 
 /* ── CONTRACTS ── */
-let contractTemplate = '';
 const DEFAULT_CONTRACT = `SERVICE AGREEMENT\n\nThis agreement is entered between [COMPANY_NAME] ("Contractor") and [CLIENT_NAME] ("Client").\n\nProject: [PROJECT_NAME]\nAddress: [PROJECT_ADDRESS]\nContract Value: $[CONTRACT_VALUE]\nStart Date: [START_DATE]\nEnd Date: [END_DATE]\n\nSCOPE OF WORK:\n[SCOPE_OF_WORK]\n\nPAYMENT TERMS:\n[PAYMENT_TERMS]\n\nWARRANTY:\nContractor warrants all work for [WARRANTY_PERIOD] from completion.\n\n___________________\nContractor Signature\n\n___________________\nClient Signature`;
 const CONTRACT_VARS = [
   'CLIENT_NAME',
@@ -1718,14 +1425,6 @@ const CONTRACT_VARS = [
   'WARRANTY_PERIOD',
   'COMPANY_NAME',
 ];
-function renderContractVars(vars) {
-  document.getElementById('contractVars').innerHTML = vars
-    .map(
-      (v) =>
-        `<div class="cv-row"><div class="cv-key">[${_escHtml(v)}]</div><input class="cv-inp" id="cv-${_escHtml(v)}" placeholder="${_escHtml(v.replace(/_/g, ' ').toLowerCase())}..."></div>`,
-    )
-    .join('');
-}
 /* ── WEBCTRL ── */
 function setWCMode(mode, el) {
   document.querySelectorAll('.wcm').forEach((m) => m.classList.remove('active'));

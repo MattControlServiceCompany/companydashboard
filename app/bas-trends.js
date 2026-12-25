@@ -1400,43 +1400,6 @@ function btBuildPointMap(columns) {
 
 /* ── DAILY SUMMARY COMPUTATION ──────────────────────────────────────────────── */
 
-/**
- * computeDailySummaries(rows, columns, schedule)
- *
- * rows:    array of { ts: Date, values: {colIdx: number} }
- * columns: array of column descriptors with .detected type
- * schedule: { startHour, endHour, days }
- *
- * Returns: { 'YYYY-MM-DD': DailySummary, ... }
- */
-function btComputeDailySummaries(rows, columns, schedule) {
-  var sch = schedule || BT_DEFAULT_SCHEDULE;
-  var pointMap = btBuildPointMap(columns);
-
-  // Group rows by date
-  var byDate = {};
-  for (var i = 0; i < rows.length; i++) {
-    var row = rows[i];
-    var dk = btDateKey(row.ts);
-    if (!byDate[dk]) byDate[dk] = [];
-    byDate[dk].push(row);
-  }
-
-  var summaries = {};
-
-  for (var dateKey in byDate) {
-    if (!byDate.hasOwnProperty(dateKey)) continue;
-    var dayRows = byDate[dateKey];
-    dayRows.sort(function (a, b) {
-      return a.ts - b.ts;
-    });
-    var summary = btComputeOneDaySummary(dateKey, dayRows, pointMap, sch);
-    summaries[dateKey] = summary;
-  }
-
-  return summaries;
-}
-
 /* ── FAN POINT DAILY EXTRAS (fan phase 6, 2026-10-14) ─────────────────────────
  * What the fan savings template reads (computations/fan-savings.js, fanTrendSummary). Per day and per fan point type,
  * small numbers only (no raw rows):
@@ -1497,7 +1460,6 @@ function btFanPointExtras(pt, vals, intervalHrs) {
 
 /**
  * Compute the DailySummary for a single day's worth of rows.
- * Internal helper called by btComputeDailySummaries.
  */
 function btComputeOneDaySummary(dateKey, rows, pointMap, sch) {
   var intervalHrs = btIntervalHours(rows);
@@ -2528,7 +2490,7 @@ function btImportCSV(csvText, projId, bldgId, bldgName, equipTag, schedule, colu
         var dayRows = byDate[dk].slice().sort(function (a, b) {
           return a.ts - b.ts;
         });
-        // btComputeOneDaySummary types the raw rows itself (row.values by column), as btComputeDailySummaries does.
+        // btComputeOneDaySummary types the raw rows itself (row.values by column).
         summaries[dk] = btComputeOneDaySummary(dk, dayRows, pointMap, sch);
       }
       sumIdx = end;
@@ -2638,52 +2600,6 @@ function btImportCSV(csvText, projId, bldgId, bldgName, equipTag, schedule, colu
 }
 
 /* ── BILL CORRELATION ────────────────────────────────────────────────────────── */
-
-/**
- * Returns aggregated BAS data for a billing period.
- * Mirrors bas-integration-spec §5.4.
- */
-function getBASForBillPeriod(projId, bldgId, billStart, billEnd) {
-  var basData = btGetData(projId);
-  if (!basData) return null;
-  var bldgBAS = basData.buildings && basData.buildings[bldgId];
-  if (!bldgBAS) return null;
-
-  var result = {
-    days: [],
-    equipment: {},
-    faultTotals: { shc: 0, afterHours: 0, economizer: 0, setpointDeviation: 0, sensorFlat: 0, override: 0 },
-    runtimeTotals: {},
-  };
-
-  for (var equipId in bldgBAS.equipment) {
-    if (!bldgBAS.equipment.hasOwnProperty(equipId)) continue;
-    var equip = bldgBAS.equipment[equipId];
-    result.equipment[equipId] = { runtimeHours: 0, faults: {} };
-    for (var fk in result.faultTotals) {
-      result.equipment[equipId].faults[fk] = 0;
-    }
-
-    for (var dk in equip.days) {
-      if (!equip.days.hasOwnProperty(dk)) continue;
-      if (dk >= billStart && dk <= billEnd) {
-        if (result.days.indexOf(dk) === -1) result.days.push(dk);
-        var day = equip.days[dk];
-        if (day.fanstatus) result.equipment[equipId].runtimeHours += day.fanstatus.runtimeHours || 0;
-        var f = day.faults || {};
-        for (var ft in f) {
-          if (f.hasOwnProperty(ft)) {
-            result.equipment[equipId].faults[ft] = (result.equipment[equipId].faults[ft] || 0) + (f[ft] || 0);
-            result.faultTotals[ft] = (result.faultTotals[ft] || 0) + (f[ft] || 0);
-          }
-        }
-      }
-    }
-  }
-
-  result.days.sort();
-  return result;
-}
 
 /* ── IMPORT MODAL UI ─────────────────────────────────────────────────────────── */
 
@@ -4780,16 +4696,6 @@ function btResetFaultFilters() {
 
 /* ── LOCAL STORAGE SIZE CHECK ────────────────────────────────────────────────── */
 
-function btCheckStorageSize() {
-  var total = 0;
-  for (var key in localStorage) {
-    if (localStorage.hasOwnProperty(key)) {
-      total += (localStorage.getItem(key) || '').length * 2;
-    }
-  }
-  return total;
-}
-
 /* ── PHASE 3: TIMELINE HEAT MAP + OAT SCATTER CHART ─────────────────────────
    Adds two subtabs to the BAS Trends analysis panel:
      3. Timeline — hourly heat map table for a selected day
@@ -6236,8 +6142,7 @@ function btRenderSavingsPanel(projId, bldgId) {
 
    Entry points:
      btPhase4RegisterTab()         — appends tab button to the subtab bar
-     btPhase4RenderTab(tabId)      — dispatch delegate (returns true for 'billcorr')
-     btGetBASForBillPeriod(...)    — full implementation replacing Phase 1 stub
+     btGetBASForBillPeriod(...)    — the trend data of one billing period
      btOpenBillCorrelation(...)    — called from utility-data.js bill rows
    ─────────────────────────────────────────────────────────────────────────── */
 
@@ -6274,23 +6179,6 @@ function btPhase4RegisterTab() {
     if (typeof btSwitchSubtab === 'function') btSwitchSubtab('billcorr');
   };
   bar.appendChild(btn);
-}
-
-/**
- * Dispatch delegate for Phase 4's Bill Correlation subtab.
- * Phase 2's btSwitchSubtab/btRenderSubtabContent should call
- *   if (btPhase4RenderTab(tabId)) return;
- * to handle this tab.  Returns true if handled.
- *
- * @param {string} tabId
- * @returns {boolean}
- */
-function btPhase4RenderTab(tabId) {
-  if (tabId === 'billcorr') {
-    btRenderBillCorrelation();
-    return true;
-  }
-  return false;
 }
 
 /* ── DATA HELPERS ────────────────────────────────────────────────────────── */
@@ -6363,7 +6251,6 @@ function btGetBillsForBldg(projId, bldgId) {
 
 /**
  * Full implementation of bill-period BAS aggregation.
- * Replaces the Phase 1 getBASForBillPeriod stub for Phase 4 callers.
  *
  * Aggregates all daily summaries falling within [billStart, billEnd] across
  * every equipment unit stored for the building.  Returns a structured object:
@@ -12826,7 +12713,7 @@ if (typeof window.addEventListener === 'function') window.addEventListener('resi
    Phase 2's btRenderSubtabContent only handles 'health' and 'faults'.
    Phase 3 and Phase 4 add tabs but cannot modify Phase 2's function.
    This patch wraps btRenderSubtabContent so that unknown tab ids are
-   delegated to btPhase3RenderTab and btPhase4RenderTab before falling
+   delegated to btPhase3RenderTab before falling
    through.  It also patches btRenderView to call btPhase4RegisterTab()
    after building the subtab bar so the Bill Correlation button appears.
 

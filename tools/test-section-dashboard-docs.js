@@ -431,9 +431,6 @@ async function main() {
       await P.evaluate(() => { document.querySelectorAll('.modal-bg.open').forEach((e) => e.classList.remove('open')); });
     }
 
-    // ======================================================================= dead code
-    note('no screen reaches saveRecurring/recurringModal (the modal has no body), openMtgTemplateSettings/saveMeetingTemplate (no button); recurring meetings are set from the agenda editor (covered by tools/test-save-keeps-values-medium1.js)');
-
     // RELOAD of the approved changes and meetings after all of the above
     await S.reload();
     await u.showApp();

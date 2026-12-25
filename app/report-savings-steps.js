@@ -578,16 +578,6 @@ function _rptSavLibraryToken(options, baseline, d) {
   return token;
 }
 
-// ── The pages ──
-// rptPagesProposalSavings(startN, d, closingBlocks) -> an array of page strings (rptPage), or [] when the project has no savings estimate. The caller gates on _rptProposalShowSavings;
-// d._a36ShowMonthly (the Monthly Estimated Savings box) switches the monthly tables.
-function rptPagesProposalSavings(startN, d, closingBlocks) {
-  var parts = rptProposalSavingsTokens(d);
-  var tokens = [parts.measure].concat(parts.monthly, [parts.library]).filter(Boolean);
-  if (!tokens.length) return [];
-  return _rptA36PagesFromTokens(startN, d, tokens, closingBlocks || [], 'Estimated Savings');
-}
-
 // The tables of the savings section, apart, for the page order of the Service Proposal: { measure, monthly: [one for each option], library } (a part is null/empty when the project has
 // no savings estimate). Savings by Measure and Savings by Library sit with the scope tables; the monthly tables close the proposal.
 function rptProposalSavingsTokens(d) {

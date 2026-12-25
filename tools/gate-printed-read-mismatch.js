@@ -162,7 +162,7 @@ for (const [name, second, want] of cases) {
     '(function(){var s=computeMeterFlagSummary(' +
       JSON.stringify(meterOf(second)) +
       ',{});var f=(s.perBill.b2||[]).filter(function(x){return x.rule==="printed_read_mismatch"});' +
-      'return JSON.stringify({n:f.length,reasons:billFlagReasonList(f),all:s.flaggedBills});})()',
+      'return JSON.stringify({n:f.length,reasons:f.map(function(x){return x.message}),all:s.flaggedBills});})()',
     ctx,
   );
   const r = JSON.parse(res);

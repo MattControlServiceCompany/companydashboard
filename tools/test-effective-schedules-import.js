@@ -84,7 +84,7 @@ function getProjSavingsData() {
 function showToast() {}
 
 const src = fs.readFileSync(path.join(REPO, 'app/equipment-matrix.js'), 'utf8');
-assert(src.includes('function emAttachEffectiveSchedules'), 'source contains emAttachEffectiveSchedules');
+assert(src.includes('function emAttachParsedSchedules'), 'source contains emAttachParsedSchedules');
 assert(src.includes('function emParseEffectiveSchedulesCSV'), 'source contains emParseEffectiveSchedulesCSV');
 assert(src.includes('function _emParseScheduleBlock'), 'source contains _emParseScheduleBlock');
 assert(!src.includes('function emTriggerEffectiveSchedulesImport'), 'Equipment Matrix has no second import entry point (District Calendar is the one)');
@@ -127,7 +127,7 @@ assert(
 );
 
 // ── 2. Upload -> attach: matched rows get the schedule, unmatched rows are reported ──────────
-const result = sandbox.emAttachEffectiveSchedules(FIXTURE_PID, CSV_TEXT, 'Fixture Middle Effective Schedules.csv');
+const result = sandbox.emAttachParsedSchedules(FIXTURE_PID, sandbox.emParseEffectiveSchedulesCSV(CSV_TEXT), 'Fixture Middle Effective Schedules.csv');
 assert(result.matchedCount === 2, 'matches 2 of 3 control programs (r1, r2), got ' + result.matchedCount);
 assert(result.totalCount === 3, 'total parsed rows is 3');
 assert(result.unmatched.length === 1, 'exactly 1 unmatched row is reported, never dropped');

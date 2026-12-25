@@ -12988,11 +12988,6 @@ function _pdfSelectedBillPages() {
   const last = range ? parseInt(bill._pageEnd, 10) : first;
   return { first, last: last >= first ? last : first };
 }
-// 1-based first page of the selected billing period, or null when unknown.
-function _pdfSelectedBillPage() {
-  const pages = _pdfSelectedBillPages();
-  return pages ? pages.first : null;
-}
 // The ONE page cutter: a copy of the PDF with only pages start..end (1-based). Used by the Saved Bills viewer and
 // the review screen viewer. Never throws: on any problem it returns the whole PDF and says so in msg.
 // Returns { bytes, msg, sliced, start, end, total }.

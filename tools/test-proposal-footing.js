@@ -65,11 +65,7 @@ const pre = [
 const reFns = [
   '_rptHasTierTotal',
   '_rptFootTier',
-  '_rptItemizedLine',
-  '_rptItemizedLineText',
   '_rptRoundingDelta',
-  '_rptMonthlyAllowance',
-  '_rptMonthlyAllowanceFmt',
   '_rptA36PlainName',
   '_rptA36ScopeFirstUpper',
   '_rptA36ScopeKeyName',
@@ -186,16 +182,7 @@ const src = rd(REP);
 assert(/function _rptA36FootOf[\s\S]{0,400}_rptFootTier\(/.test(src), 'the one footing helper of the tier cost data (the Cost Estimate table and the Cost Summary read it) calls _rptFootTier');
 assert((src.match(/_rptFootTier\(/g) || []).length >= 3, 'the tier cost data and the itemized pages call _rptFootTier');
 
-// ---- 4. monthly allowance -----------------------------------------------------------------------------------
-const alw = (b) => {
-  sb.__budget = b;
-  return ev('_rptMonthlyAllowanceFmt(1)');
-};
-assert(alw({ amount: 75000, denomination: 'annual' }) === '$6,250', 'annual 75000 -> "$6,250" per Month');
-assert(alw({ amount: 6250, denomination: 'monthly' }) === '$6,250', 'monthly 6250 -> "$6,250"');
-assert(alw({ amount: 18750, denomination: 'quarterly' }) === '$6,250', 'quarterly 18750 -> "$6,250"');
-assert(alw({ amount: 75000, denomination: 'lump' }) === null, 'lump has no per Month figure');
-assert(alw(null) === null, 'no budget -> nothing');
+// ---- 4. no raw monthly allowance ---------------------------------------------------------------------------
 assert(
   !/Math\.round\(Number\(_(b|pB|svcBudget)\.amount\)\)/.test(src),
   'no raw budget.amount "per Month" copy remains',

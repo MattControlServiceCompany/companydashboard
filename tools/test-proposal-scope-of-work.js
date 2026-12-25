@@ -10,7 +10,7 @@
 //      manual override has a plain setpoint name.
 //   4. No "(Step" tag, no "Step 1, all buildings:" and no table in the section; the Order of Work table stays.
 //   5. The lines say what is installed, programmed and fixed (override release, power meter, photocell, terminal unit upgrade).
-//   6. The optional room CO2 scope: its quantity and price are the sum of buildOptionalZoneCo2Rows for the tier, priced by the one totals
+//   6. The optional room CO2 scope: its quantity and price are the sum of the optional rows of the tier (_pricingTierRowsSplit), priced by the one totals
 //      function; the line "Optional room CO2 sensors (N): $X" is on the Cost Summary and the Cost Estimate for the options that have it;
 //      the base totals do not change.
 //   7. The proposal prints "Recommended Scope of Work" (no "Recommended Work", no "Why This Approach"); every library name is followed
@@ -96,7 +96,7 @@ const ok = (c, m) => {
       recLines.forEach((l) => l.devices.forEach((x) => (fromScope[norm(x.label)] = (fromScope[norm(x.label)] || 0) + x.qty)));
       const ids = [].concat(...recLines.map((l) => l.rows.map((r) => r.id)));
       const includedIds = [].concat(...det.included.map((l) => (l.rows || []).map((r) => r.id)));
-      const workPages = rptPageASHRAE36ProposalWorkByType(1, d, []);
+      const workPages = _rptA36PagesFromTokens(1, d, _rptA36WorkByTypeTokens(d), [], 'Scope of Work');
       const wdoc = new DOMParser().parseFromString('<div>' + workPages.join('') + '</div>', 'text/html');
       const scopeText = wdoc.body.textContent.replace(/\s+/g, ' ');
       const libOrder = model.types.every((t) => JSON.stringify(t.rows.map((r) => r.lib)) === JSON.stringify(t.rows.map((r) => r.lib).slice().sort((x, y) => (x.toLowerCase() < y.toLowerCase() ? -1 : 1))));
@@ -108,7 +108,7 @@ const ok = (c, m) => {
       const optRows = {};
       const optSum = {};
       ['recommended', 'compliance'].forEach((t) => {
-        const rws = buildOptionalZoneCo2Rows(PID, t);
+        const rws = _pricingTierRowsSplit(PID, t).optional;
         const on = rws.filter((r) => tg[r._baseId || r.id] !== false);
         const priced = _pricingApplyQtyOverrides(PID, _pricingApplyLaborOverrides(PID, rws));
         const foot = _rptA36FootOf(_pricingComputeTotals(priced, est, PID));

@@ -127,8 +127,5 @@ const loadOwners = fs.existsSync(path.join(__dirname, 'savings-sandbox.js')) ? r
   ok('Cost Estimate footer line: the option sentence with payback');
   assert.strictEqual(sb._pricingOptionTopLineText(e, 'recommended'), 'Estimated savings $3,000 per year · payback about 3 years');
   ok('Cost Estimate top line text');
-  const cells = JSON.parse(JSON.stringify(sb._pricingOptionTotalCells(e)));
-  assert.deepStrictEqual(cells, { savings: '$3,000', years: '3' });
-  ok('Service Proposal total cells $3,500 / 2 years');
 }
 console.log('\n' + n + ' passed');

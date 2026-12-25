@@ -67,7 +67,7 @@ const ok = (c, m) => {
         window._rptA36OppDetail = (sd, est, key) => detail[key];
         const d = { project: { id: 900213, name: 'Synthetic' }, portfolio: { totalBuildings: 2 }, buildings: [{ name: 'Alpha Library' }, { name: 'Beta Library' }], _a36ShowSavings: false };
         const model = _rptA36TypeWorkModel(d);
-        const pageList = rptPageASHRAE36ProposalWorkByType(2, d);
+        const pageList = _rptA36PagesFromTokens(2, d, _rptA36WorkByTypeTokens(d), [], 'Scope of Work');
         const html = pageList.join('');
         const text = new DOMParser().parseFromString('<div>' + html + '</div>', 'text/html').body.textContent;
         const sums = {};

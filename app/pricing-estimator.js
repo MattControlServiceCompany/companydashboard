@@ -919,25 +919,6 @@ function _pricingComputeMonthlyService(projId) {
   };
 }
 
-/* ── Does this project have utility bills on file? (2026-07-22; NO LONGER called by the monthly
-   labor breakdown as of 2026-07-27 fix/labor-bill-entry-and-audit-verification — Utility Bill Data
-   Entry hours now derive from building count, not this gate, since the contract commits CSC to this
-   work every month regardless of what's currently loaded into this project's database. Left intact
-   as a general-purpose utility in case another caller needs it.) ──────────────────────────────────
-   Utility bill data lives per-project at en_utility_{projId} → {buildings:[{meters:[{bills:[]}]}]}
-   (same source getUDBldgs reads) — NOT en_pdf_bills, which is the
-   global PDF-import staging array keyed by bill.projId before a bill is committed to a meter.
-   ─────────────────────────────────────────────────────────────────────────── */
-function _pricingProjectHasUtilityBills(projId) {
-  var _phBldgs = typeof getUDBldgs === 'function' ? getUDBldgs(projId) : null;
-  if (!_phBldgs || !_phBldgs.length) return false;
-  return _phBldgs.some(function (b) {
-    return (b.meters || []).some(function (m) {
-      return (m.bills || []).length > 0;
-    });
-  });
-}
-
 /* ── Real, campus-wide-excluded building count for a project (2026-07-27
    fix/labor-bill-entry-and-audit-verification) ───────────────────────────────────────────────────
    Single source of truth for "how many buildings does this project actually have" as far as the
@@ -1022,7 +1003,7 @@ function _pricingGetBuildingCount(projId) {
        - Utility Bill Data Entry — client: "Utility bills becoming labor hours should be able to
          easily estimate based on number of buildings." The PRIOR version was wrong two ways: (1) a
          flat 3 hrs/mo that never scaled with portfolio size, sized off nothing in particular, and
-         (2) gated on `_pricingProjectHasUtilityBills` — i.e. it showed ZERO for Client D
+         (2) gated on bills on file — i.e. it showed ZERO for Client D
          today purely because no bills happen to be loaded into this database yet, even though the
          signed agreement commits CSC to this work every month regardless of what's currently on
          file. The labor exists because of the CONTRACT, not the current state of the app's data —
@@ -1133,8 +1114,7 @@ function _pricingGetBuildingCount(projId) {
      Month 4+     —   0% (steady state) — only the RECURRING categories remain
 
    Utility Bill Data Entry now appears in every month a building count can be derived for the
-   project (see the RECURRING section above) — it is NO LONGER gated on
-   `_pricingProjectHasUtilityBills`; that gate produced a false zero for any project (e.g. Johnson
+   project (see the RECURRING section above) — it is not gated on bills on file; that gate produced a false zero for any project (e.g. Johnson
    County today) that simply hasn't had bills entered into this database yet, even though the
    contract commits to this work regardless.
 
@@ -3871,8 +3851,8 @@ function _pricingComplianceRowsAll(projId, catalogRows) {
    category N/A), so they are in neither section.
    2026-11-18: Full Scope is whole. Its zone CO2 rows are base rows (_pricingTierRowsSplit); only Recommended and Compliance
    keep an optional section.
-   The three public tier builders return the BASE rows. buildOptionalZoneCo2Rows returns the
-   optional rows of the same tier. _pricingTierRowsSplit returns both from one build.
+   The three public tier builders return the BASE rows. _pricingTierRowsSplit returns the base rows and the
+   optional rows of a tier from one build.
    ─────────────────────────────────────────────────────────────────────────── */
 var PRICING_OPTIONAL_ZONE_CO2_LABEL = 'Optional: Zone CO2 Sensors';
 var PRICING_OPTIONAL_ZONE_CO2_POINT_KEYS = { co2_zone: true, co2_zone_standalone: true };
@@ -3945,9 +3925,6 @@ function buildRecommendedRows(projId) {
 }
 function buildFullScopeRows(projId) {
   return _pricingTierRowsSplit(projId, 'full-scope').base;
-}
-function buildOptionalZoneCo2Rows(projId, tier) {
-  return _pricingTierRowsSplit(projId, tier).optional;
 }
 
 /* ── Label helpers ── */
@@ -5574,36 +5551,7 @@ function _pricingEstimateYearsText(years) {
   var yrs = _pricingEstimateYears(years);
   return yrs === null ? null : years < 1 ? '<1' : String(yrs);
 }
-// The estimated savings and payback of one cost line of the Service Proposal (an opportunity line of the Itemized Measures tables): the sum of the
-// items of _pricingOptionSavingsEstimate (est) that start on one of the rows of the line (the rule of the Cost Estimate tab, which shows an item on its
-// first row), shown with the same rounding and years text as the tab. Returns { savings: '$28,700', years: '4' } or null when no item of the line
-// has an estimate (a line with no energy claim, no utility data, or no saving).
-function _pricingLineSavingsText(est, rows) {
-  var line = _pricingLineSavings(est, rows);
-  if (!line || !(_pricingEstimateRound100(line.usd) > 0)) return null;
-  return { savings: '$' + Math.round(_pricingEstimateRound100(line.usd)).toLocaleString('en-US'), years: _pricingEstimateYearsText(line.years) };
-}
-// The ONE value of the estimated saving of one cost line: { usd (per year, signed), years (simple payback, null when none), price } or null when no item of the line has an estimate. The Cost
-// Estimate tab prints it as whole years rounded to $100 (_pricingLineSavingsText, Matt 2026-11-23); the Service Proposal prints the same value as whole dollars with one decimal of payback
-// (Manager 2026-12-14, report-engine.js _rptA36ItemizedSavingsCells).
-function _pricingLineSavings(est, rows) {
-  var ids = {};
-  (rows || []).forEach(function (r) { // skip-ok: no rows: no line ids to mark, so the saving is null (the result for a line with no item)
-    ids[r.id] = true;
-  });
-  var price = 0;
-  var likely = 0;
-  var any = false;
-  ((est && est.items) || []).forEach(function (it) {
-    if (!it.hasData || !it.rowIds || !it.rowIds.length || !ids[it.rowIds[0]]) return;
-    any = true;
-    price += it.price;
-    likely += it.usd.likely;
-  });
-  if (!any) return null;
-  return { usd: likely, years: simplePayback(price, 0, likely).years, price: price };
-}
-// One item of _pricingOptionSavingsEstimate(...).items as the table shows it (the Cost Estimate tab; the Service Proposal prints _pricingLineSavingsText).
+// One item of _pricingOptionSavingsEstimate(...).items as the table shows it (the Cost Estimate tab).
 // Returns { savings, years, title }: cell HTML, and a dash when the item has no energy claim or no formula result.
 // projId (optional): the savings and the payback open the formula trace of the item (lib/calc-trace.js; the trace is svMeasureTrace of app/energy-savings.js,
 // the one the Energy Savings tab shows for the same measure).
@@ -5692,13 +5640,6 @@ function _pricingOptionEstimateText(est, tier) {
     'Estimated savings ' + usd(d.likely) + ' per year' +
     (d.years ? '; estimated payback about ' + d.years + (d.years === 1 ? ' year' : ' years') : '') + '.'
   );
-}
-// The estimated savings and payback of a whole option as table cells (the total row of the Service Proposal Itemized Measures tables): the same
-// display values as _pricingOptionEstimateText. Returns { savings: '$28,700', years: '4' } or null when the estimate has no data.
-function _pricingOptionTotalCells(est) {
-  var d = est && est.display;
-  if (!d || !(d.likely > 0)) return null;
-  return { savings: '$' + Math.round(d.likely).toLocaleString('en-US'), years: d.years ? String(d.years) : null };
 }
 // The top line of the Cost Estimate tab (Matt 2026-11-23, 5df0a14e): the same display values as _pricingOptionEstimateText, in short form.
 // Returns '' when the estimate has no data.
@@ -6496,9 +6437,6 @@ var OPTIMIZER_CLASS_FILTERS = {
   cwIsoValveCmd: { descMatch: 'non-fail-safe', descExclude: null, skuPrefix: 'AMB' },
   makeupValveCmd: { descMatch: 'non-fail-safe', descExclude: null, skuPrefix: 'AMB' },
 };
-
-/* FDD add-on SKU (spec §11 build #3) — 1 per system (WebCTRL license, not per-building) */
-var FDD_SKU = 'ADD-FDD-RPT';
 
 /* ── _pricingFindCheapestSku(pointKey, catalog, basis) ──────────────────────
    Searches catalog for the cheapest qualifying SKU for the given point key.
@@ -9533,9 +9471,7 @@ function _pricingComputeProgramCostModel(projId, phaseCount) {
     // is RESERVED for identifying and verifying the term's sequences — real investigation labor
     // (the same labor class an existing point's 1hr investigation line prices), scheduled before
     // any programming begins. That room is therefore EXCLUDED from this phase's measuresAvailable
-    // envelope, so the phase-level admission walk (_pricingComputeRecommendedTimeline) and the
-    // month-level allocation (_pricingComputeTermMonthlyAllocation, which independently zeroes
-    // month 1's packing envelope with this same rule) can never disagree about the term's real
+    // envelope, so the phase-level admission walk (_pricingComputeRecommendedTimeline) keeps the term's real
     // programming capacity. Only the phase containing absolute month 1 (always phase index 0) is
     // affected; a genuinely smaller term simply defers the excess units to the next phase (Future
     // Work) — never force-fit, never hand-edited counts.
@@ -10298,261 +10234,6 @@ function _pricingComputeRecommendedTimeline(projId) {
   };
 }
 
-/**
- * _pricingComputeTermMonthlyAllocation(projId, termRows, monthCount, monthlyAllowance) — 2026-07-30
- * (Service Proposal months-table rebuild, Matt verbatim: "the months table in the Service Proposal
- * is supposed to be a column per month not just a separation in the months row"). Re-partitions the
- * TERM PHASE'S ALREADY-COMMITTED rows (termRows — exactly `termPhases[*].rows` from
- * _pricingComputeRecommendedTimeline, never re-derived/re-priced) across the term's individual
- * calendar months, so the Proposal's month columns can carry real per-month content instead of one
- * merged cell.
- *
- * THIS DOES NOT RE-PRICE OR RE-RANK ANYTHING. It re-runs the SAME two building blocks
- * _pricingComputeRecommendedTimeline itself uses to decide phase membership — _pricingBuildRoiUnits
- * (hardware+sequence bundling) and _pricingSortUnitsByScore (the no-hardware-first, ROI-score-
- * secondary ordering, PRICING_NO_HW_SCORE_BONUS included, untouched) — over the term's own rows
- * only, then bin-packs the SAME greedy first-fit walk _pricingComputeRecommendedTimeline uses for
- * phases (see that function's "Multi-round greedy first-fit walk" section, ~L7480) at MONTH
- * granularity instead of PHASE granularity.
- *
- * Per-month envelope fix (2026-08-02, Matt verbatim: "How can we have no work scheduled? We
- * started with there are at least 29 months worth of work, so how can we not have a concrete
- * first 5 months of work?"). DIAGNOSIS: this function previously used the flat GROSS
- * `monthlyAllowance` (e.g. $6,250) as every month's packing envelope. But the term phase's own
- * committed rows (termRows) were never priced against that gross figure — they were admitted by
- * _pricingComputeRecommendedTimeline's phase-level walk against `measuresAvailable`
- * (allowanceTotal minus that phase's EM labor cost, ~7414/~7193), which for Client D's real Phase 1
- * is only $12,566 across the whole 5-month term (measured 2026-08-02: allowanceTotal $31,250 −
- * emLaborTotal $18,684). Sub-allocating that already-labor-netted $12,566 total across 5 months
- * using a flat $6,250/month GROSS envelope mathematically drains in ~2 months
- * ($12,566 / $6,250 ≈ 2.0) and leaves the rest empty — not a genuine backlog shortfall (the
- * program has 29 months and 299 units of real backlog; term Phase 1 alone still has 13 real
- * priced units), just a unit mismatch between the phase-level admission envelope (net of labor)
- * and this function's own month-level packing envelope (gross of labor).
- *
- * FIX: compute each calendar month's own real net-of-labor envelope the SAME way
- * _pricingComputeProgramCostModel already does at phase granularity — monthlyAllowance minus that
- * SPECIFIC absolute month's recurring EM labor cost (_pricingRecurringEMLaborHoursForMonth's own
- * Month-1/2/3/4+-steady-state ramp, hourlyRate from _pricingComputeMonthlyService/
- * _pricingGetConfig — the exact same building blocks, no new labor formula). termRows/monthCount
- * always describe the FIRST N phases from program month 1 (_pricingProposalTermAndFuture always
- * slices tl.phases from index 0), so absolute month = monthIdx+1 here is correct without any
- * offset parameter. Falls back to the flat monthlyAllowance (old behavior) when no budget is
- * configured or the labor breakdown is unavailable, so the no-budget case is unchanged.
- *
- * A unit whose own total exceeds ITS month's real envelope (item.total > envelope[monthIdx]) is force-admitted
- * into the first month it's tried against when that month is otherwise empty (same "oversized unit"
- * escape hatch _pricingComputeRecommendedTimeline already has) rather than looping forever — flagged
- * back to the caller via `spansMonths` (Math.ceil(item.total / envelope), informational only) so the
- * render layer can note "spans multiple months of allowance" in that unit's STARTING month. It is
- * deliberately NOT duplicated into the months it conceptually spans (Matt's explicit instruction:
- * "don't duplicate it into every month it touches as if it were delivered five times") — subsequent
- * units simply continue filling the following months' envelopes normally, which is realistic (a
- * large item's work can run in parallel with smaller items elsewhere) rather than fabricated.
- *
- * Never touches dollar totals shown anywhere else: the returned `total` per item is the SAME
- * per-unit dollar figure _pricingComputeRecommendedTimeline itself computes for phase-level
- * bin-packing (identical `_pricingBuildRoiUnits` + `_pricingComputeTotals` call shape) — this
- * function only decides WHICH MONTH BUCKET each already-priced unit's row set is grouped under for
- * display. No dollar figure from this function is intended to ever be rendered to the client
- * (category names/labels only) — see _rptA36PhaseTableInnerHTML's month-cell builder.
- *
- * Returns { months: [{ items: [{rows, building, score, total, spansMonths}] }, ...], envelope }.
- * `envelope` is now an ARRAY, one real net-of-labor dollar figure per month index (was a single
- * scalar before the 2026-08-02 fix above) — informational/diagnostic only, nothing currently
- * renders it. `months.length === monthCount` always (even if some entries end up with an empty
- * `items` array — e.g. the term simply has fewer ROI units than months once big items front-load
- * early months).
- */
-function _pricingComputeTermMonthlyAllocation(projId, termRows, monthCount, monthlyAllowance) {
-  var months = [];
-  for (var mi = 0; mi < monthCount; mi++) months.push({ items: [] });
-  if (!termRows || !termRows.length || !monthCount) return { months: months, envelope: [monthlyAllowance || 0] };
-
-  var estimate = _pricingGetEstimate(projId);
-
-  // Same unit construction _pricingComputeRecommendedTimeline uses ("Global ROI-ranked units"
-  // section, ~L7400) — re-run over termRows only, never over the full portfolio's `rows`.
-  var units = _pricingBuildRoiUnits(termRows).map(function (u) {
-    var unitRows = u.hwRows.concat([u.seqRow]);
-    return {
-      rows: unitRows,
-      building: u.seqRow.building,
-      score: u.score,
-      total: _pricingComputeTotals(unitRows, estimate, projId).grand || 0,
-    };
-  });
-  // Defensive fold-in — identical safety net to _pricingComputeRecommendedTimeline's own (~L7414):
-  // any termRow _pricingBuildRoiUnits didn't bundle into a savings-type unit (enabler/safety/
-  // null-impact rows) becomes its own single-row unit so it can never be silently missing from every
-  // month's content.
-  var claimedIds = {};
-  units.forEach(function (u) {
-    u.rows.forEach(function (r) {
-      claimedIds[r.id] = true;
-    });
-  });
-  termRows.forEach(function (r) {
-    if (claimedIds[r.id]) return;
-    units.push({
-      rows: [r],
-      building: r.building,
-      score: _pricingEquipRowScore(r),
-      total: _pricingComputeTotals([r], estimate, projId).grand || 0,
-    });
-  });
-  units = _pricingSortUnitsByScore(units);
-
-  // envelopes[monthIdx]: the REAL net-of-labor dollar room for NEW measures in that specific
-  // calendar month — 2026-08-02 fix (see this function's header comment for the full diagnosis).
-  // When a budget is configured, each month's own envelope = monthlyAllowance MINUS that
-  // absolute month's real recurring EM labor cost (_pricingRecurringEMLaborHoursForMonth's own
-  // Month-1/2/3/4+-steady ramp × hourlyRate — the SAME building blocks
-  // _pricingComputeProgramCostModel already uses per-phase, ~L7186-7193, just resolved per month
-  // instead of summed over a whole phase). termRows/monthCount always describe the term starting
-  // at absolute program month 1 (_pricingProposalTermAndFuture always slices tl.phases from index
-  // 0), so absolute month = monthIdx+1 needs no offset parameter here.
-  // Falls back to an even split of the term's own already-priced total ONLY as an internal
-  // bin-packing input (never displayed) when no budget.amount is configured, so the walk still
-  // has a real stopping rule (pre-existing fallback, unchanged).
-  var termGrand = units.reduce(function (s, u) {
-    return s + u.total;
-  }, 0);
-  var envelopes = [];
-  if (monthlyAllowance != null) {
-    var bdBreak = _pricingComputeMonthlyLaborBreakdown(projId);
-    var svcRate = _pricingComputeMonthlyService(projId);
-    var hourlyRate = svcRate
-      ? svcRate.hourlyRate
-      : typeof _pricingGetConfig === 'function'
-        ? _pricingGetConfig().hourlyRate || COST_LABOR_RATE_DEFAULT
-        : COST_LABOR_RATE_DEFAULT;
-    for (var ei = 0; ei < monthCount; ei++) {
-      // Verification-first month (2026-08-03, Matt: the FIRST month of the term is setup +
-      // sequence identification/verification, never programming): absolute month 1's packing
-      // envelope is 0 — its net-of-labor room is reserved for identifying and verifying the
-      // term's sequences, the SAME reservation _pricingComputeProgramCostModel's verifyReserve
-      // already subtracts from Phase 1's measuresAvailable (see that field's comment), so the
-      // phase-level admission capacity and this function's month-level packing capacity stay the
-      // identical number and every admitted unit still fits months 2..N without the safety valve.
-      // Guarded on monthCount > 1 so a degenerate 1-month term can still schedule its work.
-      if (ei === 0 && monthCount > 1) {
-        envelopes.push(0);
-        continue;
-      }
-      var envHrs = bdBreak ? _pricingRecurringEMLaborHoursForMonth(bdBreak, ei + 1) : 0;
-      var envLabor = Math.round(envHrs * hourlyRate * 100) / 100;
-      envelopes.push(Math.max(0, Math.round((monthlyAllowance - envLabor) * 100) / 100));
-    }
-  } else {
-    // No-budget fallback: same verification-first rule — month 1 packs nothing, so the even split
-    // spreads the term's own priced total across months 2..N (still an internal bin-packing input
-    // only, never displayed).
-    var evenShare = monthCount > 1 ? termGrand / (monthCount - 1) : termGrand;
-    for (var ej = 0; ej < monthCount; ej++) envelopes.push(ej === 0 && monthCount > 1 ? 0 : evenShare);
-  }
-  // Defensive: never leave every month's envelope at 0 (would force EVERY unit into the oversized
-  // escape hatch, one per month) — same "never divide by zero" guard the old flat-scalar code had.
-  // Month 1 stays reserved (0) in this fallback too when the term has more than one month.
-  var envelopeSum = envelopes.reduce(function (s, e) {
-    return s + e;
-  }, 0);
-  if (!envelopeSum)
-    envelopes = envelopes.map(function (_e, ei2) {
-      if (ei2 === 0 && monthCount > 1) return 0;
-      return termGrand / (monthCount > 1 ? monthCount - 1 : monthCount) || 1;
-    });
-
-  // Globally-oversized placement fix (2026-08-02, same diagnosis as the header comment above):
-  // with per-month envelopes now varying (the labor ramp makes Aug's real room, e.g. $541, far
-  // smaller than a steady-state month's, e.g. $3,482), the OLD escape hatch — force-admit an
-  // oversized unit into whichever round is CURRENT when first tried — always landed a big unit in
-  // the earliest, TIGHTEST-capacity month (since ROI order tries top-priority units first, and
-  // Aug is round 0). That one placement alone consumed more real capacity than Aug's entire real
-  // envelope, and because the round-based walk always fills forward, the arithmetic that should
-  // have reached month 5 got exhausted by month 4 instead — a real month left with zero
-  // scheduled work despite adequate real capacity existing across the rest of the term. Fix: a
-  // unit whose total exceeds EVERY month's own envelope (can never fit anywhere) is placed into
-  // the month with the LARGEST real envelope (best able to absorb it) BEFORE the normal walk
-  // runs, instead of wherever it happens to be encountered first — same "never split a unit"
-  // invariant, same spansMonths flag, only WHICH month absorbs it changes. Normal-sized units
-  // (fit at least one month whole) are untouched by this and still walk in pure ROI order exactly
-  // as before.
-  var maxEnvelope = envelopes.reduce(function (m, e) {
-    return e > m ? e : m;
-  }, 0);
-  var preConsumed = [];
-  for (var pi = 0; pi < monthCount; pi++) preConsumed.push(0);
-  var stillUnits = [];
-  units.forEach(function (item) {
-    if (item.total > maxEnvelope && maxEnvelope > 0) {
-      // best-fit target: the month with the most remaining room after any earlier oversized
-      // placements this same pass (so two oversized units don't both pile onto the identical
-      // month if a second-largest month is available).
-      var bestIdx = 0;
-      for (var bi = 1; bi < monthCount; bi++) {
-        if (envelopes[bi] - preConsumed[bi] > envelopes[bestIdx] - preConsumed[bestIdx]) bestIdx = bi;
-      }
-      item.spansMonths = Math.max(1, Math.ceil(item.total / envelopes[bestIdx]));
-      months[bestIdx].items.push(item);
-      preConsumed[bestIdx] += item.total;
-    } else {
-      stillUnits.push(item);
-    }
-  });
-  units = stillUnits;
-
-  // Multi-round greedy first-fit walk, ROI order — identical shape to
-  // _pricingComputeRecommendedTimeline's own phase-level walk (~L7480-7516), at month granularity,
-  // now against EACH month's own real envelope instead of one flat figure, and starting each
-  // round's running total from that month's preConsumed amount (0 for every month with no
-  // globally-oversized placement above).
-  //
-  // No mid-round force-admit here (2026-08-02 fix — see header comment above): the phase-level
-  // walk this was copied from needs a force-admit escape hatch because EVERY future phase shares
-  // the identical envelope (steady state), so an item that doesn't fit now can NEVER fit later —
-  // without forcing it, the walk would spin forever. That assumption is false at MONTH
-  // granularity: envelopes vary (the labor ramp), and every unit still in `units` at this point
-  // already fits within at least one month's envelope somewhere (the globally-oversized pre-pass
-  // above removed every unit that does not). So an item that doesn't fit THIS round is deferred to
-  // `stillPending` and simply retried next round — guaranteed to terminate in <= monthCount
-  // rounds (no dynamic phase growth here, unlike the phase-level walk), and guaranteed to find a
-  // fitting round before the walk ends. Only the pre-existing safety valve below (unchanged) still
-  // force-places a unit if it somehow reaches the end still unplaced.
-  var pending = units;
-  var monthIdx = 0;
-  while (pending.length && monthIdx < monthCount) {
-    var envelope = envelopes[monthIdx];
-    var runningTotal = preConsumed[monthIdx];
-    var stillPending = [];
-    pending.forEach(function (item) {
-      var fits = runningTotal + item.total <= envelope + 0.005;
-      if (fits) {
-        item.spansMonths = 1;
-        months[monthIdx].items.push(item);
-        runningTotal += item.total;
-      } else {
-        stillPending.push(item);
-      }
-    });
-    pending = stillPending;
-    if (pending.length) monthIdx++;
-  }
-  if (pending.length) {
-    // Safety valve — should not happen given the term's own rows already fit within the term's
-    // total allowance envelope by construction, but never silently drop a unit: whatever is left
-    // lands in the LAST month rather than vanishing (same non-silent convention as the phase-level
-    // walk's own safety valve, ~L7500-7516).
-    var lastIdx = monthCount - 1;
-    pending.forEach(function (item) {
-      item.spansMonths = item.spansMonths || 1;
-      months[lastIdx].items.push(item);
-    });
-  }
-
-  return { months: months, envelope: envelopes };
-}
-
 /* ── Recommended tier timeline table (Task 2, 2026-07-22; rebuilt 2026-07-26
    fix/phase-cost-budget-model) ─────────────────────────────────────────────────────────────────
    Renders _pricingComputeRecommendedTimeline as a plain table — no boxes/cards, following the
@@ -10743,9 +10424,6 @@ function _pricingRecommendedTimelineHTML(projId) {
     '</div>'
   );
 }
-
-/* ── Phase 4: save Phase 3 version of initCostEstimateTab ─────────────────── */
-var _initCostEstimateTabPhase3 = initCostEstimateTab;
 
 /* ── Phase 4: shadow initCostEstimateTab ───────────────────────────────────
    Adds:

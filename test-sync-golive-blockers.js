@@ -1948,7 +1948,7 @@ const ok = (body) => ({ ok: true, status: 200, json: async () => body });
       const csv = fs.readFileSync(path.join(__dirname, 'app', 'csv-import.js'), 'utf8');
       const gen = csv.slice(
         csv.indexOf('function checkRecurringMeetings'),
-        csv.indexOf('function openMtgTemplateSettings'),
+        csv.indexOf('// ── PDF Generation Engine ──'),
       );
       assert.ok(!/Date\.now\(\)|new Date\(\)\.toISOString\(\)/.test(gen), 'no clock values in the generated agenda');
       const task = fnFrom('csv-import.js', 'createMeetingTask');

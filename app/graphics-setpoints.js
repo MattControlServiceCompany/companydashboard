@@ -2138,8 +2138,7 @@ function egfxRefresh(projId) {
               <div style="position:relative;height:${chartH}px"><canvas id="${benchCanvasId}"></canvas></div>
             </div>`;
     })()}${(() => {
-      // Multi-Year Usage Trend — Talisen FAC workbook data (b.annualBenchmarks, added via
-      // importAnnualBenchmarksJSON). Absent for any project that hasn't imported that data —
+      // Multi-Year Usage Trend — Talisen FAC workbook data (b.annualBenchmarks). Absent for a project without that data —
       // the section returns '' and existing Energy Graphics rendering is unaffected.
       const trendBldgs = bldgs.filter((b) => Array.isArray(b.annualBenchmarks) && b.annualBenchmarks.length > 0);
       if (trendBldgs.length === 0) return '';

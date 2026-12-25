@@ -148,23 +148,3 @@ function getMeterQualityBadge(score) {
   }
 }
 
-/**
- * qualityBreakdownTooltip(q)
- * @param {{ score: number, components: object }} q — result of computeMeterQualityScore
- * @returns {string}
- */
-function qualityBreakdownTooltip(q) {
-  var c = q.components;
-  return (
-    'History ' +
-    c.dataMonths.rawValue +
-    ' months · R² ' +
-    (c.baselineR2.r2Val != null ? c.baselineR2.r2Val.toFixed(2) : 'n/a') +
-    ' · Gaps ' +
-    c.gaps.rawValue +
-    ' · Fields ' +
-    c.fieldCompleteness.rawValue +
-    ' · Flags ' +
-    c.flags.rawValue
-  );
-}

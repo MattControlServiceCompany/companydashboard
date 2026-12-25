@@ -5,13 +5,13 @@
 // Copy From Project, Delete All and Clear All Data. Real data: tools/test-section-equipment-matrix-real.js.
 //   LOAD       open the matrix with the seed rows and after an import: no console error, no page error, no data write.
 //   NUMBERS    rows shown, the building dropdown counts and the point total equal their owners (emGetBldgCounts, emIsPhantomRow, emPointTotal,
-//              emLoadMatrix, emGetColDefs/emGetCellVal) evaluated in the page, and equal the counts made from the generating file.
+//              emLoadMatrix, emGetColDefs/emGetCellValByDef) evaluated in the page, and equal the counts made from the generating file.
 //   NO-EDIT    Edit then Save Edits with nothing changed: stored data byte-equal. Focus and leave a cell: no write. Every view, filter, sort, column
 //              group, drawer: no write.
 //   ONE EDIT   an import, a cell edit, Add Row, Add Column, Delete row: the diff is exactly that path in that key; the other keys
 //              (en_projects, the other project) are byte-equal.
 //   RELOAD     the imported rows, the edits and the custom column are shown after a reload.
-//   OUTPUTS    "Export CSV" (parsed in node, every cell compared to emGetCellVal) and "Export Setpoints & Schedules" (xlsx unzipped, headers and rows).
+//   OUTPUTS    "Export CSV" (parsed in node, every cell compared to emGetCellValByDef) and "Export Setpoints & Schedules" (xlsx unzipped, headers and rows).
 //   UNDO SCOPE a row delete removes only that row; Cancel changes nothing.
 // Drag and drop: headless Chromium has no OS drag; a real DragEvent with a DataTransfer is dispatched on the drop zone (said here, not hidden).
 // Existing tests this file does not repeat: test-matrix-sync-write-and-view (sync cause of Save Edits, Delete All, Clear All), test-matrix-sync-put-bodies

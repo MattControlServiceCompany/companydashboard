@@ -466,11 +466,11 @@ function auditBox(store, srcs) {
       return src.slice(m.index, j + 1);
     };
     vm.runInContext(
-      fnSrc(read('app/report-engine.js'), '_rptTierTotal') + fnSrc(read('app/report-engine.js'), '_rptHasTierTotal') + fnSrc(read('app/audit-estimate.js'), 'auditEstRoundProposalPrice'),
+      fnSrc(read('app/report-engine.js'), '_rptFootTier') + fnSrc(read('app/report-engine.js'), '_rptHasTierTotal') + fnSrc(read('app/audit-estimate.js'), 'auditEstRoundProposalPrice'),
       rsb,
     );
     rsb.__t = plain(footOf('recommended'));
-    assert.strictEqual(vm.runInContext('_rptTierTotal(__t)', rsb), footOf('recommended').grand, 'proposal == footer');
+    assert.strictEqual(vm.runInContext("_rptFootTier(__t.grand, __t.phase1, __t.phase2, __t.method === 'workbook').totalR", rsb), footOf('recommended').grand, 'proposal == footer');
     // export file cached total == footer
     const buf = await X.exportSetsBlob(sets, {
       customer: 'Sample',

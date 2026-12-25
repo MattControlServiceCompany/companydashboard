@@ -4,7 +4,7 @@
 //   1. gasThermsFor — Existing Heating Gas Therms for the BAS Savings Calc,
 //      computed directly from a building's own gas/propane bills WITHOUT requiring the HVAC Load
 //      Estimation tab to have been opened first.
-//   2. _hvlBuildingHasElectricHeat / _hvlDefaultGasPct — the Equipment Matrix-sourced
+//   2. _hvlBuildingHeatingSignals / _hvlDefaultGasPct — the Equipment Matrix-sourced
 //      electric-heat detection that replaced the old p.heatType (project-level, essentially never
 //      set) signal, so the "Heating % of HVAC kWh (electric heat only)" default is never 0 when a
 //      real electric-heat unit is classified for the building.
@@ -15,7 +15,7 @@
 //      when there isn't enough bill history (<6 populated calendar months) to compute a split.
 //
 // Loads the REAL functions (app/calculators.js _hvlMonthlyBaseline/_hvlDefaultGasPct/
-// _hvlBuildingHasElectricHeat/_hvlGasHeatShare/gasThermsFor, and
+// _hvlBuildingHeatingSignals/_hvlGasHeatShare/gasThermsFor, and
 // computations/hvac-enduse.js computeHvacEnduse — extracted verbatim, not reimplemented) into a
 // Node vm sandbox. getNormRows/buildMoMap (computations/normalization.js — weather normalization,
 // that module's own domain/coverage) are duck-typed stand-ins here, same technique
@@ -87,7 +87,6 @@ const src = [
   loadFn(CALC, 'resolveHvacLoadData'),
   loadFn(CALC, '_hvlDefaultGasPct'),
   loadFn(CALC, '_hvlBuildingHeatingSignals'),
-  loadFn(CALC, '_hvlBuildingHasElectricHeat'),
   loadFn(CALC, '_hvlGasHeatShare'),
 ].join('\n\n');
 
@@ -165,7 +164,7 @@ console.log('--- 1. _hvlDefaultGasPct ---');
   assert(sb._hvlDefaultGasPct(true, false) === 15, 'electric heat present, NO gas/hydronic evidence at all -> 15%');
 }
 
-console.log('--- 2. _hvlBuildingHasElectricHeat — sourced from Equipment Matrix, never p.heatType ---');
+console.log('--- 2. _hvlBuildingHeatingSignals, electric heat — sourced from Equipment Matrix, never p.heatType ---');
 {
   // All-gas classified rows -> false (matches Client B Spring Middle's real 2026-09-23 data:
   // 151/151 rows classified hydronic, 0 electricReheat/heatpump).
@@ -176,7 +175,7 @@ console.log('--- 2. _hvlBuildingHasElectricHeat — sourced from Equipment Matri
       { building: 'Synthetic Elementary', key: 'hydronic', known: true },
     ],
   });
-  assert(sb._hvlBuildingHasElectricHeat(1, 'b1') === false, 'all-gas EM rows -> no electric heat detected');
+  assert(sb._hvlBuildingHeatingSignals(1, 'b1').hasElectric === false, 'all-gas EM rows -> no electric heat detected');
 
   // One electric-reheat row among many gas rows -> true (never 0% when a real electric-heat
   // unit is classified — the literal ask: "There is at least 1 electric heating unit").
@@ -188,7 +187,7 @@ console.log('--- 2. _hvlBuildingHasElectricHeat — sourced from Equipment Matri
     ],
   });
   assert(
-    sb._hvlBuildingHasElectricHeat(1, 'b1') === true,
+    sb._hvlBuildingHeatingSignals(1, 'b1').hasElectric === true,
     'one known electricReheat row among many -> electric heat detected',
   );
 
@@ -197,7 +196,7 @@ console.log('--- 2. _hvlBuildingHasElectricHeat — sourced from Equipment Matri
     gasMonthly: { therms: 100 },
     emHeatTypeRows: [{ building: 'Synthetic Elementary', key: 'heatpump', known: true }],
   });
-  assert(sb._hvlBuildingHasElectricHeat(1, 'b1') === true, 'known heatpump/VRF row -> electric heat detected');
+  assert(sb._hvlBuildingHeatingSignals(1, 'b1').hasElectric === true, 'known heatpump/VRF row -> electric heat detected');
 
   // Unclassified fallback bucket (known:false) never counts as real evidence, even if its key
   // happens to be electricReheat (the all-electric-building fallback case).
@@ -206,13 +205,13 @@ console.log('--- 2. _hvlBuildingHasElectricHeat — sourced from Equipment Matri
     emHeatTypeRows: [{ building: 'Synthetic Elementary', key: 'electricReheat', known: false }],
   });
   assert(
-    sb._hvlBuildingHasElectricHeat(1, 'b1') === false,
+    sb._hvlBuildingHeatingSignals(1, 'b1').hasElectric === false,
     'unclassified (known:false) row never counts, even if key is electricReheat',
   );
 
   // No Equipment Matrix data at all for this building -> false (no invented signal), never throws.
   sb = makeSandbox({ gasMonthly: { therms: 100 } });
-  assert(sb._hvlBuildingHasElectricHeat(1, 'b1') === false, 'no Equipment Matrix hooks at all -> false, no throw');
+  assert(sb._hvlBuildingHeatingSignals(1, 'b1').hasElectric === false, 'no Equipment Matrix hooks at all -> false, no throw');
 }
 
 // The old BAS gas reader (hvacCompute...ForBuilding) was removed in phase 5 (getEndUse reads the HVAC Load Estimate);

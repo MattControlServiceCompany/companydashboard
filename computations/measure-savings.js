@@ -40,7 +40,6 @@
 // than the base of its end use (byUse <= baseByUse).
 
 var MS_CASES = ['likely']; // ONE case, the Estimated one (the key keeps its old internal name 'likely'; Matt 2026-12-08: no Low and High anywhere)
-var MS_ELECTRIC_USES = ['fan', 'cool', 'heatEl', 'pumpHw', 'pumpChw', 'lightInt', 'lightExt'];
 var MS_WEATHER_CITY = 4; // THE ONE owner of the default city id of app/data/bas-weather-bins.js: the typical year of every estimate (measure savings, proposal estimates) and the default city of the BAS Savings Calc (app/calculators.js)
 var MS_CFM_PER_TON = 400; // supply cfm per ton of cooling: the standard design rule of thumb (ASHRAE / ACCA)
 var MS_SQFT_PER_TON = 300; // the BAS Savings Calc rule (app/calculators.js, max cooling tons = sqft / 300)

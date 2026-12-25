@@ -5,7 +5,7 @@
  * `rates`, `rateSource`, `rateFlag` or `totalDollar`. This gate loads the real page (headless bundled Chromium,
  * SYNTHETIC fixture with fake ids and fake numbers) and runs every program path that writes a measure rate or
  * totalDollar: the Savings tab render, followOwnerMeasureRates, a building change on a measure, the rate input
- * (svUpdateMsrRate), reset rates (svResetMsrRates), calcProjSavingsMatrix, svRecalc, writeRateField, writeRateSet,
+ * (svUpdateMsrRate), reset rates (svResetMsrRates), calcProjSavingsMatrix, writeRateField, writeRateSet,
  * ensureMeasureRates, the solar and BAS apply, and the setpoint options apply. After each path the
  * four fields of every measure must be byte-identical. A control project WITHOUT a contract must change under the
  * same paths, so the test cannot pass because nothing ran.
@@ -167,10 +167,6 @@ async function main() {
             svResetMsrRates('fx_m1');
           },
           calcProjSavingsMatrix: (pid) => calcProjSavingsMatrix(pid),
-          svRecalc: (pid) => {
-            svSelProjId = pid;
-            svRecalc();
-          },
           'writeRateField (direct)': (pid) => writeRateField(getProjSavingsData(pid).measures[0], 'rates', 'kwhSummer', 0.9, pid),
           'writeMeasureTotal (direct)': (pid) => writeMeasureTotal(pid, getProjSavingsData(pid).measures[0], 42),
           'writeRateSet (direct)': (pid) => writeRateSet(getProjSavingsData(pid).measures[0], 'rates', { kwhSummer: 0.9, thermRate: 0.9 }, pid, 'fb1', 'gate', true),
@@ -248,7 +244,7 @@ main()
       console.log('FAIL\n- ' + problems.join('\n- '));
       process.exit(1);
     }
-    console.log('PASS gate-contract-rates-frozen: 14 write paths leave a contracted project byte-identical');
+    console.log('PASS gate-contract-rates-frozen: 13 write paths leave a contracted project byte-identical');
   })
   .catch((e) => {
     console.log('FAIL ' + e.stack);

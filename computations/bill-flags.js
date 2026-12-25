@@ -1008,11 +1008,6 @@ function billFlagHoverText(summary) {
     ' usage, cost or dates'
   );
 }
-// The ONE plain-language reason list for a bill's flags (one string per flag, dismissed flags are already removed).
-// The Bills table row hover and the flag banner both call it. Callers must escape the text before putting it in HTML.
-function billFlagReasonList(flags) {
-  return (flags || []).map((f) => f.message);
-}
 // The ONE label for a bill in a warning: its month, or "Bill N" (N = the # column row number, 1-based) when the bill
 // has no dates. index0 = the bill's 0-based position in the Bills table.
 function billFlagLabel(bill, allBills, index0) {

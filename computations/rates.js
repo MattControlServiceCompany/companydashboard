@@ -1905,22 +1905,11 @@ function rateGuardCheck(field, value, baselineRates, bldgName) {
   };
 }
 
-// formatBillMonthsLabel(yms) — turns a list of 'YYYY-MM' strings into the plain-words
-// "which bill months this came from" label every rate surface must show (plan step 3).
-// e.g. ['2025-06','2025-07','2025-08','2025-09'] -> 'Jun 2025 – Sep 2025 (4 bills)'.
 var _RATE_MO_ABBR = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 function _rateMonthLabel(ym) {
   var parts = ym.split('-');
   var mo = parseInt(parts[1], 10) - 1;
   return (_RATE_MO_ABBR[mo] || ym) + ' ' + parts[0];
-}
-function formatBillMonthsLabel(ymList) {
-  var list = (ymList || []).filter(Boolean).slice().sort();
-  if (!list.length) return 'no bills';
-  var first = _rateMonthLabel(list[0]);
-  var last = _rateMonthLabel(list[list.length - 1]);
-  var countLabel = list.length + (list.length === 1 ? ' bill' : ' bills');
-  return first === last ? first + ' (' + countLabel + ')' : first + ' – ' + last + ' (' + countLabel + ')';
 }
 // formatExcludedBillsLabel(excluded) — "2 bills excluded: Nov 2025, Dec 2025" for the owner's `excluded` list
 // (computeSeasonalBldgRates), '' when none. The text every rate surface shows next to a rate.

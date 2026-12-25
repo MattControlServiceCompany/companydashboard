@@ -24,7 +24,7 @@ ok(rnd(84400) === 84400 && rnd(1000.004) === 1000 && rnd(1000.5) === 1100, 'D31:
 ok(rnd(84400.00000000001) === 84400, 'D31: a float residue never rounds a full $100 up');
 ok(rnd(null) === 0, 'D31: no total -> 0 (the callers of the report test _rptHasTierTotal first)');
 ok(!/function _rptRoundUp100/.test(report), 'D31: the second rounding function _rptRoundUp100 is deleted');
-ok(/_rptHasTierTotal\(t\.grand\) \? auditEstRoundProposalPrice\(t\.grand\)/.test(report) && /var totalR = auditEstRoundProposalPrice\(grand\)/.test(report), 'D31: _rptTierTotal and _rptFootTier call the owner');
+ok(/var totalR = auditEstRoundProposalPrice\(grand\)/.test(report), 'D31: _rptFootTier calls the owner');
 
 // D1, D2: actual usage of the report comes from the getMeterSavings row and the owner parsers, never parseFloat of a bill field
 ok(!/rawUsageByYm/.test(report), 'D1: report-engine.js holds no second per-month actual usage map');

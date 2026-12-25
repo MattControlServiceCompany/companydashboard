@@ -535,49 +535,11 @@ function siteApplyAccent(hex) {
   chTheme.applyAccent(hex);
 }
 
-/* Backup / Restore / Reset */
-// Raw bill PDFs live in the separate en_pdf_store IndexedDB database (opened
-// via core.js's _openPdfDB()/_pdfDB, which is already loaded on this page —
-// reuse it here rather than re-declaring _pdfDB, which would throw a
-// duplicate-const error). getAll()/getAllKeys() aren't exposed by core.js's
-// pdfStore()/pdfLoad() helpers, so this adds the one extra read core.js
-// doesn't provide. Mirrors index.html's _pdfBackupGetAll() exactly — keep in
-// sync if that contract changes.
-function _pdfBackupGetAll() {
-  return _openPdfDB().then(function (db) {
-    return new Promise(function (resolve, reject) {
-      var tx = db.transaction(_pdfDB.STORE, 'readonly');
-      var store = tx.objectStore(_pdfDB.STORE);
-      var getAllReq = store.getAll();
-      var getKeysReq = store.getAllKeys();
-      var values, keys;
-      getAllReq.onsuccess = function () {
-        values = getAllReq.result;
-      };
-      getKeysReq.onsuccess = function () {
-        keys = getKeysReq.result;
-      };
-      tx.oncomplete = function () {
-        var out = {};
-        if (keys && values) {
-          keys.forEach(function (k, i) {
-            out[k] = values[i];
-          });
-        }
-        resolve(out);
-      };
-      tx.onerror = function () {
-        reject(tx.error);
-      };
-    });
-  });
-}
-
 /* ── Batched/chunked PDF export (backlog 729d274b) ───────────────────────
  * SEPARATE and OPTIONAL from siteBackup()'s data-only export below — never
  * runs on the same code path. Streams every bill PDF out of en_pdf_store in
  * small size-capped batches instead of the single monolithic
- * JSON.stringify(_pdfBackupGetAll()) that OOM-crashed the tab on ~1000
+ * JSON text of all bill PDFs that OOM-crashed the tab on ~1000
  * bills/150-250MB (see ed645bbd, reverted in c20e4d3/ef6468f — that
  * mechanism held 2-3 full copies of the whole PDF store in the JS heap at
  * once via store.getAll()).
@@ -1215,7 +1177,7 @@ async function siteBackup() {
   var data = allData;
   // Raw bill PDFs live in the separate en_pdf_store IndexedDB database and are
   // intentionally NOT included in this backup. Serializing all PDFs' base64
-  // into one monolithic JSON string (via _pdfBackupGetAll() + JSON.stringify)
+  // into one monolithic JSON string
   // held 2-3 full copies of the PDF store in the JS heap at once and OOM-crashed
   // the tab on large stores (~1000 bills, 150-250MB). This backup stays
   // data-only, matching the pre-regression behavior. A batched/streaming PDF
@@ -14656,7 +14618,7 @@ document.addEventListener('keydown', function (e) {
 
 /* ── TOAST FALLBACK (guarded) ──────────────────────────────────────────────
  * showToast / hideToast are defined in site-ui.js:987 for pages that load
- * site-ui.js (index.html, service-department.html, ems-leads.html).
+ * site-ui.js (index.html).
  * energy-department.html does NOT load site-ui.js, so they are undefined
  * there — causing ReferenceError on every toast call in equipment-matrix.js.
  * site-functions.js IS loaded on the energy page, so we define them here

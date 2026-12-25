@@ -562,7 +562,7 @@ function _hvlDefaultGasPct(elecHeat, gasHeat) {
 // second classifier, never mutates the matrix) and returns which heating-fuel signals are
 // present: { hasElectric, hasGas }. Only rows with a real classification signal (known: true)
 // count as evidence; the unclassified fallback bucket never counts. Both
-// _hvlBuildingHasElectricHeat and _hvlDefaultGasPct's gas-dominance check read from this ONE scan
+// the electric heat rule of _hvlThumbDefaults and _hvlDefaultGasPct's gas-dominance check read from this ONE scan
 // — never two separate re-implementations of the same row loop (2026-09-23).
 function _hvlBuildingHeatingSignals(projId, bldgId) {
   const out = { hasElectric: false, hasGas: false };
@@ -590,17 +590,6 @@ function _hvlBuildingHeatingSignals(projId, bldgId) {
     if (ht.key === 'hydronic') out.hasGas = true;
   });
   return out;
-}
-
-// Whether this building has at least one Equipment Matrix row classified — with a real signal,
-// not the unclassified fallback bucket — as electric heat (electric reheat, standalone electric
-// unit heater, or heat pump/VRF). Replaces the old p.heatType signal (a free-text project-level
-// field set only via a rarely-used modal, so it is essentially never populated) which is why a
-// building with a real electric-heat unit, like Client C Schools / Client B Spring Middle, was
-// showing "0% electric heating share" even though Equipment Matrix data for it exists (2026-09-23
-// fix — see docs/dashboardlogic.md).
-function _hvlBuildingHasElectricHeat(projId, bldgId) {
-  return _hvlBuildingHeatingSignals(projId, bldgId).hasElectric;
 }
 
 // _hvlGasHeatShare — the ONE computation of a building's gas heating share, used by BOTH the
@@ -1144,7 +1133,7 @@ function _hvlRenderTraditional(projId, bldgId, method) {
   // (including no Equipment Matrix data at all) defaults to gas heat, which is the typical case
   // for a school. This drives both the electric-heating-% default (0 unless electric heat) and
   // the gas-HVAC-% default/hint below. 2026-09-23: sourced from the Equipment Matrix's own
-  // heating-type classification (_hvlBuildingHasElectricHeat) instead of p.heatType (a
+  // heating-type classification (_hvlBuildingHeatingSignals) instead of p.heatType (a
   // project-level field that is essentially never set) — see docs/dashboardlogic.md.
   const _hvlDef = method === 'thumb' ? _hvlThumbDefaults(projId, bldgId) : null;
   const _hvlElecHeat = !!(_hvlDef && _hvlDef.elecHeat);
