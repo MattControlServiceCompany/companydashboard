@@ -1,6 +1,6 @@
 // tools/test-section-shell-sync-backup.js: SECTION TEST S14 (backlog 191c5db9, plan _context/research/2026-12-06-site-section-test-map.md 12.2 row S14).
 // The site shell: Site Settings, theme, UI customize (uiCustomExport/Import/ResetAll), the Data menu (Backup, Restore in all 5 modes, Export PDFs,
-// Import PDFs, Compact PDF Storage, Export Buildings/Meters CSV), the notification panel, What's New, the quick start, the feedback widget,
+// Import PDFs, Compact PDF Storage, Export Buildings/Meters CSV), the notification panel, What's New, the quick start,
 // the table zoom, and (second half, mock sync host) sign-in, the sync status button and the conflict archive.
 // Everything runs in headless Chromium (never Edge) against SYNTHETIC data (tools/section-seed.js). The sync half uses a MOCK server
 // (tools/mock-sync-browser.js): no request reaches a real server or the live database. Clicks and typing go through the real controls.
@@ -45,7 +45,7 @@ const jsonFile = (name, obj) => ({ name, mimeType: 'application/json', buffer: B
 const dumpStr = () => P().evaluate(() => { const a = DB.getAll(); const o = {}; Object.keys(a).forEach((k) => { if (!/^(ch_|en_site_events_)/.test(k)) o[k] = JSON.stringify(a[k]); }); return o; });
 const sameDump = (a, b) => { const bad = []; new Set(Object.keys(a).concat(Object.keys(b))).forEach((k) => { if (a[k] !== b[k]) bad.push(k); }); return bad; };
 const noErrors = (label) => { const e = S.errors.concat(S.pageErrors); check(!e.length, label + ': no console or page error' + (e.length ? ' | ' + e.slice(0, 2).join(' | ') : '')); S.errors.length = 0; S.pageErrors.length = 0; };
-const noDataWrites = async (label) => { const w = await S.takeWrites(); const bad = w.data.filter((x) => x.op !== 'ls' || !/(_zoom|bills_view_state_|fb_issues)/.test(x.k)); check(!bad.length, label + ': no write of client data' + (bad.length ? ' | ' + bad.slice(0, 3).map((x) => x.op + ' ' + x.k).join(', ') : '')); return w; };
+const noDataWrites = async (label) => { const w = await S.takeWrites(); const bad = w.data.filter((x) => x.op !== 'ls' || !/(_zoom|bills_view_state_)/.test(x.k)); check(!bad.length, label + ': no write of client data' + (bad.length ? ' | ' + bad.slice(0, 3).map((x) => x.op + ' ' + x.k).join(', ') : '')); return w; };
 const b64 = (s) => Buffer.from(s).toString('base64');
 
 // ---- the restore fixtures: presented figures in the app and in the backup ----
@@ -413,29 +413,6 @@ async function main() {
     check(!JSON.stringify(await dbGet('ch_dismissed_tips')).includes('synth-tip'), 'Tips: Reset Tips clears ch_dismissed_tips');
     { const dk = sameDump(before1, await dumpStr()); check(!dk.length, 'NO-EDIT: quick start, tips, release notes write no client data' + (dk.length ? ' | changed keys: ' + dk.join(',') : '')); }
     noErrors('Quick start and release notes');
-
-    // ================= Feedback widget =================
-    await P().evaluate(() => { localStorage.removeItem('fb_issues'); const s = JSON.parse(localStorage.getItem('ch_settings') || '{}'); s.feedbackMode = true; localStorage.setItem('ch_settings', JSON.stringify(s)); document.dispatchEvent(new CustomEvent('feedbackModeChanged', { detail: { enabled: true } })); });
-    await sleep(200);
-    check(await visible('.fb-btn'), 'Feedback widget: the button shows when feedback mode is on');
-    await P().click('.fb-btn'); await sleep(200);
-    check(await P().evaluate(() => document.querySelector('.fb-btn').classList.contains('active')), 'Feedback widget: a click on the button starts inspection');
-    await P().click('.sb-settings-btn[onclick="siteOpenSettings()"]', { force: true }); await sleep(300);
-    check(await visible('.fb-popup'), 'Feedback widget: a click on an element opens the popup');
-    await P().fill('.fb-popup-textarea', 'Synthetic feedback text');
-    await P().selectOption('.fb-popup-select', 'P2');
-    await P().click('#fbSubmitBtn'); await sleep(300);
-    const fb = await lsJson('fb_issues');
-    check(fb && fb.length === 1 && fb[0].feedback === 'Synthetic feedback text' && fb[0].priority === 'P2' && fb[0].page === 'energy-department.html' && fb[0].source === 'feedback-widget', 'Feedback widget: Submit stores 1 entry in fb_issues with the text, P2, the page name: ' + JSON.stringify(fb && fb[0] && { p: fb[0].priority, page: fb[0].page }));
-    check(/Feedback logged/.test(await toastText()) && (await P().evaluate(() => document.querySelector('.fb-badge') && document.querySelector('.fb-badge').textContent)) === '1', 'Feedback widget: toast "Feedback logged" and the inbox badge shows 1');
-    const fd = await downloadOf(S, () => P().click('.fb-dl-btn'));
-    check(/^CompanyHub-feedback-\d{4}-\d{2}-\d{2}\.json$/.test(fd.name) && JSON.parse(fd.buf.toString()).length === 1, 'Feedback widget: the inbox downloads as ' + fd.name + ' with 1 entry');
-    await P().evaluate(() => { document.dispatchEvent(new CustomEvent('feedbackModeChanged', { detail: { enabled: false } })); });
-    await sleep(150);
-    check(!(await visible('.fb-btn')) && !(await visible('.fb-dl-btn')), 'Feedback widget: the button and the inbox badge are removed when feedback mode is off');
-    check((await lsJson('fb_issues')).length === 1, 'UNDO SCOPE feedback widget: turning it off keeps the stored entry');
-    { const dk = sameDump(before1, await dumpStr()); check(!dk.length, 'NO-EDIT: the feedback widget writes no client data' + (dk.length ? ' | changed keys: ' + dk.join(',') : '')); }
-    noErrors('Feedback widget');
 
     // ================= Table zoom (the real control of the Energy Savings measure table; the shared setTableZoom) =================
     await P().evaluate(() => { localStorage.removeItem('en_sv_matrix_zoom_' + 900202); openDetail(900202); });

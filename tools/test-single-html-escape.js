@@ -56,7 +56,7 @@ function walk(dir, out) {
 }
 const files = ['app', 'computations', 'extraction', 'lib'].reduce((a, d) => walk(path.join(REPO, d), a), []);
 for (const name of fs.readdirSync(REPO)) {
-  if (/^(index|energy-department)\.html$|^(site-ui|feedback-widget)\.js$/.test(name)) files.push(path.join(REPO, name));
+  if (/^(index|energy-department)\.html$|^site-ui\.js$/.test(name)) files.push(path.join(REPO, name));
 }
 for (const file of files) {
   const rel = path.relative(REPO, file);

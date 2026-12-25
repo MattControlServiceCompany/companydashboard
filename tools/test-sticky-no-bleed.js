@@ -250,7 +250,7 @@ function scanInPage() {
 // (rgba / transparent / none). A tint goes in background-image over an opaque background-color.
 function staticStickyLint() {
   const bad = [];
-  const files = ['energy-department.html', 'index.html', 'feedback-widget.css', 'sidebar-rail.css', 'lib/theme.css'];
+  const files = ['energy-department.html', 'index.html', 'sidebar-rail.css', 'lib/theme.css'];
   for (const d of ['app', 'lib']) for (const f of fs.readdirSync(path.join(ROOT, d))) if (/\.(js|css)$/.test(f)) files.push(d + '/' + f);
   let n = 0;
   for (const f of files) {

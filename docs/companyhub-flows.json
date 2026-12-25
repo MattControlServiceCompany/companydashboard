@@ -17,8 +17,7 @@
     },
     "sharedInfrastructure": {
       "css": "lib/theme.css (shared theme, select and disabled-button rules, linked by every page) plus inline <style id='site-ui-styles'> per page",
-      "js": "lib/theme.js (chTheme: Dark/Light/System), site-ui.js (Store, DashboardController, backup, settings, clock)",
-      "feedbackWidget": "feedback-widget.css + inline JS in HTML files"
+      "js": "lib/theme.js (chTheme: Dark/Light/System), site-ui.js (Store, DashboardController, backup, settings, clock)"
     }
   },
   "pages": [
@@ -612,7 +611,7 @@
     "global": [
       {"key": "ch_theme", "type": "string", "description": "Dark/light mode preference"},
       {"key": "ch_sidebar_mode", "type": "string", "description": "Left sidebar mode: expanded, slim or collapsed (per user; set by sidebar-mode.js)"},
-      {"key": "ch_settings", "type": "object", "description": "Theme, accent color, default login, feedback mode, UI customization"},
+      {"key": "ch_settings", "type": "object", "description": "Theme, accent color, default login, UI customization"},
       {"key": "ch_notifs", "type": "array", "description": "Notification history"},
       {"key": "ch_user", "type": "object", "storage": "sessionStorage", "description": "Logged-in user data"},
       {"key": "ch_outlook_events", "type": "array", "description": "Synced Outlook calendar events"}

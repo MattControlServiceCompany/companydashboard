@@ -61,7 +61,7 @@ const load = (rel) => new vm.Script(fs.readFileSync(path.join(REPO, rel), 'utf8'
 const PAGE_SCRIPTS = Array.from(
   fs.readFileSync(path.join(REPO, 'energy-department.html'), 'utf8').matchAll(/<script[^>]+src="([^"?]+)(?:\?[^"]*)?"/g),
   (m) => m[1],
-).filter((rel) => !/^https?:/.test(rel) && fs.existsSync(path.join(REPO, rel)) && !/^(lib\/theme|app\/ch-auth|app\/db|sidebar-mode|feedback-widget)\.js$/.test(rel));
+).filter((rel) => !/^https?:/.test(rel) && fs.existsSync(path.join(REPO, rel)) && !/^(lib\/theme|app\/ch-auth|app\/db|sidebar-mode)\.js$/.test(rel));
 PAGE_SCRIPTS.forEach(load);
 new vm.Script(
   "projects=sget('en_projects',[])||[]; sget('en_customers',[]).forEach(function(c){var d=sget('en_utility_'+c.id,null); if(d) utilityData[c.id]=d;});",
