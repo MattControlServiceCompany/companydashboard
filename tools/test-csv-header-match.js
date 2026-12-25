@@ -135,5 +135,24 @@ g = mapped('Start Date,End Date,BillID,kWh,Bill Amount', '2026-01-01,2026-01-31,
 check('BillID (glued id) is never cost', g.cost === 1234.56 && g.kwh === 1000, g);
 check('BillID alone is never cost (stored cost kept)', costOf(row('start_date,end_date,BillID,kwh', '2026-01-01,2026-01-31,77,1000')) === 9056.1);
 
+// ---- a row that is not imported has a message (2026-12-25: rows were left out, or got a wrong end date, with no message) ----
+const parse = (lines, commodity) => R('parseBillCsvText(' + JSON.stringify(lines.join('\n')) + ', { commodity: "' + (commodity || 'Electric') + '" })');
+const H = 'Start Date,End Date,kWh,Total Cost';
+let p = parse([H, '2025-01-01,2025-01-31,10000,1200', '2025-02-01,2025-02-28,9000,1100', '2025-01-01,2025-01-31,12500,1500']);
+check('same start date: one row is kept and the message names both rows', p.rows.length === 2 && p.rows[0].kwh === 10000 && p.warnings.length === 1 && /^Row 4: same start date as row 2 \(2025-01-01\)/.test(p.warnings[0]), p.warnings);
+p = parse([H, '2025-01-01,2025-01-31,10000,', '2025-01-01,2025-01-31,10000,1200']);
+check('same start date: the row with more values is kept, the other one is named', p.rows.length === 1 && p.rows[0].totalCost === 1200 && /^Row 2: same start date as row 3/.test(p.warnings[0]), p.warnings);
+p = parse([H, '2025-01-15,2/14/25,10000,1200', '2025-02-15,March 16 2025,9000,1100', '2025-03-15,2025-04-14,8000,1000']);
+check('an end date that cannot be read: the row is not imported, one message for each row', p.rows.length === 1 && p.rows[0].start === '2025-03-15' && p.warnings.length === 2 && /^Row 2: could not parse end date "2\/14\/25"/.test(p.warnings[0]), p);
+p = parse([H, '', '2025-01-15,x,10000,1200', '2025-02-15,2025-03-14,1,1']);
+check('a blank line counts: the number is the row of the file', /^Row 3: could not parse end date "x"/.test(p.warnings[0]), p.warnings);
+p = parse([H, '2025-01-15,,10000,1200']);
+check('an empty end date: the last day of the start month', p.rows.length === 1 && p.rows[0].end === '2025-01-31' && p.warnings.length === 0, p);
+p = parse(['Month,kWh,Total Cost', 'Jan 2025,10000,1200']);
+check('no end date column: the last day of the start month, no message', p.rows.length === 1 && p.rows[0].end === '2025-01-31' && p.rows[0].kwh === 10000 && p.warnings.length === 0, p);
+p = parse([H, '2025-02-30,2025-03-31,10000,1200', '13/45/2025,2025-03-31,1,1', '2025-01-01,2025-02-29,9000,1100', '2024-02-01,2024-02-29,8000,1000']);
+check('a date that is not in the calendar is refused; February 29 of a leap year is a date', p.rows.length === 1 && p.rows[0].end === '2024-02-29' && p.warnings.length === 3, p.warnings);
+check('every date form is still read', ['2025-1-5', '1/5/2025', '01-05-2025', 'Jan 2025', 'January, 2025', '2025-01'].map((d) => R('parseFlexDate(' + JSON.stringify(d) + ')')).join(' ') === '2025-01-05 2025-01-05 2025-01-05 2025-01-01 2025-01-01 2025-01-01');
+
 console.log('test-csv-header-match: ' + passed + ' passed, ' + failed + ' failed');
 process.exit(failed ? 1 : 0);

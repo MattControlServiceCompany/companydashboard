@@ -72,6 +72,7 @@ function makeSandbox() {
 }
 const ctx = makeSandbox();
 for (const rel of [
+  'lib/date-helpers.js',
   'lib/formatting.js',
   'computations/physics.js', 'computations/rates.js',
   'computations/savings.js',

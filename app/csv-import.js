@@ -185,11 +185,15 @@ function parseBillCsv(text, fname) {
 // A line break inside a quoted cell is not supported (csvParseLine reads one line at a time, so a stray
 // quote mark such as 5" cannot swallow the rest of the file if lines were joined).
 function _csvTextLines(text) {
+  return _csvNumberedLines(text).map((l) => l.text);
+}
+// The same lines with their row number in the file (a blank line counts as a row), for the messages.
+function _csvNumberedLines(text) {
   return String(text == null ? '' : text)
     .replace(/^\uFEFF/, '')
     .split(/\r?\n/)
-    .map((l) => l.trim())
-    .filter((l) => l);
+    .map((l, i) => ({ text: l.trim(), number: i + 1 }))
+    .filter((l) => l.text);
 }
 
 // THE bill CSV reader (one rule for the one-meter dialog and the many-file import). Pure: reads the
@@ -199,7 +203,8 @@ function parseBillCsvText(text, m) {
     isGas = m.commodity === 'Gas';
 
   // Split lines, ignore blanks
-  const lines = _csvTextLines(text);
+  const numberedLines = _csvNumberedLines(text);
+  const lines = numberedLines.map((l) => l.text);
   if (lines.length < 2) return { error: 'CSV appears empty — file has no data rows' };
 
   // Detect header row
@@ -287,6 +292,7 @@ function parseBillCsvText(text, m) {
   // so that a CSV exported from the Bills tab can be re-imported without losing cost columns.
   const iStart = hdr ? Math.max(ci(['start', 'begin', 'from']), 0) : 0;
   const iEnd = hdr ? (ci(['end', 'to', 'thru', 'through']) > -1 ? ci(['end', 'to', 'thru', 'through']) : 1) : 1;
+  const endColumnKnown = !hdr || ci(['end', 'to', 'thru', 'through']) > -1; // false: column 2 can hold any other value
   const iKwh = hdr ? ci(['kwh', 'consumption', 'usage', 'energy']) : 2;
   const iDemand = hdr ? ci(['actual_kw', 'actual kw', 'demand_kw', 'demand kw', 'peak kw', 'demand', 'demandkw']) : 3;
   // camelCase aliases: 'billedkw' matches export header 'billedKW' (lowercased by hdr processing)
@@ -334,10 +340,12 @@ function parseBillCsvText(text, m) {
 
   const parsed = [];
   const warnings = [];
+  const rowNumberOf = new Map(); // row of `parsed` -> its line in the file, for the messages
 
   dataLines.forEach((line, idx) => {
     const cols = csvParseLine(line);
     if (cols.length < 2) return;
+    const rowNumber = numberedLines[idx + (hasHeader ? 1 : 0)].number;
 
     const rawStart = (cols[iStart] || '').trim().replace(/"/g, '');
     const rawEnd = (iEnd >= 0 ? cols[iEnd] || '' : '').trim().replace(/"/g, '');
@@ -345,9 +353,13 @@ function parseBillCsvText(text, m) {
     const endD = parseFlexDate(rawEnd);
 
     if (!startD) {
-      warnings.push(
-        'Row ' + (idx + 1 + (hasHeader ? 1 : 0)) + ': could not parse start date "' + rawStart + '"',
-      );
+      warnings.push('Row ' + rowNumber + ': could not parse start date "' + rawStart + '", the row is not imported');
+      return;
+    }
+
+    // An end date that is there but cannot be read: the row is not imported (a derived date would put its use in the wrong month).
+    if (rawEnd && !endD && endColumnKnown) {
+      warnings.push('Row ' + rowNumber + ': could not parse end date "' + rawEnd + '", the row is not imported');
       return;
     }
 
@@ -479,6 +491,7 @@ function parseBillCsvText(text, m) {
     }
 
     parsed.push(row);
+    rowNumberOf.set(row, rowNumber);
   });
 
   if (!parsed.length) {
@@ -500,14 +513,17 @@ function parseBillCsvText(text, m) {
       // Keep row with more non-null data fields (0 is valid data, not missing)
       const exScore = Object.values(byStart[key]).filter((v) => v !== null && v !== undefined && v !== '').length;
       const newScore = Object.values(r).filter((v) => v !== null && v !== undefined && v !== '').length;
-      if (newScore > exScore) byStart[key] = r;
+      const kept = newScore > exScore ? r : byStart[key];
+      const leftOut = kept === r ? byStart[key] : r;
+      byStart[key] = kept;
+      warnings.push('Row ' + rowNumberOf.get(leftOut) + ': same start date as row ' + rowNumberOf.get(kept) + ' (' + key + '), the row is not imported');
     }
   });
   return { rows: Object.values(byStart).sort((a, b) => _parseISO(a.start) - _parseISO(b.start)), warnings };
 }
 
 // Typed marker that erases one stored value on re-import. A blank cell keeps the stored value.
-const _ERASE_MARK = ' erase';
+const _ERASE_MARK = '\u0000erase';
 function _isEraseCell(raw) {
   return String(raw).trim().replace(/"/g, '').toUpperCase() === 'ERASE';
 }
@@ -535,7 +551,12 @@ function _mergeCsvRowIntoBill(bill, r) {
   return keptCorrected;
 }
 
+// The text of a date cell as YYYY-MM-DD, or null when it is not a date of the calendar (February 30, month 13).
 function parseFlexDate(s) {
+  const iso = _flexDateText(s);
+  return iso && localISODate(new Date(iso + 'T12:00:00')) === iso ? iso : null;
+}
+function _flexDateText(s) {
   if (!s) return null;
   s = s.trim();
   // YYYY-MM-DD
@@ -3474,6 +3495,17 @@ function _renderDocsFiles(body, projId) {
           <div style="font-size:13px;color:var(--text2)">No documents yet. Use the PDF/OCR tool to save documents to this project.</div>`;
 }
 
+// The approval states of an approved change. A file can write one in another letter case ("OK"); any other word of a file stays and shows
+// as it is, so that no row looks "Pending" when the file says something else.
+const _AC_STATUSES = ['Pending', 'Ok', 'No'];
+function _acStatusOf(text) {
+  const status = String(text || '').trim();
+  return _AC_STATUSES.find((known) => known.toLowerCase() === status.toLowerCase()) || status || 'Pending';
+}
+function _acStatusColor(status) {
+  return { Ok: 'var(--lime)', No: 'var(--warn)' }[status] || 'var(--amber)';
+}
+
 function _renderDocsApproved(body, projId) {
   const p = projects.find((x) => x.id === projId);
   if (!p) return;
@@ -3491,29 +3523,21 @@ function _renderDocsApproved(body, projId) {
   } else {
     const rows = p.approvedChanges
       .map((c, i) => {
-        const statusColor =
-          (c.approvalStatus || '').toLowerCase() === 'ok'
-            ? 'var(--lime)'
-            : (c.approvalStatus || '').toLowerCase() === 'no'
-              ? 'var(--warn)'
-              : 'var(--amber)';
-        const statusBg =
-          (c.approvalStatus || '').toLowerCase() === 'ok'
-            ? 'rgba(132,204,22,0.12)'
-            : (c.approvalStatus || '').toLowerCase() === 'no'
-              ? 'rgba(239,68,68,0.12)'
-              : 'rgba(245,158,11,0.12)';
+        const status = _acStatusOf(c.approvalStatus);
+        const statusColor = _acStatusColor(status);
+        const statusChoices = _AC_STATUSES.includes(status) ? _AC_STATUSES : [status].concat(_AC_STATUSES);
+        // A completed text that is not a date shows as text: a date field shows it as blank and saves the blank.
+        const completedType = !c.completedDate || /^\d{4}-\d{2}-\d{2}/.test(c.completedDate) ? 'date' : 'text';
+        const completedValue = completedType === 'date' ? (c.completedDate || '').slice(0, 10) : c.completedDate;
         return `<tr data-acid="${c.id}">
-              <td><input class="ac-inp" data-field="building" value="${(c.building || '').replace(/"/g, '&quot;')}" onblur="_acSave(${projId},${c.id},this)"></td>
-              <td><input class="ac-inp" data-field="equipment" value="${(c.equipment || '').replace(/"/g, '&quot;')}" onblur="_acSave(${projId},${c.id},this)"></td>
-              <td><input class="ac-inp" data-field="proposedChange" value="${(c.proposedChange || '').replace(/"/g, '&quot;')}" onblur="_acSave(${projId},${c.id},this)"></td>
-              <td><input class="ac-inp" data-field="existingState" value="${(c.existingState || '').replace(/"/g, '&quot;')}" onblur="_acSave(${projId},${c.id},this)"></td>
-              <td><select class="ac-inp" data-field="approvalStatus" onchange="_acSave(${projId},${c.id},this)" style="background:${statusBg};color:${statusColor};font-weight:600;border-radius:4px;text-align:center">
-                <option value="Pending"${c.approvalStatus === 'Pending' ? ' selected' : ''}>Pending</option>
-                <option value="Ok"${c.approvalStatus === 'Ok' ? ' selected' : ''}>Ok</option>
-                <option value="No"${c.approvalStatus === 'No' ? ' selected' : ''}>No</option>
+              <td><input class="ac-inp" data-field="building" value="${_escHtml(c.building)}" onblur="_acSave(${projId},${c.id},this)"></td>
+              <td><input class="ac-inp" data-field="equipment" value="${_escHtml(c.equipment)}" onblur="_acSave(${projId},${c.id},this)"></td>
+              <td><input class="ac-inp" data-field="proposedChange" value="${_escHtml(c.proposedChange)}" onblur="_acSave(${projId},${c.id},this)"></td>
+              <td><input class="ac-inp" data-field="existingState" value="${_escHtml(c.existingState)}" onblur="_acSave(${projId},${c.id},this)"></td>
+              <td><select class="ac-inp" data-field="approvalStatus" onchange="_acSave(${projId},${c.id},this)" style="background:color-mix(in srgb, ${statusColor} 12%, transparent);color:${statusColor};font-weight:600;border-radius:4px;text-align:center">
+                ${statusChoices.map((choice) => `<option value="${_escHtml(choice)}"${choice === status ? ' selected' : ''}>${_escHtml(choice)}</option>`).join('')}
               </select></td>
-              <td><input class="ac-inp" type="date" data-field="completedDate" value="${(c.completedDate || '').slice(0, 10)}" onblur="_acSave(${projId},${c.id},this)"></td>
+              <td><input class="ac-inp" type="${completedType}" data-field="completedDate" value="${_escHtml(completedValue)}" onblur="_acSave(${projId},${c.id},this)"></td>
               <td style="text-align:center"><button class="btn btn-ghost btn-sm" onclick="_acDelete(${projId},${c.id})" title="Delete" style="color:var(--warn);padding:2px 6px">🗑️</button></td>
             </tr>`;
       })
@@ -3557,6 +3581,7 @@ function _acSave(projId, acId, el) {
   const field = el.dataset.field;
   item[field] = el.value;
   sset('en_projects', projects);
+  if (field === 'approvalStatus') _renderDocsApproved(document.getElementById('ptab-docs-body-' + projId), projId); // the color of the new state
 }
 
 async function _acDelete(projId, acId) {
@@ -3602,12 +3627,7 @@ function _acImportFile(projId) {
     const reader = new FileReader();
     reader.onload = async function (ev) {
       try {
-        await chLoadLib('xlsx'); // Matt 2026-11-19 d184cc83: load on first use
-        const data = new Uint8Array(ev.target.result);
-        const wb = XLSX.read(data, { type: 'array' });
-        const ws = wb.Sheets[wb.SheetNames[0]];
-        const rows = XLSX.utils.sheet_to_json(ws, { header: 1, defval: '' });
-        _acProcessImport(projId, rows, file.name);
+        _acProcessImport(projId, await _acReadTable(new Uint8Array(ev.target.result), file.name), file.name);
       } catch (err) {
         showToast('Could not read file: ' + err.message);
       }
@@ -3618,6 +3638,30 @@ function _acImportFile(projId) {
   // picker silently fails in some browsers (Chrome/Edge security policy).
   document.body.appendChild(inp);
   inp.click();
+}
+
+// The rows of an approved changes file. A CSV cell is the text of the file: the spreadsheet library turned equipment "1-05" and the change
+// "1/2" into day numbers. A CSV that is not UTF-8 is one that Excel saved with the Windows character set.
+async function _acReadTable(bytes, fileName) {
+  if (/\.csv$/i.test(fileName)) {
+    try {
+      return csvParseText(new TextDecoder('utf-8', { fatal: true }).decode(bytes));
+    } catch (e) {
+      return csvParseText(new TextDecoder('windows-1252').decode(bytes));
+    }
+  }
+  await chLoadLib('xlsx'); // Matt 2026-11-19 d184cc83: load on first use
+  const workbook = XLSX.read(bytes, { type: 'array' });
+  return XLSX.utils.sheet_to_json(workbook.Sheets[workbook.SheetNames[0]], { header: 1, defval: '' });
+}
+
+// The completed date of an imported row as YYYY-MM-DD. A text that is not a date of the calendar stays as it is in the file.
+function _acCompletedDate(text) {
+  const dayNumber = Number(text); // the date cell of a spreadsheet: days since 1899-12-30, with the time of day as a fraction
+  if (dayNumber > 36525) return new Date(Date.UTC(1899, 11, 30 + Math.floor(dayNumber))).toISOString().slice(0, 10);
+  if (_flexDateText(text)) return parseFlexDate(text) || text;
+  const date = new Date(text);
+  return isFinite(dayNumber) || isNaN(date) ? text : localISODate(date);
 }
 
 function _acProcessImport(projId, rows, filename) {
@@ -3646,7 +3690,7 @@ function _acProcessImport(projId, rows, filename) {
       const val = String(row[c] || '').trim();
       if (!val) continue;
       for (const m of matchers) {
-        if (m.re.test(val) && !tempMap[m.field]) {
+        if (m.re.test(val) && tempMap[m.field] == null) {
           tempMap[m.field] = c;
           matches++;
           break;
@@ -3671,32 +3715,19 @@ function _acProcessImport(projId, rows, filename) {
   for (let r = headerIdx + 1; r < rows.length; r++) {
     const row = rows[r];
     if (!Array.isArray(row)) continue;
-    const get = (field) => (colMap[field] != null ? String(row[colMap[field]] || '').trim() : '');
+    const get = (field) => (colMap[field] != null ? String(row[colMap[field]] ?? '').trim() : '');
     const building = get('building');
     const equipment = get('equipment');
     const proposedChange = get('proposedChange');
     if (!building && !equipment && !proposedChange) continue;
-
-    let completedDate = get('completedDate');
-    if (completedDate) {
-      // A spreadsheet date cell arrives as a day number (days since 1899-12-30): the xlsx library's own date-code reader turns it into y/m/d.
-      const _serial = Number(completedDate);
-      if (completedDate !== '' && isFinite(_serial) && typeof XLSX !== 'undefined' && XLSX.SSF && XLSX.SSF.parse_date_code) {
-        const dc = XLSX.SSF.parse_date_code(Math.round(_serial)); // a CSV day arrives as day number minus a time-zone fraction: whole days by rounding
-        if (dc && dc.y > 1900) completedDate = dc.y + '-' + String(dc.m).padStart(2, '0') + '-' + String(dc.d).padStart(2, '0');
-      } else {
-        const d = new Date(completedDate);
-        if (!isNaN(d)) completedDate = localISODate(d);
-      }
-    }
 
     parsed.push({
       building,
       equipment,
       proposedChange,
       existingState: get('existingState'),
-      approvalStatus: get('approvalStatus') || 'Pending',
-      completedDate,
+      approvalStatus: _acStatusOf(get('approvalStatus')),
+      completedDate: get('completedDate') && _acCompletedDate(get('completedDate')),
     });
   }
   if (!parsed.length) {
@@ -3713,19 +3744,13 @@ function _acShowImportPreview(projId, parsed, approvedBy, filename) {
 
   const previewRows = parsed
     .map((r, i) => {
-      const statusColor =
-        (r.approvalStatus || '').toLowerCase() === 'ok'
-          ? 'color:var(--lime)'
-          : (r.approvalStatus || '').toLowerCase() === 'no'
-            ? 'color:var(--warn)'
-            : 'color:var(--amber)';
       return `<tr>
             <td style="padding:4px 6px"><input type="checkbox" class="ac-imp-cb" data-idx="${i}" checked></td>
             <td style="padding:4px 6px;font-size:11px">${_escHtml(r.building)}</td>
             <td style="padding:4px 6px;font-size:11px">${_escHtml(r.equipment)}</td>
             <td style="padding:4px 6px;font-size:11px">${_escHtml(r.proposedChange)}</td>
             <td style="padding:4px 6px;font-size:11px">${_escHtml(r.existingState)}</td>
-            <td style="padding:4px 6px;font-size:11px;font-weight:600;${statusColor}">${_escHtml(r.approvalStatus)}</td>
+            <td style="padding:4px 6px;font-size:11px;font-weight:600;color:${_acStatusColor(r.approvalStatus)}">${_escHtml(r.approvalStatus)}</td>
             <td style="padding:4px 6px;font-size:11px">${_escHtml(r.completedDate)}</td>
           </tr>`;
     })
@@ -3855,14 +3880,11 @@ async function _acLoadSavedDoc(projId, billId) {
     return;
   }
   try {
-    await chLoadLib('xlsx'); // Matt 2026-11-19 d184cc83: load on first use
     const binary = atob(bill.pdfData.split(',').pop());
     const bytes = new Uint8Array(binary.length);
     for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
-    const wb = XLSX.read(bytes, { type: 'array' });
-    const ws = wb.Sheets[wb.SheetNames[0]];
-    const rows = XLSX.utils.sheet_to_json(ws, { header: 1, defval: '' });
-    _acProcessImport(projId, rows, bill.fileName || bill.name || 'Saved Document');
+    const fileName = bill.fileName || bill.name || 'Saved Document';
+    _acProcessImport(projId, await _acReadTable(bytes, fileName), fileName);
   } catch (err) {
     showToast('Could not parse document: ' + err.message);
   }
@@ -5172,6 +5194,8 @@ function _bldgImportStatusText(r) {
 
 // Text cell of an import preview table (both Import List and Import Bills): left-aligned, cut with "…"
 // when long, full text on hover. extra = more inline style.
+// The status cell wraps: it says what is not imported and why, and that text must be readable without hover.
+const _IMPORT_STATUS_CELL_STYLE = 'max-width:340px;white-space:normal';
 function _importPreviewTd(text, extra) {
   return (
     '<td title="' +
@@ -5239,7 +5263,7 @@ function _renderBldgImportPreview(fname) {
             _importPreviewTd(m.meter || '') +
             _importPreviewTd(m.billFile || '')
           : '') +
-        _importPreviewTd(_bldgImportStatusText(r), 'max-width:340px' + (r._problem ? ';color:var(--warn)' : '')) +
+        _importPreviewTd(_bldgImportStatusText(r), _IMPORT_STATUS_CELL_STYLE + (r._problem ? ';color:var(--warn)' : '')) +
         '</tr>'
       );
     })
@@ -5679,7 +5703,7 @@ function _renderBillsMultiPreview() {
         tdText('—') +
         tdText(i.ident || '—') +
         '<td></td><td></td><td></td><td></td><td></td>' +
-        tdText('Not imported: ' + i.reason, 'color:var(--warn);max-width:340px') +
+        tdText('Not imported: ' + i.reason, _IMPORT_STATUS_CELL_STYLE + ';color:var(--warn)') +
         '</tr>'
       );
     }
@@ -5688,6 +5712,7 @@ function _renderBillsMultiPreview() {
     const status = i.imported
       ? 'Imported: ' + i.res.added + ' new, ' + i.res.updated + ' updated'
       : s.nNew + ' new' + (s.nUpd ? ', ' + s.nUpd + ' will update stored bills' : '');
+    const notes = i.warnings.length ? '. ' + i.warnings.join('. ') + '.' : '';
     return (
       '<tr>' +
       tdText(i.file) +
@@ -5698,7 +5723,7 @@ function _renderBillsMultiPreview() {
       tdNum(fmtDate(s.last)) +
       tdNum(s.unit ? fmtN(s.usage) + ' ' + s.unit : '—') +
       tdNum(fmtC(s.cost)) +
-      tdText(status, 'max-width:340px') +
+      tdText(status + notes, _IMPORT_STATUS_CELL_STYLE + (notes ? ';color:var(--warn)' : '')) +
       '</tr>'
     );
   };
@@ -5730,8 +5755,11 @@ function _renderBillsMultiPreview() {
   document.getElementById('billsMultiPreviewTable').innerHTML =
     '<thead>' + thead + '</thead><tbody>' + bad.concat(ok).map(row).join('') + '</tbody>' + tfoot;
   const sumEl = document.getElementById('billsMultiSummary');
+  const nWarnings = sum(ok, (i) => i.warnings.length);
   sumEl.textContent = _bmPlan.done
-    ? 'Done. ' + (bad.length ? bad.length + ' file(s) were not imported (listed above).' : 'Every file was imported.')
+    ? 'Done. ' +
+      (bad.length ? bad.length + ' file(s) were not imported (listed above).' : 'Every file was imported.') +
+      (nWarnings ? ' ' + nWarnings + ' row(s) were left out or need a look (see "What happens").' : '')
     : bad.length
       ? bad.length +
         ' file(s) fit no meter and will NOT be imported. Fix the Bill file name or the Account # / Meter # and choose the files again.'

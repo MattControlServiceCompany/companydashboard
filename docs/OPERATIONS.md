@@ -1706,7 +1706,7 @@ No timer, no env var, no host change. No scoring formula, weight, savings method
 
 ## Code libraries load on first use (2026-11-20, branch 2026-11-20-lazy-libs)
 
-- lib/lazy-libs.js is the one loader: chLoadLib(name) for pdfjs, tesseract, jspdf, pdflib, html2canvas, xlsx, exceljs, jszip (CDN hosts cdn.jsdelivr.net and cdnjs.cloudflare.com, SRI kept). Each feature entry awaits it. Chart.js and Quill stay as page tags.
+- lib/lazy-libs.js is the one loader: chLoadLib(name) for pdfjs, tesseract, jspdf, pdflib, html2canvas, xlsx, exceljs, jszip (CDN hosts cdn.jsdelivr.net and cdnjs.cloudflare.com, SRI kept). The spreadsheet library is SheetJS 0.20.3 (2026-12-25; 0.18.5 has two known security faults in the reader): SheetJS puts new versions only on cdn.sheetjs.com, and the npm copy @e965/xlsx is the same file (same SHA-384 hash). Each feature entry awaits it. Chart.js and Quill stay as page tags.
 - Check: open energy-department.html in headless Chromium; only Chart.js and Quill go to the CDN at load. The gate pre-fetch (tools/gate-cdn-cache.js) reads the page and lib/lazy-libs.js.
 
 ## Service Proposal savings from engineering formulas (2026-11-23, 8c5bfd4a)
