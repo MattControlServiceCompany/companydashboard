@@ -318,6 +318,21 @@ block('M1 overlap', () => {
   near(old.usd.likely, 2000 * 0.1 + 200, 'and keeps its own dollars', 1e-9);
   ok('M1: room CO2 sensors take their share of the same base as the other measures: cooling 10,000 x (1 - 0.8 x 0.9) = 2,800 kWh (not 3,000), heating 100 therms, dollars $380; no base = added after');
 });
+block('Hand-entered measure', () => {
+  // A hand-entered measure of 1,000 kWh acts first on the cooling base: 10,000 - 1,000 = 9,000 kWh. The option then saves 9,000 x (1 - 0.72) = 2,520 kWh, not more than the
+  // 2,800 kWh without it (audit finding CALC-04: it gave 3,520). A hand-entered measure that saves all the cooling leaves nothing.
+  sb._items = m1Items();
+  sb._byHand = [{ building: 'Alpha Hall', byUse: { cool: 1000 } }];
+  const b = J(run('psRollUp(_items, { external: _byHand })')).buildings[0];
+  near(b.kwh.likely, 2520, 'cooling of the option', 1e-9);
+  near(b.therms.likely, 100, 'the heating has no hand-entered measure: 100 therms', 1e-9);
+  const cool = b.overlap.likely.filter((o) => o.use === 'cool')[0];
+  assert.deepStrictEqual([cool.base, cool.savedByHand, cool.parts.length], [9000, 1000, 2], 'base left, hand-entered saving, two measures of the option');
+  near(run('psBuildingSlices(psRollUp(_items, { external: _byHand }).buildings[0])').reduce((sum, slice) => sum + (slice.fuel === 'kwh' ? slice.qty : 0), 0), 2520, 'the monthly slices add up to the option', 1e-9);
+  sb._byHand = [{ building: 'Alpha Hall', byUse: { cool: 10000 } }];
+  near(J(run('psRollUp(_items, { external: _byHand })')).buildings[0].kwh.likely, 0, 'nothing is left to save', 1e-9);
+  ok('A hand-entered measure lowers the option estimate: 1,000 kWh by hand: 2,800 to 2,520 kWh; the whole end use by hand: 0');
+});
 block('M2 months', () => {
   const B = mkB();
   sb._B = B;

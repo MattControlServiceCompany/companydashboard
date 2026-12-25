@@ -374,7 +374,7 @@ function psRollUp(items, o) {
         // per end use: remaining = product of (1 - share of the end-use base that each measure saves); a measure never saves more than its base
         var rem = {};
         var base = {};
-        var parts = {}; // per end use: what each measure (and each hand-entered measure) takes of the base, for the formula view
+        var parts = {}; // per end use: what each measure takes of the base, for the formula view
         counted.forEach(function (it) {
           var r = it.ms[k];
           Object.keys(r.byUse).forEach(function (u) {
@@ -399,20 +399,15 @@ function psRollUp(items, o) {
           if (u === 'heatGas') coAfterTherms -= q;
           else coAfterKwh -= q;
         });
-        // the hand-entered measures of the building take their share of the same end use first
-
         Object.keys(rem).forEach(function (u) {
-          ext.forEach(function (x) {
-            var q = x.byUse[u] || 0;
-            if (q > 0 && base[u] > 0) {
-              rem[u] = rem[u] * (1 - Math.min(1, q / base[u]));
-              parts[u].push({ key: 'external', label: 'Hand-entered measure of the Energy Savings matrix', saved: q, share: Math.min(1, q / base[u]) });
-            }
-          });
-        });
-        Object.keys(rem).forEach(function (u) {
-          var s = base[u] * (1 - rem[u]);
-          out.overlap[k].push({ use: u, unit: u === 'heatGas' ? 'therms' : 'kWh', base: base[u], parts: parts[u], remaining: rem[u], saved: s });
+          // The hand-entered measures of the building act first: the option saves its share of what they leave. Their own saving is not a part of the option.
+          var leftByHand = ext.reduce(function (left, x) {
+            return base[u] > 0 && x.byUse[u] > 0 ? left * (1 - Math.min(1, x.byUse[u] / base[u])) : left;
+          }, 1);
+          var baseLeft = base[u] * leftByHand;
+          var s = baseLeft * (1 - rem[u]);
+          parts[u].forEach(function (part) { part.saved *= leftByHand; });
+          out.overlap[k].push({ use: u, unit: u === 'heatGas' ? 'therms' : 'kWh', base: baseLeft, savedByHand: base[u] - baseLeft, parts: parts[u], remaining: rem[u], saved: s });
           if (u === 'heatGas') {
             out.therms[k] += s;
             out.usd[k] += psDollars(0, s, unitCost);

@@ -1296,7 +1296,7 @@ function svOptionTrace(r, label) {
   B.push({
     kind: 'note',
     pad: '2px 0 4px',
-    html: 'Each end use counts once. For each building and end use: share of each measure = its saving / the base use of that end use. Left after all measures = the product of (1 - share). Saved = base use x (1 - left). A measure never saves more than its base use.',
+    html: 'Each end use counts once. For each building and end use: share of each measure = its saving / the base use of that end use. Left after all measures = the product of (1 - share). Saved = base use x (1 - left). A measure never saves more than its base use. The hand-entered measures of the building act first and make the base use smaller.',
   });
   r.buildings.forEach((b) => {
     const ov = (b.overlap && b.overlap.likely) || [];
@@ -1307,7 +1307,7 @@ function svOptionTrace(r, label) {
         headers: [_escHtml(b.building) + ': end use', 'Base use', 'Share of each measure', 'Left (share)', 'Saved'],
         rows: ov.map((o) => [
           _escHtml(SV_USE_WORDS[o.use] || o.use),
-          _svNum(Math.round(o.base)) + ' ' + o.unit,
+          (o.savedByHand > 0 ? _svNum(Math.round(o.base + o.savedByHand)) + ' - ' + _svNum(Math.round(o.savedByHand)) + ' (hand-entered measures) = ' : '') + _svNum(Math.round(o.base)) + ' ' + o.unit,
           o.parts.map((pt) => _escHtml(pt.label) + ': ' + _svNum(Math.round(pt.saved)) + ' ' + o.unit + ' / ' + _svNum(Math.round(o.base)) + ' ' + o.unit + ' = ' + _svNum(pt.share, 4) + ' share (1 - share = ' + _svNum(1 - pt.share, 4) + ')').join('<br>'),
           _svNum(o.remaining, 5),
           _svNum(Math.round(o.base)) + ' x (1 - ' + _svNum(o.remaining, 5) + ') = <b>' + _svNum(Math.round(o.saved)) + ' ' + o.unit + '</b>',
