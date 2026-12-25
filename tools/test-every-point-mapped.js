@@ -79,6 +79,21 @@ const RULES = [
   ['Maximum Demand', 'meter', '97.4 kW', 'Meter Power / Energy'],
   ['Filter Status BNI', 'ahu', 'Off', null],
   ['point name', 'hwp', 'On', 'Spare / Unassigned'],
+  // 2026-12-25: names of a new project that had no type (drives behind an equipment tag, water loops, shutdown inputs, enable commands, a misspelled word)
+  ['CHWP-3 Drive Ready', 'chwp', 'Ready', 'Drive Ready Status'],
+  ['CWP-12 Drive Torque', 'plumbing', '23.4 %', 'VFD Torque'],
+  ['HWP-1 Drive System Not Communicating', 'plumbing', 'Normal', 'Drive Communication Alarm / Fault Flag'],
+  ['Area B Loop DP', 'chwp', '16.1 psi', 'Chilled Water Differential Pressure'],
+  ['Area B Loop DP', 'other', '11.5 in H2O', 'Differential Pressure'],
+  ['HX-2 Chilled Water Valve Shut', 'chwp', 'Shut', 'Heat Exchanger Valve Status / State'],
+  ['HVAC Shutdown 4', 'other', 'Off', 'HVAC Shutdown Status / State'],
+  ['Heat Wheel Enable', 'rtu', 'On', 'Energy Recovery Wheel Enable Command'],
+  ['Heat Enable', 'rtu', 'Off', 'Heat Enable Command'],
+  ['Basebaord Heat', 'vav', 'Off', 'Baseboard Heat Status / State'],
+  ['VAV-B12 (Output 1)', 'vav', 'Off', 'Linked VAV Box Status / State'],
+  ['Not Used', 'ef', 'Off', 'Spare / Unassigned'],
+  ['Effective Occupancy', 'rtu', '1.0', 'Effective Occupancy Status / State'],
+  ['Meter Input Scaling', 'meter', 'scf', 'Meter Scaling Setting'],
 ];
 RULES.forEach(([name, cat, val, label]) => {
   const n = vm.runInContext('emNormalizePoint', sandbox)(name, cat, val === null ? undefined : val);

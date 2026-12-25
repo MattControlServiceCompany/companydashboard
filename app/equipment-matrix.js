@@ -23575,7 +23575,7 @@ function _emRoleVeto(rawName, entry, tier2b) {
    Runs only AFTER every other rule, so a point that already has a type keeps it. */
 var _EM_FB_WATER_ROWS = { plumbing: 'Water', hwp: 'Hot Water', chwp: 'Chilled Water', ct: 'Condenser Water', hw: 'Hot Water', chw: 'Chilled Water', cw: 'Condenser Water' };
 var _EM_FB_ZONE_BOX_ROWS = { vav: 1, fpb: 1, ddvav: 1, fcu: 1, zone: 1, vrf: 1 };
-var _EM_FB_TYPO_WORDS = ['status', 'temperature', 'exhaust', 'humidity', 'cooling', 'exchanger', 'pressure', 'enabled', 'setpoint', 'command', 'airflow', 'position', 'current', 'heating', 'condenser', 'compressor', 'supply', 'failure', 'running', 'boiler', 'damper', 'request', 'tower', 'filter', 'outside', 'sensor'];
+var _EM_FB_TYPO_WORDS = ['status', 'temperature', 'exhaust', 'humidity', 'cooling', 'exchanger', 'pressure', 'enabled', 'setpoint', 'command', 'airflow', 'position', 'current', 'heating', 'condenser', 'compressor', 'supply', 'failure', 'running', 'boiler', 'damper', 'request', 'tower', 'filter', 'outside', 'sensor', 'baseboard'];
 // media: first match wins. [key, label, words separated by |]. Words are whole words, never parts of a word.
 var _EM_FB_MEDIA = [
   ['lighting', 'Lighting', 'lighting|lights|photocell|dimmer'],
@@ -23673,9 +23673,9 @@ var _EM_FB_FLAG_WORDS = 'alarm|alarms|fault|faults|faulted|failure|failures|fail
 var _EM_FB_LIMIT_WORDS = 'high|low';
 var _EM_FB_COMMAND_WORDS = 'command|cmd|commands|request|requests|enable|enabled|force|allow|call for|calibrate|latch|reference';
 var _EM_FB_SETPOINT_WORDS = 'htsp|clsp|htgsp|clgsp|sp|setpoint|set point|target|limit|lmt|min|max|minimum|maximum|offset|adjust|trim|reset|restart';
-var _EM_FB_STATUS_WORDS = 'status|state|feedback|proof|running|run|on|off|open|closed|opened|active|activated|available|availability|occupied|vacant|override|button|lead|lag|contacts|switch|relay|hoa|stage|step|limited|mode|message|ready|bypass|cleaning|defrost|exercise|locked out|isolation|stop|online|unavailable';
+var _EM_FB_STATUS_WORDS = 'status|state|feedback|proof|running|run|on|off|open|closed|opened|active|activated|available|availability|occupied|vacant|override|button|lead|lag|contacts|switch|relay|hoa|stage|step|limited|mode|message|ready|bypass|cleaning|defrost|exercise|locked out|isolation|stop|online|unavailable|shut';
 var _EM_FB_SELECT_WORDS = 'selection|select';
-var _EM_FB_SPARE_WORDS = 'spare|spares|unused|reserved|future';
+var _EM_FB_SPARE_WORDS = 'spare|spares|unused|not used|reserved|future';
 function _emFbNear(a, b) {
   if (a === b) return true;
   var la = a.length,
@@ -23777,6 +23777,8 @@ function emFallbackPointType(rawName, equipCategory, sampleValue) {
   var waterRow = _EM_FB_WATER_ROWS[equipCategory] || '';
   // Zone boxes: a bare "Adjustment" is the zone setpoint adjust (decided by the row, not by a name list).
   if (_EM_FB_ZONE_BOX_ROWS[equipCategory] && words === ' adjustment ') return { key: 'rule_setpoint_zone_adjust', label: 'Zone Setpoint Adjust', role: 'setpoint' };
+  // A zone box point that is only the tag of a box ("VAV-A12 (Output 1)") is the network link to that other box.
+  if (_EM_FB_ZONE_BOX_ROWS[equipCategory] && /^ vav [a-z]?[0-9]+[a-z]?(?: output)? $/.test(words)) return { key: 'rule_status_linked_box', label: 'Linked VAV Box Status / State', role: 'status' };
   words = words.replace(/ energy recovery /, ' energyrecovery ');
   var medium = _emFbPick(words, _EM_FB_MEDIA);
   // A compressor of a unit that is not a chiller (a VRF outdoor unit) is the compressor, not a chiller.
@@ -23787,6 +23789,8 @@ function emFallbackPointType(rawName, equipCategory, sampleValue) {
   var zoneSensor = has('zs plus|zs standard');
   var object = _emFbPick(words, _EM_FB_OBJECTS);
   var quantity = _emFbPick(words, _EM_FB_QUANTITIES);
+  // "Area A Loop DP": the pressure across a water loop is evidence alone.
+  if (has('loop dp')) quantity = ['diffPressure', 'Differential Pressure', '', true];
   var tagged = /^ (sa|ra)[0-9]{3,4} /.exec(words);
   if (tagged && !medium) {
     medium = tagged[1] === 'sa' ? ['supplyAir', 'Supply Air', ''] : ['returnAir', 'Return Air', ''];
@@ -23945,12 +23949,17 @@ var EM_REVIEWED_POINT_TYPES = {
   'adjacent zone heating percentage|*': 'Adjacent Zone Heating Percentage',
   'adjustment|*': 'Zone Setpoint Adjust',
   'adult collection|*': 'Lighting Zone Status / State',
+  'ahu a run|*': 'Air Handler Run Status / State',
   'ahu cd air request|*': 'Air Request',
   'ahu hd air request|*': 'Air Request',
+  'ahu local network|*': 'Local / Network Control Mode',
+  'ahu local network text|*': 'Local / Network Control Mode',
   'ahu low limit run|*': 'Low Limit Run Status / State',
   'ahu relief damper|*': 'Relief Damper Position',
   'ahu ventilation request|*': 'Air Request',
+  'air source cooling stable|*': 'Air Source Cooling Status / State',
   'air source status|*': 'Air Source Status',
+  'air source supply|monitoring': 'Air Source Supply Temperature',
   'ani ov time|*': 'Override Timer Status / State',
   'ani sp adj|*': 'Zone Setpoint Adjust',
   'annual test warning|*': 'Power Equipment Alarm / Fault Flag',
@@ -23962,11 +23971,17 @@ var EM_REVIEWED_POINT_TYPES = {
   'as minimum|*': 'Air Source Minimum Setpoint / Limit',
   'associated equipment request|*': 'Associated Equipment Status / State',
   'associated equipment|*': 'Associated Equipment Status / State',
+  'associated vav baseboard heat call|*': 'Baseboard Heat Command / Request',
   'asu c dp|*': 'Differential Pressure',
   'asu h dp|*': 'Differential Pressure',
   'automatic start stop state|*': 'Power Equipment Status / State',
   'available capacity|*': 'Chiller Capacity / Load',
   'back|*': 'Lighting Zone Status / State',
+  'bad demand limit input warning|*': 'Demand Limit Input Alarm / Fault Flag',
+  'baseboaes heat enabled|*': 'Baseboard Heat Enable Command',
+  'baseboard heat|*': 'Baseboard Heat Status / State',
+  'baseboard heat local|*': 'Baseboard Heat Status / State',
+  'baseboard heat network|*': 'Baseboard Heat Status / State',
   'baseboard heater|*': 'Heating Status / State',
   'bay door contact|*': 'Bay Door Contact Status / State',
   'becoming jc|*': 'Lighting Zone Status / State',
@@ -23988,6 +24003,9 @@ var EM_REVIEWED_POINT_TYPES = {
   'building static pid|*': 'Building Static Pressure PID Output',
   'bypass ready to run|*': 'Bypass Ready To Run Status / State',
   'bypass run enabled|*': 'Enable / Disable Control',
+  'c failed pumpdown warning|*': 'Pumpdown Alarm / Fault Flag',
+  'c power loss while running|*': 'Power Loss Alarm / Fault Flag',
+  'c starts|*': 'Chiller Starts Count',
   'calibrate|*': 'Calibrate Command / Request',
   'cans|*': 'Lighting Zone Status / State',
   'capacity limited|*': 'Chiller Capacity Limited Status / State',
@@ -24016,11 +24034,15 @@ var EM_REVIEWED_POINT_TYPES = {
   'circuit b run hours|*': 'Compressor Circuit Run Hours',
   'circuit b solenoid valve|*': 'Refrigerant Solenoid Status / State',
   'circuit b starts|*': 'Compressor Circuit Starts',
+  'class event selected|*': 'Event Schedule Selection',
+  'class schedule|*': 'Class Schedule Status / State',
   'cleaning schedule|*': 'Cleaning Schedule Status / State',
+  'clear alarms|*': 'Alarm Clear Command',
   'common warning|*': 'Power Equipment Alarm / Fault Flag',
   'communication failed|*': 'Communication Alarm / Fault Flag',
   'communication lost|*': 'Communication Alarm / Fault Flag',
   'comm|*': 'Communication Status / State',
+  'communication valid test point|*': 'Generic Test / Valid Point',
   'computers|*': 'Lighting Zone Status / State',
   'condensate pan overflow|*': 'Condensate Pan Overflow Alarm / Fault Flag',
   'condenser makeup water valve|*': 'Condenser Water Valve Status / State',
@@ -24033,6 +24055,10 @@ var EM_REVIEWED_POINT_TYPES = {
   'control method|*': 'Control Method',
   'control mode|*': 'Control Mode',
   'control|*': 'Control Status / State',
+  'cool source cooling stable|*': 'Cool Source Cooling Status / State',
+  'cooling coil control pid|*': 'Cooling Coil PID Loop',
+  'cooling coil control pid input|*': 'Cooling Coil PID Input',
+  'cooling coil control pid pid out|*': 'Cooling Coil PID Output',
   'cooldown duration remaining|*': 'Power Equipment Cooldown Time',
   'cooling air source supply|*': 'Air Source Supply Temperature',
   'cooling damper|*': 'Cooling Damper Position',
@@ -24074,6 +24100,7 @@ var EM_REVIEWED_POINT_TYPES = {
   'demand|*': 'Meter Demand',
   'demand|meter': 'Meter Demand',
   'dhw sensor|*': 'Domestic Hot Water Temperature',
+  'district hvac shutdown|*': 'HVAC Shutdown Status / State',
   'doas control on|*': 'Control Status / State',
   'doas exhaust air damper|*': 'Exhaust Air Damper Status / State',
   'doas heat wheel enabled|*': 'Enable / Disable Control',
@@ -24084,6 +24111,11 @@ var EM_REVIEWED_POINT_TYPES = {
   'dp ahu c|*': 'Differential Pressure',
   'dp|*': 'Differential Pressure',
   'drain selection|*': 'Drain Selection',
+  'drive hand auto control|*': 'VFD Hand/Auto Switch Status',
+  'drive ready|*': 'Drive Ready Status',
+  'drive system not communicating|*': 'Drive Communication Alarm / Fault Flag',
+  'drive torque|*': 'VFD Torque',
+  'drive valid test point|*': 'Drive Valid Test Point',
   'dry contact|*': 'Dry Contact Status / State',
   'e f enabled|*': 'Enable / Disable Control',
   'e stop|*': 'Emergency Stop Status / State',
@@ -24095,6 +24127,8 @@ var EM_REVIEWED_POINT_TYPES = {
   'economizer signal|*': 'Economizer Position',
   'ef damper|*': 'Exhaust Fan Damper Position',
   'ef in hand|*': 'In Hand Status / State',
+  'effective occupancy|*': 'Effective Occupancy Status / State',
+  'effective occupancy text|*': 'Effective Occupancy Status / State',
   'ela|*': 'Lighting Zone Status / State',
   'elbc|*': 'Lighting Zone Status / State',
   'electric heat|*': 'Heating Status / State',
@@ -24102,6 +24136,7 @@ var EM_REVIEWED_POINT_TYPES = {
   'emergency air distribution shutoff activated|*': 'Emergency Stop Alarm / Fault Flag',
   'emergency gas cutofff activated|*': 'Emergency Stop Alarm / Fault Flag',
   'emergency hvac stop|*': 'Emergency Stop Alarm / Fault Flag',
+  'emergency override|*': 'Emergency Override Status / State',
   'emergency stop activated|*': 'Emergency Stop Status / State',
   'emergency strobes|*': 'Emergency Strobes Status / State',
   'emg stop|*': 'Emergency Stop Status / State',
@@ -24110,6 +24145,7 @@ var EM_REVIEWED_POINT_TYPES = {
   'energy constant|*': 'Meter Power / Energy',
   'energy rate kw|*': 'Meter Energy Rate (kW)',
   'energy rate tons|*': 'Meter Cooling Rate (Tons)',
+  'energy recovery wheel exhaust air damper|*': 'Energy Recovery Wheel Exhaust Air Damper Position',
   'energy total mode btu|*': 'Meter Energy Total',
   'energy total mode k whr|*': 'Meter Energy Total',
   'energy total mode ton hr|*': 'Meter Energy Total',
@@ -24118,10 +24154,18 @@ var EM_REVIEWED_POINT_TYPES = {
   'erv scr heat|*': 'ERV Heating Output (SCR)',
   'exhaust air damper|*': 'Exhaust Damper Position',
   'exhaust damper|*': 'Exhaust Damper Position',
+  'exhaust fan overide|*': 'Exhaust Fan Override',
+  'exhaust filter|ahu': 'Exhaust Air Filter Status / State',
   'exterior photocell|*': 'Photocell Reading',
+  'external event warning|*': 'External Event Alarm / Fault Flag',
+  'fan cycle|*': 'Fan Cycle Status / State',
+  'fire shutdown|*': 'Fire Shutdown Alarm / Fault Flag',
   'floor drain|*': 'Leak Detection',
   'freeze protection|*': 'Freeze Protection Status / State',
   'freeze stat|*': 'Freeze Protection Status / State',
+  'fuel valve v|*': 'Fuel Valve Status / State',
+  'gas heat enabled|*': 'Gas Heat Enable Command',
+  'gas heat signal|*': 'Gas Heat Signal',
   'gas meter|*': 'Gas Meter Reading',
   'generic test event|*': 'Generic Test Point',
   'genset state|*': 'Generator Status / State',
@@ -24134,13 +24178,19 @@ var EM_REVIEWED_POINT_TYPES = {
   'hb|*': 'Lighting Zone Status / State',
   'hd air source minimum|*': 'Air Source Minimum Setpoint / Limit',
   'heat content|*': 'Meter Heat Content',
+  'heat enabled|rtu': 'Heat Enable Command',
   'heat exchanger clearing|*': 'Heat Exchanger Clearing Status / State',
   'heat override|*': 'Heating Status / State',
+  'heat pump|rtu': 'Heat Pump Mode Status / State',
   'heat source mode|*': 'Air Handling Unit Source Mode / Variable Volume Terminal Signal',
   'heat source shutting down|*': 'Heating Status / State',
   'heat trace enabled|*': 'Enable / Disable Control',
+  'heat wheel bypss damper|*': 'Energy Recovery Wheel Bypass Damper Status / State',
+  'heat wheel enabled|*': 'Energy Recovery Wheel Enable Command',
   'heating air source supply|*': 'Air Source Supply Temperature',
+  'heating modulate|*': 'Heating Signal',
   'heating scr|monitoring': 'ERV Heating Output (SCR)',
+  'heating scr|other': 'Heating Output (SCR)',
   'heating valve close|*': 'Heating Valve Closed Status / State',
   'heating valve|*': 'Heating Valve Position',
   'heating|*': 'Heating Status / State',
@@ -24157,6 +24207,9 @@ var EM_REVIEWED_POINT_TYPES = {
   'hru enabled|*': 'Enable / Disable Control',
   'hum cal|*': 'Humidifier Calibration Status / State',
   'hum lch|*': 'Humidifier Status / State',
+  'hvac shutdown|*': 'HVAC Shutdown Status / State',
+  'hvac shutdown command|*': 'HVAC Shutdown Command / Request',
+  'hwcp enabled|*': 'HWCP Enable Command',
   'hx evaporator valve|*': 'Evaporator Valve Status / State',
   'idle enabled|*': 'Enable / Disable Control',
   'instant energy demand|*': 'Meter Instant Demand',
@@ -24165,6 +24218,10 @@ var EM_REVIEWED_POINT_TYPES = {
   'intake dmprs eg|*': 'Intake Damper Status / State',
   'iu communications error|*': 'Communication Alarm / Fault Flag',
   'iu error code|*': 'Indoor Unit Error Code',
+  'kiln disable|*': 'Kiln Disable Command',
+  'kiln in use light|*': 'Kiln In Use Light Status / State',
+  'large event schedule|*': 'Event Schedule Status / State',
+  'large event selected|*': 'Event Schedule Selection',
   'laundry area|*': 'Zone Temperature',
   'lead system|*': 'Chiller Lead System Status / State',
   'leak test active|*': 'Power Equipment Alarm / Fault Flag',
@@ -24176,10 +24233,14 @@ var EM_REVIEWED_POINT_TYPES = {
   'linears|*': 'Lighting Zone Status / State',
   'linear|*': 'Lighting Zone Status / State',
   'living room area|*': 'Zone Temperature',
+  'lmv modbus mode|*': 'LMV Modbus Mode Status / State',
+  'lmv remote operating mode|*': 'LMV Remote Operating Mode Status / State',
   'load limit stage|*': 'Chiller Load Limit Stage',
   'local override initiated|*': 'Local Override Status / State',
   'local override|*': 'Local Override Status / State',
+  'logic output scaling|*': 'Meter Scaling Setting',
   'loop dp|*': 'Differential Pressure',
+  'loop dp set pont|*': 'Differential Pressure Setpoint / Limit',
   'low limit safety auto reset|*': 'Low Limit Safety Alarm / Fault Flag',
   'low limit safety man reset|*': 'Low Limit Safety Alarm / Fault Flag',
   'lp safety|*': 'Low Pressure Safety Status / State',
@@ -24195,11 +24256,13 @@ var EM_REVIEWED_POINT_TYPES = {
   'message|*': 'Message Status / State',
   'meter input|*': 'Meter Input Reading',
   'meter|*': 'Meter Power / Energy',
+  'meter input scaling|*': 'Meter Scaling Setting',
   'metric|*': 'Metric Units Setting',
   'minimum change|*': 'Lighting Minimum Change Setpoint / Limit',
   'minimum dim level|*': 'Lighting Minimum Dim Level Setpoint / Limit',
   'misc outputs|*': 'Lighting Miscellaneous Outputs',
   'mission|*': 'Lighting Zone Status / State',
+  'mixed air filter|rtu': 'Mixed Air Filter Differential Pressure',
   'mixing valve scale|*': 'Mixing Valve Status / State',
   'mixing valve|*': 'Mixing Valve Position',
   'mode|*': 'Mode Status / State',
@@ -24212,6 +24275,7 @@ var EM_REVIEWED_POINT_TYPES = {
   'net occupancy command|*': 'Occupancy Status / State',
   'no csld idle time warning|*': 'Power Equipment Alarm / Fault Flag',
   'oa intake damper|*': 'Outdoor Air Intake Damper Position',
+  'oacfm|*': 'Outside Air Airflow',
   'oad conditioned|*': 'Outdoor Air Damper Conditioned Signal',
   'oavp x|*': 'Outside Air Velocity Pressure',
   'occ sensor outputs|*': 'Occupancy Sensor Output Value',
@@ -24270,6 +24334,7 @@ var EM_REVIEWED_POINT_TYPES = {
   'regular|*': 'Lighting Zone Status / State',
   'relief enabled|*': 'Enable / Disable Control',
   'remote control input|*': 'Remote Control Input',
+  'remote enabled|*': 'Remote Enable Command',
   'remote enabled disable|*': 'Enable / Disable Control',
   'remote start stop input|*': 'Remote Control Input',
   'remote start stop|*': 'Power Equipment Status / State',
@@ -24284,7 +24349,10 @@ var EM_REVIEWED_POINT_TYPES = {
   'returning liquid temp|*': 'Return Liquid Temperature',
   'round robin group active|*': 'Meter Round Robin Group Status / State',
   'rsdp|*': 'Return Duct Static Pressure',
+  'run allowed|*': 'Run Allowed Status / State',
   'run enabled|*': 'Enable / Disable Control',
+  'run second tower|*': 'Cooling Tower Command / Request',
+  'run tower system|*': 'Cooling Tower Command / Request',
   'running mode|*': 'Mode Status / State',
   'running|*': 'Running Status / State',
   'run|*': 'Run Status / State',
@@ -24293,11 +24361,14 @@ var EM_REVIEWED_POINT_TYPES = {
   'sa velocity pressure|*': 'Supply Air Velocity Pressure',
   'safety code|*': 'Safety Code Status Code',
   'sa|*': 'Supply Air Damper Status / State',
+  'safety loop|*': 'Safety Loop Status / State',
   'schedule force|*': 'Schedule Object',
   'schedule|*': 'Schedule Object',
   'sconces|*': 'Lighting Zone Status / State',
+  'secondary run|*': 'Secondary Run Status / State',
   'security system comm|*': 'Communication Status / State',
   'security system output|*': 'Security System Status / State',
+  'select offset direction|*': 'Offset Direction Selection',
   'setpoint cooling occupied setpoint|*': 'Zone Cooling Setpoint',
   'setpoint cooling unoccupied setpoint|*': 'Unoccupied Cooling Setpoint',
   'setpoint effective cooling setpoint|*': 'Effective Cooling Setpoint',
@@ -24307,11 +24378,15 @@ var EM_REVIEWED_POINT_TYPES = {
   'setup data warning|*': 'Power Equipment Alarm / Fault Flag',
   'sf ep damper|*': 'Damper Position',
   'sf ep|*': 'Status / State',
+  'shelter in place|*': 'Shelter In Place Status / State',
+  'shutdown activated|*': 'Shutdown Alarm / Fault Flag',
   'shutdown event active|*': 'Power Equipment Alarm / Fault Flag',
   'siphon break active|*': 'Power Equipment Alarm / Fault Flag',
   'slab water|*': 'Slab Water Status / State',
   'slave zone cooling control loop|*': 'Slave Zone Cooling Control Loop',
   'sleeping area|*': 'Zone Temperature',
+  'small event schedule|*': 'Event Schedule Status / State',
+  'small event selected|*': 'Event Schedule Selection',
   'speed reference %|*': 'Drive Speed Reference (percent)',
   'speed reference|*': 'Drive Speed Reference',
   'ssdp|*': 'Supply Duct Static Pressure',
@@ -24357,6 +24432,8 @@ var EM_REVIEWED_POINT_TYPES = {
   'tonnage|*': 'Chiller Capacity / Load',
   'total capacity|*': 'Chiller Capacity / Load',
   'tower header drain valve|*': 'Condenser Water Valve Status / State',
+  'tower open|*': 'Cooling Tower Status / State',
+  'tower run|*': 'Cooling Tower Status / State',
   'tower vfd %|*': 'Pump VFD Speed (percent)',
   'transfer air damper|*': 'Transfer Air Damper Position',
   'tube heaters enabled|*': 'Enable / Disable Control',
@@ -24371,8 +24448,10 @@ var EM_REVIEWED_POINT_TYPES = {
   'unit run time|*': 'Operating Hours Time / Count',
   'unit service request|*': 'Unit Service Request Status / State',
   'unit state|*': 'Mode Status / State',
+  'unit state text|*': 'Unit State Text',
   'uv light enabled|*': 'Enable / Disable Control',
   'valid test point|*': 'Generic Test / Valid Point',
+  'vav a baseboard heat call|*': 'Baseboard Heat Command / Request',
   'vav box drive open command|*': 'VAV Box Command',
   'vav box open cmd from rtu|*': 'VAV Box Command',
   'ventilation damper|*': 'Ventilation Damper Position',
@@ -24399,6 +24478,7 @@ var EM_REVIEWED_POINT_TYPES = {
 };
 function emReviewedPointType(words, equipCategory) {
   var key = String(words).replace(/[0-9]+/g, '').replace(/ +/g, ' ').trim();
+  key = key.replace(/^[a-z]{1,5} (?=drive )/, ''); // the tag of the driven unit ("HWP-3 Drive Ready") does not change the type
   var label = EM_REVIEWED_POINT_TYPES[key + '|' + equipCategory] || EM_REVIEWED_POINT_TYPES[key + '|*'];
   if (!label) return null;
   return { key: 'reviewed_' + label.toLowerCase().replace(/[^a-z0-9]+/g, '_'), label: label, role: 'reviewed' };
