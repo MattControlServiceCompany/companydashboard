@@ -833,6 +833,7 @@ async function check14() {
       c.window.SyncClassification = null;
       vm.runInContext(rd('app/sync-classification.js'), c);
       c.sget = () => clone(shared);
+      c.currentUserName = () => 'person@example.com';
       c.sset = (_key, value) => (shared = clone(value).map((entry) => Object.fromEntries(Object.entries(entry).reverse())));
       vm.runInContext(grab(ud, /const AUDIT_LOG_KEY[\s\S]*?\nfunction logUtilityAudit[\s\S]*?\n\}\n/), c);
       await callIn(c, 'runAutoRepair');
@@ -841,6 +842,8 @@ async function check14() {
     await secondBrowser();
     const notes = shared.filter((entry) => entry.action === 'pdf_reread_held').length;
     if (notes !== 1) fail('14i', 'setup: the first browser wrote ' + notes + ' notes');
+    if (shared.some((entry) => entry.changedBy !== 'Automatic check')) fail('14i', 'an automatic entry names a user: ' + JSON.stringify(shared.map((entry) => entry.changedBy)));
+    shared.forEach((entry) => delete entry.changedBy); // as an entry from before v513
     const c = await secondBrowser();
     if (shared.filter((entry) => entry.action === 'pdf_reread_held').length !== 1) fail('14i', 'a second browser wrote the same note again: ' + JSON.stringify(shared.map((entry) => entry.action)));
     if (shared.filter((entry) => entry.action === 'pdf_reread').length !== 2) fail('14i', 'an entry of a changed value was not written: ' + JSON.stringify(shared.map((entry) => entry.action)));
@@ -849,7 +852,9 @@ async function check14() {
     const left = shared.reduce((n, entry) => Object.assign(n, { [entry.action]: (n[entry.action] || 0) + 1 }), {});
     if (shared.length !== 500 || left.edit !== 300) fail('14i', 'a full history lost entries of the users: ' + JSON.stringify(left));
     vm.runInContext("for (let i = 0; i < 2; i++) logUtilityAudit({ action: 'edit', meterId: 'same' });", c);
-    if (shared.filter((entry) => entry.meterId === 'same').length !== 2) fail('14i', 'an entry of a user was left out');
+    const same = shared.filter((entry) => entry.meterId === 'same');
+    if (same.length !== 2) fail('14i', 'an entry of a user was left out');
+    if (same.some((entry) => entry.changedBy !== 'person@example.com')) fail('14i', 'an entry of a user has no name: ' + JSON.stringify(same));
   }
   // f. storage not ready: nothing runs
   {

@@ -30,7 +30,7 @@ function backup() {
   bl.find((x) => x.id === seed.BLDG.A1).meters.find((m) => m.id === M.elec).bills[3]._userCorrected = { kwh: { original: 100, at: '2026-01-01T00:00:00.000Z' } }; // a debug field with an object value
   const t = (d) => new Date(Date.UTC(2026, 10, 20 - d, 15, 30)).toISOString();
   b[AUDIT] = [ // newest first, as logUtilityAudit stores them
-    { ts: t(0), action: 'correction', projId: PID, projName: '<i id="xss1">Syn</i> & Co', bldgId: seed.BLDG.A1, bldgName: 'Synth Hall', meterId: M.elec, meterLabel: 'Elec <b>1</b>', period: '2025-03-01', source: 'manual', changes: [{ field: 'kwh', from: '100', to: '200' }], note: '' },
+    { ts: t(0), action: 'correction', changedBy: 'person@example.com', projId: PID, projName: '<i id="xss1">Syn</i> & Co', bldgId: seed.BLDG.A1, bldgName: 'Synth Hall', meterId: M.elec, meterLabel: 'Elec <b>1</b>', period: '2025-03-01', source: 'manual', changes: [{ field: 'kwh', from: '100', to: '200' }], note: '' },
     { ts: t(1), action: 'edit', projId: PID, projName: 'SYNTH Contracted', bldgId: seed.BLDG.A1, bldgName: 'Synth Hall', meterId: M.gas, meterLabel: 'Gas 1', period: '2025-04-01', source: 'manual', changes: [{ field: 'totalCost', from: '1', to: '2' }], note: '' },
     { ts: t(2), action: 'extract', projId: PID, projName: 'SYNTH Contracted', bldgId: seed.BLDG.A1, bldgName: 'Synth Hall', meterId: M.gas, meterLabel: 'Gas 1', period: '2025-05-01', source: 'pdf', changes: null, note: 'x'.repeat(130) },
     { ts: t(3), action: 'delete', projId: PID, projName: 'SYNTH Contracted', bldgId: seed.BLDG.A1, bldgName: 'Synth Hall', meterId: M.water, meterLabel: 'Water 1', period: '2025-06-01', source: 'manual', changes: null, note: 'Deleted "bill"' },
@@ -444,9 +444,10 @@ function tableInPage(mid) {
     const r1 = await S.open('open history', () => openAuditLogModal(), null, { waitMs: 400 });
     check(r1.ok, 'History opens with no error and no data write ' + (r1.ok ? '' : lib.describe(r1)));
     const al = await S.page.evaluate(() => ({ rows: [...document.querySelectorAll('#auditLogBody tbody tr')].map((tr) => [...tr.children].map((x) => x.innerText.trim())), html: document.getElementById('auditLogBody').innerHTML, xss: !!document.getElementById('xss1'), tags: document.querySelectorAll('#auditLogBody tbody b, #auditLogBody tbody i').length }));
-    check(al.rows.length === log0.length && al.rows[0][1].includes('Corrected') && al.rows[3][1].includes('Deleted'), 'History: ' + al.rows.length + ' rows = ' + log0.length + ' stored; newest first (first row "' + al.rows[0][1] + '", last "' + al.rows[3][1] + '")');
-    check(al.rows[0][5] === 'kwh: 100 → 200' && al.rows[2][5].length === 118 && al.rows[2][5].endsWith('…'), 'History details: change list "' + al.rows[0][5] + '"; a 130 character note is cut to ' + al.rows[2][5].length + ' with an ellipsis');
-    check(!al.xss && al.tags === 0 && al.rows[0][2] === '<i id="xss1">Syn</i> & Co' && al.rows[0][3] === 'Elec <b>1</b>', 'DEFECT CHECK: names with markup show as text (project "' + al.rows[0][2] + '", meter "' + al.rows[0][3] + '", markup elements made: ' + al.tags + ')');
+    check(al.rows.length === log0.length && al.rows[0][2].includes('Corrected') && al.rows[3][2].includes('Deleted'), 'History: ' + al.rows.length + ' rows = ' + log0.length + ' stored; newest first (first row "' + al.rows[0][2] + '", last "' + al.rows[3][2] + '")');
+    check(al.rows[0][1] === 'person@example.com' && al.rows[1][1] === '—', 'History names the user ("' + al.rows[0][1] + '"); an old entry with no name shows a dash');
+    check(al.rows[0][6] === 'kwh: 100 → 200' && al.rows[2][6].length === 118 && al.rows[2][6].endsWith('…'), 'History details: change list "' + al.rows[0][6] + '"; a 130 character note is cut to ' + al.rows[2][6].length + ' with an ellipsis');
+    check(!al.xss && al.tags === 0 && al.rows[0][3] === '<i id="xss1">Syn</i> & Co' && al.rows[0][4] === 'Elec <b>1</b>', 'DEFECT CHECK: names with markup show as text (project "' + al.rows[0][3] + '", meter "' + al.rows[0][4] + '", markup elements made: ' + al.tags + ')');
     await S.page.evaluate(() => { document.getElementById('confirmModal'); });
     await S.takeWrites();
     const pend = S.page.evaluate(() => clearAuditLog());

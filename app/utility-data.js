@@ -551,6 +551,7 @@ function logUtilityAudit(entry) {
       meterLabel: entry.meterLabel || '',
       period: entry.period || '',
       source: entry.source || 'manual',
+      changedBy: entry.source === 'auto-repair' ? 'Automatic check' : currentUserName(),
       changes: entry.changes || null,
       note: entry.note || '',
     };
@@ -713,6 +714,11 @@ function openAuditLogModal() {
           '<td style="padding:4px 8px;white-space:nowrap;color:var(--text3);font-size:11px">' +
           timeStr +
           '</td>' +
+          '<td style="padding:4px 8px;white-space:nowrap;max-width:160px;overflow:hidden;text-overflow:ellipsis" title="' +
+          _escHtml(e.changedBy || '') +
+          '">' +
+          _escHtml(e.changedBy || '—') +
+          '</td>' +
           '<td style="padding:4px 8px;white-space:nowrap">' +
           _escHtml(actionLabels[e.action] || e.action) +
           '</td>' +
@@ -735,7 +741,7 @@ function openAuditLogModal() {
       })
       .join('');
     body.innerHTML =
-      '<table class="dtbl" style="width:100%;font-size:12px"><thead><tr><th>Time</th><th>Action</th><th>Project</th><th>Meter</th><th>Period</th><th>Details</th></tr></thead><tbody>' +
+      '<table class="dtbl" style="width:100%;font-size:12px"><thead><tr><th>Time</th><th>Changed by</th><th>Action</th><th>Project</th><th>Meter</th><th>Period</th><th>Details</th></tr></thead><tbody>' +
       rows +
       '</tbody></table>';
   }

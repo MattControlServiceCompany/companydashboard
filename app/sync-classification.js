@@ -504,9 +504,9 @@ const SyncClassification = (() => {
     if (!entry || typeof entry !== 'object') return undefined;
     return canonicalJSON(entry);
   }
-  /** What an audit-log entry says, without its time: two entries with the same value say the same (logUtilityAudit, app/utility-data.js). */
+  /** What an audit-log entry says, without its time and its user: two entries with the same value say the same (logUtilityAudit, app/utility-data.js). */
   function auditEntryFact(entry) {
-    return auditEntryId(Object.assign({}, entry, { ts: null }));
+    return auditEntryId(Object.assign({}, entry, { ts: null, changedBy: undefined }));
   }
 
   // Utility data (bills, meters, baselines, buildings): the ONE key rule, the ONE record-id rule and the ONE list of derived

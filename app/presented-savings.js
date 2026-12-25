@@ -216,7 +216,7 @@ function rptTogglePresented() {
       showToast('The text is not "' + label + '". The mark was not removed.', 'warn');
       return;
     }
-    removePresentedMark(ctx.projId, ctx.yms, _ppUserName());
+    removePresentedMark(ctx.projId, ctx.yms, currentUserName());
     showToast('Presented mark removed. To get it back: Documents > Presented Reports.');
     refreshReportPreview();
     return;
@@ -688,10 +688,6 @@ function _ppPeriodLabel(start, end) {
 }
 
 // ── Documents > Presented Reports ──
-function _ppUserName() {
-  return currentUser ? currentUser.name || currentUser.email || '' : '';
-}
-
 function _ppRestoreMark(projId, removedAt) {
   var result = restorePresentedMark(projId, removedAt);
   showToast(result.ok ? 'The presented record is back. Its figures are locked again.' : result.reason, result.ok ? undefined : 'warn');

@@ -953,6 +953,10 @@ function sv(id, btn) {
 
 /* ── AUTH ── */
 let currentUser = null;
+// The name that a record of a change keeps ("changed by"); '' when nobody is signed in.
+function currentUserName() {
+  return currentUser ? currentUser.name || currentUser.email || '' : '';
+}
 async function signOut() {
   // B2: clear the Supabase session first (CH_AUTH.signOut clears it locally even if the network call fails).
   if (window.CH_AUTH && typeof window.CH_AUTH.signOut === 'function') await window.CH_AUTH.signOut();
