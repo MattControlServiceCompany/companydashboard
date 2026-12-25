@@ -8637,8 +8637,11 @@ async function _mbSaveOneBill(bi, action) {
       (billMatch.bldg ? billMatch.bldg.name : '') +
       ' → ' +
       (targetMeter.commodity || targetMeter.account || targetMeter.id || 'meter');
-    bill._mbSaved = true;
-    bill._batchSaved = true;
+    // A bill with no period to attach to stays a new bill: Save All can still store it.
+    if (bill._mbAttachStatus !== 'unmatched') {
+      bill._mbSaved = true;
+      bill._batchSaved = true;
+    }
     return {
       status: 'attach-' + bill._mbAttachStatus,
       attachStatus: bill._mbAttachStatus,
@@ -8865,6 +8868,9 @@ function _showAttachOnlySummary(results) {
     results.unmatched.length +
     ')</div>' +
     list(results.unmatched) +
+    (results.unmatched.length
+      ? '<div style="color:var(--text2);margin-top:6px">These bills are not stored yet. Save All stores them.</div>'
+      : '') +
     '<div style="margin-top:18px;text-align:right">' +
     '<button class="btn btn-primary btn-sm" onclick="document.getElementById(\'attachOnlySummaryModal\').style.display=\'none\'">Close</button>' +
     '</div>' +
@@ -12575,7 +12581,7 @@ async function _dupBulkAction(action) {
     }
     if (r.method === 'unassigned') needsProjectIndices.push(i);
   }
-  if (needsProjectIndices.length > 0 && !inferredPid) {
+  if (needsProjectIndices.length > 0 && !inferredPid && action !== 'attach-pdf-only') {
     showToast(
       needsProjectIndices.length +
         ' bill' +
@@ -12613,6 +12619,7 @@ async function _dupBulkAction(action) {
   let failed = 0;
   let skipped = 0;
   let held = 0;
+  let stillNew = 0; // 'Attach PDF only': bills with no saved bill for their period
   let alreadyProcessed = 0;
 
   for (let i = 0; i < bills.length; i++) {
@@ -12726,6 +12733,11 @@ async function _dupBulkAction(action) {
           );
         }
       }
+    } else if (action === 'attach-pdf-only') {
+      // This mode makes no new bill. The bill stays new, so Save all can still store it.
+      status = 'skipped';
+      stillNew++;
+      destination = 'No saved bill for this period. Not stored yet: Save all stores it.';
     } else if (resolved.method === 'match' && resolved.match) {
       // Non-duplicate with a global meter match — save directly to that meter,
       // no project selector needed. This is the fast path for "new bill for a
@@ -12811,6 +12823,7 @@ async function _dupBulkAction(action) {
   if (dupHandled) parts.push(dupHandled + ' ' + verb);
   if (saved) parts.push(saved + ' saved');
   if (skipped) parts.push(skipped + ' skipped');
+  if (stillNew) parts.push(stillNew + ' not stored yet (no saved bill for the period)');
   if (alreadyProcessed) parts.push(alreadyProcessed + ' already saved');
   if (held) parts.push(held + ' held for review');
   if (failed) parts.push(failed + ' failed');
@@ -12834,8 +12847,8 @@ async function _dupBulkAction(action) {
   // Setting it unconditionally true here after a PARTIAL save would disarm
   // both nets for the still-unsaved held bills, which exist only in memory —
   // exactly the "silently lost on navigation" failure this fix exists to
-  // prevent. Only mark saved when nothing was held.
-  window._pdfBillsSaved = held === 0;
+  // prevent. Only mark saved when nothing was held and no bill is still new.
+  window._pdfBillsSaved = held === 0 && stillNew === 0;
   if (udSelProjId && udSelBldgId) {
     renderUDDetail();
     renderUDProjList();
