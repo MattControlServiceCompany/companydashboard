@@ -262,8 +262,7 @@ function collectReportData(projId, buildingIds, reportDateStr, reportType, selec
   }
 
   // --- Contract info ---
-  const contractYears = parseInt(p.contractYears) || 3;
-  const escalation = parseFloat(p.escalation) || 0;
+  const { years: contractYears, escalation } = getContractTerms(p);
   const cscComp = _contract.cscPct; // null unless shared savings
   const clientPct = _contract.clientPct;
   const contractFirstYm = reportYMs._qStartMo ? reportYMs._qYear + '-' + String(reportYMs._qStartMo).padStart(2, '0') : reportStart;
@@ -3750,16 +3749,17 @@ function _rptQBenchmarkPage(n, d, f) {
     .map(function (b) {
       var bl = b.eui.baseline || 0,
         cur = b.eui.current || 0;
-      var ch = bl > 0 ? _rptEuiPct(bl, cur) : 0;
+      // A building with no area or no bills has no intensity: dashes, never 0.00 and -100%.
+      var ch = bl > 0 && cur > 0 ? _rptEuiPct(bl, cur) : null;
       return (
         '<tr><td>' +
         _escHtml(b.name) +
         '</td><td class="rpt-n">' +
-        _rptQN(b.sqft) +
+        (b.sqft > 0 ? _rptQN(b.sqft) : '-') +
         '</td><td class="rpt-n">' +
-        bl.toFixed(2) +
+        (bl > 0 ? bl.toFixed(2) : '-') +
         '</td><td class="rpt-n">' +
-        cur.toFixed(2) +
+        (cur > 0 ? cur.toFixed(2) : '-') +
         '</td>' +
         _rptQChangePctTd(ch) +
         '<td class="rpt-n">' +
@@ -6900,9 +6900,14 @@ function rptPageEUI(n, d) {
   });
   // A building the presented document printed a row for and the report has no data for keeps its printed row (after the report's buildings).
   const _euiBldgs = d.buildings.concat(_rptPresentedExtraBuildings(d));
-  // Sort buildings by current EUI ascending (best first)
+  // Sort buildings by current EUI ascending (best first). A building with no current EUI (no area, or no bills) has no rank: it is last, with
+  // dashes. A presented report keeps the order and the zeros it printed.
+  const unknownRank = d.printed ? 0 : Infinity;
+  const isShown = function (value) {
+    return value > 0 || !!d.printed;
+  };
   const sorted = _euiBldgs.slice().sort(function (a, b) {
-    return (a.eui.current || 0) - (b.eui.current || 0);
+    return (a.eui.current || unknownRank) - (b.eui.current || unknownRank) || 0;
   });
 
   // Only a record that holds the printed rankings table (rank cells) prints the document's Trend column.
@@ -6916,8 +6921,8 @@ function rptPageEUI(n, d) {
       const cbecs = b.eui.cbecs || 0;
       const cur = b.eui.current || 0;
       const bl = b.eui.baseline || 0;
-      const vsCbecs = _rptPVn(d, 'eui rankings', b.id, '', '', 'vs_cbecs_pct', cbecs > 0 ? ((cur - cbecs) / cbecs) * 100 : 0);
-      const vsCbecsClass = vsCbecs <= 0 ? 'rpt-g' : 'rpt-r';
+      const vsCbecs = _rptPVn(d, 'eui rankings', b.id, '', '', 'vs_cbecs_pct', isShown(cbecs) && isShown(cur) ? (cbecs > 0 ? ((cur - cbecs) / cbecs) * 100 : 0) : null);
+      const vsCbecsClass = vsCbecs === null ? '' : vsCbecs <= 0 ? 'rpt-g' : 'rpt-r';
       const eStarCell = b.eui.energyStar ? '<span style="color:var(--rpt-green);font-weight:700">Yes</span>' : '—';
       const cpSqft = _rptPVn(d, 'eui rankings', b.id, '', '', 'cost_per_sqft', b.sqft > 0 ? b.curCost / b.sqft : 0);
       const trendCell =
@@ -6931,7 +6936,7 @@ function rptPageEUI(n, d) {
       return (
         '<tr>' +
         '<td contenteditable="true">' +
-        _rptPVn(d, 'eui rankings', b.id, '', '', 'rank', i + 1) +
+        _rptPVn(d, 'eui rankings', b.id, '', '', 'rank', isShown(cur) ? i + 1 : '—') +
         '</td>' +
         '<td contenteditable="true">' +
         _escHtml(b.name || '—') +
@@ -6940,7 +6945,7 @@ function rptPageEUI(n, d) {
         _escHtml(b.type || '—') +
         '</td>' +
         '<td class="rpt-n" contenteditable="true">' +
-        $n(b.sqft) +
+        (isShown(b.sqft) ? $n(b.sqft) : '—') +
         '</td>' +
         '<td class="rpt-n" contenteditable="true">' +
         (bl > 0 ? bl.toFixed(1) : '—') +
@@ -6954,7 +6959,7 @@ function rptPageEUI(n, d) {
         '<td class="rpt-n ' +
         vsCbecsClass +
         '" contenteditable="true">' +
-        $p(vsCbecs) +
+        (vsCbecs === null ? '—' : $p(vsCbecs)) +
         '</td>' +
         '<td contenteditable="true">' +
         _escHtml(b.eui.percentile || '—') +
@@ -7116,7 +7121,7 @@ function rptPageEUI(n, d) {
     .map(function (b) {
       const bl = b.eui.baseline || 0;
       const cur = b.eui.current || 0;
-      const reduction = _rptPVn(d, 'eui trend', b.id, '', '', 'reduction_pct', bl > 0 ? ((bl - cur) / bl) * 100 : 0);
+      const reduction = _rptPVn(d, 'eui trend', b.id, '', '', 'reduction_pct', isShown(bl) && isShown(cur) ? (bl > 0 ? ((bl - cur) / bl) * 100 : 0) : null);
       const redClass = savingsSignColor(reduction, 1, 'rpt-g', 'rpt-r', '');
       const trendIcon =
         cur > 0 && bl > 0
@@ -7140,7 +7145,7 @@ function rptPageEUI(n, d) {
         '<td class="rpt-n ' +
         redClass +
         '" contenteditable="true">' +
-        $p(reduction) +
+        (reduction === null ? '—' : $p(reduction)) +
         '</td>' +
         '<td contenteditable="true">' +
         trendIcon +
@@ -9969,14 +9974,14 @@ function _rptQBuildingSummaryPage(n, d, b, f) {
   // The quarter site EUI of the building: the baseline Q3 against the actual Q3 (kBtu per ft2 of the quarter, not annualized),
   // computed once in collectReportData (b.euiQ, computeQuarterlyEUI).
   var eui = b.euiQ || {};
-  var euiCh = eui.baseline > 0 ? _rptEuiPct(eui.baseline, eui.current) : 0;
+  var euiCh = eui.baseline > 0 && eui.current > 0 ? _rptEuiPct(eui.baseline, eui.current) : null;
   var t3 =
     b.sqft > 0 && eui.baseline > 0
       ? '<div style="margin-top:4px"></div>' +
         _rptQTable(
           [40, 20, 20, 20],
           ['Site EUI, ' + qLbl + ' (kBtu/ft&sup2;, quarter)', 'Baseline ' + qLbl, 'Actual ' + qLbl, 'Use change (%)'],
-          '<tr><td>' + _escHtml(b.name) + '</td><td class="rpt-n">' + eui.baseline.toFixed(2) + '</td><td class="rpt-n">' + (eui.current || 0).toFixed(2) + '</td>' + _rptQChangePctTd(euiCh) + '</tr>',
+          '<tr><td>' + _escHtml(b.name) + '</td><td class="rpt-n">' + eui.baseline.toFixed(2) + '</td><td class="rpt-n">' + (eui.current > 0 ? eui.current.toFixed(2) : '-') + '</td>' + _rptQChangePctTd(euiCh) + '</tr>',
         )
       : '';
   var info = (b.sqft ? _rptQN(b.sqft) + ' ft&sup2;' : '') + (b.address ? (b.sqft ? ', ' : '') + _escHtml(b.address) : '');
@@ -10253,7 +10258,7 @@ function rptPageBuildingSummary(n, d, b, opts) {
     'px;background:var(--rpt-orange);border-radius:2px 2px 0 0"></div>' +
     '</div>' +
     '<div style="font-size:13px;font-weight:700;color:var(--rpt-orange)">' +
-    euiBl.toFixed(1) +
+    (euiBl > 0 ? euiBl.toFixed(1) : '—') +
     '</div>' +
     '<div style="font-size:10px;color:var(--rpt-page-text)">Baseline</div>' +
     '</div>' +
@@ -10267,7 +10272,7 @@ function rptPageBuildingSummary(n, d, b, opts) {
     'px;background:var(--rpt-green-dark);border-radius:2px 2px 0 0"></div>' +
     '</div>' +
     '<div style="font-size:13px;font-weight:700;color:var(--rpt-green-dark)">' +
-    euiCur.toFixed(1) +
+    (euiCur > 0 ? euiCur.toFixed(1) : '—') +
     '</div>' +
     '<div style="font-size:10px;color:var(--rpt-page-text)">Current</div>' +
     '</div>' +
@@ -11951,7 +11956,6 @@ function rptPageAppendixNormalization(n, d, appLetter) {
     return Math.round(v || 0).toLocaleString();
   };
 
-  var blStart = (d.project && d.project.blStart) || '—';
   var blStart = (d.project && d.project.blStart) || '—';
   var blEnd = (d.project && d.project.blEnd) || '—';
 

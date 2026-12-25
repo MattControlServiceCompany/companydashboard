@@ -1891,13 +1891,14 @@ function renderDetail(p) {
                     </label>
                     <label style="display:flex;flex-direction:column;gap:4px">
                       <span style="font-size:11px;font-weight:600;color:var(--text2);text-transform:uppercase;letter-spacing:.5px">Contract Years</span>
-                      <select class="fi" onchange="updateProjPerfSetting(${p.id},'contractYears',parseInt(this.value)||3)" style="width:120px;font-family:var(--mono)">
-                        ${[1, 2, 3, 4, 5, 6, 7, 8, 9, 10].map((y) => `<option value="${y}"${(p.contractYears || 3) === y ? ' selected' : ''}>${y} Year${y > 1 ? 's' : ''}</option>`).join('')}
+                      <select class="fi" onchange="updateProjPerfSetting(${p.id},'contractYears',parseInt(this.value)||undefined)" style="width:120px;font-family:var(--mono)">
+                        ${getContractTerms(p).missing.includes('contract years') ? '<option value="" selected>Not set</option>' : ''}
+                        ${[1, 2, 3, 4, 5, 6, 7, 8, 9, 10].map((y) => `<option value="${y}"${!getContractTerms(p).missing.includes('contract years') && getContractTerms(p).years === y ? ' selected' : ''}>${y} Year${y > 1 ? 's' : ''}</option>`).join('')}
                       </select>
                     </label>
                     <label style="display:flex;flex-direction:column;gap:4px">
                       <span style="font-size:11px;font-weight:600;color:var(--text2);text-transform:uppercase;letter-spacing:.5px">Utility Escalation % per Year</span>
-                      <input class="fi" type="number" min="0" max="20" step="0.1" value="${p.escalation || 0}" onchange="updateProjPerfSetting(${p.id},'escalation',parseFloat(this.value)||0)" style="width:120px;font-family:var(--mono)">
+                      <input class="fi" type="number" min="0" max="20" step="0.1" value="${p.escalation ?? ''}" placeholder="Not set" onchange="updateProjPerfSetting(${p.id},'escalation',parseFloat(this.value)||0)" style="width:120px;font-family:var(--mono)">
                     </label>
                   </div>
                 </div>

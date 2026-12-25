@@ -83,6 +83,16 @@ function _rptNotReadyReason(config, wx) {
   var emissionSections = ['environmentalImpact', 'boardSummary'];
   if (config.sections.some(function (key) { return emissionSections.indexOf(key) >= 0; }) && !projectEmissionsState(config.projId))
     return EMISSIONS_STATE_UNKNOWN + ' The emission figures of the report need it.';
+  // A report of a shared savings contract prints the contract years and the projection of the targets with the escalation.
+  var project = projects.find(function (p) { return String(p.id) === String(config.projId); });
+  var missingTerms = getProjectContract(project).type === 'sharedSavings' ? getContractTerms(project).missing : [];
+  if (missingTerms.length) return 'Enter the ' + missingTerms.join(' and the ') + ' in Project Settings. The contract type is Shared savings.';
+  // The report joins its meters, bills and history by the building name: two buildings with one name would share them.
+  var names = getUDBldgs(config.projId)
+    .filter(function (b) { return config.buildingIds.map(String).indexOf(String(b.id)) >= 0; })
+    .map(function (b) { return b.name; });
+  var twice = names.find(function (name, i) { return names.indexOf(name) !== i; });
+  if (twice) return 'Two buildings have the name "' + twice + '". Give each building its own name in Utility Data.';
   var missing = reportMissingInputs(config.projId, config.meterIds, config.buildingIds, range.startYm, range.endYm);
   if (missing.ok) return '';
   var loadError = wx && wx.errors && wx.errors.length ? ' Weather load error: ' + wx.errors.map(function (e) { return e.message; }).join('; ') + '.' : '';

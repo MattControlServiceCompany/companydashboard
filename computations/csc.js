@@ -85,6 +85,22 @@ function computeMultiYearCscTotals(annualTarget, escalationPct, contractYears, c
   return { totalSavings: totalSavings, totalCsc: totalCsc, totalClient: totalClient, years: years };
 }
 
+// getContractTerms(p) - { years, escalation, missing } of a project. The years are the number in Project Settings, or the whole years from the
+// contract start to its end. missing = the names of the terms that the project does not have (a report of a shared savings contract needs both).
+function getContractTerms(p) {
+  p = p || {};
+  var monthNumber = function (day) {
+    var parts = /^(\d{4})-(\d{2})/.exec(day || '');
+    return parts ? parts[1] * 12 + +parts[2] : NaN;
+  };
+  var years = parseInt(p.contractYears, 10) || Math.round((monthNumber(p.end) - monthNumber(p.start)) / 12) || 0;
+  var escalation = parseFloat(p.escalation);
+  var missing = [];
+  if (years < 1) missing.push('contract years');
+  if (!isFinite(escalation)) missing.push('utility escalation');
+  return { years: years < 1 ? 3 : years, escalation: isFinite(escalation) ? escalation : 0, missing: missing };
+}
+
 // contractYearOfPeriod(contractStart 'YYYY-MM-DD', contractYears, firstYm, lastYm) - the contract year (1 to contractYears) of a report
 // that covers the months firstYm to lastYm. It follows the months of the report, never today's date: a report of the past must not
 // change when the contract passes an anniversary. The quarterly actuals of a report cover the calendar year of its last month, so the

@@ -18,13 +18,14 @@ function sandbox(state) {
     document: { getElementById: (id) => els[id] || null },
     showToast: (t) => sb.toasts.push(t),
     getReportCoverage: () => state.cov,
-    getUDBldgs: () => [{ id: 'b', meters: [state.meter] }],
+    getUDBldgs: () => [{ id: 'b', name: 'Synth Hall', meters: [state.meter] }].concat(state.otherBuildings || []),
     getWeatherForBuilding: () => ({ byYm: state.wx }),
     _rptMeterEligible: () => '',
     _presentedApplied: () => [],
     billMonth: (b) => b.ym,
     weatherWaitingLabel: (y) => y.map((x) => ({ '2026-08': 'Aug 2026', '2026-09': 'Sep 2026' }[x] || x)).join(', '),
-    _rptV2ReadConfig: () => ({ projId: 1, reportType: state.type || 'quarterly', buildingIds: ['b'], meterIds: [], sections: state.sections || ['x'] }),
+    _rptV2ReadConfig: () => ({ projId: 1, reportType: state.type || 'quarterly', buildingIds: state.buildingIds || ['b'], meterIds: [], sections: state.sections || ['x'] }),
+    projects: [Object.assign({ id: 1 }, state.project)],
     projectEmissionsState: () => state.emissionsState,
     EMISSIONS_STATE_UNKNOWN: 'The state of the buildings is not known.',
     _rptSelectedPeriod: () => ({ quarter: 3, year: 2026 }),
@@ -32,6 +33,7 @@ function sandbox(state) {
   };
   vm.createContext(sb);
   vm.runInContext(fs.readFileSync(path.join(REPO, 'lib/date-helpers.js'), 'utf8'), sb);
+  vm.runInContext(fs.readFileSync(path.join(REPO, 'computations/csc.js'), 'utf8'), sb);
   vm.runInContext(fs.readFileSync(path.join(REPO, 'computations/report-data.js'), 'utf8'), sb);
   vm.runInContext('getReportCoverage = function () { return state.cov; }', sb); // the stub replaces the real coverage rule
   vm.runInContext('reportRequestRange = function () { return state.type ? null : { startYm: "2026-07", endYm: "2026-09" }; }', sb); // no fixed period for the other types
@@ -55,6 +57,31 @@ vm.runInContext('_rptGeneratePreviewNow({}, { added: [], errors: [] })', sb);
 assert(sb.collected === 0, 'collectReportData not called, so no report is built');
 assert(sb.els.rptV2BlockedMsg.style.display === '' && /Report not generated/.test(sb.els.rptV2BlockedMsg.textContent), 'message shown inline in the dialog');
 assert(/Weather data missing: Sep 2026/.test(sb.els.rptV2BlockedMsg.textContent), 'message names Sep 2026: ' + sb.els.rptV2BlockedMsg.textContent);
+
+console.log('--- a shared savings report needs the contract years and the escalation ---');
+const terms = { contractType: 'sharedSavings', start: '2025-12-17', end: '2028-12-17', escalation: 3.5 };
+[
+  ['years from the contract dates', terms, ''],
+  ['stored years, no dates', { contractType: 'sharedSavings', contractYears: 4, escalation: 0 }, ''],
+  ['no escalation', Object.assign({}, terms, { escalation: null }), 'Enter the utility escalation in'],
+  ['no years and no escalation', { contractType: 'sharedSavings', start: '2025-12-17' }, 'Enter the contract years and the utility escalation in'],
+  ['a fixed project needs none of them', { contractType: 'fixedProject' }, ''],
+].forEach(([name, project, message]) => {
+  const run = sandbox({ cov: complete, meter, wx: wxOf(), project });
+  vm.runInContext('_rptGeneratePreviewNow({}, { added: [], errors: [] })', run);
+  const text = run.els.rptV2BlockedMsg.textContent;
+  assert(message ? run.collected === 0 && text.includes(message) : run.collected === 1, name + ': ' + (message || 'the report is made') + ' (' + text + ')');
+});
+const termsOf = (project) => vm.runInContext('getContractTerms(' + JSON.stringify(project) + ')', sb);
+assert(termsOf(terms).years === 3 && termsOf(terms).escalation === 3.5, 'three years from the contract dates');
+assert(termsOf(Object.assign({ contractYears: 5 }, terms)).years === 5, 'the number in Project Settings is used first');
+
+console.log('--- two buildings of the report with one name ---');
+[[['b', 7], 0], [['b'], 1]].forEach(([buildingIds, built]) => {
+  const run = sandbox({ cov: complete, meter, wx: wxOf(), buildingIds, otherBuildings: [{ id: 7, name: 'Synth Hall', meters: [] }] });
+  vm.runInContext('_rptGeneratePreviewNow({}, { added: [], errors: [] })', run);
+  assert(run.collected === built && /Two buildings have the name "Synth Hall"/.test(run.els.rptV2BlockedMsg.textContent) === !built, buildingIds.length + ' selected: ' + (built ? 'the report is made' : 'no report, the message names the building'));
+});
 
 console.log('--- emission figures need the state of the buildings ---');
 [['environmentalImpact', '', 0], ['boardSummary', '', 0], ['environmentalImpact', 'KS', 1], ['x', '', 1]].forEach(([section, emissionsState, built]) => {
