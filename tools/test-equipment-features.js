@@ -44,7 +44,7 @@ ok(found(['oaRelativeHumidity', 'outdoorAirHumidity']).length === 0, 'outside ai
 ok(found(['auto_dehumidificationTemperatureActive']).length === 0, 'dehumidification is not a humidity sensor');
 ok(found(['humiditySetpoint', 'auto_highRelativeHumidity', 'auto_lowZoneHumidity']).length === 0, 'a humidity setpoint or alarm is not a humidity sensor');
 const auditNames = sb.EM_FEATURE_CONCEPTS.filter((c) => c.audit).map((c) => c.name);
-ok(auditNames.join() === 'Economizer,Fan speed/VFD,Electric heat,Hot-water heat,DX cooling,Chilled-water cooling,CO2,Zone temp', 'audit concepts are the original eight, in order', auditNames.join());
+ok(auditNames.join() === 'Economizer,Fan speed/VFD,Electric heat,Hot-water heat,DX cooling,Chilled-water cooling,CO2,Zone temperature', 'audit concepts are the original eight, in order', auditNames.join());
 ok(sb.EM_FEATURE_CONCEPTS.filter((c) => !c.audit).map((c) => c.name).join() === 'Humidity', 'Humidity is a Counts-only concept (never splits an audit group)');
 
 // ---- 2. motor speed ----

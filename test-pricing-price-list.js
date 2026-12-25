@@ -62,7 +62,7 @@ const CAT = {
     const cells = await page.$$eval('#pricing-pl-body-' + PID + ' tr td', (t) => t.map((x) => x.textContent));
     eq(cells, ['TM-300', 'Modbus Stat Std', 'Sensors', '$489.00', '$195.60', '$88.51'], 'row cells and money format');
     const hdr = await page.textContent('#pricing-pl-' + PID + ' > div:first-child');
-    eq(hdr, 'CSC price = 40% of list. Labor $170/hr.', 'header line from config');
+    eq(hdr, 'CSC price = 40% of list. Labor $170 per hour.', 'header line from config');
     await page.click('#pricing-pl-head-' + PID + ' th:nth-child(6)');
     eq(await page.$$eval('#pricing-pl-head-' + PID + ' th', (t) => t[5].textContent.indexOf('\u25B2') >= 0), true, 'sort arrow');
     await page.click('#pricing-pl-btn-' + PID);
