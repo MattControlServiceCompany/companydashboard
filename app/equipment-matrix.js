@@ -5408,7 +5408,10 @@ function emRenderToolbar(data, pid, projBadge) {
         pid +
         '\')" title="Import newer WebCTRL CSV exports. Existing equipment is kept and duplicates are skipped; nothing is removed." style="height:28px;font-size:11px">Re-Import CSVs</button>'
       : '') +
-    '<span id="em-backup-slot" style="display:inline-flex;align-items:center"></span>' + // the button "WebCTRL backup" and its line (app/bas-backup.js, this PC only)
+    '<span id="em-backup-slot" style="display:inline-flex;align-items:center"></span>' + // the button "WebCTRL backup" and its line (app/bas-backup.js)
+    '<button class="btn btn-ghost btn-sm" type="button" data-bm-window="' +
+    pid +
+    '" title="Energy models of the buildings of this project. Each user can open them." style="height:28px;font-size:11px">Building models</button>' + // app/building-model.js
     (data.rows && data.rows.length > 0
       ? '<button class="btn btn-ghost btn-sm" onclick="emOpenManageMappings(\'' +
         pid +

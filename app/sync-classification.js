@@ -123,6 +123,11 @@ const SyncClassification = (() => {
       note: 'project-calendar.js: en_cal_cfg_<pid> (feed address), en_cal_snap_<pid> (last copy of the feed), en_cal_hist_<pid> (sync history, merged by id). Shared by both users.',
     },
     {
+      pattern: 'en_building_models_',
+      prefix: true,
+      note: 'building-model.js: en_building_models_<pid> = { "<model id>": { name, buildingId, building, fileName, key, sha256, size, addedAt, addedBy } }, the energy models of the buildings; the file itself is in the site file store (pdf_blobs through pdf-sync, key models/<pid>/<sha256>). Shared by all users, merged by model id.',
+    },
+    {
       pattern: 'en_space_map_',
       prefix: true,
       note: 'space-map.js: en_space_map_<pid> = which BAS programs serve each calendar space (or Off-site), confirmed by the user. Shared by both users.',

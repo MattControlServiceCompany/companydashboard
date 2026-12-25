@@ -85,6 +85,7 @@ const RestoreMerge = (() => {
     [(k) => /^en_bas_(snap|hist|acthist|groups)_/.test(k), 'Calendar'],
     [(k) => /^en_bas_(schedhistory|auditevents)_/.test(k), 'BAS schedule history'],
     [(k) => k.indexOf('en_bas_') === 0, 'BAS trends'],
+    [(k) => k.indexOf('en_building_models_') === 0, 'Building models'],
     [(k) => k.indexOf('en_pricing_') === 0, 'Pricing'],
     [(k) => k.indexOf('en_report_') === 0, 'Reports'],
     [(k) => k.indexOf('en_agreement_') === 0, 'Service agreements'],

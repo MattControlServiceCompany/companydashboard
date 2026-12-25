@@ -104,23 +104,8 @@ const trendRows = [
 ].filter((cells, i) => !(PLANT && i === 2));
 // The shared file store: { <key>: base64 }. A key that is there already is not written again (the server never changes a key).
 const store = { files: new Map(), puts: [], failAfter: Infinity };
-/** The stand-ins for the upload and the download of app/core.js on one page. signedIn(false) = the gate of a user who is not signed in. */
-async function installStore(S) {
-  await S.page.exposeFunction('__storePut', (key, base64) => {
-    if (store.files.size >= store.failAfter) return { status: 'network-error' };
-    store.puts.push(key);
-    if (!store.files.has(key)) store.files.set(key, base64);
-    return { status: 'ok' };
-  });
-  await S.page.exposeFunction('__storeGet', (key) => store.files.get(key) || null);
-  await S.page.evaluate(() => {
-    window.__signedIn = true;
-    window.pictureStoreAvailable = () => window.__signedIn;
-    window._pdfUploadCommit = (key, base64) => window.__storePut(key, base64);
-    window._pdfDownload = (key) => window.__storeGet(key);
-  });
-}
-const signedIn = (S, on) => S.page.evaluate((value) => { window.__signedIn = value; }, on);
+const installStore = (S) => c.installFileStore(S, store);
+const signedIn = c.signedIn;
 /** Opens the review of the backup file of this computer: the window opens on the shared data when the record has it. */
 async function openReview(S) {
   await S.page.click('#em-backup-btn');

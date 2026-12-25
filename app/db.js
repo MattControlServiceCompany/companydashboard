@@ -1260,7 +1260,7 @@ const DB = (() => {
   };
   // The price list: one entry = one part. The prices of a part belong together, so a clash replaces the full entry.
   MERGE_ONLY_CONFIG.priceList = Object.assign({}, MERGE_ONLY_CONFIG.valueMap, { container: false });
-  const _valueMapKeys = /^(en_pricing_estimate_|en_bas_airsource_|en_bas_backup_|en_space_map_)/;
+  const _valueMapKeys = /^(en_pricing_estimate_|en_bas_airsource_|en_bas_backup_|en_building_models_|en_space_map_)/;
   // The ONE lookup for "is this key merged by id, and how".
   function _collectionCfg(key) {
     if (UNION_KEY_CONFIG[key]) return UNION_KEY_CONFIG[key];

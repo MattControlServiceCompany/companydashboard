@@ -171,4 +171,26 @@ const onlyKeys = (r, list) => JSON.stringify(keysOf(r)) === JSON.stringify(list.
 const rowsOf = (dump, pid) => ((pick(dump, MX(pid)) || {}).rows || []);
 const sameJson = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 
-module.exports = { installDialogs, download, readXlsx, toastText, s10, lib, seed, sleep, clone, bare, pick, makeChecker, enter, openProject, actDump, keysOf, short, PID, PID_B, PID_C, MX, COLS, EDITS, CMAPS, ZOOM_KEY, HEADER, BLDG_HALL, BLDG_ANNEX, UNITS, EXTRA_UNITS, csvFor, pointCount, gotoMatrix, btn, importFiles, dropFiles, ownerFacts, shownFacts, matrixKeys, onlyKeys, rowsOf, sameJson };
+// ---------------------------------------------------------------------------------------------------------------------------
+// The shared file store of the site as a list in the test program: store = { files: new Map(), puts: [], failAfter: Infinity }. Every page of one test
+// gets the same list. The stand-ins take the place of the upload and the download of app/core.js; a key that is there already is not written again
+// (the server never changes a key). signedIn(S, false) = the gate of a user who is not signed in.
+// ---------------------------------------------------------------------------------------------------------------------------
+async function installFileStore(S, store) {
+  await S.page.exposeFunction('__storePut', (key, base64) => {
+    if (store.files.size >= store.failAfter) return { status: 'network-error' };
+    store.puts.push(key);
+    if (!store.files.has(key)) store.files.set(key, base64);
+    return { status: 'ok' };
+  });
+  await S.page.exposeFunction('__storeGet', (key) => store.files.get(key) || null);
+  await S.page.evaluate(() => {
+    window.__signedIn = true;
+    window.pictureStoreAvailable = () => window.__signedIn;
+    window._pdfUploadCommit = (key, base64) => window.__storePut(key, base64);
+    window._pdfDownload = (key) => window.__storeGet(key);
+  });
+}
+const signedIn = (S, on) => S.page.evaluate((value) => { window.__signedIn = value; }, on);
+
+module.exports = { installFileStore, signedIn, installDialogs, download, readXlsx, toastText, s10, lib, seed, sleep, clone, bare, pick, makeChecker, enter, openProject, actDump, keysOf, short, PID, PID_B, PID_C, MX, COLS, EDITS, CMAPS, ZOOM_KEY, HEADER, BLDG_HALL, BLDG_ANNEX, UNITS, EXTRA_UNITS, csvFor, pointCount, gotoMatrix, btn, importFiles, dropFiles, ownerFacts, shownFacts, matrixKeys, onlyKeys, rowsOf, sameJson };
