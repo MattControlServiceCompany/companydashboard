@@ -16,7 +16,7 @@ const sb = {};
 vm.createContext(sb);
 vm.runInContext(fs.readFileSync(path.join(__dirname, '..', 'computations/pollution.js'), 'utf8'), sb);
 const F = vm.runInContext('EGRID_FACTORS', sb);
-const calc = (k, t, g, st) => vm.runInContext('calculatePollutionCredits', sb)(k, t, g, st || 'KS', 'lbs');
+const calc = (k, t, g, st) => vm.runInContext('calculatePollutionCredits', sb)(k, t, g, st || 'KS');
 
 // KS pinned to eGRID2023 rev 2 Table 3 (lb/MWh / 1000)
 ok(F.KS.co2 === 0.7282 && F.KS.ch4 === 0.000077 && F.KS.n2o === 0.000011, 'KS CO2/CH4/N2O match eGRID2023');

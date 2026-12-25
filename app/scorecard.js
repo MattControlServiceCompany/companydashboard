@@ -375,7 +375,7 @@ function renderBuildingScorecardPane(pane, b, projId) {
   // ── Pollution equivalents ──
   // Signed, as in the report and Energy Graphics: a fuel whose use rose subtracts from the avoided emissions. The owner gives
   // equivalents only for a net reduction.
-  var pollution = calculatePollutionCredits(kwhSaved, thermsSaved, propSaved, emissionsStateCode([b]), 'lbs');
+  var pollution = calculatePollutionCredits(kwhSaved, thermsSaved, propSaved, emissionsStateCode([b]));
   var emissionsRose = pollution.pollutants.co2 < 0;
   var cars = pollution.equivalents.carsRemoved;
   var trees = pollution.equivalents.treeSeedlings;

@@ -64,7 +64,7 @@ ok(/cars removed/.test(r.html), 'savings present: panel shows cars removed');
 ok(!/Savings data required/.test(r.html), 'savings present: no fallback message');
 ok(JSON.stringify(r.calls.unitYms) === JSON.stringify(r.calls.dollarYms), 'units and dollars use the same months');
 ok(r.calls.unitIn.b1['2026-03'].kwh === 20000, 'units are keyed by building and month');
-const pc = r.sb.calculatePollutionCredits(120000, 600, 0, 'KS', 'lbs');
+const pc = r.sb.calculatePollutionCredits(120000, 600, 0, 'KS');
 ok(pc.equivalents.carsRemoved > 0, 'pollution factors give cars for 120000 kWh');
 const cars = new RegExp('<strong>' + r.sb._scFmtN(pc.equivalents.carsRemoved) + '</strong><span>cars removed').test(r.html);
 ok(cars, 'cars shown = calculatePollutionCredits for the 6-month kWh and therms total');

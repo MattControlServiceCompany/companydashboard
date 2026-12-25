@@ -226,51 +226,7 @@ function emissionsStateCode(records) {
   return 'KS';
 }
 
-function calculatePollutionCredits(kwhSaved, thermsSaved, propaneGalSaved, stateCode, unit) {
-  unit = unit || 'lbs';
-
-  if (unit === 'mt') {
-    // Metric ton mode (used by PDF export)
-    var elec = EGRID_FACTORS[stateCode] || EGRID_FACTORS['KS'];
-    var gasMMBtu = thermsSaved * GAS_THERM_TO_MMBTU;
-    var propMMBtu = propaneGalSaved * PROPANE_GAL_TO_MMBTU;
-
-    // CO2 in metric tons from each fuel
-    var elecCO2mt = (kwhSaved * elec.co2) / LBS_PER_METRIC_TON;
-    var gasCO2mt = (gasMMBtu * GAS_FACTORS.co2) / LBS_PER_METRIC_TON;
-    var propCO2mt = (propMMBtu * PROPANE_FACTORS.co2) / LBS_PER_METRIC_TON;
-
-    // CH4 and N2O in metric tons
-    var elecCH4mt = (kwhSaved * elec.ch4) / LBS_PER_METRIC_TON;
-    var gasCH4mt = (gasMMBtu * GAS_FACTORS.ch4) / LBS_PER_METRIC_TON;
-    var propCH4mt = (propMMBtu * PROPANE_FACTORS.ch4) / LBS_PER_METRIC_TON;
-    var totalCH4mt = elecCH4mt + gasCH4mt + propCH4mt;
-
-    var elecN2Omt = (kwhSaved * elec.n2o) / LBS_PER_METRIC_TON;
-    var gasN2Omt = (gasMMBtu * GAS_FACTORS.n2o) / LBS_PER_METRIC_TON;
-    var propN2Omt = (propMMBtu * PROPANE_FACTORS.n2o) / LBS_PER_METRIC_TON;
-    var totalN2Omt = elecN2Omt + gasN2Omt + propN2Omt;
-
-    var totalCO2mt = elecCO2mt + gasCO2mt + propCO2mt;
-    var totalCO2e = totalCO2mt + GWP_CH4 * totalCH4mt + GWP_N2O * totalN2Omt;
-    var lbsCO2 = totalCO2mt * LBS_PER_METRIC_TON;
-
-    var eq = EQUIV_PER_MT_CO2E;
-    return {
-      totalCO2: totalCO2e,
-      lbsCO2: lbsCO2,
-      equivalents: {
-        treeSeedlings: Math.round(Math.abs(totalCO2mt) * eq.treeSeedlings),
-        carsRemoved: Math.abs(totalCO2mt * eq.carsRemoved),
-        households: Math.abs(totalCO2mt * eq.households),
-        acresForest: Math.abs(totalCO2mt * eq.acresForest),
-      },
-      stateCode: stateCode,
-      inputs: { kwhSaved: kwhSaved, thermsSaved: thermsSaved, propaneGalSaved: propaneGalSaved },
-    };
-  }
-
-  // Default: lbs mode
+function calculatePollutionCredits(kwhSaved, thermsSaved, propaneGalSaved, stateCode) {
   var elec = EGRID_FACTORS[stateCode] || EGRID_FACTORS['KS'];
   var gasMMBtu = thermsSaved * GAS_THERM_TO_MMBTU;
   var propMMBtu = propaneGalSaved * PROPANE_GAL_TO_MMBTU;
