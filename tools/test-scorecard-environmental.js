@@ -43,6 +43,9 @@ function render(unitsByYM, byYM, building) {
     ].join('\n'),
     Object.assign(sb, { __calls: calls }),
   );
+  sb.sget = () => [{ id: 1 }];
+  sb.getUDBldgs = () => [];
+  vm.runInContext(fnSource('app/utility-data.js', 'zipFromAddressText') + fnSource('app/utility-data.js', 'projectEmissionsState'), sb);
   const src = fs.readFileSync(path.join(REPO, 'app/scorecard.js'), 'utf8');
   vm.runInContext(src, sb, { filename: 'app/scorecard.js' });
   const pane = { innerHTML: '' };
@@ -78,6 +81,10 @@ r = render(month1(-16130, 9380), { '2026-01': 900 });
 ok(/<strong>10<\/strong><span>cars removed/.test(r.html) && /<strong>741<\/strong><span>trees planted/.test(r.html), 'electricity up, gas down: the signed net gives 10 cars and 741 trees');
 r = render(month1(120000, 0), { '2026-01': 900 }, { state: '', addr: '1 Main St, Sampletown, MO 64000' });
 ok(new RegExp('<strong>' + r.sb._scFmtN(r.sb.calculatePollutionCredits(120000, 0, 0, 'MO').equivalents.carsRemoved) + '</strong><span>cars removed').test(r.html), 'a building with a Missouri address uses the Missouri factors');
+
+ok(!/state of the buildings is not known/.test(r.html), 'state known: no note');
+r = render(month1(120000, 0), { '2026-01': 900 }, { state: '', addr: '1 Main St' });
+ok(/state of the buildings is not known[^<]*ZIP code/.test(r.html), 'no state and no ZIP: the panel says so and what to enter');
 
 r = render({}, {});
 ok(/Savings data required/.test(r.html), 'no savings: fallback message still shows');

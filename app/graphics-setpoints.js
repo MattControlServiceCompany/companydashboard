@@ -1443,12 +1443,11 @@ function egfxRefresh(projId) {
     const _pcEl = document.getElementById(`egfx-pollcalc-content-${projId}`);
     if (_pcEl) {
       if (totalBlKwh > 0 || totalBlGas > 0 || totalBlPropane > 0) {
-        const _stateCode = emissionsStateCode([p].concat(getUDBldgs(projId)));
         const _pc = calculatePollutionCredits(
           kwhSaved,
           gasSaved,
           propSaved,
-          _stateCode,
+          projectEmissionsState(projId),
         );
         const _pol = _pc.pollutants;
         const _eq = _pc.equivalents;
@@ -1510,11 +1509,13 @@ function egfxRefresh(projId) {
             : '') +
           '<div style="font-size:11px;color:var(--text3);line-height:1.6">' +
           'Source: ' +
-          emissionsSourceLine(_stateCode) +
+          emissionsSourceLine(_pc.stateCode) +
           '<br>' +
           'State: <strong>' +
-          _stateCode +
-          '</strong><br>' +
+          _pc.stateCode +
+          '</strong>' +
+          (_pc.stateKnown ? '' : '. <span style="color:var(--warn)">' + EMISSIONS_STATE_UNKNOWN + ' Until then the figures use the factors of Kansas.</span>') +
+          '<br>' +
           energyUseChangeLine(kwhSaved, gasSaved, propSaved) +
           '</div>';
       } else {

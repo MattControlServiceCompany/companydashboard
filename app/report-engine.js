@@ -775,7 +775,7 @@ function collectReportData(projId, buildingIds, reportDateStr, reportType, selec
   }
 
   // --- Pollution credits ---
-  const stateCode = emissionsStateCode([p].concat(getUDBldgs(projId)));
+  const stateCode = projectEmissionsState(projId);
   // Signed net: a commodity whose use rose subtracts from the avoided emissions. The Energy Graphics
   // box (graphics-setpoints.js) calls the same function with the same signed inputs.
   const pollution = calculatePollutionCredits(totKwhSaved, totThermsSaved, totPropaneSaved, stateCode);

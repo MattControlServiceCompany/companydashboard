@@ -79,6 +79,10 @@ function _rptPreviewNotes(data, wx) {
 // earlier: the reason names the last complete month.
 function _rptNotReadyReason(config, wx) {
   var range = reportRequestRange(_rptSelectedPeriod(config)) || {};
+  // Two sections print emission figures: they need the state of the buildings.
+  var emissionSections = ['environmentalImpact', 'boardSummary'];
+  if (config.sections.some(function (key) { return emissionSections.indexOf(key) >= 0; }) && !projectEmissionsState(config.projId))
+    return EMISSIONS_STATE_UNKNOWN + ' The emission figures of the report need it.';
   var missing = reportMissingInputs(config.projId, config.meterIds, config.buildingIds, range.startYm, range.endYm);
   if (missing.ok) return '';
   var loadError = wx && wx.errors && wx.errors.length ? ' Weather load error: ' + wx.errors.map(function (e) { return e.message; }).join('; ') + '.' : '';

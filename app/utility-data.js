@@ -804,6 +804,13 @@ function getCustomerBuildings(customerId) {
   return (utilityData[customerId] || (utilityData[customerId] = { buildings: [] })).buildings;
 }
 
+// projectEmissionsState(projId, building): the state of the emission factors (emissionsStateCode, computations/pollution.js) from the
+// building (when given), the project and the buildings of the project, in this order. '' = not known.
+function projectEmissionsState(projId, building) {
+  const project = (sget('en_projects', []) || []).find((p) => String(p.id) === String(projId));
+  return emissionsStateCode([building, project].filter(Boolean).concat(getUDBldgs(projId)));
+}
+
 // Every project under `customerId` that has `bldgId` in its own scope.buildingIds --
 // used by the 6 cross-project functions inside this file (Export modal, Bills-settings,
 // Export-All-CSV) that legitimately need "once per project," and nowhere else.

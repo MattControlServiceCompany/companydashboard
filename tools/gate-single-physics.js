@@ -104,7 +104,8 @@ const CONSTANT_RULES = [
   [NUM('1,194'), 'Btu per lb of district steam (BTU_PER_LB_DISTRICT_STEAM)'],
   [NUM('11.94'), 'therms per thousand lb district steam (THERMS_PER_THOUSAND_LB_DISTRICT_STEAM)'],
   [NUM('970.3'), 'Btu per lb of steam (BTU_PER_LB_STEAM)'],
-  [NUM('970'), 'Btu per lb of steam (BTU_PER_LB_STEAM)'],
+  // "970-979 OR" is a range of ZIP code prefixes (ZIP_PREFIX_STATES, computations/pollution.js), not a number of a calculation.
+  [new RegExp(NUM('970').source + '(?!-979 OR)'), 'Btu per lb of steam (BTU_PER_LB_STEAM)'],
   [NUM('0.0097'), 'therm per lb of steam (THERMS_PER_LB_STEAM)'],
   [NUM('0.00970'), 'therm per lb of steam (THERMS_PER_LB_STEAM)'],
   [NUM('34.5'), 'lb/h steam per boiler hp (LB_STEAM_PER_HR_PER_BHP)'],

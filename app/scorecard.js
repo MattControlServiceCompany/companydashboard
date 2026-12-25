@@ -375,7 +375,7 @@ function renderBuildingScorecardPane(pane, b, projId) {
   // ── Pollution equivalents ──
   // Signed, as in the report and Energy Graphics: a fuel whose use rose subtracts from the avoided emissions. The owner gives
   // equivalents only for a net reduction.
-  var pollution = calculatePollutionCredits(kwhSaved, thermsSaved, propSaved, emissionsStateCode([b]));
+  var pollution = calculatePollutionCredits(kwhSaved, thermsSaved, propSaved, projectEmissionsState(projId, b));
   var emissionsRose = pollution.pollutants.co2 < 0;
   var cars = pollution.equivalents.carsRemoved;
   var trees = pollution.equivalents.treeSeedlings;
@@ -558,6 +558,7 @@ function renderBuildingScorecardPane(pane, b, projId) {
         '</div>'
       );
     })() +
+    (pollution.stateKnown ? '' : '<div style="font-size:11px;color:var(--warn);line-height:1.4">' + EMISSIONS_STATE_UNKNOWN + ' Until then the figures use the factors of Kansas.</div>') +
     '<div style="margin-top:10px;font-size:10px;color:var(--text3);line-height:1.4">Based on EPA emissions equivalency factors. Savings are cumulative post-baseline.</div>' +
     '</div>' +
     '</div>' + // sc-bottom-row

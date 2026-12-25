@@ -5,6 +5,7 @@
 const fs = require('fs');
 const path = require('path');
 const vm = require('vm');
+const { fnSource } = require('./bill-flags-sandbox.js');
 let fails = 0;
 const ok = (c, m) => {
   console.log((c ? 'PASS ' : 'FAIL ') + m);
@@ -15,6 +16,7 @@ const near = (a, b, tol) => Math.abs(a - b) <= tol;
 const sb = {};
 vm.createContext(sb);
 vm.runInContext(fs.readFileSync(path.join(__dirname, '..', 'computations/pollution.js'), 'utf8'), sb);
+vm.runInContext(fnSource('app/utility-data.js', 'zipFromAddressText') + fnSource('app/utility-data.js', 'projectEmissionsState'), sb);
 const F = vm.runInContext('EGRID_FACTORS', sb);
 const calc = (k, t, g, st) => vm.runInContext('calculatePollutionCredits', sb)(k, t, g, st || 'KS');
 
@@ -63,7 +65,24 @@ const stateOf = (records) => vm.runInContext('emissionsStateCode', sb)(records);
 ok(stateOf([{ addr: '1 Main St NE, Sampletown, MO 64000' }]) === 'MO', 'state: the code before the ZIP, not the street direction NE');
 ok(stateOf([{ addr: '' }, { state: 'mo ' }, { state: 'KS' }]) === 'MO', 'state: a project with no address takes the state of its first building that has one');
 ok(stateOf([{ addr: '1 Main St, Sampletown, KS' }, { state: 'MO' }]) === 'KS', 'state: the project address comes first');
-ok(stateOf([{ addr: '1 Main St' }]) === 'KS' && stateOf([]) === 'KS', 'state: Kansas when no record has one (the source line prints the name)');
+ok(stateOf([{ addr: '1 Main St' }]) === '' && stateOf([]) === '', 'state: not known when no record has one, never a silent Kansas');
+ok(stateOf([{ addr: '1 Main St', zip: '64105' }]) === 'MO' && stateOf([{ addr: '1 Main St, Sampletown, Missouri 64105-1234' }]) === 'MO', 'state: from the ZIP field, or the ZIP at the end of the address');
+ok(stateOf([{ addr: '1 Main St NE, Sampletown', zip: '66061' }]) === 'KS' && stateOf([{ addr: '1 Main St NW, Sampletown' }]) === '', 'state: the ZIP wins over a street direction; NW is not a state');
+ok(stateOf([{ addr: '1 Dock Rd, Sampletown, NY 06390' }]) === 'NY', 'state: the code before the ZIP wins over the ZIP prefix (a ZIP at a state line)');
+ok(stateOf([{ addr: '1 Main St', zip: '09012' }, { zip: '20500' }]) === 'DC', 'state: a military ZIP has no state; the next record gives it');
+const zipState = vm.runInContext('stateOfZip', sb);
+[['66061', 'KS'], ['64050', 'MO'], ['73960', 'OK'], ['00901', 'PR'], ['01810', 'MA'], ['99501', 'AK'], ['6606', ''], ['660611', ''], ['', ''], [null, ''], [66061, 'KS']].forEach((c) => ok(zipState(c[0]) === c[1], 'ZIP ' + c[0] + ' -> ' + (c[1] || 'not known')));
+const ranges = vm.runInContext('ZIP_PREFIX_STATES', sb).split(',');
+ok(ranges.every((r, i) => /^\d{3}-\d{3} [A-Z]{2}$/.test(r) && r.slice(0, 3) <= r.slice(4, 7) && (!i || ranges[i - 1].slice(4, 7) < r.slice(0, 3)) && F[r.slice(8)]), 'the ZIP ranges are in order, do not overlap, and each state has factors');
+ok(Object.keys(F).every((s) => ranges.some((r) => r.slice(8) === s)), 'each state of the factor table has a ZIP range');
+// the building, then the project, then the other buildings
+Object.assign(sb, { sget: () => [{ id: 7, addr: '' }], getUDBldgs: () => [{ zip: '' }, { zip: '64050' }] });
+const projectState = vm.runInContext('projectEmissionsState', sb);
+ok(projectState('7') === 'MO' && projectState(7, { zip: '66061' }) === 'KS' && projectState(7, { zip: '' }) === 'MO', 'project state: the building first, else the project and its buildings');
+sb.getUDBldgs = () => [{ addr: '1 Main St' }];
+ok(projectState(7) === '' && projectState(8) === '', 'project state: not known');
+const noState = calc(1000, 0, 0, ' ');
+ok(noState.stateKnown === false && noState.stateCode === 'KS' && near(noState.pollutants.co2, 728.2, 0.01) && calc(1000, 0, 0, 'MO').stateKnown === true, 'not known: the factors of Kansas and stateKnown false');
 
 // signed net: no clamp; equivalents only for avoided emissions
 const neg = calc(-1000, 0, 0);

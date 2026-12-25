@@ -90,6 +90,8 @@ var US_STATE_NAMES = {
   WI: 'Wisconsin',
   WY: 'Wyoming',
 };
+// What the site says when no building of a project has a state.
+var EMISSIONS_STATE_UNKNOWN = 'The state of the buildings is not known. Enter the ZIP code of a building on the Utility Data page (Edit Building).';
 // The one source line printed with emission figures (report and site).
 function emissionsSourceLine(stateCode) {
   return EGRID_SOURCE_LABEL + ', ' + (US_STATE_NAMES[stateCode] || stateCode) + ' (electricity); ' + ONSITE_FUEL_SOURCE_LABEL + ' (natural gas, propane)';
@@ -210,24 +212,51 @@ function _equivalentsOf(mt) {
   };
 }
 
-// The state of the electricity emission factors: the first of the records (project or building, the most important one first)
-// that has a state or an address with a state code. A record with none is passed over; with no state at all it is Kansas, and
-// emissionsSourceLine prints the state name beside the figures. The last code of an address counts ("100 Main St NE, Topeka, KS 66603").
-function emissionsStateCode(records) {
-  for (var i = 0; i < records.length; i++) {
-    var rec = records[i];
-    var state = String(rec.state || '').trim().toUpperCase();
-    if (EGRID_FACTORS[state]) return state;
-    var codes = (String(rec.addr || '').match(/\b[A-Z]{2}\b(?=\s*\d{5}|\s*,|\s*$)/g) || []).filter(function (code) {
-      return EGRID_FACTORS[code];
-    });
-    if (codes.length) return codes[codes.length - 1];
-  }
-  return 'KS';
+// The state of each range of ZIP code prefixes (the first three digits). Source: U.S. Census Bureau, 2020 ZIP code tabulation area to
+// county relationship file: the state of 33,775 of its 33,791 ZIP codes. The other 16 are at a state line and have the prefix of the
+// next state; an address with a state code before the ZIP ("..., NY 06390") is read first.
+var ZIP_PREFIX_STATES =
+  '006-007 PR,009-009 PR,010-027 MA,028-029 RI,030-038 NH,039-049 ME,050-054 VT,056-059 VT,060-069 CT,070-089 NJ,100-149 NY,150-196 PA,' +
+  '197-199 DE,200-200 DC,201-201 VA,202-205 DC,206-219 MD,220-246 VA,247-268 WV,270-289 NC,290-299 SC,300-319 GA,320-349 FL,350-369 AL,' +
+  '370-385 TN,386-397 MS,398-398 GA,400-427 KY,430-458 OH,460-479 IN,480-499 MI,500-528 IA,530-549 WI,550-567 MN,570-577 SD,580-588 ND,' +
+  '590-599 MT,600-629 IL,630-658 MO,660-679 KS,680-693 NE,700-714 LA,716-729 AR,730-749 OK,750-799 TX,800-816 CO,820-831 WY,832-838 ID,' +
+  '840-847 UT,850-865 AZ,870-884 NM,890-898 NV,900-961 CA,967-968 HI,970-979 OR,980-994 WA,995-999 AK';
+// stateOfZip(zip): the state code of a ZIP code ("66061", "66061-1234"), or '' when the text is not a ZIP code or its prefix is not listed.
+function stateOfZip(zip) {
+  var digits = /^\s*(\d{3})\d{2}(?:-\d{4})?\s*$/.exec(String(zip == null ? '' : zip));
+  if (!digits) return '';
+  var range = ZIP_PREFIX_STATES.split(',').find(function (entry) {
+    return digits[1] >= entry.slice(0, 3) && digits[1] <= entry.slice(4, 7);
+  });
+  return range ? range.slice(8) : '';
 }
 
+// The state of the electricity emission factors: the first of the records (project or building, the most important one first) that has
+// a state. Of one record, in this order: its state, the state code before the ZIP of its address, its ZIP code (the field, else the
+// end of the address), another state code in the address (the last one counts: "100 Main St NE, Topeka, KS"). A code with no emission
+// factors ("100 Main St NW, Olathe") is not a state. '' = no record has a state: the caller says so, the figures never pass as known.
+function emissionsStateCode(records) {
+  for (var i = 0; i < records.length; i++) {
+    var record = records[i];
+    var address = String(record.addr || '');
+    var beforeZip = /\b([A-Z]{2})\s*\d{5}(?:-\d{4})?\s*$/.exec(address);
+    var codes = address.match(/\b[A-Z]{2}\b(?=\s*\d{5}|\s*,|\s*$)/g) || [];
+    var state = [String(record.state || '').trim().toUpperCase(), beforeZip ? beforeZip[1] : '', stateOfZip(record.zip), stateOfZip(zipFromAddressText(address))]
+      .concat(codes.reverse())
+      .find(function (code) {
+        return EGRID_FACTORS[code];
+      });
+    if (state) return state;
+  }
+  return '';
+}
+
+// With a state that is not known the electricity factors are those of Kansas and stateKnown is false: the site shows a note, and a
+// report with these figures is not made (_rptNotReadyReason, app/report-preview.js).
 function calculatePollutionCredits(kwhSaved, thermsSaved, propaneGalSaved, stateCode) {
-  var elec = EGRID_FACTORS[stateCode] || EGRID_FACTORS['KS'];
+  var stateKnown = !!EGRID_FACTORS[stateCode];
+  if (!stateKnown) stateCode = 'KS';
+  var elec = EGRID_FACTORS[stateCode];
   var gasMMBtu = thermsSaved * GAS_THERM_TO_MMBTU;
   var propMMBtu = propaneGalSaved * PROPANE_GAL_TO_MMBTU;
 
@@ -258,6 +287,7 @@ function calculatePollutionCredits(kwhSaved, thermsSaved, propaneGalSaved, state
     increaseEquivalents: increaseEquivalents,
     co2eMT: co2eMT,
     stateCode: stateCode,
+    stateKnown: stateKnown,
     inputs: { kwhSaved: kwhSaved, thermsSaved: thermsSaved, propaneGalSaved: propaneGalSaved },
   };
 }

@@ -24,7 +24,9 @@ function sandbox(state) {
     _presentedApplied: () => [],
     billMonth: (b) => b.ym,
     weatherWaitingLabel: (y) => y.map((x) => ({ '2026-08': 'Aug 2026', '2026-09': 'Sep 2026' }[x] || x)).join(', '),
-    _rptV2ReadConfig: () => ({ projId: 1, reportType: state.type || 'quarterly', buildingIds: ['b'], meterIds: [], sections: ['x'] }),
+    _rptV2ReadConfig: () => ({ projId: 1, reportType: state.type || 'quarterly', buildingIds: ['b'], meterIds: [], sections: state.sections || ['x'] }),
+    projectEmissionsState: () => state.emissionsState,
+    EMISSIONS_STATE_UNKNOWN: 'The state of the buildings is not known.',
     _rptSelectedPeriod: () => ({ quarter: 3, year: 2026 }),
     collectReportData: () => { sb.collected++; return null; },
   };
@@ -53,6 +55,13 @@ vm.runInContext('_rptGeneratePreviewNow({}, { added: [], errors: [] })', sb);
 assert(sb.collected === 0, 'collectReportData not called, so no report is built');
 assert(sb.els.rptV2BlockedMsg.style.display === '' && /Report not generated/.test(sb.els.rptV2BlockedMsg.textContent), 'message shown inline in the dialog');
 assert(/Weather data missing: Sep 2026/.test(sb.els.rptV2BlockedMsg.textContent), 'message names Sep 2026: ' + sb.els.rptV2BlockedMsg.textContent);
+
+console.log('--- emission figures need the state of the buildings ---');
+[['environmentalImpact', '', 0], ['boardSummary', '', 0], ['environmentalImpact', 'KS', 1], ['x', '', 1]].forEach(([section, emissionsState, built]) => {
+  sb = sandbox({ cov: complete, meter, wx: wxOf(), sections: [section], emissionsState });
+  vm.runInContext('_rptGeneratePreviewNow({}, { added: [], errors: [] })', sb);
+  assert(sb.collected === built && /state of the buildings is not known/.test(sb.els.rptV2BlockedMsg.textContent) === !built, 'section ' + section + ', state "' + emissionsState + '": ' + (built ? 'the report is built' : 'no report, the dialog says why'));
+});
 
 console.log('--- missing baseline month HDD: no report, message names the baseline month ---');
 sb = sandbox({ cov: complete, meter, wx: wxOf({ '2025-08': { hdd: null, cdd: 3 } }) });
