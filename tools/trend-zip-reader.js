@@ -11,7 +11,7 @@
 //   GET /trend-zips/file?name=<name>  -> the zip bytes (name must be in the list; no path parts)
 //   GET /point-lists/list             -> { files: [{ name, size, mtime }] }   (WebCTRL point list reports "report<13 digits>*.csv" in the folder, no sub folder; the VAV Check page reads them)
 //   GET /point-lists/file?name=<name> -> the CSV text (name must be in the list; no path parts)
-//   /backup/...                       -> the WebCTRL full backup part (tools/webctrl-backup-reader.js): list, build the pack, pack files, pictures.
+//   /backup/...                       -> the WebCTRL full backup part (tools/webctrl-backup-reader.js): list, build the pack, pack files, pictures, the files for the shared store.
 //     Config: "backupFolder" and "backupPackFolder" in the same JSON file (env CH_BACKUP_DIR, CH_BACKUP_PACK_DIR). Not set = "not set", the rest works as before.
 'use strict';
 const fs = require('fs');
@@ -121,7 +121,13 @@ function createReaderServer(folder, backupSettings) {
           stream.on('error', () => res.destroy());
           stream.pipe(res);
         };
-        backup.handle(req, url, (status, body) => sendJson(res, status, body, origin), sendFile);
+        const sendBytes = (bytes, contentType) => {
+          const headers = { 'Content-Type': contentType, 'Content-Length': bytes.length, 'Cache-Control': 'no-store' };
+          if (origin) headers['Access-Control-Allow-Origin'] = origin;
+          res.writeHead(200, headers);
+          res.end(bytes);
+        };
+        backup.handle(req, url, (status, body) => sendJson(res, status, body, origin), sendFile, sendBytes);
         return;
       }
       const kindPrefix = Object.keys(KINDS).filter((prefix) => url.pathname.indexOf(prefix) === 0)[0];

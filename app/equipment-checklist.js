@@ -1276,7 +1276,7 @@ function ecOpenPictures(index) {
   var item = _ecPicLists[index];
   if (!item) return;
   var pid = window._emActivePid;
-  var held = item.backup ? {} : _ecHeldPictures(pid); // a picture of the WebCTRL backup is not in the site store: it comes from the reader
+  var held = item.backup ? {} : _ecHeldPictures(pid); // a picture of the WebCTRL backup has its own list in the shared file store (app/bas-backup.js)
   var old = document.getElementById('ec-viewer');
   if (old) old.remove();
   _ecViewerCell = item.rowId ? { rowId: item.rowId, kind: item.kind } : null;
@@ -1295,7 +1295,7 @@ function ecOpenPictures(index) {
   var addMore = item.rowId ? '<div style="margin-bottom:10px"><button type="button" class="btn btn-ghost btn-sm" data-ec-addmore style="height:28px;font-size:11px;font-weight:700">Add more</button></div>' : '';
   document.body.insertAdjacentHTML(
     'beforeend',
-    '<div id="ec-viewer" class="modal-bg open"><div class="modal" style="width:900px;max-width:95vw;max-height:92vh;overflow:hidden"><div class="modal-hdr"><div class="modal-title">' + _escHtml(item.title) +
+    '<div id="ec-viewer" class="modal-bg open"' + (item.backup ? ' style="z-index:1250"' : '') + '><div class="modal" style="width:900px;max-width:95vw;max-height:92vh;overflow:hidden"><div class="modal-hdr"><div class="modal-title">' + _escHtml(item.title) +
       '</div><button class="modal-x" type="button" data-ec-close aria-label="Close">&#10005;</button></div><div class="modal-body" style="flex:1 1 auto;min-height:0;overflow:auto;padding:14px 20px">' + addMore + figures + '</div></div></div>'
   );
   if (item.backup) return BasBackup.fillFigures(item);
@@ -1309,7 +1309,7 @@ function ecOpenPictures(index) {
   });
 }
 
-/** Opens the viewer for pictures of the WebCTRL backup. item = { title, pictures: [{ file, page }], backup: { file } }. Nothing is stored; no Remove, no Add more. */
+/** Opens the viewer for pictures of the WebCTRL backup. item = { title, pictures: [{ file, page }], backup: { share } }, on top of the window "WebCTRL backup". Nothing is stored; no Remove, no Add more. */
 function ecOpenBackupPictures(item) {
   _ecPicLists.push(Object.assign({ rowId: null, kind: null }, item));
   ecOpenPictures(_ecPicLists.length - 1);

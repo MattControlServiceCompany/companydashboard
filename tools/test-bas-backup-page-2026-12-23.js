@@ -1,10 +1,15 @@
 // tools/test-bas-backup-page-2026-12-23.js - the WebCTRL backup import on the real page (backlog 21142d60). Real headless Chromium, the real site files,
 // the REAL reader (tools/trend-zip-reader.js) on 127.0.0.1 with a SYNTHETIC pack ("Test Building 1", "Room 101 - VAV-1"; no client data), every request to
-// another host aborted by the harness. The page asks the reader address 127.0.0.1:8899: that one address is sent on to the test reader here.
+// another host aborted by the harness. The page asks the reader address 127.0.0.1:8899: that one address is sent on to the test reader here. The shared
+// file store is a list in this program (stand-ins for the upload and the download of app/core.js): every page of the test reads and writes the same one.
 //   1 the button and the "found, not imported yet" line; opening and the review write nothing   2 the review: server, date, counts, the building map
-//   3 Import: ONE save for the matrix, ONE for the air handler links, ONE for the record; only the empty path is filled; no row added
-//   4 the second review has nothing to import   5 Checklist: Backup (n) cells, Still to get, summary line, program line   6 the viewer from the reader
-//   7 the unit details hold the backup date   8 the tree shows the areas   9 no sideways scroll at 1920, 1366 and 963
+//   2b Import is off for a user who is not signed in   3a an import that stops saves nothing and goes on where it stopped
+//   3 Import: ONE save for the matrix, ONE for the air handler links, ONE for the record, each for all users although the click is minutes old; only the
+//     empty path is filled; no row added   4 the second review has nothing to import; a record with no stored files is offered again
+//   From here on the reader does not run. 5 Checklist: Backup (n) cells, Still to get, summary line, program line   6 the viewer from the shared store
+//   7 the unit details and their seven views   8 the tree shows the areas   9 no sideways scroll at 1920, 1366 and 963
+//   10 the window "WebCTRL backup" for every user: a unit that is not in the matrix, the lists of the server, the pictures
+//   11 ANOTHER user on ANOTHER computer (a second browser with no reader at all) opens the same data
 // PLANT=1 drops one backup picture from the pack: the picture counts the test expects must then fail.
 // Run: CH_TMP_ROOT=<short scratch dir> NODE_PATH=<playwright node_modules> node tools/test-bas-backup-page-2026-12-23.js
 'use strict';
@@ -26,6 +31,7 @@ const SHOTS = process.env.CH_SHOTS || ''; // a folder for the pictures of the lo
 const eq = (actual, expected, msg) => check(JSON.stringify(actual) === JSON.stringify(expected), msg + ' -> ' + JSON.stringify(actual));
 
 const unit = (ref, name, area, extra) => Object.assign({ id: 1, ref, name, area: name.split(' - ')[0], tag: name.split(' - ')[1], path: ['Test Site', BACKUP_BUILDING].concat(area ? [area] : []), program: 'prog_a', site: 'Test Site', building: BACKUP_BUILDING, device: 'l1', notes: '', controller: '#ctl_1', airHandlers: [], airHandlerAgree: true, occupancySources: [], ownCount: 5 }, extra || {});
+let unitId = 100;
 const units = [
   unit('#vav_1', 'Room 101 - VAV-1', 'First Floor', { airHandlers: [{ ref: '#ahu_1', name: 'AHU-1' }] }),
   unit('#vav_2', 'Room 102 - VAV-2', 'First Floor', { airHandlers: [{ ref: '#ahu_1', name: 'AHU-1' }], notes: 'Test note' }),
@@ -35,6 +41,7 @@ const units = [
   unit('#vav_9', 'Room 109 - VAV-9', 'First Floor'), // not in the matrix
   unit('#vav_x', 'Room 900 - VAV-90', 'Ground', { building: 'TST Test Building 9', path: ['Test Site', 'TST Test Building 9', 'Ground'] }),
 ];
+units.forEach((one) => { one.id = ++unitId; }); // 101 = Room 101 - VAV-1
 const header = { server: 'test_server_one', backupDate: '2026-12-01', backupLocal: '2026-12-01 05:15:17 CST' };
 const pictureRows = [
   ['logic-prog_a.png', BACKUP_BUILDING, 'Room 101 - VAV-1', 'properties: control program tab', '', '', '/Test Site/' + BACKUP_BUILDING + '/First Floor', '#vav_1'],
@@ -57,7 +64,7 @@ function makeReader(work) {
   const stat = fs.statSync(path.join(backupFolder, ZIP));
   const pack = path.join(packFolder, createBackupService({}).packName({ name: ZIP, size: stat.size, mtime: Math.round(stat.mtimeMs) }));
   fs.mkdirSync(path.join(pack, 'pictures'), { recursive: true });
-  fs.writeFileSync(path.join(pack, 'pack-info.json'), JSON.stringify({ _header: header, zip: ZIP, units: units.length }));
+  fs.writeFileSync(path.join(pack, 'pack-info.json'), JSON.stringify({ _header: header, zip: ZIP, units: units.length, programsUsed: 2, networkLinks: 2, scheduleOwners: 2, schedules: 2, auditRows: 5, alarmRows: 2, trendPoints: trendRows.length }));
   fs.writeFileSync(path.join(pack, 'units.jsonl'), [JSON.stringify({ _header: header })].concat(units.map((u) => JSON.stringify(u))).join('\n') + '\n');
   fs.writeFileSync(path.join(pack, 'picture-list.csv'), ['file,library,equipment_or_program,page_shown,cited_in_audit,disposition,location,unit_ref'].concat(pictureRows.map((r) => r.join(','))).join('\n') + '\n');
   fs.writeFileSync(path.join(pack, 'trend-points.csv'), ['tid,unit_ref,point_path,source_property,oldest_sample,newest_sample,record_count'].concat(trendRows.map((r) => r.join(','))).join('\n') + '\n');
@@ -66,7 +73,21 @@ function makeReader(work) {
   fs.writeFileSync(path.join(pack, 'program-defaults.jsonl'), [JSON.stringify({ _header: header }), JSON.stringify({ program: 'prog_a', units: 6, default: { 'airflow/flow_tab/max_cool': '1500', 'airflow/flow_tab/max_heat': '900', 'airflow/flow_tab/occ_min': '300', 'setpoint/setpoints/occupied_cooling': '74', 'zz/other': '4' } }), JSON.stringify({ program: 'prog_b', units: 1, default: {} })].join('\n') + '\n');
   const csvLine = (cells) => cells.map((cell) => '"' + String(cell).replace(/"/g, '""') + '"').join(',');
   const logLocation = (name) => '/Test Site/' + BACKUP_BUILDING + '/First Floor/' + name;
-  fs.writeFileSync(path.join(pack, 'audit-log.csv'), [['Date', 'Description', 'Details', 'Location', 'Operator'], ['12/22/2025 6:54:04 AM', 'Edited Graphics', 'setpoint/setpoints/occupied_cooling changed from "74" to "72"\nzz/other changed to "5"', logLocation('Room 101 - VAV-1'), 'Test Operator (top)'], ['1/5/2026 8:00:00 AM', 'Download Request', '', logLocation('Room 101 - VAV-1'), 'Test Operator (top)'], ['1/6/2026 8:00:00 AM', 'Download Request', '', logLocation('Room 102 - VAV-2'), 'Test Operator (top)']].map(csvLine).join('\n') + '\n');
+  fs.writeFileSync(path.join(pack, 'audit-log.csv'), [['Date', 'Description', 'Details', 'Location', 'Operator'], ['12/22/2025 6:54:04 AM', 'Edited Graphics', 'setpoint/setpoints/occupied_cooling changed from "74" to "72"\nzz/other changed to "5"', logLocation('Room 101 - VAV-1'), 'Test Operator (top)'], ['1/5/2026 8:00:00 AM', 'Download Request', '', logLocation('Room 101 - VAV-1'), 'Test Operator (top)'], ['1/6/2026 8:00:00 AM', 'Download Request', '', logLocation('Room 102 - VAV-2'), 'Test Operator (top)'], ['1/7/2026 8:00:00 AM', 'Edited Schedule', 'holiday added', '/Test Site/' + BACKUP_BUILDING, 'Second Operator'], ['1/8/2026 8:00:00 AM', 'Logged in', '', '-', 'Third Operator']].map(csvLine).join('\n') + '\n');
+  // every value of a unit, the network links, the schedules, the alarms and the air handler list (SYNTHETIC)
+  const lines = (records) => [JSON.stringify({ _header: header })].concat(records.map((one) => JSON.stringify(one))).join('\n') + '\n';
+  fs.writeFileSync(path.join(pack, 'settings.jsonl'), lines(units.map((u) => ({ ref: u.ref, program: u.program, saved: u.ref === '#vav_1' ? { 'airflow/flow_tab/max_cool': '1600', 'zone/trend_log/log_interval': '300' } : {} }))));
+  fs.writeFileSync(path.join(pack, 'links.jsonl'), lines([{ id: 1, from: '#vav_1', fromPoint: 'cooling_request', to: '#ahu_1', toPoint: 'requests_1' }, { id: 2, from: '#ahu_1', fromPoint: 'supply_temp', to: '#vav_1', toPoint: 'air_source_temp' }]));
+  const weekly = (name, days) => ({ name, category: 'Occupancy', days, priority: 0, transitions: [{ time: '06:00', category_value: 'Occupied' }, { time: '18:00', category_value: 'Unoccupied' }], other: {} });
+  fs.writeFileSync(path.join(pack, 'schedules.jsonl'), lines([
+    { owner: '#area_1', ownerType: 502, scope: '/Test Site/' + BACKUP_BUILDING + '/First Floor', members: [], schedules: [weekly('Work Week', '01111100')] },
+    { owner: 'Test Group', ownerType: 7, scope: '/Test Site', members: [{ ref: '#ahu_1', name: 'AHU-1' }], schedules: [weekly('Weekend', '00000011')] },
+  ]));
+  fs.writeFileSync(path.join(pack, 'alarm-events.jsonl'), lines([
+    { equipment_dbid_: '101', generation_time_: '1764500000000', to_state_: '2', short_text_: 'High zone temperature', category_: 'HVAC', critical_: '1', return_time_: '1764503600000', ack_time_: '' },
+    { equipment_dbid_: '106', generation_time_: '1764600000000', to_state_: '2', short_text_: 'Low airflow', category_: 'HVAC', critical_: '0', return_time_: '', ack_time_: '' },
+  ]));
+  fs.writeFileSync(path.join(pack, 'air-handlers.csv'), ['row_id,project,building,unit,air_handler,unit_tag,air_handler_tag,unit_ref,air_handler_ref,link_direction', 'r1,Test,' + BACKUP_BUILDING + ',Room 101 - VAV-1,AHU-1,VAV-1,AHU-1,#vav_1,#ahu_1,both', 'r2,Test,' + BACKUP_BUILDING + ',Room 102 - VAV-2,AHU-1,VAV-2,AHU-1,#vav_2,#ahu_1,one'].join('\n') + '\n');
   ['logic-prog_a.png', 'graphic-page-one.png', 'graphic-page-two.png'].forEach((name) => fs.writeFileSync(path.join(pack, 'pictures', name), PNG));
   return createReaderServer(path.join(work, 'trend'), { backupFolder, packFolder });
 }
@@ -79,10 +100,124 @@ const trendRows = [
   ['4', '#vav_2', 'zone_temp/trend_log', '', '2026-11-01 00:00:00.00', '2026-12-01 00:00:00.00', '40'],
   ['5', '#vav_9', 'zone_temp/trend_log', '', '2026-11-01 00:00:00.00', '2026-12-01 00:00:00.00', '2'],
   ['6', '#vav_9', 'airflow/trend_log', '', '2026-11-01 00:00:00.00', '2026-12-01 00:00:00.00', '2'],
+  ['7', '#router_1', 'use_trend', '', '2026-11-01 00:00:00.00', '2026-12-01 00:00:00.00', '2'], // a device, not a unit
 ].filter((cells, i) => !(PLANT && i === 2));
+// The shared file store: { <key>: base64 }. A key that is there already is not written again (the server never changes a key).
+const store = { files: new Map(), puts: [], failAfter: Infinity };
+/** The stand-ins for the upload and the download of app/core.js on one page. signedIn(false) = the gate of a user who is not signed in. */
+async function installStore(S) {
+  await S.page.exposeFunction('__storePut', (key, base64) => {
+    if (store.files.size >= store.failAfter) return { status: 'network-error' };
+    store.puts.push(key);
+    if (!store.files.has(key)) store.files.set(key, base64);
+    return { status: 'ok' };
+  });
+  await S.page.exposeFunction('__storeGet', (key) => store.files.get(key) || null);
+  await S.page.evaluate(() => {
+    window.__signedIn = true;
+    window.pictureStoreAvailable = () => window.__signedIn;
+    window._pdfUploadCommit = (key, base64) => window.__storePut(key, base64);
+    window._pdfDownload = (key) => window.__storeGet(key);
+  });
+}
+const signedIn = (S, on) => S.page.evaluate((value) => { window.__signedIn = value; }, on);
+/** Opens the review of the backup file of this computer: the window opens on the shared data when the record has it. */
+async function openReview(S) {
+  await S.page.click('#em-backup-btn');
+  await S.page.waitForFunction(() => { const session = BasBackup._state.session; return session && (session.stage === 'review' || (session.stage === 'shared' && (session.share || session.message))); }, null, { timeout: 30000 });
+  const first = await S.page.evaluate(() => BasBackup._state.session.stage);
+  if (first === 'shared') await S.page.click('[data-bk-review]');
+  await S.page.waitForFunction(() => BasBackup._state.session && BasBackup._state.session.stage === 'review', null, { timeout: 30000 });
+  await sleep(400);
+  return first;
+}
+async function importAgain(S) {
+  await S.page.click('[data-bk-import]');
+  await S.page.waitForFunction(() => !document.getElementById('bk-dialog'), null, { timeout: 60000 });
+  await sleep(900);
+}
+/** The text of each cell of the rows that a selector finds. */
+const rowsOf = (S, selector) => S.page.evaluate((wanted) => [...document.querySelectorAll(wanted)].map((r) => [...r.children].map((cell) => cell.textContent.trim())), selector);
+/** Opens one view (the link of a kind inside a box of the page) and waits until it is read. */
+async function openView(S, scope, attribute, kind) {
+  await S.page.click(scope + ' [' + attribute + '="' + kind + '"]');
+  const box = scope + ' [' + attribute + '-box="' + kind + '"]';
+  await S.page.waitForFunction((selector) => { const held = document.querySelector(selector); return held && held.firstChild && held.textContent !== 'Reading...'; }, box, { timeout: 20000 });
+  return box;
+}
 const layout = (S) => S.page.evaluate(() => ({ docX: document.documentElement.scrollWidth - document.documentElement.clientWidth, bodyX: document.body.scrollWidth - window.innerWidth }));
 const dialogBox = (S) => S.page.evaluate(() => { const body = document.querySelector('#bk-dialog .modal-body'); const modal = document.querySelector('#bk-dialog .modal'); return body ? { bodyX: body.scrollWidth - body.clientWidth, modalW: Math.round(modal.getBoundingClientRect().width), vw: window.innerWidth } : null; });
 const cells = (S, name) => S.page.evaluate((n) => { const r = [...document.querySelectorAll('#ec-table tbody tr')].find((x) => x.children[1] && x.children[1].innerText.split('\n')[0].trim() === n); return r ? [...r.children].map((t) => t.innerText.replace(/\s+/g, ' ').trim()) : null; }, name);
+
+/** The window "WebCTRL backup": what every user sees. The same checks run on the computer of the reader (10) and in a second browser with no reader (11). */
+async function lookAtWindow(S, part) {
+  const box = '#bk-dialog';
+  const windowText = await S.page.innerText(box);
+  check(/test_server_one/.test(windowText) && /December 1, 2026/.test(windowText) && /7 units, 2 control programs, 7 trend points, 2 network links, 5 log records/.test(windowText), part + ': the window names the server, the date and the counts of the backup');
+  await S.page.selectOption('[data-bk-pick-building]', { label: BACKUP_BUILDING });
+  await S.page.waitForSelector('[data-bk-pick-unit]', { timeout: 20000 });
+  const names = await S.page.evaluate(() => [...document.querySelectorAll('[data-bk-pick-unit] option')].map((o) => o.textContent));
+  check(names.length === 7 && names.indexOf('First Floor > Room 109 - VAV-9') > 0, part + ': the units of a building with their area, also the one that is not in the matrix (' + names.join(', ') + ')');
+  await S.page.selectOption('[data-bk-pick-unit]', { label: 'First Floor > Room 109 - VAV-9' });
+  await S.page.waitForSelector(box + ' [data-bk-picked-name]', { timeout: 20000 });
+  await openView(S, box + ' [data-bk-facts]', 'data-bk-view', 'trends');
+  check((await rowsOf(S, box + ' [data-bk-trend-row]')).length === 2, part + ': its trend points open (2)');
+  await S.page.selectOption('[data-bk-pick-unit]', { label: 'First Floor > Room 101 - VAV-1' });
+  await S.page.waitForFunction(() => /Room 101/.test((document.querySelector('#bk-dialog [data-bk-picked-name]') || {}).textContent || ''), null, { timeout: 20000 });
+  for (const [kind, rowName, count] of [['settings', 'setting', 5], ['values', 'value', 2], ['changes', 'change', 2], ['links', 'link', 2], ['schedules', 'schedule', 1], ['alarms', 'alarm', 1]]) {
+    const held = await openView(S, box + ' [data-bk-facts]', 'data-bk-view', kind);
+    const found = await S.page.locator(held + ' [data-bk-' + rowName + '-row]').count();
+    check(found === count, part + ': Room 101 - VAV-1, ' + kind + ': ' + found + ' of ' + count);
+  }
+  for (const [kind, rowName, count] of [['schedules', 'schedule', 2], ['alarms', 'alarm', 2], ['other', 'change', 2], ['trends', 'trend', 1], ['air', 'air', 2], ['pictures', 'picture', PLANT ? 3 : 4]]) {
+    const held = await openView(S, box, 'data-bk-list', kind);
+    const found = await S.page.locator(held + ' [data-bk-' + rowName + '-row]').count();
+    check(found === count, part + ': the list of the server, ' + kind + ': ' + found + ' of ' + count);
+  }
+  await S.page.fill('[data-bk-other-find]', 'second operator');
+  check((await S.page.locator(box + ' [data-bk-other-result] [data-bk-change-row]').count()) === 1 && /^1 record with this text/.test(await S.page.textContent('[data-bk-other-count]')), part + ': Find keeps the records with the text');
+  await S.page.click(box + ' [data-bk-picture="0"]');
+  await S.page.waitForSelector('#ec-viewer img', { timeout: 20000 });
+  const over = await S.page.evaluate(() => { const picture = document.querySelector('#ec-viewer img'); const place = picture.getBoundingClientRect(); const top = document.elementFromPoint(place.left + place.width / 2, place.top + place.height / 2); return { width: picture.naturalWidth, onTop: !!top && !!top.closest('#ec-viewer') }; });
+  check(over.width > 0 && over.onTop, part + ': a picture of the list opens in front of the window (' + JSON.stringify(over) + ')');
+  await S.page.click('#ec-viewer [data-ec-close]');
+  for (const [w, h] of [[1920, 1080], [1366, 768], [963, 800]]) {
+    await S.page.setViewportSize({ width: w, height: h });
+    await sleep(300);
+    const size = await dialogBox(S);
+    check(size && size.bodyX <= 0 && size.modalW <= w, '9: ' + w + ': the window with every list open has no sideways scroll (' + JSON.stringify(size) + ')');
+    if (SHOTS) await S.page.screenshot({ path: path.join(SHOTS, '2026-12-25-backup-window-' + part + '-' + w + '.png') });
+  }
+  await S.page.setViewportSize({ width: 1920, height: 1080 });
+}
+
+/** Another user on another computer: a second browser with the saved data of the project and the same store, and no reader. */
+async function secondUser(srv, data) {
+  console.log('[11 another user, another computer, no reader]');
+  const S = await lib.openApp('backup-page-second', REPO, srv.base);
+  S.page.setDefaultTimeout(20000);
+  c.installDialogs(S);
+  await S.restore(data);
+  await S.page.setViewportSize({ width: 1920, height: 1080 });
+  await c.enter(S);
+  await installStore(S);
+  await S.page.evaluate(() => { window.btTzLoaderAvailable = () => false; }); // the site on another computer than the one of the reader
+  const askedBefore = S.readerRequests.length;
+  await gotoMatrix(S, PID);
+  await sleep(1200);
+  check(await S.page.evaluate(() => !!document.getElementById('em-backup-btn') && !document.getElementById('em-backup-line')), '11: the button "WebCTRL backup" is there, with no line about an import');
+  const opened = await actDump(S, async () => {
+    await S.page.click('#em-backup-btn');
+    await S.page.waitForSelector('#bk-dialog [data-bk-counts]', { timeout: 30000 });
+    await lookAtWindow(S, '11');
+  });
+  check(opened.writes.length === 0, '11: looking at the data writes nothing (' + opened.writes.length + ' writes)');
+  check(await S.page.evaluate(() => !document.querySelector('[data-bk-review]')), '11: "Import from this computer" is not offered where no reader can run');
+  await S.page.click('[data-bk-cancel]');
+  check(S.readerRequests.length === askedBefore, '11: the reader was never asked (' + (S.readerRequests.length - askedBefore) + ' requests)');
+  check(S.pageErrors.length === 0, '11: no page error (' + S.pageErrors.slice(0, 2).join(' | ') + ')');
+  await S.close();
+}
 
 async function main(srv, readerPort, work) {
   const S = await lib.openApp('backup-page', REPO, srv.base);
@@ -100,6 +235,7 @@ async function main(srv, readerPort, work) {
   await S.restore(backup);
   await S.page.setViewportSize({ width: 1920, height: 1080 });
   await c.enter(S);
+  await installStore(S);
   await gotoMatrix(S, PID);
   await sleep(1200);
 
@@ -130,8 +266,18 @@ async function main(srv, readerPort, work) {
   });
   check(mapChange.writes.length === 0, '2: changing the building map writes nothing');
   check(await S.page.evaluate(() => { const b = document.querySelector('[data-bk-import]'); return b.disabled && /Nothing matched/.test(b.textContent); }), '2: with no building mapped nothing matches and Import is off');
+  console.log('[2b a user who is not signed in]');
+  await signedIn(S, false);
   await S.page.selectOption('select[data-bk-building="' + BACKUP_BUILDING + '"]', BUILDING);
   await sleep(300);
+  const closed = await S.page.evaluate(() => ({ off: document.querySelector('[data-bk-import]').disabled, text: (document.querySelector('#bk-dialog [data-bk-message]') || {}).textContent || '' }));
+  check(closed.off && /^Sign in first\. Import sends the data of the backup to the shared file store/.test(closed.text), '2b: Import is off and the window says why (' + JSON.stringify(closed) + ')');
+  await signedIn(S, true);
+  await S.page.selectOption('select[data-bk-building="' + BACKUP_BUILDING + '"]', '');
+  await S.page.selectOption('select[data-bk-building="' + BACKUP_BUILDING + '"]', BUILDING);
+  await sleep(300);
+  const shareFiles = (await (await fetch('http://127.0.0.1:' + readerPort + '/backup/share?name=' + ZIP)).json()).files;
+  check((await S.page.evaluate(() => document.querySelector('[data-bk-share-size]').textContent)).indexOf(shareFiles.length + ' files, ') === 0, '2: the review says how many files Import sends (' + shareFiles.length + ')');
   for (const [w, h] of [[1920, 1080], [1366, 768], [963, 800]]) {
     await S.page.setViewportSize({ width: w, height: h });
     await sleep(300);
@@ -142,10 +288,24 @@ async function main(srv, readerPort, work) {
 
   console.log('[3 Import]');
   const rowsBefore = await S.page.evaluate((pid) => JSON.parse(JSON.stringify(emLoadMatrix(pid).rows)), PID);
+  store.failAfter = 5;
+  const stopped = await actDump(S, async () => {
+    await S.page.click('[data-bk-import]');
+    await S.page.waitForFunction(() => BasBackup._state.session && BasBackup._state.session.stage === 'review' && BasBackup._state.session.message, null, { timeout: 30000 });
+    await sleep(300);
+  });
+  const stopText = await S.page.evaluate(() => document.querySelector('#bk-dialog [data-bk-message]').textContent);
+  check(/^The import stopped after 5 files: the shared file store answered network-error\. Nothing is saved/.test(stopText), '3a: an upload that fails three times stops the import and the window says why (' + stopText + ')');
+  check(stopped.writes.length === 0 && stopped.changed.length === 0, '3a: nothing is saved by an import that stopped (' + stopped.writes.length + ' writes)');
+  store.failAfter = Infinity;
+  // The second try: minutes pass while the files are sent (the clock of the page jumps 5 minutes). The saves must still go to all users.
+  await S.page.evaluate(() => { const put = window._pdfUploadCommit; const real = Date.now.bind(Date); window._pdfUploadCommit = (key, base64) => { Date.now = () => real() + 300000; return put(key, base64); }; });
   await S.takeWrites();
-  await S.page.click('[data-bk-import]');
-  await S.page.waitForFunction(() => !document.getElementById('bk-dialog'), null, { timeout: 20000 });
-  await sleep(900);
+  await importAgain(S);
+  const putKeys = new Set(store.puts);
+  check(store.puts.length === putKeys.size && putKeys.size === shareFiles.length && shareFiles.every((file) => putKeys.has('backup/test_server_one/' + file.sha256)), '3a: the second try sends only the other files: every file is in the store and was sent once (' + store.puts.length + ' sent, ' + shareFiles.length + ' files)');
+  const unsent = await S.page.evaluate(() => DB.getLocalOnlyKeys().map((key) => key.replace(/^.*::/, '')));
+  check(['en_bas_airsource_', 'en_bas_backup_', 'en_eqmatrix_'].every((prefix) => unsent.indexOf(prefix + PID) === -1), '3: the three saves go to all users, 5 minutes after the click (kept in this browser only: ' + (unsent.filter((key) => key.indexOf(String(PID)) >= 0).join(', ') || 'none of this project') + ')');
   const writes = (await S.takeWrites()).data;
   const written = writes.map((w) => String(w.k).replace(/^.*::/, '')).sort();
   check(JSON.stringify(written) === JSON.stringify(['en_bas_airsource_' + PID, 'en_bas_backup_' + PID, 'en_eqmatrix_' + PID].sort()), '3: Import saves the matrix, the air handler links and the record, once each (' + written.join(', ') + ')');
@@ -156,22 +316,21 @@ async function main(srv, readerPort, work) {
   check(changedFields.every((f) => /^bacnetLocation:/.test(f)) && changedFields.length === 5, '3: only bacnetLocation changed, on the 5 matched rows (' + changedFields.join(', ') + ')');
   check(rowsAfter.find((r) => r.id === ID101).bacnetLocation === '/Test Site/' + BACKUP_BUILDING + '/First Floor', '3: the path has the form "/Site/Building/Area" that the CSV import writes');
   check(rowsAfter.filter((r) => r.building === 'Test Building 2' || r.equipName === 'Room 300 - VAV-30').every((r) => !r.bacnetLocation), '3: rows that the backup does not hold keep an empty path');
-  const store = await S.page.evaluate((pid) => ({ links: sget('en_bas_airsource_' + pid, null), record: sget('en_bas_backup_' + pid, null) }), PID);
-  check(store.links.links[ID101] && store.links.links[ID101].source === 'AHU-1' && /WebCTRL backup of December 1, 2026/.test(store.links.links[ID101].from), '3: the new air handler link says where it came from: ' + JSON.stringify(store.links.links[ID101] && store.links.links[ID101].from));
-  check(store.links.links[ID102].source === 'AHU-2', '3: the changed air handler link was not replaced (unticked)');
-  const server = store.record && store.record.servers.test_server_one;
+  const saved = await S.page.evaluate((pid) => ({ links: sget('en_bas_airsource_' + pid, null), record: sget('en_bas_backup_' + pid, null) }), PID);
+  check(saved.links.links[ID101] && saved.links.links[ID101].source === 'AHU-1' && /WebCTRL backup of December 1, 2026/.test(saved.links.links[ID101].from), '3: the new air handler link says where it came from: ' + JSON.stringify(saved.links.links[ID101] && saved.links.links[ID101].from));
+  check(saved.links.links[ID102].source === 'AHU-2', '3: the changed air handler link was not replaced (unticked)');
+  const server = saved.record && saved.record.servers.test_server_one;
   check(!!server && server.backupDate === '2026-12-01' && Object.keys(server.units).length === 5 && server.units[ID101].graphics === (PLANT ? 1 : 2) && server.units[ID101].logic === 1, '3: the record holds 5 units with the picture counts, the date and the file (' + (server ? JSON.stringify(server.units[ID101]) : 'no record') + ')');
   check(server && server.units[BUILDING + '||AHU-1'].occupancy[0] === 'Lighting 1' && server.units[ID102].notes === 'Test note', '3: occupancy sensor units and notes are in the record');
-  check(JSON.stringify(store.record).length < 300000, '3: the record is small (' + JSON.stringify(store.record).length + ' bytes for 5 units)');
+  check(JSON.stringify(saved.record).length < 300000, '3: the record is small (' + JSON.stringify(saved.record).length + ' bytes for 5 units)');
+  check(server && server.share && server.share.files === shareFiles.length && server.share.key === 'backup/test_server_one/' + server.share.sha256 && store.files.has(server.share.key), '3: the record holds the pointer to the stored files (' + JSON.stringify(server && server.share) + ')');
   check((await S.page.evaluate(() => (document.getElementById('em-backup-line') || {}).textContent || '')) === '', '3: after Import the "not imported yet" line is gone');
   check(!!(await S.page.evaluate((pid) => sget('en_audit_' + pid, null) === null || !(sget('en_audit_' + pid, null).pictureMap || []).length, PID)), '3: no picture was written into the picture list');
 
   console.log('[4 the second review]');
-  const second = await actDump(S, async () => {
-    await S.page.click('#em-backup-btn');
-    await S.page.waitForFunction(() => BasBackup._state.session && BasBackup._state.session.stage === 'review', null, { timeout: 30000 });
-    await sleep(400);
-  });
+  let firstStage = '';
+  const second = await actDump(S, async () => { firstStage = await openReview(S); });
+  check(firstStage === 'shared', '4: with the data in the shared store the window opens on that data; "Import from this computer" opens the review (' + firstStage + ')');
   const secondInfo = await S.page.evaluate(() => ({ button: document.querySelector('[data-bk-import]').textContent, off: document.querySelector('[data-bk-import]').disabled, counts: BasBackup.reviewCounts(BasBackup._state.session.review) }));
   check(secondInfo.off && /Nothing to import/.test(secondInfo.button) && secondInfo.counts.fill === 0 && secondInfo.counts.equal === 5 && secondInfo.counts.airChanged === 1, '4: the second review has nothing to import (' + JSON.stringify(secondInfo) + ')');
   check(second.writes.length === 0, '4: the second review writes nothing');
@@ -181,15 +340,30 @@ async function main(srv, readerPort, work) {
   const counted = await S.page.evaluate((pid) => { const rec = sget('en_bas_backup_' + pid, null); return Object.keys(rec.servers.test_server_one.units).map((id) => rec.servers.test_server_one.units[id].trendPoints); }, PID);
   check(JSON.stringify(counted.slice().sort()) === JSON.stringify([0, 0, 0, 1, 3]), '4b: the counts are 3, 1 and three units with none (' + counted.join(', ') + ')');
   await S.page.evaluate(async (pid) => { const rec = JSON.parse(JSON.stringify(sget('en_bas_backup_' + pid, null))); Object.values(rec.servers.test_server_one.units).forEach((one) => { delete one.trendPoints; }); await sset('en_bas_backup_' + pid, rec); }, PID);
-  await S.page.click('#em-backup-btn');
-  await S.page.waitForFunction(() => BasBackup._state.session && BasBackup._state.session.stage === 'review', null, { timeout: 30000 });
-  await sleep(400);
+  await openReview(S);
   const old = await S.page.evaluate(() => ({ button: document.querySelector('[data-bk-import]').textContent, off: document.querySelector('[data-bk-import]').disabled, counts: BasBackup.reviewCounts(BasBackup._state.session.review) }));
   check(!old.off && old.button === 'Import' && old.counts.fill === 0 && old.counts.airChanged === 1, '4b: a record with no counts: Import is offered although no path or air handler is new (' + JSON.stringify(old) + ')');
-  await S.page.click('[data-bk-import]');
-  await sleep(900);
+  const sentBefore = store.puts.length;
+  await importAgain(S);
+  check(store.puts.length === sentBefore, '4b: the files are in the store already: none is sent again (' + (store.puts.length - sentBefore) + ' sent)');
   const again = await S.page.evaluate((pid) => { const rec = sget('en_bas_backup_' + pid, null); return Object.keys(rec.servers.test_server_one.units).map((id) => rec.servers.test_server_one.units[id].trendPoints).sort(); }, PID);
   check(JSON.stringify(again) === JSON.stringify([0, 0, 0, 1, 3]), '4b: after Import the counts are in the record (' + again.join(', ') + ')');
+
+  console.log('[4c a record imported before the shared store]');
+  await S.page.evaluate(async (pid) => { const rec = JSON.parse(JSON.stringify(sget('en_bas_backup_' + pid, null))); delete rec.servers.test_server_one.share; await sset('en_bas_backup_' + pid, rec); await BasBackup.mountButton(pid); }, PID);
+  const waits = await S.page.evaluate(() => (document.getElementById('em-backup-line') || {}).textContent || '');
+  check(waits === 'WebCTRL backup of December 1, 2026: import it again to share its data with every user', '4c: the line beside the button says so on the computer of the reader (' + waits + ')');
+  await S.page.evaluate((id) => emShowComplianceDetail(id), ID101);
+  await sleep(500);
+  const notShared = await S.page.textContent(await openView(S, '[data-bk-facts]', 'data-bk-view', 'settings'));
+  check(/was imported before the site shared the backup data\. Import it again/.test(notShared), '4c: a view of such a record says what to do (' + notShared + ')');
+  await S.page.evaluate(() => emCloseComplianceDetail());
+  const oldStage = await openReview(S);
+  check(oldStage === 'review' && (await S.page.evaluate(() => !document.querySelector('[data-bk-import]').disabled)), '4c: the window opens on the review and Import is offered (' + oldStage + ')');
+  await importAgain(S);
+  check(await S.page.evaluate((pid) => !!sget('en_bas_backup_' + pid, null).servers.test_server_one.share, PID), '4c: after Import the record has its pointer to the stored files');
+  check((await S.page.evaluate(() => (document.getElementById('em-backup-line') || {}).textContent || '')) === '', '4c: and the line is gone');
+  readerUp = false; // from here on no reader runs: every view must work without it
 
   console.log('[5 the Checklist]');
   await S.page.click('#em-checklist-btn');
@@ -224,7 +398,7 @@ async function main(srv, readerPort, work) {
   });
   const viewer = await S.page.evaluate(() => ({ title: document.querySelector('#ec-viewer .modal-title').textContent, imgs: [...document.querySelectorAll('#ec-viewer img')].map((i) => i.naturalWidth), buttons: document.querySelectorAll('#ec-viewer button[data-ec-act]').length, addMore: document.querySelectorAll('#ec-viewer [data-ec-addmore]').length }));
   check(/WebCTRL backup, December 1, 2026: no live values/.test(viewer.title), '6: the viewer title says the backup date and "no live values" (' + viewer.title + ')');
-  check(viewer.imgs.length === (PLANT ? 1 : 2) && viewer.imgs.every((w) => w > 0), '6: the pictures are loaded from the reader (' + viewer.imgs.length + ')');
+  check(viewer.imgs.length === (PLANT ? 1 : 2) && viewer.imgs.every((w) => w > 0), '6: the pictures are loaded from the shared file store (' + viewer.imgs.length + ')');
   check(viewer.buttons === 0 && viewer.addMore === 0, '6: the viewer offers no Remove and no Add more for backup pictures');
   check(viewerWrites.writes.length === 0, '6: opening the pictures writes nothing');
   await S.page.click('#ec-viewer [data-ec-close]');
@@ -232,13 +406,11 @@ async function main(srv, readerPort, work) {
   await S.page.waitForSelector('#ec-viewer img', { timeout: 20000 });
   check(/Program \(WebCTRL backup, December 1, 2026\)$/.test(await S.page.evaluate(() => document.querySelector('#ec-viewer .modal-title').textContent)), '6: the title of a program picture says the backup date');
   await S.page.click('#ec-viewer [data-ec-close]');
-  readerUp = false;
+  await signedIn(S, false);
   await S.page.evaluate(() => { const r = [...document.querySelectorAll('#ec-table tbody tr')].find((x) => x.children[1].innerText.indexOf('Room 101 - VAV-1') === 0); r.querySelector('a[data-bk-kind="program"]').click(); });
   await sleep(1000);
-  check(/not on this computer|open on the computer/.test(await S.page.evaluate(() => document.getElementById('toastMsg').textContent)), '6: with no reader the count stays and the text says where the pictures open');
-  readerUp = true;
-  const ecAfter = await cells(S, 'Room 101 - VAV-1');
-  check(ecAfter && ecAfter[4] === u101[4], '6: the count is still shown with no reader');
+  check(/^Sign in to open the data of the WebCTRL backup/.test(await S.page.evaluate(() => document.getElementById('toastMsg').textContent)) && (await S.page.evaluate(() => !document.getElementById('ec-viewer'))), '6: a user who is not signed in gets the reason, not an empty viewer');
+  await signedIn(S, true);
 
   console.log('[7 the unit details]');
   await S.page.evaluate((id) => emShowComplianceDetail(id), ID101);
@@ -247,25 +419,23 @@ async function main(srv, readerPort, work) {
   check(/WebCTRL backup, December 1, 2026/i.test(detail) && /test_server_one/.test(detail) && /prog_a/.test(detail) && /AHU-1/.test(detail) && /First Floor/.test(detail), '7: the unit details hold the backup block with its date (' + detail.replace(/\s+/g, ' ') + ')');
   check(/Trend points in WebCTRL \(backup of December 1, 2026\): 3/.test(detail), '7: the unit details say how many trend points WebCTRL has (' + detail.replace(/\s+/g, ' ') + ')');
   const listWrites = await actDump(S, async () => {
-    await S.page.click('[data-bk-facts] [data-bk-trends]');
-    await S.page.waitForSelector('[data-bk-facts] [data-bk-trend-row]', { timeout: 20000 });
+    await openView(S, '[data-bk-facts]', 'data-bk-view', 'trends');
   });
   const listed = await S.page.evaluate(() => [...document.querySelectorAll('[data-bk-facts] [data-bk-trend-row]')].map((r) => r.innerText.replace(/\s+/g, ' ').trim()));
   check(listed.length === 3 && /^airflow\/trend_log/.test(listed[0]) && /No new sample since October 20, 2026/.test(listed[0]) && /^zone_temp\/trend_log/.test(listed[2]), '7: the list has as many lines as the count, sorted by name, with the mark (' + listed.join(' | ') + ')');
   check(listWrites.writes.length === 0, '7: opening the list writes nothing');
-  await S.page.click('[data-bk-facts] [data-bk-trends]');
+  await S.page.click('[data-bk-facts] [data-bk-view="trends"]');
   check((await S.page.evaluate(() => document.querySelectorAll('[data-bk-facts] [data-bk-trend-row]').length)) === 0, '7: the link closes the list again');
-  readerUp = false;
-  await S.page.click('[data-bk-facts] [data-bk-trends]');
-  await sleep(800);
-  check(/opens on the computer that has|not on this computer/.test(await S.page.evaluate(() => document.getElementById('toastMsg').textContent)) && (await S.page.evaluate(() => document.querySelectorAll('[data-bk-trend-row]').length)) === 0, '7: with no reader the list does not open and the text says where it opens');
-  readerUp = true;
+  await signedIn(S, false);
+  const signText = await S.page.textContent(await openView(S, '[data-bk-facts]', 'data-bk-view', 'trends'));
+  check(/^Sign in to open the data of the WebCTRL backup/.test(signText), '7: a user who is not signed in reads the reason in place of the list (' + signText + ')');
+  await S.page.click('[data-bk-facts] [data-bk-view="trends"]');
+  await signedIn(S, true);
 
   console.log('[7b the settings and the changes of a unit]');
   check(/Settings in WebCTRL \(backup of December 1, 2026\)/.test(detail) && /Changes by operators \(backup of December 1, 2026\)/.test(detail) && /Show the settings/.test(detail) && /Show the changes/.test(detail), '7b: the unit details have the lines "Settings in WebCTRL" and "Changes by operators" with their links');
   const settingsWrites = await actDump(S, async () => {
-    await S.page.click('[data-bk-facts] [data-bk-settings]');
-    await S.page.waitForSelector('[data-bk-facts] [data-bk-setting-row]', { timeout: 20000 });
+    await openView(S, '[data-bk-facts]', 'data-bk-view', 'settings');
   });
   const settingRows = await S.page.evaluate(() => [...document.querySelectorAll('[data-bk-facts] [data-bk-setting-row]')].map((r) => [...r.children].map((cell) => cell.textContent.trim())));
   eq(settingRows, [
@@ -273,33 +443,34 @@ async function main(srv, readerPort, work) {
   ], '7b: the settings: value of the unit, program value, unit; an unchanged value says "program value"');
   check(settingsWrites.writes.length === 0, '7b: opening the settings writes nothing');
   if (SHOTS) await S.page.screenshot({ path: path.join(SHOTS, '2026-12-23-unit-settings-detail-1920.png') });
-  await S.page.click('[data-bk-facts] [data-bk-changes]');
-  await S.page.waitForSelector('[data-bk-facts] [data-bk-change-row]', { timeout: 20000 });
+  await openView(S, '[data-bk-facts]', 'data-bk-view', 'changes');
   const changeRows = await S.page.evaluate(() => [...document.querySelectorAll('[data-bk-facts] [data-bk-change-row]')].map((r) => r.textContent.replace(/\s+/g, ' ').trim()));
   check(changeRows.length === 2 && /^Jan 5, 2026, 8:00 AM\s*Download Request/.test(changeRows[0]) && /^Dec 22, 2025, 6:54 AM\s*Edited Graphics\s*setpoint\/setpoints\/occupied_cooling changed from "74" to "72"\s*zz\/other changed to "5"\s*Test Operator/.test(changeRows[1]), '7b: the changes of Room 101: 2 records (the log holds 3 with a location; one is Room 102), newest first (' + changeRows.join(' | ') + ')');
+  await openView(S, '[data-bk-facts]', 'data-bk-view', 'values');
+  eq([await rowsOf(S, '[data-bk-facts] [data-bk-value-row]'), (await rowsOf(S, '[data-bk-facts] [data-bk-program-row]')).length], [[['airflow/flow_tab/max_cool', '1600', '1500'], ['zone/trend_log/log_interval', '300', 'None']], 4], '7b: all values: each saved value with the value of the program, and the values that the unit does not change');
+  await openView(S, '[data-bk-facts]', 'data-bk-view', 'links');
+  eq(await rowsOf(S, '[data-bk-facts] [data-bk-link-row]'), [['cooling_request', 'Links to', BACKUP_BUILDING + ' > AHU-1', 'requests_1'], ['air_source_temp', 'Linked from', BACKUP_BUILDING + ' > AHU-1', 'supply_temp']], '7b: the network links of the unit, with the building and the name of the other unit');
+  await openView(S, '[data-bk-facts]', 'data-bk-view', 'schedules');
+  eq(await rowsOf(S, '[data-bk-facts] [data-bk-schedule-row]'), [['Work Week', 'Occupancy', 'Monday to Friday', '06:00 Occupied, 18:00 Unoccupied', '0']], '7b: the schedule of the area of the unit (the schedule group of another unit is not listed)');
+  await openView(S, '[data-bk-facts]', 'data-bk-view', 'alarms');
+  eq((await rowsOf(S, '[data-bk-facts] [data-bk-alarm-row]')).map((r) => r.slice(1, 5)), [['Alarm', 'High zone temperature', 'HVAC', 'Yes']], '7b: the alarms of this unit only');
   for (const [w, h] of [[1920, 1080], [1366, 768], [963, 800]]) {
     await S.page.setViewportSize({ width: w, height: h });
     await sleep(400);
     const L = await layout(S);
-    check(L.docX <= 0 && L.bodyX <= 0, '7b: ' + w + ': the unit details with both lists open have no sideways scroll (' + JSON.stringify(L) + ')');
+    check(L.docX <= 0 && L.bodyX <= 0, '7b: ' + w + ': the unit details with six views open have no sideways scroll (' + JSON.stringify(L) + ')');
     if (SHOTS) await S.page.screenshot({ path: path.join(SHOTS, '2026-12-23-unit-settings-changes-' + w + '.png') });
   }
   await S.page.setViewportSize({ width: 1920, height: 1080 });
-  await S.page.click('[data-bk-facts] [data-bk-settings]');
-  await S.page.click('[data-bk-facts] [data-bk-changes]');
+  await S.page.click('[data-bk-facts] [data-bk-view="settings"]');
+  await S.page.click('[data-bk-facts] [data-bk-view="changes"]');
   check((await S.page.evaluate(() => document.querySelectorAll('[data-bk-setting-row], [data-bk-change-row]').length)) === 0, '7b: both links close their lists again');
-  readerUp = false;
-  await S.page.click('[data-bk-facts] [data-bk-settings]');
-  await sleep(600);
-  check(/open on the computer that has|not on this computer/.test(await S.page.evaluate(() => document.getElementById('toastMsg').textContent)), '7b: with no reader the settings do not open and the text says where they open');
-  readerUp = true;
   await S.page.evaluate(() => emCloseComplianceDetail());
 
   console.log('[7c compare the settings]');
   const compareOpen = await actDump(S, async () => {
     await S.page.click('#em-backup-btn');
-    await S.page.waitForFunction(() => BasBackup._state.session && BasBackup._state.session.stage === 'review', null, { timeout: 30000 });
-    await sleep(400);
+    await S.page.waitForSelector('#bk-dialog [data-bk-compare]', { timeout: 30000 });
     await S.page.click('[data-bk-compare]');
     await S.page.waitForSelector('#bk-compare [data-bk-compare-row]', { timeout: 30000 });
   });
@@ -325,6 +496,7 @@ async function main(srv, readerPort, work) {
   }
   await S.page.setViewportSize({ width: 1920, height: 1080 });
   await S.page.click('[data-bk-compare-close]');
+  await lookAtWindow(S, '10');
   await S.page.click('[data-bk-cancel]');
 
   console.log('[8 the tree and the layout]');
@@ -344,7 +516,9 @@ async function main(srv, readerPort, work) {
     check(L.docX <= 0 && L.bodyX <= 0, '9: ' + w + ': the Checklist has no sideways scroll (' + JSON.stringify(L) + ')');
   }
   check(S.pageErrors.length === 0, '0: no page error (' + S.pageErrors.slice(0, 2).join(' | ') + ')');
+  const data = await S.dump();
   await S.close();
+  await secondUser(srv, data);
 }
 
 (async () => {

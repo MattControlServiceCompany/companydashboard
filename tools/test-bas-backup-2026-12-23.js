@@ -244,7 +244,9 @@ eq(list.map((one) => one.staleSince), ['2026-10-20', '2026-10-31', ''], 'a point
 global._escHtml = (text) => String(text).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;'); // the page's escape function
 const html = BasBackup.trendListHtml(list);
 eq([html.match(/data-bk-trend-row/g).length, /No new sample since October 20, 2026/.test(html), /No new sample since October 31, 2026/.test(html)], [3, true, true], 'the list shows one line for each point and the mark');
-check(/data-bk-trends/.test(BasBackup.trendLine('r1', { dateText: 'December 1, 2026', trendPoints: 3 })) && !/data-bk-trends/.test(BasBackup.trendLine('r1', { dateText: 'December 1, 2026', trendPoints: 0 })), 'the link "Show the list" is there only when the unit has points');
+const linesOf = (count) => BasBackup.viewLines('test_server_one', '#room"1', 'December 1, 2026', count);
+check(/data-bk-view="trends"/.test(linesOf(3)) && !/data-bk-view="trends"/.test(linesOf(0)) && /data-bk-view="trends"/.test(linesOf(null)), 'the link "Show the list" of the trend points is there when the unit has points or when the record does not hold the count');
+eq([linesOf(3).match(/data-bk-view="([a-z]+)"/g).length, linesOf(3).match(/backup of December 1, 2026/g).length, /data-bk-ref="#room&quot;1"/.test(linesOf(3))], [7, 7, true], 'a unit has seven views; each line says the backup date; the reference is escaped');
 
 console.log('[J. the settings, the compare list and the operator changes]');
 // SYNTHETIC settings. The pack holds only the values that someone changed on the unit ("saved"); the rest is the value of the program ("default").
@@ -311,6 +313,57 @@ const fakeSheet = { rows: [], addRow(cells) { this.rows.push(cells); }, getRow()
 const fakeLib = { Workbook: function () { this.addWorksheet = () => fakeSheet; } };
 BasBackup.compareWorkbook(fakeLib, compare.lines);
 eq([fakeSheet.rows.length, fakeSheet.rows[0], fakeSheet.rows[1][2], fakeSheet.rows[1][4]], [5, ['Building', 'Program', 'Area and room', 'Setting', 'This unit', 'Most units'], 'First Floor > Room 101 - VAV-1', 'Above (1,200 CFM against 1,000 CFM)'], 'the Excel sheet has the same lines and columns as the window');
+
+console.log('[K. the views of the shared files]');
+// SYNTHETIC content of the stored files (tools/webctrl-backup-share.js cuts them; the page test reads them through the store).
+const index = BasBackup.shareIndex({ groups: [{ id: 'g1', building: B1, refs: ['#a', '#b'] }, { id: 'g2', building: B1, refs: ['#c'] }, { id: 'g3', building: '', refs: ['#d'] }] });
+eq([index.groupOf['#c'], index.groupOf['#d'], index.buildings], ['g2', 'g3', [B1, '']], 'the list of a share: the group of each unit and each building once');
+const valueTable = BasBackup.allValuesTable({ 'b/two': '2', 'a/one': '1<b>' }, { 'a/one': '0', 'c/three': '' });
+eq(valueTable, { rows: [{ key: 'a/one', value: '1<b>', programValue: '0' }, { key: 'b/two', value: '2', programValue: null }], program: [{ key: 'c/three', value: '' }] }, 'all values: each saved value with the value of the program, sorted; the other values of the program apart');
+const valuePage = BasBackup.allValuesHtml(valueTable, 'prog_a', true);
+eq([/2 values are saved on this unit/.test(valuePage), /1&lt;b&gt;/.test(valuePage) && !/1<b>/.test(valuePage), (valuePage.match(/data-bk-program-row/g) || []).length], [true, true, 1], 'the page of all values says the count, escapes a value and lists the values of the program');
+check(/holds no values of the program prog_a/.test(BasBackup.allValuesHtml(BasBackup.allValuesTable({}, null), 'prog_a', false)), 'a program that the backup does not hold is said, not left out');
+const linkRecords = [{ from: '#a', fromPoint: 'z/out', to: '#b', toPoint: 'in' }, { from: '#b', fromPoint: 'temp', to: '#a', toPoint: 'sat' }, { from: '#b', fromPoint: 'x', to: '#c', toPoint: 'y' }];
+const linkList = BasBackup.linkListOf(linkRecords, '#a');
+eq(linkList, [{ out: true, point: 'z/out', other: '#b', otherPoint: 'in' }, { out: false, point: 'sat', other: '#b', otherPoint: 'temp' }], 'the links of one unit: the two that name it, the one that starts at it first');
+const linkPage = BasBackup.linkListHtml(linkList, { '#b': 'First Floor > AHU-1' }, { airHandlers: [{ ref: '#b', name: 'AHU-1' }], airHandlerAgree: false });
+check(/Air handler by the network links of the backup: AHU-1 \(the links of one direction name it\)/.test(linkPage) && /2 network links between this unit/.test(linkPage) && /First Floor &gt; AHU-1/.test(linkPage), 'the page of the links names the air handler, the count and the other unit with its area');
+check(/2 air handlers for this unit: AHU-1 or AHU-2\. They are listed, not set/.test(BasBackup.airHandlerText({ airHandlers: [{ name: 'AHU-1' }, { name: 'AHU-2' }] })) && /name no air handler/.test(BasBackup.airHandlerText({})), 'two candidates are listed, not set; no candidate is said');
+eq(['01111100', '00000010', '00000001', '01111111', '00000000', '01010100', 'abc', null].map(BasBackup.scheduleDaysText), ['Monday to Friday', 'Saturday', 'Sunday', 'Every day', 'No day', 'Monday, Wednesday, Friday', 'abc', 'Not given'], 'the days of a schedule in words');
+const oneSchedule = { name: 'Work Week', category: 'Occupancy', days: '01111100', priority: 0, transitions: [{ time: '06:00', category_value: 'Occupied' }], other: {} };
+const owners = [
+  { ownerType: 502, scope: '/Test Site/TST Test Building 1/First Floor', schedules: [oneSchedule] },
+  { ownerType: 502, scope: '/Test Site/TST Test Building 1/First', schedules: [oneSchedule] }, // the start of the text is equal, the place is another one
+  { ownerType: 7, owner: 'Office Hours', scope: '/Test Site', members: [{ ref: '#room_101_vav_1', name: 'Room 101 - VAV-1' }], schedules: [oneSchedule] },
+  { ownerType: 7, owner: 'Empty Group', scope: '/Test Site', members: [{ ref: '#room_101_vav_1' }], schedules: [] },
+];
+const unitSchedules = BasBackup.unitSchedulesOf(owners, units[0]);
+eq(unitSchedules.map((one) => one.title), ['Place /Test Site/TST Test Building 1/First Floor (this unit is at or below this place)', 'Schedule group Office Hours at /Test Site (this unit is a member)'], 'the schedules of a unit: of its place or a place above it, and of a group with this unit; a place with a name that only starts equal is not one of them');
+const schedulePage = BasBackup.scheduleListHtml(BasBackup.allSchedulesOf(owners));
+check((schedulePage.match(/data-bk-schedule-row/g) || []).length === 3 && /Monday to Friday/.test(schedulePage) && /06:00 Occupied/.test(schedulePage) && /This schedule group holds no schedule/.test(schedulePage), 'the list of the server shows each schedule and says when a group holds none');
+const alarmRows = [
+  { equipment_dbid_: 5, generation_time_: '1764500000000', to_state_: '2', short_text_: 'High <temp>', category_: 'HVAC', critical_: '1', return_time_: '1764503600000', ack_time_: '' },
+  { equipment_dbid_: '5', generation_time_: '1764600000000', to_state_: '0', short_text_: 'Normal', category_: '', critical_: '0', return_time_: '1764600000000', ack_time_: '0' },
+  { equipment_dbid_: 6, generation_time_: '1764700000000', to_state_: '9', short_text_: 'Other', category_: '', critical_: '0' },
+];
+const alarms = BasBackup.alarmListOf(alarmRows, 5);
+eq(alarms.map((one) => [one.kind, one.critical, one.returned !== '', one.acknowledged]), [['Return to normal', false, false, ''], ['Alarm', true, true, '']], 'the alarms of one unit, newest first (its id as a number or as text)');
+const alarmPage = BasBackup.alarmListHtml(BasBackup.alarmListOf(alarmRows, null), { 5: 'First Floor > Room 101 - VAV-1' });
+check((alarmPage.match(/data-bk-alarm-row/g) || []).length === 3 && /State 9/.test(alarmPage) && /High &lt;temp&gt;/.test(alarmPage) && /Not a unit of the backup/.test(alarmPage), 'the alarms of the server name the unit; an unknown state is shown as its number; the text is escaped');
+check(/holds no alarm record for this unit/.test(BasBackup.alarmListHtml([], null)), 'a unit with no alarm record says so');
+const manyEvents = BasBackup.logEventsOf(Array.from({ length: 250 }, (_none, i) => ['1/' + ((i % 28) + 1) + '/2026 8:00:00 AM', 'Edited Properties', i === 7 ? 'special word' : 'x', '/Test Site/Area ' + i, 'Test Operator']));
+const shownAll = BasBackup.otherChangesShown(manyEvents, '');
+const shownOne = BasBackup.otherChangesShown(manyEvents, ' SPECIAL ');
+eq([shownAll.shown.length, shownAll.matched, shownOne.shown.length, shownOne.matched], [200, 250, 1, 1], 'the changes at no single unit: at most 200 are shown and the full count is said; the filter finds a word of the details');
+const otherTrendPage = BasBackup.otherTrendsHtml([{ ref: '#router_1', path: 'use_trend', first: '2026-01-01', last: '2026-11-30', records: 1 }, { ref: '#area_1', path: 'level_trend', first: '2026-01-01', last: '2026-11-30', records: 1 }], '2026-12-01');
+check((otherTrendPage.match(/data-bk-trend-owner/g) || []).length === 2 && otherTrendPage.indexOf('area_1') < otherTrendPage.indexOf('router_1') && /belongs to a unit/.test(BasBackup.otherTrendsHtml([], '2026-12-01')), 'the trend points of a device or an area are listed under its reference name; a backup with none says so');
+const handlerList = BasBackup.parseAirHandlers([['building', 'unit', 'air_handler', 'link_direction'], [B1, 'Room 101 - VAV-1', 'AHU-1', 'both'], [B1, 'Room 102 - VAV-2', 'AHU-1', 'one'], ['', '', '', '']]);
+eq(handlerList.map((one) => one.bothDirections), [true, false], 'the air handler list of the backup');
+check(/2 units have exactly one air handler/.test(BasBackup.airHandlerListHtml(handlerList)), 'the air handler list says its count');
+eq([BasBackup.newestServerOf(null), BasBackup.newestServerOf({ servers: { a: { backupDate: '2026-11-01' }, b: { backupDate: '2026-12-01' } } })], ['', 'b'], 'the server with the newest backup');
+const pointer = { key: 'backup/test/abc', sha256: 'abc', size: 1, files: 2, bytes: 3 };
+const sharedRecord = BasBackup.withBackup(withTrends, Object.assign({}, args, { trendCounts, share: pointer }));
+eq([sharedRecord.servers.test_server_one.share, BasBackup.sameFacts(withTrends, sharedRecord)], [pointer, false], 'the record holds the pointer to the stored files; a record with no pointer is not the same record (Import is offered)');
 
 console.log('\n' + pass + ' passed, ' + fail + ' failed');
 process.exit(fail ? 1 : 0);

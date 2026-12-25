@@ -1,18 +1,28 @@
 // app/bas-backup.js - the import of a WebCTRL full backup into the Equipment Matrix (backlog 21142d60).
-// The backup is read by the local reader (tools/trend-zip-reader.js, tools/webctrl-backup-pack.py): this file reads the PACK that the reader serves.
-// Rules that decide everything below (Matt, 2026-12-23):
+// The backup file is read by the local reader (tools/trend-zip-reader.js, tools/webctrl-backup-pack.py). The import reads the PACK that the reader serves;
+// every view reads the data from the shared file store of the site.
+// Rules that decide everything below (Matt, 2026-12-23 and 2026-12-24):
 //   1. A backup unit never makes a matrix row. The Equipment Matrix stays the one list of units.
 //   2. A backup value never replaces a matrix value. The only matrix field that the import fills is an EMPTY bacnetLocation (the WebCTRL path of the unit).
-//   3. Nothing is written before the user presses Import in the review. Import writes: the empty paths (en_eqmatrix_<pid>), the air handler links
-//      (en_bas_airsource_<pid>, through AirSource.withLinks, the one owner) and the record en_bas_backup_<pid> (each is one save).
+//   3. Nothing is written before the user presses Import in the review. Import first sends the data of the backup to the shared file store (only the
+//      files that are not there yet), then writes: the empty paths (en_eqmatrix_<pid>), the air handler links (en_bas_airsource_<pid>, through
+//      AirSource.withLinks, the one owner) and the record en_bas_backup_<pid>. Each is one save. The import runs in DB.userWork (IMPORT_CAUSE): the
+//      upload takes minutes, and a save with no cause that comes long after the click would stay in this browser (the save gate of app/db.js).
 //   4. Every view of backup facts shows the backup date. A match that is not proven is listed, never picked.
-//   5. Pictures are not uploaded and not written into the picture list (en_audit_<pid>.pictureMap): the viewer loads them from the reader.
+//   5. The data of a backup is for every signed-in user on any computer (Matt, 2026-12-24). The import puts it into the shared file store (the bucket
+//      of pdf-sync, the store of the audit pictures) as the files that tools/webctrl-backup-share.js cuts, key "backup/<server>/<sha256>". The record
+//      holds ONE pointer to the list of those files; it is saved only after every upload worked. Every view reads from that store: the settings, the
+//      operator changes, the trend point list, the pictures, the schedules, the alarms, the network links and the compare window. No view asks the
+//      reader. Pictures are not written into the picture list (en_audit_<pid>.pictureMap).
 // Pure functions first (CommonJS module, tested by tools/test-bas-backup-2026-12-23.js), then the screens (browser only).
 //
 // Record en_bas_backup_<pid>:
 //   { v:1, servers: { "<server>": { backupDate:"YYYY-MM-DD", backupLocal, file, importedAt, by, buildingMap:{ "<backup building>": "<matrix building>" | "" },
-//       programs:[name], controllers:[ref], units:{ "<row id>": { ref, program:index, controller:index, occupancy:[unit name], notes, graphics:n, logic:n, trendPoints:n } } } } }
-//   trendPoints = the number of trend points that WebCTRL holds for the unit (trend-points.csv of the pack). The list itself is never saved: the viewer reads it from the reader.
+//       programs:[name], controllers:[ref], units:{ "<row id>": { ref, program:index, controller:index, occupancy:[unit name], notes, graphics:n, logic:n, trendPoints:n } },
+//       share:{ key, sha256, size, files, bytes } } } }
+//   share = the pointer to the list of the stored files of this backup (files, bytes = how many files and bytes the store holds for it). A record that
+//   was imported before 2026-12-24 has no pointer: its views say so, and the next import adds it.
+//   trendPoints = the number of trend points that WebCTRL holds for the unit (trend-points.csv of the pack). The list itself is in the shared file store.
 (function (root) {
   'use strict';
 
@@ -243,6 +253,8 @@
   // The reader answers one unit at a time (tools/webctrl-backup-reader.js): the browser never loads program-defaults.jsonl or audit-log.csv.
   // The block names differ from program to program: a setting is known by its last name and the name of its block (airflow: flow_tab, set points: setpoints).
   // The words for the airflow fields are those of the Airflow Configuration screen of a WebCTRL box; the set point words are the field names with spaces.
+  var CELL = 'padding:2px 12px 2px 0;vertical-align:top;color:var(--text)'; // a cell and a head cell of the small tables of the views
+  var HEAD_CELL = 'padding:2px 12px 2px 0;text-align:left;color:var(--text3)';
   var SETTING_GROUPS = [
     { id: 'airflow', title: 'Airflow setup', block: 'flow_tab', unit: 'CFM', fields: [['max_cool', 'Cooling maximum'], ['max_heat', 'Heating maximum'], ['occ_min', 'Occupied minimum'], ['unocc_min', 'Unoccupied minimum']] },
     { id: 'temperature', title: 'Temperature set points', block: 'setpoints', unit: '\u00B0F', fields: [['occupied_cooling', 'Occupied cooling'], ['occupied_heating', 'Occupied heating'], ['unoccupied_cooling', 'Unoccupied cooling'], ['unoccupied_heating', 'Unoccupied heating']] },
@@ -360,13 +372,18 @@
   /** A record of an alarm that an operator acknowledged or deleted: it changes nothing on the unit. */
   var ALARM_RECORD = /^(Acknowledged|Deleted) "[^"]*" alarm\b/;
 
-  /** The operator changes of one unit, newest first, and apart from them the alarm records. result = the answer of the reader { location, shared, rows }. -> { shared, events: [{ iso, when, what, details, operator }], alarms: [same], unread } */
-  function changeListOf(result) {
+  /** The rows of the log ([Date, Description, Details, Location, Operator]) as events, newest first: [{ iso, when, what, details, place, operator }]. A row with a date that cannot be read is left out: the caller says how many. */
+  function logEventsOf(rows) {
     var head = ['Date', 'Description', 'Details', 'Location', 'Operator'];
-    var parsed = AuditLog.parseRows([head].concat(result.rows || []));
-    var events = (parsed.events || [])
-      .map(function (event, order) { return { iso: event.iso, when: logTimeText(event.iso), what: plainLogText(event.desc), details: plainLogText(event.details), operator: event.op, order: order }; })
+    var parsed = AuditLog.parseRows([head].concat(rows || []));
+    return (parsed.events || [])
+      .map(function (event, order) { return { iso: event.iso, when: logTimeText(event.iso), what: plainLogText(event.desc), details: plainLogText(event.details), place: event.loc, operator: event.op, order: order }; })
       .sort(function (a, b) { return a.iso < b.iso ? 1 : a.iso > b.iso ? -1 : b.order - a.order; });
+  }
+
+  /** The operator changes of one unit, newest first, and apart from them the alarm records. result = the record of the unit in the changes file { location, shared, rows }. -> { location, shared, events: [logEventsOf], alarms: [same], unread } */
+  function changeListOf(result) {
+    var events = logEventsOf(result.rows);
     var isAlarm = function (event) { return ALARM_RECORD.test(event.what); };
     return {
       location: result.location,
@@ -377,25 +394,28 @@
     };
   }
 
+  /** The table of log events (the one owner of its look). withPlace adds the column of the WebCTRL place of each event. */
+  function changeTableHtml(events, withPlace) {
+    return (
+      '<table style="border-collapse:collapse;font-size:12px;width:100%;margin-top:4px"><thead><tr><th style="' + HEAD_CELL + '">Date and time</th>' + (withPlace ? '<th style="' + HEAD_CELL + '">Place in WebCTRL</th>' : '') +
+      '<th style="' + HEAD_CELL + '">What changed</th><th style="' + HEAD_CELL + '">Operator</th></tr></thead><tbody>' +
+      events
+        .map(function (event) {
+          return (
+            '<tr data-bk-change-row><td style="' + CELL + ';white-space:nowrap">' + _escHtml(event.when) + '</td>' + (withPlace ? '<td style="' + CELL + ';word-break:break-word">' + (event.place && event.place !== '-' ? _escHtml(event.place) : 'None') + '</td>' : '') +
+            '<td style="' + CELL + ';word-break:break-word"><b style="white-space:pre-line">' + _escHtml(event.what) + '</b>' +
+            (event.details ? '<div style="white-space:pre-wrap">' + _escHtml(event.details) + '</div>' : '') + '</td><td style="' + CELL + '">' + _escHtml(event.operator) + '</td></tr>'
+          );
+        })
+        .join('') +
+      '</tbody></table>'
+    );
+  }
+
   function changeListHtml(list) {
     if (list.shared > 1) return '<div style="color:var(--text);margin-top:4px">' + list.shared.toLocaleString() + ' units of the backup have the exact location ' + _escHtml(list.location) + '. The log cannot say which unit a record belongs to, so no list is shown.</div>';
     if (!list.events.length && !list.alarms.length && !list.unread) return '<div style="color:var(--text);margin-top:4px">The log of the backup holds no record for the exact location ' + _escHtml(list.location) + '.</div>';
-    var cell = 'padding:2px 12px 2px 0;vertical-align:top;color:var(--text)';
-    var headCell = 'padding:2px 12px 2px 0;text-align:left;color:var(--text3)';
-    var tableOf = function (events) {
-      return (
-        '<table style="border-collapse:collapse;font-size:12px;width:100%;margin-top:4px"><thead><tr><th style="' + headCell + '">Date and time</th><th style="' + headCell + '">What changed</th><th style="' + headCell + '">Operator</th></tr></thead><tbody>' +
-        events
-          .map(function (event) {
-            return (
-              '<tr data-bk-change-row><td style="' + cell + ';white-space:nowrap">' + _escHtml(event.when) + '</td><td style="' + cell + ';word-break:break-word"><b style="white-space:pre-line">' + _escHtml(event.what) + '</b>' +
-              (event.details ? '<div style="white-space:pre-wrap">' + _escHtml(event.details) + '</div>' : '') + '</td><td style="' + cell + '">' + _escHtml(event.operator) + '</td></tr>'
-            );
-          })
-          .join('') +
-        '</tbody></table>'
-      );
-    };
+    var tableOf = function (events) { return changeTableHtml(events, false); };
     return (
       '<div style="color:var(--text);margin-top:4px" data-bk-change-count>' + (list.events.length ? plural(list.events.length, 'record', 'records') + ', newest first.' : 'No operator change is in the log for this unit.') + (list.unread ? ' ' + list.unread.toLocaleString() + ' more records have a date that could not be read and are not shown.' : '') + '</div>' +
       (list.events.length ? tableOf(list.events) : '') +
@@ -685,7 +705,8 @@
 
   /**
    * The record with this backup added (the record of another server is kept as it is). args = { header (pack-info _header), file, now (ISO), by, buildingMap,
-   * review (plan result), unitNames: { ref: name }, pictureCounts: { ref: { graphic, program } }, trendCounts: { ref: n } (trendCountsOf; absent when the pack has no trend-points.csv) }.
+   * review (plan result), unitNames: { ref: name }, pictureCounts: { ref: { graphic, program } }, trendCounts: { ref: n } (trendCountsOf; absent when the pack has no trend-points.csv),
+   * share: the pointer to the list of the stored files (absent when the files are not in the shared store) }.
    */
   function withBackup(record, args) {
     var servers = {};
@@ -730,10 +751,11 @@
       controllers: controllers,
       units: units,
     };
+    if (args.share) servers[args.header.server].share = args.share;
     return { v: 1, servers: servers };
   }
 
-  /** True when two records hold the same facts (the time and the user of the import are not compared). */
+  /** True when two records hold the same facts and the same pointer to the stored files (the time and the user of the import are not compared). */
   function sameFacts(recordA, recordB) {
     var strip = function (record) {
       var servers = {};
@@ -773,6 +795,246 @@
     };
   }
 
+  /** The server of a record with the newest backup date, or '' when the record holds none. */
+  function newestServerOf(record) {
+    var servers = (record && record.servers) || {};
+    return Object.keys(servers).sort(function (a, b) { return servers[a].backupDate < servers[b].backupDate ? 1 : -1; })[0] || '';
+  }
+
+  /* ── the data of a backup in the shared file store (the files that tools/webctrl-backup-share.js cuts) ───── */
+  // The list of a share names every stored file: { header, counts, groups: [{ id, building, refs }], files: { <name>: { sha256, size } },
+  // programs: { <program>: <name> }, pictures: { <picture file>: { sha256, size } }, otherChanges, otherTrendPoints }. A group is a part of a building: one click on a unit
+  // downloads only the small files of its group. The functions below turn the content of one file into what a view shows. All text of a backup is
+  // untrusted: every view escapes it.
+
+  /** { groupOf: { <unit ref>: <group id> }, buildings: [name] } of the list of a share. */
+  function shareIndex(manifest) {
+    var groupOf = {};
+    var buildings = [];
+    (manifest.groups || []).forEach(function (group) {
+      if (buildings.indexOf(group.building) < 0) buildings.push(group.building);
+      group.refs.forEach(function (ref) { groupOf[ref] = group.id; });
+    });
+    return { groupOf: groupOf, buildings: buildings };
+  }
+
+  function noteHtml(text) {
+    return '<div data-bk-note style="color:var(--text);margin-top:4px">' + _escHtml(text) + '</div>';
+  }
+  function plural(n, one, many) {
+    return n.toLocaleString() + ' ' + (n === 1 ? one : many);
+  }
+  function scrollBox(html) {
+    return '<div style="max-height:300px;overflow:auto;margin-top:4px">' + html + '</div>';
+  }
+  function tableHtml(heads, rowsHtml) {
+    return '<table style="border-collapse:collapse;font-size:12px;width:100%"><thead><tr>' + heads.map(function (head) { return '<th style="' + HEAD_CELL + '">' + _escHtml(head) + '</th>'; }).join('') + '</tr></thead><tbody>' + rowsHtml + '</tbody></table>';
+  }
+  function cellHtml(text, extraStyle) {
+    return '<td style="' + CELL + (extraStyle || ';word-break:break-word') + '">' + _escHtml(text) + '</td>';
+  }
+
+  /** Every value that is saved on one unit, beside the value of its program. saved = the "saved" map of the full settings; programDefault = the "default" map of the program, or null. -> { rows: [{ key, value, programValue }], program: [{ key, value }] } */
+  function allValuesTable(saved, programDefault) {
+    var own = saved || {};
+    var base = programDefault || {};
+    var has = function (map, key) { return Object.prototype.hasOwnProperty.call(map, key); };
+    return {
+      rows: Object.keys(own).sort().map(function (key) { return { key: key, value: own[key], programValue: has(base, key) ? base[key] : null }; }),
+      program: Object.keys(base).filter(function (key) { return !has(own, key); }).sort().map(function (key) { return { key: key, value: base[key] }; }),
+    };
+  }
+  function allValuesHtml(table, programName, programKnown) {
+    var value = function (text) { return text === null || text === undefined || text === '' ? 'None' : text; };
+    var own = table.rows.map(function (row) { return '<tr data-bk-value-row>' + cellHtml(row.key, ';word-break:break-all') + cellHtml(value(row.value), ';word-break:break-all') + cellHtml(value(row.programValue), ';word-break:break-all') + '</tr>'; }).join('');
+    var program = table.program.map(function (row) { return '<tr data-bk-program-row>' + cellHtml(row.key, ';word-break:break-all') + cellHtml(value(row.value), ';word-break:break-all') + '</tr>'; }).join('');
+    return (
+      '<div data-bk-value-count style="color:var(--text);margin-top:4px">' + plural(table.rows.length, 'value is', 'values are') + ' saved on this unit. A value that is not saved on the unit is the value of the program' + (programName ? ' ' + _escHtml(programName) : '') + '.</div>' +
+      (table.rows.length ? scrollBox(tableHtml(['Setting', 'This unit', 'Program value'], own)) : '') +
+      (programKnown
+        ? '<details style="margin-top:8px"><summary style="cursor:pointer;color:var(--accent);font-weight:600">Values of the program that this unit does not change (' + table.program.length.toLocaleString() + ')</summary>' + scrollBox(tableHtml(['Setting', 'Program value'], program)) + '</details>'
+        : noteHtml('The backup holds no values of the program' + (programName ? ' ' + programName : '') + '.'))
+    );
+  }
+
+  /** The network links of one unit. links = the records of a links file. -> [{ out, point, other, otherPoint }] (out: the link starts at this unit), the links that start here first, then by point. */
+  function linkListOf(links, ref) {
+    var list = [];
+    (links || []).forEach(function (link) {
+      if (link.from === ref) list.push({ out: true, point: link.fromPoint, other: link.to, otherPoint: link.toPoint });
+      if (link.to === ref) list.push({ out: false, point: link.toPoint, other: link.from, otherPoint: link.fromPoint });
+    });
+    return list.sort(function (a, b) { return a.out !== b.out ? (a.out ? -1 : 1) : a.point < b.point ? -1 : a.point > b.point ? 1 : 0; });
+  }
+  /** The air handler that the network links name for a unit of the backup (the facts airHandlers and airHandlerAgree of the unit), as one sentence. */
+  function airHandlerText(unit) {
+    var handlers = (unit && unit.airHandlers) || [];
+    if (!handlers.length) return 'The network links of the backup name no air handler for this unit.';
+    var names = handlers.map(function (handler) { return handler.name || String(handler.ref).replace(/^#/, ''); });
+    if (handlers.length > 1) return 'The network links of the backup name ' + handlers.length + ' air handlers for this unit: ' + names.join(' or ') + '. They are listed, not set.';
+    return 'Air handler by the network links of the backup: ' + names[0] + (unit.airHandlerAgree ? ' (the links of both directions name it).' : ' (the links of one direction name it).');
+  }
+  function linkListHtml(list, labels, unit) {
+    var name = function (ref) { return (labels && labels[ref]) || String(ref).replace(/^#/, ''); };
+    var rows = list.map(function (link) { return '<tr data-bk-link-row>' + cellHtml(link.point, ';word-break:break-all') + cellHtml(link.out ? 'Links to' : 'Linked from', ';white-space:nowrap') + cellHtml(name(link.other)) + cellHtml(link.otherPoint, ';word-break:break-all') + '</tr>'; }).join('');
+    return (
+      noteHtml(airHandlerText(unit)) +
+      '<div data-bk-link-count style="color:var(--text);margin-top:4px">' + (list.length ? plural(list.length, 'network link', 'network links') + ' between this unit and other units.' : 'The backup holds no network link between this unit and another unit.') + '</div>' +
+      (list.length ? scrollBox(tableHtml(['Point of this unit', 'Link', 'Other unit', 'Point of the other unit'], rows)) : '')
+    );
+  }
+
+  var DAY_NAMES = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
+  /**
+   * The days of a schedule in words. A backup holds them as 8 marks: the first mark is not used, the next 7 are Monday to Sunday (proven by the names of
+   * the schedules of a real backup: a schedule named for Saturday has 00000010, for Sunday 00000001, for the work week 01111100). Another form is shown as it is.
+   */
+  function scheduleDaysText(mask) {
+    var text = String(mask === null || mask === undefined ? '' : mask);
+    if (!/^0[01]{7}$/.test(text)) return text || 'Not given';
+    var days = DAY_NAMES.filter(function (name, index) { return text.charAt(index + 1) === '1'; });
+    if (days.length === 7) return 'Every day';
+    if (!days.length) return 'No day';
+    var first = DAY_NAMES.indexOf(days[0]);
+    var inOneRun = days.every(function (name, index) { return DAY_NAMES.indexOf(name) === first + index; });
+    return inOneRun && days.length > 2 ? days[0] + ' to ' + days[days.length - 1] : days.join(', ');
+  }
+  /** True when the record of the schedules file is a place of the WebCTRL tree with its own schedules (the decoder writes the type 502 for it); else it is a schedule group. */
+  function isSchedulePlace(owner) {
+    return owner.ownerType === 502;
+  }
+  /**
+   * The schedules that concern one unit: of a schedule group that has the unit as a member, or of a place of the WebCTRL tree at or above the unit.
+   * owners = the records of the schedules file. -> [{ title, schedules, members }]. The list says where a schedule is set; it does not say which schedule runs the unit.
+   */
+  function unitSchedulesOf(owners, unit) {
+    var place = locationKey(unitLocation(unit) + '/' + unit.name);
+    var list = [];
+    (owners || []).forEach(function (owner) {
+      if (!(owner.schedules || []).length) return;
+      if (isSchedulePlace(owner)) {
+        var scope = locationKey(owner.scope);
+        if (place === scope || place.indexOf(scope + '/') === 0) list.push({ title: 'Place ' + owner.scope + ' (this unit is at or below this place)', schedules: owner.schedules, members: [] });
+      } else if ((owner.members || []).some(function (member) { return member.ref === unit.ref; })) {
+        list.push({ title: 'Schedule group ' + owner.owner + ' at ' + owner.scope + ' (this unit is a member)', schedules: owner.schedules, members: [] });
+      }
+    });
+    return list;
+  }
+  /** Every record of the schedules file for the list of the whole server: [{ title, schedules, members: [name] }]. */
+  function allSchedulesOf(owners) {
+    return (owners || []).map(function (owner) {
+      var members = (owner.members || []).map(function (member) { return member.name || String(member.ref).replace(/^#/, ''); });
+      return {
+        title: isSchedulePlace(owner) ? 'Place ' + owner.scope : 'Schedule group ' + owner.owner + ' at ' + owner.scope + ', ' + plural(members.length, 'member unit', 'member units'),
+        schedules: owner.schedules || [],
+        members: members,
+      };
+    });
+  }
+  function scheduleListHtml(list) {
+    return list
+      .map(function (owner) {
+        var rows = owner.schedules
+          .map(function (schedule) {
+            var times = (schedule.transitions || []).map(function (step) { return step.time + ' ' + step.category_value; }).join(', ');
+            var other = Object.keys(schedule.other || {}).map(function (key) { return key + ': ' + schedule.other[key]; }).join(', ');
+            return '<tr data-bk-schedule-row>' + cellHtml(schedule.name + (other ? ' (' + other + ')' : '')) + cellHtml(schedule.category || 'None') + cellHtml(scheduleDaysText(schedule.days)) + cellHtml(times || 'None') + cellHtml(schedule.priority === null || schedule.priority === undefined ? 'None' : String(schedule.priority), ';text-align:center') + '</tr>';
+          })
+          .join('');
+        return (
+          '<div data-bk-schedule-owner style="font-weight:600;margin:8px 0 2px;color:var(--text);word-break:break-word">' + _escHtml(owner.title) + '</div>' +
+          (owner.schedules.length ? tableHtml(['Schedule', 'Category', 'Days', 'Times and values', 'Priority'], rows) : noteHtml('This schedule group holds no schedule.')) +
+          (owner.members.length ? '<details style="margin-top:4px;color:var(--text)"><summary style="cursor:pointer;color:var(--accent);font-weight:600">Show the member units</summary><div style="margin-top:4px;word-break:break-word">' + _escHtml(owner.members.join(', ')) + '</div></details>' : '')
+        );
+      })
+      .join('');
+  }
+
+  /** A time of the alarm table (milliseconds since 1970, as text) as "Dec 1, 2026, 5:15 AM" in the time of this computer; '' when the record holds no time. */
+  function alarmTimeText(value) {
+    var time = Number(value);
+    if (!time || !isFinite(time)) return '';
+    return new Date(time).toLocaleString('en-US', { year: 'numeric', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
+  }
+  /**
+   * The alarm records, newest first. rows = the records of the alarms file; unitId = the id of one unit, or null for all records.
+   * The state 2 is an alarm and the state 0 is a return to normal (proven on a real backup: every record with the state 0 holds its own time as the
+   * return time, and its text says "normal"); another state is shown as its number.
+   */
+  function alarmListOf(rows, unitId) {
+    return (rows || [])
+      .filter(function (row) { return unitId === null || String(row.equipment_dbid_) === String(unitId); })
+      .map(function (row) {
+        var state = String(row.to_state_);
+        return {
+          time: Number(row.generation_time_) || 0,
+          when: alarmTimeText(row.generation_time_),
+          kind: state === '2' ? 'Alarm' : state === '0' ? 'Return to normal' : 'State ' + state,
+          text: String(row.short_text_ === null || row.short_text_ === undefined ? '' : row.short_text_),
+          category: String(row.category_ || ''),
+          critical: String(row.critical_) === '1',
+          returned: Number(row.return_time_) > Number(row.generation_time_) ? alarmTimeText(row.return_time_) : '',
+          acknowledged: alarmTimeText(row.ack_time_),
+          unitId: String(row.equipment_dbid_),
+        };
+      })
+      .sort(function (a, b) { return b.time - a.time; });
+  }
+  /** The table of alarm records. unitOfId (optional) = { <unit id>: label }: adds the column of the unit, for the list of the whole server. */
+  function alarmListHtml(list, unitOfId) {
+    if (!list.length) return noteHtml(unitOfId ? 'The backup holds no alarm record.' : 'The backup holds no alarm record for this unit.');
+    var rows = list
+      .map(function (alarm) {
+        return (
+          '<tr data-bk-alarm-row>' + cellHtml(alarm.when || 'None', ';white-space:nowrap') + (unitOfId ? cellHtml(unitOfId[alarm.unitId] || 'Not a unit of the backup') : '') + cellHtml(alarm.kind, ';white-space:nowrap') + cellHtml(alarm.text) +
+          cellHtml(alarm.category || 'None') + cellHtml(alarm.critical ? 'Yes' : 'No', ';text-align:center') + cellHtml(alarm.returned || 'None', ';white-space:nowrap') + cellHtml(alarm.acknowledged || 'None', ';white-space:nowrap') + '</tr>'
+        );
+      })
+      .join('');
+    return (
+      '<div data-bk-alarm-count style="color:var(--text);margin-top:4px">' + plural(list.length, 'record', 'records') + ', newest first. The times are in the time of this computer.</div>' +
+      scrollBox(tableHtml(['Date and time'].concat(unitOfId ? ['Unit'] : [], ['Record', 'Alarm text', 'Category', 'Critical', 'Returned to normal', 'Acknowledged']), rows))
+    );
+  }
+
+  var OTHER_CHANGES_SHOWN = 200;
+  /** The log records that are at no single unit: the events that hold the text of the filter, at most OTHER_CHANGES_SHOWN of them. -> { shown: [event], matched } */
+  function otherChangesShown(events, filterText) {
+    var wanted = String(filterText || '').trim().toLowerCase();
+    var matched = wanted ? events.filter(function (event) { return (event.place + '\n' + event.what + '\n' + event.details + '\n' + event.operator).toLowerCase().indexOf(wanted) >= 0; }) : events;
+    return { shown: matched.slice(0, OTHER_CHANGES_SHOWN), matched: matched.length };
+  }
+
+  /** The trend points that belong to a device or an area of WebCTRL and to no unit, one list per device or area. */
+  function otherTrendsHtml(points, backupDate) {
+    var refs = points.map(function (point) { return point.ref; }).filter(function (ref, index, all) { return all.indexOf(ref) === index; }).sort();
+    if (!refs.length) return noteHtml('Every trend point of the backup belongs to a unit.');
+    return refs
+      .map(function (ref) { return '<div data-bk-trend-owner style="font-weight:600;margin:8px 0 2px;color:var(--text);word-break:break-word">' + _escHtml(String(ref).replace(/^#/, '')) + '</div>' + trendListHtml(trendListOf(points, ref, backupDate)); })
+      .join('');
+  }
+
+  /** The rows of the air handler list of a backup (a table, header row first) -> [{ building, unit, airHandler, bothDirections }]. */
+  function parseAirHandlers(table) {
+    if (!table || !table.length) return [];
+    var head = table[0].map(function (cell) { return String(cell || '').trim().toLowerCase(); });
+    var cols = { building: head.indexOf('building'), unit: head.indexOf('unit'), airHandler: head.indexOf('air_handler'), direction: head.indexOf('link_direction') };
+    if (cols.unit < 0 || cols.airHandler < 0) return [];
+    return table
+      .slice(1)
+      .filter(function (cells) { return cells && cells[cols.unit]; })
+      .map(function (cells) { return { building: cells[cols.building] || '', unit: cells[cols.unit], airHandler: cells[cols.airHandler] || '', bothDirections: cells[cols.direction] === 'both' }; });
+  }
+  function airHandlerListHtml(list) {
+    if (!list.length) return noteHtml('The network links of the backup name exactly one air handler for no unit.');
+    var rows = list.map(function (one) { return '<tr data-bk-air-row>' + cellHtml(one.building || NO_BUILDING) + cellHtml(one.unit) + cellHtml(one.airHandler) + cellHtml(one.bothDirections ? 'Both directions' : 'One direction', ';white-space:nowrap') + '</tr>'; }).join('');
+    return (
+      '<div style="color:var(--text);margin-top:4px">' + plural(list.length, 'unit has', 'units have') + ' exactly one air handler by the network links. A unit with two candidates is not in this list: open the unit to see them.</div>' +
+      scrollBox(tableHtml(['Building', 'Unit', 'Air handler', 'Links that name it'], rows))
+    );
+  }
+
   /** True when the backup file was imported into this record. */
   function isImported(record, fileName) {
     var servers = (record && record.servers) || {};
@@ -780,8 +1042,9 @@
   }
 
   /* ── screens (browser only) ─────────────────────────────────────────────────────────────────────────────── */
-  // The reader is the one of the trend zip loader (BT_TZ_READER_URL, app/bas-trends.js), on this PC only (btTzLoaderAvailable).
-  var _bk = { list: null, packs: {}, session: null, pollTimer: null };
+  // The reader is the one of the trend zip loader (BT_TZ_READER_URL, app/bas-trends.js), on the computer that runs it (btTzLoaderAvailable).
+  // Only the import asks the reader. Every view reads the shared file store (openShare).
+  var _bk = { list: null, packs: {}, shares: {}, session: null, compare: null, pollTimer: null };
   var DIALOG_ID = 'bk-dialog';
 
   function readerUrl() {
@@ -795,6 +1058,120 @@
       if (!response.ok) throw new Error('The reader answered ' + response.status);
       return response;
     });
+  }
+
+  /* -- the shared file store: the one read path of every view, for every signed-in user on any computer -- */
+  var SHARE_PREFIX = 'backup/'; // key of a stored file: backup/<server>/<sha256 of the file> (the server never changes a key: the same content is sent once)
+  var IMPORT_CAUSE = 'WebCTRL backup: import'; // the cause of every save of the import (rule 3)
+  var UPLOAD_PARALLEL = 3;
+  var GROUPS_PARALLEL = 6; // downloads at a time of the compare window
+  var UPLOAD_TRIES = 3;
+  var MARK_EVERY = 25; // the mark of the sent files is written after this many files
+  var UPLOAD_STOPPED = 'the window was closed';
+  var SENT_PREFIX = 'backup-sent|'; // the mark in this browser that names the files that an import sent; it goes away when the import is finished
+  // The ONE sentence a user sees when a view cannot show the data (never an empty place).
+  var TEXT_SIGN_IN = 'Sign in to open the data of the WebCTRL backup. It is in the shared file store of the site.';
+  var TEXT_NOT_SHARED = 'This backup was imported before the site shared the backup data. Import it again on the computer that has the backup file. Then every user can open this.';
+  var TEXT_DOWNLOAD = 'The data of the WebCTRL backup could not be downloaded from the shared file store. Check the connection and try again.';
+  var TEXT_NO_BACKUP = 'No WebCTRL backup is imported into this project.';
+  var TEXT_NOT_IN_BACKUP = 'The data of this backup does not hold this unit.';
+  var SELECT_STYLE = 'font-size:12px;padding:3px 6px;background:var(--s2);border:1px solid var(--border);color:var(--text);border-radius:4px;max-width:100%';
+
+  /** The sentence for the page of a failed read: one of the texts above; any other failure is a failed download. */
+  function sentenceOf(error) {
+    var text = error && error.message;
+    if ([TEXT_SIGN_IN, TEXT_NOT_SHARED, TEXT_NO_BACKUP, TEXT_NOT_IN_BACKUP].indexOf(text) >= 0) return text;
+    console.warn('[WebCTRL backup]', error);
+    return TEXT_DOWNLOAD;
+  }
+  function warnHtml(text) {
+    return '<div data-bk-message style="color:var(--amber);font-weight:600;margin-top:4px">' + _escHtml(text) + '</div>';
+  }
+  function megabytes(bytes) {
+    return (bytes / 1e6).toFixed(1) + ' MB';
+  }
+  /** The store works for a signed-in user (the gate of the picture store) in a browser that can unpack gzip. */
+  function shareStoreAvailable() {
+    return typeof pictureStoreAvailable === 'function' && pictureStoreAvailable() && typeof DecompressionStream === 'function';
+  }
+  function shareKey(server, sha256) {
+    return SHARE_PREFIX + btShareKeyPart(server) + '/' + sha256;
+  }
+  /** One stored file as a File: from the cache of this browser by its sha256, else ONE download with the checksum checked (the path of the picture store). */
+  function storedFile(server, name, entry) {
+    return _pictureStoreOpenEntry(name, { key: shareKey(server, entry.sha256), sha256: entry.sha256, mtime: 0 }).then(function (file) {
+      if (!file) throw new Error(TEXT_DOWNLOAD);
+      return file;
+    });
+  }
+  /** The text of one stored file (gzip). */
+  function storedText(server, name, entry) {
+    return storedFile(server, name, entry)
+      .then(function (file) { return file.arrayBuffer(); })
+      .then(function (buffer) { return btShareStreamBytes(new Uint8Array(buffer), new DecompressionStream('gzip')); })
+      .then(function (bytes) { return new TextDecoder().decode(bytes); });
+  }
+  function jsonlRecords(text) {
+    return parseJsonl(text).records;
+  }
+  function picturesOfText(text) {
+    return parsePictures(csvParseText(text), ecPictureKind);
+  }
+
+  /**
+   * The share of one server of the project record: { server, backupDate, dateText, manifest, groupOf, buildings, read(name, parse) }. read gives the
+   * parsed content of one stored file: it is downloaded once (then it comes from the cache of this browser) and parsed once per page.
+   * Rejects with the reason: no backup, a record with no stored files, a user who is not signed in, a failed download (sentenceOf gives the sentence).
+   */
+  function openShare(pid, serverName) {
+    var record = sget(KEY_PREFIX + pid, null);
+    var name = serverName || newestServerOf(record);
+    var server = name && record && record.servers ? record.servers[name] : null;
+    if (!server) return Promise.reject(new Error(TEXT_NO_BACKUP));
+    if (!server.share) return Promise.reject(new Error(TEXT_NOT_SHARED));
+    if (!shareStoreAvailable()) return Promise.reject(new Error(TEXT_SIGN_IN));
+    var listSha = server.share.sha256;
+    if (!_bk.shares[listSha]) {
+      _bk.shares[listSha] = storedText(name, 'list', server.share).then(function (text) {
+        var manifest = JSON.parse(text);
+        var index = shareIndex(manifest);
+        var parsed = {};
+        return {
+          server: name,
+          backupDate: server.backupDate,
+          dateText: dateText(server.backupDate),
+          manifest: manifest,
+          groupOf: index.groupOf,
+          buildings: index.buildings,
+          read: function (fileName, parse) {
+            var entry = manifest.files[fileName];
+            if (!entry) return Promise.reject(new Error(TEXT_DOWNLOAD));
+            if (!parsed[fileName]) {
+              parsed[fileName] = storedText(name, fileName, entry).then(parse);
+              parsed[fileName].catch(function () { delete parsed[fileName]; }); // a failed read is tried again on the next click
+            }
+            return parsed[fileName];
+          },
+        };
+      });
+      _bk.shares[listSha].catch(function () { delete _bk.shares[listSha]; });
+    }
+    return _bk.shares[listSha];
+  }
+  /** The parsed file of the group of one unit ("units", "settings", "changes", ...). */
+  function groupFile(share, role, ref, parse) {
+    var group = share.groupOf[ref];
+    return group ? share.read(role + '/' + group, parse) : Promise.reject(new Error(TEXT_NOT_IN_BACKUP));
+  }
+  /** The line of one unit in the unit file of its group, or null. */
+  function unitOf(share, ref) {
+    return groupFile(share, 'units', ref, jsonlRecords).then(function (units) {
+      return units.filter(function (unit) { return unit.ref === ref; })[0] || null;
+    });
+  }
+  /** { labels: { <ref>: "Building > Area > Name" }, ids: { <unit id>: <ref> } } of every unit of the backup. */
+  function unitNamesOf(share) {
+    return share.read('unit-names', JSON.parse);
   }
 
   /** The full backups the reader lists: { files, down }. Never rejects: a reader that is not running is "down". */
@@ -825,21 +1202,29 @@
     return (file.pack && file.pack.info && file.pack.info._header && file.pack.info._header.backupDate) || dateOfFileName(file.name) || '';
   }
 
-  /** The button "WebCTRL backup" beside "Import CSVs", and one line when the newest backup is not imported yet. Only on this PC and only when the reader lists a backup. */
+  /**
+   * The button "WebCTRL backup" beside "Import CSVs". Every user sees it when the project holds a backup record: the window shows the data of the shared
+   * file store. On the computer of the reader it also shows when the reader lists a backup. One line says what waits there: a backup that is not
+   * imported yet, or a record whose data is not in the shared store yet.
+   */
   function mountButton(pid) {
     if (!document.getElementById('em-backup-slot')) return Promise.resolve();
     return listBackups().then(function (list) {
       var slot = document.getElementById('em-backup-slot');
       if (!slot) return;
+      var record = sget(KEY_PREFIX + pid, null);
       var newest = newestOf(list.files);
-      if (!newest) {
+      var held = newestServerOf(record);
+      if (!newest && !held) {
         slot.innerHTML = '';
         return;
       }
-      var imported = isImported(sget(KEY_PREFIX + pid, null), newest.name);
+      var line = '';
+      if (newest && !isImported(record, newest.name)) line = 'WebCTRL backup of ' + dateText(dateOfFile(newest)) + ' found, not imported yet';
+      else if (newest && held && !record.servers[held].share) line = 'WebCTRL backup of ' + dateText(record.servers[held].backupDate) + ': import it again to share its data with every user';
       slot.innerHTML =
-        '<button id="em-backup-btn" class="btn btn-ghost btn-sm" type="button" data-bk-open="' + _escHtml(pid) + '" title="Read the WebCTRL backup of this server. You see what it changes before anything is saved." style="height:28px;font-size:11px">WebCTRL backup</button>' +
-        (imported ? '' : '<span id="em-backup-line" style="font-size:11px;color:var(--amber);font-weight:600;margin-left:6px">WebCTRL backup of ' + _escHtml(dateText(dateOfFile(newest))) + ' found, not imported yet</span>');
+        '<button id="em-backup-btn" class="btn btn-ghost btn-sm" type="button" data-bk-open="' + _escHtml(pid) + '" title="The data of the WebCTRL backup of this server: settings, operator changes, trend points, pictures, schedules and alarms." style="height:28px;font-size:11px">WebCTRL backup</button>' +
+        (line ? '<span id="em-backup-line" style="font-size:11px;color:var(--amber);font-weight:600;margin-left:6px">' + _escHtml(line) + '</span>' : '');
     });
   }
 
@@ -857,15 +1242,302 @@
   var NOTE_STYLE = 'margin:0 0 8px;color:var(--text)';
   var WARN_STYLE = 'margin:0 0 8px;color:var(--amber);font-weight:600';
 
-  /** Opens the review of the newest backup. When it has no pack yet the reader builds it first (about two minutes); the page stays usable. */
+  /**
+   * Opens the window "WebCTRL backup". Every user gets the data of the shared file store (openShared). On the computer of the reader, a backup that is
+   * not imported yet, or whose data is not in the shared store yet, opens its review first: the import is the next step there.
+   */
   function open(pid) {
+    if (!readerAvailable()) return openShared(pid);
+    var record = sget(KEY_PREFIX + pid, null);
+    var held = newestServerOf(record);
+    return openReview(pid, function (newest) {
+      return !!held && (!newest || (isImported(record, newest.name) && !!record.servers[held].share));
+    });
+  }
+
+  /** Opens the review of the newest backup file of this computer. sharedFirst(newest) true = show the data of the shared store, not the review. When the file has no pack yet the reader builds it first (about two minutes); the page stays usable. */
+  function openReview(pid, sharedFirst) {
     dialog('WebCTRL backup', '<p style="' + NOTE_STYLE + '">Looking for the WebCTRL backup...</p>', CLOSE_BUTTON);
     _bk.session = { pid: pid, stage: 'list' };
     return listBackups().then(function (list) {
       if (!document.getElementById(DIALOG_ID)) return;
       var newest = newestOf(list.files);
+      if (sharedFirst && sharedFirst(newest)) return openShared(pid);
       if (!newest) return dialog('WebCTRL backup', '<p style="' + NOTE_STYLE + '">The reader does not list a WebCTRL backup. Start the reader on this PC and put the full backup file in its backup folder.</p>', CLOSE_BUTTON);
       return step(pid, newest);
+    });
+  }
+
+  /* -- the window for every user: the data of the backup in the shared file store -- */
+  var SERVER_LISTS = [
+    ['schedules', 'Schedules', 'Show the schedules'],
+    ['alarms', 'Alarms', 'Show the alarms'],
+    ['other', 'Changes by operators at no single unit', 'Show the changes'],
+    ['trends', 'Trend points of a device or an area, not of a unit', 'Show the list'],
+    ['air', 'Air handlers by the network links', 'Show the list'],
+    ['pictures', 'Pictures', 'Show the list'],
+  ];
+
+  /** Opens the data of the backup of one server of the record (the newest when none is named). A user who cannot get it sees the one sentence that says why. */
+  function openShared(pid, serverName) {
+    var session = (_bk.session = { pid: pid, stage: 'shared', server: serverName || newestServerOf(sget(KEY_PREFIX + pid, null)), share: null, message: '', building: '', units: null, picked: '' });
+    renderShared();
+    return openShare(pid, session.server).then(
+      function (share) {
+        session.share = share;
+        renderShared();
+      },
+      function (error) {
+        session.message = sentenceOf(error);
+        renderShared();
+      }
+    );
+  }
+
+  function serverListCount(kind, share) {
+    var counts = share.manifest.counts || {};
+    if (kind === 'schedules') return plural(Number(counts.scheduleOwners) || 0, 'place or group', 'places and groups');
+    if (kind === 'alarms') return plural(Number(counts.alarmRows) || 0, 'record', 'records');
+    if (kind === 'other') return plural(Number(share.manifest.otherChanges) || 0, 'record', 'records');
+    if (kind === 'trends') return plural(Number(share.manifest.otherTrendPoints) || 0, 'trend point', 'trend points');
+    if (kind === 'pictures') return plural(Number(counts.pictures) || 0, 'picture', 'pictures');
+    return '';
+  }
+
+  function renderShared() {
+    var session = _bk.session;
+    if (!session || session.stage !== 'shared') return;
+    var servers = (sget(KEY_PREFIX + session.pid, null) || {}).servers || {};
+    var server = servers[session.server];
+    var title = server ? 'WebCTRL backup of ' + dateText(server.backupDate) : 'WebCTRL backup';
+    var foot = (readerAvailable() ? '<button type="button" class="btn btn-ghost btn-sm" data-bk-review title="Read the backup file of this computer. You see what an import changes before anything is saved.">Import from this computer</button>' : '') + CLOSE_BUTTON;
+    var names = Object.keys(servers);
+    var choose = names.length > 1
+      ? '<label style="display:block;margin:0 0 8px;color:var(--text)">Server <select data-bk-server-pick aria-label="Server" style="' + SELECT_STYLE + '">' + names.map(function (name) { return '<option value="' + _escHtml(name) + '"' + (name === session.server ? ' selected' : '') + '>' + _escHtml(name) + '</option>'; }).join('') + '</select></label>'
+      : '';
+    var intro = server ? para('<b>Server ' + _escHtml(session.server) + '.</b> State of the server on ' + _escHtml(dateText(server.backupDate)) + (server.backupLocal ? ' (' + _escHtml(server.backupLocal) + ')' : '') + '.') : '';
+    if (!session.share) {
+      return dialog(title, choose + intro + (session.message ? '<p data-bk-message style="' + WARN_STYLE + '">' + _escHtml(session.message) + '</p>' : para('Reading the data of the backup from the shared file store...')), foot);
+    }
+    var share = session.share;
+    var counts = share.manifest.counts || {};
+    var count = function (value, one, many) { return plural(Number(value) || 0, one, many); };
+    var body =
+      choose +
+      intro +
+      para('Every signed-in user can open this data on any computer. It is in the shared file store of the site. Nothing in this window changes the Equipment Matrix.') +
+      '<p data-bk-counts style="' + NOTE_STYLE + '">' +
+      [count(counts.units, 'unit', 'units'), count(counts.programs, 'control program', 'control programs'), count(counts.trendPoints, 'trend point', 'trend points'), count(counts.links, 'network link', 'network links'), count(counts.auditRows, 'log record', 'log records'), count(counts.pictures, 'picture', 'pictures')].join(', ') +
+      '.</p>' +
+      heading('A unit of the backup') +
+      para('Choose a unit to open its settings, operator changes, trend points, network links, schedules, alarms and pictures. A unit that is not in the Equipment Matrix opens here too.') +
+      '<div data-bk-picker>' + pickerHtml(share, session) + '</div><div data-bk-picked></div>' +
+      heading('Lists of the whole server') +
+      SERVER_LISTS.map(function (list) {
+        var countText = serverListCount(list[0], share);
+        return (
+          '<div style="font-size:12px;padding:2px 0;color:var(--text)"><span style="color:var(--text3)">' + list[1] + (countText ? ' (' + countText + ')' : '') + ':</span> ' +
+          '<a href="#" data-bk-list="' + list[0] + '" style="color:var(--accent);font-weight:600">' + list[2] + '</a><div data-bk-list-box="' + list[0] + '"></div></div>'
+        );
+      }).join('');
+    dialog(title, body, '<button type="button" class="btn btn-ghost btn-sm" data-bk-compare title="Units of the same building and program whose settings differ from most units. Nothing is saved.">Compare the settings</button>' + foot);
+  }
+
+  /** The two lists that choose a unit of the backup: the building, then the units of that building in the order of the WebCTRL tree. */
+  function pickerHtml(share, session) {
+    var buildingOptions = share.buildings.map(function (name, index) { return '<option value="' + index + '"' + (session.building === String(index) ? ' selected' : '') + '>' + _escHtml(name || NO_BUILDING) + '</option>'; }).join('');
+    var unitOptions = (session.units || []).map(function (one) { return '<option value="' + _escHtml(one.ref) + '"' + (session.picked === one.ref ? ' selected' : '') + '>' + _escHtml(one.label) + '</option>'; }).join('');
+    return (
+      '<label style="display:inline-block;margin:0 12px 6px 0;color:var(--text)">Building <select data-bk-pick-building aria-label="Building of the backup" style="' + SELECT_STYLE + '"><option value="">Choose a building</option>' + buildingOptions + '</select></label>' +
+      (session.units ? '<label style="display:inline-block;margin:0 0 6px;color:var(--text)">Unit <select data-bk-pick-unit aria-label="Unit of the backup" style="' + SELECT_STYLE + '"><option value="">Choose a unit (' + session.units.length.toLocaleString() + ')</option>' + unitOptions + '</select></label>' : '')
+    );
+  }
+  function sharedBox(selector) {
+    return document.querySelector('#' + DIALOG_ID + ' ' + selector);
+  }
+  function pickBuilding(value) {
+    var session = _bk.session;
+    if (!session || session.stage !== 'shared' || !session.share) return Promise.resolve();
+    var share = session.share;
+    session.building = value;
+    session.units = null;
+    session.picked = '';
+    var redraw = function (pickedHtml) {
+      if (_bk.session !== session) return;
+      if (sharedBox('[data-bk-picker]')) sharedBox('[data-bk-picker]').innerHTML = pickerHtml(share, session);
+      if (sharedBox('[data-bk-picked]')) sharedBox('[data-bk-picked]').innerHTML = pickedHtml;
+    };
+    if (value === '') {
+      redraw('');
+      return Promise.resolve();
+    }
+    var building = share.buildings[Number(value)];
+    return unitNamesOf(share).then(
+      function (names) {
+        var prefix = building ? building + ' > ' : '';
+        var units = [];
+        share.manifest.groups.forEach(function (group) {
+          if (group.building !== building) return;
+          group.refs.forEach(function (ref) {
+            var label = names.labels[ref] || String(ref).replace(/^#/, '');
+            units.push({ ref: ref, label: prefix && label.indexOf(prefix) === 0 ? label.slice(prefix.length) : label });
+          });
+        });
+        if (session.building !== value) return;
+        session.units = units;
+        redraw('');
+      },
+      function (error) { redraw(warnHtml(sentenceOf(error))); }
+    );
+  }
+  function pickUnit(ref) {
+    var session = _bk.session;
+    if (!session || session.stage !== 'shared' || !session.share) return Promise.resolve();
+    var share = session.share;
+    var box = sharedBox('[data-bk-picked]');
+    session.picked = ref;
+    if (!box) return Promise.resolve();
+    if (!ref) {
+      box.innerHTML = '';
+      return Promise.resolve();
+    }
+    box.innerHTML = noteHtml('Reading the unit...');
+    return Promise.all([unitOf(share, ref), share.read('picture-list', picturesOfText), unitNamesOf(share)]).then(
+      function (parts) {
+        if (_bk.session === session && session.picked === ref) box.innerHTML = parts[0] ? pickedUnitHtml(share, parts[0], parts[1], parts[2].labels) : noteHtml(TEXT_NOT_IN_BACKUP);
+      },
+      function (error) {
+        if (_bk.session === session && session.picked === ref) box.innerHTML = warnHtml(sentenceOf(error));
+      }
+    );
+  }
+  function factLine(label, value) {
+    return '<div style="font-size:12px;padding:2px 0"><span style="color:var(--text3)">' + _escHtml(label) + ':</span> ' + _escHtml(value) + '</div>';
+  }
+  /** The facts of one unit of the backup (the line of its unit file), its pictures and the lines that open its views. */
+  function pickedUnitHtml(share, unit, pictures, labels) {
+    var sensors = (unit.occupancySources || [])
+      .map(function (source) { return labels[source.unit] || String(source.unit).replace(/^#/, ''); })
+      .filter(function (name, index, all) { return all.indexOf(name) === index; });
+    var countOf = function (kind) { return pictures.filter(function (picture) { return picture.ref === unit.ref && picture.kind === kind; }).length; };
+    var pictureLinks = pictureLinksHtml({ graphic: countOf('graphic'), program: countOf('program') }, function (kind) {
+      return 'data-bk-unit-pictures="' + kind + '" data-bk-server="' + _escHtml(share.server) + '" data-bk-ref="' + _escHtml(unit.ref) + '" data-bk-unit="' + _escHtml(unit.name) + '"';
+    });
+    return (
+      '<div data-bk-facts style="margin:6px 0 4px;padding:8px 10px;border:1px solid var(--border);border-radius:6px">' +
+      '<div data-bk-picked-name style="font-weight:600;font-size:12px;color:var(--text);margin-bottom:4px;word-break:break-word">' + _escHtml(unitLabel(unit)) + '</div>' +
+      factLine('Building', unit.building || NO_BUILDING) +
+      factLine('Control program', unit.program || 'Not in the backup') +
+      factLine('Controller', unit.controller ? String(unit.controller).replace(/^#/, '') : 'Not in the backup') +
+      factLine('Device', unit.device || 'Not in the backup') +
+      factLine('Values saved on the unit', (Number(unit.ownCount) || 0).toLocaleString()) +
+      factLine('Occupancy sensor units', sensors.length ? sensors.join(', ') : 'None') +
+      factLine('Notes', unit.notes || 'None') +
+      pictureLine(share.dateText, pictureLinks) +
+      viewLines(share.server, unit.ref, share.dateText, null) +
+      '</div>'
+    );
+  }
+
+  /* The lists of the whole server (the second part of the window). Each gives the HTML of its box. */
+  function otherFileCount(share) {
+    return Object.keys(share.manifest.files).filter(function (name) { return name.indexOf('changes-other/') === 0; }).length;
+  }
+  /** Reads the next file of the log records that are at no single unit (the newest records are in the first file). state = share.other. */
+  function readOtherFile(share, state) {
+    if (state.filesRead >= otherFileCount(share)) return Promise.resolve();
+    return share.read('changes-other/' + (state.filesRead + 1), JSON.parse).then(function (rows) {
+      state.filesRead++;
+      state.rows = state.rows.concat(rows);
+      state.events = logEventsOf(state.rows);
+    });
+  }
+  function otherHeadHtml(share, state) {
+    var unread = state.rows.length - state.events.length;
+    return (
+      (Number(share.manifest.otherChanges) || 0).toLocaleString() + ' records of the log are at no single unit: at a building, at an area, or at no place. ' + state.events.length.toLocaleString() + ' are read, the newest first.' +
+      (unread ? ' ' + unread.toLocaleString() + ' more have a date that could not be read and are not shown.' : '') +
+      (state.filesRead < otherFileCount(share) ? ' <a href="#" data-bk-other-more style="color:var(--accent);font-weight:600">Read older records</a>' : '')
+    );
+  }
+  function otherResultHtml(state) {
+    var result = otherChangesShown(state.events, state.filter);
+    return (
+      '<div data-bk-other-count style="color:var(--text);margin-top:4px">' +
+      (result.matched > result.shown.length ? 'The first ' + result.shown.length.toLocaleString() + ' of ' + result.matched.toLocaleString() + ' records' : plural(result.matched, 'record', 'records')) +
+      (state.filter.trim() ? ' with this text' : '') + ', newest first.</div>' +
+      (result.shown.length ? scrollBox(changeTableHtml(result.shown, true)) : '')
+    );
+  }
+  function pictureListHtml(pictures) {
+    if (!pictures.length) return noteHtml('The backup holds no picture.');
+    var rows = pictures
+      .map(function (picture, index) {
+        return '<tr data-bk-picture-row>' + cellHtml(picture.building || NO_BUILDING) + cellHtml(picture.name) + cellHtml(picture.page || 'None') + '<td style="' + CELL + '"><a href="#" data-bk-picture="' + index + '" style="color:var(--accent);font-weight:600">Open</a></td></tr>';
+      })
+      .join('');
+    return scrollBox(tableHtml(['Building', 'Unit or program', 'Page', 'Picture'], rows));
+  }
+  var SERVER_VIEWS = {
+    schedules: function (share) {
+      return share.read('schedules', jsonlRecords).then(function (owners) {
+        var list = allSchedulesOf(owners);
+        return list.length ? scrollBox(scheduleListHtml(list)) : noteHtml('The backup holds no schedule.');
+      });
+    },
+    alarms: function (share) {
+      return Promise.all([share.read('alarms', jsonlRecords), unitNamesOf(share)]).then(function (parts) {
+        var unitOfId = {};
+        Object.keys(parts[1].ids).forEach(function (id) { unitOfId[id] = parts[1].labels[parts[1].ids[id]]; });
+        return alarmListHtml(alarmListOf(parts[0], null), unitOfId);
+      });
+    },
+    other: function (share) {
+      var state = (share.other = share.other || { rows: [], events: [], filesRead: 0, filter: '' });
+      return (state.filesRead ? Promise.resolve() : readOtherFile(share, state)).then(function () {
+        return (
+          '<div data-bk-other-head style="color:var(--text);margin-top:4px">' + otherHeadHtml(share, state) + '</div>' +
+          '<label style="display:block;margin:6px 0;color:var(--text)">Find <input type="search" data-bk-other-find value="' + _escHtml(state.filter) + '" placeholder="A place, an operator or a word" style="' + SELECT_STYLE + ';width:60%"></label>' +
+          '<div data-bk-other-result>' + otherResultHtml(state) + '</div>'
+        );
+      });
+    },
+    trends: function (share) {
+      return share.read('trend-points-other', function (text) { return parseTrendPoints(csvParseText(text)); }).then(function (points) { return otherTrendsHtml(points, share.backupDate); });
+    },
+    air: function (share) {
+      return share.read('air-handlers', function (text) { return parseAirHandlers(csvParseText(text)); }).then(airHandlerListHtml);
+    },
+    pictures: function (share) {
+      return share.read('picture-list', picturesOfText).then(pictureListHtml);
+    },
+  };
+  function openServerList(link) {
+    var session = _bk.session;
+    var kind = link.getAttribute('data-bk-list');
+    var box = link.parentNode.querySelector('[data-bk-list-box="' + kind + '"]');
+    if (!session || session.stage !== 'shared' || !session.share || !box || !SERVER_VIEWS[kind]) return Promise.resolve();
+    return fillBox(box, function () { return SERVER_VIEWS[kind](session.share); });
+  }
+  /** "Read older records" of the list of the changes at no single unit: reads the next file and shows the list again with the same filter. */
+  function readMoreOtherChanges() {
+    var share = _bk.session && _bk.session.share;
+    if (!share || !share.other) return Promise.resolve();
+    return readOtherFile(share, share.other).then(
+      function () {
+        if (sharedBox('[data-bk-other-head]')) sharedBox('[data-bk-other-head]').innerHTML = otherHeadHtml(share, share.other);
+        if (sharedBox('[data-bk-other-result]')) sharedBox('[data-bk-other-result]').innerHTML = otherResultHtml(share.other);
+      },
+      function (error) { showToast(sentenceOf(error), 'error'); }
+    );
+  }
+  /** Opens one picture of the picture list of the whole server (the row index of the list). */
+  function openListedPicture(index) {
+    var share = _bk.session && _bk.session.share;
+    if (!share) return Promise.resolve();
+    return share.read('picture-list', picturesOfText).then(function (pictures) {
+      var picture = pictures[index];
+      if (picture) showPictures(share, [picture], picture.name + ': ' + (picture.page || 'Picture') + ' (WebCTRL backup, ' + share.dateText + ')');
     });
   }
 
@@ -898,7 +1570,7 @@
     }, 2000);
   }
 
-  /** The pack of a backup: { file, info, units, unitNames, pictures } (read once, kept while the page is open). */
+  /** The pack of a backup: { file, info, units, unitNames, pictures, trendCounts, share } (read once, kept while the page is open). share = the list of the files for the shared store { manifest: { sha256, size }, files: [{ sha256, size }] }, or null when the reader cannot give it (an older reader). */
   function loadPack(file) {
     var key = file.name + '|' + file.size + '|' + file.mtime;
     if (_bk.packs[key]) return Promise.resolve(_bk.packs[key]);
@@ -907,12 +1579,15 @@
     };
     // An older pack may hold no trend-points.csv: the counts are then missing (null), never made up.
     var trendText = text('trend-points.csv').catch(function () { return null; });
-    return Promise.all([text('pack-info.json'), text('units.jsonl'), text('picture-list.csv'), trendText]).then(function (texts) {
+    var shareList = readerFetch('/backup/share?name=' + encodeURIComponent(file.name))
+      .then(function (response) { return response.json(); })
+      .then(function (list) { return list && list.manifest && Array.isArray(list.files) ? list : null; }, function () { return null; });
+    return Promise.all([text('pack-info.json'), text('units.jsonl'), text('picture-list.csv'), trendText, shareList]).then(function (texts) {
       var units = parseJsonl(texts[1]).records;
       var unitNames = {};
       units.forEach(function (unit) { unitNames[unit.ref] = unit.name; });
-      var pack = { file: file, info: JSON.parse(texts[0]), units: units, unitNames: unitNames, pictures: parsePictures(csvParseText(texts[2]), ecPictureKind), trendCounts: texts[3] === null ? null : trendCountsOf(parseTrendPoints(csvParseText(texts[3]))) };
-      _bk.packs[key] = pack;
+      var pack = { file: file, info: JSON.parse(texts[0]), units: units, unitNames: unitNames, pictures: picturesOfText(texts[2]), trendCounts: texts[3] === null ? null : trendCountsOf(parseTrendPoints(csvParseText(texts[3]))), share: texts[4] };
+      if (pack.share) _bk.packs[key] = pack; // with no list the next open asks the reader again
       return pack;
     });
   }
@@ -944,7 +1619,7 @@
         Object.keys(proposal.map).forEach(function (name) {
           map[name] = saved && saved[name] !== undefined && matrixNames.indexOf(saved[name]) >= 0 ? saved[name] : proposal.map[name];
         });
-        _bk.session = { pid: pid, stage: 'review', pack: pack, map: map, proposal: proposal, ticked: {}, matrixNames: matrixNames, review: null };
+        _bk.session = { pid: pid, stage: 'review', pack: pack, map: map, proposal: proposal, ticked: {}, matrixNames: matrixNames, review: null, message: '' };
         renderReview();
       },
       function () {
@@ -977,9 +1652,6 @@
   function rowLabel(row) {
     return (row.bacnetLocation ? BasDiff.areaParts(row.bacnetLocation).join(' / ') + ' > ' : '') + row.equipName;
   }
-  function plural(n, one, many) {
-    return n.toLocaleString() + ' ' + (n === 1 ? one : many);
-  }
 
   /** The numbers of the review (the screen, the test and the report read the same object). */
   function reviewCounts(review) {
@@ -1007,6 +1679,8 @@
     var review = currentReview();
     session.review = review;
     var counts = reviewCounts(review);
+    var stop = importStop(session);
+    var pointer = session.pack.share ? storePointer(header.server, session.pack.share) : null;
     var option = function (value, label, selected) {
       return '<option value="' + _escHtml(value) + '"' + (selected ? ' selected' : '') + '>' + _escHtml(label) + '</option>';
     };
@@ -1033,6 +1707,7 @@
       return group.name + ': ' + plural(group.units.length, 'unit', 'units') + ' in the backup (' + group.units.map(function (unit) { return unitArea(unit) || 'building level'; }).join(', ') + '), ' + plural(group.rows.length, 'row', 'rows') + ' in the matrix';
     });
     var body =
+      (session.message || stop ? '<p data-bk-message style="' + WARN_STYLE + '">' + _escHtml(session.message || stop) + '</p>' : '') +
       para('<b>Server ' + _escHtml(header.server) + '.</b> State of the server on ' + _escHtml(dateText(header.backupDate)) + ' (' + _escHtml(header.backupLocal) + '). Nothing is saved until you press Import. A unit of the backup is never added to the Equipment Matrix, and no value of the matrix is replaced.') +
       heading('Buildings') +
       '<table style="border-collapse:collapse;color:var(--text);width:100%"><thead><tr><th style="text-align:left;padding:2px 6px 2px 0">Building in the backup</th><th style="padding:2px 6px">Units</th><th style="text-align:left;padding:2px 0">Building in this project</th></tr></thead><tbody>' + buildingRows + '</tbody></table>' +
@@ -1055,14 +1730,15 @@
       para('<b>Two candidates: ' + counts.airTwo.toLocaleString() + '.</b> The backup links these units to two air handlers. They are listed, not set.') +
       listHtml('data-bk-air-two', review.air.two.map(function (item) { return unitLabel(item.unit) + ': ' + item.names.join(' or '); })) +
       (counts.airNotInBuilding ? para('<b>Air handler not in the matrix building: ' + counts.airNotInBuilding.toLocaleString() + '.</b> The backup names an air handler that is not an air handler row of the building. These are listed, not set.') + listHtml('data-bk-air-notin', review.air.notInBuilding.map(function (item) { return unitLabel(item.unit) + ': ' + item.source; })) : '') +
-      (review.air.oneWay ? para(review.air.oneWay.toLocaleString() + ' of the units with one air handler are linked in one direction only in the backup.') : '');
+      (review.air.oneWay ? para(review.air.oneWay.toLocaleString() + ' of the units with one air handler are linked in one direction only in the backup.') : '') +
+      (pointer ? heading('Data for every user') + para('Import sends the data of the backup to the shared file store of the site: <b data-bk-share-size>' + plural(pointer.files, 'file', 'files') + ', ' + megabytes(pointer.bytes) + '</b>. A file that is there already is not sent again.') : '');
     var changeCount = review.areas.fill.length + Object.keys(airChangesToSave(review, session.ticked)).length;
     var record = sget(KEY_PREFIX + session.pid, null);
     var nothing = !review.matched.length || (!changeCount && !!record && sameFacts(record, buildRecord(review)));
     dialog(
       'WebCTRL backup of ' + dateText(header.backupDate),
       body,
-      '<button type="button" class="btn btn-ghost btn-sm" data-bk-compare title="Units of the same building and program whose settings differ from most units. Nothing is saved.">Compare the settings</button><button type="button" class="btn btn-ghost btn-sm" data-bk-cancel>Cancel</button><button type="button" class="btn btn-ghost btn-sm" data-bk-import' + (nothing ? ' disabled' : '') + ' style="font-weight:700">' + (!review.matched.length ? 'Nothing matched' : nothing ? 'Nothing to import' : 'Import') + '</button>'
+      '<button type="button" class="btn btn-ghost btn-sm" data-bk-cancel>Cancel</button><button type="button" class="btn btn-ghost btn-sm" data-bk-import' + (nothing || stop ? ' disabled' : '') + ' style="font-weight:700">' + (!review.matched.length ? 'Nothing matched' : nothing ? 'Nothing to import' : 'Import') + '</button>'
     );
   }
 
@@ -1076,10 +1752,22 @@
     return counts;
   }
 
+  /** The pointer of the record to the stored files of a backup (the head of this file names its fields). shareList = the list of the reader (pack.share). */
+  function storePointer(server, shareList) {
+    return {
+      key: shareKey(server, shareList.manifest.sha256),
+      sha256: shareList.manifest.sha256,
+      size: shareList.manifest.size,
+      files: shareList.files.length,
+      bytes: shareList.files.reduce(function (sum, file) { return sum + file.size; }, 0),
+    };
+  }
+
   function buildRecord(review) {
     var session = _bk.session;
+    var header = session.pack.info._header;
     return withBackup(sget(KEY_PREFIX + session.pid, null), {
-      header: session.pack.info._header,
+      header: header,
       file: session.pack.file.name,
       now: new Date().toISOString(),
       by: _faWho(),
@@ -1088,16 +1776,142 @@
       unitNames: session.pack.unitNames,
       pictureCounts: pictureCountsOf(session.pack),
       trendCounts: session.pack.trendCounts,
+      share: session.pack.share ? storePointer(header.server, session.pack.share) : undefined,
     });
   }
 
-  /** Import: the review is made again from the saved data, then ONE save for the matrix paths, ONE for the air handler links, ONE for the record. */
+  /** Why the import cannot share the data with every user now, or ''. An import that cannot share does not start: the data of a backup is for every user (rule 5). */
+  function importStop(session) {
+    if (!shareStoreAvailable()) return 'Sign in first. Import sends the data of the backup to the shared file store of the site, so that every user can open it.';
+    if (!session.pack.share) return 'The reader on this computer does not give the files for the shared file store. Start the reader again, then open this window again.';
+    return '';
+  }
+
+  /* -- the files of a backup to the shared file store -- */
+
+  /** The files that the store holds already: { <sha256>: true }. Those of the present pointer of the record (it was saved only after every upload worked). */
+  function filesOfRecord(pid, server) {
+    return openShare(pid, server).then(
+      function (share) {
+        var held = {};
+        [share.manifest.files, share.manifest.pictures].forEach(function (files) {
+          Object.keys(files).forEach(function (name) { held[files[name].sha256] = true; });
+        });
+        return held;
+      },
+      function () { return {}; } // no earlier share of this server can be read: every file is sent (the store keeps one copy of equal content)
+    );
+  }
+  /** Sends one file: read from the reader, checked against its sha256 (a key of the store never changes its content), stored. Three tries. */
+  function sendFile(fileName, server, entry, tryNumber) {
+    return readerFetch('/backup/share-file?name=' + encodeURIComponent(fileName) + '&sha256=' + entry.sha256)
+      .then(function (response) { return response.arrayBuffer(); })
+      .then(function (buffer) {
+        var bytes = new Uint8Array(buffer);
+        return _pdfSha256HexFromBytes(bytes).then(function (sha256) {
+          if (sha256 !== entry.sha256) throw new Error('the reader gave another content for a file');
+          return _pdfWithAuthRetry(function () { return _pdfUploadCommit(shareKey(server, entry.sha256), _pdfBytesToBase64(bytes)); });
+        });
+      })
+      .then(function (answer) {
+        if (!answer || answer.status !== 'ok') throw new Error('the shared file store answered ' + ((answer && (answer.httpStatus || answer.status)) || 'nothing'));
+      })
+      .catch(function (error) {
+        if (tryNumber >= UPLOAD_TRIES) throw error;
+        return new Promise(function (resolve) { setTimeout(resolve, 1000 * tryNumber); }).then(function () { return sendFile(fileName, server, entry, tryNumber + 1); });
+      });
+  }
+  /**
+   * Sends the files of the backup that the store does not hold yet. A mark in this browser names the files that were sent, so that an import that stopped
+   * goes on where it stopped. progress = { files, bytes, totalFiles, totalBytes } (draw() after each file). Rejects with the reason of the first failure.
+   */
+  function sendShare(session, progress, draw) {
+    var pack = session.pack;
+    var server = pack.info._header.server;
+    var markKey = SENT_PREFIX + pack.share.manifest.sha256;
+    return Promise.all([filesOfRecord(session.pid, server), btGraphGet(markKey)]).then(function (known) {
+      var sent = known[1] || {};
+      var unsaved = 0;
+      var failure = null;
+      var saveMarks = function () {
+        unsaved = 0;
+        return btGraphPut(markKey, sent).catch(function (error) { console.warn('[WebCTRL backup] no mark of the sent files:', error && error.message); });
+      };
+      var todo = pack.share.files.filter(function (file) { return !known[0][file.sha256] && !sent[file.sha256]; });
+      progress.totalFiles = todo.length;
+      progress.totalBytes = todo.reduce(function (sum, file) { return sum + file.size; }, 0);
+      draw();
+      return _pictureStoreRunPool(todo, UPLOAD_PARALLEL, function (file) {
+        if (_bk.session !== session) failure = failure || new Error(UPLOAD_STOPPED);
+        if (failure) return Promise.resolve();
+        return sendFile(pack.file.name, server, file, 1).then(
+          function () {
+            sent[file.sha256] = true;
+            progress.files++;
+            progress.bytes += file.size;
+            unsaved++;
+            draw();
+            return unsaved >= MARK_EVERY ? saveMarks() : undefined;
+          },
+          function (error) { failure = failure || error; }
+        );
+      })
+        .then(saveMarks)
+        .then(function () {
+          if (_bk.session !== session) failure = failure || new Error(UPLOAD_STOPPED);
+          if (failure) throw failure;
+        });
+    });
+  }
+
+  function renderSending(session, progress) {
+    if (_bk.session !== session) return;
+    var share = progress.totalBytes ? Math.round((100 * progress.bytes) / progress.totalBytes) : 100;
+    var text = progress.totalFiles === null
+      ? 'Looking for the files that the shared file store holds already...'
+      : progress.files.toLocaleString() + ' of ' + progress.totalFiles.toLocaleString() + ' files sent, ' + megabytes(progress.bytes) + ' of ' + megabytes(progress.totalBytes) + '.';
+    var line = sharedBox('[data-bk-send-text]');
+    if (line) {
+      line.textContent = text;
+      sharedBox('[data-bk-send-bar]').style.width = share + '%';
+      return;
+    }
+    dialog(
+      'WebCTRL backup of ' + dateText(session.pack.info._header.backupDate),
+      para('<b>The data of the backup goes to the shared file store, so that every user can open it.</b>') +
+        '<p data-bk-send-text style="' + NOTE_STYLE + '">' + _escHtml(text) + '</p>' +
+        '<div style="height:8px;background:var(--s3);border-radius:4px;overflow:hidden;margin:0 0 10px"><div data-bk-send-bar style="height:8px;width:' + share + '%;background:var(--accent)"></div></div>' +
+        para('Keep this window open. The Equipment Matrix changes only after the last file is sent. When you stop, press Import again later: it sends only the files that are not sent yet.'),
+      '<button type="button" class="btn btn-ghost btn-sm" data-bk-cancel>Stop</button>'
+    );
+  }
+
+  /** Import: sends the data to the shared file store, then the review is made again from the saved data and saved: ONE save for the matrix paths, ONE for the air handler links, ONE for the record. */
   function importNow() {
     var session = _bk.session;
-    if (!session || session.stage !== 'review') return Promise.resolve();
+    if (!session || session.stage !== 'review' || importStop(session)) return Promise.resolve();
+    var progress = { files: 0, bytes: 0, totalFiles: null, totalBytes: 0 };
+    session.stage = 'sending';
+    session.message = '';
+    renderSending(session, progress);
+    return sendShare(session, progress, function () { renderSending(session, progress); }).then(
+      function () { return saveImport(session); },
+      function (error) {
+        if (_bk.session !== session) return showToast('The import of the WebCTRL backup stopped: ' + UPLOAD_STOPPED + '. Open it again and press Import to go on.', 'info');
+        session.stage = 'review';
+        session.message = 'The import stopped after ' + plural(progress.files, 'file', 'files') + ': ' + ((error && error.message) || 'no reason given') + '. Nothing is saved in the Equipment Matrix. Press Import again to go on with the other files.';
+        renderReview();
+      }
+    );
+  }
+  function saveImport(session) {
     var pid = session.pid;
     var data = emLoadMatrix(pid);
-    if (!data) return Promise.resolve();
+    session.stage = 'review'; // a save that fails shows the review again, with its reason and the button "Import"
+    if (!data) {
+      session.message = 'The Equipment Matrix is not loaded. Press Import again in a moment.';
+      return renderReview();
+    }
     var review = currentReview();
     var filled = fillLocations(data.rows, review);
     var changes = airChangesToSave(review, session.ticked);
@@ -1113,113 +1927,149 @@
     return chain.then(
       function () {
         _bk.lastRecordBytes = JSON.stringify(record).length;
+        btGraphDel(SENT_PREFIX + session.pack.share.manifest.sha256);
         closeDialog();
-        showToast('WebCTRL backup of ' + date + ': ' + filled.toLocaleString() + ' areas set, ' + linkCount.toLocaleString() + ' air handler links saved, ' + review.matched.length.toLocaleString() + ' units matched', 'success');
+        showToast('WebCTRL backup of ' + date + ': ' + filled.toLocaleString() + ' areas set, ' + linkCount.toLocaleString() + ' air handler links saved, ' + review.matched.length.toLocaleString() + ' units matched. Every user can open its data now.', 'success');
         var fresh = emLoadMatrix(pid);
         if (fresh && typeof emRenderTable === 'function') emRenderTable(fresh, _emFilters);
         mountButton(pid);
       },
-      function () {
-        showToast('The WebCTRL backup could not be saved', 'error');
+      function (error) {
+        session.message = 'The files are in the shared file store, but the import could not be saved: ' + ((error && error.message) || 'no reason given') + '. Press Import again.';
+        if (_bk.session === session) renderReview();
+        else showToast('The WebCTRL backup could not be saved', 'error');
       }
     );
   }
 
   /* ── the facts of a unit, and the pictures ──────────────────────────────────────────────────────────────── */
 
-  /** The line "Trend points in WebCTRL" of the unit details, with the link that opens the list (nothing of the list is saved). */
-  function trendLine(rowId, facts) {
-    return (
-      '<div style="font-size:12px;padding:2px 0"><span style="color:var(--text3)">Trend points in WebCTRL (backup of ' + _escHtml(facts.dateText) + '):</span> ' + facts.trendPoints.toLocaleString() +
-      (facts.trendPoints ? ' <a href="#" data-bk-trends="' + _escHtml(rowId) + '" style="color:var(--accent);font-weight:600">Show the list</a>' : '') + '<div data-bk-trend-list></div></div>'
-    );
-  }
-
-  /** Runs read(file) with the ready pack of the backup that holds the unit (facts.file); a toast says why when it cannot. */
-  function withReadyPack(facts, read) {
-    return listBackups().then(function (list) {
-      var file = (list.files || []).filter(function (one) { return one.name === facts.file; })[0];
-      if (!file || !file.pack || file.pack.state !== 'ready') {
-        showToast('The pack of this backup is not on this computer. Open "WebCTRL backup" in the Equipment Matrix to read it.', 'info');
-        return;
-      }
-      return read(file);
-    });
-  }
-
-  /** Opens the list of the trend points of one unit under its line. The list is read from the reader now; it is not stored. */
-  function openTrendList(pid, rowId, box) {
-    var facts = factsOf(sget(KEY_PREFIX + pid, null), rowId);
-    if (!facts || !box) return Promise.resolve();
-    if (box.firstChild) {
-      box.innerHTML = '';
-      return Promise.resolve();
-    }
-    if (!readerAvailable()) {
-      showToast('The list of trend points opens on the computer that has the WebCTRL backup and the reader.', 'info');
-      return Promise.resolve();
-    }
-    return withReadyPack(facts, function (file) {
-      return readerFetch('/backup/pack?name=' + encodeURIComponent(file.name) + '&file=trend-points.csv')
-        .then(function (response) { return response.text(); })
-        .then(function (text) {
-          box.innerHTML = trendListHtml(trendListOf(parseTrendPoints(csvParseText(text)), facts.ref, facts.backupDate));
-        })
-        .catch(function () {
-          showToast('The list of trend points could not be read from the reader.', 'error');
+  /**
+   * The views of one unit of the backup: { title, link, read(share, ref) -> Promise of the HTML }. Each reads the small files of the group of the unit from
+   * the shared file store. The Equipment Matrix (detailHtml) and the window "WebCTRL backup" (pickedUnitHtml) show the same lines.
+   */
+  var UNIT_VIEWS = {
+    trends: {
+      title: 'Trend points in WebCTRL',
+      link: 'Show the list',
+      read: function (share, ref) {
+        return groupFile(share, 'trend-points', ref, function (text) { return parseTrendPoints(csvParseText(text)); }).then(function (points) {
+          var list = trendListOf(points, ref, share.backupDate);
+          return list.length ? trendListHtml(list) : noteHtml('The backup holds no trend point of this unit.');
         });
-    });
-  }
+      },
+    },
+    settings: {
+      title: 'Settings in WebCTRL',
+      link: 'Show the settings',
+      read: function (share, ref) {
+        return groupFile(share, 'settings', ref, JSON.parse).then(function (units) {
+          return units[ref] ? settingsHtml(settingsTable(units[ref]), units[ref].program) : noteHtml('The backup holds no settings record of this unit.');
+        });
+      },
+    },
+    values: {
+      title: 'All values saved on the unit',
+      link: 'Show the values',
+      read: function (share, ref) {
+        return groupFile(share, 'settings-full', ref, jsonlRecords).then(function (records) {
+          var record = records.filter(function (one) { return one.ref === ref; })[0];
+          if (!record) return noteHtml('The backup holds no settings record of this unit.');
+          var programFile = share.manifest.programs[record.program];
+          return (programFile ? share.read(programFile, JSON.parse) : Promise.resolve(null)).then(function (program) {
+            return allValuesHtml(allValuesTable(record.saved, program && program.default), record.program, !!program);
+          });
+        });
+      },
+    },
+    changes: {
+      title: 'Changes by operators',
+      link: 'Show the changes',
+      read: function (share, ref) {
+        return groupFile(share, 'changes', ref, JSON.parse).then(function (units) { return changeListHtml(changeListOf(units[ref])); });
+      },
+    },
+    links: {
+      title: 'Network links to other units',
+      link: 'Show the links',
+      read: function (share, ref) {
+        return Promise.all([groupFile(share, 'links', ref, jsonlRecords), unitOf(share, ref), unitNamesOf(share)]).then(function (parts) {
+          return linkListHtml(linkListOf(parts[0], ref), parts[2].labels, parts[1]);
+        });
+      },
+    },
+    schedules: {
+      title: 'Schedules',
+      link: 'Show the schedules',
+      read: function (share, ref) {
+        return Promise.all([share.read('schedules', jsonlRecords), unitOf(share, ref)]).then(function (parts) {
+          var list = unitSchedulesOf(parts[0], parts[1]);
+          return list.length ? scrollBox(scheduleListHtml(list)) : noteHtml('The backup holds no schedule at this unit, at a place above it, or for a schedule group with this unit.');
+        });
+      },
+    },
+    alarms: {
+      title: 'Alarms',
+      link: 'Show the alarms',
+      read: function (share, ref) {
+        return Promise.all([share.read('alarms', jsonlRecords), unitOf(share, ref)]).then(function (parts) { return alarmListHtml(alarmListOf(parts[0], parts[1].id)); });
+      },
+    },
+  };
 
-  /** The line "Settings in WebCTRL" or "Changes by operators" of the unit details, with the link that opens it (nothing is stored). kind: 'settings' | 'changes'. */
-  function readLine(rowId, facts, kind) {
-    var settings = kind === 'settings';
+  /** One line of a unit with the link that opens its list under it. countText = the number before the link, '' = none; hasList false = no link. */
+  function viewLine(kind, server, ref, date, countText, hasList) {
+    var view = UNIT_VIEWS[kind];
     return (
-      '<div style="font-size:12px;padding:2px 0"><span style="color:var(--text3)">' + (settings ? 'Settings in WebCTRL' : 'Changes by operators') + ' (backup of ' + _escHtml(facts.dateText) + '):</span> ' +
-      '<a href="#" data-bk-' + kind + '="' + _escHtml(rowId) + '" style="color:var(--accent);font-weight:600">' + (settings ? 'Show the settings' : 'Show the changes') + '</a><div data-bk-' + kind + '-list></div></div>'
+      '<div style="font-size:12px;padding:2px 0"><span style="color:var(--text3)">' + _escHtml(view.title) + ' (backup of ' + _escHtml(date) + '):</span> ' + countText + (countText && hasList ? ' ' : '') +
+      (hasList ? '<a href="#" data-bk-view="' + kind + '" data-bk-server="' + _escHtml(server) + '" data-bk-ref="' + _escHtml(ref) + '" style="color:var(--accent);font-weight:600">' + view.link + '</a>' : '') +
+      '<div data-bk-view-box="' + kind + '"></div></div>'
     );
   }
+  /** The lines of every view of one unit. trendPoints = the number of its trend points, null when the record does not hold it. */
+  function viewLines(server, ref, date, trendPoints) {
+    return Object.keys(UNIT_VIEWS)
+      .map(function (kind) {
+        var counted = kind === 'trends' && trendPoints !== null;
+        return viewLine(kind, server, ref, date, counted ? trendPoints.toLocaleString() : '', !counted || trendPoints > 0);
+      })
+      .join('');
+  }
 
-  /** Opens (or closes) the list of one unit under its line. read(file, facts) -> Promise of the HTML. The answer of the reader is shown now and not stored. */
-  function openReadList(pid, rowId, box, what, read) {
-    var facts = factsOf(sget(KEY_PREFIX + pid, null), rowId);
-    if (!facts || !box) return Promise.resolve();
+  /** Opens the box under a line, or closes it when it is open. read() -> Promise of the HTML. A read that fails shows the one sentence that says why, in the box. */
+  function fillBox(box, read) {
+    if (!box) return Promise.resolve();
     if (box.firstChild) {
       box.innerHTML = '';
       return Promise.resolve();
     }
-    if (!readerAvailable()) {
-      showToast('The ' + what + ' open on the computer that has the WebCTRL backup and the reader.', 'info');
-      return Promise.resolve();
-    }
-    return withReadyPack(facts, function (file) {
-      return read(file, facts).then(
-        function (html) { box.innerHTML = html; },
-        function () { showToast('The ' + what + ' could not be read from the reader.', 'error'); }
-      );
-    });
+    box.innerHTML = noteHtml('Reading...');
+    var waiting = box.firstChild;
+    var show = function (html) { if (box.firstChild === waiting) box.innerHTML = html; }; // the user may close the box while it reads
+    return read().then(show, function (error) { show(warnHtml(sentenceOf(error))); });
   }
-  function openSettings(pid, rowId, box) {
-    return openReadList(pid, rowId, box, 'settings', function (file, facts) {
-      return readerFetch('/backup/unit-settings?name=' + encodeURIComponent(file.name) + '&ref=' + encodeURIComponent(facts.ref))
-        .then(function (response) { return response.json(); })
-        .then(function (info) { return settingsHtml(settingsTable(info), info.program); });
-    });
+  /** The project of a link: the one of the window "WebCTRL backup", else the one of the Equipment Matrix. */
+  function pidOf(link) {
+    return link.closest('#' + DIALOG_ID) && _bk.session ? _bk.session.pid : window._emActivePid;
   }
-  function openChanges(pid, rowId, box) {
-    return openReadList(pid, rowId, box, 'changes', function (file, facts) {
-      return readerFetch('/backup/unit-changes?name=' + encodeURIComponent(file.name) + '&ref=' + encodeURIComponent(facts.ref))
-        .then(function (response) { return response.json(); })
-        .then(function (result) { return changeListHtml(changeListOf(result)); });
+  function openUnitView(link) {
+    var view = UNIT_VIEWS[link.getAttribute('data-bk-view')];
+    var ref = link.getAttribute('data-bk-ref');
+    return fillBox(link.parentNode.querySelector('[data-bk-view-box]'), function () {
+      return openShare(pidOf(link), link.getAttribute('data-bk-server')).then(function (share) { return view.read(share, ref); });
     });
   }
 
   /* ── the compare window (the window of the WebCTRL backup) ──────────────────────────────────────────────── */
   var COMPARE_ID = 'bk-compare';
 
+  function comparedLines(compare) {
+    return compare.result.lines.filter(function (line) { return !compare.filter || line.building === compare.filter; });
+  }
+
   function compareHtml(compare) {
     var buildings = compare.result.groups.map(function (group) { return group.building; }).filter(function (name, i, all) { return all.indexOf(name) === i; });
-    var shown = compare.result.lines.filter(function (line) { return !compare.filter || line.building === compare.filter; });
+    var shown = comparedLines(compare);
     var cell = 'padding:2px 12px 2px 0;vertical-align:top;color:var(--text)';
     var headCell = 'padding:2px 12px 2px 0;text-align:left;color:var(--text3)';
     var shownGroups = compare.result.groups.filter(function (group) { return !compare.filter || group.building === compare.filter; });
@@ -1242,50 +2092,52 @@
   }
 
   function renderCompare() {
-    var compare = _bk.session && _bk.session.compare;
+    var compare = _bk.compare;
     if (!compare) return;
-    var shown = compare.result.lines.filter(function (line) { return !compare.filter || line.building === compare.filter; });
     _ecAirShow(COMPARE_ID, _ecAirDialogHtml(COMPARE_ID, 'Compare the settings, backup of ' + compare.dateText,
       compareHtml(compare),
-      '<button type="button" class="btn btn-ghost btn-sm" data-bk-compare-close>Close</button><button type="button" class="btn btn-ghost btn-sm" data-bk-compare-xlsx' + (shown.length ? '' : ' disabled') + ' style="font-weight:700">Download Excel</button>'));
+      '<button type="button" class="btn btn-ghost btn-sm" data-bk-compare-close>Close</button><button type="button" class="btn btn-ghost btn-sm" data-bk-compare-xlsx' + (comparedLines(compare).length ? '' : ' disabled') + ' style="font-weight:700">Download Excel</button>'));
   }
 
-  /** Reads the settings of all units of the pack and compares them. Nothing is stored. The program values come from the reader (it holds the 29 MB file of the programs). */
+  /** The files of one role of every group, one after the other in a pool: the parsed contents. */
+  function readGroups(share, role, parse) {
+    var contents = [];
+    return _pictureStoreRunPool(share.manifest.groups, GROUPS_PARALLEL, function (group) {
+      return share.read(role + '/' + group.id, parse).then(function (content) { contents.push(content); });
+    }).then(function () { return contents; });
+  }
+  /** Compares the settings of all units of the backup that the window shows. Nothing is stored. */
   function openCompare() {
     var session = _bk.session;
-    if (!session || session.stage !== 'review') return Promise.resolve();
-    var file = session.pack.file;
-    var read = function (url, asText) {
-      return readerFetch(url).then(function (response) { return asText ? response.text() : response.json(); });
-    };
+    var share = session && session.stage === 'shared' ? session.share : null;
+    if (!share) return Promise.resolve();
     showToast('Reading the settings of the units...', 'info');
-    return Promise.all([
-      read('/backup/pack?name=' + encodeURIComponent(file.name) + '&file=settings-small.jsonl', true),
-      read('/backup/program-values?name=' + encodeURIComponent(file.name), false),
-    ]).then(
-      function (answers) {
+    return Promise.all([readGroups(share, 'units', jsonlRecords), readGroups(share, 'settings', JSON.parse), share.read('program-values', JSON.parse)]).then(
+      function (parts) {
+        if (_bk.session !== session) return;
+        var units = [].concat.apply([], parts[0]);
         var records = {};
-        parseJsonl(answers[0]).records.forEach(function (one) { records[one.ref] = { program: one.program, saved: one.saved || {} }; });
-        session.compare = { filter: '', dateText: dateText(session.pack.info._header.backupDate), result: compareSettings(session.pack.units, records, answers[1].programs) };
+        parts[1].forEach(function (group) {
+          Object.keys(group).forEach(function (ref) { records[ref] = { program: group[ref].program, saved: group[ref].saved || {} }; });
+        });
+        _bk.compare = { pid: session.pid, filter: '', dateText: share.dateText, result: compareSettings(units, records, parts[2].programs) };
         renderCompare();
       },
-      function () {
-        showToast('The settings could not be read from the reader. The pack may be an older one: open the backup again.', 'error');
-      }
+      function (error) { showToast(sentenceOf(error), 'error'); }
     );
   }
 
   function exportCompare() {
-    var compare = _bk.session && _bk.session.compare;
+    var compare = _bk.compare;
     if (!compare) return Promise.resolve();
-    var shown = compare.result.lines.filter(function (line) { return !compare.filter || line.building === compare.filter; });
+    var shown = comparedLines(compare);
     return chLoadLib('exceljs').then(
       function () {
         return compareWorkbook(ExcelJS, shown).xlsx.writeBuffer().then(function (buffer) {
           var url = URL.createObjectURL(new Blob([buffer], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }));
           var link = document.createElement('a');
           link.href = url;
-          link.download = 'webctrl-backup-compare-settings-' + _bk.session.pid + '.xlsx';
+          link.download = 'webctrl-backup-compare-settings-' + compare.pid + '.xlsx';
           document.body.appendChild(link);
           link.click();
           document.body.removeChild(link);
@@ -1299,25 +2151,36 @@
     );
   }
 
+  /** The links to the pictures of one unit, one per kind that has pictures. counts = { graphic, program }; attributesOf(kind) = the attributes of the link. */
+  function pictureLinksHtml(counts, attributesOf) {
+    return (
+      ['graphic', 'program']
+        .filter(function (kind) { return counts[kind] > 0; })
+        .map(function (kind) { return '<a href="#" ' + attributesOf(kind) + ' style="color:var(--accent);font-weight:600;margin-right:10px">' + (kind === 'graphic' ? 'Graphic' : 'Program') + ' (' + counts[kind] + ')</a>'; })
+        .join('') || 'None'
+    );
+  }
+  function pictureLine(date, linksHtml) {
+    return '<div style="font-size:12px;padding:2px 0"><span style="color:var(--text3)">Pictures (backup of ' + _escHtml(date) + '):</span> ' + linksHtml + '</div>';
+  }
+
   /** The block of the unit details (Equipment Matrix) with the backup facts of one row, with the backup date. '' when no backup holds the row. */
   function detailHtml(pid, row) {
     var facts = factsOf(sget(KEY_PREFIX + pid, null), row.id);
     if (!facts) return '';
     var air = AirSource.airHandlerOf(row, sget(EC_AIR_KEY + pid, null));
-    var line = function (label, value) {
-      return '<div style="font-size:12px;padding:2px 0"><span style="color:var(--text3)">' + _escHtml(label) + ':</span> ' + _escHtml(value) + '</div>';
-    };
     return (
       '<div data-bk-facts style="margin-bottom:16px"><div style="font-weight:600;font-size:12px;color:var(--text2);text-transform:uppercase;letter-spacing:0.05em;margin-bottom:8px">WebCTRL backup, ' + _escHtml(facts.dateText) + '</div>' +
-      line('Server', facts.server) +
-      line('Area', row.bacnetLocation ? BasDiff.areaParts(row.bacnetLocation).join(' / ') || 'Building level' : 'Not set') +
-      (facts.trendPoints === null ? '' : trendLine(row.id, facts)) +
-      line('Control program', facts.program || 'Not in the backup') +
-      readLine(row.id, facts, 'settings') +
-      readLine(row.id, facts, 'changes') +
-      line('Air handler', air ? air.source : 'Not known') +
-      line('Occupancy sensor units', facts.occupancy.length ? facts.occupancy.join(', ') : 'None') +
-      line('Notes', facts.notes || 'None') +
+      factLine('Server', facts.server) +
+      factLine('Area', row.bacnetLocation ? BasDiff.areaParts(row.bacnetLocation).join(' / ') || 'Building level' : 'Not set') +
+      factLine('Control program', facts.program || 'Not in the backup') +
+      factLine('Air handler', air ? air.source : 'Not known') +
+      factLine('Occupancy sensor units', facts.occupancy.length ? facts.occupancy.join(', ') : 'None') +
+      factLine('Notes', facts.notes || 'None') +
+      pictureLine(facts.dateText, pictureLinksHtml({ graphic: facts.graphics, program: facts.logic }, function (kind) {
+        return 'data-bk-pictures="' + _escHtml(row.id) + '" data-bk-kind="' + kind + '" data-bk-unit="' + _escHtml(row.equipName) + '"';
+      })) +
+      viewLines(facts.server, facts.ref, facts.dateText, facts.trendPoints) +
       '</div>'
     );
   }
@@ -1325,29 +2188,35 @@
   /** The line of the Checklist "What we have" block for the backup of this project. { loaded, text }. */
   function summaryLine(pid, rows) {
     var record = sget(KEY_PREFIX + pid, null);
-    var servers = (record && record.servers) || {};
-    var names = Object.keys(servers);
-    if (!names.length) return { loaded: false, text: '' };
+    var newest = newestServerOf(record);
+    if (!newest) return { loaded: false, text: '' };
+    var server = record.servers[newest];
     var held = rows.filter(function (row) { return factsOf(record, row.id); }).length;
-    var newest = names.sort(function (a, b) { return servers[a].backupDate < servers[b].backupDate ? 1 : -1; })[0];
-    return { loaded: true, text: held.toLocaleString() + ' of ' + rows.length.toLocaleString() + ' units. Backup of ' + dateText(servers[newest].backupDate) + ', server ' + newest + (readerAvailable() ? '' : '. The pictures open on the computer that has the backup') };
+    return {
+      loaded: true,
+      text: held.toLocaleString() + ' of ' + rows.length.toLocaleString() + ' units. Backup of ' + dateText(server.backupDate) + ', server ' + newest + (server.share ? '' : '. ' + TEXT_NOT_SHARED),
+    };
   }
 
-  /** Opens the pictures of one unit and kind from the backup in the picture viewer of the Checklist. kind: 'graphic' | 'program'. */
+  /** Opens pictures of the backup in the picture viewer of the Checklist. pictures = lines of the picture list. */
+  function showPictures(share, pictures, title) {
+    ecOpenBackupPictures({ title: title, pictures: pictures, backup: { share: share } });
+  }
+  function openPicturesOf(pid, server, ref, kind, unitName) {
+    return openShare(pid, server)
+      .then(function (share) {
+        return share.read('picture-list', picturesOfText).then(function (all) {
+          var pictures = all.filter(function (picture) { return picture.ref === ref && picture.kind === kind; });
+          if (!pictures.length) return showToast('The backup holds no picture of this kind for this unit.', 'info');
+          showPictures(share, pictures, viewerTitle(unitName, kind, share.dateText));
+        });
+      })
+      .catch(function (error) { showToast(sentenceOf(error), 'info'); });
+  }
+  /** Opens the pictures of one row of the Equipment Matrix. kind: 'graphic' | 'program'. */
   function openPictures(pid, rowId, kind, unitName) {
     var facts = factsOf(sget(KEY_PREFIX + pid, null), rowId);
-    if (!facts) return Promise.resolve();
-    if (!readerAvailable()) {
-      showToast('The backup pictures open on the computer that has the WebCTRL backup and the reader.', 'info');
-      return Promise.resolve();
-    }
-    return withReadyPack(facts, function (file) {
-      return loadPack(file).then(function (pack) {
-        var pictures = pack.pictures.filter(function (picture) { return picture.ref === facts.ref && picture.kind === kind; });
-        if (!pictures.length) return showToast('The backup holds no picture of this kind for this unit.', 'info');
-        ecOpenBackupPictures({ title: viewerTitle(unitName, kind, facts.dateText), pictures: pictures, backup: { file: facts.file } });
-      });
-    });
+    return facts ? openPicturesOf(pid, facts.server, facts.ref, kind, unitName) : Promise.resolve();
   }
 
   /** The title of the viewer for backup pictures. A graphic has no live values. */
@@ -1355,7 +2224,7 @@
     return unitName + ': ' + (kind === 'graphic' ? 'Graphic' : 'Program') + ' (WebCTRL backup, ' + date + (kind === 'graphic' ? ': no live values' : '') + ')';
   }
 
-  /** The figures of the viewer. Each picture is loaded from the reader into a blob (the page policy allows blob images only). */
+  /** The figures of the viewer. Each picture is loaded from the shared file store into a blob (the page policy allows blob images only). */
   function figuresHtml(item) {
     return item.pictures
       .map(function (picture, i) {
@@ -1367,66 +2236,67 @@
       .join('');
   }
   function fillFigures(item) {
+    var share = item.backup.share;
     item.pictures.forEach(function (picture, i) {
       var box = document.getElementById('bk-pic-' + i);
       if (!box) return;
-      readerFetch('/backup/picture?name=' + encodeURIComponent(item.backup.file) + '&file=' + encodeURIComponent(picture.file))
-        .then(function (response) { return response.blob(); })
-        .then(function (blob) {
+      var entry = share.manifest.pictures[picture.file];
+      (entry ? storedFile(share.server, picture.file, entry) : Promise.reject(new Error('not in the list of the stored files')))
+        .then(function (file) {
           box.innerHTML = '<img alt="' + _escHtml(picture.file) + '" style="max-width:100%">';
-          box.firstChild.src = URL.createObjectURL(blob);
+          box.firstChild.src = URL.createObjectURL(file);
         })
         .catch(function () {
-          box.textContent = 'This picture could not be read from the reader: ' + picture.file;
+          box.textContent = 'This picture could not be read from the shared file store: ' + picture.file;
         });
     });
   }
 
   if (typeof document !== 'undefined' && document.addEventListener) {
+    // [the attribute of the link or button, what a click does]. The first one that holds the clicked place runs.
+    var CLICKS = [
+      ['data-bk-open', function (button) { return open(button.getAttribute('data-bk-open')); }],
+      ['data-bk-review', function () { return openReview(_bk.session.pid); }],
+      ['data-bk-cancel', closeDialog],
+      ['data-bk-build', function (button) { return _bk.session && step(_bk.session.pid, { name: button.getAttribute('data-bk-build'), pack: { state: 'none' } }); }],
+      ['data-bk-import', function () { return DB.userWork(IMPORT_CAUSE, importNow)(); }],
+      ['data-bk-view', openUnitView],
+      ['data-bk-list', openServerList],
+      ['data-bk-other-more', readMoreOtherChanges],
+      ['data-bk-picture', function (link) { return openListedPicture(Number(link.getAttribute('data-bk-picture'))); }],
+      ['data-bk-unit-pictures', function (link) { return openPicturesOf(pidOf(link), link.getAttribute('data-bk-server'), link.getAttribute('data-bk-ref'), link.getAttribute('data-bk-unit-pictures'), link.getAttribute('data-bk-unit')); }],
+      ['data-bk-pictures', function (link) { return openPictures(window._emActivePid, link.getAttribute('data-bk-pictures'), link.getAttribute('data-bk-kind'), link.getAttribute('data-bk-unit')); }],
+      ['data-bk-compare', openCompare],
+      ['data-bk-compare-close', function () {
+        var box = document.getElementById(COMPARE_ID);
+        if (box) box.remove();
+        _bk.compare = null;
+      }],
+      ['data-bk-compare-xlsx', exportCompare],
+    ];
     document.addEventListener('click', function (event) {
       var target = event.target && event.target.closest ? event.target : null;
       if (!target) return;
-      var opener = target.closest('[data-bk-open]');
-      if (opener) return open(opener.getAttribute('data-bk-open'));
-      if (target.closest('[data-bk-cancel]')) return closeDialog();
-      var rebuild = target.closest('[data-bk-build]');
-      if (rebuild && _bk.session) return step(_bk.session.pid, { name: rebuild.getAttribute('data-bk-build'), pack: { state: 'none' } });
-      if (target.closest('[data-bk-import]')) return importNow();
-      var trends = target.closest('[data-bk-trends]');
-      if (trends) {
-        event.preventDefault();
-        return openTrendList(window._emActivePid, trends.getAttribute('data-bk-trends'), trends.parentNode.querySelector('[data-bk-trend-list]'));
-      }
-      var settings = target.closest('[data-bk-settings]');
-      if (settings) {
-        event.preventDefault();
-        return openSettings(window._emActivePid, settings.getAttribute('data-bk-settings'), settings.parentNode.querySelector('[data-bk-settings-list]'));
-      }
-      var changes = target.closest('[data-bk-changes]');
-      if (changes) {
-        event.preventDefault();
-        return openChanges(window._emActivePid, changes.getAttribute('data-bk-changes'), changes.parentNode.querySelector('[data-bk-changes-list]'));
-      }
-      if (target.closest('[data-bk-compare]')) return openCompare();
-      if (target.closest('[data-bk-compare-close]')) {
-        var compareBox = document.getElementById(COMPARE_ID);
-        if (compareBox) compareBox.remove();
-        return;
-      }
-      if (target.closest('[data-bk-compare-xlsx]')) return exportCompare();
-      var picture = target.closest('[data-bk-pictures]');
-      if (picture) {
-        event.preventDefault();
-        return openPictures(window._emActivePid, picture.getAttribute('data-bk-pictures'), picture.getAttribute('data-bk-kind'), picture.getAttribute('data-bk-unit'));
-      }
+      CLICKS.some(function (click) {
+        var held = target.closest('[' + click[0] + ']');
+        if (!held) return false;
+        if (held.tagName === 'A') event.preventDefault();
+        click[1](held);
+        return true;
+      });
     });
     document.addEventListener('change', function (event) {
       var target = event.target;
-      if (!target || !target.getAttribute || !_bk.session || _bk.session.stage !== 'review') return;
+      if (!target || !target.getAttribute) return;
       if (target.hasAttribute('data-bk-compare-building')) {
-        if (_bk.session.compare) _bk.session.compare.filter = target.value;
+        if (_bk.compare) _bk.compare.filter = target.value;
         return renderCompare();
       }
+      if (!_bk.session) return;
+      if (target.hasAttribute('data-bk-server-pick')) return openShared(_bk.session.pid, target.value);
+      if (target.hasAttribute('data-bk-pick-building')) return pickBuilding(target.value);
+      if (target.hasAttribute('data-bk-pick-unit')) return pickUnit(target.value);
+      if (_bk.session.stage !== 'review') return;
       var building = target.getAttribute('data-bk-building');
       if (building !== null) {
         _bk.session.map[building] = target.value;
@@ -1438,6 +2308,13 @@
         else delete _bk.session.ticked[tick];
         renderReview();
       }
+    });
+    document.addEventListener('input', function (event) {
+      if (!event.target || !event.target.hasAttribute || !event.target.hasAttribute('data-bk-other-find')) return;
+      var other = _bk.session && _bk.session.share && _bk.session.share.other;
+      if (!other) return;
+      other.filter = event.target.value;
+      if (sharedBox('[data-bk-other-result]')) sharedBox('[data-bk-other-result]').innerHTML = otherResultHtml(other);
     });
   }
 
@@ -1460,11 +2337,27 @@
     settingsHtml: settingsHtml,
     changeListOf: changeListOf,
     changeListHtml: changeListHtml,
+    logEventsOf: logEventsOf,
+    otherChangesShown: otherChangesShown,
+    allValuesTable: allValuesTable,
+    allValuesHtml: allValuesHtml,
+    linkListOf: linkListOf,
+    airHandlerText: airHandlerText,
+    linkListHtml: linkListHtml,
+    scheduleDaysText: scheduleDaysText,
+    unitSchedulesOf: unitSchedulesOf,
+    allSchedulesOf: allSchedulesOf,
+    scheduleListHtml: scheduleListHtml,
+    alarmListOf: alarmListOf,
+    alarmListHtml: alarmListHtml,
+    otherTrendsHtml: otherTrendsHtml,
+    parseAirHandlers: parseAirHandlers,
+    airHandlerListHtml: airHandlerListHtml,
+    shareIndex: shareIndex,
+    newestServerOf: newestServerOf,
     compareSettings: compareSettings,
     airflowRelationCounts: airflowRelationCounts,
     compareWorkbook: compareWorkbook,
-    openSettings: openSettings,
-    openChanges: openChanges,
     unitArea: unitArea,
     unitLabel: unitLabel,
     proposeBuildingMap: proposeBuildingMap,
@@ -1478,8 +2371,7 @@
     mountButton: mountButton,
     open: open,
     detailHtml: detailHtml,
-    trendLine: trendLine,
-    openTrendList: openTrendList,
+    viewLines: viewLines,
     summaryLine: summaryLine,
     viewerTitle: viewerTitle,
     figuresHtml: figuresHtml,

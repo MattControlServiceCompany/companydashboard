@@ -10,7 +10,7 @@ const fs = require('fs');
 const path = require('path');
 const http = require('http');
 const { createReaderServer } = require('./trend-zip-reader.js');
-const { createBackupService } = require('./webctrl-backup-reader.js');
+const { createBackupService, createPackReader } = require('./webctrl-backup-reader.js');
 
 const ROOT = process.env.CH_TMP_ROOT;
 if (!ROOT) {
@@ -149,15 +149,13 @@ async function main() {
   check(settings.status === 404, 'E2 a file that is not in the fixed list is not served, although it is in the folder (status ' + settings.status + ')');
   const up = await request(port, 'GET', '/backup/pack?name=' + first_zip + '&file=' + encodeURIComponent('../pack-info.json'));
   check(up.status === 404, 'E3 a path part in the file name is refused (status ' + up.status + ')');
-  const picture = await request(port, 'GET', '/backup/picture?name=' + first_zip + '&file=logic-test.png');
-  check(picture.status === 200 && picture.type === 'image/png' && picture.body.length === 4, 'E4 a PNG of the pack is served as image/png');
-  const pictureUp = await request(port, 'GET', '/backup/picture?name=' + first_zip + '&file=' + encodeURIComponent('../units.jsonl'));
-  check(pictureUp.status === 404, 'E5 a picture name with a path part is refused (status ' + pictureUp.status + ')');
-  const pictureText = await request(port, 'GET', '/backup/picture?name=' + first_zip + '&file=units.jsonl');
-  check(pictureText.status === 404, 'E6 a file that is not a PNG is not served as a picture (status ' + pictureText.status + ')');
+  for (const [code, route] of [['E4', 'picture?name=' + first_zip + '&file=logic-test.png'], ['E5', 'unit-settings?name=' + first_zip + '&ref=%23room_1'], ['E6', 'unit-changes?name=' + first_zip + '&ref=%23room_1']]) {
+    const gone = await request(port, 'GET', '/backup/' + route);
+    check(gone.status === 405, code + ' no view reads from the reader: there is no route ' + route.split('?')[0] + ' (status ' + gone.status + ')');
+  }
   const noPack = await request(port, 'GET', '/backup/pack?name=' + encodeURIComponent('test_site_20260201_0500_full.zip') + '&file=units.jsonl');
   check(noPack.status === 404, 'E7 a backup with no pack serves nothing (status ' + noPack.status + ')');
-  // G: the unit routes (settings, program values, operator changes). SYNTHETIC files written into the pack folder by the test.
+  // G: the pack reader (settings, program values, operator changes): the share is cut from its answers. SYNTHETIC files written into the pack folder by the test.
   const packDir = path.join(packFolder, folders[0]);
   const jsonl = (records) => '{"_header":{}}\n' + records.map((one) => JSON.stringify(one)).join('\n') + '\n';
   const unitOf = (ref, name, area) => ({ ref: ref, name: name, path: ['Test Site', 'Test Building 1', area], program: 'prog_a', building: 'Test Building 1' });
@@ -178,26 +176,25 @@ async function main() {
       '1/5/2026 8:00:00 AM,Download Request,,/test site/TEST building 1/First Floor/room 101 - vav-1 ,Test Operator (top)\n' +
       '1/6/2026 8:00:00 AM,Edited Properties,x changed to "1",/Test Site/Test Building 1/Second Floor/Room 103 - VAV-3,Test Operator (top)\n'
   );
-  const unit1 = await request(port, 'GET', '/backup/unit-settings?name=' + first_zip + '&ref=' + encodeURIComponent('#room_1'));
-  check(unit1.status === 200 && unit1.json.program === 'prog_a' && unit1.json.saved['airflow/flow_tab/max_cool'] === '1600', 'G1 unit-settings gives the program and the saved values of one unit');
-  check(JSON.stringify(Object.keys(unit1.json.default).sort()) === JSON.stringify(['airflow/flow_tab/max_cool', 'airflow/flow_tab/max_heat', 'airflow/flow_tab/occ_min', 'other/changed', 'setpoint/setpoints/occupied_cooling']), 'G2 the program values are only the airflow and set point settings and the keys that the unit saved: ' + Object.keys(unit1.json.default).join(', '));
-  const noRef = await request(port, 'GET', '/backup/unit-settings?name=' + first_zip + '&ref=' + encodeURIComponent('../units.jsonl'));
-  check(noRef.status === 404, 'G3 a ref that is not a unit of the pack (a path) is refused (status ' + noRef.status + ')');
-  const noBackup = await request(port, 'GET', '/backup/unit-settings?name=' + encodeURIComponent('test_site_20260201_0500_full.zip') + '&ref=%23room_1');
+  const packReader = createPackReader(packDir);
+  const unit1 = packReader.unitSettings('#room_1');
+  check(unit1.program === 'prog_a' && unit1.saved['airflow/flow_tab/max_cool'] === '1600', 'G1 unitSettings gives the program and the saved values of one unit');
+  check(JSON.stringify(Object.keys(unit1.default).sort()) === JSON.stringify(['airflow/flow_tab/max_cool', 'airflow/flow_tab/max_heat', 'airflow/flow_tab/occ_min', 'other/changed', 'setpoint/setpoints/occupied_cooling']), 'G2 the program values are only the airflow and set point settings and the keys that the unit saved: ' + Object.keys(unit1.default).join(', '));
+  check(!packReader.unitSettings('../units.jsonl'), 'G3 a ref that is not a unit of the pack (a path) gives nothing');
+  const noBackup = await request(port, 'GET', '/backup/share?name=' + encodeURIComponent('test_site_20260201_0500_full.zip'));
   check(noBackup.status === 404, 'G4 a backup with no pack answers 404 (status ' + noBackup.status + ')');
-  const values = await request(port, 'GET', '/backup/program-values?name=' + first_zip);
-  check(values.status === 200 && Object.keys(values.json.programs).sort().join() === 'prog_a,prog_b' && Object.keys(values.json.programs.prog_a).length === 4 && values.json.programs.prog_a['airflow/flow_tab/occ_min'] === '300', 'G5 program-values gives the 4 airflow and set point values of each program (not the other keys)');
-  const changes1 = await request(port, 'GET', '/backup/unit-changes?name=' + first_zip + '&ref=%23room_1');
-  check(changes1.status === 200 && changes1.json.shared === 1 && changes1.json.rows.length === 2 && changes1.json.location === '/Test Site/Test Building 1/First Floor/Room 101 - VAV-1', 'G6 unit-changes: the records with exactly the location of the unit (2, the second one with another letter case and a space): ' + JSON.stringify(changes1.json && changes1.json.rows.length));
-  check(changes1.json.rows.some((row) => row[2].split('\n').length === 2), 'G7 a Details text with a line break stays one record with both lines');
-  const changesTwin = await request(port, 'GET', '/backup/unit-changes?name=' + first_zip + '&ref=%23twin_a');
-  check(changesTwin.status === 200 && changesTwin.json.shared === 2 && changesTwin.json.rows.length === 0, 'G8 two units with the same location: shared 2 and no records (the log cannot tell them apart)');
-  const changesNone = await request(port, 'GET', '/backup/unit-changes?name=' + first_zip + '&ref=%23room_2');
-  check(changesNone.status === 200 && changesNone.json.shared === 1 && changesNone.json.rows.length === 0, 'G9 a unit with no record in the log: shared 1 and no records');
-  const changesBadRef = await request(port, 'GET', '/backup/unit-changes?name=' + first_zip + '&ref=nothing');
-  check(changesBadRef.status === 404, 'G10 unit-changes with a ref that is not in the pack is refused (status ' + changesBadRef.status + ')');
-  const postUnit = await request(port, 'POST', '/backup/unit-settings?name=' + first_zip + '&ref=%23room_1', LOCAL);
-  check(postUnit.status === 405, 'G11 POST on the unit routes is refused (status ' + postUnit.status + ')');
+  const values = packReader.programValues();
+  check(Object.keys(values.programs).sort().join() === 'prog_a,prog_b' && Object.keys(values.programs.prog_a).length === 4 && values.programs.prog_a['airflow/flow_tab/occ_min'] === '300', 'G5 programValues gives the 4 airflow and set point values of each program (not the other keys)');
+  const changes1 = packReader.unitChanges('#room_1');
+  check(changes1.shared === 1 && changes1.rows.length === 2 && changes1.location === '/Test Site/Test Building 1/First Floor/Room 101 - VAV-1', 'G6 unitChanges: the records with exactly the location of the unit (2, the second one with another letter case and a space): ' + JSON.stringify(changes1.rows.length));
+  check(changes1.rows.some((row) => row[2].split('\n').length === 2), 'G7 a Details text with a line break stays one record with both lines');
+  const changesTwin = packReader.unitChanges('#twin_a');
+  check(changesTwin.shared === 2 && changesTwin.rows.length === 0, 'G8 two units with the same location: shared 2 and no records (the log cannot tell them apart)');
+  const changesNone = packReader.unitChanges('#room_2');
+  check(changesNone.shared === 1 && changesNone.rows.length === 0, 'G9 a unit with no record in the log: shared 1 and no records');
+  check(!packReader.unitChanges('nothing'), 'G10 unitChanges with a ref that is not in the pack gives nothing');
+  const postUnit = await request(port, 'POST', '/backup/share?name=' + first_zip, LOCAL);
+  check(postUnit.status === 405, 'G11 POST on the share routes is refused (status ' + postUnit.status + ')');
   // D9: a changed zip is a new pack
   const future = new Date(Date.now() + 60000);
   fs.utimesSync(path.join(backupFolder, 'test_site_20260101_0500_full.zip'), future, future);

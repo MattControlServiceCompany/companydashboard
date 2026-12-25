@@ -1,14 +1,13 @@
 // tools/webctrl-backup-reader.js - the WebCTRL full backup part of the local reader (backlog 21142d60). tools/trend-zip-reader.js requires it.
-// It lists the full backups (*_full.zip) of ONE folder, builds the pack of a backup with tools/webctrl-backup-pack.py (the one decoder), and serves
-// the pack files and pictures to the site. It never opens the zip itself and never writes into the backup folder: the pack goes to its own folder.
+// It lists the full backups (*_full.zip) of ONE folder, builds the pack of a backup with tools/webctrl-backup-pack.py (the one decoder), and serves the
+// import of the site: the pack files of its review and the files of the shared store. No view of the site reads from here (app/bas-backup.js: every
+// view reads the shared file store). It never opens the zip itself and never writes into the backup folder: the pack goes to its own folder.
 //   GET  /backup/list                  -> { files: [{ name, size, mtime, pack: { state: 'none'|'building'|'ready'|'failed', seconds, message, info } }] }
 //   POST /backup/build?name=<zip name> -> starts the build (one at a time). The request needs a local Origin header.
 //   GET  /backup/pack?name=<zip>&file=<one of PACK_FILES>
-//   GET  /backup/picture?name=<zip>&file=<a PNG of the pictures folder of the pack>
-//   GET  /backup/unit-settings?name=<zip>&ref=<unit ref>  -> { program, saved, default } of ONE unit (default = the values of its program for the keys of "saved" and of the airflow and set point settings)
-//   GET  /backup/program-values?name=<zip>                -> { programs: { <program>: { <key>: <value> } } } the airflow and set point values of every program (for the compare list)
-//   GET  /backup/unit-changes?name=<zip>&ref=<unit ref>   -> { location, shared, rows: [[Date, Description, Details, Location, Operator]] } the records of audit-log.csv whose Location is exactly the location of ONE unit
-// The three routes read program-defaults.jsonl and audit-log.csv inside the reader (29 MB and 24 MB): the browser never loads them. No name or path from the request reaches the file system.
+//   GET  /backup/share?name=<zip>                         -> { manifest: { sha256, size }, files: [{ sha256, size }] } the files of the shared store of the site (tools/webctrl-backup-share.js), cut on the first call
+//   GET  /backup/share-file?name=<zip>&sha256=<hex>       -> the bytes of ONE of those files. The import of the site sends them to the shared file store; every view of the site reads them from there.
+// The share reads program-defaults.jsonl and audit-log.csv inside the reader (29 MB and 24 MB): the browser never loads them. No name or path from the request reaches the file system.
 // Folders: env CH_BACKUP_DIR / CH_BACKUP_PACK_DIR, else "backupFolder" / "backupPackFolder" of the reader config file. A missing folder answers "not set".
 // Test hooks: env CH_BACKUP_SCRIPT (the script to run instead of tools/webctrl-backup-pack.py), CH_BACKUP_PYTHON (the python program).
 'use strict';
@@ -18,10 +17,10 @@ const crypto = require('crypto');
 const vm = require('vm');
 const { spawn } = require('child_process');
 const BasBackup = require('../app/bas-backup.js'); // the owner of the setting groups and of the location key
+const { buildShare } = require('./webctrl-backup-share.js');
 
 const ZIP_PATTERN = /_full\.zip$/i;
-const PACK_FILES = ['units.jsonl', 'air-handlers.csv', 'picture-list.csv', 'settings-small.jsonl', 'schedules.jsonl', 'audit-log.csv', 'trend-points.csv', 'pack-info.json'];
-const PICTURE_PATTERN = /^[A-Za-z0-9._-]+\.png$/;
+const PACK_FILES = ['pack-info.json', 'units.jsonl', 'picture-list.csv', 'trend-points.csv']; // what the review of the import reads
 const DEFAULT_SCRIPT = path.join(__dirname, 'webctrl-backup-pack.py');
 const LOG_HEAD = ['Date', 'Description', 'Details', 'Location', 'Operator'];
 
@@ -68,7 +67,7 @@ function readLine(file, span) {
   }
 }
 
-/** What the three unit routes read from ONE pack folder (each part is read when it is first asked for and kept while the reader runs). */
+/** What the share reads from ONE pack folder (each part is read when it is first asked for and kept while the reader runs). */
 function createPackReader(folder) {
   const parts = {};
   const once = (key, make) => (parts[key] = parts[key] || make());
@@ -108,7 +107,9 @@ function createPackReader(folder) {
   const log = () => once('log', () => {
     const parse = loadCsvParser();
     const text = fs.readFileSync(file('audit-log.csv')); // bytes: the new line (10) and the quote mark (34) are single bytes in UTF-8
-    const byLocation = new Map();
+    const unitsAtPlace = units().shared;
+    const byLocation = new Map(); // the records at the exact location of ONE unit
+    const other = []; // every other record, in the order of the log: an area, a place that several units share, no place
     // The file is read in pieces of about 100 KB that end at the end of a record (an even number of quote marks), so that the reader never holds all 110,000 records at once.
     let from = 0;
     let first = true;
@@ -129,13 +130,15 @@ function createPackReader(folder) {
         rows.shift();
       }
       rows.forEach((row) => {
-        if (row.length < 5 || !row[3] || row[3] === '-') return;
-        const key = BasBackup.locationKey(row[3]);
+        if (row.length < 5) return;
+        const flat = JSON.stringify(row.slice(0, 5)); // kept as flat text: the cells of the parser are chains of one-letter pieces that use many times their size
+        const key = row[3] && row[3] !== '-' ? BasBackup.locationKey(row[3]) : '';
+        if (!key || unitsAtPlace.get(key) !== 1) return other.push(flat);
         if (!byLocation.has(key)) byLocation.set(key, []);
-        byLocation.get(key).push(JSON.stringify(row.slice(0, 5))); // kept as flat text: the cells of the parser are chains of one-letter pieces that use many times their size
+        byLocation.get(key).push(flat);
       });
     }
-    return byLocation;
+    return { byLocation: byLocation, other: other };
   });
   return {
     unitSettings(ref) {
@@ -158,7 +161,15 @@ function createPackReader(folder) {
       if (!unit) return null;
       const key = BasBackup.locationKey(BasBackup.unitLocation(unit) + '/' + unit.name);
       const shared = units().shared.get(key) || 0;
-      return { location: BasBackup.unitLocation(unit) + '/' + unit.name, shared: shared, rows: shared > 1 ? [] : (log().get(key) || []).map((text) => JSON.parse(text)) };
+      return { location: BasBackup.unitLocation(unit) + '/' + unit.name, shared: shared, rows: shared > 1 ? [] : (log().byLocation.get(key) || []).map((text) => JSON.parse(text)) };
+    },
+    /** The records of the log that are at no single unit, each as its JSON text, in the order of the log. */
+    otherChanges() {
+      return log().other;
+    },
+    /** A CSV file of the pack as a table (not kept: the share reads it once). */
+    table(name) {
+      return loadCsvParser()(fs.readFileSync(file(name), 'utf8'));
     },
   };
 }
@@ -178,6 +189,7 @@ function createBackupService(options) {
   let running = null; // { name, startedAt, message }
   const failed = {}; // pack folder name -> message of the last failed build (this run of the reader only)
   const packReaders = {}; // pack folder name -> createPackReader
+  const shares = {}; // pack folder name -> buildShare (cut once, kept while the reader runs)
 
   const isSet = () => !!backupFolder && !!packFolder && fs.existsSync(backupFolder) && fs.statSync(backupFolder).isDirectory();
 
@@ -259,8 +271,8 @@ function createBackupService(options) {
     });
   }
 
-  /** Answers a /backup/ request. send(status, body, headers?) sends JSON; sendFile(path, type, status) streams a file. -> true when handled. */
-  function handle(req, url, send, sendFile) {
+  /** Answers a /backup/ request. send(status, body) sends JSON; sendFile(path, type) streams a file; sendBytes(bytes, type) sends bytes. -> true when handled. */
+  function handle(req, url, send, sendFile, sendBytes) {
     const action = url.pathname.slice('/backup/'.length);
     if (!isSet()) {
       send(200, { notSet: true, files: [] });
@@ -280,32 +292,31 @@ function createBackupService(options) {
       startBuild(entry);
       return send(202, { pack: packState(entry) }), true;
     }
-    if ((action === 'unit-settings' || action === 'program-values' || action === 'unit-changes') && req.method === 'GET') {
+    if ((action === 'share' || action === 'share-file') && req.method === 'GET') {
       const entry = path.basename(name) === name ? entryOf(name) : null;
       if (!entry || packState(entry).state !== 'ready') return send(404, { error: 'That name has no pack.' }), true;
       const folder = packName(entry);
       const reader = (packReaders[folder] = packReaders[folder] || createPackReader(path.join(packFolder, folder)));
       try {
-        const ref = url.searchParams.get('ref') || '';
-        const answer = action === 'program-values' ? reader.programValues() : action === 'unit-settings' ? reader.unitSettings(ref) : reader.unitChanges(ref);
-        if (!answer) return send(404, { error: 'That unit is not in the pack.' }), true;
-        return send(200, answer), true;
+        const share = (shares[folder] = shares[folder] || buildShare(path.join(packFolder, folder), reader));
+        if (action === 'share') {
+          const files = [];
+          share.blobs.forEach((blob, sha256) => files.push({ sha256: sha256, size: blob.size }));
+          return send(200, { manifest: share.manifestBlob, files: files }), true;
+        }
+        const blob = share.blobs.get(url.searchParams.get('sha256') || ''); // the path of a picture comes from the list of the share, never from the request
+        if (!blob) return send(404, { error: 'That file is not in the share.' }), true;
+        return blob.bytes ? sendBytes(blob.bytes, 'application/octet-stream') : sendFile(blob.file, 'application/octet-stream'), true;
       } catch (e) {
         return send(404, { error: 'The pack does not hold what this needs: ' + e.message }), true;
       }
     }
-    if ((action === 'pack' || action === 'picture') && req.method === 'GET') {
+    if (action === 'pack' && req.method === 'GET') {
       const entry = path.basename(name) === name ? entryOf(name) : null;
       if (!entry || packState(entry).state !== 'ready') return send(404, { error: 'That name has no pack.' }), true;
       const file = url.searchParams.get('file') || '';
-      const folder = path.join(packFolder, packName(entry));
-      if (action === 'pack') {
-        if (PACK_FILES.indexOf(file) === -1) return send(404, { error: 'That file is not served.' }), true;
-        return sendFile(path.join(folder, file), contentTypeOf(file)), true;
-      }
-      const picturesFolder = path.join(folder, 'pictures');
-      if (!PICTURE_PATTERN.test(file) || !fs.existsSync(picturesFolder) || fs.readdirSync(picturesFolder).indexOf(file) === -1) return send(404, { error: 'That picture is not in the pack.' }), true;
-      return sendFile(path.join(picturesFolder, file), 'image/png'), true;
+      if (PACK_FILES.indexOf(file) === -1) return send(404, { error: 'That file is not served.' }), true;
+      return sendFile(path.join(packFolder, packName(entry), file), contentTypeOf(file)), true;
     }
     send(405, { error: 'This request is not allowed.' });
     return true;
