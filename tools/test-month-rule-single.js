@@ -6,6 +6,7 @@
 //   C  the other readers (Budget actuals, Client B report raw-bill rows, data-quality month count, Solar baseline)
 //      put the same bill in the same month
 //   D  a bill ending on the 1st stays in its own month in a Central time zone run
+//   F  annual bills: each one is in its own year; Budget, the energy analysis and the data-quality score share it over its months by days
 //   E  gate: tools/gate-single-month-rule.js passes on this tree and FAILS on a temp tree with a second rule
 process.env.TZ = 'America/Chicago';
 const fs = require('fs');
@@ -67,6 +68,7 @@ const src = [
     '_wdBuildMeterBaseline',
   ),
   fnSource(read('computations/savings.js'), 'getBillUsageOrNull'), // the real reader of the use of a bill
+  read('computations/energy-analysis.js'),
   read('computations/data-quality.js').match(/function computeMeterQualityScore[\s\S]*$/)[0],
 ].join('\n\n');
 const sandbox = {
@@ -166,6 +168,31 @@ assert(
 );
 const q = ctx.computeMeterQualityScore({ bills: ELEC, commodity: 'Electric' });
 assert(q.components.dataMonths.rawValue === 4, 'data-quality month count 4, got ' + q.components.dataMonths.rawValue);
+
+// ---- F ----
+console.log('--- F. annual bills ---');
+const ANNUAL = [2022, 2023, 2024].map((year) => B(year + '-01-01', year + '-12-31', 36500, 500, 3650));
+assert(
+  ANNUAL.map((b) => ctx.billMonth(b, ANNUAL)).join() === '2022-01,2023-01,2024-01',
+  'an annual bill is in January of its own year: ' + ANNUAL.map((b) => ctx.billMonth(b, ANNUAL)),
+);
+const parts = ctx.billMonthParts(ANNUAL[1], ANNUAL);
+assert(
+  parts.length === 12 && near(parts[1].share, 28 / 365) && near(parts.reduce((sum, p) => sum + p.share, 0), 1),
+  'the parts of an annual bill are its 12 months by days (February 28 / 365) and add to 1',
+);
+assert(ctx.billMonthParts(ELEC[1], ELEC).length === 1 && ctx.billMonthParts(ELEC[1], ELEC)[0].share === 1, 'a normal bill is one part');
+ctx.getUDBldgs = () => [{ id: 'b1', meters: [{ commodity: 'Electric', bills: ANNUAL }] }];
+assert(near(act('2023-02'), 280) && near(act('2023-03'), 310) && act('2025-01') === null, 'Budget actual of an annual bill: Feb 2023 280, Mar 2023 310: ' + act('2023-02'));
+const annualScore = ctx.computeMeterQualityScore({ bills: ANNUAL, commodity: 'Electric' });
+assert(annualScore.components.dataMonths.rawValue === 36, 'three annual bills are 36 months of history: ' + annualScore.components.dataMonths.rawValue);
+Object.assign(ctx, { isBaselineExcluded: () => false, isCalcCommodity: () => true, getWeatherForBuilding: () => ({ byYm: {} }), eaMonthFromMeterParts: (meters) => ({ ...meters[0], hasElec: true }) });
+const analysis = ctx.getEnergyAnalysis(1, { id: 'b1', meters: [{ id: 'm1', commodity: 'Electric', bills: ANNUAL }] });
+const march = analysis.byYear[2023].months[2];
+assert(
+  Array.from(analysis.years).join() === '2022,2023,2024' && near(march.kwh, 3100) && march.kw === 0 && near(march.hours, 744),
+  'energy analysis, March 2023 of an annual bill: 3,100 kWh, 744 h, no peak kW: ' + JSON.stringify(march),
+);
 
 // ---- D ----
 console.log('--- D. bill ending on the 1st, Central time ---');

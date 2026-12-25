@@ -29,8 +29,8 @@ function monthRuleSource() {
     fs.readFileSync(path.join(REPO, 'lib', 'date-helpers.js'), 'utf8'),
     fnSource(ud, '_fixISO'),
     fnSource(ud, '_parseISO'),
-    // normMonth, billMonth, the chain cache and the majority-days helper: everything before buildMoMap,
-    // minus the day-split and gap helpers (they are not part of the month rule).
+    fnSource(ud, 'calcDays'),
+    // billMonth, billMonthParts, the chain cache and the day helpers: everything before buildMoMap, minus the gap helpers (they are not part of the month rule).
     nm.slice(0, nm.indexOf('// Project normalization basis')),
   ].join('\n\n');
 }

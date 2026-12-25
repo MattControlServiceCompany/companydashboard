@@ -9,9 +9,9 @@ const sb = { console, Set, Map, WeakMap, Date, Math, Number, String, Array, Obje
 sb.window = sb;
 sb.DELIVERY_COMMODITIES = new Set(['Propane']);
 const ctx = vm.createContext(sb);
-// _fixISO and _parseISO live in app/utility-data.js (a big file): copy just those two functions.
+// _fixISO and _parseISO live in app/utility-data.js (a big file): copy just those functions and calcDays.
 const ud = fs.readFileSync(path.join(REPO, 'app/utility-data.js'), 'utf8');
-['_fixISO', '_parseISO'].forEach((n) => {
+['_fixISO', '_parseISO', 'calcDays'].forEach((n) => {
   const i = ud.indexOf('function ' + n + '(');
   new vm.Script(ud.slice(i, ud.indexOf('\n}', i) + 2)).runInContext(ctx);
 });

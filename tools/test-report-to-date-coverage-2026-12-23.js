@@ -13,7 +13,7 @@ sb.window = sb;
 sb.DELIVERY_COMMODITIES = new Set(['Propane']);
 const ctx = vm.createContext(sb);
 const ud = fs.readFileSync(path.join(REPO, 'app/utility-data.js'), 'utf8');
-['_fixISO', '_parseISO'].forEach((n) => {
+['_fixISO', '_parseISO', 'calcDays'].forEach((n) => {
   const i = ud.indexOf('function ' + n + '(');
   new vm.Script(ud.slice(i, ud.indexOf('\n}', i) + 2)).runInContext(ctx);
 });

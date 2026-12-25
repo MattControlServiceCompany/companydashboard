@@ -14,8 +14,9 @@ function computeMeterQualityScore(m, building) {
   // ── 1. dataMonths (max 25) ──
   var ymSet = {};
   bills.forEach(function (b) {
-    var ym = billMonth(b, bills); // "YYYY-MM", '' when the bill has no date
-    if (ym) ymSet[ym] = true;
+    billMonthParts(b, bills).forEach(function (part) {
+      ymSet[part.ym] = true;
+    });
   });
   var uniqueMonths = Object.keys(ymSet).length;
   var dataMonthsPts = uniqueMonths >= 24 ? 25 : Math.min(25, Math.round((uniqueMonths / 24) * 25));

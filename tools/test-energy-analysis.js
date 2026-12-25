@@ -1,7 +1,7 @@
 // tools/test-energy-analysis.js - kWh vs kW analysis math (computations/energy-analysis.js). SYNTHETIC data only.
 // Checks: load factor, equivalent full-load hours, baseload per day, use per degree day, percent change,
 // month grouping (two meters), same-months comparison, the one-line reading, and that getEnergyAnalysis
-// reads bills through billMonth / calcDays / resolveGasUsageTherms and skips excluded meters.
+// reads bills through billMonthParts / calcDays / resolveGasUsageTherms and skips excluded meters.
 // Run: node tools/test-energy-analysis.js
 'use strict';
 const fs = require('fs');
@@ -25,7 +25,7 @@ const ctx = { console };
 vm.createContext(ctx);
 const days = (s, e, incl) => Math.round((Date.parse(e) - Date.parse(s)) / 86400000) + (incl ? 1 : 0);
 ctx.calcDays = days;
-ctx.billMonth = (bill) => String(bill.end).slice(0, 7); // stub: the month of the bill end
+ctx.billMonthParts = (bill) => [{ ym: String(bill.end).slice(0, 7), share: 1 }]; // stub: the month of the bill end (annual bills: test-month-rule-single.js)
 ctx.resolveGasUsageTherms = (bill) => parseFloat(bill.therms) || 0;
 ctx.isBaselineExcluded = (projId, id) => id === 'm-excl';
 ctx.isCalcCommodity = () => true;
@@ -81,7 +81,7 @@ ok(ctx.eaMonthsLabel([0, 1, 2, 3]) === 'Jan to Apr', 'run of months is "Jan to A
 ok(ctx.eaMonthsLabel([0, 2, 3]) === 'Jan, Mar, Apr', 'broken run is listed');
 ok(ctx.eaMonthsLabel([5]) === 'Jun' && ctx.eaMonthsLabel([]) === '', 'one month / none');
 
-// ---- 5. getEnergyAnalysis on a synthetic building (bills read through billMonth, calcDays, gas rule) ----
+// ---- 5. getEnergyAnalysis on a synthetic building (bills read through billMonthParts, calcDays, gas rule) ----
 const bill = (s, e, kwh, kw) => ({ start: s, end: e, kwh: kwh, demandKW: kw });
 const b = {
   id: 'b1',

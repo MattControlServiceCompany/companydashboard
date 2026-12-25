@@ -22,9 +22,9 @@ vm.createContext(S);
 for (const rel of ['lib/date-helpers.js', 'lib/formatting.js', 'computations/savings.js', 'computations/normalization.js']) {
   vm.runInContext(fs.readFileSync(path.join(REPO, rel), 'utf8'), S, { filename: rel });
 }
-// The two real date helpers, cut from app/utility-data.js (the page file needs a browser to load).
+// The real date helpers and calcDays, cut from app/utility-data.js (the page file needs a browser to load).
 const _ud = fs.readFileSync(path.join(REPO, 'app/utility-data.js'), 'utf8');
-vm.runInContext(_ud.slice(_ud.indexOf('function _fixISO('), _ud.indexOf('// The ONE day-count function')), S);
+vm.runInContext(_ud.slice(_ud.indexOf('function _fixISO('), _ud.indexOf('// The ONE day-count function')) + require('./month-rule-src.js').fnSource(_ud, 'calcDays'), S);
 
 // The real delivery-commodity set, cut from app/core.js (the page file needs a browser to load).
 vm.runInContext(fs.readFileSync(path.join(REPO, 'app/core.js'), 'utf8').match(/^const DELIVERY_COMMODITIES = .*$/m)[0].replace('const ', 'var '), S);

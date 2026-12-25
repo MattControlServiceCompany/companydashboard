@@ -2,7 +2,7 @@
 // Canonical source for: load factor, equivalent full-load hours, baseload per day, use per degree day,
 // and the one-line reading. Plain math functions have no DOM or app dependency (test-energy-analysis.js).
 // getEnergyAnalysis() reads the building's bills through the shared rules already used by the page:
-// billMonth() puts a whole bill in ONE month, calcDays() counts the days of a bill,
+// billMonthParts() puts a bill in its month (an annual bill in its months by days), calcDays() counts the days of a bill,
 // resolveGasUsageTherms() reads gas therms, getWeatherForBuilding() gives the degree days.
 // No other function in the app may compute load factor or full-load hours (single source of truth).
 
@@ -208,17 +208,18 @@ function getEnergyAnalysis(projId, b) {
     var inclusive = m.inclusive !== false;
     var perMeter = {};
     bills.forEach(function (bill) {
-      var ym = billMonth(bill, bills);
-      if (!/^\d{4}-\d{2}/.test(ym)) return;
-      if (isGas) {
-        gasTherms[ym] = (gasTherms[ym] || 0) + resolveGasUsageTherms(bill);
-        return;
-      }
-      var pm = perMeter[ym] || (perMeter[ym] = { kwh: 0, kw: 0, hours: 0 });
-      pm.kwh += parseBillNumberOrZero(bill.kwh) || parseBillNumberOrZero(bill.usage) || 0;
-      pm.kw = Math.max(pm.kw, parseBillNumberOrZero(bill.demandKW) || 0);
       var days = parseFloat(calcDays(bill.start, bill.end, inclusive));
-      if (days > 0) pm.hours += days * 24;
+      billMonthParts(bill, bills).forEach(function (part) {
+        var ym = part.ym;
+        if (isGas) {
+          gasTherms[ym] = (gasTherms[ym] || 0) + part.share * resolveGasUsageTherms(bill);
+          return;
+        }
+        var pm = perMeter[ym] || (perMeter[ym] = { kwh: 0, kw: 0, hours: 0 });
+        pm.kwh += part.share * (parseBillNumberOrZero(bill.kwh) || parseBillNumberOrZero(bill.usage) || 0);
+        if (part.share === 1) pm.kw = Math.max(pm.kw, parseBillNumberOrZero(bill.demandKW) || 0); // the peak of an annual bill is not the peak of each month
+        if (days > 0) pm.hours += part.share * days * 24;
+      });
     });
     Object.keys(perMeter).forEach(function (ym) {
       (elecParts[ym] = elecParts[ym] || []).push(perMeter[ym]);

@@ -846,9 +846,9 @@ function egfxRefresh(projId) {
       const blSet = Array.isArray(bl.months) && bl.months.length ? new Set(bl.months) : null;
 
       const _mBills = m.bills || [];
-      _mBills.forEach((bill) => {
-        // billMonth: the one month rule across all views
-        const ym = billMonth(bill, _mBills);
+      // billMonthParts: the one month rule across all views; an annual bill is shared over its months by days
+      const billParts = _mBills.flatMap((bill) => billMonthParts(bill, _mBills).map((part) => ({ bill, ym: part.ym, share: part.share })));
+      billParts.forEach(({ bill, ym, share }) => {
         let yr = null,
           mi = -1;
         if (/^\d{4}-\d{2}/.test(ym)) {
@@ -894,9 +894,9 @@ function egfxRefresh(projId) {
             };
           const byd = bldgYearData[bName][yr];
           if (isElec) {
-            const kwhVal = parseBillNumberOrZero(bill.kwh) || parseBillNumberOrZero(bill.usage) || 0;
-            const kwVal = parseBillNumberOrZero(bill.demandKW) || 0;
-            const costVal = _elecCommodityCost(bill);
+            const kwhVal = share * (parseBillNumberOrZero(bill.kwh) || parseBillNumberOrZero(bill.usage) || 0);
+            const kwVal = share === 1 ? parseBillNumberOrZero(bill.demandKW) || 0 : 0; // the peak of an annual bill is not the peak of each month
+            const costVal = share * _elecCommodityCost(bill);
             yearData[yr].kwh[mi] += kwhVal;
             yearData[yr].kw[mi] += kwVal;
             yearData[yr].cost[mi] += costVal;
@@ -907,8 +907,8 @@ function egfxRefresh(projId) {
             byd.elecCost[mi] += costVal;
           }
           if (isGas) {
-            const gasVal = resolveGasUsageTherms(bill);
-            const gasCostVal = _gasCommodityCost(bill);
+            const gasVal = share * resolveGasUsageTherms(bill);
+            const gasCostVal = share * _gasCommodityCost(bill);
             yearData[yr].gas[mi] += gasVal;
             yearData[yr].cost[mi] += gasCostVal;
             yearData[yr].gasCost[mi] += gasCostVal;
@@ -917,8 +917,8 @@ function egfxRefresh(projId) {
             byd.gasCost[mi] += gasCostVal;
           }
           if (isPropane) {
-            const propVal = parseBillNumberOrZero(bill.gallonsDelivered) || parseBillNumberOrZero(bill.kwh) || parseBillNumberOrZero(bill.usage) || 0;
-            const propCostVal = _propaneCommodityCost(bill);
+            const propVal = share * (parseBillNumberOrZero(bill.gallonsDelivered) || parseBillNumberOrZero(bill.kwh) || parseBillNumberOrZero(bill.usage) || 0);
+            const propCostVal = share * _propaneCommodityCost(bill);
             yearData[yr].propane[mi] += propVal;
             yearData[yr].cost[mi] += propCostVal;
             yearData[yr].propaneCost[mi] += propCostVal;

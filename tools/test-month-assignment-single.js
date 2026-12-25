@@ -47,7 +47,7 @@ ctx.console = { log() {}, warn: (...a) => ctx.warned.push(a.join(' ')), error() 
 vm.createContext(ctx);
 vm.runInContext(read('lib/date-helpers.js'), ctx);
 vm.runInContext(read('computations/normalization.js'), ctx);
-vm.runInContext(['_fixISO', '_parseISO'].map((n) => loadFn('app/utility-data.js', n)).join('\n'), ctx);
+vm.runInContext(['_fixISO', '_parseISO', 'calcDays'].map((n) => loadFn('app/utility-data.js', n)).join('\n'), ctx);
 for (const [file, fn] of [
   ['app/report-engine.js', '_rptBillsByPeriodMonth'],
 ]) {

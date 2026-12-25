@@ -28,6 +28,7 @@ vm.runInContext(
   fs.readFileSync(path.join(REPO, 'computations/normalization.js'), 'utf8') + '\nthis.normMonth = _normMonthChain;',
   ctx,
 );
+vm.runInContext(require('./month-rule-src.js').fnSource(fs.readFileSync(path.join(REPO, 'app/utility-data.js'), 'utf8'), 'calcDays'), ctx);
 const newNM = ctx.normMonth;
 
 // ORIGINAL implementation (verbatim logic from origin/main before this change)

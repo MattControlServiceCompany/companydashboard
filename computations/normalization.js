@@ -30,10 +30,40 @@ function _normMonthChain(startStr, endStr, incl, allBills) {
   return _nmMajorityMonth(s, e);
 }
 
+// Days of a billing period that fall in each calendar month: { 'YYYY-MM': days }. A reversed-date
+// period or one longer than 400 days is not a real bill: it returns null and warns, so the caller
+// leaves it out instead of looping or inventing months.
+const _NM_MAX_PERIOD_DAYS = 400;
+// A bill of more days than this covers several months (an annual bill); the longest normal cycle is two months. Read by buildingMonthUse and the
+// Baseline Data panel of a building (app/utility-data.js), billMonth and billMonthParts.
+const LONG_BILL_DAYS = 62;
+function _nmMonthDays(startStr, endStr) {
+  const s = _parseISO(startStr),
+    e = _parseISO(endStr);
+  if (isNaN(s.getTime()) || isNaN(e.getTime()) || s > e) {
+    console.warn('Bill period excluded from month split (reversed or unreadable dates): ' + startStr + ' to ' + endStr);
+    return null;
+  }
+  const monthDays = {};
+  const cur = new Date(s);
+  let iter = 0;
+  while (cur <= e) {
+    if (++iter > _NM_MAX_PERIOD_DAYS) {
+      console.warn('Bill period excluded from month split (longer than ' + _NM_MAX_PERIOD_DAYS + ' days): ' + startStr + ' to ' + endStr);
+      return null;
+    }
+    const ym = cur.getFullYear() + '-' + String(cur.getMonth() + 1).padStart(2, '0');
+    monthDays[ym] = (monthDays[ym] || 0) + 1;
+    cur.setDate(cur.getDate() + 1);
+  }
+  return monthDays;
+}
+
 // billMonth(bill, meterBills) - THE one answer to "which calendar month does this whole bill belong to".
 // It is the _normMonthChain chain over the bill's OWN meter (meterBills = that meter's bills; never pooled bills of
 // several meters): a continuous chain of bills takes the next month in turn, the first bill of a chain and the
-// first after a gap take their majority-days month. A bill with one date, or start == end (a propane delivery),
+// first after a gap take their majority-days month, and so does a bill of more than LONG_BILL_DAYS days (an annual bill of
+// January to December is in January of its own year, not in the month after the bill before it). A bill with one date, or start == end (a propane delivery),
 // is in the month of that date. A bill with no date returns '' (left out of every month).
 // Every reader that puts a whole bill into a month calls this (buildMoMap, the setpoint report raw-bill page, Budget
 // actuals, the Scorecard, the data-quality score, the Solar baseline, Appendix D, the setpoint graphics,
@@ -47,6 +77,17 @@ function billMonth(bill, meterBills) {
     return /^\d{4}-\d{2}-\d{2}/.test(one) ? one.slice(0, 7) : '';
   }
   return _normMonthChain(s, e, true, meterBills) || '';
+}
+// billMonthParts(bill, meterBills) - the months of a bill for a view by month: [{ ym, share }], the shares add to 1. A normal bill is one part, in its
+// billMonth. A bill of more than LONG_BILL_DAYS days (an annual bill) is shared over the months it covers by days: its cost is not the cost of one month.
+// Read by Budget, Energy Graphics, the energy analysis and the data quality score. [] for a bill with no date.
+function billMonthParts(bill, meterBills) {
+  const ym = billMonth(bill, meterBills);
+  if (!ym) return [];
+  const daysOf = calcDays(bill.start, bill.end, true) > LONG_BILL_DAYS ? _nmMonthDays(bill.start, bill.end) : null;
+  if (!daysOf) return [{ ym, share: 1 }];
+  const total = Object.values(daysOf).reduce((sum, days) => sum + days, 0);
+  return Object.keys(daysOf).map((month) => ({ ym: month, share: daysOf[month] / total }));
 }
 
 // One-pass month assignment, cached per allBills array. The cache is reused
@@ -95,7 +136,7 @@ function _nmAssignments(allBills) {
       ym = _nmMajorityMonth(s, e);
     } else {
       const gapDays = (s - _parseISO(prevEnd)) / (1000 * 60 * 60 * 24);
-      if (gapDays >= -3 && gapDays <= 3) {
+      if (gapDays >= -3 && gapDays <= 3 && calcDays(bill.start, bill.end, true) <= LONG_BILL_DAYS) {
         // Continuous chain (incl. 1-3 day read jitter/overlap): always just increment from previous month
         ym = addMonth(prevYm, 1);
       } else {
@@ -170,35 +211,6 @@ function getProjectCostBasis(projId) {
 // getCostBasisLabel(basis) - the short words every label of a baseline cost or an actual cost uses to state its basis.
 function getCostBasisLabel(basis) {
   return basis === 'billed' ? 'as billed' : 'fixed charges only';
-}
-
-// Days of a billing period that fall in each calendar month: { 'YYYY-MM': days }. A reversed-date
-// period or one longer than 400 days is not a real bill: it returns null and warns, so the caller
-// leaves it out instead of looping or inventing months.
-const _NM_MAX_PERIOD_DAYS = 400;
-// A bill of more days than this covers several months (an annual bill); the longest normal cycle is two months. Read by buildingMonthUse and the
-// Baseline Data panel of a building (app/utility-data.js).
-const LONG_BILL_DAYS = 62;
-function _nmMonthDays(startStr, endStr) {
-  const s = _parseISO(startStr),
-    e = _parseISO(endStr);
-  if (isNaN(s.getTime()) || isNaN(e.getTime()) || s > e) {
-    console.warn('Bill period excluded from month split (reversed or unreadable dates): ' + startStr + ' to ' + endStr);
-    return null;
-  }
-  const monthDays = {};
-  const cur = new Date(s);
-  let iter = 0;
-  while (cur <= e) {
-    if (++iter > _NM_MAX_PERIOD_DAYS) {
-      console.warn('Bill period excluded from month split (longer than ' + _NM_MAX_PERIOD_DAYS + ' days): ' + startStr + ' to ' + endStr);
-      return null;
-    }
-    const ym = cur.getFullYear() + '-' + String(cur.getMonth() + 1).padStart(2, '0');
-    monthDays[ym] = (monthDays[ym] || 0) + 1;
-    cur.setDate(cur.getDate() + 1);
-  }
-  return monthDays;
 }
 
 // Detect gap between two consecutive bills (>3 day gap between end of prev and start of next)
