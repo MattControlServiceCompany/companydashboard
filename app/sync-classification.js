@@ -182,6 +182,11 @@ const SyncClassification = (() => {
       prefix: false,
       note: 'csv-import.js:706 — manual value-correction audit log tied to utility data edits. Same class of data as en_utility_audit_log; both users should see it.',
     },
+    {
+      pattern: 'en_soo_settings',
+      prefix: false,
+      note: 'app/soo-generator.js sooSaveSettings — the choices of the Sequence of Operations generator. They change the document, so each user has the same ones.',
+    },
     // ── FLAGGED, not guessed — see report for reasoning. No existing en_/ch_ prefix
     // convention covers these; classified SYNCED because their content is real
     // per-building analytical configuration (savings-projection / performance-chart
@@ -219,11 +224,6 @@ const SyncClassification = (() => {
       pattern: 'bcr_pdftext_',
       prefix: true,
       note: 'app/bill-corrections-review.js _bcrPdfTextKey — page-text cache read from the bill PDFs; rebuilt from the PDFs on demand, large. Local-only.',
-    },
-    {
-      pattern: 'en_soo_settings',
-      prefix: false,
-      note: 'app/soo-generator.js:105/118 — per-machine Sequence-of-Operations generator preferences (behavior toggles, template choice). Previously fell through to the default-unclassified local-only path (code-review finding, SOO Phase 3); made explicit so it no longer hits the console.warn path.',
     },
   ];
 
@@ -369,6 +369,11 @@ const SyncClassification = (() => {
       pattern: 'en_sv_matrix_zoom_',
       prefix: true,
       note: 'savings-matrix UI zoom-level state, keyed per view. Pure UI state — follows the signed-in user (moved from LOCAL_ONLY 2026-07-20).',
+    },
+    {
+      pattern: 'en_ecm_results_zoom',
+      prefix: false,
+      note: 'ecm-calculators.js — zoom level of the results table. UI state, like en_em_zoom.',
     },
     {
       pattern: 'en_em_zoom',
