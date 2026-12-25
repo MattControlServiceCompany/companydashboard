@@ -192,6 +192,7 @@ async function handlePut(event, updatedBy) {
 
   if (!key) return respond(400, { error: 'Missing key' });
   if (!isTombstone && value === undefined) return respond(400, { error: 'Missing value' });
+  if (baseVersion !== null && baseVersion !== undefined && !Number.isInteger(baseVersion)) return respond(400, { error: 'baseVersion must be a version number' });
 
   // Server-assigned identity — never trust `updatedBy` from the request
   // body. `updatedBy` here is the email already verified by the handler's
@@ -340,14 +341,15 @@ async function handleHistoryGet(key, record) {
   if (typeof record !== 'string') return respond(400, { error: 'Missing ?record=' });
   const res = await fetch(
     `${SUPABASE_URL}/rest/v1/kv_changes?key=eq.${encodeURIComponent(key)}&record_path=eq.${encodeURIComponent(record)}` +
-      `&select=version,record_path,record_label,op,field,old_value,new_value,changed_by,source,changed_at&order=changed_at.asc,id.asc&limit=${HISTORY_READ_LIMIT}`,
+      `&select=version,record_path,record_label,op,field,old_value,new_value,changed_by,source,changed_at&order=changed_at.desc,id.desc&limit=${HISTORY_READ_LIMIT}`,
     { headers: pgHeaders() },
   );
   if (!res.ok) {
     console.error('[kv-sync] history fetch failed:', res.status);
     return respond(502, { error: 'History fetch failed' });
   }
-  return respond(200, { rows: await res.json() });
+  // The newest rows when a record has more than the limit; the reply is oldest first.
+  return respond(200, { rows: (await res.json()).reverse() });
 }
 
 // --- Change notice (Realtime Broadcast, 2026-12-01) -----------------------------------------------------------------
@@ -474,14 +476,22 @@ async function enforceHistoryRetentionUnsafe(key, row) {
 }
 
 async function handleManifest() {
-  const res = await fetch(`${SUPABASE_URL}/rest/v1/kv?select=key,version,hash,deleted&order=key.asc`, {
-    headers: pgHeaders(),
-  });
-  if (!res.ok) {
-    console.error('[kv-sync] manifest fetch failed:', res.status);
-    return respond(502, { error: 'Manifest fetch failed' });
-  }
-  const rows = await res.json();
+  // The database answers at most its own row limit per request (1,000 by default) and says the full count in Content-Range. Every row
+  // is read: a key that is left out of this list looks deleted to the page.
+  const rows = [];
+  let total;
+  do {
+    const res = await fetch(`${SUPABASE_URL}/rest/v1/kv?select=key,version,hash,deleted&order=key.asc&offset=${rows.length}`, {
+      headers: pgHeaders({ Prefer: 'count=exact' }),
+    });
+    const page = res.ok ? await res.json() : null;
+    total = res.ok ? Number(String(res.headers.get('content-range')).split('/')[1]) : NaN;
+    if (!page || !Number.isInteger(total) || (!page.length && rows.length < total)) {
+      console.error('[kv-sync] manifest fetch failed:', res.status, 'rows', rows.length, 'of', total);
+      return respond(502, { error: 'Manifest fetch failed' });
+    }
+    rows.push(...page);
+  } while (rows.length < total);
   return respond(
     200,
     rows.map((r) => ({ key: r.key, version: r.version, hash: r.hash, deleted: !!r.deleted })),
@@ -494,7 +504,7 @@ async function handleBatchGet(keysParam) {
     .map((k) => k.trim())
     .filter(Boolean);
   if (!keys.length) return respond(400, { error: 'Empty ?keys=' });
-  const quoted = keys.map((k) => `"${k.replace(/"/g, '\\"')}"`).join(',');
+  const quoted = keys.map((k) => encodeURIComponent(`"${k.replace(/["\\]/g, '\\$&')}"`)).join(',');
   const res = await fetch(`${SUPABASE_URL}/rest/v1/kv?key=in.(${quoted})&select=key,value,version,deleted`, {
     headers: pgHeaders(),
   });
@@ -509,10 +519,13 @@ async function handleBatchGet(keysParam) {
   );
 }
 
+// null = the key does not exist. A failed read throws (the request answers 500 and the page sends it again): a caller that took it
+// for "no row" would write with no restore copy, or tell the page that the record is not there.
 async function fetchRow(key) {
   const res = await fetch(`${SUPABASE_URL}/rest/v1/kv?key=eq.${encodeURIComponent(key)}&select=*`, {
     headers: pgHeaders(),
   });
+  if (!res.ok) throw new Error('row read failed: ' + res.status);
   const rows = await res.json();
   return Array.isArray(rows) && rows.length ? rows[0] : null;
 }

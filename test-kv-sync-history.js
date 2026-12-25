@@ -18,7 +18,9 @@ const db = { kv: [], kv_history: [], kv_changes: [], nextId: 1 };
 const calls = []; // every Supabase REST request: { table, method }
 const kvWrites = []; // every write to table kv: { method, prefer, select, respBytes } (egress check, E1)
 let changesInsertFails = false;
-const jr = (status, body) => ({ ok: status < 300, status, json: async () => body, text: async () => JSON.stringify(body) });
+let failReads = false; // the database answers the read of a kv row with an error
+const ROW_LIMIT = 1000; // PostgREST answers at most this many rows per request
+const jr = (status, body, range) => ({ ok: status < 300, status, headers: new Headers(range ? { 'content-range': range } : {}), json: async () => body, text: async () => JSON.stringify(body) });
 global.fetch = async (url, opts = {}) => {
   const u = new URL(url);
   if (u.pathname === '/realtime/v1/api/broadcast') return jr(202, {}); // the change notice (test-realtime-sync.js checks it)
@@ -32,12 +34,16 @@ global.fetch = async (url, opts = {}) => {
   let rows = db[table];
   const match = (r) => ['key', 'version', 'record_path'].every((c) => q(c) === null || !/^eq\./.test(q(c)) || String(r[c]) === eq(c));
   if (m === 'GET') {
+    if (table === 'kv' && failReads) return jr(503, { message: 'timeout' });
     let out = rows.filter(match);
-    if (q('order') === 'changed_at.asc,id.asc') out = out.slice().sort((a, b) => a.id - b.id);
+    const inList = /^in\.\((.*)\)$/.exec(q('key') || '');
+    if (inList) out = rows.filter((r) => JSON.parse('[' + inList[1] + ']').includes(r.key)); // like PostgREST: quoted, " and \\ escaped
+    const total = out.length;
+    if (q('order') === 'changed_at.desc,id.desc') out = out.slice().sort((a, b) => b.id - a.id);
     if (q('order') === 'replaced_at.desc') out = out.slice().sort((a, b) => b.replaced_at.localeCompare(a.replaced_at));
     if (q('offset')) out = out.slice(Number(q('offset')));
-    if (q('limit')) out = out.slice(0, Number(q('limit')));
-    return jr(200, JSON.parse(JSON.stringify(out)));
+    out = out.slice(0, Math.min(ROW_LIMIT, Number(q('limit') || ROW_LIMIT)));
+    return jr(200, JSON.parse(JSON.stringify(out)), /count=exact/.test((opts.headers || {}).Prefer) ? '0-' + (out.length - 1) + '/' + total : '');
   }
   if (m === 'POST') {
     if (table === 'kv_changes' && changesInsertFails) return jr(500, {});
@@ -132,6 +138,43 @@ const hist = (k) => db.kv_history.filter((r) => r.key === k);
     assert.strictEqual(patW.length, 2);
     assert.ok(patW.every((w) => w.select === 'key,version' && !w.hasValue && w.respBytes < 200), 'E1 PATCH selects key,version only, no value in the response');
     console.log('PASS E1 kv insert is return=minimal; PATCH response is key,version only (' + patW.map((w) => w.respBytes).join('/') + ' bytes); 409 unchanged');
+  }
+
+  // a failed read of the current row: no write without a restore copy, and never "the record is not there"
+  {
+    const F = K + '-f';
+    await put({ key: F, value: { a: 1 }, baseVersion: null });
+    const writesBefore = kvWrites.length;
+    failReads = true;
+    const refused = await put({ key: F, value: { a: 2 }, baseVersion: 1 });
+    const read = await get(F);
+    failReads = false;
+    assert.strictEqual(refused.statusCode, 500, 'the write is refused');
+    assert.strictEqual(kvWrites.length, writesBefore, 'no write was sent');
+    assert.deepStrictEqual(db.kv.find((x) => x.key === F).value, { a: 1 }, 'the stored value did not change');
+    assert.strictEqual(read.statusCode, 500, 'a read error is not 404 "not found"');
+    const again = await put({ key: F, value: { a: 2 }, baseVersion: 1 });
+    assert.strictEqual(again.statusCode, 200, 'the page sends it again: stored');
+    assert.deepStrictEqual(hist(F).map((x) => x.value), [{ a: 1 }], 'and the previous value is kept');
+    for (const bad of ['1', 1.5, '1&key=neq.x', {}]) assert.strictEqual((await put({ key: F, value: { a: 3 }, baseVersion: bad })).statusCode, 400, 'baseVersion ' + JSON.stringify(bad) + ' is refused');
+    console.log('PASS a failed row read refuses the write and is not "not found"; a version that is not a whole number is refused');
+  }
+  // the list of all records holds every record, also past the row limit of one database answer
+  {
+    const reads = (query) => handler({ httpMethod: 'GET', headers: { authorization: 'Bearer fake' }, queryStringParameters: query });
+    const had = db.kv.length;
+    for (let i = 0; i < 2100; i++) db.kv.push({ key: 'en_many_' + i, version: 1, hash: 'h', deleted: false, value: i });
+    const list = await reads({ manifest: '1' });
+    assert.strictEqual(list.statusCode, 200);
+    assert.strictEqual(new Set(JSON.parse(list.body).map((x) => x.key)).size, had + 2100, 'each record once');
+    failReads = true;
+    assert.strictEqual((await reads({ manifest: '1' })).statusCode, 502, 'a list that cannot be read is an error, never a short list');
+    failReads = false;
+    db.kv.length = had;
+    db.kv.push({ key: 'odd"&key=\\x', version: 1, hash: 'h', deleted: false, value: 7 });
+    assert.deepStrictEqual(JSON.parse((await reads({ keys: 'odd"&key=\\x,' + K })).body).map((x) => x.key).sort(), [K, 'odd"&key=\\x'].sort(), 'a key with special characters is read as it is');
+    db.kv.length = had;
+    console.log('PASS the record list reads every page; a key with special characters is read as it is');
   }
 
   r = await put({ key: K, deleted: true, baseVersion: 3 });
@@ -413,6 +456,12 @@ const hist = (k) => db.kv_history.filter((r) => r.key === k);
     assert.ok(rowsFor.every((x) => x.record_path === BILL1));
     assert.deepStrictEqual(rowsFor.map((x) => x.version), rowsFor.map((x) => x.version).slice().sort((a, b) => a - b));
   });
+  {
+    const many = 'b/many';
+    for (let i = 0; i < 1005; i++) db.kv_changes.push({ id: db.nextId++, key: UK, record_path: many, version: i, field: 'kwh', changed_at: '2026-01-01T00:00:00Z' });
+    const got = JSON.parse((await hget(UK, many)).body).rows;
+    assert.deepStrictEqual([got.length, got[0].version, got[got.length - 1].version], [1000, 5, 1004], 'the newest 1,000 rows, oldest first');
+  }
   const bad1 = await hget('en_projects', 'x');
   const bad2 = await handler({ httpMethod: 'GET', headers: { authorization: 'Bearer fake' }, queryStringParameters: { history: UK } });
   assert.strictEqual(bad1.statusCode, 400);
