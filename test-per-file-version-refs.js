@@ -7,7 +7,7 @@ const { spawnSync } = require('child_process');
 const { mkTmpDir, rmTmp } = require('./tools/tmp-root.js');
 
 const REPO = __dirname;
-const PAGES = ['energy-department.html', 'index.html', 'ems-leads.html'];
+const PAGES = ['energy-department.html', 'index.html'];
 const REF = /([A-Za-z0-9_./-]+)\?v=([0-9A-Za-z.]+)/g;
 let fails = 0;
 function check(name, ok, extra) { if (!ok) fails++; console.log((ok ? 'PASS ' : 'FAIL ') + name + (extra ? ' ' + extra : '')); }

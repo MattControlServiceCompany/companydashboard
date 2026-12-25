@@ -1,5 +1,5 @@
 // tools/test-project/part-other2.js: part "other2" of tools/verify-test-project.js. Features: Site Data backup download, restore round trip into an empty browser,
-// EMS Leads add and edit, the stand-alone ems-leads.html page, the alarm acknowledgement shown by the BAS Alarms page.
+// EMS Leads add and edit, the alarm acknowledgement shown by the BAS Alarms page.
 // Values go in through the real controls; the stored data and the screen are read back after a reload. Known answers: tools/test-project/answers-other.js.
 // The backup and the restore compare every stored key byte for byte (the keys that rightly differ are named in the result). No app/, computations/ or lib/ file is read here.
 'use strict';
@@ -149,7 +149,7 @@ async function run(context) {
     const leadsOf = () => page.evaluate(() => JSON.parse(JSON.stringify(DB.get('ems_leads_v1', []))));
     let leads = await leadsOf();
     const created = leads.find((lead) => lead.company === answers.LEAD.company);
-    if (!created || created.annualValue !== answers.LEAD.value || created.city !== answers.LEAD.city || leads.length !== 2) problems.push('stored leads after the add: ' + JSON.stringify(leads.map((l) => [l.company, l.annualValue, l.city])));
+    if (!created || created.annualValue !== answers.LEAD.value || !created.buildings || !created.buildings[0] || created.buildings[0].city !== answers.LEAD.city || leads.length !== 2) problems.push('stored leads after the add: ' + JSON.stringify(leads.map((l) => [l.company, l.annualValue, (l.buildings || []).map((b) => b.city)])));
     newLeadId = created && created.id;
     // edit: open the drawer, rename, add one activity
     await page.locator('#emsPipeline .lead-card[data-lead-id="' + newLeadId + '"]').click();
@@ -169,25 +169,6 @@ async function run(context) {
     const card = await page.evaluate((id) => { const el = document.querySelector('#emsPipeline .lead-card[data-lead-id="' + id + '"]'); return el ? el.textContent.replace(/\s+/g, ' ') : ''; }, newLeadId);
     if (!card.includes(answers.LEAD.renamed)) problems.push('the pipeline card shows "' + card.slice(0, 80) + '"');
     return { ok: problems.length === 0, detail: problems.length ? problems.join(' ; ') : 'a new lead (company, value, city) is stored; the rename and one activity are stored and shown on the card after a reload' };
-  });
-
-  // ======================= the stand-alone EMS leads page =======================
-  await feature(context, 'page.ems-leads-standalone', async () => {
-    const problems = [];
-    const errors = [];
-    const onError = (error) => errors.push(String(error.message).slice(0, 160));
-    page.on('pageerror', onError);
-    await page.goto(srv.base + '/ems-leads.html');
-    await page.waitForSelector('#pipeline .stage-col', { timeout: 20000 });
-    await sleep(800);
-    page.off('pageerror', onError);
-    const text = await page.evaluate(() => document.getElementById('pipeline').innerText.replace(/\s+/g, ' '));
-    fs.writeFileSync(path.join(dir, '2026-12-23-ems-leads-standalone.txt'), text);
-    if (!text.includes(knownValue('Synth Lead Co'))) problems.push('the stand-alone page does not show the seeded lead "Synth Lead Co"');
-    if (newLeadId && !text.includes(answers.LEAD.renamed)) problems.push('the stand-alone page does not show the lead edited in the main page ("' + answers.LEAD.renamed + '")');
-    if (errors.length) problems.push('page errors: ' + errors.join(' | '));
-    if (/NaN|undefined|Invalid Date/.test(text)) problems.push('page text holds NaN, undefined or Invalid Date');
-    return { ok: problems.length === 0, detail: problems.length ? problems.join(' ; ') : 'ems-leads.html opens with no error and lists the seeded lead and the lead edited in the main page' };
   });
 
   // ======================= alarm acknowledgement =======================

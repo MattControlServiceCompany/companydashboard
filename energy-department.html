@@ -154,7 +154,7 @@
       rel="stylesheet"
     />
     <link href="lib/quill.snow.css?v=1c7948cd" rel="stylesheet" />
-    <script src="app/ch-auth.js?v=4bdac036"></script>
+    <script src="app/ch-auth.js?v=75d69312"></script>
     <script src="sidebar-mode.js?v=8b2b18f7"></script>
 
     <style id="site-ui-styles">
@@ -12760,7 +12760,7 @@
                           margin-bottom: 8px;
                         "
                       >
-                        ? Duplicate Handling
+                        Duplicate Handling
                       </div>
                       <div style="font-size: 11px; color: var(--text2); margin-bottom: 10px; line-height: 1.6">
                         When the same company name appears more than once — either in this file or matching an existing
@@ -12865,7 +12865,7 @@
                 <div class="ems-modal-footer">
                   <button class="btn btn-ghost" onclick="emsCloseImport()">Cancel</button>
                   <button class="btn btn-em" id="emsImportBtn" onclick="emsRunImport()" style="display: none">
-                    ? Import Leads
+                    Import Leads
                   </button>
                 </div>
               </div>
@@ -13070,6 +13070,9 @@
                 { key: 'nextAction', label: 'Next Action', builtin: true },
                 { key: 'nextActionDate', label: 'Next Action Date', builtin: true },
                 { key: 'lastContact', label: 'Last Contact Date', builtin: true },
+                { key: 'tags', label: 'Tags', builtin: true },
+                { key: 'buildingName', label: 'Building Name', builtin: true },
+                { key: 'buildingNotes', label: 'Building Notes', builtin: true },
               ];
 
               function emsLoadFields() {
@@ -13149,11 +13152,11 @@
                   .replace(/[^a-zA-Z0-9_]/g, '');
                 const label = document.getElementById('emsNewFieldLabel').value.trim();
                 if (!key || !label) {
-                  showToast('Enter both a field key and label ?');
+                  showToast('Enter both a field key and label', 'warn');
                   return;
                 }
                 if (EMS_LEAD_FIELDS.some((f) => f.key === key)) {
-                  showToast('Field key "' + key + '" already exists ?');
+                  showToast('Field key "' + key + '" already exists', 'warn');
                   return;
                 }
                 // Insert before the Skip entry
@@ -13164,7 +13167,7 @@
                 document.getElementById('emsNewFieldLabel').value = '';
                 emsRenderFieldList();
                 emsParseCSVPreview();
-                showToast('Field "' + label + '" added ?');
+                showToast('Field "' + label + '" added ✓');
               };
 
               let emsLeads = [],
@@ -13364,7 +13367,6 @@
               function emsGenId() {
                 return Date.now().toString(36) + Math.random().toString(36).slice(2);
               }
-              // Keep in step with fmtNum in ems-leads.html.
               function emsFmtNum(n) {
                 if (n === null || n === undefined || String(n).trim() === '') return '–';
                 const raw = n;
@@ -13465,6 +13467,20 @@
                 emsRenderTable();
               };
 
+              // The text that the search of the Pipeline and of All Leads reads: the lead and the places of its buildings.
+              function emsSearchText(l) {
+                const places = [l, ...(l.buildings || [])].map((b) => [b.name, b.address, b.city, emsBldgStateShown(b), b.zip]);
+                return [l.company, l.clientType, l.saNum, l.webctrlVersion, l.contactName, l.cscContact, l.type, l.notes, ...places.flat()]
+                  .filter(Boolean)
+                  .join(' ')
+                  .toLowerCase();
+              }
+              function emsAddressText(l) {
+                const bldgs = l.buildings || [];
+                if (bldgs.length && bldgs[0].address)
+                  return bldgs[0].address + (bldgs.length > 1 ? ' +' + (bldgs.length - 1) + ' more' : '');
+                return l.address || '';
+              }
               function emsGetFiltered() {
                 const search = (document.getElementById('epipeSearch') || {}).value?.toLowerCase() || '';
                 const csc = (document.getElementById('epipeFilterCSC') || {}).value || '';
@@ -13473,13 +13489,19 @@
                   if (emsPriFilter && l.priority !== emsPriFilter) return false;
                   if (csc && l.cscContact !== csc) return false;
                   if (search) {
-                    const hay = (l.company + l.city + l.contactName + l.cscContact + l.type + l.notes).toLowerCase();
-                    if (!hay.includes(search)) return false;
+                    if (!emsSearchText(l).includes(search)) return false;
                   }
                   return true;
                 });
               }
 
+              // A column with thousands of cards is slow to draw and very tall: the first cards show, all of them on request.
+              const EMS_STAGE_CARD_LIMIT = 50;
+              const emsStageShowAll = {};
+              window.emsShowAllInStage = function (stage) {
+                emsStageShowAll[stage] = true;
+                emsRenderPipeline();
+              };
               window.emsRenderPipeline = function () {
                 emsRenderStats();
                 const filtered = emsGetFiltered();
@@ -13498,13 +13520,19 @@
                     ondragleave="this.classList.remove('drag-over')"
                     ondrop="emsDropStage('${stage}',event)">
                     ${sl.length === 0 ? '<div style="font-size:11px;color:var(--text3);text-align:center;padding:20px 0">No leads</div>' : ''}
-                    ${sl.map((l) => emsCardHTML(l)).join('')}
+                    ${sl.slice(0, emsStageShowAll[stage] ? sl.length : EMS_STAGE_CARD_LIMIT).map((l) => emsCardHTML(l)).join('')}
+                    ${sl.length > EMS_STAGE_CARD_LIMIT && !emsStageShowAll[stage] ? `<button class="btn btn-ghost" style="width:100%;margin-top:8px" onclick="emsShowAllInStage('${stage}')">Showing ${EMS_STAGE_CARD_LIMIT} of ${sl.length}. Show all</button>` : ''}
                   </div>
                 </div>`;
                   })
                   .join('');
               };
 
+              // How many won leads the sum counts: a won lead with no value adds nothing to it.
+              function emsWonNote(won) {
+                const withValue = won.filter((l) => +l.annualValue > 0).length;
+                return won.length + ' contract' + (won.length !== 1 ? 's' : '') + (withValue < won.length ? ', ' + withValue + ' with a value entered' : '');
+              }
               function emsRenderStats() {
                 const active = emsLeads.filter((l) => !['Lost', 'Won'].includes(l.stage));
                 const totalVal = emsLeads
@@ -13512,23 +13540,17 @@
                   .reduce((s, l) => s + (+l.annualValue || 0), 0);
                 const won = emsLeads.filter((l) => l.stage === 'Won');
                 const wonVal = won.reduce((s, l) => s + (+l.annualValue || 0), 0);
-                const overdue = emsLeads.filter(
-                  (l) =>
-                    l.nextActionDate &&
-                    new Date(emsToISODate(l.nextActionDate)) < new Date() &&
-                    !['Won', 'Lost'].includes(l.stage),
-                );
+                const overdue = emsLeads.filter((l) => emsOverdue(l.nextActionDate) && !['Won', 'Lost'].includes(l.stage));
                 document.getElementById('emsStatsRow').innerHTML = `
                 <div class="stat"><div class="stat-lbl">Total Leads</div><div class="stat-val c-em">${emsLeads.length}</div><div class="stat-meta">${active.length} active</div></div>
                 <div class="stat"><div class="stat-lbl">Pipeline Value</div><div class="stat-val c-em2">$${emsFmtNum(totalVal)}</div><div class="stat-meta">estimated annual</div></div>
-                <div class="stat"><div class="stat-lbl">Won Value</div><div class="stat-val c-lime">$${emsFmtNum(wonVal)}</div><div class="stat-meta">${won.length} contract${won.length !== 1 ? 's' : ''}</div></div>
+                <div class="stat"><div class="stat-lbl">Won Value</div><div class="stat-val c-lime">$${emsFmtNum(wonVal)}</div><div class="stat-meta">${emsWonNote(won)}</div></div>
                 <div class="stat"><div class="stat-lbl">In Proposal</div><div class="stat-val c-violet">${emsLeads.filter((l) => l.stage === 'Proposal').length}</div><div class="stat-meta">active proposals</div></div>
                 <div class="stat"><div class="stat-lbl">Follow-ups Due</div><div class="stat-val ${overdue.length > 0 ? 'c-danger' : 'c-em'}">${overdue.length}</div><div class="stat-meta">action needed</div></div>`;
               }
 
               function emsCardHTML(l) {
-                const nad = l.nextActionDate ? new Date(emsToISODate(l.nextActionDate)) : null;
-                const ov = nad && nad < new Date();
+                const ov = emsOverdue(l.nextActionDate);
                 const pc =
                   l.priority === 'High' ? 'var(--danger)' : l.priority === 'Low' ? 'var(--text3)' : 'var(--warn)';
                 return `<div class="lead-card" draggable="true"
@@ -13564,7 +13586,7 @@
                   <div class="lc-value">${l.annualValue ? '$' + emsFmtNum(l.annualValue) : ''}</div>
                   <div class="lc-date">${_escHtml(l.type || '')}</div>
                 </div>
-                ${l.nextAction ? `<div class="lc-action ${ov ? 'overdue-flag' : ''}">${ov ? '⚠' : '📅'} ${_escHtml(l.nextAction)}${nad ? ' (' + emsFmtDate(l.nextActionDate) + ')' : ''}</div>` : ''}
+                ${l.nextAction ? `<div class="lc-action ${ov ? 'overdue-flag' : ''}">${ov ? '⚠' : '📅'} ${_escHtml(l.nextAction)}${l.nextActionDate ? ' (' + emsFmtDate(l.nextActionDate) + ')' : ''}</div>` : ''}
               </div>`;
               }
 
@@ -13583,7 +13605,7 @@
                   lead.updatedAt = new Date().toISOString();
                   emsSave();
                   emsRenderAll();
-                  showToast('Moved to ' + stage + ' ?');
+                  showToast('Moved to ' + stage + ' ✓');
                 }
                 emsDragId = null;
               };
@@ -13602,26 +13624,15 @@
                   if (csc && l.cscContact !== csc) return false;
                   if (clientType && l.clientType !== clientType) return false;
                   if (search) {
-                    const hay = (
-                      l.company +
-                      (l.clientType || '') +
-                      (l.address || '') +
-                      (l.saNum || '') +
-                      (l.webctrlVersion || '') +
-                      l.contactName +
-                      l.cscContact +
-                      l.type +
-                      l.notes
-                    ).toLowerCase();
-                    if (!hay.includes(search)) return false;
+                    if (!emsSearchText(l).includes(search)) return false;
                   }
                   return true;
                 });
                 // Sort: null = original import order, otherwise sort by column
                 if (emsSortCol) {
                   data.sort((a, b) => {
-                    let av = a[emsSortCol] || '',
-                      bv = b[emsSortCol] || '';
+                    let av = (emsSortCol === 'address' ? emsAddressText(a) : a[emsSortCol]) || '',
+                      bv = (emsSortCol === 'address' ? emsAddressText(b) : b[emsSortCol]) || '';
                     if (EMS_DATE_FIELDS.includes(emsSortCol)) {
                       av = emsToISODate(av) || av;
                       bv = emsToISODate(bv) || bv;
@@ -13638,8 +13649,7 @@
                 document.querySelectorAll('#eview-table thead th').forEach((th) => {
                   const col = th.dataset.sortCol;
                   if (!col) return;
-                  const base = th.dataset.label || th.textContent.replace(/[??? ?]/g, '').trim();
-                  th.dataset.label = base;
+                  const base = th.dataset.label;
                   if (col === emsSortCol) {
                     th.innerHTML =
                       base +
@@ -13660,15 +13670,7 @@
                           (l) => `<tr data-lead-id="${_escHtml(l.id)}" onclick="emsOpenDrawer(this.dataset.leadId)">
                   <td class="td-company">${_escHtml(l.company || '—')}</td>
                   <td>${_escHtml(l.clientType || '—')}</td>
-                  <td>${_escHtml(
-                    (() => {
-                      const bldgs = l.buildings || [];
-                      if (bldgs.length && bldgs[0].address) {
-                        return bldgs[0].address + (bldgs.length > 1 ? ' +' + (bldgs.length - 1) + ' more' : '');
-                      }
-                      return l.address || '—';
-                    })(),
-                  )}</td>
+                  <td>${_escHtml(emsAddressText(l) || '—')}</td>
                   <td class="td-mono">${_escHtml(l.saNum || '—')}</td>
                   <td>${_escHtml(l.webctrlVersion || '—')}</td>
                   <td style="${emsOverdue(l.renewalDate) ? 'color:var(--danger)' : ''}">${emsFmtDate(l.renewalDate) || '—'}</td>
@@ -13708,17 +13710,12 @@
                 today.setHours(0, 0, 0, 0);
                 const week = new Date(today);
                 week.setDate(week.getDate() + 7);
-                const overdue = emsLeads.filter(
-                  (l) =>
-                    l.nextActionDate &&
-                    new Date(emsToISODate(l.nextActionDate)) < today &&
-                    !['Won', 'Lost'].includes(l.stage),
-                );
+                const overdue = emsLeads.filter((l) => emsOverdue(l.nextActionDate) && !['Won', 'Lost'].includes(l.stage));
                 const thisWeek = emsLeads.filter((l) => {
-                  const d = new Date(emsToISODate(l.nextActionDate));
-                  return l.nextActionDate && d >= today && d <= week && !['Won', 'Lost'].includes(l.stage);
+                  const d = emsParseRawDate(l.nextActionDate);
+                  return d && !emsOverdue(l.nextActionDate) && d <= week && !['Won', 'Lost'].includes(l.stage);
                 });
-                const noDate = emsLeads.filter((l) => !l.nextActionDate && !['Won', 'Lost'].includes(l.stage));
+                const noDate = emsLeads.filter((l) => !emsParseRawDate(l.nextActionDate) && !['Won', 'Lost'].includes(l.stage));
                 document.getElementById('emsFollowupStats').innerHTML = `
                 <div class="stat"><div class="stat-lbl">Overdue</div><div class="stat-val c-danger">${overdue.length}</div><div class="stat-meta">Past due date</div></div>
                 <div class="stat"><div class="stat-lbl">This Week</div><div class="stat-val c-warn">${thisWeek.length}</div><div class="stat-meta">Next 7 days</div></div>
@@ -13785,7 +13782,7 @@
                 document.getElementById('emsAnalyticsContent').innerHTML = `
                 <div class="stats-row" style="margin-bottom:20px">
                   <div class="stat"><div class="stat-lbl">Total Pipeline</div><div class="stat-val c-em">$${emsFmtNum(totalVal)}</div><div class="stat-meta">all active stages</div></div>
-                  <div class="stat"><div class="stat-lbl">Won Revenue</div><div class="stat-val c-lime">$${emsFmtNum(wonVal)}</div><div class="stat-meta">${emsLeads.filter((l) => l.stage === 'Won').length} contracts</div></div>
+                  <div class="stat"><div class="stat-lbl">Won Revenue</div><div class="stat-val c-lime">$${emsFmtNum(wonVal)}</div><div class="stat-meta">${emsWonNote(emsLeads.filter((l) => l.stage === 'Won'))}</div></div>
                   <div class="stat"><div class="stat-lbl">Win Rate</div><div class="stat-val c-violet">${winRate}%</div><div class="stat-meta">of closed deals</div></div>
                   <div class="stat"><div class="stat-lbl">Average Deal Size</div><div class="stat-val c-em2">$${total > 0 ? emsFmtNum(Math.round(totalVal / total)) : 0}</div><div class="stat-meta">estimated annual</div></div>
                 </div>
@@ -14031,7 +14028,7 @@
                 document.getElementById('emsDrawerTitle').textContent = lead.company || 'Lead Detail';
                 if (changedCount) emsSave();
                 emsRenderAll();
-                showToast('Lead saved ?');
+                showToast('Lead saved ✓');
               };
 
               function emsRenderExtraFields(lead) {
@@ -14205,11 +14202,11 @@
                 const inp = document.getElementById('emsNewClientType');
                 const val = inp?.value.trim();
                 if (!val) {
-                  showToast('Enter a client type name ?');
+                  showToast('Enter a client type name', 'warn');
                   return;
                 }
                 if (emsClientTypes.some((t) => t.toLowerCase() === val.toLowerCase())) {
-                  showToast('"' + val + '" already exists ?');
+                  showToast('"' + val + '" already exists', 'warn');
                   return;
                 }
                 emsClientTypes.push(val);
@@ -14217,7 +14214,7 @@
                 if (inp) inp.value = '';
                 emsRenderClientTypeList();
                 emsRefreshClientTypeDropdowns();
-                showToast('"' + val + '" added ?');
+                showToast('"' + val + '" added ✓');
               };
 
               function emsBldgId() {
@@ -14543,7 +14540,7 @@
                 // The log just stored lastContact: the drawer's "shown on open" copy follows, so a later Save
                 // (or AI tool run) does not count it as a user edit and does not bump updatedAt.
                 if (emsDrawerInitial) emsDrawerInitial.lastContact = document.getElementById('ed-lastContact').value;
-                showToast('Activity logged ?');
+                showToast('Activity logged ✓');
               };
 
               window.emsOpenNew = function () {
@@ -14557,9 +14554,18 @@
               window.emsSaveNew = function () {
                 const company = document.getElementById('enl-company').value.trim();
                 if (!company) {
-                  showToast('Company name required ?');
+                  showToast('Company name required', 'warn');
                   return;
                 }
+                // The place is a building of the lead: the drawer shows and edits it there.
+                const place = {
+                  address: document.getElementById('enl-address').value.trim(),
+                  city: document.getElementById('enl-city').value.trim(),
+                  state: document.getElementById('enl-state').value.trim(),
+                  zip: document.getElementById('enl-zip').value.trim(),
+                  buildingType: document.getElementById('enl-buildingType').value,
+                  sqft: document.getElementById('enl-sqft').value || '',
+                };
                 const lead = {
                   id: emsGenId(),
                   company,
@@ -14573,12 +14579,7 @@
                   contactName: document.getElementById('enl-contactName').value,
                   contactPhone: document.getElementById('enl-contactPhone').value,
                   contactEmail: document.getElementById('enl-contactEmail').value,
-                  address: document.getElementById('enl-address').value,
-                  city: document.getElementById('enl-city').value,
-                  state: document.getElementById('enl-state').value,
-                  zip: document.getElementById('enl-zip').value,
-                  buildingType: document.getElementById('enl-buildingType').value,
-                  buildingSqft: document.getElementById('enl-sqft').value || '',
+                  buildings: Object.values(place).some(Boolean) ? [{ id: emsBldgId(), name: place.address || place.city, notes: '', ...place }] : [],
                   notes: document.getElementById('enl-notes').value,
                   nextActionDate: document.getElementById('enl-nextDate').value,
                   nextAction: document.getElementById('enl-nextAction').value,
@@ -14591,7 +14592,7 @@
                 emsSave();
                 emsCloseNew();
                 emsRenderAll();
-                showToast(company + ' added ?');
+                showToast(company + ' added ✓');
                 [
                   'enl-company',
                   'enl-cscContact',
@@ -14642,6 +14643,17 @@
                 }
                 emsRenderRawTable();
               };
+              // Header text: the label the page already uses for the field (EMS_LEAD_FIELDS: built-in labels, label
+              // overrides and custom fields); a key with no label is shown as words ("nextActionDate" -> "Next Action Date").
+              function emsColumnLabel(k) {
+                const f = EMS_LEAD_FIELDS.find((x) => x.key === k);
+                if (f && f.label) return f.label.replace(/\s*\*$/, '');
+                return k
+                  .replace(/([a-z0-9])([A-Z])/g, '$1 $2')
+                  .replace(/[_\-\s]+/g, ' ')
+                  .trim()
+                  .replace(/(^| )[a-z]/g, (m) => m.toUpperCase());
+              }
               window.emsRenderRawTable = function () {
                 const cols = [];
                 emsLeads.forEach((l) =>
@@ -14651,17 +14663,6 @@
                 );
                 // Company first (it stays in view when the table scrolls sideways); the rest in first-seen order.
                 if (cols.includes('company')) cols.splice(0, cols.length, 'company', ...cols.filter((k) => k !== 'company'));
-                // Header text: the label the page already uses for the field (EMS_LEAD_FIELDS: built-in labels, label
-                // overrides and custom fields); a key with no label is shown as words ("nextActionDate" -> "Next Action Date").
-                const colLabel = (k) => {
-                  const f = EMS_LEAD_FIELDS.find((x) => x.key === k);
-                  if (f && f.label) return f.label.replace(/\s*\*$/, '');
-                  return k
-                    .replace(/([a-z0-9])([A-Z])/g, '$1 $2')
-                    .replace(/[_\-\s]+/g, ' ')
-                    .trim()
-                    .replace(/(^| )[a-z]/g, (m) => m.toUpperCase());
-                };
                 const search = (document.getElementById('emsRawSearch').value || '').toLowerCase();
                 const stage = document.getElementById('emsRawStage').value;
                 let rows = emsLeads.filter((l) => {
@@ -14684,7 +14685,7 @@
                   cols
                     .map(
                       (k, i) =>
-                        `<th data-col="${_escHtml(k)}" onclick="emsRawSort(this.dataset.col)" style="${cell}${i === 0 ? 'position:sticky;left:0;z-index:calc(var(--z-sticky-head) + 1);' : ''}background:var(--s1);color:var(--text2);text-align:left;font-size:10px;font-weight:700;text-transform:uppercase;letter-spacing:.5px;white-space:normal;max-width:130px;cursor:pointer">${_escHtml(colLabel(k))}${k === emsRawSortCol ? (emsRawSortAsc ? ' ▲' : ' ▼') : ''}</th>`,
+                        `<th data-col="${_escHtml(k)}" onclick="emsRawSort(this.dataset.col)" style="${cell}${i === 0 ? 'position:sticky;left:0;z-index:calc(var(--z-sticky-head) + 1);' : ''}background:var(--s1);color:var(--text2);text-align:left;font-size:10px;font-weight:700;text-transform:uppercase;letter-spacing:.5px;white-space:normal;max-width:130px;cursor:pointer">${_escHtml(emsColumnLabel(k))}${k === emsRawSortCol ? (emsRawSortAsc ? ' ▲' : ' ▼') : ''}</th>`,
                     )
                     .join('') +
                   '</tr>';
@@ -14720,33 +14721,6 @@
                 }
               };
 
-              function emsParseCsv(text) {
-                return text
-                  .trim()
-                  .split('\n')
-                  .map((line) => {
-                    const cols = [];
-                    let cur = '',
-                      inQ = false;
-                    for (let i = 0; i < line.length; i++) {
-                      if (line[i] === '"' && !inQ) {
-                        inQ = true;
-                      } else if (line[i] === '"' && inQ && line[i + 1] === '"') {
-                        cur += '"';
-                        i++;
-                      } else if (line[i] === '"' && inQ) {
-                        inQ = false;
-                      } else if (line[i] === ',' && !inQ) {
-                        cols.push(cur.trim());
-                        cur = '';
-                      } else {
-                        cur += line[i];
-                      }
-                    }
-                    cols.push(cur.trim());
-                    return cols;
-                  });
-              }
               window.emsParseCSVPreview = function () {
                 const text = document.getElementById('emsCsvPaste').value.trim();
                 if (!text) {
@@ -14755,225 +14729,74 @@
                   document.getElementById('emsDupPanel').style.display = 'none';
                   return;
                 }
-                const parsed = emsParseCsv(text);
-                if (parsed.length < 2) {
+                const file = EmsLeadsCsv.read(text, EMS_LEAD_FIELDS);
+                if (!file.rows.length) {
                   document.getElementById('emsCsvStatus').innerHTML =
                     '<div style="color:var(--danger);font-size:12px;margin-top:6px">Could not parse CSV.</div>';
                   return;
                 }
-                emsCsvHeaders = parsed[0];
-                emsCsvRows = parsed.slice(1).filter((r) => r.some((c) => c));
-                document.getElementById('emsCsvStatus').innerHTML =
-                  `<div class="parse-ok">✓ Found ${emsCsvRows.length} rows and ${emsCsvHeaders.length} columns</div>`;
-                const autoMap = {
-                  company: ['company', 'customer', 'name', 'account', 'prospect'],
-                  city: ['city', 'town'],
-                  state: ['state', 'st'],
-                  zip: ['zip', 'postal'],
-                  contactName: ['contact', 'contact name', 'primary contact'],
-                  contactPhone: ['phone', 'telephone'],
-                  contactEmail: ['email', 'e-mail'],
-                  annualValue: ['value', 'annual value', 'revenue'],
-                  cscContact: ['csc', 'csc contact', 'rep', 'owner', 'sales team member'],
-                  stage: ['status'],
-                  notes: ['notes', 'comments'],
-                  clientType: ['client type', 'customer type', 'sector', 'industry', 'type of client'],
-                  saNum: ['sa #', 'sa#', 'sa number', 'service agreement', 'contract number'],
-                  webctrlVersion: ['webctrl', 'webctrl version', 'bas version', 'controls version'],
-                  renewalDate: ['renewal', 'renewal date', 'contract renewal', 'expiration', 'expiry'],
-                };
-                const mapped = {};
-                emsCsvHeaders.forEach((h, i) => {
-                  const hl = h.toLowerCase().trim();
-                  for (const [field, aliases] of Object.entries(autoMap)) {
-                    if (aliases.some((a) => hl.includes(a))) {
-                      mapped[i] = field;
-                      break;
-                    }
-                  }
-                });
+                emsCsvHeaders = file.headers;
+                emsCsvRows = file.rows;
                 const fieldOpts = EMS_LEAD_FIELDS.map((f) => `<option value="${_escHtml(f.key)}">${_escHtml(f.label)}</option>`).join('');
                 document.getElementById('emsMapBody').innerHTML = emsCsvHeaders
                   .map(
                     (h, i) =>
-                      `<tr><td style="font-family:var(--mono);font-size:11px;color:var(--em)">${_escHtml(h || '(blank)')}</td><td style="font-size:11px;color:var(--text2)">${_escHtml(emsCsvRows[0]?.[i] || '')}</td><td><select id="emap-${i}">${fieldOpts}</select></td></tr>`,
+                      `<tr><td style="font-family:var(--mono);font-size:11px;color:var(--em)">${_escHtml(h || '(blank)')}</td><td style="font-size:11px;color:var(--text2)">${_escHtml(emsCsvRows[0]?.[i] || '')}</td><td><select id="emap-${i}" onchange="emsUpdateDupPreview()">${fieldOpts}</select></td></tr>`,
                   )
                   .join('');
-                emsCsvHeaders.forEach((_, i) => {
-                  if (mapped[i]) {
-                    const s = document.getElementById('emap-' + i);
-                    if (s) s.value = mapped[i];
-                  }
+                file.columnFields.forEach((key, i) => {
+                  document.getElementById('emap-' + i).value = key;
                 });
                 document.getElementById('emsColMapper').style.display = 'block';
                 document.getElementById('emsImportBtn').style.display = 'inline-flex';
                 document.getElementById('emsCsvPreview').innerHTML =
                   'PREVIEW (first 3 rows):\n' +
-                  parsed
-                    .slice(0, 4)
-                    .map((r) => r.map((c) => _escHtml(c)).join(' | '))
-                    .join('\n');
+                  [emsCsvHeaders, ...emsCsvRows.slice(0, 3)].map((r) => r.map((c) => _escHtml(c)).join(' | ')).join('\n');
                 // Show dup panel and calculate preview
                 document.getElementById('emsDupPanel').style.display = 'block';
                 emsUpdateDupPreview();
               };
+              // The field of each column, as the user sees it in the list now.
+              function emsColumnFields() {
+                return emsCsvHeaders.map((_, i) => document.getElementById('emap-' + i)?.value || '');
+              }
+              // Texts of a file row in the stored form: dates as YYYY-MM-DD (a text that is not a date stays), the stage as a stage of this list.
+              function emsReadLeadRow(row) {
+                const values = { ...row };
+                EMS_DATE_FIELDS.forEach((f) => {
+                  if (values[f]) values[f] = emsToISODate(values[f]) || values[f];
+                });
+                const rawStage = (values.stage || '').toLowerCase().trim();
+                const cscStageMap = [
+                  { test: (s) => s.includes('closed won') || s === 'won', stage: 'Won' },
+                  { test: (s) => s.includes('closed lost') || s.includes('lost'), stage: 'Lost' },
+                  { test: (s) => s.includes('proposal'), stage: 'Proposal' },
+                  { test: (s) => s.includes('qualifying') || s.includes('qualify'), stage: 'Qualifying' },
+                  { test: (s) => s.includes('prospect') || s.includes('lead') || s.includes('new'), stage: 'Prospect' },
+                ];
+                values.stage = cscStageMap.find((m) => m.test(rawStage))?.stage || EMS_STAGES.find((st) => st.toLowerCase() === rawStage) || '';
+                return values;
+              }
               window.emsRunImport = function () {
-                const mapping = {};
-                emsCsvHeaders.forEach((_, i) => {
-                  const v = document.getElementById('emap-' + i)?.value;
-                  if (v) mapping[i] = v;
-                });
-                const dupMode = document.querySelector('input[name="emsDupMode"]:checked')?.value || 'merge';
-
-                // Parse all rows into objects first
-                const parsed = [];
-                emsCsvRows.forEach((row) => {
-                  const obj = {
-                    id: emsGenId(),
-                    tags: [],
-                    activity: [],
-                    stage: 'Prospect',
-                    priority: 'Medium',
-                    buildings: [],
-                    createdAt: new Date().toISOString(),
-                    updatedAt: new Date().toISOString(),
-                  };
-                  Object.entries(mapping).forEach(([i, field]) => {
-                    if (field && row[i] !== undefined) obj[field] = row[+i].trim();
-                  });
-                  if (!obj.company) return;
-                  // Import is a user action: store dates as ISO (unparseable text stays as typed)
-                  EMS_DATE_FIELDS.forEach((f) => {
-                    if (obj[f]) obj[f] = emsToISODate(obj[f]) || obj[f];
-                  });
-                  // Normalize CSC-style status strings to EMS pipeline stages
-                  const rawStage = (obj.stage || '').toLowerCase().trim();
-                  const cscStageMap = [
-                    { test: (s) => s.includes('closed won') || s === 'won', stage: 'Won' },
-                    { test: (s) => s.includes('closed lost') || s.includes('lost'), stage: 'Lost' },
-                    { test: (s) => s.includes('proposal'), stage: 'Proposal' },
-                    { test: (s) => s.includes('qualifying') || s.includes('qualify'), stage: 'Qualifying' },
-                    {
-                      test: (s) => s.includes('prospect') || s.includes('lead') || s.includes('new'),
-                      stage: 'Prospect',
-                    },
-                  ];
-                  const cscMatch = cscStageMap.find((m) => m.test(rawStage));
-                  if (cscMatch) obj.stage = cscMatch.stage;
-                  else {
-                    const s = EMS_STAGES.find((st) => st.toLowerCase() === rawStage);
-                    obj.stage = s || 'Prospect';
-                  }
-                  parsed.push(obj);
-                });
-
-                let added = 0,
-                  merged = 0,
-                  skipped = 0;
-
-                if (dupMode === 'separate') {
-                  // Just push everything as individual leads
-                  parsed.forEach((obj) => {
-                    emsLeads.push(obj);
-                    added++;
-                  });
-                } else if (dupMode === 'skip') {
-                  // Skip any row whose company already exists
-                  const existingNames = new Set(emsLeads.map((l) => (l.company || '').toLowerCase().trim()));
-                  parsed.forEach((obj) => {
-                    if (existingNames.has(obj.company.toLowerCase().trim())) {
-                      skipped++;
-                      return;
-                    }
-                    emsLeads.push(obj);
-                    added++;
-                    existingNames.add(obj.company.toLowerCase().trim());
-                  });
-                } else {
-                  // MERGE mode (default)
-                  // Step 1: group parsed rows by normalised company name
-                  const groups = {};
-                  parsed.forEach((obj) => {
-                    const key = obj.company.toLowerCase().trim();
-                    if (!groups[key]) groups[key] = [];
-                    groups[key].push(obj);
-                  });
-
-                  Object.entries(groups).forEach(([key, rows]) => {
-                    // Check if company already exists in emsLeads
-                    const existing = emsLeads.find((l) => (l.company || '').toLowerCase().trim() === key);
-
-                    // Helper: extract a building object from a parsed row
-                    const toBldg = (obj, label) => ({
-                      id: emsBldgId(),
-                      name: label || '',
-                      address: obj.address || '',
-                      city: obj.city || '',
-                      state: obj.state || '',
-                      zip: obj.zip || '',
-                      sqft: obj.buildingSqft || obj.sqft || '',
-                      buildingType: obj.buildingType || '',
-                      notes: obj.notes || '',
-                    });
-
-                    if (existing) {
-                      // Merge all rows as buildings onto the existing lead
-                      if (!existing.buildings) existing.buildings = [];
-                      rows.forEach((obj, i) => {
-                        const bldg = toBldg(
-                          obj,
-                          obj.address ||
-                            obj.city ||
-                            (rows.length > 1 ? 'Location ' + (existing.buildings.length + 1) : ''),
-                        );
-                        // Only add if this building address isn't already present
-                        const addrKey = (bldg.address + bldg.city + bldg.state).toLowerCase().trim();
-                        const dup =
-                          addrKey &&
-                          existing.buildings.some(
-                            (b) => (b.address + b.city + emsBldgStateShown(b)).toLowerCase().trim() === addrKey,
-                          );
-                        if (!dup) {
-                          existing.buildings.push(bldg);
-                          merged++;
-                        } else skipped++;
-                      });
-                      // Fill in any blank lead-level fields from first row
-                      const first = rows[0];
-                      [
-                        'stage',
-                        'priority',
-                        'cscContact',
-                        'cscEngineer',
-                        'type',
-                        'annualValue',
-                        'contactName',
-                        'contactTitle',
-                        'contactPhone',
-                        'contactEmail',
-                        'nextAction',
-                        'nextActionDate',
-                        'lastContact',
-                      ].forEach((f) => {
-                        if (!existing[f] && first[f]) existing[f] = first[f];
-                      });
-                      existing.updatedAt = new Date().toISOString();
-                    } else {
-                      // New company — create one lead, all rows become buildings
-                      const lead = rows[0];
-                      if (!lead.buildings) lead.buildings = [];
-                      rows.forEach((obj, i) => {
-                        const bldg = toBldg(
-                          obj,
-                          obj.address || obj.city || (rows.length > 1 ? 'Location ' + (i + 1) : ''),
-                        );
-                        lead.buildings.push(bldg);
-                      });
-                      emsLeads.push(lead);
-                      added++;
-                    }
-                  });
+                const columnFields = emsColumnFields();
+                const twice = columnFields.find((key, i) => key && columnFields.indexOf(key) !== i);
+                if (twice) {
+                  showToast('Two columns have the field "' + emsColumnLabel(twice) + '". Give each field to one column.', 'warn', 10000);
+                  return;
                 }
+                if (!columnFields.includes('company')) {
+                  showToast('No column has the field "' + emsColumnLabel('company') + '". Choose the column with the company names.', 'warn', 10000);
+                  return;
+                }
+                const file = EmsLeadsCsv.records(emsCsvRows, columnFields);
+                const dupMode = document.querySelector('input[name="emsDupMode"]:checked')?.value || 'merge';
+                const counts = EmsLeadsCsv.addToLeads(emsLeads, file.records, dupMode, {
+                  newLead: () => ({ id: emsGenId(), tags: [], activity: [], buildings: [], createdAt: new Date().toISOString() }),
+                  newBuildingId: emsBldgId,
+                  now: () => new Date().toISOString(),
+                  stateShown: emsBldgStateShown,
+                  readLead: emsReadLeadRow,
+                });
 
                 // Re-stamp original order indices after import
                 emsLeads.forEach((l, i) => {
@@ -14982,11 +14805,14 @@
                 emsSave();
                 emsCloseImport();
                 emsRenderAll();
+                const count = (n, one) => n + ' ' + one + (n === 1 ? '' : 's');
                 const parts = [];
-                if (added) parts.push(added + ' lead' + (added > 1 ? 's' : '') + ' added');
-                if (merged) parts.push(merged + ' building' + (merged > 1 ? 's' : '') + ' merged into existing leads');
-                if (skipped) parts.push(skipped + ' skipped');
-                showToast((parts.join(' · ') || 'Nothing imported') + ' ✓');
+                if (counts.added) parts.push(count(counts.added, 'lead') + ' added');
+                if (counts.buildings) parts.push(count(counts.buildings, 'building') + ' merged into existing leads');
+                if (counts.skipped) parts.push(count(counts.skipped, 'row') + ' already in the list');
+                if (file.withoutCompany) parts.push(count(file.withoutCompany, 'row') + ' with no company name not imported');
+                if (file.withoutCompany) showToast(parts.join(' · '), 'warn', 12000);
+                else showToast((parts.join(' · ') || 'Nothing imported') + ' ✓');
                 document.getElementById('emsCsvPaste').value = '';
                 document.getElementById('emsColMapper').style.display = 'none';
                 document.getElementById('emsImportBtn').style.display = 'none';
@@ -14994,18 +14820,22 @@
                 document.getElementById('emsCsvStatus').innerHTML = '';
               };
 
-              function emsUpdateDupPreview() {
+              // The line under the file (rows, columns, columns with no field) and the line on company names that are in the list already.
+              window.emsUpdateDupPreview = function () {
+                const columnFields = emsColumnFields();
+                const noField = emsCsvHeaders.filter((_, i) => !columnFields[i]).map((h) => '"' + (h || '(blank)') + '"');
+                document.getElementById('emsCsvStatus').innerHTML =
+                  `<div class="parse-ok">✓ Found ${emsCsvRows.length} rows and ${emsCsvHeaders.length} columns</div>` +
+                  (noField.length
+                    ? `<div style="color:var(--warn);font-size:12px;margin-top:6px">Not imported, because no field is set: ${_escHtml(noField.join(', '))}</div>`
+                    : '');
                 const panel = document.getElementById('emsDupPreview');
-                if (!panel) return;
-                // Build company name index from current CSV (requires mapping to be set, best-effort)
-                const companyColIdx = emsCsvHeaders.findIndex((h) =>
-                  ['company', 'customer', 'name', 'account', 'prospect'].some((a) => h.toLowerCase().includes(a)),
-                );
-                if (companyColIdx < 0 || !emsCsvRows.length) {
+                const file = EmsLeadsCsv.records(emsCsvRows, columnFields);
+                const names = file.records.map((r) => r.lead.company.toLowerCase().trim());
+                if (!names.length) {
                   panel.innerHTML = '';
                   return;
                 }
-                const names = emsCsvRows.map((r) => (r[companyColIdx] || '').toLowerCase().trim()).filter(Boolean);
                 // Within-file duplicates
                 const counts = {};
                 names.forEach((n) => {
@@ -15018,72 +14848,30 @@
                 const parts = [];
                 if (inFileDups)
                   parts.push(
-                    `<span style="color:var(--warn)">${inFileDups} company name${inFileDups > 1 ? 's' : ''} appear multiple times in this file</span>`,
+                    `<span style="color:var(--warn)">${inFileDups} company name${inFileDups > 1 ? 's appear' : ' appears'} multiple times in this file</span>`,
                   );
                 if (crossDups)
                   parts.push(
                     `<span style="color:var(--em2)">${crossDups} match${crossDups > 1 ? '' : 'es'} an existing lead</span>`,
                   );
+                if (file.withoutCompany)
+                  parts.push(
+                    `<span style="color:var(--warn)">${file.withoutCompany} row${file.withoutCompany > 1 ? 's have' : ' has'} no company name and will not be imported</span>`,
+                  );
                 panel.innerHTML = parts.length
                   ? 'Detected: ' + parts.join(' · ')
                   : '<span style="color:var(--em)">✓ No duplicates detected</span>';
-              }
+              };
 
               window.emsExportCSV = function () {
-                const headers = [
-                  'Company',
-                  'Address',
-                  'City',
-                  'State',
-                  'Zip',
-                  'Contact Name',
-                  'Contact Phone',
-                  'Contact Email',
-                  'Building Type',
-                  'Sq Ft',
-                  'Annual Value',
-                  'CSC Contact',
-                  'Engineer',
-                  'Stage',
-                  'Priority',
-                  'Project Type',
-                  'Notes',
-                  'Next Action',
-                  'Next Action Date',
-                  'Last Contact',
-                  'Created',
-                ];
-                const rows = emsLeads.map((l) =>
-                  [
-                    l.company,
-                    l.address,
-                    l.city,
-                    l.state,
-                    l.zip,
-                    l.contactName,
-                    l.contactPhone,
-                    l.contactEmail,
-                    l.buildingType,
-                    l.buildingSqft,
-                    l.annualValue,
-                    l.cscContact,
-                    l.cscEngineer,
-                    l.stage,
-                    l.priority,
-                    l.type,
-                    l.notes,
-                    l.nextAction,
-                    emsToISODate(l.nextActionDate) || l.nextActionDate,
-                    emsToISODate(l.lastContact) || l.lastContact,
-                    l.createdAt?.split('T')[0],
-                  ].map((v) => `"${(v || '').toString().replace(/"/g, '""')}"`),
-                );
-                const csv = [headers.join(','), ...rows.map((r) => r.join(','))].join('\n');
-                const a = document.createElement('a');
-                a.href = 'data:text/csv;charset=utf-8,' + encodeURIComponent(csv);
-                a.download = 'EMS-Leads-' + localISODate() + '.csv';
-                a.click();
-                showToast('Exported ?');
+                const csv = EmsLeadsCsv.exportText(emsLeads, EMS_LEAD_FIELDS, {
+                  labelOf: emsColumnLabel,
+                  dateFields: EMS_DATE_FIELDS,
+                  dateText: emsToISODate,
+                  stateShown: emsBldgStateShown,
+                });
+                _exportTriggerDownload(new Blob([csv], { type: 'text/csv' }), 'EMS-Leads-' + localISODate() + '.csv');
+                showToast('Exported ✓');
               };
 
               window.emsRunAI = async function (tool) {
@@ -15886,7 +15674,7 @@
           <div class="modal-ftr">
             <button class="btn btn-ghost" onclick="closeWddModal()">Cancel</button>
             <button class="btn btn-em" id="wddApplyBtn" style="display: none" onclick="wddApplyParsed()">
-              ? Save Weather Data for ZIP
+              Save Weather Data for ZIP
             </button>
           </div>
         </div>
@@ -17034,7 +16822,7 @@
             onclick="refreshReportPreview()"
             title="Re-generate report with latest data from the popup"
           >
-            ? Refresh Report
+            Refresh Report
           </button>
           <button class="btn btn-ghost btn-sm" onclick="saveReportTemplate()">Save Template</button>
           <button
@@ -17177,11 +16965,12 @@
     <script src="computations/report-data.js?v=2af1cc76"></script>
     <script src="computations/data-quality.js?v=0961efb3"></script>
     <script src="extraction/pdf-engine.js?v=761630e7"></script>
-    <script src="app/sync-classification.js?v=85abc65c"></script>
+    <script src="app/sync-classification.js?v=667faf3c"></script>
     <script src="app/change-history.js?v=e2c294ee"></script>
-    <script src="app/db.js?v=0b66a636"></script>
+    <script src="app/db.js?v=65c46e4c"></script>
     <script src="app/sync-ui.js?v=c2fe50eb"></script>
-    <script src="app/ems-leads-store.js?v=afd63b27"></script>
+    <script src="app/ems-leads-csv.js?v=7f4d5a43"></script>
+    <script src="app/ems-leads-store.js?v=cfbeb0b3"></script>
     <script src="app/core.js?v=a6703c85"></script>
     <script src="app/energy-savings.js?v=0b8240d2"></script>
     <script src="app/bill-analysis.js?v=b907b530"></script>
@@ -17274,7 +17063,7 @@
     <script src="app/agreement-engine.js?v=160f0777"></script>
 
     <script src="app/restore-merge.js?v=f8725c48"></script>
-    <script src="app/site-functions.js?v=6fbb509b"></script>
+    <script src="app/site-functions.js?v=f001e63d"></script>
     <script src="app/user-works.js?v=0aca72c6"></script>
     <script>
       /* -- DRAG-TO-RESIZE PANELS -- */

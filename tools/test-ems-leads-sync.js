@@ -22,7 +22,7 @@ const SC = require(path.join(ROOT, 'app', 'sync-classification.js'));
   ok(SC.classifyKey(k) === 'synced', 'classified synced: ' + k),
 );
 
-// 2. No raw localStorage on the EMS keys in either page
+// 2. No raw localStorage on the EMS keys in the page
 const stripMigrationOk = (file) => {
   const src = fs.readFileSync(path.join(ROOT, file), 'utf8');
   const raw =
@@ -33,7 +33,6 @@ const stripMigrationOk = (file) => {
   ok(/app\/ems-leads-store\.js/.test(src), file + ': loads app/ems-leads-store.js');
 };
 stripMigrationOk('energy-department.html');
-stripMigrationOk('ems-leads.html');
 
 // 3. Store behaviour
 let Store;

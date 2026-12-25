@@ -225,8 +225,8 @@ const DB = (() => {
   }
   // Tracks the identity as of the last processed chAuthStateChanged event (or
   // module-load time, since app/ch-auth.js loads before app/db.js on every
-  // page — see the script-tag order in index/energy-department/service-
-  // department/ems-leads.html). The listener below (_handleAuthIdentityChange)
+  // page — see the script-tag order in index.html and
+  // energy-department.html). The listener below (_handleAuthIdentityChange)
   // only acts when this actually differs from the current _myUserId(), so a
   // same-user silent-token-refresh success/failure (which also fires
   // chAuthStateChanged) never triggers a needless clear.
@@ -1156,7 +1156,7 @@ const DB = (() => {
       getId: (item) => item && item.date + '|' + item.name + '|' + item.type,
       getLabel: (it) => it && it.name + ' (' + it.date + ')',
     },
-    // ems-leads.html: array of leads with genId() ids, written through sset.
+    // EMS Leads tab (energy-department.html): array of leads with emsGenId() ids.
     ems_leads_v1: Object.assign({}, _bareList, {
       getLabel: (it) => it && (it.company || it.name),
     }),
@@ -1379,7 +1379,7 @@ const DB = (() => {
   // nothing changed) so a caller can wait for the server to hold the records.
   // --- Page globals and the cache share one reference ---------------------------
   // Pages load a collection once (core.js init: `projects = sget('en_projects')`,
-  // ems-leads.html `leads = sget(...)`, district-calendar `dcEvents`) and save the
+  // EMS Leads tab `emsLeads`, district-calendar `dcEvents`) and save the
   // same array back with sset. When the engine merges in another user's record
   // (409 merge, hydration) the merged list is written INTO that array, so the
   // page's next save still holds the record. Deletions are detected against

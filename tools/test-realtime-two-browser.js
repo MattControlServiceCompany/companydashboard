@@ -242,21 +242,20 @@ const projectNames = (page) => page.evaluate(() => (typeof projects !== 'undefin
     } finally {
       await ctxC.close();
     }
-    // 5. an EMS Leads tab (no release swap on that page) gets the notice of a save made in another tab
+    // 5. a tab on the EMS Leads view gets the notice of a save made in another tab
     {
       const pageE = await ctxB.newPage();
       pageE.on('pageerror', (e) => errs.push('E ' + String(e)));
       const joinsBefore = hub.joins.filter((j) => j.who === 'B' && j.ok).length;
-      await pageE.goto('http://localhost:8888/ems-leads.html', { waitUntil: 'domcontentloaded' });
-      await pageE.waitForFunction(() => window.DB && DB.isReady() && document.getElementById('tableBody'), null, { timeout: 60000 });
+      await pageE.goto('http://localhost:8888/energy-department.html', { waitUntil: 'domcontentloaded' });
+      await pageE.waitForFunction(() => window.DB && DB.isReady() && typeof sv === 'function' && document.getElementById('emsTableBody'), null, { timeout: 60000 });
+      await pageE.evaluate(() => { sv('ems', document.querySelector('.s-item[onclick*="\'ems\'"]')); emsSwitch('table', document.querySelectorAll('.ems-ntab')[1]); });
       await sleep(2500);
       assert(hub.joins.filter((j) => j.who === 'B' && j.ok).length > joinsBefore, 'EMS Leads tab joined ch-data private on its own socket');
-      const emsLoc = await pageE.evaluate(() => location.pathname);
-      assert(/ems-leads\.html$/.test(emsLoc), 'the EMS Leads page stayed on its own page (no reload or redirect): ' + emsLoc);
       n = calls.length;
       const e0 = Date.now();
       await pageA.evaluate(() => DB.set('ems_leads_v1', [{ id: 'zz1', company: 'Zz Notice Test Co', stage: 'New', city: '', state: '', contactName: '', cscContact: '', type: '', notes: '' }], 'EMS: test lead'));
-      const emsSeen = await waitFor(async () => (await pageE.evaluate(() => document.getElementById('tableBody').textContent)).indexOf('Zz Notice Test Co') !== -1, 15000);
+      const emsSeen = await waitFor(async () => (await pageE.evaluate(() => document.getElementById('emsTableBody').textContent)).indexOf('Zz Notice Test Co') !== -1, 15000);
       assert(emsSeen, 'EMS Leads tab shows the lead saved in another tab (took ' + (Date.now() - e0) + ' ms)');
       await sleep(1500);
       const eCalls = since(n, 'B');

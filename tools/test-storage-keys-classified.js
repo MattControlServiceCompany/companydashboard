@@ -41,7 +41,7 @@ function unclassifiedKeys(file, source) {
   return found;
 }
 
-const files = ['energy-department.html', 'ems-leads.html', 'index.html'];
+const files = ['energy-department.html', 'index.html'];
 for (const dir of ['app', 'lib', 'computations'])
   for (const name of fs.readdirSync(path.join(ROOT, dir)))
     if (/\.js$/.test(name) && !/\.gate\.js$|^test/.test(name) && name !== 'sync-classification.js') files.push(dir + '/' + name);

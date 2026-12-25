@@ -1,7 +1,6 @@
-// tools/section-s15-common.js: shared code of the S15 section tests (tools/test-section-ems-a.js = energy-department.html EMS view, tools/test-section-ems-b.js = ems-leads.html;
-// backlog 191c5db9, plan _context/research/2026-12-06-site-section-test-map.md row S15 and side finding 4). Not a test (the gate runs only tools/test-*.js).
-// It holds the synthetic leads, the selectors of the two code copies (ED, SA), the checks both copies share (NUMBERS, table, drag, drawer, activity, AI, new lead,
-// export CSV, delete) and the runner. The two pages are two copies of one rule: nothing is merged here; a difference the test sees prints "[copy difference]".
+// tools/section-s15-common.js: code of the S15 section test (tools/test-section-ems-a.js = EMS view of energy-department.html;
+// backlog 191c5db9, plan _context/research/2026-12-06-site-section-test-map.md row S15). Not a test (the gate runs only tools/test-*.js).
+// It holds the synthetic leads, the selectors of the page (ED), the checks (NUMBERS, table, drag, drawer, activity, AI, new lead, export CSV, delete) and the runner.
 // Synthetic leads only. Every expected value is counted from the stored leads in the page's own store, not from the page output.
 'use strict';
 const path = require('path');
@@ -13,8 +12,6 @@ const REPO = process.env.APP_ROOT || path.join(__dirname, '..');
 const T0 = Date.now();
 const { st, check } = makeChecker();
 const KEY = 'ems_leads_v1', FKEY = 'ems_field_defs', TKEY = 'ems_client_types';
-const DIFFS = [];
-const diffNote = (s) => { DIFFS.push(s); console.log('  [copy difference] ' + s); };
 
 // Synthetic leads. They carry _origIdx (as an import makes them), so one edit does not stamp the other leads. L1 has old-format values on purpose.
 const NOW = '2026-01-05T00:00:00.000Z';
@@ -27,7 +24,6 @@ const LEADS = [
   mk(5, 'Epsilon, "Q" Test Co', 'Lost', 'Low', ''),
 ];
 const ED = { name: 'energy-department.html', stages: ['Prospect', 'Qualifying', 'Proposal', 'Won', 'Lost'], p: 'ed-', n: 'enl-', body: '#estage-', stats: '#emsStatsRow', sb: '#esb-count-', sbAll: '#esb-count-all', tbody: '#emsTableBody', drawer: '#emsLeadDrawer', save: 'button[onclick="emsSaveDrawer()"]', del: 'button[onclick="emsDeleteLead()"]', act: '#emsActNote', actBtn: 'button[onclick="emsAddActivity()"]', ai: '#emsAIOutput', newBtn: 'button[onclick="emsOpenNew()"]', newSave: 'button[onclick="emsSaveNew()"]', newModal: '#emsNewModal', tableTab: '.ems-ntab:has-text("All Leads")', tableSearch: '#etableSearch', tableStage: '#etableStage', sortSel: 'th[data-sort-col="%"]', exportBtn: '#eview-table button[onclick="emsExportCSV()"]', pipeTab: '.ems-ntab:has-text("Pipeline")' };
-const SA = { name: 'ems-leads.html', stages: ['Prospect', 'Contacted', 'Qualifying', 'Proposal', 'Negotiating', 'Won', 'Lost', 'On Hold'], p: 'd-', n: 'nl-', body: '#stage-', stats: '#statsRow', sb: '#sb-count-', sbAll: '#sb-count-all', tbody: '#tableBody', drawer: '#leadDrawer', save: 'button[onclick="saveDrawerChanges()"]', del: 'button[onclick="deleteCurrentLead()"]', act: '#actNote', actBtn: 'button[onclick="addActivity()"]', ai: '#aiOutput', newBtn: 'button[onclick="openNewLeadModal()"]', newSave: 'button[onclick="saveNewLead()"]', newModal: '#newLeadModal', tableTab: '.ntab:has-text("All Leads")', tableSearch: '#tableSearch', tableStage: '#tableStage', sortSel: 'th[onclick="sortTable(\'%\')"]', exportBtn: '#view-table button[onclick="exportCSV()"]', pipeTab: '.ntab:has-text("Pipeline")' };
 const fmtK = (n) => (n >= 1e6 ? (n / 1e6).toFixed(1).replace(/\.0$/, '') + 'M' : n >= 1000 ? (n / 1000).toFixed(0) + 'K' : n.toLocaleString());
 const val = (l) => +l.annualValue || 0;
 const leadsOf = (d) => pick(d, KEY) || [];
@@ -60,9 +56,8 @@ function installDialogs(S) {
   S.dlgAnswer = 'accept';
   S.page.on('dialog', (d) => { S.dialogs.push(d.type() + ': ' + d.message()); return S.dlgAnswer === 'dismiss' ? d.dismiss() : d.accept(); });
 }
-// confirm: the ED page asks with its own modal (confirmAsync); the stand-alone page uses window.confirm (handled by installDialogs).
+// confirm: the page asks with its own modal (confirmAsync).
 async function confirmAction(S, A, clickFn, answer) {
-  if (A === SA) { S.dlgAnswer = answer ? 'accept' : 'dismiss'; await clickFn(); await sleep(400); S.dlgAnswer = 'accept'; return; }
   await clickFn();
   await S.page.waitForSelector('#confirmModal.open', { timeout: 5000 });
   await S.page.locator('#confirmModal .modal-ftr button:has-text("' + (answer ? 'Confirm' : 'Cancel') + '")').click();
@@ -74,18 +69,11 @@ async function openEd(S) {
   await S.page.waitForSelector('#emsPipeline .stage-col', { timeout: 15000 });
   await sleep(300);
 }
-async function openSa(S, base) {
-  await S.page.goto(base + '/ems-leads.html', { waitUntil: 'load' });
-  await S.settle();
-  await S.page.waitForSelector('#pipeline .stage-col', { timeout: 15000 });
-  await sleep(300);
-}
-const openFn = (S, A, base) => (A === ED ? openEd(S) : openSa(S, base));
-const reloadFn = async (S, A) => { await S.reload(); if (A === ED) { await enter(S); await S.page.evaluate(() => sv('ems', document.querySelector('.s-item[onclick*="\'ems\'"]'))); await S.page.waitForSelector('#emsPipeline .stage-col'); } else await S.page.waitForSelector('#pipeline .stage-col'); await sleep(300); };
+const reloadFn = async (S, A) => { await S.reload(); await openEd(S); };
 const closeMigrate = (S) => S.page.evaluate(() => { const m = document.getElementById('emsMigrateModal'); if (m) m.remove(); return !!m; });
 const setVal = (S, sel, v) => S.page.evaluate((a) => { const e = document.querySelector(a.sel); e.value = a.v; e.dispatchEvent(new Event('input', { bubbles: true })); e.dispatchEvent(new Event('change', { bubbles: true })); }, { sel, v });
-const openDrawer = async (S, A, id) => { await S.page.locator('#' + (A === ED ? 'emsPipeline' : 'pipeline') + ' .lead-card[data-lead-id="' + id + '"]').click(); await S.page.waitForSelector(A.drawer + '.open'); await sleep(250); };
-const closeDrawer = async (S, A) => { await S.page.evaluate((a) => (a === 'ED' ? emsCloseDrawer() : closeDrawer()), A === ED ? 'ED' : 'SA'); await sleep(150); };
+const openDrawer = async (S, A, id) => { await S.page.locator('#emsPipeline .lead-card[data-lead-id="' + id + '"]').click(); await S.page.waitForSelector(A.drawer + '.open'); await sleep(250); };
+const closeDrawer = async (S, A) => { await S.page.evaluate(() => emsCloseDrawer()); await sleep(150); };
 async function idx(S, id) { return leadsOf(await S.dump()).findIndex((l) => l.id === id); }
 const rx = (i, ...f) => new RegExp('^\\[' + i + '\\]\\.(' + f.join('|') + ')$');
 
@@ -121,10 +109,10 @@ async function tableChecks(S, A) {
   rows = await S.page.evaluate((s) => [...document.querySelectorAll(s + ' tr[data-lead-id]')].map((t) => t.dataset.leadId), A.tbody);
   check(noWrite(r) && rows.length === leads.filter((l) => l.stage === 'Won').length, A.name + ' table: stage filter Won shows ' + rows.length + ' row(s) and writes nothing');
   await S.page.selectOption(A.tableStage, '');
-  r = await actDump(S, async () => { await S.page.click(A.sortSel.replace('%', 'company')); await sleep(200); if (A === ED) { await S.page.click(A.sortSel.replace('%', 'company')); await sleep(200); } });
+  r = await actDump(S, async () => { await S.page.click(A.sortSel.replace('%', 'company')); await sleep(200); await S.page.click(A.sortSel.replace('%', 'company')); await sleep(200); });
   const names = await S.page.evaluate((s) => [...document.querySelectorAll(s + ' tr[data-lead-id] .td-company')].map((t) => t.textContent.trim()), A.tbody);
   const want = names.slice().sort((a, b) => b.localeCompare(a));
-  check(noWrite(r) && JSON.stringify(names) === JSON.stringify(want), A.name + ' table: Company sorts descending (ems-leads.html starts ascending, energy-department.html starts unsorted: 1 or 2 clicks) and writes nothing');
+  check(noWrite(r) && JSON.stringify(names) === JSON.stringify(want), A.name + ' table: Company sorts descending after 2 clicks and writes nothing');
   await S.page.click(A.pipeTab);
   await sleep(200);
 }
@@ -134,7 +122,7 @@ async function dragTo(S, A, id, stage) {
   await card.dragTo(S.page.locator(A.body + stage.replace(' ', '-')));
   await sleep(500);
 }
-// Shared actions of both copies. Returns nothing; every check is recorded.
+// Actions of the page. Returns nothing; every check is recorded.
 async function common(S, A) {
   const P = S.page;
   console.log('[' + A.name + '] pipeline, table, drawer, activity, AI, new lead');
@@ -164,20 +152,12 @@ async function common(S, A) {
   const l1 = leadsOf(r.after)[i1];
   check(onlyIn(r, KEY, rx(i1, 'activity\\[0\\]\\.(text|time|color)', 'lastContact', 'updatedAt', 'activity\\[0\\]')) && l1.activity.length === 1 && l1.activity[0].text === 'Spoke to the contact', A.name + ' activity: one activity entry and lastContact/updatedAt change, nothing else (' + short(r) + ')');
   // AI tools: fixed text, no request, no write without an edit
-  await P.locator(A.drawer + ' .dtab:has-text("' + (A === ED ? 'Tools' : 'AI Tools') + '")').click();
+  await P.locator(A.drawer + ' .dtab:has-text("Tools")').click();
   r = await actDump(S, async () => { await P.locator(A.drawer + ' .ai-tool-btn').first().click(); await sleep(400); });
   const aiText = await P.evaluate((s) => document.querySelector(s).textContent.trim(), A.ai);
   check(noWrite(r) && /not available/.test(aiText) && S.blockedRequests.length === 0, A.name + ' AI tool (no backend, mocked by design): shows "' + aiText.slice(0, 40) + '...", no request, no write (blocked requests ' + S.blockedRequests.length + (S.blockedRequests.length ? ': ' + S.blockedRequests.join(' | ') : '') + ') ' + short(r));
-  if (A === ED) {
-    r = await actDump(S, async () => { await setVal(S, '#ed-priority', 'Low'); await P.locator(A.drawer + ' .ai-tool-btn').first().click(); await sleep(400); });
-    check(onlyIn(r, KEY, rx(i1, 'priority', 'updatedAt')), 'energy-department.html AI tool saves the open drawer first (emsRunAI calls emsSaveDrawer): a pending priority edit is stored (' + short(r) + ')');
-    diffNote('AI tool: energy-department.html (emsRunAI) first saves the open drawer; ems-leads.html (runAITool) only prints the text and saves nothing.');
-  } else {
-    r = await actDump(S, async () => { await setVal(S, '#d-priority', 'Low'); await P.locator(A.drawer + ' .ai-tool-btn').first().click(); await sleep(400); });
-    check(noWrite(r), 'ems-leads.html AI tool does not save a pending drawer edit (' + short(r) + ')');
-    await P.locator(A.save).click();
-    await sleep(300);
-  }
+  r = await actDump(S, async () => { await setVal(S, '#ed-priority', 'Low'); await P.locator(A.drawer + ' .ai-tool-btn').first().click(); await sleep(400); });
+  check(onlyIn(r, KEY, rx(i1, 'priority', 'updatedAt')), 'energy-department.html AI tool saves the open drawer first (emsRunAI calls emsSaveDrawer): a pending priority edit is stored (' + short(r) + ')');
   await closeDrawer(S, A);
   // reload
   await reloadFn(S, A);
@@ -195,7 +175,7 @@ async function common(S, A) {
   const nBefore = leadsOf(await S.dump()).length;
   r = await actDump(S, async () => { await P.locator(A.newSave).click(); await sleep(400); });
   const nl = leadsOf(r.after)[nBefore];
-  check(onlyIn(r, KEY, new RegExp('^\\[' + nBefore + '\\]')) && leadsOf(r.after).length === nBefore + 1 && nl.company === 'Zeta New Co' && nl.annualValue === '7500' && nl.city === 'Newtown' && nl.stage && nl.priority, A.name + ' new lead: one lead is added at the end with the typed values; the other leads are byte-equal (' + short(r) + ')');
+  check(onlyIn(r, KEY, new RegExp('^\\[' + nBefore + '\\]')) && leadsOf(r.after).length === nBefore + 1 && nl.company === 'Zeta New Co' && nl.annualValue === '7500' && nl.buildings.length === 1 && nl.buildings[0].city === 'Newtown' && !('city' in nl) && nl.stage && nl.priority, A.name + ' new lead: one lead is added at the end with the typed values, the place as its first building; the other leads are byte-equal (' + short(r) + ')');
   await numbers(S, A, A.name + ' NUMBERS after the new lead');
 }
 // Export CSV (OUTPUTS) and delete (UNDO SCOPE)
@@ -209,13 +189,14 @@ async function exportAndDelete(S, A) {
   const rows = parseCsv(dl.text.replace(/^﻿/, '')).filter((x) => x.length > 1);
   const H = rows[0];
   const col = (n) => H.indexOf(n);
-  check(/^EMS-Leads-\d{4}-\d\d-\d\d\.csv$/.test(dl.name) && rows.length === leads.length + 1, A.name + ' export: file ' + dl.name + ' has a header and one row per stored lead (' + (rows.length - 1) + ' of ' + leads.length + ')');
-  const okRows = leads.every((l, k) => { const x = rows[k + 1]; return x[col('Company')] === l.company && x[col('Stage')] === l.stage && x[col('Priority')] === l.priority && x[col('Annual Value')] === (l.annualValue || '') && x[col('City')] === (l.city || ''); });
-  check(okRows, A.name + ' export: Company, Stage, Priority, Annual Value and City of every row equal the stored lead (the company with a comma and quotes survives)');
+  const companyCol = H.findIndex((h) => /^Company Name/.test(h)); // the test renames this label
+  const wanted = leads.flatMap((l) => (l.buildings && l.buildings.length ? l.buildings : [{}]).map((b) => [l, b]));
+  check(/^EMS-Leads-\d{4}-\d\d-\d\d\.csv$/.test(dl.name) && rows.length === wanted.length + 1, A.name + ' export: file ' + dl.name + ' has a header and one row per building, one for a lead with no building (' + (rows.length - 1) + ' of ' + wanted.length + ')');
+  const okRows = wanted.every(([l, b], k) => { const x = rows[k + 1]; return x[companyCol] === l.company && x[col('Stage')] === l.stage && x[col('Priority')] === l.priority && x[col('Estimated Annual Value')] === (l.annualValue || '') && x[col('Building Name')] === (b.name || '') && x[col('City')] === (b.city || ''); });
+  check(okRows, A.name + ' export: company, stage, priority, value, building name and city of every row equal the stored lead and building (the company with a comma and quotes survives)');
   const a1 = leads.find((l) => l.id === 'syn1');
-  const nad = rows[leads.indexOf(a1) + 1][col('Next Action Date')];
-  if (A === ED) check(nad === '2027-03-05', 'energy-department.html export writes the old date "3/5/2027" as ISO "' + nad + '"');
-  else { check(nad === '3/5/2027', 'ems-leads.html export writes the stored date text unchanged "' + nad + '"'); diffNote('Export CSV dates: energy-department.html writes ISO (emsToISODate); ems-leads.html writes the stored text (a "3/5/2027" stays "3/5/2027").'); }
+  const nad = rows[wanted.findIndex(([l]) => l === a1) + 1][col('Next Action Date')];
+  check(nad === '2027-03-05', 'energy-department.html export writes the old date "3/5/2027" as ISO "' + nad + '"');
   const r0 = await actDump(S, async () => { await sleep(100); });
   check(noWrite(r0), A.name + ' export wrote nothing');
   // delete one: Cancel then Confirm
@@ -229,21 +210,20 @@ async function exportAndDelete(S, A) {
   check(deletedOnly(r, ['syn4']) && afterL.length === before.length - 1 && !afterL.some((l) => l.id === 'syn4') && JSON.stringify(afterL) === JSON.stringify(before.filter((l) => l.id !== 'syn4')), A.name + ' UNDO SCOPE: delete with Confirm removes only Delta Test Co (one en_deleted_records tombstone); every other lead is byte-equal (' + before.length + ' -> ' + afterL.length + ') ' + short(r));
   check(!(await P.evaluate((s) => document.querySelector(s).classList.contains('open'), A.drawer)), A.name + ' the drawer closes after the delete');
   await numbers(S, A, A.name + ' NUMBERS after the delete');
-  if (A === SA) diffNote('Delete one lead: energy-department.html asks with its own modal (confirmAsync); ems-leads.html asks with window.confirm.');
 }
 
-// Runs one copy's test: server, CDN prefetch, the test body, the summary line. label: 'S15 ems a'
+// Runs the test: server, CDN prefetch, the test body, the summary line. label: 'S15 ems a'
 async function run(label, main) {
   const srv = await lib.startServer(REPO);
   try {
-    await require('./gate-cdn-cache.js').prefetch([path.join(REPO, 'energy-department.html'), path.join(REPO, 'ems-leads.html'), path.join(REPO, 'lib', 'lazy-libs.js')]).catch(() => {});
+    await require('./gate-cdn-cache.js').prefetch([path.join(REPO, 'energy-department.html'), path.join(REPO, 'lib', 'lazy-libs.js')]).catch(() => {});
     await main(srv.base);
   } catch (e) {
     st.failed++;
     console.log('  FAIL: test crashed: ' + (e && e.stack ? e.stack : e));
   } finally { srv.close(); }
-  console.log('[' + label + '] ' + st.passed + ' passed, ' + st.failed + ' failed, ' + Math.round((Date.now() - T0) / 1000) + ' s, ' + DIFFS.length + ' copy differences listed');
+  console.log('[' + label + '] ' + st.passed + ' passed, ' + st.failed + ' failed, ' + Math.round((Date.now() - T0) / 1000) + ' s');
   process.exit(st.failed ? 1 : 0);
 }
 
-module.exports = { deletedOnly, FKEY, TKEY, DIFFS, ED, KEY, LEADS, NOW, REPO, SA, actDump, backupWith, bare, c, check, clone, closeDrawer, closeMigrate, common, confirmAction, diffNote, download, dragTo, emsPart, enter, errText, exportAndDelete, fmtK, fs, idx, installDialogs, leadsOf, lib, makeChecker, mk, noErr, noWrite, numbers, onlyIn, openDrawer, openEd, openFn, openSa, parseCsv, path, pick, quiet, reloadFn, run, rx, seed, setVal, short, sleep, st, tableChecks, val };
+module.exports = { deletedOnly, FKEY, TKEY, ED, KEY, LEADS, NOW, REPO, actDump, backupWith, bare, c, check, clone, closeDrawer, closeMigrate, common, confirmAction, download, dragTo, emsPart, enter, errText, exportAndDelete, fmtK, fs, idx, installDialogs, leadsOf, lib, makeChecker, mk, noErr, noWrite, numbers, onlyIn, openDrawer, openEd, parseCsv, path, pick, quiet, reloadFn, run, rx, seed, setVal, short, sleep, st, tableChecks, val };

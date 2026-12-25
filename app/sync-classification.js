@@ -150,7 +150,7 @@ const SyncClassification = (() => {
     {
       pattern: 'ems_leads_v1',
       prefix: false,
-      note: 'EMS Leads list, shared by both users. Read/written only through app/ems-leads-store.js (DB.get/DB.set), used by the EMS Leads tab in energy-department.html and by ems-leads.html. One-time migration of any old raw localStorage copy lives in that store.',
+      note: 'EMS Leads list, shared by both users. Read/written only through app/ems-leads-store.js (DB.get/DB.set), used by the EMS Leads tab in energy-department.html. One-time migration of any old raw localStorage copy lives in that store.',
     },
     {
       pattern: 'ems_field_defs',

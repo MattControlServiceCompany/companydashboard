@@ -2,7 +2,7 @@
  * test-ems-xss.js
  *
  * Regression test: synced EMS Leads data (ems_leads_v1, ems_field_defs, ems_client_types) must never
- * execute script or create elements when rendered in ems-leads.html and energy-department.html.
+ * execute script or create elements when rendered in energy-department.html.
  * SYNTHETIC data only. Headless bundled Chromium (never Edge), unique profile in CH_TMP_ROOT, file:// pages.
  *
  * Usage: node tools/test-ems-xss.js   (env APP_ROOT=<checkout> to test another tree)
@@ -70,7 +70,8 @@ const SEED = {
 };
 
 (async () => {
-  for (const file of ['ems-leads.html', 'energy-department.html']) {
+  {
+    const file = 'energy-department.html';
     const context = await launchBrowser('ems-xss');
     try {
       const page = await context.newPage();
@@ -94,8 +95,6 @@ const SEED = {
             if (typeof window[n] === 'function') window[n](...a);
           } catch (e) {}
         };
-        ['renderAll', 'renderTable', 'renderFollowups', 'renderAnalytics', 'renderPipeline'].forEach((n) => tryCall(n));
-        tryCall('openDrawer', payloadId);
         tryCall('emsOpenDrawer', payloadId);
         // energy-department keeps its renderers private; click every tab-like button that mentions leads views.
         document.querySelectorAll('[onclick*="ems"],[data-ems-view]').forEach((el) => {
@@ -108,17 +107,17 @@ const SEED = {
       await page.waitForTimeout(1500);
       // CSV mapper: paste a CSV so the field-def options (key + label) are rendered.
       await page.evaluate(() => {
-        const ta = document.getElementById('emsCsvPaste') || document.getElementById('csvPaste');
+        const ta = document.getElementById('emsCsvPaste');
         if (!ta) return;
         ta.value = 'Company,City,Notes\nAcme,Town,hi';
-        const fn = window.emsParseCSVPreview || window.parseCSVPreview;
+        const fn = window.emsParseCSVPreview;
         try {
           if (fn) fn();
         } catch (e) {}
       });
       await page.waitForTimeout(500);
       const r = await page.evaluate(() => {
-        const leadCards = document.querySelectorAll('.lead-card, #tableBody tr, #emsTableBody tr').length;
+        const leadCards = document.querySelectorAll('.lead-card, #emsTableBody tr').length;
         return {
           xss: window.__xss,
           img: document.querySelectorAll('img[src="x"]').length,
@@ -128,7 +127,7 @@ const SEED = {
           autofocus: document.querySelectorAll('[autofocus]').length,
           injectedScripts: Array.from(document.scripts).filter((s) => /__xss/.test(s.textContent)).length,
           leadCards,
-          mapSelects: document.querySelectorAll('#emsMapBody select, #mapBody select').length,
+          mapSelects: document.querySelectorAll('#emsMapBody select').length,
           rendered: document.body.innerHTML.includes('&lt;img src=x onerror=alert(1)&gt;'),
         };
       });

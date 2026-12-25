@@ -48,7 +48,7 @@ def set_root(root: Path) -> None:
     REPO_ROOT = root
     SITE_UI_JS = root / "site-ui.js"
     SITE_FUNCTIONS_JS = root / "app" / "site-functions.js"
-    HTML_FILES = [root / "energy-department.html", root / "index.html", root / "ems-leads.html"]
+    HTML_FILES = [root / "energy-department.html", root / "index.html"]
     CH_VERSION_LITERAL_HTML_FILES = [root / "index.html"]
 
 # All hosts this script checks by default. Both deploy from origin/main today,
@@ -73,7 +73,6 @@ SITE_FUNCTIONS_JS = REPO_ROOT / "app" / "site-functions.js"
 HTML_FILES = [
     REPO_ROOT / "energy-department.html",
     REPO_ROOT / "index.html",
-    REPO_ROOT / "ems-leads.html",
 ]
 
 # index.html and service-department.html each keep their own inline

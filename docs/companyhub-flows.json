@@ -488,7 +488,7 @@
     },
     {
       "id": "ems-leads",
-      "file": "ems-leads.html",
+      "file": "energy-department.html (EMS Leads view)",
       "title": "EMS Leads",
       "icon": "CHART",
       "description": "Energy Management Sales lead/pipeline tracker with Kanban board, table view, follow-ups, analytics, CSV import/export, and activity logging.",
@@ -496,31 +496,28 @@
         {
           "id": "pipeline-kanban",
           "name": "Pipeline Kanban Board",
-          "description": "Drag-and-drop Kanban board with 8 pipeline stages. Cards show company, location, priority, CSC contact, tags, value, next action, and overdue warnings.",
-          "functions": ["renderPipeline()", "getFilteredLeads()", "leadCardHTML(l)", "dragStart(id, e)", "dropToStage(stage, e)"],
+          "description": "Drag-and-drop Kanban board with 5 pipeline stages. A stage shows 50 cards and a button for all of them. Cards show company, location, priority, CSC contact, tags, value, next action, and overdue warnings.",
+          "functions": ["emsRenderPipeline()", "emsGetFiltered()", "emsCardHTML(l)", "emsDragStart(id, e)", "emsDropStage(stage, e)"],
           "stages": [
             {"name": "Prospect", "color": "#2a3450"},
-            {"name": "Contacted", "color": "#0ea5e9"},
             {"name": "Qualifying", "color": "#f59e0b"},
             {"name": "Proposal", "color": "#a78bfa"},
-            {"name": "Negotiating", "color": "#84cc16"},
             {"name": "Won", "color": "#00d4aa"},
-            {"name": "Lost", "color": "#f43f5e"},
-            {"name": "On Hold", "color": "#2a3450"}
+            {"name": "Lost", "color": "#f43f5e"}
           ]
         },
         {
           "id": "lead-crud",
           "name": "Lead CRUD Operations",
           "description": "Create, read, update, delete leads. Detail drawer with 3 tabs: Overview (form), Activity Log, AI Tools (disabled).",
-          "functions": ["openNewLeadModal()", "saveNewLead()", "openDrawer(id)", "closeDrawer()", "saveDrawerChanges()", "deleteCurrentLead()"],
+          "functions": ["emsOpenNew()", "emsSaveNew()", "emsOpenDrawer(id)", "emsCloseDrawer()", "emsSaveDrawer()", "emsDeleteLead()"],
           "storageKeys": ["ems_leads_v1", "ems_field_defs", "ems_client_types"],
-          "storageLayer": "app/ems-leads-store.js (DB.get/DB.set, synced). One-time migration of old raw localStorage copies; used by ems-leads.html and the EMS Leads tab in energy-department.html",
+          "storageLayer": "app/ems-leads-store.js (DB.get/DB.set, synced). One-time migration of old raw localStorage copies; used by the EMS Leads view in energy-department.html",
           "dataModel": {
             "lead": {
               "id": "string  -  timestamp base36 + random",
               "company": "string",
-              "stage": "string  -  one of 8 stages",
+              "stage": "string  -  one of 5 stages",
               "priority": "string  -  High/Medium/Low",
               "cscContact": "string",
               "cscEngineer": "string",
@@ -530,12 +527,7 @@
               "contactTitle": "string",
               "contactPhone": "string",
               "contactEmail": "string",
-              "address": "string",
-              "city": "string",
-              "state": "string",
-              "zip": "string",
-              "buildingType": "string",
-              "buildingSqft": "number",
+              "buildings": "[{id, name, address, city, state, zip, buildingType, sqft, notes}]",
               "nextActionDate": "string  -  YYYY-MM-DD",
               "lastContact": "string  -  YYYY-MM-DD",
               "nextAction": "string",
@@ -550,20 +542,14 @@
         {
           "id": "csv-import",
           "name": "CSV Import",
-          "description": "Import leads from CSV with drag-drop or file picker. Auto-maps common column names. Preview before import. Currently creates separate leads (merge/skip modes planned).",
-          "functions": ["openImportModal()", "handleCSVFile(e)", "readCSVFile(f)", "parseCSV(text)", "parseCSVPreview()", "runImport()"],
-          "autoMapAliases": {
-            "company": ["company", "customer", "name", "account", "prospect", "business", "organization", "client"],
-            "address": ["address", "street", "addr", "street address"],
-            "contactEmail": ["email", "e-mail", "contact email"],
-            "buildingSqft": ["sqft", "sq ft", "square feet", "square footage", "size", "building size"]
-          }
+          "description": "Import leads from CSV with drag-drop or file picker. A column gets a field when its whole header is a field label or a known header text; a column with no field is named. Rows of one company are buildings of one lead (merge), or are left out (skip), or are leads of their own (separate).",
+          "functions": ["emsOpenImport()", "emsParseCSVPreview()", "emsRunImport()", "EmsLeadsCsv.read(text, fields)", "EmsLeadsCsv.records(rows, columnFields)", "EmsLeadsCsv.addToLeads(leads, records, mode, tools)"]
         },
         {
           "id": "views",
           "name": "Multiple View Modes",
           "description": "Four view modes accessible from sidebar: Pipeline (Kanban), All Leads (sortable table), Follow-ups (grouped by urgency), Analytics (summary stats and breakdowns).",
-          "functions": ["switchView(view, el)", "renderPipeline()", "renderTable()", "renderFollowups()", "renderAnalytics()"],
+          "functions": ["emsSwitch(view, el)", "emsRenderPipeline()", "emsRenderTable()", "emsRenderFollowups()", "emsRenderAnalytics()"],
           "views": [
             {"name": "Pipeline", "description": "Drag-and-drop Kanban board"},
             {"name": "All Leads", "description": "Sortable spreadsheet table with column sorting"},
@@ -575,19 +561,19 @@
           "id": "filtering-sorting",
           "name": "Filtering, Sorting & Search",
           "description": "Real-time search across company/city/contact/notes. Filter by stage, priority, CSC contact. Table supports column sorting (numeric + string).",
-          "functions": ["getFilteredLeads()", "filterByStage(stage, el)", "filterByPriority(pri, el)", "sortTable(col)", "populateCSCFilter()"]
+          "functions": ["emsGetFiltered()", "emsSearchText(l)", "emsSortTable(col)"]
         },
         {
           "id": "csv-export",
           "name": "CSV Export",
-          "description": "Export all leads to CSV with 21 columns. Downloads as EMS-Leads-YYYY-MM-DD.csv.",
-          "functions": ["exportCSV()"]
+          "description": "Export all leads to CSV: one row for each building, every stored field in a column. The file can be imported again. Downloads as EMS-Leads-YYYY-MM-DD.csv.",
+          "functions": ["emsExportCSV()", "EmsLeadsCsv.exportText(leads, fields, tools)"]
         },
         {
           "id": "activity-log",
           "name": "Activity Log",
           "description": "Per-lead activity history. Add notes with timestamp and optional user. Auto-updates lastContact date.",
-          "functions": ["renderActivityLog(lead)", "addActivity()"]
+          "functions": ["emsRenderActivity(lead)", "emsAddActivity()"]
         }
       ]
     }

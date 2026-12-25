@@ -90,7 +90,6 @@ const { STATIC_GATES, SLOW_GATES, listFeatureTests, syntaxErrors, pinnedBackup }
 // ---- where each page's "main control" is. One simple selector per page. ----
 const OTHER_PAGES = [
   { name: 'index.html', url: '/index.html', sel: '#loginForm' },
-  { name: 'ems-leads.html', url: '/ems-leads.html', sel: '#sb-all' },
 ];
 const SIDEBAR_VIEWS = [
   { id: 'home', sel: '#view-home button' },

@@ -1,5 +1,5 @@
 // app/ems-leads-store.js - the ONE persistence layer for the EMS Leads tab
-// (energy-department.html) and the standalone ems-leads.html page.
+// (energy-department.html).
 //
 // Every read and write goes through the db.js sync layer (DB.get / DB.set).
 // The keys are classified 'synced' in app/sync-classification.js, so db.js

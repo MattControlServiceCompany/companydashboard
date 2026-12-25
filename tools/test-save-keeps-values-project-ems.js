@@ -4,8 +4,7 @@
  * Rule: a save writes ONLY what the user changed. Same class as the v415 Edit Billing Period fix
  * (tools/test-bill-save-keeps-values.js).
  *   C1-C4  Project modal (app/energy-savings.js editProj / saveProject)
- *   D1-D3  EMS Leads drawer (energy-department.html emsOpenDrawer/emsSaveDrawer and
- *          ems-leads.html openDrawer/saveDrawerChanges), plus EmsLeadsStore.changedFields
+ *   D1-D3  EMS Leads drawer (energy-department.html emsOpenDrawer/emsSaveDrawer), plus EmsLeadsStore.changedFields
  * Real app code in a vm sandbox. Form inputs are test doubles that behave like the browser: a number input
  * refuses text such as "$12,000", a date input refuses a non-ISO date, a select with no matching option
  * shows "". Synthetic data only.
@@ -399,18 +398,17 @@ function leadFixture() {
     tags: ['a', 'b'],
     'SA #': 'SA-777', // legacy key, shown as saNum
     'WebCTRL Version': '8.5',
-    buildingType: 'Warehouse', // no option (ems-leads.html)
-    buildingSqft: '1,200', // number input cannot show (ems-leads.html)
+    buildingType: 'Warehouse',
+    buildingSqft: '1,200',
     address: '1 Example St',
     updatedAt: '2026-01-01T00:00:00.000Z',
   };
 }
 
-function makeLeadSandbox(page) {
+function makeLeadSandbox() {
   const dom = {};
-  const prefix = page === 'ems-leads' ? 'd-' : 'ed-';
-  Object.keys(LEAD_FIELDS).filter((k) => !(page !== 'ems-leads' && ['notes', 'address', 'city', 'state', 'zip', 'buildingType', 'buildingSqft'].indexOf(k) >= 0)).forEach((k) => (dom[prefix + k] = makeInput(LEAD_FIELDS[k][0], LEAD_FIELDS[k][1])));
-  ['emsDrawerTitle', 'drawerTitle', 'emsDrawerOverlay', 'emsLeadDrawer', 'drawerOverlay', 'leadDrawer', 'emsAIOutput', 'aiOutput'].forEach((id) => (dom[id] = makeInput('text')));
+  Object.keys(LEAD_FIELDS).filter((k) => ['notes', 'address', 'city', 'state', 'zip', 'buildingType', 'buildingSqft'].indexOf(k) < 0).forEach((k) => (dom['ed-' + k] = makeInput(LEAD_FIELDS[k][0], LEAD_FIELDS[k][1])));
+  ['emsDrawerTitle', 'emsDrawerOverlay', 'emsLeadDrawer', 'emsAIOutput'].forEach((id) => (dom[id] = makeInput('text')));
   const sandbox = {
     document: {
       getElementById: (id) => dom[id] || null,
@@ -426,82 +424,63 @@ function makeLeadSandbox(page) {
   vm.createContext(sandbox);
   vm.runInContext(read('lib/date-helpers.js'), sandbox);
   vm.runInContext(read('app/ems-leads-store.js').replace(/^const EmsLeadsStore/m, 'var EmsLeadsStore'), sandbox);
-  if (page === 'ems-leads') {
-    const src = read('ems-leads.html');
-    vm.runInContext(
-      `var leads = [], activeLeadId = null, __saves = 0;
-       function save() { __saves++; } function renderAll() {} function renderActivityLog() {} function switchDTab() {}
-       function showToast() {}
-       ` + sliceBetween(src, 'function openDrawer(id)', 'function onStageChange'),
-      sandbox,
-    );
-  } else {
-    const src = read('energy-department.html');
-    vm.runInContext(
-      `var emsLeads = [], emsActiveId = null, __saves = 0;
-       function emsSave() { __saves++; } function emsRenderAll() {} function emsRenderActivity() {} function emsRenderExtraFields() {}
-       function emsRenderBuildings() {} function emsSaveBuildingsFromDOM() { return false; } function emsClientTypeOptions() { return ''; }
-       function emsDTab() {} function showToast() {}
-       `,
-      sandbox,
-    );
-    // pattern consts, date helpers, drawer functions: real source text from the page
-    const sa = src.indexOf('const SA_PATTERNS');
-    const rdStart = src.indexOf('const RD_PATTERNS');
-    const rdm = { index: rdStart, 0: src.slice(rdStart, src.indexOf('};', rdStart) + 2) };
-    const patterns = src.slice(sa, rdm.index + rdm[0].length);
-    vm.runInContext(patterns, sandbox);
-    const dates = sliceBetween(src, 'function emsParseRawDate', 'function emsOverdue');
-    vm.runInContext(dates, sandbox);
-    const known = sliceBetween(src, 'const EMS_KNOWN_KEYS', 'window.emsOpenDrawer');
-    vm.runInContext(known, sandbox);
-    const drawer = sliceBetween(src, 'window.emsOpenDrawer = function', 'function emsRenderExtraFields');
-    vm.runInContext(drawer, sandbox);
-  }
+  const src = read('energy-department.html');
+  vm.runInContext(
+    `var emsLeads = [], emsActiveId = null, __saves = 0;
+     function emsSave() { __saves++; } function emsRenderAll() {} function emsRenderActivity() {} function emsRenderExtraFields() {}
+     function emsRenderBuildings() {} function emsSaveBuildingsFromDOM() { return false; } function emsClientTypeOptions() { return ''; }
+     function emsDTab() {} function showToast() {}
+     `,
+    sandbox,
+  );
+  // pattern consts, date helpers, drawer functions: real source text from the page
+  const sa = src.indexOf('const SA_PATTERNS');
+  const rdStart = src.indexOf('const RD_PATTERNS');
+  const rdm = { index: rdStart, 0: src.slice(rdStart, src.indexOf('};', rdStart) + 2) };
+  const patterns = src.slice(sa, rdm.index + rdm[0].length);
+  vm.runInContext(patterns, sandbox);
+  const dates = sliceBetween(src, 'function emsParseRawDate', 'function emsOverdue');
+  vm.runInContext(dates, sandbox);
+  const known = sliceBetween(src, 'const EMS_KNOWN_KEYS', 'window.emsOpenDrawer');
+  vm.runInContext(known, sandbox);
+  const drawer = sliceBetween(src, 'window.emsOpenDrawer = function', 'function emsRenderExtraFields');
+  vm.runInContext(drawer, sandbox);
   return sandbox;
 }
 
-function leadRun(page, mutate, override) {
-  const sb = makeLeadSandbox(page);
+function leadRun(mutate, override) {
+  const sb = makeLeadSandbox();
   const orig = Object.assign(leadFixture(), override || {});
   sb.__lead = clone(orig);
-  const openFn = page === 'ems-leads' ? 'openDrawer' : 'window.emsOpenDrawer';
-  const saveFn = page === 'ems-leads' ? 'saveDrawerChanges' : 'window.emsSaveDrawer';
-  const listVar = page === 'ems-leads' ? 'leads' : 'emsLeads';
-  const idVar = page === 'ems-leads' ? 'activeLeadId' : 'emsActiveId';
-  vm.runInContext(`${listVar} = [__lead]; ${idVar} = null; __saves = 0;`, sb);
-  vm.runInContext(`${openFn}('L1')`, sb);
+  vm.runInContext('emsLeads = [__lead]; emsActiveId = null; __saves = 0;', sb);
+  vm.runInContext("window.emsOpenDrawer('L1')", sb);
   const afterOpen = clone(sb.__lead);
-  if (mutate) mutate(sb.__dom, page === 'ems-leads' ? 'd-' : 'ed-');
-  vm.runInContext(`${saveFn}()`, sb);
+  if (mutate) mutate(sb.__dom, 'ed-');
+  vm.runInContext('window.emsSaveDrawer()', sb);
   return { orig, afterOpen, after: clone(sb.__lead), saves: vm.runInContext('__saves', sb), dom: sb.__dom };
 }
 
-['ems-leads', 'energy-department'].forEach((page) => {
+{
+  const page = 'energy-department';
   // opening changes nothing stored
   {
-    const r = leadRun(page, null);
+    const r = leadRun(null);
     check('D0 ' + page + ': opening the drawer changes nothing stored', deepEq(r.afterOpen, r.orig), 'changed: ' + diffKeys(r.afterOpen, r.orig).join(','));
     check('D1 ' + page + ': open + Save with no edit: lead deep-equals before', deepEq(r.after, r.orig), 'changed: ' + diffKeys(r.after, r.orig).join(','));
     check('D1 ' + page + ': annualValue "$12,000" kept', r.after.annualValue === '$12,000');
-    const pf = page === 'ems-leads' ? 'd-' : 'ed-';
+    const pf = 'ed-';
     check('D1s ' + page + ': drawer SHOWS stage "Won Back"', r.dom[pf + 'stage'].value === 'Won Back', JSON.stringify(r.dom[pf + 'stage'].value));
     check('D1s ' + page + ': drawer SHOWS annualValue "$12,000"', r.dom[pf + 'annualValue'].value === '$12,000', JSON.stringify(r.dom[pf + 'annualValue'].value));
-    if (page === 'ems-leads') {
-      check('D1s ems-leads: drawer SHOWS buildingType "Warehouse" and buildingSqft "1,200"', r.dom['d-buildingType'].value === 'Warehouse' && r.dom['d-buildingSqft'].value === '1,200');
-    }
-    // ems-leads.html has no renewal date input: its unparseable-date case is nextActionDate
-    const dateField = page === 'ems-leads' ? 'nextActionDate' : 'renewalDate';
-    const rd = leadRun(page, null, page === 'ems-leads' ? { nextActionDate: 'sometime in spring' } : null);
-    const note = rd.dom[pf + dateField].nextElementSibling;
+    const rd = leadRun(null);
+    const note = rd.dom[pf + 'renewalDate'].nextElementSibling;
     check('D1s ' + page + ': unparseable date shows "Stored: sometime in spring"', !!note && note.textContent === 'Stored: sometime in spring', note && note.textContent);
     check('D1s ' + page + ': unparseable date, Save no edit writes nothing', deepEq(rd.after, rd.orig) && rd.saves === 0);
     check('D1s ' + page + ': parseable date has no note', !r.dom[pf + 'lastContact'].nextElementSibling);
-    const rp = leadRun(page, null, { priority: 'Urgent' });
+    const rp = leadRun(null, { priority: 'Urgent' });
     check('D1s ' + page + ': off-list priority "Urgent" shown, Save no edit writes nothing', rp.dom[pf + 'priority'].value === 'Urgent' && deepEq(rp.after, rp.orig) && rp.saves === 0, 'saves ' + rp.saves);
     check('D1s ' + page + ': Save no edit writes nothing (no save call)', r.saves === 0, 'saves ' + r.saves);
     // one edit writes only that field, also next to a shown extra option
-    const re = leadRun(page, (dom, p) => (dom[p + 'stage'].value = 'Won'), { priority: 'Urgent' });
+    const re = leadRun((dom, p) => (dom[p + 'stage'].value = 'Won'), { priority: 'Urgent' });
     const de = diffKeys(re.after, re.orig).filter((k) => k !== 'updatedAt');
     check('D1s ' + page + ': one edit (stage) writes only stage', de.length === 1 && de[0] === 'stage', 'changed: ' + de.join(','));
     const src = read('app/ems-leads-store.js');
@@ -511,28 +490,28 @@ function leadRun(page, mutate, override) {
   }
   // D2 nextAction only
   {
-    const r = leadRun(page, (dom, p) => (dom[p + 'nextAction'].value = 'Send proposal'));
+    const r = leadRun((dom, p) => (dom[p + 'nextAction'].value = 'Send proposal'));
     const d = diffKeys(r.after, r.orig).filter((k) => k !== 'updatedAt');
     check('D2 ' + page + ': nextAction only changes', d.length === 1 && d[0] === 'nextAction' && r.after.nextAction === 'Send proposal', 'changed: ' + d.join(','));
     check('D2 ' + page + ': updatedAt stamped and saved once', r.after.updatedAt !== r.orig.updatedAt && r.saves === 1, 'saves ' + r.saves);
   }
   // D3 annualValue typed
   {
-    const r = leadRun(page, (dom, p) => (dom[p + 'annualValue'].value = '5000'));
+    const r = leadRun((dom, p) => (dom[p + 'annualValue'].value = '5000'));
     const d = diffKeys(r.after, r.orig).filter((k) => k !== 'updatedAt');
     check('D3 ' + page + ': annualValue 5000 stored as the form string "5000"', d.length === 1 && r.after.annualValue === '5000', 'changed: ' + d.join(',') + ' value ' + JSON.stringify(r.after.annualValue));
   }
   // tags changed
   {
-    const r = leadRun(page, (dom, p) => (dom[p + 'tags'].value = 'x, y ,'));
+    const r = leadRun((dom, p) => (dom[p + 'tags'].value = 'x, y ,'));
     check('D4 ' + page + ': tags edit stored as trimmed array', deepEq(r.after.tags, ['x', 'y']));
   }
-});
+}
 {
   // energy-department only: legacy keys are shown but not copied; notes
-  const r = leadRun('energy-department', null);
+  const r = leadRun(null);
   check('D5 energy-department: legacy "SA #" key still there, saNum not created', r.after['SA #'] === 'SA-777' && !('saNum' in r.after) && !('webctrlVersion' in r.after));
-  const r2 = leadRun('energy-department', (dom) => (dom['ed-saNum'].value = 'SA-888'));
+  const r2 = leadRun((dom) => (dom['ed-saNum'].value = 'SA-888'));
   check('D5b energy-department: saNum typed by user is stored', r2.after.saNum === 'SA-888');
   check('D5c energy-department: parseable non-ISO date shown ISO, stored unchanged', r.after.nextActionDate === '3/5/2027' && r.dom['ed-nextActionDate'].value === '2027-03-05', r.dom['ed-nextActionDate'].value);
 }

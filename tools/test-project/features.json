@@ -102,16 +102,6 @@
    "why": "part \"savings\" is not built yet: no check is written"
   },
   {
-   "id": "page.ems-leads-standalone",
-   "part": "other",
-   "what": "ems-leads.html (stand-alone page)",
-   "opened_by": "open ems-leads.html",
-   "must_show_answers": "",
-   "check": "tools/verify-test-project.js part other",
-   "state": "not covered",
-   "why": "part \"other\" is not built yet: no check is written"
-  },
-  {
    "id": "page.login",
    "part": "other",
    "what": "index.html login page",

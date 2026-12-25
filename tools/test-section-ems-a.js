@@ -1,5 +1,5 @@
 // tools/test-section-ems-a.js: SECTION TEST S15 part a (backlog 191c5db9, plan _context/research/2026-12-06-site-section-test-map.md row S15): the EMS view of energy-department.html.
-// Real UI clicks in headless Chromium, synthetic leads (tools/section-s15-common.js). Part b (tools/test-section-ems-b.js) runs the stand-alone ems-leads.html.
+// Real UI clicks in headless Chromium, synthetic leads (tools/section-s15-common.js).
 //   LOAD       open and reload: no write to any ems_* key; old-format leads stay as stored (page-load rewrite 672c4e65); the migration modal only offers.
 //   NUMBERS    stage columns, stat cards, sidebar counts and table rows equal the stored leads.      NO-EDIT  drawer Save with no edit changes nothing (9bf3b0e6).
 //   ONE EDIT   drag, drawer edit, activity, new lead, import (merge, skip, separate), field editor, client types: the diff is exactly that path in that key.
@@ -8,7 +8,7 @@
 // Run: CH_TMP_ROOT=<short scratch dir> NODE_PATH=<playwright node_modules> node tools/test-section-ems-a.js
 'use strict';
 const s15 = require('./section-s15-common.js');
-const { deletedOnly, DIFFS, ED, KEY, LEADS, NOW, REPO, SA, actDump, backupWith, bare, FKEY, TKEY, check, clone, closeDrawer, closeMigrate, common, confirmAction, diffNote, download, dragTo, emsPart, enter, errText, exportAndDelete, fmtK, fs, idx, installDialogs, leadsOf, lib, makeChecker, mk, noErr, noWrite, numbers, onlyIn, openDrawer, openEd, openFn, openSa, parseCsv, path, pick, quiet, reloadFn, run, rx, seed, setVal, short, sleep, st, tableChecks, val } = s15;
+const { deletedOnly, ED, KEY, LEADS, NOW, REPO, actDump, backupWith, bare, FKEY, TKEY, check, clone, closeDrawer, closeMigrate, common, confirmAction, download, dragTo, emsPart, enter, errText, exportAndDelete, fmtK, fs, idx, installDialogs, leadsOf, lib, makeChecker, mk, noErr, noWrite, numbers, onlyIn, openDrawer, openEd, parseCsv, path, pick, quiet, reloadFn, run, rx, seed, setVal, short, sleep, st, tableChecks, val } = s15;
 async function main(base) {
   const S = await lib.openApp('s15-ed', REPO, base);
   const P = S.page;
@@ -58,7 +58,8 @@ async function main(base) {
     await P.evaluate(() => emsOpenImport());
     const csv = 'Customer,City,Notes,Renewal,District Name\r\nAlpha Renamed Co,Elmwood,merge me,,\r\nTheta Import Co,Oakdale,"has, comma",4/1/2027,North\r\n,Nowhere,no company,,\r\nTheta Import Co,Pinecrest,second site,,\r\n';
     r = await actDump(S, async () => { await setVal(S, '#emsCsvPaste', csv); await sleep(350); });
-    check(noWrite(r) && /Found 4 rows and 5 columns/.test(await P.evaluate(() => document.getElementById('emsCsvStatus').textContent)), 'pasting a CSV shows the preview "Found 4 rows and 5 columns" and writes nothing');
+    const fileStatus = await P.evaluate(() => document.getElementById('emsCsvStatus').textContent + ' ' + document.getElementById('emsDupPreview').textContent);
+    check(noWrite(r) && /Found 4 rows and 5 columns/.test(fileStatus) && /no field is set: "District Name"/.test(fileStatus) && /1 row has no company name/.test(fileStatus), 'pasting a CSV shows the rows, the columns, the column with no field and the row with no company name, and writes nothing (' + fileStatus.replace(/\s+/g, ' ').slice(0, 260) + ')');
     r = await actDump(S, async () => { await P.locator('button[onclick="emsToggleFieldEditor()"]').click(); await sleep(250); });
     check(noWrite(r) && (await P.evaluate(() => document.getElementById('emsFieldEditor').style.display)) === 'block', 'opening the field editor writes nothing');
     r = await actDump(S, async () => { await setVal(S, '#emsNewFieldKey', 'district name'); await setVal(S, '#emsNewFieldLabel', 'District'); await P.locator('button[onclick="emsAddCustomField()"]').click(); await sleep(300); });
@@ -117,13 +118,42 @@ async function main(base) {
       check(w === leadsOf(await S.dump()).filter((l) => l.stage === 'Won').length, 'raw table: stage filter Won shows ' + w + ' row(s)');
       await P.selectOption('#emsRawStage', '');
       const rawDl = await download(S, () => P.locator('#emsRawModal button[onclick="emsExportCSV()"]').click());
-      check(parseCsv(rawDl.text).filter((x) => x.length > 1).length === n + 1, 'raw table Export CSV gives one row per stored lead');
+      const nRows = leadsOf(await S.dump()).reduce((sum, l) => sum + Math.max(1, (l.buildings || []).length), 0);
+      check(parseCsv(rawDl.text).filter((x) => x.length > 1).length === nRows + 1, 'raw table Export CSV gives one row per building (' + nRows + ')');
       r = await actDump(S, async () => { await P.locator('#emsRawBody tr').first().click(); await sleep(400); });
       check(noWrite(r) && (await P.evaluate(() => document.getElementById('emsLeadDrawer').classList.contains('open'))), 'raw table: a click on a row opens the lead drawer and writes nothing');
       await closeDrawer(S, ED);
       await P.evaluate(() => emsCloseRawTable());
     }
     await exportAndDelete(S, ED);
+    // ---- the day of a follow-up, and a stage with many leads ----
+    const dayText = await P.evaluate(() => [0, -1].map((n) => { const d = new Date(); d.setDate(d.getDate() + n); return localISODate(d); }));
+    const followUp = async (date) => {
+      await openDrawer(S, ED, 'syn2');
+      await setVal(S, '#ed-nextActionDate', date);
+      await P.locator(ED.save).click();
+      await sleep(300);
+      await closeDrawer(S, ED);
+      await P.click('.ems-ntab:has-text("Follow-ups")');
+      await sleep(200);
+      const shown = await P.evaluate(() => [...document.querySelectorAll('#emsFollowupStats .stat-val')].slice(0, 2).map((e) => e.textContent).join('/'));
+      await P.click(ED.pipeTab);
+      await sleep(200);
+      return shown + (await P.evaluate(() => (/⚠/.test(document.querySelector('.lead-card[data-lead-id="syn2"]').textContent) ? ' overdue card' : ' normal card')));
+    };
+    const dueToday = await followUp(dayText[0]), dueYesterday = await followUp(dayText[1]);
+    check(dueToday === '0/1 normal card' && dueYesterday === '1/0 overdue card', 'a follow-up is overdue the day after its date, not on it (today: ' + dueToday + '; yesterday: ' + dueYesterday + ')');
+    await P.evaluate(() => emsOpenImport());
+    await setVal(S, '#emsCsvPaste', 'Company,Stage\r\n' + Array.from({ length: 60 }, (_, i) => 'Many Test Co ' + i + ',Prospect').join('\r\n'));
+    await sleep(300);
+    await P.locator('#emsImportBtn').click();
+    await sleep(500);
+    const cardsShown = () => P.evaluate(() => { const b = document.querySelector('#estage-Prospect'); return b.querySelectorAll('.lead-card').length + ' ' + (b.querySelector('button') ? b.querySelector('button').textContent : 'no button'); });
+    const nProspect = leadsOf(await S.dump()).filter((l) => l.stage === 'Prospect').length;
+    const limited = await cardsShown();
+    r = await actDump(S, async () => { await P.locator('#estage-Prospect button').click(); await sleep(300); });
+    const allCards = await cardsShown();
+    check(noWrite(r) && nProspect >= 60 && limited === '50 Showing 50 of ' + nProspect + '. Show all' && allCards === nProspect + ' no button', 'a stage with ' + nProspect + ' leads shows 50 cards and a button for all of them (' + limited + ' -> ' + allCards + ')');
     // ---- Delete All ----
     await P.click(ED.tableTab);
     const nAll = leadsOf(await S.dump()).length;

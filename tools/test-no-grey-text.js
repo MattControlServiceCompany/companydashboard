@@ -9,7 +9,7 @@
 // (all stops agree -> that pole; stops disagree -> the average luminance of the stops decides). Saturated accent colors are allowed on any fill.
 // Every page walk puts a disabled button and a select on screen: a disabled button must be dashed + not-allowed + pole text;
 // a select's text must be the pole for its own fill.
-// Loads index.html, ems-leads.html and energy-department.html (home, projects list, one synthetic project on every tab)
+// Loads index.html and energy-department.html (home, projects list, one synthetic project on every tab)
 // headless, in Dark, Light, System-dark and System-light (stored choice 'system' + emulated OS scheme), then flips the OS
 // scheme live (no reload) and checks data-theme and chart text follow. SYNTHETIC data only. Run: node tools/test-no-grey-text.js [--verbose]
 const { launchBrowser } = require('./launch-browser.js');
@@ -150,7 +150,7 @@ function scanInPage() {
 // Runs in the page. Chart.js text colors (defaults + every live chart + one probe chart with no explicit colors) must be exactly #fff (dark) / #000 (light).
 function scanChartsInPage() {
   const bad = [];
-  if (typeof Chart === 'undefined') return bad; // page does not load Chart.js (index.html, ems-leads.html)
+  if (typeof Chart === 'undefined') return bad; // page does not load Chart.js (index.html)
   function norm(c) {
     if (c === undefined || c === null) return 'unset';
     const d = document.createElement('canvas').getContext('2d');
@@ -281,7 +281,7 @@ function scanChartsInPage() {
           bySig[k].n++;
         });
       };
-      for (const p of ['index.html', 'ems-leads.html']) {
+      for (const p of ['index.html']) {
         await page.goto(ROOT + p);
         await page.waitForTimeout(1200);
         await record(p);

@@ -56,7 +56,7 @@ function walk(dir, out) {
 }
 const files = ['app', 'computations', 'extraction', 'lib'].reduce((a, d) => walk(path.join(REPO, d), a), []);
 for (const name of fs.readdirSync(REPO)) {
-  if (/^(index|energy-department|ems-leads)\.html$|^(site-ui|feedback-widget)\.js$/.test(name)) files.push(path.join(REPO, name));
+  if (/^(index|energy-department)\.html$|^(site-ui|feedback-widget)\.js$/.test(name)) files.push(path.join(REPO, name));
 }
 for (const file of files) {
   const rel = path.relative(REPO, file);
@@ -96,7 +96,7 @@ for (const file of files) {
 }
 
 // 4. every page loads the shared module before sync-ui.js
-for (const page of ['index.html', 'energy-department.html', 'ems-leads.html']) {
+for (const page of ['index.html', 'energy-department.html']) {
   const html = fs.readFileSync(path.join(REPO, page), 'utf8');
   const a = html.indexOf('lib/formatting.js');
   const b = html.indexOf('app/sync-ui.js');

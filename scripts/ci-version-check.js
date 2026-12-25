@@ -12,7 +12,7 @@
  *
  * Checks:
  *   1. CH_VERSION literal in site-ui.js (repo root) is well-formed.
- *   2. Every ?v= tag in energy-department.html, index.html, ems-leads.html
+ *   2. Every ?v= tag in energy-department.html and index.html
  *      is the content hash of the file it names (asks stamp-version.py).
  *   3. RELEASE_NOTES[0].v in app/site-functions.js equals CH_VERSION exactly.
  *

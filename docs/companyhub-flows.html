@@ -183,7 +183,6 @@ var COMPONENTS = [
   { id: 'user',        col: 0, name: 'User (Browser)',      detail: 'Edge / Chrome',                cat: 'user' },
   { id: 'index',       col: 1, name: 'index.html',          detail: 'Login only — redirects to energy-department.html', cat: 'page' },
   { id: 'energy',      col: 1, name: 'energy-department',   detail: '13k lines, projects, bills, OCR. Top window is a shell; the app runs in a frame so an update swaps frames with no reload', cat: 'page' },
-  { id: 'ems',         col: 1, name: 'ems-leads',           detail: 'Kanban pipeline, CSV import',   cat: 'page' },
   { id: 'siteui',      col: 2, name: 'site-ui.js',          detail: 'Store, DashboardController, theme', cat: 'shared' },
   { id: 'sbmode',      col: 2, name: 'sidebar-mode.js',     detail: 'Left sidebar: full / icons only / hidden', cat: 'shared' },
   { id: 'sitecss',     col: 2, name: 'theme.css + theme.js', detail: 'Dark, Light, System theme; selects; disabled buttons', cat: 'shared' },
@@ -287,20 +286,20 @@ var FLOWS = [
   },
   {
     id: 'ems-pipeline', name: 'EMS lead pipeline', desc: 'Drag-and-drop Kanban board with 8 stages',
-    path: ['user','ems','ls'],
+    path: ['user','energy','ls'],
     steps: [
-      { from:'user', to:'ems', label:'User views pipeline or creates lead', detail:'Prospect > Contacted > Qualifying > Proposal > Negotiating > Won/Lost/On Hold.' },
-      { from:'ems', to:'ems', label:'Drag card to new stage column', detail:'dropToStage() updates lead.stage and updatedAt.' },
-      { from:'ems', to:'ls', label:'Saved to ems_leads_v1', detail:'All views re-render: pipeline, table, follow-ups, analytics.' },
+      { from:'user', to:'energy', label:'User views pipeline or creates lead', detail:'Prospect > Qualifying > Proposal > Won/Lost.' },
+      { from:'energy', to:'energy', label:'Drag card to new stage column', detail:'emsDropStage() updates lead.stage and updatedAt.' },
+      { from:'energy', to:'ls', label:'Saved to ems_leads_v1', detail:'All views re-render: pipeline, table, follow-ups, analytics.' },
     ]
   },
   {
     id: 'csv-import', name: 'EMS CSV import', desc: 'Import leads from CSV with auto-column mapping',
-    path: ['user','ems','ls'],
+    path: ['user','energy','ls'],
     steps: [
-      { from:'user', to:'ems', label:'User drops CSV file', detail:'openImportModal() shows drag-drop zone.' },
-      { from:'ems', to:'ems', label:'parseCSVPreview() auto-maps columns', detail:'Recognizes "company", "customer", "account", etc.' },
-      { from:'ems', to:'ls', label:'runImport() saves to ems_leads_v1', detail:'Each row becomes a lead, stage=Prospect.' },
+      { from:'user', to:'energy', label:'User drops CSV file', detail:'emsOpenImport() shows drag-drop zone.' },
+      { from:'energy', to:'energy', label:'EmsLeadsCsv.read() gives each column a field', detail:'The whole header must be a field label or a known header text. A column with no field is named.' },
+      { from:'energy', to:'ls', label:'emsRunImport() saves to ems_leads_v1', detail:'Rows of one company are buildings of one lead (merge). A new lead with no stage gets Prospect.' },
     ]
   },
   {
@@ -435,7 +434,7 @@ var FLOWS = [
     id: 'sbmode-flow', name: 'Sidebar mode', desc: 'Pin the left sidebar full, icons only, or hidden',
     path: ['user','energy','sbmode','ls'],
     steps: [
-      { from:'user', to:'energy', label:'User clicks the pin at the top of the sidebar and picks a mode in its 3-line menu', detail:'Open, Slim (1 icon wide), Collapsed (opens on hover). Same on energy-department.html and ems-leads.html.' },
+      { from:'user', to:'energy', label:'User clicks the pin at the top of the sidebar and picks a mode in its 3-line menu', detail:'Open, Slim (1 icon wide), Collapsed (opens on hover).' },
       { from:'energy', to:'sbmode', label:'SidebarMode.set(mode)', detail:'expanded | slim | collapsed. sidebar-mode.js loads in the page head and sets html[data-sb-mode] before the first paint; sidebar-rail.css does the layout.' },
       { from:'sbmode', to:'ls', label:'Saved to ch_sidebar_mode', detail:'localStorage copy for the first paint, DB.set copy (per user) so it follows the user to other browsers. No saved choice: expanded at 900 px and wider, collapsed below.' },
     ]

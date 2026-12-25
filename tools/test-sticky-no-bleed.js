@@ -5,7 +5,7 @@
 //   2. paints ABOVE the scrolled content (z-index / stacking) - elementsFromPoint inside the box never meets scrolled content first;
 //   3. is flush with the top of its scroll container when stuck - no strip above it where scrolled text shows.
 // The shared CSS lives in energy-department.html under "STICKY NO-BLEED STANDARD" (--z-sticky-col, --z-sticky-head, .ch-sticky-head).
-// The page walk loads index.html, ems-leads.html and energy-department.html (home, projects, every project tab with a synthetic
+// The page walk loads index.html and energy-department.html (home, projects, every project tab with a synthetic
 // project that has 30 bills, PDF / OCR with a synthetic bill set, Settings), scrolls EVERY scroll container (down, and sideways), and
 // checks every visible sticky / fixed element. Fail output: page | selector | reason. SYNTHETIC data only.
 // Run: node tools/test-sticky-no-bleed.js [--verbose]   (CH_GATE_BROWSER=firefox for Firefox; CH_STICKY_SHOTS=<dir> to save a screenshot of each failing page)
@@ -250,7 +250,7 @@ function scanInPage() {
 // (rgba / transparent / none). A tint goes in background-image over an opaque background-color.
 function staticStickyLint() {
   const bad = [];
-  const files = ['energy-department.html', 'ems-leads.html', 'index.html', 'feedback-widget.css', 'sidebar-rail.css', 'lib/theme.css'];
+  const files = ['energy-department.html', 'index.html', 'feedback-widget.css', 'sidebar-rail.css', 'lib/theme.css'];
   for (const d of ['app', 'lib']) for (const f of fs.readdirSync(path.join(ROOT, d))) if (/\.(js|css)$/.test(f)) files.push(d + '/' + f);
   let n = 0;
   for (const f of files) {
@@ -356,7 +356,7 @@ async function selfTest(page) {
     };
     const dirOk = (p) => { try { fs.mkdirSync(p, { recursive: true }); } catch (e) {} };
     if (SHOTS) dirOk(SHOTS);
-    for (const p of ['index.html', 'ems-leads.html']) {
+    for (const p of ['index.html']) {
       await page.goto(base + p);
       await page.waitForTimeout(1500);
       await record(p);

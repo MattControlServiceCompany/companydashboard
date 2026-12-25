@@ -5,7 +5,7 @@ const rd = (f) => fs.readFileSync(path.join(ROOT, f), 'utf8');
 let bad = 0;
 const ok = (c, m) => { if (!c) { bad++; console.log('FAIL', m); } else console.log('ok  ', m); };
 const em = rd('app/equipment-matrix.js'), es = rd('app/energy-savings.js'), cal = rd('app/calculators.js');
-const bud = rd('app/budget.js'), pe = rd('app/pricing-estimator.js'), sf = rd('app/site-functions.js'), ems = rd('ems-leads.html');
+const bud = rd('app/budget.js'), pe = rd('app/pricing-estimator.js'), sf = rd('app/site-functions.js'), ems = rd('energy-department.html');
 ok(em.indexOf(">about ' + fmt(Math.round(t.hpSu") > -1, 'D24: hpCell uses "about " not a tilde');
 ok(!/!bldg\) \{[^}]*Sequence[^}]*All Buildings/.test(em), 'D27: no Sequence-needs-one-building branch');
 ok(/class="card" style="flex-shrink:0"/.test(es), 'D35: matrix card does not shrink in the flex column');
