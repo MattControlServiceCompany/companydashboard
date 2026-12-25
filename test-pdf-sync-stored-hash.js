@@ -113,5 +113,21 @@ const check = async (name, fn) => { reqs = []; await fn(); pass++; console.log('
     assert.strictEqual(fulls(), 1);
   });
 
+  await check('P7 a key that leaves the store folder or cuts the address is refused before any storage request', async () => {
+    const get = (key) => handler({ httpMethod: 'GET', headers: { authorization: 'Bearer fake' }, queryStringParameters: { key } });
+    for (const key of ['../other/x', 'a/../../b', 'a/%2E%2E/b', 'a%2Fb', 'a/./b', '/a', 'a//b', 'a?b', 'a#b', 'a b', 'a%', { a: 1 }]) {
+      assert.strictEqual((await put(A, key)).statusCode, 400, 'PUT ' + JSON.stringify(key));
+      assert.strictEqual((await get(key)).statusCode, 400, 'GET ' + JSON.stringify(key));
+    }
+    const chunk = await handler({ httpMethod: 'PUT', headers: { authorization: 'Bearer fake' }, body: JSON.stringify({ key: 'doc-x', uploadId: '..', chunkIndex: 0, totalChunks: 2, chunkBase64: 'AA==', finalSha256: 'x' }) });
+    assert.strictEqual(chunk.statusCode, 400, 'the upload id is a part of the address too');
+    assert.strictEqual(reqs.length, 0);
+  });
+
+  await check('P8 each kind of key that the app writes is accepted', async () => {
+    for (const key of ['en_pdf_shared_0123456789abcdef', 'en_pdf_file_r1_28', 'pictures/1/abc', 'trend/1/b1/Air%20Handler%201/abc', 'backup/server_5Fone/abc'])
+      assert.strictEqual((await put(A, key)).statusCode, 200, key);
+  });
+
   console.log('pdf-sync stored hash: ' + pass + ' passed');
 })().catch((e) => { console.error(e); process.exit(1); });

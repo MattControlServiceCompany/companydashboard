@@ -163,6 +163,19 @@ function objectPath(key) {
   return String(key).replace(/^\/+/, '');
 }
 
+// The key goes into the address of the storage request, which carries the service key. Only the characters that the app writes are
+// accepted (letters, digits, "_", ".", "-", and "%20" in the trend keys), and no part that leaves the bucket ("..", also written as "%2E%2E").
+function isStorageKey(key) {
+  if (typeof key !== 'string' || !/^[A-Za-z0-9_.%-]+(\/[A-Za-z0-9_.%-]+)*$/.test(key)) return false;
+  return key.split('/').every((part) => {
+    try {
+      return !/^\.{1,2}$|[/\\?#]/.test(decodeURIComponent(part));
+    } catch (e) {
+      return false; // "%" that is not an encoded character
+    }
+  });
+}
+
 function stagingKey(uploadId, chunkIndex) {
   return `_staging/${encodeURIComponent(String(uploadId))}/${chunkIndex}`;
 }
@@ -289,6 +302,7 @@ async function handleGet(event) {
   const qs = event.queryStringParameters || {};
   const key = qs.key;
   if (!key) return respond(400, { error: 'Missing ?key=' });
+  if (!isStorageKey(key)) return respond(400, { error: 'This is not the key of a stored file' });
 
   if (qs.chunkIndex !== undefined) {
     const chunkIndex = Number(qs.chunkIndex);
@@ -362,6 +376,7 @@ async function handlePut(event, verifiedEmail) {
 
   const { key } = body;
   if (!key) return respond(400, { error: 'Missing key' });
+  if (!isStorageKey(key)) return respond(400, { error: 'This is not the key of a stored file' });
 
   if (body.uploadId !== undefined) {
     return await handleChunkedPut(key, body);
@@ -398,6 +413,7 @@ async function handleSmallPut(key, body) {
 async function handleChunkedPut(key, body) {
   const { uploadId, chunkIndex, totalChunks, chunkBase64, finalSha256, totalSize } = body;
   if (!uploadId) return respond(400, { error: 'Missing uploadId' });
+  if (!isStorageKey(uploadId)) return respond(400, { error: 'uploadId is not valid' });
   if (!Number.isInteger(chunkIndex) || chunkIndex < 0) {
     return respond(400, { error: 'chunkIndex must be a non-negative integer' });
   }
