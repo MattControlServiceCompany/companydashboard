@@ -2540,6 +2540,17 @@ async function siteResetAllMeterTableSettings() {
    site-ui.js delegates to this array and should NOT maintain its own copy.
 */
 var RELEASE_NOTES = [
+  { v: 'v2026.12.25.510', date: '2026-12-25', title: 'Full words on every page; late saves reach all users',
+    items: [
+      { type: 'fix', text: 'Tables, labels and messages use full words: Compliance, Recommended, Full Scope, Optional, per Year, Average, Quantity, Hours. Units and industry terms (kWh, VAV, AHU) stay short.' },
+      { type: 'fix', text: 'A save that ends a long time after your click (a large trend import, many pictures) goes to all users. Before, it stayed in one browser, and other users did not see some trends.' },
+      { type: 'feature', text: 'The Sync status panel lists saves that are only in this browser and has the button "Send to all users".' },
+      { type: 'fix', text: 'Savings tab, Service Proposal Measures: an option with no full estimate shows a dash and the reason, not $0.' },
+      { type: 'fix', text: 'Quarterly report, Year-to-Date table: the closing lines name their own quarters, and earlier months show the values of the newest presented report.' },
+      { type: 'fix', text: 'Utility Audit: the energy use per square foot of all buildings leaves out buildings with no floor area.' },
+      { type: 'fix', text: 'Scorecard and Environmental Impact: emissions above the baseline are shown as above, not as a saving.' },
+      { type: 'fix', text: 'A report that cannot be made shows the error. Names, addresses and schedules are always shown as plain text.' },
+    ] },
   { v: 'v2026.12.24.509', date: '2026-12-24', title: 'Reports of contract year 2 are ready for 2027',
     items: [
       { type: 'fix', text: 'Reports of 2027 and later: the contract projection shows the savings billed in each past contract year, not the target of that year. The chart adds the past years.' },
