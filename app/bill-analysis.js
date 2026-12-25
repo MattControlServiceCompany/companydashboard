@@ -11871,7 +11871,8 @@ function _clearExtractionState() {
 
 // Two bill rows of the same billing period (same start and same end).
 function _sameBillPeriod(rowA, rowB) {
-  return rowA.start === rowB.start && rowA.end === rowB.end;
+  // Two bills with no period are two bills: one never replaces the other.
+  return !!rowA.start && !!rowA.end && rowA.start === rowB.start && rowA.end === rowB.end;
 }
 // How many hand values the saves since the last message kept (mergeBillRow, lib/bill-row.js). Every save message of a
 // read bill ends with _handValuesKeptText(), which gives the words and starts the count again.
@@ -11898,8 +11899,10 @@ function _storeReadBill(meter, readRow, how) {
   }
   return !!storedRow;
 }
+// A bill with no start date goes to the end, where a user sees it.
 function _sortBills(meter) {
-  meter.bills.sort((x, y) => _parseISO(x.start) - _parseISO(y.start));
+  const timeOf = (row) => (row.start ? _parseISO(row.start).getTime() : Infinity);
+  meter.bills.sort((x, y) => (timeOf(x) === timeOf(y) ? 0 : timeOf(x) - timeOf(y)));
 }
 
 // Short text for the main-page duplicate strip: names the first 2 differing fields with both values.

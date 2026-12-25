@@ -571,6 +571,22 @@ async function main() {
     check('1 customer: assigned', one.projId === 1 && one.meterId === 'mb1', String(one.projId));
   });
 
+  await section('saved bills: no period, and date order', async () => {
+    const s3 = makeSandbox();
+    const f3 = fixture(s3);
+    const saved = (id, start, end) => bill({ id, AccountNumber: '900123', Commodity: 'Gas', BillingPeriodStart: start, BillingPeriodEnd: end });
+    s3.__saved = [saved('later', '03/01/2026', '03/31/2026'), saved('blank1', '', ''), saved('earlier', '01/01/2026', '01/31/2026'), saved('blank2', '', '')];
+    vm.runInContext('var __said = []; showToast = function (text) { __said.push(text); }; __store.en_pdf_bills = __saved;', s3);
+    await s3.autoAssignAllSavedBills(1);
+    check('assigned bills are in date order', f3.gas.bills.map((row) => row.start).join() === '2026-01-01,2026-03-01', f3.gas.bills.map((row) => row.start).join());
+    check('a bill with no period stays in Saved Bills', !s3.__saved[1].projId && !s3.__saved[3].projId);
+    check('the message gives the count and the reason', /2 skipped \(no billing period on the bill\)/.test(s3.__said.join('|')), s3.__said.join('|'));
+    // Two read bills with no period, saved on one meter: two rows, at the end of the list.
+    s3.__meter = { bills: [{ id: 'r1', start: '2026-02-01', end: '2026-02-28' }] };
+    vm.runInContext("_storeReadBill(__meter, { id: 'n1', start: '', end: '', totalCost: '10' }, 'overwrite'); _storeReadBill(__meter, { id: 'n2', start: '', end: '', totalCost: '20' }, 'overwrite'); _storeReadBill(__meter, { id: 'r0', start: '2026-01-01', end: '2026-01-31' }, 'overwrite');", s3);
+    check('two bills with no period are two rows, after the dated rows', s3.__meter.bills.map((row) => row.id).join() === 'r0,r1,n1,n2', s3.__meter.bills.map((row) => row.id).join());
+  });
+
   if (failures) {
     console.log('\n' + failures + ' FAILED');
     process.exit(1);

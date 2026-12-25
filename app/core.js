@@ -4578,10 +4578,10 @@ function cleanupOrphanedBills(projId) {
   renderProjSavedBills(projId);
 }
 
-// The ONE rule for "this billing period is already on the meter" (same start and end). Used by
+// "This billing period is already on the meter" (_sameBillPeriod, app/bill-analysis.js). Used by
 // autoAssignAllSavedBills and assignSavedBillFromProj.
 function _meterHasPeriod(meter, billRow) {
-  return (meter.bills || []).some((r) => r.start === billRow.start && r.end === billRow.end);
+  return (meter.bills || []).some((storedRow) => _sameBillPeriod(storedRow, billRow));
 }
 
 // #141: Auto-assign all unassigned saved bills using findMeterMatch
@@ -4622,6 +4622,12 @@ async function autoAssignAllSavedBills(projId) {
       skipped++;
       continue;
     }
+    // A bill with no period cannot be put in a month: it stays in Saved Bills for a manual pick.
+    if (!bill.start || !bill.end) {
+      skipped++;
+      skipReasons.add('no billing period on the bill');
+      continue;
+    }
     if (!meter.bills) meter.bills = [];
     // A billing period already on this meter is never added a second time.
     if (_meterHasPeriod(meter, bill)) {
@@ -4629,6 +4635,7 @@ async function autoAssignAllSavedBills(projId) {
       continue;
     }
     meter.bills.push(bill);
+    _sortBills(meter);
     sb.projId = match.projId;
     sb.bldgId = match.bldgId;
     sb.meterId = match.meterId;
@@ -4701,6 +4708,7 @@ async function assignSavedBillFromProj(billId, projId) {
   }
   if (!m.bills) m.bills = [];
   m.bills.push(bill);
+  _sortBills(m);
   saveUtilityData(projId);
 
   // Mark saved bill as assigned so it won't appear as unassigned elsewhere
