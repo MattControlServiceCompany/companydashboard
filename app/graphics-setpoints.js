@@ -2635,13 +2635,6 @@ function egfxExport(projId) {
     return;
   }
 
-  const esc = function (v) {
-    if (v == null) return '';
-    const s = String(v);
-    if (/[",\n\r]/.test(s)) return '"' + s.replace(/"/g, '""') + '"';
-    return s;
-  };
-
   const lines = [];
 
   lines.push('KPI,Value');
@@ -2655,13 +2648,13 @@ function egfxExport(projId) {
   kpis.forEach(([id, label]) => {
     const el = document.getElementById(id);
     if (!el) return;
-    lines.push(`${esc(label)},${esc(el.textContent.trim())}`);
+    lines.push(`${csvCell(label)},${csvCell(el.textContent.trim())}`);
   });
 
   lines.push('');
   lines.push('Annual Summary by Year');
   Array.from(table.querySelectorAll('tr')).forEach((tr) => {
-    const cells = Array.from(tr.querySelectorAll('th,td')).map((c) => esc(c.textContent.trim()));
+    const cells = Array.from(tr.querySelectorAll('th,td')).map((c) => csvCell(c.textContent.trim()));
     lines.push(cells.join(','));
   });
 

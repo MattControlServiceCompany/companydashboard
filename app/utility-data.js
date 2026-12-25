@@ -5729,18 +5729,11 @@ function _doExport() {
   }
   if (wantCsv) {
     const headers = metaFields.concat(billFields);
-    const esc = function (v) {
-      if (v == null) return '';
-      if (typeof v === 'object') v = JSON.stringify(v);
-      const s = String(v);
-      if (/[",\n\r]/.test(s)) return '"' + s.replace(/"/g, '""') + '"';
-      return s;
-    };
     const csvLines = [headers.join(',')].concat(
       rows.map(function (r) {
         return headers
           .map(function (h) {
-            return esc(r[h]);
+            return csvCell(r[h] !== null && typeof r[h] === 'object' ? JSON.stringify(r[h]) : r[h]);
           })
           .join(',');
       }),
@@ -5771,13 +5764,6 @@ function _exportTriggerDownload(blob, filename) {
  * way the rest of the app does). Reuses _exportTriggerDownload for
  * the actual file download — no new download mechanism.
  * ============================================================ */
-function _csvEscField(v) {
-  if (v === null || v === undefined) return '';
-  const s = String(v);
-  if (/[",\r\n]/.test(s)) return '"' + s.replace(/"/g, '""') + '"';
-  return s;
-}
-
 // US state 2-letter codes (incl. DC) — used only to force-uppercase a state
 // token inside an exported address string. Never mutates stored data.
 const _US_STATE_CODES = new Set([
@@ -5906,9 +5892,9 @@ function exportAllBuildingsCSV() {
   bldgRows.sort(function (a, b) {
     return a.projName.localeCompare(b.projName) || a.bldgName.localeCompare(b.bldgName);
   });
-  const rows = [headers.map(_csvEscField).join(',')].concat(
+  const rows = [headers.map((header) => csvCell(header)).join(',')].concat(
     bldgRows.map(function (r) {
-      return r.cells.map(_csvEscField).join(',');
+      return r.cells.map((cell) => csvCell(cell)).join(',');
     }),
   );
   _exportTriggerDownload(new Blob([rows.join('\r\n')], { type: 'text/csv' }), 'companyhub-buildings-export.csv');
@@ -6091,9 +6077,9 @@ function exportAllMetersCSV() {
       a.provider.localeCompare(b.provider)
     );
   });
-  const rows = [headers.map(_csvEscField).join(',')].concat(
+  const rows = [headers.map((header) => csvCell(header)).join(',')].concat(
     meterRows.map(function (r) {
-      return r.cells.map(_csvEscField).join(',');
+      return r.cells.map((cell) => csvCell(cell)).join(',');
     }),
   );
   _exportTriggerDownload(new Blob([rows.join('\r\n')], { type: 'text/csv' }), 'companyhub-meters-export.csv');

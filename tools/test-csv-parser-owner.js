@@ -60,6 +60,14 @@ t('csvCell: delimiter argument', () => {
   assert.strictEqual(sb.csvCell('a;b', ';'), '"a;b"');
   assert.strictEqual(sb.csvCell('a,b', ';'), 'a,b');
 });
+t('csvCell: a text that a spreadsheet would run as a formula gets an apostrophe; numbers, phone numbers and plain text do not', () => {
+  ['=1+1', '@SUM(A1)', '\t=1', '+HYPERLINK("x")', "-2+cmd|' /C x'!A0"].forEach((text) => assert.ok(/^"?'/.test(sb.csvCell(text)), text));
+  ['-12.5', '+1 (2) 3-4', '-', '- none', '-10 F', 'a=b', -4].forEach((text) => assert.strictEqual(sb.csvCell(text), String(text)));
+});
+t('round trip: a formula text comes back as it was', () => {
+  const cells = ['=1+1', '@x', '+f(a)', "'quoted'", "-2+cmd|'x'!A0", "'"];
+  eq(sb.csvParseText(cells.map((cell) => sb.csvCell(cell)).join(',') + '\n1')[0], cells);
+});
 t('round trip: writer then reader gives the same cells', () => {
   const cells = ['plain', 'a,b', 'say "hi"', 'l1\nl2', ' lead and trail ', '', '5" pipe', '12/1/2026, 3:00:00 PM'];
   const line = cells.map((c) => sb.csvCell(c)).join(',');
@@ -111,6 +119,10 @@ t('ratchet: no hand-written quote-state loop (inQ / inQuote) outside the owner a
     if (r === 'lib/csv-parser.js' || QUOTE_LOOP_OK.indexOf(r) >= 0) return;
     if (/\binQ(?:uote)?\b/.test(fs.readFileSync(f, 'utf8'))) bad.push(r);
   });
+  assert.deepStrictEqual(bad, []);
+});
+t('ratchet: no second CSV cell writer (doubled quote marks) outside the owner', () => {
+  const bad = files.filter((f) => rel(f) !== 'lib/csv-parser.js' && fs.readFileSync(f, 'utf8').includes(`.replace(/"/g, '""')`)).map(rel);
   assert.deepStrictEqual(bad, []);
 });
 t('ratchet: the old splitter names are gone from app/ lib/ tools/', () => {
