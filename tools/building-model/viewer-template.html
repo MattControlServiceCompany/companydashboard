@@ -1,0 +1,230 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Building model</title>
+<style>
+*{box-sizing:border-box}
+html,body{margin:0;height:100%;font-family:Segoe UI,Arial,sans-serif;font-size:13px;color:#1b2430;background:#f5f6f8}
+#app{display:grid;grid-template-rows:auto auto 1fr;height:100vh;min-width:1000px}
+header{padding:8px 14px 4px;background:#fff;border-bottom:1px solid #d5d9df}
+header h1{margin:0;font-size:18px;font-weight:600}
+header p{margin:2px 0 0;color:#445063;font-size:12px}
+#bar{display:flex;gap:12px;align-items:center;padding:6px 14px;background:#fff;border-bottom:1px solid #d5d9df;flex-wrap:nowrap}
+#bar label{font-weight:600;white-space:nowrap}
+#bar select,#bar button,.tabs button,#target{font:inherit;color:#1b2430;padding:4px 8px;border:1px solid #9aa3af;border-radius:4px;background:#fff;cursor:pointer}
+#bar input[type=range]{flex:1;min-width:120px}
+#when{font-weight:600;min-width:205px;white-space:nowrap}
+#main{display:grid;grid-template-columns:1fr 440px;min-height:0}
+#left{position:relative;min-width:0;min-height:0}
+#view{width:100%;height:100%;display:block;cursor:grab}
+#legend{position:absolute;left:12px;bottom:10px;background:rgba(255,255,255,.94);border:1px solid #d5d9df;border-radius:4px;padding:6px 8px;font-size:12px}
+#legend canvas{display:block;margin:3px 0}
+#hint{position:absolute;right:12px;bottom:10px;font-size:12px;color:#445063;background:rgba(255,255,255,.9);padding:3px 6px;border-radius:4px}
+#tip{position:absolute;pointer-events:none;background:#1b2430;color:#fff;padding:4px 7px;border-radius:4px;font-size:12px;display:none;white-space:nowrap}
+#right{background:#fff;border-left:1px solid #d5d9df;display:grid;grid-template-rows:auto 1fr;min-height:0}
+.tabs{display:flex;gap:6px;padding:8px 10px 0;border-bottom:1px solid #d5d9df}
+.tabs button{border-bottom:none;border-radius:4px 4px 0 0;background:#eef0f3}
+.tabs button.on{background:#fff;font-weight:600;border-color:#1f4e79;color:#1f4e79}
+.pane{display:none;overflow-y:auto;padding:8px 12px 10px;min-height:0}
+.pane.on{display:block}
+h2{font-size:15px;margin:0 0 4px}
+h3{font-size:13px;margin:8px 0 2px}
+table{border-collapse:collapse;width:100%}
+td,th{padding:2px 4px;text-align:left;vertical-align:top;border-bottom:1px solid #eceef1}
+td.n,th.n{text-align:right;white-space:nowrap}
+tr.name td{border-bottom:0;font-weight:600;padding-top:6px}
+.src{color:#5a6577;font-size:11px}
+.note{color:#445063;font-size:12px;margin:4px 0}
+.chart{width:100%;height:150px;display:block}
+.key{display:flex;gap:12px;flex-wrap:wrap;font-size:12px;margin:2px 0}
+.key span i{display:inline-block;width:16px;height:0;border-top:3px solid;margin-right:4px;vertical-align:middle}
+.key span i.d{border-top-style:dashed;border-top-width:2px}
+.key span b{display:inline-block;width:11px;height:11px;margin-right:4px;vertical-align:middle}
+.yes{color:#1a6b2f;font-weight:600}.no{color:#a11b1b;font-weight:600}
+.verdict{font-weight:600;margin:6px 0 8px 0}
+</style>
+</head>
+<body>
+<div id="app">
+<header><h1 id="title"></h1><p id="sub"></p></header>
+<div id="bar">
+ <label for="color">Color by</label>
+ <select id="color">
+  <option value="tm">Zone temperature, measured</option>
+  <option value="ts">Zone temperature, model</option>
+  <option value="td">Zone temperature, model minus measured</option>
+  <option value="fm">Airflow, measured (percent of cooling maximum)</option>
+  <option value="fs">Airflow, model (percent of cooling maximum)</option>
+ </select>
+ <button id="play">Play</button>
+ <button id="back">Hour back</button><button id="fwd">Hour forward</button>
+ <input id="time" type="range" min="0" max="8759" step="1" value="5000" aria-label="Time">
+ <span id="when"></span>
+ <button id="reset">Reset view</button>
+</div>
+<div id="main">
+ <div id="left"><canvas id="view"></canvas>
+  <div id="legend"><div id="legname"></div><canvas id="legbar" width="220" height="12"></canvas><div style="display:flex;justify-content:space-between"><span id="lmin"></span><span id="lmid"></span><span id="lmax"></span></div>
+   <div style="margin-top:3px"><b style="display:inline-block;width:11px;height:11px;background:#c9ccd1;vertical-align:middle"></b> No value this hour &nbsp; <b style="display:inline-block;width:11px;height:11px;background:#e3e5e8;border:1px solid #b9bec6;vertical-align:middle"></b> Building without a zone</div></div>
+  <div id="hint">Drag to turn. Wheel to zoom. Click a zone.</div><div id="tip"></div></div>
+ <div id="right">
+  <div class="tabs"><button data-t="zone" class="on">Zone</button><button data-t="check">Check by month</button><button data-t="whatif">What-if runs</button></div>
+  <div style="min-height:0;display:grid">
+  <div id="zone" class="pane on"></div>
+  <div id="check" class="pane"></div>
+  <div id="whatif" class="pane"></div>
+  </div>
+ </div>
+</div>
+</div>
+<script id="data" type="application/json">/*DATA*/null</script>
+<script>
+"use strict";
+const D = JSON.parse(document.getElementById('data').textContent);
+const NZ = D.zones.length, NH = 8760, T0 = Date.UTC(2025, 11, 1, 0);
+const MEAS = '#1f4e79', MODEL = '#d95f02', GREY = '#6b7480';
+function dec(b){const s=atob(b),n=s.length>>1,a=new Int16Array(n);for(let i=0;i<n;i++)a[i]=((s.charCodeAt(2*i)|(s.charCodeAt(2*i+1)<<8))<<16)>>16;return a;}
+const S = {}; for (const k in D.series) S[k] = dec(D.series[k]);
+function val(k, zi, h){const v=S[k][zi*NH+h];return v===-32768?null:v/10;}
+function when(h){const d=new Date(T0+h*36e5);const p=n=>String(n).padStart(2,'0');return ['Sunday','Monday','Tuesday','Wednesday','Thursday','Friday','Saturday'][d.getUTCDay()]+' '+d.getUTCFullYear()+'-'+p(d.getUTCMonth()+1)+'-'+p(d.getUTCDate())+' '+p(d.getUTCHours())+':00';}
+const st = {h: 5000, zi: -1, color: 'tm', az: 0, el: 55 * Math.PI / 180, zoom: 1};
+// ---- geometry
+let x0=1e9,x1=-1e9,y0=1e9,y1=-1e9;
+for (const r of D.footprint){x0=Math.min(x0,r[0]);x1=Math.max(x1,r[2]);y0=Math.min(y0,r[1]);y1=Math.max(y1,r[3]);}
+const CX=(x0+x1)/2, CY=(y0+y1)/2, SPAN=Math.max(x1-x0,y1-y0), ZH=20;
+const view=document.getElementById('view'), ctx=view.getContext('2d');
+let W=0,Hh=0,SC=1;
+function size(){const r=view.getBoundingClientRect(),dpr=window.devicePixelRatio||1;W=r.width;Hh=r.height;view.width=Math.round(W*dpr);view.height=Math.round(Hh*dpr);ctx.setTransform(dpr,0,0,dpr,0,0);SC=Math.min(W,Hh)/SPAN*0.95*st.zoom;}
+function proj(x,y,z){const c=Math.cos(st.az),s=Math.sin(st.az),xr=(x-CX)*c-(y-CY)*s,yr=(x-CX)*s+(y-CY)*c;return [W/2+SC*xr,Hh/2-SC*(yr*Math.sin(st.el)+z*Math.cos(st.el)),yr];}
+function unproj(X,Y){const xr=(X-W/2)/SC,yr=(Hh/2-Y)/(SC*Math.sin(st.el)),c=Math.cos(st.az),s=Math.sin(st.az);return [CX+xr*c+yr*s,CY-xr*s+yr*c];}
+// ---- color
+function mix(a,b,t){return [0,1,2].map(i=>Math.round(a[i]+(b[i]-a[i])*t));}
+function ramp(stops,t){t=Math.max(0,Math.min(1,t));const n=stops.length-1,i=Math.min(n-1,Math.floor(t*n));return mix(stops[i],stops[i+1],t*n-i);}
+const DIV=[[33,102,172],[146,197,222],[247,247,247],[244,165,130],[178,24,43]], SEQ=[[237,248,251],[153,216,201],[44,162,95],[0,88,36]];
+const MODES={tm:{name:'Zone temperature, measured (°F)',lo:64,hi:80,stops:DIV,unit:'°F'},ts:{name:'Zone temperature, model (°F)',lo:64,hi:80,stops:DIV,unit:'°F'},
+ td:{name:'Model minus measured (°F)',lo:-6,hi:6,stops:DIV,unit:'°F'},fm:{name:'Airflow, measured (% of cooling maximum)',lo:0,hi:100,stops:SEQ,unit:'%'},fs:{name:'Airflow, model (% of cooling maximum)',lo:0,hi:100,stops:SEQ,unit:'%'}};
+function zoneValue(zi,h,mode){const z=D.zones[zi];
+ if(mode==='tm')return val('temp_measured_f',zi,h); if(mode==='ts')return val('temp_model_f',zi,h);
+ if(mode==='td'){const a=val('temp_model_f',zi,h),b=val('temp_measured_f',zi,h);return a===null||b===null?null:a-b;}
+ const mx=z.set.max_cool?z.set.max_cool[0]:null,v=val(mode==='fm'?'flow_measured_cfm':'flow_model_cfm',zi,h);return v===null||!mx?null:100*v/mx;}
+function colorOf(v,mode){if(v===null)return [201,204,209];const m=MODES[mode];return ramp(m.stops,(v-m.lo)/(m.hi-m.lo));}
+const rgb=(c,k)=>'rgb('+c.map(x=>Math.round(x*(k||1))).join(',')+')';
+// ---- draw
+let shapes=[];
+function draw(){size();ctx.clearRect(0,0,W,Hh);
+ ctx.fillStyle='#e3e5e8';ctx.strokeStyle='#e3e5e8';
+ for(const r of D.footprint){const p=[proj(r[0],r[1],0),proj(r[2],r[1],0),proj(r[2],r[3],0),proj(r[0],r[3],0)];ctx.beginPath();p.forEach((q,i)=>i?ctx.lineTo(q[0],q[1]):ctx.moveTo(q[0],q[1]));ctx.closePath();ctx.fill();ctx.stroke();}
+ shapes=[];
+ D.zones.forEach((z,zi)=>{const col=colorOf(zoneValue(zi,st.h,st.color),st.color);z.polys.forEach(pts=>{let d=0;pts.forEach(p=>{d+=proj(p[0],p[1],0)[2];});shapes.push({zi,pts,col,d:d/pts.length});});});
+ shapes.sort((a,b)=>b.d-a.d);
+ const c=Math.cos(st.az),s=Math.sin(st.az);
+ for(const sh of shapes){const n=sh.pts.length,sel=sh.zi===st.zi;
+  for(let i=0;i<n;i++){const a=sh.pts[i],b=sh.pts[(i+1)%n],nx=b[1]-a[1],ny=-(b[0]-a[0]);if(nx*s+ny*c<0){const q=[proj(a[0],a[1],0),proj(b[0],b[1],0),proj(b[0],b[1],ZH),proj(a[0],a[1],ZH)];ctx.beginPath();q.forEach((p,j)=>j?ctx.lineTo(p[0],p[1]):ctx.moveTo(p[0],p[1]));ctx.closePath();ctx.fillStyle=rgb(sh.col,0.72);ctx.fill();}}
+  ctx.beginPath();sh.top=sh.pts.map(p=>proj(p[0],p[1],ZH));sh.top.forEach((p,j)=>j?ctx.lineTo(p[0],p[1]):ctx.moveTo(p[0],p[1]));ctx.closePath();ctx.fillStyle=rgb(sh.col);ctx.fill();ctx.lineWidth=sel?2.5:0.7;ctx.strokeStyle=sel?'#111':'#5d6673';ctx.stroke();}
+ // north arrow
+ const o=[46,46],nv=[-Math.sin(st.az),-Math.cos(st.az)*Math.sin(st.el)];ctx.strokeStyle='#1b2430';ctx.fillStyle='#1b2430';ctx.lineWidth=2;ctx.beginPath();ctx.moveTo(o[0]-nv[0]*14,o[1]-nv[1]*14);ctx.lineTo(o[0]+nv[0]*22,o[1]+nv[1]*22);ctx.stroke();ctx.font='600 13px Segoe UI,Arial';ctx.textAlign='center';ctx.textBaseline='middle';ctx.fillText('North',o[0]+nv[0]*36,o[1]+nv[1]*36);
+ document.getElementById('when').textContent=when(st.h);}
+function inside(p,X,Y){let r=false;for(let i=0,j=p.length-1;i<p.length;j=i++){if((p[i][1]>Y)!==(p[j][1]>Y)&&X<(p[j][0]-p[i][0])*(Y-p[i][1])/(p[j][1]-p[i][1])+p[i][0])r=!r;}return r;}
+function pick(X,Y){for(let i=shapes.length-1;i>=0;i--)if(shapes[i].top&&inside(shapes[i].top,X,Y))return shapes[i].zi;
+ const g=unproj(X,Y);for(const r of D.footprint)if(g[0]>=r[0]&&g[0]<=r[2]&&g[1]>=r[1]&&g[1]<=r[3])return D.zones.findIndex(z=>!z.polys.length);return -1;}
+function legend(){const m=MODES[st.color],c=document.getElementById('legbar'),g=c.getContext('2d');for(let x=0;x<220;x++){g.fillStyle=rgb(ramp(m.stops,x/219));g.fillRect(x,0,1,12);}
+ document.getElementById('legname').textContent=m.name;document.getElementById('lmin').textContent=m.lo+(st.color==='td'?' or less':'');document.getElementById('lmid').textContent=(m.lo+m.hi)/2;document.getElementById('lmax').textContent=m.hi+' or more';}
+// ---- charts
+function prep(cv){const r=cv.getBoundingClientRect(),dpr=window.devicePixelRatio||1;cv.width=Math.round(r.width*dpr);cv.height=Math.round(r.height*dpr);const g=cv.getContext('2d');g.setTransform(dpr,0,0,dpr,0,0);g.clearRect(0,0,r.width,r.height);g.font='11px Segoe UI,Arial';return [g,r.width,r.height];}
+function nice(lo,hi){if(lo===hi){lo-=1;hi+=1;}const span=hi-lo,step=Math.pow(10,Math.floor(Math.log10(span/4)));const f=span/4/step,s=(f>5?10:f>2?5:f>1?2:1)*step;return [Math.floor(lo/s)*s,Math.ceil(hi/s)*s,s];}
+function axes(g,w,h,lo,hi,s,unit){const L=44,R=8,T=8,B=20;g.strokeStyle='#d5d9df';g.fillStyle='#1b2430';g.lineWidth=1;g.textAlign='right';g.textBaseline='middle';
+ for(let v=lo;v<=hi+1e-9;v+=s){const y=T+(h-T-B)*(1-(v-lo)/(hi-lo));g.beginPath();g.moveTo(L,y);g.lineTo(w-R,y);g.stroke();g.fillText((Math.abs(v)>=1000?Math.round(v).toLocaleString('en-US'):+v.toFixed(1))+'',L-4,y);}
+ return {L,R,T,B,y:v=>T+(h-T-B)*(1-(v-lo)/(hi-lo))};}
+function lineChart(cv,h0,n,series,mark){const [g,w,h]=prep(cv);let lo=1e9,hi=-1e9;for(const s of series)for(let i=0;i<n;i++){const v=s.get(h0+i);if(v!==null){lo=Math.min(lo,v);hi=Math.max(hi,v);}}
+ if(lo>hi){g.fillStyle='#445063';g.textAlign='center';g.fillText('No values in this week',w/2,h/2);return;}
+ const [a,b,s]=nice(lo,hi),ax=axes(g,w,h,a,b,s),X=i=>ax.L+(w-ax.L-ax.R)*i/(n-1);
+ g.textAlign='center';g.textBaseline='top';g.fillStyle='#1b2430';
+ for(let i=0;i<n;i++){const d=new Date(T0+(h0+i)*36e5);if(d.getUTCHours()===0){g.strokeStyle='#eceef1';g.beginPath();g.moveTo(X(i),ax.T);g.lineTo(X(i),h-ax.B);g.stroke();g.fillText((d.getUTCMonth()+1)+'/'+d.getUTCDate(),X(i)+ (w-ax.L-ax.R)/14,h-ax.B+4);}}
+ for(const q of series){g.strokeStyle=q.color;g.lineWidth=q.dash?1.2:1.6;g.setLineDash(q.dash?[4,3]:[]);g.beginPath();let pen=false;for(let i=0;i<n;i++){const v=q.get(h0+i);if(v===null){pen=false;continue;}const x=X(i),y=ax.y(v);pen?g.lineTo(x,y):g.moveTo(x,y);pen=true;}g.stroke();}
+ g.setLineDash([]);if(mark>=h0&&mark<h0+n){g.strokeStyle='#111';g.lineWidth=1;g.beginPath();g.moveTo(X(mark-h0),ax.T);g.lineTo(X(mark-h0),h-ax.B);g.stroke();}}
+function barChart(cv,labels,a,b){const [g,w,h]=prep(cv);const hi=Math.max(1,...a,...b),[lo2,hi2,s]=nice(0,hi),ax=axes(g,w,h,0,hi2,s),bw=(w-ax.L-ax.R)/labels.length;
+ g.textAlign='center';g.textBaseline='top';labels.forEach((l,i)=>{const x=ax.L+bw*i;g.fillStyle=MEAS;g.fillRect(x+bw*0.12,ax.y(a[i]),bw*0.36,h-ax.B-ax.y(a[i]));g.fillStyle=MODEL;g.fillRect(x+bw*0.52,ax.y(b[i]),bw*0.36,h-ax.B-ax.y(b[i]));g.fillStyle='#1b2430';g.fillText(l,x+bw/2,h-ax.B+4);});}
+// ---- panels
+const fmt=(v,d)=>v===null||v===undefined?'No value':(+v).toLocaleString('en-US',{maximumFractionDigits:d===undefined?1:d,minimumFractionDigits:d===undefined?1:d});
+const NAMES={occupied_cooling:'Occupied cooling set point',occupied_heating:'Occupied heating set point',unoccupied_cooling:'Unoccupied cooling set point',unoccupied_heating:'Unoccupied heating set point',max_cool:'Cooling maximum airflow',max_heat:'Heating maximum airflow',occ_min:'Occupied minimum airflow',unocc_min:'Unoccupied minimum airflow'};
+function zonePanel(){const el=document.getElementById('zone');if(st.zi<0){el.innerHTML='<h2>No zone selected</h2><p class="note">Click a zone in the picture. The gray floor is the building area without a zone in the WebCTRL graphics: click it to see its parts.</p>';return;}
+ const z=D.zones[st.zi],h=st.h;let t='<h2>'+z.name+'</h2><table>';
+ t+='<tr><td>Area of the building</td><td>'+(z.part||'')+'</td></tr>';
+ if(z.tag)t+='<tr><td>Box tag</td><td>'+z.tag+' ('+(z.kind==='vav'?'variable volume box with hot water reheat':z.kind)+')</td></tr>';
+ if(z.boxes&&z.boxes.length)t+='<tr><td>Boxes</td><td>'+z.boxes.join('; ')+'</td></tr>';
+ if(!z.polys.length)t+='<tr><td>Parts of the gray floor</td><td>'+D.zones.map((q,i)=>q.polys.length?'':i===st.zi?'<b>'+q.name+'</b>':'<a href="#" onclick="twin.select('+i+');return false;">'+q.name+'</a>').filter(q=>q).join('<br>')+'</td></tr>';
+ t+='<tr><td>Air handler</td><td>'+(z.ahu||'None')+(z.ideal&&D.systems==='real'?' — model gives the cooling that the room needs':'')+'</td></tr>';
+ t+='<tr><td>Floor area</td><td>'+fmt(z.area,0)+' ft² <span class="src">('+(z.polys.length?'floor plan graphic, scale from the gross area':'estimate from the airflow settings')+')</span></td></tr>';
+ const sp=k=>z.set[k]?fmt(z.set[k][0],0):'No value';
+ if(Object.keys(z.set).length){t+='<tr><td>Set points, WebCTRL</td><td>Occupied '+sp('occupied_heating')+' to '+sp('occupied_cooling')+' °F; unoccupied '+sp('unoccupied_heating')+' to '+sp('unoccupied_cooling')+' °F</td></tr>';
+  if(z.set.max_cool)t+='<tr><td>Airflow settings, WebCTRL</td><td>Cooling maximum '+sp('max_cool')+' cfm; heating maximum '+sp('max_heat')+' cfm; occupied minimum '+sp('occ_min')+' cfm</td></tr>';}
+ t+='</table><h3>'+when(h)+'</h3><table><tr><th></th><th class="n">Measured</th><th class="n">Model</th></tr>';
+ t+='<tr><td>Zone temperature (°F)</td><td class="n">'+fmt(val('temp_measured_f',st.zi,h))+'</td><td class="n">'+fmt(val('temp_model_f',st.zi,h))+'</td></tr>';
+ t+='<tr><td>Airflow (cfm)</td><td class="n">'+fmt(val('flow_measured_cfm',st.zi,h),0)+'</td><td class="n">'+fmt(val('flow_model_cfm',st.zi,h),0)+'</td></tr>';
+ t+='<tr><td>Set points in effect (°F)</td><td class="n">'+fmt(val('heat_setpoint_f',st.zi,h))+' to '+fmt(val('cool_setpoint_f',st.zi,h))+'</td><td class="n">Same</td></tr>';
+ t+='<tr><td>Outdoor air (°F)</td><td class="n" colspan="2">'+fmt(S.outdoor_f[h]/10)+' (weather file)</td></tr></table>';
+ t+='<h3>Zone temperature, 7 days (°F)</h3><div class="key"><span><i style="border-color:'+MEAS+'"></i>Measured</span><span><i style="border-color:'+MODEL+'"></i>Model</span><span><i class="d" style="border-color:'+GREY+'"></i>Set points</span></div><canvas class="chart" id="c1"></canvas>';
+ t+='<h3>Airflow, 7 days (cfm)</h3><div class="key"><span><i style="border-color:'+MEAS+'"></i>Measured</span><span><i style="border-color:'+MODEL+'"></i>Model</span></div><canvas class="chart" id="c2"></canvas>';
+ el.innerHTML=t;const h0=Math.max(0,Math.min(NH-168,h-84)),zi=st.zi,G=k=>(i=>val(k,zi,i));
+ lineChart(document.getElementById('c1'),h0,168,[{color:GREY,dash:1,get:G('cool_setpoint_f')},{color:GREY,dash:1,get:G('heat_setpoint_f')},{color:MEAS,get:G('temp_measured_f')},{color:MODEL,get:G('temp_model_f')}],h);
+ lineChart(document.getElementById('c2'),h0,168,[{color:MEAS,get:G('flow_measured_cfm')},{color:MODEL,get:G('flow_model_cfm')}],h);}
+const TARGETS=[];
+const MONTH_NAMES=['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
+function checkPanel(){const el=document.getElementById('check'),M=D.months;
+ for(const k in M){if(k.endsWith('_measured_kwh')){const b=k.replace('_measured_kwh','');TARGETS.push({key:b,name:b.replace(/_/g,' ').replace(/^./,c=>c.toUpperCase()).replace('Ahu','AHU-').replace('AHU-2','AHU-2').replace('ahu',''),a:M[k],b:M[b+'_model_kwh']});}}
+ let t='<h2>Model against measured data, by month</h2><p class="note">Period: December 2025 to November 2026. The building has no electric meter in the BAS, the gas meter trend reads 0 and the utility record has year totals only. The check uses the measured values that exist.</p>';
+ t+='<table><tr><th class="n">Measured (kWh)</th><th class="n">Model (kWh)</th><th class="n">NMBE</th><th class="n">CV(RMSE)</th><th class="n">Inside limits</th></tr>';
+ const u2=(s,v)=>s.second_unit?'<br><span class="src">'+fmt(v*s.second_unit.per_kwh,0)+' '+s.second_unit.name+'</span>':'';
+ for(const s of D.stats)t+='<tr class="name"><td colspan="5">'+s.target+'</td></tr><tr><td class="n">'+fmt(s.measured_year,0)+u2(s,s.measured_year)+'</td><td class="n">'+fmt(s.model_year,0)+u2(s,s.model_year)+'</td><td class="n">'+fmt(s.nmbe_percent)+' %</td><td class="n">'+fmt(s.cvrmse_percent)+' %</td><td class="n '+(s.inside_guideline_14?'yes">Yes':'no">No')+'</td></tr>';
+ t+='</table><p class="note">Limits of ASHRAE Guideline 14 for month data: NMBE within ±5 %, CV(RMSE) within 15 %. NMBE above 0 = the model is below the measured value.</p>';
+ const zt=D.zone_temperature;t+='<p class="note">Zone temperature in occupied hours, '+zt.zones_compared+' zones: model minus measured '+fmt(zt.mean_model_minus_measured_f,2)+' °F as a mean; '+fmt(zt.rms_difference_f,2)+' °F root mean square.</p>';
+ const uw=D.unused_weeks||[];if(uw.length){t+='<h3>Weeks that were not used to tune the model</h3><p class="note">Each second week was kept out when the heat gains and the outside heat loss of the zones were set. These weeks show if the model is also right for data that it did not see.</p><table><tr><th class="n">Measured (kWh)</th><th class="n">Model (kWh)</th><th class="n">NMBE</th><th class="n">CV(RMSE)</th></tr>';
+  for(const q of uw.filter(q=>q.unit))t+='<tr class="name"><td colspan="4">'+q.target+'</td></tr><tr><td class="n">'+fmt(q.measured,0)+'</td><td class="n">'+fmt(q.model,0)+'</td><td class="n">'+fmt(q.nmbe_percent)+' %</td><td class="n">'+fmt(q.cvrmse_percent)+' %</td></tr>';t+='</table>';
+  for(const q of uw.filter(q=>!q.unit))t+='<p class="note">Zone temperature in occupied hours of these weeks: model minus measured '+fmt(q.mean_model_minus_measured_f,2)+' °F as a mean; '+fmt(q.rms_difference_f,2)+' °F root mean square.</p>';}
+ const se=D.site_electricity||[];if(se.length){const last=se[se.length-1],five=se.slice(-5).map(q=>q[1]);t+='<p class="note">Electricity of the building: the model year gives '+fmt(D.what_if[0].annual.model_electricity_kwh,0)+' kWh. The site record of '+last[0]+' is '+fmt(last[1],0)+' kWh; the last five years go from '+fmt(Math.min(...five),0)+' to '+fmt(Math.max(...five),0)+' kWh. The record was not used to tune the model.</p>';}
+ if(D.box_airflow)t+='<p class="note">Box airflow with the fan on, sum of '+D.box_airflow.boxes+' boxes: measured '+fmt(D.box_airflow.measured_cfm,0)+' cfm, model '+fmt(D.box_airflow.model_cfm,0)+' cfm.</p>';
+ if(D.chiller_check)t+='<p class="note">Chiller, months with measured amps: model '+fmt(D.chiller_check.model_kwh_same_months,0)+' kWh against '+fmt(D.chiller_check.measured_kvah,0)+' kVAh measured (volts × amps of the four modules; the real kWh are equal to or below the kVAh).</p>';
+ if(D.gas)t+='<p class="note">Gas: the site record of '+D.gas.site_year+' is '+fmt(D.gas.site_therms,0)+' therms. The measured heat of the reheat coils and the air handler coils is '+fmt(D.gas.measured_heat_kwh,0)+' kWh = '+fmt(D.gas.measured_heat_therms,0)+' therms of heat, about '+fmt(D.gas.gas_for_measured_heat_therms,0)+' therms of gas ('+fmt(D.gas.share_percent,1)+' % of the record). The model year gives '+fmt(D.gas.model_therms,0)+' therms. The rest is not explained by the data.</p>';
+ t+=periodNotes();
+ t+='<h3>Month values <select id="target">'+TARGETS.map((x,i)=>'<option value="'+i+'">'+D.stats[i].target+'</option>').join('')+'</select></h3><div class="key"><span><b style="background:'+MEAS+'"></b>Measured (kWh)</span><span><b style="background:'+MODEL+'"></b>Model (kWh)</span></div><canvas class="chart" id="c3" style="height:190px"></canvas><div id="mt"></div>';
+ el.innerHTML=t;const sel=document.getElementById('target');if(sel){sel.onchange=()=>checkChart();}}
+function checkChart(){const sel=document.getElementById('target');if(!sel||!TARGETS.length)return;const x=TARGETS[+sel.value],lab=D.months.month.map(m=>MONTH_NAMES[+m.slice(5)-1]);barChart(document.getElementById('c3'),lab,x.a,x.b);
+ const su=D.stats[+sel.value].second_unit;let t='<table><tr><th>Month</th><th class="n">Measured (kWh)</th><th class="n">Model (kWh)</th>'+'</tr>';const both=v=>fmt(v,0)+(su?'<br><span class="src">'+fmt(v*su.per_kwh,0)+' '+su.name+'</span>':'');D.months.month.forEach((m,i)=>{t+='<tr><td>'+MONTH_NAMES[+m.slice(5)-1]+' '+m.slice(0,4)+'</td><td class="n">'+both(x.a[i])+'</td><td class="n">'+both(x.b[i])+'</td></tr>';});document.getElementById('mt').innerHTML=t+'</table>';}
+const MONTH_LONG=['January','February','March','April','May','June','July','August','September','October','November','December'];
+function periodNotes(){return (D.periods||[]).map(p=>'<p class="note"><b>'+p.name+'.</b> '+p.text+'</p>').join('');}
+function periodChange(r){const total=r.annual.model_electricity_kwh-D.what_if[0].annual.model_electricity_kwh;return (D.periods||[]).map((p,i)=>{const c=(r.electricity_change_in_period_kwh||[])[i];if(c===undefined||c*total<=0||Math.abs(c)<Math.abs(total)/2)return '';const rest=total-c;
+  return '<p class="note">'+(c>0?'+':'')+fmt(c,0)+' kWh of the electricity change is in '+MONTH_LONG[+p.first_month.slice(5)-1]+' to '+MONTH_LONG[+p.last_month.slice(5)-1]+' '+p.last_month.slice(0,4)+' ('+p.name.toLowerCase()+'). The other months together change by '+(rest>0?'+':'')+fmt(rest,0)+' kWh.'+(c<0&&rest>0?' <b>So the lower electricity of this run comes from that period only. It is not a saving that repeats each year.</b>':'')+'</p>';}).join('');}
+function whatPanel(){const el=document.getElementById('whatif'),base=D.what_if[0].annual;const cols=[['model_electricity_kwh','Electricity (kWh)'],['model_gas_therms','Gas (therms)'],['model_fans_kwh','Fans (kWh)'],['model_chiller_kwh','Chiller (kWh)']].filter(c=>c[0] in base);
+ const ok=D.stats.filter(s=>s.inside_guideline_14).length,all=D.stats.length;
+ let t='<h2>What-if runs</h2><p class="verdict">'+(ok===all?'The model agrees with all '+all+' measured checks inside the ASHRAE Guideline 14 limits, so these runs can show the size of a change in the air systems; they are still not a contract savings figure.':'The model is not yet good enough to give a saving in kWh, therms or dollars, because only '+ok+' of the '+all+' measured checks are inside the ASHRAE Guideline 14 limits; use these runs only to see the direction of a change.')+'</p><p class="note">Each block is one EnergyPlus run of the full model year, made before this page was built ('+D.built+'). The values are model results for one year. They are not a savings figure of a contract. The model is not calibrated to utility bills.</p>'+periodNotes();
+ for(const r of D.what_if){t+='<h3>'+(r.base?'Base run: ':'What-if: ')+r.label+'</h3><table><tr><th></th><th class="n">Year total</th>'+(r.base?'':'<th class="n">Change from base</th><th class="n">Change</th>')+'</tr>';
+  for(const c of cols){const v=r.annual[c[0]],b=base[c[0]];t+='<tr><td>'+c[1]+'</td><td class="n">'+fmt(v,0)+'</td>'+(r.base?'':'<td class="n">'+(v-b>0?'+':'')+fmt(v-b,0)+'</td><td class="n">'+(b?(v-b>0?'+':'')+fmt(100*(v-b)/b,1)+' %':'')+'</td>')+'</tr>';}
+  t+='</table>'+(r.base?'':periodChange(r));}
+ if(D.what_if.length<2)t+='<p class="note">No what-if run is in this file.</p>';el.innerHTML=t;}
+// ---- events
+function refresh(all){draw();zonePanel();if(all){legend();}}
+document.getElementById('title').textContent=D.building+' — building model';
+document.getElementById('sub').textContent='Measured data: WebCTRL backup of '+D.backup+'. '+NZ+' model zones, '+D.gross.toLocaleString('en-US')+' ft² gross area. Model: EnergyPlus 26.2.0 with '+(D.systems==='real'?'the air handlers, boxes and plant':'ideal air systems')+'. Hours in Central Standard Time.';
+const tsl=document.getElementById('time');tsl.value=st.h;tsl.oninput=()=>{st.h=+tsl.value;refresh();};
+document.getElementById('color').onchange=e=>{st.color=e.target.value;refresh(true);};
+let timer=null;document.getElementById('play').onclick=e=>{if(timer){clearInterval(timer);timer=null;e.target.textContent='Play';}else{e.target.textContent='Stop';timer=setInterval(()=>{st.h=(st.h+1)%NH;tsl.value=st.h;refresh();},150);}};
+document.getElementById('back').onclick=()=>{st.h=Math.max(0,st.h-1);tsl.value=st.h;refresh();};
+document.getElementById('fwd').onclick=()=>{st.h=Math.min(NH-1,st.h+1);tsl.value=st.h;refresh();};
+document.getElementById('reset').onclick=()=>{st.az=0;st.el=55*Math.PI/180;st.zoom=1;draw();};
+let drag=null;const tip=document.getElementById('tip');
+view.onmousedown=e=>{drag={x:e.clientX,y:e.clientY,az:st.az,el:st.el,moved:false};view.style.cursor='grabbing';};
+window.onmouseup=e=>{if(drag&&!drag.moved&&e.target===view){const r=view.getBoundingClientRect();st.zi=pick(e.clientX-r.left,e.clientY-r.top);show('zone');refresh();}drag=null;view.style.cursor='grab';};
+view.onmousemove=e=>{const r=view.getBoundingClientRect(),X=e.clientX-r.left,Y=e.clientY-r.top;
+ if(drag){if(Math.abs(e.clientX-drag.x)+Math.abs(e.clientY-drag.y)>4)drag.moved=true;if(drag.moved){st.az=drag.az+(e.clientX-drag.x)*0.008;st.el=Math.max(0.35,Math.min(Math.PI/2,drag.el+(e.clientY-drag.y)*0.006));draw();}tip.style.display='none';return;}
+ const zi=pick(X,Y);if(zi<0){tip.style.display='none';return;}const v=zoneValue(zi,st.h,st.color);tip.textContent=D.zones[zi].name+': '+(v===null?'no value this hour':fmt(v)+' '+MODES[st.color].unit);tip.style.display='block';tip.style.left=Math.min(X+14,W-tip.offsetWidth-6)+'px';tip.style.top=(Y+14)+'px';};
+view.onmouseleave=()=>{tip.style.display='none';};
+view.onwheel=e=>{e.preventDefault();st.zoom=Math.max(0.5,Math.min(6,st.zoom*(e.deltaY<0?1.12:0.89)));draw();};
+function show(t){document.querySelectorAll('.tabs button').forEach(b=>b.classList.toggle('on',b.dataset.t===t));document.querySelectorAll('.pane').forEach(p=>p.classList.toggle('on',p.id===t));if(t==='check')checkChart();if(t==='zone')zonePanel();}
+document.querySelectorAll('.tabs button').forEach(b=>{b.onclick=()=>show(b.dataset.t);});
+window.onresize=()=>{refresh();checkChart();};
+window.twin={st,show,refresh,pick,D,select:i=>{st.zi=i;show('zone');refresh();}};
+checkPanel();whatPanel();refresh(true);
+</script>
+</body>
+</html>
