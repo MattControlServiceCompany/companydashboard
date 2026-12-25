@@ -3,7 +3,7 @@
  *
  * Rule (Matt 2026-12-06): stored data changes only when the user changes it. Opening the EMS Leads view
  * (energy-department.html emsBoot) must write nothing: no date rewrite, no "not connected" state clearing.
- *   L1  page-load migration step: no save, leads deep-equal before (old dates "3/5/2027", state "Not Connected")
+ *   L1  the load step (emsLoad): no save, leads equal before (old dates "3/5/2027", state "Not Connected")
  *   L2  stats / follow-ups / table (with each date sort) / cards for the old-format leads equal the output for the
  *       same leads with ISO dates
  *   L3  CSV import stores ISO dates (the import is the user action that normalizes)
@@ -44,21 +44,19 @@ function sandbox() {
   vm.runInContext(fs.readFileSync(path.join(root, 'lib/date-helpers.js'), 'utf8'), sb);
   vm.runInContext(
     `var emsLeads = [], __saves = 0, emsSortCol = null, emsSortAsc = true, emsStageFilter = '', emsPriFilter = '',
-     emsCsvHeaders = [], emsCsvRows = [], __modal = null;
+     emsCsvHeaders = [], emsCsvRows = [];
      function emsSave() { __saves++; } function emsRenderAll() {} function showToast() {} function emsCloseImport() {}
      function emsBldgId() { return 'b' + Math.random(); } function emsGenId() { return 'id' + Math.random(); }
      function _escHtml(s) { return String(s == null ? '' : s); }
      var EMS_STAGE_CLS = {}; var EMS_STAGES = ['Prospect','Qualifying','Proposal','Won','Lost'];
-     function emsShowMigrationModal(c) { __modal = c; }`,
+     var emsStore = { loadLeads: function () { return __stored; } }, __stored = [];`,
     sb,
   );
-  vm.runInContext(slice('const SA_PATTERNS', '              function emsScanMigration'), sb);
-  // migration step: old name emsMigrateLeads, new name emsOfferKeyMigration
-  const migStart = src.includes('function emsMigrateLeads') ? 'function emsMigrateLeads' : 'function emsOfferKeyMigration';
-  vm.runInContext(slice('function emsScanMigration', 'function emsShowMigrationModal'), sb);
-  sb.__migName = migStart.replace('function ', '');
+  vm.runInContext(slice('function emsLoad()', 'function emsSave()'), sb);
   vm.runInContext(slice('function emsFmtNum', 'function emsParseRawDate'), sb);
   vm.runInContext(slice('function emsParseRawDate', 'function emsRenderAll'), sb);
+  vm.runInContext(slice('function emsSearchText', 'const EMS_STAGE_CARD_LIMIT'), sb);
+  vm.runInContext(slice('function emsWonNote', 'function emsRenderStats'), sb);
   vm.runInContext(slice('function emsRenderStats', 'function emsCardHTML'), sb);
   vm.runInContext(slice('function emsCardHTML', 'window.emsDragStart'), sb);
   vm.runInContext(slice('window.emsRenderTable', 'window.emsSortTable'), sb);
@@ -86,9 +84,8 @@ function leads() {
 {
   const sb = sandbox();
   const before = leads();
-  sb.emsLeads = clone(before);
-  vm.runInContext(`emsLeads = ${JSON.stringify(before)}; __saves = 0; ${sb.__migName}();`, sb);
-  const after = clone(sb.emsLeads);
+  vm.runInContext(`__stored = ${JSON.stringify(before)}; __saves = 0; emsLoad();`, sb);
+  const after = clone(sb.emsLeads).map((l) => { delete l._origIdx; return l; }); // the row order number is in memory only
   let eq = true;
   try { assert.deepStrictEqual(after, before); } catch (e) { eq = false; }
   check('L1 page-load step writes nothing (emsSave count 0)', vm.runInContext('__saves', sb) === 0, 'saves ' + vm.runInContext('__saves', sb));
@@ -136,7 +133,8 @@ function renderAll(sb, list) {
 // L3
 {
   const sb = sandbox();
-  vm.runInContext(slice('window.emsRunImport = function', 'function emsUpdateDupPreview'), sb);
+  vm.runInContext(fs.readFileSync(path.join(root, 'app/ems-leads-csv.js'), 'utf8').replace(/^const EmsLeadsCsv/m, 'var EmsLeadsCsv'), sb);
+  vm.runInContext(slice('function emsColumnFields', 'window.emsUpdateDupPreview'), sb);
   const doc = sb.document;
   const headers = ['Company', 'Next Action Date', 'Renewal', 'Last Contact'];
   sb.emsCsvHeaders = headers;

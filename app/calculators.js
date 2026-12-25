@@ -1081,8 +1081,7 @@ function _hvlRenderMethod(projId, bldgId, method) {
   }
 }
 
-// The Rules of Thumb starting values of one building. The tab shows them in its input boxes and the one-time
-// data move (migrateHvacLoadToBuildings) calculates with them, so both always agree.
+// The Rules of Thumb starting values of one building. The tab shows them in its input boxes.
 // Electric heat is the exception, not the rule: the heating-of-HVAC-kWh share is 0 unless the Equipment Matrix
 // classifies equipment of this building as electric heat (_hvlBuildingHeatingSignals). The gas share comes from
 // _hvlGasHeatShare (the 3-lowest-month baseload method from the building's own gas bills, else the default).
@@ -2097,8 +2096,7 @@ function hvlGasName(est) {
 
 // computeHvacLoadEstimate — the ONE calculation of a building's HVAC Load Estimate. Pure: the data comes from
 // resolveHvacLoadData (resolved), the method inputs from `inputs` (field name -> value, the same fields
-// _hvlFieldsFor lists; the tab passes what is on screen, the one-time migration passes saved or default
-// values), so the tab and the migration can never calculate differently.
+// _hvlFieldsFor lists; the tab passes what is on screen).
 function computeHvacLoadEstimate(method, resolved, inputs, sqft) {
   const isAnnual = resolved.source === 'annual';
   const totalKwh = resolved.kwh;
@@ -2644,95 +2642,6 @@ function hvacLoadSave(projId) {
   _hvlUpdateSaveUI(projId);
   _hvlRenderRollup(projId);
   showToast('HVAC load estimate saved ✓');
-}
-
-// _hvlKeepTypedPercents - a saved Rules of Thumb percentage (kwhPct, kwPct, gasPct) that differs from the value the
-// tab shows by default now was typed by a person, so it is marked as an override (<field>Override) and kept.
-// Inputs saved before the override flags existed carry no flag, and without one the value is dropped on the next
-// Save. Only a field that has a saved value and no flag is looked at (so it never changes a flag that exists).
-// Returns the names of the fields it marked.
-function _hvlKeepTypedPercents(projId, bldgId, thumbInputs) {
-  const kept = [];
-  if (!thumbInputs) return kept;
-  const d = _hvlThumbDefaults(projId, bldgId);
-  ['kwhPct', 'kwPct', 'gasPct'].forEach((f) => {
-    if (thumbInputs[f] == null || thumbInputs[f] === '' || thumbInputs[f + 'Override'] !== undefined) return;
-    const typed = Math.abs((parseFloat(thumbInputs[f]) || 0) - d[f]) > 1e-9;
-    thumbInputs[f + 'Override'] = typed;
-    if (typed) kept.push(f);
-  });
-  return kept;
-}
-
-// One-time data move (2026-10-13): the HVAC Load Estimate used to live on the PROJECT (p.hvacLoadEst,
-// p.hvacLoadSavedAt, p.hvacLoadInputs[bldgId]), so the last building calculated overwrote the others. It now
-// lives on each building (b.hvacLoad). The old project estimate never recorded which building it was for, so for
-// every building of the project that has utility data the estimate is calculated again from the resolver
-// (computeHvacLoadEstimate) with that building's own saved inputs when it has some, else the Rules of Thumb
-// starting values (_hvlThumbDefaults). Saved inputs move onto the building. The old project fields are removed.
-// No reader of the old fields remains. Self-deactivating, no flag: it only acts on a project that still has an
-// old field, and removes them, so a second run (or a project with no old data) does nothing.
-// It also marks typed percentages (_hvlKeepTypedPercents) of buildings an earlier version already moved, which hold them
-// without the override flag; a building with no unflagged value is not touched. Returns the report rows.
-function migrateHvacLoadToBuildings() {
-  const ps = sget('en_projects', []) || [];
-  const report = [];
-  let projectsChanged = false;
-  let bldgsChanged = false;
-  ps.forEach((p) => {
-    getUDBldgs(p.id).forEach((b) => {
-      const kept = _hvlKeepTypedPercents(p.id, b.id, b.hvacLoad && b.hvacLoad.inputs && b.hvacLoad.inputs.thumb);
-      if (kept.length) {
-        bldgsChanged = true;
-        report.push({ project: p.name, building: b.name, result: 'typed percentage kept: ' + kept.join(', ') });
-      }
-    });
-    if (!p.hvacLoadEst && p.hvacLoadSavedAt === undefined && !p.hvacLoadInputs) return;
-    const oldEst = p.hvacLoadEst;
-    const oldInputs = p.hvacLoadInputs || {};
-    const oldSavedAt = p.hvacLoadSavedAt || null;
-    getUDBldgs(p.id).forEach((b) => {
-      const inputsByMethod = oldInputs[b.id] || {};
-      const keptTyped = _hvlKeepTypedPercents(p.id, b.id, inputsByMethod.thumb);
-      if (keptTyped.length) report.push({ project: p.name, building: b.name, result: 'typed percentage kept: ' + keptTyped.join(', ') });
-      if (b.hvacLoad && b.hvacLoad.est) {
-        report.push({ project: p.name, building: b.name, result: 'kept (building already has an estimate)' });
-        return;
-      }
-      const resolved = resolveHvacLoadData(p.id, b);
-      if (oldEst && resolved.source !== 'none') {
-        const wanted = inputsByMethod[oldEst.method] ? oldEst.method : 'thumb';
-        const method = wanted === 'thumb' || inputsByMethod[wanted] ? wanted : 'thumb';
-        const inputs = inputsByMethod[method] || (method === 'thumb' ? _hvlThumbDefaults(p.id, b.id) : {});
-        const est = computeHvacLoadEstimate(method, resolved, inputs, parseInt(b.sqft) || 0);
-        b.hvacLoad = { savedAt: oldSavedAt, est, inputs: inputsByMethod };
-        bldgsChanged = true;
-        report.push({
-          project: p.name,
-          building: b.name,
-          result: 'recalculated (' + method + ', ' + resolved.source + ')',
-          totalKwh: Math.round(est.totalKwh),
-          hvacKwh: Math.round(est.hvacKwh),
-          totalGas: Math.round(est.totalGas),
-          hvacGasT: Math.round(est.hvacGasT),
-        });
-      } else if (Object.keys(inputsByMethod).length) {
-        b.hvacLoad = { savedAt: oldSavedAt, est: null, inputs: inputsByMethod };
-        bldgsChanged = true;
-        report.push({ project: p.name, building: b.name, result: 'inputs moved, no utility data to calculate' });
-      } else {
-        report.push({ project: p.name, building: b.name, result: 'no utility data, nothing to calculate' });
-      }
-    });
-    delete p.hvacLoadEst;
-    delete p.hvacLoadSavedAt;
-    delete p.hvacLoadInputs;
-    projectsChanged = true;
-  });
-  if (bldgsChanged) saveUtilityData(SAVE_ALL_PROJECTS);
-  if (projectsChanged) sset('en_projects', ps);
-  if (report.length) console.info('[HVAC load move] ' + report.length + ' building(s)', report);
-  return report;
 }
 
 /* ══════════════════════════════════════════════════════

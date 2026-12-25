@@ -433,12 +433,7 @@ function makeLeadSandbox() {
      `,
     sandbox,
   );
-  // pattern consts, date helpers, drawer functions: real source text from the page
-  const sa = src.indexOf('const SA_PATTERNS');
-  const rdStart = src.indexOf('const RD_PATTERNS');
-  const rdm = { index: rdStart, 0: src.slice(rdStart, src.indexOf('};', rdStart) + 2) };
-  const patterns = src.slice(sa, rdm.index + rdm[0].length);
-  vm.runInContext(patterns, sandbox);
+  // date helpers, drawer functions: real source text from the page
   const dates = sliceBetween(src, 'function emsParseRawDate', 'function emsOverdue');
   vm.runInContext(dates, sandbox);
   const known = sliceBetween(src, 'const EMS_KNOWN_KEYS', 'window.emsOpenDrawer');

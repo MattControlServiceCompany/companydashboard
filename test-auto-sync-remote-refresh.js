@@ -260,7 +260,7 @@ const proj = (name) => ({
     });
     ok(race.name === 'Race Remote Name' && race.addr === 'Edited While Refresh Ran', 'race: edit and remote change both stored: ' + JSON.stringify(race));
     ok(race.same, 'race: the old record is the current list record');
-    // 2e. a refresh writes nothing to the store, even when old data would run a migration
+    // 2e. a refresh writes nothing to the store
     const writes = await page.evaluate(() => {
       // History rows come from a PUT only (kv-sync inserts them); a refresh from a notice must send none (item 3ce20579).
       window.__fetchLog = [];
@@ -273,8 +273,7 @@ const proj = (name) => ({
       const dbSet = DB.set;
       const dbRemove = DB.remove;
       const oldSset = window.sset;
-      localStorage.setItem('en_projects', JSON.stringify([{ id: 999000555, name: 'Race Remote Name', status: 'active', activeCommodities: ['Electric'] }]));
-      localStorage.setItem('en_utilityData', JSON.stringify({ 999000555: { buildings: [] } }));
+      localStorage.setItem('en_projects', JSON.stringify([{ id: 999000555, name: 'Race Remote Name', status: 'active' }]));
       DB.set = function () { n++; return dbSet.apply(this, arguments); };
       DB.remove = function () { n++; return dbRemove.apply(this, arguments); };
       window.sset = function () { n++; return oldSset.apply(this, arguments); };
@@ -286,11 +285,9 @@ const proj = (name) => ({
         DB.remove = dbRemove;
         window.sset = oldSset;
       }
-      const out = { n, migrated: !!projects[0].calcCommodities, combinedKept: !!localStorage.getItem('en_utilityData') };
-      localStorage.removeItem('en_utilityData');
-      return out;
+      return { n };
     });
-    ok(writes.n === 0 && !writes.migrated && writes.combinedKept, 'refresh wrote nothing and ran no migration: ' + JSON.stringify(writes));
+    ok(writes.n === 0, 'refresh wrote nothing: ' + JSON.stringify(writes));
     await remote('Race Remote Name');
     await page.waitForTimeout(500);
     const refreshRequests = await page.evaluate(() => window.__fetchLog.filter((x) => x.method !== 'GET' || /kv_changes|history=/.test(x.url)));

@@ -664,18 +664,11 @@ function loadCoreLists(readOnly) {
     /* seed data removed — real PII was here */
   }
   // Tasks and equipment load from localStorage only — no hardcoded seed data
-  // Migrate: add meetings + approvedChanges arrays to existing projects
+  // Each project has its lists in memory
   projects.forEach((p) => {
     if (!p.meetings) p.meetings = [];
     if (!p.recurringMeetings) p.recurringMeetings = [];
     if (!p.approvedChanges) p.approvedChanges = [];
-    // Migrate activeCommodities → shownCommodities + calcCommodities
-    if (Array.isArray(p.activeCommodities) && !p.calcCommodities) {
-      p.shownCommodities = [...ALL_COMMODITIES];
-      p.calcCommodities = [...p.activeCommodities];
-      delete p.activeCommodities;
-      sset('en_projects', projects);
-    }
   });
 }
 

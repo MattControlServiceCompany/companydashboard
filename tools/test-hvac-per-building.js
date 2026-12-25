@@ -5,8 +5,6 @@
 //      bill ends in is null (never a fake 0).
 //   3. ONE demand function (computeHvacDemand): sum of monthly billed kW, highest month, Facilities kW sum,
 //      and the month that set the Facilities kW (it follows the highest billed kW of the last 12 months).
-//   4. The one-time data move (migrateHvacLoadToBuildings): project estimate -> per-building, recalculated from
-//      the resolver, saved inputs moved, old project fields removed, runs once.
 //   5. Static gates: no reader of the old project fields; bills are read only by _hvlMeterMoMap /
 //      _hvlMonthlyBaseline; every HVAC end-use / baseline reader goes through resolveHvacLoadData; the peak is
 //      decided in one place (_hvacPeakOf).
@@ -101,8 +99,6 @@ const code = [
   fnSource(CALC, '_hvlBuildingHeatingSignals'),
   fnSource(CALC, '_hvlGasHeatShare'),
   fnSource(CALC, '_hvlThumbDefaults'),
-  fnSource(CALC, '_hvlKeepTypedPercents'),
-  fnSource(CALC, 'migrateHvacLoadToBuildings'),
 ].join('\n\n');
 
 const YMS = Array.from({ length: 12 }, (_, i) => '2026-' + String(i + 1).padStart(2, '0'));
@@ -385,77 +381,6 @@ console.log('--- 3. two buildings calculated in turn each keep their own estimat
 }
 
 // -------------------------------------------------------------------------------------------------
-console.log('--- 4. one-time data move ---');
-{
-  const sb = makeEnv();
-  sb.store.en_projects[0].hvacLoadEst = { method: 'thumb', totalKwh: 123, hvacGasPct: 80 };
-  sb.store.en_projects[0].hvacLoadSavedAt = 1700000000000;
-  sb.store.en_projects[0].hvacLoadInputs = {
-    bA: { thumb: { kwhPct: '30', kwPct: '55', gasPct: '70', coolKwhPct: '65', heatKwhPct: '0' } },
-  };
-  const rows = sb.migrateHvacLoadToBuildings();
-  const p = sb.store.en_projects[0];
-  assert(
-    p.hvacLoadEst === undefined && p.hvacLoadSavedAt === undefined && p.hvacLoadInputs === undefined,
-    'old project fields removed',
-  );
-  const A = sb.bldgs[0].hvacLoad;
-  const B = sb.bldgs[1].hvacLoad;
-  assert(
-    A && A.est && A.est.basis.hvacKwh === 'override' && near(A.est.hvacKwhPct, 30),
-    'building A: a typed 30% (different from the default, no flag before the move) stays 30% as an override',
-  );
-  assert(
-    A.inputs.thumb.kwhPctOverride === true && A.inputs.thumb.kwPctOverride === false,
-    'the move sets the override flag only for the value that differs from the default (kWh yes, kW 55 = default no)',
-  );
-  assert(A.savedAt === 1700000000000, 'saved time carried over');
-  assert(A.inputs.thumb.kwhPct === '30', 'saved inputs moved onto the building');
-  assert(
-    B && B.est && B.est.basis.hvacKwh === 'measured' && B.savedAt === 1700000000000,
-    'building B recalculated from the bills (measured split)',
-  );
-  assert(near(B.est.totalKwh, 2 * E_B.reduce((s, v) => s + v, 0)), 'building B estimate uses its own resolver data');
-  assert(sb.bldgs[2].hvacLoad === undefined, 'building with no utility data gets no estimate');
-  assert(
-    rows.filter((x) => !/typed percentage kept/.test(x.result)).length === 3 && rows.some((x) => /no utility data/.test(x.result)),
-    'report has one row per building',
-  );
-  assert(rows.some((x) => /typed percentage kept: kwhPct/.test(x.result)), 'report names the typed percentage that was kept');
-  // Save on the tab after the move: the screen shows the saved 30, the default is the measured value; 30 stays
-  {
-    const d = sb._hvlThumbDefaults(7, 'bA');
-    Object.assign(sb.fields, { kwhPct: 30, kwPct: 55, gasPct: d.gasPct, coolKwhPct: 65, heatKwhPct: 0 });
-    Object.assign(sb.shown, { kwhPct: d.kwhPct, kwPct: d.kwPct, gasPct: d.gasPct });
-    sb._hvlSelBldg[7] = 'bA';
-    sb.hvacLoadSave(7);
-    const after = sb.hvacEstimateForBuilding(7, 'bA');
-    assert(
-      after.est.basis.hvacKwh === 'override' && near(after.est.hvacKwhPct, 30),
-      'typed 30% stays 30% after Save on the tab',
-    );
-  }
-  const again = sb.migrateHvacLoadToBuildings();
-  assert(again.length === 0, 'second run does nothing');
-
-  // a building an earlier version already moved holds a typed value without a flag: marked once, then left alone
-  {
-    const sb3 = makeEnv();
-    sb3.bldgs[0].hvacLoad = { savedAt: 1700000000000, est: null, inputs: { thumb: { kwhPct: '30', kwPct: '55', gasPct: '70' } } };
-    const r1 = sb3.migrateHvacLoadToBuildings();
-    const t = sb3.bldgs[0].hvacLoad.inputs.thumb;
-    assert(t.kwhPctOverride === true && t.kwPctOverride === false, 'unflagged typed value of an already-moved building is flagged');
-    assert(r1.some((x) => /typed percentage kept: kwhPct/.test(x.result)), 'already-moved building reported');
-    assert(sb3.migrateHvacLoadToBuildings().length === 0, 'second run does nothing');
-  }
-
-  // a project without any old data is left alone
-  const sb2 = makeEnv();
-  const none = sb2.migrateHvacLoadToBuildings();
-  assert(none.length === 0 && sb2.bldgs.every((b) => b.hvacLoad === undefined), 'no old estimate -> nothing created');
-}
-
-// -------------------------------------------------------------------------------------------------
 console.log('--- 4a. cooling and electric heating each have their own measured monthly profile ---');
 {
   const sb = makeEnv();
@@ -513,8 +438,7 @@ console.log('--- 4b. propane: a month with no delivery is null, not a fake 0 ---
 console.log('--- 5. static gates ---');
 {
   const strip = (s) => s.replace(/^\s*\/\/.*$/gm, '');
-  // 5a. no reader of the old project fields outside the one-time move
-  const moveFn = fnSource(CALC, 'migrateHvacLoadToBuildings');
+  // 5a. no reader of the old project fields
   const files = ['app', 'computations', 'lib', 'extraction'].flatMap((d) =>
     fs
       .readdirSync(path.join(REPO, d))
@@ -522,8 +446,7 @@ console.log('--- 5. static gates ---');
       .map((f) => ({ f: d + '/' + f, s: fs.readFileSync(path.join(REPO, d, f), 'utf8') })),
   );
   files.forEach((o) => {
-    let s = strip(o.s);
-    if (o.f === 'app/calculators.js') s = s.replace(moveFn, '');
+    const s = strip(o.s);
     assert(
       !/hvacLoadEst|hvacLoadSavedAt|hvacLoadInputs/.test(s),
       'no reader of the old project estimate fields in ' + o.f,

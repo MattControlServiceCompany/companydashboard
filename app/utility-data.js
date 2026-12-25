@@ -55,7 +55,7 @@ let _lastSavedSnapshot = {};
 // explicit target pid (or array of pids) and, by default, scopes to
 // `udSelProjId` — the project actually being edited — never the full map.
 // Reserved for the handful of legitimate multi-project batch callers
-// (one-time load migrations, multi-account PDF/CSV imports spanning several
+// (repairs at page load, multi-account PDF/CSV imports spanning several
 // projects in one user action) that must intentionally still be allowed to
 // write more than one project's key in a single call.
 const SAVE_ALL_PROJECTS = Symbol('saveAllProjects');
@@ -198,17 +198,6 @@ function loadUtilityData(readOnly) {
     return;
   }
   utilityData = {};
-  // One-time migration: if old combined key exists, split into per-project keys then remove it
-  const combined = sget('en_utilityData', null);
-  if (combined && typeof combined === 'object' && Object.keys(combined).length) {
-    Object.keys(combined).forEach(function (pid) {
-      sset('en_utility_' + pid, combined[pid]);
-    });
-    try {
-      DB.remove('en_utilityData');
-    } catch (e) {}
-    console.log('Migrated en_utilityData to per-project keys');
-  }
   // Load each CUSTOMER's blob from its own key (renamed from per-project — buildings/
   // meters/bills are now shared across every project under the same customer).
   sget('en_customers', []).forEach(function (c) {
@@ -359,11 +348,6 @@ function loadUtilityData(readOnly) {
   // Estimate missing period (feat/estimate-missing-period, 2026-09-25): drop any estimated bill
   // whose period is now also covered by a real bill (see _replaceEstimatesWithRealBills, app/csv-import.js).
   if (typeof _replaceEstimatesWithRealBills === 'function') _replaceEstimatesWithRealBills();
-  // One-time move of the HVAC Load Estimate from the project to each building (app/calculators.js). Needs the
-  // buildings and baselines loaded above, so it runs last.
-  if (typeof migrateHvacLoadToBuildings === 'function') migrateHvacLoadToBuildings();
-  // One-time move of the old implementation cost and incentive fields of each measure to cost lines (app/energy-savings.js).
-  if (typeof migrateOldCostFieldsToLines === 'function') migrateOldCostFieldsToLines();
   // Monthly weather refresh (computations/weather-refresh.js). Every page load, whatever the sign-in state.
   if (typeof wddRefreshAllProjectsWeather === 'function') wddRefreshAllProjectsWeather();
 }
@@ -384,7 +368,8 @@ function saveUtilityData(pid) {
   //   saveUtilityData()               -> only the active project (udSelProjId)
   //   saveUtilityData(pid)             -> only that one project
   //   saveUtilityData([pid1, pid2])    -> only those specific projects
-  //   saveUtilityData(SAVE_ALL_PROJECTS) -> every loaded project (migrations only)
+  //   saveUtilityData(SAVE_ALL_PROJECTS) -> every loaded project (repairs at page load only). A record that a read made
+  //     in memory (getUDProj of an unknown id) and that holds no building is not written.
   // Customer/Multi-Project: utilityData is now keyed by customerId, not projId — this
   // resolves every project-id-shaped argument (the ~100 existing call sites across the
   // app all still pass a project id, unchanged) to its customer id before touching
@@ -392,7 +377,7 @@ function saveUtilityData(pid) {
   // via _resolveCustomerId's fallback.
   const targetCids =
     pid === SAVE_ALL_PROJECTS
-      ? Object.keys(utilityData) // already customer ids
+      ? Object.keys(utilityData).filter((c) => _lastSavedSnapshot[c] || (utilityData[c].buildings || []).length) // already customer ids
       : Array.isArray(pid)
         ? pid.map(_resolveCustomerId).filter((c) => c != null && utilityData[c])
         : [_resolveCustomerId(pid != null ? pid : udSelProjId)].filter((c) => c != null && utilityData[c]);
@@ -793,6 +778,7 @@ function _resolveCustomerId(pid) {
 // (explicitly unfiltered, customer-keyed) instead of calling this directly.
 function getUDProj(pid) {
   const cid = _resolveCustomerId(pid);
+  if (cid == null) return { buildings: [] }; // no project selected: an empty record that nothing stores
   return (utilityData[cid] || (utilityData[cid] = { buildings: [] }), utilityData[cid]);
 }
 
@@ -814,6 +800,7 @@ function getUDBldgs(pid) {
 // Data tab's customer-level management view, and the Equipment Matrix create-buildings
 // bridge. Works before a project has an id (it never needed one).
 function getCustomerBuildings(customerId) {
+  if (customerId == null) return [];
   return (utilityData[customerId] || (utilityData[customerId] = { buildings: [] })).buildings;
 }
 

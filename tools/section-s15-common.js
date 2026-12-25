@@ -18,7 +18,7 @@ const NOW = '2026-01-05T00:00:00.000Z';
 const mk = (i, company, stage, pri, val, extra) => Object.assign({ id: 'syn' + i, company, stage, priority: pri, annualValue: val, cscContact: i % 2 ? 'Rep One' : 'Rep Two', tags: [], activity: [], buildings: [], createdAt: NOW, updatedAt: NOW, _origIdx: i - 1 }, extra || {});
 const LEADS = [
   mk(1, 'Alpha Test Co', 'Prospect', 'High', '12000', { clientType: 'School', nextActionDate: '3/5/2027', nextAction: 'Call', buildings: [{ id: 'bsyn1', name: 'Main', address: '1 Test St', city: 'Testville', state: 'Not Connected', zip: '', sqft: '', notes: '', buildingType: '' }] }),
-  mk(2, 'Beta Test Co', 'Qualifying', 'Medium', '30000', { 'SA #': 'SA-77' }),
+  mk(2, 'Beta Test Co', 'Qualifying', 'Medium', '30000'),
   mk(3, 'Gamma Test Co', 'Proposal', 'Low', '5000'),
   mk(4, 'Delta Test Co', 'Won', 'High', '8000'),
   mk(5, 'Epsilon, "Q" Test Co', 'Lost', 'Low', ''),
@@ -70,7 +70,6 @@ async function openEd(S) {
   await sleep(300);
 }
 const reloadFn = async (S, A) => { await S.reload(); await openEd(S); };
-const closeMigrate = (S) => S.page.evaluate(() => { const m = document.getElementById('emsMigrateModal'); if (m) m.remove(); return !!m; });
 const setVal = (S, sel, v) => S.page.evaluate((a) => { const e = document.querySelector(a.sel); e.value = a.v; e.dispatchEvent(new Event('input', { bubbles: true })); e.dispatchEvent(new Event('change', { bubbles: true })); }, { sel, v });
 const openDrawer = async (S, A, id) => { await S.page.locator('#emsPipeline .lead-card[data-lead-id="' + id + '"]').click(); await S.page.waitForSelector(A.drawer + '.open'); await sleep(250); };
 const closeDrawer = async (S, A) => { await S.page.evaluate(() => emsCloseDrawer()); await sleep(150); };
@@ -226,4 +225,4 @@ async function run(label, main) {
   process.exit(st.failed ? 1 : 0);
 }
 
-module.exports = { deletedOnly, FKEY, TKEY, ED, KEY, LEADS, NOW, REPO, actDump, backupWith, bare, c, check, clone, closeDrawer, closeMigrate, common, confirmAction, download, dragTo, emsPart, enter, errText, exportAndDelete, fmtK, fs, idx, installDialogs, leadsOf, lib, makeChecker, mk, noErr, noWrite, numbers, onlyIn, openDrawer, openEd, parseCsv, path, pick, quiet, reloadFn, run, rx, seed, setVal, short, sleep, st, tableChecks, val };
+module.exports = { deletedOnly, FKEY, TKEY, ED, KEY, LEADS, NOW, REPO, actDump, backupWith, bare, c, check, clone, closeDrawer, common, confirmAction, download, dragTo, emsPart, enter, errText, exportAndDelete, fmtK, fs, idx, installDialogs, leadsOf, lib, makeChecker, mk, noErr, noWrite, numbers, onlyIn, openDrawer, openEd, parseCsv, path, pick, quiet, reloadFn, run, rx, seed, setVal, short, sleep, st, tableChecks, val };

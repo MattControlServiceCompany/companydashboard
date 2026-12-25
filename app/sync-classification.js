@@ -54,7 +54,7 @@ const SyncClassification = (() => {
     {
       pattern: 'en_utility_',
       prefix: true,
-      note: 'per-project utility data en_utility_<pid> (utility-data.js). NOTE: does NOT match "en_utilityData" (no trailing underscore in that legacy key) — see LOCAL_ONLY_OVERRIDES.',
+      note: 'per-project utility data en_utility_<pid> (utility-data.js).',
     },
     { pattern: 'en_pdf_bills', prefix: false, note: 'bill metadata list (bill-analysis.js), 13 write sites' },
     {
@@ -308,11 +308,6 @@ const SyncClassification = (() => {
   // DB.remove() call site directly (bypassing sset()) in addition to every sset()/
   // sget() literal — see the audit table in the implementer report for file:line.
   const LOCAL_ONLY_OVERRIDES = [
-    {
-      pattern: 'en_utilityData',
-      prefix: false,
-      note: 'utility-data.js:49/55 — LEGACY combined key. Read once, split into en_utility_<pid> keys, then DB.remove()\'d in the same call (loadUtilityData()). Does NOT match the "en_utility_" prefix (no trailing underscore: "en_utilityData"[10] is "D", not "_"). Classified local-only defensively — this key should not persist past first load.',
-    },
     {
       pattern: 'en_equipment',
       prefix: false,

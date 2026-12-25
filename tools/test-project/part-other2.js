@@ -142,7 +142,6 @@ async function run(context) {
     await startFresh();
     await page.evaluate(() => sv('ems', document.querySelector('.s-item[onclick*="\'ems\'"]')));
     await page.waitForSelector('#emsPipeline .stage-col', { timeout: 15000 });
-    await page.evaluate(() => { const modal = document.getElementById('emsMigrateModal'); if (modal) modal.remove(); });
     await page.locator('button[onclick="emsOpenNew()"]').first().click();
     await setValue(page, '#enl-company', answers.LEAD.company); await setValue(page, '#enl-value', answers.LEAD.value); await setValue(page, '#enl-city', answers.LEAD.city);
     await page.locator('button[onclick="emsSaveNew()"]').click(); await ui.quiet(500);

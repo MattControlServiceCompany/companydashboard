@@ -8,7 +8,7 @@
 // Run: CH_TMP_ROOT=<short scratch dir> NODE_PATH=<playwright node_modules> node tools/test-section-ems-a.js
 'use strict';
 const s15 = require('./section-s15-common.js');
-const { deletedOnly, ED, KEY, LEADS, NOW, REPO, actDump, backupWith, bare, FKEY, TKEY, check, clone, closeDrawer, closeMigrate, common, confirmAction, download, dragTo, emsPart, enter, errText, exportAndDelete, fmtK, fs, idx, installDialogs, leadsOf, lib, makeChecker, mk, noErr, noWrite, numbers, onlyIn, openDrawer, openEd, parseCsv, path, pick, quiet, reloadFn, run, rx, seed, setVal, short, sleep, st, tableChecks, val } = s15;
+const { deletedOnly, ED, KEY, LEADS, NOW, REPO, actDump, backupWith, bare, FKEY, TKEY, check, clone, closeDrawer, common, confirmAction, download, dragTo, emsPart, enter, errText, exportAndDelete, fmtK, fs, idx, installDialogs, leadsOf, lib, makeChecker, mk, noErr, noWrite, numbers, onlyIn, openDrawer, openEd, parseCsv, path, pick, quiet, reloadFn, run, rx, seed, setVal, short, sleep, st, tableChecks, val } = s15;
 async function main(base) {
   const S = await lib.openApp('s15-ed', REPO, base);
   const P = S.page;
@@ -16,20 +16,12 @@ async function main(base) {
     P.setDefaultTimeout(10000);
     installDialogs(S);
     await S.restore(backupWith());
-    console.log('[energy-department.html] LOAD (page-load rewrite 672c4e65: old dates, old building state, old key)');
+    console.log('[energy-department.html] LOAD (page-load rewrite 672c4e65: old dates, old building state)');
     let r = await actDump(S, async () => { await openEd(S); });
     check(quiet(r), 'opening the EMS view writes no ems_* key (' + short(r) + ')');
-    check(JSON.stringify(leadsOf(r.after)) === JSON.stringify(LEADS), 'the stored leads are byte-equal to the seed after open: "3/5/2027", "Not Connected" and "SA #" are not rewritten');
-    const modal = await P.evaluate(() => { const m = document.getElementById('emsMigrateModal'); return m ? m.textContent : ''; });
-    check(/SA #/.test(modal) && /Beta Test Co/.test(modal), 'the old key "SA #" is offered in the migration modal, not applied (' + modal.slice(0, 60).replace(/\s+/g, ' ') + ')');
-    r = await actDump(S, async () => { await closeMigrate(S); });
-    check(noWrite(r), 'dismissing the migration modal writes nothing');
+    check(JSON.stringify(leadsOf(r.after)) === JSON.stringify(LEADS), 'the stored leads are byte-equal to the seed after open: "3/5/2027" and "Not Connected" are not rewritten');
     r = await actDump(S, async () => { await reloadFn(S, ED); });
     check(quiet(r) && JSON.stringify(leadsOf(r.after)) === JSON.stringify(LEADS), 'LOAD: a reload writes no ems_* key and leaves the leads byte-equal (' + short(r) + ')');
-    // Apply migration (the modal is shown again after the reload): the user action. Exactly the remap.
-    r = await actDump(S, async () => { await P.evaluate(() => emsApplyMigration()); await sleep(300); });
-    const b2 = leadsOf(r.after)[1];
-    check(onlyIn(r, KEY, /^\[1\]\.(SA #|saNum)$/) && b2.saNum === 'SA-77' && !('SA #' in b2), 'Apply migration (user action): "SA #" moves to saNum on Beta Test Co only (' + short(r) + ')');
     r = await actDump(S, async () => { await P.evaluate(() => emsSwitch('table', document.querySelectorAll('.ems-ntab')[1])); await sleep(200); await P.evaluate(() => emsSwitch('followups', document.querySelectorAll('.ems-ntab')[2])); await sleep(200); await P.evaluate(() => emsSwitch('analytics', document.querySelectorAll('.ems-ntab')[3])); await sleep(300); await P.evaluate(() => emsSwitch('pipeline', document.querySelectorAll('.ems-ntab')[0])); });
     check(noWrite(r), 'switching between Pipeline, All Leads, Follow-ups and Analytics writes nothing');
     await common(S, ED);
