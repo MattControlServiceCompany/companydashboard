@@ -280,6 +280,37 @@ async function main() {
       assert.strictEqual(await page.evaluate(() => document.activeElement.getAttribute('data-id')), 'p:Test County/Alpha Office/Wing B');
       assert.strictEqual(await page.getAttribute('[data-id="p:Test County/Alpha Office"]', 'aria-selected'), 'true');
     });
+    await t('browser: a long list keeps its scroll place at an update, also right after reveal, and a draw does not read the page layout', async () => {
+      const place = await page.evaluate(async () => {
+        const box = document.createElement('div');
+        box.style.height = '300px';
+        document.body.appendChild(box);
+        const units = Array.from({ length: 400 }, (_, i) => ({ key: 'k' + i, parts: ['Hall'], program: 'VAV-' + i, status: '' }));
+        const tree = BasTree.mount(box, { units, firstLevel: 'building', order: 'natural' });
+        const list = box.querySelector('.bt-scroll');
+        const frame = () => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)));
+        list.scrollTop = 1200;
+        await frame();
+        let reads = 0;
+        const native = Object.getOwnPropertyDescriptor(Element.prototype, 'scrollTop');
+        Object.defineProperty(list, 'scrollTop', { configurable: true, get() { reads++; return native.get.call(this); }, set(v) { native.set.call(this, v); } });
+        tree.update(units.slice());
+        const readsInDraw = reads;
+        delete list.scrollTop;
+        const afterUpdate = list.scrollTop;
+        tree.reveal('u:k300');
+        const afterReveal = list.scrollTop;
+        tree.update(units.slice()); // before the scroll event of reveal
+        const out = { afterUpdate, readsInDraw, afterReveal, afterRevealUpdate: list.scrollTop };
+        tree.destroy();
+        box.remove();
+        return out;
+      });
+      assert.strictEqual(place.afterUpdate, 1200);
+      assert.strictEqual(place.readsInDraw, 0);
+      assert(place.afterReveal > 5000, 'reveal goes to unit 300: ' + place.afterReveal);
+      assert.strictEqual(place.afterRevealUpdate, place.afterReveal);
+    });
     await t('browser: open nodes are kept in this browser under the storage key', async () => {
       const saved = await page.evaluate(() => JSON.parse(localStorage.getItem('bt-test')));
       assert(saved.includes('p:Test County/Alpha Office/Wing B'));

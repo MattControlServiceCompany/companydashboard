@@ -2506,6 +2506,7 @@ var RELEASE_NOTES = [
   { v: 'v2026.12.25.516', date: '2026-12-25', title: 'Building models come back when the model is complete',
     items: [
       { type: 'improvement', text: 'Equipment Matrix: the "Building models" button is not shown until the building energy model is complete and tested. The saved model stays in the shared data.' },
+      { type: 'improvement', text: 'Equipment Matrix: a change of view is faster in a project with thousands of units. The tree on the left does not slow the page any more.' },
     ] },
   { v: 'v2026.12.25.515', date: '2026-12-25', title: 'A fan speed that does not move is not proof that the fan runs',
     items: [
