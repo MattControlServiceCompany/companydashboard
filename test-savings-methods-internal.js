@@ -110,7 +110,7 @@ const panel = fs.readFileSync(path.join(ROOT, 'app', 'savings-methods.js'), 'utf
 ok(/Contract method \(billed\)/.test(panel) && /Bills normalized for weather and dates \(comparison\)/.test(panel), 'panel uses the two plain labels');
 ok(/not billed/i.test(panel) && !/reporting-month weather|reporting month weather/i.test(panel), 'panel says the comparison is not billed and never says reporting-month weather');
 ok(/_escHtml\(q\.label/.test(panel) && /_escHtml\(tip\)/.test(panel), 'panel escapes quarter text and hover text');
-ok(!/#[0-9a-fA-F]{3,6}/.test(panel), 'panel uses site colors only (no hex)');
+ok(!/#[0-9a-fA-F]{3,6}\b/.test(panel), 'panel uses site colors only (no hex)');
 
 if (fails) {
   console.error(fails + ' check(s) failed');

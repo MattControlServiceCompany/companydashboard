@@ -93,6 +93,9 @@ CH_VERSION_LITERAL_HTML_FILES = [
 REF_PATTERN = re.compile(r"(?P<path>[A-Za-z0-9_./-]+)\?v=(?P<ver>[0-9A-Za-z.]+)")
 HASH_LEN = 8
 
+# A script or style file of this site in a tag with no ?v=: a browser can keep the old file after a release.
+UNVERSIONED_TAG_PATTERN = re.compile(r"""<(?:script|link)\b[^>]*\b(?:src|href)=["'](?!https?:|//|data:)[^"'?]+\.(?:js|css)["']""")
+
 # ---------------------------------------------------------------------------
 # Helpers
 # ---------------------------------------------------------------------------
@@ -243,7 +246,8 @@ def rewrite_html_tags() -> dict:
 
 
 def verify_tags() -> list:
-    """Return (file, line_num, line) for every ?v= that is not its file's hash, and for every file that a page loads two times.
+    """Return (file, line_num, line) for every ?v= that is not its file's hash, for every script or style tag of this site with no ?v=,
+    and for every file that a page loads two times.
 
     A script that loads two times runs two times: its top-level state starts again, and what another file put in it is lost.
     """
@@ -263,6 +267,8 @@ def verify_tags() -> list:
                 if m.group("ver") != want or m.group("path") in seen:
                     failures.append((html_file.name, line_num, line.strip()))
                 seen.add(m.group("path"))
+            if UNVERSIONED_TAG_PATTERN.search(line):
+                failures.append((html_file.name, line_num, line.strip()))
     return failures
 
 
@@ -305,7 +311,7 @@ def main() -> None:
     if args.check_refs:
         failures = verify_tags()
         for fname, line_num, line in failures:
-            print(f"  {fname}:{line_num}: wrong ?v= or loaded two times: {line}", file=sys.stderr)
+            print(f"  {fname}:{line_num}: wrong ?v=, no ?v=, or loaded two times: {line}", file=sys.stderr)
         if failures:
             sys.exit(1)
         print("[stamp-version] all ?v= hashes match their files")
@@ -314,7 +320,7 @@ def main() -> None:
         totals = rewrite_html_tags()
         failures = verify_tags()
         for fname, line_num, line in failures:
-            print(f"  {fname}:{line_num}: wrong ?v= or loaded two times: {line}", file=sys.stderr)
+            print(f"  {fname}:{line_num}: wrong ?v=, no ?v=, or loaded two times: {line}", file=sys.stderr)
         if failures:
             sys.exit(1)
         print(f"[stamp-version] refs rewritten: {totals}")

@@ -66,6 +66,15 @@ try {
   check('only the changed file ref changes', changed.length > 0 && changed.every((k) => k.split('|')[1] === target), JSON.stringify(changed));
   check('check-refs passes after', stamp(tmp, '--check-refs').status === 0);
 
+  // 3b. a tag of a site file with no ?v= is refused (a browser could keep the old file after a release)
+  const page = path.join(tmp, 'index.html');
+  const good = fs.readFileSync(page, 'utf8');
+  fs.writeFileSync(page, good.replace(/(app\/ch-auth\.js)\?v=[0-9a-f]{8}/, '$1'));
+  check('the planted tag lost its hash', fs.readFileSync(page, 'utf8') !== good);
+  const bare = stamp(tmp, '--check-refs');
+  check('a tag with no hash is detected', bare.status === 1 && /ch-auth\.js/.test(bare.stderr));
+  fs.writeFileSync(page, good);
+
   // 4. every ref's hash matches its file (independent sha256 here)
   const crypto = require('crypto');
   let bad = 0;
