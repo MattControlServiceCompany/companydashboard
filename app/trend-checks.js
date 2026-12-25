@@ -75,6 +75,7 @@
     heatingFullColdF: { value: 40, text: 'A heating valve at 100% below 40\u00B0F outdoor is the coil at full output, not a result' },
     coolingFullHotF: { value: 85, text: 'A cooling valve at 100% above 85\u00B0F outdoor is the coil at full output, not a result' },
     enableMismatchHours: { value: 4, text: 'Fan status and fan enable disagree for 4 hours or more in total, counting only periods of 1 hour or more' },
+    speedHeldHours: { value: 48, text: 'A fan speed signal that keeps one value above 5% for 48 hours or more does not prove that the fan runs: a locked signal keeps its value when the fan stops' },
     flatMinDays: { value: 2, text: 'A sensor does not move: no change at all for 2 days or more of unit running time' },
     flatMinSamples: { value: 50, text: 'A sensor does not move: at least 50 samples while the unit runs' },
     mixedRangeF: { value: 5, text: 'Mixed air is not possible when it is more than 5\u00B0F outside the range between outdoor and return air' },
@@ -340,12 +341,50 @@
     });
     return names;
   }
-  // The fan: Supply Fan Status first, then the speed above 5%. { flags, from } or null.
+  // The periods where a fan speed signal keeps one value above 5% for speedHeldHours or more. The flags of these cells become NaN (not proven):
+  // a speed locked by hand reads the same number day and night, also while the fan is off. [{ name, value, hours, from, to }]
+  function takeOutHeldSpeed(ctx, flags) {
+    var held = [];
+    var proven = new Uint8Array(ctx.cells); // 1 = another speed signal of the unit, not held, is above 5%
+    var notProven = new Uint8Array(ctx.cells);
+    ctx.byRole.fanSpeed.forEach(function (point, index) {
+      var grid = ctxGrid(ctx, 'fanSpeed', index);
+      var first = -1;
+      var last = -1;
+      var cells = 0;
+      function close() {
+        if (first < 0) return;
+        var long = hoursOf(ctx, cells) >= limit('speedHeldHours');
+        for (var k = first; k <= last; k++) if (isFinite(grid[k])) (long ? notProven : proven)[k] = 1;
+        if (long) held.push({ name: point.name, value: grid[first], hours: hoursOf(ctx, cells), from: cellTime(ctx, first), to: cellTime(ctx, last + 1) });
+        first = -1;
+      }
+      for (var i = 0; i < ctx.cells; i++) {
+        if (!isFinite(grid[i])) continue;
+        if (first >= 0 && Math.abs(grid[i] - grid[first]) > 0.05) close();
+        if (grid[i] <= 5) continue;
+        if (first < 0) {
+          first = i;
+          cells = 0;
+        }
+        last = i;
+        cells++;
+      }
+      close();
+    });
+    for (var c = 0; c < ctx.cells; c++) if (notProven[c] && !proven[c]) flags[c] = NaN;
+    return held;
+  }
+  // The fan: Supply Fan Status first, then the speed above 5% where the signal moves. { flags, from, roles, held } or null.
   function ctxFan(ctx) {
     if (ctx.cache.fan !== undefined) return ctx.cache.fan;
     var found = null;
     if (ctxHas(ctx, 'fanStatus')) found = { flags: ctxAnyOn(ctx, ['fanStatus'], limit('stageOn')), from: ctxPoint(ctx, 'fanStatus').name, roles: ['fanStatus'] };
-    else if (ctxHas(ctx, 'fanSpeed')) found = { flags: ctxAnyOn(ctx, ['fanSpeed'], 5), from: ctxPoint(ctx, 'fanSpeed').name + ' above 5%', roles: ['fanSpeed'] };
+    else if (ctxHas(ctx, 'fanSpeed')) {
+      var bySpeed = Float64Array.from(ctxAnyOn(ctx, ['fanSpeed'], 5));
+      var heldPeriods = takeOutHeldSpeed(ctx, bySpeed);
+      found = { flags: bySpeed, from: ctxPoint(ctx, 'fanSpeed').name + ' above 5%', roles: ['fanSpeed'], held: heldPeriods };
+    }
     ctx.cache.fan = found;
     return found;
   }
@@ -1666,6 +1705,38 @@
       });
   }
 
+  // A fan speed that keeps one value: it cannot show when the fan runs, and the hours are not counted by the other checks (takeOutHeldSpeed).
+  function ruleFanSpeedHeld(ctx) {
+    var id = 'fan-speed-held';
+    var title = 'Fan speed signal does not move';
+    var keys = ['speedHeldHours'];
+    if (!ctxHas(ctx, 'fanSpeed')) return noPoint(ctx, id, 'fault', title, 'No supply fan speed point: not judged', keys);
+    var fan = ctxFan(ctx);
+    if (!fan.held) return result(ctx, id, 'fault', 'ok', title, fan.from + ' shows when the fan runs.', { limitText: limitText(keys) });
+    if (!fan.held.length) return result(ctx, id, 'fault', 'ok', title, 'The speed signal moved.', { limitText: limitText(keys) });
+    var longest = fan.held.reduce(function (a, b) {
+      return b.hours > a.hours ? b : a;
+    });
+    var total = fan.held.reduce(function (sum, period) {
+      return sum + period.hours;
+    }, 0);
+    return result(ctx, id, 'fault', 'check', title,
+      longest.name + ' reads ' + num(longest.value, 1) + '% in every sample of ' + num(longest.hours) + ' hours. A speed signal that is locked by hand keeps its value when the fan stops, so these hours do not prove that the fan runs, and no check counts them. See if the signal is locked, and trend the supply fan status.',
+      {
+        numbers: makeNumbers([['Speed', num(longest.value, 1), '%'], ['Longest period at one value', num(longest.hours), 'h'], ['Periods at one value', num(fan.held.length), '']]),
+        formula: 'Hours = the periods of ' + limit('speedHeldHours') + ' hours or more where the signal keeps one value above 5%: ' + fan.held.map(function (period) {
+          return num(period.hours);
+        }).join(' + ') + ' = ' + num(total) + ' h',
+        hours: total,
+        periodStart: fan.held[0].from,
+        periodEnd: fan.held[fan.held.length - 1].to,
+        showFrom: longest.from,
+        showTo: Math.min(longest.to, longest.from + 7 * DAY),
+        pointNames: ctxNames(ctx, ['fanSpeed']),
+        limitText: limitText(keys),
+      });
+  }
+
   // The kinds of sensors that must move: by role or by the pane kind.
   var SENSOR_ROLES = ['zoneTemp', 'supplyTemp', 'mixedTemp', 'returnTemp', 'outdoor', 'staticPressure', 'waterSupply', 'waterReturn', 'preheatTemp'];
   function ruleSensorFlat(ctx) {
@@ -2102,7 +2173,7 @@
     });
     return !!roles.zoneTemp && hasBoxPoint && !roles.fanStatus && !roles.fanSpeed;
   }
-  var RULE_IDS = ['heat-cool-same-time', 'fan-no-request', 'free-cooling-unused', 'oa-share-high', 'sat-no-reset', 'static-no-reset', 'water-reset', 'heating-plant-warm', 'cooling-cold-weather', 'snow-melt-warm', 'short-cycles', 'low-delta-t', 'hours-vs-peers', 'supply-not-reached', 'zone-out-of-band', 'saturated', 'fan-status-enable', 'sensor-flat', 'value-impossible', 'mixed-out-of-range', 'hunting', 'samples-missing'];
+  var RULE_IDS = ['heat-cool-same-time', 'fan-no-request', 'free-cooling-unused', 'oa-share-high', 'sat-no-reset', 'static-no-reset', 'water-reset', 'heating-plant-warm', 'cooling-cold-weather', 'snow-melt-warm', 'short-cycles', 'low-delta-t', 'hours-vs-peers', 'supply-not-reached', 'zone-out-of-band', 'saturated', 'fan-status-enable', 'fan-speed-held', 'sensor-flat', 'value-impossible', 'mixed-out-of-range', 'hunting', 'samples-missing'];
   // The steps of one unit, in the order of the page: each step is small. [{ id, run(state) }]; state = { ctx, results }.
   function steps(unit) {
     var list = [];
@@ -2127,7 +2198,7 @@
         return ruleSetpointReset(c, 'static-no-reset', 'Duct static pressure set point does not reset', 'staticSp', 'staticPressure', 'staticFlatInWc', 'inWC');
       },
       ruleWaterReset, ruleWarmHeatingPlant, ruleColdCooling, ruleSnowMelt, ruleShortCycles, ruleLowDeltaT, rulePeers,
-      ruleSupplyNotReached, ruleZoneOutOfBand, ruleSaturated, ruleFanStatusEnable, ruleSensorFlat, ruleImpossible, ruleMixedRange, ruleHunting, ruleGaps,
+      ruleSupplyNotReached, ruleZoneOutOfBand, ruleSaturated, ruleFanStatusEnable, ruleFanSpeedHeld, ruleSensorFlat, ruleImpossible, ruleMixedRange, ruleHunting, ruleGaps,
     ];
     ruleList.forEach(function (rule, index) {
       list.push({ id: RULE_IDS[index] || rule.name || 'rule', run: function (state) {

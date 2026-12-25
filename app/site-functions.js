@@ -2503,6 +2503,11 @@ async function siteResetAllMeterTableSettings() {
    site-ui.js delegates to this array and should NOT maintain its own copy.
 */
 var RELEASE_NOTES = [
+  { v: 'v2026.12.25.515', date: '2026-12-25', title: 'A fan speed that does not move is not proof that the fan runs',
+    items: [
+      { type: 'fix', text: 'Trend Graphs, Faults and energy: a fan speed signal that keeps one value for 48 hours or more no longer counts as fan run hours. A signal that is locked by hand keeps its value when the fan stops. The list shows these units as "Fan speed signal does not move".' },
+      { type: 'fix', text: 'Fan savings: a day with one constant speed for the whole day gives no run hours. Fan status, fan enable and fan amps still do.' },
+    ] },
   { v: 'v2026.12.25.514', date: '2026-12-25', title: 'The last points with no type have a type',
     items: [
       { type: 'fix', text: 'Equipment Matrix: 30 points that still showed as "Other" have a type now, for example the electric power of outdoor units, the smoke damper status and the run source of an air handler.' },

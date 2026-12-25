@@ -127,7 +127,7 @@ function _fanNormTag(s) {
  * Reads the fields btFanPointExtras and btComputeOneDaySummary (app/bas-trends.js) write: fanstatus.runtimeHours,
  * fanhienable/fanloenable.runtimeHours, fanamps.runtimeHours + runAvg, fanspeed.binHours + binSpeed, staticpsp.min/max.
  * @param {Object} days - equipment.days of en_bas_<projId>: { 'YYYY-MM-DD': summary }
- * @returns {{days:number, runDays:number, runHoursPerDay:number|null, runSource:string|null, hiHours:number, loHours:number,
+ * @returns {{days:number, runDays:number, runHoursPerDay:number|null, runSource:string|null, heldSpeedDays:number, hiHours:number, loHours:number,
  *   lowShare:number|null, runAmps:number|null, speed:{bins:Array,varies:boolean}|null,
  *   setpoint:{min:number,max:number,spread:number}|null}|null} null when there are no days
  */
@@ -144,8 +144,10 @@ function fanTrendSummary(days) {
     ampDays: 0,
     ampHrs: 0,
     ampW: 0,
-    spDays: 0,
     spHrs: 0,
+    spRunDays: 0,
+    spRunHrs: 0,
+    heldDays: 0,
     binH: [0, 0, 0, 0],
     binW: [0, 0, 0, 0],
     spMin: null,
@@ -171,7 +173,13 @@ function fanTrendSummary(days) {
       a.ampW += (d.fanamps.runAvg || 0) * d.fanamps.runtimeHours;
     }
     if (d.fanspeed && d.fanspeed.binHours) {
-      a.spDays++;
+      // One speed for the whole day does not prove that the fan ran: a signal locked by hand keeps its value when the fan stops
+      // (the same rule on the samples: takeOutHeldSpeed in app/trend-checks.js). Such a day gives a speed, not run hours.
+      if (d.fanspeed.runtimeHours >= 23 && d.fanspeed.min != null && d.fanspeed.min === d.fanspeed.max) a.heldDays++;
+      else {
+        a.spRunDays++;
+        a.spRunHrs += d.fanspeed.runtimeHours || 0;
+      }
       for (var i = 0; i < 4; i++) {
         var h = d.fanspeed.binHours[i] || 0;
         a.binH[i] += h;
@@ -188,7 +196,7 @@ function fanTrendSummary(days) {
   if (a.stDays) run = { src: 'fan status', days: a.stDays, hrs: a.stHrs };
   else if (a.enDays) run = { src: 'fan enable', days: a.enDays, hrs: a.enHrs };
   else if (a.ampDays) run = { src: 'fan amps', days: a.ampDays, hrs: a.ampHrs };
-  else if (a.spDays) run = { src: 'fan speed', days: a.spDays, hrs: a.spHrs };
+  else if (a.spRunDays) run = { src: 'fan speed', days: a.spRunDays, hrs: a.spRunHrs };
   var bins = [];
   var big = 0;
   for (var b = 0; b < 4; b++) {
@@ -200,6 +208,7 @@ function fanTrendSummary(days) {
     runDays: run ? run.days : 0,
     runHoursPerDay: run ? run.hrs / run.days : null,
     runSource: run ? run.src : null,
+    heldSpeedDays: a.heldDays,
     hiHours: a.hi,
     loHours: a.lo,
     lowShare: a.hi + a.lo > 0 && a.enDays ? a.lo / (a.hi + a.lo) : null,
@@ -524,7 +533,11 @@ function fanUnitModel(raw, est) {
   } else {
     m.hours = FAN_DEFAULT_ANNUAL_HOURS;
     m.hoursLevel = 'default';
-    m.hoursHow = FAN_DEFAULT_ANNUAL_HOURS + ' h per year (no run-hours trend)';
+    m.hoursHow =
+      FAN_DEFAULT_ANNUAL_HOURS +
+      ' h per year (' +
+      (t && t.heldSpeedDays ? 'the speed trend keeps one value, which does not prove run hours' : 'no run-hours trend') +
+      ')';
   }
 
   // ---- variable-speed drive: status and where it came from ----

@@ -299,6 +299,16 @@ async function main() {
     JSON.stringify(ts3.speed),
   );
   ok(ts3.setpoint.spread > 0.3, 'trend summary: setpoint spread', ts3.setpoint.spread);
+  // a speed that keeps one value for a whole day (locked by hand) is no proof of run hours
+  const heldDay = { fanspeed: { min: 80, max: 80, runtimeHours: 24, binHours: [0, 0, 0, 24], binSpeed: [null, null, null, 0.8] } };
+  const movingDay = { fanspeed: { min: 0, max: 80, runtimeHours: 11, binHours: [0, 0, 0, 11], binSpeed: [null, null, null, 0.8] } };
+  const offDay = { fanspeed: { min: 0, max: 0, runtimeHours: 0, binHours: [0, 0, 0, 0], binSpeed: [null, null, null, null] } };
+  const heldOnly = sb.fanTrendSummary({ '2026-02-02': heldDay, '2026-02-03': heldDay });
+  ok(heldOnly.runHoursPerDay === null && heldOnly.heldSpeedDays === 2 && near(heldOnly.speed.bins[0].speed, 0.8), 'a speed at 80% day and night gives no run hours, the speed stays known', JSON.stringify(heldOnly));
+  const heldPart = sb.fanTrendSummary({ '2026-02-02': movingDay, '2026-02-03': heldDay, '2026-02-04': offDay, '2026-02-05': movingDay });
+  ok(near(heldPart.runHoursPerDay, 22 / 3) && heldPart.runDays === 3 && heldPart.runSource === 'fan speed', 'only the days where the speed moved or was 0 count', JSON.stringify([heldPart.runHoursPerDay, heldPart.runDays]));
+  const heldStatus = sb.fanTrendSummary({ '2026-02-02': Object.assign({ fanstatus: { runtimeHours: 24 } }, heldDay) });
+  ok(heldStatus.runHoursPerDay === 24 && heldStatus.runSource === 'fan status', 'a fan status still proves 24 hours');
   // re-import of the same days with an extra point type adds the type, keeps the old ones
   const beforeFault = JSON.stringify(bas['AHU-3'].days['2026-02-02'].faults);
   await importTrend(sb, 'AHU-3', trendCsv(['AHU-3 Supply Fan Amps'], (c, run) => (run ? 9 : 0)));

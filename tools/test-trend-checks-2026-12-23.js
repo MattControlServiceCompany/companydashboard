@@ -106,7 +106,7 @@ console.log('[fan-no-request]');
   const hot = unit('RTU-1', [fan, pt('Scheduled Occupied', 10, (h) => (h % 24 >= 7 && h % 24 < 17 ? 1 : 0), 60, true), pt('Cooling Stage 1', 10, (h) => (h % 24 < 7 ? 1 : 0), 5, true), pt('Heating Stage 1', 10, () => 0, 5, true), pt('Zone Temp', 10, () => 80, 5), pt('Effective Heating Setpoint', 10, () => 68, 5), pt('Effective Cooling Setpoint', 10, () => 76, 5)]);
   r = find(run(hot), 'fan-no-request');
   check(r.state === 'ok', 'a zone above its cooling set point asks: no result: ' + r.state);
-  const setback = unit('RTU-1', [pt('Supply Fan VFD Speed', 20, () => 80, 5), pt('Zone Temp', 20, () => 72, 5), pt('Effective Heating Setpoint', 20, (h) => (h % 24 >= 7 && h % 24 < 17 ? 70 : 60), 5), pt('Effective Cooling Setpoint', 20, (h) => (h % 24 >= 7 && h % 24 < 17 ? 74 : 84), 5), pt('Heating Stage 1', 20, () => 0, 5, true), pt('Cooling Stage 1', 20, () => 0, 5, true)]);
+  const setback = unit('RTU-1', [pt('Supply Fan VFD Speed', 20, (h) => 70 + 10 * Math.sin(h / 4), 5), pt('Zone Temp', 20, () => 72, 5), pt('Effective Heating Setpoint', 20, (h) => (h % 24 >= 7 && h % 24 < 17 ? 70 : 60), 5), pt('Effective Cooling Setpoint', 20, (h) => (h % 24 >= 7 && h % 24 < 17 ? 74 : 84), 5), pt('Heating Stage 1', 20, () => 0, 5, true), pt('Cooling Stage 1', 20, () => 0, 5, true)]);
   r = find(run(setback), 'fan-no-request');
   check(r.state === 'opportunity' && r.hours > 200, 'unoccupied set points (cooling 84 against 74): fan speed on, zone inside: ' + r.state + ' ' + r.hours);
   check(/Hours/.test(r.numbers[0].label), 'numbers carry labels');
@@ -299,6 +299,36 @@ console.log('[fan-status-enable]');
   check(r.state === 'check', 'status on while the enable is off: check');
   r = find(run(unit('AHU-8', [pt('Supply Fan Status', 10, ON, 5, true)])), 'fan-status-enable');
   check(r.state === 'no-point', 'no enable: no-point');
+}
+console.log('[fan-speed-held]');
+{
+  const workday = (h) => hourOfDay(h) >= 6 && hourOfDay(h) < 17;
+  const request = pt('Zone Heating Requests', 20, (h) => (workday(h) ? 6 : 0), 5);
+  const mode = pt('Scheduled Occupied', 20, (h) => (workday(h) ? 1 : 0), 60, true);
+  const valve = pt('Cooling Valve', 20, (h) => (workday(h) ? 30 : 0), 5);
+  // the speed follows the schedule for 10 days, then it is locked at 80%
+  const lockedLater = pt('Supply Fan VFD Speed', 20, (h) => (h >= 240 || workday(h) ? 80 : 0), 5);
+  let results = run(unit('AHU-7', [lockedLater, request, mode, valve]));
+  let r = find(results, 'fan-speed-held');
+  check(r.state === 'check' && /reads 80% in every sample of 240 hours/.test(r.sentence) && Math.round(r.hours) === 240, 'a speed locked at 80%: ' + r.state + ' ' + r.hours + ' ' + r.sentence);
+  r = find(results, 'fan-no-request');
+  check(r.state !== 'opportunity' && r.state !== 'check', 'a locked speed is no proof that the fan runs with no request: ' + r.state + ' ' + r.sentence);
+  // the same speed with a status that stays on: the fan does run
+  results = run(unit('AHU-7', [lockedLater, pt('Supply Fan Status', 20, ON, 5, true), request, mode, valve]));
+  check(find(results, 'fan-speed-held').state === 'ok', 'a status shows the run: ok');
+  check(find(results, 'fan-no-request').state === 'opportunity', 'the status proves the run with no request: ' + find(results, 'fan-no-request').state);
+  // a speed that moves day and night is still a proof
+  results = run(unit('AHU-7', [pt('Supply Fan VFD Speed', 20, (h) => 60 + 10 * Math.sin(h / 4), 5), request, mode, valve]));
+  check(find(results, 'fan-speed-held').state === 'ok', 'a speed that moves: ok');
+  check(find(results, 'fan-no-request').state === 'opportunity', 'a speed that moves proves the run: ' + find(results, 'fan-no-request').state);
+  // one value in each work day is a normal schedule
+  results = run(unit('AHU-7', [pt('Supply Fan VFD Speed', 20, (h) => (workday(h) ? 80 : 0), 5), request, mode, valve]));
+  check(find(results, 'fan-speed-held').state === 'ok', 'one value for 11 hours a day: ok');
+  check(find(run(unit('AHU-7', [request, mode, valve])), 'fan-speed-held').state === 'no-point', 'no speed point: no-point');
+  // two speed signals: one is locked, the other one moves
+  results = run(unit('AHU-7', [pt('Supply Fan VFD Speed', 20, () => 80, 5), pt('Supply Fan 2 VFD Speed', 20, (h) => 60 + 10 * Math.sin(h / 4), 5), request, mode, valve]));
+  check(find(results, 'fan-speed-held').state === 'check', 'the locked signal is still listed: ' + find(results, 'fan-speed-held').state);
+  check(find(results, 'fan-no-request').state === 'opportunity', 'the second signal proves the run: ' + find(results, 'fan-no-request').state);
 }
 console.log('[sensor-flat, impossible, mixed range, hunting, gaps]');
 {
