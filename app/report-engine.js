@@ -13458,7 +13458,11 @@ function saveReportToHistory() {
 
   let history = DB.get('en_report_history', []);
   // Other embedded images (bill pictures, photos) are still left out: they would make a synced entry megabytes larger.
-  const packedHTML = _rptHistoryPackImages(pagesHTML).replace(/data:image\/[^;]+;base64,[A-Za-z0-9+/=]+/g, '');
+  let picturesLeftOut = 0;
+  const packedHTML = _rptHistoryPackImages(pagesHTML).replace(/data:image\/[^;]+;base64,[A-Za-z0-9+/=]+/g, () => {
+    picturesLeftOut++;
+    return '';
+  });
   // ASHRAE reports have no .period; use the report type label instead
   const periodLabel = data._ashrae ? data._ashrae.title : (data.period && data.period.label) || '';
   const periodType = data._ashrae ? data._ashrae.type : (data.period && data.period.type) || '';
@@ -13476,13 +13480,21 @@ function saveReportToHistory() {
   // Cap to 3 saved reports PER PROJECT (keep history manageable). Only the oldest entries of this same project go;
   // a report saved for one project never deletes another project's saved report. The list is newest first.
   let keptOfProject = 0;
+  const removed = [];
   history = history.filter((h) => {
     if (String(h.projectId) !== entry.projectId) return true;
     keptOfProject++;
-    return keptOfProject <= 3;
+    if (keptOfProject <= 3) return true;
+    removed.push(h);
+    return false;
   });
   DB.set('en_report_history', history);
-  showToast('Report saved to history ?');
+  const savedOn = (h) => new Date(h.savedAt).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
+  const notes = [];
+  if (removed.length) notes.push('The history keeps the 3 newest reports of a project. Removed: ' + removed.map((h) => reportHistoryLabel(h) + ' (saved ' + savedOn(h) + ')').join(', ') + '.');
+  if (picturesLeftOut) notes.push('Photos and bill pictures are not in the saved copy.');
+  if (notes.length) showToast('Report saved to history. ' + notes.join(' '), '', 12000);
+  else showToast('Report saved to history ✓');
 }
 
 // Single label for a saved-report entry. Audit/proposal titles already name the document, so no suffix.
@@ -13979,7 +13991,7 @@ async function _rptSwapBoardChartsForPng(pageEls, scale) {
 
 // Word: rasterize the charts of the Audit Report (svg marked data-audit-chart: the utility use charts) with the shared chart swap.
 // A chart that does not convert stays an svg in the file; it is counted, never skipped silently (Matt 2026-12-15).
-// Returns { found, rasterized, failed }.
+// Returns { found, rasterized }.
 async function _rptSwapAuditChartsForPng(pageEls, scale) {
   scale = scale || RPT_DOCX_GAUGE_RASTER_SCALE;
   var charts = [];
@@ -13998,7 +14010,13 @@ async function _rptSwapAuditChartsForPng(pageEls, scale) {
     }
   }
   if (failed && typeof console !== 'undefined' && console.warn) console.warn('Word export: ' + failed + ' of ' + charts.length + ' audit charts could not be converted to pictures.');
-  return { found: charts.length, rasterized: charts.length - failed, failed: failed };
+  return { found: charts.length, rasterized: charts.length - failed };
+}
+
+// The number of gauges, score bars and charts that are still drawings in the page copies of the Word export. Each pass above takes a drawing out
+// when its picture is in: a drawing that is left has no picture in the Word file.
+function _rptDrawingsWithoutPicture(pageEls) {
+  return pageEls.reduce((count, pageEl) => count + pageEl.querySelectorAll('svg, [data-rpt-scorebar]').length, 0);
 }
 
 /**
@@ -14130,9 +14148,9 @@ async function exportReportToDocx() {
     }
     // Audit Report only: the utility use charts (marked data-audit-chart) become pictures; gauge rings are not touched.
     if (data._ashrae) {
-      var auditChartSwap = await _rptSwapAuditChartsForPng(pageEls);
-      if (auditChartSwap.failed && typeof showToast === 'function') showToast(auditChartSwap.failed + ' of ' + auditChartSwap.found + ' charts could not be converted to pictures in the Word file.', 'error');
+      await _rptSwapAuditChartsForPng(pageEls);
     }
+    const chartsWithoutPicture = _rptDrawingsWithoutPicture(pageEls);
 
     // The client / period line of the page header (top right in the PDF) goes into the real Word page header,
     // right-aligned, instead of a paragraph in the body of every page.
@@ -14161,8 +14179,11 @@ async function exportReportToDocx() {
       headerText: headerText,
     });
 
-    showToast('Word document generated ✓');
-    if (window.chLog) chLog('report-generated', Object.assign({ format: 'word', ok: true, pages: pages.length }, chReportKind(data))); // site event log (app/site-events.js)
+    // The page shows one message at a time: the charts without a picture are in the last one, and it stays until the user closes it.
+    if (chartsWithoutPicture)
+      showToast('Word document generated, but ' + chartsWithoutPicture + ' chart' + (chartsWithoutPicture === 1 ? '' : 's') + ' could not be converted to a picture. Look at the charts in the file, or use Download PDF.', 'error', 0);
+    else showToast('Word document generated ✓');
+    if (window.chLog) chLog('report-generated', Object.assign({ format: 'word', ok: true, pages: pages.length, chartsWithoutPicture }, chReportKind(data))); // site event log (app/site-events.js)
   } catch (err) {
     console.error('Word (.docx) export failed:', err);
     if (window.chLog) chLog('report-generated', Object.assign({ format: 'word', ok: false, error: String((err && err.message) || err) }, chReportKind(data)));
@@ -15775,7 +15796,7 @@ function saveContactRow() {
   };
   if (editIdx !== '') {
     _modalContacts[parseInt(editIdx)] = entry;
-    showToast('Contact updated ?');
+    showToast('Contact updated ✓');
   } else {
     _modalContacts.push(entry);
   }

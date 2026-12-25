@@ -25,7 +25,7 @@ const src = fs.readFileSync(path.join(ROOT, 'app', 'report-engine.js'), 'utf8');
 const swapStart = src.indexOf('async function _rptSwapAuditChartsForPng');
 const swapBody = src.slice(swapStart, src.indexOf('Word: rasterize', swapStart) > 0 ? src.indexOf('exportReportToDocx', swapStart) : swapStart + 1500);
 ok(swapStart > 0 && !/catch \(e\) \{\}/.test(swapBody) && /failed/.test(swapBody), 'chart swap: a chart that does not convert is counted (no empty catch)');
-ok(/auditChartSwap\.failed/.test(src), 'chart swap: the Word export reports the count');
+ok(/const chartsWithoutPicture = _rptDrawingsWithoutPicture\(pageEls\)/.test(src), 'chart swap: the Word export reports the count (tools/test-export-and-save-messages.js runs it)');
 
 (async () => {
   const ctx = await launchBrowser('audit-complete');

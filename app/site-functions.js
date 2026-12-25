@@ -777,8 +777,9 @@ async function processPdfImportFiles(fileList) {
         // Reuse the real production write path (core.js's pdfStore(), which
         // is always loaded here on the energy page) rather than a bespoke
         // put — this also enqueues the PDF for backend upload if sync is on.
-        await pdfStore(ids[j], data.items[ids[j]]);
-        totalOk++;
+        // pdfStore gives false when the write failed; it does not throw.
+        if (await pdfStore(ids[j], data.items[ids[j]])) totalOk++;
+        else totalFail++;
       } catch (e) {
         totalFail++;
       }
