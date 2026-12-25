@@ -680,6 +680,35 @@ function _auditDiffBillFields(before, after) {
   return diffs.length ? diffs : null;
 }
 
+// The "Details" of one entry of the Utility Data History, in words: the field labels and number formats of the bill windows (_billHistoryLabel,
+// _billHistoryFormat in app/csv-import.js). changes = [{ field, from, to }], [{ field, stored, read, reason }] (a second reading of the PDF whose value
+// was not used), or { field: { from, to } } (a second reading that filled the row). An entry that only lists bills shows its note.
+const _AUDIT_PDF_LINK_FIELD = /^(?:hasPDF|fromPDF|pdfKey|pdfBillId|pdfPageStart|pdfPageEnd)$/;
+function _auditDetailsText(entry) {
+  const commodity = String(entry.meterLabel || '').split(' ')[0];
+  const shown = (field, value) => (value === null || value === undefined || value === '' ? '—' : _billHistoryFormat(commodity, field, value));
+  const changes = Array.isArray(entry.changes)
+    ? entry.changes
+    : Object.entries(entry.changes || {}).map(([field, change]) => Object.assign({ field }, change));
+  const parts = [];
+  let pdfLinkChanged = false;
+  changes.forEach((change) => {
+    if (!change || !change.field) return;
+    if (_AUDIT_PDF_LINK_FIELD.test(change.field)) {
+      pdfLinkChanged = true;
+      return;
+    }
+    const label = _billHistoryLabel(commodity, change.field);
+    if ('stored' in change || 'read' in change) {
+      parts.push(label + ': kept ' + shown(change.field, change.stored) + ', the PDF reading gave ' + shown(change.field, change.read) + (change.reason ? ' (' + change.reason + ')' : ''));
+    } else {
+      parts.push(label + ': ' + shown(change.field, change.from) + ' → ' + shown(change.field, change.to));
+    }
+  });
+  if (pdfLinkChanged) parts.push('Link to the PDF changed');
+  return parts.length ? parts.join('; ') : String(entry.note || '').replace(/^totalCost=/, 'Total cost $');
+}
+
 function openAuditLogModal() {
   const log = sget(AUDIT_LOG_KEY, []) || [];
   const body = document.getElementById('auditLogBody');
@@ -696,6 +725,10 @@ function openAuditLogModal() {
       extract: '📄 Extracted',
       move: '↗️ Moved',
       correction: '✏️ Corrected',
+      pdf_reread: '📄 Read again',
+      pdf_reread_held: '📄 Read again, value kept',
+      pdf_duplicate_rows: '📄 Same page in 2 rows',
+      pdf_bill_missing: '📄 Bill without a row',
     };
     const rows = log
       .map((e) => {
@@ -704,11 +737,7 @@ function openAuditLogModal() {
           dt.toLocaleDateString('en-US', { month: 'short', day: 'numeric' }) +
           ' ' +
           dt.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' });
-        let details = e.note || '';
-        if (e.changes && e.changes.length) {
-          details = e.changes.map((c) => c.field + ': ' + (String(c.from ?? '') || '—') + ' → ' + (String(c.to ?? '') || '—')).join('; ');
-        }
-        if (details.length > 120) details = details.slice(0, 117) + '…';
+        const details = _auditDetailsText(e);
         return (
           '<tr>' +
           '<td style="padding:4px 8px;white-space:nowrap;color:var(--text3);font-size:11px">' +
@@ -719,21 +748,19 @@ function openAuditLogModal() {
           '">' +
           _escHtml(e.changedBy || '—') +
           '</td>' +
-          '<td style="padding:4px 8px;white-space:nowrap">' +
+          '<td style="padding:4px 8px;min-width:96px">' +
           _escHtml(actionLabels[e.action] || e.action) +
           '</td>' +
-          '<td style="padding:4px 8px;white-space:nowrap;max-width:120px;overflow:hidden;text-overflow:ellipsis">' +
+          '<td style="padding:4px 8px;min-width:96px;overflow-wrap:anywhere">' +
           _escHtml(e.projName || '') +
           '</td>' +
-          '<td style="padding:4px 8px;white-space:nowrap;max-width:100px;overflow:hidden;text-overflow:ellipsis">' +
+          '<td style="padding:4px 8px;min-width:70px;overflow-wrap:anywhere">' +
           _escHtml(e.meterLabel || '') +
           '</td>' +
-          '<td style="padding:4px 8px;font-family:var(--mono);font-size:11px;white-space:nowrap">' +
+          '<td style="padding:4px 8px;font-family:var(--mono);font-size:11px;min-width:104px">' +
           _escHtml(e.period || '') +
           '</td>' +
-          '<td style="padding:4px 8px;font-size:11px;color:var(--text2);max-width:250px;overflow:hidden;text-overflow:ellipsis" title="' +
-          _escHtml(details || '') +
-          '">' +
+          '<td style="padding:4px 8px;font-size:11px;color:var(--text2);overflow-wrap:anywhere;min-width:220px">' +
           _escHtml(details) +
           '</td>' +
           '</tr>'

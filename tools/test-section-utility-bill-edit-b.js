@@ -226,7 +226,7 @@ async function syntheticRun(srv) {
       check(r.util.length === 0 && r.others.length === 0 && r.auditAdded === 0 && r.corrAdded === 0, 'audit log: opening the modal writes nothing');
       check(rows === (logLen || []).length && rows > 0, 'audit log: the modal lists one row for each stored entry (' + rows + ' rows, ' + (logLen || []).length + ' stored)');
       void wantRows;
-      const actions = await S.page.evaluate(() => [...document.querySelectorAll('#auditLogBody tbody tr td:nth-child(2)')].map((t) => t.innerText.trim()));
+      const actions = await S.page.evaluate(() => [...document.querySelectorAll('#auditLogBody tbody tr td:nth-child(3)')].map((t) => t.innerText.trim()));
       check(actions.some((a) => /Added/.test(a)) && actions.some((a) => /Deleted/.test(a)) && actions.some((a) => /Corrected/.test(a)) && !actions.includes('correction'), 'audit log: the modal shows the estimate (add), delete and value-correction entries (plain label, not the raw word "correction") of this run (' + [...new Set(actions)].join(', ') + ')');
       r = await act(S, derivedRe, async () => { await S.page.locator('#auditLogModal button[onclick="closeAuditLogModal()"] >> visible=true').first().click(); });
       check((await S.page.locator('#auditLogModal.open').count()) === 0 && r.auditAdded === 0, 'audit log: Close hides the modal and writes nothing');

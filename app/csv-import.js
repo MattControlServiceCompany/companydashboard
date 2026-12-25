@@ -2100,7 +2100,9 @@ function _billFmtNumber(v) {
 function _billHistoryLabel(commodity, field) {
   const schema = typeof _billSchemaFor === 'function' ? _billSchemaFor(commodity) : [];
   const entry = schema.find((x) => x.key === field || x.pdfKey === field);
-  return entry ? entry.label : ChangeHistory.READ_CORRECTION_LABELS[field] || String(field).replace(/^_+/, '').replace(/([a-z])([A-Z])/g, '$1 $2');
+  if (entry) return entry.label;
+  const readField = BILL_READ_FIELDS.find((x) => x.field === field); // a value of another commodity, or one that no window edits
+  return readField ? readField.label : String(field).replace(/^_+/, '').replace(/([a-z])([A-Z])/g, '$1 $2');
 }
 function _billHistoryFormat(commodity, field, value) {
   const schema = typeof _billSchemaFor === 'function' ? _billSchemaFor(commodity) : [];

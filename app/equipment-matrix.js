@@ -6384,7 +6384,7 @@ function emPointCheckSummaryHtml(rows) {
     (pcCan ? '<span id="em-pc-text">Checking the points... </span>' : '') +
     cover.pct + '% of ' + cover.total.toLocaleString() + ' raw points typed (' + cover.fullPct + '% with a subject and a measure), ' + cover.unclassified.length + ' untyped, ' +
     conflicts.length + ' name-vs-points difference' + (conflicts.length === 1 ? '' : 's') + '</summary>' +
-    '<div style="padding:4px 0">With a subject and a measure: ' + cover.full.toLocaleString() + '. Measure only: ' + cover.measureOnly.toLocaleString() + '. Typed by value only: ' + cover.valueOnly.toLocaleString() + '. Not typed: ' + cover.unclassified.length.toLocaleString() + '.</div>' +
+    '<div style="padding:4px 0">With a subject and a measure: ' + cover.full.toLocaleString() + '. Measure only: ' + cover.measureOnly.toLocaleString() + '. Typed by value only: ' + cover.valueOnly.toLocaleString() + '. Typed by the Points panel only: ' + cover.panelOnly.toLocaleString() + '. Not typed: ' + cover.unclassified.length.toLocaleString() + '.</div>' +
     (unclassifiedList ? '<div style="padding:4px 0"><b>Untyped points</b> (by frequency): ' + unclassifiedList + '</div>' : '') +
     (pcCan ? '<div id="em-pc-list"></div>' : conflictList ? '<div style="padding:4px 0"><b>Name vs points</b> (the audit uses the points):</div><ul style="margin:0 0 0 18px;padding:0">' + conflictList + '</ul>' : '') +
     '</details>'
@@ -25550,15 +25550,18 @@ function emCategoryConflict(equipRow) {
 }
 
 // 2026-12-03 (Matt): how much of a unit's raw points the classifier typed, and which it could not. rows = one row or an array of rows.
-// Returns { total, full, measureOnly, valueOnly, classified, fullPct, pct, unclassified: [names] }.
+// A point that the words rules cannot type but the Points panel can (emPointPanelInfo, the owner of the type that the user sees) is typed: 2026-12-25,
+// the summary said "173 untyped" for points that show a type in the panel.
+// Returns { total, full, measureOnly, valueOnly, panelOnly, classified, fullPct, pct, unclassified: [names] }.
 //   full = a subject AND a measure (the point is fully typed); measureOnly = a measure but no subject; valueOnly = only a number or text value types it.
-//   classified = full + measureOnly + valueOnly (anything typed); unclassified = nothing types it. pct = classified; fullPct = full.
+//   panelOnly = only the Points panel types it. classified = full + measureOnly + valueOnly + panelOnly (anything typed); unclassified = nothing types it. pct = classified; fullPct = full.
 function emPointClassCoverage(rows) {
   var list = Array.isArray(rows) ? rows : [rows];
   var total = 0;
   var full = 0;
   var measureOnly = 0;
   var valueOnly = 0;
+  var panelOnly = 0;
   var unclassified = [];
   list.forEach(function (row) {
     var raw = row.pointsRaw || row.points || {};
@@ -25566,17 +25569,19 @@ function emPointClassCoverage(rows) {
       if (name.indexOf('auto_') === 0) return;
       total++;
       var parts = emClassifyPoint(name, raw[name]);
-      if (parts.measure === 'unclassified') unclassified.push(name);
-      else if (parts.measure === 'value') valueOnly++;
+      if (parts.measure === 'unclassified') {
+        if (emPointPanelInfo(name, row.category, raw[name]).isOther) unclassified.push(name);
+        else panelOnly++;
+      } else if (parts.measure === 'value') valueOnly++;
       else if (parts.subject) full++;
       else measureOnly++;
     });
   });
-  var classified = full + measureOnly + valueOnly;
+  var classified = full + measureOnly + valueOnly + panelOnly;
   var pct = function (n) {
     return total ? Math.round((n / total) * 1000) / 10 : 100;
   };
-  return { total: total, full: full, measureOnly: measureOnly, valueOnly: valueOnly, classified: classified, fullPct: pct(full), pct: pct(classified), unclassified: unclassified };
+  return { total: total, full: full, measureOnly: measureOnly, valueOnly: valueOnly, panelOnly: panelOnly, classified: classified, fullPct: pct(full), pct: pct(classified), unclassified: unclassified };
 }
 
 // 2026-12-03 (Manager): a unit with CO2 points of its own (a CO2 setpoint, a high CO2 alarm: the unit works with CO2) in a building that has a zone CO2

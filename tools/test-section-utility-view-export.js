@@ -446,7 +446,19 @@ function tableInPage(mid) {
     const al = await S.page.evaluate(() => ({ rows: [...document.querySelectorAll('#auditLogBody tbody tr')].map((tr) => [...tr.children].map((x) => x.innerText.trim())), html: document.getElementById('auditLogBody').innerHTML, xss: !!document.getElementById('xss1'), tags: document.querySelectorAll('#auditLogBody tbody b, #auditLogBody tbody i').length }));
     check(al.rows.length === log0.length && al.rows[0][2].includes('Corrected') && al.rows[3][2].includes('Deleted'), 'History: ' + al.rows.length + ' rows = ' + log0.length + ' stored; newest first (first row "' + al.rows[0][2] + '", last "' + al.rows[3][2] + '")');
     check(al.rows[0][1] === 'person@example.com' && al.rows[1][1] === '—', 'History names the user ("' + al.rows[0][1] + '"); an old entry with no name shows a dash');
-    check(al.rows[0][6] === 'kwh: 100 → 200' && al.rows[2][6].length === 118 && al.rows[2][6].endsWith('…'), 'History details: change list "' + al.rows[0][6] + '"; a 130 character note is cut to ' + al.rows[2][6].length + ' with an ellipsis');
+    check(/^kWh[A-Za-z ]*: 100 → 200$/.test(al.rows[0][6]) && al.rows[2][6].length === 130, 'History details: the change list has the field label of the bill window ("' + al.rows[0][6] + '"); a 130 character note is shown in full (' + al.rows[2][6].length + ')');
+    const words = await S.page.evaluate(() => [
+      _auditDetailsText({ meterLabel: 'Water', note: 'x', changes: [{ field: 'waterUsage', stored: 3559, read: 2005, reason: 'the value is not printed on the bill page' }] }),
+      _auditDetailsText({ meterLabel: 'Electric', note: 'x', changes: { endRead: { from: '', to: '53450.0010' } } }),
+      _auditDetailsText({ meterLabel: 'Electric · Account', note: '', changes: [{ field: 'hasPDF', from: true }, { field: 'pdfKey', from: 'k' }, { field: 'serviceAddress', from: '', to: 'Hall' }] }),
+      _auditDetailsText({ meterLabel: 'Gas', note: 'The same PDF page is stored in 2 rows.', changes: [{ id: 'r1', start: '2025-12-16' }] }),
+      _auditDetailsText({ meterLabel: 'Gas', note: 'totalCost=1,273.22', changes: null }),
+    ]);
+    check(
+      words[0] === 'Water Usage (gal): kept 3,559, the PDF reading gave 2,005 (the value is not printed on the bill page)' && /^End Read: — → 53,450(\.001)?$/.test(words[1]) &&
+        words[2] === 'Service Address: — → Hall; Link to the PDF changed' && words[3] === 'The same PDF page is stored in 2 rows.' && words[4] === 'Total cost $1,273.22',
+      'History details in words, no data names: ' + JSON.stringify(words),
+    );
     check(!al.xss && al.tags === 0 && al.rows[0][3] === '<i id="xss1">Syn</i> & Co' && al.rows[0][4] === 'Elec <b>1</b>', 'DEFECT CHECK: names with markup show as text (project "' + al.rows[0][3] + '", meter "' + al.rows[0][4] + '", markup elements made: ' + al.tags + ')');
     await S.page.evaluate(() => { document.getElementById('confirmModal'); });
     await S.takeWrites();

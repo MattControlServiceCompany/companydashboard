@@ -29,6 +29,7 @@ const grab = (src, re) => {
 const ci = rd('app/csv-import.js');
 const code = [
   rd('lib/formatting.js'),
+  rd('lib/bill-row.js'),
   "function _billSchemaFor(){ return [{key:'kwh',label:'kWh Consumed',type:'number',pdfKey:'kWhConsumed'},{key:'totalCost',label:'Total',type:'currency',pdfKey:'TotalCurrentCharges'}]; }",
   grab(ci, /function _billFmtCurrency[\s\S]*?\n\}\n/),
   grab(ci, /function _billFmtNumber[\s\S]*?\n\}\n/),

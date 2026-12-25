@@ -188,6 +188,9 @@ check(cls('ZN-T', '72.1 F').measure === 'temperature' && cls('XYZ 1', '4.5 A').m
 // ── coverage of the classifier on a row ─────────────────────────────────────────────────────────────────────────────────────────────────────
 {
   const cv = em.emPointClassCoverage({ pointsRaw: { 'Supply Air Temperature': '', 'Zzq Qxw': '' } });
+  // 2026-12-25: a point that only the Points panel can type is not "untyped" (the summary and the panel gave two answers for one point).
+  const panelTyped = em.emPointClassCoverage({ category: 'ahu', pointsRaw: { 'Winter End Month': '"March" sensor', 'Response Time': '5 sec' } });
+  check(panelTyped.unclassified.length === 0 && panelTyped.panelOnly === 2 && panelTyped.pct === 100, 'a point with a type in the Points panel counts as typed (' + JSON.stringify(panelTyped) + ')');
   check(cv.total === 2 && cv.classified === 1 && cv.unclassified[0] === 'Zzq Qxw' && cv.pct === 50, 'class coverage lists the unclassified names (' + JSON.stringify(cv) + ')');
 }
 
