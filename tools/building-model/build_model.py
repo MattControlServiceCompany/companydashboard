@@ -18,6 +18,7 @@ import numpy as np
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import twin_data
+import trend_store
 import copy_run_with_hourly_outputs
 import tune_zones
 
@@ -33,10 +34,6 @@ REHEAT_COIL_MARGIN = 1.3
 
 def f_to_c(v):
     return (v - 32.0) / 1.8
-
-
-def zone_id(ref):
-    return re.sub(r'[^A-Za-z0-9_-]', '_', ref.lstrip('#'))
 
 
 def typical_week_fill(v, hours):
@@ -107,7 +104,6 @@ def main():
     hours = twin_data.model_hours()
     MS = json.load(open(os.path.join(data, 'model', 'measured-systems.json'), encoding='utf-8'))      # measure_systems.py
     DR = json.load(open(os.path.join(data, 'model', 'duct-rise.json'), encoding='utf-8'))              # tune_zones.py duct-rise
-    ZT = json.load(open(os.path.join(data, 'model', 'zone-tuning.json'), encoding='utf-8'))            # tune_zones.py start / update
     edits = []          # [object type, object name, field label, value] for the expanded file (values that the HVAC templates cannot hold)
     m = Model(json.load(open(os.path.join(a.eplus, 'Energy+.schema.epJSON'), encoding='utf-8')))
     rows = []
@@ -172,10 +168,12 @@ def main():
 
     # ---------------- zones: geometry
     Hm = asm('zone_height_m')
+    trend_store.check_names(z['unit_ref'] for z in Z['zones'] if z.get('unit_ref'))
+    ZT = json.load(open(os.path.join(data, 'model', 'zone-tuning.json'), encoding='utf-8'))            # tune_zones.py start / update
     wwr = asm('window_to_wall_ratio')
     zones = []
     for z in Z['zones']:
-        zones.append(dict(z, id=zone_id(z['unit_ref']), lump=False))
+        zones.append(dict(z, id=trend_store.safe_name(z['unit_ref']), lump=False))
     lump = Z['unzoned_parts'][0]
     n_plan = len(zones)
 
@@ -203,7 +201,7 @@ def main():
     grouped = [b for b in lump['boxes_without_polygon'] if b not in own]
     box_area = lambda b: b['settings']['max_cool']['value'] / per_ft2[b['air_handler_ref']]
     for b in own:
-        add_part(zone_id(b['unit_ref']), b['name'], box_area(b), box_area(b) / lump['area_ft2'], **{k: b[k] for k in ('unit_ref', 'trend', 'settings', 'air_handler_ref')})
+        add_part(trend_store.safe_name(b['unit_ref']), b['name'], box_area(b), box_area(b) / lump['area_ft2'], **{k: b[k] for k in ('unit_ref', 'trend', 'settings', 'air_handler_ref')})
         rec('%s: floor area' % b['name'], round(box_area(b)), 'ft2', 'engineering assumption', 'the box is not on the floor plan graphic: its cooling maximum airflow / %.2f cfm per ft2 (plain boxes with a polygon on the same air handler)' % per_ft2[b['air_handler_ref']])
     area = sum(box_area(b) for b in grouped)
     lz = add_part('no_zone_part', 'Building part of the %d boxes without a zone in the graphics' % len(grouped), area, area / lump['area_ft2'], lump=True, boxes=grouped)
@@ -252,7 +250,7 @@ def main():
         ref = s['unit_ref']
         if not s['zones_with_polygon']:
             continue
-        sid = zone_id(ref)
+        sid = trend_store.safe_name(ref)
         on = series(ref, s['trend'], 'fan_enable')
         on, nf = typical_week_fill(on, hours)
         sat = series(ref, s['trend'], 'supply_temp')

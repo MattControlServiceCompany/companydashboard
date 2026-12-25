@@ -19,7 +19,7 @@ const path = require('path');
     const tag = w + 'x' + h;
     await page.screenshot({ path: path.join(out, 'viewer-' + tag + '-1-start.png') });
     // click a zone in the picture (the middle of the largest zone top)
-    const zi = await page.evaluate(() => window.twin.D.zones.findIndex(z => z.name.indexOf('VAV-20b') >= 0));
+    const zi = await page.evaluate(() => window.twin.D.zones.findIndex(z => z.tag && z.polys.length));
     await page.evaluate(i => window.twin.select(i), zi);
     await page.screenshot({ path: path.join(out, 'viewer-' + tag + '-2-zone.png') });
     const zoneText = await page.evaluate(() => document.getElementById('zone').innerText.slice(0, 700));

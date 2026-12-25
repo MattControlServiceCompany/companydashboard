@@ -30,6 +30,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import numpy as np
 import pgdump_owner
+import trend_store
 
 HOUR_MS = 3600000
 # Value fields that are records of the trend log itself (seen in this backup): 15 = clock change, a float of seconds
@@ -259,6 +260,7 @@ def main():
         points = {k: v for k, v in points.items() if k in only}
     print('building %s: %d units, %d trend ids to read' % (a.building, len(refs), len(points)), flush=True)
 
+    trend_store.check_names(r['unit_ref'] for r in points.values())
     os.makedirs(os.path.join(a.out, 'samples'), exist_ok=True)
     for fn in os.listdir(os.path.join(a.out, 'samples')):
         if fn.endswith('.npz') and not only:
@@ -361,7 +363,7 @@ def main():
             big = np.nanmax(np.abs(vs)) > 16777216 if len(vs) else False
             d = np.diff(ts)
             dd = d.astype(np.int32) if (len(d) == 0 or d.max() < 2147483647) else d
-            fn = os.path.join(a.out, 'samples', ref.lstrip('#') + '.npz')
+            fn = trend_store.sample_file(a.out, ref)
             with zipfile.ZipFile(fn, 'a', zipfile.ZIP_DEFLATED) as zf:
                 for name, arr in (('d_' + tid, dd), ('v_' + tid, vs if big else vs.astype(np.float32))):
                     bio = io.BytesIO()

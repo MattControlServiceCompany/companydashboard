@@ -18,7 +18,8 @@ Method:
 Frame of the result: x = east, y = north, feet, origin at the south-west corner of the key plan picture.
 """
 import sys, os, io, re, json, zipfile, math
-import xml.etree.ElementTree as ET
+import defusedxml.ElementTree as ET      # the file comes from a backup = untrusted data
+import defusedxml
 import numpy as np
 from PIL import Image, ImageDraw
 from scipy.signal import fftconvolve
@@ -32,9 +33,10 @@ def view_xml(z, name):
     b = z.read('views/graphics/%s.view' % name)
     v = zipfile.ZipFile(io.BytesIO(b))
     x = v.read('source.cjv')
-    if b'<!DOCTYPE' in x or b'<!ENTITY' in x:
-        raise SystemExit('STOP: %s holds a DOCTYPE or ENTITY declaration; it is not parsed (file from a backup = untrusted data)' % name)
-    return v, ET.fromstring(x)
+    try:
+        return v, ET.fromstring(x, forbid_dtd=True)      # refused by the parser itself, in each text encoding
+    except defusedxml.DefusedXmlException:
+        raise SystemExit('STOP: %s holds a DOCTYPE or ENTITY declaration; it is not parsed' % name)
 
 
 def main_map(root):

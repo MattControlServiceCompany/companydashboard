@@ -1,5 +1,5 @@
 """Loader of the files that read_trend_samples.py writes."""
-import os, csv, numpy as np
+import os, re, csv, numpy as np
 
 
 def points(folder):
@@ -7,9 +7,28 @@ def points(folder):
         return list(csv.DictReader(f))
 
 
+def safe_name(ref):
+    """A unit reference of the backup (untrusted text) as a file or object name: letters, digits, _ and - only, so it cannot name another folder."""
+    return re.sub(r'[^A-Za-z0-9_-]', '_', ref.lstrip('#'))
+
+
+def check_names(refs):
+    """Stop when two unit references give the same file name (their samples would be mixed) or no name at all."""
+    seen = {}
+    for ref in sorted(set(refs)):
+        name = safe_name(ref).lower()      # Windows does not see upper and lower case as two files
+        if not name or name in seen:
+            raise SystemExit('STOP: the unit references %r and %r give the same file name' % (seen.get(name, ''), ref))
+        seen[name] = ref
+
+
+def sample_file(folder, ref):
+    return os.path.join(folder, 'samples', safe_name(ref) + '.npz')
+
+
 def samples(folder, row):
     """row = one line of points(). Returns (times in ms UTC as int64, values)."""
-    z = np.load(os.path.join(folder, 'samples', row['unit_ref'].lstrip('#') + '.npz'))
+    z = np.load(sample_file(folder, row['unit_ref']))
     d = z['d_' + row['tid']]
     v = z['v_' + row['tid']]
     t = np.empty(len(v), dtype=np.int64)
