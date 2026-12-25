@@ -876,8 +876,8 @@ function msPowerMeter(B) {
   var charge = d.reduce(function (s, mo) { return s + (mo.charge || 0); }, 0);
   return _msEach(function (i) {
     var inputs = [
-      _msIn('Actual kW, 12 months added', actualKw, 'kW', 'trend', 'the electric bills of the building: the Actual kW of each of the newest 12 bill months'),
-      _msIn('Demand cost at the full kW, 12 months', charge, '$', 'trend', 'the electric bills of the building: Actual kW x the demand rate of each month'),
+      _msIn('Actual kW, 12 months added', actualKw, 'kW', 'bill', 'the electric bills of the building: the Actual kW of each of the newest 12 bill months'),
+      _msIn('Demand cost at the full kW, 12 months', charge, '$', 'bill', 'the electric bills of the building: Actual kW x the demand rate of each month'),
       _msIn('Share of the demand cut', MS_DEMAND_LIMIT_SHARE, 'share', 'default', 'LBNL-3643E (Kiliccote, Piette, Mathieu, Parrish, 2010): commercial buildings reduce peak demand 5 to 15 percent; the low end, because the study measured events, not a monthly limit'),
     ];
     var steps = [calcStep('Demand limiting saving', 'sum over the 12 months of (Actual kW x demand rate) x share cut', total, '$ per year', calcNum(charge) + ' x ' + calcNum(MS_DEMAND_LIMIT_SHARE) + ' = ' + calcNum(total))];

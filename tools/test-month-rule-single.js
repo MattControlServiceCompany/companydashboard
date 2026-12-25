@@ -66,6 +66,7 @@ const src = [
       .find((s) => s.includes('function _wdBuildMeterBaseline(')),
     '_wdBuildMeterBaseline',
   ),
+  fnSource(read('computations/savings.js'), 'getBillUsageOrNull'), // the real reader of the use of a bill
   read('computations/data-quality.js').match(/function computeMeterQualityScore[\s\S]*$/)[0],
 ].join('\n\n');
 const sandbox = {

@@ -84,24 +84,24 @@ function computeMeterQualityScore(m, building) {
   };
 
   // ── 4. fieldCompleteness (max 20) ──
-  // Check the last 3 bills for key fields
-  var last3 = bills.slice(-3);
+  // Check the last 3 bills for key fields. A Stormwater, Trash or Other bill has no use.
+  var last3 = sortedByStart.slice(-3);
+  var hasUse = ['Electric', 'Gas', 'Propane', 'Water', 'Sewer'].indexOf(m.commodity) !== -1;
+  var fieldsPerBill = hasUse ? 4 : 3;
   var missingCount = 0;
   last3.forEach(function (b) {
     if (!b.start) missingCount++;
     if (!b.end) missingCount++;
     if (b.totalCost == null || b.totalCost === '') missingCount++;
-    // Primary usage field by commodity
-    var hasPrimary = b.kwh != null || b.therms != null || b.gallons != null || b.kgal != null || b.usage != null;
-    if (!hasPrimary) missingCount++;
+    if (hasUse && getBillUsageOrNull(b, m.commodity) === null) missingCount++;
   });
   var fieldPts = Math.max(0, 20 - missingCount * 2);
   var fieldCompleteness = {
     points: fieldPts,
     max: 20,
     detail: missingCount + ' missing field' + (missingCount !== 1 ? 's' : ''),
-    rawValue: last3.length * 4 - missingCount,
-    rawMax: last3.length * 4,
+    rawValue: last3.length * fieldsPerBill - missingCount,
+    rawMax: last3.length * fieldsPerBill,
   };
 
   // ── 5. flags (max 15) ──

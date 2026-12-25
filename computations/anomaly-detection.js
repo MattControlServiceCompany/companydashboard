@@ -37,7 +37,6 @@ function computeAnomalyScores(m, allRows, blRows, bills, incl) {
 
   // Build residuals: actual - predicted for each post-baseline month
   // Use regrBaseline as predicted; fall back to baseline calendar-month avg
-  const isElec = m.commodity === 'Electric';
   const isPropane = m.commodity === 'Propane';
 
   // Build actual usage by norm-month from raw bills (matches renderPerfPane)
@@ -50,8 +49,7 @@ function computeAnomalyScores(m, allRows, blRows, bills, incl) {
     bills.forEach((b) => {
       const ym = billMonth(b, bills);
       if (!ym) return;
-      const val = isElec ? parseBillNumberOrZero(b.kwh || 0) : m.commodity === 'Gas' ? resolveGasUsageTherms(b) : parseBillNumberOrZero(b.therms || b.usage || b.kwh || 0);
-      rawUsageByYm[ym] = (rawUsageByYm[ym] || 0) + val;
+      rawUsageByYm[ym] = (rawUsageByYm[ym] || 0) + (getBillUsageOrNull(b, m.commodity) || 0);
     });
   }
 
