@@ -512,10 +512,11 @@ const SyncClassification = (() => {
   function recordId(item) {
     return item && item.id;
   }
-  // The identity of a presented record (en_presented_savings): its project and its period. Called by the sync merge (app/db.js) and the restore.
+  // The identity of a presented record (en_presented_savings): its project and its period, and for a removed mark the time of the removal
+  // (a period can have a removed record and a new one). Called by the sync merge (app/db.js) and the restore.
   function presentedRecordId(record) {
     if (!record || record.projectId === undefined) return undefined;
-    return [record.projectId, record.periodStart, record.periodEnd].join('|');
+    return [record.projectId, record.periodStart, record.periodEnd].concat(record.removedAt ? ['removed ' + record.removedAt] : []).join('|');
   }
 
   /**

@@ -247,12 +247,13 @@ async function runFeatures(context, partName) {
     const frozen = squash((await R.screen('#rptPreviewPages', false)).texts.join('\n'));
     ['$1,234', '$567', '$1,801'].forEach((figure) => { if (!frozen.includes(figure)) problems.push('after a bill changed, the Q1 report lost the presented figure ' + figure); });
     // remove the mark: the calculated figures come back (they include the changed January bill, so only the structure is checked: the typed figures are gone)
+    R.answerPrompt('Q1 2026');
     await page.click('#rptPresentedBtn');
     await sleep(1800);
     const removed = squash((await R.screen('#rptPreviewPages', false)).texts.join('\n'));
     if (removed.includes('$1,234') || removed.includes('$1,801')) problems.push('after Remove presented mark the typed figures are still in the report');
     const storedAfter = await ui.key('en_presented_savings');
-    if (storedAfter && storedAfter.length) problems.push('the presented record is still stored after Remove presented mark');
+    if (!storedAfter || storedAfter.length !== 1 || !storedAfter[0].removedAt || storedAfter[0].totalDollars !== typed.total) problems.push('Remove presented mark must keep the record as removed, with its figures');
     await R.closePreview();
     // the test changed one bill: the complete seed is loaded again for the next checks
     await S.restore(completeBackup);

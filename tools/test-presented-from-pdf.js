@@ -132,7 +132,7 @@ function fn(name) {
 }
 vm.runInContext(
   'const PRESENTED_SAVINGS_KEY = "en_presented_savings";\n' +
-    ['getPresentedRecords', 'presentedMonthRange', 'savePresentedRecord', '_presentedApplied', 'totalSavingsWithPresented', 'floorQuarterSavings'].map(fn).join('\n'),
+    ['_presentedRecordsOf', 'getPresentedRecords', 'presentedMonthRange', '_presentedClash', 'savePresentedRecord', '_presentedApplied', 'totalSavingsWithPresented', 'floorQuarterSavings'].map(fn).join('\n'),
   ss,
 );
 const res = vm.runInContext(

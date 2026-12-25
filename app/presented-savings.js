@@ -1,8 +1,8 @@
 // app/presented-savings.js — "Mark as presented to client" screens for the report preview (WP-04a).
 // The rule and the stored figures live in computations/savings.js (savePresentedRecord,
-// removePresentedMark, totalSavingsWithPresented). This file only holds the report line, the
-// preview-toolbar button and the entry form. Nothing here writes a figure except the form's
-// confirm button.
+// removePresentedMark, restorePresentedMark, totalSavingsWithPresented). This file only holds the report line, the
+// preview-toolbar button, the entry form and the list in Documents > Presented Reports. Nothing here writes a figure
+// except the form's confirm button.
 // Depends on: computations/savings.js, app/report-preview.js (refreshReportPreview), showToast.
 
 // _rptPresentedNoticeText(notice) - the report wording of the presented-figures line: the facts, no judgment word ("slightly").
@@ -202,16 +202,21 @@ function rptTogglePresented() {
   if (!ctx) return;
   var label = ctx.data.period.label || 'this period';
   if (getPresentedRecordFor(ctx.projId, ctx.yms)) {
-    if (
-      !confirm(
-        'Remove the presented mark for ' +
-          label +
-          '? Its savings figures will change again when bills or settings change.',
-      )
-    )
+    // The client has these figures: the user types the period, so one wrong click never takes the lock off.
+    var typed = prompt(
+      label +
+        ' was presented to the client and its figures are locked.\n\n' +
+        'Without the mark, the savings of this period change again when bills or settings change. The presented record stays in Documents > Presented Reports, where it can be restored.\n\n' +
+        'To remove the mark, type: ' +
+        label,
+    );
+    if (typed === null) return;
+    if (typed.trim().toLowerCase() !== label.toLowerCase()) {
+      showToast('The text is not "' + label + '". The mark was not removed.', 'warn');
       return;
-    removePresentedMark(ctx.projId, ctx.yms);
-    showToast('Presented mark removed');
+    }
+    removePresentedMark(ctx.projId, ctx.yms, _ppUserName());
+    showToast('Presented mark removed. To get it back: Documents > Presented Reports.');
     refreshReportPreview();
     return;
   }
@@ -682,6 +687,42 @@ function _ppPeriodLabel(start, end) {
 }
 
 // ── Documents > Presented Reports ──
+function _ppUserName() {
+  return currentUser ? currentUser.name || currentUser.email || '' : '';
+}
+
+function _ppRestoreMark(projId, removedAt) {
+  var result = restorePresentedMark(projId, removedAt);
+  showToast(result.ok ? 'The presented record is back. Its figures are locked again.' : result.reason, result.ok ? undefined : 'warn');
+  renderDocsSubTab('presented', projId);
+}
+
+// The marks that a user removed: nothing that the client received is lost.
+function _ppRemovedHTML(projId, cellCss, thCss) {
+  var removed = getRemovedPresentedRecords(projId);
+  if (!removed.length) return '';
+  return (
+    '<div style="font-size:13px;font-weight:600;margin:22px 0 6px">Removed marks</div>' +
+    '<div style="font-size:12px;color:var(--text2);margin-bottom:10px">These records lock nothing. "Restore" locks the figures again, exactly as the client received them.</div>' +
+    '<table id="ppRemovedTable" style="border-collapse:collapse;width:100%;font-size:12px;color:var(--text)"><thead><tr>' +
+    '<th style="' + thCss + '">Period</th><th style="' + thCss + '">Document</th><th style="' + thCss + '">Presented on</th><th style="' + thCss + '">Removed</th><th style="' + thCss + '"></th>' +
+    '</tr></thead><tbody>' +
+    removed
+      .map(function (r) {
+        var when = new Date(r.removedAt).toLocaleDateString('en-US', { year: 'numeric', month: 'long', day: 'numeric' });
+        return (
+          '<tr><td style="' + cellCss + '">' + _escHtml(_ppPeriodLabel(r.periodStart, r.periodEnd)) + '</td>' +
+          '<td style="' + cellCss + '">' + _escHtml(r.documentName || '') + '</td>' +
+          '<td style="' + cellCss + '">' + _escHtml(_presentedDateLabel(r)) + '</td>' +
+          '<td style="' + cellCss + '">' + _escHtml(when + (r.removedBy ? ', ' + r.removedBy : '')) + '</td>' +
+          '<td style="' + cellCss + '"><button class="btn btn-ghost btn-sm" data-removed-at="' + _escHtml(r.removedAt) + '" onclick="_ppRestoreMark(' + projId + ', this.dataset.removedAt)">Restore</button></td></tr>'
+        );
+      })
+      .join('') +
+    '</tbody></table>'
+  );
+}
+
 function _renderDocsPresented(body, projId) {
   var cellCss = 'border:1px solid var(--border);padding:6px 8px;';
   var thCss = 'border:1px solid var(--border);padding:6px 8px;background:var(--s1);text-align:left;font-size:11px;color:var(--text2)';
@@ -712,7 +753,8 @@ function _renderDocsPresented(body, projId) {
       ? '<table style="border-collapse:collapse;width:100%;font-size:12px;color:var(--text)"><thead><tr>' +
         '<th style="' + thCss + '">Period</th><th style="' + thCss + '">Document</th><th style="' + thCss + '">Presented on</th><th style="' + thCss + '">PDF</th>' +
         '</tr></thead><tbody>' + rows + '</tbody></table>'
-      : '<div style="text-align:center;color:var(--text3);padding:40px;font-size:13px">No quarter is marked as presented yet.</div>');
+      : '<div style="text-align:center;color:var(--text3);padding:40px;font-size:13px">No quarter is marked as presented yet.</div>') +
+    _ppRemovedHTML(projId, cellCss, thCss);
 }
 
 // The quarters the project can mark: each quarter with a savings month, and the next quarter to present.

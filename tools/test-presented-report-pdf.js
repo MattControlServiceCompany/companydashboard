@@ -129,7 +129,7 @@ assert(r.pdfKey === 'en_pdf_shared_bbbbbbbbbbbbbbbb' && r.totalDollars === 100, 
 assert(
   ev('removePresentedMark(7, ' + JSON.stringify(Q1) + ')') === true &&
     ev('getPresentedRecordFor(7, ' + JSON.stringify(Q1) + ')') === null,
-  '6: removing the mark removes the record',
+  '6: a removed mark is no presented record',
 );
 
 // one store path: bpaStoreBlob is the code bpaAttachFile uses; same key, stored once

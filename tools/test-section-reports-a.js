@@ -309,12 +309,32 @@ async function main() {
     r = await u.act(async () => { await P.click('#rptPresentedBtn'); await P.waitForTimeout(400); });
     u.expectNoChange('Remove presented mark, answer Cancel', r);
     R.dialogMode('accept');
+    R.answerPrompt('yes');
+    r = await u.act(async () => { await P.click('#rptPresentedBtn'); await P.waitForTimeout(400); });
+    u.expectNoChange('Remove presented mark, a text that is not the period', r);
+    R.answerPrompt('q1 2026');
     r = await u.act(async () => { await P.click('#rptPresentedBtn'); await P.waitForTimeout(900); });
     u.expectPaths('Remove presented mark', r, [/^en_presented_savings \[1\]/]);
+    check(/To remove the mark, type: Q1 2026$/.test(R.prompts[R.prompts.length - 1] || ''), 'the question asks for the period: "' + (R.prompts[R.prompts.length - 1] || '').slice(-60) + '"');
     const pres4 = await u.key('en_presented_savings');
-    check(pres4.length === 1 && JSON.stringify(pres4[0]) === JSON.stringify(pres0[0]), 'UNDO SCOPE remove: only our record is gone; the other project\'s record is byte-equal');
+    const { removedAt, removedBy, ...kept } = pres4[1] || {};
+    check(pres4.length === 2 && JSON.stringify(pres4[0]) === JSON.stringify(pres0[0]), 'UNDO SCOPE remove: the other project\'s record is byte-equal');
+    check(!!removedAt && removedBy !== undefined && JSON.stringify(kept) === JSON.stringify(pres3[1]), 'the removed record stays complete, with the time and the user of the removal');
     const back = await P.evaluate((id) => ({ total: window._currentReportData.totals.savings, btn: document.getElementById('rptPresentedBtn').textContent.trim(), line: [...document.querySelectorAll('#rptPreviewPages .rpt-presented-line')].filter((e) => e.style.display !== 'none' && e.textContent.trim()).length }), pid);
     check(Math.abs(back.total - prev.own) < 0.005 && back.btn === 'Mark as presented to client' && back.line === 0, 'after remove: report total back to the calculated ' + back.total.toFixed(4) + ' (= ' + prev.own.toFixed(4) + '), button "' + back.btn + '", no presented line');
+
+    // Documents > Presented Reports lists the removed mark; Restore locks the same figures again
+    await R.closePreview();
+    await u.openProject(pid);
+    await u.section('docs');
+    await u.docsPill('presented');
+    const removedRow = await u.text('#ppRemovedTable tbody tr');
+    check(/Q1 2026/.test(removedRow || '') && /April 15, 2026/.test(removedRow || ''), 'Presented Reports lists the removed mark: "' + String(removedRow).replace(/\s+/g, ' ').slice(0, 120) + '"');
+    r = await u.act(async () => { await P.click('#ppRemovedTable button:has-text("Restore")'); await P.waitForTimeout(700); });
+    u.expectPaths('Restore the presented record', r, [/^en_presented_savings \[1\]/]);
+    const pres5 = await u.key('en_presented_savings');
+    check(JSON.stringify(pres5) === JSON.stringify(pres3), 'UNDO SCOPE restore: the stored records are byte-equal to the records before the removal');
+    check(!(await u.visible('#ppRemovedTable')), 'the list of removed marks is gone after the restore');
 
     check(S.errors.length === 0 && S.pageErrors.length === 0, 'no console or page error in the whole run (' + S.errors.concat(S.pageErrors).slice(0, 2).join(' | ') + ')');
     note('requests to other hosts aborted by the harness: ' + S.blockedRequests.length);

@@ -49,7 +49,7 @@ const ctx = {
 };
 vm.createContext(ctx);
 vm.runInContext(grab('_rptApportion', read('lib/formatting.js')), ctx);
-['getPresentedRecords', 'presentedMonthRange', 'getPresentedRecordFor', '_presentedApplied', 'presentedPrintedKey', 'getPresentedPrintedValue', 'totalSavingsWithPresented', 'floorQuarterSavings', 'quarterKeyOfYM', 'billableSavingsWithPresented', 'savingsNotBilledWithPresented'].forEach((name) =>
+['_presentedRecordsOf', 'getPresentedRecords', 'presentedMonthRange', 'getPresentedRecordFor', '_presentedApplied', 'presentedPrintedKey', 'getPresentedPrintedValue', 'totalSavingsWithPresented', 'floorQuarterSavings', 'quarterKeyOfYM', 'billableSavingsWithPresented', 'savingsNotBilledWithPresented'].forEach((name) =>
   vm.runInContext(grab(name, savings), ctx),
 );
 ['_rptPV', '_rptPVn'].forEach((name) => vm.runInContext(grab(name, read('app/report-printed.js')), ctx));

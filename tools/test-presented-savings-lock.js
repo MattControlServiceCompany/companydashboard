@@ -358,8 +358,9 @@ assert(/getProjectSavingsTotal\(/.test(readSrc('app/core.js')) && /addBldgQuarte
 assert(/getPresentedNotice\(d\.project\.id, periodYMs\)/.test(readSrc('app/report-engine.js')), 'Board Summary shows the presented notice');
 
 // Remove the mark: totals recompute.
+const markBefore = JSON.parse(JSON.stringify(sb.getPresentedRecordFor(9001, Q1)));
 assert(
-  sb.removePresentedMark(9001, Q1) === true,
+  sb.removePresentedMark(9001, Q1, "Test User") === true,
   "removePresentedMark returns true",
 );
 t = sb.totalSavingsWithPresented(9001, Q1, cur1);
@@ -382,6 +383,28 @@ assert(
   sb.removePresentedMark(9001, Q1) === false,
   "second remove returns false",
 );
+
+// Nothing that the client received is lost: the removed record stays, says when and by whom, and comes back unchanged.
+{
+  const removed = sb.getRemovedPresentedRecords(9001);
+  assert(removed.length === 1 && removed[0].removedBy === "Test User" && !isNaN(Date.parse(removed[0].removedAt)), "the removed mark stays with the user and the time");
+  assert(sb.getPresentedRecords(9001).length === 0 && sb.getPresentedRecordFor(9001, Q1) === null, "a removed mark is no presented record");
+  assert(sb.restorePresentedMark(9001, "2001-01-01T00:00:00.000Z").ok === false && sb.getPresentedRecords(9001).length === 0, "an unknown removal restores nothing");
+  assert(sb.restorePresentedMark(9002, removed[0].removedAt).ok === false, "another project cannot restore the mark");
+  // a new mark for the same period: the old one cannot come back beside it
+  const again = Object.assign({}, markBefore, { documentName: "Second version", totalDollars: 1 });
+  assert(sb.savePresentedRecord(again).ok === true, "a period with a removed mark can be marked again");
+  const refused = sb.restorePresentedMark(9001, removed[0].removedAt);
+  assert(refused.ok === false && /overlaps/.test(refused.reason) && sb.getPresentedRecords(9001).length === 1, "restore is refused while the period has another mark");
+  for (const start = Date.now(); Date.now() - start < 3; ); // the time of the removal is the identity of a removed record
+  sb.removePresentedMark(9001, Q1, "Test User");
+  assert(sb.getRemovedPresentedRecords(9001).length === 2, "both removed records stay");
+  const first = sb.getRemovedPresentedRecords(9001).find((r) => r.documentName !== "Second version");
+  assert(sb.restorePresentedMark(9001, first.removedAt).ok === true, "restore works after the second mark is gone");
+  assert(JSON.stringify(sb.getPresentedRecordFor(9001, Q1)) === JSON.stringify(markBefore), "the restored record is byte-equal to the record before the removal");
+  assert(near(sb.totalSavingsWithPresented(9001, Q1, cur1).total, markBefore.totalDollars), "the restored figures are locked again");
+  sb.removePresentedMark(9001, Q1, "Test User");
+}
 
 // ---- WP-04a fix 2: commodity dollars, portal units, per-meter quarters ----
 {

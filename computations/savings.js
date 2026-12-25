@@ -1211,19 +1211,28 @@ function getBldgMeasureSavingsByMo(projId, bldgId) {
      printed?: { "<section>|<row>|<commodity>|<month>|<column>": number | text }  every other figure of
        the printed document (row = building id, or the printed row label when it is not a building).
        Read only through getPresentedPrintedMap() / getPresentedPrintedValue().
+     removedAt?, removedBy?: the user removed the mark. The record stays (a figure that the client has is never lost), locks nothing,
+       and restorePresentedMark() brings it back unchanged. getPresentedRecords() never returns it.
    totalSavingsWithPresented() is the ONE place a period / building / project savings total
    is decided; every consumer that adds up months calls it. Monthly rows stay recalculated.
 ───────────────────────────────────────────────────────────── */
 const PRESENTED_SAVINGS_KEY = "en_presented_savings";
 
-function getPresentedRecords(projId) {
+function _presentedRecordsOf(projId, removed) {
   return (sget(PRESENTED_SAVINGS_KEY, []) || [])
-    .filter((r) => String(r.projectId) === String(projId))
+    .filter((r) => String(r.projectId) === String(projId) && !!r.removedAt === removed)
     .sort(
       (a, b) =>
         a.periodStart.localeCompare(b.periodStart) ||
         a.presentedAt.localeCompare(b.presentedAt),
     );
+}
+function getPresentedRecords(projId) {
+  return _presentedRecordsOf(projId, false);
+}
+// The marks that a user removed, with removedAt and removedBy. Only the list in Documents > Presented Reports shows them.
+function getRemovedPresentedRecords(projId) {
+  return _presentedRecordsOf(projId, true);
 }
 
 // Every YYYY-MM from a to z inclusive.
@@ -1662,6 +1671,17 @@ function getProjectSavingsTotal(projId, yms) {
   return billableSavingsWithPresented(projId, months, perBldg);
 }
 
+// The reason why a period cannot get a mark, or '' when it can: no month is presented twice.
+function _presentedClash(projId, periodStart, periodEnd) {
+  const months = presentedMonthRange(periodStart, periodEnd);
+  const clash = getPresentedRecords(projId).some((r) =>
+    presentedMonthRange(r.periodStart, r.periodEnd).some((y) =>
+      months.includes(y),
+    ),
+  );
+  return clash ? "A period that overlaps this one is already marked as presented." : "";
+}
+
 // Validate and store one presented record. Only the confirm button of the Mark-as-presented
 // form calls this. Returns { ok, reason?, record? }.
 function savePresentedRecord(rec) {
@@ -1686,17 +1706,8 @@ function savePresentedRecord(rec) {
         "Enter the presented savings in dollars for at least one building.",
     };
   }
-  const months = presentedMonthRange(rec.periodStart, rec.periodEnd);
-  const clash = getPresentedRecords(rec.projectId).some((r) =>
-    presentedMonthRange(r.periodStart, r.periodEnd).some((y) =>
-      months.includes(y),
-    ),
-  );
-  if (clash)
-    return {
-      ok: false,
-      reason: "A period that overlaps this one is already marked as presented.",
-    };
+  const clash = _presentedClash(rec.projectId, rec.periodStart, rec.periodEnd);
+  if (clash) return { ok: false, reason: clash };
   const clean = {
     projectId: String(rec.projectId),
     periodStart: rec.periodStart,
@@ -1720,40 +1731,50 @@ function savePresentedRecord(rec) {
   return { ok: true, record: clean };
 }
 
+// Stores `changed` in the place of one record (found by project, period and removedAt). The other records stay as they are.
+function _presentedReplace(rec, changed) {
+  sset(
+    PRESENTED_SAVINGS_KEY,
+    (sget(PRESENTED_SAVINGS_KEY, []) || []).map((r) =>
+      String(r.projectId) === String(rec.projectId) &&
+      r.periodStart === rec.periodStart &&
+      r.periodEnd === rec.periodEnd &&
+      r.removedAt === rec.removedAt
+        ? changed
+        : r,
+    ),
+  );
+}
+
 // Attach (or replace) the PDF of the report given to the client. pdfKey is a blob key in the
 // PDF store (en_pdf_shared_<hash16>). Only a user action calls this. Returns true when a
 // record for the period exists.
 function setPresentedPdf(projId, yms, pdfKey, pdfName) {
   const rec = getPresentedRecordFor(projId, yms);
   if (!rec) return false;
-  sset(
-    PRESENTED_SAVINGS_KEY,
-    (sget(PRESENTED_SAVINGS_KEY, []) || []).map((r) =>
-      String(r.projectId) === String(projId) &&
-      r.periodStart === rec.periodStart &&
-      r.periodEnd === rec.periodEnd
-        ? Object.assign({}, r, { pdfKey: String(pdfKey), pdfName: pdfName || "" })
-        : r,
-    ),
-  );
+  _presentedReplace(rec, Object.assign({}, rec, { pdfKey: String(pdfKey), pdfName: pdfName || "" }));
   return true;
 }
 
-function removePresentedMark(projId, yms) {
+// Takes the lock off a period. The record stays with the time and the user (see getRemovedPresentedRecords).
+function removePresentedMark(projId, yms, removedBy) {
   const rec = getPresentedRecordFor(projId, yms);
   if (!rec) return false;
-  sset(
-    PRESENTED_SAVINGS_KEY,
-    (sget(PRESENTED_SAVINGS_KEY, []) || []).filter(
-      (r) =>
-        !(
-          String(r.projectId) === String(projId) &&
-          r.periodStart === rec.periodStart &&
-          r.periodEnd === rec.periodEnd
-        ),
-    ),
-  );
+  _presentedReplace(rec, Object.assign({}, rec, { removedAt: new Date().toISOString(), removedBy: removedBy || "" }));
   return true;
+}
+
+// Brings a removed record back exactly as it was presented. removedAt names the record. Returns { ok, reason? }.
+function restorePresentedMark(projId, removedAt) {
+  const rec = getRemovedPresentedRecords(projId).find((r) => r.removedAt === removedAt);
+  if (!rec) return { ok: false, reason: "This record is not in the list of removed marks." };
+  const clash = _presentedClash(projId, rec.periodStart, rec.periodEnd);
+  if (clash) return { ok: false, reason: clash };
+  const restored = Object.assign({}, rec);
+  delete restored.removedAt;
+  delete restored.removedBy;
+  _presentedReplace(rec, restored);
+  return { ok: true };
 }
 
 // CSV of printed figures: rows "building,figure,value". figure = savings_dollars | kwh_saved |

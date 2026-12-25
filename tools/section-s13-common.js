@@ -118,7 +118,10 @@ function rpt(S, h) {
   P.removeAllListeners('dialog');
   P.on('dialog', (d) => {
     u.dialogs.push(d.type() + ': ' + d.message());
-    if (d.type() === 'prompt') { prompts.push(d.message()); return d.accept(promptAnswer == null ? d.defaultValue() : promptAnswer); }
+    if (d.type() === 'prompt') {
+      prompts.push(d.message());
+      return u.dialogMode_ === 'dismiss' ? d.dismiss() : d.accept(promptAnswer == null ? d.defaultValue() : promptAnswer);
+    }
     return u.dialogMode_ === 'dismiss' ? d.dismiss() : d.accept();
   });
   r.dialogMode = (m) => { u.dialogMode_ = m; };

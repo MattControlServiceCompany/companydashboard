@@ -216,7 +216,7 @@ const RestoreMerge = (() => {
         kind: 'frozen',
         path: [],
         idOf: (r) => SC.presentedRecordId(r),
-        name: (r) => str(r.projectId) + ' ' + str(r.periodStart) + ' to ' + str(r.periodEnd),
+        name: (r) => str(r.projectId) + ' ' + str(r.periodStart) + ' to ' + str(r.periodEnd) + (r.removedAt ? ' (mark removed)' : ''),
       };
     if (key === 'en_utility_audit_log')
       return { kind: 'records', path: [], idOf: auditId, sortBy: 'ts', name: () => '' };
