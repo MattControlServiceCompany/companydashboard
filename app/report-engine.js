@@ -7655,13 +7655,12 @@ function rptPageEnvironmentalImpact(n, d) {
   // A quarter that used more energy than baseline added emissions: the same page, the numbers in red, "added" for
   // "avoided". The pollutants are negative then (calculatePollutionCredits on the signed energy results).
   const _added = (pol.co2 || 0) < 0;
-  const _numColor = _added ? 'var(--rpt-red)' : 'var(--rpt-blue)';
 
   function polLine(val, unit, label) {
     if (!val || Math.round(Math.abs(val)) === 0) return '';
     return (
       '<div style="font-size:13px;color:var(--rpt-page-text);padding:2px 0;line-height:1.5;text-align:center">' +
-      '<strong style="color:' + _numColor + ';font-size:16px">' +
+      '<strong style="color:' + (val < 0 ? 'var(--rpt-red)' : 'var(--rpt-blue)') + ';font-size:16px">' +
       $n(val) +
       '</strong>' +
       ' total ' +
@@ -7687,16 +7686,34 @@ function rptPageEnvironmentalImpact(n, d) {
   }
 
   // Build only the non-zero lines so blank space is eliminated
-  var polLines =
-    polLine(pol.co2, 'pounds', 'CO₂ (carbon dioxide)') +
-    polLine(pol.ch4, 'pounds', 'CH₄ (methane)') +
-    polLine(pol.n2o, 'pounds', 'N₂O (nitrous oxide)') +
-    polLine(pol.so2, 'pounds', 'SO₂ (sulfur dioxide)') +
-    polLine(pol.nox, 'pounds', 'NOₓ (nitrogen oxides)') +
-    polLine(pol.hg_oz, 'ounces', 'HG (mercury)') +
-    polLine(pol.pm10_oz, 'ounces', 'PM10 (fine particles)') +
-    polLine(pol.voc_oz, 'ounces', 'VOC (volatile organic compounds)') +
-    polLine(pol.co_oz, 'ounces', 'CO (carbon monoxide)');
+  var pollutants = [
+    [pol.co2, 'pounds', 'CO₂ (carbon dioxide)'],
+    [pol.ch4, 'pounds', 'CH₄ (methane)'],
+    [pol.n2o, 'pounds', 'N₂O (nitrous oxide)'],
+    [pol.so2, 'pounds', 'SO₂ (sulfur dioxide)'],
+    [pol.nox, 'pounds', 'NOₓ (nitrogen oxides)'],
+    [pol.hg_oz, 'ounces', 'HG (mercury)'],
+    [pol.pm10_oz, 'ounces', 'PM10 (fine particles)'],
+    [pol.voc_oz, 'ounces', 'VOC (volatile organic compounds)'],
+    [pol.co_oz, 'ounces', 'CO (carbon monoxide)'],
+  ];
+  // Electricity and gas carry different pollutants: when one fuel is above baseline and the other below, some pollutants are added while CO₂ is
+  // avoided (or the other way). Each list holds only the pollutants of its own sign.
+  function polLinesOf(added) {
+    return pollutants
+      .filter(function (p) {
+        return p[0] < 0 === added;
+      })
+      .map(function (p) {
+        return polLine(p[0], p[1], p[2]);
+      })
+      .join('');
+  }
+  function polHeading(added) {
+    return '<div style="font-size:13px;font-weight:700;color:var(--rpt-blue);text-transform:uppercase;letter-spacing:0.04em;margin-bottom:8px">' + (added ? 'Pollutants Added' : 'Pollutants Avoided') + '</div>';
+  }
+  var polLines = polLinesOf(_added);
+  var otherPolLines = polLinesOf(!_added);
 
   // F11 continued (2026-09-10, Q2 report fix item 4c): reconcile these suffixes with the basis
   // statement rendered just above them (bodyHTML below). Matt, 2026-09-10 live review: when that
@@ -7750,9 +7767,10 @@ function rptPageEnvironmentalImpact(n, d) {
     '</div>' +
     '<div style="display:flex;flex-direction:column;gap:10px">' +
     '<div style="padding:4px 0;text-align:center">' +
-    '<div style="font-size:13px;font-weight:700;color:var(--rpt-blue);text-transform:uppercase;letter-spacing:0.04em;margin-bottom:8px">' + (_added ? 'Pollutants Added' : 'Pollutants Avoided') + '</div>' +
+    polHeading(_added) +
     polLines +
     '</div>' +
+    (otherPolLines ? '<div style="padding:4px 0;text-align:center">' + polHeading(!_added) + otherPolLines + '</div>' : '') +
     '<div style="padding:4px 0;text-align:center">' +
     '<div style="font-size:13px;font-weight:700;color:var(--rpt-blue);text-transform:uppercase;letter-spacing:0.04em;margin-bottom:8px">Real-World Equivalents</div>' +
     eqLines +
@@ -8846,14 +8864,41 @@ function rptPageYearToDate(n, d) {
   });
   var _isQ = !_rptPresentedLook(d) && d.period.type === 'quarterly';
   var _shownMo = _rptMonthsShown(_trueByYm, _isQ ? d.period.quarter || 4 : 0, _isQ ? _rptMeasuredTotal(d) : null);
+  // A quarterly report prints the months of an earlier quarter as the newest presented report printed them: a figure that the client already
+  // has never changes (Matt, 2026-10-27).
+  var _earlierRecords = !_isQ
+    ? []
+    : getPresentedRecords(d.project.id)
+        .filter(function (rec) {
+          return rec.printed && rec.periodEnd < d.period.yearMonths[0];
+        })
+        .reverse(); // the newest first
+  var _earlierPrinted = function (section, ym, col) {
+    for (var i = 0; i < _earlierRecords.length; i++) {
+      var cell = getPresentedPrintedValue(_earlierRecords[i].printed, section, 'Portfolio', '', ym, col);
+      if (cell !== undefined) return cell;
+    }
+    return undefined;
+  };
+  // The document of a quarter prints the savings of its own months only as parts of its quarter total: the same split here.
+  _earlierRecords.forEach(function (rec) {
+    var quarterTotal = getPresentedPrintedValue(rec.printed, 'quarterly table', 'quarter', '', '', 'savings');
+    var own = {};
+    presentedMonthRange(rec.periodStart, rec.periodEnd).forEach(function (ym) {
+      if (_trueByYm[ym] !== undefined) own[ym] = _trueByYm[ym];
+    });
+    if (quarterTotal !== undefined && Object.keys(own).length === 3) Object.assign(_shownMo, _rptMonthsShown(own, Number(quarterKeyOfYM(rec.periodEnd).slice(6)), quarterTotal));
+  });
   // A quarterly report of a presented record prints each month as the document did (cells 'ytd trend'; the cost of the months of
   // its own quarter is the 'monthly cost' cell). A month the document did not print keeps the report's own figure.
   var _ytdPrinted = function (ym, col, fb) {
-    return _rptPVn(d, 'ytd trend', 'Portfolio', '', ym, col, _rptPVn(d, 'monthly cost', 'Portfolio', '', ym, col, fb));
+    var earlier = _earlierPrinted('ytd trend', ym, col);
+    if (earlier === undefined) earlier = _earlierPrinted('monthly cost', ym, col);
+    return _rptPVn(d, 'ytd trend', 'Portfolio', '', ym, col, _rptPVn(d, 'monthly cost', 'Portfolio', '', ym, col, earlier === undefined ? fb : earlier));
   };
   if (!_rptPresentedLook(d)) {
     _sorted.forEach(function (ym) {
-      _shownMo[ym] = _rptPVn(d, 'ytd trend', 'Portfolio', '', ym, 'savings', _shownMo[ym]);
+      _shownMo[ym] = _ytdPrinted(ym, 'savings', _shownMo[ym]);
     });
   }
   // A presented report shows each quarter at its presented figure (Matt 2026-09-29: presented figures are shown as printed,
@@ -8931,13 +8976,10 @@ function rptPageYearToDate(n, d) {
     _tSav = _tBill.total;
     // The month rows above are the real month math. The total is billable (each quarter floored at $0,
     // a presented quarter at its printed figure). Lines under the rows close the gap so the Savings
-    // column adds up: savingsNotBilledWithPresented (computations/savings.js) sizes them; the whole-dollar
-    // amounts below are the printed gaps, so the printed column foots exactly.
-    var _nb = savingsNotBilledWithPresented(d.project.id, _sorted, _savPerBldg);
+    // column adds up; their whole-dollar amounts are the printed gaps, so the printed column foots exactly.
     var _rowsRounded = _sorted.reduce(function (sum, ym) {
       return sum + _shownMo[ym];
     }, 0);
-    var _shortDisp = _nb.shortfall >= 0.5 ? Math.round(_nb.shortfall) : 0;
     var _totalRow = function (label, sav) {
       return '<tr class="rpt-tot"><td>' + label + '</td><td class="rpt-n">' + _fmtUSD(_tBl, '$0') + '</td><td class="rpt-n">' + _fmtUSD(_tCur, '$0') + '</td>' + _savTd(sav) + '</tr>';
     };
@@ -8957,35 +8999,59 @@ function rptPageYearToDate(n, d) {
       _tCur = _onePeriod ? _rptPVn(d, 'monthly cost', 'Portfolio', '', 'Total', 'actual_cost', _tCur) : _tCur;
       _rows += _totalRow('Total', _tSav);
     } else {
-      // Not presented (Matt, 2026-11-08): every total row adds from the rows printed above it. The months of an earlier,
-      // presented quarter add to a measured figure; the difference to what was presented is computed from the
-      // unrounded values; the quarter not billed is shown as measured (a loss is red) after the total.
-      var _qOf = function (ym) {
-        return Math.ceil(parseInt(ym.slice(5, 7), 10) / 3);
-      };
-      var _repQ = (d.period && d.period.quarter) || 4;
-      var _billedYms = _sorted.filter(function (ym) {
-        return !_shortDisp || _qOf(ym) !== _repQ;
+      // Not presented (Matt, 2026-11-08): every total row adds from the rows printed above it. The quarters of the table are in two
+      // groups: the quarters not billed (a loss, savingsNotBilledWithPresented of that quarter alone) and the others. Each line names
+      // only the quarters that are in its amount.
+      var _quarters = _rptYtdQuarterGroups(_sorted).map(function (g) {
+        return {
+          name: 'Q' + g.q,
+          measured: g.yms.reduce(function (sum, ym) {
+            return sum + _shownMo[ym];
+          }, 0),
+          notBilled: savingsNotBilledWithPresented(d.project.id, g.yms, _savPerBldg).shortfall >= 0.5,
+          presented: !!getPresentedRecordFor(d.project.id, g.yms),
+        };
       });
-      var _billedRows = _billedYms.reduce(function (sum, ym) {
-        return sum + _shownMo[ym];
-      }, 0);
-      // measured minus billed, Q1 to the quarter before the report quarter: the billed figure is what was presented
-      var _billedQ = Math.round(_tSav);
-      var _diff = _billedRows - _billedQ;
-      var _qs = [];
-      for (var qi2 = 1; qi2 < _repQ + (_shortDisp ? 0 : 1); qi2++) _qs.push('Q' + qi2);
-      var _qsText = _qs.join('+');
+      var _quarterNames = function (list) {
+        return list
+          .map(function (g) {
+            return g.name;
+          })
+          .join('+');
+      };
+      var _measuredOf = function (list) {
+        return list.reduce(function (sum, g) {
+          return sum + g.measured;
+        }, 0);
+      };
+      var _notBilledQs = _quarters.filter(function (g) {
+        return g.notBilled;
+      });
+      var _billedQs = _quarters.filter(function (g) {
+        return !g.notBilled;
+      });
+      // Only a presented quarter can differ from its measured months: it was billed at the figure that the client has.
+      var _presentedQs = _billedQs.filter(function (g) {
+        return g.presented;
+      });
+      var _diff = _measuredOf(_billedQs) - Math.round(_tSav);
       var _rangeText = _rptQMonthSpan(_moNames[parseInt(_sorted[0].slice(5, 7), 10) - 1], _moNames[parseInt(_sorted[_sorted.length - 1].slice(5, 7), 10) - 1], '–');
-      // Each line adds to the next (v252): measured earlier quarters, measured report quarter, total measured; then the billed side.
-      if (_shortDisp) {
-        _rows += _lineRow('Measured ' + _qsText, _billedRows);
-        _rows += _lineRow('Measured ' + _rptQuarterLabel(_repQ, periodYear).replace(' ' + periodYear, ''), _rowsRounded - _billedRows);
+      // Each line adds to the next (v252): measured in the quarters billed, measured in the quarters not billed, total measured; then the billed side.
+      if (_notBilledQs.length) {
+        if (_billedQs.length) _rows += _lineRow('Measured ' + _quarterNames(_billedQs), _measuredOf(_billedQs));
+        _rows += _lineRow('Measured ' + _quarterNames(_notBilledQs), _measuredOf(_notBilledQs));
       }
       _rows += _totalRow((_rptHasContract(d) ? 'Total measured, ' : 'Total, ') + _rangeText, _rowsRounded);
       // The billed figure is printed once (v253), on the last row.
-      if (_diff) _rows += _lineRow('Difference (measured minus billed), ' + _qsText, _diff);
-      if (_rptHasContract(d)) _rows += '<tr class="rpt-tot"><td colspan="3">' + _rptBilledToDateWords(d) + (_diff ? ' (' + _qsText + ', presented to the ' + _rptClientShareName(d).replace('Client', 'client') + ')' : '') + '</td>' + _rptQSavTd(_tSav) + '</tr>';
+      if (_diff) _rows += _lineRow('Difference (measured minus billed), ' + _quarterNames(_presentedQs.length ? _presentedQs : _billedQs), _diff);
+      if (_rptHasContract(d))
+        _rows +=
+          '<tr class="rpt-tot"><td colspan="3">' +
+          _rptBilledToDateWords(d) +
+          (_diff ? ' (' + _quarterNames(_billedQs) + (_presentedQs.length === _billedQs.length ? ', presented to the ' + _rptClientShareName(d).replace('Client', 'client') : '') + ')' : '') +
+          '</td>' +
+          _rptQSavTd(_tSav) +
+          '</tr>';
     }
     trendTable =
       '<table class="rpt-table" style="font-size:10px"><thead><tr><th>Month</th><th class="rpt-n">' + (_rptPresentedLook(d) ? 'Baseline Cost' : _rptCostHeads(d).bl) + '</th><th class="rpt-n">' + (_rptPresentedLook(d) ? 'Actual Cost' : _rptCostHeads(d).cur) + '</th>' + (_dropSav ? '' : '<th class="rpt-n">' + (_rptPresentedLook(d) ? 'Savings $' : _rptCostHeads(d).sav) + '</th>') + '</tr></thead><tbody>' +
