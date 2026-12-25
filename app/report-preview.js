@@ -8,6 +8,20 @@ var _reportConfig = null;
 var _reportData = null;
 var _rptInspectActive = false;
 
+// The report data for Generate Preview and Refresh Report. An error in it stops the report with a message: no page is made from the
+// part that worked.
+function _rptCollectForPreview(config, reportDateStr, selectedPeriod, noDataText) {
+  try {
+    var data = collectReportData(config.projId, config.buildingIds, reportDateStr, config.reportType, selectedPeriod, config.meterIds);
+    if (!data) showToast(noDataText, 'error');
+    return data;
+  } catch (e) {
+    console.error('[report] data error:', e);
+    showToast('Report not made. An error in the report data: ' + e.message, 'error');
+    return null;
+  }
+}
+
 // generateReportPreview(opts) - the Generate Preview button. A report needs weather for every
 // month it reports: months missing from the stored weather are fetched first and the report waits for the fetch
 // (wxEnsureMonths, computations/weather-refresh.js). If the fetch fails and a month of weather is missing, no report is built and the
@@ -134,18 +148,8 @@ function _rptGeneratePreviewNow(opts, wx) {
   var selectedPeriod = _rptSelectedPeriod(config);
 
   // Collect report data using existing engine
-  var data = collectReportData(
-    config.projId,
-    config.buildingIds,
-    reportDateStr,
-    reportType,
-    selectedPeriod,
-    config.meterIds,
-  );
-  if (!data) {
-    showToast('Could not collect report data — check that buildings have utility data', 'error');
-    return;
-  }
+  var data = _rptCollectForPreview(config, reportDateStr, selectedPeriod, 'Could not collect report data — check that buildings have utility data');
+  if (!data) return;
 
   // Attach report options
   data.reportOptions = {
@@ -724,18 +728,13 @@ function refreshReportPreview() {
   // Same period arguments generateReportPreview() used, so a refresh keeps the quarter / year on screen
   // (before this, a refresh fell back to the newest quarter and swapped the report to another period).
   var _rType = _reportConfig.reportType;
-  var data = collectReportData(
-    _reportConfig.projId,
-    _reportConfig.buildingIds,
+  var data = _rptCollectForPreview(
+    _reportConfig,
     _rType === 'quarterly' || _rType === 'annual' ? localISODate() : null,
-    _rType,
     _rptSelectedPeriod(_reportConfig),
-    _reportConfig.meterIds,
+    'Could not refresh — check that buildings have data',
   );
-  if (!data) {
-    showToast('Could not refresh — check that buildings have data', 'error');
-    return;
-  }
+  if (!data) return;
   // Preserve report options (annualize pollution, commodity toggles)
   data.reportOptions = _reportData ? _reportData.reportOptions : {};
   _reportData = data;

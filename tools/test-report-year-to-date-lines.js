@@ -141,4 +141,9 @@ check('Pollutants of both signs: two lists, each with its own heading', () => {
   assert.ok(/Pollutants Added 500 total pounds of CO₂ .* Pollutants Avoided 3 total pounds of SO₂/.test(page({ co2: -500, so2: 3 })));
   assert.ok(!/Pollutants Added/.test(page({ co2: 500, so2: 3, nox: -0.2 })), 'no second list for an amount that prints as 0');
 });
+check('An error in an earlier quarter or in the emissions is not hidden: collectReportData has no catch that turns it into $0', () => {
+  const collect = grab('collectReportData', engine);
+  assert.ok(!/quarterlyActuals\[[^\]]*\] = 0/.test(collect), 'no quarter is set to 0');
+  assert.ok(!/catch \(e\) \{\s*\/\* pollution/.test(collect), 'the emissions error is not hidden');
+});
 console.log(passed + ' passed, 0 failed');

@@ -776,19 +776,9 @@ function collectReportData(projId, buildingIds, reportDateStr, reportType, selec
 
   // --- Pollution credits ---
   const stateCode = emissionsStateCode([p].concat(getUDBldgs(projId)));
-  let pollution = {
-    pollutants: {},
-    equivalents: {},
-    stateCode,
-    inputs: { kwhSaved: 0, thermsSaved: 0, propaneGalSaved: 0 },
-  };
-  try {
-    // Signed net: a commodity whose use rose subtracts from the avoided emissions. The Energy Graphics
-    // box (graphics-setpoints.js) calls the same function with the same signed inputs.
-    pollution = calculatePollutionCredits(totKwhSaved, totThermsSaved, totPropaneSaved, stateCode);
-  } catch (e) {
-    /* pollution calc not critical */
-  }
+  // Signed net: a commodity whose use rose subtracts from the avoided emissions. The Energy Graphics
+  // box (graphics-setpoints.js) calls the same function with the same signed inputs.
+  const pollution = calculatePollutionCredits(totKwhSaved, totThermsSaved, totPropaneSaved, stateCode);
 
   // --- Weather data ---
   const weather = collectWeatherData(allBldgMeters, reportYMs);
@@ -997,7 +987,8 @@ function collectReportData(projId, buildingIds, reportDateStr, reportType, selec
   // post-baseline month regardless of calendar quarter and would double-count months
   // beyond the report's own quarter (e.g. Jul/Aug bleeding into a Q2 report). Recursion is
   // bounded (at most 3 extra calls, for a Q4 report) and self-terminates: each recursive
-  // sub-call passes selectedPeriod._noQuarterlyActuals so it never recurses again.
+  // sub-call passes selectedPeriod._noQuarterlyActuals so it never recurses again. An error in an earlier quarter stops
+  // the report with a message (_rptCollectForPreview): it must never print as $0. null = that quarter has no data.
   var quarterlyActuals = null;
   if (reportType === 'quarterly' && periodQuarter && !(selectedPeriod && selectedPeriod._noQuarterlyActuals)) {
     quarterlyActuals = [null, null, null, null];
@@ -1006,19 +997,15 @@ function collectReportData(projId, buildingIds, reportDateStr, reportType, selec
       return String(b.id);
     });
     for (var _qi = 1; _qi < periodQuarter; _qi++) {
-      try {
-        var _qd = collectReportData(
-          projId,
-          _qaBuildingIds,
-          null,
-          'quarterly',
-          { quarter: _qi, year: periodYear, _noQuarterlyActuals: true },
-          meterIds,
-        );
-        quarterlyActuals[_qi - 1] = _qd ? _qd.totals.savings : 0;
-      } catch (e) {
-        quarterlyActuals[_qi - 1] = 0;
-      }
+      var _qd = collectReportData(
+        projId,
+        _qaBuildingIds,
+        null,
+        'quarterly',
+        { quarter: _qi, year: periodYear, _noQuarterlyActuals: true },
+        meterIds,
+      );
+      quarterlyActuals[_qi - 1] = _qd ? _qd.totals.savings : 0;
     }
   }
 
