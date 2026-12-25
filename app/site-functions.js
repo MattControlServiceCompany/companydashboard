@@ -2503,6 +2503,10 @@ async function siteResetAllMeterTableSettings() {
    site-ui.js delegates to this array and should NOT maintain its own copy.
 */
 var RELEASE_NOTES = [
+  { v: 'v2026.12.25.516', date: '2026-12-25', title: 'Building models come back when the model is complete',
+    items: [
+      { type: 'improvement', text: 'Equipment Matrix: the "Building models" button is not shown until the building energy model is complete and tested. The saved model stays in the shared data.' },
+    ] },
   { v: 'v2026.12.25.515', date: '2026-12-25', title: 'A fan speed that does not move is not proof that the fan runs',
     items: [
       { type: 'fix', text: 'Trend Graphs, Faults and energy: a fan speed signal that keeps one value for 48 hours or more no longer counts as fan run hours. A signal that is locked by hand keeps its value when the fan stops. The list shows these units as "Fan speed signal does not move".' },
@@ -2518,7 +2522,6 @@ var RELEASE_NOTES = [
       { type: 'fix', text: 'Service Proposal savings: the economizer estimate uses outside air up to 65°F, the ASHRAE 90.1 limit of the Kansas City area. Before, it used 70°F.' },
       { type: 'fix', text: 'Service Proposal savings: the chilled water flow of a pump estimate comes from the cooling size of the building (300 square feet for each ton). Before, it came from the heating rule.' },
       { type: 'feature', text: 'Utility Data History has a "Changed by" column: the name of the user who made each change. The Details column is in plain words and is not cut off.' },
-      { type: 'feature', text: 'Equipment Matrix: the "Building models" window. Add the page of a building energy model once; then every signed-in user can open it on any computer.' },
       { type: 'fix', text: 'Saved Bills: Auto-Assign leaves a bill with no billing period in the list and gives the reason. An assigned bill goes to its place in date order.' },
       { type: 'fix', text: 'BAS Trends: the economizer check counts the hours with outside air below 65°F. Before, it counted the hours below 75°F, so it reported missed hours that were too warm for free cooling.' },
     ] },
