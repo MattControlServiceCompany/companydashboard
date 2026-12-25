@@ -11,7 +11,7 @@
 //   en_eqmatrix_<pid>        { rows:[{ id, equipName, building, category, bacnetLocation, pointsRaw|points, pointPaths }] }
 //   en_bas_snap_<pid>        { "YYYY-MM-DD": { rows:{ "location|program": [...] } } }   the newest date is used
 //   en_bas_auditevents_<pid> { locs:[location,...] }   a location is in the list only when it has schedule or set point events
-//   en_bas_airsource_<pid>   { v:1, savedAt, links:{ "<row id>": { source:"<unit name>", basis:"confirmed", from:"<where it was read>", by, at } } }
+//   en_bas_airsource_<pid>   { v:1, links:{ "<row id>": { source:"<unit name>", basis:"confirmed", from:"<where it was read>", by, at } } }
 //                            Written by the Checklist (choose, clear, Import air handlers) through withLinks / planImport below; read everywhere else.
 //                            The key is the ROW ID: rows with no bacnetLocation (a points list with no WebCTRL path) share one location|program key for the same tag in two buildings.
 //                            A "location|program" key is read for a row that has a bacnetLocation (older saved links).
@@ -175,7 +175,7 @@
       if (change && change.source) links[rowId] = { source: change.source, basis: CONFIRMED, from: change.from || '', by: who || '', at: nowIso };
       else delete links[rowId];
     });
-    return { v: 1, savedAt: nowIso, links: links };
+    return { v: 1, links: links };
   }
   function normalName(text) {
     return String(text || '').toLowerCase().replace(/\s+/g, ' ').trim();

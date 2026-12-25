@@ -468,6 +468,19 @@ const hist = (k) => db.kv_history.filter((r) => r.key === k);
   assert.strictEqual(bad2.statusCode, 400);
   const noAuth = await handler({ httpMethod: 'GET', headers: {}, queryStringParameters: { history: UK, record: BILL1 } });
   assert.strictEqual(noAuth.statusCode, 401, 'no token: refused before any read');
+  // GET ?copy= : the merge base of a large key (app/db.js _serverCopyAt)
+  const copyOf = (key, version) => handler({ httpMethod: 'GET', headers: { authorization: 'Bearer fake' }, queryStringParameters: { copy: key, version } });
+  await put({ key: 'en_eqmatrix_900', value: { rows: [{ id: 'u1' }] }, baseVersion: null });
+  await put({ key: 'en_eqmatrix_900', value: { rows: [{ id: 'u1' }, { id: 'u2' }] }, baseVersion: 1 });
+  const first = await copyOf('en_eqmatrix_900', '1');
+  assert.deepStrictEqual([first.statusCode, JSON.parse(first.body)], [200, { found: true, value: { rows: [{ id: 'u1' }] } }], 'the value that the second save replaced');
+  assert.deepStrictEqual(JSON.parse((await copyOf('en_eqmatrix_900', '2')).body), { found: false }, 'the present version is not an older copy');
+  assert.deepStrictEqual(JSON.parse((await copyOf('en_eqmatrix_901', '1')).body), { found: false });
+  for (const bad of ['', 'x', '1.5', undefined]) assert.strictEqual((await copyOf('en_eqmatrix_900', bad)).statusCode, 400, 'version ' + bad);
+  const copyNoAuth = await handler({ httpMethod: 'GET', headers: {}, queryStringParameters: { copy: 'en_eqmatrix_900', version: '1' } });
+  assert.strictEqual(copyNoAuth.statusCode, 401, 'no token: refused before any read');
+  console.log('PASS H14 GET ?copy=<key>&version=<n> gives the replaced value; refuses a bad version (400) and a request with no token (401)');
+
   console.log('PASS H13b the history route refuses an untracked key (400), a missing record (400) and a request with no token (401)');
 
   console.log('kv-sync history: all tests passed');

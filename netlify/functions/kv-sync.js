@@ -5,6 +5,7 @@
 // GET  ?keys=a,b,c                         -> [{key, value, version, deleted}] for the given keys
 // GET  ?key=<key>                          -> current row or 404
 // GET  ?history=<key>&record=<path>         -> {rows} the permanent change history of one record (kv_changes)
+// GET  ?copy=<key>&version=<n>              -> {found, value} the value of a key at one version (kv_history): the merge base of a large key
 // PUT  {key, value, baseVersion}           -> atomic conditional write
 // PUT  {key, deleted:true, baseVersion}    -> atomic conditional tombstone (no `value`)
 //
@@ -133,6 +134,7 @@ exports.handler = async (event) => {
       if (qs.manifest !== undefined) return await handleManifest();
       if (qs.keys !== undefined) return await handleBatchGet(qs.keys);
       if (qs.history !== undefined) return await handleHistoryGet(qs.history, qs.record);
+      if (qs.copy !== undefined) return await handleCopyGet(qs.copy, qs.version);
       const key = qs.key;
       if (!key) return respond(400, { error: 'Missing ?key=, ?keys=, or ?manifest=1' });
       const row = await fetchRow(key);
@@ -350,6 +352,21 @@ async function handleHistoryGet(key, record) {
   }
   // The newest rows when a record has more than the limit; the reply is oldest first.
   return respond(200, { rows: (await res.json()).reverse() });
+}
+
+// GET ?copy=<key>&version=<n>: the value of the key at that version, from kv_history (snapshotHistory writes the row that a save replaces).
+// { found: false } = the copy is not kept any more (retention) or was never written. Same auth gate as every other request.
+async function handleCopyGet(key, versionText) {
+  if (!key || !/^\d+$/.test(versionText || '')) return respond(400, { error: 'Missing ?copy= or ?version=' });
+  const res = await fetch(`${SUPABASE_URL}/rest/v1/kv_history?key=eq.${encodeURIComponent(key)}&version=eq.${versionText}&select=value&limit=1`, {
+    headers: pgHeaders(),
+  });
+  if (!res.ok) {
+    console.error('[kv-sync] copy fetch failed:', res.status);
+    return respond(502, { error: 'Copy fetch failed' });
+  }
+  const rows = await res.json();
+  return respond(200, rows.length ? { found: true, value: rows[0].value } : { found: false });
 }
 
 // --- Change notice (Realtime Broadcast, 2026-12-01) -----------------------------------------------------------------

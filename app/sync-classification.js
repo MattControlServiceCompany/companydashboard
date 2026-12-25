@@ -512,6 +512,11 @@ const SyncClassification = (() => {
   function recordId(item) {
     return item && item.id;
   }
+  // The identity of a presented record (en_presented_savings): its project and its period. Called by the sync merge (app/db.js) and the restore.
+  function presentedRecordId(record) {
+    if (!record || record.projectId === undefined) return undefined;
+    return [record.projectId, record.periodStart, record.periodEnd].join('|');
+  }
 
   /**
    * The ONE list of auth/session keys that never go into a backup file and are never written by a
@@ -565,6 +570,7 @@ const SyncClassification = (() => {
     DERIVED_METER_FIELDS,
     isUtilityDataKey,
     recordId,
+    presentedRecordId,
   };
 })();
 

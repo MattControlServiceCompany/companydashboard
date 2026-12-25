@@ -93,7 +93,7 @@ console.log('[E. save: withLinks]');
 const saved = AirSource.withLinks(store, { [box2.id]: { source: 'AHU-2', from: 'Chosen in the Checklist' } }, 'Tester Two', '2026-12-23T11:00:00.000Z');
 eq(Object.keys(saved.links).sort(), [box1a.id, box2.id].sort(), 'the new link is added, the old one stays');
 eq(saved.links[box2.id], { source: 'AHU-2', basis: 'confirmed', from: 'Chosen in the Checklist', by: 'Tester Two', at: '2026-12-23T11:00:00.000Z' }, 'the new link holds who, when and where from');
-check(saved.v === 1 && saved.savedAt === '2026-12-23T11:00:00.000Z', 'the store has a version and a save time');
+check(saved.v === 1 && !('savedAt' in saved), 'the store has a version; the time is on each link only (one time for the full record would clash each time two users save)');
 check(Object.keys(store.links).length === 1, 'the old store value is not changed');
 eq(Object.keys(AirSource.withLinks(saved, { [box1a.id]: null }, 'x', 't').links), [box2.id], 'a null change clears one link');
 

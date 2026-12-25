@@ -1,4 +1,5 @@
-// Same-field conflict resolves with no dialog: the later save wins and the replaced value is archived.
+// Two users save the same key: changes to different records, fields and list entries are merged; for the same value the later save wins,
+// with no dialog, and the replaced value is archived.
 // Loads the REAL app/db.js in a node vm with a fake kv-sync server. SYNTHETIC data only. No network.
 // The fake server copies the replaced row to a history list on every changing write, like kv-sync.js
 // (kv_history). A dialog stub counts every call: it must stay at 0.
@@ -17,9 +18,30 @@ function makeServer(initial) {
   const rows = {};
   const history = []; // { key, value, version }: the row replaced by a changing write
   const puts = [];
+  const copies = []; // each request for an older copy: 'key@version'
   Object.keys(initial).forEach((k) => (rows[k] = { value: initial[k], version: 1, hash: 'h' + k + '1' }));
   const ok = (body) => ({ ok: true, status: 200, json: async () => body });
-  const fetchImpl = async (u, o) => {
+  const srv = { rows, history, puts, copies, copyDown: false, beforePut: null };
+  // Another user saves: the row is replaced like in kv-sync.js.
+  srv.otherSaves = (key, change) => {
+    const cur = rows[key];
+    history.push({ key, value: cur.value, version: cur.version });
+    const value = clone(cur.value);
+    rows[key] = { value: change(value) || value, version: cur.version + 1, hash: 'h' + key + (cur.version + 1) };
+  };
+  srv.fetchImpl = async (u, o) => {
+    if (o && o.method === 'PUT' && srv.beforePut) {
+      const now = srv.beforePut;
+      srv.beforePut = null;
+      now();
+    }
+    if (/[?]copy=/.test(u)) {
+      const q = new URL(u, 'http://x.invalid').searchParams;
+      copies.push(q.get('copy') + '@' + q.get('version'));
+      if (srv.copyDown) return { ok: false, status: 502, json: async () => ({ error: 'Copy fetch failed' }) };
+      const row = history.find((h) => h.key === q.get('copy') && h.version === Number(q.get('version')));
+      return ok(row ? { found: true, value: clone(row.value) } : { found: false });
+    }
     if (o && o.method === 'PUT') {
       const b = JSON.parse(o.body);
       puts.push(b);
@@ -38,7 +60,7 @@ function makeServer(initial) {
     const keys = decodeURIComponent(String(u).split('keys=')[1] || '').split(',').filter(Boolean);
     return ok(keys.filter((k) => rows[k]).map((k) => Object.assign({ key: k, deleted: false }, rows[k])));
   };
-  return { rows, history, puts, fetchImpl };
+  return srv;
 }
 
 // One browser: the real db.js with auth, a dialog stub that counts calls, and a toast list.
@@ -51,9 +73,10 @@ function browser(srv, store) {
   store = store || {};
   const dialogCalls = [];
   const toasts = [];
+  const events = [];
   const win = {
     addEventListener() {},
-    dispatchEvent() {},
+    dispatchEvent: (e) => events.push(e),
     location: { hostname: 'x' },
     CH_AUTH: {
       backendMode: () => 'on',
@@ -112,7 +135,7 @@ function browser(srv, store) {
   };
   vm.createContext(sandbox);
   vm.runInContext(src + '\n;this.__DB = DB;', sandbox);
-  return { DB: sandbox.__DB, dialogCalls, toasts, store };
+  return { DB: sandbox.__DB, dialogCalls, toasts, events, store };
 }
 
 let pass = 0;
@@ -234,6 +257,295 @@ async function syncedBrowser(srv) {
     assert.ok(m, 'a branch for a deleted server row exists, before the generic local-wins branch');
     assert.ok(/another user deleted this/.test(m[1]) && !/saved a different version/.test(m[1]));
     assert.ok(ui.indexOf(m[0]) < ui.indexOf("} else if (entry.winningSide === 'local') {"), 'it comes first');
+  });
+
+  // Two users save the same key. `start` = the value both hold; `theirs` changes the server value; `mine` changes this browser's value.
+  async function bothSave(KEY, start, theirs, mine) {
+    const srv = makeServer({ [KEY]: start });
+    const B = await syncedBrowser(srv);
+    srv.otherSaves(KEY, theirs);
+    const own = clone(B.DB.get(KEY));
+    B.events.length = 0;
+    await B.DB.set(KEY, mine(own) || own);
+    await tick(80);
+    assert.strictEqual(B.DB.getQueueDepth(), 0, 'nothing waits');
+    assert.strictEqual(B.dialogCalls.length, 0, 'no dialog');
+    const value = clone(srv.rows[KEY].value);
+    assert.deepStrictEqual(clone(B.DB.get(KEY)), value, 'this browser and the server hold the same value');
+    return { srv, B, value, archive: B.DB.getConflictArchive() };
+  }
+  const project = (more) => [Object.assign({ id: 'p1', name: 'Alpha', note: 'base' }, more), { id: 'p2', name: 'Beta' }];
+  const ids = (list) => list.map((x) => x.id).join(' ');
+
+  await t('project: two users add a measure and a meeting to the same project -> all are kept, no conflict', async () => {
+    const r = await bothSave(
+      'en_projects',
+      project({ savingsData: { targetPct: 5, measures: [{ id: 'm1', name: 'One' }] }, meetings: [] }),
+      (v) => {
+        v[0].savingsData.measures.push({ id: 'm2', name: 'Theirs' });
+        v[0].meetings.push({ id: 'g1' });
+      },
+      (v) => {
+        v[0].savingsData.measures.push({ id: 'm3', name: 'Mine' });
+        v[0].savingsData.targetPct = 7;
+        v[0].meetings.push({ id: 'g2' });
+      },
+    );
+    assert.strictEqual(ids(r.value[0].savingsData.measures), 'm1 m2 m3');
+    assert.strictEqual(ids(r.value[0].meetings), 'g1 g2');
+    assert.strictEqual(r.value[0].savingsData.targetPct, 7);
+    assert.strictEqual(r.archive.length, 0, 'nothing was replaced');
+    assert.ok(r.B.toasts.some((m) => /merged with yours/.test(m)));
+  });
+
+  await t('project: the same field clashes -> the later save wins for that field only; every other change of the other user stays', async () => {
+    const r = await bothSave(
+      'en_projects',
+      project({ client: 'Old', meetings: [{ id: 'g0', text: 'base' }] }),
+      (v) => {
+        v[0].name = 'Name by them';
+        v[0].client = 'Client by them';
+        v[0].meetings.push({ id: 'g1' });
+        v[0].contacts = 'added by them';
+      },
+      (v) => {
+        v[0].name = 'Name by me';
+        v[0].meetings.push({ id: 'g2' });
+      },
+    );
+    assert.strictEqual(r.value[0].name, 'Name by me');
+    assert.strictEqual(r.value[0].client, 'Client by them');
+    assert.strictEqual(r.value[0].contacts, 'added by them');
+    assert.strictEqual(ids(r.value[0].meetings), 'g0 g1 g2');
+    assert.strictEqual(r.archive.length, 1);
+    assert.strictEqual(r.archive[0].losingValue.name, 'Name by them', 'the replaced record is in the conflict history');
+  });
+
+  await t('project: scope lists keep the additions and the removals of both users; set points merge by building', async () => {
+    const r = await bothSave(
+      'en_projects',
+      project({ scope: { buildingIds: ['b1', 'b2', 'b3'], meterExcludeIds: [] }, setpoints: [{ buildingId: 'b1', zones: ['x'] }] }),
+      (v) => {
+        v[0].scope.buildingIds = ['b2', 'b3', 'b4'];
+        v[0].setpoints.push({ buildingId: 'b2', zones: ['theirs'] });
+      },
+      (v) => {
+        v[0].scope.buildingIds = ['b1', 'b2', 'b5'];
+        v[0].setpoints[0].zones = ['mine'];
+      },
+    );
+    assert.deepStrictEqual(r.value[0].scope.buildingIds, ['b2', 'b4', 'b5']);
+    assert.deepStrictEqual(r.value[0].setpoints, [
+      { buildingId: 'b1', zones: ['mine'] },
+      { buildingId: 'b2', zones: ['theirs'] },
+    ]);
+    assert.strictEqual(r.archive.length, 0);
+  });
+
+  await t('a list with no usable ids: the later save wins for that list only', async () => {
+    const r = await bothSave(
+      'en_projects',
+      project({ meetings: [{ text: 'no id' }] }),
+      (v) => {
+        v[0].meetings.push({ text: 'theirs' });
+        v[0].note = 'note by them';
+      },
+      (v) => void v[0].meetings.push({ text: 'mine' }),
+    );
+    assert.deepStrictEqual(r.value[0].meetings, [{ text: 'no id' }, { text: 'mine' }]);
+    assert.strictEqual(r.value[0].note, 'note by them');
+    assert.strictEqual(r.archive.length, 1);
+  });
+
+  await t('bills: the same bill clashes -> the full later bill; the other bills, meters and buildings of the other user stay', async () => {
+    const bill = (id, kwh, cost) => ({ id, kwh, cost });
+    const r = await bothSave(
+      'en_utility_cust_1',
+      { buildings: [{ id: 'b1', name: 'One', sqft: 100, meters: [{ id: 'm1', name: 'Main', bills: [bill('x1', 10, 1), bill('x2', 20, 2)] }] }] },
+      (v) => {
+        v.buildings[0].sqft = 200;
+        v.buildings[0].meters[0].name = 'Main by them';
+        v.buildings[0].meters[0].bills[0].kwh = 11;
+        v.buildings[0].meters[0].bills[0].cost = 1.1;
+        v.buildings[0].meters[0].bills[1].cost = 2.2;
+        v.buildings[0].meters[0].bills.push(bill('x3', 30, 3));
+        v.buildings.push({ id: 'b2', name: 'Two', meters: [] });
+      },
+      (v) => {
+        v.buildings[0].meters[0].bills[0].kwh = 12;
+        v.buildings[0].meters[0].bills.push(bill('x4', 40, 4));
+      },
+    );
+    assert.deepStrictEqual(r.value.buildings[0].meters[0].bills, [bill('x1', 12, 1), bill('x2', 20, 2.2), bill('x3', 30, 3), bill('x4', 40, 4)]);
+    assert.strictEqual(r.value.buildings[0].sqft, 200);
+    assert.strictEqual(r.value.buildings[0].meters[0].name, 'Main by them');
+    assert.strictEqual(ids(r.value.buildings), 'b1 b2');
+    assert.strictEqual(r.archive.length, 1, 'the building of the other user is in the conflict history');
+  });
+
+  const MATRIX = 'en_eqmatrix_1';
+  const matrix = () => ({
+    importedAt: 't0',
+    buildings: ['North'],
+    rows: ['u1', 'u2', 'u3'].map((id) => ({ id, equipName: id, points: { a: 1 }, checks: { one: { v: 'base' } } })),
+  });
+  await t('Equipment Matrix: two users work on different units (and different checks of one unit) -> all is kept; the base comes from the server', async () => {
+    const r = await bothSave(
+      MATRIX,
+      matrix(),
+      (v) => {
+        v.rows[0].equipName = 'Unit 1 by them';
+        v.rows[2].checks.two = { v: 'theirs' };
+        v.rows.push({ id: 'u4', equipName: 'u4' });
+        v.buildings.push('South');
+      },
+      (v) => {
+        v.rows[1].equipName = 'Unit 2 by me';
+        v.rows[2].checks.one = { v: 'mine' };
+        v.buildings.push('West');
+      },
+    );
+    assert.deepStrictEqual(r.value.rows.map((x) => x.equipName), ['Unit 1 by them', 'Unit 2 by me', 'u3', 'u4']);
+    assert.deepStrictEqual(r.value.rows[2].checks, { one: { v: 'mine' }, two: { v: 'theirs' } });
+    assert.deepStrictEqual(r.value.buildings, ['North', 'South', 'West']);
+    assert.strictEqual(r.value.importedAt, 't0');
+    assert.deepStrictEqual(r.srv.copies, [MATRIX + '@1'], 'one older copy was read');
+    assert.strictEqual(r.archive.length, 0);
+    assert.ok(r.B.events.some((e) => e.type === 'dbRemoteApplied' && e.detail.keys[0] === MATRIX), 'the open view is drawn again');
+  });
+
+  await t('Equipment Matrix: a third save arrives before the merged value -> it is merged too', async () => {
+    const srv = makeServer({ [MATRIX]: matrix() });
+    const B = await syncedBrowser(srv);
+    srv.otherSaves(MATRIX, (v) => void (v.rows[0].equipName = 'first other user'));
+    const own = clone(B.DB.get(MATRIX));
+    own.rows[1].equipName = 'me';
+    let sends = 0;
+    srv.beforePut = function next() {
+      if (++sends === 2) srv.otherSaves(MATRIX, (v) => void (v.rows[2].equipName = 'second other user'));
+      else srv.beforePut = next;
+    };
+    await B.DB.set(MATRIX, own);
+    await tick(100);
+    assert.deepStrictEqual(srv.rows[MATRIX].value.rows.map((x) => x.equipName), ['first other user', 'me', 'second other user']);
+    assert.deepStrictEqual(srv.copies, [MATRIX + '@1', MATRIX + '@2']);
+  });
+
+  await t('Equipment Matrix: the older copy is not kept any more -> the later save wins and the other value is in the conflict history', async () => {
+    const srv = makeServer({ [MATRIX]: matrix() });
+    const B = await syncedBrowser(srv);
+    srv.otherSaves(MATRIX, (v) => void (v.rows[0].equipName = 'them'));
+    srv.history.length = 0;
+    const own = clone(B.DB.get(MATRIX));
+    own.rows[1].equipName = 'me';
+    await B.DB.set(MATRIX, own);
+    await tick(80);
+    assert.deepStrictEqual(srv.rows[MATRIX].value.rows.map((x) => x.equipName), ['u1', 'me', 'u3']);
+    const archive = B.DB.getConflictArchive();
+    assert.strictEqual(archive.length, 1);
+    assert.strictEqual(archive[0].losingValue.rows[0].equipName, 'them');
+  });
+
+  await t('Equipment Matrix: the older copy cannot be read now -> nothing is replaced; the save waits and is merged later', async () => {
+    const srv = makeServer({ [MATRIX]: matrix() });
+    const B = await syncedBrowser(srv);
+    srv.otherSaves(MATRIX, (v) => void (v.rows[0].equipName = 'them'));
+    srv.copyDown = true;
+    const own = clone(B.DB.get(MATRIX));
+    own.rows[1].equipName = 'me';
+    await B.DB.set(MATRIX, own);
+    await tick(80);
+    assert.strictEqual(B.DB.getQueueDepth(), 1, 'the save waits');
+    assert.deepStrictEqual(srv.rows[MATRIX].value.rows.map((x) => x.equipName), ['them', 'u2', 'u3'], 'the server value is not replaced');
+    srv.copyDown = false;
+    await B.DB.__t._drainQueueOnce();
+    await tick(80);
+    assert.strictEqual(B.DB.getQueueDepth(), 0);
+    assert.deepStrictEqual(srv.rows[MATRIX].value.rows.map((x) => x.equipName), ['them', 'me', 'u3']);
+  });
+
+  await t('Equipment Matrix: a save that waited while this browser had no connection is merged on the version it was made on', async () => {
+    const srv = makeServer({ [MATRIX]: matrix() });
+    srv.otherSaves(MATRIX, (v) => void (v.rows[0].equipName = 'them'));
+    const waiting = matrix();
+    waiting.rows[1].equipName = 'me';
+    const store = {};
+    store[MATRIX] = JSON.stringify(srv.rows[MATRIX].value); // another person synced the newer version in this browser
+    store['ch_rv::' + MATRIX] = JSON.stringify({ version: 2, hash: srv.rows[MATRIX].hash });
+    store.ch_sync_queue = JSON.stringify([
+      { id: 'q1', key: MATRIX, owner: { id: 'u1', email: 'u1@example.invalid' }, value: waiting, deleted: false, cause: 'Test: edit', baseVersion: 1, ts: 1700000000000 },
+    ]);
+    const B = browser(srv, store);
+    await B.DB.warmCache();
+    await B.DB.__t._hydrate();
+    await B.DB.__t._drainQueueOnce();
+    await tick(80);
+    assert.strictEqual(B.DB.getQueueDepth(), 0);
+    assert.deepStrictEqual(srv.rows[MATRIX].value.rows.map((x) => x.equipName), ['them', 'me', 'u3']);
+  });
+
+  await t('Equipment Matrix: a page load takes the server copy and sends nothing', async () => {
+    const srv = makeServer({ [MATRIX]: matrix() });
+    const B = await syncedBrowser(srv);
+    srv.otherSaves(MATRIX, (v) => void (v.rows = v.rows.slice(1)));
+    await B.DB.__t._hydrate();
+    await tick(60);
+    assert.strictEqual(ids(B.DB.get(MATRIX).rows), 'u2 u3', 'a unit that the other user removed is gone here too');
+    assert.strictEqual(srv.puts.length, 0);
+    assert.strictEqual(srv.copies.length, 0);
+  });
+
+  await t('presented savings: two users each freeze a period -> both records are kept', async () => {
+    const mark = (periodStart, periodEnd) => ({ projectId: 'p1', periodStart, periodEnd, presentedAt: 't', dollars: 1 });
+    const r = await bothSave('en_presented_savings', [mark('2030-01', '2030-03')], (v) => void v.push(mark('2030-04', '2030-06')), (v) => void v.push(mark('2030-07', '2030-09')));
+    assert.strictEqual(r.value.map((x) => x.periodStart).join(' '), '2030-01 2030-04 2030-07');
+    assert.strictEqual(r.archive.length, 0);
+  });
+
+  await t('Service Proposal choices: two users change different rows -> both are kept; a removed price stays removed', async () => {
+    const r = await bothSave(
+      'en_pricing_estimate_1',
+      { tier: 'compliance', rowToggles: { a: true }, manualPrices: { p: 5, q: 6 } },
+      (v) => {
+        v.rowToggles.b = false;
+        v.tier = 'full';
+        v.noteOverrides = { n: 'theirs' };
+      },
+      (v) => {
+        v.rowToggles.a = false;
+        delete v.manualPrices.p;
+        v.noteOverrides = { k: 'mine' };
+      },
+    );
+    assert.deepStrictEqual(r.value, { tier: 'full', rowToggles: { a: false, b: false }, manualPrices: { q: 6 }, noteOverrides: { n: 'theirs', k: 'mine' } });
+    assert.strictEqual(r.archive.length, 1, 'only the group that both users made is in the conflict history');
+  });
+
+  await t('air handler links: two users choose for different units -> both links are kept, no conflict', async () => {
+    const AirSource = require(path.join(ROOT, 'app', 'air-source.js'));
+    const r = await bothSave(
+      'en_bas_airsource_1',
+      AirSource.withLinks(null, { u1: { source: 'AHU-1' } }, 'One', 't0'),
+      (v) => AirSource.withLinks(v, { u2: { source: 'AHU-2' } }, 'Two', 't1'),
+      (v) => AirSource.withLinks(v, { u3: { source: 'AHU-3' }, u1: null }, 'Three', 't2'),
+    );
+    assert.strictEqual(Object.keys(r.value.links).sort().join(' '), 'u2 u3');
+    assert.strictEqual(r.archive.length, 0);
+  });
+
+  await t('price list: the same part clashes -> the full later part; the parts of the other user stay', async () => {
+    const r = await bothSave(
+      'en_pricing_catalog',
+      { A1: { list: 10, net: 4, desc: 'a' }, B1: { list: 20, net: 8 } },
+      (v) => {
+        v.A1.list = 11;
+        v.A1.net = 5;
+        v.C1 = { list: 30, net: 12 };
+      },
+      (v) => void (v.A1.list = 12),
+    );
+    assert.deepStrictEqual(r.value, { A1: { list: 12, net: 4, desc: 'a' }, B1: { list: 20, net: 8 }, C1: { list: 30, net: 12 } });
+    assert.strictEqual(r.archive.length, 1);
   });
 
   await t('source check: no dialog code is left in db.js or sync-ui.js', () => {

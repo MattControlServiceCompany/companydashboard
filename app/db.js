@@ -405,7 +405,7 @@ const DB = (() => {
   function _rawSet(key, value) {
     // A collection merged by the engine is adopted IN PLACE: page globals hold
     // the cache reference (core.js init `projects = sget(...)`) and must see it.
-    if (_collectionCfg(key)) {
+    if (_heldCollectionCfg(key)) {
       value = _adoptCollection(key, value);
       if (UNION_KEY_CONFIG[key]) _noteCollection(key, value);
     }
@@ -499,7 +499,7 @@ const DB = (() => {
   function _setSynced(key, stamp, serverValue) {
     delete _userEdited[key];
     _replicaVersions[key] = stamp;
-    if (_collectionCfg(key)) {
+    if (_heldCollectionCfg(key)) {
       if (stamp.deleted || serverValue === undefined || serverValue === null) delete _syncBase[key];
       else _syncBase[key] = JSON.parse(JSON.stringify(serverValue));
     }
@@ -730,8 +730,8 @@ const DB = (() => {
       // _persistStamp never writes a base that belongs to another version. An entry from an older build has no base:
       // merge with no base (a union, nothing deleted), never with another user's synced copy.
       if (!_isPerUserKey(e.key) && _collectionCfg(e.key)) {
-        if (e.base !== undefined && typeof e.baseVersion === 'number') {
-          _syncBase[e.key] = JSON.parse(JSON.stringify(e.base));
+        if ((e.base !== undefined || !_heldCollectionCfg(e.key)) && typeof e.baseVersion === 'number') {
+          if (e.base !== undefined) _syncBase[e.key] = JSON.parse(JSON.stringify(e.base));
           _replicaVersions[e.key] = { version: e.baseVersion, hash: null };
         } else {
           delete _syncBase[e.key];
@@ -1071,7 +1071,7 @@ const DB = (() => {
       // RECEIVED (bodyStr), never from the live object: the page may have
       // changed it while the request was in flight, and those changes are not
       // on the server yet. Parsed only when needed (collection base, no hash).
-      const sent = !isTombstone && (_collectionCfg(key) || !json.hash) ? JSON.parse(bodyStr).value : undefined;
+      const sent = !isTombstone && (_heldCollectionCfg(key) || !json.hash) ? JSON.parse(bodyStr).value : undefined;
       let okHash = json.hash || null;
       if (!okHash && !isTombstone) {
         try {
@@ -1087,7 +1087,7 @@ const DB = (() => {
       return { status: 'ok', body: json };
     }
     if (res.status === 409) {
-      return { status: 'conflict', body: json };
+      return { status: 'conflict', body: Object.assign({}, json, { madeOnVersion: baseVersion }) };
     }
     // A 401/403 is reported by _putWithAuth, after the one refresh-and-retry.
     return { status: 'error', body: json, httpStatus: res.status };
@@ -1109,6 +1109,16 @@ const DB = (() => {
   // on screen" UI state, not data; the merge keeps the SERVER's values for
   // those two fields — an arbitrary but low-stakes tie-break, called out here
   // rather than silently decided.
+  //
+  // How two changes to the SAME record are merged (2026-12-25, _mergeRecords): a field that one side changed keeps that change. A field that
+  // both sides changed merges by its rule in `children`:
+  //   { getId, children }  a list of records with a stable id: record by record
+  //   { set: true }        a list of plain values (ids, names): the additions and removals of both sides
+  //   { fields: {...} }    an object: field by field, with the rules of its own fields
+  // With no rule (or when both sides changed the same value) it is a clash: the later save wins. `container: true` = only that value of the
+  // record is replaced (a project, a building, a meter: its fields do not depend on each other). Without it the full record is replaced (a
+  // bill, a part of the price list: its values belong together).
+  const _byIdProp = (it) => window.SyncClassification.recordId(it); // the one id rule (sync-classification.js)
   const _bareList = {
     getItems: (v) => (Array.isArray(v) ? v : null),
     setItems: (_v, items) => items,
@@ -1117,6 +1127,17 @@ const DB = (() => {
   const UNION_KEY_CONFIG = {
     en_projects: Object.assign({}, _bareList, {
       getLabel: (it) => it && it.name,
+      container: true,
+      children: {
+        savingsData: { fields: { measures: { getId: _byIdProp } } },
+        scope: { fields: { buildingIds: { set: true }, meterExcludeIds: { set: true } } },
+        setpoints: { getId: (it) => it && it.buildingId }, // one record per building
+        meetings: { getId: _byIdProp },
+        recurringMeetings: { getId: _byIdProp },
+        approvedChanges: { getId: _byIdProp },
+        districtCalendar: { getId: _byIdProp },
+        basSnapshots: { getId: _byIdProp },
+      },
     }),
     // Customer/Multi-Project (2026-09-24): deterministic customer ids ('cust_' +
     // projectId; the old per-project migration that wrote them was removed 2026-12-02) make two
@@ -1152,7 +1173,15 @@ const DB = (() => {
   //   en_bas_acthist_<id>   schedule action history, id 'bash_...' (sched-actions.js); own list so actions never push out imports; same config
   //   en_bas_hist_<id>      BAS schedule import history, id 'bash_...' (bas-schedules.js); same config as en_cal_hist_
   //   en_utility_<id>       { buildings:[{id, meters:[{id, bills:[{id}]}]}] }
-  const _byIdProp = (it) => window.SyncClassification.recordId(it); // the one id rule (sync-classification.js)
+  //
+  // `onSave: true` (2026-12-25): the key is merged only when a save meets a newer version on the server. This browser keeps no merge base for
+  // it (some are 10 MB): the base is read from the server history (_serverCopyAt). A page load takes the server copy, and a merged value is a
+  // new object, so a view that was made from the old object is made again.
+  //   en_eqmatrix_<id>      { rows:[{id}], buildings:[name], importedAt, totalBASPoints }
+  //   en_presented_savings  one record per project and period
+  //   en_report_history     saved reports, by id
+  //   en_pricing_catalog    { <part number>: { list, net, desc, ... } }
+  //   _valueMapKeys         { <name>: value }: the names are merged, and inside a value that is an object its fields
   const AUDIT_ENTRY_ID = (it) => window.SyncClassification.auditEntryId(it);
   const MERGE_ONLY_CONFIG = {
     audit: {
@@ -1191,11 +1220,45 @@ const DB = (() => {
       setItems: (v, items) => _safeAssign({}, v, { buildings: items }),
       getId: _byIdProp,
       getLabel: (it) => it && it.name,
+      container: true,
       children: {
-        meters: { getId: _byIdProp, children: { bills: { getId: _byIdProp } } },
+        meters: { getId: _byIdProp, container: true, children: { bills: { getId: _byIdProp } } },
       },
     },
+    matrix: {
+      noDeletionRecords: true,
+      requireIds: true,
+      onSave: true,
+      itemsProp: 'rows',
+      getItems: (v) => (v && Array.isArray(v.rows) ? v.rows : null),
+      setItems: (v, items) => _safeAssign({}, v, { rows: items }),
+      getId: _byIdProp,
+      getLabel: (it) => it && it.equipName,
+      children: { checks: { fields: {} } },
+      outer: { buildings: { set: true } },
+    },
+    presented: Object.assign({ noDeletionRecords: true, requireIds: true, onSave: true }, _bareList, {
+      getId: (it) => window.SyncClassification.presentedRecordId(it),
+      getLabel: (it) => it && it.periodStart + ' to ' + it.periodEnd,
+    }),
+    reportHistory: Object.assign({ noDeletionRecords: true, requireIds: true, onSave: true }, _bareList, {
+      getLabel: (it) => it && it.period,
+    }),
+    valueMap: {
+      noDeletionRecords: true,
+      requireIds: true,
+      onSave: true,
+      container: true,
+      getItems: (v) => (_isPlainObject(v) ? Object.keys(v).map((name) => ({ id: name, value: v[name] })) : null),
+      setItems: (_v, items) => _safeAssign({}, ...items.map((it) => ({ [it.id]: it.value }))),
+      getId: _byIdProp,
+      getLabel: (it) => it && it.id,
+      children: { value: { fields: {} } },
+    },
   };
+  // The price list: one entry = one part. The prices of a part belong together, so a clash replaces the full entry.
+  MERGE_ONLY_CONFIG.priceList = Object.assign({}, MERGE_ONLY_CONFIG.valueMap, { container: false });
+  const _valueMapKeys = /^(en_pricing_estimate_|en_bas_airsource_|en_bas_backup_|en_space_map_)/;
   // The ONE lookup for "is this key merged by id, and how".
   function _collectionCfg(key) {
     if (UNION_KEY_CONFIG[key]) return UNION_KEY_CONFIG[key];
@@ -1204,7 +1267,17 @@ const DB = (() => {
     if (_isEventKey(key)) return MERGE_ONLY_CONFIG.siteEvents;
     if (key.indexOf('en_cal_hist_') === 0 || key.indexOf('en_bas_hist_') === 0 || key.indexOf('en_bas_acthist_') === 0) return MERGE_ONLY_CONFIG.calHist;
     if (_isUtilityKey(key)) return MERGE_ONLY_CONFIG.utility;
+    if (/^en_eqmatrix_\d+$/.test(key)) return MERGE_ONLY_CONFIG.matrix;
+    if (key === 'en_presented_savings') return MERGE_ONLY_CONFIG.presented;
+    if (key === 'en_report_history') return MERGE_ONLY_CONFIG.reportHistory;
+    if (key === 'en_pricing_catalog') return MERGE_ONLY_CONFIG.priceList;
+    if (_valueMapKeys.test(key)) return MERGE_ONLY_CONFIG.valueMap;
     return null;
+  }
+  // The rule of a key whose list the page holds and whose merge base this browser keeps (every rule but `onSave`).
+  function _heldCollectionCfg(key) {
+    const cfg = _collectionCfg(key);
+    return cfg && !cfg.onSave ? cfg : null;
   }
 
   // --- Deletion records (F1, 2026-10-05) -------------------------------------
@@ -1494,11 +1567,12 @@ const DB = (() => {
   //   changed on one side only      -> that side (a removal on that side removes it)
   //   removed here, changed there   -> theirs (nothing was edited here)
   //   changed here, removed there   -> mine (no deletion record: never drop an edit)
-  //   changed on both sides         -> field by field (plain objects): a field
-  //                                    changed on one side only merges; the same
-  //                                    field changed on both sides is a CONFLICT
-  // A conflict record keeps the server version in `value`; the caller decides
-  // (hydration: server wins, local archived; write path: the user chooses).
+  //   changed on both sides         -> field by field (plain objects), with the
+  //                                    rules of `children`; the same value
+  //                                    changed on both sides is a CONFLICT
+  // laterWins = false (page load): a conflict record keeps the server version.
+  // laterWins = true (a save): this browser's value replaces the value that
+  // clashes (container) or the full record. The caller archives what loses.
   // Returns null when a side is not a list at all (not a collection value).
   function _diffFields(a, b) {
     const out = [];
@@ -1512,47 +1586,51 @@ const DB = (() => {
   function _isPlainObject(v) {
     return !!v && typeof v === 'object' && !Array.isArray(v);
   }
-  function _mergeFields(b, l, s, children) {
-    if (!_isPlainObject(b) || !_isPlainObject(l) || !_isPlainObject(s)) return null;
+  const CLASH = {}; // the answer "both sides changed the same value" of the functions below
+  function _mergeFields(b, l, s, children, laterWins) {
+    if (!_isPlainObject(b) || !_isPlainObject(l) || !_isPlainObject(s)) return CLASH;
     const out = {};
     const keys = new Set(Object.keys(b).concat(Object.keys(l), Object.keys(s)));
     for (const f of keys) {
       if (_unsafeKey(f)) continue;
-      const cb = _canonicalJSON(b[f]);
-      const cl = _canonicalJSON(l[f]);
-      const cs = _canonicalJSON(s[f]);
-      let v;
-      if (cl === cs) v = s[f];
-      else if (cl === cb) v = s[f];
-      else if (cs === cb) v = l[f];
-      else if (children && _own(children, f)) {
-        // A nested id list changed on both sides: merge it by id as well.
-        v = _mergeNestedList(b[f], l[f], s[f], children[f]);
-        if (v === null) return null;
-      } else return null; // same field changed on both sides
+      const v = _mergeField(b[f], l[f], s[f], children && _own(children, f) ? children[f] : null, laterWins);
+      if (v === CLASH) return CLASH;
       if (v !== undefined) out[f] = v;
     }
     return out;
   }
-  function _mergeNestedList(b, l, s, spec) {
+  function _mergeField(b, l, s, rule, laterWins) {
+    const cb = _canonicalJSON(b);
+    const cl = _canonicalJSON(l);
+    const cs = _canonicalJSON(s);
+    if (cl === cs || cl === cb) return s;
+    if (cs === cb) return l;
+    let v = CLASH;
+    if (rule && rule.fields) v = _mergeFields(b === undefined ? {} : b, l, s, rule.fields, laterWins);
+    else if (rule && rule.set) v = _mergeValueSets(b, l, s);
+    else if (rule) v = _mergeNestedList(b, l, s, rule, laterWins);
+    return v === CLASH && laterWins ? l : v;
+  }
+  // A list of plain values: the server's order, without the values removed here, then the values added here.
+  function _mergeValueSets(b, l, s) {
+    const plain = (list) => Array.isArray(list) && list.every((x) => typeof x === 'string' || typeof x === 'number') && new Set(list).size === list.length;
+    const before = b === undefined || b === null ? [] : b;
+    if (!plain(before) || !plain(l) || !plain(s)) return CLASH;
+    return s.filter((x) => l.includes(x) || !before.includes(x)).concat(l.filter((x) => !s.includes(x) && !before.includes(x)));
+  }
+  function _mergeNestedList(b, l, s, rule, laterWins) {
     const ok = (v) => v === undefined || v === null || Array.isArray(v);
-    if (!ok(b) || !ok(l) || !ok(s)) return null;
-    if (!_idsUsable(l, spec.getId) || !_idsUsable(s, spec.getId)) return null; // cannot match by id: no merge
+    if (!ok(b) || !ok(l) || !ok(s)) return CLASH;
+    if (!_idsUsable(l, rule.getId) || !_idsUsable(s, rule.getId)) return CLASH; // cannot match by id: no merge
     const conflicts = [];
-    const out = _mergeIdMaps(
-      _idMapOf(b, spec.getId),
-      _idMapOf(l, spec.getId),
-      _idMapOf(s, spec.getId),
-      spec.children,
-      conflicts,
-    );
-    return conflicts.length ? null : out;
+    const out = _mergeRecords(_idMapOf(b, rule.getId), _idMapOf(l, rule.getId), _idMapOf(s, rule.getId), rule, conflicts, laterWins);
+    return conflicts.length && !laterWins ? CLASH : out;
   }
   // Per-id three-way merge of three id maps (see the table above _diffFields).
   // Order: the server's order, then ids only this side has. A record changed on
-  // both sides is merged field by field; an unmergeable one is pushed to
-  // `conflicts` and takes the server version here.
-  function _mergeIdMaps(B, L, S, children, conflicts) {
+  // both sides is merged field by field; one that clashes is pushed to
+  // `conflicts` and takes the version that laterWins names.
+  function _mergeRecords(B, L, S, rule, conflicts, laterWins) {
     const out = [];
     const order = Array.from(S.keys()).concat(Array.from(L.keys()).filter((id) => !S.has(id)));
     for (const id of order) {
@@ -1569,8 +1647,8 @@ const DB = (() => {
       else if (l === undefined) v = s;
       else if (s === undefined) v = l;
       else {
-        v = _mergeFields(b, l, s, children);
-        if (v === null) {
+        v = _mergeFields(b, l, s, rule.children, false);
+        if (v === CLASH) {
           conflicts.push({
             id,
             base: b,
@@ -1578,14 +1656,14 @@ const DB = (() => {
             server: s,
             fields: _diffFields(l, s),
           });
-          v = s;
+          v = !laterWins ? s : rule.container ? _mergeField(b, l, s, { fields: rule.children || {} }, true) : l;
         }
       }
       if (v !== undefined) out.push(v);
     }
     return out;
   }
-  function _mergeCollection(key, baseValue, localValue, serverValue) {
+  function _mergeCollection(key, baseValue, localValue, serverValue, laterWins) {
     const cfg = _collectionCfg(key);
     if (!cfg) return null;
     // Derived caches on the live objects are not edits: compare without them.
@@ -1612,8 +1690,18 @@ const DB = (() => {
     const L = _itemIds(key, ls.value);
     const S = _itemIds(key, ss.value);
     const conflicts = [];
-    const out = _mergeIdMaps(B, L, S, cfg.children, conflicts);
-    const shape = serverValue !== undefined && serverValue !== null ? ss.value : ls.value;
+    const out = _mergeRecords(B, L, S, cfg, conflicts, laterWins);
+    let shape = serverValue !== undefined && serverValue !== null ? ss.value : ls.value;
+    if (cfg.itemsProp && _isPlainObject(ls.value) && _isPlainObject(ss.value)) {
+      // The fields beside the list (the names of the buildings, the time of the import).
+      const beside = (v) => {
+        const rest = _safeAssign({}, v);
+        delete rest[cfg.itemsProp];
+        return rest;
+      };
+      const merged = _mergeFields(beside(baseValue), beside(ls.value), beside(ss.value), cfg.outer, laterWins);
+      if (merged !== CLASH) shape = merged;
+    }
     return {
       value: cfg.setItems(shape, out),
       conflicts,
@@ -1640,6 +1728,7 @@ const DB = (() => {
   function _archiveServerRecordsDropped(key, mergedValue, serverValue, updatedBy) {
     if (serverValue === undefined || serverValue === null) return 0;
     if (_isEventKey(key)) return 0; // the cap drops the oldest events: no copy to the conflict history
+    if (_collectionCfg(key).onSave) return 0; // its merge base is the exact copy of the server, so a record is only dropped when a user removed it
     const kept = _itemIds(key, mergedValue);
     const dropped = [];
     _itemIds(key, _dropTombstoned(key, serverValue).value).forEach((item, id) => {
@@ -1658,11 +1747,9 @@ const DB = (() => {
     });
     return dropped.length;
   }
-  // Same record changed on both sides: the local (later) record replaces the server one. The server
-  // record is archived first, for every conflict.
-  function _applyLaterSaveWinsRecords(key, merge, updatedBy) {
-    const cfg = _collectionCfg(key);
-    const mine = new Map();
+  // Same record changed on both sides, and the later save wins (_mergeCollection with laterWins): the full server record goes to the
+  // conflict history, for every conflict.
+  function _archiveServerRecordsReplaced(key, merge, updatedBy) {
     merge.conflicts.forEach((c) => {
       _appendConflictArchive({
         key,
@@ -1673,13 +1760,7 @@ const DB = (() => {
         winningSide: 'local',
         owner: _ownerOfServerValue(key, updatedBy),
       });
-      mine.set(String(c.id), c.local);
     });
-    const items = cfg.getItems(merge.value).map((it) => {
-      const id = cfg.getId(it);
-      return id !== undefined && id !== null && mine.has(String(id)) ? mine.get(String(id)) : it;
-    });
-    return cfg.setItems(merge.value, items);
   }
 
   function _sameCanonical(key, a, b) {
@@ -1705,6 +1786,7 @@ const DB = (() => {
   // `depth` counts re-sends after a merge; the queue takes over past the cap.
   // The identity epoch is captured here and re-checked after every await: a
   // conflict resolved after a user switch writes nothing.
+  // `body` = { current: the server row, madeOnVersion: the version that this write was made on (null = none) }.
   const CONFLICT_RESEND_CAP = 4;
   // The two messages a user can see after a conflict resolves by itself. ONE text per outcome, used by every path:
   // the later save replaced the other user's value (same field or whole key), or both sides merged with no clash.
@@ -1741,7 +1823,7 @@ const DB = (() => {
     // Collection keys: per-record three-way merge. When the same record was changed on both sides,
     // the later save (this write) wins and the server record is archived.
     if (_collectionCfg(key) && !payload.deleted && !current.deleted) {
-      const handled = await _resolveCollectionConflict(key, payload, current, epoch, depth);
+      const handled = await _resolveCollectionConflict(key, payload, current, epoch, depth, body.madeOnVersion);
       if (handled) return;
       if (epoch !== _identityEpoch) return;
     }
@@ -1807,7 +1889,7 @@ const DB = (() => {
   // Write-conflict path for a collection key. Resolves true when it handled
   // the conflict (merged, queued, or dropped after an identity change), false
   // when the value is not a list (the caller falls back to the whole-key later-save-wins path).
-  async function _resolveCollectionConflict(key, payload, current, epoch, depth) {
+  async function _resolveCollectionConflict(key, payload, current, epoch, depth, madeOnVersion) {
     if (!_collectionCfg(key).noDeletionRecords && !(await _refreshTombstones())) {
       // FAIL CLOSED: without the latest deletion records a merge could bring a
       // deleted item back. The retry queue sends this write again later.
@@ -1815,14 +1897,30 @@ const DB = (() => {
       return true;
     }
     if (epoch !== _identityEpoch) return true;
+    let base = _syncBase[key];
+    const onSave = _collectionCfg(key).onSave === true;
+    if (onSave) {
+      if (typeof madeOnVersion !== 'number') return false; // both users made this key: no common base, the later save wins for the full value
+      let copy;
+      try {
+        copy = await _serverCopyAt(key, madeOnVersion);
+      } catch (e) {
+        // The copy could not be read: nothing is replaced on a guess. The retry queue sends this write again later.
+        if (epoch === _identityEpoch) _enqueueWrite(key, payload);
+        return true;
+      }
+      if (epoch !== _identityEpoch) return true;
+      if (!copy.found) return false; // not kept any more: the later save wins for the full value, and the other one goes to the history
+      base = copy.value;
+    }
     // Merge the LIVE local list (newer than the payload if the user kept editing).
     const local = _cache[key] !== undefined ? _cache[key] : payload.value;
-    const merge = _mergeCollection(key, _syncBase[key], local, current.value);
+    const merge = _mergeCollection(key, base, local, current.value, true);
     if (merge === null) return false;
-    let value = merge.value;
+    const value = merge.value;
     // The same record changed on both sides: the later save (this write) wins. The server record it replaces
     // goes to the conflict history here and to kv_history on the server (explicitOverwrite on the re-send).
-    if (merge.conflicts.length) value = _applyLaterSaveWinsRecords(key, merge, current.updatedBy);
+    _archiveServerRecordsReplaced(key, merge, current.updatedBy);
     // A server record the merge drops without a field conflict (a wrong merge base): copy it to the history here
     // and let the server copy it to kv_history (explicitOverwrite on the re-send).
     const droppedServer = _archiveServerRecordsDropped(key, value, current.value, current.updatedBy);
@@ -1833,9 +1931,10 @@ const DB = (() => {
     }
     _setSynced(key, { version: current.version, hash: current.hash || null }, current.value);
     // The merge result IS the server value (the other user already wrote every record we hold): nothing to send.
-    if (!merge.conflicts.length && _sameCanonical(key, value, current.value)) return true;
-    await _resendMerged(key, value, epoch, depth, merge.conflicts.length > 0 || droppedServer > 0);
-    if (merge.conflicts.length) _announceResolvedView(key, epoch); // redraw with the merged result
+    const nothingToSend = !merge.conflicts.length && _sameCanonical(key, value, current.value);
+    if (!nothingToSend) await _resendMerged(key, value, epoch, depth, merge.conflicts.length > 0 || droppedServer > 0);
+    if (merge.conflicts.length || onSave) _announceResolvedView(key, epoch); // redraw with the merged result
+    if (nothingToSend) return true;
     // Background history lists (calendar and BAS import history, audit log) are written by the app, not typed by the
     // user, and often on page load: a merge there is not news, so no "merged with yours" message.
     const quietMerge = !merge.conflicts.length && _isBackgroundList(key);
@@ -2378,6 +2477,14 @@ const DB = (() => {
     return res.json();
   }
 
+  // The value of a key at an older version: { found, value }, from the server history. found = false: that copy is not kept (or the key has none).
+  async function _serverCopyAt(key, version) {
+    const url = KV_SYNC_URL + '?copy=' + encodeURIComponent(_wireKey(key)) + '&version=' + version;
+    const res = await fetch(url, { method: 'GET', headers: _authHeaders() });
+    if (!res.ok) throw _httpError('older copy GET failed: ' + res.status, res.status);
+    return res.json();
+  }
+
   // The permanent change history of one record (kv_changes, 2026-12-03): the rows kv-sync returns for ?history=<key>&record=<path>,
   // oldest first. One request per History open. Throws on any failure (the History view shows a plain sentence).
   async function getChangeHistory(key, recordPath) {
@@ -2503,7 +2610,7 @@ const DB = (() => {
     // A copy that was synced before and has no pending edit (checked above) is not merged and sends nothing:
     // the server copy replaces it (below). Only a copy that never synced is merged and sent (first sync).
     const syncedBefore = !!(base && base.hash && !base.deleted && !_userEdited[localKey]);
-    if (_collectionCfg(localKey) && !row.deleted && !syncedBefore) {
+    if (_heldCollectionCfg(localKey) && !row.deleted && !syncedBefore) {
       collectionMerge = _mergeCollection(localKey, _syncBase[localKey], origLocal, row.value);
       if (collectionMerge !== null) {
         collectionMerge.conflicts.forEach((c) => {
@@ -2597,7 +2704,7 @@ const DB = (() => {
   // merge base. When the local list still matches the hash of that version,
   // the local list IS the server value at that version: use it as the base.
   async function _seedMissingBases() {
-    for (const key of Object.keys(_cache).filter((k) => _collectionCfg(k))) {
+    for (const key of Object.keys(_cache).filter((k) => _heldCollectionCfg(k))) {
       const entry = _replicaVersions[key];
       if (!entry || typeof entry.version !== 'number' || !entry.hash) continue;
       if (_own(_syncBase, key) || _cache[key] === undefined) continue;
@@ -2906,7 +3013,7 @@ const DB = (() => {
       _persistSyncQueue();
       const payload = entry.deleted ? { deleted: true, owner: entry.owner } : { value: entry.value, owner: entry.owner };
       // Not awaited: the load does not wait for the re-send.
-      _handleConflict(localKey, payload, { current }, 'on').catch((e) => {
+      _handleConflict(localKey, payload, { current, madeOnVersion: entry.baseVersion }, 'on').catch((e) => {
         console.warn('[DB] Stale queued write: conflict handling failed, write re-queued:', localKey, e);
         _enqueueWrite(localKey, payload);
       });
