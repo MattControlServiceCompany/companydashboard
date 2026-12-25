@@ -1272,7 +1272,7 @@ function _hvlRenderReverse(projId, bldgId) {
 
   wrap.innerHTML = `<div class="card" style="margin-bottom:16px">
           <div class="card-hdr" style="flex-wrap:wrap;gap:8px">
-            <span class="card-title">📊 Reverse Utility Analysis — ${b?.name || 'Building'}</span>
+            <span class="card-title">📊 Reverse Utility Analysis — ${_escHtml(b?.name || 'Building')}</span>
             <div style="display:flex;gap:4px;margin-left:auto">
               <button class="ptpill${revTab === 'kw' ? ' sel' : ''}" onclick="_hvlRevTab(${projId},'${bldgId}','kw')">⚡ kW Demand</button>
               <button class="ptpill${revTab === 'kwh' ? ' sel' : ''}" onclick="_hvlRevTab(${projId},'${bldgId}','kwh')">⚡ kWh Energy</button>
@@ -1401,7 +1401,7 @@ function _hvlRevRenderKw(wrap, projId, bldgId, rd, actualKw, avgKwRate) {
                     ).join('');
                     return `<tr>
                     <td style="text-align:center;color:var(--text3)">${idx + 1}</td>
-                    <td><input class="sv-msr-txt" style="width:100%" value="${eq.name || ''}" onchange="_hvlRevUpdEquip(${projId},'${bldgId}',${idx},'name',this.value)"></td>
+                    <td><input class="sv-msr-txt" style="width:100%" value="${_escHtml(eq.name)}" onchange="_hvlRevUpdEquip(${projId},'${bldgId}',${idx},'name',this.value)"></td>
                     <td><select class="sv-msr-sel" style="width:100%" onchange="_hvlRevUpdEquip(${projId},'${bldgId}',${idx},'type',this.value)">${typeOpts}</select></td>
                     <td><input class="sv-num-inp" type="number" style="width:38px" value="${eq.qty || 1}" onchange="_hvlRevUpdEquip(${projId},'${bldgId}',${idx},'qty',parseFloat(this.value)||1)"></td>
                     <td><input class="sv-num-inp" type="number" style="width:56px" step="any" value="${eq.size || ''}" placeholder="0" onchange="_hvlRevUpdEquip(${projId},'${bldgId}',${idx},'size',parseFloat(this.value)||0)"></td>
@@ -1548,7 +1548,7 @@ function _hvlRevRenderKwh(wrap, projId, bldgId, rd, actualKwh, avgKwhRate, avgKw
                     const pctOfTotal = totalModeled > 0 ? ((annKwh / totalModeled) * 100).toFixed(1) : '0';
                     return `<tr>
                     <td style="text-align:center;color:var(--text3)">${idx + 1}</td>
-                    <td style="font-weight:500">${eq.name || '—'}</td>
+                    <td style="font-weight:500">${_escHtml(eq.name || '—')}</td>
                     <td style="font-size:10px;color:var(--text2)">${eq.type || '—'}</td>
                     <td style="text-align:right;font-family:var(--mono)">${maxKw.toFixed(1)}</td>
                     <td style="text-align:right;font-family:var(--mono)">${hours > 0 ? Math.round(hours).toLocaleString() : '—'}</td>
@@ -1684,7 +1684,7 @@ function _hvlRevRenderGas(wrap, projId, bldgId, rd, actualTherms, avgThermRate) 
                     ).join('');
                     return `<tr>
                     <td style="text-align:center;color:var(--text3)">${idx + 1}</td>
-                    <td><input class="sv-msr-txt" style="width:100%" value="${eq.name || ''}" onchange="_hvlRevUpdGasEquip(${projId},'${bldgId}',${idx},'name',this.value)"></td>
+                    <td><input class="sv-msr-txt" style="width:100%" value="${_escHtml(eq.name)}" onchange="_hvlRevUpdGasEquip(${projId},'${bldgId}',${idx},'name',this.value)"></td>
                     <td><select class="sv-msr-sel" style="width:100%" onchange="_hvlRevUpdGasEquip(${projId},'${bldgId}',${idx},'type',this.value)">${typeOpts}</select></td>
                     <td><input class="sv-num-inp" type="number" style="width:38px" value="${eq.qty || 1}" onchange="_hvlRevUpdGasEquip(${projId},'${bldgId}',${idx},'qty',parseFloat(this.value)||1)"></td>
                     <td><input class="sv-num-inp" type="number" style="width:56px" step="any" value="${eq.size || ''}" placeholder="0" onchange="_hvlRevUpdGasEquip(${projId},'${bldgId}',${idx},'size',parseFloat(this.value)||0)"></td>
@@ -3385,7 +3385,7 @@ function openSolarCalc(projId) {
                     (arr, ai) => `
                   <div class="card" style="background:var(--s1);padding:12px;margin-bottom:10px;border:1px solid var(--border)" data-array-id="${arr.id}">
                     <div style="display:flex;align-items:center;gap:8px;margin-bottom:8px">
-                      <input class="fi sc-arr-name" data-ai="${ai}" value="${arr.name || 'Array ' + (ai + 1)}" style="flex:1;font-weight:700;font-size:13px">
+                      <input class="fi sc-arr-name" data-ai="${ai}" value="${_escHtml(arr.name || 'Array ' + (ai + 1))}" style="flex:1;font-weight:700;font-size:13px">
                       <input class="fi sc-inp sc-arr-kw" data-ai="${ai}" type="number" value="${arr.kw || 0}" style="width:80px" placeholder="kW DC">
                       <span style="font-size:11px;color:var(--text2)">kW DC</span>
                       <input class="fi sc-inp sc-arr-simkw" data-ai="${ai}" type="number" value="${arr.simKw || ''}" style="width:80px" placeholder="kW run" title="The array size (kW) the production row below was simulated for. Production is scaled by array kW / this size.">

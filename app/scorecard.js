@@ -479,7 +479,7 @@ function renderBuildingScorecardPane(pane, b, projId) {
     '<div class="sc-building-name">' +
     (b.name || 'Building') +
     '</div>' +
-    (b.addr ? '<div class="sc-building-addr">' + b.addr + '</div>' : '') +
+    (b.addr ? '<div class="sc-building-addr">' + _escHtml(b.addr) + '</div>' : '') +
     (sqft ? '<div class="sc-building-meta">' + sqft.toLocaleString() + ' sf</div>' : '') +
     '<div class="sc-generated">Generated ' +
     dateStr +

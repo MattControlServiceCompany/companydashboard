@@ -119,7 +119,14 @@ async function everyReportType() {
           rawBills: [{ ym: '2026-07', building: P, commodity: P, account: P, amount: 5 }],
         };
         const html = _rptQuarterReportHTML(d, { appendixD: false, environmentalImpact: false, approvedChanges: false, buildingSummaries: false, electricDetail: false, gasDetail: false, propaneDetail: false, yearToDate: false, appendixB: false, appendixC: false });
-        return { html, rawImg: html.search(/<img src="?x/) };
+        // the Set Points page with a building name and a schedule text of a BAS file, one zone per row and as an average
+        const setPoints = ['zones', 'average'].map((viewMode) => rptPageSetPoints(1, {
+          setpoints: [{ buildingId: 'b1', viewMode, zones: [{ name: P, occHeat: 70, occCool: 74, unoccHeat: 60, unoccCool: 80, schedule: P }] }],
+          buildings: [{ id: 'b1', name: P }],
+          project: d.project,
+          period: d.period,
+        }).html).join('');
+        return { html, setPoints, rawImg: html.search(/<img src="?x/) };
       },
       [P, PLAIN],
     );
@@ -127,6 +134,7 @@ async function everyReportType() {
     ok(out.html.indexOf('&lt;img src=x onerror=alert(1)&gt;') >= 0, 'payload appears as escaped text');
     ok(out.html.indexOf('Acme &amp; Sons #416') >= 0, 'plain name escaped once');
     ok(out.html.indexOf('&amp;amp;') < 0 && out.html.indexOf('&amp;lt;') < 0, 'nothing is escaped twice');
+    ok(!/<img src="?x/.test(out.setPoints) && out.setPoints.split('&lt;img src=x onerror=alert(1)&gt;').length > 5, 'the Set Points page prints the building, zone and schedule text as text');
     await page.waitForTimeout(1500); // the browser reports a failed picture a moment later
     ok(alerts.n === 0, 'no hostile text ran as code while the report was built (' + alerts.n + ')');
     ok(errs.length === 0, 'no page errors' + (errs.length ? ': ' + errs[0] : ''));

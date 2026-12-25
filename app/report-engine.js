@@ -9126,9 +9126,9 @@ function rptPageSetPoints(n, d) {
     var extended =
       /\b(sat|sun|weekend)/i.test(s) || /\b(1[7-9]|2[0-3])[:h]/i.test(s) || /\b(7|8|9|10|11)\s*pm/i.test(s);
     if (extended) {
-      return sched + ' <span style="color:var(--rpt-orange)">(extended)</span>';
+      return _escHtml(sched) + ' <span style="color:var(--rpt-orange)">(extended)</span>';
     }
-    return sched;
+    return _escHtml(sched);
   }
 
   const introHTML =
@@ -9310,7 +9310,7 @@ function rptPageSetPoints(n, d) {
       }
       out +=
         '<div style="font-size:11px;font-weight:700;color:var(--rpt-blue);margin:10px 0 4px">' +
-        groupLabel +
+        _escHtml(groupLabel) +
         '</div>' +
         '<table class="rpt-table" contenteditable="true" style="margin-bottom:6px">' +
         THEAD_HTML +
@@ -11962,7 +11962,7 @@ function rptPagePropane(n, d) {
     })
     .join(', ');
   var noteText = propBldgs.length
-    ? 'Note: Only ' + propaneNames + ' use propane. Other buildings are electric + natural gas only.'
+    ? 'Note: Only ' + _escHtml(propaneNames) + ' use propane. Other buildings are electric + natural gas only.'
     : 'Note: No buildings in this project use propane.';
 
   var periodLabel = (d.period && d.period.label) || '';
@@ -13787,8 +13787,8 @@ function openReportHistory(projId) {
         const timeStr = date.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' });
         return `<div style="display:flex;align-items:center;justify-content:space-between;padding:10px 12px;border-radius:8px;background:var(--s2);margin-bottom:6px">
               <div>
-                <div style="font-size:13px;font-weight:600;color:var(--text)">${reportHistoryLabel(entry)}</div>
-                <div style="font-size:11px;color:var(--text3)">${entry.projectName} • Saved ${dateStr} ${timeStr}</div>
+                <div style="font-size:13px;font-weight:600;color:var(--text)">${_escHtml(reportHistoryLabel(entry))}</div>
+                <div style="font-size:11px;color:var(--text3)">${_escHtml(entry.projectName)} • Saved ${dateStr} ${timeStr}</div>
               </div>
               <div style="display:flex;gap:6px">
                 <button onclick="reopenReport('${entry.id}')" style="padding:4px 10px;font-size:11px;border-radius:4px;border:1px solid var(--s3);background:var(--s1);color:var(--text);cursor:pointer">Open</button>

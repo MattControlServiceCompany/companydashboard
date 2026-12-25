@@ -2209,7 +2209,7 @@ function egfxRefresh(projId) {
                     ${rows
                       .map(
                         (r) => `<tr>
-                        <td style="font-weight:600;white-space:nowrap">${r.name}</td>
+                        <td style="font-weight:600;white-space:nowrap">${_escHtml(r.name)}</td>
                         <td style="text-align:right;font-family:var(--mono)">${r.yearBuilt || '—'}</td>
                         <td style="text-align:right;font-family:var(--mono)">${r.age != null ? r.age + ' yrs' : '—'}</td>
                         <td style="font-size:11px;color:var(--text2)">${r.latest ? r.latest.estarPropertyType || '—' : '—'}</td>
@@ -2343,7 +2343,7 @@ function egfxRefresh(projId) {
                               : 'transparent';
                         return `<tr>
                         <td style="font-family:var(--mono);color:var(--text3);font-size:10px">${i + 1}</td>
-                        <td style="font-weight:600;white-space:nowrap">${r.name}</td>
+                        <td style="font-weight:600;white-space:nowrap">${_escHtml(r.name)}</td>
                         <td style="font-size:11px;color:var(--text2)">${r.type}</td>
                         <td style="text-align:right;font-family:var(--mono)">${r.sqft.toLocaleString()}</td>
                         <td style="text-align:right;font-family:var(--mono);color:var(--text2)">${r.blEui > 0 ? r.blEui.toFixed(1) : '—'}</td>
