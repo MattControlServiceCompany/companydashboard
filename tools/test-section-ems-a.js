@@ -123,6 +123,7 @@ async function main(base) {
     const followUp = async (date) => {
       await openDrawer(S, ED, 'syn2');
       await setVal(S, '#ed-nextActionDate', date);
+      await setVal(S, '#ed-nextAction', 'Call'); // the card shows the date beside the next action
       await P.locator(ED.save).click();
       await sleep(300);
       await closeDrawer(S, ED);

@@ -12627,7 +12627,7 @@
                 </div>
                 <div class="ems-modal-body">
                   <p style="font-size: 12px; color: var(--text2); margin-bottom: 14px; line-height: 1.7">
-                    Export your Excel spreadsheet as CSV (File ? Save As ? CSV), then paste the CSV content below, or
+                    Export your Excel spreadsheet as CSV (File &gt; Save As &gt; CSV), then paste the CSV content below, or
                     drag &amp; drop the file. Map your columns to the correct fields below.
                   </p>
                   <div class="csv-drop" id="emsCsvDrop" onclick="document.getElementById('emsCsvFile').click()">
@@ -13610,8 +13610,9 @@
                 const totalVal = emsLeads.reduce((s, l) => s + (+l.annualValue || 0), 0);
                 const wonVal = emsLeads.filter((l) => l.stage === 'Won').reduce((s, l) => s + (+l.annualValue || 0), 0);
                 const closed = emsLeads.filter((l) => ['Won', 'Lost'].includes(l.stage)).length;
+                // One decimal, rounded down: 2,303 won and 1 lost is 99.9%, not 100%.
                 const winRate =
-                  closed > 0 ? Math.round((emsLeads.filter((l) => l.stage === 'Won').length / closed) * 100) : 0;
+                  closed > 0 ? Math.floor((emsLeads.filter((l) => l.stage === 'Won').length / closed) * 1000) / 10 : 0;
                 document.getElementById('emsAnalyticsContent').innerHTML = `
                 <div class="stats-row" style="margin-bottom:20px">
                   <div class="stat"><div class="stat-lbl">Total Pipeline</div><div class="stat-val c-em">$${emsFmtNum(totalVal)}</div><div class="stat-meta">all active stages</div></div>

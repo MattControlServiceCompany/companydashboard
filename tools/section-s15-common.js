@@ -18,7 +18,7 @@ const NOW = '2026-01-05T00:00:00.000Z';
 const mk = (i, company, stage, pri, val, extra) => Object.assign({ id: 'syn' + i, company, stage, priority: pri, annualValue: val, cscContact: i % 2 ? 'Rep One' : 'Rep Two', tags: [], activity: [], buildings: [], createdAt: NOW, updatedAt: NOW, _origIdx: i - 1 }, extra || {});
 const LEADS = [
   mk(1, 'Alpha Test Co', 'Prospect', 'High', '12000', { clientType: 'School', nextActionDate: '3/5/2027', nextAction: 'Call', buildings: [{ id: 'bsyn1', name: 'Main', address: '1 Test St', city: 'Testville', state: 'Not Connected', zip: '', sqft: '', notes: '', buildingType: '' }] }),
-  mk(2, 'Beta Test Co', 'Qualifying', 'Medium', '30000'),
+  mk(2, 'Beta Test Co', 'Qualifying', 'Medium', '30000', { saNum: 'SA-77' }),
   mk(3, 'Gamma Test Co', 'Proposal', 'Low', '5000'),
   mk(4, 'Delta Test Co', 'Won', 'High', '8000'),
   mk(5, 'Epsilon, "Q" Test Co', 'Lost', 'Low', ''),
