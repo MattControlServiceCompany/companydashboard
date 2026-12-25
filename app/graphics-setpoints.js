@@ -1443,10 +1443,7 @@ function egfxRefresh(projId) {
     const _pcEl = document.getElementById(`egfx-pollcalc-content-${projId}`);
     if (_pcEl) {
       if (totalBlKwh > 0 || totalBlGas > 0 || totalBlPropane > 0) {
-        // Extract 2-letter state code from project address (e.g. "Kansas City, KS 66101" → "KS")
-        const _addrStr = p.addr || '';
-        const _stateMatch = _addrStr.match(/\b([A-Z]{2})\b(?=\s*\d{5}|\s*$|,|\s*$)/);
-        const _stateCode = (_stateMatch ? _stateMatch[1] : null) || 'KS';
+        const _stateCode = emissionsStateCode([p].concat(getUDBldgs(projId)));
         const _pc = calculatePollutionCredits(
           kwhSaved,
           gasSaved,
@@ -2212,7 +2209,7 @@ function egfxRefresh(projId) {
                     ${rows
                       .map(
                         (r) => `<tr>
-                        <td style="font-weight:600;white-space:nowrap">${r.name}</td>
+                        <td style="font-weight:600;white-space:nowrap">${_escHtml(r.name)}</td>
                         <td style="text-align:right;font-family:var(--mono)">${r.yearBuilt || '—'}</td>
                         <td style="text-align:right;font-family:var(--mono)">${r.age != null ? r.age + (r.age === 1 ? ' year' : ' years') : '—'}</td>
                         <td style="font-size:11px;color:var(--text2)">${r.latest ? r.latest.estarPropertyType || '—' : '—'}</td>
@@ -2346,7 +2343,7 @@ function egfxRefresh(projId) {
                               : 'transparent';
                         return `<tr>
                         <td style="font-family:var(--mono);color:var(--text3);font-size:10px">${i + 1}</td>
-                        <td style="font-weight:600;white-space:nowrap">${r.name}</td>
+                        <td style="font-weight:600;white-space:nowrap">${_escHtml(r.name)}</td>
                         <td style="font-size:11px;color:var(--text2)">${r.type}</td>
                         <td style="text-align:right;font-family:var(--mono)">${r.sqft.toLocaleString()}</td>
                         <td style="text-align:right;font-family:var(--mono);color:var(--text2)">${r.blEui > 0 ? r.blEui.toFixed(1) : '—'}</td>

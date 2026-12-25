@@ -1403,8 +1403,8 @@ function renderProjTable() {
       const _pGaps = computeProjectGaps(getUDBldgs(p.id), (m) => isBaselineExcluded(p.id, m.id));
       const _projSub = [p.phase || '', udGapTextHtml(_pGaps, null, 'proj')].filter(Boolean).join(' · ');
       return `<tr class="clickable" onclick="openDetail(${p.id})">
-            <td><div style="font-weight:600;margin-bottom:2px">${p.name}</div>${_projSub ? `<div style="font-size:10px;color:var(--text2)">${_projSub}</div>` : ''}</td>
-            <td style="font-size:12px">${p.client || '—'}</td>
+            <td><div style="font-weight:600;margin-bottom:2px">${_escHtml(p.name)}</div>${_projSub ? `<div style="font-size:10px;color:var(--text2)">${_projSub}</div>` : ''}</td>
+            <td style="font-size:12px">${_escHtml(p.client || '—')}</td>
             <td style="font-size:11px;color:var(--text2)">${p.type || '—'}</td>
             <td><span class="p-status ${SC[p.status] || 'ps-planning'}">● ${SL[p.status] || p.status}</span></td>
             <td style="font-size:12px">${p.pm || '—'}</td>
@@ -1510,8 +1510,8 @@ function renderDetail(p) {
                   <span class="p-status ${SC[p.status] || 'ps-planning'}">● ${SL[p.status] || p.status}</span>
                   ${p.priority === 'high' ? '<span style="font-size:10px;color:var(--danger);font-weight:700;margin-left:8px">● HIGH PRIORITY</span>' : ''}
                 </div>
-                <div class="pd-name">${p.name}</div>
-                <div class="pd-client">${p.client || ''}${p.addr ? ' · ' + p.addr : ''}</div>
+                <div class="pd-name">${_escHtml(p.name)}</div>
+                <div class="pd-client">${_escHtml(p.client)}${p.addr ? ' · ' + _escHtml(p.addr) : ''}</div>
                 ${tagsHTML ? `<div style="margin-top:8px">${tagsHTML}</div>` : ''}
               </div>
               <div style="display:flex;gap:8px;flex-shrink:0;align-items:flex-start;margin-top:4px">

@@ -5260,7 +5260,7 @@ function emRefreshBldgFilterOptions() {
   for (var i = 0; i < buildings.length; i++) {
     var bCount = counts.perBldg[buildings[i]] || 0;
     bldgOpts +=
-      '<option value="' + buildings[i].replace(/"/g, '&quot;') + '">' + buildings[i] + ' (' + bCount + ')</option>';
+      '<option value="' + buildings[i].replace(/"/g, '&quot;') + '">' + _escHtml(buildings[i]) + ' (' + bCount + ')</option>';
   }
   sel.innerHTML = bldgOpts;
   sel.value = selectedValue;
@@ -5283,7 +5283,7 @@ function emRenderToolbar(data, pid, projBadge) {
   for (var i = 0; i < buildings.length; i++) {
     var bCount = equipCountPerBldg[buildings[i]] || 0;
     bldgOpts +=
-      '<option value="' + buildings[i].replace(/"/g, '&quot;') + '">' + buildings[i] + ' (' + bCount + ')</option>';
+      '<option value="' + buildings[i].replace(/"/g, '&quot;') + '">' + _escHtml(buildings[i]) + ' (' + bCount + ')</option>';
   }
   // 2026-09-24: dropdown options are DERIVED from EM_CATEGORY_LABELS (the classifier's full
   // output list), ordered by EM_TYPE_FILTER_ORDER — not a second hand-kept option list. This

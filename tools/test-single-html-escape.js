@@ -15,6 +15,8 @@
  *      building name, source label and typed value (<img onerror>, attribute break-out) are escaped by the real
  *      renderEcmCalculator and renderEcmResults.
  *
+ *   7. A line of HTML prints a stored text field (name, client, address, note ...) without _escHtml.
+ *
  * Usage: node tools/test-single-html-escape.js [repo-root]
  */
 const fs = require('fs');
@@ -207,6 +209,54 @@ for (const page of ['index.html', 'energy-department.html', 'ems-leads.html']) {
   if (/<img/i.test(html)) problems.push('BAS Calc HTML prints a saved value or source label as markup');
   if (!html.includes('&lt;img src=x onerror=alert(1)&gt;')) problems.push('BAS Calc escape test: the hostile text did not reach the page as text');
   if (/onfocus="alert/.test(html)) problems.push('BAS Calc HTML lets a saved value break out of an attribute');
+}
+
+// 7. A typed or imported text (a project, building, unit or client name, an address, a note) printed in page HTML goes through _escHtml.
+//    Static scan of app/, computations/ and lib/: a ${...} or a "+ x.name +" on a line of HTML, for the field names below.
+{
+  const FIELD = '(?:name|client|addr|address|provider|account|projectName|buildingName|bldgName|building|notes?|description|desc|reason|title|fileName|vendor|contact|email|location|model|manufacturer|schedule)';
+  const PRINTS_FIELD = new RegExp('(?<![\\w$])[A-Za-z_$][\\w$]*\\??(?:\\.[\\w$]+\\??)*\\.' + FIELD + '\\b(?!\\s*[(\\w])');
+  const CONCAT = new RegExp('[\'"`]\\s*\\+\\s*([\\w$.?\\[\\]]+\\.' + FIELD + ")(?:\\s*\\|\\|\\s*'[^']*')?\\s*\\+\\s*['\"`]", 'g');
+  const NOT_PRINTED = /[eE]sc|encodeURIComponent|\? *['"`]|===|!==|\.length|JSON|&quot;/; // escaped, a choice between two fixed texts, a comparison
+  // Fixed texts of the code itself, not stored data: file and the start of the line.
+  const FIXED_TEXT = [
+    ['app/bas-trends.js', "'position:sticky;left:0;background:var(--s2);z-index:1;\" title=\"' + row.desc"], // the rows of the heat map
+    ['app/calculators.js', '<div style="font-size:14px;font-weight:700;margin-bottom:5px;color:var(--text)">${t.name}'], // the calculator list
+    ['app/calculators.js', '(c) => `<option value="${c.id}" ${rCity.value == c.id'], // the weather cities
+    ['app/report-engine.js', "out += '<text x=\"' + x0"], // the titles of the chart panels
+    ['app/report-engine.js', '<div class="cc-card-av">${icons[ct.title]'], // an icon of the code
+    ['app/report-engine.js', "return '<tr><td>' + x.name + '</td><td class=\"rpt-n\">' + _rptQN(x.bl)"], // the fuel names
+  ];
+  const unused = new Set(FIXED_TEXT);
+  // true when an escape call is still open at the end of this text: _escHtml('Unit ' + ...
+  const insideEscape = (before) => {
+    let depth = 0;
+    for (let i = before.length - 1; i >= 0; i--) {
+      if (before[i] === ')') depth++;
+      else if (before[i] === '(' && --depth < 0) {
+        if (/[eE]sc\w*$/.test(before.slice(0, i))) return true;
+        depth = 0;
+      }
+    }
+    return false;
+  };
+  let scanned = 0;
+  for (const file of ['app', 'computations', 'lib'].reduce((a, d) => walk(path.join(REPO, d), a), [])) {
+    const rel = path.relative(REPO, file).split(path.sep).join('/');
+    fs.readFileSync(file, 'utf8').split('\n').forEach((full, i) => {
+      const line = full.trim();
+      if (/^(\/\/|\*)/.test(line) || !/<[a-zA-Z/]|value=/.test(line)) return;
+      scanned++;
+      const raw = [...line.matchAll(/\$\{((?:[^{}]|\{[^{}]*\})*)\}/g)].map((m) => m[1]).filter((e) => PRINTS_FIELD.test(e) && !NOT_PRINTED.test(e));
+      [...line.matchAll(CONCAT)].forEach((m) => insideEscape(line.slice(0, m.index + 1)) || raw.push(m[1]));
+      if (!raw.length) return;
+      const fixed = FIXED_TEXT.find(([f, start]) => f === rel && line.startsWith(start));
+      if (fixed) unused.delete(fixed);
+      else problems.push(rel + ':' + (i + 1) + '  prints ' + raw.join(', ').slice(0, 80) + ' without _escHtml');
+    });
+  }
+  if (scanned < 5000) problems.push('the scan of printed fields read only ' + scanned + ' lines of HTML');
+  unused.forEach(([f, start]) => problems.push(f + ': an entry of FIXED_TEXT has no line: ' + start));
 }
 
 if (problems.length) {

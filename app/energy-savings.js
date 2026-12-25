@@ -829,7 +829,7 @@ function renderSvProjNav() {
       const col = active ? 'var(--text)' : 'var(--text2)';
       return `<div class="ud-nav-bldg-item${active ? ' active' : ''}" onclick="svSelectProj(${p.id})"
             style="padding:10px 14px;cursor:pointer;border-left:2px solid ${borderColor};background:${bg}">
-            <div style="font-size:13px;font-weight:${fw};color:${col};white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${p.name}</div>
+            <div style="font-size:13px;font-weight:${fw};color:${col};white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${_escHtml(p.name)}</div>
             <div style="font-size:11px;color:var(--text3);margin-top:2px">${mCount} measure${mCount !== 1 ? 's' : ''} · ${p.status || 'active'}</div>
           </div>`;
     })
@@ -1169,7 +1169,7 @@ function _renderSavingsContent(wrap, projId) {
       : '';
   const summaryHtml = sc
     ? `<div class="bl-result">
-          <div class="bl-title">💡 Selected Measures — ${p.name} (${sc} measure${sc !== 1 ? 's' : ''}${grandTotal > 0 || annKwh || annGas || annPropane ? '' : ' — no savings entered yet'})</div>
+          <div class="bl-title">💡 Selected Measures — ${_escHtml(p.name)} (${sc} measure${sc !== 1 ? 's' : ''}${grandTotal > 0 || annKwh || annGas || annPropane ? '' : ' — no savings entered yet'})</div>
           <div class="bl-grid">
             <div class="bl-item"><div class="bl-lbl">Annual kWh Savings</div><div class="bl-val" style="color:var(--accent)">${Math.round(annKwh).toLocaleString()}<span class="bl-unit"> kWh per year</span></div></div>
             <div class="bl-item"><div class="bl-lbl">Average kW Reduction</div><div class="bl-val" style="color:var(--amber)">${annKwAvg > 0 ? annKwAvg.toFixed(1) : '—'}<span class="bl-unit"> ${annKwAvg > 0 ? 'kW average' : 'no kW entered'}</span></div></div>
@@ -2720,7 +2720,7 @@ function refreshProjDropdowns() {
     const cur = el.value;
     el.innerHTML =
       '<option value="">— General —</option>' +
-      projects.map((p) => `<option value="${p.id}">${p.name}</option>`).join('');
+      projects.map((p) => `<option value="${p.id}">${_escHtml(p.name)}</option>`).join('');
     el.value = cur;
   });
 }

@@ -103,6 +103,15 @@ sb = sandbox({ cov: gapInSeptember, meter, wx: wxOf() });
 vm.runInContext('_reportConfig = _rptV2ReadConfig(); refreshReportPreview()', sb);
 assert(sb.collected === 0 && /^Report not refreshed\. Bills missing: Gas Test Building 1 2026-09\./.test(sb.toasts[0] || ''), 'message: ' + sb.toasts[0]);
 
+console.log('--- an error in the report data: no report, a message, the report on screen stays ---');
+['_rptGeneratePreviewNow({}, { added: [], errors: [] })', '_reportConfig = _rptV2ReadConfig(); refreshReportPreview()'].forEach((action) => {
+  sb = sandbox({ cov: complete, meter, wx: wxOf() });
+  sb.console = { error() {}, log() {}, warn() {} };
+  sb.collectReportData = () => { throw new Error('made-up error'); };
+  vm.runInContext(action, sb);
+  assert(sb.toasts.join() === 'Report not made. An error in the report data: made-up error' && sb.els.rptPreviewPages.innerHTML === '', 'one message: ' + sb.toasts.join());
+});
+
 console.log('--- complete data: report is built, no message ---');
 sb = sandbox({ cov: complete, meter, wx: wxOf() });
 vm.runInContext('_rptGeneratePreviewNow({}, { added: [], errors: [] })', sb);

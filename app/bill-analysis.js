@@ -21600,7 +21600,7 @@ function openAssignModal(billId) {
   const projSel = document.getElementById('abm-proj');
   projSel.innerHTML =
     '<option value="">— Select Project —</option>' +
-    projects.map((p) => `<option value="${p.id}">${p.name}</option>`).join('');
+    projects.map((p) => `<option value="${p.id}">${_escHtml(p.name)}</option>`).join('');
   // Pre-select if already assigned
   const bills = sget('en_pdf_bills', []) || [];
   const bill = bills.find((b) => b.id === billId);
@@ -21788,7 +21788,7 @@ function openManualAssignModal(billIdx) {
   const projSel = document.getElementById('mam-proj');
   projSel.innerHTML =
     '<option value="">— Select Project —</option>' +
-    projects.map((p) => `<option value="${p.id}">${p.name}</option>`).join('');
+    projects.map((p) => `<option value="${p.id}">${_escHtml(p.name)}</option>`).join('');
 
   // Pre-select the currently chosen project in pdfProjSel if one is set
   const curPid = document.getElementById('pdfProjSel')?.value;

@@ -3087,7 +3087,7 @@ function renderBldgComparisonPanel(content, bldgs, projName, projId) {
           <input type="checkbox" data-bldg-idx="${i}" checked
             style="accent-color:${color};width:14px;height:14px">
           <span style="display:inline-block;width:12px;height:12px;border-radius:2px;background:${color};flex-shrink:0"></span>
-          <span style="font-size:12px;font-weight:600;color:var(--text)">${r.name}</span>
+          <span style="font-size:12px;font-weight:600;color:var(--text)">${_escHtml(r.name)}</span>
         </label>
       </td>
       <td style="padding:5px 8px;font-size:11px;font-family:var(--mono);color:var(--text2);text-align:right">${fmtEui}</td>
