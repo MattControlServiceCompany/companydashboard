@@ -210,6 +210,22 @@ function _equivalentsOf(mt) {
   };
 }
 
+// The state of the electricity emission factors: the first of the records (project or building, the most important one first)
+// that has a state or an address with a state code. A record with none is passed over; with no state at all it is Kansas, and
+// emissionsSourceLine prints the state name beside the figures. The last code of an address counts ("100 Main St NE, Topeka, KS 66603").
+function emissionsStateCode(records) {
+  for (var i = 0; i < records.length; i++) {
+    var rec = records[i];
+    var state = String(rec.state || '').trim().toUpperCase();
+    if (EGRID_FACTORS[state]) return state;
+    var codes = (String(rec.addr || '').match(/\b[A-Z]{2}\b(?=\s*\d{5}|\s*,|\s*$)/g) || []).filter(function (code) {
+      return EGRID_FACTORS[code];
+    });
+    if (codes.length) return codes[codes.length - 1];
+  }
+  return 'KS';
+}
+
 function calculatePollutionCredits(kwhSaved, thermsSaved, propaneGalSaved, stateCode, unit) {
   unit = unit || 'lbs';
 

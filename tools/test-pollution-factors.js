@@ -58,6 +58,13 @@ Object.keys(PIN).forEach((k) => {
   );
 });
 
+// the state of the factors: the first record with a state wins; the last code of an address counts, not a street direction
+const stateOf = (records) => vm.runInContext('emissionsStateCode', sb)(records);
+ok(stateOf([{ addr: '1 Main St NE, Sampletown, MO 64000' }]) === 'MO', 'state: the code before the ZIP, not the street direction NE');
+ok(stateOf([{ addr: '' }, { state: 'mo ' }, { state: 'KS' }]) === 'MO', 'state: a project with no address takes the state of its first building that has one');
+ok(stateOf([{ addr: '1 Main St, Sampletown, KS' }, { state: 'MO' }]) === 'KS', 'state: the project address comes first');
+ok(stateOf([{ addr: '1 Main St' }]) === 'KS' && stateOf([]) === 'KS', 'state: Kansas when no record has one (the source line prints the name)');
+
 // signed net: no clamp; equivalents only for avoided emissions
 const neg = calc(-1000, 0, 0);
 ok(neg.pollutants.co2 < 0 && neg.equivalents.carsRemoved === 0, 'negative savings stay negative (no clamp); no equivalents');

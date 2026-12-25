@@ -1443,10 +1443,7 @@ function egfxRefresh(projId) {
     const _pcEl = document.getElementById(`egfx-pollcalc-content-${projId}`);
     if (_pcEl) {
       if (totalBlKwh > 0 || totalBlGas > 0 || totalBlPropane > 0) {
-        // Extract 2-letter state code from project address (e.g. "Kansas City, KS 66101" → "KS")
-        const _addrStr = p.addr || '';
-        const _stateMatch = _addrStr.match(/\b([A-Z]{2})\b(?=\s*\d{5}|\s*$|,|\s*$)/);
-        const _stateCode = (_stateMatch ? _stateMatch[1] : null) || 'KS';
+        const _stateCode = emissionsStateCode([p].concat(getUDBldgs(projId)));
         const _pc = calculatePollutionCredits(
           kwhSaved,
           gasSaved,

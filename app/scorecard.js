@@ -373,20 +373,12 @@ function renderBuildingScorecardPane(pane, b, projId) {
   }
 
   // ── Pollution equivalents ──
-  var pollution = null;
-  try {
-    var stateCode = (b.state || 'KS').toUpperCase();
-    pollution = calculatePollutionCredits(
-      Math.max(0, kwhSaved),
-      Math.max(0, thermsSaved),
-      Math.max(0, propSaved),
-      stateCode,
-      'lbs',
-    );
-  } catch (e) {}
-
-  var cars = pollution ? pollution.equivalents.carsRemoved || 0 : 0;
-  var trees = pollution ? pollution.equivalents.treeSeedlings || 0 : 0;
+  // Signed, as in the report and Energy Graphics: a fuel whose use rose subtracts from the avoided emissions. The owner gives
+  // equivalents only for a net reduction.
+  var pollution = calculatePollutionCredits(kwhSaved, thermsSaved, propSaved, emissionsStateCode([b]), 'lbs');
+  var emissionsRose = pollution.pollutants.co2 < 0;
+  var cars = pollution.equivalents.carsRemoved;
+  var trees = pollution.equivalents.treeSeedlings;
 
   // ── Grade ──
   var grade = _scGrade(annualSavings, 0);
@@ -560,7 +552,11 @@ function renderBuildingScorecardPane(pane, b, projId) {
             : '';
         return '<div class="sc-env-items">' + carsHtml + treesHtml + '</div>';
       }
-      return '<div style="color:var(--text3);font-size:12px;padding:20px 0;text-align:center">Savings data required for environmental equivalents</div>';
+      return (
+        '<div style="color:var(--text3);font-size:12px;padding:20px 0;text-align:center">' +
+        (emissionsRose ? 'Carbon dioxide emissions are above baseline' : 'Savings data required for environmental equivalents') +
+        '</div>'
+      );
     })() +
     '<div style="margin-top:10px;font-size:10px;color:var(--text3);line-height:1.4">Based on EPA emissions equivalency factors. Savings are cumulative post-baseline.</div>' +
     '</div>' +

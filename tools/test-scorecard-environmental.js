@@ -14,7 +14,7 @@ const ok = (c, m) => {
   if (!c) fails++;
 };
 
-function render(unitsByYM, byYM) {
+function render(unitsByYM, byYM, building) {
   const calls = { dollarYms: null, unitYms: null, unitIn: null };
   const sb = { console, window: {}, document: {}, requestAnimationFrame: function () {} };
   sb.window = sb;
@@ -46,7 +46,7 @@ function render(unitsByYM, byYM) {
   const src = fs.readFileSync(path.join(REPO, 'app/scorecard.js'), 'utf8');
   vm.runInContext(src, sb, { filename: 'app/scorecard.js' });
   const pane = { innerHTML: '' };
-  const b = { id: 'b1', name: 'Synthetic Hall', sqft: 50000, state: 'KS', meters: [{ id: 'm1', commodity: 'Electric', bills: [{ start: '2026-01-01', kwh: 1 }] }] };
+  const b = Object.assign({ id: 'b1', name: 'Synthetic Hall', sqft: 50000, state: 'KS', meters: [{ id: 'm1', commodity: 'Electric', bills: [{ start: '2026-01-01', kwh: 1 }] }] }, building);
   vm.runInContext('renderBuildingScorecardPane', sb);
   sb.renderBuildingScorecardPane(pane, b, 1);
   return { html: pane.innerHTML, calls, sb };
@@ -68,6 +68,16 @@ const pc = r.sb.calculatePollutionCredits(120000, 600, 0, 'KS', 'lbs');
 ok(pc.equivalents.carsRemoved > 0, 'pollution factors give cars for 120000 kWh');
 const cars = new RegExp('<strong>' + r.sb._scFmtN(pc.equivalents.carsRemoved) + '</strong><span>cars removed').test(r.html);
 ok(cars, 'cars shown = calculatePollutionCredits for the 6-month kWh and therms total');
+
+// a fuel whose use rose subtracts: 41,150 kWh more and 1,891 therms less is a net increase of CO2 in Kansas
+const month1 = (kwh, therms) => ({ '2026-01': { kwh, kw: 0, therms, gallons: 0 } });
+r = render(month1(-41150, 1891), { '2026-01': 900 });
+ok(!/cars removed|trees planted/.test(r.html), 'net increase: no cars removed and no trees planted, although gas fell');
+ok(/Carbon dioxide emissions are above baseline/.test(r.html) && !/Savings data required/.test(r.html), 'net increase: the panel says why');
+r = render(month1(-16130, 9380), { '2026-01': 900 });
+ok(/<strong>10<\/strong><span>cars removed/.test(r.html) && /<strong>741<\/strong><span>trees planted/.test(r.html), 'electricity up, gas down: the signed net gives 10 cars and 741 trees');
+r = render(month1(120000, 0), { '2026-01': 900 }, { state: '', addr: '1 Main St, Sampletown, MO 64000' });
+ok(new RegExp('<strong>' + r.sb._scFmtN(r.sb.calculatePollutionCredits(120000, 0, 0, 'MO').equivalents.carsRemoved) + '</strong><span>cars removed').test(r.html), 'a building with a Missouri address uses the Missouri factors');
 
 r = render({}, {});
 ok(/Savings data required/.test(r.html), 'no savings: fallback message still shows');

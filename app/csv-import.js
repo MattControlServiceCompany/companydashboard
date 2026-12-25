@@ -4912,15 +4912,6 @@ function buildMeetingPDF(m, returnDoc) {
 }
 
 /* ── REPORT DATA COLLECTOR ── */
-// Extracts a 2-letter US state code from a free-text address string.
-// Looks for a 2-letter uppercase code before a ZIP code or at end of string.
-// Falls back to 'KS' (Kansas) if no match — most CSC projects are in the KC metro.
-function extractStateFromAddress(addr) {
-  if (!addr) return 'KS';
-  const m = addr.match(/\b([A-Z]{2})\b(?=\s*\d{5}|\s*$|,|\s*$)/);
-  return m ? m[1] : 'KS';
-}
-
 // Collects monthly HDD/CDD weather data from normalized rows, grouped by
 // baseline vs reporting-period months. Returns {monthly, totals}.
 function collectWeatherData(allBldgMeters, reportYMs) {

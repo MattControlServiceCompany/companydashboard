@@ -775,7 +775,7 @@ function collectReportData(projId, buildingIds, reportDateStr, reportType, selec
   }
 
   // --- Pollution credits ---
-  const stateCode = extractStateFromAddress(p.addr);
+  const stateCode = emissionsStateCode([p].concat(getUDBldgs(projId)));
   let pollution = {
     pollutants: {},
     equivalents: {},
