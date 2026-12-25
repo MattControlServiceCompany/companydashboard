@@ -58,7 +58,7 @@ const PD_NODES = [
   },
   {
     id: 'savings',
-    label: 'Savings Calc',
+    label: 'Savings Calculation',
     icon: '💰',
     col: 4,
     row: 0,
@@ -198,8 +198,8 @@ function _pdNodeDetail(nodeId, m, bills, incl) {
           _pdStatCard('ZIP Code', zip, '') +
           _pdStatCard('Months Available', cache.length, 'months') +
           _pdStatCard('Date Range', _pdFmtYm(first) + ' → ' + _pdFmtYm(last), '') +
-          _pdStatCard('Avg HDD/mo', _pdFmt(avgHDD, 0), 'HDD') +
-          _pdStatCard('Avg CDD/mo', _pdFmt(avgCDD, 0), 'CDD') +
+          _pdStatCard('Average HDD per month', _pdFmt(avgHDD, 0), 'HDD') +
+          _pdStatCard('Average CDD per month', _pdFmt(avgCDD, 0), 'CDD') +
           '</div>' +
           '<div class="pd-code-block">' +
           '<div class="pd-code-label">Source</div>' +
@@ -224,7 +224,7 @@ function _pdNodeDetail(nodeId, m, bills, incl) {
         : 'Day-prorating: each bill split across calendar months by day fraction';
       return (
         '<div class="pd-stat-grid">' +
-        _pdStatCard('Norm Rows', rows.length, 'months') +
+        _pdStatCard('Normalized Rows', rows.length, 'months') +
         _pdStatCard('Partial Months', partialCount, 'excluded from regression') +
         _pdStatCard('Weather Available', hasWeather ? 'Yes' : 'No', '') +
         _pdStatCard('Method', isPropane ? 'HDD-weighted' : 'Day-prorate', '') +
@@ -350,7 +350,7 @@ function _pdNodeDetail(nodeId, m, bills, incl) {
         '<div class="pd-stat-grid">' +
         _pdStatCard('Baseline Months', bl.months.length, 'months') +
         _pdStatCard('Period', _pdFmtYm(bl.months[0]) + ' → ' + _pdFmtYm(bl.months[bl.months.length - 1]), '') +
-        _pdStatCard('Avg Monthly', avgMo != null ? _pdFmt(avgMo, 0) + ' ' + unit : '—', '') +
+        _pdStatCard('Average Monthly', avgMo != null ? _pdFmt(avgMo, 0) + ' ' + unit : '—', '') +
         _pdStatCard('Frozen Regression', hasFrozen ? 'Yes' : 'No', '') +
         _pdStatCard('Manual Overrides', overrideCount, overrideCount === 1 ? 'month' : 'months') +
         '</div>' +
@@ -441,7 +441,7 @@ function _pdNodeDetail(nodeId, m, bills, incl) {
           '</div>' +
           '<div class="pd-stat-grid" style="margin-bottom:12px">' +
           _pdStatCard(
-            'Est. Annual Savings',
+            'Estimated Annual Savings',
             avgRate ? _pdFmtMoney(totalSav) : 'Rate unknown',
             !_hasContract
               ? 'no Service Agreement — $ savings not booked'
@@ -449,7 +449,7 @@ function _pdNodeDetail(nodeId, m, bills, incl) {
                 ? '(last ' + last12.length + ' months)'
                 : 'Add rates in Savings tab',
           ) +
-          _pdStatCard('Rate Used', avgRate ? '$' + avgRate.toFixed(4) + '/' + unit : '—', 'avg from baseline period') +
+          _pdStatCard('Rate Used', avgRate ? '$' + avgRate.toFixed(4) + '/' + unit : '—', 'average from the baseline period') +
           '</div>' +
           '<div style="overflow-x:auto">' +
           '<table style="width:100%;border-collapse:collapse;font-size:12px">' +
@@ -574,7 +574,7 @@ function _pdNodeDetail(nodeId, m, bills, incl) {
       const hasRegr = rows.some((r) => r.regrBaseline != null);
       return (
         '<div class="pd-stat-grid">' +
-        _pdStatCard('Norm Chart', hasNorm ? 'Ready' : 'Needs bills', hasNorm ? '(Normalized tab)' : '') +
+        _pdStatCard('Normalized Chart', hasNorm ? 'Ready' : 'Needs bills', hasNorm ? '(Normalized tab)' : '') +
         _pdStatCard('Baseline Chart', hasBl ? 'Ready' : 'Needs baseline', hasBl ? '(Baseline tab)' : '') +
         _pdStatCard(
           'Regression Overlay',
@@ -619,12 +619,12 @@ function _pdEdgeDetail(edge, m, bills, incl) {
       fields: 'reg.hdd.slope, reg.hdd.intercept, reg.cdd.slope, reg.cdd.intercept, reg.dual.*',
     },
     'baseline:savings': {
-      title: 'Baseline → Savings Calc',
+      title: 'Baseline → Savings Calculation',
       what: 'For each post-baseline month, the frozen regression predicts a baseline usage. That value minus actual usage is the "savings" in native units.',
       fields: 'regrBaseline (kWh/Therms/Gal per month), baseline.months[], baseline.overrides{}',
     },
     'norm:savings': {
-      title: 'Normalization → Savings Calc',
+      title: 'Normalization → Savings Calculation',
       what: 'Actual usage from the normalized rows is subtracted from the baseline prediction: Savings = Baseline − Actual. Multiplied by the rate from the Savings tab.',
       fields: 'usage (prorated monthly actual), cost (prorated monthly cost)',
     },
@@ -636,7 +636,7 @@ function _pdEdgeDetail(edge, m, bills, incl) {
     'regression:anomaly': {
       title: 'Regression → Anomaly Detection',
       what: "The regression's predicted baseline for each month is subtracted from actual usage to compute residuals. Standard deviation of residuals sets the z-score threshold.",
-      fields: 'regrBaseline (per month) — attached to each norm row by getNormRows()',
+      fields: 'regrBaseline (per month) — attached to each normalized row by getNormRows()',
     },
     'savings:charts': {
       title: 'Savings → Charts',

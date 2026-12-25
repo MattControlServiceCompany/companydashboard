@@ -11,7 +11,7 @@ function _rptMeterEligible(projId, m) {
   // Permissive fallback: if isCalcCommodity isn't loaded in this context, don't filter on
   // commodity at all rather than throwing.
   if (typeof isCalcCommodity === 'function' && !isCalcCommodity(projId, m.commodity))
-    return 'commodity not in project calc set';
+    return 'commodity not in the project calculation set';
   return '';
 }
 

@@ -635,7 +635,7 @@ function _msrFinancialsInner(projId, m) {
           <td><input class="fi" type="text" value="${_escHtml(l.label)}" placeholder="Description" onchange="${call('label')}"></td>
           <td><input class="fi" type="text" value="${isThird ? _escHtml(l.vendor) : ''}" placeholder="${isThird ? 'Vendor (optional)' : ''}" ${isThird ? '' : 'disabled'} onchange="${call('vendor')}"></td>
           <td class="sv-cl-num">${isLabor ? `<input class="fi" type="number" min="0" step="0.25" value="${_escHtml(l.hours == null ? '' : l.hours)}" placeholder="Hours" onchange="${call('hours')}">` : ''}</td>
-          <td class="sv-cl-num">${isLabor ? `<span title="Hours x the shared hourly rate of the Cost Estimate tab">${_clMoney(amt)}<br><span class="sv-cl-hint">at $${_escHtml(rate)}/hr</span></span>` : `<input class="fi" type="number" min="0" step="1" value="${_escHtml(l.amount == null ? '' : l.amount)}" placeholder="$0" onchange="${call('amount')}">`}</td>
+          <td class="sv-cl-num">${isLabor ? `<span title="Hours x the shared hourly rate of the Cost Estimate tab">${_clMoney(amt)}<br><span class="sv-cl-hint">at $${_escHtml(rate)} per hour</span></span>` : `<input class="fi" type="number" min="0" step="1" value="${_escHtml(l.amount == null ? '' : l.amount)}" placeholder="$0" onchange="${call('amount')}">`}</td>
           <td><input class="fi" type="text" value="${_escHtml(l.note)}" placeholder="Note" onchange="${call('note')}"></td>
           <td style="text-align:center"><button class="btn-del" title="Remove this cost line" onclick="msrCostLineDel(this)">✕</button></td>
         </tr>`;
@@ -653,7 +653,7 @@ function _msrFinancialsInner(projId, m) {
   const stat = (lbl, val, color, tip) =>
     `<div class="sv-cl-stat"${tip ? ` title="${_escHtml(tip)}"` : ''}><span>${lbl}</span><span class="sv-intensity" style="color:var(--${color})">${val}</span></div>`;
   // Two paybacks when there is an incentive (Matt 2026-12-07), one when there is none. Each hover shows its formula with the real values.
-  const yrs = (v) => (v == null ? '—' : v.toFixed(1) + ' yrs');
+  const yrs = (v) => (v == null ? '—' : v.toFixed(1) + ' years');
   const yearsStats =
     s.incentive > 0
       ? stat('Payback before incentives', yrs(s.yearsBeforeIncentive), 'accent', 'Total cost / yearly savings = ' + _clMoney(s.gross) + ' / ' + _clMoney(s.annual)) +
@@ -1023,7 +1023,7 @@ function _renderSavingsContent(wrap, projId) {
         const dollar = projSavings > 0 ? '$' + Math.round(projSavings).toLocaleString() : '—';
         const selOpts = bldgOpts.replace(`value="${m.bldgId}"`, `value="${m.bldgId}" selected`);
         const srcBadge = m.source
-          ? `<span title="${m.source === 'solar' ? 'Quantities came from the Solar calculator' : m.source === 'bas' ? 'Quantities came from the BAS Savings calculator' : 'Source: ' + _escHtml(m.source)}" style="font-size:9px;padding:1px 5px;border-radius:4px;background:var(--accent-dim);color:var(--accent);font-weight:600;white-space:nowrap">${m.source === 'solar' ? '☀️ Solar' : m.source === 'bas' ? 'BAS calc' : _escHtml(m.source)}</span>`
+          ? `<span title="${m.source === 'solar' ? 'Quantities came from the Solar calculator' : m.source === 'bas' ? 'Quantities came from the BAS Savings calculator' : 'Source: ' + _escHtml(m.source)}" style="font-size:9px;padding:1px 5px;border-radius:4px;background:var(--accent-dim);color:var(--accent);font-weight:600;white-space:nowrap">${m.source === 'solar' ? '☀️ Solar' : m.source === 'bas' ? 'BAS calculator' : _escHtml(m.source)}</span>`
           : '';
         return `<tr id="sv-pg-msr-row-${mid}">
               <td style="text-align:center;vertical-align:top;padding-top:6px"><span class="sv-detail-toggle" id="sv-dtog-${mid}" onclick="svToggleDetail('${mid}')">▶</span></td>
@@ -1032,7 +1032,7 @@ function _renderSavingsContent(wrap, projId) {
               <td><input class="sv-msr-txt" style="width:44px;text-align:center" placeholder="–" title="Measure number (optional)" value="${_escHtml(m.msrNum)}" onchange="svUpdateMsrField('${mid}','msrNum',this.value)" onfocusout="svAutoSave()"></td>
               <td><select class="sv-msr-sel" style="min-width:150px" title="${_escHtml((bldgs.find((b) => String(b.id) === String(m.bldgId)) || {}).name || '')}" onchange="svUpdateMsrField('${mid}','bldgId',this.value)">${selOpts}</select></td>
               <td><input class="sv-num-inp sv-sqft-inp" type="number" style="width:68px" placeholder="0" value="${m.sqft || ''}" onchange="svUpdateMsrField('${mid}','sqft',parseFloat(this.value)||0)" onfocusout="svAutoSave()"></td>
-              <td><div style="display:flex;align-items:center;gap:4px"><input class="sv-msr-txt" style="flex:1;min-width:130px" placeholder="e.g. BAS Setpoint Optimization 74/70°F" value="${_escHtml(m.desc)}" onchange="svUpdateMsrField('${mid}','desc',this.value)" onfocusout="svAutoSave()"><button class="btn btn-ghost btn-sm" style="padding:3px 6px;font-size:11px;flex-shrink:0" onclick="openCalcForMeasure(${pid},'${mid}','${wrap.id === 'ptab-savings' ? 'ptab' : 'sv'}')" title="Open calc template for this measure">📐</button>${srcBadge}</div></td>
+              <td><div style="display:flex;align-items:center;gap:4px"><input class="sv-msr-txt" style="flex:1;min-width:130px" placeholder="e.g. BAS Setpoint Optimization 74/70°F" value="${_escHtml(m.desc)}" onchange="svUpdateMsrField('${mid}','desc',this.value)" onfocusout="svAutoSave()"><button class="btn btn-ghost btn-sm" style="padding:3px 6px;font-size:11px;flex-shrink:0" onclick="openCalcForMeasure(${pid},'${mid}','${wrap.id === 'ptab-savings' ? 'ptab' : 'sv'}')" title="Open the calculation template for this measure">📐</button>${srcBadge}</div></td>
               ${rateCell(mid, 'kwhSummer', '0.0001', r)}${rateCell(mid, 'kwhWinter', '0.0001', r)}
               ${rateCell(mid, 'kwSummer', '0.01', r)}${rateCell(mid, 'kwWinter', '0.01', r)}
               ${rateCell(mid, 'thermRate', '0.001', r)}${rateCell(mid, 'gallonRate', '0.001', r)}
@@ -1171,10 +1171,10 @@ function _renderSavingsContent(wrap, projId) {
     ? `<div class="bl-result">
           <div class="bl-title">💡 Selected Measures — ${p.name} (${sc} measure${sc !== 1 ? 's' : ''}${grandTotal > 0 || annKwh || annGas || annPropane ? '' : ' — no savings entered yet'})</div>
           <div class="bl-grid">
-            <div class="bl-item"><div class="bl-lbl">Annual kWh Savings</div><div class="bl-val" style="color:var(--accent)">${Math.round(annKwh).toLocaleString()}<span class="bl-unit"> kWh/yr</span></div></div>
-            <div class="bl-item"><div class="bl-lbl">Avg kW Reduction</div><div class="bl-val" style="color:var(--amber)">${annKwAvg > 0 ? annKwAvg.toFixed(1) : '—'}<span class="bl-unit"> ${annKwAvg > 0 ? 'kW avg' : 'no kW entered'}</span></div></div>
-            <div class="bl-item"><div class="bl-lbl">Annual Gas Savings</div><div class="bl-val" style="color:var(--teal)">${Math.round(annGas).toLocaleString()}<span class="bl-unit"> Therms/yr</span></div></div>
-            <div class="bl-item"><div class="bl-lbl">Annual Propane Savings</div><div class="bl-val" style="color:var(--purple,#a855f7)">${Math.round(annPropane).toLocaleString()}<span class="bl-unit"> Gal/yr</span></div></div>
+            <div class="bl-item"><div class="bl-lbl">Annual kWh Savings</div><div class="bl-val" style="color:var(--accent)">${Math.round(annKwh).toLocaleString()}<span class="bl-unit"> kWh per year</span></div></div>
+            <div class="bl-item"><div class="bl-lbl">Average kW Reduction</div><div class="bl-val" style="color:var(--amber)">${annKwAvg > 0 ? annKwAvg.toFixed(1) : '—'}<span class="bl-unit"> ${annKwAvg > 0 ? 'kW average' : 'no kW entered'}</span></div></div>
+            <div class="bl-item"><div class="bl-lbl">Annual Gas Savings</div><div class="bl-val" style="color:var(--teal)">${Math.round(annGas).toLocaleString()}<span class="bl-unit"> Therms per year</span></div></div>
+            <div class="bl-item"><div class="bl-lbl">Annual Propane Savings</div><div class="bl-val" style="color:var(--purple,#a855f7)">${Math.round(annPropane).toLocaleString()}<span class="bl-unit"> Gallons per year</span></div></div>
             <div class="bl-item" style="grid-column:1/-1">
               <div class="bl-lbl">Projected Savings $</div>
               <div class="bl-val" style="color:var(--green)">${grandTotal > 0 ? '$' + Math.round(grandTotal).toLocaleString() : '—'}</div>
@@ -1194,9 +1194,9 @@ function _renderSavingsContent(wrap, projId) {
               <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-left:auto">
                 <button class="btn btn-ghost btn-sm" style="font-size:11px" onclick="svToggleAllColGroups(true)">Expand All</button>
                 <button class="btn btn-ghost btn-sm" style="font-size:11px" onclick="svToggleAllColGroups(false)">Collapse All</button>
-                <button class="btn btn-ghost btn-sm" onclick="openCalcTemplates(${projId},'${wrap.id === 'ptab-savings' ? 'ptab' : 'sv'}')">📐 Calc Templates</button>
+                <button class="btn btn-ghost btn-sm" onclick="openCalcTemplates(${projId},'${wrap.id === 'ptab-savings' ? 'ptab' : 'sv'}')">📐 Calculation Templates</button>
                 <button class="btn btn-ghost btn-sm" onclick="_svAddMeasureFrom(${projId})">+ Add Measure</button>
-                <button class="btn btn-em btn-sm" onclick="_svRecalcFrom(${projId})">⚡ Recalc $ Savings</button>
+                <button class="btn btn-em btn-sm" onclick="_svRecalcFrom(${projId})">⚡ Recalculate $ Savings</button>
                 ${typeof tableZoomControlHTML === 'function' ? tableZoomControlHTML('sv-matrix-wrap-' + projId, 'en_sv_matrix_zoom_' + projId, 'sv-matrix-zoom-lbl-' + projId) : ''}
               </div>
             </div>
@@ -1205,10 +1205,10 @@ function _renderSavingsContent(wrap, projId) {
               <table class="dtbl sv-matrix-tbl">
                 <thead>
                   <tr>
-                    <th style="width:20px"></th><th style="width:28px"></th><th style="width:28px">✓</th><th style="width:44px" title="Measure number">Msr #</th>
+                    <th style="width:20px"></th><th style="width:28px"></th><th style="width:28px">✓</th><th style="width:72px" title="Measure number">Measure #</th>
                     <th style="min-width:170px">Building</th><th style="width:74px">Sq Ft</th><th style="min-width:190px">Measure Description</th>
-                    <th style="width:54px;font-size:10px;text-align:center" title="kWh rate, summer ($/kWh)">kWh $/S</th><th style="width:54px;font-size:10px;text-align:center" title="kWh rate, winter ($/kWh)">kWh $/W</th>
-                    <th style="width:54px;font-size:10px;text-align:center" title="Demand rate, summer ($/kW)">kW $/S</th><th style="width:54px;font-size:10px;text-align:center" title="Demand rate, winter ($/kW)">kW $/W</th>
+                    <th style="width:54px;font-size:10px;text-align:center" title="kWh rate, summer ($/kWh)">Summer<br>$/kWh</th><th style="width:54px;font-size:10px;text-align:center" title="kWh rate, winter ($/kWh)">Winter<br>$/kWh</th>
+                    <th style="width:54px;font-size:10px;text-align:center" title="Demand rate, summer ($/kW)">Summer<br>$/kW</th><th style="width:54px;font-size:10px;text-align:center" title="Demand rate, winter ($/kW)">Winter<br>$/kW</th>
                     <th style="width:54px;font-size:10px;text-align:center" title="Gas rate ($/therm)">$/Therm</th><th style="width:54px;font-size:10px;text-align:center" title="Propane rate ($/gallon)">$/Gallon</th>
                     ${grpHdr('kwh', '⚡ kWh Savings', 13, 'rgba(59,130,246,0.07)')}
                     ${grpHdr('kw', '⚡ kW Savings', 13, 'rgba(245,158,11,0.07)')}
@@ -1293,8 +1293,8 @@ function svMeasureTrace(m, K, projId) {
   }
   const uc = m.unitCost;
   const rows = [
-    ['Energy saved, electricity', _svNum(Math.round(m.kwh.likely)) + ' kWh / yr', 'from the steps above'],
-    ['Energy saved, gas', _svNum(Math.round(m.therms.likely)) + ' therms / yr', 'from the steps above'],
+    ['Energy saved, electricity', _svNum(Math.round(m.kwh.likely)) + ' kWh per year', 'from the steps above'],
+    ['Energy saved, gas', _svNum(Math.round(m.therms.likely)) + ' therms per year', 'from the steps above'],
   ];
   if (uc) {
     rows.push(['Electric rate of the building', '$' + uc.elec.toFixed(4) + ' per kWh', 'cost / use of its newest 12 complete bill months']);
@@ -1302,7 +1302,7 @@ function svMeasureTrace(m, K, projId) {
   }
   rows.push([
     'Dollars per year = kWh x electric rate + therms x gas rate',
-    '<b>' + _svUsdCents(m.usd.likely) + ' / yr</b>',
+    '<b>' + _svUsdCents(m.usd.likely) + ' per year</b>',
     (uc ? _svNum(m.kwh.likely) + ' kWh x $' + uc.elec.toFixed(4) + ' per kWh + ' + _svNum(m.therms.likely) + ' therms x $' + uc.gas.toFixed(4) + ' per therm = ' + _svUsdCents(m.usd.likely) + '; ' : '') + 'shown in the row as <b>' + _svUsd(psRound100(m.usd.likely)) + '</b> (rounded to the nearest $100).',
   ]);
   trace.blocks.push({ kind: 'heading', text: 'Result of this measure alone' }, { kind: 'table', headers: ['Value', 'Amount', 'Basis'], rows: rows, right: [1] });
@@ -1321,7 +1321,7 @@ function svOptionTrace(r, label) {
   B.push({ kind: 'heading', text: 'Measures in this option (each measure alone)' });
   B.push({
     kind: 'table',
-    headers: ['Measure', 'Building', 'kWh / yr', 'Therms / yr', '$ Estimated / yr'],
+    headers: ['Measure', 'Building', 'kWh per Year', 'Therms per Year', 'Estimated Savings per Year'],
     rows: members.map((m) => [_escHtml(m.label || m.key), _escHtml(m.building || ''), _svNum(Math.round(m.kwh.likely)), _svNum(Math.round(m.therms.likely)), _svUsd(psRound100(m.usd.likely))]),
     right: [2, 3, 4],
   });
@@ -1366,7 +1366,7 @@ function svOptionTrace(r, label) {
       [
         'Payback = cost / yearly savings',
         t.price > 0 && yearsRaw !== null ? _svUsd(t.price) + ' / ' + _svUsdCents(t.usd.likely) + ' = <b>' + _svNum(yearsRaw, 4) + ' years</b>' : 'none',
-        t.price > 0 && yearsRaw !== null ? 'shown in the row as <b>' + r.display.years + (r.display.years === 1 ? ' yr' : ' yrs') + '</b> (whole years, at least 1). No incentive is taken off.' : 'a payback needs a cost and a saving',
+        t.price > 0 && yearsRaw !== null ? 'shown in the row as <b>' + r.display.years + (r.display.years === 1 ? ' year' : ' years') + '</b> (whole years, at least 1). No incentive is taken off.' : 'a payback needs a cost and a saving',
       ],
     ],
     right: [1],
@@ -1463,7 +1463,7 @@ function svMonthlyFormulaHtml(T) {
   h += `<div style="padding:2px 0 6px;color:var(--text2)">Each yearly saving is split over the 12 months part by part (msMonthlyQty). A part of a measure that follows the weather (the economizer, the pump resets, the heating and cooling terms of the other measures) is split by the hours of the typical year in which it works: saving of a month = yearly quantity x (hours of the month / hours of the year). Any other part (fans, lighting, the room CO2 sensors) is split by the use of the building, the method of the reference savings workbook: saving of a month = yearly quantity x (use of the month / use of the year). The month quantity x $ per kWh (or $ per therm) is the dollars of the month. The 12 months add up to the yearly estimate. Utility cost = the bills of the same 12 months. Projected utility cost = utility cost - total estimated savings. Savings % = total estimated savings / utility cost.</div>`;
   h += `<div style="${CALC_TRACE_HEAD}">Measures (each measure alone): yearly saving</div>`;
   h += _calcTable(
-    ['Measure', 'Building', 'kWh / yr', 'Therms / yr', '$ Estimated / yr', 'Where it comes from'],
+    ['Measure', 'Building', 'kWh per Year', 'Therms per Year', 'Estimated Savings per Year', 'Where it comes from'],
     T.lines.map((l) => [_escHtml(l.label), _escHtml(l.building), n0(l.annualKwh), n0(l.annualTherms), _svUsdCents(l.total), 'the Estimated case of the measure formula (Service Proposal Measures list)']),
     [2, 3, 4],
   );
@@ -1597,7 +1597,7 @@ function _svProposalMeasuresHtml(projId) {
           <td style="${td};${right}">${r.complete ? num(t.kwh.likely) : '—'}</td><td style="${td};${right}">${r.complete ? num(t.therms.likely) : '—'}</td>
           <td style="${td};${right};font-weight:700">${r.complete ? usd(r.display.likely) : '—'}</td>
           <td style="${td};${right}">${cost}</td>
-          <td style="${td};${right}">${r.complete && r.display.years ? r.display.years + (r.display.years === 1 ? ' yr' : ' yrs') : '—'}</td></tr>
+          <td style="${td};${right}">${r.complete && r.display.years ? r.display.years + (r.display.years === 1 ? ' year' : ' years') : '—'}</td></tr>
           <tr id="${id}" style="display:none">${fvCell(6, calcTraceHtml(svOptionTrace(r, names[o])))}</tr>`;
     })
     .join('');
@@ -1646,19 +1646,21 @@ function _svProposalMeasuresHtml(projId) {
   const full = S.options.fullScope.total;
   const fullDone = S.options.fullScope.complete; // the same completeness check the option table uses: an incomplete scope prints a dash, never 0
   const hdr = (t, a) => `<th style="${th};${a || ''}">${t}</th>`;
+  // The header style writes capitals; the letters of a unit keep their case (kWh, not KWH).
+  const savingsHeaders = `${hdr('<span style="text-transform:none">kWh</span> per Year', right)}${hdr('Therms per Year', right)}${hdr('Estimated Savings per Year', right)}`;
   const ft = `${td};background:var(--s1);font-weight:700;border-top:2px solid var(--border2)`;
   return `<div class="card" style="flex-shrink:0" id="sv-proposal-measures-${projId}">
           <div class="card-hdr"><span class="card-title">📋 Service Proposal Measures</span></div>
           <div style="padding:6px 14px 8px;font-size:12px;color:var(--text2);line-height:1.4">Estimated savings of the Service Proposal measures, from each building's newest 12 months of utility bills and its equipment (estimates, not measured results). The option totals take each end use once (a saving never exceeds what the building uses), so the measures do not add up to a total. Hand-entered measures above are a separate figure. Click a row to see its formulas, inputs and sources.</div>
           <div style="padding:0 14px 12px">
             <div class="ch-tbl-outer" style="border:1px solid var(--border);border-radius:6px;overflow:hidden;margin-bottom:12px">
-              <table class="dtbl" id="sv-proposal-options-${projId}"><thead><tr>${hdr('Option')}${hdr('kWh / yr', right)}${hdr('Therms / yr', right)}${hdr('$ Estimated / yr', right)}${hdr('Cost', right)}${hdr('Payback', right)}</tr></thead>
+              <table class="dtbl" id="sv-proposal-options-${projId}"><thead><tr>${hdr('Option')}${savingsHeaders}${hdr('Cost', right)}${hdr('Payback', right)}</tr></thead>
               <tbody>${optRows}</tbody></table>
             </div>
             ${missingHtml}
             ${monthlyHtml}
             <div class="ch-tbl-outer" style="border:1px solid var(--border);border-radius:6px;overflow:hidden">
-              <table class="dtbl" id="sv-proposal-list-${projId}"><thead><tr>${hdr('Measure')}${hdr('Building')}${hdr('Compl.', 'text-align:center')}${hdr('Rec.', 'text-align:center')}${hdr('Full', 'text-align:center')}${hdr('Opt.', 'text-align:center')}${hdr('kWh / yr', right)}${hdr('Therms / yr', right)}${hdr('$ Estimated / yr', right)}</tr></thead>
+              <table class="dtbl" id="sv-proposal-list-${projId}"><thead><tr>${hdr('Measure')}${hdr('Building')}${hdr('Compliance', 'text-align:center')}${hdr('Recommended', 'text-align:center')}${hdr('Full Scope', 'text-align:center')}${hdr('Optional', 'text-align:center')}${savingsHeaders}</tr></thead>
               <tbody>${measureRows}</tbody>
               <tfoot><tr><td colspan="6" style="${ft}">Total, Full Scope (each end use once)</td>
                 <td style="${ft};${right}">${fullDone ? num(full.kwh.likely) : '—'}</td><td style="${ft};${right}">${fullDone ? num(full.therms.likely) : '—'}</td>

@@ -15,6 +15,7 @@ const { spawnSync } = require('child_process');
 const lib = require('./section-test-lib.js');
 const c13 = require('./section-s13-common.js');
 const build = require('./test-project/build.js');
+const shownTextCheck = require('./test-project/shown-text.js');
 const { WRONG_ANSWERS, knownValue, answerSeed } = require('./test-project/known-value.js');
 
 const REPO = process.env.APP_ROOT || path.join(__dirname, '..');
@@ -324,6 +325,7 @@ fs.readdirSync(path.join(__dirname, 'test-project')).filter((name) => /^part-[a-
   const names = argOnly || Object.keys(PARTS);
   const srv = await lib.startServer(REPO);
   const S = await lib.openApp('tp-' + names.join('-'), REPO, srv.base);
+  const shownText = await shownTextCheck.watch(S.page); // every text that the page shows while the parts run
   const t0 = Date.now();
   const stop = async () => { try { await S.close(); } catch (e) {} srv.close(); dropOutput(); process.exit(1); };
   process.on('SIGTERM', stop);
@@ -334,6 +336,9 @@ fs.readdirSync(path.join(__dirname, 'test-project')).filter((name) => /^part-[a-
       console.log('[part ' + n + ']');
       await PARTS[n](S, srv);
     }
+    if (WRONG_ANSWERS) await shownText.plantCutWord();
+    const shortened = await shownText.judge();
+    rec('rule.no-shortened-words', shortened.ok, shortened.detail);
   } catch (e) {
     stopped = String(e && e.message || e).split('\n')[0];
     console.log('PART ERROR: ' + (e && e.stack || e));

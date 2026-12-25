@@ -1847,7 +1847,7 @@ function _decideOnOffPeakKWh(b, kwhConsumed, kwhHeld) {
     result.onCorrection = {
       value: onQty,
       reason:
-        'OnPeakKWh restored to its self-verified charge-line qty (' +
+        'OnPeakKWh restored to its self-verified charge-line quantity (' +
         onQty.toFixed(4) +
         ', verifies against its own $' +
         parseBillNumberOrZero(b.EnergyOnPeakCharge).toFixed(2) +
@@ -1860,7 +1860,7 @@ function _decideOnOffPeakKWh(b, kwhConsumed, kwhHeld) {
     result.offCorrection = {
       value: offQty,
       reason:
-        'OffPeakKWh restored to its self-verified charge-line qty (' +
+        'OffPeakKWh restored to its self-verified charge-line quantity (' +
         offQty.toFixed(4) +
         ', verifies against its own $' +
         parseBillNumberOrZero(b.EnergyOffPeakCharge).toFixed(2) +
@@ -1951,7 +1951,7 @@ function _decideOnOffPeakKWh(b, kwhConsumed, kwhHeld) {
             suspectField +
             ' corrected from the self-verified ECA/EER/PTS charge-basis total (' +
             basisTotal.toFixed(4) +
-            ") minus the OTHER leg's self-verified qty, " +
+            ") minus the OTHER leg's self-verified quantity, " +
             trustedField +
             ' (' +
             trustedQty.toFixed(4) +
@@ -3420,7 +3420,7 @@ async function _postExtractionVerify(bills, utilityName, rawText) {
             corrected: e.expected,
             diff: e.diff,
             reason:
-              'Corrected: computed from qty × rate (' +
+              'Corrected: computed from quantity × rate (' +
               e.qty.toFixed(4) +
               ' ' +
               (e.unit || '') +
@@ -3645,7 +3645,7 @@ async function _postExtractionVerify(bills, utilityName, rawText) {
           b['_auto_corrected_TDCkW'] = {
             original: b.TDCkW,
             corrected: tdcKwMax.toFixed(4),
-            reason: 'Derived from TDC Chg qty (max of parts)',
+            reason: 'Derived from TDC Chg quantity (max of parts)',
           };
           b.TDCkW = tdcKwMax.toFixed(4);
         } else if (!curTdcKw && tdcKwMax) {
@@ -3669,7 +3669,7 @@ async function _postExtractionVerify(bills, utilityName, rawText) {
           b['_auto_corrected_FacilitiesKW'] = {
             original: b.FacilitiesKW,
             corrected: facKwMax.toFixed(4),
-            reason: 'Cross-validated from Facilities Chg qty (max of parts)',
+            reason: 'Cross-validated from Facilities Chg quantity (max of parts)',
           };
           b.FacilitiesKW = facKwMax.toFixed(4);
         } else if (!curFacKw && facKwMax && facKwMax < 10000) {
@@ -3694,7 +3694,7 @@ async function _postExtractionVerify(bills, utilityName, rawText) {
           b['_auto_corrected_BilledKW'] = {
             original: b.BilledKW,
             corrected: billedKwMax.toFixed(4),
-            reason: 'Cross-validated from Demand Chg qty (max of parts)',
+            reason: 'Cross-validated from Demand Chg quantity (max of parts)',
           };
           b.BilledKW = billedKwMax.toFixed(4);
         } else if (!curBilledKw && billedKwMax && billedKwMax < 10000) {
@@ -12881,8 +12881,8 @@ function _renderDupModal(billIdx) {
   const nextIdx = pos < dupIndices.length - 1 ? dupIndices[pos + 1] : null;
   document.getElementById('dupModalNav').innerHTML =
     (prevIdx !== null
-      ? `<a href="#" onclick="event.preventDefault();openDupModal(${prevIdx})" style="color:var(--accent)">&larr; Prev</a>`
-      : '<span style="font-style:italic">&larr; Prev</span>') +
+      ? `<a href="#" onclick="event.preventDefault();openDupModal(${prevIdx})" style="color:var(--accent)">&larr; Previous</a>`
+      : '<span style="font-style:italic">&larr; Previous</span>') +
     ` &nbsp;|&nbsp; Duplicate ${pos + 1} of ${dupIndices.length} &nbsp;|&nbsp; ` +
     (nextIdx !== null
       ? `<a href="#" onclick="event.preventDefault();openDupModal(${nextIdx})" style="color:var(--accent)">Next &rarr;</a>`
@@ -19794,7 +19794,7 @@ function renderPDFFields(parsed, warnings) {
   //         'charge-line' = qty | rate | charge | running total,
   //         'total' = total row with running check
   const _LAYOUT_ELECTRIC = [
-    { section: 'Account Info' },
+    { section: 'Account Information' },
     { type: 'wide', fields: ['UtilityCompany'] },
     { type: 'wide', fields: ['CustomerName'] },
     { type: 'wide', fields: ['ServiceAddress'] },
@@ -19866,7 +19866,7 @@ function renderPDFFields(parsed, warnings) {
     { type: 'total', fields: ['TotalCurrentCharges'], chargeKey: 'TotalCurrentCharges' },
   ];
   const _LAYOUT_GAS = [
-    { section: 'Account Info' },
+    { section: 'Account Information' },
     { type: 'wide', fields: ['UtilityCompany'] },
     { type: 'wide', fields: ['CustomerName'] },
     { type: 'wide', fields: ['ServiceAddress'] },
@@ -19903,7 +19903,7 @@ function renderPDFFields(parsed, warnings) {
   // Detected via _detectCommodity when b._utilityName === 'WRE'.
   // TotalCurrentCharges appears ONLY as the total row — NOT as a charge-line component.
   const _LAYOUT_WRE = [
-    { section: 'Account Info' },
+    { section: 'Account Information' },
     { type: 'wide', fields: ['UtilityCompany'] },
     { type: 'wide', fields: ['CustomerName'] },
     { type: 'wide', fields: ['ServiceAddress'] },
@@ -19983,7 +19983,7 @@ function renderPDFFields(parsed, warnings) {
     { type: 'total', fields: ['TotalCurrentCharges'], chargeKey: 'TotalCurrentCharges' },
   ];
   const _LAYOUT_WATER = [
-    { section: 'Account Info' },
+    { section: 'Account Information' },
     { type: 'wide', fields: ['UtilityCompany'] },
     { type: 'wide', fields: ['CustomerName'] },
     { type: 'wide', fields: ['ServiceAddress'] },
@@ -20011,7 +20011,7 @@ function renderPDFFields(parsed, warnings) {
     { type: 'total', fields: ['TotalCurrentCharges'], chargeKey: 'TotalCurrentCharges' },
   ];
   const _LAYOUT_SEWER = [
-    { section: 'Account Info' },
+    { section: 'Account Information' },
     { type: 'wide', fields: ['UtilityCompany'] },
     { type: 'wide', fields: ['CustomerName'] },
     { type: 'wide', fields: ['ServiceAddress'] },
@@ -20035,7 +20035,7 @@ function renderPDFFields(parsed, warnings) {
     { type: 'total', fields: ['TotalCurrentCharges'], chargeKey: 'TotalCurrentCharges' },
   ];
   const _LAYOUT_STORMWATER = [
-    { section: 'Account Info' },
+    { section: 'Account Information' },
     { type: 'wide', fields: ['UtilityCompany'] },
     { type: 'wide', fields: ['CustomerName'] },
     { type: 'wide', fields: ['ServiceAddress'] },
@@ -20048,7 +20048,7 @@ function renderPDFFields(parsed, warnings) {
     { type: 'total', fields: ['TotalCurrentCharges'], chargeKey: 'TotalCurrentCharges' },
   ];
   const _LAYOUT_PROPANE = [
-    { section: 'Account Info' },
+    { section: 'Account Information' },
     { type: 'wide', fields: ['UtilityCompany'] },
     { type: 'wide', fields: ['CustomerName'] },
     { type: 'wide', fields: ['ServiceAddress'] },
@@ -20073,7 +20073,7 @@ function renderPDFFields(parsed, warnings) {
   //     rates captured by the extractor (WNAPerMcf / CostOfGasPerMcf) — renderer shows
   //     a mismatch indicator when computed vs printed rates differ by >5%.
   const _LAYOUT_KGS = [
-    { section: 'Account Info' },
+    { section: 'Account Information' },
     { type: 'wide', fields: ['UtilityCompany'] },
     { type: 'wide', fields: ['CustomerName'] },
     { type: 'wide', fields: ['ServiceAddress'] },
@@ -20663,7 +20663,7 @@ function renderPDFFields(parsed, warnings) {
           }
         }
         const qtyShown =
-          qtyCell || (qtyVal > 0 && !row.usageAbove ? _roBox(row.label + ' Qty', _fmt4(qtyVal) + (rateUnit ? ' ' + rateUnit : '')) : '');
+          qtyCell || (qtyVal > 0 && !row.usageAbove ? _roBox(row.label + ' Quantity', _fmt4(qtyVal) + (rateUnit ? ' ' + rateUnit : '')) : '');
         _row(
           _chargeRow(qtyShown, _roBox(row.label + ' Rate', rateStr), _center(buildCell(row.chargeField))) +
             _detail(rateWarn, 'ef-warn'),
@@ -20675,7 +20675,7 @@ function renderPDFFields(parsed, warnings) {
       if (parts.length <= 1) {
         runningTotal += chargeVal;
         const p = parts[0] || ri;
-        const qtyShown = qtyCell || (p.qty != null ? _roBox(base + ' Qty', fmtQty(p.qty, unitLabel)) : '');
+        const qtyShown = qtyCell || (p.qty != null ? _roBox(base + ' Quantity', fmtQty(p.qty, unitLabel)) : '');
         _row(
           _chargeRow(
             qtyShown,
@@ -20700,7 +20700,7 @@ function renderPDFFields(parsed, warnings) {
         runningTotal += partCharge;
         _row(
           _chargeRow(
-            p.qty != null ? _roBox(base + ' Qty' + suffix, fmtQty(p.qty, unitLabel)) : '',
+            p.qty != null ? _roBox(base + ' Quantity' + suffix, fmtQty(p.qty, unitLabel)) : '',
             _roBox(base + ' Rate' + suffix, p.rate != null ? fmtRate(p.rate, unitLabel) : ''),
             _partCell(base + ' Charge' + suffix, '_chg_' + row.chargeField + '_' + idx, fmtDollar(partCharge)),
           ) + _partNote(idx),

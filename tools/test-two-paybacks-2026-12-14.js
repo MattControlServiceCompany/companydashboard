@@ -82,20 +82,20 @@ for (const withInc of [true, false]) {
   ok(!/Simple payback/i.test(all), tag + 'old label "Simple payback" is gone');
   if (withInc) {
     ok(fin.includes('Payback before incentives') && fin.includes('Payback after incentives'), tag + 'Financials block has both labels');
-    ok(fin.includes('5.0 yrs') && fin.includes('3.8 yrs'), tag + 'Financials values 5.0 (before) and 3.8 (after, 3.75 rounded)');
+    ok(fin.includes('5.0 years') && fin.includes('3.8 years'), tag + 'Financials values 5.0 (before) and 3.8 (after, 3.75 rounded)');
     ok(fin.includes('Total cost / yearly savings = $20,000 / $4,000') && fin.includes('Net cost (total cost - incentive) / yearly savings = $15,000 / $4,000'), tag + 'Financials hover shows both formulas with real values');
     ok(items.includes('(Total cost $20,000 - incentive $5,000)') && !/cost less/i.test(items), tag + 'Net Cost sub-text reads Total cost - incentive, no "cost less"');
     ok(items.includes('Payback before incentives') && items.includes('Payback after incentives') && items.includes('>5.0<') && items.includes('>3.8<'), tag + 'Selected Measures card has both items with values');
     ok(items.includes('Net cost (total cost - incentive) / yearly savings = $15,000 / $4,000'), tag + 'Selected Measures hover shows the net formula');
     ok(line.includes('payback before incentives 5.0 years') && line.includes('payback after incentives 3.8 years'), tag + 'Cost Estimate footer line has both');
     ok(roll.includes('Payback before incentives') && roll.includes('Payback after incentives') && count(roll, /<th /g) === 12, tag + 'roll-up table has the extra column (12 heads: one is the Contractor quote column)');
-    ok(count(roll, /5\.0 yrs/g) === 2 && count(roll, /3\.8 yrs/g) === 2, tag + 'roll-up: row and total show 5.0 and 3.8');
+    ok(count(roll, /5\.0 years/g) === 2 && count(roll, /3\.8 years/g) === 2, tag + 'roll-up: row and total show 5.0 and 3.8');
   } else {
     ok(!/before incentives|after incentives/i.test(all), tag + 'no two-payback labels');
-    ok(fin.includes('>Payback<') && fin.includes('5.0 yrs'), tag + 'Financials shows one "Payback" 5.0');
+    ok(fin.includes('>Payback<') && fin.includes('5.0 years'), tag + 'Financials shows one "Payback" 5.0');
     ok(items.includes('>Payback<') && items.includes('>5.0<') && count(items, /bl-lbl">Payback/g) === 1, tag + 'Selected Measures card shows one Payback');
     ok(line.includes('payback 5.0 years') && !line.includes('before'), tag + 'footer line shows one payback');
-    ok(roll.includes('>Payback<') && count(roll, /<th /g) === 11 && count(roll, /5\.0 yrs/g) === 2, tag + 'roll-up has one Payback column (11 heads: one is the Contractor quote column)');
+    ok(roll.includes('>Payback<') && count(roll, /<th /g) === 11 && count(roll, /5\.0 years/g) === 2, tag + 'roll-up has one Payback column (11 heads: one is the Contractor quote column)');
   }
 }
 console.log('\n' + passes + ' passed, ' + fails + ' failed');

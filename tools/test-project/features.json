@@ -402,6 +402,16 @@
    "why": "part \"savings\" is not built yet: no check is written"
   },
   {
+   "id": "rule.no-shortened-words",
+   "part": "savings",
+   "what": "The text that the page shows holds no shortened word (headers, buttons, labels, options, tooltips, messages); names from the data are not judged",
+   "opened_by": "every page, tab, window and dialog that a part opens (tools/test-project/shown-text.js)",
+   "must_show_answers": "",
+   "check": "tools/verify-test-project.js, at the end of every part run",
+   "state": "not covered",
+   "why": "no check yet"
+  },
+  {
    "id": "boot.load",
    "part": "savings",
    "what": "The page loads with no console or page error",

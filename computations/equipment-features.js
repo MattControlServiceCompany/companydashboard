@@ -19,7 +19,7 @@ var EM_FEATURE_CONCEPTS = [
   { name: 'DX cooling', audit: true, test: /circuit|condensing|compressor|cuStage|cuEnable/i },
   { name: 'Chilled-water cooling', audit: true, test: /^coolingValve$|coolingCoil|coolSourceSupplyTemp|chw/i },
   { name: 'CO2', audit: true, test: /co2|carbonDioxide/i },
-  { name: 'Zone temp', audit: true, test: /^zoneAirTemp$|^zoneTemp$/i },
+  { name: 'Zone temperature', audit: true, test: /^zoneAirTemp$|^zoneTemp$/i },
   // outside air humidity is a weather point, not a space sensor
   { name: 'Humidity', audit: false, test: /^(?!oa|outdoor|outside|auto_(?:high|low))(?!.*(?:dehumid|set\s?point)).*humid/i },
 ];

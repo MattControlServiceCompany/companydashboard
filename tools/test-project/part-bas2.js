@@ -554,7 +554,7 @@ async function run(context) {
       if (Math.abs(dollars(shcRow[2]) - shc.dollars) > 1) problems.push('SHC dollars "' + shcRow[2] + '" expected $' + shc.dollars);
     }
     const total = panel.rows.reduce((sum, r) => sum + dollars(r[2]), 0);
-    const totalText = (/Total estimated savings: \$([\d,]+)\/yr/.exec(panel.text) || [])[1];
+    const totalText = (/Total estimated savings: \$([\d,]+) per year/.exec(panel.text) || [])[1];
     if (!totalText || Number(totalText.replace(/,/g, '')) !== total) problems.push('total "' + totalText + '" is not the sum of the rows ' + total);
     const bad = hygiene('trend savings', panel.text);
     if (bad.length) problems.push('hygiene ' + bad.slice(0, 2).join(';'));
@@ -684,7 +684,7 @@ async function run(context) {
     const kpi = (label) => { const line = lines.find((l) => l[0] === label); return line ? line[1] : null; };
     if (!/^energy-graphics-Test-Project-\d{4}-\d{2}-\d{2}\.csv$/.test(file.name)) problems.push('file name ' + file.name);
     // the file holds the same five values as the five cards
-    [['Baseline Energy Use Intensity', screen.blEui], ['Rolling 12-mo Energy Use Intensity', screen.curEui], ['Est. ENERGY STAR Score', screen.estar], ['Projected Savings', screen.projSav], ['Current Savings', screen.curSav]].forEach(([label, onScreen]) => { if (kpi(label) !== onScreen) problems.push(label + ' in the file "' + kpi(label) + '" is not the card "' + onScreen + '"'); });
+    [['Baseline Energy Use Intensity', screen.blEui], ['Rolling 12-month Energy Use Intensity', screen.curEui], ['Estimated ENERGY STAR Score', screen.estar], ['Projected Savings', screen.projSav], ['Current Savings', screen.curSav]].forEach(([label, onScreen]) => { if (kpi(label) !== onScreen) problems.push(label + ' in the file "' + kpi(label) + '" is not the card "' + onScreen + '"'); });
     // known answers: the baseline EUI = total baseline kBtu / total sq ft (answers.json eui.baseline of both buildings, weighted by area); the savings to date = answers.json sum.allrows
     const eui = parseFloat(String(kpi('Baseline Energy Use Intensity') || '').replace(/[^\d.]/g, ''));
     if (!(Math.abs(eui - answers.GRAPHICS.baselineEui) < 0.06)) problems.push('baseline EUI ' + kpi('Baseline Energy Use Intensity') + ' expected ' + answers.GRAPHICS.baselineEui.toFixed(2));

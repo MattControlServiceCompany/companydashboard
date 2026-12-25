@@ -445,7 +445,7 @@ function renderBuildingScorecardPane(pane, b, projId) {
     },
     {
       label: costPerSqft > 0 ? '$' + costPerSqft.toFixed(2) : '—',
-      sublabel: 'Cost / sqft' + (scWindowLabel ? ', ' + scWindowLabel : ''),
+      sublabel: 'Cost per Square Foot' + (scWindowLabel ? ', ' + scWindowLabel : ''),
       pct: cpsPct,
       color: cpsColor,
     },

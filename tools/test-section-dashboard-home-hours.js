@@ -358,7 +358,7 @@ async function main() {
       const tl = await tiles(ID.B);
       const q = await P.evaluate((pid) => { const out = [0, 0, 0, 0]; getUDBldgs(pid).forEach((b) => { const m = getBldgMeasureSavingsByMo(pid, b.id); if (m) for (let mo = 0; mo < 12; mo++) out[Math.floor(mo / 3)] += m[mo] || 0; }); return out; }, ID.B);
       check(tl.projected && tl.projected.every((t, i) => Math.abs(money(t) - q[i]) < 0.005), 'NUMBERS Dashboard B Projected Savings Q1-Q4 ' + JSON.stringify(tl.projected) + ' = getBldgMeasureSavingsByMo added per quarter, to the cent (' + q.map((v) => v.toFixed(2)).join(', ') + ')');
-      check(tl.annual === '$' + Math.round(q.reduce((s, v) => s + v, 0)).toLocaleString() + '/yr', 'NUMBERS Dashboard B Annual Projected "' + tl.annual + '" = the four quarters added, rounded ($' + q.reduce((s, v) => s + v, 0).toFixed(2) + ')');
+      check(tl.annual === '$' + Math.round(q.reduce((s, v) => s + v, 0)).toLocaleString() + ' per year', 'NUMBERS Dashboard B Annual Projected "' + tl.annual + '" = the four quarters added, rounded ($' + q.reduce((s, v) => s + v, 0).toFixed(2) + ')');
       check(tl.total === '$0', 'NUMBERS Dashboard B has no billed savings: Total Savings Since Contract Start ' + tl.total + ' = getProjectSavingsTotal ' + (await P.evaluate((pid) => getProjectSavingsTotal(pid).total, ID.B)));
       // project C (empty): the empty state, no Loading text left
       await u.openProject(ID.C);

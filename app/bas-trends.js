@@ -6041,7 +6041,7 @@ function btEstimateSavings(projId, bldgId, opts) {
       annualKwh: Math.round(satCoolingKwh),
       annualTherms: Math.round(reheatThermsSaved),
       annualDollars: satDollars === null ? null : Math.round(satDollars),
-      detail: satFails + ' of ' + satEquipCount + ' AHUs show fixed SAT setpoint (ASHRAE 36 §5.16.3 not running)',
+      detail: satFails + ' of ' + satEquipCount + ' AHUs show a fixed supply air temperature setpoint (ASHRAE 36 §5.16.3 not running)',
       basis: '12% of AHU cooling energy + 5°F reheat reduction @ ' + cfmPerAhu.toLocaleString() + ' CFM',
       assumption: btAssumeText(fanKw, cfmPerAhu),
     });
@@ -6173,7 +6173,7 @@ function btRenderSavingsPanel(projId, bldgId) {
       '<td style="padding:6px 8px;color:var(--text);font-size:11px;font-weight:600;text-align:right">' +
       (e.annualDollars === null
         ? '<span style="color:var(--text3);font-weight:400">rate unavailable</span>'
-        : '$' + e.annualDollars.toLocaleString() + '/yr') +
+        : '$' + e.annualDollars.toLocaleString() + ' per year') +
       '</td>' +
       '<td style="padding:6px 8px;color:var(--text3);font-size:10px">' +
       '<span title="' +
@@ -6209,7 +6209,7 @@ function btRenderSavingsPanel(projId, bldgId) {
     '</table>' +
     '<div style="margin-top:10px;padding:8px 10px;background:var(--s3);border-radius:4px;font-size:10px;color:var(--text3)">' +
     '<strong>Total estimated savings:</strong> ' +
-    (rateKnown ? '$' + totalDollars.toLocaleString() + '/yr' : 'rate unavailable') +
+    (rateKnown ? '$' + totalDollars.toLocaleString() + ' per year' : 'rate unavailable') +
     ' &nbsp;|&nbsp; ' +
     'Annual estimate from measured fault hours, at the baseline rate of ' +
     (btBldgRate(projId, bldgId, 'Electric') !== null
@@ -7016,13 +7016,13 @@ function btBuildFaultCard(period, prior, blendedRate) {
     {
       key: 'economizer',
       label: 'Economizer Miss',
-      tip: 'OA damper <20% when OAT <75°F and cooling load active — free cooling opportunity missed',
+      tip: 'Outside air damper <20% when the outside air temperature is <75°F and cooling load active — free cooling opportunity missed',
       kwhFactor: BT_FAULT_KW.economizer,
     },
     {
       key: 'setpointDeviation',
       label: 'Setpoint Deviation',
-      tip: 'SAT or zone temp deviated >5°F from setpoint during occupied hours (control quality, no kWh estimate)',
+      tip: 'Supply air temperature or zone temperature deviated >5°F from setpoint during occupied hours (control quality, no kWh estimate)',
       kwhFactor: 0,
     },
     {
@@ -7110,7 +7110,7 @@ function btBuildFaultCard(period, prior, blendedRate) {
   var hdrNote =
     '<span style="font-weight:400;font-style:italic;font-size:9px;" title="Estimated from blended $/kWh and 20 kW default HVAC load. Accuracy ±25%.">±25%</span>';
 
-  return _btTableCard('Fault Activity', ['Fault Type', 'Hours', 'Est. kWh', 'Est. $ ' + hdrNote], rows, '');
+  return _btTableCard('Fault Activity', ['Fault Type', 'Hours', 'Estimated kWh', 'Estimated $ ' + hdrNote], rows, '');
 }
 
 /**
@@ -7204,7 +7204,7 @@ function btBuildEquipmentTable(period, blendedRate) {
     ].join('');
   }
 
-  return _btTableCard('Equipment Breakdown', ['Equipment', 'Fan Hrs', 'Fault Hrs', 'Est. Waste'], rows, '');
+  return _btTableCard('Equipment Breakdown', ['Equipment', 'Fan Hours', 'Fault Hours', 'Estimated Waste'], rows, '');
 }
 
 /* ── UTILITY-DATA.JS ENTRY POINT ─────────────────────────────────────────── */

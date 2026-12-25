@@ -1689,7 +1689,7 @@
       <div class="drawer-body">
         <!-- OVERVIEW TAB -->
         <div class="dpanel active" id="dOverview">
-          <div class="section-lbl">Lead Info</div>
+          <div class="section-lbl">Lead Information</div>
           <div class="detail-grid">
             <div class="detail-field" style="grid-column: 1/-1">
               <div class="df-label">Company / Prospect Name</div>
@@ -1895,7 +1895,7 @@
           <button class="modal-x" onclick="closeNewLeadModal()">✕</button>
         </div>
         <div class="modal-body">
-          <div class="section-divider">Prospect Info</div>
+          <div class="section-divider">Prospect Information</div>
           <div class="fg">
             <label class="fl">Company / Prospect Name *</label
             ><input class="fi" id="nl-company" placeholder="Acme Corp" />
@@ -2519,7 +2519,7 @@
       <div class="stat"><div class="stat-lbl">Total Pipeline</div><div class="stat-val c-em">$${fmtNum(totalVal)}</div><div class="stat-meta">all active stages</div></div>
       <div class="stat"><div class="stat-lbl">Won Revenue</div><div class="stat-val c-lime">$${fmtNum(wonVal)}</div><div class="stat-meta">${leads.filter((l) => l.stage === 'Won').length} won${leads.filter((l) => l.stage === 'Won' && +l.annualValue > 0).length < leads.filter((l) => l.stage === 'Won').length ? ', ' + leads.filter((l) => l.stage === 'Won' && +l.annualValue > 0).length + ' with a value entered' : ''}</div></div>
       <div class="stat"><div class="stat-lbl">Win Rate</div><div class="stat-val c-violet">${winRate}%</div><div class="stat-meta">of closed deals</div></div>
-      <div class="stat"><div class="stat-lbl">Avg Deal Size</div><div class="stat-val c-em2">$${total > 0 ? fmtNum(Math.round(totalVal / total)) : 0}</div><div class="stat-meta">estimated annual</div></div>
+      <div class="stat"><div class="stat-lbl">Average Deal Size</div><div class="stat-val c-em2">$${total > 0 ? fmtNum(Math.round(totalVal / total)) : 0}</div><div class="stat-meta">estimated annual</div></div>
     </div>
     <div style="display:grid;grid-template-columns:1.4fr 1fr;gap:16px;margin-bottom:16px">
       <div class="card" style="background:var(--s2);border:1px solid var(--border);border-radius:var(--r);overflow:hidden">

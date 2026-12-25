@@ -833,8 +833,8 @@ function _billFieldWarnings(row, commodity) {
     const _chargeN = parseBillNumber(row[chargeKey]);
     const _qtyN = parseBillNumber(row[qtyKey]);
     if (_chargeN > 0 && (_qtyN === null || _qtyN === 0)) {
-      warnings[qtyKey] = 'Charge of $' + _chargeN.toFixed(2) + ' exists but qty is missing';
-      warnings[chargeKey] = 'Has charge but no qty — verify extraction';
+      warnings[qtyKey] = 'Charge of $' + _chargeN.toFixed(2) + ' exists but the quantity is missing';
+      warnings[chargeKey] = 'Has charge but no quantity — verify extraction';
     }
   });
   // kWh identity check
@@ -1570,7 +1570,7 @@ async function deleteBillRow(mid, rowId) {
             */
 const BILL_SCHEMA = {
   Electric: [
-    { section: 'Account Info' },
+    { section: 'Account Information' },
     { key: 'utilityCompany', label: 'Utility Company', type: 'text', pdfKey: 'UtilityCompany' },
     { key: 'customerName', label: 'Customer Name', type: 'text', pdfKey: 'CustomerName' },
     { key: 'serviceAddress', label: 'Service Address', type: 'text', pdfKey: 'ServiceAddress' },
@@ -1623,7 +1623,7 @@ const BILL_SCHEMA = {
     { key: 'totalKwRate', label: 'Total $/kW Rate', type: 'rate3', pdfKey: 'TotalKWRate' },
   ],
   Gas: [
-    { section: 'Account Info' },
+    { section: 'Account Information' },
     { key: 'utilityCompany', label: 'Utility Company', type: 'text', pdfKey: 'UtilityCompany' },
     { key: 'customerName', label: 'Customer Name', type: 'text', pdfKey: 'CustomerName' },
     { key: 'serviceAddress', label: 'Service Address', type: 'text', pdfKey: 'ServiceAddress' },
@@ -1711,7 +1711,7 @@ const BILL_SCHEMA = {
     { key: 'totalGasRate', label: 'Total $/Therm Rate', type: 'rate5', pdfKey: 'TotalGasRate' },
   ],
   Water: [
-    { section: 'Account Info' },
+    { section: 'Account Information' },
     { key: 'utilityCompany', label: 'Utility Company', type: 'text', pdfKey: 'UtilityCompany' },
     { key: 'customerName', label: 'Customer Name', type: 'text', pdfKey: 'CustomerName' },
     { key: 'serviceAddress', label: 'Service Address', type: 'text', pdfKey: 'ServiceAddress' },
@@ -1739,7 +1739,7 @@ const BILL_SCHEMA = {
     { key: 'totalWaterRate', label: 'Total $/Gal Rate', type: 'rate5', pdfKey: 'TotalWaterRate' },
   ],
   Sewer: [
-    { section: 'Account Info' },
+    { section: 'Account Information' },
     { key: 'utilityCompany', label: 'Utility Company', type: 'text', pdfKey: 'UtilityCompany' },
     { key: 'customerName', label: 'Customer Name', type: 'text', pdfKey: 'CustomerName' },
     { key: 'serviceAddress', label: 'Service Address', type: 'text', pdfKey: 'ServiceAddress' },
@@ -1760,7 +1760,7 @@ const BILL_SCHEMA = {
     { key: 'totalSewerRate', label: 'Total $/Gal Rate', type: 'rate5', pdfKey: 'TotalSewerRate' },
   ],
   Stormwater: [
-    { section: 'Account Info' },
+    { section: 'Account Information' },
     { key: 'utilityCompany', label: 'Utility Company', type: 'text', pdfKey: 'UtilityCompany' },
     { key: 'customerName', label: 'Customer Name', type: 'text', pdfKey: 'CustomerName' },
     { key: 'serviceAddress', label: 'Service Address', type: 'text', pdfKey: 'ServiceAddress' },
@@ -1776,7 +1776,7 @@ const BILL_SCHEMA = {
     { key: 'totalStormwaterRate', label: 'Stormwater Charge', type: 'currency' },
   ],
   Propane: [
-    { section: 'Account Info' },
+    { section: 'Account Information' },
     { key: 'utilityCompany', label: 'Utility Company', type: 'text', pdfKey: 'UtilityCompany' },
     { key: 'customerName', label: 'Customer Name', type: 'text', pdfKey: 'CustomerName' },
     { key: 'serviceAddress', label: 'Service Address', type: 'text', pdfKey: 'ServiceAddress' },
@@ -1929,7 +1929,7 @@ function _billColumnWidth(entry) {
             */
 const BILL_MODAL_LAYOUTS = {
   electric: [
-    { section: 'Account Info' },
+    { section: 'Account Information' },
     { type: 'wide', fields: ['UtilityCompany'] },
     { type: 'wide', fields: ['CustomerName'] },
     { type: 'wide', fields: ['ServiceAddress'] },
@@ -1978,7 +1978,7 @@ const BILL_MODAL_LAYOUTS = {
     { type: 'pair', fields: ['TotalKWhRate', 'TotalKWRate'] },
   ],
   gas: [
-    { section: 'Account Info' },
+    { section: 'Account Information' },
     { type: 'wide', fields: ['UtilityCompany'] },
     { type: 'wide', fields: ['CustomerName'] },
     { type: 'wide', fields: ['ServiceAddress'] },
@@ -1997,7 +1997,7 @@ const BILL_MODAL_LAYOUTS = {
     { type: 'wide', fields: ['TotalGasRate'] },
   ],
   water: [
-    { section: 'Account Info' },
+    { section: 'Account Information' },
     { type: 'wide', fields: ['UtilityCompany'] },
     { type: 'wide', fields: ['CustomerName'] },
     { type: 'wide', fields: ['ServiceAddress'] },
@@ -2017,7 +2017,7 @@ const BILL_MODAL_LAYOUTS = {
     { type: 'wide', fields: ['TotalWaterRate'] },
   ],
   sewer: [
-    { section: 'Account Info' },
+    { section: 'Account Information' },
     { type: 'wide', fields: ['UtilityCompany'] },
     { type: 'wide', fields: ['CustomerName'] },
     { type: 'wide', fields: ['ServiceAddress'] },
@@ -2035,7 +2035,7 @@ const BILL_MODAL_LAYOUTS = {
     { type: 'wide', fields: ['TotalSewerRate'] },
   ],
   stormwater: [
-    { section: 'Account Info' },
+    { section: 'Account Information' },
     { type: 'wide', fields: ['UtilityCompany'] },
     { type: 'wide', fields: ['CustomerName'] },
     { type: 'wide', fields: ['ServiceAddress'] },
@@ -2048,7 +2048,7 @@ const BILL_MODAL_LAYOUTS = {
     { type: 'total', chargeField: 'TotalCurrentCharges' },
   ],
   propane: [
-    { section: 'Account Info' },
+    { section: 'Account Information' },
     { type: 'wide', fields: ['UtilityCompany'] },
     { type: 'wide', fields: ['CustomerName'] },
     { type: 'wide', fields: ['ServiceAddress'] },
@@ -3557,7 +3557,7 @@ function _renderDocsApproved(body, projId) {
             </div>
             <div style="display:flex;gap:6px">
               <button class="btn btn-ghost btn-sm" onclick="_acImportFile(${projId})">📤 Import from File</button>
-              <button class="btn btn-ghost btn-sm" onclick="_acImportFromSaved(${projId})">📄 From Saved Docs</button>
+              <button class="btn btn-ghost btn-sm" onclick="_acImportFromSaved(${projId})">📄 From Saved Documents</button>
               <button class="btn btn-em btn-sm" onclick="_acAddRow(${projId})">+ Add Row</button>
             </div>
           </div>
@@ -5010,7 +5010,7 @@ let _bldgImportRows = [];
 // Header names the importer knows (compared after lower-casing and dropping punctuation).
 const _BLDG_IMPORT_HEADERS = {
   name: ['building name', 'building', 'name'],
-  sqft: ['building sqft', 'sqft', 'sq ft', 'square feet', 'square footage'],
+  sqft: ['building square feet', 'building sqft', 'sqft', 'sq ft', 'square feet', 'square footage'],
   addr: ['address', 'building address'],
   commodity: ['commodity', 'commodity type'],
   provider: ['provider', 'utility', 'utility company'],

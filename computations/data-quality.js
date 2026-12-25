@@ -22,7 +22,7 @@ function computeMeterQualityScore(m, building) {
   var dataMonths = {
     points: dataMonthsPts,
     max: 25,
-    detail: uniqueMonths + ' mo. history',
+    detail: uniqueMonths + ' months of history',
     rawValue: uniqueMonths,
   };
 
@@ -158,7 +158,7 @@ function qualityBreakdownTooltip(q) {
   return (
     'History ' +
     c.dataMonths.rawValue +
-    ' mo · R² ' +
+    ' months · R² ' +
     (c.baselineR2.r2Val != null ? c.baselineR2.r2Val.toFixed(2) : 'n/a') +
     ' · Gaps ' +
     c.gaps.rawValue +

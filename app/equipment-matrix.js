@@ -5699,7 +5699,7 @@ function emGetColDefs(projId) {
 
   // Controls/BAS
   defs.push({ key: 'controllerType', label: 'Controller Type', group: 'controls', width: 120 });
-  defs.push({ key: 'bacnetAddr', label: 'BACnet Addr', group: 'controls', width: 110 });
+  defs.push({ key: 'bacnetAddr', label: 'BACnet Address', group: 'controls', width: 110 });
   defs.push({ key: 'ipAddr', label: 'Internet Protocol Address', group: 'controls', width: 110 });
 
   defs.push({ key: 'notes', label: 'Notes', group: 'id', width: 200 });
@@ -6704,7 +6704,7 @@ var EM_GENERAL_POINT_LABELS = [
    "Boiler Fire Rate Signal/Position",
    "Boiler Lead/Lag Setpoint",
    "Booster Pump Status / Enable / Hand-Off-Auto",
-   "British Thermal Unit Calc/Meter",
+   "British Thermal Unit Calculation/Meter",
    "Building Management System Configuration / Supervisor",
    "Bypass Valve PID Input / Output",
    "Chilled Water / Cooling Valve",
@@ -8032,7 +8032,7 @@ function _emZoneTempVerdict(rawVal) {
     return { status: 'failed', reason: 'non-temperature control-signal unit on a zone temp point' };
   }
   var n = parseFloat(s);
-  if (isNaN(n)) return { status: 'failed', reason: 'non-numeric zone temp reading ("' + s + '")' };
+  if (isNaN(n)) return { status: 'failed', reason: 'non-numeric zone temperature reading ("' + s + '")' };
   // Real Client D zoneAirTemp readings (temp-airflow-dist.js scan, 2026-07-28) span 63.5-97.3°F
   // across 1,332 zones (including mechanical/heater/IT rooms, not just occupied comfort space,
   // hence the wider tail than a strict comfort-band guard). Two "0.0" dead-sensor readings found
@@ -10271,7 +10271,7 @@ function emRenderSummaryView(data, filters) {
       base +
       ' <span style="color:var(--text3);font-size:0.85em">(' +
       excludedCount +
-      ' excl.)</span></span>'
+      ' excluded)</span></span>'
     );
   }
 
@@ -10417,7 +10417,7 @@ function emRenderSummaryView(data, filters) {
       if (bs.totalZones === 0) {
         vsCell =
           '<span style="color:var(--text3)">—</span>' +
-          '<span style="color:var(--text3);font-size:0.85em;margin-left:6px">(no zone equip)</span>';
+          '<span style="color:var(--text3);font-size:0.85em;margin-left:6px">(no zone equipment)</span>';
       } else {
         vsCell =
           '<span style="color:#c0392b;font-weight:500">' +
@@ -11825,12 +11825,12 @@ function emRenderAuditCell(row, def, compliance, coveredMap, naMap, missingMap, 
     if (behaviorEntry.checks) {
       var checkLines = [];
       var checkLabels = {
-        satReset: 'SAT Reset',
-        dspReset: 'DSP Reset',
+        satReset: 'Supply Air Temperature Reset',
+        dspReset: 'Duct Static Pressure Reset',
         economizer: 'Economizer',
-        shc: 'SHC',
+        shc: 'Simultaneous Heating and Cooling',
         afterHours: 'After-Hours',
-        setpointDeviation: 'Setpoint Dev.',
+        setpointDeviation: 'Setpoint Deviation',
         hunting: 'Valve Hunting',
       };
       for (var ck in behaviorEntry.checks) {
@@ -12365,7 +12365,7 @@ function emShowComplianceDetail(rowId) {
         defaultDisp = sr.gl36Default + ' ppm';
         actualDisp = sr.actualValue !== null ? sr.actualValue + ' ppm' : '—';
       } else if (sr.checkKey === 'deadband') {
-        defaultDisp = '≥1°F (rec. 2°F)';
+        defaultDisp = '≥1°F (recommended 2°F)';
         actualDisp = sr.actualValue !== null ? sr.actualValue.toFixed(1) + '°F' : '—';
       } else {
         defaultDisp = sr.gl36Default + '°F';
@@ -13859,7 +13859,7 @@ function emOpenSetpointExportDialog(pid, lockedBldgId) {
     '<div class="modal-hdr"><div class="modal-title">Export Setpoints &amp; Schedules</div>' +
     '<button class="modal-x" onclick="document.getElementById(\'em-sp-export-modal\').remove()">&#10005;</button></div>' +
     '<div class="modal-body">' +
-    '<div style="font-size:11px;color:var(--text3);margin-bottom:10px">Existing columns come from each equipment\'s Building Automation System Points in the Equipment Matrix; unknown values show "?". Proposed columns use the BAS Savings Calc option below when it has a saved value, otherwise the company standard default.</div>' +
+    '<div style="font-size:11px;color:var(--text3);margin-bottom:10px">Existing columns come from each equipment\'s Building Automation System Points in the Equipment Matrix; unknown values show "?". Proposed columns use the BAS Savings Calculator option below when it has a saved value, otherwise the company standard default.</div>' +
     '<div id="em-sp-export-note" style="font-size:11px;color:var(--text3);margin-bottom:10px"></div>' +
     (lockedBldgUnresolvedName
       ? '<div style="font-size:11px;color:#b45309;background:rgba(217,119,6,0.1);border:1px solid rgba(217,119,6,0.3);border-radius:4px;padding:6px 8px;margin-bottom:10px">"' +
@@ -13919,10 +13919,10 @@ function _emSetpointExportNoteText(pid, bldgIdFilter, optionLetter) {
       });
   var hasProjectValues = !!optionLetter && emGetSetpointExportOptions(pid, relevantIds).indexOf(optionLetter) !== -1;
   var text = hasProjectValues
-    ? 'Proposed source: BAS Savings Calc option ' +
+    ? 'Proposed source: BAS Savings Calculator option ' +
       optionLetter +
       ' for occupied heating and cooling; company standard defaults for the rest.'
-    : 'Proposed source: company standard defaults (no project-specific BAS Savings Calc values saved for this selection).';
+    : 'Proposed source: company standard defaults (no project-specific BAS Savings Calculator values saved for this selection).';
   var unknownCount = (emBuildSetpointExportRows(pid, bldgIdFilter, optionLetter) || []).unknownHeatingCount || 0;
   if (unknownCount > 0) {
     text +=
@@ -15089,7 +15089,7 @@ var EM_NAMED_EXCLUSIONS = [
   },
   {
     key: 'btuCalcMeter',
-    label: 'British Thermal Unit Calc/Meter',
+    label: 'British Thermal Unit Calculation/Meter',
     patterns: [/^BTU\s+(Calc|Meter)\b/i],
     nonAshrae: true,
     required: false,
@@ -21392,7 +21392,7 @@ var EM_POINT_CATEGORIES = {
     },
     {
       key: 'efControl',
-      label: 'Exhaust Fan Control / Misc',
+      label: 'Exhaust Fan Control / Miscellaneous',
       nonAshrae: true,
       required: false,
       auditRelevant: false,
@@ -24284,7 +24284,7 @@ var EM_REVIEWED_POINT_TYPES = {
   'metric|*': 'Metric Units Setting',
   'minimum change|*': 'Lighting Minimum Change Setpoint / Limit',
   'minimum dim level|*': 'Lighting Minimum Dim Level Setpoint / Limit',
-  'misc outputs|*': 'Lighting Misc Outputs',
+  'misc outputs|*': 'Lighting Miscellaneous Outputs',
   'mission|*': 'Lighting Zone Status / State',
   'mixing valve scale|*': 'Mixing Valve Status / State',
   'mixing valve|*': 'Mixing Valve Position',
@@ -27233,21 +27233,21 @@ function emComputeSetpointCompliance(equipRow, configFlags, overrides, opts) {
         '°F';
     }
     results.push(_sRes);
-    results.push(_naResult('occHeat', 'Occ Heat Setpoint', tempLimits.occHeat));
-    results.push(_naResult('occCool', 'Occ Cool Setpoint', tempLimits.occCool));
+    results.push(_naResult('occHeat', 'Occupied Heat Setpoint', tempLimits.occHeat));
+    results.push(_naResult('occCool', 'Occupied Cool Setpoint', tempLimits.occCool));
   } else {
     // ── 5. Occupied heating setpoint ─────────────────────────────────────────
-    results.push(_makeResult('occHeat', 'Occ Heat Setpoint', occHeat, tempLimits.occHeat, 1));
+    results.push(_makeResult('occHeat', 'Occupied Heat Setpoint', occHeat, tempLimits.occHeat, 1));
 
     // ── 6. Occupied cooling setpoint ─────────────────────────────────────────
-    results.push(_makeResult('occCool', 'Occ Cool Setpoint', occCool, tempLimits.occCool, 1));
+    results.push(_makeResult('occCool', 'Occupied Cool Setpoint', occCool, tempLimits.occCool, 1));
   }
 
   // ── 7. Unoccupied heating setpoint ───────────────────────────────────────
-  results.push(_makeResult('unoccHeat', 'Unocc Heat Setpoint', unoccHeat, tempLimits.unoccHeat, 1));
+  results.push(_makeResult('unoccHeat', 'Unoccupied Heat Setpoint', unoccHeat, tempLimits.unoccHeat, 1));
 
   // ── 8. Unoccupied cooling setpoint ───────────────────────────────────────
-  results.push(_makeResult('unoccCool', 'Unocc Cool Setpoint', unoccCool, tempLimits.unoccCool, 1));
+  results.push(_makeResult('unoccCool', 'Unoccupied Cool Setpoint', unoccCool, tempLimits.unoccCool, 1));
 
   // ── 9. Deadband check ────────────────────────────────────────────────────
   // deadband = occCool - occHeat; only when both present.

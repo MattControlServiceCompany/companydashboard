@@ -106,7 +106,7 @@ measures[0].ms.likely.steps.forEach((s) => {
 assert.ok(t1.indexOf('1 - (0.10 + 0.90 x sqrt(1 - cut)^3)') > -1, 'step formula text');
 const rowKwh = Math.round(measures[0].kwh.likely).toLocaleString('en-US');
 const rowUsd = '$' + (Math.round(measures[0].usd.likely / 100) * 100).toLocaleString('en-US');
-assert.ok(t1.indexOf(rowKwh + ' kWh / yr') > -1, 'row kWh in the view: ' + rowKwh);
+assert.ok(t1.indexOf(rowKwh + ' kWh per year') > -1, 'row kWh in the view: ' + rowKwh);
 assert.ok(t1.indexOf(rowUsd) > -1, 'row dollars (rounded) in the view: ' + rowUsd);
 assert.ok(t1.indexOf('$0.1000 per kWh') > -1 && t1.indexOf('$0.8000 per therm') > -1, 'the rates of the building are in the view');
 assert.ok(t1.indexOf('utility bill') > -1 || t1.indexOf('stated assumption') > -1, 'the source level is in plain words');
@@ -141,7 +141,7 @@ keys.forEach((k) => {
 });
 sb._k = 'ahu_dsp_reset';
 const dsp = J(run('msEstimate(_k, B, 2)')).likely.steps;
-assert.strictEqual(dsp[2].numeric.slice(-14), '5,219 kWh / yr');
+assert.strictEqual(dsp[2].numeric.slice(-18), '5,219 kWh per year');
 assert.strictEqual(dsp[2].value, 5218.557219833556, 'the stored value is not rounded');
 sb._k = 'demandCtrl';
 const dcvIn = J(run('msEstimate(_k, B, 2)')).likely.inputs.map((i) => i.name);
@@ -158,6 +158,6 @@ ok('no estimate: the reason is shown');
 
 // 6. The visible word "likely" is not in the tab code strings, and the Source column and the range columns are gone
 const render = es.slice(es.indexOf('function _svProposalMeasuresHtml'), es.indexOf('// ── Savings page action handlers'));
-assert.ok(/\$ Estimated \/ yr/.test(render) && !/\$ likely|\$ low|\$ high|hdr\('Source'\)|Estimated range/.test(render), 'headers');
-ok('headers: $ Estimated / yr; no $ low, $ high, Source or range column');
+assert.ok(/hdr\('Estimated Savings per Year'/.test(render) && !/\$ likely|\$ low|\$ high|hdr\('Source'\)|Estimated range/.test(render), 'headers');
+ok('headers: Estimated Savings per Year; no $ low, $ high, Source or range column');
 console.log('ALL PASS (' + n + ')');

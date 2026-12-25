@@ -14,7 +14,7 @@ const EQUIP_TYPES = [
   'Ventilation Fans',
   'Pumps',
   'Plug Loads',
-  'Generic Elect. Equipment',
+  'Generic Electric Equipment',
 ];
 const GAS_EQUIP_TYPES = ['Gas Heating', 'Domestic Hot Water', 'Kitchen Equipment', 'Other Gas'];
 const EQUIP_UNITS = ['Watts', 'kW', 'Hp'];
@@ -1173,7 +1173,7 @@ function _hvlRenderTraditional(projId, bldgId, method) {
                   <div style="font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:.6px;color:var(--text3);margin-bottom:10px">⚡ Electric Demand (kW) Breakdown</div>
                   <div class="fg"><label class="fl">HVAC % of Electric Demand (kW)</label><input class="fi hvl-in" id="hvl-t-kwPct-${projId}" type="number" value="${_hvlDef.kwPct}" data-default="${_hvlDef.kwPct}" min="0" max="100"><div class="fhint">Typical: 40-65% — HVAC is usually the largest demand driver. Applied to each month's billed kW, so it holds for the sum and the highest month alike.</div></div>
                   <div style="font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:.6px;color:var(--text3);margin:14px 0 10px">🔥 Gas (Therms) Breakdown</div>
-                  <div class="fg"><label class="fl">Space Heating % of Total Gas</label><input class="fi hvl-in" id="hvl-t-gasPct-${projId}" type="number" value="${_hvlDef.gasPct}" data-default="${_hvlDef.gasPct}" min="0" max="100" step="any"><div class="fhint">${_hvlGasShare.source === 'baseload' ? `✓ computed from gas bills (3-lowest-month baseload method, ${Math.round(_hvlGasShare.totalGas).toLocaleString()} total Therms/yr) — same method as the Energy Graphics HVAC End-Use Estimate` : _hvlGasPctIsLow ? "Rules-of-Thumb default (not enough bill history to compute) — 0-20% typical for DHW/kitchen only, this building's heat is electric" : 'Rules-of-Thumb default (not enough bill history to compute) — 70-95% typical for gas-heated buildings'}</div></div>
+                  <div class="fg"><label class="fl">Space Heating % of Total Gas</label><input class="fi hvl-in" id="hvl-t-gasPct-${projId}" type="number" value="${_hvlDef.gasPct}" data-default="${_hvlDef.gasPct}" min="0" max="100" step="any"><div class="fhint">${_hvlGasShare.source === 'baseload' ? `✓ computed from gas bills (3-lowest-month baseload method, ${Math.round(_hvlGasShare.totalGas).toLocaleString()} total Therms per year) — same method as the Energy Graphics HVAC End-Use Estimate` : _hvlGasPctIsLow ? "Rules-of-Thumb default (not enough bill history to compute) — 0-20% typical for DHW/kitchen only, this building's heat is electric" : 'Rules-of-Thumb default (not enough bill history to compute) — 70-95% typical for gas-heated buildings'}</div></div>
                 </div>
               </div>
             </div>
@@ -1452,7 +1452,7 @@ function _hvlRevKwCostBreakdown(equip, rd, modeledKw, avgKwRate, projId) {
       let contrib = maxKw * (df[i] / 100);
       if (eq.type === 'Cooling' && !rd.coolingMonths.includes(i)) contrib = 0;
       if (eq.type === 'Electric Heating' && !rd.heatingMonths.includes(i)) contrib = 0;
-      if (eq.demandProfile !== false) typeKw[eq.type || 'Generic Elect. Equipment'][i] += contrib;
+      if (eq.demandProfile !== false) typeKw[eq.type || 'Generic Electric Equipment'][i] += contrib;
     }
   });
   const usedTypes = EQUIP_TYPES.filter((t) => typeKw[t].some((v) => v > 0));
@@ -1465,7 +1465,7 @@ function _hvlRevKwCostBreakdown(equip, rd, modeledKw, avgKwRate, projId) {
     'Ventilation Fans': '#fbbf24',
     Pumps: '#2dd4bf',
     'Plug Loads': '#fb923c',
-    'Generic Elect. Equipment': '#94a3b8',
+    'Generic Electric Equipment': '#94a3b8',
   };
   return `<div class="card" style="margin-bottom:16px">
           <div class="card-hdr"><span class="card-title">💰 kW Cost Allocation by End Use</span></div>
@@ -1588,7 +1588,7 @@ function _hvlRevKwhCostBreakdown(equip, rd, avgKwhRate, avgKwRate, projId) {
     const df = eq.demandFactors || Array(12).fill(0);
     for (let i = 0; i < 12; i++) {
       const kwh = maxKw * (df[i] / 100) * (8760 / 12) * (lf[i] / 100);
-      typeKwh[eq.type || 'Generic Elect. Equipment'][i] += kwh;
+      typeKwh[eq.type || 'Generic Electric Equipment'][i] += kwh;
     }
   });
   const usedTypes = EQUIP_TYPES.filter((t) => typeKwh[t].some((v) => v > 0));
@@ -1601,7 +1601,7 @@ function _hvlRevKwhCostBreakdown(equip, rd, avgKwhRate, avgKwRate, projId) {
     'Ventilation Fans': '#fbbf24',
     Pumps: '#2dd4bf',
     'Plug Loads': '#fb923c',
-    'Generic Elect. Equipment': '#94a3b8',
+    'Generic Electric Equipment': '#94a3b8',
   };
   return `<div class="card" style="margin-bottom:16px">
           <div class="card-hdr"><span class="card-title">💰 Electric Cost Allocation (kWh + kW) by End Use</span></div>
@@ -2429,7 +2429,7 @@ function hvacLoadCalc(projId) {
               ${totalKwh === 0 && method !== 'nameplate' ? '<div style="background:var(--warn-dim);border:1px solid var(--warn);border-radius:8px;padding:10px 14px;font-size:12px;color:var(--warn);margin-bottom:14px">⚠️ No utility data found for this building. Add utility bills, or type the annual kWh and Therms in the box above. Showing percentage-based estimates only.</div>' : ''}
               <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:12px;margin-bottom:20px">
                 <div class="card" style="background:var(--s1);padding:14px;text-align:center">
-                  <div style="font-size:11px;color:var(--text3);text-transform:uppercase;letter-spacing:.6px">Total kWh/yr</div>
+                  <div style="font-size:11px;color:var(--text3);text-transform:uppercase;letter-spacing:.6px">Total kWh per Year</div>
                   <div style="font-size:22px;font-weight:800;font-family:var(--mono);color:var(--text);margin:4px 0">${fmt(estimatedTotalKwh)}</div>
                   <div style="display:flex;justify-content:center;gap:12px;margin-top:6px">
                     <div><span style="display:inline-block;width:8px;height:8px;border-radius:2px;background:var(--accent);margin-right:4px"></span><span style="font-size:11px;color:var(--text2)">HVAC ${pct(hvacKwhPct)} (${fmt(hvacKwh)} kWh)</span></div>
@@ -2447,7 +2447,7 @@ function hvacLoadCalc(projId) {
                   <div class="hvl-basis" data-basis="hvacKw" style="font-size:11px;color:var(--text3);margin-top:6px">${_escHtml(hvlBasisLabel(est.basis.hvacKw))}</div>
                 </div>
                 <div class="card" style="background:var(--s1);padding:14px;text-align:center">
-                  <div style="font-size:11px;color:var(--text3);text-transform:uppercase;letter-spacing:.6px">${hvlGasName(est)} Therms/yr</div>
+                  <div style="font-size:11px;color:var(--text3);text-transform:uppercase;letter-spacing:.6px">${hvlGasName(est)} Therms per Year</div>
                   <div style="font-size:22px;font-weight:800;font-family:var(--mono);color:var(--text);margin:4px 0">${fmt(estimatedTotalGas)}</div>
                   <div style="display:flex;justify-content:center;gap:12px;margin-top:6px">
                     <div><span style="display:inline-block;width:8px;height:8px;border-radius:2px;background:var(--accent);margin-right:4px"></span><span style="font-size:11px;color:var(--text2)">HVAC ${pct(hvacGasPct)}</span></div>
@@ -2920,10 +2920,10 @@ async function hvacLoadExportXlsx(projId) {
         'Setpoint Savings Option',
         'Occupied Heating (°F)',
         'Occupied Cooling (°F)',
-        'Electricity Saved (kWh/yr)',
+        'Electricity Saved (kWh per year)',
         'Electric Demand Saved (kW)',
-        hvlGasName(est) + ' Saved (Therms/yr)',
-        'Cost Saved ($/yr)',
+        hvlGasName(est) + ' Saved (Therms per year)',
+        'Cost Saved ($ per year)',
       ],
     );
     data.options.forEach((o) => {
@@ -3035,7 +3035,7 @@ function _hvlExportBodyHtml(data) {
     h += `<h2>Setpoint Savings Options</h2>`;
     h += table(
       ['Option', 'Occupied Heating', 'Occupied Cooling', 'Electricity Saved', 'Electric Demand Saved', gasName + ' Saved', 'Cost Saved'],
-      data.options.map((o) => ['Option ' + o.letter, o.heatSP + '°F', o.coolSP + '°F', fmt(o.annualKwh) + ' kWh/yr', fmt1(o.annualKw) + ' kW', fmt(o.annualGas) + ' Therms/yr', money(o.dollar) + '/yr']),
+      data.options.map((o) => ['Option ' + o.letter, o.heatSP + '°F', o.coolSP + '°F', fmt(o.annualKwh) + ' kWh per year', fmt1(o.annualKw) + ' kW', fmt(o.annualGas) + ' Therms per year', money(o.dollar) + ' per year']),
     );
   } else if (data.optionsMissing.length) {
     h += `<h2>Setpoint Savings Options</h2><p>The following inputs are needed before savings options can be shown:</p><ul>`;
@@ -3148,11 +3148,11 @@ function openCalcTemplates(projId, returnTo, targetMeasureId) {
           <div style="padding:20px;overflow-y:auto;flex:1">
             <div style="display:flex;align-items:center;gap:10px;margin-bottom:20px">
               <button class="btn btn-ghost btn-sm" onclick="closeCalcTemplate()">← Back to Savings</button>
-              <h2 style="font-size:18px;font-weight:700;margin:0">📐 Energy Savings Calc Templates</h2>
+              <h2 style="font-size:18px;font-weight:700;margin:0">📐 Energy Savings Calculation Templates</h2>
             </div>
             <div style="font-size:13px;color:var(--text2);margin-bottom:20px">${
               _calcTemplateContext.targetMeasureId
-                ? `<span style="display:inline-flex;align-items:center;gap:6px">Calc results will be applied to <strong style="color:var(--accent)">Measure #${(() => {
+                ? `<span style="display:inline-flex;align-items:center;gap:6px">Calculation results will be applied to <strong style="color:var(--accent)">Measure #${(() => {
                     const sd = getProjSavingsData(projId);
                     const m = sd.measures.find((x) => x.id === _calcTemplateContext.targetMeasureId);
                     return m?.msrNum || '?';
@@ -3282,7 +3282,7 @@ function openSolarCalc(projId) {
           <div style="padding:20px;overflow-y:auto;flex:1" id="sc-main-wrap">
             <div style="display:flex;align-items:center;gap:10px;margin-bottom:20px;flex-wrap:wrap">
               <button class="btn btn-ghost btn-sm" onclick="openCalcTemplates(${projId},'${_calcTemplateContext.returnTo}')">← Templates</button>
-              <h2 style="font-size:18px;font-weight:700;margin:0">☀️ Solar Calc</h2>
+              <h2 style="font-size:18px;font-weight:700;margin:0">☀️ Solar Calculator</h2>
               <div style="flex:1"></div>
               <button class="btn btn-ghost btn-sm" onclick="solarSaveInputs(${projId})">💾 Save</button>
             </div>
@@ -3299,8 +3299,8 @@ function openSolarCalc(projId) {
                 <div style="font-size:11px;color:var(--text2);margin-bottom:8px">Row-per-month bill data. ECA/EER/PTS/TDC columns are per-bill <b>rates</b>, not dollar amounts.</div>
                 <table class="dtbl" style="min-width:1500px;font-size:10px;border-collapse:collapse" id="sc-baseline-tbl">
                   <thead><tr>
-                    ${['Month', 'Start Date', 'End Date', 'Days', 'Bill Amt $'].map((h) => `<th style="text-align:center;padding:3px 4px;font-size:9px">${h}</th>`).join('')}
-                    ${['kWh', 'Peak kW', 'Fac kW', 'Off-Peak kWh'].map((h) => `<th style="text-align:center;padding:3px 4px;font-size:9px;${h === 'kWh' ? 'border-left:2px solid var(--border)' : ''}">${h}</th>`).join('')}
+                    ${['Month', 'Start Date', 'End Date', 'Days', 'Bill Amount $'].map((h) => `<th style="text-align:center;padding:3px 4px;font-size:9px">${h}</th>`).join('')}
+                    ${['kWh', 'Peak kW', 'Facilities kW', 'Off-Peak kWh'].map((h) => `<th style="text-align:center;padding:3px 4px;font-size:9px;${h === 'kWh' ? 'border-left:2px solid var(--border)' : ''}">${h}</th>`).join('')}
                     ${['Start ECA', 'End ECA', 'Start EER', 'End EER', 'Start PTS', 'End PTS', 'Start TDC', 'End TDC'].map((h) => `<th style="text-align:center;padding:3px 4px;font-size:9px;${h === 'Start ECA' ? 'border-left:2px solid var(--border)' : ''}">${h}</th>`).join('')}
                   </tr></thead>
                   <tbody>
@@ -3506,7 +3506,7 @@ function _scBuildRateCard(sv) {
     'class="fi sc-rate sc-inp" style="width:82px;font-family:var(--mono);font-size:12px;padding:2px 6px;text-align:right;background:var(--s3);border:1px solid var(--border);border-radius:4px" type="number" step="any"';
   body.innerHTML = `<table style="border-collapse:collapse;font-family:var(--mono);font-size:12px;line-height:1;width:100%;max-width:680px">
       <tr><td colspan="4" style="padding:6px 0;font-weight:700;color:var(--text2);font-size:11px;letter-spacing:1px">CUSTOMER CHARGE:</td></tr>
-      <tr><td colspan="2" style="padding:2px 0"><span style="color:var(--text3);margin-right:10px">$</span><input ${ri} id="sc-custCharge" value="${pf('sc-custCharge', 102.86)}"></td><td colspan="2" style="color:var(--text3);font-size:11px;padding:2px 8px">$/mo</td></tr>
+      <tr><td colspan="2" style="padding:2px 0"><span style="color:var(--text3);margin-right:10px">$</span><input ${ri} id="sc-custCharge" value="${pf('sc-custCharge', 102.86)}"></td><td colspan="2" style="color:var(--text3);font-size:11px;padding:2px 8px">$ per month</td></tr>
       <tr><td colspan="4" style="padding:10px 0 2px 0"><span style="color:var(--text2);font-size:11px;margin-right:12px">Franchise Fee</span><input ${ri} id="sc-franchiseFeeDecimal" value="${pf('sc-franchiseFeeDecimal', 0)}" style="width:72px;font-family:var(--mono);font-size:11px;padding:2px 4px;text-align:right;background:var(--s3);border:1px solid var(--border);border-radius:4px"><span style="margin:0 8px;color:var(--text3)"></span><input ${ri} id="sc-franchisePct" value="${pf('sc-franchisePct', 5.263)}" style="width:72px;font-family:var(--mono);font-size:11px;padding:2px 4px;text-align:right;background:var(--s3);border:1px solid var(--border);border-radius:4px"><span style="color:var(--text3);font-size:10px;margin-left:8px">(0 = tax exempt)</span></td></tr>
       <tr><td colspan="4" style="padding:10px 0 0 0;font-weight:700;color:var(--text2);font-size:11px;letter-spacing:1px">FACILITIES CHARGE:</td></tr>
       <tr><td colspan="2" style="padding:2px 0"><span style="color:var(--text3);margin-right:10px">$</span><input ${ri} id="sc-facRate" value="${pf('sc-facRate', defaultPreset.facRate)}"></td><td colspan="2" style="color:var(--text3);font-size:11px;padding:2px 8px">$/kW</td></tr>
@@ -3531,8 +3531,8 @@ function _scBuildRateCard(sv) {
       <tr><td style="padding:6px 0">PTS Rate</td><td style="text-align:center;padding:4px"><input ${ri} id="sc-ptsRate" value="${pf('sc-ptsRate', 0)}"> <span style="color:var(--text3);font-size:10px">$/kWh</span></td><td></td><td></td></tr>
       <tr><td style="padding:6px 0">TDC Charge</td><td style="text-align:center;padding:4px"><input ${ri} id="sc-tdcRate" value="${pf('sc-tdcRate', 0)}"> <span style="color:var(--text3);font-size:10px">$/kW</span></td><td></td><td></td></tr>
       <tr id="sc-renewRow1" style="${isW ? '' : 'display:none'}"><td colspan="4" style="padding:12px 0 4px 0;border-top:1px solid var(--border)"></td></tr>
-      <tr id="sc-renewRow2" style="${isW ? '' : 'display:none'}"><td style="padding:6px 0">Renewable Participation Charge:</td><td style="text-align:center;padding:4px"><span style="color:var(--text3)">$</span><input ${ri} id="sc-renewPart" value="${pf('sc-renewPart', 377.4)}"> <span style="color:var(--text3);font-size:10px">$/mo</span></td><td></td><td></td></tr>
-      <tr id="sc-renewRow3" style="${isW ? '' : 'display:none'}"><td style="padding:6px 0">New Renewable Participation Charge:</td><td style="text-align:center;padding:4px"><span style="color:var(--text3)">$</span><input ${ri} id="sc-newRenewPart" value="${pf('sc-newRenewPart', 377.4)}"> <span style="color:var(--text3);font-size:10px">$/mo</span></td><td></td><td></td></tr>
+      <tr id="sc-renewRow2" style="${isW ? '' : 'display:none'}"><td style="padding:6px 0">Renewable Participation Charge:</td><td style="text-align:center;padding:4px"><span style="color:var(--text3)">$</span><input ${ri} id="sc-renewPart" value="${pf('sc-renewPart', 377.4)}"> <span style="color:var(--text3);font-size:10px">$ per month</span></td><td></td><td></td></tr>
+      <tr id="sc-renewRow3" style="${isW ? '' : 'display:none'}"><td style="padding:6px 0">New Renewable Participation Charge:</td><td style="text-align:center;padding:4px"><span style="color:var(--text3)">$</span><input ${ri} id="sc-newRenewPart" value="${pf('sc-newRenewPart', 377.4)}"> <span style="color:var(--text3);font-size:10px">$ per month</span></td><td></td><td></td></tr>
       </table>`;
   // Re-attach listeners for rate card inputs
   body.querySelectorAll('.sc-rate').forEach((inp) => {
@@ -4035,7 +4035,7 @@ function solarSaveInputs(projId) {
   if (blChanged || stored.blOverrides) next.blOverrides = bl;
   p.solarCalc = next;
   sset('en_projects', projects);
-  showToast('Solar calc saved ✓');
+  showToast('Solar calculation saved ✓');
 }
 
 /* ══════════════════════════════════════════════════════
@@ -4479,7 +4479,7 @@ function _scDoCalc(projId) {
     const noData = bKwh.every((k) => k === 0) && !manKw;
     const kpi = (lbl, val, col) =>
       `<div class="card" style="background:var(--s1);padding:10px 12px;text-align:center"><div style="font-size:9px;color:var(--text3);text-transform:uppercase;letter-spacing:.5px">${lbl}</div><div style="font-size:17px;font-weight:800;font-family:var(--mono);color:var(--${col})">${val}</div></div>`;
-    sumEl.innerHTML = `${noData ? '<div style="background:var(--warn-dim);border:1px solid var(--warn);border-radius:8px;padding:8px 12px;font-size:12px;color:var(--warn);margin-bottom:12px">⚠️ No baseline data — populate Section A for accurate results.</div>' : ''}<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(115px,1fr));gap:8px">${kpi('Array', arrayKw + ' kW', 'accent')}${kpi('Production', fn(totProd) + ' kWh', 'em')}${kpi('Baseline $/yr', fd(dA), 'text')}${kpi('NM $/yr', fd(fA), 'teal')}${kpi('BTM $/yr', fd(gA), 'violet')}${kpi('NM Savings', fd(nmTot), 'green')}${kpi('BTM Savings', fd(btmTot), 'green')}${kpi('System Cost', fd(totCost), 'text')}${kpi('Tax Credit', fd(taxCreditDollars), 'teal')}${kpi('After Credit', fd(costAT), 'teal')}${kpi('Payback (no credit)', solarYearsGross == null ? '—' : solarYearsGross.toFixed(1) + ' yrs', 'amber')}${kpi('Payback (after credit)', solarYears == null ? '—' : solarYears.toFixed(1) + ' yrs', 'amber')}</div>`;
+    sumEl.innerHTML = `${noData ? '<div style="background:var(--warn-dim);border:1px solid var(--warn);border-radius:8px;padding:8px 12px;font-size:12px;color:var(--warn);margin-bottom:12px">⚠️ No baseline data — populate Section A for accurate results.</div>' : ''}<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(115px,1fr));gap:8px">${kpi('Array', arrayKw + ' kW', 'accent')}${kpi('Production', fn(totProd) + ' kWh', 'em')}${kpi('Baseline $ per Year', fd(dA), 'text')}${kpi('Net Metering $ per Year', fd(fA), 'teal')}${kpi('Behind the Meter $ per Year', fd(gA), 'violet')}${kpi('NM Savings', fd(nmTot), 'green')}${kpi('BTM Savings', fd(btmTot), 'green')}${kpi('System Cost', fd(totCost), 'text')}${kpi('Tax Credit', fd(taxCreditDollars), 'teal')}${kpi('After Credit', fd(costAT), 'teal')}${kpi('Payback (no credit)', solarYearsGross == null ? '—' : solarYearsGross.toFixed(1) + ' years', 'amber')}${kpi('Payback (after credit)', solarYears == null ? '—' : solarYears.toFixed(1) + ' years', 'amber')}</div>`;
   }
 
   // Table builders — exact Excel match
@@ -4763,7 +4763,7 @@ function solarApplyToMeasure(projId) {
   sset('en_projects', projects);
   const msrNum = m.msrNum;
   closeCalcTemplate();
-  showToast('Solar calc applied to Measure #' + msrNum + ' ✓');
+  showToast('Solar calculation applied to Measure #' + msrNum + ' ✓');
 }
 
 /* ══════════════════════════════════════════════════════
@@ -5055,7 +5055,7 @@ function openBASCalc(projId) {
         <div style="padding:20px;overflow-y:auto;flex:1" id="bc-main-wrap">
           <div style="display:flex;align-items:center;gap:10px;margin-bottom:20px;flex-wrap:wrap">
             <button class="btn btn-ghost btn-sm" onclick="openCalcTemplates(${projId},'${_calcTemplateContext.returnTo}')">← Templates</button>
-            <h2 style="font-size:18px;font-weight:700;margin:0">🏢 Building Automation System Savings Calc</h2>
+            <h2 style="font-size:18px;font-weight:700;margin:0">🏢 Building Automation System Savings Calculator</h2>
             <div style="flex:1"></div>
             <button class="btn btn-ghost btn-sm" onclick="bcSaveInputs(${projId})">💾 Save</button>
             <button class="btn btn-ghost btn-sm" id="bc-use-em-btn">📥 Use Equipment Matrix Data</button>
@@ -5131,7 +5131,7 @@ function openBASCalc(projId) {
             </div>
             <div style="padding:0 14px 4px">${_bcHintSpan(rCity.hint)}</div>
             <div style="padding:14px;display:flex;align-items:center;gap:16px;flex-wrap:wrap">
-              <div style="font-size:12px;color:var(--text2)" id="bc-weatherStatus">${bc.weatherOverride ? 'Weather: uploaded data (' + bc.weatherOverride.rowsParsed + ' rows)' : 'Weather: typical-year data from the Building Automation System Savings Calc template'}</div>
+              <div style="font-size:12px;color:var(--text2)" id="bc-weatherStatus">${bc.weatherOverride ? 'Weather: uploaded data (' + bc.weatherOverride.rowsParsed + ' rows)' : 'Weather: typical-year data from the Building Automation System Savings Calculator template'}</div>
               <label class="btn btn-ghost btn-sm" style="cursor:pointer">
                 🌡️ Temperature CSV
                 <input type="file" accept=".csv,.txt" id="bc-weatherUpload" style="display:none" onchange="_bcHandleCSV(this,${projId})">
@@ -5424,7 +5424,7 @@ function _bcDoCalc(projId) {
     el('bc-weatherStatus').textContent = p.basCalc?.weatherOverride
       ? 'Weather: uploaded data (' + p.basCalc.weatherOverride.rowsParsed + ' rows)'
       : weather
-        ? 'Weather: typical-year data from the Building Automation System Savings Calc template (' +
+        ? 'Weather: typical-year data from the Building Automation System Savings Calculator template (' +
           weather.cityName +
           ')'
         : 'Weather: no data available for this location — select a different city or upload a temperature CSV';
@@ -5938,7 +5938,7 @@ function bcSaveInputs(projId) {
   });
   p.basCalc = next;
   sset('en_projects', projects);
-  showToast('BAS calc saved ✓');
+  showToast('BAS calculation saved ✓');
 }
 
 /* ── F. Measure Integration ── */
@@ -6014,7 +6014,7 @@ function bcApplyToMeasure(projId) {
   sset('en_projects', projects);
   const msrNum = m.msrNum;
   closeCalcTemplate();
-  showToast('BAS calc applied to Measure #' + msrNum + ' ✓');
+  showToast('BAS calculation applied to Measure #' + msrNum + ' ✓');
 }
 
 /* ── G. Use Equipment Matrix Data ── */

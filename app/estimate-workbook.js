@@ -333,7 +333,7 @@
       var row = 8 + i;
       var unit = num(p.unit),
         qty = num(p.qty);
-      put('MatEquip!E' + row, 'Part qty', qty);
+      put('MatEquip!E' + row, 'Part quantity', qty);
       put('MatEquip!F' + row, 'Part unit price', unit);
       matSum += put('MatEquip!G' + row, 'Part extended price', round0(unit * qty));
     }
@@ -352,8 +352,8 @@
     for (var t = 0; t < DEFAULTS.limits.tools; t++) {
       var tl = tools[t] || {};
       var trow = 27 + t;
-      put('Dash!D' + trow, 'Tool qty', num(tl.qty));
-      put('Dash!E' + trow, 'Tool hrs/days', num(tl.hrs));
+      put('Dash!D' + trow, 'Tool quantity', num(tl.qty));
+      put('Dash!E' + trow, 'Tool hours/days', num(tl.hrs));
       put('Dash!F' + trow, 'Tool rate', num(tl.rate));
       toolSum += put('Dash!G' + trow, 'Tool total', round0(num(tl.rate) * num(tl.hrs) * num(tl.qty)));
     }
@@ -368,16 +368,16 @@
     var miscSum = put('Dash!G37', 'Safety', round0(G18 * pct.safety));
     var vans = inp.vans || {};
     var vanRate = vans.rate != null ? num(vans.rate) : DEFAULTS.vanRate;
-    put('Dash!E38', 'Vans qty', num(vans.qty));
+    put('Dash!E38', 'Vans quantity', num(vans.qty));
     put('Dash!F38', 'Vans rate', vanRate);
     miscSum += put('Dash!G38', 'Service Van(s) | Truck(s)', round0(vanRate * num(vans.qty)));
     var misc = inp.misc || [];
     for (var m = 0; m < DEFAULTS.limits.misc; m++) {
       var mi = misc[m] || {};
       var mrow = 39 + m;
-      put('Dash!E' + mrow, 'Misc qty', num(mi.qty));
-      put('Dash!F' + mrow, 'Misc rate', num(mi.rate));
-      miscSum += put('Dash!G' + mrow, 'Misc total', round0(num(mi.rate) * num(mi.qty)));
+      put('Dash!E' + mrow, 'Miscellaneous quantity', num(mi.qty));
+      put('Dash!F' + mrow, 'Miscellaneous rate', num(mi.rate));
+      miscSum += put('Dash!G' + mrow, 'Miscellaneous total', round0(num(mi.rate) * num(mi.qty)));
     }
     var G45 = put('Dash!G45', 'MISC. INDIRECT COST SUMMARY TOTAL', miscSum);
 
@@ -426,8 +426,8 @@
     var J43 = put('Dash!J43', 'Breakout price total', (J40 || 0) + (J41 || 0) + J42);
     var E18 = cells['Dash!E18'],
       E17 = warrHours;
-    put('Dash!L43', 'Blended $/hr', E18 ? J43 / E18 : null);
-    put('Dash!M43', 'Blended $/hr excl. warranty', E18 ? (J43 - E17) / E18 : null);
+    put('Dash!L43', 'Blended $ per hour', E18 ? J43 / E18 : null);
+    put('Dash!M43', 'Blended $ per hour excluding warranty', E18 ? (J43 - E17) / E18 : null);
 
     return {
       cells: cells,

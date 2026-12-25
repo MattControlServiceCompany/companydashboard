@@ -425,13 +425,13 @@ function anomalyAlertHTML(scoreMap, rateMap, baseloadTrend, unit) {
       '</strong> · Implied rate ' +
       dir +
       v.pct_above_avg.toFixed(1) +
-      '% vs trailing avg ';
+      '% vs trailing average ';
     html +=
       '<span style="color:var(--text3)">($' +
       v.implied_rate.toFixed(4) +
       '/' +
       unit.toLowerCase().replace('kwh', 'kWh') +
-      ' vs avg $' +
+      ' vs average $' +
       v.trailing_avg.toFixed(4) +
       ')</span>';
     html += '</div></div>';

@@ -1256,7 +1256,7 @@ function _auditEstBreakdownTableHTML(b, titleText) {
     '<thead><tr>' +
     '<th class="ae-left">Equipment Type</th>' +
     th('Count', 'Number of units of this type in the Equipment Matrix.') +
-    th('Groups', 'Units with the same control features (economizer, VFD, heating, cooling, CO2, zone temp) count as one group. One unit per group is sampled.') +
+    th('Groups', 'Units with the same control features (economizer, VFD, heating, cooling, CO2, zone temperature) count as one group. One unit per group is sampled.') +
     th('Sampled', 'Units reviewed: one per group. Never more than Count.') +
     th('Hours Each', 'Hours to review one unit.') +
     th('Hours', 'Matrix review time plus the Sampled units times Hours Each. Never more than Count times Hours Each.') +

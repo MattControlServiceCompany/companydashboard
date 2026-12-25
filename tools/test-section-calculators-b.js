@@ -21,7 +21,7 @@ const sumArr = (a) => a.reduce((s, v) => s + v, 0);
 async function openCatalog(S, pid, fromMeasure) {
   await openTab(S, pid, 'savings');
   if (fromMeasure) await S.page.click('button[onclick^="openCalcForMeasure(' + pid + ",'" + fromMeasure + "'\"]");
-  else await L(S, 'button:has-text("Calc Templates")').click();
+  else await L(S, 'button:has-text("Calculation Templates")').click();
   await S.page.waitForTimeout(400);
 }
 async function launch(S, tid) {
@@ -104,7 +104,7 @@ async function ecmRun(S) {
       const built = ecmBuildMeasure(pid, bid, tid, inputs, res);
       const valEl = document.getElementById('ecm-savings-value');
       let valueOk = null;
-      if (built.ok) { const d = ecmMeasureDollars(pid, built.measure); valueOk = valEl && valEl.textContent.trim() === (d > 0 ? '$' + Math.round(d).toLocaleString() + '/yr' : 'No baseline bill rates yet'); }
+      if (built.ok) { const d = ecmMeasureDollars(pid, built.measure); valueOk = valEl && valEl.textContent.trim() === (d > 0 ? '$' + Math.round(d).toLocaleString() + ' per year' : 'No baseline bill rates yet'); }
       const addBtn = document.getElementById('ecm-add-measure-btn');
       return { rows: Object.keys(shown).length, nOut: t.outputs.length, bad, builtOk: built.ok, valueOk, addEnabled: !!addBtn && !addBtn.disabled, title: (document.querySelector('#ecm-calc-form-wrap h2') || {}).textContent };
     }, { tid, pid: PB, bid: LIB });

@@ -1532,7 +1532,7 @@ function renderDetail(p) {
               <div class="pd-cell"><div class="pd-cell-lbl">Square Feet</div><div class="pd-cell-val" id="pd-sqft-cell-${p.id}">${p.sqft ? Number(p.sqft).toLocaleString() + ' sf' : '—'}</div></div>
               ${String(p.sa == null ? '' : p.sa).trim() ? `<div class="pd-cell"><div class="pd-cell-lbl">Service Agreement #</div><div class="pd-cell-val mono">${_escHtml(p.sa)}</div></div>` : ''}
               <div class="pd-cell"><div class="pd-cell-lbl">Contract Value</div><div class="pd-cell-val mono">${p.contract ? '$' + Number(p.contract).toLocaleString() : '—'}</div></div>
-              <div class="pd-cell"><div class="pd-cell-lbl">Est. Savings/yr</div><div class="pd-cell-val mono">${p.savings && projHasContract(p.id) ? '$' + Number(p.savings).toLocaleString() : '—'}</div></div>
+              <div class="pd-cell"><div class="pd-cell-lbl">Estimated Savings per Year</div><div class="pd-cell-val mono">${p.savings && projHasContract(p.id) ? '$' + Number(p.savings).toLocaleString() : '—'}</div></div>
               <div class="pd-cell"><div class="pd-cell-lbl">Start Date</div><div class="pd-cell-val">${p.start ? _parseISO(p.start).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' }) : '—'}</div></div>
               <div class="pd-cell"><div class="pd-cell-lbl">Target End</div><div class="pd-cell-val">${p.end ? _parseISO(p.end).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' }) : '—'}</div></div>
               <div class="pd-cell"><div class="pd-cell-lbl">Contacts</div><div class="pd-cell-val">${p.contacts && p.contacts.length ? p.contacts.length + ' contact' + (p.contacts.length !== 1 ? 's' : '') : '—'}</div></div>
@@ -1727,7 +1727,7 @@ function renderDetail(p) {
                       <div id="egfx-curEuiSub-${p.id}" style="font-size:11px;color:var(--text2)">kBtu/ft²</div>
                     </div>
                     <div class="card" style="padding:14px;text-align:center">
-                      <div style="font-size:11px;color:var(--text3);text-transform:uppercase;letter-spacing:.6px">Est. ENERGY STAR Score</div>
+                      <div style="font-size:11px;color:var(--text3);text-transform:uppercase;letter-spacing:.6px">Estimated ENERGY STAR Score</div>
                       <div id="egfx-estarScore-${p.id}" style="font-size:28px;font-weight:800;font-family:var(--mono);color:var(--text3);margin:6px 0">—</div>
                       <div id="egfx-estarScoreSub-${p.id}" style="font-size:11px;color:var(--text3)">source Energy Use Intensity estimate</div>
                     </div>
@@ -1894,7 +1894,7 @@ function renderDetail(p) {
                       </select>
                     </label>
                     <label style="display:flex;flex-direction:column;gap:4px">
-                      <span style="font-size:11px;font-weight:600;color:var(--text2);text-transform:uppercase;letter-spacing:.5px">Utility Escalation %/Yr</span>
+                      <span style="font-size:11px;font-weight:600;color:var(--text2);text-transform:uppercase;letter-spacing:.5px">Utility Escalation % per Year</span>
                       <input class="fi" type="number" min="0" max="20" step="0.1" value="${p.escalation || 0}" onchange="updateProjPerfSetting(${p.id},'escalation',parseFloat(this.value)||0)" style="width:120px;font-family:var(--mono)">
                     </label>
                   </div>
@@ -1958,7 +1958,7 @@ function renderDetail(p) {
             <span class="phc-info" id="phc-info-${p.id}">
             <span class="phc-name phc-first">${_escHtml(p.name)}</span>
             ${_saLabel(p.sa) ? `<span class="phc-item" title="Service Agreement Number"><span class="phc-val">${_saLabel(p.sa)}</span></span>` : ''}
-            ${p.savings && projHasContract(p.id) ? `<span class="phc-item">Savings <span class="phc-val">$${Number(p.savings).toLocaleString()}/yr</span></span>` : ''}
+            ${p.savings && projHasContract(p.id) ? `<span class="phc-item">Savings <span class="phc-val">$${Number(p.savings).toLocaleString()} per year</span></span>` : ''}
             ${_phcDatesHtml(p)}
             <span class="phc-item" id="phc-baseline-${p.id}">Baseline <span class="phc-val">—</span></span>
             <span class="phc-item" id="phc-eui-${p.id}" title="Site Energy Use Intensity: yearly energy use per square foot, in kBtu">Site EUI <span class="phc-val">—</span></span>
@@ -2059,7 +2059,7 @@ function _updateCompactHdrBaseline(projId) {
           : getBaselineEligibleBldgs(projId).length === 0
             ? 'No building with square feet is in the scope of this project, so the header shows no EUI. The Energy Graphics tab shows the EUI of all buildings.'
             : 'Needs 12 bill months in a row for a building (and its square feet), or a baseline';
-    euiEl.innerHTML = 'Site EUI <span class="phc-val">' + eui + '</span>' + (bt.eui > 0 || eui === '—' ? '' : ' <span style="font-size:10px;color:var(--text3)">est.</span>');
+    euiEl.innerHTML = 'Site EUI <span class="phc-val">' + eui + '</span>' + (bt.eui > 0 || eui === '—' ? '' : ' <span style="font-size:10px;color:var(--text3)">estimated</span>');
   }
   _phcFullTitle(projId);
   // Progress is computed at render time (projectProgress), never saved on load.
@@ -2591,7 +2591,7 @@ function initDashboardTab(projId) {
                   </div>
                   <div style="border-left:1px solid rgba(147,51,234,0.25);padding-left:16px;display:flex;flex-direction:column;justify-content:center;min-width:160px;flex-shrink:0">
                     <div style="font-size:10px;color:var(--text3);text-transform:uppercase;margin-bottom:4px">Annual Projected</div>
-                    <div style="font-size:20px;font-weight:800;font-family:var(--mono);color:var(--violet-text)">${$c(projectedAnnual)}<span style="font-size:12px;color:var(--violet-label)">/yr</span></div>
+                    <div style="font-size:20px;font-weight:800;font-family:var(--mono);color:var(--violet-text)">${$c(projectedAnnual)}<span style="font-size:12px;color:var(--violet-label)"> per year</span></div>
                   </div>
                 </div>
               </div>
@@ -2616,7 +2616,7 @@ function initDashboardTab(projId) {
                 <div style="text-align:center"><div style="font-size:10px;color:var(--text3);text-transform:uppercase" title="Baseline cost less the savings of ${cardPairLabel}">Current cost</div><div style="font-size:16px;font-weight:700;font-family:var(--mono)">${$c(cardPairCur)}</div></div>
                 <div style="text-align:center;font-size:10px;color:var(--text3)">${_escHtml(cardPairLabel)}</div>` : ''}
                 ${estSavings > 0 ? '<div style="text-align:center"><div style="font-size:10px;color:var(--text3);text-transform:uppercase">Target</div><div style="font-size:16px;font-weight:700;font-family:var(--mono)">$' + Number(estSavings).toLocaleString() + '</div></div>' : ''}
-                ${ecmTotal > 0 ? '<div style="text-align:center;border-top:1px solid rgba(167,139,250,0.25);padding-top:8px;margin-top:4px"><div style="font-size:10px;color:var(--violet-label);text-transform:uppercase">ECM Projected</div><div style="font-size:16px;font-weight:700;font-family:var(--mono);color:var(--violet-text)">$' + ecmTotal.toLocaleString() + '/yr</div><div style="font-size:10px;color:var(--text3)">' + ecmCount + ' ECM' + (ecmCount !== 1 ? 's' : '') + ' saved — <button onclick="sv(&quot;calculators&quot;)" style="font-size:10px;color:var(--violet-label);background:none;border:none;cursor:pointer;padding:0;text-decoration:underline">view</button></div></div>' : ''}
+                ${ecmTotal > 0 ? '<div style="text-align:center;border-top:1px solid rgba(167,139,250,0.25);padding-top:8px;margin-top:4px"><div style="font-size:10px;color:var(--violet-label);text-transform:uppercase">ECM Projected</div><div style="font-size:16px;font-weight:700;font-family:var(--mono);color:var(--violet-text)">$' + ecmTotal.toLocaleString() + ' per year</div><div style="font-size:10px;color:var(--text3)">' + ecmCount + ' ECM' + (ecmCount !== 1 ? 's' : '') + ' saved — <button onclick="sv(&quot;calculators&quot;)" style="font-size:10px;color:var(--violet-label);background:none;border:none;cursor:pointer;padding:0;text-decoration:underline">view</button></div></div>' : ''}
               </div>
             </div>
           </div>
@@ -2754,7 +2754,7 @@ function initDashboardTab(projId) {
                   },
                   {
                     figures: true,
-                    head: () => _thSort('blCost', useNormalized ? 'Baseline cost' + (_periodMonths ? ' <br>(' + _periodMonths + ')' : '') : _blLabel + ' $/yr', 'right', 'The cost of the baseline for the same calendar months as the savings in the title', true),
+                    head: () => _thSort('blCost', useNormalized ? 'Baseline cost' + (_periodMonths ? ' <br>(' + _periodMonths + ')' : '') : _blLabel + ' $ per Year', 'right', 'The cost of the baseline for the same calendar months as the savings in the title', true),
                     cell: (r) => `<td style="text-align:right;font-family:var(--mono)">${_allBillsCell(r)}</td>`,
                     foot: () => (totalBl > 0 ? $c(totalBl) : _totAllBills > 0 ? $c(_totAllBills) : _dash),
                   },
@@ -3212,7 +3212,7 @@ function dashLatestMonthCause(row) {
   );
   const d = row.drivers;
   const sp = d.schedule && d.schedule.setPoints;
-  const hoursText = d.schedule && d.schedule.hours ? 'occupied hours ' + num(d.schedule.hours.cur) + ' vs ' + num(d.schedule.hours.base) + '/wk' : '';
+  const hoursText = d.schedule && d.schedule.hours ? 'occupied hours ' + num(d.schedule.hours.cur) + ' vs ' + num(d.schedule.hours.base) + ' per week' : '';
   const weatherText = (metric) => {
     const w = d.weather.find((x) => x.metric === metric);
     return w ? metric + ' ' + num(w.value) + ' vs ' + num(w.max) + ' highest in the baseline' : '';

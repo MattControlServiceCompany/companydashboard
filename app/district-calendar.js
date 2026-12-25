@@ -492,7 +492,7 @@ function dcRenderAll() {
     const d = new Date(ev.date + 'T12:00:00');
     const ds = d.toLocaleDateString('en-US', { month: '2-digit', day: '2-digit', year: 'numeric' });
     const schName = ev.name.toUpperCase().replace(/\s+/g, '_').substring(0, 20);
-    return `${ds} | ${schName.padEnd(22)} | Unocc | Heat:${sh}°F Cool:${sc}°F | (Normal: ${os}–${oe})`;
+    return `${ds} | ${schName.padEnd(22)} | Unoccupied | Heat:${sh}°F Cool:${sc}°F | (Normal: ${os}–${oe})`;
   });
   document.getElementById('distBox').textContent =
     `WebCTRL Exception Schedule — ${dist} ${yr}\nGenerated: ${new Date().toLocaleDateString()}\n${'─'.repeat(70)}\n` +
@@ -1658,7 +1658,7 @@ async function parseProjDistCal(projId) {
       day: '2-digit',
       year: 'numeric',
     });
-    return `${d} | ${ev.name.substring(0, 22).padEnd(22)} | Unocc | Heat:${sh}°F Cool:${sc}°F`;
+    return `${d} | ${ev.name.substring(0, 22).padEnd(22)} | Unoccupied | Heat:${sh}°F Cool:${sc}°F`;
   });
   box.textContent =
     `${dist} — WebCTRL Exception Schedule\nOccupied: ${os}–${oe}\n${'─'.repeat(60)}\n` +

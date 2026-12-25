@@ -69,7 +69,7 @@ vm.runInContext(['getUDProj', 'getUDBldgs', 'isUnmatchedSentinelBldg', 'getInclu
 vm.runInContext(['_parseISO', 'calcDays'].map((n) => fnSource(uSrc, n)).join(String.fromCharCode(10)), ctx);
 vm.runInContext(['isCalcCommodity', '_updateCompactHdrBaseline'].map((n) => fnSource('app/core.js', n)).join('\n'), ctx);
 const kb = (kwh) => kwh * 12 * 3.412; // kBtu of one meter, 12 bills
-const hdr = () => { vm.runInContext('_updateCompactHdrBaseline(1)', ctx); return { eui: (els['phc-eui-1'].innerHTML.match(/phc-val">([^<]+)</) || [])[1], est: /est\./.test(els['phc-eui-1'].innerHTML), title: els['phc-eui-1'].title }; };
+const hdr = () => { vm.runInContext('_updateCompactHdrBaseline(1)', ctx); return { eui: (els['phc-eui-1'].innerHTML.match(/phc-val">([^<]+)</) || [])[1], est: /estimated/.test(els['phc-eui-1'].innerHTML), title: els['phc-eui-1'].title }; };
 
 // every building has bills: the value is the whole-area formula (all kBtu / all sf)
 setProj([{ id: 'a', name: 'A', sqft: 40000, meters: [meter('m1', 30000)] }, { id: 'b', name: 'B', sqft: 20000, meters: [meter('m2', 12000)] }]);

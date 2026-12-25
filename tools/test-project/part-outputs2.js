@@ -390,9 +390,9 @@ async function runFeatures(context, partName) {
     const annualOf = (label) => { const m = new RegExp(label + '((?: [0-9,.]+){12}) ([0-9,.]+)').exec(resultsText); return m ? Number(m[2].replace(/,/g, '')) : null; };
     const coolingAnnual = annualOf('Cooling kWh'), otherAnnual = annualOf('Non-HVAC kWh');
     if (coolingAnnual !== Math.round(want.hvacKwh) || otherAnnual !== Math.round(want.nonHvacKwh)) problems.push('the Monthly Breakdown annual Cooling kWh ' + fmt(coolingAnnual) + ' and Non-HVAC kWh ' + fmt(otherAnnual) + ' differ from the Summary split ' + fmt(want.hvacKwh) + ' / ' + fmt(want.nonHvacKwh));
-    const gasCard = /NATURAL GAS AND PROPANE THERMS\/YR ([0-9,]+)/i.exec(resultsText);
+    const gasCard = /NATURAL GAS AND PROPANE THERMS PER YEAR ([0-9,]+)/i.exec(resultsText);
     const gasTotalOnPage = gasCard && Number(gasCard[1].replace(/,/g, ''));
-    if (gasTotalOnPage !== Math.round(thermsBilled)) problems.push('NATURAL GAS AND PROPANE THERMS/YR on the page is ' + (gasCard ? gasCard[1] : 'not there') + ', known ' + fmt(thermsBilled) + ' (the 12 baseline gas bills + the baseline propane gallons x 0.91452)');
+    if (gasTotalOnPage !== Math.round(thermsBilled)) problems.push('NATURAL GAS AND PROPANE THERMS PER YEAR on the page is ' + (gasCard ? gasCard[1] : 'not there') + ', known ' + fmt(thermsBilled) + ' (the 12 baseline gas bills + the baseline propane gallons x 0.91452)');
     const xlsx = (await downloadsOf(page, () => page.locator('button[onclick^="hvacLoadExportXlsx"]').first().click(), 1500))[0];
     const word = (await downloadsOf(page, () => page.locator('button[onclick^="hvacLoadExportWord"]').first().click(), 2500))[0];
     const pdf = (await downloadsOf(page, () => page.locator('button[onclick^="hvacLoadExportPdf"]').first().click(), 2500))[0];

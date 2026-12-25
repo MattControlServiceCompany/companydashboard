@@ -283,9 +283,9 @@ async function syntheticRun(srv) {
       await P.click(sel.fn('udToggleBaselineHistory()')); // close it
       // Baseline pills: Period and Avg Use against the owners (getNormRows rows of the baseline months)
       const pills = await P.evaluate(() => document.getElementById('blStatsWrap').innerText.replace(/\s+/g, ' '));
-      check(new RegExp('Period ' + snap.months.length + ' mo ', 'i').test(pills), 'NUMBERS ' + mid + ': Period pill = ' + snap.months.length + ' mo (' + pills.slice(0, 40) + ')');
+      check(new RegExp('Period ' + snap.months.length + ' months? ', 'i').test(pills), 'NUMBERS ' + mid + ': Period pill = ' + snap.months.length + ' months (' + pills.slice(0, 40) + ')');
       const avgTxt = Math.round(snap.avgUse).toLocaleString('en-US');
-      check(pills.toLowerCase().includes(('Avg Use ' + avgTxt + ' ' + snap.unit + '/mo').toLowerCase()), 'NUMBERS ' + mid + ': Avg Use pill = mean of the baseline-month usage of getNormRows (' + avgTxt + ' ' + snap.unit + '/mo)');
+      check(pills.toLowerCase().includes(('Average Use ' + avgTxt + ' ' + snap.unit + ' per month').toLowerCase()), 'NUMBERS ' + mid + ': Average Use pill = mean of the baseline-month usage of getNormRows (' + avgTxt + ' ' + snap.unit + ' per month)');
       // Normalized tab: the NORMALIZED BASELINE column equals getNormRows regrBaseline per baseline month; regression panel equals m._reg
       await P.click(sel.tab('norm'));
       await P.waitForTimeout(200);

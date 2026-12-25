@@ -391,10 +391,10 @@ async function main(srv) {
     const sv = await P(S).evaluate(() => { const est = btEstimateSavings('900201', 'bSynA'); const rows = [...document.querySelectorAll('#bt-subtab-body table tbody tr')].map((tr) => [...tr.children].map((td) => td.innerText.replace(/\s+/g, ' ').trim())); return { est: est.map((e) => ({ label: e.label, usd: e.annualDollars, kwh: e.annualKwh, th: e.annualTherms })), rows, text: document.getElementById('bt-subtab-body').innerText.replace(/\s+/g, ' '), rate: btBldgRate('900201', 'bSynA', 'Electric'), gas: btBldgRate('900201', 'bSynA', 'Gas') }; });
     check(sv.est.length >= 3 && sv.rows.length === sv.est.length, 'one row per estimate of btEstimateSavings (' + sv.rows.length + ' of ' + sv.est.length + ')');
     const svBad = [];
-    sv.est.forEach((e, i) => { const cell = sv.rows[i][2]; if (cell !== '$' + e.usd.toLocaleString('en-US') + '/yr') svBad.push(e.label + ': ' + cell + ' vs $' + e.usd); if (e.kwh > 0 && !sv.rows[i][1].includes(e.kwh.toLocaleString('en-US') + ' kWh')) svBad.push(e.label + ' kWh'); });
+    sv.est.forEach((e, i) => { const cell = sv.rows[i][2]; if (cell !== '$' + e.usd.toLocaleString('en-US') + ' per year') svBad.push(e.label + ': ' + cell + ' vs $' + e.usd); if (e.kwh > 0 && !sv.rows[i][1].includes(e.kwh.toLocaleString('en-US') + ' kWh')) svBad.push(e.label + ' kWh'); });
     check(svBad.length === 0, 'each dollar and energy cell equals btEstimateSavings (' + svBad.length + ' differences' + (svBad.length ? ': ' + svBad[0] : '') + ')');
     const totalWant = sv.est.reduce((a, e) => a + e.usd, 0);
-    check(sv.text.includes('Total estimated savings: $' + totalWant.toLocaleString('en-US') + '/yr'), 'the total is the sum of the rows: $' + totalWant.toLocaleString('en-US') + '/yr');
+    check(sv.text.includes('Total estimated savings: $' + totalWant.toLocaleString('en-US') + ' per year'), 'the total is the sum of the rows: $' + totalWant.toLocaleString('en-US') + ' per year');
     const hrsYr = Math.round((90 / 14) * 365);
     check(sv.text.includes(hrsYr + ' hours per year of fan operation outside scheduled occupied hours'), 'After-Hours basis: ' + hrsYr + ' hrs/yr = 90 h over 14 days x 365 (design)');
     check(sv.text.includes('at the baseline rate of $' + sv.rate.toFixed(3) + '/kWh and $' + sv.gas.toFixed(3) + '/therm'), 'the panel says the dollars are an annual estimate "at the baseline rate of $' + sv.rate.toFixed(3) + '/kWh and $' + sv.gas.toFixed(3) + '/therm" (btBldgRate)');

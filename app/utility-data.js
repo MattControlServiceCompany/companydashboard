@@ -2419,18 +2419,18 @@ function renderUDProjAggPanel(content) {
                 ${totalSqft ? `<div style="background:var(--s1);border:1px solid var(--border);border-radius:7px;padding:8px 11px"><div style="font-size:10px;color:var(--text2);text-transform:uppercase;letter-spacing:.5px;margin-bottom:2px">Total Sq Ft</div><div style="font-size:15px;font-weight:800">${$n(totalSqft)}</div></div>` : ''}
                 <div style="background:var(--s1);border:1px solid var(--border);border-radius:7px;padding:8px 11px"><div style="font-size:10px;color:var(--text2);text-transform:uppercase;letter-spacing:.5px;margin-bottom:2px">Annual kWh</div><div style="font-size:15px;font-weight:800;color:var(--em2)">${$n(annKwh)}</div></div>
                 <div style="background:var(--s1);border:1px solid var(--border);border-radius:7px;padding:8px 11px"><div style="font-size:10px;color:var(--text2);text-transform:uppercase;letter-spacing:.5px;margin-bottom:2px">Annual Therms</div><div style="font-size:15px;font-weight:800;color:var(--warn)">${$n(annTherms)}</div></div>
-                <div style="background:var(--s1);border:1px solid var(--border);border-radius:7px;padding:8px 11px"><div style="font-size:10px;color:var(--text2);text-transform:uppercase;letter-spacing:.5px;margin-bottom:2px">Electric $/yr</div><div style="font-size:15px;font-weight:800;color:var(--em2)">${$f(annElecCost)}</div></div>
-                <div style="background:var(--s1);border:1px solid var(--border);border-radius:7px;padding:8px 11px"><div style="font-size:10px;color:var(--text2);text-transform:uppercase;letter-spacing:.5px;margin-bottom:2px">Gas $/yr</div><div style="font-size:15px;font-weight:800;color:var(--warn)">${$f(annGasCost)}</div></div>
-                <div style="background:var(--s1);border:1px solid var(--border);border-radius:7px;padding:8px 11px"><div style="font-size:10px;color:var(--text2);text-transform:uppercase;letter-spacing:.5px;margin-bottom:2px">Total Utility $/yr</div><div style="font-size:15px;font-weight:800;color:var(--em)">${$f(annTotal)}</div></div>
-                ${kwhRate ? `<div style="background:var(--s1);border:1px solid var(--border);border-radius:7px;padding:8px 11px"><div style="font-size:10px;color:var(--text2);text-transform:uppercase;letter-spacing:.5px;margin-bottom:2px">Avg $/kWh</div><div style="font-size:15px;font-weight:800">${$f(kwhRate, 4)}</div></div>` : ''}
-                ${thermRate ? `<div style="background:var(--s1);border:1px solid var(--border);border-radius:7px;padding:8px 11px"><div style="font-size:10px;color:var(--text2);text-transform:uppercase;letter-spacing:.5px;margin-bottom:2px">Avg $/Therm</div><div style="font-size:15px;font-weight:800">${$f(thermRate, 2)}</div></div>` : ''}
-                ${eui ? `<div style="background:var(--s1);border:1px solid var(--border);border-radius:7px;padding:8px 11px"><div style="font-size:10px;color:var(--text2);text-transform:uppercase;letter-spacing:.5px;margin-bottom:2px">Site Energy Use Intensity</div><div style="font-size:15px;font-weight:800;color:var(--violet)">${$n(eui, 1)} <span style="font-size:10px;font-weight:400">kBtu/sf/yr</span></div></div>` : ''}
+                <div style="background:var(--s1);border:1px solid var(--border);border-radius:7px;padding:8px 11px"><div style="font-size:10px;color:var(--text2);text-transform:uppercase;letter-spacing:.5px;margin-bottom:2px">Electric Cost per Year</div><div style="font-size:15px;font-weight:800;color:var(--em2)">${$f(annElecCost)}</div></div>
+                <div style="background:var(--s1);border:1px solid var(--border);border-radius:7px;padding:8px 11px"><div style="font-size:10px;color:var(--text2);text-transform:uppercase;letter-spacing:.5px;margin-bottom:2px">Gas Cost per Year</div><div style="font-size:15px;font-weight:800;color:var(--warn)">${$f(annGasCost)}</div></div>
+                <div style="background:var(--s1);border:1px solid var(--border);border-radius:7px;padding:8px 11px"><div style="font-size:10px;color:var(--text2);text-transform:uppercase;letter-spacing:.5px;margin-bottom:2px">Total Utility Cost per Year</div><div style="font-size:15px;font-weight:800;color:var(--em)">${$f(annTotal)}</div></div>
+                ${kwhRate ? `<div style="background:var(--s1);border:1px solid var(--border);border-radius:7px;padding:8px 11px"><div style="font-size:10px;color:var(--text2);text-transform:uppercase;letter-spacing:.5px;margin-bottom:2px">Average $/kWh</div><div style="font-size:15px;font-weight:800">${$f(kwhRate, 4)}</div></div>` : ''}
+                ${thermRate ? `<div style="background:var(--s1);border:1px solid var(--border);border-radius:7px;padding:8px 11px"><div style="font-size:10px;color:var(--text2);text-transform:uppercase;letter-spacing:.5px;margin-bottom:2px">Average $/Therm</div><div style="font-size:15px;font-weight:800">${$f(thermRate, 2)}</div></div>` : ''}
+                ${eui ? `<div style="background:var(--s1);border:1px solid var(--border);border-radius:7px;padding:8px 11px"><div style="font-size:10px;color:var(--text2);text-transform:uppercase;letter-spacing:.5px;margin-bottom:2px">Site Energy Use Intensity</div><div style="font-size:15px;font-weight:800;color:var(--violet)">${$n(eui, 1)} <span style="font-size:10px;font-weight:400">kBtu/ft² per year</span></div></div>` : ''}
               </div>
             </div>
             <div style="padding:10px 18px 0">${renderBaselineChangeNotice(_udBlChangedMeters(udSelProjId, null))}${renderBaselineCalcEntry(udSelProjId, null, null)}</div>
             <div style="overflow-x:auto"><table style="border-collapse:collapse;width:100%;font-size:12px">
               <thead><tr style="background:var(--s1)"><th style="${thS};text-align:left">Month</th>
-                <th style="${thS}">kWh</th><th style="${thS}">Elec $</th><th style="${thS}">Therms</th><th style="${thS}">Gas $</th>${_hasPropane ? `<th style="${thS}">Propane gal</th><th style="${thS}">Propane $</th>` : ''}<th style="${thS}">Total $</th></tr></thead>
+                <th style="${thS}">kWh</th><th style="${thS}">Electric $</th><th style="${thS}">Therms</th><th style="${thS}">Gas $</th>${_hasPropane ? `<th style="${thS}">Propane gal</th><th style="${thS}">Propane $</th>` : ''}<th style="${thS}">Total $</th></tr></thead>
               <tbody>${rows}</tbody>
               <tfoot><tr style="background:var(--s1)">
                 <td style="padding:6px 10px;font-size:12px;font-weight:700;border:1px solid var(--border)">Annual</td>
@@ -2740,7 +2740,7 @@ function renderUDProjAggPanel(content) {
                 <div style="background:var(--s1);border:1px solid var(--border);border-radius:7px;padding:8px 11px"><div style="font-size:10px;color:var(--text2);text-transform:uppercase;letter-spacing:.5px;margin-bottom:2px">Annual Baseline</div><div style="font-size:15px;font-weight:800">${$f(annBase)}</div></div>
                 ${hasActual ? `<div style="background:var(--s1);border:1px solid var(--border);border-radius:7px;padding:8px 11px"><div style="font-size:10px;color:var(--text2);text-transform:uppercase;letter-spacing:.5px;margin-bottom:2px">Current Savings${_ppYearWord}</div><div style="font-size:15px;font-weight:800;color:${_ppAnnShown.color}">${_ppAnnShown.text}</div>${_ppWaitNote}${actPct != null ? `<div style="font-size:11px;color:var(--text2);margin-top:2px">${_ppPctShown.text}</div>` : ''}</div>` : ''}
                 <div style="background:var(--s1);border:1px solid var(--border);border-radius:7px;padding:8px 11px"><div style="font-size:10px;color:var(--text3);text-transform:uppercase;letter-spacing:.5px;margin-bottom:2px">Projected Savings</div><div style="font-size:13px;font-weight:600;color:var(--text2)">${$f(annProjSav)}</div><div style="font-size:10px;color:var(--text3);margin-top:2px">${(avgSavPct * 100).toFixed(1)}%</div></div>
-                ${hasActual && ytdDiff != null ? `<div style="background:var(--s1);border:1px solid var(--border);border-radius:7px;padding:8px 11px"><div style="font-size:10px;color:var(--text2);text-transform:uppercase;letter-spacing:.5px;margin-bottom:2px">vs Projected${_ppYearWord} (${actMonths.length}mo YTD)</div><div style="font-size:15px;font-weight:800;color:${savingsSignColor(ytdDiff, 0, 'var(--em)', 'var(--danger)', 'var(--text)')}">${savingsSign(ytdDiff, 0)}${$f(Math.abs(ytdDiff))}</div><div style="font-size:11px;color:var(--text2);margin-top:2px">${ytdDiff >= 0 ? '▲ Above' : '▼ Below'} target</div></div>` : ''}
+                ${hasActual && ytdDiff != null ? `<div style="background:var(--s1);border:1px solid var(--border);border-radius:7px;padding:8px 11px"><div style="font-size:10px;color:var(--text2);text-transform:uppercase;letter-spacing:.5px;margin-bottom:2px">vs Projected${_ppYearWord} (${actMonths.length} ${actMonths.length === 1 ? 'month' : 'months'} YTD)</div><div style="font-size:15px;font-weight:800;color:${savingsSignColor(ytdDiff, 0, 'var(--em)', 'var(--danger)', 'var(--text)')}">${savingsSign(ytdDiff, 0)}${$f(Math.abs(ytdDiff))}</div><div style="font-size:11px;color:var(--text2);margin-top:2px">${ytdDiff >= 0 ? '▲ Above' : '▼ Below'} target</div></div>` : ''}
               </div>
             </div>
             <div style="padding:12px 18px;font-size:12px;font-weight:700;color:var(--text2);text-transform:uppercase;letter-spacing:.5px;display:${_ppYearWord ? 'flex' : 'none'};gap:10px;align-items:center">Savings year
@@ -2893,7 +2893,7 @@ function renderBldgComparisonPanel(content, bldgs, projName, projId) {
     'rgba(234,179,8,1)', // yellow
     'rgba(168,85,247,1)', // purple
   ];
-  const AXES = ['Energy Use Intensity', 'Cost/sqft', 'Savings %', 'Load Factor', 'ENERGY STAR', 'Demand/sqft'];
+  const AXES = ['Energy Use Intensity', 'Cost per Square Foot', 'Savings %', 'Load Factor', 'ENERGY STAR', 'Demand per Square Foot'];
 
   if (!bldgs.length) {
     content.innerHTML =
@@ -3127,7 +3127,7 @@ function renderBldgComparisonPanel(content, bldgs, projName, projId) {
           <tbody id="bldgCompareRows">${selectorRows}</tbody>
         </table>
         <div style="margin-top:10px;font-size:10px;color:var(--text3);line-height:1.5">
-          Energy Use Intensity: lower is better &nbsp;|&nbsp; $/sqft: lower is better &nbsp;|&nbsp; Savings: higher is better<br>
+          Energy Use Intensity: lower is better &nbsp;|&nbsp; $ per square foot: lower is better &nbsp;|&nbsp; Savings: higher is better<br>
           Load Factor: higher is better &nbsp;|&nbsp; ENERGY STAR: higher is better &nbsp;|&nbsp; Dem/sqft: lower is better
         </div>
       </div>
@@ -3180,9 +3180,9 @@ function renderBldgComparisonPanel(content, bldgs, projName, projId) {
                 let actual = '—';
                 switch (axis) {
                   case 'Energy Use Intensity':
-                    actual = raw.eui != null ? raw.eui.toFixed(1) + ' kBtu/sf/yr' : '—';
+                    actual = raw.eui != null ? raw.eui.toFixed(1) + ' kBtu/ft² per year' : '—';
                     break;
-                  case 'Cost/sqft':
+                  case 'Cost per Square Foot':
                     actual = raw.costPerSqft != null ? '$' + raw.costPerSqft.toFixed(2) + '/sf' : '—';
                     break;
                   case 'Savings %':
@@ -3194,7 +3194,7 @@ function renderBldgComparisonPanel(content, bldgs, projName, projId) {
                   case 'ENERGY STAR':
                     actual = raw.energyStar != null ? '~' + raw.energyStar : '—';
                     break;
-                  case 'Demand/sqft':
+                  case 'Demand per Square Foot':
                     actual = raw.demandIntensity != null ? raw.demandIntensity.toFixed(4) + ' kW/sf' : '—';
                     break;
                 }
@@ -3305,7 +3305,7 @@ function renderUtilityAuditPanel(content, bldgs, projName, projId) {
         (b.commodities.Stormwater.cost || 0) +
         (b.commodities.Steam.cost || 0);
       const noMeter = !b.hasMeter;
-      const euiCell = !b.hasSqft ? '— (no sqft)' : noMeter ? '— (no meter data)' : b.eui != null ? $n(b.eui, 1) : '—';
+      const euiCell = !b.hasSqft ? '— (no square feet)' : noMeter ? '— (no meter data)' : b.eui != null ? $n(b.eui, 1) : '—';
       const flags = [];
       if (!b.hasSqft) flags.push('No Sq Ft');
       if (noMeter) flags.push('No Meter Data');
@@ -3319,7 +3319,7 @@ function renderUtilityAuditPanel(content, bldgs, projName, projId) {
       };
       return `<tr>
               <td style="padding:6px 10px;font-size:12px;font-weight:600;border:1px solid var(--border);background:var(--s2)">${_escHtml(b.name)}</td>
-              <td style="${tdS()}">${b.hasSqft ? $n(b.sqft) : '— (no sqft)'}</td>
+              <td style="${tdS()}">${b.hasSqft ? $n(b.sqft) : '— (no square feet)'}</td>
               ${amountCell('var(--em2)', `${$n(e.kwh, 0)} / ${$f(e.cost, 0)}`, ['Electric'], 'No electric meter')}
               ${amountCell('var(--warn)', `${$n(g.therms, 0)} / ${$f(g.cost, 0)}`, ['Gas'], 'No gas meter')}
               ${amountCell('var(--text)', `${$n(pr.gal, 0)} / ${$f(pr.cost, 0)}`, ['Propane'], 'No propane meter')}
@@ -3361,7 +3361,7 @@ function renderUtilityAuditPanel(content, bldgs, projName, projId) {
           <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(120px,1fr));gap:8px">
             ${data.campus.totalSqft ? `<div style="background:var(--s1);border:1px solid var(--border);border-radius:7px;padding:8px 11px"><div style="font-size:10px;color:var(--text2);text-transform:uppercase;letter-spacing:.5px;margin-bottom:2px">Campus Sq Ft</div><div style="font-size:15px;font-weight:800">${$n(data.campus.totalSqft)}</div></div>` : ''}
             <div style="background:var(--s1);border:1px solid var(--border);border-radius:7px;padding:8px 11px"><div style="font-size:10px;color:var(--text2);text-transform:uppercase;letter-spacing:.5px;margin-bottom:2px">Total Annual Spend</div><div style="font-size:15px;font-weight:800;color:var(--em)">${$f(data.campus.totalCost)}</div></div>
-            ${data.campus.campusEUI != null ? `<div style="background:var(--s1);border:1px solid var(--border);border-radius:7px;padding:8px 11px"><div style="font-size:10px;color:var(--text2);text-transform:uppercase;letter-spacing:.5px;margin-bottom:2px">Campus Blended Energy Use Intensity</div><div style="font-size:15px;font-weight:800;color:var(--violet)">${$n(data.campus.campusEUI, 1)} <span style="font-size:10px;font-weight:400">kBtu/sf/yr</span></div></div>` : ''}
+            ${data.campus.campusEUI != null ? `<div style="background:var(--s1);border:1px solid var(--border);border-radius:7px;padding:8px 11px"><div style="font-size:10px;color:var(--text2);text-transform:uppercase;letter-spacing:.5px;margin-bottom:2px">Campus Blended Energy Use Intensity</div><div style="font-size:15px;font-weight:800;color:var(--violet)">${$n(data.campus.campusEUI, 1)} <span style="font-size:10px;font-weight:400">kBtu/ft² per year</span></div></div>` : ''}
           </div>
         </div>
         <div style="overflow-x:auto"><table style="border-collapse:collapse;width:100%;font-size:12px">
@@ -4687,7 +4687,7 @@ function renderBillsPane(pane, m, bills, incl) {
         cpId +
         '" style="display:none" class="charge-detail-row"><td colspan="' +
         cols.length +
-        '" style="padding:6px 12px;background:var(--s2)"><table style="width:auto;border-collapse:collapse;font-size:12px;margin:2px 0"><tr style="color:var(--text2);font-weight:600;font-size:10px"><td style="padding:2px 10px">#</td><td style="padding:2px 10px">Qty</td><td style="padding:2px 10px">Rate</td><td style="padding:2px 10px">Unit</td><td style="padding:2px 10px">Amount</td></tr>' +
+        '" style="padding:6px 12px;background:var(--s2)"><table style="width:auto;border-collapse:collapse;font-size:12px;margin:2px 0"><tr style="color:var(--text2);font-weight:600;font-size:10px"><td style="padding:2px 10px">#</td><td style="padding:2px 10px">Quantity</td><td style="padding:2px 10px">Rate</td><td style="padding:2px 10px">Unit</td><td style="padding:2px 10px">Amount</td></tr>' +
         cpRows +
         '</table></td></tr>';
     }
@@ -4782,7 +4782,7 @@ function renderBillsPane(pane, m, bills, incl) {
     m.id +
     '\')">📎 Attach bill PDFs</button>' +
     '<div class="ud-incl-toggle">' +
-    '<span style="font-size:11px;color:var(--text2)" title="How the Days column counts a billing period: with or without the end day">Day calc:</span>' +
+    '<span style="font-size:11px;color:var(--text2)" title="How the Days column counts a billing period: with or without the end day">Day calculation:</span>' +
     '<button class="ud-incl-btn' +
     (incl ? ' sel' : '') +
     '" title="Inclusive: count the start and end day (Aug 27 to Sep 28 = 33 days)" onclick="setMeterIncl(\'' +
@@ -5274,10 +5274,10 @@ function exportRegrCSV(mid) {
       unit + '/Day',
       ddLabel + '/Day',
       'Fit Raw (' + unit + ')',
-      'Fit Adj (' + unit + ')',
+      'Fit Adjusted (' + unit + ')',
       'Raw Intercept',
       'Bias',
-      'Adj Intercept',
+      'Adjusted Intercept',
       'Slope',
     ].join(','),
     ...pts.map((r) => {
@@ -6221,16 +6221,16 @@ function renderNormPane(pane, m, bills, incl) {
           : avgPerDay.toFixed(1);
     const statUnit =
       metric === 'weather' && avgWeather != null
-        ? unit + '/' + weatherDDLabel + ' avg'
+        ? unit + '/' + weatherDDLabel + ' average'
         : metric === 'total'
-          ? unit + '/mo avg'
-          : unit + '/day avg';
+          ? unit + ' per month average'
+          : unit + '/day average';
     const statLbl =
       metric === 'weather'
-        ? 'Weather-Norm Avg (' + weatherDDLabel + ')'
+        ? 'Weather-Normalized Average (' + weatherDDLabel + ')'
         : metric === 'total'
-          ? 'Avg Monthly ' + unit
-          : unit + '/Day Avg';
+          ? 'Average Monthly ' + unit
+          : unit + '/Day Average';
 
     // ── Compact stats strip ──
     const statsHTML =
@@ -6239,15 +6239,15 @@ function renderNormPane(pane, m, bills, incl) {
       blPill(statVal + ' ' + statUnit.split(' ')[0], statLbl) +
       (hasRegr && avgRegrBl != null
         ? blPill(
-            avgRegrBl.toLocaleString(undefined, { maximumFractionDigits: 0 }) + ' ' + unit + '/mo',
-            'Normalized Baseline Avg',
+            avgRegrBl.toLocaleString(undefined, { maximumFractionDigits: 0 }) + ' ' + unit + ' per month',
+            'Normalized Baseline Average',
             'var(--violet)',
           )
         : '') +
       blPill('$' + totalCost.toLocaleString(undefined, { maximumFractionDigits: 0 }), 'Total Cost', 'var(--em2)') +
-      blPill(rows.length + ' mo', 'Data Points') +
+      blPill(rows.length + (rows.length === 1 ? ' month' : ' months'), 'Data Points') +
       (hasEUI && rolling12EUI != null
-        ? blPill(rolling12EUI.toFixed(1) + ' kBtu/sf/yr', '12-Mo Site Energy Use Intensity', 'var(--warn)')
+        ? blPill(rolling12EUI.toFixed(1) + ' kBtu/ft² per year', '12-Month Site Energy Use Intensity', 'var(--warn)')
         : '') +
       '</div>';
 
@@ -6457,7 +6457,7 @@ function renderNormPane(pane, m, bills, incl) {
         '</div>' +
         '<div style="overflow-x:auto">' +
         '<table class="ma-tbl" style="margin-bottom:8px">' +
-        '<thead><tr><th>Model</th><th>Raw Intercept</th><th>Bias Correction</th><th style="color:var(--violet)">Adj. Intercept</th><th>Slope</th><th>n</th><th>R²</th><th>Fit</th></tr></thead>' +
+        '<thead><tr><th>Model</th><th>Raw Intercept</th><th>Bias Correction</th><th style="color:var(--violet)">Adjusted Intercept</th><th>Slope</th><th>n</th><th>R²</th><th>Fit</th></tr></thead>' +
         '<tbody>' +
         fmtRow('HDD model', 'HDD', reg.hdd) +
         fmtRow('CDD model', 'CDD', reg.cdd) +
@@ -6485,7 +6485,7 @@ function renderNormPane(pane, m, bills, incl) {
         '">' +
         '<thead><tr>' +
         '<th>Month</th>' +
-        '<th>Cal Days</th>' +
+        '<th>Calendar Days</th>' +
         '<th>' +
         unit +
         '</th>' +
@@ -6499,7 +6499,7 @@ function renderNormPane(pane, m, bills, incl) {
         ddLabel2 +
         '/Day</th>' +
         '<th>Fit (raw)</th>' +
-        '<th style="color:var(--violet)">Fit (adj)</th>' +
+        '<th style="color:var(--violet)">Fit (adjusted)</th>' +
         '</tr></thead>' +
         '<tbody>' +
         debugTableRows +
@@ -6527,7 +6527,7 @@ function renderNormPane(pane, m, bills, incl) {
         '</table>' +
         '</div>' +
         '<div style="font-size:10px;color:var(--text3);margin-top:5px">' +
-        'Σ Fit (adj) should equal Σ ' +
+        'Σ Fit (adjusted) should equal Σ ' +
         unit +
         ' after bias correction. ' +
         'Highlighted ' +
@@ -6549,7 +6549,7 @@ function renderNormPane(pane, m, bills, incl) {
     const warnTip = !hasWeather
       ? '<span style="font-size:11px;color:var(--text3);margin-left:4px">Upload weather CSV to enable</span>'
       : '';
-    const weatherBtnLabel = isElec ? '🌡️ CDD Norm' : '🌡️ HDD Norm';
+    const weatherBtnLabel = isElec ? '🌡️ CDD Normalized' : '🌡️ HDD Normalized';
     const controlBar =
       '<div style="display:flex;align-items:center;gap:8px;margin-bottom:10px;flex-wrap:wrap;border-bottom:1px solid var(--border);padding-bottom:10px">' +
       '<button class="ud-incl-btn" onclick="toggleNormChart()" style="background:var(--s3);border-color:var(--border2);color:var(--text2)">' +
@@ -6678,7 +6678,7 @@ function renderNormPane(pane, m, bills, incl) {
 
     // ── Table col header ──
     const normColHdr =
-      metric === 'weather' ? unit + '/' + weatherDDLabel : metric === 'total' ? unit + '/Mo' : unit + '/Day';
+      metric === 'weather' ? unit + '/' + weatherDDLabel : metric === 'total' ? unit + ' per Month' : unit + '/Day';
 
     // ── Table rows ──
     const tblRows = rows
@@ -6709,7 +6709,7 @@ function renderNormPane(pane, m, bills, incl) {
                   onchange="updateBillWeather('${m.id}','${r.id}','cdd',this.value)"
                   style="width:65px;font-family:var(--mono);font-size:12px;background:var(--s3);border:1px solid var(--border);border-radius:4px;padding:3px 6px;color:var(--text);outline:none"></td>`;
         return `<tr class="${r.isBaseline ? 'baseline-row' : ''}">
-            <td class="lbl">${r.label}${r.estimated ? ' <span title="This month includes a computed kWh estimate — no real bill was on file for part of it. See the Bills tab for the assumption." style="font-size:9px;font-weight:700;text-transform:uppercase;background:var(--amber-dim,rgba(245,158,11,.15));color:var(--amber,#f59e0b);border:1px solid rgba(245,158,11,.35);border-radius:4px;padding:1px 5px;cursor:help">Est.</span>' : ''}</td>
+            <td class="lbl">${r.label}${r.estimated ? ' <span title="This month includes a computed kWh estimate — no real bill was on file for part of it. See the Bills tab for the assumption." style="font-size:9px;font-weight:700;text-transform:uppercase;background:var(--amber-dim,rgba(245,158,11,.15));color:var(--amber,#f59e0b);border:1px solid rgba(245,158,11,.35);border-radius:4px;padding:1px 5px;cursor:help">Estimated</span>' : ''}</td>
             <td class="mono">${r.days}</td>
             ${hddCell}${cddCell}
             <td class="mono" style="color:var(--text2)">${fmtTemp(r.avgTemp)}</td>
@@ -7574,21 +7574,21 @@ function renderBaselinePane(pane, m, bills, incl) {
 
     // Build compact pill strip
     const pills = [
-      { v: blRows.length + ' mo', lbl: 'Period' },
-      { v: avgMo.toLocaleString(undefined, { maximumFractionDigits: 0 }) + ' ' + unit + '/mo', lbl: 'Avg Use' },
-      { v: avg.toFixed(1) + ' ' + unit + '/day', lbl: 'Avg/Day' },
+      { v: blRows.length + (blRows.length === 1 ? ' month' : ' months'), lbl: 'Period' },
+      { v: avgMo.toLocaleString(undefined, { maximumFractionDigits: 0 }) + ' ' + unit + ' per month', lbl: 'Average Use' },
+      { v: avg.toFixed(1) + ' ' + unit + '/day', lbl: 'Average per Day' },
       avgRegrBl != null
         ? {
-            v: avgRegrBl.toLocaleString(undefined, { maximumFractionDigits: 0 }) + ' ' + unit + '/mo',
-            lbl: 'Reg.BL',
+            v: avgRegrBl.toLocaleString(undefined, { maximumFractionDigits: 0 }) + ' ' + unit + ' per month',
+            lbl: 'Normalized Baseline',
             color: 'var(--violet)',
           }
         : null,
       cost > 0 ? { v: '$' + cost.toLocaleString(undefined, { maximumFractionDigits: 0 }), lbl: 'Total Cost' } : null,
       avgHDD != null
-        ? { v: avgHDD.toFixed(0) + (isElec ? ' CDD' : ' HDD'), lbl: 'Avg ' + (isElec ? 'CDD' : 'HDD') }
+        ? { v: avgHDD.toFixed(0) + (isElec ? ' CDD' : ' HDD'), lbl: 'Average ' + (isElec ? 'CDD' : 'HDD') }
         : null,
-      blEUI != null ? { v: blEUI.toFixed(1) + ' kBtu/sf/yr', lbl: 'Site Energy Use Intensity' } : null,
+      blEUI != null ? { v: blEUI.toFixed(1) + ' kBtu/ft² per year', lbl: 'Site Energy Use Intensity' } : null,
       avgRatePerUnit != null
         ? { v: _udFmtRatePill(avgRatePerUnit) + '/' + rp.unit, lbl: 'Blended Rate', color: 'var(--em2)' }
         : null,
@@ -7694,7 +7694,7 @@ function renderBaselinePane(pane, m, bills, incl) {
       const dispUsage = r.regrBaseline != null ? r.regrBaseline : r.usage;
       const dispPerDay = r.regrBaseline != null && r.normDays > 0 ? r.regrBaseline / r.normDays : r.usagePerDay;
       const normTag =
-        r.regrBaseline != null ? ' <span style="font-size:9px;color:var(--violet)">(norm)</span>' : '';
+        r.regrBaseline != null ? ' <span style="font-size:9px;color:var(--violet)">(normalized)</span>' : '';
       return (
         '<label class="bl-period-row" style="cursor:pointer">' +
         '<input type="checkbox" value="' +
@@ -7708,7 +7708,7 @@ function renderBaselinePane(pane, m, bills, incl) {
         '<div style="font-size:12px;font-weight:600;color:var(--text)">' +
         r.label +
         (r.estimated
-          ? ' <span title="This month includes a computed kWh estimate — no real bill was on file for part of it. See the Bills tab for the assumption." style="font-size:9px;font-weight:700;text-transform:uppercase;background:var(--amber-dim,rgba(245,158,11,.15));color:var(--amber,#f59e0b);border:1px solid rgba(245,158,11,.35);border-radius:4px;padding:1px 5px;cursor:help">Est.</span>'
+          ? ' <span title="This month includes a computed kWh estimate — no real bill was on file for part of it. See the Bills tab for the assumption." style="font-size:9px;font-weight:700;text-transform:uppercase;background:var(--amber-dim,rgba(245,158,11,.15));color:var(--amber,#f59e0b);border:1px solid rgba(245,158,11,.35);border-radius:4px;padding:1px 5px;cursor:help">Estimated</span>'
           : '') +
         '</div>' +
         '<div style="font-size:11px;color:var(--text2)">' +
@@ -7723,7 +7723,7 @@ function renderBaselinePane(pane, m, bills, incl) {
         '</div>' +
         '</div>' +
         (checked
-          ? '<span class="bl-badge" style="font-size:10px;background:var(--em-dim);color:var(--em);border:1px solid rgba(0,212,170,.2);border-radius:4px;padding:2px 7px">✓ BL</span>'
+          ? '<span class="bl-badge" style="font-size:10px;background:var(--em-dim);color:var(--em);border:1px solid rgba(0,212,170,.2);border-radius:4px;padding:2px 7px">✓ Baseline</span>'
           : '') +
         '</label>'
       );
@@ -7896,7 +7896,7 @@ function renderBaselinePane(pane, m, bills, incl) {
     '" onclick="saveBaseline(\'' +
     m.id +
     '\')">✅ Save' +
-    (hasBl ? ' (' + blRows.length + ' mo)' : '') +
+    (hasBl ? ' (' + blRows.length + ' months)' : '') +
     '</button>' +
     '<button class="btn btn-ghost btn-sm" style="' +
     (hasBl ? '' : 'display:none;') +
@@ -8068,7 +8068,7 @@ function refreshBaselineStats(mid) {
           'font-size:10px;background:var(--em-dim);color:var(--em);border:1px solid rgba(0,212,170,.2);border-radius:4px;padding:2px 7px';
         label.appendChild(badge);
       }
-      badge.textContent = '✓ BL';
+      badge.textContent = '✓ Baseline';
     } else {
       if (badge) badge.remove();
     }
@@ -8098,21 +8098,21 @@ function refreshBaselineStats(mid) {
     const unit2 = getMeterDisplayUnit(m);
 
     const pills = [
-      { v: blRows.length + ' mo', lbl: 'Period' },
-      { v: avgMo.toLocaleString(undefined, { maximumFractionDigits: 0 }) + ' ' + unit2 + '/mo', lbl: 'Avg Use' },
-      { v: avg.toFixed(1) + ' ' + unit2 + '/day', lbl: 'Avg/Day' },
+      { v: blRows.length + (blRows.length === 1 ? ' month' : ' months'), lbl: 'Period' },
+      { v: avgMo.toLocaleString(undefined, { maximumFractionDigits: 0 }) + ' ' + unit2 + ' per month', lbl: 'Average Use' },
+      { v: avg.toFixed(1) + ' ' + unit2 + '/day', lbl: 'Average per Day' },
       avgRegrBl != null
         ? {
-            v: avgRegrBl.toLocaleString(undefined, { maximumFractionDigits: 0 }) + ' ' + unit2 + '/mo',
-            lbl: 'Reg.BL',
+            v: avgRegrBl.toLocaleString(undefined, { maximumFractionDigits: 0 }) + ' ' + unit2 + ' per month',
+            lbl: 'Normalized Baseline',
             color: 'var(--violet)',
           }
         : null,
       cost > 0 ? { v: '$' + cost.toLocaleString(undefined, { maximumFractionDigits: 0 }), lbl: 'Total Cost' } : null,
       avgHDD != null
-        ? { v: avgHDD.toFixed(0) + (isElec ? ' CDD' : ' HDD'), lbl: 'Avg ' + (isElec ? 'CDD' : 'HDD') }
+        ? { v: avgHDD.toFixed(0) + (isElec ? ' CDD' : ' HDD'), lbl: 'Average ' + (isElec ? 'CDD' : 'HDD') }
         : null,
-      blEUI != null ? { v: blEUI.toFixed(1) + ' kBtu/sf/yr', lbl: 'Site Energy Use Intensity' } : null,
+      blEUI != null ? { v: blEUI.toFixed(1) + ' kBtu/ft² per year', lbl: 'Site Energy Use Intensity' } : null,
       avgRatePerUnit != null
         ? { v: _udFmtRatePill(avgRatePerUnit) + '/' + rp2.unit, lbl: 'Blended Rate', color: 'var(--em2)' }
         : null,
@@ -8144,7 +8144,7 @@ function refreshBaselineStats(mid) {
   if (saveBtn) {
     if (hasBl) {
       saveBtn.style.display = '';
-      saveBtn.textContent = '✅ Save (' + (bl.months || []).length + ' mo)';
+      saveBtn.textContent = '✅ Save (' + (bl.months || []).length + ' months)';
     } else saveBtn.style.display = 'none';
   }
   const toggleBtn = document.getElementById('blPeriodToggleBtn');
@@ -8913,7 +8913,7 @@ function renderBuildingStatsPane(pane, b) {
               ${kwhPerSf != null ? `<div class="bbd-sum-cell"><div class="bbd-sum-lbl">kWh / sf</div><div class="bbd-sum-val c-blue">${kwhPerSf.toFixed(2)}</div></div>` : ''}
               ${utilityCostPerSf != null ? `<div class="bbd-sum-cell"><div class="bbd-sum-lbl">Utility Cost / sf</div><div class="bbd-sum-val c-green">${_udFmtCurrency(utilityCostPerSf)}</div></div>` : ''}
               ${hoursOperated != null ? `<div class="bbd-sum-cell"><div class="bbd-sum-lbl">Hours Operated</div><div class="bbd-sum-val">${hoursOperated.toLocaleString()}</div></div>` : ''}
-              ${avgWattsPerSf != null ? `<div class="bbd-sum-cell"><div class="bbd-sum-lbl">Avg Watts / sf</div><div class="bbd-sum-val c-blue">${avgWattsPerSf.toFixed(2)}</div></div>` : ''}
+              ${avgWattsPerSf != null ? `<div class="bbd-sum-cell"><div class="bbd-sum-lbl">Average Watts per Square Foot</div><div class="bbd-sum-val c-blue">${avgWattsPerSf.toFixed(2)}</div></div>` : ''}
               <div class="bbd-sum-cell" style="min-width:110px">
                 <div class="bbd-sum-lbl">$ / kWh Rate</div>
                 <div class="bbd-rate-block">
@@ -9521,7 +9521,7 @@ function renderMeterDataPane(pane, m, bills, incl) {
               ${kwhPerSf != null ? `<div class="bbd-sum-cell"><div class="bbd-sum-lbl">kWh / sf</div><div class="bbd-sum-val c-blue">${kwhPerSf.toFixed(2)}</div></div>` : ''}
               ${costPerSf != null ? `<div class="bbd-sum-cell"><div class="bbd-sum-lbl">${isElec ? 'Electric Energy' : isGas ? 'Gas' : isPropane ? 'Propane' : 'Utility'} Cost / sf</div><div class="bbd-sum-val c-green">${_udFmtCurrency(costPerSf)}</div></div>` : ''}
               ${hoursOperated != null ? `<div class="bbd-sum-cell"><div class="bbd-sum-lbl">Hours Operated</div><div class="bbd-sum-val">${hoursOperated.toLocaleString()}</div></div>` : ''}
-              ${avgWattsPerSf != null ? `<div class="bbd-sum-cell"><div class="bbd-sum-lbl">Avg Watts / sf</div><div class="bbd-sum-val c-blue">${avgWattsPerSf.toFixed(2)}</div></div>` : ''}
+              ${avgWattsPerSf != null ? `<div class="bbd-sum-cell"><div class="bbd-sum-lbl">Average Watts per Square Foot</div><div class="bbd-sum-val c-blue">${avgWattsPerSf.toFixed(2)}</div></div>` : ''}
               ${elecDolPerSf != null ? `<div class="bbd-sum-cell"><div class="bbd-sum-lbl">Electric $ / sf</div><div class="bbd-sum-val c-orange">${_udFmtCurrency(elecDolPerSf)}</div></div>` : ''}
               ${
                 isElec
@@ -9850,7 +9850,7 @@ function renderMeterDataPane(pane, m, bills, incl) {
             },
             tooltip: {
               callbacks: {
-                label: (ctx) => (ctx.parsed.y != null ? ' Min Hours: ' + ctx.parsed.y.toFixed(2) + ' hrs' : null),
+                label: (ctx) => (ctx.parsed.y != null ? ' Min Hours: ' + ctx.parsed.y.toFixed(2) + ' hours' : null),
               },
             },
           },
@@ -9864,7 +9864,7 @@ function renderMeterDataPane(pane, m, bills, incl) {
               ticks: {
                 color: SharedCharts.textColor(),
                 font: { size: 10 },
-                callback: (v) => v + ' hrs',
+                callback: (v) => v + ' hours',
               },
               grid: { color: 'rgba(255,255,255,0.12)' },
               title: {
@@ -10141,10 +10141,10 @@ function bpApplyToAllBuildings() {
       ' building' +
       (count !== 1 ? 's' : '') +
       ' (CSC ' +
-      (cscMode === 'pct' ? cscPct + '%' : '$' + cscFixed + '/mo') +
+      (cscMode === 'pct' ? cscPct + '%' : '$' + cscFixed + ' per month') +
       ', ' +
       years +
-      ' yr, ' +
+      (years === 1 ? ' year, ' : ' years, ') +
       escPct +
       '% esc)',
     'success',
@@ -10477,7 +10477,7 @@ function bpRecalc() {
               ${_bpWaitYms.length ? `<div style="font-size:11px;color:var(--text2);margin-top:2px">Does not include ${_escHtml(weatherWaitingLabel(_bpWaitYms))}: waiting for weather data</div>` : ''}
             </div>
             ${_showCsc ? `
-            <div style="background:var(--s2);border:1px solid var(--border);border-radius:9px;padding:12px 14px;cursor:pointer" onclick="showFormula(_fml('CSC Compensation','${cscMode === 'pct' ? 'Current Savings × CSC %' : 'Fixed Monthly × 12'}','${cscMode === 'pct' ? $f(annActSav) + ' × ' + (cscPct * 100).toFixed(1) + '% = ' + $f(annCsc) : '$' + cscFixed.toFixed(2) + '/mo × 12 = ' + $f(annCsc)}','<div style=\\'font-size:11px;color:var(--text2)\\'>Mode: ${cscMode === 'pct' ? 'Percentage of Current Savings' : 'Fixed Monthly Cost'}</div>'),event)">
+            <div style="background:var(--s2);border:1px solid var(--border);border-radius:9px;padding:12px 14px;cursor:pointer" onclick="showFormula(_fml('CSC Compensation','${cscMode === 'pct' ? 'Current Savings × CSC %' : 'Fixed Monthly × 12'}','${cscMode === 'pct' ? $f(annActSav) + ' × ' + (cscPct * 100).toFixed(1) + '% = ' + $f(annCsc) : '$' + cscFixed.toFixed(2) + ' per month × 12 = ' + $f(annCsc)}','<div style=\\'font-size:11px;color:var(--text2)\\'>Mode: ${cscMode === 'pct' ? 'Percentage of Current Savings' : 'Fixed Monthly Cost'}</div>'),event)">
               <div style="font-size:10px;color:var(--text2);text-transform:uppercase;letter-spacing:.6px;font-weight:700;margin-bottom:4px">CSC Compensation <span style="font-size:9px;color:var(--em)">ℹ️</span></div>
               <div style="font-size:18px;font-weight:800;font-family:var(--head);color:var(--em2)">${$f(annCsc)}</div>
             </div>
@@ -10946,13 +10946,13 @@ function bspRecalc() {
             <div style="background:var(--s2);border:1px solid var(--border);border-radius:9px;padding:12px 14px">
               <div style="font-size:10px;color:var(--text2);text-transform:uppercase;letter-spacing:.6px;font-weight:700;margin-bottom:4px">Total Projected Savings</div>
               <div style="font-size:18px;font-weight:800;font-family:var(--head);color:var(--em)">${$f(totalSav)}</div>
-              <div style="font-size:11px;color:var(--text2);margin-top:2px">${totalPct} of baseline · ${years} yr${years > 1 ? 's' : ''}</div>
+              <div style="font-size:11px;color:var(--text2);margin-top:2px">${totalPct} of baseline · ${years} year${years > 1 ? 's' : ''}</div>
             </div>
             ${_showCsc ? `
             <div style="background:var(--s2);border:1px solid var(--border);border-radius:9px;padding:12px 14px">
               <div style="font-size:10px;color:var(--text2);text-transform:uppercase;letter-spacing:.6px;font-weight:700;margin-bottom:4px">CSC Cumulative</div>
               <div style="font-size:18px;font-weight:800;font-family:var(--head);color:var(--em2)">${$f(_hasContract ? annBase * cscPct * years : 0)}</div>
-              <div style="font-size:11px;color:var(--text2);margin-top:2px">over ${years} yr${years > 1 ? 's' : ''}</div>
+              <div style="font-size:11px;color:var(--text2);margin-top:2px">over ${years} year${years > 1 ? 's' : ''}</div>
             </div>
             ` : ''}
           </div>
@@ -11224,7 +11224,7 @@ function renderPerfPane(pane, m, bills, incl) {
   // Year filter pills
   const yearPills =
     '<div class="perf-year-pills">' +
-    '<span style="font-size:11px;color:var(--text2);align-self:center;margin-right:4px">View Post-BL:</span>' +
+    '<span style="font-size:11px;color:var(--text2);align-self:center;margin-right:4px">View Post-Baseline:</span>' +
     yearOptions
       .map(
         (y) =>
@@ -11235,7 +11235,7 @@ function renderPerfPane(pane, m, bills, incl) {
           "','" +
           y +
           '\')">' +
-          (y === 'all' ? 'All' : y + ' Yr' + (parseInt(y) > 1 ? 's' : '')) +
+          (y === 'all' ? 'All' : y + ' Year' + (parseInt(y) > 1 ? 's' : '')) +
           '</button>',
       )
       .join('') +
@@ -11591,7 +11591,7 @@ function renderPerfPane(pane, m, bills, incl) {
       insights.push(
         'An estimated <strong>$' +
           annualRatchet.toLocaleString('en-US', { maximumFractionDigits: 0 }) +
-          '/yr</strong> in ratchet charges — billing demand exceeds metered demand in months where the ratchet clause is active. The summer peak sets a demand floor for the following 11 months.',
+          ' per year</strong> in ratchet charges — billing demand exceeds metered demand in months where the ratchet clause is active. The summer peak sets a demand floor for the following 11 months.',
       );
     }
     if (avgLoadFactor != null && avgLoadFactor < 0.3) {
@@ -11715,15 +11715,15 @@ function renderPerfPane(pane, m, bills, incl) {
     ({ '+': '−', '−': '+', '': '' }[savingsSign(v, 0)]) + ' $' + Math.abs(v).toLocaleString(undefined, { maximumFractionDigits: 0 });
   const statsHTML =
     '<div style="display:flex;flex-wrap:wrap;gap:6px;margin-bottom:10px">' +
-    blPill(blAvgMo.toLocaleString('en-US', { maximumFractionDigits: 0 }) + ' ' + unit + '/mo', 'Baseline Avg') +
+    blPill(blAvgMo.toLocaleString('en-US', { maximumFractionDigits: 0 }) + ' ' + unit + ' per month', 'Baseline Average') +
     (blRegrAvgMo != null
       ? blPill(
-          blRegrAvgMo.toLocaleString('en-US', { maximumFractionDigits: 0 }) + ' ' + unit + '/mo',
-          'Normalized Baseline Avg',
+          blRegrAvgMo.toLocaleString('en-US', { maximumFractionDigits: 0 }) + ' ' + unit + ' per month',
+          'Normalized Baseline Average',
           'var(--violet)',
         )
       : '') +
-    blPill(postAvgMo.toLocaleString('en-US', { maximumFractionDigits: 0 }) + ' ' + unit + '/mo', 'Post-BL Avg') +
+    blPill(postAvgMo.toLocaleString('en-US', { maximumFractionDigits: 0 }) + ' ' + unit + ' per month', 'Post-Baseline Average') +
     blPill(
       savingsSign(savPct, 1) + Math.abs(savPct).toFixed(1) + '%',
       savingsSign(savPct, 1) === '−' ? 'Increase' : 'Reduction',
@@ -11735,16 +11735,16 @@ function renderPerfPane(pane, m, bills, incl) {
       : _qtrSavings.total !== null
       ? blPill(
           _savFmtPill(_qtrSavings.total),
-          _qtrSavings.label + ' Savings (' + _qtrSavings.monthsWithData + '/3 mo)',
+          _qtrSavings.label + ' Savings (' + _qtrSavings.monthsWithData + ' of 3 months)',
           savingsSignColor(_qtrSavings.total, 0, 'var(--em)', 'var(--danger)', 'var(--text)'),
         )
       : '') +
     (_qtrSavings.projected !== null && _qtrSavings.monthsWithData < 3 && !_qtrSavings.waiting.length
       ? blPill(_savFmtPill(_qtrSavings.projected), 'Projected ' + _qtrSavings.label + ' Savings', 'var(--warn)')
       : '') +
-    (blEUI != null ? blPill(blEUI.toFixed(1) + ' kBtu/sf/yr', 'Baseline Site Energy Use Intensity') : '') +
+    (blEUI != null ? blPill(blEUI.toFixed(1) + ' kBtu/ft² per year', 'Baseline Site Energy Use Intensity') : '') +
     (rolling12EUI != null
-      ? blPill(rolling12EUI.toFixed(1) + ' kBtu/sf/yr', '12-Mo Site Energy Use Intensity', 'var(--warn)')
+      ? blPill(rolling12EUI.toFixed(1) + ' kBtu/ft² per year', '12-Month Site Energy Use Intensity', 'var(--warn)')
       : '') +
     '</div>';
 
@@ -11790,7 +11790,7 @@ function renderPerfPane(pane, m, bills, incl) {
       '<span style="display:flex;align-items:center;gap:4px"><span style="width:10px;height:10px;background:rgba(100,160,255,0.75);border-radius:2px;display:inline-block"></span>Post-Baseline (Actual)</span>' +
       (hasRegr_p
         ? '<span style="display:flex;align-items:center;gap:4px"><span style="width:10px;height:3px;background:rgba(142,68,173,0.9);border-radius:1px;display:inline-block"></span>Baseline (Normalized)</span>'
-        : '<span style="display:flex;align-items:center;gap:4px"><span style="width:10px;height:3px;background:var(--warn);border-radius:1px;display:inline-block"></span>Baseline Avg</span>') +
+        : '<span style="display:flex;align-items:center;gap:4px"><span style="width:10px;height:3px;background:var(--warn);border-radius:1px;display:inline-block"></span>Baseline Average</span>') +
       '</div>' +
       (isElec && hasPerfKwData
         ? '<div style="font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:.6px;color:var(--text2);margin:16px 0 8px">Actual kW Demand — All Periods</div>' +
@@ -11843,17 +11843,17 @@ function renderPerfPane(pane, m, bills, incl) {
 
     const kpiRow =
       '<div style="display:flex;flex-wrap:wrap;gap:8px;margin-bottom:14px">' +
-      kpiCard('Demand % of Bill', da.demandPct != null ? pct(da.demandPct) : '—', 'trailing 12-mo avg', demPctColor) +
+      kpiCard('Demand % of Bill', da.demandPct != null ? pct(da.demandPct) : '—', 'trailing 12-month average', demPctColor) +
       kpiCard('Peak Demand', da.peakKW != null ? n1(da.peakKW) + ' kW' : '—', peakSub, 'var(--text)') +
       kpiCard(
-        'Avg Load Factor',
+        'Average Load Factor',
         da.avgLoadFactor != null ? pct(da.avgLoadFactor) : '—',
-        'trailing 12-mo avg',
+        'trailing 12-month average',
         lfColor,
       ) +
       kpiCard(
-        'Est. Ratchet Cost',
-        da.annualRatchet > 0 ? nc(da.annualRatchet) + '/yr' : '$0',
+        'Estimated Ratchet Cost',
+        da.annualRatchet > 0 ? nc(da.annualRatchet) + ' per year' : '$0',
         'billed − metered × rate',
         ratchetColor,
       ) +
@@ -11890,7 +11890,7 @@ function renderPerfPane(pane, m, bills, incl) {
       '</div>' +
       '<div>' +
       '<div style="font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:.6px;color:var(--text2);margin-bottom:6px">Peak Demand Trend</div>' +
-      '<div style="font-size:10px;color:var(--text3);margin-bottom:6px">Metered kW · Billed kW (ratchet floor) · Facilities kW (12-mo rolling peak)</div>' +
+      '<div style="font-size:10px;color:var(--text3);margin-bottom:6px">Metered kW · Billed kW (ratchet floor) · Facilities kW (12-month rolling peak)</div>' +
       '<div class="ma-chart-wrap" style="height:220px"><canvas id="demTrendChart"></canvas></div>' +
       '</div>' +
       '<div>' +
@@ -11934,7 +11934,7 @@ function renderPerfPane(pane, m, bills, incl) {
     '<div style="font-size:11px;color:var(--text3);margin-bottom:8px">' +
     (hasRegr_p
       ? 'Baseline = weather-normalized calendar month value · <span style="color:var(--violet)">🔬 R</span> = regression-derived'
-      : 'Baseline = calendar month normalized value (simple avg)') +
+      : 'Baseline = calendar month normalized value (simple average)') +
     '</div>' +
     (filteredPostRows.length && _perfResult.html
       ? _perfResult.html
@@ -12179,7 +12179,7 @@ function drawPerfChart(canvasId, rows, blAvgDay, blAvgMo, colors, unit, bills, i
 
   // Baseline line — purple when regression active, amber dashed when fallback avg
   datasets.push({
-    label: hasRegr ? 'Baseline ' + unit : 'Baseline Avg',
+    label: hasRegr ? 'Baseline ' + unit : 'Baseline Average',
     data: blLineData,
     type: 'line',
     borderColor: hasRegr ? 'rgba(142,68,173,0.9)' : 'rgba(245,158,11,0.9)',
@@ -12210,8 +12210,8 @@ function drawPerfChart(canvasId, rows, blAvgDay, blAvgMo, colors, unit, bills, i
             label: (ctx) => {
               const v = ctx.parsed.y;
               if (v == null) return null;
-              if (ctx.dataset.label === 'Baseline Avg')
-                return ' Baseline avg: ' + (isTotal ? v.toFixed(0) : v.toFixed(2)) + ' ' + yLabel;
+              if (ctx.dataset.label === 'Baseline Average')
+                return ' Baseline average: ' + (isTotal ? v.toFixed(0) : v.toFixed(2)) + ' ' + yLabel;
               if (ctx.dataset.label.startsWith('Baseline ') || ctx.dataset.label.startsWith('Actual '))
                 return (
                   ' ' +
@@ -12558,7 +12558,7 @@ function drawMinimumHoursChart(canvasId, bills) {
             label: (ctx) => {
               const v = ctx.parsed.y;
               if (v == null) return null;
-              return ' Min Hours: ' + v.toFixed(1) + ' hrs';
+              return ' Min Hours: ' + v.toFixed(1) + ' hours';
             },
           },
         },
@@ -12573,7 +12573,7 @@ function drawMinimumHoursChart(canvasId, bills) {
           ticks: {
             color: SharedCharts.textColor(),
             font: { size: 10 },
-            callback: (v) => v + ' hrs',
+            callback: (v) => v + ' hours',
           },
           grid: { color: 'rgba(255,255,255,0.06)' },
           title: { display: true, text: 'Hours', color: SharedCharts.textColor(), font: { size: 10 } },

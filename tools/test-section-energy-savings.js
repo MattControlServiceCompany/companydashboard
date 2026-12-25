@@ -227,7 +227,7 @@ async function costStatsOk(S, pid, mid, label) {
     const stats = {};
     host.querySelectorAll('.sv-cl-stat').forEach((e) => { const sp = e.querySelectorAll('span'); stats[sp[0].textContent.trim()] = sp[1].textContent.trim(); });
     const foot = host.querySelector('tfoot td.sv-cl-num').textContent.trim();
-    return { stats, foot, exp: { total: money(s.gross), inc: money(s.incentive), net: money(s.net), ann: money(s.annual), pay: (() => { const y = (v) => (v == null ? '—' : v.toFixed(1) + ' yrs'); return s.incentive > 0 ? { 'Payback before incentives': y(s.yearsBeforeIncentive), 'Payback after incentives': y(s.years) } : { 'Payback': y(s.years) }; })() } };
+    return { stats, foot, exp: { total: money(s.gross), inc: money(s.incentive), net: money(s.net), ann: money(s.annual), pay: (() => { const y = (v) => (v == null ? '—' : v.toFixed(1) + ' years'); return s.incentive > 0 ? { 'Payback before incentives': y(s.yearsBeforeIncentive), 'Payback after incentives': y(s.years) } : { 'Payback': y(s.years) }; })() } };
   }, { id: pid, m: mid });
   check(r.foot === r.exp.total && r.stats['Total cost'] === r.exp.total && r.stats['Incentive / rebate'] === r.exp.inc && r.stats['Net cost'] === r.exp.net && r.stats['Matrix savings per year'] === r.exp.ann && Object.keys(r.exp.pay).every((k) => r.stats[k] === r.exp.pay[k]) && Object.keys(r.stats).filter((k) => /^Payback/.test(k)).length === Object.keys(r.exp.pay).length,
     label + ' cost line totals on screen ' + JSON.stringify(r.stats) + ' = owner msrCostSummary ' + JSON.stringify(r.exp));
@@ -517,11 +517,11 @@ async function syntheticRun(srv, parts) {
       check(af.length === bf.length + 1 && bf.every((m, i) => sameJson(m, af[i])) && r.otherKeys.length === 0 && r.pBefore.every((p, i) => i === idxOf(r.pBefore, PID_B) || sameJson(p, r.pAfter[i])), 'B + Add Measure: one measure appended, the others and every other project byte-equal');
     }
     // Recalc on the contract project: dollars are frozen, nothing changes (a check 3 on the Recalc button)
-    r = await act(S, () => S.page.click('button:has-text("Recalc $ Savings")'));
-    expectNoChange('B Recalc $ Savings (contract: frozen, no edit)', r);
+    r = await act(S, () => S.page.click('button:has-text("Recalculate $ Savings")'));
+    expectNoChange('B Recalculate $ Savings (contract: frozen, no edit)', r);
     // Recalc on D: every measure total = owner calcMeasureDollars at its rates; only totalDollar paths change
     await openTab(S, PID_D, 'savings');
-    r = await act(S, () => S.page.click('button:has-text("Recalc $ Savings")'));
+    r = await act(S, () => S.page.click('button:has-text("Recalculate $ Savings")'));
     {
       const exp = await S.page.evaluate((id) => getProjSavingsData(id).measures.map((m) => ({ id: m.id, total: calcMeasureDollars(m, measureRatesNow(id, m, (getProjSavingsData(id).blRates || {})[m.bldgId])).total })), PID_D);
       const af = r.pAfter[idxOf(r.pAfter, PID_D)].savingsData.measures;

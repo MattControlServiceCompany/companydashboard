@@ -122,7 +122,7 @@ const WARNINGS = [
     const wide = await read();
     if (!wide.hasGrid) problems.push('no .ef-grid');
     if (wide.oldList) problems.push('old .ef-list / details group still drawn');
-    if (!wide.sections.includes('Account Info') || !wide.sections.includes('Billing Period & Meter') || !wide.sections.includes('Charges'))
+    if (!wide.sections.includes('Account Information') || !wide.sections.includes('Billing Period & Meter') || !wide.sections.includes('Charges'))
       problems.push('section titles missing: ' + JSON.stringify(wide.sections));
     if (!/Extracted values/.test(wide.hdr) || /click/i.test(wide.hdr)) problems.push('title line wrong: ' + wide.hdr);
     if (wide.hint) problems.push('the edit hint or the multi-bill Saves to paragraph is still in the page');

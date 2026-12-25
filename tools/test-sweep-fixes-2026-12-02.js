@@ -153,6 +153,7 @@ const reload = () => vm.runInContext("utilityData['" + CID + "'] = sget('en_util
   });
   vm.runInContext(es.slice(es.indexOf('// formula view begin'), es.indexOf('// formula view end')), sbx);
   vm.runInContext(fnSrc(es, 'svToggleFormula'), sbx);
+  vm.runInContext(fnSrc(read('computations/project-savings.js'), 'psMissingText'), sbx);
   vm.runInContext(fnSrc(es, '_svProposalMeasuresHtml'), sbx);
   const footer = (complete) => {
     sbx.getProjSavings = () => mk(complete);

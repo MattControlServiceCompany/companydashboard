@@ -122,17 +122,17 @@ function _msBinsText(bins) {
   (bins || []).forEach(function (b) { h += b.hours; });
   return (bins || []).length + ' temperature bins, ' + calcNum(h) + ' h';
 }
-// "<btu> Btu / (<Btu per therm> Btu per therm x AFUE <afue>) = <qty> therms / yr" (gas) or "<btu> Btu / <Btu per kWh> Btu per kWh = <qty> kWh / yr" (electric).
+// "<btu> Btu / (<Btu per therm> Btu per therm x AFUE <afue>) = <qty> therms per year" (gas) or "<btu> Btu / <Btu per kWh> Btu per kWh = <qty> kWh per year" (electric).
 function _msBtuToQtyText(btu, qty, gas, afue) {
   return gas
-    ? calcNum(btu) + ' Btu / (' + calcNum(BTU_PER_THERM) + ' Btu per therm x AFUE ' + afue + ') = ' + calcNum(qty) + ' therms / yr'
-    : calcNum(btu) + ' Btu / ' + calcNum(BTU_PER_KWH) + ' Btu per kWh = ' + calcNum(qty) + ' kWh / yr';
+    ? calcNum(btu) + ' Btu / (' + calcNum(BTU_PER_THERM) + ' Btu per therm x AFUE ' + afue + ') = ' + calcNum(qty) + ' therms per year'
+    : calcNum(btu) + ' Btu / ' + calcNum(BTU_PER_KWH) + ' Btu per kWh = ' + calcNum(qty) + ' kWh per year';
 }
 // study = the words of the published case the limit comes from ("minimum airflow 40% to 30%"). The plain sentence says what the limit is and, when
 // it binds (the capped value is below the modeled value), that the limit sets the result.
 // _msCapText = the numeric line (the formula with the real values, ending in its result); _msCapNote = the plain sentence beside it (the step note, never part of the numeric line).
 function _msCapText(heat, base, share, capped, unit) {
-  return 'min(' + calcNum(heat) + ' ' + unit + ', ' + share + ' x heating base ' + calcNum(base || 0) + ' ' + unit + ') = ' + calcNum(capped) + ' ' + unit + ' / yr';
+  return 'min(' + calcNum(heat) + ' ' + unit + ', ' + share + ' x heating base ' + calcNum(base || 0) + ' ' + unit + ') = ' + calcNum(capped) + ' ' + unit + ' per year';
 }
 function _msCapNote(heat, share, capped, study) {
   var binds = capped < heat - 1e-9;
@@ -316,10 +316,10 @@ function _msScale(B, use, modelExisting, saving, unit, name, partScope) {
     factor: factor,
     applied: true,
     steps: [
-      calcStep('Baseline: ' + String(e.label).toLowerCase() + ' of the HVAC Load Estimate', 'the end use of the HVAC Load Estimate', e.annual, unit + ' / yr', calcNum(e.annual) + ' ' + unit + ' / yr (' + e.sourceLabel + ')'),
-      calcStep('Existing use of the model, same inputs', 'the model of this measure with no change made', modelExisting, unit + ' / yr', calcNum(modelExisting) + ' ' + unit + ' / yr'),
+      calcStep('Baseline: ' + String(e.label).toLowerCase() + ' of the HVAC Load Estimate', 'the end use of the HVAC Load Estimate', e.annual, unit + ' per year', calcNum(e.annual) + ' ' + unit + ' per year (' + e.sourceLabel + ')'),
+      calcStep('Existing use of the model, same inputs', 'the model of this measure with no change made', modelExisting, unit + ' per year', calcNum(modelExisting) + ' ' + unit + ' per year'),
       calcStep('Scale factor', 'baseline / existing use of the model', factor, '', calcNum(e.annual) + ' / ' + calcNum(modelExisting) + ' = ' + factorText),
-      calcStep(name.charAt(0).toUpperCase() + name.slice(1) + ', scaled to the baseline', 'saving x scale factor', value, unit + ' / yr', calcNum(saving) + ' ' + unit + ' x ' + factorText + ' = ' + calcNum(value) + ' ' + unit + ' / yr'),
+      calcStep(name.charAt(0).toUpperCase() + name.slice(1) + ', scaled to the baseline', 'saving x scale factor', value, unit + ' per year', calcNum(saving) + ' ' + unit + ' x ' + factorText + ' = ' + calcNum(value) + ' ' + unit + ' per year'),
     ],
   };
 }
@@ -356,7 +356,7 @@ function _msNotMeasuredWhy(e) {
 }
 // The step of a saving that has no HVAC Load Estimate end use to scale to (factor 1: the saving stays as modeled).
 function _msNoScaleStep(saving, unit, name, why) {
-  return calcStep('Scale of the ' + name + ' to the HVAC Load Estimate', 'not scaled: the saving stays as modeled', saving, unit + ' / yr', calcNum(saving) + ' ' + unit + ' x 1 (not scaled: ' + why + ') = ' + calcNum(saving) + ' ' + unit + ' / yr');
+  return calcStep('Scale of the ' + name + ' to the HVAC Load Estimate', 'not scaled: the saving stays as modeled', saving, unit + ' per year', calcNum(saving) + ' ' + unit + ' x 1 (not scaled: ' + why + ') = ' + calcNum(saving) + ' ' + unit + ' per year');
 }
 // Closes one case: caps each use at its base, adds the totals.
 // monthly = { use: { hours: [12], what } } for the uses that follow the weather (2026-12-14: the monthly split of each measure by its own hours; _msMonthHours); a use with none
@@ -463,10 +463,10 @@ function msDspReset(B, qty) {
     ];
     var steps = [
       calcStep('Fan power saved by the cut', '1 - (0.10 + 0.90 x sqrt(1 - cut)^3)', frac, 'share of fan power', '1 - (0.10 + 0.90 x sqrt(1 - ' + calcNum(cut) + ')^3) = ' + calcNum(frac)),
-      calcStep('Baseline fan energy of the counted units', 'sum of kW x hours x part-load fraction', baseSum, 'kWh / yr', 'sum over the ' + units.length + ' counted units of kW x hours x part-load fraction = ' + calcNum(baseSum) + ' kWh / yr'),
-      calcStep('Fan energy saved of the counted units', 'baseline x fraction saved x share of fans', sum, 'kWh / yr', calcNum(baseSum) + ' kWh x ' + calcNum(frac) + ' x share of fans ' + calcNum(_msPick(D.dspPass, i)) + ' = ' + calcNum(sum) + ' kWh / yr'),
+      calcStep('Baseline fan energy of the counted units', 'sum of kW x hours x part-load fraction', baseSum, 'kWh per year', 'sum over the ' + units.length + ' counted units of kW x hours x part-load fraction = ' + calcNum(baseSum) + ' kWh per year'),
+      calcStep('Fan energy saved of the counted units', 'baseline x fraction saved x share of fans', sum, 'kWh per year', calcNum(baseSum) + ' kWh x ' + calcNum(frac) + ' x share of fans ' + calcNum(_msPick(D.dspPass, i)) + ' = ' + calcNum(sum) + ' kWh per year'),
     ].concat(scaledFan.steps, [
-      calcStep('Energy saved', 'fan energy saved (scaled) x covered / counted', kwhSaved, 'kWh / yr', calcNum(scaledFan.value) + ' kWh x ' + calcNum(scale) + ' (covered ' + calcNum(covered) + ' / counted ' + units.length + ') = ' + calcNum(kwhSaved) + ' kWh / yr'),
+      calcStep('Energy saved', 'fan energy saved (scaled) x covered / counted', kwhSaved, 'kWh per year', calcNum(scaledFan.value) + ' kWh x ' + calcNum(scale) + ' (covered ' + calcNum(covered) + ' / counted ' + units.length + ') = ' + calcNum(kwhSaved) + ' kWh per year'),
     ]);
     return _msCase({ fan: kwhSaved }, { fan: fb.kwh }, kwSum * scale, inputs, steps);
   });
@@ -539,7 +539,7 @@ function msSatReset(B, qty) {
     var cool = cr.kwh;
     var inputs = [
       _msIn('Floor area', B.sqft, 'ft2', 'bill', 'the building floor area (utility data)'),
-      _msIn('Design supply airflow', _msDesignCfm(B) * share, 'cfm', 'default', 'floor area / 300 ft2 per ton x 400 cfm per ton (BAS Savings Calc cooling rule)'),
+      _msIn('Design supply airflow', _msDesignCfm(B) * share, 'cfm', 'default', 'floor area / 300 ft2 per ton x 400 cfm per ton (BAS Savings Calculator cooling rule)'),
       _msAvgFlowInput(flow, D),
     ];
     if (!gate.gated) inputs.push(_msInDef('Share of zones in reheat', D.reheatShare, i), _msInDef('Minimum airflow of the zones in reheat', D.mfOld, i), _msReheatEquipmentInput(B, gate));
@@ -551,20 +551,20 @@ function msSatReset(B, qty) {
     if (!gate.gated) inputs.push(_msReheatFuelInput(B));
     inputs.push(_msIn('Cooling COP', B.cop, '', 'default', 'the proposal cooling plant efficiency'));
     var heatCapped = _msReheatCapped(heat, B, hu, MS_SAT_RESET_MAX_HEAT_SHARE);
-    var heatUnit = hu === 'heatGas' ? 'therms / yr' : 'kWh / yr';
+    var heatUnit = hu === 'heatGas' ? 'therms per year' : 'kWh per year';
     var steps = gate.gated
       ? [calcStep('Reheat term left out', 'a terminal reheat term counts only when the data shows reheat equipment', 0, heatUnit, gate.text + ', so the reheat term is left out = 0 ' + heatUnit)]
       : [
-          calcStep('Reheat saved', '1.08 x reheat cfm x dSAT x hours, summed over the bins', reheatBtu, 'Btu / yr', '1.08 x ' + calcNum(cfmReheat) + ' cfm x dSAT (0 to ' + calcNum(satMax - satOld) + ' F) x hours, summed over ' + _msBinsText(B.bins) + ' = ' + calcNum(reheatBtu) + ' Btu / yr'),
+          calcStep('Reheat saved', '1.08 x reheat cfm x dSAT x hours, summed over the bins', reheatBtu, 'Btu per year', '1.08 x ' + calcNum(cfmReheat) + ' cfm x dSAT (0 to ' + calcNum(satMax - satOld) + ' F) x hours, summed over ' + _msBinsText(B.bins) + ' = ' + calcNum(reheatBtu) + ' Btu per year'),
           calcStep('Reheat energy saved', hu === 'heatGas' ? 'Btu / (Btu per therm x AFUE)' : 'Btu / Btu per kWh', heat, heatUnit, _msBtuToQtyText(reheatBtu, heat, hu === 'heatGas', B.afue)),
           calcStep('Reheat energy saved, at most ' + Math.round(MS_SAT_RESET_MAX_HEAT_SHARE * 100) + '% of the heating base', 'min(reheat energy saved, ' + MS_SAT_RESET_MAX_HEAT_SHARE + ' x heating base) (PNNL-21569: SAT reset saves ' + Math.round(MS_SAT_RESET_MAX_HEAT_SHARE * 100) + '% of heating)', heatCapped, heatUnit, _msCapText(heat, B.base[hu], MS_SAT_RESET_MAX_HEAT_SHARE, heatCapped, hu === 'heatGas' ? 'therms' : 'kWh'), _msCapNote(heat, MS_SAT_RESET_MAX_HEAT_SHARE, heatCapped, 'supply air temperature reset')),
           _msNoScaleStep(heatCapped, hu === 'heatGas' ? 'therms' : 'kWh', 'reheat energy saved', 'the model holds only the difference the reset makes, no existing reheat energy'),
         ];
     var scaledCool = _msScale(B, 'cool', crBuilding.existingKwh, cool, 'kWh', 'cooling energy saved');
     steps = steps.concat([
-      calcStep('Cooling coil load saved', '1.08 x cfm x (max(0, t - old supply air temperature) - max(0, t - new supply air temperature)) x hours', coilBtu, 'Btu / yr', '1.08 x ' + calcNum(cfmAvg) + ' cfm x (max(0, t - ' + calcNum(satOld) + ' F) - max(0, t - new supply air temperature)) x hours, summed over ' + _msBinsText(B.bins) + ' = ' + calcNum(coilBtu) + ' Btu / yr'),
-      calcStep('Cooling energy saved', 'Btu / (COP x Btu per kWh)', cool, 'kWh / yr', calcNum(coilBtu) + ' Btu / (COP ' + B.cop + ' x ' + calcNum(BTU_PER_KWH) + ' Btu per kWh) = ' + calcNum(cool) + ' kWh / yr'),
-    ], scaledCool.steps, [calcStep('Fan energy', '0: zones are at minimum airflow below 70 F outdoor, so no airflow penalty and no fan saving', 0, 'kWh / yr', '0 kWh / yr')]);
+      calcStep('Cooling coil load saved', '1.08 x cfm x (max(0, t - old supply air temperature) - max(0, t - new supply air temperature)) x hours', coilBtu, 'Btu per year', '1.08 x ' + calcNum(cfmAvg) + ' cfm x (max(0, t - ' + calcNum(satOld) + ' F) - max(0, t - new supply air temperature)) x hours, summed over ' + _msBinsText(B.bins) + ' = ' + calcNum(coilBtu) + ' Btu per year'),
+      calcStep('Cooling energy saved', 'Btu / (COP x Btu per kWh)', cool, 'kWh per year', calcNum(coilBtu) + ' Btu / (COP ' + B.cop + ' x ' + calcNum(BTU_PER_KWH) + ' Btu per kWh) = ' + calcNum(cool) + ' kWh per year'),
+    ], scaledCool.steps, [calcStep('Fan energy', '0: zones are at minimum airflow below 70 F outdoor, so no airflow penalty and no fan saving', 0, 'kWh per year', '0 kWh per year')]);
     var by = { cool: scaledCool.value };
     by[hu] = heatCapped;
     var base = { cool: B.base.cool };
@@ -614,9 +614,9 @@ function msEconomizer(B, qty) {
     var ecoBins = B.bins.filter(function (b) { return b.t >= balance && b.t < limit; }); // display only: the bins the sum covers
     var inputs = [
       _msIn('Floor area', B.sqft, 'ft2', 'bill', 'the building floor area (utility data)'),
-      _msIn('Design supply airflow', _msDesignCfm(B) * share, 'cfm', 'default', 'floor area / 300 ft2 per ton x 400 cfm per ton (BAS Savings Calc cooling rule)'),
+      _msIn('Design supply airflow', _msDesignCfm(B) * share, 'cfm', 'default', 'floor area / 300 ft2 per ton x 400 cfm per ton (BAS Savings Calculator cooling rule)'),
       _msAvgFlowInput(flow, D),
-      _msIn('Outdoor air share of the supply air', fOa, 'share', 'default', 'outdoor air 0.1 cfm per ft2 (BAS Savings Calc rule) / design supply airflow'),
+      _msIn('Outdoor air share of the supply air', fOa, 'share', 'default', 'outdoor air 0.1 cfm per ft2 (BAS Savings Calculator rule) / design supply airflow'),
       _msInDef('Return air temperature', D.returnTemp, i),
       _msIn('Supply air now', sat, D.satOld.unit, supply.level, supply.src),
       _msInDef('Economizer high limit', D.ecoLimit, i),
@@ -625,8 +625,8 @@ function msEconomizer(B, qty) {
     ];
     var scaled = _msScale(B, 'cool', existingKwh, cool, 'kWh', 'cooling energy saved');
     var steps = [
-      calcStep('Coil load removed', '1.08 x cfm x ((Tmix - SAT) - max(0, t - SAT)) x hours, bins from the balance point to the high limit', coilBtu, 'Btu / yr', '1.08 x ' + calcNum(cfmAvg) + ' cfm x ((Tmix - ' + calcNum(sat) + ' F) - max(0, t - ' + calcNum(sat) + ' F)) x hours, Tmix = ' + tRa + ' F - ' + calcNum(fOa) + ' x (' + tRa + ' F - t), summed over the ' + _msBinsText(ecoBins) + ' from ' + calcNum(balance) + ' F to ' + limit + ' F = ' + calcNum(coilBtu) + ' Btu / yr'),
-      calcStep('Cooling energy saved', 'Btu / (COP x Btu per kWh)', cool, 'kWh / yr', calcNum(coilBtu) + ' Btu / (COP ' + B.cop + ' x ' + calcNum(BTU_PER_KWH) + ' Btu per kWh) = ' + calcNum(cool) + ' kWh / yr'),
+      calcStep('Coil load removed', '1.08 x cfm x ((Tmix - SAT) - max(0, t - SAT)) x hours, bins from the balance point to the high limit', coilBtu, 'Btu per year', '1.08 x ' + calcNum(cfmAvg) + ' cfm x ((Tmix - ' + calcNum(sat) + ' F) - max(0, t - ' + calcNum(sat) + ' F)) x hours, Tmix = ' + tRa + ' F - ' + calcNum(fOa) + ' x (' + tRa + ' F - t), summed over the ' + _msBinsText(ecoBins) + ' from ' + calcNum(balance) + ' F to ' + limit + ' F = ' + calcNum(coilBtu) + ' Btu per year'),
+      calcStep('Cooling energy saved', 'Btu / (COP x Btu per kWh)', cool, 'kWh per year', calcNum(coilBtu) + ' Btu / (COP ' + B.cop + ' x ' + calcNum(BTU_PER_KWH) + ' Btu per kWh) = ' + calcNum(cool) + ' kWh per year'),
     ].concat(scaled.steps);
     var ecoHours = _msMonthHours(B, function (t) { return t >= balance && t < limit; }, 'hours of the typical year with outdoor temperature from ' + calcNum(balance) + ' F to ' + limit + ' F');
     return _msCase({ cool: scaled.value }, { cool: B.base.cool }, 0, inputs, steps, ecoHours ? { cool: ecoHours } : {});
@@ -687,7 +687,7 @@ function msDemandCtrl(B, qty) {
       if (b.t > B.coolTargetF) hoursCool += b.hours;
     });
     var inputs = [
-      _msIn('Outdoor air at design', oa, 'cfm', 'default', 'floor area x 0.1 cfm per ft2 (BAS Savings Calc rule) x air handlers covered / air handlers'),
+      _msIn('Outdoor air at design', oa, 'cfm', 'default', 'floor area x 0.1 cfm per ft2 (BAS Savings Calculator rule) x air handlers covered / air handlers'),
       _msInDef('Per-person share of the outdoor air', D.dcvPerPerson, i),
       _msInDef('Average occupancy', D.dcvOcc, i),
       _msIn('Heating setpoint (indoor target)', B.heatTargetF, 'F', 'default', 'the outdoor air is heated to this temperature'),
@@ -698,8 +698,8 @@ function msDemandCtrl(B, qty) {
     ];
     var steps = [
       calcStep('Outdoor air saved', 'design outdoor air x per-person share x (1 - occupancy)', r.cfm_saved, 'cfm', calcNum(oa) + ' cfm x ' + calcNum(_msPick(D.dcvPerPerson, i)) + ' x (1 - ' + calcNum(_msPick(D.dcvOcc, i)) + ') = ' + calcNum(r.cfm_saved) + ' cfm'),
-      calcStep('Heating energy saved', 'hourly model, existing minus new: 1.08 x cfm x (heating target - outdoor temperature) x ventilation fraction x hours, / (Btu per therm x AFUE)', heat, B.heatFuel === 'gas' ? 'therms / yr' : 'kWh / yr', '1.08 x ' + calcNum(r.cfm_saved) + ' cfm x (' + B.heatTargetF + ' F - outdoor temperature) x ventilation fraction x hours, summed over the ' + calcNum(hoursHeat) + ' h below ' + B.heatBalanceF + ' F = ' + _msBtuToQtyText(heatBtu, heat, B.heatFuel === 'gas', B.afue)),
-      calcStep('Cooling energy saved', 'hourly model, existing minus new: 4.5 x cfm x |base enthalpy - outdoor enthalpy| x ventilation fraction x hours / 12,000 x kW per ton', r.cool_kwh_saved, 'kWh / yr', '4.5 x ' + calcNum(r.cfm_saved) + ' cfm x |base enthalpy - outdoor enthalpy| x ventilation fraction x hours, summed over the ' + calcNum(hoursCool) + ' h above ' + B.coolTargetF + ' F, / 12,000 x kW per ton (COP ' + B.cop + ') = ' + calcNum(r.cool_kwh_saved) + ' kWh / yr'),
+      calcStep('Heating energy saved', 'hourly model, existing minus new: 1.08 x cfm x (heating target - outdoor temperature) x ventilation fraction x hours, / (Btu per therm x AFUE)', heat, B.heatFuel === 'gas' ? 'therms per year' : 'kWh per year', '1.08 x ' + calcNum(r.cfm_saved) + ' cfm x (' + B.heatTargetF + ' F - outdoor temperature) x ventilation fraction x hours, summed over the ' + calcNum(hoursHeat) + ' h below ' + B.heatBalanceF + ' F = ' + _msBtuToQtyText(heatBtu, heat, B.heatFuel === 'gas', B.afue)),
+      calcStep('Cooling energy saved', 'hourly model, existing minus new: 4.5 x cfm x |base enthalpy - outdoor enthalpy| x ventilation fraction x hours / 12,000 x kW per ton', r.cool_kwh_saved, 'kWh per year', '4.5 x ' + calcNum(r.cfm_saved) + ' cfm x |base enthalpy - outdoor enthalpy| x ventilation fraction x hours, summed over the ' + calcNum(hoursCool) + ' h above ' + B.coolTargetF + ' F, / 12,000 x kW per ton (COP ' + B.cop + ') = ' + calcNum(r.cool_kwh_saved) + ' kWh per year'),
     ].concat(scaledHeat.steps, scaledCool.steps);
     var by = { cool: scaledCool.value };
     by[hu] = scaledHeat.value;
@@ -772,13 +772,13 @@ function msTerminalMinFlow(B, qty) {
     var heatCapped = _msReheatCapped(scaledHeat.value, B, hu, MS_MIN_FLOW_MAX_HEAT_SHARE);
     var steps = [
       calcStep('Reheat airflow no longer delivered', 'boxes with a reheat point x box cfm x (old minimum - new minimum) x share in reheat', dCfm, 'cfm', calcNum(reheatCovered) + ' boxes with a reheat point x ' + calcNum(boxCfm) + ' cfm x (' + calcNum(mOld) + ' - ' + calcNum(mNew) + ') x ' + calcNum(inReheat) + ' = ' + calcNum(dCfm) + ' cfm'),
-      calcStep('Reheat saved', '1.08 x delta cfm x rise x hours', heatBtu, 'Btu / yr', '1.08 x ' + calcNum(dCfm) + ' cfm x ' + calcNum(rise) + ' F x ' + calcNum(hours) + ' h = ' + calcNum(heatBtu) + ' Btu / yr'),
-      calcStep('Reheat energy saved', hu === 'heatGas' ? 'Btu / (Btu per therm x AFUE)' : 'Btu / Btu per kWh', heat, hu === 'heatGas' ? 'therms / yr' : 'kWh / yr', _msBtuToQtyText(heatBtu, heat, hu === 'heatGas', B.afue)),
+      calcStep('Reheat saved', '1.08 x delta cfm x rise x hours', heatBtu, 'Btu per year', '1.08 x ' + calcNum(dCfm) + ' cfm x ' + calcNum(rise) + ' F x ' + calcNum(hours) + ' h = ' + calcNum(heatBtu) + ' Btu per year'),
+      calcStep('Reheat energy saved', hu === 'heatGas' ? 'Btu / (Btu per therm x AFUE)' : 'Btu / Btu per kWh', heat, hu === 'heatGas' ? 'therms per year' : 'kWh per year', _msBtuToQtyText(heatBtu, heat, hu === 'heatGas', B.afue)),
     ].concat(scaledHeat.steps, [
-      calcStep('Reheat energy saved, at most ' + Math.round(MS_MIN_FLOW_MAX_HEAT_SHARE * 100) + '% of the heating base', 'min(reheat energy saved (scaled), ' + MS_MIN_FLOW_MAX_HEAT_SHARE + ' x heating base) (PNNL-21569: minimum airflow 40% to 30% saves ' + Math.round(MS_MIN_FLOW_MAX_HEAT_SHARE * 100) + '% of heating)', heatCapped, hu === 'heatGas' ? 'therms / yr' : 'kWh / yr', _msCapText(scaledHeat.value, B.base[hu], MS_MIN_FLOW_MAX_HEAT_SHARE, heatCapped, hu === 'heatGas' ? 'therms' : 'kWh'), _msCapNote(scaledHeat.value, MS_MIN_FLOW_MAX_HEAT_SHARE, heatCapped, 'minimum airflow 40% to 30%')),
-      calcStep('Fan energy saved', 'fan kW x (fan power fraction at old minimum - at new minimum) x hours', fan, 'kWh / yr', calcNum(fanKw) + ' kW x (fan power fraction at ' + calcNum(mOld) + ' minus at ' + calcNum(mNew) + (fanKw * hours > 0 ? ' = ' + calcNum(fan / (fanKw * hours)) : '') + ') x ' + calcNum(hours) + ' h = ' + calcNum(fan) + ' kWh / yr'),
+      calcStep('Reheat energy saved, at most ' + Math.round(MS_MIN_FLOW_MAX_HEAT_SHARE * 100) + '% of the heating base', 'min(reheat energy saved (scaled), ' + MS_MIN_FLOW_MAX_HEAT_SHARE + ' x heating base) (PNNL-21569: minimum airflow 40% to 30% saves ' + Math.round(MS_MIN_FLOW_MAX_HEAT_SHARE * 100) + '% of heating)', heatCapped, hu === 'heatGas' ? 'therms per year' : 'kWh per year', _msCapText(scaledHeat.value, B.base[hu], MS_MIN_FLOW_MAX_HEAT_SHARE, heatCapped, hu === 'heatGas' ? 'therms' : 'kWh'), _msCapNote(scaledHeat.value, MS_MIN_FLOW_MAX_HEAT_SHARE, heatCapped, 'minimum airflow 40% to 30%')),
+      calcStep('Fan energy saved', 'fan kW x (fan power fraction at old minimum - at new minimum) x hours', fan, 'kWh per year', calcNum(fanKw) + ' kW x (fan power fraction at ' + calcNum(mOld) + ' minus at ' + calcNum(mNew) + (fanKw * hours > 0 ? ' = ' + calcNum(fan / (fanKw * hours)) : '') + ') x ' + calcNum(hours) + ' h = ' + calcNum(fan) + ' kWh per year'),
     ], scaledFan.steps, [
-      calcStep('Cooling energy', '0: the air is cooled only in free-cooling hours, no mechanical cooling credited', 0, 'kWh / yr', '0 kWh / yr'),
+      calcStep('Cooling energy', '0: the air is cooled only in free-cooling hours, no mechanical cooling credited', 0, 'kWh per year', '0 kWh per year'),
     ]);
     var by = { fan: scaledFan.value };
     by[hu] = heatCapped;
@@ -822,7 +822,7 @@ function msPumpDpReset(B, plant) {
     });
     var inputs = [
       _msIn('Floor area', B.sqft, 'ft2', 'bill', 'the building floor area (utility data)'),
-      _msIn('Pump flow', gpm, 'gpm', 'default', 'floor area x 30 Btu/h / (500 x water temperature difference): the BAS Savings Calc capacity rule; the matrix holds no pump gpm'),
+      _msIn('Pump flow', gpm, 'gpm', 'default', 'floor area x 30 Btu/h / (500 x water temperature difference): the BAS Savings Calculator capacity rule; the matrix holds no pump gpm'),
       _msInDef(plant === 'hw' ? 'Water temperature difference' : 'Chilled water temperature difference', dtDef, i),
       _msInDef('System head', D.pumpHead, i),
       _msInDef('Pump efficiency', D.pumpEff, i),
@@ -833,9 +833,9 @@ function msPumpDpReset(B, plant) {
     var pumpHoursText = Number(calcNum(hours).replace(/,/g, ''));
     var kwText = _msKwText(r.kw_design, function (v) { return v * r.saved_fraction * pumpHoursText; }, r.savings_kwh);
     var steps = [
-      calcStep('Pump power at design', 'gpm x head / (pump constant x pump eff) x kW per hp / motor eff', r.kw_design, 'kW', calcNum(gpm) + ' gpm x ' + calcNum(_msPick(D.pumpHead, i)) + ' ft / (3,960 x ' + calcNum(_msPick(D.pumpEff, i)) + ') x ' + calcNum(KW_PER_HP) + ' kW per hp / ' + calcNum(_msPick(D.motorEff, i)) + ' = ' + calcNum(r.kw_design) + ' kW'),
+      calcStep('Pump power at design', 'gpm x head / (pump constant x pump efficiency) x kW per hp / motor efficiency', r.kw_design, 'kW', calcNum(gpm) + ' gpm x ' + calcNum(_msPick(D.pumpHead, i)) + ' ft / (3,960 x ' + calcNum(_msPick(D.pumpEff, i)) + ') x ' + calcNum(KW_PER_HP) + ' kW per hp / ' + calcNum(_msPick(D.motorEff, i)) + ' = ' + calcNum(r.kw_design) + ' kW'),
       calcStep('Speed after the reset', 'sqrt(1 - cut)', speed, 'share of full speed', 'sqrt(1 - ' + calcNum(cut) + ') = ' + calcNum(speed)),
-      calcStep('Energy saved', 'kW x (1 - speed^3) x hours', r.savings_kwh, 'kWh / yr', kwText + ' kW x (1 - ' + calcNum(speed) + '^3) x ' + calcNum(hours) + ' h = ' + calcNum(r.savings_kwh) + ' kWh / yr'),
+      calcStep('Energy saved', 'kW x (1 - speed^3) x hours', r.savings_kwh, 'kWh per year', kwText + ' kW x (1 - ' + calcNum(speed) + '^3) x ' + calcNum(hours) + ' h = ' + calcNum(r.savings_kwh) + ' kWh per year'),
       _msNoScaleStep(r.savings_kwh, 'kWh', 'pump energy saved', 'the HVAC Load Estimate has no pump end use'),
     ];
     var by = {};
@@ -880,7 +880,7 @@ function msPowerMeter(B) {
       _msIn('Demand cost at the full kW, 12 months', charge, '$', 'trend', 'the electric bills of the building: Actual kW x the demand rate of each month'),
       _msIn('Share of the demand cut', MS_DEMAND_LIMIT_SHARE, 'share', 'default', 'LBNL-3643E (Kiliccote, Piette, Mathieu, Parrish, 2010): commercial buildings reduce peak demand 5 to 15 percent; the low end, because the study measured events, not a monthly limit'),
     ];
-    var steps = [calcStep('Demand limiting saving', 'sum over the 12 months of (Actual kW x demand rate) x share cut', total, '$ / yr', calcNum(charge) + ' x ' + calcNum(MS_DEMAND_LIMIT_SHARE) + ' = ' + calcNum(total))];
+    var steps = [calcStep('Demand limiting saving', 'sum over the 12 months of (Actual kW x demand rate) x share cut', total, '$ per year', calcNum(charge) + ' x ' + calcNum(MS_DEMAND_LIMIT_SHARE) + ' = ' + calcNum(total))];
     var out = _msCase({}, {}, 0, inputs, steps, {});
     out.demandUsd = total;
     out.demandUsd12 = usd12.slice();
@@ -917,7 +917,7 @@ function msLightingOccupancy(B, qty) {
     var occKwText = _msKwText(r.total_kw, function (v) { return v * inp.scheduled_hours * (r.vacancy_pct_used / 100) * (inp.control_factor / 100); }, r.savings_kwh);
     var steps = [
       calcStep('Controlled load', 'watts x fixtures x spaces / 1,000', r.total_kw, 'kW', calcNum(inp.fixture_watts) + ' W x ' + calcNum(inp.fixtures_per_space) + ' fixtures x ' + calcNum(spaces) + ' spaces / 1,000 = ' + calcNum(r.total_kw) + ' kW'),
-      calcStep('Energy saved', 'controlled kW x scheduled hours x vacancy x control factor', r.savings_kwh, 'kWh / yr', occKwText + ' kW x ' + calcNum(inp.scheduled_hours) + ' h x vacancy ' + calcNum(r.vacancy_pct_used) + '% x control effectiveness ' + calcNum(inp.control_factor) + '% = ' + calcNum(r.savings_kwh) + ' kWh / yr'),
+      calcStep('Energy saved', 'controlled kW x scheduled hours x vacancy x control factor', r.savings_kwh, 'kWh per year', occKwText + ' kW x ' + calcNum(inp.scheduled_hours) + ' h x vacancy ' + calcNum(r.vacancy_pct_used) + '% x control effectiveness ' + calcNum(inp.control_factor) + '% = ' + calcNum(r.savings_kwh) + ' kWh per year'),
       _msNoScaleStep(r.savings_kwh, 'kWh', 'lighting energy saved', 'the HVAC Load Estimate has no lighting end use, because non-HVAC electric holds lighting, plug loads and other loads together'),
     ];
     return _msCase({ lightInt: r.savings_kwh }, { lightInt: r.total_kw * inp.scheduled_hours }, r.demand_savings_kw, inputs, steps);
@@ -936,7 +936,7 @@ function msLightingPhotocell(B, qty) {
     var kw = (w * n) / 1000;
     var inputs = [_msInDef('Watts of one photocell circuit', D.photoWatts, i), _msInDef('Daylight hours the lights stay on', D.photoHours, i), _msIn('Photocells', n, 'circuits', 'estimate', '')];
     var steps = [
-      calcStep('Energy saved', 'watts x photocells / 1,000 x daylight hours left on', kw * h, 'kWh / yr', calcNum(w) + ' W x ' + calcNum(n) + ' photocells / 1,000 x ' + calcNum(h) + ' h = ' + calcNum(kw * h) + ' kWh / yr'),
+      calcStep('Energy saved', 'watts x photocells / 1,000 x daylight hours left on', kw * h, 'kWh per year', calcNum(w) + ' W x ' + calcNum(n) + ' photocells / 1,000 x ' + calcNum(h) + ' h = ' + calcNum(kw * h) + ' kWh per year'),
       _msNoScaleStep(kw * h, 'kWh', 'lighting energy saved', 'the HVAC Load Estimate has no lighting end use, because non-HVAC electric holds lighting, plug loads and other loads together'),
     ];
     return _msCase({ lightExt: kw * h }, { lightExt: kw * (8760 - MS_DAYLIGHT_HOURS + h) }, 0, inputs, steps);
@@ -1034,8 +1034,8 @@ function msZoneConditioning(B, which) {
     var steps = [
       calcStep('Heating degree-hours', 'sum over the hours of (heating setpoint - offset - outdoor temperature), now and proposed', heatCur, 'F h', calcNum(heatCur) + ' F h now, ' + calcNum(_msSum12(prop.heat)) + ' F h proposed'),
       calcStep('Cooling degree-hours', 'sum over the hours of (outdoor temperature - (cooling setpoint - offset)), now and proposed', coolCur, 'F h', calcNum(coolCur) + ' F h now, ' + calcNum(_msSum12(prop.cool)) + ' F h proposed'),
-      calcStep('Heating energy saved', 'heating base x share changed x (1 - proposed / now degree-hours)', heatSaved, _msHeatUnit(B) + ' / yr', calcNum(heatBase) + ' x ' + calcNum(frac) + ' x (1 - ' + calcNum(heatRatio) + ') = ' + calcNum(heatSaved)),
-      calcStep('Cooling energy saved', 'cooling base x share changed x (1 - proposed / now degree-hours)', coolSaved, 'kWh / yr', calcNum(coolBase) + ' x ' + calcNum(frac) + ' x (1 - ' + calcNum(coolRatio) + ') = ' + calcNum(coolSaved)),
+      calcStep('Heating energy saved', 'heating base x share changed x (1 - proposed / now degree-hours)', heatSaved, _msHeatUnit(B) + ' per year', calcNum(heatBase) + ' x ' + calcNum(frac) + ' x (1 - ' + calcNum(heatRatio) + ') = ' + calcNum(heatSaved)),
+      calcStep('Cooling energy saved', 'cooling base x share changed x (1 - proposed / now degree-hours)', coolSaved, 'kWh per year', calcNum(coolBase) + ' x ' + calcNum(frac) + ' x (1 - ' + calcNum(coolRatio) + ') = ' + calcNum(coolSaved)),
     ];
     var by = { cool: coolSaved };
     by[hu] = heatSaved;

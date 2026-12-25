@@ -55,7 +55,7 @@ function egfxRedrawTrendChart(projId) {
       unit: '$',
       get: (y) => (y.elecCost != null || y.gasCost != null ? (y.elecCost || 0) + (y.gasCost || 0) : null),
     },
-    eui: { unit: 'kBtu/ft²/yr', get: (y) => (y.euiSite != null ? y.euiSite : null) },
+    eui: { unit: 'kBtu/ft² per year', get: (y) => (y.euiSite != null ? y.euiSite : null) },
   };
   const m = METRIC_MAP[metric] || METRIC_MAP.kwh;
 
@@ -1539,7 +1539,7 @@ function egfxRefresh(projId) {
       ';font-size:10px">' +
       arrow +
       Math.abs(pct).toFixed(1) +
-      '% vs BL ' +
+      '% vs baseline ' +
       bl.toFixed(1) +
       '</span>'
     );
@@ -1857,10 +1857,10 @@ function egfxRefresh(projId) {
                       const diff = blEui > 0 ? ((yeui - blEui) / blEui) * 100 : 0;
                       const isBl = blYears.has(y);
                       const projLabel = isPartial
-                        ? ' <span style="font-size:9px;color:var(--text3)">(' + moCount + ' mo, annualized)</span>'
+                        ? ' <span style="font-size:9px;color:var(--text3)">(' + moCount + ' months, annualized)</span>'
                         : '';
                       return `<tr${isBl ? ' style="background:rgba(59,130,246,0.05)"' : ''}>
-                      <td style="font-weight:600">${y}${isBl ? ' <span style="font-size:10px;color:var(--accent)">(BL)</span>' : ''}${projLabel}</td>
+                      <td style="font-weight:600">${y}${isBl ? ' <span style="font-size:10px;color:var(--accent)">(Baseline)</span>' : ''}${projLabel}</td>
                       <td style="text-align:right;font-family:var(--mono)">${Math.round(ykwh).toLocaleString()}${isPartial ? '*' : ''}</td>
                       <td style="text-align:right;font-family:var(--mono)">${ykw.toFixed(1)}</td>
                       <td style="text-align:right;font-family:var(--mono)">${Math.round(ygas).toLocaleString()}${isPartial ? '*' : ''}</td>
@@ -1946,7 +1946,7 @@ function egfxRefresh(projId) {
                               '">' +
                               r.y +
                               (r.bPartial
-                                ? ' <span style="font-size:8px;color:var(--text3)">(' + r.moCount + 'mo)</span>'
+                                ? ' <span style="font-size:8px;color:var(--text3)">(' + r.moCount + ' months)</span>'
                                 : '') +
                               '</td>' +
                               '<td style="' +
@@ -2137,7 +2137,7 @@ function egfxRefresh(projId) {
       const chartH = Math.max(120, benchRows.length * 40 + 40);
       return `<div class="card" style="padding:14px;margin-top:12px">
               <div style="font-size:12px;font-weight:700;color:var(--text2);margin-bottom:4px">📊 <span title="Site Energy Use Intensity: yearly energy use per square foot, in kBtu">Site EUI</span> Benchmark — Your Buildings vs <span title="Commercial Buildings Energy Consumption Survey">CBECS</span> National Median</div>
-              <div style="font-size:10px;color:var(--text3);margin-bottom:8px">kBtu/ft²/yr · rolling 12-month data · buildings without sqft are excluded</div>
+              <div style="font-size:10px;color:var(--text3);margin-bottom:8px">kBtu/ft² per year · rolling 12-month data · buildings without floor area are excluded</div>
               <div style="position:relative;height:${chartH}px"><canvas id="${benchCanvasId}"></canvas></div>
             </div>`;
     })()}${(() => {
@@ -2214,7 +2214,7 @@ function egfxRefresh(projId) {
                         (r) => `<tr>
                         <td style="font-weight:600;white-space:nowrap">${r.name}</td>
                         <td style="text-align:right;font-family:var(--mono)">${r.yearBuilt || '—'}</td>
-                        <td style="text-align:right;font-family:var(--mono)">${r.age != null ? r.age + ' yrs' : '—'}</td>
+                        <td style="text-align:right;font-family:var(--mono)">${r.age != null ? r.age + (r.age === 1 ? ' year' : ' years') : '—'}</td>
                         <td style="font-size:11px;color:var(--text2)">${r.latest ? r.latest.estarPropertyType || '—' : '—'}</td>
                         <td style="text-align:right;font-family:var(--mono)">${r.latest ? r.latest.year : '—'}</td>
                         <td style="text-align:right;font-family:var(--mono)">${r.latest && r.latest.benchmarkMedianEui != null ? r.latest.benchmarkMedianEui.toFixed(1) : '—'}</td>
@@ -2367,7 +2367,7 @@ function egfxRefresh(projId) {
                 bRows.length > 1
                   ? `<div style="margin-top:12px;font-size:10px;color:var(--text3)">
                 <strong style="color:var(--text2)">Key:</strong>
-                Site EUI = Site Energy Use Intensity, kBtu/ft²/yr (energy at the meter) · CBECS = DOE Commercial Buildings Energy Consumption Survey national median ·
+                Site EUI = Site Energy Use Intensity, kBtu/ft² per year (energy at the meter) · CBECS = DOE Commercial Buildings Energy Consumption Survey national median ·
                 EnergyStar = Score 75 threshold (minimum for certification) ·
                 Percentile = estimated position in CBECS distribution ·
                 $/ft² = annual energy cost per square foot · Trend = rolling 12-month Site EUI vs baseline Site EUI
@@ -2650,8 +2650,8 @@ function egfxExport(projId) {
   lines.push('KPI,Value');
   const kpis = [
     [`egfx-blEui-${projId}`, 'Baseline Energy Use Intensity'],
-    [`egfx-curEui-${projId}`, 'Rolling 12-mo Energy Use Intensity'],
-    [`egfx-estarScore-${projId}`, 'Est. ENERGY STAR Score'],
+    [`egfx-curEui-${projId}`, 'Rolling 12-month Energy Use Intensity'],
+    [`egfx-estarScore-${projId}`, 'Estimated ENERGY STAR Score'],
     [`egfx-projSav-${projId}`, 'Projected Savings'],
     [`egfx-curSav-${projId}`, 'Current Savings'],
   ];
@@ -3628,8 +3628,8 @@ function _basRenderTable(rows) {
   var thead =
     '<tr>' +
     '<th>Location</th><th class="num">Zone Temperature</th><th class="num">Heating Setpoint</th><th class="num">Cooling Setpoint</th>' +
-    '<th class="num">Def Heating Setpoint</th><th class="num">Def Cooling Setpoint</th><th class="num">Setpoint Adj</th>' +
-    '<th class="num">Zone CO2</th><th class="num">RA CO2</th><th class="num">Zone Hum</th>' +
+    '<th class="num">Default Heating Setpoint</th><th class="num">Default Cooling Setpoint</th><th class="num">Setpoint Adjustment</th>' +
+    '<th class="num">Zone CO2</th><th class="num">Return Air CO2</th><th class="num">Zone Humidity</th>' +
     '<th>Zone State</th><th class="num">Flow Setpoint</th><th class="num">Heat%</th><th class="num">Cool%</th>' +
     '<th class="num">Supply Air Temperature</th><th>Building</th><th>Control Program</th></tr>';
 
@@ -3705,20 +3705,20 @@ function _basRenderAnalysis(buildings) {
         ' <span style="font-weight:400;font-size:11px;color:var(--text3)">(' +
         b.count +
         ' zones)</span></h4>' +
-        row('Avg Heating SP', b.avgHeatSP, '°F') +
-        row('Avg Cooling SP', b.avgCoolSP, '°F') +
-        row('Avg Default Heat SP', b.avgDefHeatSP, '°F') +
-        row('Avg Default Cool SP', b.avgDefCoolSP, '°F') +
-        row('Avg Zone Temp', b.avgZoneTemp, '°F') +
-        row('Avg SP Adjustment', b.avgSPAdj) +
-        row('Avg Zone CO2', b.avgCO2, ' ppm') +
-        row('Avg RA CO2', b.avgRACO2, ' ppm') +
-        row('Avg Zone Humidity', b.avgHum, '%') +
+        row('Average Heating Setpoint', b.avgHeatSP, '°F') +
+        row('Average Cooling Setpoint', b.avgCoolSP, '°F') +
+        row('Average Default Heating Setpoint', b.avgDefHeatSP, '°F') +
+        row('Average Default Cooling Setpoint', b.avgDefCoolSP, '°F') +
+        row('Average Zone Temperature', b.avgZoneTemp, '°F') +
+        row('Average Setpoint Adjustment', b.avgSPAdj) +
+        row('Average Zone CO2', b.avgCO2, ' ppm') +
+        row('Average Return Air CO2', b.avgRACO2, ' ppm') +
+        row('Average Zone Humidity', b.avgHum, '%') +
         row('Control Programs', b.totalProgs) +
         row('Unique Programs', b.uniqueProgs) +
         row('Programs to Change', b.changedProgs) +
-        row('Audit Time', b.auditHrs, ' hrs') +
-        row('Implementation Time', b.implHrs, ' hrs') +
+        row('Audit Time', b.auditHrs, ' hours') +
+        row('Implementation Time', b.implHrs, ' hours') +
         '</div>'
       );
     })
@@ -3730,8 +3730,8 @@ function _basRenderAnalysis(buildings) {
     row('Total Zones', totalZones) +
     row('Total Control Programs', totalProgs) +
     row('Total Unique Programs', totalUnique) +
-    row('Total Audit Time', totalAudit, ' hrs') +
-    row('Total Implementation Time', totalImpl, ' hrs') +
+    row('Total Audit Time', totalAudit, ' hours') +
+    row('Total Implementation Time', totalImpl, ' hours') +
     '</div>';
 
   return '<div class="bas-summary-grid">' + totals + cards + '</div>';

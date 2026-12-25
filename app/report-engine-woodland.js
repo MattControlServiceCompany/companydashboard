@@ -1081,7 +1081,7 @@ function _wdRenderInputs() {
       });
       var dollars = '';
       if (m) {
-        dollars = _wdC(calcMeasureDollars(m, measureRatesNow(p.id, m), { cents: true }).total) + ' / yr';
+        dollars = _wdC(calcMeasureDollars(m, measureRatesNow(p.id, m), { cents: true }).total) + ' per year';
       } else dollars = '<span style="color:var(--text3)">not computed</span>';
       return (
         '<tr><td><input class="fi" style="width:48px;text-align:center" maxlength="1" value="' +

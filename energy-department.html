@@ -9778,7 +9778,7 @@
                   data-fb="energy.sidebar.specs"
                   onclick="sv('specs', this)"
                 >
-                  <span class="s-ico"></span>Spec Writer
+                  <span class="s-ico"></span>Specification Writer
                 </button>
                 <button data-sb-icon="plug"
                   class="s-item"
@@ -12152,9 +12152,9 @@
                           <th
                             onclick="emsSortTable('webctrlVersion')"
                             data-sort-col="webctrlVersion"
-                            data-label="WebCTRL Ver"
+                            data-label="WebCTRL Version"
                           >
-                            WebCTRL Ver ⇅
+                            WebCTRL Version ⇅
                           </th>
                           <th
                             onclick="emsSortTable('renewalDate')"
@@ -12243,7 +12243,7 @@
               </div>
               <div class="drawer-body">
                 <div class="dpanel active" id="dOv">
-                  <div class="section-lbl">Lead Info</div>
+                  <div class="section-lbl">Lead Information</div>
                   <div class="detail-grid">
                     <div class="detail-field" style="grid-column: 1/-1">
                       <div class="df-label">Company / Prospect Name</div>
@@ -12508,7 +12508,7 @@
                   <button class="ems-modal-x" onclick="emsCloseNew()">✕</button>
                 </div>
                 <div class="ems-modal-body">
-                  <div class="section-divider">Prospect Info</div>
+                  <div class="section-divider">Prospect Information</div>
                   <div class="fg">
                     <label class="fl">Company / Prospect Name *</label
                     ><input class="fi" id="enl-company" placeholder="Acme Corp" />
@@ -12776,7 +12776,7 @@
                       </div>
                       <div style="font-size: 11px; color: var(--text2); margin-bottom: 10px; line-height: 1.6">
                         When the same company name appears more than once — either in this file or matching an existing
-                        lead — each row's site info will be treated as a separate building/location on that company.
+                        lead — each row's site information will be treated as a separate building/location on that company.
                       </div>
                       <div style="display: flex; flex-direction: column; gap: 7px">
                         <label
@@ -12808,7 +12808,7 @@
                               >
                             </div>
                             <div style="font-size: 11px; color: var(--text2); margin-top: 2px">
-                              Duplicate company names are grouped under one lead. Each row's address/type/sqft becomes a
+                              Duplicate company names are grouped under one lead. Each row's address, type and square feet become a
                               separate building entry.
                             </div>
                           </div>
@@ -13799,7 +13799,7 @@
                   <div class="stat"><div class="stat-lbl">Total Pipeline</div><div class="stat-val c-em">$${emsFmtNum(totalVal)}</div><div class="stat-meta">all active stages</div></div>
                   <div class="stat"><div class="stat-lbl">Won Revenue</div><div class="stat-val c-lime">$${emsFmtNum(wonVal)}</div><div class="stat-meta">${emsLeads.filter((l) => l.stage === 'Won').length} contracts</div></div>
                   <div class="stat"><div class="stat-lbl">Win Rate</div><div class="stat-val c-violet">${winRate}%</div><div class="stat-meta">of closed deals</div></div>
-                  <div class="stat"><div class="stat-lbl">Avg Deal Size</div><div class="stat-val c-em2">$${total > 0 ? emsFmtNum(Math.round(totalVal / total)) : 0}</div><div class="stat-meta">estimated annual</div></div>
+                  <div class="stat"><div class="stat-lbl">Average Deal Size</div><div class="stat-val c-em2">$${total > 0 ? emsFmtNum(Math.round(totalVal / total)) : 0}</div><div class="stat-meta">estimated annual</div></div>
                 </div>
                 <div style="display:grid;grid-template-columns:1.4fr 1fr;gap:16px;margin-bottom:16px">
                   <div style="background:var(--s2);border:1px solid var(--border);border-radius:var(--r);overflow:hidden">
@@ -15222,7 +15222,7 @@
                 </button>
               </div>
             </div>
-            <div class="modal-sect">Project Info</div>
+            <div class="modal-sect">Project Information</div>
             <div class="fg">
               <label class="fl">Project Name *</label
               ><input class="fi" id="mp-name" placeholder="e.g. Example High School BAS Upgrade" />
@@ -15419,7 +15419,7 @@
             </div>
             <div class="f2">
               <div class="fg">
-                <label class="fl">Estimated Savings $/yr</label
+                <label class="fl">Estimated Savings $ per Year</label
                 ><input class="fi" id="mp-savings" type="number" placeholder="18000" />
               </div>
               <div class="fg">
@@ -15450,7 +15450,7 @@
             </div>
             <div class="f2">
               <div class="fg">
-                <label class="fl">Utility Escalation %/yr</label
+                <label class="fl">Utility Escalation % per Year</label
                 ><input class="fi" id="mp-escalation" type="number" min="0" max="20" step="0.1" placeholder="e.g. 3" />
               </div>
               <div class="fg">
@@ -16026,7 +16026,7 @@
                 Expected columns (Excel or CSV):
               </div>
               <div style="font-family: var(--mono); font-size: 11px; color: var(--em)">
-                Building Name, Building SQFT, Address, Commodity, Provider, Account #, Meter #, Bill file
+                Building Name, Building Square Feet, Address, Commodity, Provider, Account #, Meter #, Bill file
               </div>
               <div style="margin-top: 6px; color: var(--text2)">
                 Header row required. Building Name is the only column you must have. To add meters, add the
@@ -17162,8 +17162,8 @@
     <script src="lib/bill-row.js?v=000db137"></script>
     <script src="computations/physics.js?v=df5a746e"></script>
     <script src="computations/fan-savings.js?v=7b0d8ae0"></script>
-    <script src="computations/measure-savings.js?v=321cd1a2"></script>
-    <script src="computations/equipment-features.js?v=99949103"></script>
+    <script src="computations/measure-savings.js?v=5fb8c521"></script>
+    <script src="computations/equipment-features.js?v=d4fd98c4"></script>
     <script src="computations/cost-lines.js?v=9b848eb9"></script>
     <script src="computations/project-savings.js?v=e073b3ef"></script>
     <script src="computations/rates.js?v=fd878aab"></script>
@@ -17183,22 +17183,22 @@
     <script src="computations/bill-flags.js?v=470afa3f"></script>
     <script src="computations/bill-layout.js?v=93cf78c4"></script>
     <script src="computations/bill-repair.js?v=611026a1"></script>
-    <script src="computations/anomaly-detection.js?v=80a4fdca"></script>
+    <script src="computations/anomaly-detection.js?v=29ef2a64"></script>
     <script src="lib/perf-table.js?v=b5b8d1c7"></script>
-    <script src="lib/shared-charts.js?v=033112f2"></script>
+    <script src="lib/shared-charts.js?v=ef8c9ae7"></script>
     <script src="computations/report-data.js?v=ad2eab2f"></script>
-    <script src="computations/data-quality.js?v=a6adcbcf"></script>
+    <script src="computations/data-quality.js?v=0a401943"></script>
     <script src="extraction/pdf-engine.js?v=761630e7"></script>
     <script src="app/sync-classification.js?v=7cbc9db2"></script>
     <script src="app/change-history.js?v=e2c294ee"></script>
     <script src="app/db.js?v=9b70d610"></script>
     <script src="app/sync-ui.js?v=fbc2c5fb"></script>
     <script src="app/ems-leads-store.js?v=afd63b27"></script>
-    <script src="app/core.js?v=314ea226"></script>
-    <script src="app/energy-savings.js?v=085345a0"></script>
-    <script src="app/bill-analysis.js?v=cff7507b"></script>
+    <script src="app/core.js?v=36b07404"></script>
+    <script src="app/energy-savings.js?v=c11f2b74"></script>
+    <script src="app/bill-analysis.js?v=a950a689"></script>
     <script src="extraction/bill-validation.js?v=ce36eb70"></script>
-    <script src="app/district-calendar.js?v=67912581"></script>
+    <script src="app/district-calendar.js?v=3475a738"></script>
     <script src="app/calendar-diff.js?v=f3d736ce"></script>
     <script src="app/project-calendar.js?v=a9bfdd26"></script>
     <script src="app/bas-diff.js?v=8abcf9cd"></script>
@@ -17214,13 +17214,13 @@
     <script src="computations/calendar-sync.js?v=2d1602c3"></script>
     <script src="app/sched-actions.js?v=37c57d14"></script>
     <script src="app/scope-tree.js?v=5c5f3725"></script>
-    <script src="app/utility-data.js?v=bed0bce0"></script>
+    <script src="app/utility-data.js?v=3891e709"></script>
     <script src="app/baseline-calc-view.js?v=30620917"></script>
     <script src="app/savings-methods.js?v=33f54c84"></script>
     <script src="computations/integrity-check.js?v=909f8337"></script>
     <script src="app/integrity-check-view.js?v=2f16fe3d"></script>
-    <script src="app/pipeline-diagram.js?v=2e1c309a"></script>
-    <script src="app/csv-import.js?v=aca388d4"></script>
+    <script src="app/pipeline-diagram.js?v=1bf026ea"></script>
+    <script src="app/csv-import.js?v=bc7ea216"></script>
     <script src="app/bill-pdf-attach.js?v=0f1f86bd"></script>
     <script src="app/meter-autocreate.js?v=b907fd30"></script>
     <script src="app/bill-corrections-review.js?v=cf9c545d"></script>
@@ -17240,21 +17240,21 @@
     <script src="app/picture-folder.js?v=4a145770"></script>
     <script src="app/version-push.js?v=5e196e96"></script>
     <script src="app/site-events.js?v=56b9d96b"></script>
-    <script src="app/report-engine.js?v=afa23e7f"></script>
+    <script src="app/report-engine.js?v=aa6643a2"></script>
     <script src="app/report-savings-steps.js?v=7f2b0d62"></script>
     <script src="app/report-printed.js?v=204a93f5"></script>
-    <script src="app/report-engine-woodland.js?v=17506e86"></script>
+    <script src="app/report-engine-woodland.js?v=22a6e497"></script>
     <script src="app/report-preview.js?v=b57189a7"></script>
     <script src="app/report-pdf.js?v=15e99f61"></script>
     <script src="app/presented-savings.js?v=709be1b0"></script>
     <script src="app/data/bas-weather-bins.js?v=44a36437"></script>
     <script src="app/calc-autofill.js?v=7e902f22"></script>
-    <script src="app/calculators.js?v=6fc2a476"></script>
+    <script src="app/calculators.js?v=5011dcf8"></script>
     <script src="app/data/oa-workbook-weather.js?v=873bdaf8"></script>
     <script src="app/data/water-heater-workbook-bins.js?v=5bdcefe3"></script>
-    <script src="app/ecm-calculators.js?v=bc1a432f"></script>
+    <script src="app/ecm-calculators.js?v=6c691360"></script>
     <script src="app/data/point-types-agreed.js"></script>
-    <script src="app/equipment-matrix.js?v=d4ac3726"></script>
+    <script src="app/equipment-matrix.js?v=20c1d683"></script>
     <script src="app/equipment-checklist.js?v=1184ca7a"></script>
     <script src="app/bas-backup.js?v=4ec5db56"></script>
     <script src="app/setup-steps.js?v=ce3010c7"></script>
@@ -17266,23 +17266,23 @@
          master-doc-derived skeleton its own Word export splices into. -->
     <script src="app/soo-docx-skeleton.js?v=8bdaaf04"></script>
     <script src="app/soo-generator.js?v=c165b4d3"></script>
-    <script src="app/graphics-setpoints.js?v=9d8bec70"></script>
+    <script src="app/graphics-setpoints.js?v=739f3592"></script>
     <script src="app/budget.js?v=6be9312a"></script>
     <script src="app/hours.js?v=4159b77b"></script>
-    <script src="app/scorecard.js?v=38654452"></script>
+    <script src="app/scorecard.js?v=0a368398"></script>
     <script src="app/trend-templates.js?v=a718fc12"></script>
-    <script src="app/bas-trends.js?v=4956931d"></script>
+    <script src="app/bas-trends.js?v=4049534e"></script>
     <script src="app/trend-checks.js?v=7383181b"></script>
     <script src="app/trend-checks-page.js?v=729acb38"></script>
     <script src="app/vav-check.js?v=9c985cca"></script>
     <script src="app/vav-check-page.js?v=bd94a000"></script>
-    <script src="app/bas-alarms.js?v=1ecb501a"></script>
+    <script src="app/bas-alarms.js?v=316ba28a"></script>
     <script src="app/audit-sequences.js?v=8cf31b52"></script>
     <script src="app/facility-audit.js?v=ac8da993"></script>
-    <script src="app/pricing-estimator.js?v=51bcf9a7"></script>
-    <script src="app/estimate-workbook.js?v=dd94e0ae"></script>
+    <script src="app/pricing-estimator.js?v=555b47a8"></script>
+    <script src="app/estimate-workbook.js?v=c929ff0d"></script>
     <script src="app/estimate-workbook-export.js?v=76a6307a"></script>
-    <script src="app/audit-estimate.js?v=6c73395b"></script>
+    <script src="app/audit-estimate.js?v=652e595f"></script>
     <script src="app/agreement-engine.js?v=160f0777"></script>
 
     <script src="app/restore-merge.js?v=8194edd5"></script>

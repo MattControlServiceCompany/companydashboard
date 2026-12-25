@@ -1068,14 +1068,14 @@ const ECM_TEMPLATES = {
         id: 'baseline_kwh',
         label: 'Baseline Energy (before VFD)',
         unit: 'kWh/yr',
-        formula: 'HP × ' + KW_PER_HP + ' × (load_before/100) × hours / (eff/100)',
+        formula: 'HP × ' + KW_PER_HP + ' × (load_before/100) × hours / (efficiency/100)',
       },
       {
         id: 'post_vfd_kwh',
         label: 'Post-VFD Energy',
         unit: 'kWh/yr',
         formula:
-          'Affinity: baseline × (load_after/load_before)³  |  Linear: HP × ' + KW_PER_HP + ' × (load_after/100) × hours / (eff/100)',
+          'Affinity: baseline × (load_after/load_before)³  |  Linear: HP × ' + KW_PER_HP + ' × (load_after/100) × hours / (efficiency/100)',
       },
       { id: 'savings_kwh', label: 'Annual kWh Saved', unit: 'kWh/yr', formula: 'baseline_kWh − post_vfd_kWh' },
     ],
@@ -1226,7 +1226,7 @@ const ECM_TEMPLATES = {
         id: 'existing_erw_winter_eff',
         label: 'Existing Wheel Winter Effectiveness',
         unit: '%',
-        formula: 'OA CFM x (OA temp - SA temp) / (lower of OA and EA CFM x (OA temp - RA temp)). Zero when there is no outdoor air.',
+        formula: 'OA CFM x (OA temperature - SA temperature) / (lower of OA and EA CFM x (OA temperature - RA temperature)). Zero when there is no outdoor air.',
       },
       {
         id: 'existing_erw_summer_eff',
@@ -1250,7 +1250,7 @@ const ECM_TEMPLATES = {
         id: 'heating_savings_therms',
         label: 'Annual Heating Gas Savings',
         unit: 'therms/yr',
-        formula: 'sum over the hours on of 1.08 x OA CFM x (heating setpoint - air temp leaving the wheel) x ventilation fraction, in MBtu, / AFUE x 0.01, existing minus new. Air temp leaving the wheel = outdoor temp - effectiveness x lower CFM x (outdoor temp - return temp) / OA CFM. 0 when the heating source is electric.',
+        formula: 'sum over the hours on of 1.08 x OA CFM x (heating setpoint - air temperature leaving the wheel) x ventilation fraction, in MBtu, / AFUE x 0.01, existing minus new. Air temperature leaving the wheel = outdoor temperature - effectiveness x lower CFM x (outdoor temperature - return temperature) / OA CFM. 0 when the heating source is electric.',
       },
       {
         id: 'heating_savings_kwh',
@@ -1474,13 +1474,13 @@ const ECM_TEMPLATES = {
         id: 'existing_kwh',
         label: 'Existing Annual Energy',
         unit: 'kWh/yr',
-        formula: 'existing_W × qty × hours / 1,000  [LxL: T4 = H4×I4×J4/1000]',
+        formula: 'existing_W × quantity × hours / 1,000  [LxL: T4 = H4×I4×J4/1000]',
       },
       {
         id: 'proposed_kwh',
         label: 'Proposed Annual Energy',
         unit: 'kWh/yr',
-        formula: 'proposed_W × proposed qty × hours / 1,000  [LxL: U4 = L4×M4×J4/1000]',
+        formula: 'proposed_W × proposed quantity × hours / 1,000  [LxL: U4 = L4×M4×J4/1000]',
       },
       {
         id: 'base_savings_kwh',
@@ -1504,7 +1504,7 @@ const ECM_TEMPLATES = {
         id: 'demand_savings_kw',
         label: 'Peak Demand Reduction',
         unit: 'kW',
-        formula: '(existing_W × qty − proposed_W × proposed qty) / 1,000 × coincidence_factor  [LxL: S4 = Q4−R4]',
+        formula: '(existing_W × quantity − proposed_W × proposed quantity) / 1,000 × coincidence_factor  [LxL: S4 = Q4−R4]',
       },
     ],
     calculate(inp) {
@@ -2551,7 +2551,7 @@ const ECM_TEMPLATES = {
         id: 'savings_kwh',
         label: 'Annual kWh Savings',
         unit: 'kWh/yr',
-        formula: '(kW_old − kW_new) × avg_speed_ratio³ × op_hours  — cube law at avg operating speed',
+        formula: '(kW_old − kW_new) × average_speed_ratio³ × op_hours  — cube law at average operating speed',
       },
     ],
     calculate(inp) {
@@ -2799,7 +2799,7 @@ const ECM_TEMPLATES = {
     name: 'BAS',
     category: 'Controls',
     description:
-      'Building Automation savings using weather bin data, setpoints, and schedules. Upload temp/humidity CSV for your city.',
+      'Building Automation savings using weather bin data, setpoints, and schedules. Upload temperature/humidity CSV for your city.',
     icon: '🏢',
     custom: true, // launchCalcTemplate opens the dedicated full-page view, not the generic ECM input form
   },
@@ -3185,6 +3185,13 @@ function calculateEcm(templateId, inputs, ctx) {
 }
 /* ─── Render API ─────────────────────────────────────── */
 
+// A unit as the page shows it: the per-year part is written in full ("kWh per year"). The unit values of the calculators stay as they are.
+function ecmUnitText(unit) {
+  return String(unit || '')
+    .replace(/\bhr\/yr\b/, 'hours per year')
+    .replace(/\/yr\b/, ' per year');
+}
+
 /**
  * Render the input form for a template into a container element.
  * An input that is a building end-use quantity (inp.endUse, e.g. existing cooling kWh) is prefilled from the
@@ -3279,7 +3286,7 @@ function renderEcmCalculator(
 
       return `
       <div class="ecm-field-row" style="display:flex;align-items:flex-start;gap:8px;margin-bottom:12px;flex-wrap:wrap">
-        <label for="${id}"${helpTitle} style="flex:0 0 280px;font-size:12px;font-weight:600;color:var(--text2);padding-top:6px${helpCursor}">${_escHtml(inp.label)}${inp.unit ? ' <span style="font-weight:400">(' + _escHtml(inp.unit) + ")</span>" : ""}</label>
+        <label for="${id}"${helpTitle} style="flex:0 0 280px;font-size:12px;font-weight:600;color:var(--text2);padding-top:6px${helpCursor}">${_escHtml(inp.label)}${inp.unit ? ' <span style="font-weight:400">(' + _escHtml(ecmUnitText(inp.unit)) + ")</span>" : ""}</label>
         <div style="flex:1;min-width:160px">
           <input id="${id}" class="fi ecm-input" type="number" data-inp="${_escHtml(inp.id)}"
             value="${_escHtml(val)}"${inp.min != null ? ` min="${inp.min}"` : ""}${inp.max != null ? ` max="${inp.max}"` : ""}
@@ -3549,7 +3556,7 @@ function renderEcmResults(templateId, results, container, projectContext, inputs
       <tr class="ecm-result-row" style="border-bottom:1px solid var(--border)">
         <td class="ecm-result-cell" style="font-weight:${isMajor ? '700' : '400'};color:${isMajor ? 'var(--text)' : 'var(--text2)'}">
           ${_escHtml(out.label)}
-          ${out.unit ? `<span style="font-size:11px;font-weight:400;color:var(--text3);margin-left:4px">${_escHtml(out.unit)}</span>` : ''}
+          ${out.unit ? `<span style="font-size:11px;font-weight:400;color:var(--text3);margin-left:4px">${_escHtml(ecmUnitText(out.unit))}</span>` : ''}
           ${out.assumption ? `<div style="font-size:11px;font-weight:400;color:var(--text2);margin-top:3px">${_escHtml(out.assumption)}</div>` : ''}
         </td>
         <td class="${isMajor ? 'ecm-result-cell--major' : 'ecm-result-cell'}" style="text-align:right;font-weight:${isMajor ? '700' : '400'};color:${isMajor ? 'var(--em)' : 'var(--text)'};font-family:var(--mono)">
@@ -3594,7 +3601,7 @@ function renderEcmResults(templateId, results, container, projectContext, inputs
           return `<div style="padding:12px 16px;border-top:1px solid var(--border)">
             <div style="display:flex;align-items:baseline;gap:10px;flex-wrap:wrap">
               <span style="font-size:13px;font-weight:700;color:var(--text)">Savings value</span>
-              <span id="ecm-savings-value" style="font-size:15px;font-weight:700;font-family:var(--mono);color:var(--em)">${dollars > 0 ? '$' + Math.round(dollars).toLocaleString() + '/yr' : 'No baseline bill rates yet'}</span>
+              <span id="ecm-savings-value" style="font-size:15px;font-weight:700;font-family:var(--mono);color:var(--em)">${dollars > 0 ? '$' + Math.round(dollars).toLocaleString() + ' per year' : 'No baseline bill rates yet'}</span>
             </div>
             <div style="font-size:11px;color:var(--text2);margin-top:4px">Priced month by month at this building's baseline-period rates, the same way the Energy Savings matrix prices a measure. Monthly shape: ${shapeLines}.</div>
           </div>`;
@@ -3870,7 +3877,7 @@ function ecmFanUnitsFieldHtml(ctx) {
         "</td>" +
         '<td class="fan-num">' +
         ecmFanLevelCell(
-          Math.round(u.hours).toLocaleString() + " h/yr",
+          Math.round(u.hours).toLocaleString() + " hours per year",
           u.hoursLevel,
           u.hoursHow,
         ) +
@@ -3923,7 +3930,7 @@ function ecmFanUnitsFieldHtml(ctx) {
   return wrap(
     '<div id="ecm-fan-enduse" style="font-size:12px;color:var(--text2);margin-bottom:8px">Fan end use of this building: <strong style="color:var(--text)">' +
       Math.round(eu.annual).toLocaleString() +
-      " kWh/yr</strong>. " +
+      " kWh per year</strong>. " +
       _escHtml(eu.sourceLabel) +
       ".</div>" +
       '<div class="fan-tbl-outer"><table class="fan-tbl"><thead><tr><th></th><th>Unit</th><th class="fan-num">Fan power</th><th class="fan-num">Run hours</th><th>Speed drive</th><th>Two-speed fan</th><th>Static pressure reset</th></tr></thead><tbody>' +

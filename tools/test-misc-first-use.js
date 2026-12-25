@@ -78,7 +78,7 @@ const fakeInput = { files: [{ name: 'a.csv', text: () => Promise.resolve('x') }]
 
   // #25 headings have hover text
   const es = rd('app/energy-savings.js');
-  ['kWh $/S', 'kWh $/W', 'kW $/S', 'kW $/W', '$/Therm', '$/Gallon', 'Msr #'].forEach((h) => {
+  ['Summer<br>$/kWh', 'Winter<br>$/kWh', 'Summer<br>$/kW', 'Winter<br>$/kW', '$/Therm', '$/Gallon', 'Measure #'].forEach((h) => {
     t('25 ' + h + ' has title', new RegExp('title="[^"]+">' + h.split('').map((c) => (/[A-Za-z0-9 #]/.test(c) ? c : String.fromCharCode(92) + c)).join('') + '</th>').test(es));
   });
   console.log('test-misc-first-use: ' + pass + ' passed, ' + fail + ' failed');

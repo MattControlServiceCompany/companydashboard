@@ -678,7 +678,7 @@ function baRenderLog(body, rows) {
       ? '<div style="display:flex;gap:8px;align-items:center;margin-top:10px;font-size:12px;">' +
         '<button onclick="_baPage=Math.max(0,_baPage-1);baSwitchSubtab(\'log\')" ' +
         (_baPage === 0 ? 'disabled' : '') +
-        ' style="background:var(--s3);border:1px solid var(--border);color:var(--text2);padding:4px 10px;border-radius:4px;cursor:pointer;">&#8249; Prev</button>' +
+        ' style="background:var(--s3);border:1px solid var(--border);color:var(--text2);padding:4px 10px;border-radius:4px;cursor:pointer;">&#8249; Previous</button>' +
         '<span style="color:var(--text3);">Page ' +
         (_baPage + 1) +
         ' of ' +
@@ -1102,7 +1102,7 @@ function _baInlineDrillRender(container, rows) {
       ? '<div style="display:flex;gap:8px;align-items:center;margin-top:10px;font-size:12px;">' +
         '<button onclick="_baInlinePage=Math.max(0,_baInlinePage-1);baRefreshInlineDrillLog()" ' +
         (_baInlinePage === 0 ? 'disabled' : '') +
-        ' style="background:var(--s3);border:1px solid var(--border);color:var(--text2);padding:4px 10px;border-radius:4px;cursor:pointer;">&#8249; Prev</button>' +
+        ' style="background:var(--s3);border:1px solid var(--border);color:var(--text2);padding:4px 10px;border-radius:4px;cursor:pointer;">&#8249; Previous</button>' +
         '<span style="color:var(--text3);">Page ' +
         (_baInlinePage + 1) +
         ' of ' +

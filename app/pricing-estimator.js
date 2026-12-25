@@ -208,7 +208,7 @@ const INSTALL_HOURS_BY_POINT_DEFAULT = (function () {
 
 /* Source-type labels (correction #15) */
 const SAVINGS_SOURCE_LITERATURE = 'literature'; // "Literature range — verify with M&V"
-const SAVINGS_SOURCE_ENGINEERING = 'engineering'; // "Engineering estimate — site-specific calc needed"
+const SAVINGS_SOURCE_ENGINEERING = 'engineering'; // "Engineering estimate — site-specific calculation needed"
 
 /* M&V disclaimer (correction #11) */
 const SAVINGS_DISCLAIMER_TEXT =
@@ -370,7 +370,7 @@ const SEQUENCE_SAVINGS_IMPACT = {
     savingsRationale:
       'Hot water supply temperature trim-and-respond reset reduces boiler firing rate during mild weather ' +
       'and can push condensing boilers into higher-efficiency operation ' +
-      'reducing heating gas consumption. Savings depend on boiler type — consult BAS Savings Calc for site-specific estimate. ' +
+      'reducing heating gas consumption. Savings depend on boiler type — consult the BAS Savings Calculator for a site-specific estimate. ' +
       '⚠ Verify boiler type: MED (non-condensing) / MED-HIGH (condensing).',
     // effect: the short Effect phrase of the Opportunities Summary (Matt 2026-11-22 3f54bb50): how the fix helps, energy first, 3-7 words.
     effect: 'Less boiler heat loss in mild weather',
@@ -756,7 +756,7 @@ function _pricingMeasureCostRollupHTML(projId) {
   var t = projCostSummary(projId, msrs);
   var withIncentive = t.incentive > 0;
   var yrsCell = function (v) {
-    return v === null ? '—' : v.toFixed(1) + ' yrs';
+    return v === null ? '—' : v.toFixed(1) + ' years';
   };
   var heads = ['Measure', 'Building', 'Third-party price', 'Internal labor', 'Parts', 'Total cost', 'Incentive / rebate', 'Net cost', 'Matrix savings per year'].concat(withIncentive ? ['Payback before incentives', 'Payback after incentives'] : ['Payback'], ['Contractor quote']);
   // Contractor quote column: "Complete", or the number of open items with the sentences under it. Read from projQuoteItems; no money here.
@@ -880,10 +880,10 @@ function _pricingComputeBudgetTotal(budget) {
   var monthsPerPeriod = { monthly: 1, quarterly: 3, annual: 12 }[budget.denomination] || 1;
   var monthlyAmount = amount / monthsPerPeriod;
   var total = monthlyAmount * term;
-  var perLabel = { monthly: '/mo', quarterly: '/qtr', annual: '/yr' }[budget.denomination] || '/mo';
+  var perLabel = { monthly: ' per month', quarterly: ' per quarter', annual: ' per year' }[budget.denomination] || ' per month';
   return {
     total: total,
-    basisLabel: _pricingFmt(amount) + perLabel + ' × ' + term + ' mo = ' + _pricingFmt(total),
+    basisLabel: _pricingFmt(amount) + perLabel + ' × ' + term + ' months = ' + _pricingFmt(total),
   };
 }
 
@@ -1443,7 +1443,7 @@ function _pricingLaborBreakdownHTML(projId) {
             '<td style="' +
             tdBase +
             ';text-align:right;white-space:nowrap">' +
-            (found ? found.hours + ' hrs' : '—') +
+            (found ? found.hours + ' hours' : '—') +
             '</td>'
           );
         })
@@ -1479,7 +1479,7 @@ function _pricingLaborBreakdownHTML(projId) {
         (overCell ? ';color:var(--warn)' : '') +
         '">' +
         Math.round(sum * 100) / 100 +
-        ' hrs' +
+        ' hours' +
         (overCell ? ' <span style="font-size:9px;font-weight:700">OVER CAP</span>' : '') +
         '</td>'
       );
@@ -1505,7 +1505,7 @@ function _pricingLaborBreakdownHTML(projId) {
             _pricingFmt(m.laborCost) +
             ' vs. ' +
             _pricingFmt(m.monthlyAllowance) +
-            '/mo allowance (over by ' +
+            ' per month allowance (over by ' +
             _pricingFmt(m.overageAmount) +
             ')'
           );
@@ -1529,7 +1529,7 @@ function _pricingLaborBreakdownHTML(projId) {
     bodyRows +
     '</tbody>' +
     '<tfoot><tr><td style="padding:6px 10px;font-weight:700;background:var(--s1);border-top:2px solid var(--border2)">' +
-    'Total hrs/month</td>' +
+    'Total hours per month</td>' +
     totalCells +
     '</tr></tfoot>' +
     '</table>' +
@@ -1573,7 +1573,7 @@ function _pricingBudgetVsTotalHTML(budget, grandTotal, contextLabel, ceilingOver
         _pricingFmt(ceilingOverride) +
         ' program measures budget (net of EM labor, ' +
         _pricingRecommendedProgramMonths() +
-        ' mo)',
+        ' months)',
     };
   } else {
     comp = _pricingComputeBudgetTotal(budget);
@@ -1617,7 +1617,7 @@ function _a36ImpactChip(row) {
   var sourceTypeLabel =
     row.sourceType === SAVINGS_SOURCE_LITERATURE
       ? 'Literature range — verify with M&V'
-      : 'Engineering estimate — site-specific calc needed';
+      : 'Engineering estimate — site-specific calculation needed';
   var tooltipSuffix = row.savingsSource ? ' | ' + row.savingsSource + ' | ' + sourceTypeLabel : '';
   if (tier === 'high') {
     return (
@@ -1875,7 +1875,7 @@ const PRICE_POINT_MAP = {
     defaultSku: 'N1-10K-2-D-8-BB-A',
     qtyRule: 'perUnit',
     flags: ['engReview'],
-    note: 'NSB duct temp, 8" probe — verify probe length',
+    note: 'NSB duct temperature, 8" probe — verify probe length',
     whyNeeded: 'Required for supply air temperature reset, reducing heating and cooling energy based on actual demand.',
     g36Section: '§5.16.2',
   },
@@ -1883,7 +1883,7 @@ const PRICE_POINT_MAP = {
     defaultSku: 'N1-10K-2-D-8-BB-A',
     qtyRule: 'perUnit',
     flags: ['engReview'],
-    note: 'NSB duct temp, 8" probe — verify probe length',
+    note: 'NSB duct temperature, 8" probe — verify probe length',
     whyNeeded:
       'Measures return air temperature, providing feedback on how effectively the system conditions the building.',
     g36Section: '',
@@ -1892,7 +1892,7 @@ const PRICE_POINT_MAP = {
     defaultSku: 'N1-10K-2-D-8-BB-A',
     qtyRule: 'perUnit',
     flags: ['engReview'],
-    note: 'NSB duct temp, 8" probe — verify probe length',
+    note: 'NSB duct temperature, 8" probe — verify probe length',
     whyNeeded: 'Required for economizer control — enables the system to use outdoor air instead of mechanical cooling.',
     g36Section: '',
   },
@@ -1928,7 +1928,7 @@ const PRICE_POINT_MAP = {
     defaultSku: 'N1-10K-2-D-4-BB-A',
     qtyRule: 'perUnit',
     flags: [],
-    note: '4" duct temp probe',
+    note: '4" duct temperature probe',
     whyNeeded:
       'Monitors delivered air temperature, enabling precise reheat control and preventing overcooling at minimum airflow.',
     g36Section: '§5.6.5',
@@ -2006,7 +2006,7 @@ const PRICE_POINT_MAP = {
     defaultSku: 'N1-10K-2-H200-O-BB-A',
     qtyRule: 'perBuilding',
     flags: ['engReview'],
-    note: 'OA humidity+temp combo — 1 per building',
+    note: 'OA humidity+temperature combo — 1 per building',
     whyNeeded: 'Measures outdoor temperature and humidity for the most accurate economizer control.',
     g36Section: '',
   },
@@ -2016,7 +2016,7 @@ const PRICE_POINT_MAP = {
     defaultSku: 'N1-10K-2-H200-D-BB-A',
     qtyRule: 'perUnit',
     flags: ['engReview'],
-    note: 'Return duct humidity+temp sensor for the enthalpy calculation',
+    note: 'Return duct humidity+temperature sensor for the enthalpy calculation',
     whyNeeded: 'Measures the return air temperature and humidity so the economizer can compare return and outdoor air enthalpy.',
     g36Section: '§5.1.17',
   },
@@ -2026,7 +2026,7 @@ const PRICE_POINT_MAP = {
     qtyRule: 'perUnit',
     flags: ['comboWith'],
     comboWith: 'co2',
-    note: 'Zone temp wall sensor — combos with CO2 zone sensor',
+    note: 'Zone temperature wall sensor — combos with CO2 zone sensor',
     whyNeeded:
       'The required feedback signal for zone control; without it, airflow cannot be modulated to meet setpoints.',
     g36Section: '§5.6.5', // fallback (VAV single-duct)
@@ -2051,7 +2051,7 @@ const PRICE_POINT_MAP = {
     // this SKU was ALREADY the combo charged whenever both zoneTemp and CO2 are gaps on the same
     // zone (see the combo de-dup logic in buildCatalogRows) — this is a label/description fix to
     // match what the hardware already is, not a new part number or a pricing change.
-    note: 'Zone Temp/Humidity/CO2 sensor — one physical device, replaces separate zone temp + CO2 sensors when both are missing',
+    note: 'Zone Temperature/Humidity/CO2 sensor — one physical device, replaces separate zone temperature + CO2 sensors when both are missing',
     whyNeeded:
       'One wall sensor reads zone temperature, relative humidity, and CO2 in a single install — the temperature feedback zone control requires, plus the occupancy signal for demand-controlled ventilation.',
     g36Section: '§5.2.1',
@@ -2067,7 +2067,7 @@ const PRICE_POINT_MAP = {
     defaultSku: 'N1-AQX-C-A',
     qtyRule: 'perUnit',
     flags: [],
-    note: 'Standalone CO2 room sensor — zone already has a working temp sensor',
+    note: 'Standalone CO2 room sensor — zone already has a working temperature sensor',
     whyNeeded:
       'Provides the occupancy signal (CO2 ppm) for demand-controlled ventilation without replacing an already-working zone temperature sensor.',
     g36Section: '§5.2.1',
@@ -2953,7 +2953,7 @@ function buildCatalogRows(projId, buildingNames) {
                   defaultSku: _comboSku,
                   note:
                     _comboSku === 'ZS2P-CM-ALC'
-                      ? 'Zone Temp/Humidity/CO2/Motion sensor — zone points show an existing occupancy sensor'
+                      ? 'Zone Temperature/Humidity/CO2/Motion sensor — zone points show an existing occupancy sensor'
                       : _comboBaseEntry.note,
                 }),
               };
@@ -4079,13 +4079,13 @@ function _pricingPointType(pointKey, mapEntry) {
   // Distinguish ZS2 variants — fix/zone-sku-from-existing-points (2026-07-28) widened SKU
   // selection beyond the original ZS2-ALC/ZS2-HC-ALC pair, so these are named explicitly rather
   // than falling through to the (less accurate) ZS2 catch-all below.
-  if (sku === 'ZS2P-CM-ALC') return 'Temp/Hum/CO2/Motion';
-  if (sku === 'ZS2PL-HC-ALC') return 'Temp/Hum/CO2 + Override';
-  if (sku === 'ZS2-HC-ALC') return 'Temp/Hum/CO2';
-  if (sku === 'ZS2-H-ALC') return 'Temp/Humidity';
-  if (sku === 'ZS2PL-ALC') return 'Zone Temp + Override';
-  if (sku === 'ZS2-ALC') return 'Zone Temp';
-  if (sku.startsWith('ZS2')) return 'Temp/Hum/CO2'; // catch-all for future ZS2 variants
+  if (sku === 'ZS2P-CM-ALC') return 'Temperature/Humidity/CO2/Motion';
+  if (sku === 'ZS2PL-HC-ALC') return 'Temperature/Humidity/CO2 + Override';
+  if (sku === 'ZS2-HC-ALC') return 'Temperature/Humidity/CO2';
+  if (sku === 'ZS2-H-ALC') return 'Temperature/Humidity';
+  if (sku === 'ZS2PL-ALC') return 'Zone Temperature + Override';
+  if (sku === 'ZS2-ALC') return 'Zone Temperature';
+  if (sku.startsWith('ZS2')) return 'Temperature/Humidity/CO2'; // catch-all for future ZS2 variants
   if (sku.startsWith('N1-DCD') || pointKey.indexOf('co2') !== -1) return 'CO2';
   if (sku.startsWith('N1-') || sku.startsWith('N2-')) return 'Sensor';
   if (sku.startsWith('AF') || sku.startsWith('AM') || sku.startsWith('AFRB')) return 'Actuator';
@@ -4218,7 +4218,7 @@ function _pricingPriceListInnerHTML(projId) {
     Math.round(_pricingUnitPriceFor({ list: 100 }, { priceBasis: 'contract' })) +
     '% of list. Labor ' +
     _pricingFmt(cfg.hourlyRate).replace(/\.00$/, '') +
-    '/hr.</div>' +
+    ' per hour.</div>' +
     '<div style="padding:0 14px 8px;display:flex;flex-wrap:wrap;gap:8px;align-items:center">' +
     '<input type="search" data-ch-filter id="pricing-pl-q-' +
     projId +
@@ -6164,7 +6164,7 @@ function initCostEstimateTab(projId) {
         '<td colspan="10" style="background:var(--s1);padding:6px 10px;font-size:11px;font-weight:700;color:var(--text2);border-bottom:1px solid var(--border2)">',
         _escHtml(bName),
         bTotal > 0 && hasCatalog
-          ? ' <span style="font-weight:400;color:var(--text3)">— ' + _pricingFmt(bTotal) + ' est.</span>'
+          ? ' <span style="font-weight:400;color:var(--text3)">— ' + _pricingFmt(bTotal) + ' estimated</span>'
           : '',
         '</td>',
         '</tr>',
@@ -6235,7 +6235,7 @@ function initCostEstimateTab(projId) {
     '<table class="ch-tbl" style="border-collapse:separate;border-spacing:0;width:100%;min-width:860px">',
     '<thead>',
     '<tr>',
-    '<th class="ch-frozen" style="background:var(--s1);color:var(--text2);font-size:10px;font-weight:700;text-transform:uppercase;letter-spacing:0.5px;padding:8px 6px;white-space:nowrap;position:sticky;top:0;z-index:12;left:0;width:36px;text-align:center">Incl</th>',
+    '<th class="ch-frozen" style="background:var(--s1);color:var(--text2);font-size:10px;font-weight:700;text-transform:uppercase;letter-spacing:0.5px;padding:8px 6px;white-space:nowrap;position:sticky;top:0;z-index:12;left:0;width:36px;text-align:center">Included</th>',
     '<th class="ch-frozen" style="background:var(--s1);color:var(--text2);font-size:10px;font-weight:700;text-transform:uppercase;letter-spacing:0.5px;padding:8px 10px;white-space:nowrap;position:sticky;top:0;z-index:11;left:36px;min-width:120px;max-width:130px">Building</th>',
     '<th style="background:var(--s1);color:var(--text2);font-size:10px;font-weight:700;text-transform:uppercase;letter-spacing:0.5px;padding:8px 10px;white-space:nowrap;position:sticky;top:0;z-index:11;min-width:140px">Item</th>',
     '<th style="background:var(--s1);color:var(--text2);font-size:10px;font-weight:700;text-transform:uppercase;letter-spacing:0.5px;padding:8px 10px;white-space:nowrap;position:sticky;top:0;z-index:11">Type</th>',
@@ -6983,7 +6983,7 @@ var _pricingBldgFilter = {}; // projId → building name or '' for All
    col 16: Notes — sortable
    ─────────────────────────────────────────────────────────────────────────── */
 var PRICING_TBL_COLS = [
-  { label: 'Incl', noSort: true, noHide: true, numeric: false, minWidth: 36 }, // 0
+  { label: 'Included', noSort: true, noHide: true, numeric: false, minWidth: 36 }, // 0
   { label: 'Building', noSort: false, noHide: false, numeric: false, minWidth: 110 }, // 1
   { label: 'Item', noSort: false, noHide: false, numeric: false, minWidth: 190 }, // 2
   { label: 'Type', noSort: false, noHide: false, numeric: false, minWidth: 90 }, // 3
@@ -8278,7 +8278,7 @@ function _pricingBuildRateSectionHTML(projId, cfg) {
     ' onchange="updatePricingConfig(' +
     projId +
     ",'hourlyRate',parseFloat(this.value))\">" +
-    '<span style="font-size:10px;color:var(--text3)">$/hr</span>' +
+    '<span style="font-size:10px;color:var(--text3)">$ per hour</span>' +
     '</span></label>' +
     '<div style="font-size:10px;color:var(--text3);line-height:1.4">' +
     'Single rate for ALL labor — programming-labor row Hours (see the Rate column) AND every hardware row’s physical install hours (per device type — edit in the Hours column), folded into Phase 1 "Hardware &amp; Installation". Unified 2026-07-28 (was two separate rates).' +
@@ -8546,9 +8546,9 @@ function _pricingBuildBudgetSectionHTML(projId, tier) {
       _svcMonthlyStr +
       '/month (' +
       _svc.hours +
-      ' hrs × $' +
+      ' hours × $' +
       _svc.hourlyRate +
-      '/hr)' +
+      ' per hour)' +
       '</div>' +
       '<div style="font-size:10px;color:var(--text3);line-height:1.4;margin-bottom:4px">' +
       _svcAllowanceStr +
@@ -8602,7 +8602,7 @@ function _pricingOpenSettingsPopover(projId, btn) {
 
   // Section 1: pricing config — moved verbatim from the old toolbar (same ids/onchange)
   var html =
-    '<div style="font-weight:700;color:var(--text2);margin-bottom:6px;font-size:10px;text-transform:uppercase;letter-spacing:0.5px">Pricing Config</div>';
+    '<div style="font-weight:700;color:var(--text2);margin-bottom:6px;font-size:10px;text-transform:uppercase;letter-spacing:0.5px">Pricing Configuration</div>';
   html +=
     '<label style="display:flex;align-items:center;justify-content:space-between;gap:6px;color:var(--text2);margin-bottom:6px">' +
     'Price Basis:' +
@@ -8978,7 +8978,7 @@ function _pricingBuildToolbarHTML(projId, tier, opts) {
   var _budgetBtnLabel =
     _budgetForBtn.amount != null && !isNaN(_budgetForBtn.amount) && Number(_budgetForBtn.amount) > 0
       ? _pricingFmt(Number(_budgetForBtn.amount)) +
-        ({ monthly: '/mo', quarterly: '/qtr', annual: '/yr', lump: '' }[_budgetForBtn.denomination] || '')
+        ({ monthly: ' per month', quarterly: ' per quarter', annual: ' per year', lump: '' }[_budgetForBtn.denomination] || '')
       : 'Not set';
   // Hardware & Install toggle (2026-10-01) — shows the condensed view's Hardware & Installation
   // section; default OFF, remembered per project. Only active on the condensed view (opts.hwToggle).
@@ -9019,7 +9019,7 @@ function _pricingBuildToolbarHTML(projId, tier, opts) {
     '\',this)" title="Labor rate — the $ per Hour applied to every programming-labor row\'s Hours to compute its Line Total" style="cursor:pointer">' +
     'Rate: ' +
     _pricingFmt(cfgForRateBtn.hourlyRate || COST_LABOR_RATE_DEFAULT) +
-    '/hr' +
+    ' per hour' +
     '</button>';
 
   // Building filter dropdown — width:150px added (d5286981 Change 2) so a reserved-but-hidden
@@ -11092,8 +11092,8 @@ initCostEstimateTab = function initCostEstimateTab(projId) {
         '"' +
         ' title="' +
         (_qtyIsOverridden
-          ? 'Qty override (default: auto-derived from equipment counts)'
-          : 'Qty (auto-derived; edit to override)') +
+          ? 'Quantity override (default: auto-derived from equipment counts)'
+          : 'Quantity (auto-derived; edit to override)') +
         '"' +
         (_qtyIsOverridden ? '' : ' class="ch-soft-input"') +
         ' style="width:44px;font-size:11px;padding:2px 4px;background:var(--s3);color:var(--text);border-radius:4px;text-align:right;font-variant-numeric:tabular-nums' +
@@ -11238,7 +11238,7 @@ initCostEstimateTab = function initCostEstimateTab(projId) {
         "','" +
         row.seqKey +
         '\',this.value)">' +
-        '<span style="font-size:10px;color:var(--text3)">hrs</span>' +
+        '<span style="font-size:10px;color:var(--text3)">hours</span>' +
         (isOverridden
           ? '<button onclick="_pricingSeqHrsReset(\'' +
             projId +
@@ -11247,7 +11247,7 @@ initCostEstimateTab = function initCostEstimateTab(projId) {
             '\')"' +
             ' title="Reset to default (' +
             defaultHrs +
-            ' hrs)"' +
+            ' hours)"' +
             ' style="font-size:9px;padding:1px 4px;background:var(--s4);color:var(--text2);border:1px solid var(--border);border-radius:3px;cursor:pointer;line-height:1.2">↺</button>'
           : '') +
         '</div>';
@@ -11280,7 +11280,7 @@ initCostEstimateTab = function initCostEstimateTab(projId) {
         "','" +
         row._pointKey +
         '\',this.value)">' +
-        '<span style="font-size:10px;color:var(--text3)">hrs</span>' +
+        '<span style="font-size:10px;color:var(--text3)">hours</span>' +
         (isInstOverridden
           ? '<button onclick="_pricingInstallHrsReset(\'' +
             projId +
@@ -11289,7 +11289,7 @@ initCostEstimateTab = function initCostEstimateTab(projId) {
             '\')"' +
             ' title="Reset to default (' +
             defaultInstHrs +
-            ' hrs)"' +
+            ' hours)"' +
             ' style="font-size:9px;padding:1px 4px;background:var(--s4);color:var(--text2);border:1px solid var(--border);border-radius:3px;cursor:pointer;line-height:1.2">↺</button>'
           : '') +
         '</div>';
@@ -11311,14 +11311,14 @@ initCostEstimateTab = function initCostEstimateTab(projId) {
       rateContent =
         '<span style="font-size:11px">' +
         _pricingFmt(_rowRate) +
-        '<span style="font-size:10px;color:var(--text3)">/hr</span></span>';
+        '<span style="font-size:10px;color:var(--text3)">per hour</span></span>';
     } else if (row.phase === 1 && !row.ioOnly && row._pointKey) {
       var _instRowRate =
         row.installLaborRate != null ? row.installLaborRate : cfg.hourlyRate || COST_LABOR_RATE_DEFAULT;
       rateContent =
         '<span style="font-size:11px">' +
         _pricingFmt(_instRowRate) +
-        '<span style="font-size:10px;color:var(--text3)">/hr</span></span>';
+        '<span style="font-size:10px;color:var(--text3)">per hour</span></span>';
     }
     cells.push(rateContent);
 
@@ -11597,7 +11597,7 @@ initCostEstimateTab = function initCostEstimateTab(projId) {
         '"' +
         ' title="' +
         label +
-        ' qty ' +
+        ' quantity ' +
         (isOverridden
           ? '(overridden; default: auto-derived from equipment counts)'
           : '(auto-derived; edit to override)') +
@@ -11618,15 +11618,15 @@ initCostEstimateTab = function initCostEstimateTab(projId) {
             key +
             '\')" title="Reset ' +
             label +
-            ' qty to auto-derived"' +
+            ' quantity to auto-derived"' +
             ' style="font-size:8px;padding:0 2px;background:var(--s4);color:var(--text2);border:1px solid var(--border);border-radius:3px;cursor:pointer;line-height:1.3">↺</button>'
           : '')
       );
     }
     cells.push(
-      '<div style="display:flex;align-items:center;gap:2px;justify-content:flex-end" title="Sensor qty ' +
+      '<div style="display:flex;align-items:center;gap:2px;justify-content:flex-end" title="Sensor quantity ' +
         hwRow.qty +
-        ' / Sequence qty ' +
+        ' / Sequence quantity ' +
         seqRow.qty +
         '">' +
         _mergedQtyInput(hwRow.qty != null ? hwRow.qty : 0, _hwQtyKey, _hwQtyOverridden, 'Sensor') +
@@ -11714,7 +11714,7 @@ initCostEstimateTab = function initCostEstimateTab(projId) {
       "','" +
       seqRow.seqKey +
       '\',this.value)">' +
-      '<span style="font-size:9px;color:var(--text3)">hrs</span>' +
+      '<span style="font-size:9px;color:var(--text3)">hours</span>' +
       (_hrsOverridden
         ? '<button onclick="_pricingSeqHrsReset(\'' +
           projId +
@@ -11723,7 +11723,7 @@ initCostEstimateTab = function initCostEstimateTab(projId) {
           '\')"' +
           ' title="Reset to default (' +
           _defaultHrs +
-          ' hrs)"' +
+          ' hours)"' +
           ' style="font-size:9px;padding:1px 3px;background:var(--s4);color:var(--text2);border:1px solid var(--border);border-radius:3px;cursor:pointer;line-height:1.2">↺</button>'
         : '') +
       '</div>';
@@ -11740,7 +11740,7 @@ initCostEstimateTab = function initCostEstimateTab(projId) {
       _rateContent =
         '<span style="font-size:10px">' +
         _pricingFmt(_mergedRowRate) +
-        '<span style="font-size:9px;color:var(--text3)">/hr</span></span>';
+        '<span style="font-size:9px;color:var(--text3)">per hour</span></span>';
     }
     cells.push(_rateContent);
 
@@ -12238,7 +12238,7 @@ initCostEstimateTab = function initCostEstimateTab(projId) {
   });
   // Both mode extra header
   var extraRecHeader = isBothMode
-    ? '<th style="background:var(--s1);color:var(--accent);font-size:10px;font-weight:700;text-transform:uppercase;letter-spacing:0.5px;padding:8px 10px;white-space:nowrap;position:sticky;top:0;z-index:11;text-align:right;border-left:2px solid var(--border2);border-bottom:2px solid var(--border2)">Rec. Total</th>'
+    ? '<th style="background:var(--s1);color:var(--accent);font-size:10px;font-weight:700;text-transform:uppercase;letter-spacing:0.5px;padding:8px 10px;white-space:nowrap;position:sticky;top:0;z-index:11;text-align:right;border-left:2px solid var(--border2);border-bottom:2px solid var(--border2)">Recommended Total</th>'
     : '';
 
   // Phase 5 (d284e714): the old hardcoded `min-width:1006px` predated the Hours column (Phase 4)
@@ -12468,7 +12468,7 @@ function _pricingEstimateTypeBarHTML(projId, type) {
       projId +
       '\',this)" title="Labor rate — the $ per hour used by the Hourly audit method and the retrofit estimate" style="cursor:pointer">Rate: ' +
       _pricingFmt(_pricingGetConfig().hourlyRate || COST_LABOR_RATE_DEFAULT) +
-      '/hr</button>';
+      ' per hour</button>';
   }
   var switchHTML = typeof auditEstMethodSwitchHTML === 'function' ? auditEstMethodSwitchHTML(projId, type) : '';
   return (
