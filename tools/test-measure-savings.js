@@ -16,9 +16,10 @@
 //      held at 0.28 x 6,000 therms base = 1,680 therms (MS_SAT_RESET_MAX_HEAT_SHARE, PNNL-21569). Coverage 1 of 2: 1,290.7 therms (below the cap).
 //      Coil load: 57.5 bin 2.5 F x 1,000; 62.5 bin 7.5 F x 500; 67.5 bin (12.5 - 10) = 2.5 F x 500 -> 1.08 x 24,000 x 7,500 = 194.4e6 Btu
 //      -> / (3.5 x 3,412.14) = 16,278.3 kWh. Fan: 0.
-//   3. Economizer: outdoor air share = 3,000 / 40,000 = 0.075; mixed air = 69.375 + 0.075 t. Bins 57.5, 62.5, 67.5 (55 F up to the 70 F limit):
-//      coil F h = (73.6875 - 55 - 2.5) x 1,000 + (74.0625 - 55 - 7.5) x 500 + (74.4375 - 55 - 12.5) x 500 = 16,187.5 + 5,781.25 + 3,468.75 = 25,437.5
-//      -> 1.08 x 24,000 x 25,437.5 = 659.34e6 Btu -> / (3.5 x 3,412.14) = 55,209.6 kWh.
+//   3. Economizer: outdoor air share = 3,000 / 40,000 = 0.075; mixed air = 69.375 + 0.075 t. Bins 57.5 and 62.5 (55 F up to the 65 F limit of climate zone 4A, ASHRAE 90.1-2019
+//      Table 6.5.1.1.3; 2026-12-25, was 70 F = zones 5A and 6A):
+//      coil F h = (73.6875 - 55 - 2.5) x 1,000 + (74.0625 - 55 - 7.5) x 500 = 16,187.5 + 5,781.25 = 21,968.75
+//      -> 1.08 x 24,000 x 21,968.75 = 569.43e6 Btu -> / (3.5 x 3,412.14) = 47,681.0 kWh.
 //   4. Air handler CO2, 2 of 2 (Matt 2026-12-05: the workbook hourly model, city bins, moisture load counted): outdoor air = 0.1 x 30,000 = 3,000 cfm; per-person share = 0.05 / (0.12 + 0.05) = 0.294118; occupancy 0.5 ->
 //      cfm saved = 3,000 x 0.294118 x 0.5 = 441.18. Heating: only the 32.5 F bin is below the 55 F cutoff: 1.08 x 441.18 x (70 - 32.5) x 1,000 h = 17.868e6 Btu / (100,000 x 0.82) = 217.9 therms.
 //      Cooling: only the 77.5 F bin is above 72 F; its enthalpy = 0.24 x 77.5 + 0.0142857 x (1061 + 0.444 x 77.5) = 18.6 + 15.6487 = 34.2487 Btu/lb (above 29.7);
@@ -28,7 +29,8 @@
 //      fan kWh = 1.6 x (0.35^3 - 0.15^3) x 2,000 = 1.6 x 0.0395 x 2,000 = 126.4 kWh.
 //   6. Hot water pump reset: gpm = 30,000 x 30 / (500 x 20) = 90; BHP = 90 x 60 / (3,960 x 0.72) = 1.89394; kW = 1.89394 x 0.746 / 0.91 = 1.55266;
 //      speed = sqrt(1 - 0.20) = 0.894427, cube 0.715542; hours below 55 F = 2,000 -> 1.55266 x (1 - 0.715542) x 2,000 = 883.4 kWh.
-//      Chilled water: hours at or above 55 F = 2,500 -> 1.55266 x 0.284458 x 2,500 = 1,104.2 kWh.
+//      Chilled water: cooling rule 300 ft2 per ton (12,000 Btu/h) = 40 Btu/h per ft2, delta T 12 F: gpm = 30,000 x 40 / (500 x 12) = 200; kW = 1.55266 x 200 / 90 = 3.45036;
+//      hours at or above 55 F = 2,500 -> 3.45036 x 0.284458 x 2,500 = 2,453.7 kWh.
 //   7. Photocell, 2 circuits: 300 W x 2 / 1,000 x 2,000 h = 1,200 kWh. Occupancy sensors, 2 spaces: 32 W x 8 x 2 / 1,000 = 0.512 kW x 2,200 h x 0.30 x 0.85 = 287.2 kWh.
 const vm = require('vm'),
   fs = require('fs'),
@@ -173,11 +175,13 @@ const est = (key, qty, B) => {
 // 3. economizer
 {
   const e = est('ahu_economizer', 2);
-  near(e.likely.byUse.cool, 55209.6, 'free cooling kWh', 0.0002);
+  near(e.likely.byUse.cool, 47681.0, 'free cooling kWh', 0.0002);
+  const limitInput = e.likely.inputs.find((i) => i.name === 'Economizer high limit');
+  assert.ok(limitInput.value === 65 && /90\.1-2019 Table 6\.5\.1\.1\.3.*climate zone 4A.*65 F/.test(limitInput.source), 'the limit is the value of climate zone 4A and names its table: ' + limitInput.source);
   const small = mkB();
   small.base.cool = 10000;
   near(est('ahu_economizer', 2, small).likely.byUse.cool, 10000, 'a measure never saves more than its end use', 0.0001);
-  ok('economizer: free cooling bins from the balance point to the high limit (hand value 55,209.6 kWh); capped at the cooling base');
+  ok('economizer: free cooling bins from the balance point to the high limit (hand value 47,681.0 kWh); capped at the cooling base');
 }
 // 4. demand controlled ventilation
 {
@@ -206,10 +210,10 @@ const est = (key, qty, B) => {
   const hw = est('hwp_pump_dp_reset', 1);
   near(hw.likely.byUse.pumpHw, 883.4, 'hot water pump kWh', 0.0003);
   near(est('hwDpOverride', null).likely.byUse.pumpHw, 883.4, 'the override frees the same saving', 0.0003);
-  // 2026-12-14 (C-2026-12-14-2, decision 3): chilled water flow uses delta T 12 F, not 20 F: 1,104.2 kWh x 20 / 12 = 1,840.3 kWh
-  near(est('chwp_pump_dp_reset', 1).likely.byUse.pumpChw, 1840.3, 'chilled water pump kWh (delta T 12 F)', 0.0003);
+  // chilled water flow: the cooling rule of the design airflow (300 ft2 per ton) at delta T 12 F (2026-12-25; the heating rule 30 Btu/h per ft2 gave 1,840.3 kWh)
+  near(est('chwp_pump_dp_reset', 1).likely.byUse.pumpChw, 2453.7, 'chilled water pump kWh (300 ft2 per ton, delta T 12 F)', 0.0003);
   assert.ok(hw.likely.baseByUse.pumpHw > hw.likely.byUse.pumpHw, 'the base is the pump energy before the reset');
-  ok('pump pressure reset: pumpVfdEnergySaved at speed sqrt(1 - cut) (hand values 883.4 kWh hot water, delta T 20 F; 1,840.3 kWh chilled water, delta T 12 F)');
+  ok('pump pressure reset: pumpVfdEnergySaved at speed sqrt(1 - cut) (hand values 883.4 kWh hot water, delta T 20 F; 2,453.7 kWh chilled water, 300 ft2 per ton, delta T 12 F)');
 }
 // 6b. power meter: demand limiting (Manager 2026-12-15): billed kW x 0.05 x demand rate, 12 months
 {

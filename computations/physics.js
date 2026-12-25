@@ -23,6 +23,13 @@ var THERMS_PER_BTU = 1 / BTU_PER_THERM; // therms per Btu
 // ONE figure (2026-11-27). Every airflow heat calculation reads it: the ECM templates, the Service Proposal measures, the BAS Savings Calc, BAS Trends.
 var SENSIBLE_HEAT_FACTOR = 1.08; // Btu/h per cfm per F
 
+var BTUH_PER_TON = 12000; // Btu/h of cooling per ton of refrigeration
+
+// Outdoor air temperature above which an economizer closes: the fixed dry bulb limit of climate zone 4A (ASHRAE 90.1-2019 Table 6.5.1.1.3: 65 F in zones 0A to 4A, 70 F in 5A and 6A,
+// 75 F in all other zones). The Kansas City area (Johnson, Miami and Douglas counties in Kansas; Jackson, Cass, Clay and Platte in Missouri) is zone 4A. ONE figure (2026-12-25): the savings
+// estimate of an economizer and the economizer check of BAS Trends read it.
+var ECONOMIZER_HIGH_LIMIT_F = 65;
+
 // Moist air (ASHRAE Fundamentals, psychrometrics, IP units): enthalpy of 1 lb of dry air with its water vapor, Btu per lb of dry air.
 // h = 0.240 x t + W x (1061 + 0.444 x t), t = dry bulb in F, W = humidity ratio in lb of water per lb of dry air. ONE function (2026-12-05);
 // the weather humidity tables (app/data/bas-weather-bins.js) hold grains of moisture per lb of dry air, 7,000 grains = 1 lb.

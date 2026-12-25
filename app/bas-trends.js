@@ -33,7 +33,6 @@ var BT_SAT_RANGE_FAIL = 4; // °F — SAT range over 14 days < this = FAIL
 var BT_DSP_RANGE_FAIL = 0.1; // "WC — DSP range over 14 days < this = FAIL
 var BT_SAT_DEV_THRESHOLD = 5; // °F — |SAT - SATSP| > this = setpoint deviation
 var BT_ZONE_DEV_THRESHOLD = 3; // °F — |zone - zonesp| > this
-var BT_ECON_LOCKOUT_OAT = 75; // °F — economizer eligible below this
 var BT_ECON_DAMPER_MIN = 20; // % — OA damper below this = economizer not active
 var BT_ECON_COOL_MIN = 20; // % — cooling valve above this = cooling load
 var BT_HUNT_REVERSALS = 6; // reversals/hour — hunting threshold
@@ -1676,12 +1675,12 @@ function btDetectFaultsForDay(typedRows, intervalHrs, sch) {
   }
 
   // ── Rule 3: Economizer Failure
-  // OA damper < 20% when OAT < 75°F AND cooling active AND occupied
+  // OA damper < 20% when OAT < ECONOMIZER_HIGH_LIMIT_F (computations/physics.js) AND cooling active AND occupied
   for (var i3 = 0; i3 < typedRows.length; i3++) {
     var tr3 = typedRows[i3];
     if (!tr3.occ) continue;
     if (tr3.oat === undefined || tr3.oadamper === undefined) continue;
-    if (tr3.oat >= BT_ECON_LOCKOUT_OAT) continue; // OAT too warm, not eligible
+    if (tr3.oat >= ECONOMIZER_HIGH_LIMIT_F) continue; // OAT too warm, not eligible
     // Check cooling load
     var hasCooling = true;
     if (tr3.coolvalve !== undefined) hasCooling = tr3.coolvalve > BT_ECON_COOL_MIN;
@@ -1902,13 +1901,13 @@ function btRunBehavioralChecks(summaries) {
     var d3 = summaries[dates[i3]];
     var oat = d3.oatAvg;
     var schHrs = (d3.occupied && d3.occupied.scheduledHours) || 0;
-    if (oat !== null && oat < BT_ECON_LOCKOUT_OAT) {
+    if (oat !== null && oat < ECONOMIZER_HIGH_LIMIT_F) {
       econEligibleHrs += schHrs;
       econFaultHrs += (d3.faults && d3.faults.economizer) || 0;
     }
   }
   if (econEligibleHrs === 0) {
-    checks.economizer = { verdict: 'NO_DATA', detail: 'No economizer-eligible hours (OAT < 75°F) found in dataset.' };
+    checks.economizer = { verdict: 'NO_DATA', detail: 'No hours with outside air below ' + ECONOMIZER_HIGH_LIMIT_F + '°F found in dataset.' };
   } else {
     var econMissPct = (econFaultHrs / econEligibleHrs) * 100;
     if (econMissPct > 20) {
@@ -2105,7 +2104,7 @@ function btComputeHealthScore(month, allSummaries) {
     if (f.sensorFlat && f.sensorFlat > 0) sensorFlatDays++;
 
     if (d.oatAvg !== null && d.oatAvg !== undefined) {
-      if (d.oatAvg < BT_ECON_LOCKOUT_OAT) {
+      if (d.oatAvg < ECONOMIZER_HIGH_LIMIT_F) {
         econEligibleHrs += occ;
         econFaultHrs += f.economizer || 0;
       }
@@ -3847,7 +3846,7 @@ function btBuildHealthScoreHTML(bldg, projId) {
       key: 'economizer',
       label: 'Economizer Utilization',
       weight: '20%',
-      tip: 'Percentage of eligible hours (outside air below 75°F) when the outside air damper was actually open for free cooling.',
+      tip: 'Percentage of eligible hours (outside air below ' + ECONOMIZER_HIGH_LIMIT_F + '°F) when the outside air damper was actually open for free cooling.',
     },
     {
       key: 'setpointAdherence',
@@ -4560,7 +4559,7 @@ function btBuildFaultLogHTML(bldg, projId) {
     {
       label: 'Economizer Miss',
       hrs: hrsPerMonth(econHrs),
-      tip: 'Average hours per month when the economizer was inactive in eligible conditions (outside air below 75°F).',
+      tip: 'Average hours per month when the economizer was inactive in eligible conditions (outside air below ' + ECONOMIZER_HIGH_LIMIT_F + '°F).',
     },
     {
       label: 'Setpoint Deviation',
@@ -6903,7 +6902,7 @@ function btBuildFaultCard(period, prior, blendedRate) {
     {
       key: 'economizer',
       label: 'Economizer Miss',
-      tip: 'Outside air damper <20% when the outside air temperature is <75°F and cooling load active — free cooling opportunity missed',
+      tip: 'Outside air damper <20% when the outside air temperature is <' + ECONOMIZER_HIGH_LIMIT_F + '°F and cooling load active — free cooling opportunity missed',
       kwhFactor: BT_FAULT_KW.economizer,
     },
     {

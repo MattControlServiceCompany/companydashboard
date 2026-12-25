@@ -19,8 +19,9 @@
 // Matrix), 'bill' (a utility bill value), 'estimate' (the item quantity of the Cost Estimate row) or 'default' (a stated assumption, written below with its source). The estimate is a projection
 // from the data on hand, not a measured and verified saving. There is ONE case, the Estimated one: the stated input defaults (hours, cut, pass,
 // occupancy, minimum flow, voltage, space type ...) of each measure are the value of the Estimated case.
-// SOURCES. A standard is named by its title. The edition and section must be checked before a client sees one: this module was written
-// without the standards at hand.
+// SOURCES, checked against the published tables on 2026-12-25: the supply air reset (55 to 65 F between 70 and 60 F outdoor air: ASHRAE Guideline 36-2021, section 5.16.2.2), the economizer
+// limit (ASHRAE 90.1-2019 Table 6.5.1.1.3), the outdoor air per person and per ft2 of libraries and offices (ASHRAE 62.1, ventilation rate table), the two reheat limits (PNNL-21569, Table 9 and
+// Figure 9) and the demand cut (LBNL-3643E). Not checked, because no published table was found: the vacancy shares of the occupancy sensor template.
 //
 // The building B that every owner reads is made by the caller (app/pricing-estimator.js, _pricingMeasureBuilding):
 //   { sqft, heatFuel:'gas'|'electric', heatFuelText (the rule with the real values, _pricingHeatFuel), reheatFuel:'gas'|'electric', reheatFuelSource:{ level, text }, afue, cop, heatBalanceF,
@@ -44,7 +45,7 @@ var MS_WEATHER_CITY = 4; // THE ONE owner of the default city id of app/data/bas
 var MS_CFM_PER_TON = 400; // supply cfm per ton of cooling: the standard design rule of thumb (ASHRAE / ACCA)
 var MS_SQFT_PER_TON = 300; // the BAS Savings Calc rule (app/calculators.js, max cooling tons = sqft / 300)
 var MS_OA_CFM_PER_SQFT = 0.1; // the BAS Savings Calc rule (outside air cfm = sqft x 0.1)
-var MS_HEAT_BTUH_PER_SQFT = 30; // the BAS Savings Calc rule (max heating = sqft x 30 Btu/h)
+var MS_HEAT_BTUH_PER_SQFT = 30; // the BAS Savings Calc rule (max heating = sqft x 30 Btu/h): hot water flow. Chilled water flow follows the cooling rule above (300 ft2 per ton)
 var MS_WATER_BTUH_PER_GPM_F = 500; // Btu/h per gpm per F of water
 var MS_DEFAULT_WINDOW = { start: 8, stop: 18 }; // occupied hours of a building with no BAS schedule: 70 hours a week (fanDefaultRunHours 3,640 h a year) = 10 hours a day, every day
 // Reheat a measure can save, as a share of the building heating base of the reheat fuel (2026-12-04). The bin model of reheat can exceed the
@@ -79,12 +80,12 @@ function _msDefaults() {
     satOatLo: { v: [60], unit: 'F', src: 'default: ASHRAE Guideline 36 reset: maximum supply air temperature at outdoor air of 60 F or colder' },
     satOatHi: { v: [70], unit: 'F', src: 'default: ASHRAE Guideline 36 reset: minimum supply air temperature at outdoor air of 70 F or warmer' },
     returnTemp: { v: [75], unit: 'F', src: 'default: return air temperature in the cooling season (cooling setpoint 72 to 76 F)' },
-    ecoLimit: { v: [70], unit: 'F', src: 'default: economizer high limit; ASHRAE 90.1 section 6.5.1 fixed dry bulb high limit 70 F' },
+    ecoLimit: { v: [ECONOMIZER_HIGH_LIMIT_F], unit: 'F', src: 'default: ASHRAE 90.1-2019 Table 6.5.1.1.3, fixed dry bulb limit of climate zone 4A (Kansas City): ' + ECONOMIZER_HIGH_LIMIT_F + ' F' },
     balanceDelta: { v: [0], unit: 'F', src: 'default: the building balance point (the proposal heat balance temperature)' },
     dcvOcc: { v: [0.5], unit: 'share of design occupancy', src: 'default: average occupancy of an occupied hour as a share of the design occupancy (no people counts)' },
-    dcvPerPerson: { v: [(5 * 10) / 1000 / (0.12 + (5 * 10) / 1000)], unit: 'share of outdoor air', src: 'default: ASHRAE 62.1 libraries, 5 cfm per person x 10 people per 1,000 ft2 against 0.12 cfm per ft2: the per-person share of the outdoor air' },
+    dcvPerPerson: { v: [(5 * 10) / 1000 / (0.12 + (5 * 10) / 1000)], unit: 'share of outdoor air', src: 'default: ASHRAE 62.1 libraries, 5 cfm per person x 10 people per 1,000 ft2 against 0.12 cfm per ft2: the per-person share of the outdoor air (office space gives the same share; a classroom gives a higher one)' },
     mfOld: { v: [mfOld], unit: 'share of design airflow', src: tmplSrc + ' for VAV reheat: minimum airflow now (35 percent)' },
-    mfNew: { v: [mfNew], unit: 'share of design airflow', src: tmplSrc + ' for VAV reheat: new minimum airflow (15 percent: ASHRAE Guideline 36 terminal minimum)' },
+    mfNew: { v: [mfNew], unit: 'share of design airflow', src: tmplSrc + ' for VAV reheat: new minimum airflow (15 percent)' },
     reheatRise: { v: [20], unit: 'F', src: 'default: temperature rise of the reheat coil of a terminal unit at its minimum airflow (supply air 55 F to discharge 70 to 80 F)' },
     pumpCut: { v: [cut], unit: 'share of differential pressure', src: 'default: the duct static reset default (20 percent)' },
     pumpHead: { v: [60], unit: 'ft', src: tmplSrc + ' for a pump drive: system head' },
@@ -579,7 +580,7 @@ function msSatReset(B, qty) {
 }
 
 /* msEconomizer(B, qty): economizer (ahu_economizer). Free cooling, bin method. Now: the unit mixes the minimum outdoor air (no free cooling).
-   With an economizer the unit uses outdoor air up to the high limit (ASHRAE 90.1 section 6.5.1). In each bin from the balance point to the
+   With an economizer the unit uses outdoor air up to the high limit (ASHRAE 90.1-2019 Table 6.5.1.1.3). In each bin from the balance point to the
    high limit (outdoor t, hours h; the building needs cooling above the balance point):
      mixed air at minimum outdoor air  Tmix = Treturn - f_oa x (Treturn - t),   f_oa = outdoor air cfm / supply cfm
      coil load removed = 1.08 x average cfm x ( (Tmix - SAT) - max(0, t - SAT) ) x h     (SAT = supply air now)
@@ -796,7 +797,8 @@ function msTerminalMinFlow(B, qty) {
 
 /* msPumpDpReset(B, plant): hot water (plant 'hw': hwp_pump_dp_reset, hwDpOverride) or chilled water (plant 'chw': chwp_pump_dp_reset,
    chwDpOverride) pump differential pressure reset = pumpVfdEnergySaved (app/ecm-calculators.js) at speed = sqrt(1 - cut) (pressure varies as
-   speed squared). gpm = floor area x 30 Btu/h / (500 x water delta T) (the BAS Savings Calc heating capacity rule; delta T 20 F hot water, 12 F chilled water). Head, pump and motor efficiency are
+   speed squared). gpm = floor area x design load / (500 x water delta T): hot water 30 Btu/h per ft2 and 20 F (the BAS Savings Calc heating rule); chilled water
+   300 ft2 per ton = 40 Btu/h per ft2 (the cooling rule of the design airflow, 2026-12-25) and 12 F. Head, pump and motor efficiency are
    the pump_vfd template defaults. Hours = typical year occupied hours below (hot water) or above (chilled water) the balance point. */
 function msPumpDpReset(B, plant) {
   if (!B.bins || !(B.sqft > 0)) return null;
@@ -808,7 +810,8 @@ function msPumpDpReset(B, plant) {
     });
     var dtDef = plant === 'hw' ? D.waterDt : D.waterDtChw; // 2026-12-14 (C-2026-12-14-2, decision 4): chilled water flow uses its own delta T, not the heating water value
     var dt = _msPick(dtDef, i);
-    var gpm = (B.sqft * MS_HEAT_BTUH_PER_SQFT) / (MS_WATER_BTUH_PER_GPM_F * dt);
+    var loadPerSqft = plant === 'hw' ? MS_HEAT_BTUH_PER_SQFT : BTUH_PER_TON / MS_SQFT_PER_TON; // the cooling capacity rule is the one of the design airflow (_msDesignCfm)
+    var gpm = (B.sqft * loadPerSqft) / (MS_WATER_BTUH_PER_GPM_F * dt);
     var cut = _msPick(D.pumpCut, i);
     var speed = pressureCutSpeedRatio(cut);
     var r = pumpVfdEnergySaved({
@@ -821,7 +824,7 @@ function msPumpDpReset(B, plant) {
     });
     var inputs = [
       _msIn('Floor area', B.sqft, 'ft2', 'bill', 'the building floor area (utility data)'),
-      _msIn('Pump flow', gpm, 'gpm', 'default', 'floor area x 30 Btu/h / (500 x water temperature difference): the BAS Savings Calculator capacity rule; the matrix holds no pump gpm'),
+      _msIn('Pump flow', gpm, 'gpm', 'default', 'floor area x ' + calcNum(loadPerSqft) + ' Btu/h per ft2 / (500 x water temperature difference): the BAS Savings Calculator ' + (plant === 'hw' ? 'heating rule' : 'cooling rule (300 ft2 per ton)') + '; the matrix holds no pump gpm'),
       _msInDef(plant === 'hw' ? 'Water temperature difference' : 'Chilled water temperature difference', dtDef, i),
       _msInDef('System head', D.pumpHead, i),
       _msInDef('Pump efficiency', D.pumpEff, i),

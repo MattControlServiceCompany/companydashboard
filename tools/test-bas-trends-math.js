@@ -258,5 +258,16 @@ assert(
   'after-hours assumption label, got ' + (ah2 && ah2.assumption),
 );
 
+// Economizer check (2026-12-25): the limit is the one of the savings estimate (ECONOMIZER_HIGH_LIMIT_F, computations/physics.js: 65 F, climate zone 4A). A closed outdoor air damper
+// is a miss at 64 F and correct at 65 F and 70 F.
+const faultCtx = vm.createContext({ Math, Object, isFinite });
+vm.runInContext(fs.readFileSync(path.join(__dirname, '..', 'computations', 'physics.js'), 'utf8'), faultCtx);
+vm.runInContext((SRC.match(/^var BT_[A-Z_]+ = [\d.]+;/gm) || []).join('\n') + '\n' + loadFn('btRound') + '\n' + loadFn('btDetectFaultsForDay'), faultCtx);
+const econMissHours = (outdoorTemp) => faultCtx.btDetectFaultsForDay([{ occ: true, oat: outdoorTemp, oadamper: 5, coolvalve: 60 }], 1).economizer;
+assert(faultCtx.ECONOMIZER_HIGH_LIMIT_F === 65, 'one economizer limit, 65 F');
+assert(econMissHours(64) === 1, 'damper closed with a cooling load at 64 F: one hour missed, got ' + econMissHours(64));
+assert(econMissHours(65) === 0 && econMissHours(70) === 0, 'damper closed at 65 F and 70 F: no miss, got ' + econMissHours(65) + ' and ' + econMissHours(70));
+assert(!/75\u00b0F/.test(SRC), 'no text of BAS Trends names another limit');
+
 console.log('\ntest-bas-trends-math: ' + passed + ' passed, ' + failed + ' failed');
 process.exit(failed ? 1 : 0);

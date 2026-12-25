@@ -13,9 +13,9 @@
 //   32.5: 1,000; 47.5: 1,000; 57.5: 1,000; 62.5: 500; 67.5: 500; 77.5: 500 (the fixture of tools/test-measure-savings.js).
 //   Hand values: terminal minimum airflow, 10 of 20 boxes, all with reheat points: 842.9 therms (see tools/test-measure-savings.js); with 10 of the 20 terminal units showing a
 //   reheat point: 842.9 x 10 / 20 = 421.45 therms, the fan term 126.4 kWh unchanged.
-//   Economizer hours (55 F up to 70 F: bins 57.5, 62.5, 67.5): 2,000 h a year; January 800 h, July 1,200 h.
+//   Economizer hours (55 F up to 65 F: bins 57.5, 62.5): 1,500 h a year; January 600 h, July 900 h.
 //   Hot water pump (below 55 F): 2,000 h: January 800, July 1,200. Chilled water pump (55 F or above): 2,500 h: January 1,000, July 1,500.
-//   Chilled water pump, delta T 12 F: gpm = 30,000 x 30 / (500 x 12) = 150; kW = 1.55266 x 150 / 90 = 2.58777; x (1 - 0.715542) x 2,500 h = 1,840.3 kWh (delta T 20 F gave 1,104.2 kWh).
+//   Chilled water pump, delta T 12 F: 300 ft2 per ton = 40 Btu/h per ft2: gpm = 30,000 x 40 / (500 x 12) = 200; kW = 1.55266 x 200 / 90 = 3.45036; x (1 - 0.715542) x 2,500 h = 2,453.7 kWh.
 const vm = require('vm'),
   fs = require('fs'),
   path = require('path'),
@@ -116,26 +116,29 @@ block('D1 terminal', () => {
 // ---- D3 ----
 block('D3', () => {
   const chw = est('chwp_pump_dp_reset', 1);
-  near(chw.likely.byUse.pumpChw, 1840.3, 'chilled water pump kWh at delta T 12 F (1,104.2 kWh at 20 F)', 0.0003);
+  near(chw.likely.byUse.pumpChw, 2453.7, 'chilled water pump kWh at 300 ft2 per ton and delta T 12 F', 0.0003);
   const flow = chw.likely.inputs.filter((i) => i.name === 'Pump flow')[0];
-  near(flow.value, 150, 'chilled water gpm = 30,000 x 30 / (500 x 12)', 0.000001);
+  near(flow.value, 200, 'chilled water gpm = 30,000 x 40 / (500 x 12)', 0.000001);
+  assert.ok(/floor area x 40 Btu\/h per ft2 .*cooling rule \(300 ft2 per ton\)/.test(flow.source), 'the flow names the cooling rule: ' + flow.source);
   const dt = chw.likely.inputs.filter((i) => /temperature difference/.test(i.name))[0];
   assert.strictEqual(dt.value, 12);
   assert.ok(/chilled water design delta T, typical 10 to 14 F; 12 F used/.test(dt.source), 'the source is named on the input row: ' + dt.source);
   const hw = est('hwp_pump_dp_reset', 1);
   near(hw.likely.byUse.pumpHw, 883.4, 'hot water pump unchanged (delta T 20 F)', 0.0003);
-  near(hw.likely.inputs.filter((i) => i.name === 'Pump flow')[0].value, 90, 'hot water gpm = 90', 0.000001);
-  ok('D3: chilled water gpm 150 (delta T 12 F, source named: chilled water design delta T, typical 10 to 14 F; 12 F used), 1,840.3 kWh; hot water stays 90 gpm, 883.4 kWh');
+  const hotFlow = hw.likely.inputs.filter((i) => i.name === 'Pump flow')[0];
+  near(hotFlow.value, 90, 'hot water gpm = 90', 0.000001);
+  assert.ok(/floor area x 30 Btu\/h per ft2 .*heating rule;/.test(hotFlow.source), 'the flow names the heating rule: ' + hotFlow.source);
+  ok('D3: chilled water gpm 200 (300 ft2 per ton, delta T 12 F, source named: chilled water design delta T, typical 10 to 14 F; 12 F used), 2,453.7 kWh; hot water stays 90 gpm, 883.4 kWh');
 });
 
 // ---- D2 ----
 block('D2 hours', () => {
   const eco = est('ahu_economizer', 2);
   const mo = eco.likely.monthly.cool;
-  assert.strictEqual(mo.hours[0], 800, 'economizer January hours (55 F to 70 F)');
-  assert.strictEqual(mo.hours[6], 1200, 'economizer July hours');
-  assert.strictEqual(mo.hours.reduce((a, b) => a + b, 0), 2000, 'economizer hours of the year');
-  assert.ok(/from 55 F to 70 F/.test(mo.what), mo.what);
+  assert.strictEqual(mo.hours[0], 600, 'economizer January hours (55 F to 65 F)');
+  assert.strictEqual(mo.hours[6], 900, 'economizer July hours');
+  assert.strictEqual(mo.hours.reduce((a, b) => a + b, 0), 1500, 'economizer hours of the year');
+  assert.ok(/from 55 F to 65 F/.test(mo.what), mo.what);
   const hw = est('hwp_pump_dp_reset', 1).likely.monthly.pumpHw;
   assert.deepStrictEqual([hw.hours[0], hw.hours[6]], [800, 1200], 'hot water pump hours below 55 F');
   const chw = est('chwp_pump_dp_reset', 1).likely.monthly.pumpChw;
@@ -146,7 +149,7 @@ block('D2 hours', () => {
   assert.ok(sat.heatGas && sat.cool, 'the supply air reset has hours for its reheat and its cooling term');
   const term = est('terminalStandard', 10).likely.monthly;
   assert.deepStrictEqual([term.fan.hours[0], term.heatGas.hours[6]], [800, 1200], 'terminal minimum airflow: both terms by the hours below the balance point');
-  ok('D2: each measure carries the hours of its own terms (economizer 55 to 70 F: 800 / 1,200; hot water pump below 55 F; chilled water pump 55 F or above; heating and cooling terms; none for the duct static reset)');
+  ok('D2: each measure carries the hours of its own terms (economizer 55 to 65 F: 600 / 900; hot water pump below 55 F; chilled water pump 55 F or above; heating and cooling terms; none for the duct static reset)');
 });
 block('D2 split', () => {
   const useKwh = [100, 100, 100, 100, 100, 100, 200, 100, 100, 100, 100, 100];

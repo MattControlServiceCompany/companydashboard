@@ -233,7 +233,6 @@ const OA_WORKBOOK_SENSIBLE_FACTOR = 1.08;
 // Existing!L33 / New!L33: total heat of outdoor air, Btu/h = 4.5 x CFM x enthalpy difference (Btu/lb).
 const OA_WORKBOOK_TOTAL_HEAT_FACTOR = 4.5;
 // Existing!Y33: 1 ton of cooling = 12,000 Btu/h.
-const OA_WORKBOOK_BTUH_PER_TON = 12000;
 // Existing!P15 (heating kWh = MBtu / COP x 0.293) and Existing!Q15 (therms = MBtu / AFUE x 0.01). The workbook rounds 1,000 Btu to 0.293 kWh.
 const OA_WORKBOOK_KWH_PER_MBTU = 0.293;
 const OA_WORKBOOK_THERMS_PER_MBTU = 0.01;
@@ -369,7 +368,7 @@ function oaWorkbookHourlyModel(side, building, weather) {
       const coolingBtuh = OA_WORKBOOK_TOTAL_HEAT_FACTOR * side.oaCfm * Math.abs(building.baseEnthalpy - supplyEnthalpy) * side.dcvFraction; // L, X
       // Column Z "Cooling Eff": kW/ton by outdoor dry bulb (below 75F, 75-85F, 85-95F, 95F and above).
       const tonKw = hour.dryBulb < 75 ? side.kwPerTon[3] : hour.dryBulb < 85 ? side.kwPerTon[2] : hour.dryBulb < 95 ? side.kwPerTon[1] : side.kwPerTon[0];
-      coolingKwh[hour.monthIndex] += (coolingBtuh / OA_WORKBOOK_BTUH_PER_TON) * tonKw * weight; // Y, AA
+      coolingKwh[hour.monthIndex] += (coolingBtuh / BTUH_PER_TON) * tonKw * weight; // Y, AA
     }
   });
   // Heating is summed in Btu/h and shown as MBtu (sheet "Existing" M15: SUMIF(...) / 1000).
@@ -486,7 +485,7 @@ function dcvHourlySavings(p) {
   const weather = oaCityBinWeather(p.weather, p.city_id);
   if (!weather) return null;
   const avgOaReduction = p.per_person_frac * (1 - p.avg_occ_frac);
-  const kwPerTon = OA_WORKBOOK_BTUH_PER_TON / (p.cop * BTU_PER_KWH);
+  const kwPerTon = BTUH_PER_TON / (p.cop * BTU_PER_KWH);
   const hours = { on: p.window.start, off: p.window.stop };
   const building = {
     heatingSetpoint: p.heat_setpoint_f,

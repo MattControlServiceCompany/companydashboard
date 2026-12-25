@@ -11,7 +11,7 @@
 //     coil F h = (2.5 - 0) x 500 + (7.5 - 6.25) x 500 = 1,875 -> 1.08 x 24,000 x 1,875 = 48.6e6 Btu / 11,942.49 = 4,069.6 kWh.
 //   Fan speed reading 50 percent instead of the 60 percent default: cooling = 16,278.3 x (20,000 / 24,000) = 13,565.3 kWh.
 //   Duct static reset, 2 of 2 units: saved 5,218.6 kWh from a baseline fan energy of 29,120 kWh (the units with a drive only: a part scope, so never scaled to the whole building fan end use).
-//   Economizer: saved 55,209.6 kWh (test-measure-savings). Existing coil load with the economizer left out (mixed air = 69.375 + 0.075 t, bins 57.5 to 77.5 F):
+//   Economizer: saved 47,681.0 kWh (test-measure-savings). Existing coil load with the economizer left out (mixed air = 69.375 + 0.075 t, bins 57.5 to 77.5 F):
 //     (73.6875 - 55) x 1,000 + (74.0625 - 55) x 500 + (74.4375 - 55) x 500 + (75.1875 - 55) x 500 = 48,031.25 F h -> 1.08 x 24,000 x 48,031.25 / 11,942.49 = 104,244.9 kWh.
 //   Terminal minimum airflow, 10 of 20 boxes (all 20 for the existing use): reheat saved 842.9 therms; existing reheat at the old minimum of every box: 20 x 2,000 x 0.35 x 0.40 = 5,600 cfm;
 //     1.08 x 5,600 x 20 x 2,000 / 82,000 = 2,950.1 therms. Base 5,000 therms: factor 1.6949 -> 1,428.6 therms (the 34 percent cap of 6,000 therms = 2,040 does not bind).
@@ -87,7 +87,7 @@ const input = (e, name) => e.likely.inputs.filter((i) => i.name === name)[0];
   const s = step(e, /^Scale of the cooling energy saved/);
   assert.ok(s && /not scaled/.test(s.numeric) && /excluded from the baseline/.test(s.numeric), 'the step says why: ' + (s && s.numeric));
   assert.ok(!step(e, /^Scale factor/), 'no factor shown');
-  near(est('ahu_economizer', 2, B).likely.byUse.cool, 55209.6, 'economizer: not available keeps the model value', 0.0002);
+  near(est('ahu_economizer', 2, B).likely.byUse.cool, 47681.0, 'economizer: not available keeps the model value', 0.0002);
   ok('a base that is not available keeps the unscaled saving and the step says why');
 }
 // 2b. C-2026-12-09-5 (Matt 2026-12-09 "Measured only"): a rule of thumb or method basis keeps the model value (factor 1); a measured basis scales
@@ -167,7 +167,7 @@ const input = (e, name) => e.likely.inputs.filter((i) => i.name === name)[0];
 {
   const B = mkB();
   B.endUse = { cool: eu(104244.9 / 2) };
-  near(est('ahu_economizer', 2, B).likely.byUse.cool, 55209.6 / 2, 'economizer: base half the existing coil load of the unit with no economizer', 0.0005);
+  near(est('ahu_economizer', 2, B).likely.byUse.cool, 47681.0 / 2, 'economizer: base half the existing coil load of the unit with no economizer', 0.0005);
   const T = mkB();
   T.reheatEquipment = { terminals: 20, withReheat: 20 };
   T.endUse = { heatGas: { annual: 5000, label: 'Gas heating', unit: 'therms', sourceLabel: 'HVAC Load Estimate (synthetic)', basis: 'measured' } };
