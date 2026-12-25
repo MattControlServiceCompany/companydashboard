@@ -1852,6 +1852,7 @@ const DB = (() => {
   // person's change (for example "District Calendar: Sync now", "Projects: Edit") or "auto: <what>" for a
   // write the code makes itself. A write needs a cause BEFORE it reaches the replication tail:
   //   * the person did something in the page in the last USER_ACTION_MS (document listeners below), or
+  //   * a work that a person started still runs (userWork below: a bill batch, an import), or
   //   * the caller names an "auto: ..." cause (hydration merge, first upload).
   // A write with no cause (page load, refresh, recompute, timer, poll) is kept in this browser only:
   // it is not queued and not sent. The next hydration may replace it with the server copy (it is derived).
@@ -1860,9 +1861,20 @@ const DB = (() => {
   const FILE_ACTION_MS = 15 * 60000; // a file chosen or dropped: big imports run for minutes
   const NAV_SELECTOR =
     '.nav-item, .sb-item, .pdt, .sidebar a, [onclick^="sv("], [onclick^="sPTab("], [onclick^="openDetail("], [onclick^="showList("], [data-nav]';
-  let _userAction = null; // { at, ms, cause }
+  let _userAction = null; // { until, cause }
+  const _userWork = new Set(); // { cause } of each work that a person started and that still runs (userWork)
   let _gateUserAction = false; // true when a real page (DOM) is present, see _installActionTracker
   let _autoLocalCount = 0; // writes kept in this browser only because no user action caused them
+  // The client data keys of those writes, until the key is sent or the server copy replaces it. The Sync status panel names
+  // them and offers to send them. Left out: personal display settings, the event log, and weather (each browser reads it itself).
+  const _localOnlyKeys = new Set();
+  function _setLocalOnly(key, isLocalOnly) {
+    if (isLocalOnly && (_isPerUserKey(key) || _isEventKey(key) || key.indexOf('en_wdd_') === 0)) return;
+    if (isLocalOnly === _localOnlyKeys.has(key)) return;
+    if (isLocalOnly) _localOnlyKeys.add(key);
+    else _localOnlyKeys.delete(key);
+    if (typeof window !== 'undefined') window.dispatchEvent(new CustomEvent('localOnlyChanged', { detail: { keys: getLocalOnlyKeys() } }));
+  }
   function _pageLabel() {
     try {
       const v = document.querySelector('.view.active');
@@ -1905,9 +1917,10 @@ const DB = (() => {
         return;
       }
       const file = ev.type === 'drop' || (ev.target && ev.target.type === 'file');
+      const until = Date.now() + (file ? FILE_ACTION_MS : USER_ACTION_MS);
+      // A click after a file choice never shortens the time of the file choice: its import still runs.
       _userAction = {
-        at: Date.now(),
-        ms: file ? FILE_ACTION_MS : USER_ACTION_MS,
+        until: _userAction ? Math.max(until, _userAction.until) : until,
         cause: _pageLabel() + ': ' + _actionLabel(ev),
       };
     } catch (e) {
@@ -1916,11 +1929,39 @@ const DB = (() => {
   }
   // For code that knows better than the event labels (and for tests): name the action now.
   function noteUserAction(cause, ms) {
-    _userAction = { at: Date.now(), ms: ms || USER_ACTION_MS, cause: String(cause).slice(0, 120) };
+    _userAction = { until: Date.now() + (ms || USER_ACTION_MS), cause: String(cause).slice(0, 120) };
+  }
+  // userWork(cause, work) - the ONE way to say "a person starts this and it can run for longer than USER_ACTION_MS"
+  // (reading or saving many bill files, an import, an upload run). Returns a function that runs `work` with its own
+  // arguments: each save made while it runs has a cause, and so has the save that follows its end. Without it a save
+  // late in the work is kept in this browser only and no other user gets it. Never use it for a work that the page
+  // starts by itself: such a work names an "auto: ..." cause at its own save.
+  function userWork(cause, work) {
+    if (typeof work !== 'function') throw new TypeError('userWork: no function for "' + cause + '"');
+    return function () {
+      const running = { cause: String(cause).slice(0, 120) };
+      const ended = () => {
+        _userWork.delete(running);
+        const until = Date.now() + USER_ACTION_MS;
+        if (!_userAction || _userAction.until < until) _userAction = { until, cause: running.cause };
+      };
+      _userWork.add(running);
+      let result;
+      try {
+        result = work.apply(this, arguments);
+      } catch (e) {
+        ended();
+        throw e;
+      }
+      if (result && typeof result.then === 'function') return result.finally(ended);
+      ended();
+      return result;
+    };
   }
   function _currentCause() {
-    if (_userAction && Date.now() - _userAction.at <= _userAction.ms) return _userAction.cause;
-    return null;
+    if (_userAction && Date.now() <= _userAction.until) return _userAction.cause;
+    const running = _userWork.values().next().value;
+    return running ? running.cause : null;
   }
   function _installActionTracker() {
     if (typeof document === 'undefined' || !document.documentElement || typeof document.addEventListener !== 'function') return;
@@ -1933,14 +1974,25 @@ const DB = (() => {
   function getAutoLocalCount() {
     return _autoLocalCount;
   }
+  function getLocalOnlyKeys() {
+    return Array.from(_localOnlyKeys);
+  }
+  // The person chose "Send to all users" in the Sync status panel: each of those values goes to the server like any other save.
+  function sendLocalOnly() {
+    return Promise.all(
+      getLocalOnlyKeys().map((key) => _replicateWrite(key, { value: _cache[key], cause: 'Sync status: Send to all users' })),
+    );
+  }
 
   async function _replicateWrite(key, payload) {
     if (!_shouldReplicate(key)) return;
     if (!payload.cause) payload = Object.assign({}, payload, { cause: _currentCause() || undefined });
     if (!payload.cause && _gateUserAction) {
       _autoLocalCount++; // no person caused this write: it stays in this browser (see the block above)
+      _setLocalOnly(key, !payload.deleted);
       return;
     }
+    _setLocalOnly(key, false); // the whole value goes to the server now
     _userEdited[key] = true;
     payload = Object.assign({}, payload, { owner: _queueOwner() }); // who made this edit, fixed now
     if (_writeBusy[key]) {
@@ -2448,10 +2500,12 @@ const DB = (() => {
       if (_cache[localKey] !== origLocal || _hasPendingWrite(localKey)) return; // edited during the hash await: keep it
       if (!row.deleted && localHash !== null && localHash === mHash) {
         _setSynced(localKey, stamp, row.value); // same content: adopt the version only
+        _setLocalOnly(localKey, false);
         return;
       }
       const unedited = localHash !== null && base && base.hash && base.hash === localHash;
-      if (!unedited && !syncedBefore) {
+      // A save that stayed in this browser only is not lost without a trace: it is set aside like a copy that never synced.
+      if (!unedited && (!syncedBefore || _localOnlyKeys.has(localKey))) {
         _appendConflictArchive({
           key: localKey,
           reason: 'hydration-server-wins',
@@ -2468,6 +2522,7 @@ const DB = (() => {
     if (merged !== null) {
       await _rawSet(localKey, merged);
       if (epoch !== _identityEpoch) return;
+      _setLocalOnly(localKey, false); // the merged value holds the local save and is sent now
       _setSynced(localKey, stamp, row.value); // base = what the server holds at this version
       let putResult;
       try {
@@ -2496,6 +2551,7 @@ const DB = (() => {
       return;
     }
     _setSynced(localKey, stamp, row.deleted ? undefined : row.value);
+    _setLocalOnly(localKey, false);
   }
 
   // A collection key synced by an earlier build has a version entry but no
@@ -2869,6 +2925,7 @@ const DB = (() => {
             r = { status: 'network-error' };
           }
           if (epoch !== _identityEpoch) return;
+          if (r.status !== 'conflict' && _cache[localKey] === value) _setLocalOnly(localKey, false); // sent, or waits in the queue
           if (r.status === 'ok') _uploadProgress.uploaded++;
           else if (r.status === 'network-error' || r.status === 'error') {
             _enqueueWrite(localKey, { value, cause: 'auto: first upload of local data' });
@@ -3894,7 +3951,10 @@ const DB = (() => {
     queueOwner: _queueOwner,
     entryBelongsTo: _entryBelongsTo,
     noteUserAction,
+    userWork,
     getAutoLocalCount,
+    getLocalOnlyKeys,
+    sendLocalOnly,
     getConflictArchive,
     getConflictArchiveOthers,
     isConflictArchiveFull,

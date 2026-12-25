@@ -2349,8 +2349,8 @@ function btGetData(projId) {
   return sget('en_bas_' + projId, { buildings: {} });
 }
 
-function btSaveData(projId, data) {
-  sset('en_bas_' + projId, data);
+function btSaveData(projId, data, cause) {
+  sset('en_bas_' + projId, data, cause);
 }
 
 function btGetRaw(bldgKey, equipTag) {
@@ -2367,7 +2367,7 @@ function btSaveRaw(bldgKey, equipTag, rows) {
       return new Date(r.ts).getTime() >= cutMs;
     });
   }
-  sset('en_bas_raw_' + bldgKey + '_' + equipTag, rows);
+  sset('en_bas_raw_' + bldgKey + '_' + equipTag, rows, 'BAS Trends: import a trend file');
 }
 
 var BT_FAN_EXTRA_FIELDS = ['runtimeHours', 'runAvg', 'binHours', 'binSpeed']; // the fan facts btFanPointExtras adds to a fan point type
@@ -2598,7 +2598,7 @@ function btImportCSV(csvText, projId, bldgId, bldgName, equipTag, schedule, colu
         btRecomputeHealthScores(basData, bldgId, allDays[0], allDays[allDays.length - 1]);
       }
 
-      btSaveData(projId, basData);
+      btSaveData(projId, basData, 'BAS Trends: import a trend file'); // a big file can end long after the click
 
       onProgress(100, 'Import complete.');
 
@@ -7754,7 +7754,7 @@ function btShareSavePointers(projId, entries) {
     eq.graph.updatedAt = new Date().toISOString();
     if (en.pointer) eq.graph.blob = en.pointer;
   });
-  btSaveData(projId, data);
+  btSaveData(projId, data, 'auto: share trend files'); // the uploads end long after the last click: with no cause no other user gets the pointers
 }
 
 /**
@@ -8019,7 +8019,7 @@ function btImportPulseForge(parsed, projId, bldgId, bldgName, cb) {
           if (m.last > last) last = m.last;
         });
       });
-      btSaveData(projId, basData);
+      btSaveData(projId, basData, cb.fromLoader ? 'auto: load trend zips' : 'BAS Trends: import a trend file');
       // a store by a person (not the zip loader) owns these units from now on: "Reload all zips" must not delete them
       var forgotten = cb.fromLoader
         ? Promise.resolve()
@@ -9582,7 +9582,7 @@ function btTzPurgeLoaderData(ledger) {
           if (eq.graphOnly) delete bldg.equipment[k.tag];
           if (!Object.keys(bldg.equipment).length && !inList[k.bldgId]) delete data.buildings[k.bldgId];
         });
-        btSaveData(projId, data);
+        btSaveData(projId, data, 'Trend Graphs: Reload all zips');
       });
     });
   });

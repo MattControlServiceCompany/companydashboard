@@ -58,6 +58,16 @@ function makeServer(initial) {
 function session(srv, o) {
   o = o || {};
   const store = {};
+  // The clock of the session: `later(ms)` moves it, so a work of many minutes takes no time here.
+  const clock = { offset: 0 };
+  class SessionDate extends Date {
+    constructor(...args) {
+      super(...(args.length ? args : [Date.now() + clock.offset]));
+    }
+    static now() {
+      return Date.now() + clock.offset;
+    }
+  }
   Object.keys(o.local || {}).forEach((k) => (store[k] = JSON.stringify(o.local[k])));
   const listeners = {};
   const document = {
@@ -105,7 +115,7 @@ function session(srv, o) {
     clearTimeout,
     setInterval: () => 0,
     clearInterval,
-    Date,
+    Date: SessionDate,
     Math,
     JSON,
     Promise,
@@ -131,7 +141,10 @@ function session(srv, o) {
   button.closest = (sel) => (sel.indexOf('button') === 0 ? button : null);
   const nav = { type: 'button', textContent: 'Projects', title: '', getAttribute: () => null };
   nav.closest = (sel) => (sel.indexOf('.nav-item') === 0 ? nav : null);
+  const fileInput = { type: 'file', closest: () => null };
   return {
+    later: (ms) => (clock.offset += ms),
+    chooseFile: () => (listeners.change || []).forEach((f) => f({ type: 'change', isTrusted: true, target: fileInput })),
     DB: sandbox.DB,
     sandbox,
     store,
@@ -374,6 +387,108 @@ const seed = () => ({
     assert.ok(all.some((e) => e.neverSynced), 'the never-synced copy stays');
     // another user's entry is not touched
     assert.strictEqual(JSON.parse(B.store['en_conflict_archive']).length, 3, 'the other user entry stays in storage');
+  });
+
+  // --- a save that comes long after the click (2026-12-24: trend file pointers of a zip run never reached the other users) ---
+  const MINUTE = 60000;
+  await t('A work that a person started: a save 10 minutes after the click reaches the server; so does the save right after its end', async () => {
+    const srv = makeServer(seed());
+    const A = session(srv);
+    await A.start();
+    A.click();
+    const saveAllBills = A.DB.userWork('Bills: save all', async (note) => {
+      A.later(10 * MINUTE); // the PDFs of the batch upload
+      await A.DB.set('en_sched_actions_1', { actions: { note } });
+      A.later(10 * MINUTE);
+      return note;
+    });
+    assert.strictEqual(await saveAllBills('kept'), 'kept', 'the arguments and the result of the work pass through');
+    await settle();
+    assert.strictEqual(srv.puts.length, 1);
+    assert.strictEqual(srv.puts[0].cause, 'Bills: save all');
+    await A.DB.set('en_bas_acthist_1', [{ id: 'x' }]); // the list that is saved when the batch has ended
+    await settle();
+    assert.strictEqual(srv.puts.length, 2);
+    A.later(3 * MINUTE);
+    await A.DB.set('en_sched_actions_1', { actions: { note: 'a refresh' } });
+    await settle();
+    assert.strictEqual(srv.puts.length, 2, 'the work has ended: a later save with no person behind it stays in this browser');
+  });
+
+  await t('A work that fails ends too: it does not leave the gate open', async () => {
+    const srv = makeServer(seed());
+    const A = session(srv);
+    await A.start();
+    await assert.rejects(A.DB.userWork('Bills: save all', async () => { throw new Error('no network'); })(), /no network/);
+    assert.throws(A.DB.userWork('Bills: save all', () => { throw new Error('bad file'); }), /bad file/);
+    A.later(3 * MINUTE);
+    await A.DB.set('en_sched_actions_1', { actions: { a: 1 } });
+    await settle();
+    assert.strictEqual(srv.puts.length, 0);
+  });
+
+  await t('A click after a file choice does not shorten the 15 minutes of the file choice', async () => {
+    const srv = makeServer(seed());
+    const A = session(srv);
+    await A.start();
+    A.chooseFile();
+    A.click(); // the Import button
+    A.later(10 * MINUTE);
+    await A.DB.set('en_sched_actions_1', { actions: { a: 1 } });
+    await settle();
+    assert.strictEqual(srv.puts.length, 1, 'the import is saved for all users');
+    A.later(6 * MINUTE);
+    await A.DB.set('en_sched_actions_1', { actions: { a: 2 } });
+    await settle();
+    assert.strictEqual(srv.puts.length, 1, 'after 15 minutes the file choice does not count any more');
+  });
+
+  await t('A save that stayed in this browser is named, can be sent to all users, and is set aside before a newer server copy replaces it', async () => {
+    const srv = makeServer(Object.assign(seed(), { en_bas_1: { v: 0 } }));
+    const A = session(srv);
+    await A.start();
+    await A.DB.set('en_sched_actions_1', { actions: { late: 1 } });
+    await A.DB.set('en_bas_1', { v: 'late' });
+    await A.DB.set('en_wdd_66053', [{ ym: '2026-11' }]); // weather: each browser reads it by itself
+    await A.DB.set('en_bas_2', { v: 'new record' }); // the server never had this one: the next pull uploads it
+    await settle();
+    assert.strictEqual(srv.puts.length, 0);
+    assert.deepStrictEqual(Array.from(A.DB.getLocalOnlyKeys()).sort(), ['en_bas_1', 'en_bas_2', 'en_sched_actions_1']);
+    // Another user saves one of them: the copy of this browser is set aside, not lost.
+    srv.service('en_bas_1', { v: 'theirs' }, 'Trend Graphs: Import');
+    await A.DB.__t._hydrate();
+    await settle();
+    assert.strictEqual(A.DB.get('en_bas_1').v, 'theirs');
+    const kept = A.DB.getConflictArchive().filter((e) => e.key === 'en_bas_1');
+    assert.strictEqual(kept.length, 1);
+    assert.strictEqual(kept[0].losingValue.v, 'late');
+    assert.strictEqual(srv.rows['en_bas_2'].value.v, 'new record');
+    assert.deepStrictEqual(Array.from(A.DB.getLocalOnlyKeys()), ['en_sched_actions_1']);
+    const putsBefore = srv.puts.length;
+    // The person sends the other one.
+    await A.DB.sendLocalOnly();
+    await settle();
+    assert.deepStrictEqual(srv.puts.slice(putsBefore).map((p) => p.key), ['en_sched_actions_1']);
+    assert.strictEqual(srv.rows['en_sched_actions_1'].value.actions.late, 1);
+    assert.strictEqual(srv.rows['en_sched_actions_1'].cause, 'Sync status: Send to all users');
+    assert.strictEqual(A.DB.getLocalOnlyKeys().length, 0);
+  });
+
+  await t('Each name in app/user-works.js is a function of the site, and the page loads that file after the file that holds it', () => {
+    const html = fs.readFileSync(path.join(__dirname, 'energy-department.html'), 'utf8');
+    const works = [];
+    vm.runInNewContext(fs.readFileSync(path.join(__dirname, 'app/user-works.js'), 'utf8'), {
+      DB: { userWork: (cause) => cause },
+      window: new Proxy({}, { get: () => () => {}, set: (_, name) => (works.push(name), true) }),
+    });
+    assert.ok(works.length > 10);
+    const scripts = Array.from(html.matchAll(/<script src="(app\/[\w-]+\.js)/g), (m) => m[1]);
+    const position = scripts.indexOf('app/user-works.js');
+    assert.ok(position > 0, 'the page loads app/user-works.js');
+    works.forEach((name) => {
+      const owner = scripts.findIndex((file) => new RegExp('^(async )?function ' + name + '\\(', 'm').test(fs.readFileSync(path.join(__dirname, file), 'utf8')));
+      assert.ok(owner >= 0 && owner < position, name + ': no file before app/user-works.js holds this function');
+    });
   });
 
   console.log('\n' + pass + ' passed, ' + failed.length + ' failed');

@@ -735,7 +735,7 @@
     }
     var pid = state.pid;
     var entries = await readReportFiles(files); // the files are read first, then the key is read again
-    var saved = await saveReports(pid, entries);
+    var saved = await saveReports(pid, entries, 'VAV Check: import point list reports'); // many files can take longer than a click counts
     if (saved.lastBuilding) state.building = saved.lastBuilding;
     var notUsed = entries.filter(function (one) { return !one.used; }).length;
     setMessage(
@@ -873,7 +873,7 @@
     }
     var pid = state.pid;
     var entries = await readTrendFiles(pid, files);
-    var saved = await saveTrends(pid, entries); // the key is read again now, after the zips are read
+    var saved = await saveTrends(pid, entries, 'VAV Check: import trend zips'); // the key is read again now, after the zips are read
     if (saved.lastBuilding) state.building = saved.lastBuilding;
     var notUsed = entries.filter(function (one) { return !one.used; }).length;
     setMessage(

@@ -146,9 +146,9 @@
     return el;
   }
 
-  // The ONE place that decides what the sync status says. Inputs: unsynced count, offline, sign-in refused.
+  // The ONE place that decides what the sync status says. Inputs: unsynced count, offline, sign-in refused, saves that only this browser has.
   // The ONE element that shows it: the "Sync status" link in the sidebar (renderSyncStatusButton).
-  var _syncState = { depth: 0, offline: false, refused: false };
+  var _syncState = { depth: 0, offline: false, refused: false, localOnly: 0 };
   function syncStatusView() {
     var s = _syncState;
     if (s.refused) return { text: 'Sync status (sign-in refused)', level: 'bad', short: 'Refused', title: 'The server refused this sign-in. Changes stay in this browser.' };
@@ -156,6 +156,9 @@
     if (s.depth > 0) {
       var n = s.depth + ' unsynced';
       return { text: 'Sync status (' + n + ')', level: 'warn', short: 'Sync ' + s.depth, title: s.depth + ' change' + (s.depth === 1 ? '' : 's') + ' not yet sent to the server.' };
+    }
+    if (s.localOnly > 0) {
+      return { text: 'Sync status (' + s.localOnly + ' not sent)', level: 'warn', short: 'Not sent ' + s.localOnly, title: s.localOnly + (s.localOnly === 1 ? ' save is' : ' saves are') + ' only in this browser. Open the panel to send ' + (s.localOnly === 1 ? 'it' : 'them') + ' to all users.' };
     }
     return { text: 'Sync status', level: 'ok', short: 'Sync', title: 'Open the sync status panel' };
   }
@@ -891,6 +894,36 @@
     container.appendChild(row);
   }
 
+  // Saves that db.js kept in this browser because no user action was behind them (DB.getLocalOnlyKeys): named here, with a
+  // button that sends them. Normally there are none, and the row is not shown.
+  function _renderLocalOnly(row) {
+    var keys = window.DB && window.DB.getLocalOnlyKeys ? window.DB.getLocalOnlyKeys() : [];
+    row.innerHTML = '';
+    row.style.display = keys.length ? '' : 'none';
+    if (!keys.length) return;
+    var names = keys.map(friendlyKeyName).filter(function (name, i, all) {
+      return all.indexOf(name) === i;
+    });
+    var line = document.createElement('div');
+    line.textContent = 'Only in this browser, other users do not have it: ' + names.join(', ') + '.';
+    row.title = keys.slice(0, 8).join('\n') + (keys.length > 8 ? '\n...' : ''); // internal names on hover only
+    var button = document.createElement('button');
+    button.className = 'btn btn-ghost btn-sm';
+    button.style.marginTop = '6px';
+    button.textContent = 'Send to all users';
+    button.addEventListener('click', function () {
+      button.disabled = true;
+      window.DB.sendLocalOnly();
+    });
+    row.appendChild(line);
+    row.appendChild(button);
+  }
+  window.addEventListener('localOnlyChanged', function (e) {
+    setSyncState({ localOnly: e.detail.keys.length });
+    var row = document.getElementById('ch-sync-status-local-only');
+    if (row && _statusPanelOpen) _renderLocalOnly(row);
+  });
+
   // Past conflicts: reachable from the Sync status panel ONLY (Matt 2026-11-05: sync needs no user action, so no
   // sidebar link and no count that asks for attention). Shown when this user has saved copies; opens the viewer.
   function _renderArchiveEntry(container, closeStatusPanel) {
@@ -1085,6 +1118,11 @@
     var currentMode = _currentBackendMode();
     _renderModeControl(body, currentMode);
     _renderQueueDepth(body, window.DB && typeof window.DB.getQueueDepth === 'function' ? window.DB.getQueueDepth() : 0);
+    var localOnlyRow = document.createElement('div');
+    localOnlyRow.id = 'ch-sync-status-local-only';
+    localOnlyRow.className = 'ch-sync-status-queue ch-sync-warn';
+    body.appendChild(localOnlyRow);
+    _renderLocalOnly(localOnlyRow);
     _renderUploadProgress(body);
     _renderArchiveEntry(body, function () {
       panel.classList.remove('ch-open');

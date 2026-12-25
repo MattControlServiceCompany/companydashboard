@@ -626,7 +626,7 @@ function _pictureStoreSaveIndex(projectKey, mine, chain) {
   return chain.then(function () {
     var latest = pictureStoreIndex(projectKey);
     var files = Object.assign({}, latest.files, mine);
-    return sset(PICTURE_STORE_INDEX_PREFIX + projectKey, { files: files, updated: new Date().toISOString() });
+    return sset(PICTURE_STORE_INDEX_PREFIX + projectKey, { files: files, updated: new Date().toISOString() }, 'auto: pictures sent to the site store');
   });
 }
 
