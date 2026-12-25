@@ -2540,6 +2540,18 @@ async function siteResetAllMeterTableSettings() {
    site-ui.js delegates to this array and should NOT maintain its own copy.
 */
 var RELEASE_NOTES = [
+  { v: 'v2026.12.25.511', date: '2026-12-25', title: 'WebCTRL backup data for every user; two users can work on the same project',
+    items: [
+      { type: 'feature', text: 'Equipment Matrix, WebCTRL backup: every signed-in user on any computer can read the data of an imported backup (settings, operator changes, trend points, schedules, alarms, network links, pictures). The import sends the data to the shared file store one time.' },
+      { type: 'fix', text: 'Two users can change the same project, building, matrix or price list at the same time: both changes stay. Only when both change the same value, the later save is used, and the replaced value stays in the history.' },
+      { type: 'feature', text: 'The Sync status panel shows if live updates are on. When they are off, the page looks for changes of other users each time you come back to it.' },
+      { type: 'fix', text: 'Utility bills: Overwrite keeps each value that a user corrected by hand and tells how many it kept. Every way to save a bill stores the same values.' },
+      { type: 'fix', text: 'Utility bills: a value typed by hand is checked (12,5 or abc is refused), has a history entry, and an import does not replace it. "Attach PDFs only" makes no new bill.' },
+      { type: 'fix', text: 'Delete meter names the meter and its bills in the question and leaves a history entry.' },
+      { type: 'fix', text: 'Documents, Presented Reports: a removed presented mark stays in the table "Removed marks" with its figures and can be restored.' },
+      { type: 'fix', text: 'Utility Data: in a narrow window the meters are not cut, and the bill detail panel has space at its left side.' },
+      { type: 'fix', text: 'Files that wait to be sent (bill PDFs, pictures, trend files) are no longer dropped when the same user signs in on a second computer.' },
+    ] },
   { v: 'v2026.12.25.510', date: '2026-12-25', title: 'Full words on every page; late saves reach all users',
     items: [
       { type: 'fix', text: 'Tables, labels and messages use full words: Compliance, Recommended, Full Scope, Optional, per Year, Average, Quantity, Hours. Units and industry terms (kWh, VAV, AHU) stay short.' },
