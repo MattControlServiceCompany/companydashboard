@@ -20,7 +20,8 @@ const ok = (c, m) => {
   if (!c) fails++;
 };
 // The same pins as tools/test-report-outline-2026-12-18.js (presented synthetic reports before the change).
-const GOLD = { q3Presented: '1142a0870b4295', q1Presented: '1e7d3a213a4015' };
+// 2026-12-25: the fixture holds January to September; both values were computed with the code of v2026.12.24.509 (before the change of the closing lines).
+const GOLD = { q3Presented: '34a87b2f9845d', q1Presented: '1f221d2f66c1b3' };
 
 const BROWSER_HELPERS = `
 window.__hash = function (str) {

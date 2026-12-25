@@ -172,9 +172,11 @@ exports.quarterly = `
 function __qFixture(opts) {
   opts = opts || {};
   const yms = ['2026-07', '2026-08', '2026-09'];
+  // A real report holds every month of the year up to its last month: the Year-to-Date table reads them all.
+  const yearYms = ['2026-01', '2026-02', '2026-03', '2026-04', '2026-05', '2026-06'].concat(yms);
   const mon = (ym, sav) => ({ month: ym, bl: 1000, cur: 1100, blCost: 900, curCost: 800, savings: sav, kwhBl: 1000, kwhCur: 1100, kwBl: 10, kwCur: 11 });
   const com = (k) => ({
-    monthly: yms.map((ym, i) => mon(ym, 10 + i)),
+    monthly: yearYms.map((ym, i) => mon(ym, 4 + i)),
     kwhBl: 3000, kwhCur: 3300, kwBl: 30, kwCur: 33, thermsBl: 3000, thermsCur: 3300, galBl: 3000, galCur: 3300,
     costBl: 2700, costCur: 2400, costSaved: 33, kwCostSaved: 3,
   });
@@ -203,8 +205,13 @@ function __qFixture(opts) {
       r.meterPerfHTML = '<div style="margin-top:8px"><div>Meter Performance - ' + b.name + '</div>' + meterRows(b.name) + meterRows(b.name) + '</div>';
       return r;
     };
-    window.billableSavingsWithPresented = function () { return { total: 26948 }; };
-    window.savingsNotBilledWithPresented = function () { return { shortfall: 6495.54, presented: -2710 }; };
+    // Q1 and Q2 are presented and billed; Q3 is a loss quarter, billed at $0. Each answer follows the months that are asked for.
+    const billedOfQuarter = { 1: 9056, 2: 17892, 3: 0 };
+    const quarterOf = (ym) => Math.ceil(Number(ym.slice(5, 7)) / 3);
+    const quartersOf = (askedYms) => [...new Set(askedYms.map(quarterOf))];
+    window.billableSavingsWithPresented = (projId, askedYms) => ({ total: quartersOf(askedYms).reduce((sum, q) => sum + billedOfQuarter[q], 0) });
+    window.savingsNotBilledWithPresented = (projId, askedYms) => ({ shortfall: quartersOf(askedYms).includes(3) ? 6495.54 : 0, presented: -2710 });
+    window.getPresentedRecordFor = (projId, askedYms) => (quartersOf(askedYms).includes(3) ? null : { projId });
   }
   const on = {};
   REPORT_SECTIONS.forEach((s) => (on[s.key] = true));

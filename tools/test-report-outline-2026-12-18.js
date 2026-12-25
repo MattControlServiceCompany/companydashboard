@@ -30,7 +30,8 @@ const ok = (c, m) => {
 
 // The html of the presented reports before this change (hash of the html of the synthetic report with d.printed): the frozen outputs stay byte-equal.
 // Print the current values with OUTLINE_PRINT_GOLD=1 (run it on the tree you want to pin).
-const GOLD = { q3Presented: '1142a0870b4295', q1Presented: '1e7d3a213a4015' };
+// 2026-12-25: the fixture holds January to September; both values were computed with the code of v2026.12.24.509 (before the change of the closing lines).
+const GOLD = { q3Presented: '34a87b2f9845d', q1Presented: '1f221d2f66c1b3' };
 
 const BROWSER_HELPERS = `
 window.__hash = function (str) {

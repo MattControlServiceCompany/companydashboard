@@ -343,7 +343,7 @@ assert(
 
 // ── 10. Proposed-source dialog note (item 3): names the source, never appears in export rows ──
 const noteWithProject = sandbox._emSetpointExportNoteText(FIXTURE_PID, BLDG_MATCH.id, 'A');
-assert(noteWithProject.indexOf('BAS Savings Calc option A') !== -1, 'note names the project option when one is used');
+assert(noteWithProject.indexOf('BAS Savings Calculator option A') !== -1, 'note names the project option when one is used');
 const noteDefaultsOnly = sandbox._emSetpointExportNoteText(FIXTURE_PID, BLDG_MISMATCH_UD.id, '');
 assert(
   noteDefaultsOnly.indexOf('company standard defaults') !== -1,
