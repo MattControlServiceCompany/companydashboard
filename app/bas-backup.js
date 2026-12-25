@@ -987,7 +987,7 @@
     var rows = list
       .map(function (alarm) {
         return (
-          '<tr data-bk-alarm-row>' + cellHtml(alarm.when || 'None', ';white-space:nowrap') + (unitOfId ? cellHtml(unitOfId[alarm.unitId] || 'Not a unit of the backup') : '') + cellHtml(alarm.kind, ';white-space:nowrap') + cellHtml(alarm.text) +
+          '<tr data-bk-alarm-row>' + cellHtml(alarm.when || 'None', ';white-space:nowrap') + (unitOfId ? cellHtml(unitOfId[alarm.unitId] || 'Not a unit of the backup', ';min-width:170px;word-break:break-word') : '') + cellHtml(alarm.kind, ';white-space:nowrap') + cellHtml(alarm.text, ';min-width:120px;word-break:break-word') +
           cellHtml(alarm.category || 'None') + cellHtml(alarm.critical ? 'Yes' : 'No', ';text-align:center') + cellHtml(alarm.returned || 'None', ';white-space:nowrap') + cellHtml(alarm.acknowledged || 'None', ';white-space:nowrap') + '</tr>'
         );
       })
@@ -1228,8 +1228,8 @@
     });
   }
 
-  function dialog(title, body, foot) {
-    _ecAirShow(DIALOG_ID, _ecAirDialogHtml(DIALOG_ID, title, body, foot));
+  function dialog(title, body, foot, width) {
+    _ecAirShow(DIALOG_ID, _ecAirDialogHtml(DIALOG_ID, title, body, foot, width));
   }
   function closeDialog() {
     var box = document.getElementById(DIALOG_ID);
@@ -1340,7 +1340,7 @@
           '<a href="#" data-bk-list="' + list[0] + '" style="color:var(--accent);font-weight:600">' + list[2] + '</a><div data-bk-list-box="' + list[0] + '"></div></div>'
         );
       }).join('');
-    dialog(title, body, '<button type="button" class="btn btn-ghost btn-sm" data-bk-compare title="Units of the same building and program whose settings differ from most units. Nothing is saved.">Compare the settings</button>' + foot);
+    dialog(title, body, '<button type="button" class="btn btn-ghost btn-sm" data-bk-compare title="Units of the same building and program whose settings differ from most units. Nothing is saved.">Compare the settings</button>' + foot, 1100);
   }
 
   /** The two lists that choose a unit of the backup: the building, then the units of that building in the order of the WebCTRL tree. */
@@ -1794,6 +1794,7 @@
     return openShare(pid, server).then(
       function (share) {
         var held = {};
+        held[sget(KEY_PREFIX + pid, null).servers[share.server].share.sha256] = true; // the list itself is one stored file
         [share.manifest.files, share.manifest.pictures].forEach(function (files) {
           Object.keys(files).forEach(function (name) { held[files[name].sha256] = true; });
         });

@@ -863,9 +863,9 @@ function _ecAirRowLabel(row) {
   return [row.building, area, row.equipName].filter(Boolean).join(' / ');
 }
 
-function _ecAirDialogHtml(id, title, body, foot) {
+function _ecAirDialogHtml(id, title, body, foot, width) {
   return (
-    '<div id="' + id + '" class="modal-bg open" style="z-index:1200"><div class="modal" style="width:760px;max-width:95vw;max-height:90vh;overflow:hidden">' +
+    '<div id="' + id + '" class="modal-bg open" style="z-index:1200"><div class="modal" style="width:' + (width || 760) + 'px;max-width:95vw;max-height:90vh;overflow:hidden">' +
     '<div class="modal-hdr"><div class="modal-title">' + _escHtml(title) + '</div></div>' +
     '<div class="modal-body" style="padding:14px 20px;flex:1 1 auto;min-height:0;overflow:auto">' + body + '</div>' +
     '<div style="display:flex;gap:8px;justify-content:flex-end;padding:12px 20px;border-top:1px solid var(--border)">' + foot + '</div></div></div>'

@@ -303,7 +303,7 @@ async function main(srv, readerPort, work) {
   await S.takeWrites();
   await importAgain(S);
   const putKeys = new Set(store.puts);
-  check(store.puts.length === putKeys.size && putKeys.size === shareFiles.length && shareFiles.every((file) => putKeys.has('backup/test_server_one/' + file.sha256)), '3a: the second try sends only the other files: every file is in the store and was sent once (' + store.puts.length + ' sent, ' + shareFiles.length + ' files)');
+  check(store.puts.length === putKeys.size && putKeys.size === shareFiles.length && shareFiles.every((file) => putKeys.has('backup/test_5Fserver_5Fone/' + file.sha256)), '3a: the second try sends only the other files: every file is in the store and was sent once (' + store.puts.length + ' sent, ' + shareFiles.length + ' files)');
   const unsent = await S.page.evaluate(() => DB.getLocalOnlyKeys().map((key) => key.replace(/^.*::/, '')));
   check(['en_bas_airsource_', 'en_bas_backup_', 'en_eqmatrix_'].every((prefix) => unsent.indexOf(prefix + PID) === -1), '3: the three saves go to all users, 5 minutes after the click (kept in this browser only: ' + (unsent.filter((key) => key.indexOf(String(PID)) >= 0).join(', ') || 'none of this project') + ')');
   const writes = (await S.takeWrites()).data;
@@ -323,7 +323,7 @@ async function main(srv, readerPort, work) {
   check(!!server && server.backupDate === '2026-12-01' && Object.keys(server.units).length === 5 && server.units[ID101].graphics === (PLANT ? 1 : 2) && server.units[ID101].logic === 1, '3: the record holds 5 units with the picture counts, the date and the file (' + (server ? JSON.stringify(server.units[ID101]) : 'no record') + ')');
   check(server && server.units[BUILDING + '||AHU-1'].occupancy[0] === 'Lighting 1' && server.units[ID102].notes === 'Test note', '3: occupancy sensor units and notes are in the record');
   check(JSON.stringify(saved.record).length < 300000, '3: the record is small (' + JSON.stringify(saved.record).length + ' bytes for 5 units)');
-  check(server && server.share && server.share.files === shareFiles.length && server.share.key === 'backup/test_server_one/' + server.share.sha256 && store.files.has(server.share.key), '3: the record holds the pointer to the stored files (' + JSON.stringify(server && server.share) + ')');
+  check(server && server.share && server.share.files === shareFiles.length && server.share.key === 'backup/test_5Fserver_5Fone/' + server.share.sha256 && store.files.has(server.share.key), '3: the record holds the pointer to the stored files (' + JSON.stringify(server && server.share) + ')');
   check((await S.page.evaluate(() => (document.getElementById('em-backup-line') || {}).textContent || '')) === '', '3: after Import the "not imported yet" line is gone');
   check(!!(await S.page.evaluate((pid) => sget('en_audit_' + pid, null) === null || !(sget('en_audit_' + pid, null).pictureMap || []).length, PID)), '3: no picture was written into the picture list');
 
