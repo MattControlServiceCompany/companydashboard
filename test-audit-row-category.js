@@ -15,7 +15,7 @@ const cat = (n) => ctx.emParseEquipBaseName(n);
 ['Baseboard Heaters Zone 1-1', 'Book Drop Heaters', 'First Floor Perimeter Heat', 'Aerco Integration', 'Hot Water - Site 1']
   .forEach((n) => assert.strictEqual(cat(n), null, n));
 // audit-only unit rule: heating / plant rows are counted with the closest category
-const unit = require('./test-em-point-kind-helper.js');
+const unit = require('./tools/lib/em-point-kind.js');
 assert.strictEqual(unit('Baseboard Heaters Zone 1-1', 'monitoring'), 'heater');
 assert.strictEqual(unit('Book Drop Heaters', 'monitoring'), 'heater');
 assert.strictEqual(unit('First Floor Perimeter Heat', 'other'), 'heater');
@@ -27,7 +27,7 @@ assert.strictEqual(unit('Glycol Feeder Monitor', 'plumbing'), 'monitoring');
 assert.strictEqual(unit('VRF-02 CO2 Monitoring', 'vrf'), 'monitoring');
 assert.strictEqual(unit('AHU-1', 'ahu'), 'ahu');
 // points and meters on a unit: one rule, emPointOrMeterKind (does not change the stored category)
-const kind = require('./test-em-point-kind-helper.js').kind;
+const kind = require('./tools/lib/em-point-kind.js').kind;
 assert.strictEqual(kind('VRF-02 CO2 Monitoring'), 'monitoring');
 assert.strictEqual(kind('AC-1A Monitor'), 'monitoring');
 assert.strictEqual(kind('Glycol Feeder Monitor'), 'monitoring');

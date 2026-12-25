@@ -99,7 +99,7 @@ function auditFixture() {
 function auditBox(store, srcs) {
   return makeSandbox(store, srcs || [read('app/estimate-workbook.js'), read('app/audit-estimate.js')], {
     emLoadMatrix: () => ({ rows: auditFixture() }),
-    emIsPhantomRow: () => false, emAuditUnitCategory: require('../test-em-point-kind-helper.js'),
+    emIsPhantomRow: () => false, emAuditUnitCategory: require('./lib/em-point-kind.js'),
     emGetNormalizedPoints: (r) => r.pts || {},
     _pricingGetConfig: () => ({ hourlyRate: 170 }),
   });

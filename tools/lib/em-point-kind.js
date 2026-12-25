@@ -1,7 +1,7 @@
 // Test helper: the REAL emPointOrMeterKind + emAuditUnitCategory from app/equipment-matrix.js, for sandboxes that load audit-estimate.js.
 // Exports emAuditUnitCategory; .kind is emPointOrMeterKind.
-const fs = require('fs'), vm = require('vm');
-const src = fs.readFileSync(__dirname + '/app/equipment-matrix.js', 'utf8');
+const fs = require('fs'), path = require('path'), vm = require('vm');
+const src = fs.readFileSync(path.join(__dirname, '..', '..', 'app', 'equipment-matrix.js'), 'utf8');
 function fn(name) {
   const start = src.indexOf('function ' + name + '(');
   let i = src.indexOf('{', start), depth = 0, end = i;
