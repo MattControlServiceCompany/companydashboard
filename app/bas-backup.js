@@ -255,6 +255,7 @@
   // The words for the airflow fields are those of the Airflow Configuration screen of a WebCTRL box; the set point words are the field names with spaces.
   var CELL = 'padding:2px 12px 2px 0;vertical-align:top;color:var(--text)'; // a cell and a head cell of the small tables of the views
   var HEAD_CELL = 'padding:2px 12px 2px 0;text-align:left;color:var(--text3)';
+  var CENTERED_HEADS = { Priority: true, Critical: true }; // the values of these columns are in the center
   var SETTING_GROUPS = [
     { id: 'airflow', title: 'Airflow setup', block: 'flow_tab', unit: 'CFM', fields: [['max_cool', 'Cooling maximum'], ['max_heat', 'Heating maximum'], ['occ_min', 'Occupied minimum'], ['unocc_min', 'Unoccupied minimum']] },
     { id: 'temperature', title: 'Temperature set points', block: 'setpoints', unit: '\u00B0F', fields: [['occupied_cooling', 'Occupied cooling'], ['occupied_heating', 'Occupied heating'], ['unoccupied_cooling', 'Unoccupied cooling'], ['unoccupied_heating', 'Unoccupied heating']] },
@@ -828,7 +829,7 @@
     return '<div style="max-height:300px;overflow:auto;margin-top:4px">' + html + '</div>';
   }
   function tableHtml(heads, rowsHtml) {
-    return '<table style="border-collapse:collapse;font-size:12px;width:100%"><thead><tr>' + heads.map(function (head) { return '<th style="' + HEAD_CELL + '">' + _escHtml(head) + '</th>'; }).join('') + '</tr></thead><tbody>' + rowsHtml + '</tbody></table>';
+    return '<table style="border-collapse:collapse;font-size:12px;width:100%"><thead><tr>' + heads.map(function (head) { return '<th style="' + HEAD_CELL + (CENTERED_HEADS[head] ? ';text-align:center' : '') + '">' + _escHtml(head) + '</th>'; }).join('') + '</tr></thead><tbody>' + rowsHtml + '</tbody></table>';
   }
   function cellHtml(text, extraStyle) {
     return '<td style="' + CELL + (extraStyle || ';word-break:break-word') + '">' + _escHtml(text) + '</td>';
@@ -988,7 +989,7 @@
       .map(function (alarm) {
         return (
           '<tr data-bk-alarm-row>' + cellHtml(alarm.when || 'None', ';white-space:nowrap') + (unitOfId ? cellHtml(unitOfId[alarm.unitId] || 'Not a unit of the backup', ';min-width:170px;word-break:break-word') : '') + cellHtml(alarm.kind, ';white-space:nowrap') + cellHtml(alarm.text, ';min-width:120px;word-break:break-word') +
-          cellHtml(alarm.category || 'None') + cellHtml(alarm.critical ? 'Yes' : 'No', ';text-align:center') + cellHtml(alarm.returned || 'None', ';white-space:nowrap') + cellHtml(alarm.acknowledged || 'None', ';white-space:nowrap') + '</tr>'
+          cellHtml(alarm.category || 'None', ';white-space:nowrap') + cellHtml(alarm.critical ? 'Yes' : 'No', ';text-align:center') + cellHtml(alarm.returned || 'None', ';white-space:nowrap') + cellHtml(alarm.acknowledged || 'None', ';white-space:nowrap') + '</tr>'
         );
       })
       .join('');
@@ -2097,7 +2098,7 @@
     if (!compare) return;
     _ecAirShow(COMPARE_ID, _ecAirDialogHtml(COMPARE_ID, 'Compare the settings, backup of ' + compare.dateText,
       compareHtml(compare),
-      '<button type="button" class="btn btn-ghost btn-sm" data-bk-compare-close>Close</button><button type="button" class="btn btn-ghost btn-sm" data-bk-compare-xlsx' + (comparedLines(compare).length ? '' : ' disabled') + ' style="font-weight:700">Download Excel</button>'));
+      '<button type="button" class="btn btn-ghost btn-sm" data-bk-compare-close>Close</button><button type="button" class="btn btn-ghost btn-sm" data-bk-compare-xlsx' + (comparedLines(compare).length ? '' : ' disabled') + ' style="font-weight:700">Download Excel</button>', 1100));
   }
 
   /** The files of one role of every group, one after the other in a pool: the parsed contents. */
