@@ -1066,8 +1066,8 @@ ok(
   ok(/clearReadCorrectionRecords\(/.test(read(f)), f + ' edit path does not clear the read correction record');
 });
 ok(
-  (read('app/csv-import.js').match(/clearReadCorrectionRecords\(/g) || []).length >= 3,
-  'saveBillRow, submitValueCorrection and updateBillField must each clear the record',
+  (read('app/csv-import.js').match(/(?<!function )_billApplyEdit\(/g) || []).length === 4,
+  'saveBillRow (save and move), saveBillSplitPanel and submitValueCorrection must each write with _billApplyEdit, which clears the record',
 );
 ok(
   (read('app/bill-corrections-review.js').match(/clearReadCorrectionRecords\(/g) || []).length >= 2,

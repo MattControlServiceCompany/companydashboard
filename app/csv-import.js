@@ -1096,25 +1096,6 @@ function renderBillRow(row, m, incl, allBills, cols, rowNum) {
   return html;
 }
 
-function updateBillField(mid, rowId, field, val) {
-  if (!udSelProjId || !udSelBldgId) return;
-  const b = getUDBldg(udSelProjId, udSelBldgId);
-  const m = b?.meters?.find((m) => m.id === mid);
-  const row = m?.bills?.find((r) => r.id === rowId);
-  if (!row) return;
-  row[field] = val;
-  clearReadCorrectionRecords(row, [field]); // the user's value replaces an auto-correction
-  if (field === 'start' || field === 'end') {
-    let days = calcDays(row.start, row.end, m.inclusive !== false);
-    if (days === 0 && row.start && row.start === row.end && m.commodity === 'Propane') days = 1;
-    const cells = document.querySelectorAll('.days-cell');
-    const rows = m.bills;
-    const idx = rows.findIndex((r) => r.id === rowId);
-    if (cells[idx]) cells[idx].textContent = days;
-  }
-  saveUtilityData();
-}
-
 /* ── SUBMIT VALUE CORRECTION (Update a3a423eb) ──
    Called from the VCM popover Save button. Overwrites the field value on the
    bill row, stores the original + timestamp on row._userCorrected[field] for
@@ -1144,22 +1125,10 @@ function submitValueCorrection(mid, rowId, field, correctedValue, note) {
     if (samePop) samePop.remove();
     return;
   }
-  row[field] = correctedValue;
-  clearReadCorrectionRecords(row, [field]); // the user's value replaces an auto-correction
-  if (!row._userCorrected) row._userCorrected = {};
-  row._userCorrected[field] = { original: originalValue, at: new Date().toISOString() };
-  // Audit log entry
-  logUtilityAudit(
-    Object.assign(
-      {
-        action: 'correction',
-        period: _auditPeriodLabel(row),
-        changes: [{ field: field, from: originalValue, to: correctedValue }],
-        note: note || '',
-        source: 'value_correction_mode',
-      },
-      _auditCtxFromIds(udSelProjId, udSelBldgId, mid),
-    ),
+  _billApplyEdit(
+    row,
+    _billDataToWrite(row, { [field]: correctedValue }),
+    Object.assign({ action: 'correction', note: note || '', source: 'value_correction_mode' }, _auditCtxFromIds(udSelProjId, udSelBldgId, mid)),
   );
   // Corrections log (separate from main audit log, max 1000 entries)
   var corrections = DB.get('en_value_corrections', []);
@@ -2196,6 +2165,8 @@ function _billRecalcRunningTotals() {
                sections, wide/pair rows, 3-column charge-line rows (qty | rate | charge),
                running totals, total-match check. Rate auto-computes on qty/charge edit.
             */
+// What every input of the bill detail panel shows right after it opens, by field key.
+let _billPanelInitial = {};
 function showBillSplitPanel(mid, billId, evt) {
   if (evt && (evt.target.closest('button') || evt.target.closest('select') || evt.target.closest('input'))) return;
   const b = getUDBldg(udSelProjId, udSelBldgId);
@@ -2229,7 +2200,7 @@ function showBillSplitPanel(mid, billId, evt) {
     const inputId = 'bsp-' + e.key;
     formHtml += `<label style="display:flex;flex-direction:column;gap:2px">
             <span style="font-size:10px;color:var(--text2)">${e.label}</span>
-            <input class="fi" id="${inputId}" type="text" value="${dispVal.replace(/"/g, '&quot;')}" style="font-size:12px;padding:4px 6px;font-family:var(--mono)">
+            <input class="fi" id="${inputId}" type="${e.type === 'date' ? 'date' : 'text'}" value="${dispVal.replace(/"/g, '&quot;')}" style="font-size:12px;padding:4px 6px;font-family:var(--mono)">
           </label>`;
   }
   if (curSection) formHtml += '</div>';
@@ -2260,6 +2231,11 @@ function showBillSplitPanel(mid, billId, evt) {
             </div>
           </div>`;
   pane.innerHTML = splitHtml;
+  _billPanelInitial = {};
+  for (const e of schema) {
+    const input = document.getElementById('bsp-' + e.key);
+    if (input) _billPanelInitial[e.key] = input.value;
+  }
 
   if (pdfAvail) {
     setTimeout(() => {
@@ -2270,7 +2246,7 @@ function showBillSplitPanel(mid, billId, evt) {
   }
 }
 
-// The ONE rule for what a bill edit writes (Edit Billing Period and the bill detail panel). New bill (row null):
+// The ONE rule for what a bill edit writes (Edit Billing Period, the bill detail panel, Value Correction Mode). New bill (row null):
 // the whole built row. Stored bill: only the changed fields, plus the canonical therms when a gas usage field
 // changed (billRowFromFields -> resolveGasUsageTherms), so the therms that every reader uses follows the edit.
 function _billDataToWrite(row, fields) {
@@ -2278,9 +2254,72 @@ function _billDataToWrite(row, fields) {
   if (!row) return built;
   const data = {};
   for (const k of Object.keys(fields)) data[k] = built[k];
-  const gasUsageKeys = ['naturalGasTherms', 'naturalGasCCF', 'naturalGasMMbtu', 'thermFactor'];
-  if (gasUsageKeys.some((k) => k in fields) && built.therms !== undefined) data.therms = built.therms;
+  const gasUsageKeys = ['naturalGasTherms', 'naturalGasCCF', 'naturalGasMMbtu'];
+  if ([...gasUsageKeys, 'thermFactor'].some((k) => k in fields) && built.therms !== undefined) data.therms = built.therms;
+  // The user cleared the last gas usage of the bill: the therms go with it.
+  const hasUsage = gasUsageKeys.some((k) => built[k] !== undefined && built[k] !== null && String(built[k]).trim() !== '');
+  if (!hasUsage && gasUsageKeys.some((k) => fields[k] === '')) data.therms = '';
   return data;
+}
+
+// The ONE reader of a bill edit form (Edit Billing Period and the bill detail panel). typedIn(key) = the text in the input of a field, or
+// undefined when the form has no input for it; shown = the text of each input when the form opened. A field is in the result only when
+// the user changed it: a number is compared as a number (parseBillNumber), so "275.94" equals a stored "275.9400"; a text is compared
+// after trimming its ends. A field that the user emptied is stored empty. Returns { data } (what to write) or { error }.
+function _billEditedFields(commodity, row, typedIn, shown) {
+  const fields = {};
+  for (const entry of _billSchemaFor(commodity)) {
+    if (entry.section) continue;
+    const input = typedIn(entry.key);
+    const typed = input === undefined || input === null ? '' : String(input);
+    const was = shown[entry.key] === undefined ? '' : String(shown[entry.key]);
+    const isNumber = entry.type === 'number' || entry.type === 'currency';
+    const isRate = entry.type === 'rate5' || entry.type === 'rate3';
+    if (typed.trim() === '') {
+      // A rate input empties itself when its quantity or charge is empty: that is not an edit of the user.
+      if (was.trim() !== '' && !isRate) {
+        fields[entry.key] = '';
+        if (entry.fallbackKey && row && row[entry.fallbackKey]) fields[entry.fallbackKey] = ''; // else the earlier name of the field shows the value again
+      }
+      continue;
+    }
+    if (isNumber || isRate) {
+      // Read the typed text with the one bill-number parser. "12,5" or "abc" is not a number:
+      // refuse to save (never store a different number than the one typed).
+      const n = parseBillNumber(typed);
+      if (n === null && isNumber && typed.trim() !== was.trim()) return { error: entry.label + ' is not a number. Correct it and save again.' };
+      if (n !== null) {
+        if (n === parseBillNumber(was)) continue;
+        const stripped = _billStripCurrency(typed);
+        fields[entry.key] = /^-?\d*\.?\d+$|^-?\d+\.$/.test(stripped) ? stripped : String(n);
+        continue;
+      }
+    }
+    const text = typed.trim();
+    if (text !== was.trim()) fields[entry.key] = text;
+  }
+  // The ONE row builder (lib/bill-row.js): adds the canonical therms (Bug #133 / Fix
+  // [therms-unit-2026-06-22]). For an existing bill it is given the stored row plus the changed fields,
+  // and only the changed fields (and therms, when a gas usage field changed) are kept from its result.
+  const data = _billDataToWrite(row, fields);
+  const start = 'start' in data ? data.start : row?.start;
+  const end = 'end' in data ? data.end : row?.end;
+  if (!start || !end) return { error: 'Start and end date required' };
+  return { data };
+}
+
+// The ONE writer of a hand edit into a stored bill (Edit Billing Period, the bill detail panel, Value Correction Mode): the hand-correction mark of each
+// field (the CSV import keeps such a value) and one entry in the history. An open + Save with no change writes nothing (section test S3).
+function _billApplyEdit(row, data, auditEntry) {
+  const changes = _auditDiffBillFields(row, { ...row, ...data });
+  Object.assign(row, data);
+  if (!changes || !changes.length) return;
+  // A start/end read or read difference the user changed is the user's value: its auto-correction record goes.
+  clearReadCorrectionRecords(row, changes.map((d) => d.field));
+  if (!row._userCorrected) row._userCorrected = {};
+  const editedAt = new Date().toISOString();
+  for (const d of changes) row._userCorrected[d.field] = { original: d.from, at: editedAt };
+  logUtilityAudit({ action: 'edit', source: 'manual', period: _auditPeriodLabel(row), changes, ...auditEntry });
 }
 
 function saveBillSplitPanel(mid, billId) {
@@ -2290,17 +2329,13 @@ function saveBillSplitPanel(mid, billId) {
   if (!m) return;
   const row = m.bills?.find((r) => r.id === billId);
   if (!row) return;
-  const schema = _billSchemaFor(m.commodity).filter((e) => !e.section);
-  const changed = {};
-  for (const e of schema) {
-    const el = document.getElementById('bsp-' + e.key);
-    if (!el) continue;
-    const val = el.value.trim();
-    // A field the user did not change is not rewritten (same rule as saveBillRow); defaultValue is what the panel showed on open.
-    if (val === String(el.defaultValue || '').trim()) continue;
-    changed[e.key] = val;
+  const edited = _billEditedFields(m.commodity, row, (key) => document.getElementById('bsp-' + key)?.value, _billPanelInitial);
+  if (edited.error) {
+    showToast(edited.error);
+    return;
   }
-  Object.assign(row, _billDataToWrite(row, changed));
+  _billApplyEdit(row, edited.data, _auditCtxFromIds(udSelProjId, udSelBldgId, mid));
+  m.bills.sort((x, y) => _parseISO(x.start) - _parseISO(y.start));
   saveUtilityData();
   showToast('Bill saved ✓');
   renderMeterWorkspace();
@@ -2772,59 +2807,19 @@ function saveBillRow() {
   if (!m) return;
   m.bills = m.bills || [];
   const row = udBillEditId ? m.bills.find((r) => r.id === udBillEditId) : null;
-  // Update 82: schema-driven writer. Iterates BILL_SCHEMA[commodity] and reads each field from its
-  // `bl-<key>` input. A field is written only when the typed value differs from what the modal showed
-  // when it opened (_billModalInitial): a number is compared as a number (parseBillNumber), so "275.94"
-  // equals a stored "275.9400"; a text value is compared after trimming its ends. Typed text keeps every
-  // inner space and character. Nothing else is written (no hidden round trip of stored copies).
-  const schema = _billSchemaFor(m.commodity);
-  const initial = row ? _billModalInitial : {};
-  const fields = {};
-  for (const entry of schema) {
-    if (entry.section) continue;
-    const typed = String(document.getElementById('bl-' + entry.key)?.value ?? '');
-    const was = initial[entry.key] === undefined ? '' : initial[entry.key];
-    const isNumber = entry.type === 'number' || entry.type === 'currency';
-    const isRate = entry.type === 'rate5' || entry.type === 'rate3';
-    if (typed.trim() === '') {
-      if (entry.key === 'start' || entry.key === 'end') fields[entry.key] = '';
-      continue;
-    }
-    if (isNumber || isRate) {
-      // Read the typed text with the one bill-number parser. "12,5" or "abc" is not a number:
-      // refuse to save (never store a different number than the one typed).
-      const n = parseBillNumber(typed);
-      if (n === null && isNumber) {
-        showToast(entry.label + ' is not a number. Correct it and save again.');
-        return;
-      }
-      if (n !== null) {
-        if (n === parseBillNumber(was)) continue;
-        const stripped = _billStripCurrency(typed);
-        fields[entry.key] = /^-?\d*\.?\d+$|^-?\d+\.$/.test(stripped) ? stripped : String(n);
-        continue;
-      }
-    }
-    const text = typed.trim();
-    if (text !== was.trim()) fields[entry.key] = text;
-  }
-  // The ONE row builder (lib/bill-row.js): adds the canonical therms (Bug #133 / Fix
-  // [therms-unit-2026-06-22]). For an existing bill it is given the stored row plus the changed fields,
-  // and only the changed fields (and therms, when a gas usage field changed) are kept from its result.
-  const data = _billDataToWrite(row, fields);
-  const start = 'start' in data ? data.start : row?.start;
-  const end = 'end' in data ? data.end : row?.end;
-  if (!start || !end) {
-    showToast('Start and end date required');
+  const edited = _billEditedFields(m.commodity, row, (key) => document.getElementById('bl-' + key)?.value, row ? _billModalInitial : {});
+  if (edited.error) {
+    showToast(edited.error);
     return;
   }
+  const data = edited.data;
   const _moveSel = document.getElementById('bl-move-meter')?.value || '';
   if (_moveSel && row) {
     const [_mvBldgId, _mvMeterId] = _moveSel.split('|');
     const _mvBldg = getUDBldg(udSelProjId, _mvBldgId);
     const _mvMeter = _mvBldg?.meters?.find((mt) => mt.id === _mvMeterId);
     if (_mvMeter) {
-      Object.assign(row, data);
+      _billApplyEdit(row, data, _auditCtxFromIds(udSelProjId, udSelBldgId, udSelMeterId));
       m.bills = m.bills.filter((r) => r.id !== row.id);
       _mvMeter.bills = _mvMeter.bills || [];
       _mvMeter.bills.push(row);
@@ -2846,32 +2841,7 @@ function saveBillRow() {
   }
   const _actx = _auditCtxFromIds(udSelProjId, udSelBldgId, udSelMeterId);
   if (row) {
-    const _before = { ...row };
-    const _editDiffs = _auditDiffBillFields(_before, { ..._before, ...data });
-    Object.assign(row, data);
-    // A start/end read or read difference the user changed is the user's value: its auto-correction record goes.
-    clearReadCorrectionRecords(row, (_editDiffs || []).map((d) => d.field));
-    // Mark every field that actually changed as user-corrected so it gets the
-    // same gold-star indicator as a Value Correction Mode edit (see
-    // submitValueCorrection's identical row._userCorrected write, and the
-    // star rendering at the _corr = row._userCorrected[...] check above).
-    if (_editDiffs && _editDiffs.length) {
-      if (!row._userCorrected) row._userCorrected = {};
-      const _editAt = new Date().toISOString();
-      for (const d of _editDiffs) {
-        row._userCorrected[d.field] = { original: d.from, at: _editAt };
-      }
-    }
-    // An open + Save with no change is not an edit: no audit entry (section test S3).
-    if (_editDiffs && _editDiffs.length) {
-      logUtilityAudit({
-        action: 'edit',
-        ..._actx,
-        period: _auditPeriodLabel(row),
-        changes: _editDiffs,
-        source: 'manual',
-      });
-    }
+    _billApplyEdit(row, data, _actx);
     showToast('Record updated ✓');
   } else {
     const _newRow = { id: 'r' + Date.now(), ...data };

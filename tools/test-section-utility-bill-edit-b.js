@@ -59,13 +59,21 @@ async function syntheticRun(srv) {
       await S.page.locator('#bsp-naturalGasTherms').fill('1234');
       const r = await act(S, derivedRe, panelSave);
       const bp = billPath(c.bldg, c.mid, id);
-      const strays = r.util.filter((p) => !new RegExp('^' + bp.replace(/\./g, '\\.') + '\\.(naturalGasTherms|therms)$').test(p));
+      const strays = r.util.filter((p) => !new RegExp('^' + bp.replace(/\./g, '\\.') + '\\.(naturalGasTherms|therms|_userCorrected.*)$').test(p));
       check(strays.length === 0 && r.util.some((p) => p === bp + '.naturalGasTherms'), 'gas Therms detail panel, one edit: only naturalGasTherms (and therms) changed. Changed: ' + fmtList(r.util));
       const bill = r.ka[c.bldg].meters[c.mid].bills[id];
       const owner = await S.page.evaluate((b) => resolveGasUsageTherms(b), bill);
       const thermsBefore = r.kb[c.bldg].meters[c.mid].bills[id].therms;
       check(r.util.includes(bp + '.therms') && String(bill.naturalGasTherms) === '1234' && String(bill.therms) === '1234' && owner === 1234, 'S3-D2 fixed: typed 1234 in the panel: stored naturalGasTherms ' + JSON.stringify(bill.naturalGasTherms) + ' and therms ' + JSON.stringify(bill.therms) + ' (before ' + JSON.stringify(thermsBefore) + ') are equal, resolveGasUsageTherms ' + owner);
+      check(r.auditAdded === 1 && r.auditNew[0].action === 'edit' && !!bill._userCorrected.naturalGasTherms, 'gas Therms detail panel, one edit: one history entry "edit" and the mark of a hand correction (added ' + r.auditAdded + ')');
       panelEdited = { c, id };
+      // a text that is no number, and a start date taken away: refused, nothing changes
+      for (const [key, text] of [['naturalGasTherms', '12,5'], ['start', '']]) {
+        await panelOpen(c, id);
+        await S.page.locator('#bsp-' + key).fill(text);
+        const bad = await act(S, derivedRe, panelSave);
+        check(bad.util.length === 0 && bad.auditAdded === 0, 'gas Therms detail panel: ' + key + ' = "' + text + '" is refused, nothing changed. Changed: ' + fmtList(bad.util));
+      }
     }
 
     // ======================== Value Correction Mode, every commodity
@@ -95,7 +103,9 @@ async function syntheticRun(srv) {
       await S.page.locator('#vcm-note').fill('Check  note, #9');
       r = await act(S, derivedRe, async () => { await S.page.locator('#vcm-popover button').last().click(); });
       const bp = billPath(c.bldg, c.mid, id);
-      const strays = r.util.filter((p) => !new RegExp('^' + bp.replace(/\./g, '\\.') + '\\.(' + field + '|_userCorrected(\\.' + field + '(\\.(original|at))?)?)$').test(p));
+      const fields = c.name.startsWith('gas') ? '(' + field + '|therms)' : field; // the therms that every calculation reads follow a gas correction
+      const strays = r.util.filter((p) => !new RegExp('^' + bp.replace(/\./g, '\\.') + '\\.(' + fields + '|_userCorrected(\\.' + fields + '(\\.(original|at))?)?)$').test(p));
+      if (c.name === 'gas Therms') check(Number(r.ka[c.bldg].meters[c.mid].bills[id].therms) === Number(val), c.name + ' value correction: the stored therms = the corrected usage ' + val);
       check(strays.length === 0 && r.util.some((p) => p === bp + '.' + field), c.name + ' value correction: only ' + field + ' changed (+ _userCorrected). Changed: ' + fmtList(r.util));
       check(r.ka[c.bldg].meters[c.mid].bills[id][field] === Number(val), c.name + ' value correction: stored ' + field + ' = the number ' + val + ' (' + JSON.stringify(r.ka[c.bldg].meters[c.mid].bills[id][field]) + ')');
       check(r.corrAdded === 1 && r.corrNew[0] && r.corrNew[0].billId === id && r.corrNew[0].note === 'Check  note, #9' && r.corrNew[0].correctedValue === Number(val), c.name + ' value correction: one en_value_corrections row for this bill with the note kept (added ' + r.corrAdded + ')');

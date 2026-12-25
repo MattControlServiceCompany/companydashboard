@@ -667,7 +667,7 @@ function _auditDiffBillFields(before, after) {
     if (k.startsWith('_') || k === 'id') continue;
     const bv = before[k];
     const av = after[k];
-    if (String(bv || '') !== String(av || '')) {
+    if (String(bv ?? '') !== String(av ?? '')) {
       diffs.push({ field: k, from: bv, to: av });
     }
   }
@@ -699,7 +699,7 @@ function openAuditLogModal() {
           dt.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' });
         let details = e.note || '';
         if (e.changes && e.changes.length) {
-          details = e.changes.map((c) => c.field + ': ' + (c.from || '—') + ' → ' + (c.to || '—')).join('; ');
+          details = e.changes.map((c) => c.field + ': ' + (String(c.from ?? '') || '—') + ' → ' + (String(c.to ?? '') || '—')).join('; ');
         }
         if (details.length > 120) details = details.slice(0, 117) + '…';
         return (

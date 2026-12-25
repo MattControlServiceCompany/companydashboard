@@ -1,7 +1,9 @@
 /**
  * test-bill-save-keeps-values.js (backlog 9463ae2e)
  *
- * Edit Billing Period save (saveBillRow, app/csv-import.js) changes ONLY the fields the user changed.
+ * The bill edit paths (Edit Billing Period saveBillRow, the bill detail panel saveBillSplitPanel, Value Correction Mode
+ * submitValueCorrection; app/csv-import.js) change ONLY the fields the user changed, refuse a text that is no number, mark each
+ * changed field as corrected by hand and write one history entry.
  * Real app code in a vm sandbox; the modal inputs are test doubles whose values are what openBillModal
  * would show (text as stored, numbers formatted, rates recomputed) and _billModalInitial is set to
  * those shown values, as openBillModal does after it fills the form. Synthetic data only.
@@ -199,9 +201,19 @@ function setup(row, shown) {
   // Toasts are recorded.
   sb.__toasts = [];
   vm.runInContext('showToast = function (t) { __toasts.push(t); };', sb);
+  // History entries are recorded.
+  sb.__log = [];
+  vm.runInContext('logUtilityAudit = function (entry) { __log.push(entry); }; var DB = { get: sget, set: sset };', sb);
   return { sb, meter, other, dom };
 }
 const clone = (o) => JSON.parse(JSON.stringify(o));
+// The form of a test: 'bl' = Edit Billing Period, 'bsp' = the bill detail panel. Returns its Save.
+function openForm(t, form, shown) {
+  if (form === 'bl') return () => t.sb.saveBillRow();
+  Object.keys(shown).forEach((k) => (t.dom['bsp-' + k] = { value: shown[k] }));
+  vm.runInContext('_billPanelInitial = this.__init;', t.sb);
+  return () => t.sb.saveBillSplitPanel('mT', 'r1');
+}
 function changedKeys(a, b) {
   const keys = new Set([...Object.keys(a), ...Object.keys(b)]);
   return [...keys].filter((k) => JSON.stringify(a[k]) !== JSON.stringify(b[k])).sort();
@@ -337,6 +349,76 @@ function changedKeys(a, b) {
   vm.runInContext("udSelProjId = 1; udSelBldgId = 'bT'; udSelMeterId = 'mT'; udBillEditId = 'r1'; __dom = this.__dom; _billModalInitial = this.__init;", sbx);
   sbx.saveBillRow();
   check('9: gas therms change updates therms from the changed usage', row.naturalGasTherms === '650' && Number(row.therms) === 650, JSON.stringify(row));
+}
+// 10. A field the user emptied is stored empty (Edit Billing Period and the bill detail panel); an emptied rate is not an edit.
+for (const form of ['bl', 'bsp']) {
+  const row = storedRow();
+  const before = clone(storedRow());
+  const t = setup(row, SHOWN);
+  const save = openForm(t, form, SHOWN);
+  t.dom[form + '-ptsCharge'].value = '';
+  t.dom[form + '-totalKwhRate'].value = '';
+  save();
+  const after = t.meter.bills.find((r) => r.id === 'r1');
+  check('10 ' + form + ': the emptied charge is stored empty, the emptied rate is not written', after.ptsCharge === '' && changedKeys(before, after).join(',') === '_userCorrected,ptsCharge', changedKeys(before, after).join(','));
+  check('10 ' + form + ': the history holds the earlier value', t.sb.__log.length === 1 && t.sb.__log[0].action === 'edit' && JSON.stringify(t.sb.__log[0].changes) === '[{"field":"ptsCharge","from":55.4,"to":""}]', JSON.stringify(t.sb.__log));
+}
+// 11. The bill detail panel: the same rules as Edit Billing Period.
+{
+  const before = clone(storedRow());
+  for (const [key, text, message] of [['kwh', '12,5', /not a number/], ['kwh', 'abc', /not a number/], ['start', '', /Start and end date required/]]) {
+    const t = setup(storedRow(), SHOWN);
+    const save = openForm(t, 'bsp', SHOWN);
+    t.dom['bsp-' + key].value = text;
+    save();
+    const after = t.meter.bills.find((r) => r.id === 'r1');
+    check('11: the panel refuses ' + key + ' = "' + text + '", row unchanged, no history entry', JSON.stringify(after) === JSON.stringify(before) && message.test(t.sb.__toasts.join('|')) && t.sb.__log.length === 0, t.sb.__toasts.join('|'));
+  }
+  const same = setup(storedRow(), SHOWN);
+  openForm(same, 'bsp', SHOWN)();
+  check('11: the panel with no edit writes nothing and no history entry', JSON.stringify(same.meter.bills.find((r) => r.id === 'r1')) === JSON.stringify(before) && same.sb.__log.length === 0);
+
+  const t = setup(storedRow(), SHOWN);
+  const save = openForm(t, 'bsp', SHOWN);
+  t.dom['bsp-kwh'].value = '54,000.5';
+  t.dom['bsp-start'].value = '2026-06-15';
+  save();
+  const after = t.meter.bills.find((r) => r.id === 'r1');
+  check('11: the panel stores a plain number and the new date', after.kwh === '54000.5' && after.start === '2026-06-15' && changedKeys(before, after).join(',') === '_userCorrected,kwh,start', changedKeys(before, after).join(','));
+  check('11: both fields are marked as corrected by hand', after._userCorrected.kwh.original === 53786.28 && after._userCorrected.start.original === '2026-08-01', JSON.stringify(after._userCorrected));
+  check('11: one history entry with both changes', t.sb.__log.length === 1 && t.sb.__log[0].changes.map((c) => c.field).sort().join(',') === 'kwh,start', JSON.stringify(t.sb.__log));
+  check('11: the bills are in date order again', t.meter.bills.map((r) => r.id).join(',') === 'r1,r0');
+  t.sb.__in = { bill: after, csv: { start: '2026-06-15', end: '2026-08-31', kwh: 53786.28, tdcKW: 280 } };
+  const kept = vm.runInContext('_mergeCsvRowIntoBill(__in.bill, __in.csv)', t.sb);
+  check('11: a later CSV import keeps the hand-corrected value and writes the other one', kept === 1 && after.kwh === '54000.5' && after.tdcKW === 280, JSON.stringify([kept, after.kwh, after.tdcKW]));
+}
+// 12. A gas usage corrected in Value Correction Mode: the therms that every calculation reads follow (0 effect before 2026-12-25).
+for (const [field, stored, corrected, therms] of [['naturalGasTherms', { naturalGasTherms: 500, therms: 500 }, 650, 650], ['naturalGasCCF', { naturalGasCCF: 100, thermFactor: 1.03, therms: 103 }, 200, 206]]) {
+  const t = setup(Object.assign({ id: 'r1', start: '2026-08-01', end: '2026-08-31' }, stored), {});
+  t.meter.commodity = 'Gas';
+  t.sb.submitValueCorrection('mT', 'r1', field, corrected, 'typed note');
+  const bill = t.meter.bills.find((r) => r.id === 'r1');
+  t.sb.__in = bill;
+  check('12: ' + field + ' corrected to ' + corrected + ': the usage of the bill is ' + therms + ' therms', bill[field] === corrected && vm.runInContext('resolveGasUsageTherms(__in)', t.sb) === therms, JSON.stringify(bill));
+  check('12: ' + field + ': one history entry "correction" with the note', t.sb.__log.length === 1 && t.sb.__log[0].action === 'correction' && t.sb.__log[0].note === 'typed note' && t.sb.__log[0].source === 'value_correction_mode' && t.sb.__log[0].changes.some((c) => c.field === field && c.from === stored[field] && c.to === corrected), JSON.stringify(t.sb.__log));
+  check('12: ' + field + ': one row in the corrections list', t.sb.__store.en_value_corrections.length === 1 && t.sb.__store.en_value_corrections[0].originalValue === stored[field]);
+}
+// 13. The last gas usage emptied: the therms go with it.
+{
+  const shown = { start: '2026-08-01', end: '2026-08-31', naturalGasTherms: '500' };
+  const t = setup({ id: 'r1', start: '2026-08-01', end: '2026-08-31', naturalGasTherms: '', therms: '500' }, shown);
+  t.meter.commodity = 'Gas';
+  t.dom['bl-naturalGasTherms'].value = '';
+  t.sb.saveBillRow();
+  const bill = t.meter.bills.find((r) => r.id === 'r1');
+  t.sb.__in = bill;
+  check('13: emptied therms stay empty (the form showed the stored therms)', bill.therms === '' && vm.runInContext('resolveGasUsageThermsOrNull(__in)', t.sb) === null, JSON.stringify(bill));
+}
+// 14. Zero is a value: blank to 0 is a change.
+{
+  const t = setup(storedRow(), SHOWN);
+  t.sb.submitValueCorrection('mT', 'r1', 'solarCredit', 0, '');
+  check('14: a blank value corrected to 0 is in the history and marked', t.sb.__log.length === 1 && t.sb.__log[0].changes[0].to === 0 && !!t.meter.bills.find((r) => r.id === 'r1')._userCorrected.solarCredit, JSON.stringify(t.sb.__log));
 }
 
 console.log('\n' + passes + ' passed, ' + failures + ' failed');
