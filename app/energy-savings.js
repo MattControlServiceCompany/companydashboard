@@ -1200,7 +1200,7 @@ function _renderSavingsContent(wrap, projId) {
                 ${typeof tableZoomControlHTML === 'function' ? tableZoomControlHTML('sv-matrix-wrap-' + projId, 'en_sv_matrix_zoom_' + projId, 'sv-matrix-zoom-lbl-' + projId) : ''}
               </div>
             </div>
-            <div style="padding:6px 14px 8px;font-size:12px;color:var(--text2);line-height:1.4">Projected savings from the planned measures below (estimates, not measured results). Rate columns: S = summer, W = winter, in dollars per kWh, kW, therm or gallon. Click a column group heading to show its 12 months.</div>
+            <div style="padding:6px 14px 8px;font-size:12px;color:var(--text2);line-height:1.4">Projected savings from the planned measures below (estimates, not measured results). Rate columns are in dollars per kWh, kW, therm or gallon. Click a column group heading to show its 12 months.</div>
             <div id="sv-matrix-wrap-${projId}" style="${hasMeasures ? 'overflow-x:auto' : 'display:none'}">
               <table class="dtbl sv-matrix-tbl">
                 <thead>
@@ -1593,7 +1593,7 @@ function _svProposalMeasuresHtml(projId) {
       const t = r.total;
       const cost = t.price > 0 ? usd(t.price) : '—';
       const id = `sv-fv-opt-${projId}-${i}`;
-      return `<tr ${head(id, 'sv-fv-head')}><td style="${td}"><span class="sv-fv-mark" style="display:inline-block;width:14px;color:var(--text2)">\u25B8</span>${names[o]}</td>
+      return `<tr ${head(id, 'sv-fv-head')}><td style="${td};${wrap}"><span class="sv-fv-mark" style="display:inline-block;width:14px;color:var(--text2)">\u25B8</span>${names[o]}</td>
           <td style="${td};${right}">${r.complete ? num(t.kwh.likely) : '—'}</td><td style="${td};${right}">${r.complete ? num(t.therms.likely) : '—'}</td>
           <td style="${td};${right};font-weight:700">${r.complete ? usd(r.display.likely) : '—'}</td>
           <td style="${td};${right}">${cost}</td>
@@ -1645,7 +1645,8 @@ function _svProposalMeasuresHtml(projId) {
     .join('');
   const full = S.options.fullScope.total;
   const fullDone = S.options.fullScope.complete; // the same completeness check the option table uses: an incomplete scope prints a dash, never 0
-  const hdr = (t, a) => `<th style="${th};${a || ''}">${t}</th>`;
+  // A header may take two lines in a narrow window, and the frame scrolls: no column is cut off.
+  const hdr = (t, a) => `<th style="${th};white-space:normal;${a || ''}">${t}</th>`;
   // The header style writes capitals; the letters of a unit keep their case (kWh, not KWH).
   const savingsHeaders = `${hdr('<span style="text-transform:none">kWh</span> per Year', right)}${hdr('Therms per Year', right)}${hdr('Estimated Savings per Year', right)}`;
   const ft = `${td};background:var(--s1);font-weight:700;border-top:2px solid var(--border2)`;
@@ -1653,13 +1654,13 @@ function _svProposalMeasuresHtml(projId) {
           <div class="card-hdr"><span class="card-title">📋 Service Proposal Measures</span></div>
           <div style="padding:6px 14px 8px;font-size:12px;color:var(--text2);line-height:1.4">Estimated savings of the Service Proposal measures, from each building's newest 12 months of utility bills and its equipment (estimates, not measured results). The option totals take each end use once (a saving never exceeds what the building uses), so the measures do not add up to a total. Hand-entered measures above are a separate figure. Click a row to see its formulas, inputs and sources.</div>
           <div style="padding:0 14px 12px">
-            <div class="ch-tbl-outer" style="border:1px solid var(--border);border-radius:6px;overflow:hidden;margin-bottom:12px">
+            <div class="ch-tbl-outer" style="border:1px solid var(--border);border-radius:6px;overflow-x:auto;margin-bottom:12px">
               <table class="dtbl" id="sv-proposal-options-${projId}"><thead><tr>${hdr('Option')}${savingsHeaders}${hdr('Cost', right)}${hdr('Payback', right)}</tr></thead>
               <tbody>${optRows}</tbody></table>
             </div>
             ${missingHtml}
             ${monthlyHtml}
-            <div class="ch-tbl-outer" style="border:1px solid var(--border);border-radius:6px;overflow:hidden">
+            <div class="ch-tbl-outer" style="border:1px solid var(--border);border-radius:6px;overflow-x:auto">
               <table class="dtbl" id="sv-proposal-list-${projId}"><thead><tr>${hdr('Measure')}${hdr('Building')}${hdr('Compliance', 'text-align:center')}${hdr('Recommended', 'text-align:center')}${hdr('Full Scope', 'text-align:center')}${hdr('Optional', 'text-align:center')}${savingsHeaders}</tr></thead>
               <tbody>${measureRows}</tbody>
               <tfoot><tr><td colspan="6" style="${ft}">Total, Full Scope (each end use once)</td>
