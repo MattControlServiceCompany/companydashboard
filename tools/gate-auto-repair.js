@@ -821,6 +821,36 @@ async function check14() {
       fail('14h', 'the pass wrote a read derived from the neighbor bills (not printed on the bill page): ' + JSON.stringify(b));
     if (!(c.window._autoRepairStats && c.window._autoRepairStats.read >= 1)) fail('14h', 'setup: the bill was not read: ' + JSON.stringify(c.window._autoRepairStats));
   }
+  // i. the same check in the browser of a second user writes no second note in the shared history (2026-12-25: 212 of 500
+  //    entries were repeats); a full history drops the notes before the entries of the users
+  {
+    const w = misreadWater(waterMeter(), 1);
+    const ex = waterExts();
+    ex[1].WaterUsage = '10006';
+    let shared = [];
+    const secondBrowser = async () => {
+      const c = makeOrchestrator({ data: dataOf([clone(w)]), exts: { k2: ex } });
+      c.window.SyncClassification = null;
+      vm.runInContext(rd('app/sync-classification.js'), c);
+      c.sget = () => clone(shared);
+      c.sset = (_key, value) => (shared = clone(value).map((entry) => Object.fromEntries(Object.entries(entry).reverse())));
+      vm.runInContext(grab(ud, /const AUDIT_LOG_KEY[\s\S]*?\nfunction logUtilityAudit[\s\S]*?\n\}\n/), c);
+      await callIn(c, 'runAutoRepair');
+      return c;
+    };
+    await secondBrowser();
+    const notes = shared.filter((entry) => entry.action === 'pdf_reread_held').length;
+    if (notes !== 1) fail('14i', 'setup: the first browser wrote ' + notes + ' notes');
+    const c = await secondBrowser();
+    if (shared.filter((entry) => entry.action === 'pdf_reread_held').length !== 1) fail('14i', 'a second browser wrote the same note again: ' + JSON.stringify(shared.map((entry) => entry.action)));
+    if (shared.filter((entry) => entry.action === 'pdf_reread').length !== 2) fail('14i', 'an entry of a changed value was not written: ' + JSON.stringify(shared.map((entry) => entry.action)));
+    c.shared = () => shared;
+    vm.runInContext("for (let i = 0; i < 600; i++) logUtilityAudit({ action: i % 2 ? 'edit' : 'pdf_reread_held', source: i % 2 ? 'manual' : 'auto-repair', meterId: 'm' + i });", c);
+    const left = shared.reduce((n, entry) => Object.assign(n, { [entry.action]: (n[entry.action] || 0) + 1 }), {});
+    if (shared.length !== 500 || left.edit !== 300) fail('14i', 'a full history lost entries of the users: ' + JSON.stringify(left));
+    vm.runInContext("for (let i = 0; i < 2; i++) logUtilityAudit({ action: 'edit', meterId: 'same' });", c);
+    if (shared.filter((entry) => entry.meterId === 'same').length !== 2) fail('14i', 'an entry of a user was left out');
+  }
   // f. storage not ready: nothing runs
   {
     const m = misreadMeter();

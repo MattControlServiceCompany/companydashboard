@@ -2551,6 +2551,7 @@ var RELEASE_NOTES = [
       { type: 'fix', text: 'Documents, Presented Reports: a removed presented mark stays in the table "Removed marks" with its figures and can be restored.' },
       { type: 'fix', text: 'Utility Data: in a narrow window the meters are not cut, and the bill detail panel has space at its left side.' },
       { type: 'fix', text: 'Files that wait to be sent (bill PDFs, pictures, trend files) are no longer dropped when the same user signs in on a second computer.' },
+      { type: 'fix', text: 'Utility Data, History: a note of the automatic check of the bill PDFs is written once, not again by each browser. A full history drops these notes before the changes of the users.' },
     ] },
   { v: 'v2026.12.25.510', date: '2026-12-25', title: 'Full words on every page; late saves reach all users',
     items: [

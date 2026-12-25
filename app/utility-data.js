@@ -529,10 +529,28 @@ function getBaselineTrustState(m) {
                Every change to saved bill data runs through logUtilityAudit so the
                History modal can surface WHO changed WHAT and WHEN. Stored in its
                own localStorage key so the entry list doesn't bloat the project
-               records. Hard cap at 500 entries (oldest dropped first).
+               records. Hard cap at 500 entries: the oldest note of the automatic
+               PDF check is dropped first, then the oldest entry.
             ══════════════════════════════════════════════════════ */
 const AUDIT_LOG_KEY = 'en_utility_audit_log';
 const AUDIT_LOG_MAX = 500;
+
+// The automatic PDF check (app/auto-repair.js) runs in the browser of every user and finds the same thing again: its note is
+// written once. An entry of a value that it changed (pdf_reread) is always written.
+function _auditNoteIsKnown(log, entry) {
+  if (entry.source !== 'auto-repair' || entry.action === 'pdf_reread') return false;
+  const fact = SyncClassification.auditEntryFact(entry);
+  return log.some(
+    (old) => old.action === entry.action && old.meterId === entry.meterId && old.period === entry.period && SyncClassification.auditEntryFact(old) === fact,
+  );
+}
+// A full log: the notes of the automatic check leave first, so the entries of the users stay as long as possible.
+function _auditCutToLimit(log) {
+  while (log.length > AUDIT_LOG_MAX) {
+    const oldestNote = log.map((entry) => entry.action).lastIndexOf('pdf_reread_held');
+    log.splice(oldestNote > 0 ? oldestNote : log.length - 1, 1);
+  }
+}
 
 function logUtilityAudit(entry) {
   try {
@@ -551,9 +569,11 @@ function logUtilityAudit(entry) {
       changes: entry.changes || null,
       note: entry.note || '',
     };
-    log.unshift(full);
-    if (log.length > AUDIT_LOG_MAX) log.length = AUDIT_LOG_MAX;
-    sset(AUDIT_LOG_KEY, log);
+    if (!_auditNoteIsKnown(log, full)) {
+      log.unshift(full);
+      _auditCutToLimit(log);
+      sset(AUDIT_LOG_KEY, log);
+    }
   } catch (e) {
     console.warn('audit log write failed', e);
   }
