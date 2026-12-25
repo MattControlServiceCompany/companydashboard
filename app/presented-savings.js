@@ -200,8 +200,9 @@ function _rptPresentedChoiceUpdated() {
 function rptTogglePresented() {
   var ctx = _rptPresentedCtx();
   if (!ctx) return;
-  var label = ctx.data.period.label || 'this period';
-  if (getPresentedRecordFor(ctx.projId, ctx.yms)) {
+  var presented = getPresentedRecordFor(ctx.projId, ctx.yms);
+  if (presented) {
+    var label = _ppPeriodLabel(presented.periodStart, presented.periodEnd); // the short name ("Q1 2026"), the same as in the list of the Documents tab
     // The client has these figures: the user types the period, so one wrong click never takes the lock off.
     var typed = prompt(
       label +
