@@ -15,9 +15,10 @@ async function claudePDF(prompt, b64, sys) {
 //   2. localStorage fallback — throws on QuotaExceededError so callers see failures
 //
 // sget() already follows this same priority order (DB first). sset() must match.
-function sset(k, v) {
+// `cause` (optional): the name of a save that can come long after the last click ("auto: ..."), see DB.set.
+function sset(k, v, cause) {
   if (window.DB && window.DB.isReady()) {
-    return window.DB.set(k, v); // IDB — unlimited storage, returns a Promise
+    return window.DB.set(k, v, cause); // IDB — unlimited storage, returns a Promise
   }
   try {
     localStorage.setItem(k, JSON.stringify(v));

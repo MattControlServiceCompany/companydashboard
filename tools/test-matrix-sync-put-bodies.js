@@ -252,6 +252,27 @@ const expireAction = async (page) => {
     // The site event log (app/site-events.js) saves its own month 30 s after an event: it is not a write of a click or a render.
     const stray = puts.slice(n).filter((x) => !/^en_site_events_/.test(x.key));
     assert(stray.length === 0, 'no PUT from clicks and renders in any project tab' + (stray.length ? ': ' + stray.map((x) => x.key).join(', ') : ''));
+    // 4b. A save with no person behind it (it came too late after the click) stays in this browser, and the page says so:
+    //     the Sync status link counts it, the panel names it, and "Send to all users" sends it.
+    const syncButton = page.locator('#ch-sync-status-btn');
+    const localOnlyRow = page.locator('#ch-sync-status-local-only');
+    assert(!/not sent/.test(await syncButton.innerText()), 'nothing is only in this browser before the late save');
+    await expireAction(page);
+    n = since();
+    await page.evaluate((pid) => DB.set('en_bas_' + pid, { buildings: {} }), PID);
+    await page.waitForTimeout(500);
+    assert(!puts.slice(n).some((x) => x.key === 'en_bas_' + PID), 'a late save with no named work is not sent');
+    assert(/1 not sent/.test(await syncButton.innerText()), 'the Sync status link counts the late save (' + (await syncButton.innerText()) + ')');
+    await syncButton.click();
+    await localOnlyRow.waitFor({ state: 'visible', timeout: 5000 });
+    assert(/Only in this browser, other users do not have it: /.test(await localOnlyRow.innerText()), 'the panel names it: ' + (await localOnlyRow.innerText()).replace(/\s+/g, ' '));
+    if (process.env.PANEL_PICTURE) await page.screenshot({ path: process.env.PANEL_PICTURE });
+    await localOnlyRow.getByRole('button', { name: 'Send to all users' }).click();
+    await page.waitForTimeout(800);
+    p = puts.slice(n).filter((x) => x.key === 'en_bas_' + PID);
+    assert(p.length === 1 && p[0].status === 200 && p[0].cause === 'Sync status: Send to all users', '"Send to all users" sends it once (' + p.map((x) => x.cause).join(', ') + ')');
+    assert(!(await localOnlyRow.isVisible()) && !/not sent/.test(await syncButton.innerText()), 'the row and the count are gone after it is sent');
+
     // 5. Offline Clear All Data, then back online: the queue empties with no 400 and no failed entry
     // 6. The manifest does not answer (timeout), then a retry: same result
     for (const mode of ['down', 'no-manifest', 'bad-manifest']) {
