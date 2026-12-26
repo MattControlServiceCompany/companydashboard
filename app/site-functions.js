@@ -2523,6 +2523,7 @@ var RELEASE_NOTES = [
       { type: 'fix', text: 'Service Proposal savings: the economizer estimate uses outside air up to 65°F, the ASHRAE 90.1 limit of the Kansas City area. Before, it used 70°F.' },
       { type: 'fix', text: 'Service Proposal savings: the chilled water flow of a pump estimate comes from the cooling size of the building (300 square feet for each ton). Before, it came from the heating rule.' },
       { type: 'feature', text: 'Utility Data History has a "Changed by" column: the name of the user who made each change. The Details column is in plain words and is not cut off.' },
+      { type: 'feature', text: 'Equipment Matrix: the "Building models" window. Add the page of a building energy model once; then every signed-in user can open it on any computer.' },
       { type: 'fix', text: 'Saved Bills: Auto-Assign leaves a bill with no billing period in the list and gives the reason. An assigned bill goes to its place in date order.' },
       { type: 'fix', text: 'BAS Trends: the economizer check counts the hours with outside air below 65°F. Before, it counted the hours below 75°F, so it reported missed hours that were too warm for free cooling.' },
     ] },
