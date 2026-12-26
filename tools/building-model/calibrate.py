@@ -50,6 +50,7 @@ def main():
     S = json.load(open(os.path.join(data, 'model', 'systems.json'), encoding='utf-8'))
     H = twin_data.Hourly(os.path.join(data, 'trends'))
     MS = json.load(open(os.path.join(data, 'model', 'measured-systems.json'), encoding='utf-8'))
+    zero_errors = MS['box_airflow_sensor_zero_error']['boxes']      # no measured airflow, so no measured heat, for these boxes
     rise = {b['unit_ref']: np.array(b['rise_f_by_month']) for b in json.load(open(os.path.join(data, 'model', 'duct-rise.json'), encoding='utf-8'))['boxes']}
     ms_order = [MS['months'].index(x) for x in ['2026-%02d' % mo for mo in range(1, 12)] + ['2025-12']]      # measured-systems.json starts with December
     hours = twin_data.model_hours()
@@ -79,7 +80,7 @@ def main():
     reheat_meas = np.zeros(8760)
     reheat_hours_no_data = 0
     reheat_boxes = []
-    reheat_model_month, reheat_model_hour = np.zeros(12), np.zeros(8760)
+    reheat_model_hour = np.zeros(8760)
     cool_meas, cool_model, cool_zones = np.zeros(8760), np.zeros(8760), 0
     zone_rows = []
     coil = mon.get('Heating Coil Heating Energy', {})
@@ -95,7 +96,7 @@ def main():
         for key, role in (('temp_measured_f', 'zone_temp'), ('flow_measured_cfm', 'airflow'), ('occupied', 'occupied'), ('cool_setpoint_f', 'cooling_setpoint'), ('heat_setpoint_f', 'heating_setpoint')):
             v = ms(z['unit_ref'], t, role)
             if v is not None:
-                cmp_[key][zi] = twin_data.usable_airflow(v, z) if role == 'airflow' else v
+                cmp_[key][zi] = twin_data.usable_airflow(v, z, zero_errors) if role == 'airflow' else v
         if 'max_cool' in z['settings']:
             for nm in ('Zone Air Terminal VAV Damper Position', 'Zone Air Terminal Primary Damper Position'):
                 k = [x for x in hz.files if x.startswith(nm + '|' + zid.upper() + ' ')]
@@ -104,7 +105,7 @@ def main():
         # reheat heat of plain boxes with a valve percent trend
         s = ahu_by_ref.get(z['air_handler_ref'])
         if z['kind'] == 'vav' and s and all(r in t for r in ('heating_valve_percent', 'supply_temp', 'airflow')) and 'supply_temp' in s['trend'] and not rz['ideal_air']:
-            valve, dat, cfm = ms(z['unit_ref'], t, 'heating_valve_percent'), ms(z['unit_ref'], t, 'supply_temp'), twin_data.usable_airflow(ms(z['unit_ref'], t, 'airflow'), z)
+            valve, dat, cfm = ms(z['unit_ref'], t, 'heating_valve_percent'), ms(z['unit_ref'], t, 'supply_temp'), twin_data.usable_airflow(ms(z['unit_ref'], t, 'airflow'), z, zero_errors)
             sat, on = ms(s['unit_ref'], s['trend'], 'supply_temp'), ms(s['unit_ref'], s['trend'], 'fan_enable')
             ok = ~(np.isnan(valve) | np.isnan(dat) | np.isnan(cfm) | np.isnan(sat) | np.isnan(on))
             above = dat - sat - (np.maximum(rise[z['unit_ref']][month_of - 1], 0.0) if z['unit_ref'] in rise else 0.0)
@@ -112,12 +113,13 @@ def main():
             q = np.where(use, 1.08 * cfm * above, 0.0) * KWH_PER_BTU      # kWh of heat in the hour
             reheat_meas += q
             reheat_hours_no_data += int((~ok).sum())
-            ck = [k for k in coil if k.startswith(zid.upper() + ' ')]
-            mod = np.array(coil[ck[0]]['values']) / J_PER_KWH if ck else np.zeros(12)
-            reheat_model_month += mod
             hk = [k for k in hz.files if k.startswith('Heating Coil Heating Energy|' + zid.upper() + ' ')]
-            reheat_model_hour += hz[hk[0]].astype(float) / J_PER_KWH if hk else np.nan
-            reheat_boxes.append({'zone': rz['name'], 'measured_kwh': round(float(q.sum())), 'model_kwh': round(float(mod.sum()))})
+            if not hk:
+                raise SystemExit('no hourly reheat coil output for %s in run %s' % (rz['name'], run))
+            mod = np.where(ok, hz[hk[0]].astype(float) / J_PER_KWH, 0.0)      # the same hours as the measured heat
+            reheat_model_hour += mod
+            if ok.any():
+                reheat_boxes.append({'zone': rz['name'], 'measured_kwh': round(float(q.sum())), 'model_kwh': round(float(mod.sum()))})
             # cooling that the box gives to its zone: 1.08 x airflow x (zone - box supply air), hours with colder supply air; model = the same zone and the same hours
             tz = cmp_['temp_measured_f'][zi].astype(float)
             okc = ~(np.isnan(tz) | np.isnan(dat) | np.isnan(cfm) | np.isnan(on)) & (on >= 0.5)
@@ -143,7 +145,7 @@ def main():
     targets = []
     if reheat_boxes:
         table['reheat_heat_measured_kwh'] = [round(x) for x in by_month(reheat_meas)]
-        table['reheat_heat_model_kwh'] = [round(float(x)) for x in reheat_model_month]
+        table['reheat_heat_model_kwh'] = [round(x) for x in by_month(reheat_model_hour)]
         targets.append(('Reheat heat of %d plain boxes' % len(reheat_boxes), 'reheat_heat_measured_kwh', 'reheat_heat_model_kwh'))
     if cool_zones:
         table['zone_cooling_measured_kwh'] = [round(x) for x in by_month(cool_meas)]

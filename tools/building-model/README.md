@@ -4,14 +4,16 @@ The scripts read one data folder per building. Facts of a building (names, unit 
 
 This work stays on its own branch until the model is complete and tested. It is not on `main`.
 
+Needs: Python with numpy, scipy, Pillow and defusedxml, and EnergyPlus 26.2.0. Checks with made-up data: `node tools/test-building-model-scripts-2026-12-25.js`.
+
 ## Order of the steps
 
 1. `extract_floorplans.py`: zone shapes from the floor plan graphics of the backup.
 2. `read_trend_samples.py`: trend samples and the hourly table.
 3. `build_weather.py`: weather file of the model year.
 4. `build_inputs.py`: zones, systems, and the list of missing data.
-5. `measure_systems.py`, then `tune_zones.py <data> duct-rise`: measured facts of fans, coils, plant and ducts.
+5. `measure_systems.py`, then `tune_zones.py <data> duct-rise`: measured facts of fans, coils, plant and ducts. `measure_systems.py` also finds airflow sensors that read air with a shut damper; no other script uses their readings.
 6. `build_model.py`, then `run_model.py`: one model run. A what-if run uses `--sizes-from <base run>`, so the equipment stays the same.
 7. `calibrate.py`: model against measured data by month (ASHRAE Guideline 14: NMBE within 5 %, CV(RMSE) within 15 %).
-8. `tune_zones.py <data> update <run>`: next round of zone values, from the even weeks only. The odd weeks are the check.
+8. `tune_zones.py <data> update <run>`: next round of zone values, from the even weeks only. The odd weeks are the check. Stop when a round makes the reheat heat worse, and use the round before it (or a half step).
 9. `gas_account.py`, then `build_viewer.py`: gas account and the page.

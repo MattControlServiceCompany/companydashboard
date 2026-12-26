@@ -62,8 +62,29 @@ def model_series(h, values, year=2026):
     return out
 
 
-def usable_airflow(cfm, z):
-    """A reading of more than 1.15 x the largest airflow setting of the box is not used (one box read 1,400 to 1,550 cfm from April to October 2026 with a maximum of 400 cfm and a set point of about 120 cfm)."""
+def airflow_zero_error(cfm, damper, set_point, box_f, supply_f, room_f, fan_on):
+    """Reading (cfm) of an airflow sensor with no airflow, or None if the sensor is good.
+    The sensor is wrong if, in half of the fan hours or more, the damper command is 0 % and the reading is still at or above an airflow set point of more than 0,
+    and the air in the box is then nearer to the room temperature than to the supply air temperature: no supply air goes through the box."""
+    fan = (fan_on >= 0.98) & ~np.isnan(cfm) & ~np.isnan(damper)
+    shut = fan & (damper < 0.5) & (set_point > 0) & (cfm >= set_point)
+    if shut.sum() < 200 or shut.sum() < 0.5 * fan.sum():
+        return None
+    if abs(np.nanmedian((box_f - room_f)[shut])) >= abs(np.nanmedian((box_f - supply_f)[shut])):
+        return None
+    return float(np.median(cfm[shut]))
+
+
+def true_airflow(reading, zero_error):
+    """Airflow at a reading of a sensor with a zero error. The sensor measures the velocity pressure, which goes with the square of the airflow, so the error is taken off the square."""
+    return np.sqrt(np.maximum(0.0, np.square(reading) - zero_error ** 2))
+
+
+def usable_airflow(cfm, z, zero_errors=()):
+    """A reading of more than 1.15 x the largest airflow setting of the box is not used (one box read 1,400 to 1,550 cfm from April to October 2026 with a maximum of 400 cfm and a set point of about 120 cfm).
+    No reading of a box in zero_errors (measured-systems.json, box_airflow_sensor_zero_error) is used."""
+    if cfm is not None and z.get('unit_ref') in zero_errors:
+        return np.full(len(cfm), np.nan)
     st = z.get('settings', {})
     mx = [st[k]['value'] for k in ('max_cool', 'max_heat') if k in st]
     return cfm if cfm is None or not mx else np.where(cfm > 1.15 * max(mx), np.nan, cfm)

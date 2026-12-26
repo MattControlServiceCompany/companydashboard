@@ -46,7 +46,25 @@ def main():
     drives = {d['unit_ref']: d for d in S['drives']}
     all_valve_temp = []
     box_heating, heating_sum = {}, [0.0, 0.0, 0]
-    closed_damper = {}
+    closed_damper, zero_errors = {}, {}
+    for b in boxes:
+        bt, s = b['trend'], next((x for x in S['air_handlers'] if x['unit_ref'] == b['air_handler_ref']), None)
+        if s is None or not all(r in bt for r in ('airflow', 'damper', 'airflow_setpoint', 'supply_temp', 'zone_temp')):
+            continue
+        cfm, damper, set_point, box_f, room_f = (role(b['unit_ref'], bt, r) for r in ('airflow', 'damper', 'airflow_setpoint', 'supply_temp', 'zone_temp'))
+        error = twin_data.airflow_zero_error(cfm, damper, set_point, box_f, role(s['unit_ref'], s['trend'], 'supply_temp'), room_f, role(s['unit_ref'], s['trend'], 'fan_enable'))
+        if error is not None:
+            zero_errors[b['unit_ref']] = {'name': b['name'], 'reading_with_no_airflow_cfm': round(error)}
+
+    def true_box_airflow(b):
+        """Airflow of one box for the airflow of its air handler: a sensor with a zero error is corrected, and a damper command of 0 % of such a box is no airflow."""
+        f = role(b['unit_ref'], b['trend'], 'airflow')
+        if b['unit_ref'] not in zero_errors:
+            return twin_data.usable_airflow(f, b)
+        damper = role(b['unit_ref'], b['trend'], 'damper')
+        true = twin_data.true_airflow(f, zero_errors[b['unit_ref']]['reading_with_no_airflow_cfm'])
+        return np.where(np.isnan(f) | np.isnan(damper), np.nan, np.where(damper < 0.5, 0.0, true))
+
     for s in S['air_handlers']:
         ref, t = s['unit_ref'], s['trend']
         mine = [b for b in boxes if b.get('air_handler_ref') == ref]
@@ -56,7 +74,7 @@ def main():
         on_full = on >= 0.98
         flows, mx, no_flow = [], 0.0, []
         for b in mine:
-            f = twin_data.usable_airflow(role(b['unit_ref'], b['trend'], 'airflow'), b)
+            f = true_box_airflow(b)
             if f is None:
                 no_flow.append(b['name'])
             else:
@@ -123,15 +141,23 @@ def main():
         sat, mat, hv = role(ref, t, 'supply_temp'), role(ref, t, 'mixed_temp'), role(ref, t, 'heating_valve')
         if sat is not None and mat is not None and hv is not None:
             kwf = ms(dref, drives[dref]['trend']['kw']['point_path']) if dref in drives else None
-            q_btuh = 1.08 * cfm * (sat - mat)
+            # fan heat of an air handler with no power trend: the supply air is warmer than the mixed air with both valves shut (2 hours in a row)
+            cv0 = role(ref, t, 'cooling_valve')
+            shut = on_full & (hv < 0.5) & (cv0 < 0.5) & ~np.isnan(sat - mat) if cv0 is not None else np.zeros(8760, bool)
+            shut &= np.r_[False, shut[:-1]]
+            fan_rise_f = float(np.median((sat - mat)[shut])) if shut.sum() >= 100 else None
+            if kwf is None and fan_rise_f is None:
+                raise SystemExit('air handler %s: no fan power trend and too few hours with both valves shut, so the heat of its coil is not known' % s['name'])
+            q_btuh = 1.08 * cfm * (sat - mat - (fan_rise_f if kwf is None else 0.0))
             if kwf is not None:
                 q_btuh = q_btuh - np.nan_to_num(kwf) * 3412.0
             kq = on_full & (hv >= 5.0) & ~np.isnan(q_btuh)
             qk = np.where(kq, np.maximum(q_btuh, 0.0), 0.0) / 3412.0
-            r['heating_coil'] = {'rule': '1.08 x airflow x (supply air - mixed air temperature)' + (' - drive power of the supply fan' if kwf is not None else ' (fan heat not taken off: no drive power trend)') + ', hours with the fan on and the heating valve 5 % open or more; negative hours count 0',
+            r['heating_coil'] = {'rule': '1.08 x airflow x (supply air - mixed air temperature)' + (' - drive power of the supply fan' if kwf is not None else ' - fan heat of %.2f F (median of supply minus mixed air in %d hours with both valves shut; no drive power trend)' % (fan_rise_f, shut.sum())) + ', hours with the fan on and the heating valve 5 % open or more; negative hours count 0',
                                  'points': [t['supply_temp']['point_path'], t['mixed_temp']['point_path'], t['heating_valve']['point_path']], 'hours': int(kq.sum()),
                                  'heat_kwh_by_month': by_month(qk), 'heat_kwh_year': round(float(qk.sum())), 'peak_hour_kw_p99': round(float(np.percentile(qk[kq], 99)), 1) if kq.any() else 0.0,
                                  'peak_hour_kw_max': round(float(qk.max()), 1), 'valve_mean_percent_by_month': by_month(hv, on_full, 'mean'),
+                                 'fan_heat_rise_f_both_valves_shut': None if fan_rise_f is None else round(fan_rise_f, 2),
                                  'supply_minus_mixed_f_valve_open_mean': round(float(np.nanmean((sat - mat)[kq])), 2) if kq.any() else None,
                                  'supply_minus_mixed_f_valve_closed_mean': round(float(np.nanmean((sat - mat)[on_full & (hv < 1.0)])), 2)}
         # ---- boxes: discharge temperature with the reheat valve open; airflow in heating
@@ -141,7 +167,7 @@ def main():
             if not all(x in bt for x in ('heating_valve_percent', 'supply_temp', 'airflow')) or 'max_heat' not in b['settings']:
                 continue
             v, dt, f = (role(b['unit_ref'], bt, x) for x in ('heating_valve_percent', 'supply_temp', 'airflow'))
-            f = twin_data.usable_airflow(f, b)
+            f = twin_data.usable_airflow(f, b, zero_errors)
             k = on_full & (v >= 90) & ~np.isnan(dt)
             if k.sum() >= 20:
                 all_valve_temp.append(dt[k])
@@ -174,6 +200,7 @@ def main():
     out['box_heating_supply_temperature_f'] = {'rule': 'airflow-weighted mean of the box supply air temperature in the hours with the fan on, the reheat valve 10 % open or more, the airflow set point more than 10 % above the occupied minimum and the supply air more than 2 F above the room',
                                               'hours': heating_sum[2], 'all_boxes': round(heating_sum[0] / heating_sum[1], 1), 'boxes': box_heating}
     out['box_airflow_with_closed_damper_cfm'] = {'rule': 'median airflow in the hours with the fan on and a damper command of 0 % (200 hours or more), for a box where it is more than 5 % + 10 cfm above the occupied minimum', 'boxes': closed_damper}
+    out['box_airflow_sensor_zero_error'] = {'rule': twin_data.airflow_zero_error.__doc__, 'boxes': zero_errors}
     # ---- boilers
     bl = S['plant']['boiler']
     bref = bl['unit_ref']

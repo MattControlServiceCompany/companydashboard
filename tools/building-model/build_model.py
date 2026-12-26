@@ -82,6 +82,13 @@ class Model(object):
         self.d[kind][name] = fields
 
 
+def fan_heat_rise_f(fan, cfm, max_cfm):
+    """Rise of the air temperature in the supply fan (F): the fan power goes into the air. fan = curve of the fan power (c, w_cfm, fmin)."""
+    f = np.maximum(cfm / max_cfm, fan['fmin'])
+    watts = fan['w_cfm'] * max_cfm * sum(c * f ** i for i, c in enumerate(fan['c']))
+    return watts * 3.412142 / (1.08 * cfm)
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument('data')
@@ -170,6 +177,8 @@ def main():
     Hm = asm('zone_height_m')
     trend_store.check_names(z['unit_ref'] for z in Z['zones'] if z.get('unit_ref'))
     ZT = json.load(open(os.path.join(data, 'model', 'zone-tuning.json'), encoding='utf-8'))            # tune_zones.py start / update
+    glass = {ref: t['window_share'] for ref, t in ZT['zones'].items() if t.get('window_share')}      # zones whose measured heat follows the sun (tune_zones.py)
+    own_mass = {ref: t['inside_mass_factor'] for ref, t in ZT['zones'].items() if t.get('inside_mass_factor')}      # zones that store more heat than the model
     wwr = asm('window_to_wall_ratio')
     zones = []
     for z in Z['zones']:
@@ -232,7 +241,7 @@ def main():
             surf_n += 1
             L = math.hypot(bx - ax, by - ay)
             if L >= 2.0:
-                hw = wwr * Hm / 0.9
+                hw = glass.get(z.get('unit_ref'), wwr) * Hm / 0.9
                 p0 = (ax + (bx - ax) * 0.05, ay + (by - ay) * 0.05)
                 p1 = (ax + (bx - ax) * 0.95, ay + (by - ay) * 0.95)
                 v = ((p0[0], p0[1], 0.9 + hw), (p0[0], p0[1], 0.9), (p1[0], p1[1], 0.9), (p1[0], p1[1], 0.9 + hw))
@@ -242,7 +251,7 @@ def main():
                     fld['vertex_%d_y_coordinate' % i] = round(y, 3)
                     fld['vertex_%d_z_coordinate' % i] = round(zz, 3)
                 m.add('FenestrationSurface:Detailed', wname + ' window', surface_type='Window', construction_name='Window', building_surface_name=wname, number_of_vertices=4, **fld)
-        m.add('InternalMass', zid + ' inside mass', construction_name='Inside mass', zone_or_zonelist_name=zid, surface_area=round(area * asm('internal_mass_area_factor'), 2))
+        m.add('InternalMass', zid + ' inside mass', construction_name='Inside mass', zone_or_zonelist_name=zid, surface_area=round(area * own_mass.get(z.get('unit_ref'), asm('internal_mass_area_factor')), 2))
 
     # ---------------- air handlers: measured run hours, supply air temperature, outdoor air
     ahu = {}
@@ -366,6 +375,11 @@ def main():
         add_schedule(zid + ' equipment', (eq_base + eq_use * zs['use']) / eq_max, 'Fraction')
         leak = tz['extra_outside_loss_w_per_f'] if tz else 0.0
         leak2 = tz.get('extra_outside_leak_w_per_f2', 0.0) if tz else 0.0
+        if z.get('unit_ref') in glass:
+            why = 'the daily heat of the room follows the sun: %.2f m2 of full sun' % tz['measured_sun_m2'] if glass[z['unit_ref']] > wwr else 'the room loses %.1f W/F, less than with the usual glass share' % tz['measured_loss_w_per_f']
+            rec('%s: glass share of the outside wall' % z['name'], glass[z['unit_ref']], 'fraction', 'derived', why + ' (tune_zones.py). No drawing or photo of the windows is on file')
+        if z.get('unit_ref') in own_mass:
+            rec('%s: inside mass for each m2 of floor' % z['name'], own_mass[z['unit_ref']], 'm2/m2', 'derived', 'the room stores %.0f W for a change of 1 F in one day (tune_zones.py)' % tz['measured_storage_w_per_f_day'])
         if tz:
             rec('%s: measured daily heat balance' % z['name'], 'loss %.1f W/F + %.2f W/F2 (fan on), gains %d W on weekdays and %d W on weekend days' % (tz['measured_loss_w_per_f'], tz.get('measured_leak_w_per_f2', 0.0), tz['measured_gains_weekday_w'], tz['measured_gains_weekend_w']), '', 'measured in a trend',
                 'fit of %d days, R2 %.2f. Model input from it: equipment %.0f W at all hours + %.0f W with use; extra outside air in the hours with the air handler fan on: %.0f cfm at all temperatures and %.0f cfm at a difference of 36 F to the outdoor air (this part grows with the difference)' % (tz['days'], tz['measured_r2'], eq_base, eq_use, leak * 1.8 / tune_zones.ROOM_AIR_J_M3K / CFM, leak2 * 3.24 * LEAK_K / tune_zones.ROOM_AIR_J_M3K / CFM))
@@ -438,11 +452,14 @@ def main():
                 rec('WHAT-IF air handler %s: supply air temperature reset' % x['name'], '55 to 65 by outdoor temperature', 'F', 'what-if', '%d of %d fan hours get a warmer cooling target than the measured supply air. The heating coil keeps the measured target' % (int((warmer & (x['on_measured'] >= 0.5)).sum()), int((x['on_measured'] >= 0.5).sum())))
             hv, mat = series(ref, s['trend'], 'heating_valve'), series(ref, s['trend'], 'mixed_temp')
             coil_on = np.ones(8760)
+            kh = np.zeros(8760, bool)
             if hv is not None and mat is not None:
                 cvv = series(ref, s['trend'], 'cooling_valve')
                 cv_closed = np.ones(8760, bool) if cvv is None else (np.nan_to_num(cvv) < 1.0)
                 kh = (x['on_measured'] >= 0.5) & (hv >= 5.0) & ~np.isnan(mat) & (w_db_f < mat - 2.0) & (mat < sat) & cv_closed
-                sat_cool[kh] = np.clip(mat[kh], 45.0, 80.0)
+                # EnergyPlus takes the heat of the supply fan off the target of the mixed air, so the target is the measured mixed air temperature + this heat
+                fan_rise_f = fan_heat_rise_f(norm.get(ref, mean_fan), np.array(MS['air_handlers'][ref]['airflow_mean_fan_on_cfm_by_month'])[[(t.month % 12) for t in hours]], flow)
+                sat_cool[kh] = np.clip(mat[kh] + fan_rise_f[kh], 45.0, 80.0)
                 coil_on[kh] = 0.0          # measured: cooling valve closed in these hours; only the outdoor air damper cools the mixed air
                 rec('air handler %s: mixed air temperature in the hours with the heating valve open' % x['name'], '%.1f mean in %d hours' % (float(sat_cool[kh].mean()) if kh.any() else float('nan'), int(kh.sum())), 'F', 'measured in a trend',
                     '%s %s and %s: in the hours with the fan on, the heating valve 5 %% open or more, the cooling valve closed and the outdoor air 2 F or more below the mixed air, the outdoor air damper of the model mixes to the measured mixed air temperature; the heating coil then heats to the measured supply air temperature. Before (version 1): the model mixed to the supply air temperature and had no heat at the air handler. Limit: a mixed air sensor can read low when the air streams do not mix fully' % (ref, s['trend']['mixed_temp']['point_path'], s['trend']['heating_valve']['point_path']))
@@ -454,7 +471,7 @@ def main():
                 shut = (x['on_measured'] >= 0.5) & (hv < 1.0)          # measured: heating valve shut
                 sat_heat[shut] = 45.0
                 rec('air handler %s: heating coil off' % x['name'], int(shut.sum()), 'fan hours', 'measured in a trend', '%s %s below 1 %%: the heating coil of the model stays off in these hours (target 45 F)' % (ref, s['trend']['heating_valve']['point_path']))
-            add_schedule(sid + ' supply heat', f_to_c(sat_heat) - 0.5, 'Temperature')
+            add_schedule(sid + ' supply heat', f_to_c(sat_heat) - np.where(kh, 0.0, 0.5), 'Temperature')      # 0.5 K below the cooling target, so that the two coils do not work against each other; the cooling coil is off in the hours kh
             if 'outdoor_air_flow' in s['trend']:
                 oa = series(ref, s['trend'], 'outdoor_air_flow')
                 oa_min = float(np.nanmedian(oa[x['on_measured'] >= 0.5]))
@@ -553,6 +570,12 @@ def main():
                 edits.append(['AirTerminal:SingleDuct:ParallelPIU:Reheat', zid + ' VAV Parallel PIU Reheat', 'Maximum primary air volume flow rate {m3/s}', '%.5f' % (mx * CFM)])
             else:
                 un = sum(b['settings']['unocc_min']['value'] for b in boxes)
+                zero = MS['box_airflow_sensor_zero_error']['boxes'].get(z.get('unit_ref'))
+                if zero:
+                    set_points = (mx, mh, mn)
+                    mx, mh, mn = (float(twin_data.true_airflow(v, zero['reading_with_no_airflow_cfm'])) for v in set_points)
+                    rec('%s: airflow of the model' % z['name'], 'cooling maximum %d, heating maximum %d, occupied minimum %d' % (mx, mh, mn), 'cfm', 'derived',
+                        'the airflow sensor reads %d cfm with a damper command of 0 %% and room air in the box, so the box gives less air than its set points (%d, %d and %d cfm)' % ((zero['reading_with_no_airflow_cfm'],) + set_points))
                 mc, mx = mx, max(mx, mh)  # two boxes heat with more air than they cool with
                 mn_set = mn
                 closed = MS['box_airflow_with_closed_damper_cfm']['boxes'].get(z.get('unit_ref'))
