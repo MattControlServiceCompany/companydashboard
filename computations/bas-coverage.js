@@ -377,7 +377,7 @@
     keys.forEach(function (gk) {
       byName[BD.nameKey(groups[gk].building, groups[gk].group)] = gk;
     });
-    var idx = { sig: sig, list: [], parents: {}, memo: {} };
+    var idx = { sig: sig, list: [], parents: {}, memo: {}, named: {} };
     keys.forEach(function (gk) {
       var g = groups[gk];
       var nested = (g.groupMembers || []).map(norm);
@@ -862,10 +862,38 @@
   function dayName(ymd) {
     return CD.dayLabel(ymd).replace(',', '');
   }
-  // The name of the first scheduling group that holds the program of a row key, '' when none.
-  function groupFor(groups, key) {
-    var g = groupsFor(groups, key)[0];
-    return g ? g.group : '';
+  // A "slow start" group starts the equipment in steps in the morning. It is not the place for the schedule of an event.
+  function isStartGroup(g) {
+    return /slow[\s-]*start/i.test(g.group || '');
+  }
+  // Is every member of group a also a member of group b, or below a member of b? (a = the smaller group; a group that holds other groups is never the smaller one)
+  function isInside(idx, a, b) {
+    var entryOf = function (g) { return idx.list.filter(function (e) { return e.g === g; })[0]; };
+    var inner = entryOf(a).parts;
+    var outer = entryOf(b).parts;
+    if ((a.groupMembers || []).length || !inner.length) return false;
+    return inner.every(function (m) { return outer.some(function (o) { return startsWith(m, o); }); });
+  }
+  // The name of the scheduling group to use for a program (row key), '' when none. keys (optional) = all programs of the event.
+  // The first group that holds the program; a group of one building comes before a group that mixes buildings (made for one occasion), and
+  // a smaller group inside the first one comes before it when it holds the same programs of the event: it runs less equipment.
+  function groupFor(groups, key, keys) {
+    var idx = groupIndex(groups);
+    var memoKey = [key].concat(keys || []).join('\n');
+    if (idx.named[memoKey] !== undefined) return idx.named[memoKey];
+    var all = groupsFor(groups, key);
+    var list = all.filter(function (g) { return !isStartGroup(g); });
+    var own = list.filter(function (g) { return g.building; });
+    var pick = own[0] || list[0] || all[0];
+    own.forEach(function (g) {
+      if (!isInside(idx, g, pick) || isInside(idx, pick, g)) return;
+      var holdsSame = (keys || []).every(function (k) {
+        var of = groupsFor(groups, k);
+        return of.indexOf(pick) === -1 || of.indexOf(g) !== -1;
+      });
+      if (holdsSame) pick = g;
+    });
+    return (idx.named[memoKey] = pick ? pick.group : '');
   }
   // A schedule edit in the imported WebCTRL audit log (rows with a block, ctx.scheduleEdits) made AFTER the saved BAS schedule the check
   // used (c.from) on the event's weekday, at the event's program location or one of its parent areas (a path prefix; a building-level edit
@@ -1005,10 +1033,10 @@
     } else if (c.state === 'todo') {
       var groups = [];
       c.keys.forEach(function (k) {
-        var g = groupFor(ctx.groups, k);
+        var g = groupFor(ctx.groups, k, c.keys);
         if (g && groups.indexOf(g) === -1) groups.push(g);
       });
-      c.doGroup = groupFor(ctx.groups, c.program);
+      c.doGroup = groupFor(ctx.groups, c.program, c.keys);
       var rl = roomsLabel(c.keys);
       var extra = [rl.count, groups.length ? (groups.length === 1 ? 'group ' : 'groups ') + groups.join(', ') : ''].filter(Boolean).join(', ');
       c.runBy = space + ' is run by ' + rl.text + (extra ? ' (' + extra + ')' : '');
@@ -1049,6 +1077,7 @@
     coverageOf: coverageOf,
     describe: describe,
     groupFor: groupFor,
+    isStartGroup: isStartGroup,
     timeRange: timeRange,
     spansRange: spansRange,
     dayName: dayName,

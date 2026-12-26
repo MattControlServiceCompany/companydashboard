@@ -40,9 +40,9 @@
 
   // --- scheduling group of a program ----------------------------------------------------------
   // en_bas_groups_<pid>. The groups of a program are found by BasCoverage.groupsFor (the one membership rule; coverage uses it too).
-  // A program can be in several groups. groupFor returns the name of the first one (a group that lists the program) or ''.
-  function groupFor(groups, key) {
-    return BC.groupFor(groups, key);
+  // A program can be in several groups. BasCoverage.groupFor picks the one to name (keys = all programs of the event), or ''.
+  function groupFor(groups, key, keys) {
+    return BC.groupFor(groups, key, keys);
   }
 
   // The schedules saved for the scheduling groups of a program, as plain text ('' when none was read): 'LRC Volleyball Games, Mon,Tue,Wed,Thu, 4:00 PM-10:00 PM'.
@@ -196,7 +196,7 @@
       if (date < o.today) return;
       var c = BC.coverageOf(row, ctx);
       if (c.status !== 'short') return;
-      var group = groupFor(o.groups, c.program);
+      var group = groupFor(o.groups, c.program, c.keys);
       var webctrl = c.edit;
       var uk = (group ? BD.keyBuilding(c.program) + '|' + group : c.program) + (webctrl ? '|webctrl' : '');
       var u = (units[uk] = units[uk] || { key: uk, group: group, days: {} });
@@ -266,6 +266,7 @@
     var g = null;
     var hit = null;
     BC.groupsFor(o.groups, a.program).some(function (grp) {
+      if (BC.isStartGroup(grp)) return false;
       hit = (grp.schedules || []).filter(function (s) {
         if (BD.scheduleActive(s) || s.type === 'date' || s.type === 'recurring') return false;
         if (a.needsOverride && BD.priorityRank(s) !== 3) return false;

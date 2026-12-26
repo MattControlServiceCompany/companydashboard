@@ -2508,6 +2508,7 @@ var RELEASE_NOTES = [
       { type: 'fix', text: 'Calendar to-dos: when a Holiday schedule keeps a space unoccupied during an event, the line says to add the schedule "with Override priority" and names the Holiday schedule. Before, the line gave only the times, and a Normal schedule does not change a Holiday.' },
       { type: 'fix', text: 'Calendar to-dos: a saved Normal schedule is not suggested in a holiday. A Normal schedule edit in the audit log does not count as covered in a holiday.' },
       { type: 'fix', text: 'Calendar: date range schedules in the WebCTRL audit log are read now, for example a winter break. A holiday on the whole district counts for every building.' },
+      { type: 'fix', text: 'Calendar to-dos: the line names the smallest scheduling group of the building that holds the rooms of the event. Before, it could name a group that mixes two buildings, or a group that starts much more equipment. A "slow start" group is not suggested.' },
     ] },
   { v: 'v2026.12.25.516', date: '2026-12-25', title: 'Building models come back when the model is complete',
     items: [

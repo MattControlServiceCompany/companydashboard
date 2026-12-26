@@ -91,14 +91,25 @@ const store = (type, name, priority, at0) => ({
 check('a Date Range Holiday in the audit log counts', () => {
   const log = BAL.changeList(store('"Date Range", "Mon 21 Dec 2026" through "Fri 1 Jan 2027"', 'Winter Break', 'Holiday', 'At "0:0" set "Unoccupied"'));
   const s = log.dateSchedules[0].schedule;
-  assert.strictEqual(s.dates.length, 12);
-  assert.deepStrictEqual([s.dates[0], s.dates[11]], ['2026-12-21', '2027-01-01']);
+  assert.deepStrictEqual([s.type, s.from, s.to], ['range', '2026-12-21', '2027-01-01']);
   const a = SA.computeActions(base({ locations: SA.locationsOf(null, log) }));
   assert.strictEqual(a[0].change, 'add 8:00 AM - 12:00 PM to group Gyms with Override priority');
 });
 check('a Dated Weekly schedule in the audit log keeps only its weekdays', () => {
   const log = BAL.changeList(store('"Dated Weekly", "Mon 21 Dec 2026" through "Fri 1 Jan 2027" days: Mon Wed', 'Camp', 'Normal', 'At "0:0" set "null"\nAt "8:0" set "Occupied"\nAt "12:0" set "null"'));
-  assert.deepStrictEqual(log.dateSchedules[0].schedule.dates, ['2026-12-21', '2026-12-23', '2026-12-28', '2026-12-30']);
+  const s = log.dateSchedules[0].schedule;
+  const runs = ['2026-12-20', '2026-12-21', '2026-12-22', '2026-12-23', '2026-12-30', '2027-01-01', '2027-01-04'].filter((d) => BD.scheduleAppliesOn(s, d));
+  assert.deepStrictEqual(runs, ['2026-12-21', '2026-12-23', '2026-12-30']);
+});
+check('a range that ends in the year 9999 is read at once', () => {
+  const s = BAL.changeList(store('"Date Range", "Mon 21 Dec 2026" through "Fri 31 Dec 9999"', 'No end', 'Holiday', 'At "0:0" set "Unoccupied"')).dateSchedules[0].schedule;
+  assert.deepStrictEqual([s.from, s.to, s.dates.length], ['2026-12-21', '9999-12-31', 0]);
+});
+check('a range that was deleted counts only up to the day before', () => {
+  const st = store('"Date Range", "Mon 14 Dec 2026" through "Fri 1 Jan 2027"', 'Winter Break', 'Holiday', 'At "0:0" set "Unoccupied"');
+  st.events.push(['2026-12-23T09:00:00', 'D', 0, st.events[0][3], 'x']);
+  const list = BAL.changeList(st).dateSchedules;
+  assert.deepStrictEqual(list.map((l) => [l.schedule.from, l.schedule.to]), [['2026-12-18', '2026-12-22']]);
 });
 
 check('a Normal weekly edit in the audit log does not cover an event under a Holiday; an Override edit does', () => {

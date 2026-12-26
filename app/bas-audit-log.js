@@ -135,16 +135,9 @@
     if (cur !== null) iv.push([cur, 1440]);
     return { name: nm[1], days: days, iv: iv };
   }
-  // The dates of a "Date Range" or "Dated Weekly" schedule: every day from the first to the last date, only on the weekdays named.
-  function datesBetween(first, last, days) {
-    var out = [];
-    for (var d = first; d <= last; d = addDays(d, 1)) {
-      if (!days.length || days.indexOf(BD.weekdayOf(d)) !== -1) out.push(d);
-    }
-    return out;
-  }
   // A "Date", "Date List", "Date Range" or "Dated Weekly" occupancy schedule of an audit event -> the SAME schedule object the groups import makes (BasDiff, app/bas-diff.js):
   // { name, priority, type:'date', days:[], dates:['YYYY-MM-DD',..], from:'', to:'', recur:null, periods:[{mode:'occ'|'unocc', from, to}] (minutes), raw }.
+  // A "Date Range" or "Dated Weekly" schedule has type:'range' with from, to and its days (no list of dates: a range can be very long).
   // At "h:m" set "Occupied" starts an occupied period, set "Unoccupied" an unoccupied one, set "null" ends the period before it (no value).
   // A period lasts until the next At line (or midnight). null for any other type, or a text with no name, no date or no period.
   // BasDiff.effectiveBlocksOn reads the result (the one reader of what a schedule does on a date).
@@ -162,12 +155,14 @@
       var ymd = m[3] + '-' + pad(MON3[m[2]]) + '-' + pad(+m[1]);
       if (dates.indexOf(ymd) < 0) dates.push(ymd);
     }
-    if (/Range|Weekly/.test(ty[1])) {
+    var isRange = /Range|Weekly/.test(ty[1]);
+    var days = [];
+    if (isRange) {
       if ((ty[2].match(re) || []).length !== 2) return null; // no first or last date
       var weekdays = ty[2].match(/days:(.*)$/);
-      var days = weekdays ? weekdays[1].split(/\s+/).filter(Boolean) : [];
+      days = weekdays ? weekdays[1].split(/\s+/).filter(Boolean) : [];
       if (weekdays && !days.length) return null; // no day selected: not active
-      dates = datesBetween(dates[0], dates[dates.length - 1], days);
+      dates.sort();
     }
     var pr = t.match(/at priority "(\w+)"/);
     var marks = [];
@@ -180,7 +175,10 @@
       if (to > mk[0]) periods.push({ mode: mk[1] === 'Occupied' ? 'occ' : 'unocc', from: mk[0], to: to });
     });
     if (!dates.length || !periods.length) return null;
-    return { name: nm[1], priority: pr ? pr[1] : 'Normal', type: 'date', days: [], dates: dates.sort(), from: '', to: '', recur: null, periods: periods, raw: '' };
+    return {
+      name: nm[1], priority: pr ? pr[1] : 'Normal', type: isRange ? 'range' : 'date', days: days, dates: isRange ? [] : dates.sort(),
+      from: isRange ? dates[0] : '', to: isRange ? dates[dates.length - 1] : '', recur: null, periods: periods, raw: '',
+    };
   }
   // The dated schedules (Date, Date List, Date Range, Dated Weekly) the audit log shows on locations, as location entries { location, building, area, schedule } of the
   // same shape as en_bas_groups.locations, so BasCoverage.groupEffectOn / BasDiff.effectiveBlocksOn read them with the others (no second reader).
@@ -229,9 +227,16 @@
     });
     var out = [];
     recs.forEach(function (r) {
-      var dates = r.sched.dates.filter(function (d) { return (!r.start || d >= r.start) && (!r.end || d < r.end); });
-      if (!dates.length) return;
-      out.push({ location: r.loc, building: BD.buildingOf(r.loc), area: BD.areaOf(r.loc), schedule: Object.assign({}, r.sched, { dates: dates }), fromAudit: true });
+      var inForce = {};
+      if (r.sched.type === 'range') {
+        inForce.from = r.start > r.sched.from ? r.start : r.sched.from;
+        inForce.to = r.end && r.end <= r.sched.to ? addDays(r.end, -1) : r.sched.to;
+        if (inForce.from > inForce.to) return;
+      } else {
+        inForce.dates = r.sched.dates.filter(function (d) { return (!r.start || d >= r.start) && (!r.end || d < r.end); });
+        if (!inForce.dates.length) return;
+      }
+      out.push({ location: r.loc, building: BD.buildingOf(r.loc), area: BD.areaOf(r.loc), schedule: Object.assign({}, r.sched, inForce), fromAudit: true });
     });
     return out;
   }
