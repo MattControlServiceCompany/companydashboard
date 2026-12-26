@@ -125,7 +125,7 @@ const SyncClassification = (() => {
     {
       pattern: 'en_building_models_',
       prefix: true,
-      note: 'building-model.js: en_building_models_<pid> = { "<model id>": { name, buildingId, building, fileName, key, sha256, size, addedAt, addedBy } }, the energy models of the buildings; the file itself is in the site file store (pdf_blobs through pdf-sync, key models/<pid>/<sha256>). Shared by all users, merged by model id.',
+      note: 'The building model page is in work on its own branch and is not in the site; the saved list stays protected here. en_building_models_<pid> = { "<model id>": { name, buildingId, building, fileName, key, sha256, size, addedAt, addedBy } }, the energy models of the buildings; the file itself is in the site file store (pdf_blobs through pdf-sync, key models/<pid>/<sha256>). Shared by all users, merged by model id.',
     },
     {
       pattern: 'en_space_map_',
